@@ -716,14 +716,11 @@ test("sideYieldsA: the car less than half alongside yields; level, the outer car
 });
 
 
-test("street sep/mass/wall keep the player from bouncing into Armco", () => {
+test("street sep/mass keep the player from bouncing into Armco", () => {
   assert.ok(A.sepClamp(true) < A.sepClamp(false));
   assert.ok(A.humanInvMass(true) < A.humanInvMass(false));
   assert.equal(A.humanInvMass(false), 0.5);
-  assert.ok(A.wallHitLoss(true) < 0.36);
-  assert.ok(A.wallSteerScrub(true) < 26);
-  assert.equal(A.wallAiScrub(true), A.wallAiScrub(false));
-  assert.equal(A.wallAiScrub(), 12, "one constant: no street split hides in a ternary (audit4 F7)");
+  // The wall-scrub trio moved to WallClamp (#9279 m2): tests/unit/wall-scrub-pin.test.mjs.
 });
 
 test("otPull and defendPull: streets use an open gap, not an Armco dive", () => {

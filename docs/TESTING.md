@@ -461,7 +461,8 @@ tools directly.)
 | `game-vm-a` | `elevation-tracks-vm.test.mjs` ALONE, on its own CI runner (`node-suites` matrix slice `vm-a`, 2026-09-16; since 2026-09-30 TWO runners, `vm-a1` / `vm-a2`, each building every other circuit through `APEX_CIRCUIT_SHARD=i/2` — `tools/lib/circuit-scope.cjs` `shard`, a partition of the roster, so the pair is exactly this file): it builds every roster circuit and was 399-400 s on this box (2026-09-16), the floor of any split of `game-vm` — until the same day's `tools/lib/game-vm-pool.cjs` put the per-circuit races in worker VMs: 191-210 s, green every run (`APEX_VM_POOL=0`, the serial path, still measures 400 s; this box was shared with other agents' suites throughout, the 210 s run at mean load 5.1 of four cores). As one slice the whole group measured 9.2-9.4 min and set the job's wall; with this file alone the slice was ~6.5 min on a runner and the pool should take it to ~2. Partition — `game-vm` is still the full list locally. Since TK1-16 (#3039) the file sweeps every `Tracks.LIST` circuit (60 tests, 146 s locally) and is the sole carrier of the banking audits and grade sweep: `elevation-tracks.spec.js` keeps only the 3 render()-only cases, a `TWIN_SUBSET` in `tools/ci/twinned-specs.mjs` |
 | `game-vm-b` | every other `game-vm` file: agent-view 27 s, ai-racecraft 33 s, mechanics-integration (split 2026-10-19 into `mechanics-integration-vm`, `mechanics-drills-vm`, `mechanics-race-vm`, one boot each) 15 s, the rest seconds each — ~2 min on a runner. Partition of `game-vm`; the whole list locally, while CI runs its two halves below |
 | `game-vm-b1` | the first of two time-balanced halves of `game-vm-b` (CI slice `vm-b1`). The 2026-09-30 cut measured 367 s each locally at `--jobs=4` but 437 s vs 220 s on a runner (three green ship pushes, 2026-10-15), so it was re-cut from per-file runner medians (LPT over the group's files, ~850 s of serial test time a side; `docs/notes/CI-CLOG-SURVEY-2026-10-15.md` §7): race-flow-fixes 208 s, real-replay 98 s, game-round2, quali-pace-parity and the rest of `test:game-vm-b1`. `node-plan.test.mjs` pins that `b1` + `b2` is exactly `game-vm-b` and disjoint |
-| `game-vm-b2` | the second half (CI slice `vm-b2`): car-fields 190 s, ai-racecraft ~100 s, mechanics-integration (and its `mechanics-drills-vm` / `mechanics-race-vm` halves), agent-view, race-settings and the rest of `test:game-vm-b2`. The seconds-to-a-minute scripts that rode `vm-b1` (net-unit, audio-unit, garage-unit, state-unit, steering-unit, mcp, service-worker, lifecycle-unit, agent-contract, desktop-unit; 180 s together by 2026-10-15) now ride the light rows — `vm-a1`, `vm-a2`, `slow` — per `pick-unit-slices.mjs` `SLICE_SCRIPTS`, which its test pins to ci.yml's case arms |
+| `game-vm-b2` | the second part (CI slice `vm-b2`): ai-racecraft ~300 s on a train, drill-pit-duel, mechanics-integration (and its `mechanics-drills-vm` / `mechanics-race-vm` halves), race-settings, the agent-determinism / dev-tools / persistence twins and the rest of `test:game-vm-b2`. The seconds-to-a-minute scripts that rode `vm-b1` (net-unit, audio-unit, garage-unit, state-unit, steering-unit, mcp, service-worker, lifecycle-unit, agent-contract, desktop-unit; 180 s together by 2026-10-15) now ride the light rows — `vm-a1`, `vm-a2`, `slow` — per `pick-unit-slices.mjs` `SLICE_SCRIPTS`, which its test pins to ci.yml's case arms |
+| `game-vm-b3` | split out of `game-vm-b2` on 2026-12-08 (#9340 row H; CI slice `vm-b3`): the old `vm-b2` ran 10–18 min on trains, ~2,850 test-s at ~2.9 files in flight. LPT over per-file train medians puts ~1,420 test-s on each of `b2` and `b3` (ai-teammate-gap-pool 344 s, car-fields 198 s, drill-fork, agent-view and the rest of `test:game-vm-b3`); `node-plan.test.mjs` pins that `b1` + `b2` + `b3` is exactly `game-vm-b` and disjoint |
 | `vm-page` | local compatibility alias: runs both vm-page partitions serially through `tests/unit/adapted-specs.test.mjs` |
 | `vm-page-a` | adapted specs, partition `a` of `ADAPTED_PAGE_GROUPS` in `tools/ci/twinned-specs.mjs`, each as its own `APEX_VM_PAGE=1 node --test` child; CI slice `page-a` |
 | `vm-page-b` | partition `b` of `ADAPTED_PAGE_GROUPS`, each as its own child; CI slice `page-b` |
@@ -1013,31 +1014,13 @@ pins all of it. "Is my commit live?" is `git merge-base --is-ancestor <sha>
 
 ### Merge train (concurrent PRs)
 
-No agent merges, and there is no merge queue or one-PR-at-a-time rule: the
-flow is skill `steward` §Land ([land.md](../.claude/skills/steward/references/land.md)). A worker flips its PR ready and adds the
-`land` label; `land.yml` posts the `gate` commit status (`merge-gate.mjs`) and arms auto-merge. `gate` is the
-deploy branch's ONLY ruleset-required check; it requires `CI` green on the
-head. `pages.yml`'s concurrency group paces the trains. Before marking
-ready, the PR's owner runs `node tools/ci/ready-gate.mjs` (green tooling-fast evidence on the tip: the
-CI check-run named `Structural guards` — the aggregator after the
-`Structural guards (tooling A)` … `(tooling D)` shards — or a local
-full-suite stamp). There is no cap on ready PRs. GitHub bounds the LEGS
-(2026-10-15): a PR's `selected` legs each join one of LANES fleet-wide
-`concurrency: { group: selected-lane-<n>, queue: max }` groups (the lane is a
-field of every matrix row, `tools/ci/select-specs.mjs` LANES, its start
-rotated by run number), so at most LANES selected legs run across every
-PR at once and the rest wait without holding a runner or being
-cancelled (in no guaranteed order: the docs' own words); the train, the nightly, a dispatch and every leg of a PR plan of
-at most two legs (`SMALL_RUN_LEGS`, lane -1; #5536, `docs/notes/CI-LANE-WAIT-2026-11-18.md`) get a group of their own
-per leg and never wait behind PR work. Smoke has no lane (2026-10-16: one
-2.6-min job per run that never failed waited p90 17.5 min behind other PRs'
-smoke, the 2026-10-16 CI/CD review note (#2333) finding 6). Sync only as skill `steward` says (CONFLICTING/DIRTY, via `node tools/ci/sync-pr.mjs <branch>`);
-never enable auto-update-branch bots or a require-up-to-date protection rule
-(`land.yml`'s AUTO-SYNC went with merge-gate's `distance` row on 2026-11-03). `tools/ci/behind-ship.mjs` (at the end of
-Structural guards tooling B since 2026-10-15, PR only) prints how far the head is behind
-ship and emits a `::warning::` past `WARN_BEHIND` commits; it never fails the job.
-Deploy / Pages runs keep their own concurrency groups with
-`cancel-in-progress: false` so a publish is never cancelled by a later tick.
+No agent merges. A PR lands through skill `steward` §Land ([land.md](../.claude/skills/steward/references/land.md)):
+ready flip plus the `land` label; `land.yml` posts the `gate` status (`merge-gate.mjs`, the deploy branch's only
+required check) and green `land` PRs fold into a `train/*` PR (`tools/ci/merge-train.mjs`, D-035). Sync only through
+`sync-pr.mjs` (steward §Red); never an auto-update bot or a require-up-to-date rule.
+**Lanes:** each `selected` leg joins one of `LANES` `concurrency: { group: selected-lane-<n>, queue: max }` groups
+(`tools/ci/select-specs.mjs`, which records the count's history), so the rest wait without a runner; a plan of at most
+`SMALL_RUN_LEGS` legs, the train, the nightly and a dispatch get a group per leg (`docs/notes/CI-LANE-WAIT-2026-11-18.md`).
 
 ### CI aggregator and Selected specs (verdict) (#480 / #507)
 

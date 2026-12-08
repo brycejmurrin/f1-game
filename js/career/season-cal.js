@@ -762,7 +762,7 @@ return {
   engage, list, rounds, track, trackIndex,
   load, lastLoadLossy, save, clear, conflicted, saveStatus,
   resume, blank, restart, canRace, hasProgress,
-  quali, qualiNext: quali, qualiLabel, stage, midWeekend, sprintOn, lapsFor, formatLaps, roundLaps, pointsTable,
+  quali, qualiLabel, stage, midWeekend, sprintOn, lapsFor, formatLaps, roundLaps, pointsTable,
   award, scored, rank, rankTeams, netPts, drawRound, luckSeed, seatPlayer,
   presetIds, preset, shuffled, gpName, legacyIds,
 };

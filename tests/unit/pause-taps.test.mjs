@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readCssSource } from "../helpers/css-source.mjs";
+import { unnestCss } from "./css-flat.mjs";   // #9289 m2 nests the pause-compact prefixes
 import { cssRules, rulesFor } from "../helpers/css-rules.mjs";
 
 const FLOOR = "max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale)))";
@@ -19,7 +20,7 @@ function baseMinHeight(rules, sel) {
 }
 
 test("pause primary doors floor at painted tapSoft (44/s + --tap-paint) for UI SIZE 75%", () => {
-  const rules = cssRules(readCssSource("css/dialogs.css"));
+  const rules = cssRules(unnestCss(readCssSource("css/dialogs.css")));
   // One combined check: stack doors, RESUME, and compact density all carry a
   // painted floor (decl equal — no source-text match budget).
   assert.equal(

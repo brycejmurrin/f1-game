@@ -25,7 +25,8 @@
  * does. Every lookup problem is "carry on" (the cost of a wrong carry-on is today's behaviour: the leg runs).
  * Needs `gh` with GH_TOKEN (actions:read), GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT.
  */
-import { spawnSync } from "node:child_process";
+import { ghSpawn } from "../lib/gh-cli.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { FAILED_JOB } from "./lib/conclusions.mjs";
@@ -66,7 +67,7 @@ export function watchVerdict(jobs) {
 /** The land.yml red-train kick's dispatch arguments for train PR `pr` (land.yml `red` input: never defers). Pure. */
 export function kickArgs(repo, pr) {
   return ["api", "--method", "POST", `repos/${repo}/actions/workflows/land.yml/dispatches`,
-    "-f", "ref=claude/f1-game-project-26h3ng", "-f", "inputs[stale]=true", "-f", `inputs[red]=${pr}`];
+    "-f", `ref=${DEPLOY_BRANCH}`, "-f", "inputs[stale]=true", "-f", `inputs[red]=${pr}`];
 }
 
 /** Poll until watchVerdict says kick or done, or `maxMs` passes. Every read failure waits (a missed kick costs the
@@ -116,8 +117,8 @@ function jobsOfThisAttempt(env) {
   if (!repo || !run) return null;
   const out = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
-    const r = spawnSync("gh", ["api", `repos/${repo}/actions/runs/${run}/attempts/${attempt || 1}/jobs?per_page=${PER_PAGE}&page=${page}`],
-      { encoding: "utf8", maxBuffer: 32 << 20 });
+    const r = ghSpawn(["api", `repos/${repo}/actions/runs/${run}/attempts/${attempt || 1}/jobs?per_page=${PER_PAGE}&page=${page}`],
+      { maxBuffer: 32 << 20 });
     if (r.status !== 0) return null;
     let jobs;
     try { jobs = JSON.parse(r.stdout).jobs || []; } catch { return null; }

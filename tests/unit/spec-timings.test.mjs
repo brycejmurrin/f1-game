@@ -610,3 +610,17 @@ test("a merge prunes keys whose spec file is gone; --dry-run writes nothing (#74
   assert.equal(JSON.parse(wet.stdout).pruned, 1);
   assert.deepEqual(Object.keys(loadDb(into).specs), [LIVE]);
 });
+
+test("spec-timings.yml fetches the junit FIRST and checks out only when there is some (#9370)", async () => {
+  const { parse } = await import("yaml");
+  const steps = parse(fs.readFileSync(path.join(ROOT, ".github/workflows/spec-timings.yml"), "utf8")).jobs.merge.steps;
+  assert.equal(steps[0].id, "fetch", "the gh-only artifact fetch is step one: no junit is the normal case");
+  assert.equal(steps[0].env.GH_REPO, "${{ github.repository }}", "gh names the repository itself: no checkout yet");
+  assert.doesNotMatch(steps[0].run, /(^|[\s"])junit-in/, "the junit lands outside the workspace the checkout empties");
+  const gated = "steps.fetch.outputs.found == 'true'";
+  for (const st of steps.slice(1)) assert.equal(st.if, gated, `${st.name || st.uses} runs only with junit to merge`);
+  const checkout = steps.find((st) => String(st.uses || "").startsWith("actions/checkout@"));
+  assert.equal(checkout.with["fetch-depth"], 0, "behaviour with work is unchanged: full history");
+  const merge = steps.find((st) => st.name === "Merge into tests/data/spec-timings.json");
+  assert.match(merge.run, /find "\$RUNNER_TEMP\/junit-in" -name junit\.xml/, "the merge reads where the fetch wrote");
+});

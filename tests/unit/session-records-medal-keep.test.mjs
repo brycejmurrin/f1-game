@@ -13,9 +13,10 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 const read = (f) => fs.readFileSync(new URL("../../" + f, import.meta.url), "utf8");
-const run = (ctx, f) => vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+const run = (ctx, f) => loadJs(ctx, f);
 const OLD_WET = 133.74, NEW_WET = 130.69, DRY = 80;   // Monza wet pole before / after #5587; a dry pole
 
 function load(weather) {

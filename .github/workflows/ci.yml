@@ -901,7 +901,9 @@ jobs:
         with:
           ref: claude/f1-game-project-26h3ng
           persist-credentials: false
-          sparse-checkout: tools/ci
+          sparse-checkout: |   # tools/lib: leg-early-exit imports gh-cli.mjs and repo.mjs
+            tools/ci
+            tools/lib
       - name: Kick the train build on the first red job
         continue-on-error: true
         env:
@@ -1007,6 +1009,14 @@ jobs:
         # was ~3,200 test-s at ~2.85 files in flight, b1's ~1,300 behind a
         # ~265 s serial isolated phase. pit-wall-trace-vm, ai-field-spread-vm
         # and physics-feel-vm moved to b1, projecting both at ~16 min (~65%).
+        # SPLIT 2026-12-08 (#9340 row H). vm-b2 still ran 10.4-18.3 min on four
+        # trains (runs 47988782251, 47994612152, 48002131310, 48011761097):
+        # ~2,850 test-s median at ~2.9 files in flight, every test ~1.7x slower
+        # on a slow runner. Its 94 files are now vm-b2 + vm-b3, LPT-cut by
+        # per-file median (1,423 / 1,422 test-s, 49 / 45 files; the two
+        # heaviest, ai-racecraft 304 s and ai-teammate-gap-pool 344 s, apart;
+        # the agent-determinism / dev-tools / persistence twins stay in b2):
+        # ~8-9 min each in the slow mode, so vm-b1 (max ~13.4) is the pole.
         # Matrix rows come from select's plan step / pick-unit-slices. On a
         # deploy push and the train every NODE_SLICE name is present (needed
         # true|false) for the Pages reuse check; a pull request lists
@@ -1280,6 +1290,14 @@ jobs:
               if planned test:game-vm-b2; then
               if [ -n "${NODE_PLAN_SKIP_TF:-}" ]; then node tools/ci/run-group.mjs test:game-vm-b2 --skip-tf; else
               npm run test:game-vm-b2
+              fi
+              fi
+              ;;
+            vm-b3)
+              # The old vm-b2 cut in two by per-file train medians (#9340 row H, 2026-12-08).
+              if planned test:game-vm-b3; then
+              if [ -n "${NODE_PLAN_SKIP_TF:-}" ]; then node tools/ci/run-group.mjs test:game-vm-b3 --skip-tf; else
+              npm run test:game-vm-b3
               fi
               fi
               ;;
@@ -2241,7 +2259,11 @@ jobs:
     timeout-minutes: 10
     outputs:
       browser_exempt: ${{ steps.sel.outputs.browser_exempt }}
-      shards: ${{ steps.sel.outputs.shards }}
+      # THE PRE-BOARD LEG (D-069 amends D-061, Bryce 2026-12-08 "Top 1–2 specs only"): a run that defers its legs to
+      # the merge train hands `selected` ONE leg with the car's one or two top-ranked selected specs
+      # (reuse-draft-selected.mjs preboardShards; `[]` when none fits the budget). A red one reds `CI`, so merge-gate's
+      # ci row never boards the car; the rest of the plan stays deferred. Every other run: the whole plan.
+      shards: ${{ steps.defer_selected.outputs.defer == 'true' && steps.defer_selected.outputs.preboard || steps.sel.outputs.shards }}
       any: ${{ steps.sel.outputs.any }}
       # `true` only on a non-draft PR run whose same-tree passed verdict is sound to reuse (tools/ci/reuse-draft-selected.mjs):
       # the selected legs then skip and selected-verdict reports the reuse.
@@ -2885,7 +2907,7 @@ jobs:
     needs: [select]
     # Drafts publish their selection plan. Request a browser group with remote-group.mjs
     # or mark the PR ready to run its change-aware matrix.
-    if: ${{ !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.select.outputs.any == 'true' && needs.select.outputs.selected_reused != 'true' && needs.select.outputs.selected_deferred != 'true' }}
+    if: ${{ !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.select.outputs.any == 'true' && needs.select.outputs.selected_reused != 'true' && (needs.select.outputs.selected_deferred != 'true' || needs.select.outputs.shards != '[]') }}
     # THE RUNNER IS A REPO VARIABLE (D-RUNNER, 2026-11-20), separate from browser-group.yml's so a trial can start there
     # alone. Unset or empty, every leg runs on `ubuntu-latest` exactly as before. Only this repo's own code may run
     # on it, and only where a managed runner's outage cannot block a deploy: this repo's own pull_request and ci.yml's
@@ -3332,9 +3354,10 @@ jobs:
           node tools/ci/selected-gate-verdict.mjs ${JUNIT_ROOT:+--junit-root "$JUNIT_ROOT"} --junit-in junit-in --started-in started-in
       # THE DEFERRAL MARK (D-061). merge-gate.mjs TRAIN_DEFER reads this step by name from the jobs API: concluded
       # success = this run's legs were deferred to the train, so its green `CI` lands the PR only as a train car.
-      # It runs only after the verdict above passed; tests/unit/merge-gate.test.mjs pins the job and step names.
+      # It runs only after the verdict above passed; tests/unit/merge-gate.test.mjs pins the job and step names. A green
+      # pre-board leg (D-069) proved one or two specs, not the plan, so that run is marked deferred too.
       - name: Selected legs deferred to the merge train
-        if: ${{ needs.select.outputs.selected_deferred == 'true' && needs.selected.result == 'skipped' }}
+        if: ${{ needs.select.outputs.selected_deferred == 'true' && (needs.selected.result == 'skipped' || needs.selected.result == 'success') }}
         run: echo "::notice title=apex-selected-deferred::selected legs deferred to the merge train (D-061); this run lands the PR only as a train car"
       # THE FAILING-SPEC CARRY-FORWARD, ONCE PER RUN (2026-10-04). Every
       # shard's junit (the timings artifacts above) is read here and saved

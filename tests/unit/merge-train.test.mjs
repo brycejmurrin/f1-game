@@ -16,7 +16,7 @@ import {
   readScreen, screenAccept, screenFold, screenMain, soloLane, trainOnlyGate, landRunsInFlight, resnapVerdict, resnapTree, SCREEN_BUDGET_MS,
   baselineText, carTree, shrinkOver, transitionDirectCalls, SHRINK_REGISTRY, TRANSITIONS,
   STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, selectedLegsStarted, trainInFlight, retestBudget, screenTipSide, planTrain,
-  UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase,
+  UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase, readMemo, MEMO_MAX, TRAIN_OPENED,
 } from "../../tools/ci/merge-train.mjs";
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
@@ -928,6 +928,104 @@ test("EARLY SCREEN (#8353 row 3): a train certain to close is screened past, so 
     const r = await f.build();
     assert.equal(r.logs.at(-1), "= merge-train opened #201 — rebased #3,#4 (the train under it closed unmerged (red, stale or by hand))", r.logs.join("\n"));
   } finally { f.rm(); }
+});
+
+test("SCREEN MEMO (#9340 row C): a second screen of the same fold runs zero checks; another screener commit measures again", () => {
+  const r = repo();
+  try {
+    const cars = [{ pr: 1, head: r.h1, ref: "one" }, { pr: 2, head: r.h2, ref: "two" }];
+    const memo = new Set();
+    let checks = 0, built = 0;
+    const run = (salt, at) => {
+      const out = [];
+      // unpinned dates differ per run (commit shas move); the key reads trees, so the fold still hits
+      const env = { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at };
+      const sf = screenFold({ tip: r.base, cwd: r.dir, check: () => (checks++, { ok: true }), prepare: () => (built++, { ok: true }), out, memo, salt });
+      const f = foldCars({ base: r.base, cars, cwd: r.dir, env, accept: sf.accept });
+      sf.cleanup();
+      return { out, f };
+    };
+    const a = run(r.base, "2026-12-08T00:00:00Z");
+    assert.deepEqual({ checks, built, size: memo.size }, { checks: 2, built: 2, size: 2 });
+    const b = run(r.base, "2026-12-08T00:05:00Z");
+    assert.notEqual(b.f.head, a.f.head, "a fold made later is another commit");
+    assert.deepEqual({ checks, built }, { checks: 2, built: 2 }, "the same prefix runs zero checks and no gen");
+    assert.deepEqual(b.out, a.out, "and gives the same verdicts");
+    run(r.h1, "2026-12-08T00:10:00Z");
+    assert.equal(checks, 4, "another screener commit (salt) misses");
+    // a red is never kept
+    const red = new Set();
+    const sf = screenFold({ tip: r.base, cwd: r.dir, check: () => ({ ok: false, evidence: "over" }), out: [], memo: red, salt: r.base });
+    foldCars({ base: r.base, cars, cwd: r.dir, accept: sf.accept }); sf.cleanup();
+    assert.equal(red.size, 0);
+  } finally { r.rm(); }
+});
+
+test("readMemo keeps only well-formed keys, the newest MEMO_MAX, and reads garbage as empty", () => {
+  const k = (n) => `${sha("a")}:${sha("b")}:${sha("c")}:${sha("d")}:${n}@${sha("e")}`;
+  assert.deepEqual([...readMemo(JSON.stringify({ memo: [k(1), "x", `${k(2)}\n`, 7, k(3)] }))], [k(1), k(3)]);
+  assert.equal(readMemo(JSON.stringify({ memo: Array.from({ length: MEMO_MAX + 5 }, (_, i) => k(i)) })).size, MEMO_MAX);
+  assert.deepEqual([...readMemo("not json")], []);
+  assert.deepEqual([...readMemo(null)], []);
+});
+
+test("SCREEN MEMO + LATE GREEN (#9340 rows C, D): screenMain re-polls the queue; a car labelled during the screen is screened on top; a re-screen from the memo runs zero checks", async () => {
+  const okGate = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
+  const f = stackFixture();
+  try {
+    f.state.pulls[5].labels = []; // #5 gets `land` while the screen measures #3
+    let checks = 0;
+    const check = () => { checks++; f.state.pulls[5].labels = [{ name: "land" }]; return { ok: true }; };
+    const screen = (logs, memoFile = null) => screenMain({ out: f.screenFile, memoFile, request: f.request, cwd: f.dir, log: (l) => logs.push(l), check, gen: () => ({ ok: true }), carGate: okGate });
+    const logs = [];
+    assert.equal(await screen(logs), 0, logs.join("\n"));
+    const sc = readScreen(fs.readFileSync(f.screenFile, "utf8"));
+    assert.deepEqual({ stack: sc.stack, cars: sc.cars.map((c) => [c.pr, c.ok]) }, { stack: { pr: 100, head: f.N.head }, cars: [[3, true], [4, true], [5, true]] }, logs.join("\n"));
+    assert.equal(checks, 3, "the re-poll measures only the late car");
+    assert.deepEqual(logs.filter((l) => l.includes("late green")), ["  late green: #5 screened on top of the fold"]);
+    assert.equal(readMemo(fs.readFileSync(f.screenFile, "utf8")).size, 3, "each green fold is kept for the next screen");
+    const again = [];
+    assert.equal(await screen(again, f.screenFile), 0, again.join("\n"));
+    assert.equal(checks, 3, "the same tip and prefix: zero checks");
+    assert.deepEqual(readScreen(fs.readFileSync(f.screenFile, "utf8")).cars.map((c) => [c.pr, c.ok]), [[3, true], [4, true], [5, true]]);
+    assert.deepEqual(again.filter((l) => l.startsWith("  screen memo")), ["  screen memo: 3 green fold(s) read from the last screen"], again.join("\n"));
+    const r = await f.build();
+    assert.equal(r.code, 0, r.logs.join("\n"));
+    assert.equal(f.stacks()[0][0], `${STACK_PREFIX}${f.N.head}-3-4-5`, r.logs.join("\n"));
+  } finally { f.rm(); }
+});
+
+test("SCREEN ON OPEN (#9340 row B): a build that opens or promotes a train dispatches the next stack's screen", async () => {
+  const { parse } = await import("yaml");
+  const wf = parse(fs.readFileSync(path.join(ROOT, ".github/workflows/land.yml"), "utf8"));
+  const kick = wf.jobs["train-kick"], train = wf.jobs.train;
+  assert.deepEqual({ needs: kick.needs, if: kick.if, permissions: kick.permissions, uses: kick.steps.map((s) => s.uses ?? null) },
+    { needs: "train", if: "always() && needs.train.outputs.opened == 'true'", permissions: { actions: "write" }, uses: [null] }, "actions: write only, no checkout, no repo code");
+  assert.equal(train.outputs.opened, "${{ steps.build.outputs.opened }}");
+  // Run the steps' own shell with `gh` and `node` stubbed: what they call and what they write, not their text.
+  const dir = scratch("merge-train-kick-");
+  try {
+    const calls = path.join(dir, "calls");
+    for (const bin of ["gh", "node"]) fs.writeFileSync(path.join(dir, bin), `#!/bin/sh\necho "${bin} $*" >> "${calls}"\necho "${bin} $*"\n`, { mode: 0o755 });
+    const sh = (run, env = {}) => {
+      fs.writeFileSync(calls, ""); fs.writeFileSync(path.join(dir, "out"), "");
+      const r = spawnSync("bash", ["-c", run], { cwd: dir, encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: DEPLOY, GITHUB_STEP_SUMMARY: path.join(dir, "summary"), GITHUB_OUTPUT: path.join(dir, "out"), ...env } });
+      return { code: r.status, calls: fs.readFileSync(calls, "utf8").trim().split("\n").filter(Boolean), out: fs.readFileSync(path.join(dir, "out"), "utf8") };
+    };
+    assert.deepEqual(sh(kick.steps[0].run), { code: 0, calls: [`gh api --method POST repos/o/r/actions/workflows/land.yml/dispatches -f ref=${DEPLOY} -f inputs[stale]=true`], out: "" });
+    // the build step's `opened` output: the shell line and TRAIN_OPENED agree on the build's real log lines
+    const build = train.steps.find((s) => s.id === "build");
+    const line = build.run.split("\n").find((l) => l.trim().startsWith("if grep"));
+    const lines = ["= merge-train opened #200 — cars=#1,#2 (x)", "= merge-train promoted #201 — #3,#4 (y; its CI already ran on this head)", "= merge-train idle — no car", "= merge-train closed #100 (red): CI failure", "  = merge-train opened #2"];
+    const want = [true, true, false, false, false];
+    assert.deepEqual(lines.map((l) => sh(`out=$(printf '%s\\n' 'x' "$LINE"); ${line}`, { LINE: l }).out === "opened=true\n"), want);
+    assert.deepEqual(lines.map((l) => TRAIN_OPENED.test(`x\n${l}`)), want);
+    // the screen passes the last screen's memo (row C), fetched by a fail-open step before it
+    const steps = wf.jobs["train-screen"].steps, names = steps.map((s) => s.name);
+    const fetch = names.indexOf("Fetch the last screen's memo"), screen = names.indexOf("merge-train --screen");
+    assert.deepEqual({ before: fetch >= 0 && fetch < screen, open: steps[fetch]["continue-on-error"] }, { before: true, open: true });
+    assert.deepEqual(sh(steps[screen].run).calls, ["node tools/ci/merge-train.mjs --screen --out screen/screen.json --memo screen-memo/screen.json"]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("#6584 + SPECULATIVE CI: N+1 stacked on N's head gets its CI as a no-land PR while N runs; once N merges THAT PR is promoted (no new PR, no new run)", async () => {

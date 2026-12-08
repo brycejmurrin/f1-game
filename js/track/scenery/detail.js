@@ -399,7 +399,7 @@ const TrackDetail = (function () {
     };
   }
 
-  return { NAMES, NONE, normalize, page, resolve, config, attach, crowdFigure, crowdMat, TREE_MODELS, modelHint, CROWD_NEAR_M, POSES, SKIN,
+  return { NAMES, normalize, page, resolve, config, attach, crowdFigure, crowdMat, TREE_MODELS, modelHint, CROWD_NEAR_M, POSES,
            farTerrain, FAR, kerbRibbon };
 })();
 Object.freeze(TrackDetail);

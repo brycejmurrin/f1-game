@@ -23,6 +23,7 @@ const SceneryCity = (function () {
   // id (1.25, 2.25, 13.25), under the 0.5 every fragment rounds at. tsl-lit.js FACADE_FRAC reads the same value.
   const FACADE_FRAC = 0.25;
 
+  /** @param {SceneryCtx} ctx */
   function create(ctx) {
     const { out, glassBuf, def, theme, NIGHT, MAT, lod,
             seat,

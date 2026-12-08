@@ -22,62 +22,23 @@
  * developer dashboard with this page's exact URL registered as a Redirect URI,
  * and their account on that app's user allowlist.
  *
- * AUTH is Authorization Code with PKCE, browser-only — a static site has
- * nowhere to hide a client secret, which is exactly the case PKCE exists for.
- * Tokens go to localStorage; the one-shot verifier/state go to sessionStorage
- * because they must not outlive the tab.
+ * AUTH (PKCE, the token store, the token endpoint) lives in
+ * js/audio/spotify-auth.js (SpotifyAuth); this file keeps the session.
  *
  * FAILURE POSTURE. Offline, blocked script, expired or revoked token, free
  * account, unsupported browser — each ends as a readable line in #as-sp-status
  * with the built-in MP3 music still playing. Nothing here may throw into boot.
  */
 window.SpotifyMusic = (function () {
+  const { FETCH_TIMEOUT_MS, readBody, readJson, bindResponse,
+    S_VERIFY, S_STATE, S_ARRANGE, ss, ssSet, ssDel,
+    readToken, writeToken, clearToken,
+    randomB64, challengeFor, cryptoOk, authorizeUrl, postToken } = SpotifyAuth;
   const K_ID = "apex26.spotify.clientId";
-  const K_TOKEN = "apex26.spotify.token";
-  const S_VERIFY = "apex26.spotify.verifier";   // sessionStorage: one auth round-trip
-  const S_STATE = "apex26.spotify.state";
-  const S_ARRANGE = "apex26.spotify.arrangeState";
   let arrangeAfterLogin = false;
   const K_CTX = "apex26.spotify.context";       // chosen playlist uri, or "liked"
   const K_MODE = "apex26.spotify.mode";         // "remote" (Connect) | "browser" (SDK)
   const K_DEV = "apex26.spotify.device";        // remote mode: which device to play on
-  // Every Spotify fetch (token exchange AND Web API) is abandoned after this.
-  // A hung request otherwise wedges whatever awaits it — the poll's in-flight
-  // guard, or a CONNECT press — until the tab dies. Same value as
-  // F1API's FETCH_TIMEOUT_MS (js/data/api.js), which is not reachable from here.
-  const FETCH_TIMEOUT_MS = 15000;
-  const responseControllers = new WeakMap();
-
-  // Fetch resolves when headers arrive; a server can then leave the response
-  // body pending forever. Every body consumer needs the same bound as the
-  // request itself, and the explicit race also settles deterministic test
-  // doubles whose reader does not reject when AbortController fires.
-  function readBody(r, method, ac) {
-    ac = ac || (r && responseControllers.get(r)) || null;
-    let timer = null;
-    const body = Promise.resolve().then(() => r[method]()).catch(() => null);
-    const timeout = new Promise((resolve) => {
-      timer = setTimeout(() => {
-        if (ac) { try { ac.abort(); } catch (e) { /* abort may already be settled */ } }
-        resolve(null);
-      }, FETCH_TIMEOUT_MS);
-    });
-    return Promise.race([body, timeout]).then((value) => {
-      if (timer) clearTimeout(timer);
-      return value;
-    });
-  }
-  function readJson(r, ac) { return readBody(r, "json", ac); }
-
-  // playlist-read-private / user-library-read are what let the panel OFFER
-  // something to play. Without a chosen context, "play" on a freshly
-  // transferred device resumes nothing: a browser that has never played has no
-  // context to resume, so the device connects and stays silent.
-  const SCOPES = "streaming user-read-playback-state " +
-    "user-modify-playback-state user-read-currently-playing " +
-    "playlist-read-private user-library-read";
-  const AUTH_URL = "https://accounts.spotify.com/authorize";
-  const TOKEN_URL = "https://accounts.spotify.com/api/token";
   const SDK_URL = "https://sdk.scdn.co/spotify-player.js";
   const API = "https://api.spotify.com/v1";
 
@@ -122,13 +83,11 @@ window.SpotifyMusic = (function () {
      every call. Keys keep the apex26. prefix and stay bare strings on disk.
      Safari private mode throws on read AND write; the lane swallows both and
      records the write failure in store.broken. Only ever called from
-     DOMContentLoaded and handlers, so GameStore is loaded by then. */
+     DOMContentLoaded and handlers, so GameStore is loaded by then. The token
+     and the sessionStorage one-shot keys are SpotifyAuth's. */
   function ls(k) { return GameStore.store.raw(k); }
   function lsSet(k, v) { GameStore.store.rawSet(k, v); }
   function lsDel(k) { GameStore.store.rawDel(k); }
-  function ss(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
-  function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* Safari private mode throws on write */ } }
-  function ssDel(k) { try { sessionStorage.removeItem(k); } catch (e) { /* Safari private mode throws on write */ } }
 
   function clientId() { return (ls(K_ID) || "").trim(); }
   // TWO WAYS TO PLAY, and remote is the default because it works everywhere.
@@ -161,13 +120,6 @@ window.SpotifyMusic = (function () {
   let lists = [];                                // [{name, uri}] for the picker
   let devices = [];                              // remote mode: the account's devices
 
-  function readToken() {
-    try { const t = JSON.parse(ls(K_TOKEN) || "null"); return t && t.access_token ? t : null; }
-    catch (e) { return null; }
-  }
-  function writeToken(t) { lsSet(K_TOKEN, JSON.stringify(t)); }
-  function clearToken() { lsDel(K_TOKEN); }
-
   function status() { return { state, message, deviceId, track }; }
   function connected() { return state === "connected"; }
   function setStatus(s, msg) { state = s; message = msg || ""; emit(); }
@@ -183,21 +135,6 @@ window.SpotifyMusic = (function () {
   function onChange(fn) {
     if (typeof fn === "function") subs.push(fn);
     return function off() { const i = subs.indexOf(fn); if (i >= 0) subs.splice(i, 1); };
-  }
-
-  function b64url(bytes) {
-    const a = new Uint8Array(bytes);
-    let s = "";
-    for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
-    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
-  function randomB64(n) { const a = new Uint8Array(n); crypto.getRandomValues(a); return b64url(a); }
-  function challengeFor(v) {
-    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)).then(b64url);
-  }
-  function cryptoOk() {
-    return typeof crypto !== "undefined" && !!crypto.getRandomValues &&
-      !!crypto.subtle && typeof crypto.subtle.digest === "function";
   }
 
   // THE #1 SETUP FAILURE is a redirect URI that does not match the dashboard
@@ -283,29 +220,6 @@ window.SpotifyMusic = (function () {
     });
   }
 
-  function postToken(body) {
-    const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = ac ? setTimeout(() => ac.abort(), FETCH_TIMEOUT_MS) : null;
-    const opts = {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body,
-    };
-    if (ac) opts.signal = ac.signal;
-    return fetch(TOKEN_URL, opts)
-      .then((r) => readJson(r, ac).then((j) => {
-        if (j !== null) return j;
-        Log.debug("audio", "Spotify token response unreadable (HTTP " + r.status + ")");
-        return { error: "bad_response" };
-      }))
-      .catch((e) => {
-        // Debug: a refresh is retried per API call while offline. Never log the body — it holds the token.
-        Log.debug("audio", "Spotify token request failed:", e && (e.name + ": " + e.message));
-        return { error: e && e.name === "AbortError" ? "timeout" : "network" };
-      })
-      .then((j) => { if (timer) clearTimeout(timer); return j; });
-  }
-
   function beginAuth() {
     const cid = clientId();
     if (!cid) { setStatus("off", copyOff()); return Promise.resolve(); }
@@ -323,11 +237,7 @@ window.SpotifyMusic = (function () {
     else ssDel(S_ARRANGE);
     setStatus("connecting", "Redirecting to Spotify to sign in…");
     return challengeFor(verifier).then((challenge) => {
-      location.assign(AUTH_URL + "?" + new URLSearchParams({
-        client_id: cid, response_type: "code", redirect_uri: redirectUri(),
-        code_challenge_method: "S256", code_challenge: challenge,
-        state: st, scope: SCOPES,
-      }).toString());
+      location.assign(authorizeUrl(cid, redirectUri(), challenge, st));
     }).catch((e) => {
       Log.warn("audio", "Spotify sign-in failed: " + ((e && e.message) || e));
       setStatus("error", "Could not start the Spotify sign-in on this browser.");
@@ -608,7 +518,7 @@ window.SpotifyMusic = (function () {
       if (ac) o.signal = ac.signal;
       const timer = ac ? setTimeout(() => ac.abort(), FETCH_TIMEOUT_MS) : null;
       // Logged once per failing streak: the player poll repeats this every few seconds offline.
-      return fetch(API + path, o).then((r) => { apiFailing = false; if (r && ac) responseControllers.set(r, ac); return r; }, (e) => {
+      return fetch(API + path, o).then((r) => { apiFailing = false; if (r && ac) bindResponse(r, ac); return r; }, (e) => {
         if (!apiFailing) { apiFailing = true; Log.warn("audio", "Spotify API " + path.split("?")[0] + " failed:", e && (e.name + ": " + e.message)); }
         return null;
       }).then((r) => {

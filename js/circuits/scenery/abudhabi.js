@@ -52,8 +52,7 @@
       // sl()/R(): sl(f) is the scenery key whose racing frac is f (the brands_hatch
       // idiom). The marina, Ferrari World, hotel and arena keep their authored
       // keys: they were tuned in this frame and sit where the brief wants them.
-      const shift = TrackSpace.sceneryOriginDelta(api.def);
-      const sl = (f) => (f + Math.round((1 - shift) * 1e4) / 1e4) % 1;
+      const sl = (f) => (f + CircuitKit.startFrac(api.def)) % 1;
       const R = (f) => K(sl(f));
       const HP = 0.248;   // north hairpin apex (T3-T4), racing frac
 

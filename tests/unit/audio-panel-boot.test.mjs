@@ -45,6 +45,7 @@ function boot({ soundOn, musicEnabled, raceRadio, data = {}, extra = {} }) {
   sb.window = sb;
   const ctx = vm.createContext(sb);
   seedLog(ctx); seedDom(ctx);
+  vm.runInContext(read("js/audio/panel-tone.js"), ctx, { filename: absSrc("js/audio/panel-tone.js") });
   vm.runInContext(read("js/audio/panel.js").replace(/^const\b/gm, "var") + "; globalThis.__audioPanel = AudioPanel;", ctx, { filename: absSrc("js/audio/panel.js") });
   const panel = ctx.__audioPanel.create(G);
   calls.length = 0;
@@ -236,7 +237,9 @@ for (const readyState of ["loading", "interactive", "complete"]) {
     context.window = context;
     seedLog(context); seedStore(context);
     context.Log.info = (...args) => inits.push(args.join(" "));
+    vm.runInContext(read("js/audio/music-db.js"), context, { filename: absSrc("js/audio/music-db.js") });
     vm.runInContext(read("js/audio/music-lib.js"), context, { filename: absSrc("js/audio/music-lib.js") });
+    vm.runInContext(read("js/audio/spotify-auth.js"), context, { filename: absSrc("js/audio/spotify-auth.js") });
     vm.runInContext(read("js/audio/spotify.js"), context, { filename: absSrc("js/audio/spotify.js") });
     const add = elements.get("as-add"), file = elements.get("as-file");
     const save = elements.get("as-sp-save");

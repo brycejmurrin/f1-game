@@ -62,13 +62,8 @@ jobs:
       deployment: false
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: claude/f1-game-project-26h3ng
-          persist-credentials: false   # npm ci runs below: the token goes to the one push below, not .git/config
-
-      - uses: ./.github/actions/setup-apex
-
+      # SKIP CHECK FIRST (#9370, #9345 row 13): it needs only gh, so a run with a gc PR already open
+      # ends here instead of after a checkout and an npm ci it never uses.
       - name: Skip while a gc PR is open
         id: open
         env:
@@ -77,6 +72,15 @@ jobs:
           n="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("bot/knowledge-gc"))] | length')"
           echo "open gc PRs: $n"
           echo "n=$n" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.open.outputs.n == '0'
+        with:
+          ref: claude/f1-game-project-26h3ng
+          persist-credentials: false   # npm ci runs below: the token goes to the one push below, not .git/config
+
+      - uses: ./.github/actions/setup-apex
+        if: steps.open.outputs.n == '0'
 
       - name: Archive stale notes and push the branch
         id: gc

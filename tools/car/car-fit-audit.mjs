@@ -27,7 +27,7 @@
 //   node tools/car/car-fit-audit.mjs --bodies=needle,brick   + body looks (livery bodyStyle); --all-bodies = every BODY_STYLES id
 //   node tools/car/car-fit-audit.mjs --checks=GAP,PENETRATION
 //   node tools/car/car-fit-audit.mjs --json                  machine output (rows + joints)
-//   node tools/car/car-fit-audit.mjs --base origin/claude/f1-game-project-26h3ng
+//   node tools/car/car-fit-audit.mjs --base origin/<deploy branch: DEPLOY_BRANCH in tools/lib/repo.mjs>
 //        only NEW or WORSE failures vs that ref fail; pre-existing ones are listed
 //   node tools/car/car-fit-audit.mjs --write-baseline f.json / --baseline f.json
 //        the same comparison against a saved run

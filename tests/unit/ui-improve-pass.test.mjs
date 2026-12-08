@@ -177,6 +177,7 @@ function bootMenus(disk = {}, o = {}) {
   });
   vm.runInNewContext(src("js/ui/circuit-details-panel.js"), sb, { filename: absSrc("js/ui/circuit-details-panel.js") });
   vm.runInNewContext(src("js/ui/select-daily.js"), sb, { filename: absSrc("js/ui/select-daily.js") });
+  loadDom(sb);   // Dom.paintPressed / rovingStep: dom.js is eager and earlier in the page
   vm.runInNewContext(src("js/ui/select-screen.js"), sb, { filename: absSrc("js/ui/select-screen.js") });
   if (o.practicePick || o.practicePickApi) {
     const api = o.practicePickApi || {};

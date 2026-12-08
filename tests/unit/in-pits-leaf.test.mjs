@@ -6,12 +6,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { absSrc } from "../helpers/abs-src.mjs";
-import { ROOT } from "../helpers/root.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
-const load = (ctx, rel) => vm.runInContext(readFileSync(join(ROOT, rel), "utf8"), ctx, { filename: absSrc(rel) });
+const load = (ctx, rel) => loadJs(ctx, rel);
 const ctx = vm.createContext({ console });
 load(ctx, "js/race/sporting-regs.js");
 const inPit = vm.runInContext("SportingRegs.inPit", ctx);

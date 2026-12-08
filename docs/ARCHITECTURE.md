@@ -167,6 +167,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `gpu-test-run.js` | `GpuTestRun` | LAZY_PERF | GpuTestRun: the one-tap GPU TEST on a real phone (SETTINGS > METRICS > PHONE TEST > GPU TEST). |
 | `phone-recorder.js` | `PhoneRecorder` | LAZY_PERF | PhoneRecorder: a phone-only soak recorder (issue #1633). |
 | `bench-capture.js` | `BenchCapture` | LAZY_PERF | BenchCapture: the profiling record BENCHMARK (js/perf/bench-run.js) writes beside its frame stats. |
+| `bench-summary.js` | `BenchSummary` | LAZY_PERF | BenchSummary: the pure arithmetic BENCHMARK (js/perf/bench-run.js) reads its results file by. |
 | `bench-run.js` | `BenchRun` | LAZY_PERF | BenchRun: SETTINGS > GRAPHICS > BENCHMARK, a hands-free device benchmark with a results file. |
 | `metrics-panel.js` | `GameMetricsPanel` | LAZY_PERF | GameMetricsPanel: the METRICS overlay panel (snapshot + painter). |
 
@@ -228,6 +229,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `custom-team.js` | `CustomTeam` | tag | MY TEAM: load/sync, customize dialog, emblem upload. |
 | `career-backup-merge.js` | `CareerBackupMerge` | LAZY_CAREER_UI | CAREER BACKUP MERGE: how an imported backup's standalone extras meet this device's (#7879 / #7351 C5, carved from career-backup.js). |
 | `career-backup.js` | `CareerBackup` | LAZY_CAREER_UI | CAREER BACKUP: versioned export/import of all six career slots (plus optional standalone season / badges / daily and the MY TEAM identity). |
+| `career-guide.js` | `CareerGuide` | LAZY_CAREER_UI | the career guide's COPY (LAZY_CAREER_UI, #9277 m1): HOW CAREER WORKS and HOW MY TEAM WORKS, and the two modes-screen cards that open them. |
 | `career-planning-ui.js` | `CareerPlanningUI` | LAZY_CAREER_UI | Read-only Career planning cards and explicit local save recovery actions. |
 | `career-setup-ui.js` | `CareerSetupUI` | LAZY_CAREER_UI | the NEW CAREER setup panes (LAZY_CAREER_UI, #7879 m3): CAREER TYPE, the team or hire grid, the driver form, THE SEAT, YOUR PROMISE, CALENDAR and BEFORE YOU… |
 | `career-ui.js` | `CareerScreen` | LAZY_CAREER_UI | the CAREER screen (#career), LAZY_CAREER_UI. |
@@ -377,6 +379,8 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `api-wrap.js` | `SceneryApiWrap` | LAZY_TRACK_BUILD | SceneryApiWrap: the scenery(api) coordinate wrap (origin shift, reverse side, authored-frame along/every). |
 | `region.js` | `TrackSceneryRegion` | LAZY_TRACK_BUILD | Optional bounded CPU scenery emission. |
 | `detail.js` | `TrackDetail` | LAZY_TRACK_BUILD | TrackDetail: the desktop DETAIL level a track build runs at (0 = today, HIGH and every phone; 1 = ULTRA; 2 = EXTREME) and the build-time geometry its EXTREME… |
+| `cell-grid.js` | `SceneryCellGrid` | LAZY_TRACK_BUILD | SceneryCellGrid: the XZ spatial hash of TrackBuildProps' mass and barrier indexes. create(cell) buckets an id in every `cell`-metre cell its rect touches;… |
+| `water.js` | `SceneryWater` | LAZY_TRACK_BUILD | SceneryWater: the water block of TrackBuildProps buildSteps — waterSurface (one grounded slab), waterField (a basin round one station) and waterBand (a lap… |
 | `build-props.js` | `TrackBuildProps` | LAZY_TRACK_BUILD | TrackBuildProps: buildProps orchestration (guards + theme dress + scenery API + lamps + pits). |
 
 **`js/track/`**
@@ -550,17 +554,23 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `ers-layer.js` | `ErsLayer` | LAZY_AUDIO | ErsLayer — player-car MGU-K electric layer and overtake/boost cue. |
 | `mix-duck.js` | `GameAudioMix` | LAZY_AUDIO | GameAudioMix: radio and spotter duck holds, the SFX-bus dip, and the selective focus bus. create(host) reads live context, sfx bus, sfx level and the… |
 | `cues.js` | `GameAudioCues` | LAZY_AUDIO | GameAudioCues: the assist-gated one-shot cues (brake click train, drive brake tone, corner call). create(host) reads the live blip, sfxOk and now service… |
+| `venue.js` | `GameAudioVenue` | LAZY_AUDIO | GameAudioVenue: circuit reverb — the venue a track definition maps to, its generated impulse response (cached per venue, cleared on a context rebuild) and the… |
 | `engine.js` | `GameAudio` | LAZY_AUDIO | GameAudio: WebAudio for Apex 26 — a synthesized/sample-based engine voice and race SFX, plus a streamed-MP3 soundtrack. init() must be called from a user… |
+| `music-db.js` | `MusicDb` | LAZY_AUDIO | MusicDb — the IndexedDB half of MusicLib (js/audio/music-lib.js), carved out whole (#9274 m3): the one connection (open with a deadline, never caching a… |
 | `music-lib.js` | `MusicLib` | LAZY_AUDIO | MusicLib — bring your own music. |
+| `spotify-auth.js` | `SpotifyAuth` | LAZY_AUDIO | SpotifyAuth — the sign-in half of SpotifyMusic (js/audio/spotify.js), carved out whole (#9274 m1): the stored token, the PKCE pieces, the token endpoint and… |
 | `spotify.js` | `SpotifyMusic` | LAZY_AUDIO | SpotifyMusic — OPTIONAL, PERSONAL-USE Spotify Premium soundtrack for Apex 26. |
 | `rivals.js` | `RivalAudio` | LAZY_AUDIO | RivalAudio — the field around you, reduced to the player's TRACK frame. |
 | `crowd.js` | `CrowdAudio` | LAZY_AUDIO | CrowdAudio — trackside crowd ambience bed. |
 | `car-sfx.js` | `CarSfx` | LAZY_AUDIO | CarSfx — the player car's contact sounds, reduced to four 0..1 levels for GameAudio.setCarSfx, plus the pit-stop wheel guns on the stop's edges. scrub fronts… |
 | `voice-pack.js` | `VoicePack` | LAZY_AUDIO | VoicePack — recorded radio voice, composed from clips the way Crew Chief does it: fixed phrases, driver surnames, positions, numbers and gaps are separate… |
 | `battle-earcon.js` | `BattleEarcon` | LAZY_AUDIO | BattleEarcon — finite request-only gap motifs. |
+| `radio-squelch.js` | `RadioSquelch` | LAZY_AUDIO | The engineer squelch's VOICES (#9273 m2, from js/audio/radio-voice.js): the 0.12 s noise buffer, the reused band-pass + gain pool, and one static burst… |
 | `radio-voice.js` | `RadioVoice` | LAZY_AUDIO | The radio banner, spoken aloud by the browser's own speech synthesiser. |
 | `announcer-recorded.js` | `RecordedAnnouncer` | LAZY_AUDIO | A recorded read owns its pending load as well as its playing clips. |
+| `announcer-script.js` | `AnnouncerScript` | LAZY_AUDIO | The announcer's SCRIPT: every line it can say, as pure text (#9273 m1, from js/audio/announcer.js). |
 | `announcer.js` | `Announcer` | LAZY_AUDIO | The pre-race announcer: "Welcome to Apex 26…", read over the loading flyby. |
+| `panel-tone.js` | `AudioPanelTone` | LAZY_AUDIO | AudioPanelTone — the ENGINE TONE section of the MUSIC & SOUND panel (js/audio/panel.js), carved out whole (#9274 m2): the PROFILE row, the tuner sliders, the… |
 | `panel.js` | `AudioPanel` | LAZY_AUDIO | MUSIC & SOUND panel — the mixer plus the master-sound plumbing. |
 | `driving-cues.js` | `DrivingCues` | LAZY_AUDIO | assist-gated audio driving cues (braking tone + L/R corner calls). |
 
@@ -689,6 +699,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `cam-avoid.js` | `CamAvoid` | LAZY_RACE_SESSION | broadcast-camera wall / building avoidance for open circuits. |
 | `feel-fx.js` | `CamFx` | LAZY_RACE_SESSION | CamFx: the chase-cam ACCELERATION SURGE and the render-only IMPACT HOLD + FLASH (#7095, #6543 I1 + I3, D-053). |
 | `flyby-shots-data.js` | `FlybyShotsData` | LAZY_TRACK_BUILD | FLYBY SHOT TABLE: the shipped pre-race flyby sequence. |
+| `flyby-marks.js` | `FlybyMarks` | LAZY_TRACK_BUILD | FLYBY MARKS: what a flyby shot is ABOUT on this circuit — its landmarks (the built scenery it is recognised by), the lap's bounds, and its corners (apex arc,… |
 | `flyby-seq.js` | `FlybySeq` | LAZY_TRACK_BUILD | FLYBY SHOT SEQUENCER: the pre-race loading screen's camera. |
 | `tuner-panel.js` | `CamTunerEditor` | LAZY_CAM_EDITOR | the CAMERA TUNER pause-menu panel: a chip per player camera mode plus a slider per knob from CamTune.defs(), comfort knobs, a global baseline scope, presets,… |
 | `flyby-editor.js` | `FlybyEditor` | LAZY_CAM_EDITOR | FLYBY SHOT EDITOR DOM panel (LAZY_CAM_EDITOR). |
@@ -758,6 +769,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tsl-chunks.js` | `TLXShaders` | DEFERRED:three | TLXShaders.chunks: shared TSL leaves for the three.js backend. |
 | `tsl-viewport.js` | `TLXShaders` | DEFERRED:three | TLXShaders.viewport: the ONE place TLX maps a screen position to a texture position when a render target is drawn into a SUB-VIEWPORT of a fixed, larger… |
 | `tsl-carsurf.js` | `TLXCarSurf` | DEFERRED:three | TLXCarSurf: EXTREME car-surface shading detail for the TLX lit program (GfxQuality feature `carSurf`). tsl-lit.js reads GfxQuality.feature("carSurf") ONCE at… |
+| `tsl-lamp-grid.js` | `TLXShaders` | DEFERRED:three | TLXShaders.lampGrid: the CPU side of TLX's PER-CHUNK LAMPS, carved out of tsl-lit.js (#9282 m1, #7142). tsl-lit.js owns the three fixed textures' NODES and… |
 | `tsl-lit.js` | `TLXShaders` | DEFERRED:three | TLXShaders.lit: the TSL lit-shader core for the TLX backend (M3). |
 | `tsl-mat-detail-math.js` | `TLXShaders` | DEFERRED:three | TLXShaders.matDetailMath: the plain-JS twin of the EXTREME matDetail weight maths in tsl-lit.js (mdHexGrid / mdBiW / mdVarScale), carved out of tsl-lit.js… |
 | `tsl-sky.js` | `TLXShaders` | DEFERRED:three | TLXShaders.sky: the procedural sky for the TLX backend (M5). |
@@ -1649,17 +1661,18 @@ Profile persistence and the (track, time-of-day, weather) resolution live in
 ## js/car/cockpit-rig.js — `CockpitRig`
 
 Steering wheel, dash, cabin, glass and shift-light builders, moved out of
-`car-mesh.js` with the same memo caches. `CarMesh.init` forwards the renderer
+`car-mesh.js` with the same memo caches, and the wheel telemetry (#9284 m2): the
+7-seg gear/speed digits, ERS and aero bars, OT lamp, pedal/unit status plate
+(`drawWheelExtras`) and the 2000s wheel (`drawRetroTelemetry`). `CarMesh.init` forwards the renderer
 handle. Callers stay on `CarMesh.*`: the `CarMesh` return reads these keys at
 eval (`HARD_EDGES`).
 
 ## js/car/car-mesh.js — `CarMesh`
 
 Car decal-quad geometry (`carDecalData` + the shared decal meshes), the effect
-quads (brake-glow ring, rain light, exhaust/boost flames, ERS strip) and the
-gear/speed digits, ERS and pedal bars, and OT lamp, with their memo caches.
-The wheel, dash, cabin, glass and shift lights are `CockpitRig`, re-exported
-here. Only dependency is the renderer handle, injected once at boot:
+quads (brake-glow ring, rain light, exhaust/boost flames, ERS strip), with
+their memo caches. The wheel, dash, cabin, glass, shift lights and wheel
+telemetry are `CockpitRig`, re-exported here. Only dependency is the renderer handle, injected once at boot:
 `CarMesh.init(gfx)`. State-coupled car drawing (teamMesh, playerBodyMesh,
 cockpitBodyMesh, drawCockpitRig, decal textures) lives in `CarDraw` (`js/car/car-draw.js`).
 
