@@ -66,8 +66,9 @@ top-down and stops at the first row the counts refuse; the status page prints th
 3. **Workers**: an unclaimed `batch` whose merge-order deps have landed, at most `admit` a cycle and fewer than 10 in
    flight. `admit` (`admitOf` in `status-board.mjs`, which prints it) is `clamp(round(2 h × R) − landing − active
    drafts, 0, 5)`, R the merges per hour over the last 6 h (trains left out), parked drafts not counted; an empty
-   pipe admits at least 1. At `admit 0` launch only red-fix `CONTINUE PR`s and read-only TASKs. When Bryce asks for N
-   workers, quote the admit line back once; it is advice: his N, or "keep current pace", wins.
+   pipe admits at least 1. At `admit 0` launch only red-fix `CONTINUE PR`s and read-only TASKs: `brief.mjs render
+   --admit <n>` refuses the rest unless the spec quotes Bryce in `admitOverride {words, at}` (his N, or "keep current
+   pace", wins; quote the admit line back once).
 4. **Hunters**: fewer than 20 open batches, on a slice no recent hunt covered; at most 2 a cycle.
 5. **Gardener**: one survey a night, under 20 batches and nothing red (§Roles).
 6. **Planner**: hunt staging issues pile up un-batched, or fewer than 10 batches are left; one.
