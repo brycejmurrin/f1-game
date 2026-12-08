@@ -1,0 +1,104 @@
+name: Tip sweep
+
+# Every 2 h, when the deploy tip moved: run each browser group that no merge since its own last sweep routed, on the
+# deploy branch, outside the PR lanes (#7907; #7517 §3 row 6, decision D4 A). tools/ci/tip-sweep.mjs plans (pure,
+# tests/unit/tip-sweep.test.mjs); each planned group is one `sweep <group>` job, a whole group on one runner. The
+# verdict goes to the Board through tip-alarm.yml, which watches this workflow and reads the `sweep <group>` jobs.
+#
+# Not a gate: nothing requires it. Optional browser work: when queue-depth.mjs says the Linux pool is busy, the plan
+# is empty and every group keeps its base, so the next sweep picks it up. The sweep jobs join browser-group.yml's
+# fleet-wide lanes (`browser-group-lane-N`, queue: max), so a sweep never holds a ninth browser runner.
+#
+# Trust: schedule and dispatch only, on the deploy branch's own code; no input is interpolated into a shell line.
+
+on:
+  schedule:
+    - cron: "33 1-23/2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# One sweep at a time; a late one queues behind it (never cancels a sweep in flight: its verdict is the record).
+concurrency:
+  group: tip-sweep
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan the tip sweep
+    if: github.ref_name == 'claude/f1-game-project-26h3ng'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merges since each group's last sweep: first-parent history and tree lists only.
+          fetch-depth: 400
+          filter: blob:none
+      - name: Defer optional browser work when Linux is busy
+        id: admit
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/ci/queue-depth.mjs --admit-optional
+      - name: Plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ADMIT: ${{ steps.admit.outcome == 'success' && '1' || '0' }}
+          DEPLOY_BRANCH: claude/f1-game-project-26h3ng
+        run: node tools/ci/tip-sweep.mjs --github
+  sweep:
+    needs: plan
+    if: needs.plan.outputs.count != '' && needs.plan.outputs.count != '0'
+    name: "sweep ${{ matrix.group }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    concurrency:
+      group: browser-group-lane-${{ matrix.lane }}
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
+      - name: Playwright Chromium (cached)
+        uses: ./.github/actions/playwright-chromium
+      - name: Mesa llvmpipe + Xvfb
+        uses: ./.github/actions/mesa-xvfb
+      # browser-group.yml's shard step on a one-shard count plan; remote-group.mjs validates the group against
+      # package.json before anything runs.
+      - name: Run the group
+        env:
+          APEX_FAIL_ON_FLAKY: 1
+          APEX_WITH_TWINNED: 1
+          APEX_GL: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 1
+          GL: llvmpipe
+          GROUP: ${{ matrix.group }}
+          PLAN: '{"matrix":[{"shard":1,"total":1}]}'
+          SHARD: 1
+          TOTAL: 1
+        run: node tools/ci/remote-group.mjs --run-shard
+      - name: Failure artifacts
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tip-sweep-artifacts-${{ matrix.group }}
+          path: |
+            artifacts/test-results-*/
+            artifacts/report-*/
+          retention-days: 7
+          if-no-files-found: ignore

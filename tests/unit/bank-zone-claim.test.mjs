@@ -87,3 +87,25 @@ test("a near-straight loose zone (≤ BANK_RESEAT_M) does not claim its apex", (
   );
   assert.equal(liftAt(both.lift, 0.75), 0, "corner 2 stays flat — far zone was not displaced");
 });
+
+test("a turn: zone with no def.turns is skipped with a warning, not banked at the start line (#9056)", () => {
+  const warns = [];
+  // loadMesh's context has no Log: this run gets one that records.
+  const ctx = vm.createContext({
+    Log: { warn: (_c, m) => warns.push(m), info() {} },
+    TrackGeom: { cross: () => [0, 1, 0], MAT: { SAND: 1, SNOW: 2, CONCRETE: 3, GRASS: 0 } },
+    TrackSpline: { curvature: () => 0, cr: () => 0 },
+    TrackSpace: { wrap01: (v) => ((v % 1) + 1) % 1, sceneryOriginDelta: () => 0 },
+    M4: { lerp: (a, b, t) => a + (b - a) * t },
+  });
+  vm.runInContext(fs.readFileSync(absSrc("js/track/core/mesh.js"), "utf8") + "\nglobalThis.TrackMesh = TrackMesh;", ctx, {
+    filename: absSrc("js/track/core/mesh.js"),
+  });
+  const t = { n: N, total: TOTAL, hw: new Float32Array(N).fill(6), def: { id: "synthetic", bankZones: [{ turn: 3, angleDeg: 20 }], turns: null } };
+  const prof = ctx.TrackMesh.bankingProfile(t);
+  assert.ok(prof, "a profile is still returned");
+  assert.equal(near(prof.lift, 0), 0, "node 0 (the start line) stays flat");
+  assert.equal(prof.lift.reduce((m, v) => Math.max(m, v), 0), 0, "nothing is banked anywhere");
+  assert.equal(warns.length, 1, "one warning names the skipped zone");
+  assert.match(warns[0], /synthetic turn 3/);
+});

@@ -72,3 +72,14 @@ test("optionDisabled that changes nothing keeps the key (no needless rebuild)", 
   M.optionDisabled("row", "b", false);
   assert.equal(sel._srKey, key);
 });
+
+// saveDelta (#7923 m19): the one "null at default" saver — a value at its shipped default stores
+// null so a later default change reaches the player; any other value is stored as given.
+test("saveDelta stores null at default and the value otherwise", () => {
+  const { M } = load(), writes = [];
+  const store = { set: (k, v) => writes.push([k, v]) };
+  M.saveDelta(store, "hudScale", 100, true);
+  M.saveDelta(store, "hudScale", 115, false);
+  M.saveDelta(store, "looks", { a: 1 }, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(writes)), [["hudScale", null], ["hudScale", 115], ["looks", { a: 1 }]]);
+});

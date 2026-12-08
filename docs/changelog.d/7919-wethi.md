@@ -1,0 +1,1 @@
+New: APEX graphics gives the wet road more detail on three.js: puddles mirror sharply while the damp film stays blurred, and rain ripples the whole wet road. Graphics details lists it as "Wet road detail"; it is off below APEX, on every phone, and on the WebGL2 and WebGPU-native renderers, which keep today's wet road (#7919, D6).

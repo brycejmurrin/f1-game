@@ -43,6 +43,7 @@ import { BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
 const { width: VW, height: VH } = BRYCE_WINDOWS.standalone;
 const OWNER_VIEWPORT = { width: VW, height: VH };
 import { isMain } from "../lib/is-main.mjs";
+import { raceTrack, waitForApex } from "./probe-page.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
@@ -163,11 +164,7 @@ async function evalInVm() {
 }
   if (vmRoute) { await evalInVm(); process.exit(process.exitCode || 0); }
 
-// How long a track build may take before this is a real failure. Sized off a
-// MEASURED TLX build (16.6 s) with room for a loaded box, not off a round
-// number: too short reads as "the game is broken" when the game is fine.
-const TRACK_MS = 45000;
-const BOOT_MS = 45000;
+// Boot and track-build budgets (TLX monza measures 16.6 s on SwiftShader): probe-page.mjs APEX_BOOT_MS / APEX_TRACK_MS.
 
   await (async () => {
   const srv = await startStaticServer(ROOT);
@@ -186,26 +183,9 @@ const BOOT_MS = 45000;
     }, backend);
     console.error(`apex-eval: backend=${backend} track=${track}`);
     await page.goto(srv.url);
-    // 15 s was under a cold boot: __apex lands 10.3-12.6 s after goto on an
-    // idle container (2026-10-02) and later on a fresh Chromium, so the first
-    // apex_eval of a session timed out and the retry passed.
-    await page.waitForFunction(() => window.__apex != null, null, { timeout: BOOT_MS, polling: 100 });
+    await waitForApex(page);
     await page.evaluate(SHAPE);
-    await page.evaluate((t) => window.__apex.race(t), track);
-    // TRACK_MS, not 15 s. A TLX build of monza on this container's SwiftShader
-    // measures 16.6 s (2026-09-21, idle box), so the old budget was simply
-    // under the build — and BOTH halves matter. The 16.6 s was the same with
-    // and without `polling: 100`, because a predicate that becomes true is
-    // observed on the next animation frame either way; but a predicate that
-    // NEVER becomes true is a different story, and tools/check/
-    // wait-polling-lint.mjs measured a declared 3 s bound running 109,665 ms
-    // under rAF starvation. A timeout that cannot fire is not a bound, so this
-    // takes the timer polling too: the budget below is the fix for the failure
-    // seen, the polling is what makes the budget mean anything. TLX became the DEFAULT backend on 2026-09-18, so from that
-    // day this tool failed on its own default while every sibling kept
-    // working: agent.mjs already budgets 20 s, shot.mjs 120 s, ssr-probe 120 s.
-    await page.waitForFunction(() => window.__apex.info().track != null, null, { timeout: TRACK_MS, polling: 100 });
-    await sleep(1600); // mesh build
+    await raceTrack(page, track, { sleep });   // timer-polled waits + the 1.6 s mesh-build settle
 
     const result = await page.evaluate(async ({ expr, raw }) => {
       try {

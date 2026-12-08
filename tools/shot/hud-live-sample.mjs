@@ -31,13 +31,12 @@
 import { launchChromium, shutdown, sleep, startStaticServer } from "../lib/harness.mjs";
 import { resolveUIProfile } from "../lib/ui-device-profile.mjs";
 import { DEVICES } from "../lib/hud-survey-matrix.mjs";
+import { raceTrack, waitForApex } from "./probe-page.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
-const BOOT_MS = 45000;
-const TRACK_MS = 45000;
 const EDGE = 4;            // HudLayout.fit's own margin (js/ui/hud-layout.js EDGE)
 const OFF = 0.5;           // px of overshoot below which a rect counts as on screen (sub-pixel layout)
 
@@ -146,14 +145,12 @@ async function main() {
       try { localStorage.setItem("apex26.gfxBackend", "three"); localStorage.setItem("apex26.tlxForceGL", "1"); } catch (_) { /* blocked storage */ }
     });
     await page.goto(srv.url);
-    await page.waitForFunction(() => window.__apex != null, null, { timeout: BOOT_MS, polling: 100 });
+    await waitForApex(page);
     const ins = dev.ins || {};
     if (ins.sal || ins.sar || ins.sat || ins.sab) {
       await page.addStyleTag({ content: `:root{--sal:${ins.sal}px;--sar:${ins.sar}px;--sat:${ins.sat}px;--sab:${ins.sab}px;}` });
     }
-    await page.evaluate((t) => window.__apex.race(t), o.track);
-    await page.waitForFunction(() => window.__apex.info().track != null, null, { timeout: TRACK_MS, polling: 100 });
-    await sleep(1600); // mesh build
+    await raceTrack(page, o.track, { sleep });   // + the 1.6 s mesh-build settle
     // go + camera, then show every piece (a hidden piece cannot overflow, and a survey that
     // forgot to switch one on would pass it) — the same switch-all hud-survey uses. --keep
     // leaves the switches as the game booted them.

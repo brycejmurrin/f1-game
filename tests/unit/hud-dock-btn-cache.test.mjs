@@ -190,12 +190,12 @@ test("HudTyres.paint: 10 paints query the chip at most once; a detached chip is 
 
 
 function fitKeyFor(set, desktop = false) {
-  const HUD = fs.readFileSync(path.join(ROOT, "js/ui/hud.js"), "utf8");
+  const HUD = fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8");   // hlKey moved with fitHud (#7923 m2b)
   const ids = HUD.slice(HUD.indexOf("const _HL_CSS_HID"), HUD.indexOf("\n", HUD.indexOf("const _HL_CSS_HID")) + 1);
   const body = { dataset: { hlSet: set }, classList: { contains: (c) => c === "desktop" && desktop } };
   const ctx = vm.createContext({ document: { body }, Set });
   loadDom(ctx);
-  vm.runInContext(ids + "let _hlEls = [];\n" + fnSource(HUD, "function hlKey()") + "\nthis.k = (els) => { _hlEls = els; return hlKey(); };", ctx, { filename: absSrc("js/ui/hud.js") });
+  vm.runInContext(ids + "let _hlEls = [];\n" + fnSource(HUD, "function hlKey()") + "\nthis.k = (els) => { _hlEls = els; return hlKey(); };", ctx, { filename: absSrc("js/ui/hud-fit.js") });
   return ctx.k;
 }
 

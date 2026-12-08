@@ -40,6 +40,7 @@ if (require.main === module && process.argv.slice(2).some((a) => a === "--help" 
   process.exit(0);
 }
 const { buildContext, shipped, siteOf, primKey } = require("../lib/track-build-vm.cjs");
+const { overCaps, lowerCaps } = require("../lib/cap-ratchet.cjs");
 
 // ---------------------------------------------------------------------------
 // Tunables. Defaults are the measured values; every one is overridable so a
@@ -325,22 +326,14 @@ for (const id of ids) {
   out.push({ id, severe: r.severeSpots.length, spots: r.spots.length,
              pairs: r.hits.length, stats: r.stats });
   if (!asJson) { report(r); if (why) attribute(id, r); }
-  if (gate) {
-    const cap = BASELINE[id] != null ? BASELINE[id] : 0;
-    if (r.severeSpots.length > cap) {
-      failed++;
-      console.error(`FAIL ${id}: ${r.severeSpots.length} severe spots > baseline ${cap}`);
-    }
+  if (gate) for (const o of overCaps({ [id]: r.severeSpots.length }, BASELINE)) {
+    failed++;
+    console.error(`FAIL ${id}: ${o.n} severe spots > baseline ${o.cap}`);
   }
 }
 if (lower) {
-  const lowered = [];
-  for (const o of out) {
-    if (BASELINE[o.id] != null && o.severe < BASELINE[o.id]) {
-      lowered.push(`${o.id} ${BASELINE[o.id]} -> ${o.severe}`);
-      BASELINE[o.id] = o.severe;
-    }
-  }
+  const lowered = lowerCaps(BASELINE, Object.fromEntries(out.map((o) => [o.id, o.severe])))
+    .map((l) => `${l.id} ${l.from} -> ${l.to}`);
   if (lowered.length) require("node:fs").writeFileSync(BASELINE_FILE, JSON.stringify(BASELINE, null, 2) + "\n");
   console.error(lowered.length ? `lowered ${lowered.length} cap(s): ${lowered.join(", ")}` : "clip baseline: no cap above its measurement");
 }

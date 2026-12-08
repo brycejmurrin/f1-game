@@ -260,7 +260,7 @@ test("fitHud: two back-to-back fits with unchanged inputs publish identical zTop
 test("fitHud measures top-band intrinsics from the published --hud-z-top, not currentCSSZoom", () => {
   const fitSrc = read("js/ui/hud-fit.js");
   const fitAt = fitSrc.indexOf("function fitPass(");
-  const fit = fitSrc.slice(fitAt, fitSrc.indexOf("\n    return { fitPass };", fitAt));
+  const fit = fitSrc.slice(fitAt, fitSrc.indexOf("\n// THE 3 s BACKSTOP", fitAt));
   assert.match(fit, /\bconst zTopPub\b/,
     "fitHud must name zTopPub as the published top-zoom measurement source");
   assert.match(fit, /wide\(els\.minimap,\s*zTopPub\)/,
@@ -720,7 +720,6 @@ test("HUD viewport cache: a resize re-fits from the new size, and fit results ma
 
 
 test("publishing a changed top-control zoom requests one subsequent full fit", () => {
-  const hud = read("js/ui/hud.js");
   const fitSrc = read("js/ui/hud-fit.js");
   const start = fitSrc.indexOf('  set("--hud-z-dock", capDock, Math.max(btnFloor, btnScale));');
   const end = fitSrc.indexOf("  // Publish --dock-r-w in the FINAL", start);
@@ -731,8 +730,8 @@ test("publishing a changed top-control zoom requests one subsequent full fit", (
     [1.25, 3, Infinity, true], [1.25, 3, 1.2504, false], [1.6, 3, 1.8, true],
   ]) {
     let painted = String(before);
-    // fitPass writes the shared lets through `fitLets`; phoneFitStampSync still reads the bare names.
-    const fitLets = { _fitKey: "settled", _fitWait: 30, _fitPending: false };
+    // fitPass and phoneFitStampSync both reach the shared lets through `fitLets`.
+    const fitLets = { _fitKey: "settled", _fitWait: 30, _fitPending: false, _hudTop: {}, _hudBottom: {} };
     const ctx = vm.createContext({ Math, zDockPub: before, btnFloor: 1, btnScale: requested, capDock: cap, fitLets,
       get _fitKey() { return fitLets._fitKey; }, set _fitKey(v) { fitLets._fitKey = v; },
       get _fitWait() { return fitLets._fitWait; }, set _fitWait(v) { fitLets._fitWait = v; },
@@ -745,18 +744,18 @@ test("publishing a changed top-control zoom requests one subsequent full fit", (
     assert.equal(ctx._fitKey, expected ? "" : "settled", `published top zoom ${before} → ${painted || requested}`);
     assert.equal(ctx._fitWait, expected ? 0 : 30, "unchanged clamped zoom keeps steady-state backoff");
     assert.equal(ctx._fitPending, expected, "changed effective zoom keeps the full fit pending");
-    const stampStart = hud.indexOf("function phoneFitStampSync(");
-    const stampEnd = hud.indexOf("\nfunction fitHud()", stampStart);
+    const stampStart = fitSrc.indexOf("function phoneFitStampSync(");
+    const stampEnd = fitSrc.indexOf("\nfunction fitHud()", stampStart);
     assert.ok(stampStart >= 0 && stampEnd > stampStart);
     const styles = new Map();
     Object.assign(ctx, {
       document: { body: { classList: { contains: () => false } }, documentElement: ctx.root },
-      _hudTop: {}, _hudBottom: {}, _fitStamped: false, _fitClearSeq: 0,
+      _fitStamped: false, _fitClearSeq: 0,
       pickDocks() {}, els: {}, phonePaintedClash: () => false, radioPaintedKey: () => "", _stampKey: "", _stampWait: 0,
       _stampClashKey: "", _stampClashRun: 0, FIT_CLASH_TRIES: 5,
       hStyle(root, key, value) { styles.set(key, value); },
     });
-    vm.runInContext(hud.slice(stampStart, stampEnd), ctx);
+    vm.runInContext(fitSrc.slice(stampStart, stampEnd), ctx);
     vm.runInContext("phoneFitStampSync(1)", ctx);
     assert.equal(styles.get("--hud-fit-stamp"), expected ? "" : "1",
       "clash-free geometry cannot publish settled while a full fit is pending");
@@ -866,7 +865,7 @@ test("fitHud: a steady same-key full fit writes no root custom property (#2797)"
 // getComputedStyle) on every 10 Hz tick, because a voided stamp never matched the skip key. fitHud bounds the same
 // case with FIT_CLASH_TRIES; the stamp probe now does too, and probes again on a changed key or the 3 s backstop.
 test("phoneFitStampSync: a clash it cannot clear is probed a bounded number of times per key, the stamp stays voided (#7239)", () => {
-  const source = read("js/ui/hud.js");
+  const source = read("js/ui/hud-fit.js");   // the stamp probe lives in HudFit (#7923 m2b)
   const start = source.indexOf("function phoneFitStampSync(");
   const end = source.indexOf("\nfunction fitHud()", start);
   assert.ok(start >= 0 && end > start);
@@ -887,7 +886,8 @@ test("phoneFitStampSync: a clash it cannot clear is probed a bounded number of t
     phonePaintedClash: () => { rects += 4; return true; },
     hStyle(el, key, value) { styles.set(key, value); },
   });
-  vm.runInContext(HUD_DEP_SLICE + source.slice(start, end), ctx, { filename: absSrc("js/ui/hud.js") });
+  ctx.fitLets = ctx;   // the moved probe reads the shared lets through fitLets
+  vm.runInContext(HUD_DEP_SLICE + source.slice(start, end), ctx, { filename: absSrc("js/ui/hud-fit.js") });
   const ticks = (n) => { const r0 = rects; for (let i = 0; i < n; i++) vm.runInContext("phoneFitStampSync(1)", ctx); return rects - r0; };
   const perProbe = 4 * 9;   // the first probe and 8 passes
   const first = ticks(20);
@@ -908,7 +908,7 @@ test("phoneFitStampSync: a clash it cannot clear is probed a bounded number of t
 
 // #7687: bumpDock read --sar through getComputedStyle once per clash pass.
 test("bumpDock: --sar is read once per phoneFitStampSync call, not once per clash pass", () => {
-  const source = read("js/ui/hud.js");
+  const source = read("js/ui/hud-fit.js");
   const start = source.indexOf("function phoneFitStampSync("), end = source.indexOf("\nfunction fitHud()", start);
   let computed = 0, bumps = 0;
   const root = { style: { getPropertyValue: () => "" }, dataset: {} };
@@ -923,7 +923,8 @@ test("bumpDock: --sar is read once per phoneFitStampSync call, not once per clas
     setDockRW() { bumps++; }, phonePaintedClash: () => true, hStyle() {},
   });
   loadDom(ctx);   // the real Dom: safeInsets reads this context's getComputedStyle
-  vm.runInContext(HUD_DEP_SLICE + source.slice(start, end), ctx, { filename: absSrc("js/ui/hud.js") });
+  ctx.fitLets = ctx;   // the moved probe reads the shared lets through fitLets
+  vm.runInContext(HUD_DEP_SLICE + source.slice(start, end), ctx, { filename: absSrc("js/ui/hud-fit.js") });
   vm.runInContext("phoneFitStampSync(1, true)", ctx);
   assert.ok(bumps >= 2, "the clash loop ran several passes (" + bumps + ")");
   assert.equal(computed, 1, "one getComputedStyle for all passes");

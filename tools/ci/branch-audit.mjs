@@ -32,8 +32,9 @@
 //   CI         the newest workflow run on the branch's head sha.
 // Verdicts (VERDICTS below) are what the report sorts by and what
 // prune-branches --also opts into.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { gitOut, gitRun } from "../lib/git-run.mjs";
 
 // THE SURVEY SET (2026-10-02, the user's rule): only branches that have NEVER
 // had a pull request (open, closed or merged) and whose newest commit is at
@@ -138,8 +139,9 @@ export function verdictFor(b, { base, minAgeDays = 1 } = {}) {
   return "unmerged";
 }
 
-const git = (args, opts = {}) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 512 << 20, stdio: ["pipe", "pipe", "ignore"], ...opts });
-const tryGit = (args) => { try { return git(args).trim(); } catch (_) { return null; } };
+// git-run.mjs owns the spawn; the audit runs in the caller's checkout (its tests chdir into a fixture), not ROOT.
+const git = (args) => gitOut(args, { cwd: process.cwd(), maxBuffer: 512 << 20, trim: "end" });
+const tryGit = (args) => { const r = gitRun(args, { cwd: process.cwd(), maxBuffer: 512 << 20 }); return r.code === 0 ? r.out : null; };
 
 /** Every text line (trimmed, >= MIN_LINE) of a tree, per file and in one set — one cat-file process. */
 function treeLines(ref) {
@@ -147,6 +149,7 @@ function treeLines(ref) {
     const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(l);
     return m && /\.(m?js|cjs|ts|css|html|md|json|ya?ml|sh|py|txt)$/.test(m[2]) ? { sha: m[1], path: m[2] } : null;
   }).filter(Boolean);
+  // Raw bytes (blob sizes are byte counts), so not git-run, which decodes utf8.
   const res = spawnSync("git", ["cat-file", "--batch"], { input: files.map((f) => f.sha).join("\n") + "\n", maxBuffer: 1 << 30 });
   const buf = res.stdout, perFile = new Map(), all = new Set();
   let off = 0;
@@ -178,8 +181,8 @@ export function audit(branches, { base, prs = new Map(), runs = new Map(), now =
       from: null, ahead: 0, lines: 0, samePct: null, anyPct: null };
     row.ancestor = tryGit(["merge-base", "--is-ancestor", b.sha, baseRef]) !== null;
     if (!row.ancestor) {
-      const mt = spawnSync("git", ["merge-tree", "--write-tree", baseRef, ref], { encoding: "utf8" });
-      row.absorbed = mt.status === 0 && mt.stdout.split("\n")[0].trim() === baseTree;
+      const mt = gitRun(["merge-tree", "--write-tree", baseRef, ref], { cwd: process.cwd() });
+      row.absorbed = mt.code === 0 && mt.out.split("\n")[0].trim() === baseTree;
       const mb = tryGit(["merge-base", baseRef, ref]);
       if (mb) {
         row.from = base;

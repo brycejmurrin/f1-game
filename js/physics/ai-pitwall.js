@@ -105,6 +105,27 @@ var AiPitWall = (function () {
     return true;
   }
 
+  /**
+   * An OFF-PLAN stop joins the plan (#9139 H2). The box latch counts every stop and every reader indexes
+   * `lapsAt[pitStops]` (PitStrategy planInfo/windowOf, think, replan), so a wet stop on L3 against BOX L8 was
+   * counted as the L8 stop, NEXT jumped to the second slot, and an AI does not re-cut on wets. Off-plan: the fitted
+   * tread is not the slot's, and the slot was not yet due. A dry-for-dry stop pulled forward (caution, undercut)
+   * and a weather stop on or after its slot are the planned stop. Called after the fit; returns true when it wrote.
+   */
+  function alignPlan(c, laps) {
+    const plan = c && c.pitPlan, t = c && c.tyre, i = ((c && c.pitStops) | 0) - 1;
+    if (!plan || plan.scripted || !t || i < 0 || !Array.isArray(plan.lapsAt) || !Array.isArray(plan.seq)) return false;
+    const slot = plan.lapsAt[i], planned = TyreModel.AI_CLASS[plan.seq[i + 1]], lap = c.lap || 0;
+    if ((planned && (planned.tread || 0) === (t.tread || 0)) || (slot != null && lap >= slot)) return false;
+    const cls = (t.tread || 0) > 0 ? TyreModel.classForTread(t.tread) : classOfCode(t.code);
+    plan.lapsAt = plan.lapsAt.slice(0, i).concat([lap], plan.lapsAt.slice(i));
+    plan.seq = plan.seq.slice(0, i + 1).concat([cls || plan.seq[i]], plan.seq.slice(i + 1));
+    plan.stops = (plan.stops || 0) + 1;
+    const at = [0].concat(plan.lapsAt, [laps || 0]);
+    plan.stints = at.slice(1).map((v, k) => Math.max(0, v - at[k]));
+    return true;
+  }
+
   /** The two cars a pit wall watches. `world.cars` is the field; `world.isOut(car)` drops a car that is out. */
   const _rivals = { behind: false, stuck: false };
   function rivalsOf(c, world) {
@@ -209,6 +230,6 @@ var AiPitWall = (function () {
     return AiStrategy.pitNow(q) || "";
   }
 
-  return Object.freeze({ rivalsOf, wetLapsToStop, replan, think });
+  return Object.freeze({ rivalsOf, wetLapsToStop, replan, think, alignPlan });
 })();
 Object.freeze(AiPitWall);

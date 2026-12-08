@@ -181,6 +181,24 @@ test('coach applies a bounded atomic pair, undoes exact snapshot, and invalidate
   const front = S.experiment('wide', before); S.set(team.id, front); assert.ok(S.balance(team.id) < 0);
 });
 
+test('a refused sheet write records no experiment and says so (#9143 R8)', () => {
+  const f = tuneFixture(), { S, team } = f; f.build(); const before = plain(S.get(team.id));
+  const store = f.context.GameStore.store;
+  store.write = () => ({ ok: false, durable: false, reason: 'career-writer-closed' });
+  assert.equal(S.set(team.id, { arbF: before.arbF - 1 }), null, 'set reports the refusal');
+  f.button('Poor exit traction').onclick(); f.button('APPLY EXPERIMENT').onclick();
+  assert.equal(f.button('UNDO EXPERIMENT').disabled, true, 'no .after recorded, nothing to undo');
+  const status = f.container.querySelectorAll('p').find(n => n.getAttribute && n.getAttribute('role') === 'status');
+  assert.equal(status.textContent, 'The setup could not be saved; nothing was changed.');
+  delete store.write; f.input('arbF').value = before.arbF + 1; f.input('arbF').onchange();
+  store.write = () => ({ ok: false, durable: false, reason: 'career-writer-closed' });
+  f.button('RESTORE PREVIOUS SETUP').onclick();
+  assert.equal(S.get(team.id).arbF, before.arbF + 1, 'a refused RESTORE leaves the sheet and says so');
+  delete store.write; f.build();
+  f.button('Poor exit traction').onclick(); f.button('APPLY EXPERIMENT').onclick();
+  assert.equal(f.button('UNDO EXPERIMENT').disabled, false, 'an accepted write still records the experiment');
+});
+
 test('ARB split balance scales ~0.025 per click', () => {
   const f = tuneFixture(), { S, team } = f;
   const d = S.defaults(team.id);

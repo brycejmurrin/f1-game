@@ -360,3 +360,36 @@ test("team colours are memoised per team id and follow a livery edit or a new ta
   assert.equal(Pub.input({ field, teams: swapped }).ranked[0].team, "rgb(0,0,0)", "a new table clears the memo");
   assert.equal(Pub.input({ field, teams: swapped }).ranked[1].team, "");
 });
+
+test("an overlay kept open through a publisher restart keeps its feed: seq stays monotonic (#9142)", async () => {
+  const { FakeChannel } = bus();
+  let t = 1000;
+  const loops = new Map(); let n = 0;
+  const apex = { field: () => FIELD, info: () => ({ state: "race", track: "monza" }), sectorState: () => null };
+  const { Bridge } = load();
+  // The IIFE boots the host on a page with #announce and __apex already up.
+  load({
+    document: { querySelector: () => null, getElementById: (id) => (id === "announce" ? { hidden: true, dataset: {}, classList: { contains: () => false } } : null) },
+    window: { __apex: apex }, BroadcastChannel: FakeChannel, Date: { now: () => t },
+    setInterval: (fn) => { loops.set(++n, fn); return n; }, clearInterval: (id) => loops.delete(id),
+  });
+  const fireAll = () => { for (const fn of [...loops.values()]) fn(); };
+  const tv = timers(), got = [];
+  Bridge.subscribe((f) => got.push(f), { BroadcastChannel: FakeChannel, timers: tv, id: "ov" });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(loops.size, 1, "the first overlay starts the publish loop");
+  fireAll(); fireAll(); fireAll();
+  assert.equal(got.length, 3);
+  const floor = got.at(-1).seq;
+  t += Bridge.PEER_TTL_MS + 1;               // the overlay tab stalls: no heartbeat
+  fireAll();                                 // the tick expires it: peers 0, publisher stops
+  assert.equal(loops.size, 0, "no listeners: the loop stopped");
+  tv.fire();                                 // the same tab wakes: peers 0 → 1, start() runs again
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(loops.size, 1, "the publisher restarted for the returning overlay");
+  const before = got.length;
+  fireAll(); fireAll();
+  assert.equal(got.length, before + 2, "frames after the restart reach the overlay");
+  assert.ok(got[before].seq > floor, "the restarted publisher continues above the overlay's floor");
+  assert.equal(got[before].full, true, "the resumed overlay gets a full frame first");
+});

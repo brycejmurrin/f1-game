@@ -4,6 +4,7 @@
 const ShareCard = (function () {
   let fontsReady = null;
   let qrLoad = null;
+  const warn = (msg) => { if (typeof Log !== "undefined") Log.warn("ui", msg); };
 
   function hasQr() {
     try { return typeof NetQr !== "undefined" && typeof NetQr.encode === "function"; }
@@ -43,6 +44,10 @@ const ShareCard = (function () {
   function paint(ctx, ops) {
     if (!ctx) throw new Error("Image composition is unavailable");
     ctx.save();
+    try { paintOps(ctx, ops); } finally { ctx.restore(); }
+    return ctx;
+  }
+  function paintOps(ctx, ops) {
     for (const op of ops || []) {
       if (op.op === "rect") {
         ctx.fillStyle = op.color; ctx.fillRect(op.x, op.y, op.width, op.height);
@@ -58,10 +63,11 @@ const ShareCard = (function () {
         ctx.lineJoin = "round"; ctx.moveTo(op.points[0], op.points[1]);
         for (let i = 2; i < op.points.length; i += 2) ctx.lineTo(op.points[i], op.points[i + 1]);
         ctx.stroke();
-      } else if (op.op === "qr") paintQr(ctx, op);
+      } else if (op.op === "qr") {
+        // Tag a QR failure so render() drops only the QR, never masks another paint bug.
+        try { paintQr(ctx, op); } catch (error) { throw Object.assign(error, { code: "qr" }); }
+      }
     }
-    ctx.restore();
-    return ctx;
   }
 
   // Paint uses Barlow Condensed only; await that face (1.5 s cap) before drawing.
@@ -97,7 +103,12 @@ const ShareCard = (function () {
   async function render(model, specName, opts) {
     opts = opts || {};
     const doc = opts.document || (typeof document !== "undefined" ? document : null);
-    await Promise.all([ensureFonts(doc), model && model.link ? ensureQr() : Promise.resolve()]);
+    // A QR that cannot load or paint costs the card its QR, never the card.
+    const noQr = (error) => {
+      warn("share card QR dropped: " + (error && error.message));
+      model = Object.assign({}, model, { link: null });
+    };
+    await Promise.all([ensureFonts(doc), model && model.link ? ensureQr().catch(noQr) : Promise.resolve()]);
     const spec = ShareCardLayout.SPECS[specName || "portrait"];
     if (!spec) throw new Error("Unknown share-card size");
     let canvas;
@@ -112,7 +123,11 @@ const ShareCard = (function () {
         ctx.font = "700 " + size + "px 'Barlow Condensed', system-ui, sans-serif";
         return ctx.measureText(String(text)).width;
       };
-      paint(ctx, ShareCardLayout.layout(model, specName || "portrait", measure));
+      const draw = () => paint(ctx, ShareCardLayout.layout(model, specName || "portrait", measure));
+      try { draw(); } catch (error) {
+        if (!(model && model.link) || !error || error.code !== "qr") throw error;
+        noQr(error); draw();   // the layout's background rect repaints over the partial card
+      }
       return await encode(canvas, opts.maxBytes > 0 ? opts.maxBytes : MAX_BYTES);
     } finally { canvas.width = 0; canvas.height = 0; }
   }
@@ -128,18 +143,22 @@ const ShareCard = (function () {
     const nav = env.navigator || (typeof navigator !== "undefined" ? navigator : null);
     const download = env.download || browserDownload;
     const FileCtor = env.File || (typeof File === "function" ? File : null);
+    let failed = false;
     if (nav && FileCtor && typeof nav.canShare === "function" && typeof nav.share === "function") {
-      const file = new FileCtor([blob], name, { type: blob.type || "image/png" });
-      const payload = { files: [file], title: share.title || "APEX 26", text: share.text || "" };
-      if (share.url) payload.url = share.url;
-      if (nav.canShare(payload)) {
-        try { await nav.share(payload); return "shared"; }
-        catch (error) {
-          if (error && error.name === "AbortError") return "cancelled";
-          // share() needs a fresh tap: the render outlived it. A caller with a
-          // preview sheet (share.retry) asks for a second tap instead of a download.
-          if (error && error.name === "NotAllowedError" && share.retry) return "blocked";
-        }
+      // The File, canShare() and share() all sit in the try: any of them can throw,
+      // and every failure but a cancel or a blocked tap falls back to a download.
+      try {
+        const file = new FileCtor([blob], name, { type: blob.type || "image/png" });
+        const payload = { files: [file], title: share.title || "APEX 26", text: share.text || "" };
+        if (share.url) payload.url = share.url;
+        if (nav.canShare(payload)) { await nav.share(payload); return "shared"; }
+      } catch (error) {
+        if (error && error.name === "AbortError") return "cancelled";
+        // share() needs a fresh tap: the render outlived it. A caller with a
+        // preview sheet (share.retry) asks for a second tap instead of a download.
+        if (error && error.name === "NotAllowedError" && share.retry) return "blocked";
+        warn("share card share failed, saving instead: " + (error && (error.name + ": " + error.message)));
+        failed = true;
       }
     }
     if (!env.download && typeof NativeDownload !== "undefined" && NativeDownload.viable()) {
@@ -150,7 +169,8 @@ const ShareCard = (function () {
       }
     }
     await download(blob, name);
-    return "downloaded";
+    // "fallback": a share sheet was tried and failed, so the card was saved instead.
+    return failed ? "fallback" : "downloaded";
   }
 
   // True when a share-sheet API is present (Web Share, or the native bridge).

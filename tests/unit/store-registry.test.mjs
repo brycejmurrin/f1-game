@@ -34,13 +34,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import * as espree from "espree";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, jsFiles, walk, lsWrappers, tlxLatchSites } from "../helpers/store-key-scan.mjs";
 
 const STORE_RX = /\b(store|G\.store|GameStore\.store|s|st|S|this\._store|_store)\.(get|set|write|raw|rawSet|rawDel)\(\s*(["'`])([A-Za-z0-9_.\-]+)\3\s*(?:,\s*([^)]{0,80}))?/g;
 const LS_RX = /localStorage\.(getItem|setItem|removeItem)\(\s*(["'`])(apex26\.[A-Za-z0-9_.\-]+)\2\s*(?:,\s*([^)]{0,60}))?/g;
 const CONST_RX = /\b(?:const|let|var)\s+([A-Z_][A-Z0-9_]*)\s*=\s*(["'])(apex26\.[A-Za-z0-9_.\-]+)\2/g;
 const READ = new Set(["get", "raw", "getItem"]), WRITE = new Set(["set", "write", "rawSet", "setItem"]);
+
+// Shared savers in another file whose key argument reaches store.set (the per-file scan cannot follow them).
+// Each entry is proven by the test "cross-file writers forward their key to store.set" below (#7923 m19).
+const CROSS_FILE_WRITERS = new Map([["SettingRow.saveDelta", { index: 1, lane: "json", op: "set", file: "js/ui/setting-row.js", fn: "saveDelta" }]]);
 
 // Resolve only evidenced storage writes: lexical const aliases, parameters
 // forwarded by local functions, and literal configuration properties. A helper
@@ -134,6 +140,7 @@ function indirectWriters(src, file) {
     const name = memberName(call.callee), match = /^(store|G\.store|GameStore\.store|s|st|S|this\._store|_store)\.(set|write|rawSet)$/.exec(name);
     if (match) evidence(expression(call.arguments[0], scopes.get(call)), call, match[2] === "rawSet" ? "raw" : "json", match[2]);
     else if (name === "localStorage.setItem") evidence(expression(call.arguments[0], scopes.get(call)), call, "ls", "setItem");
+    else if (CROSS_FILE_WRITERS.has(name)) { const w = CROSS_FILE_WRITERS.get(name); evidence(expression(call.arguments[w.index], scopes.get(call)), call, w.lane, w.op); }
   }
   // A finite fixed point handles wrappers forwarding to another local wrapper.
   for (let round = 0, changed = true; changed && round <= functions.size; round++) {
@@ -389,4 +396,15 @@ test("the shared js/ walk includes the engine and skips circuit data, vendored c
   assert.ok(files.includes("js/game.js") && files.includes("js/core/save-schema-registry.js"));
   assert.ok(files.includes("js/garage/setup-presets.js"), "setup-presets.js writes setupPresets.* and must be scanned");
   assert.ok(!files.some((f) => f.startsWith("js/circuits/") || f.endsWith("/presets.js") || f.endsWith("/elev-presets.js") || /vendor|three\/lib/.test(f)));
+});
+
+test("cross-file writers forward their key to store.set", () => {
+  for (const [name, w] of CROSS_FILE_WRITERS) {
+    const ctx = vm.createContext({ window: {} });
+    vm.runInContext(fs.readFileSync(path.join(ROOT, w.file), "utf8"), ctx, { filename: absSrc(w.file) });
+    const [head, member] = name.split("."), writes = [];
+    const args = [{ set: (k, v) => writes.push(k) }, "probeKey", 1, false];
+    ctx.window[head][member](...args);
+    assert.deepEqual(writes, [args[w.index]], `${name} must forward argument ${w.index} as the key of store.set, or its callers are not writers`);
+  }
 });

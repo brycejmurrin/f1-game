@@ -466,6 +466,15 @@ test("a failed fetch does not read as an unpublished session", async () => {
   assert.equal(msg[0].text, "Couldn't load this session's classification. Pick it again in a moment — the free F1 API rate-limits hard.");
 });
 
+// #9045 C3: a row that throws in paint() reached no error arm; the slot sat cleared on "loading".
+test("a malformed session_result row shows the error card, not a blank slot", async () => {
+  const tree = await render({ sessionKey: 7, name: "Race", type: "Race" }, [null]);
+  const msg = find(tree, (n) => hasCls(n, "dh-empty"));
+  assert.equal(msg.length, 1);
+  assert.match(msg[0].text, /Couldn't load this session's classification/);
+  assert.equal(find(tree, (n) => hasCls(n, "dh-loading")).length, 0);
+});
+
 // /drivers is a separate request and a separate failure. Losing it must cost
 // names and colours, not the classification itself.
 test("a missing driver list still classifies by car number", async () => {

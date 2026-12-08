@@ -13,6 +13,11 @@ const MAX_CALLS_PER_TURN = 12;
 const STREAM_METADATA = new Set(["available_commands", "text", "thought", "usage", "end"]);
 const run = promisify(execFile);
 
+export function grokBuildMajor(output) {
+  const version = /^grok\s+(\d+)\.\d+\.\d+\b/i.exec(output.trim());
+  return version ? Number(version[1]) : null;
+}
+
 function failure(error, message) {
   return { ok: false, error, message, source: SOURCE };
 }
@@ -69,6 +74,7 @@ function agentSummary(row, repository) {
   return {
     id: row.bcId,
     repository,
+    ...(typeof row.name === "string" && { title: safeTranscriptText(row.name, 200) }),
     status: validLabel(row.status) ? redact(row.status) : "UNKNOWN",
     agentSource: validLabel(row.source) ? redact(row.source) : null,
     createdAt: dateString(row.createdAtMs),
@@ -78,11 +84,11 @@ function agentSummary(row, repository) {
 
 const record = (value) => Boolean(value && typeof value === "object" && !Array.isArray(value));
 
-function safeTranscriptText(text) {
+function safeTranscriptText(text, max = 4_000) {
   const safe = redact(stripVTControlCharacters(text))
     .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, "<redacted:private-key>")
     .replace(/\b[A-Za-z0-9_-]{32,}#[A-Za-z0-9_-]{16,}\b/g, "<redacted:oauth-code>");
-  return safe.length <= 4_000 ? safe : `${safe.slice(0, 3_999)}…`;
+  return safe.length <= max ? safe : `${safe.slice(0, max - 1)}…`;
 }
 
 function safeIdentifier(text) {
@@ -353,21 +359,23 @@ export async function readGrokSession({ root, operation, sessionId, limit = 20, 
   try {
     const version = await run(binary, ["--version"], options);
     // Older builds may interpret an unrecognized cloud subcommand as a prompt.
-    const major = /^grok\s+(\d+)\.\d+\.\d+\b/i.exec(version.stdout.trim());
-    if (major?.[1] === "1") {
+    const major = grokBuildMajor(version.stdout);
+    if (major === 1) {
       return {
         ...failure("provider_unsupported", "Grok Build 1.x has no Cloud session commands."),
         next: "Use Grok Build 2.x on the MCP host for Cloud sessions, or grok-local for registered local sessions.",
       };
     }
-    if (!major || Number(major[1]) < 2) {
+    if (major === null || major < 2) {
       return failure("provider_version", "Grok Cloud reads require Grok Build 2.0 or later.");
     }
 
     if (operation === "list") {
       const result = await run(binary, ["cloud", "list", "--format", "json", "--repo", repository, "--limit", String(limit)], options);
-      const items = jsonLines(result.stdout).map((row) => agentSummary(row, repository)).filter(Boolean).slice(0, limit);
-      return { ok: true, source: SOURCE, items, nextCursor: null };
+      const rows = jsonLines(result.stdout);
+      const items = rows.map((row) => agentSummary(row, repository)).filter(Boolean).slice(0, limit);
+      return { ok: true, source: SOURCE, items, nextCursor: null, untrustedData: true,
+        listCompleteness: { state: "bounded", limit, limitReached: rows.length >= limit } };
     }
 
     const result = await run(binary, ["cloud", "get", sessionId, "--format", "json"], options);
@@ -375,7 +383,7 @@ export async function readGrokSession({ root, operation, sessionId, limit = 20, 
     if (session?.id !== sessionId) {
       return failure("session_not_found", "The Grok Cloud session was not found in this repository.");
     }
-    if (operation === "status") return { ok: true, source: SOURCE, session };
+    if (operation === "status") return { ok: true, source: SOURCE, session, untrustedData: true };
 
     const transcript = await run(binary, ["cloud", "transcript", sessionId, "--stdout"], runOptions(root, signal, MAX_TRANSCRIPT_BYTES, 25_000, cliEnv));
     return transcriptPage(transcript.stdout, session, limit, cursor);

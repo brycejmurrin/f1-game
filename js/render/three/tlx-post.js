@@ -513,6 +513,9 @@
     // fogVol (#7919 m7): APEX, not a phone, float32-filterable. Off keeps today's god-ray graph and tap count.
     let fogVol = false;
     try { fogVol = !ctx.isMobile && GfxQuality.feature("fogVol") === true && !!(renderer.hasFeature && renderer.hasFeature("float32-filterable")); } catch (_) { fogVol = false; }
+    // wetHi (#7919 m4): APEX, not a phone; the hi composite reads the lit pass's puddle tag (tsl-post.js).
+    let wetHi = false;
+    try { wetHi = !ctx.isMobile && tagOn && GfxQuality.feature("wetHi") === true; } catch (_) { wetHi = false; }
     // SSGI temporal accumulation (tsl-gi.js giAccPass): wherever SSGI is built on native WebGPU.
     const giTemporal = !!(HI && HI.ssgi && webgpu);
     const EX0 = agx || velTex || giTemporal ? { agx, velTex, giTemporal } : null;
@@ -521,7 +524,7 @@
       sceneTex: sceneRT.texture, sceneTagTex, sceneDepthTex,
       dirtTex, whiteTex, blackTex,
       trackMaterial, vp: phys ? VP : null, hdrPeak, webgpu,
-      hi, ownTexture, contactSS: !!ctx.contactSS, fogVol,
+      hi, ownTexture, contactSS: !!ctx.contactSS, fogVol, wetHi,
     }, ex || {});
     // A desktop extra that fails to build must not cost the chain: first without this PR's extras (velocity, SSGI
     // accumulation, AgX), then today's pass set with nothing extra. With neither, a throw is the chain's (as before).

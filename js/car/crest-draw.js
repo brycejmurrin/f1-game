@@ -291,7 +291,7 @@ const LiveryCrests = (function () {
     function emblemLetter(ctx, f, P, teamId, cx, cy, size) {
       const legend = legendOf(teamId);
       const name = legend && legend.car ? String(legend.car) : teamShort(teamId);
-      const ch = (name.trim()[0] || "A").toUpperCase();
+      const ch = (Array.from(name.trim())[0] || "A").toUpperCase(); // whole code point (#9144)
       drawWordmark(ctx, ch, { x: f.X(cx - size / 2), y: f.Y(cy - size / 2), w: f.S(size), h: f.S(size) }, P.alt, { align: "center", pad: 0 });
     }
     function poly(ctx, f, pts) {

@@ -149,15 +149,6 @@ const TrackBuildProps = (function () {
     track.sceneryStepM = sceneryStepM;
     const NIGHT = track._night != null ? track._night : !!def.night;
 
-    // Rendered-terrain raycast for exact prop anchoring: anchor-based props
-    // (walls, fences, trees) sit on the ACTUAL carved/clipped terrain ribbon
-    // rather than the closed-form groundYAt approximation, so they never float
-    // or sink where the ribbon is lowered (corner-inside verges, the channel cut
-    // through an elevation mound — Miami s≈0.11). Tracks.terrainY is the one
-    // terrain sampler (#7132, Bryce's D5 b): every triangle, a 1 cm metric edge
-    // slack, null off the ribbon. The scenery api's terrainYAt is that sampler.
-    const terrainYAt = (x, z) => Tracks.terrainY(track, x, z);
-
     // Hard guarantee: NO scenery primitive may sit on the racing surface.
     // Every shape — the helpers below AND the raw emitters handed to each
     // circuit's bespoke scenery() — funnels through these guarded wrappers.
@@ -502,23 +493,8 @@ const TrackBuildProps = (function () {
     let pyMin = Infinity;
     for (let i = 0; i < n; i++) if (py[i] < pyMin) pyMin = py[i];
     const surface = track.surface || TrackSurface.profile(track.def, track);
-    const groundYAt = (k, dist, side) => {
-      return surface.heightAt(k, dist, side);
-    };
-    // The universal ground slab that stood here (a 1600 m addBox under the lap's
-    // low point) is gone: buildFloor's mesh already reaches >= 1400 m past the
-    // track on every backend, WGX had dropped the slab for its lamp artefacts,
-    // and its top fought the terrain on 34 circuits (439 pairs).
-    const frameAt = (frac) => {
-      const k = Math.round(TrackSpace.wrap01(frac) * n) % n;
-      return {
-        k, c: [px[k], py[k], pz[k]],
-        r: [track.rx[k], track.ry[k], track.rz[k]],
-        u: upOf(track, k),
-        t: [track.tx[k], track.ty[k], track.tz[k]],
-        hw: hw[k],
-      };
-    };
+    const { terrainYAt, groundYAt, frameAt, sampleFootprint, groundAt, waterLevelY } =
+      SceneryGuards.ground({ track, surface, diagnostics });   // the ground queries (#7927 m3d)
     // Mutable opts so recordBarrier can be wired once defined below (T3 drape
     // collision). Same object identity TrackModels.create closes over.
     const modelsOpts = {
@@ -680,47 +656,6 @@ const TrackBuildProps = (function () {
       frustum: (o, foot, r0, r1, h, col, seg, b) => addFrustum(o, foot, r0, r1, h, col, seg, b),
     };
 
-    // groundAt(): THE height a foot stands at (#7333). One sample at (x, z) by
-    // default; with `size` [w, d] (+ `basis`, as foundation) the 3x3 footprint
-    // corners, edge midpoints and centre, reduced by `pick` (read only with `size`): "lo" (lowest, for
-    // a fill that must reach the ground), "hi" (highest, for a lift that must
-    // clear it) or "mid" (the centre sample; the mean of the finite samples when
-    // the centre is off the ribbon). When EVERY sample is off the rendered
-    // ribbon it returns `fallback` and counts the miss on
-    // diagnostics.groundFallback: the explicit, audited form of the 106
-    // hand-written `gy != null ? gy : a.c[1]` fallbacks (#7332).
-    const FOOT9 = [-0.5, 0, 0.5];
-    const sampleFootprint = (cx, cz, size, basis, fn) => {
-      const b = basis || [[1, 0, 0], UPV, [0, 0, 1]];
-      const r = b[0], f = b[2];
-      for (const sx of FOOT9) for (const sf of FOOT9) {
-        const x = cx + r[0] * sx * size[0] + f[0] * sf * size[1];
-        const z = cz + r[2] * sx * size[0] + f[2] * sf * size[1];
-        const y = terrainYAt(x, z);
-        if (y != null && Number.isFinite(y)) fn(y, sx === 0 && sf === 0);
-      }
-    };
-    const groundAt = (x, z, opts) => {
-      const o = opts || {};
-      const fallback = o.fallback !== undefined ? o.fallback : null;
-      if (!o.size) {
-        const y = terrainYAt(x, z);
-        if (y != null && Number.isFinite(y)) return y;
-        diagnostics.groundFallback++;
-        return fallback;
-      }
-      const pick = o.pick || "mid";
-      let lo = Infinity, hi = -Infinity, sum = 0, cnt = 0, mid = null;
-      sampleFootprint(x, z, o.size, o.basis, (y, centre) => {
-        if (y < lo) lo = y;
-        if (y > hi) hi = y;
-        sum += y; cnt++;
-        if (centre) mid = y;
-      });
-      if (!cnt) { diagnostics.groundFallback++; return fallback; }
-      return pick === "lo" ? lo : pick === "hi" ? hi : mid != null ? mid : sum / cnt;
-    };
-
     // foundation(): fill from `top` down to the LOWEST ground under the
     // footprint. Samples corners AND centre, because a single groundYAt() reuse
     // across a wide model assumes flat ground (Imola's village stood 47 m clear
@@ -758,15 +693,6 @@ const TrackBuildProps = (function () {
       addBox(o, vadd(top, rr, side * outM), headSz, headCol, b);
     };
     const overheadSpan = (spec) => models.overheadSpan(spec);
-    // Water finds its level at the LOCAL ground, not the lap's global low point.
-    // pyMin - 0.8 buried Eau Rouge's brook ~50 m under the valley floor (and every
-    // other elevated pond) while coastal sheets whose terrainY ≈ pyMin looked fine.
-    // waterSurface samples terrainYAt here; waterEmit keeps a flat pyMin - 0.82 on
-    // purpose (far cells with no terrain hit, never hillside ponds).
-    const waterLevelY = (x, z, fallbackY) => {
-      const gy = terrainYAt(x, z);
-      return (gy != null ? gy : fallbackY) - 0.8;
-    };
     const waterSurface = (k, side, gap, sz, col, opts) => {
       opts = opts || {};
       if (!finiteVec(sz, 3, true)) {
@@ -1990,20 +1916,15 @@ const TrackBuildProps = (function () {
       for (const sp of spanList) if (STAND_SPANS.has(sp.kind))
         runs.push({ s0: sp.s0, s1: sp.s1 < sp.s0 ? sp.s1 + 1 : sp.s1, side: sp.side, gap: sp.gap });
       // Authored fences (and earlier runs of this pass) per side, as node masks.
-      const fenced = { "-1": new Uint8Array(n), "1": new Uint8Array(n) };
-      const markRun = (s0, s1, side) => {
-        // A full lap (fence(0, 1, ...)) wraps s1 onto s0: every node, not one.
-        const k0 = M4.wrapIndex(s0 * n, n), span = s1 - s0 >= 1 - 1e-9 ? n - 1 : ((M4.wrapIndex(s1 * n, n) - k0) + n) % n;
-        for (let i = 0; i <= span; i++) fenced[side > 0 ? "1" : "-1"][(k0 + i) % n] = 1;
-      };
-      for (const sp of spanList) if (sp.kind === "fence") markRun(sp.s0, sp.s1, sp.side);   // catchFence notes "fence" too
+      const fenced = SceneryGuards.lapRuns(n);
+      for (const sp of spanList) if (sp.kind === "fence") fenced.mark(sp.s0, sp.s1, sp.side);   // catchFence notes "fence" too
       // Each run's fence line: BEHIND the deepest barrier face in front of the stand.
       const cands = [];
       for (const r of runs) {
         const len = (r.s1 - r.s0) * track.total;
         if (!(len >= MIN_RUN)) continue;
         const side = r.side > 0 ? 1 : -1, bar = side > 0 ? track.barR : track.barL;
-        const k0 = M4.wrapIndex(r.s0 * n, n), span = ((M4.wrapIndex(r.s1 * n, n) - k0) + n) % n;
+        const { k0, span } = fenced.range(r.s0, r.s1);
         let front = 0;
         // The barrier's inner face (markBarrier stores hw + gap - WALL_CLEAR).
         for (let i = 0; i <= span; i++) { const k = (k0 + i) % n; front = __M.max(front, bar[k] - hw[k] + WALL_CLEAR); }
@@ -2020,14 +1941,11 @@ const TrackBuildProps = (function () {
       let budget = BUDGET_M;
       for (const c of cands) {
         if (c.len > budget) continue;
-        const mask = fenced[c.side > 0 ? "1" : "-1"];
         // Any overlap skips the run: a part-fenced stand's own fence runs on the same
         // line, and two sheets there lie millimetres apart (redbull, 5 mm coplanar).
-        let covered = false;
-        for (let i = 0; i <= c.span && !covered; i++) covered = mask[(c.k0 + i) % n] === 1;
-        if (covered) continue;                       // fenced already (the circuit's own, or a nearer run)
+        if (fenced.covered(c.k0, c.span, c.side)) continue;   // fenced already (the circuit's own, or a nearer run)
         ctx.catchFence(c.r.s0, c.r.s1, c.side, c.gap, FENCE_H);
-        markRun(c.r.s0, c.r.s1, c.side);
+        fenced.mark(c.r.s0, c.r.s1, c.side);
         budget -= c.len;
       }
     };

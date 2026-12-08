@@ -215,7 +215,9 @@ const LiveryTex = (function () {
     const align = opts.align || "left";
     const maxW = R.w - pad * 2;
     const maxH = R.h - pad * 2;
-    text = String(text).toUpperCase();
+    // Code points, not UTF-16 units: an emoji-first custom team name would
+    // otherwise paint each lone surrogate as a tofu box (#9144).
+    const chars = Array.from(String(text).toUpperCase());
 
     // Find a font size that fits both width (with spacing) and height.
     // Canvas text advance scales linearly with font px, so ONE reference
@@ -226,8 +228,8 @@ const LiveryTex = (function () {
     const REF = 100;
     ctx.font = "900 " + REF + "px Arial, sans-serif";
     let refW = 0;
-    for (let i = 0; i < text.length; i++) refW += ctx.measureText(text[i]).width;
-    const perPx = refW / REF + spacing * Math.max(0, text.length - 1);
+    for (let i = 0; i < chars.length; i++) refW += ctx.measureText(chars[i]).width;
+    const perPx = refW / REF + spacing * Math.max(0, chars.length - 1);
     // Cap tracks SIZE (~0.16·SIZE was the old 160 at 1024) so a 2048 atlas
     // actually paints larger glyphs into the doubled board regions.
     const fontCap = Math.min(maxH, Math.round(SIZE * 0.16));
@@ -235,9 +237,9 @@ const LiveryTex = (function () {
     const fitsAt = (px) => {
       ctx.font = "900 " + px + "px Arial, sans-serif";
       let w = 0;
-      for (let i = 0; i < text.length; i++) {
-        w += ctx.measureText(text[i]).width;
-        if (i < text.length - 1) w += px * spacing;
+      for (let i = 0; i < chars.length; i++) {
+        w += ctx.measureText(chars[i]).width;
+        if (i < chars.length - 1) w += px * spacing;
       }
       return w <= maxW;
     };
@@ -248,11 +250,11 @@ const LiveryTex = (function () {
     // Measure final width for alignment.
     let total = 0;
     const widths = [];
-    for (let i = 0; i < text.length; i++) {
-      const cw = ctx.measureText(text[i]).width;
+    for (let i = 0; i < chars.length; i++) {
+      const cw = ctx.measureText(chars[i]).width;
       widths.push(cw);
       total += cw;
-      if (i < text.length - 1) total += size * spacing;
+      if (i < chars.length - 1) total += size * spacing;
     }
     let x = R.x + pad;
     if (align === "center") x = R.x + (R.w - total) / 2;
@@ -275,14 +277,14 @@ const LiveryTex = (function () {
       ctx.lineJoin = "miter";
       ctx.miterLimit = 2;
       let hx = x;
-      for (let i = 0; i < text.length; i++) {
-        ctx.strokeText(text[i], hx, y);
+      for (let i = 0; i < chars.length; i++) {
+        ctx.strokeText(chars[i], hx, y);
         hx += widths[i] + size * spacing;
       }
     }
     ctx.fillStyle = css(ink);
-    for (let i = 0; i < text.length; i++) {
-      ctx.fillText(text[i], x, y);
+    for (let i = 0; i < chars.length; i++) {
+      ctx.fillText(chars[i], x, y);
       x += widths[i] + size * spacing;
     }
     // Hairline same-ink stroke after the fill hardens the canvas AA fringe so
@@ -297,8 +299,8 @@ const LiveryTex = (function () {
       let sx = R.x + pad;
       if (align === "center") sx = R.x + (R.w - total) / 2;
       else if (align === "right") sx = R.x + R.w - pad - total;
-      for (let i = 0; i < text.length; i++) {
-        ctx.strokeText(text[i], sx, y);
+      for (let i = 0; i < chars.length; i++) {
+        ctx.strokeText(chars[i], sx, y);
         sx += widths[i] + size * spacing;
       }
     }

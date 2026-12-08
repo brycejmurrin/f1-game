@@ -761,6 +761,11 @@
       "presentation": "native",
       "preserve": "Library: RED / FAILED_JOB / STOPS_WAIT read-only conclusion sets and isRed; no CLI output"
     },
+    "tools/ci/lib/github-fetch.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Library: githubHeaders and retryingFetch return headers and Response objects; nothing is printed."
+    },
     "tools/ci/lib/green.mjs": {
       "action": "protocol-only",
       "presentation": "native",
@@ -1065,6 +1070,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "the = revert-red decision line with its reason verbatim; a failed read is a warning and exit 0; only --apply's git failure exits 1"
+    },
+    "tools/ci/tip-sweep.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the `= tip-sweep N group(s)` line, one sweep/skip line per group with its reason, the deferred list; --json is the plan object; --github always exits 0"
     },
     "tools/ci/prepush-live-run.mjs": {
       "action": "keep-native",
@@ -1636,6 +1646,11 @@
       "presentation": "native",
       "preserve": "Library: the preset object, store entries and read-back mismatches are returned, never printed."
     },
+    "tools/lib/cap-ratchet.cjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Library: overCaps / lowerCaps return rows; the audits that call them own all printing."
+    },
     "tools/lib/census-entry.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -2050,6 +2065,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Registered session references, CLI launch receipts, and queued or uncertain follow-up outcomes."
+    },
+    "tools/mcp/apex-grok-control.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Environment-scoped Grok session and run IDs, delivery receipts, and uncertain write outcomes."
     },
     "tools/mcp/apex-harness-accounts.mjs": {
       "action": "no-direct-output",

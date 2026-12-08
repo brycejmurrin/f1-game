@@ -12,6 +12,7 @@ const fs = require("fs");
 const path = require("path");
 const { buildContext } = require("./verify-track.cjs");
 const { kinkNodes, nearestTurn } = require("../lib/centreline-kinks.cjs");
+const { overCaps, lowerCaps } = require("../lib/cap-ratchet.cjs");
 
 const FILE = path.join(__dirname, "../../tests/data/centreline-kinks.json");
 const args = process.argv.slice(2);
@@ -23,23 +24,18 @@ const Tracks = buildContext(null, { quiet: true });
 try { require("../lib/circuit-scope.cjs").requireKnown(ids, Tracks.LIST.map((d) => d.id), "centreline-kinks"); }
 catch (e) { console.error(e.message); process.exit(2); }
 const doc = JSON.parse(fs.readFileSync(FILE, "utf8"));
-const measured = {}, over = [];
+const measured = {};
 for (const def of Tracks.LIST) {
   if (ids.length && !ids.includes(def.id)) continue;
   const kinks = kinkNodes(Tracks.build(def));
   measured[def.id] = kinks.length;
-  const pinned = doc.counts[def.id] || 0;
-  if (kinks.length > pinned) over.push(`${def.id}: ${kinks.length} > pinned ${pinned}`);
   if (!gate && !update) for (const x of kinks)
     console.log(`${def.id.padEnd(14)} node ${String(x.k).padStart(5)}  frac ${x.frac.toFixed(3)}  R ${x.R.toFixed(1)} m < hw ${x.hw.toFixed(1)} m  turn #${nearestTurn(def, x.frac)}`);
 }
 const total = Object.values(measured).reduce((a, b) => a + b, 0);
+const over = overCaps(measured, doc.counts).map((o) => `${o.id}: ${o.n} > pinned ${o.cap}`);
 if (update) {
-  let lowered = 0;
-  for (const [id, n] of Object.entries(measured)) {
-    const had = doc.counts[id] || 0;
-    if (n < had) { if (n) doc.counts[id] = n; else delete doc.counts[id]; lowered++; }
-  }
+  const lowered = lowerCaps(doc.counts, measured, { dropZero: true }).length;
   fs.writeFileSync(FILE, JSON.stringify(doc, null, 2) + "\n");
   console.log(`centreline-kinks: lowered ${lowered} circuit(s)`);
 }
