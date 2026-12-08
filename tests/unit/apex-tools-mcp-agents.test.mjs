@@ -491,16 +491,28 @@ test("Cursor lifecycle uses pinned routes and checks repository and run identity
   const run = { id: "run-fixture", agentId: AID };
   const agentPath = `/v1/agents/${AID}`;
   const runPath = `${agentPath}/runs/${run.id}`;
+  const accounts = JSON.stringify({
+    "cursor-cloud": { b: { keyEnv: "CURSOR_API_KEY_B" } },
+    "grok-cloud": { a: { keyEnv: "GROK_API_TOKEN_A" }, b: { profile: "managed" } },
+  });
+  const namedReads = {
+    APEX_HARNESS_ACCOUNTS: accounts,
+    CURSOR_API_KEY_B: "fixture-cursor-b",
+    GROK_API_TOKEN_A: " fixture-grok-a ",
+  };
   for (const [env, error] of [
     [{ CURSOR_API_KEY: "fixture-read-key" }, "missing_credential"],
-    [{ CURSOR_API_KEY: "fixture-read-key", APEX_CURSOR_WRITE_API_KEY: " fixture-read-key " }, "credential_scope_required"],
+    [{ ...namedReads, CURSOR_API_KEY: "fixture-read-key", APEX_CURSOR_WRITE_API_KEY: " fixture-read-key " }, "credential_scope_required"],
+    [{ ...namedReads, APEX_CURSOR_WRITE_API_KEY: "fixture-cursor-b" }, "credential_scope_required"],
+    [{ ...namedReads, APEX_CURSOR_WRITE_API_KEY: "fixture-grok-a" }, "credential_scope_required"],
+    [{ APEX_HARNESS_ACCOUNTS: "invalid", APEX_CURSOR_WRITE_API_KEY: "fixture-write-key" }, "account_config_invalid"],
   ]) {
     const result = await controlCursor({ operation: "archive", sessionId: AID }, {
-      root, env, fetchImpl: async () => assert.fail("Cursor should not receive a request with the read key"),
+      root, env, fetchImpl: async () => assert.fail("Cursor should not receive a request with an invalid credential configuration"),
     });
     assert.equal(result.error, error);
   }
-  const env = { CURSOR_API_KEY: "fixture-read-key", APEX_CURSOR_WRITE_API_KEY: "fixture-write-key" };
+  const env = { ...namedReads, CURSOR_API_KEY: "fixture-read-key", APEX_CURSOR_WRITE_API_KEY: "fixture-write-key" };
   const cases = [
     ["start", { prompt: "fixture", sessionId: AID, ref: "topic" }, [], "/v1/agents",
       { agentId: AID, prompt: { text: "fixture" }, autoCreatePR: false, workOnCurrentBranch: false,

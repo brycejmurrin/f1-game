@@ -78,6 +78,20 @@ export function harnessAccounts(env) {
   }
 }
 
+export function validateHarnessWriteCredential(env, credential) {
+  const config = harnessAccounts(env);
+  if (!config.ok) return config;
+
+  const namedReadBindings = Object.values(config.registry)
+    .flatMap((accounts) => Object.values(accounts).map((entry) => entry.keyEnv))
+    .filter(Boolean);
+  const readBindings = ["CURSOR_API_KEY", "GROK_API_TOKEN", "ANTHROPIC_API_KEY", ...namedReadBindings];
+  if (readBindings.some((name) => env[name]?.trim() === credential)) {
+    return failure("credential_scope_required", "Bind a dedicated write key distinct from the default and named harness read credentials.");
+  }
+  return { ok: true };
+}
+
 export function selectHarnessAccount(config, provider, account, env, { initializeProfile = false } = {}) {
   if (typeof account !== "string" || !alias.test(account) || !providers.includes(provider)) {
     return failure("bad_args", "Choose a valid account alias and an account-aware provider.");
