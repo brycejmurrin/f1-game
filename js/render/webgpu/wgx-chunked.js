@@ -394,7 +394,7 @@ const WGXChunked = (function () {
         !(o.surfaceId === 16 && !core.frameRoadChunkLamps);
       if (_perChunkOK && core.frameAllLights && typeof LampChunks !== "undefined") {
         let seg = _ciSeg.get(chunks);
-        const table = LampChunks.resolve(core.frameAllLights, chunks, core.framePerChunk);
+        const table = LampChunks.resolve(core.frameAllLights, chunks, core.framePerChunk, void 0, core.frameToken);   // once per begin() (#9434)
         if (!seg || seg.table !== table) {
           if (!seg) _ciLive++;
           const need = table.concat.length;

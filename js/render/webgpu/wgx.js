@@ -1223,6 +1223,7 @@ const WGX = (function () {
         get frameCullFog() { return frameCullFog; },
         get framePerChunk() { return framePerChunk; },
         get frameAllLights() { return frameAllLights; },
+        get frameToken() { return _presentCount; },   // bumped once per begin(): LampChunks.resolve's tok (#9434)
         get frameRoadChunkLamps() { return frameRoadChunkLamps; },
         get frameNL() { return frameNL; },
         get lampPass() { return _lmPass; },
