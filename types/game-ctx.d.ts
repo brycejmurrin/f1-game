@@ -708,9 +708,8 @@ interface GameCtx {
   readonly satAdjust: (rgb: Vec3, amt: number) => Vec3;
   /** Falling rain at the followed car, independent of road wetness (0..1.5). */
   readonly viewRainfall: () => number;
-  readonly isWetRoad: () => boolean;
-  readonly isWetAt: (c?: { s: number; x: number } | null) => boolean;
-  readonly initRainDrops: () => void;
+  /** The live WeatherArc instance (js/race/weather-arc.js): its road wet gates and the drizzle reseed (#9198 row 5). */
+  readonly wxArc: { isWetRoad(): boolean; isWetAt(c?: { s: number; x: number } | null): boolean; seedDrizzle(): void };
   readonly isFloodActiveSession: () => boolean;
   readonly _nightAmbientBand: () => number;
   readonly applyLightTune: (fromApplyRace?: boolean, opts?: { holdRebuild?: boolean }) => void;

@@ -29,8 +29,8 @@ function boot() {
   const G = {
     clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     store: { get: (_k, d) => d, set() {} },
-    satAdjust: (c) => c, isRaining: () => false, isWetRoad: () => false,
-    isFloodActiveSession: () => false, _nightAmbientBand() {}, initRainDrops() {},
+    satAdjust: (c) => c, isRaining: () => false, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
+    isFloodActiveSession: () => false, _nightAmbientBand() {},
     applyLightTune: (f, o) => ltStore.apply(f, o),
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },
     frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },

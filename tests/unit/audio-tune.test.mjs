@@ -1770,7 +1770,7 @@ test("car SFX levels follow the car's own state, never the road's curvature", ()
   const sent = [], guns = [];
   sb.GameAudio.setCarSfx = (o) => sent.push({ ...o });
   sb.GameAudio.pitGun = (t) => guns.push(t);
-  const G = { vTop: () => 100, isWetRoad: () => false };
+  const G = { vTop: () => 100, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} } };
   const S = vm.runInContext("CarSfx", vctx).create(G);
   const L = (c, v) => ({ ...S.levels(c, v) });
 
@@ -1807,7 +1807,7 @@ test("car SFX levels go out once per frame across substeps; flips and pit edges 
   const sent = [], guns = [];
   sb.GameAudio.setCarSfx = (o) => sent.push({ ...o });
   sb.GameAudio.pitGun = (t) => guns.push(t);
-  const G = { vTop: () => 100, isWetRoad: () => false, raceT: 10 };
+  const G = { vTop: () => 100, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, raceT: 10 };
   const S = vm.runInContext("CarSfx", vctx).create(G);
   const car = { speed: 50, frontUtil: 1.05, pitState: "none" };
   const frame = (steps, each) => { wallMs += 16; for (let k = 0; k < steps; k++) { if (each) each(k); S.update(car); G.raceT += 1 / 240; } };
@@ -1829,7 +1829,7 @@ test("a rewind that jumps the race clock across a pit edge re-seeds wheel guns s
   const guns = [];
   sb.GameAudio.setCarSfx = () => {};
   sb.GameAudio.pitGun = (t) => guns.push(t);
-  const G = { vTop: () => 100, isWetRoad: () => false, raceT: 50 };
+  const G = { vTop: () => 100, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, raceT: 50 };
   const S = vm.runInContext("CarSfx", vctx).create(G);
   const car = { speed: 10, pitState: "none" };
   S.update(car);
@@ -1859,7 +1859,7 @@ test("after a rewind the clock baseline follows the rewound raceT, so replayed s
   const guns = [];
   sb.GameAudio.setCarSfx = () => {};
   sb.GameAudio.pitGun = (t) => guns.push(t);
-  const G = { vTop: () => 100, isWetRoad: () => false, raceT: 50 };
+  const G = { vTop: () => 100, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, raceT: 50 };
   const S = vm.runInContext("CarSfx", vctx).create(G);
   const car = { speed: 10, pitState: "none" };
   S.update(car);
@@ -2036,7 +2036,7 @@ test("pit limiter follows the lane's own predicate (the exit road too); a red fl
   sb.GameAudio.setCarSfx = () => {};
   sb.GameAudio.pitGun = (t) => guns.push(t);
   const exitRoad = new Set();
-  const G = { vTop: () => 100, isWetRoad: () => false, pits: { held: (c) => c.pitState === "lane" || exitRoad.has(c) } };
+  const G = { vTop: () => 100, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, pits: { held: (c) => c.pitState === "lane" || exitRoad.has(c) } };
   const S = vm.runInContext("CarSfx", vctx).create(G);
   const car = { speed: 20, pitState: "out" };
   exitRoad.add(car);

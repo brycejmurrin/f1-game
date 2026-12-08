@@ -50,7 +50,7 @@ async function run({ env, palette, tod = "default", night = false }) {
     clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     // the atmosphere module writes these real G members (js/game.js declares them)
     _cloudBase: undefined, _ltBase: undefined, _ltFlash: 0, _ltNextT: 0, _lastFloodEmit: undefined,
-    satAdjust: (c) => c, isWetRoad: () => false, isFloodActiveSession: () => false,
+    satAdjust: (c) => c, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, isFloodActiveSession: () => false,
     _nightAmbientBand: () => 0, applyLightTune: () => {},
     // loadTrack seeds these once; applyRaceSettings only refines them.
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },

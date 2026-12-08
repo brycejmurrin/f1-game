@@ -74,7 +74,7 @@ test("fakeG refuses a member G lacks, and names it", () => {
 });
 
 test("fakeG accepts real members and closes the fake like the real G", () => {
-  const G = fakeG({ raceWeather: "dry", isWetRoad: () => false, _cloudBase: undefined });
+  const G = fakeG({ raceWeather: "dry", wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, _cloudBase: undefined });
   G._cloudBase = 0.5;                                  // a declared member writes
   assert.equal(G._cloudBase, 0.5);
   assert.throws(() => { G.isRaining = () => true; }, TypeError);

@@ -15,7 +15,7 @@ import { ROOT, read } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
-const WET = 0.25, STORM = 0.72;   // component-fixture contract; real game coverage below
+const STORM = 0.72;   // component-fixture contract; real game coverage below
 
 function boot() {
   const rng = makeRng(0x7a1e);
@@ -37,9 +37,7 @@ function boot() {
   const G = {
     raceWeather: "dry", soundOn: true, track: null, announce() {}, applyRaceSettings() {},
     simSeed: () => 1, raceRound: 0, lapsTarget: 3, raceLaps: 3,
-    isWetRoad: () => wetness() >= WET,
     isRaining: () => wetness() >= STORM,
-    initRainDrops: () => P.rainSeed(!(wa && wa.arc) && G.isWetRoad() && !G.isRaining()),
   };
   wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
   const eye = [0, 1.2, 0];
@@ -158,7 +156,7 @@ test("real game: road thresholds, drizzle seeding and rendered rain retain separ
       for (const [wetness, wet] of [[0.249, false], [0.251, true]]) {
         surface(wetness);
         assert.equal(G.raceWeather, "dry", "the chip is deliberately not the wetness oracle");
-        assert.equal(G.isWetRoad(), wet, `surface ${wetness}`);
+        assert.equal(G.wxArc.isWetRoad(), wet, `surface ${wetness}`);
       }
     });
     await t.test("the rendered lightning clock crosses the real 0.72 view-rainfall gate", () => {
@@ -189,7 +187,7 @@ test("real game: road thresholds, drizzle seeding and rendered rain retain separ
         let i = 0, calls = 0;
         gameMath.random = () => { calls++; return values[i++ % values.length]; };
         try {
-          G.initRainDrops(); P.rainShow(true);
+          G.wxArc.seedDrizzle(); P.rainShow(true);
           P.rainUpdate(0, [0, 1, 0], true); drawn = 0; P.draw();
           assert.ok(calls >= 6, `the game drew its rain from the pinned sequence (${calls} calls)`);
           return drawn;
@@ -205,19 +203,19 @@ test("real game: road thresholds, drizzle seeding and rendered rain retain separ
     await t.test("real render draws incoming rain over dry asphalt and stops over standing water", () => {
       A.lightTune({ rainCount: 100, drizzleCount: 0.3 });
       const arriving = arc("dry", "rain", 120); arriving.t = 5;
-      G.initRainDrops(); P.rainShow(true);
+      G.wxArc.seedDrizzle(); P.rainShow(true);
       assert.ok(G.trackWetness() < 0.25);
       assert.ok(G.viewRainfall() > 0.01);
       assert.ok(paint() > 0, "render must feed atmospheric rainfall even though the road is dry");
       const clearing = arc("rain", "dry", 10); clearing.t = 10;
-      G.initRainDrops(); P.rainShow(true);
+      G.wxArc.seedDrizzle(); P.rainShow(true);
       assert.ok(G.trackWetness() > 0.72, "grip still sees standing water");
       assert.equal(G.viewRainfall(), 0);
       assert.equal(paint(), 0, "render must not feed wet-road predicates to falling rain");
     });
     await t.test("a wet Monaco tunnel shelters the camera until it clears the roof", () => {
       A.weatherArc(null); A.weather("rain");
-      G.initRainDrops(); P.rainShow(true);
+      G.wxArc.seedDrizzle(); P.rainShow(true);
       A.camera("helmet"); A.jump(0.44, 0, 0);
       assert.ok(paint() > 0, "rain still falls in front of the entry portal");
       A.jump(0.48, 0, 0);
@@ -514,7 +512,7 @@ function bootSegs(opts = {}) {
   const G = {
     raceWeather: "dry", soundOn: false, track: { total: 5800 }, announce() {}, applyRaceSettings() {},
     simSeed: () => 1, raceRound: 0, lapsTarget: 3, raceLaps: 3, state: "race", raceT: 0,
-    isWetRoad: () => false, isRaining: () => false, initRainDrops() {},
+    wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, isRaining: () => false,
     netPlay: { active: () => false }, player: { s: 1000, x: 0 },
   };
   const wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });

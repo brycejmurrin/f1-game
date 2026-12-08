@@ -139,10 +139,7 @@ if (typeof Assets !== "undefined") {
 // in a box around the camera, drawn through the alpha particle batch, depth-
 // tested in the frame. game.js decides the weather tier and hands booleans in.
 let _lastFloodEmit = 0;   // prop-emissive ramp actually used this frame (debug: lightState)
-function initRainDrops() {
-  // DRIZZLE tier: "wet" (damp track, no storm) — sparse/short/slow streaks.
-  Particles.rainSeed(!(wxArc && wxArc.arc) && isWetRoad() && !isRaining());
-}
+function initRainDrops() { wxArc.seedDrizzle(); }
 
 // ---------- settings ----------
 // Persistence lives in js/core/store.js (GameStore): the cached localStorage
@@ -597,11 +594,11 @@ const GAME_LAPS = 3;
 const TT_LAPS = 4;          // time trial: four flying laps (a rolling start: js/race/flying-start.js)
 // Weather predicates from continuous trackWetness (TyreModel's WET_ROAD / RAIN
 // ladder, the one treadFor reads). Atmosphere profiles keep reading raceWeather enum.
-function isWetRoad() { return trackWetness() >= TyreModel.WET_ROAD; }
+function isWetRoad() { return wxArc.isWetRoad(); }
 function isRaining() { return trackWetness() >= TyreModel.RAIN; }
 // The view's own sky / surface (a local storm cell, js/race/rain-cells.js), not the lap mean: lightning, thunder and wet-car SFX follow what the player is under.
 function isRainingView() { return wxArc ? wxArc.viewRainfall() >= TyreModel.RAIN : isRaining(); }
-function carWet(c) { return c && wxArc ? wxArc.wetnessAt(c.s, c.x) : trackWetness(); } function isWetAt(c = player) { return carWet(c) >= TyreModel.WET_ROAD; }   // the surface under car c (lap mean without an arc); no argument = the player: the engine-audio wet feeds (setEngine, setSkid, grid idle, and feedReplayScrub, which calls it bare; #7252)
+function carWet(c) { return c && wxArc ? wxArc.wetnessAt(c.s, c.x) : trackWetness(); } function isWetAt(c = player) { return wxArc.isWetAt(c); }   // the surface under car c (lap mean without an arc); no argument = the player: the engine-audio wet feeds (setEngine, setSkid, grid idle, and feedReplayScrub, which calls it bare; #7252)
 // Road grip by weather AND fitted tyre (table WET_GRIP) — see docs/PHYSICS.md
 // "Weather and tyres". No car => the slick column.
 function trackWetness() { return wxArc ? wxArc.wetness() : TyreModel.wetness(raceWeather, null); } function roadWetness() { return trackWetness(); }   // the arc's lagged road state (js/race/weather-arc.js); roadWetness = alias for grip / pits / engineer
@@ -2620,12 +2617,12 @@ async function startRaceBody() {
   }
   applyRaceSettings();
   rlap("settings");
-  if (isWetRoad()) {           // "rain" = storm; "wet" = the DRIZZLE tier —
-    initRainDrops();           // initRainDrops seeds sparse/short/slow streaks
-    Particles.rainShow(true);  // per the drizzle* TUNE_DEFS. Gating this on
-  } else {                     // isRaining() made the whole shipped tier (three
-    Particles.rainShow(false); // sliders + rainSeed(drizzle)) unreachable.
-  }
+  // "rain" = storm; "wet" = the DRIZZLE tier — initRainDrops seeds sparse/short/slow
+  // streaks per the drizzle* TUNE_DEFS. Gating this on isRaining() made the whole
+  // shipped tier (three sliders + rainSeed(drizzle)) unreachable.
+  const wr = isWetRoad();
+  if (wr) initRainDrops();
+  Particles.rainShow(wr);
   // Same early-return hazard as the completed-season arm above: this one only
   // self-heals because #quali is a <dialog> in the top layer, which draws over
   // the scrim. Lower it anyway rather than rely on that.
@@ -3352,9 +3349,7 @@ const G = {
   clamp: (v, a, b) => clamp(v, a, b),
   satAdjust: (rgb, amt) => satAdjust(rgb, amt),
   viewRainfall: () => wxArc ? wxArc.viewRainfall() : 0,
-  isWetRoad: () => isWetRoad(),
-  isWetAt: (c) => isWetAt(c),
-  initRainDrops: () => initRainDrops(),
+  get wxArc() { return wxArc; },
   isFloodActiveSession: () => isFloodActiveSession(),
   _nightAmbientBand: () => _nightAmbientBand(),
   applyLightTune: (fromApplyRace, opts) => applyLightTune(fromApplyRace, opts),

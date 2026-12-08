@@ -47,8 +47,7 @@ function loadStore({ presets = {}, tod = "night", track = "vegas",
     get state() { return "race"; },
     get gfx() { return gfx; },
     applyRaceSettings: () => {},
-    isWetRoad: () => false,
-    initRainDrops: () => {},
+    wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
   };
   const ctx = vm.createContext({
     window: { LightPresets: presets },

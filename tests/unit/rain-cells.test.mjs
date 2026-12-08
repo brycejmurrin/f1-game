@@ -38,7 +38,7 @@ function boot() {
     track: { total: TOTAL, def: { sectors: [0.3, 0.7] } }, player: { s: 0 },
     announce() {}, applyRaceSettings() {}, simSeed: () => 1, raceRound: 0, lapsTarget: 10, raceLaps: 10,
     trackWetness: () => wa.wetness(),
-    isWetRoad: () => wa.wetness() >= 0.25, initRainDrops() {},
+    wxArc: { isWetRoad: () => wa.wetness() >= 0.25, isWetAt: () => false, seedDrizzle: () => {} },
     frame: { wetness: 0 },
   });
   wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });

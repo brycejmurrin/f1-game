@@ -330,7 +330,12 @@ const WeatherArc = (function () {
     // arc stays armed past `dur` until the road has settled on its target.
     const SETTLE = 0.005;              // |wetness - target| that ends an arc
     const RAINING = 0.72;   // the full-rain particle tier
-    const reseedRain = (vw) => { if (typeof Particles !== "undefined" && Particles.rainSeed) Particles.rainSeed(!arc && vw < RAINING); else G.initRainDrops(); };
+    const reseedRain = (vw) => { if (typeof Particles !== "undefined" && Particles.rainSeed) Particles.rainSeed(!arc && vw < RAINING); };
+    // Road wet gates: treadOf's ladder (1 inters at WET_ROAD, 2 wets at RAIN; #9198 row 5).
+    // isWetRoad is isWetAt with no car: the lap mean.
+    const isWetAt = (c) => treadOf(c ? wetnessAt(c.s, c.x) : wetness()) > 0;
+    // DRIZZLE tier on a (re)start (inter road, no arc); distinct from reseedRain.
+    const seedDrizzle = () => Particles.rainSeed(!arc && treadOf(wetness()) === 1);
     // Precipitation is independent of grip: rain can arrive on a dry road or
     // stop above standing water. Never infer falling drops from the road.
     const _vr = { w: 0, wet: false, raining: false };
@@ -673,7 +678,7 @@ const WeatherArc = (function () {
 
     return {
       setWeatherLive, setTimeOfDay, weather,
-      startArc, tick, syncWetness, wetness, wetnessAt, sectorWetness, dryLine, viewWetness, rainfallAt, viewRainfall, sheltered, rainSectors, planFor, previewPlan, previewArc, startChangeable, endChangeable, restoreBase, endSession,
+      startArc, tick, syncWetness, wetness, wetnessAt, isWetRoad: isWetAt, isWetAt, seedDrizzle, sectorWetness, dryLine, viewWetness, rainfallAt, viewRainfall, sheltered, rainSectors, planFor, previewPlan, previewArc, startChangeable, endChangeable, restoreBase, endSession,
       get arc() { return arc; }, set arc(v) { arc = v; grooveEnd = null; if (!arc) setWeatherLive(G.raceWeather); },
       get changeable() { return changeable; }, set changeable(v) { changeable = v; },
       get plan() { return plan; }, set plan(v) { plan = v; },

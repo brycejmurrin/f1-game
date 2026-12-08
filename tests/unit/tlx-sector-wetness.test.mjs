@@ -53,7 +53,7 @@ function bootWeather() {
   const G = {
     raceWeather: "dry", soundOn: false, track: { total: 5800 }, announce() {}, applyRaceSettings() {},
     simSeed: () => 1, raceRound: 0, lapsTarget: 3, raceLaps: 3, state: "race", raceT: 0,
-    isWetRoad: () => false, isRaining: () => false, initRainDrops() {},
+    wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, isRaining: () => false,
     netPlay: { active: () => false }, player: { s: 1000, x: 0 }, frame: {},
   };
   const wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
