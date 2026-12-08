@@ -1,0 +1,134 @@
+{
+  "LAYOUT_KEYS": [
+    "overtake",
+    "boost",
+    "aero",
+    "camera",
+    "radio",
+    "look",
+    "recover",
+    "pause"
+  ],
+  "LAYOUT_PRESETS": {
+    "classic": {
+      "zone": {
+        "overtake": "C",
+        "boost": "C",
+        "aero": "C",
+        "camera": "C",
+        "radio": "C",
+        "look": "C",
+        "recover": "C",
+        "pause": "C"
+      },
+      "swap": false,
+      "pedals": "stack",
+      "strip": "row",
+      "shifts": "paddles",
+      "place": {}
+    },
+    "right": {
+      "zone": {
+        "overtake": "R",
+        "boost": "R",
+        "aero": "R",
+        "camera": "C",
+        "radio": "C",
+        "look": "C",
+        "recover": "C",
+        "pause": "C"
+      },
+      "swap": false,
+      "pedals": "stack",
+      "strip": "row",
+      "shifts": "paddles",
+      "place": {}
+    },
+    "left": {
+      "zone": {
+        "overtake": "L",
+        "boost": "L",
+        "aero": "L",
+        "camera": "C",
+        "radio": "C",
+        "look": "C",
+        "recover": "C",
+        "pause": "C"
+      },
+      "swap": false,
+      "pedals": "stack",
+      "strip": "row",
+      "shifts": "paddles",
+      "place": {}
+    },
+    "split": {
+      "zone": {
+        "overtake": "L",
+        "boost": "R",
+        "aero": "L",
+        "camera": "C",
+        "radio": "C",
+        "look": "C",
+        "recover": "C",
+        "pause": "C"
+      },
+      "swap": false,
+      "pedals": "side",
+      "strip": "row",
+      "shifts": "paddles",
+      "place": {}
+    },
+    "views": {
+      "zone": {
+        "overtake": "C",
+        "boost": "C",
+        "aero": "C",
+        "camera": "L",
+        "radio": "R",
+        "look": "L",
+        "recover": "C",
+        "pause": "C"
+      },
+      "swap": false,
+      "pedals": "stack",
+      "strip": "row",
+      "shifts": "paddles",
+      "place": {}
+    },
+    "mirror": {
+      "zone": {
+        "overtake": "C",
+        "boost": "C",
+        "aero": "C",
+        "camera": "C",
+        "radio": "C",
+        "look": "C",
+        "recover": "C",
+        "pause": "C"
+      },
+      "swap": true,
+      "pedals": "stack",
+      "strip": "row",
+      "shifts": "paddles",
+      "place": {}
+    },
+    "phone": {
+      "zone": {
+        "overtake": "R",
+        "boost": "R",
+        "aero": "R",
+        "camera": "C",
+        "radio": "C",
+        "look": "C",
+        "recover": "C",
+        "pause": "C"
+      },
+      "swap": false,
+      "pedals": "side",
+      "strip": "column",
+      "shifts": "paddles",
+      "place": {}
+    }
+  },
+  "ARRANGE_MIN_PX": 44
+}

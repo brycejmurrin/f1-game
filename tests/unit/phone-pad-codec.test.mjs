@@ -202,3 +202,93 @@ test("clampN and num differ only when the fallback is not 0", () => {
     assert.equal(Page.clampN(v, lo, hi, 0), Codec.num(v, lo, hi), `default 0 matches num (${name})`);
   }
 });
+
+// ---------------------------------------------------------------------------
+// #9203 row 13 (Gardener plan #9195): characterization of the phone WHEEL LAYOUT
+// helpers (LAYOUT_PRESETS, normaliseLayout, layoutPreset, applyLayout, minScale),
+// pinned before their carve into a phone-pad-layout IIFE and unchanged after
+// it: PhonePadPage keeps re-exporting every name. Snapshot:
+// tests/data/phone-pad-layout-presets.json.
+// ---------------------------------------------------------------------------
+const SNAPSHOT = JSON.parse(read("tests/data/phone-pad-layout-presets.json"));
+const loadPage = () => loadPhone().Page;
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
+test("#9203 row 13 layout: LAYOUT_PRESETS, LAYOUT_KEYS and ARRANGE_MIN_PX equal the committed snapshot", () => {
+  const P = loadPage();
+  assert.deepEqual(plain({ LAYOUT_KEYS: P.LAYOUT_KEYS, LAYOUT_PRESETS: P.LAYOUT_PRESETS, ARRANGE_MIN_PX: P.ARRANGE_MIN_PX }), SNAPSHOT);
+  assert.ok(Object.isFrozen(P.LAYOUT_PRESETS) && Object.isFrozen(P.LAYOUT_KEYS));
+});
+
+test("#9203 row 13 layout: normaliseLayout: junk is classic, each field clamped to its vocabulary", () => {
+  const P = loadPage();
+  for (const junk of [null, undefined, 7, "x", [], {}]) assert.deepEqual(plain(P.normaliseLayout(junk)), SNAPSHOT.LAYOUT_PRESETS.classic);
+  const n = plain(P.normaliseLayout({
+    zone: { overtake: "L", boost: "R", aero: "X", nope: "L" }, swap: 1, pedals: "side", strip: "column", shifts: "flick", utility: "wheel",
+    place: { gas: { x: 200, y: -12.34, s: 300, w: 0.5, shape: "pill" }, screen: { x: 1, shape: "leaf" }, bogus: { x: 5 }, brake: { x: 0, y: 0, s: 100 } },
+  }));
+  assert.deepEqual(n, {
+    zone: { overtake: "L", boost: "R", aero: "C", camera: "C", radio: "C", look: "C", recover: "C", pause: "C" },
+    swap: false, pedals: "side", strip: "column", shifts: "flick",
+    place: { gas: { x: 90, y: -12.3, s: 250, w: 1, shape: "capsule" }, screen: { x: 1, y: 0, s: 100 } },
+    utility: "wheel",
+  });
+  assert.equal(P.normaliseLayout({ swap: true }).swap, true, "only literal true swaps");
+});
+
+test("#9203 row 13 layout: layoutPreset: every preset names itself; an edit reads custom", () => {
+  const P = loadPage();
+  for (const id of Object.keys(SNAPSHOT.LAYOUT_PRESETS)) {
+    assert.equal(P.layoutPreset(SNAPSHOT.LAYOUT_PRESETS[id]), id);
+    assert.equal(P.layoutPreset(P.normaliseLayout(plain(SNAPSHOT.LAYOUT_PRESETS[id]))), id);
+  }
+  assert.equal(P.layoutPreset(null), "classic");
+  assert.equal(P.layoutPreset({ ...SNAPSHOT.LAYOUT_PRESETS.classic, shifts: "flick" }), "custom");
+});
+
+function el(name) {
+  const e = { name, children: [], hidden: false, dataset: {}, style: {}, attrs: {}, classes: new Set(),
+    appendChild(c) { for (const p of all) p.children = p.children.filter((x) => x !== c); this.children.push(c); },
+    setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } };
+  e.classList = { toggle: (c, on) => (on ? e.classes.add(c) : e.classes.delete(c)) };
+  all.push(e);
+  return e;
+}
+let all = [];
+
+test("#9203 row 13 layout: applyLayout: keys go to their zone in LAYOUT_KEYS order, swap mirrors the grips", () => {
+  const P = loadPage();
+  all = [];
+  const dom = { body: el("body"), home: el("home"), grips: { L: el("L"), R: el("R") }, utilityStore: el("store"), utilityTrigger: el("trigger"),
+    keys: Object.fromEntries(SNAPSHOT.LAYOUT_KEYS.map((k) => [k, el(k)])), arrange: { gas: el("gasEl") } };
+  let closed = 0;
+  dom.closeUtilities = () => { closed++; };
+  const names = (box) => box.children.map((c) => c.name);
+  const n = P.applyLayout(dom, SNAPSHOT.LAYOUT_PRESETS.split);
+  assert.deepEqual(plain(n), SNAPSHOT.LAYOUT_PRESETS.split);
+  assert.deepEqual(names(dom.grips.L), ["overtake", "aero"]);
+  assert.deepEqual(names(dom.grips.R), ["boost"]);
+  assert.deepEqual(names(dom.home), ["camera", "radio", "look", "recover", "pause"]);
+  assert.equal(dom.body.dataset.pedals, "side"); assert.equal(dom.body.dataset.swap, undefined);
+  assert.equal(dom.utilityTrigger.hidden, true); assert.equal(closed, 1);
+  P.applyLayout(dom, { ...SNAPSHOT.LAYOUT_PRESETS.split, swap: true, utility: "wheel", place: { gas: { x: 10, y: -5, s: 150, h: 20, shape: "arch" } } });
+  assert.deepEqual(names(dom.grips.R), ["overtake", "aero"], "swap: the L zone lands on the right grip");
+  assert.deepEqual(names(dom.grips.L), ["boost"]);
+  assert.deepEqual(names(dom.utilityStore), ["camera", "radio", "look"], "utility: the camera, radio and look keys go to the store");
+  assert.equal(dom.body.dataset.swap, "1"); assert.equal(dom.utilityTrigger.hidden, false);
+  const g = dom.arrange.gas;
+  assert.deepEqual({ translate: g.style.translate, scale: g.style.scale, minHeight: g.style.minHeight, maxWidth: g.style.maxWidth },
+    { translate: "10vw -5vh", scale: "1.5", minHeight: "max(" + 44 / 1.5 + "px,20vh)", maxWidth: "" });
+  assert.equal(g.attrs["data-wheel-shape"], "arch"); assert.ok(g.classes.has("placed"));
+  P.applyLayout(dom, SNAPSHOT.LAYOUT_PRESETS.classic);
+  assert.deepEqual(names(dom.home), SNAPSHOT.LAYOUT_KEYS, "classic: every key back under the dash, in order");
+  assert.equal(dom.body.dataset.swap, undefined);
+  assert.deepEqual({ translate: g.style.translate, scale: g.style.scale, minHeight: g.style.minHeight }, { translate: "", scale: "", minHeight: "" });
+  assert.equal(g.attrs["data-wheel-shape"], undefined); assert.ok(!g.classes.has("placed"));
+});
+
+test("#9203 row 13 layout: minScale: the 44 px touch floor table", () => {
+  const P = loadPage();
+  const rows = [[100, 200, 100, 44], [44, 44, 100, 100], [22, 80, 100, 200], [88, 88, 200, 100], [500, 500, 100, 40], [0, 50, 100, 40], [60, 30, undefined, 147]];
+  for (const [w, h, s, want] of rows) assert.equal(P.minScale(w, h, s), want, `minScale(${w}, ${h}, ${s})`);
+});
