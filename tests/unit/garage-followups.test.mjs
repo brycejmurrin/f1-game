@@ -796,6 +796,27 @@ test('a free-play, career slot or career seed switch keeps recovery with the tri
     assert.equal(reloadable(saved, opts).S.get('haas').arbF, 8);
   }
 });
+test('a journal whose career can never reopen is cleared so BEGIN COMPARISON works again (#9475)', () => {
+  for (const gone of ['slot deleted', 'new career in the slot', 'still reopenable']) {
+    let active = true;
+    const opts = { career: { inCareer: () => active, slot: () => ({ flavour: 'driver', i: 0 }), data: () => ({ team: 'haas', seed: 101 }) } };
+    const saved = new Map(), h = reloadable(saved, opts);
+    const baseline = h.S.get('haas'), before = h.S.set('haas', { arbF: 8 });
+    const start = () => h.T.create({ teamId: 'haas', store: h.store, baseline, candidate: before, launch: () => new Promise(() => {}) });
+    start(); h.T.attempt('baseline');
+    const key = 'careerSetup.driver.0.haas';
+    assert.equal(h.store.get('setupTrialRecover', null).key, key);
+    active = false; h.T.cancel();   // free play now: keyFor('haas') is setup.haas
+    assert.notEqual(h.S.keyFor('haas'), key);
+    if (gone === 'slot deleted') h.store.set(key, undefined);
+    else h.store.set('career.driver.0', { team: 'haas', seed: gone === 'new career in the slot' ? 202 : 101 });
+    assert.equal(h.T.recover(h.store), false, gone);
+    const cleared = gone !== 'still reopenable';
+    assert.equal(h.store.get('setupTrialRecover', null) == null, cleared, gone + ': journal cleared');
+    assert.equal(start(), cleared, gone + ': BEGIN COMPARISON');
+    h.T.cancel();
+  }
+});
 test('syncDeps queries each dep row controls once, not per input (#7756)', () => {
   const i = sheet.indexOf('const syncDeps = () => {'), src = sheet.slice(i, sheet.indexOf('\n  };', i) + 5);
   let queries = 0; const btn = { disabled: false };
