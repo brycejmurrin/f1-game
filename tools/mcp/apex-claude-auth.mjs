@@ -7,6 +7,7 @@ import path from "node:path";
 import { runClaude } from "../ci/claude-agents.mjs";
 import { ACCOUNT_SCHEMA, harnessAccounts, harnessAuthDirectory, harnessCliEnv, selectHarnessAccount } from "./apex-harness-accounts.mjs";
 import { grokBuildMajor } from "./apex-harness-grok.mjs";
+import { boundedBody } from "./apex-harness-sessions.mjs";
 
 const REQUEST_ID_SCHEMA = { type: "string", pattern: "^[a-f0-9]{24}$" };
 const requestPattern = new RegExp(REQUEST_ID_SCHEMA.pattern);
@@ -209,14 +210,45 @@ function startApproval(request, { cliEnv, profile, socket, signal }) {
 
 async function checkKey(key, fetchImpl, signal) {
   const timeout = AbortSignal.timeout(10_000);
+  const unavailable = (reason, retryAfterSec) => ({ status: "auth_unavailable", reason,
+    ...(Number.isSafeInteger(retryAfterSec) && retryAfterSec >= 0 && retryAfterSec <= 86_400 && { retryAfterSec }) });
   try {
     const response = await fetchImpl("https://api.cursor.com/v1/me", {
-      headers: { Authorization: `Bearer ${key}` }, redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      headers: { Authorization: `Bearer ${key}`, Accept: "application/json" }, redirect: "error",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
-    await response.body?.cancel();
-    if (response.ok) return "authenticated";
-    return [401, 403].includes(response.status) ? "credential_rejected" : "auth_unavailable";
-  } catch { return "auth_unavailable"; }
+    if (response.status === 429 || response.status >= 500) {
+      const retryAfter = response.headers.get("retry-after")?.trim();
+      const seconds = !retryAfter ? undefined : /^\d+$/.test(retryAfter) ? Number(retryAfter)
+        : Math.max(0, Math.ceil((Date.parse(retryAfter) - Date.now()) / 1000));
+      await response.body?.cancel();
+      return unavailable(response.status === 429 ? "rate_limited" : "upstream_unavailable", seconds);
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      if (response.status === 401 || response.status === 403) {
+        return { status: "credential_rejected", reason: response.status === 401 ? "unauthorized" : "forbidden" };
+      }
+      return unavailable("provider_http_error");
+    }
+    if (response.status !== 200 || !/^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type") ?? "")) {
+      await response.body?.cancel();
+      return unavailable("invalid_response");
+    }
+    const data = JSON.parse(await boundedBody(response, 16 * 1024));
+    if (typeof data?.apiKeyName !== "string" || typeof data.createdAt !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}T/.test(data.createdAt) || !Number.isFinite(Date.parse(data.createdAt))) {
+      return unavailable("invalid_response");
+    }
+    return { status: "authenticated" };
+  } catch (error) {
+    if (signal?.aborted) return unavailable("cancelled");
+    if (timeout.aborted) return unavailable("timeout");
+    if (error instanceof SyntaxError || ["provider_error", "response_too_large"].includes(error.code)) {
+      return unavailable("invalid_response");
+    }
+    return unavailable("transport_error");
+  }
 }
 
 function keySetup(provider, keyEnv) {
@@ -251,9 +283,9 @@ export function createHarnessApproval({ env = process.env, mock = () => false, f
         : fail("request_not_found", "No approval request for this provider and account on this MCP process.");
     }
     if (selected.key) {
-      const status = await checkKey(selected.key, fetchImpl, signal);
-      return { ok: true, provider, account, method: "api-key", status,
-        ...(status === "credential_rejected" && keySetup(provider, config.registry[provider][account].keyEnv)) };
+      const result = await checkKey(selected.key, fetchImpl, signal);
+      return { ok: true, provider, account, method: "api-key", ...result,
+        ...(result.status === "credential_rejected" && keySetup(provider, config.registry[provider][account].keyEnv)) };
     }
     const cliEnv = harnessCliEnv(env, provider, profile);
     const { method } = cliAuth(provider, cliEnv);

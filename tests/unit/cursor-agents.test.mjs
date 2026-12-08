@@ -17,6 +17,7 @@ import {
   foldCallEvent,
   groupCalls,
   parseRun,
+  parseSseFrames,
   redact,
   squash,
   argsSummary,
@@ -68,7 +69,7 @@ import {
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
-const sse = (rows) => rows.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n`).join("\n");
+const sse = (rows) => rows.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join("");
 
 test("parseSse keeps typed rows and skips a partial one", () => {
   const body = `${sse([["status", { status: "FINISHED" }]])}\nevent: tool_call\ndata: {"na\n`;
@@ -405,23 +406,33 @@ test("list pages 150 items across two pages and passes prUrl / includeArchived",
   }
 });
 
-test("wait returns at once on IDLE, maps CANCELLED to exit 1, and times out with 124", async () => {
+test("wait checks an ACTIVE agent's exact run, maps CANCELLED to exit 1, and times out with 124", async () => {
   const t = fakeClock();
   try {
-    stub([200, { id: ID, status: "IDLE", latestRunId: "run-1" }], [200, { items: [{ id: "run-1", status: "FINISHED" }] }]);
-    assert.deepEqual(await waitAgent(ID), { code: 0, line: `WAIT ${ID} IDLE run=run-1 last=FINISHED` });
+    const completed = stub([200, { id: ID, status: "ACTIVE", latestRunId: "run-1" }], [200, { id: "run-1", agentId: ID, status: "FINISHED" }]);
+    assert.deepEqual(await waitAgent(ID), { code: 0, line: `WAIT ${ID} ACTIVE run=run-1 last=FINISHED` });
+    assert.match(completed[1].url, /\/runs\/run-1$/);
     assert.deepEqual(t.slept, []);
-    stub([200, { id: ID, status: "ACTIVE" }], [200, { id: ID, status: "IDLE", latestRunId: "run-2" }], [200, { items: [{ id: "run-2", status: "CANCELLED" }] }]);
+    stub([200, { id: ID, status: "ACTIVE" }], [200, { id: ID, status: "IDLE", latestRunId: "run-2" }], [200, { id: "run-2", agentId: ID, status: "CANCELLED" }]);
     const w = await waitAgent(ID, { intervalS: 5 });
     assert.equal(w.code, 1);
     assert.equal(w.line, `WAIT ${ID} IDLE run=run-2 last=CANCELLED`);
     assert.deepEqual(t.slept, [5000]);
     t.slept.length = 0;
-    const calls = stub(...Array.from({ length: 50 }, () => [200, { id: ID, status: "ACTIVE", latestRunId: "run-3" }]));
+    const pinned = stub(
+      [200, { id: ID, status: "ACTIVE", latestRunId: "run-2" }], [200, { id: "run-2", agentId: ID, status: "RUNNING" }],
+      [200, { id: ID, status: "ACTIVE", latestRunId: "run-3" }], [200, { id: "run-2", agentId: ID, status: "CANCELLED" }],
+    );
+    assert.equal((await waitAgent(ID)).line, `WAIT ${ID} ACTIVE run=run-2 last=CANCELLED`);
+    assert.match(pinned.at(-1).url, /\/runs\/run-2$/);
+    t.slept.length = 0;
+    const calls = stub(...Array.from({ length: 3 }, () => [
+      [200, { id: ID, status: "ACTIVE", latestRunId: "run-3" }], [200, { id: "run-3", agentId: ID, status: "RUNNING" }],
+    ]).flat());
     const to = await waitAgent(ID, { timeoutS: 12, intervalS: 5 });
     assert.equal(to.code, 124);
     assert.ok(to.line.startsWith(`WAIT ${ID} TIMEOUT `));
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 6);
     assert.equal(t.slept.reduce((a, b) => a + b, 0), 10000);
   } finally {
     t.restore();
@@ -833,6 +844,11 @@ const FIX = [
 const FIX_TEXT = sse(FIX);
 const noSecret = (s) => !/SECRETVALUE|hunter2|a1a1a1a1/.test(String(s));
 
+test("SSE dispatches complete multiline frames and identifies missing delimiters or malformed data", () => {
+  const replay = parseSseFrames("\uFEFFevent:assistant\r\ndata:{\r\ndata: \"text\": \"fixture\"\r\ndata:}\r\n\r\nevent: malformed\rdata: }\r\revent:done\ndata:{}\n");
+  assert.deepEqual(replay, { events: [{ event: "assistant", data: { text: "fixture" } }], malformed: 1, unterminated: true });
+});
+
 test("one call is several events: groupCalls folds them (latest name, richest args, last result) and digest counts calls", () => {
   const calls = groupCalls(parseSse(FIX_TEXT));
   assert.equal(parseSse(FIX_TEXT).filter((e) => e.event === "tool_call").length, 9);
@@ -940,13 +956,24 @@ test("jsonRows are bounded and masked, never the raw result; errorStreak counts 
   assert.equal(errorStreak([row("a"), row(null), row("a")]), 1);
 });
 
+test("legacy transcript labels unfinished calls as pending and keeps nested MCP failures", () => {
+  const parsed = [parseRun(sse([
+    ["tool_call", { callId: "pending", name: "run_terminal_cmd", status: "running" }],
+    ["tool_call", { callId: "failed", name: "mcp", status: "completed",
+      result: { success: { isError: false, structuredContent: { success: false } } } }],
+  ]), { id: RUN1 })];
+  const rows = jsonRows(parsed).filter((row) => row.kind === "tool");
+  assert.deepEqual(rows.map(({ ok, outcome }) => [ok, outcome]), [[null, "pending"], [false, "failed"]]);
+  assert.ok(renderLines(parsed).some((line) => line.includes("run_terminal_cmd pending")));
+});
+
 test("loadRuns reads the cache first, skips runs past retention without a request, counts a 410, and caches what it fetches", async () => {
   const dir = tmpDir();
   const t = fakeClock();
   t.now = Date.parse("2026-10-20T20:00:00Z");
   const ago = (h) => new Date(t.now - h * 3600e3).toISOString();
   const list = { items: [{ id: RUN2, status: "FINISHED", createdAt: ago(1) }, { id: RUN1, status: "FINISHED", createdAt: ago(40) }] };
-  let calls = stub([200, list], [200, FIX_TEXT]);
+  let calls = stub([200, list], [200, FIX_TEXT.replace(RUN1, RUN2)]);
   try {
     const first = await loadRuns(ID, { dir, sel: "all" });
     assert.deepEqual([first.parsed.length, first.expired, first.notCached], [1, 1, 0]);
@@ -970,6 +997,34 @@ test("loadRuns reads the cache first, skips runs past retention without a reques
     stub([200, { items: [{ id: RUN2, status: "FINISHED", createdAt: ago(1) }] }], [410, err("stream_expired")]);
     const gone = await loadRuns(ID, { dir: dir2, sel: "last" });
     assert.deepEqual([gone.parsed.length, gone.expired], [0, 1]);
+  } finally {
+    t.restore();
+    after();
+  }
+});
+
+test("legacy run paging finds an older run and refreshes an active replay after completion", async () => {
+  const dir = tmpDir();
+  const active = sse([["assistant", { text: "Partial reply" }]]);
+  const terminal = sse([["result", { runId: RUN1, status: "FINISHED" }], ["done", {}]]);
+  const t = fakeClock();
+  try {
+    const calls = stub([200, { items: [{ id: RUN2, status: "FINISHED" }], nextCursor: "fixture-page" }],
+      [200, { items: [{ id: RUN1, status: "RUNNING" }] }], [200, active]);
+    const first = await loadRuns(ID, { dir, sel: RUN1 });
+    assert.equal(first.parsed[0].replayComplete, false);
+    assert.equal(new URL(calls[1].url).searchParams.get("cursor"), "fixture-page");
+    assert.deepEqual(fs.readdirSync(dir), []);
+
+    // Previously cached partial files are not accepted as terminal replays.
+    fs.writeFileSync(path.join(dir, `${ID.slice(-8)}_${RUN1.slice(-8)}.sse`), active);
+    const second = stub([200, { items: [{ id: RUN1, status: "FINISHED" }] }], [200, terminal]);
+    assert.equal((await loadRuns(ID, { dir, sel: RUN1 })).parsed[0].replayComplete, true);
+    assert.ok(second[1].url.endsWith("/stream"));
+    stub([200, { items: [{ id: RUN1, status: "FINISHED" }] }]);
+    const filtered = JSON.parse((await transcript(ID, { dir, json: true, grep: "fixture-not-present" }))[0]);
+    assert.equal(filtered.runs, 1);
+    assert.deepEqual(filtered.rows.map(({ kind }) => kind), ["run"]);
   } finally {
     t.restore();
     after();
@@ -1030,11 +1085,11 @@ test("handback waits, caches every retrievable run, and returns a bounded digest
   const t = fakeClock();
   t.now = Date.parse("2026-10-20T20:00:00Z");
   const ago = (h) => new Date(t.now - h * 3600e3).toISOString();
-  const bad = sse([["tool_call", { callId: "k1", name: "get_mcp_tools", status: "completed", args: { server: "x" }, result: { error: { error: 'namespace "Github" not found' } } }, ], ["result", { status: "FINISHED", text: "done", durationMs: 1000 }]]);
+  const bad = sse([["tool_call", { callId: "k1", name: "get_mcp_tools", status: "completed", args: { server: "x" }, result: { error: { error: 'namespace "Github" not found' } } }, ], ["result", { runId: RUN2, status: "FINISHED", text: "done", durationMs: 1000 }], ["done", {}]]);
   const runs = { items: [{ id: RUN2, status: "FINISHED", createdAt: ago(1) }, { id: RUN1, status: "FINISHED", createdAt: ago(40) }] };
   stub(
     [200, { id: ID, status: "IDLE", latestRunId: RUN2 }],
-    [200, runs],
+    [200, { id: RUN2, agentId: ID, status: "FINISHED" }],
     [200, runs],
     [200, bad],
     [200, { items: [{ path: "artifacts/a.md" }, { path: "artifacts/b.md" }] }],
@@ -1057,7 +1112,9 @@ test("handback: a timeout returns 124 and reads no transcript; failures beyond t
   const dir = tmpDir();
   const t = fakeClock();
   t.now = Date.parse("2026-10-20T20:00:00Z");
-  let calls = stub(...Array.from({ length: 10 }, () => [200, { id: ID, status: "ACTIVE", latestRunId: RUN1 }]));
+  let calls = stub(...Array.from({ length: 2 }, () => [
+    [200, { id: ID, status: "ACTIVE", latestRunId: RUN1 }], [200, { id: RUN1, agentId: ID, status: "RUNNING" }],
+  ]).flat());
   try {
     const r = await handback(ID, { dir, timeoutS: 6, intervalS: 5 });
     assert.equal(r.code, 124);
@@ -1067,7 +1124,7 @@ test("handback: a timeout returns 124 and reads no transcript; failures beyond t
     // 7 failing calls, cap 5: five lines and a count of the rest; the artifacts request fails -> "unreadable"
     const many = sse([...Array.from({ length: 7 }, (_, i) => ["tool_call", { callId: `k${i}`, name: "read_file", status: "completed", args: { path: `f${i}.js` }, result: { error: { message: `boom ${i}` } } }]), ["result", { status: "FINISHED", text: "x" }]]);
     const run = { items: [{ id: RUN1, status: "FINISHED", createdAt: new Date(t.now - 3600e3).toISOString() }] };
-    stub([200, { id: ID, status: "IDLE", latestRunId: RUN1 }], [200, run], [200, run], [200, many], [500, err("boom")]);
+    stub([200, { id: ID, status: "IDLE", latestRunId: RUN1 }], [200, { id: RUN1, agentId: ID, status: "FINISHED" }], [200, run], [200, many], [500, err("boom")]);
     const r2 = await handback(ID, { dir: tmpDir(), errors: 5 });
     assert.equal(r2.lines.filter((l) => l.startsWith("TOOL ")).length, 5);
     assert.ok(r2.lines.includes(`… 2 more failures (transcript ${ID} --only errors)`));
@@ -1082,8 +1139,8 @@ test("handback keeps wait's exit code: a cancelled last run is 1, and the digest
   const t = fakeClock();
   t.now = Date.parse("2026-10-20T20:00:00Z");
   const run = { items: [{ id: RUN1, status: "CANCELLED", createdAt: new Date(t.now - 3600e3).toISOString() }] };
-  const stream = sse([["status", { status: "CANCELLED" }], ["result", { status: "CANCELLED", text: "" }]]);
-  stub([200, { id: ID, status: "IDLE", latestRunId: RUN1 }], [200, run], [200, run], [200, stream], [200, { items: [] }]);
+  const stream = sse([["status", { status: "CANCELLED" }], ["result", { runId: RUN1, status: "CANCELLED", text: "" }], ["done", {}]]);
+  stub([200, { id: ID, status: "IDLE", latestRunId: RUN1 }], [200, { id: RUN1, agentId: ID, status: "CANCELLED" }], [200, run], [200, stream], [200, { items: [] }]);
   try {
     const r = await handback(ID, { dir: tmpDir() });
     assert.equal(r.code, 1);

@@ -13,6 +13,7 @@ import { controlGrok } from "../../tools/mcp/apex-grok-control.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { providers, readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
 import { readHarnessIssue } from "../../tools/mcp/apex-harness-issue.mjs";
+import { readCodexSession } from "../../tools/mcp/apex-harness-codex.mjs";
 import { createClaudeTools } from "../../tools/mcp/apex-claude-agents.mjs";
 import { createClaudeApproval, createHarnessApproval, submitClaudeApproval } from "../../tools/mcp/apex-claude-auth.mjs";
 import { gitIn, initRepo } from "../helpers/git-fixture-env.mjs";
@@ -43,21 +44,28 @@ test("Claude Code cloud control scopes launch and queued messages to the dedicat
   const calls = [];
   let identity = { loggedIn: true, authMethod: "claude.ai" };
   let wrongReceipt = false;
+  let launchTimedOut = false;
+  let messageStarted = true;
   const send = (args, extra = {}) => controlClaudeCloud(args, { root, env, ...extra, run: async (argv, opts) => {
     calls.push({ argv, ...opts });
     assert.equal(opts.env.CLAUDE_CONFIG_DIR, profile);
     assert.equal(opts.env.ANTHROPIC_API_KEY, undefined);
     assert.equal(opts.env.CLAUDE_CODE_OAUTH_TOKEN, undefined);
     if (argv[0] === "auth") return { exit: 0, stdout: JSON.stringify(identity) };
-    if (opts.executable === "script") return {
+    if (opts.executable === "script") return launchTimedOut ? {
+      error: "timeout", started: true, stdout: "View: https://claude.ai/code/session_pending\n",
+    } : {
       exit: 0, stdout: `Created cloud session: Fixture\nView: https://claude.ai/code/${sessionId}?from=cli\n`,
     };
+    if (!messageStarted) return { error: "cli_unavailable", started: false };
     return { exit: 0, stdout: JSON.stringify({ ok: true, session_id: wrongReceipt ? "session_wrong" : argv.at(-1) }) };
   } });
 
   const prompt = 'Apex fixture "; $(unexpected)\nsecond line';
   assert.equal((await send({ operation: "start", prompt, dryRun: true }, { env: {} })).dryRun, true);
+  assert.equal((await send({ operation: "start", prompt: "https://github.com/brycejmurrin/f1-game/issues/8679 Review this issue.", dryRun: true })).dryRun, true);
   assert.equal((await send({ operation: "start", prompt: sessionId })).error, "bad_args");
+  assert.equal((await send({ operation: "start", prompt: `https://claude.ai/code/${sessionId}` })).error, "bad_args");
   assert.equal((await send({ operation: "followup", sessionId, prompt })).error, "session_out_of_scope");
   assert.equal(calls.length, 0);
   identity = { loggedIn: true, authMethod: "oauth_token" };
@@ -69,15 +77,35 @@ test("Claude Code cloud control scopes launch and queued messages to the dedicat
   assert.equal(calls.at(-1).executable, "script");
   assert.equal(calls.at(-1).env.APEX_CLAUDE_PTY_PROMPT, prompt);
   assert.ok(calls.at(-1).argv.every((arg) => !arg.includes(prompt)));
-  assert.deepEqual((await send({ operation: "list" })).items.map((row) => row.id), [approvedId, sessionId]);
-  assert.equal((await send({ operation: "followup", sessionId, prompt })).delivery, "queued");
+  const page = await send({ operation: "list", limit: 1 });
+  assert.deepEqual(page.items.map(({ id, referenceSource }) => [id, referenceSource]), [[approvedId, "operator_adopted"]]);
+  assert.ok(page.nextCursor);
+  const last = await send({ operation: "list", cursor: page.nextCursor, limit: 1 });
+  assert.deepEqual(last.items.map(({ id, referenceSource }) => [id, referenceSource]), [[sessionId, "tool_launch"]]);
+  assert.equal(last.nextCursor, null);
+  assert.equal((await send({ operation: "verify", sessionId: `https://claude.ai/code/${sessionId}` })).registration, "registered");
+  assert.equal((await send({ operation: "followup", sessionId: `https://claude.ai/code/${sessionId}`, prompt })).delivery, "queued");
   assert.equal(calls.at(-1).input, prompt);
   assert.deepEqual(calls.at(-1).argv.slice(-5), ["--print", "--output-format", "json", "--cloud", sessionId]);
   wrongReceipt = true;
   assert.equal((await send({ operation: "steer", sessionId, prompt })).error, "outcome_unknown");
+  messageStarted = false;
+  const unsubmitted = await send({ operation: "followup", sessionId, prompt });
+  assert.equal(unsubmitted.error, "cli_unavailable");
+  assert.equal(unsubmitted.submission, "not_started");
+  launchTimedOut = true;
+  const pending = await send({ operation: "start", prompt });
+  assert.equal(pending.error, "outcome_unknown");
+  assert.equal(pending.submission, "unknown");
+  assert.equal(pending.sessionId, "session_pending");
+  assert.deepEqual(pending.next, { operation: "verify", sessionId: "session_pending" });
+  assert.equal((await send(pending.next)).registration, "unverified");
+  assert.equal((await send({ operation: "followup", sessionId: pending.sessionId, prompt })).error, "session_out_of_scope");
+  assert.equal((await controlClaudeCloud({ operation: "list", cursor: page.nextCursor }, { root,
+    env: { ...env, APEX_CLAUDE_CLOUD_ALLOWED_SESSIONS: `${approvedId},cse_new` } })).error, "stale_cursor");
   fs.writeFileSync(path.join(root, "local-only.txt"), "private local changes");
   assert.equal((await send({ operation: "start", prompt })).error, "checkout_not_ready");
-  assert.equal(calls.filter(({ executable }) => executable === "script").length, 1);
+  assert.equal(calls.filter(({ executable }) => executable === "script").length, 2);
 });
 
 const AID = "bc-11111111-2222-3333-4444-555555555555";
@@ -94,8 +122,13 @@ test("Grok control scopes provider mutations and retains ambiguous launches", as
   let foreign = false;
   let mixed = false;
   let breakLaunch = false;
+  let providerFailure;
   const fetchImpl = async (url, { method, body }) => {
     routes.push(`${method} ${url.pathname}`);
+    if (providerFailure && (providerFailure[2] ?? "POST") === method) {
+      const [status, code] = providerFailure;
+      return Response.json({ error: { code, message: "private provider result" } }, { status, headers: { "Retry-After": "30" } });
+    }
     if (url.pathname.startsWith("/v1/environments/")) {
       const repos = [{ url: repo }, ...(mixed ? [{ url: "https://github.com/other/repo" }] : [])];
       return Response.json({ id: environmentId, repos });
@@ -111,7 +144,8 @@ test("Grok control scopes provider mutations and retains ambiguous launches", as
       if (breakLaunch) throw new Error("connection lost");
       return Response.json({ agent, run: { id: rid, agentId: agent.id } });
     }
-    if (method === "GET" && url.pathname.endsWith(rid)) return Response.json({ id: rid, agentId: foreign ? AID : agent.id });
+    if (method === "GET" && url.pathname.endsWith(rid)) return Response.json({ id: rid, agentId: foreign ? AID : agent.id,
+      status: "ERROR", result: "private provider result" });
     if (method === "GET") return Response.json(agent);
     if (url.pathname.endsWith("/runs")) {
       return Response.json(JSON.parse(body).delivery === "steer"
@@ -130,12 +164,29 @@ test("Grok control scopes provider mutations and retains ambiguous launches", as
   const { sessionId } = launch;
   assert.equal(launch.runId, rid);
   assert.equal((await c("status", { sessionId })).latestRunId, rid);
+  const exact = await c("status", { sessionId, runId: rid });
+  assert.equal(exact.status, "ACTIVE");
+  assert.equal(exact.statusScope, "agent_lifecycle");
+  assert.deepEqual(exact.run, { id: rid, status: "ERROR" });
+  assert.equal(routes.at(-1), `GET /v1/agents/${sessionId}/runs/${rid}`);
   assert.equal((await c("followup", { sessionId, prompt: "test" })).runId, rid);
   assert.equal((await c("steer", { sessionId, prompt: "test" })).delivery, "steered");
   foreign = true;
+  assert.equal((await c("status", { sessionId, runId: rid })).error, "run_out_of_scope");
   assert.equal((await c("cancel", { sessionId, runId: rid })).error, "run_out_of_scope");
   assert.ok(!routes.some((route) => route.endsWith("/cancel")));
   foreign = false;
+  for (const [status, code] of [[403, "feature_unavailable"], [409, "agent_busy"], [409, "agent_archived"]]) {
+    providerFailure = [status, code];
+    const result = await c("followup", { sessionId, prompt: "test" });
+    assert.equal(result.error, code);
+    assert.equal(JSON.stringify(result).includes("private provider result"), false);
+  }
+  providerFailure = [429, "rate_limit_exceeded", "GET"];
+  const throttled = await c("status", { sessionId, runId: rid });
+  assert.equal(throttled.error, "rate_limit_exceeded");
+  assert.equal(throttled.retryAfterSeconds, 30);
+  providerFailure = undefined;
   for (const op of ["cancel", "archive", "unarchive"]) {
     assert.equal((await c(op, { sessionId, ...(op === "cancel" && { runId: rid }) })).ok, true);
   }
@@ -180,7 +231,7 @@ const timer = setInterval(() => { if (fs.existsSync("signed-in")) { clearInterva
       "cursor-cloud": { a: { keyEnv: "CURSOR_API_KEY" }, b: { keyEnv: "CURSOR_API_KEY_B" } } }) };
   const auth = createHarnessApproval({ env, fetchImpl: async (url, init) => {
     inputs.push({ url, auth: init.headers.Authorization, redirect: init.redirect });
-    return new Response(null, { status: 200 });
+    return Response.json({ apiKeyName: "fixture", createdAt: "2026-12-08T00:00:00Z" });
   } });
   t.after(() => { auth.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const check = (provider, account = "b", requestId) => auth.handle({ provider, account, operation: "status", ...(requestId && { requestId }) });
@@ -211,6 +262,26 @@ const timer = setInterval(() => { if (fs.existsSync("signed-in")) { clearInterva
   fs.symlinkSync(external, path.join(profileRoot, "claude-code"));
   assert.equal((await auth.handle({ provider: "claude-code", account: "work", operation: "begin" })).error, "account_profile_required");
   assert.equal(fs.existsSync(path.join(external, "work")), false);
+});
+
+test("Cursor API-key checks verify the JSON identity and retain retryable failures", async () => {
+  const env = { CURSOR_API_KEY: "fixture-key",
+    APEX_HARNESS_ACCOUNTS: JSON.stringify({ "cursor-cloud": { a: { keyEnv: "CURSOR_API_KEY" } } }) };
+  const args = { provider: "cursor-cloud", account: "a", operation: "status" };
+  const check = (response) => createHarnessApproval({ env, fetchImpl: async () => response }).handle(args);
+  const valid = await check(Response.json({ apiKeyName: "fixture-identity", createdAt: "2026-12-08T00:00:00Z" }));
+  assert.equal(valid.status, "authenticated");
+  assert.equal(JSON.stringify(valid).includes("fixture-identity"), false, "do not return provider identity fields");
+  const html = await check(new Response("<html>fixture-proxy</html>", { headers: { "content-type": "text/html" } }));
+  assert.deepEqual([html.status, html.reason], ["auth_unavailable", "invalid_response"]);
+  const incomplete = await check(Response.json({ createdAt: "2026-12-08T00:00:00Z" }));
+  assert.equal(incomplete.reason, "invalid_response");
+  const oversized = await check(Response.json({ apiKeyName: "x".repeat(17000), createdAt: "2026-12-08T00:00:00Z" }));
+  assert.equal(oversized.reason, "invalid_response");
+  const limited = await check(new Response(null, { status: 429, headers: { "retry-after": "15" } }));
+  assert.deepEqual([limited.status, limited.reason, limited.retryAfterSec], ["auth_unavailable", "rate_limited", 15]);
+  const unavailable = await check(new Response(null, { status: 503 }));
+  assert.deepEqual([unavailable.status, unavailable.reason], ["auth_unavailable", "upstream_unavailable"]);
 });
 
 test("named Grok auth checks stop before Cloud commands on Build 1.x", async (t) => {
@@ -387,15 +458,18 @@ test("Claude Code aliases select private profiles and isolate both cloud registr
   const references = await cloud({ operation: "list", account: "work", limit: 1 });
   assert.equal(references.scope, "registered_references");
   assert.equal(references.registryState, "populated");
-  assert.deepEqual(references.items, [{ id: "session_work", url: "https://claude.ai/code/session_work" }]);
-  assert.equal(references.nextCursor, null);
+  assert.deepEqual(references.items, [{ id: "session_work", url: "https://claude.ai/code/session_work", referenceSource: "remembered" }]);
+  assert.ok(references.nextCursor);
+  const next = await cloud({ operation: "list", account: "work", limit: 1, cursor: references.nextCursor });
+  assert.deepEqual(next.items, [{ id: "session_native", url: "https://claude.ai/code/session_native", referenceSource: "tool_launch" }]);
+  assert.equal(next.nextCursor, null);
   assert.deepEqual(references.listCompleteness, { state: "bounded", reason: "registered_references", total: 2, truncated: true });
   const personalProbe = (await cloud({ operation: "capabilities", account: "personal", probe: true })).providers[0];
   assert.deepEqual(personalProbe.readiness,
     { check: "registered_references", state: "populated", visibleSessions: 1, live: false });
   assert.equal((await cloud({ operation: "list", account: "personal" })).items[0].id, "session_personal");
   assert.equal((await cloud({ operation: "list" })).error, "scope_required");
-  assert.equal((await cloud({ operation: "list", account: "work", cursor: "fixture" })).error, "bad_args");
+  assert.equal((await cloud({ operation: "list", account: "work", cursor: "fixture" })).error, "account_cursor_mismatch");
   assert.equal((await cloud({ operation: "transcript", account: "work", sessionId: "session_work" })).error, "provider_unsupported");
   await Promise.all([call("auth", "work"), call("auth", "personal")]);
   assert.deepEqual(seen.sort(), [personal, work].sort());
@@ -603,6 +677,22 @@ test("Cursor lifecycle uses pinned routes and checks repository and run identity
   });
   assert.equal(JSON.stringify(exhausted).includes("private billing detail"), false);
   assert.equal(JSON.stringify(unknown).includes("private provider data"), false);
+
+  for (const [operation, status, code] of [
+    ["steer", 403, "feature_unavailable"],
+    ["followup", 409, "agent_busy"],
+    ["followup", 409, "agent_archived"],
+    ["cancel", 409, "run_not_cancellable"],
+  ]) {
+    const args = operation === "cancel" ? { runId: run.id } : { prompt: "fixture" };
+    const refused = await controlCursor({ operation, sessionId: AID, ...args }, {
+      root, env, fetchImpl: async (url, options) => options.method === "POST"
+        ? Response.json({ error: { code, message: "private provider data" } }, { status })
+        : Response.json(url.pathname === runPath ? run : agent),
+    });
+    assert.equal(refused.error, code);
+    assert.equal(JSON.stringify(refused).includes("private provider data"), false);
+  }
 });
 
 test("Cursor lifecycle refuses account-wide writes and never returns a credential", async (t) => {
@@ -795,6 +885,101 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   assert.equal(checkout.error, "session_out_of_scope");
 });
 
+test("Codex retains native outcomes and attachment presence without exposing raw tool data", async (t) => {
+  const root = mkOutsideTemp("apex-codex-history-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bin = path.join(root, "codex-fixture");
+  const nativeCursor = "n".repeat(1_200);
+  fs.writeFileSync(bin, `#!/usr/bin/env node
+const { createInterface } = require("node:readline");
+const thread = (id, includeTurns = false) => ({
+  id, cwd: process.cwd(), source: "cli", createdAt: 1764547200, updatedAt: 1764547201,
+  historyMode: id.startsWith("legacy") ? "legacy" : id.startsWith("prior") ? undefined : "paginated",
+  status: { type: "active", activeFlags: ["waitingOnApproval", "waitingOnUserInput", "unsupported-flag"] },
+  ...(includeTurns && { turns: [{ id: "legacy-turn", status: "completed", itemsView: "full", items: [
+    { type: "userMessage", id: "legacy-ask", content: [{ type: "text", text: "Saved prompt" }] },
+    { type: "agentMessage", id: "legacy-answer", text: "Saved answer", phase: "final_answer" },
+  ] }] }),
+});
+const page = (items, nextCursor = null) => ({ data: items.map(item => ({ turnId: "native-turn", item })), nextCursor });
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  let result = {};
+  if (method === "thread/read") {
+    result = { thread: thread(params.threadId, params.includeTurns) };
+  } else if (method === "thread/list") {
+    const ids = params.includedThreadIds ?? ["native-fixture"];
+    result = { data: ids.map(id => thread(id)), nextCursor: null };
+  } else if (method === "thread/items/list") {
+    if (params.threadId.startsWith("prior")) {
+      process.stdout.write(JSON.stringify({ id, error: { code: -32601, message: "Unsupported fixture route" } }) + "\\n");
+      return;
+    }
+    if (params.threadId === "big-fixture") {
+      result = page([{ type: "commandExecution", id: "terminal", status: "failed", exitCode: 3,
+        aggregatedOutput: "x".repeat(2 * 1024 * 1024) }]);
+    } else if (params.cursor === ${JSON.stringify(nativeCursor)}) {
+      result = page([{ type: "commandExecution", id: "terminal-last", status: "completed", exitCode: 0 }]);
+    } else {
+      result = page([
+        { type: "userMessage", id: "ask", content: [{ type: "localImage", path: "/fixture-private-image" }] },
+        { type: "commandExecution", id: "terminal", status: "completed", exitCode: 3, command: "fixture-private-command" },
+        { type: "mcpToolCall", id: "mcp", status: "completed", tool: "issue_tool", arguments: { secret: "fixture-private-args" },
+          result: { structuredContent: { ok: false }, content: [{ type: "text", text: "fixture-private-output" }] } },
+        { type: "agentMessage", id: "answer", text: "A partial answer", phase: "partial_answer" },
+      ], ${JSON.stringify(nativeCursor)});
+    }
+  }
+  process.stdout.write(JSON.stringify({ id, result }) + "\\n");
+});
+`, { mode: 0o700 });
+  const env = { ...cleanEnv(), APEX_CODEX_BIN: bin };
+  const read = (args) => readCodexSession({ root, operation: "transcript", sessionId: "native-fixture", env, ...args });
+  const [status, transcript, legacy, prior, big] = await Promise.all([
+    read({ operation: "status" }),
+    read({}),
+    read({ sessionId: "legacy-fixture", limit: 1 }),
+    read({ sessionId: "prior-fixture", limit: 1 }),
+    read({ sessionId: "big-fixture", limit: 1 }),
+  ]);
+  assert.deepEqual(status.session.activeFlags, ["waitingOnApproval", "waitingOnUserInput"]);
+  assert.equal(status.session.statusScope, "app_server_instance");
+  assert.equal(status.session.historyMode, "paginated");
+  assert.equal(status.session.createdAt, 1764547200);
+  assert.equal(status.session.updatedAtIso, "2025-12-01T00:00:01.000Z");
+
+  assert.deepEqual(transcript.items, [
+    { role: "user", text: "", turnId: "native-turn", itemId: "ask", attachmentCount: 1 },
+    { role: "assistant", text: "A partial answer", turnId: "native-turn", itemId: "answer", phase: "partial_answer" },
+  ]);
+  assert.equal(transcript.evidence.nativeRowsScanned, 4);
+  assert.deepEqual(transcript.evidence.turns[0].toolCalls, [
+    { id: "terminal", name: "commandExecution", exitCode: 3, status: "failed" },
+    { id: "mcp", name: "issue_tool", status: "failed" },
+  ]);
+  assert.doesNotMatch(JSON.stringify(transcript), /fixture-private/);
+  assert.equal(transcript.nextCursor, nativeCursor);
+
+  const [toolOnly, resumed, other] = await Promise.all([
+    read({ cursor: transcript.nextCursor }),
+    read({ sessionId: "legacy-fixture", limit: 1, cursor: legacy.nextCursor }),
+    read({ sessionId: "legacy-other", limit: 1, cursor: legacy.nextCursor }),
+  ]);
+  assert.deepEqual(toolOnly.items, []);
+  assert.equal(toolOnly.evidence.turns[0].toolCalls[0].status, "succeeded");
+  assert.equal(toolOnly.nextCursor, null);
+  assert.equal(legacy.historyMode, "legacy");
+  assert.equal(legacy.items[0].text, "Saved prompt");
+  assert.equal(prior.historyMode, "legacy");
+  assert.equal(prior.items[0].text, "Saved prompt");
+  assert.equal(resumed.items[0].text, "Saved answer");
+  assert.equal(resumed.nextCursor, null);
+  assert.equal(other.error, "stale_cursor");
+  assert.equal(big.error, "response_too_large");
+  assert.equal(big.reason, "minimum_page_exceeds_limit");
+});
+
 test("Cursor session reads fence the GitHub scope and transcript snapshot", async (t) => {
   const root = mkOutsideTemp("apex-harness-origin-");
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -810,7 +995,7 @@ test("Cursor session reads fence the GitHub scope and transcript snapshot", asyn
     assert.equal(url.origin, "https://api.cursor.com");
     if (url.pathname.endsWith("/stream")) {
       streamReads++;
-      return new Response(`event: user\ndata: ${JSON.stringify({ text: input })}\n\nevent: tool_call\ndata: {"text":"internal"}\n\nevent: assistant\ndata: {"text":"token=fixture-secret-is-redacted"}\n`);
+      return new Response(`event: user\ndata: ${JSON.stringify({ text: input })}\n\nevent: tool_call\ndata: {"text":"internal"}\n\nevent: assistant\ndata: {"text":"token=fixture-secret-is-redacted"}\n\n`);
     }
     return Response.json(url.pathname.endsWith(AID) ? agent : { items: [owned, mixed], nextCursor: "native-page" });
   };
@@ -862,13 +1047,34 @@ test("Cursor recovers scoped conversation text when an unpinned run stream expir
   assert.deepEqual(first.items, [{ role: "user", text: "Earlier prompt" }]);
   assert.equal(first.transcriptSource, "legacy-conversation");
   assert.deepEqual(first.transcriptCompleteness, { state: "partial", reason: "run_stream_expired" });
-  assert.deepEqual(first.evidence, { scope: "conversation", turns: [] });
+  assert.deepEqual(first.evidence, { scope: "conversation", turns: [], availability: "transcript_expired" });
   assert.equal(first.runId, undefined);
   const next = await readHarnessSessions({ ...args, cursor: first.nextCursor }, context);
   assert.deepEqual(next.items, [{ role: "assistant", text: "token=<redacted>" }]);
   assert.equal(next.nextCursor, null);
   assert.equal((await readHarnessSessions({ ...args, runId: "run-5" }, context)).error, "transcript_expired");
   assert.equal(legacyReads, 2);
+});
+
+test("Cursor verifies summary-only list rows and separates active agents from exact run status", async (t) => {
+  const root = mkOutsideTemp("apex-harness-cursor-summary-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repository = "https://github.com/apex/example";
+  initRepo(root)("remote", "add", "origin", repository);
+  const session = { id: AID, status: "ACTIVE", createdAt: "2026-12-08T00:00:00Z", latestRunId: "fixture-run" };
+  const context = { root, env: { CURSOR_API_KEY: "fixture" }, fetchImpl: async (url) => {
+    if (url.pathname.endsWith("/runs/fixture-run")) return Response.json({ id: "fixture-run", agentId: AID, status: "FINISHED" });
+    if (url.pathname.endsWith(AID)) return Response.json({ ...session, repos: [{ url: repository }] });
+    assert.equal(url.pathname, "/v1/agents");
+    return Response.json({ items: [session, { id: "invalid", status: { unexpected: true }, repos: [{ url: repository }] }] });
+  } };
+  const listing = await readHarnessSessions({ operation: "list", provider: "cursor-cloud" }, context);
+  assert.deepEqual(listing.items.map(x => x.id), [AID]);
+  assert.equal(listing.items[0].createdAtIso, "2026-12-08T00:00:00.000Z");
+  const status = await readHarnessSessions({ operation: "status", provider: "cursor-cloud", sessionId: AID, runId: "fixture-run" }, context);
+  assert.equal(status.session.status, "ACTIVE");
+  assert.equal(status.session.statusScope, "agent_lifecycle");
+  assert.deepEqual(status.run, { id: "fixture-run", status: "FINISHED" });
 });
 
 test("Cursor returns bounded partial transcripts and preserves finished replay", { timeout: 12_000 }, async (t) => {
@@ -912,7 +1118,7 @@ test("Cursor returns bounded partial transcripts and preserves finished replay",
     assert.equal(snapshot.evidence.turns[0].status, "unknown");
     assert.equal(snapshot.evidence.turns[0].toolCoverage, "partial");
     assert.equal(snapshot.evidence.turns[0].toolActivity, "observed");
-    assert.deepEqual(snapshot.evidence.turns[0].toolCalls, [{ id: "call-1", name: "apex_status", status: "unknown" }]);
+    assert.deepEqual(snapshot.evidence.turns[0].toolCalls, [{ id: "call-1", name: "apex_status", status: "running" }]);
   }
   assert.equal(cancelledResult.error, "cancelled");
   assert.equal(cancelled, 2);
@@ -934,8 +1140,8 @@ test("Cursor returns bounded partial transcripts and preserves finished replay",
   assert.deepEqual(multi.transcriptCompleteness, { state: "complete" });
   assert.deepEqual(multi.evidence, { scope: "run", turns: [], run: {
     runId: "run-5", status: "completed", toolCoverage: "partial", toolActivity: "observed",
-    toolCalls: [{ id: "call-1", name: "apex_status", status: "unknown" },
-      { id: "call-2", name: "apex_harness_issue", status: "unknown" }],
+    toolCalls: [{ id: "call-1", name: "apex_status", status: "running" },
+      { id: "call-2", name: "apex_harness_issue", status: "unknown", statusReason: "not_recorded" }],
   } });
   assert.deepEqual((await run(multiTurn, { cursor: multi.nextCursor })).evidence, multi.evidence);
   const many = () => multiTurn().replace(terminal, Array.from({ length: 105 }, (_, i) =>
@@ -944,6 +1150,12 @@ test("Cursor returns bounded partial transcripts and preserves finished replay",
   const bounded = await run(many);
   assert.equal(bounded.evidence.truncated, true);
   assert.equal(bounded.evidence.run.toolCalls.length, 100);
+  const interrupted = await run(() => new ReadableStream({
+    start(controller) { controller.enqueue(encoder.encode(observed)); },
+    pull(controller) { controller.error(new Error("fixture disconnect")); },
+  }), { limit: 2 });
+  assert.deepEqual(interrupted.transcriptCompleteness, { state: "partial", reason: "transport_interrupted" });
+  assert.equal(interrupted.items.length, 2);
 });
 
 test("harness providers: Claude Code only, no hosted-agent API (#9105)", async () => {
@@ -1023,6 +1235,7 @@ test("Claude local SDK reads enforce the checkout before status, transcript, and
   assert.deepEqual(next.items.map((row) => row.id), [second]);
   assert.equal(next.nextCursor, null);
   assert.equal((await read({ operation: "status", sessionId: first })).session.status, "unknown");
+  assert.equal((await read({ operation: "status", sessionId: first })).session.statusAvailability, "saved_metadata_only");
   assert.equal((await read({ operation: "status", sessionId: foreign })).error, "session_not_found");
   assert.equal((await read({ operation: "transcript", sessionId: foreign })).error, "session_not_found");
   rows = rows.toReversed();
@@ -1075,6 +1288,8 @@ test("Claude local transcript paginates saved text and rejects changed, cross-se
   mutateDuringRead = true;
   assert.equal((await read({})).error, "stale_cursor");
   const count = messageReads;
+  info = { ...info, fileSize: undefined };
+  assert.equal((await read({})).error, "size_unavailable");
   info = { ...info, fileSize: 50 * 1024 * 1024 };
   assert.equal((await read({})).error, "response_too_large");
   assert.equal(messageReads, count);
@@ -1120,21 +1335,21 @@ test("Claude local exposes page-scoped tool evidence without treating text-only 
   const first = await read({ limit: 2 });
   assert.deepEqual(first.items.map((item) => item.role), ["user", "assistant"]);
   assert.deepEqual(first.evidence, { scope: "page", nativeRowsScanned: 4, scanLimitReached: false,
-    turns: [{ turnId: id(1), status: "completed", toolCoverage: "partial", toolActivity: "observed", toolCalls: [
+    turns: [{ turnId: id(1), status: "completed", stopReason: "end_turn", toolCoverage: "partial", toolActivity: "observed", toolCalls: [
       { id: "toolu_get", name: "mcp__f1__apex_harness_issue", status: "failed" },
       { id: "toolu_status", name: "mcp__f1__apex_status", status: "succeeded" },
-      { id: "toolu_pending", name: "mcp__f1__apex_other", status: "unknown" },
-      { id: "toolu_truncated", name: "mcp__f1__apex_status", status: "unknown" },
-      { id: "toolu_ambiguous", name: null, status: "unknown" },
+      { id: "toolu_pending", name: "mcp__f1__apex_other", status: "unknown", statusReason: "pending" },
+      { id: "toolu_truncated", name: "mcp__f1__apex_status", status: "unknown", statusReason: "incomplete_result" },
+      { id: "toolu_ambiguous", name: null, status: "unknown", statusReason: "conflicting_tool_name" },
     ] }],
   });
   assert.ok(!JSON.stringify(first).includes("fixture-input-secret"));
   assert.ok(!JSON.stringify(first).includes("fixture-result-secret"));
   const next = await read({ limit: 2, cursor: first.nextCursor });
   assert.deepEqual(next.evidence.turns, [
-    { turnId: id(5), status: "completed", toolCoverage: "unknown", toolActivity: "unknown", toolCalls: [] },
+    { turnId: id(5), status: "completed", stopReason: "end_turn", toolCoverage: "unknown", toolActivity: "unknown", toolCalls: [] },
     { turnId: null, status: "unknown", toolCoverage: "partial", toolActivity: "observed", toolCalls: [
-      { id: "toolu_pending", name: null, status: "succeeded" },
+      { id: "toolu_pending", name: null, status: "succeeded", attribution: "unmatched_receipt" },
     ] },
   ]);
   assert.equal(next.nextCursor, null);
@@ -1144,7 +1359,50 @@ test("Claude local exposes page-scoped tool evidence without treating text-only 
   assert.equal(prompt.evidence.turns[0].status, "unknown");
   const reply = await read({ limit: 1, cursor: prompt.nextCursor });
   assert.deepEqual(reply.items, [{ role: "assistant", text: "Issue lookup failed" }]);
-  assert.deepEqual(reply.evidence.turns, [{ turnId: id(1), status: "completed", toolCoverage: "unknown", toolActivity: "unknown", toolCalls: [] }]);
+  assert.deepEqual(reply.evidence.turns, [{ turnId: id(1), status: "completed", stopReason: "end_turn", toolCoverage: "unknown", toolActivity: "unknown", toolCalls: [] }]);
+});
+
+test("Claude pages correlate a late receipt before the next prompt and preserve explicit stops", async (t) => {
+  const root = mkOutsideTemp("apex-claude-page-receipts-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const id = (n) => `deadbeef-2222-4444-8888-${String(n).padStart(12, "0")}`;
+  const sessionId = id(999);
+  const row = (n, type, content, stop) => ({ uuid: id(n), type, session_id: sessionId, message: { content, stop_reason: stop } });
+  const receipt = (tool_use_id, ok, issue) => ({ type: "tool_result", tool_use_id, content: JSON.stringify({ ok, issue }) });
+  const call = (id, name) => ({ type: "tool_use", id, name });
+  const rows = [row(1, "user", "First task")];
+  while (rows.length < 119) rows.push(row(rows.length + 1, "assistant", [{ type: "thinking" }]));
+  rows.push(row(120, "assistant", [call("toolu_first", "mcp__f1__apex_harness_issue")], "tool_use"));
+  while (rows.length < 128) rows.push(row(rows.length + 1, "assistant", [{ type: "thinking" }]));
+  rows.push(
+    row(129, "user", [receipt("toolu_first", true, { number: 8679, state: "open", url: "https://github.com/brycejmurrin/f1-game/issues/8679" }),
+      { type: "text", text: "Second task" }]),
+    row(130, "assistant", [call("toolu_second", "mcp__f1__apex_status")], "tool_use"),
+    row(131, "user", [receipt("toolu_second", true), receipt("toolu_orphan", true), receipt("toolu_orphan", false)]),
+    row(132, "assistant", "Output cut short", "max_tokens"),
+  );
+  const sdk = {
+    listSessions: async () => [],
+    getSessionInfo: async () => ({ sessionId, cwd: root, fileSize: 4096, lastModified: 100 }),
+    getSessionMessages: async (_id, { offset, limit }) => rows.slice(offset, offset + limit),
+  };
+  const read = (cursor) => readHarnessSessions({ provider: "claude-local", operation: "transcript", sessionId, limit: 2, cursor },
+    { root, loadClaudeLocalSdk: async () => sdk });
+  const first = await read();
+  assert.equal(first.evidence.turns[0].toolCalls[0].statusReason, "pending");
+  assert.equal(first.evidence.scanLimitReached, true);
+  const next = await read(first.nextCursor);
+  assert.equal(next.evidence.turns[0].turnId, null, "the first prompt falls outside the bounded look-behind");
+  assert.deepEqual(next.evidence.turns[0].toolCalls, [{ id: "toolu_first", name: "mcp__f1__apex_harness_issue", status: "succeeded", continued: true,
+    issue: { ok: true, issueNumber: 8679, state: "open" } }]);
+  assert.equal(next.evidence.turns[1].turnId, id(129));
+  assert.equal(next.evidence.turns[1].stopReason, "max_tokens");
+  assert.equal(next.evidence.turns[1].status, "truncated");
+  assert.deepEqual(next.evidence.turns[2].toolCalls, [{ id: "toolu_orphan", name: null,
+    status: "unknown", statusReason: "conflicting_results", attribution: "unmatched_receipt" }]);
+  rows[109] = row(110, "user", "A prompt inside the look-behind");
+  const withPrompt = await read();
+  assert.equal((await read(withPrompt.nextCursor)).evidence.turns[0].turnId, id(110));
 });
 
 test("Claude local transcript scan limits retain an exact continuation after a long filtered gap", async (t) => {
@@ -1297,10 +1555,15 @@ test("apex_cursor_agents refuses what must never reach the CLI, including every 
 
 test("withCursorVerdict turns the CLI's typed lines and exit codes into verdicts; only exit 0 is ok", async () => {
   const { withCursorVerdict } = await import("../../tools/mcp/apex-tools-mcp.mjs");
-  const run = (body) => withCursorVerdict(Promise.resolve({ content: [{ type: "text", text: JSON.stringify({ ok: true, argv: [], stderr: "", durationMs: 1, out: null, ...body }) }] }));
+  const run = (body) => {
+    const structuredContent = { ok: true, argv: [], stderr: "", durationMs: 1, out: null, ...body };
+    return withCursorVerdict(Promise.resolve({ content: [{ type: "text", text: JSON.stringify(structuredContent) }], structuredContent }));
+  };
   const out = async (body) => {
     const r = await run(body);
-    return { r, b: JSON.parse(r.content[0].text) };
+    const b = JSON.parse(r.content[0].text);
+    assert.deepEqual(r.structuredContent, b);
+    return { r, b };
   };
   let { r, b } = await out({ exit: 0, stdout: `LAUNCH ${AID} run=run-1 model=composer-2.5\n` });
   assert.equal(b.ok, true);
@@ -1460,7 +1723,9 @@ test("Grok local replays registered, same-origin streams and distinguishes tool 
   const successId = "11111111-0000-4000-8000-000000000002";
   const toolOnlyId = "11111111-0000-4000-8000-000000000003";
   const errorOutput = { Error: JSON.stringify({ ok: false, error: "private-tool-output" }) };
-  const issueOutput = { OkayOutput: JSON.stringify({ ok: true, issue: { number: 8679, state: "open", bodyExcerpt: "private-tool-output" } }) };
+  const issueOutput = { OkayOutput: JSON.stringify({ ok: true, issue: {
+    number: 8679, state: "open", url: "https://github.com/brycejmurrin/f1-game/issues/8679", bodyExcerpt: "private-tool-output",
+  } }) };
   writeTurn(failed, failedId, "failed", errorOutput);
   writeTurn(success, successId, "completed", issueOutput);
   writeTurn(toolOnly, toolOnlyId, "failed", errorOutput, {}, false);
@@ -1495,6 +1760,12 @@ test("Grok local replays registered, same-origin streams and distinguishes tool 
   assert.equal(second.items[0].text, "Assistant completed. token=<redacted>");
   assert.equal(second.evidence.turns[1].mcpTools[0].status, "succeeded");
   assert.equal(second.nextCursor, null);
+  const longText = fs.readFileSync(failed, "utf8").replace("Assistant failed.", `${"a".repeat(1_900)}original scanned tail`);
+  fs.writeFileSync(failed, longText);
+  const longPage = await read(transcript);
+  assert.ok(longPage.nextCursor);
+  fs.writeFileSync(failed, longText.replace("original scanned tail", "changed scanned tail"));
+  assert.equal((await read({ ...transcript, cursor: longPage.nextCursor })).error, "stale_cursor");
   assert.equal((await read(transcript, { root: cwd })).error, "session_out_of_scope");
   assert.equal((await read(transcript, { env: {} })).error, "scope_required");
   execFileSync("git", ["-C", cwd, "config", "--local", "remote.origin.url", "https://github.com/other/scope.git"]);
@@ -1503,6 +1774,14 @@ test("Grok local replays registered, same-origin streams and distinguishes tool 
   writeTurn(toolOnly, successId, "failed", errorOutput, {}, false);
   assert.equal((await read(transcript)).error, "provider_output");
   writeTurn(toolOnly, toolOnlyId, "failed", errorOutput, {}, false);
+  const many = Array.from({ length: 13 }, (_, i) => ({ type: "tool_call_update", toolName: "read_file",
+    toolCallId: `many-${i}`, status: "completed" }));
+  fs.writeFileSync(toolOnly, [{ type: "available_commands" }, ...many, { ...terminal, requestId: toolOnlyId }]
+    .map((event) => JSON.stringify(event)).join("\n"));
+  const { evidence } = await read({ operation: "status", sessionId });
+  assert.equal(evidence.truncated, true);
+  assert.equal(evidence.turns[2].omittedCalls, 1);
+  assert.equal(evidence.turns[2].toolCalls.length, 12);
   writeTurn(success, successId, "completed", issueOutput, { cwd: root });
   assert.equal((await read(transcript)).error, "session_out_of_scope");
   fs.writeFileSync(success, '{"type":"text","data":"Missing terminal"}\n');

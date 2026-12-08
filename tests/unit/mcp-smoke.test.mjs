@@ -101,13 +101,14 @@ test("opt-in harness canary verifies live reads and scoped provider access witho
   const inboxRoute = "apex_tools__apex_harness_inbox";
   const sessionsRoute = "apex_tools__apex_harness_sessions";
   const outcomes = [];
-  for (const scenario of ["configuration", "provider_empty", "missing_inbox", "missing_cli", "dry_run", "denied", "claude_registry", "claude_live"]) {
+  for (const scenario of ["configuration", "provider_empty", "missing_inbox", "missing_cli", "dry_run", "denied", "claude_registry", "claude_live", "unsupported"]) {
     const {tools, receipt} = hostedCanaryFixture();
     const paths = scenario === "missing_inbox" ? [issueRoute, sessionsRoute] : [issueRoute, inboxRoute, sessionsRoute];
     tools.push(...paths.map(name => ({name, inputSchema: {type: "object", properties: {}}})));
     const calls = [];
     const claude = scenario.startsWith("claude_");
-    const provider = claude ? "claude-cloud" : ["provider_empty", "denied"].includes(scenario) ? "cursor-cloud" : undefined;
+    const provider = claude ? "claude-cloud" : scenario === "unsupported" ? "grok-cloud"
+      : ["provider_empty", "denied"].includes(scenario) ? "cursor-cloud" : undefined;
     const account = claude ? "a" : undefined;
     const client = {
       listTools: async () => ({tools}),
@@ -128,7 +129,9 @@ test("opt-in harness canary verifies live reads and scoped provider access witho
           return {structuredContent: {...body, untrustedData: true, scanned: 1, items: [{message: "private fixture"}], malformed: []}};
         }
         const readiness = claude ? {check: "registered_references", state: "empty", live: scenario === "claude_live"} : args.probe
-          ? {check: "scoped_list", state: scenario === "denied" ? "auth_denied" : "empty"}
+          ? {check: "scoped_list", ...(scenario === "unsupported" ?
+            {state: "unsupported", error: "provider_unsupported", next: "Install Grok Build 2.x."} :
+            {state: scenario === "denied" ? "auth_denied" : "empty"})}
           : {check: "configuration", state: "unchecked"};
         return {structuredContent: {ok: true, operations: ["capabilities"], providers: [{provider: provider ?? "cursor-cloud", account, readiness}]}};
       },
@@ -138,6 +141,7 @@ test("opt-in harness canary verifies live reads and scoped provider access witho
       name === inboxRoute ? {limit: 1} : {operation: "capabilities", ...(provider && {provider, probe: true}), ...(account && {account})}, 45000]);
     assert.deepEqual(calls, expectedCalls);
     assert.equal(JSON.stringify(report).includes("private fixture"), false);
+    if (scenario === "unsupported") assert.equal(report.probes.at(-1).next, "Install Grok Build 2.x.");
     outcomes.push([report.ok, ...report.probes.slice(-3).map(({status, reason}) => reason ?? status)]);
   }
   assert.deepEqual(outcomes, [
@@ -149,6 +153,7 @@ test("opt-in harness canary verifies live reads and scoped provider access witho
     [false, "pass", "pass", "auth_denied"],
     [true, "pass", "pass", "pass"],
     [false, "pass", "pass", "unexpected_response"],
+    [false, "pass", "pass", "provider_unsupported"],
   ]);
   await assert.rejects(checkHostedCanary({}, CANARY_HEAD, {harnessProvider: "claude-cloud"}), /--harness-account/);
 });

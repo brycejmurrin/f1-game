@@ -1746,6 +1746,11 @@
       "presentation": "native",
       "preserve": "@c3"
     },
+    "tools/lib/harness-receipts.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Bounded structured tool outcome and canonical issue proof. The module emits no direct output."
+    },
     "tools/lib/harness.mjs": {
       "action": "no-direct-output",
       "presentation": "native",

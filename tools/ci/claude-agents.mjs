@@ -8,13 +8,15 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SESSION = /^(?:cse_|session_)[A-Za-z0-9_-]{1,128}$/;
+const REFERENCE_CURSOR = /^([1-9]\d{0,7})\.([a-f0-9]{64})$/;
 export const CLAUDE_OPTIONS = Object.freeze({
-  capabilities: [], auth: [], list: ["limit"], "local-list": ["all", "limit"], "local-logs": ["maxChars"],
+  capabilities: [], auth: [], list: ["limit", "cursor"], "local-list": ["all", "limit"], "local-logs": ["maxChars"],
 });
 /** The verbs that left the adapter; named so a caller gets a reason instead of a bare unsupported_verb. */
 export const RETIRED_VERBS = Object.freeze(["followup", "remember", "transcript"]);
@@ -43,6 +45,9 @@ export function validateClaudeRequest(args) {
   else if (args.id != null) throw fail("bad_args", `${verb} does not accept an id`);
   if (verb === "local-logs" && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(out.id)) throw fail("bad_args", "Use a local session id, not flags, a URL or a name");
   if (["list", "local-list"].includes(verb)) out.options.limit = integer(o.limit ?? 20, "limit", 100);
+  if (verb === "list" && o.cursor !== undefined && (typeof o.cursor !== "string" || !REFERENCE_CURSOR.test(o.cursor))) {
+    throw fail("bad_args", "Pass a cursor returned by the Claude reference list.");
+  }
   if (verb === "local-list" && o.all != null && typeof o.all !== "boolean") throw fail("bad_args", "all must be boolean");
   if (verb === "local-logs") out.options.maxChars = integer(o.maxChars ?? 8000, "maxChars", 32000);
   return out;
@@ -51,11 +56,26 @@ const within = (base, target) => { const rel = path.relative(base, target); retu
 const clean = (s) => String(s).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/\b(?:sk-ant-[A-Za-z0-9_-]+|Bearer\s+[^\s"']+)/gi, "[REDACTED]");
 const capabilities = () => ({
   ok: true, provider: "claude-code-cli", verbs: Object.keys(CLAUDE_OPTIONS), retired: RETIRED_VERBS,
-  cloud: { list: "known_references_only", discover: "interactive claude --teleport", followup: "not_implemented", attach: "not_implemented", launch: "not_implemented", transcript: "not_implemented", usage: "not_implemented" },
+  cloud: { list: "known_references_only", listPagination: true, discover: "interactive claude --teleport", controls: "apex_claude_cloud_control", followup: "not_implemented", attach: "not_implemented", launch: "not_implemented", transcript: "not_implemented", usage: "not_implemented" },
   local: { list: true, logs: true, launch: false, listScope: "active_cli_sessions", logsScope: "local_background_sessions" },
   history: { tool: "apex_harness_sessions", arguments: { operation: "list", provider: "claude-local" }, scope: "exact local checkout" },
   auth: "Uses the CLI login on the MCP server host; credentials never belong in tool arguments.",
 });
+
+/** Return a page bound to the configured reference source and its current snapshot. */
+export function pageClaudeReferences(references, { scope, cursor, limit }) {
+  const match = typeof cursor === "string" ? REFERENCE_CURSOR.exec(cursor) : null;
+  if (cursor !== undefined && !match) return { ok: false, error: "bad_args", message: "Pass a Claude reference-list cursor." };
+  const stamp = createHash("sha256").update(JSON.stringify([scope, references])).digest("hex");
+  const offset = match ? Number(match[1]) : 0;
+  if (match && (match[2] !== stamp || offset >= references.length)) {
+    return { ok: false, error: "stale_cursor", message: "The Claude reference list changed or the cursor is for a different list. Restart at the first page." };
+  }
+  const end = offset + limit;
+  const truncated = end < references.length;
+  return { ok: true, items: references.slice(offset, end), total: references.length, truncated,
+    nextCursor: truncated ? `${end}.${stamp}` : null };
+}
 
 /** Asynchronous and bounded; no shell, terminal, automatic login, downloads or request retry. */
 export function runClaude(argv, { input = "", cwd = ROOT, signal, timeoutMs = 45000, env = process.env, executable } = {}) {
@@ -109,7 +129,7 @@ export function createClaudeAgents({ root = ROOT, run = runClaude } = {}) {
       let data;
       try { data = JSON.parse(raw); } catch { throw fail("registry_invalid", "Cloud reference registry is not valid JSON"); }
       if (!object(data) || data.version !== 1 || !Array.isArray(data.sessions) || data.sessions.length > 1000 || data.sessions.some((s) => !object(s) || !SESSION.test(s.id) || typeof s.title !== "string" || s.title.length > 160)) throw fail("registry_invalid", "Invalid cloud reference registry");
-      return data.sessions.map((s) => ({ id: s.id, title: s.title, url: `https://claude.ai/code/${s.id}`, ...(typeof s.rememberedAt === "string" && { rememberedAt: s.rememberedAt.slice(0, 40) }) }));
+      return data.sessions.map((s) => ({ id: s.id, title: s.title, url: `https://claude.ai/code/${s.id}`, referenceSource: "remembered", ...(typeof s.rememberedAt === "string" && { rememberedAt: s.rememberedAt.slice(0, 40) }) }));
     } catch (e) {
       if (e.code === "ENOENT") return null;
       if (profileDir && e.syscall) throw fail("registry_unavailable", "Could not read this profile's cloud reference registry.");
@@ -127,7 +147,8 @@ export function createClaudeAgents({ root = ROOT, run = runClaude } = {}) {
       }
       return fs.readdirSync(registry, { withFileTypes: true })
         .filter((entry) => entry.isFile() && SESSION.test(entry.name))
-        .map(({ name: id }) => ({ id, url: `https://claude.ai/code/${id}` }));
+        .map(({ name }) => name).sort()
+        .map((id) => ({ id, url: `https://claude.ai/code/${id}`, referenceSource: "tool_launch" }));
     } catch (e) {
       if (e.code === "ENOENT") return null;
       if (e.syscall) throw fail("registry_unavailable", "Could not read this profile's launch registry.");
@@ -152,7 +173,9 @@ export function createClaudeAgents({ root = ROOT, run = runClaude } = {}) {
       if (verb === "capabilities") return capabilities();
       if (verb === "list") {
         const { registryState, sessions } = readRegistry(profileDir);
-        return { ok: true, source: "local_reference_registry", live: false, registryState, total: sessions.length, sessions: sessions.slice(0, o.limit), truncated: sessions.length > o.limit, hint: "For Claude Code cloud sessions, use the interactive claude --teleport picker." };
+        const { items, ...page } = pageClaudeReferences(sessions, { scope: ["named", profileDir || root, registryState], cursor: o.cursor, limit: o.limit });
+        if (!page.ok) return page;
+        return { ...page, source: "local_reference_registry", live: false, registryState, sessions: items, hint: "For Claude Code cloud sessions, use the interactive claude --teleport picker." };
       }
       const argv = verb === "auth" ? ["auth", "status"] : verb === "local-list" ? ["agents", "--json", ...(o.all ? ["--all"] : [])] : ["logs", r.id];
       const result = await run(argv, { cwd: root, signal, ...(cliEnv && { env: cliEnv }) });
