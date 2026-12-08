@@ -14,7 +14,9 @@ Read from the published npm tarballs in-session (`npm pack`), not from prose doc
 | Template: Gradle wrapper 9.8.2, minSdk 26, compile/target 37, cordovaAndroidVersion 15.1.0, explicit `rootProject.ext` reads in `app/build.gradle` | `assets/android-template.tar.gz` in `@capacitor/cli@9.1.1` |
 
 Taken here: AGP 9.4.1, wrapper 9.8.2, minSdk 26 (orchestrator pick on #9418: drops Android 7.x), cordovaAndroidVersion
-15.1.0, the template's explicit ext reads. compile/target SDK stay 36: a targetSdk move changes runtime behaviour and
+15.1.0, the template's explicit ext reads, and the `cap migrate` Android edits (`dist/tasks/migrate.js`): no
+`capacitor-cordova-android-plugins` module (no Cordova plugins), `proguard-android-optimize.txt`. Not taken: release
+`minifyEnabled true` (R8) and dropping the explicit targetSdk, both behaviour changes. compile/target SDK stay 36: a targetSdk move changes runtime behaviour and
 is its own change. `.github/workflows/android-build.yml` assembles a debug APK on Java 21 for every PR touching
 `mobile/`. There is no iOS project.
 
