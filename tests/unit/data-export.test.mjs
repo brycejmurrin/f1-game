@@ -228,6 +228,13 @@ async function runExport(fetchImpl, onBoot) {
   };
 }
 
+// DOS date: bits 0-4 day, 5-8 month, 9-15 years since 1980; 0 is month 0 day 0 (#9470).
+function assertDosDate(date, where) {
+  const month = (date >> 5) & 15, day = date & 31;
+  assert.ok(month >= 1 && month <= 12, `${where} DOS month ${month} in 1..12`);
+  assert.ok(day >= 1 && day <= 31, `${where} DOS day ${day} in 1..31`);
+}
+
 function unzip(bytes) {
   const z = Buffer.from(bytes);
   const local = [];
@@ -248,6 +255,7 @@ function unzip(bytes) {
     assert.equal(compressed, uncompressed, `${name}: header compressed size`);
     assert.equal(uncompressed, data.length, `${name}: header size matches payload`);
     assert.equal(crc, crc32(data) >>> 0, `${name}: local CRC-32`);
+    assertDosDate(z.readUInt16LE(offset + 12), `${name}: local`);
     local.push({ name, offset, data, crc, size: uncompressed });
     offset = start + compressed;
   }
@@ -267,6 +275,7 @@ function unzip(bytes) {
     const commentLen = z.readUInt16LE(cursor + 32);
     assert.equal(z.toString("utf8", cursor + 46, cursor + 46 + nameLen), entry.name);
     assert.equal(z.readUInt32LE(cursor + 16), entry.crc, `${entry.name}: central CRC-32`);
+    assertDosDate(z.readUInt16LE(cursor + 14), `${entry.name}: central`);
     assert.equal(z.readUInt32LE(cursor + 20), entry.size, `${entry.name}: central compressed size`);
     assert.equal(z.readUInt32LE(cursor + 24), entry.size, `${entry.name}: central uncompressed size`);
     assert.equal(z.readUInt32LE(cursor + 42), entry.offset, `${entry.name}: central offset`);

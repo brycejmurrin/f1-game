@@ -169,6 +169,36 @@ test("plain English does not fetch a locale file", async () => {
   assert.equal(fetches, 0, "English inline defaults — no locale fetch");
 });
 
+test("a superseded boot() does not mark the catalogue ready while the newer load is pending (#9461)", async () => {
+  const release = {};
+  const gates = { fr: new Promise((r) => { release.fr = r; }), de: new Promise((r) => { release.de = r; }) };
+  const meta = { name: "L", dir: "ltr", status: "reviewed", hash: "", keys: 1 };
+  const { I18n } = loadI18n({
+    fetch: async (url) => {
+      const u = String(url);
+      if (u.includes("manifest")) return { ok: true, status: 200, json: async () => ({ fr: meta, de: meta, en: { ...meta, keys: 0 } }) };
+      const lang = u.includes("/fr.json") ? "fr" : "de";
+      await gates[lang];
+      return { ok: true, status: 200, json: async () => ({ "probe.key": lang }) };
+    },
+  });
+  I18n._resetForTest();
+  let notified = 0;
+  I18n.onChange(() => { notified += 1; });
+  I18n.boot("fr");
+  await new Promise((r) => setTimeout(r, 0));
+  I18n.boot("de");
+  let resolved = false;
+  const ready = I18n.ready().then(() => { resolved = true; });
+  release.fr();   // the superseded fr load finishes first; its boot() now follows the de load
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+  assert.equal(resolved, false, "ready() must wait for the newer load, not the superseded one");
+  assert.equal(notified, 0, "a superseded boot must not notify listeners");
+  release.de();
+  await ready;
+  assert.deepEqual([resolved, notified, I18n.lang(), I18n.t("probe.key", null, "Default")], [true, 1, "de", "de"]);
+});
+
 test("I18nDom restores English defaults when set back to en (review F1)", () => {
   const attrs = new Map();
   const el = {
