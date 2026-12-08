@@ -106,6 +106,8 @@ const ApexXR = (function () {
           caps.vr = stored === "1";
           adopted = true;
         }
+        // A stored yes outlives navigator.xr (browser swap, WebXR switched off): no navigator.xr is a definite no.
+        if (adopted && caps.vr && !caps.xr) { caps.vr = false; storeCaps(false); }
       }
       if (!adopted && shared) {
         const v = await boot.probeCaps(force ? { force: true } : undefined);
