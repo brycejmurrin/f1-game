@@ -344,3 +344,21 @@ test("repeated recorder downloads release superseded blobs and keep the current 
   assert.equal(live.size, 0);
   assert.equal(revoked.length, 40);
 });
+
+// #9200 row 11 pin: the cadence median takes the UPPER-middle delta of its even window, not the mean.
+// Real PerfSpans (not the stub) so the pin reads the same before and after the copy moves there.
+test("cadence median: an even window takes the upper-middle delta (#9200)", () => {
+  const box = { Math, JSON, Object, Array, String, Number, Date, Promise, Map, isFinite, setTimeout, performance: { now: () => 0 } };
+  box.globalThis = box;
+  vm.createContext(box);
+  vm.runInContext(SPANS, box, { filename: absSrc("js/perf/spans.js") });
+  const PR = vm.runInContext(SRC + "\n;PhoneRecorder", box, { filename: absSrc("js/perf/phone-recorder.js") });
+  let t = 1000;
+  const r = PR.create({ now: () => t, wall: () => Date.UTC(2026, 11, 8) + t, facts: () => ({}), sample: () => ({}), save: () => {}, load: () => null });
+  r.start(); r.frame(t);
+  for (let i = 0; i < PR.CADENCE_FRAMES; i++) { t += i % 2 ? 20 : 10; r.frame(t); }
+  const c = r.record().cadence;
+  assert.equal(PR.CADENCE_FRAMES % 2, 0, "the window is even, so this pins the even rule");
+  assert.equal(c.medianMs, 20, "upper-middle of 60×10 and 60×20 (the mean would be 15)");
+  assert.equal(c.hz, 50);
+});

@@ -383,3 +383,17 @@ test("bench-run never snapshots or restores the device-only bridge token (#6638)
   await run(false);
   await run(true);
 });
+
+// #9200 row 11 pin: bench-run's summary median is the MEAN of the middle pair on even lengths over the finite
+// entries (saved even-length baselines must not shift when the copy moves to PerfSpans.medianMean).
+test("bench-run summary median: odd → middle, even → mean of the middle pair, nulls skipped (#9200)", () => {
+  const B = load();
+  const one = (p50, mirrorMs) => ({ api: "webgl2", state: "done", entry: { cold: { buildMs: 4000 }, warm: { buildMs: 900 } },
+    gpuTest: { fill: { msPerFullFrame: 6 }, mirrorMs, phases: [{ id: "default", p50, p95: p50 + 4, fps: 60 }] } });
+  const run = (rows) => J(B.summarize(rows)).webgl2;
+  assert.equal(run([one(20, 1), one(10, 2), one(13, 3)]).phases.default.p50, 13, "odd: the middle");
+  assert.equal(run([one(20, 1), one(10, 2), one(13, 3), one(11, 4)]).phases.default.p50, 12, "even: mean of 11 and 13");
+  assert.equal(run([one(10.001, 1), one(10.004, 2)]).phases.default.p50, 10, "rounded to 2 dp");
+  assert.equal(run([one(10, null), one(11, 3), one(12, 5)]).mirrorMs, 4, "a null is skipped: even over [3, 5]");
+  assert.equal(run([one(10, null)]).mirrorMs, null, "nothing finite: null");
+});
