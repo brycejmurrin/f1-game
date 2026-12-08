@@ -122,7 +122,7 @@ test("issue evidence distinguishes a live read, a text reference, and provider r
   const args = { ...query, provider: "grok-local", sessionId: "example" };
   const transcript = { ok: true, source: "fixture", nextCursor: null, items: [{ role: "user", text: issueUrl }] };
   const textOnly = await readHarnessIssue(args, { ...deps, sessionRead: async () => transcript });
-  assert.deepEqual(textOnly.evidence.transcriptReference, { source: "fixture", rowsChecked: 1, referencesOnPage: 1 });
+  assert.deepEqual(textOnly.evidence.transcriptReference, { source: "fixture", rowsChecked: 1, referencesOnPage: 1, textCoverage: "complete" });
   assert.deepEqual(textOnly.evidence.providerToolReceipt, { scope: null, calls: [], activity: "unknown" });
   const issue = { ok: true, issueNumber: 8679, state: "open" };
   const tool = "mcp__apex__apex_harness_issue";

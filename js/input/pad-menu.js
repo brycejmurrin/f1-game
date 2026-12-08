@@ -169,7 +169,8 @@ const InputPadMenu = (function () {
       }
       if (t === "INPUT" && (ty === "range" || ty === "number")) {
         const step = parseFloat(el.step) || 1;
-        const min = el.min === "" ? -Infinity : parseFloat(el.min), max = el.max === "" ? Infinity : parseFloat(el.max);
+        // A missing or non-numeric limit parses to NaN: unbounded, never NaN into el.value (#9206 I8).
+        const min = parseFloat(el.min), max = parseFloat(el.max);
         // ONE PRESS IS A VISIBLE MOVE. UI / HUD / BUTTON SIZE step 0.25 over a
         // 130–260 span: stepping by `step` took 400–1040 D-pad presses. A pad
         // press covers ~1/40 of a bounded range (or the slider's own
@@ -182,7 +183,7 @@ const InputPadMenu = (function () {
         const base = isFinite(min) ? min : 0;
         let v = (parseFloat(el.value) || 0) + (dir === "right" ? padStep : -padStep);
         v = +(base + Math.round((v - base) / step) * step).toFixed(dec);
-        v = Math.max(min, Math.min(max, v));
+        v = v < min ? min : v > max ? max : v;
         if (String(v) !== String(el.value)) {
           el.value = String(v);
           el.dispatchEvent(new Ev("input", { bubbles: true }));

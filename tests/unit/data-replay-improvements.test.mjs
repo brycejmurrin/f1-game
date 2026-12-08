@@ -4,11 +4,14 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 const root = path.resolve(new URL('../..', import.meta.url).pathname);
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const copy = (v) => JSON.parse(JSON.stringify(v));
+// The replay pair formats laps through Dom.fmtLap (#9207): a real Dom for the sandboxes below.
+const domFor = () => seedDom(vm.createContext({ Math, isFinite })).Dom;
 function dataHarness(request = () => Promise.reject(new Error('offline'))) {
-  const disk = new Map(); const ctx = vm.createContext({ Log: { info() {}, warn() {} }, F1API: { request, cancelAll() {} }, localStorage: { getItem: (k) => disk.get(k) || null, setItem: (k, v) => disk.set(k, v), removeItem: (k) => disk.delete(k) } });
+  const disk = new Map(); const ctx = vm.createContext({ Dom: domFor(), Log: { info() {}, warn() {} }, F1API: { request, cancelAll() {} }, localStorage: { getItem: (k) => disk.get(k) || null, setItem: (k, v) => disk.set(k, v), removeItem: (k) => disk.delete(k) } });
   for (const f of ['js/core/mat4.js', 'js/race/real-race-pace.js', 'js/race/real-race-boot.js', 'js/race/real-race.js', 'js/race/real-replay.js', 'js/data/real-race-script.js', 'js/data/real-race-fetch.js', 'js/data/real-race-tab.js']) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   return { D: vm.runInContext('DataRealRace', ctx), R: vm.runInContext('RealReplay', ctx), ctx, disk };
 }

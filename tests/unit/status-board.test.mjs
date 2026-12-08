@@ -3,7 +3,7 @@
 // renderBoard takes a hand-built model.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { GH_MAX_BUFFER, admitOf, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
+import { GH_MAX_BUFFER, admitOf, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -248,4 +248,37 @@ test("renderBoard prints the spend section with the quota state", () => {
   const html = renderBoard({ state: { quota: "allowed_warning" }, sessions: [{ id: "session_w1", title: "ISSUE 1", tags: ["apex:issue-1"], cost: 1 }], now: Date.parse("2026-12-04T09:00:00Z") });
   assert.match(html, /Spend by role · quota <span class="is-red">allowed_warning<\/span>/);
   assert.match(html, /<td data-l="Role">Workers<\/td>/, "the phone table labels the cell");
+});
+
+// #9173 F15: the status board prints an `archive:` row — finished workers the orchestrator archives each cycle.
+test("archiveRows: a merged PR's owner and an owner gone to land are listed; working, orchestrator, sentinel are not", () => {
+  const W = (id, title, bucket = "SESSION_STATUS_BUCKET_IDLE", extra = {}) => ({ id, title, status_bucket: bucket, ...extra });
+  const sessions = [
+    W("session_mergedTitle", "CONTINUE PR #9001"),
+    W("session_mergedOwner", "ISSUE 812"),
+    W("session_atLand", "ISSUE 813"),
+    W("session_working", "PR #9001", "SESSION_STATUS_BUCKET_WORKING"),
+    W("session_orch2", "orchestrator"),
+    W("session_sent", "TASK pr-sentinel", "SESSION_STATUS_BUCKET_IDLE", { tags: ["apex:task-pr-sentinel"] }),
+    W("session_gone", "PR #9001", "SESSION_STATUS_BUCKET_IDLE", { session_status: "SESSION_STATUS_ARCHIVED" }),
+    W("session_busy", "ISSUE 814"),
+  ];
+  const merged = [{ n: 9001, title: "x" }, { n: 9002, title: "y", owner: "cloud:session_mergedOwner" }];
+  const board = [{ number: 9003, owner: "landing cloud:session_atLand", land: true }, { number: 9004, owner: "cloud:session_busy" }];
+  const rows = archiveRows({ sessions, board, merged, state: { orchestrator: "session_orch2" } });
+  assert.deepEqual(rows.map((r) => [r.id, r.why]), [["session_mergedTitle", "#9001 merged"], ["session_mergedOwner", "#9002 merged"], ["session_atLand", "#9003 at land"]]);
+  assert.equal(archiveLine(rows), "archive: 3 — session_mergedTitle (#9001 merged); session_mergedOwner (#9002 merged); session_atLand (#9003 at land) → archive_session each (log each act)");
+  assert.equal(archiveLine([]), "archive: none");
+});
+
+// Surface audit S17: no scratch/orch/state.json degrades (blank Needs/lineage/quota) instead of exiting 2; the admit
+// floor of 1 on an empty pipe is kept (R = 0 with nothing landing would otherwise never restart) and documented.
+test("collect: a --dir without state.json still builds the board; admit floors at 1 only on an empty pipe", async () => {
+  const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
+  const dir = mkTmpDir("sb-nostate-");
+  const model = collect(dir, { gh: () => ({ error: "offline" }), now: NOW });
+  assert.deepEqual(model.state, {});
+  assert.equal(typeof renderBoard(model), "string");
+  assert.equal(admitOf({ board: [], merged: [], now: NOW }).admit, 1);
+  assert.equal(admitOf({ board: [{ land: true }], merged: [], now: NOW }).admit, 0);
 });

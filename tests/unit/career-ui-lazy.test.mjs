@@ -253,3 +253,48 @@ test("a double-tap on #cr-go while LAZY_CAREER_UI loads fires the real handler o
   for (let i = 0; i < 10 && goClicks === 0; i++) await Promise.resolve();
   assert.equal(goClicks, 1, "only the latest queued #cr-go tap reaches CareerScreen");
 });
+
+// #9208: the deferred #cr-garage / #cr-back stubs keep only the latest queued tap.
+for (const [id, label] of [["cr-garage", "G.openGarage"], ["cr-back", "r.close"]]) {
+  test(`a double-tap on #${id} while LAZY_CAREER_UI loads fires ${label} once`, async () => {
+    const dom = makeDom({
+      tagFor: (n) => (/^(cr-back|cr-go|cr-garage)$/.test(n) ? "button" : "div"),
+    });
+    const pending = [];
+    let closes = 0;
+    const garages = [];
+    const sb = {
+      Math, console, Object, Array, String, Number, JSON, Promise,
+      Log: { info() {}, warn() {}, debug() {}, error() {} },
+      document: dom.document,
+      ApexRoster: { LAZY_CAREER_UI: ["js/career/career-ui.js"], LAZY_CAREER_UI_EDGES: [] },
+      ScriptLoader: {
+        create: () => ({
+          load: () => new Promise((resolve) => {
+            pending.push(() => {
+              // The real screen does not rebind here, so only the stub's queued taps count.
+              sb.CareerScreen = { create: () => ({ openHub() {}, openSlots() {}, close() { closes++; }, build() {} }) };
+              resolve(true);
+            });
+          }),
+        }),
+      },
+    };
+    sb.window = sb;
+    vm.runInNewContext(src("js/career/career-ui-boot.js"), sb, { filename: absSrc("js/career/career-ui-boot.js") });
+    sb.CareerUI.create({
+      $: (n) => dom.byId(n),
+      els: { overlay: dom.byId("overlay") },
+      openGarage: (from) => { garages.push(from); },
+    });
+
+    assert.equal(pending.length, 1, "create() already kicked the lazy fetch");
+    dom.byId(id).onclick();
+    dom.byId(id).onclick();
+    pending.shift()();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.equal(closes, 1, `only the latest queued #${id} tap closes the sheet`);
+    if (id === "cr-garage") assert.deepEqual(garages, ["career"], "the garage opens once");
+    else assert.deepEqual(garages, [], "#cr-back never opens the garage");
+  });
+}

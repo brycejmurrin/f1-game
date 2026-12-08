@@ -11,10 +11,9 @@ const DebrisPools = (function () {
 // ── tuning ──────────────────────────────────────────────────────────────────
 const WALL_SEV_MIN = 3;      // severity gate for wall scrapes (see wallImpact)
 const CAR_SEV_MIN = 3;       // closing speed (m/s, pace-normalised: paceSev) gate for car-car contacts
-// Both gates read on the pace scale, anchored at the shipped slider default (notch 11, as
-// collide.js sevV): a default-pace hit scores what it always did, and the same shunt scores
-// the same at any OVERALL SPEED (#6546 P7). A bare VM with no G.PACE reads the anchor (identity).
-const SEV_PACE_REF = Math.pow(1.06, -3);
+// Both gates read on the pace scale (PhysicsConsts.paceSev, shared with collide.js sevV): a
+// default-pace hit scores what it always did, and the same shunt scores the same at any
+// OVERALL SPEED (#6546 P7). A bare VM G with no pace reads the anchor (identity).
 const REST_DESPAWN_S = 4;    // seconds asleep before a shard returns to the pool
 const FAR_DESPAWN_M = 250;   // despawn beyond this distance from the player
 // A1 real-force tuning
@@ -62,8 +61,8 @@ const rng32 = M4.rng32;
 function create(W) {
 const G = W.G;   // game.js ctx: set by DebrisWorld.create before anything asks for the pools
 function paceSev(v) {
-  const p = G && Number.isFinite(G.PACE) ? G.PACE : SEV_PACE_REF;
-  return v * SEV_PACE_REF / Math.max(p, 0.05);
+  const PC = PhysicsConsts;
+  return PC.paceSev(v, G && G.pace ? G.pace.k : PC.SEV_PACE_REF);
 }
 
 let _slots = [];         // fixed debris pool: { body, live, scale, restT, spawnTick, sourceCars }

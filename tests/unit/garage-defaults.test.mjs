@@ -22,6 +22,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const require = createRequire(import.meta.url);
 const DEFAULTS_SRC = path.join(ROOT, "js/data/garage-defaults.js");
@@ -49,6 +50,7 @@ function load(diskSeed) {
   const ctx = { console, localStorage, document: { querySelector: () => null },
     Object, Array, String, Number, JSON, Math, Date, Map, Set, Error };
   ctx.window = ctx; ctx.globalThis = ctx;
+  ctx.Screens ??= screensStub((id) => ctx.document?.getElementById?.(id) ?? null);   // #7924 m8a
   vm.createContext(ctx);
   seedSaveMigrate(ctx);
   vm.runInContext(fs.readFileSync(SETTINGS_DEFAULTS_SRC, "utf8")
@@ -306,6 +308,7 @@ function loadPartsVm() {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, String, JSON, isFinite, Map, Set });
   seedLog(ctx);
   ctx.window = ctx;
+  ctx.Screens ??= screensStub((id) => ctx.document?.getElementById?.(id) ?? null);   // #7924 m8a
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   return { ctx, ...vm.runInContext("({ Teams, Parts, M4 })", ctx) };
@@ -412,6 +415,7 @@ test("a fresh garage preserves the uploaded setup sheet, including deliberate tu
     Log: { info() {}, warn() {}, debug() {}, error() {} },
   });
   ctx.window = ctx;
+  ctx.Screens ??= screensStub((id) => ctx.document?.getElementById?.(id) ?? null);   // #7924 m8a
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/garage/setup-tune.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const S = vm.runInContext("SetupTune", ctx);

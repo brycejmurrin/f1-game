@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { ownerGone, ownerGoneLines, ownerless, evaluate, brief, foreignLapsed, foreignLapsedLines, needsOrchRow, needsOrchLines, measureNeedsOrch, ACK_DEADLINE_MIN } from "../../tools/ci/pr-board.mjs";
+import { liveSentinel, ownerGone, ownerGoneLines, ownerless, evaluate, brief, foreignLapsed, foreignLapsedLines, needsOrchRow, needsOrchLines, measureNeedsOrch, ACK_DEADLINE_MIN } from "../../tools/ci/pr-board.mjs";
 
 const S = (id, status) => ({ id, session_status: `SESSION_STATUS_${status}` });
 const SESSIONS = [S("session_017Live0001", "RUNNING"), S("session_017Gone0001", "ARCHIVED"), { id: "session_017Gone0002", status: "archived" }];
@@ -23,7 +23,33 @@ test("ownerGone: archived, missing and none are flagged; live and other hosts ar
   const gone = ownerGone(rows, SESSIONS);
   assert.deepEqual(gone.map((g) => [g.number, g.why]), [[8005, "archived"], [7971, "archived"], [7999, "missing"], [7991, "none"], [7987, "none"], [7955, "none"]]);
   assert.equal(ownerGoneLines(gone)[0], "UNOWNED-DEAD #8005 cloud:session_017Gone0001 (archived) → WATCH #8005");
-  assert.equal(ownerGoneLines(gone)[2], "OWNER-GONE #7999 cloud:session_017Never0001 (missing) → WATCH #7999");
+  assert.equal(ownerGoneLines(gone)[1], "OWNER-GONE #7999 cloud:session_017Never0001 (missing) → WATCH #7999", "#7971 left at land: folded into AT-LAND");
+  assert.equal(ownerGoneLines(gone).at(-1), "AT-LAND 1 PR(s) whose owner left at land (expected): #7971 → no live sentinel known: WATCH each, or launch one with SCOPE #7971");
+});
+
+// #9173 orchestrator notes: an owner archived after `land` is expected (the sentinel reconciles it), one folded line.
+test("ownerGoneLines: AT-LAND rows fold into one line naming the live sentinel", () => {
+  const rows = [
+    { number: 1, owner: "landing cloud:session_017Gone0001", land: true },
+    { number: 2, owner: "cloud:session_017Gone0002", land: true },
+    { number: 3, owner: "cloud:session_017Gone0001" },
+    { number: 4, owner: "none", land: true },
+  ];
+  const gone = ownerGone(rows, SESSIONS);
+  assert.deepEqual(gone.map((g) => [g.number, g.atLand]), [[1, true], [2, true], [3, false], [4, true]]);
+  const sentinel = liveSentinel([...SESSIONS, { id: "session_017Sent0001", tags: ["apex:task-pr-sentinel"], session_status: "SESSION_STATUS_RUNNING" }]);
+  assert.equal(sentinel, "session_017Sent0001");
+  assert.deepEqual(ownerGoneLines(gone, { sentinel }), ["UNOWNED-DEAD #3 cloud:session_017Gone0001 (archived) → WATCH #3",
+    "AT-LAND 3 PR(s) whose owner left at land (expected): #1, #2, #4 → sentinel session_017Sent0001 reconciles them (HOW 4b); send nothing"]);
+  const failed = ownerGone([{ number: 5, owner: "landing cloud:session_017Fail0001", land: true }], [{ id: "session_017Fail0001", status_bucket: "SESSION_STATUS_BUCKET_FAILED" }]);
+  assert.deepEqual(ownerGoneLines(failed, { sentinel }), ["UNOWNED-DEAD #5 landing cloud:session_017Fail0001 (failed) → WATCH #5"], "a failed owner is still a death, not AT-LAND");
+});
+
+test("liveSentinel: a recorded id counts when no saved row is tagged; an archived one does not", () => {
+  assert.equal(liveSentinel(SESSIONS, new Set(["session_017Live0001"])), "session_017Live0001");
+  assert.equal(liveSentinel(SESSIONS, new Set(["session_017Gone0001"])), null);
+  assert.equal(liveSentinel(SESSIONS, new Set(["session_017Unlisted01"])), "session_017Unlisted01", "recorded but not on the saved page");
+  assert.equal(liveSentinel(SESSIONS), null);
 });
 
 // #1780 c7405520684 rank 4 (retro #8584 D1): child-health's DEAD test, not a `cloud:` owner line, decides liveness.
@@ -120,4 +146,15 @@ test("measureNeedsOrch lists labelled items with GETs only and brief prints them
 test("labels: needs-orchestrator and lane:grok are in .github/labels.json, the label source", () => {
   const names = JSON.parse(fs.readFileSync(new URL("../../.github/labels.json", import.meta.url), "utf8")).map((l) => l.name);
   for (const n of ["needs-orchestrator", "lane:grok"]) assert.equal(names.includes(n), true, n);
+});
+
+// Surface audit S8 (2026-12-08): 24 of 29 OWNER-GONE rows were drafts, the train PR itself, or a cse_ owner id (#9180).
+test("ownerGone: drafts and train/ PRs are skipped; a cse_ owner id matches its session_ row", () => {
+  const rows = [
+    { number: 1, owner: "none", draft: true },
+    { number: 2, owner: "none", branch: "train/2026-12-08-0040" },
+    { number: 3, owner: "cloud:cse_017Live0001" },
+    { number: 4, owner: "cloud:cse_017Gone0001" },
+  ];
+  assert.deepEqual(ownerGone(rows, SESSIONS).map((g) => [g.number, g.why]), [[4, "archived"]]);
 });

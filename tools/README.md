@@ -619,6 +619,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/apex-harness-inbox.mjs** | Read paged messages from the Apex orchestrator inbox on GitHub issue #8679. | — |
 | **mcp/apex-harness-issue.mjs** | Read an open F1 issue and check one scoped transcript page for its canonical reference. | — |
 | **mcp/apex-harness-sessions.mjs** | Read repository-scoped agent sessions across harnesses through apex-tools MCP. | — |
+| **mcp/apex-harness-text.mjs** | Redact and bound inline and scanned transcript text for harness readers. | — |
 | **mcp/apex-job-browser-policy.mjs** | Classifies Apex browser jobs, cancellable runners, and external browser endpoints for shared admission. | — |
 | **mcp/apex-job-diagnosis.mjs** | Report job phases, cleanup and observed renderer evidence from a bounded status snapshot. | — |
 | **mcp/apex-report.js** | Browser paste, not a node tool: one diagnostic JSON bundle from a live page (diag, GL identity, log ring, errors). | mcp-probe |
@@ -820,6 +821,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/ready-sweep.mjs** | Stale-`ready` sweep (reads only): each ready issue's `file:line` cites against the tree, and the "ready over cap" row. |
 | **ci/reuse-draft-fast.sh** | On ready_for_review, reuse a green draft fast-tier run for the same PR head SHA and base SHA. |
 | **ci/reuse-draft-selected.mjs** | Reuse a passed run's selected-spec legs when it tested the same merge tree and base (the deploy tip) and plan. |
+| **ci/revert-red.mjs** | Revert-first: a code-red pages.yml run on the deploy tip opens a revert/<sha> PR (deploy:red) that reverts the merge. |
 | **ci/run-node-group.mjs** | Run isolated Node benchmarks before the ordinary pool, forwarding npm arguments to every phase. |
 | **ci/run-playwright.mjs** | The engine behind every `npm run test:*`: a free port + port-suffixed report paths so runs never share a server. |
 | **ci/select-budget.mjs** | Can a change-aware CI job run what it selects? Bills each spec from `spec-timings.json`, else 7.5 s/test (llvmpipe). |

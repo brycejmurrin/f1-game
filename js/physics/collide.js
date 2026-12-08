@@ -288,11 +288,11 @@ const Collide = (() => {
 
   function create(G, collideFx, ownsPose = () => false) {
     const CG = ContactGeometry;   // the player contact rules (#6503)
-    // Contact SEVERITY reads closing speed on the pace-normalised scale, anchored at the
-    // shipped slider default so a default-pace hit scores exactly what it always did: the
-    // same shunt at OVERALL SPEED min/max used to score 0.36 / 1.0 (wall strikes: #4947).
-    const sevRef = Math.pow(1.06, -3);   // fixed at notch 11, the pace used to calibrate impacts
-    const sevV = (v) => v * (sevRef / G.pace.k);
+    // Contact SEVERITY reads closing speed on the pace-normalised scale (PhysicsConsts.paceSev,
+    // shared with debris-pools.js): the same shunt at OVERALL SPEED min/max used to score
+    // 0.36 / 1.0 (wall strikes: #4947).
+    const paceSev = PhysicsConsts.paceSev;
+    const sevV = (v) => paceSev(v, G.pace.k);
     Log.info("game", "Collide.create");
     const wrapS = G.wrapS;
     const incidentSim = IncidentSim;   // static owns()/notifyCar() — one instance per page

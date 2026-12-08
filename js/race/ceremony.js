@@ -75,7 +75,7 @@ var RaceCeremony = (function () {
     _want = false;
     if (go) return true;
     resetLive();
-    if (G && G.els && G.els.results) G.els.results.hidden = false;
+    if (G && G.els && G.els.results) Screens.go("results");
     return false;
   }
 
@@ -118,7 +118,7 @@ var RaceCeremony = (function () {
       }
     }
     function showSheet() {
-      if (G.els && G.els.results) G.els.results.hidden = false;
+      if (G.els && G.els.results) Screens.go("results");
     }
     const cameraPhase = () => phase === "cooldown" || phase === "parcFerme" ? phase : null;
     const needsWorldFrame = () => phase === "cooldown" || (phase === "parcFerme" && (!parkPainted || (parc && !parc.staticView())));
@@ -158,7 +158,7 @@ var RaceCeremony = (function () {
       if (phase === "cooldown" && deps?.cooldownControls) deps.cooldownControls(false);
       if (cool) cool.reset();
       const h = typeof document !== "undefined" ? document.getElementById("ceremony-cooldown") : null;
-      if (h) h.hidden = true;
+      if (h) Screens.go("ceremony-cooldown", true);
       speedEl?.remove();
       speedEl = null;
       if (parc) parc.reset();
@@ -177,7 +177,7 @@ var RaceCeremony = (function () {
       if (p === "cooldown" && cool) {
         const h = cooldownHost();
         if (cool.start({ force: true }) && h) {
-          h.hidden = false;
+          Screens.go("ceremony-cooldown");
           if (cool.driveAllowed() && deps?.cooldownControls) deps.cooldownControls(true);
           if (cool.driveAllowed() && typeof HudReadouts !== "undefined" && G.dashKph) {
             speedEl = document.createElement("span");

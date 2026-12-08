@@ -1,8 +1,9 @@
 /** @doc Read repository-scoped Grok Build Cloud sessions and transcript pages. */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { promisify, stripVTControlCharacters } from "node:util";
+import { promisify } from "node:util";
 import { redact } from "../lib/cursor-transcript.mjs";
+import { cleanHarnessText, limitTranscriptText, scanText } from "./apex-harness-text.mjs";
 
 const SOURCE = "grok-build-cloud";
 const AGENT_ID = /^bc-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -85,10 +86,7 @@ function agentSummary(row, repository) {
 const record = (value) => Boolean(value && typeof value === "object" && !Array.isArray(value));
 
 function safeTranscriptText(text, max = 4_000) {
-  const safe = redact(stripVTControlCharacters(text))
-    .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, "<redacted:private-key>")
-    .replace(/\b[A-Za-z0-9_-]{32,}#[A-Za-z0-9_-]{16,}\b/g, "<redacted:oauth-code>");
-  return safe.length <= max ? safe : `${safe.slice(0, max - 1)}…`;
+  return limitTranscriptText(cleanHarnessText(text), max).text;
 }
 
 function safeIdentifier(text) {
@@ -173,7 +171,7 @@ function cloudTranscript(output) {
     const visible = row?.role === "user" || row?.role === "assistant";
     const text = visible ? blocks.filter((block) => block?.type === "text" && typeof block.text === "string")
       .map((block) => block.text).join("\n") : "";
-    if (text.trim()) items.push({ role: row.role, text: safeTranscriptText(text) });
+    if (text.trim()) items.push({ role: row.role, ...scanText(text) });
     for (const block of blocks) {
       const previous = adjacent;
       adjacent = undefined;
@@ -243,7 +241,7 @@ function streamCallId(wireId) {
 }
 
 /** Parse one locally captured Grok streaming-json invocation, excluding thoughts and raw tool output. */
-export function readGrokStreamEvidence(output) {
+export function readGrokStreamEvidence(output, { scan = false } = {}) {
   if (typeof output !== "string" || Buffer.byteLength(output) > MAX_TRANSCRIPT_BYTES) {
     throw new SyntaxError("Expected a bounded Grok CLI event stream.");
   }
@@ -295,19 +293,22 @@ export function readGrokStreamEvidence(output) {
     ? "complete" : toolCalls.length ? "partial" : "unknown";
   const requestId = safeIdentifier(end.requestId);
   const evidence = boundedEvidence("page", [{ turnId: requestId, status, toolCoverage, toolCalls }]);
-  const text = safeTranscriptText(lines.join("")).trim();
+  const line = lines.join("");
+  const message = scan ? scanText(line) : { text: safeTranscriptText(line) };
+  message.text = message.text.trim();
   const tools = toolCalls.slice(-MAX_CALLS_PER_TURN).filter((call) => call.mcp)
     .map((call) => ({ id: call.id, tool: call.name, status: call.status,
       ...(call.server && { server: call.server }), ...(call.issue && { issue: call.issue }),
       ...(call.error && { error: call.error }) }));
   return { sessionId: end.sessionId, cwd: end.cwd, stopReason: end.stopReason, ...(requestId && { requestId }),
-    items: text ? [{ role: "assistant", text }] : [], tools, evidence };
+    items: message.text ? [{ role: "assistant", ...message }] : [], tools, evidence };
 }
 
 function transcriptPage(output, session, limit, cursor) {
   const { items, evidence } = cloudTranscript(output);
+  const anchors = items.map(({ role, text }) => ({ role, text: limitTranscriptText(text, 4_000).text }));
   const digest = createHash("sha256")
-    .update(JSON.stringify([session.repository, session.id, items, evidence])).digest("hex");
+    .update(JSON.stringify([session.repository, session.id, anchors, evidence])).digest("hex");
   const parsed = cursor ? TRANSCRIPT_CURSOR.exec(cursor) : null;
   const offset = parsed ? Number(parsed[1]) : 0;
   if (parsed && (parsed[2] !== digest || offset >= items.length)) {
@@ -315,10 +316,10 @@ function transcriptPage(output, session, limit, cursor) {
   }
   const page = [];
   let characters = 0;
-  for (const item of items.slice(offset, offset + limit)) {
-    if (characters + item.text.length > 32_000) break;
-    characters += item.text.length;
-    page.push(item);
+  for (const anchor of anchors.slice(offset, offset + limit)) {
+    if (characters + anchor.text.length > 32_000) break;
+    characters += anchor.text.length;
+    page.push(items[offset + page.length]);
   }
   const next = offset + page.length;
   return {

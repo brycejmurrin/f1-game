@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { boardRed, classifyChild, deadOwnedPrs, isSentinel, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines } from "../../tools/ci/child-health.mjs";
+import { boardRed, classifyChild, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines } from "../../tools/ci/child-health.mjs";
 
 const QUOTA_TEXT = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage_limit_reached"}} · You\'ve hit your Fable limit · resets 5am (UTC)';
 const envelope = (obj) => `<other-session nonce="x" untrusted="true">\nDATA\n    ${JSON.stringify({ ccr: obj })}\n</other-session nonce="x">`;
@@ -287,4 +287,31 @@ test("CLI: UNOWNED-DEAD sets exit 1", () => {
   const r = spawnSync(process.execPath, ["tools/ci/child-health.mjs", "--sessions", path.join(dir, "kids4.txt"), "--prs", path.join(dir, "prs4.json")], { encoding: "utf8" });
   assert.equal(r.status, 1, r.stderr);
   assert.equal(r.stdout.trim().split("\n").pop(), "UNOWNED-DEAD #8601 owner cloud:session_lostDDDD (disconnected) → launch a PR sentinel (none live), SCOPE #8601");
+});
+
+// #9173 orchestrator notes (2026-12-08): "launch a PR sentinel (none live)" printed every cycle while one was live,
+// because the sentinel row lacked the tag or the --blocks lineage filter dropped it. The recorded id fixes both.
+test("recordedSentinels: state.json `sentinel` and the newest block's `sentinel:` line", () => {
+  const blk = (session, at, sentinel) => `\`\`\`orchestrator\nsession: ${session}\n${sentinel ? `sentinel: ${sentinel}\n` : ""}at: ${at}\n\`\`\``;
+  const blockText = JSON.stringify([{ body: blk("session_orchOld", "2026-12-07T01:00:00Z", "session_sentOld1") }, { body: blk("session_orchNew", "2026-12-08T01:00:00Z", "session_sentNew1 (sonnet)") }]);
+  assert.deepEqual([...recordedSentinels({ state: { sentinel: "session_sentState" }, blockText })].sort(), ["session_sentNew1", "session_sentState"]);
+  assert.deepEqual([...recordedSentinels({ state: { sentinel: ["session_aaaa01", "bad"] } })], ["session_aaaa01"]);
+  assert.deepEqual([...recordedSentinels({})], []);
+});
+
+test("a recorded sentinel suppresses 'none live', even when the lineage filter dropped its row", () => {
+  const kids = sessionsFrom(SESSIONS).map((r) => classifyChild(r));
+  const prs = [pr(1, "landing claude:session_aliveCCCC until 2026-12-03T12:00Z", ["land"])];
+  const untagged = classifyChild({ id: "session_sentGGGG", title: "watcher", status_bucket: "SESSION_STATUS_BUCKET_IDLE" });
+  const recorded = new Set(["session_sentGGGG"]);
+  const children = withSentinels(kids, [...kids, untagged], recorded);
+  assert.ok(children.some((c) => c.id === "session_sentGGGG" && c.sentinel), "the dropped row is added back as the sentinel");
+  assert.deepEqual(unwatchedLandPrs(children, prs, { recorded }), [], "a live recorded sentinel reconciles it");
+  const none = [...prs, pr(2, "none", ["land"])];
+  assert.deepEqual(unwatchedLandPrs(kids, none, { watching: watchingSet("#9"), recorded }).map((r) => [r.pr, r.next]), [[2, "send WATCH #2 to sentinel session_sentGGGG (recorded; not on the saved pages: get_session it)"]],
+    "#1 left at land (expected while a sentinel is live, S3); #2 has no owner and goes on the watch list");
+  assert.deepEqual(unownedDeadPrs(kids, [pr(3, "claude:cse_failedBBBB")]).map((r) => r.pr), [3], "a cse_ owner id is the listed session_ row (#9180)");
+  assert.ok(withSentinels(kids, [...kids, untagged], new Set(["cse_sentGGGG"])).some((c) => c.id === "session_sentGGGG" && c.sentinel), "a recorded cse_ id marks the session_ row");
+  assert.deepEqual(sentinelTarget(withSentinels(kids, [...kids, { ...untagged, archived: true }], recorded), recorded), null, "an archived recorded sentinel is no target");
+  assert.equal(unwatchedLines(unwatchedLandPrs(kids, prs))[0], "UNOWNED-UNWATCHED #1 owner landing claude:session_aliveCCCC (owner landing) → launch a PR sentinel (none live), SCOPE #1", "nothing recorded: the launch row stands");
 });

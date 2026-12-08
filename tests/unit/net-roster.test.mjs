@@ -816,3 +816,24 @@ test("cleanHello keeps only a minted gN `from` and an integer `rank` (#7311)", (
   assert.equal(ok.rank, 3);
   assert.equal(ok.from, "g2");
 });
+
+// #9204 N3: team/driver were copied with no type check and parts strings had
+// no length cap; the host stores and relays the profile to every guest.
+test("cleanHello and cleanCodeProfile cap team, driver and parts (#9204 N3)", () => {
+  const { ctx } = liveryVm(), R = ctx.LobbyRoster;
+  for (const clean of [R.cleanHello, R.cleanCodeProfile]) {
+    for (const driver of ["2", 2.5, -1, 16, NaN, Infinity, null, {}]) {
+      assert.equal(clean({ team: "alpha", driver }).driver, null, `driver ${String(driver)}`);
+    }
+    for (const driver of [0, 1, 7, 11]) assert.equal(clean({ team: "alpha", driver }).driver, driver, "LEGENDS seats run to 11");
+    for (const team of ["astonmartin", "racingbulls", "legends", "custom"]) assert.equal(clean({ team, driver: 0 }).team, team);
+    assert.equal(clean({ team: "x".repeat(10240), driver: 0 }).team, null, "a 10 KB team is dropped");
+    for (const team of [5, {}, ["alpha"], null]) assert.equal(clean({ team, driver: 0 }).team, null, `team ${JSON.stringify(team)}`);
+    assert.equal(clean({ team: "alpha", driver: 1 }).team, "alpha");
+    const parts = clean({ team: "alpha", driver: 0, parts: {
+      wing: "high-df", long: "y".repeat(65), ["k".repeat(65)]: "ok", n: 3, inf: Infinity, obj: {} } }).parts;
+    assert.deepEqual(JSON.parse(JSON.stringify(parts)), { wing: "high-df", n: 3 }, "long strings, long keys and non-finite numbers are dropped");
+    const s = JSON.stringify(clean({ team: "z".repeat(10240), driver: 0, parts: { a: "q".repeat(10240) } }));
+    assert.ok(s.length < 200, `the cleaned profile stays small (${s.length} bytes)`);
+  }
+});
