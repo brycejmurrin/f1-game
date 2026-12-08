@@ -14,6 +14,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { gameSource } from "../helpers/game-source.mjs";
 
 function ctx2d(calls) {
   const grad = { addColorStop() {} };
@@ -498,18 +499,29 @@ test("visor clear (audit4 R1): Droplets.clear() at race exit takes the light lay
   assert.equal(calls.inserted.hidden, true, "…and its canvas");
 });
 
-test("visor exit via Droplets (#4751 row 15): leaving the onboard cam in the dry still takes the shed layer down", () => {
-  // Droplets.tick calls VisorOptics.tick BEFORE its onboard/rain gate on purpose: the gate returns early off-board
-  // and in the dry, and the visor's own exit (hide, clear the shed/budget attributes) must still run on that frame.
+test("visor exit (#4751 row 15): leaving the onboard cam in the dry still takes the shed layer down", () => {
+  // The visor's own exit (hide, clear the shed/budget attributes) must run on the frame the onboard cam ends, dry or wet.
   const arm = load({ apex: { visorScene: () => DAY } });
   arm.ctx.GLX = { isMobile: true };
   arm.ctx.PerfGov = { lookPostShed: () => true };
-  Object.assign(arm.ctx.CockpitOpts, { visorRain: () => "normal", visorRunoff: () => "normal" });   // the droplet knobs Droplets reads
-  const D = vm.runInContext(read("js/fx/droplets.js") + ";Droplets", arm.ctx, { filename: absSrc("js/fx/droplets.js") });
-  D.tick(1 / 60, true, 0, false, 30, false);
+  arm.V.tick(1 / 60, true, 30, false);
   assert.deepEqual([arm.V.stats().shed, arm.calls.attrs["data-visor-shed"]], [true, "1"], "onboard, dry, under pressure: the visor sheds");
-  D.tick(1 / 60, false, 0, false, 30, false);
+  arm.V.tick(1 / 60, false, 30, false);
   assert.deepEqual([arm.V.stats().shown, arm.V.stats().shed, arm.calls.attrs["data-visor-shed"], arm.calls.attrs["data-visor-budget"]], [false, false, undefined, undefined]);
+});
+
+test("visor heartbeat (#7926 m12): game.js render ticks VisorOptics ungated, just before Droplets, with the same inputs", () => {
+  // Droplets.tick's onboard/rain gate returns early off-board and in the dry; the visor tick must never sit behind it.
+  assert.doesNotMatch(read("js/fx/droplets.js"), /VisorOptics\.tick\s*\(/, "Droplets no longer drives the visor");
+  const lines = gameSource().split("\n");
+  const d = lines.findIndex((l) => /^\s*Droplets\.tick\(/.test(l));
+  assert.ok(d > 0, "game.js render calls Droplets.tick");
+  const v = lines[d - 1];
+  assert.match(v, /^\s*if \(typeof VisorOptics !== "undefined"\) VisorOptics\.tick\(paused \? 0 : dt, onboard && !photoMode, player \? vStd\(player\.speed\) : 0, motionReduced\(\)\);/,
+    "the line before Droplets.tick ticks the visor with Droplets' dt, on, vs and reduced");
+  const args = lines[d].match(/Droplets\.tick\((.*)\);/)[1];
+  for (const a of ["paused ? 0 : dt", "onboard && !photoMode", "player ? vStd(player.speed) : 0", "motionReduced()"])
+    assert.ok(args.includes(a), "Droplets.tick still passes " + a);
 });
 
 test("visor size (audit4 R2): turning the visor ON mid-helmet sizes the new canvas before its first paint", () => {
