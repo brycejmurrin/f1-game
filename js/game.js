@@ -3291,8 +3291,7 @@ const G = {
   get unlimitedBudget() { return unlimitedBudget; }, set unlimitedBudget(v) { unlimitedBudget = v; },
   get teamIdx() { return teamIdx; }, set teamIdx(v) { teamIdx = v; clampDriverIdx(); },
   // Stable helpers consumed by js/garage/setup-sheet.js.
-  arrToHex, hexToArr, getTeamParts, saveTeamParts, recomputePlayerMods, getLiveryId, saveLiveryId,
-  getCustomLiveries, getLiveries,
+  arrToHex, hexToArr, getTeamParts, saveTeamParts, recomputePlayerMods, getLiveryId, getLiveries,
   invalidateDecalTextures: (id) => carDraw.invalidateDecalTextures(id),   // const from CarDraw.create(G) below — defer
   // Drop every procedural body/wheel GPU cache (CarDraw). Specs that hook
   // Car3D.build call this via __apex.clearCarMeshCaches so a warm sharedTest
@@ -3307,13 +3306,10 @@ const G = {
   store, tickUi, scheduleFlybyTrack,
   ensureCircuit: (idx) => ensureCircuit(idx),
   // Same deferred-arrow trick for the garage <-> select plumbing: js/garage/setup-sheet.js is
-  // created before js/ui/select-screen.js, and openGarage/openCustomize are declared further
-  // down this file, so none of these can be referenced directly at create time.
+  // created before js/ui/select-screen.js, and openGarage is declared further down this file,
+  // so none of these can be referenced directly at create time.
   buildSetup: (...a) => buildSetup(...a),
-  setTeamPicker: (...a) => setTeamPicker(...a),
-  teamSwatch: (...a) => teamSwatch(...a),
   openGarage: (...a) => openGarage(...a),
-  openCustomize: (...a) => customTeam.openCustomize(...a),
   // Career plumbing — same deferred-arrow reason as the block above.
   openRaceSettings: (...a) => raceSettings.openRaceSettings(...a),
   // SEASON SETUP: js/ui/select-screen.js draws the button, season-ui.js owns the screen, and
@@ -3542,7 +3538,10 @@ const updateHud = hud.updateHud;
 // Session atmosphere: applyRaceSettings + per-track bias (js/lighting/atmosphere.js).
 const _atmo = Atmosphere.create(G), applyRaceSettings = _atmo.applyRaceSettings;
 // CAR SETUP panel UI (js/garage/setup-sheet.js).
-const { buildSetup, openSetup, lookRowSpecs } = SetupUI.create(G, customLiv);
+// Deferred arrows: Menus and CustomTeam are created below (#9199 moved these off G).
+const { buildSetup, openSetup, lookRowSpecs } = SetupUI.create(G, customLiv, {
+  teamSwatch: (t) => teamSwatch(t), setTeamPicker: (open) => setTeamPicker(open),
+  openCustomize: () => customTeam.openCustomize() });
 raceMessageHistory = typeof RaceMessageHistory !== "undefined" ? RaceMessageHistory.create(G) : null;
 // Select-screen UI (js/ui/select-screen.js).
 const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setTeamPicker, teamSwatch, vt, showCtxLostNotice, restoreMenuAfterGraphicsReset } = Menus.create(G, () => raceSettings.preparePickerTrack());

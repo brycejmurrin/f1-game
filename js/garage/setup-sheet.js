@@ -2,15 +2,18 @@
 const SetupUI = (function () {
   "use strict";
 
-function create(G, customLiv) {
+function create(G, customLiv, menus) {
 Log.info("ui", "SetupUI.create");
 const tuneExperiments = SetupExperiments.create(G, (team) => renderStatBars($("cs-stats-inner"), team));
 let surfaceControls = null;
 function clearSurfaceControls() { if (surfaceControls) surfaceControls.dispose(); surfaceControls = null; }
 // Stable helpers from the game.js closure.
 const { $, els, cssCol, store, arrToHex, hexToArr,
-        getTeamParts, saveTeamParts, getLiveryId, saveLiveryId,
-        getCustomLiveries, getLiveries, invalidateDecalTextures } = G;
+        getTeamParts, saveTeamParts, getLiveryId, getLiveries, invalidateDecalTextures } = G;
+// The sheet is the only consumer of these, so they arrive as deps, not G members (#9199):
+// CustomLiveries (js/car/custom-liveries.js) and the menu hooks game.js defers to Menus / CustomTeam.
+const { saveLiveryId, getCustomLiveries } = customLiv;
+const { teamSwatch, setTeamPicker, openCustomize } = menus;
 
 // The stat list and the display curve now live in Parts, because the in-world
 // stats board on the garage wall reads the same numbers and a second copy of
@@ -573,8 +576,8 @@ function buildTeamOptions(optsEl, team) {
   body.append(name, sub);
   const chev = document.createElement("span");
   chev.className = "tm-chev"; chev.textContent = "▾"; chev.setAttribute("aria-hidden", "true");
-  card.append(G.teamSwatch(team), body, chev);
-  card.onclick = () => { if (identityLocked()) return; if (G.soundOn) GameAudio.uiSelect(); G.setTeamPicker(true); };
+  card.append(teamSwatch(team), body, chev);
+  card.onclick = () => { if (identityLocked()) return; if (G.soundOn) GameAudio.uiSelect(); setTeamPicker(true); };
   optsEl.appendChild(card);
 
   optsEl.appendChild(csLabel("DRIVER"));
@@ -611,7 +614,7 @@ function buildTeamOptions(optsEl, team) {
   edit.textContent = "✎ EDIT MY TEAM";
   edit.disabled = pitLocked();
   if (pitLocked()) edit.title = lockReason;
-  edit.onclick = () => { if (pitLocked()) return; if (G.soundOn) GameAudio.uiSelect(); G.openCustomize(); };
+  edit.onclick = () => { if (pitLocked()) return; if (G.soundOn) GameAudio.uiSelect(); openCustomize(); };
   editRow.appendChild(edit);
   optsEl.appendChild(editRow);
   buildLookRows(optsEl);
@@ -643,7 +646,7 @@ function buildTeamOptions(optsEl, team) {
             payload = { team: team.id, tune: SetupTune.get(team.id) };
           } else if (kind === "livery") {
             const idLiv = G.getLiveryId ? G.getLiveryId(team.id) : "default";
-            const customs = G.getCustomLiveries ? (G.getCustomLiveries(team.id) || []) : [];
+            const customs = getCustomLiveries(team.id) || [];
             const liv = customs.find((l) => l && l.id === idLiv) || null;
             payload = { team: team.id, id: idLiv, livery: liv || undefined };
           }
@@ -1812,7 +1815,7 @@ function endLivPreview(team) {
 function openSetup() {
   Log.info("ui", "SetupUI.openSetup");
   // A picker left from an earlier garage visit must not sit over pit work.
-  if (G.state === "race") G.setTeamPicker(false);
+  if (G.state === "race") setTeamPicker(false);
   // Show the garage sheet first, then build its DOM off the click stack.
   // Change Car used to call buildSetup() before unhiding #carsetup, so the
   // select/season screen froze with no sheet (and Back stopped responding).

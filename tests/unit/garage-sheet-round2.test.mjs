@@ -91,7 +91,7 @@ function harness({ menus = { teamSwatch: () => makeDom().document.createElement(
       arrToHex: sb.GameStore.rgbToHex, hexToArr: sb.GameStore.hexToRgb });
   }
   vm.runInContext(src("js/garage/setup-sheet.js"), sb, { filename: absSrc("js/garage/setup-sheet.js") });
-  const ui = sb.SetupUI.create(G, customLiv, menus);
+  const ui = sb.SetupUI.create(G, customLiv || G, menus);   // without a paint disk the stub G carries the livery hooks
   return { dom, ui, G, sb, saved, parts, team, observers };
 }
 
@@ -453,11 +453,10 @@ test("the setup turntable gives the Legends slot its own helmet key and a per-le
 
 for (const state of ["race", "menu"]) {
   test(`garage identity is locked only during pit work: ${state}`, () => {
-    const h = harness({ tab: "team" });
     let picks = 0, edits = 0;
+    const h = harness({ tab: "team", menus: { teamSwatch: () => makeDom().document.createElement("span"),
+      setTeamPicker: () => { picks++; }, openCustomize: () => { edits++; } } });
     h.G.state = state;
-    h.G.setTeamPicker = () => { picks++; };
-    h.G.openCustomize = () => { edits++; };
     h.ui.buildSetup();
     const card = h.dom.byId("cs-team-card"), edit = h.dom.byId("cs-customize");
     const driver = h.dom.byId("cs-driver").children[1];
@@ -476,10 +475,10 @@ for (const state of ["race", "menu"]) {
 
 
 test("career contract still locks team and driver at the title garage", () => {
-  const h = harness({ career: true, tab: "team" });
-  h.G.state = "menu";
   let picks = 0;
-  h.G.setTeamPicker = () => { picks++; };
+  const h = harness({ career: true, tab: "team", menus: { teamSwatch: () => makeDom().document.createElement("span"),
+    setTeamPicker: () => { picks++; }, openCustomize() {} } });
+  h.G.state = "menu";
   h.ui.buildSetup();
   const card = h.dom.byId("cs-team-card"), driver = h.dom.byId("cs-driver").children[1];
   assert.equal(card.disabled, true);

@@ -648,8 +648,6 @@ interface GameCtx {
   /** Re-resolve the player's fitted parts into mods, aero, ERS and the mesh-cache keys — what the garage's DONE and a race boot run; `__apex.garageParts` runs it mid-race. */
   readonly recomputePlayerMods: () => void;
   readonly getLiveryId: (teamId: string) => string;
-  readonly saveLiveryId: (teamId: string, id: string) => void;
-  readonly getCustomLiveries: (teamId: string) => unknown[];
   readonly getLiveries: (team: TeamDef) => unknown[];
   readonly invalidateDecalTextures: (teamId: string) => void;
   /** Drop every procedural body/wheel GPU cache so the next warm/draw rebuilds through Car3D.build. */
@@ -666,10 +664,7 @@ interface GameCtx {
   /** Hydrate LAZY_CIRCUIT full def (path/payload) before build / TrackMaps. */
   readonly ensureCircuit: (idx: number) => Promise<void>;
   readonly buildSetup: () => void;
-  readonly setTeamPicker: (open: boolean, host?: HTMLElement) => void;
-  readonly teamSwatch: (t: TeamDef) => HTMLElement;
   readonly openGarage: (from?: string) => void;
-  readonly openCustomize: () => void;
   readonly openRaceSettings: (from?: string) => void;
   /** Open #season-setup (the calendar + weekend format editor). */
   readonly openSeasonSetup: () => void;
