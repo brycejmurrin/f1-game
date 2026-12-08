@@ -3084,11 +3084,6 @@ const G = {
   closeSettings: () => closeSettings(),
   get seasonMode() { return isChampionship(); },
   set seasonMode(v) { setFlow(v ? "season" : "gp"); },
-  // The bare championship round in a season/career, else the per-session race
-  // counter. NOT armReliability()'s draw round — that is SeasonCal.drawRound(),
-  // which splits a sprint weekend in two; js/race/quali-model.js calls drawRound
-  // itself and reads this only as the fallback when SeasonCal is absent.
-  get seasonRound() { return isChampionship() && season ? season.round : raceIndex; },
   get ttNewRecord() { return lapRec.ttNewRecord; }, set ttNewRecord(v) { lapRec.ttNewRecord = v; },
   get ttSessionTs() { return lapRec.ttSessionTs; },
   get records() { return records; },
@@ -3575,7 +3570,10 @@ const careerUi = CareerUI.create(G);
 const seasonUi = SeasonUI.create(G);
 // QUALIFYING — the model (js/race/quali-model.js: the flying lap plus the simulated field,
 // holding the classification between session and grid) and its sheet (quali-sheet.js).
-const quali = Quali.create(G);
+// seasonRound: the bare championship round in a season/career, else the per-session race counter.
+// NOT armReliability()'s draw round — that is SeasonCal.drawRound(), which splits a sprint weekend
+// in two; quali-model calls drawRound itself and reads this only as the fallback when SeasonCal is absent.
+const quali = Quali.create(G, { seasonRound: () => (isChampionship() && season ? season.round : raceIndex) });
 qualiNet = QualiNet.create({
   $, fmtTime, isQuali,
   getPlayer: () => player,

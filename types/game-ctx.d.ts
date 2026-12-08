@@ -435,8 +435,6 @@ interface GameCtx {
   readonly closeSettings: () => void;
   readonly openWatchPhoto: () => boolean;
   seasonMode: boolean;
-  /** The championship round in a season/career, else the session race counter. */
-  readonly seasonRound: number;
   ttNewRecord: boolean;
   readonly ttSessionTs: number;
   ttRecord: number;
@@ -815,7 +813,6 @@ interface GameCtx {
   readonly paceRef: () => Float32Array;
   /** Read-only rendered camera damping anchors and independent simulation/render clocks; `warming`/`liveTicks` are tickBody's holds (__apex.info()). */
   readonly cameraDampingState: () => { eye: number[]; target: number[]; fov: number; previousAnchor: (number | null)[]; nextAnchor: (number | null)[]; renderFrame: number; simulationTime: number; renderTime: number; warming: boolean; liveTicks: number; };
-  /** TT_LAPS — the time-trial distance a daily session stages (ttLaps is the lap LIST). */
   /** True while an #announce message is still on screen — a coach mark waits for it. */
   readonly announceBusy: boolean;
   /** CHANGEABLE conditions: the weather walks from the chip's pick to wxArcPlan.to. */
