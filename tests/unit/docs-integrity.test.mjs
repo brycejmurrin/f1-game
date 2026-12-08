@@ -1152,3 +1152,17 @@ test("Supersedes: / Superseded by: pairs in docs/notes are two-way and indexed",
           `docs/notes/${f} says it is superseded by ${nu}, which must exist and carry the matching "Supersedes:" line`);
   }
 });
+
+test("MCP server counts in docs/AGENT-SURFACE.md and apex-shared.mdc match .mcp.json", () => {
+  const names = Object.keys(JSON.parse(read(".mcp.json")).mcpServers);
+  const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+  const word = words[names.length];
+  assert.ok(word, `.mcp.json has ${names.length} servers; extend the word table`);
+  for (const f of ["docs/AGENT-SURFACE.md", ".cursor/rules/apex-shared.mdc"]) {
+    const text = read(f);
+    const wrong = [...text.matchAll(/\b(?:the|these|all|same|a) (zero|one|two|three|four|five|six|seven|eight|nine|ten)(?= (?:catalog|\*\*stdio|`\.mcp|servers|MCPs)|\*\* )|\b(\w+) servers in `\.mcp\.json`/g)]
+      .map((m) => m[1] || m[2]).filter((w) => w !== word);
+    assert.deepEqual(wrong, [], `${f} counts MCP servers as ${wrong.join(", ")}; .mcp.json lists ${names.length} (${word})`);
+    if (f.endsWith(".mdc")) for (const n of names) assert.ok(text.includes(`\`${n}\``), `${f} omits server ${n}`);
+  }
+});
