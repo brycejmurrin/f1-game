@@ -237,3 +237,22 @@ test("AudioHost: registerLayer hands the record to a layer that takes one (repla
   assert.equal(got[0], seen.GameAudioSignal, "the same record the factories got");
   assert.equal(typeof v.GameAudioSignal.lastHost, "undefined", "no lastHost stash left");
 });
+
+// AudioHost (#7407 item 1 (c)): radio-voice registers a "radio-voice" layer at eval; the real
+// engine's registerLayer hands its bindHost hook the same record the four factories got.
+test("AudioHost: radio-voice takes the engine's one record through registerLayer", () => {
+  const seen = {};
+  const { A, v } = boot({ seen });
+  const bound = [];
+  const orig = A.registerLayer;
+  vm.runInContext("GameAudio", v).registerLayer = (name, hooks) => {
+    const take = hooks.bindHost;
+    return orig(name, Object.assign({}, hooks, { bindHost(h) { bound.push([name, h]); take(h); } }));
+  };
+  v.window.speechSynthesis = null;
+  vm.runInContext(read("js/audio/radio-voice.js").replace(/^const\b/gm, "var"), v, { filename: absSrc("js/audio/radio-voice.js") });
+  assert.equal(bound.length, 1);
+  assert.equal(bound[0][0], "radio-voice");
+  assert.equal(bound[0][1], seen.GameAudioSignal, "the record the factories share");
+  for (const k of ["context", "sfxBus", "ctxGen", "now", "lowTier"]) assert.equal(typeof bound[0][1][k], "function", k);
+});
