@@ -161,12 +161,12 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
 
 ## Standing routines
 
-The FULL (`19 * * * *`) and LIGHT (`49 * * * *`) prompts, the bus (#8679) and the reaper:
+The FULL (`34 * * * *`) and LIGHT (`4 * * * *`) prompts, the bus (#8679) and the reaper:
 [`routines.md`](routines.md). The saved trigger prompt names that file and section only.
 
 ## Status page
 
-Bryce, 2026-11-30: "Yes, hourly"; rebuilt at :19, :49 and after any change worth a look (a red, a merge, a launch or
+Bryce, 2026-11-30: "Yes, hourly"; rebuilt at :34, :04 and after any change worth a look (a red, a merge, a launch or
 archive, a new item for Bryce). ONE artifact per orchestrator lineage, the same URL across rotations (the successor
 publishes with the predecessor's `url` after an Artifact `read`). `node tools/ci/status-board.mjs` builds
 `scratch/orch/status/board.html`; its header is the home of its inputs and sections. A view, never a store: an item

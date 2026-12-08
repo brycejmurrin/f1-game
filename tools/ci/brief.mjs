@@ -51,8 +51,9 @@
 // `reap` is the FULL routine's step 0 (lib/roles.mjs reapActs): one `disable trig_…` line per stale routine trigger.
 // A bare `reap` works (2026-12-08 00:19Z it printed usage): without --blocks it reads #1780's comments; without
 // --triggers it takes the trigger ids that the ```orchestrator blocks of the last REAP_BLOCK_HOURS name under an older
-// session (blockTriggers: a rotated predecessor's routines); without --sessions it reads scratch/orch/sessions.json
-// when present. A saved `list_triggers {enabled:true}` page is still the full test (it sees triggers no block names).
+// session (blockTriggers: a rotated predecessor's routines) and prints them as `candidate`, never `disable` (a block
+// id carries no enabled state); without --sessions it reads scratch/orch/sessions.json when present. A saved
+// `list_triggers {enabled:true}` page is the full test and the only source of `disable` lines.
 // `orchestrator` (#8019 A1) prints the newest ```orchestrator block's session on the Board issue (#1780), then its
 // lineage line: workers message THAT session, never an id copied into their brief (every rotation re-pointed 14-17
 // workers by hand). A brief therefore names no orchestrator session: `render` prints none and `lint` refuses a
@@ -660,17 +661,20 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     try { roles = loadRoles(); } catch { /* the block's env-role is then unchecked */ }
     const { blocks, problems } = parseOrchestratorBlocks(texts, roles);
     problems.forEach((x) => log(`block: ${x}`));
-    if (!triggers) {
+    const derived = !triggers;
+    if (derived) {
       triggers = blockTriggers(blocks);
-      log(`note: no --triggers file: ${triggers.length} trigger id(s) from the blocks of the last ${REAP_BLOCK_HOURS} h (a disabled one repeats harmlessly; save list_triggers {enabled:true} for the full test)`);
+      log(`note: no --triggers file: ${triggers.length} trigger id(s) from the blocks of the last ${REAP_BLOCK_HOURS} h, each a \`candidate\` (may already be disabled), never an act; pass --triggers <saved list_triggers {enabled:true}> for \`disable\` lines`);
     }
     if (!sf) log("warning: no --sessions file: archived sessions NOT detected (save list_sessions and pass it)");
     else if (sf === REAP_SESSIONS && !flag(rest, "--sessions")) log(`note: sessions from ${REAP_SESSIONS} (archived rows are dropped there: pass a fresh list_sessions page for the archived rule)`);
     if (!blocks.length) log("warning: no ```orchestrator block found: only the archived rule applies");
     const acts = reapActs({ blocks, triggers, sessions });
-    acts.forEach((a) => log(a.line));
+    // 2026-12-08: a bare reap re-printed 8 `disable` lines for triggers disabled at 10:25Z and 16:59Z (block ids carry no state).
+    acts.forEach((a) => log(derived ? a.line.replace(/^disable /, "candidate ") : a.line));
     if (blocks.length) log(lineageLine(newestBlock(blocks)));
-    log(`= brief reap — ${acts.length} trigger(s) to disable (update_trigger enabled:false; log each act)`);
+    log(derived ? `= brief reap — 0 trigger(s) to disable, ${acts.length} candidate(s) (may already be disabled): save list_triggers {enabled:true} and pass --triggers`
+      : `= brief reap — ${acts.length} trigger(s) to disable (update_trigger enabled:false; log each act)`);
     return 0;
   }
   if (cmd === "send") {

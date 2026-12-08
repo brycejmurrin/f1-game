@@ -93,7 +93,7 @@ export function newestRotation(comments) {
   return best;
 }
 
-/** The routines a block's `triggers:` line names, with the `(:19 FULL)` note a hand-written block carries:
+/** The routines a block's `triggers:` line names, with the `(:34 FULL)` note a hand-written block carries:
  *  [{ what, when, id }]. Pure. */
 export function routinesOf(body) {
   const line = /^\s*triggers\s*:\s*(.*)$/m.exec(String(body || ""));
@@ -161,7 +161,7 @@ function busMessage(comment) {
   const explicit = /^[ \t]*ACK-ID:[ \t]*(\d+)[ \t]*$/m.exec(detail)?.[1];
   const legacy = /^c(\d+)(?=[ \t]|$)/.exec(fields.RE ?? "")?.[1] ?? (refs.length === 1 ? refs[0][1] : null);
   return { id: comment.id, createdAt: comment.created_at, from: actorKey(fields.FROM), to: actorKey(fields.TO),
-    kind: fields.KIND?.toUpperCase(), replyTo: Number(explicit ?? legacy) };
+    kind: fields.KIND?.toUpperCase(), replyTo: Number(explicit ?? legacy), explicit: explicit != null };
 }
 
 /** Rebuild from GitHub receipts every time. The scan cursor orders comments at the same second. ACKs determine
@@ -181,7 +181,9 @@ export function restoreBus(comments, session, now = Date.now()) {
     if (m.kind === "ACK" && m.from.split(":")[0] === "claude") {
       const original = pending.get(m.replyTo);
       if (original && (!original.to.includes(":") || original.to === m.from)
-          && (m.to === original.from || m.to === original.from.split(":")[0])) pending.delete(m.replyTo);
+          && (m.to === original.from || m.to === original.from.split(":")[0] || (m.to === "all" && m.explicit))) {
+        pending.delete(m.replyTo); // `TO: all` clears only with an exact `ACK-ID:` line (12-08: 10 such ACKs never matched)
+      }
     } else if (replyKinds.has(m.kind) && m.from.split(":")[0] !== "claude"
         && (m.to === "all" || m.to === "claude" || m.to === actor)) {
       pending.set(m.id, { ...m, url: `https://github.com/${REPO}/issues/${BUS_ISSUE}#issuecomment-${m.id}` });
