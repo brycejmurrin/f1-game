@@ -6176,9 +6176,13 @@ test("GLX spatial upscale spike: SGSR1, no textureGather, flag-gated size split"
   const glx = read("js/render/glx/glx.js");
   assert.match(glx, /apex26\.spatialUpscale/, "flag key must stay namespaced");
   assert.match(glx, /wantSpatialUpscale/, "size split must go through wantSpatialUpscale");
-  assert.match(glx, /PST\.spatialOk/,
+  // #9283 m1: the gate core is PostCommon.spatialUpscaleOn (truth table: spatial-upscale-gate.test.mjs); GLX hands it PST.
+  assert.match(glx, /PostCommon\.spatialUpscaleOn\(spatialUpscale, renderScale, PST\)/,
     "wantSpatialUpscale must require the linked SGSR program (no letterbox)");
-  assert.match(glx, /renderScale < 0\.98/,
+  const pc = vm.createContext({});
+  vm.runInContext(read("js/render/shared/post-common.js"), pc, { filename: absSrc("js/render/shared/post-common.js") });
+  const linked = { spatialOk: () => true };
+  assert.equal(vm.runInContext("PostCommon.spatialUpscaleOn", pc)(true, 0.99, linked), false,
     "upscale must not run at scale≈1 (pure waste)");
   const apex = read("js/agent/apex.js");
   assert.match(apex, /spatialUpscale\s*\(/, "__apex.spatialUpscale must exist");

@@ -671,6 +671,6 @@ const TrackGraph = (function () {
     return { models, nodes, meshes, model, instance, replay, bake, batches, stats, meshModel, meshPlace, meshCensus, foldSmall };
   }
 
-  return { create, xform, NODE_COLOR, SWAY_FRAC };
+  return { create, NODE_COLOR, SWAY_FRAC };
 })();
 Object.freeze(TrackGraph);

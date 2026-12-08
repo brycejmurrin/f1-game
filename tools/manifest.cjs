@@ -1286,6 +1286,7 @@ const LAZY_AUDIO = [
   "js/audio/cues.js",
   "js/audio/venue.js",
   "js/audio/engine.js",
+  "js/audio/music-db.js",     // MusicDb: MY TRACKS' IndexedDB connection (#9274 m3)
   "js/audio/music-lib.js",
   "js/audio/spotify-auth.js", // SpotifyAuth: token store, PKCE, token endpoint (#9274 m1)
   "js/audio/spotify.js",
@@ -1299,6 +1300,7 @@ const LAZY_AUDIO = [
   "js/audio/announcer-recorded.js",
   "js/audio/announcer-script.js", // AnnouncerScript: the announcer's lines as pure text; announcer.js destructures it at eval
   "js/audio/announcer.js",
+  "js/audio/panel-tone.js",    // AudioPanelTone: the ENGINE TONE section the panel builds at construction (#9274 m2)
   "js/audio/panel.js",
   "js/audio/driving-cues.js",
 ];
@@ -1313,6 +1315,7 @@ const LAZY_AUDIO_EDGES = [
   ["js/audio/cues.js", "js/audio/engine.js"],
   ["js/audio/venue.js", "js/audio/engine.js"],
   ["js/audio/engine.js", "js/audio/music-lib.js"],
+  ["js/audio/music-db.js", "js/audio/music-lib.js"], // eval-time destructure of MusicDb
   ["js/audio/engine.js", "js/audio/crowd.js"],
   ["js/audio/voice-pack.js", "js/audio/radio-voice.js"],
   ["js/audio/battle-earcon.js", "js/audio/radio-voice.js"], // stop/halt cancels all owned motifs
@@ -1321,6 +1324,7 @@ const LAZY_AUDIO_EDGES = [
   ["js/audio/announcer-recorded.js", "js/audio/announcer.js"],
   ["js/audio/announcer-script.js", "js/audio/announcer.js"],
   ["js/audio/engine.js", "js/audio/panel.js"],
+  ["js/audio/panel-tone.js", "js/audio/panel.js"], // the panel's create() builds the tone section
   ["js/audio/radio-voice.js", "js/audio/panel.js"],
   ["js/audio/announcer.js", "js/audio/panel.js"],
 ];
@@ -1603,7 +1607,8 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/detail.js", // TrackDetail: crowd figures, dense trees, kerb profile, far terrain for the detail tiers above ULTRA
   "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
   "js/track/scenery/build-props.js",
-  "js/camera/flyby-shots-data.js", // FlybyShotsData: the shipped DEFAULT shot table. Eval-time input of flyby-seq, so it stays immediately before it
+  "js/camera/flyby-shots-data.js", // FlybyShotsData: the shipped DEFAULT shot table. Eval-time input of flyby-seq, so it stays before it
+  "js/camera/flyby-marks.js", // FlybyMarks: landmarks, bounds, corners (#9278 m1). Eval-time input of flyby-seq, so it stays immediately before it
   "js/camera/flyby-seq.js", // FlybySeq: menu flyby. FULL until #7965; ensureScenery loads it before the first frame that calls it
 ];
 const LAZY_TRACK_BUILD_EDGES = [
@@ -1628,6 +1633,7 @@ const LAZY_TRACK_BUILD_EDGES = [
   ["js/track/core/hidden-faces.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/models.js", "js/track/scenery/build-props.js"],
   ["js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js"],
+  ["js/camera/flyby-marks.js", "js/camera/flyby-seq.js"],
 ];
 
 // MULTIPLAYER (js/net/*). 241 KB of WebRTC — nostr/rendezvous signalling, SDP,

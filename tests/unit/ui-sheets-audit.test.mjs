@@ -633,6 +633,7 @@ function bootAudio({ soundOn, musicEnabled, followPause = false }) {
   }
   dom.byId("audioset-inner").appendChild(dom.makeElement("details"));   // a fold: MASTER SOUND goes above it
   seedDom(ctx);   // the closed-fold summaries paint through Dom.paintFold
+  vm.runInContext(src("js/audio/panel-tone.js"), ctx, { filename: absSrc("js/audio/panel-tone.js") });
   vm.runInContext(src("js/audio/panel.js"), ctx, { filename: absSrc("js/audio/panel.js") });
   const store = stubStore();
   store.set("musicSource", "builtin");

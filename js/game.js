@@ -6807,7 +6807,7 @@ const _envLatch = [NaN, NaN, NaN, NaN, NaN, NaN, NaN, -1], ENV_HOLD_MOVE_M = 4, 
 // context we skip the extra per-frame env-probe pass on every subsequent load so
 // the reflection feature can't keep exhausting a memory-constrained GPU.
 let _envProbeOff = false;
-try { _envProbeOff = localStorage.getItem("apex26.envProbeOff") === "1"; } catch (_) {}
+try { _envProbeOff = LoopHealth.gfxLatch.held("envProbeOff"); } catch (_) {}
 let _raceEntryEnvProbeSession = false;
 function clearRaceEntrySoften() {
   _raceEntryEnvProbeSession = false;
@@ -6832,7 +6832,7 @@ function installRaceEntrySoften() {
 // the three + glx A/B: the march it skips carries a blend weight under 1/64 — small, not zero.
 const _ssrDayGate = (() => { try { return localStorage.getItem("apex26.ssrDayGate") === "1"; } catch (_) { return false; } })();
 let _perChunkOff = false;
-try { _perChunkOff = localStorage.getItem("apex26.perChunkOff") === "1"; } catch (_) { /* No storage (Safari private mode): the latch is unreadable, so the feature stays governed by the tier gate alone — the same fallback _envProbeOff takes two lines up. */ }
+try { _perChunkOff = LoopHealth.gfxLatch.held("perChunkOff"); } catch (_) { /* No storage (Safari private mode): the latch is unreadable, so the feature stays governed by the tier gate alone — the same fallback _envProbeOff takes two lines up. */ }
 // Hoisted material-option objects for drawWorldMeshes — the function runs up to
 // 2×/frame (main pass + env probe) and would otherwise allocate ~9 literals each call.
 // Pure night/wet variants are constants; the few with live-tunable fields (detail
