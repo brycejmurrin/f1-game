@@ -10,9 +10,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cssRules, rulesFor, declares } from "../helpers/css-rules.mjs";
+import { unnestCss } from "./css-flat.mjs";   // #9289 m2 nests the pause-compact prefixes
 import { ROOT } from "../helpers/root.mjs";
 
-const rules = (f) => cssRules(fs.readFileSync(path.join(ROOT, f), "utf8"));
+const rules = (f) => cssRules(unnestCss(fs.readFileSync(path.join(ROOT, f), "utf8")));
 const has = (f, sel, prop, value, why) => assert.ok(declares(rules(f), sel, prop, value), `${f} ${sel} { ${prop} } — ${why}`);
 
 test("--tap-floor44: 0 with a mouse, 44.2 painted on touch", () => {

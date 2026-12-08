@@ -365,6 +365,7 @@
     "tests/unit/css-critical-path.test.mjs",
     "tests/unit/css-disclosure-one-rule-7903.test.mjs",
     "tests/unit/css-faces.test.mjs",
+    "tests/unit/css-flat-equivalence-9289.test.mjs",
     "tests/unit/css-gardener-dedupe.test.mjs",
     "tests/unit/css-has-scope.test.mjs",
     "tests/unit/css-hide-vs-show-layers.test.mjs",
