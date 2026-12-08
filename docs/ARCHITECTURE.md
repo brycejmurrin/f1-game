@@ -136,6 +136,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `compatibility-recovery.js` | `GfxRecovery` | tag | a player-controlled escape from a known failed WebGPU renderer. |
 | `shadow-pass.js` | `ShadowPass` | tag | ShadowPass: the three shadow-map passes out of js/game.js — the snap-cached SUN map (terrain + road ribbons + props, rebuilt when the camera crosses a… |
 | `mirror-pass.js` | `MirrorPass` | tag | HUD rear-view mirror and broadcast picture-in-picture. |
+| `lod-select.js` | `LodSelect` | DEFERRED:webgl2 | LodSelect (#6547 step 6): THE per-frame cell pick for instanced batches. |
 | `soft-waiters.js` | `SoftWaiters` | DEFERRED:three | SoftWaiters: the one blit-generation waiter core. |
 | `puddles.js` | `Puddles` | LAZY_AGENT | Puddles: the ONE reference for the standing-water mask the three lit shaders hand-mirror (GLX glsl-lit.js, TLX tsl-lit.js, WGX wgsl-chunks.js). |
 | `mesh-detail-subdivide.js` | `MeshDetailSubdivide` | LAZY_TRACK_BUILD | MeshDetailSubdivide: the Loop and modified-Butterfly body of MeshDetail.subdivide (creases, corners, limit, keepBounds). |
@@ -498,7 +499,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 |---|---|---|---|
 | `helmets.js` | `Helmets` | tag | Helmets: one painted helmet design per driver. |
 | `car-geometry.js` | `CarGeometry` | tag | shared car mesh primitives and foil surfaces; create receives the owner’s surface and palette identities. |
-| `car-wheels.js` | `CarWheels` | tag | wheel geometry and rotating/fixed layers; create receives shared primitive builders and palette references. |
+| `car-wheels.js` | `CarWheels` | tag | wheel geometry and rotating/fixed layers; create receives shared primitive builders and palette references; createRaceWheels(G, V, k) owns the race wheel… |
 | `car-material-shade.js` | `CarMaterialShade` | tag | car surface SHADE CONTRACT: the numbers the three lit backends (GLX / TLX / WGX) must keep in lockstep for carbon, gloss paint, matte paint, and metal/titanium. |
 | `car-materials.js` | `CarMaterials` | tag | car surface ids, finish remaps, palette colours, and paint helpers for Car3D. |
 | `car-shade.js` | `CarShade` | tag | CAR SHADE: rounded body sections and smooth shading for the procedural car (js/car/car3d.js). |
@@ -666,6 +667,8 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `grade-tint.js` | `GradeTint` | tag | GradeTint: car-paint bases, the tuner scratch, and sky grade hue/sat. |
 | `skidmarks.js` | `SkidMarks` | tag | SkidMarks: the tyre-mark ring buffer and its batched draw. |
 | `car-fx.js` | `CarFx` | tag | CarFx: per-car motion effects js/game.js's render loop asks for once a car's grounded basis is built — the PLANK SPARKS a car throws when its floor bottoms… |
+| `visor-optics-light.js` | `VisorLight` | LAZY_RACE_SESSION | VisorLight: the light model on the inside of the HELMET visor (#9278 m2, carved from js/fx/visor-optics.js). |
+| `visor-optics-port.js` | `VisorPort` | LAZY_RACE_SESSION | VisorPort: the HELMET visor's eye-port geometry (#9278 m2, carved from js/fx/visor-optics.js). |
 | `visor-optics.js` | `VisorOptics` | LAZY_RACE_SESSION | VisorOptics: the HELMET camera's eye-port and the light on the inside of its shield. |
 
 **`js/camera/`**

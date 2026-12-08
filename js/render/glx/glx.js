@@ -175,6 +175,7 @@ const GLXBackend = (function () {
   let frameViewProj = null;
   let frameSunDir = null;
   let frameEye = null;
+  const _lodView = { hPx: 0, tanHalf: 0 };   // LodSelect's view: drawing-buffer height, tan(fovY/2) from frame.proj (begin)
   let frameCullDist = 0, frameCullFog = null;   // hard radial cap (>0) and the fog-wall pair for Frustum.radialCulled — js/render/shared/frustum.js
   let frameLights = null;
   // Full baked track light list + the PER-CHUNK LAMPS toggle. GLXChunked reads
@@ -1627,6 +1628,7 @@ const GLXBackend = (function () {
     frameInvProj = frame.invProj || null;
     frameInvVP = frame.invViewProj || null;
     frameProj = frame.proj || null;
+    _lodView.hPx = canvas ? canvas.height : 0; _lodView.tanHalf = frameProj && frameProj[5] > 0 ? 1 / frameProj[5] : 0;
     frameSunVS = frame.sunViewDir || null;
     frameUpVS = frame.upViewDir || null;
     frameSkyHorizon = frame.skyHorizon || REFL_SKY_HORIZON_DEF;
@@ -2120,7 +2122,7 @@ const GLXBackend = (function () {
     gl.bindVertexArray(null);
     return (b._mir = { vao, ibo, cbo, count: b.count, indexType: b.indexType, instances: b.instances, visible: b.instances, cells: b.cells,
       srcMatrices: b.srcMatrices, srcColors: b.srcColors, packMatrices: new Float32Array(b.srcMatrices.length),
-      packColors: b.srcColors ? new Float32Array(b.srcColors.length) : null, _mirCulled: false });
+      packColors: b.srcColors ? new Float32Array(b.srcColors.length) : null, lod: b.lod, _mirCulled: false });
   }
   function cullInstances(batch, planes, opts) {
     if (ctxGone()) return 0;
@@ -2141,38 +2143,34 @@ const GLXBackend = (function () {
     const samePack = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog)
       && InstCells.samePlanes(batch, planes);
     if (samePack) { batch.visible = batch._cullN; return batch._cullN; }
-    // CELL-SET KEY (ON; apex26.instCellCache=0 disables — docs/notes/PERF-FINDINGS 2c).
-    // The pack is a deterministic function of the surviving cell set, so this
-    // is a strictly stronger key than the frustum. Skips the copy loop and the
-    // upload, not the AABB sweep. Shared helper: js/render/shared/inst-cells.js.
-    let cellKeyN = -1;
+    // CELL-SET KEY (ON; apex26.instCellCache=0 disables — docs/notes/PERF-FINDINGS 2c): the pack is a
+    // deterministic function of the surviving cell set; a hit skips the copy and upload, not the sweep.
+    // THE CELL PICK is LodSelect's (#6547 step 6, js/render/shared/lod-select.js): frustum + radial budget, plus
+    // the px band of a batch that declares batch.lod (none yet). Survivors stay in source order.
     const cs = batch.cells, cn = cs.length;
-    let ks = null;
-    if (InstCells.enabled() || shadow) {
-      ks = InstCells.scratchKeys(batch, cn);
-      cellKeyN = InstCells.collectVisible(planes, cs, ks, CHK.aabbInFrustum, eye, cd, fog);   // a plain function (Frustum.aabbInFrustum): no `this`, no per-call closure
-      if (!shadow && InstCells.enabled() && InstCells.sameKey(batch, ks, cellKeyN)) {
-        // NOT writing _cullPlanes here is load-bearing: it must keep describing
-        // whichever frustum physically wrote the buffer (canary-pinned).
-        batch.visible = batch._cullN; return batch._cullN;
+    const ks = InstCells.scratchKeys(batch, cn);
+    let cellKeyN = LodSelect.select(planes, cs, ks, CHK.aabbInFrustum, eye, cd, fog, batch.lod, _lodView);   // a plain function (Frustum.aabbInFrustum): no `this`, no per-call closure
+    if (!shadow && InstCells.enabled() && InstCells.sameKey(batch, ks, cellKeyN)) {
+      // NOT writing _cullPlanes here is load-bearing: it must keep describing
+      // whichever frustum physically wrote the buffer (canary-pinned).
+      batch.visible = batch._cullN; return batch._cullN;
+    }
+    // LAMP REACH (opts.reach = [x, y, z, r], shadow culls only; hunt 2 G5 = TLX
+    // C3b): a cell wholly beyond the lamp radius occludes no receiver the lit
+    // loop or the beam march shades (both reject past rad). Then the shadow
+    // pack's own cell-set key: an unchanged set leaves shadowIbo holding these bytes.
+    if (shadow) {
+      const reach = opts.reach && opts.reach[3] > 0 ? opts.reach : null, r2 = reach ? reach[3] * reach[3] : 0;
+      if (reach) {
+        let w = 0;
+        for (let i = 0; i < cellKeyN; i++) { const c = cs[ks[i]]; if (Frustum.aabbDist2(c.mn, c.mx, reach[0], reach[1], reach[2]) <= r2) ks[w++] = ks[i]; }
+        cellKeyN = w;
       }
-      // LAMP REACH (opts.reach = [x, y, z, r], shadow culls only; hunt 2 G5 = TLX
-      // C3b): a cell wholly beyond the lamp radius occludes no receiver the lit
-      // loop or the beam march shades (both reject past rad). Then the shadow
-      // pack's own cell-set key: an unchanged set leaves shadowIbo holding these bytes.
-      if (shadow) {
-        const reach = opts.reach && opts.reach[3] > 0 ? opts.reach : null, r2 = reach ? reach[3] * reach[3] : 0;
-        if (reach) {
-          let w = 0;
-          for (let i = 0; i < cellKeyN; i++) { const c = cs[ks[i]]; if (Frustum.aabbDist2(c.mn, c.mx, reach[0], reach[1], reach[2]) <= r2) ks[w++] = ks[i]; }
-          cellKeyN = w;
-        }
-        const sk = batch._shKey;
-        if (sk && InstCells.enabled() && batch._shKeyN === cellKeyN && batch._shadowPacked && batch.shadowIbo) {
-          let same = true;
-          for (let i = 0; i < cellKeyN && same; i++) same = sk[i] === ks[i];
-          if (same) return batch._shadowN;
-        }
+      const sk = batch._shKey;
+      if (sk && InstCells.enabled() && batch._shKeyN === cellKeyN && batch._shadowPacked && batch.shadowIbo) {
+        let same = true;
+        for (let i = 0; i < cellKeyN && same; i++) same = sk[i] === ks[i];
+        if (same) return batch._shadowN;
       }
     }
     const src = batch.srcMatrices;
@@ -2181,37 +2179,17 @@ const GLXBackend = (function () {
     // Shadow depth ignores instance colour — do not pack or upload it.
     const dc = shadow ? null : batch.packColors;
     let n = 0;
-    if (cellKeyN >= 0 && ks) {
-      for (let ci = 0; ci < cellKeyN; ci++) {
-        const idx = cs[ks[ci]].idx;
-        for (let j = 0, jn = idx.length; j < jn; j++) {
-          const i = idx[j];
-          const so = i * 16, dOff = n * 16;
-          for (let k = 0; k < 16; k++) dst[dOff + k] = src[so + k];
-          if (dc) {
-            const sco = i * 3, dco = n * 3;
-            dc[dco] = sc[sco]; dc[dco + 1] = sc[sco + 1]; dc[dco + 2] = sc[sco + 2];
-          }
-          n++;
+    for (let ci = 0; ci < cellKeyN; ci++) {
+      const idx = cs[ks[ci]].idx;
+      for (let j = 0, jn = idx.length; j < jn; j++) {
+        const i = idx[j];
+        const so = i * 16, dOff = n * 16;
+        for (let k = 0; k < 16; k++) dst[dOff + k] = src[so + k];
+        if (dc) {
+          const sco = i * 3, dco = n * 3;
+          dc[dco] = sc[sco]; dc[dco + 1] = sc[sco + 1]; dc[dco + 2] = sc[sco + 2];
         }
-      }
-    } else {
-      for (let ci = 0; ci < cn; ci++) {
-        const c = cs[ci];
-        if (!CHK.aabbInFrustum(planes, c.mn, c.mx)) continue;
-        if (eye && (cd > 0 || (fog && fog[0] > 0))
-            && Frustum.radialCulled(c.mn, c.mx, eye[0], eye[1], eye[2], cd, fog)) continue;
-        const idx = c.idx;
-        for (let j = 0, jn = idx.length; j < jn; j++) {
-          const i = idx[j];
-          const so = i * 16, dOff = n * 16;
-          for (let k = 0; k < 16; k++) dst[dOff + k] = src[so + k];
-          if (dc) {
-            const sco = i * 3, dco = n * 3;
-            dc[dco] = sc[sco]; dc[dco + 1] = sc[sco + 1]; dc[dco + 2] = sc[sco + 2];
-          }
-          n++;
-        }
+        n++;
       }
     }
     if (shadow) {
@@ -2246,7 +2224,7 @@ const GLXBackend = (function () {
     }
     InstCells.recordRadial(batch, eye, cd, fog);
     batch._cullN = n;
-    if (InstCells.enabled() && cellKeyN >= 0 && ks) {
+    if (InstCells.enabled()) {
       InstCells.recordKey(batch, ks, cellKeyN);
     }
     return n;

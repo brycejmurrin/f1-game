@@ -37,10 +37,10 @@ test("launchVerdict: a non-green tip stops or holds everything", () => {
 });
 
 test("launchVerdict: owner for ownerless reds, workers capped at 5 a cycle and 10 in flight, hunters under 20", () => {
-  const live = [{ id: "session_live", role: "Worker" }];
+  const live = [{ id: "session_live01", role: "Worker" }];
   const board = [
-    { number: 1, ci: "failure", owner: "claude:session_dead until 2026-11-30T12:00Z" },
-    { number: 2, ci: "failure", owner: "claude:session_live until 2026-11-30T12:00Z" },
+    { number: 1, ci: "failure", owner: "released claude:session_dead01" },
+    { number: 2, ci: "failure", owner: "claude-cloud:cse_live01 until 2026-11-30T12:00Z" },
     { number: 3, draft: true, ci: "success" },
   ];
   const v = launchVerdict({ tipState: "success", board, batches: many(12), live, merged: merges(18), now: NOW });
@@ -54,6 +54,21 @@ test("launchVerdict: owner for ownerless reds, workers capped at 5 a cycle and 1
   const v2 = launchVerdict({ tipState: "success", board: nine, batches: many(5), merged: merges(42), now: NOW });
   assert.ok(v2.some(([, t]) => /^Launch 1 batch worker \(admit 5 .*; 9 in flight/.test(t)), "fills only to 10 in flight");
   assert.ok(v2.some(([k, t]) => k === "go" && /gardener/.test(t)));
+});
+
+test("red PRs with foreign or unlisted owners wait for reconciliation before dispatch", () => {
+  const board = [
+    { number: 1, ci: "failure", owner: "cloud:session_unlisted01" },
+    { number: 2, ci: "failure", owner: "codex:session_dead01" },
+    { number: 3, ci: "failure", owner: "cloud:cse_dead01" },
+  ];
+  const live = [{ id: "session_dead01", status: "archived" }];
+  const verdict = launchVerdict({ tipState: "success", board, live });
+  assert.deepEqual(verdict.slice(0, 3), [
+    ["wait", "PR #1 is red and its owner is unverified; reconcile the current head and lease before dispatch"],
+    ["wait", "PR #2 is red and its owner is unverified; reconcile the current head and lease before dispatch"],
+    ["go", "CONTINUE PR worker for #3 (red, no live owner)"],
+  ]);
 });
 
 test("launchVerdict: 20+ batches waits on hunters, 30+ is the intake pause, a full landing queue waits", () => {
@@ -136,9 +151,9 @@ test("the orchestrator line prints lineage depth and context, flagged at depth 6
 test("#8022 m-a: a conflicting PR counts red; an archived owner is not live, so its red PR gets a CONTINUE", () => {
   assert.equal(isRed({ ci: "success", mergeableState: "dirty" }), true);
   assert.equal(isRed({ ci: "success", mergeableState: "clean" }), false);
-  const board = [{ number: 7, ci: "success", mergeableState: "dirty", owner: "cloud:session_gone until 2026-12-03T22:00Z" },
-    { number: 8, ci: "failure", owner: "cloud:session_up until 2026-12-03T22:00Z" }];
-  const live = [{ id: "session_gone", status: "archived", role: "Worker" }, { id: "session_up", status_bucket: "SESSION_STATUS_BUCKET_WORKING", role: "Worker" }];
+  const board = [{ number: 7, ci: "success", mergeableState: "dirty", owner: "cloud:session_gone01 until 2026-12-03T22:00Z" },
+    { number: 8, ci: "failure", owner: "cloud:session_up0001 until 2026-12-03T22:00Z" }];
+  const live = [{ id: "session_gone01", status: "archived", role: "Worker" }, { id: "session_up0001", status_bucket: "SESSION_STATUS_BUCKET_WORKING", role: "Worker" }];
   const v = launchVerdict({ tipState: "success", board, batches: many(2), live, merged: merges(6), now: NOW });
   assert.deepEqual(v.filter(([k, t]) => k === "go" && /^CONTINUE/.test(t)), [["go", "CONTINUE PR worker for #7 (red, no live owner)"]]);
 });

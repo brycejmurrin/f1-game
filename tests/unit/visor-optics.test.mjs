@@ -60,6 +60,8 @@ function load({ helmet = true, visor = "clear", reflections = "light", refractio
     ...(G ? { G } : {}),
   });
   seedLog(ctx);
+  // The light model and port geometry load first (the LAZY_RACE_SESSION order, #9278 m2).
+  for (const f of ["js/fx/visor-optics-light.js", "js/fx/visor-optics-port.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const V = vm.runInContext(read("js/fx/visor-optics.js") + ";VisorOptics", ctx, { filename: absSrc("js/fx/visor-optics.js") });
   return { V, calls, listeners, live, ctx, win: ctx.window };
 }

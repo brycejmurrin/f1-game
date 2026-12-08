@@ -408,6 +408,48 @@ test("hudEstimateMs (#2673): tracks measured cost and scales with cells; the kil
   assert.ok(all < 20 * 60000, "and far less than the old 18-minute claim for one cell");
 });
 
+// The discovery byte budget: 55,000 → 47,000 (#9419, 2026-12-08: 54,993 → 46,152 B when the 13 tree routes behind
+// apex_verify / apex_evidence / apex_harness_* left tools/list). Ratchet it down, never up past a measured need.
+const LIST_BUDGET = 47000;
+
+test("#9419: tree routes leave tools/list but still resolve by name, through their router, and in apex_help", () => {
+  const legacy = ["apex_pick_tests", "apex_select_specs", "apex_unit_test", "apex_bump_cache_check", "apex_verify_change_fast",
+    "apex_evidence_compare", "apex_evidence_pack", "apex_claude_agents", "apex_cursor_agents", "apex_claude_auth",
+    "apex_claude_cloud_control", "apex_cursor_control", "apex_grok_control"];
+  const out = rpc([
+    { jsonrpc: "2.0", id: "list", method: "tools/list" },
+    { jsonrpc: "2.0", id: "all", method: "tools/list", params: { includeRoutes: true } },
+    { jsonrpc: "2.0", id: "help", method: "tools/call", params: { name: "apex_help", arguments: {} } },
+    { jsonrpc: "2.0", id: "init", method: "initialize", params: {} },
+    ...["apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_verify_change_fast"].map((name) =>
+      ({ jsonrpc: "2.0", id: `call:${name}`, method: "tools/call", params: { name, arguments: { dryRun: true, ...(name === "apex_select_specs" && { since: "HEAD" }) } } })),
+    { jsonrpc: "2.0", id: "router", method: "tools/call", params: { name: "apex_verify", arguments: { operation: "pick_tests", dryRun: true } } },
+  ]);
+  const by = (id) => out.find((m) => m.id === id);
+  const listed = new Set(by("list").result.tools.map((t) => t.name));
+  const all = new Set(by("all").result.tools.map((t) => t.name));
+  for (const name of legacy) {
+    assert.ok(!listed.has(name), `${name} is not listed`);
+    assert.ok(all.has(name), `${name} is published with includeRoutes`);
+  }
+  // Capture routes stay listed: the browser-guard hook matches their names, not apex_capture.
+  for (const name of ["apex_verify", "apex_evidence", "apex_harness_control", "apex_harness_sessions", "apex_harness_auth", "apex_capture",
+    "apex_shot", "apex_hud_mock", "apex_capture_set", "apex_job_start", "output_read"].filter((n) => all.has(n))) assert.ok(listed.has(name), `${name} stays listed`);
+  assert.equal(all.size - listed.size, legacy.length);
+  assert.deepEqual(by("help").result.structuredContent.tools.filter((n) => legacy.includes(n)).sort(), [...legacy].sort(), "apex_help still names every route");
+  for (const name of ["apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_verify_change_fast"]) {
+    const body = by(`call:${name}`).result.structuredContent;
+    assert.equal(body.ok, true, `${name} resolves by name: ${JSON.stringify(body).slice(0, 200)}`);
+    assert.equal(body.dryRun, true);
+  }
+  assert.equal(by("router").result.structuredContent.ok, true, "the router reaches the same route");
+  const instructions = by("init").result.instructions;
+  const words = new Set(instructions.split(/[^\w]+/));
+  assert.deepEqual(legacy.filter((name) => words.has(name)), [], "instructions do not route to an unlisted name");
+  // 3,242 → 2,134 chars (#9419): the map names routers and their modes, not the routes behind them.
+  assert.ok(instructions.length <= 2300, `instructions are ${instructions.length} chars`);
+});
+
 test("tools/list stays compact and apex_help returns the full text it shortens", () => {
   const out = rpc([
     { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
@@ -415,7 +457,7 @@ test("tools/list stays compact and apex_help returns the full text it shortens",
     { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "apex_help", arguments: { tool: "apex_nope" } } },
   ]);
   const listed = out.find((m) => m.id === 1).result;
-  assert.ok(JSON.stringify(listed).length < 55000, `tools/list is ${JSON.stringify(listed).length} bytes`);
+  assert.ok(JSON.stringify(listed).length < LIST_BUDGET, `tools/list is ${JSON.stringify(listed).length} bytes`);
   const help = listed.tools.find((t) => t.name === "apex_help");
   assert.equal(help.annotations.readOnlyHint, true);
   assert.ok(help.outputSchema && help.outputSchema.type === "object");
@@ -449,7 +491,7 @@ test("tools/list preserves every accepted top-level input for compact discovery 
     ]),
   ]);
   const listed = out.find((m) => m.id === "list").result;
-  assert.ok(Buffer.byteLength(JSON.stringify(listed)) < 55000, "retain the discovery byte budget");
+  assert.ok(Buffer.byteLength(JSON.stringify(listed)) < LIST_BUDGET, "retain the discovery byte budget");
   // A small schema-aware client: exercise the published constraints, without invoking
   // browser tools or confusing a handler's business rules with JSON-schema admission.
   function accepts(value, spec) {
@@ -918,7 +960,7 @@ test("apex_bump_cache_check: every schema field maps to a flag bump-cache.mjs ac
   assert.equal(usage.status, 2);
   const accepted = new Set((usage.stderr.match(/accepts: (.*)/) || [])[1].trim().split(/\s+/));
   assert.ok(accepted.has("--check") && accepted.has("--json"), usage.stderr);
-  const tools = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }]).find((m) => m.id === 1).result.tools;
+  const tools = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }]).find((m) => m.id === 1).result.tools;
   const props = tools.find((t) => t.name === "apex_bump_cache_check").inputSchema.properties;
   const flagsOf = (argv) => argv.slice(2).filter((a) => a.startsWith("-"));
   const base = JSON.parse(callCli("apex_bump_cache_check", { dryRun: true }).stdout);
