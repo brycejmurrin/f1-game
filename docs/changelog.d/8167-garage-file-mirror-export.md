@@ -1,1 +1,0 @@
-Fixed: When the browser keeps refusing saves, SAVE GARAGE FILE now writes the garage the game is actually using, including setups and presets it restored from its backup copy, instead of older values or missing presets (#8167).

@@ -1,1 +1,0 @@
-Fixed: The career SIGN A CONTRACT compare card names each part category (Brakes, Suspension) instead of its raw id, and a suspension option no longer borrows the label of the brakes option with the same id (#8399).

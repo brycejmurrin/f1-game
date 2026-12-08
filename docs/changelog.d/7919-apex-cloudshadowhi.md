@@ -1,1 +1,0 @@
-New: APEX graphics makes ground shadows follow the clouds overhead: the shade drifts with the sky's own clouds. Graphics details lists it as "Sky-matched cloud shadows"; it is off below APEX and on every phone (#7919).

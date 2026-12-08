@@ -1,1 +1,0 @@
-Improved: Career meters, garage livery controls, Data Hub readouts, the long room-code field, desktop HUD chips and tuner headings that were locked to a pixel size now follow the text-size setting (#7923).

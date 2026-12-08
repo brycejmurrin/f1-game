@@ -1,1 +1,0 @@
-Fixed: Spa, Monza and Shanghai now line their corners with TecPro blocks instead of tyre stacks, and TecPro barriers no longer flicker where blocks overlap on a tight bend or meet a marshal hut (#7910).

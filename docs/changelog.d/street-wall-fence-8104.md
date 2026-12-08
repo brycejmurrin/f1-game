@@ -1,1 +1,0 @@
-Improved: On Monaco and Baku the debris fence now rises from the top of the street wall, with its cranked top leaning over the track, instead of standing as a second line behind it. Singapore, Jeddah and Las Vegas walls are grey concrete with the sponsor colours as a band along the lower face (#8104).

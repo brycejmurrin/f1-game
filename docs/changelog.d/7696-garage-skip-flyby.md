@@ -1,1 +1,0 @@
-Fixed: SKIP in the garage drive-out before a race now goes on to the track flyby instead of straight to the start (#7696); a second SKIP in the flyby starts the race, and skipping the garage no longer shortens later flybys.

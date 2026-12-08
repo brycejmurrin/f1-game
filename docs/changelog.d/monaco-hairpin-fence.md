@@ -1,1 +1,0 @@
-Fixed: the Monaco flyby's hairpin shot no longer looks through a debris fence and a tall barrier. On the inside of the Fairmont hairpin the debris fence is gone and the Armco stands at its old 0.8 m. A circuit can now leave gaps in its fence and set barrier heights turn by turn; the rest of the lap is unchanged.

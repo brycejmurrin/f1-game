@@ -1,1 +1,0 @@
-Fixed: CAREER MODES' EXPORT ALL CAREER SAVES and the storage-failure SAVE RECOVERY export now save the same save file as SAVES & DATA › SAVE FILE: restore a career export with LOAD FILE and a recovery file with RECOVER SLOT. Older export files still load (#8404).
