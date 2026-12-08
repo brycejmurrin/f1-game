@@ -1,6 +1,6 @@
 /* wall-scrub-pin.test.mjs — the wall-scrub trio (wallHitLoss, wallSteerScrub,
  * wallAiScrub) over a value table: the characterization pin for #9279 m2,
- * which moves the trio from AiDrive into WallClamp (its only reader).
+ * which moved the trio from AiDrive into WallClamp (its only reader).
  * Every street flag a caller can hand it (wall-clamp.js passes !!track.street;
  * wallAiScrub takes none) must return the same number after the move.
  *
@@ -19,15 +19,22 @@ function load() {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, isFinite });
   seedLog(ctx);
   ctx.window = ctx;
-  for (const f of ["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/consts.js",
-    "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/race/sporting-regs.js",
-    "js/physics/ai-drive.js"]) {
+  for (const f of ["js/core/mat4.js", "js/physics/wall-clamp.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
-  return vm.runInContext("AiDrive", ctx);
+  return { HOME: vm.runInContext("WallClamp", ctx), ctx };
 }
 
-const HOME = load();
+const { HOME, ctx } = load();
+
+test("the trio lives on WallClamp alone (AiDrive no longer exports it)", () => {
+  const src = readFileSync(join(ROOT, "js/physics/ai-drive.js"), "utf8");
+  for (const k of ["wallHitLoss", "wallSteerScrub", "wallAiScrub"]) {
+    assert.equal(typeof HOME[k], "function", `WallClamp.${k}`);
+    assert.ok(!new RegExp(`\\b${k}\\b`).test(src), `ai-drive.js no longer names ${k}`);
+  }
+  assert.equal(ctx.AiDrive, undefined, "wall-clamp.js loads without AiDrive");
+});
 
 // [street argument, wallHitLoss, wallSteerScrub]
 const TABLE = [
