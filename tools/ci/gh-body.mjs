@@ -282,8 +282,10 @@ export function applyOps(body, ops, ctx = {}) {
   return { body, changes };
 }
 
-export function main(argv, { get = (kind, n) => api(`${kind}/${n}`),
-  patch = (kind, n, body) => api(`${kind}/${n}`, { method: "PATCH", body: { body } }), log = console.log,
+/* `request` is api() (injectable for tests). --allow-shrink also lifts api()'s own PATCH shrink guard (#9224):
+ * passing our check alone would still be refused there. */
+export function main(argv, { request = api, get = (kind, n) => request(`${kind}/${n}`),
+  patch = (kind, n, body, allowShrink = false) => request(`${kind}/${n}`, { method: "PATCH", body: { body }, ...(allowShrink ? { allowShrink: true } : {}) }), log = console.log,
   now = () => Date.now(), head = gitHead } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const mods = Object.keys(MODS);
@@ -311,7 +313,7 @@ export function main(argv, { get = (kind, n) => api(`${kind}/${n}`),
   const warn = kind === "pulls" ? appendWarning(body, ops) : null;
   if (warn) log(`gh-body ${warn}`);
   if (a.flags.has("--dry-run")) { log(`gh-body --dry-run: #${n} not written`); return 0; }
-  const w = patch(kind, n, body);
+  const w = patch(kind, n, body, a.flags.has("--allow-shrink"));
   if (w.error) { log(`gh-body: PATCH #${n} failed: ${w.error}`); return 3; }
   log(`gh-body: #${n} body updated (${changes.length} line${changes.length > 1 ? "s" : ""})`);
   return 0;
