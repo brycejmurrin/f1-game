@@ -1900,6 +1900,7 @@
     "tests/unit/wait-polling.test.mjs",
     "tests/unit/wall-clamp.test.mjs",
     "tests/unit/wall-end-face-vm.test.mjs",
+    "tests/unit/wall-scrub-pin.test.mjs",
     "// Falling rain follows atmospheric intensity independently of surface water;",
     "// local shower fringes, dissipation, rain audio, particle density and wind.",
     "// Six arcs plus surface-water persistence. VM-executed weather-arc.js.",
