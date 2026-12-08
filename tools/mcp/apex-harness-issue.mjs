@@ -14,6 +14,7 @@ export const HARNESS_ISSUE = {
     account: ACCOUNT_SCHEMA,
     sessionId: { type: "string", minLength: 1, maxLength: 200 },
     runId: { type: "string", minLength: 1, maxLength: 200 },
+    transcriptScope: { type: "string", enum: ["run", "conversation"], description: "Cursor Cloud only. Select run history or retained conversation text." },
     cursor: { type: "string", minLength: 1, maxLength: 1152 },
     dryRun: { type: "boolean" },
   } },
@@ -75,7 +76,11 @@ function issueToolReceipts(evidence, issueNumber) {
 
 export async function readHarnessIssue(args, { root, signal, mock, origin = readOrigin, issueRead = getIssue,
   sessionRead = readHarnessSessions } = {}) {
-  const { issueNumber, provider, account, sessionId, runId, cursor, dryRun } = args;
+  const { issueNumber, provider, account, sessionId, runId, transcriptScope, cursor, dryRun } = args;
+  if (transcriptScope !== undefined && (provider !== "cursor-cloud" || !sessionId ||
+      !["run", "conversation"].includes(transcriptScope) || (transcriptScope === "conversation" && runId !== undefined))) {
+    return fail("bad_args", "Choose transcriptScope for a Cursor Cloud transcript check and omit runId for conversation text.");
+  }
   if (!Number.isSafeInteger(issueNumber) || issueNumber < 1 || issueNumber > 2147483647 ||
       (provider !== undefined && !providers.includes(provider)) || Boolean(sessionId) !== Boolean(provider) ||
       (account !== undefined && (!sessionId || typeof account !== "string" || !new RegExp(ACCOUNT_SCHEMA.pattern).test(account))) ||
@@ -99,8 +104,15 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
       bodyExcerpt: body.slice(0, 4000), bodyTruncated: body.length > 4000,
     } };
     if (!sessionId) return result;
-    const page = await sessionRead({ operation: "transcript", provider, ...(account !== undefined && { account }), sessionId, runId, cursor, limit: 10 }, { root, signal: bounded });
-    if (!page.ok) return page;
+    const selection = { provider, ...(account !== undefined && { account }), sessionId };
+    const page = await sessionRead({
+      operation: "transcript", ...selection, runId, transcriptScope, cursor, limit: 10,
+    }, { root, signal: bounded });
+    if (!page.ok) {
+      if (page.error !== "transcript_expired" || page.next?.transcriptScope !== "conversation") return page;
+      return { ...page, issue: result.issue, evidence: result.evidence, untrustedData: true,
+        next: { issueNumber, ...selection, transcriptScope: "conversation" } };
+    }
     // A bare #123 can refer to any repository. Accept only a qualified link or slug.
     const boundary = String.raw`(?=$|[\s<>"'\x60)\]}>]|[.,;:!?](?=$|[\s)"'\]}]))`;
     const prefix = String.raw`(?:^|[^a-z0-9_./:-])`;
@@ -109,9 +121,15 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
     const matched = page.items.filter(row => reference.test(row.text));
     result.evidence.transcriptReference = { source: page.source, rowsChecked: page.items.length, referencesOnPage: matched.length };
     result.evidence.providerToolReceipt = issueToolReceipts(page.evidence, issueNumber);
+    const continuedRunId = page.runId ?? runId;
+    const next = page.nextCursor && { issueNumber, ...selection, cursor: page.nextCursor,
+      ...(continuedRunId !== undefined && { runId: continuedRunId }), ...(transcriptScope !== undefined && { transcriptScope }) };
     return { ...result, transcript: { provider, ...(page.account && { account: page.account }), sessionId, source: page.source, rowsChecked: page.items.length,
       referencesOnPage: matched.length, roles: [...new Set(matched.map(row => row.role))], nextCursor: page.nextCursor,
       ...(page.runId && { runId: page.runId }), evidence: page.evidence,
+      ...(next && { next }),
+      ...(page.transcriptSource && { transcriptSource: page.transcriptSource }),
+      ...(page.pagination && { pagination: page.pagination }),
       ...(page.transcriptCompleteness !== undefined && { transcriptCompleteness: page.transcriptCompleteness }) } };
   } catch (error) {
     if (signal?.aborted) return fail("cancelled", "The issue check was cancelled.");

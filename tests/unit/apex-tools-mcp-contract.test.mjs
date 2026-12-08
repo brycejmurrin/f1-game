@@ -984,7 +984,8 @@ test("issue workflow checks scoped transcript pages and returns counts without t
   const result = await readHarnessIssue({ ...args, cursor: "page1" }, deps);
   assert.equal(calls[0].cursor, "page1");
   assert.deepEqual(result.transcript, { provider: "codex-local", sessionId: "test", source: "test",
-    rowsChecked: 6, referencesOnPage: 3, roles: ["user", "assistant"], nextCursor: "page2", evidence });
+    rowsChecked: 6, referencesOnPage: 3, roles: ["user", "assistant"], nextCursor: "page2", evidence,
+    next: { issueNumber: 8679, provider: "codex-local", sessionId: "test", cursor: "page2" } });
   for (const [overrides, expected] of [
     [{ isPull: true }, "not_issue"], [{ state: "closed" }, "issue_closed"], [{ number: 2 }, "not_issue"],
     [{ html_url: issue.html_url + "9" }, "not_issue"],

@@ -489,8 +489,11 @@ read-only.
   Then call `apex_harness_issue` with the same number plus the session's
   `provider` and `sessionId`. Each call checks up to ten provider rows and
   returns the number that mention the exact GitHub issue URL or qualified
-  `brycejmurrin/f1-game#8679` reference. Pass `transcript.nextCursor` as
-  `cursor` for the next page. A reference establishes a mention in the text
+  `brycejmurrin/f1-game#8679` reference. Use `transcript.next` for the next
+  page. It preserves the issue, session, account, and selected run or scope.
+  If Cursor reports an expired run, the response keeps the successful
+  GitHub read and returns a top-level `next` request for retained
+  conversation text. A reference establishes a mention in the text
   returned by the provider. It does not establish that a tool ran, an issue
   was claimed, or a fix passed. The matcher sees each provider's bounded
   message text. For message text use `apex_harness_sessions`.
