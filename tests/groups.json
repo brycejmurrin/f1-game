@@ -788,6 +788,7 @@
     "tests/unit/hud-skin-ink.test.mjs",
     "// #3317: Hungaroring pit-straight fir-rank carve + pale 2025 pit mass (day/dry orbit@0).",
     "tests/unit/hungaroring-pit-firs-orbit.test.mjs",
+    "tests/unit/hunt-sim-mastery-keep.test.mjs",
     "// Round-2: hwZones are control-point index fractions — every zone with a curated turn inside its window narrows that corner.",
     "tests/unit/hw-zones.test.mjs",
     "// W34: an unshipped or malformed apex26.lang / ?lang= resolves to en; no locale URL from it; Intl never throws.",
