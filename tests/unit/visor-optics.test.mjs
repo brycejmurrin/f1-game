@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -1447,4 +1448,40 @@ test("a paused Helmet FOV change reprojects the glint once, at the new FOV (#816
     V.tick(0, true, 0, false);
     assert.equal(V.stats().paints, n, "and only once");
   }
+});
+
+// #9278 m2 characterization pin: the light model (lightMap, lightField) and the port geometry (portBox, portPath,
+// portImage) for fixed inputs, recorded on tip 912d964f. A carve that splits visor-optics.js must leave every
+// digest unchanged; a digest that moves is a behaviour change, not a re-pin.
+function pinDigest(v) {
+  const walk = (x, d) => {
+    if (x === null || typeof x === "number" || typeof x === "string" || typeof x === "boolean") return x;
+    if (x === undefined) return "<u>";
+    if (typeof x === "function") return "<fn>";
+    if (typeof x !== "object" || d > 6) return "<ref>";
+    return ArrayBuffer.isView(x) || Array.isArray(x) ? Array.from(x, (e) => walk(e, d + 1))
+      : Object.fromEntries(Object.keys(x).sort().map((k) => [k, walk(x[k], d + 1)]));
+  };
+  return createHash("sha256").update(JSON.stringify(walk(v, 0))).digest("hex").slice(0, 16);
+}
+const OPTICS_PIN = { port: "6d8be244412fc5d4", light: "2cf506c781782139", field: "566cc0b58a66a881" };
+test("#9278 m2: visor light model and port geometry are pinned for fixed inputs", () => {
+  const { V } = load();
+  const sizes = [[844, 390], [852, 393], [1728, 1117], [390, 844]], shapes = ["standard", "slit", "panoramic"];
+  const port = sizes.flatMap(([w, h]) => shapes.map((shape) => [V.portBox(w, h, shape), V.portPath(w, h, 0, shape), V.portPath(w, h, 7.5, shape),
+    V.portImage(w, h, { shape }), V.portImage(w, h, { shape, tint: [80, 61, 32], tintAlpha: 0.4 })]));
+  const lamps = new Float32Array(Array.from({ length: 6 }, (_, i) => lamp(i * 3 - 8, -40 + i * 5)).flat());
+  const scenes = [DAY, NIGHT, { ...NIGHT, lights: lamps }, { ...DAY, sunDir: [0.5, 0.3, -0.81] }, { ...DAY, sunDir: [0, 0.99, -0.14] }];
+  const opts = [{ level: 1 }, { level: 1.5, fringe: 1 }, { level: 1, smoke: true, tint: [80, 61, 32] }, { level: 1, style: "modern", beams: 2 },
+    { level: 1, glare: 0.3, bloom: 1.4, visibilitySamples: 4 }];
+  const light = scenes.flatMap((sc) => opts.map((o) => pinDigest(V.lightMap(sc, 844, 390, o))));   // digest at once: a pooled result is overwritten
+  const field = [];
+  for (const sc of scenes) {
+    const arm = load({ apex: { visorScene: () => sc }, reflections: "strong" });
+    arm.V.tick(1 / 60, true, 0, false);
+    field.push(pinDigest(arm.V.lightField()));
+  }
+  const got = { port: pinDigest(port), light: pinDigest(light), field: pinDigest(field) };
+  if (process.env.PIN_PRINT) console.log("optics", JSON.stringify(got));
+  assert.deepEqual(got, OPTICS_PIN, "the visor light/port snapshot moved");
 });

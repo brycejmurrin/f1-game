@@ -696,7 +696,7 @@ function gridHarness({ grid = field(22, 11), speaking = () => false, radioOn = t
   };
   sb.window = sb;
   withM4(sb);
-  for (const f of ["js/track/core/space.js", "js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js", "js/race/radio-lines.js", "js/ui/loading-card.js", "js/ui/loading-screen.js"]) {
+  for (const f of ["js/track/core/space.js", "js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-marks.js", "js/camera/flyby-seq.js", "js/race/radio-lines.js", "js/ui/loading-card.js", "js/ui/loading-screen.js"]) {
     vm.runInNewContext(read(f).replace(/^const\b/gm, "var"), sb, { filename: absSrc(f) });
   }
   const screen = sb.LoadingScreen.create({
@@ -826,7 +826,7 @@ test("corner speed gets a separate map interval before the grid", () => {
 });
 
 test("FlybySeq.airCorner: 0 until a corner shot is solved, and reset() clears it", () => {
-  const sb = modules(["js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js"]);
+  const sb = modules(["js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-marks.js", "js/camera/flyby-seq.js"]);
   assert.equal(sb.FlybySeq.airCorner(), 0);
   sb.FlybySeq.reset();
   assert.equal(sb.FlybySeq.airCorner(), 0);
@@ -932,7 +932,7 @@ test("stop() and a skip cut a radio check that is on air", () => {
 });
 
 test("FlybySeq.shotAt names the shot solve() cuts to, without planning it", () => {
-  const F = modules(["js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js"]).FlybySeq;
+  const F = modules(["js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-marks.js", "js/camera/flyby-seq.js"]).FlybySeq;
   assert.equal(F.shotAt(0).id, F.DEFAULT[0].id);
   assert.equal(F.shotAt(1).id, "grid-mine");
   assert.equal(F.shotAt(0.87).id, "grid-front");
