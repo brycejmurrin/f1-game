@@ -2584,6 +2584,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/spotify-auth.js",
+      "global": "SpotifyAuth",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/spotify.js",
       "global": "SpotifyMusic",
       "roster": "LAZY_AUDIO"
