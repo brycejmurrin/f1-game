@@ -134,3 +134,21 @@ test("STOP AT: start+<N>k is a budget above the first assistant entry's context 
     assert.equal(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: one, session_id: "r3" }), "", "a lone entry is the start: 260k is under 260k + 250k");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("past the hard cap the advisory repeats every +50k, once per step (#8021 m13a)", () => {
+  const dir = mkTmpDir("ctxcap-");
+  try {
+    const HARD_TAIL = "Over the hard cap: push and hand off now; new Agent spawns are refused (skill handoff).";
+    const at = (k) => {
+      const t = transcript(dir, "CONTINUE PR #1. STOP AT: 150k.", k);
+      return run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: t, session_id: "s-repeat" }, { APEX_SESSION_REPORT: "off" });
+    };
+    const line = (k) => `context-cap: context ${k}k / cap 150k (brief STOP AT; hard 200k). ` + HARD_TAIL;
+    assert.equal(at(210), line(210), "the first hard crossing");
+    assert.equal(at(220), "", "the same step stays quiet");
+    assert.equal(at(249), "", "still under hard + 50k");
+    assert.equal(at(250), line(250), "hard + 50k repeats it");
+    assert.equal(at(260), "", "once per step");
+    assert.equal(at(305), line(305), "hard + 100k repeats it again");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
