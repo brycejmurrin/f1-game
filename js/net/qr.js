@@ -149,9 +149,11 @@ const NetQr = (function () {
       }
     }
 
-    set(8, size - 8, 1);                              // the always-dark module
     for (let i = 0; i < 9; i++) { if (i !== 6) set(i, 8, 0); if (i !== 6) set(8, i, 0); }
     for (let i = 0; i < 8; i++) { set(size - 1 - i, 8, 0); set(8, size - 1 - i, 0); }
+    // The always-dark module, set AFTER the format reservation: that loop's last
+    // step reserves this same cell light and writeFormat never comes back to it.
+    set(8, size - 8, 1);
     if (version >= 7) {
       for (let i = 0; i < 18; i++) {
         set(Math.floor(i / 3), size - 11 + (i % 3), 0);
