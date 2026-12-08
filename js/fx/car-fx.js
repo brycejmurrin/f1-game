@@ -118,10 +118,10 @@ const CarFx = (function () {
       const k = scrape * Math.min(1, (v - SPARK_V0) / (SPARK_V1 - SPARK_V0));
       const p = c.baPitch || 0;
       const z = p > PITCH_END ? 1.0 : p < -PITCH_END ? -1.6 : -0.3;   // c.baPitch > 0 is a dive
-      const sp = c.speed;
+      const sp = c.speed, n0 = P.count ? P.count() : 0;
       P.scrape(g[12] + g[8] * z, g[13] + g[9] * z + 0.02, g[14] + g[10] * z,
         g[8] * sp, g[10] * sp, dt * SPARK_RATE * k);
-      stats.sparks++;
+      if (P.count) stats.sparks += Math.max(0, P.count() - n0);   // embers scrape actually spawned (0 at the 60 % pool cap, #9520 m3)
     }
 
     // An AI car's locked front lays marks on its own cadence.

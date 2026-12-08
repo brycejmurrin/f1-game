@@ -100,6 +100,19 @@ test("a bottoming floor at speed throws embers from its lowest point, carried wi
   assert.ok(Math.abs(calls[0][5] - DT * CarFx.SPARK_RATE * 0.5) < 1e-9, `half-way up the speed ramp: ${calls[0][5]}`);
 });
 
+test("status().sparks counts the embers scrape actually spawned, not its calls (#9520 m3)", () => {
+  const { P, fx } = load();
+  const car = { speed: 70, baScrape: 1, baPitch: 0 };
+  fx.emit(car, ground(), DT, "race");
+  const first = fx.status().sparks;
+  assert.ok(first > 0 && first === P.count(), `an empty pool takes every ember: ${first} vs ${P.count()}`);
+  for (let i = 0; i < 200; i++) P.scrape(0, 0, 0, 0, 70, 4);   // fill the ember share (60 % of the pool)
+  const capped = P.count();
+  fx.emit(car, ground(), DT, "race");
+  assert.equal(P.count(), capped, "at the 60 % cap scrape spawns nothing");
+  assert.equal(fx.status().sparks, first, "a scrape that spawns 0 embers leaves sparks where it was");
+});
+
 test("the spark gate is a share of the car's envelope: same fraction of top speed, same shower, at any PACE", () => {
   const rate = (vTop, speed) => {
     const calls = [];
