@@ -214,7 +214,7 @@ const RealReplay = (function () {
       if (w.tEnding != null) out.push({ t: w.tEnding, lap: w.to, kind: "ending", num: null, text: cause + " IN THIS LAP" });
       if (w.tTo != null) out.push({ t: w.tTo, lap: w.to, kind: "green", num: null, text: "GREEN FLAG" });
     }
-    if (script.fastest && script.fastest.t != null) out.push({ t: script.fastest.t, lap: script.fastest.lap, kind: "fastest", num: script.fastest.num, dur: script.fastest.dur, text: "FASTEST LAP · " + code(script.fastest.num) + " " + fmtLap(script.fastest.dur) });
+    if (script.fastest && script.fastest.t != null) out.push({ t: script.fastest.t, lap: script.fastest.lap, kind: "fastest", num: script.fastest.num, dur: script.fastest.dur, text: "FASTEST LAP · " + code(script.fastest.num) + " " + Dom.fmtLap(+script.fastest.dur, "—", 3, true) });
     for (const r of script.radio || []) if (r.t != null) out.push({ t: r.t, lap: r.lap || 0, kind: "radio", num: r.num, url: r.url, text: "RADIO · " + code(r.num) });
     out.sort((a, b) => a.t - b.t);
     return out;
@@ -238,7 +238,6 @@ const RealReplay = (function () {
     while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid].t < T - CAPTION_S) lo = mid + 1; else hi = mid; }
     return lo;
   }
-  function fmtLap(t) { if (!(t > 0) || !isFinite(t)) return "—"; const ms = Math.round(t * 1000), m = Math.floor(ms / 60000), s = (ms - m * 60000) / 1000; return m + ":" + (s < 10 ? "0" : "") + s.toFixed(3); }   // round first: never "1:60.000"
 
   // ── Traces for a whole field ──────────────────────────────────────────────
   /** Build every car's track trace (pure with Tracks and Log): one frame fit on the reference lap, then a projection per sample. */
@@ -760,6 +759,8 @@ const RealReplay = (function () {
     return api;
   }
 
-  return { create, fitFrame, trackTrace, buildTraces, sampleAt, highlightsFor, reelFor, fmtLap, LEAD_S, HOLD_S, ENDED_S };
+  return { create, fitFrame, trackTrace, buildTraces, sampleAt, highlightsFor, reelFor,
+    fmtLap: (t) => Dom.fmtLap(+t, "—", 3, true),   // 1:21.163, 0:45.100, "—"; +t keeps "58.4" → 0:58.400 (pin: replay-fmtlap-pin.test.mjs)
+    LEAD_S, HOLD_S, ENDED_S };
 })();
 Object.freeze(RealReplay);

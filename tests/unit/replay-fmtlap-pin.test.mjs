@@ -1,7 +1,7 @@
 // Characterization pin for the replay pair's lap formatter (#9207, Gardener plan #9195 row 14).
 // DataRealRaceScript.fmtLap (the DATA HUB lap board) and RealReplay.fmtLap (the WATCH
-// FASTEST LAP caption) print every row below byte for byte, and so does
-// Dom.fmtLap(t, "—", 3, true), the one home the pair delegates to. A change to any
+// FASTEST LAP caption) print every row below byte for byte; since #9207 both are
+// Dom.fmtLap(+t, "—", 3, true), the one home. A change to any
 // row is a behaviour change, not a carve.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -22,6 +22,7 @@ const TABLE = [
   [null, "—"],
   [Infinity, "—"],
   [45.1, "0:45.100"],   // under the minute keeps its "0:"
+  ["58.4", "0:58.400"],   // a numeric string formats (the copies coerced it; the delegate passes +t)
 ];
 
 // Each module evaluated whole, with the real Dom seeded first; `const X` is
@@ -40,7 +41,7 @@ function load(files, name) {
 const SUBJECTS = {
   "DataRealRaceScript.fmtLap": () => load(["js/data/tab-utils.js", "js/data/real-race-script.js"], "DataRealRaceScript").fmtLap,
   "RealReplay.fmtLap": () => load(["js/race/car-fields.js", "js/race/real-replay.js"], "RealReplay").fmtLap,
-  'Dom.fmtLap(t, "—", 3, true)': () => { const D = load([], "Dom"); return (t) => D.fmtLap(t, "—", 3, true); },
+  'Dom.fmtLap(+t, "—", 3, true)': () => { const D = load([], "Dom"); return (t) => D.fmtLap(+t, "—", 3, true); },
 };
 
 for (const [name, get] of Object.entries(SUBJECTS)) {
