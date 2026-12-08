@@ -693,7 +693,10 @@ window.SpotifyMusic = (function () {
     return api("/me/player", null, bodyController).then((r) => {
       if (gen !== sessionGen) return;
       if (!r) return;
-      if (r.status === 204) { track = null; paused = true; emit(); return; }   // nothing playing
+      if (r.status === 204) {   // nothing playing: clear what renderPlayer paints, not just `track`
+        track = null; title = ""; artist = ""; art = null; progressMs = 0; durationMs = 0;
+        paused = true; emit(); return;
+      }
       if (r.status === 429) { pollHoldUntil = Date.now() + retryAfterMs(r); return; }
       if (!r.ok) return;
       // fetch() can finish at the headers while the body never completes. The

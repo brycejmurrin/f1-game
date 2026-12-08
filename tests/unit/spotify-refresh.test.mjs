@@ -1026,3 +1026,33 @@ test("SpotifyAuth PKCE: the S256 challenge is base64url(sha256(verifier))", asyn
   assert.ok(isB64url(v, 86));
   assert.equal(await SpotifyAuth.challengeFor(v), b64url(createHash("sha256").update(v).digest()));
 });
+
+test("a 204 from the now-playing poll clears the painted track, art and bar (#9459)", async () => {
+  const intervals = [];
+  let polls = 0;
+  const { SpotifyMusic, element } = load((url) => {
+    if (String(url).endsWith("/me/player")) {
+      polls++;
+      return Promise.resolve(polls === 1
+        ? jsonResponse({
+          item: { name: "Fallback Track", artists: [{ name: "Artist" }], duration_ms: 100000,
+            album: { images: [{ url: "https://cdn.test/art.jpg" }] } },
+          is_playing: true, progress_ms: 50000, device: { name: "Test device", volume_percent: 50 },
+        })
+        : new Response(null, { status: 204 }));
+    }
+    return Promise.resolve(jsonResponse({ devices: [], items: [] }));
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "art", intervals });
+  await SpotifyMusic.connect();
+  await settle();
+  assert.equal(element("sp-title").textContent, "Fallback Track");
+  assert.equal(element("sp-bar-fill").style.width, "50%");
+  await intervals[0]();
+  await settle();
+  assert.equal(polls, 2);
+  assert.equal(element("sp-title").textContent, "Nothing playing");
+  assert.equal(element("sp-artist").textContent, "");
+  assert.equal(element("sp-art").hidden, true, "no art");
+  assert.equal(element("sp-art").getAttribute("src"), null);
+  assert.equal(element("sp-bar-fill").style.width, "0%");
+});
