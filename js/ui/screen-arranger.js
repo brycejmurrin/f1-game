@@ -157,6 +157,7 @@ window.ScreenArranger = (function () {
     }
     let previewing = false;
     const preview = button(actions, "Preview", () => setPreview(!previewing));
+    // Not Dom.paintPressed: overlay.html loads this file without js/ui/dom.js.
     preview.setAttribute("aria-pressed", "false");
     function setPreview(active) {
       abortDrag();

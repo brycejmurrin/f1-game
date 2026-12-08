@@ -198,7 +198,7 @@ const Car3D = (function () {
   }
 
   const { addWheel, buildWheel, buildWheelLayers, buildFarWheel } = CarWheels.create({
-    geometry, SURFACES, TYRE, INTAKE,
+    geometry, SURFACES, TYRE, INTAKE, AXLES,
   });
 
   const body = CarBodyGeom.create({

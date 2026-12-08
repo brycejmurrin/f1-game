@@ -67,26 +67,8 @@ var GameAudio = (function () {
   // collision() still latches the player's pan here.
   let _lastPlayerContactPan = 0;
 
-  // CIRCUIT REVERB. There was no ConvolverNode anywhere: every circuit sounded
-  // like an anechoic chamber, so Monaco between the barriers and Spa in the
-  // trees were acoustically identical. The impulse responses are GENERATED, not
-  // shipped — a synthetic exponential-decay noise burst is what a reverb tail
-  // is, and it costs nothing to download.
-  //
-  // Character comes from data the circuits already carry: `street: true` (five
-  // of them — hard walls a couple of metres away) and `theme`. A Monaco tunnel
-  // SWELL is not done yet: the measured bore (racing 0.449-0.524) exists only as
-  // a scenery-exclusion window in js/circuits/monaco.js, in source coordinates,
-  // not as an acoustic field this could read through _sceneryShift.
-  const VENUES = Object.freeze({
-    street: { decay: 1.9, damp: 3400, level: 0.30 },   // hard walls, close, bright
-    modern: { decay: 1.5, damp: 2600, level: 0.18 },   // grandstand bowls, further off
-    green:  { decay: 0.9, damp: 1500, level: 0.10 },   // trees absorb; short and dark
-    desert: { decay: 1.1, damp: 2200, level: 0.09 },   // open and dry, almost nothing
-  });
-  let venue = VENUES.modern, venueName = "modern";
+  // Circuit reverb nodes. The venue choice, generated IR and its cache: js/audio/venue.js.
   let convolver = null, revSend = null, revReturn = null;
-  const _irCache = new Map();     // keyed by venue name; ctx-bound, cleared on rebuild
 
   /* EVERY other pool in this tree is mobile-tiered — debris 48/16, marbles
    * 16/6, furniture 24/12, the livery atlas 1024/512/256, even MUSIC_CACHE 2/1
@@ -459,6 +441,13 @@ var GameAudio = (function () {
     setRadioDuck, setSpotterDuck, setVoiceFocusHold, setVoiceFocusSpan, setRadioFocusDb, getRadioFocusDb,
     applySfxDuck, applyMusicDuck, writeSfx, refreshFocus, primeBuses, releaseBuses, dropHolds,
   } = mix;
+  // Circuit reverb (venue map, generated IR cache, send/return aims): js/audio/venue.js.
+  // The engine builds and tears down the three reverb nodes; the venue reads them live.
+  const venueFx = GameAudioVenue.create({
+    ctx: () => ctx, convolver: () => convolver, revSend: () => revSend, revReturn: () => revReturn,
+    wet: (level) => (layers.reverb ? level * tune.reverb * camMix.reverb : 0), now,
+  });
+  const { setVenue, apply: applyVenue } = venueFx;
   const radio = GameAudioRadioFx.create(host, signal);
   const { decodeClip, radioVoice, radioSting, radioStingStop, setRadioFx } = radio;
   let ctxGen = 0;
@@ -920,7 +909,7 @@ var GameAudio = (function () {
     rainSrc = null; rainGain = null; rainHp = null; rainLp = null;
     soundtrack.resetContext();
     engBuf = engLoop = engWin = null; samplesReady = false; // reload at the replacement context's sample rate
-    _irCache.clear();                                       // rebuild venue responses for the new graph
+    venueFx.clearCache();                                   // rebuild venue responses for the new graph
     radio.resetContext();
     // Old radioVoice onended/stop never fire on a closed context — drop both
     // holds so a mid-clip rebuild cannot leave the music stuck under a ghost.
@@ -2432,62 +2421,6 @@ var GameAudio = (function () {
   // (rateTrim/cutTrim/whine) apply on the next setEngine frame; the graph-shape
   // fields (formant, detune, subLvl) apply at the next startEngine. game.js
   // calls this right before startEngine, so in practice both land together.
-  /* setVenue(def) — the circuit's acoustics, from the track definition it
-   * already carries. Called beside setVoice at race start; safe any time.
-   * The mapping lives HERE rather than in game.js because it is an audio
-   * decision, not a track one. */
-  function setVenue(def) {
-    const theme = def && typeof def.theme === "string" ? def.theme : "";
-    const key = (def && def.street) ? "street"
-      : theme.indexOf("green") === 0 ? "green"
-      : theme.indexOf("desert") === 0 ? "desert"
-      : theme.indexOf("street") === 0 ? "street"
-      : "modern";
-    venueName = key;
-    venue = VENUES[key] || VENUES.modern;
-    applyVenue();
-    return key;
-  }
-
-  /* An exponentially decaying stereo noise burst — the shape of a real tail.
-   * The two channels are INDEPENDENT noise, which is what makes it wide; the
-   * same noise in both would just be a mono tail sitting in the middle. */
-  function buildIR(v) {
-    const cached = _irCache.get(venueName);
-    if (cached) return cached;
-    const sr = ctx.sampleRate, len = Math.max(1, Math.floor(sr * v.decay));
-    const buf = ctx.createBuffer(2, len, sr);
-    for (let ch = 0; ch < 2; ch++) {
-      const d = buf.getChannelData(ch);
-      // A one-pole lowpass over the noise IS the damping: high frequencies die
-      // away faster than low ones in any real space, and baking it into the IR
-      // costs nothing at render time.
-      const a = Math.exp((-2 * Math.PI * v.damp) / sr);
-      let lp = 0;
-      for (let i = 0; i < len; i++) {
-        lp = (1 - a) * (Math.random() * 2 - 1) + a * lp;
-        d[i] = lp * Math.pow(1 - i / len, 2.5);
-      }
-    }
-    _irCache.set(venueName, buf);
-    return buf;
-  }
-
-  function applyVenue() {
-    if (!ctx || !convolver || !revReturn) return;
-    // ASSIGN ONLY ON A REAL CHANGE. buildIR is memoised so no AudioBuffer is
-    // re-allocated, but assigning ConvolverNode.buffer re-runs the whole impulse
-    // response preparation regardless — WebKit rebuilds partitioned FFT kernels
-    // over ~91k stereo frames. applyTuneNodes() routes here and a slider fires
-    // `input` at frame rate, so one drag reconfigured the render thread ~60x/s.
-    const ir = buildIR(venue);
-    if (convolver.buffer !== ir) convolver.buffer = ir;
-    const wet = layers.reverb ? venue.level * tune.reverb * camMix.reverb : 0;
-    revReturn.gain.setTargetAtTime(wet, now(), 0.2);
-    // Mute the send when SPACE is off — returning at 0 still fed the convolver.
-    if (revSend) revSend.gain.setTargetAtTime(wet > 0 ? 1 : 0, now(), 0.05);
-  }
-
   function setVoice(engineName) {
     voice = ENGINE_VOICES[engineName] || ENGINE_VOICES["default"];
     voiceName = ENGINE_VOICES[engineName] ? engineName : "default";
@@ -2847,7 +2780,7 @@ var GameAudio = (function () {
       return p ? p.contactPoolPans() : [];
     },
     setVenue,
-    venue() { return { name: venueName, level: revReturn ? +revReturn.gain.value.toFixed(4) : 0, decay: venue.decay }; },
+    venue() { return venueFx.info(); },
     // Test hooks: each rival voice's live pan/level/pitch. They sit behind their
     // own panners on sfxBus, so nothing downstream of the engine can see them.
     /** How many rival ENGINE voices this context builds (2 on mobile, 4 else).
