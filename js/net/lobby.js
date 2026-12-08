@@ -2308,7 +2308,7 @@ const NetLobby = (function () {
       inviteAnother,
       peerSeats,
       reportQuali, reportQualiLive,
-      qualifying: () => friendQualifying,
+      qualifying: () => friendQualifying, screenOpen: () => !!(els().screen && !els().screen.hidden), // update door (#9174)
       roomState: () => ({
         open: !!(els().roomStep && !els().roomStep.hidden),
         role, selfReady, peerReady: peersReady(), peer: firstPeer(),
