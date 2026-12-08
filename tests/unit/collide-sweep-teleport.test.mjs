@@ -14,7 +14,7 @@ function setup() {
     Log: { info() {}, enabled() { return false; } },
     IncidentSim: { owns: () => false, notifyCar: () => {} },
     DebrisWorld: { active: () => false }, Tracks: { wallAt: () => 100 } });
-  for (const path of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
+  for (const path of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
     vm.runInContext(readFileSync(new URL(path, root), "utf8"), ctx, { filename: absSrc(path) });
   const Collide = vm.runInContext("Collide", ctx);
   const G = { track: { total: 1000 }, player: null, netPlay: { owns: () => false }, PACE: 1, pace: { k: 1 }, raceT: 0,
@@ -97,7 +97,7 @@ function setupAB(broadphase) {
     Log: { info() {}, enabled() { return false; } },
     IncidentSim: { owns: () => false, notifyCar: () => {} },
     DebrisWorld: { active: () => false }, Tracks: { wallAt: () => 100 } });
-  for (const path of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"]) {
+  for (const path of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"]) {
     let src = readFileSync(new URL(path, root), "utf8");
     if (path.endsWith("collide.js") && !broadphase) {
       const off = src.replace(GATE, "let bucketed = false &&");

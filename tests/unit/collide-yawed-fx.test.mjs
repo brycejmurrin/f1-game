@@ -26,7 +26,7 @@ function solver() {
     Log: { info() {}, enabled: () => false }, Tracks: { wallAt: () => 100 },
     IncidentSim: { owns: () => false, notifyCar() {} },
     DebrisWorld: { active: () => false, carImpact() {} } });
-  for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
+  for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
     vm.runInContext(readFileSync(join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
   const G = { track: { total: 6000 }, player: null, netPlay: { owns: () => false }, PACE: 1, pace: { k: Math.max(1, 0.05) }, raceT: 0,
     wrapS: (s) => (s % 6000 + 6000) % 6000, worldFromTrack: (s, x) => ({ x, z: s }) };
@@ -72,7 +72,7 @@ test("collide yawMix is M4.smoothstep on its interior t (Object.is), via extentA
   const ctx = vm.createContext({ Math, Number, PhysicsConsts, Object, WeakMap,
     Log: { info() {}, enabled: () => false }, Tracks: { wallAt: () => 100 },
     IncidentSim: { owns: () => false, notifyCar() {} }, DebrisWorld: { active: () => false, carImpact() {} } });
-  for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
+  for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
     vm.runInContext(readFileSync(join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
   const M4 = vm.runInContext("M4", ctx);
   const yawMixNew = (psi) => {

@@ -45,7 +45,7 @@
 // 3 no token / API unreachable, 4 superseded (a pending run replaced by a newer
 // push in the same concurrency group — pages.yml's `pages-train-*` — before it
 // ran a step, or the PR merged / moved to a new head; re-arm on the `--sha` it
-// names), 124 --timeout (default 120 min). (Exit 5, the hollow draft whose only
+// names), 124 --timeout (default 120 min), or --once on `running` / `none` (not yet). (Exit 5, the hollow draft whose only
 // job was the `run-ci` skip notice, went with that label on 2026-11-03: every
 // draft push runs the fast tier.)
 //
@@ -392,7 +392,8 @@ export const USAGE = `usage: node tools/ci/ci-watch.mjs [--sha <sha|ref> | --pr 
   --tests: per red job, the failing test titles and the last --tail <n> (default 20) lines of its log up to the error.
   --state <file|none>: reported-job keys across re-arms. --once polls one time and exits. --since: runs created earlier never count (default: the open PR's last
   ready flip / reopen; none = no floor). Details: the header of this file and skill steward (AGENTS.md rules 8, 12–13).
-  An unknown flag prints this usage and exits 2.`;
+  Exit: 0 passed, 1 failed, 2 cancelled or usage, 3 API, 4 superseded, 124 not finished: --timeout, or --once while a run is
+  still running or none has started (the line says which; a 124 under --once is "not yet", not a hang).`;
 export const KNOWN_FLAGS = ["--sha", "--pr", "--expected-head", "--tests", "--tail", "--pages", "--once", "--failures-only", "--wait", "--jobs", "--state", "--timeout", "--interval", "--since"];
 // Only as the entry point: a module that imports this one keeps its own argv.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) strictFlags(argv, KNOWN_FLAGS, USAGE);

@@ -34,6 +34,11 @@ named in its last column; this table only points.
 | How many jobs passed or failed on a sha? | `node tools/ci/ci-watch.mjs --sha <sha> --once` (`(N jobs, F failed, S skipped)`) | `check-runs \| group_by` | skill `steward` §Red 1 |
 | How deep is the Actions queue? | `node tools/ci/queue-depth.mjs` (informational, never a push hold) | counting runs by hand | `.claude/skills/dispatcher/references/orchestrator-brief.md` §Before launching |
 | Why is this run red? | agent `ci-red-triage` | job-log greps in the main context | skill `steward` §Red 2 |
+| Did these PRs merge, at which head, with which labels or files? | `node tools/ci/pr-line.mjs <n> <n>… [--files]` (any state, one read each) | `gh api pulls/<n> --jq '…'`, or a `for n in …; do gh api` loop (the guard reads it as a poll) | `docs/notes/bash-mining-2026-12-08.md` rows 1, 3 |
+| What does this job or run log say (a train car, a tip run)? | `node tools/ci/job-log.mjs <job id> \| --run <id> [--job <re>] [--grep <re>]`; `--run <id> --list` for the run and its jobs | `actions/runs/<id>/jobs --jq` → `actions/jobs/<id>/logs \| sed \| grep` | `docs/notes/bash-mining-2026-12-08.md` row 4 |
+| What is this issue's body? | `node tools/ci/gh-comments.mjs --issue <n> --last 0` | `gh api issues/<n> --jq .body` | `docs/notes/bash-mining-2026-12-08.md` row 2 |
+| What does the comment a notification named say? | `node tools/ci/gh-comments.mjs --comment <id> [--grep <re>]` | `gh api issues/comments/<id> --jq .body \| grep` | `docs/notes/bash-mining-2026-12-08.md` R3 |
+| Which Bash commands do sessions repeat? | `node tools/ci/session-transcript.mjs <page.txt>… --tally bash-shapes [--top N] [--json]` | a one-off analysis script | `docs/notes/bash-mining-2026-12-08.md` §Method |
 | My act was denied: who does it? | the table in skill `steward` `references/denials.md` | re-wording and retrying | skill `steward` §Lane 6 |
 | What must a reporter agent hand back? | the reporter card's last block, §Hand-back (pr-reviewer, session-reader, finding-verifier, surface-reviewer, ci-red-triage); other cards: their Return format | a paraphrased row | `.claude/agents/<name>.md` |
 
@@ -1095,7 +1100,10 @@ The native PNG sizes are 1179 × 2556 and 2556 × 1179 respectively. Choose `--w
   PRs; it pages to the end) and `--since 3h [--decision]` (repo-wide; `--decision`: Bryce's `decision:` comments);
   `node tools/ci/pr-board.mjs --pr 7949,7958 --brief` and `--merged-since 3h`; `node tools/ci/train-status.mjs
   [--last]` (the open or last train: cars, CI tally, `gate`, the land.yml screen job's `= merge-train` line, close
-  reason); `node tools/ci/config-paths.mjs --pr <n> | <file>…` (protected / routine / plain, and the `config-ok` the
+  reason); `node tools/ci/pr-line.mjs <n>… [--files]` (one line per PR in any state: head, draft / ready / merged /
+  closed, mergeable, labels, `merged=<ISO> as <sha8>`); `node tools/ci/job-log.mjs <job id>… | --run <id> [--job <re>]
+  [--all] [--list] [--grep <re> [--context N]] [--save <dir>]` (a job log with stamps stripped: failing tests and the
+  tail, or the matching lines; `--list`: the run's status and its jobs); `node tools/ci/config-paths.mjs --pr <n> | <file>…` (protected / routine / plain, and the `config-ok` the
   PR needs, by merge-gate's own predicates); `node tools/manifest.cjs --keys | --get CSS [--minus CSS_DEFERRED] [--bytes]`.
   `tests/unit/cli-help-lint.test.mjs` fails a tools CLI whose `--help` omits a declared flag or its `--json` keys
   (offenders in `tests/data/cli-help-allowlist.json`, which only shrinks).

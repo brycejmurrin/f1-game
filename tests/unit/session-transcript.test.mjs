@@ -328,3 +328,40 @@ test("--tally tools, bash and denials count from the pages; --created/--updated 
   assert.throws(() => parseArgs(["p.txt", "--created", "a"]), /--created and --updated go together/);
   assert.throws(() => parseArgs(["p.txt", "--created", "a", "--updated", "b", "--session-json", "s.json"]), /two forms of one check/);
 });
+
+// --tally bash-shapes (bash-mining 2026-12-08): the whole command folded to a shape, so one recipe typed with
+// another PR number, sha or heredoc body counts as the same recipe.
+test("bashShape folds ids, shas, heredoc bodies and the cd/env preamble", async () => {
+  const { bashShape } = await import("../../tools/ci/session-transcript.mjs");
+  const a = bashShape("cd /home/user/f1-game && gh api repos/brycejmurrin/f1-game/pulls/9444 --jq '.head.sha' | head -1");
+  assert.equal(a, "gh api pulls/N --jq | head");
+  assert.equal(bashShape("gh api repos/o/r/pulls/9101 --jq '.head.sha | .[0:7]' | head -1"), a, "a pipe inside a quoted jq program is not a segment");
+  assert.equal(bashShape("gh api -X POST repos/o/r/issues/12/labels -f 'labels[]=land'"), "gh api POST issues/N/labels");
+  assert.equal(bashShape("gh api repos/o/r/commits/3f2a9c1d/check-runs?per_page=100"), "gh api commits/SHA/check-runs");
+  assert.equal(bashShape("export APEX_SUBAGENT=1\nnode tools/ci/ci-watch.mjs --pr 9 --once | tail -5"), "node tools/ci/ci-watch.mjs --once --pr | tail");
+  assert.equal(bashShape("python3 - <<'EOF'\nimport os; print(1) | 2\nEOF\ngit status"), "python3 -e | git status");
+  assert.equal(bashShape("node -e 'console.log(1); 2'"), "node -e");
+  assert.equal(bashShape("for n in 1 2; do gh api repos/o/r/pulls/$n; done"), "for | gh api pulls/N");
+  assert.equal(bashShape("cd x"), "(empty)");
+});
+
+test("bashShapes counts calls, sessions, failures, hook refusals and retries per shape", async () => {
+  const { bashShapes, tallyBashShapes } = await import("../../tools/ci/session-transcript.mjs");
+  let k = 0;
+  const sess = (sid, s0, cmds) => cmds.flatMap(([cmd, out, bad], i) => {
+    const id = `b${k++}`;
+    return [wrap("assistant", s0 + i * 2, { session_id: sid, parent_tool_use_id: null, message: { role: "assistant", content: [use(id, "Bash", { command: cmd })] } }),
+      wrap("user", s0 + i * 2 + 1, { session_id: sid, parent_tool_use_id: null, message: { role: "user", content: [res(id, out, !!bad)] } })];
+  });
+  const rows = normalize([
+    ...sess("A", 0, [["gh api repos/o/r/pulls/1 --jq .x", "jq: error: Cannot index array", true], ["gh api repos/o/r/pulls/1 --jq '.[0].x'", "ok"], ["git status", "clean"]]),
+    ...sess("B", 20, [["gh api repos/o/r/pulls/22 --jq .y", "ok"], ["gh pr view 3", "PreToolUse:Bash hook error: BLOCKED: gh porcelain", true], ["ls", ""]]),
+  ]);
+  const list = bashShapes(rows);
+  assert.deepEqual({ ...list[0], example: undefined }, { shape: "gh api pulls/N --jq", calls: 3, sessions: 2, failed: 1, refused: 0, retried: 1, secs: 1, score: 6, example: undefined });
+  const gh = list.find((e) => e.shape === "gh");
+  assert.deepEqual([gh.failed, gh.refused, gh.retried], [1, 1, 0]);
+  const text = tallyBashShapes(rows, 1);
+  assert.match(text, /^ +3× +2 sess +fail 1 \(refused 0, retried 1\) +1 s +gh api pulls\/N --jq\n= bash-shapes 6 calls · 4 shapes · top 1 shown/);
+  assert.match(tallyBashShapes([]), /= bash-shapes 0 calls · 0 shapes \(none on these pages\)/);
+});

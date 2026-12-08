@@ -14,7 +14,7 @@ Cursor/Codex notes and `LAND_TOKEN`: [`references/vendors.md`](references/vendor
 
 ## Lane — a launched session
 
-A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED` or `TASK <slug>` (read-only hunter/auditor/planner: its brief names the output; the default and its one home is [`references/labels.md`](references/labels.md) §Hunt and survey output, which is all of this skill a TASK reads). It reads the issue or PR itself
+A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED`, `SYNC <n>` (the wave's standing sync worker: per PR, `SYNC #<n>` messages and between them, [`references/sync-worker.md`](references/sync-worker.md)) or `TASK <slug>` (read-only hunter/auditor/planner: its brief names the output; the default and its one home is [`references/labels.md`](references/labels.md) §Hunt and survey output, which is all of this skill a TASK reads). It reads the issue or PR itself
 with `gh api` REST (`repos/brycejmurrin/f1-game/issues/<n>` or `pulls/<n>`, plus comments; in a cloud session the GitHub MCP read tools are not the working route); the Plan and the Hand-off block are the whole brief. Claude writes with `gh api`
 REST and watches with `subscribe_pr_activity`; first call on start or resume: `node tools/ci/session-status.mjs --summary --pr [<n>]`, not hand-rolled `git`/`gh api` reads; a Cursor, Codex or Grok lane: [`references/vendors.md`](references/vendors.md), same owner format.
 Report to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` resolves at send time (it prints the `send_message` target), never a brief's id or one kept from earlier (it rotates, #8019, #8584 D2).
@@ -86,7 +86,8 @@ do not do: record it in the PR body and add `needs-decision`.
   node tools/ci/gh-body.mjs --pr <n> --append "<item>"
   ```
   Never fetch → edit → PATCH the body by hand; write a body or comment file in ONE call and post it in the NEXT
-  (`node tools/ci/gh-post.mjs --pr <n> --body-file <file>`). Read a PR's or issue's comments with
+  (`node tools/ci/gh-post.mjs --pr <n> --body-file <file>`); many posts are one literal file and one call each, never a
+  `for … gh api` write loop (`bash-guard` and the classifier refuse it, #8584 E2). Read a PR's or issue's comments with
   `node tools/ci/gh-comments.mjs --issue <n> --last 5` (`gh pr view` / `gh issue view` are refused). Refresh the
   Hand-off block at every push and whenever you add `land`, `needs-owner` or `needs-decision`.
 - After each commit, read the pre-commit hook's `RAISED <scope> <metric>: <old> -> <new> (+N, …)` lines (the hook

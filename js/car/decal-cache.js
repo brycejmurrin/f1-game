@@ -95,7 +95,7 @@ const DecalCache = (function () {
       // `src` is the bitmap (async path) or the canvas itself (sync path / a refused bitmap).
       const finish = function (src, canvas) {
         const bitmap = src !== canvas ? src : null;
-        let keep = false, next = null;
+        let keep = false, next = null, installed = false;
         try {
           if (!owns()) return;
           const transfer = !!bitmap && G.gfx.backend === "three";
@@ -104,16 +104,16 @@ const DecalCache = (function () {
           keep = transfer;   // TLX owns this bitmap until Texture.dispose; GLX/WGX already copied it
           const prev = host.get(key);
           host.set(key, next, atlasBytes(canvas));
+          installed = true;
           _hiResDone.add(key);
           if (prev && prev !== next) (prev.canvas && (_hiResGrave.gb += atlasBytes(prev.canvas)), _hiResGrave.push({ key: key, tex: prev }));
           if (typeof G.gfx.uploadTexture === "function") G.gfx.uploadTexture(next);
           host.trim(key);   // the swap grew this key's bytes
         } catch (e) {
-          fail(e);
-          releaseAtlas(canvas, false);
+          fail(e);   // the canvas is released once, in finally: a throw after the install must not free what the cached texture reads (#9439)
         } finally {
           if (bitmap && !keep) closeBitmap(bitmap);
-          releaseAtlas(canvas, !bitmap && !!(next && next.tex && next.tex.image === canvas));
+          releaseAtlas(canvas, installed && !bitmap && !!(next && next.tex && next.tex.image === canvas));
           done();
         }
       };

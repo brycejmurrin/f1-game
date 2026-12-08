@@ -307,7 +307,8 @@ window.PhysicsConsts.FIXED_DT = 1 / 60;
 window.PhysicsConsts.fixedStep = function fixedStep(state, dt, maxSteps, onStep, overCap) {
   const DT = window.PhysicsConsts.FIXED_DT;
   const cap = maxSteps > 0 ? Math.floor(maxSteps) : 0;
-  state.acc += dt;
+  // NaN/Infinity/negative dt is 0; a non-finite bank restarts (#9442)
+  state.acc = (Number.isFinite(state.acc) ? state.acc : 0) + (dt >= 0 && dt < Infinity ? dt : 0);
   const banked = state.acc;
   let due = Math.floor(banked / DT + 1e-9);
   if (due < 0) due = 0;
