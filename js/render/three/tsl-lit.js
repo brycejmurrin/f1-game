@@ -2850,7 +2850,7 @@
         });
 
         // environment sky reflection for glossy/wet surfaces (js/render/glx/shaders/glsl-lit.js)
-        const envBlend = clamp(float(0.40).sub(rough).div(0.30), 0.0, 1.0).mul(specular).toVar();
+        const envBlend = clamp(float(0.40).sub(rough).div(0.30), 0.0, 1.0).mul(specular).mul(select(U.wetMax.greaterThan(0.001).and(classifiedCar.not()), porous.oneMinus(), float(1.0))).toVar();   // #5777 R24: a wet porous verge keeps no sky mirror (glsl-lit.js porousWet)
         // The probe tap below (rgb) and its weight (w > 0 once taken), reused by the metal block (same R + LOD).
         const envCubeTap = envCubeNode ? vec4(0.0).toVar() : null;
         envBlend.assign(max(envBlend, max(wetSheen.mul(0.55), puddle.mul(0.90))));   // PUDDLES: strong mirror even with SSR shed

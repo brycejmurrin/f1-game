@@ -39,6 +39,44 @@ test("float-audit builds exactly what the shared harness builds (no private load
   assert.deepEqual([...audit.Tracks.LIST.map((d) => d.id)].sort(), [...shared.Tracks.LIST.map((d) => d.id)].sort(), "the same roster");
 });
 
+// #7935 m5 row 14 (PR 1): the two track VM loaders' load lists and assets defaults are named values in
+// tools/lib/vm-sandbox.cjs, so the fold of verify-track into track-build-vm changes recorded data, not hidden code.
+test("trackLoadPlan: both orders run the same files and differ only where build-props and circuit-elevations fall", () => {
+  const MANIFEST = require("../../tools/manifest.cjs");
+  const { trackLoadPlan, BUILD_PROPS_ENTRY, TRACKS_ENTRY } = require("../../tools/lib/vm-sandbox.cjs");
+  const circuits = [...MANIFEST.CIRCUITS.map((id) => MANIFEST.circuitPath(id)), ...MANIFEST.LAZY_SCENERY];
+  const man = trackLoadPlan(MANIFEST);
+  const wrap = trackLoadPlan(MANIFEST, { order: "wrapped" });
+  // "manifest" is TRACK_VM as written, "@circuits" expanded in place.
+  assert.deepEqual(man.files, MANIFEST.TRACK_VM.flatMap((e) => (e === "@circuits" ? circuits : [e])));
+  assert.equal(man.split, man.files.length);
+  // "wrapped" is the old track-build-vm order: engine prelude, split, circuits + scenery, build-props, tracks.
+  assert.deepEqual(wrap.files.slice(wrap.split), [...circuits, BUILD_PROPS_ENTRY, TRACKS_ENTRY]);
+  assert.ok(!wrap.files.slice(0, wrap.split).some((f) => f === BUILD_PROPS_ENTRY || f === TRACKS_ENTRY || circuits.includes(f)));
+  // The same file set, each file once.
+  assert.deepEqual([...wrap.files].sort(), [...man.files].sort());
+  assert.equal(new Set(man.files).size, man.files.length, "no file loads twice");
+  // Strip the files that move and the orders agree: the only drift the fold has to decide is these two.
+  const ELEV = "js/track/circuit-elevations.js";
+  assert.equal(man.files.filter((f) => f === ELEV).length, 1, `${ELEV} is in TRACK_VM once`);
+  const still = (l) => l.filter((f) => f !== BUILD_PROPS_ENTRY && f !== ELEV);
+  assert.deepEqual(still(wrap.files), still(man.files));
+  assert.throws(() => trackLoadPlan(MANIFEST, { order: "readdir" }), /unknown order/);
+});
+
+test("ASSETS_DEFAULT records each loader's asset-pack default; installAssets adds the pack only when asked", () => {
+  const { ASSETS_DEFAULT, installAssets } = require("../../tools/lib/vm-sandbox.cjs");
+  assert.deepEqual({ ...ASSETS_DEFAULT }, { verifyTrack: false, trackBuildVm: true });
+  assert.ok(Object.isFrozen(ASSETS_DEFAULT));
+  assert.equal(installAssets({}, false).Assets, undefined);
+  const on = installAssets({}, true);
+  assert.ok(on.Assets && typeof on.Assets === "object", "the pack is installed");
+  // track-build-vm keeps its default (pack ON) and its opt-out.
+  const tbv = require("../../tools/lib/track-build-vm.cjs");
+  assert.ok(tbv.buildContext({ stackFor: null }).sandbox.Assets, "track-build-vm loads the pack by default");
+  assert.equal(tbv.buildContext({ stackFor: null, assets: false }).sandbox.Assets, undefined, "assets:false opts out");
+});
+
 // #2501: --json is one JSON document; the text-only reports refuse it.
 test("float-audit refuses --json with its text-only --foliage, --clip and --why reports", async () => {
   const { spawnSync } = await import("node:child_process");

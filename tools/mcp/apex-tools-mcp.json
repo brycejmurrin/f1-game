@@ -69,6 +69,10 @@
     "apex_ui_fit",
     "apex_ui_shot",
     "apex_unit_test",
-    "apex_viewer"
+    "apex_viewer",
+    "apex_capture",
+    "apex_harness_control",
+    "apex_verify",
+    "apex_evidence"
   ]
 }

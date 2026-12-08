@@ -138,7 +138,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/ui-device-profile.mjs** | Consistent device identities for UI probes; CSS viewports are never inferred from screenshot pixels. | — |
 | **lib/ui-mock-core.mjs** | Core of hud-mock/menu-mock: held rAF loop, labelled boxes, CDP capture (png\|jpeg, clip), contact sheet, cell cache. | — |
 | **lib/vm-debug-preload.cjs** | Opt-in NODE_OPTIONS=--require preload: rewrite vm filenames to absolute file:// URLs for debug/coverage. | check-changes |
-| **lib/vm-sandbox.cjs** | Shared sandbox, console stub and `runFile` for the two track VM loaders (`verify-track.cjs`, `track-build-vm.cjs`). | agent-view |
+| **lib/vm-sandbox.cjs** | Shared sandbox, console stub, `runFile`, load plan and assets default for the two track VM loaders. | agent-view |
 | **lib/vm-script-cache.cjs** | Persist vm.Script cachedData for game-vm manifest eval (content-hash keyed). | — |
 | **lib/walk-source.mjs** | `walkSource(dir, { match, skip })`: files depth-first in readdir order; replaces the copied walkJs/walkDir loops. | — |
 | **lib/webgpu-chrome-args.cjs** | Single source for WebGPU Chromium flags, shared by `harness.mjs`, `chrome-devtools-mcp.sh` and tests. | mcp-probe |
@@ -626,6 +626,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/apex-sim-trace.mjs** | Record bounded Node VM simulation traces and compare SHA-256-pinned receipts offline. | agent-view |
 | **mcp/apex-tools-mcp.mjs** | Repo MCP server: wraps a pinned subset of these CLIs as `apex_*` tools; tree (no lock) vs browser (lock). | check-changes |
 | **mcp/apex-tools-mcp.sh** | Cursor / Cloud stdio entry for the `apex_*` MCP (`.mcp.json` → `serve`); `help`/`call`/`smoke` from a shell. | check-changes |
+| **mcp/apex-workflows.mjs** | Preferred Apex workflow routes backed by the existing tool handlers. | — |
 | **mcp/browser-http-up.mjs** | Keep the phone browser MCP and its public tunnel up. Reuse a live address; start one only when it is dead. | phone-browser |
 | **mcp/browser-http.mjs** | Phone-sized Chromium over streamable HTTP on 127.0.0.1. Not a .mcp.json server. | phone-browser |
 | **mcp/browserstack-mcp.sh** | Official @browserstack/mcp-server wrapper (help/status/run): `browserstack` stdio server, env credentials only. | mcp-probe |

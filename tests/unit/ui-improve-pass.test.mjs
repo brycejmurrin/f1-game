@@ -160,9 +160,11 @@ function bootMenus(disk = {}, o = {}) {
     { id: "spa", name: "Spa", country: "Belgium" },
     { id: "imola", name: "Imola", country: "Italy", classic: true },
   ];
-  const winListeners = [];
+  const winListeners = [], escClaims = [];
   const sb = uiSandbox(dom, {
     addEventListener: (type, fn, opts) => winListeners.push({ type, fn, opts }),
+    // TopModal's Escape registry (js/ui/modal.js claimEscape): a taker's key is prevented and stopped.
+    TopModal: { claimEscape: (fn) => { escClaims.push(fn); return () => {}; } },
     Tracks: { LIST }, Teams: { LIST: o.teams || [{ id: "t", name: "Team", drivers: [] }] }, Flags: { svg: () => "" },
     SeasonCal: { canRace: () => true, rounds: () => 0 },
     TrackMaps: {
@@ -202,7 +204,7 @@ function bootMenus(disk = {}, o = {}) {
   const tiles = () => selTracks.querySelectorAll(".track-row");
   const tile = (id) => tiles().find((r) => LIST[+r.dataset.trackIdx].id === id);
   const chips = () => dom.body.querySelectorAll(".sel-chip").filter((c) => c.dataset.filter).map((c) => c.dataset.filter);
-  return { sb, dom, data, G, menus, tiles, tile, chips, announced, winListeners, favs: () => (data.has("favTracks") ? JSON.parse(data.get("favTracks")) : null) };
+  return { sb, dom, data, G, menus, tiles, tile, chips, announced, winListeners, escClaims, favs: () => (data.has("favTracks") ? JSON.parse(data.get("favTracks")) : null) };
 }
 
 test("select titles and CTAs name Practice, Time Trial, and Race", () => {
@@ -417,8 +419,10 @@ test("FAVOURITE CIRCUITS: a HELD F stars once — its auto-repeat neither flips 
 
 test("Escape in the circuit search clears the query first; an empty field lets Escape close the picker", () => {
   const h = bootMenus();
-  const esc = h.winListeners.find((l) => l.type === "keydown" && (l.opts === true || (l.opts && l.opts.capture)));
-  assert.ok(esc, "a window-CAPTURE keydown listener — TopModal's document-capture Escape runs before any target listener");
+  assert.equal(h.escClaims.length, 1, "one claim on TopModal's window-capture Escape registry, which runs before its document-capture door");
+  const claim = h.escClaims[0];
+  // The registry (js/ui/modal.js onEscapeClaim): a claim that returns true has its key prevented and stopped.
+  const esc = { fn: (e) => { if (e.key === "Escape" && claim(e)) { e.preventDefault(); e.stopPropagation(); } } };
   const search = h.dom.byId("sel-track-search");
   search.value = "spa"; search.oninput();
   assert.deepEqual(h.tiles().filter((r) => !r.hidden).map((r) => LIST_ID(h, r)), ["spa"]);

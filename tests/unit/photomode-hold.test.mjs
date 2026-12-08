@@ -186,7 +186,6 @@ function boot() {
   for (const f of ["js/core/log.js", "js/core/mat4.js", "js/camera/offsets.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js", "js/render/shared/driving-line.js", "js/camera/photo-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   const G = {
     $: (id) => dom.byId(id), gfx: {}, photoCam: { pos: [0, 0, 0], pitch: 0, yaw: 0, fov: 60 },
-    photoKeys: {}, photoMouse: {}, photoMove: {}, photoLook: {},
     applyResMode() {}, snapGameCam() {}, camEye: [0, 0, 0], camTgt: [0, 0, -1], camFov: 60,
   };
   for (const id of ["pc-move", "pc-look"]) {
@@ -202,26 +201,26 @@ function boot() {
 
 test("Photo Studio panel keeps native keys while an unfocused scene flies and keyups release", () => {
   const { dom, G, api, key } = boot();
-  Object.assign(G.photoKeys, { up: false, pu: false, yl: false, w: false }); api.enterPhotoMode();
+  Object.assign(api.input.keys, { up: false, pu: false, yl: false, w: false }); api.enterPhotoMode();
   const panel = dom.byId("ps-panel"), button = dom.document.createElement("button"); panel.appendChild(button); button.focus();
   const event = (code, type = "keydown") => ({ code, type, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() {} });
   for (const code of ["Space", "Enter", "NumpadEnter", "ArrowUp", "ArrowLeft", "KeyW"]) {
     const e = event(code); key(e); assert.equal(e.prevented, false, code + " belongs to the focused control");
   }
-  assert.equal(G.photoKeys.up, false); assert.equal(G.photoKeys.pu, false); assert.equal(G.photoKeys.yl, false); assert.equal(G.photoKeys.w, false);
+  assert.equal(api.input.keys.up, false); assert.equal(api.input.keys.pu, false); assert.equal(api.input.keys.yl, false); assert.equal(api.input.keys.w, false);
   button.blur();
   const move = event("KeyW"); key(move); api.updatePhotoCam(0.05);
   assert.equal(move.prevented, true, "W is a camera control when no panel control has focus");
   assert.ok(G.photoCam.pos[2] < -1, "the camera moves forward when the scene owns input");
   const field = dom.document.createElement("input"); panel.appendChild(field); field.focus();
   key({ type: "focusin", target: field });
-  assert.equal(G.photoKeys.w, false, "moving focus to a field releases a held camera key");
+  assert.equal(api.input.keys.w, false, "moving focus to a field releases a held camera key");
   const editing = event("KeyW"); key(editing);
   assert.equal(editing.prevented, false, "form fields retain their typing keys");
-  assert.equal(G.photoKeys.w, false, "typing in an input cannot fly the camera");
-  G.photoKeys.w = true; G.photoKeys.up = true;
+  assert.equal(api.input.keys.w, false, "typing in an input cannot fly the camera");
+  api.input.keys.w = true; api.input.keys.up = true;
   key(event("KeyW", "keyup")); key(event("Space", "keyup"));
-  assert.equal(G.photoKeys.w, false); assert.equal(G.photoKeys.up, false);
+  assert.equal(api.input.keys.w, false); assert.equal(api.input.keys.up, false);
   const escape = event("Escape"); key(escape); assert.equal(escape.prevented, false, "Escape reaches the canonical layer close door");
 });
 
@@ -255,7 +254,7 @@ for (const heldBeforeRotation of [false, true]) {
     const fresh = heldBeforeRotation ? null : event("KeyW");
     api.updatePhotoCam(.1);
     assert.equal(G.photoCam.pos[2], position, "W cannot move the camera under the blocker");
-    assert.ok(!G.photoKeys.w);
+    assert.ok(!api.input.keys.w);
     assert.ok(!fresh?.prevented, "the camera must leave blocker keys alone");
     for (const type of ["keydown", "keyup"]) {
       for (const code of ["Space", "Enter", "Tab", "ArrowUp"]) {
@@ -282,16 +281,16 @@ test("#pc-restore and Studio buttons keep Space activation on keydown AND keyup 
     if (host !== "pc-restore") { button = dom.document.createElement("button"); dom.byId(host).appendChild(button); }
     button.focus();
     if (host === "screen-arranger") {
-      G.photoKeys.up = true; G.photoKeys.w = true;
+      api.input.keys.up = true; api.input.keys.w = true;
       key({type:"focusin", target:button});
-      assert.equal(G.photoKeys.w, false, "entering the layout editor releases a held camera key");
+      assert.equal(api.input.keys.w, false, "entering the layout editor releases a held camera key");
     }
     for (const type of ["keydown", "keyup"]) {
       const e = { code: "Space", type, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() {} };
       key(e);
       assert.equal(e.prevented, false, host + ": Space " + type + " keeps its default (buttons activate on keyup)");
     }
-    assert.equal(G.photoKeys.up, false, host + ": the activation press does not fly the camera up");
+    assert.equal(api.input.keys.up, false, host + ": the activation press does not fly the camera up");
   }
 });
 
@@ -334,9 +333,9 @@ test("ignored Studio Space and stale alias keyups do not cancel a different held
   button.blur();
   send("ShiftLeft", "keydown"); send("ShiftRight", "keydown");
   key({ type: "blur" });
-  assert.equal(G.photoKeys.up, false); assert.equal(G.photoKeys.boost, false);
+  assert.equal(api.input.keys.up, false); assert.equal(api.input.keys.boost, false);
   send("ShiftLeft", "keydown"); send("ShiftLeft", "keyup");
-  assert.equal(G.photoKeys.boost, false, "blur clears the other physical Shift too");
+  assert.equal(api.input.keys.boost, false, "blur clears the other physical Shift too");
   send("Space", "keydown"); send("KeyR", "keyup");
   const before = G.photoCam.pos[1]; api.updatePhotoCam(.1);
   assert.ok(G.photoCam.pos[1] > before, "an old keyup after blur cannot cancel newly held Space");
@@ -352,23 +351,23 @@ test("fly-cam UP hold survives the boundary pointerleave and a capture steal; a 
   const el = dom.byId("pc-up");
   el.isConnected = true;   // mini-dom has no isConnected — this is a live, visible button
   dom.dispatch(el, { type: "pointerdown", pointerId: 7 });
-  assert.equal(G.photoAlt, 1, "precondition: the press is held");
+  assert.equal(api.input.alt, 1, "precondition: the press is held");
   dom.dispatch(el, { type: "pointerleave", pointerId: 7 });
-  assert.equal(G.photoAlt, 1, "pointerleave under capture is a boundary event, not a lift");
+  assert.equal(api.input.alt, 1, "pointerleave under capture is a boundary event, not a lift");
   dom.dispatch(el, { type: "lostpointercapture", pointerId: 7 });
-  assert.equal(G.photoAlt, 1, "a capture steal by the other hold button is not a lift (the button is still there)");
+  assert.equal(api.input.alt, 1, "a capture steal by the other hold button is not a lift (the button is still there)");
   el.hidden = true;
   dom.dispatch(el, { type: "lostpointercapture", pointerId: 7 });
-  assert.equal(G.photoAlt, 0, "the button being taken away mid-hold IS a release (HIDE HUD, a .screen.dim opening)");
+  assert.equal(api.input.alt, 0, "the button being taken away mid-hold IS a release (HIDE HUD, a .screen.dim opening)");
   el.hidden = false;
   dom.dispatch(el, { type: "pointerdown", pointerId: 8 });
-  assert.equal(G.photoAlt, 1);
+  assert.equal(api.input.alt, 1);
   dom.dispatch(el, { type: "pointerup", pointerId: 8 });
-  assert.equal(G.photoAlt, 0, "a plain lift still releases");
+  assert.equal(api.input.alt, 0, "a plain lift still releases");
   dom.dispatch(el, { type: "pointerdown", pointerId: 9 });
   dom.dispatch(el, { type: "lostpointercapture", pointerId: 9 });
   key({ type: "pointerup", pointerId: 9, target: dom.document.body });
-  assert.equal(G.photoAlt, 0, "a retargeted lift still releases");
+  assert.equal(api.input.alt, 0, "a retargeted lift still releases");
 });
 
 test("opposite altitude holds cancel together and releasing either preserves the other pointer", () => {
@@ -377,17 +376,17 @@ test("opposite altitude holds cancel together and releasing either preserves the
     api.enterPhotoMode();
     dom.dispatch(dom.byId("pc-" + first), { type: "pointerdown", pointerId: 1 });
     dom.dispatch(dom.byId("pc-" + second), { type: "pointerdown", pointerId: 2 });
-    assert.equal(G.photoAlt, 0, "opposing holds cancel");
+    assert.equal(api.input.alt, 0, "opposing holds cancel");
     dom.dispatch(dom.byId("pc-" + first), { type: "pointerup", pointerId: 1 });
-    assert.equal(G.photoAlt, second === "up" ? 1 : -1, "the other pointer remains held");
-    dom.dispatch(dom.byId("pc-" + second), { type: "pointercancel", pointerId: 2 }); assert.equal(G.photoAlt, 0);
+    assert.equal(api.input.alt, second === "up" ? 1 : -1, "the other pointer remains held");
+    dom.dispatch(dom.byId("pc-" + second), { type: "pointercancel", pointerId: 2 }); assert.equal(api.input.alt, 0);
   }
 });
 
 test("sized movement and look sticks use visual ring geometry and keep the nub inside the local ring", () => {
   const { dom, G, api, key } = boot();
   api.enterPhotoMode();
-  for (const [id, vec, size, factor] of [["pc-move", G.photoMove, 180, 1.5], ["pc-look", G.photoLook, 74, 0.75]]) {
+  for (const [id, vec, size, factor] of [["pc-move", api.input.move, 180, 1.5], ["pc-look", api.input.look, 74, 0.75]]) {
     const el = dom.byId(id), nub = el.querySelector(".pc-nub");
     const localHeight = size - 20;
     el._rect = { width:size, height:localHeight };
@@ -442,12 +441,12 @@ test("Camera focus keeps arrows in the scene and Tab returns to the initiating c
   send("Tab");
   key({ type: "focusin", target: button });
   assert.equal(dom.document.activeElement, button);
-  assert.equal(G.photoKeys.yr, false, "re-entering the panel clears held scene arrows");
-  assert.equal(G.photoKeys.w, false, "re-entering the panel clears held scene movement");
+  assert.equal(api.input.keys.yr, false, "re-entering the panel clears held scene arrows");
+  assert.equal(api.input.keys.w, false, "re-entering the panel clears held scene movement");
   send("ArrowRight");
   send("KeyW");
-  assert.equal(G.photoKeys.yr, false, "arrows belong to the panel again");
-  assert.equal(G.photoKeys.w, false, "auto-repeat cannot move the camera while editing the panel");
+  assert.equal(api.input.keys.yr, false, "arrows belong to the panel again");
+  assert.equal(api.input.keys.w, false, "auto-repeat cannot move the camera while editing the panel");
 });
 
 test("Modified shortcuts keep their browser defaults and reset held camera keys", () => {
@@ -459,13 +458,13 @@ test("Modified shortcuts keep their browser defaults and reset held camera keys"
     return e;
   };
   event("KeyW");
-  assert.equal(G.photoKeys.w, true);
+  assert.equal(api.input.keys.w, true);
   event("MetaLeft", { metaKey: true });
-  assert.equal(G.photoKeys.w, false, "Cmd releases the movement key even if macOS suppresses its keyup");
+  assert.equal(api.input.keys.w, false, "Cmd releases the movement key even if macOS suppresses its keyup");
   assert.equal(event("KeyS", { metaKey: true }).defaultPrevented, undefined);
   assert.equal(event("KeyA", { ctrlKey: true }).defaultPrevented, undefined);
-  assert.ok(!G.photoKeys.s);
-  assert.ok(!G.photoKeys.a);
+  assert.ok(!api.input.keys.s);
+  assert.ok(!api.input.keys.a);
 });
 
 test("Physical and paired camera samples are bounded, independent and cleared on exit", () => {
@@ -490,8 +489,7 @@ test("Physical and paired camera samples are bounded, independent and cleared on
 
 test("updatePhotoCam reuses one pooled dbgCam and resets decorate()'s optional fields (#7678)", () => {
   const { G, api } = boot();
-  Object.assign(G, { photoAlt: 0, photoVertT: 0 });
-  Object.assign(G.photoMove, { x: 0, y: 0 }); Object.assign(G.photoLook, { x: 0, y: 0 }); Object.assign(G.photoMouse, { dx: 0, dy: 0 });
+  Object.assign(api.input.move, { x: 0, y: 0 }); Object.assign(api.input.look, { x: 0, y: 0 }); Object.assign(api.input.mouse, { dx: 0, dy: 0 });
   api.updatePhotoCam(0.05);
   const cam = G.dbgCam;
   assert.ok(cam && cam.eye.length === 3);

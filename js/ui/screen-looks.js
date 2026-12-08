@@ -314,16 +314,18 @@ const ScreenLooks = (function () {
     return true;
   }
 
-  // Window CAPTURE: runs before TopModal's document-capture Escape and before
-  // any door's own handler, so a peek always ends before a screen changes.
+  // Escape: a claim on TopModal's window-capture registry (#7924 m8), ahead
+  // of every door, so a peek always ends before a screen changes. Immediate:
+  // no later window listener hears the key that ended it.
+  function onPeekEscape(e) {
+    if (!pk.id) return false;
+    e.stopImmediatePropagation();
+    endPeek();
+    return true;
+  }
+  // Window CAPTURE: any other key.
   function onKey(e) {
-    if (!pk.id || !e) return;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      endPeek();
-      return;
-    }
+    if (!pk.id || !e || e.key === "Escape") return;
     // Any other key aimed OUTSIDE the fold (Enter on BACK, a pad's synthetic
     // activate) ends the peek first and then does its job.
     const f = foldOf(pk.id), a = doc && doc.activeElement;
@@ -370,6 +372,7 @@ const ScreenLooks = (function () {
   function wirePeekEnds() {
     if (endsWired || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
     endsWired = true;
+    window.TopModal?.claimEscape(onPeekEscape);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("cancel", onCancel, true);
     window.addEventListener("pointerdown", onPointer, true);

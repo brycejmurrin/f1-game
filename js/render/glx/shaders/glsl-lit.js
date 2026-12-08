@@ -1359,6 +1359,8 @@ void main() {
   // reflection-side use below must key off this, not plain wet — otherwise soaked
   // grass still mirrors the lamps and the sky.
   float wetSheen = 0.0;
+  // 1 on rained-on porous ground (#5777 R24): gates the gloss env base below.
+  float porousWet = 0.0;
   // Also classifies the post-process SSR receiver, even when the road is dry.
   int wmid = int(vMat + 0.5);
   float porous = (wmid == 9 || wmid == 6 || wmid == 10 || wmid == 8 || wmid == 11) ? 1.0 : 0.0;
@@ -1469,6 +1471,7 @@ void main() {
     // 0.15 was mirror-flat and turned the road into a canal; real wet asphalt
     // keeps visible texture between the pools. Porous ground stays fully matte.
     wetSheen = wet * (1.0 - porous);
+    porousWet = porous;
     rough = mix(rough, 0.30, wetSheen);
     rough = mix(rough, 0.02, puddle);   // near-mirror inside the pool
     a = rough * rough;
@@ -1931,7 +1934,10 @@ void main() {
   // Roughness > 0.4 = no visible reflection; < 0.15 = mirror-like sky in road.
   // Wetness forces the surface glossy, so this kicks in hard on rainy roads —
   // the sky/horizon mirrors in the tarmac and the sun smears a bright streak.
-  float envBlend = clamp((0.40 - rough) / 0.30, 0.0, 1.0) * specular;
+  // * (1 - porousWet) (#5777 R24): the wet road material (rough 0.14) also covers the
+  // verge columns, which skip the film's 0.30 — without the gate grass mirrored the sky
+  // MORE than the tarmac (0.74 vs 0.55). Porous ground drinks the water: no mirror.
+  float envBlend = clamp((0.40 - rough) / 0.30, 0.0, 1.0) * specular * (1.0 - porousWet);
   envBlend = max(envBlend, max(wetSheen * 0.55, puddle * 0.90));   // PUDDLES: a standing pool is a strong mirror even where SSR is shed (phones) — the analytic sky/probe carries it. Smooth analytic wet mirror: this is the COHERENT reflective base the road shows wherever the screen-space SSR march misses (grazing cockpit views miss a lot). Was 0.15 (a whisper, "SSR owns it") — but SSR is patchy at grazing angles, so the analytic sky mirror carries the wet look and SSR just adds crisp on-screen detail on top.
   if (envBlend > 0.001) {
     // reflect() computed here, not at the top: envBlend is ~0 for the matte
