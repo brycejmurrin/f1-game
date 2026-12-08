@@ -64,7 +64,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { api, DEPLOY, isRateLimit, REPO } from "./github-api.mjs";
+import { api, DEPLOY, isRateLimit, quotaWaiter, REPO } from "./github-api.mjs";
 import { readDeployTip, RED_CONCLUSIONS } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView } from "./lib/tip-gate.mjs";
 import { applyFragments, AUTO_RAISE_METRICS, autoRaiseBlockReason, entry as ratchetEntry, fragmentName, mergeFragment, METRICS } from "../check/ratchets.mjs";
@@ -2551,12 +2551,32 @@ export function namedRequest(request) {
   return { request: wrapped, seen };
 }
 
+/** READS OFF LAND_TOKEN (#9503 rec 2, 2026-12-08 18:36-19:29Z: every build failed with HTTP 403 because LAND_TOKEN,
+ *  Bryce's user PAT, shares its 5,000/h REST quota with every agent session). `readToken` (land.yml's
+ *  TRAIN_READ_TOKEN, the job's own GITHUB_TOKEN with its own per-repo quota) carries every GET; a write (push, PR
+ *  create, labels, comments, ref deletes) keeps `request`'s own token, LAND_TOKEN, so its events still start workflows.
+ *  A GET the read token is refused (403: a scope land.yml does not grant, or its own quota spent; 429) is asked once
+ *  more on LAND_TOKEN, exactly as before this split. No read token (a local run): `request` unchanged. Pure. */
+export function splitRequest(request, readToken) {
+  if (!readToken) return request;
+  return (pathQs, opts = {}) => {
+    if (String(opts?.method || "GET").toUpperCase() !== "GET") return request(pathQs, opts);
+    const r = request(pathQs, { ...opts, token: readToken });
+    return r?.error && (r.status === 403 || r.status === 429) ? request(pathQs, opts) : r;
+  };
+}
+
 /** The --build exit: an error line caused by a rate-limited call (its route in the line) is an idle, exit 0, not a
- *  red: the next scheduled run retries. Any other error, a permission 403 included, stays an error. */
+ *  red: the next scheduled run retries. Any other error, a permission 403 included, stays an error. Before that, a
+ *  quota 403/429 is waited out once (github-api quotaWait: reset within QUOTA_WAIT_CAP_MS, one budget per build). */
 export async function main(argv, opts = {}) {
   if (!argv.includes("--build")) return mainRun(argv, opts);
   const log = opts.log || console.log;
-  const { request, seen } = namedRequest(opts.request || api);
+  const env = opts.env || process.env;
+  const waiter = opts.quotaWait || quotaWaiter({ log: (s) => log(`= merge-train ${s}`) });
+  const base = opts.request || api;
+  const waiting = (pathQs, o = {}) => base(pathQs, { quotaWait: waiter, ...o });
+  const { request, seen } = namedRequest(splitRequest(waiting, env.TRAIN_READ_TOKEN || ""));
   let idle = false;
   const gate = (line) => {
     const s = String(line);

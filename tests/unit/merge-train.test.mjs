@@ -2746,3 +2746,48 @@ test("postExclusions: a left-out car gets one pending gate and one comment per h
   });
   assert.deepEqual(again.filter((m) => m === "POST"), ["POST"], "the status is refreshed; the comment for this head is not posted again");
 });
+
+// --- #9503 rec 2: the build's reads ride TRAIN_READ_TOKEN (the job's GITHUB_TOKEN); writes keep LAND_TOKEN.
+import { main as trainMain, splitRequest } from "../../tools/ci/merge-train.mjs";
+import { quotaWaiter } from "../../tools/ci/github-api.mjs";
+
+test("splitRequest: a GET carries the read token; a write keeps the caller's (LAND_TOKEN) token", () => {
+  const seen = [];
+  const req = splitRequest((p, o = {}) => { seen.push([o.method || "GET", p, o.token]); return { json: {} }; }, "READ");
+  req("pulls?state=open");
+  req("pulls", { method: "POST", body: {} });
+  req("issues/1/labels", { method: "post", body: {} });
+  req("git/refs/heads/train/x", { method: "DELETE" });
+  assert.deepEqual(seen, [["GET", "pulls?state=open", "READ"], ["POST", "pulls", undefined], ["post", "issues/1/labels", undefined], ["DELETE", "git/refs/heads/train/x", undefined]]);
+});
+
+test("splitRequest: a GET the read token is refused (403 scope or quota, 429) is asked once more on LAND_TOKEN", () => {
+  for (const refused of [{ error: "HTTP 403", status: 403, message: "Resource not accessible by integration" }, { error: "HTTP 429", status: 429 }]) {
+    const seen = [];
+    const req = splitRequest((p, o = {}) => { seen.push(o.token); return o.token ? refused : { json: [1] }; }, "READ");
+    assert.deepEqual(req("pulls"), { json: [1] });
+    assert.deepEqual(seen, ["READ", undefined]);
+  }
+  const seen = [];
+  const r = splitRequest((p, o = {}) => { seen.push(o.token); return { error: "HTTP 404", status: 404 }; }, "READ")("pulls/1");
+  assert.equal(r.status, 404);
+  assert.deepEqual(seen, ["READ"], "a 404 is an answer, not a refusal: no second read");
+});
+
+test("splitRequest: no read token (a local run) leaves the client unchanged", () => {
+  const base = () => ({ json: 1 });
+  assert.equal(splitRequest(base, ""), base);
+  assert.equal(splitRequest(base, undefined), base);
+});
+
+test("--build: TRAIN_READ_TOKEN carries the reads and every call gets the build's one quota waiter", async () => {
+  const calls = [];
+  const w = quotaWaiter({ sleep: () => {} });
+  const request = (p, o = {}) => { calls.push({ p, token: o.token, quotaWait: o.quotaWait }); return { error: "HTTP 403", status: 403, message: "API rate limit exceeded" }; };
+  const lines = [];
+  const code = await trainMain(["--build"], { request, quotaWait: w, env: { TRAIN_READ_TOKEN: "READ" }, log: (s) => lines.push(String(s)) });
+  assert.equal(code, 0, "a read limited on both tokens stays #9489's idle");
+  assert.deepEqual(calls.map((c) => c.token), ["READ", undefined], "the read token first, then LAND_TOKEN");
+  assert.ok(calls.every((c) => c.quotaWait === w));
+  assert.equal(lines[0].split(";")[0], "= merge-train idle — rate-limited on GET pulls");
+});
