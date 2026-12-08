@@ -577,6 +577,17 @@ test("gh-body rejects missing bodies and only confirms an ambiguous PATCH after 
   }
 });
 
+test("gh-body refuses an unexpected read shape and verifies the write before reporting success", () => {
+  const args = ["--issue", "7", "--prepend", "remaining: m3"];
+  const lines = [];
+  const log = (line) => lines.push(line);
+  assert.equal(body(args, { get: () => ({ json: { wrapper: { body: BODY } } }),
+    patch: () => assert.fail("malformed body must never be written"), log }), 3);
+  assert.equal(lines.at(-1), "gh-body: missing or malformed body on #7; nothing written");
+  assert.equal(body(args, { get: () => ({ json: { body: BODY } }), patch: () => ({ json: {} }), log }), 3);
+  assert.equal(lines.at(-1), "gh-body: #7 update unverified; saved body differs from the prepared edit. Reconcile the live body before retrying.");
+});
+
 // #9173 F14: an open item appended after the now: item was ticked fails ready-gate's plan row later; warn at once.
 test("gh-body --append warns on an open item while no now: item is open", () => {
   const ticked = "## Plan\n- [x] **now:** done — abc\n- [ ] land: x";

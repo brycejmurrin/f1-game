@@ -111,7 +111,7 @@ test("foreignLapsed reads evaluate()'s rows: a landing cursor lease past its unt
 const C = (id, at, body) => ({ id, created_at: at, body });
 const NOW = Date.parse("2026-12-03T09:00:00Z");
 
-test("needsOrchRow: a standing thread reads acked only when each request has a matching ACK", () => {
+test("needsOrchRow: pending, stale, and acknowledged by exact comment ID or nonce", () => {
   assert.equal(ACK_DEADLINE_MIN, 30);
   const issue = { number: 7854, title: "cross-host coordination", created_at: "2026-12-01T00:00:00Z" };
   const fresh = needsOrchRow(issue, [C(1, "2026-12-03T08:50:00Z", "nonce p1-a: please route #8263")], NOW);
@@ -130,10 +130,24 @@ test("needsOrchRow: a standing thread reads acked only when each request has a m
   const bare = needsOrchRow({ number: 9, title: "x", created_at: "2026-12-03T08:45:00Z", pull_request: {} }, [], NOW);
   assert.deepEqual([bare.state, bare.kind, bare.age], ["pending", "PR", "15m"], "no comment: the item's creation is the request");
   assert.deepEqual(needsOrchLines([later, fresh]), [
-    "NEEDS-ORCH #7854 2h STALE (issue) — cross-host coordination → orchestrator-ack: within 30 min",
-    "NEEDS-ORCH #7854 10m pending (issue) — cross-host coordination",
+    "NEEDS-ORCH #7854 2h STALE (issue) — cross-host coordination [requests 6] → orchestrator-ack: within 30 min",
+    "NEEDS-ORCH #7854 10m pending (issue) — cross-host coordination [requests 1]",
   ]);
   assert.equal(needsOrchLines([needsOrchRow(issue, { error: "HTTP 502" }, NOW)])[0], "NEEDS-ORCH #7854 2d unknown (issue) — cross-host coordination (read error: HTTP 502)");
+});
+
+test("needsOrchRow keeps the oldest unmatched request after duplicate ACKs and unrelated comments", () => {
+  const issue = { number: 9, created_at: "2026-12-03T05:00:00Z" };
+  const a = C(10, "2026-12-03T07:59:00Z", "request-id: A");
+  const b = C(11, "2026-12-03T08:00:00Z", "request-id: B");
+  const ack = C(12, b.created_at, "orchestrator-ack: A");
+  const noise = C(14, "2026-12-03T08:59:00Z", "Thanks for the status update");
+  const rows = [noise, C(13, b.created_at, "orchestrator-ack: 10"), ack, a, b];
+  const result = needsOrchRow(issue, rows, NOW);
+  assert.equal(result.state, "STALE");
+  assert.deepEqual(result.pending, [{ id: "11", nonce: "B", at: b.created_at }]);
+  assert.equal(needsOrchRow(issue, [...rows, C(15, b.created_at, "orchestrator-ack: 11")], NOW).state, "acked");
+  assert.equal(needsOrchRow(issue, [C(9, b.created_at, "orchestrator-ack: B"), b], NOW).state, "STALE");
 });
 
 test("measureNeedsOrch lists labelled items with GETs only and brief prints them before the tally", () => {
@@ -143,7 +157,7 @@ test("measureNeedsOrch lists labelled items with GETs only and brief prints them
     comments: (n, count) => { calls.push(`c${n}/${count}`); return { json: [C(1, "2026-12-03T08:00:00Z", "ask"), C(2, "2026-12-03T08:19:00Z", "orchestrator-ack: 1")] }; },
   };
   const m = measureNeedsOrch(snap, NOW);
-  assert.deepEqual(calls, ["issues?labels=needs-orchestrator&state=open&per_page=100", "c7854/100"]);
+  assert.deepEqual(calls, ["issues?labels=needs-orchestrator&state=open&per_page=100", "c7854/2"]);
   assert.equal(m.rows[0].state, "acked");
   const out = brief({ rows: [] }, { needsOrch: m, now: NOW }).split("\n");
   assert.deepEqual(out, ["NEEDS-ORCH #7854 1h acked (issue) — t", "= pr-board: 0 open"]);
@@ -155,11 +169,11 @@ test("measureNeedsOrch keeps requests on earlier pages and degrades on an unread
   const request = C(1, "2026-12-02T02:53:00Z", "nonce: pending-on-page-one");
   const pages = {
     100: { json: [request, ...Array.from({ length: 99 }, (_, i) => C(i + 2, "2026-12-02T03:00:00Z", "orchestrator: FYI"))] },
-    200: { json: [C(101, "2026-12-03T08:50:00Z", "orchestrator-ack: another-request")] },
+    101: { json: [C(101, "2026-12-03T08:50:00Z", "orchestrator-ack: another-request")] },
   };
   const snap = { get: () => ({ json: [issue] }), comments: (_, count) => pages[count] };
   assert.equal(measureNeedsOrch(snap, NOW).rows[0].at, request.created_at);
-  pages[200] = { error: "HTTP 503" };
+  pages[101] = { error: "HTTP 503" };
   assert.equal(measureNeedsOrch(snap, NOW).rows[0].readError, "comments page 2: HTTP 503");
 });
 

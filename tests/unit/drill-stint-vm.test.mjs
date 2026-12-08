@@ -5,6 +5,7 @@
  *   - the FUEL-ONLY branch (DrillFork.freeze {wear}) gets faster lap on lap and the WEAR-ONLY branch
  *     (DrillFork.freeze {fuel}) slower, on every compound;
  *   - additivity: the two single-curve slopes add up to the REAL branch's slope within ADD_TOL;
+ *   - RETRY re-runs round 1's curve table (real, fuel only, wear only) byte-identical (DrillFork determinism);
  *   - every round's net direction matches tests/data/learn-drill-refs.json "stint", and its crossing is measured;
  *   - predictions through the real card earn a medal in learnMedals.v1 under "stint|classic";
  *   - no freeze outlives its branch (DrillFork's restore thaws every car), and end() restores the player's settings.
@@ -108,6 +109,22 @@ test("predict and reveal three measured rounds through the card, including the m
   const saved = d.G.store.get("learnMedals.v1", {})["stint|classic"];
   assert.ok(saved && saved.medal === "gold" && saved.best === 3, "learnMedals.v1 row: " + JSON.stringify(saved));
   assert.equal(anyFrozen(), false, "no freeze outlives its branch");
+});
+
+test("RETRY re-runs round 1's three curves (real, fuel only, wear only) byte-identical", () => {
+  assert.ok(d.retry(), "RETRY from the result card");
+  assert.equal(d.V.state().phase, "decide");
+  const form = children(panel()).find((el) => el.tagName === "FORM");
+  named(form, "No crossing").click();
+  form.dispatchEvent(inputEvent({ type: "keydown", key: "Enter", target: named(form, "No crossing") }));
+  const st = d.V.drain();
+  assert.equal(st.phase, "result");
+  const again = st.results[st.round], first = res.rounds[0];
+  assert.equal(again.id, first.id, "RETRY starts again at round 1");
+  assert.deepEqual(JSON.parse(JSON.stringify(again.laps)), JSON.parse(JSON.stringify(first.laps)),
+    "the fuel-only vs tyre curve table re-runs byte-identical");
+  assert.deepEqual([again.real, again.fuel, again.wear], [first.real, first.fuel, first.wear]);
+  assert.equal(anyFrozen(), false, "no freeze outlives the re-run");
 });
 
 test("measure the first crossing after a fuel lead and grade relative error and lap error", () => {

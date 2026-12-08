@@ -1,1 +1,0 @@
-Improved: COTA trackside looks more like the real place. The Turn 1 and Turn 12 run-offs are now painted asphalt in red, white and blue bands instead of red dirt. The inside of Turns 6, 13, 14 and 15 has turf verges, and the exit of Turn 11 has a gravel strip, as at the 2024 race.

@@ -1,1 +1,0 @@
-Fixed: On a landscape phone the Photo Studio LOOK pad and altitude buttons no longer sit under the studio panel when its width is customised, the flyby editor now frames the track card beside its panel instead of under it, and the camera tuner chip strip fades at its right edge so a cut-off chip reads as scrollable (#7727).

@@ -1,1 +1,0 @@
-Fixed: Loading a settings file on a full store now says when your preferences were saved and need a reload. A leaderboard or progress write that fails no longer hides them. A CAREER FILE save drops an oversized extra and names it, so the file can still be loaded. The save registry no longer treats built-in names such as `constructor` as save keys (#7748).

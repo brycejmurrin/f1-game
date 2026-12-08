@@ -644,6 +644,7 @@ const TRACK_VM = [
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js",
   "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
+  "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
   "js/track/scenery/water.js", // SceneryWater: the water block build-props reads at call time (#9285 m2)
   "js/track/scenery/build-props.js",
   // The garages ARE the setup screen's bay (GarageScene.buildStatic), placed by
@@ -1476,13 +1477,14 @@ const LAZY_CAREER_UI = [
 ];
 const LAZY_CAREER_UI_EDGES = [["js/career/career-planning-ui.js", "js/career/career-ui.js"]];
 
-// Career-only bodies (15.6 KB stripped): AI winter development, era regulations, the experience ledger. No boot
+// Career-only bodies: AI winter development, era regulations, the experience ledger, the round brief. No boot
 // stub (a stub would defeat the consumers' typeof guards): ensureCareerBody() loads them at idle, at the career
 // door, at career race entry and the career garage door, then re-runs Career.applyRegs().
 const LAZY_CAREER = [
   "js/career/regulations.js",
   "js/career/ai-dev.js",
   "js/career/experience.js",
+  "js/career/career-objectives.js", // CareerObjectives: the round brief (#9277 m2); Career.create()s it at call time
 ];
 const LAZY_CAREER_EDGES = [];
 
@@ -1611,6 +1613,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js", // TrackDetail: crowd figures, dense trees, kerb profile, far terrain for the detail tiers above ULTRA
   "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
+  "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
   "js/track/scenery/water.js", // SceneryWater: the water block build-props reads at call time (#9285 m2)
   "js/track/scenery/build-props.js",
   "js/camera/flyby-shots-data.js", // FlybyShotsData: the shipped DEFAULT shot table. Eval-time input of flyby-seq, so it stays before it

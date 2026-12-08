@@ -1,1 +1,0 @@
-New: APEX graphics darkens light shafts with the scene fog and lets them read the far sun-shadow cascades. Graphics details lists it as "Volume fog shafts"; it is off below APEX and on every phone (#7919).

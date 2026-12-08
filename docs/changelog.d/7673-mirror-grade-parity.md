@@ -1,1 +1,0 @@
-Fixed: On the WebGL2 fallback renderer the rear-view mirror and the broadcast picture-in-picture now take the same IMAGE & COLOUR grade as the frame around them (lift, gamma, gain and the tone zones), and the low-power sun flare streak no longer spreads wider when the bloom is shed (#7673).

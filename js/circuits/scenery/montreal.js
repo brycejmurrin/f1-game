@@ -16,6 +16,8 @@
         cross, norm, MAT, COL, frameAt, floodMast } = api;
 
       // ── strut(): thin cylinder between two world points (geodesic lattice) ────
+      // Stays local (#9286 m2): a cylinder from `a` with its own up-basis, seg and target —
+      // not landmarkKit.wheelStrut, which is a midpoint box on the wheel's radial axis.
       const strut = (a, c, rad, col, seg, target) => {
         const d = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
         const L = Math.hypot(d[0], d[1], d[2]) || 1e-6;

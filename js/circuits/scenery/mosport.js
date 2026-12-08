@@ -532,18 +532,22 @@
       // Placed off the lap by anchor() so they follow the circuit's own frame,
       // and seated on terrainYAt so they rise out of the ground rather than
       // float on it.
-      const farHill = (frac, side, dist, w, h, dy) => {
-        const a = anchor(K(frac), side, dist).c;
-        const y = terrainYAt(a[0], a[2]);   // raw on purpose / a probe, not a foot (#7874)
-        // snowline ABOVE the summit: the default is 0.62, which put snow and
-        // rock on the top 38% of hills this size — Oak Ridges moraine, mixed Ontario bush
-        // carries neither.
-        mountain(a[0], a[2], (y === null ? a[1] : y) + dy, w, h,
-          { rough: 0.20, snowline: 2, forest: [0.16, 0.30, 0.18],
-            // rock covers every zone above 34% of height on a 50-77 m hill: the default
-            // grey-brown read as a flat tan slab, so tint it wooded.
-            rock: [0.19, 0.31, 0.19] });
-      };
+      // snowline ABOVE the summit (the kit keeps 2): the default is 0.62, which put snow and
+      // rock on the top 38% of hills this size — Oak Ridges moraine, mixed Ontario bush
+      // carries neither.
+      const farHill = CircuitKit.farHill({
+        anchor, K, mountain,
+        rough: 0.20,
+        forest: [0.16, 0.30, 0.18],
+        // rock covers every zone above 34% of height on a 50-77 m hill: the default
+        // grey-brown read as a flat tan slab, so tint it wooded.
+        rock: [0.19, 0.31, 0.19],
+        // Raw on purpose / a probe, not a foot (#7874): far hills sit off the ribbon on the anchor height.
+        ground: (a) => {
+          const y = terrainYAt(a[0], a[2]);
+          return y === null ? a[1] : y;
+        },
+      });
       farHill(0.1, 1, 1178, 1967, 68, -32);
       farHill(0.3, -1, 1302, 1640, 58, -30);
       farHill(0.55, 1, 1426, 2132, 77, -35);

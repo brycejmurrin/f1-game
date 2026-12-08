@@ -1,1 +1,0 @@
-Improved: Installing or updating the app now downloads circuit scenery for the default circuit, Monza, and the last three you raced, about 2 MB less per update. Another circuit's scenery downloads the first time you pick it; offline, a circuit you have never raced builds without its bespoke scenery (#7918).

@@ -97,6 +97,17 @@ test("inbox retains deployed reference formats without inventing issue numbers",
   ]);
 });
 
+test("inbox summary keeps exact ACK routing and the same cursor without returning text", async () => {
+  const rows = [comment(1, message()), comment(2, message({ kind: "ACK", text: "ACK-ID: 1\nPrivate detail." }))];
+  const deps = { origin, commentsRead: commentsRead(rows) };
+  const summary = await readHarnessInbox({ view: "summary" }, deps);
+  const full = await readHarnessInbox({}, deps);
+  assert.equal(summary.lastCommentId, full.lastCommentId);
+  assert.deepEqual(summary.items, full.items.map(({ message, ...row }) => row));
+  assert.equal(summary.items[1].replyToCommentId, 1);
+  assert.equal(full.items[1].message, "ACK-ID: 1\nPrivate detail.");
+});
+
 test("inbox enforces checkout, cursor, and provider bounds", async () => {
   const deps = { origin, commentsRead: async () => assert.fail("GitHub should not be read") };
   assert.deepEqual(await readHarnessInbox({ dryRun: true }, deps),
