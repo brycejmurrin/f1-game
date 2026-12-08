@@ -53,12 +53,18 @@ export function guardOwnerOnly(pyText) {
 /** Cursor cloud agent id (`CURSOR_CONVERSATION_ID` on this host): `bc-` plus a UUID. */
 const CURSOR_CLOUD_ID = /^bc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** The comparable form of a session id or owner token: `cse_X` (the id a session reads of itself) and `session_X`
+ *  (list_sessions' id) are one session, so `cse_` becomes `session_`; a host prefix (`cloud:`) is kept (#9259 R8). Pure. */
+export function ownerKey(id) {
+  return String(id ?? "").trim().replace(/^([a-z]+:)?cse_/i, "$1session_");
+}
+
 /** This session as the steward owner string (`cloud:session_…` or `cursor:bc-…`), or null off a cloud session.
  *  Claude cloud sets `CLAUDE_CODE_REMOTE_SESSION_ID`. Cursor cloud does not: it sets `CURSOR_AGENT` and
  *  `CURSOR_CONVERSATION_ID` to the agent id. A desktop Cursor process can set `CURSOR_AGENT` without that id. */
 export function sessionOwner(env = process.env) {
   const id = env.CLAUDE_CODE_REMOTE_SESSION_ID || "";
-  if (id) return `cloud:${id.replace(/^cse_/, "session_")}`;
+  if (id) return ownerKey(`cloud:${id}`);
   const cursor = String(env.CURSOR_CONVERSATION_ID || "");
   const agent = String(env.CURSOR_AGENT || "");
   if (agent && agent !== "0" && agent !== "false" && CURSOR_CLOUD_ID.test(cursor)) return `cursor:${cursor}`;
