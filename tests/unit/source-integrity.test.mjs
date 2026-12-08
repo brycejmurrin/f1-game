@@ -376,7 +376,7 @@ test("Circuit filters are not nested in a listbox and circuits expose button sta
   const menus = fs.readFileSync(path.join(ROOT, "js/ui/select-screen.js"), "utf8");
   assert.match(html, /id="sel-tracks"[^>]*role="group"/);
   assert.doesNotMatch(html, /id="sel-tracks"[^>]*role="listbox"/);
-  assert.match(menus, /row\.setAttribute\("aria-pressed"/);
+  assert.match(menus, /Dom\.paintPressed\(row, /);
   assert.doesNotMatch(menus, /row\.setAttribute\("role", "option"\)/);
 });
 

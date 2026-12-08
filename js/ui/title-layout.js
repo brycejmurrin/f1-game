@@ -582,9 +582,9 @@ const TitleLayout = (function () {
     const direction = (label, prop, sign) => btn("tl-" + label.toLowerCase(), label, label, () => nudge(prop, ed.coarse ? sign * 5 : sign));
     const steps = btn("tl-step", "Fine", "Coarse adjustment", () => {
       ed.coarse = !ed.coarse; steps.textContent = ed.coarse ? "Coarse" : "Fine";
-      steps.setAttribute("aria-pressed", String(ed.coarse));
+      Dom.paintPressed(steps, ed.coarse);
     });
-    steps.setAttribute("aria-pressed", "false");
+    Dom.paintPressed(steps, false);
     const moves = [direction("Left", "x", -1), direction("Right", "x", 1), direction("Up", "y", -1), direction("Down", "y", 1)];
     const panel = mk("div", "tl-adjustments");
     const readout = mk("output", "tl-values");
