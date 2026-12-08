@@ -138,11 +138,11 @@ test("tick: off hides the box; on, it fills rows and never writes a car", () => 
   G.vTop = () => 1;
   for (let i = 0; i < 60; i++) R.tick(G, p);
   assert.equal(rows[1].children[2].textContent, "-12.6");
-  G.hudProfile = "broadcast";
+  G.hudPrefs = { ...G.hudPrefs, hudProfile: "broadcast" };
   R.tick(G, p);
   assert.equal(rows[1].children[2].textContent, "-12.60");
   assert.match(rows[1].attrs["aria-label"], /12\.60 seconds ahead/);
-  G.hudProfile = "standard";
+  G.hudPrefs = { ...G.hudPrefs, hudProfile: "standard" };
   R.tick(G, p);
   assert.equal(rows[1].children[2].textContent, "-12.6");
   // 9.949 and 9.951 both round to 995 hundredths; precision only drops at 9.995.

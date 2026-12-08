@@ -138,7 +138,7 @@ const HudRelative = (function () {
         const raw = !gc ? fb : r.rel > 0 ? gc.gapOr(car, player, fb, r.laps) : gc.gapOr(player, car, fb, -r.laps);
         if (smWho[i] !== car || !Number.isFinite(sm[i])) { smWho[i] = car; sm[i] = raw; }
         else sm[i] += (raw - sm[i]) * EMA;
-        const gap = fmtGap(sm[i], r.rel > 0, G.hudProfile);
+        const gap = fmtGap(sm[i], r.rel > 0, G.hudPrefs?.hudProfile);
         if (c.gap !== gap) { c.gap = gap; dom.gap.textContent = gap; dirty = true; }
       }
       if (c.rank !== (car.rank || 0)) { c.rank = car.rank || 0; c.pos = c.rank ? "P" + c.rank : "-"; dom.pos.textContent = c.pos; dirty = true; }

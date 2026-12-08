@@ -244,17 +244,9 @@ let unlimitedBudget = store.get("unlimitedBudget", true); // removes credit cap 
 // not what a first-time phone player should be handed a tilt control for.
 const STEER_MODES = ["tilt", "buttons", "touch"];
 let steerMode = store.get("steerMode", "buttons"); if (!STEER_MODES.includes(steerMode)) steerMode = "buttons";   // a foreign stored value would leave Input in tilt with no motion permission
-const HUD_PROFILES = ["minimal", "standard", "broadcast"];
-const HUD_MET_LAYOUTS = ["auto", "full", "timing", "driver", "compact"];
-const HUD_VIS_MODES = ["auto", "on", "off"];
-// One coercion for each HUD choice: the boot read, the G façade setter and the chip all go through
-// storedChoice/commitHud (#7147 row 4). An unknown value is the shipped default (LAYOUT: "full", not AUTO; settings-export def).
-const HUD_CHOICE = { hudProfile: [HUD_PROFILES, "standard"], hudMetricsLayout: [HUD_MET_LAYOUTS, "full"],
-  hudMapVis: [HUD_VIS_MODES, "on"], hudGapsVis: [HUD_VIS_MODES, "on"] };
-const hudChoice = (key, v) => (HUD_CHOICE[key][0].indexOf(v) < 0 ? HUD_CHOICE[key][1] : v);
-const storedChoice = (key) => hudChoice(key, store.get(key, HUD_CHOICE[key][1]));
-let hudProfile = storedChoice("hudProfile");
-let hudMetricsLayout = storedChoice("hudMetricsLayout");
+// The four HUD choices (profile, LAYOUT, MAP, GAPS) are owned by js/ui/hud.js (GameHud.createPrefs, #9198 row 4): one
+// coercion for boot, G.hudPrefs, chip and settings import. A write repaints the fold and the HUD, whoever wrote it.
+const hudPrefs = GameHud.createPrefs(store, () => { paintHudDetailsSummary(); syncMetricsOverlayCompact(); updateHud(true); });
 // AUTO is always the full set: fitHud scales / stacks / drops gaps instead of
 // hiding a cluster. A FORCED name strips the half of the metrics the other
 // half is named for (css/hud.css) — TIMING keeps sectors+gaps, DRIVER keeps
@@ -262,20 +254,12 @@ let hudMetricsLayout = storedChoice("hudMetricsLayout");
 // The help line under the LAYOUT chips names what AUTO resolved to.
 function hudLayoutNote() {
   const base = "AUTO is the full set, scaled to fit. TIMING keeps sectors and gaps, DRIVER the car-state chips, COMPACT neither.";
-  if (hudMetricsLayout !== "auto") return base;
+  if (hudPrefs.hudMetricsLayout !== "auto") return base;
   const m = document.body.className.match(/hud-met-([a-z]+)/);
   return base + (m ? " Here AUTO is " + m[1].toUpperCase() + "." : "");
 }
-let hudMapVis = storedChoice("hudMapVis");
-let hudGapsVis = storedChoice("hudGapsVis");
-// Write one HUD choice (coerced; `set` stores it) and repaint the fold and the HUD, whoever wrote it (chip, G., settings import).
-function commitHud(key, v, set) {
-  set(hudChoice(key, v));
-  paintHudDetailsSummary();
-  syncMetricsOverlayCompact();
-  updateHud(true);
-}
 function paintHudDetailsSummary() {
+  const { hudProfile, hudMetricsLayout, hudMapVis, hudGapsVis } = hudPrefs;
   // One refresh for the whole HUD fold: the closed summary (a READOUT, so it
   // keeps its gold/red words) and the setting rows inside it (js/ui/setting-row.js).
   const on = !document.body.classList.contains("hud-hidden");
@@ -302,7 +286,7 @@ function paintHudDetailsSummary() {
 function syncMetricsOverlayCompact() {
   const metrics = document.getElementById("game-metrics");
   if (!metrics) return;
-  const compact = hudProfile === "minimal" || hudMetricsLayout === "compact";
+  const compact = hudPrefs.hudProfile === "minimal" || hudPrefs.hudMetricsLayout === "compact";
   if (compact) metrics.dataset.compact = "1";
   else delete metrics.dataset.compact;
 }
@@ -983,7 +967,7 @@ let playerErs = { deploy: 0.5, regen: 0.5 };   // 0..1 ERS axes (see drainFor/ot
 const NEUTRAL_MODS = Object.freeze({ speed: 1, accel: 1, cornering: 1, braking: 1 });
 let lastFrame = 0, raceMessageHistory = null, /** @type {ReturnType<typeof ControllerProfileControls.create> | null} */ controllerProfileUi = null, /** @type {ReturnType<typeof RaceMixControls.create> | null} */ raceMixUi = null, /** @type {ReturnType<typeof SetupTrialSession.create> | null} */ setupTrialSession = null;
 const banner = AnnounceBanner.create({
-  els: () => els, player: () => player, state: () => state, hudProfile: () => hudProfile,
+  els: () => els, player: () => player, state: () => state, hudProfile: () => hudPrefs.hudProfile,
   camMode: () => camMode, camModes: () => CAM_MODES, radioVoice: () => radioVoice,
   history: () => raceMessageHistory,
 });
@@ -3202,14 +3186,7 @@ const G = {
   get camFov() { return camFov; }, set camFov(v) { camFov = v; },
   get camMode() { return camMode; }, set camMode(v) { camMode = v; },
   get camCutT() { return camCutT; }, set camCutT(v) { camCutT = v; },   // for js/camera/mode-switch.js
-  get hudProfile() { return hudProfile; },
-  set hudProfile(v) { commitHud("hudProfile", v, (x) => store.set("hudProfile", hudProfile = x)); },
-  get hudMetricsLayout() { return hudMetricsLayout; },
-  set hudMetricsLayout(v) { commitHud("hudMetricsLayout", v, (x) => store.set("hudMetricsLayout", hudMetricsLayout = x)); },
-  get hudMapVis() { return hudMapVis; },
-  set hudMapVis(v) { commitHud("hudMapVis", v, (x) => store.set("hudMapVis", hudMapVis = x)); },
-  get hudGapsVis() { return hudGapsVis; },
-  set hudGapsVis(v) { commitHud("hudGapsVis", v, (x) => store.set("hudGapsVis", hudGapsVis = x)); },
+  hudPrefs,   // the four HUD choices (js/ui/hud.js createPrefs); a write coerces, stores and repaints
   get camRoll() { return feel.camRoll; }, set camRoll(v) { feel.camRoll = v; },
   get camTgt() { return camTgt; }, set camTgt(v) { camTgt = v; },
   get dbgCam() { return dbgCam; }, set dbgCam(v) { dbgCam = v; },
@@ -8920,7 +8897,7 @@ const settingsNav = SettingsNav.create(store, () => { if (soundOn) GameAudio.uiS
 EditorWorkspace.init();
 SettingsSearch.registerRaceSettings(settingsNav, raceSettings);
 const revealHudRequirement = (target) => SettingsSearch.reveal(target === "rs-tyres-sel" ? $("rs-tyres-sel") : target === "pm-hudprofile-sel" ? $("pm-hudprofile-sel") : null);
-HudElements.configure({ context: () => ({ state, hasPlayer: !!player, profile: hudProfile,
+HudElements.configure({ context: () => ({ state, hasPlayer: !!player, profile: hudPrefs.hudProfile,
   timeTrial: isTimeTrial(), practice: isPractice(), session, tyreWear: !!(tyres && tyres.on()), carCount: cars.length }),
   navigate: (page, target) => { if (page === "race-settings") { const row = SettingsSearch.find("tyre wear").find((r) => r.id === "tyre-wear"), opener = document.activeElement;
       settingsNav.invalidate();
@@ -8954,7 +8931,7 @@ uiExperience = UiExperience.create(G, { setupCam, curtain, coach, openPhoto: ope
   openSettingsPage: (page, fold) => { openSettings(); settingsNav.showDirect(page, true); const f = fold && $(fold); if (f) { if (f.tagName === "DETAILS") f.open = true; else if (f.parentElement.tagName === "DETAILS") f.parentElement.open = true; f.scrollIntoView({ block: "start" }); f.focus(); } },
 });
 AppearanceStudio.attach({ previewScene: (s) => uiExperience.previewScene(s), openPhoto: (trigger) => openExperiencePhoto(state === "menu" ? "home" : "race", trigger), openDisplay: () => settingsNav.show("display", true),
-  applyVisuals: (v) => { uiScale.applyUiScale(); uiScale.applyHudScale(); uiScale.applyBtnScale(); uiScale.applyBtnOpacity(); uiScale.applyPanelOpacity(); G.hudProfile = v.hudProfile; G.hudMetricsLayout = v.hudMetricsLayout; G.hudMapVis = v.hudMapVis; G.hudGapsVis = v.hudGapsVis; if (v.hudMirror) mirrorPass.setMode(v.hudMirror); paintHudDetailsSummary(); syncMetricsOverlayCompact(); },
+  applyVisuals: (v) => { uiScale.applyUiScale(); uiScale.applyHudScale(); uiScale.applyBtnScale(); uiScale.applyBtnOpacity(); uiScale.applyPanelOpacity(); for (const k of ["hudProfile", "hudMetricsLayout", "hudMapVis", "hudGapsVis"]) hudPrefs[k] = v[k]; if (v.hudMirror) mirrorPass.setMode(v.hudMirror); paintHudDetailsSummary(); syncMetricsOverlayCompact(); },
 });
 function syncSettingsAvailability() {
   const inRace = state === "race"; try { if (inRace) document.body.dataset.race = "1"; else delete document.body.dataset.race; } catch (_) { /* RendererPicker's reload buttons arm a two-tap confirm while this is set */ }
@@ -9539,9 +9516,9 @@ SettingRow.wire("pm-gears", { values: SettingRow.labels(["auto", "manual"]), rea
 } });
 // HUD fold setting rows. Each write repaints the whole fold through
 // paintHudDetailsSummary, so the summary and the chips can never disagree.
-// The chips write through the G façade setter: one path (commitHud) for chip, agent and settings import.
+// The chips write through the hudPrefs owner: one path for chip, agent (G.hudPrefs) and settings import.
 for (const [id, key] of [["pm-hudprofile", "hudProfile"], ["pm-hudmetrics", "hudMetricsLayout"], ["pm-hudmap", "hudMapVis"], ["pm-hudgaps", "hudGapsVis"]]) {
-  SettingRow.wire(id, { values: SettingRow.labels(HUD_CHOICE[key][0]), read: () => G[key], write: (v) => { G[key] = v; } });
+  SettingRow.wire(id, { values: SettingRow.labels(hudPrefs.choices(key)), read: () => hudPrefs[key], write: (v) => { hudPrefs[key] = v; } });
 }
 SettingRow.wire("pm-hudmirror", { values: SettingRow.labels(MirrorPass.MODES), read: () => mirrorPass.mode(), write: (v) => {
   if (MirrorPass.MODES.indexOf(v) < 0) return;

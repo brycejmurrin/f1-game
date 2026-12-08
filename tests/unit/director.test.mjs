@@ -82,7 +82,7 @@ test("post-finish TV uses the director's car and releases the spectator display 
     CamModes: camModesStub([{ id: "helmet" }, { id: "tv" }]) }, load => { loadReplay = load; });
   const player = { code: "AAA", rank: 1, lap: 3, speed: 1, prog: 2001 };
   const rival = { code: "BBB", name: "Driver B", rank: 2, lap: 2, speed: 50, prog: 1950 };
-  const G = { state: "race", session: "race", hudProfile: "minimal", lapsTarget: 2,
+  const G = { state: "race", session: "race", hudPrefs: { hudProfile: "minimal" }, lapsTarget: 2,
     track: { total: 1000 }, player, cars: [player, rival], camMode: 0,
     dashKph: speed => speed * 3.6, setCamMode(i) { G.camMode = i; },
     camVantage: () => ({ eye: [0, 5, 1], tgt: [0, 0, 0] }) };
@@ -102,7 +102,7 @@ test("post-finish TV uses the director's car and releases the spectator display 
   assert.equal(viewer.children[1].textContent, "P2  ·  Driver B");
   assert.equal(viewer.children[2].textContent, "180 KPH");
   assert.equal(tower.querySelector(".bc-gap").textContent, "FIN");
-  assert.equal(G.hudProfile, "minimal");
+  assert.equal(G.hudPrefs.hudProfile, "minimal");
   G.state = "results";
   director.tick(0.25);
   assert.equal(document.querySelector("#bc-viewer"), null);

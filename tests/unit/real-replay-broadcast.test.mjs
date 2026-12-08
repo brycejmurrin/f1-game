@@ -33,7 +33,7 @@ test("WATCH rebuilds TV cards on a paused seek without treating the jump as a pa
   for (const file of ["js/overlay/feed.js", "js/race/tv-graphics.js"]) {
     vm.runInContext(fs.readFileSync(absSrc(file), "utf8"), ctx, { filename: absSrc(file) });
   }
-  G.hudProfile = "minimal";
+  G.hudPrefs = { ...G.hudPrefs, hudProfile: "minimal" };
   options.traces.cars[1] = line(50, 45, 0, 0, 30);
   options.traces.cars[2] = line(0, 55, 0, 0, 30);
   options.script.fastest = { t: 2, num: 2 };
