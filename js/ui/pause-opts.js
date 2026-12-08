@@ -383,7 +383,7 @@ const PauseOpts = (function () {
   // four full set-rows were +28 shellNodes and pushed the tree past the 40-line
   // absorb. TITLE LAYOUT already mounts this way; wire the built row element.
   function wireRows() {
-    if (typeof SettingRow === "undefined" || !SettingRow.build) return;
+    if (typeof SettingRow === "undefined" || !SettingRow.fromSchema) return;
     const body = hasDoc ? document.getElementById("pm-pausemenu-body") : null;
     if (!body) return;
     if (body.dataset.pauseRowsMounted) {
@@ -399,16 +399,19 @@ const PauseOpts = (function () {
     help.id = "pm-pausemenu-help";
     help.textContent = "LAYOUT: GRID pairs RESTART and SETTINGS, LIST gives every button its own row, COMPACT fits three to a row, WIDE runs them along the bottom of the screen, SIDEBAR makes a full-height strip on the SIDE edge. SIDE: LEFT or RIGHT keeps half the race in view. BACKGROUND: how much the race darkens behind the card. CONFIRM QUIT: ON asks for a second tap before QUIT TO MENU or RESTART RACE.";
     body.appendChild(help);
+    // Options from the SPEC oneOf (#7923 m19); LAYOUTS… stay the store's
+    // validators, held equal to it by setting-row-from-schema.test.mjs.
+    /** @type {Array<[string, string, string, () => string, (v: string) => void]>} */
     const rows = [
-      ["pm-pauselayout", "LAYOUT", LAYOUTS, layoutMode, setLayout],
-      ["pm-pauseside", "SIDE", SIDES, sideMode, setSide],
-      ["pm-pausedim", "BACKGROUND", DIMS, dimMode, setDim],
-      ["pm-pauseconfirm", "CONFIRM QUIT", CONFIRMS, confirmMode, setConfirm],
+      [KEY_LAYOUT, "pm-pauselayout", "LAYOUT", layoutMode, setLayout],
+      [KEY_SIDE, "pm-pauseside", "SIDE", sideMode, setSide],
+      [KEY_DIM, "pm-pausedim", "BACKGROUND", dimMode, setDim],
+      [KEY_CONFIRM, "pm-pauseconfirm", "CONFIRM QUIT", confirmMode, setConfirm],
     ];
-    for (const [id, label, values, read, write] of rows) {
-      const r = SettingRow.build(id, label, values);
+    for (const [key, id, label, read, write] of rows) {
+      const r = SettingRow.fromSchema(key, id, label);
       if (r.sel) r.sel.setAttribute("aria-describedby", "pm-pausemenu-help");
-      SettingRow.wire(r.row, { values, read, write: (v) => write(v) });
+      SettingRow.wire(r.row, { values: r.values, read, write: (v) => write(v) });
       body.appendChild(r.row);
     }
   }
