@@ -529,6 +529,22 @@ test("a full-lap width zone overlaps every span: SPAN WIDTH reads it, and a span
   b.D.close();
 });
 
+test("REVERSE keeps the picked point and span on the same road (#9517 m1)", () => {
+  const b = bootHooked();
+  b.D.init(b.G, { custom: b.C, root: b.root });
+  b.D.open({ design: b.C.sanitize(design({ baseHW: 8 })), shared: true });
+  const pts0 = plain(b.D.state().design.pts), n = pts0.length;
+  b.hooks.onPick(5, {});
+  assert.equal(b.D.reverse(), true);
+  assert.equal(b.D.state().sel, n - 5, "point 5 is now at n − 5");
+  assert.deepEqual(plain(b.D.state().design.pts)[n - 5], pts0[5], "…and it is the same coordinates");
+  b.D.undo(); b.hooks.onPick(5, {}); b.hooks.onPick(9, { shiftKey: true });
+  assert.deepEqual([b.D.state().sel, b.D.state().span], [5, 9]);
+  assert.equal(b.D.reverse(), true);
+  assert.deepEqual([b.D.state().sel, b.D.state().span], [n - 9, n - 5], "the span still runs forward over the same points");
+  b.D.close();
+});
+
 test("a span inside a longer width zone trims that zone to the road either side of the span", () => {
   const b = bootHooked();
   b.D.init(b.G, { custom: b.C, root: b.root });
