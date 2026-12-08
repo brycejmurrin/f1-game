@@ -11,6 +11,7 @@ import Ajv from "ajv";
 import { ROOT, MCP, rpc, callCli, mkOutsideTemp } from "../helpers/apex-tools-mcp.mjs";
 import { controlGrok } from "../../tools/mcp/apex-grok-control.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
 import { providers, readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
 import { readHarnessIssue } from "../../tools/mcp/apex-harness-issue.mjs";
 import { readCodexSession } from "../../tools/mcp/apex-harness-codex.mjs";
@@ -494,6 +495,10 @@ if (command === "auth login --claudeai") {
   fs.writeFileSync("signed-in", "yes");
   process.exit(0);
 }
+if (process.argv.includes("--teleport")) {
+  console.log(JSON.stringify({ cwd: process.cwd(), term: process.env.TERM }));
+  process.exit(0);
+}
 if (command !== "auth status --json") process.exit(3);
 const loggedIn = fs.existsSync("signed-in");
 console.log(JSON.stringify({ loggedIn, authMethod: "claude.ai", email: "operator@example.test" }));
@@ -522,6 +527,20 @@ console.log(JSON.stringify({ loggedIn, authMethod: "claude.ai", email: "operator
   assert.equal(firstLogin.status, 0, firstLogin.stderr);
   assert.equal(fs.statSync(profile).mode & 0o777, 0o700);
   assert.equal(fs.readFileSync(path.join(profile, "signed-in"), "utf8"), "yes");
+  const checkout = path.join(root, "checkout");
+  fs.mkdirSync(checkout);
+  const git = initRepo(checkout);
+  git("remote", "add", "origin", "https://github.com/another/repo.git");
+  // nodeRun's first argument is the first node argv entry, so "--import" leads; its cwd/timeout/maxBuffer
+  // defaults are reset to spawnSync's so the replay runs exactly as a bare spawnSync would.
+  const replay = () => nodeRun("--import", [tty, command, "sessions", "work", "--checkout", checkout], {},
+    { env: { ...env, TERM: "xterm-256color" }, cwd: undefined, timeout: undefined, maxBuffer: undefined });
+  assert.match(replay().stderr, /same GitHub origin/);
+  const origin = execFileSync("git", ["config", "--local", "--get", "remote.origin.url"], { cwd: ROOT, encoding: "utf8" }).trim();
+  git("remote", "set-url", "origin", origin);
+  const selectedCheckout = replay();
+  assert.equal(selectedCheckout.status, 0, selectedCheckout.stderr);
+  assert.deepEqual(JSON.parse(selectedCheckout.stdout), { cwd: fs.realpathSync(checkout), term: "xterm-256color" });
 });
 
 test("named Grok CLI profiles receive only their own profile configuration", async (t) => {
@@ -1052,8 +1071,12 @@ test("Cursor recovers scoped conversation text when an unpinned run stream expir
     { type: "tool_call", text: "do not treat as a user message" },
   ];
   let legacyReads = 0;
+  let streamReads = 0;
   const fetchImpl = async (url) => {
-    if (url.pathname.endsWith("/stream")) return new Response(null, { status: 410 });
+    if (url.pathname.endsWith("/stream")) {
+      streamReads++;
+      return new Response(null, { status: 410 });
+    }
     if (url.pathname === `/v0/agents/${AID}/conversation`) {
       legacyReads++;
       return Response.json({ id: AID, messages: conversation });
@@ -1069,11 +1092,25 @@ test("Cursor recovers scoped conversation text when an unpinned run stream expir
   assert.deepEqual(first.transcriptCompleteness, { state: "partial", reason: "run_stream_expired" });
   assert.deepEqual(first.evidence, { scope: "conversation", turns: [], availability: "transcript_expired" });
   assert.equal(first.runId, undefined);
+  agent.latestRunId = "run-new";
   const next = await readHarnessSessions({ ...args, cursor: first.nextCursor }, context);
   assert.deepEqual(next.items, [{ role: "assistant", text: "token=<redacted>" }]);
   assert.equal(next.nextCursor, null);
-  assert.equal((await readHarnessSessions({ ...args, runId: "run-5" }, context)).error, "transcript_expired");
+  assert.equal(streamReads, 1, "conversation paging must not open the latest run stream");
   assert.equal(legacyReads, 2);
+  const expired = await readHarnessSessions({ ...args, runId: "run-5" }, context);
+  assert.equal(expired.error, "transcript_expired");
+  assert.deepEqual(expired.next, { ...args, transcriptScope: "conversation" });
+  const direct = await readHarnessSessions(expired.next, context);
+  assert.deepEqual(direct.items, first.items);
+  assert.deepEqual(direct.transcriptCompleteness, { state: "partial", reason: "conversation_only" });
+  assert.equal(direct.runId, undefined);
+  assert.equal((await readHarnessSessions({ ...args, transcriptScope: "run", cursor: direct.nextCursor }, context)).error, "stale_cursor");
+  assert.equal((await readHarnessSessions({ ...expired.next, runId: "run-5" }, context)).error, "bad_args");
+  assert.equal(streamReads, 2, "the explicit conversation request must skip the run stream");
+  const evidenceOnly = await readHarnessSessions({ ...args, runId: "run-5", view: "evidence" }, context);
+  assert.deepEqual(evidenceOnly.next, { ...args, transcriptScope: "conversation", view: "evidence" });
+  assert.deepEqual((await readHarnessSessions(evidenceOnly.next, context)).items, []);
 });
 
 test("Cursor verifies summary-only list rows and separates active agents from exact run status", async (t) => {

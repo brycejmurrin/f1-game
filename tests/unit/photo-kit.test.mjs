@@ -11,13 +11,14 @@ import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
 
 const srcFile = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 const camTuneVm = {
   GameStore: { store: { get(_k, d) { return d; }, set() { return true; }, rev: 0 } },
   Teams: { LIST: [] },
   Log: { info() {} },
-  M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) },
+  M4: vm.runInContext("M4", withM4({})),   // the real js/core/mat4.js (clamp, isNum)
 };
 
 function load() {
@@ -78,6 +79,22 @@ test("saveMark refuses non-finite or short eye/target (HUNT-PHOTO #1)", () => {
   const list = PK.marksFor(store, "monza");
   assert.equal(list.length, 1);
   assert.equal(list[0].name, "ok");
+});
+
+test("saveMark fov/roll: non-finite falls back, numeric strings coerce, then clamp (#7151 row #7114 pin)", () => {
+  const PK = load(), store = memStore();
+  const at = (fov, roll) => {
+    const list = PK.saveMark(store, "spa", { eye: [1, 2, 3], target: [4, 5, 6], fov, roll });
+    const e = list[list.length - 1];
+    return [e.fov, e.roll];
+  };
+  for (const [fov, roll, want] of [
+    [NaN, NaN, [60, 0]], [Infinity, -Infinity, [60, 0]], [undefined, null, [60, 0]],
+    ["70", "12", [70, 12]], ["x", {}, [60, 0]], [5, 90, [20, 45]], [500, -90, [110, -45]], [35.5, -3, [35.5, -3]],
+  ]) assert.deepEqual(at(fov, roll), want, `fov=${String(fov)} roll=${String(roll)}`);
+  // eye/target coords coerce through unary + as well: numeric strings pass, others refuse.
+  assert.ok(PK.saveMark(store, "spa", { eye: ["1", "2", "3"], target: [4, 5, 6] }));
+  assert.equal(PK.saveMark(store, "spa", { eye: ["a", 2, 3], target: [4, 5, 6] }), null);
 });
 
 test("applyDof writes cam.dof and drives overlay CSS vars", () => {

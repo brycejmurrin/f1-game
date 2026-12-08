@@ -353,6 +353,8 @@ function transcriptPage(output, session, limit, cursor) {
   const next = offset + page.length;
   return {
     ok: true, source: SOURCE, session, items: page, evidence,
+    transcriptCompleteness: { state: "unknown", reason: "provider_export_has_no_completion_marker" },
+    pagination: { offset, exportedEntries: items.length },
     nextCursor: next < items.length ? `${next}.${digest}` : null,
   };
 }
