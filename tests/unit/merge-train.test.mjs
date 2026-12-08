@@ -2223,9 +2223,11 @@ test("stacked trains: replaying #8484 → #8485 → #8488 → #8500, the bisect 
   // 22:43Z, the build of #8488 stacked on the open #8485 (land.yml job 144670166625): #8485 holds no suspect
   const h1 = trainHistory([t8484], { now: Date.parse("2026-12-03T22:43:00Z") });
   assert.deepEqual([h1.cap, h1.suspects], [5, sus]);
-  const mode = bisectMode({ bisecting: true, under: new Set(c8485), suspects: h1.suspects });
-  assert.equal(mode, "suspects", "the train underneath carries no suspect: the stacked fold is the bisect train");
-  const acc = bisectAccept({ suspects: h1.suspects, cap: h1.cap, mode, under: 8485 });
+  // BISECT ON A STACK (#9340 row I): with no suspect starved, #8488 takes the innocents; once one starved, the half
+  assert.equal(bisectMode({ bisecting: true, under: new Set(c8485), suspects: h1.suspects }), "others");
+  const mode = bisectMode({ bisecting: true, under: new Set(c8485), suspects: h1.suspects, starved: new Set([S[0]]) });
+  assert.equal(mode, "suspects", "the train underneath carries no suspect and a suspect starved: the stacked fold is the bisect train");
+  const acc = bisectAccept({ suspects: h1.suspects, cap: h1.cap, mode });
   const seen = [...S, ...c8488].map((pr) => [pr, acc({ car: { pr } })]);
   assert.deepEqual(seen.filter(([, a]) => a.ok).map(([pr]) => pr), S.slice(0, 5), "five of the eleven board; the old build refused all eleven");
   assert.equal(seen.some(([, a]) => /carries the bisect half/.test(a.why || "")), false, "no car is told #8485 carries the bisect half: it does not");
@@ -2240,18 +2242,47 @@ test("stacked trains: replaying #8484 → #8485 → #8488 → #8500, the bisect 
   assert.equal(bisectMode({ bisecting: true, suspects: h2.suspects }), "others", "#8500, built on the tip, takes the innocents first (#9184 row 2)");
   const a8500 = bisectAccept({ suspects: h2.suspects, cap: h2.cap, mode: "others" });
   assert.deepEqual([...S, 8490, 8491, 8492].filter((pr) => a8500({ car: { pr } }).ok), [8490, 8491, 8492], "the 3 innocents, none of the 11");
-  const a8501 = bisectAccept({ suspects: h2.suspects, cap: h2.cap, mode: bisectMode({ bisecting: true, under: new Set([8490, 8491, 8492]), suspects: h2.suspects }) });
-  assert.deepEqual([...S, 8490, 8491, 8492].filter((pr) => a8501({ car: { pr } }).ok), S.slice(0, 5), "stacked on them: 5 suspects, not all 11 plus 3");
+  // stacked on them: no other car is left to board, so planTrain's innocents-first fallback folds the half ("suspects")
+  assert.equal(bisectMode({ bisecting: true, under: new Set([8490, 8491, 8492]), suspects: h2.suspects }), "others");
+  const a8501 = bisectAccept({ suspects: h2.suspects, cap: h2.cap, mode: "suspects" });
+  assert.deepEqual(S.filter((pr) => a8501({ car: { pr } }).ok), S.slice(0, 5), "stacked on them: 5 suspects, not all 11");
 });
 
-test("stacked trains: bisectMode is `others` only when the train underneath carries a suspect", async () => {
+test("stacked trains: bisectMode is `suspects` only on a stack over innocents once a suspect starved (#9340 row I)", async () => {
   const { bisectMode } = await import("../../tools/ci/merge-train.mjs");
   const suspects = new Set([1, 2, 3, 4]);
   assert.equal(bisectMode({ bisecting: false, under: new Set([1]), suspects }), "all", "no bisect: the mixed train");
   assert.equal(bisectMode({ bisecting: true, suspects }), "others", "INNOCENTS FIRST (#9184 row 2): a fold onto the tip is the others' train");
-  assert.equal(bisectMode({ bisecting: true, under: new Set([7, 8]), suspects }), "suspects", "stacked on a train with no suspect");
+  assert.equal(bisectMode({ bisecting: true, under: new Set([7, 8]), suspects }), "others", "stacked on a train with no suspect: innocents board, like the tip");
+  assert.equal(bisectMode({ bisecting: true, under: new Set([7, 8]), suspects, starved: new Set([3]) }), "suspects", "a starved suspect: the stack is the bisect half");
+  assert.equal(bisectMode({ bisecting: true, under: new Set([7, 8]), suspects, starved: new Set([9]) }), "others", "a starved innocent changes nothing");
+  assert.equal(bisectMode({ bisecting: true, under: new Set([7, 2]), suspects, starved: new Set([3]) }), "others", "on the bisect half, starved or not");
   assert.equal(bisectMode({ bisecting: true, under: new Set([7, 2]), suspects }), "others", "stacked on the bisect half");
   assert.equal(bisectMode(), "all");
+});
+
+test("#9340 row I replay (run 48002616782): the stack on innocent train #9316 boards the 11 innocents, not #9182 alone", async () => {
+  const { bisectAccept, bisectMode, WAITING, STARVE_TRAINS } = await import("../../tools/ci/merge-train.mjs");
+  // 2026-12-08 06:41Z, the build stacked on #9316 (cars #9297 #9301 #9305, none of the red train's): the suspects were
+  // #9182 #9269 at cap 1, so the old "suspects" mode took #9182 alone and refused the 11 others as `parallel`.
+  const under = new Set([9297, 9301, 9305]), suspects = new Set([9182, 9269]);
+  const innocents = [9271, 9296, 9299, 9300, 9302, 9303, 9304, 9306, 9308, 9310, 9311];
+  const queue = [9182, 9269, ...innocents];
+  const old = bisectAccept({ suspects, cap: 1, mode: "suspects", under: 9316 });
+  assert.deepEqual(queue.filter((pr) => old({ car: { pr } }).ok), [9182], "pin: the refusal the old mode made");
+  const mode = bisectMode({ bisecting: true, under, suspects });
+  assert.equal(mode, "others");
+  const acc = bisectAccept({ suspects, cap: 1, mode, stacked: true });
+  const seen = queue.map((pr) => [pr, acc({ car: { pr } })]);
+  assert.deepEqual(seen.filter(([, a]) => a.ok).map(([pr]) => pr), innocents, "the 11 innocents board");
+  assert.deepEqual(seen.filter(([, a]) => !a.ok).map(([pr]) => pr), [9182, 9269], "the suspects alone are refused");
+  for (const [, a] of seen.filter(([, x]) => !x.ok)) {
+    assert.equal(a.why.startsWith(`${WAITING}: `), true, "WAITING, so the starvation bound counts it");
+    assert.equal(a.why.includes(`${STARVE_TRAINS} trains`), true, a.why);
+    assert.equal(/train #9316/.test(a.why), false, "#9316 does not carry the bisect half");
+  }
+  // liveness: once #9182 starved, the stack over innocents is the bisect half again
+  assert.equal(bisectMode({ bisecting: true, under, suspects, starved: new Set([9182]) }), "suspects");
 });
 
 test("stacked trains: trainHistory ends a bisect on a merge only when that train carried a suspect", () => {
@@ -2270,7 +2301,7 @@ test("stacked trains: trainHistory ends a bisect on a merge only when that train
   assert.equal(trainHistory([none], { now }).cap, TRAIN_MAX);
 });
 
-test("stacked trains: planTrain stacked on a train with no suspect folds the bisect half; on the bisect half, the others", async () => {
+test("stacked trains: planTrain stacked on a train with no suspect folds the innocents, else the half; on the bisect half, the others", async () => {
   const { planTrain } = await import("../../tools/ci/merge-train.mjs");
   const f = stackFixture();
   try {
@@ -2280,13 +2311,22 @@ test("stacked trains: planTrain stacked on a train with no suspect folds the bis
       labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: renderManifest({ base: f.base, cars: prs.map((pr) => ({ pr, head: f.heads[pr], ref: `car-${pr}` })) }) });
     const requestWith = (red) => (p, o) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? [red] : [] } : f.request(p, o));
     const ok = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
-    // red train of #3 #4; open train #100 carries #1 #2 (no suspect): the stacked fold is the bisect train
+    // red train of #3 #4; open train #100 carries #1 #2 (no suspect): BISECT ON A STACK (#9340 row I), the innocent
+    // #5 boards like a fold onto the tip and the suspects wait (run 48002616782 refused 11 innocents here)
     const r = await planTrain({ request: requestWith(closedRed([3, 4])), cwd: f.dir, now, carGate: ok, onto });
     assert.equal(r.error, undefined, r.error);
-    assert.deepEqual([r.cap, r.cars.length, [3, 4].includes(r.cars[0]?.pr)], [1, 1, true], JSON.stringify(r.cars));
+    assert.deepEqual([r.cap, r.cars.map((c) => c.pr)], [1, [5]], JSON.stringify(r.cars));
     assert.equal(r.dropped.some((d) => d.why.includes("carries the bisect half")), false, JSON.stringify(r.dropped));
-    assert.equal(r.dropped.find((d) => d.pr === 5).why.startsWith("parallel: "), true, JSON.stringify(r.dropped));
-    assert.equal(r.dropped.some((d) => [3, 4].includes(d.pr) && d.why.includes("this one takes 1 of its cars")), true, JSON.stringify(r.dropped));
+    assert.deepEqual(r.dropped.filter((d) => d.why.startsWith("waiting: the next train (it rode the red train; INNOCENTS FIRST on a stack")).map((d) => d.pr).sort(), [3, 4], JSON.stringify(r.dropped));
+    // no innocent to board (#5 lost `land`): the innocents-first fallback folds the bisect half onto #100
+    const logs = [];
+    f.state.pulls[5] = { ...f.state.pulls[5], labels: [] };
+    const h = await planTrain({ request: requestWith(closedRed([3, 4])), cwd: f.dir, now, carGate: ok, onto, log: (l) => logs.push(l) });
+    assert.equal(h.error, undefined, h.error);
+    assert.deepEqual([h.cap, h.cars.length, [3, 4].includes(h.cars[0]?.pr)], [1, 1, true], JSON.stringify(h.cars));
+    assert.equal(h.dropped.some((d) => [3, 4].includes(d.pr) && d.why.includes("this one takes 1 of its cars")), true, JSON.stringify(h.dropped));
+    assert.equal(logs.includes("  innocents first: no other car boards, so the bisect half folds onto train #100"), true, logs.join("\n"));
+    f.state.pulls[5] = { ...f.state.pulls[5], labels: [{ name: "land" }] };
     // red train of #1 #2 #3 #4; open train #100 carries the half #1 #2: the stacked fold takes only the others
     const o = await planTrain({ request: requestWith(closedRed([1, 2, 3, 4])), cwd: f.dir, now, carGate: ok, onto });
     assert.equal(o.error, undefined, o.error);
