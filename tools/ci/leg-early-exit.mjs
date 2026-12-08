@@ -24,7 +24,7 @@
  * does. Every lookup problem is "carry on" (the cost of a wrong carry-on is today's behaviour: the leg runs).
  * Needs `gh` with GH_TOKEN (actions:read), GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT.
  */
-import { spawnSync } from "node:child_process";
+import { ghSpawn } from "../lib/gh-cli.mjs";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { FAILED_JOB } from "./lib/conclusions.mjs";
@@ -53,8 +53,8 @@ function jobsOfThisAttempt(env) {
   if (!repo || !run) return null;
   const out = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
-    const r = spawnSync("gh", ["api", `repos/${repo}/actions/runs/${run}/attempts/${attempt || 1}/jobs?per_page=${PER_PAGE}&page=${page}`],
-      { encoding: "utf8", maxBuffer: 32 << 20 });
+    const r = ghSpawn(["api", `repos/${repo}/actions/runs/${run}/attempts/${attempt || 1}/jobs?per_page=${PER_PAGE}&page=${page}`],
+      { maxBuffer: 32 << 20 });
     if (r.status !== 0) return null;
     let jobs;
     try { jobs = JSON.parse(r.stdout).jobs || []; } catch { return null; }

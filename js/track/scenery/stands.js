@@ -3,6 +3,7 @@
 const SceneryStands = (function () {
   "use strict";
 
+  /** @param {SceneryCtx} ctx */
   function create(ctx, along) {
     const { out, track, def, n, ds, hw, px, py, pz, NIGHT, MAT,
             indexBarrier,

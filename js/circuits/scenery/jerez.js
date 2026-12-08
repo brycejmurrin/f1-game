@@ -204,8 +204,7 @@
       // the 4 dp the props were placed against (the unrounded value flips a few
       // K() nodes, so rounding keeps the geometry while a retuned startFrac still
       // moves the props).
-      const shift = TrackSpace.sceneryOriginDelta(api.def);
-      const sl = (f) => (f + Math.round((1 - shift) * 1e4) / 1e4) % 1;
+      const sl = (f) => (f + CircuitKit.startFrac(api.def)) % 1;
 
       // 2. MAIN START/FINISH TERRACING — THE LINE'S OWN EXTRAS  (sl(0.005), -1)
       //    The terracing itself is block 7: its three stands, three terrace

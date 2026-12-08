@@ -2619,6 +2619,7 @@ test("terminal graphics recovery works before the late menu wiring", async () =>
   seedClipboard(ctx);
   vm.runInContext(read("js/perf/gfx-escalation.js"), ctx, { filename: absSrc("js/perf/gfx-escalation.js") });
   vm.runInContext(read("js/perf/renderer-picker.js"), ctx, { filename: absSrc("js/perf/renderer-picker.js") });
+  vm.runInContext(read("js/render/shared/compatibility-recovery.js"), ctx, { filename: absSrc("js/render/shared/compatibility-recovery.js") });
   ctx.RendererPicker = vm.runInContext("RendererPicker", ctx);
   vm.runInContext(src.slice(from, to) + "\nglobalThis.__showGraphicsUnavailable = showGraphicsUnavailable;", ctx);
   ctx.__showGraphicsUnavailable();
@@ -4498,11 +4499,12 @@ test("GLX boot waits on progress, not one fixed wall clock (#3587)", () => {
 });
 
 test("Graphics unavailable RETRY and USE WEBGL2 scrub canary state (#3587)", () => {
-  const src = code("js/perf/renderer-picker.js");
+  const src = code("js/render/shared/compatibility-recovery.js"); // the panel left renderer-picker.js (#7151 row 9)
   assert.ok(src.includes("function clearGfxBootRecovery"));
   assert.ok(/retry\.onclick[\s\S]*clearGfxBootRecovery\(\)/.test(src));
   assert.ok(/webgl\.onclick[\s\S]*clearGfxBootRecovery\(\{ webgl2Pick: true \}\)/.test(src));
-  assert.ok(src.includes("gfxProbeStrikes"));
+  assert.ok(/for \(const k of RendererPicker\.RENDERER_LS_KEYS\)/.test(src), "the scrub walks the picker's key list");
+  assert.ok(code("js/perf/renderer-picker.js").includes("gfxProbeStrikes"));
 });
 
 test("a pick that proves itself still pays off an older strike", async () => {

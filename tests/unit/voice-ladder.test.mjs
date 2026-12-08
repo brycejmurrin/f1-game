@@ -29,7 +29,7 @@ function load() {
   ctx.window = {};
   ctx.GameAudio = { setRadioDuck() {} };
   withM4(ctx);
-  for (const f of ["js/audio/radio-fx.js", "js/audio/radio-voice.js", "js/audio/announcer-recorded.js", "js/audio/announcer.js"]) {
+  for (const f of ["js/audio/radio-fx.js", "js/audio/radio-voice.js", "js/audio/announcer-recorded.js", "js/audio/announcer-script.js", "js/audio/announcer.js"]) {
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   }
   return { RV: vm.runInContext("RadioVoice", ctx), A: vm.runInContext("Announcer", ctx) };
