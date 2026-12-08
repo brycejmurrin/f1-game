@@ -435,7 +435,7 @@ test("ensureScenery asks for baked models while the track-build toolkit is still
 
 const ROOT_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const readPath = (rel) => fs.readFileSync(path.join(ROOT_PATH, rel), "utf8");
-function boot({ agent = false, lazyV = null, audio = ["js/audio/engine.js"] } = {}) {
+function boot({ agent = false, lazyV = null, audio = ["js/audio/engine.js"], status = () => 200 } = {}) {
   const idles = [], workers = [], links = [], fetches = [];
   const ctx = vm.createContext({
     ApexRoster: {
@@ -458,7 +458,7 @@ function boot({ agent = false, lazyV = null, audio = ["js/audio/engine.js"] } = 
     queueMicrotask: (fn) => queueMicrotask(fn),
     requestIdleCallback(fn, opts) { idles.push({ fn, opts }); return idles.length; },
     setTimeout, clearTimeout,
-    fetch(url, init) { fetches.push({ url, init }); return Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) }); },
+    fetch(url, init) { fetches.push({ url, init }); return Promise.resolve({ ok: status(url) < 300, status: status(url), arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) }); },
     localStorage: { getItem: () => null, setItem() {} },
     location: { href: "https://apex.example/index.html", hostname: "apex.example", search: "" },
     navigator: { hardwareConcurrency: 8, userAgent: "phone" },
@@ -526,6 +526,22 @@ test("the idle audio prefetch is one low-priority fetch per LAZY_AUDIO file, no 
     assert.deepEqual({ ...f.init }, { priority: "low", credentials: "same-origin", mode: "cors" }, f.url);
   }
   assert.deepEqual(w.links.filter((l) => l.rel === "prefetch"), [], "iOS ignores rel=prefetch");
+});
+
+// #9138 M2: the in-flight mark latched a 503 for the page's life, so no later idle re-warmed the cache.
+test("a failed idle audio prefetch (503) is re-issued by the next idle; a landed one is not (#9138 M2)", async () => {
+  let code = 503;
+  const w = boot({ status: () => code });
+  w.ctx.__lb.raceAssets();
+  await drain(w.idles);
+  assert.equal(w.fetches.length, 1, "the first idle asks once");
+  code = 200;
+  w.ctx.__lb.raceAssets();
+  await drain(w.idles);
+  assert.equal(w.fetches.length, 2, "the 503 was not marked prefetched: the next idle asks again");
+  w.ctx.__lb.raceAssets();
+  await drain(w.idles);
+  assert.equal(w.fetches.length, 2, "the 200 is marked: no third download");
 });
 
 test("a malformed or hostile map falls back to the build key", () => {
