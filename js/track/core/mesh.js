@@ -75,6 +75,15 @@ const TrackMesh = (function () {
     return out;
   }
 
+  // bankOffsetAt between nodes, at arc s: lerped along the lap, as the road's quads draw it.
+  function bankAtS(track, s, o) {
+    if (!track.bankP) return 0;
+    const n = track.n, L = track.total, fi = ((s % L + L) % L) / L * n;
+    const i = __M.floor(fi) % n, f = fi - __M.floor(fi);
+    const a = bankOffsetAt(track, i, o);
+    return a + (bankOffsetAt(track, (i + 1) % n, o) - a) * f;
+  }
+
   // The banked running surface's NORMAL at node k, lateral offset `o`.
   // Across the lap the surface leans; its local derivative g yields the
   // tangent r + u·g, including a progressive bowl. This is the roll
@@ -1134,9 +1143,11 @@ const TrackMesh = (function () {
       const strip = (o0, o1, d0, d1, c) => {
         const base = out.pos.length / 3;
         const vert = (o, d) => {
-          out.pos.push(P[0] + r[0] * o + t[0] * d + u[0] * GRID_LIFT,
-                       P[1] + r[1] * o + t[1] * d + u[1] * GRID_LIFT,
-                       P[2] + r[2] * o + t[2] * d + u[2] * GRID_LIFT);
+          // On a banked grid the tarmac at offset o is bankOffsetAt above the centreline plane (#9519 m2).
+          const h = GRID_LIFT + bankAtS(track, slot.s + d, o);
+          out.pos.push(P[0] + r[0] * o + t[0] * d + u[0] * h,
+                       P[1] + r[1] * o + t[1] * d + u[1] * h,
+                       P[2] + r[2] * o + t[2] * d + u[2] * h);
           out.nrm.push(u[0], u[1], u[2]);
           out.col.push(c[0], c[1], c[2]);
         };
