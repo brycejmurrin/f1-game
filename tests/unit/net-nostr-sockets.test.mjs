@@ -21,9 +21,10 @@ import { ROOT } from "../helpers/root.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 
-function boot({ joinMs, listenMs, stableMs, throwUrls, checkMs, noRelayMs, relays } = {}) {
+function boot({ joinMs, listenMs, stableMs, throwUrls, checkMs, noRelayMs, relays, holdFirstSign } = {}) {
   const sockets = [];
-  const signs = { n: 0 };
+  const signs = { n: 0, release: null };
+  const firstHeld = holdFirstSign ? new Promise((r) => { signs.release = r; }) : null;
   const throws = new Set(throwUrls || []);
   const throwCount = new Map();
   class FakeWebSocket {
@@ -53,7 +54,11 @@ function boot({ joinMs, listenMs, stableMs, throwUrls, checkMs, noRelayMs, relay
   // own REQ shape (kinds / since / #x), so the test proves what is stripped.
   const mod = {
     subscribe: (subId, topic) => JSON.stringify(["REQ", subId, { kinds: [22222], since: Math.floor(Date.now() / 1000), "#x": [topic] }]),
-    createEvent: async (topic, content) => (signs.n++, JSON.stringify(["EVENT", { id: "id" + Math.random().toString(36).slice(2), kind: 22222, content, tags: [["x", topic]] }])),
+    createEvent: async (topic, content) => {
+      const n = ++signs.n;
+      if (n === 1 && firstHeld) await firstHeld;
+      return JSON.stringify(["EVENT", { id: "id" + n + "-" + Math.random().toString(36).slice(2), kind: 22222, content, tags: [["x", topic]] }]);
+    },
   };
   const sb = {
     console, Object, Array, String, Number, Promise, JSON, Math, Date, Map, Set, Error, TypeError, URL,
@@ -121,6 +126,20 @@ test("sockets opening in the same tick share one in-flight sign and get one send
   for (let i = 0; i < 10; i++) await h.tick();
   assert.equal(h.signs.n, 1);
   assert.deepEqual(h.sockets.map((w) => w.sent.filter((f) => JSON.parse(f)[0] === "EVENT").length), [1, 1, 1, 1, 1]);
+  room.stop();
+});
+
+test("a rotate() while the open's sign is in flight: the stale offer is not sent after the new one (#9204 N4)", async () => {
+  const h = boot({ holdFirstSign: true });
+  const room = await h.NetNostr.directExchange({ code: "ABCDEF", send: "A", onJoiner: () => {} });
+  await h.untilSockets(2);
+  h.sockets[0].open();                        // signs A, held
+  await h.tick();
+  await room.rotate("B");                     // signs and sends B
+  h.signs.release();                          // A's sign lands late
+  for (let i = 0; i < 5; i++) await h.tick();
+  const ids = h.sockets[0].sent.map((f) => JSON.parse(f)).filter((m) => m[0] === "EVENT").map((m) => m[1].id.split("-")[0]);
+  assert.deepEqual(ids, ["id2"], "only the rotated offer reaches the relay");
   room.stop();
 });
 

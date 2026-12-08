@@ -397,7 +397,7 @@ const NetNostr = (function () {
       const publishTo = async (w, text) => {
         const entry = entryFor(text, false);
         const frame = await entry.frame;
-        if (frame && !done) sendOnce(entry, frame, w);
+        if (frame && !done && cached === entry) sendOnce(entry, frame, w);   // a rotate() mid-sign: the new offer went out instead
       };
 
       const heard = async (b64, createdAt) => {

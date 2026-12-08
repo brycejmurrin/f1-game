@@ -822,10 +822,11 @@ test("cleanHello keeps only a minted gN `from` and an integer `rank` (#7311)", (
 test("cleanHello and cleanCodeProfile cap team, driver and parts (#9204 N3)", () => {
   const { ctx } = liveryVm(), R = ctx.LobbyRoster;
   for (const clean of [R.cleanHello, R.cleanCodeProfile]) {
-    for (const driver of ["2", 2.5, -1, 8, NaN, Infinity, null, {}]) {
+    for (const driver of ["2", 2.5, -1, 16, NaN, Infinity, null, {}]) {
       assert.equal(clean({ team: "alpha", driver }).driver, null, `driver ${String(driver)}`);
     }
-    for (const driver of [0, 1, 7]) assert.equal(clean({ team: "alpha", driver }).driver, driver);
+    for (const driver of [0, 1, 7, 11]) assert.equal(clean({ team: "alpha", driver }).driver, driver, "LEGENDS seats run to 11");
+    for (const team of ["astonmartin", "racingbulls", "legends", "custom"]) assert.equal(clean({ team, driver: 0 }).team, team);
     assert.equal(clean({ team: "x".repeat(10240), driver: 0 }).team, null, "a 10 KB team is dropped");
     for (const team of [5, {}, ["alpha"], null]) assert.equal(clean({ team, driver: 0 }).team, null, `team ${JSON.stringify(team)}`);
     assert.equal(clean({ team: "alpha", driver: 1 }).team, "alpha");

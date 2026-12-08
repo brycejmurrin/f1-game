@@ -227,6 +227,13 @@ test("codeFrom stays linear on 20k short tokens before a long fragment (#9204 N1
   assert.equal(outTail, out);
   // And with no long fragment ahead, the first short crumb still ends the code.
   assert.equal(LobbyCodes.codeFrom(code + " " + crumbs.join(" ")), code);
+  // The look-ahead keeps the old forward scan's stops: punctuation on a crumb
+  // ends the code; a non-code token between a crumb and a long fragment hides it.
+  assert.equal(LobbyCodes.codeFrom(code + " ab " + tail), code + "ab" + tail);
+  assert.equal(LobbyCodes.codeFrom(code + " ab. " + tail), code);
+  assert.equal(LobbyCodes.codeFrom(code + " ab cd. " + tail), code + "ab", "a crumb ending in punctuation stops the join");
+  assert.equal(LobbyCodes.codeFrom(code + " ab ?? " + tail), code);
+  assert.equal(LobbyCodes.codeFrom("(" + code + " ab " + tail + ")"), code + "ab" + tail);
 });
 
 // L8-e: a share sheet that fails (not cancelled) has SPENT the tap; Safari then

@@ -171,7 +171,8 @@ const LobbyRoster = (function () {
   }
 
   // HELLO is stored and relayed to guests: keep only localProfile() fields (+ from/rank).
-  const TEAM_MAX = 40, DRIVER_MAX = 7, PART_MAX = 64;
+  // DRIVER_MAX: LEGENDS lists twelve drivers (js/data/legends.js), so a seat index runs 0..11.
+  const TEAM_MAX = 40, DRIVER_MAX = 15, PART_MAX = 64;
   function cleanHello(p) {
     if (!p || typeof p !== "object") return null;
     // Type and length caps (#9204 N3): a peer-written profile is stored and
