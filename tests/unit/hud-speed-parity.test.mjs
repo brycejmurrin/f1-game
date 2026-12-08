@@ -1,6 +1,6 @@
 /* hud-speed-parity — the race HUD speed (#hud-speed-n, js/ui/hud.js) and the
  * cockpit wheel LCD (js/car/car-draw.js drawCockpitRig, plus the RETRO wheel in
- * js/car/car-mesh.js) must show ONE number. Both read G.dashKph(<car>.speed) —
+ * js/car/cockpit-rig.js) must show ONE number. Both read G.dashKph(<car>.speed) —
  * km/h on the PACE-standardised dash scale — and both round through
  * HudReadouts.spdDigits (AppearanceOpts.speed + the 0..999 clamp). A Handling
  * survey reported 315 (HUD) vs 343 (wheel); a mutant that skewed the wheel by
@@ -30,7 +30,7 @@ const hudDepSlice = (src) => {
 };
 const HUD_DEP_SLICE = hudDepSlice(HUD);
 const DRAW = read("js/car/car-draw.js");
-const MESH = read("js/car/car-mesh.js");
+const MESH = read("js/car/cockpit-rig.js");
 const RO = read("js/ui/hud-readouts.js");
 
 test("game.js: dashKph is vStd(v) * 3.6, the one dash-scale accessor", () => {
@@ -52,7 +52,7 @@ test("HUD and every wheel readout feed G.dashKph(<car>.speed) then HudReadouts.s
 
 test("no readout converts raw ground speed (m/s * 3.6) on its own", () => {
   const raw = /\.speed\s*\*\s*3\.6|3\.6\s*\*\s*[\w.]*speed/;
-  for (const [name, code] of [["js/ui/hud.js", HUD], ["js/car/car-draw.js", DRAW], ["js/car/car-mesh.js", MESH], ["js/ui/hud-readouts.js", RO]]) {
+  for (const [name, code] of [["js/ui/hud.js", HUD], ["js/car/car-draw.js", DRAW], ["js/car/cockpit-rig.js", MESH], ["js/ui/hud-readouts.js", RO]]) {
     assert.doesNotMatch(code, raw, name + " must go through G.dashKph");
   }
 });
