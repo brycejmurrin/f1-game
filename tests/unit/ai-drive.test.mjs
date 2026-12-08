@@ -24,14 +24,16 @@ function load() {
   }
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-start.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-start.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/sporting-regs.js"), "utf8"), ctx, { filename: absSrc("js/race/sporting-regs.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-band.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-band.js") });   // AiDrive binds AiBand at eval (#9279)
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-drive.js"), "utf8"), ctx,
     { filename: absSrc("js/physics/ai-drive.js") });
   S = vm.runInContext("AiStart", ctx);
   AS = vm.runInContext("AiStrategy", ctx);
+  AB = vm.runInContext("AiBand", ctx);
   return vm.runInContext("AiDrive", ctx);
 }
 
-let S, AS;
+let S, AS, AB;   // AB: AiBand, the trail push/yield's home since #9279
 const A = load();
 
 // #7247: the strategy forwarders and the STRAT getter are gone; callers use AiStrategy.* directly.
@@ -973,32 +975,39 @@ test("pacePhase is a zero-mean drift whose amplitude falls with consistency", ()
   assert.equal(A.pacePhase(0, undefined, undefined), 1, "no consistency, no roll: phase zero at t=0");
 });
 
+test("the trail push/yield lives in AiBand; AiDrive re-exports the game's entry points (#9279)", () => {
+  for (const k of ["trailStep", "trailYieldStep", "trailYieldCorner", "scriptPaceOf"]) assert.equal(A[k], AB[k], `AiDrive.${k} is AiBand.${k}`);
+  for (const k of ["trailCase", "trailTime", "trailPush", "trailYield"]) assert.equal(A._t[k], undefined, `AiDrive._t.${k} moved to AiBand._t`);
+  const t = { experience: 0.4 };
+  for (const tt of [0, 4, 8, 11, 14, 25, 40]) assert.ok(Object.is(A.trailYieldEase(tt, t), AB.trailYieldEase(tt, A.letPassEase(t))), `trailYieldEase(${tt}) composes letPassEase`);
+});
+
 test("trailPush: a quicker car held behind the same slower car pushes past the pace phase (#2356)", () => {
   // the case: scripted-slower AI directly ahead, inside 1.2 s, on a permanent
-  assert.equal(A._t.trailCase(false, 1.004, 1.0, 40, 50, false), true, "+0.4 % at 0.8 s is a trail");
-  assert.equal(A._t.trailCase(false, 1.002, 1.0, 40, 50, false), false, "under the 0.25 % edge floor");
-  assert.equal(A._t.trailCase(false, 1.01, 1.0, 70, 50, false), false, "1.4 s back is not held");
-  assert.equal(A._t.trailCase(true, 1.01, 1.0, 20, 50, false), false, "streets keep their gates");
-  assert.equal(A._t.trailCase(false, 1.01, 1.0, 20, 50, true), false, "a human ahead never triggers it");
-  assert.equal(A._t.trailCase(false, 1.01, 0, 20, 50, false), false, "no scripted pace ahead (a human) is no case");
+  assert.equal(AB._t.trailCase(false, 1.004, 1.0, 40, 50, false), true, "+0.4 % at 0.8 s is a trail");
+  assert.equal(AB._t.trailCase(false, 1.002, 1.0, 40, 50, false), false, "under the 0.25 % edge floor");
+  assert.equal(AB._t.trailCase(false, 1.01, 1.0, 70, 50, false), false, "1.4 s back is not held");
+  assert.equal(AB._t.trailCase(true, 1.01, 1.0, 20, 50, false), false, "streets keep their gates");
+  assert.equal(AB._t.trailCase(false, 1.01, 1.0, 20, 50, true), false, "a human ahead never triggers it");
+  assert.equal(AB._t.trailCase(false, 1.01, 0, 20, 50, false), false, "no scripted pace ahead (a human) is no case");
   // the timer: builds while held, bleeds (not resets) on a flicker
-  let t = 0; for (let i = 0; i < 600; i++) t = A._t.trailTime(t, true, 1 / 60);
+  let t = 0; for (let i = 0; i < 600; i++) t = AB._t.trailTime(t, true, 1 / 60);
   assert.ok(Math.abs(t - 10) < 1e-6, "10 s held");
-  assert.ok(Math.abs(A._t.trailTime(t, false, 0.5) - 8.5) < 1e-9, "a 0.5 s break bleeds 1.5 s");
-  assert.equal(A._t.trailTime(0.5, false, 1), 0, "never negative");
+  assert.ok(Math.abs(AB._t.trailTime(t, false, 0.5) - 8.5) < 1e-9, "a 0.5 s break bleeds 1.5 s");
+  assert.equal(AB._t.trailTime(0.5, false, 1), 0, "never negative");
   // the push: none before the patience runs out, then a ramp that beats the
   // metronome's phase swing (±0.5 %) and matches a rookie's (±1.6 %)
-  assert.equal(A._t.trailPush(5, false), 1, "no push in the first seconds of a trail");
-  assert.ok(A._t.trailPush(13, false) > 1 && A._t.trailPush(13, false) < A._t.trailPush(20, false), "ramps");
-  assert.ok(A._t.trailPush(60, false) >= 1.016, "full push at least a rookie's phase amplitude");
-  assert.ok(A._t.trailPush(60, false) <= 1.025, "bounded: a push, not a second car");
-  assert.equal(A._t.trailPush(60, true), 1, "streets: no push");
+  assert.equal(AB._t.trailPush(5, false), 1, "no push in the first seconds of a trail");
+  assert.ok(AB._t.trailPush(13, false) > 1 && AB._t.trailPush(13, false) < AB._t.trailPush(20, false), "ramps");
+  assert.ok(AB._t.trailPush(60, false) >= 1.016, "full push at least a rookie's phase amplitude");
+  assert.ok(AB._t.trailPush(60, false) <= 1.025, "bounded: a push, not a second car");
+  assert.equal(AB._t.trailPush(60, true), 1, "streets: no push");
 });
 
 test("trailYield: past its patience the slower car lifts and lets the trailing car by (#2356)", () => {
-  assert.equal(A._t.trailYield(5, false), false, "a short trail is racing, not a yield");
-  assert.equal(A._t.trailYield(20, false), true, "past the patience: let it by");
-  assert.equal(A._t.trailYield(60, true), false, "streets never yield on a trail");
+  assert.equal(AB._t.trailYield(5, false), false, "a short trail is racing, not a yield");
+  assert.equal(AB._t.trailYield(20, false), true, "past the patience: let it by");
+  assert.equal(AB._t.trailYield(60, true), false, "streets never yield on a trail");
   // the lift starts at the blue-flag ease and deepens; the corner eases a third as deep
   const t = { experience: 1 };
   assert.ok(Math.abs(A.trailYieldEase(8, t) - A.letPassEase(t)) < 1e-9, "starts at the blue-flag ease");
@@ -1665,7 +1674,7 @@ test("the overtake car-ahead pre-reject is result-identical to the full wrap sca
     DebrisWorld: { active: () => false },
     Tracks: { wallAt: () => 100 },
   });
-  for (const path of ["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"]) {
+  for (const path of ["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"]) {
     vm.runInContext(readFileSync(join(ROOT, path), "utf8"), ctx, { filename: absSrc(path) });
   }
   const Collide = vm.runInContext("Collide", ctx);

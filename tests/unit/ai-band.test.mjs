@@ -15,6 +15,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 function load() {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, isFinite });
   seedLog(ctx);
+  vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });   // AiBand binds M4.clamp/lerp at eval (#9279)
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-band.js"), "utf8"), ctx,
     { filename: absSrc("js/physics/ai-band.js") });
   return vm.runInContext("AiBand", ctx);

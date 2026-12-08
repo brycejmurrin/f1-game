@@ -703,3 +703,80 @@ test("WGX's ChunkBins key is byte-identical to the inline copy it replaced (#788
     assert.ok(Object.is(neu(...a), old(...a)), `key differs at ${a.join(",")}`);
   }
 });
+
+// #9434: GLX drawChunked ran LampChunks.resolve -> _moved (an O(lamps) scan) on EVERY call, 4-5 a frame. resolve()'s
+// `tok` (the backend's per-begin() counter) skips the scan, so one begin() pays one scan however many chunked meshes it draws.
+test("GLX drawChunked: five draws in one begin() run _moved once, the next begin() re-checks (#9434)", async () => {
+  const vm = await import("node:vm");
+  const { seedLog } = await import("../helpers/seed-log.mjs");
+  const { seedFrustum } = await import("../helpers/seed-frustum.mjs");
+  const ctx = { console };
+  vm.createContext(ctx);
+  seedLog(ctx); seedFrustum(ctx);
+  const load = (rel, assign, patch) => {
+    let src = readFileSync(join(ROOT, rel), "utf8");
+    if (patch) src = patch(src);
+    vm.runInContext(src + "\n;" + assign, ctx, { filename: join(ROOT, rel) });
+  };
+  ctx.__moved = 0;
+  load("js/render/shared/light-budget.js", "globalThis.LightBudget = LightBudget;");
+  load(SRC_PATH, "globalThis.LampChunks = LampChunks;", (s) => {
+    const sig = "function _moved(s, lights) {";   // a moved signature leaves __moved at 0: the counts below fail
+    return s.replace(sig, sig + " globalThis.__moved++;");
+  });
+  load("js/render/shared/vertex-pack.js", "globalThis.VertexPack = VertexPack;");
+  load("js/render/glx/chunked.js", "globalThis.__C = GLXChunked;");
+  const allLights = lampSet(Array.from({ length: 16 }, (_, i) => [(i % 2 ? 1 : -1) * 1000 + i, 6, i * 50, 40000]));
+  const frame = { viewProj: new Float32Array([1e-4, 0, 0, 0, 0, 1e-4, 0, 0, 0, 0, 1e-4, 0, 0, 0, 0, 1]), eye: [0, 0, 1400], cullDist: 0, perChunkLights: 0.3, allLights, lights: allLights,
+    tailStart: 0, tailCount: 0, roadChunkLamps: true, token: 1 };
+  const gl = {
+    ARRAY_BUFFER: 0x8892, ELEMENT_ARRAY_BUFFER: 0x8893, STATIC_DRAW: 0x88e4, FLOAT: 0x1406, TRIANGLES: 4,
+    UNSIGNED_INT: 0x1405, UNSIGNED_SHORT: 0x1403,
+    createVertexArray: () => ({}), bindVertexArray() {}, createBuffer: () => ({}), bindBuffer() {}, bufferData() {},
+    bufferSubData() {}, enableVertexAttribArray() {}, vertexAttribPointer() {}, deleteBuffer() {},
+    deleteVertexArray() {}, drawElements() {}, getExtension: () => null,
+  };
+  const C = ctx.__C.init({
+    gl, frame, bindVAO() {}, setBlend() {}, setDepthMask() {}, setCull() {}, setPolyOffset() {},
+    toF32: (a) => (a instanceof Float32Array ? a : new Float32Array(a)), createMesh: (d) => ({ plain: true, data: d }),
+    litMaterial: () => 1, invalidateVAO() {}, unbindVAOIf() {}, ctxGone: () => false,
+    post: { mirror: { active: () => false } }, shadow: null, uploadLightSet() {}, setLampShadowSlot() {},
+  });
+  const pos = [], nrm = [], col = [], idx = [];
+  for (let c = 0, v = 0; c < 4; c++) {
+    const bz = c * 400;
+    for (let q = 0; q < 600; q++) {   // createChunkedMesh chunks only from 2000 triangles
+      const bx = (c % 2 ? 1 : -1) * 1008 + q * 0.05;
+      pos.push(bx, 0, bz, bx + 1, 0, bz, bx + 1, 0, bz + 1);
+      for (let k = 0; k < 3; k++) { nrm.push(0, 1, 0); col.push(1, 1, 1); }
+      idx.push(v, v + 1, v + 2); v += 3;
+    }
+  }
+  const mesh = C.createChunkedMesh({ pos: new Float32Array(pos), nrm: new Float32Array(nrm), col: new Float32Array(col),
+    idx: new Uint32Array(idx), _keepPositions: true }, 72);
+  assert.ok(mesh.chunks && mesh.chunks.length === 4, "fixture chunks");
+  C.drawChunked(mesh, null, {});   // the bake (first sight: no _moved)
+  frame.token = 2; ctx.__moved = 0;
+  for (let i = 0; i < 5; i++) C.drawChunked(mesh, null, {});
+  assert.equal(ctx.__moved, 1, "five draws in one begin() scan the lamp list once (was 5)");
+  frame.token = 3;
+  C.drawChunked(mesh, null, {});
+  assert.equal(ctx.__moved, 2, "a new begin() re-checks for moved lamps");
+  frame.token = undefined; ctx.__moved = 0;
+  C.drawChunked(mesh, null, {}); C.drawChunked(mesh, null, {});
+  assert.equal(ctx.__moved, 2, "no token (a core without one) keeps the old every-call check");
+});
+
+test("resolve tok: a new lights array, a new knob or a new token inside the cache re-checks (#9434)", () => {
+  const L1 = lampSet([[0, 5, 0, 50]]), L2 = lampSet([[0, 5, 0, 50]]);
+  const chunks = [chunk([0, 0, 0], [10, 10, 10])];
+  const t1 = LampChunks.resolve(L1, chunks, 1, undefined, 7);
+  assert.equal(LampChunks.resolve(L1, chunks, 1, undefined, 7), t1, "same token and lights: cached table");
+  assert.equal(LampChunks.resolve(L1, chunks, 1), t1, "agrees with a token-less resolve");
+  L1[0] += 40;   // a lamp moved: a token-less call scans and re-bakes
+  const t2 = LampChunks.resolve(L1, chunks, 1, undefined, 7);
+  assert.notEqual(t2, t1, "a token-less call between resets the token, so the moved lamp is seen");
+  const t3 = LampChunks.resolve(L2, chunks, 1, undefined, 7);
+  assert.equal(t3, LampChunks.resolve(L2, chunks, 1), "a new lights array is resolved, not served from the cache");
+  assert.equal(LampChunks.resolve(L2, chunks, 0.05, undefined, 7), LampChunks.resolve(L2, chunks, 0.05), "a new knob re-caps");
+});

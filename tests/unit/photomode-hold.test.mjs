@@ -477,8 +477,9 @@ test("Physical and paired camera samples are bounded, independent and cleared on
   assert.deepEqual(photoState.cam.pos, [0, 0, 0]);
   api.setPadInput(2, -2, 0, 0, NaN);
   api.updatePhotoCam(.1);
-  assert.ok(Math.abs(photoState.cam.pos[0] - 3.4) < 1e-8);
-  assert.ok(Math.abs(photoState.cam.pos[2] + 3.4) < 1e-8);
+  // a diagonal push is normalised to the dial speed (#9445): 3.4 m / sqrt(2) per axis
+  assert.ok(Math.abs(photoState.cam.pos[0] - 3.4 / Math.SQRT2) < 1e-8);
+  assert.ok(Math.abs(photoState.cam.pos[2] + 3.4 / Math.SQRT2) < 1e-8);
   api.setRemoteCameraInput(0, 0, 1, -1, 1);
   api.setPadInput(0, 0, 0, 0, 0);
   api.updatePhotoCam(.1);

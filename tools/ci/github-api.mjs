@@ -144,8 +144,25 @@ export function shrinkGuard(pathQs, opts = {}) {
   return why ? { error: `${why} (${pathQs}, nothing written)`, shrinkRefused: true } : null;
 }
 
+/** GitHub's own `message` on a non-2xx, first MESSAGE_MAX chars, or "" (train-403, 2026-12-08: a bare `HTTP 403`
+ *  named neither a rate limit nor a permission). */
+export const MESSAGE_MAX = 200;
+export const githubMessage = (json) => String(typeof json?.message === "string" ? json.message : "").replace(/\s+/g, " ").trim().slice(0, MESSAGE_MAX);
+
+/** api()'s non-2xx shape: `error` stays the bare `HTTP <status>` (closing-refs.mjs matches it exactly); `status` and
+ *  GitHub's `message` ride beside it for a caller that names the call (merge-train's --build). */
+function httpError(r) {
+  const message = githubMessage(r.json);
+  return { error: `HTTP ${r.status}`, status: r.status, ...(message ? { message } : {}), ...(r.rateLimited ? { rateLimited: true } : {}) };
+}
+
+/** True when a non-2xx reply is a rate limit: api()'s own `rateLimited`, any 429, or a 403 whose message names a
+ *  (primary or secondary) rate limit. A permission 403 ("Resource not accessible …") is not. */
+export const isRateLimit = (r) => Boolean(r?.rateLimited || r?.status === 429 || (r?.status === 403 && /rate limit/i.test(String(r?.message || ""))));
+
 /**
- * The common shape: `{ json }` on 2xx (a 204 is `{ json: null }`), else `{ error }`.
+ * The common shape: `{ json }` on 2xx (a 204 is `{ json: null }`), else `{ error }` (with `status` and GitHub's
+ * `message` on an HTTP error).
  * A PATCH of an issue/PR `body` passes shrinkGuard first (`allowShrink: true` opts out).
  * @param {string} pathQs
  * @param {{ run?: typeof spawnSync, env?: NodeJS.ProcessEnv, gh?: () => string|null, retries?: number[], sleepSync?: (ms: number) => void,
@@ -157,7 +174,7 @@ export function api(pathQs, opts = {}) {
   // A prepared body edit is checked against a specific version. Leave ambiguous writes to readback.
   const r = request(pathQs, opts.expectedBody === undefined ? opts : { ...opts, retries: [] });
   if (r.error) return { error: r.error };
-  if (!(r.status >= 200 && r.status < 300)) return { error: `HTTP ${r.status}`, ...(r.rateLimited ? { rateLimited: true } : {}) };
+  if (!(r.status >= 200 && r.status < 300)) return httpError(r);
   if (r.badJson) return { error: "bad JSON" };
   return r.cached ? { json: r.json, cached: true } : { json: r.json };
 }
