@@ -97,7 +97,7 @@ test("a failed load logs, says so on the door and the next tap retries (#9270: n
   assert.equal(h.loads.length, 2);
   assert.equal(h.made.length, 1);
   assert.equal(tip.textContent, help, "a good open puts the help back");
-  assert.notEqual(tip.dataset.help, "keep", "and HIDE may hide the help again");
+  assert.equal("help" in tip.dataset, false, "and HIDE may hide the help again: the attribute is gone, not empty");
 });
 
 test("a lazy load refused for a newer live build tells the player to reload, not to tap again (#9270)", async () => {
@@ -125,7 +125,7 @@ test("leaving Settings after a failed open puts the help back (#9270)", async ()
   assert.notEqual(tip.textContent, help);
   leave();
   assert.equal(tip.textContent, help);
-  assert.notEqual(tip.dataset.help, "keep");
+  assert.equal("help" in tip.dataset, false);
 });
 
 test("leaving Settings before Arrange HUD loads keeps the editor closed until the next tap", async () => {

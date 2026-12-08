@@ -729,7 +729,10 @@ const DockLayout = (function () {
     const tip = document.createElement("p");
     tip.className = "adv-help";
     tip.id = "pm-hud-arrange-help";
-    tip.textContent = "Drag panels into place or use Tools to resize, align or preview them. Red outlines mark overlaps.";
+    // A failed open says why (#9270): the HUD door used to clear aria-busy and stay silent, so a refused lazy
+    // load (a newer build went live under an open app: UpdateCheck refuses until a reload) read as a dead button.
+    const HELP = tip.textContent = "Drag panels into place or use Tools to resize, align or preview them. Red outlines mark overlaps.";
+    const help = t => (tip.textContent = t || HELP, t ? tip.dataset.help = "keep" : delete tip.dataset.help);   // HIDE help keeps a failure
     let editor = null, load = null, pendingDoor = null, session = null;
     const dialogs = [$("pmsettings"), $("pausemenu")].filter(Boolean);
     const currentDialog = () => dialogs.find(el => !el.hidden);
@@ -786,17 +789,13 @@ const DockLayout = (function () {
       pendingDoor?.door.removeAttribute("aria-busy");
       pendingDoor = null;
     }
-    if (typeof SettingsNav !== "undefined") SettingsNav.onLeave(() => { cancelDoorOpen(); help(); });
+    if (typeof SettingsNav !== "undefined") SettingsNav.onLeave(() => (cancelDoorOpen(), help()));
     if (typeof MutationObserver !== "undefined") {
       const observer = new MutationObserver(records => {
         if (pendingDoor && records.some(record => record.target === pendingDoor.origin)) cancelDoorOpen();
       });
       for (const origin of dialogs) observer.observe(origin, { attributes: true, attributeFilter: ["hidden"] });
     }
-    // A failed open says why (#9270): the HUD door used to clear aria-busy and stay silent, so a refused lazy
-    // load (a newer build went live under an open app: UpdateCheck refuses until a reload) read as a dead button.
-    const HELP = tip.textContent;
-    const help = t => { tip.textContent = t || HELP; tip.dataset.help = t ? "keep" : ""; };   // HIDE help must not hide a failure
     function open(mode, door) {
       if (session || door.closest?.("[hidden], [inert]")) return;
       const origin = currentDialog();
@@ -818,7 +817,7 @@ const DockLayout = (function () {
         const what = mode == "hud" ? "ARRANGE HUD" : "touch controls", msg = typeof UpdateCheck != "undefined" && UpdateCheck.blocksLazyLoad({ quiet: true })
           ? "New version ready. Reload to open " + what + "." : "Could not open " + what + ". Tap again to retry.";
         G.announce?.(msg, 3, "coach");
-        if (mode == "hud") help(msg);
+        mode == "hud" && help(msg);
       });
     }
     btn.onclick = () => open("hud", btn);
