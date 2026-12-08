@@ -345,7 +345,6 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `surface.js` | `TrackSurface` | tag | shared terrain ribbon and prop-grounding profile. |
 | `spline.js` | `TrackSpline` | tag | TrackSpline: pure centreline / spline math for the tracks engine. centerline() integrates an authored segment list into closed control points, cr() is… |
 | `line.js` | `TrackLine` | tag | TrackLine: the baked RACING LINE, a lateral offset per centreline node, computed once at track build beside track.curv. |
-| `pit-mesh.js` | `TrackPitMesh` | tag | TrackPitMesh: the starting-grid boxes and the pit paint (lane ribbon, marks, hatch, painted boxes) for the tracks engine. |
 | `mesh.js` | `TrackMesh` | tag | TrackMesh: the kerb/banking band + the road/terrain/floor mesh builders for the tracks engine. upOf() is the shared per-node up-basis, hash() the dete… |
 | `def.js` | `TrackDef` | tag | TrackDef: the def FACTORY. |
 | `hidden-faces.js` | `TrackHiddenFaces` | LAZY_TRACK_BUILD | build-time strip of prop triangles no camera can see (enclosed in an opaque box, buried under terrain, down-facing on the ground), then compaction of the… |

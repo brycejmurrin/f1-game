@@ -525,10 +525,10 @@ test("airCorner names the turn a corner shot films, and 0 for every other shot",
 });
 
 test("the grid anchor matches the grid the race actually forms on", () => {
-  // gridSlot() in js/track/core/pit-mesh.js is the ONE definition of where the grid
+  // gridSlot() in js/track/core/mesh.js is the ONE definition of where the grid
   // is; flyby-seq.js restates its numbers so the sequencer can resolve anchors
   // without loading the mesh builder. Restated numbers drift, so pin them.
-  const mesh = fs.readFileSync(path.join(ROOT, "js/track/core/pit-mesh.js"), "utf8");
+  const mesh = fs.readFileSync(path.join(ROOT, "js/track/core/mesh.js"), "utf8");
   const seq = fs.readFileSync(path.join(ROOT, "js/camera/flyby-seq.js"), "utf8");
   const slot = /function gridSlot\(track, i\) \{\s*let s = track\.total - (\d+) - i \* (\d+);/.exec(mesh);
   assert.ok(slot, "gridSlot still lays the grid out as `total - <back> - i * <spacing>`");
