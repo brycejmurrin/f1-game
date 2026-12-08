@@ -1973,7 +1973,14 @@ jobs:
   # still pay for the macOS checkout and npm ci on every push.
   renderer-macos:
     name: Renderer specs on a real GPU (macos-latest, Metal)
-    needs: select
+    # GUARDS FIRST ON A PR (#9383, #9345 row 7). Needing only `select`, a ready PR's Metal legs started a minute
+    # in and a superseding push cancelled them mid-run (runs 47784466253 at 11.7 min, 47967064876 at ~6 min:
+    # ~12 macOS runner-min each). On an ordinary pull_request (not a train/* or train-next/* head, not a Pages
+    # call) the legs now wait for tooling A and run only when it passed. `needs` cannot vary by event, so every
+    # other path also waits for guards-a to FINISH, but runs whatever its result (`!cancelled()` plus the
+    # explicit select check replaces the implicit success()): train run 48024757621 had guards-a end ~4 min
+    # after select.
+    needs: [select, guards-a]
     # A job-level `if:` on a `needs:` output is fine HERE, where the sweeps
     # comment forbids it, because the selector owns the path decision.
     # Pages calls now run the filter against the live commit, so a release that
@@ -1983,7 +1990,7 @@ jobs:
     # Nightly, a dispatch that asked for it (`renderer_macos: true`), or a
     # ready PR whose filter said the diff touches the renderer. Never a
     # draft PR or a bare topic-branch push — see the filter's header.
-    if: ${{ needs.select.outputs.browser_exempt != 'true' && (needs.select.outputs.renderer == 'true' && (inputs.concurrency_key != '' || github.event_name == 'schedule' || inputs.renderer_macos == true || (github.event_name == 'pull_request' && !github.event.pull_request.draft))) }}
+    if: ${{ !cancelled() && needs.select.result == 'success' && (needs.guards-a.result == 'success' || github.event_name != 'pull_request' || inputs.concurrency_key != '' || startsWith(github.head_ref, 'train/') || startsWith(github.head_ref, 'train-next/')) && needs.select.outputs.browser_exempt != 'true' && (needs.select.outputs.renderer == 'true' && (inputs.concurrency_key != '' || github.event_name == 'schedule' || inputs.renderer_macos == true || (github.event_name == 'pull_request' && !github.event.pull_request.draft))) }}
     runs-on: macos-latest
     # TWO SHARDS (CI review 2026-12-03b item 8). As one serial job test:gfx ran
     # p90 25.5 of its 30 min cap, was killed at the cap once (job 143245435865)

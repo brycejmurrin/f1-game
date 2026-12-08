@@ -11,7 +11,7 @@ import { parse as parseYaml } from "yaml";
 import { spawnSync } from "node:child_process";
 import { SELECTED_GATE } from "../../tools/ci/select-specs.mjs";
 import { report, groupSpecs } from "../../tools/ci/ci-coverage.mjs";
-import { ciWorkflow, pagesWorkflow, selectJob, selectedJob, selectStep, shipFilter, rendererJob, rendererFilter, SELECTED_TIMEOUT_MS } from "../helpers/ci-workflow.mjs";
+import { ciWorkflow, pagesWorkflow, selectJob, selectedJob, selectStep, shipFilter, rendererJob, rendererFilter, SELECTED_TIMEOUT_MS, evalTemplate } from "../helpers/ci-workflow.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
 test("a GREEN run's junit survives — the timings CI already measures", () => {
@@ -308,7 +308,7 @@ test("the renderer job is path-filtered on a cheap runner and joins the deploy g
   // dispatch remain, and Pages calls use the live SHA as their comparison base.
   assert.match(rendererFilter, /if: \$\{\{ inputs\.concurrency_key != '' \|\| github\.event_name == 'schedule'/);
   assert.match(rendererFilter, /inputs\.concurrency_key != '' && inputs\.before_sha/);
-  assert.match(rendererJob, /^    needs: select$/m);
+  assert.match(rendererJob, /^    needs: \[select, guards-a\]$/m);
   assert.match(rendererJob, /if: \$\{\{ .*needs\.select\.outputs\.renderer == 'true' && \(inputs\.concurrency_key != '' \|\| github\.event_name == 'schedule'/);
   assert.match(ciWorkflow, /workflow_dispatch:\n    inputs:\n(?:.*\n)*?      renderer_macos:\n(?:.*\n)*?        type: boolean\n(?:.*\n)*?        default: false\n/,
     "the dispatch must declare the renderer_macos opt-in, default off");
@@ -335,6 +335,29 @@ test("the renderer job is path-filtered on a cheap runner and joins the deploy g
   assert.doesNotMatch(rendererFilter, /renderer=false"[^\n]*\n[^\n]*exit 0/, "an unresolvable diff must RUN, never skip");
   // Pages calls reach it through ci.yml's selector and renderer condition.
   assert.doesNotMatch(pagesWorkflow, /renderer-macos|renderer-filter/);
+});
+
+// #9383 (#9345 row 7): a superseding push cancelled the Metal legs mid-run (runs 47784466253, 47967064876) because
+// they started on `select` alone. An ordinary pull_request now waits for tooling A and runs only on its success;
+// trains, Pages calls, the nightly and a dispatch keep running whatever tooling A said.
+test("renderer-macos waits for tooling A on an ordinary PR; trains, Pages, nightly and dispatch keep their gate", () => {
+  const job = parseYaml(ciWorkflow).jobs["renderer-macos"];
+  assert.deepEqual(job.needs, ["select", "guards-a"]);
+  const run = ({ event = "pull_request", head = "claude/x", key = "", guards = "success", select = "success", draft = false } = {}) =>
+    Boolean(evalTemplate(String(job.if), {
+      github: { event_name: event, head_ref: event === "pull_request" ? head : "", event: { pull_request: { draft } } },
+      inputs: { concurrency_key: key, renderer_macos: event === "workflow_dispatch" },
+      needs: { select: { result: select, outputs: { browser_exempt: "", renderer: "true" } }, "guards-a": { result: guards } },
+    }));
+  assert.ok(run(), "a ready PR whose guards passed runs Metal");
+  for (const guards of ["failure", "cancelled", "skipped"]) assert.ok(!run({ guards }), `a ready PR with tooling A ${guards} skips Metal`);
+  assert.ok(!run({ draft: true }), "a draft never runs Metal");
+  assert.ok(!run({ select: "failure" }), "a failed select still skips (the explicit replacement for the implicit success())");
+  for (const head of ["train/20261208T0855-9319-9349", "train-next/x"])
+    assert.ok(run({ head, guards: "failure" }), `${head}: the train path is unchanged (runs whatever tooling A said)`);
+  assert.ok(run({ event: "push", key: "pages-1", guards: "failure" }), "a Pages call is unchanged");
+  assert.ok(run({ event: "schedule", guards: "failure" }), "the nightly is unchanged");
+  assert.ok(run({ event: "workflow_dispatch", guards: "failure" }), "a renderer_macos dispatch is unchanged");
 });
 
 test("the deploy-gate count includes what the renderer job runs", () => {
