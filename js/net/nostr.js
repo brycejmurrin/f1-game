@@ -312,8 +312,8 @@ const NetNostr = (function () {
     const socketUrl = new Map();
     let current = send || null;
     const rejectedBy = new Set();
-    // Every event id WE signed (bounded): each publish() — the 5 s repost, the
-    // per-socket re-send on open — signs a NEW id, so tracking only the last
+    // Every event id WE signed (bounded): each publish() — the 5 s repost, a
+    // new `current` — signs a NEW id, so tracking only the last
     // one made most OK=false replies invisible and a refusing relay silent.
     const pubIds = new Set();
     let subId = null;          // our REQ id, so a NIP-01 CLOSED for it is recognised
@@ -355,12 +355,15 @@ const NetNostr = (function () {
         if (onFail) { try { onFail(r); } catch (e) { /* a caller bug must not re-throw into finish() */ } }
       };
 
-      const publish = async (text) => {
-        if (!text) return;
-        let frame;
+      // The frame for `current` is sealed and signed ONCE: a socket that opens
+      // sends the cached frame to itself alone (#9204 N4: every onopen used to
+      // re-sign and broadcast, N signs and N² sends on a relay connect storm).
+      // The repost and a new `current` sign afresh through publish().
+      let cached = null;   // { text, frame: Promise<string|null>, sent: WeakSet<socket> }
+      const build = async (text) => {
         try {
           const sealed = await NetRendezvous.seal(code, text, mineSlot);
-          frame = await mod.createEvent(mineTopic, NetBytes.bytesToB64(sealed));
+          const frame = await mod.createEvent(mineTopic, NetBytes.bytesToB64(sealed));
           try {
             const parsed = JSON.parse(frame);
             if (parsed[1] && parsed[1].id) {
@@ -368,8 +371,33 @@ const NetNostr = (function () {
               if (pubIds.size > 64) pubIds.delete(pubIds.values().next().value);
             }
           } catch (e) { /* non-fatal — OK tracking just won't fire */ }
-        } catch (e) { return; }
-        for (const w of sockets) { if (w.readyState === 1) { try { w.send(frame); } catch (e) { /* socket died between the readyState check and send */ } } }
+          return frame;
+        } catch (e) { return null; }
+      };
+      const entryFor = (text, fresh) => {
+        if (fresh || !cached || cached.text !== text) {
+          const entry = { text, frame: null, sent: new WeakSet() };
+          entry.frame = build(text).then((f) => { if (!f && cached === entry) cached = null; return f; });
+          cached = entry;
+        }
+        return cached;
+      };
+      const sendOnce = (entry, frame, w) => {
+        if (w.readyState !== 1 || entry.sent.has(w)) return;
+        entry.sent.add(w);
+        try { w.send(frame); } catch (e) { /* socket died between the readyState check and send */ }
+      };
+      const publish = async (text) => {
+        if (!text) return;
+        const entry = entryFor(text, true);
+        const frame = await entry.frame;
+        if (!frame) return;
+        for (const w of sockets) sendOnce(entry, frame, w);
+      };
+      const publishTo = async (w, text) => {
+        const entry = entryFor(text, false);
+        const frame = await entry.frame;
+        if (frame && !done) sendOnce(entry, frame, w);
       };
 
       const heard = async (b64, createdAt) => {
@@ -515,7 +543,7 @@ const NetNostr = (function () {
             if (req[2]) delete req[2].since;
             w.send(JSON.stringify(req));
           } catch (e) { /* socket died between open and send */ }
-          if (current) publish(current);
+          if (current) publishTo(w, current);
         };
         w.onclose = () => {
           const i = sockets.indexOf(w);

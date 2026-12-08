@@ -171,9 +171,14 @@ const LobbyRoster = (function () {
   }
 
   // HELLO is stored and relayed to guests: keep only localProfile() fields (+ from/rank).
+  const TEAM_MAX = 40, DRIVER_MAX = 7, PART_MAX = 64;
   function cleanHello(p) {
     if (!p || typeof p !== "object") return null;
-    const out = { team: p.team, driver: p.driver, parts: null };
+    // Type and length caps (#9204 N3): a peer-written profile is stored and
+    // relayed, and a non-integer driver missed its seat (netplay `c.seat ===`).
+    const team = typeof p.team === "string" && p.team.length <= TEAM_MAX ? p.team : null;
+    const driver = Number.isInteger(p.driver) && p.driver >= 0 && p.driver <= DRIVER_MAX ? p.driver : null;
+    const out = { team, driver, parts: null };
     const liv = cleanLivery(p.liv);
     if (liv) out.liv = liv;
     // The host's relay tag: `from` is a minted "gN" id (lobby.js mintGuestId),
@@ -183,7 +188,11 @@ const LobbyRoster = (function () {
     if (Number.isInteger(p.rank) && p.rank >= 0 && p.rank <= 1e6) out.rank = p.rank;
     if (p.parts && typeof p.parts === "object") {
       out.parts = {};
-      for (const k of Object.keys(p.parts).slice(0, 24)) if (["string", "number"].includes(typeof p.parts[k])) out.parts[k] = p.parts[k];
+      for (const k of Object.keys(p.parts).slice(0, 24)) {
+        const v = p.parts[k];
+        if (k.length > PART_MAX) continue;
+        if ((typeof v === "string" && v.length <= PART_MAX) || (typeof v === "number" && Number.isFinite(v))) out.parts[k] = v;
+      }
     }
     return out;
   }

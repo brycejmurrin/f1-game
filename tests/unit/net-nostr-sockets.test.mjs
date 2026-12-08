@@ -21,8 +21,9 @@ import { ROOT } from "../helpers/root.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 
-function boot({ joinMs, listenMs, stableMs, throwUrls, checkMs, noRelayMs } = {}) {
+function boot({ joinMs, listenMs, stableMs, throwUrls, checkMs, noRelayMs, relays } = {}) {
   const sockets = [];
+  const signs = { n: 0 };
   const throws = new Set(throwUrls || []);
   const throwCount = new Map();
   class FakeWebSocket {
@@ -52,7 +53,7 @@ function boot({ joinMs, listenMs, stableMs, throwUrls, checkMs, noRelayMs } = {}
   // own REQ shape (kinds / since / #x), so the test proves what is stripped.
   const mod = {
     subscribe: (subId, topic) => JSON.stringify(["REQ", subId, { kinds: [22222], since: Math.floor(Date.now() / 1000), "#x": [topic] }]),
-    createEvent: async (topic, content) => JSON.stringify(["EVENT", { id: "id" + Math.random().toString(36).slice(2), kind: 22222, content, tags: [["x", topic]] }]),
+    createEvent: async (topic, content) => (signs.n++, JSON.stringify(["EVENT", { id: "id" + Math.random().toString(36).slice(2), kind: 22222, content, tags: [["x", topic]] }])),
   };
   const sb = {
     console, Object, Array, String, Number, Promise, JSON, Math, Date, Map, Set, Error, TypeError, URL,
@@ -61,7 +62,7 @@ function boot({ joinMs, listenMs, stableMs, throwUrls, checkMs, noRelayMs } = {}
     crypto: webcrypto,
     WebSocket: FakeWebSocket,
     document,
-    localStorage: { getItem: (k) => (k === "apex26.nostrRelays" ? JSON.stringify(["wss://a.test", "wss://b.test"]) : null), setItem() {}, removeItem() {} },
+    localStorage: { getItem: (k) => (k === "apex26.nostrRelays" ? JSON.stringify(relays || ["wss://a.test", "wss://b.test"]) : null), setItem() {}, removeItem() {} },
     Log: { info() {}, warn() {}, error() {} },
     __importNostr: () => Promise.resolve(mod),
   };
@@ -81,7 +82,7 @@ function boot({ joinMs, listenMs, stableMs, throwUrls, checkMs, noRelayMs } = {}
   const tick = () => new Promise((r) => setTimeout(r, 20));
   // The topics are PBKDF2-stretched (120 000 rounds) before any socket opens.
   const untilSockets = async (n) => { for (let i = 0; i < 300 && sockets.length < n; i++) await tick(); };
-  return { NetNostr, NetRendezvous: vm.runInContext("NetRendezvous", ctx), NetBytes: vm.runInContext("NetBytes", ctx), sockets, document, listeners, tick, untilSockets, fire: (ev) => { const fn = listeners.get(ev); if (fn) fn(); } };
+  return { signs, NetNostr, NetRendezvous: vm.runInContext("NetRendezvous", ctx), NetBytes: vm.runInContext("NetBytes", ctx), sockets, document, listeners, tick, untilSockets, fire: (ev) => { const fn = listeners.get(ev); if (fn) fn(); } };
 }
 
 test("a WebSocket constructor throw schedules the same backoff retry as onclose", async () => {
@@ -93,6 +94,33 @@ test("a WebSocket constructor throw schedules the same backoff retry as onclose"
   h.sockets[0].open();
   const room = await roomP;
   assert.equal(room.ok, true);
+  room.stop();
+});
+
+test("a relay connect storm signs the offer once and sends it once per socket (#9204 N4)", async () => {
+  const urls = ["wss://a.test", "wss://b.test", "wss://c.test", "wss://d.test", "wss://e.test"];
+  const h = boot({ relays: urls });
+  const room = await h.NetNostr.directExchange({ code: "ABCDEF", send: "OFFER", onJoiner: () => {} });
+  await h.untilSockets(5);
+  assert.equal(h.sockets.length, 5, "one socket per relay");
+  for (const w of h.sockets) { w.open(); await h.tick(); }       // opening in turn, each after the last frame landed
+  for (let i = 0; i < 10; i++) await h.tick();
+  assert.equal(h.signs.n, 1, "sealed and signed once, not once per open");
+  const events = h.sockets.map((w) => w.sent.filter((f) => JSON.parse(f)[0] === "EVENT"));
+  assert.deepEqual(events.map((e) => e.length), [1, 1, 1, 1, 1], "each socket gets the offer exactly once");
+  assert.equal(new Set(events.flat()).size, 1, "the same signed frame on every relay");
+  room.stop();
+});
+
+test("sockets opening in the same tick share one in-flight sign and get one send each", async () => {
+  const urls = ["wss://a.test", "wss://b.test", "wss://c.test", "wss://d.test", "wss://e.test"];
+  const h = boot({ relays: urls });
+  const room = await h.NetNostr.directExchange({ code: "ABCDEF", send: "OFFER", onJoiner: () => {} });
+  await h.untilSockets(5);
+  for (const w of h.sockets) w.open();
+  for (let i = 0; i < 10; i++) await h.tick();
+  assert.equal(h.signs.n, 1);
+  assert.deepEqual(h.sockets.map((w) => w.sent.filter((f) => JSON.parse(f)[0] === "EVENT").length), [1, 1, 1, 1, 1]);
   room.stop();
 });
 
