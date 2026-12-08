@@ -1783,6 +1783,8 @@
     "tests/unit/trim-comments.test.mjs",
     "// TLX desktop tiers (tsl-gi.js): tier plan vs GfxQuality, GTAO/DoF/motion-blur maths, every extra built on three r187 over fake WebGL2.",
     "tests/unit/tsl-gi.test.mjs",
+    "// #9282 m1: the TLX lamp-grid upload (setLampGrid / setLampGridColors) pinned texel for texel across its carve out of tsl-lit.js.",
+    "tests/unit/tsl-lamp-grid.test.mjs",
     "// ?lab=fxaaSubNN (phone sharpness arm a): the FXAA sub-pixel blend reader; no lab is the shipped 0.75.",
     "tests/unit/tsl-post-fxaa-lab.test.mjs",
     "tests/unit/tsl-webgpu-hygiene-7232.test.mjs",
