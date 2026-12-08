@@ -38,6 +38,10 @@
  *   CONFIG-WAIT <k> car(s) …            ONE line: the land cars whose gate refuses on `config` (Bryce's config-ok),
  *                                       each with the minutes since the first such refusal on its head, for one
  *                                       Board / Needs line (#9184 row 6b).
+ *   CONFIG-VOID #<n> <age>: … → <act>   a land PR whose gate refuses `config` after it once carried config-ok (a sync
+ *                                       voided it) and no session works it (ownerWorking): config-carry.mjs's verdict and
+ *                                       who acts (orchestrator: carry routine; Bryce: tap (protected); owner or
+ *                                       CONTINUE PR: re-read) (#9444 row 1).
  *   LAND-QUEUE run <id> "<job>" queued <age>   a land.yml job still queued after QUEUE_MIN.
  *
  *   node tools/ci/land-stall.mjs           # the lines, then `= land-stall none|<k> stall(s) (…)`
@@ -52,6 +56,8 @@ import { createSnapshot } from "../lib/pr-snapshot.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { mergeStatus, mergeLabel, mergeFlags, trainBoardable, ageWord, refusedRows } from "./lib/merge-status.mjs";
 import { trainManifest } from "./merge-train.mjs";
+import { judge, gateVoidsConfig, lineFor } from "./config-carry.mjs";
+import { handoffLease, leaseState, leaseWord } from "./lib/lease.mjs";
 
 export const UNMOVED_MIN = 60;
 export const TRAIN_IDLE_MIN = 45;
@@ -152,6 +158,17 @@ export function configWaitMinutes(statuses, now = Date.now()) {
   return Number.isFinite(since) ? (now - since) / 60000 : null;
 }
 
+/** Is a session working this PR now? Its Hand-off owner names a session with no `landing`/`released` word and an
+ *  until-time still ahead (a CONTINUE PR adopter's lease; leaseState reads any owner of a `land` PR as landing). Pure. */
+export function ownerWorking(body, now = Date.now()) {
+  const { owner, until } = handoffLease(body);
+  return !leaseWord(owner) && owner !== "-" && !/^none\b/i.test(owner) && !!until && now < Date.parse(until);
+}
+
+/** The CONFIG-VOID act for a config-carry decision. Pure. */
+export const configVoidAct = (d) => d.verdict !== "carry" ? `→ owner or CONTINUE PR: ${lineFor(d).replace(/^#\d+ /, "")}`
+  : d.cls === "protected" ? "→ Bryce: tap (protected)" : "→ orchestrator: carry routine";
+
 const names = (pr) =>(pr?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
 const minsSince = (at, now) => (now - Date.parse(at || "")) / 60000;
 
@@ -163,7 +180,7 @@ const minsSince = (at, now) => (now - Date.parse(at || "")) / 60000;
  *   recentTrains = recent pulls of any state (train/ heads are picked out); landJobs = jobs of live land.yml runs.
  * @returns {Array<{ kind: "land" | "train" | "queue", line: string }>}
  */
-export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = null, recentTrains = [], landJobs = [], now = Date.now() }) {
+export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = null, recentTrains = [], landJobs = [], configVoid = {}, now = Date.now() }) {
   const out = [];
   const openTrains = new Set(open.filter(isTrain).map((p) => p.number));
   const boarded = openTrainCars(open);
@@ -227,6 +244,13 @@ export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = n
   const cfg = open.filter((p) => !p.draft && names(p).includes("land") && !names(p).includes("hold"))
     .map((p) => ({ n: p.number, m: configWaitMinutes(statuses[p.number], now) })).filter((c) => c.m != null).sort((a, b) => b.m - a.m || a.n - b.n);
   if (cfg.length) out.push({ kind: "config", line: `CONFIG-WAIT ${cfg.length} car(s) at config=FAIL, waiting on Bryce's config-ok: ${cfg.map((c) => `#${c.n} ${ageWord(c.m)}`).join(", ")}` });
+  // #9444 row 1: a sync voided config-ok and no session owns the re-tap (configVoid = config-carry decisions).
+  for (const p of open.filter((x) => configVoid[x.number] && !x.draft && names(x).includes("land") && !names(x).includes("hold")).sort((a, b) => a.number - b.number)) {
+    if (ownerWorking(p.body, now)) continue;
+    const lease = leaseState({ ...handoffLease(p.body), labels: names(p) }, now);
+    const d = configVoid[p.number], m = configWaitMinutes(statuses[p.number], now);
+    out.push({ kind: "config-void", line: `CONFIG-VOID #${p.number} ${m != null ? ageWord(m) : "?"}: config-ok void on ${String(d.head || "").slice(0, 8)} (${d.why}); lease ${lease} ${configVoidAct(d)}` });
+  }
   for (const { runId, job } of landJobs) {
     if (job?.status !== "queued") continue;
     const m = minsSince(job.created_at, now);
@@ -240,7 +264,7 @@ export function footer(list) {
   if (!list.length) return "= land-stall none";
   const n = (k) => list.filter((s) => s.kind === k).length;
   const ex = n("excluded");
-  return `= land-stall ${list.length} stall(s) (${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("stale-gate")} stale-gate, ${ex ? `${ex} excluded, ` : ""}${n("train") ? "train idle" : "trains ok"}, ${n("idle") ? "cars idle, " : ""}${n("config") ? "config wait, " : ""}${n("queue")} queued)`;
+  return `= land-stall ${list.length} stall(s) (${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("stale-gate")} stale-gate, ${ex ? `${ex} excluded, ` : ""}${n("train") ? "train idle" : "trains ok"}, ${n("idle") ? "cars idle, " : ""}${n("config") ? "config wait, " : ""}${n("config-void") ? `${n("config-void")} config void, ` : ""}${n("queue")} queued)`;
 }
 
 /** Gather the facts (GET only) and evaluate. `request` / `snapshot` injectable for tests. */
@@ -285,8 +309,11 @@ export function measure(opts = {}) {
     if (j.error) return { ok: false, error: `land.yml run ${run.id} jobs: ${j.error}` };
     for (const job of j.json || []) landJobs.push({ runId: run.id, job });
   }
+  // config-carry's core, only for land PRs whose gate refuses config (GET only).
+  const configVoid = {};
+  for (const p of landing) if (gateVoidsConfig(statuses[p.number])) { const d = judge(p, snap.get); if (d) configVoid[p.number] = d; }
   snap.save();
-  return { ok: true, stalls: stalls({ open, statuses, mergeable, deployTip, recentTrains: recent.json || [], landJobs, now: opts.now ?? Date.now() }), requests: snap.stats() };
+  return { ok: true, stalls: stalls({ open, statuses, mergeable, deployTip, recentTrains: recent.json || [], landJobs, configVoid, now: opts.now ?? Date.now() }), requests: snap.stats() };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -301,6 +328,7 @@ One line per land stall (#7837 F3), then \`= land-stall none|<k> stall(s) (…)\
   (a car of an open train gets no LAND-STALL or STALE-GATE line: the train measures it)
   STALL-IDLE        no train open; green car(s) waiting more than ${STALL_IDLE_MIN} min, each with its minutes (#9184)
   CONFIG-WAIT       one line: the land cars at config=FAIL waiting on Bryce's config-ok, with minutes (#9184)
+  CONFIG-VOID #<n>  a sync voided config-ok, no live owner: config-carry's verdict and who acts (#9444)
   LAND-QUEUE        a land.yml job queued more than ${QUEUE_MIN} min
 Read-only (GET). Exit 0 none, 1 a stall, 2 bad args, 3 API/token.`);
   const bad = argv.find((a) => a !== "--json");
