@@ -429,7 +429,7 @@ export function renderCacheBreaks(ctx) {
 }
 
 // Misattribution (X3): is this page the requested session's? `session` is the saved get_session object. Pure.
-const bareId = (id) => ownerKey(String(id || "").replace(/^[a-z]+:/, ""));
+const bareId = (id) => ownerKey(String(id || "").trim().replace(/^(?:cloud|claude|claude-cloud):/i, ""));
 export function attribution(rawEvents, session, requested = "") {
   const why = [];
   const s = session && session.ccr ? session.ccr : session || {};

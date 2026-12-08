@@ -68,6 +68,8 @@ test("resetOf reads an epoch resetsAt and the banner wording", () => {
 test("ownerSession pulls the id out of a Hand-off owner value", () => {
   assert.equal(ownerSession("claude:session_01BEw9UG7X1pKmQr7hkqyiM4"), "session_01BEw9UG7X1pKmQr7hkqyiM4");
   assert.equal(ownerSession("cursor:bc-1234"), null);
+  assert.equal(ownerSession("landing claude-cloud:cse_01BEw9UG7X1pKmQr7hkqyiM4 until 2026-12-08T05:00Z"), "cse_01BEw9UG7X1pKmQr7hkqyiM4");
+  assert.equal(ownerSession("codex:session_01BEw9UG7X1pKmQr7hkqyiM4"), null);
   assert.equal(ownerSession("-"), null);
 });
 
@@ -180,18 +182,24 @@ test("LAND-RED (#8075 row 1): a lapsed land PR with a refused gate or red CI is 
     pr(5, `landing cursor:bc-9 until ${past}`, ["land"]),
     pr(6, "landing claude:session_failedBBBB", ["land"]),
     pr(7, `claude:session_failedBBBB until ${past}`),
+    pr(8, `landing claude:session_missingHHHH until ${past}`, ["land"]),
+    pr(9, `landing claude:session_archivedHHHH until ${past}`, ["land"]),
   ];
-  assert.deepEqual(lapsedLandPrs(prs).map((p) => p.number), [1, 2, 4]);
+  assert.deepEqual(lapsedLandPrs(prs).map((p) => p.number), [1, 2, 4, 8, 9]);
   const board = [
     { number: 1, ci: "success", failing: [], merge: { state: "refused", rows: ["retest"] } },
     { number: 2, ci: "failure", failing: ["Unit tests"], merge: { state: "none", rows: [] } },
     { number: 3, ci: "failure", failing: [], merge: { state: "refused", rows: [] } },
     { number: 4, ci: "success", failing: [], merge: { state: "passed", rows: [] } },
     { number: 5, ci: "failure", failing: [], merge: { state: "refused", rows: [] } },
+    { number: 8, ci: "failure", failing: [], merge: { state: "none", rows: [] } },
+    { number: 9, ci: "failure", failing: [], merge: { state: "none", rows: [] } },
   ];
   assert.equal(boardRed(board[3]), null);
-  const out = landRedPrs([live, dead], prs, board);
-  assert.deepEqual(out.map((r) => [r.pr, r.act, r.red]), [[1, "RELAUNCH", "gate refused (retest)"], [2, "NUDGE", "ci failure; red: Unit tests"]]);
+  const archived = classifyChild(row("session_archivedHHHH", "COMPLETED", { session_status: "SESSION_STATUS_ARCHIVED" }));
+  const out = landRedPrs([live, dead, archived], prs, board);
+  assert.deepEqual(out.map((r) => [r.pr, r.act, r.red]), [[1, "RELAUNCH", "gate refused (retest)"], [2, "NUDGE", "ci failure; red: Unit tests"], [8, "RECONCILE", "ci failure"], [9, "RELAUNCH", "ci failure"]]);
+  assert.ok(!unwatchedLandPrs([live, dead], prs).some((r) => r.pr === 8));
   assert.equal(landRedLines(out)[0], `LAND-RED #1 owner landing claude:session_failedBBBB lapsed (until ${past}) · gate refused (retest) → RELAUNCH: launch CONTINUE PR 1 (steward §After land)`);
 });
 
