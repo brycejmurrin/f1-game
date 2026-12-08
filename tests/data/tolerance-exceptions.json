@@ -65,6 +65,11 @@
       "file": "tests/unit/track-editor-geometry.test.mjs",
       "line": "assert.ok(ok >= 45, ok + \"/120 spiralled splices rejoined without a new crossing\")",
       "reason": "Not a widen: the meaning of `ok` changed (#8330 finding 5, PR #8363). The old `ok >= 100` counted 71 of 120 splices that committed a rejoin ADDING self-crossings and reported success (the bug). splice now refuses those, so the same population is `ok + crossed`, which keeps the >= 100 floor in the line above; `ok >= 45` is a new clean-only floor (49 measured) and `crossed >= 60` pins the refusals (71 measured)."
+    },
+    {
+      "file": "tests/unit/game-ctx-surface.test.mjs",
+      "line": "shadow.sites >= 5700",
+      "reason": "Not a tolerance: an extractor-health inventory floor on G reference sites. #9281 m2 (NetPlay deps bag) and #9284 m3 (CarDraw view V) move reads off G by design, so the true count falls from 5979 to about 5750-5800 with both merged; 5700 keeps about 1% headroom over that."
     }
   ]
 }

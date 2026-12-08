@@ -190,6 +190,7 @@ function decalRig(opts = {}) {
     },
   };
   const make = new Function("G", "LiveryTex", "deps", "Log", "requestIdleCallback", "setTimeout", "idle", `
+    const V = G;   // car-draw's read-only render view (#9284 m3)
     const DECAL_TEX_CACHE_MAX = 36;
     const _decalTeams = [], _decalNums = [], _decalMats = [], _decalSetup = [];
     let _decalCount = 0;
@@ -422,7 +423,7 @@ test("drawCarDecals re-reads _decalTexCache every frame via decalTextureFor", ()
   const src = fs.readFileSync(path.join(ROOT, "js/car/car-draw.js"), "utf8");
   const draw = src.slice(src.indexOf("function drawCarDecals("), src.indexOf("function flushDecals("));
   assert.match(draw, /const tex = decalTextureFor\(team, num, usePlayerSetup\)/);
-  assert.match(draw, /G\.gfx\.drawDecal\(mesh, modelMat, tex/);
+  assert.match(draw, /V\.gfx\.drawDecal\(mesh, modelMat, tex/);
   const flush = src.slice(src.indexOf("function flushDecals("), src.indexOf("function setPlayerParts("));
   assert.match(flush, /drawCarDecals\(/);
   assert.match(flush, /reapHiResGrave\(\)/);

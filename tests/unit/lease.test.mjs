@@ -54,7 +54,9 @@ const ADOPT_6849 = at("2026-11-26T05:52:08Z", "adopts PR #6849 — claude:sessio
 test("adopted-unleased: #6849's 05:52Z state is flagged; a written lease or a later release clears it", () => {
   const body = handoff("none");
   assert.deepEqual(adoptedUnleased(body, [ADOPT_6849], 6849), { session: "claude:session_01BEw9UH2EnmpdF9otmgPFuC", at: "2026-11-26T05:52:08Z" });
-  assert.equal(adoptedUnleased(handoff("claude-code:session_01BEw9UH2EnmpdF9otmgPFuC until 2026-11-26T09:52Z"), [ADOPT_6849], 6849), null, "the host may differ; the session id matches");
+  assert.equal(adoptedUnleased(handoff("claude-code:session_01BEw9UH2EnmpdF9otmgPFuC until 2026-11-26T09:52Z"), [ADOPT_6849], 6849), null, "Claude provider aliases match");
+  assert.equal(adoptedUnleased(handoff("codex:session_01BEw9UH2EnmpdF9otmgPFuC"), [ADOPT_6849], 6849)?.session, "claude:session_01BEw9UH2EnmpdF9otmgPFuC");
+  assert.equal(adoptedUnleased(handoff("none (claude:session_01BEw9UH2EnmpdF9otmgPFuC)"), [ADOPT_6849], 6849)?.session, "claude:session_01BEw9UH2EnmpdF9otmgPFuC");
   assert.equal(adoptedUnleased(body, [ADOPT_6849, at("2026-11-26T06:30:00Z", "releases PR #6849 at ef8359cc")], 6849), null);
   assert.equal(adoptedUnleased(body, [], 6849), null, "no adoption: nothing to flag");
   // #9259 R8: `cse_X` and `session_X` are one session on either side.
@@ -78,7 +80,8 @@ test("ship-pr refuses an adopted-unleased PR before ready-gate runs; a leased on
   assert.deepEqual(out, leaseRefusal(6849, handoff("none"), [ADOPT_6849]));
   assert.equal(go(handoff("claude:session_01BEw9UH2EnmpdF9otmgPFuC until 2026-11-26T09:52Z")), 0);
   assert.equal(ran, 1);
-  assert.equal(ship(["--pr", "6849"], { run: () => 0, log: () => {}, closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body: handoff("none") } }), getComments: () => ({ error: "HTTP 500" }) }), 0, "unreadable comments: no refusal, ready-gate judges");
+  assert.equal(ship(["--pr", "6849"], { run: () => (ran++, 0), log: () => {}, closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body: handoff("none") } }), getComments: () => ({ error: "HTTP 500" }) }), 3, "unreadable comments prevent a ship receipt");
+  assert.equal(ran, 1, "the unreadable history stopped the gate from running");
 });
 
 test("child-health reads both words: a released owner is skipped, a landing one is NONE", () => {

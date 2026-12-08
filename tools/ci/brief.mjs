@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @doc Worker brief: render from a JSON spec, lint a hand-written one (STOP AT, TIP), refuse a duplicate launch.
 //
-//   node tools/ci/brief.mjs render --spec <spec.json> [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>]
+//   node tools/ci/brief.mjs render --spec <spec.json> [--attended] [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>]
 //   node tools/ci/brief.mjs lint <brief.txt>
 //   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
 //   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> | --sync <pr> [--sessions <list_sessions.json>] [--allow-merged]
@@ -26,7 +26,7 @@
 //   a red, so admit 0 does not refuse it), admitOverride: { words, at } }.
 // #9189 (from #9173): the LAUNCH block always carries source_url (F4: two workers launched with no repository) and
 // extra_allowed_tools [send_message] (F8: a worker's one report sat on an approval prompt); an owned PROTECTED path
-// (isProtectedConfigPath, merge-gate.mjs) prints `ATTENDED ONLY:` (launch it while Bryce is on to tap). The admit gate
+// (isProtectedConfigPath, merge-gate.mjs) requires `--attended` and emits a handoff without launch metadata. The admit gate
 // (F5): `--admit <n>` (or a pasted status-board `admit N (…)` line, or APEX_ADMIT) at 0 refuses an ISSUE or a CONTINUE
 // PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED and TASK never wait.
 // Named cards in `subagents` supply the first report row to pass into each spawn prompt (#8584 E1).
@@ -92,6 +92,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { listOpenPulls } from "./closing-refs.mjs";
 import { api as ghApi } from "./github-api.mjs";
+import { gitRun } from "../lib/git-run.mjs";
 import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, blockTexts } from "./lib/roles.mjs";
@@ -100,7 +101,7 @@ import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS } from "./needs-sync.mjs";
 import { ownerKey } from "./lib/write-guard.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> --head <sha> --verdict <needs-sync verdict> [--branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file> | --assert-current] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> --head <sha> --verdict <needs-sync verdict> [--branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file> | --assert-current] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -163,8 +164,28 @@ export function roleEnv(nameOrRole, roles = loadRoles()) {
 export const REPO_URL = "https://github.com/brycejmurrin/f1-game";
 /** Tools a worker may call without a prompt: its one report (#9189 F8). */
 export const EXTRA_ALLOWED_TOOLS = Object.freeze(["mcp__claude-code-remote__send_message"]);
-/** The owned paths only Bryce's own config-ok tap covers: the launch is ATTENDED ONLY. Pure. */
-export const attendedPaths = (owned = []) => (owned || []).map((p) => String(p).replace(/^\.\//, "")).filter(isProtectedConfigPath);
+/** Resolve OWNED paths and Git pathspecs against the same protected-path policy as the merge gate. */
+export function attendedPaths(owned = []) {
+  const protectedPaths = new Set();
+  const scopes = [];
+  for (const value of owned || []) {
+    const file = path.posix.normalize(String(value).replace(/\\/g, "/")).replace(/\/$/, "") || ".";
+    if (path.posix.isAbsolute(file) || /^(?:\.\.(?:\/|$)|:|[a-z]:)/i.test(file) || isProtectedConfigPath(file) || isProtectedConfigPath(`${file}/`)) {
+      protectedPaths.add(file);
+    } else {
+      const wildcard = file.search(/[*?\[]/);
+      // Expand a directory wildcard from its fixed parent; the intended leaf may be a new, untracked file.
+      const parent = file.slice(0, file.lastIndexOf("/", wildcard) + 1);
+      scopes.push(wildcard >= 0 && wildcard < file.lastIndexOf("/") ? parent || "." : file);
+    }
+  }
+  if (scopes.length) {
+    const tracked = gitRun(["ls-files", "-z", "--", ...scopes], { trim: false });
+    const matches = tracked.code === 0 ? tracked.out.split("\0").filter(isProtectedConfigPath) : scopes;
+    for (const file of matches) protectedPaths.add(file);
+  }
+  return [...protectedPaths];
+}
 export const ADMIT_ENV = "APEX_ADMIT";
 /** The admit count the caller passed: --admit=<n> / --admit <n> (a bare number or status-board's `admit N (…)` line),
  *  else $APEX_ADMIT; null when neither (no gate), NaN when unreadable. Pure. */
@@ -353,8 +374,9 @@ function subagentReportRows(subagents) {
 }
 
 /** The brief text, then a blank line and the `LAUNCH:` block (create_session metadata, not sent). */
-export function renderBrief(s, roles = loadRoles()) {
+export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const env = roleEnv(envRoleOf(s), roles);
+  const protectedPaths = attendedPaths(s.owned);
   const steps = [...(s.humanSteps || []), ...predictSteps(s.owned).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
   const tip = s.tip;
   const lines = [
@@ -382,15 +404,21 @@ export function renderBrief(s, roles = loadRoles()) {
     `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${ORCH_ADDRESS})`,
     ...(s.subagents ? [`SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
     "",
+  ];
+  if (attended || protectedPaths.length) {
+    const paths = protectedPaths.length ? ` ${protectedPaths.join(", ")}.` : "";
+    lines.push(`ATTENDED ONLY:${paths} Hand this brief to Bryce's attended session. The required edit and config approvals still apply.`);
+    return lines.join("\n");
+  }
+  lines.push(
     "LAUNCH: (create_session metadata; not part of the sent text)",
     `  env: ${env.role} ("${env.name}") · permission_mode ${s.permissionMode || env.permissionMode} · tags ["${sessionTag(s.kind, specId(s))}"]`,
     `  model: ${modelOf(s, env) === "inherited" ? "inherited (omit create_session model)" : `${modelOf(s, env)} (create_session model)`}`,
     `  source_url: ${s.sourceUrl || REPO_URL}${s.branch ? ` · source_revision ${s.branch}` : ""}`,
     `  extra_allowed_tools: ${JSON.stringify(EXTRA_ALLOWED_TOOLS)}`,
-    ...(attendedPaths(s.owned).length ? [`  ATTENDED ONLY: ${attendedPaths(s.owned).join(", ")} (PROTECTED: launch while Bryce is on to tap config-ok)`] : []),
     ...(s.quotaOverride ? [`  quota override (Bryce's words, ${s.quotaOverride.at}): "${s.quotaOverride.words}"`] : []),
     ...(s.admitOverride ? [`  admit override (Bryce's words, ${s.admitOverride.at}): "${s.admitOverride.words}"`] : []),
-  ];
+  );
   return lines.join("\n");
 }
 
@@ -779,6 +807,15 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     spec = stampAskAt(spec, now());
     const p = specProblems(spec, undefined, { now: now() });
     if (p.length) { p.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-refused — ${p.length} problem(s)`); return 1; }
+    const attended = rest.includes("--attended");
+    if (attended) {
+      log(renderBrief(spec, undefined, { attended }));
+      return 0;
+    }
+    if (attendedPaths(spec.owned).length) {
+      log("= brief attended-required — protected edits need an attended session; use --attended to prepare a handoff, or assign read-only research");
+      return 2;
+    }
     const q = quotaState(rest, env), refused = quotaRefusal(spec, q);
     if (refused) { log(refused); return 2; }
     if (QUOTA_GATED.includes(q)) log(`warning: the rate limit reads ${q}; launching on Bryce's override (${spec.quotaOverride.at})`);

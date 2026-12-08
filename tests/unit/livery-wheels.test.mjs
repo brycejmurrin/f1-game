@@ -94,7 +94,7 @@ test("Car3D.build: no tint = byte-identical car; tint changes only wheel-vertex 
 });
 
 test("wheel mesh caches key on the tints (source pins)", () => {
-  const draw = read("js/car/car-draw.js");
+  const draw = read("js/car/car-wheels.js");   // the race wheel caches: CarWheels.createRaceWheels (#9284 m3)
   assert.match(draw, /playerWheelId \+ wt\.key/, "player wheel key lacks the tint key");
   assert.match(draw, /st\.fwKeyFull = base \+ wt\.key/,"field wheel key lacks the tint key");
   assert.match(draw, /wt\.cal \|\| \(playerBrakeVisual/);

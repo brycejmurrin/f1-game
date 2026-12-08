@@ -326,7 +326,7 @@ test("wiring: present() dispatches the rig warm after the entry and mirror warms
   assert.ok(TLX.includes("_coAppend(mesh.geo, model, opts)) return;   // R1\n          if (_capture) { _captureRec(mesh, model, opts); return; }"), "draw() captures right after the coalesce line");
   assert.ok(TLX.includes("_capture = recs; _coOn = false;"), "coalescing is off while capturing, so _coAppend never takes a rig draw");
   assert.ok(TLX.includes("\n        warmDraws,   //"), "the backend publishes warmDraws");
-  assert.ok(CAR_DRAW.includes("G.gfx.warmDraws(() => drawCockpitRig(c, _rigWarmBase, 0, paint),"),
+  assert.ok(CAR_DRAW.includes("V.gfx.warmDraws(() => drawCockpitRig(c, _rigWarmBase, 0, paint),"),
     "cockpit and helmet share this rig");
   assert.ok(TLX.includes("          if (_rigWarm && !_rigWarm.started) _rigWarm.seen++;   // a present reached the queue (warmDraws' re-arm)\n          if (!_warmPending && !_deviceLost) { if (_warmRequested)"),
     "present() marks a queued job seen before its dispatch (the harness mirrors that line)");
@@ -338,7 +338,7 @@ test("wiring: present() dispatches the rig warm after the entry and mirror warms
   const tel = CAR_DRAW.slice(CAR_DRAW.indexOf("function warmCockpitTelemetry()"), CAR_DRAW.indexOf("function drawCockpitRig("));
   for (const d of ["getGearDigit(1), _rigWarmBase, _rigFx", "getSpeedDigit(0), _rigWarmBase, _rigFx", "getLedStrip(0, ws), _rigWarmBase, _rigFx"])
     assert.ok(tel.includes(d), `warmCockpitTelemetry draws ${d}`);
-  assert.ok(CAR_DRAW.includes("const fx = _rigFx;\n      G.gfx.draw(getGearDigit("), "the race draws the same telemetry with the same material object");
+  assert.ok(CAR_DRAW.includes("const fx = _rigFx;\n      V.gfx.draw(getGearDigit("), "the race draws the same telemetry with the same material object");
   const i = GAME.indexOf('spanAsync("rigWarm"'), j = GAME.indexOf('spanAsync("mirrorPrepare"');
   assert.ok(i > 0 && j > i, "startRaceBody awaits the rig warm under the cover, before the mirror preparation");
   assert.ok(GAME.indexOf('spanAsync("warmCarAssets"') < i, "after the car meshes exist");

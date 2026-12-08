@@ -104,7 +104,7 @@ do not do: record it in the PR body and add `needs-decision`.
 
 1. On a wake re-read the CURRENT tip, not the notification commit: `node tools/ci/ci-watch.mjs --pr <n> --once`
    (one call: the PR line, then the `= ci` line; add `--failures-only --tests` for a red's failing tests and log
-   tail; its verdict carries the tally `(N jobs, F failed, S skipped)`, never a `check-runs | group_by`), then `node tools/ci/needs-sync.mjs <branch>`. `running (0 failed)` is not green; `cancelled` is not a verdict (AGENTS.md rule 8): list the jobs, a job
+   tail; its verdict carries the tally `(N jobs, F failed, S skipped)`, never a `check-runs | group_by`), then `node tools/ci/needs-sync.mjs <branch>` (cached refs, verdict first, exit 0 = no sync; `--fetch` re-reads the remote: background it). `running (0 failed)` is not green; `cancelled` is not a verdict (AGENTS.md rule 8): list the jobs, a job
    at its `timeout-minutes` cap with zero failures is a real red. Verdict table: [`references/ci-verdicts.md`](references/ci-verdicts.md).
 2. Agent `ci-red-triage` names the job, test and assertion; its `base:` line says whose it is.
 3. **A red you did not cause is someone else's first.** `node tools/ci/pr-board.mjs --json` (open PRs: heads, state,

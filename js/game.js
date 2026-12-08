@@ -78,7 +78,7 @@ const { load: loadBackendScripts } = ScriptLoader.create();
 const lazyBundles = LazyBundles.create({
   els, loadBackendScripts, getContext: () => G,
   applyLightTuneIfReady: () => { if (ltStore) applyLightTune(); },
-  createNetwork: () => { netPlay = NetPlay.create(G, { qualiNet }); netLobby = NetLobby.create(G, { raceSettings, qualiNet }); return netLobby; },
+  createNetwork: () => { netPlay = NetPlay.create(netPlayDeps()); netLobby = NetLobby.create(G, { raceSettings, qualiNet }); return netLobby; },
   bindAgent: () => { if (typeof ApexApi !== "undefined") { window.__apex = ApexApi.create(G, restoreFreePlaySelection); } },
   // Adopt the real audio instances onto the boot handles once LAZY_AUDIO reinjects the `var` globals (#6952); `once` latches each part (a retry re-runs only the one that threw).
   onAudioReady: (once = (k, f) => f()) => {
@@ -1392,6 +1392,19 @@ function swapGridSlots(a, b) {
     c._prevS = c.s;
   }
   return true;
+}
+
+// NetPlay's whole read set, its deps bag instead of G (#9281 m2). Never a snapshot of a let: the members G
+// already declares are copied as G's own live accessors and functions (netNow/netStart stay one get/set pair,
+// shared with js/agent/apex-net.js); the five that only NetPlay reads live here and nowhere on G.
+function netPlayDeps() {
+  const d = {
+    get qualiNet() { return qualiNet; }, get gridPreOrdered() { return gridPreOrdered; }, COUNTDOWN_S, swapGridSlots,
+    // The session's race clock: the shared green's elapsed time once racing, never behind the local raceT.
+    get netRaceT() { const t = state === "race" && netGreen ? (netGreen.now() - netGreen.base) / 1000 : raceT; return Number.isFinite(t) ? Math.max(raceT, t) : raceT; },
+  };
+  for (const k of "track cars player lapsTarget raceT netNow netStart wireId setCarRole retireCar announce applyCaution cautionLevel worldFromTrack".split(" ")) Object.defineProperty(d, k, Object.getOwnPropertyDescriptor(G, k));
+  return d;
 }
 
 function recomputePlayerMods() {
@@ -3204,10 +3217,6 @@ const G = {
   // The FLYBY SHOT EDITOR's saved list, or null for the shipped sequence.
   // Read-only here: flybyPanel writes it, reloadFlybyShots() reads it back.
   get flybyShots() { return flybyShots; },
-  // True when the last gridUp() laid the grid from a pre-order (qualifying) —
-  // the same slots on every peer — rather than from the pace order, which seats
-  // the LOCAL player at P12 and so differs per machine.
-  get gridPreOrdered() { return gridPreOrdered; },
   get lens() { return _lens; },
   get raceWeather() { return raceWeather; }, set raceWeather(v) { setRaceWeather(v); },
   get sectorBests() { return lapRec.sectorBests; }, set sectorBests(v) { lapRec.sectorBests = v; },
@@ -3317,7 +3326,7 @@ const G = {
   // world←(s,x) for the incident sim's guarded handover writeback (js/physics/incident-sim.js);
   // its inverse trackFrom reaches the sim through IncidentSim.create deps.
   worldFromTrack: (s, x, out) => worldFromTrack(s, x, out || smp2),   // `out` (a Tracks.sample record) keeps the sample at s
-  GAME_LAPS, TT_LAPS, LONG_GRIP, COUNTDOWN_S,
+  GAME_LAPS, TT_LAPS, LONG_GRIP,
   raceProfile,   // the race-entry stopwatch (startRace), read by __apex.raceProfile()
   // The friction-circle constants, for js/race/quali-model.js: it runs a quasi-steady
   // lap simulation off the SAME numbers the driving model uses, so a simulated
@@ -3342,7 +3351,6 @@ const G = {
   // would make an Object.seal(G) throw rather than no-op, since every writer is
   // a strict-mode IIFE. A session's clock, not the page's: netplay nulls it
   // between sessions so a stale value cannot date a fresh session's deadlines.
-  get netRaceT() { const t = state === "race" && netGreen ? (netGreen.now() - netGreen.base) / 1000 : raceT; return Number.isFinite(t) ? Math.max(raceT, t) : raceT; },
   get netNow() { return netNow; }, set netNow(v) { netNow = v; },
   // The countdown clock and how many lamps are lit. netStartArm has always
   // written G.countT and, with no accessor here, it has always gone nowhere —
@@ -3367,13 +3375,13 @@ const G = {
   loadingInfo,                          // what the loading card describes — the flyby editor previews it
   menuPrep,                             // the menu's race prep, read-only (__apex.menuPrep)
   get loadingScreen() { return loadingScreen; },   // js/ui/loading-screen.js — the editor drives the card's geometry
-  setCarRole, modsFor, swapGridSlots,   // multiplayer seam — see setCarRole
+  setCarRole, modsFor,                  // multiplayer seam — see setCarRole
+  wireId,                               // stable cross-peer car identity
   followCar: (c) => { cars.forEach((o) => setCarRole(o, false, o === c)); player = c; },   // a replay: the camera, HUD and audio move to this car; nobody drives (js/race/real-replay.js)
   setPip: (c, m) => mirrorPass.setSubject(c, m),   // the broadcast PiP's car and shot (js/race/broadcast.js → js/render/shared/mirror-pass.js)
   goRolling: () => { if (state !== "count") return false; GfxEscalation.resetReloadBudget(); setState("race", "rolling-start"); launchT0 = raceT; els.lights.hidden = true; for (const l of els.lights.children) l.classList.remove("on"); lightsLit = COUNTDOWN_S; cars.forEach((c) => { c.launchOn = false; }); return true; },   // a mid-race jump-in: green at once, no gantry, no launch model — the field is already at speed (js/race/real-race.js)
   // …and its hand-over counts on the gantry's plate (4, 3, 2, 1, GO; null clears): a big number where the lights are, not a queued radio card.
   handoverCount: (v) => { const on = v != null; els.lights.classList.toggle("count", on); if (on) els.lights.dataset.count = String(v); else delete els.lights.dataset.count; els.lights.hidden = !on; },
-  wireId,                               // stable cross-peer car identity
   setScale: (...a) => setScale(...a),   // const from UiScale.create(G) below — defer
   // Debug teleports can run while a headless/SwiftShader frame is starved.
   // Let apex.js synchronise its observable HUD state without waiting for rAF.

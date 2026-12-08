@@ -6,7 +6,7 @@ effort: medium
 omitClaudeMd: true
 maxTurns: 40
 disallowedTools: Write, Edit, NotebookEdit
-tools: mcp__apex-lsp__lsp_symbols, mcp__apex-lsp__lsp_definition, mcp__apex-lsp__lsp_references, mcp__apex-lsp__lsp_callers, mcp__apex-lsp__lsp_outline, mcp__apex-lsp__lsp_hover, mcp__apex-lsp__output_read, Bash, Read, Grep, Glob, WebFetch, WebSearch
+tools: mcp__apex-lsp__lsp_symbols, mcp__apex-lsp__lsp_definition, mcp__apex-lsp__lsp_references, mcp__apex-lsp__lsp_callers, mcp__apex-lsp__lsp_outline, mcp__apex-lsp__lsp_hover, mcp__apex-lsp__output_read, Bash, Read, Grep, Glob, WebFetch, WebSearch, ToolSearch
 hooks:
   PreToolUse:
     - matcher: "Bash"

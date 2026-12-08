@@ -133,7 +133,7 @@ test("apex-tools stdio: initialize → tools/list → apex_catalog from a non-re
   assert.equal(r.init.serverInfo?.name, "apex-tools-mcp");
   assert.equal(r.tools.length >= 30, true, `tools/list returned ${r.tools.length}`);
   assert.equal(r.tools.some((t) => t.name === "apex_catalog"), true);
-  assert.equal(r.tools.some((t) => t.name === "apex_pick_tests"), true);
+  assert.equal(r.tools.some((t) => t.name === "apex_verify"), true);
   assert.notEqual(r.call.isError, true, JSON.stringify(r.call).slice(0, 400));
   const body = JSON.parse(r.call.content[0].text);
   assert.equal(body.ok, true);
