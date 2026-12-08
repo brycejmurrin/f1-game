@@ -39,6 +39,15 @@ export function handoffLease(body) {
 /** `landing` | `released` when the owner value starts with that word, else null. Pure. */
 export const leaseWord = (owner) => STATE_WORD.exec(String(owner || ""))?.[1]?.toLowerCase() || null;
 
+/** The named owner, with the Claude provider and session aliases normalized. Other hosts keep their own ids. */
+export function leaseOwnerKey(owner) {
+  const token = String(owner ?? "").trim().replace(STATE_WORD, "").split(/\s+/, 1)[0];
+  const claude = /^(?:cloud|claude|claude-code|claude-cloud):(.*)$/i.exec(token);
+  if (claude) return `cloud:${ownerKey(claude[1])}`;
+  if (/^(?:cse|session)_/i.test(token)) return `cloud:${ownerKey(token)}`;
+  return token;
+}
+
 const byTime = (comments) => [...(comments || [])].sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0));
 
 /** The owner-change comments on PR `number`, oldest first: { kind: "adopt" | "release", session, at }. Pure. */
@@ -77,15 +86,11 @@ export function leaseState({ owner, until, labels = [], comments = null, number 
 }
 
 /** ADOPTED-UNLEASED: { session, at } of the newest adoption when the owner line does not name its session and no
- *  release followed it, else null. The session matches by its id after the host (`claude:session_x` ~ `session_x`). Pure. */
+ *  release followed it, else null. Claude aliases refer to the same provider; other owners match by the full token. Pure. */
 export function adoptedUnleased(body, comments, number) {
   const evs = ownerEvents(comments, number);
   const last = evs[evs.length - 1];
   if (!last || last.kind !== "adopt") return null;
-  const id = ownerKey(String(last.session || "").replace(/^[^:]*:/, ""));
-  // #9259 R8: `cse_X` and `session_X` name one session, on either side.
-  const owner = String(handoffLease(body).owner).split(/\s+/).map(ownerKey).join(" ");
-  // A whole token (#7505 R4): adopter `session_1` is not named by an owner line that says `session_12`.
-  const esc = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return id && new RegExp(`(?:^|[^\\w-])${esc}(?![\\w-])`).test(owner) ? null : { session: last.session, at: last.at };
+  const id = leaseOwnerKey(last.session);
+  return id && id === leaseOwnerKey(handoffLease(body).owner) ? null : { session: last.session, at: last.at };
 }

@@ -9,6 +9,7 @@ import { main as body, applyOp, applyOps, appendWarning, planOps, openItems, shr
 import { main as post } from "../../tools/ci/gh-post.mjs";
 import { main as openPr, claimState, scopedMembers, memberKey } from "../../tools/ci/open-pr.mjs";
 import { main as ship, nextCalls, planEdit, applyOwnerRefusal } from "../../tools/ci/ship-pr.mjs";
+import { planHash } from "../../tools/ci/ready-gate.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const GUARD = fs.readFileSync(path.join(ROOT, ".claude/hooks/github_rules.py"), "utf8");   // the one table bash-guard.py and github-mcp-guard.sh import
@@ -149,14 +150,26 @@ test("open-pr: refuses a body without Closes/Refs; a second run reports the open
 
 const ME = { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01ME" };
 const OWNED = "## Hand-off\n```handoff\nhead: abc\nowner: cloud:session_01ME until 2099-01-01T00:00:00Z\nnext: land\n```";
+const SHIP_HEAD = "1".repeat(40);
+
+function shipFixture(initial = {}) {
+  let pr = { state: "open", draft: true, labels: [], body: OWNED, head: { sha: SHIP_HEAD }, ...initial };
+  const receipt = { kind: "ready", head: pr.head.sha, planHash: planHash(pr.body), ok: true };
+  return {
+    getPr: () => ({ json: pr }),
+    getReceipt: (n) => ({ ...receipt, pr: n, at: new Date().toISOString() }),
+    update: (patch) => { pr = { ...pr, ...patch }; },
+  };
+}
 
 test("ship-pr --apply is owner-only: owned passes; not owned, no session, released or malformed handoff refuse and write nothing", () => {
   const acts = [], out = [];
   const go = (body, env, { getPr, draft = true } = {}) => {
     out.length = 0;
+    const fixture = shipFixture({ draft, body });
     return ship(["--pr", "7", "--apply", "--unsubscribed"], { run: () => (acts.push(["gate"]), 0), log: (l) => out.push(l), closing: () => (acts.push(["closing"]), { ok: true, lines: [] }),
-      getPr: getPr || (() => ({ json: { state: "open", draft, labels: [], body } })), getComments: () => ({ json: [] }),
-      flip: (n) => (acts.push(["flip", n]), { json: null }), label: (n) => (acts.push(["land", n]), { json: [] }), env });
+      getPr: getPr || fixture.getPr, getReceipt: fixture.getReceipt, getComments: () => ({ json: [] }),
+      flip: (n) => { acts.push(["flip", n]); fixture.update({ draft: false }); return { json: null }; }, label: (n) => (acts.push(["land", n]), { json: [] }), env });
   };
   assert.equal(go(OWNED, ME), 0, "owned");
   assert.deepEqual(acts.filter((a) => a[0] !== "closing" && a[0] !== "gate"), [["flip", 7], ["land", 7]]);
@@ -193,6 +206,7 @@ test("ship-pr --apply is owner-only: owned passes; not owned, no session, releas
   assert.deepEqual(acts, []);
   assert.deepEqual(out, ["ship --apply refused #7: owner-only, and the PR could not be read to check its Hand-off owner (HTTP 502). Nothing written."]);
   assert.deepEqual(applyOwnerRefusal(7, OWNED, "cloud:session_01ME"), []);
+  assert.deepEqual(applyOwnerRefusal(7, OWNED.replace("cloud:session_01ME", "claude-cloud:cse_01ME"), "cloud:session_01ME"), []);
   acts.length = 0;
   assert.equal(ship(["--pr", "7"], { run: () => 0, log: () => {}, closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { state: "open", draft: true, labels: [], body: "" } }),
     getComments: () => ({ json: [] }), flip: () => (acts.push("flip"), {}), label: () => (acts.push("land"), {}), env: {} }), 0, "plain ship-pr (no --apply) needs no owner");
@@ -202,10 +216,10 @@ test("ship-pr --apply is owner-only: owned passes; not owned, no session, releas
 test("ship-pr --apply: a red gate flips nothing; a green gate makes exactly the flip and the land POST; hints are gh api REST", () => {
   const acts = [], out = [];
   const go = (code, pr = { draft: true, labels: [] }, argv = ["--pr", "7", "--apply", "--unsubscribed"]) => {
-    pr = { state: "open", ...pr };
+    const fixture = shipFixture(pr);
     out.length = 0;
-    return ship(argv, { run: () => code, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body: OWNED, ...pr } }), getComments: () => ({ json: [] }),
-      flip: (n) => (acts.push(["flip", n]), { json: null }), label: (n) => (acts.push(["land", n]), { json: [] }), env: ME });
+    return ship(argv, { run: () => code, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: fixture.getPr, getReceipt: fixture.getReceipt, getComments: () => ({ json: [] }),
+      flip: (n) => { acts.push(["flip", n]); fixture.update({ draft: false }); return { json: null }; }, label: (n) => (acts.push(["land", n]), { json: [] }), env: ME });
   };
   assert.equal(go(1), 1);
   assert.deepEqual(acts, [], "a red gate: no flip, no label");
@@ -233,9 +247,13 @@ test("ship-pr --apply: a red gate flips nothing; a green gate makes exactly the 
 
 test("ship-pr --apply refuses without --unsubscribed before anything runs; a refused gate says re-subscribe (#8502 row 4)", () => {
   const acts = [], out = [];
-  const go = (argv, code = 0) => { out.length = 0; return ship(argv, { run: () => (acts.push("gate"), code), log: (l) => out.push(l),
-    closing: () => (acts.push("closing"), { ok: true, lines: [] }), getPr: () => ({ json: { state: "open", draft: true, labels: [], body: OWNED } }),
-    getComments: () => ({ json: [] }), flip: () => (acts.push("flip"), {}), label: () => (acts.push("land"), {}), env: ME }); };
+  const go = (argv, code = 0) => {
+    const fixture = shipFixture();
+    out.length = 0;
+    return ship(argv, { run: () => (acts.push("gate"), code), log: (l) => out.push(l),
+      closing: () => (acts.push("closing"), { ok: true, lines: [] }), getPr: fixture.getPr, getReceipt: fixture.getReceipt,
+      getComments: () => ({ json: [] }), flip: () => { acts.push("flip"); fixture.update({ draft: false }); return {}; }, label: () => (acts.push("land"), {}), env: ME });
+  };
   assert.equal(go(["--pr", "7", "--apply"]), 1);
   assert.deepEqual(acts, [], "no gate, no flip, no label");
   assert.deepEqual(out, ["ship --apply refused #7: call unsubscribe_pr_activity on #7 first, then re-run with --apply --unsubscribed (your own flip and `land` would otherwise wake you for nothing, #8502 row 4). Nothing written."]);
@@ -247,6 +265,39 @@ test("ship-pr --apply refuses without --unsubscribed before anything runs; a ref
   assert.deepEqual(acts, ["closing", "gate", "flip", "land"]);
   assert.equal(out.at(-1), "land requested on #7: refresh the Hand-off (node tools/ci/gh-body.mjs --pr 7 --set 'owner: landing <host>:<id>'), send UNOWNED #7 <head7>, end the turn; GitHub merges it, not you.");
   assert.equal(nextCalls(7)[0], "0. unsubscribe_pr_activity on #7 FIRST (host tool): your own flip and `land` otherwise wake you for nothing (#8502 row 4)");
+});
+
+test("ship-pr rechecks adoption, the head, Plan and owner before each write", () => {
+  const moved = { head: { sha: "2".repeat(40) } };
+  const adopted = { body: "adopts PR #7 — codex:session_01ME", created_at: "2026-12-08T05:00:00Z" };
+  const cases = [
+    { initialComments: { error: "HTTP 503" }, expected: [3, []] },
+    { finalComments: { error: "HTTP 503" }, expected: [3, ["gate"]] },
+    { initial: { comments: 1 }, expected: [3, []] },
+    { finalComments: { json: [adopted] }, expected: [1, ["gate"]] },
+    { finalComments: { json: [{ ...adopted, body: "releases PR #7" }] }, expected: [1, ["gate"]] },
+    { afterGate: moved, expected: [1, ["gate"]] },
+    { afterGate: { body: `## Plan\n- [ ] new work\n\n${OWNED}` }, expected: [1, ["gate"]] },
+    { afterGate: { body: OWNED.replace("cloud:", "codex:") }, expected: [1, ["gate"]] },
+    { afterGate: { labels: [{ name: "hold" }] }, expected: [1, ["gate"]] },
+    { receipt: { head: moved.head.sha }, expected: [1, ["gate"]] },
+    { receipt: { at: new Date(Date.now() - 60_000).toISOString() }, expected: [1, ["gate"]] },
+    { afterFlip: moved, expected: [1, ["gate", "flip"]] },
+    { afterFlip: { draft: true }, expected: [3, ["gate", "flip"]] },
+  ];
+  for (const variant of cases) {
+    const writes = [];
+    const fixture = shipFixture(variant.initial);
+    const result = ship(["--pr", "7", "--apply", "--unsubscribed"], {
+      closing: () => ({ ok: true }), log: () => {}, env: ME, getPr: fixture.getPr,
+      getComments: () => (writes.length ? variant.finalComments : variant.initialComments) ?? { json: [] },
+      getReceipt: (n) => ({ ...fixture.getReceipt(n), ...variant.receipt }),
+      run: () => { writes.push("gate"); fixture.update(variant.afterGate); return 0; },
+      flip: () => { writes.push("flip"); fixture.update({ draft: false, ...variant.afterFlip }); return {}; },
+      label: () => { writes.push("land"); return {}; },
+    });
+    assert.deepEqual([result, writes], variant.expected, JSON.stringify(variant));
+  }
 });
 
 test("member-scoped claims: scopedMembers and memberKey read the one grammar; a scoped claim blocks only its members (#8502 row 9)", () => {

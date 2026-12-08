@@ -7,7 +7,8 @@
 // draft→ready flip `pulls/<n>/ccr/ready_for_review` and the ONE-label `land` POST (skill `steward` §Land). With
 // --apply (#8053 R4) it makes them itself, and only after ready-gate exits 0: the flip through `gh api` (the ccr
 // route is the cloud proxy's), then `land` through github-api.mjs; each is skipped when already done, and an
-// already-ready PR gets the label alone (steward §Land 2: ready-gate refuses it as not-draft). It never merges or
+// already-ready PR gets the label alone (steward §Land 2: ready-gate refuses it as not-draft). Each write rechecks
+// the live head, Plan and lease. It never merges or
 // arms; land.yml's `gate` judges the PR. A push or Plan edit after the gate passed: re-run this command.
 // --apply is OWNER-ONLY (Bryce, 2026-12-01 ~20:40Z, #8078): its two writes pass neither bash-guard.py nor the
 // auto-mode classifier, so it first checks that the ```handoff `owner:` line names this session
@@ -24,7 +25,8 @@
 // merge, so ship refuses until it is reworded (ready-gate is PROTECTED, so the check lives here, a routine path).
 // Then the lease (#6887 phase 4, lib/lease.mjs): when the newest `adopts PR #<n>` comment names a session the Hand-off
 // `owner:` line does not (ADOPTED-UNLEASED: #6849 at 05:52Z, an adoption over `owner: none`), ship refuses until the
-// adopter writes its lease (`owner: <host>:<session> until <ISO>`, skill steward §Lane 3). Unreadable PR: no refusal.
+// adopter writes its lease (`owner: <host>:<session> until <ISO>`, skill steward §Lane 3). An unreadable PR or
+// incomplete adoption history stops the ship attempt.
 //
 //   node tools/ci/ship-pr.mjs --pr <n> [--apply --unsubscribed] [--repo owner/name]
 //
@@ -34,13 +36,13 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { exitIfHelp } from "../lib/cli-args.mjs";
-import { MAX_AGE_MIN } from "../lib/gate-receipt.mjs";
+import { MAX_AGE_MIN, readReceipt, receiptVerdict } from "../lib/gate-receipt.mjs";
 import { checkPr } from "./closing-refs.mjs";
 import { api, REPO } from "./github-api.mjs";
-import { planVerdict, planBodySource, LAND_ITEM, NOW_ITEM } from "./ready-gate.mjs";
-import { getAll, labelsOf } from "./lib/gh-rows.mjs";
-import { adoptedUnleased, handoffLease, leaseWord } from "./lib/lease.mjs";
-import { ownerKey, sessionOwner } from "./lib/write-guard.mjs";
+import { planVerdict, planBodySource, planHash, LAND_ITEM, NOW_ITEM } from "./ready-gate.mjs";
+import { ADOPT_RE, RELEASE_RE, getAll, labelsOf } from "./lib/gh-rows.mjs";
+import { adoptedUnleased, handoffLease, leaseOwnerKey, leaseWord, ownerEvents } from "./lib/lease.mjs";
+import { sessionOwner } from "./lib/write-guard.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const USAGE = "usage: node tools/ci/ship-pr.mjs --pr <n> [--apply --unsubscribed] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the two `gh api` calls that land it, or with --apply makes them (flip ready, add `land`).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.";
@@ -109,7 +111,7 @@ export function applyOwnerRefusal(pr, body, me) {
   else if (!named) why = "the PR body has no ```handoff block with an owner: line";
   else if ((String(body).match(/```handoff\r?\n/g) || []).length > 1) why = "the PR body has more than one ```handoff block; keep only the real one";
   else if (word === "released") why = `the lease is released (owner: ${owner}); adopt it and write your lease first (skill steward §Lane 3)`;
-  else if (ownerKey(named) !== ownerKey(me)) why = `the Hand-off owner is ${named}, not this session (${me})`;
+  else if (leaseOwnerKey(named) !== leaseOwnerKey(me)) why = `the Hand-off owner is ${named}, not this session (${me})`;
   if (!why) return [];
   return [`ship --apply refused #${pr}: owner-only — ${why}. Nothing written.`,
     "  the lease owner makes the two calls (after ready-gate exits 0):",
@@ -122,13 +124,31 @@ const ghFlip = (n) => {
 };
 const addLand = (n) => api(`issues/${n}/labels`, { method: "POST", body: { labels: ["land"] } });
 
-/** --apply after a passing gate (or on an already-ready PR): the flip unless ready, then `land` unless on. */
-function apply(pr, p, { flip, label, log }) {
-  if (p && (p.state !== "open" || p.merged_at || p.merged)) { log(`ship --apply refused: #${pr} is ${p.merged_at || p.merged ? "merged" : p.state || "not open"}: nothing to flip or label`); return 1; }
-  if (p?.draft !== false) {
+function checkLease(pr, p, getComments, log, { apply = false } = {}) {
+  const cs = getComments(pr);
+  if (cs?.error || !Array.isArray(cs?.json) || cs.json.length < (p.comments ?? 0) || cs.json.some((c) => typeof c?.body !== "string" ||
+      ((ADOPT_RE.test(c.body) || RELEASE_RE.test(c.body)) && !Number.isFinite(Date.parse(c.created_at))))) {
+    log(`ship could not check adoption comments for #${pr} (${cs?.error || "incomplete comment data"})`);
+    return 3;
+  }
+  if (apply && ownerEvents(cs.json, pr).at(-1)?.kind === "release") {
+    log(`ship --apply refused #${pr}: the latest ownership comment releases the PR`);
+    return 1;
+  }
+  const refusal = leaseRefusal(pr, p.body, cs.json);
+  refusal.forEach(log);
+  return refusal.length ? 1 : 0;
+}
+
+/** After the ready flip, read back the current PR before adding land. */
+function apply(pr, p, { recheck, flip, label, log }) {
+  if (p.draft !== false) {
     const f = flip(Number(pr));
     if (f.error) { log(`ship --apply: the ready flip of #${pr} failed: ${f.error} (nothing labelled)`); return 3; }
     log(`ship --apply: #${pr} flipped ready (pulls/${pr}/ccr/ready_for_review)`);
+    const next = recheck();
+    if (next.code || next.pr.draft !== false) { log(`ship --apply: #${pr} ready transition could not be verified for this landing request. Nothing labelled.`); return next.code || 3; }
+    p = next.pr;
   } else log(`ship --apply: #${pr} is already ready (no flip)`);
   if (labelsOf(p).includes("land")) log(`ship --apply: #${pr} already carries land`);
   else {
@@ -140,7 +160,8 @@ function apply(pr, p, { flip, label, log }) {
   return 0;
 }
 
-export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join(ROOT, "tools/ci/ready-gate.mjs"), ...a], { stdio: "inherit" }).status ?? 3, log = console.log, closing = checkPr, getPr = fetchPr, getComments = fetchComments, flip = ghFlip, label = addLand, env = process.env } = {}) {
+export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join(ROOT, "tools/ci/ready-gate.mjs"), ...a], { stdio: "inherit" }).status ?? 3, log = console.log, closing = checkPr, getPr = fetchPr, getComments = fetchComments,
+  getReceipt = (pr) => readReceipt(ROOT, "ready", pr), flip = ghFlip, label = addLand, env = process.env } = {}) {
   exitIfHelp(argv, USAGE);
   const i = argv.indexOf("--pr"), pr = i >= 0 ? argv[i + 1] : "";
   if (!/^\d{1,7}$/.test(pr || "")) { log(USAGE); return 1; }
@@ -150,10 +171,11 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   // the printed calls while every check ran against this repository (#7505 R11), so refuse it.
   if (j >= 0 && argv[j + 1] !== REPO) { log(`ship refused: --repo ${argv[j + 1] ?? "(missing)"} — the gate judges ${REPO} only (REPO is fixed in github-api.mjs); drop --repo`); return 1; }
   let p0 = null;
+  const me = doApply ? sessionOwner(env) : null;
   if (doApply) {
     p0 = getPr(Number(pr));
     const refuse = p0.error ? [`ship --apply refused #${pr}: owner-only, and the PR could not be read to check its Hand-off owner (${p0.error}). Nothing written.`]
-      : applyOwnerRefusal(Number(pr), p0.json?.body || "", sessionOwner(env));
+      : applyOwnerRefusal(Number(pr), p0.json?.body || "", me);
     if (refuse.length) { refuse.forEach((l) => log(l)); return 1; }
     if (!argv.includes("--unsubscribed")) {
       log(`ship --apply refused #${pr}: call unsubscribe_pr_activity on #${pr} first, then re-run with --apply --unsubscribed (your own flip and \`land\` would otherwise wake you for nothing, #8502 row 4). Nothing written.`);
@@ -164,15 +186,45 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   if (c.error) { log(`closing-refs could not judge #${pr} (${c.error}): re-run ship-pr`); return 3; }
   if (!c.ok) { c.lines.forEach((l) => log(l)); log(`ship refused #${pr}: reword the closing keyword(s) above in the PR body (gh api -X PATCH repos/${REPO}/pulls/${pr} -F body=@<file>), then re-run ship-pr`); return 1; }
   p0 ??= getPr(Number(pr));
-  const cs = p0.error ? null : getComments(Number(pr));
-  if (cs && !cs.error) {
-    const refuse = leaseRefusal(Number(pr), p0.json?.body || "", cs.json || []);
-    if (refuse.length) { refuse.forEach((l) => log(l)); return 1; }
+  if (p0.error || !p0.json) { log(`ship could not read #${pr} (${p0.error || "missing PR data"})`); return 3; }
+  const lease = checkLease(Number(pr), p0.json, getComments, log, { apply: doApply });
+  if (lease) return lease;
+  const alreadyReady = doApply && p0.json.draft === false;
+  const head = p0.json.head?.sha;
+  const plan = doApply ? planHash(p0.json.body) : null;
+  const started = Date.now();
+  const code = alreadyReady ? 0 : run(["--pr", pr]);
+  if (code === 0 && doApply) {
+    const receipt = alreadyReady ? null : getReceipt(Number(pr));
+    const recheck = () => {
+      const got = getPr(Number(pr));
+      const p = got.json;
+      if (got.error || !p || !/^[0-9a-f]{40}$/i.test(p.head?.sha || "")) {
+        log(`ship --apply could not verify the live head of #${pr} (${got.error || "missing PR head"})`);
+        return { code: 3 };
+      }
+      if (p.state !== "open" || p.merged_at || p.merged || labelsOf(p).includes("hold")) {
+        log(`ship --apply refused #${pr}: the PR is closed, merged or on hold`);
+        return { code: 1 };
+      }
+      if (p.head.sha !== head || plan !== planHash(p.body) || (alreadyReady && p.draft !== false)) {
+        log(`ship --apply refused #${pr}: the head, Plan or Ready state changed; re-run ship-pr on the current PR`);
+        return { code: 1 };
+      }
+      const refusal = applyOwnerRefusal(Number(pr), p.body, me);
+      if (refusal.length) { refusal.forEach(log); return { code: 1 }; }
+      if (!alreadyReady) {
+        const gate = receiptVerdict(receipt, { kind: "ready", pr, head: p.head.sha, plan });
+        if (!gate.ok || receipt.head !== p.head.sha || Date.parse(receipt.at) < started) {
+          log(`ship --apply refused #${pr}: ${gate.why || "the gate did not record a fresh receipt for this exact head"}`);
+          return { code: 1 };
+        }
+      }
+      return { code: checkLease(Number(pr), p, getComments, log, { apply: true }), pr: p };
+    };
+    const checked = recheck();
+    return checked.code || apply(pr, checked.pr, { recheck, flip, label, log });
   }
-  // An already-ready PR is refused by ready-gate as not-draft and only needs the label (skill steward §Land 2).
-  if (doApply && p0.json?.draft === false) return apply(pr, p0.json, { flip, label, log });
-  const code = run(["--pr", pr]);
-  if (code === 0 && doApply) return apply(pr, p0.error ? null : p0.json, { flip, label, log });
   if (code !== 0 && doApply) log(`ship --apply: nothing flipped; you unsubscribed for the flip, so subscribe_pr_activity on #${pr} again before you end the turn`);
   if (code === 0) nextCalls(pr).forEach((l) => log(l));
   else if (code === 1) {

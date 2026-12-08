@@ -78,15 +78,15 @@
  * AT-LAND (2026-12-08 00:19Z: 18 OWNER-GONE lines a cycle for landing PRs whose owners were archived by design): a
  * `land` PR, or an `owner: landing …` lease, whose owner is archived, unlisted or none ended at `land` as steward §Land 4
  * says; its rows fold into ONE `AT-LAND …` line, which names the live sentinel (a tagged session on the pages, or
- * state.json's `sentinel` id; --state) that reconciles them itself (HOW 4b), and asks for a WATCH only when none is.
+ * a recorded sentinel observed on the pages) that reconciles them itself (HOW 4b). An unlisted recorded id requires verification.
  *
  * FOREIGN-LAPSED (#8075 row 3): one `FOREIGN-LAPSED #n <owner> (<why>) → <runner>` line per open PR whose owner is on
  * another host (cursor:, codex:, grok:) and whose lease lapsed, or which carries `land` with a refused merge gate. Its
  * liveness is unknown here, so the orchestrator routes it to that host's runner (DAD for cursor/grok, #7854) and never
  * re-owns it on silence. --brief and the table print them; --json adds `foreignLapsed` per row.
  * NEEDS-ORCH (#8075 row 9): --brief (without --pr) adds one `NEEDS-ORCH #n <age> acked|pending|STALE` line per open issue
- * or PR carrying `needs-orchestrator`: the age of its newest non-orchestrator comment, `acked` when an
- * `orchestrator-ack:` comment is newer, STALE past ACK_DEADLINE_MIN (one LIGHT cycle).
+ * or PR carrying `needs-orchestrator`: the age of its oldest unmatched request, `acked` when every request has
+ * a matching `orchestrator-ack:`, STALE past ACK_DEADLINE_MIN (one LIGHT cycle).
  *
  * Exit: 0 printed (--alarm: none stalled), 1 --alarm found a stalled PR, 2 bad args (or --pr is not open
  * into the deploy branch), 3 no token / the open-PR LIST read failed (no rows), 4 printed every row but at least one
@@ -106,7 +106,7 @@ import { ADOPT_RE, RELEASE_RE } from "./lib/gh-rows.mjs";
 import { handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable, ageWord } from "./lib/merge-status.mjs";
 import { isArchived } from "./lib/roles.mjs";
-import { sessionsFrom, ownerSession, sessionDeath, sessionKey, isSentinel, recordedSentinels, readState } from "./child-health.mjs";
+import { sessionsFrom, ownerSession, sessionDeath, sessionKey, isSentinel, recordedSentinels, unlistedSentinel, readState } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
 import { staleGate, parkedGate, lastTrainClose, openTrainCars, RECENT_PULLS } from "./land-stall.mjs";
@@ -572,17 +572,21 @@ export const DEAD_WHY = Object.freeze(["archived", "failed", "disconnected"]);
 export function ownerGoneLines(gone, { sentinel = null } = {}) {
   const lines = gone.filter((g) => !g.atLand).map((g) => `${DEAD_WHY.includes(g.why) ? "UNOWNED-DEAD" : "OWNER-GONE"} #${g.number} ${g.owner} (${g.why}) → WATCH #${g.number}`);
   const land = gone.filter((g) => g.atLand).map((g) => `#${g.number}`);
-  if (land.length) lines.push(`AT-LAND ${land.length} PR(s) whose owner left at land (expected): ${land.join(", ")} → ${sentinel ? `sentinel ${sentinel} reconciles them (HOW 4b); send nothing` : `no live sentinel known: WATCH each, or launch one with SCOPE ${land.join(", ")}`}`);
+  if (land.length) {
+    const next = sentinel?.live === false ? `verify recorded sentinel ${sentinel.id} with get_session before routing WATCH`
+      : sentinel ? `sentinel ${sentinel} reconciles them (HOW 4b); send nothing`
+      : `no live sentinel known: WATCH each, or launch one with SCOPE ${land.join(", ")}`;
+    lines.push(`AT-LAND ${land.length} PR(s) whose owner left at land (expected): ${land.join(", ")} → ${next}`);
+  }
   return lines;
 }
 
-/** The live PR sentinel for AT-LAND: a non-dead tagged row on the saved pages, else a recorded id (state.json
- *  `sentinel`) the pages list alive or do not list at all; null when none. Pure. */
+/** A tagged or recorded sentinel with a non-dead row on the saved pages, or null. Pure. */
 export function liveSentinel(sessions, recorded = new Set()) {
   const rows = sessions || [];
   const tagged = rows.find((s) => s && isSentinel(s) && !sessionDeath(s));
   if (tagged) return tagged.id;
-  for (const id of recorded) { const s = rows.find((x) => x && sessionKey(x.id) === sessionKey(id)); if (!s || !sessionDeath(s)) return id; }
+  for (const id of recorded) { const s = rows.find((x) => x?.id && sessionKey(x.id) === sessionKey(id)); if (s && !sessionDeath(s)) return s.id; }
   return null;
 }
 
@@ -659,36 +663,47 @@ export function tapLines(t, { now = Date.now() } = {}) {
  *  other-hosts.md §Cross-host requests and ownership, #8075 row 9). */
 export const ACK_DEADLINE_MIN = 30;
 const ORCH_COMMENT = /^\s*orchestrator(?:-ack)?:/i;
-const ACK_COMMENT = /^\s*orchestrator-ack:/i;
+const ACK_REF = /^\s*orchestrator-ack:[ \t]*`?#?([\w.-]+)/i;
+const REQUEST_NONCE = /^\s*(?:nonce|request(?:[-_ ]id)?)(?:[ \t]*:[ \t]*|[ \t]+)`?([\w.-]+)/i;
 
-/** NEEDS-ORCH row for one open issue or PR carrying `needs-orchestrator` (#8075 row 9). The request is the newest
- *  comment that does not start with `orchestrator:` / `orchestrator-ack:` (none: the item's own creation); it reads
- *  `acked` when an `orchestrator-ack:` comment is newer than it (a standing thread such as #7854 whose every request was
- *  answered), else `pending`, and `STALE` once older than ACK_DEADLINE_MIN. Pure. */
+/** NEEDS-ORCH row for one labelled item. An ACK clears one preceding request by comment id or nonce.
+ *  Use the oldest outstanding request for the deadline, or the item's creation if no request comment exists. */
 export function needsOrchRow(item, comments, now = Date.now()) {
-  const list = [...(Array.isArray(comments) ? comments : [])].sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0));
-  const asks = list.filter((c) => !ORCH_COMMENT.test(String(c?.body || "")));
-  const acks = list.filter((c) => ACK_COMMENT.test(String(c?.body || "")));
-  const at = asks.length ? asks[asks.length - 1].created_at : item.created_at || null;
-  const lastAck = acks.length ? acks[acks.length - 1].created_at : null;
-  const acked = !!lastAck && Date.parse(lastAck) >= Date.parse(at || 0);
+  const readError = !Array.isArray(comments) ? comments?.error || "comments unread" :
+    comments.some((c) => typeof c?.body !== "string" || !Number.isFinite(Date.parse(c.created_at))) ? "malformed comment data" : null;
+  const list = readError ? [] : [...comments].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || Number(a.id) - Number(b.id));
+  const pending = [];
+  let latest = null, itemAcked = false;
+  for (const c of list) {
+    const text = String(c.body || "");
+    if (!ORCH_COMMENT.test(text)) {
+      latest = c.created_at;
+      pending.push({ id: String(c.id ?? ""), nonce: REQUEST_NONCE.exec(text)?.[1], at: latest });
+      continue;
+    }
+    const ref = ACK_REF.exec(text)?.[1];
+    if (!ref) continue;
+    const id = pending.findIndex((ask) => ask.id === ref);
+    const index = id >= 0 ? id : pending.findIndex((ask) => ask.nonce === ref);
+    if (index >= 0) pending.splice(index, 1);
+    if (!latest && ref === String(item.number) && Date.parse(c.created_at) >= Date.parse(item.created_at)) itemAcked = true;
+  }
+  const at = pending[0]?.at || latest || item.created_at || null;
+  const acked = latest ? pending.length === 0 : itemAcked;
   const ageMin = (now - Date.parse(at || "")) / 60000;
   const state = acked ? "acked" : Number.isFinite(ageMin) && ageMin > ACK_DEADLINE_MIN ? "STALE" : "pending";
   return { number: item.number, kind: item.pull_request ? "PR" : "issue", title: String(item.title || ""), at, age: ageLabel(at, now), state,
-    ...(Array.isArray(comments) ? {} : { readError: comments?.error || "comments unread" }) };
+    ...(readError ? { readError } : {}) };
 }
 /** `NEEDS-ORCH #n <age> <state> (<kind>) — <title>`. Pure. */
 export const needsOrchLines = (rows) => rows.map((r) => `NEEDS-ORCH #${r.number} ${r.age} ${r.readError ? "unknown" : r.state} (${r.kind}) — ${clip(r.title, 60)}${r.state === "STALE" && !r.readError ? ` → orchestrator-ack: within ${ACK_DEADLINE_MIN} min` : ""}${r.readError ? ` (read error: ${r.readError})` : ""}`);
 
-/** Every open issue and PR carrying `needs-orchestrator`, with its newest comment page. GET only.
+/** Every open issue and PR carrying `needs-orchestrator`, with its complete bounded comment history. GET only.
  *  https://docs.github.com/en/rest/issues/issues#list-repository-issues */
 export function measureNeedsOrch(snap, now = Date.now()) {
   const r = snap.get("issues?labels=needs-orchestrator&state=open&per_page=100");
   if (r.error) return { error: r.error, rows: [] };
-  const rows = (r.json || []).map((it) => {
-    const c = it.comments ? snap.comments(it.number, it.comments) : { json: [] };
-    return needsOrchRow(it, c.error ? { error: c.error } : c.json, now);
-  });
+  const rows = (r.json || []).map((it) => needsOrchRow(it, ownershipComments(snap, it), now));
   return { rows: rows.sort((a, b) => a.number - b.number) };
 }
 
@@ -817,7 +832,11 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
     for (const l of foreignLapsedLines(foreign)) console.log(l);
   }
   if (sessionRows && !args.json) {
-    for (const l of ownerGoneLines(gone, { sentinel: liveSentinel(sessionRows, recordedSentinels({ state: readState(args.state) })) })) console.log(l);
+    const recorded = recordedSentinels({ state: readState(args.state) });
+    const live = liveSentinel(sessionRows, recorded);
+    const unlisted = live ? null : unlistedSentinel(sessionRows, recorded);
+    const sentinel = live || (unlisted && { id: unlisted, live: false });
+    for (const l of ownerGoneLines(gone, { sentinel })) console.log(l);
     console.log(`= owner-gone: ${gone.length} of ${v.rows.length} open PR(s) (${sessionRows.length} saved session rows)`);
   }
   process.exitCode = okExit;

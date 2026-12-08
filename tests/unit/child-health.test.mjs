@@ -299,7 +299,7 @@ test("recordedSentinels: state.json `sentinel` and the newest block's `sentinel:
   assert.deepEqual([...recordedSentinels({})], []);
 });
 
-test("a recorded sentinel suppresses 'none live', even when the lineage filter dropped its row", () => {
+test("only an observed sentinel covers the PR, even when the lineage filter dropped its row", () => {
   const kids = sessionsFrom(SESSIONS).map((r) => classifyChild(r));
   const prs = [pr(1, "landing claude:session_aliveCCCC until 2026-12-03T12:00Z", ["land"])];
   const untagged = classifyChild({ id: "session_sentGGGG", title: "watcher", status_bucket: "SESSION_STATUS_BUCKET_IDLE" });
@@ -308,8 +308,13 @@ test("a recorded sentinel suppresses 'none live', even when the lineage filter d
   assert.ok(children.some((c) => c.id === "session_sentGGGG" && c.sentinel), "the dropped row is added back as the sentinel");
   assert.deepEqual(unwatchedLandPrs(children, prs, { recorded }), [], "a live recorded sentinel reconciles it");
   const none = [...prs, pr(2, "none", ["land"])];
-  assert.deepEqual(unwatchedLandPrs(kids, none, { watching: watchingSet("#9"), recorded }).map((r) => [r.pr, r.next]), [[2, "send WATCH #2 to sentinel session_sentGGGG (recorded; not on the saved pages: get_session it)"]],
-    "#1 left at land (expected while a sentinel is live, S3); #2 has no owner and goes on the watch list");
+  for (const watching of [null, watchingSet("#9")]) {
+    assert.deepEqual(unwatchedLandPrs(kids, none, { watching, recorded }).map((r) => [r.pr, r.act, r.next]), [
+      [1, "RECONCILE", "verify recorded sentinel session_sentGGGG with get_session before sending WATCH #1"],
+      [2, "RECONCILE", "verify recorded sentinel session_sentGGGG with get_session before sending WATCH #2"],
+    ]);
+  }
+  assert.deepEqual(unownedDeadPrs(kids, [pr(3, "claude:cse_failedBBBB")], { recorded }).map((r) => [r.pr, r.act]), [[3, "RECONCILE"]]);
   assert.deepEqual(unownedDeadPrs(kids, [pr(3, "claude:cse_failedBBBB")]).map((r) => r.pr), [3], "a cse_ owner id is the listed session_ row (#9180)");
   assert.ok(withSentinels(kids, [...kids, untagged], new Set(["cse_sentGGGG"])).some((c) => c.id === "session_sentGGGG" && c.sentinel), "a recorded cse_ id marks the session_ row");
   assert.deepEqual(sentinelTarget(withSentinels(kids, [...kids, { ...untagged, archived: true }], recorded), recorded), null, "an archived recorded sentinel is no target");
