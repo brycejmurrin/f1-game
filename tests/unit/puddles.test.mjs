@@ -278,3 +278,26 @@ test("the PUDDLES knob reaches every backend", () => {
   assert.match(read("js/render/webgpu/wgx.js"), /d\[141\] = \(T && T\.puddles != null\) \? T\.puddles : 1\.0;/, "WGX packs params10.y");
   assert.match(read("js/render/webgpu/wgsl-chunks.js"), /params10\s*:\s*vec4<f32>,.*\n.*y PUDDLES knob/, "FrameU documents params10.y");
 });
+
+// #5777 R24 (batch #7919): the wet road material (game.js _wmRoadWetD, rough 0.14 / spec 0.85) also draws the
+// verge and gravel columns. Tarmac lifts to the film's 0.30, porous ground does not, so the ungated env base made
+// the verge mirror the sky MORE than the road (0.737 vs 0.55). Evaluates the shipped GLX lines on both columns.
+test("wet porous verge keeps no analytic sky mirror; the wet road keeps its 0.55 floor (#5777 R24)", async () => {
+  const { gameSource } = await import("../helpers/game-source.mjs");
+  const [, r0, spec] = gameSource().match(/const _wmRoadWetD = \{ roughness: ([\d.]+), specular: ([\d.]+)/);
+  const glx = read("js/render/glx/shaders/glsl-lit.js").replace(/\/\/[^\n]*/g, "");
+  const base = glx.match(/float envBlend = ([^;]+);/)[1], lift = glx.match(/envBlend = (max\(envBlend, [^;]+);/)[1];
+  const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+  const envBlend = (wetness, porous) => {
+    const wetSheen = wetness * (1 - porous), porousWet = wetness > 0.001 ? porous : 0;
+    const v = { rough: +r0 + (0.30 - +r0) * wetSheen, specular: +spec, porousWet, wetSheen, puddle: 0 };
+    const b = new Function(...Object.keys(v), "clamp", `return ${base};`)(...Object.values(v), clamp);
+    return new Function("envBlend", ...Object.keys(v), "max", `return ${lift};`)(b, ...Object.values(v), Math.max);
+  };
+  assert.ok(Math.abs(envBlend(1, 0) - 0.55) < 1e-9, "wet road: the film floor");
+  assert.equal(envBlend(1, 1), 0, "wet verge: no sky mirror (was 0.737)");
+  assert.equal(envBlend(0, 1), clamp((0.40 - r0) / 0.30, 0, 1) * spec, "dry: the gate is wet-only");
+  assert.match(glx, /wetSheen = wet \* \(1\.0 - porous\);\s*porousWet = porous;/, "GLX sets porousWet in the wet world block only");
+  assert.ok(read("js/render/three/tsl-lit.js").includes(".mul(specular).mul(select(U.wetMax.greaterThan(0.001).and(classifiedCar.not()), porous.oneMinus(), float(1.0)))"), "TLX gate");
+  assert.match(read("js/render/webgpu/wgsl-chunks.js"), /porousWet = porous;[\s\S]*\* specular \* \(1\.0 - porousWet\);/, "WGX gate");
+});
