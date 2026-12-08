@@ -69,7 +69,7 @@ test("a build while the hi-res canvas is busy gets its own; a pinned canvas is k
 
 test("decal-cache.js hands the hi-res canvas back after its upload, and on a build that never finished", () => {
   const src = fs.readFileSync(path.join(ROOT, "js/car/decal-cache.js"), "utf8");   // out of car-draw.js (#8015 m1)
-  assert.match(src, /releaseAtlas\(canvas, !bitmap && !!\(next && next\.tex && next\.tex\.image === canvas\)\)/,
+  assert.match(src, /releaseAtlas\(canvas, installed && !bitmap && !!\(next && next\.tex && next\.tex\.image === canvas\)\)/,
     "finish() releases unless a TLX texture still reads the canvas");
-  assert.match(src, /fail\(e\);\s*releaseAtlas\(canvas, false\);/);
+  assert.doesNotMatch(src, /fail\(e\);\s*releaseAtlas\(canvas, false\);\s*\} finally/, "the catch never frees a canvas an installed texture reads (#9439)");
 });

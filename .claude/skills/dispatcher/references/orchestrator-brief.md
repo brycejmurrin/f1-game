@@ -48,11 +48,12 @@ three wordings, one contradicting the skill). Evidence: `docs/notes/ORCHESTRATIO
 
 ## Roles
 
-Most launches are an issue or a PR (`ISSUE n`, `CONTINUE PR n`, `DEPLOY-RED`, `TASK <slug>`). One standing role is
+Most launches are an issue or a PR (`ISSUE n`, `CONTINUE PR n`, `DEPLOY-RED`, `TASK <slug>`). Two standing roles are
 launched by judgement:
 
 | Role | Launch when | Never when | Brief |
 |---|---|---|---|
+| **Sync** (fleet role `sync`: worker environment, `model: sonnet`; #8584 B1, orchestrator pick issuecomment-7501252378) | a `land` PR reads a sync verdict (`node tools/ci/needs-sync.mjs <branch>`) and its owner session has ended: first `send_message` the owner `sync #<n>` while it is live; else ONE sync worker per wave, launched on the first need, then fed each next PR as the `SYNC #<n>` message `node tools/ci/brief.mjs sync <n> --head <sha> --verdict <v>` prints (`brief.mjs dup --sync <n>` names the live one), and retired at its `RETIRING` report | a second sync worker while one is live; `tip-red` (wait for the fix) or `no`; a red that is not `stale-red`, or a hand-written conflict: that PR's `HANDBACK #<n>` becomes a `CONTINUE PR` on the inherited model (Opus), the role's only escalation | `SYNC <n>` (`kind: "SYNC"`, `role: "sync"`; `brief.mjs render` adds the `STANDING:` and `ESCALATE:` lines); per PR: skill `steward` [`references/sync-worker.md`](../../steward/references/sync-worker.md) |
 | **Gardener** (skill `gardener`) | a SURVEY when no open `tracking` issue for the area is younger than its `Re-measure-by:` line; a CARVE worker only for an item Bryce picked (his `ready` or `decision:`), and only when the skill's §CARVE quiet-queue check passes | that check fails: never on a red tip or a busy queue, one Gardener PR at a time; a SURVEY never opens a PR | `TASK: gardener survey <area>` (output: a tracking issue) or `ISSUE <n>`; STATE lists the open PRs' files |
 
 ## Launch precedence
@@ -145,8 +146,10 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   update it in the same turn as any merge, launch, archive, decision or tap. It survives a compaction.
 - **Quota watchdog** each cycle and on every child-session event: `tools/ci/child-health.mjs` over the lineage (flags:
   routines.md §FULL), never `children:true` (#8019). Act on every PARK / RELAUNCH row (`needs-owner`, a `CONTINUE PR`
-  on another model or after the reset) and WAITING row (answer it, or park and relaunch). Archive a worker when its
-  `UNOWNED #n` arrives; never wait for the merge.
+  on another model or after the reset) and WAITING row (answer it, or park and relaunch). Archive a worker only after its
+  `UNOWNED #n` or `DONE` line, or its turn's `result` event (`list_events` kinds `["result"]`), never mid-turn: a
+  session archived with a turn open reads `failed`, the same as a death, and `child-health` can no longer tell them
+  apart (#8584 D3); never wait for the merge.
 - Big reads go through a subagent that writes a file under `scratch/` and hands back at most 20 lines: child
   transcripts agent `session-reader`, job logs agent `ci-red-triage`; never raw `list_events` or a `cat` of briefs
   inline (7 compactions in 2 h 15 min lost findings, retro r2 row 10).

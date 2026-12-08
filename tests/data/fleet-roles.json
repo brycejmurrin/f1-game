@@ -16,6 +16,12 @@
           "id": "env_01SnjZ1E2RXZbynpgHLJiTjV",
           "permissionMode": "auto",
           "purpose": "the orchestrator session and its successor at rotation (skill handoff, Orchestrator ending); holds APEX_ROLE=orchestrator, never hosts workers; its setup script installs the vendor CLIs and node_modules (docs/notes/CLOUD-ENVIRONMENTS-2026-12-01.md)"
+        },
+        "sync": {
+          "env": "worker",
+          "model": "sonnet",
+          "escalate": "opus: only for a hand-written conflict (sync-pr hands one back), as a CONTINUE PR on the inherited model",
+          "purpose": "the ONE standing sync worker per wave (#8584 B1, orchestrator pick 2026-12-08 00:55Z): runs in the worker environment, launched on the first sync need with brief.mjs render (kind SYNC), then fed each next `land` PR by send_message `SYNC #<n>` (brief.mjs sync <n>); retired at start+150k (skill steward references/sync-worker.md)"
         }
       }
     },
@@ -33,6 +39,12 @@
           "id": "env_01T3kL7W7688bnn8RpTx8GsY",
           "permissionMode": "auto",
           "purpose": "the orchestrator session on this account; holds APEX_ROLE=orchestrator and APEX_ORCH_ENV (its own id), never hosts workers; its setup script runs npm ci and ensure-built (docs/notes/CLOUD-ENVIRONMENTS-2026-12-01.md)"
+        },
+        "sync": {
+          "env": "worker",
+          "model": "sonnet",
+          "escalate": "opus: only for a hand-written conflict (sync-pr hands one back), as a CONTINUE PR on the inherited model",
+          "purpose": "the ONE standing sync worker per wave (#8584 B1, orchestrator pick 2026-12-08 00:55Z): runs in the worker environment, launched on the first sync need with brief.mjs render (kind SYNC), then fed each next `land` PR by send_message `SYNC #<n>` (brief.mjs sync <n>); retired at start+150k (skill steward references/sync-worker.md)"
         }
       }
     }

@@ -63,3 +63,16 @@ test("parseSince, linkedPrs, usage and API errors", () => {
   assert.equal(main(["--issue", "7", "--last", "-1"], { log }), 2);
   assert.equal(main(["--issue", "7"], { log, request: () => ({ error: "HTTP 401" }) }), 3);
 });
+
+test("--comment reads one comment by id; --grep keeps the numbered matching lines; bad usage exits 2, an API error 3", () => {
+  const one = c(5, "claude-bot", "## Board\n| E2 | open |\n| S | done |\ntail");
+  const request = (p) => (p === "issues/comments/42" ? { json: one } : { error: "HTTP 404" });
+  const run = (argv) => { const out = []; const code = main(argv, { log: (l) => out.push(l), request }); return { code, text: out.join("\n") }; };
+  const full = run(["--comment", "42"]);
+  assert.equal(full.code, 0);
+  assert.equal(full.text, "[2026-12-01 10:05Z] #7 claude-bot: https://github.com/o/r/issues/7#issuecomment-5\n  ## Board\n  | E2 | open |\n  | S | done |\n  tail");
+  assert.equal(run(["--comment", "42", "--grep", "^\\| S "]).text.split("\n").slice(1).join("|"), "--- 1 matching line(s)|  3: | S | done |");
+  assert.deepEqual(JSON.parse(run(["--comment", "42", "--grep", "open", "--json"]).text).matches, ["2: | E2 | open |"]);
+  assert.equal(run(["--comment", "43"]).code, 3);
+  for (const argv of [["--comment", "x"], ["--comment", "42", "--issue", "7"], ["--comment", "42", "--grep", "("], ["--issue", "7", "--grep", "a"]]) assert.equal(run(argv).code, 2, argv.join(" "));
+});

@@ -121,6 +121,22 @@ test("a whole second is 60 steps, and the hour cap drops the bank instead of car
   near(cut.dropped, 5 * DT, "the cut remainder is what was zeroed");
 });
 
+test("a NaN, Infinity or negative frame is a zero frame and the next normal frame still steps", () => {
+  for (const bad of [NaN, Infinity, -Infinity, -1]) {
+    const bank = { acc: 0.5 * DT };
+    const r = C.fixedStep(bank, bad, 5, null, "keep");
+    assert.equal(r.steps, 0, `${bad}: no step`);
+    near(r.leftover, 0.5 * DT, `${bad}: bank kept`);
+    const n = C.fixedStep(bank, 0.5 * DT, 5, null, "keep");
+    assert.equal(n.steps, 1, `${bad}: the next normal frame steps`);
+  }
+  // a bank already poisoned (older state) recovers too
+  const poisoned = { acc: NaN };
+  const p = C.fixedStep(poisoned, DT, 5, null, "keep");
+  assert.equal(p.steps, 1);
+  assert.ok(Number.isFinite(poisoned.acc));
+});
+
 test("simSteps banks through fixedStep, and a dt of 0 leaves that bank alone", () => {
   const lobby = readFileSync(join(ROOT, "js/agent/apex-lobby.js"), "utf8");
   const sim = lobby.slice(lobby.indexOf("function simSteps"), lobby.indexOf("function tick("));
