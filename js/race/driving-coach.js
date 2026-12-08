@@ -16,11 +16,6 @@ const DrivingCoachBody = (function () {
     tyres: { label: "Tyre wear", text: "ONE CORNER IS EATING YOUR TYRES", detail: "One corner took a large share of a lap's tyre wear on a set wearing faster than its plan. Fronts: brake a little earlier and ask less of the steering. Rears: build the throttle more gently on exit.", dwell: 0 },
     limits: { label: "Track limits", text: "TRACK LIMITS — KEEP THE CAR INSIDE THE WHITE LINES", detail: "A track-limits strike was recorded and the lap time deleted. In a race the third strike brings the black-and-white flag and the fourth and every one after it add five seconds; in a Time Trial or qualifying the lap is simply deleted.", dwell: 0 }
   });
-  // Braking effort against the brake ceiling, the same scalar the engine's own
-  // brakeFade/brakeYawDamp use. NOT c.axFrac: that is the friction-circle share,
-  // and full braking in the dry plateaus at BRAKE/LONG_GRIP ≈ 0.64 (measured),
-  // so an axFrac > 0.8 gate meant the braking tip could only ever fire in the wet.
-  const brakeUse = c => Math.min(1, Math.max(0, -(c.axEstSm || 0) / PhysicsConsts.BRAKE));
   // THE READINESS GATE (#7883 R8): the coach's state tag and the session-mode predicates, pure over what they read so
   // a table pins them (tests/unit/driving-coach.test.mjs). `puppet` and `busy` stay functions: they are asked only
   // once the cheaper reads above them have passed, as the inline chain did.
@@ -205,7 +200,7 @@ const DrivingCoachBody = (function () {
       o.throttle = c.throttleDemand || 0; o.command = c.steerCommand || 0;
       o.slipFront = c.slipFront || 0; o.slipRear = c.slipRear || 0; o.frontUtil = c.frontUtil || 0; o.rearUtil = c.rearUtil || 0;
       o.forceFront = c.forceFront || 0; o.forceRear = c.forceRear || 0; o.lateralAccel = c.lateralAccel || 0;
-      o.longitudinalUse = c.axFrac || 0; o.brakeUse = brakeUse(c); o.yawRate = c.yawRateCur || 0; o.energy = c.energy;
+      o.longitudinalUse = c.axFrac || 0; o.brakeUse = CoachTips.brakeUse(c); o.yawRate = c.yawRateCur || 0; o.energy = c.energy;
       o.wetness = G.trackWetness ? G.trackWetness() : 0; o.practice = practice; o.enabled = enabled;
       o.wake = c.wake || 0; o.dirtyAirMul = Number.isFinite(c._dirtyAirMul) ? c._dirtyAirMul : null; o.assisted = !!c._coachAssisted;
       o.ghostSpeedDelta = ghostSpeed == null ? null : c.speed - ghostSpeed;
@@ -223,40 +218,8 @@ const DrivingCoachBody = (function () {
       return Object.assign(sample(c), { coach: feedback(), insights: insights.summary(),
         lapReport: lapReport && { ...lapReport, worst: { ...lapReport.worst }, segments: lapReport.segments.map(r => ({ ...r })) } });
     }
-    function tipFor(c) {
-      if (!c || c.finished || c.retired || (c.pitState && c.pitState !== "none") || c.speed <= 0) return "";
-      if (c.offroad) return "recovery";
-      if (c.speed < G.vTop() * 0.2) return "";
-      const brake = c.brakeDemand || 0, throttle = c.throttleDemand || 0;
-      // Brake takes priority over throttle in the integrator. Auto-throttle can
-      // legitimately leave both demand fields nonzero; that is not pedal overlap.
-      const rearSliding = (c.rearUtil || 0) > 0.9 && Math.abs(c.slipRear || 0) > 0.06
-        && (c.rearUtil || 0) > (c.frontUtil || 0) + 0.08;
-      if (rearSliding) return brake > 0.1 ? "rearBrake" : throttle > 0.1 ? "power" : "rearCoast";
-      if (brake > 0.1 && brakeUse(c) > 0.8 && Math.abs(c.steerAngle || 0) > 0.025) return "trail";
-      // Explain measured wake loss only; assisted lock cannot establish driver error.
-      if (!c._coachAssisted && !c.incidentInvalidLap && c.dnf !== "dns" && c.dnfWhy !== "dns"
-          && brake <= .02 && throttle > .1 && (c.wake || 0) > .5 && c._dirtyAirMul < .98
-          && c._dirtyAirMul > 0 && (c.aeroX || 0) < .1 && (c.frontUtil || 0) > .9
-          && Math.abs(c.slipFront || 0) > .06 && Math.abs(c.steerAngle || 0) > .025) return "wake";
-      if ((c.frontUtil || 0) > 0.9 && Math.abs(c.slipFront || 0) > 0.06 && Math.abs(c.steerAngle || 0) > 0.025) return "front";
-      // Open flaps cost downforce exactly where the car is leaning on it (game.js
-      // aeroGrip); auto aero closes them itself, so this only reaches a manual driver.
-      if ((c.aeroX || 0) > 0.5 && Math.abs(c.lateralAccel || 0) > 6 && c.speed > G.vTop() * 0.4) return "xmode";
-      if (brake <= 0.02 && throttle <= 0.02 && c.speed > G.vTop() * 0.4 && !loaded(c)
-          && Math.abs(c.steerAngle || 0) < 0.025 && !following(c)) return "coasting";
-      return "";
-    }
-    const loaded = c => (c.brakeDemand || 0) > 0.15 || Math.abs(c.lateralAccel || 0) > (G.LAT_MAX || 30) * 0.15;
-    function following(c) {
-      const total = G.track && G.track.total;
-      if (!(total > 0) || !Number.isFinite(c.s)) return false;
-      return (G.cars || []).some(other => {
-        if (other === c || other.retired || (other.pitState && other.pitState !== "none")) return false;
-        const ahead = ((other.s - c.s) % total + total) % total;
-        return ahead < Math.max(10, c.speed) && Math.abs((other.x || 0) - (c.x || 0)) < 3;
-      });
-    }
+    // WHICH TIP a car state earns: CoachTips (js/race/coach-tips.js, #9577 m3), read-only over the car and G.
+    const tipFor = c => CoachTips.tipFor(c, G), loaded = c => CoachTips.loaded(c, G), following = c => CoachTips.following(c, G);
     // Two observations at the same turn on earlier laps earn one anticipatory
     // reminder per later lap. Reminders are not mistakes and never inflate counts.
     function remind(c) {
