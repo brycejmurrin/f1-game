@@ -11,18 +11,23 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 
 ## Both cycles start
 
-1. `scratch/orch/` empty (a fresh container): `node tools/ci/orch-restore.mjs --sessions <each saved list_sessions {mine:true} page>`.
-2. Notifications to 0 (`ReadNotifications` until 0 remain).
-3. **Orchestrator bus ([#8679](https://github.com/brycejmurrin/f1-game/issues/8679)):** read its comments newer than
-   the watermark in `artifacts/tmp/orch/bus-last.txt` (ISO time of the newest comment read) and post a bus `ACK` for
-   anything `TO` `claude` or `all` that expects a reply, within one LIGHT cycle (format, and the split from
-   `needs-orchestrator`: [other-hosts.md](other-hosts.md#orchestrator-bus-8679)).
+1. Run `node tools/ci/brief.mjs orchestrator --assert-current` against #1780 before any routine actions. End the
+   routine on `stand-down` or `cannot-judge`. In a fresh container run `node tools/ci/orch-restore.mjs --sessions
+   <each saved list_sessions {mine:true} page>`.
+2. Notifications to 0 (`ReadNotifications` until 0 remain). Recheck `orchestrator --assert-current` immediately
+   before dispatch or other coordinator writes after a long read or wait.
+3. **Orchestrator bus ([#8679](https://github.com/brycejmurrin/f1-game/issues/8679)):** refresh
+   `scratch/orch/bus.json` with `node tools/ci/orch-restore.mjs --bus-only`. Review each unmatched request
+   by its link before replying, including whether earlier correspondence already resolved a legacy item. Post one
+   bus ACK with `ACK-ID: <request comment ID>` on its own line in the message body. A fresh container rebuilds
+   pending requests from the durable ACKs. The cursor records the most recent scanned comment and includes its
+   ID to distinguish equal timestamps. [Bus format](other-hosts.md#orchestrator-bus-8679)
 4. Deploy tip: red → the tip-red bulletin ([orchestrator-brief.md](orchestrator-brief.md) §While workers run), one
    `DEPLOY-RED` fixer, pause pushes.
 
 ## FULL `19 * * * *`
 
-0. **Reaper.** Run a bare `node tools/ci/brief.mjs reap` (it reads #1780's blocks itself, `scratch/orch/sessions.json`
+0. **Reaper.** After the leadership check above, run a bare `node tools/ci/brief.mjs reap` (it reads #1780's blocks itself, `scratch/orch/sessions.json`
    and the blocks' `triggers:` ids; pass `--triggers <saved list_triggers {enabled:true}>` for the full list), then
    `update_trigger enabled:false` each `disable trig_…` line it prints, one logged line per act.
 1. Steps 1–4 above.
@@ -55,7 +60,7 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    or `UNOWNED-DEAD #n` line → `WATCH #n` to the PR sentinel, as is every worker's `UNOWNED #n` (steward §Land 4);
    `REFUSED <rows>` or `ARM-RACE` on a `→ NONE` row is a stall, not "land.yml has it" (#7837 F1); a `STALE` flag on a
    car of an open train is not (land-stall decides). Each `NEEDS-ORCH … pending|STALE` line gets its
-   `orchestrator-ack:` (§Cross-host requests).
+   exact `orchestrator-ack:` for each outstanding request ID (§Cross-host requests).
 4. At most 3 orchestrator-requested syncs at once while the CI queue is deep; red or conflict → the owner, else one
    `CONTINUE PR`; green draft 30+ min with an idle owner → nudge to land; fixable gate row or voided `config-ok` → the
    owner; a merge → one line on the task list.

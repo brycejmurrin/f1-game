@@ -1,1 +1,0 @@
-Improved: The garage setup sheet builds faster: a locked option's cap shortfall reuses one parts-cost lookup per category instead of one per row, and the livery colour inputs reuse each dependent row's control list instead of re-querying it on every drag step (#7756).

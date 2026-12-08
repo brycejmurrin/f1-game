@@ -1,1 +1,0 @@
-New: APEX aerial perspective — distance haze follows the sky hue at unchanged brightness (#7919).

@@ -1,1 +1,0 @@
-Improved: On a desktop at EXTREME graphics (WebGPU), Monaco's buildings show rows of windows on the walls that had none, instead of flat blocks. Phones and lower settings look exactly as before (#7875).

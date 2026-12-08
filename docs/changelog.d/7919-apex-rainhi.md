@@ -1,1 +1,0 @@
-New: APEX graphics draws heavier rain: each falling streak is wider, longer and more opaque, with the same number of drops. Graphics details lists it as "Heavier rain"; it is off below APEX and on every phone (#7919).

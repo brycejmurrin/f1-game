@@ -1,1 +1,0 @@
-Fixed: After a start that skips the lights, rear-grid cars finish preparing their liveries and shadows in the first seconds of the race, one at a time, instead of each one stuttering the frame it first comes into view (#8210).

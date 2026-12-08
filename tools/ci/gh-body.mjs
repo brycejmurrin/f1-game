@@ -30,7 +30,7 @@ import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, githubBody } from "./github-api.mjs";
-import { bodyRefusal, parseArgs } from "./lib/write-guard.mjs";
+import { bodyRefusal, ownerKey, parseArgs } from "./lib/write-guard.mjs";
 
 const USAGE = `EXAMPLES (ops repeat and apply in argv order; one PATCH, all or nothing):
   node tools/ci/gh-body.mjs --pr 7 --tick "unit tests" --evidence "1a2b3c4d: 12 pass"     tick with its evidence
@@ -166,7 +166,10 @@ export function applyOp(body, op, value, extra = {}) {
     const fenceIdx = tags.map((t, i) => (t.handoff ? i : -1)).filter((i) => i >= 0);
     const hits = fenceIdx.filter((i) => new RegExp(`^${m[1]}:`, "i").test(lines[i]));
     if (hits.length > 1) return { error: `set: ${hits.length} \`${m[1]}:\` lines in the handoff block`, candidates: hits.map((i) => `    ${lines[i]}`) };
-    const line = `${m[1]}: ${m[2]}`;
+    const field = m[1].toLowerCase() === "owner"
+      ? m[2].replace(/^(?:(?:landing|released)[ \t]+)?(\S+)/i, (value, owner) => value.slice(0, -owner.length) + ownerKey(owner))
+      : m[2];
+    const line = `${m[1]}: ${field}`;
     if (hits.length === 1) return done(hits[0], line);
     const close = tags.findIndex((t) => t.handoffClose);
     return close < 0 ? { error: "set: the handoff block has no closing fence" } : done(close, line, true);

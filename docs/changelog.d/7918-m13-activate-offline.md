@@ -1,1 +1,0 @@
-Fixed: An installed app that updates and then opens offline now takes control of the page from the newest saved build, instead of leaving the update half-activated until the device is back online (#7918).

@@ -1,1 +1,0 @@
-Fixed: the agent circuit view lists a barrier laid in blocks, such as Monza's red and white TecPro, as one run instead of one entry per block, and a block shorter than a track node no longer reads as a whole lap.

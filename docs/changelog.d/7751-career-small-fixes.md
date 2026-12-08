@@ -1,1 +1,0 @@
-Fixed: GO RACING no longer opens race settings while a driver hire is pending, a refused badge write no longer shows the same toast again, and deleting a career slot now clears its setup sheets (#7751).

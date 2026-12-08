@@ -1,1 +1,0 @@
-Fixed: The title screen's SEASON button and a mid-season save now count rounds from the saved season's own calendar, so a 24-round season no longer reads "R3 OF 12" or counts as finished after the setup is changed in another tab (#7752).
