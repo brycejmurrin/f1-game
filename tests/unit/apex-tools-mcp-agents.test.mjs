@@ -685,6 +685,10 @@ test("apex_harness_sessions advertises reads in MCP and validates selection befo
   assert.equal(tool.annotations.readOnlyHint, true);
   assert.equal(tool.annotations.openWorldHint, true);
   assert.deepEqual(tool.inputSchema.properties.operation.enum, ["capabilities", "list", "status", "transcript"]);
+  assert.deepEqual(tool.inputSchema.properties.view.enum, ["messages", "evidence"]);
+  const validate = new Ajv().compile(tool.outputSchema);
+  assert.ok(validate(capabilities.result.structuredContent));
+  assert.ok(validate(missingId.result.structuredContent));
   assert.deepEqual(capabilities.result.structuredContent.providers.map((row) => row.provider), providers);
   assert.ok(tool.inputSchema.properties.provider.enum.includes("claude-cloud"));
   assert.equal(listed.result.tools.find((entry) => entry.name === "apex_harness_issue")
@@ -959,6 +963,47 @@ test("harness providers: Claude Code only, no hosted-agent API (#9105)", async (
   const fetchImpl = async () => assert.fail("capabilities reads no provider");
   const caps = await readHarnessSessions({ operation: "capabilities" }, { env: {}, fetchImpl });
   assert.equal(caps.providers.some((row) => /managed|anthropic/i.test(JSON.stringify(row))), false);
+});
+
+test("issue scans use bounded transcript text before inline clipping, and views advance the same page", async (t) => {
+  const root = mkOutsideTemp("apex-harness-text-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repository = "https://github.com/brycejmurrin/f1-game";
+  const url = `${repository}/issues/8679`;
+  initRepo(root)("remote", "add", "origin", repository);
+  const runId = "run-text";
+  const frame = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  const stream = frame("user", { text: `${"An ordinary sentence. ".repeat(100)} See ${url}` }) +
+    frame("assistant", { text: "Only bounded text is shown. ".repeat(800) }) +
+    frame("interaction_update", { type: "turn-ended" }) +
+    frame("result", { runId, status: "FINISHED" }) + frame("done", {});
+  const context = { root, env: { CURSOR_API_KEY: "fixture" }, fetchImpl: async (request) =>
+    request.pathname.endsWith("/stream") ? new Response(stream) :
+      Response.json({ id: AID, status: "IDLE", latestRunId: runId, repos: [{ url: repository }] }) };
+  const args = { operation: "transcript", provider: "cursor-cloud", sessionId: AID, limit: 1 };
+  const inline = await readHarnessSessions(args, context);
+  assert.equal(inline.items[0].text.length, 1800);
+  assert.equal(inline.items[0].textTruncated, true);
+  assert.deepEqual(inline.page, { rows: 1, clippedRows: 1 });
+  const evidence = await readHarnessSessions({ ...args, view: "evidence" }, context);
+  assert.deepEqual(evidence.items, []);
+  assert.deepEqual(evidence.page, { rows: 1, view: "evidence" });
+  assert.equal(evidence.nextCursor, inline.nextCursor);
+  const messages = await readHarnessSessions({ ...args, view: "messages", cursor: evidence.nextCursor }, context);
+  assert.equal(messages.evidence, undefined);
+  assert.equal(messages.items.length, 1);
+  assert.equal(messages.nextCursor, null);
+
+  const issue = await readHarnessIssue({ issueNumber: 8679, provider: "cursor-cloud", sessionId: AID }, {
+    root, issueRead: async () => ({ number: 8679, state: "open", html_url: url, isPull: false }),
+    sessionRead: (params, options) => readHarnessSessions(params, { ...context, ...options }),
+  });
+  assert.equal(issue.transcript.referencesOnPage, 1);
+  assert.deepEqual(issue.evidence.transcriptReference, { source: "cursor-cloud-api", rowsChecked: 2,
+    referencesOnPage: 1, textCoverage: "partial", clippedRows: 1 });
+  const rejected = await readHarnessIssue({ issueNumber: 8679, provider: "claude-local", account: "a",
+    sessionId: "fixture", dryRun: true });
+  assert.equal(rejected.error, "bad_args");
 });
 
 test("Claude local SDK reads enforce the checkout before status, transcript, and every list page", async (t) => {

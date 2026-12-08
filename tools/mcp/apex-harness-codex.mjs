@@ -1,9 +1,8 @@
 // @doc Read checkout-scoped Codex sessions through the local App Server.
 import fs from 'node:fs';
 import { createInterface } from 'node:readline';
-import { stripVTControlCharacters } from 'node:util';
 import { spawnAgentProcess } from '../agent/process.mjs';
-import { redact } from '../lib/cursor-transcript.mjs';
+import { cleanHarnessText, limitTranscriptText, TRANSCRIPT_SCAN_LIMIT } from './apex-harness-text.mjs';
 
 const source = 'codex-app-server';
 const timeoutMs = 15_000;
@@ -40,19 +39,11 @@ function canonicalPath(file) {
   try { return fs.realpathSync(file); } catch { return null; }
 }
 
-function safeText(value, limit) {
-  const text = redact(stripVTControlCharacters(value))
-    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, '<redacted:private-key>')
-    .replace(/\b[A-Za-z0-9_-]{32,}#[A-Za-z0-9_-]{16,}\b/g, '<redacted:oauth-code>')
-    .trim();
-  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
-}
-
 function summarize(thread) {
   const status = thread.status?.type;
   const summary = {
     id: thread.id,
-    title: typeof thread.name === 'string' ? safeText(thread.name, 160) : null,
+    title: typeof thread.name === 'string' ? limitTranscriptText(cleanHarnessText(thread.name).trim(), 160).text : null,
     status: knownStatuses.has(status) ? status : 'unknown',
   };
   if (Number.isSafeInteger(thread.createdAt)) summary.createdAt = thread.createdAt;
@@ -79,9 +70,9 @@ function transcriptItem(entry) {
     default:
       return null;
   }
-  text = safeText(text, 2_000);
-  if (!text) return null;
-  const result = { role, text, turnId };
+  const row = limitTranscriptText(cleanHarnessText(text).trim(), TRANSCRIPT_SCAN_LIMIT);
+  if (!row.text) return null;
+  const result = { role, ...row, turnId };
   if (typeof item.id === 'string' && safeId.test(item.id)) result.itemId = item.id;
   return result;
 }

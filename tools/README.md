@@ -619,6 +619,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/apex-harness-inbox.mjs** | Read paged messages from the Apex orchestrator inbox on GitHub issue #8679. | — |
 | **mcp/apex-harness-issue.mjs** | Read an open F1 issue and check one scoped transcript page for its canonical reference. | — |
 | **mcp/apex-harness-sessions.mjs** | Read repository-scoped agent sessions across harnesses through apex-tools MCP. | — |
+| **mcp/apex-harness-text.mjs** | Redact and bound inline and scanned transcript text for harness readers. | — |
 | **mcp/apex-job-browser-policy.mjs** | Classifies Apex browser jobs, cancellable runners, and external browser endpoints for shared admission. | — |
 | **mcp/apex-job-diagnosis.mjs** | Report job phases, cleanup and observed renderer evidence from a bounded status snapshot. | — |
 | **mcp/apex-report.js** | Browser paste, not a node tool: one diagnostic JSON bundle from a live page (diag, GL identity, log ring, errors). | mcp-probe |
