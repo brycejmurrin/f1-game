@@ -468,6 +468,13 @@ const CircuitKit = (function () {
     };
   }
 
-  return { create, farHill, headingAt, slopeRidge };
+  // The authored frac that lands on the start line: 1 - def._sceneryShift at the
+  // 4 dp the fourteen sl()/SL circuits placed their props against (the
+  // unrounded value flips a few K() nodes). A plain value, not a key of create().
+  function startFrac(def) {
+    return Math.round((1 - TrackSpace.sceneryOriginDelta(def)) * 1e4) / 1e4;
+  }
+
+  return { create, farHill, headingAt, slopeRidge, startFrac };
 })();
 Object.freeze(CircuitKit);

@@ -47,9 +47,9 @@ import { githubToken, NO_TOKEN_HINT } from "./github-token.mjs";
 import { normaliseSpec, isSpecFile, testcases } from "../lib/junit.mjs";
 import { proxyFetch } from "../lib/proxy-fetch.mjs";   // #2188: Node fetch ignores HTTPS_PROXY
 import { API_ROOT, REPO, githubHeaders, retryingFetch } from "./lib/github-fetch.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
-export { REPO };
-export const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
+export { REPO, DEPLOY_BRANCH };
 export const WORKFLOW_FILE = "ci.yml";
 const DEFAULT_RUNS = 14;
 const DEFAULT_DAYS = 2;

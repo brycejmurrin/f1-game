@@ -349,5 +349,24 @@ window.SettingRow = (function () {
   // At its default a value saves as null, so a later default change reaches the player (#7923 m19).
   function saveDelta(store, key, value, atDefault) { store.set(key, atDefault ? null : value); }
 
-  return { parts, paint, disable, optionDisabled, value, wire, build, labels, numberInput, noPicker, saveDelta };
+  /* THE OPTIONS FROM THE SCHEMA (#7923 m19, #6545 P6). A SettingsExport.SPEC
+     row's `oneOf` is the list its store validates against; a row whose labels
+     are just the values upper-cased takes them from there, so the menu and the
+     validator cannot drift. `names` relabels a value ({ reduce: "ON" }). Read at
+     call time: settings-export.js loads after this file. null = no such row. */
+  function schemaValues(k, names) {
+    const spec = typeof SettingsExport !== "undefined" ? SettingsExport.SPEC : null;
+    const row = spec?.find((r) => r.k === k);
+    if (!row || !Array.isArray(row.oneOf)) return null;
+    return row.oneOf.map((v) => [v, names && names[v] != null ? S(names[v]) : S(v).toUpperCase()]);
+  }
+
+  /* build() with the schema's options: { row, label, sel, prev, next, values }. */
+  function fromSchema(k, id, labelText, names) {
+    const values = schemaValues(k, names);
+    if (!values) throw new Error(`SettingRow.fromSchema: no SPEC oneOf for ${k}`);
+    return Object.assign(build(id, labelText, values), { values });
+  }
+
+  return { parts, paint, disable, optionDisabled, value, wire, build, labels, numberInput, noPicker, saveDelta, schemaValues, fromSchema };
 })();

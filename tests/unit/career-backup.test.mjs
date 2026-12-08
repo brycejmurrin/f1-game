@@ -34,6 +34,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 // The REAL predicate from js/data/teams.js (not a hand copy that can drift from it).
 const realIsReal = (() => {
@@ -73,11 +74,7 @@ function loadHarness(options = {}) {
     Math, JSON, Object, Array, String, Number, Date, Set, Map, Promise, Blob,
     isNaN, isFinite, parseInt, console, setTimeout, clearTimeout, queueMicrotask,
     URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
-    localStorage: {
-      getItem: (k) => disk.has(k) ? disk.get(k) : null,
-      setItem: (k, v) => disk.set(k, String(v)),
-      removeItem: (k) => disk.delete(k),
-    },
+    localStorage: makeStorage(disk),
     window: {
       addEventListener: (name, fn) => listeners.set(name, fn),
       __APEX_BUILD: "test-build",
@@ -841,8 +838,8 @@ function restoreDaily(fileDaily, profileDaily, nextDay) {
   // The next day's lap through the real DailyChallenge.record → Badges.onStreak path.
   vm.runInContext(src("js/career/badges.js"), b.ctx, { filename: absSrc("js/career/badges.js") });
   vm.runInContext(src("js/race/daily-challenge.js"), b.ctx, { filename: absSrc("js/race/daily-challenge.js") });
-  b.ctx.G = { store: b.store, ttDistance: 4, seed: 1, startRace() {} };
-  const daily = vm.runInContext("DailyChallenge.create(G)", b.ctx);
+  b.ctx.G = { store: b.store, seed: 1, startRace() {} };
+  const daily = vm.runInContext("DailyChallenge.create(G, { ttDistance: 4 })", b.ctx);
   assert.ok(daily.select(nextDay, "open"), "the next day's plan stages");
   daily.record(80);
   const next = JSON.parse(JSON.stringify(daily.data().streak));   // out of the vm realm
@@ -1142,6 +1139,7 @@ function bootBackupUi(options = {}) {
   sb.Screens ??= screensStub((id) => sb.document?.getElementById?.(id) ?? null);   // #7924 m8a
   vm.runInNewContext(DOM_SOURCE, sb, { filename: absSrc("js/ui/dom.js") });
   vm.runInNewContext(src("js/career/career-setup-ui.js"), sb, { filename: absSrc("js/career/career-setup-ui.js") });
+  vm.runInNewContext(src("js/career/career-guide.js"), sb, { filename: absSrc("js/career/career-guide.js") });   // CareerGuide (#9277 m1)
   vm.runInNewContext(src("js/career/career-ui.js"), sb, { filename: absSrc("js/career/career-ui.js") });
   const ui = sb.CareerScreen.create(G);
   ui.openSlots();
@@ -1861,9 +1859,9 @@ test("import keeps the Daily per-class bests keyed by a JSON records context (#2
 
   vm.runInContext(src("js/race/daily-challenge.js"), b.ctx, { filename: absSrc("js/race/daily-challenge.js") });
   const d = vm.runInContext("DailyChallenge", b.ctx).create({
-    store: b.store, fmtTime: (t) => t.toFixed(3), startRace() {}, ttDistance: 3,
+    store: b.store, fmtTime: (t) => t.toFixed(3), startRace() {},
     records: { key: () => context, restoreDaily() {}, prepareDaily() {} },
-  });
+  }, { ttDistance: 3 });
   d.open("2026-10-15");
   const line = d.shareText(null);
   assert.match(line, / · 80\.000/, "the share line shows the restored lap");

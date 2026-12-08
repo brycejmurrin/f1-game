@@ -272,15 +272,22 @@ const Input = (function () {
     const r = 2 * Math.PI * cutoff * dt;
     return r / (r + 1);
   }
+  // One pure step (dt > 0): writes the filtered value (x) and rate (d) into `out`, so the
+  // tilt filter and the drag filter share it without allocating per sample.
+  function oneEuroStep(prev, dPrev, x, dt, minCutoff, out) {
+    const dx = (x - prev) / dt;                         // raw rate of change
+    const d = dPrev + oeAlpha(OE_DCUTOFF, dt) * (dx - dPrev);
+    out.x = prev + oeAlpha(minCutoff + OE_BETA * Math.abs(d), dt) * (x - prev);
+    out.d = d;
+    return out;
+  }
+  const oeOut = { x: 0, d: 0 };
   function oneEuro(x, dt) {
     if (!oeInit) { oePrev = x; oeDPrev = 0; oeInit = true; return x; }
     if (dt <= 0) return oePrev;
-    const dx = (x - oePrev) / dt;                       // raw rate of change
-    const dxHat = oeDPrev + oeAlpha(OE_DCUTOFF, dt) * (dx - oeDPrev);
-    const cutoff = OE_MIN_CUTOFF + OE_BETA * Math.abs(dxHat);
-    const xHat = oePrev + oeAlpha(cutoff, dt) * (x - oePrev);
-    oePrev = xHat; oeDPrev = dxHat;
-    return xHat;
+    oneEuroStep(oePrev, oeDPrev, x, dt, OE_MIN_CUTOFF, oeOut);
+    oePrev = oeOut.x; oeDPrev = oeOut.d;
+    return oePrev;
   }
 
   function onOrient(e) {
@@ -1521,7 +1528,6 @@ const Input = (function () {
      high enough to pass a flick untouched and only removes the micro-wobble.
      Zero smoothing (level 0) bypasses it entirely and is bit-identical to what
      shipped, which is what keeps the default honest. */
-  const DRAG_OE_DCUTOFF = 1.0;
   let dragMinCutoff = 0;          // 0 = filter OFF (shipped behaviour)
   let dragOePrev = 0, dragOeDPrev = 0, dragOeInit = false;
   function setDragSmoothing(hz) {
@@ -1536,12 +1542,9 @@ const Input = (function () {
     if (dragMinCutoff <= 0) return x;
     if (!dragOeInit) { dragOePrev = x; dragOeDPrev = 0; dragOeInit = true; return x; }
     if (dt <= 0) return dragOePrev;
-    const dx = (x - dragOePrev) / dt;
-    const dxHat = dragOeDPrev + oeAlpha(DRAG_OE_DCUTOFF, dt) * (dx - dragOeDPrev);
-    const cutoff = dragMinCutoff + OE_BETA * Math.abs(dxHat);
-    const xHat = dragOePrev + oeAlpha(cutoff, dt) * (x - dragOePrev);
-    dragOePrev = xHat; dragOeDPrev = dxHat;
-    return xHat;
+    oneEuroStep(dragOePrev, dragOeDPrev, x, dt, dragMinCutoff, oeOut);   // derivative cutoff OE_DCUTOFF, 1 Hz like the tilt's
+    dragOePrev = oeOut.x; dragOeDPrev = oeOut.d;
+    return dragOePrev;
   }
 
   // Steering and its indicator follow the same finger: the latest horizontal
@@ -3036,6 +3039,7 @@ const Input = (function () {
     bindPhotoCamera: (camera) => { photoCamera = camera; },
     simTilt,
     simTiltReset,
+    oneEuroStep,                // pure One-Euro step behind the tilt and drag filters (tests/unit/digital-steer.test.mjs)
     steerToTilt,
     setSteerMode,
     setAdaptiveButtons,

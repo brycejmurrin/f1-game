@@ -44,6 +44,7 @@ import { seedClipboard } from "../helpers/seed-clipboard.mjs";
 import { bootGlx, recordingOverlay } from "../helpers/glx-mock.mjs";
 import { gameSource, symbolSource, GAME_REL } from "../helpers/game-source.mjs";
 import { bootRendererBoot } from "../helpers/renderer-boot-vm.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -979,16 +980,6 @@ test("nextBackend / prevBackend wrap both ways around webgl2 → three → webgp
   assert.equal(G.backendLabel("three"), "THREE.JS");
   assert.equal(G.backendLabel("webgpu"), "WEBGPU");
 });
-
-function makeStorage(seed) {
-  const m = new Map(Object.entries(seed || {}));
-  return {
-    getItem: (k) => (m.has(k) ? m.get(k) : null),
-    setItem: (k, v) => { m.set(k, String(v)); },
-    removeItem: (k) => { m.delete(k); },
-    _map: m,
-  };
-}
 
 test("RESET RENDERER is injected next to #pm-renderer, not written into the shell", () => {
   // The injection itself (a <button> created inside #pm-display-adv,
@@ -2628,6 +2619,7 @@ test("terminal graphics recovery works before the late menu wiring", async () =>
   seedClipboard(ctx);
   vm.runInContext(read("js/perf/gfx-escalation.js"), ctx, { filename: absSrc("js/perf/gfx-escalation.js") });
   vm.runInContext(read("js/perf/renderer-picker.js"), ctx, { filename: absSrc("js/perf/renderer-picker.js") });
+  vm.runInContext(read("js/render/shared/compatibility-recovery.js"), ctx, { filename: absSrc("js/render/shared/compatibility-recovery.js") });
   ctx.RendererPicker = vm.runInContext("RendererPicker", ctx);
   vm.runInContext(src.slice(from, to) + "\nglobalThis.__showGraphicsUnavailable = showGraphicsUnavailable;", ctx);
   ctx.__showGraphicsUnavailable();
@@ -4247,14 +4239,8 @@ test("the boot canary holds across a run of frames, and no path arms it behind s
 function rendererBootRun(ls, { bindPick = true, xrPick = null, realGfx = false, calls = [], ss = new Map(), build = undefined } = {}) {
   const ctx = vm.createContext({
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
-    localStorage: {
-      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
-      setItem: (k, v) => { ls.set(k, String(v)); }, removeItem: (k) => { ls.delete(k); },
-    },
-    sessionStorage: {
-      getItem: (k) => (ss.has(k) ? ss.get(k) : null),
-      setItem: (k, v) => { ss.set(k, String(v)); }, removeItem: (k) => { ss.delete(k); },
-    },
+    localStorage: makeStorage(ls),
+    sessionStorage: makeStorage(ss),
     ApexXR: { bootPick: () => xrPick },
     // requestAdapter must resolve: unset default skips three.webgpu when it is null.
     navigator: { gpu: { requestAdapter: async () => ({}) } },
@@ -4283,14 +4269,8 @@ test("unset default skips three.webgpu when requestAdapter is null", async () =>
   const ss = new Map();
   const ctx = vm.createContext({
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
-    localStorage: {
-      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
-      setItem: (k, v) => { ls.set(k, String(v)); }, removeItem: (k) => { ls.delete(k); },
-    },
-    sessionStorage: {
-      getItem: (k) => (ss.has(k) ? ss.get(k) : null),
-      setItem: (k, v) => { ss.set(k, String(v)); }, removeItem: (k) => { ss.delete(k); },
-    },
+    localStorage: makeStorage(ls),
+    sessionStorage: makeStorage(ss),
     ApexXR: { bootPick: () => null },
     navigator: { gpu: { requestAdapter: async () => null } },
     location: { reload() { throw new Error("no reload expected"); } },
@@ -4507,11 +4487,12 @@ test("GLX boot waits on progress, not one fixed wall clock (#3587)", () => {
 });
 
 test("Graphics unavailable RETRY and USE WEBGL2 scrub canary state (#3587)", () => {
-  const src = code("js/perf/renderer-picker.js");
+  const src = code("js/render/shared/compatibility-recovery.js"); // the panel left renderer-picker.js (#7151 row 9)
   assert.ok(src.includes("function clearGfxBootRecovery"));
   assert.ok(/retry\.onclick[\s\S]*clearGfxBootRecovery\(\)/.test(src));
   assert.ok(/webgl\.onclick[\s\S]*clearGfxBootRecovery\(\{ webgl2Pick: true \}\)/.test(src));
-  assert.ok(src.includes("gfxProbeStrikes"));
+  assert.ok(/for \(const k of RendererPicker\.RENDERER_LS_KEYS\)/.test(src), "the scrub walks the picker's key list");
+  assert.ok(code("js/perf/renderer-picker.js").includes("gfxProbeStrikes"));
 });
 
 test("a pick that proves itself still pays off an older strike", async () => {
@@ -6195,9 +6176,13 @@ test("GLX spatial upscale spike: SGSR1, no textureGather, flag-gated size split"
   const glx = read("js/render/glx/glx.js");
   assert.match(glx, /apex26\.spatialUpscale/, "flag key must stay namespaced");
   assert.match(glx, /wantSpatialUpscale/, "size split must go through wantSpatialUpscale");
-  assert.match(glx, /PST\.spatialOk/,
+  // #9283 m1: the gate core is PostCommon.spatialUpscaleOn (truth table: spatial-upscale-gate.test.mjs); GLX hands it PST.
+  assert.match(glx, /PostCommon\.spatialUpscaleOn\(spatialUpscale, renderScale, PST\)/,
     "wantSpatialUpscale must require the linked SGSR program (no letterbox)");
-  assert.match(glx, /renderScale < 0\.98/,
+  const pc = vm.createContext({});
+  vm.runInContext(read("js/render/shared/post-common.js"), pc, { filename: absSrc("js/render/shared/post-common.js") });
+  const linked = { spatialOk: () => true };
+  assert.equal(vm.runInContext("PostCommon.spatialUpscaleOn", pc)(true, 0.99, linked), false,
     "upscale must not run at scale≈1 (pure waste)");
   const apex = read("js/agent/apex.js");
   assert.match(apex, /spatialUpscale\s*\(/, "__apex.spatialUpscale must exist");

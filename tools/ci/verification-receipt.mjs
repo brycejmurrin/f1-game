@@ -5,9 +5,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { gitTry } from "../lib/git-run.mjs";
 import { workTreeId } from "../lib/work-tree-id.mjs";
 import { BUILT_PATHS } from "../lib/generated-paths.mjs";
-
-// Keep in sync with pick-tests.mjs. The hook fixture tests its published deploy ref.
-const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
+// The hook fixture tests its published deploy ref.
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const treeId = (value) => typeof value === "string" && /^[a-f0-9]{40,64}$/.test(value);
 export const verificationPath = (logPath) => `${logPath}.receipt.json`;

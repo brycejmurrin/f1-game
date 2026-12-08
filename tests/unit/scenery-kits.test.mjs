@@ -9,7 +9,7 @@ import { ROOT } from "../helpers/root.mjs";
 const P = (await import("node:module")).createRequire(import.meta.url)("../../tools/manifest.cjs").PATHS;
 const PRELOAD = {
   "js/track/scenery/models.js": ["js/track/scenery/geo-buffers.js"],
-  "js/track/scenery/nature.js": ["js/track/scenery/landforms.js"],
+  "js/track/scenery/nature.js": ["js/track/scenery/landforms.js", "js/track/scenery/stands.js"],
   "js/track/scenery/structures.js": ["js/track/scenery/stands.js"],
   "js/track/scenery/city.js": ["js/track/scenery/facade.js"],
   "js/track/scenery/circuit-kit.js": ["js/track/scenery/data.js", "js/track/scenery/geo-buffers.js", "js/track/scenery/models.js", "js/track/scenery/landmark-kit.js"],
@@ -1648,7 +1648,7 @@ test("CircuitKit.headingAt and slopeRidge keep each circuit formula (#7151 C5c)"
     calls,
     adopted,
   }, {
-    statics: ["create", "farHill", "headingAt", "slopeRidge"],
+    statics: ["create", "farHill", "headingAt", "slopeRidge", "startFrac"],
     formula: [
       { id: "donington", sample: "centreline", side: 1, dist: 0, step: 4, slopeRidge: true, pad: 10, sink: 0.35 },
       { id: "mosport", sample: "centreline", side: 1, dist: 0, step: 4, slopeRidge: true, pad: 10, sink: 0.35 },
@@ -1724,4 +1724,26 @@ test("CircuitKit.farHill forwards an optional rock tint only when given, copied 
   assert.deepEqual(Array.from(calls[1].opts.rock), rock);
   assert.notEqual(calls[1].opts.rock, rock, "a fresh copy: mountain never sees the caller's array");
   assert.notEqual(calls[1].opts.rock, calls[2].opts.rock, "a fresh copy per hill, like the hand-rolled literal");
+});
+
+test("crowdPick keeps the three crowd night palettes distinct and the day pick shared (#9286 m1, D3 a)", () => {
+  const { crowdPick, NIGHT_SEATED, NIGHT_STANDING, NIGHT_BAND } = load("js/track/scenery/stands.js", "SceneryStands");
+  const PAL = { NIGHT_SEATED, NIGHT_STANDING, NIGHT_BAND };
+  const day = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  // The literals each emitter carried before the move: crowdBank (seated), spectatorHill (standing), crowdBand.
+  const seated = (t) => (t > 0.955 ? [2.6, 2.4, 2.0] : t > 0.55 ? [0.09, 0.10, 0.13] : [0.16, 0.16, 0.21]);
+  const standing = (t) => (t > 0.95 ? [2.4, 2.2, 1.9] : [0.12, 0.13, 0.17]);
+  const band = (t) => (t > 0.945 ? [2.5, 2.3, 1.9] : t > 0.55 ? [0.10, 0.11, 0.14] : [0.15, 0.16, 0.20]);
+  for (let i = 0; i <= 1000; i++) {
+    const t = i / 1000;
+    assert.deepEqual(Array.from(crowdPick(t, true, day, PAL.NIGHT_SEATED)), seated(t), `seated ${t}`);
+    assert.deepEqual(Array.from(crowdPick(t, true, day, PAL.NIGHT_STANDING)), standing(t), `standing ${t}`);
+    assert.deepEqual(Array.from(crowdPick(t, true, day, PAL.NIGHT_BAND)), band(t), `band ${t}`);
+    assert.equal(crowdPick(t, false, day, PAL.NIGHT_SEATED), day[Math.floor(t * 3) % 3], `day ${t}`);
+  }
+  // A night pick is a fresh array: a caller that tints it never edits the shared palette.
+  const a = crowdPick(0.99, true, day, PAL.NIGHT_SEATED);
+  a[0] = 9;
+  assert.equal(PAL.NIGHT_SEATED.flash[0], 2.6);
+  assert.notEqual(crowdPick(0.99, true, day, PAL.NIGHT_SEATED), crowdPick(0.99, true, day, PAL.NIGHT_SEATED));
 });

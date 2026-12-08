@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const DRAFT_SLICES = ["vm-a1", "vm-a2", "vm-b1", "vm-b2"];
+export const DRAFT_SLICES = ["vm-a1", "vm-a2", "vm-b1", "vm-b2", "vm-b3"];
 
 /** @param {string} text the `key=value` output lines  @param {boolean} draft */
 export function draftFilter(text, draft) {

@@ -10,17 +10,18 @@
  * when behind exceeds WARN_BEHIND (10). Exit is always 0 — never fails a job.
  *
  *   node tools/ci/behind-ship.mjs
- *   node tools/ci/behind-ship.mjs --head <sha> --ship origin/claude/f1-game-project-26h3ng
+ *   node tools/ci/behind-ship.mjs --head <sha> --ship origin/<DEPLOY_BRANCH>
  *   node tools/ci/behind-ship.mjs --json
  *
  * Env (CI): BEHIND_SHIP_HEAD, BEHIND_SHIP_SHIP override CLI defaults.
  */
 import { gitRun } from "../lib/git-run.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-export const SHIP = "claude/f1-game-project-26h3ng";
+export const SHIP = DEPLOY_BRANCH;
 export const WARN_BEHIND = 10;
 
 const defaultGit = (...args) => {

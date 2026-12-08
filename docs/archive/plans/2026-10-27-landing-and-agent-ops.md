@@ -6,7 +6,7 @@ review process? Search best practices all over the web", then "We can change our
 "Begin writing plan, also have researchers on how to streamline cleaning up and hooks and which models to use when".
 Status: historical planning snapshot, recorded 2026-10-28 ~04:40 UTC. At that time Phase 0 was in flight;
 §4's three rule changes were decided; Phase 1 and §5 were proposals. This document does not set current policy;
-[WORKERS.md](../WORKERS.md) and the current PR Plans and Hand-off blocks own ongoing work.
+[WORKERS.md](../../WORKERS.md) and the current PR Plans and Hand-off blocks own ongoing work.
 
 Evidence: a board snapshot of all open PRs (`node tools/ci/pr-board.mjs --json`) plus each head's `gate` status, git
 history of the deploy branch, and three research reports built from eleven web-research fact sheets (sources dated,

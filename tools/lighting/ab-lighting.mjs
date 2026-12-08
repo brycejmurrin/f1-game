@@ -92,7 +92,7 @@ const KNOBS = [
     find: "bleed = KP.blB + lh(i + 31) * KP.blV;", b: "bleed = (KP.blB + lh(i + 31) * KP.blV) * 2.5;",
     expect: { region: "road", metric: "p10", dir: "+", minRel: 0.05 },
     note: "out-of-beam floor — lifts the valleys between pools" },
-  { subtle: true, id: "lamp.glareW", file: "js/render/glx/glx.js", scene: "qatarNight",
+  { subtle: true, id: "lamp.glareW", file: "js/render/shared/post-common.js", scene: "qatarNight",
     find: "* fade * glareW;", b: "* fade * glareW * 2.5;",
     expect: { region: "frame", metric: "p90", dir: "+", minRel: 0.005 },
     note: "per-lamp lens-glare halo brightness (drawGlow)" },

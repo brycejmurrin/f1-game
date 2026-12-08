@@ -19,9 +19,9 @@ function runJson(...args) {
 
 test("SLICES / NODE_SLICES match the ci.yml matrix", () => {
   assert.deepEqual(SLICES, [
-    "guards", "vm-a1", "vm-a2", "vm-b1", "vm-b2", "page-a", "page-b", "slow", "driving-model",
+    "guards", "vm-a1", "vm-a2", "vm-b1", "vm-b2", "vm-b3", "page-a", "page-b", "slow", "driving-model",
   ]);
-  assert.deepEqual(NODE_SLICES, ["vm-a1", "vm-a2", "vm-b1", "vm-b2", "page-a", "page-b", "slow"]);
+  assert.deepEqual(NODE_SLICES, ["vm-a1", "vm-a2", "vm-b1", "vm-b2", "vm-b3", "page-a", "page-b", "slow"]);
   const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
   assert.match(ci, /include: \$\{\{ fromJSON\(needs\.select\.outputs\.slices\) \}\}/);
 });
@@ -241,7 +241,7 @@ test("--github-output writes any_node / driving / slices", () => {
     Object.fromEntries(matrix.map((x) => [x.slice, x.needed])),
     {
       "vm-a1": "true", "vm-a2": "true",
-      "vm-b1": "false", "vm-b2": "false",
+      "vm-b1": "false", "vm-b2": "false", "vm-b3": "false",
       "page-a": "false", "page-b": "false", slow: "false",
     },
   );
@@ -328,7 +328,7 @@ test("SLICE_SCRIPTS mirrors ci.yml's case arms script for script (2026-10-15)", 
   assert.ok(at > 0, "the step exists");
   const step = ci.slice(at).split(/\n      - name: /)[0];
   const arms = {};
-  const re = /^\s+(vm-a1|vm-a2|vm-b1|vm-b2|page-a|page-b|slow)\)\n([\s\S]*?)\n\s+;;/gm;
+  const re = /^\s+(vm-a1|vm-a2|vm-b1|vm-b2|vm-b3|page-a|page-b|slow)\)\n([\s\S]*?)\n\s+;;/gm;
   for (const m of step.matchAll(re)) {
     arms[m[1]] = [...m[2].matchAll(/^\s+npm run (test:[\w-]+)\s*$/gm)].map((x) => x[1]).sort();
   }

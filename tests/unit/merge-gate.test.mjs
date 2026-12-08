@@ -16,7 +16,7 @@ import { ROOT } from "../helpers/root.mjs";
 import {
   REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, ownerVeto, RETAP_WINDOW_MS, planRow, ciVerdict, isConfigPath,
   configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciSuitesFor, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
-  baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral,
+  baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
@@ -1052,9 +1052,9 @@ test("land.yml triggers: pull_request_target (never pull_request), workflow_run 
 });
 
 test("land.yml: no job holding a write permission or a secret checks out or runs code; the PR-code legs are read-only", () => {
-  assert.deepEqual(jobsWhere(writes), ["resolve", "post", "arm", "retry", "sweep"], "resolve writes only the waiting `gate` status (#7916 m3), before its trusted-rows steps check out the deploy branch");
+  assert.deepEqual(jobsWhere(writes), ["resolve", "post", "arm", "retry", "sweep", "train-kick"], "resolve writes only the waiting `gate` status (#7916 m3), before its trusted-rows steps check out the deploy branch; train-kick (#9340 row B) only dispatches");
   assert.deepEqual(jobsWhere(usesSecret), ["post", "arm", "train"], "LAND_TOKEN lives in post (disarm), arm and the merge train (the sync job left with AUTO-SYNC, 2026-11-03)");
-  assert.deepEqual(jobsWhere(runsRepoCode), ["resolve", "land-gate", "train-screen", "train"], "only resolve's trusted-rows steps (deploy-branch code, no PR code), the read-only legs and the train check out or run code");
+  assert.deepEqual(jobsWhere(runsRepoCode), ["resolve", "land-gate", "land-prewarm", "train-screen", "train"], "only resolve's trusted-rows steps (deploy-branch code, no PR code), the read-only legs and the train check out or run code");
   // #7916 m2 (Bryce's A, 2026-12-01 ~19:29Z): trusted-rows is steps of resolve, not a job; the single-PR land path is
   // resolve, land-gate, post, arm (4 jobs; arm keeps its own land-arm queue, finding 3).
   assert.equal(LAND.jobs["trusted-rows"], undefined);
@@ -1084,6 +1084,7 @@ test("land.yml: no job holding a write permission or a secret checks out or runs
   assert.ok(isProtectedConfigPath("tools/ci/merge-train.mjs"), "the code the token meets is a protected path");
   const readOnly = { contents: "read", "pull-requests": "read", checks: "read", actions: "read" };
   assert.deepEqual(LAND.jobs["land-gate"].permissions, readOnly);
+  assert.deepEqual(LAND.jobs["land-prewarm"].permissions, readOnly, "#9340 row E: the pre-warm leg runs the merge result's scripts like land-gate");
   assert.deepEqual(LAND.jobs.resolve.permissions, { ...readOnly, issues: "read", statuses: "write" });
   for (const name of jobsWhere(runsRepoCode)) {
     for (const st of LAND.jobs[name].steps) {
@@ -2340,7 +2341,7 @@ test("#6055: tip-pass candidates omit an eligible train’s own cars", () => {
   });
   const r = resolve(prs);
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.deepEqual(JSON.parse(r.out.prs), [{ number: 99, head: trainHead }], "train is the only landable PR; its cars are notasked");
+  assert.deepEqual(JSON.parse(r.out.prs), [{ number: 99, head: trainHead, train: true }], "train is the only landable PR; its cars are notasked (a train row carries train: true for its local-rows cache, #9340 row E)");
   assert.equal(r.calls.filter(call => call.includes("/pulls/")).length, 0, "tip pass reads the PR board in one listing");
   const notasked = JSON.parse(r.out.notasked);
   assert.deepEqual(notasked, [], "unarmed cars do not need five redundant invalidation writes on a tip pass");
@@ -4316,6 +4317,56 @@ test("land.yml kick_defer (#9184 row 5): a kick skips its screen and build while
   assert.equal(go([push(5, "in_progress")], { 5: "queued" }, "/jobs").out.defer, undefined, "an unreadable jobs list screens (fail open)");
 });
 
+test("land.yml train-screen (#9340): a screen waits for another run's train build, then reads the state it leaves", () => {
+  const steps = LAND.jobs["train-screen"].steps;
+  const at = (f) => steps.findIndex(f);
+  const i = at((s) => s.id === "settle");
+  assert.ok(i > at((s) => s.id === "noop") && i < at((s) => /actions\/checkout@/.test(s.uses || "")), "after the no-car skip, before checkout and npm ci");
+  assert.equal(steps[i].if, "steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'", "a skipped screen never waits");
+  assert.equal(LAND.jobs["train-screen"].permissions.actions, "read");
+  // JOBS maps a run id to its successive jobs reads: [screen conclusion, build status or null (no build job yet)].
+  const go = (runs, jobs = {}, { fail = "", tries = "3" } = {}) => {
+    const fake = `gh() { echo "gh $*" >> "$GH_LOG"; local url=$2 q="" id k; set -- "\${@:3}"; while [ $# -gt 0 ]; do [ "$1" != --jq ] || q=$2; shift; done;
+      [ -z "$FAIL" ] || [[ "$url" != *"$FAIL"* ]] || return 1;
+      case "$url" in
+        *"/runs?"*) jq -r "$q" <<<"$(jq -c '{workflow_runs: .}' <<<"$RUNS")" ;;
+        *"/jobs"*) id=$(sed -n 's#.*/runs/\\([0-9]*\\)/jobs.*#\\1#p' <<<"$url"); k=$(grep -c "/runs/$id/jobs" "$GH_LOG");
+          jq -r "$q" <<<"$(jq -c --arg i "$id" --argjson k "$k" '(.[$i] // [["success", "completed"]]) as $r | $r[[$k, ($r | length)] | min - 1] as $v
+            | {jobs: ([{name: "merge train screen", conclusion: $v[0]}] + (if $v[1] == null then [] else [{name: "merge train", status: $v[1]}] end))}' <<<"$JOBS")" ;;
+      esac; }`;
+    const r = runStep(`${fake}\n${steps[i].run}`, { RUN_ID: "99", RUNS: JSON.stringify(runs), JOBS: JSON.stringify(jobs), FAIL: fail, BUILD_POLL_S: "0", BUILD_WAIT_TRIES: tries });
+    assert.equal(r.status, 0, r.stderr);
+    return { reads: r.calls.filter((c) => c.includes("/jobs")).length, waited: /this screen waits for it/.test(r.summary), spent: /screening anyway/.test(r.summary) };
+  };
+  const run = (id, event = "push") => ({ id, event, status: "in_progress" });
+  const none = { reads: 0, waited: false, spent: false };
+  assert.deepEqual(go([]), none, "no other run: screen at once");
+  assert.deepEqual(go([run(99)], { 99: [["success", "in_progress"]] }), none, "its own run never counts");
+  assert.deepEqual(go([run(5, "pull_request_target")], { 5: [["success", "in_progress"]] }), none, "a gate run has no train jobs");
+  assert.deepEqual(go([run(5)], { 5: [["success", "in_progress"], ["success", "completed"]] }), { reads: 2, waited: true, spent: false }, "a build in flight: wait, then screen");
+  assert.deepEqual(go([run(5, "workflow_dispatch")], { 5: [["success", null], ["success", "queued"], ["success", "completed"]] }), { reads: 3, waited: true, spent: false }, "the build job not created yet, then queued in land-train");
+  assert.deepEqual(go([run(5), run(6, "schedule")], { 5: [["success", "in_progress"], ["success", "completed"]] }), { reads: 3, waited: true, spent: false }, "later polls re-read only the runs that were building");
+  for (const c of ["failure", "cancelled", "skipped", null]) assert.deepEqual(go([run(5)], { 5: [[c, c === null ? null : "in_progress"]] }), { ...none, reads: 1 }, `a screen that ended ${c} (or still runs) leaves no train to wait for`);
+  assert.deepEqual(go([run(5)], { 5: [["success", "in_progress"]] }, { tries: "2" }), { reads: 3, waited: true, spent: true }, "a build that never ends: screen anyway after the cap (fail open)");
+  assert.deepEqual(go([run(5)], { 5: [["success", "in_progress"]] }, { fail: "/runs?" }), none, "an unreadable run list screens (fail open)");
+  assert.deepEqual(go([run(5)], { 5: [["success", "in_progress"]] }, { fail: "/jobs" }), { ...none, reads: 1 }, "an unreadable jobs list screens (fail open)");
+});
+
+test("land.yml train (#9340): a build whose screen job was cancelled with no verdict is no red; a failed screen still is", () => {
+  const step = LAND.jobs.train.steps.find((st) => st.name === "merge-train --build");
+  assert.equal(step.env.SCREEN_RESULT, "${{ needs.train-screen.result }}");
+  const lost = "= merge-train error — no valid screen verdict at screen/screen.json (the train-screen job failed?): no train opened";
+  const go = (out, rc, result) => {
+    const r = runStep(`node() { printf '%s\\n' "$FAKE_NODE_OUT"; return "$FAKE_NODE_RC"; }\n${step.run}`,
+      { LAND_TOKEN: "fixture-land-token", PAUSED: "false", FAKE_NODE_OUT: out, FAKE_NODE_RC: String(rc), ...(result === undefined ? {} : { SCREEN_RESULT: result }) });
+    return { status: r.status, noted: /the screen job was cancelled/.test(r.summary) };
+  };
+  assert.deepEqual(go(lost, 1, "cancelled"), { status: 0, noted: true }, "replaced while pending (run 48001276252): the newer run screens and builds");
+  for (const result of ["failure", "success", "skipped", undefined]) assert.deepEqual(go(lost, 1, result), { status: 1, noted: false }, `a ${result} screen with no verdict stays red`);
+  assert.deepEqual(go("= merge-train error — push refused", 1, "cancelled"), { status: 1, noted: false }, "any other build error stays red");
+  assert.deepEqual(go("= merge-train idle", 0, "cancelled"), { status: 0, noted: false });
+});
+
 test("land.yml resolve trusted rows (#6686 finding 6): baseVerdict's REAL fixer output, through rowLines, sets `fixer`; a rewording fails here", () => {
   const run = LAND.jobs.resolve.steps.find(s => s.id === "rows").run;
   const go = (base) => {
@@ -4549,4 +4600,139 @@ test("D-061 TRAIN_DEFER names ci.yml's selected-verdict job and its deferral ste
   assert.match(String(ci.jobs.selected.if), /needs\.select\.outputs\.selected_deferred != 'true'/, "a deferred plan skips the legs");
   const step = ci.jobs.select.steps.find((st) => st.id === "defer_selected");
   assert.equal(String(step?.run), "node tools/ci/reuse-draft-selected.mjs --defer --sel sel.json", "the select job asks reuse-draft-selected.mjs --defer");
+});
+
+// ---- #9340 row E (Bryce 2026-12-08 ~08:01Z "Yes, reuse"): the land-gate reuses a train's local rows (gen:check, the
+// scenery catalog, the ratchets) measured by the same train's earlier land run, keyed on (pr, head, tip, merge tree).
+// A cached (head, tip) skips the local rows; a moved head or tip runs them.
+const LC_H = "a".repeat(40), LC_T = "b".repeat(40), LC_TREE = "c".repeat(40);
+const lcPassing = { train: true, pr: 9, head: LC_H, tip: LC_T, local: { tree: LC_TREE, cached: false }, rows: { gen: { ok: true, evidence: "merges clean" }, ratchets: { ok: true, evidence: "ratchets 0" } } };
+
+test("localCacheRecord: only a train's live, passing gen and ratchets rows are cached, keyed on (pr, head, tip, tree)", () => {
+  assert.deepEqual(localCacheRecord(lcPassing, "2026-12-08T08:30:00.000Z"), {
+    kind: LOCAL_CACHE_KIND, v: 1, pr: 9, head: LC_H, tip: LC_T, tree: LC_TREE,
+    gen: { ok: true, evidence: "merges clean" }, ratchets: { ok: true, evidence: "ratchets 0" }, at: "2026-12-08T08:30:00.000Z",
+  });
+  assert.equal(localCacheRecord({ ...lcPassing, train: false }), null, "a plain PR is never cached");
+  assert.equal(localCacheRecord({ ...lcPassing, local: { tree: LC_TREE, cached: true } }), null, "a reused record is never re-cached");
+  assert.equal(localCacheRecord({ ...lcPassing, rows: { ...lcPassing.rows, ratchets: { ok: false, evidence: "over" } } }), null, "a failing row is never cached");
+  assert.equal(localCacheRecord({ ...lcPassing, local: undefined }), null, "a --trusted run measured no local rows");
+});
+
+test("localCacheHit: every key must match; a moved head or tip, another PR or merge tree, or a failed row misses", () => {
+  const rec = localCacheRecord(lcPassing, "2026-12-08T08:30:00.000Z");
+  const key = { pr: 9, head: LC_H, tip: LC_T, tree: LC_TREE };
+  assert.equal(localCacheHit(rec, key).ok, true);
+  const miss = (k, why) => { const r = localCacheHit(rec, { ...key, ...k }); assert.equal(r.ok, false, why); return r.evidence; };
+  assert.equal(miss({ tip: "d".repeat(40) }, "moved tip"), "the tip moved: cached bbbbbbbb, now dddddddd");
+  assert.equal(miss({ head: "e".repeat(40) }, "moved head"), "the head moved: cached aaaaaaaa, now eeeeeeee");
+  assert.equal(miss({ pr: 10 }, "another PR"), "the cache is PR #9's, not #10's");
+  assert.equal(miss({ tree: "f".repeat(40) }, "another tree"), "the merge tree differs: cached cccccccc, now ffffffff");
+  assert.equal(localCacheHit({ ...rec, gen: { ok: false } }, key).ok, false);
+  assert.equal(localCacheHit({ ...rec, kind: "other" }, key).ok, false);
+  assert.equal(localCacheHit(null, key).ok, false);
+});
+
+test("localMergeGenCheck: a cached (head, tip) skips gen:check, the scenery catalog and the ratchets; a moved tip runs them", () => {
+  const D = scratch("merge-gate-cache-");
+  const git = (cwd, ...a) => { const r = spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd, encoding: "utf8" }); assert.equal(r.status, 0, `${a.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
+  const write = (root, rel, text) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
+  try {
+    const remote = path.join(D, "remote.git"), W = path.join(D, "w");
+    git(D, "init", "-q", "--bare", remote); git(D, "clone", "-q", remote, W); git(W, "checkout", "-q", "-b", "deploy-x");
+    write(W, "docs/a.md", "base\n\n\n\nend\n"); git(W, "add", "-A"); git(W, "commit", "-q", "-m", "base"); git(W, "push", "-q", "origin", "deploy-x");
+    git(W, "checkout", "-q", "-b", "train/x", "deploy-x"); write(W, "docs/a.md", "car\n\n\n\nend\n"); git(W, "add", "-A"); git(W, "commit", "-q", "-m", "car"); git(W, "push", "-q", "origin", "train/x");
+    const head = git(W, "rev-parse", "train/x");
+    let ran = [];
+    const run = (cmd, argv) => { ran.push(cmd === "npm" ? "gen:check" : argv.includes("--with") ? "scenery" : argv.join(" ")); return { status: 0, stdout: "", stderr: "" }; };
+    const ratchets = () => { ran.push("ratchets"); return { ok: true, evidence: "ratchets 0" }; };
+    const gate = (cached) => localMergeGenCheck({ pr: 9, head, headRef: "train/x", cwd: W, base: "deploy-x", run, ratchets, ...(cached ? { cached } : {}) });
+
+    const live = gate();
+    assert.equal(live.ok && live.ratchets.ok, true, live.evidence);
+    assert.deepEqual(ran, ["gen:check", "scenery", "ratchets"], "the first (pre-warm) run measures every local row");
+    assert.equal(live.tree, git(W, "merge-tree", "--write-tree", "--no-messages", live.tip, head), "the merge tree is returned for the cache key");
+    const rec = localCacheRecord({ train: true, pr: 9, head, tip: live.tip, local: { tree: live.tree, cached: false }, rows: { gen: { ok: true, evidence: live.evidence }, ratchets: live.ratchets } }, "2026-12-08T08:30:00.000Z");
+    assert.ok(rec);
+
+    ran = [];
+    const reused = gate(rec);
+    assert.deepEqual(ran, [], "same (head, tip): no gen:check, no scenery build, no ratchets");
+    assert.equal(reused.ok, true);
+    assert.equal(reused.cached, true);
+    assert.equal(reused.ratchets.ok, true);
+    assert.equal(reused.evidence, `${live.evidence}; reused from this train's earlier land run (2026-12-08T08:30:00.000Z) on the same head ${head.slice(0, 8)} and tip ${live.tip.slice(0, 8)} (#9340 row E)`);
+    assert.equal(reused.retest, null, "no green CI to compare against here: the retest row waits, as live");
+    assert.equal(git(W, "worktree", "list").split("\n").length, 1, "the throw-away worktree is removed");
+
+    // The tip moves (another merge lands): the cache's tip no longer matches, so every local row runs again.
+    git(W, "checkout", "-q", "deploy-x"); write(W, "docs/a.md", "base\n\n\n\ntip\n"); git(W, "add", "-A"); git(W, "commit", "-q", "-m", "tip moves"); git(W, "push", "-q", "origin", "deploy-x");
+    ran = [];
+    const moved = gate(rec);
+    assert.deepEqual(ran, ["gen:check", "scenery", "ratchets"], "a moved tip runs the full local check");
+    assert.equal(moved.cached, undefined);
+    assert.notEqual(moved.tip, rec.tip);
+  } finally { fs.rmSync(D, { recursive: true, force: true }); }
+});
+
+test("land.yml: the pre-warm leg is read-only and uploads the name the land-gate leg fetches; only a land.yml run's artifact is read", () => {
+    const pre = LAND.jobs["land-prewarm"], gateJob = LAND.jobs["land-gate"];
+  assert.deepEqual(pre.needs, "resolve");
+  assert.ok(Object.values(pre.permissions).every((v) => v === "read"), "no write token where the merge result's scripts run");
+  assert.equal(JSON.stringify(pre).includes("secrets."), false, "no secret");
+  assert.deepEqual(LAND.jobs.post.needs, ["resolve", "land-gate"], "post never waits for the pre-warm");
+  const NAME = "land-local-${{ matrix.pr.number }}-${{ matrix.pr.head }}-${{ matrix.pr.tip }}";
+  assert.equal(pre.steps.find((st) => /upload-artifact@/.test(st.uses || "")).with.name, NAME);
+  const fetch = gateJob.steps.find((st) => st.name === "Fetch the train's cached local rows");
+  assert.equal(fetch.env.NAME, NAME);
+  assert.equal(fetch["continue-on-error"], true, "a failed fetch runs the full local check, never fails the leg");
+  const argAfter = (run, flag) => { const t = run.split(/\s+/); return t.indexOf(flag) < 0 ? null : t[t.indexOf(flag) + 1]; };
+  assert.equal(argAfter(gateJob.steps.find((st) => st.name === "merge-gate --check").run, "cache=(--local-cache"), "local-cache/local-rows.json)");
+  assert.equal(argAfter(pre.steps.find((st) => st.name === "merge-gate --check --cache-out").run, "--cache-out"), "local-cache/local-rows.json");
+  assert.deepEqual(pre.steps.find((st) => /upload-artifact@/.test(st.uses || "")).with.path, "local-cache/local-rows.json");
+  assert.equal(LAND.jobs.resolve.outputs.prewarm, "${{ steps.rows.outputs.prewarm }}");
+});
+
+test("land.yml land-gate fetch: only an artifact from this repo's land.yml on a trusted event is read; a PR's own run is skipped", () => {
+  const fetch = LAND.jobs["land-gate"].steps.find((st) => st.name === "Fetch the train's cached local rows");
+  const D = scratch("merge-gate-fetch-");
+  try {
+    const bin = path.join(D, "bin"); fs.mkdirSync(bin);
+    // Newest first: a forged pull_request run, another workflow, a push off the deploy branch, another repo, then the real one.
+    const runs = { 11: ".github/workflows/land.yml pull_request train/x o/r", 22: ".github/workflows/ci.yml workflow_run x o/r",
+      33: ".github/workflows/land.yml push feature o/r", 44: ".github/workflows/land.yml pull_request_target x fork/r",
+      55: ".github/workflows/land.yml pull_request_target train/x o/r" };
+    fs.writeFileSync(path.join(bin, "gh"), `#!/bin/bash
+case "$2" in
+  *actions/artifacts\?name=*) printf '1 11\n2 22\n3 33\n4 44\n5 55\n' ;;
+${Object.entries(runs).map(([id, line]) => `  */actions/runs/${id}) echo "${line}" ;;`).join("\n")}
+  */artifacts/*/zip) a="\${2%/zip}"; echo "\${a##*/}" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, "unzip"), `#!/bin/bash\nprintf '{"artifact":%s}' "$(cat "$3")" > "$5/local-rows.json"\n`, { mode: 0o755 });
+    const out = spawnSync("bash", ["-c", fetch.run], { cwd: D, encoding: "utf8",
+      env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: "deploy-x", NAME: "land-local-9-h-t" } });
+    assert.equal(out.status, 0, out.stderr);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(D, "local-cache/local-rows.json"), "utf8")), { artifact: 5 }, "only the land.yml pull_request_target run in this repo is trusted");
+    assert.equal(out.stdout.trim(), "cached local rows: artifact 5 of land run 55 (pull_request_target)");
+  } finally { fs.rmSync(D, { recursive: true, force: true }); }
+});
+
+test("land.yml resolve: only a train whose sole open row is its running CI is pre-warmed", () => {
+    const script = LAND.jobs.resolve.steps.find((st) => st.id === "rows").run;
+  const prog = /echo "prewarm=\$\(jq -c '([\s\S]*?)' <<<"\$rows"\)"/.exec(script)?.[1];
+  assert.ok(prog, "the prewarm filter is in the rows step");
+  const t = "b".repeat(40);
+  const r = (number, train, code, rowsText) => ({ number, head: "a".repeat(40), code, train, tip: t, line: `= merge-gate ${code === 3 ? "waiting" : "passed"} — ${rowsText} pr=#${number} sha=${"a".repeat(40)} tip=${t}` });
+  const rows = [
+    r(1, true, 3, "open=ok hold=ok plan=ok ci=WAIT base=ok config=ok raise=ok"),
+    r(2, true, 3, "open=ok hold=ok plan=ok ci=WAIT base=WAIT config=ok raise=ok"),
+    r(3, false, 3, "open=ok hold=ok plan=ok ci=WAIT base=ok config=ok raise=ok"),
+    r(4, true, 0, "open=ok hold=ok plan=ok ci=ok base=ok config=ok raise=ok"),
+    r(5, true, 2, "open=ok hold=FAIL plan=ok ci=WAIT base=ok config=ok raise=ok"),
+  ];
+  const out = spawnSync("jq", ["-c", prog], { input: JSON.stringify(rows), encoding: "utf8" });
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout), [{ number: 1, head: "a".repeat(40), tip: t }]);
 });

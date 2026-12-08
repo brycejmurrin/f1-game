@@ -263,9 +263,9 @@ test("a flipped human car handed back from a takeover is demoted once and is not
   const cars = [mk(100, true), mk(103, false)];
   let sim, rescued = 0;
   const G = { cars, player: cars[0], track: { total: 5000 }, PACE: 1, pace: { k: Math.max(1, 0.05) }, vTop: () => 72, smp: {},
-    trackFrom: () => ({ s: 100, x: 0 }), worldFromTrack: () => ({ x: 0, z: 0 }),
+    worldFromTrack: () => ({ x: 0, z: 0 }),
     rescuePlayer: (c) => { rescued++; sim.release(c); } };   // game.js rescuePlayer(): incidentSim.release(c) first
-  sim = IncidentSim.create(G);
+  sim = IncidentSim.create(G, null, { trackFrom: () => ({ s: 100, x: 0 }) });   // trackFrom rides the create deps (#9281)
   sim.setFlags({ r2Airborne: true, r3Contact: false, c1Pileup: false });
   sim.notifyCar(cars[0], cars[1], 30);
   sim.preStep(1 / 60);

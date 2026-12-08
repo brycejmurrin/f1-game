@@ -6,6 +6,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import path from "node:path";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const MANIFEST = (await import("node:module")).createRequire(import.meta.url)("../../tools/manifest.cjs");
 const P = MANIFEST.PATHS;
@@ -258,11 +259,7 @@ function makeGpuHarness(opts = {}) {
         addEventListener(type, fn) { windowListeners.set(type, fn); },
       } : {}),
     },
-    localStorage: stored ? {
-      getItem: (k) => (stored.has(k) ? stored.get(k) : null),
-      setItem: (k, v) => { stored.set(k, String(v)); },
-      removeItem: (k) => { stored.delete(k); },
-    } : {
+    localStorage: stored ? makeStorage(stored) : {
       // The storage-less harness is the DESKTOP ULTRA machine: WGX reads the
       // JSON-encoded GameStore preset at module scope (ULTRA → 4×, anything
       // else 1×, unset = HIGH = 1×), and the parity tests below want the full

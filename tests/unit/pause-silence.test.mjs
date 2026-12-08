@@ -84,6 +84,7 @@ function bootAnnouncer() {
   withM4(ctx);
   vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
   vm.runInContext(read("js/audio/announcer-recorded.js"), ctx, { filename: absSrc("js/audio/announcer-recorded.js") });
+  vm.runInContext(read("js/audio/announcer-script.js"), ctx, { filename: absSrc("js/audio/announcer-script.js") });
   vm.runInContext(read("js/audio/announcer.js"), ctx, { filename: absSrc("js/audio/announcer.js") });
   const A = vm.runInContext("Announcer", ctx);
   const RV = vm.runInContext("RadioVoice", ctx);
@@ -183,6 +184,7 @@ test("hidden tab stops the announcer; resume does not restart the stale line", a
   withM4(ctx);
   vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
   vm.runInContext(read("js/audio/announcer-recorded.js"), ctx, { filename: absSrc("js/audio/announcer-recorded.js") });
+  vm.runInContext(read("js/audio/announcer-script.js"), ctx, { filename: absSrc("js/audio/announcer-script.js") });
   vm.runInContext(read("js/audio/announcer.js"), ctx, { filename: absSrc("js/audio/announcer.js") });
   const A = vm.runInContext("Announcer", ctx);
   const RV = vm.runInContext("RadioVoice", ctx);
@@ -247,6 +249,7 @@ test("recorded announcer clips stop on the pause card too", async () => {
   withM4(ctx);
   vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
   vm.runInContext(read("js/audio/announcer-recorded.js"), ctx, { filename: absSrc("js/audio/announcer-recorded.js") });
+  vm.runInContext(read("js/audio/announcer-script.js"), ctx, { filename: absSrc("js/audio/announcer-script.js") });
   vm.runInContext(read("js/audio/announcer.js"), ctx, { filename: absSrc("js/audio/announcer.js") });
   const A = vm.runInContext("Announcer", ctx);
   let paused = false;

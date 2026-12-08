@@ -315,7 +315,7 @@ for (const changedAfterRender of [false, true]) test(`unsupported career card ke
   h.ctx.GameStore.store.keyRevision = () => "unchanged";
   h.ctx.document = dom.document;
   h.ctx.ScrollFade = { refresh() {} };
-  for (const f of ["js/ui/dom.js", "js/career/career-setup-ui.js", "js/career/career-ui.js"]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), h.ctx);
+  for (const f of ["js/ui/dom.js", "js/career/career-guide.js", "js/career/career-setup-ui.js", "js/career/career-ui.js"]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), h.ctx);
   let opened = 0;
   const ui = h.run("CareerScreen").create({ $: dom.byId, els: { overlay: dom.byId("overlay") },
     openCareer() { opened++; }, announce: (msg) => messages.push(msg) });

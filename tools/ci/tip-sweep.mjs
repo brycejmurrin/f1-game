@@ -20,17 +20,20 @@
 // Exit 0 always with --github: a lookup failure plans nothing and says why (the sweep is never a second red).
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { ghExec } from "../lib/gh-cli.mjs";
 import { gitOut } from "../lib/git-run.mjs";
 import { fileURLToPath } from "node:url";
 import { pick, DEPLOY_BRANCH } from "./pick-tests.mjs";
+import { shardPlan } from "./remote-group.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 
-const USAGE = `usage: node tools/ci/tip-sweep.mjs [--json] [--github] [--max=<n>]
+const USAGE = `usage: node tools/ci/tip-sweep.mjs [--json] [--github] [--max=<n>] [--shards]
   (no flag)  print the plan for the deploy tip (reads past tip-sweep.yml runs over REST)
   --json     the plan as JSON
   --github   also write matrix / count to GITHUB_OUTPUT (tip-sweep.yml); ADMIT=0 plans nothing
-  --max=<n>  groups per sweep (default 8, env SWEEP_MAX)`;
+  --max=<n>  groups per sweep (default 8, env SWEEP_MAX)
+  --shards   split each SWEEP_SHARDS group into its time-packed shards (each entry gains name / shard / total / plan);
+             only for a tip-sweep.yml that reads them, else every shard would run the whole group`;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const WORKFLOW = "tip-sweep.yml";
@@ -48,6 +51,18 @@ export const EXCLUDED = new Set(["webkit"]);
 export const IGNORABLE = /^(docs\/|\.claude\/|\.cursor\/|\.codex\/|\.agents\/)|\.md$/;
 const RED = new Set(["failure", "timed_out", "startup_failure"]);
 const VERDICT = new Set(["success", ...RED]);
+/** Playwright's CI globalTimeout (playwright.config.js GLOBAL_TIMEOUT_MS): one sweep job's whole run. */
+export const RUN_CAP_MIN = 45;
+/** Groups too long for one sweep job, with the measured run behind each count (#9366). A shard must fit in at most
+ *  HALF of RUN_CAP_MIN at the measured pace, so llvmpipe noise never meets the cap; a timeout is never widened. */
+export const SWEEP_SHARDS = Object.freeze({
+  // Job 147188342729: `= run timedout (121/225 done, 0 failed)` at the 45 min cap, 1 worker → ~84 min whole; 4 → ~21 min.
+  circuits: Object.freeze({ shards: 4, measured: Object.freeze({ done: 121, of: 225, min: RUN_CAP_MIN }) }),
+});
+/** Whole-group minutes at the measured pace, and minutes per shard. Pure. */
+export const shardMinutes = ({ shards, measured: { done, of, min } }) => (min * of / done) / shards;
+/** `sweep circuits 2/4` → `circuits`; `sweep ui` → `ui`. */
+export const groupOfJob = (name) => String(name || "").slice(JOB_PREFIX.length).trim().replace(/\s+\d+\/\d+$/, "");
 
 /** The sweepable browser groups (names without `test:`) of tests/groups.json `groups`, sorted. */
 export function sweepGroups(groups) {
@@ -104,23 +119,49 @@ export function planSweep({ entries = [], max = MAX_GROUPS, route = routeGroups 
 
 /**
  * Each group's newest sweep, pure. `runs` are tip-sweep.yml runs (newest first) each with `jobs` (REST name and
- * conclusion). Only a job that reached a verdict counts; a cancelled or skipped job leaves the base where it was.
+ * conclusion). Only a job that reached a verdict counts; a cancelled or skipped job leaves the base where it was. A
+ * sharded group's jobs (`sweep <group> i/n`) are one verdict per run: red when any shard is red, green only when every
+ * shard is green, else no verdict.
  * @returns {Map<string, {sha: string, red: boolean, at: string}>}
  */
 export function lastSweeps(runs = []) {
   const out = new Map();
   for (const run of runs) {
+    const byGroup = new Map();
     for (const j of run.jobs || []) {
-      if (!String(j.name || "").startsWith(JOB_PREFIX) || !VERDICT.has(j.conclusion)) continue;
-      const g = j.name.slice(JOB_PREFIX.length).trim();
-      if (!out.has(g)) out.set(g, { sha: run.head_sha, red: RED.has(j.conclusion), at: run.created_at || "" });
+      if (!String(j.name || "").startsWith(JOB_PREFIX)) continue;
+      const g = groupOfJob(j.name);
+      byGroup.set(g, [...(byGroup.get(g) || []), j.conclusion]);
+    }
+    for (const [g, cs] of byGroup) {
+      if (out.has(g)) continue;
+      const red = cs.some((c) => RED.has(c));
+      if (red || cs.every((c) => VERDICT.has(c))) out.set(g, { sha: run.head_sha, red, at: run.created_at || "" });
     }
   }
   return out;
 }
 
+/**
+ * The matrix with each SWEEP_SHARDS group split into its shards, pure. Every entry gains `name` (the job's suffix:
+ * `circuits 2/4`), `shard`, `total` and `plan` (remote-group --run-shard's PLAN: packed by time over
+ * tests/data/spec-timings.json; "" for a whole group); lanes are re-dealt over the shared LANES.
+ * `planFor(group, n)` → `{ shards: [[unit…]…] }` (remote-group.mjs shardPlan) or `{ error }`.
+ */
+export function shardInclude(include, { shards = SWEEP_SHARDS, planFor } = {}) {
+  const out = [];
+  for (const { group } of include) {
+    const want = shards[group]?.shards || 1;
+    const p = want > 1 ? planFor(group, want) : null;
+    if (!p || p.error || !Array.isArray(p.shards) || p.shards.length < 2) { out.push({ group, name: group, shard: 1, total: 1, plan: "" }); continue; }
+    const total = p.shards.length;
+    for (let i = 1; i <= total; i++) out.push({ group, name: `${group} ${i}/${total}`, shard: i, total, plan: JSON.stringify({ shards: p.shards }) });
+  }
+  return out.map((e, i) => ({ ...e, lane: (i % LANES) + 1 }));
+}
+
 const git = (args) => gitOut(args);
-const gh = (args) => execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"] });
+const gh = (args) => ghExec(["api", ...args], { maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"] });
 
 /** The first-parent commits in (base, tip], oldest first, with their first-parent file lists; null when `base` is
  *  not in the fetched history. */
@@ -138,7 +179,7 @@ function readRuns(repo, branch) {
   return runs.map((r) => ({ ...r, jobs: JSON.parse(gh([`repos/${repo}/actions/runs/${r.id}/jobs?filter=latest&per_page=100`])).jobs || [] }));
 }
 
-export function buildPlan({ repo, branch = DEPLOY_BRANCH, tip = "HEAD", runs, max = MAX_GROUPS, groups } = {}) {
+export function buildPlan({ repo, branch = DEPLOY_BRANCH, tip = "HEAD", runs, max = MAX_GROUPS, groups, shards = false } = {}) {
   const tipSha = git(["rev-parse", tip]);
   const all = sweepGroups(groups || JSON.parse(fs.readFileSync(path.join(ROOT, "tests/groups.json"), "utf8")).groups);
   const swept = lastSweeps(runs || readRuns(repo, branch));
@@ -152,13 +193,19 @@ export function buildPlan({ repo, branch = DEPLOY_BRANCH, tip = "HEAD", runs, ma
     // A base outside the fetched history (force-moved or older than the checkout) cannot be walked: sweep the group.
     return { group, base, at: last?.at || "", red: !!last?.red, merges: merges ?? [{ sha: base, files: ["(base not in history)"] }] };
   });
-  return { tip: tipSha, ...planSweep({ entries, max }) };
+  const plan = planSweep({ entries, max });
+  if (shards) {
+    const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts;
+    plan.include = shardInclude(plan.include, { planFor: (g, n) => shardPlan(g, n, scripts) });
+  }
+  return { tip: tipSha, ...plan };
 }
 
 function main(argv) {
   exitIfHelp(argv, USAGE);
   const json = argv.includes("--json");
   const github = argv.includes("--github");
+  const shards = argv.includes("--shards");
   const maxArg = argv.find((a) => a.startsWith("--max="));
   const max = maxArg ? Number(maxArg.slice(6)) : Number(process.env.SWEEP_MAX || MAX_GROUPS);
   const repo = process.env.GITHUB_REPOSITORY || "brycejmurrin/f1-game";
@@ -168,14 +215,14 @@ function main(argv) {
   if (github && process.env.ADMIT === "0") {
     plan = { tip: "", include: [], deferred: [], skipped: [], reasons: {}, note: "Linux queue busy (queue-depth --admit-optional): every group keeps its base for the next sweep" };
   } else {
-    try { plan = buildPlan({ repo, branch, max }); } catch (e) {
+    try { plan = buildPlan({ repo, branch, max, shards }); } catch (e) {
       if (!github) throw e;
       plan = { tip: "", include: [], deferred: [], skipped: [], reasons: {}, note: `lookup failed (${String(e.stderr || e.message).trim().split("\n")[0]}); nothing swept` };
       console.log(`::warning::tip-sweep: ${plan.note}`);
     }
   }
   const lines = [`= tip-sweep ${plan.include.length} group(s)${plan.tip ? ` on ${plan.tip.slice(0, 8)}` : ""}${plan.note ? `: ${plan.note}` : ""}`];
-  for (const { group } of plan.include) lines.push(`  sweep ${group}: ${plan.reasons[group]}`);
+  for (const { group, name } of plan.include) lines.push(`  sweep ${name || group}: ${plan.reasons[group]}`);
   if (plan.deferred.length) lines.push(`  deferred past the cap of ${max}: ${plan.deferred.join(", ")}`);
   for (const s of plan.skipped) lines.push(`  skip ${s.group}: ${s.reason}`);
   if (json) console.log(JSON.stringify(plan, null, 2)); else console.log(lines.join("\n"));

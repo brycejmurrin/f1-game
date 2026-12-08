@@ -65,10 +65,9 @@ function load(over = {}) {
               // Promotion thresholds and the rescue floor are pace-scaled now,
               // so the façade stub carries the speed scale like the real G.
               PACE: 1, pace: { k: Math.max(1, 0.05) }, vTop: () => 72,
-              trackFrom: over.trackFrom || (() => ({ s: 100, x: 0 })),
               worldFromTrack: over.worldFromTrack || (() => ({ x: 0, z: 0 })),
               rescuePlayer: () => {}, smp: {} };
-  const sim = IncidentSim.create(G);
+  const sim = IncidentSim.create(G, null, { trackFrom: over.trackFrom || (() => ({ s: 100, x: 0 })) });
   return { sim, cars, promoted, launched, demoted, G };
 }
 
@@ -376,8 +375,8 @@ test("an AI car spun round but still sliding forwards is handed back driving for
   vm.runInContext(SRC + "\nglobalThis.IncidentSim = IncidentSim;", ctx);
   const car = { human: false, s: 500, x: 0, speed: 40, vLat: 0, yawRateCur: 0, head: 0, px: 0, pz: 500, prog: 500 };
   const G = { cars: [car], track: { total: 5000 }, smp: {}, PACE: 1, pace: { k: Math.max(1, 0.05) }, vTop: () => 72, lapsTarget: 5, raceT: 10,
-    trackFrom(px, pz) { return { s: pz, x: -px }; }, worldFromTrack(s, x) { return { x: -x, z: s }; } };
-  const IS = ctx.IncidentSim.create(G);
+    worldFromTrack(s, x) { return { x: -x, z: s }; } };
+  const IS = ctx.IncidentSim.create(G, null, { trackFrom(px, pz) { return { s: pz, x: -px }; } });
   IS.notifyWall(car, 1, 999);
   IS.preStep(1 / 60);
   assert.equal(IS.owns(car), true, "the wall strike hands the car to Rapier");
@@ -662,8 +661,8 @@ function skewHarness() {
   const worldFromTrack = (s, x) => ({ x: -x, z: s });
   const trackFrom = (px, pz) => ({ s: pz, x: -px });
   const G = { cars: [car], track: { total: 5000 }, smp: {}, PACE: 1, pace: { k: 1 }, vTop: () => 72, lapsTarget: 5, raceT: 10,
-    trackFrom, worldFromTrack };
-  const IS = ctx.IncidentSim.create(G);
+    worldFromTrack };
+  const IS = ctx.IncidentSim.create(G, null, { trackFrom });
   return { IS, car, io, TX, TZ, worldFromTrack, trackFrom };
 }
 

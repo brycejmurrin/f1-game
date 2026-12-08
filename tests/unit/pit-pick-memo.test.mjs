@@ -2,6 +2,8 @@
  * pickFor) builds no tyre records while nothing changed, and every memo input
  * still moves the answer exactly as an uncached call does. Node VM, no browser.
  *
+ * The file ends with the #9280 characterization pin of the tyre own/pick half.
+ *
  * Run: node --test tests/unit/pit-pick-memo.test.mjs
  */
 import { test } from "node:test";
@@ -93,3 +95,125 @@ test("choices() copies the memoised rows: its AUTO push never reaches the cache"
   assert.equal(a.length, b.length, "a second call is not one row longer");
   assert.deepEqual(a.map((r) => r.id), b.map((r) => r.id));
 });
+
+// ── #9280 characterization pin ──────────────────────────────────────────────────────────────────────────────────
+// The tyre own/pick half (ownedTyres, pickFor, the AI class a stop fits) and the PitLane instance's member list,
+// recorded on the code before that half moved from js/race/pit-lane.js into js/race/pit-strategy.js. Every row
+// passed unchanged before and after the move.
+function pinSession(owned) {
+  const ctx = vm.createContext({ Math, console, Float32Array });
+  seedLog(ctx);
+  ctx.window = ctx;
+  for (const path of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js",
+    "js/car/parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js",
+    "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/ai-pitwall.js", "js/race/sporting-regs.js",
+    "js/race/pit-geom.js", "js/race/session-kind.js", "js/race/pit-strategy.js", "js/race/pit-lane.js"]) {
+    vm.runInContext(readFileSync(new URL("../../" + path, import.meta.url), "utf8"), ctx, { filename: absSrc(path) });
+  }
+  if (owned) ctx.Career = { owned: (id) => (id === "mine" ? new Set(owned) : null) };
+  const T = vm.runInContext("TyreModel", ctx);
+  const state = { wetness: 0 };
+  const G = {
+    track: { total: 5386, n: 1346, def: {} }, vTop: () => 60, lapsTarget: 25,
+    raceWeather: "dry", cars: [], ranked: [],
+    trackWetness: () => state.wetness,
+    tyres: {
+      on: () => true, spent: (c) => c.tyreWear || 0,
+      planLaps: (life, laps) => life * laps, classRecord: T.classRecord, optionRecord: T.optionRecord,
+      fit: (c, r) => { c.tyre = r; },
+    },
+  };
+  const player = {
+    local: true, human: true, code: "YOU", speed: 40, s: 1000, x: 0, prog: 1000, lap: 3,
+    tyre: T.classRecord("medium"), tyreWear: 0, pitState: "none", pitStops: 0, pitFitted: false,
+    pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [12], pitLossLaps: 0.2 },
+    tyreLog: [{ code: "M", lap0: 0, lap1: null }],
+  };
+  G.player = player; G.cars = [player];
+  if (owned) player.team = { id: "mine" };
+  const PitLane = vm.runInContext("PitLane", ctx);
+  return { pits: PitLane.create(G), G, T, state, player };
+}
+
+const id = (r) => (r ? r.id : null);
+/** Run-length "a,a,b" → "a*2,b": the pinned tables stay readable. */
+function rle(a) {
+  const o = [];
+  for (let i = 0, j; i < a.length; i = j) { for (j = i; j < a.length && a[j] === a[i];) j++; o.push(j - i > 1 ? a[i] + "*" + (j - i) : String(a[i])); }
+  return o.join(",");
+}
+
+test("the PitLane instance's member list is unchanged by the carve", () => {
+  assert.deepEqual([...Object.keys(pinSession().pits)], PIN_KEYS);
+});
+
+test("pickFor over a table of cars, logs, plans, laps and weather", () => {
+  const out = [];
+  for (const weather of [["dry", 0], ["rain", 0.8], ["rain", 0.3]]) {
+    for (const seq of [["medium", "hard"], ["medium", "soft", "soft"], null]) {
+      for (const log of [["M"], ["S"], ["M", "H"], []]) {
+        for (const lap of [3, 15, 24]) {
+          for (const lapsTarget of [25, 5]) {
+            const s = pinSession(), p = s.player;
+            s.G.raceWeather = weather[0]; s.state.wetness = weather[1]; s.G.lapsTarget = lapsTarget;
+            p.lap = lap; p.pitPlan = seq ? { stops: seq.length - 1, seq, lapsAt: [12, 18].slice(0, seq.length - 1), pitLossLaps: 0.2 } : null;
+            p.tyreLog = log.map((code) => ({ code, lap0: 0, lap1: null }));
+            out.push(id(s.pits.pickFor(p)));
+          }
+        }
+      }
+    }
+  }
+  assert.equal(rle(out), PIN_PICKS);
+});
+
+test("ownedTyres and pickFor honour a career's owned rows", () => {
+  const all = [...pinSession().pits.ownedTyres().map(id)];
+  assert.ok(all.length >= 4, "the quick-race answer is every catalog row");
+  const two = ["soft", "endurance_tyre"];
+  assert.ok(two.every((x) => all.includes(x)), "both owned rows are catalog rows");
+  const s = pinSession(two);
+  assert.deepEqual([...s.pits.ownedTyres().map(id)].sort(), [...two].sort());
+  assert.equal(id(s.pits.pickFor(s.player)), PIN_OWNED_PICK);
+  s.G.raceWeather = "rain"; s.state.wetness = 0.8;
+  assert.equal(id(s.pits.pickFor(s.player)), PIN_OWNED_WET, "a garage with no wet set still gets one from the class ladder");
+  assert.deepEqual([...s.pits.choices(s.player).map(id)], PIN_OWNED_CHOICES);
+});
+
+test("an armed AI whose tread no longer matches is re-chosen from its class ladder", () => {
+  const out = [];
+  for (const [weather, wet] of [["rain", 0.8], ["rain", 0.3], ["dry", 0]]) {
+    for (const fitted of ["medium", "inter", "wet"]) {
+      for (const armed of ["medium", "inter", "wet"]) {
+        for (const seq of [["medium", "hard"], null]) {
+          const s = pinSession(), T = s.T;
+          const ai = { local: false, human: false, code: "AI", lap: 6, s: 100, pitStops: 0, pitState: "none",
+            tyre: T.classRecord(fitted), pitNext: T.classRecord(armed),
+            pitPlan: seq ? { stops: 1, seq, lapsAt: [12], pitLossLaps: 0.2 } : null };
+          s.G.cars.push(ai); s.G.raceWeather = weather; s.state.wetness = wet;
+          out.push(id(s.pits.nextFor(ai)));
+        }
+      }
+    }
+  }
+  assert.equal(rle(out), PIN_AI);
+});
+
+const PIN_KEYS = [
+  "zoneOf", "releaseTrack", "limit", "approachV", "entryV", "exitV", "stopAnim", "inLane", "onClosedLane", "held",
+  "arm", "update", "reset", "clearArm", "info", "serviceCar", "planFor", "think", "stepBegin", "stepEnd", "pickFor",
+  "recommendedTread", "ownedTyres", "choices", "selectNext", "estimate", "commitFrac", "toEntry", "cue",
+  "worthStopping", "canWork", "addWork", "workS", "cueM", "boxCueM", "moveM", "boxTol", "squareByM", "squareLat",
+  "servedS", "mergeS", "lastCue", "planInfo", "nextCode", "nextFor", "windowOf", "replan", "lossS", "pinnedStops",
+  "setPinnedStops", "twoCompoundApplies", "compoundDue", "laneEdge", "laneCentre", "laneDrive", "laneUniform",
+  "boxUniform", "laneX", "inLaneLat", "inBoxLat", "boxSquare", "boxThroughFor",
+];
+const PIN_PICKS =
+  "endurance_tyre*24,soft*2,sprint_soft,hypersoft*3,compound_c3,soft,compound_c4,hypersoft,compound_c4," +
+  "hypersoft,soft*2,sprint_soft,hypersoft*3,soft*2,sprint_soft,hypersoft*3,endurance_tyre,soft," +
+  "sprint_soft,hypersoft*3,compound_c3,soft,compound_c4,hypersoft,compound_c4,hypersoft,compound_c3," +
+  "soft,sprint_soft,hypersoft*3,compound_c3,soft,sprint_soft,hypersoft*3,wet_full*72,intermediate*72";
+const PIN_OWNED_PICK = "endurance_tyre";
+const PIN_OWNED_WET = "wet";
+const PIN_OWNED_CHOICES = ["soft", "endurance_tyre", "wet"];
+const PIN_AI = "wet*18,inter*18,medium*2,hard*4,medium*2,hard*4,medium*2,hard*4";

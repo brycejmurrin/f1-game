@@ -82,6 +82,12 @@
 // nothing checked out or run. land.yml's `trusted-rows` job runs it, so `post` never takes those rows from the
 // artifact of the leg that ran the PR's scripts (WP-L2).
 //
+// TRAIN LOCAL CACHE (#9340 row E; Bryce 2026-12-08 ~08:01Z "Yes, reuse"): a train's land run at open (its CI still
+// running) runs `--check --cache-out <f>`, which keeps the passing gen and ratchets rows of the merge of (head, tip);
+// the CI-done land-gate leg passes that file back as `--local-cache <f>` and skips gen:check, the scenery catalog and
+// the ratchets only when the PR, the train head, the deploy tip and the merge tree all match (localCacheHit). A moved
+// head or tip, or any other mismatch, runs the full local check as before; the retest row always runs live.
+//
 // Exit: 0 every row ok, 2 a row failed, 3 waiting on CI, 4 trusted API quota backoff, 1 other usage/API/git error. `--check` is accepted (the
 // workflow's spelling). `--json <path>` writes the row summary there; nothing else is written outside the
 // throw-away worktree under artifacts/merge-gate/.
@@ -1181,7 +1187,30 @@ export function fetchForGate({ pr, head, headRef, cwd = ROOT, base = DEPLOY } = 
 
 /** Built on demand, never tracked (ON_DEMAND_PATHS): the gate builds it on the merge. */
 const SCENERY_CATALOG = "tools/shot/scenery-locations.json";
-export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLOY, run = spawnSync, ratchets = ratchetsOnMerge, ciAt = null, ciBase = "", ciTree = "", credited = "", retest = retestOnMerge, runId, progress = () => {}, gitRun = git } = {}) {
+/** The train local-rows cache record (`--cache-out`, #9340 row E) for an evaluate result, or null: only a train's
+ *  passing gen and ratchets rows, measured live (never a reused record), keyed on (pr, head, tip, merge tree). Pure. */
+export const LOCAL_CACHE_KIND = "merge-gate-local-rows";
+export function localCacheRecord(v, at = new Date().toISOString()) {
+  if (!v?.train || !v.local?.tree || v.local.cached || !v.tip || !v.head) return null;
+  const gen = v.rows?.gen, rat = v.rows?.ratchets;
+  if (!gen?.ok || !rat?.ok) return null;
+  return { kind: LOCAL_CACHE_KIND, v: 1, pr: v.pr, head: v.head, tip: v.tip, tree: v.local.tree, gen: { ok: true, evidence: gen.evidence }, ratchets: { ok: true, evidence: rat.evidence }, at };
+}
+
+/** May this run reuse `rec` for the merge of `head` onto `tip` (tree `tree`)? → { ok, evidence }. Every key must match:
+ *  a moved head or tip (or a different merge tree) runs the full local check. Pure. */
+export function localCacheHit(rec, { pr, head, tip, tree }) {
+  const s8 = (x) => String(x || "").slice(0, 8);
+  if (!rec || rec.kind !== LOCAL_CACHE_KIND || rec.v !== 1) return row(false, "not a local-rows cache record");
+  if (Number(rec.pr) !== Number(pr)) return row(false, `the cache is PR #${rec.pr}'s, not #${pr}'s`);
+  if (!head || rec.head !== head) return row(false, `the head moved: cached ${s8(rec.head)}, now ${s8(head)}`);
+  if (!tip || rec.tip !== tip) return row(false, `the tip moved: cached ${s8(rec.tip)}, now ${s8(tip)}`);
+  if (!tree || rec.tree !== tree) return row(false, `the merge tree differs: cached ${s8(rec.tree)}, now ${s8(tree)}`);
+  if (rec.gen?.ok !== true || rec.ratchets?.ok !== true) return row(false, "the cached gen or ratchets row did not pass");
+  return row(true, `reused from this train's earlier land run (${rec.at || "?"}) on the same head ${s8(head)} and tip ${s8(tip)} (#9340 row E)`);
+}
+
+export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLOY, run = spawnSync, ratchets = ratchetsOnMerge, ciAt = null, ciBase = "", ciTree = "", credited = "", retest = retestOnMerge, runId, progress = () => {}, gitRun = git, cached = null } = {}) {
   // This run's own worktree (#6494): two gates on one PR no longer remove each other's tree.
   const wt = ownWorktreePath(path.join(cwd, "artifacts", "merge-gate"), `wt-${pr}`, ...(runId ? [runId] : []));
   const cleanup = () => { git(["worktree", "remove", "--force", wt], cwd); git(["worktree", "prune"], cwd); fs.rmSync(wt, { recursive: true, force: true }); };
@@ -1216,6 +1245,21 @@ export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLO
   try { fs.writeFileSync(path.resolve(wt, String(mhPath.stdout).trim()), `${String(sha.stdout).trim()}\n`); }
   catch (e) { return gitError("write MERGE_HEAD", { stderr: String(e?.message || e) }); }
   try { fs.symlinkSync(path.join(cwd, "node_modules"), path.join(wt, "node_modules")); } catch { /* exists */ }
+  // `ciAt` null: the ci row has no green run to compare against, so the re-test waits for it (evaluate says so).
+  const retestRow = () => {
+    if (ciAt === null) return null;
+    progress("retest on the merge result");
+    return retest({ cwd: wt, tip, head, ciAt, ciBase, run, ...(ciTree ? { ciTree } : {}), ...(credited ? { credited } : {}) });
+  };
+  // #9340 row E: the same (pr, head, tip, tree) already passed gen and ratchets in this train's earlier land run.
+  const hit = cached ? localCacheHit(cached, { pr, head, tip, tree }) : null;
+  if (hit?.ok) {
+    progress(`gen, scenery catalog and ratchets ${hit.evidence}`);
+    const re = retestRow();
+    cleanup();
+    return { ok: true, evidence: `${cached.gen.evidence}; ${hit.evidence}`, tip, tree, cached: true, ratchets: row(true, `${cached.ratchets.evidence}; ${hit.evidence}`), retest: re };
+  }
+  if (hit) progress(`local cache not used (${hit.evidence}): the full local check`);
   progress("gen:check on the merge result");
   const gen = run("npm", ["run", "-s", "gen:check"], { cwd: wt, env: untrustedEnv(), encoding: "utf8", timeout: 600_000, maxBuffer: 16 << 20 });
   if (gen.status !== 0) {
@@ -1238,11 +1282,9 @@ export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLO
   }
   progress("ratchets on the merge result");
   const rat = ratchets({ cwd: wt, run });
-  if (ciAt !== null) progress("retest on the merge result");
-  // `ciAt` null: the ci row has no green run to compare against, so the re-test waits for it (evaluate says so).
-  const re = ciAt === null ? null : retest({ cwd: wt, tip, head, ciAt, ciBase, run, ...(ciTree ? { ciTree } : {}), ...(credited ? { credited } : {}) });
+  const re = retestRow();
   cleanup();
-  return { ok: true, evidence: `merges clean onto ${tip.slice(0, 8)}; gen:check and scenery catalog build 0`, tip, ratchets: rat, retest: re };
+  return { ok: true, evidence: `merges clean onto ${tip.slice(0, 8)}; gen:check and scenery catalog build 0`, tip, tree, ratchets: rat, retest: re };
 }
 
 // ---- evaluator and CLI --------------------------------------------------------------------------------------
@@ -1341,7 +1383,7 @@ export function ciCredit({ pr, pull, head, base, request, root = ROOT }) {
   return creditPriorCi({ cwd: root, head, base, ciOf });
 }
 
-export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge = localMergeGenCheck, trusted = false, queueCandidate = false, owner = OWNER, trainCheck = trainGate, tipCheck = runTipGate, credit = ciCredit, openPulls, forTrainCar = false, progress } = {}) {
+export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge = localMergeGenCheck, trusted = false, queueCandidate = false, owner = OWNER, trainCheck = trainGate, tipCheck = runTipGate, credit = ciCredit, openPulls, forTrainCar = false, progress, localCache = null } = {}) {
   const say = progress || (() => {});
   const order = trusted ? TRUSTED_ROWS : ROWS;
   const one = request(`pulls/${pr}`);
@@ -1461,7 +1503,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
     rows.raise = raise;
   }
   if (generated) rows.config = { ...rows.config, evidence: `${rows.config.evidence}; ${generated.ok ? generated.evidence : `package.json counted as a config edit: ${generated.evidence}`}` };
-  let tip = "";
+  let tip = "", local = null;
   if (!rows.open.ok) {
     for (const k of order.filter((r) => LOCAL_ROWS.includes(r))) rows[k] = row(false, "not evaluated: the PR is not open and ready");
   } else if (trusted) {
@@ -1475,9 +1517,10 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
     const rec = rows.ci.ok ? ciRecord(ciRun, request) : { base: "", tree: "" };
     const ciBase = rec.base;
     say("API rows read; the local rows (gen, ratchets, retest) on a throw-away merge — about 2-3 min");
-    const g = localMerge({ pr, head, headRef: pull.head?.ref || "", cwd: root, base, ciAt, ciBase, ...(rec.tree && !credited ? { ciTree: rec.tree } : {}), ...(credited ? { credited: credited.sha } : {}), ...(progress ? { progress } : {}) });
+    const g = localMerge({ pr, head, headRef: pull.head?.ref || "", cwd: root, base, ciAt, ciBase, ...(rec.tree && !credited ? { ciTree: rec.tree } : {}), ...(credited ? { credited: credited.sha } : {}), ...(progress ? { progress } : {}), ...(isTrain && localCache ? { cached: localCache } : {}) });
     if (g.error) return { error: g.evidence };
     tip = g.tip || "";
+    local = { tree: g.tree || "", cached: !!g.cached };
     rows.gen = row(g.ok, g.evidence);
     rows.ratchets = g.ratchets ? row(g.ratchets.ok, g.ratchets.evidence) : row(false, "not evaluated: the merge or gen:check refused first");
     rows.retest = !rows.ci.ok
@@ -1489,7 +1532,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   const ok = order.every((k) => ordered[k].ok);
   // Waiting: every row that is not ok is a pending one (`ci` running, `base` on a red tip), so the verdict is not known yet.
   const waiting = !ok && order.every((k) => ordered[k].ok || ordered[k].pending);
-  return { ok, waiting, rows: ordered, pr, head, base, tip, trusted: !!trusted };
+  return { ok, waiting, rows: ordered, pr, head, base, tip, trusted: !!trusted, train: isTrain, ...(local ? { local } : {}) };
 }
 
 /** The printed rows: one `= gate <row>: ok|FAIL <reason>` line each, then the summary line. Pure. */
@@ -1503,7 +1546,7 @@ export function rowLines(v) {
   return lines;
 }
 
-const USAGE = `usage: node tools/ci/merge-gate.mjs --pr <n> [--sha <head>] [--check] [--trusted] [--json <path>]
+const USAGE = `usage: node tools/ci/merge-gate.mjs --pr <n> [--sha <head>] [--check] [--trusted] [--json <path>] [--cache-out <path>] [--local-cache <path>]
   The landing gate: the CI check named \`gate\` (land.yml), also runnable locally with a GitHub token
   (GH_TOKEN / GITHUB_TOKEN or \`gh auth token\`). Rows, each printed as \`= gate <row>: ok|FAIL <reason>\`, then one
   final \`= merge-gate passed|refused …\` line (the check title):
@@ -1516,14 +1559,16 @@ const USAGE = `usage: node tools/ci/merge-gate.mjs --pr <n> [--sha <head>] [--ch
     that merge result), retest (the unit tests both the tip merges since the CI run and the PR select, re-run on that merge result).
   --queue-candidate with --trusted: stop at an ineligible candidate (exit 5) before reading the remaining rows.
   --trusted: only the rows that run no PR code (open, hold, plan, ci, base, config, raise); land.yml's trusted-rows job.
+  --cache-out <path>: a train only: write its passing gen and ratchets rows keyed on (pr, head, tip, merge tree).
+  --local-cache <path>: a train only: reuse that record when every key matches (#9340 row E); else the full local check.
   A row still waiting (CI, a red deploy tip) prints WAIT. Exit 0 all rows ok, 2 a row failed, 3 waiting (every other
   row ok, CI not finished or the tip red on code), 4 --trusted GitHub quota backoff, 5 --queue-candidate skipped, 1 usage
-  or API/git error. Progress lines (\`· merge-gate +<s>s <step>\`) go to stderr while it runs. Writes nothing but an optional --json summary.`;
+  or API/git error. Progress lines (\`· merge-gate +<s>s <step>\`) go to stderr while it runs. Writes nothing but an optional --json summary and --cache-out record.`;
 
 /** A progress line (stderr, so stdout keeps only rows): `· merge-gate +<s>s <step>`. Never starts `= `, which land.yml greps. */
 export const progressLine = (ms, msg) => `· merge-gate +${(ms / 1000).toFixed(1)}s ${msg}`;
 
-export function main(argv, { request = api, root = ROOT, log = console.log, localMerge = localMergeGenCheck, write = fs.writeFileSync, owner = OWNER, credit = ciCredit, note = (l) => process.stderr.write(l + "\n"), now = Date.now } = {}) {
+export function main(argv, { request = api, root = ROOT, log = console.log, localMerge = localMergeGenCheck, write = fs.writeFileSync, read = (f) => fs.readFileSync(f, "utf8"), owner = OWNER, credit = ciCredit, note = (l) => process.stderr.write(l + "\n"), now = Date.now } = {}) {
   exitIfHelp(argv, USAGE);
   const opt = (k) => { const i = argv.indexOf(k); return i < 0 ? null : argv[i + 1] && !argv[i + 1].startsWith("-") ? argv[i + 1] : null; };
   const pr = Number(opt("--pr"));
@@ -1544,13 +1589,22 @@ export function main(argv, { request = api, root = ROOT, log = console.log, loca
   const t0 = now();
   const progress = (msg) => note(progressLine(now() - t0, msg));
   progress(`PR #${pr}${trusted ? " --trusted" : ""}: reading GitHub`);
-  const v = evaluate({ pr, sha: opt("--sha") || "", request: trusted ? trustedRequest : request, root, localMerge, trusted, queueCandidate: argv.includes("--queue-candidate"), owner, credit, progress });
+  let localCache = null;
+  const cacheIn = trusted ? null : opt("--local-cache");
+  if (cacheIn) {
+    try { localCache = JSON.parse(read(path.resolve(root, cacheIn))); } catch (e) { progress(`local cache ${cacheIn} unreadable (${e.code || e.message}): the full local check`); }
+  }
+  const v = evaluate({ pr, sha: opt("--sha") || "", request: trusted ? trustedRequest : request, root, localMerge, trusted, queueCandidate: argv.includes("--queue-candidate"), owner, credit, progress, localCache });
   if (quota) { log(`= merge-gate deferred — GitHub API rate limit: ${quota.error}`); return 4; }
   if (v.skip) { log(`= merge-gate skipped — ${v.skip}`); return 5; }
   if (v.error) { log(`= merge-gate error — ${v.error}`); return 1; }
   for (const l of rowLines(v)) log(l);
   const jsonPath = opt("--json");
   if (jsonPath) write(path.resolve(root, jsonPath), JSON.stringify({ ...v, at: new Date().toISOString() }, null, 2) + "\n");
+  const cacheOut = trusted ? null : opt("--cache-out");
+  const record = cacheOut ? localCacheRecord(v, new Date(now()).toISOString()) : null;
+  if (record) { write(path.resolve(root, cacheOut), JSON.stringify(record, null, 2) + "\n"); progress(`local rows cached for (${v.head.slice(0, 8)}, ${v.tip.slice(0, 8)}) in ${cacheOut}`); }
+  else if (cacheOut) progress("no local-rows cache written: not a train, or its gen or ratchets row did not pass live");
   return v.ok ? 0 : v.waiting ? 3 : 2;
 }
 

@@ -32,7 +32,7 @@ function boot() {
   for (const f of ["js/core/mat4.js", "js/audio/tone-model.js"]) vm.runInContext(read(f), v, { filename: absSrc(f) });
   // Count signal.resetContext by patching its source (the module is frozen).
   vm.runInContext(read("js/audio/signal.js").replace("resetContext() {", "resetContext() { __calls.reset++;"), v, { filename: absSrc("js/audio/signal.js") });
-  for (const f of ["js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/ui/platform-session.js", "js/audio/engine.js"]) vm.runInContext(read(f), v, { filename: absSrc(f) });
+  for (const f of ["js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/ui/platform-session.js", "js/audio/engine.js"]) vm.runInContext(read(f), v, { filename: absSrc(f) });
   return { A: vm.runInContext("GameAudio", v), calls, contexts, v };
 }
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };

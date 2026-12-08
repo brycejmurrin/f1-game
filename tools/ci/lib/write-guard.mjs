@@ -56,7 +56,22 @@ const CURSOR_CLOUD_ID = /^bc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 /** The comparable form of a session id or owner token: `cse_X` (the id a session reads of itself) and `session_X`
  *  (list_sessions' id) are one session, so `cse_` becomes `session_`; a host prefix (`cloud:`) is kept (#9259 R8). Pure. */
 export function ownerKey(id) {
-  return String(id ?? "").trim().replace(/^([a-z]+:)?cse_/i, "$1session_");
+  return String(id ?? "").trim().replace(/^([a-z][a-z-]*:)?cse_/i, "$1session_");
+}
+
+/** The Claude Code cloud host's spellings: `cloud:` (sessionOwner), `claude-cloud:`, `claude:` and `claude-code:` (older
+ *  bodies and fixtures), or none (a bare session id). Each names the same session when the id after it matches (#9317). */
+const CLAUDE_SESSION = /^(?:(?:claude-cloud|claude-code|claude|cloud):)?(session_[\w-]+)$/i;
+
+/** True when two owner tokens name one session: `ownerKey` equality, or the same `session_…` id (after `cse_` →
+ *  `session_`) under any Claude cloud host spelling (`claude-cloud:`, `claude:`, `claude-code:`, `cloud:`, none).
+ *  Another host (`cursor:`) or another id stays different; an empty token matches nothing. Pure. */
+export function sameOwner(a, b) {
+  const ka = ownerKey(a), kb = ownerKey(b);
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+  const ma = CLAUDE_SESSION.exec(ka), mb = CLAUDE_SESSION.exec(kb);
+  return !!(ma && mb && ma[1] === mb[1]);
 }
 
 /** This session as the steward owner string (`cloud:session_…` or `cursor:bc-…`), or null off a cloud session.

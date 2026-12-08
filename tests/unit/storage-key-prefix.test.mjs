@@ -51,3 +51,42 @@ test("the allowlist does not hold entries the tree no longer needs", () => {
     }
   }
 });
+
+// RAW-STORAGE RATCHET (#9288 m1, #6454 row 7, #7151). Storage has owners (GameStore in js/core/store.js,
+// LoopHealth.gfxLatch for the lighter-renderer latch, each module's key table), yet a raw
+// `localStorage.getItem/setItem/removeItem(…)` or `localStorage[…]` call is still the easy path, and every new one
+// is a key with no owner, no schema row and no RESET story. A shrink-only count of the LINES under js/ that make
+// such a call, seeded at the measured 272 lines in 69 files on tip 912d964f (2026-12-08). A new raw call fails
+// here: route it through the module that owns the key. A PR that removes some lowers RAW_CEILING in the same PR.
+// Inline, not a tests/data/ratchets.json `tree` row: a new tree metric needs a TREE_METRICS line in the PROTECTED
+// tools/check/ratchets.mjs (orchestrator decision B on #9288, 2026-12-08 06:36Z).
+const RAW_CEILING = 272;   // shrink-only: never raise it to absorb a new call
+const RAW_LOOSE = 20;      // a ceiling this far above the count has stopped ratcheting
+const RAW = /\blocalStorage\s*(?:\.\s*(?:getItem|setItem|removeItem)\b|\[)/;
+
+test("raw-storage pattern: get/set/remove calls and bracket access, not the owners' own APIs", () => {
+  assert.equal(RAW.test('localStorage.getItem("apex26.x")'), true);
+  assert.equal(RAW.test('try { localStorage.setItem(K, "1"); } catch (_) {}'), true);
+  assert.equal(RAW.test("localStorage . removeItem(k)"), true);
+  assert.equal(RAW.test('localStorage["apex26.x"] = "1"'), true);
+  assert.equal(RAW.test('window.localStorage.getItem("apex26.x")'), true);
+  assert.equal(RAW.test('GameStore.store.rawSet("apex26.x", "1")'), false);
+  assert.equal(RAW.test('LoopHealth.gfxLatch.hold("envProbeOff")'), false);
+  assert.equal(RAW.test('typeof localStorage !== "undefined"'), false);
+  assert.equal(RAW.test("myLocalStorage.getItem(k)"), false);
+});
+
+test(`raw localStorage call lines under js/ stay at or below ${RAW_CEILING} (shrink-only)`, () => {
+  const byFile = {};
+  let lines = 0;
+  for (const rel of jsFiles()) {
+    const n = fs.readFileSync(path.join(ROOT, rel), "utf8").split("\n").filter((l) => RAW.test(l)).length;
+    if (n) { byFile[rel] = n; lines += n; }
+  }
+  const top = Object.entries(byFile).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([f, n]) => `  ${n}  ${f}`).join("\n");
+  assert.ok(lines <= RAW_CEILING,
+    `${lines} lines under js/ make a raw localStorage call (ceiling ${RAW_CEILING}). Route the new call through the ` +
+    `module that owns the key (GameStore, LoopHealth.gfxLatch, the module's key table) instead of raising RAW_CEILING.\nLargest:\n${top}`);
+  assert.ok(RAW_CEILING - lines <= RAW_LOOSE,
+    `only ${lines} raw localStorage lines remain: lower RAW_CEILING in tests/unit/storage-key-prefix.test.mjs from ${RAW_CEILING} to ${lines}`);
+});

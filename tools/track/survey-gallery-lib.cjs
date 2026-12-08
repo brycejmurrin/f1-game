@@ -4,6 +4,7 @@
 
 const { execFileSync } = require("child_process");
 const path = require("path");
+const { ghExec } = require("../lib/gh-cli.mjs");
 
 const IMAGE_EXT = /\.(png|jpe?g|webp)$/i;
 const SURVEY_BRANCH_SKIP = /circuit-survey-gallery|shot-speedup-survey|graphics-detail-survey/i;
@@ -48,10 +49,9 @@ function listSurveyBranches(root) {
 
 function listOpenSurveyHeadBranches(root) {
   try {
-    const json = execFileSync(
-      "gh",
+    const json = ghExec(
       ["pr", "list", "--state", "open", "--json", "headRefName", "-L", "300"],
-      { cwd: root, encoding: "utf8", maxBuffer: 8 << 20 },
+      { cwd: root, maxBuffer: 8 << 20 },
     );
     return JSON.parse(json)
       .map((r) => r.headRefName)

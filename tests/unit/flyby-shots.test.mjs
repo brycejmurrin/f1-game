@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import { gameSource } from "../helpers/game-source.mjs";
@@ -189,6 +190,7 @@ function loadFlybyRuntime(extra = {}) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/track/core/space.js"), "utf8").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/track/core/space.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/camera/flyby-clear.js"), "utf8"), sb, { filename: absSrc("js/camera/flyby-clear.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/camera/flyby-shots-data.js"), "utf8"), sb, { filename: absSrc("js/camera/flyby-shots-data.js") });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/camera/flyby-marks.js"), "utf8"), sb, { filename: absSrc("js/camera/flyby-marks.js") });
   return vm.runInContext(fs.readFileSync(path.join(ROOT, "js/camera/flyby-seq.js"), "utf8") + ";FlybySeq", sb, { filename: absSrc("js/camera/flyby-seq.js") });
 }
 
@@ -1449,3 +1451,53 @@ test("#8343: reset() clears the loading dip timer and its dip mark", () => {
   F.reset(); F.reset();   // idempotent with nothing armed
   assert.equal(timers.size, 0);
 });
+
+// #9278 m1 characterization pin: the landmarks / corners region of flyby-seq.js (LM_* consts, landmarks, lmBase,
+// bounds, cornerS, cornerTurn, anchorS, cornerSide, landmarkFallback) and what planShot / select build from it,
+// recorded on tip 912d964f over the three CIRCUITS. A carve that moves the region out of the file must leave
+// every digest unchanged; a digest that moves is a behaviour change, not a re-pin.
+function pinDigest(v) {
+  const seen = new WeakSet();
+  const walk = (x, d) => {
+    if (x === null || typeof x === "number" || typeof x === "string" || typeof x === "boolean") return x;
+    if (x === undefined) return "<u>";
+    if (typeof x === "function") return "<fn>";
+    if (typeof x !== "object" || d > 5 || seen.has(x)) return "<ref>";
+    seen.add(x);
+    const out = ArrayBuffer.isView(x) || Array.isArray(x) ? Array.from(x, (e) => walk(e, d + 1))
+      : Object.fromEntries(Object.keys(x).sort().map((k) => [k, walk(x[k], d + 1)]));
+    seen.delete(x);
+    return out;
+  };
+  return createHash("sha256").update(JSON.stringify(walk(v, 0))).digest("hex").slice(0, 16);
+}
+const LANDMARK_PIN = {
+  monza: {"lm":"4ed7c983a8c966e3","base":"d743f4e2febf4ce0","bounds":"114593039e686bb1","corners":"7939fa9882da8a4c","anchors":"1e192705d85e8a12","fallback":"126cd7a9f14757f8","plans":"7264eca1a881ff4d","select":"9381a1e2d9b08f2b"},
+  monaco: {"lm":"c701561676065700","base":"b3740991fffe1ea8","bounds":"f8f8fe58725939aa","corners":"724e744544b67c67","anchors":"b3577f9272e8f0d8","fallback":"e2fa1b64b3bfa086","plans":"6b4ddfa2846119fd","select":"9381a1e2d9b08f2b"},
+  bahrain: {"lm":"00f6279377d9f8d3","base":"ed2953157d52b13f","bounds":"c21403eeecd59721","corners":"9be83a10ec93c26f","anchors":"869dabfb085827cc","fallback":"3681930354ba90dd","plans":"740355d0a6093abe","select":"9381a1e2d9b08f2b"},
+};
+for (const id of CIRCUITS) {
+  test(`#9278 m1: ${id} landmarks/corners region and planShot are pinned`, async () => {
+    await withTrack(id, (track, g) => {
+      const F = g.sandbox.FlybySeq;
+      const lm = F.landmarks(track);
+      const shots = F.bindCorners(track, F.DEFAULT);
+      const total = shots.reduce((a, s) => a + (s.dur || 0), 0);
+      const corners = [];
+      for (let n = 1; n <= 12; n++) {
+        const s = F.cornerS(track, n);
+        corners.push([s, F.cornerTurn(track, s), F.cornerSide(track, n)]);
+      }
+      const snap = {
+        lm, base: lm.map((r) => F.lmBase(track, r)), bounds: F.bounds(track), corners,
+        anchors: shots.flatMap((s) => [...(s.eye || []), ...(s.look || [])].map((p) => F.anchorS(track, p))),
+        fallback: shots.map((s) => F.landmarkFallback(track, s)),
+        plans: shots.map((s) => F.planShot(track, s, (s.dur || 0) / (total || 1))),
+        select: ["day", "night"].flatMap((tod) => ["dry", "wet"].map((weather) => F.select(F.DEFAULT, { tod, weather }).map((s) => s.id))),
+      };
+      const got = Object.fromEntries(Object.entries(snap).map(([k, v]) => [k, pinDigest(v)]));
+      if (process.env.PIN_PRINT) console.log(id, JSON.stringify(got));
+      assert.deepStrictEqual(got, LANDMARK_PIN[id], `${id}: the flyby landmark/corner snapshot moved`);
+    });
+  });
+}
