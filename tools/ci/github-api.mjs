@@ -19,7 +19,8 @@
  * reuses the stored body — free against the primary rate limit), timeoutS, follow
  * (curl -L: a job-log 302 to blob storage; curl drops the auth header off-host),
  * retries (backoff list), sleepSync, run (spawnSync stand-in), env, gh; api() only: allowShrink (skip the
- * body shrink guard on an issues/<n> or pulls/<n> PATCH, shrinkGuard below, #9209).
+ * body size threshold on an issues/<n> or pulls/<n> PATCH, shrinkGuard below, #9209) and expectedBody (refuse
+ * when the observed body differs from the caller's original read).
  *
  * Conditional requests: https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests
  * Backoff: https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#handle-rate-limit-errors-appropriately
@@ -118,18 +119,28 @@ export function shrinkRefusal(cur, next, min = SHRINK_MIN, optOut = "--allow-shr
 /** An issue or PR itself (not its comments, reviews or labels): the paths whose `body` the shrink guard covers. */
 const BODY_URL = new RegExp(`^https://api\\.github\\.com/repos/${REPO.replace(/[./]/g, "\\$&")}/(issues|pulls)/\\d+/?(\\?.*)?$`);
 
-/** api()'s shrink guard (#9209, #9173 F1): a PATCH of an issue/PR `body` that leaves under SHRINK_MIN of the
- *  current body is refused unless `allowShrink: true`. It reads the current body first (one GET, no ETag store);
- *  an unreadable current body refuses too, since the cut cannot be measured. `{ error, shrinkRefused }` or null. */
+/** GitHub uses null for an empty body. A missing field is a bad receipt. */
+export function githubBody(resource) {
+  const body = resource?.body;
+  return body === null ? "" : typeof body === "string" ? body : undefined;
+}
+
+/** Validate the body shape, check the expected previous body when supplied, and refuse an unintended shrink.
+ *  This preflight GET is fresh. It cannot lock GitHub against a separate writer. */
 export function shrinkGuard(pathQs, opts = {}) {
-  const { method = "GET", body, allowShrink = false, etags: _e, ...rest } = opts;
-  if (allowShrink || String(method).toUpperCase() !== "PATCH" || typeof body?.body !== "string") return null;
+  const { method = "GET", body, allowShrink = false, expectedBody, etags: _e, ...rest } = opts;
+  if ((allowShrink && expectedBody === undefined) || String(method).toUpperCase() !== "PATCH" || typeof body?.body !== "string") return null;
   if (!BODY_URL.test(urlFor(pathQs))) return null;
   const cur = request(pathQs, rest);
   if (cur.error || !(cur.status >= 200 && cur.status < 300) || cur.badJson) {
     return { error: `shrink guard: reading the current body of ${pathQs} failed (${cur.error || `HTTP ${cur.status}`}); nothing written. Pass allowShrink: true to write unchecked`, shrinkRefused: true };
   }
-  const why = shrinkRefusal(cur.json?.body, body.body, SHRINK_MIN, "allowShrink: true");
+  const current = githubBody(cur.json);
+  if (current === undefined) return { error: `shrink guard: malformed body on ${pathQs}; nothing written`, shrinkRefused: true };
+  if (expectedBody !== undefined && current !== expectedBody) {
+    return { error: `body changed since it was read on ${pathQs}; nothing written` };
+  }
+  const why = allowShrink ? null : shrinkRefusal(current, body.body, SHRINK_MIN, "allowShrink: true");
   return why ? { error: `${why} (${pathQs}, nothing written)`, shrinkRefused: true } : null;
 }
 
@@ -143,7 +154,8 @@ export function shrinkGuard(pathQs, opts = {}) {
 export function api(pathQs, opts = {}) {
   const refused = shrinkGuard(pathQs, opts);
   if (refused) return refused;
-  const r = request(pathQs, opts);
+  // A checked PATCH cannot be retried against the same preflight after an ambiguous response.
+  const r = request(pathQs, opts.expectedBody === undefined ? opts : { ...opts, retries: [] });
   if (r.error) return { error: r.error };
   if (!(r.status >= 200 && r.status < 300)) return { error: `HTTP ${r.status}`, ...(r.rateLimited ? { rateLimited: true } : {}) };
   if (r.badJson) return { error: "bad JSON" };

@@ -15,9 +15,11 @@
  *                  routines, needs[] parsed from the Needs comment, screens and statusUrl, playbook {comment, bytes}
  *   sessions.json  non-archived rows of the saved `list_sessions` pages (the MCP list is not reachable from a shell)
  *   pr-board.json  `node tools/ci/pr-board.mjs --json`
+ *   bus.json       #8679's latest comment cursor and the requests without a matching ACK
  *
  *   node tools/ci/orch-restore.mjs [--dir scratch/orch] [--sessions <saved list_sessions page> ...] [--board <file> | --no-board]
- *   node tools/ci/orch-restore.mjs --offline <board comments.json> <needs comments.json> ...   # no network: saved comment arrays
+ *   node tools/ci/orch-restore.mjs --offline <board comments.json> <needs comments.json> [--bus <bus comments.json>] ...
+ *   node tools/ci/orch-restore.mjs --bus-only [--bus <bus comments.json>]
  *   node tools/ci/orch-restore.mjs --list                                                       # the paths it writes (ORCH_WRITES)
  *
  * A state.json already in --dir keeps its `screens` and `notes` (they are the orchestrator's own); every other key is
@@ -31,10 +33,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseOrchestratorBlocks, newestBlock, isArchived } from "./lib/roles.mjs";
 import { sessionsFrom } from "./child-health.mjs";
+import { ownerKey } from "./lib/write-guard.mjs";
 
 const REPO = "brycejmurrin/f1-game";
 export const BOARD_ISSUE = 1780;
 export const NEEDS_ISSUE = 7148;
+export const BUS_ISSUE = 8679;
 /** The playbook mirror's ceiling (#8019 D2): dated state only, newest 24 h. status-board warns above it. */
 export const MIRROR_MAX_BYTES = 8192;
 /** The orchestrator's files under scratch/orch/ that a tracked tool writes: this script, `pr-board.mjs --json >`
@@ -47,6 +51,7 @@ export const ORCH_WRITES = Object.freeze([
   "scratch/orch/pr-board.json",
   "scratch/orch/try-cache.json",
   "scratch/orch/status/board.html",
+  "scratch/orch/bus.json",
 ]);
 
 const MIRROR_RE = /^\s*#{1,3}\s*Living playbook\b/i;
@@ -138,24 +143,76 @@ export function restoreState({ boardComments = [], needsComments = [], prev = {}
   return { state, mirror, needs, problems, mirrorBytes };
 }
 
+const busFence = /^\s*```bus[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*(?:\r?\n|$)/i;
+const busActor = /^(claude|codex|grok)(?::[\w.-]+)?$/;
+const replyKinds = new Set(["ACTIVE", "FALLBACK", "HANDBACK", "HANDOFF", "ASK", "REPORT"]);
+const actorKey = (actor) => actor.startsWith("claude:") ? `claude:${ownerKey(actor.slice(7))}` : actor;
+
+function busMessage(comment) {
+  const body = String(comment.body || "");
+  const fence = busFence.exec(body);
+  if (!fence) return null;
+  const fields = Object.fromEntries([...fence[1].matchAll(/^[ \t]*(FROM|TO|KIND|RE)[ \t]*:[ \t]*([^\r\n]+)$/gim)]
+    .map(([, name, value]) => [name.toUpperCase(), value.trim()]));
+  if (!busActor.test(fields.FROM ?? "") || !(fields.TO === "all" || busActor.test(fields.TO ?? ""))) return null;
+  const detail = body.slice(fence[0].length);
+  const refs = [...detail.matchAll(/https:\/\/github\.com\/brycejmurrin\/f1-game\/issues\/8679#issuecomment-(\d+)\b/g)];
+  const explicit = /^[ \t]*ACK-ID:[ \t]*(\d+)[ \t]*$/m.exec(detail)?.[1];
+  const legacy = /^c(\d+)(?=[ \t]|$)/.exec(fields.RE ?? "")?.[1] ?? (refs.length === 1 ? refs[0][1] : null);
+  return { id: comment.id, createdAt: comment.created_at, from: actorKey(fields.FROM), to: actorKey(fields.TO),
+    kind: fields.KIND?.toUpperCase(), replyTo: Number(explicit ?? legacy) };
+}
+
+/** Rebuild from GitHub receipts every time. The scan cursor orders comments at the same second. ACKs determine
+ *  which requests were handled, even after an interruption between posting an ACK and saving local state. */
+export function restoreBus(comments, session, now = Date.now()) {
+  if (!Array.isArray(comments) || comments.some((c) => !Number.isSafeInteger(c?.id) || c.id <= 0
+      || !Number.isFinite(Date.parse(c.created_at)) || typeof c.body !== "string")) {
+    throw new Error("malformed orchestrator bus comments");
+  }
+  const unique = [...new Map(comments.map((c) => [c.id, c])).values()];
+  const list = unique.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id - b.id);
+  const pending = new Map();
+  const actor = session ? `claude:${ownerKey(session)}` : null;
+  for (const c of list) {
+    const m = busMessage(c);
+    if (!m) continue;
+    if (m.kind === "ACK" && m.from.split(":")[0] === "claude") {
+      const original = pending.get(m.replyTo);
+      if (original && (!original.to.includes(":") || original.to === m.from)
+          && (m.to === original.from || m.to === original.from.split(":")[0])) pending.delete(m.replyTo);
+    } else if (replyKinds.has(m.kind) && m.from.split(":")[0] !== "claude"
+        && (m.to === "all" || m.to === "claude" || m.to === actor)) {
+      pending.set(m.id, { ...m, url: `https://github.com/${REPO}/issues/${BUS_ISSUE}#issuecomment-${m.id}` });
+    } else if (actor && replyKinds.has(m.kind) && m.to === actor && m.from !== actor) {
+      // A predecessor can address its Claude successor directly. The successor can acknowledge that handoff.
+      pending.set(m.id, { ...m, url: `https://github.com/${REPO}/issues/${BUS_ISSUE}#issuecomment-${m.id}` });
+    }
+  }
+  const last = list.at(-1);
+  return { checkedAt: new Date(now).toISOString(), cursor: last ? { createdAt: last.created_at, commentId: last.id } : null,
+    pending: [...pending.values()] };
+}
+
 const ghGet = (p) => JSON.parse(execFileSync("gh", ["api", p], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60000 }));
-/** Every comment on an issue updated in the last `days` days (`per_page=100&page=N`, never --paginate). */
+/** Every comment updated in the last `days` days. Pass null for the full history (the bus needs prior ACKs). */
 export function issueComments(n, { days = 7, get = ghGet, now = Date.now() } = {}) {
-  const since = new Date(now - days * 864e5).toISOString().slice(0, 19) + "Z";
+  const since = days == null ? "" : `since=${new Date(now - days * 864e5).toISOString().slice(0, 19)}Z&`;
   const all = [];
   for (let page = 1; page <= 30; page++) {
-    const rows = get(`repos/${REPO}/issues/${n}/comments?since=${since}&per_page=100&page=${page}`);
+    const rows = get(`repos/${REPO}/issues/${n}/comments?${since}per_page=100&page=${page}`);
+    if (!Array.isArray(rows)) throw new Error(`#${n} returned malformed comments`);
     all.push(...rows);
-    if (rows.length < 100) break;
+    if (rows.length < 100) return all;
   }
-  return all;
+  throw new Error(`#${n} comment history exceeds the page limit`);
 }
 
 const readJson = (f, fallback) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return fallback; } };
-const USAGE = `usage: node tools/ci/orch-restore.mjs [--dir scratch/orch] [--sessions <saved list_sessions page> ...] [--board <file> | --no-board] [--offline <board comments.json> <needs comments.json>] [--list]
+const USAGE = `usage: node tools/ci/orch-restore.mjs [--dir scratch/orch] [--sessions <saved list_sessions page> ...] [--board <file> | --no-board] [--offline <board comments.json> <needs comments.json>] [--bus <bus comments.json>] [--bus-only] [--list]
 Rebuilds ${ORCH_WRITES.slice(0, 5).map((p) => path.basename(p)).join(", ")} in --dir from #${BOARD_ISSUE}, #${NEEDS_ISSUE} and saved pages. Exit 0 written, 2 bad args, 3 GitHub read failed.`;
 
-export function main(argv, { log = console.log, warn = console.error, get = ghGet, runBoard = null, now = Date.now() } = {}) {
+export function main(argv, { log = console.log, warn = console.error, get = ghGet, runBoard = null, now = Date.now(), env = process.env } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   if (argv.includes("--list")) { ORCH_WRITES.forEach((p) => log(p)); return 0; }
   const opt = { dir: path.join("scratch", "orch"), sessions: [], board: null, noBoard: false, offline: null };
@@ -166,27 +223,41 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
     else if (a === "--board") opt.board = argv[++i];
     else if (a === "--no-board") opt.noBoard = true;
     else if (a === "--offline") opt.offline = [argv[++i], argv[++i]];
+    else if (a === "--bus-only") opt.busOnly = true;
+    else if (a === "--bus") { opt.bus = argv[++i]; if (!opt.bus) { warn(USAGE); return 2; } }
     else { warn(`orch-restore: unknown arg ${a}\n${USAGE}`); return 2; }
   }
   if (!opt.dir || opt.sessions.some((f) => !f) || (opt.offline && opt.offline.some((f) => !f))) { warn(USAGE); return 2; }
 
-  let boardComments, needsComments, sessions = null;
+  let boardComments, needsComments, sessions = null, busComments, bus;
   try {
     if (opt.offline) [boardComments, needsComments] = opt.offline.map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
     if (opt.sessions.length) sessions = opt.sessions.flatMap((f) => sessionsFrom(fs.readFileSync(f, "utf8")));
+    if (opt.bus) busComments = JSON.parse(fs.readFileSync(opt.bus, "utf8"));
   } catch (e) { warn(`orch-restore: ${e.message}`); return 2; }
-  if (!opt.offline) {
-    try {
+  try {
+    if (!opt.offline && !opt.busOnly) {
       boardComments = issueComments(BOARD_ISSUE, { get, now });
       needsComments = issueComments(NEEDS_ISSUE, { get, now });
-    } catch (e) { warn(`orch-restore: GitHub read failed: ${String(e.message).split("\n")[0]}`); return 3; }
-  }
+    }
+    if (!opt.offline && !opt.bus) busComments = issueComments(BUS_ISSUE, { days: null, get, now });
+    if (busComments !== undefined) bus = restoreBus(busComments, env.CLAUDE_CODE_REMOTE_SESSION_ID || newestRotation(boardComments)?.block.session, now);
+  } catch (e) { warn(`orch-restore: bus or GitHub read failed: ${String(e.message).split("\n")[0]}`); return 3; }
+  if (opt.busOnly && !bus) { warn("orch-restore: --bus-only needs --bus when offline"); return 2; }
 
   fs.mkdirSync(opt.dir, { recursive: true });
   const at = (f) => path.join(opt.dir, f);
+  const wrote = [];
+  if (bus) {
+    fs.writeFileSync(at("bus.json"), JSON.stringify(bus, null, 2) + "\n");
+    wrote.push("bus.json");
+  }
+  if (opt.busOnly) {
+    log(`= orch-restore: ${at("bus.json")}; ${bus.pending.length} unmatched bus request(s)`);
+    return 0;
+  }
   const prev = readJson(at("state.json"), {});
   const r = restoreState({ boardComments, needsComments, prev, now });
-  const wrote = [];
   if (r.mirror) { fs.writeFileSync(at("OVERNIGHT.md"), String(r.mirror.body)); wrote.push("OVERNIGHT.md"); }
   if (r.needs) { fs.writeFileSync(at("needs-body.md"), String(r.needs.body)); wrote.push("needs-body.md"); }
   fs.writeFileSync(at("state.json"), JSON.stringify(r.state, null, 2) + "\n"); wrote.push("state.json");

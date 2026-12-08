@@ -24,17 +24,23 @@ export const PARK_LABELS = ["needs-decision", "blocked"];
 export const LEASE_STATES = ["none", "open", "live", "parked", "lapsed", "landing", "released"];
 const STATE_WORD = /^(landing|released)\b\s*/i;
 
+/** Read a single field from the PR Hand-off block. Pure. */
+export function handoffField(body, key) {
+  const m = /```handoff\r?\n([\s\S]*?)```/.exec(String(body || ""));
+  const line = m?.[1].split(/\r?\n/).find((l) => l.startsWith(`${key}:`));
+  return line?.slice(key.length + 1).trim() || null;
+}
+
 /** The `owner:` line of the body's ```handoff block split into the owner and the lease's `until <ISO>`:
  *  { owner: "-" | text, until: ISO | null }. The owner keeps a `landing`/`released` word (leaseWord reads it), so a
  *  reader still finds the session id in it. Pure. */
 export function handoffLease(body) {
   // CRLF bodies (#7505 R3) and a note after the until-time (`until <ISO> (renewed)`, R5) still read as the lease.
-  const m = /```handoff\r?\n([\s\S]*?)```/.exec(String(body || ""));
-  const line = m && /^owner:[ \t]*([^\r\n]+)/m.exec(m[1]);
+  const line = handoffField(body, "owner");
   if (!line) return { owner: "-", until: null };
-  const u = /\s+until\s+(\S+)(?:\s.*)?$/.exec(line[1].trimEnd());
+  const u = /\s+until\s+(\S+)(?:\s.*)?$/.exec(line);
   const until = u && Number.isFinite(Date.parse(u[1])) ? u[1] : null;
-  return { owner: (u ? line[1].slice(0, u.index) : line[1]).trim() || "-", until };
+  return { owner: (u ? line.slice(0, u.index) : line).trim() || "-", until };
 }
 /** `landing` | `released` when the owner value starts with that word, else null. Pure. */
 export const leaseWord = (owner) => STATE_WORD.exec(String(owner || ""))?.[1]?.toLowerCase() || null;
@@ -77,15 +83,13 @@ export function leaseState({ owner, until, labels = [], comments = null, number 
 }
 
 /** ADOPTED-UNLEASED: { session, at } of the newest adoption when the owner line does not name its session and no
- *  release followed it, else null. The session matches by its id after the host (`claude:session_x` ~ `session_x`). Pure. */
+ *  release followed it, else null. Compare qualified identities, with a fallback for legacy bare owner IDs. */
 export function adoptedUnleased(body, comments, number) {
   const evs = ownerEvents(comments, number);
   const last = evs[evs.length - 1];
   if (!last || last.kind !== "adopt") return null;
-  const id = ownerKey(String(last.session || "").replace(/^[^:]*:/, ""));
-  // #9259 R8: `cse_X` and `session_X` name one session, on either side.
-  const owner = String(handoffLease(body).owner).split(/\s+/).map(ownerKey).join(" ");
-  // A whole token (#7505 R4): adopter `session_1` is not named by an owner line that says `session_12`.
-  const esc = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return id && new RegExp(`(?:^|[^\\w-])${esc}(?![\\w-])`).test(owner) ? null : { session: last.session, at: last.at };
+  const id = ownerKey(last.session);
+  const owner = ownerKey(handoffLease(body).owner.replace(STATE_WORD, "").split(/\s+/)[0]);
+  const same = id && (id === owner || (!owner.includes(":") && id.split(":").at(-1) === owner));
+  return same ? null : { session: last.session, at: last.at };
 }

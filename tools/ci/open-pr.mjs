@@ -23,7 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY, REPO } from "./github-api.mjs";
 import { branchPrPath, getAll, labelsOf } from "./lib/gh-rows.mjs";
-import { bodyRefusal, labelRefusal, parseArgs, sessionOwner, withFooter } from "./lib/write-guard.mjs";
+import { bodyRefusal, labelRefusal, ownerKey, parseArgs, sessionOwner, withFooter } from "./lib/write-guard.mjs";
 
 const USAGE = `usage: node tools/ci/open-pr.mjs --issue <n> --title <title> --body-file <file> [--branch <b>] [--lane claude|cursor|codex] [--owner <host>:<id>] [--member <k>] [--dry-run]
   Opens a DRAFT PR from the branch into ${DEPLOY}, adds lane:<lane>, claims the issue; an open PR for the branch is reported, not duplicated.
@@ -117,7 +117,7 @@ export const claimState = (comments, n, { merged, mergedTags, member = null } = 
     const body = c.body || "";
     const rel = releaseRe(n).exec(body);
     if (rel) {
-      for (let i = live.length - 1; i >= 0; i--) if (!rel[1] || live[i].owner === rel[1]) released.push(...live.splice(i, 1));
+      for (let i = live.length - 1; i >= 0; i--) if (!rel[1] || ownerKey(live[i].owner) === ownerKey(rel[1])) released.push(...live.splice(i, 1));
       continue;
     }
     const m = claimRe(n).exec(body);
@@ -153,7 +153,7 @@ export function main(argv, { call = api, branchOf = currentBranch, readFile = (f
   if (!refsIssue(body, n)) { log(`open-pr refused: the body has no \`Closes #${n}\` or \`Refs #${n}\` line (steward §Lane 2)`); return 1; }
   const why = bodyRefusal(body) || labelRefusal(lane);
   if (why) { log(`open-pr ${why}`); return 1; }
-  const owner = v["--owner"] || sessionOwner(env);
+  const owner = v["--owner"] ? ownerKey(v["--owner"]) : sessionOwner(env);
   const member = "--member" in v ? memberKey(v["--member"]) : null;
   if ("--member" in v && member === null) { log(`open-pr refused: --member ${v["--member"]} names no member number (e.g. 3 or m3)`); return 1; }
 
@@ -185,7 +185,7 @@ export function main(argv, { call = api, branchOf = currentBranch, readFile = (f
   const state = claimState(comments, n, { merged, mergedTags, member }), first = state.blocking;
   for (const x of state.released) log(`open-pr: claim by ${x.owner} ${x.url} was ${x.merged ? `voided by merged PR ${x.merged.map((p) => (typeof p === "number" ? `#${p}` : p)).join(", ")}` : "released"} (not blocking)`);
   for (const x of state.scoped) if (x !== first) log(`open-pr: claim by ${x.owner} ${x.url} is scoped to named picks${x.members.length ? ` (m${x.members.join(", m")})` : ""} (not blocking ${member ? `m${member}` : "other members"})`);
-  if (first && first.owner !== owner) {
+  if (first && ownerKey(first.owner) !== owner) {
     log(`open-pr refused: #${n}${first.scoped ? ` m${member}` : ""} was claimed first by ${first.owner} ${first.url} — an older claim wins: stand down (steward §Lane 1); nothing opened`);
     return 1;
   }

@@ -29,8 +29,8 @@
 import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { api } from "./github-api.mjs";
-import { bodyRefusal, parseArgs } from "./lib/write-guard.mjs";
+import { api, githubBody } from "./github-api.mjs";
+import { bodyRefusal, ownerKey, parseArgs } from "./lib/write-guard.mjs";
 
 const USAGE = `EXAMPLES (ops repeat and apply in argv order; one PATCH, all or nothing):
   node tools/ci/gh-body.mjs --pr 7 --tick "unit tests" --evidence "1a2b3c4d: 12 pass"     tick with its evidence
@@ -166,7 +166,10 @@ export function applyOp(body, op, value, extra = {}) {
     const fenceIdx = tags.map((t, i) => (t.handoff ? i : -1)).filter((i) => i >= 0);
     const hits = fenceIdx.filter((i) => new RegExp(`^${m[1]}:`, "i").test(lines[i]));
     if (hits.length > 1) return { error: `set: ${hits.length} \`${m[1]}:\` lines in the handoff block`, candidates: hits.map((i) => `    ${lines[i]}`) };
-    const line = `${m[1]}: ${m[2]}`;
+    const field = m[1].toLowerCase() === "owner"
+      ? m[2].replace(/^(?:(?:landing|released)[ \t]+)?(\S+)/i, (value, owner) => value.slice(0, -owner.length) + ownerKey(owner))
+      : m[2];
+    const line = `${m[1]}: ${field}`;
     if (hits.length === 1) return done(hits[0], line);
     const close = tags.findIndex((t) => t.handoffClose);
     return close < 0 ? { error: "set: the handoff block has no closing fence" } : done(close, line, true);
@@ -285,7 +288,7 @@ export function applyOps(body, ops, ctx = {}) {
 /* `request` is api() (injectable for tests). --allow-shrink also lifts api()'s own PATCH shrink guard (#9224):
  * passing our check alone would still be refused there. */
 export function main(argv, { request = api, get = (kind, n) => request(`${kind}/${n}`),
-  patch = (kind, n, body, allowShrink = false) => request(`${kind}/${n}`, { method: "PATCH", body: { body }, ...(allowShrink ? { allowShrink: true } : {}) }), log = console.log,
+  patch = (kind, n, body, allowShrink, expectedBody) => request(`${kind}/${n}`, { method: "PATCH", body: { body }, expectedBody, ...(allowShrink ? { allowShrink: true } : {}) }), log = console.log,
   now = () => Date.now(), head = gitHead } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const mods = Object.keys(MODS);
@@ -301,7 +304,8 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   const kind = "--pr" in v ? "pulls" : "issues";
   const r = get(kind, n);
   if (r.error) { log(`gh-body: reading #${n} failed: ${r.error}`); return 3; }
-  const cur = String(r.json?.body ?? "");
+  const cur = githubBody(r.json);
+  if (cur === undefined) { log(`gh-body: #${n} returned no valid body; nothing written`); return 3; }
   const res = applyOps(cur, ops, { now: now(), sha: ops.some((o) => o.op === "head") ? head() : "" });
   if (res.error) { log(`gh-body refused (#${n}, nothing written): ${ops.length > 1 ? `${res.at}: ` : ""}${res.error}`); (res.candidates || []).forEach((c) => log(c)); return 1; }
   const { body, changes } = res;
@@ -313,8 +317,13 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   const warn = kind === "pulls" ? appendWarning(body, ops) : null;
   if (warn) log(`gh-body ${warn}`);
   if (a.flags.has("--dry-run")) { log(`gh-body --dry-run: #${n} not written`); return 0; }
-  const w = patch(kind, n, body, a.flags.has("--allow-shrink"));
+  if (body === cur) { log(`gh-body: #${n} body already matches`); return 0; }
+  const w = patch(kind, n, body, a.flags.has("--allow-shrink"), cur);
   if (w.error) { log(`gh-body: PATCH #${n} failed: ${w.error}`); return 3; }
+  if (githubBody(w.json) !== body && githubBody(get(kind, n).json) !== body) {
+    log(`gh-body: #${n} PATCH returned, but the saved body could not be verified; inspect before retrying`);
+    return 3;
+  }
   log(`gh-body: #${n} body updated (${changes.length} line${changes.length > 1 ? "s" : ""})`);
   return 0;
 }

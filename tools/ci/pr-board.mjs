@@ -85,8 +85,8 @@
  * liveness is unknown here, so the orchestrator routes it to that host's runner (DAD for cursor/grok, #7854) and never
  * re-owns it on silence. --brief and the table print them; --json adds `foreignLapsed` per row.
  * NEEDS-ORCH (#8075 row 9): --brief (without --pr) adds one `NEEDS-ORCH #n <age> acked|pending|STALE` line per open issue
- * or PR carrying `needs-orchestrator`: the age of its newest non-orchestrator comment, `acked` when an
- * `orchestrator-ack:` comment is newer, STALE past ACK_DEADLINE_MIN (one LIGHT cycle).
+ * or PR carrying `needs-orchestrator`: the age of its oldest unanswered request, matched by comment ID or nonce,
+ * STALE past ACK_DEADLINE_MIN (one LIGHT cycle).
  *
  * Exit: 0 printed (--alarm: none stalled), 1 --alarm found a stalled PR, 2 bad args (or --pr is not open
  * into the deploy branch), 3 no token / the open-PR LIST read failed (no rows), 4 printed every row but at least one
@@ -103,7 +103,7 @@ import { exitIfHelp } from "../lib/cli-args.mjs";
 import { parseSince } from "./gh-comments.mjs";
 import { needsSync, verdictLine, ciState } from "./needs-sync.mjs";
 import { ADOPT_RE, RELEASE_RE } from "./lib/gh-rows.mjs";
-import { handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
+import { handoffField, handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable, ageWord } from "./lib/merge-status.mjs";
 import { isArchived } from "./lib/roles.mjs";
 import { sessionsFrom, ownerSession, sessionDeath, sessionKey, isSentinel, recordedSentinels, readState } from "./child-health.mjs";
@@ -283,6 +283,8 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
       mergeHold: hasMergeHold(pr.body),
       land: labelNames(pr).includes("land"),
       owner: handoff.owner,
+      next: handoffField(pr.body, "next"),
+      afterMerge: handoffField(pr.body, "after-merge"),
       leaseUntil: handoff.until,
       lease: ownershipReadError ? "unknown" : leaseState({ ...handoff, labels: labelNames(pr), comments: it.comments, number: pr.number }, now),
       adopted,
@@ -356,7 +358,8 @@ export function brief(result, { sync = {}, now = Date.now(), needsOrch = null } 
     return [`#${r.number} ${r.draft ? "draft" : "ready"}${r.land ? "+land" : ""} ci=${r.ci} ready=${r.ready} merge=${mergeLabel(r.merge, now).replace(/ /g, "/")} → ${r.suggest}`,
       (r.sha || "").slice(0, 7) || "-", `plan ${plan}`, clip(String(r.owner || "-").replace(/^claude:/, ""), 44), clip(String(r.title || ""), 48),
       ...(flags.length ? [flags.join("; ")] : []), ...(r.why ? [clip(String(r.why), 80)] : []),
-      ...(nowItem ? [clip(nowItem.replace(/^\*\*now:\*\*\s*/, "now: "), 110)] : [])].join(" | ");
+      ...(nowItem ? [clip(nowItem.replace(/^\*\*now:\*\*\s*/, "now: "), 110)] : r.next ? [clip(`next: ${r.next}`, 85)] : []),
+      ...(r.land && r.afterMerge ? [clip(`after merge: ${r.afterMerge}`, 95)] : [])].join(" | ");
   });
   const count = (k) => result.rows.filter((r) => r.suggest === k).length;
   const tally = SUGGESTIONS.filter((k) => count(k)).map((k) => `${count(k)} ${k}`).join(", ");
@@ -381,7 +384,7 @@ function ownershipComments(snap, pr) {
   if (pages > MAX_COMMENT_PAGES) return { error: `comments: ${pages} pages exceed the ${MAX_COMMENT_PAGES}-page limit` };
   const comments = [];
   for (let page = 1; page <= pages; page++) {
-    const r = snap.comments(pr.number, page * COMMENT_PAGE_SIZE);
+    const r = snap.comments(pr.number, Math.min(total, page * COMMENT_PAGE_SIZE));
     if (r?.error) return { error: `comments page ${page}: ${r.error}` };
     const batch = r?.json;
     if (!Array.isArray(batch) || batch.some((c) => typeof c?.body !== "string"
@@ -659,36 +662,55 @@ export function tapLines(t, { now = Date.now() } = {}) {
  *  other-hosts.md §Cross-host requests and ownership, #8075 row 9). */
 export const ACK_DEADLINE_MIN = 30;
 const ORCH_COMMENT = /^\s*orchestrator(?:-ack)?:/i;
-const ACK_COMMENT = /^\s*orchestrator-ack:/i;
+const REQUEST_COMMENT = /^[ \t]*(?:request(?:[ -]id)?|nonce)(?:[ \t]*:[ \t]*|[ \t]+)([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/im;
+const ACK_COMMENT = /^\s*orchestrator-ack:[ \t]+([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
 
-/** NEEDS-ORCH row for one open issue or PR carrying `needs-orchestrator` (#8075 row 9). The request is the newest
- *  comment that does not start with `orchestrator:` / `orchestrator-ack:` (none: the item's own creation); it reads
- *  `acked` when an `orchestrator-ack:` comment is newer than it (a standing thread such as #7854 whose every request was
- *  answered), else `pending`, and `STALE` once older than ACK_DEADLINE_MIN. Pure. */
+/** Match ACKs on the same item by exact comment ID or unambiguous request nonce. Old single-request items may
+ *  have an unmarked initial request. A bare ACK or unrelated comment cannot settle a marked request. */
 export function needsOrchRow(item, comments, now = Date.now()) {
-  const list = [...(Array.isArray(comments) ? comments : [])].sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0));
-  const asks = list.filter((c) => !ORCH_COMMENT.test(String(c?.body || "")));
-  const acks = list.filter((c) => ACK_COMMENT.test(String(c?.body || "")));
-  const at = asks.length ? asks[asks.length - 1].created_at : item.created_at || null;
-  const lastAck = acks.length ? acks[acks.length - 1].created_at : null;
-  const acked = !!lastAck && Date.parse(lastAck) >= Date.parse(at || 0);
+  const list = [...(Array.isArray(comments) ? comments : [])]
+    .sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0) || Number(a.id ?? 0) - Number(b.id ?? 0));
+  const citedIds = new Set(list.map((c) => ACK_COMMENT.exec(String(c.body || ""))?.[1]).filter(Boolean));
+  const candidates = list.flatMap((c, index) => {
+    if (ORCH_COMMENT.test(String(c.body || ""))) return [];
+    const id = c.id == null ? null : String(c.id);
+    const nonce = REQUEST_COMMENT.exec(String(c.body || ""))?.[1] ?? null;
+    return [{ id, nonce, at: c.created_at, index }];
+  });
+  const requests = candidates.filter((c) => c.nonce || citedIds.has(c.id));
+  if (!requests.length && candidates.length === 1) requests.push(candidates[0]);
+  const settled = new Set();
+  list.forEach((c, index) => {
+    const ref = ACK_COMMENT.exec(String(c.body || ""))?.[1];
+    if (!ref) return;
+    const exact = requests.find((r) => r.id === ref);
+    const byNonce = exact ? [] : requests.filter((r) => r.nonce === ref);
+    const request = exact ?? (byNonce.length === 1 ? byNonce[0] : null);
+    if (request && request.index < index) settled.add(request.index);
+  });
+  const pending = requests.filter((r) => !settled.has(r.index));
+  const acked = requests.length > 0 && !pending.length;
+  const at = pending[0]?.at ?? requests.at(-1)?.at ?? item.created_at ?? null;
   const ageMin = (now - Date.parse(at || "")) / 60000;
   const state = acked ? "acked" : Number.isFinite(ageMin) && ageMin > ACK_DEADLINE_MIN ? "STALE" : "pending";
   return { number: item.number, kind: item.pull_request ? "PR" : "issue", title: String(item.title || ""), at, age: ageLabel(at, now), state,
+    pending: pending.map(({ id, nonce, at }) => ({ id, nonce, at })),
     ...(Array.isArray(comments) ? {} : { readError: comments?.error || "comments unread" }) };
 }
 /** `NEEDS-ORCH #n <age> <state> (<kind>) — <title>`. Pure. */
-export const needsOrchLines = (rows) => rows.map((r) => `NEEDS-ORCH #${r.number} ${r.age} ${r.readError ? "unknown" : r.state} (${r.kind}) — ${clip(r.title, 60)}${r.state === "STALE" && !r.readError ? ` → orchestrator-ack: within ${ACK_DEADLINE_MIN} min` : ""}${r.readError ? ` (read error: ${r.readError})` : ""}`);
+export const needsOrchLines = (rows) => rows.map((r) => {
+  if (r.readError) return `NEEDS-ORCH #${r.number} ${r.age} unknown (${r.kind}) — ${clip(r.title, 60)} (read error: ${r.readError})`;
+  const ids = r.pending?.map(({ id, nonce }) => id || nonce).filter(Boolean) ?? [];
+  const requests = ids.length ? ` [requests ${ids.slice(0, 4).join(",")}${ids.length > 4 ? `, +${ids.length - 4}` : ""}]` : "";
+  return `NEEDS-ORCH #${r.number} ${r.age} ${r.state} (${r.kind}) — ${clip(r.title, 60)}${requests}${r.state === "STALE" ? ` → orchestrator-ack: within ${ACK_DEADLINE_MIN} min` : ""}`;
+});
 
-/** Every open issue and PR carrying `needs-orchestrator`, with its newest comment page. GET only.
+/** Every open issue and PR carrying `needs-orchestrator`, with its complete comment history. GET only.
  *  https://docs.github.com/en/rest/issues/issues#list-repository-issues */
 export function measureNeedsOrch(snap, now = Date.now()) {
   const r = snap.get("issues?labels=needs-orchestrator&state=open&per_page=100");
   if (r.error) return { error: r.error, rows: [] };
-  const rows = (r.json || []).map((it) => {
-    const c = it.comments ? snap.comments(it.number, it.comments) : { json: [] };
-    return needsOrchRow(it, c.error ? { error: c.error } : c.json, now);
-  });
+  const rows = (r.json || []).map((it) => needsOrchRow(it, ownershipComments(snap, it), now));
   return { rows: rows.sort((a, b) => a.number - b.number) };
 }
 

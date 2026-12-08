@@ -153,6 +153,22 @@ test("api() allowShrink: true opts out: no read, the PATCH goes out", () => {
   assert.deepEqual(calls, ["PATCH"]);
 });
 
+test("api() checks the previous body even on an intentional shrink", () => {
+  const cases = [
+    [CUR, { error: "body changed since it was read on issues/7; nothing written" }],
+    [{ wrapped: CUR }, { error: "shrink guard: malformed body on issues/7; nothing written", shrinkRefused: true }],
+  ];
+  for (const [existing, expected] of cases) {
+    const { run, calls } = fake(existing);
+    const r = api("issues/7", { ...base, run, method: "PATCH", body: { body: "one line" }, expectedBody: "stale copy", allowShrink: true });
+    assert.deepEqual(r, expected);
+    assert.deepEqual(calls, ["GET"]);
+  }
+  const { run, calls } = fake();
+  assert.deepEqual(api("issues/7", { ...base, run, method: "PATCH", body: { body: "one line" }, expectedBody: CUR, allowShrink: true }), { json: { ok: true } });
+  assert.deepEqual(calls, ["GET", "PATCH"]);
+});
+
 test("api() passes a body PATCH that keeps at least half, after reading the current body", () => {
   const { run, calls } = fake();
   const r = api("issues/7", { ...base, run, method: "PATCH", body: { body: CUR.slice(0, 150) } });

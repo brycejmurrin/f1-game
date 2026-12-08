@@ -53,10 +53,12 @@ export function guardOwnerOnly(pyText) {
 /** Cursor cloud agent id (`CURSOR_CONVERSATION_ID` on this host): `bc-` plus a UUID. */
 const CURSOR_CLOUD_ID = /^bc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The comparable form of a session id or owner token: `cse_X` (the id a session reads of itself) and `session_X`
- *  (list_sessions' id) are one session, so `cse_` becomes `session_`; a host prefix (`cloud:`) is kept (#9259 R8). Pure. */
+/** Normalize Claude Cloud's runtime and provider IDs plus the historical Claude lease prefix. A different
+ *  provider's owner remains distinct even if it uses a similar-looking argument. */
 export function ownerKey(id) {
-  return String(id ?? "").trim().replace(/^([a-z]+:)?cse_/i, "$1session_");
+  return String(id ?? "").trim()
+    .replace(/^(?:claude|claude-code|cloud):(?:cse|session)_([A-Za-z0-9]+)$/i, "cloud:session_$1")
+    .replace(/^cse_([A-Za-z0-9]+)$/i, "session_$1");
 }
 
 /** This session as the steward owner string (`cloud:session_…` or `cursor:bc-…`), or null off a cloud session.
