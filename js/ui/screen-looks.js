@@ -262,7 +262,7 @@ const ScreenLooks = (function () {
     for (const id in peekUi) {
       const u = peekUi[id];
       const on = pk.id === id && pk.button;
-      if (u.btn) { u.btn.setAttribute("aria-pressed", on ? "true" : "false"); u.btn.textContent = on ? "BACK TO SETTINGS" : "PEEK"; }
+      if (u.btn) { Dom.paintPressed(u.btn, on); u.btn.textContent = on ? "BACK TO SETTINGS" : "PEEK"; }
       if (u.status) u.status.textContent = on
         ? "Previewing " + (screen(id) || PEEK_ONLY[id]).title + ". Tap anywhere or press Esc to return." : "";
     }

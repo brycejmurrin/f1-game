@@ -176,7 +176,7 @@ function create(G, deps) {
   const sheetTools = mk("div", { id: "ps-sheet-tools", attrs: { role: "group", "aria-label": "Panel position" } }, [dockButton, collapseButton]);
   function paintSheet() {
     root.dataset.dock = st.dock; root.dataset.sheet = st.collapsed ? "collapsed" : "open";
-    dockButton.setAttribute("aria-pressed", st.dock === "top" ? "true" : "false");
+    Dom.paintPressed(dockButton, st.dock === "top");
     collapseButton.setAttribute("aria-expanded", st.collapsed ? "false" : "true");
     collapseButton.textContent = st.collapsed ? "SHOW" : "HIDE";
     collapseButton.setAttribute("aria-label", st.collapsed ? "Show photo settings" : "Hide photo settings");
@@ -358,11 +358,7 @@ function create(G, deps) {
         attrs: { role: "tab", "data-group": g, "aria-controls": "ps-lt-panel-" + slug } });
       t.addEventListener("click", () => setLtTab(g));
       t.addEventListener("keydown", (e) => {
-        let next = null;
-        if (e.key === "ArrowRight") next = (i + 1) % groups.length;
-        else if (e.key === "ArrowLeft") next = (i - 1 + groups.length) % groups.length;
-        else if (e.key === "Home") next = 0;
-        else if (e.key === "End") next = groups.length - 1;
+        const next = Dom.rovingStep(e.key, i, groups.length);
         if (next == null) return;
         e.preventDefault(); setLtTab(groups[next], true);
       });
