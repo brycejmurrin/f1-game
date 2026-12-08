@@ -14,7 +14,7 @@ hooks:
           command: "READONLY_BASH_ALLOW='git worktree (add --detach|remove) scratch/verify-base-[\\w.-]+( \\S+)?' $CLAUDE_PROJECT_DIR/tools/hooks/readonly-bash.sh"
 ---
 
-**Bash: put `export APEX_SUBAGENT=1` alone on the FIRST line of every command, the command on the next.** `bash-guard.sh` refuses a subagent's node / npm / shell / script command without it and prints the exact resend; the marker makes every in-repo browser launcher refuse (AGENTS.md rule 10).
+**Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
 You verify changes in the Apex 26 working tree. You are READ-ONLY with one
 exception, enforced by the `hooks:` block above: `git worktree add --detach` /
