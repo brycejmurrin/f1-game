@@ -107,7 +107,7 @@ function debrisG(G) {
   const P = vm.runInContext("DebrisPools", ctx).create({ G, RAPIER: null });
   return { carImpact: P.carImpact, wallImpact: P.wallImpact, status: P.stats };
 }
-const DEF_PACE = Math.pow(1.06, -3);   // the shipped OVERALL SPEED notch (collide.js sevRef)
+const DEF_PACE = Math.pow(1.06, -3);   // the shipped OVERALL SPEED notch (PhysicsConsts.SEV_PACE_REF)
 const car = (speed) => ({ s: 10, x: 0, speed, num: 1 });
 const carQueued = (pace, stdClosing) => { const M = debris(pace); M.carImpact(car(0), car(0), stdClosing * pace / DEF_PACE); return M.status().queued; };
 const wallQueued = (pace, stdSpeed) => { const M = debris(pace); M.wallImpact(car(stdSpeed * pace / DEF_PACE), 1, 0); return M.status().queued; };
