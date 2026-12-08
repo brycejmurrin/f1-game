@@ -1703,6 +1703,8 @@
     "// Node port of f1-track-accuracy.spec.js: authored path + built centreline vs the pinned reference, ~0.4 s.",
     "tests/unit/track-accuracy-circuits.test.mjs",
     "tests/unit/track-accuracy-validator.test.mjs",
+    "// bankingProfile / bankAngle / banking characterization table, recorded before the #9330 move into core/surface.js. ~1 s.",
+    "tests/unit/track-banking.test.mjs",
     "// Perf hunt 2 (T1/T2/T4): the build's spatial short-cuts answer exactly what the slow path did. Engine prelude in a VM, < 1 s.",
     "tests/unit/track-build-grids.test.mjs",
     "// Track build load budget: the pine coplanar guard scans an n.x window, not every facet pair (A·H15 load hunt).",
