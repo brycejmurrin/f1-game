@@ -167,3 +167,29 @@ test("open-pr reads the timeline only when a claim names a lettered PR, and open
   const outC = [];
   assert.equal(openPr(["--issue", "7928", "--title", "T", "--body-file", "b"], { call: callC, branchOf: () => "claude/x", readFile: () => "Refs #7928", env: { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_A" }, log: (l) => outC.push(l) }), 1, outC.join("\n"));
 });
+
+// #9170: member text before the dash. Verbatim bodies of c7476812153 (#7927) and c7476424384 (#7923).
+const C7927 = "claims #7927 m4b remainder (tuner latches) — cursor:bc-43d093c8-4c11-5b17-86dc-c01063687a7b";
+const C7923 = "claims #7923 m8 appearance-studio-ui.js deps bag — cursor:bc-0a572c13-ac49-51f8-bcec-442c6e7eb180";
+test("a claim with member text before the dash names its owner and scopes to its leading member (#9170)", () => {
+  const s = claimState([c(C7923)], 7923);
+  assert.equal(s.blocking, null, "scoped: blocks no unscoped caller");
+  assert.equal(s.live[0].owner, "cursor:bc-0a572c13-ac49-51f8-bcec-442c6e7eb180");
+  assert.deepEqual(s.live[0].members, ["8"]);
+  assert.equal(claimState([c(C7923)], 7923, { member: "m17" }).blocking, null, "m17 opens past the m8 claim (#9169)");
+  assert.equal(claimState([c(C7923)], 7923, { member: "m8" }).blocking.owner, "cursor:bc-0a572c13-ac49-51f8-bcec-442c6e7eb180");
+  const r = claimState([c(C7923), c("releases #7923 — cursor:bc-0a572c13-ac49-51f8-bcec-442c6e7eb180")], 7923, { member: "m8" });
+  assert.deepEqual([r.blocking, r.live.length, r.released.map((x) => x.owner)], [null, 0, ["cursor:bc-0a572c13-ac49-51f8-bcec-442c6e7eb180"]], "a by-owner release voids it");
+  const t = claimState([c(C7927)], 7927, { member: "4" });
+  assert.deepEqual([t.blocking?.owner, t.blocking?.members], ["cursor:bc-43d093c8-4c11-5b17-86dc-c01063687a7b", ["4"]], "m4b is a sub-member of m4");
+  assert.equal(claimState([c(C7927)], 7927, { member: "5" }).blocking, null);
+});
+
+test("lead text that is not a member token still blocks, now under its real owner (#9170)", () => {
+  for (const body of ["claims #7 remainder of the batch — cursor:bc-1", "claims #7 mobile HUD — cursor:bc-1", "claims #7 m4-m6 sweep — cursor:bc-1"]) {
+    const s = claimState([c(body)], 7);
+    assert.equal(s.blocking?.owner, "cursor:bc-1", body);
+  }
+  assert.equal(claimState([c("claims #7 m3 carve — claim hygiene")], 7).blocking.owner, "?", "no <host>:<id> after the dash: no owner, unscoped");
+  assert.equal(claimState([c("claims #7 — cloud:A")], 7).blocking.owner, "cloud:A", "the canonical form is unchanged");
+});
