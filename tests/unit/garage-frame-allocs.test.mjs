@@ -41,7 +41,7 @@ test("60 samplePose frames on one cfg build the timeline once", () => {
 });
 
 test("drawRetroTelemetry builds no strings", () => {
-  const src = read("js/car/car-mesh.js");
+  const src = read("js/car/cockpit-rig.js");
   const a = src.indexOf("function drawRetroTelemetry"), body = src.slice(a, src.indexOf("\n}\n", a));
   assert.ok(a > 0);
   assert.doesNotMatch(body, /String\(/);

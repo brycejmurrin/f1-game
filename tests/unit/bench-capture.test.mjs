@@ -8,16 +8,18 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/perf/bench-capture.js"), "utf8");
 const RUN = readFileSync(join(ROOT, "js/perf/bench-run.js"), "utf8");
+const SUMMARY = readFileSync(join(ROOT, "js/perf/bench-summary.js"), "utf8");
 const SPANS = readFileSync(join(ROOT, "js/perf/spans.js"), "utf8");
 const J = (x) => JSON.parse(JSON.stringify(x));
 function load(extra) {
   const store = new Map();
   const ctx = Object.assign({
     performance: { now: () => 1000 },
-    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    localStorage: makeStorage(store),
     setInterval: () => 1, clearInterval: () => {},
   }, extra);
   vm.runInNewContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
@@ -150,14 +152,15 @@ test("bench-capture: budget() trims logs, then timelines, then step captures, un
 test("bench-run: schema /2 with the capture hooks; /1 plans still resume and summarize/scenes read /2 legs unchanged", () => {
   const ctx = { performance: { now: () => 0 } };
   vm.runInNewContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
+  const S = vm.runInNewContext(SUMMARY + "\n;BenchSummary", ctx, { filename: absSrc("js/perf/bench-summary.js") });
   const R = vm.runInNewContext(RUN + "\n;BenchRun", ctx, { filename: absSrc("js/perf/bench-run.js") });
   assert.equal(R.SCHEMA, "apex26.bench/2");
   assert.deepEqual(J(R.SCHEMAS), ["apex26.bench/1", "apex26.bench/2"]);   // resume() reads both
   const st = (id) => ({ id, p50: 17, p95: 18, p99: 21, fps: 60, links: 0, pipes: 0 });
   const v1 = { kind: "garage", label: "Garage", state: "done", entry: { cold: { goMs: 247 } }, steps: [st("idle")] };
   const v2 = Object.assign({}, v1, { capture: { v: 1 }, steps: [Object.assign(st("idle"), { cap: { heap: "unsupported" } })] });
-  assert.deepEqual(J(R.scenes([v2])), J(R.scenes([v1])));
-  assert.deepEqual(J(R.summarize([v2])), J(R.summarize([v1])));
+  assert.deepEqual(J(S.scenes([v2])), J(S.scenes([v1])));
+  assert.deepEqual(J(S.summarize([v2])), J(S.summarize([v1])));
 });
 
 function timedCapture({ on = true, frame = 10, supported = true } = {}) {

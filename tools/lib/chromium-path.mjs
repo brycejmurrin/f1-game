@@ -233,6 +233,14 @@ export function fullChromiumPath({ env = process.env, ...opts } = {}) {
   return r && !/^(PATH:|system$)/.test(r.source) ? r.path : null;
 }
 
+/** The one raw Playwright launch for the tools that do not go through harness.mjs's launchChromium (#9291 m1;
+ *  tests/unit/chromium-launch-path.test.mjs pins every other `chromium.launch(` out of tools/ and tests/).
+ *  `options` pass through UNCHANGED: each caller still picks its own executablePath (chromiumPath /
+ *  fullChromiumPath / pickChromium) or channel and args. `userDataDir` selects launchPersistentContext. */
+export function launchBrowser(browserType, options = {}, { userDataDir = null } = {}) {
+  return userDataDir ? browserType.launchPersistentContext(userDataDir, options) : browserType.launch(options);
+}
+
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   const nativeOnly = args.includes("--native");

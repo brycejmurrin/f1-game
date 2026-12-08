@@ -2,6 +2,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { REPO, urlFor } from "../ci/github-api.mjs";
+import { ghExecAsync } from "../lib/gh-cli.mjs";
 import { transcriptProviders, readHarnessSessions, readOrigin, safeText, validateHarnessRead } from "./apex-harness-sessions.mjs";
 import { ACCOUNT_SCHEMA } from "./apex-harness-accounts.mjs";
 
@@ -14,6 +15,7 @@ export const HARNESS_ISSUE = {
     account: ACCOUNT_SCHEMA,
     sessionId: { type: "string", minLength: 1, maxLength: 200 },
     runId: { type: "string", minLength: 1, maxLength: 200 },
+    transcriptScope: { type: "string", enum: ["run", "conversation"], description: "Cursor Cloud only. Select run history or retained conversation text." },
     cursor: { type: "string", minLength: 1, maxLength: 4096 },
     view: { type: "string", enum: ["counts"] },
     dryRun: { type: "boolean" },
@@ -27,7 +29,7 @@ export async function readHarnessGithub(endpoint, { root, signal, jq, maxBuffer 
   const singleIssue = /^\d+$/.test(String(endpoint));
   // Pin both GitHub host and repository even when gh is configured for multiple hosts.
   try {
-    const { stdout } = await exec("gh", ["api", "--hostname", "github.com", "--method", "GET",
+    const { stdout } = await ghExecAsync(["api", "--hostname", "github.com", "--method", "GET",
       `repos/${REPO}/issues/${endpoint}`, "--jq", jq],
     { cwd: root, signal, timeout: 12_000, maxBuffer, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
     return JSON.parse(stdout);
@@ -88,12 +90,13 @@ function issueToolReceipts(evidence, issueNumber) {
 
 export async function readHarnessIssue(args, { root, signal, mock, origin = readOrigin, issueRead = getIssue,
   sessionRead = readHarnessSessions } = {}) {
-  const { issueNumber, provider, account, sessionId, runId, cursor, dryRun, view } = args;
+  const { issueNumber, provider, account, sessionId, runId, transcriptScope, cursor, dryRun, view } = args;
   if (!Number.isSafeInteger(issueNumber) || issueNumber < 1 || issueNumber > 2147483647) {
     return fail("bad_args", "Choose a valid issue number.");
   }
-  const checksTranscript = [provider, account, sessionId, runId, cursor].some(value => value !== undefined);
-  const transcriptArgs = { operation: "transcript", provider, ...(account !== undefined && { account }), sessionId, runId, cursor, limit: 10 };
+  const checksTranscript = [provider, account, sessionId, runId, transcriptScope, cursor].some(value => value !== undefined);
+  const selection = { provider, ...(account !== undefined && { account }), sessionId };
+  const transcriptArgs = { operation: "transcript", ...selection, runId, transcriptScope, cursor, limit: 10 };
   if (checksTranscript) {
     if (!transcriptProviders.includes(provider)) return fail("bad_args", "Choose a transcript provider and sessionId.");
     const invalid = validateHarnessRead(transcriptArgs);
@@ -128,7 +131,11 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
     } };
     if (!sessionId) return result;
     const page = await sessionRead(transcriptArgs, { root, signal: bounded, scanForIssue: true });
-    if (!page.ok) return page;
+    if (!page.ok) {
+      if (page.error !== "transcript_expired" || page.next?.transcriptScope !== "conversation") return page;
+      return { ...page, issue: result.issue, evidence: result.evidence, untrustedData: true,
+        next: { issueNumber, ...selection, transcriptScope: "conversation", ...(view !== undefined && { view }) } };
+    }
     // A bare #123 can refer to any repository. Accept only a qualified link or slug.
     const boundary = String.raw`(?=$|[\s<>"'\x60)\]}>]|[.,;:!?](?=$|[\s)"'\]}]))`;
     const prefix = String.raw`(?:^|[^a-z0-9_./:-])`;
@@ -139,9 +146,15 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
     result.evidence.transcriptReference = { source: page.source, rowsChecked: page.items.length, referencesOnPage: matched.length,
       textCoverage: clippedRows ? "partial" : "complete", ...(clippedRows > 0 && { clippedRows }) };
     result.evidence.providerToolReceipt = issueToolReceipts(page.evidence, issueNumber);
+    const continuedRunId = page.runId ?? runId;
+    const next = page.nextCursor && { issueNumber, ...selection, cursor: page.nextCursor,
+      ...(continuedRunId !== undefined && { runId: continuedRunId }), ...(transcriptScope !== undefined && { transcriptScope }), ...(view !== undefined && { view }) };
     return { ...result, transcript: { provider, ...(page.account && { account: page.account }), sessionId, source: page.source, rowsChecked: page.items.length,
       referencesOnPage: matched.length, roles: [...new Set(matched.map(row => row.role))], nextCursor: page.nextCursor ?? null,
       ...(page.runId && { runId: page.runId }), ...(includeBody && { evidence: page.evidence }),
+      ...(next && { next }),
+      ...(page.transcriptSource && { transcriptSource: page.transcriptSource }),
+      ...(page.pagination && { pagination: page.pagination }),
       ...(page.transcriptCompleteness !== undefined && { transcriptCompleteness: page.transcriptCompleteness }) } };
   } catch (error) {
     if (signal?.aborted) return fail("cancelled", "The issue check was cancelled.");

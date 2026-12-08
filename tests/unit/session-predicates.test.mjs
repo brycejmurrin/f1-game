@@ -39,7 +39,7 @@ function context(files) {
 }
 
 test("FlybySeq.whenMatch: the night x wet truth table over tod x track.night x weather (storm is wet)", () => {
-  const F = vm.runInContext("FlybySeq", context(["js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js"]));
+  const F = vm.runInContext("FlybySeq", context(["js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-marks.js", "js/camera/flyby-seq.js"]));
   for (const tod of TODS) for (const track of TRACKS) for (const weather of WEATHERS) {
     const info = { tod, track, weather };
     const k = JSON.stringify(info);
@@ -84,7 +84,7 @@ function spiedContext(files, extra = {}) {
 }
 
 test("FlybySeq and GarageExterior answer through M4.isNight / M4.isWet; the dead FlybySeq exports are gone", () => {
-  const { ctx: fctx, calls: fc } = spiedContext(["js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js"]);
+  const { ctx: fctx, calls: fc } = spiedContext(["js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-marks.js", "js/camera/flyby-seq.js"]);
   const F = vm.runInContext("FlybySeq", fctx);
   F.whenMatch({ night: true, wet: true }, { tod: "night", weather: "storm" });
   assert.deepEqual([fc.isNight, fc.isWet], [1, 1]);
@@ -97,7 +97,7 @@ test("FlybySeq and GarageExterior answer through M4.isNight / M4.isWet; the dead
 
 test("Announcer and LoadingScreen answer night through M4.isNight (the lit session, not the circuit default)", () => {
   const estimate = (text, rate) => (text ? String(text).split(/\s+/).filter(Boolean).length : 0) / 2.4 / Math.max(0.1, rate);
-  const { ctx: actx, calls: ac } = spiedContext(["js/audio/announcer.js"], { RadioVoice: { estimate } });
+  const { ctx: actx, calls: ac } = spiedContext(["js/audio/announcer-script.js", "js/audio/announcer.js"], { RadioVoice: { estimate } });
   vm.runInContext("Announcer", actx).script({ track: { id: "x", name: "Test Ring", night: true }, tod: "day", laps: 3 }, 20000, 1);
   assert.ok(ac.isNight >= 1, "Announcer.script asked M4.isNight");
 

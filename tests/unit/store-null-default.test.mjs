@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const require = createRequire(import.meta.url);
 
@@ -31,14 +32,7 @@ function loadStore(seed = {}) {
   const m = new Map(Object.entries(seed));
   const ctx = {
     console,
-    localStorage: {
-      getItem: (k) => (m.has(k) ? m.get(k) : null),
-      setItem: (k, v) => { m.set(k, String(v)); },
-      removeItem: (k) => { m.delete(k); },
-      clear: () => m.clear(),
-      key: (i) => [...m.keys()][i] ?? null,
-      get length() { return m.size; },
-    },
+    localStorage: makeStorage(m),
   };
   ctx.window = ctx;
   ctx.globalThis = ctx;

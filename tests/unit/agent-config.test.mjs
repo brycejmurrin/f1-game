@@ -316,9 +316,17 @@ test("the Bash guard refuses a browser run from inside a subagent, and only ther
     "node --test tests/unit/ratchets.test.mjs",
     "node tools/track/verify-track.cjs monza",
   ];
+  // #9348: the hook never rewrites a command; a subagent node or npm command carries the marker line itself,
+  // and an unmarked one is refused with the exact resend. The marker never lifts the browser refusal.
+  const MARKER = "export APEX_SUBAGENT=1\n";
   for (const cmd of browser) assert.equal(run(cmd, true).status, 2, `a subagent must not run: ${cmd}`);
-  for (const cmd of nodeOnly) assert.equal(run(cmd, true).status, 0, `a subagent may run: ${cmd}`);
+  for (const cmd of browser) assert.equal(run(MARKER + cmd, true).status, 2, `the marker must not unlock: ${cmd}`);
+  for (const cmd of nodeOnly) assert.equal(run(MARKER + cmd, true).status, 0, `a subagent may run: ${cmd}`);
+  for (const cmd of nodeOnly) assert.equal(run(cmd, true).status, 2, `an unmarked subagent command is refused: ${cmd}`);
+  const refusal = run(nodeOnly[0], true).stderr;
+  assert.ok(refusal.includes(MARKER + nodeOnly[0]), "the refusal carries the exact resend");
   for (const cmd of browser) assert.equal(run(cmd, false).status, 0, `the main session may run: ${cmd}`);
+  for (const cmd of nodeOnly) assert.equal(run(cmd, false).status, 0, `the main session needs no marker: ${cmd}`);
 });
 
 // 2026-11-03 (plan §4.7): the test-bg supervisor-pid rule, shellparse.py's commit parser and the Bash-write

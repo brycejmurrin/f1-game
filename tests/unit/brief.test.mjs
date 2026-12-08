@@ -746,12 +746,12 @@ test("F8: routine launches carry send_message; a protected edit has only an atte
   for (const spec of Object.values(KIND_SPECS)) assert.equal(lineOf(launchOf(spec), "  extra_allowed_tools:"), '  extra_allowed_tools: ["mcp__claude-code-remote__send_message"]', spec.kind);
   const protectedSpec = { ...SPEC, owned: [".claude/hooks/x.py", "tools/ci/brief.mjs"] };
   const { brief, launch } = splitLaunch(renderBrief(protectedSpec));
-  assert.match(brief, /^ATTENDED ONLY: \.claude\/hooks\/x\.py\./m);
+  assert.equal(lineOf(brief, "ATTENDED ONLY:"), "ATTENDED ONLY: .claude/hooks/x.py. Hand this brief to Bryce's attended session. The required edit and config approvals still apply.");
   assert.equal(launch, "");
   const out = [];
   const run = (extra) => main(["render", "--spec", "s.json", ...extra], { read: () => JSON.stringify(protectedSpec), log: (l) => out.push(l) });
   assert.equal(run([]), 2);
-  assert.match(out.pop(), /attended-required/);
+  assert.equal(lineOf(out.pop(), "= brief "), "= brief attended-required — protected edits need an attended session; use --attended to prepare a handoff, or assign read-only research");
   assert.equal(run(["--attended"]), 0);
   assert.equal(splitLaunch(out.pop()).launch, "");
   assert.deepEqual(attendedPaths(["./.claude/hooks/x.py", "tools/ci/brief.mjs"]), [".claude/hooks/x.py"]);

@@ -157,7 +157,7 @@ window.ScreenArranger = (function () {
     }
     let previewing = false;
     const preview = button(actions, "Preview", () => setPreview(!previewing));
-    preview.setAttribute("aria-pressed", "false");
+    Dom.paintPressed(preview, false);
     function setPreview(active) {
       abortDrag();
       previewing = active;
@@ -165,7 +165,7 @@ window.ScreenArranger = (function () {
       setExpanded(false);
       picker.hidden = toggle.hidden = active;
       preview.textContent = active ? "End preview" : "Preview";
-      preview.setAttribute("aria-pressed", String(active));
+      Dom.paintPressed(preview, active);
       marked?.classList.toggle("arrange-selection", !active);
       heading.textContent = screen.label + " · " + side + (active ? " · Preview" : "");
     }

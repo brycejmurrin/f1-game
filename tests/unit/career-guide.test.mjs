@@ -1,0 +1,138 @@
+/* career-guide.test.mjs — the career guide (HOW CAREER WORKS / HOW MY TEAM
+ * WORKS) and its two modes-screen cards, pinned as DOM.
+ *
+ * #9277 m1 carved the guide copy out of js/career/career-ui.js into the
+ * data-only js/career/career-guide.js. The carve was a verbatim move, so this
+ * test was written FIRST against the un-carved career-ui.js and records a
+ * fingerprint of the guide DOM each flavour builds (title, every fold, every
+ * paragraph and row, ids and the open fold) plus both cards. A carve or a
+ * later move that changes one character fails it.
+ *
+ * A COPY EDIT is meant to change it: on a deliberate edit, read the printed
+ * serialisation, confirm it says what you meant, and paste the printed hash.
+ *
+ * Run: node --test tests/unit/career-guide.test.mjs
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import vm from "node:vm";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { read } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
+
+const src = (p) => read(p).replace(/^const\b/gm, "var");
+
+// The fingerprints of the un-carved guide (deploy tip e6554b99).
+const EXPECTED = {
+  driver: "0f2f2875844d68ee7fde2549a99a0b3bd7a34a3c88d8f171c141a5062d3ec6c6",
+  myteam: "719f85cd242dbb1e72e298d0aeb26eea4c96951d0d5f06e46f26515bc7db6c3b",
+  cards: "c69f28a5d4ad9cd28d6bfc751a56db2bc53cfdc1dae33b50a3565de0abb0d53e",
+};
+
+function careerStub() {
+  const C = {
+    SLOTS: 3, FLAVOURS: ["driver", "myteam"], OBJ_BONUS: 150, RESEARCH_MULT: 3,
+    FACILITY_MAX: 8, FACILITY_DISCOUNT_MAX: 0.4,
+    PRIZE: [900, 700, 560], START_MONEY: { driver: 1200, myteam: 2000 },
+    SPONSOR_KINDS: [{ pay: 400 }, { pay: 650 }, { pay: 900 }],
+    AMBITION: [{ key: "modest", name: "PLAY IT SAFE", delta: 3, rep: 3, mv: 6 },
+               { key: "expected", name: "WHAT THEY ASK", delta: 0, rep: 5, mv: 12 },
+               { key: "ambitious", name: "PROMISE MORE", delta: -3, rep: 8, mv: 20 }],
+    slots: (fl) => (fl ? [fl] : C.FLAVOURS).flatMap((f) => [0, 1, 2].map((i) => ({ used: false, flavour: f, i, live: false }))),
+    slot: () => ({ flavour: "driver", i: 0 }),
+    firstFree: () => 0,
+    active: () => false, data: () => null, load: () => null,
+    freeAgents: () => [{ name: "A", code: "AAA", num: 52, tier: 3, ask: 38 },
+                       { name: "B", code: "BBB", num: 73, tier: 4, ask: 18 }],
+    state: () => null, conflicted: () => false, seasonDone: () => false,
+    roundsTotal: () => 24, prizeFor: (p) => Math.round(1000 / p),
+  };
+  return C;
+}
+
+function loadScreen() {
+  const dom = makeDom({ tagFor: (id) => (/^(cr-back|cr-go|cr-garage|co-back|ch-back|cg-back)$/.test(id) ? "button" : "div") });
+  const G = {
+    $: (id) => dom.byId(id), els: { overlay: dom.byId("overlay") },
+    soundOn: false, flow: "gp", session: "race", season: null,
+    store: { get: (k, d) => d, set() {} },
+    cssCol: () => "#fff", openCareer() {}, openGarage() {}, openRaceSettings() {}, refreshCareerButton() {}, qualiClear() {},
+    armConfirm: (btn, txt, act) => { act(); return true; },
+  };
+  const sb = {
+    I18n: i18nStub(),
+    Math, console, Object, Array, Number, String, JSON, Map, Set, Date, parseFloat, parseInt, isFinite, Intl,
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    document: dom.document,
+    addEventListener() {}, removeEventListener() {},
+    setTimeout: () => 0, clearTimeout() {},
+    GameAudio: { uiTick() {}, uiSelect() {}, uiReject() {}, init() {} },
+    ScrollFade: { refresh() {} },
+    GameStore: { hexToRgb: () => [0.1, 0.2, 0.3], rgbToHex: () => "#112233", seasonDriverId: (t, i) => t + ":" + i },
+    Career: careerStub(),
+    Teams: { LIST: [], byId: () => null, POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], isReal: () => false },
+    DriverRatings: { get: () => ({ pace: 70 }), AXES: ["pace", "craft", "awareness", "defence", "consistency"] },
+    Parts: { CATALOG: [], getCost: () => 0 },
+    Tracks: { SEASON: [] },
+    SeasonCal: { hasProgress: () => false, rounds: () => 24, load: () => null },
+    Reliability: { REASONS: ["engine", "gearbox", "engine", "accident"], TIER_RISK: [0.02, 0.04, 0.06] },
+    PhysicsConsts: { DIFF: { EASY: 1, MEDIUM: 2, HARD: 3 } },
+  };
+  sb.window = sb;
+  sb.Screens = screensStub((id) => dom.document.getElementById(id));
+  vm.runInNewContext(DOM_SOURCE, sb, { filename: absSrc("js/ui/dom.js") });
+  // career-guide.js exists from #9277 m1 on; the pre-carve run had only career-ui.js.
+  if (fs.existsSync(absSrc("js/career/career-guide.js"))) {
+    vm.runInNewContext(src("js/career/career-guide.js"), sb, { filename: absSrc("js/career/career-guide.js") });
+  }
+  vm.runInNewContext(src("js/career/career-setup-ui.js"), sb, { filename: absSrc("js/career/career-setup-ui.js") });
+  vm.runInNewContext(src("js/career/career-ui.js"), sb, { filename: absSrc("js/career/career-ui.js") });
+  return { dom, ui: sb.CareerScreen.create(G) };
+}
+
+// Tag, id, class, name, open and own text of every node, depth-indented.
+function serialise(node, depth = 0, out = []) {
+  const own = node.children.length ? "" : node.textContent;
+  const attrs = [node.id && "#" + node.id, node.className && "." + String(node.className).trim().replace(/\s+/g, "."),
+    node.getAttribute && node.getAttribute("name") && "[name=" + node.getAttribute("name") + "]",
+    node.open === true && "[open]"].filter(Boolean).join("");
+  out.push("  ".repeat(depth) + String(node.tagName).toLowerCase() + attrs + (own ? " " + JSON.stringify(own) : ""));
+  for (const c of node.children) serialise(c, depth + 1, out);
+  return out;
+}
+
+const sha = (s) => createHash("sha256").update(s).digest("hex");
+
+function check(key, text) {
+  const got = sha(text);
+  if (got !== EXPECTED[key]) {
+    const file = `artifacts/career-guide-${key}.txt`;
+    try { fs.mkdirSync("artifacts", { recursive: true }); fs.writeFileSync(file, text); } catch {}
+    assert.fail(`career guide ${key} changed: ${got} (serialisation in ${file}). A carve must not change it; a copy edit pastes the new hash.`);
+  }
+}
+
+for (const flavour of ["driver", "myteam"]) {
+  test(`the ${flavour} guide builds the same DOM`, () => {
+    const { dom, ui } = loadScreen();
+    ui.openGuide(flavour);
+    const text = ["title " + dom.byId("cg-title").textContent, ...serialise(dom.byId("cg-body"))].join("\n");
+    assert.ok(dom.byId("cg-body").children.length >= 10, "the guide has its folds");
+    check(flavour, text);
+  });
+}
+
+test("both modes-screen guide cards keep their copy and ids", () => {
+  const { dom, ui } = loadScreen();
+  ui.openSlots();
+  const cards = ["cr-guide-driver", "cr-guide-myteam"].map((id) => serialise(dom.byId(id)).join("\n")).join("\n");
+  const cta = (id) => dom.byId(id).querySelector(".cr-record-cta").textContent;
+  assert.equal(cta("cr-guide-driver"), "HOW CAREER WORKS");
+  assert.equal(cta("cr-guide-myteam"), "HOW MY TEAM WORKS");
+  check("cards", cards);
+});

@@ -498,7 +498,7 @@ function nativeHookRepo(t) {
     fs.mkdirSync(path.join(repo.dir, dir), { recursive: true });
   }
   for (const rel of [".githooks/pre-commit", "tools/ci/guards-verdict.mjs", "tools/ci/verification-receipt.mjs", "tools/lib/cli-args.mjs",
-    "tools/lib/generated-paths.mjs", "tools/lib/git-run.mjs", "tools/lib/work-tree-id.mjs"]) {
+    "tools/lib/generated-paths.mjs", "tools/lib/git-run.mjs", "tools/lib/repo.mjs", "tools/lib/work-tree-id.mjs"]) {
     fs.copyFileSync(path.join(ROOT, rel), path.join(repo.dir, rel));
   }
   fs.chmodSync(path.join(repo.dir, ".githooks/pre-commit"), 0o755);

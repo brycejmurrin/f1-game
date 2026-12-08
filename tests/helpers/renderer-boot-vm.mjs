@@ -10,19 +10,10 @@ import vm from "node:vm";
 import { seedLog } from "./seed-log.mjs";
 import { absSrc } from "./abs-src.mjs";
 import { ROOT } from "./root.mjs";
+import { makeStorage } from "./storage-faults.mjs";
 
 const BOOT_SRC = fs.readFileSync(path.join(ROOT, "js/render/renderer-boot.js"), "utf8")
   .replace(/^const\b/gm, "var");
-
-function makeStorage(seed) {
-  const m = new Map(Object.entries(seed || {}));
-  return {
-    getItem: (k) => (m.has(k) ? m.get(k) : null),
-    setItem: (k, v) => { m.set(k, String(v)); },
-    removeItem: (k) => { m.delete(k); },
-    _map: m,
-  };
-}
 
 /** Boot RendererBoot.create(deps) against mocked storage / roster. */
 export function bootRendererBoot(opts = {}) {

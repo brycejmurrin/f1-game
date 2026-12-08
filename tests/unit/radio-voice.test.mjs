@@ -62,6 +62,7 @@ function load({ api = true, voices = [], stored = {} } = {}) {
   ctx.GameAudio = { setRadioDuck() {} };
   withM4(ctx);
   vm.runInContext(read("js/audio/radio-fx.js"), ctx, { filename: absSrc("js/audio/radio-fx.js") });
+  vm.runInContext(read("js/audio/radio-squelch.js"), ctx, { filename: absSrc("js/audio/radio-squelch.js") });
   vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
   const RV = vm.runInContext("RadioVoice", ctx);
   const G = { soundOn: true, state: "race", store: { get: (k, d) => (saved.has(k) ? saved.get(k) : k === "volRadio" ? 0.8 : d), set: (k, v) => saved.set(k, v) } };
@@ -997,6 +998,7 @@ test('in-race commentary uses the announcer voice ladder while excluding network
   const q = load({ voices: [
     {name:'Alex',lang:'en-US',localService:true}, {name:'Daniel',lang:'en-GB',localService:true},
     {name:'Online Daniel',lang:'en-GB',localService:false}], stored: {voiceTune:{announcer:{name:'Online Daniel'}}} });
+  vm.runInContext(read('js/audio/announcer-script.js'), q.ctx, { filename: absSrc("js/audio/announcer-script.js") });
   vm.runInContext(read('js/audio/announcer.js'), q.ctx, { filename: absSrc("js/audio/announcer.js") });
   q.G.announcer = { enabled: () => true };
   const v = q.RV.create(q.G); v.say('Final lap',4,'comm'); await flush();
@@ -1282,7 +1284,7 @@ test("race mix audition stops only the preview generation it started", () => {
 // hide-time suspend). Every other squelch test injects window.RadioSquelchCtx
 // and so never took that path; these load the REAL engine.js beside it.
 const ENGINE_FILES = ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js",
-  "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/engine.js"];
+  "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine.js"];
 async function loadWithEngine({ mobile = false } = {}) {
   const { createRequire } = await import("node:module");
   const fakeAudio = createRequire(import.meta.url)("./fake-audio-vm.cjs");
@@ -1301,6 +1303,7 @@ async function loadWithEngine({ mobile = false } = {}) {
   const ctx = vm.createContext(sb);
   seedLog(ctx);
   vm.runInContext(ENGINE_FILES.map(read).join("\n").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/audio/engine.js") });
+  vm.runInContext(read("js/audio/radio-squelch.js"), ctx, { filename: absSrc("js/audio/radio-squelch.js") });
   vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
   const GameAudio = vm.runInContext("GameAudio", ctx);
   const RV = vm.runInContext("RadioVoice", ctx);

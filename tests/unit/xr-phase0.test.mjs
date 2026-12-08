@@ -9,6 +9,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { waitXrFrames, installIwerFixture } from "../helpers/iwer-install.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
@@ -873,7 +874,7 @@ test('in-frame recenter with a null pose stays pending and applies on the next v
 
 function storages(ss) {
   return {
-    sessionStorage: { getItem: (k) => (ss.has(k) ? ss.get(k) : null), setItem: (k, v) => ss.set(k, String(v)), removeItem: (k) => ss.delete(k) },
+    sessionStorage: makeStorage(ss),
     localStorage: { getItem: (k) => (k === 'apex26.xrBackend' ? 'webgpu' : null), setItem() {}, removeItem() {} },
   };
 }
@@ -1024,7 +1025,7 @@ async function mountWith({ xr, ls = {} }) {
     Log: { warn() {}, info() {} },
     window: {},
     document: { body: {} },
-    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    localStorage: makeStorage(store),
     navigator: xr === undefined ? {} : { xr },
     ApexRoster: { LAZY_XR: ["js/xr/xr-plan.js"], LAZY_XR_EDGES: [] },
     ScriptLoader: { create: () => ({ load: async (files) => { loads.push(files.slice()); return true; }, }) },

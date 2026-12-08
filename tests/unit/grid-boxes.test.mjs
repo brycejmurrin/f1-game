@@ -24,6 +24,7 @@ import path from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
 import vm from "node:vm";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
@@ -350,3 +351,68 @@ test("circuit headers carry no 'curated FIA-aligned' wording (#7920)", () => {
   const hits = readdirSync(dir).filter((f) => f.endsWith(".js") && /curated FIA-aligned/.test(readFileSync(path.join(dir, f), "utf8")));
   assert.deepEqual(hits, []);
 });
+
+// ---- characterization pin: grid + pit paint (#7151 row, #6484 row 5) -------
+//
+// The grid boxes, the pit-lane ribbon, the pit marks, the hatch and the painted
+// pit boxes move out of js/track/core/mesh.js with NO behaviour change. These
+// hashes are the exact float64 bits every builder appends to a fresh buffer, plus
+// gridSlot(0..21), on monza (a bay circuit: boxes in the working lane) and jeddah
+// (bay-less: boxes painted across the fast lane). They are recorded, not reasoned
+// about: a deliberate geometry change re-records them and says so.
+// Every number of a buffer, as its exact float64 bits; keys in a fixed order.
+function paintDigest(value) {
+  const h = createHash("sha256");
+  const walk = (v) => {
+    if (v == null) { h.update("~"); return; }
+    if (typeof v === "number") { const b = new Float64Array([v]); h.update(new Uint8Array(b.buffer)); return; }
+    if (typeof v === "string" || typeof v === "boolean") { h.update(JSON.stringify(v)); return; }
+    if (Array.isArray(v) || ArrayBuffer.isView(v)) { h.update("[" + v.length); for (const x of v) walk(x); h.update("]"); return; }
+    if (typeof v === "object") { for (const k of Object.keys(v).sort()) { h.update(k + ":"); walk(v[k]); } return; }
+    h.update(typeof v);
+  };
+  walk(value);
+  return h.digest("hex").slice(0, 16);
+}
+
+const freshPaint = () => ({ pos: [], nrm: [], col: [], idx: [], mat: [], uv: [] });
+
+function measurePaint(id) {
+  const { Tracks, TrackMesh } = ctxOnce();
+  const def = Tracks.LIST.find((d) => d.id === id);
+  assert.ok(def, `circuit "${id}" not found`);
+  const track = Tracks.build(def);
+  const run = (fn) => paintDigest(fn(freshPaint()));
+  const slots = [];
+  for (let i = 0; i < TrackMesh.GRID_SLOTS; i++) { const s = TrackMesh.gridSlot(track, i); slots.push(s.s, s.x); }
+  return {
+    gridSlots: TrackMesh.GRID_SLOTS,
+    gridSlot: paintDigest(slots),
+    gridBoxes: run((o) => TrackMesh.buildGridBoxes(track, o)),
+    gridBoxes24: run((o) => TrackMesh.buildGridBoxes(track, o, 24)),
+    pitLane: run((o) => TrackMesh.buildPitLane(track, o)),
+    pitMarks: run((o) => TrackMesh.buildPitMarks(track, o)),
+    pitHatch: paintDigest(TrackMesh.pitHatch(track)),
+    pitHatchMesh: run((o) => TrackMesh.buildPitHatch(track, o)),
+    pitBoxes: run((o) => TrackMesh.buildPitBoxes(track, o)),
+    painted: paintDigest(track.pit && track.pit.row ? track.pit.row.painted : null),
+  };
+}
+
+// Recorded on the pre-carve tree (mesh.js owns every builder).
+const PAINT_PINNED = {
+  monza: { gridSlots: 22, gridSlot: "4cfd87ddc29068c6", gridBoxes: "1a8968e658146723", gridBoxes24: "66620107bfe789f6",
+    pitLane: "8952200a08ccceeb", pitMarks: "8a24b39de1498bf2", pitHatch: "a430f4dd8fa16c31", pitHatchMesh: "002c5e4930b7c1e1",
+    pitBoxes: "0a2ca76fbec5b26c", painted: "700e3c9071936f20" },
+  jeddah: { gridSlots: 22, gridSlot: "f5a33cefc0fbae76", gridBoxes: "d39ba989ba127cf6", gridBoxes24: "a9e97075bc9e9978",
+    pitLane: "0cb7486bda99fce5", pitMarks: "b58dd1199995990b", pitHatch: "7308a74babb3380d", pitHatchMesh: "91c3489a10a1a2bd",
+    pitBoxes: "b606252171fc919b", painted: "1dfae9ceb60397ef" },
+};
+
+for (const id of Object.keys(PAINT_PINNED)) {
+  test(`${id}: grid + pit paint buffers are bit-identical to the recorded hashes`, () => {
+    const got = measurePaint(id);
+    if (process.env.PIT_MESH_PIN_PRINT) console.log(id, JSON.stringify(got));
+    assert.deepEqual(got, PAINT_PINNED[id]);
+  });
+}

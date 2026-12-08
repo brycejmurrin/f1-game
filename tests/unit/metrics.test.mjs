@@ -17,6 +17,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 const SRC = readFileSync(join(ROOT, "js/perf/metrics-overlay.js"), "utf8");
 // The painter + snapshot() are LAZY_PERF (#4978 row 3); a harness that wants them loads both.
 const PANEL = readFileSync(join(ROOT, "js/perf/metrics-panel.js"), "utf8");
@@ -26,11 +27,7 @@ function load(opts) {
   const search = opts.search || "";
   const sandbox = {
     Math, JSON, Object, Array, String, Number, Map, isNaN, isFinite, console,
-    localStorage: {
-      getItem: (k) => (disk.has(k) ? disk.get(k) : null),
-      setItem: (k, v) => { disk.set(k, String(v)); },
-      removeItem: (k) => { disk.delete(k); },
-    },
+    localStorage: makeStorage(disk),
     location: { search },
     document: opts.document ? Object.assign({
       readyState: "loading",

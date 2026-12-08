@@ -27,9 +27,9 @@ import { proxyFetch } from "../lib/proxy-fetch.mjs";
 import { API_ROOT, REPO, githubHeaders, retryingFetch } from "./lib/github-fetch.mjs";
 import { tipState } from "./lib/deploy-tip.mjs";
 import { TRAIN_PREFIX, trainManifest, trainResult } from "./merge-train.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
-export { REPO };
-export const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
+export { REPO, DEPLOY_BRANCH };
 export const METRICS_BRANCH = "metrics";
 const API = API_ROOT;
 
@@ -910,9 +910,27 @@ async function listRuns(token, workflow, { limit, branch }) {
   return runs;
 }
 
-/** Attach slim jobs to each run, paging JOBS_PAGE at a time (#2233). */
+/** How many runs' jobs are read at once (#9371: the serial read made the nightly's Reduce step 425 s). Kept low:
+ *  GitHub's secondary rate limit refuses bursts of concurrent requests from one token. */
+export const FETCH_CONCURRENCY = 6;
+
+/** `fn` over `items`, at most `limit` at a time; results in input order. */
+export async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  return out;
+}
+
+/** Attach slim jobs to each run, paging JOBS_PAGE at a time (#2233); FETCH_CONCURRENCY runs at once (#9371). */
 export async function attachJobs(token, runs) {
-  for (const run of runs) {
+  await mapLimit(runs, FETCH_CONCURRENCY, async (run) => {
     const jobs = [];
     for (let page = 1; page <= MAX_JOB_PAGES; page++) {
       const data = await ghJson(
@@ -925,8 +943,127 @@ export async function attachJobs(token, runs) {
       if (data.total_count != null && jobs.length >= data.total_count) break;
     }
     run.jobs = jobs;
-  }
+  });
   return runs;
+}
+
+// ---- run cache (#9371) ------------------------------------------------------------------------------------
+//
+// A completed run's jobs do not change until it is re-run, and a re-run moves its `updated_at`. The nightly used to
+// re-read the jobs of every run in its window (60 ci.yml runs, ~80 more for runner minutes, ~200 land.yml runs);
+// now the JSON it publishes carries `run_cache`, and the next night reads only the runs that entry does not hold at
+// the same `updated_at`. The cache keeps exactly what the reducers read, so a reuse reduces to the same output as a
+// full re-read: per ci.yml job its name, conclusion and whole-second run time (`secs` rounds to the second) and per
+// step its name and whole-second run time (steps with no time are dropped: the reducer skips them), names interned;
+// the run's exact `run_min` (runMinutes sums milliseconds); land.yml slim jobs verbatim. It holds only the runs of
+// the window it was written for, so it does not grow.
+
+export const RUN_CACHE_VERSION = 1;
+const EPOCH_ISO = new Date(0).toISOString();
+const atSec = (s) => new Date(s * 1000).toISOString();
+
+/** Slim ci.yml jobs → `[name, conclusion, sec|null, [stepName, sec, …]]` rows over the shared `intern` table. */
+function packJobs(jobs, intern) {
+  return jobs.map((j) => {
+    const steps = [];
+    for (const s of j.steps || []) {
+      const sd = secs(s.started_at, s.completed_at);
+      if (sd == null || !s.name) continue;
+      steps.push(intern(s.name), sd);
+    }
+    return [intern(j.name || "(unnamed)"), j.conclusion ?? null, secs(j.started_at, j.completed_at), steps];
+  });
+}
+
+/** The inverse of packJobs, with times on the epoch: every `secs()` the reducer takes reads back the same. */
+function unpackJobs(rows, names) {
+  return rows.map(([n, conclusion, sec, steps]) => {
+    const out = [];
+    for (let i = 0; i + 1 < steps.length; i += 2) {
+      out.push({ name: names[steps[i]], started_at: EPOCH_ISO, completed_at: atSec(steps[i + 1]) });
+    }
+    return {
+      name: names[n], conclusion,
+      started_at: sec == null ? null : EPOCH_ISO,
+      completed_at: sec == null ? null : atSec(sec),
+      steps: out,
+    };
+  });
+}
+
+/** Open the cache a previous dashboard JSON carries (null or another version: an empty cache, a full read). */
+export function openRunCache(prior) {
+  const rc = prior?.run_cache;
+  const prev = { ci: new Map(), land: new Map() };
+  if (rc?.v === RUN_CACHE_VERSION && Array.isArray(rc.names)) {
+    for (const [id, e] of Object.entries(rc.ci || {})) {
+      prev.ci.set(String(id), { ...e, ...(Array.isArray(e.jobs) ? { jobs: unpackJobs(e.jobs, rc.names) } : {}) });
+    }
+    for (const [id, e] of Object.entries(rc.land || {})) prev.land.set(String(id), e);
+  }
+  return { prev, next: { ci: new Map(), land: new Map() } };
+}
+
+/** The entry `prev` holds for this run at its current `updated_at`, else null. */
+function cached(map, run) {
+  const e = map.get(String(run.id));
+  return e && e.u === run.updated_at ? e : null;
+}
+
+/** The `run_cache` a dashboard JSON carries: this window's runs only, ids ascending, one names table. */
+export function packRunCache(cache) {
+  const names = [], index = new Map();
+  const intern = (s) => {
+    if (!index.has(s)) { index.set(s, names.length); names.push(s); }
+    return index.get(s);
+  };
+  const byId = (m) => [...m.entries()].sort((a, b) => Number(a[0]) - Number(b[0]));
+  const ci = {}, land = {};
+  for (const [id, e] of byId(cache.next.ci)) {
+    ci[id] = { u: e.u, run_min: e.run_min ?? null, ...(e.jobs ? { jobs: packJobs(e.jobs, intern) } : {}) };
+  }
+  for (const [id, e] of byId(cache.next.land)) land[id] = { u: e.u, jobs: e.jobs };
+  return { v: RUN_CACHE_VERSION, names, ci, land };
+}
+
+/** ci.yml runs' slim jobs (with steps) and `run_min`: from the cache when it holds the run, else read. */
+async function ciJobsCached(token, runs, cache) {
+  const miss = [];
+  for (const run of runs) {
+    const hit = cache.next.ci.get(String(run.id))?.jobs ? cache.next.ci.get(String(run.id)) : cached(cache.prev.ci, run);
+    if (hit?.jobs) {
+      run.jobs = hit.jobs;
+      cache.next.ci.set(String(run.id), { u: run.updated_at, jobs: hit.jobs, run_min: hit.run_min ?? null });
+    } else miss.push(run);
+  }
+  await attachJobs(token, miss);
+  for (const run of miss) {
+    cache.next.ci.set(String(run.id), { u: run.updated_at, jobs: run.jobs, run_min: runMinutes({ jobs: run.jobs }) });
+  }
+}
+
+/** Serialize a dashboard: the readable rows pretty-printed as before, each `run_cache` entry on one line. */
+export function serializeDashboard(dash) {
+  const { run_cache: rc, ...rest } = dash;
+  const text = JSON.stringify(rest, null, 2);
+  if (!rc) return text + "\n";
+  const block = (obj) => "{" + Object.entries(obj).map(([k, v]) => `\n      ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(",") + "\n    }";
+  const rows = [`"v": ${rc.v}`, `"names": ${JSON.stringify(rc.names)}`, `"ci": ${block(rc.ci)}`, `"land": ${block(rc.land)}`];
+  return `${text.slice(0, -2)},\n  "run_cache": {\n    ${rows.join(",\n    ")}\n  }\n}\n`;
+}
+
+/** The dashboard JSON the last nightly published on `metrics` (raw contents; >1 MB is fine). null when absent. */
+export async function readPriorDashboard(token) {
+  const headers = { ...githubHeaders(token, { userAgent: "apex-process-dashboard" }), Accept: "application/vnd.github.raw+json" };
+  const url = `${API}/contents/process-dashboard.json?ref=${METRICS_BRANCH}`;
+  const res = await retryingFetch(url, { headers }, {
+    fetch: _fetch, delay: _delay, delaysMs: [400, 800, 1600],
+    retryStatus: (code) => TRANSIENT_HTTP.has(code),
+    retryError: (err) => /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket/i.test(String(err?.message || err)),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`${res.status} ${url}`);
+  return JSON.parse(await res.text());
 }
 
 /** Merge-path window (hours) and how many of the newest land.yml runs that ran get their jobs read (#7517 phase 0).
@@ -960,7 +1097,7 @@ async function lastLandAt(token, number) {
 }
 
 /** Read the merge-path input for the last `hours`. Network; the reducer is reduceMergePath. */
-export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobRuns = LAND_JOB_RUNS, runnerJobRuns = RUNNER_JOB_RUNS, now = Date.now() } = {}) {
+export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobRuns = LAND_JOB_RUNS, runnerJobRuns = RUNNER_JOB_RUNS, now = Date.now(), cache = openRunCache(null) } = {}) {
   const fromMs = now - hours * 3_600_000;
   const window = { from: new Date(fromMs).toISOString(), to: new Date(now).toISOString() };
   const prs = [];
@@ -985,7 +1122,9 @@ export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobR
     }
     if (!Array.isArray(batch) || batch.length < 100 || ms(batch[batch.length - 1]?.updated_at) < fromMs) break;
   }
-  for (const p of prs) if (p.merged_at && !isTrainRef(p.head_ref)) p.land_at = await lastLandAt(token, p.number);
+  await mapLimit(prs.filter((p) => p.merged_at && !isTrainRef(p.head_ref)), FETCH_CONCURRENCY, async (p) => {
+    p.land_at = await lastLandAt(token, p.number);
+  });
 
   const created = `>=${new Date(fromMs).toISOString().slice(0, 19)}Z`;
   const landRuns = (await pagedRuns(token, "land.yml", { created }, 60)).map((r) => ({
@@ -993,10 +1132,15 @@ export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobR
   }));
   const reading = landRuns.filter((r) => r.conclusion && r.conclusion !== "skipped")
     .sort((a, b) => ms(b.created_at) - ms(a.created_at)).slice(0, landJobRuns);
-  for (const run of reading) {
-    const data = await ghJson(`${API}/actions/runs/${run.id}/jobs?filter=latest&per_page=${JOBS_PAGE}`, token);
-    run.jobs = (data.jobs || []).map((j) => ({ name: j.name, created_at: j.created_at, started_at: j.started_at, completed_at: j.completed_at, conclusion: j.conclusion }));
-  }
+  await mapLimit(reading, FETCH_CONCURRENCY, async (run) => {
+    const hit = cached(cache.prev.land, run);
+    if (hit) run.jobs = hit.jobs;
+    else {
+      const data = await ghJson(`${API}/actions/runs/${run.id}/jobs?filter=latest&per_page=${JOBS_PAGE}`, token);
+      run.jobs = (data.jobs || []).map((j) => ({ name: j.name, created_at: j.created_at, started_at: j.started_at, completed_at: j.completed_at, conclusion: j.conclusion }));
+    }
+    cache.next.land.set(String(run.id), { u: run.updated_at, jobs: run.jobs });
+  });
 
   // A day before the window, so the state at its start is known.
   const pagesFrom = `>=${new Date(fromMs - 86_400_000).toISOString().slice(0, 19)}Z`;
@@ -1005,15 +1149,15 @@ export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobR
   }));
   // Every pages.yml run in the window is read once: its jobs give its runner minutes (#7739 R1); a failed run keeps
   // its steps for tipState. Runs from the day before stay jobless unless they failed.
-  for (const run of pagesRuns) {
+  await mapLimit(pagesRuns, FETCH_CONCURRENCY, async (run) => {
     const failed = ["failure", "timed_out", "startup_failure"].includes(run.conclusion);
     const inWindow = ms(run.created_at) >= fromMs;
-    if (!failed && !inWindow) continue;
+    if (!failed && !inWindow) return;
     const data = await ghJson(`${API}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`, token);
     const jobs = data.jobs || [];
     if (inWindow) run.run_min = runMinutes({ jobs }) ?? 0;
     if (failed) run.jobs = jobs.map((j) => ({ name: j.name, conclusion: j.conclusion, steps: (j.steps || []).map((s) => ({ name: s.name, conclusion: s.conclusion })) }));
-  }
+  });
   for (const run of reading) run.run_min = runMinutes(run);
 
   // ci.yml runs (#7739 R1): a day before the window too, so a car's last green before boarding is known. Only the
@@ -1026,25 +1170,41 @@ export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobR
     }));
     const read = ciRuns.filter((r) => r.conclusion && ms(r.created_at) >= fromMs)
       .sort((a, b) => ms(b.created_at) - ms(a.created_at)).slice(0, runnerJobRuns);
-    await attachJobs(token, read);
-    for (const run of read) { run.run_min = runMinutes(run); delete run.jobs; }
+    // A run the dashboard rows read tonight, or the cache holds at this updated_at, is not read again (#9371).
+    const miss = [];
+    for (const run of read) {
+      const hit = cache.next.ci.get(String(run.id)) || cached(cache.prev.ci, run);
+      if (hit && "run_min" in hit) {
+        run.run_min = hit.run_min;
+        if (!cache.next.ci.has(String(run.id))) cache.next.ci.set(String(run.id), { u: run.updated_at, run_min: hit.run_min });
+      } else miss.push(run);
+    }
+    await attachJobs(token, miss);
+    for (const run of miss) {
+      run.run_min = runMinutes(run);
+      delete run.jobs;
+      cache.next.ci.set(String(run.id), { u: run.updated_at, run_min: run.run_min });
+    }
   } catch (e) {
     runnerError = `ci.yml runs not read: ${String(e?.message || e).slice(0, 200)}`;
   }
   return { window, prs, landRuns, pagesRuns, ciRuns, ...(runnerError ? { runnerError } : {}) };
 }
 
-export async function fetchDashboard({ runs = 60, token, generated, mergePath = true } = {}) {
+/** `prior`: the last published dashboard JSON; its `run_cache` spares the runs it holds (#9371). The result carries
+ *  this window's `run_cache` for the next night. */
+export async function fetchDashboard({ runs = 60, token, generated, mergePath = true, prior = null, now } = {}) {
+  const cache = openRunCache(prior);
   const ciRuns = await listRuns(token, "ci.yml", { limit: runs });
-  await attachJobs(token, ciRuns);
+  await ciJobsCached(token, ciRuns, cache);
   const pagesRuns = await listRuns(token, "pages.yml", { limit: runs, branch: DEPLOY_BRANCH });
   // The merge path is a second read; its failure (a 403 on a missing scope, the hourly limit) leaves the
   // CI rows standing and names itself in merge_path.error.
   let mp;
   if (mergePath) {
-    try { mp = await fetchMergePath(token); } catch (e) { mp = { error: `merge path not read: ${String(e?.message || e).slice(0, 200)}` }; }
+    try { mp = await fetchMergePath(token, { cache, ...(now != null ? { now } : {}) }); } catch (e) { mp = { error: `merge path not read: ${String(e?.message || e).slice(0, 200)}` }; }
   }
-  return reduceDashboard({ ciRuns, pagesRuns, generated, mergePath: mp });
+  return { ...reduceDashboard({ ciRuns, pagesRuns, generated, mergePath: mp }), run_cache: packRunCache(cache) };
 }
 
 function arg(name, argv) {
@@ -1054,7 +1214,7 @@ function arg(name, argv) {
 
 async function main(argv) {
   if (argv.includes("--help")) {
-    console.log("process-dashboard.mjs --runs 60 --out <json> --md <md> | --fixture <json> --json | --check <json>");
+    console.log("process-dashboard.mjs --runs 60 [--prior <json> | --no-prior] --out <json> --md <md> | --fixture <json> --json | --check <json>");
     return;
   }
   if (argv.includes("--check")) {
@@ -1076,9 +1236,20 @@ async function main(argv) {
       process.exit(2);
     }
     const runs = Number(arg("--runs", argv) || 60);
-    dash = await fetchDashboard({ runs, token, mergePath: !argv.includes("--no-merge-path") });
+    // The last nightly's JSON (#9371): --prior <file>, else the metrics branch; --no-prior reads every run.
+    let prior = null;
+    if (!argv.includes("--no-prior")) {
+      try {
+        prior = argv.includes("--prior") ? JSON.parse(fs.readFileSync(arg("--prior", argv), "utf8")) : await readPriorDashboard(token);
+      } catch (e) {
+        console.error(`process-dashboard: no prior run cache (${String(e?.message || e).slice(0, 200)}); reading every run`);
+      }
+    }
+    dash = await fetchDashboard({ runs, token, mergePath: !argv.includes("--no-merge-path"), prior });
+    const kept = dash.run_cache ? Object.keys(dash.run_cache.ci).length : 0;
+    console.error(`process-dashboard: run cache ${prior?.run_cache ? "reused" : "empty"}; ${kept} ci.yml runs cached for the next night`);
   }
-  const text = JSON.stringify(dash, null, 2) + "\n";
+  const text = serializeDashboard(dash);
   const out = arg("--out", argv);
   if (out) fs.writeFileSync(out, text);
   if (argv.includes("--json") || !out) process.stdout.write(text);

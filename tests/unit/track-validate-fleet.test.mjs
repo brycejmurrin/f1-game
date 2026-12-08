@@ -238,7 +238,7 @@ test("check: every point stacked on one spot is a RED build error in < 1 s, bank
   // The engine's own door, and the banking profile defends itself too.
   const def = V.previewDef(design({ pts, bankZones: [{ frac: 0.5, angleDeg: 10, widthM: 100 }] }));
   assert.throws(() => Tracks.buildCenterline(def, { line: false }), /degenerate loop/);
-  const { r: prof, ms: pms } = cpuMs(() => ctx.TrackMesh.bankingProfile({ def, n: 200, total: 0 }));
+  const { r: prof, ms: pms } = cpuMs(() => ctx.TrackSurface.bankingProfile({ def, n: 200, total: 0 }));
   assert.equal(prof, null, "ds = 0: no profile");
   assert.ok(pms < 1000, `bankingProfile took ${pms} CPU ms`);
 });

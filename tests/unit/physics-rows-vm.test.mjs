@@ -78,9 +78,9 @@ test("a lap counted under a takeover resets the player's sector clock and keeps 
   let footS = 4990;   // where trackFrom pins the Rapier body: before the line, then past it
   const G = { cars, player: cars[0], track: { total: 5000 }, PACE: 1, pace: { k: Math.max(1, 0.05) }, vTop: () => 72, lapsTarget: 10, raceT: 100,
               sectorIdx: 2, sectorStartT: 55,   // the player was in S3, split clock running
-              trackFrom: () => ({ s: footS, x: 0 }), worldFromTrack: () => ({ x: 0, z: 0 }),
+              worldFromTrack: () => ({ x: 0, z: 0 }),
               rescuePlayer: () => {}, smp: {} };
-  const sim = IncidentSim.create(G);
+  const sim = IncidentSim.create(G, null, { trackFrom: () => ({ s: footS, x: 0 }) });
   sim.setFlags({ r2Airborne: true, r3Contact: false, c1Pileup: false });
   sim.notifyCar(cars[0], cars[1], 30);
   sim.preStep(1 / 60);

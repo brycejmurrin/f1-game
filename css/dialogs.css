@@ -208,29 +208,31 @@ body:has(> #howtoplay:not([hidden])) #pmsettings {
    with a lower floor in own units — 36×1.5 zoom still paints ≥54px, well
    above the 24px WCAG floor. Type size untouched; HUD hide in css/hud.css
    clears the bottom telemetry behind the scrim. */
-#pausemenu .sheet[data-density="compact"] .stack {
-  gap: 4px;
-}
-#pausemenu .sheet[data-density="compact"] .stack button {
-  /* max() with the WCAG floor: the flat 36px was derived for scales >=100%
-     ("36 x 1.5 zoom still paints >=54px") and never considered <100% — the
-     pause sheet is compact by its own units at 40% too, where 36 local
-     painted RESUME at 14-18px (2026-08-21 sweep, pause @40, every
-     viewport). --tap-min only wins below 100%, so the 150% rationale above
-     is untouched. */
-  min-height: max(36px, var(--tap-min));
-  padding-block: 6px;
-}
-/* Compact density keeps its 36px tighten at ≥100% (pause-hud-layout pin);
-   below 100% the 44/s arm lifts so 36 local cannot paint ~27. */
-#pausemenu .sheet[data-density="compact"] .stack button:not(.as-tbtn) {
-  min-height: max(36px, var(--tap-min), calc(44px / var(--ui-scale)));
-}
-#pausemenu .sheet[data-density="compact"] #pm-quit {
-  margin-top: 4px;
-}
-#pausemenu .sheet[data-density="compact"] .build-tag {
-  margin: 2px 0 0;
+#pausemenu .sheet[data-density="compact"] {
+  & .stack {
+    gap: 4px;
+  }
+  & .stack button {
+    /* max() with the WCAG floor: the flat 36px was derived for scales >=100%
+       ("36 x 1.5 zoom still paints >=54px") and never considered <100% — the
+       pause sheet is compact by its own units at 40% too, where 36 local
+       painted RESUME at 14-18px (2026-08-21 sweep, pause @40, every
+       viewport). --tap-min only wins below 100%, so the 150% rationale above
+       is untouched. */
+    min-height: max(36px, var(--tap-min));
+    padding-block: 6px;
+  }
+  /* Compact density keeps its 36px tighten at ≥100% (pause-hud-layout pin);
+     below 100% the 44/s arm lifts so 36 local cannot paint ~27. */
+  & .stack button:not(.as-tbtn) {
+    min-height: max(36px, var(--tap-min), calc(44px / var(--ui-scale)));
+  }
+  & #pm-quit {
+    margin-top: 4px;
+  }
+  & .build-tag {
+    margin: 2px 0 0;
+  }
 }
 /* #3274: at UI SIZE 75% bare --tap is LOCAL px inside zoom:var(--ui-scale),
    so a 44/52 local door paints 33/39 — layout-audit tapSoft 10 (phone) /
@@ -257,20 +259,22 @@ body:has(> #howtoplay:not([hidden])) #pmsettings {
    css/overlays.css) rather than the raw `(orientation: landscape) and
    (max-height: 500px)`: that band was zoom-blind (UI contract 2026-11-06 §7
    gap 24, handed to #5153 PR D). */
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu .sheet-body.stack > button:not(.as-tbtn) {
-  min-height: max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale)));
-  padding-block: 3px;
-}
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu #pm-resume { min-height: max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale))); }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pm-race-context { padding-block: 1px; }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pm-race-context :is(span, small) { display: none; }
-/* The RACE TOOLS tray's compact gap/floors live in css/experience.css, after
-   the tray's own (overlays-layer) base rules: written here they lost to them. */
-/* #pm-now-card is NOT hidden here (#5543): the phone card gives it one line, css/overlays.css. */
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pm-build { display: none; }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu .sheet-body {
-  overflow-y: auto;
-  overscroll-behavior: contain;
+body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
+  & #pausemenu .sheet-body.stack > button:not(.as-tbtn) {
+    min-height: max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale)));
+    padding-block: 3px;
+  }
+  & #pausemenu #pm-resume { min-height: max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale))); }
+  & #pm-race-context { padding-block: 1px; }
+  & #pm-race-context :is(span, small) { display: none; }
+  /* The RACE TOOLS tray's compact gap/floors live in css/experience.css, after
+     the tray's own (overlays-layer) base rules: written here they lost to them. */
+  /* #pm-now-card is NOT hidden here (#5543): the phone card gives it one line, css/overlays.css. */
+  & #pm-build { display: none; }
+  & #pausemenu .sheet-body {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 /* Short phone landscape (≤400px tall — 844×390 / 852×344): the sheet was
    nearly full-bleed and the RACE TOOLS tray's 3-col last row left a hole
@@ -404,11 +408,13 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausem
    drops its rule-above too, because in a cell the hairline floats over a gap
    that belongs to the doors beside it. The quit margin selector repeats
    .sheet + an id so it outranks the compact-DENSITY quit rule above. */
-:root[data-pause-layout="compact"] #pausemenu .sheet-body.stack { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-:root[data-pause-layout="compact"] #pausemenu .sheet-body.stack > button { min-height: var(--chip-h); }
-:root[data-pause-layout="compact"] :is(#pm-quit, #pm-standings, #pm-howto) { grid-column: auto; }
-:root[data-pause-layout="compact"] #pausemenu .sheet #pm-quit { margin-top: 0; }
-:root[data-pause-layout="compact"] #pm-quit::before { content: none; }
+:root[data-pause-layout="compact"] {
+  & #pausemenu .sheet-body.stack { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  & #pausemenu .sheet-body.stack > button { min-height: var(--chip-h); }
+  & :is(#pm-quit, #pm-standings, #pm-howto) { grid-column: auto; }
+  & #pausemenu .sheet #pm-quit { margin-top: 0; }
+  & #pm-quit::before { content: none; }
+}
 /* WIDE lays the doors along the bottom edge in one wrapping row — the race
    keeps the whole top of the screen. Flex, not more grid columns: the door
    count changes (STANDINGS is hidden outside a season) and every visible door

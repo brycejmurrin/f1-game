@@ -2,6 +2,7 @@
 const SceneryIdentity = (function () {
   "use strict";
 
+  /** @param {SceneryCtx} ctx */
   function create(ctx) {
     const { out, track, n, hw, px, py, pz, NIGHT,
             addBox, addCyl, addFrustum, RAW, rejBox, rejRad, blockAt,
