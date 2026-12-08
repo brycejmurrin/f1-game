@@ -49,9 +49,9 @@ not removals.
 
 | # | Option | Saving | Capability | Status |
 |---|---|---:|---|---|
-| 1 | apex-lsp off `alwaysLoad` (deferred like the rest; ToolSearch loads it on the first JS-symbol query) | ~3,600 tok | same tools, one ToolSearch first | **needs-decision** (it changes a default) |
-| 2 | Browser profile: chrome-devtools, playwright-official, js-debugger out of the default `.mcp.json`, in an opt-in profile the browser skills name | ~1,500 tok | removed by default | **needs-decision** |
-| 3 | browserstack out of the default `.mcp.json` (fails to connect in cloud; device runs are Bryce-attended) | ~620 tok when it connects, plus a failed start | removed by default | **needs-decision** |
+| 1 | apex-lsp off `alwaysLoad` (deferred like the rest; ToolSearch loads it on the first JS-symbol query) | ~3,600 tok | same tools, one ToolSearch first | **shipped** (decision A, relayed 2026-12-08 17:07Z) |
+| 2 | Browser profile: chrome-devtools, playwright-official, js-debugger out of the default `.mcp.json`, in an opt-in profile the browser skills name | ~1,500 tok | removed by default | not taken (decision A keeps the browser servers) |
+| 3 | browserstack out of the default `.mcp.json` (fails to connect in cloud; device runs are Bryce-attended) | ~620 tok when it connects, plus a failed start | opt-in: `tools/mcp/browserstack.mcp.json` | **shipped** (decision A); also out of `.cursor/mcp.json`, `.codex/config.toml`, the plugin manifest and the Cursor allowlist (lockstep) |
 | 4 | apex-tools instructions rewritten router-first | 3,242 → 2,134 chars, ~280 tok | none | **shipped** (#9419 PR) |
 | 5 | apex-tools: 13 tree routes behind `apex_verify` / `apex_evidence` / `apex_harness_*` off `tools/list` | 13 names (~125 tok) in Claude Code; 54,993 → 46,152 B (~2,200 tok) for full-schema hosts (Codex, Cursor, chat gateway) | none: callable by name, through the router, `apex_help` | **shipped**, budget 55,000 → 47,000 |
 | 6 | The 7 capture routes behind `apex_capture` off `tools/list` | ~11 kB more for full-schema hosts | none | **blocked**: the browser-guard matcher in `.claude/settings.json` names `apex_shot`, `apex_hud_*` … but not `apex_capture` (PROTECTED: a hook edit is Bryce's) |
@@ -61,6 +61,10 @@ not removals.
 Found on the way: `apex_capture` (a browser router) is not in the `mcp-browser-guard.sh` matcher, so the
 subagent-browser ban (rule 10) and the one-browser check do not see a capture made through the router; the server's
 own lock still holds. A matcher fix is a PROTECTED `.claude/settings.json` edit (proposal only here).
+
+Decision A (Bryce, relayed on PR #9423, 2026-12-08 ~17:07Z): options 1 and 3. `.claude/settings.json` still names
+browserstack (`enabledMcpjsonServers`, the allow list); that entry is inert without a catalog row and its removal
+is a PROTECTED settings edit (follow-up issue).
 
 ## Re-measure
 

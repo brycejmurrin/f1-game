@@ -27,7 +27,6 @@ test(".mcp.json registers apex-tools alongside the separate debugger server", ()
   assert.deepEqual(Object.keys(cfg.mcpServers).sort(), [
     "apex-lsp",
     "apex-tools",
-    "browserstack",
     "chrome-devtools",
     "js-debugger",
     "playwright-official",
@@ -65,8 +64,11 @@ test("playwright-official pin matches the wrapper's audited package and never @l
 });
 
 test("browserstack pin matches the wrapper's audited package and never @latest; credentials stay env-only", () => {
-  const cfg = nativeMcpConfig(JSON.parse(fs.readFileSync(MCP_JSON, "utf8")));
-  const cursorCfg = nativeMcpConfig(JSON.parse(fs.readFileSync(path.join(ROOT, ".cursor/mcp.json"), "utf8")));
+  // #9419 (decision A, 2026-12-08): browserstack left the default catalog; the opt-in launch line is
+  // tools/mcp/browserstack.mcp.json (`claude --mcp-config tools/mcp/browserstack.mcp.json`).
+  const cfg = nativeMcpConfig(JSON.parse(fs.readFileSync(path.join(ROOT, "tools/mcp/browserstack.mcp.json"), "utf8")));
+  const defaults = [MCP_JSON, path.join(ROOT, ".cursor/mcp.json")].map((f) => JSON.parse(fs.readFileSync(f, "utf8")).mcpServers);
+  assert.deepEqual(defaults.filter((servers) => servers.browserstack), [], "browserstack stays out of the default catalogs");
   const wrapper = fs.readFileSync(path.join(ROOT, "tools/mcp/browserstack-mcp.sh"), "utf8");
   const pin = wrapper.match(/MCP_NPM_PACKAGE="([^"]+)"/)[1];
   // Official setup is `npx -y @browserstack/mcp-server@latest` with env
@@ -75,7 +77,6 @@ test("browserstack pin matches the wrapper's audited package and never @latest; 
   assert.equal(cfg.mcpServers["browserstack"].command, "bash");
   assert.deepEqual(cfg.mcpServers["browserstack"].args, ["tools/mcp/browserstack-mcp.sh", "run"]);
   assert.equal(pin, "@browserstack/mcp-server@2.2.4");
-  assert.deepEqual(cursorCfg.mcpServers["browserstack"], cfg.mcpServers["browserstack"]);
   // No credential material in the catalogs, and the wrapper resolves the two
   // env vars without ever assigning them a value.
   assert.equal(cfg.mcpServers["browserstack"].env, undefined);

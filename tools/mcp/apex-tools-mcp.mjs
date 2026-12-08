@@ -4,7 +4,7 @@
  * @skill check-changes
  * apex-tools-mcp — wrap committed tools/ CLIs as MCP tools (apex_* only).
  *
- * One of the SIX .mcp.json servers (beside playwright-official, chrome-devtools, js-debugger, apex-lsp and browserstack).
+ * One of the FIVE .mcp.json servers (beside playwright-official, chrome-devtools, js-debugger and apex-lsp; browserstack is opt-in).
  * The catalog serves the lock-, job- and session-bearing wraps plus the tree checks skills route to by name
  * (2026-11-03 reset: the Codex, inbox and vendor-control tools and the pass-through audits left — plain CLIs);
  * `node tools/mcp/apex-tools-mcp.mjs list-tools` is the live count. Never chrome_*. Local working tree only; no github.io.
