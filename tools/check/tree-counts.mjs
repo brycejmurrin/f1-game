@@ -455,8 +455,8 @@ function changedJsSince(ref) {
  * today's count, minus each file's writes today (the real scan, by file), plus its writes at `ref`. The `ref`
  * side scans the old text from its create() parameter, and only when that parameter is `G` (the ctx is always
  * handed in as `G`), since the factory scan that seeds the real count cannot run at a ref. A file whose ctx
- * arrives another way (an entry binding) counts 0 at `ref`, so this can under-count a branch's drop, never
- * inflate it. Head minus this is the branch's OWN drop, which ratchets.mjs's attributeTree books in its fragment.
+ * arrives another way (an entry binding) counts 0 at `ref`, so this can under-count a branch's drop; it
+ * over-counts only for a `create(G…)` file game.js never handed G. Head minus this is the branch's OWN drop, which ratchets.mjs's attributeTree books in its fragment.
  * `now`, `nowByFile`, `changed`, `readAt(ref, rel)` and `owners` are injectable for the unit fixture.
  */
 export async function gWritesAt(ref, { now = null, nowByFile = null, changed = null, readAt = showAt, owners = null } = {}) {
