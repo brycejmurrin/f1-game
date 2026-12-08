@@ -1887,6 +1887,7 @@
     "tests/unit/water-local-level.test.mjs",
     "tests/unit/weather-arc-plan.test.mjs",
     "tests/unit/weather-arc-rain.test.mjs",
+    "tests/unit/weather-arc-retarget-temp.test.mjs",
     "tests/unit/weather-arc-sector-wetness.test.mjs",
     "tests/unit/weather-arc-sprint-plan.test.mjs",
     "tests/unit/weather-arc-wetness-memo.test.mjs",
