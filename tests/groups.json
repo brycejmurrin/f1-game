@@ -1342,6 +1342,8 @@
     "tests/unit/scenery-paced-steps.test.mjs",
     "tests/unit/scenery-preview-budget.test.mjs",
     "tests/unit/scenery-region-warning.test.mjs",
+    "// #7151 track small carves: start-line frac table for the 14 kit callers + skipPits leaves pits unbuilt. Track-build VM, ~1.5 s.",
+    "tests/unit/scenery-small-carves-pin.test.mjs",
     "// #7292: no circuit scenery adds to a bare terrainYAt() (null off the ribbon); static scan, ~0.1 s.",
     "tests/unit/scenery-terrainyat-null.test.mjs",
     "tests/unit/scenery-terrainyat-ratchet.test.mjs",

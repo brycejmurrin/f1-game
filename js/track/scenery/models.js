@@ -398,8 +398,8 @@ const TrackModels = (function () {
       // 30 cells 1.6 m under the hairpin). In a patch the road hit, a cell
       // must also clear the road's footprint height-blind, centre and corners.
       // A patch the road missed keeps the old per-cell test exactly.
-      const onRoad = hit === false && ctx.onRoad
-        ? (q, c) => ctx.onRoad(c[0], c[2], 0) || q.some((p) => ctx.onRoad(p[0], p[2], 0))
+      const onRoad = hit === false && ctx.onTrack
+        ? (q, c) => ctx.onTrack(c[0], c[2], 0) || q.some((p) => ctx.onTrack(p[0], p[2], 0))
         : () => false;
       const cuts = [gap];
       const rails = ctx.rails || [];

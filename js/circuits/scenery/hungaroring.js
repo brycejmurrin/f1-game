@@ -19,7 +19,7 @@
       // the engine pit complex). `au(r)` is the authored fraction that lands at
       // RACING fraction r; `sl(f)` re-keys an authored-at-the-line fraction f.
       // Corner stands go through au(def.turns[i]), the curated racing-frame apex.
-      const SL = Math.round((1 - api.def._sceneryShift) * 1e4) / 1e4;
+      const SL = CircuitKit.startFrac(api.def);
       const sl = (f) => (f + SL) % 1;
       const au = (r) => Math.round((((r - api.def._sceneryShift) % 1) + 1) % 1 * 1e4) / 1e4;
       const TURN = (i) => au(api.def.turns[i - 1]);

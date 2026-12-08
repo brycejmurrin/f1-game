@@ -1,6 +1,34 @@
 /* Apex 26 — TrackBuildProps: buildProps orchestration (guards + theme dress + scenery API + lamps + pits).
    Mechanical peel from js/track/tracks.js (Phase 1 readability). Tracks.build calls TrackBuildProps.build.
    Guards live in guards.js (SceneryGuards); scenery(api) contract stays frozen (114 members). */
+/**
+ * The ENGINE-INTERNAL handoff buildSteps passes to SceneryNature / Structures /
+ * City / Identity .create (and Structures to SceneryStands): not the scenery(api)
+ * contract. The base literal is `const ctx = {…}` in buildSteps; each module's
+ * create() result is Object.assign'ed on in that order, so a later module (and a
+ * call-time read in an earlier one) sees them: the optional members are the ones
+ * the five modules read back off ctx (plus registerMastLamp, set further down).
+ * Typed loosely on purpose: the value is the NAME list, so a destructure of a
+ * member nobody provides shows up under lsp_hover / lsp_diagnostics.
+ * @typedef {{
+ *   out: any, glassBuf: any, waterBuf: any, track: any, def: any, theme: any, pal: any,
+ *   n: number, ds: number, sceneryStepM: number, px: any, py: any, pz: any, hw: any,
+ *   pyMin: number, NIGHT: boolean, MAT: any, lod: Function, detail: number, detailFeatures: any,
+ *   addBox: Function, addCyl: Function, addCone: Function, addFrustum: Function, addPrism: Function,
+ *   addPyramid: Function, addMountain: Function, emit: Function, RAW: any, rejBox: Function, rejRad: Function,
+ *   graph: any, instance: Function,
+ *   markBarrier: Function, blockAt: Function, post: Function, recordBarrier: Function, indexBarrier: Function,
+ *   clearTreeDist: Function, indexSolid: Function, indexSolidAt: Function, barrierClear: Function,
+ *   massBlocked: Function, massAdd: Function, reserveEmittedSolid: Function, bankOffsetAt: Function,
+ *   seat: any, foundation: Function, cantilever: Function, groundYAt: Function, terrainYAt: Function,
+ *   groundAt: Function, onTrack: Function, frameAt: Function, overheadSpan: Function, models: any, bakedModel: Function,
+ *   place: Function, prop: Function, backdrop: Function, groundPlane: Function, every: Function,
+ *   hash: Function, upOf: Function, cross: Function, norm: Function, lerp: Function, vadd: Function,
+ *   note: Function, unnote: Function, noteSpan: Function, noteSuppressed: Function, kitOf: Function,
+ *   anchor?: Function, groundUnder?: Function, treeInFootprint?: Function, grandstand?: Function,
+ *   grandstandEx?: Function, along?: Function, building?: Function, registerMastLamp?: Function,
+ * }} SceneryCtx
+ */
 const TrackBuildProps = (function () {
   "use strict";
 
@@ -514,7 +542,7 @@ const TrackBuildProps = (function () {
       },
       // HEIGHT-BLIND: is (x, z) within `margin` of the road's edge, at any
       // height? groundPatch asks it per cell of a patch the road hit (#5080).
-      onRoad: (x, z, margin) => onTrack(x, z, margin),
+      onTrack,
       emitBox: (buf, c, size, col, basis) => raw.addBox(buf, c, size, col, basis),
       // A grounded point (node, side, metres beyond the edge, half-width)
       // inside the pit complex: the RAW landform emitters ask this chord by
