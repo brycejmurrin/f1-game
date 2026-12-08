@@ -1402,6 +1402,8 @@ const PhonePadPage = (function () {
         if (!current()) return;
         showScan(false);
         pairing = PhonePadCodec.pairingFromUrl(text);
+        // A bare room code is public: drop a relay an earlier pairing link selected (#9467).
+        if (!pairing) deps.setSessionUrl(null);
         paintCodeInput();
         const code = pairing ? pairing.code : String(text || "").trim();
         if (dom.codeIn) dom.codeIn.value = code;
