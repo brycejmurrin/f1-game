@@ -112,8 +112,14 @@ test("every ENGINE TONE slider reproduces all named presets and displays the fac
   const ctx = vm.createContext({});
   vm.runInContext(read("js/audio/tone-model.js"), ctx, { filename: absSrc("js/audio/tone-model.js") });
   const { TUNE_DEF, TUNE_RANGE, SOUND_PROFILES } = vm.runInContext("GameAudioToneModel", ctx);
-  const rows = [...read("js/audio/panel-tone.js").matchAll(/\{ k: "(\w+)",\s*id: "(as-t-[\w-]+)",\s*lo: ([\d.]+),\s*step: ([\d.]+) \}/g)]
-    .map((m) => ({ k: m[1], id: m[2], lo: +m[3], step: +m[4] }));
+  // The {k, lo, step} rows live in js/audio/panel-tone.js; their ids stay in panel.js's `ids.tone` (#9274 m2).
+  const owner = read("js/audio/panel.js");
+  const toneAt = owner.indexOf("tone: {", owner.indexOf("AudioPanelTone.create("));
+  const toneIds = Object.fromEntries([...owner.slice(toneAt, owner.indexOf("}", toneAt)).matchAll(/(\w+): "(as-t-[\w-]+)"/g)]
+    .map((m) => [m[1], m[2]]));
+  const rows = [...read("js/audio/panel-tone.js").matchAll(/\{ k: "(\w+)",\s*lo: ([\d.]+),\s*step: ([\d.]+) \}/g)]
+    .map((m) => ({ k: m[1], id: toneIds[m[1]], lo: +m[2], step: +m[3] }));
+  assert.ok(rows.every((r) => r.id), "every TONE row has its id in panel.js ids.tone");
   assert.ok(rows.length >= 20, "found the TONE rows (" + rows.length + ")");
   for (const r of rows) {
     for (const [name, profile] of Object.entries(SOUND_PROFILES)) {

@@ -7,9 +7,11 @@
    construction the inline block ran, and returns the two names the panel
    calls later: applyStoredTone (init, before setSound) and syncTonePanel
    (every syncAudioPanel). deps are the panel's own helpers, passed in so both
-   files paint through one setText/setValue/setAttr. */
+   files paint through one setText/setValue/setAttr. deps.ids carries the
+   section's DOM ids and deps.els its three single lookups (profile row, note,
+   RESET) as thunks; both stay in panel.js, the #pmsettings owner. */
 var AudioPanelTone = (() => {
-  function create({ G, store, $, setText, setValue, setAttr, paintAudioFolds }) {
+  function create({ G, store, $, setText, setValue, setAttr, paintAudioFolds, ids, els }) {
     /* ENGINE TONE — profiles, tuner sliders and layer switches over the
        manufacturer voice. The engine owns the clamping and the timbre contract
        (js/audio/engine.js); this is the surface and the persistence.
@@ -21,37 +23,40 @@ var AudioPanelTone = (() => {
     // span, bend), CHARACTER, the three LIMITER knobs, the two BOOST knobs,
     // then the LAYER levels.
     const TONE = [
-      { k: "idle",       id: "as-t-idle",   lo: 0.50, step: 0.05 },
-      { k: "pitch",      id: "as-t-pitch",  lo: 0.60, step: 0.01 },
-      { k: "revRange",   id: "as-t-range",  lo: 0.20, step: 0.01 },
-      { k: "curve",      id: "as-t-curve",  lo: 0.40, step: 0.05 },
-      { k: "gravel",     id: "as-t-gravel", lo: 0,    step: 0.05 },
-      { k: "detune",     id: "as-t-detune", lo: 0,    step: 0.05 },
-      { k: "brightness", id: "as-t-bright", lo: 0.30, step: 0.01 },
-      { k: "sub",        id: "as-t-sub",    lo: 0,    step: 0.05 },
-      { k: "limiter",    id: "as-t-lim",    lo: 0,    step: 0.05 },
-      { k: "limRate",    id: "as-t-limrate", lo: 0.40, step: 0.10 },
-      { k: "limPitch",   id: "as-t-limsag", lo: 0,    step: 0.05 },
-      { k: "boost",      id: "as-t-boost",  lo: 0,    step: 0.01 },
-      { k: "boostPitch", id: "as-t-boostlift", lo: 0, step: 0.25 },
-      { k: "whine",      id: "as-t-whine",  lo: 0,    step: 0.01 },
-      { k: "harvest",    id: "as-t-harvest", lo: 0,   step: 0.05 },
-      { k: "wind",       id: "as-t-wind",   lo: 0,    step: 0.05 },
-      { k: "screech",    id: "as-t-tyres",  lo: 0,    step: 0.05 },
-      { k: "brakes",     id: "as-t-brakes", lo: 0,    step: 0.05 },
-      { k: "shift",      id: "as-t-shift",  lo: 0,    step: 0.05 },
-      { k: "rivals",     id: "as-t-rivals", lo: 0,    step: 0.05 },
-      { k: "reverb",     id: "as-t-rev",    lo: 0,    step: 0.25 },
-      { k: "overrun",    id: "as-t-ovr",    lo: 0,    step: 0.25 },
+      { k: "idle",       lo: 0.50, step: 0.05 },
+      { k: "pitch",      lo: 0.60, step: 0.01 },
+      { k: "revRange",   lo: 0.20, step: 0.01 },
+      { k: "curve",      lo: 0.40, step: 0.05 },
+      { k: "gravel",     lo: 0,    step: 0.05 },
+      { k: "detune",     lo: 0,    step: 0.05 },
+      { k: "brightness", lo: 0.30, step: 0.01 },
+      { k: "sub",        lo: 0,    step: 0.05 },
+      { k: "limiter",    lo: 0,    step: 0.05 },
+      { k: "limRate",    lo: 0.40, step: 0.10 },
+      { k: "limPitch",   lo: 0,    step: 0.05 },
+      { k: "boost",      lo: 0,    step: 0.01 },
+      { k: "boostPitch", lo: 0,    step: 0.25 },
+      { k: "whine",      lo: 0,    step: 0.01 },
+      { k: "harvest",    lo: 0,    step: 0.05 },
+      { k: "wind",       lo: 0,    step: 0.05 },
+      { k: "screech",    lo: 0,    step: 0.05 },
+      { k: "brakes",     lo: 0,    step: 0.05 },
+      { k: "shift",      lo: 0,    step: 0.05 },
+      { k: "rivals",     lo: 0,    step: 0.05 },
+      { k: "reverb",     lo: 0,    step: 0.25 },
+      { k: "overrun",    lo: 0,    step: 0.25 },
     ];
     const TONE_LAYERS = [
-      { k: "whine",   id: "as-l-whine" },   { k: "harvest", id: "as-l-harvest" },
-      { k: "ers",     id: "as-l-ers" },     { k: "wind",    id: "as-l-wind" },
-      { k: "limiter", id: "as-l-limiter" }, { k: "screech", id: "as-l-screech" },
-      { k: "sub",     id: "as-l-sub" },     { k: "gravel",  id: "as-l-gravel" },
-      { k: "brakes",  id: "as-l-brakes" },  { k: "rivals",  id: "as-l-rivals" },
-      { k: "reverb",  id: "as-l-reverb" },  { k: "overrun", id: "as-l-overrun" },
+      { k: "whine" },   { k: "harvest" },
+      { k: "ers" },     { k: "wind" },
+      { k: "limiter" }, { k: "screech" },
+      { k: "sub" },     { k: "gravel" },
+      { k: "brakes" },  { k: "rivals" },
+      { k: "reverb" },  { k: "overrun" },
     ];
+    // The DOM ids stay in panel.js, the #pmsettings owner (dom-ownership.test.mjs): ids.tone / ids.layer by key.
+    for (const t of TONE) t.id = ids.tone[t.k];
+    for (const l of TONE_LAYERS) l.id = ids.layer[l.k];
     // PROFILE setting row; CUSTOM is shown, not pickable — it is the state the
     // trim sliders leave behind.
     const PROFILE_VALUES = [["team", "TEAM"], ["broadcast", "BROADCAST"], ["trackside", "TRACKSIDE"],
@@ -100,14 +105,14 @@ var AudioPanelTone = (() => {
         b.classList.toggle("active", !!layers[l.k]);
         setAttr(b, "aria-pressed", layers[l.k] ? "true" : "false");
       }
-      SettingRow.paint($("as-p"), toneProfile(), PROFILE_VALUES);
+      SettingRow.paint(els.profile(), toneProfile(), PROFILE_VALUES);
       // Guarded like every other lookup in this section, and for the reason
       // js/game.js already records: optional markup must not turn one missing
       // element into a whole-panel failure. Measured, not assumed — with the
       // ENGINE TONE block absent these two were the only unguarded reads left,
       // and create() threw here and took the music transport and both volume
       // sliders down with it.
-      const note = $("as-p-note");
+      const note = els.note();
       setText(note, toneProfile() === "custom"
         ? "Your own tune. RESET returns to your team's engine sound."
         : (PROFILE_NOTE[toneProfile()] || ""));
@@ -124,7 +129,7 @@ var AudioPanelTone = (() => {
       store.set("sndTune", GameAudio.tune());
     }
 
-    SettingRow.wire("as-p", { values: PROFILE_VALUES, read: toneProfile,
+    SettingRow.wire(ids.profile, { values: PROFILE_VALUES, read: toneProfile,
       write: (name) => { setToneProfile(name); if (G.soundOn) GameAudio.uiTick(); } });
     for (const t of TONE) {
       const el = toneSlider(t);
@@ -150,7 +155,7 @@ var AudioPanelTone = (() => {
         if (G.soundOn) GameAudio.uiTick();
       };
     }
-    const resetBtn = $("as-t-reset");
+    const resetBtn = els.reset();
     if (resetBtn) resetBtn.onclick = () => {
       for (const l of TONE_LAYERS) GameAudio.setLayer(l.k, true);
       store.set("sndLayers", GameAudio.layers());

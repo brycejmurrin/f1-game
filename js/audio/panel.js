@@ -865,8 +865,26 @@ var AudioPanel = (() => {
       store.set("volSfx", sfxVol);
       paintMixVolume($("as-svol"), $("as-svol-v"), sfxVol, SFX_MIX);
     };
-    // ENGINE TONE: profiles, tuner sliders and layer switches (js/audio/panel-tone.js).
-    const { applyStoredTone, syncTonePanel } = AudioPanelTone.create({ G, store, $, setText, setValue, setAttr, paintAudioFolds });
+    // ENGINE TONE: profiles, tuner sliders and layer switches (js/audio/panel-tone.js). The
+    // section's ids stay here, in the #pmsettings owner (tests/unit/dom-ownership.test.mjs).
+    const { applyStoredTone, syncTonePanel } = AudioPanelTone.create({ G, store, $, setText, setValue, setAttr, paintAudioFolds,
+      els: { profile: () => $("as-p"), note: () => $("as-p-note"), reset: () => $("as-t-reset") },
+      ids: {
+        profile: "as-p",
+        tone: {
+          idle: "as-t-idle", pitch: "as-t-pitch", revRange: "as-t-range", curve: "as-t-curve",
+          gravel: "as-t-gravel", detune: "as-t-detune", brightness: "as-t-bright", sub: "as-t-sub",
+          limiter: "as-t-lim", limRate: "as-t-limrate", limPitch: "as-t-limsag", boost: "as-t-boost",
+          boostPitch: "as-t-boostlift", whine: "as-t-whine", harvest: "as-t-harvest", wind: "as-t-wind",
+          screech: "as-t-tyres", brakes: "as-t-brakes", shift: "as-t-shift", rivals: "as-t-rivals",
+          reverb: "as-t-rev", overrun: "as-t-ovr",
+        },
+        layer: {
+          whine: "as-l-whine", harvest: "as-l-harvest", ers: "as-l-ers", wind: "as-l-wind",
+          limiter: "as-l-limiter", screech: "as-l-screech", sub: "as-l-sub", gravel: "as-l-gravel",
+          brakes: "as-l-brakes", rivals: "as-l-rivals", reverb: "as-l-reverb", overrun: "as-l-overrun",
+        },
+      } });
 
     function audioTransport(fn) {
       fn();
