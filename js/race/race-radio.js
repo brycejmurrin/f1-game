@@ -120,6 +120,7 @@ var RaceRadio = (function () {
     let m = null;
     const queue = { eng: new Map(), tv: new Map() };
     const log = [], drops = [];
+    const refused = new WeakSet();   // queue entries whose announce-refused row is already logged (#9438)
     function drop(c, reason) {
       if (drops.length > 200) drops.shift();
       drops.push({ t: +t.toFixed(1), ch: c.ch, id: c.id, reason });
@@ -218,7 +219,7 @@ var RaceRadio = (function () {
       // line that must not be lost for the race. TV colour is shed.
       if (!G.announce(text, durFor(text, kind), kind, valid)) {
         if (c.ch === "eng" || c.tier >= 5) {
-          if (!c.refused) { c.refused = true; drop(c, "announce-refused"); }   // once per queued line; the retry stays
+          if (!refused.has(c)) { refused.add(c); drop(c, "announce-refused"); }   // once per queued line; the retry stays
           return false;
         }
         drop(c, "announce-refused");
