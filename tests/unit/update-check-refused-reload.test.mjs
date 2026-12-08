@@ -113,8 +113,9 @@ test("platform-session's safe(asked): menu state, no friend session or RACE A FR
   const end = src.indexOf(",\n", at);
   const s = { state: "menu", net: false, friend: true, top: "overlay", active: false };
   const ctx = vm.createContext({
-    G: { get state() { return s.state; }, netPlay: { active: () => s.net } },
-    $: (id) => (id === "vsfriend" ? { hidden: s.friend } : null),
+    // s.friend is #vsfriend's `hidden`; the lobby (its DOM owner) answers screenOpen() (dom-ownership).
+    G: { get state() { return s.state; }, netPlay: { active: () => s.net }, netLobby: { screenOpen: () => !s.friend } },
+    $: () => null,
     UiLayers: { top: () => ({ id: s.top }) },
     navigator: { userActivation: { get isActive() { return s.active; } } },
   });
