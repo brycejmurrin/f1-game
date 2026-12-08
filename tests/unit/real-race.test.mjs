@@ -50,6 +50,7 @@ function load({ realTyres = false } = {}) {
   vm.runInContext("var window = globalThis;", ctx);   // consts.js publishes on window
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/physics/consts.js"), "utf8"), ctx, { filename: absSrc("js/physics/consts.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/physics/ai-start.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-start.js") });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/physics/ai-band.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-band.js") });   // AiDrive binds AiBand at eval (#9279)
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/physics/ai-drive.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-drive.js") });
   evalRealRace(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/car-fields.js"), "utf8"), ctx, { filename: absSrc("js/race/car-fields.js") });   // parkCar → CarFields.retire (#7930 m8)

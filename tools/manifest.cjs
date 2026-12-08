@@ -300,8 +300,8 @@ const FULL = [
   "js/physics/player-forces.js", // human combined-slip / Fy / yaw integrate (carve-headroom A); uses GripSteer after muF
   "js/physics/ai-strategy.js", // tyre-wear pace + stint planner; called directly (AiStrategy.*)
   "js/physics/ai-start.js",   // AiStart: launch plan + lap-1 calm policy (game.js calls it directly)
+  "js/physics/ai-band.js",   // gap catch-up vs scripted fixed pace (carve-headroom D) + the AI trail push/yield (#9279); before ai-drive
   "js/physics/ai-drive.js",
-  "js/physics/ai-band.js",   // gap catch-up vs scripted fixed pace (carve-headroom D)
   "js/physics/ai-pace.js",   // AiPace: the AI-only vmax stages of updateCar (#7258)
   "js/physics/ai-corridor.js",
   "js/camera/offsets.js",
@@ -943,6 +943,8 @@ const HARD_EDGES = [
   ["js/core/mat4.js", "js/physics/ai-drive.js"],         // AiDrive binds M4.clamp/lerp at eval
   ["js/core/mat4.js", "js/physics/ai-start.js"],         // AiStart binds M4.clamp/lerp at eval
   ["js/physics/ai-start.js", "js/physics/ai-drive.js"],  // AiDrive destructures AiStart at eval
+  ["js/core/mat4.js", "js/physics/ai-band.js"],          // AiBand binds M4.clamp/lerp at eval (#9279)
+  ["js/physics/ai-band.js", "js/physics/ai-drive.js"],   // AiDrive destructures the AiBand trail push/yield at eval (#9279)
   ["js/core/mat4.js", "js/physics/tyre-model.js"],       // TyreModel binds M4.clamp at eval
   ["js/physics/consts.js", "js/physics/tyre-model.js"],  // …and reads PhysicsConsts.BB_REF at eval
   ["js/physics/tyre-model.js", "js/game.js"],            // game.js validates the stored TYRE WEAR level at eval

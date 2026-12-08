@@ -21,6 +21,7 @@ ctx.window = ctx;
 vm.runInContext(readFileSync(new URL("../../js/core/mat4.js", import.meta.url), "utf8"), ctx);
 vm.runInContext(readFileSync(new URL("../../js/physics/consts.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/physics/consts.js") });
 vm.runInContext(readFileSync(new URL("../../js/physics/ai-start.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/physics/ai-start.js") });
+vm.runInContext(readFileSync(new URL("../../js/physics/ai-band.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/physics/ai-band.js") });   // AiDrive binds AiBand at eval (#9279)
 vm.runInContext(readFileSync(new URL("../../js/physics/ai-drive.js", import.meta.url), "utf8"), ctx);
 const A = vm.runInContext("AiDrive", ctx);
 
