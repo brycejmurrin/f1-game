@@ -110,7 +110,7 @@ test("module reads through direct, destructured and aliased G.els are emitted ag
 
 test("the usage extractor finds the G reference sites it is supposed to check", () => {
   const shadow = emitShadow();
-  assert.ok(shadow.sites >= 5930, `only ${shadow.sites} G reference sites extracted — the scope walk broke`);   // measured 5930 on the #6044 deployment base
+  assert.ok(shadow.sites >= 5850, `only ${shadow.sites} G reference sites extracted — the scope walk broke`);   // measured 5930 on the #6044 deployment base; 5862 once NetPlay took a deps bag instead of G (#9281 m2)
   assert.ok(shadow.files > 115, `only ${shadow.files} files in the shadow — the entry scan broke`);   // actual 121 (98 factories + 23 entry-only)
   const writes = (shadow.text.match(/= __never;/g) || []).length;
   const destructures = (shadow.text.match(/^ {2}\{ const \{/gm) || []).length;

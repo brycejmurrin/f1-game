@@ -274,7 +274,7 @@ interface CautionInfo {
 /** A camera solution: where the eye is, what it looks at, and the FOV. */
 interface CamVantage { eye: Vec3; tgt: Vec3; fov: number; }
 
-/** The multiplayer session driver — js/net/netplay.js (NetPlay.create(G)). */
+/** The multiplayer session driver — js/net/netplay.js (NetPlay.create(netPlayDeps())). */
 type NetPlayApi = Opaque;
 
 /** The lobby/room state machine — js/net/lobby.js (NetLobby.create(G)). */
@@ -568,10 +568,6 @@ interface GameCtx {
   raceTimeOfDay: TimeOfDay;
   /** The FLYBY SHOT EDITOR's saved shot list, or null for the shipped sequence. */
   readonly flybyShots: object[] | null;
-  /** True when the last gridUp() laid the grid from a pre-order (qualifying),
-   *  which is peer-identical — false for the pace grid, which seats the LOCAL
-   *  player at P12 and so differs per machine. js/net/netplay.js reads it. */
-  readonly gridPreOrdered: boolean;
   /** What the LAST rendered frame's projection was built with — near, far, the
    *  post-cap vertical FOV in radians, the fog multiplier (null = unscaled), the
    *  cull radius, and whether it was the pre-race cinematic. Read by
@@ -700,7 +696,6 @@ interface GameCtx {
   readonly GAME_LAPS: number;
   readonly TT_LAPS: number;
   readonly LONG_GRIP: number;
-  readonly COUNTDOWN_S: number;
   /** Absolute in the driving model — they do NOT scale with PACE. */
   readonly LAT_MAX: number;
   readonly BRAKE: number;
@@ -744,7 +739,6 @@ interface GameCtx {
   netStart: NetStart | null;
   /** A SESSION's clock, not the page's — netplay nulls it between sessions. */
   netNow: number | null;
-  readonly netRaceT: number;
   /** The countdown clock and how many lamps are lit. */
   countT: number;
   lightsLit: number;
@@ -776,7 +770,6 @@ interface GameCtx {
   readonly snapGameCam: (paint?: number | true) => void;
   readonly setCarRole: (c: CarState, human: boolean, local: boolean) => void;
   readonly modsFor: (team: TeamDef, setup: PartsSetup) => CarMods;
-  readonly swapGridSlots: (a: number, b: number) => boolean;
   /** Stable cross-peer car identity: teamIndex*2 + seat, or -1. */
   readonly wireId: (c: CarState) => number;
   /** UI SIZE / HUD SIZE — see __apex.uiScale. */
@@ -868,7 +861,7 @@ interface GameModuleFactory<TApi = Record<string, unknown>> {
    declared here fails the surface test. NOT here, deliberately: AgentRaster
    (the AgentRaster.create call in js/agent/agentview.js hands it a bespoke bag, not the ctx) and
    NetSession (js/net/session.js takes {transport}) — same `create()` spelling,
-   different contract; TyreModel (create(env), below, #7896). */
+   different contract; TyreModel (create(env), below, #7896); NetPlay (create(deps), below, #9281). */
 declare const AeroZones: GameModuleFactory;
 // js/editor/custom-tracks.js — create(G, { load, door? }): the TRACK DESIGNER door + its lazy bundle.
 declare const CustomTracks: GameModuleFactory;
@@ -927,7 +920,19 @@ declare const SelectDaily: {
   clearSelection(bar: HTMLElement | null, daily: GameCtx["daily"]): void;
 };
 declare const NetLobby: GameModuleFactory;
-declare const NetPlay: GameModuleFactory;
+// js/net/netplay.js — create(deps): NOT the ctx (#9281 m2). game.js netPlayDeps() builds this bag
+// (getters over its live lets, get/set netNow and netStart); the module reads nothing else from the game.
+type NetPlayDeps = Pick<GameCtx, "track" | "cars" | "player" | "lapsTarget" | "raceT" | "netNow" | "netStart"
+  | "announce" | "applyCaution" | "cautionLevel" | "setCarRole" | "retireCar" | "worldFromTrack" | "wireId"> & {
+  /** True when the last gridUp() laid the grid from a pre-order (qualifying), which is peer-identical. */
+  readonly gridPreOrdered: boolean;
+  /** The session's race clock: the shared green's elapsed time once racing, never behind raceT. */
+  readonly netRaceT: number;
+  readonly COUNTDOWN_S: number;
+  readonly swapGridSlots: (a: CarState, b: CarState) => boolean;
+  readonly qualiNet: unknown;
+};
+declare const NetPlay: { create(deps: NetPlayDeps): NetPlayApi };
 declare const Photomode: GameModuleFactory;
 declare const FreeCam: GameModuleFactory;
 declare const ReplayBuf: GameModuleFactory;

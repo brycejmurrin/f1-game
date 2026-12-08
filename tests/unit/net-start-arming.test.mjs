@@ -80,7 +80,7 @@ test("the host holds the grid 45 s for a guest that cannot arm yet, and says so 
   const src = readFileSync(new URL("../../js/net/netplay.js", import.meta.url), "utf8");
   assert.match(src, /const ARM_WAIT_MS = 45000;/);
   assert.match(src, /const HOLD_MAX_MS = ARM_WAIT_MS \+ 10000;/, "the guest's own backstop still outlasts the host's wait");
-  assert.match(src, /G\.announce\("WAITING FOR RIVAL — "/);
+  assert.match(src, /deps\.announce\("WAITING FOR RIVAL — "/);
 });
 
 test("the named moment lands at the SAME instant on a guest whose clock is 5 s off the host's", () => {
