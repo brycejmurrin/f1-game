@@ -152,7 +152,8 @@ export function carDrawVm({ casters = false, cam = "chase", legends = false, pla
     getTeamParts: () => playerParts,
   };
   const factory = new Map();
-  const carDraw = ctx.CarDraw.create(G, {
+  const photoState = { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } };   // the photo-state owner (#9281 m3)
+  const carDraw = ctx.CarDraw.create(G, { photoState,
     resolveLivery: () => livery || ({ c1: [1, 0, 0], c2: [0, 0, 1] }), partsVisualKey: () => "111111111111",
     // CustomLiveries.factoryLivery: the team's own colours, one object per team (identity-stable, as the real memo).
     factoryLivery: (team) => factory.get(team.id) || factory.set(team.id, { id: "default", c1: team.color, c2: team.color2 }).get(team.id),
@@ -201,5 +202,5 @@ export function carDrawVm({ casters = false, cam = "chase", legends = false, pla
   const frame = { viewProj: new Float32Array(16), proj: null, invProj: null, invViewProj: new Float32Array(16), eye: [0, 5, 0], cullDist: 0, tune: {} };
   const draw = (mp, night) => mp.render(frame, { invViewProj: frame.invViewProj }, !!night, false, 0);
   const careerOn = (map) => { career = map; };
-  return { ctx, G, carDraw, rec, field, mirror, draw, classes, teams, careerOn };
+  return { ctx, G, photoState, carDraw, rec, field, mirror, draw, classes, teams, careerOn };
 }

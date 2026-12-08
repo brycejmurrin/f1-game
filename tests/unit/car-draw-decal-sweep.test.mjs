@@ -66,7 +66,7 @@ test("the garage, the menu and photo mode never sweep", () => {
   for (const [state, photo] of [["garage", false], ["menu", false], ["race", true]]) {
     const r = rig();
     for (const t of [team("a"), team("x")]) r.carDraw.getCarDecalTexture(t, 1, false);
-    r.G.state = state; r.G.photoMode = photo;
+    r.G.state = state; r.photoState.mode = photo;
     flush(r, 1200, [team("a")]);
     assert.equal(r.freed.length, 0, state + (photo ? " + photo" : ""));
   }
@@ -85,7 +85,7 @@ test("photo mode: a rival on factory paint over its stored custom id stops build
   r.G.player = { team: mine, num: 1, isPlayer: true };
   const car = { team: rival, num: 2 };
   assert.ok(r.carDraw.paintTeam(car).peerTag, "the rival draws a factory stand-in");
-  r.G.state = "race"; r.G.photoMode = true;
+  r.G.state = "race"; r.photoState.mode = true;
   frame(r, [car]); frame(r, [car]);
   const after2 = r.builds();
   for (let i = 0; i < 28; i++) frame(r, [car]);

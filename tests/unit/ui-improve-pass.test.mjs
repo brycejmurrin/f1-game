@@ -2507,7 +2507,7 @@ function bootCopyValues(opts = {}) {
     _ltStore: store,
     track: { def: { name: "Monza" } },
   };
-  vm.runInContext("TunerPanel", ctx).create(G);
+  vm.runInContext("TunerPanel", ctx).create(G, { photoState: { mode: false } });
   dom.byId("lt-copy").onclick();
   return { dom, order, json: dom.byId("lt-json").value, btn: dom.byId("lt-copy"), sb };
 }

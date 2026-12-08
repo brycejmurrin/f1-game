@@ -61,31 +61,33 @@ function boot() {
   for (const f of [...FC_BOOT_CORE, "js/core/clipboard.js", "js/camera/photo-looks.js", "js/camera/photo-kit.js", "js/camera/free-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   const FC = vm.runInContext("FreeCam", ctx);
   const G = {
-    $: (id) => dom.byId(id), photoCam: { pos: [0, 0, 0], yaw: 0, pitch: 0, fov: 60 },
+    $: (id) => dom.byId(id),
     track: { total: 1000 }, player: { px: 5, pz: 100, head: 0, s: 100 },
-    paused: true, soundOn: false, photoMode: false, dbgCam: null,
+    paused: true, soundOn: false, dbgCam: null,
   };
+  const photoState = { mode: false, cam: { pos: [0, 0, 0], yaw: 0, pitch: 0, fov: 60 } };
   let api = null;
   const photo = {
-    enter() { G.photoMode = true; G.photoCam.pos = [1, 2, 3]; },           // initPhotoCam from the game camera
-    exit() { G.photoMode = false; api.onPhotoExit(); G.dbgCam = null; },   // exitPhotoMode's order
+    photoState,
+    enter() { photoState.mode = true; photoState.cam.pos = [1, 2, 3]; },           // initPhotoCam from the game camera
+    exit() { photoState.mode = false; api.onPhotoExit(); G.dbgCam = null; },   // exitPhotoMode's order
     publish() {
-      const e = G.photoCam.pos;
-      G.dbgCam = { eye: e.slice(), target: [e[0], e[1], e[2] - 100], fov: G.photoCam.fov, far: 2500, fog: 1 };
+      const e = photoState.cam.pos;
+      G.dbgCam = { eye: e.slice(), target: [e[0], e[1], e[2] - 100], fov: photoState.cam.fov, far: 2500, fog: 1 };
       api.decorate(G.dbgCam, 0);
     },
     releaseKeys() {},
   };
   api = FC.create(G, photo);
-  return { dom, G, FC, api, sb };
+  return { dom, G, photoState, FC, api, sb };
 }
 
 test("a temporary dock can close while preserving photo mode for its previous owner", () => {
-  const { G, api } = boot();
+  const { G, photoState, api } = boot();
   api.open(); api.cmd({ roll: 20, lens: "flyby" });
   api.close(false, true);
   assert.equal(api.isOpen(), false);
-  assert.equal(G.photoMode, true, "the owner retains photo mode until it exits itself");
+  assert.equal(photoState.mode, true, "the owner retains photo mode until it exits itself");
   assert.equal(api.state().roll, 0);
 });
 
@@ -138,10 +140,10 @@ test("snap maths: behind the car along its heading; a corner from its outside, b
 });
 
 test("open flies from the game camera; roll, lens and Q/E decorate dbgCam; DONE restores", () => {
-  const { dom, G, api, sb } = boot();
+  const { dom, G, photoState, api, sb } = boot();
   assert.equal(api.isOpen(), false);
   assert.equal(api.open(), true);
-  assert.equal(api.isOpen(), true); assert.equal(G.photoMode, true);
+  assert.equal(api.isOpen(), true); assert.equal(photoState.mode, true);
   assert.equal(dom.byId("freecam").hidden, false);
   assert.equal(dom.byId("pmsettings").hidden, true, "the settings page stands down for the live view");
   assert.ok(dom.body.classList.contains("lt-open"));
@@ -167,7 +169,7 @@ test("open flies from the game camera; roll, lens and Q/E decorate dbgCam; DONE 
   assert.ok(api.state().speed > before);
 
   dom.byId("fc-close").click();
-  assert.equal(api.isOpen(), false); assert.equal(G.photoMode, false);
+  assert.equal(api.isOpen(), false); assert.equal(photoState.mode, false);
   assert.equal(G.dbgCam, null, "the game camera is handed back");
   assert.equal(dom.byId("freecam").hidden, true);
   assert.equal(dom.byId("pmsettings").hidden, false, "back to the settings page it was opened from");
@@ -257,14 +259,17 @@ test("wired into the real photo mode: speed dial drives the fly-cam, Q rolls, EX
   const ctx = vm.createContext(sb);
   for (const f of [...FC_BOOT_CORE, "js/core/clipboard.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js", "js/render/shared/driving-line.js", "js/camera/photo-looks.js", "js/camera/photo-kit.js", "js/camera/free-cam.js", "js/camera/photo-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   const G = {
-    $: (id) => dom.byId(id), gfx: {}, photoCam: { pos: [0, 0, 0], pitch: 0, yaw: 0, fov: 60 },
+    $: (id) => dom.byId(id), gfx: {},
     applyResMode() {}, snapGameCam() {}, camEye: [0, 10, 0], camTgt: [0, 10, -1], camFov: 60,
-    track: { total: 1000 }, paused: true, photoMode: false, dbgCam: null,
+    track: { total: 1000 }, paused: true, dbgCam: null,
   };
-  const pm = vm.runInContext("Photomode", ctx).create(G);
+  const Photomode = vm.runInContext("Photomode", ctx);
+  const photoState = Photomode.createState();
+  photoState.cam = { pos: [0, 0, 0], pitch: 0, yaw: 0, fov: 60 };
+  const pm = Photomode.create(G, { photoState });
   const fc = pm.freeCam;
   fc.open();
-  assert.equal(fc.isOpen(), true); assert.equal(G.photoMode, true);
+  assert.equal(fc.isOpen(), true); assert.equal(photoState.mode, true);
   assert.deepEqual(plain(G.dbgCam.eye), [0, 10, 0], "published at once, from the game camera");
   const key = (code, type) => (wl[type] || []).forEach((fn) => fn({ code, type, preventDefault() {}, stopPropagation() {} }));
   dom.byId("fc-speed").value = "1000"; dom.dispatch(dom.byId("fc-speed"), { type: "input" });
@@ -273,7 +278,7 @@ test("wired into the real photo mode: speed dial drives the fly-cam, Q rolls, EX
   key("KeyQ", "keydown"); pm.updatePhotoCam(0.5); key("KeyQ", "keyup");
   assert.ok(G.dbgCam.roll < 0, "Q rolls left");
   dom.byId("pc-exit").click();
-  assert.equal(fc.isOpen(), false); assert.equal(G.photoMode, false); assert.equal(G.dbgCam, null);
+  assert.equal(fc.isOpen(), false); assert.equal(photoState.mode, false); assert.equal(G.dbgCam, null);
   assert.equal(dom.byId("pmsettings").hidden, false, "EXIT from the free camera returns to the settings page");
   fc.open();
   G.paused = false; dom.byId("pmsettings").hidden = true;
@@ -283,7 +288,7 @@ test("wired into the real photo mode: speed dial drives the fly-cam, Q rolls, EX
 });
 
 test("the flyby editor's sub-mode: starts at the previewed frame on the flyby lens, runs its shot actions, DONE goes back to the editor", () => {
-  const { dom, G, api, FC } = boot();
+  const { dom, G, photoState, api, FC } = boot();
   let back = 0; const got = [];
   const ok = api.enterFrom({
     eye: [10, 20, 30], target: [10, 20, -70], fov: 42, lens: "flyby",
@@ -305,7 +310,7 @@ test("the flyby editor's sub-mode: starts at the previewed frame on the flyby le
   assert.equal(shot.hidden, true, "a plain open shows no actions");
   assert.equal(typeof FC.enterFrom, "function");
   api.enterFrom({ back: () => { back++; } });
-  G.photoMode && api.close(false);                          // resume / quit
+  photoState.mode && api.close(false);                          // resume / quit
   assert.equal(back, 1, "resume does not bounce back into the editor");
 });
 
@@ -392,7 +397,7 @@ test("snap to a corner on built Monza: the real planner frames it from the outsi
 // #6397: Photo Studio's HELMET / COCKPIT seats. FreeCam only marks dbgCam.onboard; render() solves
 // the race rig's eye for that mode. Flying or looking leaves the seat from the driver's eye.
 test("a POV seat marks dbgCam.onboard until fly or look input leaves it from the driver's eye", () => {
-  const { G, FC, api } = boot();
+  const { G, photoState, FC, api } = boot();
   assert.deepEqual(plain(FC.POV_MODES), ["helmet", "cockpit"]);
   assert.deepEqual(["helmet", "cockpit", "hood", "chase", null, undefined].map(FC.povMode), ["helmet", "cockpit", null, null, null, null]);
   assert.equal(FC.cmd({ pov: "helmet", fov: 64 }).pov, "helmet");
@@ -400,14 +405,14 @@ test("a POV seat marks dbgCam.onboard until fly or look input leaves it from the
   assert.equal(FC.cmd({ pov: "hood" }).pov, null, "only the two driver's-eye seats");
   FC.cmd({ pov: "cockpit" });
   G.camEye = [10, 3, 50]; G.camTgt = [10, 3, 80];                     // what render() drew from the seat
-  G.photoCam.pitch += 0.005; api.decorate(G.dbgCam, 0);               // a depth-focus tap's jitter
+  photoState.cam.pitch += 0.005; api.decorate(G.dbgCam, 0);               // a depth-focus tap's jitter
   assert.equal(api.state().pov, "cockpit", "sub-threshold jitter keeps the seat");
-  G.photoCam.pos[2] -= 1;                                              // W: one metre forward (−Z at yaw 0)
-  const cam = { eye: G.photoCam.pos.slice(), target: [0, 0, 0], fov: 64 };
+  photoState.cam.pos[2] -= 1;                                              // W: one metre forward (−Z at yaw 0)
+  const cam = { eye: photoState.cam.pos.slice(), target: [0, 0, 0], fov: 64 };
   api.decorate(cam, 0);
   assert.equal(api.state().pov, null); assert.equal(cam.onboard, undefined);
   assert.deepEqual(plain(cam.eye), [10, 3, 49], "continues from the driver's eye, plus that frame's move");
-  assert.ok(Math.abs(G.photoCam.yaw - Math.PI) < 1e-9 || Math.abs(G.photoCam.yaw + Math.PI) < 1e-9, "faces down the seat's aim");
+  assert.ok(Math.abs(photoState.cam.yaw - Math.PI) < 1e-9 || Math.abs(photoState.cam.yaw + Math.PI) < 1e-9, "faces down the seat's aim");
   FC.cmd({ pov: "helmet" });
   FC.cmd({ snap: "car" });
   assert.equal(api.state().pov, null, "any placement leaves the seat");

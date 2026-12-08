@@ -35,7 +35,7 @@ function boot() {
   const ctx = vm.createContext(sb);
   for (const f of ["js/core/log.js", "js/core/mat4.js", "js/camera/offsets.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js", "js/render/shared/driving-line.js", "js/camera/photo-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   const G = {
-    $: (id) => dom.byId(id), gfx: {}, photoCam: { pos: [0, 0, 0], pitch: 0, yaw: 0, fov: 60 },
+    $: (id) => dom.byId(id), gfx: {},
     applyResMode() {}, snapGameCam() {}, camEye: [0, 0, 0], camTgt: [0, 0, -1], camFov: 60,
   };
   for (const id of ["pc-move", "pc-look"]) {
@@ -43,8 +43,9 @@ function boot() {
     dom.byId(id).appendChild(nub);
   }
   const photomode = vm.runInContext("Photomode", ctx);
-  const api = photomode.create(G);
-  return { dom, G, api, ctx, photomode, key: (e) => {
+  const photoState = { mode: false, cam: { pos: [0, 0, 0], pitch: 0, yaw: 0, fov: 60 } };
+  const api = photomode.create(G, { photoState });
+  return { dom, G, photoState, api, ctx, photomode, key: (e) => {
     for (const listener of [...(listeners.get(e.type) || [])]) listener(e);
   } };
 }
@@ -53,17 +54,17 @@ const press = (key, code) => key({ type: "keydown", code, preventDefault() {}, s
 const dist = (p) => Math.hypot(p[0], p[1], p[2]);
 
 test("W+D for 1 s flies 34 m (the dial speed), not 48 (#9445)", () => {
-  const { G, api, key } = boot();
+  const { photoState, api, key } = boot();
   api.enterPhotoMode();
   press(key, "KeyW"); press(key, "KeyD");
   api.updatePhotoCam(1);
-  assert.ok(Math.abs(dist(G.photoCam.pos) - 34) < 1e-8, `moved ${dist(G.photoCam.pos)} m`);
+  assert.ok(Math.abs(dist(photoState.cam.pos) - 34) < 1e-8, `moved ${dist(photoState.cam.pos)} m`);
 });
 
 test("a straight key still flies the full dial speed (#9445)", () => {
-  const { G, api, key } = boot();
+  const { photoState, api, key } = boot();
   api.enterPhotoMode();
   press(key, "KeyW");
   api.updatePhotoCam(1);
-  assert.ok(Math.abs(dist(G.photoCam.pos) - 34) < 1e-8);
+  assert.ok(Math.abs(dist(photoState.cam.pos) - 34) < 1e-8);
 });

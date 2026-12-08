@@ -40,19 +40,19 @@ function boot(options = {}) {
   let closed = 0, restored = null, overlays = true, current = options.priorCamera || { open: false };
   const ltProfiles = { value: options.profiles || {} };
   const LT = options.LT || { exposureMul: 1, contrast: 1, sunElev: 12 };
-  const G = { $: dom.byId, canvas: dom.byId("game"), track: { name: "Monza", total: 1000 }, photoMode: !!options.priorPhoto,
+  const photoState = { mode: !!options.priorPhoto, cam: { pos: [1, 2, 3], yaw: 1, pitch: 0.3, fov: 60 } };
+  const G = { $: dom.byId, canvas: dom.byId("game"), track: { name: "Monza", total: 1000 },
     player: options.player || null, raceTimeOfDay: "day", raceWeather: "dry", weatherArc: options.arc || null,
     setTimeOfDay(v) { if (v !== undefined) G.raceTimeOfDay = v; return G.raceTimeOfDay; },
     weather(v) { if (v !== undefined) { G.weatherArc = null; G.raceWeather = v; } return G.raceWeather; },
-    photoCam: { pos: [1, 2, 3], yaw: 1, pitch: 0.3, fov: 60 },
     get _ltStore() { return ltProfiles.value; }, set _ltStore(v) { ltProfiles.value = v; },
     gfx: { capturePixels: () => { order.push("read"); return options.readback || Promise.resolve({ width: 160, height: 90, data: new Uint8ClampedArray(160 * 90 * 4).fill(123) }); } } };
   const freeCam = {
     state: () => current,
     setOverlaysVisible: (on) => { overlays = on; },
-    enterFrom: () => { order.push("enter"); G.photoMode = true; return true; },
+    enterFrom: () => { order.push("enter"); photoState.mode = true; return true; },
     panel: () => dom.byId("freecam-inner"),
-    close: (_pause, keep) => { closed++; order.push("close"); if (!keep) G.photoMode = false; },
+    close: (_pause, keep) => { closed++; order.push("close"); if (!keep) photoState.mode = false; },
     cmd: (v) => { current = v; restored = v; },
   };
   const garage = { prepareCapture: options.prepareCapture, snapshot: () => ({ az: 1, spin: options.garageSpin ?? true }), shot: (v) => order.push("shot:" + v), restore: (v) => { restored = v; order.push("restore"); },
@@ -107,10 +107,10 @@ function boot(options = {}) {
   // (light-tune-edit.js). Photo Studio must never reach it (#5040).
   G.setLightTune = (id, v) => { latchWrites.push([id, v]); storage.delete("apex26.perChunkOff"); storage.delete("apex26.envProbeOff"); return ltStore.set(id, v); };
   // The light-store deps exactly as game.js hands them over, so this boot cannot pass while production differs.
-  const PS = ctx.PhotoStudio, api = PS.create(G, { freeCam, garage, renderFrame: () => { order.push("draw"); options.renderSample?.(ctx.PhotoStudioBody.sampling); },
+  const PS = ctx.PhotoStudio, api = PS.create(G, { photoState, freeCam, garage, renderFrame: () => { order.push("draw"); options.renderSample?.(ctx.PhotoStudioBody.sampling); },
     ltStore: GAME_DEPS.has("ltStore") ? ltStore : undefined, ltSet: GAME_DEPS.has("ltSet") ? ltStore.set : undefined,
     borrowCar: options.borrowCar ? () => options.borrowCar(G) : undefined });
-  return { api, PS, win: ctx.window, Body: ctx.PhotoStudioBody, dom, order, downloads, canvasOps, G, storage, scene, LT, ltProfiles, ltWrites, latchWrites, windowEvents,
+  return { api, PS, win: ctx.window, Body: ctx.PhotoStudioBody, dom, order, downloads, canvasOps, G, photoState, storage, scene, LT, ltProfiles, ltWrites, latchWrites, windowEvents,
     closed: () => closed, restored: () => restored, overlays: () => overlays };
 }
 
@@ -752,7 +752,7 @@ test("capture draws before reading a live backbuffer, omits DOM overlays and dow
   assert.equal(b.canvasOps[0][0], "pixels"); assert.equal(b.canvasOps[0][1], 123);
   assert.equal(b.api.state().captured, true);
   await b.api.exportPhoto(); assert.deepEqual(b.downloads, ["apex26-photo.png"]);
-  b.api.close(true); assert.equal(b.closed(), 1); assert.equal(b.G.photoMode, false);
+  b.api.close(true); assert.equal(b.closed(), 1); assert.equal(b.photoState.mode, false);
 });
 test("native photo export awaits the share outcome and reports a cancelled or failed download", async () => {
   for (const outcome of ["success", "cancel", "failure"]) {
@@ -939,8 +939,8 @@ test("garage camera snapshot is restored and a borrowed FreeCam returns only on 
   b.api.open(); b.api.close(false); assert.equal(b.closed(), 1, "lifecycle teardown must hand ownership back to the game");
 });
 test("pre-existing photo mode keeps its pose on normal exit", () => {
-  const b = boot({ priorPhoto: true }); b.api.open(); b.G.photoCam.pos[0] = 99; b.api.close(true);
-  assert.equal(b.G.photoMode, true); assert.deepEqual(b.G.photoCam.pos, [1, 2, 3]);
+  const b = boot({ priorPhoto: true }); b.api.open(); b.photoState.cam.pos[0] = 99; b.api.close(true);
+  assert.equal(b.photoState.mode, true); assert.deepEqual(b.photoState.cam.pos, [1, 2, 3]);
 });
 test("DONE paints a busy state before restoring the scene (Escape door stays live)", () => {
   const frames = [], events = [];
@@ -1947,7 +1947,7 @@ test("#5743 P1: a borrowCar that throws hands FreeCam and photo mode back and op
   const b = boot({ borrowCar: () => { throw new Error("makeCars failed"); } });
   assert.equal(b.api.open({ source: "home-track" }), false);
   assert.equal(b.closed(), 1, "the camera handover is undone");
-  assert.equal(b.G.photoMode, false);
+  assert.equal(b.photoState.mode, false);
   assert.equal(b.overlays(), true, "FreeCam's guides come back");
   assert.equal(b.api.state().open, false);
   // A later open still works.

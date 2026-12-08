@@ -2,7 +2,7 @@
    tear down its UI during a race that has never opened the editor. */
 const LightingTunerDoor = (function () {
   "use strict";
-  function create(G) {
+  function create(G, deps) {
     let panel = null;
     async function ensure() {
       if (panel) return panel;
@@ -12,7 +12,7 @@ const LightingTunerDoor = (function () {
         if (typeof TunerPanel === "undefined") return null;
       }
       if (!panel) {
-        panel = TunerPanel.create(G);
+        panel = TunerPanel.create(G, deps);
         opener.bind();
       }
       return panel;

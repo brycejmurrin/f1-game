@@ -24,7 +24,7 @@ const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 
 const SNIP = { filename: "vm-snippet:vm-boot-pool" };
-const G_KEYS = ["state", "session", "flow", "seasonMode", "practice", "timeTrial", "paused", "frozen", "photoMode",
+const G_KEYS = ["state", "session", "flow", "seasonMode", "practice", "timeTrial", "paused", "frozen",
   "headlessMode", "raceGrid", "raceWeather", "raceLaps", "raceChangeable", "raceTimeOfDay", "raceTyreWear", "trackIdx",
   "soundOn", "setupPreviewOn", "PACE", "DRIFT", "PLAYER_GRIP", "FRONT_GRIP", "ROAD_FOLLOW", "raceT", "camMode"];
 
@@ -50,6 +50,7 @@ export function bootPool(cfg = {}) {
   function fingerprint(g) {
     const { G, apex: a, sandbox: sb, ctx } = g, ls = sb.localStorage, doc = sb.document, fp = {};
     for (const k of G_KEYS) fp["G." + k] = G[k];
+    fp["photoMode"] = g.made.Photomode.photoState.mode;   // the photo state lives off G (#9281 m3)
     fp["gfx.isMobile"] = G.gfx && G.gfx.isMobile;
     fp.caution = JSON.stringify(a.caution());
     fp.flagHold = a.flagHold().on;

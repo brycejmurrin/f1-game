@@ -121,14 +121,14 @@ test("photo mode routes every drawn car through the lazy full-tier picker", () =
   const src = fs.readFileSync(path.join(ROOT, "js/car/car-draw.js"), "utf8");
   assert.match(src, /const tex = decalTextureFor\(team, num, usePlayerSetup\);/,
     "drawCarDecals must take its atlas from decalTextureFor (the photo-mode picker)");
-  // And photoMode must NOT have been folded into usePlayerSetup, which selects
+  // And photoState.mode must NOT have been folded into usePlayerSetup, which selects
   // the player's SETUP for teamDecalState and means something else entirely.
   // Optional setup/stamp args key a career hire / AI shelf; the second arg is
   // still plain usePlayerSetup.
   assert.match(src, /teamDecalState\(team, usePlayerSetup(?:, setup, stamp)?\)/,
     "the setup state must keep reading plain usePlayerSetup");
   assert.doesNotMatch(src, /teamDecalState\(team,\s*usePlayerSetup\s*\|\|/,
-    "photoMode must not fold into the setup-state argument");
+    "photoState.mode must not fold into the setup-state argument");
   assert.match(src, /function flushDecals\(night\) \{\s*planPhotoAtlases\(\);/,
     "the per-frame plan runs before the decal queue is drawn");
 });
@@ -178,7 +178,8 @@ function decalRig(opts = {}) {
   const paintHelpers = ["PEER_TAG", "FACTORY_TAG", "livOf", "kid", "livTag"].map((n) => src.match(new RegExp("    (?:const " + n + " =|function " + n + "\\().*\\n"))[0]).join("");
   const built = [], freed = [], idle = [], hiLiveries = [];
   const live = { id: "std" };   // the livery the garage has selected NOW
-  const G = { photoMode: false, camEye: [0, 0, 0], store: { rev: 1 }, getLiveryId: () => live.id,
+  const photoState = { mode: false, cam: {} };
+  const G = { camEye: [0, 0, 0], store: { rev: 1 }, getLiveryId: () => live.id,
     gfx: { createTexture: (a) => { const t = { atlas: a }; built.push(a); return t; }, freeTexture: (t) => freed.push(t.atlas) } };
   // 5th arg hiRes: preview vs deferred full. isPlayer without hiRes → preview.
   const LiveryTex = {
@@ -190,6 +191,7 @@ function decalRig(opts = {}) {
     },
   };
   const make = new Function("G", "LiveryTex", "deps", "Log", "requestIdleCallback", "setTimeout", "idle", `
+    const { photoState } = deps;
     const V = G;   // car-draw's read-only render view (#9284 m3)
     const DECAL_TEX_CACHE_MAX = 36;
     const _decalTeams = [], _decalNums = [], _decalMats = [], _decalSetup = [];
@@ -220,10 +222,10 @@ function decalRig(opts = {}) {
       hiResDone: () => (_hi ? _hi.done.size : 0),
       invalidate(teamId) { invalidateDecalTextures(teamId); },
     };`);
-  const api = make(G, LiveryTex, { resolveLivery: () => ({ id: live.id }) }, { warn() {} },
+  const api = make(G, LiveryTex, { resolveLivery: () => ({ id: live.id }), photoState }, { warn() {} },
     (cb) => { idle.push(cb); }, (cb) => { idle.push(cb); }, idle);
   const pick = (id) => { live.id = id; G.store.rev++; };   // a garage livery click: a store write
-  return { G, api, built, freed, idle, hiLiveries, pick };
+  return { G, photoState, api, built, freed, idle, hiLiveries, pick };
 }
 const team = (id) => ({ id });
 function grid(n) {
@@ -345,12 +347,12 @@ test("invalidate frees both the live atlas and a parked hi-res-swap preview", ()
 });
 
 test("entering photo mode on a grid builds ONE player-tier atlas a frame, nearest the camera first", () => {
-  const { G, api, built } = decalRig();
+  const { photoState, api, built } = decalRig();
   const cars = grid(21);
   api.frame(cars);                               // racing: player preview, rivals half
   const racing = built.length;
   assert.equal(built.filter((a) => a.endsWith(":prev")).length, 1, "only the player's car is player-tier outside photo mode");
-  G.photoMode = true;
+  photoState.mode = true;
   const drawn = api.frame(cars);
   assert.equal(built.length - racing, 1, "one atlas build on the first photo frame, not twenty-one");
   assert.equal(drawn[1], "t1#11:prev", "the rival nearest the camera got the player-tier preview");
@@ -363,9 +365,9 @@ test("entering photo mode on a grid builds ONE player-tier atlas a frame, neares
 });
 
 test("the photo set follows the camera, and closing photo mode frees every photo atlas", () => {
-  const { G, api, built, freed } = decalRig();
+  const { G, photoState, api, built, freed } = decalRig();
   const cars = grid(21);
-  G.photoMode = true;
+  photoState.mode = true;
   for (let f = 0; f < 10; f++) api.frame(cars);
   // Fly to the back of the grid: the front six are no longer drawn.
   const back = cars.slice(16);                  // six rivals
@@ -375,7 +377,7 @@ test("the photo set follows the camera, and closing photo mode frees every photo
   assert.ok(freed.some((a) => a === "t1#11:prev"), "a player-tier atlas no longer drawn was evicted for one in view");
   const drawn = api.frame(back);
   assert.ok(drawn.every((a) => a.endsWith(":prev")), "photo rivals stay at the player-tier preview, never :hi");
-  G.photoMode = false;
+  photoState.mode = false;
   const before = freed.length;
   api.frame(cars);
   assert.equal(freed.length - before, 6, "the first frame after photo mode frees the six photo atlases");
@@ -384,9 +386,9 @@ test("the photo set follows the camera, and closing photo mode frees every photo
 });
 
 test("photo rivals never mint a :hi atlas; only the real player does", () => {
-  const { G, api, built } = decalRig();
+  const { photoState, api, built } = decalRig();
   const cars = grid(5);
-  G.photoMode = true;
+  photoState.mode = true;
   for (let f = 0; f < 8; f++) api.frame(cars);
   api.flushHiRes();
   api.frame(cars);

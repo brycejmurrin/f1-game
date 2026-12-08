@@ -143,7 +143,7 @@ function recordedFinish() {
   const car = { s: 1, x: 2, head: .3, speed: 20, px: 10, py: 1, pz: 30, steer: .2, yawVis: .4, finPos: 1 };
   const G = { player: car, cars: [car], raceT: 0, gfx: {}, netPlay: { active: () => false },
     camVantage: () => ({ eye: [0, 4, -10], target: [0, 1, 0], fov: 58 }) };
-  const replay = R.ReplayBuf.create(G);
+  const replay = R.ReplayBuf.create(G, undefined, { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } });
   for (let i = 0; i < 4; i++) { G.raceT = i; car.px = 10 + i; replay.sample(i, G.cars); }
   Object.assign(car, { s: 100, px: 200, pz: 300, head: 1, yawVis: 2,
     rPrevS: 99, rPrevX: 0, rPrevPx: 190, rPrevPz: 290, rPrevHead: .9, rPrevYawVis: undefined });
@@ -341,7 +341,7 @@ function highlightsRig({ sound = true } = {}) {
   const cars = [player, rival];
   const G = { player, cars, raceT: 0, gfx: {}, dbgCam: null, netPlay: { active: () => false },
     camVantage: () => ({ eye: [0, 4, -10], target: [0, 1, 0], fov: 58 }) };
-  const replayBuf = ReplayBuf.create(G);
+  const replayBuf = ReplayBuf.create(G, undefined, { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } });
   for (let i = 0; i < 90; i++) {   // 3 s of race in the ring; untagged, so the reel is the window clip
     const t = i / 30; G.raceT = t;
     for (const c of cars) { c.s = c.speed * t; c.pz = c.s; }
@@ -361,7 +361,7 @@ function highlightsRig({ sound = true } = {}) {
     director: { tick: noop, reset: noop }, mirrorPass: { preparing: () => false }, replayBuf, resultsCam, RaceCeremony: { get: () => null }, raceT: 3,
     GameAudio: audio.GameAudio, soundOn: sound, player, cars, rivalAudio,
     naturalGear: (v) => (v < 30 ? 2 : 6), rpmFor: (g, v) => Math.min(15000, 5000 + v * 1000 / g), isWetAt: () => false, vTop: () => 90,
-    _poseAt: null, photoMode: false, setupPreviewOn: false, announceT: 0, hitStop: 0, frozen: false, raceRestarting: false, track: {}, physAcc: 0, PHYS_DT: 1 / 60,
+    _poseAt: null, photoState: { mode: false }, setupPreviewOn: false, announceT: 0, hitStop: 0, frozen: false, raceRestarting: false, track: {}, physAcc: 0, PHYS_DT: 1 / 60,
     banner: { tick() {}, clear() {}, announce() {}, get t() { return 0; } }, feel: { shake: 0, camRoll: 0, hitStop: 0 },
     renderAlpha: 0, clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)), updateHud: noop, render: noop, update: noop, updatePhotoCam: noop,
   });
@@ -661,7 +661,7 @@ function pausedSettingsRig({ mode = "30", hz = 60, preview = "" } = {}) {
     replayBuf: { isScrubbing: () => preview === "scrub", tickScrub: noop },
     els: { lighting: { hidden: preview !== "lighting" }, camtune: { hidden: preview !== "camera" },
       flyby: { hidden: preview !== "flyby" }, pmsettings: { hidden: false } },
-    setupPreviewOn: preview === "garage", photoMode: preview === "photo", updatePhotoCam: noop,
+    setupPreviewOn: preview === "garage", photoState: { mode: preview === "photo" }, updatePhotoCam: noop,
     GameAudio: { feedReplayScrub: () => calls.audio++ }, soundOn: false, player: {}, cars: [],
     naturalGear: noop, rpmFor: noop, rivalAudio: {}, isWetAt: noop, vTop: noop,
     XrBoot: { comfort: () => false }, render: (dt) => { calls.render++; calls.dt += dt; calls.deltas.push(dt); },
@@ -705,10 +705,10 @@ test("Settings skip then live photo flushes pending time and marks every preview
   do frame(1); while (!ctx.RenderRate.drew());   // on a Settings draw: the 20 Hz phase is known
   calls.deltas.length = 0;
   frame(1); assert.equal(ctx.RenderRate.drew(), false);
-  ctx.photoMode = true;
+  ctx.photoState.mode = true;
   frame(1); assert.equal(ctx.RenderRate.drew(), true);
   frame(1); assert.equal(ctx.RenderRate.drew(), true);
-  ctx.photoMode = false;
+  ctx.photoState.mode = false;
   frame(1); assert.equal(ctx.RenderRate.drew(), true, "back on the sheet: it draws at once (#5049)");
   frame(1); assert.equal(ctx.RenderRate.drew(), false);
   assert.deepEqual(calls.deltas.map(dt => Math.round(dt * 6000)), [200, 100, 100]);
@@ -718,9 +718,10 @@ test("resuming after a forced preview judges the actual preceding draw", () => {
   const { ctx, frame } = pausedSettingsRig({ mode: "half" });
   do frame(1); while (!ctx.RenderRate.drew());
   frame(1); assert.equal(ctx.RenderRate.drew(), false);
-  ctx.photoMode = true; frame(1);
+  ctx.photoState.mode = true; frame(1);
   const judged = [], noop = () => {};
-  Object.assign(ctx, { paused: false, photoMode: false, frozen: true, raceRestarting: false, track: null, raceT: 0,
+  ctx.photoState.mode = false;
+  Object.assign(ctx, { paused: false, frozen: true, raceRestarting: false, track: null, raceT: 0,
     PerfGov: { tick: (_ms, drew) => judged.push(drew) },
     banner: { tick: noop }, feel: { hitStop: 0 }, physAcc: 0, PHYS_DT: 1 / 60,
     clamp: (n, lo, hi) => Math.max(lo, Math.min(n, hi)), renderAlpha: 0, updateHud: noop });

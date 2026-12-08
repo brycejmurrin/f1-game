@@ -35,7 +35,7 @@ const positionLabel = (pct, total) => (total > 0 ? Math.round((+pct || 0) / 100 
 // settings-export.js and results-sheet.js). PhotoStudio is read at call time (a harness may stub it).
 const downloadError = (e) => PhotoStudio.shareCancelled(e) ? "Download cancelled." : "Download failed: " + PhotoStudio.text(e && e.message);
 function create(G, deps) {
-  deps = deps || {};
+  const { photoState } = (deps = deps || {});
   const root = G.$("photo-studio");
   if (!root) return null;
   // PHOTO LIGHTING writes the live store only (deps.ltStore.set, or deps.ltSet), into the
@@ -98,7 +98,7 @@ function create(G, deps) {
   }, "ps-depth-focus");
   focalInput.addEventListener("input", () => { lens.mm = +focalInput.value; paintFocal(); });
   function paintFocal() {
-    const fov = isGarage() ? deps.garage?.currentFov?.() || 36 : G.dbgCam?.fov || G.photoCam?.fov || 60;
+    const fov = isGarage() ? deps.garage?.currentFov?.() || 36 : G.dbgCam?.fov || photoState.cam?.fov || 60;
     const stockMm = Math.max(1, Math.round(PhotoStudio.focalMm(fov * Math.PI / 180, G.gfx?.aspect || 16 / 9)));
     const mm = lens.mm ?? stockMm;
     focalInput.min = String(Math.min(8, stockMm, mm));
@@ -693,8 +693,8 @@ function create(G, deps) {
     } else {
       const fc = camera();
       const prior = fc && (fc.state ? fc.state() : fc.cmd ? fc.cmd() : null);
-      st.borrowed = { open: prior && prior.open, state: prior, photo: !!G.photoMode,
-        pose: G.photoCam ? { pos: G.photoCam.pos.slice(), yaw: G.photoCam.yaw, pitch: G.photoCam.pitch, fov: G.photoCam.fov } : null };
+      st.borrowed = { open: prior && prior.open, state: prior, photo: !!photoState.mode,
+        pose: photoState.cam ? { pos: photoState.cam.pos.slice(), yaw: photoState.cam.yaw, pitch: photoState.cam.pitch, fov: photoState.cam.fov } : null };
       if (!fc || !fc.enterFrom || !fc.enterFrom({})) return false;
       if (opts.view && fc.cmd) fc.cmd({ eye: opts.view.eye, target: opts.view.tgt, fov: opts.view.fov });
       const p = fc.panel ? fc.panel() : G.$("freecam-inner"); if (p) p.hidden = true;
@@ -804,13 +804,13 @@ function create(G, deps) {
         fc.cmd(prior.state); if (fc.setOverlaysVisible) fc.setOverlaysVisible(true); const p = fc.panel ? fc.panel() : G.$("freecam-inner"); if (p) p.hidden = false;
       } else {
         if (fc && fc.close) fc.close(false, !!(back && prior && prior.photo)); else if (fc && fc.cmd) fc.cmd(false);
-        if (back && prior && prior.photo && prior.pose && G.photoCam) {
-          G.photoCam.pos.splice(0, 3, ...prior.pose.pos); G.photoCam.yaw = prior.pose.yaw; G.photoCam.pitch = prior.pose.pitch; G.photoCam.fov = prior.pose.fov;
+        if (back && prior && prior.photo && prior.pose && photoState.cam) {
+          photoState.cam.pos.splice(0, 3, ...prior.pose.pos); photoState.cam.yaw = prior.pose.yaw; photoState.cam.pitch = prior.pose.pitch; photoState.cam.fov = prior.pose.fov;
         }
       }
       st.borrowed = null;
     }
-    if (deps.onClose) deps.onClose({ restoredPhoto: !!G.photoMode });
+    if (deps.onClose) deps.onClose({ restoredPhoto: !!photoState.mode });
     // Hide before returnTo(): body.photo-studio-open forces #rotate-device
     // display:none, so setPaused → syncRotateBlocker would miss the portrait
     // gate and leave the pause card up (photo-studio.spec.js race close).

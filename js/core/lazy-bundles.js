@@ -853,7 +853,7 @@ function ensureAudio() {
     // Crowd ambience (Radio r9): bind the live G façade without touching game.js.
     try {
       if (typeof CrowdAudio !== "undefined" && CrowdAudio && CrowdAudio.bind) {
-        CrowdAudio.bind(ctxOrNull());
+        CrowdAudio.bind(ctxOrNull(), deps.photoState);
       }
     } catch (e) { Log.warn("audio", "CrowdAudio.bind failed: " + (e && e.message)); }
     audioHooked = true;
