@@ -100,7 +100,7 @@ page worked); `grok.com/help/grok-bot` (not parsed). No host was wholly unreacha
 
 | # | Old behaviour or assumption | Current rule | Source |
 | --- | --- | --- | --- |
-| C1 | Read the dispatch Action and `dispatch:pause` | `dispatch.yml` retired 2026-11-25 (#6536, PR #6549); `dispatch:pause` is read by nothing | `steward/references/labels.md` row `dispatch:pause`; `docs/notes/ISSUE-TRIAGE-2026-11-30.md:229` |
+| C1 | Read the dispatch Action and `dispatch:pause` | `dispatch.yml` retired 2026-11-25 (#6536, PR #6549); `dispatch:pause` is read by nothing | `steward/references/labels.md` row `dispatch:pause`; `docs/archive/notes/ISSUE-TRIAGE-2026-11-30.md:229` |
 | C2 | Post `claims #n — cursor:<bc id> (posted by grok:DAD)` right **after** launch | Claim **before** launch, after a stand-down check (#8360 row 10: Codex and Cursor took the same three issues within 6 minutes, leaving 3 duplicate PRs for ~4.1 h) | `vendors.md` §Grok launcher vs §Every non-Claude host |
 | C3 | The claim-before-launch recipe is `open-pr.mjs --dry-run --lane cursor --owner <host>:<id>` | The bc id does not exist before launch, and a `grok:DAD` claim makes the worker's own `open-pr --owner cursor:<bc>` refuse (`first.owner !== owner`, `tools/ci/open-pr.mjs:139`). The prompt bridges this with release-then-reclaim (§3, skill apex26-launcher RE-CLAIM); repo fix proposal R1 | `open-pr.mjs` `claimState` |
 | C4 | DAD-owned PRs with `lane:grok` / `owner: grok:DAD` | `open-pr.mjs:114` refuses `--lane grok`, and a launcher that never edits code owns no PR. The prompt drops DAD-owned PRs | `open-pr.mjs:114`; `labels.md` row `lane:*` |
