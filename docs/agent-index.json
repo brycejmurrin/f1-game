@@ -4422,6 +4422,11 @@
       "roster": "LAZY_PERF"
     },
     {
+      "path": "js/perf/bench-summary.js",
+      "global": "BenchSummary",
+      "roster": "LAZY_PERF"
+    },
+    {
       "path": "js/perf/gfx-debug-overlay.js",
       "global": "GfxDebug",
       "roster": "LAZY_DEV"

@@ -1122,6 +1122,7 @@ const LAZY_PERF = [
   "js/perf/gpu-test-run.js",   // GpuTestRun: PHONE TEST > GPU TEST, one-tap phase run over SoakRun
   "js/perf/phone-recorder.js", // PhoneRecorder: SETTINGS > METRICS > PHONE TEST (RECORD / SHARE soak JSON, #1633)
   "js/perf/bench-capture.js",  // BenchCapture: BENCHMARK's per-leg profiling record; bench-run.js hooks it
+  "js/perf/bench-summary.js",  // BenchSummary: BENCHMARK's pure results arithmetic (overs, medians, scene rows, advice)
   "js/perf/bench-run.js",      // BenchRun: SETTINGS > GRAPHICS > BENCHMARK (#bench), resumes across reloads
   "js/perf/metrics-panel.js",  // GameMetricsPanel: the METRICS overlay painter; GameMetrics (FULL) asks for it when ON (#4978 row 3)
 ];
