@@ -1961,6 +1961,8 @@
     "tests/unit/wind.test.mjs",
     "// BitmapDecode.strip pack-strip lane (apex26.packDecodeWorker, default OFF): worker bytes equal sharp's per layer; OFF/refused/crash answer null. VM, ~3 s.",
     "tests/unit/worker-pack-strip.test.mjs",
+    "// A called workflow (`uses: ./.github/workflows/X.yml`) asks for no job permission its caller does not grant: pages.yml → ci.yml startup_failure, 2026-12-08. Parsed YAML, < 0.2 s.",
+    "tests/unit/workflow-lint-call-permissions.test.mjs",
     "// ci.yml structure read from the PARSED YAML (job → step by name): base-green plan, geometry filter, behind-ship step. ~0.3 s.",
     "tests/unit/workflow-lint-ci-plan.test.mjs",
     "// tools/check/workflow-lint.mjs: actionlint + zizmor (offline) over .github/workflows; fails a planted bad workflow, passes the tree.",
