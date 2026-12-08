@@ -127,11 +127,11 @@ Run one simple command per Bash call (no `&&`, `|`, `;`, `$()` or `git -C`) so a
 
 ## Hand-back — copy, fill, send as your final message
 
-Replace every `<…>` (row numbers are digits: 1, 2, …), delete the rows you do not use, add nothing above the first line. Out of turns or denied: keep the rows you decided and add one line `UNREAD <what is left and why>`; the contract hook (`.claude/hooks/subagent-contract.py`) then waives the closing lines, never the row shape.
+Replace every `<…>` and the example cite with the A `path:line` you read and `holds` with your verdict (`holds`, `false`, `stale` or `unread`; row numbers and line numbers are digits), delete the rows you do not use, add nothing above the first line. Out of turns or denied: keep the rows you decided and add one line `UNREAD <what is left and why>`; the contract hook (`.claude/hooks/subagent-contract.py`) then waives the closing lines, never the row shape.
 
 ```
 VERDICT <OK|FIX> — <why> | report: <path>
-CLAIM 1 | <A file>:<line> | <B unit> | <holds|false|stale|unread> | <probe + rc>
+CLAIM 1 | AGENTS.md:12 | <B unit> | holds | <probe + rc>
 collisions: <none | A:line vs B:line — fact>
 cycles: <none | A → B → A>
 ```

@@ -7,6 +7,7 @@ import { seedStore } from '../helpers/seed-store.mjs';
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { GAME_REL } from "../helpers/game-source.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 const read = p => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const sheet = read('js/garage/setup-sheet.js');
 const plain = v => JSON.parse(JSON.stringify(v));
@@ -36,6 +37,7 @@ function dirtyExitFixture(from) {
     LiveryTex: { NUM_FONT_IDS: ['default'], SPONSOR_PACK_IDS: ['default'], SPINE_LOGO_IDS: ['stripe', 'contours'], FILL_SURFACES: [] },
   });
   context.window = context;
+  context.Screens ??= screensStub((id) => context.document?.getElementById?.(id) ?? null);   // #7924 m8a
   const run = path => vm.runInContext(read(path), context, { filename: absSrc(path) });
   for (const path of ['js/core/mat4.js', 'js/physics/consts.js', 'js/car/parts.js', 'js/data/teams.js',
     'js/garage/experience.js', 'js/garage/setup-tune.js', 'js/garage/setup-experiments.js', 'js/car/livery-design.js', 'js/garage/livery-design-editor.js']) run(path);
@@ -120,7 +122,7 @@ test('an unedited garage draft exits in one tap and an old confirmation cannot a
 function tuneFixture() {
   const dom = makeDom(), saved = new Map(), timers = new Map(), writes = { n: 0 };
   let timerId = 0;
-  const context = vm.createContext({ document: dom.document, GameStore: { store: {
+  const context = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), GameStore: { store: {
     get: (k, d) => saved.get(k) ?? d, set: (k, v) => { writes.n++; return v === undefined ? saved.delete(k) : saved.set(k, v); },
   } }, setTimeout: (fn) => { timers.set(++timerId, fn); return timerId; }, clearTimeout: (id) => { timers.delete(id); }, PhysicsConsts: { BB_REF: .56, LAT_MAX: 20 }, csVisitTunes: new Map(), csTuneExperiments: new Map(),
     $: id => dom.byId(id), csLabel: text => { const n = dom.document.createElement('h3'); n.textContent = text; return n; },
@@ -284,7 +286,7 @@ test('coverage cache remeasures same-sized dock changes and panel identity, but 
 });
 test('deferred garage builds cannot run after hide or clear a newer visit busy state', () => {
   const dom = makeDom(), queue = []; let builds = 0;
-  const c = vm.createContext({ document: dom.document, $: id => dom.byId(id), Log: { info() {} },
+  const c = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), $: id => dom.byId(id), Log: { info() {} },
     els: { select: dom.byId('select'), overlay: dom.byId('overlay') }, G: { teamIdx: 0 }, Teams: { LIST: [{ id: 'haas' }] },
     tuneExperiments: { visit() {} }, SetupTune: { get: () => ({ arbF: 5 }) }, csVisitGeneration: 0, csVisitTunes: new Map(), csTuneExperiments: new Map(),
     requestAnimationFrame: cb => queue.push(cb), buildSetup: () => builds++, syncGarageExitChrome() {},
@@ -325,6 +327,7 @@ test('palette rebuild preserves only palette-owned focus, including repeated mat
     LiveryTex: { NUM_FONT_IDS: ['default'], SPONSOR_PACK_IDS: ['default'], SPINE_LOGO_IDS: ['stripe', 'contours'], FILL_SURFACES: [] },
   });
   context.window = context;
+  context.Screens ??= screensStub((id) => context.document?.getElementById?.(id) ?? null);   // #7924 m8a
   const run = path => vm.runInContext(read(path), context, { filename: absSrc(path) });
   for (const path of ['js/core/mat4.js', 'js/physics/consts.js', 'js/car/parts.js', 'js/data/teams.js',
     'js/garage/experience.js', 'js/garage/setup-tune.js', 'js/garage/setup-experiments.js', 'js/garage/surface-inspection.js',
@@ -376,7 +379,7 @@ test('palette rebuild preserves only palette-owned focus, including repeated mat
 test('research-only purchase keeps fitted part and explains the exact cap shortfall', () => {
   const dom = makeDom(), row = dom.document.createElement('button'), main = dom.document.createElement('div');
   let money = 100, unlocked = false, fitted = 'old', allowResearch = true;
-  const c = vm.createContext({ document: dom.document, row, main, opt: { id: 'new', cost: 80 }, active: false, locked: true,
+  const c = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), row, main, opt: { id: 'new', cost: 80 }, active: false, locked: true,
     team: { id: 'haas' }, activeCat: { id: 'aero' }, unlimited: false, cap: 100,
     G: { soundOn: false }, $: id => dom.byId(id), reject() {},
     fitCostNow: () => 50, getTeamParts: () => ({ aero: fitted }), resolveOpt: () => ({ cost: 20 }), Parts: { getCost: () => 70 },
@@ -394,7 +397,7 @@ test('research-only purchase keeps fitted part and explains the exact cap shortf
 test('a refused fit after a charged research redraws the row (#6864 H3)', () => {
   const dom = makeDom(), row = dom.document.createElement('button'), main = dom.document.createElement('div');
   let rebuilds = 0, rejects = 0;
-  const c = vm.createContext({ document: dom.document, row, main, opt: { id: 'new', cost: 10 }, active: false, locked: true,
+  const c = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), row, main, opt: { id: 'new', cost: 10 }, active: false, locked: true,
     team: { id: 'haas' }, activeCat: { id: 'aero' }, unlimited: false, cap: 100,
     G: { soundOn: false }, $: id => dom.byId(id), reject: () => { rejects++; },
     getTeamParts: () => ({ aero: 'old' }), resolveOpt: () => ({ cost: 20 }), Parts: { getCost: () => 70 },
@@ -425,7 +428,7 @@ test('research cash advisory uses actual research price and active career, witho
   const Career = { inCareer: () => active, researchCost: () => 57, data: () => { throw Error('saved data is not active authority'); },
     planning: () => { planCalls++; return { cash: price => { askedPrice = price; return { afterPurchase: 43, wages: 60, low: 0, unlimited: false }; } }; },
   };
-  const c = vm.createContext({ document: dom.document, main, Career, opt: { cost: 20 }, locked: true, unlimited: false, cap: 100,
+  const c = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), main, Career, opt: { cost: 20 }, locked: true, unlimited: false, cap: 100,
     team: { id: 'haas' }, activeCat: { id: 'aero' }, fitCostNow: () => 50 });
   const start = sheet.indexOf('    const shortfall = locked && !unlimited'), end = sheet.indexOf('\n\n    const reject', start);
   const run = () => vm.runInContext('{' + sheet.slice(start, end) + '}', c);
@@ -445,7 +448,7 @@ function measuredFixture() {
   const store = { get: (k,d) => saved.has(k) ? structuredClone(saved.get(k)) : d,
     set(k,v) { return this.write(k,v).durable; }, keyRevision: k => revisions.get(k) || 0,
     write(k,v) { saved.set(k, structuredClone(v)); revisions.set(k,(revisions.get(k)||0)+1); return {ok:true,durable:true}; } };
-  const ctx = vm.createContext({ document: dom.document, GameStore:{store}, PhysicsConsts:{BB_REF:.56} });
+  const ctx = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), GameStore:{store}, PhysicsConsts:{BB_REF:.56} });
   for (const file of ['setup-tune','setup-presets','setup-trials']) vm.runInContext(read('js/garage/'+file+'.js'),ctx);
   const S=vm.runInContext('SetupTune',ctx), P=vm.runInContext('SetupPresets',ctx), T=vm.runInContext('SetupTrials',ctx);
   const context=()=>({unscored:true,stableWeather:true,physics:'rev1',car:'haas',parts:{engine:'a'},track:'monza',point:0,weather:{type:'dry',wet:0},tyres:{id:'medium',wear:0,temp:85},fuel:1,energy:1,assists:{traction:false}});
@@ -699,7 +702,7 @@ function reloadable(saved, opts = {}) {
     },
     removeItem: k => saved.delete(k),
   };
-  const ctx = vm.createContext({ document: dom.document, localStorage, Career: opts.career, PhysicsConsts:{BB_REF:.56}, setTimeout: fn => timers.push(fn) });
+  const ctx = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), localStorage, Career: opts.career, PhysicsConsts:{BB_REF:.56}, setTimeout: fn => timers.push(fn) });
   seedStore(ctx);
   for (const file of ['setup-tune','setup-presets','setup-trials']) vm.runInContext(read('js/garage/'+file+'.js'),ctx,{filename:absSrc('js/garage/'+file+'.js')});
   timers.splice(0).forEach(fn => fn());

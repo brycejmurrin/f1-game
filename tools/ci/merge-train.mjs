@@ -936,7 +936,7 @@ const SCREEN_WHY_MAX = 200;
 /** A verdict's why as plain one-line text: it lands in the train PR body beside the manifest marker. Pure. */
 const plainWhy = (w) => String(w ?? "").replace(/[<>`\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, SCREEN_WHY_MAX);
 
-/** Parse a screen file's text. `{tip, skip?, cars:[{pr, head, ok, why}]}`, plus `stack`, `rebase`, or a late-car
+/** Parse a screen file's text. `{tip, skip?, cars:[{pr, head, ok, why}], lane?}`, plus `stack`, `rebase`, or a late-car
  *  `join` / `next` (onto the open train). null when it is not a valid screen. Pure. */
 export function readScreen(text) {
   let j;
@@ -970,7 +970,9 @@ export function readScreen(text) {
     if (!Number.isInteger(pr) || pr < 1 || !SHA.test(head) || typeof c.ok !== "boolean") return null;
     cars.push({ pr, head, ok: c.ok, why: plainWhy(c.why) });
   }
-  const base = { tip, skip: "", cars };
+  // #9184 row 1: the broad-car lane the screen picked (planTrain `lane`); the build follows it. Anything else: none.
+  const lane = Number.isInteger(j.lane) && j.lane > 0 && cars.some((c) => c.pr === j.lane) ? j.lane : 0;
+  const base = { tip, skip: "", cars, ...(lane ? { lane } : {}) };
   if (onto) return { ...base, ...(join ? { join } : {}), ...(next ? { next } : {}), onto };
   return stack ? { ...base, stack } : rebase ? { ...base, rebase } : base;
 }
@@ -1213,8 +1215,9 @@ export function targetedSuspect({ red, suspects, ready = [], cwd = ROOT, git = g
 
 /** The next train from live state. Reads GitHub and fetches car heads into `cwd`; writes only git objects. `onto`: the
  *  open train to stack on ({ number, head: { sha }, body }): the fold's base is its head and its cars are left out
- *  (TWO TRAINS IN FLIGHT); null folds onto the deploy tip as before. */
-export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, now = Date.now(), log = (_s) => {}, acceptFor = null, onto = null, carGate = null, bisect = true, broadOf = null, runFailed = junitFailedOfRun } = {}) {
+ *  (TWO TRAINS IN FLIGHT); null folds onto the deploy tip as before. `lane`: the screen file's broad-car lane pick
+ *  (readScreen `lane`, 0 = none) for the build; undefined picks it here (the screen). */
+export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, now = Date.now(), log = (_s) => {}, acceptFor = null, onto = null, carGate = null, bisect = true, broadOf = null, lane: laneHint = undefined, runFailed = junitFailedOfRun } = {}) {
   const { evaluate, retestBound, RETEST_REFUSE_MS } = await import("./merge-gate.mjs");
   const gateOf = carGate || ((pr, sha) => evaluate({ pr, sha, request, trusted: true, forTrainCar: true }));
   const open = listPulls(request, "open");
@@ -1312,29 +1315,50 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
   const bisecting = bisect && hist.suspects.size > 0 && suspectCap < max;
   const mode = bisectMode({ bisecting, under, suspects: hist.suspects });
   // A LANE FOR A BROAD CAR (above): a broad car passed over by STARVE_TRAINS trains rides the next train alone.
-  const idle = !running.length && !past.some((t) => now - Date.parse(t.closed) < TRAIN_IDLE_MIN * 60_000);
-  const lane = broadLane({ ready, starved: broadStarvedPrs(trainRows.map((p) => p.body)), idle,
-    broadOf: broadOf || broadAlone({ base, newer: [], git, bound: retestBound, limitMs: RETEST_REFUSE_MS }) });
-  if (lane) log(`  broad-car lane: #${lane.pr} is broad alone and was passed over by ${STARVE_TRAINS} trains (or waits alone): it rides a 1-car train; the other cars ride the next one`);
+  // LANE FROM THE SCREEN (#9184 row 1): `laneHint` undefined (the screen, --plan) picks the lane here; a number (the
+  // build, from its screen file: 0 = none) takes the screen's pick and never re-derives it, so the build cannot pick a
+  // different lane than the one the screen measured.
+  let lane = null;
+  if (laneHint === undefined) {
+    const idle = !running.length && !past.some((t) => now - Date.parse(t.closed) < TRAIN_IDLE_MIN * 60_000);
+    lane = broadLane({ ready, starved: broadStarvedPrs(trainRows.map((p) => p.body)), idle,
+      broadOf: broadOf || broadAlone({ base, newer: [], git, bound: retestBound, limitMs: RETEST_REFUSE_MS }) });
+    if (lane) log(`  broad-car lane: #${lane.pr} is broad alone and was passed over by ${STARVE_TRAINS} trains (or waits alone): it rides a 1-car train; the other cars ride the next one`);
+  } else if (laneHint) {
+    lane = ready.find((c) => c.pr === laneHint) || null;
+    if (lane) log(`  broad-car lane: #${lane.pr}, the screen's pick: it rides a 1-car train; the other cars ride the next one`);
+    else log(`  broad-car lane: #${laneHint}, the screen's pick, is refused here (${skipped.filter((d) => d.pr === laneHint).map((d) => d.why).join("; ") || "not a ready car"}); the normal fold of the other screened cars runs`);
+  }
   const acceptOn = acceptFor ? acceptFor(base) : null;
+  // The fold without the lane car: the train when the lane does not run, and (the screen) the verdicts the build's
+  // fallback needs when the build refuses the lane car (12-06 10:08-16:08Z: only #8853 was screened, so #8869 and
+  // #8878 read "not screened" for 6 h).
+  const laneOut = laneHint || lane?.pr || 0;
+  const rest = laneOut ? ready.filter((c) => c.pr !== laneOut) : ready;
   if (lane) {
     const fl = foldCars({ base, cars: [lane], cwd, git, max: 1, accept: acceptOn });
     if (fl.error) return { error: fl.error };
     if (fl.cars.length) {
+      if (laneHint === undefined && acceptOn && rest.length) {
+        const pre = foldCars({ base, cars: rest, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode, under: onto?.number || 0 }) });
+        if (pre.error) return { error: pre.error };
+      }
       for (const c of ready) if (c.pr !== lane.pr) skipped.push({ pr: c.pr, why: `${WAITING}: the next train (#${lane.pr} rides this one alone: a broad car's lane)` });
       return { tip, base, cap: suspectCap, running: running.map((p) => p.number), cars: fl.cars, head: fl.head, dropped: [...fl.dropped, ...skipped], enough: true, failed: carriedFailed(past), lane: lane.pr };
     }
-    log(`  broad-car lane: #${lane.pr} did not fold (${fl.dropped.map((d) => d.why).join("; ") || "refused"}); the normal fold runs`);
+    log(`  broad-car lane: #${lane.pr} did not fold (${fl.dropped.map((d) => d.why).join("; ") || "refused"}); the normal fold of the other cars runs`);
+    skipped.push(...fl.dropped);
   }
-  let fold = foldCars({ base, cars: ready, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode, under: onto?.number || 0 }) });
-  if (!fold.error && mode === "suspects" && !fold.cars.length && ready.some((c) => !hist.suspects.has(c.pr))) {
+  let fold = foldCars({ base, cars: rest, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode, under: onto?.number || 0 }) });
+  if (!fold.error && mode === "suspects" && !fold.cars.length && rest.some((c) => !hist.suspects.has(c.pr))) {
     log("  split bisect: no suspect boards, so the other cars fold as one mixed train");
-    fold = foldCars({ base, cars: ready, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn }) });
+    fold = foldCars({ base, cars: rest, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn }) });
   }
   // INNOCENTS FIRST: onto the tip with no other car to board, the bisect half itself is this train.
-  if (!fold.error && mode === "others" && !under.size && !fold.cars.length && ready.some((c) => hist.suspects.has(c.pr))) {
+  // `rest`, like the folds above: a lane car the screen kept out stays out.
+  if (!fold.error && mode === "others" && !under.size && !fold.cars.length && rest.some((c) => hist.suspects.has(c.pr))) {
     log("  innocents first: no other car boards, so the bisect half folds onto the tip");
-    fold = foldCars({ base, cars: ready, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode: "suspects" }) });
+    fold = foldCars({ base, cars: rest, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode: "suspects" }) });
   }
   if (fold.error) return { error: fold.error };
   skipped.push(...waitingRows({ cands, aboard: fold.cars, named: [...fold.dropped, ...skipped], cap: suspectCap, suspects: hist.suspects }));
@@ -2169,7 +2193,7 @@ async function absorbLate({ request, cwd, log, running, now, x, stack, cars, spe
   if (!s || !ref || ref !== x.ref || s.onto?.pr !== running.number || s.onto?.head !== x.base || s.tip !== x.sha) return null;
   const onto = joinOnto({ running, stack, stackHead: x.sha });
   if (!onto) return null;
-  const plan = await planTrain({ request, cwd, now, log, onto, carGate, bisect: false, acceptFor: () => screenAccept(s) });
+  const plan = await planTrain({ request, cwd, now, log, onto, carGate, bisect: false, acceptFor: () => screenAccept(s), lane: s.lane || 0 });
   if (plan.error) { log(`  (late car not folded: ${plan.error})`); return null; }
   const who = (cs) => cs.map((c) => `#${c.pr}`).join(",");
   const waiting = (tail) => ({ code: 0, msg: `= merge-train waiting — train #${running.number} is still running; ${who(stack.cars)} stacked on it (${x.ref}${spec ? `, speculative #${spec.number}` : ""}); ${tail}` });
@@ -2577,7 +2601,7 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
       log(`  the screen was stacked on train #${screen.stack.pr}, merged since with the tip's tree its head's: its verdicts hold onto the tip`);
     }
   }
-  const plan = await planTrain({ request, cwd, max, now, log: build ? log : () => {}, carGate, acceptFor: screen ? () => screenAccept(screen) : null });
+  const plan = await planTrain({ request, cwd, max, now, log: build ? log : () => {}, carGate, acceptFor: screen ? () => screenAccept(screen) : null, lane: screen ? screen.lane || 0 : undefined });
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }
   // #7254 row 1: the screen's verdicts hold only for folds onto the tip it measured (the rebase path's `s.tip !== tip`).
   if (screen && plan.tip !== screenTip) { log(`= merge-train idle — the screen measured the tip ${screenTip.slice(0, 8)}, the tip is ${plan.tip.slice(0, 8)} now; the next run screens onto it`); return 0; }
@@ -2623,7 +2647,7 @@ async function stackBuild({ request, cwd, log, now, max, running, screenFile, no
   if (!screen) return wait(`; no valid screen verdict at ${screenFile || "(no path)"}, nothing stacked`);
   if (screen.skip) return wait(`; the screen skipped (${screen.skip})`);
   if (screen.stack?.pr !== running.number || screen.stack?.head !== head) return wait(`; the screen was not stacked on its head ${head.slice(0, 8)}, nothing stacked`);
-  const plan = await planTrain({ request, cwd, max, now, log, onto: running, carGate, acceptFor: () => screenAccept(screen) });
+  const plan = await planTrain({ request, cwd, max, now, log, onto: running, carGate, acceptFor: () => screenAccept(screen), lane: screen.lane || 0 });
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }
   for (const d of plan.dropped) log(`  - #${d.pr}: ${d.why}`);
   const line = `cars=${plan.cars.map((c) => `#${c.pr}`).join(",") || "none"} cap=${plan.cap} base=${plan.base.slice(0, 12)} head=${plan.head.slice(0, 12)}`;
@@ -2710,7 +2734,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
     if (latePlan?.error || (!lateCars.length && !latePlan?.lane)) return skip(late.stacked);
     const full = late.sr.stack.cars.length + lateCars.length > max;
     const hold = late.started || Boolean(latePlan.lane) || full || !lateCars.length;
-    write({ tip: late.x.sha, onto: { pr: live[0].number, head: late.x.base }, cars: lateVerdicts, ...(hold ? { next: late.x.ref } : { join: late.x.ref }) });
+    write({ tip: late.x.sha, onto: { pr: live[0].number, head: late.x.base }, cars: lateVerdicts, ...(latePlan.lane ? { lane: latePlan.lane } : {}), ...(hold ? { next: late.x.ref } : { join: late.x.ref }) });
     const ids = (lateCars.length ? lateCars.map((c) => `#${c.pr}`) : [`#${latePlan.lane}`]).join(",");
     const why = late.started ? "selected legs have started" : latePlan.lane ? "a broad car rides alone" : full ? "the stack is full" : "selected legs have not started";
     log(`= merge-train screen — ${ids} ${hold ? "boards the next fold" : "joins the stacked train"} (${why})`);
@@ -2729,7 +2753,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   const plan = await planTrain({ request, cwd, max, now, log, onto, carGate, bisect: false, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(tip, onto) })).accept });
   sf?.cleanup();
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }
-  write({ tip: plan.base, ...(onto ? { stack: { pr: onto.number, head: plan.base } } : {}), cars: verdicts });
+  write({ tip: plan.base, ...(onto ? { stack: { pr: onto.number, head: plan.base } } : {}), cars: verdicts, ...(plan.lane ? { lane: plan.lane } : {}) });
   for (const v of verdicts) log(`  ${v.ok ? "ok  " : "RED "} #${v.pr} ${v.head.slice(0, 8)}${v.ok ? "" : `: ${v.why}`}`);
   log(`= merge-train screen — ${verdicts.filter((v) => v.ok).length} of ${verdicts.length} car(s) green on the fold onto ${plan.base.slice(0, 12)}${onto ? ` (train #${onto.number}'s head)` : ""}; cars=${plan.cars.map((c) => `#${c.pr}`).join(",") || "none"}`);
   return 0;

@@ -1562,3 +1562,55 @@ test("recordedOn is one rule: announcer channel vs engineer channels (#6865 row 
   assert.equal(v.recordedOn("radio"), false, "engineer recorded off");
   assert.equal(v.recordedOn("announcer"), true, "presenter recorded on");
 });
+
+// AudioHost (#7407 item 1 c, batch #7934 m5): radio-voice registers a "radio-voice" layer whose
+// bindHost hook takes the engine's record; context generation then comes from the record, the
+// voice API (focus hold, duck) stays on GameAudio. A plain fake without registerLayer keeps the global.
+function loadWithHost(ga) {
+  const q = [];   // manual timers: flush() runs the speak task, not the deadlines it arms
+  const ctx = vm.createContext({ Math, JSON, Object, Array, Number, String, Set, console,
+    setTimeout: (fn) => q.push(fn), clearTimeout: (id) => { if (id) q[id - 1] = null; } });
+  seedLog(ctx);
+  const synth = synthStub({ voices: [] });
+  ctx.window = { speechSynthesis: synth, SpeechSynthesisUtterance: function (t) { this.text = t; } };
+  ctx.GameAudio = ga;
+  withM4(ctx);
+  vm.runInContext(read("js/audio/radio-fx.js"), ctx, { filename: absSrc("js/audio/radio-fx.js") });
+  const run = () => vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
+  run();
+  const G = { soundOn: true, state: "race", store: { get: (k, d) => (k === "radioVoice" ? true : k === "volRadio" ? 0.8 : d), set: () => {} } };
+  const flush = () => { const n = q.length; for (let i = 0; i < n; i++) { const fn = q[i]; q[i] = null; if (fn) fn(); } };   // not the tasks it queues (the line's deadline)
+  return { RV: vm.runInContext("RadioVoice", ctx), G, synth, run, flush };
+}
+
+test("AudioHost: radio-voice binds the engine record through registerLayer and reads ctxGen from it", () => {
+  const layers = [], held = new Set(); let gen = 1;
+  const host = { ctxGen: () => gen, context: () => null, sfxBus: () => null, now: () => 0, lowTier: () => false };
+  const ga = {
+    registerLayer(name, hooks) { layers.push({ name, order: hooks.order }); hooks.bindHost(host); return true; },
+    ctxGen: () => 1,   // the global never moves: only the record can veto the focus hold
+    setVoiceFocusHold: (on, owner) => on ? held.add(owner) : held.delete(owner),
+    setRadioDuck() {},
+  };
+  const { RV, G, synth, flush } = loadWithHost(ga);
+  assert.deepEqual(layers, [{ name: "radio-voice", order: 60 }], "one registration at eval");
+  const v = RV.create(G);
+  const utterances = []; synth.speak = (u) => utterances.push(u);
+  assert.equal(v.say("BOX BOX BOX", 3, "info"), true); flush();
+  utterances[0].onstart();
+  assert.equal(held.size, 1, "same generation: the focus hold goes through GameAudio");
+  utterances[0].onend(); assert.equal(held.size, 0);
+  v.say("TYRES AT 50%", 3, "info"); flush();
+  gen++;   // the engine rebuilt its context between speak() and the audible start
+  utterances.at(-1).onstart();
+  assert.equal(held.size, 0, "a record generation change vetoes the stale hold (the global still reads 1)");
+  v.stop();
+});
+
+test("AudioHost: on the title stub radio-voice queues its layer once for the engine to adopt", () => {
+  const ga = { _stub: true };
+  const { run } = loadWithHost(ga);
+  run();   // a re-evaluation replaces its row
+  assert.deepEqual(Array.from(ga._layerQueue, (r) => r.name), ["radio-voice"]);
+  assert.equal(typeof ga._layerQueue[0].hooks.bindHost, "function");
+});

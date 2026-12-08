@@ -74,6 +74,19 @@ export function preflipAdvisory(receipt, head, pr) {
   return `advisory: ${probeVerdictLine(receipt).replace(/^= /, "")}`;
 }
 
+/**
+ * The expected runtime and the background form (#9173 F13): the default run takes minutes (units measured 452.6 s on
+ * 2026-12-07; the step caps sum to ~23 min), longer than a foreground call should hold (AGENTS.md rule 4).
+ */
+export function bgHint({ pr = null, skipUnits = false } = {}) {
+  const caps = probeSteps({ skipUnits }).reduce((n, s) => n + s.timeoutS, 0);
+  const expect = skipUnits ? `expect ~1 min (caps ${Math.round(caps / 60)} min)` : `expect 5-15 min (units 452 s on 2026-12-07; caps ${Math.round(caps / 60)} min)`;
+  const log = `artifacts/logs/preflip-${pr || "head"}.log`;
+  const run = `node tools/ci/preflip-probe.mjs${pr ? ` --pr ${pr}` : ""}${skipUnits ? " --skip-units" : ""} > ${log} 2>&1`;
+  return [`${expect}; run it as ONE background task: ${run}`,
+    `then wait: node tools/ci/wait-for.mjs --background --timeout ${skipUnits ? 10 : 30} --log-matches ${log} '^= preflip'`];
+}
+
 export function readProbeReceipt(pr, root = ROOT) {
   try { return JSON.parse(fs.readFileSync(path.join(root, PROBE_DIR, `${pr}.json`), "utf8")); } catch (_) { return null; }
 }
@@ -141,7 +154,8 @@ function main(argv) {
   if (argv.includes("--help") || argv.includes("-h")) {
     console.log("usage: node tools/ci/preflip-probe.mjs [--pr <n>] [--skip-units] [--keep] [--json]\n" +
       "Default: merge checks plus the diff-aware structural floor on the merge result.\n" +
-      "--skip-units: ratchets, fixture-consumer audit and assert-pin checks only; does not claim unit coverage.");
+      "--skip-units: ratchets, fixture-consumer audit and assert-pin checks only; does not claim unit coverage.\n" +
+      bgHint({ pr: opt("--pr") || "<n>", skipUnits: argv.includes("--skip-units") }).join("\n"));
     return 0;
   }
   const known = new Set(["--pr", "--skip-units", "--keep", "--json", "--help", "-h"]);
@@ -150,6 +164,7 @@ function main(argv) {
   const pr = opt("--pr");
   if (pr != null && !/^[1-9]\d*$/.test(pr)) { console.error("--pr expects a positive integer"); return 2; }
   let r;
+  console.error(`[preflip] start: ${bgHint({ pr, skipUnits: argv.includes("--skip-units") })[0]}`);
   try {
     r = runProbe({ pr, skipUnits: argv.includes("--skip-units"), keep: argv.includes("--keep"), log: (m) => console.error(m) });
   } catch (e) {

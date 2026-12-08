@@ -196,7 +196,13 @@ test("a throw in onAudioReady retries only the part that threw (audit4 F1)", asy
     await settle(() => threw, 4000);
     await turns(50);
     assert.equal(calls.panel, 1, "precondition: the panel create threw once");
-    sb.dispatchEvent({ type: "click", target: sb.document.body });   // the next gesture retries the ready hook
+    sb.dispatchEvent({ type: "click", target: sb.document.body });   // inside AUDIO_RETRY_MS: cooled down (#9138 M1)
+    await turns(50);
+    assert.equal(calls.panel, 1, "a gesture inside the cooldown re-ran the ready hook");
+    const perf = sb.performance, now0 = perf.now.bind(perf);
+    const later = new Proxy(perf, { get: (t, k) => (k === "now" ? () => now0() + 6000 : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
+    Object.defineProperty(sb, "performance", { configurable: true, value: later });   // AUDIO_RETRY_MS (5 s) later
+    sb.dispatchEvent({ type: "click", target: sb.document.body });   // past the cooldown: retries the ready hook
     await settle(() => calls.panel >= 2, 4000);
     await turns(50);
     assert.equal(calls.panel, 2, "the part that threw was retried");

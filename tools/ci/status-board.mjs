@@ -42,7 +42,13 @@
  * red; archived sessions never count as live owners; a failed GET is recorded and the footer prints every input's
  * age; a claimed batch whose claim `ready-sweep --claims` reads stale (or label-only) counts as launchable.
  *
- * Exits: 0 written; 2 bad usage or no state.json.
+ * Archive pass (#9173 F15: 19 hand-picked archive_session calls in one wave, and a correction turn for a miscount): stdout
+ * ends with an `archive:` row naming each live, non-working worker session whose PR merged in the last 24 h (its title
+ * `PR <n>`, an `apex:pr-<n>` tag, or the merged PR's Hand-off owner) or whose open PR sits at `land` (label or
+ * `owner: landing …`) with that session as owner: it ended at land (steward §Land 4). The orchestrator, its block chain
+ * and the sentinel are never listed. archive_session is still the orchestrator's act, one per row.
+ *
+ * Exits: 0 written (no state.json only warns: its sections are blank).
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -50,6 +56,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { FRESH_ROOT_AT, isArchived } from "./lib/roles.mjs";
 import { staleClaims } from "./ready-sweep.mjs";
+import { handoffLease } from "./lib/lease.mjs";
 
 const REPO = "brycejmurrin/f1-game";
 const BRANCH = "claude/f1-game-project-26h3ng";
@@ -139,6 +146,27 @@ export function roleOf(x) {
   if (/apex:deploy-red/.test(t)) return "Fixer";
   return "Task";
 }
+/** #9173 F15: the live sessions done with their PR (merged, or ended at land), one { id, title, why } each. `merged`
+ *  rows may carry `owner` (the merged PR's Hand-off owner line). Pure. */
+export function archiveRows({ sessions = [], board = [], merged = [], state = {} } = {}) {
+  const orch = new Set([state.orchestrator, ...(state.orchestrators || [])].filter(Boolean));
+  const out = [];
+  for (const x of sessions) {
+    if (!x?.id || isArchived(x) || orch.has(x.id) || roleOf(x) === "Sentinel" || /orchestrator/i.test(`${x.title || ""} ${(x.tags || []).join(" ")}`)) continue;
+    if (bucketOf(x) === "working") continue;
+    const named = new Set([...String(x.title || "").matchAll(/\bPR\s*#?(\d+)/gi), ...(x.tags || []).join(" ").matchAll(/apex:pr-(\d+)/g)].map((m) => Number(m[1])));
+    const why = [];
+    for (const m of merged) if (named.has(Number(m.n)) || String(m.owner || "").includes(x.id)) why.push(`#${Number(m.n)} merged`);
+    for (const r of board) if (String(r.owner || "").includes(x.id) && (r.land || /^landing\b/i.test(String(r.owner)))) why.push(`#${Number(r.number)} at land`);
+    if (why.length) out.push({ id: x.id, title: String(x.title || ""), why: [...new Set(why)].join(", ") });
+  }
+  return out;
+}
+/** The stdout `archive:` row for archiveRows. Pure. */
+export const archiveLine = (rows) => rows.length
+  ? `archive: ${rows.length} — ${rows.map((r) => `${r.id} (${r.why})`).join("; ")} → archive_session each (log each act)`
+  : "archive: none";
+
 export const bucketOf = (x) => String(x.status_bucket || "").replace("SESSION_STATUS_BUCKET_", "").toLowerCase().replace(/_/g, " ") || "unknown";
 export const isRed = (r) => r.ci === "failure" || r.suggest === "FIX" || r.mergeableState === "dirty" || (r.failing || []).length > 0;
 
@@ -545,7 +573,7 @@ export const rowsOf = (j) => Array.isArray(j) ? j : Array.isArray(j?.data) ? j.d
 export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
   const errors = [];
   const gh = (p) => { const r = rawGh(p); if (!failed(r)) return r; errors.push(`${p.split("?")[0]}: ${r?.error || "no response"}`); return null; };
-  const state = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+  const state = readJson(path.join(dir, "state.json"), {}) || {};
   const board = readJson(path.join(dir, "pr-board.json"), {}).rows || [];
   const sessions = rowsOf(readJson(path.join(dir, "sessions.json"), []));
   const costs = rowsOf(readJson(path.join(dir, "costs.json"), []));
@@ -587,8 +615,9 @@ export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
         const raw = gh(`repos/${REPO}/contents/${f}?ref=${prj?.merge_commit_sha || BRANCH}`);
         entries.push(...parseChangelog(raw?.content ? Buffer.from(raw.content, "base64").toString("utf8") : ""));
       }
-      c = cache[m.n] = { mergeSha: prj?.merge_commit_sha || null, files, entries, live: false };
+      c = cache[m.n] = { mergeSha: prj?.merge_commit_sha || null, files, entries, live: false, owner: handoffLease(prj?.body).owner || "" };
     }
+    if (c.owner) m.owner = c.owner;
     if (!c.live && c.mergeSha && deployedSha) {
       // per_page=1: only `status` is read; the full commit list is what overflowed the buffer (#9072).
       const cmp = gh(`repos/${REPO}/compare/${c.mergeSha}...${deployedSha}?per_page=1`);
@@ -608,7 +637,8 @@ export function main(argv) {
   if (argv.includes("--help") || argv.includes("-h")) { console.log("usage: node tools/ci/status-board.mjs [--dir scratch/orch] [--out <dir>/status/board.html]"); return 0; }
   const dir = flag("--dir") || path.join("scratch", "orch");
   const out = flag("--out") || path.join(dir, "status", "board.html");
-  if (!fs.existsSync(path.join(dir, "state.json"))) { console.error(`status-board: no ${path.join(dir, "state.json")} (the orchestrator's state file)`); return 2; }
+  // No state.json degrades (surface audit S17): the page builds without Needs, lineage and quota, and says so.
+  if (!fs.existsSync(path.join(dir, "state.json"))) console.error(`status-board: warning: no ${path.join(dir, "state.json")} (the orchestrator's state file; node tools/ci/orch-restore.mjs writes it): Needs, lineage and quota are blank`);
   const model = collect(dir);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, renderBoard(model));
@@ -620,6 +650,7 @@ export function main(argv) {
   const adm = admitOf(model);
   console.log(`${out}: ${model.board.length} PRs, ${model.batches.length} batches, ${model.merged.length} merged 24h, tip ${tipStateOf(model.tipRun)}`);
   console.log(`admit ${adm.admit} (${adm.rate} merges/h over 6 h, ${adm.landQ} landing, ${adm.activeDrafts} active drafts)`);
+  console.log(archiveLine(archiveRows(model)));
   return 0;
 }
 

@@ -74,7 +74,7 @@ top-down and stops at the first row the counts refuse; the status page prints th
 1. **Fixer**: the deploy tip is red; one `DEPLOY-RED`, nothing else launches until it is green (a building tip: wait).
 2. **PR owner**: a red or conflicting PR whose owner is archived; one `CONTINUE PR <n>` per PR.
 3. **Workers**: an unclaimed `batch` whose merge-order deps have landed, at most `admit` a cycle and fewer than 10 in
-   flight (drafts plus workers still building). `admit = clamp(round(2 h × R) − landing − active drafts, 0, 5)`, R the
+   flight (drafts plus workers still building). `admit = clamp(round(2 h × R) − landing − active drafts, 0, 5)`, but at least 1 when nothing is landing or drafting (an empty pipe at R = 0 would never restart), R the
    merges per hour over the last 6 h (trains left out), parked drafts not counted (`admitOf` in `status-board.mjs`,
    which prints it; review #8502 item 2: four evening waves merged 4 of 25 at 5.4 merges/h). At `admit 0` launch only
    red-fix `CONTINUE PR`s and read-only TASKs. When Bryce asks for N workers, quote it back in one line before
@@ -177,6 +177,9 @@ LAUNCH: (create_session metadata; not part of the sent text)
   after the draft CI run has finished. A flip or push that cancels a live run is the orchestrator's to name in the PR.
 - Never push to, flip or label a live owner's PR, nor edit its body beyond ticking a Plan line: message the owner
   [11, 17]. What you may do unasked and report after: AGENTS.md §Coordination.
+- Edit an issue or PR body (a groom, the Plan, the Needs list) only through `node tools/ci/gh-body.mjs` (`--prepend`
+  for a groom's lead line), never a hand-rolled `api()` PATCH: it refuses a result under half the current body unless
+  `--allow-shrink` (#9173 F1).
 - **Tip-red bulletin.** On a red deploy tip, name the failing job and test (agent `ci-red-triage`) and the one fixing
   PR (the `deploy:red` claim, skill `steward` [`references/labels.md`](../../steward/references/labels.md)); launch a
   fixer only if none exists. Then post ONE comment on the Board issue (#1780) starting `tip-red:` (red sha, failing
@@ -204,8 +207,9 @@ round 2).
 
 **Orchestrator bus ([#8679](https://github.com/brycejmurrin/f1-game/issues/8679)).** FULL and LIGHT both read issue #8679 comments newer than the saved bus watermark in `scratch/orch/bus-last.txt` (ISO time of the newest comment read) and post bus `ACK` for anything `TO` `claude` or `all` that expects a reply, within one LIGHT cycle (format and split from `needs-orchestrator`: [other-hosts.md](other-hosts.md#orchestrator-bus-8679)). At orchestrator rotation (skill `handoff` §Orchestrator ending), the successor posts `KIND: ACTIVE` on #8679 when it takes over, then re-creates the two routines below.
 
-- **FULL `19 * * * *`:** ends by rebuilding the status page (§Status page). Step 0, the routine reaper: save `list_triggers {enabled:true}`, `list_sessions` and the
-  orchestration issue's comments, run `node tools/ci/brief.mjs reap --triggers <f> --sessions <f> --blocks <f>`, and
+- **FULL `19 * * * *`:** ends by rebuilding the status page (§Status page). Step 0, the routine reaper: run a bare `node tools/ci/brief.mjs reap` (it reads #1780's blocks itself,
+  `scratch/orch/sessions.json` and the blocks' `triggers:` ids; pass `--triggers <saved list_triggers {enabled:true}>`
+  for the full list), and
   `update_trigger enabled:false` each `disable trig_…` line it prints (a trigger bound to an archived session, or a
   recurring one not bound to the newest ```orchestrator block's session; skill `handoff`), one logged line per act; then
   notifications to 0; deploy tip (red: the bulletin above, one `DEPLOY-RED` fixer, pause pushes);
@@ -243,7 +247,8 @@ sessions etc."; "A section that breaks down what recent things have merged that 
 - **Sections:** the headline and six figures; the pit lane (draft, ready, red, landing, merged 24 h); Try these
   (player-facing `docs/changelog.d` entries of the last 24 h, each credited to its member PR, not the train, with
   where to try it and whether the deployed sha holds it); Needs Bryce (from `state.json` `needs`); batches against the
-  intake cap; open PRs; sessions by role with status, quiet 45+ min flagged; spend by role (Orchestrator, Sentinel,
+  intake cap; open PRs; sessions by role with status, quiet 45+ min flagged (stdout's `archive:` row lists the
+  finished workers to `archive_session`: a merged PR's owner or one gone to `land`); spend by role (Orchestrator, Sentinel,
   Workers: last 24 h and all saved, from each session's saved cost; before a build save `get_session` results for the
   orchestrator chain, the sentinel and archived workers as `scratch/orch/costs.json`, and the rate-limit status as
   `state.json` `quota`; #1780 c7405520684 rank 9); what to launch now (§Launch precedence)
@@ -315,6 +320,10 @@ train, a retired predecessor's) is subscribed by the sentinel and never by the o
   owner and no watcher (no live `apex:task-pr-sentinel` session, or not on `--watching <the sentinel's list>`): send
   `WATCH #n`, or launch a sentinel when none is live. It prints `UNOWNED-DEAD #n` for any ready PR, `land` or not,
   whose owner session is failed, disconnected or archived (the same DEAD test; #1780 c7405520684 rank 4): the same act.
+  Record the live sentinel's id as `state.json` `sentinel` or a `sentinel: session_…` line in your ```orchestrator
+  block: `child-health` and `pr-board` read it, so a sentinel missing from the saved pages or the lineage filter is
+  not reported as "none live". An owner archived after `land` prints one `AT-LAND` line (expected; the sentinel
+  reconciles it), not `OWNER-GONE`.
 - **Its watch list grows from three feeds:** a LIGHT routine's `OWNER-GONE #n` and `UNOWNED-DEAD #n` lines, a worker's `UNOWNED #n`
   (steward §Land 4), and, at a rotation, the predecessor's own subscriptions (sent as `WATCH` before it unsubscribes).
   Send `UNWATCH #n` before launching a `CONTINUE PR` on it: the new owner subscribes itself.
