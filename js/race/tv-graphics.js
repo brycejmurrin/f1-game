@@ -76,7 +76,7 @@ const TvGraphics = (function () {
       lower.hidden = battle.hidden = fastest.hidden = true;
     }
     function tick(dt, force, field = G?.ranked) {
-      const on = G && (opts?.spectator || G.hudProfile === "broadcast") && (G.state === "race" || G.state === "count");
+      const on = G && (opts?.spectator || G.hudPrefs?.hudProfile === "broadcast") && (G.state === "race" || G.state === "count");
       host.hidden = !on;
       if (!on) { reset(); return null; }
       wait -= Number.isFinite(dt) ? dt : 0;

@@ -102,7 +102,7 @@ function race(opts = {}) {
   const cars = opts.cars || [car("AAA", 400, 60), car("BBB", 370, 60), car("PLY", 340, 60, { isPlayer: true, local: true })];
   const G = {
     state: "race", raceT: 0, cars, player: cars.find((c) => c.isPlayer), track: { total: LAP },
-    lapsTarget: opts.laps || 20, timeTrial: false, practice: false, camMode: opts.cam || 0, hudProfile: "standard",
+    lapsTarget: opts.laps || 20, timeTrial: false, practice: false, camMode: opts.cam || 0, hudPrefs: { hudProfile: "standard" },
     LAT_MAX: 30, vTop: () => 80, raceRound: 0, announceBusy: false,
     cautionInfo: () => ({ level: G._caution || 0 }),
     cautionLevel: () => G._caution || 0,
@@ -550,7 +550,7 @@ function sim(cars, laps = 20) {
   const said = [];
   let lvl = 0;
   const G = { state: "race", raceT: 0, cars, player: cars.find((c) => c.isPlayer), track: { total: SIM_L }, lapsTarget: laps,
-    timeTrial: false, practice: false, camMode: 0, hudProfile: "standard", LAT_MAX: 30, vTop: () => 80, raceRound: 0,
+    timeTrial: false, practice: false, camMode: 0, hudPrefs: { hudProfile: "standard" }, LAT_MAX: 30, vTop: () => 80, raceRound: 0,
     announceBusy: false, cautionInfo: () => ({ level: lvl }), cautionLevel: () => lvl, store: null,
     announce: (msg, dur, kind) => { said.push({ t: G.raceT, msg, kind }); return true; } };
   const radio = RR.create(G, { seed: 3 });
@@ -1116,7 +1116,7 @@ test("a WATCH has no spotter: no 'car left' round a puppet, and a live race stil
     // Shipped spotter is OFF; the live-race control still needs a live call.
     const store = new Map([["spotter", true]]);
     const G = { state: "race", soundOn: true, raceT: 0, cars, player: me, track: { total: LAP }, lapsTarget: 20,
-      timeTrial: false, practice: false, camMode: 0, hudProfile: "standard", LAT_MAX: 30, vTop: () => 80, raceRound: 0,
+      timeTrial: false, practice: false, camMode: 0, hudPrefs: { hudProfile: "standard" }, LAT_MAX: 30, vTop: () => 80, raceRound: 0,
       announceBusy: false, cautionInfo: () => ({ level: 0 }), cautionLevel: () => 0,
       store: { get: (k, d) => (store.has(k) ? store.get(k) : d), set: (k, v) => store.set(k, v) },
       announce: () => true,
@@ -1149,7 +1149,7 @@ test("trafficSide: the spotter's left/right occupancy reaches the HUD with the s
   const rival = car("BBB", 342, 60, { s: 342, x: -2 });
   const cars = [car("AAA", 1400, 60, { s: 1400, x: 0 }), rival, me];
   const G = { state: "race", soundOn: false, raceT: 0, cars, player: me, track: { total: LAP }, lapsTarget: 20,
-    timeTrial: false, practice: false, camMode: 0, hudProfile: "standard", LAT_MAX: 30, vTop: () => 80, raceRound: 0,
+    timeTrial: false, practice: false, camMode: 0, hudPrefs: { hudProfile: "standard" }, LAT_MAX: 30, vTop: () => 80, raceRound: 0,
     announceBusy: false, cautionInfo: () => ({ level: 0 }), cautionLevel: () => 0,
     store: { get: (k, d) => d, set() {} },          // nothing stored: the shipped default, spotter OFF
     announce: () => true, radio: { pack: null, volume: () => 1, busy: () => false } };

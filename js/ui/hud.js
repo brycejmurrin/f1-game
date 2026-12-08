@@ -128,32 +128,23 @@ const MET_LAYOUTS = ["full", "timing", "driver", "compact"];
 // control means — and with the hide rules gone from AUTO it can no longer fire
 // behind the player's back. css/hud.css keys those rules on hud-met-timing /
 // -driver / -compact, which this resolver emits ONLY for a forced name.
-function resolveMetricsLayout() {
-  const want = G.hudMetricsLayout || "auto";
-  if (want !== "auto") return want;
-  return "full";
-}
+function resolveMetricsLayout() { const want = G.hudPrefs?.hudMetricsLayout || "auto"; return want !== "auto" ? want : "full"; }
 let _hudLayoutKey = "";
-function resolveHudVis(want, autoHide) {
-  want = want || "auto";
-  if (want === "on") return false;
-  if (want === "off") return true;
-  return !!autoHide;
-}
+function resolveHudVis(want, autoHide) { return want === "on" ? false : want === "off" || !!autoHide; }   // AUTO (or unset): autoHide
 // The last inputs and outcomes, compared field by field — the same test the
 // 7-part key string made, without building that string every frame.
 const _hudVis = { map: null, gaps: null, mode: null, prof: null, hideMap: null, hideGaps: null, mapLow: null };
 function syncHudVisClasses(modeId) {
   const onboard = !!ONBOARD_IDS[modeId];
-  const prof = G.hudProfile || "standard";
+  const prof = G.hudPrefs?.hudProfile || "standard";
   // MAP AUTO: hide onboard (cockpit/hood/tcam/helmet) or MINIMAL so the view stays clear.
-  const hideMap = resolveHudVis(G.hudMapVis, onboard || prof === "minimal");
+  const hideMap = resolveHudVis(G.hudPrefs?.hudMapVis, onboard || prof === "minimal");
   // GAPS do not AUTO-hide onboard — from a cockpit you cannot see the car
   // behind you. GAPS: OFF still hides it. MINIMAL still auto-hides chrome.
-  const hideGaps = resolveHudVis(G.hudGapsVis, prof === "minimal");
+  const hideGaps = resolveHudVis(G.hudPrefs?.hudGapsVis, prof === "minimal");
   const mapLow = !hideMap && prof === "broadcast";
   const gapsLow = !hideGaps && prof === "broadcast";
-  const v = _hudVis, mapVis = G.hudMapVis || "auto", gapsVis = G.hudGapsVis || "auto";
+  const v = _hudVis, mapVis = G.hudPrefs?.hudMapVis || "auto", gapsVis = G.hudPrefs?.hudGapsVis || "auto";
   if (v.map === mapVis && v.gaps === gapsVis && v.mode === modeId && v.prof === prof
     && v.hideMap === hideMap && v.hideGaps === hideGaps && v.mapLow === mapLow) return;
   v.map = mapVis; v.gaps = gapsVis; v.mode = modeId; v.prof = prof; v.hideMap = hideMap; v.hideGaps = hideGaps; v.mapLow = mapLow;
@@ -166,7 +157,7 @@ function syncHudVisClasses(modeId) {
 }
 function syncHudLayoutClasses() {
   const resolved = resolveMetricsLayout();
-  const want = G.hudMetricsLayout || "auto";
+  const want = G.hudPrefs?.hudMetricsLayout || "auto";
   const key = resolved + "|" + want;
   if (key === _hudLayoutKey) return;
   _hudLayoutKey = key;
@@ -179,7 +170,7 @@ function syncHudLayoutClasses() {
 function syncHudCamClasses() {
   const modes = dep.CamModes?.CAM_MODES || null;
   const modeId = (modes && modes[G.camMode]) ? modes[G.camMode].id : "chase";
-  const prof = G.hudProfile || "standard";
+  const prof = G.hudPrefs?.hudProfile || "standard";
   if (modeId !== _hudCamMode || prof !== _hudCamProf) {
     _hudCamMode = modeId; _hudCamProf = prof;
     const body = document.body;
@@ -229,14 +220,14 @@ const _gapSm = [NaN, NaN], _gapWho = [null, null];
 function gapDecimals(sec) {
   // Shared with REL / tower via HudReadouts: two decimals under ~10 s on every
   // profile (Overtake unlock ~1.0 s); see HudReadouts.gapDecimals.
-  if (_ro && typeof _ro.gapDecimals === "function") return _ro.gapDecimals(G.hudProfile, sec);
-  return (G.hudProfile || "standard") === "broadcast" ? 2 : (Number.isFinite(sec) && Math.abs(sec) < 9.995 ? 2 : 1);
+  if (_ro && typeof _ro.gapDecimals === "function") return _ro.gapDecimals(G.hudPrefs?.hudProfile, sec);
+  return (G.hudPrefs?.hudProfile || "standard") === "broadcast" ? 2 : (Number.isFinite(sec) && Math.abs(sec) < 9.995 ? 2 : 1);
 }
 function gapSec(slot, who, raw) {
   if (who !== _gapWho[slot] || !isFinite(_gapSm[slot])) { _gapWho[slot] = who; _gapSm[slot] = raw; }
   else _gapSm[slot] += (raw - _gapSm[slot]) * 0.3;
   const v = _gapSm[slot];
-  if (_ro && typeof _ro.fmtGapSec === "function") return _ro.fmtGapSec(v, G.hudProfile);
+  if (_ro && typeof _ro.fmtGapSec === "function") return _ro.fmtGapSec(v, G.hudPrefs?.hudProfile);
   return v.toFixed(gapDecimals(v));
 }
 function gapForm() {
@@ -852,7 +843,7 @@ function updateHud(force, dtMs) {
     const modes = dep.CamModes?.CAM_MODES || null;
     const modeId = modes && modes[G.camMode] ? modes[G.camMode].id : "chase";
     dep.HudInputs?.frame?.(G, player, dtMs, false,
-      G.hudProfile === "minimal" || !!BCAM_IDS[modeId] || document.body.classList.contains("bc-on"));
+      G.hudPrefs?.hudProfile === "minimal" || !!BCAM_IDS[modeId] || document.body.classList.contains("bc-on"));
     if (_sec) _sec.decay(dtMs);
     if (tick) {
       const spoken = speakHud(player, cars, timeTrial);
@@ -1249,9 +1240,18 @@ return {
   laneRectMisses, resetLaneRectMisses, secFlash: _secFlashRead,   // PERF probe (hud-radio-lane.js)
 };
 }
-
+// HUD PREFS (#9198 row 4), G.hudPrefs: the one owner of the four HUD choices. Reads are coerced (unknown = shipped default, LAYOUT "full", not AUTO); a write stores the coerced value, then onChange(key) repaints the fold and the HUD (game.js).
+const VIS = ["auto", "on", "off"], HUD_CHOICE = {   // key: [choices, shipped default, saver — one literal store key per write site]
+  hudProfile: [["minimal", "standard", "broadcast"], "standard", (s, v) => s.set("hudProfile", v)], hudMapVis: [VIS, "on", (s, v) => s.set("hudMapVis", v)],
+  hudMetricsLayout: [["auto", "full", "timing", "driver", "compact"], "full", (s, v) => s.set("hudMetricsLayout", v)], hudGapsVis: [VIS, "on", (s, v) => s.set("hudGapsVis", v)] };
+function createPrefs(store, onChange) {
+  const val = {}, prefs = { choices: (k) => HUD_CHOICE[k][0] }, coerce = (k, v) => (HUD_CHOICE[k][0].indexOf(v) < 0 ? HUD_CHOICE[k][1] : v);
+  for (const k in HUD_CHOICE) { val[k] = coerce(k, store.get(k, HUD_CHOICE[k][1]));
+    Object.defineProperty(prefs, k, { enumerable: true, get: () => val[k], set: (v) => { HUD_CHOICE[k][2](store, val[k] = coerce(k, v)); onChange(k); } }); }
+  return Object.freeze(prefs);
+}
 return {
-  create, secFlash: () => (_secFlashRead ? _secFlashRead() : null),   // __apex.hudSecFlash
+  create, createPrefs, secFlash: () => (_secFlashRead ? _secFlashRead() : null),   // __apex.hudSecFlash
   shiftLeds,   // the RPM -> LED mapping (pure; tests/unit/hud-shift-leds.test.mjs)
   invalidateFit: () => { if (_invalidateFit) _invalidateFit(); },
   syncPhoneFit: () => (_syncPhoneFit ? _syncPhoneFit() : false),

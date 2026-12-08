@@ -22,9 +22,11 @@ const HUD_DEP_SLICE = hudDepSlice(fs.readFileSync(path.join(root, "js/ui/hud.js"
 test("HUD metrics layout AUTO keeps every cluster and lets fitHud adapt", () => {
   const hud = fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8");
   const game = fs.readFileSync(path.join(root, "js/game.js"), "utf8");
-  assert.match(game, /HUD_MET_LAYOUTS\s*=\s*\["auto", "full", "timing", "driver", "compact"\]/);
-  assert.match(game, /HUD_VIS_MODES\s*=\s*\["auto", "on", "off"\]/);
-  assert.match(game, /hudMapVis: \[HUD_VIS_MODES, "on"\], hudGapsVis: \[HUD_VIS_MODES, "on"\]/);
+  // The choice tables live with the hud-prefs owner (GameHud.createPrefs, #9198 row 4).
+  assert.match(hud, /hudMetricsLayout: \[\["auto", "full", "timing", "driver", "compact"\], "full",/);
+  assert.match(hud, /VIS = \["auto", "on", "off"\]/);
+  assert.match(hud, /hudMapVis: \[VIS, "on",/);
+  assert.match(hud, /hudGapsVis: \[VIS, "on",/);
   assert.match(game, /hud-met-\(\[a-z\]\+\)/);
   // MAP / GAPS / LAYOUT are setting rows painted from one refresh (js/ui/setting-row.js).
   assert.match(game, /SettingRow\.paint\(\$\("pm-hudmap"\), hudMapVis\)/);
@@ -54,15 +56,15 @@ test("HUD metrics layout AUTO keeps every cluster and lets fitHud adapt", () => 
       .replace(/\n\s*dep\.HudLayout\?\.setCam\?\.\(modeId\);/, "")].join("\n") +
     "\n;this.api = { resolveMetricsLayout, syncHudVisClasses, syncHudCamClasses };", ctx, { filename: absSrc("js/ui/hud.js") });
   const api = ctx.api;
-  for (const want of [undefined, "auto"]) { G.hudMetricsLayout = want; assert.equal(api.resolveMetricsLayout(), "full", `${want} resolves to full`); }
-  for (const want of ["timing", "driver", "compact"]) { G.hudMetricsLayout = want; assert.equal(api.resolveMetricsLayout(), want, "a forced name passes through"); }
+  for (const want of [undefined, "auto"]) { G.hudPrefs = { hudMetricsLayout: want }; assert.equal(api.resolveMetricsLayout(), "full", `${want} resolves to full`); }
+  for (const want of ["timing", "driver", "compact"]) { G.hudPrefs = { hudMetricsLayout: want }; assert.equal(api.resolveMetricsLayout(), want, "a forced name passes through"); }
   assert.equal(hud.includes("bandCapped"), false);
   // MAP AUTO hides on an onboard camera; MAP ON keeps it; MAP OFF hides it whatever the camera.
-  G.hudMapVis = "auto"; api.syncHudVisClasses("cockpit");
+  G.hudPrefs = { hudMapVis: "auto" }; api.syncHudVisClasses("cockpit");
   assert.ok(bodyClasses.has("hud-hide-map"), "MAP AUTO hides on an onboard camera");
-  G.camMode = 0; G.hudMapVis = "on"; api.syncHudCamClasses();
+  G.camMode = 0; G.hudPrefs = { hudMapVis: "on" }; api.syncHudCamClasses();
   assert.ok(!bodyClasses.has("hud-hide-map"), "the camera sync re-resolves MAP: ON shows it again");
-  G.hudMapVis = "off"; api.syncHudVisClasses("chase");
+  G.hudPrefs = { hudMapVis: "off" }; api.syncHudVisClasses("chase");
   assert.ok(bodyClasses.has("hud-hide-map"), "MAP OFF hides it on the chase camera too");
 });
 
@@ -229,10 +231,9 @@ test("an unknown HUD layout falls back to the shipped FULL, and the studio jumps
   const game = fs.readFileSync(path.join(root, "js/game.js"), "utf8");
   const studio = fs.readFileSync(path.join(root, "js/ui/appearance-studio-ui.js"), "utf8");
   const exp = fs.readFileSync(path.join(root, "js/ui/settings-export.js"), "utf8");
-  // Boot read, façade setter and chip share one coercion (#7147 row 4): the default is "full".
-  assert.match(game, /hudMetricsLayout: \[HUD_MET_LAYOUTS, "full"\]/);
-  assert.match(game, /let hudMetricsLayout = storedChoice\("hudMetricsLayout"\);/);
-  assert.match(game, /set hudMetricsLayout\(v\) \{ commitHud\("hudMetricsLayout", v,/);
+  // Boot read, G.hudPrefs and chip share one coercion, the hud-prefs owner (#7147 row 4, #9198 row 4): the default is "full".
+  assert.match(game, /const hudPrefs = GameHud\.createPrefs\(store, /);
+  assert.match(game, /read: \(\) => hudPrefs\[key\], write: \(v\) => \{ hudPrefs\[key\] = v; \}/);
   assert.match(exp, /k: "hudMetricsLayout", lane: "json", group: "hud", def: "full"/);
   // One home (#2846): the studio jumps to the HUD & CAMERA LAYOUT row, which offers AUTO.
   assert.match(studio, /"HUD LAYOUT is in HUD & CAMERA", "display", "pm-hudmetrics-sel"/,
@@ -530,33 +531,10 @@ test("the ERS label's line box fits its bar (#6615)", () => {
   assert.equal(decl(rules, ':root:is([data-text-size="large"], [data-text-size="larger"]) .hud-energy-label', "line-height"), "1.15");
 });
 
-// #7433 (#7147 row 4): a direct G.hud* write (agent, settings import) repaints the fold like the chip does, and an
-// unknown value takes the shipped default — one coercion (storedChoice/commitHud) for boot, façade and chip.
-test("G.hud* setters repaint the HUD fold summary and coerce an unknown value to the default", async () => {
-  const g = await createRequire(import.meta.url)("../../tools/lib/game-vm.cjs").createGame({ carMeshes: false });
-  try {
-    const S = g.sandbox, G = g.G;
-    const sum = () => S.document.getElementById("pm-hud-details-sum").innerHTML;
-    G.hudMapVis = "on";
-    assert.ok(sum().includes(">MAP<"));
-    G.hudMapVis = "off";
-    assert.ok(sum().includes(">NO MAP<"), "a direct G write repaints the summary");
-    G.hudGapsVis = "off";
-    assert.ok(sum().includes(">NO GAPS<"));
-    G.hudProfile = "broadcast";
-    assert.ok(sum().includes(">BROADCAST<"));
-    G.hudProfile = "bogus";
-    assert.equal(G.hudProfile, "standard", "an unknown profile is the shipped default");
-    assert.ok(sum().includes(">STANDARD<"), "and the summary shows it");
-    G.hudMetricsLayout = "nope";
-    assert.equal(G.hudMetricsLayout, "full");
-    assert.ok(sum().includes(">FULL<"));
-  } finally { g.close(); }
-});
-
 // #9198 row 4 pin: the HUD details-summary text and the compact metrics overlay, written before the four HUD-pref
 // lets moved out of js/game.js into one owner. The `set`/`get` helpers take either façade shape (G.hudProfile then,
-// G.hudPrefs.hudProfile now), so this test passes unchanged on both sides of the carve.
+// G.hudPrefs.hudProfile now), so this test passes unchanged on both sides of the carve. It also carries #7433 (#7147
+// row 4): a direct write (agent, settings import) repaints the fold like the chip does, and an unknown value is the default.
 const PIN_KEYS = ["hudProfile", "hudMetricsLayout", "hudMapVis", "hudGapsVis"];
 const setPref = (G, k, v) => { if (G.hudPrefs) G.hudPrefs[k] = v; else G[k] = v; };
 const getPref = (G, k) => (G.hudPrefs ? G.hudPrefs[k] : G[k]);
