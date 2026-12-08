@@ -250,20 +250,20 @@ test("ci.yml: the node-suites job plans on a pull request and guards exactly the
   // Matrix rows come from select's plan step / pick-unit-slices (path-gated runners),
   // not a static `slice:` list — same contract as ci-coverage + pick-unit-slices tests.
   assert.match(nodeJob, /include: \$\{\{ fromJSON\(needs\.select\.outputs\.slices\) \}\}/);
-  for (const id of ["vm-a1", "vm-a2", "vm-b1", "vm-b2", "page-a", "page-b", "slow"])
+  for (const id of ["vm-a1", "vm-a2", "vm-b1", "vm-b2", "vm-b3", "page-a", "page-b", "slow"])
     assert.match(step, new RegExp(`${id}\\)`), `case arm for ${id}`);
   assert.match(step, /vm-a1\)\n(?:\s+#.*\n)*\s+export APEX_CIRCUIT_SHARD=1\/2\n\s+if planned test:game-vm-a; then/, "vm-a1 is the first half of the roster");
   assert.match(step, /vm-a2\)\n(?:\s+#.*\n)*\s+export APEX_CIRCUIT_SHARD=2\/2\n\s+if planned test:game-vm-a; then/, "vm-a2 is the second half");
   assert.equal((step.match(/npm run test:game-vm-a\n/g) || []).length, 2, "both halves run the one script");
-  const b1 = groups["test:game-vm-b1"].files, b2 = groups["test:game-vm-b2"].files;
-  assert.deepEqual([...b1, ...b2].sort(), [...groups["test:game-vm-b"].files].sort(), "b1 + b2 is exactly game-vm-b");
-  assert.equal(new Set([...b1, ...b2]).size, b1.length + b2.length, "b1 and b2 are disjoint");
+  const b1 = groups["test:game-vm-b1"].files, b2 = groups["test:game-vm-b2"].files, b3 = groups["test:game-vm-b3"].files;
+  assert.deepEqual([...b1, ...b2, ...b3].sort(), [...groups["test:game-vm-b"].files].sort(), "b1 + b2 + b3 is exactly game-vm-b");
+  assert.equal(new Set([...b1, ...b2, ...b3]).size, b1.length + b2.length + b3.length, "b1, b2 and b3 are disjoint");
   // #7253 P2: game-vm (the whole local VM suite) is exactly a ∪ b. cam-surge-hold sat in b only, so
   // `npm run test:game-vm` never ran it; both lists are now derived ("union", gen-test-groups resolveUnions).
   const vmA = groups["test:game-vm-a"].files, vmB = groups["test:game-vm-b"].files;
   assert.deepEqual([...groups["test:game-vm"].files].sort(), [...new Set([...vmA, ...vmB])].sort(), "game-vm is exactly game-vm-a ∪ game-vm-b");
-  assert.deepEqual(groups["test:game-vm"].union, ["test:game-vm-a", "test:game-vm-b1", "test:game-vm-b2"], "game-vm is derived from a, b1, b2");
-  assert.deepEqual(groups["test:game-vm-b"].union, ["test:game-vm-b1", "test:game-vm-b2"], "game-vm-b is derived from b1, b2");
+  assert.deepEqual(groups["test:game-vm"].union, ["test:game-vm-a", "test:game-vm-b1", "test:game-vm-b2", "test:game-vm-b3"], "game-vm is derived from a, b1, b2, b3");
+  assert.deepEqual(groups["test:game-vm-b"].union, ["test:game-vm-b1", "test:game-vm-b2", "test:game-vm-b3"], "game-vm-b is derived from b1, b2, b3");
   // The seconds-long scripts are NOT guarded by planned(): a script skip there
   // buys nothing. On a matched PR they thin tooling-fast overlap via
   // run-group --skip-tf; the npm run else-branch stays for gateNodeSuites.

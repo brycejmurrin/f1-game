@@ -552,7 +552,7 @@ test("a draft with no vm row skips the job (any_node=false); an unneeded vm row 
 test("a ready PR, push or schedule plan passes through unchanged", () => {
   const text = plan([{ slice: "page-a", needed: "true" }, { slice: "slow", needed: "false" }]);
   assert.deepEqual(draftFilter(text, false), text.split("\n"));
-  assert.deepEqual(DRAFT_SLICES, ["vm-a1", "vm-a2", "vm-b1", "vm-b2"]);
+  assert.deepEqual(DRAFT_SLICES, ["vm-a1", "vm-a2", "vm-b1", "vm-b2", "vm-b3"]);
 });
 
 test("node-suites reuses a slice only when the green draft run's own row planned, ran and passed (CI review 2026-12-03 row 10)", () => {
