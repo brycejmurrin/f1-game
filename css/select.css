@@ -373,8 +373,17 @@
 :root[data-look-select-rows="2"] #sel-tracks { grid-template-rows: repeat(2, auto); }
 :root[data-look-select-rows="3"] #sel-tracks { grid-template-rows: repeat(3, auto); }
 :root[data-look-select-rows] #sel-tracks > #sel-track-empty { grid-row: 1 / -1; max-height: none; }
-/* Explicit flags-only also hides the names of circuits with shared flags. */
-:root[data-look-select-names="hide"] #sel-tracks .track-row-name { display: none; }
+/* TILE NAMES (#9538): AUTO is the strip above; ALL names every compact tile in
+   the shared-flag style; NONE is flags only, shared-flag tiles included. */
+:root[data-look-select-names="all"] #sel-inner[data-density="compact"] #sel-tracks .track-row .track-row-name {
+  display: block;
+  max-width: 15ch;
+  font-size: var(--fs-micro);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  letter-spacing: normal;
+}
+:root[data-look-select-names="none"] #sel-tracks .track-row-name { display: none; }
 /* STRIP POSITION: #sel-body is a flex column of shelf then hero, so order
    moves the shelf under the hero without touching the DOM. Visual only — the
    tab and gamepad walk still meets the strip first, which keeps the screen's

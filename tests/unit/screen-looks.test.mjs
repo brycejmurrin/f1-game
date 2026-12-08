@@ -232,6 +232,21 @@ test("normalize: unknown keys dropped, junk enums read as shipped, ranges clamp 
   assert.deepEqual(plain(M.normalize("nope", {})), {});
 });
 
+test("#9538: TILE NAMES is AUTO / ALL / NONE; a saved SHOW reads AUTO and HIDE reads NONE", () => {
+  const { M } = boot();
+  const knob = M.SCREENS.find((s) => s.id === "select").knobs.find((n) => n.k === "names");
+  assert.deepEqual(plain(knob.values.map(([v]) => v)), ["auto", "all", "none"]);
+  assert.equal(knob.def, "auto");
+  assert.equal(M.normalize("select", { names: "show" }).names, "auto");
+  assert.equal(M.normalize("select", { names: "hide" }).names, "none");
+  assert.equal(M.normalize("select", { names: "toString" }).names, "auto", "a prototype name is junk, not a legacy id");
+  const hid = boot({ stored: { lookSelect: { names: "hide" } } });
+  assert.equal(hid.html.dataset.lookSelectNames, "none", "a stored HIDE stamps NONE at eval");
+  const shown = boot({ stored: { lookSelect: { names: "show" } } });
+  assert.equal(shown.html.dataset.lookSelectNames, undefined, "a stored SHOW is the shipped AUTO: nothing stamped");
+  assert.equal(shown.M.isShipped("select"), true);
+});
+
 test("#4529: GARAGE PANEL WIDTH shrinks to 60 and PANEL HEIGHT 40-100 writes its token", () => {
   const { M, html } = boot({ stored: { lookGarage: { pw: 10, ph: 3 } } });
   assert.equal(M.read("garage").pw, 60, "PANEL WIDTH floors at 60 %");
@@ -539,7 +554,9 @@ test("availability: the pure checks answer the measured phone no-ops, and only t
     [A.env(844, 390, 0.7, true), "race", "density", "tight", null, ""],
     [P, "pause", "music", "hide", null, "Short landscape"], [P, "pause", "build", "hide", null, "Short landscape"],
     [D, "pause", "music", "hide", null, ""],
-    [P, "select", "names", "hide", null, "flags only"], [P, "select", "names", "hide", { density: "roomy" }, "flags only"], [Mo, "select", "names", "hide", { density: "roomy" }, ""],
+    // #9538: ALL only differs from AUTO on a compact strip; NONE always differs (it hides the shared-flag names too).
+    [P, "select", "names", "all", null, ""], [P, "select", "names", "all", { density: "roomy" }, ""], [Mo, "select", "names", "all", { density: "roomy" }, "already shows its name"],
+    [D, "select", "names", "all", null, "already shows its name"], [P, "select", "names", "none", null, ""], [D, "select", "names", "none", null, ""],
     [P, "race", "cols", "two", null, "two columns"], [P, "race", "cols", "one", null, ""], [P, "race", "cols", "two", { w: 60 }, ""],
     [P, "career", "layout", "stacked", null, "already stacks"], [P, "career", "layout", "split", null, "phone-sized window keeps the stacked"],
     [Mo, "career", "layout", "split", null, ""],
