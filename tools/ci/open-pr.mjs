@@ -60,10 +60,23 @@ export const SCOPE_PAREN_RE = new RegExp(String.raw`\((?:PR\s+#?\w+|scope)\s*:\s
  *  block. Tested against the `claims #n` line only. */
 export const SCOPE_EQ_RE = new RegExp(String.raw`\bPR\s+#?\w+\s*=\s*((?:picks?|members?|m|r)\s*#?\d+(?:${JOIN}${ID})*)(?=\s*(?:[(.;:)—]|,\s*then\b|$))`, "gi");
 const claimLine = (body, n) => String(body || "").split("\n").find((l) => claimRe(n).test(l)) || "";
+/** A claim with member text BEFORE the dash, `claims #n <text> — <host>:<id>` (#9170: #7923's
+ *  `claims #7923 m8 appearance-studio-ui.js deps bag — cursor:bc-…` read as owner "?" and blocked the batch). Only a
+ *  `<host>:<id>` after the dash names the owner here, as in releaseRe. Returns {lead, owner} or null. Pure. */
+export const claimHead = (body, n) => {
+  const m = new RegExp(`^claims #${n}\\b[ \\t]+([^\\n—]*?)[ \\t]*—[ \\t]+([a-z]+:[^\\s,;)]+)`, "m").exec(String(body || ""));
+  return m && m[1] ? { lead: m[1], owner: m[2] } : null;
+};
+/** The member a claim's leading token names: `m8 …` → "8", `m4b remainder …` → "4" (sub-member of m4); null when the
+ *  text before the dash does not open on an `m<k>` token. Such a claim is scoped to that member (#9170). Pure. */
+export const leadMember = (body, n) => {
+  const h = claimHead(body, n), m = h && /^m(\d+)[a-z]?(?![\w-])/i.exec(h.lead);
+  return m ? String(Number(m[1])) : null;
+};
 /** Is this claim body scoped? Pure. */
 export const isScoped = (body, n) => {
   const line = claimLine(body, n);
-  return SCOPED_RE.test(body) || SCOPE_PAREN_RE.test(line) || [...line.matchAll(SCOPE_EQ_RE)].length > 0;
+  return SCOPED_RE.test(body) || SCOPE_PAREN_RE.test(line) || [...line.matchAll(SCOPE_EQ_RE)].length > 0 || leadMember(body, n) !== null;
 };
 /** The member numbers a scoped claim names, as strings ("m1, m3 only" → ["1", "3"], "(PR A: R2, R4)" → ["2", "4"]);
  *  [] when unscoped or when the scope names no number. Pure. */
@@ -74,7 +87,10 @@ export const scopedMembers = (body, n) => {
   const line = claimLine(body, n);
   const p = /\((?:PR\s+#?\w+|scope)\s*:([^)]*)\)/i.exec(line) || new RegExp(PAREN_MEMBERS, "i").exec(line);
   if (p) return ids(p[1]);
-  return [...new Set([...line.matchAll(SCOPE_EQ_RE)].flatMap((e) => ids(e[1])))];
+  const eq = [...new Set([...line.matchAll(SCOPE_EQ_RE)].flatMap((e) => ids(e[1])))];
+  if (eq.length) return eq;
+  const lead = leadMember(body, n);
+  return lead === null ? [] : [lead];
 };
 /** A member id as the claim grammar writes it: "m3", "3", "#3", "pick 3" → "3"; null when it names no number. Pure. */
 export const memberKey = (k) => { const d = /\d+/.exec(String(k ?? "")); return d ? String(Number(d[0])) : null; };
@@ -106,7 +122,7 @@ export const claimState = (comments, n, { merged, mergedTags, member = null } = 
     }
     const m = claimRe(n).exec(body);
     if (!m) continue;
-    const claim = { owner: m[1] || "?", url: c.html_url || "", at: c.created_at || null, scoped: isScoped(body, n), members: scopedMembers(body, n) };
+    const claim = { owner: m[1] || claimHead(body, n)?.owner || "?", url: c.html_url || "", at: c.created_at || null, scoped: isScoped(body, n), members: scopedMembers(body, n) };
     const prs = claimPrs(body), tags = claimTags(body, n);
     // A numbered `PR #m` is the claim's own PR and wins; its `PR <X>` letter is then only a label (#7928 PR A → #7990).
     const named = prs.length ? prs : tags, done = prs.length ? prs.map((p) => merged?.has(p)) : tags.map((t) => mergedTags?.has(t));
