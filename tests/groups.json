@@ -755,6 +755,8 @@
     "tests/unit/help-copy-6795.test.mjs",
     "// #5223: the circuit picker hero ships a 1600 px still beside the 800 px one and asks for it by srcset.",
     "tests/unit/hero-still-density.test.mjs",
+    "// #9199 row 3: the one hex <-> 0..1 RGB pair (store.js hexToRgb/rgbToHex) on valid and bad input. VM, < 0.1 s.",
+    "tests/unit/hex-color-pair.test.mjs",
     "tests/unit/home-world.test.mjs",
     "tests/unit/hooks-documented.test.mjs",
     "// ...and an HTML-sink audit over js/: every innerHTML/outerHTML/",
