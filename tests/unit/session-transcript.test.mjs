@@ -256,7 +256,10 @@ test("attribution: wrong get_session id, a page costlier than the session, or ev
   const a = attribution(evs, sess, "session_017TA52");
   assert.equal(a.ok, false);
   assert.equal(a.why.join("; "), "the page's cumulative cost $77.68 exceeds the session's $53.68", "match /cumulative cost \\$77\\.68 exceeds the session's \\$53\\.68/");
-  assert.equal(attribution(evs, { ...sess.ccr, external_metadata: { usage: { cost_usd: 80 } } }, "cse_017TA52").ok, true, "cse_ and session_ are one id");
+  const scoped = { ...sess.ccr, external_metadata: { usage: { cost_usd: 80 } } };
+  assert.equal(attribution(evs, scoped, "cse_017TA52").ok, true, "cse_ and session_ are one id");
+  assert.equal(attribution(evs, scoped, "claude-cloud:cse_017TA52").ok, true);
+  assert.equal(attribution(evs, scoped, "codex:session_017TA52").ok, false, "a foreign identity cannot match the Claude session");
   assert.equal(attribution(evs, sess, "session_OTHER").why[0], "--session-json is session_017TA52, not session_OTHER", "match /--session-json is session_017TA52, not session_OTHER/");
   const late = attribution(evs, { ...sess.ccr, updated_at: "2026-10-21T03:00:00Z", external_metadata: { usage: { cost_usd: 99 } } });
   assert.equal(late.why.join(), "2 event(s) after its last update (2026-10-21T03:00:00Z)", "match /2 event\\(s\\) after its last update/");

@@ -57,6 +57,7 @@ import { fileURLToPath } from "node:url";
 import { FRESH_ROOT_AT, isArchived } from "./lib/roles.mjs";
 import { staleClaims } from "./ready-sweep.mjs";
 import { handoffLease } from "./lib/lease.mjs";
+import { ownerSession, sessionDeath, sessionKey } from "./child-health.mjs";
 
 const REPO = "brycejmurrin/f1-game";
 const BRANCH = "claude/f1-game-project-26h3ng";
@@ -248,11 +249,19 @@ export function launchVerdict({ tipState, board = [], batches = [], live = [], m
       : ["stop", "Deploy tip red: launch ONE fixer, nothing else"]);
     return verdict;
   }
-  const liveIds = new Set(live.filter((x) => !isArchived(x)).map((x) => x.id));
-  const ownerless = (r) => !String(r.owner || "").split(/[\s:]/).some((w) => liveIds.has(w));
+  const sessions = new Map(live.filter((x) => ownerSession(x.id)).map((x) => [sessionKey(x.id), x]));
   const reds = board.filter(isRed);
   const drafts = board.filter((r) => r.draft);
-  for (const r of reds.filter(ownerless)) verdict.push(["go", `CONTINUE PR worker for #${r.number} (red, no live owner)`]);
+  for (const r of reds) {
+    const owner = String(r.owner || "").trim();
+    const id = ownerSession(owner);
+    const known = id && sessions.get(sessionKey(id));
+    if (!owner || owner === "-" || /^(?:none|released)\b/i.test(owner) || sessionDeath(known)) {
+      verdict.push(["go", `CONTINUE PR worker for #${r.number} (red, no live owner)`]);
+    } else if (!known) {
+      verdict.push(["wait", `PR #${r.number} is red and its owner is unverified; reconcile the current head and lease before dispatch`]);
+    }
+  }
   const unclaimed = batches.filter((b) => !b.claimed).length;
   const inFlight = Math.max(drafts.length, live.filter((x) => x.role === "Worker").length);
   const a = admitOf({ board, merged, now });

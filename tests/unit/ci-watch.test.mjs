@@ -790,6 +790,14 @@ test("--pr N --once prints the PR line and the same `= ci` line --sha <head> pri
   assert.equal(prLine({ ...PULL, draft: false, labels: [] }), `PR #8100 head=${SHA.slice(0, 8)} ready mergeable=clean labels=- — T1 readers`);
   assert.equal(resolveTarget({ pr: "abc", request }).error, 'invalid --pr "abc" (a PR number)');
   assert.equal(resolveTarget({ pr: "9", request: () => ({ error: "HTTP 404" }) }).error, "PR #9 lookup: HTTP 404");
+  assert.equal(resolveTarget({ pr: "8100", expectedHead: SHA.toUpperCase(), request, revParse }).sha, SHA);
+  const calls = [];
+  const moved = resolveTarget({ pr: "8100", expectedHead: "f".repeat(40), request: (endpoint) => (calls.push(endpoint), request(endpoint)) });
+  assert.equal(moved.error, `PR #8100 head moved to ${SHA}; relayed head ${"f".repeat(40)} is stale`);
+  assert.deepEqual(calls, ["pulls/8100"]);
+  const invalidExpectedHead = "--expected-head requires --pr and a full 40-character SHA";
+  assert.equal(resolveTarget({ expectedHead: SHA, request }).error, invalidExpectedHead);
+  assert.equal(resolveTarget({ pr: "8100", expectedHead: SHA.slice(0, 7), request }).error, invalidExpectedHead);
   assert.deepEqual(["--pr <n>", "--tests", "--tail <n>"].filter((f) => !USAGE.includes(f)), [], "--help lists the new flags");
   assert.deepEqual(["--pr", "--tests", "--tail"].filter((f) => !ciWatch.KNOWN_FLAGS.includes(f)), []);
 });

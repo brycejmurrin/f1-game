@@ -23,7 +23,8 @@ test("ownerGone: archived, missing and none are flagged; live and other hosts ar
   const gone = ownerGone(rows, SESSIONS);
   assert.deepEqual(gone.map((g) => [g.number, g.why]), [[8005, "archived"], [7971, "archived"], [7999, "missing"], [7991, "none"], [7987, "none"], [7955, "none"]]);
   assert.equal(ownerGoneLines(gone)[0], "UNOWNED-DEAD #8005 cloud:session_017Gone0001 (archived) → WATCH #8005");
-  assert.equal(ownerGoneLines(gone)[1], "OWNER-GONE #7999 cloud:session_017Never0001 (missing) → WATCH #7999", "#7971 left at land: folded into AT-LAND");
+  assert.equal(ownerGoneLines(gone)[1], "OWNER-UNKNOWN #7999 cloud:session_017Never0001 (missing from saved sessions) → reconcile owner and head");
+  assert.equal(ownerless(rows[2], gone.find((r) => r.number === 7999)), null);
   assert.equal(ownerGoneLines(gone).at(-1), "AT-LAND 1 PR(s) whose owner left at land (expected): #7971 → no live sentinel known: WATCH each, or launch one with SCOPE #7971");
 });
 

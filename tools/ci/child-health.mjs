@@ -196,8 +196,8 @@ export const sessionKey = (id) => ownerKey(id).replace(/^session_/, "");
 
 /** The session id in a Hand-off `owner:` value (`claude:session_…`), else null. Pure. */
 export function ownerSession(owner) {
-  const m = SESSION_ID.exec(String(owner || ""));
-  return m ? m[0] : null;
+  const m = /^(?:(?:landing|released)\s+)?(?:(?:cloud|claude|claude-cloud):)?((?:session|cse)_[A-Za-z0-9]{6,})(?=\s|$)/i.exec(String(owner || "").trim());
+  return m?.[1] ?? null;
 }
 
 /** Join dead children with the open PRs whose Hand-off names them. Pure. */
@@ -254,9 +254,13 @@ export function landRedPrs(children, prs, board, now = Date.now()) {
     const { owner, until } = handoffLease(pr.body);
     const sid = ownerSession(owner);
     const child = sid && byId.get(sessionKey(sid));
-    const live = !!child && !child.dead;
-    out.push({ pr: pr.number, owner, until, session: sid, red, act: live ? "NUDGE" : "RELAUNCH",
-      next: live ? `send_message ${sid}: its land PR #${pr.number} is red past its until-time` : `launch CONTINUE PR ${pr.number} (steward §After land)` });
+    const act = !child ? "RECONCILE" : child.dead || child.archived ? "RELAUNCH" : "NUDGE";
+    const next = {
+      RECONCILE: "confirm the unlisted owner's status and check the current head and lease before dispatch",
+      RELAUNCH: `launch CONTINUE PR ${pr.number} (steward §After land)`,
+      NUDGE: `send_message ${sid}: its land PR #${pr.number} is red past its until-time`,
+    };
+    out.push({ pr: pr.number, owner, until, session: sid, red, act, next: next[act] });
   }
   return out.sort((a, b) => a.pr - b.pr);
 }
@@ -280,8 +284,9 @@ export function unwatchedLandPrs(children, prs, { watching = null, recorded = ne
     const child = sid && byId.get(sessionKey(sid));
     const word = leaseWord(owner);
     if (child && (child.dead || child.archived)) continue; // UNOWNED-DEAD reports it (unownedDeadPrs)
+    if (!child && owner && !/^(?:released\b|none\b|bot:|-$)/i.test(owner)) continue; // unverified or foreign: reconcile first
     if (target && word === "landing") continue; // left at land by design: the live sentinel reconciles it (HOW 4b, S3)
-    const gone = !child ? (sid ? "owner not a listed session" : "no owner session") : word === "landing" || word === "released" ? `owner ${word}` : null;
+    const gone = !child ? "no owner session" : word === "landing" || word === "released" ? `owner ${word}` : null;
     if (!gone) continue;
     out.push({ pr: pr.number, owner: owner || null, why: gone, act: "WATCH", next: watchNext(pr.number, target) });
   }

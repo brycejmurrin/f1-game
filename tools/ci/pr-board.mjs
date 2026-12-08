@@ -68,15 +68,14 @@
  *   node tools/ci/pr-board.mjs --brief --sessions <saved list_sessions mine:true page> [--sessions <next page> …]
  *
  * OWNER-GONE (#8019 C1): with --sessions, one `OWNER-GONE #n <owner> (<why>) → WATCH #n` line per open PR whose
- * Hand-off owner is a `cloud:`/`claude:` session the saved pages do not list at all (`missing`:
- * save every page of `list_sessions {mine:true}`), or that has no owner (`none`: no owner line, `owner: none`,
- * `owner: released …`); `UNOWNED-DEAD #n …` when the pages show the session archived, failed or disconnected
+ * Hand-off has no owner (`none`: no owner line, `owner: none`, `owner: released …`);
+ * `OWNER-UNKNOWN #n …` when saved pages do not list the owner; `UNOWNED-DEAD #n …` when the pages show the session archived, failed or disconnected
  * (child-health sessionDeath; #1780 c7405520684 rank 4). --json's `ownerless` joins both with the owner words
  * (`landing`, `released`, `none`, `bot:`, empty) into the sentinel's one reconcile test. A cursor:/codex:/grok: owner's liveness is unknown here and is skipped. The LIGHT routine
  * sends each one to the PR sentinel as `WATCH #n` (skill `dispatcher` orchestrator-brief §Standing routines): on
  * 2026-12-01 nine open PRs named an archived owner and their events reached nobody. --json adds `ownerGone` per row.
  * AT-LAND (2026-12-08 00:19Z: 18 OWNER-GONE lines a cycle for landing PRs whose owners were archived by design): a
- * `land` PR, or an `owner: landing …` lease, whose owner is archived, unlisted or none ended at `land` as steward §Land 4
+ * `land` PR, or an `owner: landing …` lease, whose owner is archived or none ended at `land` as steward §Land 4
  * says; its rows fold into ONE `AT-LAND …` line, which names the live sentinel (a tagged session on the pages, or
  * state.json's `sentinel` id; --state) that reconciles them itself (HOW 4b), and asks for a WATCH only when none is.
  *
@@ -558,7 +557,7 @@ export function ownerGone(rows, sessions) {
     const session = ownerSession(owner);
     if (!session) continue;
     const s = byId.get(sessionKey(session));
-    if (!s) { out.push({ number: r.number, owner, session, why: "missing", atLand }); continue; }
+    if (!s) { out.push({ number: r.number, owner, session, why: "missing", atLand: false }); continue; }
     const death = sessionDeath(s);
     if (death) out.push({ number: r.number, owner, session, why: death, atLand: atLand && death === "archived" });
   }
@@ -567,10 +566,12 @@ export function ownerGone(rows, sessions) {
 /** The DEAD words: an owner session that exists but cannot act. Printed as UNOWNED-DEAD, the rest as OWNER-GONE. */
 export const DEAD_WHY = Object.freeze(["archived", "failed", "disconnected"]);
 /** One line per gone owner: `UNOWNED-DEAD #n <owner> (<archived|failed|disconnected>) → WATCH #n` for a dead session,
- *  `OWNER-GONE #n <owner> (<missing|none>) → WATCH #n` otherwise; the `atLand` rows (archived, unlisted or no owner at
+ *  `OWNER-GONE #n <owner> (none) → WATCH #n` when unowned; the `atLand` rows (archived or no owner at
  *  `land`: the owner left by design) fold into one `AT-LAND` line naming `sentinel` (a session id) or asking for one. Pure. */
 export function ownerGoneLines(gone, { sentinel = null } = {}) {
-  const lines = gone.filter((g) => !g.atLand).map((g) => `${DEAD_WHY.includes(g.why) ? "UNOWNED-DEAD" : "OWNER-GONE"} #${g.number} ${g.owner} (${g.why}) → WATCH #${g.number}`);
+  const lines = gone.filter((g) => !g.atLand).map((g) => g.why === "missing"
+    ? `OWNER-UNKNOWN #${g.number} ${g.owner} (missing from saved sessions) → reconcile owner and head`
+    : `${DEAD_WHY.includes(g.why) ? "UNOWNED-DEAD" : "OWNER-GONE"} #${g.number} ${g.owner} (${g.why}) → WATCH #${g.number}`);
   const land = gone.filter((g) => g.atLand).map((g) => `#${g.number}`);
   if (land.length) lines.push(`AT-LAND ${land.length} PR(s) whose owner left at land (expected): ${land.join(", ")} → ${sentinel ? `sentinel ${sentinel} reconciles them (HOW 4b); send nothing` : `no live sentinel known: WATCH each, or launch one with SCOPE ${land.join(", ")}`}`);
   return lines;
@@ -589,12 +590,12 @@ export function liveSentinel(sessions, recorded = new Set()) {
 /** The PR sentinel's reconcile test (orchestrator-brief §PR sentinel, HOW 4b): does this open row need a watcher?
  *  Never a draft or a cursor:/codex:/grok: row (those hosts' leases are watched by their own rules). True for an
  *  owner line that names no live owner by its words (`landing …`, `released …`, `none`, `bot:`, empty), and, with
- *  saved sessions (`gone` = this row's ownerGone entry), for a dead, archived or unlisted owner session: a bare
+ *  saved sessions (`gone` = this row's ownerGone entry), for a dead or archived owner session. An unlisted owner is unknown. A bare
  *  `cloud:session_…` is NOT proof of a live owner (retro #8584 D1). null when the row is a draft or foreign. Pure. */
 export function ownerless(row, gone = null) {
   if (!row || row.draft) return null;
   const owner = String(row.owner || "-").trim();
-  if (FOREIGN_OWNER.test(owner)) return null;
+  if (FOREIGN_OWNER.test(owner) || gone?.why === "missing") return null;
   if (owner === "-" || owner === "" || /^(?:landing|released|none)\b/i.test(owner) || /^bot:/i.test(owner)) return true;
   return !!gone;
 }
@@ -733,10 +734,10 @@ It reads at most 10 pages of 100 closed PRs; when that cap stops it, stderr says
 closed or merged number with a stderr note; a single --pr that is not open exits 2.
 
 --sessions (repeatable: every page of list_sessions {mine:true}) adds one \`UNOWNED-DEAD #n <owner> (archived|failed|disconnected) → WATCH #n\`
-line per open PR whose Hand-off owner session child-health's DEAD test reads dead, and one \`OWNER-GONE #n <owner> (missing|none) → WATCH #n\`
-per owner absent from the pages or none (#8019 C1); --json adds ownerGone. A \`land\` PR whose owner is archived, absent or none
+line per open PR whose Hand-off owner session child-health's DEAD test reads dead, and one \`OWNER-GONE #n <owner> (none) → WATCH #n\`
+per unowned PR. OWNER-UNKNOWN flags an unlisted owner for reconciliation. --json adds ownerGone. A \`land\` PR whose owner is archived or none
 folds into ONE \`AT-LAND …\` line naming the live sentinel (tagged on the pages, or --state's \`sentinel\` id): expected, no WATCH. --json always adds \`ownerless\` (true|false; null for a
-draft or a cursor:/codex:/grok: row): the PR sentinel's reconcile test, which counts a dead owner only with --sessions.
+draft, a cursor:/codex:/grok: row, or an unlisted owner): the PR sentinel's reconcile test, which counts a dead owner only with --sessions.
 
 --brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item),
 then one \`FOREIGN-LAPSED #n <owner> (<why>) → <runner>\` line per cursor:/codex:/grok:-owned PR whose lease lapsed or whose
