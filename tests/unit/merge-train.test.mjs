@@ -1962,6 +1962,35 @@ test("activeQuarantine / failFastJob / quarantineCause: only rows not past expir
   assert.deepEqual(trainResult(`<!-- merge-train-result ${JSON.stringify({ outcome: "stale", why: "w", failed: [QX], cause: "quarantine", sig: [QX] })} -->`), { outcome: "stale", why: "w", failed: [QX], cause: "quarantine", sig: [QX] });
 });
 
+// #9340 row G: fail-fast never closed a train in production. The build read job logs with LAND_TOKEN (no Actions
+// permission) and ghJobLog swallowed the error, so every red job looked unreadable ("still running" on #9295 66 s after
+// its first failure). And tooling-fast prefixes its shard lines `[tooling-fast] `, which toolingFails did not match.
+test("#9340 row G: a prefixed tooling-fast red reads as a unit failure and fails fast; ghJobLog reads with APEX_LOG_TOKEN and logs a failed read", async () => {
+  const { toolingFails, failFastJob, ghJobLog } = await import("../../tools/ci/merge-train.mjs");
+  // The #9295 job's own lines (run 47997106968, Structural guards (tooling D)).
+  const text = LOG([`[tooling-fast] PASS  54/295 ${UT("a")} duration=1s`,
+    `[tooling-fast] FAIL  55/295 ${UT("test-helper-ratchets")} duration=711ms exit=1 loadavg=3.32 1.00 0.35`,
+    "[tooling-fast]   | failed 1 subtest(s):",
+    "[tooling-fast]   | not ok 5 - inline node CLI wrapper (use nodeRun from tests/helpers/node-run.mjs): only shrinks (ceiling 47)",
+    "[tooling-fast]   |   error: '48 > 47: inline node CLI wrapper'", "[tooling-fast] FAIL 1 of 295"]);
+  const f = toolingFails(text);
+  assert.deepEqual([...f.keys()], [UT("test-helper-ratchets")]);
+  assert.deepEqual(f.get(UT("test-helper-ratchets")).names, ["inline node CLI wrapper (use nodeRun from tests/helpers/node-run.mjs): only shrinks (ceiling 47)"]);
+  assert.deepEqual(f.get(UT("test-helper-ratchets")).lines, ["failed 1 subtest(s):", "  error: '48 > 47: inline node CLI wrapper'"]);
+  const job = { id: 147243600001, name: "Structural guards (tooling D)", conclusion: "failure", steps: [{ name: "Run tests", conclusion: "failure" }] };
+  assert.deepEqual(failFastJob({ jobs: [job], jobLog: () => text, quarantine: new Set() }),
+    { name: "Structural guards (tooling D)", conclusion: "failure", why: "a unit test failed" });
+  // The log read: the workflow token wins over GH_TOKEN (LAND_TOKEN) for this one call; a failure is said, not hidden.
+  const seen = [], said = [];
+  const spawn = (cmd, args, o) => { seen.push([cmd, args.at(-1), o.env.GH_TOKEN]); return o.env.GH_TOKEN === "wf" ? { status: 0, stdout: text } : { status: 1, stderr: "gh: Resource not accessible by personal access token (HTTP 403)\n" }; };
+  assert.equal(ghJobLog(job.id, { spawn, env: { GH_TOKEN: "land", APEX_LOG_TOKEN: "wf" }, log: (s) => said.push(s) }), text);
+  assert.deepEqual(seen[0], ["gh", `repos/${REPO}/actions/jobs/${job.id}/logs`, "wf"]);
+  assert.equal(ghJobLog(job.id, { spawn, env: { GH_TOKEN: "land" }, log: (s) => said.push(s) }), "", "no log token: LAND_TOKEN's 403 is an empty log");
+  assert.deepEqual(said, [`  (job ${job.id} log unread: gh: Resource not accessible by personal access token (HTTP 403))`]);
+  assert.equal(ghJobLog("x; rm", { spawn, env: {}, log: (s) => said.push(s) }), "", "a non-numeric id reads nothing");
+  assert.equal(seen.length, 2);
+});
+
 test("trainDisposition fail-fast: a failed job in a run still in progress closes red now; a completed or missing run does not use it", () => {
   const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b"), ref: "r" }] };
   const cars = new Map([[5, { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] }]]);

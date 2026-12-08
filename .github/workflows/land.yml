@@ -200,6 +200,11 @@ on:
         required: false
         default: "false"
         type: string
+      red:
+        description: "with stale=true: the train PR whose CI went red (row G, #9340); this kick never defers"
+        required: false
+        default: ""
+        type: string
 
 env:
   DEPLOY_BRANCH: claude/f1-game-project-26h3ng
@@ -215,7 +220,8 @@ env:
 # ONE group per PR (a CI run on a PR head carries the PR number); the deploy branch's train runs share `land-tip`; a
 # TRAIN RUN GROUP (#9184 row 5, Bryce's pick 2026-12-08 00:53Z): a deploy-branch push and the cron share
 # `land-train-run`, and a stale=true dispatch (the sweep, post's TRAIN FIRST kick) keeps `land-stale-sweep`, so a burst
-# of kicks can no longer cancel the pending push run that promotes a train (push run 47932877268, 2026-12-07 22:19Z,
+# of kicks can no longer cancel the pending push run that promotes a train (a RED-TRAIN kick, `red` set, row G #9340,
+# has `land-red-train`, so a plain kick never replaces it) (push run 47932877268, 2026-12-07 22:19Z,
 # was replaced by four kicks); a kick that finds such a run pending skips its own screen and build (`kick_defer`). A
 # CI run that names no PR (a fork) gets `land-sha-<head>`, never the train's group (GitHub keeps one pending run per
 # group, so a shared group drops one PR's re-gate for another's). A relevant PR event (land/hold label, draft flip,
@@ -239,7 +245,7 @@ concurrency:
     || (github.event_name == 'pull_request_target' && (((github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'land' && github.event.label.name != 'hold'
         && !((github.event.label.name == 'config-ok' || github.event.label.name == 'ratchet-raise' || github.event.label.name == 'deploy:red' || github.event.label.name == 'priority') && contains(github.event.pull_request.labels.*.name, 'land')))))
     && format('land-noise-{0}', github.run_id)
-    || format('land-{0}', github.event.pull_request.number || ((github.event_name == 'schedule' || github.event_name == 'push') && 'train-run') || (github.event.inputs.stale == 'true' && 'stale-sweep') || github.event.inputs.pr || github.event.workflow_run.pull_requests[0].number || (github.event.workflow_run.head_branch == 'claude/f1-game-project-26h3ng' && 'tip') || format('sha-{0}', github.event.workflow_run.head_sha)) }}
+    || format('land-{0}', github.event.pull_request.number || ((github.event_name == 'schedule' || github.event_name == 'push') && 'train-run') || (github.event.inputs.stale == 'true' && github.event.inputs.red && 'red-train') || (github.event.inputs.stale == 'true' && 'stale-sweep') || github.event.inputs.pr || github.event.workflow_run.pull_requests[0].number || (github.event.workflow_run.head_branch == 'claude/f1-game-project-26h3ng' && 'tip') || format('sha-{0}', github.event.workflow_run.head_sha)) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
 
 permissions: {}
@@ -799,6 +805,7 @@ jobs:
     outputs:
       arm: ${{ steps.post.outputs.arm }}
       retry: ${{ steps.post.outputs.retry }}
+      red: ${{ steps.post.outputs.red }}
       kick: ${{ steps.post.outputs.kick }}
     steps:
       # Start one shared post-phase clock before download. Runner setup is outside this
@@ -968,7 +975,7 @@ jobs:
           # sweep re-gates the pending after 15 min (it is not "in flight").
           # train_idle <ci sha> <head>: 0 = arm; 1 = wait IDLE_LEFT min.
           IDLE_LEFT=0
-          KICK=false
+          KICK=false; RED=""   # RED: the train PR a red-train kick names (row G, #9340)
           train_idle() {
             local green trains waited page rows since now
             IDLE_LEFT=0
@@ -1201,7 +1208,14 @@ jobs:
                    echo "PR #$n: deferred to the train (ci=TRAIN) and no train in flight; kicking the train build"
                    KICK=true
                  fi ;;
-              2) write_gate "$head" completed failure "$line" "$out" || ok=false ;;
+              2) write_gate "$head" completed failure "$line" "$out" || ok=false
+                 # RED TRAIN (row G, #9340): a train PR whose CI is red KICKs the build, which closes it at once; it waited
+                 # for the 30-min sweep (#9295: CI red 05:55:46, closed 06:05:02). The build's own fail-fast and
+                 # quarantine rules decide; this only starts it. A car's red kicks nothing.
+                 if [[ " $line " == *" ci=FAIL "* ]] && jq -e '.head.ref // "" | startswith("train/")' <<<"$(gh api "repos/$R/pulls/$n" 2>/dev/null || echo '{}')" >/dev/null; then
+                   echo "PR #$n: a train with a red CI; kicking the train build to close it"
+                   KICK=true; RED=$n
+                 fi ;;
               *) echo "::error::PR #$n: merge-gate error (exit $code): ${line:-no verdict}"
                  # "will retry" is made true here (finding 8): the `retry` job re-gates it, RETRY_MAX per head.
                  disposition="will retry"; if [ "$backoff" = true ]; then disposition="quota backoff"; fi
@@ -1217,7 +1231,7 @@ jobs:
             arm=""
           fi
           if [ "$backoff" = true ]; then retry='[]'; fi
-          { echo "arm=$arm"; echo "retry=$retry"; echo "kick=$KICK"; } >> "$GITHUB_OUTPUT"
+          { echo "arm=$arm"; echo "retry=$retry"; echo "kick=$KICK"; echo "red=$RED"; } >> "$GITHUB_OUTPUT"
           echo "arm=${arm:-none} retry=$retry kick=$KICK"
           [ "$post_failed" = false ]
           LAND_POST
@@ -1562,6 +1576,7 @@ jobs:
           POST_RETRY: ${{ needs.post.outputs.retry }}
           ARM_RETRY: ${{ needs.arm.outputs.retry }}
           KICK: ${{ (needs.post.outputs.kick == 'true' || needs.resolve.outputs.kick == 'true') && 'true' || 'false' }}
+          RED: ${{ needs.post.outputs.red }}
         run: |
           set -euo pipefail
           a=0; [[ "${ATTEMPT:-}" =~ ^[0-9]{1,3}$ ]] && a=$ATTEMPT
@@ -1572,7 +1587,9 @@ jobs:
           # (and the sweep); its `land-stale-sweep` group keeps one pending run, so a burst of kicks collapses into one.
           # Its title "Land stale sweep" spends no PR's retry budget.
           if [ "${KICK:-}" = true ]; then
-            if gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/dispatches" -f ref="$DEPLOY_BRANCH" -f "inputs[stale]=true" >/dev/null; then
+            # RED TRAIN (row G, #9340): a red train's kick carries `red`, so it never defers and no plain kick replaces it.
+            red=(); [[ "${RED:-}" =~ ^[0-9]+$ ]] && red=(-f "inputs[red]=$RED")
+            if gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/dispatches" -f ref="$DEPLOY_BRANCH" -f "inputs[stale]=true" "${red[@]}" >/dev/null; then
               echo "merge train build dispatched (stale sweep): no train open, or a car moved aboard the open one" | tee -a "$GITHUB_STEP_SUMMARY"
             else
               echo "::warning::could not dispatch the merge train build; the :17/:47 cron builds it"
@@ -1848,9 +1865,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.run_id }}
+          RED: ${{ github.event.inputs.red }}
         run: |
           set -uo pipefail
           R=$GITHUB_REPOSITORY
+          # RED TRAIN (row G, #9340): a kick for a train whose CI went red never defers: no other run closes it sooner.
+          if [[ "${RED:-}" =~ ^[0-9]+$ ]]; then echo "red-train kick for #$RED: screens and builds now, never defers"; exit 0; fi
           pending=""
           for st in queued waiting pending in_progress; do
             ids=$(gh api "repos/$R/actions/workflows/land.yml/runs?branch=$DEPLOY_BRANCH&status=$st&per_page=100" \
@@ -2005,6 +2025,7 @@ jobs:
     permissions:
       contents: read
       issues: read
+      actions: read   # row G (#9340): fail-fast reads a train's job logs with this token (APEX_LOG_TOKEN), not LAND_TOKEN
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2024,6 +2045,8 @@ jobs:
         env:
           LAND_TOKEN: ${{ secrets.LAND_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
+          # Row G (#9340): LAND_TOKEN has no Actions permission, so its job-log reads failed and fail-fast never fired.
+          APEX_LOG_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
           say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }

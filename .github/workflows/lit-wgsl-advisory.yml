@@ -42,8 +42,9 @@ concurrency:
 
 jobs:
   census:
-    # A draft does nothing; the ready flip runs the census.
-    if: ${{ !github.event.pull_request.draft }}
+    # A draft does nothing; the ready flip runs the census. A merge train's PR (`train/*`) skips it: its cars ran it as
+    # ready PRs, and an advisory census on a train decides nothing (#9345 row E).
+    if: ${{ !github.event.pull_request.draft && !startsWith(github.head_ref, 'train/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     continue-on-error: true

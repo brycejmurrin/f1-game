@@ -1592,12 +1592,14 @@ const SIG_MAX = 20;
 /** A failure signature from untrusted text: unit-test paths only, unique, sorted, capped. Pure. */
 export const cleanSig = (list) => [...new Set((Array.isArray(list) ? list : []).map(String).filter((f) => /^tests\/unit\/[\w./-]+\.test\.mjs$/.test(f) && !f.includes("..")))].sort().slice(0, SIG_MAX);
 const LOG_STAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z ?/;
+const TOOLING_TAG = /^\[tooling-fast\] /;
 /** tooling-fast's console in a job log → Map(file → { names: top-level `not ok` names, lines: detail lines }). Pure. */
 export function toolingFails(text) {
   const out = new Map();
   let cur = null;
   for (const raw of String(text || "").split("\n")) {
-    const L = raw.replace(/\r$/, "").replace(LOG_STAMP, "");
+    // tooling-fast prefixes its shard lines `[tooling-fast] ` (row G, #9340): FAIL and `  | ` detail alike.
+    const L = raw.replace(/\r$/, "").replace(LOG_STAMP, "").replace(TOOLING_TAG, "");
     const f = /^FAIL {2}\d+\/\d+ (\S+)/.exec(L);
     if (f) { cur = { names: [], lines: [] }; out.set(f[1], cur); continue; }
     if (!cur || !L.startsWith("  | ")) { cur = null; continue; }
@@ -2364,11 +2366,17 @@ function redRunFailed({ request, sha, ciRun, runFailed, log }) {
   return failed;
 }
 
-/** One Actions job's log text through `gh api` (follows the redirect); "" on any error. */
-export function ghJobLog(id, { spawn = spawnSync } = {}) {
+/** One Actions job's log text through `gh api` (follows the redirect); "" on any error, which it LOGS.
+ *  TOKEN (row G, #9340): the build exports GH_TOKEN=LAND_TOKEN, a PAT with no Actions permission, so every log read
+ *  failed and fail-fast skipped every red job unseen (#9295: "still running" 66 s after its first failure). land.yml
+ *  passes the workflow token (actions: read) as APEX_LOG_TOKEN; it wins over GH_TOKEN for this one read. */
+export function ghJobLog(id, { spawn = spawnSync, env = process.env, log = (s) => console.log(s) } = {}) {
   if (!/^\d+$/.test(String(id))) return "";
-  const r = spawn("gh", ["api", `repos/${REPO}/actions/jobs/${id}/logs`], { encoding: "utf8", timeout: 120_000, maxBuffer: 64 << 20 });
-  return r.status === 0 ? String(r.stdout || "") : "";
+  const childEnv = env.APEX_LOG_TOKEN ? { ...env, GH_TOKEN: env.APEX_LOG_TOKEN } : env;
+  const r = spawn("gh", ["api", `repos/${REPO}/actions/jobs/${id}/logs`], { encoding: "utf8", timeout: 120_000, maxBuffer: 64 << 20, env: childEnv });
+  if (r.status === 0) return String(r.stdout || "");
+  log(`  (job ${id} log unread: ${String(r.stderr || r.error?.code || `exit ${r.status}`).trim().split("\n")[0]})`);
+  return "";
 }
 
 /** NOT THE CARS' RED, the reads behind classifyRed: the red run's failed jobs (at most 6) and their tooling blocks, the
