@@ -6,11 +6,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient } from "../../tools/ci/brief.mjs";
+  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
+  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, attendedPaths } from "../../tools/ci/brief.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
+import { isProtectedConfigPath } from "../../tools/ci/merge-gate.mjs";
 
 const SPEC = {
   kind: "ISSUE", number: 6400, orchestrator: "session_017Yzwxzch8ixiVZuLUxQGt6", role: "worker", ask: "fix all of those", askAt: "2026-11-25 02:47Z",
@@ -722,4 +724,59 @@ test("B3: the FIRST STEP follows the scope: lsp for js/ or no path, grep outside
     [[true, false], [true, true], [false, true]], "outside js/ apex-lsp answers `symbol not found`");
   const b = renderBrief({ ...CONT, kind: "ISSUE", role: "pr-reviewer", owned: ["tools/ci/merge-train.mjs"] });
   assert.equal(lineOf(b, "FIRST STEP:"), COUNT_FIRST_GREP, "renderBrief uses the real repo dirs");
+});
+
+// ── #9189 (from #9173 F4, F5, F8): the LAUNCH block carries the repository and the report tool; admit 0 is a gate ──
+const launchOf = (spec) => splitLaunch(renderBrief(spec)).launch;
+
+test("F4: every LAUNCH block carries source_url (ISSUE and CONTINUE alike), source_revision when the spec names a branch; an empty sourceUrl is refused", () => {
+  for (const spec of [KIND_SPECS.ISSUE, KIND_SPECS["CONTINUE PR"]]) {
+    assert.equal(lineOf(launchOf(spec), "  source_url:"), `  source_url: ${REPO_URL}`, spec.kind);
+    assert.equal(lineOf(splitLaunch(renderBrief(spec)).brief, "  source_url:"), undefined, "metadata, not sent text");
+  }
+  assert.equal(REPO_URL, "https://github.com/brycejmurrin/f1-game");
+  assert.equal(lineOf(launchOf({ ...KIND_SPECS["CONTINUE PR"], branch: "claude/x-1" }), "  source_url:"), `  source_url: ${REPO_URL} · source_revision claude/x-1`);
+  const URL_PROBLEM = `sourceUrl must be a GitHub repository URL (default ${REPO_URL}); a launch without one has no checkout (#9189 F4)`;
+  for (const sourceUrl of ["", null]) assert.deepEqual(specProblems({ ...SPEC, sourceUrl }), [URL_PROBLEM], String(sourceUrl));
+  assert.deepEqual(specProblems({ ...SPEC, branch: "a b" }), ["branch must be a branch name (create_session source_revision)"]);
+});
+
+test("F8: the payload carries the send_message tool; an owned PROTECTED path prints ATTENDED ONLY, a routine one does not", () => {
+  assert.deepEqual(EXTRA_ALLOWED_TOOLS, ["mcp__claude-code-remote__send_message"]);
+  for (const spec of Object.values(KIND_SPECS)) assert.equal(lineOf(launchOf(spec), "  extra_allowed_tools:"), '  extra_allowed_tools: ["mcp__claude-code-remote__send_message"]', spec.kind);
+  const hook = launchOf({ ...SPEC, owned: [".claude/hooks/x.py", "tools/ci/brief.mjs"] });
+  assert.equal(lineOf(hook, "  ATTENDED ONLY:"), "  ATTENDED ONLY: .claude/hooks/x.py (PROTECTED: launch while Bryce is on to tap config-ok)");
+  assert.equal(lineOf(launchOf({ ...SPEC, owned: ["tools/ci/brief.mjs"] }), "  ATTENDED ONLY:"), undefined);
+  assert.deepEqual(attendedPaths(["./.claude/hooks/x.py", "tools/ci/brief.mjs"]), [".claude/hooks/x.py"]);
+  const paths = [".claude/hooks/x.py", ".claude/settings.json", "tools/ci/merge-gate.mjs", "tools/ci/brief.mjs", "js/core/log.js"];
+  assert.deepEqual(attendedPaths(paths), paths.filter(isProtectedConfigPath), "merge-gate's predicate, never a copied regex");
+});
+
+test("F5: admit 0 refuses an ISSUE or a non-red CONTINUE (exit 2, the reason), an admitOverride renders with its line, DEPLOY-RED never waits", () => {
+  const files = {};
+  const read = (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; };
+  const run = (spec, argv, env = {}) => { files["s.json"] = JSON.stringify(spec); const out = []; const rc = main(["render", "--spec", "s.json", "--no-dup", "--no-hold", ...argv], { log: (l) => out.push(l), read, env }); return [rc, out.join("\n")]; };
+  for (const spec of [KIND_SPECS.ISSUE, KIND_SPECS["CONTINUE PR"]]) {
+    const [rc, out] = run(spec, ["--admit", "0"]);
+    assert.equal(rc, 2, spec.kind);
+    assert.equal(out.split("\n").at(-1), admitRefusal(spec, 0), "the reason is the last line");
+    assert.equal(admitRefusal(spec, 0).startsWith("= brief admit-refused — status-board reads admit 0"), true);
+    assert.equal(lineOf(out, "STOP AT:"), undefined, "a refused launch prints no brief");
+  }
+  const over = { words: "Handle all that you can", at: "2026-12-08T00:55:00Z" };
+  let [rc, out] = run({ ...SPEC, admitOverride: over }, ["--admit=0"]);
+  assert.equal(rc, 0, out);
+  assert.equal(lineOf(out, "  admit override"), `  admit override (Bryce's words, ${over.at}): "${over.words}"`);
+  assert.equal(lineOf(out, "warning: status-board"), `warning: status-board reads admit 0; launching on Bryce's override (${over.at})`);
+  assert.equal(run(KIND_SPECS["DEPLOY-RED"], ["--admit", "0"])[0], 0, "DEPLOY-RED is never refused");
+  assert.equal(run(KIND_SPECS.TASK, ["--admit", "0"])[0], 0, "a read-only TASK is not a worker");
+  assert.equal(run({ ...KIND_SPECS["CONTINUE PR"], redFix: true }, ["--admit", "0"])[0], 0, "a red-fix CONTINUE goes");
+  assert.equal(run(SPEC, ["--admit", "admit 2 (5.1 merges/h over 6 h, 3 landing, 4 active drafts)"])[0], 0, "status-board's pasted line");
+  assert.equal(run(SPEC, [], { APEX_ADMIT: "0" })[0], 2, "APEX_ADMIT");
+  assert.equal(run(SPEC, [])[0], 0, "no admit given: nothing is read, nothing blocks");
+  assert.equal(run(SPEC, ["--admit", "lots"])[0], 2, "an unreadable admit is a usage error");
+  assert.deepEqual([admitArg(["--admit", "admit 0 (x)"]), admitArg([]), admitArg(["--admit=3"])], [0, null, 3]);
+  assert.equal(admitRefusal(SPEC, 1), null);
+  assert.deepEqual(specProblems({ ...SPEC, redFix: true }), ["redFix must be true or false, and true only on a CONTINUE PR that fixes a red"]);
+  assert.deepEqual(specProblems({ ...SPEC, admitOverride: { words: "go" } }), ['admitOverride must quote Bryce: { "words": "<his words>", "at": "<time>" }']);
 });

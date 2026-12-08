@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @doc Worker brief: render from a JSON spec, lint a hand-written one (STOP AT, TIP), refuse a duplicate launch.
 //
-//   node tools/ci/brief.mjs render --spec <spec.json> [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>]
+//   node tools/ci/brief.mjs render --spec <spec.json> [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>]
 //   node tools/ci/brief.mjs lint <brief.txt>
 //   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
 //   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> [--sessions <list_sessions.json>] [--allow-merged]
@@ -20,7 +20,14 @@
 //   [a-z0-9-]+ goes in `slug` or `number`), orchestrator, role, ask, askAt, skills: [names], task, evidence, state,
 //   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+150k",
 //   humanSteps: [lines], tip: { state: "green"|"red"|"paused", sha, note }, report: [moments], subagents,
-//   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, quotaOverride: { words, at } }.
+//   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, quotaOverride: { words, at },
+//   branch (create_session source_revision), sourceUrl (default REPO_URL; never empty), redFix (CONTINUE PR: it fixes
+//   a red, so admit 0 does not refuse it), admitOverride: { words, at } }.
+// #9189 (from #9173): the LAUNCH block always carries source_url (F4: two workers launched with no repository) and
+// extra_allowed_tools [send_message] (F8: a worker's one report sat on an approval prompt); an owned PROTECTED path
+// (isProtectedConfigPath, merge-gate.mjs) prints `ATTENDED ONLY:` (launch it while Bryce is on to tap). The admit gate
+// (F5): `--admit <n>` (or a pasted status-board `admit N (…)` line, or APEX_ADMIT) at 0 refuses an ISSUE or a CONTINUE
+// PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED and TASK never wait.
 // Named cards in `subagents` supply the first report row to pass into each spawn prompt (#8584 E1).
 // Transcript review 2026-12-03 (#8502) item 10, the quota gate: `--quota=<state>` (or APEX_QUOTA) is the caller's
 // rate-limit status; at allowed_warning (or rejected) `render` refuses with exit 2 unless the spec carries
@@ -29,7 +36,7 @@
 // LAUNCH block (create_session `model`): default inherited; only sentinel, doc and triage roles (MODEL_ROLE_RE) may
 // set a cheaper one (117 of 131 launches inherited Opus).
 // `render` prints the brief (the text to send), a blank line, then a `LAUNCH:` block: the create_session metadata
-// (env, permission mode, tags), which is not part of the sent text (#7472).
+// (env, permission mode, tags, model, source_url, extra_allowed_tools), which is not part of the sent text (#7472).
 // Launches measured 2026-12-03 (131 briefs) set the rules below. LINE 1 is BRIEF_HEADER: the harness delivers a brief
 // as a background-task event, so the brief says it is the task and that authority is OWNED/FORBIDDEN and GitHub state,
 // never the ASK quote (2 workers refused their own brief). A read-only TASK or a sentinel is not told to load skill
@@ -90,7 +97,7 @@ import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, pars
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -132,6 +139,30 @@ export const MODEL_ROLE_RE = /sentinel|\bdoc|triage/i;
 export const MODELS = Object.freeze(["inherited", "opus", "sonnet", "haiku"]);
 /** The model a launch passes to create_session: the spec's, else inherited. Pure. */
 export const modelOf = (s) => String(s.model || "inherited").trim();
+/** The repository every launch checks out (create_session source_url, #9189 F4). */
+export const REPO_URL = "https://github.com/brycejmurrin/f1-game";
+/** Tools a worker may call without a prompt: its one report (#9189 F8). */
+export const EXTRA_ALLOWED_TOOLS = Object.freeze(["mcp__claude-code-remote__send_message"]);
+/** The owned paths only Bryce's own config-ok tap covers: the launch is ATTENDED ONLY. Pure. */
+export const attendedPaths = (owned = []) => (owned || []).map((p) => String(p).replace(/^\.\//, "")).filter(isProtectedConfigPath);
+export const ADMIT_ENV = "APEX_ADMIT";
+/** The admit count the caller passed: --admit=<n> / --admit <n> (a bare number or status-board's `admit N (…)` line),
+ *  else $APEX_ADMIT; null when neither (no gate), NaN when unreadable. Pure. */
+export function admitArg(argv, env = {}) {
+  const i = argv.findIndex((a) => a === "--admit" || a.startsWith("--admit="));
+  const v = i < 0 ? env[ADMIT_ENV] : argv[i].includes("=") ? argv[i].slice(8) : argv[i + 1];
+  if (v == null || String(v).trim() === "") return i < 0 ? null : NaN;
+  const m = /^\s*(?:admit\s+)?(\d+)\b/i.exec(String(v));
+  return m ? Number(m[1]) : NaN;
+}
+/** The admit gate (orchestrator-brief §Launch precedence row 3): null when the launch may go, else the refusal line.
+ *  Only an ISSUE, or a CONTINUE PR that is not a redFix, waits at admit 0. Pure. */
+export function admitRefusal(spec, admit) {
+  if (admit !== 0 || !WORKER_KINDS.includes(spec.kind) || (spec.kind === "CONTINUE PR" && spec.redFix === true)) return null;
+  const o = spec.admitOverride;
+  if (o && String(o.words || "").trim() && String(o.at || "").trim()) return null;
+  return `= brief admit-refused — status-board reads admit 0: launch only red-fix CONTINUE PRs (redFix: true), DEPLOY-RED and read-only TASKs, unless Bryce says so; quote his words and time as admitOverride: { "words": "…", "at": "…" } (#9189 F5)`;
+}
 /** The quota states that gate a launch (the rate-limit status the caller passes; opt-in). */
 export const QUOTA_GATED = Object.freeze(["allowed_warning", "rejected"]);
 export const QUOTA_ENV = "APEX_QUOTA";
@@ -233,7 +264,10 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   const model = modelOf(s);
   if (!MODELS.includes(model) && !/^claude-[a-z0-9.-]+$/.test(model)) p.push(`model must be one of ${MODELS.join(" | ")} or a claude-… id`);
   else if (!["inherited", "opus"].includes(model) && !/opus/.test(model) && !MODEL_ROLE_RE.test(String(s.role || ""))) p.push(`model "${model}": only a sentinel, doc or triage role may launch on a cheaper model (the default stays inherited)`);
-  if (s.quotaOverride != null && (typeof s.quotaOverride !== "object" || !String(s.quotaOverride.words || "").trim() || !String(s.quotaOverride.at || "").trim())) p.push('quotaOverride must quote Bryce: { "words": "<his words>", "at": "<time>" }');
+  for (const k of ["quotaOverride", "admitOverride"]) if (s[k] != null && (typeof s[k] !== "object" || !String(s[k].words || "").trim() || !String(s[k].at || "").trim())) p.push(`${k} must quote Bryce: { "words": "<his words>", "at": "<time>" }`);
+  if (s.redFix != null && (typeof s.redFix !== "boolean" || (s.redFix && s.kind !== "CONTINUE PR"))) p.push("redFix must be true or false, and true only on a CONTINUE PR that fixes a red");
+  if ("sourceUrl" in s && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(String(s.sourceUrl ?? ""))) p.push(`sourceUrl must be a GitHub repository URL (default ${REPO_URL}); a launch without one has no checkout (#9189 F4)`);
+  if (s.branch != null && !/^[\w./-]+$/.test(String(s.branch))) p.push("branch must be a branch name (create_session source_revision)");
   const badSkill = (s.skills || []).filter((k) => !SKILL_NAME_RE.test(k));
   if (badSkill.length) p.push(`skills must be skill names (${badSkill.map((k) => `"${k}"`).join(", ")}): e.g. "skills": ["tune-physics"]`);
   if (futureAsk(s.askAt, now)) p.push(ASK_FUTURE(s.askAt));
@@ -328,7 +362,11 @@ export function renderBrief(s, roles = loadRoles()) {
     "LAUNCH: (create_session metadata; not part of the sent text)",
     `  env: ${env.role} ("${env.name}") · permission_mode ${s.permissionMode || env.permissionMode} · tags ["${sessionTag(s.kind, specId(s))}"]`,
     `  model: ${modelOf(s) === "inherited" ? "inherited (omit create_session model)" : `${modelOf(s)} (create_session model)`}`,
+    `  source_url: ${s.sourceUrl || REPO_URL}${s.branch ? ` · source_revision ${s.branch}` : ""}`,
+    `  extra_allowed_tools: ${JSON.stringify(EXTRA_ALLOWED_TOOLS)}`,
+    ...(attendedPaths(s.owned).length ? [`  ATTENDED ONLY: ${attendedPaths(s.owned).join(", ")} (PROTECTED: launch while Bryce is on to tap config-ok)`] : []),
     ...(s.quotaOverride ? [`  quota override (Bryce's words, ${s.quotaOverride.at}): "${s.quotaOverride.words}"`] : []),
+    ...(s.admitOverride ? [`  admit override (Bryce's words, ${s.admitOverride.at}): "${s.admitOverride.words}"`] : []),
   ];
   return lines.join("\n");
 }
@@ -676,6 +714,11 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     const q = quotaState(rest, env), refused = quotaRefusal(spec, q);
     if (refused) { log(refused); return 2; }
     if (QUOTA_GATED.includes(q)) log(`warning: the rate limit reads ${q}; launching on Bryce's override (${spec.quotaOverride.at})`);
+    const admit = admitArg(rest, env);
+    if (Number.isNaN(admit)) { log(`--admit takes a number or status-board's \`admit N (…)\` line\n${USAGE}`); return 2; }
+    const noAdmit = admitRefusal(spec, admit);
+    if (noAdmit) { log(noAdmit); return 2; }
+    if (admit === 0 && spec.admitOverride && WORKER_KINDS.includes(spec.kind)) log(`warning: status-board reads admit 0; launching on Bryce's override (${spec.admitOverride.at})`);
     specWarnings(spec).forEach((x) => log(`warning: ${x}`));
     if (!rest.includes("--no-dup")) {
       const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged") });
