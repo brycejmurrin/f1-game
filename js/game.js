@@ -767,18 +767,10 @@ let dbgCam = null;   // debug free camera override (set via __apex.view); null =
 // ---- Photo mode: a free-fly camera launched from the LIGHTING TUNER so the
 // scene can be inspected/photographed from anywhere, not just where the menu was
 // opened. Feeds dbgCam every paused frame (see updatePhotoCam / tick()). ----
+// The held fly-cam input (keys, sticks, drag, render scale to restore) lives in
+// that module's closure (#9198).
 let photoMode = false;
-let _photoPrevScale = 1;   // render scale to restore when leaving photo mode
 const photoCam = { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 };
-const photoKeys = { w: false, s: false, a: false, d: false, up: false, dn: false,
-                    pu: false, pd: false, yl: false, yr: false, boost: false };
-const photoMove = { x: 0, y: 0 };   // touch move stick: x=strafe, y=forward (−1..1)
-const photoLook = { x: 0, y: 0 };   // touch look stick: x=yaw, y=pitch (−1..1)
-// pid: the ONE pointer that owns a look-drag; every other one is ignored (see
-// js/camera/photo-cam.js). null when nothing is dragging.
-const photoMouse = { dx: 0, dy: 0, drag: false, px: 0, py: 0, pid: null };
-let photoAlt = 0;                    // touch up/down buttons: +1 up, −1 down
-let photoVertT = 0;                  // how long vertical input has been held (s) — ramps the climb rate
 // Studio light rig (__apex.studio): a ring of test lamps that follows the player
 // car — inspect paint/reflection response on any track at any time of day,
 // independent of the session's real lamps. null = off.
@@ -3334,15 +3326,12 @@ const G = {
   careerOwned: () => Career.owned(Teams.LIST[teamIdx] && Teams.LIST[teamIdx].id),
   // Mutable state + helpers consumed by js/camera/photo-cam.js.
   get photoMode() { return photoMode; }, set photoMode(v) { photoMode = v; },
-  get _photoPrevScale() { return _photoPrevScale; }, set _photoPrevScale(v) { _photoPrevScale = v; },
-  get photoAlt() { return photoAlt; }, set photoAlt(v) { photoAlt = v; },
-  get photoVertT() { return photoVertT; }, set photoVertT(v) { photoVertT = v; },
   // The live profile object owned by js/lighting/profiles.js — js/lighting/tuner-panel.js
   // deletes a key out of it for the tuner's RESET and merges it for COPY VALUES.
   get _ltStore() { return ltStore.profiles; }, set _ltStore(v) { ltStore.profiles = v; },
   get envProbeOff() { return _envProbeOff; },
   get perChunkOff() { return _perChunkOff; },
-  photoCam, photoKeys, photoMouse, photoMove, photoLook,
+  photoCam,
   applyResMode: (...a) => applyResMode(...a),   // const from UiScale.create(G) below — defer
   ltKey: (...a) => ltKey(...a),
   // (setLightTune is a hoisted function, exposed as a plain shorthand below.)

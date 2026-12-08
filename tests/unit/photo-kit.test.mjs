@@ -228,7 +228,6 @@ function bootPhotoCam(scale = 0.7) {
       setRenderScale: (s) => { scales.push(s); return true; },
     },
     photoCam: { pos: [0, 0, 0], pitch: 0, yaw: 0, fov: 60 },
-    photoKeys: {}, photoMouse: {}, photoMove: {}, photoLook: {},
     applyResMode() {}, snapGameCam() {},
     camEye: [0, 5, 10], camTgt: [0, 0, 0], camFov: 60,
   };
@@ -239,7 +238,7 @@ function bootPhotoCam(scale = 0.7) {
 test("enterPhotoMode raises a soft render scale to 1 and exit restores it (HUNT-PHOTO #2)", () => {
   const { G, api, scales } = bootPhotoCam(0.7);
   api.enterPhotoMode();
-  assert.equal(G._photoPrevScale, 0.7);
+  assert.equal(api.input.prevScale, 0.7);
   assert.equal(scales.at(-1), 1, "photo framing is sharp");
   api.exitPhotoMode();
   assert.equal(scales.at(-1), 0.7, "exit restores the pre-photo scale");
