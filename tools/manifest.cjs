@@ -1296,6 +1296,7 @@ const LAZY_AUDIO = [
   "js/audio/car-sfx.js",
   "js/audio/voice-pack.js",
   "js/audio/battle-earcon.js", // finite opt-in motifs; panel and voice cancellation share the helper
+  "js/audio/radio-squelch.js", // RadioSquelch: the engineer squelch's noise buffer + band-pass pool; radio-voice reads it at call time
   "js/audio/radio-voice.js",
   "js/data/circuit-lore.js",   // CircuitLore: the announcer's authored half (and flyby-seq's corner lines); typeof-guarded readers
   "js/audio/announcer-recorded.js",
@@ -1321,6 +1322,7 @@ const LAZY_AUDIO_EDGES = [
   ["js/audio/voice-pack.js", "js/audio/radio-voice.js"],
   ["js/audio/battle-earcon.js", "js/audio/radio-voice.js"], // stop/halt cancels all owned motifs
   ["js/audio/battle-earcon.js", "js/audio/panel.js"], // creates the preview service at panel construction
+  ["js/audio/radio-squelch.js", "js/audio/radio-voice.js"],
   ["js/audio/radio-voice.js", "js/audio/announcer.js"],
   ["js/audio/announcer-recorded.js", "js/audio/announcer.js"],
   ["js/audio/announcer-script.js", "js/audio/announcer.js"],

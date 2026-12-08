@@ -916,6 +916,7 @@ async function precacheAssetLists() {
     "js/audio/car-sfx.js",
     "js/audio/voice-pack.js",
     "js/audio/battle-earcon.js",
+    "js/audio/radio-squelch.js",
     "js/audio/radio-voice.js",
     "js/data/circuit-lore.js",
     "js/audio/announcer-recorded.js",

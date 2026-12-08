@@ -562,6 +562,7 @@ const AUDIO_GLOBAL = {
   "js/audio/crowd.js": () => globalThis.CrowdAudio,
   "js/audio/car-sfx.js": () => globalThis.CarSfx,
   "js/audio/voice-pack.js": () => globalThis.VoicePack,
+  "js/audio/radio-squelch.js": () => globalThis.RadioSquelch,
   "js/audio/radio-voice.js": () => globalThis.RadioVoice,
   "js/audio/announcer-recorded.js": () => globalThis.RecordedAnnouncer,
   "js/audio/announcer-script.js": () => globalThis.AnnouncerScript,

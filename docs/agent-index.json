@@ -2592,6 +2592,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/radio-squelch.js",
+      "global": "RadioSquelch",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/radio-voice.js",
       "global": "RadioVoice",
       "roster": "LAZY_AUDIO"
