@@ -1061,6 +1061,11 @@
       "presentation": "native",
       "preserve": "the Tip alarm decision line with its reason and the bulletin body verbatim; lookup or write failure is a warning; always exit 0"
     },
+    "tools/ci/revert-red.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the = revert-red decision line with its reason verbatim; a failed read is a warning and exit 0; only --apply's git failure exits 1"
+    },
     "tools/ci/prepush-live-run.mjs": {
       "action": "keep-native",
       "presentation": "native",

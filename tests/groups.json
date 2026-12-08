@@ -1284,6 +1284,7 @@
     "// #3297: retro (2000s) shift lights flash 9↔8 at the limiter, never dark; reduced motion stays on 9.",
     "tests/unit/retro-shift-lights.test.mjs",
     "tests/unit/reuse-draft-selected.test.mjs",
+    "tests/unit/revert-red.test.mjs",
     "tests/unit/ribbon-cpu-release.test.mjs",
     "tests/unit/rival-pose-cull.test.mjs",
     "// The WebGPU road-marking frame. Three circuits (~3 s); the full 40-circuit",
