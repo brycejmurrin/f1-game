@@ -53,7 +53,7 @@ const CarWheels = (function () {
   // Available on the first garage visit, before the race-session bundle loads.
   // Fitted mesh layers are built once; all rolling and steering use transforms.
   function createGarage(gfx) {
-    let key = "", meshes = null, matRef = null, ax = null;   // ax: Car3D.AXLES, read at prepare (this file evaluates first)
+    let key = "", meshes = null, matRef = null, ax;   // ax: Car3D.AXLES, read at prepare (this file evaluates first)
     const local = new Float32Array(16), world = new Float32Array(16);
     function release() {
       if (meshes && gfx.freeMesh) for (const mesh of meshes) gfx.freeMesh(mesh);
@@ -802,9 +802,10 @@ const CarWheels = (function () {
     // detail (optional, the 11th argument of buildWheel / buildWheelLayers below): the CarGeometry tessellation
     // level for this wheel; omitted = the level of the build in progress (0 outside one), so every existing caller
     // builds today's wheel.
+    const mesh = () => ({ pos: [], nrm: [], col: [], mat: [], idx: [] });
     const atD = (f) => (...a) => a[10] == null ? f(...a) : CarGeometry.withDetail(a[10], () => f(...a));
     function buildWheel(w, bandColor, caliperColor, rimColor, grooved, tyreStyle, brakeStyle, wheelStyle, inkColor, rimSurf) {
-      const out = { pos: [], nrm: [], col: [], mat: [], idx: [] };
+      const out = mesh();
       addWheel(out, 0, 0, 0, AXLES.wheelY, w || 0.34, bandColor, caliperColor, rimColor,
         grooved, tyreStyle, null, brakeStyle, wheelStyle, inkColor, rimSurf);
       return CarGeometry.weld(out);   // exact repeat corners merged (car3d.js build)
@@ -812,7 +813,7 @@ const CarWheels = (function () {
     // Distant rivals: preserve the tyre diameter, axle width and dark rim opening.
     // At the far-body threshold the entire wheel is under two pixels at 720p/60°.
     function buildFarWheel(width) {
-      const out = { pos: [], nrm: [], col: [], mat: [], idx: [] };
+      const out = mesh();
       const sides = 12, halfWidth = width / 2;
       const point = (x, r, a) => [x, r * Math.cos(a), r * Math.sin(a)];
       for (let i = 0; i < sides; i++) {
@@ -831,8 +832,8 @@ const CarWheels = (function () {
       return CarGeometry.weld(out);
     }
     function buildWheelLayers(w, bandColor, caliperColor, rimColor, grooved, tyreStyle, brakeStyle, wheelStyle, inkColor, rimSurf, detail, wear = 0) {
-      const rotating = { pos: [], nrm: [], col: [], mat: [], idx: [] };
-      const fixed = { pos: [], nrm: [], col: [], mat: [], idx: [] };
+      const rotating = mesh();
+      const fixed = mesh();
       const width = w || 0.34;
       addWheel(rotating, 0, 0, 0, AXLES.wheelY, width, bandColor, caliperColor, rimColor,
         grooved, tyreStyle, fixed, brakeStyle, wheelStyle, inkColor, rimSurf, wear);
