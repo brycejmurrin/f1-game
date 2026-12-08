@@ -102,7 +102,7 @@ For a slice that is a skill, an agent card, a rule file or a fat module:
 ## Return format (cap 12 rows)
 
 ```
-FINDING 1 | duplication | sev low | js/ui/dom.js:149 | fmtLap is declared again in 6 files (lsp_symbols fmtLap = 7) → a format change misses the copies | one shared formatter | unit test pinning fmtLap(83.456) per caller | CODE-TRACED
+FINDING 1 | duplication | sev low | js/ui/dom.js:149 | each caller file re-declares fmtLap as a local wrapper of Dom.fmtLap (lsp_symbols fmtLap, count cited) → a signature change must touch every wrapper | call Dom.fmtLap directly | unit test pinning fmtLap(83.456) per caller | CODE-TRACED
 covered: <files read in full>
 not covered: <files in the slice you did not read, and why>
 measured: <exact command + numbers, or none>

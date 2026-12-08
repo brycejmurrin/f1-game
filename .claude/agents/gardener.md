@@ -46,7 +46,7 @@ command per call (no `&&`, `|`, `;`, `$()`, `git -C`).
 ## Return format (cap 12 rows)
 
 ```
-FINDING 1 | duplication | sev med | js/ui/dom.js:149 | fmtLap declared in 7 files → one shared formatter | first carve PR: route the 6 copies to dom.js | characterization test: fmtLap(83.456) per caller | CODE-TRACED | lsp: lsp_symbols fmtLap = 7 defs
+FINDING 1 | duplication | sev med | js/ui/dom.js:149 | a local fmtLap wrapper per caller file → callers use Dom.fmtLap directly | first carve PR: replace the wrappers with Dom.fmtLap | characterization test: fmtLap(83.456) per caller | CODE-TRACED | lsp: lsp_symbols fmtLap (one def per file; your row cites the count)
 covered: <files read in full>
 not covered: <files in the slice you did not read, and why>
 measured: <extract-module free-name counts, wc -l, or none>
