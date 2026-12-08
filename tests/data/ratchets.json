@@ -112,7 +112,7 @@
       "slack": 0
     },
     "gWrites": {
-      "ceiling": 339,
+      "ceiling": 334,
       "slack": 0
     },
     "implicitAsserts": {

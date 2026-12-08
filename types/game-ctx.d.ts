@@ -228,15 +228,6 @@ interface TrackSample { p: Vec3; t: Vec3; r: Vec3; hw: number; }
 /** Free-fly photo camera pose. */
 interface PhotoCam { pos: Vec3; yaw: number; pitch: number; fov: number; }
 
-/** Held keys for the photo camera (WASD + up/down + page up/down). */
-type PhotoKeys = Record<string, boolean>;
-
-/** Photo-camera pointer drag state. */
-interface PhotoMouse { dx: number; dy: number; drag: boolean; px: number; py: number; pid: number | null; }
-
-/** A 2-axis photo-camera stick (move or look). */
-interface PhotoAxis { x: number; y: number; }
-
 /** The lighting profile store, keyed "track|timeOfDay|weather" (plus "*").
     Owner: js/lighting/profiles.js; tuner.js mutates it for RESET/COPY VALUES. */
 type LightProfiles = Record<string, Record<string, unknown>>;
@@ -686,17 +677,10 @@ interface GameCtx {
 
   // ── Photo mode + the lighting tuner's live profile object ─────────────────
   photoMode: boolean;
-  _photoPrevScale: number;
-  photoAlt: number;
-  photoVertT: number;
   _ltStore: LightProfiles;
   readonly envProbeOff: boolean;
   readonly perChunkOff: boolean;
   readonly photoCam: PhotoCam;
-  readonly photoKeys: PhotoKeys;
-  readonly photoMouse: PhotoMouse;
-  readonly photoMove: PhotoAxis;
-  readonly photoLook: PhotoAxis;
   readonly applyResMode: () => void;
   /** Select-screen track card refresh — Menus owns it; UiScale calls it on zoom. */
   readonly updateTrackPreview: () => void;
