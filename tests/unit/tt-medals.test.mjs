@@ -41,7 +41,7 @@ function records(store = memStore()) {
   loadJs(ctx, "js/race/quali-model.js");
   vm.runInContext("globalThis.Quali = Quali;", ctx);
   vm.runInContext(read("js/race/session-phys.js") + ";globalThis.SessionPhys = SessionPhys;", ctx, { filename: absSrc("js/race/session-phys.js") });
-  loadJs(ctx, "js/race/session-records.js");
+  ensureM4(ctx); loadJs(ctx, "js/race/session-records.js");
   const S = vm.runInContext("SessionRecords", ctx);
   const rec = S.create(G);
   rec.begin();

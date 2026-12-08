@@ -7,7 +7,7 @@ var SessionRecords = (function () {
   // never downgraded. Readers: CircuitDetailsPanel (title screen), ProgressBackup (SAVE FILE).
   const MEDALS_KEY = "ttMedals.v1", MEDAL_CLASSES_MAX = 48;
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-  const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const isObj = (v) => M4.isObj(v);   // read at call time: SessionRecords evaluates before some loaders seed M4
   const medalRank = (m) => (typeof m === "string" && own(Quali.MEDAL_RANK, m) ? Quali.MEDAL_RANK[m] : 0);
   function medalsOf(store, circuit) {
     let all = null;
