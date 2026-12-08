@@ -213,6 +213,10 @@ env:
   STALE_MAX: 4
 
 # ONE group per PR (a CI run on a PR head carries the PR number); the deploy branch's train runs share `land-tip`; a
+# TRAIN RUN GROUP (#9184 row 5, Bryce's pick 2026-12-08 00:53Z): a deploy-branch push and the cron share
+# `land-train-run`, and a stale=true dispatch (the sweep, post's TRAIN FIRST kick) keeps `land-stale-sweep`, so a burst
+# of kicks can no longer cancel the pending push run that promotes a train (push run 47932877268, 2026-12-07 22:19Z,
+# was replaced by four kicks); a kick that finds such a run pending skips its own screen and build (`kick_defer`). A
 # CI run that names no PR (a fork) gets `land-sha-<head>`, never the train's group (GitHub keeps one pending run per
 # group, so a shared group drops one PR's re-gate for another's). A relevant PR event (land/hold label, draft flip,
 # push) cancels the PR's in-flight evaluation, so a `hold` stops a gate already running, and re-evaluates everything
@@ -235,7 +239,7 @@ concurrency:
     || (github.event_name == 'pull_request_target' && (((github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'land' && github.event.label.name != 'hold'
         && !((github.event.label.name == 'config-ok' || github.event.label.name == 'ratchet-raise' || github.event.label.name == 'deploy:red' || github.event.label.name == 'priority') && contains(github.event.pull_request.labels.*.name, 'land')))))
     && format('land-noise-{0}', github.run_id)
-    || format('land-{0}', github.event.pull_request.number || ((github.event_name == 'schedule' || github.event_name == 'push' || github.event.inputs.stale == 'true') && 'stale-sweep') || github.event.inputs.pr || github.event.workflow_run.pull_requests[0].number || (github.event.workflow_run.head_branch == 'claude/f1-game-project-26h3ng' && 'tip') || format('sha-{0}', github.event.workflow_run.head_sha)) }}
+    || format('land-{0}', github.event.pull_request.number || ((github.event_name == 'schedule' || github.event_name == 'push') && 'train-run') || (github.event.inputs.stale == 'true' && 'stale-sweep') || github.event.inputs.pr || github.event.workflow_run.pull_requests[0].number || (github.event.workflow_run.head_branch == 'claude/f1-game-project-26h3ng' && 'tip') || format('sha-{0}', github.event.workflow_run.head_sha)) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
 
 permissions: {}
@@ -1685,7 +1689,8 @@ jobs:
   # each push to the deploy branch (#6584 follow-up): a merge promotes the stacked train at once instead of idling
   # until the next trigger (median 28 min after a merge, 48 h to 2026-11-25 12:00Z), and a merge that lands between a
   # run's screen and its build (#6652 nit 4) queues that push's run behind it in `land-train`, which re-reads the state.
-  # Pushes share the `land-stale-sweep` run group (at most one pending: the newest push replaces an older pending one).
+  # Pushes share the `land-train-run` run group with the cron (at most one pending: the newest replaces an older pending
+  # one); a stale=true kick never does (#9184 row 5), and it defers to such a run while that run's screen has not started.
   # TRUST: checks out the deploy branch only; car heads are FETCHED as git objects and combined with merge-tree /
   # commit-tree (no worktree, no hooks, no npm, no PR code), so LAND_TOKEN never meets PR code; the per-car
   # ratchets that need PR code ran in `train-screen` above, and only its verdict file (data) reaches this job. LAND_TOKEN pushes the
@@ -1700,14 +1705,58 @@ jobs:
   # #6528: a green `land` PR that is neither armed nor in a land run of its own (an orphan whose arms lost to the tip)
   # boards too, and a car's line-count ratchets.d fragment that is stale only because the base moved is re-snapped on
   # the fold (merge-train.mjs resnapTree: pure git, no PR code, re-derived by the gate's verifyTrain).
+  # KICK DEFER (#9184 row 5): a stale=true dispatch (post's TRAIN FIRST kick, the sweep) whose train-screen job queued
+  # in `land-train-screen` replaced the pending screen job of a push or cron run there ("at most one pending" holds per
+  # job group too), and its build then replaced that run's pending build in `land-train`. A push or cron run that is
+  # still pending, or whose `merge train screen` job has not started, screens the same live state later, so the kick
+  # skips its screen and build and queues in neither group. Unreadable history screens (fail open: one extra screen).
+  kick_defer:
+    name: merge train kick defer
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/claude/f1-game-project-26h3ng' && github.event.inputs.stale == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+    outputs:
+      defer: ${{ steps.pending.outputs.defer }}
+    steps:
+      - name: Defer to a pending push or cron train run
+        id: pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          R=$GITHUB_REPOSITORY
+          pending=""
+          for st in queued waiting pending in_progress; do
+            ids=$(gh api "repos/$R/actions/workflows/land.yml/runs?branch=$DEPLOY_BRANCH&status=$st&per_page=100" \
+              --jq '.workflow_runs[] | select(.event == "push" or .event == "schedule") | .id' 2>/dev/null) || ids=""
+            for id in $ids; do
+              [ "$id" != "$RUN_ID" ] || continue
+              if [ "$st" != in_progress ]; then pending="$id ($st)"; break 2; fi
+              js=$(gh api "repos/$R/actions/runs/$id/jobs?per_page=100" \
+                --jq '[.jobs[] | select(.name == "merge train screen") | .status] | first // ""' 2>/dev/null) || js=""
+              case "$js" in queued|waiting|pending|requested) pending="$id (its screen is $js)"; break 2 ;; esac
+            done
+          done
+          if [ -n "$pending" ]; then
+            echo "defer=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::train run $pending has not screened yet: it screens and builds; this kick skips both" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "no push or cron train run waits to screen: this kick screens and builds"
+          fi
+
   train-screen:
     name: merge train screen
+    needs: kick_defer
+    # !cancelled(): kick_defer is skipped on every event but a kick, and a skipped need would skip this job.
     if: >-
-      github.event_name == 'schedule'
+      !cancelled() && needs.kick_defer.outputs.defer != 'true' && (github.event_name == 'schedule'
       || (github.event_name == 'push' && github.ref == 'refs/heads/claude/f1-game-project-26h3ng')
       || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/claude/f1-game-project-26h3ng' && github.event.inputs.stale == 'true')
       || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Deploy to GitHub Pages'
-          && github.event.workflow_run.head_branch == 'claude/f1-game-project-26h3ng' && github.event.workflow_run.conclusion == 'success')
+          && github.event.workflow_run.head_branch == 'claude/f1-game-project-26h3ng' && github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-latest
     # 25 until TRAIN_MAX 20 (2026-12-01): the screen's own budget (SCREEN_BUDGET_MS) is 25 min for a 20-car train, plus npm ci and upload.
     timeout-minutes: 33
@@ -1813,10 +1862,11 @@ jobs:
 
   train:
     name: merge train
-    needs: train-screen
-    # always(): a failed screen still lets the build close a finished train; with no verdict file it opens none.
+    needs: [kick_defer, train-screen]
+    # always(): a failed screen still lets the build close a finished train; with no verdict file it opens none. A
+    # deferred kick (kick_defer) builds nothing: it never queues in `land-train` behind the run it defers to.
     if: >-
-      always() && (github.event_name == 'schedule'
+      always() && needs.kick_defer.outputs.defer != 'true' && (github.event_name == 'schedule'
       || (github.event_name == 'push' && github.ref == 'refs/heads/claude/f1-game-project-26h3ng')
       || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/claude/f1-game-project-26h3ng' && github.event.inputs.stale == 'true')
       || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Deploy to GitHub Pages'
