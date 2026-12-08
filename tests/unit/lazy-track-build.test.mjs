@@ -45,6 +45,7 @@ const TRACK_BUILD = [
   // build-harness file, so TRACK_VM does not eval them. The table is immediately before
   // the sequencer: FlybySeq reads FlybyShotsData.DEFAULT while the file evaluates.
   "js/camera/flyby-shots-data.js",
+  "js/camera/flyby-marks.js", // landmarks / corners, also read by flyby-seq at eval (#9278 m1)
   "js/camera/flyby-seq.js",
 ];
 
@@ -52,7 +53,7 @@ test("manifest pins LAZY_TRACK_BUILD off FULL and on TRACK_VM", () => {
   assert.deepEqual(M.LAZY_TRACK_BUILD, TRACK_BUILD);
   for (const f of TRACK_BUILD) {
     assert.ok(!M.FULL.includes(f), `${f} must not be eager`);
-    if (f !== "js/camera/flyby-seq.js" && f !== "js/camera/flyby-shots-data.js") assert.ok(M.TRACK_VM.includes(f), `${f} must remain in TRACK_VM`);
+    if (!f.startsWith("js/camera/flyby-")) assert.ok(M.TRACK_VM.includes(f), `${f} must remain in TRACK_VM`);
   }
   assert.ok(Array.isArray(M.LAZY_TRACK_BUILD_EDGES));
   assert.ok(M.LAZY_TRACK_BUILD_EDGES.length >= 1);

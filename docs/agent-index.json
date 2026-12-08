@@ -2698,6 +2698,11 @@
       "roster": "LAZY_CAM_EDITOR"
     },
     {
+      "path": "js/camera/flyby-marks.js",
+      "global": "FlybyMarks",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/camera/flyby-panel.js",
       "global": "FlybyPanel",
       "roster": "tag"

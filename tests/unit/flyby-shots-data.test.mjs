@@ -24,6 +24,7 @@ function load() {
   }));
   const run = (rel) => vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), sb, { filename: absSrc(rel) });
   run("js/camera/flyby-shots-data.js");
+  run("js/camera/flyby-marks.js");
   run("js/camera/flyby-seq.js");
   return {
     data: vm.runInContext("FlybyShotsData", sb),
