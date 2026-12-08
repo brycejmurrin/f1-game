@@ -31,6 +31,7 @@
 // Exit: ready-gate's own (0 pass, 1 refused, 3 no token / API error); closing-refs, the lease and --apply's owner check refuse with 1,
 // closing-refs cannot judge with 3; --apply exits 3 when the flip or the label write fails.
 import { spawnSync } from "node:child_process";
+import { ghSpawn } from "../lib/gh-cli.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { exitIfHelp } from "../lib/cli-args.mjs";
@@ -117,7 +118,7 @@ export function applyOwnerRefusal(pr, body, me) {
 }
 
 const ghFlip = (n) => {
-  const r = spawnSync("gh", ["api", "-X", "POST", `repos/${REPO}/pulls/${n}/ccr/ready_for_review`], { encoding: "utf8" });
+  const r = ghSpawn(["api", "-X", "POST", `repos/${REPO}/pulls/${n}/ccr/ready_for_review`]);
   return r.status === 0 ? { json: null } : { error: (r.stderr || r.error?.code || "gh failed").trim() };
 };
 const addLand = (n) => api(`issues/${n}/labels`, { method: "POST", body: { labels: ["land"] } });

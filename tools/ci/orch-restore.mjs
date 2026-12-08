@@ -26,6 +26,7 @@
  * Read-only on GitHub (`gh api` GETs). Exit: 0 written, 2 bad args or unreadable input, 3 a GitHub read failed.
  */
 import { execFileSync } from "node:child_process";
+import { ghExec } from "../lib/gh-cli.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -138,7 +139,7 @@ export function restoreState({ boardComments = [], needsComments = [], prev = {}
   return { state, mirror, needs, problems, mirrorBytes };
 }
 
-const ghGet = (p) => JSON.parse(execFileSync("gh", ["api", p], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60000 }));
+const ghGet = (p) => JSON.parse(ghExec(["api", p], { stdio: ["ignore", "pipe", "pipe"], timeout: 60000 }));
 /** Every comment on an issue updated in the last `days` days (`per_page=100&page=N`, never --paginate). */
 export function issueComments(n, { days = 7, get = ghGet, now = Date.now() } = {}) {
   const since = new Date(now - days * 864e5).toISOString().slice(0, 19) + "Z";
