@@ -134,11 +134,11 @@ const TracksideCams = (function () {
     // sight is treated as clear and one slice is stepped per pose (#9433). A new
     // scene forces a fresh test (sight.index = -1).
     const FS = typeof FlybySight === "undefined" ? null : FlybySight;
-    const building = !!(FS && FS.sceneSteps && !track._fsScene);
+    let building = !!(FS && FS.sceneSteps && !track._fsScene);
     if (building) {
       if (!track._tsBuild) track._tsBuild = FS.sceneSteps(track);
-      if (track._tsBuild.next().done) { track._tsBuild = null; sight.index = -1; }
-    }
+      if (track._tsBuild.next().done) { track._tsBuild = null; sight.index = -1; building = false; }
+    } else if (track._tsBuild) { track._tsBuild = null; sight.index = -1; }   // another builder (FlybySeq) finished it
     if (sight.index !== idx || extra?.snap || Math.hypot(_tgt[0] - sight.x, _tgt[2] - sight.z) >= 5) {
       const fresh = sight.index !== idx || !!(extra && extra.snap);
       sight.index = idx; sight.x = _tgt[0]; sight.z = _tgt[2];
@@ -171,7 +171,7 @@ const TracksideCams = (function () {
   }
 
   /** A restart / seek is a CUT: forget the held cam so hysteresis cannot keep the old one. */
-  function reset(track) { if (track) { track._tsIdx = 0; track._tsSight = null; track._tsFallback = null; track._tsBuild = null; } }
+  function reset(track) { if (track) { track._tsIdx = 0; track._tsSight = null; track._tsFallback = null; } }
 
   function status(track) {
     if (!track) return { count: 0, index: 0 };

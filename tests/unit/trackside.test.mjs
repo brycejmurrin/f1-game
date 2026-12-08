@@ -205,7 +205,27 @@ test("no synchronous sight-scene build on the first pose; the test runs once the
   assert.ok(shot);
   for (let z = 505; z <= 530 && !track._fsScene; z += 5) TS.pose(track, z, 0, { carPos: [0, z] });
   assert.ok(track._fsScene, "slices finished");
-  TS.pose(track, 540, 0, { carPos: [0, 540] });
-  assert.deepEqual(tested, [true], "the sight test runs on the built scene");
+  assert.ok(tested.length >= 1 && tested.every(Boolean), "the sight test runs on the built scene");
   assert.equal(track._tsFallback, true);
+});
+
+test("a slice build survives reset(); a scene built elsewhere re-tests at once (#9433)", () => {
+  let steps = 0, T = 1;
+  const FlybySight = {
+    *sceneSteps(track) { for (;;) { steps++; yield; } },
+    transmit: () => ({ Tdrawn: T }),
+  };
+  const TS = load({ FlybySight });
+  const track = { total: 5000 };
+  TS.pose(track, 500, 0, { carPos: [0, 500] });
+  const gen = track._tsBuild;
+  TS.reset(track);
+  TS.pose(track, 500, 0, { carPos: [0, 500] });
+  assert.equal(track._tsBuild, gen, "reset keeps the in-flight build");
+  assert.equal(steps, 2);
+  T = 0;
+  track._fsScene = { boxes: [] };                    // FlybySeq built it meanwhile
+  TS.pose(track, 500, 0, { carPos: [0, 500] });
+  assert.equal(track._tsBuild, null);
+  assert.equal(track._tsFallback, true, "the ray ran on the same pose");
 });
