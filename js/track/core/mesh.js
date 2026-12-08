@@ -130,8 +130,10 @@ const TrackMesh = (function () {
     // per-node kerb map (which side has a kerb) so the car can detect riding one
     track.kerbL = new Uint8Array(n);
     track.kerbR = new Uint8Array(n);
+    // Quads k0..k1-1, the span ribbon() lays: onKerb reads node floor(s/ds), so s in [k0, k1)·ds is on the
+    // paint. `<=` ran the mask one node (~4 m) past every kerb's end (#9519 m4).
     const markKerb = (k0, k1, side) => {
-      for (let i = 0; i <= k1 - k0; i++) { const k = (k0 + i + n) % n; if (side > 0) track.kerbR[k] = 1; else track.kerbL[k] = 1; }
+      for (let i = 0; i < k1 - k0; i++) { const k = (k0 + i + n) % n; if (side > 0) track.kerbR[k] = 1; else track.kerbL[k] = 1; }
     };
     markKerbStrips(track);
     // Kerb STYLE (designer / optional def.kerbStyle). Peak height stays ≤ ~9 cm

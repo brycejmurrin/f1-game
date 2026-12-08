@@ -141,6 +141,36 @@ test("kerb rails take the road's fold clamp: a kink tighter than the rail narrow
   assert.equal(folded, 0, `${folded} folded kerb triangles`);
 });
 
+test("the kerb mask covers exactly the painted kerb quads, never a node past a kerb's end (#9519 m4)", () => {
+  // onKerb reads node floor(s/ds), so node k is on the paint iff the quad k..k+1 is laid. The mask once marked
+  // k0..k1 inclusive while ribbon() laid quads k0..k1-1: every kerb read one node (~4 m) longer than drawn.
+  for (const id of ["monza", "suzuka"]) {
+    const { def, track } = buildShip(id);
+    const g = track.roadGeo, n = track.n, ds = track.total / n, ka = def.palette.kerbA, kb = def.palette.kerbB;
+    const near = (i, c) => Math.abs(g.col[i * 3] - c[0]) < 1e-3 && Math.abs(g.col[i * 3 + 1] - c[1]) < 1e-3 && Math.abs(g.col[i * 3 + 2] - c[2]) < 1e-3;
+    const isKerb = (i) => g.trk[i * 3 + 2] === 0 && (near(i, ka) || near(i, kb));
+    const quads = { L: new Uint8Array(n), R: new Uint8Array(n) };
+    for (let t = 0; t < g.idx.length; t += 3) {
+      const tri = [g.idx[t], g.idx[t + 1], g.idx[t + 2]];
+      if (!tri.every(isKerb)) continue;
+      const a = Math.min(...tri.map((i) => g.trk[i * 3]));   // the span's start arc (unwrapped, k·ds)
+      const k = ((Math.floor(a / ds + 1e-6) % n) + n) % n;
+      quads[g.trk[tri[0] * 3 + 1] > 0 ? "R" : "L"][k] = 1;
+    }
+    for (const [side, mask] of [["L", track.kerbL], ["R", track.kerbR]]) {
+      let laid = 0, extra = 0, missing = 0, first = -1;
+      for (let k = 0; k < n; k++) {
+        laid += quads[side][k];
+        if (mask[k] && !quads[side][k]) { extra++; if (first < 0) first = k; }
+        if (!mask[k] && quads[side][k]) missing++;
+      }
+      assert.ok(laid > 20, `${id} ${side}: kerb quads found (${laid})`);
+      assert.equal(extra, 0, `${id} ${side}: ${extra} mask nodes past a kerb's last quad (first k${first})`);
+      assert.equal(missing, 0, `${id} ${side}: ${missing} kerb quads the mask misses`);
+    }
+  }
+});
+
 test("shipped circuit without kerbStyle/berms still builds (defaults)", () => {
   const { def, track } = buildShip("monza");
   assert.equal(def.kerbStyle, undefined);
