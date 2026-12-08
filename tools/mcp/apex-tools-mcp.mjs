@@ -28,7 +28,7 @@ import { createRequire } from "node:module";
 import { shotErrors } from "../gen/bake-flyby.mjs";
 import { MAX_SURVEY_TRACKS } from "../lib/track-shot-survey.mjs";
 import { AGENT_FRAME_COMMANDS } from "../shot/agent.mjs";
-import { saveOutputArtifact } from "../agent/output.mjs";
+import { readSavedMcpOutput, saveOutputArtifact } from "../agent/output.mjs";
 import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
 import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
@@ -60,6 +60,7 @@ import { BRYCE_DPR } from "../lib/bryce-phone.mjs";
 import { shotTimeoutMs } from "../shot/probe-page.mjs";
 import { pathToFileURL } from "node:url";
 import { handleStdioRpc, rpcError } from "./mcp-stdio-host.mjs";
+import { extendHarnessSessions, preferredWorkflow, resolveWorkflow, selectHarnessRead, workflowCatalog } from "./apex-workflows.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -584,7 +585,10 @@ const CATALOG = [
     name: "apex_help",
     kind: "tree",
     description: "Tree — full description and full input schema (every nested property and its prose) of one apex_* tool; tools/list carries only a short form. Without tool: every tool name plus the question → tool map. Read-only, no browser.",
-    inputSchema: { type: "object", properties: { tool: { type: "string", description: "Tool name, e.g. apex_shot_survey. Omit for the list." } } },
+    inputSchema: { type: "object", properties: {
+      tool: { type: "string", description: "Tool name, e.g. apex_capture. Omit for the list." },
+      variant: { type: "string", description: "One provider, source, mode or operation, e.g. track_survey." },
+    } },
   },
   {
     name: "apex_doctor",
@@ -1388,6 +1392,10 @@ bound("apex_hud_survey", "matrix", { minLength: 1, maxLength: 1024 });
 bound("apex_hud_mock", "frac", { minimum: 0, maximum: 1 });
 for (const k of ["hudScale", "uiScale", "btnScale"]) bound("apex_hud_mock", k, { maxItems: 6, items: { type: "number", minimum: HUD_SCALES[k][0], maximum: HUD_SCALES[k][1] } });
 for (const k of ["devices", "cams"]) bound("apex_hud_mock", k, { maxItems: 24 });
+const harnessSessions = CATALOG.find((tool) => tool.name === "apex_harness_sessions");
+const harnessReads = extendHarnessSessions(harnessSessions.inputSchema, schemaFor, Object.keys(CURSOR_OPTIONS));
+harnessSessions.variants = harnessReads.variants;
+CATALOG.push(...workflowCatalog(schemaFor));
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const jsType = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
@@ -1515,6 +1523,11 @@ function validateArgs(tool, args) {
   }
   if (tool.name === "apex_job_start" && args.kind === "memory_census" && args.tracks !== undefined) {
     validateValue(args.tracks, DIAGNOSTICS_TOOL.inputSchema.properties.tracks, "tracks");
+  }
+  if (args.staged === true && args.since !== undefined &&
+      (tool.name === "apex_pick_tests" || tool.name === "apex_verify_change_fast" ||
+       tool.name === "apex_job_start" && args.kind === "verify_change_fast")) {
+    badArgs("Choose staged:true or since, not both.");
   }
   // These values reach CLI parsers as positional names or option values.
   // shell:false prevents shell injection; it does not prevent flag injection.
@@ -2286,8 +2299,27 @@ export function statusNext(lock, playwright, loadavg, browserJob = null, { chrom
 }
 /** apex_help: the uncompacted description + inputSchema that tools/list shortens (see compactTool). */
 function handleHelp(args = {}) {
-  if (args.tool === undefined) return toolResult({ ok: true, tools: CATALOG.map((c) => c.name), routes: ROUTES });
+  if (args.tool === undefined) {
+    if (args.variant !== undefined) return refuse("bad_args", "Choose a tool before requesting a help variant.");
+    const tools = CATALOG.map((entry) => entry.name);
+    return toolResult({ ok: true, tools, preferredTools: tools.filter((name) => !Object.hasOwn(preferredWorkflow, name)), routes: ROUTES });
+  }
   const t = CATALOG.find((c) => c.name === args.tool);
+  if (t && args.variant !== undefined) {
+    const variants = t.variants ?? {};
+    if (!Object.hasOwn(variants, args.variant)) {
+      return refuse("bad_args", "Unknown help variant.", Object.keys(variants).join(", ") || "This tool has one schema.");
+    }
+    return toolResult({ ok: true, tool: t.name, variant: args.variant, inputSchema: variants[args.variant] });
+  }
+  const preferredTool = Object.hasOwn(preferredWorkflow, args.tool) ? preferredWorkflow[args.tool] : undefined;
+  if (t && (t.variants || preferredTool)) {
+    const outputSchema = t.name === "apex_harness_sessions" ? toolOutputSchema(t) : undefined;
+    return toolResult({ ok: true, tool: t.name, description: t.description, inputSchema: t.inputSchema,
+      ...(t.variants && { variants: t.variants }),
+      ...(preferredTool && { preferredTool }),
+      ...(outputSchema && outputSchema !== CLI_RESULT_SCHEMA && { outputSchema }) });
+  }
   if (!t) return refuse("unknown_tool", `unknown tool ${args.tool}`, `Pick one of: ${CATALOG.map((c) => c.name).join(", ")}.`);
   const outputSchema = [HARNESS_ISSUE.name, HARNESS_CATALOG[0].name].includes(t.name) ? toolOutputSchema(t) : undefined;
   return toolResult({ ok: true, tool: t.name, description: t.description, inputSchema: t.inputSchema,
@@ -2824,6 +2856,14 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   try { validateArgs(known, args); }
   catch (e) { return e.refuse || refuse("bad_args", String(e.message || e), "See the tool inputSchema."); }
 
+  const workflow = resolveWorkflow(name, args);
+  if (workflow?.error) return refuse("bad_args", workflow.error, "See apex_help for the selected mode's input schema.");
+  if (workflow?.name === "output_read") {
+    try { return readSavedMcpOutput(workflow.args, ROOT); }
+    catch (error) { return refuse("bad_args", error.message); }
+  }
+  if (workflow) return dispatch(workflow.name, workflow.args, { signal });
+
   if (name === "apex_status") return handleStatus(args);
   if (name === "apex_catalog") return handleCatalog(args);
   if (name === "apex_help") return handleHelp(args);
@@ -2900,6 +2940,12 @@ function dispatch(name, args = {}, { signal = null } = {}) {
       .then((body) => toolResult(body, { isError: !body.ok }));
   }
   if (name === HARNESS_INBOX.name || name === "apex_harness_sessions" || name === "apex_harness_issue") {
+    if (name === "apex_harness_sessions") {
+      const selected = selectHarnessRead(args, harnessReads);
+      if (!selected) return refuse("bad_args", "Choose a supported operation and arguments for this session source.");
+      if (selected.name !== name) return dispatch(selected.name, selected.args, { signal });
+      args = selected.args;
+    }
     const gate = gateTreeArgs(args);
     if (gate) return gate;
     const read = { [HARNESS_INBOX.name]: readHarnessInbox, apex_harness_issue: readHarnessIssue,
@@ -3180,6 +3226,10 @@ function cutAt(text, max) {
   return (stop > max / 3 ? head.slice(0, stop + 1) : head.replace(/\s+\S*$/, "") + "…");
 }
 function compactDescription(name, d) {
+  if (Object.hasOwn(preferredWorkflow, name)) {
+    const kind = d.startsWith("Browser") ? "Browser (lock first)" : "Tree";
+    return `${kind} — compatibility route. Prefer ${preferredWorkflow[name]}. See apex_help.`;
+  }
   if (name === "apex_claude_agents") return "Tree — Claude CLI sessions.";
   if (name === CLAUDE_CLOUD_CONTROL.name) return "Tree — Claude CLI control.";
   if (name === GROK_CONTROL.name) return "Tree — Grok controls.";
@@ -3236,19 +3286,35 @@ function compactOutput(schema) {
   const properties = Object.fromEntries(Object.entries(schema.properties || {}).filter(([k]) => !ENVELOPE_KEYS.includes(k)));
   return { ...schema, properties };
 }
-/** Schemas over 1.5 KB omit property prose and bounds; apex_help retains both. */
-function denseSchema(t) {
-  const plain = compactSchema(t.inputSchema);
-  return JSON.stringify(plain).length > 1500 ? compactSchema(t.inputSchema, 0, true) : plain;
-}
 // Every accepted top-level input must remain discoverable: with additionalProperties:false,
 // omitting an optional property prevents schema-aware clients from sending it at all.
 function publishedInputSchema(t) {
-  // Keep the full property prose and bounds in apex_help for these tools.
-  if (t.name === "apex_hud_survey" || t.name === "apex_garage" || t.name === HARNESS_INBOX.name || t.name === "apex_harness_sessions") {
-    return compactSchema(t.inputSchema, 0, true);
+  if (t.variants) {
+    const schema = compactSchema(t.inputSchema, 0, true);
+    for (const field of ["tracks", "cells", "viewport", "sources", "before", "after", "requestId"]) {
+      if (!Object.hasOwn(t.inputSchema.properties, field)) continue;
+      const retainShape = (spec) => {
+        if (spec.anyOf) return { anyOf: spec.anyOf.map(retainShape) };
+        if (spec.items) return { ...compactSchema(spec), items: compactSchema(spec.items, 0, true) };
+        return compactSchema(spec);
+      };
+      schema.properties[field] = retainShape(t.inputSchema.properties[field]);
+    }
+    if (t.name === "apex_harness_sessions") schema.properties.source = compactSchema(t.inputSchema.properties.source);
+    return schema;
   }
-  const schema = denseSchema(t);
+  // Detailed property prose and bounds are available from apex_help.
+  const schema = compactSchema(t.inputSchema, 0, true);
+  const lifecycleFields = {
+    apex_job_status: ["wait"],
+    apex_harness_auth: ["account"],
+    apex_harness_issue: ["issueNumber"],
+    apex_shot: ["frac"],
+    apex_ui_inspect: ["viewports"],
+  };
+  for (const field of lifecycleFields[t.name] ?? []) {
+    schema.properties[field] = compactSchema(t.inputSchema.properties[field]);
+  }
   if (t.name === "apex_shot_survey" || t.name === "apex_job_start") {
     for (const field of ["tracks", "seed"]) schema.properties[field] = compactSchema(t.inputSchema.properties[field]);
   }
@@ -3359,7 +3425,9 @@ async function cmdCall(name, argsJson) {
     if (garage) garageClose("call ended");
     return 1;
   }
-  const body = JSON.parse(result.content[0].text);
+  const body = name === "apex_evidence" && args?.operation === "read"
+    ? (args.format === "original" && !result.isError ? result : result.structuredContent ?? result)
+    : JSON.parse(result.content[0].text);
   process.stdout.write(JSON.stringify(body, null, 2) + "\n");
   if (garage) garageClose("call ended");   // a one-shot call cannot keep a session
   return result.isError ? 1 : 0;
@@ -3394,6 +3462,9 @@ const ROUTE_PROSE = [
     "apex_grok_control manages Grok Cloud Agents in the configured environment. " +
     "apex_claude_cloud_control starts or messages F1 Claude sessions (dedicated profile). " +
     "apex_cursor_agents stays read-only, as does apex_claude_agents. Sign-in: apex_harness_auth and apex_claude_auth. GitHub (PR body, labels, comments) is the bus.",
+  "WORKFLOWS — apex_capture chooses a capture mode, apex_verify chooses a check, and apex_evidence reads, compares or packs results. " +
+    "Use apex_harness_sessions for reads, apex_harness_auth for sign-in and apex_harness_control for Cloud control. " +
+    "apex_help returns mode schemas. Existing route names remain callable.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
     "structured track/game data without a browser: apex_agent {vm:true}; one __apex expr: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +
@@ -3495,7 +3566,9 @@ export async function handleRpc(msg) {
         const ctl = new AbortController();
         inflight.set(id, ctl);
         try {
-          const body = syncStructured(await dispatch(call.name, call.arguments ?? {}, { signal: ctl.signal }));
+          const reply = await dispatch(call.name, call.arguments ?? {}, { signal: ctl.signal });
+          const originalEvidence = call.name === "apex_evidence" && call.arguments?.operation === "read";
+          const body = originalEvidence ? reply : syncStructured(reply);
           return ctl.signal.aborted ? null : result(body);
         } catch (e) {
           if (ctl.signal.aborted) return null;

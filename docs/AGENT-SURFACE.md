@@ -298,6 +298,38 @@ through validated schemas. Read-only checks commonly use `--check`, `--fast`,
 and `--json`; dedicated job and persistent-session tools also own lifecycle
 operations. Inspect live `apex_help` before invoking those routes.
 
+## Apex workflow routes
+
+Use these routes for new calls. `apex_help {}` lists the preferred tools in
+`preferredTools`. Clients can keep using the existing route names and response
+shapes during the transition. `apex_help {tool}` gives the complete
+input contract, with the provider, source, mode, or operation schemas under
+`variants` where applicable. For one schema, use
+`apex_help {tool:"apex_capture",variant:"track_survey",outputLevel:"full"}`.
+
+| Workflow | Tool | Inputs |
+| --- | --- | --- |
+| Harness reads | `apex_harness_sessions` | Scoped reads by default. Select `source:"claude-cli"` for Claude CLI reads or `source:"cursor-api"` for all agents visible to the server's default Cursor API key. Use the native read verb as `operation`, the native ID as `sessionId`, and native filters under `options`. |
+| Harness sign-in | `apex_harness_auth` | `provider`, `account`, and `operation`. Claude sign-in uses `provider:"claude-code"`. |
+| Hosted harness control | `apex_harness_control` | `provider:"claude-code"`, `"cursor-cloud"`, or `"grok-cloud"` and an operation supported by that provider. Use `dryRun:true` for a scoped preview. |
+| Capture | `apex_capture` | `mode` is `track_frame`, `durable_frame`, `track_survey`, `capture_set`, `hud_mock`, `hud_frame`, `hud_survey`, or `menu_frame`. Common fields are typed directly. Additional native fields go under `options`. Pass each field once. |
+| Verification | `apex_verify` | `operation` is `pick_tests`, `select_specs`, `unit_test`, `cache_check`, or `fast`. |
+| Evidence | `apex_evidence` | `operation` is `read` for retained MCP output, `compare` for pinned PNGs, or `pack` for pinned evidence. Use `format:"original", outputLevel:"full"` to replay an original MCP response. |
+
+Example capture plan:
+
+```json
+{"mode":"track_survey","track":"portimao","fracs":[0.2,0.315],"cam":"park","profile":"preview","backend":"webgl2","gl":"swiftshader","dryRun":true}
+```
+
+Captures preserve the selected mode's synchronous or durable job behavior.
+Check `apex_status` before using the browser. Poll `apex_job_status` with the
+returned job ID. For `durable_frame` or `capture_set`, use the original request
+ID to recover a lost launch reply. Use `apex_job_cancel` for explicit
+cancellation, and `apex_job_status` with `evidence` to read version-pinned job
+evidence. The separate track, garage and debug Chrome tools manage persistent
+browser sessions.
+
 ## Wrap map
 
 `Kind` describes the entry point: `tree` often performs static/VM work, while
@@ -424,6 +456,10 @@ adds raised the roster again. Use `tools/list` or `apex_help` for the live count
 | `apex_hud_survey` | `shot/hud-survey.mjs` | browser | survey-ui-matrix |
 | `apex_hud_mock` | `shot/hud-mock.mjs` | browser | survey-ui-matrix |
 | `apex_profile` | `perf/profile.mjs` | browser | playwright-probe |
+| `apex_capture` | `mcp/apex-workflows.mjs` | browser | survey-ui-matrix |
+| `apex_harness_control` | `mcp/apex-workflows.mjs` | tree | steward |
+| `apex_verify` | `mcp/apex-workflows.mjs` | tree | check-changes |
+| `apex_evidence` | `mcp/apex-workflows.mjs` | tree | check-changes |
 
 ## Per vendor
 
