@@ -2,15 +2,14 @@
 const CareerTeamIdentity = (() => {
   "use strict";
   const KEYS = Object.freeze(["customTeam", "customLogo", "livery.custom.custom", "livery.custom"]);
-  const clone = (v) => JSON.parse(JSON.stringify(v));
   function value(key, raw) {
     if (!KEYS.includes(key)) return undefined;
     if (raw == null) return null;
     if (typeof SettingsExport !== "undefined" && SettingsExport.garageValue) {
       const cleaned = SettingsExport.garageValue(key, raw);
-      return cleaned === undefined ? undefined : clone(cleaned);
+      return cleaned === undefined ? undefined : SaveMigrate.cloneJson(cleaned);
     }
-    if (key === "customTeam") return raw && typeof raw === "object" && !Array.isArray(raw) && typeof Teams !== "undefined" && Teams.sanitizeCustom ? clone(Teams.sanitizeCustom(raw)) : undefined;
+    if (key === "customTeam") return raw && typeof raw === "object" && !Array.isArray(raw) && typeof Teams !== "undefined" && Teams.sanitizeCustom ? SaveMigrate.cloneJson(Teams.sanitizeCustom(raw)) : undefined;
     if (key === "customLogo") return typeof raw === "string" && raw.length <= 400000 && /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(raw) ? raw : undefined;
     if (key === "livery.custom") return typeof raw === "string" && raw.length <= 128 ? raw : undefined;
     // Before SettingsExport is loaded, retain only plain bounded paint rows.
