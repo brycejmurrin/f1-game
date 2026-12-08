@@ -1,5 +1,14 @@
 apply plugin: 'com.android.application'
 
+// Capacitor 9 template (#9418): read the shared versions from the root ext explicitly.
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def androidxCoreVersion = rootProject.ext.androidxCoreVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def junitVersion = rootProject.ext.junitVersion
+def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+
 def apexVersionCode = (System.getenv("APEX_VERSION_CODE") ?: (project.findProperty("APEX_VERSION_CODE") ?: "1")).toString()
 def apexVersionName = System.getenv("APEX_VERSION_NAME") ?: (project.findProperty("APEX_VERSION_NAME") ?: "0.0.0-dev")
 def apexKeystorePath = System.getenv("APEX_KEYSTORE_PATH")
