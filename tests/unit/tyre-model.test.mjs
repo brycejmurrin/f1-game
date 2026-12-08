@@ -40,7 +40,7 @@ function load() {
   seedLog(ctx);
   ctx.window = ctx;
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js",
-                   "js/car/parts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js"]) {
+                   "js/car/parts.js", "js/physics/tyre-model.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   return { T: vm.runInContext("TyreModel", ctx), Parts: vm.runInContext("Parts", ctx) };
@@ -1539,11 +1539,11 @@ test("freeze: a held tank holds the pace, a frozen set stops the wear, and thaw 
 function info(s, c) { return s.info(c); }
 
 /* §CARVE PIN — the TyreThermal and wet/aquaplane
- * halves of TyreModel, pinned bit-for-bit across the carve that moved them out
- * of js/physics/tyre-model.js into a sibling TyreParts file (#7151, #6608 row
- * 11, #6483 row 7). The loader reads the tyre files from the manifest's FULL
- * order, so this file passes UNCHANGED before the move (tyre-model alone) and
- * after it (tyre-parts, then tyre-model): same names, same numbers.
+ * halves of TyreModel, pinned bit-for-bit. A carve of them into a sibling file
+ * was tried and declined (#7151, PR #9299: a new eager file trips the
+ * shrink-only p0-census guard), so tyre-model.js stays whole; this pin guards
+ * any later split. The loader reads every js/physics/tyre-*.js from the
+ * manifest's FULL order, so a future split passes it unchanged.
  *
  * What it pins: the TyreModel export keys; a 600-tick stepTemp trajectory per
  * compound and tread; tempGrip, stepGrain and stepBlister over a grid; the arc

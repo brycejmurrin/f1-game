@@ -112,7 +112,7 @@ function loadAiDrive() {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, isFinite });
   seedLog(ctx);
   ctx.window = ctx;
-  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js"]) {
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js"]) {
     vm.runInContext(readFileSync(join(root, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   return vm.runInContext("AiDrive", ctx);

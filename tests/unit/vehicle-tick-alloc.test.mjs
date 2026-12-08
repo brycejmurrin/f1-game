@@ -96,7 +96,7 @@ function loadStack(literal) {
   for (const f of [
     "js/core/mat4.js",
     "js/physics/consts.js",
-    "js/physics/tyre-parts.js", "js/physics/tyre-model.js",
+    "js/physics/tyre-model.js",
     "js/physics/grip-steer.js",
   ]) run(ctx, f);
   if (!literal) run(ctx, "js/physics/vehicle.js");
@@ -210,7 +210,7 @@ test("player step reuses the wheel bag when WheelState is on", () => {
   for (const f of [
     "js/core/mat4.js",
     "js/physics/consts.js",
-    "js/physics/tyre-parts.js", "js/physics/tyre-model.js",
+    "js/physics/tyre-model.js",
     "js/physics/grip-steer.js",
     "js/physics/vehicle.js",
     "js/physics/player-forces.js",

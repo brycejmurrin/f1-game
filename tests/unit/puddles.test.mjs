@@ -88,7 +88,7 @@ test("WET_ON is tied to the tyre model: puddles show before standing water bites
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
   ctx.Log = { info() {}, warn() {}, error() {}, debug() {}, scope: () => ctx.Log };
   ctx.window = ctx;
-  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js"])
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/physics/tyre-model.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const T = vm.runInContext("TyreModel", ctx);
   assert.equal(T.AQUA_WET, T.RAIN, "standing water starts on the full-wet line");

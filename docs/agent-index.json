@@ -4619,11 +4619,6 @@
       "roster": "tag"
     },
     {
-      "path": "js/physics/tyre-parts.js",
-      "global": "TyreParts",
-      "roster": "tag"
-    },
-    {
       "path": "js/physics/vehicle.js",
       "global": "Vehicle",
       "roster": "tag"

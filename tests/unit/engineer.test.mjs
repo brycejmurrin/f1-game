@@ -39,7 +39,7 @@ function load({ appearance = false } = {}) {
     seedDom(ctx);   // appearance-opts reads speed units through Dom.oneOf at eval
   }
   for (const f of ["js/core/mat4.js", ...(appearance ? ["js/ui/appearance-opts.js"] : []), "js/physics/consts.js", "js/data/teams.js",
-                   "js/car/parts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/race/race-control.js", "js/race/engineer.js"]) {
+                   "js/car/parts.js", "js/physics/tyre-model.js", "js/race/race-control.js", "js/race/engineer.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   return { E: vm.runInContext("RaceEngineer", ctx), T: vm.runInContext("TyreModel", ctx), ctx };
@@ -503,7 +503,7 @@ test("no 'take a lap' for cold tyres on the only lap there is (qualifying, a one
 test("our own stop answers a rival's latched undercut: no BOX NOW on the out-lap", () => {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
   seedLog(ctx); ctx.window = ctx;
-  for (const f of ["js/core/mat4.js","js/physics/consts.js","js/data/teams.js","js/car/parts.js","js/physics/tyre-parts.js", "js/physics/tyre-model.js","js/race/race-control.js","js/race/engineer.js"])
+  for (const f of ["js/core/mat4.js","js/physics/consts.js","js/data/teams.js","js/car/parts.js","js/physics/tyre-model.js","js/race/race-control.js","js/race/engineer.js"])
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const E = vm.runInContext("RaceEngineer", ctx), T = vm.runInContext("TyreModel", ctx);
   const said = [];

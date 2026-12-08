@@ -32,7 +32,7 @@ const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFin
 seedLog(ctx);
 ctx.window = ctx;
 for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js",
-                 "js/car/parts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js"]) {
+                 "js/car/parts.js", "js/physics/tyre-model.js"]) {
   vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
 }
 const T = vm.runInContext("TyreModel", ctx);

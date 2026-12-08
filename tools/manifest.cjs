@@ -293,7 +293,6 @@ const FULL = [
   "js/career/season-cal.js",
   "js/career/badges.js",       // after season-cal: reads SeasonCal.REAL_2026 (call time)
   // reliability / damage / engineer / radio stack → LAZY_RACE_SESSION
-  "js/physics/tyre-parts.js",  // TyreThermal + the wet/aquaplane ladder; TyreModel binds them at eval (#7151)
   "js/physics/tyre-model.js",
   "js/physics/grip-steer.js",
   "js/physics/wheel-state.js", // opt-in torque-balanced κ / lockup / wheelspin (#1628); default OFF
@@ -940,8 +939,6 @@ const HARD_EDGES = [
   ["js/core/mat4.js", "js/physics/ai-drive.js"],         // AiDrive binds M4.clamp/lerp at eval
   ["js/core/mat4.js", "js/physics/ai-start.js"],         // AiStart binds M4.clamp/lerp at eval
   ["js/physics/ai-start.js", "js/physics/ai-drive.js"],  // AiDrive destructures AiStart at eval
-  ["js/core/mat4.js", "js/physics/tyre-parts.js"],       // TyreParts binds M4.clamp at eval
-  ["js/physics/tyre-parts.js", "js/physics/tyre-model.js"], // TyreModel destructures TyreParts at eval (#7151)
   ["js/core/mat4.js", "js/physics/tyre-model.js"],       // TyreModel binds M4.clamp at eval
   ["js/physics/consts.js", "js/physics/tyre-model.js"],  // …and reads PhysicsConsts.BB_REF at eval
   ["js/physics/tyre-model.js", "js/game.js"],            // game.js validates the stored TYRE WEAR level at eval
@@ -2271,7 +2268,6 @@ const FULL_TIERS = {
     "js/career/career.js": "career",
     "js/career/season-cal.js": "menu",
     "js/career/badges.js": "menu",
-    "js/physics/tyre-parts.js": "race",
     "js/physics/tyre-model.js": "race",
     "js/physics/grip-steer.js": "race",
     "js/physics/wheel-state.js": "race",

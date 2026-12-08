@@ -30,7 +30,7 @@ function load(files, globals) {
 }
 
 const AI = load(["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/consts.js",
-  "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js",
+  "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js",
   "js/race/sporting-regs.js"], ["DriverRatings", "TyreModel", "AiStrategy", "AiDrive", "SportingRegs"]);
 
 // ── 1. compoundRuleMet ─────────────────────────────────────────────────────
@@ -91,7 +91,7 @@ test("compoundRuleMet: AiStrategy.stintPlan reads it — every two-compound plan
   // two-compound search fall back to the unconstrained plan, and the stub saw the sequences.
   const seen = [];
   const stub = load(["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/consts.js",
-    "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js"], ["AiStrategy"]);
+    "js/physics/tyre-model.js", "js/physics/ai-strategy.js"], ["AiStrategy"]);
   stub.setRegs({ compoundRuleMet: (used) => { seen.push(used.slice()); return false; } });
   const p = stub.AiStrategy.stintPlan({ laps: 25, lifeLaps: life, pitLossLaps: 0.2, roll: 0.5, twoCompound: true, used: ["medium"] });
   assert.ok(p, "a plan still comes back");
@@ -161,7 +161,7 @@ test("toTraits: AiDrive.traits keeps its reused scratch (no allocation per call)
 
 test("toTraits: the unbound AiStrategy fallback reads the same mapping", () => {
   const solo = load(["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/consts.js",
-    "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js"], ["AiStrategy"]);
+    "js/physics/tyre-model.js", "js/physics/ai-strategy.js"], ["AiStrategy"]);
   const c = { experience: 0.4, awareness: 0.9, craft: 0.6 };
   assert.deepEqual({ ...solo.AiStrategy.strategyTemper(c) }, { react: 0.6 * 0.4 + 0.4 * 0.9, attack: 0.6, gamble: 1 - 0.4 });
   assert.deepEqual({ ...solo.AiStrategy.strategyTemper({}) }, { react: 0.75, attack: 0.75, gamble: 0.25 });
@@ -179,7 +179,7 @@ test("docs/PHYSICS.md §Deliberate AI / player differences: every row's home exp
   for (let i = 0; i < rows.length; i++) assert.ok(homes[i], `row names \`file\` \`Module.member\`: ${rows[i]}`);
   // Load every named file (after the base the AI modules need) and resolve each symbol on its module.
   const base = ["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/consts.js",
-    "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js"];
+    "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js"];
   const files = [...new Set([...base, ...homes.map((m) => m[1])])];
   for (const f of files) assert.ok(existsSync(join(ROOT, f)), `${f} exists`);
   const mods = load(files, [...new Set(homes.map((m) => m[2]))]);

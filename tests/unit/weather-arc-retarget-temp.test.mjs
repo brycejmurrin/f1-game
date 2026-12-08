@@ -19,7 +19,7 @@ function boot() {
   seedLog(ctx);
   ctx.Career = { inCareer: () => false, hash: () => 0.1 };
   ctx.Particles = { rainShow() {}, rainSeed() {} };
-  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/race/rain-cells.js", "js/race/weather-arc.js"])
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/race/rain-cells.js", "js/race/weather-arc.js"])
     vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
   const G = {
     raceWeather: "dry", soundOn: false, track: null, announce() {}, applyRaceSettings() {},

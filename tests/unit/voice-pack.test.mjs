@@ -373,7 +373,7 @@ test("every engineer line, lap times included, composes from the pack, for every
 
 test("every tyre and pit call the engineer (js/race/engineer.js) makes composes from the pack", () => {
   const RE = sandbox(["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js",
-    "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/race/engineer.js"]).RaceEngineer;
+    "js/physics/tyre-model.js", "js/race/engineer.js"]).RaceEngineer;
   const E = RE.create({});
   const base = { wear: 0, step: -1, axle: 0, front: true, graining: 0, blistering: 0, belowWindow: 0, outLap: false,
     wrongTread: false, cheapStop: false, wet: false, rainInLaps: null, lap: 5, lapsToStop: null, nextCode: null,

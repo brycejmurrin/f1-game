@@ -41,7 +41,7 @@ function load() {
   ctx.window = ctx;
   // DriverRatings.toTraits (#7506 phase 12) and SportingRegs.compoundRuleMet (phase 11) are read at call time.
   for (const f of ["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/consts.js", "js/data/teams.js",
-                   "js/car/parts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js",
+                   "js/car/parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js",
                    "js/race/sporting-regs.js",
                    "js/race/race-control.js"]) {   // cautionWindow reads RaceControl.pitWindowOpen at call time (#7930 m5)
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
