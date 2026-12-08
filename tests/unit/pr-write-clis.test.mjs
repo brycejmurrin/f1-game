@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFooter, FOOTER, parseArgs, sessionOwner, ownerKey } from "../../tools/ci/lib/write-guard.mjs";
+import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFooter, FOOTER, parseArgs, sessionOwner, ownerKey, sameOwner } from "../../tools/ci/lib/write-guard.mjs";
 import { main as body, applyOp, applyOps, appendWarning, planOps, openItems, shrinkRefusal } from "../../tools/ci/gh-body.mjs";
 import { main as post } from "../../tools/ci/gh-post.mjs";
 import { main as openPr, claimState, scopedMembers, memberKey } from "../../tools/ci/open-pr.mjs";
@@ -511,4 +511,49 @@ test("ownerKey: cse_ becomes session_, the host prefix is kept; ship --apply mat
   assert.deepEqual(applyOwnerRefusal(7, body("cloud:session_X01AB"), sessionOwner({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_X01AB" })), []);
   const refused = applyOwnerRefusal(7, body("cloud:session_Y01AB"), me);
   assert.match(refused[0] || "", /owner-only — the Hand-off owner is cloud:session_Y01AB, not this session \(cloud:session_X01AB\)/, "another session still refuses");
+});
+
+// #9317: `claude-cloud:`, `claude:`, `claude-code:` and `cloud:` are one host for the same session id; cse_ is session_.
+test("sameOwner: every Claude cloud host alias pair names one session; another id or host stays different", () => {
+  const hosts = ["cloud:", "claude-cloud:", "claude:", "claude-code:", ""];
+  for (const a of hosts) for (const b of hosts) for (const [ia, ib] of [["session_X01AB", "session_X01AB"], ["cse_X01AB", "session_X01AB"], ["session_X01AB", "cse_X01AB"]]) {
+    assert.equal(sameOwner(`${a}${ia}`, `${b}${ib}`), true, `${a}${ia} ~ ${b}${ib}`);
+    assert.equal(sameOwner(`${a}${ia}`, `${b}session_Y01AB`), false, `${a}${ia} !~ ${b}session_Y01AB`);
+  }
+  assert.equal(sameOwner("cloud:session_1", "claude-cloud:session_12"), false, "a whole id, not a prefix");
+  assert.equal(sameOwner("cursor:bc-x", "cursor:bc-x"), true);
+  assert.equal(sameOwner("cursor:session_X01AB", "cloud:session_X01AB"), false, "another host is another owner");
+  assert.equal(sameOwner("cursor:bc-x", "cloud:bc-x"), false);
+  assert.equal(sameOwner("", ""), false);
+  assert.equal(sameOwner(null, "cloud:session_X01AB"), false);
+});
+
+test("#9317: ship --apply accepts a claude-cloud: / claude: owner line naming this session, refuses another id", () => {
+  const body = (owner) => `## Plan\n- [ ] land: x\n\n\`\`\`handoff\nhead: abc\nowner: ${owner} until 2026-12-08T09:00Z\nnext: y\n\`\`\``;
+  const me = sessionOwner({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_X01AB" });
+  for (const o of ["claude-cloud:session_X01AB", "claude:session_X01AB", "claude-cloud:cse_X01AB", "landing claude-cloud:session_X01AB"]) {
+    assert.deepEqual(applyOwnerRefusal(7, body(o), me), [], o);
+  }
+  assert.match(applyOwnerRefusal(7, body("claude-cloud:session_Y01AB"), me)[0] || "", /owner-only — the Hand-off owner is claude-cloud:session_Y01AB, not this session/);
+});
+
+test("#9317: open-pr treats a claude-cloud: claim on this session as its own, and still stands down for another id", () => {
+  const run = (claimer) => {
+    const call = (p) => {
+      if (/^issues\/\d+$/.test(p)) return { json: { labels: [{ name: "claimed" }] } };
+      if (p.startsWith("issues/42/comments?")) return { json: [{ body: `claims #42 — ${claimer}`, html_url: "c/1" }] };
+      if (p === "pulls") return { json: { number: 99, html_url: "u/99", labels: [] } };
+      return { json: [] };
+    };
+    const out = [];
+    const rc = openPr(["--issue", "42", "--title", "T", "--body-file", "b"], { call, branchOf: () => "claude/x", readFile: () => "Closes #42", env: { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_A1" }, log: (l) => out.push(l) });
+    return { rc, out: out.join("\n") };
+  };
+  for (const o of ["claude-cloud:session_A1", "claude:cse_A1", "cloud:session_A1"]) assert.equal(run(o).rc, 0, `${o}: ${run(o).out}`);
+  const other = run("claude-cloud:session_B1");
+  assert.equal(other.rc, 1);
+  assert.match(other.out, /claimed first by claude-cloud:session_B1/);
+  const c = (body) => ({ body, html_url: "u" });
+  assert.equal(claimState([c("claims #9 — cloud:session_A1"), c("releases #9 — claude-cloud:session_A1")], 9).blocking, null, "an aliased release voids the claim");
+  assert.equal(claimState([c("claims #9 — cloud:session_A1"), c("releases #9 — claude-cloud:session_B1")], 9).blocking.owner, "cloud:session_A1");
 });
