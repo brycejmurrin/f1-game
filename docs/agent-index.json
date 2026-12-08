@@ -5134,6 +5134,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/render/shared/lod-select.js",
+      "global": "LodSelect",
+      "roster": "DEFERRED:webgl2"
+    },
+    {
       "path": "js/render/shared/mesh-detail-subdivide.js",
       "global": "MeshDetailSubdivide",
       "roster": "LAZY_TRACK_BUILD"

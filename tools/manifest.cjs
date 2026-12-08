@@ -573,6 +573,7 @@ const CARVIEW = [
   "js/perf/gfx-escalation.js",
   "js/render/glx/materials.js",   // GLXMaterials: baked material arrays (before glx.js)
   "js/render/glx/gpu-timer.js",   // GLXGpuTimer: disjoint timer query (before glx.js)
+  "js/render/shared/lod-select.js",   // LodSelect: the cell + px-band pick cullInstances calls (call time, #6547 step 6)
   "js/render/glx/glx.js",
   "js/data/teams.js",
   "js/car/parts.js",
@@ -1011,6 +1012,7 @@ const DEFERRED = {
     "js/render/glx/soft.js",   // GLXSoft: headless soft-present overlay (before glx.js)
     "js/render/glx/materials.js",   // GLXMaterials: baked material arrays (before glx.js)
     "js/render/glx/gpu-timer.js",   // GLXGpuTimer: disjoint timer query (before glx.js)
+    "js/render/shared/lod-select.js",   // LodSelect: the cell + px-band pick cullInstances calls (call time, #6547 step 6)
     "js/render/glx/glx.js",
   ],
   webgpu: [
