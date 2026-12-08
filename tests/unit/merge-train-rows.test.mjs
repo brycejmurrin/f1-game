@@ -53,8 +53,13 @@ test("row 5: the fold guards are scoped by the paths a car adds; unknown paths r
   for (const g of FOLD_GUARDS) assert.ok(fs.existsSync(g.test), g.test);
   const names = (c) => foldGuardsFor(c).map((g) => g.test.split("/").pop());
   assert.deepEqual(names(null), FOLD_GUARDS.map((g) => g.test.split("/").pop()));
-  assert.deepEqual(names(["js/core/log.js"]), ["transition-direct-calls.test.mjs"]);
-  assert.deepEqual(names(["tests/unit/merge-train.test.mjs", ".claude/skills/steward/SKILL.md"]), ["wait-polling.test.mjs", "skill-progressive.test.mjs"]);
+  assert.deepEqual(names(["js/core/log.js"]), ["transition-direct-calls.test.mjs", "dom-ownership.test.mjs", "frozen-globals.test.mjs"]);
+  assert.deepEqual(names(["tests/unit/merge-train.test.mjs", ".claude/skills/steward/SKILL.md"]), ["wait-polling.test.mjs", "skill-progressive.test.mjs", "test-helper-ratchets.test.mjs"]);
+  // #9340 row F: each red train's lone red car touched its guard's scope (#9182's learn-drill-refs.json included)
+  assert.deepEqual(names(["tests/data/learn-drill-refs.json"]), ["wait-polling.test.mjs", "test-helper-ratchets.test.mjs"]);
+  assert.deepEqual(names(["css/hud.css"]), ["dom-ownership.test.mjs"]);
+  assert.deepEqual(names(["index.html"]), ["dom-ownership.test.mjs"]);
+  assert.deepEqual(names(["tools/manifest.cjs"]), ["wait-polling.test.mjs", "frozen-globals.test.mjs"]);
   assert.deepEqual(names(["docs/VERIFICATION.md"]), []);
   assert.deepEqual(names([".claude/agents/worker.md"]), ["skill-progressive.test.mjs"], "skill-progressive also walks .claude/agents");
   // every must-shrink baseline the fold re-derives is also screened (its test is a never-grow count)
@@ -66,10 +71,43 @@ test("row 5: foldGuards runs ratchets.mjs --base HEAD and the scoped guards, scr
   const calls = [];
   const run = (exe, argv, o) => { calls.push({ argv, env: o.env, cwd: o.cwd }); return argv.includes("--base") ? { status: 1, stdout: "eagerCodeBytes: raised past its absorb\nratchets: 1 raise refused\n" } : { status: 0, stdout: "" }; };
   const v = foldGuards({ cwd: "/wt", changed: ["js/core/log.js"], env: { NODE_TEST_CONTEXT: "child", APEX_RATCHET_ABSOLUTE: "1", KEEP: "y" }, run });
-  assert.deepEqual(calls.map((c) => c.argv), [["tools/check/ratchets.mjs", "--base", "HEAD"], ["--test", "tests/unit/transition-direct-calls.test.mjs"]]);
+  assert.deepEqual(calls.map((c) => c.argv), [["tools/check/ratchets.mjs", "--base", "HEAD"], ["--test", "tests/unit/transition-direct-calls.test.mjs"], ["--test", "tests/unit/dom-ownership.test.mjs"], ["--test", "tests/unit/frozen-globals.test.mjs"]]);
   for (const c of calls) { assert.equal(c.cwd, "/wt"); assert.deepEqual(c.env, { KEEP: "y" }); }
   assert.deepEqual(v, { ok: false, evidence: "red on the fold: ratchets.mjs --base: eagerCodeBytes: raised past its absorb | ratchets: 1 raise refused" });
   assert.deepEqual(foldGuards({ cwd: "/wt", changed: [], run: () => ({ status: 0 }) }), { ok: true, evidence: "ratchets.mjs --base hold on the fold" });
+});
+
+test("#9340 row F: a car red alone on a count guard is refused; a guard red on the tip too refuses no car (pre-check, once per tip)", () => {
+  const isGuard = (argv, t) => argv[0] === "--test" && argv[1].includes(t);
+  let atTip = false;
+  const resets = [];
+  const runs = [];
+  const run = (exe, argv, o) => {
+    if (exe === "git") return { status: 0, stdout: "tip1\n" };
+    runs.push(`${atTip ? "tip" : "fold"}:${argv.at(-1).split("/").pop()}`);
+    if (isGuard(argv, "dom-ownership")) return { status: 1, stdout: "not ok 1 - grown: #hud ← js/core/log.js\n" };
+    if (isGuard(argv, "frozen-globals")) return { status: 1, stdout: "not ok 1 - frozen global grew\n" };
+    return { status: 0, stdout: "" };
+  };
+  const tip = { reds: new Map(), reset: (c) => { resets.push(c); atTip = true; } };
+  // tip green on dom-ownership, red on frozen-globals: the car is refused for dom-ownership alone
+  tip.reds.set("tip1:tests/unit/dom-ownership.test.mjs", false);
+  const v = foldGuards({ cwd: "/wt", changed: ["js/core/log.js"], run, tip });
+  assert.equal(v.ok, false);
+  assert.match(v.evidence, /^red on the fold: dom-ownership: not ok 1 - grown/);
+  assert.match(v.evidence, /red on the tip too, not the car's: frozen-globals\)$/);
+  assert.doesNotMatch(v.evidence, /fold: .*frozen-globals: not ok/);
+  assert.deepEqual(resets, ["/wt"], "the worktree goes back to the tip once, after every fold run");
+  assert.deepEqual(runs.filter((r) => r.startsWith("tip:")), ["tip:frozen-globals.test.mjs"], "only the red guard re-runs on the tip");
+  // the next car on the same tip reuses the memo: frozen-globals red alone refuses nothing, no tip re-run
+  atTip = false; runs.length = 0;
+  const run2 = (exe, argv, o) => (exe === "git" ? { status: 0, stdout: "tip1\n" } : (runs.push(argv.at(-1)), { status: isGuard(argv, "frozen-globals") ? 1 : 0, stdout: "" }));
+  const v2 = foldGuards({ cwd: "/wt", changed: ["tools/manifest.cjs"], run: run2, tip });
+  assert.equal(v2.ok, true);
+  assert.match(v2.evidence, /hold on the fold \(red on the tip too, not the car's: frozen-globals\)$/);
+  assert.equal(runs.filter((r) => r.includes("frozen-globals")).length, 1);
+  // without the pre-check (no tip) a guard red is the car's
+  assert.equal(foldGuards({ cwd: "/wt", changed: ["tests/data/learn-drill-refs.json"], run: (e, a) => ({ status: isGuard(a, "test-helper-ratchets") ? 1 : 0, stdout: "not ok 1 - drill refs\n" }) }).ok, false);
 });
 
 test("row 5: bothChecks needs both; the first refusal is the verdict", () => {
