@@ -26,6 +26,8 @@ test("parseProcStat reads state and starttime past a comm with spaces or ')'", (
   const zombie = line("sleep", "Z", "999");
   assert.deepEqual(parseProcStat(zombie), { state: "Z", startTime: "999" });
   assert.equal(isZombie(zombie), true);
+  // #9363: a task being reaped reads X (x on older kernels) after Z; it is exited too.
+  for (const state of ["X", "x"]) assert.equal(isZombie(line("sleep", state, "999")), true, state);
 
   const truncated = "42 (cut off";
   assert.deepEqual(parseProcStat(truncated), { state: undefined, startTime: undefined });

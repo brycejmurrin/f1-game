@@ -499,9 +499,28 @@ test("in top gear the rev-limiter chop is a burst, not a wall", async () => {
   assert.equal(A.limiterHeld(), null);
 });
 
+// The ENGINE TONE tables are split (#9274 m2): js/audio/panel-tone.js holds the
+// {k, lo, step} rows and the layer keys, in panel order; js/audio/panel.js, the
+// #pmsettings owner, holds their DOM ids in the `ids` it passes to
+// AudioPanelTone.create. This joins them back into the rows the checks below read.
+function toneTables() {
+  const leaf = fs.readFileSync(path.join(ROOT, "js/audio/panel-tone.js"), "utf8");
+  const owner = fs.readFileSync(path.join(ROOT, "js/audio/panel.js"), "utf8");
+  const idMap = (name) => {
+    const at = owner.indexOf(`${name}: {`, owner.indexOf("AudioPanelTone.create("));
+    const block = owner.slice(at, owner.indexOf("}", at));
+    return Object.fromEntries([...block.matchAll(/(\w+): "([\w-]+)"/g)].map((m) => [m[1], m[2]]));
+  };
+  const toneIds = idMap("tone"), layerIds = idMap("layer");
+  const sliders = [...leaf.matchAll(/\{ k: "(\w+)",\s*lo: ([\d.]+),\s*step: ([\d.]+) \}/g)]
+    .map(([, k, lo, step]) => ({ k, id: toneIds[k], lo: Number(lo), step: Number(step) }));
+  const layers = [...leaf.matchAll(/\{ k: "(\w+)" \}/g)].map(([, k]) => ({ k, id: layerIds[k] }));
+  return { leaf, owner, sliders, layers, toneIds, layerIds };
+}
+
 test("every id the ENGINE TONE panel looks up exists in the shell", () => {
-  // js/audio/panel.js drives this section from tables, so its lookups are
-  // `$(t.id)` and `$(t.id + "-v")` — dynamic reads, which
+  // js/audio/panel-tone.js drives this section from tables (ids passed in by
+  // panel.js), so its lookups are `$(t.id)` and `$(t.id + "-v")` — dynamic reads, which
   // tools/check/shell-ids.mjs can only COUNT, never resolve. That is the whole
   // reason its ratchet exists, and raising it (43 -> 50 for this feature) buys
   // back nothing on its own. This is the check that does: the ids are literals
@@ -509,12 +528,16 @@ test("every id the ENGINE TONE panel looks up exists in the shell", () => {
   // shell — the same guarantee `$("as-mvol")` gets for free, restored for the
   // table-driven form. A typo here is otherwise a null dereference inside an
   // IIFE at the moment the player opens the panel.
-  const panel = fs.readFileSync(path.join(ROOT, "js/audio/panel.js"), "utf8");
+  const t = toneTables();
+  const panel = t.leaf;
   const shell = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
   const declared = new Set([...shell.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 
-  const sliders = [...panel.matchAll(/\{ k: "\w+",\s*id: "([\w-]+)",/g)].map((m) => m[1]);
-  const layers = [...panel.matchAll(/\{ k: "\w+",\s+id: "([\w-]+)" \}/g)].map((m) => m[1]);
+  const sliders = t.sliders.map((r) => r.id);
+  const layers = t.layers.map((r) => r.id);
+  // Every key has its id and every id its key: no row without an id, no stale id.
+  assert.equal(Object.keys(t.toneIds).length, t.sliders.length, "panel.js ids.tone and the slider table name the same keys");
+  assert.equal(Object.keys(t.layerIds).length, t.layers.length, "panel.js ids.layer and the layer table name the same keys");
   // The PROFILE setting row (js/ui/setting-row.js): five pickable names plus a
   // shown-but-disabled CUSTOM; the row itself is #as-p in the shell.
   const profiles = [...panel.matchAll(/\["(team|broadcast|trackside|cockpit|v10)", "[A-Z0-9]+"\]/g)].map((m) => m[1]);
@@ -527,7 +550,7 @@ test("every id the ENGINE TONE panel looks up exists in the shell", () => {
   // Each slider owns TWO nodes: the range input and the <b> that reads its value.
   for (const id of sliders) for (const suffix of ["", "-v"]) if (!declared.has(id + suffix)) missing.push(id + suffix);
   for (const id of [...layers, "as-p", "as-p-sel", "as-t-reset", "as-p-note", "as-engine-details"]) if (!declared.has(id)) missing.push(id);
-  assert.deepEqual(missing, [], "js/audio/panel.js looks up an id that index.html does not declare");
+  assert.deepEqual(missing, [], "the ENGINE TONE section looks up an id that index.html does not declare");
 });
 
 test("every sound profile and layer the panel offers is one the engine knows", () => {
@@ -535,7 +558,8 @@ test("every sound profile and layer the panel offers is one the engine knows", (
   // strings, and GameAudio silently falls back to "team" for an unknown
   // profile — so a rename in the engine would leave a button that lights up
   // and does nothing, which is worse than one that throws.
-  const panel = fs.readFileSync(path.join(ROOT, "js/audio/panel.js"), "utf8");
+  const t = toneTables();
+  const panel = t.leaf;
   const A = await_boot();
   // PROFILE_VALUES feeds the PROFILE setting row; the disabled CUSTOM entry
   // (`, true`) is a state, not a pick, and the two-field regex skips it.
@@ -546,11 +570,11 @@ test("every sound profile and layer the panel offers is one the engine knows", (
     "the panel offers a profile SOUND_PROFILES does not define");
   assert.deepEqual([...A.profiles()].filter((p) => !offered.includes(p)), [],
     "the engine defines a profile the panel gives no way to pick");
-  const layerKeys = [...panel.matchAll(/\{ k: "(\w+)",\s+id: "as-l-[\w-]+" \}/g)].map((m) => m[1]);
+  const layerKeys = t.layers.map((r) => r.k);
   const known = Object.keys(A.layerDefaults());
   assert.deepEqual(layerKeys.filter((k) => !known.includes(k)), [], "the panel switches a layer the engine does not have");
   assert.deepEqual(known.filter((k) => !layerKeys.includes(k)), [], "the engine has a layer the panel cannot switch");
-  const tuneKeys = [...panel.matchAll(/\{ k: "(\w+)",\s*id: "as-t-[\w-]+",/g)].map((m) => m[1]);
+  const tuneKeys = t.sliders.map((r) => r.k);
   const knownTune = Object.keys(A.tuneDefaults());
   assert.deepEqual(tuneKeys.filter((k) => !knownTune.includes(k)), [], "the panel drives a trim the engine does not have");
 });
@@ -720,15 +744,13 @@ test("every slider spans its trim's FULL range and can land exactly on 1.0", () 
   // one place and not the others — a slider that stops short of its trim's
   // maximum is a control the player cannot reach the end of, and one that
   // cannot hit 1.0 exactly cannot reproduce a neutral trim.
-  const panel = fs.readFileSync(path.join(ROOT, "js/audio/panel.js"), "utf8");
   const shell = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
   const A = boot().GameAudio;
   const range = A.tuneRange();
 
-  const rows = [...panel.matchAll(/\{ k: "(\w+)",\s*id: "([\w-]+)",\s*lo: ([\d.]+),\s*step: ([\d.]+) \}/g)];
+  const rows = toneTables().sliders;
   assert.equal(rows.length, 22, "expected twenty-two tuner sliders");
-  for (const [, key, id, loS, stepS] of rows) {
-    const lo = Number(loS), step = Number(stepS);
+  for (const { k: key, id, lo, step } of rows) {
     const m = shell.match(new RegExp(`<input id="${id}" type="range" min="0" max="(\\d+)" step="1" value="(\\d+)"`));
     assert.ok(m, `${id} is missing from the shell, or its attributes changed shape`);
     const max = Number(m[1]), dflt = Number(m[2]);
@@ -2249,6 +2271,7 @@ async function runAudioProbe(pageErrorBrowser = 0) {
   const harness = {
     async startStaticServer() { events.push("server-open"); return { url: "http://fixture.invalid/" }; },
     pickChromium: () => null,
+    launchBrowser: (browserType, options) => browserType.launch(options),
     async shutdown() { events.push("server-close"); },
   };
   const source = fs.readFileSync(path.join(ROOT, "tools/check/audio-test.cjs"), "utf8");

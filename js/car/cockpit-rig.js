@@ -849,10 +849,192 @@ function getLedStrip(lit, style) {
   return _ledMeshes[key];
 }
 
+// Wheel telemetry (7-seg readouts, ERS/aero/OT lamps, pedal plate, the 2000s wheel): moved verbatim from
+// js/car/car-mesh.js (#9284 m2); CarMesh re-exports the same keys.
+// 7-seg digit table, shared by the gear and speed LCD readouts.
+const _SEG7 = [
+  [1,1,1,1,1,1,0],[0,1,1,0,0,0,0],[1,1,0,1,1,0,1],[1,1,1,1,0,0,1],[0,1,1,0,0,1,1],
+  [1,0,1,1,0,1,1],[1,0,1,1,1,1,1],[1,1,1,0,0,0,0],[1,1,1,1,1,1,1],[1,1,1,1,0,1,1],
+];
+// The 7 segment boxes (top, upper-right, lower-right, bottom, lower-left,
+// upper-left, middle) as [cy, cx, halfW, halfH], scaled off one digit's h/w/t/q.
+function _seg7Layout(h, w, t, q) {
+  return [ [h/2, 0, w, t], [q, w/2, t, h/2], [-q, w/2, t, h/2],
+           [-h/2, 0, w, t], [-q, -w/2, t, h/2], [q, -w/2, t, h/2], [0, 0, w, t] ];
+}
+// 7-seg GEAR digit, wheel-local on the LCD centre (cached per gear).
+const _gearMeshes = {};
+function getGearDigit(g) {
+  if (_gearMeshes[g]) return _gearMeshes[g];
+  const out = { pos: [], nrm: [], col: [], idx: [] };
+  const GRN = [1.3, 0.65, 0.12];   // original orange gear, with gentler bloom
+  const h = 0.030, w = h * 0.55, t = h * 0.16, q = h / 4, cy = 0.022, cz = -0.0335;
+  const L = _seg7Layout(h, w, t, q);
+  const seg = _SEG7[g % 10];
+  for (let i = 0; i < 7; i++) if (seg[i])
+    _rigBox(out, 0.014 + L[i][1], cy + L[i][0], cz, L[i][2], L[i][3], 0.006, GRN);
+  _gearMeshes[g] = _gfx.createMesh(out);
+  return _gearMeshes[g];
+}
+const _spdMeshes = {};
+function getSpeedDigit(d) {
+  if (_spdMeshes[d]) return _spdMeshes[d];
+  const out = { pos: [], nrm: [], col: [], idx: [] };
+  const CYN = [0.20, 1.2, 1.2];
+  const h = 0.017, w = h * 0.55, t = h * 0.16, q = h / 4;
+  const L = _seg7Layout(h, w, t, q);
+  const seg = _SEG7[d % 10];
+  for (let i = 0; i < 7; i++) if (seg[i])
+    _rigBox(out, L[i][1], L[i][0], 0, L[i][2], L[i][3], 0.006, CYN);
+  _spdMeshes[d] = _gfx.createMesh(out);
+  return _spdMeshes[d];
+}
+let _ersBarMesh = null;
+function getErsBar() {
+  if (_ersBarMesh) return _ersBarMesh;
+  const out = { pos: [], nrm: [], col: [], idx: [] };
+  _rigBox(out, 0, 0.023, 0, 0.008, 0.046, 0.004, [0.25, 1.25, 0.5]);  // anchored at y=0
+  _ersBarMesh = _gfx.createMesh(out);
+  return _ersBarMesh;
+}
+function addAeroLamp(out, state) {
+  const COL = state === 2 ? [0.30, 1.75, 2.20]      // X-MODE: the cyan the HUD chip uses
+            : state === 1 ? [1.70, 1.05, 0.20]      // armed: amber, "press it"
+            : [0.10, 0.10, 0.13];                   // dark: no zone here, or nothing to do
+  _rigBox(out, 0.082, 0.024, -0.031, 0.019, 0.019, 0.003, COL);
+}
+let _aeroBarBg = null, _aeroBarFill = null;
+function getAeroBar(fill) {
+  if (fill ? _aeroBarFill : _aeroBarBg) return fill ? _aeroBarFill : _aeroBarBg;
+  const out = { pos: [], nrm: [], col: [], idx: [] };
+  const W = 0.030;
+  _rigBox(out, W / 2, 0, 0, W, 0.005, 0.003, fill ? [0.30, 1.75, 2.20] : [0.05, 0.06, 0.08]);
+  const m = _gfx.createMesh(out);
+  if (fill) _aeroBarFill = m; else _aeroBarBg = m;
+  return m;
+}
+// The per-frame wheel extras — anything that needs live car state and would
+// otherwise cost the caller a draw call per part. Kept here rather than in
+// game.js because that file sits AT its module-size ratchet (AGENTS.md), and
+// because the geometry it draws is defined three functions up.
+const _axT = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+const _axM = new Float32Array(16);
+const _AX_FX = { emissive: 1.0, roughness: 0.9, specular: 0, noAlphaWrite: true };
+// Compact monochrome telemetry for the 2000s wheel, using cached digits.
+const _RETRO_FX={emissive:1,roughness:.9,specular:0,noAlphaWrite:true,alpha:1};
+const _retroDigits={}, _retroVals=new Int8Array(4), _retroT=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]), _retroM=new Float32Array(16);
+// Same pair as car-draw.js / game.js motionReduced: OS prefers-reduced-motion OR
+// SETTINGS › ACCESSIBILITY MOTION: REDUCED (html[data-motion]=reduce).
+const _retroRmq = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+function _retroMotionReduced() {
+  return !!(_retroRmq && _retroRmq.matches)
+    || (typeof document !== "undefined" && !!document.documentElement && document.documentElement.dataset.motion === "reduce");
+}
+function _retroDigit(n) {
+  if(!_retroDigits[n]) {
+    const out={pos:[],nrm:[],col:[],idx:[]},L=_seg7Layout(.011,.006,.0013,.00275);
+    for(let j=0;j<7;j++)if(_SEG7[n][j])_rigBox(out,L[j][1],L[j][0],0,L[j][2],L[j][3],.001,[.58,.82,.40]);
+    _retroDigits[n]=_gfx.createMesh(out);
+  }
+  return _retroDigits[n];
+}
+// #5387 primeRace: each retro digit x4 places, at the caller's zero matrix.
+function primeRetroDigits(m) { for (let n = 0; n <= 9; n++) for (let k = 0; k < 4; k++) _gfx.draw(_retroDigit(n), m, _AX_FX); }
+function drawRetroTelemetry(mat,c,kph,t) {
+  // Same integer as #hud-speed-n / modern LCD (HudReadouts.spdDigits).
+  const speed=(typeof HudReadouts!=='undefined'&&HudReadouts.spdDigits)?HudReadouts.spdDigits(kph):Math.max(0,Math.min(999,typeof AppearanceOpts!=='undefined'?AppearanceOpts.speed(kph):Math.round(kph)));
+  const kv=Math.max(0,Math.min(999,Math.round(speed)||0));
+  _retroVals[0]=kv/100|0;_retroVals[1]=(kv/10|0)%10;_retroVals[2]=kv%10;_retroVals[3]=Math.max(0,Math.min(9,c.gear||1))|0;
+  for(let i=0;i<4;i++) {
+    const n=_retroVals[i];
+    _retroT[0]=_retroT[5]=_retroT[10]=1;
+    _retroT[12]=i===3?.025:-.029+i*.010;_retroT[13]=.042;_retroT[14]=-.018;
+    M4.mulTo(_retroM,mat,_retroT);_gfx.draw(_retroDigit(n),_retroM,_AX_FX);
+  }
+  const en=Math.max(0,Math.min(1,c.energy||0));
+  _retroT[0]=.32;_retroT[5]=.28*en;_retroT[10]=1;
+  _retroT[12]=.034;_retroT[13]=.029;_retroT[14]=-.018;
+  if(en>.01){M4.mulTo(_retroM,mat,_retroT);_RETRO_FX.alpha=c.deploying?.75+.25*Math.sin(t*22):1;_gfx.draw(getErsBar(),_retroM,_RETRO_FX);}
+  _retroT[0]=_retroT[5]=_retroT[10]=.60;
+  _retroT[12]=0;_retroT[13]=.023;_retroT[14]=0;
+  M4.mulTo(_retroM,mat,_retroT);
+  const rpm=Math.max(0,Math.min(1,((c.rpm||PhysicsConsts.IDLE_RPM)-PhysicsConsts.IDLE_RPM)/(PhysicsConsts.MAX_RPM-PhysicsConsts.IDLE_RPM)));
+  // #3297: never flash lit 0 (fully dark). Match modern: 9 <-> 8, steady 9 when reduced.
+  _gfx.draw(getLedStrip(rpm>.965?(_retroMotionReduced()||t*14%1<.5?9:8):Math.round(rpm*8)),_retroM,_AX_FX);
+  _retroT[0]=_retroT[5]=_retroT[10]=.50;
+  _retroT[12]=0;_retroT[13]=.023;_retroT[14]=0;
+  M4.mulTo(_retroM,mat,_retroT);drawWheelExtras(_retroM,c,t);
+  if(c.otT>0 || c.otArmed) {
+    _RETRO_FX.alpha=c.otT>0?.7+.3*Math.sin(t*18):1;
+    _gfx.draw(getOtLamp(c.otT>0),_retroM,_RETRO_FX);
+  }
+}
+// The plate has two unit variants. Each pedal gets one reusable fill whose
+// wheel-local x scale is the resolved demand, even on a light initial press.
+const _wheelStatus = [], _pedalFill = [];
+const PEDAL_X = [-0.049, -0.008], PEDAL_WIDTH = 0.028;
+function getWheelStatus(mph, lamp = -1) {
+  const unit = (mph ? 1 : 0) + (lamp + 1) * 2;
+  if (_wheelStatus[unit]) return _wheelStatus[unit];
+  const out = { pos: [], nrm: [], col: [], idx: [] };
+  _rigLabel(out, mph ? "MPH" : "KPH", -.034, .001, -.037, .0013, [.35, .75, .78]);
+  for (let i = 0; i < PEDAL_X.length; i++) {
+    const x = PEDAL_X[i];
+    _rigLabel(out, i ? "B" : "T", x - .005, -.016, -.034, .0015, [.65, .72, .76]);
+    _rigBox(out, x + PEDAL_WIDTH / 2, -.016, -.034, PEDAL_WIDTH, .005, .002, [.04, .055, .06]);
+    if (!_pedalFill[i]) {
+      const fill = { pos: [], nrm: [], col: [], idx: [] };
+      _rigBox(fill, PEDAL_WIDTH / 2, 0, 0, PEDAL_WIDTH, .005, .001, i ? [.95, .18, .12] : [.16, .85, .35]);
+      _pedalFill[i] = _gfx.createMesh(fill);
+    }
+  }
+  if (lamp >= 0) addAeroLamp(out, lamp);
+  return (_wheelStatus[unit] = _gfx.createMesh(out));
+}
+function drawPedalFill(mat, i, demand) {
+  if (!(demand > 0)) return;
+  _axT[12] = PEDAL_X[i]; _axT[13] = -.016; _axT[14] = -.036;
+  M4.mulTo(_axM, mat, _axT);
+  const amount = Math.min(1, demand);
+  _axM[0] *= amount; _axM[1] *= amount; _axM[2] *= amount;
+  _gfx.draw(_pedalFill[i], _axM, _AX_FX);
+}
+const _AX_PULSE = { emissive: 1.0, roughness: 0.9, specular: 0, noAlphaWrite: true, alpha: 1 };   // pooled: a fresh literal defeated TLX's matKeyFor memo
+function drawWheelExtras(mat, c, t) {
+  const mph=typeof AppearanceOpts!=='undefined' && AppearanceOpts.units()==='mph';
+  const ax = Math.max(0, Math.min(1, c.aeroX || 0));
+  _gfx.draw(getWheelStatus(mph, ax > 0.05 ? 2 : c.xArmed ? 1 : 0), mat, _AX_FX);
+  drawPedalFill(mat, 0, c.throttleDemand);
+  drawPedalFill(mat, 1, c.brakeDemand);
+  if (ax <= 0.02) return;
+  _axT[12] = 0.067; _axT[13] = 0.004; _axT[14] = -0.0315;
+  M4.mulTo(_axM, mat, _axT);
+  _gfx.draw(getAeroBar(false), _axM, _AX_FX);
+  _axM[0] *= ax; _axM[1] *= ax; _axM[2] *= ax;
+  if (ax < 0.999) _AX_PULSE.alpha = 0.65 + 0.35 * Math.sin(t * 20);
+  _gfx.draw(getAeroBar(true), _axM, ax < 0.999 ? _AX_PULSE : _AX_FX);
+}
+// #5387 primeRace: each wheel-extra mesh with its live opts, at the caller's zero matrix.
+function primeWheelExtras(m) {
+  const mph = typeof AppearanceOpts !== "undefined" && AppearanceOpts.units() === "mph";
+  for (let s = 0; s <= 2; s++) _gfx.draw(getWheelStatus(mph, s), m, _AX_FX);
+  for (const fill of _pedalFill) _gfx.draw(fill, m, _AX_FX);
+  _gfx.draw(getAeroBar(false), m, _AX_FX); _gfx.draw(getAeroBar(true), m, _AX_FX);
+  _AX_PULSE.alpha = 0.65; _gfx.draw(getAeroBar(true), m, _AX_PULSE);
+}
+let _otArmedMesh = null, _otActiveMesh = null;
+function getOtLamp(active) {
+  if (active ? _otActiveMesh : _otArmedMesh) return active ? _otActiveMesh : _otArmedMesh;
+  const out = { pos: [], nrm: [], col: [], idx: [] };
+  _rigBox(out, -0.082, 0.024, -0.031, 0.019, 0.019, 0.003, active ? [1.6, 0.5, 2.2] : [1.2, 1.2, 1.3]);
+  const m = _gfx.createMesh(out);
+  if (active) _otActiveMesh = m; else _otArmedMesh = m;
+  return m;
+}
   return { init, colKey3, box: _rigBox, label: _rigLabel, wheelFinishPass, cockpitWheelOpts, wheelFinish,
     getCockpitWheel, WHEEL_FINISHES, WHEEL_DEFAULT, cockpitWheelRoll, WHEEL_ROLL_LAMBDA,
     suitColour, getForearm, forearmEnds, forearmMatrix, drawForearms, ARM_R, ARM_TAPER,
     getCockpitDash, getCockpitCabin, drawClassicTelemetry, getCockpitGlass, getLedStrip,
-    LED_ROWS, COCKPIT_WHEELS };
+    LED_ROWS, COCKPIT_WHEELS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits };
 })();
 Object.freeze(CockpitRig);

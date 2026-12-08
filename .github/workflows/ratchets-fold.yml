@@ -69,15 +69,8 @@ jobs:
       deployment: false
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: claude/f1-game-project-26h3ng
-          persist-credentials: false   # npm ci runs below: the token goes to the one push in Fold, not .git/config
-
-      # Node 22 + npm ci: ratchets.mjs imports tools/check/check-gctx.mjs, which
-      # needs espree (run 39259294196 failed "Cannot find package 'espree'").
-      - uses: ./.github/actions/setup-apex
-
+      # SKIP CHECK FIRST (#9370, #9345 row 13): it needs only gh, so a run with a fold PR already open
+      # ends here instead of after a checkout and an npm ci it never uses.
       - name: Skip while a fold PR is open
         id: open
         env:
@@ -86,6 +79,17 @@ jobs:
           n="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("bot/ratchets-fold"))] | length')"
           echo "open fold PRs: $n"
           echo "n=$n" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.open.outputs.n == '0'
+        with:
+          ref: claude/f1-game-project-26h3ng
+          persist-credentials: false   # npm ci runs below: the token goes to the one push in Fold, not .git/config
+
+      # Node 22 + npm ci: ratchets.mjs imports tools/check/check-gctx.mjs, which
+      # needs espree (run 39259294196 failed "Cannot find package 'espree'").
+      - uses: ./.github/actions/setup-apex
+        if: steps.open.outputs.n == '0'
 
       - name: Fold
         id: fold

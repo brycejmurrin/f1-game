@@ -34,9 +34,10 @@ import { gitTry } from "../lib/git-run.mjs";
 import { branchPrPath } from "./lib/gh-rows.mjs";
 import { verificationIdentity, readVerification } from "./verification-receipt.mjs";
 import { liveSpecRun } from "./test-bg.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-export const DEPLOY = "claude/f1-game-project-26h3ng";
+export const DEPLOY = DEPLOY_BRANCH;
 
 // Porcelain's first space is the index status column, not padding: trim the end only.
 const git = (...args) => gitTry(args, { cwd: ROOT, trim: "end" });   // "" on failure (tools/lib/git-run.mjs)

@@ -457,6 +457,7 @@ function pressHubBack(standalone, startHidden) {
     qualiClear: () => calls.push("qualiClear"), refreshCareerButton: () => calls.push("refresh"),
     openCareer() {}, openGarage() {} };
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning-ui.js"), "utf8"), ctx, { filename: absSrc("js/career/career-planning-ui.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-guide.js"), "utf8"), ctx, { filename: absSrc("js/career/career-guide.js") });   // CareerGuide (#9277 m1)
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-ui.js"), "utf8"), ctx, { filename: absSrc("js/career/career-ui.js") });
   const screen = vm.runInContext("CareerScreen", ctx).create(G);
   screen.openHub();
@@ -902,6 +903,7 @@ test("real CareerScreen creates and opens hub and slots with planning helper pre
   Career.load(); Career.engage(true);
   const G = { $: dom.byId, els: { overlay: dom.byId("overlay") }, cssCol: () => "#fff", soundOn: false };
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning-ui.js"), "utf8"), ctx, { filename: absSrc("js/career/career-planning-ui.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-guide.js"), "utf8"), ctx, { filename: absSrc("js/career/career-guide.js") });   // CareerGuide (#9277 m1)
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-ui.js"), "utf8"), ctx, { filename: absSrc("js/career/career-ui.js") });
   const screen = vm.runInContext("CareerScreen", ctx).create(G);
   assert.doesNotThrow(() => screen.openHub());

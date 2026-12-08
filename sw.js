@@ -76,6 +76,7 @@ const STAMPED_LAZY = [
   "js/camera/extra-rigs.js",
   "js/camera/feel-fx.js",
   "js/camera/flyby-editor.js",
+  "js/camera/flyby-marks.js",
   "js/camera/flyby-seq.js",
   "js/camera/flyby-shots-data.js",
   "js/camera/trackside.js",
@@ -85,6 +86,7 @@ const STAMPED_LAZY = [
   "js/career/ai-dev.js",
   "js/career/career-backup-merge.js",
   "js/career/career-backup.js",
+  "js/career/career-guide.js",
   "js/career/career-objectives.js",
   "js/career/career-planning-ui.js",
   "js/career/career-setup-ui.js",
@@ -184,7 +186,7 @@ const isStampedLazy = (u) => STAMPED_LAZY.some((p) => (p.endsWith("/") ? u.start
 // optional Set for gen-shell lockstep with DEFERRED/LAZY_*, but are skipped at
 // install — explicit opt-in; fetch handler runtime-caches on use.
 // @gen-shell:sw-required-lazy
-const REQUIRED_LAZY = ["js/career/career-backup-merge.js","js/career/career-backup.js","js/career/career-planning-ui.js","js/career/career-setup-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js","js/career/career-objectives.js"];
+const REQUIRED_LAZY = ["js/career/career-backup-merge.js","js/career/career-backup.js","js/career/career-guide.js","js/career/career-planning-ui.js","js/career/career-setup-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js","js/career/career-objectives.js"];
 const ASSET_HASH = {
   "assets/sfx/f1_engine.mp3": "8ac47d82f673",
   "assets/stills/abudhabi-1600.webp": "c016ac9fe64b",
@@ -890,6 +892,7 @@ async function precacheAssetLists() {
     "js/track/scenery/cell-grid.js",
     "js/track/scenery/build-props.js",
     "js/camera/flyby-shots-data.js",
+    "js/camera/flyby-marks.js",
     "js/camera/flyby-seq.js",
     // LAZY_GARAGE_EXTERIOR — optional selected-circuit pit slice
     "js/garage/exterior-geometry.js",
@@ -905,6 +908,7 @@ async function precacheAssetLists() {
     "js/audio/cues.js",
     "js/audio/venue.js",
     "js/audio/engine.js",
+    "js/audio/music-db.js",
     "js/audio/music-lib.js",
     "js/audio/spotify-auth.js",
     "js/audio/spotify.js",
@@ -913,11 +917,13 @@ async function precacheAssetLists() {
     "js/audio/car-sfx.js",
     "js/audio/voice-pack.js",
     "js/audio/battle-earcon.js",
+    "js/audio/radio-squelch.js",
     "js/audio/radio-voice.js",
     "js/data/circuit-lore.js",
     "js/audio/announcer-recorded.js",
     "js/audio/announcer-script.js",
     "js/audio/announcer.js",
+    "js/audio/panel-tone.js",
     "js/audio/panel.js",
     "js/audio/driving-cues.js",
     // LAZY_WORKER — worker entry scripts (new Worker, never a page tag)
@@ -1112,6 +1118,7 @@ async function precacheAssetLists() {
     // LAZY_CAREER_UI — CAREER screen behind the title CAREER door
     "js/career/career-backup-merge.js",
     "js/career/career-backup.js",
+    "js/career/career-guide.js",
     "js/career/career-planning-ui.js",
     "js/career/career-setup-ui.js",
     "js/career/career-ui.js",

@@ -1,0 +1,131 @@
+/* build-client-post.test.mjs — build() and previewMap() hand the worker one message each
+ * through the same post path (#9287 m1, #6640 C21): a pending entry, one answer timer, a
+ * postMessage whose failure drops the worker. The two differ only in their cap and in what
+ * a silent answer costs: a build drops the wedged worker after ANSWER_MS, a preview gives up
+ * after min(ANSWER_MS, 8000) and keeps it (D8, the no-drop case).
+ * Pinned before the carve, unchanged after it. Readiness and cap lengths:
+ * build-client-drop.test.mjs. Run: node --test tests/unit/build-client-post.test.mjs
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import { readFileSync } from "node:fs";
+import { absSrc } from "../helpers/abs-src.mjs";
+
+const src = readFileSync(new URL("../../js/track/build-client.js", import.meta.url), "utf8");
+
+function page({ throwOn = null } = {}) {
+  const workers = [], timers = [], warns = [];
+  const store = new Map([["apex26.buildWorker", "1"]]);
+  class FakeWorker {
+    constructor() { this.posts = []; this.terminated = false; workers.push(this); }
+    postMessage(m) {
+      if (m.type === throwOn) throw new Error("DataCloneError");
+      this.posts.push(m);
+    }
+    terminate() { this.terminated = true; }
+  }
+  const def = { id: "monza", path: { pts: [[0, 0], [1, 0], [1, 1]] } };
+  const ctx = vm.createContext({
+    console, URL, Promise,
+    Worker: FakeWorker,
+    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) },
+    location: { href: "https://example.test/index.html" },
+    document: { readyState: "complete", getElementById: () => null, querySelectorAll: () => [] },
+    ApexRoster: { TRACK_VM: ["fixture-track-a.js"], TRACK_WORKER_EXTRA: [] },
+    Log: { warn: (_ns, m) => warns.push(m), info() {} },
+    Tracks: { LIST: [{ id: "spa" }, def], adoptPreviewCenterline: () => true },
+    setTimeout: (fn, ms) => { timers.push({ fn, ms, live: true }); return timers.length; },
+    clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].live = false; },
+  });
+  ctx.window = ctx;
+  vm.runInContext(src, ctx, { filename: absSrc("js/track/build-client.js") });
+  const liveTimers = () => timers.filter((t) => t.live).map((t) => t.ms);
+  const fire = () => { for (const t of timers) if (t.live) { t.live = false; t.fn(); } };
+  return { client: ctx.TrackBuildClient, workers, warns, liveTimers, fire, def };
+}
+const opts = { night: false, gridSlots: 20 }, gfx = {};
+const settle = () => new Promise((r) => setImmediate(r));
+async function up(p) {
+  await settle();
+  p.workers[0].onmessage({ data: { type: "ready" } });
+  await settle();
+}
+
+test("post: a build answer timeout settles null, drops the worker and names the circuit", async () => {
+  const p = page();
+  const built = p.client.build(1, { id: "monza" }, opts, gfx, null);
+  await up(p);
+  assert.deepEqual(p.liveTimers(), [30000]);
+  p.fire();
+  assert.equal(await built, null);
+  assert.equal(p.workers[0].terminated, true);
+  assert.deepEqual(p.warns, ["build worker off: no answer for monza in 30 s"]);
+  assert.equal(p.client.busy(), false);
+});
+
+test("post: a preview answer timeout settles false and keeps the worker (the no-drop case)", async () => {
+  const p = page();
+  const prev = p.client.previewMap(p.def);
+  await up(p);
+  assert.deepEqual(p.liveTimers(), [8000]);
+  p.fire();
+  assert.equal(await prev, false);
+  assert.equal(p.workers[0].terminated, false);
+  assert.deepEqual(p.warns, []);
+  // The kept worker still serves the next build through the same path.
+  const built = p.client.build(1, { id: "monza" }, opts, gfx, null);
+  await settle();
+  const m = p.workers[0].posts.at(-1);
+  assert.equal(m.type, "build");
+  p.workers[0].onmessage({ data: { type: "built", seq: m.seq, id: "monza", models: [] } });
+  assert.equal((await built).type, "built");
+});
+
+test("post: a build whose postMessage throws settles null at once, clears its timer and drops the worker", async () => {
+  const p = page({ throwOn: "build" });
+  const built = p.client.build(1, { id: "monza" }, opts, gfx, null);
+  await up(p);
+  assert.equal(await built, null);
+  assert.equal(p.workers[0].terminated, true);
+  assert.deepEqual(p.warns, ["build worker off: build send DataCloneError"]);
+  assert.deepEqual(p.liveTimers(), [], "no answer timer left armed");
+  assert.equal(p.client.busy(), false);
+});
+
+test("post: a preview whose postMessage throws settles false at once, clears its timer and drops the worker", async () => {
+  const p = page({ throwOn: "preview" });
+  const prev = p.client.previewMap(p.def);
+  await up(p);
+  assert.equal(await prev, false);
+  assert.equal(p.workers[0].terminated, true);
+  assert.deepEqual(p.warns, ["build worker off: preview send DataCloneError"]);
+  assert.deepEqual(p.liveTimers(), []);
+});
+
+test("post: a failed send settles the other callers before its own", async () => {
+  const p = page({ throwOn: "preview" });
+  const order = [];
+  const built = p.client.build(1, { id: "monza" }, opts, gfx, null).then((v) => order.push(["build", v]));
+  await up(p);
+  assert.equal(p.workers[0].posts.at(-1).type, "build", "the build is out");
+  const prev = p.client.previewMap(p.def).then((v) => order.push(["preview", v]));
+  await settle();
+  await Promise.all([built, prev]);
+  assert.deepEqual(order, [["build", null], ["preview", false]]);
+  assert.equal(p.workers[0].terminated, true);
+});
+
+test("post: build and preview draw seq from one counter and answer by seq", async () => {
+  const p = page();
+  const prev = p.client.previewMap(p.def);
+  const built = p.client.build(1, { id: "monza" }, opts, gfx, null);
+  await up(p);
+  const seqs = Object.fromEntries(p.workers[0].posts.filter((m) => m.seq != null).map((m) => [m.type, m.seq]));
+  assert.deepEqual(Object.values(seqs).sort(), [1, 2]);
+  p.workers[0].onmessage({ data: { type: "built", seq: seqs.build, id: "monza", models: [] } });
+  p.workers[0].onmessage({ data: { type: "preview", seq: seqs.preview, track: { n: 3 } } });
+  assert.equal((await built).type, "built");
+  assert.equal(await prev, true);
+  assert.deepEqual(p.liveTimers(), []);
+});

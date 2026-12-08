@@ -29,7 +29,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeFileSync, mkdirSync } from "node:fs";
-import { fullChromiumPath } from "../lib/chromium-path.mjs";
+import { fullChromiumPath, launchBrowser } from "../lib/chromium-path.mjs";
 
 const DIAG_STAGE_RECEIPT_SCHEMA = 1;
 
@@ -140,7 +140,7 @@ async function census(name, extraArgs) {
   const { server, port } = await serve();
   let browser = null;
   try {
-    browser = await chromium.launch({
+    browser = await launchBrowser(chromium, {
       // channel:"chromium" is FULL Chromium. Playwright's default is the
       // headless shell, which ships without navigator.gpu — census it and every
       // image on earth answers "no-webgpu", which is a fact about the binary,
