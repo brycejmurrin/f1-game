@@ -98,9 +98,9 @@ const CustomLiveries = (function () {
       const listKey = "livery.custom." + teamId, fitKey = "livery." + teamId;
       const existing = getCustomLiveries(teamId);
       const replacing = existing.some(row => row.id === oldId);
-      const withoutCandidate = existing.filter(row => row.id !== liv.id);
-      const staged = withoutCandidate.concat([liv]);
-      const final = replacing ? withoutCandidate.map(row => row.id === oldId ? liv : row) : staged;
+      const others = existing.filter(row => row.id !== liv.id);
+      const staged = others.concat([liv]);
+      const final = replacing ? existing.map(r => r.id === oldId ? liv : r).filter(r => r === liv || r.id !== liv.id) : staged;
       const owner = identityOwner(teamId);
       if (owner) return { ok: owner.setIdentityValues({ [listKey]: final, [fitKey]: liv.id }) };
       // The two GP keys commit separately. Both ids resolve until the new fit
