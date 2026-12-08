@@ -77,19 +77,36 @@ test("first tap loads the HUD editor and its finish-card preview, creates the ed
   assert.equal(h.loads.length, 1, "and never fetch again");
 });
 
-test("a failed load logs, opens nothing and the next tap retries", async () => {
+test("a failed load logs, says so on the door and the next tap retries (#9270: never a silent dead button)", async () => {
   let fail = true;
+  const said = [];
   const h = harness(() => { if (fail) return Promise.reject(new Error("offline")); h.define(); return Promise.resolve(true); });
+  h.G.announce = (msg) => said.push(msg);
+  const tip = h.host.children.find((c) => c.id === "pm-hud-arrange-help"), help = tip.textContent;
   h.btn.onclick();
   await h.settle();
   assert.equal(h.made.length, 0);
   assert.equal(h.warns.length, 1);
   assert.equal(h.btn.getAttribute("aria-busy"), null);
+  assert.deepEqual(said, ["Could not open ARRANGE HUD. Tap again to retry."]);
+  assert.equal(tip.textContent, said[0], "the help line under the door carries the failure while SETTINGS covers the race");
   fail = false;
   h.btn.onclick();
   await h.settle();
   assert.equal(h.loads.length, 2);
   assert.equal(h.made.length, 1);
+  assert.equal(tip.textContent, help, "a good open puts the help back");
+});
+
+test("a lazy load refused for a newer live build tells the player to reload, not to tap again (#9270)", async () => {
+  const said = [];
+  const h = harness((ctx) => { ctx.UpdateCheck = { blocksLazyLoad: (o) => (assert.equal(o?.quiet, true), true) }; return Promise.resolve(false); });
+  h.G.announce = (msg) => said.push(msg);
+  h.btn.onclick();
+  await h.settle();
+  assert.equal(h.made.length, 0);
+  assert.deepEqual(said, ["A new version is ready. Reload the game to open ARRANGE HUD."]);
+  assert.equal(h.host.children.find((c) => c.id === "pm-hud-arrange-help").textContent, said[0]);
 });
 
 

@@ -793,10 +793,21 @@ const DockLayout = (function () {
       });
       for (const origin of dialogs) observer.observe(origin, { attributes: true, attributeFilter: ["hidden"] });
     }
+    // A failed open says why (#9270): the HUD door used to clear aria-busy and stay silent, so a refused lazy
+    // load (a newer build went live under an open app: UpdateCheck refuses until a reload) read as a dead button.
+    const HELP = tip.textContent;
+    function failed(mode) {
+      const what = mode === "hud" ? "ARRANGE HUD" : "touch controls";
+      const msg = typeof UpdateCheck !== "undefined" && UpdateCheck.blocksLazyLoad?.({ quiet: true })
+        ? "A new version is ready. Reload the game to open " + what + "." : "Could not open " + what + ". Tap again to retry.";
+      G.announce?.(msg, 3, "coach");
+      if (mode === "hud") tip.textContent = msg;
+    }
     function open(mode, door) {
       if (session || door.closest?.("[hidden], [inert]")) return;
       const origin = currentDialog();
       const start = () => {
+        tip.textContent = HELP;
         if (origin?.hidden || door.closest?.("[hidden], [inert]")) return;
         if (!touch) return editor.setEditing(!editor.isEditing(), undefined, true, { opener: door });
         session = { mode, origin, opener: door, visited: new Set([mode]) };
@@ -810,7 +821,7 @@ const DockLayout = (function () {
         if (pendingDoor !== request) return;
         cancelDoorOpen();
         if (next) start();
-        else if (mode === "buttons") G.announce?.("Could not open touch controls. Tap again to retry.", 3, "coach");
+        else failed(mode);
       });
     }
     btn.onclick = () => open("hud", btn);
