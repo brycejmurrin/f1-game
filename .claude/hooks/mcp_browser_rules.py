@@ -21,7 +21,7 @@ JS_DEBUGGER_TREE = {"debugger_node_test", "output_read", "debugger_targets", "de
                     "debugger_collect_status"}
 APEX_BROWSER = {"apex_eval", "apex_shot", "apex_shot_survey", "apex_agent", "apex_garage", "apex_hud_shot", "apex_hud_survey",
                 "apex_hud_mock", "apex_track", "apex_ui_fit", "apex_ui_shot", "apex_ui_inspect", "apex_profile",
-                "apex_debug_chrome", "apex_job_start", "apex_capture_set"}
+                "apex_debug_chrome", "apex_job_start", "apex_capture", "apex_capture_set"}
 
 
 _TREE_JOB_KINDS = re.compile(r"^export const TREE_JOB_KINDS = \[([^\]]*)\]", re.M)
