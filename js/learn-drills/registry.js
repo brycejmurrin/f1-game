@@ -102,6 +102,7 @@ const DrillRegistry = (function () {
     });
     let current = null;
     let lastResult = null;
+    let failure = "";   // why the last launch() returned false, for the title's announce (#9174)
 
     // Preserve the original teammate and player for the default two-car drills.
     function field(cars, player) {
@@ -115,11 +116,12 @@ const DrillRegistry = (function () {
     // belong to the drill and are restored when its race ends or cannot start.
     function launch(id, variant) {
       const d = defs.get(id);
-      if (!d || current || G.state !== "menu" || G.netPlay.active()) return false;
-      if (thumbHostBusy()) return false;
+      failure = !d ? "NO DRILL " + id : G.netPlay.active() ? "A MULTIPLAYER SESSION IS OPEN" : G.state !== "menu" ? "THE GAME IS NOT AT THE TITLE"
+        : current || thumbHostBusy() ? "ANOTHER DRILL IS STILL RUNNING" : "";
+      if (failure) return false;
       const s = d.setup;
       const track = Tracks.LIST.findIndex(def => def.id === s.track);
-      if (track < 0) return false;
+      if (track < 0) { failure = "NO TRACK " + s.track; return false; }
       const previous = {
         flow: G.flow, session: G.session, track: G.trackIdx, weather: G.raceWeather, changeable: G.raceChangeable, grid: G.raceGrid,
         duel: G.duel, dirtyAir: G.raceDirtyAir, wind: Wind.level(), goal: G.coach.practiceGoal(),
@@ -174,9 +176,18 @@ const DrillRegistry = (function () {
       G.duel = s.duel;
       setDirtyAir(variantOf(d, variant).dirtyAir || s.dirtyAir);
       Wind.setLevel(s.wind);
-      if (typeof d.stage === "function") undo = d.stage(G) || null;
-      if (typeof d.vary === "function") d.vary(G, current.variant);
-      port.startRace();
+      try {
+        if (typeof d.stage === "function") undo = d.stage(G) || null;
+        if (typeof d.vary === "function") d.vary(G, current.variant);
+        port.startRace();
+      } catch (e) {   // #9478: a throw here left `current` set, and the guard above refused every later drill
+        const a = current;
+        current = null;
+        failure = "ERROR: " + String(e && e.message || e).slice(0, 80);
+        Log.warn("ui", "drill " + id + " launch threw: " + (e && e.stack || e));
+        try { if (a) a.restore(); } catch (r) { Log.warn("ui", "drill " + id + " restore threw: " + (r && r.message || r)); }
+        return false;
+      }
       return true;
     }
 
@@ -285,6 +296,7 @@ const DrillRegistry = (function () {
       retry,
       rerun,
       lastResult: () => lastResult,
+      failure: () => failure,
       active: () => current,
       guide: () => (current ? current.guide : null),
       state: () => (current ? { id: current.id, variant: current.variant, staging: current.staging, attempt: current.attempt, live: !!current.run,

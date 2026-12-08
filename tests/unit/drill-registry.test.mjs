@@ -30,6 +30,7 @@ function load({ tracks = [{ id: "bahrain" }, { id: "monza" }] } = {}) {
     Wind: { level: () => wind, setLevel: (v) => { wind = v; log.push(["wind", v]); } },
     UiExperience: { leavePracticePick: () => log.push(["leavePracticePick"]) },
     MenuQuitTail: { keepFlow: (f, s) => log.push(["keepFlow", f, s]) },
+    Log: { warn: (...a) => log.push(["warn", a.join(" ").split("\n")[0]]), info() {} },
     Float32Array,
   };
   vm.createContext(ctx);
@@ -114,6 +115,48 @@ test("launch(aero) writes the drill's session in order, then end(quit) restores 
   assert.equal(drills.active(), null);
   assert.equal(drills.guide(), null);
   assert.equal(drills.end("quit"), false, "a second end is a no-op");
+});
+
+test("#9478: a throw in stage(), vary() or startRace() rolls the launch back and names the cause; the next launch works", () => {
+  const setup = { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" };
+  for (const where of ["stage", "vary", "startRace"]) {
+    const { ctx, log } = load();
+    ctx.LearnDoor.defineDrills();
+    const boom = () => { throw new Error(where + " broke"); };
+    let undone = 0;
+    ctx.DrillRegistry.define({ id: "bad", lesson: "x", begin() { return true; }, setup,
+      stage: where === "stage" ? boom : () => () => { undone++; }, vary: where === "vary" ? boom : undefined });
+    const startRace = () => { log.push(["startRace"]); if (where === "startRace") boom(); };
+    const G = makeG(log, { startRace });
+    const drills = host(ctx, G, log);
+    assert.equal(drills.launch("bad"), false, where);
+    assert.equal(drills.active(), null, where + ": current cleared");
+    assert.equal(drills.failure(), "ERROR: " + where + " broke", where);
+    assert.ok(log.some(([k, m]) => k === "warn" && /launch threw/.test(m)), where + ": logged");
+    assert.deepEqual([G.flow, G.session, G.trackIdx, G.raceWeather, G.raceChangeable, G.raceGrid, G.duel, G.raceDirtyAir],
+      ["career", "quali", 0, "wet", true, "real", true, "modern"], where + ": the player's settings are back");
+    assert.equal(ctx.Wind.level(), "calm", where);
+    assert.equal(undone, where === "stage" ? 0 : 1, where + ": stage()'s own undo ran");
+    assert.ok(!log.some(([k]) => k === "reopen"), where + ": no lesson reopen from the host");
+    G.startRace = () => log.push(["startRace"]);
+    assert.equal(drills.launch("aero"), true, where + ": a good drill still launches");
+    assert.equal(drills.failure(), "");
+  }
+});
+
+test("failure() names each refusal for the title's announce", () => {
+  const { ctx, log } = load({ tracks: [{ id: "bahrain" }] });
+  ctx.LearnDoor.defineDrills();
+  const drills = host(ctx, makeG(log));
+  assert.equal(drills.launch("missing"), false);
+  assert.equal(drills.failure(), "NO DRILL missing");
+  assert.equal(drills.launch("aero"), false);
+  assert.equal(drills.failure(), "NO TRACK monza");
+  for (const [over, want] of [[{ state: "race" }, "THE GAME IS NOT AT THE TITLE"], [{ netPlay: { active: () => true } }, "A MULTIPLAYER SESSION IS OPEN"]]) {
+    const h = host(ctx, makeG(log, over));
+    assert.equal(h.launch("aero"), false);
+    assert.equal(h.failure(), want);
+  }
 });
 
 test("the host refuses: not on the menu, netplay, a drill already active, no Monza, an unknown id", () => {
