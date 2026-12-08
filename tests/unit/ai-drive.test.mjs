@@ -19,7 +19,7 @@ function load() {
   ctx.window = ctx;   // consts.js publishes window.PhysicsConsts; TyreModel reads it at eval
   // AiStrategy reads its tyre numbers from TyreModel at eval (#7896; manifest HARD_EDGES).
   // AiDrive.traits reads DriverRatings.toTraits at call time (#7506 phase 12; Hash32 at its eval).
-  for (const f of ["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js"]) {
+  for (const f of ["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/consts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-start.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-start.js") });

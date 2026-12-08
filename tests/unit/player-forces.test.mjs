@@ -40,7 +40,7 @@ function load(legacyRearCue = false) {
   for (const f of [
     "js/core/mat4.js",
     "js/physics/consts.js",
-    "js/physics/tyre-model.js",
+    "js/physics/tyre-parts.js", "js/physics/tyre-model.js",
     "js/physics/vehicle.js",
     "js/physics/player-forces.js",
   ]) {

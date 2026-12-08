@@ -18,7 +18,7 @@ function load() {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, isFinite, Float64Array });
   seedLog(ctx);
   ctx.window = ctx;   // consts.js publishes window.PhysicsConsts; TyreModel reads it at eval (#7896)
-  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js"]) {
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
     // The golden was recorded at DOWNFORCE 0.65 (tree 0d28a237) and this file pins the LOOP, not the
     // tuning: AiDrive binds AI_DF from PhysicsConsts at eval, so hold the recorded value (#7922 raised it).

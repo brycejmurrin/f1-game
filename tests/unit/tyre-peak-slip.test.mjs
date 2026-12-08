@@ -20,7 +20,7 @@ function load() {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
   seedLog(ctx);
   ctx.window = ctx;
-  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js"]) {
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   return { TM: vm.runInContext("TyreModel", ctx), PC: vm.runInContext("PhysicsConsts", ctx) };

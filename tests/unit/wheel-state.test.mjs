@@ -26,7 +26,7 @@ function load() {
   for (const f of [
     "js/core/mat4.js",
     "js/physics/consts.js",
-    "js/physics/tyre-model.js",
+    "js/physics/tyre-parts.js", "js/physics/tyre-model.js",
     "js/physics/wheel-state.js",
   ]) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
@@ -289,7 +289,7 @@ test("settings row (#3983): mode off|on|medium|full round-trips and persists, de
     localStorage: { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem() {} },
   });
   ctx.window = ctx; seedLog(ctx);
-  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/physics/wheel-state.js"]) {
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/physics/wheel-state.js"]) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   const W = vm.runInContext("WheelState", ctx);
@@ -311,7 +311,7 @@ test("persisted flags round-trip through a save: wheelState, wheelAssist, brakeT
   const boot = (storage) => {
     const ctx = vm.createContext({ Math, JSON, Object, Array, Number, isNaN, isFinite, console, localStorage: storage });
     ctx.window = ctx; seedLog(ctx);
-    for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/physics/wheel-state.js"]) {
+    for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/physics/wheel-state.js"]) {
       vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
     }
     return vm.runInContext("WheelState", ctx);
@@ -386,7 +386,7 @@ test("axleStep allocates no closures and its latScale matches the closure form b
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} } });
   ctx.window = ctx;
   seedLog(ctx);
-  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js"]) {
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js"]) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   vm.runInContext(legacy, ctx, { filename: absSrc("js/physics/wheel-state.js") });

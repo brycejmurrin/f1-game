@@ -16,7 +16,7 @@ function session() {
   seedLog(ctx);
   ctx.window = ctx;
   for (const path of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js",
-    "js/car/parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js",
+    "js/car/parts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js",
     "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/ai-pitwall.js", "js/race/sporting-regs.js", "js/race/pit-geom.js", "js/race/session-kind.js", "js/race/pit-strategy.js", "js/race/pit-lane.js"]) {
     vm.runInContext(readFileSync(new URL("../../" + path, import.meta.url), "utf8"), ctx,
       { filename: absSrc(path) });

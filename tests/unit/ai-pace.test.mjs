@@ -15,7 +15,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const FILES = ["js/physics/consts.js", "js/core/mat4.js", "js/data/teams.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js",
+const FILES = ["js/physics/consts.js", "js/core/mat4.js", "js/data/teams.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js",
   "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/ai-band.js", "js/physics/ai-pace.js"];
 
 function load() {

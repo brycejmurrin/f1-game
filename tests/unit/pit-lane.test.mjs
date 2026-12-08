@@ -1322,7 +1322,7 @@ test("windowOf names a rival's window for the gap chips: P<lap> within three lap
 function realTyreContext() {
   const c = vm.createContext({});
   c.window = c;
-  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js"]) {
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), c, { filename: absSrc(f) });
   }
   return c;

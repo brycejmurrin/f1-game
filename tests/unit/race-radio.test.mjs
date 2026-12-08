@@ -1439,7 +1439,7 @@ function loadEngineer() {
   seedLog(ectx);
   ectx.window = ectx;
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js",
-    "js/car/parts.js", "js/physics/tyre-model.js", "js/race/race-control.js", "js/race/engineer.js"]) {
+    "js/car/parts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js", "js/race/race-control.js", "js/race/engineer.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ectx, { filename: absSrc(f) });
   }
   return vm.runInContext("RaceEngineer", ectx);
@@ -1451,7 +1451,7 @@ test("engineer lines and a BOX call survive a saturated announce queue; announce
   const tctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
   seedLog(tctx);
   tctx.window = tctx;
-  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/car/parts.js", "js/physics/tyre-model.js"]) {
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/car/parts.js", "js/physics/tyre-parts.js", "js/physics/tyre-model.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), tctx, { filename: absSrc(f) });
   }
   const TyreModel = vm.runInContext("TyreModel", tctx);
