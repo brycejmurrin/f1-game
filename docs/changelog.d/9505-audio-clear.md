@@ -1,0 +1,1 @@
+Fixed: the Spotify panel now reads "Nothing playing" (no old title, art or progress bar) when playback stops, and the pre-race announcer's loading-screen caption disappears when another voice cancels the line (#9459, #9460, #9505).

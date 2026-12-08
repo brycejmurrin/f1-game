@@ -123,13 +123,14 @@ var Announcer = (function () {
       try { return Math.max(0, Math.min(1, +G.store.get("volRadio", 0.8))); } catch (_) { return 0.8; }
     }
 
+    function captionDone() { if (typeof Captions !== "undefined" && Captions.announcerDone) Captions.announcerDone(); }
     function stop() {
       if (recorded) recorded.stop();
       wrapGen++;               // a wrap-up still waiting for the radio is retired too
       generation++;            // before cancel(): a queued onend must already see itself as stale
       const owned = !!speaking; speaking = null;
       if (owned) try { synth.cancel(); } catch (e) { /* already ended */ }
-      if (typeof Captions !== "undefined" && Captions.announcerDone) Captions.announcerDone();
+      captionDone();
     }
     // Pause paths cut the read the same way RadioVoice.halt does for the radio
     // (#988 / #1029 / #1064). speechSynthesis / recorded pack clips sit outside
@@ -383,7 +384,11 @@ var Announcer = (function () {
           if (gen !== generation || settled) return;
           settled = true;
           const why = e && e.error;
-          if (why === "interrupted" || why === "canceled") { speaking = null; generation++; return; }
+          if (why === "interrupted" || why === "canceled") {
+            speaking = null; generation++;
+            captionDone();   // as stop() does
+            return;
+          }
           next();
         };
         speaking = u;
