@@ -17,9 +17,7 @@ const HudFit = (function () {
     const _boostOnRightHalf = deps._boostOnRightHalf, _hudRectsHit = deps._hudRectsHit, radioPaintedKey = deps.radioPaintedKey;
     const phonePaintedClash = deps.phonePaintedClash, gapPaintedDrop = deps.gapPaintedDrop, gapMirrorDrop = deps.gapMirrorDrop;
     const nudgeAero = deps.nudgeAero;
-    // The lab rect cache and the limits-left restack belong to this pass.
-    let _fitRectReuse = false;
-    try { _fitRectReuse = !!new URLSearchParams(location.search).get("lab")?.split(",").includes("hudRectReuse"); } catch (_) { /* no URL in the VM */ }
+    // The limits-left restack belongs to this pass.
     let _tyreRestack = null;   // the paint pass's stored limits-left TYRES restack { key, leftBot, metricsB } (#2797)
     function fitPass(canon, scale, btnScale, placedSectors) {
   const root = document.documentElement;
@@ -45,14 +43,15 @@ const HudFit = (function () {
   let zDockPub = Math.min(+root.style.getPropertyValue("--hud-z-dock") || Infinity, Math.max(btnFloor, btnScale));
   let zDockPubS = Math.min(+root.style.getPropertyValue("--hud-z-dock-l") || zDockPub, Math.max(btnFloor, btnScale));   // #dock-left (steer) paints at its own cap
   const zoomDiv = (el, pub) => (el && (el.currentCSSZoom > 0 || _noCssZoom) ? (pub || 1) : 1);
-  // Width, inset and height use one rect per element before the first paint write.
+  // Width, inset and height use one rect per element before the first paint write (no style write sits
+  // between these reads), so each box forces layout once per zoom, not once per question (#8348, #7923 m14).
   // Each zoom gets its own snapshot. The painted clearance reads after writes stay live.
-  const fitRects = _fitRectReuse ? new Map() : null;
-  const fitRect = fitRects ? (el) => {
+  const fitRects = new Map();
+  const fitRect = (el) => {
     let rect = fitRects.get(el);
     if (!rect) { rect = layoutRect(el); fitRects.set(el, rect); }
     return rect;
-  } : layoutRect;
+  };
   const wide = (el, pub) => {
     if (!el || capManual(el)) return 0;
     const r = fitRect(el);
@@ -281,9 +280,9 @@ const HudFit = (function () {
     // THE SECTOR BOX'S HEIGHT, for the chip hanging off its bottom: a hand-computed `4.8em` held only while the
     // box EXISTS, so MINIMAL and a broadcast camera left LIMITS floating mid-screen. Measured, it is 0 when gone.
     const topHeight = topHPub.toFixed(1) + "px";
-    if (!_fitRectReuse) hStyle(root, "--hud-top-h", topHeight);
+    // Read the plate's height before the write: --hud-top-h moves boxes' tops, never this height.
     const secH = tall(els.hudSectors, zTopPub);
-    if (_fitRectReuse) hStyle(root, "--hud-top-h", topHeight);
+    hStyle(root, "--hud-top-h", topHeight);
     hStyle(root, "--hud-sec-h", secH.toFixed(1) + "px");
     const chromeZ = zoomDiv(fitLets._hudTop || els.minimap, zTopPub) || scale || 1;
     // …BUT ONLY WHEN THE CHIP REACHES THE DOCK: standing off unconditionally dragged it halfway across a tall
@@ -589,7 +588,9 @@ const HudFit = (function () {
   // The paint pass measured it under the zoom the cap pass published, so it is
   // the painted tower's length — never re-divide by a lagging currentCSSZoom
   // (ui-redesign: mmCss 142 = 110×staleZoom/zTop).
-  if (!_fitRectReuse || !(fitLets._dockR || els.hudSectors)) {
+  // Flush here only when no dock or plate exists: otherwise the flush of those two below, after the caps land,
+  // lays the page out once instead of twice (#8348).
+  if (!(fitLets._dockR || els.hudSectors)) {
     if (fitLets._hudTop) void fitLets._hudTop.offsetHeight;
     if (els.minimap) void els.minimap.offsetHeight;
   }

@@ -1,7 +1,7 @@
-// github-api — the shared GET-only GitHub REST helper (extracted from the retired ready-full-cap, #3013).
+// github-api — the shared GitHub REST helper (extracted from the retired ready-full-cap, #3013).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { api, RETRY_DELAYS_MS } from "../../tools/ci/github-api.mjs";
+import { api, RETRY_DELAYS_MS, shrinkGuard, shrinkRefusal, SHRINK_MIN } from "../../tools/ci/github-api.mjs";
 
 test("api() reads past spawnSync's 1 MB default (ENOBUFS on 100 open PRs, 2026-10-14)", () => {
   let opts;
@@ -109,4 +109,71 @@ test("request(): a 429's Retry-After is honoured up to MAX_RETRY_AFTER_S, and a 
   let calls = 0;
   const long = request("x", { token: "t", sleepSync: () => { throw new Error("must not sleep"); }, run: () => (calls++, { status: 0, stdout: `{}\n429 "e" ${MAX_RETRY_AFTER_S + 50}` }) });
   assert.equal(long.status, 429); assert.equal(long.retryAfter, MAX_RETRY_AFTER_S + 50); assert.equal(calls, 1);
+});
+
+// --- shrink guard (#9209, #9173 F1): api() refuses a PATCH that cuts an issue/PR body under half, unless allowShrink: true.
+const CUR = "## Goal\n" + "x".repeat(200);
+/** A fake curl: a GET returns `{ body: cur }`, a PATCH echoes ok; `calls` records each method. */
+function fake(cur = CUR, getStatus = 200) {
+  const calls = [];
+  const run = (_c, args) => {
+    const i = args.indexOf("-X");
+    const method = i >= 0 ? args[i + 1] : "GET";
+    calls.push(method);
+    return method === "GET"
+      ? { status: 0, stdout: `${JSON.stringify({ body: cur })}\n${getStatus}` }
+      : { status: 0, stdout: '{"ok":true}\n200' };
+  };
+  return { run, calls };
+}
+const base = { token: "t", retries: [] };
+
+test("shrinkRefusal: under SHRINK_MIN refuses, at or over it passes, an empty current body never refuses", () => {
+  assert.equal(SHRINK_MIN, 0.5);
+  assert.match(shrinkRefusal("a".repeat(100), "a".repeat(49)), /49 chars, under 50% of the current 100.*--allow-shrink/);
+  assert.equal(shrinkRefusal("a".repeat(100), "a".repeat(50)), null);
+  assert.equal(shrinkRefusal("", "a"), null);
+  assert.match(shrinkRefusal("a".repeat(10), "", SHRINK_MIN, "allowShrink: true"), /pass allowShrink: true/);
+});
+
+test("api() refuses a PATCH that leaves under half of a PR or issue body, and writes nothing", () => {
+  for (const path of ["pulls/7", "issues/7", `https://api.github.com/repos/brycejmurrin/f1-game/issues/7`]) {
+    const { run, calls } = fake();
+    const r = api(path, { ...base, run, method: "PATCH", body: { body: "one line" } });
+    assert.equal(r.shrinkRefused, true, path);
+    assert.match(r.error, /refused: the new body is 8 chars.*allowShrink: true/);
+    assert.deepEqual(calls, ["GET"], `${path}: only the read went out`);
+  }
+});
+
+test("api() allowShrink: true opts out: no read, the PATCH goes out", () => {
+  const { run, calls } = fake();
+  const r = api("pulls/7", { ...base, run, method: "PATCH", body: { body: "one line" }, allowShrink: true });
+  assert.deepEqual(r, { json: { ok: true } });
+  assert.deepEqual(calls, ["PATCH"]);
+});
+
+test("api() passes a body PATCH that keeps at least half, after reading the current body", () => {
+  const { run, calls } = fake();
+  const r = api("issues/7", { ...base, run, method: "PATCH", body: { body: CUR.slice(0, 150) } });
+  assert.deepEqual(r, { json: { ok: true } });
+  assert.deepEqual(calls, ["GET", "PATCH"]);
+});
+
+test("api() refuses when the current body cannot be read (the cut cannot be measured)", () => {
+  const { run, calls } = fake(CUR, 404);
+  const r = api("pulls/7", { ...base, run, method: "PATCH", body: { body: "x" } });
+  assert.equal(r.shrinkRefused, true);
+  assert.match(r.error, /reading the current body of pulls\/7 failed \(HTTP 404\)/);
+  assert.deepEqual(calls, ["GET"]);
+});
+
+test("shrinkGuard leaves other writes alone: comments, a state-only PATCH, POSTs, GETs", () => {
+  const { run, calls } = fake();
+  const o = { ...base, run };
+  assert.equal(shrinkGuard("issues/comments/9", { ...o, method: "PATCH", body: { body: "x" } }), null);
+  assert.equal(shrinkGuard("pulls/7", { ...o, method: "PATCH", body: { state: "closed" } }), null);
+  assert.equal(shrinkGuard("issues/7/comments", { ...o, method: "POST", body: { body: "x" } }), null);
+  assert.equal(shrinkGuard("pulls/7", o), null);
+  assert.deepEqual(calls, [], "none of them read anything");
 });

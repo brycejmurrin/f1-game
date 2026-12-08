@@ -137,7 +137,7 @@ const PhonePadPage = (function () {
       return { state: healthState, ageMs: ackAt < 0 ? null : Math.max(0, age), touchSupported: peerSteer };
     }
     const vibrate = opts.vibrate || ((ms) => { InputHaptics.buzz(ms); });
-    const wireSample = { seq: 0, roll: null, thr: 0, brk: 0, held: 0 };
+    const wireSample = { seq: 0, roll: null, thr: 0, brk: 0, held: 0, steer: undefined, calibratedPedals: undefined, driveEcho: undefined, camera: undefined };
 
     function send(force) {
       if (closed || transport.status !== "open") return false;
@@ -151,21 +151,18 @@ const PhonePadPage = (function () {
       wireSample.thr = src.thr();
       wireSample.brk = src.brk();
       wireSample.held = src.held();
+      // Optional fields are set to undefined, never deleted: a delete at 66-100 Hz drops
+      // the reused object into dictionary mode, and encodeSample reads undefined as absent
+      // (#9196 I5; pinned by phone-pad-codec.test.mjs).
       if (cam) {
         wireSample.camera = cam;
-        delete wireSample.roll;
-        delete wireSample.steer;
-        delete wireSample.calibratedPedals;
-        delete wireSample.driveEcho;
+        wireSample.roll = wireSample.steer = wireSample.calibratedPedals = wireSample.driveEcho = undefined;
       } else {
         wireSample.roll = src.roll();
-        if (peerCalibratedPedals) wireSample.calibratedPedals = true;
-        else delete wireSample.calibratedPedals;
-        if (peerSteer && src.steer && src.steer() != null) wireSample.steer = src.steer();
-        else delete wireSample.steer;
-        if (peerDriveFence) wireSample.driveEcho = lastHudSeq;
-        else delete wireSample.driveEcho;
-        delete wireSample.camera;
+        wireSample.calibratedPedals = peerCalibratedPedals ? true : undefined;
+        wireSample.steer = peerSteer && src.steer && src.steer() != null ? src.steer() : undefined;
+        wireSample.driveEcho = peerDriveFence ? lastHudSeq : undefined;
+        wireSample.camera = undefined;
       }
       const ok = transport.send(T.STATE, encodeSample(wireSample));
       if (ok) { sent++; sentTimes.set(seq - 1, t); while (sentTimes.size > 128) sentTimes.delete(sentTimes.keys().next().value); }
@@ -612,7 +609,11 @@ const PhonePadPage = (function () {
       for (const el of l.els) {
         const on = l.fingers.get(el).size > 0 || (!l.hold && l.latch.active());
         el.classList.toggle("on", on);
-        if (l.hold) el.removeAttribute?.("aria-pressed"); else el.setAttribute?.("aria-pressed", String(l.latch.active()));
+        // The dash repaints every latch at ~15 Hz: write aria-pressed only when it changes (#9196 I6).
+        const pressed = l.hold ? null : String(l.latch.active());
+        if (l.aria.has(el) && l.aria.get(el) === pressed) continue;
+        l.aria.set(el, pressed);
+        if (pressed === null) el.removeAttribute?.("aria-pressed"); else el.setAttribute?.("aria-pressed", pressed);
       }
     }
     function edge(el, k, repeat) {
@@ -729,7 +730,7 @@ const PhonePadPage = (function () {
       el.addEventListener("contextmenu", (e) => e.preventDefault());
     }
     for (const k of latchButtons) {
-      latches.set(k, { latch: pressLatch(k, key => !!session && session.event(key) !== false, opts.now), els: [], fingers: new Map(), hold: false });
+      latches.set(k, { latch: pressLatch(k, key => !!session && session.event(key) !== false, opts.now), els: [], fingers: new Map(), aria: new Map(), hold: false });
       PedalTravel.watchButtonProfile(k, p => { const l = latches.get(k); l.hold = p.latch === "hold"; if (l.els.length) paintLatch(k); });
     }
     // An action may have more than one button (OT on the grip AND on the face).

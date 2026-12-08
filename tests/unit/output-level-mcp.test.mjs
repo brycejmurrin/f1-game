@@ -220,6 +220,21 @@ test('output schema local references retain their original target after adding t
   assert.equal(schema.anyOf[0].$defs.Value.type, 'string');
 });
 
+test('the published output schema includes the replay receipt for a compact paged result', async t => {
+  const code = fixture
+    .replace("required:['value'],properties:{value:{type:'string'}}",
+      "required:['value'],properties:{value:{type:'string'},page:{type:'object',properties:{rows:{type:'integer'}}}}")
+    .replace("structuredContent:{value:'fixture',args:a,calls}",
+      "structuredContent:{value:'fixture',items:[1,2,3,4],page:{rows:4},nextCursor:'fixture-next'}");
+  const h = harness(t, code);
+  const schema = (await h.request('list', 'tools/list')).result.tools[0].outputSchema;
+  const validate = new Ajv().compile(schema);
+  const response = (await h.call('preview', 'echo', {})).result.structuredContent;
+  assert.ok(validate(response), JSON.stringify(validate.errors));
+  assert.deepEqual(response.page, { rows: 4, previewRows: 4, requiresReplay: true });
+  assert.equal(response.summary.structuredContent.nextCursor, undefined);
+});
+
 test('cancellation while discovering schemas never dispatches the cancelled action', async t => {
   const code = fixture.replace("if(m.method==='tools/list') return send(", "if(m.method==='tools/list') return setTimeout(()=>send(").replace("nextCursor:'second'}});", "nextCursor:'second'}}),80);");
   const h = harness(t, code);

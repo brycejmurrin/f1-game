@@ -202,3 +202,22 @@ test("clampN and num differ only when the fallback is not 0", () => {
     assert.equal(Page.clampN(v, lo, hi, 0), Codec.num(v, lo, hi), `default 0 matches num (${name})`);
   }
 });
+
+test("#9196 I5: an optional sample field set to undefined encodes exactly as one deleted", () => {
+  const { Codec } = loadPhone();
+  const base = { seq: 4, thr: 0.5, brk: 0.25, held: Codec.HELD.lookBack };
+  const rows = [
+    ["drive", { roll: 12.345 }, ["steer", "calibratedPedals", "driveEcho", "camera"]],
+    ["drive + steer", { roll: 3, steer: 0.4 }, ["calibratedPedals", "driveEcho", "camera"]],
+    ["drive + pedals + echo", { roll: -7, calibratedPedals: true, driveEcho: 9 }, ["steer", "camera"]],
+    ["camera", { camera: { moveX: 0.5, moveY: -0.25, lookX: 1, lookY: 0, lift: -1 } }, ["roll", "steer", "calibratedPedals", "driveEcho"]],
+  ];
+  for (const [name, fields, absent] of rows) {
+    const deleted = { ...base, ...fields };
+    const undef = { ...base, ...fields };
+    for (const k of absent) undef[k] = undefined;
+    const wire = Codec.encodeSample(deleted);
+    assert.equal(Codec.encodeSample(undef), wire, `${name}: same wire text`);
+    assert.deepEqual(Codec.decodeSample(Codec.encodeSample(undef)), Codec.decodeSample(wire), `${name}: same decoded sample`);
+  }
+});

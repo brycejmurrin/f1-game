@@ -4,6 +4,7 @@ import { realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
+import { scanText } from "./apex-harness-text.mjs";
 
 const SOURCE = "claude-agent-sdk";
 const PACKAGE = "@anthropic-ai/claude-agent-sdk";
@@ -69,13 +70,14 @@ function topLevelMessage(row, sessionId) {
     && row.parent_tool_use_id == null && row.parent_agent_id == null;
 }
 
-function visibleText(role, content, safeText) {
+function visibleText(role, content) {
   const isVisible = (value) => typeof value === "string"
     && !/^\s*<(?:system-reminder|local-command-|command-(?:name|message|args)\b)/i.test(value);
   const text = Array.isArray(content) ? content.filter((block) => block?.type === "text" && isVisible(block.text))
     .map((block) => block.text).join("\n") : isVisible(content) ? content : "";
-  const clean = safeText(text).trim();
-  return clean ? { role, text: clean } : null;
+  const row = scanText(text);
+  row.text = row.text.trim();
+  return row.text ? { role, ...row } : null;
 }
 
 function cursorStamp(scope, position, anchor) {
@@ -132,10 +134,10 @@ function evidenceIdentifier(value, pattern, safeText) {
   return typeof value === "string" && pattern.test(value) && safeText(value, 128) === value ? value : null;
 }
 
-function readTurnRow(row, sessionId, safeText) {
+function readTurnRow(row, sessionId) {
   if (!topLevelMessage(row, sessionId)) return null;
   const { content, stop_reason: stop } = row.message ?? {};
-  const visible = visibleText(row.type, content, safeText);
+  const visible = visibleText(row.type, content);
   const blocks = Array.isArray(content) ? content : [];
   const tools = row.type === "assistant" ? blocks.filter((block) => block?.type === "tool_use")
     : blocks.filter((block) => block?.type === "tool_result");
@@ -161,7 +163,7 @@ async function readTranscriptPage(read, scope, sessionId, safeText, limit, curso
 
   let turnId = null;
   for (const row of rows.slice(0, before)) {
-    const entry = readTurnRow(row, sessionId, safeText);
+    const entry = readTurnRow(row, sessionId);
     if (entry?.begins) turnId = entry.turnId;
     if (entry && entry.status !== "unknown") turnId = null;
   }
@@ -170,7 +172,7 @@ async function readTranscriptPage(read, scope, sessionId, safeText, limit, curso
   const ambiguousIds = new Set(), resultIds = new Set();
   let turn, scanned = 0, seenTools = 0, toolLimitReached = false;
   for (const row of rows.slice(before, before + MAX_SCAN_ROWS)) {
-    const entry = readTurnRow(row, sessionId, safeText);
+    const entry = readTurnRow(row, sessionId);
     if (entry?.visible && items.length === limit) break;
     scanned++;
     if (!entry || (!entry.visible && entry.tools.length === 0 && entry.status === "unknown")) continue;

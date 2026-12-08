@@ -432,25 +432,37 @@ test("fitHud: --hud-top-h is the PAINTED tower's height after the cap moves the 
   }
 });
 
-test("fitHud reads one natural rect per top-band box at each zoom", () => {
-  const h = bootFlipHarness({ ...PHONE, scale: 2, quant: QUANT, quantH: QUANT_H, search: "?lab=hudRectReuse" });
-  const painted = h.pub();
-  assert.ok(painted < 1, "the canonical and painted measurements must use different zooms");
-  const boxes = [h.sb.document.querySelector(".hud-top"), h.minimap, h.$("hud-sectors")];
-  const reads = boxes.map((el) => {
-    const zooms = [], rect = el.getBoundingClientRect.bind(el);
-    el.getBoundingClientRect = () => {
-      // Count natural box reads. The raw post-write rects still check painted clearance.
-      if (new Error().stack.includes("at layoutRect")) zooms.push(h.pub());
-      return rect();
-    };
-    return zooms;
+// #8348 / #7923 m14: the wide pass forces layout once per box per zoom, by default (no lab flag), on the
+// owner's iPhone 15 windows (tests/data/phone-windows.json) and the 844x390 phone.
+const WINDOWS = Object.entries(JSON.parse(read("tests/data/phone-windows.json")).windows)
+  .filter(([, w]) => w.width > w.height)   // the landscape side-by-side model; portrait stacks the band
+  .map(([id, w]) => ({ id, o: { ...PHONE, W: w.width, H: w.height, sal: w.insets.left,
+    tokens: { "--sar": w.insets.right + "px", "--sal": w.insets.left + "px", "--sat": w.insets.top + "px" } } }))
+  .concat([{ id: "w844-fixture", o: PHONE }]);
+
+for (const { id, o } of WINDOWS) {
+  test(`fitHud reads one natural rect per top-band box at each zoom (${id})`, () => {
+    const h = bootFlipHarness({ ...o, scale: 2, quant: QUANT, quantH: QUANT_H });
+    const painted = h.pub();
+    assert.ok(painted < 1, "the canonical and painted measurements must use different zooms");
+    const boxes = [h.sb.document.querySelector(".hud-top"), h.minimap, h.$("hud-sectors")];
+    const reads = boxes.map((el) => {
+      const zooms = [], rect = el.getBoundingClientRect.bind(el);
+      el.getBoundingClientRect = () => {
+        // Count natural box reads. The raw post-write rects still check painted clearance.
+        if (new Error().stack.includes("at layoutRect")) zooms.push(h.pub());
+        return rect();
+      };
+      return zooms;
+    });
+    const before = h.snap();
+    h.invalidate();
+    h.tick();
+    for (const zooms of reads) assert.deepEqual(zooms, [1, painted]);
+    assert.equal(h.pub(), painted);
+    assert.deepEqual(h.snap(), before, "a refit of an unchanged window publishes the same zooms, dock and tower height");
   });
-  h.invalidate();
-  h.tick();
-  for (const zooms of reads) assert.deepEqual(zooms, [1, painted]);
-  assert.equal(h.pub(), painted);
-});
+}
 
 test("fitHud still grows a map-only band when timing tiles are hidden", () => {
   const h = bootFlipHarness({ intrinsic: { map: 480, top: 0, sectors: 140, gaps: 84 } });

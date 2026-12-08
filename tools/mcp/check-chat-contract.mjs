@@ -9,7 +9,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {CONTRACT,GATEWAY_TOOLS,RELEASE,UPSTREAMS} from './chat-gateway.mjs';
-import {providers as harnessProviders} from './apex-harness-sessions.mjs';
+import {validateHarnessRead} from './apex-harness-sessions.mjs';
 import { isMain } from "../lib/is-main.mjs";
 import {DIGEST_FORMAT, inputSchemaDigest, normalizeHostName, verifyNativeGatewayReceipt} from './doctor-catalog.mjs';
 export {normalizeHostName};
@@ -28,6 +28,7 @@ const HOSTED_FLAGS = ['--hosted-canary', '--expected-checkout'];
 const CAPTURE_CHECKOUT_FLAG = '--expected-capture-checkout';
 const HARNESS_FLAG = '--harness-readiness';
 const HARNESS_PROVIDER_FLAG = '--harness-provider';
+const HARNESS_ACCOUNT_FLAG = '--harness-account';
 const EXPECTED_CHECKOUT = /^[0-9a-f]{40}$/;
 const PROBE_TIMEOUT_MS = 10000;
 const HARNESS_TIMEOUT_MS = 45000;
@@ -53,10 +54,17 @@ const PROVIDER_ACCESS = new Set(['ready', 'empty', 'empty_page']);
 const harnessCapabilities = body => body?.ok === true && Array.isArray(body.operations) &&
   body.operations.includes('capabilities') && Array.isArray(body.providers) && body.providers.length > 0;
 
-function harnessProbes(provider) {
-  const providerArgs = provider ? {provider, probe: true} : {};
+function validateHarnessProbe(provider, account) {
+  if (provider === undefined && account === undefined) return;
+  const invalid = validateHarnessRead({operation: 'capabilities', provider, account, probe: true});
+  if (invalid) throw new Error(invalid.message);
+  if (provider === 'claude-cloud' && account === undefined) throw new Error('Pass --harness-account for a Claude Cloud reference probe.');
+}
+
+function harnessProbes(provider, account) {
+  const providerArgs = provider ? {provider, probe: true, ...(account !== undefined && {account})} : {};
   const readiness = body => Array.isArray(body?.providers)
-    ? body.providers.find(row => row?.provider === provider)?.readiness : undefined;
+    ? body.providers.find(row => row?.provider === provider && (account === undefined || row.account === account))?.readiness : undefined;
   return [
     {name: 'apex_tools__apex_harness_issue', args: {issueNumber: HARNESS_ISSUE}, timeout: HARNESS_TIMEOUT_MS,
       failure: body => HARNESS_ERRORS.has(body?.error) ? body.error : null,
@@ -73,12 +81,15 @@ function harnessProbes(provider) {
     {name: 'apex_tools__apex_harness_sessions', args: {operation: 'capabilities', ...providerArgs}, timeout: HARNESS_TIMEOUT_MS,
       failure: body => {
         const probe = readiness(body);
+        if (body?.ok === false && typeof body.error === 'string' && /^[a-z_]+$/.test(body.error)) return body.error;
         return probe?.check === 'scoped_list' && PROVIDER_ERRORS.has(probe.state) ? probe.state : null;
       },
       valid: body => {
         if (!harnessCapabilities(body)) return false;
         if (!provider) return true;
         const probe = readiness(body);
+        if (provider === 'claude-cloud') return probe?.check === 'registered_references' && probe.live === false
+          && ['missing', 'empty', 'populated'].includes(probe.state);
         return probe?.check === 'scoped_list' && PROVIDER_ACCESS.has(probe.state);
       }},
   ];
@@ -155,14 +166,12 @@ async function captureCanary(client, advertised, expectedCheckout) {
 }
 
 /** Run a fixed set of read-only probes through the same connected MCP client. */
-export async function checkHostedCanary(client, expectedCheckout, {expectedCaptureCheckout, checkHarness = false, harnessProvider} = {}) {
+export async function checkHostedCanary(client, expectedCheckout, {expectedCaptureCheckout, checkHarness = false, harnessProvider, harnessAccount} = {}) {
   if (!EXPECTED_CHECKOUT.test(expectedCheckout)) throw new Error('Expected checkout must be a full lowercase Git commit SHA');
   if (expectedCaptureCheckout !== undefined && !EXPECTED_CHECKOUT.test(expectedCaptureCheckout)) {
     throw new Error('Expected capture checkout must be a full lowercase Git commit SHA');
   }
-  if (harnessProvider !== undefined && !harnessProviders.includes(harnessProvider)) {
-    throw new Error('Choose a supported harness provider');
-  }
+  validateHarnessProbe(harnessProvider, harnessAccount);
   let tools;
   try { tools = await canaryCatalog(client); }
   catch { return {ok: false, expectedCheckout, stage: 'discovery', reason: 'catalog_unverified', probes: []}; }
@@ -171,7 +180,7 @@ export async function checkHostedCanary(client, expectedCheckout, {expectedCaptu
   const probes = [];
   let apexStartedAt;
   const selectedProbes = checkHarness || harnessProvider
-    ? [...CANARY_PROBES, ...harnessProbes(harnessProvider)] : CANARY_PROBES;
+    ? [...CANARY_PROBES, ...harnessProbes(harnessProvider, harnessAccount)] : CANARY_PROBES;
   for (const {name, args, valid, failure, timeout = PROBE_TIMEOUT_MS} of selectedProbes) {
     if (!entries.has(name)) {
       probes.push({name, status: 'unavailable'});
@@ -218,7 +227,7 @@ async function runHostedCanary(argv) {
   const flags = argv.filter(arg => arg !== HARNESS_FLAG);
   const harnessFlagCount = argv.length - flags.length;
   if (harnessFlagCount > 1) throw new Error('Supply --harness-readiness at most once');
-  const args = namedFlags(flags, HOSTED_FLAGS, [CAPTURE_CHECKOUT_FLAG, HARNESS_PROVIDER_FLAG]);
+  const args = namedFlags(flags, HOSTED_FLAGS, [CAPTURE_CHECKOUT_FLAG, HARNESS_PROVIDER_FLAG, HARNESS_ACCOUNT_FLAG]);
   const expectedCheckout = args.get('--expected-checkout');
   if (!EXPECTED_CHECKOUT.test(expectedCheckout)) throw new Error('Expected checkout must be a full lowercase Git commit SHA');
   const expectedCaptureCheckout = args.get(CAPTURE_CHECKOUT_FLAG);
@@ -226,9 +235,8 @@ async function runHostedCanary(argv) {
     throw new Error('Expected capture checkout must be a full lowercase Git commit SHA');
   }
   const harnessProvider = args.get(HARNESS_PROVIDER_FLAG);
-  if (harnessProvider !== undefined && !harnessProviders.includes(harnessProvider)) {
-    throw new Error('Choose a supported harness provider');
-  }
+  const harnessAccount = args.get(HARNESS_ACCOUNT_FLAG);
+  validateHarnessProbe(harnessProvider, harnessAccount);
   const endpoint = URL.parse(args.get('--hosted-canary'));
   const local = ['127.0.0.1', '[::1]', 'localhost'].includes(endpoint?.hostname);
   if (!endpoint || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
@@ -249,7 +257,7 @@ async function runHostedCanary(argv) {
     await client.connect(transport, {timeout: PROBE_TIMEOUT_MS});
     clearTimeout(connectTimer);
     return {...identity, checkedAt: new Date().toISOString(), ...await checkHostedCanary(client, expectedCheckout, {
-      expectedCaptureCheckout, checkHarness: harnessFlagCount === 1, harnessProvider,
+      expectedCaptureCheckout, checkHarness: harnessFlagCount === 1, harnessProvider, harnessAccount,
     })};
   } catch {
     return {ok: false, ...identity, checkedAt: new Date().toISOString(), expectedCheckout, stage: 'connect',
@@ -279,7 +287,7 @@ async function main(argv=process.argv.slice(2)){
       '       node tools/mcp/check-chat-contract.mjs --native-receipt receipt.json --expected-checkout SHA --expected-catalog catalog.json',
       'Save a native f1_gateway_contract {includeDigests:true} response. Compare it offline to expected route names and input-schema digests.',
       'Native receipt results are full (exit 0), partial (exit 2), or fail (exit 1). Receipts older than 10 minutes cannot pass fully.',
-      '       node tools/mcp/check-chat-contract.mjs --hosted-canary https://host/mcp --expected-checkout SHA [--expected-capture-checkout SHA] [--harness-readiness] [--harness-provider NAME]',
+      '       node tools/mcp/check-chat-contract.mjs --hosted-canary https://host/mcp --expected-checkout SHA [--expected-capture-checkout SHA] [--harness-readiness] [--harness-provider NAME [--harness-account ALIAS]]',
       'Run read-only Apex, LSP, and debugger probes on one hosted Streamable HTTP MCP session. Optional bearer token: APEX_HOSTED_CANARY_TOKEN.',
       'Harness readiness reads issue #8679 and one inbox comment. A provider option also checks one scoped list for that provider.',
     ].join('\n'));
