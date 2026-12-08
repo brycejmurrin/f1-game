@@ -35,6 +35,9 @@ import {
   costLines,
   runMinutes,
   namedRefs,
+  serializeDashboard,
+  readPriorDashboard,
+  REPO,
 } from "../../tools/ci/process-dashboard.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { buildMergePath7739 } from "./fixtures/process-dashboard/merge-path-7739.mjs";
@@ -584,6 +587,104 @@ test("fetchMergePath marks a deploy:red fixer, keeps merge shas, and reads ci.ym
     assert.deepEqual(mp.runner_min.by_workflow.ci, { runs: 1, estimated: 0, min: 30 });
     assert.equal(mp.runner_min.ci_by_route.fixer.min, 30);
     assert.equal(mp.runner_min.per_merged_pr, 50);
+  } finally {
+    setProcessDashboardTestHooks();
+  }
+});
+
+// #9371: the nightly re-read every run's jobs (Reduce step 425 s, run 47752137300). Its JSON now carries `run_cache`;
+// the next night reads only the runs the cache does not hold at the same updated_at, and reduces to the same output.
+test("#9371: a run cache spares the runs it holds, re-reads a re-run, and the output equals a full re-read", async () => {
+  const now = Date.parse("2026-12-08T04:47:00Z");
+  const at = (h, m, s = 0, msec = 0) => new Date(Date.parse("2026-12-07T00:00:00Z") + ((h * 60 + m) * 60 + s) * 1000 + msec).toISOString();
+  // Millisecond stamps on purpose: the cache keeps whole seconds and must reduce exactly like the raw stamps.
+  const job = (name, h, m, len, conclusion = "success") => ({
+    name, conclusion, started_at: at(h, m, 0, 300), completed_at: at(h, m, len, 800),
+    steps: [
+      { name: "Checkout", started_at: at(h, m, 0, 300), completed_at: at(h, m, 4, 700), conclusion: "success" },
+      { name: "Run", started_at: at(h, m, 4, 700), completed_at: at(h, m, len, 800), conclusion },
+      { name: "Never started", started_at: null, completed_at: null, conclusion: "skipped" },
+    ],
+  });
+  const ciRun = (id, h, rerun = false) => ({
+    id, head_sha: `${id}`.repeat(40).slice(0, 40), event: "pull_request", status: "completed", conclusion: "success",
+    run_attempt: rerun ? 2 : 1, run_started_at: at(h, 0), created_at: at(h, 0), updated_at: at(h, rerun ? 50 : 30), head_branch: "claude/x", path: ".github/workflows/ci.yml",
+  });
+  const ciJobs = (id, rerun) => [
+    job("Structural guards", 2 + id, 1, 61 + id),
+    job("Smoke (page boots, __apex responds) (1)", 2 + id, 2, 150 + 7 * id + (rerun ? 40 : 0), rerun ? "success" : "failure"),
+    job("Selected specs (change-aware gate) (selected-1)", 2 + id, 3, 400 + id),
+  ];
+  const landRun = (id, h) => ({ id, created_at: at(h, 0), updated_at: at(h, 9), conclusion: "success", display_title: "Land pr=1", event: "pull_request" });
+  const night = (ids, rerun = new Set()) => ({
+    ci: ids.map((id) => ciRun(id, 2 + id, rerun.has(id))),
+    jobs: new Map(ids.map((id) => [id, ciJobs(id, rerun.has(id))])),
+    land: ids.map((id) => landRun(100 + id, 2 + id)),
+  });
+  const serve = (n, calls) => async (url) => {
+    calls.push(url);
+    const json = (j) => ({ ok: true, status: 200, json: async () => j, text: async () => JSON.stringify(j) });
+    let m;
+    if ((m = /\/runs\/(\d+)\/jobs/.exec(url))) {
+      const id = Number(m[1]);
+      if (id >= 100) return json({ jobs: [{ name: `land-gate (#${id})`, created_at: at(2, 0), started_at: at(2, 1), completed_at: at(2, 5), conclusion: "success" }] });
+      const jobs = n.jobs.get(id);
+      return json({ total_count: jobs.length, jobs });
+    }
+    if (/ci\.yml\/runs/.test(url)) return json({ workflow_runs: n.ci });
+    if (/land\.yml\/runs/.test(url)) return json({ workflow_runs: n.land });
+    if (/\/pulls\?/.test(url)) return json([]);
+    return json({ workflow_runs: [] });
+  };
+  const run = async (n, prior) => {
+    const calls = [];
+    setProcessDashboardTestHooks({ fetch: serve(n, calls), delay: async () => {} });
+    try {
+      const dash = await fetchDashboard({ runs: 4, token: "t", generated: "g", now, prior });
+      const read = (re) => calls.map((u) => re.exec(u)?.[1]).filter(Boolean).map(Number).sort((a, b) => a - b);
+      return { dash, ci: read(/\/runs\/(\d{1,2})\/jobs/), land: read(/\/runs\/(1\d\d)\/jobs/) };
+    } finally {
+      setProcessDashboardTestHooks();
+    }
+  };
+
+  const first = await run(night([1, 2, 3, 4]), null);
+  assert.deepEqual(first.ci, [1, 2, 3, 4], "night 1 reads every run once (the merge path reuses the dashboard's read)");
+  const prior = JSON.parse(serializeDashboard(first.dash));
+  assert.deepEqual(prior, first.dash, "the compact serialization round-trips");
+
+  // Night 2: run 1 left the window, run 5 is new, run 3 was re-run (updated_at moved, its jobs changed).
+  const n2 = night([2, 3, 4, 5], new Set([3]));
+  const incr = await run(n2, prior);
+  assert.deepEqual(incr.ci, [3, 5], "only the new run and the re-run are read");
+  assert.deepEqual(incr.land, [105], "a land.yml run the cache holds is not read again");
+  const full = await run(n2, null);
+  assert.deepEqual(full.ci, [2, 3, 4, 5]);
+  assert.deepEqual(incr.dash, full.dash, "the incremental output equals a full re-read, run_cache included");
+  assert.deepEqual(Object.keys(incr.dash.run_cache.ci), ["2", "3", "4", "5"], "run 1 left the window and the cache");
+  assert.equal(incr.dash.runs.n, 4);
+  assert.ok(incr.dash.jobs["Structural guards"].steps.Checkout != null, "step rows survive the cache");
+
+  // An unknown cache version is no cache: a full read.
+  const stale = await run(n2, { ...prior, run_cache: { ...prior.run_cache, v: 0 } });
+  assert.deepEqual(stale.ci, [2, 3, 4, 5]);
+});
+
+test("#9371: readPriorDashboard reads metrics raw and answers null when the branch has no file", async () => {
+  const seen = [];
+  setProcessDashboardTestHooks({
+    fetch: async (url, init) => {
+      seen.push([url, init.headers.Accept]);
+      if (seen.length === 1) return { ok: true, status: 200, text: async () => '{"run_cache":{"v":1}}' };
+      return { ok: false, status: 404, text: async () => "" };
+    },
+    delay: async () => {},
+  });
+  try {
+    assert.deepEqual(await readPriorDashboard("t"), { run_cache: { v: 1 } });
+    assert.equal(await readPriorDashboard("t"), null);
+    assert.equal(seen[0][0], `https://api.github.com/repos/${REPO}/contents/process-dashboard.json?ref=${METRICS_BRANCH}`);
+    assert.equal(seen[0][1], "application/vnd.github.raw+json");
   } finally {
     setProcessDashboardTestHooks();
   }
