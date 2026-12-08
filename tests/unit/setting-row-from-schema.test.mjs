@@ -72,21 +72,18 @@ test("fromSchema refuses a key with no oneOf rather than build an empty row", ()
   assert.throws(() => M.fromSchema("volMusic", "x", "X"), /no SPEC oneOf for volMusic/);
 });
 
-/* The menu rows whose hand-written option lists equal the schema's today
-   (2026-12-08, tip c5dd6935): each is a row fromSchema can build with no DOM change.
-   A row whose list drifts from SPEC fails here, naming the key. */
+/* pause-opts.js builds its rows from the schema but keeps LAYOUTS/SIDES/DIMS/CONFIRMS as
+   the store's validators (they run at eval, where test hosts load no SPEC): they must stay
+   equal to the schema, or a stored value the row offers would read as unset. The rows
+   themselves are driven in title-fx.test.mjs and pause-opts.test.mjs. */
 const LISTS = [
   ["js/ui/pause-opts.js", "LAYOUTS", "pauseLayout"],
   ["js/ui/pause-opts.js", "SIDES", "pauseSide"],
   ["js/ui/pause-opts.js", "DIMS", "pauseDim"],
   ["js/ui/pause-opts.js", "CONFIRMS", "pauseConfirm"],
-  ["js/ui/title-fx.js", "INTROS", "titleIntro"],
-  ["js/ui/title-fx.js", "WASHES", "menuWash"],
-  ["js/ui/title-fx.js", "ARTS", "titleArt"],
-  ["js/ui/title-fx.js", "BUTTON_STYLES", "titleButtonStyle"],
 ];
 
-test("menu option lists the schema reproduces (pause menu, title screen)", () => {
+test("pause-opts validator lists equal the schema rows its menu builds", () => {
   const M = load();
   for (const [file, name, k] of LISTS) {
     const m = read(file).match(new RegExp(`const ${name} = (\\[.*\\]);`));
@@ -94,3 +91,4 @@ test("menu option lists the schema reproduces (pause menu, title screen)", () =>
     assert.deepEqual(plain(M.schemaValues(k)), JSON.parse(m[1]), `${k} (${file} ${name})`);
   }
 });
+
