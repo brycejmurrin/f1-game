@@ -58,7 +58,7 @@ export const USAGE = `UI flows — interaction checks at 844x390 touch (the 2026
   node tools/ui/flows.mjs --list|--help          # no browser
 Writes <out>/flows.json (rows + environment) and <out>/flows.md. One fresh browser context per check group.
 Exit 0: every row pass/warn/skip; 1: a fail row (or, with --diff, a row that passed in the old file now fails);
-2: invalid invocation; 75: deferred (load >= 3 or browser lock held), retry later.`;
+2: invalid invocation; 75: deferred (load >= 3 or browser lock held: a tooling-fast floor or a browser run holds the box; wait for its \`wait:\` line, then retry once).`;
 
 const FLAGS = ["--checks", "--doors", "--viewport", "--touch", "--mouse", "--out", "--diff", "--list", "--help"];
 const BOOLEAN = ["--touch", "--mouse", "--list", "--help"];
@@ -104,12 +104,13 @@ export function parseOptions(argv, { root = process.cwd() } = {}) {
 }
 
 /** Retryable refusal (EX_TEMPFAIL 75). One loadDeferral for explorer and flows. */
+export const DEFER_HINT = `a tooling-fast floor or a browser run holds the box: wait for its \`wait:\` line, then retry once`;
 export function deferral(reason) { return Object.assign(new Error(reason), { exitCode: 75 }); }
 export function loadDeferral(load = os.loadavg()[0]) {
   if (!(load >= 3)) return null;
   const shown = typeof load === "number" && Number.isFinite(load) ? load.toFixed(2) : String(load);
   return Object.assign(
-    new Error(`Browser deferred: load average ${shown} is >= 3; do not start another software-rendered run`),
+    new Error(`Browser deferred: load average ${shown} is >= 3; do not start another software-rendered run (${DEFER_HINT})`),
     { exitCode: 75 },
   );
 }

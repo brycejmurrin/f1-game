@@ -88,6 +88,9 @@ do not do: record it in the PR body and add `needs-decision`.
   (`node tools/ci/gh-post.mjs --pr <n> --body-file <file>`). Read a PR's or issue's comments with
   `node tools/ci/gh-comments.mjs --issue <n> --last 5` (`gh pr view` / `gh issue view` are refused). Refresh the
   Hand-off block at every push and whenever you add `land`, `needs-owner` or `needs-decision`.
+- After each commit, read the pre-commit hook's `RAISED <scope> <metric>: <old> -> <new> (+N, …)` lines (the hook
+  auto-raises small ratchet growth and stages it): a raise you did not intend is work before the push: shrink the
+  count, or keep it with `node tools/check/ratchets.mjs --update --fragment --reason="<why>"`.
 - Read pending notifications right before `git push` (a hold sent during your turn reaches you only then). A
   Stop-hook nag ("unpushed commits") while the floor, `sync-pr` or a push hold runs: answer in one line, do not push.
 - After each push, `subscribe_pr_activity` on the PR you own and arm ONE `send_later` of ≤ 50 minutes as the backstop

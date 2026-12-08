@@ -44,6 +44,7 @@ test("bad invocations throw CliArgError", () => {
 test("load >= 3 defers with exit 75", () => {
   assert.equal(loadDeferral(2.9), null);
   assert.equal(loadDeferral(3).exitCode, 75);
+  assert.match(loadDeferral(3).message, /tooling-fast floor or a browser run holds the box.*retry once/);
 });
 
 test("doors and focus rows", () => {
