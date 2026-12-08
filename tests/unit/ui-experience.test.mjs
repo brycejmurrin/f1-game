@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { makeDom } from '../helpers/mini-dom.mjs';
 import { absSrc } from '../helpers/abs-src.mjs';
+import { screensStub } from '../helpers/screens-stub.mjs';
 const code = fs.readFileSync(new URL('../../js/ui/experience.js', import.meta.url), 'utf8');
 const ctx = vm.createContext({}); vm.runInContext(code + ';globalThis.api=UiExperience;', ctx);
 test('Home solo practice stays in sync with the coach and does not offer goals requiring rivals', () => {
@@ -318,7 +319,7 @@ test('a Home Photo SUBJECT pick restores and reopens after an owned preparation 
   const settings={hidden:false}, garage={hidden:true}, pause={hidden:false};
   const trigger = { id: 'mb-photo' };
   const G={paused:false,teamIdx:0,track:{def:{name:'Monza'}},$:id=>({pmsettings:settings,carsetup:garage,pausemenu:pause})[id]};
-  ctx.Teams={LIST:[{name:'McLaren'}]};
+  ctx.Teams={LIST:[{name:'McLaren'}]}; ctx.Screens=screensStub(G.$);
   const log=[]; let opened=null, back=null;
   const studio={open:(o)=>{opened=o;back=o.back;log.push('open:'+o.source);return true;},close:(b)=>log.push('close:'+b)};
   const deps={source:'home',trigger,trackHome:false,trackReady:true,photoStudio:studio,setPaused:()=>{},
@@ -642,7 +643,7 @@ test('pause LINE tile cycles the DRIVING LINE in-race, saves it like the RACE SE
 test('#5743 P4: a second openPhoto while the studio is open keeps the first restore (race stays restorable)', () => {
   const pause={hidden:false};
   const G={paused:false,teamIdx:0,player:{lap:2},track:{def:{name:'Monza'}},$:id=>({pausemenu:pause})[id]};
-  ctx.Teams={LIST:[{name:'McLaren'}]};
+  ctx.Teams={LIST:[{name:'McLaren'}]}; ctx.Screens=screensStub(G.$);
   let open=false, opens=0, closes=0, back=null; const paused=[];
   const studio={state:()=>({open}),open:(o)=>{if(open)closes++;opens++;open=true;back=o.back;return true;},close:()=>{open=false;closes++;}};
   const deps={source:'race',photoStudio:studio,setPaused:(v,why)=>{paused.push([v,why]);G.paused=v;}};
@@ -706,7 +707,7 @@ test('Photo launch restores caller visibility on synchronous and asynchronous er
   for (const open of [() => false, () => Promise.resolve(null), () => Promise.reject(new Error('load failed'))]) {
     const nodes = { pmsettings: { hidden: false }, carsetup: { hidden: true }, pausemenu: { hidden: true } };
     const G = { state:'race', paused:true, teamIdx:0, player:{lap:1}, $: id => nodes[id] };
-    const local = vm.createContext({ Teams: { LIST:[{ name:'McLaren' }] } });
+    const local = vm.createContext({ Teams: { LIST:[{ name:'McLaren' }] }, Screens: screensStub(G.$) });
     vm.runInContext(code + ';globalThis.api=UiExperience;', local, { filename: absSrc('js/ui/experience.js') });
     const result = await local.api.openPhoto(G, { source:'race', photoStudio:{ open }, setPaused(value) { G.paused=value; } });
     assert.equal(result, false);
