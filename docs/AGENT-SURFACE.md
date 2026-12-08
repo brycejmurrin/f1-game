@@ -131,8 +131,8 @@ does not discover, install or validate hosted tools.
 | Signal | Good | Broken (this session 2026-10-06) |
 |---|---|---|
 | `environment-info` → `source` / `build.resolution` | `Repository` / `resolved` | (VM OK even when MCP empty) |
-| `environment-info` → `mcpServerAllowlist` | six named rows with distinct `*bash tools/mcp/…` patterns | nameless `{command:"bash"}` ×3 |
-| Dynamic MCP namespaces | `apex-tools`, `chrome-devtools`, `playwright-official`, `js-debugger`, `apex-lsp`, `browserstack` plus `cursor*` | only `cursor`, `cursor-cloud`, `cursor-subscriptions` |
+| `environment-info` → `mcpServerAllowlist` | five named rows with distinct `*bash tools/mcp/…` patterns | nameless `{command:"bash"}` ×3 |
+| Dynamic MCP namespaces | `apex-tools`, `chrome-devtools`, `playwright-official`, `js-debugger`, `apex-lsp` plus `cursor*` | only `cursor`, `cursor-cloud`, `cursor-subscriptions` |
 | VM wrappers | `bash tools/env/ensure-mcp-ready.sh` / `mcp-smoke` OK | n/a (VM ≠ host attach) |
 | `mcpPluginServerAllowlist` | optional **browser-use** row when the plugin is enabled at launch | missing when Integrations plugin off |
 
@@ -174,7 +174,7 @@ auto-load them — then use the Fallback column.
 | **chrome-devtools** | `chrome_*` (upstream names) | Interactive live canvas / DOM / heap / perf on the working tree, with the WebGPU flags from `webgpu-chrome-args.cjs`. Skill **mcp-probe**. | `tools/mcp/chrome-devtools-mcp.sh run` / `python3 tools/mcp/probe-mcp.py chrome-start` |
 | **js-debugger** | `debugger_*` | Parent-owned source debugging of an existing local Chrome page: breakpoints, pause/step, stack/locals and resume; non-pausing logpoints, exception log, incident screenshot, listener and instance counts. Does not launch a browser (`node tools/mcp/debug-chrome.mjs start` does, as a CLI). Setup: [Agent JS debugger](research/AGENT-JS-DEBUGGER-MCP.md). | `tools/mcp/js-debugger-mcp.sh serve-http`, then `call <debugger_tool> '{…}'` against that persistent session |
 | **apex-lsp** | `lsp_*` | Code intelligence over TypeScript 7's native `tsc --lsp` (jsconfig.json: js/ as one script project), by `Name` / `Head.member` / `G.x` or file:line: `lsp_definition` (`body: true` returns the source), `lsp_references` (rows tagged `[def|export|alias|use]` with the enclosing function; `files`, `offset`, `format: concise`), `lsp_callers` (uses grouped by calling function), `lsp_outline` (a module's exports), `lsp_symbols`, `lsp_hover`, `lsp_diagnostics` (errors an edit introduced vs HEAD), `lsp_script_edges` (manifest load edges). `window.X`, CommonJS-flagged and `G` façade symbols fall back to labelled text matches. Hook `lsp-hint.py` names the call when a grep pattern is a bare symbol. Measured: [LSP-MCP](notes/LSP-MCP-2026-10-18.md); `node tools/mcp/lsp-eval.mjs` re-scores it against grep. | `tools/mcp/lsp-mcp.sh def Liveries.forTeam --body` (`refs`, `callers`, `outline`, `sym`, `hover`, `diag`, `edges`) |
-| **browserstack** | (upstream names) | Official BrowserStack MCP (`@browserstack/mcp-server`, pinned in the wrapper — never `@latest`): real browsers/devices for Live / Automate / App Automate, accessibility and test management against the live site and builds a local software renderer cannot judge. Outward and metered: sessions spend the account's parallels. The wrapper reads `BROWSERSTACK_USERNAME` / `BROWSERSTACK_ACCESS_KEY` from the environment **only** — no credential lives in any tracked file (Bootstrap §4: secrets in the host secret store). BrowserStack's hosted remote server (`https://mcp.browserstack.com/mcp`, OAuth) is a separate attachment — it is what the claude.ai connector named `mcp.browserstack.com` (`mcp__mcp_browserstack_com__*`) used, not this repo server. | `bash tools/mcp/browserstack-mcp.sh run` (stdio); `bash tools/mcp/browserstack-mcp.sh status` (pin + credential presence, never values) |
+| **browserstack** | (upstream names) | Opt-in, not in the default catalog since #9419 (2026-12-08): `claude --mcp-config tools/mcp/browserstack.mcp.json`, or copy that block into a host config. Official BrowserStack MCP (`@browserstack/mcp-server`, pinned in the wrapper — never `@latest`): real browsers/devices for Live / Automate / App Automate, accessibility and test management against the live site and builds a local software renderer cannot judge. Outward and metered: sessions spend the account's parallels. The wrapper reads `BROWSERSTACK_USERNAME` / `BROWSERSTACK_ACCESS_KEY` from the environment **only** — no credential lives in any tracked file (Bootstrap §4: secrets in the host secret store). BrowserStack's hosted remote server (`https://mcp.browserstack.com/mcp`, OAuth) is a separate attachment — it is what the claude.ai connector named `mcp.browserstack.com` (`mcp__mcp_browserstack_com__*`) used, not this repo server. | `bash tools/mcp/browserstack-mcp.sh run` (stdio); `bash tools/mcp/browserstack-mcp.sh status` (pin + credential presence, never values) |
 
 **Removed 2026-09 (CLI only now, not MCP-attached):**
 
@@ -224,7 +224,7 @@ apex-tools HTTP `3713` (`127.0.0.1` only). Design / refuses:
 
 | Need | Use | Not |
 |---|---|---|
-| Pre-push / did I break anything | skill **check-changes** → `apex_verify_change_fast` / `verify-agent` | `mcp-probe` |
+| Pre-push / did I break anything | skill **check-changes** → `apex_verify {operation:"fast"}` / `verify-agent` | `mcp-probe` |
 | One circuit build | `node tools/track/verify-track.cjs <id>` / skill **agent-view** | a browser group |
 | Live working-tree canvas | skill **mcp-probe** (`chrome_*`) | apex-tools (no `--url`) |
 | Live `version.json` / Pages | **deploy-research** (host fetch / WebFetch / hosted TinyFish) | `mcp-probe`, curl github.io, any in-container proxy |
@@ -405,6 +405,16 @@ pass-through wraps whose CLI already prints JSON — `apex_locations`
 `apex_job_start`). The vendor tools kept their reads only (§Per vendor). Every
 wrap a skill names by name stayed (`grep -r apex_ .claude/skills`). Post-reset
 adds raised the roster again. Use `tools/list` or `apex_help` for the live count.
+**51 → 38 listed on 2026-12-08 (#9419, per-session context diet)**: the 13 tree
+routes behind a router (`apex_verify`: pick_tests, select_specs, unit_test,
+cache_check, fast; `apex_evidence`: compare, pack; `apex_harness_sessions`:
+the claude-cli and cursor-api reads; `apex_harness_auth`: Claude sign-in;
+`apex_harness_control`: the three providers) left `tools/list` (54,993 → 46,152 B;
+instructions 3,242 → 2,134 chars). Each stays callable by its name (`tools/call`,
+`apex-tools-mcp.sh call <name>`), keeps its row below and its full schema in
+`apex_help {tool}`; `tools/list {includeRoutes:true}` publishes all 51. The
+capture routes behind `apex_capture` stay listed while the browser-guard hook
+matcher names them and not the router. Measure: `docs/notes/MCP-CONTEXT-DIET-2026-12-08.md`.
 
 <!-- WRAP-MAP -->
 | MCP tool | CLI | Kind | Skill |

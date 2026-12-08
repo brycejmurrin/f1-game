@@ -4,7 +4,8 @@
  * @section runner
  * @skill steward
  *
- *   node tools/ci/needs-sync.mjs <branch>            # fetch, decide, print `= sync needed: …`
+ *   node tools/ci/needs-sync.mjs <branch>            # cached remote refs (no fetch), decide, print `= sync needed: …` first
+ *   node tools/ci/needs-sync.mjs <branch> --fetch    # fetch the branch and the deploy tip first (slow; background it)
  *   node tools/ci/needs-sync.mjs <branch> --json     # the facts behind the verdict
  *   node tools/ci/needs-sync.mjs <branch> --offline  # cached refs, no fetch, no API (CI state unknown)
  *   node tools/ci/needs-sync.mjs <branch> --no-merge-check  # skip the local merge (tip-crossed undetected)
@@ -25,8 +26,12 @@
  *     unmoved tip runs no merge. The CI and gate reads are never cached here (they change under the same shas).
  *   - Output: one `= sync needed: <verdict> (<why>) pr=#<n> branch=<b>` line per PR (`unknown` when that PR could not
  *     be decided), then `= sweep: …` with the verdict counts. --json prints { tip, seconds, counts, merges, results }.
- *   - Exit: 0 when at least one PR needs a sync, else 3 when one could not be decided, else 1.
- * A single branch whose origin branch is gone (a merged or deleted train branch) falls back to its PR's
+ *   - Exit: 1 when at least one PR needs a sync, else 3 when one could not be decided, else 0.
+ * Single-branch refs (#8584 row 5): the CLI reads the CACHED `origin/<branch>` and `origin/<deploy>` (as `sync-pr --plan`
+ * does); a foreground fetch cost 1.5-4.5 min per call. `--fetch` fetches first. The CI and gate reads still go to the
+ * API, so only the shas can be stale: a session's own push updates `origin/<branch>`, and `sync-pr` fetches before it
+ * asks this predicate. An unresolvable cached ref says to pass `--fetch`. The sweep keeps its one fetch (below).
+ * A single branch whose origin branch is gone (with --fetch) (a merged or deleted train branch) falls back to its PR's
  * `refs/pull/<n>/head` (the PR is looked up by head branch, any state) instead of failing the fetch.
  *
  * Verdicts (issue #2449 design, phase 0):
@@ -92,8 +97,8 @@
  *              PR merges as it stands, and a clean refresh buys a full tier that repeats
  *              the old verdict. (The `distance` verdict went with merge-gate's distance
  *              row on 2026-11-03: gen and ratchets run on the real merge result.)
- * Exit: 0 sync needed (conflict | union-conflict | github-dirty | stale-red | retest-refused | gate-refused | tip-crossed), 1 no sync needed (no | tip-red), 2 bad args, 3 could not
- * decide (fetch / git / merge-tree failed). The API half degrades: no token or an API
+ * Exit: 0 no sync needed (no | tip-red), 1 sync needed (conflict | union-conflict | github-dirty | stale-red | retest-refused |
+ * gate-refused | tip-crossed), 2 bad args, 3 could not decide (#8584 row 5: a decided `no` exited 1 and read as an error) (fetch / git / merge-tree failed). The API half degrades: no token or an API
  * error leaves ci "unknown", so only `conflict` can fire (the line says so).
  * Needs the merge base: a shallow clone must be deep enough for `git merge-tree`.
  */
@@ -114,7 +119,7 @@ import { RED } from "./lib/conclusions.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const VERDICTS = ["conflict", "union-conflict", "github-dirty", "stale-red", "retest-refused", "gate-refused", "tip-crossed", "tip-red", "no"];
-/** The verdicts that mean "sync now" (exit 0). */
+/** The verdicts that mean "sync now" (exit 1). */
 export const SYNC_VERDICTS = Object.freeze(["conflict", "union-conflict", "github-dirty", "stale-red", "retest-refused", "gate-refused", "tip-crossed"]);
 
 /**
@@ -684,15 +689,15 @@ export function sweepLine(v) {
   const id = `${v.pr != null ? `pr=#${v.pr} ` : ""}branch=${v.branch}`;
   return v.ok ? `${verdictLine(v)} (${v.why}) ${id}` : `= sync needed: unknown (${v.error}) ${id}`;
 }
-/** The sweep's exit: 0 a PR needs a sync, else 3 when one could not be decided, else 1. */
-export const sweepExitCode = (s) => (!s.ok ? 3 : s.results.some((v) => v.ok && SYNC_VERDICTS.includes(v.verdict)) ? 0 : s.results.some((v) => !v.ok) ? 3 : 1);
+/** The sweep's exit: 1 a PR needs a sync, else 3 when one could not be decided, else 0. */
+export const sweepExitCode = (s) => (!s.ok ? 3 : s.results.some((v) => v.ok && SYNC_VERDICTS.includes(v.verdict)) ? 1 : s.results.some((v) => !v.ok) ? 3 : 0);
 
 /**
  * The CLI's argv, read. `--prs` takes `n,n,…` as the next word or after `=`. Pure.
  * @returns {{ branches: string[], prs: number[], flags: Set<string>, bad: string }}
  */
 export function parseArgs(argv) {
-  const KNOWN = ["--json", "--offline", "--no-merge-check", "--help", "--all-land"];
+  const KNOWN = ["--json", "--offline", "--fetch", "--no-merge-check", "--help", "--all-land"];
   const branches = [], prs = [], flags = new Set();
   let bad = "";
   for (let i = 0; i < argv.length; i++) {
@@ -711,21 +716,38 @@ export function parseArgs(argv) {
 
 /** The one verdict line. */
 export const verdictLine = (v) => `= sync needed: ${v.verdict}`;
-export const exitCode = (v) => (!v.ok ? 3 : SYNC_VERDICTS.includes(v.verdict) ? 0 : 1);
+/** Single-branch exit: 0 no sync needed, 1 sync needed, 3 could not decide. */
+export const exitCode = (v) => (!v.ok ? 3 : SYNC_VERDICTS.includes(v.verdict) ? 1 : 0);
+/** The single-branch CLI's needsSync options: cached refs unless --fetch; --offline never fetches. Pure. */
+export const cliOptions = (flags) => ({ fetch: flags.has("--fetch") && !flags.has("--offline"), offline: flags.has("--offline") });
+/**
+ * The single-branch CLI's output, the verdict line FIRST (stdout), then the notes (stderr). `fetched` says whether the
+ * refs were fetched this call; a cached read adds that note, and an unresolvable cached ref names --fetch. Pure.
+ * @returns {{ stream: "out"|"err", text: string }[]}
+ */
+export function cliLines(v, { fetched = false, json = false } = {}) {
+  if (!v.ok) return [{ stream: "err", text: `needs-sync: ${v.error}${!fetched && /^cannot resolve /.test(v.error || "") ? " (cached refs: pass --fetch)" : ""}` }];
+  if (json) return [{ stream: "out", text: JSON.stringify({ ...v, refs: fetched ? "fetched" : "cached" }, null, 2) }];
+  const lines = [{ stream: "out", text: `${verdictLine(v)} (${v.why})` }];
+  if (v.note) lines.push({ stream: "err", text: `needs-sync: ${v.note}` });
+  if (!fetched) lines.push({ stream: "err", text: `needs-sync: cached refs ${v.head?.slice(0, 8)} on tip ${v.tip?.slice(0, 8)} (no fetch; --fetch re-reads the remote)` });
+  return lines;
+}
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   const { branches, prs, flags, bad } = parseArgs(argv);
   const sweep = flags.has("--prs") || flags.has("--all-land") || branches.length > 1;
   if (flags.has("--help") || bad || (!sweep && branches.length !== 1)) {
-    console.error(`usage: node tools/ci/needs-sync.mjs <branch> [--json] [--offline] [--no-merge-check]
+    console.error(`usage: node tools/ci/needs-sync.mjs <branch> [--fetch] [--json] [--offline] [--no-merge-check]
        node tools/ci/needs-sync.mjs <branch> <branch>… | --prs <n,n,…> | --all-land  [--json] [--offline] [--no-merge-check]${bad ? `\nunknown arg: ${bad}` : ""}
 verdict line: ${VERDICTS.map((v) => `= sync needed: ${v}`).join(" | ")}
-exit: 0 sync needed (${SYNC_VERDICTS.join("|")}), 1 no (no|tip-red), 2 bad args, 3 could not decide
+one branch reads the cached origin refs; --fetch fetches the branch and the deploy tip first (slow: background it)
+exit: 0 no sync needed (no|tip-red), 1 sync needed (${SYNC_VERDICTS.join("|")}), 2 bad args, 3 could not decide
 --no-merge-check skips the local merge onto the tip (merge-gate's gen and ratchets rows): tip-crossed is not detected
 sweep (2+ branches, --prs, --all-land = every open PR with \`land\`): one fetch, one line per PR ending pr=#<n> branch=<b>, then = sweep: …;
   the local merge runs only on a green behind head that read no, never on a train car (ready, land, no hold, unarmed), and is cached by (head, tip);
-  exit 0 when any PR needs a sync, else 3 when one could not be decided, else 1`);
+  always one fetch; exit 1 when any PR needs a sync, else 3 when one could not be decided, else 0`);
     process.exit(flags.has("--help") ? 0 : 2);
   }
   const offline = flags.has("--offline");
@@ -747,9 +769,8 @@ sweep (2+ branches, --prs, --all-land = every open PR with \`land\`): one fetch,
     }
     process.exit(sweepExitCode(s));
   }
-  const v = needsSync(branches[0], { offline, mergeCheck });
-  if (!v.ok) { console.error(`needs-sync: ${v.error}`); process.exit(3); }
-  if (flags.has("--json")) console.log(JSON.stringify(v, null, 2));
-  else { if (v.note) console.error(`needs-sync: ${v.note}`); console.log(`${verdictLine(v)} (${v.why})`); }
+  const opts = cliOptions(flags);
+  const v = needsSync(branches[0], { ...opts, mergeCheck });
+  for (const l of cliLines(v, { fetched: opts.fetch, json: flags.has("--json") })) (l.stream === "out" ? console.log : console.error)(l.text);
   process.exit(exitCode(v));
 }

@@ -14,7 +14,7 @@
 // ADOPTED-UNLEASED (#6887 phase 4): the newest `adopts PR #<n>` comment names a session the owner line does not, and
 // no `releases PR #<n>` came after it: the adopter has not written its lease, so its push is refused (ship-pr).
 import { ADOPT_RE, RELEASE_RE } from "./gh-rows.mjs";
-import { ownerKey, sameOwner } from "./write-guard.mjs";
+import { ownerKey } from "./write-guard.mjs";
 
 /** Hours a PARKED lease outlives its until-time (skill `steward` §Lane 3). */
 export const PARK_GRACE_HOURS = 24;
@@ -44,6 +44,15 @@ export function handoffLease(body) {
 }
 /** `landing` | `released` when the owner value starts with that word, else null. Pure. */
 export const leaseWord = (owner) => STATE_WORD.exec(String(owner || ""))?.[1]?.toLowerCase() || null;
+
+/** The named owner, with the Claude provider and session aliases normalized. Other hosts keep their own ids. */
+export function leaseOwnerKey(owner) {
+  const token = String(owner ?? "").trim().replace(STATE_WORD, "").split(/\s+/, 1)[0];
+  const claude = /^(?:cloud|claude|claude-code|claude-cloud):(.*)$/i.exec(token);
+  if (claude) return `cloud:${ownerKey(claude[1])}`;
+  if (/^(?:cse|session)_/i.test(token)) return `cloud:${ownerKey(token)}`;
+  return token;
+}
 
 const byTime = (comments) => [...(comments || [])].sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0));
 
@@ -83,15 +92,13 @@ export function leaseState({ owner, until, labels = [], comments = null, number 
 }
 
 /** ADOPTED-UNLEASED: { session, at } of the newest adoption when the owner line does not name its session and no
- *  release followed it, else null. Compare qualified identities, with a fallback for legacy bare owner IDs. */
+ *  release followed it, else null. Claude aliases refer to the same provider; other owners match by the full token. Pure. */
 export function adoptedUnleased(body, comments, number) {
   const evs = ownerEvents(comments, number);
   const last = evs[evs.length - 1];
   if (!last || last.kind !== "adopt") return null;
-  const id = ownerKey(last.session);
-  // #9259 R8 / #9317: `cse_X` and `session_X` name one session on either side, under any host spelling (sameOwner).
-  // A whole token (#7505 R4): adopter `session_1` is not named by an owner line that says `session_12`.
-  // Another provider (`codex:`) with the same suffix stays a different owner: sameOwner keeps the host.
-  const tokens = String(handoffLease(body).owner).split(/[^\w:-]+/);
-  return id && tokens.some((t) => sameOwner(t, id)) ? null : { session: last.session, at: last.at };
+  // #9259 R8 / #9317: `cse_X` and `session_X` name one session under any Claude host spelling; other providers stay
+  // distinct, and the whole first token decides (#7505 R4: `session_1` is not `session_12`).
+  const id = leaseOwnerKey(last.session);
+  return id && id === leaseOwnerKey(handoffLease(body).owner) ? null : { session: last.session, at: last.at };
 }

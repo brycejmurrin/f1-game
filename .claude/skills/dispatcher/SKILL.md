@@ -36,5 +36,6 @@ Channels, `land` lanes, relayed grants and a shared phone, from a five-worker ru
 1. Nothing launches on its own: an issue waits until the orchestrator's next wave. Ask whether one is running.
 2. `node tools/ci/ready-sweep.mjs --json`: #n absent from the launchable list means it failed the launch rule above
    (a label, a batch, or an open PR closing it); `--issue <n>` prints its cites for agent `finding-verifier`.
-3. Launched but no claim comment on the issue: the worker never started or stood down; read its session
-   (`get_session`, `list_events`) and relaunch once.
+3. Launch reported but no claim comment: reconcile the launch receipt, provider session, issue, and open PR before
+   retrying. An unread or incomplete inventory leaves the launch pending. Relaunch once if the provider confirms
+   the worker never started or stood down and the issue is still eligible.

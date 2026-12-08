@@ -1,0 +1,56 @@
+name: Red train watch
+
+# RED TRAIN WATCH (row G, #9340): a merge train's build closes a train red as soon as a job of its still-running CI
+# has failed (merge-train.mjs failFastJob), but nothing started a build when a job failed: the train waited for the
+# cron or the 30-min sweep (#9295: tooling D red 05:49:24, closed 06:05:02; #9316 7.0 min, #9181 24.2 min). This job
+# starts with the train PR's CI, finds that ci.yml run by the PR's head sha, polls its jobs every 20 s, and on the
+# FIRST failed guard, node-suite, sweep, census or lint job dispatches land.yml's red-train kick (`red` input: it
+# never defers), so the build fails the train within a minute. Once the build has CLOSED the train it cancels that
+# CI run, so its queued browser legs never start (#9345 row E). Quarantine is the build's to judge: a failure it
+# excuses leaves the train open, and then nothing is cancelled. It runs the DEPLOY BRANCH's copy of
+# leg-early-exit.mjs (never the train head's code beside an actions:write token) and never reds anything.
+#
+# ITS OWN WORKFLOW, NOT A ci.yml JOB (2026-12-08). It lived in ci.yml (#9358), and pages.yml calls ci.yml as a
+# reusable workflow granting contents/actions/checks read only. GitHub checks every called job's permissions against
+# that grant at startup, skipped jobs included, so this job's actions: write made every Pages run a startup_failure
+# with zero jobs (runs 48098914892, 48102138715). Out here the deploy gate's token stays read-only;
+# tests/unit/workflow-lint-call-permissions.test.mjs pins the subset rule for every local call.
+on:
+  pull_request:
+    # The same events that start a train's ci.yml run (a train PR is never a draft, so ready_for_review never comes).
+    types: [opened, synchronize, reopened]
+    branches:
+      - claude/f1-game-project-26h3ng
+
+permissions: {}
+
+concurrency:
+  # One watch per train PR; a new head replaces the old head's watch (its CI run is replaced too).
+  group: train-red-watch-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  train-red-watch:
+    name: Red train watch
+    if: ${{ startsWith(github.head_ref, 'train/') && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: write   # reads the CI run's jobs; the one land.yml dispatch; that run's cancel once the train is closed
+      pull-requests: read   # the train PR's state
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: claude/f1-game-project-26h3ng
+          persist-credentials: false
+          sparse-checkout: |   # tools/lib: leg-early-exit imports gh-cli.mjs and repo.mjs
+            tools/ci
+            tools/lib
+      - name: Kick the train build on the first red job
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/ci/leg-early-exit.mjs --watch "$PR"

@@ -4,7 +4,7 @@
  * @skill check-changes
  * apex-tools-mcp — wrap committed tools/ CLIs as MCP tools (apex_* only).
  *
- * One of the SIX .mcp.json servers (beside playwright-official, chrome-devtools, js-debugger, apex-lsp and browserstack).
+ * One of the FIVE .mcp.json servers (beside playwright-official, chrome-devtools, js-debugger and apex-lsp; browserstack is opt-in).
  * The catalog serves the lock-, job- and session-bearing wraps plus the tree checks skills route to by name
  * (2026-11-03 reset: the Codex, inbox and vendor-control tools and the pass-through audits left — plain CLIs);
  * `node tools/mcp/apex-tools-mcp.mjs list-tools` is the live count. Never chrome_*. Local working tree only; no github.io.
@@ -61,7 +61,7 @@ import { shotTimeoutMs } from "../shot/probe-page.mjs";
 import { pathToFileURL } from "node:url";
 import { handleStdioRpc, rpcError } from "./mcp-stdio-host.mjs";
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
-import { extendHarnessSessions, preferredWorkflow, resolveWorkflow, selectHarnessRead, workflowCatalog } from "./apex-workflows.mjs";
+import { extendHarnessSessions, preferredWorkflow, resolveWorkflow, selectHarnessRead, unlistedRoutes, workflowCatalog } from "./apex-workflows.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -3338,8 +3338,10 @@ function publishedInputSchema(t) {
   if (t.inputSchema.properties.requestId) schema.properties.requestId = compactSchema(t.inputSchema.properties.requestId);
   return schema;
 }
-function listTools(compact = true) {
-  return CATALOG.map((t) => compact ? ({
+/** tools/list: every tool but the unlisted tree routes (#9419); `all` (tools/list params.includeRoutes, CLI list-tools)
+ *  publishes those too, for tests and debugging. A route stays callable by name either way. */
+function listTools(compact = true, all = !compact) {
+  return CATALOG.filter((t) => all || !unlistedRoutes.has(t.name)).map((t) => compact ? ({
     name: t.name,
     title: toolAnnotations(t).title,
     description: compactDescription(t.name, t.description),
@@ -3459,27 +3461,21 @@ function extras() {
 // Cursor and Grok controls are scoped to this checkout's origin and dedicated host configuration.
 // Claude Cloud control uses a dedicated profile (Bryce, 2026-12-07, #9027; docs/AGENT-SURFACE.md §Per vendor).
 const ROUTE_PROSE = [
-  "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
-  "VENDOR — apex_harness_sessions reads. Use a small limit and transcript view:messages or view:evidence. apex_cursor_control writes only for this checkout's GitHub origin: no delete, no account-wide cancel. " +
-    "apex_grok_control manages Grok Cloud Agents in the configured environment. " +
-    "apex_claude_cloud_control starts or messages F1 Claude sessions (dedicated profile). " +
-    "apex_cursor_agents stays read-only, as does apex_claude_agents. Sign-in: apex_harness_auth and apex_claude_auth. GitHub (PR body, labels, comments) is the bus.",
-  "WORKFLOWS — apex_capture chooses a capture mode, apex_verify chooses a check, and apex_evidence reads, compares or packs results. " +
-    "Use apex_harness_sessions for reads, apex_harness_auth for sign-in and apex_harness_control for Cloud control. " +
-    "apex_help returns mode schemas. Existing route names remain callable.",
-  "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
-    "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
-    "structured track/game data without a browser: apex_agent {vm:true}; one __apex expr: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +
-    "valid ids: apex_catalog; full text of any tool: apex_help; readiness: apex_doctor; offline viewer page: apex_viewer; " +
-    "plans with no browser: garage shots apex_garage_plan, a UI scenario apex_ui_mission_plan; two saved inspections: apex_ui_diff. " +
-    "Plain CLIs (no wrap): circuit health `node tools/track/audit-circuit.cjs <id> --json`, car parts `node tools/car/parts-ladder.mjs --json`, " +
-    "saved profiles `node tools/perf/query.mjs <file>`, shot targets `node tools/shot/shot-survey.mjs --list-locations --track <id>`.",
-  "BROWSER (apex_status first; one browser at a time; holds the lock) — scene shots: apex_shot, apex_shot_survey; mixed capture sets: apex_capture_set; race HUD: apex_hud_mock (fastest), " +
-    "apex_hud_shot, apex_hud_survey; menu screens: apex_ui_shot, apex_ui_fit, apex_ui_inspect; live __apex: apex_eval, apex_agent, or a persistent apex_track session; " +
-    "garage: apex_garage; frame budget: apex_profile; the shared debug Chromium js-debugger attaches to: apex_debug_chrome. " +
-    "Minutes-long work: apex_job_start, then apex_job_status {wait}; stop one: apex_job_cancel.",
-  "Resources: apex://start-here (this map), apex://debug-hooks (the __apex reference by section). Never github.io (deploy-research subagent). " +
-    "chrome_* is the chrome-devtools MCP. HTTP 127.0.0.1:3713 only.",
+  "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md. " +
+    "A router takes a mode and runs a route; apex_help {tool} gives any tool's full schema; route names stay callable.",
+  "TREE (no browser, no lock) — apex_verify {operation}: pick_tests (groups), select_specs {files} (`floor` = cheapest routed spec), unit_test, " +
+    "cache_check (?v= hashes), fast (pre-push node gate; the local floor is tooling-fast --changed). apex_evidence {operation}: read, compare, pack. " +
+    "Flyby framing apex_frame_report; Node VM data apex_agent / apex_eval {vm:true}; TrackGraph parity apex_graph_parity; model requests apex_track_model_usage; " +
+    "tick traces apex_sim_trace; ids apex_catalog; readiness apex_doctor; offline viewer apex_viewer; plans apex_garage_plan, apex_ui_mission_plan; two inspections apex_ui_diff. " +
+    "CLIs: `node tools/track/audit-circuit.cjs <id> --json`, `node tools/car/parts-ladder.mjs --json`, `node tools/perf/query.mjs <file>`.",
+  "BROWSER (apex_status first; one browser at a time; holds the lock) — apex_capture {mode} or its routes apex_shot, apex_shot_survey, apex_capture_set, " +
+    "apex_hud_mock (fastest), apex_hud_shot, apex_hud_survey, apex_ui_shot; menus apex_ui_fit, apex_ui_inspect; live __apex apex_eval, apex_agent, apex_track; " +
+    "apex_garage; frame budget apex_profile; debug Chromium apex_debug_chrome. Minutes-long: apex_job_start, then apex_job_status {wait}; stop: apex_job_cancel.",
+  "VENDOR — apex_harness_sessions {source} reads (small limit; view:messages or view:evidence); apex_harness_issue reads an issue, apex_harness_inbox the bus; " +
+    "apex_harness_auth signs in. apex_harness_control {provider} writes, dryRun first: cursor-cloud writes only for this checkout's GitHub origin: no delete, " +
+    "no account-wide cancel; grok-cloud in the configured environment; claude-code F1 sessions (dedicated profile). The cursor-api source stays read-only, " +
+    "as does claude-cli. GitHub (PR body, labels, comments) is the bus.",
+  "Resources: apex://start-here (this map), apex://debug-hooks (__apex reference by section). Never github.io. chrome_* is chrome-devtools. HTTP 127.0.0.1:3713 only.",
 ];
 /** The instructions name EVERY tool in the table: the prose routes questions to tools, and a tool it does not name
  *  is appended with the gist of its own catalog description, so a new tool is never missing (W25: 5 of 34 were). */
@@ -3493,7 +3489,7 @@ export function routesFor(catalog, prose = ROUTE_PROSE) {
   };
   return `${text}\nAlso: ${missing.map((t) => `${t.name} (${gist(t.description)})`).join("; ")}.`;
 }
-export const ROUTES = routesFor(CATALOG);
+export const ROUTES = routesFor(CATALOG.filter((t) => !unlistedRoutes.has(t.name)));
 
 // MCP resources: the references an agent reads before calling __apex hooks, served without booting anything.
 // DEBUG-HOOKS.md is ~310 KB, past every client's result cap in one read, so it is served by `## ` section
@@ -3560,7 +3556,7 @@ export async function handleRpc(msg) {
           instructions: ROUTES,
         });
       }
-      if (method === "tools/list") return result({ tools: listTools() });
+      if (method === "tools/list") return result({ tools: listTools(true, params?.includeRoutes === true) });
       if (method === "tools/call") {
         const call = params || {};
         if (typeof call.name !== "string" || !call.name) return error(-32602, "tools/call needs a string name");

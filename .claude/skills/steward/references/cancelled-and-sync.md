@@ -27,8 +27,11 @@ A PR that ends `cancelled` twice with zero failures:
 
 ## When to sync
 
-When to sync is AGENTS.md §Git branch & deploy. `node tools/ci/needs-sync.mjs <branch>` answers it
-(`= sync needed: conflict | union-conflict | github-dirty | stale-red | retest-refused | gate-refused | tip-crossed | tip-red | no`) and `sync-pr` refuses `no` (exit 4) and `tip-red` (exit 5:
+When to sync is AGENTS.md §Git branch & deploy. `node tools/ci/needs-sync.mjs <branch>` answers it on its FIRST line
+(`= sync needed: conflict | union-conflict | github-dirty | stale-red | retest-refused | gate-refused | tip-crossed | tip-red | no`;
+exit 0 no sync needed, 1 sync needed, 3 undecided). It reads the cached `origin/` refs (your push updates your own;
+the CI and gate reads are live); `--fetch` re-reads the remote first and is slow, so background it (#8584 row 5). An
+unresolvable cached ref says to pass `--fetch`. `sync-pr` fetches before it asks the same predicate, and `sync-pr` refuses `no` (exit 4) and `tip-red` (exit 5:
 the deploy tip is red on code, so a sync would import the red; the gate's `base` row holds merges until the fix lands,
 #5425). Only the `deploy:red` fixer's own branch syncs onto a red tip, with `--onto-red-tip`. It also refuses (exit 6) when your local branch has commits `origin/<branch>` lacks, since the merge is built from origin and would drop them (#7171): push them first, then re-run. A newest run that ended `cancelled`
 after at least one job concluded `failure`, or green only on `run_attempt` > 1 after an earlier attempt had a red job
@@ -66,11 +69,12 @@ under the head (an exact `eagerCodeBytes` re-seed, #5975). It needs no `gate` st
 `sync-pr` runs for it, no force flag; then fix what the new CI run shows. An unreadable merge stays `no` and says
 so; `pr-board` skips the merge (it runs `gen:check`), so ask `needs-sync` itself. `--no-merge-check` skips it.
 
-Many PRs: one sweep call, never a loop of single calls (each pays its own fetch and a ~110 s merge):
+Many PRs: one sweep call, never a loop of single calls (each pays its own ~110 s merge):
 `node tools/ci/needs-sync.mjs --prs <n,n,…>`, two or more branch names, or `--all-land` (every open PR with `land`);
 `--json` for the facts. It makes one fetch (`refs/pull/<n>/head`, so a deleted head branch still reads) and one
 deploy-tip read, prints one `= sync needed: <verdict> (<why>) pr=#<n> branch=<b>` line per PR (`unknown` when that
-PR could not be decided) and a `= sweep:` tally. The local merge runs only on a green, behind head that read `no`,
+PR could not be decided) and a `= sweep:` tally; it always fetches, and exits 1 when any PR needs a sync, else 3 when
+one could not be decided, else 0. The local merge runs only on a green, behind head that read `no`,
 never on a train car (the fold screen runs `gen`, `ratchets` and the guards on it), and is cached by (head, tip).
 Exit 0 when any PR needs a sync, else 3 when one could not be decided, else 1.
 

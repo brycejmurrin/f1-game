@@ -270,7 +270,8 @@ counts them. A pc that never connected still closes on `failed` at once.
 
 ### `js/net/netplay.js` — `NetPlay`
 
-the game side (NetPlay.create(G)). AUTHORITY: each peer fully owns its own
+the game side (NetPlay.create(netPlayDeps()): an explicit deps bag built in
+js/game.js, not the G façade, #9281). AUTHORITY: each peer fully owns its own
 car; the host additionally owns the AI and race control — and, since
 2026-10-04, the AI POSES: guests draw the host's AI rather than simulating
 their own (design, wire budget and the silence grace:

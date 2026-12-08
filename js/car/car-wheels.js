@@ -1,4 +1,4 @@
-/* Apex 26 — wheel geometry and rotating/fixed layers; create receives shared primitive builders and palette references. */
+/* Apex 26 — wheel geometry and rotating/fixed layers; create receives shared primitive builders and palette references; createRaceWheels(G, V, k) owns the race wheel caches, phases, pit crew and drawPlayerWheels for CarDraw (#9284 m3). */
 "use strict";
 
 const CarWheels = (function () {
@@ -849,6 +849,389 @@ const CarWheels = (function () {
     return { addWheel, buildFarWheel, buildWheel: atD(buildWheel), buildWheelLayers: atD(buildWheelLayers) };
   }
 
-  return { create, tints, createGarage, phaseStep, wrapPhase, WHEEL_R };
+  // THE PLANTED RACE WHEELS (#9284 m3, carved verbatim out of js/car/car-draw.js): the player and field
+  // wheel-pair caches, the per-frame spin phases, the pit crew and drawPlayerWheels with its deferred
+  // fixed-layer / ring queues. One createRaceWheels(G, V, k) inside CarDraw.create: V is CarDraw's
+  // read-only render view (gfx, camMode, camEye, headlessMode), k the CarDraw internals it shares
+  // (the bounded-mesh put, detail tier, paint stand-ins, decal state, far wheels, resolveLivery).
+  function createRaceWheels(G, V, k) {
+    const { putBoundedMesh, carDetail, carTeam, livOf, teamDecalState, getFarWheels, resolveLivery } = k;
+    const { getBrakeRing, getSpinDisc, getCompoundRing, getCrewMesh } = CarMesh;
+    // Resolved tyre/brake visual tiers for the PLAYER's wheel meshes (drawPlayerWheels
+    // reads these directly — cheap per-frame variable reads, not a per-frame
+    // Parts.getVisualTiers() call). Refreshed whenever parts change (below).
+    let playerTyreTier = 1, playerBrakesTier = 1, playerTyreId = "medium", playerBrakeId = "standard";
+    let playerTyreVisual = null, playerBrakeVisual = null;
+    // WHEELS rides along with the other two wheel-facing categories.
+    let playerWheelId = "standard", playerWheelVisual = null;
+    const WHEEL_MESH_CACHE_MAX = 8;
+    const WHEELS = [
+      { x: -0.79, y: 0.34, z:  1.7, front: true,  rear: false },
+      { x:  0.79, y: 0.34, z:  1.7, front: true,  rear: false },
+      { x: -0.76, y: 0.34, z: -1.6, front: false, rear: true },
+      { x:  0.76, y: 0.34, z: -1.6, front: false, rear: true },
+    ];
+    const _wheelLocal = new Float32Array(16);
+    const _wheelWorld = new Float32Array(16);
+    const _fixedWheelLocal = new Float32Array(16);
+    // Scratch opts for AI brake rings — mutated in place per frame so the car loop
+    // doesn't allocate a fresh literal per ring (up to ~40/frame in a braking pack).
+    const _ringOpts = { emissive: 0, roughness: 0.9, specular: 0, alpha: 1, noAlphaWrite: true };
+    // Deferred wheel/ring queues for drawPlayerWheels — the _shadowMats/_decalMats
+    // shape (parallel arrays, Float32Array(16) pool grown on demand, counter reset
+    // by the consumer). Bounded at 4 each: one car's wheels, drained before return.
+    const _wq = [], _wqMesh = [], _rq = [], _rqEmis = [], _rqAlpha = [], _rqMesh = [];
+    let _wqN = 0, _rqN = 0;
+    // R1 (perf hunt 3): on a backend that coalesces (TLX: gfx.coalesce) the OPAQUE wheel layers go out
+    // through a sibling of the caller's bag carrying `coalesce`, and the backend draws each wheel mesh
+    // of the field as one instanced run. The sibling is refreshed per call (game.js moves emissive per
+    // frame) and is never handed to GLX/WGX, whose draws stay exactly as they were. Rings and spin discs
+    // (alpha < 1) keep the plain _ringOpts path.
+    const _coSib = new WeakMap();
+    function coOpt(o) {
+      if (!o || V.gfx.coalesce !== true || (o.alpha !== undefined && o.alpha < 1)) return o;
+      let s = _coSib.get(o);
+      if (!s) { s = {}; _coSib.set(o, s); }
+      for (const k in o) s[k] = o[k];
+      s.coalesce = true;
+      return s;
+    }
+    // Player wheel meshes, keyed by the resolved TYRES/BRAKES visual tier (band
+    // colour + caliper accent) so a parts change rebuilds the right mesh instead
+    // of drawing stale geometry. Tier "1:1" (both default) matches today's shared
+    // wheelMeshF/wheelMeshR exactly — same team-independent, dark-tyre meshes.
+    // Bounded to the latest WHEEL_MESH_CACHE_MAX tyre:brake pairs.
+    const wheelMeshCache = {};
+    const wheelMeshOrder = [];
+    function freeWheelPair(m) {
+      if (!m) return;
+      if (V.gfx.freeMesh) for (const k of ["F", "R", "FFixed", "RFixed"]) if (m[k]) V.gfx.freeMesh(m[k]);
+    }
+    // A built front/rear layer set → the four GPU meshes, in the order the caches were always filled.
+    function uploadPair(front, rear) {
+      return { F: V.gfx.createMesh(front.rotating), R: V.gfx.createMesh(rear.rotating),
+        FFixed: V.gfx.createMesh(front.fixed), RFixed: V.gfx.createMesh(rear.fixed) };
+    }
+    let _pwKey = "", _pwTyre = null, _pwBrake = null, _pwWheel = null, _pwTint = null, _pwDetail = null, _pwWear = -1;
+    function getPlayerWheelMeshes(car) {
+      const team = car.team;
+      const showWear = typeof GfxQuality !== "undefined" && GfxQuality.feature("tyreWearVisual");
+      const frontWear = showWear ? Number((car.tyreWearF ?? car.tyreWear) >= .5) + (car.flatSpot >= .18 ? 2 : 0) : 0;
+      const rearWear = showWear && (car.tyreWearR ?? car.tyreWear) >= .5 ? 1 : 0;
+      // livery wheel tints (rimTint / caliperTint) join the key: "" when unset, so today's key is unchanged
+      const wt = CarWheels.tints(team && resolveLivery(team));
+      const pd = carDetail().player, wear = frontWear + 4 * rearWear;
+      // Memoised on its inputs as cockpitKey is: a hit concatenates nothing (#7719).
+      if (playerTyreId !== _pwTyre || playerBrakeId !== _pwBrake || playerWheelId !== _pwWheel || wt.key !== _pwTint || pd !== _pwDetail || wear !== _pwWear) {
+        _pwKey = playerTyreId + ":" + playerBrakeId + ":" + playerWheelId + wt.key + (pd ? ":d" + pd : "") + (wear ? ":w" + wear : "");
+        _pwTyre = playerTyreId; _pwBrake = playerBrakeId; _pwWheel = playerWheelId; _pwTint = wt.key; _pwDetail = pd; _pwWear = wear;
+      }
+      const key = _pwKey;
+      return putBoundedMesh(wheelMeshCache, wheelMeshOrder, key, () => {
+        const band = playerTyreVisual && playerTyreVisual.band || Car3D.TYRE_BAND[playerTyreTier];
+        const caliper = wt.cal || (playerBrakeVisual ? playerBrakeVisual.cal : Car3D.BRAKE_CALIPER[playerBrakesTier]);
+        const rim = wt.rim || (playerWheelVisual && playerWheelVisual.rim) || (playerBrakeVisual && playerBrakeVisual.rim);   // the garage's order (CarWheels, Car3D): tint, WHEELS rim, brake rim (#7719)
+        const front = Car3D.buildWheelLayers(0.32, band, caliper, rim, false,
+          playerTyreVisual, playerBrakeVisual, playerWheelVisual, wt.ink, wt.surf, pd, frontWear);
+        const rear = Car3D.buildWheelLayers(0.38, band, caliper, rim, false,
+          playerTyreVisual, playerBrakeVisual, playerWheelVisual, wt.ink, wt.surf, pd, rearWear);
+        return uploadPair(front, rear);
+      }, WHEEL_MESH_CACHE_MAX, freeWheelPair);
+    }
+    // Spin each wheel about its axle ∝ speed and steer the fronts by the smoothed
+    // driver input. local = translate(corner) ∘ rotY(steer) ∘ rotX(spin), composed
+    // straight into a scratch matrix (no per-frame allocation), then into world.
+    // Factory tyre/brake/rim per team, as a planted spinning pair, not glued
+    // to the chassis. Own cache so garage swaps
+    // cannot evict the field (WHEEL_MESH_CACHE_MAX is a player-parts bound).
+    const fieldWheelCache = {};
+    // putBoundedMesh + freeWheelPair: hit promotion so a still-drawn combo is not
+    // FIFO-evicted while a new career R&D key walks in. Each entry is FOUR meshes
+    // (F/R rotating + F/R fixed) = 12 GL objects and ~205 KB of buffers.
+    //
+    // The key is the team's FITTED tyre:brake:wheel ids, so in career/MyTeam the AI
+    // teams' parts change as the season's R&D lands and fresh keys keep appearing
+    // inside one page load; the catalog spans 27 x 27 x 22 combos. Ten new
+    // combinations over a session is +2 MB and 120 orphaned GL objects that live as
+    // long as the tab does. Slow, monotonic, and it never comes back.
+    //
+    // 12 rather than 8: this is the whole FIELD, and evicting a set another car is
+    // still drawing costs a rebuild every frame. The grid is 22 cars but they share
+    // factory parts, so distinct fitted combos in one race are far fewer.
+    const fieldWheelOrder = [];
+    const FIELD_WHEEL_CACHE_MAX = 12;
+    // The ONE wheel-pair wipe (loadCarModel, invalidateFactoryMeshCaches): clearing a cache without its
+    // order array leaves stale keys queued, so the next eviction could free a live mesh (BoundedCache.clear).
+    function freeWheelCaches() {
+      BoundedCache.clear(wheelMeshCache, wheelMeshOrder, freeWheelPair);
+      BoundedCache.clear(fieldWheelCache, fieldWheelOrder, freeWheelPair);
+    }
+    let _fwTints = null;
+    let _fwVt = null;   // the pending build for the hoisted factory below (no closure per car per frame)
+    function getFieldWheelMeshes(team, car) {
+      team = carTeam(team, car);
+      const setup = car && car.visualSetup;
+      const st = setup ? teamDecalState(team, false, setup, car.visStamp) : teamDecalState(team, false);
+      const vt = st.parts;   // permanently cached factory resolve — was ~1260 resolveSetup/s across the drawn field
+      // A pure function of the cached state's parts, so it is built once per state.
+      const wt = CarWheels.tints(livOf(team));   // rimTint / caliperTint: part of the key ("" unset)
+      const base = st.fwKey || (st.fwKey = "field:" + (vt._ids ? vt._ids.tyres + ":" + vt._ids.brakes + ":" + vt._ids.wheels : "1:1:1") + (carDetail().rival ? ":d" + carDetail().rival : ""));
+      // tints() is memoised per livery, so `wt` is identity-stable: the concatenation is built once per state
+      // and tint set, not per car per frame.
+      let key = base;
+      if (wt.key) { if (st.fwKeyWt !== wt) { st.fwKeyWt = wt; st.fwKeyFull = base + wt.key; } key = st.fwKeyFull; }
+      _fwVt = vt; _fwTints = wt;
+      return putBoundedMesh(fieldWheelCache, fieldWheelOrder, key, buildPendingFieldWheels, FIELD_WHEEL_CACHE_MAX, freeWheelPair);
+    }
+    function buildPendingFieldWheels() {
+        const vt = _fwVt;
+        const tyre = vt._visual && vt._visual.tyres;
+        const brake = vt._visual && vt._visual.brakes;
+        const wheel = vt._visual && vt._visual.wheels;
+        const band = (tyre && tyre.band) || Car3D.TYRE_BAND[vt.tyres] || Car3D.TYRE_BAND[1];
+        const wt = _fwTints;
+        const caliper = wt.cal || (brake ? brake.cal : Car3D.BRAKE_CALIPER[vt.brakes]);
+        const rim = wt.rim || (wheel && wheel.rim) || (brake && brake.rim);   // the garage's order (#7719)
+        const rd = carDetail().rival;   // meshHi rival wheels (the level joins fwKey above)
+        const front = Car3D.buildWheelLayers(0.32, band, caliper, rim, false, tyre, brake, wheel, wt.ink, wt.surf, rd);
+        const rear = Car3D.buildWheelLayers(0.38, band, caliper, rim, false, tyre, brake, wheel, wt.ink, wt.surf, rd);
+        // A MARKER, not behaviour (Car3D.build's `field` opt is the same idea): this
+        // cache and getPlayerWheelMeshes() call buildWheelLayers identically, so a
+        // mesh probe cannot otherwise tell a FIELD pair from a PLAYER one, and
+        // parts-mesh-cache.spec.js was measuring the sum of two separate bounds.
+        front.rotating._field = front.fixed._field = rear.rotating._field = rear.fixed._field = true;
+        return uploadPair(front, rear);
+    }
+    const _cq = [];
+    let _cqN = 0;
+    // THE STOP'S CREW at a car held in its box (CarMesh.getCrewMesh): the two
+    // jacks, a wheel gun at each wheel, and the six people who work them, on
+    // the ground in the grounded basis (the jacks lift the car, not
+    // themselves). Within 90 m of the camera; nothing for a car that is not
+    // stopped. doubleSided: the car basis is a reflection (det −1), and
+    // FrontSide alone culls the kit.
+    const _crewOpts = { emissive: 0, doubleSided: true };
+    let _crewDrawn = 0;   // frames that actually submitted the crew mesh (spec / __apex.pit)
+    function drawPitCrew(c, base, opt) {
+      if (!c || c.pitState !== "box") return false;
+      const dx = base[12] - V.camEye[0], dy = base[13] - V.camEye[1], dz = base[14] - V.camEye[2];
+      if (dx * dx + dy * dy + dz * dz > 90 * 90) return false;
+      // The player's stop plays the garage crew's Blender clip (js/garage/pit-crew.js).
+      if (typeof PitCrewAnim !== "undefined" && PitCrewAnim.draw(G, c, base, opt || _crewOpts)) { _crewDrawn++; return true; }
+      const col = (c.team && c.team.color) || [0.30, 0.32, 0.36];
+      const m = getCrewMesh(col);
+      if (!m) return false;
+      V.gfx.draw(m, base, opt || _crewOpts);
+      _crewDrawn++;
+      return true;
+    }
+    function pitCrewDrawn() { const n = _crewDrawn; _crewDrawn = 0; return n; }
+    const VIS_WHEELBASE = WHEELS[0].z - WHEELS[2].z;   // the DRAWN axle spacing (3.3 m)
+    // Visual phases belong to the render frame, not a draw call: a car can be
+    // drawn in the mirror, main view and cockpit, or not drawn at all. Physics
+    // owns c.wheelSpin (traction), so keep this presentation state private.
+    const _wheelPhases = new WeakMap();
+    function advanceWheelPhases(dt) {
+      // game.js calls this exactly once before MirrorPass.render, including
+      // frozen/zero-dt draws. No default state/DOM reads or context allocation.
+      // Math lives on CarWheels.phaseStep (angle += v/R·dt) so the unit pin and
+      // the garage distance path cannot drift from this frame step.
+      const R = PhysicsConsts.WHEEL_R || CarWheels.WHEEL_R;
+      for (let i = 0; i < G.cars.length; i++) {
+        const c = G.cars[i];
+        let phase = _wheelPhases.get(c);
+        if (!phase) { phase = { rear: 0, front: 0 }; _wheelPhases.set(c, phase); }
+        const d = CarWheels.phaseStep(c.speed, dt, R, c.wheelLock || 0);
+        phase.rear = CarWheels.wrapPhase((phase.rear || 0) + d.rear);
+        phase.front = CarWheels.wrapPhase((phase.front || 0) + d.front);
+      }
+    }
+    // `bare` (drawMirrorCar): the 4 rotating wheels at the steer they show and
+    // the spin they hold, and nothing else — no fixed layers, compound stripes,
+    // spin discs, brake rings or far flares (those are Particles, which a second
+    // camera would emit twice). All views read the same frame's private phases;
+    // dt controls spin blur only, never the phase.
+    // lodDrop → LodLadder.car metres, squared once. A stub Parts (no LOD rows) uses the same keys.
+    const drop = (id, key) => (FieldLod.m2 || (k => k === "decal" ? 14400 : k === "flame" ? 3600 : k === "ring" ? 1600 : 57600))((Parts.LOD && Parts.LOD[id] && Parts.LOD[id].lodDrop) || key);
+    const compoundM2 = drop("compound", "flame"), spinM2 = drop("spin_disc", "decal");
+    const ringM2 = drop("brake_ring", "ring"), flareM2 = drop("brake_flare", "flare");
+    // The wheel's world matrix slid tx along its axle, copied into the pooled slot q[n].
+    function axleAt(q, n, tx) {
+      const W = q[n] || (q[n] = new Float32Array(16));
+      W.set(_wheelWorld);
+      W[12] += W[0] * tx; W[13] += W[1] * tx; W[14] += W[2] * tx;
+      return W;
+    }
+    // The far brake flare (Particles, this frame only) on the outer face of a front wheel.
+    function farFlare(side, heatF, flareA) {
+      const tx = side * 0.19, W = _wheelWorld;
+      Particles.flare(W[12] + W[0] * tx, W[13] + W[1] * tx, W[14] + W[2] * tx, 0.16 + 0.10 * heatF, 2.4, 0.85, 0.22, flareA);
+    }
+    function drawPlayerWheels(c, base, dt, opt, frontsOnly, fwdOffset, wScale, bare) {
+      const far = !c.isPlayer && !bare && FieldLod.farWheels(c) ? getFarWheels() : null;
+      const wm = far || (c.isPlayer ? getPlayerWheelMeshes(c) : getFieldWheelMeshes(c.team, c));
+      // Fronts have their own spin so a lock-up (c.wheelLock) freezes them while
+      // the car still moves; the flat spot it leaves bumps them once per rev.
+      const phase = _wheelPhases.get(c);
+      const spR = Math.sin(phase ? phase.rear : 0), cpR = Math.cos(phase ? phase.rear : 0);
+      const spF = Math.sin(phase ? phase.front : 0), cpF = Math.cos(phase ? phase.front : 0);
+      const flat = (c.flatSpot || 0) * 0.004 * (0.5 + 0.5 * cpF);
+      // FRONT-WHEEL ANGLE (visual). An AI's `steer` is a lane-change command,
+      // not a steering angle — its TURNING is the arc it follows — so steerVis
+      // sat near 0 through every bend and the field cornered on straight
+      // wheels. An AI car adds the Ackermann angle atan(L·k) of the bend under
+      // it (kCur; L = the drawn wheelbase; +k is a LEFT turn, +steer is right).
+      // AI-ONLY: the arc must not reach a human car (docs/PHYSICS.md). A
+      // human's wheels show the driver's input, tapered with speed by the
+      // driving model's OWN lock taper (updateCar's lockTaper, 1/(1 + vStd/
+      // STEER_SPEED_REF)) — a twitch at 300 km/h no longer draws hairpin lock.
+      const WSV = PhysicsConsts.WHEEL_STEER_VIS;
+      let steerA = M4.clamp(c.steerVis || 0, -1, 1) * WSV;
+      if (!c.human) steerA = M4.clamp(steerA - Math.atan(VIS_WHEELBASE * (c.kCur || 0)), -WSV, WSV);
+      else if (G.STEER_SPEED_REF > 0) steerA /= 1 + Math.abs(c.speed || 0) * PhysicsConsts.VMAX / (G.vTop() * G.STEER_SPEED_REF);
+      const steerSin = Math.sin(steerA), steerCos = Math.cos(steerA);
+      const ws = wScale || 1;   // widen the tyre along its axle (cockpit view)
+      const wo = coOpt(opt);    // the opaque layers' bag (R1)
+      // The stop, seen (PitLane.stopAnim): a car held in its box is up on its
+      // jacks and its wheels come off outward along their axles.
+      const anim = c.pitState === "box" && G.pits && G.pits.stopAnim ? G.pits.stopAnim(c) : null;
+      const lift = anim ? anim.lift : 0, off = anim ? anim.off : 0;
+      // The camera distance, once per car: the brake rings draw within 40 m
+      // of a rival (the flare from 40 m out to 240 m); everything else for a
+      // rival is gated by the LOD tier below (wheel extras within 50 m).
+      let camD2 = 0;
+      if (!c.isPlayer && !bare) {
+        const dx = base[12] - V.camEye[0], dy = base[13] - V.camEye[1], dz = base[14] - V.camEye[2];
+        camD2 = dx * dx + dy * dy + dz * dz;
+      }
+      // FIELD LOD: past WHEEL_EXTRAS_M a rival drops spin discs but keeps the fixed disc and compound
+      // stripe (tier 1). Past NO_DECAL_M (tier 2) / bare it is rotating wheels only.
+      const lodT = c._lodTier, haveTier = FieldLod.on && (lodT === 0 || lodT === 1 || lodT === 2);
+      const lite = bare || (!c.isPlayer && (haveTier ? lodT >= 1 : FieldLod.wheelsLite(camD2, G.lens && G.lens.fovY)));
+      // Drop fixed + compound only for bare (mirror) or far (tier 2). Lite
+      // (tier 1) keeps them — matches FieldLod.parts().fixedWheels / .compound.
+      const dropFixed = bare || (!c.isPlayer && haveTier && lodT >= 2);
+      const tyreCol = !dropFixed && c.tyre && c.tyre.colour
+        && (c.isPlayer || lite || camD2 < compoundM2) ? c.tyre.colour : null;
+      // SPIN BLUR (CarMesh.getSpinDisc): how far the rim turns THIS frame. Past
+      // ~0.6 rad the spokes start to strobe, by 1.8 rad they alias outright, so
+      // the disc fades in over that band. Per frame on purpose: a low frame
+      // rate aliases sooner, and the blur has to cover what the display shows.
+      // Within the spin_disc lodDrop (decal, 120 m); the player always. Lite (tier ≥ 1) drops it.
+      let frontBlur = 0, rearBlur = 0;
+      if (!lite && camD2 < spinM2 && dt) {
+        const spin = CarWheels.phaseStep(c.speed, dt, PhysicsConsts.WHEEL_R, c.wheelLock || 0);
+        frontBlur = M4.clamp((Math.abs(spin.front) - 0.6) / 1.2, 0, 1);
+        rearBlur = M4.clamp((Math.abs(spin.rear) - 0.6) / 1.2, 0, 1);
+      }
+      // PAST THE RINGS (a rival beyond 40 m): one cheap additive flare per FRONT
+      // disc (Particles.flare — this frame only, outside the pool) on the same
+      // brakeHeat. Mostly a night cue: `opt.emissive` is the wheels' night term
+      // (game.js sets 0.12 after dark, 0 by day), so by day it is a faint fleck
+      // and after dark a braking zone lights up down the straight. Out to
+      // 240 m; past that a 0.4 m disc is under a pixel.
+      const heatF = c.brakeHeat || 0;
+      const flareA = !bare && !c.isPlayer && heatF > 0.15 && camD2 >= ringM2 && camD2 < flareM2 && typeof Particles !== "undefined"
+        ? (heatF - 0.15) / 0.85 * (opt && opt.emissive > 0 ? 0.9 : 0.3) : 0;
+      for (let w = 0; w < WHEELS.length; w++) {
+        const wd = WHEELS[w];
+        if (frontsOnly && wd.rear) continue;   // cockpit: rears sit beside the camera and blob the corners
+        const ss = wd.front ? steerSin : 0, cs = wd.front ? steerCos : 1;
+        const sp = wd.front ? spF : spR, cp = wd.front ? cpF : cpR, side = wd.x < 0 ? -1 : 1;
+        const L = _wheelLocal;
+        // Local X is the wheel axle (tyre width); scale that column by ws to widen.
+        L[0] = cs*ws;    L[1] = 0;      L[2] = -ss*ws;    L[3] = 0;
+        L[4] = ss*sp;    L[5] = cp;     L[6] = cs*sp;     L[7] = 0;
+        L[8] = ss*cp;    L[9] = -sp;    L[10] = cs*cp;    L[11] = 0;
+        // Push the widened wheels outward so they don't intersect the tub.
+        L[12] = wd.x + side * ((ws - 1) * 0.16 + off); L[13] = wd.y + (wd.front ? flat : 0) + lift; L[14] = wd.z + (fwdOffset || 0); L[15] = 1;
+        M4.mulTo(_wheelWorld, base, L);
+        V.gfx.draw(wd.rear ? wm.R : wm.F, _wheelWorld, wo);
+        if (dropFixed) {
+          // Bare (mirror) or far (tier 2): rotating wheel only. The far brake
+          // flare (40-240 m, Particles, outside the pool) is exactly this
+          // range's cue, so it still fires here.
+          if (flareA > 0 && wd.front) farFlare(side, heatF, flareA);
+          continue;   // brake rings are already off past 40 m
+        }
+        const F = _fixedWheelLocal;
+        F[0] = cs*ws; F[1] = 0; F[2] = -ss*ws; F[3] = 0;
+        F[4] = 0; F[5] = 1; F[6] = 0; F[7] = 0;
+        F[8] = ss; F[9] = 0; F[10] = cs; F[11] = 0;
+        F[12] = L[12]; F[13] = L[13]; F[14] = L[14]; F[15] = 1;
+        // DEFERRED, not drawn here. Interleaving rotating/fixed per wheel gives the
+        // VAO sequence F,FFixed,F,FFixed,R,RFixed,R,RFixed — every consecutive pair
+        // differs, so bindVAO's cache collapses NOTHING (the alternating-toggle
+        // shape PERF-FINDINGS 1 already documents). Queued and flushed below in two
+        // runs, the wheels are opaque (alpha 1 => depth write on, blend off) and
+        // non-coplanar, so any order resolves identically under LEQUAL.
+        _wq[_wqN] || (_wq[_wqN] = new Float32Array(16));
+        M4.mulTo(_wq[_wqN], base, F);
+        _wqMesh[_wqN] = wd.rear ? wm.RFixed : wm.FFixed;
+        _wqN++;
+        // Hot brake discs: an emissive ring floating just off the outer wheel face,
+        // ramping with the render-only brakeHeat (bright orange → blooms when hot).
+        const heat = c.brakeHeat || 0;
+        const ringOk = heat > 0.05 && camD2 < ringM2;
+        // The COMPOUND'S STRIPE on the sidewall (getCompoundRing): the record
+        // the car runs on, so a fresh set reads as what it is the moment the
+        // stop fits it. Opaque, queued with the fixed layers.
+        if (tyreCol) axleAt(_cq, _cqN++, side * ((wd.rear ? 0.19 : 0.16) + 0.012));
+        const blur = wd.front ? frontBlur : rearBlur;
+        if (blur > 0.01) {
+          // The disc sits just inside the brake ring's plane so the hot ring
+          // still reads over it; same queue, no emissive.
+          axleAt(_rq, _rqN, side * ((wd.rear ? 0.19 : 0.16) + 0.020));
+          _rqEmis[_rqN] = 0; _rqAlpha[_rqN] = 0.72 * blur; _rqMesh[_rqN] = getSpinDisc();
+          _rqN++;
+        }
+        if (ringOk) {
+          axleAt(_rq, _rqN, side * ((wd.rear ? 0.19 : 0.16) + 0.025));
+          // Pooled, like the AI ring path: this allocated a literal per hot wheel.
+          // Rings are BLENDED with no alpha write and alpha 0.295..1.0, and they
+          // were drawn interleaved with opaque car geometry. A ring writes no
+          // depth, so a LATER car's opaque draw sitting behind it still passes
+          // LEQUAL and paints over it — a live artifact, not just a bind cost.
+          // Queued with the same emissive/alpha it would have had and flushed
+          // after all the opaque wheels, which is both correct and one VAO bind
+          // for the whole car instead of one per ring (getBrakeRing is a single
+          // shared mesh).
+          _rqEmis[_rqN] = 0.30 + 0.70 * heat;
+          _rqAlpha[_rqN] = Math.min(1, 0.25 + heat * 0.9);
+          _rqMesh[_rqN] = null;   // the brake ring
+          _rqN++;
+        } else if (flareA > 0 && wd.front) farFlare(side, heatF, flareA);
+      }
+      // Run 1: the fixed wheel layers, one bind for up to four draws, then
+      // the compound stripes (one shared ring per colour).
+      for (let i = 0; i < _wqN; i++) V.gfx.draw(_wqMesh[i], _wq[i], wo);
+      if (_cqN) {
+        const compoundRing = getCompoundRing(tyreCol);
+        for (let i = 0; i < _cqN; i++) V.gfx.draw(compoundRing, _cq[i], wo);
+      }
+      _cqN = 0;
+      // Run 2: the blended rings, after every opaque wheel of this car.
+      const ro = _ringOpts;
+      for (let i = 0; i < _rqN; i++) {
+        ro.emissive = _rqEmis[i]; ro.alpha = _rqAlpha[i];
+        V.gfx.draw(_rqMesh[i] || getBrakeRing(), _rq[i], ro);
+      }
+      _wqN = 0; _rqN = 0;
+    }
+    // recomputePlayerMods (CarDraw.setPlayerParts) hands over the player's resolved wheel spec.
+    function setPlayer(vt) {
+      playerTyreTier = vt.tyres; playerBrakesTier = vt.brakes;
+      playerTyreId = vt._ids ? vt._ids.tyres : "medium";
+      playerBrakeId = vt._ids ? vt._ids.brakes : "standard";
+      playerTyreVisual = vt._visual && vt._visual.tyres || null;
+      playerBrakeVisual = vt._visual && vt._visual.brakes || null;
+      playerWheelId = vt._ids ? vt._ids.wheels : "standard";
+      playerWheelVisual = vt._visual && vt._visual.wheels || null;
+    }
+    return { WHEELS, coOpt, ringOpts: _ringOpts, setPlayer, freeWheelPair, getFieldWheelMeshes, freeWheelCaches,
+      advanceWheelPhases, drawPlayerWheels, drawPitCrew, pitCrewDrawn };
+  }
+
+  return { create, tints, createGarage, createRaceWheels, phaseStep, wrapPhase, WHEEL_R };
 })();
 Object.freeze(CarWheels);
