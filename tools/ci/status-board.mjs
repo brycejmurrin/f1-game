@@ -57,9 +57,10 @@ import { fileURLToPath } from "node:url";
 import { FRESH_ROOT_AT, isArchived } from "./lib/roles.mjs";
 import { staleClaims } from "./ready-sweep.mjs";
 import { handoffLease } from "./lib/lease.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
 const REPO = "brycejmurrin/f1-game";
-const BRANCH = "claude/f1-game-project-26h3ng";
+const BRANCH = DEPLOY_BRANCH;
 
 /** The living-playbook mirror's ceiling (#8019 D2; orch-restore.mjs MIRROR_MAX_BYTES). */
 export const PLAYBOOK_MAX_BYTES = 8192;

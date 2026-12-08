@@ -35,7 +35,7 @@ const {
 const ROOT = path.resolve(__dirname, "../..");
 const DEFAULT_OUT = path.join(ROOT, "artifacts", "gallery", "tracks");
 const REPO = "https://github.com/brycejmurrin/f1-game";
-const DOC_BRANCH = "claude/f1-game-project-26h3ng";
+const { DEPLOY_BRANCH: DOC_BRANCH } = require("../lib/repo.mjs");
 const pkg = require(path.join(ROOT, "package.json"));
 const GH = parseRepoSlug(pkg.repository?.url);
 

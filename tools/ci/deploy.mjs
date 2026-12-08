@@ -81,6 +81,7 @@ import { strictFlags } from "../lib/cli-args.mjs";
 import { gitRun, gitMust } from "../lib/git-run.mjs";
 import { isBuilt, isRetired } from "../lib/generated-paths.mjs";
 import { applyFragments, EXCLUDED_FILES } from "../check/ratchets.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
@@ -94,7 +95,7 @@ export function usage() {
   return ["usage: node tools/ci/deploy.mjs [flags]", ...lines.slice(a, b + 1).map((l) => l.replace(/^\/\/ ?/, ""))].join("\n");
 }
 const JSON_OUT = flag("--json");
-export const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
+export { DEPLOY_BRANCH };
 const REMOTE = "origin";
 const log = (m) => process.stderr.write(`[deploy] ${m}\n`);
 
