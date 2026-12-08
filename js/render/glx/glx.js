@@ -1036,12 +1036,7 @@ const GLXBackend = (function () {
     return spatialUpscale;
   }
   function getSpatialUpscale() { return spatialUpscale; }
-  function wantSpatialUpscale() {
-    // Fail closed: without a linked SGSR program the canvas must stay at
-    // render size (legacy bilinear stretch) — a present-size canvas with a
-    // render-size viewport letterboxes the 3D view into the corner.
-    return spatialUpscale && renderScale < 0.98 && !!(PST && PST.spatialOk && PST.spatialOk());
-  }
+  function wantSpatialUpscale() { return PostCommon.spatialUpscaleOn(spatialUpscale, renderScale, PST); }   // fails closed
   // CSS-box observation is shared; this backend still owns DPR, the driver
   // clamp and every render-target allocation below.
   let /** @type {ReturnType<typeof CanvasCssSize.create> | null} */ cssSizeCache = null;

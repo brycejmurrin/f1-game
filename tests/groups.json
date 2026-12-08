@@ -1445,6 +1445,8 @@
     "tests/unit/source-integrity.test.mjs",
     "tests/unit/source-pin-hygiene.test.mjs",
     "tests/unit/span-kinds.test.mjs",
+    "// #9283 m1: the shared GLX+TLX spatial-upscale gate truth table + GLX.unsupportedFeature stub. VM + source scan, < 0.1 s.",
+    "tests/unit/spatial-upscale-gate.test.mjs",
     "// The duration HISTORY behind the budget: junit/live-reporter merge,",
     "// the bounded rolling record, the CI-bucket fallback and the growth flag.",
     "// Pure fixtures plus one pass over the committed tests/data/spec-timings.json,",
