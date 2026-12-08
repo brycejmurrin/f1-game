@@ -168,8 +168,9 @@ const InputPadMenu = (function () {
         return true;
       }
       if (t === "INPUT" && (ty === "range" || ty === "number")) {
-        const step = parseFloat(el.step) || 1;
-        const min = el.min === "" ? -Infinity : parseFloat(el.min), max = el.max === "" ? Infinity : parseFloat(el.max);
+        const lim = (s, d) => isFinite(s = parseFloat(s)) ? s : d, rng = ty === "range";
+        const step = Math.max(0, lim(el.step, 0)) || 1;
+        const min = lim(el.min, rng ? 0 : -Infinity), max = lim(el.max, rng ? 100 : Infinity);
         // ONE PRESS IS A VISIBLE MOVE. UI / HUD / BUTTON SIZE step 0.25 over a
         // 130–260 span: stepping by `step` took 400–1040 D-pad presses. A pad
         // press covers ~1/40 of a bounded range (or the slider's own
