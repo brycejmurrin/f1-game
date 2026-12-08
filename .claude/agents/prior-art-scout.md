@@ -15,6 +15,8 @@ hooks:
           command: "$CLAUDE_PROJECT_DIR/tools/hooks/readonly-bash.sh"
 ---
 
+**Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
+
 You list what is ALREADY KNOWN about one slice or topic of Apex 26, so a hunt
 does not re-report it. You are READ-ONLY and you do not judge whether a known
 item is still true — that is agent `finding-verifier`'s job.

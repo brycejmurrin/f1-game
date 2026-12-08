@@ -11,7 +11,8 @@ A quoted string or a heredoc fed to anything but a shell is data: mentioning a r
      Chromium binary, `npm test` / `npm run test` / a browser test group, test-bg (but --status/--tail/--stop),
      verify-change without --fast/--plan, the chrome daemon, the phone-browser server, an apex-tools CLI call of a
      browser tool, tools/check/offline-precache-check.cjs (it launches playwright's chromium itself). Every in-repo launcher refuses on its own through tools/lib/harness.mjs launchChromium when
-     APEX_SUBAGENT is set, which this hook exports into a subagent's node / npm / shell commands (updatedInput).
+     APEX_SUBAGENT is set; a subagent's node / npm / shell / script command must start with `export APEX_SUBAGENT=1`
+     on its own line (the agent cards say so), else it is refused with the exact resend (never rewritten, #9348).
      A subagent also never writes the .claude/allow-* hatches or a guard file.
   3. the commit gate stays reachable: no `git commit --no-verify` / `-n`, no core.hooksPath write or `-c` override.
   4. no `gh run cancel`, `gh pr merge`, `gh pr ready` (global flags such as `-R` included) or their REST / GraphQL
@@ -34,8 +35,8 @@ A command the tokeniser cannot parse is refused (fail closed). These rules catch
 boundary: a verb built at run time, a script file, or a path outside this list passes, and the server-side ruleset
 (Deploy-reset), .githooks/pre-push and CI are what actually bind.
 
-Exit 2 refuses with the reason on stderr; exit 0 with no output lets the permission flow decide; exit 0 with JSON
-carries the subagent marker as updatedInput (no permissionDecision, so the normal flow still decides).
+Exit 2 refuses with the reason on stderr; exit 0 with no output lets the permission flow decide. The hook never
+returns a changed command: it only allows or refuses (auto mode refuses a hook-changed action from 2027-01-15, #9348).
 """
 import json
 import os
@@ -789,17 +790,22 @@ def rule_gh_write(cmds):
             http_write(c)
 
 
-def marker(ti, cmds):
-    """updatedInput that exports APEX_SUBAGENT=1 ahead of a subagent's command, when it runs a program that could
-    reach tools/lib/harness.mjs (node, npm & co, a shell or a script). None when nothing needs it."""
+MARKER = "export APEX_SUBAGENT=1\n"
+
+
+def rule_marker(cmd, cmds):
+    """A subagent's command that runs a program which could reach tools/lib/harness.mjs (node, npm & co, a shell or a
+    script) starts with the APEX_SUBAGENT=1 export on its own line (the agent cards say so), else it is refused with
+    the exact resend. Allow or refuse only: the hook never rewrites a command (#9348)."""
     progs = {c.prog for c in cmds}
     if not progs & ({"node", "npm", "npx", "pnpm", "pnpx", "yarn", "bun", "bunx", "deno", "python", "python3", "make"} | SHELLS) \
             and not any(p.endswith((".mjs", ".js", ".cjs", ".sh", ".py")) for p in progs):
-        return None
-    cmd = ti.get("command") or ""
-    if cmd.startswith("export APEX_SUBAGENT=1\n"):
-        return None
-    return dict(ti, command="export APEX_SUBAGENT=1\n" + cmd)
+        return
+    if cmd.startswith(MARKER):
+        return
+    refuse("a subagent's node / npm / shell / script command starts with `export APEX_SUBAGENT=1` alone on its first "
+           "line (your agent card; AGENTS.md rule 10: the marker makes every in-repo browser launcher refuse). Resend "
+           "it exactly as:\n" + MARKER + cmd)
 
 
 # Rule 6. A CI wait is subscribe_github_ci, then the turn ends (steward host-watch.md step 3).
@@ -965,9 +971,7 @@ def main():
     rule_gh_write(cmds)
     rule_poll(cmds, cmd)
     if sub:
-        upd = marker(ti or {}, cmds)
-        if upd is not None:
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": upd}}))
+        rule_marker(cmd, cmds)
     sys.exit(0)
 
 
