@@ -2161,6 +2161,11 @@
       "presentation": "native",
       "preserve": "Native Apex tool names and the configured stdio/HTTP routes"
     },
+    "tools/mcp/browserstack.mcp.json": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "The opt-in browserstack stdio launch line (#9419)"
+    },
     "tools/mcp/apex-tools-mcp.mjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",

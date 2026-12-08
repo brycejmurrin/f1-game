@@ -70,7 +70,7 @@ agent the hooks `sessionStart` and the MCP ones do not fire; the shell, `preTool
 
 **MCP time-to-tools:** not measured. This worker did not time a cold start (the repo MCP servers were already registered when the turn began), and the Cursor probe receipt on #7854 (comment 7323993916) records no time-to-tools.
 
-**browserstack:** present in `.cursor/environment.json` (`mcpServerAllowlist`) and `.cursor/mcp.json` (`mcpServers.browserstack`), both pointing at `tools/mcp/browserstack-mcp.sh`.
+**browserstack:** opt-in since #9419, in no default catalog: the launch line is `tools/mcp/browserstack.mcp.json` (wrapper `tools/mcp/browserstack-mcp.sh`).
 
 ## Codex thread (`lane:codex`, Bryce's own tool, pull-only)
 
