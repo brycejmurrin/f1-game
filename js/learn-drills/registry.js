@@ -56,10 +56,19 @@ const DrillRegistry = (function () {
     const host = G.drills?.();
     return !!(host && host.active());
   }
-  /** Idempotent: Aero and Undercut only expose define() (no eval-time call); every other descriptor module calls define() at eval. */
+  /** #9174: LAZY_LEARN is injected with no edges, so its files evaluate in ARRIVAL order. A descriptor module that
+   *  evaluated before this file found no registry and its eval-time define() returned null: on a phone's network
+   *  that was most of them, and TRY IN THE CAR did nothing. Each is defined here when its id is still missing. */
+  const LATE = {   // a bare name of a file not evaluated yet throws: ensureDefined's catch skips it (no typeof ladder)
+    lines: () => LinesDrill, "tyre-heat": () => TyreHeatDrill, taper: () => TaperDrill, grip: () => GripDrill, torque: () => TorqueDrill,
+    wake: () => WakeDrill, telemetry: () => TelemetryDrill, harvest: () => HarvestDrill, charge: () => ChargeDrill, rain: () => RainDrill,
+    dive: () => DiveDrill, vsc: () => VscDrill, stint: () => StintDrill,
+  };
+  /** Idempotent. Aero and Undercut only expose define() (no eval-time call); the rest call define() at eval, and again here if that ran too early. */
   function ensureDefined() {
     if (typeof AeroDrill !== "undefined" && typeof AeroDrill.descriptor === "function") define(AeroDrill.descriptor());
     globalThis.UndercutDrill?.define?.();
+    for (const id in LATE) { if (!defs.has(id)) { try { LATE[id]().define(); } catch (_) { /* that file has not evaluated */ } } }
   }
   const get = id => defs.get(id) || null;
   const ids = () => [...defs.keys()];
@@ -102,6 +111,7 @@ const DrillRegistry = (function () {
     });
     let current = null;
     let lastResult = null;
+    let failure = "";   // why the last launch() returned false, for the title's announce (#9174)
 
     // Preserve the original teammate and player for the default two-car drills.
     function field(cars, player) {
@@ -115,11 +125,12 @@ const DrillRegistry = (function () {
     // belong to the drill and are restored when its race ends or cannot start.
     function launch(id, variant) {
       const d = defs.get(id);
-      if (!d || current || G.state !== "menu" || G.netPlay.active()) return false;
-      if (thumbHostBusy()) return false;
+      failure = !d ? "NO DRILL " + id : G.netPlay.active() ? "A MULTIPLAYER SESSION IS OPEN" : G.state !== "menu" ? "THE GAME IS NOT AT THE TITLE"
+        : current || thumbHostBusy() ? "ANOTHER DRILL IS STILL RUNNING" : "";
+      if (failure) return false;
       const s = d.setup;
       const track = Tracks.LIST.findIndex(def => def.id === s.track);
-      if (track < 0) return false;
+      if (track < 0) { failure = "NO TRACK " + s.track; return false; }
       const previous = {
         flow: G.flow, session: G.session, track: G.trackIdx, weather: G.raceWeather, changeable: G.raceChangeable, grid: G.raceGrid,
         duel: G.duel, dirtyAir: G.raceDirtyAir, wind: Wind.level(), goal: G.coach.practiceGoal(),
@@ -164,19 +175,33 @@ const DrillRegistry = (function () {
           if (typeof MenuQuitTail !== "undefined") MenuQuitTail.keepFlow(quitFlow.flow, quitFlow.session);
         },
       };
-      UiExperience.leavePracticePick();
-      G.flow = s.flow;
-      G.session = s.session;
-      G.trackIdx = track;
-      G.raceWeather = s.weather;
-      G.raceChangeable = s.changeable;
-      G.raceGrid = s.grid;
-      G.duel = s.duel;
-      setDirtyAir(variantOf(d, variant).dirtyAir || s.dirtyAir);
-      Wind.setLevel(s.wind);
-      if (typeof d.stage === "function") undo = d.stage(G) || null;
-      if (typeof d.vary === "function") d.vary(G, current.variant);
-      port.startRace();
+      let racing = false;
+      try {   // #9478: a throw from here on left `current` set, and the guard above refused every later drill
+        UiExperience.leavePracticePick();
+        G.flow = s.flow;
+        G.session = s.session;
+        G.trackIdx = track;
+        G.raceWeather = s.weather;
+        G.raceChangeable = s.changeable;
+        G.raceGrid = s.grid;
+        G.duel = s.duel;
+        setDirtyAir(variantOf(d, variant).dirtyAir || s.dirtyAir);
+        Wind.setLevel(s.wind);
+        if (typeof d.stage === "function") undo = d.stage(G) || null;   // a stage() that throws part-way undoes itself
+        if (typeof d.vary === "function") d.vary(G, current.variant);
+        racing = true;
+        port.startRace();
+      } catch (e) {
+        const a = current;
+        current = null;   // first: quitToMenu's end("quit") then reopens nothing (the LEARN door does)
+        failure = "ERROR: " + String(e && e.message || e).slice(0, 80);
+        Log.warn("ui", "drill " + id + " launch threw: " + (e && e.stack || e));
+        try {
+          if (racing) G.quitToMenu();   // startRace's sync head already showed the loading screen and set practice
+          a.restore();
+        } catch (r) { Log.warn("ui", "drill " + id + " rollback threw: " + (r && r.message || r)); }
+        return false;
+      }
       return true;
     }
 
@@ -285,6 +310,7 @@ const DrillRegistry = (function () {
       retry,
       rerun,
       lastResult: () => lastResult,
+      failure: () => failure,
       active: () => current,
       guide: () => (current ? current.guide : null),
       state: () => (current ? { id: current.id, variant: current.variant, staging: current.staging, attempt: current.attempt, live: !!current.run,
