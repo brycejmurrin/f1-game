@@ -28,7 +28,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { CAM_MODE_IDS } from "../helpers/camera-modes.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
-const SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/engine.js"].map((file) =>
+const SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine.js"].map((file) =>
   fs.readFileSync(path.join(ROOT, file), "utf8")).join("\n").replace(/^const\b/gm, "var");
 // A REAL device rate. The sub-octave layer derives its frequency from
 // ctx.sampleRate, so the 8 kHz stand-in this harness used to fake put it under
@@ -3029,7 +3029,7 @@ test("GameAudioSignal.audio() reads the live global at call time", () => {
 // carve. Its own lean harness (v-prefixed) so the IR builds are observable.
 const vRead = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var");
 const V_ENGINE = ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js",
-  "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/ui/platform-session.js"];
+  "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/ui/platform-session.js"];
 const V_SR = 8000;
 
 function vParam(v) {
