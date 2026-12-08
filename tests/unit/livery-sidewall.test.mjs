@@ -120,7 +120,7 @@ test("Car3D.build: no ink = byte-identical car; ink changes only wheel-vertex co
 });
 
 test("wheel mesh call sites pass the ink and the editor has the row (source pins)", () => {
-  const draw = read("js/car/car-draw.js");
+  const draw = read("js/car/car-wheels.js");   // the race wheel caches: CarWheels.createRaceWheels (#9284 m3)
   // `, wt.surf` is the RIM FINISH surface (livery-paint-zones.test.mjs), passed after the ink; car3d passes its
   // PH_RIM stand-in, which CarMaterials.finishPass resolves to that surface (garage-finish-remap.test.mjs).
   // Player wheels carry axle-specific wear after the detail level. Rivals end at the detail level.

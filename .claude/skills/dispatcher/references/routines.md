@@ -66,6 +66,7 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    behind a live screen of the same tip are the orchestrator's to cancel ([ci-run-acts.md](ci-run-acts.md), logged).
 3. `node tools/ci/pr-board.mjs --brief --sessions <each saved list_sessions {mine:true} page>`: every `OWNER-GONE #n`
    or `UNOWNED-DEAD #n` line → `WATCH #n` to the PR sentinel, as is every worker's `UNOWNED #n` (steward §Land 4);
+   `OWNER-UNKNOWN` and `LAND-RED → RECONCILE` require the current owner, head, and lease before taking over.
    `REFUSED <rows>` or `ARM-RACE` on a `→ NONE` row is a stall, not "land.yml has it" (#7837 F1); a `STALE` flag on a
    car of an open train is not (land-stall decides). Each `NEEDS-ORCH … pending|STALE` line gets its
    exact `orchestrator-ack:` for each outstanding request ID (§Cross-host requests).

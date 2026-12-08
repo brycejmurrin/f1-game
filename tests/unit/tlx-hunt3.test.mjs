@@ -821,10 +821,11 @@ test("R1: the AI material is the lit instanced fragment on its own program key; 
 });
 
 test("R1: car-draw.js sends only the OPAQUE wheel layers through a coalescing sibling bag, and only to a backend that asks", () => {
-  const cd = read("js/car/car-draw.js");
-  const fn = cd.slice(cd.indexOf("    const _coSib = new WeakMap();"), cd.indexOf("    // ── decal-queue"));
+  // coOpt and drawPlayerWheels live in CarWheels.createRaceWheels (#9284 m3) and draw through V, car-draw's render view.
+  const cd = read("js/car/car-wheels.js");
+  const fn = cd.slice(cd.indexOf("    const _coSib = new WeakMap();"), cd.indexOf("    // Player wheel meshes, keyed"));
   assert.match(fn, /function coOpt\(o\)/, "coOpt moved — check this test, not the code");
-  const mk = (gfx) => new Function("G", `"use strict"; ${fn} return coOpt;`)({ gfx });
+  const mk = (gfx) => new Function("V", `"use strict"; ${fn} return coOpt;`)({ gfx });
   const o = { roughness: 0.55, emissive: 0 };
   assert.equal(mk({})(o), o, "GLX / WGX: the caller's own bag, untouched");
   const co = mk({ coalesce: true });
@@ -836,10 +837,10 @@ test("R1: car-draw.js sends only the OPAQUE wheel layers through a coalescing si
   assert.equal(co(ring), ring, "alpha < 1 stays per record");
   const body = fnSource(cd, "    function drawPlayerWheels(c, base, dt, opt, frontsOnly, fwdOffset, wScale, bare) {");
   assert.match(body, /const wo = coOpt\(opt\);/);
-  assert.match(body, /G\.gfx\.draw\(wd\.rear \? wm\.R : wm\.F, _wheelWorld, wo\);/);
-  assert.match(body, /G\.gfx\.draw\(_wqMesh\[i\], _wq\[i\], wo\);/);
-  assert.match(body, /G\.gfx\.draw\(compoundRing, _cq\[i\], wo\);/);
-  assert.match(body, /G\.gfx\.draw\(_rqMesh\[i\] \|\| getBrakeRing\(\), _rq\[i\], ro\);/, "rings and discs: the plain blended bag");
+  assert.match(body, /V\.gfx\.draw\(wd\.rear \? wm\.R : wm\.F, _wheelWorld, wo\);/);
+  assert.match(body, /V\.gfx\.draw\(_wqMesh\[i\], _wq\[i\], wo\);/);
+  assert.match(body, /V\.gfx\.draw\(compoundRing, _cq\[i\], wo\);/);
+  assert.match(body, /V\.gfx\.draw\(_rqMesh\[i\] \|\| getBrakeRing\(\), _rq\[i\], ro\);/, "rings and discs: the plain blended bag");
 });
 
 // B14 / R2 (lane TLX-2): the lit textures in three's renderGroup through vendor patch §13, on the REAL

@@ -2,7 +2,7 @@
 /**
  * @doc Pokes repo MCP wrappers (apex_status, chrome-devtools status, js-debugger/apex-lsp list-tools, probe help). No Chromium.
  * @skill check-changes
- * mcp-smoke — poke the repo shell wrappers (all six .mcp.json servers; host attach optional).
+ * mcp-smoke — poke the repo shell wrappers (every .mcp.json server, plus the opt-in browserstack status; host attach optional).
  *
  * Launches each available .mcp.json server with its exact command + args and
  * runs initialize + tools/list without opening a browser. BrowserStack without

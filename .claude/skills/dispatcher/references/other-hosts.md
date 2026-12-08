@@ -85,6 +85,28 @@ Cursor P4/P5 landed in #7863. It implements `GH_TOKEN` identity cleanup and depl
 - Check overlap, leases, gates, and label provenance before taking a cross-session action. Report observations and proposed
   actions in the current chat when write access or authorization is missing. GitHub Actions owns landing and the release train.
 
+### Codex orchestration checkpoints
+
+1. **Intake.** Fetch the deploy tip and check the board, admission, dependencies, older claims, and file overlap before
+   admitting edits. Verify the selected worker's checkout, branch permissions, and required tool routes. Require a
+   `READY` reply with the actual worktree, full base SHA, and dirty status before edits. Keep a protected edit on the
+   attended route described in [the brief](orchestrator-brief.md#the-brief). Use a read-only brief for investigation
+   while an edit is blocked.
+2. **Rotation and restart.** Record the predecessor, successor, open PR leases and heads, pending Needs, and last read
+   bus message. The successor ACKs the handoff; the predecessor stops dispatching and confirms release before the
+   successor posts ACTIVE. A missing session row or expired lease calls for the reconciliation above. If a launch
+   response was lost, check the matching claim, PR, and provider receipt before retrying. Leave an unresolved launch
+   pending if its provider cannot be checked.
+3. **Handback.** Return the issue/PR, actual owner, worktree and full head, changed paths, runner or CI run ID, terminal
+   result, accepted scope, deferred checks, evidence, and named next owner. Accept concise equivalent formatting.
+   Bind the parent acceptance to the integrated candidate and observe draft CI, gate/land, merge, and deployment
+   separately. Follow [Codex's ready/land rule](../../steward/references/vendors.md#codex-thread-lanecodex-bryces-own-tool-pull-only).
+
+For the first pilot use one parent-owned PR and one editing worktree. Two Astra reviewers can split dependency/scope
+review from independent acceptance. The other seats cover intake, implementation, and verification; keep a second edit
+lane read-only until admitted. Exercise recovery with saved board and Needs comments using `orch-restore.mjs --offline`.
+Record duplicate claims, ownerless time, stale-head events, and time to verified handback before expanding concurrency.
+
 ## The brief, as an issue comment
 
 Post one brief per issue. When Cursor’s issue write is unavailable, use the P1 relay above. Use

@@ -743,13 +743,24 @@ test("F4: every LAUNCH block carries source_url (ISSUE and CONTINUE alike), sour
   assert.deepEqual(specProblems({ ...SPEC, branch: "a b" }), ["branch must be a branch name (create_session source_revision)"]);
 });
 
-test("F8: the payload carries the send_message tool; an owned PROTECTED path prints ATTENDED ONLY, a routine one does not", () => {
+test("F8: routine launches carry send_message; a protected edit has only an attended handoff", () => {
   assert.deepEqual(EXTRA_ALLOWED_TOOLS, ["mcp__claude-code-remote__send_message"]);
   for (const spec of Object.values(KIND_SPECS)) assert.equal(lineOf(launchOf(spec), "  extra_allowed_tools:"), '  extra_allowed_tools: ["mcp__claude-code-remote__send_message"]', spec.kind);
-  const hook = launchOf({ ...SPEC, owned: [".claude/hooks/x.py", "tools/ci/brief.mjs"] });
-  assert.equal(lineOf(hook, "  ATTENDED ONLY:"), "  ATTENDED ONLY: .claude/hooks/x.py (PROTECTED: launch while Bryce is on to tap config-ok)");
-  assert.equal(lineOf(launchOf({ ...SPEC, owned: ["tools/ci/brief.mjs"] }), "  ATTENDED ONLY:"), undefined);
+  const protectedSpec = { ...SPEC, owned: [".claude/hooks/x.py", "tools/ci/brief.mjs"] };
+  const { brief, launch } = splitLaunch(renderBrief(protectedSpec));
+  assert.equal(lineOf(brief, "ATTENDED ONLY:"), "ATTENDED ONLY: .claude/hooks/x.py. Hand this brief to Bryce's attended session. The required edit and config approvals still apply.");
+  assert.equal(launch, "");
+  const out = [];
+  const run = (extra) => main(["render", "--spec", "s.json", ...extra], { read: () => JSON.stringify(protectedSpec), log: (l) => out.push(l) });
+  assert.equal(run([]), 2);
+  assert.equal(lineOf(out.pop(), "= brief "), "= brief attended-required — protected edits need an attended session; use --attended to prepare a handoff, or assign read-only research");
+  assert.equal(run(["--attended"]), 0);
+  assert.equal(splitLaunch(out.pop()).launch, "");
   assert.deepEqual(attendedPaths(["./.claude/hooks/x.py", "tools/ci/brief.mjs"]), [".claude/hooks/x.py"]);
+  assert.deepEqual(attendedPaths(["tools/ci/../ci/merge-gate.mjs"]), ["tools/ci/merge-gate.mjs"]);
+  assert.ok(attendedPaths([".claude/hooks"]).length > 0);
+  assert.ok(attendedPaths(["tools/ci/merge-*.mjs"]).includes("tools/ci/merge-gate.mjs"));
+  assert.ok(attendedPaths([".claude/h*/brand-new-hook.sh"]).length > 0);
   const paths = [".claude/hooks/x.py", ".claude/settings.json", "tools/ci/merge-gate.mjs", "tools/ci/brief.mjs", "js/core/log.js"];
   assert.deepEqual(attendedPaths(paths), paths.filter(isProtectedConfigPath), "merge-gate's predicate, never a copied regex");
 });

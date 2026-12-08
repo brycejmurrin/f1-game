@@ -256,7 +256,10 @@ test("attribution: wrong get_session id, a page costlier than the session, or ev
   const a = attribution(evs, sess, "session_017TA52");
   assert.equal(a.ok, false);
   assert.equal(a.why.join("; "), "the page's cumulative cost $77.68 exceeds the session's $53.68", "match /cumulative cost \\$77\\.68 exceeds the session's \\$53\\.68/");
-  assert.equal(attribution(evs, { ...sess.ccr, external_metadata: { usage: { cost_usd: 80 } } }, "cse_017TA52").ok, true, "cse_ and session_ are one id");
+  const scoped = { ...sess.ccr, external_metadata: { usage: { cost_usd: 80 } } };
+  assert.equal(attribution(evs, scoped, "cse_017TA52").ok, true, "cse_ and session_ are one id");
+  assert.equal(attribution(evs, scoped, "claude-cloud:cse_017TA52").ok, true);
+  assert.equal(attribution(evs, scoped, "codex:session_017TA52").ok, false, "a foreign identity cannot match the Claude session");
   assert.equal(attribution(evs, sess, "session_OTHER").why[0], "--session-json is session_017TA52, not session_OTHER", "match /--session-json is session_017TA52, not session_OTHER/");
   const late = attribution(evs, { ...sess.ccr, updated_at: "2026-10-21T03:00:00Z", external_metadata: { usage: { cost_usd: 99 } } });
   assert.equal(late.why.join(), "2 event(s) after its last update (2026-10-21T03:00:00Z)", "match /2 event\\(s\\) after its last update/");
@@ -297,4 +300,31 @@ test("--tally agents splits each thread's calls by method: lsp, grep, read, brow
   assert.equal(tallyAgents(rows),
     "= agent main calls 3 · lsp 0 (0%) · grep 0 (0%) · read 1 · browser 1 · bash 0 · other 1\n" +
     "= agent code-hunter calls 6 · lsp 2 (33%) · grep 2 (33%) · read 1 · browser 0 · bash 1 · other 0");
+});
+
+// #8584 E3: an audit counts tools, Bash heads and denials straight from saved pages, and checks attribution from the
+// get_session fields passed inline (a read-only reader cannot save get_session to a file).
+test("--tally tools, bash and denials count from the pages; --created/--updated refuse another session's page", async () => {
+  const { tallyTools, tallyBash, bashHead, tallyDenials, denialsOf } = await import("../../tools/ci/session-transcript.mjs");
+  const rows = normalize([
+    say(30, [use("d1", "Bash", { command: "export APEX_SUBAGENT=1\nnode tools/ci/ci-watch.mjs --pr 7 --once" })]),
+    say(31, [use("d2", "Bash", { command: "cd /x && grep -rn foo js | head" })]),
+    say(32, [use("d3", "Bash", { command: "for p in 1 2; do gh api x; done" })]),
+    hear(33, [res("d3", "PreToolUse:Bash hook error: [command hook 2]: BLOCKED: poll loop", true)]),
+    say(34, [use("d4", "mcp__github__create_issue", {})]),
+    hear(35, [res("d4", "denied by auto mode", true)], { tool_result_meta: [{ id: "d4", permission_decision: { decision: "deny", reason_type: "classifier" } }] }),
+    say(36, [use("d5", "Bash", { command: "FOO=1 git status --short" }), use("d6", "Read", { file_path: "a.js" })]),
+  ]);
+  assert.equal(tallyTools(rows), "= tools 6 calls: Bash×4 github.create_issue×1 Read×1");
+  assert.equal(tallyBash(rows), "= bash 4 calls: for×1 · git status×1 · grep×1 · node tools/ci/ci-watch.mjs×1");
+  assert.equal(bashHead("python3 -I tools/x.py --a"), "python3 tools/x.py");
+  assert.equal(bashHead(""), "(empty)");
+  assert.deepEqual(denialsOf(rows).map((d) => [d.tool, d.src]), [["Bash", "hook"], ["mcp__github__create_issue", "denied deny/classifier"]]);
+  assert.equal(tallyDenials(rows).split("\n").at(-1), "= denials 2: hook×1 · denied deny/classifier×1");
+  assert.equal(tallyDenials([]), "= denials 0 (none on these pages)");
+  const o = parseArgs(["p.txt", "--tally", "tools,bash,denials", "--created", "2026-12-01T00:00:00Z", "--updated", "2026-12-02T00:00:00Z", "--cost", "3.5"]);
+  assert.deepEqual([o.tally, o.created, o.cost], [["tools", "bash", "denials"], "2026-12-01T00:00:00Z", 3.5]);
+  assert.equal(parseArgs(["p.txt", "--session", "session_x", "--created", "a", "--updated", "b"]).session, "session_x", "inline fields stand in for --session-json");
+  assert.throws(() => parseArgs(["p.txt", "--created", "a"]), /--created and --updated go together/);
+  assert.throws(() => parseArgs(["p.txt", "--created", "a", "--updated", "b", "--session-json", "s.json"]), /two forms of one check/);
 });

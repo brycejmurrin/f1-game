@@ -85,7 +85,6 @@ test("server table names the attached servers and the four that left", () => {
   assert.deepEqual(Object.keys(cfg.mcpServers).sort(), [
     "apex-lsp",
     "apex-tools",
-    "browserstack",
     "chrome-devtools",
     "js-debugger",
     "playwright-official",
@@ -152,9 +151,12 @@ test("bootstrap contract is documented for Cloud + desktop", () => {
   assert.match(agents, /\.agents\/skills/);
   assert.match(read("CLAUDE.md"), /@AGENTS\.md/);
   const settings = JSON.parse(read(".claude/settings.json"));
+  // #9419: browserstack left the catalog (opt-in tools/mcp/browserstack.mcp.json); its settings row goes in a
+  // PROTECTED settings PR, so this pins "every catalog server is approved", not the exact list.
+  const approved = new Set(settings.enabledMcpjsonServers || []);
   assert.deepEqual(
-    [...(settings.enabledMcpjsonServers || [])].sort(),
-    ["apex-lsp", "apex-tools", "browserstack", "chrome-devtools", "js-debugger", "playwright-official"],
+    ["apex-lsp", "apex-tools", "chrome-devtools", "js-debugger", "playwright-official"].filter((n) => !approved.has(n)),
+    [],
     ".claude/settings.json must approve the catalog servers",
   );
   assert.match(doc, /enabledMcpjsonServers/);
@@ -200,7 +202,7 @@ test("Codex .codex/config.toml MCP servers lockstep .mcp.json", () => {
   const toml = read(".codex/config.toml");
   assert.match(toml, /trusted/i);
   const names = Object.keys(cfg.mcpServers).sort();
-  assert.deepEqual(names, ["apex-lsp", "apex-tools", "browserstack", "chrome-devtools", "js-debugger", "playwright-official"]);
+  assert.deepEqual(names, ["apex-lsp", "apex-tools", "chrome-devtools", "js-debugger", "playwright-official"]);
   for (const name of names) {
     assert.match(toml, new RegExp(`\\[mcp_servers\\.${name.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\$&")}\\]`),
       `.codex/config.toml missing [mcp_servers.${name}]`);

@@ -186,21 +186,22 @@ test("no_slot rolls back the car role and disposes the unadopted session", () =>
     "a partially claimed grid car must return to AI ownership");
 });
 
-/** A G façade with just enough of a grid for start() to seat `n - 1` rivals.
- *  What the game was handed is recorded beside the fake (rec(G)), never on it: G has no such members. */
+/** A NetPlay deps bag (#9281 m2: NetPlay.create takes it, never the G façade) with just enough of a grid
+ *  for start() to seat `n - 1` rivals. What the game was handed is recorded beside the fake (rec(G)), never on it. */
 const REC = new WeakMap();
 const rec = (G) => REC.get(G);
-const netOf = (G) => NetPlay.create(G, { qualiNet: REC.has(G) ? REC.get(G).qualiNet : undefined });
+const netOf = (G) => NetPlay.create(G);
 function stubG(n) {
   const r = { cautions: [], quali: [], qLive: [], announcements: [] };
+  // game.js's qualiNet reaches NetPlay.create in its deps bag, not through G (#6496, #9281).
+  r.qualiNet = { onPeerQuali: (d) => { r.quali.push(d); }, onPeerQualiLive: (d) => { r.qLive.push(d); } };
   const G = netStubG(n || 2, 0, {
     lapsTarget: undefined, raceT: undefined, worldFromTrack: undefined,
     gridPreOrdered: undefined, retireCar: undefined,   // real members a test sets later
     announce: (message) => { r.announcements.push(message); },
     applyCaution: (d) => { r.cautions.push(d); },
+    qualiNet: r.qualiNet,
   });
-  // game.js's qualiNet reaches NetPlay.create as a dep, not through G (#6496).
-  r.qualiNet = { onPeerQuali: (d) => { r.quali.push(d); }, onPeerQualiLive: (d) => { r.qLive.push(d); } };
   REC.set(G, r);
   return G;
 }

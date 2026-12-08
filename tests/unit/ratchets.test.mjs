@@ -561,11 +561,12 @@ test("#4257: AT_REF counts css/ at a git ref the same way the live scan counts t
   // index.html plus HEAD's eager scripts for the boot wall (a staged eager-js edit made the pre-commit run red).
   const wallPaths = ["index.html", ...new Set(wallAt("HEAD").files)];
   const dirty = (paths) => cp.execFileSync("git", ["status", "--porcelain", "--", ...paths], { encoding: "utf8" }).trim();
-  const reads = (metric) => (metric.startsWith("eager") ? wallPaths : metric === "typeofGuards" ? ["js/"] : ["css/"]);   // typeofGuards scans js/, not css/ (a staged js edit made the pre-commit run red)
+  const reads = (metric) => (metric.startsWith("eager") ? wallPaths : metric === "typeofGuards" ? ["js/"]   // typeofGuards scans js/, not css/ (a staged js edit made the pre-commit run red)
+    : metric === "gWrites" ? ["js/", "tools/check/g-owners.json"] : ["css/"]);   // gWrites: js/ writes and the owner map (#9281 m2)
   let compared = 0;
   for (const [metric, fn] of Object.entries(AT_REF)) {
     if (dirty(reads(metric))) continue;
-    assert.equal(fn("HEAD"), await TREE_METRICS[metric](), metric);
+    assert.equal(await fn("HEAD"), await TREE_METRICS[metric](), metric);   // gWrites measures async
     compared++;
   }
   if (!compared) t.skip("every path AT_REF reads differs from HEAD in this checkout");

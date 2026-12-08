@@ -14,7 +14,7 @@
  *   they slice module source and rebuild it. vm.runIn*Context loads are NOT counted: tree.vmSrcLoads owns those.
  * typeofGuards: sites in js/ (not circuits/) of `typeof G ==|!= "undefined"|"function"|"object"` where G is a global a
  *   manifest module declares; platform checks (OffscreenCanvas, window, ...) are legitimate and do not count.
- * gWrites (U0.2 of #6920): G.<member> writes through the façade, by file; measured only.
+ * gWrites (U0.2 of #6920): G.<member> writes through the façade, by file; gWritesAt books a branch's own drop (#9281).
  */
 import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/tree-counts.mjs") ? process.argv.slice(2) : [], "Usage: node tools/check/tree-counts.mjs [options]\nCounts behind the `tree` ratchets: CSS classes/spacing/colour, shell nodes, bare catches, waits, sleeps. `--offenders`.\n--help prints this and exits 0.");
@@ -264,7 +264,8 @@ export const AT_REF = {
   eagerScripts: (ref) => wallAt(ref).scripts,
   eagerBytes: (ref) => wallAt(ref).bytes,
   eagerCodeBytes: (ref) => wallAt(ref).codeBytes,
-  typeofGuards: (ref) => typeofGuardsAt(ref),  
+  typeofGuards: (ref) => typeofGuardsAt(ref),
+  gWrites: (ref) => gWritesAt(ref),   // a G carve books its own write drop on a topic branch (#9281 m2)
 };
 
 /** Sheets that space themselves entirely in raw px and read neither --pad nor
@@ -436,6 +437,43 @@ export async function gWriteReport() {
   return (gWriteMemo = rows);
 }
 export const gWrites = async () => (await gWriteReport()).length;
+
+/** git show `ref:rel`, or null when the file is absent at `ref`. */
+function showAt(ref, rel) {
+  try { return cp.execFileSync("git", ["show", `${ref}:${rel}`], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 << 20 }); }
+  catch { return null; }
+}
+
+/** The js/ files that differ between `ref` and the working tree (committed or not). */
+function changedJsSince(ref) {
+  const out = cp.execFileSync("git", ["diff", "--name-only", ref, "--", "js/"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  return out.split("\n").filter((f) => f.endsWith(".js"));
+}
+
+/**
+ * gWrites at a git ref (AT_REF.gWrites, #9281 m2), as a difference over the js/ files changed since `ref`:
+ * today's count, minus each file's writes today (the real scan, by file), plus its writes at `ref`. The `ref`
+ * side scans the old text from its create() parameter, and only when that parameter is `G` (the ctx is always
+ * handed in as `G`), since the factory scan that seeds the real count cannot run at a ref. A file whose ctx
+ * arrives another way (an entry binding) counts 0 at `ref`, so this can under-count a branch's drop; it
+ * over-counts only for a `create(G…)` file game.js never handed G. Head minus this is the branch's OWN drop, which ratchets.mjs's attributeTree books in its fragment.
+ * `now`, `nowByFile`, `changed`, `readAt(ref, rel)` and `owners` are injectable for the unit fixture.
+ */
+export async function gWritesAt(ref, { now = null, nowByFile = null, changed = null, readAt = showAt, owners = null } = {}) {
+  const own = owners || loadOwners().owners;
+  if (now == null || nowByFile == null) {
+    const rows = await gWriteReport();
+    now ??= rows.length;
+    nowByFile ??= rows.reduce((m, r) => m.set(r.file, (m.get(r.file) || 0) + 1), new Map());
+  }
+  let n = now;
+  for (const rel of changed || changedJsSince(ref)) {
+    const old = readAt(ref, rel);
+    const before = old != null && /\bcreate\s*\(\s*G\b/.test(old) ? (await gWriteSites(rel, old, own)).length : 0;
+    n += before - (nowByFile.get(rel) || 0);
+  }
+  return n;
+}
 
 /** file -> count, for a failure message that says WHERE. */
 export const byFile = (rows) => rows.reduce((m, r) => (m[r.file] = (m[r.file] || 0) + 1, m), {});
