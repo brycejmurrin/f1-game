@@ -999,6 +999,7 @@
     "tests/unit/merge-hygiene.test.mjs",
     "tests/unit/merge-surveyor.test.mjs",
     "tests/unit/merge-train-base-run.test.mjs",
+    "tests/unit/merge-train-fold-cost.test.mjs",
     "tests/unit/merge-train-rows.test.mjs",
     "// merge-train: car picking, bisect cap, the git fold and the purity proof a train/ PR's gate reads.",
     "tests/unit/merge-train.test.mjs",
