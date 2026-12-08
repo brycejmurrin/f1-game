@@ -218,3 +218,21 @@ test("bench-capture: missing frame identity is unavailable rather than a claimed
   assert.equal(h.B.step().gpuSample.state, "freshness unavailable");
   assert.equal(h.B.legEnd().gpu.passes, "freshness unavailable");
 });
+
+// #9200 row 12: with GameStore.store present the breadcrumb goes through its raw trio, not localStorage.
+test("bench-capture breadcrumb through GameStore.store when present (#9200)", async () => {
+  const raw = new Map(), via = [];
+  const store = { raw: (k) => { via.push("raw"); return raw.has(k) ? raw.get(k) : null; },
+    rawSet: (k, v) => { via.push("rawSet"); raw.set(k, v); return true; }, rawDel: (k) => { via.push("rawDel"); raw.delete(k); return true; } };
+  let lose;
+  const device = { lost: new Promise((r) => { lose = r; }) };
+  const { B, store: ls } = load({ GameStore: { store }, GLX: { inspectorHost: () => ({ renderer: { backend: { device } } }) } });
+  B.legStart({ label: "Monza" });
+  lose({ reason: "destroyed", message: "reset" });
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(JSON.parse(raw.get(B.CRUMB)).label, "Monza", "the crumb was written through rawSet");
+  assert.equal(J(B.recover()).label, "Monza");
+  assert.equal(raw.has(B.CRUMB), false, "recover cleared it through rawDel");
+  assert.equal(ls.size, 0, "localStorage untouched");
+  assert.ok(["raw", "rawSet", "rawDel"].every((k) => via.includes(k)), String(via));
+});
