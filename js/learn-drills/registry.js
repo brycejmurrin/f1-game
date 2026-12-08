@@ -56,10 +56,19 @@ const DrillRegistry = (function () {
     const host = G.drills?.();
     return !!(host && host.active());
   }
-  /** Idempotent: Aero and Undercut only expose define() (no eval-time call); every other descriptor module calls define() at eval. */
+  /** #9174: LAZY_LEARN is injected with no edges, so its files evaluate in ARRIVAL order. A descriptor module that
+   *  evaluated before this file found no registry and its eval-time define() returned null: on a phone's network
+   *  that was most of them, and TRY IN THE CAR did nothing. Each is defined here when its id is still missing. */
+  const LATE = {   // a bare name of a file not evaluated yet throws: ensureDefined's catch skips it (no typeof ladder)
+    lines: () => LinesDrill, "tyre-heat": () => TyreHeatDrill, taper: () => TaperDrill, grip: () => GripDrill, torque: () => TorqueDrill,
+    wake: () => WakeDrill, telemetry: () => TelemetryDrill, harvest: () => HarvestDrill, charge: () => ChargeDrill, rain: () => RainDrill,
+    dive: () => DiveDrill, vsc: () => VscDrill, stint: () => StintDrill,
+  };
+  /** Idempotent. Aero and Undercut only expose define() (no eval-time call); the rest call define() at eval, and again here if that ran too early. */
   function ensureDefined() {
     if (typeof AeroDrill !== "undefined" && typeof AeroDrill.descriptor === "function") define(AeroDrill.descriptor());
     globalThis.UndercutDrill?.define?.();
+    for (const id in LATE) { if (!defs.has(id)) { try { LATE[id]().define(); } catch (_) { /* that file has not evaluated */ } } }
   }
   const get = id => defs.get(id) || null;
   const ids = () => [...defs.keys()];
