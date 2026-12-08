@@ -1286,6 +1286,7 @@ const LAZY_AUDIO = [
   "js/audio/cues.js",
   "js/audio/venue.js",
   "js/audio/engine.js",
+  "js/audio/music-db.js",     // MusicDb: MY TRACKS' IndexedDB connection (#9274 m3)
   "js/audio/music-lib.js",
   "js/audio/spotify-auth.js", // SpotifyAuth: token store, PKCE, token endpoint (#9274 m1)
   "js/audio/spotify.js",
@@ -1314,6 +1315,7 @@ const LAZY_AUDIO_EDGES = [
   ["js/audio/cues.js", "js/audio/engine.js"],
   ["js/audio/venue.js", "js/audio/engine.js"],
   ["js/audio/engine.js", "js/audio/music-lib.js"],
+  ["js/audio/music-db.js", "js/audio/music-lib.js"], // eval-time destructure of MusicDb
   ["js/audio/engine.js", "js/audio/crowd.js"],
   ["js/audio/voice-pack.js", "js/audio/radio-voice.js"],
   ["js/audio/battle-earcon.js", "js/audio/radio-voice.js"], // stop/halt cancels all owned motifs

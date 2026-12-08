@@ -554,6 +554,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `cues.js` | `GameAudioCues` | LAZY_AUDIO | GameAudioCues: the assist-gated one-shot cues (brake click train, drive brake tone, corner call). create(host) reads the live blip, sfxOk and now service… |
 | `venue.js` | `GameAudioVenue` | LAZY_AUDIO | GameAudioVenue: circuit reverb — the venue a track definition maps to, its generated impulse response (cached per venue, cleared on a context rebuild) and the… |
 | `engine.js` | `GameAudio` | LAZY_AUDIO | GameAudio: WebAudio for Apex 26 — a synthesized/sample-based engine voice and race SFX, plus a streamed-MP3 soundtrack. init() must be called from a user… |
+| `music-db.js` | `MusicDb` | LAZY_AUDIO | MusicDb — the IndexedDB half of MusicLib (js/audio/music-lib.js), carved out whole (#9274 m3): the one connection (open with a deadline, never caching a… |
 | `music-lib.js` | `MusicLib` | LAZY_AUDIO | MusicLib — bring your own music. |
 | `spotify-auth.js` | `SpotifyAuth` | LAZY_AUDIO | SpotifyAuth — the sign-in half of SpotifyMusic (js/audio/spotify.js), carved out whole (#9274 m1): the stored token, the PKCE pieces, the token endpoint and… |
 | `spotify.js` | `SpotifyMusic` | LAZY_AUDIO | SpotifyMusic — OPTIONAL, PERSONAL-USE Spotify Premium soundtrack for Apex 26. |
