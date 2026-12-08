@@ -280,7 +280,7 @@ test("the PUDDLES knob reaches every backend", () => {
 });
 
 // #5777 R24 (batch #7919): the wet road material (game.js _wmRoadWetD, rough 0.14 / spec 0.85) also draws the
-// verge and gravel columns. Tarmac lifts to the film's 0.30, porous ground does not, so the ungated env base made
+// verge and gravel columns (GLX + TLX; WGX frozen by D-049). Tarmac lifts to the film's 0.30, porous ground does not, so the ungated env base made
 // the verge mirror the sky MORE than the road (0.737 vs 0.55). Evaluates the shipped GLX lines on both columns.
 test("wet porous verge keeps no analytic sky mirror; the wet road keeps its 0.55 floor (#5777 R24)", async () => {
   const { gameSource } = await import("../helpers/game-source.mjs");
@@ -299,5 +299,4 @@ test("wet porous verge keeps no analytic sky mirror; the wet road keeps its 0.55
   assert.equal(envBlend(0, 1), clamp((0.40 - r0) / 0.30, 0, 1) * spec, "dry: the gate is wet-only");
   assert.match(glx, /wetSheen = wet \* \(1\.0 - porous\);\s*porousWet = porous;/, "GLX sets porousWet in the wet world block only");
   assert.ok(read("js/render/three/tsl-lit.js").includes(".mul(specular).mul(select(U.wetMax.greaterThan(0.001).and(classifiedCar.not()), porous.oneMinus(), float(1.0)))"), "TLX gate");
-  assert.match(read("js/render/webgpu/wgsl-chunks.js"), /porousWet = porous;[\s\S]*\* specular \* \(1\.0 - porousWet\);/, "WGX gate");
 });

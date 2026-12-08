@@ -1499,7 +1499,6 @@ fn fs_main(in : VSOut, @builtin(front_facing) ff : bool) -> @location(0) vec4<f3
   // when SSR sheds (tier / LITE) or a march misses.
   var wet = 0.0;
   var wetSheen = 0.0;
-  var porousWet = 0.0;   // #5777 R24: gates the gloss env base (glsl-lit.js)
   var puddle = 0.0;   // read again by the env mirror below (Block 5b)
   // Share the porous classification with the post-SSR receiver metadata even
   // when dry: grass/foliage/rock/sand/snow never become polished mirrors.
@@ -1570,7 +1569,6 @@ fn fs_main(in : VSOut, @builtin(front_facing) ff : bool) -> @location(0) vec4<f3
     albedo = albedo * mix(1.0, absorb, wet);
     albedo = albedo * mix(1.0, 0.40, puddle);   // standing water: darker than the sheet
     wetSheen = wet * (1.0 - porous);
-    porousWet = porous;
     rough = mix(rough, 0.30, wetSheen);
     rough = mix(rough, 0.02, puddle);   // near-mirror inside the pool
     f0 = mix(f0, vec3<f32>(0.04), wetSheen * 0.6);    // thin water film dielectric
@@ -1942,8 +1940,7 @@ fn fs_main(in : VSOut, @builtin(front_facing) ff : bool) -> @location(0) vec4<f3
   // On wet up-facing ground a boosted grazing Fresnel tints the surface with the sky
   // gradient reflected in the view ray — the plain-gloss fallback beside the post SSR
   // pass (and the only wet mirror when SSR is shed).
-  // * (1 - porousWet) (#5777 R24, glsl-lit.js): wet verge columns keep no sky mirror.
-  var envBlend = clamp((0.40 - rough) / 0.30, 0.0, 1.0) * specular * (1.0 - porousWet);
+  var envBlend = clamp((0.40 - rough) / 0.30, 0.0, 1.0) * specular;
   envBlend = max(envBlend, max(wetSheen * 0.55, puddle * 0.90));   // PUDDLES: strong mirror even with SSR shed
   if (envBlend > 0.001) {
     let Rw = reflect(-V, N);
