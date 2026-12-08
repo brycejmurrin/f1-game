@@ -23,8 +23,10 @@ import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, schedule
   isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, widenedLine, ciShardFiles,
   LONG_RUN_HINT, LONG_RUN_MS, NARROW_INFRA_TESTS, guardsScope, buildDataDirReaders, closingLine, workflowFailureAnnotations,
   gateVmMatches, gateVmPool, gateVmLine, CSS_SCAN_TEST_RE, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders,
-  GUARDS_HARD_FULL, TRAIN_HEAD_RE, CSS_TREE_SCAN_VIA_TOOL, cssTreeScanners, groupsMembershipDelta }
+  GUARDS_HARD_FULL, TRAIN_HEAD_RE, CSS_TREE_SCAN_VIA_TOOL, cssTreeScanners, groupsMembershipDelta, mergeInProgress, mergeInProgressMessage,
+  lastReport }
   from "../../tools/ci/tooling-fast.mjs";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
 import { GUARDS_CASES, guardsRecall } from "../../tools/ci/select-recall.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -227,6 +229,68 @@ test("a runner schedules by the table it is given, and logs the order it used", 
     assert.match(log, /order=longest-first \(2 with a recorded duration, 0 unmeasured/);
     assert.ok(log.indexOf("START 1/2 ") < log.indexOf("slow.test.mjs"), "slow starts first");
     assert.match(log, /START 1\/2 \S*slow\.test\.mjs/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+const guardsFirstLines = (text) => text.split("\n").filter((l) => l.startsWith("[tooling-fast] guards-first: "));
+
+test("guards first (#8584 row 2): a guards red stops the run before the rest start, and names the red and the skipped count", async () => {
+  const dir = tmp();
+  try {
+    const mk = (n, body = "") => { const f = path.join(dir, `${n}.test.mjs`); fs.writeFileSync(f, `import test from "node:test"; import assert from "node:assert/strict"; test("${n}", () => { ${body} });\n`); return f; };
+    const red = mk("guard-red", "assert.equal(1, 2);");
+    const green = mk("guard-green");
+    const rest = [mk("rest-a"), mk("rest-b"), mk("rest-c")];
+    const run = (files, guardsFirst) => runToolingFast(files, { jobs: 2, order: "list", isolatedFiles: [], localTimingsPath: null,
+      logPath: path.join(dir, "suite.log"), guardsFirst });
+    const r = await run([...rest, red, green], [red, green]);
+    assert.equal(r.ok, false);
+    assert.equal(r.notStarted, 3, "none of the three non-guards files started");
+    assert.deepEqual(r.results.map((x) => path.basename(x.file)).sort(), ["guard-green.test.mjs", "guard-red.test.mjs"]);
+    const log = fs.readFileSync(path.join(dir, "suite.log"), "utf8");
+    const redLine = `[tooling-fast] guards-first: 1 red in the guards tier (${path.relative(ROOT, red)}); 3 of 5 file(s) skipped - fix the red, then re-run`;
+    assert.deepEqual(guardsFirstLines(log), ["[tooling-fast] guards-first: 2 guards file(s) before the other 3; a red there stops the run", redLine]);
+    assert.deepEqual(guardsFirstLines(lastReport(log).lines.join("\n")), [redLine], "--last keeps the guards-first verdict line");
+
+    const g = await run([...rest, green], [green]);
+    assert.equal(g.ok, true);
+    assert.equal(g.notStarted, 0);
+    const starts = fs.readFileSync(path.join(dir, "suite.log"), "utf8").split("\n").filter((l) => / START /.test(l));
+    assert.equal(path.basename(starts[0].split(" ")[3]), "guard-green.test.mjs", "the guards tier starts first");
+    assert.equal(starts.length, 4);
+
+    const only = await run([red, green], [red, green]);
+    assert.equal(only.results.length, 2, "an all-guards selection is one pool: nothing to skip");
+    assert.deepEqual(guardsFirstLines(fs.readFileSync(path.join(dir, "suite.log"), "utf8")), []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("an uncommitted merge (#8584 row 1): mergeInProgress names MERGE_HEAD and the unmerged paths; the refusal says commit first", () => {
+  const dir = tmp();
+  try {
+    const git = initRepo(dir, { branch: "tip" });
+    const put = (f, t) => fs.writeFileSync(path.join(dir, f), t);
+    put("a.txt", "base\n"); put("b.txt", "1\n"); git("add", "."); git("commit", "-qm", "base");
+    assert.equal(mergeInProgress(dir), null, "no merge, no refusal");
+    git("checkout", "-qb", "work"); put("a.txt", "mine\n"); git("commit", "-qam", "mine");
+    git("checkout", "-q", "tip"); put("b.txt", "2\n"); git("commit", "-qam", "tip moves");
+    git("checkout", "-q", "work");
+    git("merge", "-q", "--no-commit", "--no-ff", "tip");
+    const clean = mergeInProgress(dir);
+    assert.equal(clean.sha, git("rev-parse", "tip"));
+    assert.deepEqual(clean.unmerged, [], "a clean uncommitted merge");
+    assert.equal(mergeInProgressMessage(clean), `[tooling-fast] merge in progress (MERGE_HEAD ${clean.sha.slice(0, 7)}): commit the merge first ` +
+      "(sync-pr.md:37); the committed sync scopes the floor to what the merge decided");
+    git("merge", "--abort");
+    git("checkout", "-q", "tip"); put("a.txt", "theirs\n"); git("commit", "-qam", "tip conflicts");
+    git("checkout", "-q", "work");
+    assert.throws(() => git("merge", "-q", "tip"), "a.txt conflicts");
+    const conflicted = mergeInProgress(dir);
+    assert.deepEqual(conflicted.unmerged, ["a.txt"]);
+    assert.equal(mergeInProgressMessage(conflicted), `[tooling-fast] merge in progress (MERGE_HEAD ${conflicted.sha.slice(0, 7)}; 1 unmerged path(s)): ` +
+      "resolve them, then commit the merge first (sync-pr.md:37); the committed sync scopes the floor to what the merge decided");
+    git("add", "a.txt"); git("commit", "-q", "--no-edit");
+    assert.equal(mergeInProgress(dir), null, "the committed merge is a sync again: syncMergeScope's case");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

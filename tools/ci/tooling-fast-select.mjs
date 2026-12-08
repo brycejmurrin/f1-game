@@ -261,6 +261,29 @@ export function syncMergePaths(root = ROOT, opts = {}) {
   }
 }
 
+/**
+ * An UNCOMMITTED merge (#8584 row 1): MERGE_HEAD exists. The tree is dirty, so syncMergeScope and syncMergePaths
+ * refuse it and `--changed` fell back to the branch diff against the OLD merge base, which holds every tip path: the
+ * whole floor, 10-19 min per synced PR. The floor refuses instead of scoping the in-progress merge: a conflicted
+ * merge has no tree worth measuring (unmerged entries, markers), and a clean one is one `git commit` away from the
+ * committed-sync scope syncMergeScope already proves. One rule is right for both.
+ * @returns {{ sha: string, unmerged: string[] }|null}
+ */
+export function mergeInProgress(root = ROOT) {
+  const r = gitRun(["rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd: root });
+  const sha = r.code === 0 ? String(r.out || "").trim() : "";
+  if (!sha) return null;
+  const u = gitRun(["diff", "--name-only", "--diff-filter=U"], { cwd: root });
+  return { sha, unmerged: String(u.out || "").split("\n").map((l) => l.trim()).filter(Boolean) };
+}
+
+/** The one-line refusal for mergeInProgress (sync-pr.md: `git add` / commit → `tooling-fast --changed`). */
+export function mergeInProgressMessage(m) {
+  const state = m.unmerged.length ? `; ${m.unmerged.length} unmerged path(s)): resolve them, then` : "):";
+  return `[tooling-fast] merge in progress (MERGE_HEAD ${m.sha.slice(0, 7)}${state} commit the merge first (sync-pr.md:37); ` +
+    "the committed sync scopes the floor to what the merge decided";
+}
+
 /** deploy.mjs's `REGEN_MESSAGE`: the commit `regenerateDerived` adds on top of a sync merge (prepush-floor.test.mjs pins them equal). */
 export const SYNC_REGEN_SUBJECT = "merge: regenerate derived files on the union (npm run gen)";
 

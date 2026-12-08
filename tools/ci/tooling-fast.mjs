@@ -25,6 +25,8 @@
  *
  *   node tools/ci/tooling-fast.mjs                  # full suite, serial
  *   node tools/ci/tooling-fast.mjs --changed        # vs origin/<deploy> (else local <deploy>; neither: exit 4), untracked files included: affected files only
+ *     (an uncommitted merge, MERGE_HEAD present: exit 5, "commit the merge first"; a widened or full local run starts
+ *     the test:guards tier first and stops on its red, naming the skipped count)
  *   node tools/ci/tooling-fast.mjs --changed --no-sync-shortcut  # a HEAD that is a pure deploy-tip merge selects gen:check + docs only; this selects the branch diff (preflip-probe)
  *   node tools/ci/tooling-fast.mjs --changed --with-vm  # also the gate-only game-vm suites that name a changed path (minutes each)
  *   node tools/ci/tooling-fast.mjs --jobs=3         # …three at a time
@@ -73,13 +75,13 @@ import { DEPLOY_BRANCH } from "./pick-tests.mjs";
 // The floor's data and the --changed selection live in their own modules (#7935 m6): this file runs the floor.
 // Every name they export is re-exported below, so callers of tooling-fast.mjs are unchanged.
 import { TOOLING_FAST_FILES, TIMINGS_FILE, LOCAL_TIMINGS_FILE, loadTimings, ciShardFiles } from "./lib/node-floor.mjs";
-import { syncMergePaths, syncMergeScope, selectSyncMerge, selectToolingFastChanged, TRAIN_HEAD_RE, guardsScope }
+import { syncMergePaths, syncMergeScope, selectSyncMerge, selectToolingFastChanged, TRAIN_HEAD_RE, guardsScope, mergeInProgress, mergeInProgressMessage }
   from "./tooling-fast-select.mjs";
 export { TOOLING_FAST_FILES, TIMINGS_FILE, loadTimings, CI_SHARDS, shardsCoveringFiles, topicalPool, isPlanNeutralData,
   applyFileShard, ciShardFiles } from "./lib/node-floor.mjs";
 export { buildToolingFastPinIndex, guardsRanFiles, NARROWABLE_INFRA, NARROW_INFRA_TESTS, GENERATED_FILES,
   GENERATOR_SOURCE_TESTS, generatorSourceTests, GENERATED_SEED_TESTS, stripGenShellBlocks, isGenShellOnlyChange,
-  generatedOnlyPaths, syncMergePaths, SYNC_REGEN_SUBJECT, syncMergeScope, cleanAutoMerged, selectSyncMerge,
+  generatedOnlyPaths, syncMergePaths, SYNC_REGEN_SUBJECT, syncMergeScope, mergeInProgress, mergeInProgressMessage, cleanAutoMerged, selectSyncMerge,
   unifiedDiffContentLines, isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff,
   GROUPS_JSON, groupsMembershipDelta, classifyNarrowableInfra, GATE_VM_GROUP, gateVmPool, gateVmMatches,
   CSS_SCAN_TEST_RE, CSS_TREE_SCAN_VIA_TOOL, cssTreeScanners, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders,
@@ -326,10 +328,17 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   // performance contracts exclusively; assertions, deadlines and pool limits stay intact.
   const isolated = new Set((opts.isolatedFiles || loadGroups().isolatedFiles || []).map(rel));
   const preflight = new Set((opts.preflightFiles || []).map(rel));
+  // GUARDS FIRST (#8584 row 2): the guards tier runs as its own phase and a red there stops the run before the rest
+  // start, so a structural red on a widened floor reports in ~1 min instead of after ~1150 more files. Only when
+  // something follows it: a selection that is all guards runs as one pool, as before.
+  const guardSet = new Set((opts.guardsFirst || []).map(rel));
   const preflightFiles = files.filter((file) => preflight.has(rel(file)));
-  const isolatedFiles = files.filter((file) => !preflight.has(rel(file)) && isolated.has(rel(file)));
-  const serialCount = preflightFiles.length + isolatedFiles.length;
-  files = [...preflightFiles, ...isolatedFiles, ...files.filter((file) => !preflight.has(rel(file)) && !isolated.has(rel(file)))];
+  let guardFirstFiles = files.filter((file) => !preflight.has(rel(file)) && guardSet.has(rel(file)));
+  if (guardFirstFiles.length + preflightFiles.length >= files.length) guardFirstFiles = [];
+  const first = new Set([...preflightFiles, ...guardFirstFiles].map(rel));
+  const isolatedFiles = files.filter((file) => !first.has(rel(file)) && isolated.has(rel(file)));
+  files = [...preflightFiles, ...guardFirstFiles, ...isolatedFiles,
+    ...files.filter((file) => !first.has(rel(file)) && !isolated.has(rel(file)))];
   const ran = new Set(files.map(rel));
   const fullSuite = ran.size === TOOLING_FAST_FILES.length && TOOLING_FAST_FILES.every((f) => ran.has(f));
   const source = opts.verification ? verificationIdentity(ROOT) : null;
@@ -351,6 +360,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
     `test-timeout=${fmtDur(testTimeoutMs)} file-timeout=${fmtDur(fileTimeoutMs)}`);
 
   if (preflightFiles.length) emit(`preflight prefix=${preflightFiles.map(rel).join(",")} node=${process.version}`);
+  if (guardFirstFiles.length) emit(`guards-first: ${guardFirstFiles.length} guards file(s) before the other ${files.length - preflightFiles.length - guardFirstFiles.length}; a red there stops the run`);
   if (isolatedFiles.length) emit(`isolated prefix=${isolatedFiles.map(rel).join(",")} before parallel pool; order applies within each phase`);
 
   const results = [];
@@ -468,28 +478,47 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   // mean 5.9 min after its first failure. The verdict line is unchanged.
   const bail = opts.bail === true;
   const entries = files.map((file, index) => ({ file, index }));
-  const serialEntries = entries.slice(0, serialCount);
-  const parallelEntries = entries.slice(serialCount);
+  let cut = 0;
+  const take = (n) => entries.slice(cut, (cut += n));
+  const preflightEntries = take(preflightFiles.length);
+  const guardEntries = take(guardFirstFiles.length);
+  const isolatedEntries = take(isolatedFiles.length);
+  const parallelEntries = entries.slice(cut);
   let started = 0;
-  for (const entry of serialEntries) {
-    if (bail && failed > 0) break;
-    started++;
-    await runOne(entry.file, entry.index + 1);
-  }
-  let next = 0;
-  const worker = async () => {
-    while (true) {
-      if (bail && failed > 0) return;
-      const entry = parallelEntries[next++];
-      if (!entry) return;
+  let stopped = false;
+  const halt = () => stopped || (bail && failed > 0);
+  const serial = async (list) => {
+    for (const entry of list) {
+      if (halt()) return;
       started++;
       await runOne(entry.file, entry.index + 1);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(jobs, parallelEntries.length) }, worker));
-  const notStarted = bail && failed > 0 ? files.length - started : 0;
+  const pool = async (list) => {
+    let next = 0;
+    const worker = async () => {
+      while (true) {
+        if (halt()) return;
+        const entry = list[next++];
+        if (!entry) return;
+        started++;
+        await runOne(entry.file, entry.index + 1);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(jobs, list.length) }, worker));
+  };
+  await serial(preflightEntries);
+  await pool(guardEntries);
+  const guardsRed = guardEntries.length > 0 && failed > 0;
+  if (guardsRed) stopped = true;
+  await serial(isolatedEntries);
+  await pool(parallelEntries);
+  const notStarted = halt() ? files.length - started : 0;
   if (progressTimer) clearInterval(progressTimer);
-  if (notStarted) emit(`bail: stopped starting files after the first failure; ${notStarted} of ${files.length} file(s) not started`);
+  if (guardsRed) {
+    const red = results.filter((r) => !r.ok).map((r) => r.file);
+    emit(`guards-first: ${red.length} red in the guards tier (${red.join(" ")}); ${notStarted} of ${files.length} file(s) skipped - fix the red, then re-run`);
+  } else if (notStarted) emit(`bail: stopped starting files after the first failure; ${notStarted} of ${files.length} file(s) not started`);
 
   const suiteDur = Date.now() - suiteStart;
   const ok = failed === 0;
@@ -765,7 +794,7 @@ export function startBg(argv, { branch, logDir = LOGDIR, spawnChild = spawn } = 
 export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", livePid = null, progress = null) {
   if (text == null) return { code: 2, lines: [`[tooling-fast] --last: no floor log at ${log}; start one with: node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg`] };
   const all = String(text).split("\n");
-  const keep = all.filter((l) => /^\[tooling-fast\] (--changed |--bg start|FAIL |  \| |failing files:|log:|source receipt:|gen:check FAILED|= run )/.test(l)
+  const keep = all.filter((l) => /^\[tooling-fast\] (--changed |--bg start|FAIL |guards-first: \d+ red|merge in progress|  \| |failing files:|log:|source receipt:|gen:check FAILED|= run )/.test(l)
     || /^(WIDENED:|= tooling-fast |= bg exit )/.test(l));
   const closing = all.find((l) => /^= tooling-fast (passed|failed)/.test(l));
   // Any trailer without a closing line ended before a verdict (a kill, a crash, or a mode that prints none): not green.
@@ -813,6 +842,15 @@ if (isMain) {
     const r = lastReport(text, path.relative(ROOT, log), pid, readFloorProgress(text, pid));
     for (const l of r.lines) console.log(l);
     process.exit(r.code);
+  }
+  if (parsed.changed && !process.env.GITHUB_ACTIONS) {
+    // Before --bg too: a refusal belongs in the caller's console, not a background log.
+    const m = mergeInProgress();
+    if (m) {
+      console.error(mergeInProgressMessage(m));
+      console.log(closingLine(false, 0, 0));
+      process.exit(5);
+    }
   }
   if (parsed.bg) {
     // One floor at a time (AGENTS.md rule 4): a second detached run would only race the first for the box.
@@ -924,6 +962,9 @@ if (isMain) {
     workflowAnnotations: true,
     preflightFiles: changedMeta?.widened && !parsed.shard && !process.env.CI && !process.env.GITHUB_ACTIONS
       ? LOCAL_PREFLIGHT_FILES : undefined,
+    // A local whole-floor run (widened --changed, or no selection at all) runs the guards tier first and stops on its red.
+    guardsFirst: (changedMeta ? changedMeta.widened : !parsed.files) && !parsed.shard && !process.env.CI && !process.env.GITHUB_ACTIONS
+      ? loadGroups().groups?.["test:guards"]?.files : undefined,
     jobs: parsed.jobs,
     bail: parsed.bail,
     quiet: parsed.quiet,
