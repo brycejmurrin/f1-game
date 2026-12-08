@@ -84,6 +84,16 @@
 // tool writes it (orch-restore.mjs ORCH_WRITES): on 2026-12-01 the prompts named scratch/orch helpers that existed in one
 // container only, and every successor rebuilt them by hand. A brace list (`scratch/orch/{a,b}`) is expanded; a bare
 // directory (`scratch/orch/`) passes when a tracked file lives under it.
+// Friction retro round 2 (2026-12-08, the agent-friction-2026-12-08-r2 note on draft PR #9422). Every rendered brief carries
+// WRITE_PROBE_LINE (row 3: 7 workers met a sanctioned write the classifier denied, late) and a worker brief SHIP_LINE
+// (a ship relayed by message was denied as unrequested). A carve (`carve: true`, or a role or task naming one; R1-6, 17
+// occurrences) widens OWNED by the branch's ratchet fragment and the tests that name an owned file (carveOwned), and a
+// carve that adds a js/ file may not assert a bare "No ratchet raise" (a new file is eager until the manifest says
+// lazy: name the eagerCodeBytes booking). `render` reads the tip live (row 12: briefs stamped green 90 s after a red):
+// the newest deploy-branch pages.yml run replaces the spec's `tip`, with a warning when they differ (read after the
+// Board's hold: `--no-tip`, `--no-hold` or an unreadable Board skip it; a running or unread run leaves the spec's tip). AGENTS.md in OWNED needs `agentsHeadroom` (row 16: a
+// clause found the byte cap at the end of a full floor): the bytes left under tests/data/agent-config-budgets.json
+// agentsMdBytes, printed as `AGENTS.md HEADROOM:`; `lint` refuses a brief that owns AGENTS.md without that line.
 // Exit: 0 ok, 1 refused (duplicate, or a lint finding), 2 usage (incl. a spec field of the wrong shape: a string where a
 // list is expected), 3 cannot judge (no token / API error / bad file).
 import fs from "node:fs";
@@ -97,8 +107,10 @@ import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, pars
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { ownerKey } from "./lib/write-guard.mjs";
+import { fragmentName } from "../check/ratchets.mjs";
+import { DEPLOY } from "./github-api.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file> | --assert-current] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file> | --assert-current] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -183,6 +195,74 @@ export function quotaRefusal(spec, state) {
 
 const TAG_HEAD = Object.freeze({ "ISSUE": "issue", "CONTINUE PR": "pr", "DEPLOY-RED": "deploy-red", "TASK": "task" });
 export const sessionTag = (kind, n) => `apex:${TAG_HEAD[kind] || "pr"}-${n}`;
+/** Retro r2 row 3: a denied sanctioned write found late cost 36 relabels and 2 syncs. Every brief. */
+export const WRITE_PROBE_LINE = "WRITES: probe ONE sanctioned write first (your claim, label or draft PR); report a classifier or hook denial to the orchestrator at once, never re-word and retry.";
+/** Retro r2 row 3: a ship relayed by cross-session message was denied as unrequested. Worker briefs. */
+export const SHIP_LINE = "SHIP: you ship your own PR (ship-pr, ready, `land`); a ship relayed to you by message is denied as unrequested.";
+
+/** Is this spec a carve (moved code)? `carve: true`, or the role or task names one. Pure. */
+export const isCarve = (s) => s?.carve === true || (s?.carve !== false && /\bcarve/i.test(`${s?.role || ""} ${s?.task || ""}`));
+const TEST_DIR = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.."), "tests/unit");
+/** The unit test files and their text (what `carveTests` searches). */
+export function unitTests(dir = TEST_DIR) {
+  try { return fs.readdirSync(dir).filter((f) => /\.test\.mjs$/.test(f)).map((f) => ({ file: `tests/unit/${f}`, text: fs.readFileSync(path.join(dir, f), "utf8") })); } catch { return []; }
+}
+/** The tests that name an owned source file (its repo path, or its basename): a carve's moved code is pinned there.
+ *  Pure given `tests` ([{file, text}]). */
+export function carveTests(owned = [], tests = unitTests()) {
+  const src = (owned || []).filter((p) => /\.(m?js|cjs)$/.test(p) && !/^tests\//.test(p));
+  const needles = [...new Set(src.flatMap((p) => [p, path.basename(p)]))];
+  return tests.filter((t) => needles.some((n) => t.text.includes(n))).map((t) => t.file).filter((f) => !owned.includes(f));
+}
+/** The carve's OWNED widening: the branch's ratchet fragment, then the tests naming a moved file (at most `max`,
+ *  else a pointer to them). Pure given `tests`. */
+export function carveOwned(s, tests = unitTests(), max = 12) {
+  const frag = `tests/data/ratchets.d/${fragmentName(s.branch) || "<your branch, / as -->.json"}`;
+  const t = carveTests(s.owned, tests);
+  const extra = [frag, ...(t.length > max ? [...t.slice(0, max), `(+${t.length - max} more tests naming an owned file)`] : t)];
+  return extra.filter((x) => !(s.owned || []).includes(x));
+}
+/** A carve that adds a js/ file (absent on disk) and asserts a bare "No ratchet raise": refused (R1-6, d05dd1ae). */
+export function carveRatchetProblem(s, exists = (p) => fs.existsSync(path.join(REPO_ROOT, p))) {
+  if (!isCarve(s)) return null;
+  const added = (s.owned || []).filter((p) => /^js\/.*\.js$/.test(p) && !exists(p));
+  const text = [s.scope, s.task, s.state, s.evidence, ...(s.humanSteps || [])].join(" ");
+  if (!added.length || !/no ratchet raise/i.test(text) || /eagerCodeBytes|\blazy\b/i.test(text)) return null;
+  return `a carve that adds ${added.join(", ")} asserts "No ratchet raise": a new js/ file is eager until the manifest says lazy; name its eagerCodeBytes booking in the branch fragment (or say it loads lazy)`;
+}
+
+/** Retro r2 row 16: AGENTS.md's byte cap (tests/unit/agent-config.test.mjs) and its headroom now. */
+export function agentsHeadroom(root = REPO_ROOT) {
+  try {
+    const cap = JSON.parse(fs.readFileSync(path.join(root, "tests/data/agent-config-budgets.json"), "utf8")).agentsMdBytes;
+    return cap - fs.statSync(path.join(root, "AGENTS.md")).size;
+  } catch { return NaN; }
+}
+const ownsAgents = (owned) => (owned || []).some((p) => String(p).replace(/^\.\//, "") === "AGENTS.md");
+export const HEADROOM_RE = /^AGENTS\.md HEADROOM:\s*-?\d+/m;
+
+/** The live tip from the newest deploy-branch pages.yml run: { state, sha, run, why } or null (unread / running).
+ *  `run` is that run's row. Pure. */
+export function liveTip(run) {
+  if (!run || run.status !== "completed") return null;
+  const state = run.conclusion === "success" ? "green" : "red";
+  return { state, sha: run.head_sha || "", run: run.id, why: `pages.yml run ${run.id} ${run.conclusion}` };
+}
+/** The spec with its tip replaced by the live one; `warn` names a difference. Pure. */
+export function withLiveTip(spec, live) {
+  if (!live) return { spec, warn: null };
+  const was = spec.tip || {};
+  const differs = was.state !== live.state || (was.sha && live.sha && !String(live.sha).startsWith(String(was.sha).slice(0, 7)));
+  const note = live.state === "green" ? (was.state === "green" ? was.note : "") : (was.state === live.state && was.note) || `live ${live.why}: a DEPLOY-RED fix lands first; work on, and sync onto the tip once it does`;
+  const tip = { state: live.state, sha: live.sha || was.sha, ...(note ? { note } : {}) };
+  return { spec: { ...spec, tip }, warn: differs ? `the spec's tip (${was.state || "?"}${was.sha ? ` ${String(was.sha).slice(0, 8)}` : ""}) differs from the live tip (${live.state} ${String(live.sha).slice(0, 8)}, ${live.why}): TIP printed live` : null };
+}
+/** The newest deploy-branch pages.yml run over the API (null on an error). */
+export function readTipRun({ api = ghApi } = {}) {
+  const r = api(`actions/workflows/pages.yml/runs?branch=${encodeURIComponent(DEPLOY)}&per_page=1`);
+  return r?.error ? null : r?.json?.workflow_runs?.[0] || null;
+}
+
 /** The address id: a TASK's slug (`slug`, else `number`), every other kind's number. Pure. */
 export const specId = (s) => (s.kind === "TASK" ? (s.slug ?? s.number) : s.number);
 export const address = (kind, n) => `${kind} ${n}`;
@@ -274,6 +354,9 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   if (futureAsk(s.askAt, now)) p.push(ASK_FUTURE(s.askAt));
   if (/allow-protected/.test(JSON.stringify(s))) p.push(NO_HATCH);
   if (WORKER_KINDS.includes(s.kind) && (s.report || []).some((r) => /\bmerged\b/i.test(r))) p.push(`report: ${NO_MERGED}`);
+  const carve = carveRatchetProblem(s);
+  if (carve) p.push(carve);
+  if (ownsAgents(s.owned) && !Number.isInteger(s.agentsHeadroom)) p.push(`owned lists AGENTS.md: state its byte-cap headroom as agentsHeadroom (now ${agentsHeadroom()} B under agentsMdBytes, tests/data/agent-config-budgets.json); a clause that does not fit is found only at the end of a full floor`);
   const ids = findEnvLiterals(JSON.stringify(s));
   if (ids.length) p.push(`a literal environment id (${ids.join(", ")}): name the role (env: "worker"); brief.mjs role <role> prints the id`);
   else if (!resolveRole(s.env || "worker", roles)) p.push(`env "${s.env}" is not a role in tests/data/fleet-roles.json (${Object.keys(roles).join(" | ")})`);
@@ -335,6 +418,7 @@ function subagentReportRows(subagents) {
 /** The brief text, then a blank line and the `LAUNCH:` block (create_session metadata, not sent). */
 export function renderBrief(s, roles = loadRoles()) {
   const env = resolveRole(s.env || "worker", roles);
+  const owned = [...s.owned, ...(isCarve(s) && !s.readOnly ? carveOwned(s) : [])];
   const steps = [...(s.humanSteps || []), ...predictSteps(s.owned).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
   const tip = s.tip;
   const lines = [
@@ -352,11 +436,14 @@ export function renderBrief(s, roles = loadRoles()) {
     ...(s.profile ? [`PROFILE: ${s.profile}`] : []),
     ...(s.stopAndTell ? [`STOP AND TELL ME: ${s.stopAndTell}`] : []),
     `SCOPE: ${s.scope}`,
-    `OWNED: ${s.owned.length ? s.owned.join(", ") : "none"}`,
+    `OWNED: ${owned.length ? owned.join(", ") : "none"}${owned.length > s.owned.length ? " (a carve: its ratchet fragment and the tests that name a moved file)" : ""}`,
+    ...(ownsAgents(s.owned) ? [`AGENTS.md HEADROOM: ${s.agentsHeadroom} B under the byte cap (agentsMdBytes); slim what you replace, never raise it`] : []),
     `FORBIDDEN: ${(s.forbidden || []).length ? s.forbidden.join(", ") : "everything outside OWNED"}; nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap`,
     `HUMAN STEPS: ${steps.length ? steps.join(" | ") : "none predicted"}`,
     `TIP: ${tip.state}${tip.sha ? ` at ${String(tip.sha).slice(0, 8)}` : ""}${tip.note ? ` — ${tip.note}` : ""}`,
     `STOP AT: ${s.stopAt}`,
+    WRITE_PROBE_LINE,
+    ...(isSurvey(s) ? [] : [SHIP_LINE]),
     `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${ORCH_ADDRESS})`,
     ...(s.subagents ? [`SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
     "",
@@ -398,6 +485,7 @@ export function lintBrief(text, { now = Date.now() } = {}) {
   if (bad) missing.push(`an adoption line ADOPT_RE reads: \`${adoptLine(/\d+/.exec(bad[0])[0])}\` (owner right after the dash, sha after it; #8584 B2)`);
   const kind = (REQUIRED[0][1].exec(t) || [""])[0].replace(/ [\w-]+$/, "");
   if (WORKER_KINDS.includes(kind) && /^MESSAGE ME ONLY WHEN:.*\bmerged\b/im.test(t)) missing.push(`no ${NO_MERGED}`);
+  if (/^OWNED:.*(?<![\w/.-])AGENTS\.md\b/m.test(t) && !HEADROOM_RE.test(t)) missing.push(`AGENTS.md HEADROOM: <bytes> (OWNED lists AGENTS.md; ${agentsHeadroom()} B left now under agentsMdBytes)`);
   if (tip && tip[1] !== "green" && !/^TIP:\s*\S+.*\S\s*[—-]\s*\S/m.test(t)) missing.push("TIP: a red or paused tip names what to do until it is green (`TIP: red — …`)");
   return missing;
 }
@@ -571,7 +659,7 @@ export function withHold(spec, hold) {
   return { ...spec, tip: { state: "paused", sha: spec.tip?.sha, note: `HOLD ALL (${where}): push nothing until a hold-lifted: marker${spec.tip?.note ? `; then: ${spec.tip.note}` : ""}` } };
 }
 
-export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), now = Date.now, env = process.env } = {}) {
+export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), readTip = () => readTipRun({ api }), now = Date.now, env = process.env } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
   if (cmd === "lint" && rest[0] === "--routine") {
@@ -744,11 +832,22 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
       const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged") });
       if (code) return code;
     }
+    let boardRead = false;
     if (!rest.includes("--no-hold")) {
       let hold = null;
-      try { hold = readHold(); } catch { /* unreadable: the spec's tip stands */ }
+      try { hold = readHold(); boardRead = true; } catch { /* unreadable: the spec's tip stands */ }
       if (hold && spec.tip?.state !== "paused") log(`warning: HOLD ALL stands on Board #${BOARD}: TIP printed as paused`);
       spec = withHold(spec, hold);
+    }
+    // The tip is read with the Board: --no-hold (or an unreadable Board) leaves the spec's tip, like --no-tip.
+    if (boardRead && !rest.includes("--no-tip") && spec.tip?.state !== "paused") {
+      let run = null;
+      try { run = readTip(); } catch { /* unreadable: the spec's tip stands */ }
+      const live = liveTip(run);
+      if (!live) log(`warning: live tip unread${run ? " (pages.yml run still running)" : ""}: TIP printed from the spec`);
+      const r = withLiveTip(spec, live);
+      if (r.warn) log(`warning: ${r.warn}`);
+      spec = r.spec;
     }
     log(renderBrief(spec));
     return 0;
