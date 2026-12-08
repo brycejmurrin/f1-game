@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import fs from "node:fs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 function boot(withRail = false, withNested = false, withActions = false, withEntry = false) {
   const { document: doc, dispatch } = makeDom();
@@ -36,7 +37,7 @@ function boot(withRail = false, withNested = false, withActions = false, withEnt
     const done = doc.createElement("button"); done.id = "ct-close";
     foot.append(action, done); sheet.append(foot);
   }
-  const ctx = vm.createContext({ document: doc, SettingsNav: nav });
+  const ctx = loadDom(vm.createContext({ document: doc, SettingsNav: nav }));   // Dom.paintPressed (#9550)
   vm.runInContext(fs.readFileSync(new URL("../../js/ui/editor-workspace.js", import.meta.url), "utf8") + "\nglobalThis.api = EditorWorkspace;", ctx);
   const api = ctx.api.attach(root, { entry: withEntry ? "pc-toggle" : null, title: "Camera", note: "Per camera", done: withActions ? "ct-close" : null, rail: withRail ? "ct-rail" : null, launcher: "pm-camera", nav, nested: withNested ? "freecam" : null });
   return { foot, action, nested, doc, nav, settings, launcher, restored, click: () => dispatch(launcher, { type: "click" }), root, sheet, api, workspace: ctx.api, observe: () => observe(), resize: () => resize(), media, density: () => density(), query: () => query };

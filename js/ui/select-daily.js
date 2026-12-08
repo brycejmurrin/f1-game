@@ -16,7 +16,7 @@ const SelectDaily = Object.freeze((function () {
     extra.textContent = " · " + extraBits.join(" · ");
     b.appendChild(extra);
     b.setAttribute("aria-label", "Today: " + p.trackName + " · " + extraBits.join(" · "));
-    b.setAttribute("aria-pressed", selected ? "true" : "false");
+    Dom.paintPressed(b, selected);
     b.title = "Today's challenge (" + p.day + ", local date): fixed McLaren works build and physics; input assists are recorded separately";
     b.onclick = (e) => { e.stopPropagation(); activate(); };
     bar.insertBefore(b, bar.firstChild);
@@ -26,7 +26,7 @@ const SelectDaily = Object.freeze((function () {
     const chip = bar?.querySelector("#sel-daily");
     if (!chip) return;
     chip.classList.remove("active");
-    chip.setAttribute("aria-pressed", "false");
+    Dom.paintPressed(chip, false);
     chip.firstChild.nodeValue = "TODAY'S CHALLENGE · " + daily.plan().trackName.toUpperCase();
   }
 

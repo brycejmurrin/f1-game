@@ -41,7 +41,7 @@ const EditorWorkspace = (function () {
     const label = make("h2", options.title || root.getAttribute("aria-label") || "Editor", "ew-title");
     const toggle = make("button", "Preview", "ew-preview");
     toggle.type = "button";
-    toggle.setAttribute("aria-pressed", "false");
+    Dom.paintPressed(toggle, false);
     toggle.setAttribute("aria-label", "Show unobstructed preview");
     bar.append(label, toggle);
     // The FREE CAMERA door stays on the always-visible toolbar: on a short screen the rail it
@@ -76,7 +76,7 @@ const EditorWorkspace = (function () {
     function setPreview(on) {
       sheet.dataset.editorView = on ? "preview" : "edit";
       toggle.textContent = on ? "Edit" : "Preview";
-      toggle.setAttribute("aria-pressed", String(on));
+      Dom.paintPressed(toggle, on);
       toggle.setAttribute("aria-label", on ? "Return to editor controls" : "Show unobstructed preview");
     }
     toggle.onclick = () => {

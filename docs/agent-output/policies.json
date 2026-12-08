@@ -1051,6 +1051,11 @@
       "presentation": "shared-levels",
       "preserve": "Plan versus sync/push; resumable stage; inherited npm/gen/test exits"
     },
+    "tools/ci/sync-step.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the posted ADOPT line, the UNOWNED #n head7 / HANDBACK #n adopted line to send, the sync-pr next step; exit 0 sync due, 1 no sync (lease landing), 4 handback, 2 usage, 3 API error"
+    },
     "tools/ci/test-bg.mjs": {
       "action": "keep-native",
       "presentation": "native",

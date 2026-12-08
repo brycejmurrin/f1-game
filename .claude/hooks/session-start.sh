@@ -101,6 +101,20 @@ fi
 # to spend before its first real one. Best effort; a missing remote ref prints "?".
 DEPLOY_BRANCH="claude/f1-game-project-26h3ng"
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
+# UPSTREAM (#9190 F11): the shallow single-branch clone leaves the branch without an upstream, so the Stop hook's
+# "unpushed commits" nag fired on a clean branch. Fetch the branch BY NAME with an explicit refspec (the clone's
+# refspec maps only its own branch) and track it when the remote has it; no remote branch is a quiet no-op.
+if [ "$branch" != "?" ] && [ "$branch" != "HEAD" ] && ! git rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+  if [ -n "$DRY" ]; then
+    git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null 2>&1 && status+=("upstream: would set origin/$branch (dry)")
+  else
+    timeout -k 2 20 git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" >/dev/null 2>&1
+    if git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null 2>&1 \
+      && git branch -q --set-upstream-to="origin/$branch" "$branch" >/dev/null 2>&1; then
+      status+=("upstream: origin/$branch")
+    fi
+  fi
+fi
 if git rev-parse --verify -q "origin/$DEPLOY_BRANCH" >/dev/null 2>&1; then
   ab=$(git rev-list --left-right --count "HEAD...origin/$DEPLOY_BRANCH" 2>/dev/null | tr '\t' '/')
 else

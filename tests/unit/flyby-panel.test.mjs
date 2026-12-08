@@ -23,6 +23,7 @@ import vm from "node:vm";
 import { parseBlob, readBlob, blobName, validateShots as bakeValidate, shotErrors as bakeShotErrors, FOV as bakeFov, bake, render, DEFAULT_RE, parseLiteral }
   from "../../tools/gen/bake-flyby.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
@@ -32,6 +33,7 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 test("selecting a flyby shot retains focus and names its panel after the selected tab", () => {
   const { document, byId } = makeDom();
   const sb = { document, FlybyPanel: FP, FlybySeq: { DEFAULT: goodList() }, Log: { info() {} } };
+  loadDom(sb);   // Dom.rovingStep (#9550): dom.js loads long before the editor
   const editor = vm.runInNewContext(read("js/camera/flyby-editor.js") + "\nFlybyEditor", sb, { filename: absSrc("js/camera/flyby-editor.js") });
   const rail = byId("fb-shots"), panel = byId("fb-rows");
   // The mini DOM does not implement the textContent setter's child removal.
@@ -58,6 +60,7 @@ test("selecting a flyby shot retains focus and names its panel after the selecte
 test("an unavailable flyby preview retries on reopening without repeated requests during edits", async () => {
   const { document, byId } = makeDom();
   const sb = { document, FlybyPanel: FP, FlybySeq: { DEFAULT: goodList() }, Log: { info() {}, warn() {} } };
+  loadDom(sb);   // Dom.rovingStep (#9550): dom.js loads long before the editor
   const editor = vm.runInNewContext(read("js/camera/flyby-editor.js") + "\nFlybyEditor", sb, { filename: absSrc("js/camera/flyby-editor.js") });
   const api = editor.create({ $: byId, store: { get: () => null }, els: { pmsettings: byId("pmsettings") }, snapGameCam() {} });
   byId("flyby").hidden = true;
