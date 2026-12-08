@@ -16,9 +16,10 @@ import { loadDom } from "../helpers/dom-vm.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { fakeG, gameCtxMembers } from "../helpers/fake-g.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
-const run = (ctx, f) => vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+const run = (ctx, f) => loadJs(ctx, f, { constToVar: true });
 /** The eager modules the page loads before the door: the HUD policy and the door itself. */
 const EAGER = ["js/camera/cam-groups.js", "js/ui/hud-layout-editor.js", "js/ui/hud-layout-pack.js", "js/ui/hud-layout.js", "js/ui/dock-layout.js"];
 
