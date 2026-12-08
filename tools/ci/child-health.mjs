@@ -28,6 +28,8 @@
  * result is an error. The cause is `quota` when that result (or the row's summaries) names a usage or rate limit
  * (`usage_limit_reached`, "You've hit your … limit", 429), with the reset time when the text carries one; else
  * `failed` / `disconnected`. Without a saved result page a failed child's cause is `unknown` (save its page).
+ * A failed child whose saved page (kinds user + result) ends on a tool_result that is a hook or classifier refusal,
+ * with no error result after it, reads `refused` (#9259 R6): relay the refusal, relaunch only with the fix.
  * A live child whose row reads status_bucket blocked or status_category need_input is WAITING (a permission prompt or a question no
  * human is watching); the brief prints its needs_action so the orchestrator answers it or relaunches the PR
  * (retro 2026-11-25).
@@ -76,6 +78,7 @@ import { fileURLToPath } from "node:url";
 import { api, DEPLOY } from "./github-api.mjs";
 import { extractPage } from "./session-transcript.mjs";
 import { handoffLease, leaseState, leaseWord } from "./lib/lease.mjs";
+import { ownerKey } from "./lib/write-guard.mjs";
 import { normalizeSessionBucket, parseOrchestratorBlocks, lineageSessions, blockTexts, isArchived } from "./lib/roles.mjs";
 import { exitIfHelp, makeFlags } from "../lib/cli-args.mjs";
 
@@ -113,6 +116,39 @@ export function lastResult(text) {
   return results.length ? { ...results[results.length - 1].b, created_at: results[results.length - 1].at } : null;
 }
 
+/** A tool_result text that is a hook or classifier refusal (#9259 R6): a PreToolUse hook block, a `BLOCKED:` line,
+ *  or a permission denial. Pure. */
+export const REFUSAL = /^\s*(?:PreToolUse\b|BLOCKED:|Permission (?:to use \S+ )?(?:has been |was )?denied|\S+ (?:was )?denied by (?:the )?(?:hook|classifier|auto mode))/i;
+
+const userBody = (ev) => ev.user && (ev.user.internal_anthropic_catchall || ev.user);
+const resultBody = (ev) => ev.result && (ev.result.internal_anthropic_catchall || ev.result);
+const contentText = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => (typeof x === "string" ? x : x?.type === "text" ? x.text : "")).join(" ") : "");
+
+/** { text, at } when the newest tool_result on a saved `list_events` page (kinds user + result) is a hook or
+ *  classifier refusal and no error result and no other tool_result follows it, else null (#9259 R6). Pure. */
+export function lastRefusal(text) {
+  const { events } = extractPage(text);
+  const evs = events.map((ev, i) => ({ ev, i, at: ev.created_at || "" }))
+    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.i - b.i));
+  let refusal = null;
+  for (const { ev, at } of evs) {
+    const u = userBody(ev);
+    const content = u?.message?.content;
+    if (Array.isArray(content)) {
+      const meta = new Map((u.tool_result_meta || []).map((m) => [m.id, m]));
+      for (const r of content.filter((c) => c && c.type === "tool_result")) {
+        const out = oneLine(contentText(r.content));
+        const m = meta.get(r.tool_use_id) || {};
+        const denied = m.permission_decision?.decision === "deny" || !!m.non_execution_kind;
+        refusal = denied || REFUSAL.test(out) ? { text: (out || "(permission denied)").slice(0, 80), at } : null;
+      }
+    }
+    const b = resultBody(ev);
+    if (b && typeof b === "object" && (b.is_error === true || /error/i.test(b.subtype || ""))) refusal = null;
+  }
+  return refusal;
+}
+
 /** The row half of the DEAD test, shared with pr-board's sentinel reconcile (#1780 c7405520684 rank 4): `archived`
  *  (nothing can resume there), `failed` (status_bucket failed), `disconnected` (lost its worker), else null. A
  *  result page can still make a live-looking row dead (classifyChild). Pure. */
@@ -124,8 +160,8 @@ export function sessionDeath(row) {
   return null;
 }
 
-/** One child's health from its list_sessions row and (optional) newest result body. Pure. */
-export function classifyChild(row, result = null) {
+/** One child's health from its list_sessions row, (optional) newest result body and (optional) lastRefusal. Pure. */
+export function classifyChild(row, result = null, refusal = null) {
   const bucket = normalizeSessionBucket(row.status_bucket);
   const resultText = result ? oneLine([result.result, ...(result.errors || []), result.subtype, result.terminal_reason].filter(Boolean).join(" · ")) : "";
   const rowText = oneLine([row.task_summary, row.post_turn_summary?.recent_action, row.post_turn_summary?.needs_action].filter(Boolean).join(" · "));
@@ -139,6 +175,7 @@ export function classifyChild(row, result = null) {
   if (dead) {
     if ((resultErr && LIMIT.test(resultText)) || LIMIT.test(rowText)) cause = "quota";
     else if (disconnected) cause = "disconnected";
+    else if (refusal && !resultErr) cause = "refused";
     else if (result) cause = "failed";
     else cause = "unknown";
   }
@@ -149,12 +186,13 @@ export function classifyChild(row, result = null) {
     resets: cause === "quota" ? resetOf(evidence) : null,
     at: result?.created_at || row.updated_at || null,
     evidence: evidence.slice(0, 200),
+    refused: cause === "refused" ? refusal.text : null,
   };
 }
 
 /** The comparable part of a session id: `cse_X` (the id the session reads of itself) and `session_X` (list_sessions'
  *  id) are one session (#9180: 24 of 29 false OWNER-GONE rows, surface audit S8). Pure. */
-export const sessionKey = (id) => String(id || "").replace(/^(?:session|cse)_/, "");
+export const sessionKey = (id) => ownerKey(id).replace(/^session_/, "");
 
 /** The session id in a Hand-off `owner:` value (`claude:session_…`), else null. Pure. */
 export function ownerSession(owner) {
@@ -319,7 +357,7 @@ export const watchingSet = (v) => new Set(String(v || "").split(/[\s,]+/).map((x
 export function render(children, rows) {
   const dead = children.filter((c) => c.dead);
   const lines = [`= child-health: ${children.length} children, ${dead.length} dead, ${rows.length} PR${rows.length === 1 ? "" : "s"} with a dead owner`];
-  for (const c of dead) lines.push(`DEAD ${c.id} ${c.cause}${c.resets ? ` resets ${c.resets}` : ""} — ${c.title.slice(0, 70)}${c.cause === "unknown" ? " (save its list_events kinds:[result] page)" : ""}`);
+  for (const c of dead) lines.push(`DEAD ${c.id} ${c.cause}${c.resets ? ` resets ${c.resets}` : ""} — ${c.title.slice(0, 70)}${c.cause === "unknown" ? " (save its list_events kinds:[user, result] page)" : ""}${c.cause === "refused" ? ` · last tool refused: ${c.refused} → relay the refusal, relaunch only with the fix` : ""}`);
   for (const c of children.filter((k) => k.waiting)) lines.push(`WAITING ${c.id} need_input — ${c.title.slice(0, 50)}${c.needs ? ` · ${c.needs}` : ""} → answer it, or park and relaunch its PR`);
   for (const r of rows) lines.push(`${r.act.padEnd(8)} #${r.pr} owner ${r.session} (${r.cause}) → ${r.next}`);
   return lines.join("\n");
@@ -371,11 +409,12 @@ async function main(argv) {
     results = new Map(resultArgs.map((a) => {
       const eq = a.indexOf("=");
       if (eq < 1) throw new Error(`--results wants <session id>=<file>, got ${a}`);
-      return [a.slice(0, eq), lastResult(fs.readFileSync(a.slice(eq + 1), "utf8"))];
+      const page = fs.readFileSync(a.slice(eq + 1), "utf8");
+      return [a.slice(0, eq), { result: lastResult(page), refusal: lastRefusal(page) }];
     }));
   } catch (e) { console.error(`child-health: ${e.message}`); return 2; }
-  const children = withSentinels(rows.map((r) => classifyChild(r, results.get(r.id) || null)),
-    allRows.map((r) => classifyChild(r, results.get(r.id) || null)), recorded);
+  const children = withSentinels(rows.map((r) => classifyChild(r, results.get(r.id)?.result || null, results.get(r.id)?.refusal || null)),
+    allRows.map((r) => classifyChild(r, results.get(r.id)?.result || null, results.get(r.id)?.refusal || null)), recorded);
   let prs;
   if (f.flag("--prs")) {
     try { prs = JSON.parse(fs.readFileSync(f.flag("--prs"), "utf8")); } catch (e) { console.error(`child-health: ${e.message}`); return 2; }

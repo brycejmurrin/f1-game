@@ -57,6 +57,10 @@ test("adopted-unleased: #6849's 05:52Z state is flagged; a written lease or a la
   assert.equal(adoptedUnleased(handoff("claude-code:session_01BEw9UH2EnmpdF9otmgPFuC until 2026-11-26T09:52Z"), [ADOPT_6849], 6849), null, "the host may differ; the session id matches");
   assert.equal(adoptedUnleased(body, [ADOPT_6849, at("2026-11-26T06:30:00Z", "releases PR #6849 at ef8359cc")], 6849), null);
   assert.equal(adoptedUnleased(body, [], 6849), null, "no adoption: nothing to flag");
+  // #9259 R8: `cse_X` and `session_X` are one session on either side.
+  assert.equal(adoptedUnleased(handoff("cloud:cse_01BEw9UH2EnmpdF9otmgPFuC until 2026-11-26T09:52Z"), [ADOPT_6849], 6849), null, "a cse_ owner line names the session_ adopter");
+  assert.equal(adoptedUnleased(handoff("cloud:session_01BEw9UH2EnmpdF9otmgPFuC until 2026-11-26T09:52Z"), [at("2026-11-26T05:52:08Z", "adopts PR #6849 — cloud:cse_01BEw9UH2EnmpdF9otmgPFuC")], 6849), null, "a cse_ adopter is named by a session_ owner line");
+  assert.ok(adoptedUnleased(handoff("cloud:cse_01OTHERw9UH2EnmpdF9otm until 2026-11-26T09:52Z"), [ADOPT_6849], 6849), "another id still flags");
   const row = evaluate([{ pr: { number: 6849, title: "t", head: { sha: "s", ref: "b" }, labels: [{ name: "land" }], body }, runs: [], checkRuns: [], comments: [ADOPT_6849] }]).rows[0];
   assert.equal(row.adoptedUnleased, "claude:session_01BEw9UH2EnmpdF9otmgPFuC");
   const fields = brief({ rows: [{ ...row, suggest: "WAIT", why: "" }] }).split("\n")[0].split(" | ");

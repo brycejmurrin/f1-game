@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { boardRed, classifyChild, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines } from "../../tools/ci/child-health.mjs";
+import { boardRed, classifyChild, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines } from "../../tools/ci/child-health.mjs";
 
 const QUOTA_TEXT = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage_limit_reached"}} · You\'ve hit your Fable limit · resets 5am (UTC)';
 const envelope = (obj) => `<other-session nonce="x" untrusted="true">\nDATA\n    ${JSON.stringify({ ccr: obj })}\n</other-session nonce="x">`;
@@ -314,4 +314,41 @@ test("a recorded sentinel suppresses 'none live', even when the lineage filter d
   assert.ok(withSentinels(kids, [...kids, untagged], new Set(["cse_sentGGGG"])).some((c) => c.id === "session_sentGGGG" && c.sentinel), "a recorded cse_ id marks the session_ row");
   assert.deepEqual(sentinelTarget(withSentinels(kids, [...kids, { ...untagged, archived: true }], recorded), recorded), null, "an archived recorded sentinel is no target");
   assert.equal(unwatchedLines(unwatchedLandPrs(kids, prs))[0], "UNOWNED-UNWATCHED #1 owner landing claude:session_aliveCCCC (owner landing) → launch a PR sentinel (none live), SCOPE #1", "nothing recorded: the launch row stands");
+});
+
+// #9259 R6: a failed session whose last tool_result is a hook or classifier refusal reads `refused`, not `unknown`.
+const toolUse = (at, id) => ({ created_at: at, assistant: { message: { content: [{ type: "tool_use", id, name: "Bash", input: { command: "x" } }] } } });
+const toolResult = (at, id, text, meta) => ({ created_at: at, user: { message: { content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text }] }] }, ...(meta ? { tool_result_meta: [{ id, ...meta }] } : {}) } });
+const REFUSED_TEXT = "PreToolUse:Bash hook error: [.claude/hooks/bash-guard.sh]: BLOCKED: gh pr edit is a porcelain write; use gh api REST";
+const refusalPage = (...evs) => envelope({ data: evs, has_more: false });
+
+test("lastRefusal: a page ending on a hook refusal names it; a later tool or error result clears it", () => {
+  const page = refusalPage(toolUse("2026-12-08T01:00:00Z", "t1"), toolResult("2026-12-08T01:00:01Z", "t1", "ok"),
+    toolUse("2026-12-08T01:01:00Z", "t2"), toolResult("2026-12-08T01:01:01Z", "t2", REFUSED_TEXT),
+    { created_at: "2026-12-08T01:01:05Z", result: { internal_anthropic_catchall: { subtype: "success", is_error: false } } });
+  assert.deepEqual(lastRefusal(page), { text: REFUSED_TEXT.slice(0, 80), at: "2026-12-08T01:01:01Z" });
+  assert.equal(lastRefusal(refusalPage(toolResult("2026-12-08T01:01:01Z", "t2", REFUSED_TEXT), toolResult("2026-12-08T01:02:00Z", "t3", "done"))), null, "a tool ran after it");
+  assert.equal(lastRefusal(refusalPage(toolResult("2026-12-08T01:01:01Z", "t2", REFUSED_TEXT),
+    { created_at: "2026-12-08T01:02:00Z", result: { internal_anthropic_catchall: { subtype: "error_during_execution", is_error: true, result: "boom" } } })), null, "an error result follows");
+  assert.equal(lastRefusal(refusalPage(toolResult("2026-12-08T01:01:01Z", "t2", "fine output"))), null);
+  assert.ok(lastRefusal(refusalPage(toolResult("2026-12-08T01:01:01Z", "t2", "x", { permission_decision: { decision: "deny", reason_type: "classifier" } }))), "a classifier deny in the result meta");
+  for (const t of ["BLOCKED: no", "PreToolUse:Edit hook error", "Permission to use Bash has been denied."]) assert.match(t, REFUSAL);
+  assert.doesNotMatch("all tests passed; nothing BLOCKED: here", REFUSAL);
+});
+
+test("classifyChild + render: a failed child whose page ends on a refusal prints refused; quota and failed cases unchanged", () => {
+  const page = refusalPage(toolUse("2026-12-08T01:01:00Z", "t2"), toolResult("2026-12-08T01:01:01Z", "t2", REFUSED_TEXT));
+  const c = classifyChild(row("session_refusedHHHH", "FAILED"), null, lastRefusal(page));
+  assert.equal(c.cause, "refused");
+  assert.equal(c.refused, REFUSED_TEXT.slice(0, 80));
+  assert.match(render([c], []), new RegExp(`DEAD session_refusedHHHH refused — .* · last tool refused: ${REFUSED_TEXT.slice(0, 40).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}.* → relay the refusal, relaunch only with the fix`));
+  assert.equal(classifyChild(row("session_quotaAAAA", "FAILED"), { is_error: true, result: QUOTA_TEXT }, lastRefusal(page)).cause, "quota", "quota still wins");
+  assert.equal(classifyChild(row("session_failedBBBB", "FAILED"), { is_error: true, result: "TypeError" }, lastRefusal(page)).cause, "failed", "an error result is a failure");
+  assert.equal(classifyChild(row("session_failedBBBB", "FAILED")).cause, "unknown");
+  assert.equal(classifyChild(row("session_aliveCCCC", "WORKING"), null, lastRefusal(page)).dead, false, "a refusal alone does not make a live child dead");
+});
+
+test("sessionKey (via ownerKey): cse_X and session_X are one session", () => {
+  assert.equal(sessionKey("cse_01AB"), sessionKey("session_01AB"));
+  assert.notEqual(sessionKey("session_01AB"), sessionKey("session_01AC"));
 });
