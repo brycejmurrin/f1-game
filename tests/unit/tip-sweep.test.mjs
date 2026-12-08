@@ -2,9 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
+import { builtinModules } from "node:module";
 import { execFileSync } from "node:child_process";
 import { parse as parseYAML } from "yaml";
-import { planGroup, planSweep, lastSweeps, sweepGroups, routeGroups, IGNORABLE, LANES, JOB_PREFIX, EXCLUDED, SWEEP_SHARDS, RUN_CAP_MIN, shardMinutes, shardInclude, groupOfJob } from "../../tools/ci/tip-sweep.mjs";
+import { planGroup, planSweep, lastSweeps, sweepGroups, routeGroups, IGNORABLE, LANES, JOB_PREFIX, EXCLUDED, SWEEP_SHARDS, RUN_CAP_MIN, shardMinutes, shardInclude, groupOfJob, loadShardPlanner } from "../../tools/ci/tip-sweep.mjs";
 import { shardPlan, runShardArgs, groupFiles } from "../../tools/ci/remote-group.mjs";
 import { WATCHED } from "../../tools/ci/tip-alarm.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
@@ -119,4 +121,40 @@ test("#9366: a sharded group's jobs are one sweep verdict per run", () => {
   const s = lastSweeps(runs);
   assert.deepEqual(s.get("circuits"), { sha: "b", red: true, at: "t2" }, "a cancelled shard is no verdict; a red shard reds the group");
   assert.deepEqual(s.get("ui"), { sha: "a", red: false, at: "t1" });
+});
+
+/** The repo files a module's STATIC import graph loads (import/export … from, bare `import "x"`); a dynamic import()
+ *  is not followed. Returns { files, bare: ["<file>: <specifier>"] } for every non-builtin bare specifier. */
+function staticGraph(entry) {
+  const builtins = new Set(builtinModules);
+  const files = new Set(), bare = [];
+  const stack = [path.resolve(entry)];
+  const re = /^[ \t]*(?:import|export)\b(?:[^;"'`]*?\bfrom\s*|\s*)["']([^"']+)["']/gm;
+  while (stack.length) {
+    const f = stack.pop();
+    if (files.has(f)) continue;
+    files.add(f);
+    const src = fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const [, spec] of src.matchAll(re)) {
+      if (spec.startsWith(".")) stack.push(path.resolve(path.dirname(f), spec));
+      else if (!spec.startsWith("node:") && !builtins.has(spec)) bare.push(`${path.relative(process.cwd(), f)}: ${spec}`);
+    }
+  }
+  return { files, bare };
+}
+
+test("#9393: the tip-sweep plan job runs with no node_modules: tip-sweep.mjs and queue-depth.mjs import no npm package", () => {
+  for (const entry of ["tools/ci/tip-sweep.mjs", "tools/ci/queue-depth.mjs"]) {
+    const { files, bare } = staticGraph(entry);
+    assert.ok(files.size > 3, `${entry}: the walker followed its relative imports (${files.size} files)`);
+    assert.deepEqual(bare, [], `${entry} statically loads an npm package (tip-sweep.yml's plan job has no npm ci): load it lazily`);
+  }
+  // The walker catches the #9374 regression: remote-group.mjs reaches espree through select-budget.mjs.
+  assert.ok(staticGraph("tools/ci/remote-group.mjs").bare.some((b) => b.endsWith(": espree")), "the walker sees espree");
+});
+
+test("#9393: loadShardPlanner (the lazy --shards path) plans circuits exactly as remote-group shardPlan", async () => {
+  const scripts = JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts;
+  const planFor = await loadShardPlanner(scripts);
+  assert.deepEqual(planFor("circuits", SWEEP_SHARDS.circuits.shards), shardPlan("circuits", SWEEP_SHARDS.circuits.shards, scripts));
 });
