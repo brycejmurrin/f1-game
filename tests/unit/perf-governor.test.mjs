@@ -62,6 +62,28 @@ test("software raster query uses a renderer's fast path and retains the legacy f
   }
 });
 
+// #9200 row 10 pin: the software-raster answer callers read is a boolean that never throws, before any renderer
+// is attached (_gfx absent), from the softAdapter flag, a throwing backend, or a non-boolean fast path.
+test("software raster stubs: _gfx absent, softAdapter, throwing and truthy renderers (#9200)", () => {
+  const context = vm.createContext({ Log: { info() {} }, GameStore: { store: { raw: () => null } } });
+  const governor = vm.runInContext(SRC + ";PerfGov", context, { filename: absSrc("js/perf/governor.js") });
+  assert.equal(governor.softwareRaster(), false, "_gfx absent");
+  const cases = [
+    [{ backendState: () => ({ softAdapter: true }) }, true],
+    [{ backendState: () => ({ softwareGL: false, softAdapter: false }) }, false],
+    [{ backendState: () => null }, false],
+    [{ backendState() { throw new Error("lost"); } }, false],
+    [{ isSoftwareRaster() { throw new Error("lost"); } }, false],
+    [{ isSoftwareRaster: () => 1 }, true],
+    [{ isSoftwareRaster: () => undefined, backendState: () => ({ softwareGL: true }) }, false],
+    [{}, false],
+  ];
+  for (const [gfx, want] of cases) {
+    governor.init(gfx);
+    assert.strictEqual(governor.softwareRaster(), want, JSON.stringify(Object.keys(gfx)));
+  }
+});
+
 test("software GL UI readback deferral preserves the Document receiver", async (t) => {
   function readbackDeferred(visible, softwareGL = true) {
     const document = {
