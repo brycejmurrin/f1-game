@@ -25,7 +25,7 @@ function setup(request) {
   return { dom, el, C: vm.runInContext("DataTelemetryContext", context) };
 }
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
-const text = (node) => node.querySelectorAll("p").map((p) => p.textContent).join("\n");
+const lines = (node) => node.querySelectorAll("p").map((p) => p.textContent);
 const lane = () => ({ sessionKey: 9122, d: { num: 1, name: "Driver" },
   lap: { dateStart: "2023-07-08T15:14:00Z", lapDuration: 90, lapNumber: 25 } });
 
@@ -39,8 +39,8 @@ test("m1: a stint without a compound reads 'unknown', never 'Tyres: null'", asyn
   tel.contextPromise = Promise.resolve({ sources: {}, summary });
   const box = C.panel(tel, el);
   await flush();
-  assert.match(text(box), /^Tyres: unknown · age at stint start: 2 laps/m);
-  assert.doesNotMatch(text(box), /null/);
+  assert.equal(lines(box)[0], "Tyres: unknown · age at stint start: 2 laps · 3 laps since stint start");
+  assert.deepEqual(lines(box).filter((l) => l.split(" ").some((w) => w.startsWith("null"))), [], "no line prints null");
 });
 
 test("m2: the panel requests nothing until it opens; a cancelled load is refetched on reopen", async () => {
@@ -67,5 +67,5 @@ test("m2: the panel requests nothing until it opens; a cancelled load is refetch
   await flush();
   assert.equal(urls.filter((u) => u.includes("/location?")).length, 2, "the reopened panel refetches");
   assert.ok(tel.contextPromise, "a completed load is reused");
-  assert.match(text(again), /^Tyres: unavailable or ambiguous stint/m);
+  assert.equal(lines(again)[0], "Tyres: unavailable or ambiguous stint");
 });
