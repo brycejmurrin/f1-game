@@ -2558,6 +2558,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/panel-tone.js",
+      "global": "AudioPanelTone",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/panel.js",
       "global": "AudioPanel",
       "roster": "LAZY_AUDIO"
