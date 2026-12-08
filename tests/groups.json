@@ -3208,6 +3208,7 @@
         "tests/unit/share-card.test.mjs",
         "tests/unit/store-cross-tab.test.mjs",
         "tests/unit/store-restore-7889.test.mjs",
+        "tests/unit/team-identity-clone.test.mjs",
         "tests/unit/team-parts-conflict.test.mjs",
         "tests/unit/title-fx.test.mjs",
         "tests/unit/title-layout.test.mjs",
