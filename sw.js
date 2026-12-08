@@ -906,6 +906,7 @@ async function precacheAssetLists() {
     "js/audio/cues.js",
     "js/audio/venue.js",
     "js/audio/engine.js",
+    "js/audio/music-db.js",
     "js/audio/music-lib.js",
     "js/audio/spotify-auth.js",
     "js/audio/spotify.js",
