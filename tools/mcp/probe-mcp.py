@@ -4,8 +4,8 @@
 """probe-mcp — CLI passthrough for EVERY Chrome DevTools MCP tool.
 
 NOT MCP-ATTACHED (removed from .mcp.json / .cursor/mcp.json 2026-09). The
-repo catalog's six stdio servers are apex-tools, playwright-official,
-chrome-devtools, js-debugger, apex-lsp, and browserstack; this file stays a
+repo catalog's five stdio servers are apex-tools, playwright-official,
+chrome-devtools, js-debugger and apex-lsp (browserstack is opt-in); this file stays a
 CLI because its `chrome-start` daemon + `call` auto-routing has no equivalent
 elsewhere. Live Pages checks go through the deploy-research subagent (host
 fetch / WebFetch), not a tinyfish wrapper. `serve` still speaks stdio MCP for

@@ -65,20 +65,6 @@
         "bash",
         "tools/mcp/lsp-mcp.sh",
         "serve"
-      ],
-      "alwaysLoad": true
-    },
-    "browserstack": {
-      "type": "stdio",
-      "command": "bash",
-      "args": [
-        "${workspaceFolder}/tools/mcp/output-level-mcp.sh",
-        "--server",
-        "browserstack",
-        "--",
-        "bash",
-        "tools/mcp/browserstack-mcp.sh",
-        "run"
       ]
     }
   }

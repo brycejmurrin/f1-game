@@ -1622,6 +1622,7 @@
         "tests/unit/net-transport.test.mjs",
         "tests/unit/net-trystero-api.test.mjs",
         "tests/unit/net-wire-schema.test.mjs",
+        "tests/unit/netplay-deps-bag.test.mjs",
         "tests/unit/netplay-lap-clock.test.mjs",
         "tests/unit/netplay-resilience.test.mjs",
         "tests/unit/rendezvous-worker.test.mjs",
@@ -3954,6 +3955,16 @@
       "roster": "tag"
     },
     {
+      "path": "js/fx/visor-optics-light.js",
+      "global": "VisorLight",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
+      "path": "js/fx/visor-optics-port.js",
+      "global": "VisorPort",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/fx/visor-optics.js",
       "global": "VisorOptics",
       "roster": "LAZY_RACE_SESSION"
@@ -5132,6 +5143,11 @@
       "path": "js/render/shared/light-budget.js",
       "global": "LightBudget",
       "roster": "tag"
+    },
+    {
+      "path": "js/render/shared/lod-select.js",
+      "global": "LodSelect",
+      "roster": "DEFERRED:webgl2"
     },
     {
       "path": "js/render/shared/mesh-detail-subdivide.js",

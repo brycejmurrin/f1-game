@@ -824,6 +824,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/process-dashboard.mjs** | Nightly CI process dashboard: per-job p50/p90, cancel and re-gate rates, push-to-live. |
 | **ci/queue-depth.mjs** | Informational queue gauge, never a push hold: queued + running JOBS by OS vs 40 Linux / 5 macOS slots. |
 | **ci/ready-sweep.mjs** | Stale-`ready` sweep (reads only): each ready issue's `file:line` cites against the tree, and the "ready over cap" row. |
+| **ci/retro-stats.mjs** | Retro numbers: sync merge-tree conflict replay, Actions job queue waits, train boarding gaps, transcript tallies. |
 | **ci/reuse-draft-fast.sh** | On ready_for_review, reuse a green draft fast-tier run for the same PR head SHA and base SHA. |
 | **ci/reuse-draft-selected.mjs** | Reuse a passed run's selected-spec legs when it tested the same merge tree and base (the deploy tip) and plan. |
 | **ci/revert-red.mjs** | Revert-first: a code-red pages.yml run on the deploy tip opens a revert/<sha> PR (deploy:red) that reverts the merge. |
@@ -854,11 +855,12 @@ No header comment in JSON, so the "read by" column is derived from which tools a
 | File | Read by |
 |---|---|
 | **assets/procedural-room.example.json** | `tests/unit/free-design-tools.test.mjs` |
-| **check/g-owners.json** | `check/tree-counts.mjs`, `tests/unit/g-writes.test.mjs` |
+| **check/g-owners.json** | `check/tree-counts.mjs`, `tests/unit/g-writes.test.mjs`, `tests/unit/ratchets.test.mjs` |
 | **ci/worker-prompt.md** | `tests/unit/brief.test.mjs` |
 | **gen/voice-corpus.json** | `gen/voice-corpus.mjs`, `gen/voicepack.mjs`, `tests/unit/voice-pack.test.mjs` |
 | **lighting/look-survey-n10.json** | `lighting/look-survey-n10.mjs`, `tests/unit/cdmcp-measure.test.mjs` |
 | **mcp/apex-tools-mcp.json** | `manifest.cjs`, `tests/unit/agent-surface.test.mjs`, `tests/unit/apex-tools-mcp-occupancy.test.mjs`, `tests/unit/apex-tools-mcp.test.mjs` |
+| **mcp/browserstack.mcp.json** | `tests/unit/agent-surface.test.mjs`, `tests/unit/apex-tools-mcp.test.mjs` |
 | **mcp/js-debugger-mcp.json** | `tests/unit/js-debugger-transport.test.mjs` |
 | **perf/baselines/hot-bench.json** | `perf/hot-bench.mjs`, `tests/unit/perf-hot-bench.test.mjs` |
 | **perf/baselines/vm-alloc.json** | `perf/vm-alloc-census.mjs`, `tests/unit/perf-vm-alloc-budget.test.mjs` |

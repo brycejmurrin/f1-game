@@ -17,7 +17,7 @@ The owner's device path is TLX on WebGPU (Metal), `THREE PATH: WEBGPU`
    not WebKit/Safari** (read its `path:` row and the Verdict step). A green census
    does not clear a WebKit-only failure (derivative uniformity, `uncapturederror`,
    the `var<private>` cap: the "Five WGSL rules" in `.claude/rules/render-wgx.md`).
-3. A real iPhone Safari: the `browserstack` MCP (`docs/AGENT-SURFACE.md`; real iOS
+3. A real iPhone Safari: the opt-in `browserstack` MCP (`claude --mcp-config tools/mcp/browserstack.mcp.json`; `docs/AGENT-SURFACE.md`; real iOS
    devices, outward and metered).
 4. A software probe here: WGSL/pipeline validation only (AGENTS.md
    §Verification).
