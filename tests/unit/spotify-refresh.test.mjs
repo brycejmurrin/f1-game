@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createHash, webcrypto } from "node:crypto";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
@@ -894,5 +895,121 @@ test("an OAuth arrangement intent belongs to its sign-in state and first player 
     SpotifyMusic.openPanel();
     SpotifyMusic.openPanel();
     assert.equal(events.filter(type => type === "apex:spotify-arrange-return").length, expected);
+  }
+});
+
+// ── #9274 m1: the sign-in (PKCE) and token store, pinned through SpotifyMusic
+// before and after the auth block moved to its own leaf file. This
+// harness loads every file of the pair that exists, in manifest order, so the
+// same assertions hold on both sides of the carve.
+const FILES = ["spotify-auth", "spotify"].map((n) => `js/audio/${n}.js`).filter((f) => existsSync(join(ROOT, f)));
+
+function loadAuth(fetchImpl, opts = {}) {
+  const disk = new Map([["apex26.spotify.clientId", "client-1"], ...(opts.disk || [])]);
+  const session = new Map(opts.session || []);
+  const assigned = [];
+  const sandbox = {
+    console, Promise, Date, Math, JSON, Object, Array, String, Number,
+    URL, URLSearchParams, TextEncoder, Uint8Array, Response, CustomEvent, btoa,
+    crypto: webcrypto,
+    fetch: fetchImpl,
+    setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {},
+    location: {
+      origin: "https://game.test", pathname: "/", hostname: "game.test",
+      href: "https://game.test/" + (opts.search || ""), search: opts.search || "",
+      assign: (u) => assigned.push(String(u)),
+    },
+    history: { replaceState() {} },
+    document: {
+      readyState: "complete",
+      getElementById() { return null; },
+      addEventListener() {},
+      dispatchEvent() {},
+      createElement() { return { setAttribute() {} }; },
+      head: { appendChild() {} },
+    },
+    localStorage: {
+      getItem: (k) => (disk.has(k) ? disk.get(k) : null),
+      setItem: (k, v) => disk.set(k, String(v)),
+      removeItem: (k) => disk.delete(k),
+    },
+    sessionStorage: {
+      getItem: (k) => (session.has(k) ? session.get(k) : null),
+      setItem: (k, v) => session.set(k, String(v)),
+      removeItem: (k) => session.delete(k),
+    },
+    Log: { info() {}, warn() {}, debug() {} },
+  };
+  sandbox.window = sandbox;
+  seedGameAudioSignalBridge(sandbox);
+  const ctx = vm.createContext(sandbox);
+  seedStore(ctx);
+  for (const f of FILES) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  return { SpotifyMusic: sandbox.SpotifyMusic, SpotifyAuth: sandbox.SpotifyAuth, disk, session, assigned };
+}
+
+const b64url = (buf) => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+test("CONNECT with no token starts a PKCE sign-in: one-shot keys and the exact authorize URL", async () => {
+  const { SpotifyMusic, session, assigned } = loadAuth(() => Promise.reject(new Error("no fetch expected")));
+  await SpotifyMusic.connect();
+  assert.equal(assigned.length, 1, "one navigation to Spotify");
+  const u = new URL(assigned[0]);
+  assert.equal(u.origin + u.pathname, "https://accounts.spotify.com/authorize");
+  const p = Object.fromEntries(u.searchParams);
+  const verifier = session.get("apex26.spotify.verifier"), st = session.get("apex26.spotify.state");
+  assert.match(verifier, /^[A-Za-z0-9_-]{86}$/, "64 random bytes, base64url");
+  assert.match(st, /^[A-Za-z0-9_-]{22}$/, "16 random bytes, base64url");
+  assert.equal(session.has("apex26.spotify.arrangeState"), false);
+  assert.deepEqual(Object.keys(p), ["client_id", "response_type", "redirect_uri", "code_challenge_method",
+    "code_challenge", "state", "scope"]);
+  assert.equal(p.client_id, "client-1");
+  assert.equal(p.response_type, "code");
+  assert.equal(p.redirect_uri, "https://game.test/");
+  assert.equal(p.code_challenge_method, "S256");
+  assert.equal(p.code_challenge, b64url(createHash("sha256").update(verifier).digest()));
+  assert.equal(p.state, st);
+  assert.equal(p.scope, "streaming user-read-playback-state user-modify-playback-state " +
+    "user-read-currently-playing playlist-read-private user-library-read");
+});
+
+test("the sign-in landing exchanges the code and stores the token in its round-trip shape", async () => {
+  const posts = [];
+  const t0 = Date.now();
+  // init() completes the landing at eval (readyState "complete"): settle that chain.
+  const { disk, session } = loadAuth((url, o) => {
+    if (String(url).includes("/api/token")) {
+      posts.push({ url: String(url), o });
+      return Promise.resolve(jsonResponse({ access_token: "acc-1", refresh_token: "ref-1", expires_in: 1800, scope: "streaming" }));
+    }
+    return Promise.resolve(jsonResponse({ devices: [], items: [] }));
+  }, {
+    search: "?code=auth-code&state=st-1",
+    session: [["apex26.spotify.verifier", "v-1"], ["apex26.spotify.state", "st-1"]],
+  });
+  await settle();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, "https://accounts.spotify.com/api/token");
+  assert.equal(posts[0].o.method, "POST");
+  assert.deepEqual({ ...posts[0].o.headers }, { "Content-Type": "application/x-www-form-urlencoded" });
+  assert.deepEqual({ ...Object.fromEntries(posts[0].o.body) }, {
+    grant_type: "authorization_code", code: "auth-code", redirect_uri: "https://game.test/",
+    client_id: "client-1", code_verifier: "v-1",
+  });
+  const stored = JSON.parse(disk.get(TOKEN_KEY));
+  assert.deepEqual(Object.keys(stored), ["access_token", "refresh_token", "expires_at", "scope"]);
+  assert.equal(stored.access_token, "acc-1");
+  assert.equal(stored.refresh_token, "ref-1");
+  assert.equal(stored.scope, "streaming");
+  assert.ok(stored.expires_at >= t0 + 1800 * 1000 && stored.expires_at <= Date.now() + 1800 * 1000);
+  for (const k of ["verifier", "state", "arrangeState"]) assert.equal(session.has("apex26.spotify." + k), false);
+});
+
+test("a stored token without access_token, or unreadable JSON, reads as signed out", async () => {
+  for (const raw of ["{\"refresh_token\":\"r\"}", "{not json"]) {
+    const { SpotifyMusic, assigned } = loadAuth(() => Promise.reject(new Error("no fetch expected")),
+      { disk: [[TOKEN_KEY, raw]] });
+    await SpotifyMusic.connect();
+    assert.equal(assigned.length, 1, raw + ": CONNECT goes to sign-in, as with no token at all");
   }
 });
