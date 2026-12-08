@@ -3,16 +3,15 @@
 // spawnSync's timeout waits for the child to exit after signalling; use spawn
 // so escalation and the shutdown ceiling remain under the supervisor's control.
 import { spawn, execFileSync } from "node:child_process";
-import fs from "node:fs";
 import { processTree, alive } from "../lib/process-tree.mjs";
+import { readProcStat } from "../lib/proc-stat-reader.mjs";
 
 // Pin a PID to its start time before sending any signal. A dead descendant's
 // PID can be reused while the cooperative grace period is running.
 function identity(pid) {
   try {
     if (process.platform === "linux") {
-      const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
-      return stat.slice(stat.lastIndexOf(") ") + 2).split(" ")[19];
+      return readProcStat(pid).startTime;
     }
     return execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", timeout: 1000 }).trim() || null;
   } catch { return null; }

@@ -13,20 +13,14 @@ var PitStrategy = (function () {
   function create(G, lane) {
     const { z, enabled, limit, estimate, nextFor, nextSlot, refreshAiNext, setNext, aiClassFor, arm, toEntry, cautionLevel } = lane;
     // ── STRATEGY ─────────────────────────────────────────────────────────────
-    // The plan is AiDrive's (AiStrategy.stintPlan); what lives here is the race state it
-    // needs and the state its decisions write. Kept in this module rather than
-    // in game.js because the pit state machine is already here — and because
-    // game.js is ratcheted and this is not game-loop work.
+    // The plan is AiDrive's (AiStrategy.stintPlan); here is the race state it needs and the state its decisions
+    // write, beside the pit state machine rather than in game.js (ratcheted, and this is not game-loop work).
 
-    /** Draw a stint plan for one AI car. PIT LOSS IS DERIVED FROM THE LANE, in
-     *  laps, so a circuit whose lane costs more really does see fewer stops —
-     *  which is the whole reason pit loss was kept emergent. */
-    /** The lap the pit loss is measured against. `G.referencePole()` is the
-     *  curvature-integrated lap (Quali.lapTime), so it knows Monaco from Monza;
-     *  a flat `total / (0.55·vTop)` fraction of TOP speed cannot — it runs 2 %
-     *  long at Monaco and 16 % at Spa, always making a stop look cheap. Race pace is a few per cent off a pole lap
-     *  (fuel, tyres, no tow): 1.03 puts Bahrain at 123.9 s against a measured
-     *  124.1. Falls back to that flat estimate where no pole model is wired. */
+    /** The lap the pit loss (in laps, so a costlier lane really sees fewer stops) is measured against.
+     *  `G.referencePole()` is the curvature-integrated lap (Quali.lapTime), so it knows Monaco from Monza; a flat
+     *  `total / (0.55·vTop)` runs 2 % long at Monaco and 16 % at Spa, always making a stop look cheap. Race pace
+     *  is a few per cent off pole (fuel, tyres, no tow): 1.03 puts Bahrain at 123.9 s against a measured 124.1.
+     *  Falls back to that flat estimate where no pole model is wired. */
     const RACE_PACE = 1.03;
     function referenceLapS() {
       const pole = G.referencePole ? G.referencePole() : 0;
@@ -74,17 +68,12 @@ var PitStrategy = (function () {
       if (plan) { plan.pitLossLaps = pitLossLaps; plan.pin = pin; plan.roll = roll; }
       return plan;
     }
-    /** FIA 2026 SR B6.3.6: a DRY *Race* uses two dry compounds. Not below
-     *  TWO_COMPOUND_MIN_LAPS — the game's short races (3-7 laps) would be
-     *  one forced stop and nothing else — and never in a SPRINT: the article
-     *  names the Race only, so a sprint leg of a season weekend forced a stop
-     *  no real team makes. The PLAYER is held to it too: endRace disqualifies
-     *  a car that ran one dry compound (js/race/sporting-regs.js), and
-     *  compoundDue() is the engineer's warning with COMPOUND_WARN_LAPS left.
-     *  Armed practice and a free-play DUEL are exempt too (#5775 R2). The
-     *  session half is SessionKind's compoundRule (js/race/session-kind.js),
-     *  which endRace's cmpOn reaches through twoCompoundApplies().
-     *  Only where a stop is possible at all (enabled(): a lane and wear on). */
+    /** FIA 2026 SR B6.3.6: a DRY *Race* uses two dry compounds. Not below TWO_COMPOUND_MIN_LAPS (the game's
+     *  3-7 lap races would be one forced stop and nothing else), never in a SPRINT (the article names the Race
+     *  only). The PLAYER is held to it too: endRace disqualifies a car that ran one dry compound
+     *  (js/race/sporting-regs.js); compoundDue() is the engineer's warning with COMPOUND_WARN_LAPS left. Armed
+     *  practice and a free-play DUEL are exempt (#5775 R2): SessionKind's compoundRule (js/race/session-kind.js),
+     *  which endRace's cmpOn reaches through twoCompoundApplies(). Only where a stop is possible (enabled()). */
     const TWO_COMPOUND_MIN_LAPS = 8;
     function twoCompoundRule(laps) {
       return laps >= TWO_COMPOUND_MIN_LAPS
@@ -93,21 +82,29 @@ var PitStrategy = (function () {
     }
     const COMPOUND_WARN_LAPS = 5;
     function twoCompoundApplies() { return enabled() && twoCompoundRule(G.lapsTarget); }
-    /** Racing laps still owed including the lap the car is ON.
-     *  `c.lap` counts S/F crossings (grid 0; winner flags at lapsTarget+1), so
-     *  remaining = lapsTarget - lap + 1. pickFor / think / wetLapsToStop once
-     *  used lapsTarget - lap and were one short of the flag. think's fits
-     *  guard adds this lap only when a stop is pulled forward of the plan. */
-    function lapsToFlag(c) {
-      return Math.max(0, (G.lapsTarget || 0) - ((c && c.lap) || 0) + 1);
+    // #9139 H1: endRace judges B6.3.6 on game.js's cmpAtFlag, the live rule the step the first car flags. Once a
+    // flag is out this reads the rule latched at its first read here (a cache that clears whenever no flag is out),
+    // and on a car's final lap it holds the rule once it bound, so the owed arm and compoundDue read what the
+    // verdict will. Callers reach it only in the final laps: the flag test is a field scan outside a step.
+    const _cmp = { latch: null, held: new WeakSet() };
+    function compoundRuleFor(c) {
+      const live = twoCompoundApplies();
+      if (!flagNow()) _cmp.latch = null; else if (_cmp.latch === null) _cmp.latch = live;
+      if (_cmp.latch !== null) return _cmp.latch;
+      if (!(G.lapsTarget > 0) || (c.lap || 0) < G.lapsTarget) { _cmp.held.delete(c); return live; }
+      if (live) _cmp.held.add(c); return live || _cmp.held.has(c);
     }
+    /** Racing laps still owed including the lap the car is ON: `c.lap` counts S/F crossings (grid 0; the winner
+     *  flags at lapsTarget+1). lapsTarget - lap was one short of the flag; think's fits guard adds this lap only
+     *  when a stop is pulled forward of the plan. */
+    function lapsToFlag(c) { return Math.max(0, (G.lapsTarget || 0) - ((c && c.lap) || 0) + 1); }
     /** The player still owes the second compound with the race nearly run. */
     function owesCompound(c) {
-      return !!c && twoCompoundApplies() && typeof SportingRegs !== "undefined" && SportingRegs.compoundShort(c.tyreLog);
+      return !!c && compoundRuleFor(c) && typeof SportingRegs !== "undefined" && SportingRegs.compoundShort(c.tyreLog);
     }
     function compoundDue(c) {
-      if (!c || !twoCompoundApplies() || typeof SportingRegs === "undefined") return false;
-      return lapsToFlag(c) <= COMPOUND_WARN_LAPS && SportingRegs.compoundShort(c.tyreLog);
+      if (!c || typeof SportingRegs === "undefined" || lapsToFlag(c) > COMPOUND_WARN_LAPS) return false;
+      return compoundRuleFor(c) && SportingRegs.compoundShort(c.tyreLog);
     }
     /** The STRATEGY row's pin for this circuit: a stop count, or null for AUTO. */
     function pinKey(id) { const t = G.track, d = t && t.def; return "pitPlan." + ((typeof id === "string" && id.trim() ? id : null) || (d && d.id) || (t && t.id) || "track"); }

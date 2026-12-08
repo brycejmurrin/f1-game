@@ -942,8 +942,8 @@ var PitLane = (function () {
       // pre-line box) lands in the final lap, and clearing it there ends in applyCompoundRule's DSQ.
       // The leader's flag is the same last lap for a lapped car still owing it: same exemption, and the
       // per-step flagNow() memo rather than a field scan per armed AI per tick.
-      if (!c.human && c.pitArmed && st === "none" && !owesCompound(c) &&
-          ((G.lapsTarget > 0 && (c.lap || 0) >= G.lapsTarget) || flagNow())) clearArm(c);
+      if (!c.human && c.pitArmed && st === "none" &&
+          ((G.lapsTarget > 0 && (c.lap || 0) >= G.lapsTarget) || flagNow()) && !owesCompound(c)) clearArm(c);
       const zz = z(), L = zoneFor.total;   // zoneFor IS G.track here: enabled() above saw z() non-null (one façade read, PERF-HUNT-2 S7)
       if (st === "out" && c.pitOutT > 0) c.pitOutT = Math.max(0, c.pitOutT - dt);   // the GO chip's clock
       // Every plan is re-cut once per lap (replan): the player's reference, and
@@ -1194,7 +1194,7 @@ var PitLane = (function () {
       const next = nextFor(c), from = c.tyre ? c.tyre.id : "none";
       G.tyres.fit(c, next || (c.tyreOpt ? G.tyres.optionRecord(c.tyreOpt) : G.tyres.classRecord(c.tyreClass || "medium")));
       Log[c.local ? "info" : "debug"]("race", "Pit tyres fitted car=" + c.code + " lap=" + c.lap + " stop=" + (c.pitStops || 0) + " tyre=" + from + "->" + (c.tyre ? c.tyre.id : "none"));
-      c.pitNext = null;
+      c.pitNext = null; AiPitWall.alignPlan(c, G.lapsTarget);   // an off-plan (weather) stop joins the plan (#9139 H2)
       // No banner here: this runs as the car STOPS, and "GO GO GO" at the start
       // of the hold was a lie for the whole of it. The release says it (release).
     }

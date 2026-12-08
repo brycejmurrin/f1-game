@@ -53,7 +53,7 @@ test("the module names no façade member", () => {
 test("pit-lane.js and pit-strategy.js only get shorter", () => {
   const n = (f) => readFileSync(join(ROOT, f), "utf8").split("\n").length;
   assert.equal(n("js/race/pit-lane.js"), 1400);
-  assert.equal(n("js/race/pit-strategy.js"), 304);
+  assert.equal(n("js/race/pit-strategy.js"), 301);
 });
 
 test("think from a hand-written world record boxes on the plan's lap", () => {

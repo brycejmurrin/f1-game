@@ -2899,15 +2899,11 @@ function layoutDocks(steerBtns, manual) {
 function netOrder(order) {
   const kept = netPlay.active() ? null : netPlay.lastResult(); if (!netPlay.active() && !kept) return order;   // kept: the host quit just after its RESULT (#2199)
   if (!kept && netPlay.ownsClassification()) {
-    // Keyed by driverId, NOT by cars.indexOf: indices are NOT stable across
-    // peers — makeCars() drops the custom team unless the local player selected
-    // it, so the two grids differ in length and order, and a guest would re-read
-    // the host's indices against its own array. A close
-    // finish is exactly when that matters and exactly when nobody would notice
-    // it had gone wrong.
+    // Keyed by driverId, NOT cars.indexOf: makeCars() drops the custom team unless the local player picked
+    // it, so the peers' grids differ in length and order; a guest would misread the host's indices.
     netPlay.reportResult(order.map((c) => ({
       // `r`: the DNF reason (0 = not retired) — each peer draws its reliability
-      // plan off its own seed, so a guest's labels must be the host's verdict.
+      // plan off its own seed, so the host's verdict rules. c.dsq here: only a WATCH's scripted DSQ (unguarded in a room).
       d: c.driverId, t: c.finishT, p: c.penalty, w: c.penaltyWhy || null, lap: c.lap, classified: c.classified, r: c.retired ? (c.dnf || "dnf") : c.dsq ? "DSQ — " + c.dsq : 0,
     })));
     return order;
@@ -8356,6 +8352,7 @@ function render(dt) {
   marshalPanels.update(dt);   // the posts' light panels: yellow / red / green from race control
   Particles.update(fxDt);
   Particles.draw(!_xrEyes && _carCullPlanes ? _carCullPlanes[4] : null);   // XR replays one packet for both eyes
+  if (typeof VisorOptics !== "undefined") VisorOptics.tick(paused ? 0 : dt, onboard && !photoMode, player ? vStd(player.speed) : 0, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
   Droplets.tick(paused ? 0 : dt, onboard && !photoMode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
 
   // Per-time cinematic grade + bloom. DRAMATIC = high contrast, deep shadows,

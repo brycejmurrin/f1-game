@@ -38,6 +38,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { strictFlags } from "../lib/cli-args.mjs";
+import { readProcStat } from "../lib/proc-stat-reader.mjs";
 import { waiterCommand } from "./wait-for.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -98,7 +99,7 @@ const mergeByPid = (disk, mine) => {
  * boot id, and is alive only while both still match. An old record without
  * them falls back to the pid test. */
 export function procStart(pid) {
-  try { return fs.readFileSync(`/proc/${pid}/stat`, "utf8").split(")").pop().trim().split(/\s+/)[19] || null; }
+  try { return readProcStat(pid).startTime ?? null; }
   catch (_) { return null; }
 }
 /* A ZOMBIE IS NOT A RUN (#1921). A finished wrapper its parent has not reaped
@@ -106,7 +107,7 @@ export function procStart(pid) {
  * succeeds — the run read as live although its log ended `= bg exit 0`. Field
  * 3 of /proc/<pid>/stat is the state; Z/X/x are dead. */
 function procState(pid) {
-  try { return fs.readFileSync(`/proc/${pid}/stat`, "utf8").split(")").pop().trim()[0] || null; }
+  try { return readProcStat(pid).state ?? null; }
   catch (_) { return null; }
 }
 const BOOT_ID = (() => { try { return fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim(); } catch (_) { return null; } })();

@@ -409,10 +409,11 @@ test("the per-chunk merge only extends a run under all four guards", () => {
   const loop = src.slice(src.indexOf("const _tbl = LampChunks.resolve"),
                          src.indexOf("if (perChunk) {", src.indexOf("const _tbl = LampChunks.resolve")));
   assert.ok(loop.length > 200, "the perChunk draw loop moved — this guard is reading the wrong slice");
-  assert.match(loop, /runType === ch\.indexType/, "a run must not span two index types");
-  assert.match(loop, /runSlot === slot/, "a run must not span two lamp-shadow slots");
-  assert.match(loop, /_sameList\(runLi, li\)/, "a run must not span two light sets");
-  assert.match(loop, /runOff \+ runCount \* stride === ch\.byteOffset/,
+  // Run state lives on the init-scope _run (R) and flushes through _runFlush() (#9145 row 3).
+  assert.match(loop, /R\.type === ch\.indexType/, "a run must not span two index types");
+  assert.match(loop, /R\.slot === slot/, "a run must not span two lamp-shadow slots");
+  assert.match(loop, /_sameList\(R\.li, li\)/, "a run must not span two light sets");
+  assert.match(loop, /R\.off \+ R\.count \* stride === ch\.byteOffset/,
     "a run must stay contiguous in the index buffer");
   // The cull path must flush, not `continue` past an invisible chunk.
   //
@@ -424,14 +425,14 @@ test("the per-chunk merge only extends a run under all four guards", () => {
   // failing for the one reason a guard must not: the thing it protects was
   // still true. The force is unchanged, because what it is really asserting is
   // that the cull branch ENDS in flush() and never in a bare continue.
-  assert.match(loop, /radialCulled\(ch\.min, ch\.max, ex, ey, ez, cd, cf\)[\s\S]{0,140}?\) \{ if \(!md\) flush\(\); continue; \}/,
+  assert.match(loop, /radialCulled\(ch\.min, ch\.max, ex, ey, ez, cd, cf\)[\s\S]{0,140}?\) \{ if \(!md\) _runFlush\(\); continue; \}/,
     "an invisible chunk must break the open run — a bare continue would merge across it");
   assert.doesNotMatch(loop, /radialCulled\(ch\.min, ch\.max, ex, ey, ez, cd, cf\)[\s\S]{0,140}?\) \{ continue; \}/,
     "the cull branch must not `continue` without breaking the open run");
   // The two draw paths enforce the SAME invariant by different means, and only
   // one of them can be pinned by reading the source. drawElements must FLUSH,
   // because its run is one contiguous span and a gap inside it would draw the
-  // culled chunk — that is the `if (!md) flush()` above. Multi-draw carries
+  // culled chunk — that is the `if (!md) _runFlush()` above. Multi-draw carries
   // explicit ranges and no open span, so it enforces the invariant by never
   // FILING the culled chunk under a group, which is a property of where the
   // `continue` sits rather than of any statement a regex can name.
@@ -440,7 +441,7 @@ test("the per-chunk merge only extends a run under all four guards", () => {
   // the cull's continue, never before it.
   const file = loop.indexOf("GI.used[g] !== GI.epoch");
   assert.ok(file > 0, "the multi-draw bucketing moved — this guard is reading the wrong slice");
-  assert.ok(file > loop.search(/radialCulled\(ch\.min, ch\.max, ex, ey, ez, cd, cf\)[\s\S]{0,140}?\) \{ if \(!md\) flush\(\); continue; \}/),
+  assert.ok(file > loop.search(/radialCulled\(ch\.min, ch\.max, ex, ey, ez, cd, cf\)[\s\S]{0,140}?\) \{ if \(!md\) _runFlush\(\); continue; \}/),
     "a chunk must be filed under its group only AFTER the cull test, or multi-draw draws what the cull removed");
   // And the equivalence itself, which no source shape can establish, is proved
   // by running both paths over a fixture with a culled hole in the middle of

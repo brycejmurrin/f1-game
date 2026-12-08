@@ -8,7 +8,8 @@
 // perf-idle-pipeline-churn spec) and nobody saw it until 02:01Z: the dispatcher that labels the Board is off while an
 // orchestrator launches workers by hand, and nothing else speaks when the tip turns red. tip-alarm.yml runs this on
 // every completed pages.yml run and every SCHEDULED ci.yml run on the deploy branch (a dispatched ci.yml run is
-// someone's group opt-in, not the tip's verdict).
+// someone's group opt-in, not the tip's verdict), and every tip-sweep.yml run (#7907), judged by its `sweep <group>`
+// jobs alone.
 //
 // One bulletin per incident, per workflow: the newest `tip-red:` / `tip-green:` comment on the Board that names the
 // workflow is its open state. A red while that workflow's bulletin is already `tip-red:` posts nothing (the label is
@@ -28,7 +29,13 @@ import { fileURLToPath } from "node:url";
 
 export const LABEL = "deploy:red";
 /** The workflows the alarm judges, by file name, and the run events that judge the tip. */
-export const WATCHED = Object.freeze({ "pages.yml": { events: ["push", "schedule", "workflow_dispatch"], label: true }, "ci.yml": { events: ["schedule"], label: false } });
+export const WATCHED = Object.freeze({
+  "pages.yml": { events: ["push", "schedule", "workflow_dispatch"], label: true },
+  "ci.yml": { events: ["schedule"], label: false },
+  // The tip sweep (#7907): its verdict is its `sweep <group>` jobs, not the run's conclusion (a sweep that planned
+  // nothing ran no group and says nothing; a failed plan job is the sweep's own fault, not the tip's).
+  "tip-sweep.yml": { events: ["schedule", "workflow_dispatch"], label: false, sweepJobs: "sweep " },
+});
 /** The bot login this job posts as; with the repository owner, the only authors whose bulletins count. */
 export const BULLETIN_BOT = "github-actions[bot]";
 /** Who may post a bulletin for `repo` ("owner/name"): this job and the repository owner. Pure. */
@@ -61,7 +68,7 @@ export function openBulletins(comments, authors = [BULLETIN_BOT]) {
  * label names.
  * @returns {{ action: "red"|"green"|"none", reason: string, label: "add"|"remove"|null, workflow: string }}
  */
-export function decide({ run, deployBranch, repo, comments = [], labels = [] }) {
+export function decide({ run, deployBranch, repo, comments = [], labels = [], jobs = [] }) {
   const wf = workflowFile(run?.path);
   const none = (reason, label = null) => ({ action: "none", reason, label, workflow: wf });
   const spec = WATCHED[wf];
@@ -71,13 +78,19 @@ export function decide({ run, deployBranch, repo, comments = [], labels = [] }) 
   if (spec.events && !spec.events.includes(run.event)) return none(`${wf} run ${run.id} is a ${run.event} run; only ${spec.events.join("/")} runs judge the tip`);
   const open = openBulletins(comments, bulletinAuthors(repo));
   const mine = open[wf];
+  let conclusion = run.conclusion;
+  if (spec.sweepJobs) {
+    const swept = (jobs || []).filter((j) => String(j.name || "").startsWith(spec.sweepJobs) && (RED.has(j.conclusion) || j.conclusion === "success"));
+    if (!swept.length) return none(`${wf} run ${run.id} swept no group: not a verdict`);
+    conclusion = swept.some((j) => RED.has(j.conclusion)) ? "failure" : swept.length === (jobs || []).filter((j) => String(j.name || "").startsWith(spec.sweepJobs)).length ? "success" : "cancelled";
+  }
   const hasLabel = (labels || []).includes(LABEL);
-  if (RED.has(run.conclusion)) {
+  if (RED.has(conclusion)) {
     const label = spec.label && !hasLabel ? "add" : null;
     if (mine?.kind === "tip-red") return none(`${wf} already has an open tip-red bulletin (run ${mine.runId}, comment ${mine.commentId}); not duplicating`, label);
-    return { action: "red", reason: `${wf} run ${run.id} on ${sha8(run.head_sha)} concluded ${run.conclusion}`, label, workflow: wf };
+    return { action: "red", reason: `${wf} run ${run.id} on ${sha8(run.head_sha)} concluded ${conclusion}`, label, workflow: wf };
   }
-  if (run.conclusion !== "success") return none(`${wf} run ${run.id} concluded ${run.conclusion || run.status || "?"}: not a verdict`);
+  if (conclusion !== "success") return none(`${wf} run ${run.id} concluded ${conclusion || run.status || "?"}: not a verdict`);
   if (mine?.kind !== "tip-red") return none(`${wf} run ${run.id} is green and no tip-red bulletin is open`);
   if (Number(run.id) <= mine.runId) return none(`${wf} run ${run.id} is green but older than the red run ${mine.runId}: the red stands`);
   const otherRed = Object.entries(open).some(([w, b]) => w !== wf && b.kind === "tip-red" && WATCHED[w]?.label);
@@ -137,12 +150,13 @@ function main(argv) {
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
   };
   if (!repo || !/^\d+$/.test(runId) || !branch || !/^\d+$/.test(board)) { console.log("::warning::tip-alarm: GITHUB_REPOSITORY, RUN_ID, DEPLOY_BRANCH and BOARD_ISSUE are required; nothing done"); return; }
-  let run, comments, labels, verdict;
+  let run, comments, labels, verdict, allJobs = null;
   try {
     run = JSON.parse(gh([`repos/${repo}/actions/runs/${runId}`]));
+    if (WATCHED[workflowFile(run.path)]?.sweepJobs) allJobs = JSON.parse(gh([`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`])).jobs || [];
     comments = JSON.parse(gh(["--paginate", "--slurp", `repos/${repo}/issues/${board}/comments?per_page=100`])).flat();
     labels = JSON.parse(gh([`repos/${repo}/issues/${board}`])).labels.map((l) => l.name);
-    verdict = decide({ run, deployBranch: branch, repo, comments, labels });
+    verdict = decide({ run, deployBranch: branch, repo, comments, labels, jobs: allJobs || [] });
   } catch (e) {
     console.log(`::warning::tip-alarm: lookup failed (${first(e)}); no bulletin posted`);
     return;
@@ -152,7 +166,7 @@ function main(argv) {
   if (verdict.action === "red") {
     let jobs = [];
     try {
-      const all = JSON.parse(gh([`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`])).jobs || [];
+      const all = allJobs || JSON.parse(gh([`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`])).jobs || [];
       jobs = all.filter((j) => RED.has(j.conclusion)).map((j) => {
         let tests = [];
         try { tests = failingTests(gh([`repos/${repo}/actions/jobs/${j.id}/logs`])); } catch { /* log expired or unreadable: the bulletin says so */ }

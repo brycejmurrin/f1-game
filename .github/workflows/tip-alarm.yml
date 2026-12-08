@@ -2,7 +2,7 @@ name: Tip alarm
 
 # Speaks when the deploy tip turns red (retro 2026-11-25 item 3: the first red signal sat unread for an hour). On
 # every completed run of pages.yml and every SCHEDULED run of ci.yml on the deploy branch it runs
-# tools/ci/tip-alarm.mjs, which posts ONE `tip-red:` comment on the Board (sha, failing job and test from the log,
+# tools/ci/tip-alarm.mjs (and on every Tip sweep run, judged by its `sweep <group>` jobs, #7907), which posts ONE `tip-red:` comment on the Board (sha, failing job and test from the log,
 # run link) and labels the Board `deploy:red` (pages.yml only), never duplicating an open bulletin, and posts
 # `tip-green:` when that workflow next passes. The decision is pure and unit-tested (tests/unit/tip-alarm.test.mjs).
 #
@@ -13,7 +13,7 @@ name: Tip alarm
 
 on:
   workflow_run:   # zizmor: ignore[dangerous-triggers] the default branch's file, the deploy branch's checkout of one tool, no field of the run is interpolated or run
-    workflows: ["CI", "Deploy to GitHub Pages"]
+    workflows: ["CI", "Deploy to GitHub Pages", "Tip sweep"]
     types: [completed]
     branches: [claude/f1-game-project-26h3ng]
 
@@ -34,7 +34,8 @@ jobs:
       && github.event.workflow_run.head_repository.full_name == github.repository
       && ((github.event.workflow_run.name == 'Deploy to GitHub Pages'
            && contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event))
-          || github.event.workflow_run.event == 'schedule')
+          || github.event.workflow_run.event == 'schedule'
+          || (github.event.workflow_run.name == 'Tip sweep' && github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -489,3 +489,79 @@ test("ensureAudio.ready() is false until onAudioReady returns, true for a pre-re
   pre.GameAudio = { _stub: false };
   assert.equal(pre.__ensure.ready(), true, "a real engine before the loader ran has no hook to wait for");
 });
+
+// ── batch #9138 (hunt #9078 rows 6-9): M1 ready-hook cooldown, M3 bootPerfRig return + ensureScenery header.
+// (M2, the failed audio prefetch latch, is in lazy-bundles-prefetch.test.mjs.)
+const settle = () => new Promise((r) => setTimeout(r, 40));   // the 16 ms paint yield + the script onload
+
+function bootTaps() {
+  const bag = { errors: 0, hooks: 0, now: 1000 };
+  const listeners = new Map();
+  const hold = { ctx: null };
+  const realEngine = () => ({
+    _stub: false, setEnabled() {}, setMusicVolume() {}, setSfxVolume() {},
+    onInterrupted() {}, setCameraMix() {}, init() {},
+  });
+  hold.ctx = vm.createContext({
+    ApexRoster: {
+      DEFERRED: {}, DEFERRED_EDGES: [], LAZY_AGENT: [], LAZY_EDGES: [],
+      LAZY_RACE: [], LAZY_RACE_SESSION: [], LAZY_RACE_SESSION_EDGES: [],
+      LAZY_AUDIO: ["js/audio/engine.js"], LAZY_AUDIO_EDGES: [],
+      SCENERY_DIR: "", LAZY_SCENERY: [], LAZY_DATA: [], LAZY_DATA_EDGES: [],
+      LAZY_NET: [], LAZY_NET_EDGES: [],
+    },
+    window: {
+      __APEX_BUILD: "test",
+      addEventListener(type, fn) { listeners.set(type, fn); },
+      removeEventListener(type) { listeners.delete(type); },
+    },
+    performance: { now: () => bag.now },
+    navigator: { userAgent: "Mozilla/5.0 Chrome/128", userActivation: { hasBeenActive: true } },
+    GameAudio: { _stub: true, setEnabled() {}, setMusicVolume() {}, setSfxVolume() {}, onInterrupted() {}, setCameraMix() {}, init() {}, _interruptHook: () => null },
+    Log: { warn() {}, info() {}, debug() {}, error() { bag.errors++; } },
+    els: {},
+    setTimeout, clearTimeout, queueMicrotask,
+    requestIdleCallback() { return 0; },
+    document: {
+      createElement() { return { dataset: {}, remove() {}, src: "" }; },
+      head: { appendChild(node) { hold.ctx.GameAudio = realEngine(); queueMicrotask(() => node.onload()); } },
+    },
+    __bag: bag,
+  });
+  vm.runInContext(src("js/core/script-loader.js") + "\n" + src("js/core/lazy-bundles.js") + `
+    LazyBundles.create({
+      els, loadBackendScripts: ScriptLoader.create().load,
+      getContext: () => ({ store: { get: (_k, d) => d }, soundOn: true, camMode: 0 }),
+      applyLightTuneIfReady() {}, bindAgent() {}, createNetwork() { return { wire() {} }; },
+      onAudioReady(once) { once("panel", () => { __bag.hooks++; throw new Error("test: panel threw"); }); },
+    });
+  `, hold.ctx, { filename: absSrc("js/core/lazy-bundles.js") });
+  const tap = async () => {
+    const fn = listeners.get("pointerup");
+    assert.ok(fn, "the activation listener is armed");
+    fn({ isTrusted: true, type: "pointerup" });
+    await settle();
+  };
+  return { bag, tap };
+}
+
+test("a throwing audio ready hook is retried at most once per cooldown: 10 taps, < 3 Log.error (#9138 M1)", async () => {
+  const { bag, tap } = bootTaps();
+  for (let i = 0; i < 10; i++) await tap();
+  assert.equal(bag.hooks, 1, "the hook ran once; nine taps inside AUDIO_RETRY_MS did not re-run it");
+  assert.ok(bag.errors < 3, "Log.error calls: " + bag.errors);
+  bag.now += 5000;   // AUDIO_RETRY_MS later the next tap is the cooled-down retry
+  await tap();
+  assert.equal(bag.hooks, 2, "the retry after the cooldown re-runs the part that threw");
+  assert.equal(bag.errors, 2);
+});
+
+test("bootPerfRig returns nothing; the ensureScenery header matches its rejection and retry (#9138 M3)", () => {
+  const b = src("js/core/lazy-bundles.js");
+  const rig = b.slice(b.indexOf("function bootPerfRig("), b.indexOf("\n}\n", b.indexOf("function bootPerfRig(")));
+  assert.doesNotMatch(rig, /\breturn\b/, "its sole caller (game.js) discards the value");
+  const at = b.indexOf("async function ensureScenery("), head = b.slice(b.lastIndexOf("\n}\n", at), at);
+  assert.doesNotMatch(head, /It does not throw|no in-call retry/, "ensureCircuit rejects; non-strict fetchScenery retries");
+  assert.match(head, /rejects through ensureCircuit/);
+  assert.match(head, /RETRY_MS/);
+});

@@ -346,6 +346,7 @@ test("named harness reads use the chosen credential and bind paging to that acco
 test("Claude Code aliases select private profiles and isolate both cloud registries", async (t) => {
   const root = mkOutsideTemp("apex-claude-profiles-");
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  initRepo(root)("remote", "add", "origin", "https://github.com/brycejmurrin/f1-game");
   const work = path.join(root, "work");
   const personal = path.join(root, "personal");
   for (const [account, dir] of [["work", work], ["personal", personal]]) {
@@ -359,9 +360,10 @@ test("Claude Code aliases select private profiles and isolate both cloud registr
   fs.writeFileSync(path.join(launchDir, "session_native"), "");
   fs.symlinkSync(path.join(launchDir, "session_native"), path.join(launchDir, "session_link"));
   const seen = [];
-  const { handlers } = createClaudeTools({ root, env: { APEX_HARNESS_ACCOUNTS: JSON.stringify({
+  const env = { APEX_HARNESS_ACCOUNTS: JSON.stringify({
     "claude-code": { work: { profileDir: work }, personal: { profileDir: personal } },
-  }), CLAUDE_CODE_OAUTH_TOKEN: "baseline-token", ANTHROPIC_API_KEY: "baseline-key" }, run: async (argv, { env }) => {
+  }), CLAUDE_CODE_OAUTH_TOKEN: "baseline-token", ANTHROPIC_API_KEY: "baseline-key" };
+  const { handlers } = createClaudeTools({ root, env, run: async (argv, { env }) => {
     assert.deepEqual(argv, ["auth", "status"]);
     assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, undefined);
     assert.equal(env.ANTHROPIC_API_KEY, undefined);
@@ -375,6 +377,26 @@ test("Claude Code aliases select private profiles and isolate both cloud registr
   assert.deepEqual(workList.sessions.map(({ id }) => id), ["session_work", "session_native"]);
   assert.equal(workList.sessions[0].title, "work");
   assert.equal(workList.hostPickerCommand, "node tools/mcp/claude-code-profile.mjs sessions work");
+  const cloud = (args) => readHarnessSessions({ provider: "claude-cloud", ...args }, {
+    root, env, fetchImpl: () => assert.fail("The registry read is local"),
+  });
+  const cap = (await cloud({ operation: "capabilities" })).providers[0];
+  assert.deepEqual(cap.operations, ["list"]);
+  assert.equal(cap.live, false);
+  assert.deepEqual(cap.accounts.map(({ account }) => account), ["personal", "work"]);
+  const references = await cloud({ operation: "list", account: "work", limit: 1 });
+  assert.equal(references.scope, "registered_references");
+  assert.equal(references.registryState, "populated");
+  assert.deepEqual(references.items, [{ id: "session_work", url: "https://claude.ai/code/session_work" }]);
+  assert.equal(references.nextCursor, null);
+  assert.deepEqual(references.listCompleteness, { state: "bounded", reason: "registered_references", total: 2, truncated: true });
+  const personalProbe = (await cloud({ operation: "capabilities", account: "personal", probe: true })).providers[0];
+  assert.deepEqual(personalProbe.readiness,
+    { check: "registered_references", state: "populated", visibleSessions: 1, live: false });
+  assert.equal((await cloud({ operation: "list", account: "personal" })).items[0].id, "session_personal");
+  assert.equal((await cloud({ operation: "list" })).error, "scope_required");
+  assert.equal((await cloud({ operation: "list", account: "work", cursor: "fixture" })).error, "bad_args");
+  assert.equal((await cloud({ operation: "transcript", account: "work", sessionId: "session_work" })).error, "provider_unsupported");
   await Promise.all([call("auth", "work"), call("auth", "personal")]);
   assert.deepEqual(seen.sort(), [personal, work].sort());
   assert.equal((await call("local-list", "work")).error, "bad_args");
@@ -442,14 +464,24 @@ test("named Grok CLI profiles receive only their own profile configuration", asy
 const { basename } = require("node:path");
 if (process.env.CURSOR_API_KEY || process.env.GROK_API_TOKEN || !process.env.GROK_HOME) process.exit(2);
 if (process.argv[2] === "--version") console.log("grok 2.0.0");
-else console.log(JSON.stringify({bcId: ${JSON.stringify(AID)}, repoUrl: ${JSON.stringify(repo)}, status: basename(process.env.GROK_HOME).toUpperCase()}));
+else console.log(JSON.stringify({bcId: ${JSON.stringify(AID)}, repoUrl: ${JSON.stringify(repo)},
+  name: "Title token=fixture-title-secret", status: basename(process.env.GROK_HOME).toUpperCase()}));
 `, { mode: 0o700 });
   const env = { APEX_GROK_BIN: cli, CURSOR_API_KEY: "legacy-fixture", GROK_API_TOKEN: "legacy-grok",
     APEX_HARNESS_ACCOUNTS: JSON.stringify({ "grok-cloud": { work: { profileDir: work }, personal: { profileDir: personal } } }) };
   const read = (account, extra = {}) => readHarnessSessions({ provider: "grok-cloud", operation: "list", account, ...extra }, { root, env });
-  const [a, b] = await Promise.all([read("work"), read("personal")]);
+  const [a, b] = await Promise.all([read("work", { limit: 1 }), read("personal")]);
   assert.equal(a.source, "grok-build-cloud");
   assert.equal(a.items[0].status, "WORK");
+  assert.equal(a.items[0].title, "Title token=<redacted>");
+  assert.equal(a.untrustedData, true);
+  assert.equal(a.nextCursor, null);
+  assert.deepEqual(a.listCompleteness, { state: "bounded", limit: 1, limitReached: true });
+  assert.equal(b.listCompleteness.limitReached, false);
+  const probe = (await read("work", { operation: "capabilities", probe: true })).providers[0];
+  assert.equal(probe.readiness.hasMore, null);
+  assert.equal(probe.readiness.listCompleteness.limitReached, true);
+  assert.equal((await read("work", { operation: "status", sessionId: AID })).session.title, a.items[0].title);
   assert.equal(b.items[0].status, "PERSONAL");
   assert.equal((await read("work", { operation: "transcript", sessionId: AID, runId: "run-fixture" })).error, "bad_args");
 });
@@ -491,16 +523,28 @@ test("Cursor lifecycle uses pinned routes and checks repository and run identity
   const run = { id: "run-fixture", agentId: AID };
   const agentPath = `/v1/agents/${AID}`;
   const runPath = `${agentPath}/runs/${run.id}`;
+  const accounts = JSON.stringify({
+    "cursor-cloud": { b: { keyEnv: "CURSOR_API_KEY_B" } },
+    "grok-cloud": { a: { keyEnv: "GROK_API_TOKEN_A" }, b: { profile: "managed" } },
+  });
+  const namedReads = {
+    APEX_HARNESS_ACCOUNTS: accounts,
+    CURSOR_API_KEY_B: "fixture-cursor-b",
+    GROK_API_TOKEN_A: " fixture-grok-a ",
+  };
   for (const [env, error] of [
     [{ CURSOR_API_KEY: "fixture-read-key" }, "missing_credential"],
-    [{ CURSOR_API_KEY: "fixture-read-key", APEX_CURSOR_WRITE_API_KEY: " fixture-read-key " }, "credential_scope_required"],
+    [{ ...namedReads, CURSOR_API_KEY: "fixture-read-key", APEX_CURSOR_WRITE_API_KEY: " fixture-read-key " }, "credential_scope_required"],
+    [{ ...namedReads, APEX_CURSOR_WRITE_API_KEY: "fixture-cursor-b" }, "credential_scope_required"],
+    [{ ...namedReads, APEX_CURSOR_WRITE_API_KEY: "fixture-grok-a" }, "credential_scope_required"],
+    [{ APEX_HARNESS_ACCOUNTS: "invalid", APEX_CURSOR_WRITE_API_KEY: "fixture-write-key" }, "account_config_invalid"],
   ]) {
     const result = await controlCursor({ operation: "archive", sessionId: AID }, {
-      root, env, fetchImpl: async () => assert.fail("Cursor should not receive a request with the read key"),
+      root, env, fetchImpl: async () => assert.fail("Cursor should not receive a request with an invalid credential configuration"),
     });
     assert.equal(result.error, error);
   }
-  const env = { CURSOR_API_KEY: "fixture-read-key", APEX_CURSOR_WRITE_API_KEY: "fixture-write-key" };
+  const env = { ...namedReads, CURSOR_API_KEY: "fixture-read-key", APEX_CURSOR_WRITE_API_KEY: "fixture-write-key" };
   const cases = [
     ["start", { prompt: "fixture", sessionId: AID, ref: "topic" }, [], "/v1/agents",
       { agentId: AID, prompt: { text: "fixture" }, autoCreatePR: false, workOnCurrentBranch: false,
@@ -644,7 +688,10 @@ test("apex_harness_sessions advertises reads in MCP and validates selection befo
   assert.deepEqual(tool.inputSchema.properties.source.enum, ["scoped", "claude-cli", "cursor-api"]);
   assert.ok(tool.inputSchema.properties.operation.enum.includes("digest"));
   assert.ok(!tool.inputSchema.properties.operation.enum.includes("send"));
-  assert.deepEqual(capabilities.result.structuredContent.providers.map((row) => row.provider), ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-local"]);
+  assert.deepEqual(capabilities.result.structuredContent.providers.map((row) => row.provider), providers);
+  assert.ok(tool.inputSchema.properties.provider.enum.includes("claude-cloud"));
+  assert.equal(listed.result.tools.find((entry) => entry.name === "apex_harness_issue")
+    .inputSchema.properties.provider.enum.includes("claude-cloud"), false);
   const claudeLocal = capabilities.result.structuredContent.providers.find((row) => row.provider === "claude-local");
   assert.equal(claudeLocal.source, "claude-agent-sdk");
   assert.equal(claudeLocal.scope, "exact local checkout");
@@ -890,10 +937,28 @@ test("Cursor returns bounded partial transcripts and preserves finished replay",
   assert.deepEqual(next.items, [{ role: "assistant", text: "token=<redacted>" }]);
   assert.deepEqual(next.evidence, first.evidence);
   assert.equal(next.nextCursor, null);
+
+  const multiTurn = () => observed + frame("interaction_update", { type: "turn-ended" }) +
+    frame("tool_call", { callId: "call-2", name: "mcp", args: { toolName: "apex_harness_issue" }, status: "completed" }) +
+    terminal;
+  const multi = await run(multiTurn);
+  assert.deepEqual(multi.transcriptCompleteness, { state: "complete" });
+  assert.deepEqual(multi.evidence, { scope: "run", turns: [], run: {
+    runId: "run-5", status: "completed", toolCoverage: "partial", toolActivity: "observed",
+    toolCalls: [{ id: "call-1", name: "apex_status", status: "unknown" },
+      { id: "call-2", name: "apex_harness_issue", status: "unknown" }],
+  } });
+  assert.deepEqual((await run(multiTurn, { cursor: multi.nextCursor })).evidence, multi.evidence);
+  const many = () => multiTurn().replace(terminal, Array.from({ length: 105 }, (_, i) =>
+    frame("tool_call", { callId: `extra-${i}`, name: "mcp", args: { toolName: "apex_status" }, status: "running" }))
+    .join("") + terminal);
+  const bounded = await run(many);
+  assert.equal(bounded.evidence.truncated, true);
+  assert.equal(bounded.evidence.run.toolCalls.length, 100);
 });
 
 test("harness providers: Claude Code only, no hosted-agent API (#9105)", async () => {
-  assert.deepEqual(providers, ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-local"]);
+  assert.deepEqual(providers, ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-local", "claude-cloud"]);
   const fetchImpl = async () => assert.fail("capabilities reads no provider");
   const caps = await readHarnessSessions({ operation: "capabilities" }, { env: {}, fetchImpl });
   assert.equal(caps.providers.some((row) => /managed|anthropic/i.test(JSON.stringify(row))), false);

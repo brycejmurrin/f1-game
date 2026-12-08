@@ -261,6 +261,120 @@ const SceneryGuards = (function () {
     };
   }
 
-  return { create, refuseOnRoad, spotState, sunk, pitSide, preCullBackdrop };
+  // The ground queries of TrackBuildProps (terrainYAt, groundYAt, frameAt, groundAt,
+  // waterLevelY): a pure move out of buildSteps (#7927 m3d, #7668 row 18). ground(ctx)
+  // closes over the built track, its TrackSurface profile and the build's diagnostics
+  // (groundAt counts its fallbacks there).
+  const UPV = [0, 1, 0];
+  const FOOT9 = [-0.5, 0, 0.5];
+  function ground(ctx) {
+    const { track, surface, diagnostics } = ctx;
+    const { n, px, py, pz, hw } = track;
+
+    // Rendered-terrain raycast for exact prop anchoring: anchor-based props
+    // (walls, fences, trees) sit on the ACTUAL carved/clipped terrain ribbon
+    // rather than the closed-form groundYAt approximation, so they never float
+    // or sink where the ribbon is lowered (corner-inside verges, the channel cut
+    // through an elevation mound — Miami s≈0.11). Tracks.terrainY is the one
+    // terrain sampler (#7132, Bryce's D5 b): every triangle, a 1 cm metric edge
+    // slack, null off the ribbon. The scenery api's terrainYAt is that sampler.
+    const terrainYAt = (x, z) => Tracks.terrainY(track, x, z);
+
+    // The NODE query: the surface profile's height `dist` off the road edge at node k.
+    const groundYAt = (k, dist, side) => surface.heightAt(k, dist, side);
+
+    // The universal ground slab that stood here (a 1600 m addBox under the lap's
+    // low point) is gone: buildFloor's mesh already reaches >= 1400 m past the
+    // track on every backend, WGX had dropped the slab for its lamp artefacts,
+    // and its top fought the terrain on 34 circuits (439 pairs).
+    const frameAt = (frac) => {
+      const k = Math.round(TrackSpace.wrap01(frac) * n) % n;
+      return {
+        k, c: [px[k], py[k], pz[k]],
+        r: [track.rx[k], track.ry[k], track.rz[k]],
+        u: TrackMesh.upOf(track, k),
+        t: [track.tx[k], track.ty[k], track.tz[k]],
+        hw: hw[k],
+      };
+    };
+
+    // groundAt(): THE height a foot stands at (#7333). One sample at (x, z) by
+    // default; with `size` [w, d] (+ `basis`, as foundation) the 3x3 footprint
+    // corners, edge midpoints and centre, reduced by `pick` (read only with `size`): "lo" (lowest, for
+    // a fill that must reach the ground), "hi" (highest, for a lift that must
+    // clear it) or "mid" (the centre sample; the mean of the finite samples when
+    // the centre is off the ribbon). When EVERY sample is off the rendered
+    // ribbon it returns `fallback` and counts the miss on
+    // diagnostics.groundFallback: the explicit, audited form of the 106
+    // hand-written `gy != null ? gy : a.c[1]` fallbacks (#7332).
+    const sampleFootprint = (cx, cz, size, basis, fn) => {
+      const b = basis || [[1, 0, 0], UPV, [0, 0, 1]];
+      const r = b[0], f = b[2];
+      for (const sx of FOOT9) for (const sf of FOOT9) {
+        const x = cx + r[0] * sx * size[0] + f[0] * sf * size[1];
+        const z = cz + r[2] * sx * size[0] + f[2] * sf * size[1];
+        const y = terrainYAt(x, z);
+        if (y != null && Number.isFinite(y)) fn(y, sx === 0 && sf === 0);
+      }
+    };
+    const groundAt = (x, z, opts) => {
+      const o = opts || {};
+      const fallback = o.fallback !== undefined ? o.fallback : null;
+      if (!o.size) {
+        const y = terrainYAt(x, z);
+        if (y != null && Number.isFinite(y)) return y;
+        diagnostics.groundFallback++;
+        return fallback;
+      }
+      const pick = o.pick || "mid";
+      let lo = Infinity, hi = -Infinity, sum = 0, cnt = 0, mid = null;
+      sampleFootprint(x, z, o.size, o.basis, (y, centre) => {
+        if (y < lo) lo = y;
+        if (y > hi) hi = y;
+        sum += y; cnt++;
+        if (centre) mid = y;
+      });
+      if (!cnt) { diagnostics.groundFallback++; return fallback; }
+      return pick === "lo" ? lo : pick === "hi" ? hi : mid != null ? mid : sum / cnt;
+    };
+
+    // Water finds its level at the LOCAL ground, not the lap's global low point.
+    // pyMin - 0.8 buried Eau Rouge's brook ~50 m under the valley floor (and every
+    // other elevated pond) while coastal sheets whose terrainY ≈ pyMin looked fine.
+    // waterSurface samples terrainYAt here; waterEmit keeps a flat pyMin - 0.82 on
+    // purpose (far cells with no terrain hit, never hillside ponds).
+    const waterLevelY = (x, z, fallbackY) => {
+      const gy = terrainYAt(x, z);
+      return (gy != null ? gy : fallbackY) - 0.8;
+    };
+
+    return { terrainYAt, groundYAt, frameAt, sampleFootprint, groundAt, waterLevelY };
+  }
+
+  // One lap-run mask per side: which nodes a lap-fraction run [s0, s1] already
+  // covers (#7927 m3d). range() is the run's node span [k0, k0 + span] (s1 > 1
+  // wraps); with `wholeLap` a full-lap run (s1 - s0 >= 1, fence(0, 1, ...))
+  // covers every node, not one. mark() fills a run, covered() asks for any overlap.
+  function lapRuns(n) {
+    const masks = [new Uint8Array(n), new Uint8Array(n)];
+    const maskOf = (side) => masks[side > 0 ? 1 : 0];
+    const range = (s0, s1, wholeLap) => {
+      const k0 = M4.wrapIndex(s0 * n, n);
+      const span = wholeLap && s1 - s0 >= 1 - 1e-9 ? n - 1 : ((M4.wrapIndex(s1 * n, n) - k0) + n) % n;
+      return { k0, span };
+    };
+    const mark = (s0, s1, side) => {
+      const r = range(s0, s1, true), m = maskOf(side);
+      for (let i = 0; i <= r.span; i++) m[(r.k0 + i) % n] = 1;
+    };
+    const covered = (k0, span, side) => {
+      const m = maskOf(side);
+      for (let i = 0; i <= span; i++) if (m[(k0 + i) % n] === 1) return true;
+      return false;
+    };
+    return { range, mark, covered };
+  }
+
+  return { create, refuseOnRoad, spotState, sunk, pitSide, preCullBackdrop, lapRuns, ground };
 })();
 Object.freeze(SceneryGuards);

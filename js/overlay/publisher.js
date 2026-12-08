@@ -108,7 +108,9 @@ const OverlayPublisher = (function () {
       clearInterval: (id) => clearInterval(id),
     };
     const differ = OverlayFeed.createDiffer();
-    let seq = 0, caption = null;
+    // Seq continues from the last publish: onPeers re-runs start() under the same bridge.id, and an overlay
+    // kept open through the stop drops every frame at or below its floor (#9142).
+    let seq = latest, caption = null;
     const tap = tapCaptions(deps.document, (c) => { caption = c; });
     function tick() {
       const apex = deps.apex();
