@@ -684,3 +684,34 @@ test("SWAP COLOURS on an unset-tint floor design keeps the design off the body c
     assert.deepEqual(plain(after.secondary), plain(before.primary), kind + " secondary is the old primary");
   }
 });
+
+// THE ONE sRGB LUMINANCE (#9201 row 9, Gardener #9195). livery-design's lumArr (array guard, 0..1
+// clamp, numeric coercion) and liverytex's lum (0.04045 knee, Rec.709 weights) must agree, and
+// both must match the reference formula below. Read by source so the pin holds before and after
+// lumArr becomes a guard over LiveryTex.lum; LiveryTex.contrast pins the live module's lum.
+test("lumArr and LiveryTex lum are one sRGB relative luminance (50 colours, out-of-range, malformed)", () => {
+  const tex = source("js/car/liverytex.js");
+  const ctx = vm.createContext({ Math, Array, Number });
+  vm.runInContext(fnSource(tex, "function lin(u) {") + "\n" + fnSource(tex, "function lum(c) {")
+    + "\nvar LiveryTex = { lum };\n" + fnSource(source("js/car/livery-design.js"), "function lumArr(c) {"), ctx,
+    { filename: absSrc("js/car/livery-design.js") });
+  const lumArr = vm.runInContext("lumArr", ctx), lum = vm.runInContext("lum", ctx);
+  const ref = (c) => {
+    const f = (v) => { v = Math.max(0, Math.min(1, +v)); return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+  };
+  let seed = 9201;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const { LT } = loadAtlas(), white = [1, 1, 1];
+  for (let i = 0; i < 50; i++) {
+    const c = [rnd(), rnd(), rnd()];
+    assert.equal(lumArr(c), ref(c), "lumArr " + c);
+    assert.equal(lum(c), ref(c), "lum " + c);
+    assert.equal(LT.contrast(c, white), 1.05 / (ref(c) + 0.05), "LiveryTex.contrast " + c);
+  }
+  for (const c of [[2, -1, 0.5], [-0.2, 1.4, 3], [1e9, -1e9, 0], ["0.5", "1", "0"], [0.2, 0.4, 0.6, 9]])
+    assert.equal(lumArr(c), ref(c), "clamped " + JSON.stringify(c));
+  assert.equal(lumArr([1, 1, 1]), 1);
+  assert.equal(lumArr([0, 0, 0]), 0);
+  for (const bad of [null, undefined, "#ffffff", 0.5, {}, [], [0.1, 0.2]]) assert.equal(lumArr(bad), null, JSON.stringify(bad));
+});
