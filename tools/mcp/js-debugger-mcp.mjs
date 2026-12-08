@@ -59,7 +59,7 @@ export const TOOLS = [
   def("debugger_breakpoint", "Set a URL breakpoint, optionally conditional. ONE-based line/column; URL breakpoints survive reload. Pass the URL without its ?v= query (or a bare repo path) so a reload with a different ?v= still binds. Conditions execute page JavaScript on every hit. Setting the same location again replaces it. Empty locations + warning = wrong URL or script not parsed.",
     { url: str(SCRIPT_URL, 1000), line: integer("Source line"), column: integer("Source column"), condition: { type: "string", maxLength: 4000, description: "JavaScript evaluated in the frame on every hit; pauses when truthy" } }, ["url", "line"]),
   def("debugger_remove_breakpoint", "Remove a breakpoint created by this debugger session.", { id: str("Breakpoint id") }, ["id"]),
-  def("debugger_control", "Pause on the next JS statement, resume, step over/into/out, or request cancellation of current execution. An acknowledged cancel request adds cancelRequested on tracked operations; read debugger_state for the evaluation outcome. Steps and pause wait up to waitMs (default 1500) for the new pause token. A step may finish without pausing. Resume is immediate unless waitMs is passed: then it waits up to waitMs for the next pause (breakpoint, exception or debugger statement) and returns that pause token, or paused:false with a note when nothing pauses in time.",
+  def("debugger_control", "Pause on the next JS statement, resume, step over/into/out, or request cancellation of current execution. An acknowledged cancel request adds cancelRequested on tracked operations; read debugger_state for the evaluation outcome. Node target (#8554): cancel cannot stop a debugger_run that is still executing (Node dispatches no inspector command until it returns, so cancel times out and the run completes), and cancelling JS the program started (a timer, I/O) ends the whole Node process; page targets cancel both. Steps and pause wait up to waitMs (default 1500) for the new pause token. A step may finish without pausing. Resume is immediate unless waitMs is passed: then it waits up to waitMs for the next pause (breakpoint, exception or debugger statement) and returns that pause token, or paused:false with a note when nothing pauses in time.",
     { action: { type: "string", enum: ["pause", "resume", "over", "into", "out", "cancel"] }, pauseToken: token, waitMs: integer("Wait for the next pause after a step/pause (default 1500; 0 = do not wait). On resume, omit to return immediately; pass a positive value to wait for the next pause.", 0, 10000) }, ["action"]),
   def("debugger_exceptions", "Configure pause-on-exceptions for this session: none, uncaught or all.", { state: { type: "string", enum: ["none", "uncaught", "all"] } }, ["state"]),
   def("debugger_evaluate", "Evaluate in a paused stack frame (frame = zero-based index). Side effects rejected by default (V8 also refuses localStorage reads: retry with allowSideEffects:true). Exceptions are tool errors.",
@@ -157,11 +157,13 @@ function check(spec, value, key) {
   if (spec.type === "integer" && (value < spec.minimum || value > spec.maximum)) throw Error(`Out of range: ${key}`);
   if (spec.type === "string" && (value.length < (spec.minLength || 0) || value.length > spec.maxLength)) throw Error(`Invalid length: ${key}`);
 }
-// #8554 Node-target gaps, handled at the tool layer. Node dispatches no inspector command while a
+// #8554 Node-target gaps, handled at the tool layer (re-tested live 2026-12-08, Node 22; a page target
+// cancels a debugger_run busy loop, smoke T10). Node dispatches no inspector command while a
 // Runtime.evaluate it is serving (a debugger_run) still executes, so cancel and pause time out behind
-// it; a loop the program started itself (timer, I/O) is interrupted at once. A new pause that follows
-// this call's own pause request is attributed to it, not to an unknown client.
-const NODE_BUSY = "Node target: Node dispatches no inspector command while a debugger_run expression is still executing, so it cannot be cancelled or paused until it returns; a loop the program started itself (timer, I/O) can be. Start long work with setTimeout(...) inside debugger_run, or wait for the operation.";
+// it and the run completes. JS the program started itself (timer, I/O) is interrupted at once: pause
+// breaks in it, but cancel (terminateExecution) ends the whole Node process, not just that loop.
+// A new pause that follows this call's own pause request is attributed to it, not to an unknown client.
+const NODE_BUSY = "Node target: Node dispatches no inspector command while a debugger_run expression is still executing, so it cannot be cancelled or paused until it returns; wait for the operation (debugger_wait). JS the program started itself (timer, I/O) can be paused at once, but cancelling it ends the whole Node process. For long work, start it with setTimeout(...) inside debugger_run and stop it with pause, or chunk it.";
 async function control(session, a) {
   const before = session.pause?.token;
   let st;
