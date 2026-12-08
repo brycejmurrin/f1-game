@@ -312,6 +312,8 @@ const updates = UpdateCheck.create({
   state: () => G.state,          // menus and "results" show the chip; count / race hide it (#5070, #7918 D3 A)
   cover: () => $("loading"),     // the race-entry cover: hide before the lights, not 2 s into them
   chip: () => $("update-chip"),
+  // A refused lazy load reloads here (#9174, #9270): at the title, or within the tap that asked for the door.
+  safe: () => G.state === "menu" && !G.netPlay.active() && (UiLayers.top()?.id === "overlay" || !!navigator.userActivation?.isActive),
   persist: () => { Ghost.flush(); if (typeof InputGhost !== "undefined") InputGhost.flush(); return store.mirrorFlush && store.mirrorFlush(); },
 });
 const chip = $("update-chip");

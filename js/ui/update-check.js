@@ -94,6 +94,7 @@ const UpdateCheck = (function () {
 
     function render() {
       const el = chip();
+      reloadIfSafe();
       if (!el) return;
       // OUTSIDE RACES ONLY: a reload mid-race throws the race away, and a
       // chip over the track is a distraction. It reappears at the next menu.
@@ -120,6 +121,21 @@ const UpdateCheck = (function () {
       const el = chip();
       if (el) el.textContent = REFUSED_CHIP;
       render();
+    }
+
+    // A REFUSED DOOR RELOADS AT THE NEXT SAFE POINT (#9174, #9270). The chip is the only reload door, and it
+    // stands down under every modal dialog (Settings, the LEARN sheet) and the race-entry cover, so ARRANGE HUD
+    // and TRY IN THE CAR did nothing after a deploy went live, and every retry was refused again. Once a load is
+    // refused, the first moment o.safe() holds (platform-session.js: the title, or the tap that asked; never a
+    // race or a friend session) reloads. Once per build: a shell that comes back old again keeps only the chip.
+    const safe = o.safe || (() => false);
+    let autoFor = 0;
+    function reloadIfSafe() {
+      if (!(refusedFor > booted) || refusedFor !== ready || autoFor === ready || busy() || !safe()) return;
+      try { if (sessionStorage.getItem(RELOAD_KEY) === String(ready)) return; } catch (e) { /* private mode: reload once */ }
+      const b = autoFor = ready;
+      try { Log.info("game", "a lazy load was refused: reloading into build " + b); } catch (e) { /* logging never blocks */ }
+      apply().then((ok) => { if (!ok && autoFor === b) autoFor = 0; }, () => { if (autoFor === b) autoFor = 0; });
     }
 
     function markReady(build) {
