@@ -1,95 +1,59 @@
 /* Find settings by player terms. Navigation only: never writes a preference. */
 const SettingsSearch = (function () {
   "use strict";
-  const CATALOG = Object.freeze([
-    ["steering", "Steering input", "controls", "pm-steer-sel", "tilt touch buttons keyboard wheel"],
-    ["steering-return", "Steering return rate", "advanced", "pm-steerreturn", "digital steering keyboard d-pad arrow recenter centre center release speed unwind"],
-    ["gears", "Manual gears", "driving", "pm-gears-sel", "shift automatic transmission"],
-    ["aero", "Active aero", "driving", "pm-aero-sel", "wing manual automatic drs"],
-    ["keys", "Keyboard bindings", "controls", "pm-keys", "rebind keys controls"],
-    ["pad", "Controller bindings", "controls", "pm-pad", "gamepad buttons wheel"],
-    ["coach", "Driving coach", "driving", "pm-coach-sel", "tips advice braking"],
-    ["brake-cue", "Braking cue", "driving", "pm-linebrakecue-sel", "braking beep warning"],
+  // Display order (#7923 m17, #6545 P4). A string "id#target" names a SPEC row's `search:` tuple
+  // [id, label, page, aliases] (a setting's words live with its schema row, SettingsExport.SPEC) and
+  // the #pmsettings control it lands on: the DOM id stays here, with the panel's owner, never on SPEC
+  // (tests/unit/dom-ownership.test.mjs). An array is a NAV_ONLY row: a panel, tool or action with no
+  // settings key of its own. A SPEC search row this list does not name is not searchable
+  // (settings-search-catalog.test.mjs fails). Order is behaviour: find() lists rows in this order and
+  // keeps the first row per page#target.
+  const ORDER = [
+    "steering#pm-steer-sel", "steering-return#pm-steerreturn", "gears#pm-gears-sel", "aero#pm-aero-sel", "keys#pm-keys", "pad#pm-pad", "coach#pm-coach-sel", "brake-cue#pm-linebrakecue-sel",
     ["pit", "Next pit-stop tyres", "strategy", "pm-pit-choice-sel", "compound tires strategy"],
-    ["hud", "HUD style", "display", "pm-hudprofile-sel", "broadcast minimal"],
-    ["hud-size", "HUD size", "display", "pm-hudscale", "bigger smaller scale readouts"],
+    "hud#pm-hudprofile-sel", "hud-size#pm-hudscale",
     ["arrange-hud", "Arrange HUD", "display", "pm-hud-arrange", "move resize align panels race display"],
     ["arrange-controls", "Arrange touch controls", "controls", "pm-dock-reposition", "reposition buttons move resize align pedals steering"],
-    ["hud-phone-layout", "In-race cutout mode", "display", "pm-hl-island-sel", "phone edge layout notch cutout dynamic island safe area"],
-    ["map", "Track map", "display", "pm-hudmap-sel", "minimap"],
-    ["gaps", "Gap readouts", "display", "pm-hudgaps-sel", "timing intervals"],
+    "hud-phone-layout#pm-hl-island-sel", "map#pm-hudmap-sel", "gaps#pm-hudgaps-sel",
     ["appearance-arrange-screen", "Arrange a screen", "appearance", "appearance-arrange-screen", "menu arrangement layout screen picker move resize buttons text size"],
-    ["ui-size", "Interface size", "appearance", "pm-uiscale", "menus text bigger smaller zoom"],
-    ["motion", "Reduce motion", "a11y", "pm-motion-sel", "shake flyby animation comfort"],
-    ["focus", "Keyboard focus", "a11y", "pm-focus-sel", "outline ring accessibility"],
-    ["colour", "Colourblind cues", "a11y", "pm-cbcues-sel", "colorblind tyre flags accessibility"],
-    ["colour-vision", "Colour vision", "appearance", "pm-cvd-sel", "color vision colourblind colorblind palette deuteranopia protanopia tritanopia"],
-    ["captions", "Captions", "appearance", "pm-captions-sel", "subtitles hearing speech spotter announcer on screen text"],
-    ["caption-size", "Caption size", "appearance", "pm-caption-size-sel", "captions subtitles bigger larger text"],
-    ["caption-position", "Caption position", "appearance", "pm-caption-pos-sel", "captions subtitles top bottom placement"],
-    ["caption-background", "Caption background", "appearance", "pm-caption-bg-sel", "captions subtitles opacity contrast readability"],
-    ["caption-speaker", "Caption speaker colour", "appearance", "pm-caption-speaker-sel", "captions subtitles speaker color name"],
+    "ui-size#pm-uiscale", "motion#pm-motion-sel", "focus#pm-focus-sel", "colour#pm-cbcues-sel", "colour-vision#pm-cvd-sel", "captions#pm-captions-sel", "caption-size#pm-caption-size-sel", "caption-position#pm-caption-pos-sel",
+    "caption-background#pm-caption-bg-sel", "caption-speaker#pm-caption-speaker-sel",
     ["hold-gas", "Gas hold / toggle (keyboard / pad)", "a11y", "pm-hold-throttle-sel", "throttle accelerator hold toggle accessibility"],
     ["hold-lookback", "Look back hold / toggle (keyboard / pad)", "a11y", "pm-hold-lookback-sel", "rear view mirror hold toggle accessibility"],
-    ["assist", "Steer assist", "driving", "pm-linemode-sel", "steering help racing line"],
+    "assist#pm-linemode-sel",
     ["wheel-lock", "Wheel lock & ABS", "driving", "pm-wheelmodel-sel", "abs anti lock traction control tc brake lock wheelspin wheel state"],
-    ["line", "Steering line bias", "advanced", "pm-line", "steer assist inside outside racing line offset"],
+    "line#pm-line",
     ["throttle", "Throttle mode", "controls", "pm-throttlemode-sel", "automatic manual pedals"],
-    ["handedness", "Left-handed controls", "controls", "pm-mirror-sel", "mirror touch pedals hand"],
+    "handedness#pm-mirror-sel",
     ["tilt-calibration", "Recalibrate tilt", "controls", "pm-calib", "phone sensor center centre"],
     ["phone-controller", "Phone controller pairing", "controls", "pm-phonepad", "qr code remote second screen"],
     ["stick-calibration", "Calibrate controller stick", "controls", "pm-pad-calib", "gamepad drift center centre"],
     ["wheel", "Wheel setup", "controls", "pm-pad-wheel", "steering wheel pedals calibration"],
-    ["predictive-cue", "Predictive braking cue", "driving", "pm-brakecue", "brake warning distance"],
+    "predictive-cue#pm-brakecue",
     ["practice", "Practice goals and checkpoints", "practice", "pm-practice-panel", "rewind retry save starting point unscored"],
     ["strategy", "Pit strategy", "strategy", "pm-pit-panel", "tyres tires stint energy forecast"],
     ["review", "Session review", "review", "pm-session-review", "incidents coaching transcript race data download"],
     ["badges", "Driving badges", "progress", "pm-badges-panel", "licence license achievements progress"],
     ["hud-visible", "Show HUD", "display", "pm-hidehud-sel", "hide interface readouts"],
-    ["hud-layout", "HUD readout layout", "display", "pm-hudmetrics-sel", "timing driver compact"],
-    ["mirror", "Rear-view mirror", "display", "pm-hudmirror-sel", "rear view camera"],
-    ["line-colour", "Driving line colour", "display", "pm-linecolor-sel", "visual guide color"],
-    ["line-opacity", "Driving line opacity", "display", "pm-lineopacity-sel", "visual guide transparent"],
+    "hud-layout#pm-hudmetrics-sel", "mirror#pm-hudmirror-sel", "line-colour#pm-linecolor-sel", "line-opacity#pm-lineopacity-sel",
     ["touch-response", "Touch button response", "controls", "pm-touch-response", "left right arrows steer gas throttle brake pedal slide progressive travel distance input pressure button brightness opacity feedback wheelspin lockup direction start endpoint hold target"],
-    ["touch-size", "Touch button size", "display", "pm-btnscale", "bigger smaller pedals arrows"],
-    ["touch-opacity", "Touch button opacity", "display", "pm-btnopacity", "transparent pedals arrows"],
-    ["touch-shape", "Touch button shape", "display", "pm-btnshape-sel", "round square corners pedals arrows"],
-    ["panel-opacity", "HUD panel opacity", "display", "pm-panelopacity", "transparent readouts"],
-    ["resolution", "Resolution", "graphics", "pm-res-sel", "render scale performance quality pixels graphics picture sharpness"],
+    "touch-size#pm-btnscale", "touch-opacity#pm-btnopacity", "touch-shape#pm-btnshape-sel", "panel-opacity#pm-panelopacity", "resolution#pm-res-sel",
     ["fullscreen", "Fullscreen", "graphics", "pm-fullscreen-sel", "full screen window"],
-    ["upscale", "Upscaling", "graphics", "pm-upscale-sel", "resolution sharpness performance"],
-    ["occlusion", "Occlusion culling", "graphics", "pm-occlusion-sel", "hidden objects performance"],
-    ["debris", "Debris", "graphics", "pm-debris-sel", "damage pieces performance"],
-    ["ssao", "Ambient occlusion", "graphics", "pm-ssao-sel", "ssao ao contact shadows performance"],
-    ["godrays", "God-rays", "graphics", "pm-godrays-sel", "sun shafts volumetric light beams performance"],
-    ["background-build", "Background build", "graphics", "pm-buildworker-sel", "worker loading performance"],
-    ["renderer", "Renderer backend", "graphics", "pm-renderer", "webgl webgpu graphics troubleshooting"],
+    "upscale#pm-upscale-sel", "occlusion#pm-occlusion-sel", "debris#pm-debris-sel", "ssao#pm-ssao-sel", "godrays#pm-godrays-sel", "background-build#pm-buildworker-sel", "renderer#pm-renderer",
     ["lighting-tuner", "Lighting tuner", "visual", "pm-lighting", "sun shadows exposure visual studio"],
     ["camera-tuner", "Camera tuner", "visual", "pm-camtune", "framing field view fov visual studio"],
     ["flyby-editor", "Flyby shot editor", "visual", "pm-flyby", "cinematic cameras visual studio"],
     ["arrival-tuner", "Garage arrival tuner", "visual", "pm-garrival", "pit animation visual studio"],
-    ["units", "Speed units", "appearance", "pm-units-sel", "mph kmh kilometres miles"],
+    "units#pm-units-sel",
     ["button-profiles", "Button profiles", "controls", "pm-button-profiles", "save apply profiles presets keyboard gamepad touch phone controller bindings"],
-    ["help-text", "Help text", "appearance", "pm-helptext-sel", "explanations descriptions hints"],
-    ["tilt-sensitivity", "Tilt sensitivity", "controls", "pm-tiltsimple", "phone steering"],
-    ["pad-gas-deadzone", "Controller gas dead zone", "advanced", "pm-padgasdz", "gamepad trigger throttle pedal calibration wheel"],
-    ["pad-brake-deadzone", "Controller brake dead zone", "advanced", "pm-padbrakedz", "gamepad trigger brake pedal calibration wheel"],
-    ["stick-deadzone", "Stick dead zone", "advanced", "pm-paddz", "controller gamepad drift deadzone stick pad wheel centre center"],
-    ["haptics", "Haptics strength", "driving", "pm-haptics", "vibration rumble feedback"],
-    ["trigger-haptics", "Trigger haptics", "driving", "pm-triggerhap-sel", "controller vibration feedback"],
-    ["pace", "Overall field speed", "advanced", "pm-pace", "pace slower faster whole field"],
-    ["spotter", "Spotter", "audio", "as-spot-sel", "nearby cars voice"],
-    ["radio-volume", "Radio voice volume", "audio", "as-rvol", "speech engineer loud quiet"],
+    "help-text#pm-helptext-sel", "tilt-sensitivity#pm-tiltsimple", "pad-gas-deadzone#pm-padgasdz", "pad-brake-deadzone#pm-padbrakedz", "stick-deadzone#pm-paddz", "haptics#pm-haptics",
+    "trigger-haptics#pm-triggerhap-sel", "pace#pm-pace", "spotter#as-spot-sel", "radio-volume#as-rvol",
     ["files-health", "Storage health and restore points", "files", "pm-files-health", "account storage quota durability cache cleanup recovery history"],
     ["files-save", "Save a backup file", "files", "pm-files-show-save", "export settings garage career saves backup download"],
     ["files-restore", "Restore a backup file", "files", "pm-files-show-restore", "import load settings garage career backup"],
     ["files-share", "Import a share code", "files", "pm-files-show-share", "paste shared code"],
     ["engine-pitch", "Engine pitch", "audio", "as-t-pitch", "rev tone sound"],
-    ["engineer-chatter", "Engineer chatter", "audio", "as-chat-sel", "team radio talk engineer"],
-    ["battle-tones", "Battle tones", "audio", "as-battle-sel", "cars ahead behind closing opening sounds"],
-    ["music-source", "Music source", "audio", "as-src-sel", "soundtrack connection songs"],
-    ["music", "Music volume", "audio", "as-mvol", "sound songs soundtrack"],
-    ["effects", "Sound effects volume", "audio", "as-svol", "engine tyres tires sounds"],
+    "engineer-chatter#as-chat-sel", "battle-tones#as-battle-sel", "music-source#as-src-sel", "music#as-mvol", "effects#as-svol",
     ["rivals-mute", "Rivals sound on/off", "audio", "as-l-rivals", "mute other cars opponents engines"],
     ["rivals-level", "Rivals engine level", "audio", "as-t-rivals", "volume sound other cars opponents"],
     ["boost-level", "Boost sound level", "audio", "as-t-boost", "ers deploy volume electric whine whoosh"],
@@ -97,8 +61,24 @@ const SettingsSearch = (function () {
     ["save-backup", "Save a backup", "files", "pm-files-show-save", "export settings garage career save file preferences"],
     ["restore-backup", "Restore a backup", "files", "pm-files-show-restore", "import load settings garage career save file"],
     ["share-code", "Import a share code", "files", "pm-files-show-share", "share settings paste code"],
-    ["radio", "Team radio", "audio", "as-radio-sel", "voice engineer speech"],
-  ].map((r) => Object.freeze({ id: r[0], label: r[1], page: r[2], target: r[3], aliases: r[4] })));
+    "radio#as-radio-sel",
+  ];
+  const toRow = (r) => Object.freeze({ id: r[0], label: r[1], page: r[2], target: r[3], aliases: r[4] });
+  // SPEC arrives after this file (settings-export.js hands it to SaveSchemaRegistry at eval, which loads
+  // first, tools/manifest.cjs): build on first read, cache once SPEC is there.
+  let catalog = null;
+  function catalogRows() {
+    if (catalog) return catalog;
+    const spec = typeof SaveSchemaRegistry !== "undefined" ? SaveSchemaRegistry.settingsSpec : null, bySpec = new Map();
+    for (const s of spec || []) if (s.search) for (const t of Array.isArray(s.search[0]) ? s.search : [s.search]) bySpec.set(t[0], t);
+    const rows = [];
+    for (const r of ORDER) {
+      if (typeof r !== "string") { rows.push(toRow(r)); continue; }
+      const [id, target] = r.split("#"), t = bySpec.get(id);
+      if (t) rows.push(toRow([t[0], t[1], t[2], target, t[3]]));
+    }
+    return spec ? (catalog = Object.freeze(rows)) : Object.freeze(rows);
+  }
   // Owners register descriptors only; re-registering replaces that owner's rows.
   const owners = new Map(), subscribers = new Set();
 
@@ -108,7 +88,7 @@ const SettingsSearch = (function () {
   // A target with no <select> yet is a cached miss (el null) until a search session restarts (empty
   // query) or a register() lands: a late-mounting select is found then, not re-queried per keystroke.
   function allRows() {
-    if (!rowCache) rowCache = CATALOG.concat(...owners.values());
+    if (!rowCache || !catalog) rowCache = catalogRows().concat(...owners.values());
     return rowCache;
   }
   function optionSig(el) {
@@ -122,7 +102,7 @@ const SettingsSearch = (function () {
       return Object.freeze({ ...r, aliases: String(r.aliases || ""), owner });
     });
     if (new Set(rows.map((r) => r.id)).size !== rows.length) throw new TypeError("Duplicate settings search id");
-    for (const row of rows) if (CATALOG.some((r) => r.id === row.id) || [...owners].some(([id, existing]) => id !== owner && existing.some((r) => r.id === row.id))) throw new TypeError("Settings search id already owned");
+    for (const row of rows) if (catalogRows().some((r) => r.id === row.id) || [...owners].some(([id, existing]) => id !== owner && existing.some((r) => r.id === row.id))) throw new TypeError("Settings search id already owned");
     owners.set(owner, rows);
     rowCache = null; optionText.clear();
     for (const fn of subscribers) fn();
@@ -352,5 +332,5 @@ const SettingsSearch = (function () {
     window.addEventListener("keydown", onEscape, true);
     window.addEventListener("cancel", onEscape, true);
   }
-  return Object.freeze({ CATALOG, register, registerRaceSettings, find, reveal, create, onEscape });
+  return Object.freeze({ get CATALOG() { return catalogRows(); }, register, registerRaceSettings, find, reveal, create, onEscape });
 })();
