@@ -319,7 +319,7 @@ test("env-probe radial cull is 150 m without a toggle", () => {
   assert.match(wgx, /cullDist\s*=\s*\w+\s*>\s*0\s*\?\s*Math\.min\(\s*\w+\s*,\s*ENV_CULL_M\s*\)\s*:\s*ENV_CULL_M/, "WGX probe caps at 150 m and keeps a tighter cull");
   assert.doesNotMatch(wgx, /_perfWgsl|typeof PerfTry|PerfTry\.(on|defines|withWgslConsts)/);
   const tlx = shader("js/render/three/tlx.js");
-  assert.match(tlx, /\bENV_CULL_M\s*=\s*150\b/);
+  assert.match(tlx, /\bENV_CULL_M\s*=\s*InstCells\.ENV_CULL_M\b/, "TLX reads the shared 150 m cap (#9283 m2; glx-tlx-cull-glow pins the value)");
   assert.match(tlx, /cullDist\s*=\s*_envSvCull\s*>\s*0\s*\?\s*Math\.min\(\s*_envSvCull\s*,\s*ENV_CULL_M\s*\)\s*:\s*ENV_CULL_M/);
   assert.match(tlx, /if\s*\(\s*rec\.chunked\s*\)\s*\{/, "the probe face still walks the drawList for chunked recs");
   assert.match(tlx, /if\s*\(\s*rec\.chunked\s*\)[\s\S]{0,280}?continue/, "hardware probe skips chunked recs (city/road/terrain)");

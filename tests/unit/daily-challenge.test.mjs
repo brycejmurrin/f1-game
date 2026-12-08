@@ -34,7 +34,7 @@ test("STANDARD Daily and ordinary factory bodies share the factory recipe across
     let saved = custom, builds = 0;
     let livery = { c1: team.color, c2: team.color2 };
     const player = { team, num: team.drivers[0].num };
-    const G = { player, teamIdx: Teams.LIST.indexOf(team), driverIdx: 0, seed: 37, ttDistance: 3,
+    const G = { player, teamIdx: Teams.LIST.indexOf(team), driverIdx: 0, seed: 37,
       store: { rev: 1, get: (k, d) => d }, getTeamParts: () => saved, getLiveryId: () => "default",
       gfx: { createMesh: data => ({ serial: ++builds, ...data }), freeMesh() {} } };
     const ctx = vm.createContext({ G, Parts, Teams, Float32Array, CarMesh: {}, FieldLod: { init() {} },
@@ -50,7 +50,7 @@ test("STANDARD Daily and ordinary factory bodies share the factory recipe across
     for (const file of ["js/core/hash32.js", "js/race/session-phys.js", "js/race/session-records.js", "js/race/daily-challenge.js", "js/car/bounded-cache.js", "js/car/car-draw.js"])
       vm.runInContext(readFileSync(join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
     G.records = vm.runInContext("SessionRecords.create(G)", ctx);
-    const daily = ctx.daily = vm.runInContext("DailyChallenge.create(G)", ctx);
+    const daily = ctx.daily = vm.runInContext("DailyChallenge.create(G, { ttDistance: 3 })", ctx);
     const draw = ctx.carDraw = vm.runInContext("CarDraw.create", ctx)(G, { resolveLivery: () => livery });
     Object.defineProperty(ctx, "player", { get: () => G.player });
     Object.defineProperty(ctx, "teamIdx", { get: () => G.teamIdx });
@@ -120,11 +120,11 @@ function load(opts = {}) {
   const G = {
     store: { get: (k, d) => (stored.has(k) ? JSON.parse(stored.get(k)) : d), set: (k, v) => stored.set(k, JSON.stringify(v)) },
     fmtTime: (t) => t.toFixed(3),
-    ttDistance: 4, trackIdx: -1, raceWeather: "dry", raceTimeOfDay: "default", raceLaps: 3, seed: 1,
+    trackIdx: -1, raceWeather: "dry", raceTimeOfDay: "default", raceLaps: 3, seed: 1,
     flow: "gp", timeTrial: false,
     startRace: () => calls.push("startRace"),
   };
-  return { D, d: D.create(G), G, stored, calls, ctx };
+  return { D, d: D.create(G, { ttDistance: 4 }), G, stored, calls, ctx };
 }
 
 test("COPY DAILY CODE binds time and medal to the same class PB across repeats", async () => {
@@ -143,7 +143,7 @@ test("COPY DAILY CODE binds time and medal to the same class PB across repeats",
   }
   ctx.G = { ...G, referencePole: (k) => (k === "medal" ? 82 : NaN), player: { best: 80 },
     records: { key: () => context, prepareDaily() {}, restoreDaily() {} } };
-  ctx.G.daily = vm.runInContext("DailyChallenge.create(G)", ctx);
+  ctx.G.daily = vm.runInContext("DailyChallenge.create(G, { ttDistance: 4 })", ctx);
   const src = readFileSync(join(ROOT, "js/ui/results-sheet.js"), "utf8");
   const start = src.indexOf("      codeBtn.onclick = () => {", src.indexOf('codeBtn.id = "res-daily-share-code"'));
   const end = src.indexOf("\n      };", start) + "\n      };".length;
@@ -448,7 +448,7 @@ test("an array-shaped day history recovers and persists the next completed lap",
   const saved = JSON.parse(stored.get("daily.v1"));
   assert.equal(Array.isArray(saved.days), false, "date-keyed entries must survive JSON serialization");
   assert.deepEqual(saved.days[day], { best: 81.345, laps: 1 });
-  const reloaded = D.create(G);
+  const reloaded = D.create(G, { ttDistance: 4 });
   reloaded.select(day, "open");
   assert.equal(reloaded.shareText(null), "APEX 26 DAILY " + day + " · " + reloaded.current().trackName
     + " · 81.345 · STREAK 1");
@@ -469,7 +469,7 @@ test("with no medal passed, the share line carries TODAY's — from today's best
   seedLog(ctx); seedHash32(ctx);
   ensureM4(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/race/daily-challenge.js"), "utf8"), ctx, { filename: absSrc("js/race/daily-challenge.js") });
-  const d = vm.runInContext("DailyChallenge", ctx).create({ ...G, referencePole: (k) => (k === "medal" ? 82 : NaN) });
+  const d = vm.runInContext("DailyChallenge", ctx).create({ ...G, referencePole: (k) => (k === "medal" ? 82 : NaN) }, { ttDistance: 4 });
   d.open("2026-09-03");
   d.record(84);                                   // within 3 % of pole: silver
   assert.match(d.shareText(), / · SILVER( · |$)/);

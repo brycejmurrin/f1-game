@@ -68,8 +68,7 @@
       // straight (def startFrac): the pit, grandstand and paddock are the only
       // blocks that belong to the LINE, and they go through sl(r) with r = laps
       // past the real line (shanghai idiom: SL = 1 - _sceneryShift).
-      const shift = TrackSpace.sceneryOriginDelta(api.def);
-      const sl = (r) => (((r + Math.round((1 - shift) * 1e4) / 1e4) % 1) + 1) % 1;
+      const sl = (r) => (((r + CircuitKit.startFrac(api.def)) % 1) + 1) % 1;
       // Earthworks run along the road; the guard only cares about footprint,
       // so the chain helper keeps every slab small enough to survive.
       const bank = (s, side, dist, len, w, h, col) => {

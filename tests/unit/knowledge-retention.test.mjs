@@ -263,6 +263,11 @@ test(`knowledge-gc.yml runs nightly at GC_DAYS (${GC_DAYS}), before the ${DAYS}-
   const lines = (run) => String(run).split("\n").map((l) => l.trim());
   assert.equal(lines(gc.run).find((l) => l.startsWith("node tools/docs/knowledge-gc.mjs")), 'node tools/docs/knowledge-gc.mjs --apply "--days=$DAYS" | tee gc.log');
   assert.deepEqual(lines(gc.run).filter((l) => l.startsWith("git") && l.includes(" push ")).map((l) => l.split(" ").pop()), ['"$GC_BRANCH"'], "the one push is the gc branch, never the deploy branch");
+  // #9370: the gh-only skip check runs first; the checkout and npm ci wait on it.
+  assert.equal(steps[0].id, "open", "the open-gc-PR check is step one: it needs only gh");
+  for (const uses of ["actions/checkout@", "./.github/actions/setup-apex"])
+    assert.equal(steps.find((st) => String(st.uses || "").startsWith(uses)).if, "steps.open.outputs.n == '0'", `${uses} runs only when no gc PR is open`);
+  assert.equal(gc.if, "steps.open.outputs.n == '0'");
   const open = steps.find((st) => String(st.uses || "").startsWith("./.github/actions/open-bot-pr"));
   assert.equal(open.with.labels, "land", "the bot PR carries `land`");
   const action = parseYAML(read(".github/actions/open-bot-pr/action.yml"));

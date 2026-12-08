@@ -77,7 +77,7 @@ const LS_DYNAMIC_EXEMPT = new Map([
   ["js/data/api-transport.js", "transport read/write/remove relay for js/data/api.js (apex26.api.* prefix)"],
   ["js/data/real-race-fetch.js", "apex26.api.* / apex26.realrace.v1.* cache entries keyed by url or session"],
   ["js/perf/bench-run.js", "benchmark snapshot restore: writes back exactly the keys it captured"],
-  ["js/perf/renderer-picker.js", "clears the RENDERER_LS_KEYS list (each one a literal key, checked there)"],
+  ["js/render/shared/compatibility-recovery.js", "clears RendererPicker.RENDERER_LS_KEYS (each one a literal key, checked in renderer-picker.js)"],
   ["js/xr/xr-boot.js", "restores the PIN_KEYS pair (gfxBackend, tlxForceGL) from apex26.xrPrevBackend"],
 ]);
 

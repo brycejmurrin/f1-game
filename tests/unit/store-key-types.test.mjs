@@ -44,6 +44,7 @@ import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { walk } from "../helpers/store-key-scan.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 
 // The literal type a written value has, or null when it is not a literal we can
@@ -168,7 +169,7 @@ function loadStore(seed = {}) {
   const disk = new Map(Object.entries(seed));
   const sb = {
     Math, JSON, Object, Array, String, Number, Map, Set, isNaN, isFinite, console,
-    localStorage: { getItem: (k) => (disk.has(k) ? disk.get(k) : null), setItem: (k, v) => { disk.set(k, String(v)); }, removeItem: (k) => { disk.delete(k); } },
+    localStorage: makeStorage(disk),
     Log: { warn() {}, info() {} }, Teams: { LIST: [] },
   };
   sb.window = sb; sb.addEventListener = () => {};

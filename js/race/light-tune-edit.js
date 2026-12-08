@@ -21,7 +21,7 @@ const LightTuneEdit = (function () {
     // silently dead — the instruction only worked on the OTHER control.
     if ((id === "perChunkLights" || id === "roadChunkLamps") && +v > 0 && !(+LT[id] > 0) && ctx.perChunkOff) {
       ctx.perChunkOff = false;
-      try { localStorage.removeItem("apex26.perChunkOff"); } catch (_) { /* no storage: the in-memory clear stands for this session */ }
+      try { LoopHealth.gfxLatch.release("perChunkOff"); } catch (_) { /* no storage: the in-memory clear stands for this session */ }
     }
     // Same reset, same gesture, for the env-probe latch. All three backends write
     // apex26.envProbeOff on a VISIBLE context/device loss, and until this line the
@@ -31,7 +31,7 @@ const LightTuneEdit = (function () {
     // no proportionate way back. ENV REFLECTION 0 -> >0 is that way back.
     if (id === "carEnvCube" && +v > 0 && !(+LT[id] > 0) && ctx.envProbeOff) {
       ctx.envProbeOff = false;
-      try { localStorage.removeItem("apex26.envProbeOff"); } catch (_) { /* same: the in-memory clear stands */ }
+      try { LoopHealth.gfxLatch.release("envProbeOff"); } catch (_) { /* same: the in-memory clear stands */ }
     }
     const r = ltStore.set(id, v);
     try { if (gfx && gfx.invalidateSoftPresent) gfx.invalidateSoftPresent(); } catch (_) { /* pre-boot */ }

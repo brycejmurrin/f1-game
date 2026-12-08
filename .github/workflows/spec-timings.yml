@@ -108,9 +108,43 @@ jobs:
                       && startsWith(github.event.workflow_run.head_branch, 'train/')
                       && github.event.workflow_run.event == 'pull_request'))) }}
     steps:
+      # `gh run download`, not actions/download-artifact: C1 SHA-pins every
+      # third-party action, and gh is already how the train talks to Actions.
+      # No artifacts is the NORMAL case (a docs push runs no browser job), so it
+      # exits the job cleanly rather than failing. It runs BEFORE the checkout (#9370), so gh names the
+      # repository itself (GH_REPO) and the junit lands in RUNNER_TEMP: actions/checkout empties a
+      # workspace that is not already this repository.
+      - name: Fetch this run's junit artifacts
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -u
+          mkdir -p "$RUNNER_TEMP/junit-in"
+          if [ -z "${RUN_ID:-}" ]; then
+            # A dispatch has no triggering run: take the newest successful
+            # train CI run (ci.yml on a train/** head, event pull_request; the
+            # run that uploads junit since train-first, 2026-12-01).
+            RUN_ID=$(gh run list --workflow=ci.yml --status=success --event=pull_request --limit=100 \
+                       --json databaseId,headBranch \
+                       --jq '[.[] | select(.headBranch | startswith("train/"))][0].databaseId // empty' || true)
+            echo "dispatch: newest successful train CI run is ${RUN_ID:-none}"
+          fi
+          case "${RUN_ID:-}" in "") echo "found=false" >> "$GITHUB_OUTPUT"; exit 0 ;; esac
+          gh run download "$RUN_ID" --pattern 'spec-timings-junit-*' --dir "$RUNNER_TEMP/junit-in" || true
+          COUNT=$(find "$RUNNER_TEMP/junit-in" -name junit.xml | wc -l)
+          echo "junit files: $COUNT"
+          [ "$COUNT" -gt 0 ] && echo "found=true" >> "$GITHUB_OUTPUT" || echo "found=false" >> "$GITHUB_OUTPUT"
+
       # No stored credentials: the checkout and the side-branch fetch read a public repository, and the token reaches
       # git only in the push step below (GIT_CONFIG_* env, never written to .git/config or the command line).
+      # FETCH FIRST, CHECK OUT ONLY WITH WORK (#9370, #9345 row 4): no junit is the normal case, and the
+      # full-history checkout used to run before the job knew; now a run with nothing to merge ends
+      # after one `gh` call.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.fetch.outputs.found == 'true'
         with:
           ref: claude/f1-game-project-26h3ng
           fetch-depth: 0
@@ -124,6 +158,7 @@ jobs:
       # a measurement. The merge is idempotent (keyed by bucket + run start), so
       # starting from the side branch's accumulated record is always safe.
       - name: Start from the accumulated record on the side branch
+        if: steps.fetch.outputs.found == 'true'
         run: |
           set -u
           if git fetch -q origin "$TIMINGS_BRANCH" 2>/dev/null \
@@ -133,33 +168,6 @@ jobs:
           else
             echo "no $TIMINGS_BRANCH record yet — starting from the deploy tip's file"
           fi
-
-      # `gh run download`, not actions/download-artifact: C1 SHA-pins every
-      # third-party action, and gh is already how the train talks to Actions.
-      # No artifacts is the NORMAL case (a docs push runs no browser job), so it
-      # exits the job cleanly rather than failing.
-      - name: Fetch this run's junit artifacts
-        id: fetch
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-        run: |
-          set -u
-          mkdir -p junit-in
-          if [ -z "${RUN_ID:-}" ]; then
-            # A dispatch has no triggering run: take the newest successful
-            # train CI run (ci.yml on a train/** head, event pull_request; the
-            # run that uploads junit since train-first, 2026-12-01).
-            RUN_ID=$(gh run list --workflow=ci.yml --status=success --event=pull_request --limit=100 \
-                       --json databaseId,headBranch \
-                       --jq '[.[] | select(.headBranch | startswith("train/"))][0].databaseId // empty' || true)
-            echo "dispatch: newest successful train CI run is ${RUN_ID:-none}"
-          fi
-          case "${RUN_ID:-}" in "") echo "found=false" >> "$GITHUB_OUTPUT"; exit 0 ;; esac
-          gh run download "$RUN_ID" --pattern 'spec-timings-junit-*' --dir junit-in || true
-          COUNT=$(find junit-in -name junit.xml | wc -l)
-          echo "junit files: $COUNT"
-          [ "$COUNT" -gt 0 ] && echo "found=true" >> "$GITHUB_OUTPUT" || echo "found=false" >> "$GITHUB_OUTPUT"
 
       # APEX_GL decides the env bucket (spec-timings.mjs envBucket()), and it
       # must match the stack that PRODUCED these numbers, not this runner: the
@@ -176,7 +184,7 @@ jobs:
           APEX_GL: llvmpipe
         run: |
           set -eu
-          mapfile -t JUNIT < <(find junit-in -name junit.xml | sort)
+          mapfile -t JUNIT < <(find "$RUNNER_TEMP/junit-in" -name junit.xml | sort)
           node tools/ci/spec-timings.mjs "${JUNIT[@]}"
           node tools/ci/spec-timings.mjs --check || true
           # STEP GATE, report-only (docs/notes/RACE-ENTRY-TOOLING-RESEARCH-2026-10-21.md

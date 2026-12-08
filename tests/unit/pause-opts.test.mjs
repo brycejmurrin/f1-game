@@ -7,6 +7,7 @@
  * Run: node --test tests/unit/pause-opts.test.mjs */
 import { cssRules } from "../helpers/css-rules.mjs";
 import { readCssSource } from "../helpers/css-source.mjs";
+import { unnestCss } from "./css-flat.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -15,11 +16,25 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
+
+/* The real SettingRow.schemaValues over the real SPEC (#7923 m19): the stub rows take the
+   options the shipped menu takes from SettingsExport.SPEC's oneOf. */
+const schemaValues = (() => {
+  const c = withM4({ Object, Array, String, Number, Math, JSON, Map, Set, Error, document: {} });
+  c.window = c;
+  for (const f of ["js/ui/setting-row.js", "js/ui/settings-export.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), c, { filename: absSrc(f) });
+  const M = vm.runInContext("SettingRow", c);
+  return (k, names) => JSON.parse(JSON.stringify(M.schemaValues(k, names)));
+})();
+
 
 const FILE = "js/ui/pause-opts.js";
 const SRC = fs.readFileSync(path.join(ROOT, FILE), "utf8").replace(/^const\b/gm, "var");
 const SHELL = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
-const COMP = readCssSource("css/components.css");
+const COMP = unnestCss(readCssSource("css/components.css"));   // #9289 m2: the pause-compact rules are nested
 const EXPORT = fs.readFileSync(path.join(ROOT, "js/ui/settings-export.js"), "utf8");
 const MANIFEST = fs.readFileSync(path.join(ROOT, "tools/manifest.cjs"), "utf8");
 const GAME = fs.readFileSync(path.join(ROOT, "js/game.js"), "utf8");
@@ -114,6 +129,8 @@ function load({ stored = {}, readyState = "complete", looks = null, secondary = 
         wired.set(id, spec);
       },
       paint: (id, v) => painted.push([id, v]),
+      schemaValues,
+      fromSchema(k, id, label) { const values = schemaValues(k); return Object.assign(this.build(id, label, values), { values }); },
     },
     setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; },
     clearTimeout: (id) => { timers.delete(id); },
@@ -178,7 +195,7 @@ function bootStamp(stored) {
   const ls = new Map(Object.entries(stored).map(([k, v]) => ["apex26." + k, JSON.stringify(v)]));
   vm.runInNewContext(body, {
     JSON,
-    localStorage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null) },
+    localStorage: makeStorage(ls),
     window: { matchMedia: () => ({ matches: false }) },
     matchMedia: () => ({ matches: false }),
     document: { documentElement: { dataset }, body: null },

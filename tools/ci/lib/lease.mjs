@@ -91,6 +91,8 @@ export function adoptedUnleased(body, comments, number) {
   const evs = ownerEvents(comments, number);
   const last = evs[evs.length - 1];
   if (!last || last.kind !== "adopt") return null;
+  // #9259 R8 / #9317: `cse_X` and `session_X` name one session under any Claude host spelling; other providers stay
+  // distinct, and the whole first token decides (#7505 R4: `session_1` is not `session_12`).
   const id = leaseOwnerKey(last.session);
   return id && id === leaseOwnerKey(handoffLease(body).owner) ? null : { session: last.session, at: last.at };
 }

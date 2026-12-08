@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFooter, FOOTER, parseArgs, sessionOwner, ownerKey } from "../../tools/ci/lib/write-guard.mjs";
+import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFooter, FOOTER, parseArgs, sessionOwner, ownerKey, sameOwner } from "../../tools/ci/lib/write-guard.mjs";
 import { main as body, applyOp, applyOps, appendWarning, planOps, openItems, shrinkRefusal } from "../../tools/ci/gh-body.mjs";
 import { main as post } from "../../tools/ci/gh-post.mjs";
 import { main as openPr, claimState, scopedMembers, memberKey } from "../../tools/ci/open-pr.mjs";
@@ -83,7 +83,7 @@ test("gh-body refuses 0 or 2+ matches with candidates, a drop without --why, and
   assert.equal(applyOp(BODY, "drop", "tests for gh-body").error, "drop: --why <reason> is required (skill steward §Push: strike it and say why, never delete)");
   assert.equal(applyOp(BODY, "tick", "not a plan").candidates.length, 4, "an item outside ## Plan never matches");
   const out = [], writes = [];
-  const run = (argv) => { out.length = 0; return body(argv, { get: () => ({ json: { body: BODY } }), patch: (...a) => (writes.push(a), { json: {} }), log: (l) => out.push(l) }); };
+  const run = (argv) => { out.length = 0; return body(argv, bodyStore(BODY, writes, out)); };
   assert.equal(run(["--pr", "7", "--tick", "tests for"]), 1);
   assert.equal(writes.length, 0);
   assert.equal(run(["--pr", "7", "--tick", "tests for gh-post", "--dry-run"]), 0);
@@ -420,7 +420,7 @@ test("gh-body repeated ops: argv order, one PATCH, all or nothing with the faili
   assert.deepEqual([bad.at, bad.error, bad.body], ['op 2 of 2 (--tick "zzz")', 'tick "zzz" matched 0 open Plan items; the open items:', undefined]);
 
   const out = [], writes = [];
-  const run = (argv) => { out.length = 0; return body(argv, { get: () => ({ json: { body: BODY } }), patch: (...a) => (writes.push(a), { json: {} }), log: (l) => out.push(l), now: () => Date.parse("2026-12-04T10:00:00Z"), head: () => "feedc0de11223344" }); };
+  const run = (argv) => { out.length = 0; return body(argv, { ...bodyStore(BODY, writes, out), now: () => Date.parse("2026-12-04T10:00:00Z"), head: () => "feedc0de11223344" }); };
   assert.equal(run(["--pr", "7", "--append", "[x] one — s1", "--tick", "tests for gh-body", "--evidence", "s2", "--append", "two", "--set", "next: ship", "--set", "note: a",
     "--replace", "tests for gh-post", "--with", "- [~] tests for gh-post — #9", "--drop", "write gh-body", "--why", "done elsewhere", "--now", "wait for CI", "--lease", "3h", "--head"]), 0, out.join("\n"));
   assert.equal(writes.length, 1, "ten ops, one PATCH");
@@ -508,13 +508,26 @@ test("gh-body --prepend inserts a lead line or replaces the one with the same ke
   assert.ok(applyOp(issue, "prepend", "a\nb").error);
 });
 
+function bodyStore(original, writes, out) {
+  let saved = original;
+  return {
+    get: () => ({ json: { body: saved } }),
+    patch: (...args) => {
+      writes.push(args);
+      saved = args[2];
+      return { json: {} };
+    },
+    log: (line) => out.push(line),
+  };
+}
+
 test("gh-body refuses a result under 50% of the current body unless --allow-shrink", () => {
   assert.equal(shrinkRefusal("x".repeat(100), "x".repeat(50)), null);
   assert.equal(shrinkRefusal("x".repeat(100), "x".repeat(49)), "refused: the new body is 49 chars, under 50% of the current 100 (#9173 F1: a groom wiped 7 bodies this way); pass --allow-shrink if the cut is meant");
   assert.equal(shrinkRefusal("", "x"), null, "an empty body cannot shrink");
   const big = ["## Plan", "- [ ] **now:** x", `- [ ] ${"long item ".repeat(30)}`, "- [ ] land: y"].join("\n");
   const out = [], writes = [];
-  const run = (argv) => { out.length = 0; return body(argv, { get: () => ({ json: { body: big } }), patch: (...a) => (writes.push(a), { json: {} }), log: (l) => out.push(l) }); };
+  const run = (argv) => { out.length = 0; return body(argv, bodyStore(big, writes, out)); };
   assert.equal(run(["--pr", "7", "--replace", "long item", "--with", "- [ ] short"]), 1);
   assert.equal(writes.length, 0);
   assert.equal(out.at(-1), "gh-body refused: the new body is 50 chars, under 50% of the current 345 (#9173 F1: a groom wiped 7 bodies this way); pass --allow-shrink if the cut is meant (#7, nothing written)");
@@ -526,15 +539,42 @@ test("gh-body refuses a result under 50% of the current body unless --allow-shri
 test("gh-body passes allowShrink to api() only with --allow-shrink", () => {
   const cur = "## Plan\n- [ ] **now:** x\n- [ ] land: y";
   const calls = [];
-  const request = (p, opts) => (calls.push([p, opts]), { json: { body: cur } });
-  const run = (argv) => { calls.length = 0; return body(argv, { request, log: () => {} }); };
+  const run = (argv) => {
+    calls.length = 0;
+    let saved = cur;
+    return body(argv, { request: (p, opts) => {
+      calls.push([p, opts]);
+      if (opts?.method === "PATCH") saved = opts.body.body;
+      return { json: { body: saved } };
+    }, log: () => {} });
+  };
   assert.equal(run(["--pr", "7", "--append", "z"]), 0);
   const plain = calls.find(([, o]) => o?.method === "PATCH");
   assert.equal(plain[0], "pulls/7");
   assert.equal("allowShrink" in plain[1], false, "no flag: api()'s guard stays on");
+  assert.equal(plain[1].expectedBody, cur);
   assert.equal(run(["--pr", "7", "--append", "z", "--allow-shrink"]), 0);
   const lifted = calls.find(([, o]) => o?.method === "PATCH");
   assert.equal(lifted[1].allowShrink, true);
+  assert.equal(lifted[1].expectedBody, cur, "explicit shrink still checks for a stale original");
+});
+
+test("gh-body rejects missing bodies and only confirms an ambiguous PATCH after matching readback", () => {
+  const argv = ["--issue", "7", "--prepend", "remaining: m1"];
+  const logs = [];
+  const noWrite = () => assert.fail("malformed response must not write");
+  assert.equal(body(argv, { get: () => ({ json: {} }), patch: noWrite, log: (l) => logs.push(l) }), 3);
+  assert.match(logs.at(-1), /malformed body.*nothing written/);
+
+  for (const matching of [true, false]) {
+    const store = bodyStore("Original", [], logs);
+    const patch = (...args) => {
+      if (matching) store.patch(...args);
+      return { error: "connection lost" };
+    };
+    assert.equal(body(argv, { ...store, patch }), matching ? 0 : 3);
+    assert.ok(logs.some((line) => matching ? /readback confirms/.test(line) : /update unverified/.test(line)));
+  }
 });
 
 // #9173 F14: an open item appended after the now: item was ticked fails ready-gate's plan row later; warn at once.
@@ -562,4 +602,49 @@ test("ownerKey: cse_ becomes session_, the host prefix is kept; ship --apply mat
   assert.deepEqual(applyOwnerRefusal(7, body("cloud:session_X01AB"), sessionOwner({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_X01AB" })), []);
   const refused = applyOwnerRefusal(7, body("cloud:session_Y01AB"), me);
   assert.match(refused[0] || "", /owner-only — the Hand-off owner is cloud:session_Y01AB, not this session \(cloud:session_X01AB\)/, "another session still refuses");
+});
+
+// #9317: `claude-cloud:`, `claude:`, `claude-code:` and `cloud:` are one host for the same session id; cse_ is session_.
+test("sameOwner: every Claude cloud host alias pair names one session; another id or host stays different", () => {
+  const hosts = ["cloud:", "claude-cloud:", "claude:", "claude-code:", ""];
+  for (const a of hosts) for (const b of hosts) for (const [ia, ib] of [["session_X01AB", "session_X01AB"], ["cse_X01AB", "session_X01AB"], ["session_X01AB", "cse_X01AB"]]) {
+    assert.equal(sameOwner(`${a}${ia}`, `${b}${ib}`), true, `${a}${ia} ~ ${b}${ib}`);
+    assert.equal(sameOwner(`${a}${ia}`, `${b}session_Y01AB`), false, `${a}${ia} !~ ${b}session_Y01AB`);
+  }
+  assert.equal(sameOwner("cloud:session_1", "claude-cloud:session_12"), false, "a whole id, not a prefix");
+  assert.equal(sameOwner("cursor:bc-x", "cursor:bc-x"), true);
+  assert.equal(sameOwner("cursor:session_X01AB", "cloud:session_X01AB"), false, "another host is another owner");
+  assert.equal(sameOwner("cursor:bc-x", "cloud:bc-x"), false);
+  assert.equal(sameOwner("", ""), false);
+  assert.equal(sameOwner(null, "cloud:session_X01AB"), false);
+});
+
+test("#9317: ship --apply accepts a claude-cloud: / claude: owner line naming this session, refuses another id", () => {
+  const body = (owner) => `## Plan\n- [ ] land: x\n\n\`\`\`handoff\nhead: abc\nowner: ${owner} until 2026-12-08T09:00Z\nnext: y\n\`\`\``;
+  const me = sessionOwner({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_X01AB" });
+  for (const o of ["claude-cloud:session_X01AB", "claude:session_X01AB", "claude-cloud:cse_X01AB", "landing claude-cloud:session_X01AB"]) {
+    assert.deepEqual(applyOwnerRefusal(7, body(o), me), [], o);
+  }
+  assert.match(applyOwnerRefusal(7, body("claude-cloud:session_Y01AB"), me)[0] || "", /owner-only — the Hand-off owner is claude-cloud:session_Y01AB, not this session/);
+});
+
+test("#9317: open-pr treats a claude-cloud: claim on this session as its own, and still stands down for another id", () => {
+  const run = (claimer) => {
+    const call = (p) => {
+      if (/^issues\/\d+$/.test(p)) return { json: { labels: [{ name: "claimed" }] } };
+      if (p.startsWith("issues/42/comments?")) return { json: [{ body: `claims #42 — ${claimer}`, html_url: "c/1" }] };
+      if (p === "pulls") return { json: { number: 99, html_url: "u/99", labels: [] } };
+      return { json: [] };
+    };
+    const out = [];
+    const rc = openPr(["--issue", "42", "--title", "T", "--body-file", "b"], { call, branchOf: () => "claude/x", readFile: () => "Closes #42", env: { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_A1" }, log: (l) => out.push(l) });
+    return { rc, out: out.join("\n") };
+  };
+  for (const o of ["claude-cloud:session_A1", "claude:cse_A1", "cloud:session_A1"]) assert.equal(run(o).rc, 0, `${o}: ${run(o).out}`);
+  const other = run("claude-cloud:session_B1");
+  assert.equal(other.rc, 1);
+  assert.match(other.out, /claimed first by claude-cloud:session_B1/);
+  const c = (body) => ({ body, html_url: "u" });
+  assert.equal(claimState([c("claims #9 — cloud:session_A1"), c("releases #9 — claude-cloud:session_A1")], 9).blocking, null, "an aliased release voids the claim");
+  assert.equal(claimState([c("claims #9 — cloud:session_A1"), c("releases #9 — claude-cloud:session_B1")], 9).blocking.owner, "cloud:session_A1");
 });

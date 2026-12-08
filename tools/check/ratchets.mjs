@@ -189,15 +189,25 @@ function arrayRegexes(t, start) {
     let i = start, depth = 1, prev = "[";
     while (i < t.length && depth > 0) {
       const c = t[i];
+      // An escape outside a string sits in a regex the scan walks through: `\/*` is no comment.
+      if (c === "\\") { i += 2; prev = c; continue; }
+      // A `/` then `/` or `*` is a comment in any position (a regex cannot open so), and its
+      // apostrophes must not open a fake string that runs past the array (#9356).
+      if (c === "/" && (t[i + 1] === "/" || t[i + 1] === "*")) {
+        const end = t[i + 1] === "/" ? t.indexOf("\n", i) : t.indexOf("*/", i + 2);
+        i = end < 0 ? t.length : end + (t[i + 1] === "/" ? 1 : 2); continue;
+      }
       if (c === '"' || c === "'" || c === "`") {
         let j = i + 1;
         while (j < t.length && t[j] !== c) j += t[j] === "\\" ? 2 : 1;
         i = j + 1; prev = c; continue;
       }
-      if (c === "/" && (prev === "[" || prev === ",")) {
+      // A regex opens after any operator or opener, not only `[`/`,`: walking `.matchAll(/["']/)`
+      // char by char opened fake strings too (#9356). Only an element position counts.
+      if (c === "/" && /[[,(=:!&|?{};+\-*%<>~^]/.test(prev)) {
         lit.lastIndex = i;
         const r = lit.exec(t);
-        if (r) { n++; i += r[0].length; prev = "/"; continue; }
+        if (r) { if (prev === "[" || prev === ",") n++; i += r[0].length; prev = "/"; continue; }
       }
       if (c === "[") depth++;
       else if (c === "]") depth--;

@@ -7,6 +7,360 @@ const TrackSurface = (function () {
   const lerp = M4.lerp;
   const SHELF_END = 12, SHELF_BLEND = 30;   // metres past the road edge (run-off shelf)
 
+  // BANKING (moved from core/mesh.js, #9330). surface.js loads before
+  // core/spline.js, so TrackSpline is read at CALL time, never destructured
+  // at eval; every caller runs after the whole eager shell has loaded.
+  // Corner apexes: local maxima of |curvature| above thresh. Returns
+  // [{k, sign, lo, hi}] — sign is the raw curvature sign: sign>0 = LEFT turn
+  // (measured; see the bank-zone note below), so its inside is the -x side and
+  // its outside +x. lo/hi = node span where curvature stays above ~half the apex.
+  function findCorners(track, thresh) {
+    const n = track.n, ds = track.total / n;
+    const kv = new Float32Array(n), sg = new Float32Array(n);
+    for (let k = 0; k < n; k++) {
+      const c = TrackSpline.curvature(track, k * ds);
+      kv[k] = Math.abs(c); sg[k] = Math.sign(c) || 1;
+    }
+    const sm = new Float32Array(n);
+    for (let k = 0; k < n; k++) {
+      const a = (k - 1 + n) % n, b = (k + 1) % n;
+      sm[k] = 0.25 * kv[a] + 0.5 * kv[k] + 0.25 * kv[b];
+    }
+    const corners = [];
+    for (let k = 0; k < n; k++) {
+      const a = (k - 1 + n) % n, b = (k + 1) % n;
+      if (sm[k] >= thresh && sm[k] >= sm[a] && sm[k] > sm[b]) {
+        const half = sm[k] * 0.45;
+        let lo = 0, hi = 0;
+        while (lo < n / 4 && sm[(k - lo - 1 + n) % n] > half) lo++;
+        while (hi < n / 4 && sm[(k + hi + 1) % n] > half) hi++;
+        corners.push({ k, sign: sg[k], lo, hi });
+      }
+    }
+    return corners;
+  }
+
+  // Below this the road is straight enough that its curvature SIGN carries no
+  // information — the baked LUT ripples through zero on gentle sections, so a
+  // sign read off it there is noise, not a direction. rad/m.
+  const BANK_STRAIGHT_K = 0.004;
+  const BANK_RESEAT_M = 60;
+  const BANK_MAX_EDGE_GRADE = 0.05;
+
+  // Author-driven banked corners. A track def can bank its corners three ways:
+  //   • `bankZones: [{ turn, angleDeg, widthM }]` — anchor to a curated FIA
+  //     turn apex (1-based index into def.turns). Already racing-space, so it
+  //     takes NO rotation compensation and survives any future start-line
+  //     remap. PREFER THIS: a lap fraction only means anything against the
+  //     exact centreline it was measured on.
+  //   • `bankZones: [{ frac, angleDeg, widthM }]` — an explicit fraction window
+  //     in the pre-rotation authoring space (Madrid's La Monumental), OR
+  //   • `banked: true` — WITHOUT bankZones, auto-pick the two highest-curvature
+  //     corners and bank them at ~18° (legacy fallback). Beside bankZones it
+  //     builds nothing extra — the zones win outright below — and only lights
+  //     the picker's BANKED badge (js/ui/select-screen.js), which is how
+  //     madrid and zandvoort carry both.
+  // Returns null when neither is present; otherwise per-node arrays describing how
+  // much the OUTER road edge rises (metres) and which side that outer edge is on.
+  // The lift is cosine-ramped to zero over the corner span, exactly like the
+  // localized BRIDGES bump on py — so the rest of the lap stays dead flat (no
+  // global tilt). buildRoad and buildTerrain both read this so the banked road
+  // edge and the terrain that meets it rise together; game.js makes the car,
+  // shadow and camera ride the banked surface (height + roll) so nothing floats.
+  function bankingProfile(track) {
+    const def = track.def;
+    const zones = def.bankZones;
+    if (!def.banked && !(zones && zones.length)) return null;
+    const n = track.n;
+    const ds = track.total / n;
+    if (!(ds > 0)) return null;   // zero-length loop: 12 / ds below would be an endless window
+    const lift = new Float32Array(n);
+    const bsign = new Float32Array(n);   // outer side: +1 = right edge, -1 = left
+
+    // Smoothed curvature (~±12 m). Every direction decision below reads THIS,
+    // never the raw LUT: raw curvature crosses zero repeatedly on gentle
+    // sections, so a per-node sign taken off it would flap node to node.
+    const SM = Math.max(1, Math.round(12 / ds));
+    const ksm = new Float64Array(n);
+    {
+      const raw = new Float64Array(n);
+      for (let k = 0; k < n; k++) raw[k] = TrackSpline.curvature(track, k * ds);
+      for (let k = 0; k < n; k++) {
+        let sum = 0;
+        for (let j = -SM; j <= SM; j++) sum += raw[(k + j + n) % n];
+        ksm[k] = sum / (2 * SM + 1);
+      }
+    }
+
+    // Fractional increase in crossfall from the centre of the road to the high edge.
+    const varying = zones && zones.some(z => Number.isFinite(z.insideAngleDeg)) ? new Float32Array(n) : null;
+
+    function paint(kc, lo, hi, tanA, peak, variation = 0) {
+      lo = Math.max(1, lo); hi = Math.max(1, hi);
+      const span = lo + hi + 1;
+      let dom = 0;
+      for (let i = -lo; i <= hi; i++) dom += ksm[(kc + i + n) % n];
+      const domSign = dom >= 0 ? 1 : -1;
+      const signed = new Float64Array(span);
+      for (let i = -lo; i <= hi; i++) {
+        const k = (kc + i + n) % n, idx = i + lo;
+        // cosine window: 1 at apex, 0 at the span edges
+        const t = i <= 0 ? (i + lo) / lo : (hi - i) / hi;
+        const w = 0.5 * (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, t))));
+        const mag = (peak != null ? peak : 2 * track.hw[k] * tanA) * w;
+        // Outer edge is opposite the turn centre. +curv is a LEFT-hand turn
+        // (measured: a zero-steer run through a +k corner drifts to POSITIVE
+        // lateral, i.e. wide to the right), so its centre is left and its OUTER
+        // edge is the right one.
+        //
+        // Read PER NODE. Taking it once at kc and smearing that one sign over
+        // the whole window cambered the wrong way across every zone that spans
+        // an inflection (65 of 190 shipped zones did), and on a zone centred on
+        // a straight the single sample was pure LUT noise (37 more) — together
+        // ~650 m of road that rolled the car toward the OUTSIDE of its turn.
+        // Where the road is straight the sign means nothing, so the window's
+        // dominant direction fills in: camber is only ever adverse to a turn.
+        const kk = ksm[k];
+        const dir = Math.abs(kk) >= BANK_STRAIGHT_K ? (kk > 0 ? 1 : -1) : domSign;
+        signed[idx] = mag * dir;
+      }
+      for (let i = -lo; i <= hi; i++) {
+        const k = (kc + i + n) % n, v = signed[i + lo], a = Math.abs(v);
+        if (a > lift[k]) {
+          lift[k] = a;
+          bsign[k] = v >= 0 ? 1 : -1;
+          if (varying) varying[k] = variation;
+        }
+      }
+    }
+
+    // Camber that reverses — inside a zone that spans an inflection, or between
+    // two ADJACENT zones cambering opposite ways, where strongest-wins flips
+    // the winner from one node to the next — must cross THROUGH flat rather
+    // than snap between ±full lift, or the road edge gains a step no car can
+    // track (measured 0.15 m/m at Mugello and 0.12 at Shanghai before this;
+    // the code's cap is BANK_MAX_EDGE_GRADE = 0.05 — the 0.08 elsewhere is
+    // the elevation-tracks spec's looser TOLERANCE, a different number).
+    // Runs once on the assembled profile, so it catches
+    // every transition regardless of which zone produced it. Each crossing
+    // gets just enough run to hold BANK_MAX_EDGE_GRADE, and the blend may only
+    // ever REDUCE a node's lift — it never invents banking anywhere.
+    function relaxSignSteps() {
+      const signed = new Float64Array(n);
+      for (let k = 0; k < n; k++) signed[k] = lift[k] * bsign[k];
+      const cuts = [];
+      for (let k = 0; k < n; k++) {
+        const a = signed[k], b = signed[(k + 1) % n];
+        if (a === 0 || b === 0) continue;
+        if ((a > 0) !== (b > 0)) cuts.push(k);
+      }
+      if (!cuts.length) return;
+      const out = Float64Array.from(signed);
+      for (const c of cuts) {
+        const jump = Math.max(Math.abs(signed[c]), Math.abs(signed[(c + 1) % n]));
+        const R = Math.max(2, Math.ceil(jump / (2 * BANK_MAX_EDGE_GRADE * ds)));
+        for (let i = -R; i <= R; i++) {
+          const k = (c + i + n) % n;
+          let sum = 0;
+          for (let j = -R; j <= R; j++) sum += signed[(k + j + n) % n];
+          const v = sum / (2 * R + 1);
+          if (Math.abs(v) < Math.abs(out[k])) out[k] = v;
+        }
+      }
+      for (let k = 0; k < n; k++) {
+        lift[k] = Math.abs(out[k]);
+        if (out[k] !== 0) bsign[k] = out[k] > 0 ? 1 : -1;
+      }
+    }
+
+    // Explicit authored zones take precedence over the curvature auto-pick.
+    if (zones && zones.length) {
+      // bankZones fracs were authored in the pre-rotation racing/arc space. The
+      // 7a173519 start-line remap rotated racing space and compensated every
+      // other frac-keyed dressing table via `def._sceneryShift` (see
+      // buildCenterline's bridges/elevations) — but missed this one, so the
+      // authored banks landed on whatever the rotation left at the raw frac
+      // (Zandvoort's 19° Luyendyk bowl sat on a straight). Apply the same
+      // shift, with the `sceneryLapMirror` negation racing-space anchors get in
+      // TrackSpace.sceneryFrac: singapore's zones were authored against the
+      // forward traversal like the rest of its dressing, and mirrored+shifted
+      // 5 of its 6 land within 0.001 of the curated turn apexes (shift alone
+      // moves two of them AWAY from their corners).
+      const mirror = def.reverse && def.sceneryLapMirror ? -1 : 1;
+      const turns = (def.turns && def.turns.length) ? def.turns : null;
+      const wrap01 = TrackSpace.wrap01;
+      const centre = new Array(zones.length).fill(null);
+      const taken = new Set();
+
+      // `turn:` anchors resolve straight off the curated apex table.
+      zones.forEach((z, i) => {
+        if (!turns || !Number.isFinite(z.turn)) return;
+        const ti = ((Math.round(z.turn) - 1) % turns.length + turns.length) % turns.length;
+        centre[i] = wrap01(turns[ti]);
+        taken.add(ti);
+      });
+
+      // Frac anchors get the rotation compensation, then a sanity re-seat.
+      // A zone whose compensated centre lands on a STRAIGHT more than
+      // BANK_RESEAT_M from any apex has missed its corner outright — the
+      // authored fraction no longer matches the centreline it was measured
+      // against, and the bank ends up as a bump in the middle of nowhere
+      // (Sochi, Watkins Glen, Estoril, Indianapolis and six more shipped that
+      // way). Those move to the nearest unclaimed apex, closest pair first so
+      // two zones never collapse onto one corner. A zone already ON a corner is
+      // left exactly where it was authored: it may deliberately sit at entry
+      // rather than apex, and re-seating it can only make it worse. It does
+      // CLAIM its nearest apex, though, so a loose zone cannot be re-seated
+      // onto a corner it already banks (strongest-wins would merge the two).
+      // A LOOSE zone that stays put (≤ BANK_RESEAT_M from an apex) must NOT
+      // claim that apex: it is banking the straight, not the corner, and a
+      // farther loose zone that should re-seat there would be pushed onto the
+      // wrong apex (measured: 50 m approach + far zone → far zone landed on
+      // the opposite corner while the intended apex stayed flat).
+      const loose = [];
+      const apexGap = (tf, f) => { const d = Math.abs(wrap01(tf) - f); return d > 0.5 ? 1 - d : d; };
+      zones.forEach((z, i) => {
+        if (centre[i] !== null) return;
+        // A `turn:` zone with no def.turns to resolve against: skip it (its frac would read 0, the start line).
+        if (Number.isFinite(z.turn)) { try { Log.warn("track", "bankZones: " + def.id + " turn " + z.turn + " has no def.turns — skipped"); } catch (_) { /* bare VM */ } return; }
+        const f = wrap01((z.frac || 0) * mirror + TrackSpace.sceneryOriginDelta(def));
+        centre[i] = f;
+        if (!turns) return;
+        if (Math.abs(ksm[Math.round(f * n) % n]) < BANK_STRAIGHT_K) { loose.push({ i, f }); return; }
+        let best = 0;
+        turns.forEach((tf, ti) => { if (apexGap(tf, f) < apexGap(turns[best], f)) best = ti; });
+        taken.add(best);
+      });
+      if (loose.length) {
+        const cand = [];
+        for (const p of loose) {
+          turns.forEach((tf, ti) => cand.push({ i: p.i, ti, d: apexGap(tf, p.f) }));
+        }
+        cand.sort((a, b) => a.d - b.d);
+        const seated = new Set();
+        for (const c of cand) {
+          if (seated.has(c.i) || taken.has(c.ti)) continue;
+          seated.add(c.i);
+          // Claim the apex only when we actually move onto it.
+          if (c.d * track.total > BANK_RESEAT_M) {
+            taken.add(c.ti);
+            centre[c.i] = wrap01(turns[c.ti]);
+          }
+        }
+      }
+
+      zones.forEach((z, i) => {
+        if (centre[i] === null) return;
+        const half =Math.max(1, Math.round((z.widthM || 40) / ds / 2));
+        const outer = Math.tan((z.angleDeg ?? 18) * Math.PI / 180);
+        const inner = Number.isFinite(z.insideAngleDeg) ? Math.tan(z.insideAngleDeg * Math.PI / 180) : outer;
+        const mean = (inner + outer) / 2;
+        paint(Math.round(centre[i] * n) % n, half, half, mean, null, mean ? (outer - inner) / (2 * mean) : 0);
+      });
+      relaxSignSteps();
+      return { lift, bsign, varying };
+    }
+
+    // Legacy auto-pick: the two highest-curvature corners, banked at 18°.
+    const corners = findCorners(track, 0.006);
+    if (!corners.length) return null;
+    const scored = corners.map((c) => ({ c, k: Math.abs(TrackSpline.curvature(track, c.k * ds)) }));
+    scored.sort((a, b) => b.k - a.k);
+    const picks = scored.slice(0, 2).map((s) => s.c);
+    const TAN18 = Math.tan(18 * Math.PI / 180);
+    const RUN = 6;                       // extra run-in/out nodes each side
+    for (const c of picks) {
+      paint(c.k, c.lo + RUN, c.hi + RUN, TAN18, 2 * track.hw[c.k] * TAN18);
+    }
+    relaxSignSteps();
+    return { lift, bsign };
+  }
+
+  // The road's ROLL at arc s (radians, signed as banking().roll: + = the
+  // right edge raised). It once read the per-control-point tilt `track.bank[]`,
+  // which no circuit sets (realPoints writes 0), so it was 0 everywhere — and
+  // the AI brake planner (game.js pushLook) took its bank grip from here while
+  // the executor took banking(): every AI planned Zandvoort's 19° bowl as flat
+  // and arrived ~11 % under the speed it could carry.
+  //
+  // Same maths as banking() at x = 0 (lerp the signed lift and half-width,
+  // then atan2). Inlined on purpose: pushLook calls this at every curvature
+  // node in the look window for every AI car (~200×/step). Routing through
+  // banking() paid for a scratch write, the smooth/catmull branch, and atan2
+  // even on flat sections where the lift is 0. Measured in the game-vm on
+  // monza / zandvoort (fixed seed, 200k node-aligned samples): ~7.6× less
+  // time in bankAngle; ~10–13 % less wall time per physics step. Early-out
+  // on !signedLift keeps flat nodes (almost all of monza) off atan2.
+  function bankAngle(track, s, x = 0) {
+    const bp = track.bankP;
+    if (!bp) return 0;
+    const n = track.n, L = track.total;
+    const pos = (((s % L) + L) % L) / L * n;
+    const k = Math.floor(pos) % n, j = (k + 1) % n, f = pos - Math.floor(pos);
+    const sl0 = bp.lift[k] * bp.bsign[k], sl1 = bp.lift[j] * bp.bsign[j];
+    const signedLift = sl0 + (sl1 - sl0) * f;
+    if (!signedLift) return 0;
+    const w0 = track.hw[k], w1 = track.hw[j];
+    const w = w0 + (w1 - w0) * f;
+    if (x < -w || x > w) return 0;
+    if (x && bp.varying) {
+      const change = lerp(bp.varying[k] * bp.lift[k], bp.varying[j] * bp.lift[j], f);
+      return Math.atan2(signedLift + change * (x / w), 2 * w);
+    }
+    return Math.atan2(signedLift, 2 * w);
+  }
+
+  // `out` (optional): a reusable { dy, roll } scratch. When supplied it's written
+  // in place and returned, so per-frame callers (once per car) avoid allocating a
+  // fresh object each call. Still returns null on non-banked sections.
+  // `smooth` (optional): interpolate the lift with Catmull-Rom instead of a
+  // straight lerp. The lerp keeps the value continuous, which is all a CAR needs
+  // — it rides the road mesh, and that mesh IS piecewise-linear through these
+  // same nodes, so matching it exactly is correct. A CAMERA is different: it has
+  // no obligation to the facets, and a C0 lift means its vertical velocity jumps
+  // at every node. MEASURED in chase through Madrid's 24 % banked bowl, at stock
+  // framing: worst vertical acceleration 27x its own rms, i.e. plainly
+  // discontinuous, and 60x the size of the residue left on Monaco's climb after
+  // the elevation was smoothed. Camera call sites opt in; nothing else changes.
+  // Signed cross-track lift at node i. Hoisted out of banking() — see the call.
+  function _signedLift(bp, i) { return bp.lift[i] * bp.bsign[i]; }
+  function _variationLift(bp, i) { return bp.varying[i] * bp.lift[i]; }
+  function banking(track, s, x, out, smooth) {
+    const bp = track.bankP;
+    if (!bp) return null;
+    const n = track.n, L = track.total, cr = TrackSpline.cr;
+    const pos = (((s % L) + L) % L) / L * n;
+    const k = Math.floor(pos) % n, j = (k + 1) % n, f = pos - Math.floor(pos);
+    // Interpolate the signed cross-track lift so cars and cameras do not jump
+    // between the road mesh's ~4 m longitudinal nodes.
+    // Module-level, not a closure over `bp`. This runs once per car per physics
+    // step AND once per car in the render loop, plus both camera sites and
+    // currentCarGroundMat — ~45 calls a frame, so a per-call arrow was ~2700
+    // short-lived closures a second. The `out` scratch above was pooled for
+    // exactly this reason; this was the allocation it left behind.
+    const signedLift = smooth
+      ? cr(_signedLift(bp, (k - 1 + n) % n), _signedLift(bp, k),
+                _signedLift(bp, j), _signedLift(bp, (k + 2) % n), f)
+      : lerp(_signedLift(bp, k), _signedLift(bp, j), f);
+    if (!signedLift) return null;
+    const w = smooth
+      ? cr(track.hw[(k - 1 + n) % n], track.hw[k], track.hw[j], track.hw[(k + 2) % n], f)
+      : lerp(track.hw[k], track.hw[j], f);
+    const cx = x < -w ? -w : x > w ? w : x;
+    const o = out || {};
+    let laneLift = 0;
+    if (bp.varying) {
+      const change = smooth
+        ? cr(_variationLift(bp, (k - 1 + n) % n), _variationLift(bp, k), _variationLift(bp, j), _variationLift(bp, (k + 2) % n), f)
+        : lerp(_variationLift(bp, k), _variationLift(bp, j), f);
+      laneLift = change * cx / w;
+    }
+    o.dy = (signedLift + laneLift / 2) * cx / (2 * w);
+    // Beyond the asphalt the kerb and verge carry the edge lift across their width.
+    o.roll = x === cx ? Math.atan2(signedLift + laneLift, 2 * w) : 0;
+    return o;
+  }
+
   function monotonicRails(def, outerW, street, flat, extra) {
     const seeds = (street
       ? [5, 10, 16, 22, outerW]
@@ -186,6 +540,6 @@ const TrackSurface = (function () {
     return p;
   }
 
-  return { profile };
+  return { profile, findCorners, bankingProfile, bankAngle, banking };
 })();
 Object.freeze(TrackSurface);

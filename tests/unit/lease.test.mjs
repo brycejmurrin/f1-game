@@ -130,3 +130,12 @@ test("#8075 row 1: an `owner: landing …` lease lapses past its until-time; one
   ]);
   assert.deepEqual(rows.map((r) => [r.pr, r.lease, r.act]), [[1, "lapsed", "PARK"], [2, "landing", "NONE"]]);
 });
+
+// #9317: the adopter's host spelling and the owner line's may differ (claude-cloud: vs cloud:); the id decides.
+test("adoptedUnleased: a claude-cloud: owner line names a cloud: adopter; another id still flags", () => {
+  const body = (o) => `\`\`\`handoff\nhead: a\nowner: ${o} until 2026-12-08T09:00Z\nnext: x\n\`\`\``;
+  const adopt = [{ body: "adopts PR #9 — cloud:cse_01Q", created_at: "2026-12-08T06:00:00Z" }];
+  for (const o of ["claude-cloud:session_01Q", "claude:cse_01Q", "landing claude-code:session_01Q"]) assert.equal(adoptedUnleased(body(o), adopt, 9), null, o);
+  assert.ok(adoptedUnleased(body("claude-cloud:session_01R"), adopt, 9));
+  assert.ok(adoptedUnleased(body("claude-cloud:session_01Q2"), adopt, 9), "a whole token");
+});

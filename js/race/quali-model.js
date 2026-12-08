@@ -98,8 +98,10 @@ const Quali = (function () {
     return null;
   }
 
-  function create(G) {
+  // deps.seasonRound(): game.js's bare championship round, else its session race counter (#9281 m1, off G).
+  function create(G, deps = {}) {
     Log.info("game", "Quali.create");
+    const { seasonRound } = deps;
 
     let classification = null;
     // The circuit `classification` belongs to. The PERSIST carries the same stamp
@@ -358,7 +360,7 @@ const Quali = (function () {
       // on one round, and the bare round gave both the identical field and grid
       // (reliability, launch, AI mistakes and weather already draw this way).
       const round = inCareer ? Career.round()
-        : (G.seasonMode ? (typeof SeasonCal !== "undefined" && SeasonCal.drawRound && G.season ? SeasonCal.drawRound(G.season) : G.seasonRound) : 0);
+        : (G.seasonMode ? (typeof SeasonCal !== "undefined" && SeasonCal.drawRound && G.season ? SeasonCal.drawRound(G.season) : seasonRound?.()) : 0);
       // The year too — see Career.seasonSeed; a standalone Season's own stamped
       // seed (SeasonCal.luckSeed), so a reload cannot re-roll qualifying luck.
       const seed = inCareer ? Career.seasonSeed()

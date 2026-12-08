@@ -20,6 +20,7 @@ import { createHash } from "node:crypto";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const FILES = ["js/core/mat4.js", "js/track/core/geom.js", "js/track/core/pit.js", "js/garage/scene-prims.js", "js/garage/crew-draw.js",
@@ -88,7 +89,7 @@ test("MIX keeps the shipped rotation; AFTER THE RACE crews are never dealt", () 
 
 test("one playback reads one crew; the next playback takes the next one", () => {
   const store = new Map();
-  const localStorage = { getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)) };
+  const localStorage = makeStorage(store);
   const { Arrival, Choreo } = load({ localStorage });
   const a = Arrival.settings({}), b = Arrival.settings({});
   assert.equal(a.enterCrew, "mix", "MIX is the default");

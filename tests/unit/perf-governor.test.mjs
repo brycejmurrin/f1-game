@@ -34,6 +34,7 @@ import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { seedStoreGlobal } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 seedLogGlobal();
 seedStoreGlobal();   // perf.js persists the sentinel through GameStore.store's raw lane
 const SRC = fs.readFileSync(path.join(ROOT, "js/perf/governor.js"), "utf8");
@@ -1364,11 +1365,7 @@ test("init() reconciles the boot tier with the resolved preset", () => {
   // The RAW lane is localStorage-backed and this harness has none, so without a
   // shim rawSet is a no-op and the reconciliation cannot be observed at all.
   const disk = new Map();
-  globalThis.localStorage = {
-    getItem: (k) => (disk.has(k) ? disk.get(k) : null),
-    setItem: (k, v) => disk.set(k, String(v)),
-    removeItem: (k) => disk.delete(k),
-  };
+  globalThis.localStorage = makeStorage(disk);
   const GfxQuality = eval(qsrc + ";GfxQuality");
 
   // The divergent state: UI says MEDIUM, boot tier still says desktop.
