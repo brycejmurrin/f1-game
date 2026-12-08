@@ -17,7 +17,7 @@ import { ROOT } from "../helpers/root.mjs";
 const SIGNAL_SRC = fs.readFileSync(path.join(ROOT, "js/audio/signal.js"), "utf8")
   .replace(/^const\b/gm, "var");
 const ENGINE_SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js",
-  "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/engine.js"].map((file) =>
+  "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine.js"].map((file) =>
   fs.readFileSync(path.join(ROOT, file), "utf8")).join("\n").replace(/^const\b/gm, "var");
 
 function param(v) {

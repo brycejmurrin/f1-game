@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { cssRules } from "../helpers/css-rules.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
@@ -83,8 +84,9 @@ function boot({ stored = {}, settingsOpen = true, withPause = false, win = null,
   if (win) Object.assign(sb, win);   // innerWidth / innerHeight: the availability checks read the viewport
   const ctx = vm.createContext(sb);
   // js/ui/look-avail.js is lazy (LAZY_UI_PRESETS, the first APPEARANCE enter); it repaints the built folds on eval.
-  const files = ["js/ui/dom.js", "js/ui/setting-row.js", ...(withPause ? ["js/ui/pause-opts.js"] : []), "js/ui/screen-looks.js",
+  const files = ["js/ui/dom.js", "js/ui/setting-row.js", ...(withPause ? ["js/ui/settings-export.js", "js/ui/pause-opts.js"] : []), "js/ui/screen-looks.js",
     ...(avail ? ["js/ui/look-avail.js"] : [])];
+  if (withPause) ensureM4(ctx);   // settings-export.js (the pause rows' SPEC options, #7923 m19) binds M4.isObj at eval
   loadUiShape(ctx);
   loadUiScale(ctx);   // HudEnv (#7924): look-avail and sheet-shape read UiScale
   for (const f of files) vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });

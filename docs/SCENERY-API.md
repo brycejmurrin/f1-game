@@ -241,6 +241,10 @@ budget returns `false` and commits none of that model. Missing kit globals or
 dependencies also fail closed without preventing legacy scenery from building.
 Repeated loops are capped; no helper performs unbounded per-node emission.
 
+`CircuitKit.startFrac(def)` is the authored frac that lands on the start line,
+`1 - def._sceneryShift` rounded to 4 dp (the value fourteen circuits' `sl()`
+or `SL` placed their props against). Use it; never spell the rounding by hand.
+
 `CircuitKit.farHill`, `headingAt` and `slopeRidge` are factories on the global,
 not keys of `create()`. `create()` is the nine facilities, and the scenery
 wrap shifts a facility spec's `frac`. These close over the caller's `anchor`,

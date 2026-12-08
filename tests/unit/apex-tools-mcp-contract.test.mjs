@@ -986,7 +986,8 @@ test("issue workflow checks scoped transcript pages and returns counts without t
   const result = await readHarnessIssue({ ...args, cursor: "page1" }, deps);
   assert.equal(calls[0].cursor, "page1");
   assert.deepEqual(result.transcript, { provider: "codex-local", sessionId: "test", source: "test",
-    rowsChecked: 6, referencesOnPage: 3, roles: ["user", "assistant"], nextCursor: "page2", evidence });
+    rowsChecked: 6, referencesOnPage: 3, roles: ["user", "assistant"], nextCursor: "page2", evidence,
+    next: { issueNumber: 8679, provider: "codex-local", sessionId: "test", cursor: "page2" } });
   for (const [overrides, expected] of [
     [{ isPull: true }, "not_issue"], [{ state: "closed" }, "issue_closed"], [{ number: 2 }, "not_issue"],
     [{ html_url: issue.html_url + "9" }, "not_issue"],
@@ -1087,6 +1088,8 @@ if (verb === "transcript") for (const row of rows) console.log(JSON.stringify(ro
   assert.ok(first.nextCursor);
   assert.equal(first.evidence.scope, "session");
   assert.equal(first.evidence.truncated, true);
+  assert.deepEqual(first.transcriptCompleteness, { state: "unknown", reason: "provider_export_has_no_completion_marker" });
+  assert.deepEqual(first.pagination, { offset: 0, exportedEntries: 6 });
   const [original, recall, capped] = first.evidence.turns;
   assert.equal(original.status, "unknown");
   assert.equal(original.toolCoverage, "partial");
@@ -1106,7 +1109,9 @@ if (verb === "transcript") for (const row of rows) console.log(JSON.stringify(ro
   assert.equal(capped.toolCoverage, "partial");
   assert.equal(capped.toolCalls.length, 12);
   assert.equal(capped.toolCalls[0].id, "last-1");
-  assert.deepEqual(invoke({ ...args, cursor: first.nextCursor }).evidence, first.evidence);
+  const second = invoke({ ...args, cursor: first.nextCursor });
+  assert.deepEqual(second.evidence, first.evidence);
+  assert.deepEqual(second.pagination, { offset: 1, exportedEntries: 6 });
   fs.writeFileSync(binary, changedPrivatePayloads.replace("original scanned suffix", "changed scanned suffix"));
   assert.equal(invoke({ ...args, cursor: first.nextCursor }, 1).error, "stale_cursor");
 });

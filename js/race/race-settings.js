@@ -271,7 +271,7 @@ const RaceSettings = (function () {
       ensureErsRows($);
       ensureDamageRow($);
       const qualifies = !isTimeTrial() && !qualiResults() &&
-        (isChampionship() ? SeasonCal.qualiNext(G.season) : gridFromQuali());
+        (isChampionship() ? SeasonCal.quali(G.season) : gridFromQuali());
       const qName = isChampionship() && SeasonCal.qualiLabel ? SeasonCal.qualiLabel(G.season) : "QUALIFYING";
       const practice = typeof UiExperience !== "undefined" && UiExperience.isPracticePick && UiExperience.isPracticePick();
       wireRaceSettings();
@@ -851,7 +851,7 @@ const RaceSettings = (function () {
         // cinematic between two menus is a wait, not an arrival. Only the route
         // that ends on a grid earns the loading screen — and it is the route that
         // pays ~1.1 s of synchronous track build, which the screen covers.
-        if ((isChampionship() && SeasonCal.qualiNext(season) && !qualiResults()) ||
+        if ((isChampionship() && SeasonCal.quali(season) && !qualiResults()) ||
             (!isChampionship() && gridFromQuali() && !qualiResults())) { dismissSheet(); openQuali(); }
         else if (raceIntro) {
           // As every other raceIntro caller does: it hides the title first, so a throw here left no screen at all.

@@ -564,6 +564,7 @@ const AUDIO_GLOBAL = {
   "js/audio/voice-pack.js": () => globalThis.VoicePack,
   "js/audio/radio-voice.js": () => globalThis.RadioVoice,
   "js/audio/announcer-recorded.js": () => globalThis.RecordedAnnouncer,
+  "js/audio/announcer-script.js": () => globalThis.AnnouncerScript,
   "js/audio/announcer.js": () => globalThis.Announcer,
   "js/audio/panel.js": () => globalThis.AudioPanel,
   "js/audio/driving-cues.js": () => globalThis.DrivingCues,
