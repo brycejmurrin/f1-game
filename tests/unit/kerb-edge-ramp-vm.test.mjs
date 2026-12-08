@@ -205,8 +205,7 @@ test("Spa: grass drag ramps past the longitudinal end of the right kerb", async 
     G.cars.forEach((c, i) => { if (!c.isPlayer) A.retire(i, "bench"); });
     assert.equal(G.ROAD_FOLLOW, 0);
     assert.equal(G.raceLineAssist, 0);
-    // k = first node past the kerb: 230 since the mask stops on the last painted quad (#9519 m4; was 231).
-    const T = G.track, p = G.player, k = 230, s = k * T.total / T.n, hw = T.hw[k];
+    const T = G.track, p = G.player, k = 231, s = k * T.total / T.n, hw = T.hw[k];
     assert.equal(T.kerbR[k - 1], 1);
     assert.equal(T.kerbR[k], 0);
 
