@@ -76,6 +76,8 @@ function boot({ stored = {}, settingsOpen = true, withPause = false, win = null,
     SheetShape: { reclassify: () => { reclassified++; } },
     Tracks: { LIST: [{ id: "monza", name: "Monza" }, { id: "spa", name: "Spa" }] },
     addEventListener: (t, fn, cap) => { if (!winL.has(t)) winL.set(t, []); winL.get(t).push({ fn, cap }); },
+    // TopModal's Escape registry (js/ui/modal.js onEscapeClaim): one window-capture listener; a taker's key is prevented.
+    TopModal: { claimEscape: (fn) => sb.addEventListener("keydown", (e) => { if (e.key === "Escape" && fn(e)) e.preventDefault(); }, true) },
   };
   sb.window = sb;
   if (win) Object.assign(sb, win);   // innerWidth / innerHeight: the availability checks read the viewport

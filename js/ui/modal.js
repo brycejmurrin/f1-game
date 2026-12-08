@@ -192,6 +192,29 @@ window.TopModal = (function () {
     (document.activeElement || document.body || document).dispatchEvent(ev);
     return ev.defaultPrevented;
   }
+  /* LOCAL ESCAPE CLAIMS (#7924 m8): a screen's own "Escape clears/ends this
+     first" (a typed search, a look peek) registers here instead of listening
+     itself. One window-CAPTURE listener, installed when this file loads, asks
+     the claims in registration order ahead of every door (onEscape is
+     document capture). A claim returns true when it took the key; the first
+     taker ends the walk, and the key is preventDefault'ed and stopped. Keyboard
+     only: the back gesture (escapeTop) still presses the door. */
+  const escClaims = [];
+  function claimEscape(fn) {
+    escClaims.push(fn);
+    return () => { const i = escClaims.indexOf(fn); if (i >= 0) escClaims.splice(i, 1); };
+  }
+  function onEscapeClaim(e) {
+    if (e.key !== "Escape") return;
+    for (const fn of escClaims.slice()) {
+      if (!fn(e)) continue;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+  }
+  if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("keydown", onEscapeClaim, true);
+
   /* BACK WITHOUT A KEY (the browser's back gesture, js/ui/deep-link.js): the
      answer Escape gives the top layer — a nested dialog closes itself, else
      the layer's own door. True when a layer took the press. */
@@ -525,5 +548,5 @@ window.TopModal = (function () {
     document.addEventListener("DOMContentLoaded", init, { once: true });
   else init();
 
-  return { scan, wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeFirst, escapeTop, onClickShield };
+  return { scan, wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeFirst, escapeTop, claimEscape, onEscapeClaim, onClickShield };
 })();
