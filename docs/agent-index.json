@@ -1927,6 +1927,7 @@
         "tests/unit/pad-calibrate.test.mjs",
         "tests/unit/pad-haptics.test.mjs",
         "tests/unit/pad-menu-takeover-gap.test.mjs",
+        "tests/unit/pad-predicates.test.mjs",
         "tests/unit/pause-resume-fence.test.mjs",
         "tests/unit/pedal-slide.test.mjs",
         "tests/unit/phone-input-improvements.test.mjs",
