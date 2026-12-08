@@ -77,6 +77,24 @@ test("ASSETS_DEFAULT records each loader's asset-pack default; installAssets add
   assert.equal(tbv.buildContext({ stackFor: null, assets: false }).sandbox.Assets, undefined, "assets:false opts out");
 });
 
+// #7935 m5 row 14 (PR 2): verify-track's buildContext runs trackLoadPlan(manifest, { order: "manifest" }) — the
+// list its inline TRACK_VM loop ran (sha256 a03c9cd2…, 157 files at 08ce2d00) — and takes ASSETS_DEFAULT.verifyTrack.
+test("verify-track runs exactly the manifest-order plan and keeps its assets default (pack off unless asked)", () => {
+  const MANIFEST = require("../../tools/manifest.cjs");
+  const sb = require("../../tools/lib/vm-sandbox.cjs");
+  const vtPath = require.resolve("../../tools/track/verify-track.cjs");
+  const orig = sb.makeRunFile, seen = [];
+  sb.makeRunFile = (ctx, root, o) => { const run = orig(ctx, root, o); return (p) => { seen.push(p); return run(p); }; };
+  delete require.cache[vtPath];
+  let vt;
+  try { vt = require(vtPath); } finally { sb.makeRunFile = orig; }
+  const off = vt.buildContext(null, { quiet: true });
+  assert.deepEqual(seen, sb.trackLoadPlan(MANIFEST, { order: "manifest" }).files);
+  assert.equal(off._vmContext.Assets, undefined, "ASSETS_DEFAULT.verifyTrack: no pack by default");
+  assert.ok(vt.buildContext(null, { quiet: true, assets: true })._vmContext.Assets, "assets:true installs the pack");
+  delete require.cache[vtPath];
+});
+
 // #2501: --json is one JSON document; the text-only reports refuse it.
 test("float-audit refuses --json with its text-only --foliage, --clip and --why reports", async () => {
   const { spawnSync } = await import("node:child_process");
