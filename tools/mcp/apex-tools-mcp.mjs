@@ -2289,7 +2289,9 @@ function handleHelp(args = {}) {
   if (args.tool === undefined) return toolResult({ ok: true, tools: CATALOG.map((c) => c.name), routes: ROUTES });
   const t = CATALOG.find((c) => c.name === args.tool);
   if (!t) return refuse("unknown_tool", `unknown tool ${args.tool}`, `Pick one of: ${CATALOG.map((c) => c.name).join(", ")}.`);
-  return toolResult({ ok: true, tool: t.name, description: t.description, inputSchema: t.inputSchema });
+  const outputSchema = [HARNESS_ISSUE.name, HARNESS_CATALOG[0].name].includes(t.name) ? toolOutputSchema(t) : undefined;
+  return toolResult({ ok: true, tool: t.name, description: t.description, inputSchema: t.inputSchema,
+    ...(outputSchema && { outputSchema }) });
 }
 function lowerCircuitIds(args) {
   if (!isObject(args)) return args;
@@ -3113,6 +3115,17 @@ const cliOut = (properties, type = ["object", "null"]) => ({
 });
 const S = (type) => ({ type });
 const OUTPUT_SCHEMAS = {
+  apex_harness_sessions: { type: "object", additionalProperties: true, properties: {
+    ok: S("boolean"), source: S("string"), account: S("string"), items: S("array"),
+    nextCursor: S(["string", "null"]), error: S("string"), evidence: S("object"),
+    page: { type: "object", required: ["rows"], properties: {
+      rows: S("integer"), clippedRows: S("integer"), view: { enum: ["messages", "evidence"] },
+    } },
+  } },
+  apex_harness_issue: { type: "object", additionalProperties: true, properties: {
+    ok: S("boolean"), issue: S("object"), evidence: S("object"), error: S("string"),
+    transcript: { type: "object", properties: { nextCursor: S(["string", "null"]) } },
+  } },
   apex_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), lock: S("object"), chromeDaemon: S("object"),
     testBg: S("object"), playwright: S("object"), loadavg: S("array"), memory: S("object"), knownGap: S("object"), debugChrome: S("object"),
     browserJob: S(["object", "null"]), vmRunners: S("object") } },
@@ -3120,7 +3133,7 @@ const OUTPUT_SCHEMAS = {
     shotPresets: S("array"), hudDevices: S("array"), hudCams: S("array"), jobKinds: S("array"), uiScreens: S("array"), uiViewports: S("array"),
     hint: S("string"), error: S("string"), message: S("string"), fix: S("string") } },
   apex_help: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), tool: S("string"), description: S("string"),
-    inputSchema: S("object"), error: S("string"), message: S("string"), fix: S("string") } },
+    inputSchema: S("object"), outputSchema: S("object"), error: S("string"), message: S("string"), fix: S("string") } },
   apex_agent: { ...CLI_RESULT_SCHEMA, properties: { ...CLI_RESULT_SCHEMA.properties,
     mode: { type: "string", enum: ["browser", "vm"] }, renderer: { enum: ["three", null] } } },
   apex_sim_trace: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), browser: S("boolean"),
@@ -3175,7 +3188,7 @@ function compactDescription(name, d) {
   if (name === "apex_cursor_agents") return "Tree — Cursor Cloud reads.";
   if (name === "apex_harness_issue") return "Tree — issue references.";
   if (name === HARNESS_INBOX.name) return "Tree — read orchestrator bus comments.";
-  if (name === "apex_harness_sessions") return "Tree — sessions and transcripts.";
+  if (name === "apex_harness_sessions") return "Tree — sessions and transcript views.";
   if (name === CURSOR_CONTROL.name) return "Tree — Cursor controls.";
   if (name === "apex_pick_tests") return "Tree — choose test groups for a ref, staged changes or files. Skill: check-changes.";
   if (name === "apex_select_specs") return "Tree — rank specs and find the cheapest floor. Skill: check-changes.";
@@ -3377,7 +3390,7 @@ function extras() {
 // Claude Cloud control uses a dedicated profile (Bryce, 2026-12-07, #9027; docs/AGENT-SURFACE.md §Per vendor).
 const ROUTE_PROSE = [
   "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
-  "VENDOR — apex_harness_sessions reads. apex_cursor_control writes only for this checkout's GitHub origin: no delete, no account-wide cancel. " +
+  "VENDOR — apex_harness_sessions reads. Use a small limit and transcript view:messages or view:evidence. apex_cursor_control writes only for this checkout's GitHub origin: no delete, no account-wide cancel. " +
     "apex_grok_control manages Grok Cloud Agents in the configured environment. " +
     "apex_claude_cloud_control starts or messages F1 Claude sessions (dedicated profile). " +
     "apex_cursor_agents stays read-only, as does apex_claude_agents. Sign-in: apex_harness_auth and apex_claude_auth. GitHub (PR body, labels, comments) is the bus.",

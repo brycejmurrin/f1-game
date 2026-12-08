@@ -2084,7 +2084,12 @@
     "tools/mcp/apex-harness-sessions.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
-      "preserve": "Scoped provider results, transcript cursors, and untrusted-data markers."
+      "preserve": "Scoped provider results, transcript cursors, text coverage, replay requirements, and untrusted-data markers."
+    },
+    "tools/mcp/apex-harness-text.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Shared redaction and text clipping counts. The module emits no direct output."
     },
     "tools/mcp/apex-job-browser-policy.mjs": {
       "action": "no-direct-output",
