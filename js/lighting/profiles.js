@@ -276,7 +276,9 @@ const LightStore = (() => {
     // the defaults into localStorage, and a knob sitting at its default is still
     // written explicitly where a file preset would otherwise win.
     //
-    // Only OTHER tracks are touched, and only at the source's own time+weather —
+    // "look" copies the source key's settled profile (valueAt), never live LT, which
+    // holds blended values while the weather arc fades. Only OTHER tracks are
+    // touched, and only at the source's own time+weather —
     // the live LT values therefore cannot change, which is why nothing here
     // re-applies or invalidates anything. The caller persists (the panel and
     // __apex.lightCopy both do), and hands `undo` back to restore() to revert.
@@ -290,7 +292,8 @@ const LightStore = (() => {
       const from = [];
       for (const d of TUNE_DEFS) {
         const k = keyFor(d.id, src);
-        const v = mode === "look" ? LT[d.id] : profiles[k]?.[d.id];
+        // "look" reads the settled profile, not LT: mid weather blend LT holds blended values.
+        const v = mode === "look" ? valueAt(src, d) : profiles[k]?.[d.id];
         if (Number.isFinite(v) && (mode === "look" || !isMask(k, d.id))) from.push([d, v]);
       }
       if (!from.length) return { ok: false, error: "no-edits", mode, key: src, tod, weather, tracks: 0, changed: 0 };
