@@ -2612,6 +2612,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/venue.js",
+      "global": "GameAudioVenue",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/voice-pack.js",
       "global": "VoicePack",
       "roster": "LAZY_AUDIO"

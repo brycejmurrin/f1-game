@@ -1284,6 +1284,7 @@ const LAZY_AUDIO = [
   "js/audio/ers-layer.js",
   "js/audio/mix-duck.js",
   "js/audio/cues.js",
+  "js/audio/venue.js",
   "js/audio/engine.js",
   "js/audio/music-lib.js",
   "js/audio/spotify-auth.js", // SpotifyAuth: token store, PKCE, token endpoint (#9274 m1)
@@ -1310,6 +1311,7 @@ const LAZY_AUDIO_EDGES = [
   ["js/audio/ers-layer.js", "js/audio/engine.js"],
   ["js/audio/mix-duck.js", "js/audio/engine.js"],
   ["js/audio/cues.js", "js/audio/engine.js"],
+  ["js/audio/venue.js", "js/audio/engine.js"],
   ["js/audio/engine.js", "js/audio/music-lib.js"],
   ["js/audio/engine.js", "js/audio/crowd.js"],
   ["js/audio/voice-pack.js", "js/audio/radio-voice.js"],
