@@ -236,7 +236,7 @@ function customTeamDialog(stored, extra = {}) {
   const ct = sb.CustomTeam.create({
     $, store, Teams, DEFAULT_CUSTOM: Teams.DEFAULT_CUSTOM,
     hexToRgb: () => [1, 0, 0], rgbToHex: () => "#ff0000", clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
-    invalidateDecalTextures() {}, invalidateCustomMeshCaches() {}, spMeshBust() {},
+    invalidateDecalTextures() {}, invalidateCustomMeshCaches: extra.onSync || (() => {}), spMeshBust() {},
     getLivDraftOverride: () => null, setLivDraftOverride() {}, getSoundOn: () => false, GameAudio: sb.GameAudio,
     getEls: () => els, getTeamIdx: () => 0, setTeamIdx() {}, getDriverIdx: () => 0,
     setDriverIdx() {}, buildSelect() {}, buildSetup() {}, isCarsetupVisible: () => false, announce: extra.announce,
@@ -320,6 +320,40 @@ test("#5657 CLEAR LOGO refused by the career: the logo is not cleared on the car
   $("cz-logo-clear").onclick();
   assert.deepEqual(logos, [], "applyCustomLogo must not run for an edit the save refused");
   assert.deepEqual(said, ["TEAM NOT SAVED"]);
+});
+
+/* ── #9463: one SAVE, one syncCustomTeam (invalidateCustomMeshCaches runs once per sync) ── */
+
+function myTeamCareer() {
+  const listeners = [];
+  let rev = 0, saved = null;
+  return {
+    inCareer: () => true, data: () => ({ flavour: "myteam" }),
+    identityValue: (k, d) => (k === "customTeam" && saved ? saved : d),
+    setIdentityValue: (k, v) => { saved = v; ++rev; for (const fn of listeners) fn(); return true; },
+    onIdentityChange: (fn) => listeners.push(fn), identityRevision: () => rev,
+  };
+}
+
+test("#9463 MY TEAM SAVE in a MY TEAM career syncs the custom team once", () => {
+  let syncs = 0;
+  const { ct, $, els } = customTeamDialog(null, { sandbox: { Career: myTeamCareer() }, onSync: () => { syncs++; } });
+  ct.openCustomize();
+  syncs = 0;
+  $("cz-save").onclick();
+  assert.equal(els.customize.hidden, true, "the save went through");
+  assert.equal(syncs, 1, "the identity listener already synced: no second explicit sync");
+});
+
+test("#9463 MY TEAM SAVE outside a career syncs the custom team once", () => {
+  let syncs = 0;
+  const { ct, $, els, saved } = customTeamDialog(null, { onSync: () => { syncs++; } });
+  ct.openCustomize();
+  syncs = 0;
+  $("cz-save").onclick();
+  assert.equal(els.customize.hidden, true);
+  assert.ok(saved(), "the global team was written");
+  assert.equal(syncs, 1);
 });
 
 test("#8399 offers: the compare preview keys rows by category label and scopes option labels to their category", () => {

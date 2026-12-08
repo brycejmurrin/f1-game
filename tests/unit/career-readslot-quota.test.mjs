@@ -186,3 +186,31 @@ test("a damaged slot can still be deleted", () => {
   assert.equal(Career.deleteSlot("driver", 0).ok, true);
   assert.equal(Career.slots("driver")[0].used, false);
 });
+
+// ── #9462: Career.state() reads no OTHER slot ──
+// state() used to compute slotsUsed via slots(), which read, cloned and
+// migrated every non-live save on every call for a field nobody read.
+test("Career.state() does not clone or migrate the other save slots (#9462)", () => {
+  const disk = new Map([
+    ["apex26.careerSlot", JSON.stringify("driver:0")],
+    ["apex26.career.driver.0", good(100)],
+    ["apex26.career.driver.1", good(200)],
+    ["apex26.career.driver.2", good(300)],
+  ]);
+  const { Career, store } = load({ disk });
+  Career.load();
+  assert.equal(Career.data().money, 100);
+  assert.equal(Career.slots("driver").filter((s) => s.used).length, 3, "two filled non-live slots beside the live one");
+  // SaveMigrate is frozen, so spy one step earlier: readSlot's store.get of a
+  // non-live slot key is what fed cloneJson + migrateCareer.
+  const reads = [];
+  const realGet = store.get;
+  store.get = (k, d) => { if (/^career\.driver\.[12]$/.test(k)) reads.push(k); return realGet.call(store, k, d); };
+  Career.slots("driver");
+  assert.deepEqual([...new Set(reads)].sort(), ["career.driver.1", "career.driver.2"], "the spy sees slots() read the non-live saves");
+  reads.length = 0;
+  const st = Career.state();
+  assert.ok(st, "a live career has a state");
+  assert.deepEqual(reads, [], "state() must not read, clone or migrate the non-live slots");
+  assert.equal("slotsUsed" in st, false);
+});

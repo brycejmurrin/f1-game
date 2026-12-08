@@ -42,8 +42,12 @@ const CustomTeam = (function () {
     // (length caps, control characters, num 0-99, a bounded roster): the
     // dialog's clean() only ever guarded what was TYPED, never what was loaded.
     function identityGet(key, fallback) { return typeof Career !== "undefined" && Career.identityValue ? Career.identityValue(key, fallback) : fallback; }
+    // True after a write through Career.setIdentityValue, whose success fires
+    // the identity listener (init) — and that already runs syncCustomTeam.
+    let viaCareer = false;
     function identitySet(key, value) {
-      if (typeof Career !== "undefined" && Career.inCareer() && Career.data().flavour === "myteam" && Career.setIdentityValue) return Career.setIdentityValue(key, value);
+      viaCareer = typeof Career !== "undefined" && Career.inCareer() && Career.data().flavour === "myteam" && !!Career.setIdentityValue;
+      if (viaCareer) return Career.setIdentityValue(key, value);
       store.set(key, value);
       return true;
     }
@@ -343,7 +347,7 @@ const CustomTeam = (function () {
         };
         ct.livery = czLivFromDialog();
         if (!keptIdentity("customTeam", ct)) return;
-        syncCustomTeam();
+        if (!viaCareer) syncCustomTeam();   // the career path synced already (#9463)
         // Inside a career the CONTRACT picks the car: saving the design must
         // not swap a driver career's seat for MY TEAM (the contracted car
         // became an AI and the points went to custom:0). A MY TEAM career
