@@ -529,6 +529,22 @@ test("a full-lap width zone overlaps every span: SPAN WIDTH reads it, and a span
   b.D.close();
 });
 
+test("REVERSE keeps the picked point and span on the same road (#9517 m1)", () => {
+  const b = bootHooked();
+  b.D.init(b.G, { custom: b.C, root: b.root });
+  b.D.open({ design: b.C.sanitize(design({ baseHW: 8 })), shared: true });
+  const pts0 = plain(b.D.state().design.pts), n = pts0.length;
+  b.hooks.onPick(5, {});
+  assert.equal(b.D.reverse(), true);
+  assert.equal(b.D.state().sel, n - 5, "point 5 is now at n − 5");
+  assert.deepEqual(plain(b.D.state().design.pts)[n - 5], pts0[5], "…and it is the same coordinates");
+  b.D.undo(); b.hooks.onPick(5, {}); b.hooks.onPick(9, { shiftKey: true });
+  assert.deepEqual([b.D.state().sel, b.D.state().span], [5, 9]);
+  assert.equal(b.D.reverse(), true);
+  assert.deepEqual([b.D.state().sel, b.D.state().span], [n - 9, n - 5], "the span still runs forward over the same points");
+  b.D.close();
+});
+
 test("a span inside a longer width zone trims that zone to the road either side of the span", () => {
   const b = bootHooked();
   b.D.init(b.G, { custom: b.C, root: b.root });
@@ -3781,17 +3797,20 @@ test("a first stamp on an empty sheet whose splice is refused leaves no seed loo
   assert.equal(b.D.state().undo, before.undo + 1, "seed and stamp are one undo entry");
 });
 
-test("bridge panel measures the lap once per loop, not on every commit that keeps pts (#7317 row 6)", () => {
+test("bridge panel measures the lap once per loop and heights, not on every commit that keeps them (#7317 row 6, #9517 m2)", () => {
   const { panel, ctx } = bootBridgePanel();
   const orig = ctx.TrackValidate; let builds = 0;
   ctx.TrackValidate = Object.assign({}, orig, { build: (d) => { builds++; return orig.build(d); } });
-  const d = design();
+  const d = design(); d.heights = d.pts.map(() => 0);
   panel.refresh({ design: d, sel: 3 });
   assert.equal(builds, 1, "the first refresh measures the lap");
   panel.refresh({ design: Object.assign({}, d, { bridges: [{ s: 0.4, halfM: 160, rise: 8 }] }), sel: 3 });
   panel.refresh({ design: Object.assign({}, d, { heights: d.pts.map(() => 0) }), sel: 4 });
-  assert.equal(builds, 1, "a bridge or height commit keeps pts and skips the full build");
-  panel.refresh({ design: Object.assign({}, d, { pts: d.pts.map((p) => [p[0] * 1.1, p[1] * 1.1]) }), sel: 3 });
-  assert.equal(builds, 2, "a new loop is measured again");
+  assert.equal(builds, 1, "a bridge commit (heights re-sanitized into a new, equal array) keeps pts and skips the full build");
+  const hilly = Object.assign({}, d, { heights: d.pts.map((_, i) => (i % 2 ? 20 : 0)) });
+  panel.refresh({ design: hilly, sel: 4 });
+  assert.equal(builds, 2, "a height edit re-measures: tr.total is a 3-D length");
+  panel.refresh({ design: Object.assign({}, hilly, { pts: d.pts.map((p) => [p[0] * 1.1, p[1] * 1.1]) }), sel: 3 });
+  assert.equal(builds, 3, "a new loop is measured again");
   ctx.TrackValidate = orig;
 });

@@ -21,6 +21,7 @@ const DesignerCanvas = (function () {
   const STRAIGHT_R = 10000;          // a Menger radius past this reads STRAIGHT (m)
   const LATTICE = 4;                 // 0.25 m — the storage lattice, so a drag never lands off it
   const MIN_SCALE = 0.02, MAX_SCALE = 40;
+  const PINCH_MIN_PX = 24;           // pinch baseline floor: two near-coincident touches never pin zoom at MAX
   // Canvas ink only (never CSS): the ratchets count colour literals in css/.
   const COL = Object.freeze({
     grid: "rgba(255,255,255,0.05)", axis: "rgba(255,255,255,0.10)",
@@ -300,7 +301,7 @@ const DesignerCanvas = (function () {
         }
         if (mode === "draw") { path = null; }
         const [a, b] = [...pointers.values()];
-        pinch0 = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, scale: cam.scale, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, wx: toWX((a.x + b.x) / 2), wz: toWZ((a.y + b.y) / 2) };
+        pinch0 = { dist: Math.max(Math.hypot(a.x - b.x, a.y - b.y), PINCH_MIN_PX), scale: cam.scale, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, wx: toWX((a.x + b.x) / 2), wz: toWZ((a.y + b.y) / 2) };
         mode = "pinch";
         render();
         return;
