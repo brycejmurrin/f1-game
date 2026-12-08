@@ -196,9 +196,12 @@ window.TopModal = (function () {
      first" (a typed search, a look peek) registers here instead of listening
      itself. One window-CAPTURE listener, installed when this file loads, asks
      the claims in registration order ahead of every door (onEscape is
-     document capture). A claim returns true when it took the key; the first
-     taker ends the walk, and the key is preventDefault'ed and stopped. Keyboard
-     only: the back gesture (escapeTop) still presses the door. */
+     document capture). A claim returns true when it took the key; that
+     preventDefaults it at once and every later claim is still asked (as the
+     separate window listeners they replace all ran), then a taken key is
+     stopped short of the door. Keyboard only: the back gesture (escapeTop)
+     still presses the door. Claim from code that runs after this file
+     loads (Menus.create runs from game.js). */
   const escClaims = [];
   function claimEscape(fn) {
     escClaims.push(fn);
@@ -206,12 +209,9 @@ window.TopModal = (function () {
   }
   function onEscapeClaim(e) {
     if (e.key !== "Escape") return;
-    for (const fn of escClaims.slice()) {
-      if (!fn(e)) continue;
-      e.preventDefault();
-      e.stopPropagation();
-      return;
-    }
+    let took = 0;
+    for (const fn of [...escClaims]) if (fn(e)) took = 1, e.preventDefault();
+    if (took) e.stopPropagation();
   }
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("keydown", onEscapeClaim, true);
 

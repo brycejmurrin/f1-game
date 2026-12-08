@@ -1446,7 +1446,7 @@ test("the door itself is document capture, installed in TopModal.init (after loa
   assert.deepEqual(claimers, claims, "every claimEscape caller is a claim row");
 });
 
-test("claimEscape: claims run in order, the first taker ends the walk and stops the key; false and non-Escape pass", () => {
+test("claimEscape: claims run in order, every claim is asked, a taken key is prevented and stopped; false and non-Escape pass", () => {
   const { TopModal } = bootTopModal(["select"]);
   const seen = [];
   const offA = TopModal.claimEscape((e) => { seen.push("a"); return e.take === "a"; });
@@ -1454,8 +1454,14 @@ test("claimEscape: claims run in order, the first taker ends the walk and stops 
   const ev = (extra) => Object.assign({ key: "Escape", defaultPrevented: false, stopped: false,
     preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; } }, extra);
   const a = ev({ take: "a" }); TopModal.onEscapeClaim(a);
-  assert.deepEqual(seen.slice(-1), ["a"], "the first taker ends the walk");
+  assert.deepEqual(seen, ["a", "b"], "a taker does not hide later claims (the window listeners they replace all ran)");
   assert.equal(a.defaultPrevented && a.stopped, true, "a taken key never reaches the door");
+  seen.length = 0;
+  let sawPrevented = null;
+  const offC = TopModal.claimEscape((e) => { sawPrevented = e.defaultPrevented; return false; });
+  TopModal.onEscapeClaim(ev({ take: "a" }));
+  assert.equal(sawPrevented, true, "a later claim sees the earlier taker's preventDefault");
+  offC();
   seen.length = 0;
   const none = ev({}); TopModal.onEscapeClaim(none);
   assert.deepEqual(seen.slice(-2), ["a", "b"], "registration order");
