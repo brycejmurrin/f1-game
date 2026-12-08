@@ -3319,10 +3319,8 @@ const G = {
   // initialised before ApexApi.create(G) runs at the end of boot).
   smp, smp2, canvas,
   get gfx() { return gfx; },
-  // Local (s,x)↔world helpers for the incident sim's guarded handover writeback
-  // (js/physics/incident-sim.js). trackFrom is the LOCAL predictor+Newton read (never
-  // a global search — see its comment), worldFromTrack its exact inverse.
-  trackFrom: (px, pz, sp) => trackFrom(px, pz, sp),
+  // world←(s,x) for the incident sim's guarded handover writeback (js/physics/incident-sim.js);
+  // its inverse trackFrom reaches the sim through IncidentSim.create deps.
   worldFromTrack: (s, x, out) => worldFromTrack(s, x, out || smp2),   // `out` (a Tracks.sample record) keeps the sample at s
   GAME_LAPS, TT_LAPS, LONG_GRIP, COUNTDOWN_S,
   raceProfile,   // the race-entry stopwatch (startRace), read by __apex.raceProfile()
@@ -4191,7 +4189,7 @@ DebrisWorld.create(G);
 // exceptions). Inert (owns() is a Set read) unless a flag is on AND the debris
 // side-world is live. DEFAULT ON per feature (apex26.r2Airborne/r3Contact/c1Pileup).
 const incidentSim = IncidentSim.create(G, c => { if (c.human && c.isPlayer && isQuali() && c.lap >= 1) quali.markDeletedLap(c, qualiNet.hasArmed()); },
-  { onLineCross: onIncidentLineCross });
+  { onLineCross: onIncidentLineCross, trackFrom });
 // THE RACE SCOPE (js/core/scopes.js, #6949): which transition clears what. The subsets differ ON PURPOSE —
 // a restart never resets raceCtl (redFlagRestart continues the flag machine through raceCtl.rewound()),
 // endRace clears raceCtl and hands takeovers back (#7077 K7), and quitToMenu's mid-quali IncidentSim hand-back stays a direct call before

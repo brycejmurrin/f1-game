@@ -693,8 +693,6 @@ interface GameCtx {
   readonly smp2: TrackSample;
   readonly canvas: HTMLCanvasElement;
   readonly gfx: GfxBackend | null;
-  /** LOCAL predictor + Newton read — never a global search. See its comment. */
-  readonly trackFrom: (px: number, pz: number, sPredicted: number) => { s: number; x: number };
   readonly worldFromTrack: (s: number, x: number, out?: { p: number[]; t: number[]; r: number[] }) => { x: number; z: number };
 
   // ── Model constants published for js/race/quali-model.js and the net layer ──────

@@ -7,10 +7,12 @@ const IncidentSim = (function () {
 
   const _boundary = {}, _boundaryPost = {};
 
-  let G = null;             // game.js ctx façade (live getters + trackFrom/worldFromTrack helpers)
+  let G = null;             // game.js ctx façade (live getters + the worldFromTrack helper)
   let /** @type {((car: CarState) => void) | null} */ onLapInvalidated = null;
-  // create(ctx, lapInvalidated, deps): game.js's line-crossing presentation hook (#9281 m1, off G).
+  // create(ctx, lapInvalidated, deps): game.js's line-crossing presentation hook and its LOCAL
+  // (s,x) read (#9281 m1, off G).
   let /** @type {((c: CarState, cross: LineTransition, newS: number) => void) | null} */ onLineCross = null;
+  let /** @type {((px: number, pz: number, sPredicted: number) => { s: number; x: number }) | null} */ trackFrom = null;
 
   // R2/R3/C1 sub-flags default ON; takeover needs debris on (apex26.debris) + Rapier — active().
   let _r2 = true;           // apex26.r2Airborne — R2 airborne / rollover
@@ -75,6 +77,7 @@ const IncidentSim = (function () {
     G = ctx;
     onLapInvalidated = lapInvalidated;
     onLineCross = deps.onLineCross || null;
+    trackFrom = deps.trackFrom || null;
     try { _r2 = (localStorage.getItem("apex26.r2Airborne") || "1") !== "0"; } catch { /* storage blocked — default ON */ }
     try { _r3 = (localStorage.getItem("apex26.r3Contact") || "1") !== "0"; } catch { /* storage blocked — default ON */ }
     try { _c1 = (localStorage.getItem("apex26.c1Pileup") || "1") !== "0"; } catch { /* storage blocked — default ON */ }
@@ -322,7 +325,7 @@ const IncidentSim = (function () {
         // trackFrom): trackFrom pins the perpendicular foot within a few m of
         // c.s, so it can't snap onto the wrong leg of a hairpin.
         let tf = null;
-        try { tf = G.trackFrom(px, pz, c.s); } catch { tf = null; }
+        try { tf = trackFrom(px, pz, c.s); } catch { tf = null; }
         if (!tf || !fin(tf.s) || !fin(tf.x)) { handbackCar(inc, i, true); continue; }
         if (G.track && typeof Tracks !== "undefined" && Tracks.wallAt) {
           const lim = ContactGeometry.wallLimits(G.track, tf.s, tf.x, _boundary, _boundaryPost, c);

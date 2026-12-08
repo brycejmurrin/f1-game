@@ -29,7 +29,14 @@ const { createGame } = require("../../tools/lib/game-vm.cjs");
 const CIRCUITS = ["fuji", "sochi", "bahrain"];
 const TF_TOL = 0.05;   // game.js trackFrom's miss tolerance after the two plain steps
 let g = null;
-before(async () => { g = await createGame({ storage: { trackId: CIRCUITS[0] } }); });
+// game.js hands trackFrom to IncidentSim.create's deps (#9281 m1, no longer on G): capture it there.
+let trackFrom = null;
+const onEval = (rel, ctx) => {
+  if (rel !== "js/physics/incident-sim.js") return;
+  const m = ctx.IncidentSim;
+  ctx.IncidentSim = Object.assign({}, m, { create(G, li, deps) { trackFrom = deps && deps.trackFrom; return m.create(G, li, deps); } });
+};
+before(async () => { g = await createGame({ storage: { trackId: CIRCUITS[0] }, onEval }); assert.equal(typeof trackFrom, "function"); });
 after(() => { if (g) g.close(); });
 
 function rig() {
@@ -77,7 +84,7 @@ function rig() {
       const pNew = pred(sNew), pOld = pred(sOld);
       // Same input to both: is the shipped read identical where TWO_STEP converged?
       const same = TWO_STEP(px, pz, pNew), res = Math.abs(along(px, pz, same));
-      sNew = g.G.trackFrom(px, pz, pNew).s;
+      sNew = trackFrom(px, pz, pNew).s;
       sOld = TWO_STEP(px, pz, pOld);
       rows.push({ eNew: Math.abs(d(sNew, sT)), eOld: Math.abs(d(sOld, sT)), converged: res < TF_TOL, identical: sNew === same });
     }
