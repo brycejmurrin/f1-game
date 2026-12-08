@@ -7,8 +7,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pct, dur, landingMerge, isSync, replay, conflictReplay, renderConflicts, queueWaits, renderQueue, boardingGaps, renderBoarding,
-  fetchBoarding, transcriptStats, parseArgs } from "../../tools/ci/retro-stats.mjs";
+  fetchBoarding, transcriptStats, parseArgs, deployRefLag, staleRefMessage } from "../../tools/ci/retro-stats.mjs";
+import { DEPLOY } from "../../tools/ci/github-api.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const FIX = path.join(ROOT, "tests/unit/fixtures/retro-stats");
 const json = (f) => JSON.parse(fs.readFileSync(path.join(FIX, f), "utf8"));
@@ -122,4 +124,40 @@ test("CLI: usage errors exit 2; boarding --from reads the fixture offline", () =
   assert.equal(r.stdout.split("\n").filter((l) => l.startsWith("#9314 ")).join("|"), "#9314 land 06:32Z → train #9381 10:58Z: 4.4h");
   const bad = spawnSync(process.execPath, ["tools/ci/retro-stats.mjs", "queue"], { cwd: ROOT, encoding: "utf8" });
   assert.equal(bad.status, 2);
+});
+
+test("conflicts: a local origin/<deploy> that lags its remote is refused naming the fetch, never a silent 0 (#9551 m2)", () => {
+  const tmp = mkTmpDir("retro-stats-lag-");
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t",
+    GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  const git = (cwd) => (args) => spawnSync("git", args, { cwd, env, encoding: "utf8" });
+  try {
+    const bare = path.join(tmp, "remote.git"), work = path.join(tmp, "work");
+    assert.equal(git(tmp)(["init", "-q", "--bare", bare]).status, 0);
+    assert.equal(git(tmp)(["clone", "-q", bare, work]).status, 0);
+    const w = git(work);
+    w(["checkout", "-q", "-b", DEPLOY]);
+    w(["commit", "-q", "--allow-empty", "-m", "one"]);
+    assert.equal(w(["push", "-q", "origin", DEPLOY]).status, 0, "push");
+    w(["fetch", "-q", "origin", DEPLOY]);
+    const fresh = deployRefLag({ git: w });
+    assert.equal(fresh.stale, false, JSON.stringify(fresh));
+    // The remote moves on; the local origin/<deploy> is not fetched.
+    w(["commit", "-q", "--allow-empty", "-m", "two"]);
+    w(["push", "-q", "origin", `HEAD:refs/heads/${DEPLOY}`]);
+    w(["update-ref", `refs/remotes/origin/${DEPLOY}`, "HEAD~1"]);
+    const lag = deployRefLag({ git: w });
+    assert.equal(lag.stale, true, JSON.stringify(lag));
+    assert.match(staleRefMessage(lag), /git fetch origin .*--ref/);
+    const cli = spawnSync(process.execPath, [path.join(ROOT, "tools/ci/retro-stats.mjs"), "conflicts"], { cwd: work, env, encoding: "utf8" });
+    assert.equal(cli.status, 1, cli.stdout + cli.stderr);
+    assert.match(cli.stderr, /stale ref undercounts/);
+    assert.doesNotMatch(cli.stdout, /= conflicts/);
+    // An explicit --ref is the caller's choice: no check, the replay runs.
+    const pinned = spawnSync(process.execPath, [path.join(ROOT, "tools/ci/retro-stats.mjs"), "conflicts", "--ref", "HEAD"], { cwd: work, env, encoding: "utf8" });
+    assert.equal(pinned.status, 0, pinned.stderr);
+    assert.match(pinned.stdout, /^= conflicts 0 PRs landed/m);
+    // Unreadable remote: a warning, not a refusal.
+    assert.equal(deployRefLag({ git: (a) => (a[0] === "ls-remote" ? { status: 128, stdout: "" } : w(a)) }).stale, null);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
