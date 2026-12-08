@@ -25,6 +25,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
@@ -1535,3 +1537,144 @@ test("freeze: a held tank holds the pace, a frozen set stops the wear, and thaw 
   assert.equal(T.frozen(b), null);
 });
 function info(s, c) { return s.info(c); }
+
+/* §CARVE PIN — the TyreThermal and wet/aquaplane
+ * halves of TyreModel, pinned bit-for-bit across the carve that moved them out
+ * of js/physics/tyre-model.js into a sibling TyreParts file (#7151, #6608 row
+ * 11, #6483 row 7). The loader reads the tyre files from the manifest's FULL
+ * order, so this file passes UNCHANGED before the move (tyre-model alone) and
+ * after it (tyre-parts, then tyre-model): same names, same numbers.
+ *
+ * What it pins: the TyreModel export keys; a 600-tick stepTemp trajectory per
+ * compound and tread; tempGrip, stepGrain and stepBlister over a grid; the arc
+ * temperatures; and the wet ladder (wetness, weatherGrip, treadFor, treadOf,
+ * carGrip, aquaplane, aquaplaneSafeV, aquaInto). Every number goes through
+ * Object.is-exact JSON (17 significant digits) into one SHA-256.
+ *
+ */
+{
+  const { FULL } = createRequire(import.meta.url)(join(ROOT, "tools/manifest.cjs"));
+  const TYRE_FILES = FULL.filter((f) => /^js\/physics\/tyre-[a-z]+\.js$/.test(f));
+
+  function load() {
+    const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
+    seedLog(ctx);
+    ctx.window = ctx;
+    for (const f of ["js/core/mat4.js", "js/physics/consts.js", ...TYRE_FILES])
+      vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+    return vm.runInContext("TyreModel", ctx);
+  }
+  const T = load();
+
+  // Exact: 17 significant digits round-trip every double; -0, NaN and ±Infinity spelled out.
+  const num = (v) => (typeof v !== "number" ? v : Object.is(v, -0) ? "-0" : Number.isFinite(v) ? v.toPrecision(17) : String(v));
+  const enc = (v) => JSON.stringify(v, (_k, x) => num(x));
+  const sha = (v) => createHash("sha256").update(enc(v)).digest("hex");
+
+  const LIVES = [null, 0.30, 0.48, 0.74, 0.88, 1.05, 1.20];
+  const TREADS = [0, 1, 2, undefined];
+
+  function thermal() {
+    const out = [];
+    for (const life of LIVES) for (const tread of TREADS) {
+      let ts = T.T_BLANKET, tb = T.T_BLANKET, grain = 0, blister = 0;
+      const trace = [];
+      for (let i = 0; i < 600; i++) {
+        const ph = i / 600;
+        const p = { load: 0.4 + 0.9 * Math.abs(Math.sin(i * 0.05)), vFrac: 0.3 + 0.7 * ph, amb: 13 + 17 * ph,
+          track: i % 97 === 0 ? NaN : 20 + 30 * ph, life, slide: (i % 41) / 40, dt: 1 / 60, tread };
+        [ts, tb] = T.stepTemp(ts, tb, p);
+        grain = T.stepGrain(grain, { ts, life, slide: p.slide, dt: 0.25, tread });
+        blister = T.stepBlister(blister, { tb: tb + 60, life, dt: 0.25, tread });
+        if (i % 25 === 0 || i === 599) trace.push([ts, tb, grain, blister, T.tempGrip(ts, life, tread)]);
+      }
+      out.push([life, tread, T.optTemp(life, tread), T.warmRate(life), trace]);
+    }
+    // Pathological ticks: NaN heat and a huge dt fall closed.
+    out.push(T.stepTemp(90, 90, { load: NaN, vFrac: 1, amb: 20, track: 30, life: 0.88, slide: 0, dt: 1 / 60, tread: 0 }));
+    out.push(T.stepTemp(90, 90, { load: 1, vFrac: 1, amb: 20, track: 30, life: 0.88, slide: 1, dt: 1e6, tread: 0 }));
+    const grip = [];
+    for (let t = -20; t <= 220; t += 7.5) for (const life of LIVES) for (const tread of TREADS) grip.push(T.tempGrip(t, life, tread));
+    grip.push(T.tempGrip(null, 0.88, 0), T.tempGrip(undefined, 0.88, 0));
+    return { out, grip };
+  }
+
+  function arcs() {
+    const ws = ["dry", "overcast", "fog", "wet", "rain", "storm", "bogus"];
+    const rows = [];
+    for (const from of ws) for (const to of ws) for (const t of [0, 10, 30, 60, 120]) {
+      const arc = { from, to, t, dur: 60 };
+      rows.push([T.arcTemps(arc), T.wetness(from, arc)]);
+      const cell = { from, to, t, dur: 60, cell: { life: 40 } };
+      rows.push(T.arcTemps(cell));
+      rows.push(T.arcTemps({ from, to, t, dur: 60, amb0: 25, trk0: 41 }, 25));
+    }
+    for (const w of ws) rows.push([T.asRain(w), T.wetness(w), T.treadFor(w), T.treadFor(w, NaN), T.T_AMBIENT[w], T.T_TRACK_DELTA[w]]);
+    return rows;
+  }
+
+  function wet() {
+    const rows = [];
+    const ws = [-0.5, 0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.72, 0.8, 0.9, 1, 1.5, NaN];
+    for (const w of ws) {
+      rows.push([w, T.treadFor("dry", w), T.treadFor("rain", w)]);
+      for (const tread of [0, 1, 2, 3, -1, 1.5, undefined]) {
+        rows.push(T.weatherGrip(tread, w));
+        for (const v of [0, 30, 40, 55, 60, 70, 80, 95, 110, -70, NaN]) rows.push(T.aquaplane(v, w, tread));
+        rows.push(T.aquaplaneSafeV(w, tread));
+      }
+    }
+    const cars = [null, {}, { tread: 1 }, { tread: 0 }, { wxFollow: true, tyre: { tread: 2 } },
+      { wxFollow: true, tyre: { tread: 0 }, wxMix: 0.3, wxPrev: 2 }, { wxFollow: true, tyre: { tread: 1 }, wxMix: 1, wxPrev: 0 },
+      { wxFollow: true, tyre: {}, wxMix: 0.5, wxPrev: 1 }];
+    for (const c of cars) for (const weather of ["dry", "wet", "rain", "storm"]) for (const m of [undefined, 0, 0.3, 0.8]) {
+      rows.push(T.treadOf(c, weather, m));
+      for (const s of [0, 0.5, 0.9]) {
+        rows.push(T.carGrip(c, weather, m, s));
+        const a = T.aquaInto(c, 75, weather, s, m);
+        rows.push([a.mul, a.safeV]);
+      }
+    }
+    for (const t of [0, 1, 2, 3]) rows.push(T.classForTread(t));
+    return rows;
+  }
+
+  const KEYS = ["LEVELS", "isLevel", "lateralCurve", "CURVE_PEAK_X", "CURVE_PEAK_X_F", "CURVE_FLOOR", "CURVE_FALL_W", "CURVE_FLOOR_R",
+    "CURVE_FALL_W_R", "CURVE_HOLD_R", "lifeLaps", "MIN_LIFE_LAPS", "gripFor", "humanLoad", "aiLoad", "fuelFrac", "freeze", "thaw",
+    "frozen", "optTemp", "warmRate", "stepTemp", "tempGrip", "stepGrain", "stepBlister", "axleShare", "AXLE_LONG", "AXLE_REST",
+    "BB_REF", "brakeBeta", "brakeFront", "T_AMBIENT", "T_TRACK_DELTA", "arcTemps", "T_BLANKET", "T_OPT_MID", "T_WINDOW", "HEAT_K",
+    "HEAT_ROLL", "HEAT_SLIP", "SINK_TRACK", "SEVERITY_DEFAULT", "GRAIN_GRIP", "BLIST_GRIP", "BLIST_OVER", "classRecord",
+    "optionRecord", "applyCompound", "startRecord", "AI_CLASS", "codeForLife", "treadFor", "treadOf", "carGrip", "classForTread",
+    "wetness", "weatherGrip", "WET_ROAD", "RAIN", "aquaplane", "aquaplaneSafeV", "aquaInto", "AQUA_WET", "AQUA_ONSET",
+    "AQUA_RAMP", "asRain", "DROP_LIN", "DROP_CLIFF", "GRIP_FLOOR", "LONG_SHARE", "LIFE_MIN", "LIFE_MAX", "FUEL_LOAD", "create"];
+
+  test("TyreModel keeps every export name, in order", () => {
+    assert.deepEqual(Object.keys(T), KEYS);
+    assert.ok(Object.isFrozen(T));
+  });
+
+  test("the thermal constants keep their values", () => {
+    assert.equal(enc([T.T_AMBIENT, T.T_TRACK_DELTA, T.T_BLANKET, T.T_OPT_MID, T.T_WINDOW, T.HEAT_K, T.HEAT_ROLL, T.HEAT_SLIP,
+      T.SINK_TRACK, T.GRAIN_GRIP, T.BLIST_GRIP, T.BLIST_OVER]),
+    enc([{ dry: 30, overcast: 22, fog: 18, wet: 16, rain: 13 }, { dry: 18, overcast: 10, fog: 5, wet: 3, rain: 1 }, 70, 105, 18,
+      7.8, 1.0, 0.55, 0.45, 0.05, 0.14, 35]));
+  });
+
+  test("the wet ladder constants keep their values", () => {
+    assert.equal(enc([T.WET_ROAD, T.RAIN, T.AQUA_WET, [...T.AQUA_ONSET], T.AQUA_RAMP, Object.isFrozen(T.AQUA_ONSET)]),
+      enc([0.25, 0.72, 0.72, [140 / 3.6, 215 / 3.6, 290 / 3.6], 70 / 3.6, true]));
+  });
+
+  // Recorded on the pre-carve tree (tyre-model.js alone). A change here is a behaviour change, not a carve.
+  test("stepTemp / tempGrip / grain / blister trajectories are bit-identical", () => {
+    assert.equal(sha(thermal()), "51c86d49313f2cf81ce2298b6af37f4817f8f3d83f8cd36946f876e48ae2d8b8");
+  });
+
+  test("arc temperatures and weather tables are bit-identical", () => {
+    assert.equal(sha(arcs()), "9c14f0a8d901c8a91a1119837f60d00cc5b816f4ef1fb50e77470eb015b7e4cc");
+  });
+
+  test("wet grip, tread choice and aquaplaning are bit-identical", () => {
+    assert.equal(sha(wet()), "3f10a2795af3435ddfb73dc9b68cef13985ea1e8efed3096fe0a427956bc3285");
+  });
+}
