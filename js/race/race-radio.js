@@ -217,7 +217,10 @@ var RaceRadio = (function () {
       // announce-refused storm on chatty + commentary, and "LAST LAP" is a once
       // line that must not be lost for the race. TV colour is shed.
       if (!G.announce(text, durFor(text, kind), kind, valid)) {
-        if (c.ch === "eng" || c.tier >= 5) { drop(c, "announce-refused"); return false; }
+        if (c.ch === "eng" || c.tier >= 5) {
+          if (!c.refused) { c.refused = true; drop(c, "announce-refused"); }   // once per queued line; the retry stays
+          return false;
+        }
         drop(c, "announce-refused");
         queue[c.ch].delete(c.id);
         return false;

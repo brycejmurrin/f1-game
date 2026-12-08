@@ -917,6 +917,21 @@ test('a queued low-battery warning is dropped after the battery recovers', () =>
   assert.ok(!r.radio.debug().pending.eng.includes('batt'));
 });
 
+test("#9438 a held tier-5 line logs announce-refused once, keeps retrying and is spoken when announce accepts", () => {
+  const r = race({ store: { radioChat: "chatty" } });
+  r.step(.1, 2);
+  r.G._holdAnnounce = true;
+  r.G._caution = 3;                      // SC: the tier-5 "flag" line, urgent, bypasses the gap gate
+  r.step(.1, 50);                        // inside the line's 8 s ttl
+  const rows = r.radio.debug().drops.filter((d) => d.reason === "announce-refused" && d.id === "flag" && d.ch === "eng");
+  assert.equal(rows.length, 1, `one refusal row for the held line, got ${rows.length}`);
+  assert.ok(r.radio.debug().pending.eng.includes("flag"), "the line stays queued for the retry");
+  r.G._holdAnnounce = false;
+  r.step(.1, 5);
+  assert.ok(r.said.some((s) => s.kind === "warning"), "spoken once announce accepts: " + JSON.stringify(r.said));
+  assert.ok(!r.radio.debug().pending.eng.includes("flag"), "spoken, no longer queued");
+});
+
 test('a flag accepted into the card queue retains a live validity check', () => {
   const r = race(), pending = [];
   r.G.announce = (msg, dur, kind, still) => { pending.push({ msg, still }); return true; };
