@@ -591,7 +591,6 @@
         "tests/unit/race-frame-alloc-6752.test.mjs",
         "tests/unit/radio-can-speak.test.mjs",
         "tests/unit/radio-duration.test.mjs",
-        "tests/unit/radio-squelch.test.mjs",
         "tests/unit/radio-sting-stop-fade.test.mjs",
         "tests/unit/radio-voice.test.mjs",
         "tests/unit/real-replay-captions.test.mjs",
@@ -2571,6 +2570,11 @@
     {
       "path": "js/audio/radio-fx.js",
       "global": "GameAudioRadioFx",
+      "roster": "LAZY_AUDIO"
+    },
+    {
+      "path": "js/audio/radio-squelch.js",
+      "global": "RadioSquelch",
       "roster": "LAZY_AUDIO"
     },
     {

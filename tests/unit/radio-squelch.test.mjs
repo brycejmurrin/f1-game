@@ -19,7 +19,7 @@ import { withM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
-const FILES = ["js/audio/radio-fx.js", "js/audio/radio-voice.js"];
+const FILES = ["js/audio/radio-fx.js", "js/audio/radio-squelch.js", "js/audio/radio-voice.js"];
 
 function fnv(s) {
   let h = 2166136261;

@@ -562,6 +562,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `car-sfx.js` | `CarSfx` | LAZY_AUDIO | CarSfx — the player car's contact sounds, reduced to four 0..1 levels for GameAudio.setCarSfx, plus the pit-stop wheel guns on the stop's edges. scrub fronts… |
 | `voice-pack.js` | `VoicePack` | LAZY_AUDIO | VoicePack — recorded radio voice, composed from clips the way Crew Chief does it: fixed phrases, driver surnames, positions, numbers and gaps are separate… |
 | `battle-earcon.js` | `BattleEarcon` | LAZY_AUDIO | BattleEarcon — finite request-only gap motifs. |
+| `radio-squelch.js` | `RadioSquelch` | LAZY_AUDIO | The engineer squelch's VOICES (#9273 m2, from js/audio/radio-voice.js): the 0.12 s noise buffer, the reused band-pass + gain pool, and one static burst… |
 | `radio-voice.js` | `RadioVoice` | LAZY_AUDIO | The radio banner, spoken aloud by the browser's own speech synthesiser. |
 | `announcer-recorded.js` | `RecordedAnnouncer` | LAZY_AUDIO | A recorded read owns its pending load as well as its playing clips. |
 | `announcer-script.js` | `AnnouncerScript` | LAZY_AUDIO | The announcer's SCRIPT: every line it can say, as pure text (#9273 m1, from js/audio/announcer.js). |
