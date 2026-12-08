@@ -4,7 +4,7 @@ const DesignerBridges = (function () {
   "use strict";
   function create({ el, btn, group, onChange }) {
     const root = group("ROAD BRIDGES"); root.dataset.role = "bridges";
-    let current = null, editing = -1, listSig = "", measuredPts = null, lapM = 0;
+    let current = null, editing = -1, listSig = "", measuredPts = null, measuredH = "", lapM = 0;
     const intro = el("div", "td-hint", "Raise a section of road into a supported overpass. Set its span and rise, then open TEST to check slopes and crossing clearance.");
     const fields = el("div", "td-chips");
     function number(label, min, max, step, value) {
@@ -78,9 +78,11 @@ const DesignerBridges = (function () {
     function refresh(state) {
       if (!state) return;
       current = state;
-      // Lap length depends only on the loop: a bridge or height edit keeps pts,
-      // so it must not pay a full TrackValidate.build on every commit.
-      if (measuredPts !== state.design.pts) { measuredPts = state.design.pts; lapM = measure(state.design); }
+      // Lap length (tr.total, a 3-D length) depends on the loop and its heights: a
+      // bridge edit keeps both, so it must not pay a full TrackValidate.build. Every
+      // commit re-sanitizes heights into a new array, so key on their values.
+      const hs = state.design.heights, hSig = Array.isArray(hs) ? hs.join(",") : "";
+      if (measuredPts !== state.design.pts || measuredH !== hSig) { measuredPts = state.design.pts; measuredH = hSig; lapM = measure(state.design); }
       const items = bridges();
       // `editing` is a bare index: any change to the list (remove, undo, load,
       // reorder) can leave it pointing at a different bridge, so drop it then.
