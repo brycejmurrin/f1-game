@@ -2191,6 +2191,7 @@ const FULL_TIERS = {
     "js/track/core/surface.js": "boot",
     "js/track/core/spline.js": "boot",
     "js/track/core/line.js": "boot",
+    "js/track/core/pit-mesh.js": "boot",
     "js/track/core/mesh.js": "boot",
     "js/track/core/def.js": "boot",
     "js/track/circuit-meta.js": "boot",
