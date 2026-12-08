@@ -497,6 +497,7 @@ test("Claude operator exports are private, redacted and bound to account, sessio
   const sessionId = "session_same_id";
   const syntheticCode = "493321";
   const syntheticToken = "ghp_0123456789abcdefghijklmnopqrstuvwxyz";
+  const syntheticShareUrl = "https://claude.ai/code/cshk_" + "test-share-only".repeat(4);
   const put = (account, body) => {
     fs.writeFileSync(exportFile, body, { mode: 0o600 });
     const runs = nodeRun(command, ["record-export", account, sessionId, "--checkout", root, "--file", exportFile], env);
@@ -504,21 +505,23 @@ test("Claude operator exports are private, redacted and bound to account, sessio
     return JSON.parse(runs.stdout);
   };
   const a = put("a", ["Claude Code", "A-only rendered text", "APEX_CLAUDE_AUTH_CODE=" + syntheticCode,
-    "Bearer " + syntheticToken, "39 more lines (ctrl+o to expand)", "Z".repeat(1900)].join("\n"));
+    "Bearer " + syntheticToken, syntheticShareUrl, "39 more lines (ctrl+o to expand)", "Z".repeat(1900)].join("\n"));
   put("b", "Claude Code\nB-only rendered text");
   const read = (args) => readHarnessSessions({ provider: "claude-cloud", operation: "transcript", sessionId,
     account: "a", limit: 1, ...args }, { root, env, fetchImpl: () => assert.fail("Operator export reads are local") });
   assert.deepEqual(a.coverage, { format: "rendered_text", binding: "operator_registered", completeCloudHistory: false,
-    visibleLines: 6, collapsedOutputMarkers: 1 });
+    visibleLines: 7, collapsedOutputMarkers: 1 });
   const first = await read({});
   assert.equal(first.ok, true);
   assert.equal(first.source, "claude-code-operator-export");
   assert.deepEqual(first.transcriptCompleteness, { state: "partial", reason: "operator_export" });
   assert.deepEqual(first.exportCoverage, a.coverage);
   assert.match(first.items[0].text, /A-only rendered text/);
-  assert.match(first.items[0].text, /<redacted>/);
+  assert.match(first.items[0].text, /<redacted>[\s\S]*<redacted:claude-share-key>/);
+  const record = path.join(dirs.a, "apex-claude-exports", "a", sessionId + ".json");
+  const outputs = [JSON.stringify(first), fs.readFileSync(record, "utf8")];
   assert.ok(!JSON.stringify(first).includes(syntheticCode));
-  assert.ok(!JSON.stringify(first).includes(syntheticToken));
+  assert.ok(outputs.every((output) => !output.includes(syntheticToken) && !output.includes(syntheticShareUrl)));
   assert.ok(first.nextCursor);
   assert.equal((await read({ cursor: first.nextCursor })).ok, true);
   const evidence = await read({ view: "evidence" });
@@ -531,7 +534,6 @@ test("Claude operator exports are private, redacted and bound to account, sessio
   assert.equal((await read({ sessionId: "session_unregistered" })).error, "export_not_found");
   assert.equal((await read({ operation: "status" })).error, "provider_unsupported");
 
-  const record = path.join(dirs.a, "apex-claude-exports", "a", sessionId + ".json");
   assert.equal(fs.statSync(record).mode & 0o777, 0o600);
   put("a", "Claude Code\nA newer snapshot");
   assert.equal((await read({ cursor: first.nextCursor })).error, "stale_cursor");

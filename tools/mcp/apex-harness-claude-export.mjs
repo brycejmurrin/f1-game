@@ -64,6 +64,7 @@ function redactExport(text) {
     .replace(/(\b(?:set-cookie|cookie)\s*:\s*)[^\r\n]+/gi, "$1<redacted>")
     .replace(/(\b[A-Z0-9_-]*(?:(?:AUTH|OAUTH|APPROVAL|DEVICE|VERIFICATION|LOGIN)[_-]?CODE|PRIVATE[_-]?KEY)["']?[ \t]*[:=][ \t]*["']?)(?!<redacted)[^\s"',;<>}\]]{4,}/gi, "$1<redacted>")
     .replace(/(\b(?:approval|verification|authorization|device|one[- ]time)\s+code(?:\s+is)?\s*[:=]?\s*["']?)(?:[A-Z0-9]{4,10}-[A-Z0-9]{4,10}|\d{4,10})\b/gi, "$1<redacted>")
+    .replace(/\bcshk_[A-Za-z0-9_-]+/g, "<redacted:claude-share-key>")
     .replace(/\b(?:xox[baprs]-[0-9A-Za-z-]{12,}|AIza[0-9A-Za-z_-]{35}|ASIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b/g, "<redacted:credential>"));
 }
 
