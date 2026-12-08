@@ -1062,7 +1062,7 @@ function create(G) {
       body.appendChild(b);
     });
 
-    const stEra = Career.state() && Career.state().era;
+    const st = Career.state(), stEra = st && st.era;
     if (stEra && stEra.cats.length) {
       body.appendChild(head("REGULATIONS"));
       const rg = el("div", "cr-card");

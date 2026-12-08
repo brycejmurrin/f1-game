@@ -252,7 +252,9 @@ const I18n = (function () {
     activeLang = next;
     setHtmlLang(next);
     readyDone = false;
+    const gen = loadGen + 1;   // loadCatalog's own generation: a newer boot supersedes this one
     readyPromise = loadCatalog(want).then(() => {
+      if (gen !== loadGen) return readyPromise;   // stale: follow the newer boot, never mark it ready
       readyDone = true;
       notify();
     });

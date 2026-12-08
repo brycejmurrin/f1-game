@@ -17,6 +17,7 @@ const DataExport = (function () {
     for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ bytes[i]) & 0xff];
     return (crc ^ -1) >>> 0;
   }
+  const DOS_TIME = 0, DOS_DATE = (1 << 5) | 1;   // 1980-01-01 00:00: date 0 would be month 0, day 0
   function makeZip(files) {  // files: [{name, data: Uint8Array}]
     const enc = new TextEncoder();
     const u16 = function (n) { return [n & 255, (n >>> 8) & 255]; };
@@ -25,7 +26,7 @@ const DataExport = (function () {
     let offset = 0;
     files.forEach(function (f) {
       const nameB = enc.encode(f.name), crc = crc32(f.data), sz = f.data.length;
-      const local = [].concat(u32(0x04034b50), u16(20), u16(0), u16(0), u16(0), u16(0),
+      const local = [].concat(u32(0x04034b50), u16(20), u16(0), u16(0), u16(DOS_TIME), u16(DOS_DATE),
         u32(crc), u32(sz), u32(sz), u16(nameB.length), u16(0));
       parts.push(new Uint8Array(local), nameB, f.data);
       central.push({ nameB: nameB, crc: crc, sz: sz, offset: offset });
@@ -34,7 +35,7 @@ const DataExport = (function () {
     const cdStart = offset;
     const cd = [];
     central.forEach(function (c) {
-      const hdr = [].concat(u32(0x02014b50), u16(20), u16(20), u16(0), u16(0), u16(0), u16(0),
+      const hdr = [].concat(u32(0x02014b50), u16(20), u16(20), u16(0), u16(0), u16(DOS_TIME), u16(DOS_DATE),
         u32(c.crc), u32(c.sz), u32(c.sz), u16(c.nameB.length), u16(0), u16(0), u16(0), u16(0),
         u32(0), u32(c.offset));
       cd.push(new Uint8Array(hdr), c.nameB);
