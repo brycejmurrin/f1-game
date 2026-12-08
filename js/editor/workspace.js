@@ -29,7 +29,8 @@ const DesignerWorkspace = (function () {
     };
     menu.addEventListener("keydown", closeMenu);
     menu.addEventListener("cancel", closeMenu);
-    if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("keydown", closeMenu, true);
+    // A keyboard Escape is a TopModal claim (#7924 m8), asked ahead of the designer's door.
+    if (typeof window !== "undefined") window.TopModal?.claimEscape(closeMenu);
     files.addEventListener("click", () => { menu.open = false; trigger.focus(); });
     const status = el("div", "td-chips"); status.dataset.role = "workspace-status";
     const checks = btn("CHECKS · WAITING", "sel-chip", () => { onTest(); requestAnimationFrame(() => { ui.checksGroup.scrollIntoView({ block: "nearest" }); ui.checksGroup.focus(); }); });

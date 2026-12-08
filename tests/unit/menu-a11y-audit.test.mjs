@@ -1421,8 +1421,8 @@ const ESC_TABLE = [
   { file: "platform-session.js", phase: "none", consumes: false, why: "Escape is not a user-activation gesture",
     listen: /t === "keydown" \? k !== "Escape"/ },
   // Slice 2 (#7924 m8): js/editor, js/garage, js/learn-drills.
-  { file: "editor/workspace.js", phase: "window", consumes: true, why: "the open SHARE & FILES menu shuts, not the designer",
-    listen: /window\.addEventListener\("keydown", closeMenu, true\);/ },
+  { file: "editor/workspace.js", phase: "claim", consumes: true, why: "the open SHARE & FILES menu shuts, not the designer (pad B `cancel` stays on the menu element)",
+    listen: /window\.TopModal\?\.claimEscape\(closeMenu\);/ },
   { file: "editor/designer.js", phase: "window", consumes: true, reads: 2, why: "a selected point or strip node lets go first (with ctrl-Z undo and pad B `cancel`)",
     listen: /window\.addEventListener\("keydown", onBack, true\);\s*window\.addEventListener\("cancel", onBack, true\);/ },
   { file: "editor/custom-tracks.js", phase: "document", consumes: false, why: "Escape during the TRACK DESIGNER door's lazy load cancels the open",
