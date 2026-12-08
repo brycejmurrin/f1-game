@@ -556,6 +556,32 @@ test("a tap button whose pointerup iOS dropped takes the next press while anothe
   assert.equal(clicks, 3, "one press per live contact, as before");
 });
 
+test("a mouse press during a held touch leaves exactly one activation for that touch (#9465)", () => {
+  const { model, actions } = boot({ window: { addEventListener() {} } });
+  const handlers = new Map(), captured = new Set(); let clicks = 0;
+  const el = { style: { setProperty() {}, removeProperty() {} }, setAttribute() {}, removeAttribute() {},
+    getAttribute: () => null, getBoundingClientRect: () => ({ left: 0, right: 20, top: 0, bottom: 20 }),
+    addEventListener: (type, fn) => handlers.set(type, fn),
+    setPointerCapture: id => captured.add(id), hasPointerCapture: id => captured.has(id) };
+  // The real control: el.click() dispatches a synthetic click (detail 0) through the guard.
+  el.click = () => { if (!send("click", 0, 0, "touch", 0)) clicks++; };
+  actions.bindControl(el, "boost");
+  model.setButtonProfile("boost", { activation: "tap" });
+  function send(type, timeStamp, pointerId, pointerType = "touch", detail = 1) {
+    let consumed = false;
+    handlers.get(type)({ pointerType, pointerId, timeStamp, detail, clientX: 10, clientY: 10,
+      preventDefault() {}, stopImmediatePropagation() { consumed = true; } });
+    return consumed;
+  }
+  const native = () => { if (!send("click", 0, 0, "touch", 1)) clicks++; };
+  send("pointerdown", 0, 1); send("pointerdown", 50, 7, "mouse"); send("pointerup", 100, 1); captured.delete(1); native();
+  assert.equal(clicks, 1, "the touch's trailing native click is consumed even after a mouse press");
+  // Single-touch behaviour unchanged; with no touch held, a mouse click activates natively.
+  send("pointerdown", 200, 2); send("pointerup", 250, 2); captured.delete(2); native();
+  assert.equal(clicks, 2);
+  send("pointerdown", 300, 7, "mouse"); assert.equal(send("click", 310, 7, "mouse", 1), false);
+});
+
 test("a selected slide direction reaches either a higher or lower endpoint independently of hold", () => {
   const { host, dom, editor, model } = boot();
   editor.mount(host);
