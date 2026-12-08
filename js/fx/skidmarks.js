@@ -24,8 +24,7 @@ const SkidMarks = (function () {
     let idx = 0;
     const own = { t: 0 };         // the player's cadence: seconds until the next stamp may be laid
     const other = new Uint8Array(MAX_SKID);   // 1 = the slot holds another car's mark
-    let otherLive = 0, age = 0;
-    const ages = new Float64Array(MAX_SKID);
+    let otherLive = 0;
 
     const verts = new Float32Array(MAX_SKID * 6 * 5);
     let vertCount = 0;
@@ -75,7 +74,7 @@ const SkidMarks = (function () {
     // Clear the trail. Called from startRace() — marks are per-session, and a
     // second race on the same circuit must not inherit the first one's rubber.
     function reset() {
-      active = 0; idx = 0; own.t = 0; other.fill(0); otherLive = 0; age = 0; ages.fill(0); packed.fill(0); dirty = true;
+      active = 0; idx = 0; own.t = 0; other.fill(0); otherLive = 0; packed.fill(0); dirty = true;
     }
 
     // One car's cadence: true when a stamp is due. `timer.t` is its countdown.
@@ -95,7 +94,6 @@ const SkidMarks = (function () {
       if (isOther) otherLive++;
       marks[idx].set(mat);
       packed[idx] = 0;
-      ages[idx] = ++age;
       idx = (idx + 1) % MAX_SKID;
       if (active < MAX_SKID) active++;
       dirty = true;               // rebuild the batched trail next render
@@ -120,11 +118,11 @@ const SkidMarks = (function () {
         const slot = marks[at(j)], q = quads[at(j)];
         for (; j < cnt - 1; j++) {
           const a = at(j), b = at(j + 1);
-          marks[a] = marks[b]; other[a] = other[b]; ages[a] = ages[b];
+          marks[a] = marks[b]; other[a] = other[b];
           quads[a] = quads[b]; packed[a] = packed[b];
         }
         const h = at(cnt - 1);
-        marks[h] = slot; slot.set(mat); other[h] = 1; ages[h] = ++age; dirty = true;
+        marks[h] = slot; slot.set(mat); other[h] = 1; dirty = true;
         quads[h] = q; packed[h] = 0;
         return true;
       }
