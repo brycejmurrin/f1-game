@@ -1171,6 +1171,7 @@ const COMPANION_TAIL = [
   "js/ui/ui-shape.js",   // UiShape: screen-placement reads it at eval (the phone / screen-shape answer)
   "js/ui/screen-regions.js",
   "js/ui/screen-placement.js",
+  "js/ui/dom.js",        // Dom.FOCUSABLE: screen-arranger's restoreFocus fallback reads it (#9337)
   "js/ui/screen-arranger.js",
 ];
 
