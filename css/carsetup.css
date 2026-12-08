@@ -1399,6 +1399,8 @@ body:not(.desktop) #cs-photo {
     /* Everything above the two-row bar, down to the safe top: the five rows of fixed chips (228 px) show whole
        at 852x393 and 844x390 instead of three behind a scroll (#5202). It was min(45vh, 220px) = 177 there. */
     max-height: min(calc(100vh - var(--safe-t) - var(--safe-b) - var(--gap) * 3 - var(--cs-chrome-h) * 2 - 6px), 232px);
+    /* The small viewport: Safari's toolbar is showing, so the cap fits the visible area (#9479). */
+    max-height: min(calc(100svh - var(--safe-t) - var(--safe-b) - var(--gap) * 3 - var(--cs-chrome-h) * 2 - 6px), 232px);
     overflow-y: auto;
     overscroll-behavior-y: contain;
   }

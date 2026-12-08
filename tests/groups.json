@@ -391,6 +391,7 @@
     "tests/unit/css-tokens.test.mjs",
     "tests/unit/css-tyre-heat-guide-7923.test.mjs",
     "tests/unit/css-vars-defined.test.mjs",
+    "tests/unit/css-vh-svh-pair-9479.test.mjs",
     "tests/unit/ctx-lost-menu-restore.test.mjs",
     "tests/unit/ctx-lost-notice-menu-exit.test.mjs",
     "// Context-loss menu notice + reload budget cleared at lights-out.",

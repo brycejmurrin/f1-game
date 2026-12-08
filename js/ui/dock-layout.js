@@ -600,11 +600,18 @@ const DockLayout = (function () {
       if (editing && G.announce) G.announce("Drag, size and shape the controls, then DONE.", 3, "coach");
     };
     const resetBtn = $("pm-dock-reset");
-    if (resetBtn) resetBtn.onclick = () => {
+    // A full RESET clears the scheme's notch banks too: apply() prefers a byIsland bank over the shared one (#9477).
+    function resetScheme() {
       const s = schemeOf();
       bag[s] = emptyScheme();
+      for (const side of ["left", "right"]) delete bag.byIsland?.[side]?.[s];
+      bag = normalize(bag);
       save(store, bag);
       paint();
+      return s;
+    }
+    if (resetBtn) resetBtn.onclick = () => {
+      const s = resetScheme();
       if (G.announce) G.announce("Dock layout reset for " + s.toUpperCase(), 2, "coach");
     };
 
@@ -672,7 +679,6 @@ const DockLayout = (function () {
       setEditing,
       bag: () => normalize(bag),
       schemeOf,
-      resetCurrent: () => { bag[schemeOf()] = emptyScheme(); save(store, bag); paint(); },
       shape: () => shape,
       setShape,
     };
