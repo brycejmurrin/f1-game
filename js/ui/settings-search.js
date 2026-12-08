@@ -1,57 +1,59 @@
 /* Find settings by player terms. Navigation only: never writes a preference. */
 const SettingsSearch = (function () {
   "use strict";
-  // Display order (#7923 m17, #6545 P4). A string is the id of a SPEC row's `search:` tuple
-  // [id, label, page, target, aliases]: a setting's search row lives with its schema row
-  // (SettingsExport.SPEC). An array is a NAV_ONLY row: a panel, tool or action with no settings
-  // key of its own. SPEC search rows this list does not name follow it, in SPEC order. Order is
-  // behaviour: find() lists rows in this order and keeps the first row per page#target.
+  // Display order (#7923 m17, #6545 P4). A string "id#target" names a SPEC row's `search:` tuple
+  // [id, label, page, aliases] (a setting's words live with its schema row, SettingsExport.SPEC) and
+  // the #pmsettings control it lands on: the DOM id stays here, with the panel's owner, never on SPEC
+  // (tests/unit/dom-ownership.test.mjs). An array is a NAV_ONLY row: a panel, tool or action with no
+  // settings key of its own. A SPEC search row this list does not name is not searchable
+  // (settings-search-catalog.test.mjs fails). Order is behaviour: find() lists rows in this order and
+  // keeps the first row per page#target.
   const ORDER = [
-    "steering", "steering-return", "gears", "aero", "keys", "pad", "coach", "brake-cue",
+    "steering#pm-steer-sel", "steering-return#pm-steerreturn", "gears#pm-gears-sel", "aero#pm-aero-sel", "keys#pm-keys", "pad#pm-pad", "coach#pm-coach-sel", "brake-cue#pm-linebrakecue-sel",
     ["pit", "Next pit-stop tyres", "strategy", "pm-pit-choice-sel", "compound tires strategy"],
-    "hud", "hud-size",
+    "hud#pm-hudprofile-sel", "hud-size#pm-hudscale",
     ["arrange-hud", "Arrange HUD", "display", "pm-hud-arrange", "move resize align panels race display"],
     ["arrange-controls", "Arrange touch controls", "controls", "pm-dock-reposition", "reposition buttons move resize align pedals steering"],
-    "hud-phone-layout", "map", "gaps",
+    "hud-phone-layout#pm-hl-island-sel", "map#pm-hudmap-sel", "gaps#pm-hudgaps-sel",
     ["appearance-arrange-screen", "Arrange a screen", "appearance", "appearance-arrange-screen", "menu arrangement layout screen picker move resize buttons text size"],
-    "ui-size", "motion", "focus", "colour", "colour-vision", "captions", "caption-size", "caption-position",
-    "caption-background", "caption-speaker",
+    "ui-size#pm-uiscale", "motion#pm-motion-sel", "focus#pm-focus-sel", "colour#pm-cbcues-sel", "colour-vision#pm-cvd-sel", "captions#pm-captions-sel", "caption-size#pm-caption-size-sel", "caption-position#pm-caption-pos-sel",
+    "caption-background#pm-caption-bg-sel", "caption-speaker#pm-caption-speaker-sel",
     ["hold-gas", "Gas hold / toggle (keyboard / pad)", "a11y", "pm-hold-throttle-sel", "throttle accelerator hold toggle accessibility"],
     ["hold-lookback", "Look back hold / toggle (keyboard / pad)", "a11y", "pm-hold-lookback-sel", "rear view mirror hold toggle accessibility"],
-    "assist",
+    "assist#pm-linemode-sel",
     ["wheel-lock", "Wheel lock & ABS", "driving", "pm-wheelmodel-sel", "abs anti lock traction control tc brake lock wheelspin wheel state"],
-    "line",
+    "line#pm-line",
     ["throttle", "Throttle mode", "controls", "pm-throttlemode-sel", "automatic manual pedals"],
-    "handedness",
+    "handedness#pm-mirror-sel",
     ["tilt-calibration", "Recalibrate tilt", "controls", "pm-calib", "phone sensor center centre"],
     ["phone-controller", "Phone controller pairing", "controls", "pm-phonepad", "qr code remote second screen"],
     ["stick-calibration", "Calibrate controller stick", "controls", "pm-pad-calib", "gamepad drift center centre"],
     ["wheel", "Wheel setup", "controls", "pm-pad-wheel", "steering wheel pedals calibration"],
-    "predictive-cue",
+    "predictive-cue#pm-brakecue",
     ["practice", "Practice goals and checkpoints", "practice", "pm-practice-panel", "rewind retry save starting point unscored"],
     ["strategy", "Pit strategy", "strategy", "pm-pit-panel", "tyres tires stint energy forecast"],
     ["review", "Session review", "review", "pm-session-review", "incidents coaching transcript race data download"],
     ["badges", "Driving badges", "progress", "pm-badges-panel", "licence license achievements progress"],
     ["hud-visible", "Show HUD", "display", "pm-hidehud-sel", "hide interface readouts"],
-    "hud-layout", "mirror", "line-colour", "line-opacity",
+    "hud-layout#pm-hudmetrics-sel", "mirror#pm-hudmirror-sel", "line-colour#pm-linecolor-sel", "line-opacity#pm-lineopacity-sel",
     ["touch-response", "Touch button response", "controls", "pm-touch-response", "left right arrows steer gas throttle brake pedal slide progressive travel distance input pressure button brightness opacity feedback wheelspin lockup direction start endpoint hold target"],
-    "touch-size", "touch-opacity", "touch-shape", "panel-opacity", "resolution",
+    "touch-size#pm-btnscale", "touch-opacity#pm-btnopacity", "touch-shape#pm-btnshape-sel", "panel-opacity#pm-panelopacity", "resolution#pm-res-sel",
     ["fullscreen", "Fullscreen", "graphics", "pm-fullscreen-sel", "full screen window"],
-    "upscale", "occlusion", "debris", "ssao", "godrays", "background-build", "renderer",
+    "upscale#pm-upscale-sel", "occlusion#pm-occlusion-sel", "debris#pm-debris-sel", "ssao#pm-ssao-sel", "godrays#pm-godrays-sel", "background-build#pm-buildworker-sel", "renderer#pm-renderer",
     ["lighting-tuner", "Lighting tuner", "visual", "pm-lighting", "sun shadows exposure visual studio"],
     ["camera-tuner", "Camera tuner", "visual", "pm-camtune", "framing field view fov visual studio"],
     ["flyby-editor", "Flyby shot editor", "visual", "pm-flyby", "cinematic cameras visual studio"],
     ["arrival-tuner", "Garage arrival tuner", "visual", "pm-garrival", "pit animation visual studio"],
-    "units",
+    "units#pm-units-sel",
     ["button-profiles", "Button profiles", "controls", "pm-button-profiles", "save apply profiles presets keyboard gamepad touch phone controller bindings"],
-    "help-text", "tilt-sensitivity", "pad-gas-deadzone", "pad-brake-deadzone", "stick-deadzone", "haptics",
-    "trigger-haptics", "pace", "spotter", "radio-volume",
+    "help-text#pm-helptext-sel", "tilt-sensitivity#pm-tiltsimple", "pad-gas-deadzone#pm-padgasdz", "pad-brake-deadzone#pm-padbrakedz", "stick-deadzone#pm-paddz", "haptics#pm-haptics",
+    "trigger-haptics#pm-triggerhap-sel", "pace#pm-pace", "spotter#as-spot-sel", "radio-volume#as-rvol",
     ["files-health", "Storage health and restore points", "files", "pm-files-health", "account storage quota durability cache cleanup recovery history"],
     ["files-save", "Save a backup file", "files", "pm-files-show-save", "export settings garage career saves backup download"],
     ["files-restore", "Restore a backup file", "files", "pm-files-show-restore", "import load settings garage career backup"],
     ["files-share", "Import a share code", "files", "pm-files-show-share", "paste shared code"],
     ["engine-pitch", "Engine pitch", "audio", "as-t-pitch", "rev tone sound"],
-    "engineer-chatter", "battle-tones", "music-source", "music", "effects",
+    "engineer-chatter#as-chat-sel", "battle-tones#as-battle-sel", "music-source#as-src-sel", "music#as-mvol", "effects#as-svol",
     ["rivals-mute", "Rivals sound on/off", "audio", "as-l-rivals", "mute other cars opponents engines"],
     ["rivals-level", "Rivals engine level", "audio", "as-t-rivals", "volume sound other cars opponents"],
     ["boost-level", "Boost sound level", "audio", "as-t-boost", "ers deploy volume electric whine whoosh"],
@@ -59,7 +61,7 @@ const SettingsSearch = (function () {
     ["save-backup", "Save a backup", "files", "pm-files-show-save", "export settings garage career save file preferences"],
     ["restore-backup", "Restore a backup", "files", "pm-files-show-restore", "import load settings garage career save file"],
     ["share-code", "Import a share code", "files", "pm-files-show-share", "share settings paste code"],
-    "radio",
+    "radio#as-radio-sel",
   ];
   const toRow = (r) => Object.freeze({ id: r[0], label: r[1], page: r[2], target: r[3], aliases: r[4] });
   // SPEC arrives after this file (settings-export.js hands it to SaveSchemaRegistry at eval, which loads
@@ -71,10 +73,10 @@ const SettingsSearch = (function () {
     for (const s of spec || []) if (s.search) for (const t of Array.isArray(s.search[0]) ? s.search : [s.search]) bySpec.set(t[0], t);
     const rows = [];
     for (const r of ORDER) {
-      const t = typeof r === "string" ? bySpec.get(r) : r;
-      if (t) { rows.push(toRow(t)); bySpec.delete(t[0]); }
+      if (typeof r !== "string") { rows.push(toRow(r)); continue; }
+      const [id, target] = r.split("#"), t = bySpec.get(id);
+      if (t) rows.push(toRow([t[0], t[1], t[2], target, t[3]]));
     }
-    for (const t of bySpec.values()) rows.push(toRow(t));
     return spec ? (catalog = Object.freeze(rows)) : Object.freeze(rows);
   }
   // Owners register descriptors only; re-registering replaces that owner's rows.

@@ -1,8 +1,9 @@
 /* settings-search-catalog — #7923 m17 (#6545 P4): SettingsSearch.CATALOG is derived.
  *
- * A setting's search row lives on its SPEC row (`search: [id, label, page, target, aliases]`,
+ * A setting's search words live on its SPEC row (`search: [id, label, page, aliases]`,
  * js/ui/settings-export.js, read through SaveSchemaRegistry.settingsSpec); settings-search.js
- * keeps only the display ORDER (a string names a search id) and the NAV_ONLY rows (panels, actions, tools with no settings key). The derived
+ * keeps the display ORDER ("id#target": the #pmsettings target stays with the panel's owner,
+ * dom-ownership.test.mjs) and the NAV_ONLY rows (panels, actions, tools with no settings key). The derived
  * catalog must equal tests/data/settings-search-catalog.json row for row, in order: find()
  * lists rows in that order and keeps the first row per page#target.
  *
@@ -36,21 +37,23 @@ test("every schema search row is reached through its SPEC key, once", () => {
   assert.ok(rows.length >= 40, "most catalog rows are settings, so they live on SPEC");
   for (const r of rows) {
     for (const t of Array.isArray(r.search[0]) ? r.search : [r.search]) {
-      assert.equal(t.length, 5, r.k + ": a search row is [id, label, page, target, aliases]");
-      assert.equal(search.CATALOG.filter((c) => c.id === t[0]).length, 1, t[0] + " appears once");
+      assert.equal(t.length, 4, r.k + ": a search row is [id, label, page, aliases]; its target lives in SettingsSearch ORDER");
+      assert.equal(search.CATALOG.filter((c) => c.id === t[0]).length, 1, t[0] + " appears once (name it in SettingsSearch ORDER as \"id#target\")");
     }
   }
   const ids = search.CATALOG.map((r) => r.id);
   assert.equal(new Set(ids).size, ids.length, "catalog ids are unique");
 });
 
-test("a SPEC search row the ORDER does not name still appears, after the ordered rows", () => {
+test("a SPEC row's words meet its ORDER target; a row ORDER does not name is not searchable", () => {
   const ctx = vm.createContext({ console, Log: { info() {}, warn() {} } });
-  ctx.SaveSchemaRegistry = { settingsSpec: [{ k: "zzNew", search: ["zz-new", "Brand new", "display", "pm-zz-sel", "fresh"] }] };
+  ctx.SaveSchemaRegistry = { settingsSpec: [{ k: "manual", search: ["gears", "Brand new", "display", "fresh"] },
+    { k: "zzNew", search: ["zz-new", "Unlisted", "display", "orphan"] }] };
   vm.runInContext(read("js/ui/settings-search.js"), ctx, { filename: absSrc("js/ui/settings-search.js") });
   const cat = vm.runInContext("SettingsSearch.CATALOG", ctx);
-  assert.deepEqual(tuple(cat[cat.length - 1]), ["zz-new", "Brand new", "display", "pm-zz-sel", "fresh"]);
-  assert.equal(vm.runInContext("SettingsSearch.find('brand new')[0].id", ctx), "zz-new");
+  assert.deepEqual(tuple(cat.find((r) => r.id === "gears")), ["gears", "Brand new", "display", "pm-gears-sel", "fresh"]);
+  assert.equal(vm.runInContext("SettingsSearch.find('brand new')[0].id", ctx), "gears");
+  assert.equal(cat.some((r) => r.id === "zz-new"), false);
 });
 
 test("before SPEC loads, the catalog holds only NAV_ONLY rows and is not cached", () => {
