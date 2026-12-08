@@ -2899,15 +2899,11 @@ function layoutDocks(steerBtns, manual) {
 function netOrder(order) {
   const kept = netPlay.active() ? null : netPlay.lastResult(); if (!netPlay.active() && !kept) return order;   // kept: the host quit just after its RESULT (#2199)
   if (!kept && netPlay.ownsClassification()) {
-    // Keyed by driverId, NOT by cars.indexOf: indices are NOT stable across
-    // peers — makeCars() drops the custom team unless the local player selected
-    // it, so the two grids differ in length and order, and a guest would re-read
-    // the host's indices against its own array. A close
-    // finish is exactly when that matters and exactly when nobody would notice
-    // it had gone wrong.
+    // Keyed by driverId, NOT cars.indexOf: makeCars() drops the custom team unless the local player picked
+    // it, so the peers' grids differ in length and order; a guest would misread the host's indices.
     netPlay.reportResult(order.map((c) => ({
       // `r`: the DNF reason (0 = not retired) — each peer draws its reliability
-      // plan off its own seed, so a guest's labels must be the host's verdict.
+      // plan off its own seed, so the host's verdict rules. c.dsq here: only a WATCH's scripted DSQ (unguarded in a room).
       d: c.driverId, t: c.finishT, p: c.penalty, w: c.penaltyWhy || null, lap: c.lap, classified: c.classified, r: c.retired ? (c.dnf || "dnf") : c.dsq ? "DSQ — " + c.dsq : 0,
     })));
     return order;
