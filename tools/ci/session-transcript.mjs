@@ -28,6 +28,8 @@
 //   node tools/ci/session-transcript.mjs <page.txt>... --session <id> --session-json <saved get_session>   # refuse a page that is not that session's
 //   node tools/ci/session-transcript.mjs <page.txt>... --tally skills,cache-breaks   # Skill calls by name; turns whose cache read fell > 50 %
 //   node tools/ci/session-transcript.mjs <page.txt>... --tally agents   # per thread (main / subagent type): lsp · grep · read · browser shares
+//   node tools/ci/session-transcript.mjs <page.txt>... --tally tools,bash,denials   # calls per tool; Bash calls per command head; every denied call
+//   node tools/ci/session-transcript.mjs <page.txt>... --created <iso> --updated <iso> [--cost <usd>]   # the get_session fields inline: refuse another session's page, no saved file needed
 //
 // MISATTRIBUTION (tx-bryce-routines-failed X3, 2026-10-26): `list_events` on an archived session can return ANOTHER
 // session's events (one that later used the same container); 2 of Bryce's 4 own sessions read as someone else's. The
@@ -411,6 +413,63 @@ export function tallyAgents(rows) {
   return list.map(([k, a]) => `= agent ${k} calls ${a.calls} · lsp ${a.lsp} (${pct(a.lsp, a.calls)}) · grep ${a.grep} (${pct(a.grep, a.calls)}) · read ${a.read} · browser ${a.browser} · bash ${a.bash} · other ${a.other}`).join("\n");
 }
 
+// --tally tools: calls per tool name (MCP tools as server.tool), main thread and subagents together. Pure.
+export function tallyTools(rows) {
+  const by = {};
+  for (const r of rows) if (r.kind === "call" && r.tool && r.tool !== "SubagentHandback") {
+    const k = r.tool.startsWith("mcp__") ? mcpName(r.tool) : r.tool;
+    by[k] = (by[k] || 0) + 1;
+  }
+  const list = Object.entries(by).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return `= tools ${list.reduce((n, [, c]) => n + c, 0)} calls${list.length ? `: ${list.map(([k, n]) => `${k}×${n}`).join(" ")}` : " (none on these pages)"}`;
+}
+
+// --tally bash: Bash calls by the HEAD of their first real command — `cd`, env assignments and the subagent marker line
+// (`export APEX_SUBAGENT=1`) are skipped; a node/python3/bash head keeps its script path (`node tools/ci/ci-watch.mjs`),
+// so a retro sees which tools ran and how often grep/sed/cat stood in for Read and apex-lsp (#8584 E6). Pure.
+export function bashHead(cmd) {
+  const segs = String(cmd || "").split(/&&|\|\||;|\n|\|/).map((s) => s.trim()).filter(Boolean);
+  for (let seg of segs) {
+    if (/^(cd|export|set|source)\b|^\.\s|^#/.test(seg)) continue;
+    seg = seg.replace(/^\(\s*/, "").replace(/^(\w+=\S*\s+)+/, "");
+    const w = seg.split(/\s+/);
+    if (!w[0]) continue;
+    if (/^(node|python3?|bash|sh|npx)$/.test(w[0])) {
+      const script = w.slice(1).find((x) => !x.startsWith("-"));
+      return script ? `${w[0]} ${script.replace(/^\.\//, "")}` : w[0];
+    }
+    if (w[0] === "git" || w[0] === "gh" || w[0] === "npm") return w[1] ? `${w[0]} ${w[1]}` : w[0];
+    return w[0];
+  }
+  return "(empty)";
+}
+export function tallyBash(rows) {
+  const by = {};
+  for (const r of rows) if (r.kind === "call" && r.tool === "Bash") { const h = bashHead(r.cmd); by[h] = (by[h] || 0) + 1; }
+  const list = Object.entries(by).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return `= bash ${list.reduce((n, [, c]) => n + c, 0)} calls${list.length ? `: ${list.map(([k, n]) => `${k}×${n}`).join(" · ")}` : " (none on these pages)"}`;
+}
+
+// --tally denials: every call the harness refused — a permission decision (classifier, rule, user) or a PreToolUse hook
+// (`… hook error: … BLOCKED`) — one line each, then a count by source. Pure.
+const HOOK_BLOCK = /hook error|BLOCKED/;
+export function denialsOf(rows) {
+  const out = [];
+  for (const r of rows) {
+    if (r.kind !== "call" || !r.result) continue;
+    const src = r.result.denied ? `denied ${r.result.by || r.result.denied}` : r.result.err && HOOK_BLOCK.test(r.result.out) ? "hook" : null;
+    if (src) out.push({ t: r.t, tool: r.tool, src, text: r.text, why: r.result.out, sub: !!r.sub });
+  }
+  return out;
+}
+export function tallyDenials(rows, width = 160) {
+  const d = denialsOf(rows);
+  const by = {};
+  for (const x of d) by[x.src] = (by[x.src] || 0) + 1;
+  return [...d.map((x) => `${x.t} ${x.sub ? "↳ " : ""}${x.src} ${clip(x.text, 80)} — ${clip(x.why, Math.max(40, width - 100))}`),
+    `= denials ${d.length}${d.length ? `: ${Object.entries(by).map(([k, n]) => `${k}×${n}`).join(" · ")}` : " (none on these pages)"}`].join("\n");
+}
+
 // --tally cache-breaks: main-thread turns whose cache read fell by more than CACHE_BREAK_FALL against the turn before
 // (a prompt-cache miss re-bills the whole prefix at the write rate). Input: contextRows(). Pure.
 export const CACHE_BREAK_FALL = 0.5;
@@ -454,8 +513,8 @@ export function eventsFromJsonl(text) {
   });
 }
 
-export const TALLY = ["skills", "cache-breaks", "agents"];
-const VALUE_FLAGS = ["--only", "--grep", "--width", "--cap", "--title", "--session", "--session-json", "--tally"];
+export const TALLY = ["skills", "cache-breaks", "agents", "tools", "bash", "denials"];
+const VALUE_FLAGS = ["--only", "--grep", "--width", "--cap", "--title", "--session", "--session-json", "--tally", "--created", "--updated", "--cost"];
 const BOOL_FLAGS = ["--hooks", "--json", "--summary", "--raw", "--ctx", "--digest", "--help"];
 
 export function parseArgs(argv) {
@@ -476,6 +535,9 @@ export function parseArgs(argv) {
     else if (a === "--title") opts.title = argv[++i];
     else if (a === "--session") opts.session = argv[++i];
     else if (a === "--session-json") opts.sessionJson = argv[++i];
+    else if (a === "--created") opts.created = argv[++i];
+    else if (a === "--updated") opts.updated = argv[++i];
+    else if (a === "--cost") opts.cost = Number(argv[++i]);
     else if (a === "--tally") opts.tally = String(argv[++i] || "").split(",").filter(Boolean);
     else if (a === "-h" || a === "--help") opts.help = true;
     else opts.files.push(a);
@@ -484,7 +546,11 @@ export function parseArgs(argv) {
   if (bad.length) throw new Error(`--only takes ${ONLY.join(",")}; got ${bad.join(",")}`);
   const badT = opts.tally.filter((t) => !TALLY.includes(t));
   if (badT.length) throw new Error(`--tally takes ${TALLY.join(",")}; got ${badT.join(",")}`);
-  if (opts.session && !opts.sessionJson) throw new Error("--session needs --session-json <saved get_session of that id>: the page itself carries no session id");
+  const meta = opts.created || opts.updated || opts.cost != null;
+  if (opts.session && !opts.sessionJson && !meta) throw new Error("--session needs --session-json <saved get_session of that id> (or --created/--updated from it): the page itself carries no session id");
+  if (meta && opts.sessionJson) throw new Error("--created/--updated/--cost and --session-json are two forms of one check: pass one");
+  if (meta && (!opts.created || !opts.updated)) throw new Error("--created and --updated go together (get_session's created_at and updated_at)");
+  if (opts.cost != null && !Number.isFinite(opts.cost)) throw new Error("--cost takes get_session's usage cost in USD");
   return opts;
 }
 
@@ -509,15 +575,20 @@ function main() {
     events = events.concat(p.events);
     if (!oldest || (p.events[0]?.created_at || "") < (oldest.events[0]?.created_at || "")) oldest = p;
   }
-  if (opts.sessionJson) {
-    const t = fs.readFileSync(path.resolve(opts.sessionJson), "utf8");
-    const a = attribution(events, JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)), opts.session || "");
+  if (opts.sessionJson || opts.created) {
+    let s;
+    if (opts.sessionJson) { const t = fs.readFileSync(path.resolve(opts.sessionJson), "utf8"); s = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); }
+    else s = { created_at: opts.created, updated_at: opts.updated, ...(opts.cost != null ? { usage: { cost_usd: opts.cost } } : {}) };
+    const a = attribution(events, s, opts.sessionJson ? opts.session || "" : "");
     if (!a.ok) { console.log(`= transcript MISATTRIBUTED: ${a.why.join("; ")} — list_events returned another session's events (X3); do not report on them`); process.exit(3); }
   }
   if (opts.tally.length) {
     if (opts.tally.includes("skills")) console.log(tallySkills(normalize(events)));
     if (opts.tally.includes("cache-breaks")) console.log(renderCacheBreaks(contextRows(events)));
     if (opts.tally.includes("agents")) console.log(tallyAgents(normalize(events)));
+    if (opts.tally.includes("tools")) console.log(tallyTools(normalize(events)));
+    if (opts.tally.includes("bash")) console.log(tallyBash(normalize(events)));
+    if (opts.tally.includes("denials")) console.log(tallyDenials(normalize(events), opts.width));
     return;
   }
   if (opts.ctx) { const c = contextRows(events); console.log(opts.json ? JSON.stringify(c) : renderCtx(c, opts.cap)); return; }

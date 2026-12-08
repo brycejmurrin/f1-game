@@ -956,6 +956,11 @@
       "presentation": "shared-levels",
       "preserve": "No-wait means dispatched not passed; timeout/cancelled/API exits; shard child streams"
     },
+    "tools/ci/retro-stats.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The = summary line per measurement; MISATTRIBUTED transcript pages exit 3; usage errors exit 2"
+    },
     "tools/ci/reuse-draft-fast.sh": {
       "action": "protocol-only",
       "presentation": "native",
