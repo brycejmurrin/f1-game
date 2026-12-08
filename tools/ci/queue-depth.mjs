@@ -150,7 +150,7 @@ export function countJobs(jobs) {
 /**
  * The verdict over counted jobs. Pure.
  * @param {ReturnType<typeof countJobs>} c
- * @param {{ runsExamined?: number, runsCounted?: number, runsLive?: number, incomplete?: boolean, estimated?: boolean, now?: number }} [meta]
+ * @param {{ runsExamined?: number, runsCounted?: number, runsLive?: number, trainRuns?: number, incomplete?: boolean, estimated?: boolean, now?: number }} [meta]
  */
 export function evaluate(c, meta = {}) {
   const now = meta.now ?? Date.now();
@@ -188,6 +188,7 @@ export function evaluate(c, meta = {}) {
     runsExamined,
     runsCounted,
     runsLive,
+    trainRuns: meta.trainRuns ?? 0,
     truncated,
     estimated: !!meta.estimated,
   };
@@ -268,12 +269,19 @@ export function measure(opts = {}) {
     for (let i = 0; i < n; i++) jobs.push({ status: "queued", labels, created_at });
     counted++;
   }
-  const v = evaluate(countJobs(jobs), { runsExamined: examined.length, runsCounted: counted, runsLive: runs.size, incomplete, estimated, now: (opts.now || Date.now)() });
+  const trainRuns = [...runs.values()].filter((r) => TRAIN_BRANCH.test(r.head_branch || "")).length;
+  const v = evaluate(countJobs(jobs), { runsExamined: examined.length, runsCounted: counted, runsLive: runs.size, trainRuns, incomplete, estimated, now: (opts.now || Date.now)() });
   return { at: new Date((opts.now || Date.now)()).toISOString(), ...v, line: reportLine(v) };
 }
 
 // Optional browser groups and new workers leave room for land and Pages jobs.
 export const OPTIONAL_LINUX_LIMIT = 35;
+/** #9340 row K (2026-12-08): while a merge train's CI runs, optional work defers sooner. A sweep held 8 runners
+ *  (tip-sweep.mjs LANES) while #9250's last browser shards queued 6-9 min at 35; 24 = the 40 slots less the 8 a
+ *  sweep takes and 8 left for the train's late shards. */
+export const OPTIONAL_LINUX_LIMIT_TRAIN = 24;
+/** A live run on a merge-train branch (merge-train.mjs names them `train/<stamp>-<cars>`). */
+export const TRAIN_BRANCH = /^train\//;
 
 export function optionalWorkAdmission(snapshot) {
   const inFlight = snapshot.linux?.inFlight;
@@ -281,13 +289,16 @@ export function optionalWorkAdmission(snapshot) {
     return { proceed: false, message: `queue depth unavailable (${snapshot.error || "no Linux job count"}); deferring` };
   }
   const count = snapshot.truncated ? `at least ${inFlight}` : String(inFlight);
-  if (inFlight >= OPTIONAL_LINUX_LIMIT) {
-    return { proceed: false, message: `${count} Linux jobs in flight (limit ${OPTIONAL_LINUX_LIMIT})` };
+  const train = snapshot.trainRuns > 0;
+  const limit = train ? OPTIONAL_LINUX_LIMIT_TRAIN : OPTIONAL_LINUX_LIMIT;
+  const why = train ? `limit ${limit} while ${snapshot.trainRuns} train run(s) are live` : `limit ${limit}`;
+  if (inFlight >= limit) {
+    return { proceed: false, message: `${count} Linux jobs in flight (${why})` };
   }
   if (snapshot.truncated || snapshot.estimated) {
     return { proceed: false, message: `${count} Linux jobs in flight; incomplete or estimated queue depth cannot establish spare capacity` };
   }
-  return { proceed: true, message: `${count} Linux jobs in flight (limit ${OPTIONAL_LINUX_LIMIT})` };
+  return { proceed: true, message: `${count} Linux jobs in flight (${why})` };
 }
 
 // ── #2182: does this push start CI at all? ──────────────────────────────────
@@ -430,7 +441,7 @@ Counts queued + running Actions JOBS by OS against ${LINUX_SLOTS} Linux / ${MACO
 Hold at ≥${LINUX_HOLD} Linux in flight, ≥${QUEUED_HOLD} queued, or ≥${MACOS_SLOTS} macOS. --write defaults to ${DEFAULT_OUT}.
 --push: exit 0 with "= queue skip" when every pushed branch has no open PR.
 --wait <min>: block (run it as ONE background task) until ok has held 2 min; prints the in-flight/queued trend each poll; exit 0 ok, 124 timeout.
---admit-optional: exit 1 at ${OPTIONAL_LINUX_LIMIT} Linux jobs in flight or unknown capacity to defer an optional browser group.
+--admit-optional: exit 1 at ${OPTIONAL_LINUX_LIMIT} Linux jobs in flight (${OPTIONAL_LINUX_LIMIT_TRAIN} while a train/* run is live) or unknown capacity to defer an optional browser group.
 The normal gauge is informational and never holds a push (AGENTS.md rule 4).
 Exit 0 = ok or hold (never blocks), 2 = bad args, 3 = API/token.`);
   if (argv.length === 1 && argv[0] === "--admit-optional") {

@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   LINUX_SLOTS, LINUX_HOLD, MACOS_SLOTS, QUEUED_HOLD, MAX_RUNS, DEFAULT_OUT,
-  isMac, countJobs, evaluate, RUN_STATUSES, reportLine, measure, pushTargets, pushStartsCi, pushVerdict, waitForOk, HYSTERESIS_MS, optionalWorkAdmission,
+  isMac, countJobs, evaluate, RUN_STATUSES, reportLine, measure, pushTargets, pushStartsCi, pushVerdict, waitForOk, HYSTERESIS_MS, optionalWorkAdmission, OPTIONAL_LINUX_LIMIT_TRAIN,
 } from "../../tools/ci/queue-depth.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -32,6 +32,20 @@ test("optional work defers at the Linux capacity knee without changing the push 
   assert.match(optionalWorkAdmission({ ...snapshot(35), truncated: true }).message, /at least 35/);
   assert.equal(optionalWorkAdmission({ error: "HTTP 429" }).proceed, false);
   assert.match(optionalWorkAdmission({ error: "HTTP 429" }).message, /unavailable/);
+});
+
+test("#9340 row K: optional work defers sooner while a merge train's CI is live", () => {
+  const snapshot = (n, trainRuns) => evaluate(countJobs(many(n, "in_progress")), { trainRuns });
+  assert.equal(optionalWorkAdmission(snapshot(23, 1)).proceed, true);
+  const held = optionalWorkAdmission(snapshot(OPTIONAL_LINUX_LIMIT_TRAIN, 1));
+  assert.equal(held.proceed, false);
+  assert.match(held.message, /limit 24 while 1 train run/);
+  assert.equal(optionalWorkAdmission(snapshot(30, 0)).proceed, true, "no train: the 35 limit still holds");
+  // measure() counts live runs on train/* branches.
+  const request = (url) => url.startsWith("actions/runs?")
+    ? { json: url.includes("status=in_progress") ? { total_count: 2, workflow_runs: [{ id: 1, head_branch: "train/20261208T0729-9269" }, { id: 2, head_branch: "claude/x" }] } : { total_count: 0, workflow_runs: [] } }
+    : { json: { total_count: 0, jobs: [] } };
+  assert.equal(measure({ request, now: () => 0 }).trainRuns, 1);
 });
 
 test("jobs split by runner label; completed and environment-waiting jobs hold no slot", () => {
