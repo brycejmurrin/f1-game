@@ -1920,6 +1920,7 @@
         "tests/unit/hud-arrange-create.test.mjs",
         "tests/unit/hud-arrange-door.test.mjs",
         "tests/unit/hud-arrange.test.mjs",
+        "tests/unit/hunt-ui-search-chip.test.mjs",
         "tests/unit/input-bindings.test.mjs",
         "tests/unit/input-clock-rotate.test.mjs",
         "tests/unit/input-coarse-switch-vm.test.mjs",
