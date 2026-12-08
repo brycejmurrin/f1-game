@@ -82,7 +82,7 @@ test("gh-body refuses 0 or 2+ matches with candidates, a drop without --why, and
   assert.equal(applyOp(BODY, "drop", "tests for gh-body").error, "drop: --why <reason> is required (skill steward §Push: strike it and say why, never delete)");
   assert.equal(applyOp(BODY, "tick", "not a plan").candidates.length, 4, "an item outside ## Plan never matches");
   const out = [], writes = [];
-  const run = (argv) => { out.length = 0; return body(argv, { get: () => ({ json: { body: BODY } }), patch: (...a) => (writes.push(a), { json: {} }), log: (l) => out.push(l) }); };
+  const run = (argv) => { out.length = 0; return body(argv, bodyStore(BODY, writes, out)); };
   assert.equal(run(["--pr", "7", "--tick", "tests for"]), 1);
   assert.equal(writes.length, 0);
   assert.equal(run(["--pr", "7", "--tick", "tests for gh-post", "--dry-run"]), 0);
@@ -369,7 +369,7 @@ test("gh-body repeated ops: argv order, one PATCH, all or nothing with the faili
   assert.deepEqual([bad.at, bad.error, bad.body], ['op 2 of 2 (--tick "zzz")', 'tick "zzz" matched 0 open Plan items; the open items:', undefined]);
 
   const out = [], writes = [];
-  const run = (argv) => { out.length = 0; return body(argv, { get: () => ({ json: { body: BODY } }), patch: (...a) => (writes.push(a), { json: {} }), log: (l) => out.push(l), now: () => Date.parse("2026-12-04T10:00:00Z"), head: () => "feedc0de11223344" }); };
+  const run = (argv) => { out.length = 0; return body(argv, { ...bodyStore(BODY, writes, out), now: () => Date.parse("2026-12-04T10:00:00Z"), head: () => "feedc0de11223344" }); };
   assert.equal(run(["--pr", "7", "--append", "[x] one — s1", "--tick", "tests for gh-body", "--evidence", "s2", "--append", "two", "--set", "next: ship", "--set", "note: a",
     "--replace", "tests for gh-post", "--with", "- [~] tests for gh-post — #9", "--drop", "write gh-body", "--why", "done elsewhere", "--now", "wait for CI", "--lease", "3h", "--head"]), 0, out.join("\n"));
   assert.equal(writes.length, 1, "ten ops, one PATCH");
@@ -457,13 +457,26 @@ test("gh-body --prepend inserts a lead line or replaces the one with the same ke
   assert.ok(applyOp(issue, "prepend", "a\nb").error);
 });
 
+function bodyStore(original, writes, out) {
+  let saved = original;
+  return {
+    get: () => ({ json: { body: saved } }),
+    patch: (...args) => {
+      writes.push(args);
+      saved = args[2];
+      return { json: {} };
+    },
+    log: (line) => out.push(line),
+  };
+}
+
 test("gh-body refuses a result under 50% of the current body unless --allow-shrink", () => {
   assert.equal(shrinkRefusal("x".repeat(100), "x".repeat(50)), null);
   assert.equal(shrinkRefusal("x".repeat(100), "x".repeat(49)), "refused: the new body is 49 chars, under 50% of the current 100 (#9173 F1: a groom wiped 7 bodies this way); pass --allow-shrink if the cut is meant");
   assert.equal(shrinkRefusal("", "x"), null, "an empty body cannot shrink");
   const big = ["## Plan", "- [ ] **now:** x", `- [ ] ${"long item ".repeat(30)}`, "- [ ] land: y"].join("\n");
   const out = [], writes = [];
-  const run = (argv) => { out.length = 0; return body(argv, { get: () => ({ json: { body: big } }), patch: (...a) => (writes.push(a), { json: {} }), log: (l) => out.push(l) }); };
+  const run = (argv) => { out.length = 0; return body(argv, bodyStore(big, writes, out)); };
   assert.equal(run(["--pr", "7", "--replace", "long item", "--with", "- [ ] short"]), 1);
   assert.equal(writes.length, 0);
   assert.equal(out.at(-1), "gh-body refused: the new body is 50 chars, under 50% of the current 345 (#9173 F1: a groom wiped 7 bodies this way); pass --allow-shrink if the cut is meant (#7, nothing written)");
@@ -475,15 +488,42 @@ test("gh-body refuses a result under 50% of the current body unless --allow-shri
 test("gh-body passes allowShrink to api() only with --allow-shrink", () => {
   const cur = "## Plan\n- [ ] **now:** x\n- [ ] land: y";
   const calls = [];
-  const request = (p, opts) => (calls.push([p, opts]), { json: { body: cur } });
-  const run = (argv) => { calls.length = 0; return body(argv, { request, log: () => {} }); };
+  const run = (argv) => {
+    calls.length = 0;
+    let saved = cur;
+    return body(argv, { request: (p, opts) => {
+      calls.push([p, opts]);
+      if (opts?.method === "PATCH") saved = opts.body.body;
+      return { json: { body: saved } };
+    }, log: () => {} });
+  };
   assert.equal(run(["--pr", "7", "--append", "z"]), 0);
   const plain = calls.find(([, o]) => o?.method === "PATCH");
   assert.equal(plain[0], "pulls/7");
   assert.equal("allowShrink" in plain[1], false, "no flag: api()'s guard stays on");
+  assert.equal(plain[1].expectedBody, cur);
   assert.equal(run(["--pr", "7", "--append", "z", "--allow-shrink"]), 0);
   const lifted = calls.find(([, o]) => o?.method === "PATCH");
   assert.equal(lifted[1].allowShrink, true);
+  assert.equal(lifted[1].expectedBody, cur, "explicit shrink still checks for a stale original");
+});
+
+test("gh-body rejects missing bodies and only confirms an ambiguous PATCH after matching readback", () => {
+  const argv = ["--issue", "7", "--prepend", "remaining: m1"];
+  const logs = [];
+  const noWrite = () => assert.fail("malformed response must not write");
+  assert.equal(body(argv, { get: () => ({ json: {} }), patch: noWrite, log: (l) => logs.push(l) }), 3);
+  assert.match(logs.at(-1), /malformed body.*nothing written/);
+
+  for (const matching of [true, false]) {
+    const store = bodyStore("Original", [], logs);
+    const patch = (...args) => {
+      if (matching) store.patch(...args);
+      return { error: "connection lost" };
+    };
+    assert.equal(body(argv, { ...store, patch }), matching ? 0 : 3);
+    assert.ok(logs.some((line) => matching ? /readback confirms/.test(line) : /update unverified/.test(line)));
+  }
 });
 
 // #9173 F14: an open item appended after the now: item was ticked fails ready-gate's plan row later; warn at once.

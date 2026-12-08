@@ -29,7 +29,7 @@
 import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { api } from "./github-api.mjs";
+import { api, githubBody } from "./github-api.mjs";
 import { bodyRefusal, parseArgs } from "./lib/write-guard.mjs";
 
 const USAGE = `EXAMPLES (ops repeat and apply in argv order; one PATCH, all or nothing):
@@ -282,10 +282,9 @@ export function applyOps(body, ops, ctx = {}) {
   return { body, changes };
 }
 
-/* `request` is api() (injectable for tests). --allow-shrink also lifts api()'s own PATCH shrink guard (#9224):
- * passing our check alone would still be refused there. */
+/* --allow-shrink lifts the length check, while the prepared body must still match the fresh read in api(). */
 export function main(argv, { request = api, get = (kind, n) => request(`${kind}/${n}`),
-  patch = (kind, n, body, allowShrink = false) => request(`${kind}/${n}`, { method: "PATCH", body: { body }, ...(allowShrink ? { allowShrink: true } : {}) }), log = console.log,
+  patch = (kind, n, body, allowShrink, expectedBody) => request(`${kind}/${n}`, { method: "PATCH", body: { body }, expectedBody, ...(allowShrink ? { allowShrink: true } : {}) }), log = console.log,
   now = () => Date.now(), head = gitHead } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const mods = Object.keys(MODS);
@@ -301,7 +300,8 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   const kind = "--pr" in v ? "pulls" : "issues";
   const r = get(kind, n);
   if (r.error) { log(`gh-body: reading #${n} failed: ${r.error}`); return 3; }
-  const cur = String(r.json?.body ?? "");
+  const cur = githubBody(r.json);
+  if (cur === undefined) { log(`gh-body: missing or malformed body on #${n}; nothing written`); return 3; }
   const res = applyOps(cur, ops, { now: now(), sha: ops.some((o) => o.op === "head") ? head() : "" });
   if (res.error) { log(`gh-body refused (#${n}, nothing written): ${ops.length > 1 ? `${res.at}: ` : ""}${res.error}`); (res.candidates || []).forEach((c) => log(c)); return 1; }
   const { body, changes } = res;
@@ -313,8 +313,15 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   const warn = kind === "pulls" ? appendWarning(body, ops) : null;
   if (warn) log(`gh-body ${warn}`);
   if (a.flags.has("--dry-run")) { log(`gh-body --dry-run: #${n} not written`); return 0; }
-  const w = patch(kind, n, body, a.flags.has("--allow-shrink"));
-  if (w.error) { log(`gh-body: PATCH #${n} failed: ${w.error}`); return 3; }
+  if (body === cur) { log(`gh-body: #${n} already matches the requested edit`); return 0; }
+  const w = patch(kind, n, body, a.flags.has("--allow-shrink"), cur);
+  if (w.bodyConflict || w.shrinkRefused) { log(`gh-body: PATCH #${n} refused: ${w.error}`); return 3; }
+  const saved = get(kind, n);
+  if (saved.error || githubBody(saved.json) !== body) {
+    log(`gh-body: #${n} update unverified; ${w.error || saved.error || "saved body differs from the prepared edit"}. Reconcile the live body before retrying.`);
+    return 3;
+  }
+  if (w.error) log(`gh-body: PATCH #${n} returned an error; readback confirms the requested body`);
   log(`gh-body: #${n} body updated (${changes.length} line${changes.length > 1 ? "s" : ""})`);
   return 0;
 }
