@@ -3954,6 +3954,16 @@
       "roster": "tag"
     },
     {
+      "path": "js/fx/visor-optics-light.js",
+      "global": "VisorLight",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
+      "path": "js/fx/visor-optics-port.js",
+      "global": "VisorPort",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/fx/visor-optics.js",
       "global": "VisorOptics",
       "roster": "LAZY_RACE_SESSION"

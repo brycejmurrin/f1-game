@@ -1223,6 +1223,8 @@ const LAZY_RACE = [
 // Optional selected-circuit pit slice for every garage view. Never gates a race.
 const LAZY_GARAGE_EXTERIOR = ["js/garage/exterior-geometry.js", "js/garage/exterior.js"];
 const LAZY_RACE_SESSION = [
+  "js/fx/visor-optics-light.js", // VisorLight: the visor's light model (lightMap, lightField, occluder rays; #9278 m2). Eval-time input of visor-optics
+  "js/fx/visor-optics-port.js",  // VisorPort: the eye-port geometry (portBox/portPath/portImage; #9278 m2). Eval-time input of visor-optics
   "js/fx/visor-optics.js",     // Helmet optics bind to the live context before race entry; no title parse/compile cost.
   "js/input/touch-button-actions.js",
   "js/data/garage-departure-motion.js",
@@ -1264,6 +1266,8 @@ const LAZY_RACE_SESSION = [
   "js/ui/hud-inputs.js",     // HudInputs: opt-in INPUTS trace + pause REVIEW INPUTS (mounts itself); GameHud typeof-guards it (#5682)
 ];
 const LAZY_RACE_SESSION_EDGES = [
+  ["js/fx/visor-optics-light.js", "js/fx/visor-optics.js"],   // VisorOptics destructures VisorLight at eval (#9278 m2)
+  ["js/fx/visor-optics-port.js", "js/fx/visor-optics.js"],    // ... and VisorPort
   ["js/ui/podium-beat.js", "js/race/podium-beat.js"], // RacePodium.create mounts PodiumBeat
   ["js/race/pit-geom.js", "js/race/pit-lane.js"],
   ["js/race/pit-geom.js", "js/race/pit-strategy.js"], // PitStrategy destructures PitGeom.STRAIGHT_V at eval
