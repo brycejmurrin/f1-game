@@ -2544,6 +2544,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/music-db.js",
+      "global": "MusicDb",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/music-lib.js",
       "global": "MusicLib",
       "roster": "LAZY_AUDIO"

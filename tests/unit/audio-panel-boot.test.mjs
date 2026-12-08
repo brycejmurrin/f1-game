@@ -236,6 +236,7 @@ for (const readyState of ["loading", "interactive", "complete"]) {
     context.window = context;
     seedLog(context); seedStore(context);
     context.Log.info = (...args) => inits.push(args.join(" "));
+    vm.runInContext(read("js/audio/music-db.js"), context, { filename: absSrc("js/audio/music-db.js") });
     vm.runInContext(read("js/audio/music-lib.js"), context, { filename: absSrc("js/audio/music-lib.js") });
     vm.runInContext(read("js/audio/spotify.js"), context, { filename: absSrc("js/audio/spotify.js") });
     const add = elements.get("as-add"), file = elements.get("as-file");

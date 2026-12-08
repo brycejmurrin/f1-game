@@ -42,7 +42,7 @@ test('music library health is scoped to an existing upload and focused Retry doe
     indexedDB: { open() { const request = {}; queueMicrotask(() => { request.result = { close() {}, transaction: () => ({ objectStore: () => ({ getAll() { const r = {}; queueMicrotask(() => { r.result = [{ id: 1, name: 'bad', blob: {}, size: 10 }, { id: 2, name: 'other', blob: {}, size: 10 }]; r.onsuccess(); }); return r; } }) }) }; request.onsuccess(); }); return request; } } });
   ctx.window = ctx;
   seedGameAudioSignalBridge(ctx);
-  vm.runInContext(read('js/audio/music-lib.js'), ctx, { filename: absSrc("js/audio/music-lib.js") }); const L = ctx.MusicLib; await L.init();
+  vm.runInContext(read('js/audio/music-db.js'), ctx, { filename: absSrc('js/audio/music-db.js') }); vm.runInContext(read('js/audio/music-lib.js'), ctx, { filename: absSrc("js/audio/music-lib.js") }); const L = ctx.MusicLib; await L.init();
   assert.equal(L.playbackStatus('user:unknown', { state: 'failed' }), false);
   L.playbackStatus('user:1', { state: 'failed', reason: 'unsupported format' }); L.playbackStatus('user:2', { state: 'failed', reason: 'unavailable' });
   assert.equal(L.health('user:1').reason, 'unsupported format'); L.retry('user:1'); assert.deepEqual(played, ['user:1']); assert.equal(L.health('user:1'), null); assert.equal(L.health('user:2').state, 'failed');
@@ -90,7 +90,7 @@ function musicLibHarness(storage) {
     navigator: storage === undefined ? {} : { storage }, indexedDB: { open() { const r = {}; queueMicrotask(() => { r.result = db; r.onsuccess(); }); return r; } } });
   ctx.window = ctx;
   seedGameAudioSignalBridge(ctx);
-  vm.runInContext(read('js/audio/music-lib.js'), ctx, { filename: absSrc("js/audio/music-lib.js") });
+  vm.runInContext(read('js/audio/music-db.js'), ctx, { filename: absSrc('js/audio/music-db.js') }); vm.runInContext(read('js/audio/music-lib.js'), ctx, { filename: absSrc("js/audio/music-lib.js") });
   return ctx.MusicLib;
 }
 test('MY TRACKS asks for persistent storage once, after the first saved track, and survives its absence', async () => {
@@ -173,7 +173,7 @@ function bootMusicLib(idb) {
     setTimeout, clearTimeout, queueMicrotask, navigator: {}, indexedDB: idb.indexedDB });
   ctx.window = ctx;
   seedGameAudioSignalBridge(ctx);
-  vm.runInContext(read('js/audio/music-lib.js'), ctx, { filename: absSrc('js/audio/music-lib.js') });
+  vm.runInContext(read('js/audio/music-db.js'), ctx, { filename: absSrc('js/audio/music-db.js') }); vm.runInContext(read('js/audio/music-lib.js'), ctx, { filename: absSrc('js/audio/music-lib.js') });
   return { L: ctx.MusicLib, added, removed };
 }
 test('MY TRACKS IndexedDB contract: same DB name and version, put/list/delete/clear round-trip across a reboot (#9274 m3)', async () => {
