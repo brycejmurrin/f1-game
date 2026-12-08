@@ -4094,6 +4094,11 @@
       "roster": "LAZY_NET"
     },
     {
+      "path": "js/input/phone-pad-layout.js",
+      "global": "PhonePadLayout",
+      "roster": "LAZY_NET"
+    },
+    {
       "path": "js/input/phone-pad-page.js",
       "global": "PhonePadPage",
       "roster": "LAZY_NET"

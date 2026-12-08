@@ -296,7 +296,7 @@ test("cross-device links use public HTTPS in wrappers and preserve web deploymen
     // The adapter must preserve relay configuration and null QR teardown.
     const native = vm.runInContext("Native", ctx);
     const padCtx = vm.createContext({ location: sandbox.location, URL });
-    for (const f of ["js/input/phone-pad-codec.js", "js/input/phone-pad-page.js"])
+    for (const f of ["js/input/phone-pad-codec.js", "js/input/phone-pad-layout.js", "js/input/phone-pad-page.js"])
       vm.runInContext(readFileSync(join(ROOT, f), "utf8"), padCtx, { filename: absSrc(f) });
     const pad = vm.runInContext(readFileSync(join(ROOT, "js/input/phone-pad.js"), "utf8") + ";PhonePad", padCtx, { filename: absSrc("js/input/phone-pad.js") });
     const nodes = new Map(), qrs = [];

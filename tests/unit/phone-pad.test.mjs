@@ -36,6 +36,7 @@ globalThis.PedalTravel = load("js/input/pedal-travel.js", "PedalTravel");
 globalThis.TouchButtonActions = load("js/input/touch-button-actions.js", "TouchButtonActions");
 globalThis.PhonePadCodec = load("js/input/phone-pad-codec.js", "PhonePadCodec");
 globalThis.InputHaptics = load("js/input/haptics.js", "InputHaptics");
+globalThis.PhonePadLayout = load("js/input/phone-pad-layout.js", "PhonePadLayout");
 globalThis.PhonePadPage = load("js/input/phone-pad-page.js", "PhonePadPage");
 const PhonePad = globalThis.PhonePad = load("js/input/phone-pad.js", "PhonePad");
 
@@ -166,7 +167,7 @@ test("pad hello keeps opts.vibrate, and the navigator predicate is InputHaptics.
       performance: { now: () => 0 }, navigator: nav, NetTransport,
       Log: { warn() {}, info() {}, debug() {}, error() {} },
     });
-    for (const f of ["js/input/phone-pad-codec.js", "js/input/haptics.js", "js/input/phone-pad-page.js", "js/input/phone-pad.js"])
+    for (const f of ["js/input/phone-pad-codec.js", "js/input/haptics.js", "js/input/phone-pad-layout.js", "js/input/phone-pad-page.js", "js/input/phone-pad.js"])
       vm.runInContext(read(f), ctx, { filename: absSrc(f) });
     const out = [];
     vm.runInContext("PhonePad", ctx).padSession(
@@ -1784,7 +1785,7 @@ test("controller.html carries exactly the manifest's CONTROLLER subset and both 
     if (spec.startsWith("three")) continue;
     assert.equal(padMap[spec], target, `controller.html's importmap must carry "${spec}" exactly as index.html does`);
   }
-  for (const f of ["js/input/phone-pad.js", "js/input/phone-pad-codec.js", "js/input/phone-pad-page.js"])
+  for (const f of ["js/input/phone-pad.js", "js/input/phone-pad-codec.js", "js/input/phone-pad-layout.js", "js/input/phone-pad-page.js"])
     assert.doesNotMatch(read(f), /getElementById|querySelector\(/, f + " never looks an id up — controller.html hands elements in");
   for (const id of ["h-gear", "h-speed", "h-lap", "h-pos", "h-ers", "h-flag", "h-ot", "h-aero", "h-last", "leds", "screen", "rim",
                     "b-shiftUp", "b-shiftDown", "b-ot-big", "b-boost-big", "b-overtake", "b-boost", "b-aero", "b-camera", "b-radio", "b-look", "b-recover", "b-pause", "b-center", "gas", "brake",
@@ -2171,7 +2172,7 @@ function wakePad(over = {}, extra = {}) {
   if (extra.sensor) { sb.DeviceOrientationEvent = {}; sb.TiltRoll = TiltRoll; }
   const ctx = vm.createContext(sb);
   // controller.html's order: NetBytes first (PhonePadCodec.makePeerId binds it at call time).
-  for (const f of ["js/net/bytes.js", "js/input/pedal-travel.js", "js/input/touch-button-actions.js", "js/input/phone-pad-codec.js", "js/input/haptics.js", "js/input/phone-pad-page.js", "js/input/phone-pad.js"])
+  for (const f of ["js/net/bytes.js", "js/input/pedal-travel.js", "js/input/touch-button-actions.js", "js/input/phone-pad-codec.js", "js/input/haptics.js", "js/input/phone-pad-layout.js", "js/input/phone-pad-page.js", "js/input/phone-pad.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const P = vm.runInContext("PhonePad", ctx);
   const dom = { connect: fakeEl(), body: fakeEl(), status: fakeEl(), ...(extra.codeIn ? { codeIn: fakeEl() } : {}) };

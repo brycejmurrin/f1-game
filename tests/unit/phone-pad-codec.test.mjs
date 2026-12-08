@@ -20,9 +20,9 @@ import { read } from "../helpers/root.mjs";
 
 function loadPhone() {
   const ctx = vm.createContext({ Math, Object, Array, Number, JSON, isFinite, URL, Uint8Array });
-  for (const f of ["js/input/phone-pad-codec.js", "js/input/phone-pad-page.js"])
+  for (const f of ["js/input/phone-pad-codec.js", "js/input/phone-pad-layout.js", "js/input/phone-pad-page.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
-  return { Codec: vm.runInContext("PhonePadCodec", ctx), Page: vm.runInContext("PhonePadPage", ctx) };
+  return { Codec: vm.runInContext("PhonePadCodec", ctx), Page: vm.runInContext("PhonePadPage", ctx), Layout: vm.runInContext("PhonePadLayout", ctx) };
 }
 
 // The real js/input/input.js in a VM with a hand-stepped clock (digital-steer.test.mjs's harness).
@@ -206,7 +206,7 @@ test("clampN and num differ only when the fallback is not 0", () => {
 // ---------------------------------------------------------------------------
 // #9203 row 13 (Gardener plan #9195): characterization of the phone WHEEL LAYOUT
 // helpers (LAYOUT_PRESETS, normaliseLayout, layoutPreset, applyLayout, minScale),
-// pinned before their carve into a phone-pad-layout IIFE and unchanged after
+// pinned before their carve into js/input/phone-pad-layout.js and unchanged after
 // it: PhonePadPage keeps re-exporting every name. Snapshot:
 // tests/data/phone-pad-layout-presets.json.
 // ---------------------------------------------------------------------------
@@ -291,4 +291,11 @@ test("#9203 row 13 layout: minScale: the 44 px touch floor table", () => {
   const P = loadPage();
   const rows = [[100, 200, 100, 44], [44, 44, 100, 100], [22, 80, 100, 200], [88, 88, 200, 100], [500, 500, 100, 40], [0, 50, 100, 40], [60, 30, undefined, 147]];
   for (const [w, h, s, want] of rows) assert.equal(P.minScale(w, h, s), want, `minScale(${w}, ${h}, ${s})`);
+});
+
+test("#9203 row 13 layout: PhonePadPage re-exports PhonePadLayout's own objects", () => {
+  const { Page, Layout } = loadPhone();
+  for (const k of ["LAYOUT_KEYS", "LAYOUT_PRESETS", "ARRANGE_MIN_PX", "minScale", "normaliseLayout", "readWheelBackup", "layoutPreset", "applyLayout", "clampN"])
+    assert.equal(Page[k], Layout[k], k);
+  assert.ok(Object.isFrozen(Layout));
 });
