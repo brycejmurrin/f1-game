@@ -85,7 +85,7 @@ const PhotoStudio = (function () {
           new MutationObserver(() => {
             if (!freeRoot.hidden) return;
             if (lookSession.end()) {
-              for (const button of lookControls.children) button.setAttribute("aria-pressed", "false");
+              for (const button of lookControls.children) Dom.paintPressed(button, false);
             }
           }).observe(freeRoot, { attributes: true, attributeFilter: ["hidden"] });
         }

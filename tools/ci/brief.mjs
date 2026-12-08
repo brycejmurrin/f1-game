@@ -7,7 +7,7 @@
 //   node tools/ci/brief.mjs lint <brief.txt>
 //   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
 //   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> | --sync <pr> [--sessions <list_sessions.json>] [--allow-merged]
-//   node tools/ci/brief.mjs sync <pr> --head <sha> --verdict <needs-sync verdict> [--branch <b>]   (the `SYNC #<n>` message for the standing sync worker, #8584 B1)
+//   node tools/ci/brief.mjs sync <pr> [--head <sha> --verdict <v> --branch <b>]   (the `SYNC #<n>` message for the standing sync worker, #8584 B1; re-reads needs-sync on the live head, #9552)
 //   node tools/ci/brief.mjs role <role> [--account <key>]   (the environment id to pass to create_session; tests/data/fleet-roles.json, per Claude account)
 //   node tools/ci/brief.mjs reap [--triggers <list_triggers.json>] [--blocks <comments.json|txt>] [--sessions <list_sessions.json>]
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>]   (the session to message: the newest block's)
@@ -115,15 +115,15 @@ import { gitRun } from "../lib/git-run.mjs";
 import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, blockTexts } from "./lib/roles.mjs";
-import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
+import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
-import { SYNC_VERDICTS } from "./needs-sync.mjs";
+import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { ownerKey } from "./lib/write-guard.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY } from "./github-api.mjs";
 import { specFromIssue, launchTitle } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> --head <sha> --verdict <needs-sync verdict> [--branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file> | --assert-current] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file> | --assert-current] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -541,6 +541,16 @@ export function syncMessage({ number, head, verdict, branch } = {}) {
   ].join("\n") };
 }
 
+/** #9552 m1: the PR's live head, branch and needs-sync verdict at render time, read as sync-pr reads it (merge check
+ *  on), so a stale verdict never reaches the sync worker. @returns {{ head, branch, verdict } | { error: string }} */
+export function liveSync(number, { api = ghApi, check = needsSync } = {}) {
+  const pr = api(`pulls/${number}`);
+  const branch = pr?.json?.head?.ref;
+  if (pr?.error || !branch) return { error: `cannot read PR #${number}: ${pr?.error || "no head branch"}` };
+  const v = check(branch, { fetch: true, mergeCheck: localMergeGenCheck });
+  return v.ok ? { head: v.head || pr.json.head.sha, branch, verdict: v.verdict } : { error: `needs-sync could not decide: ${v.error}` };
+}
+
 /** Split rendered output into the text to send and its `LAUNCH:` block. Pure. */
 export function splitLaunch(text) {
   const t = String(text || ""), i = t.search(/^LAUNCH:/m);
@@ -613,7 +623,7 @@ export function duplicates({ kind, number, pulls = [], sessions = [], self = "" 
   const titleRe = new RegExp(`(^|\\W)${esc}${kind === "TASK" ? "(?![\\w-])" : "(\\D|$)"}`, "i");
   for (const s of sessions) {
     if (!isLive(s) || (self && s.id === self)) continue;
-    if ((s.tags || []).includes(tag) || titleRe.test(String(s.title || ""))) out.push(`live session ${s.id} (${s.status_bucket || s.status || "?"}) is already on ${addr}${(s.tags || []).includes(tag) ? ` (tag ${tag})` : " (title)"}: message it instead of launching${kind === "SYNC" ? ` (\`brief.mjs sync ${n} --head <sha> --verdict <v>\` prints the \`SYNC #${n}\` message)` : ""}`);
+    if ((s.tags || []).includes(tag) || titleRe.test(String(s.title || ""))) out.push(`live session ${s.id} (${s.status_bucket || s.status || "?"}) is already on ${addr}${(s.tags || []).includes(tag) ? ` (tag ${tag})` : " (title)"}: message it instead of launching${kind === "SYNC" ? ` (\`brief.mjs sync ${n}\` prints the \`SYNC #${n}\` message)` : ""}`);
   }
   return out;
 }
@@ -741,7 +751,7 @@ export function withHold(spec, hold) {
   return { ...spec, tip: { state: "paused", sha: spec.tip?.sha, note: `HOLD ALL (${where}): push nothing until a hold-lifted: marker${spec.tip?.note ? `; then: ${spec.tip.note}` : ""}` } };
 }
 
-export function main(argv, { readDoneTip = null, log = console.log, read = (f) => fs.readFileSync(f, "utf8"), write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), readTip = () => readTipRun({ api }), now = Date.now, env = process.env } = {}) {
+export function main(argv, { readDoneTip = null, log = console.log, read = (f) => fs.readFileSync(f, "utf8"), write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), readTip = () => readTipRun({ api }), now = Date.now, env = process.env, readSync = (n) => liveSync(n, { api }) } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
   if (cmd === "lint" && rest[0] === "--routine") {
@@ -777,7 +787,13 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     return dupCheck({ kind: issue ? "ISSUE" : pr ? "CONTINUE PR" : "DEPLOY-RED", number, sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged") });
   }
   if (cmd === "sync") {
-    const m = syncMessage({ number: rest[0], head: flag(rest, "--head"), verdict: flag(rest, "--verdict"), branch: flag(rest, "--branch") });
+    if (!/^\d{1,7}$/.test(rest[0] || "")) { log(`sync: the PR number\n${USAGE}`); return 2; }
+    const live = readSync(rest[0]); // #9552 m1: the verdict sync-pr will read, never the one the caller remembers
+    if (live.error) { log(`= brief sync-refused #${rest[0]} — ${live.error}`); return 3; }
+    if (!SYNC_VERDICTS.includes(live.verdict)) { log(`= brief sync-refused #${rest[0]} — needs-sync reads \`${live.verdict}\` on ${String(live.head).slice(0, 7)}: sync-pr would refuse it; send nothing`); return 1; }
+    const said = flag(rest, "--verdict");
+    if (said && said !== live.verdict) log(`note: --verdict ${said} is stale; needs-sync now reads ${live.verdict}`);
+    const m = syncMessage({ number: rest[0], ...live });
     if (m.error) { log(`sync: ${m.error}\n${USAGE}`); return 2; }
     log(m.text);
     log(`= brief sync #${rest[0]} — send_message the text above to the live standing sync worker (\`dup --sync ${rest[0]}\` names it; none live: render a SYNC launch)`);

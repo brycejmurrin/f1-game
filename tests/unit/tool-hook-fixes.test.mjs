@@ -1,6 +1,7 @@
 /* tool-hook-fixes.test.mjs — orchestration review 2026-10-29 fix 4: sync-pr/deploy merge staging, leftover sync branch,
    test-bg --grep, the stop-guard and protect-files hook papercuts, the generated sw.js required-lazy list. */
 import "../helpers/git-fixture-env.mjs";
+import { gitIn } from "../helpers/git-fixture-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -155,6 +156,37 @@ test("session-start.sh dry mode: names the bounded install and an open hatch, an
     const src = fs.readFileSync(path.join(ROOT, ".claude/hooks/session-start.sh"), "utf8");
     assert.match(src, /timeout -k 5 120 npm ci/, "the install is bounded inside the 300 s hook");
   } finally { r.rm(); }
+});
+
+test("session-start.sh tracks origin/<branch> when the clone left no upstream, and is a quiet no-op when the remote lacks it (#9190 F11)", () => {
+  const r = hookRepo("session-upstream-");
+  const remote = fs.mkdtempSync(path.join(ROOT, "artifacts", "session-remote-"));
+  const git = gitIn(r.dir);
+  try {
+    gitIn(remote)("init", "-q", "--bare");
+    // a fresh node_modules stamp so the non-dry run skips npm ci
+    r.put("package.json", "{}\n"); r.put("package-lock.json", "{}\n"); r.put("node_modules/.package-lock.json", "{}\n");
+    const later = new Date(Date.now() + 60000);
+    fs.utimesSync(path.join(r.dir, "node_modules/.package-lock.json"), later, later);
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x");
+    git("checkout", "-q", "-b", "feat");
+    git("remote", "add", "origin", remote);
+    const run = () => spawnSync("bash", [path.join(ROOT, ".claude/hooks/session-start.sh")], { encoding: "utf8", timeout: 60000,
+      env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: r.dir, HOME: r.dir, APEX_SKIP_BROWSER_INSTALL: "1", APEX_SKIP_SESSION_INSTALL: "" } });
+    const upstream = (o) => o.stdout.trim().split("; ").find((f) => f.startsWith("upstream:"));
+    let out = run();
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(upstream(out), undefined, "no remote branch: nothing said, nothing set");
+    assert.throws(() => git("rev-parse", "-q", "--verify", "@{u}"));
+    // push without -u, so the branch exists remotely but is not tracked (the shallow-clone state)
+    git("push", "-q", "origin", "feat");
+    out = run();
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(upstream(out), "upstream: origin/feat");
+    assert.equal(git("rev-parse", "--abbrev-ref", "@{u}"), "origin/feat");
+    out = run();
+    assert.equal(upstream(out), undefined, "an existing upstream is left alone");
+  } finally { r.rm(); fs.rmSync(remote, { recursive: true, force: true }); }
 });
 
 test("session-start.sh prints apex-lsp up only when tsc answers and the server entry exists, else down with why (#7070 P1b)", () => {

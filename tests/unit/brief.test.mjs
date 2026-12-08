@@ -7,7 +7,7 @@ import path from "node:path";
 import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, attendedPaths, syncMessage, roleEnv, modelOf, SYNC_TAG, STANDING_LINE } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, attendedPaths, syncMessage, liveSync, roleEnv, modelOf, SYNC_TAG, STANDING_LINE } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
@@ -801,7 +801,7 @@ test("F5: admit 0 refuses an ISSUE or a non-red CONTINUE (exit 2, the reason), a
 const SYNC_SPEC = { kind: "SYNC", number: 9336, head: "abcdef1234", role: "sync", task: "sync the land PRs the orchestrator sends",
   scope: "one PR at a time", owned: ["the PR's branch"], stopAt: "start+150k", tip: { state: "green", sha: "e2d5c439" } };
 const missing = (text, subs) => subs.filter((x) => !String(text).includes(x));
-const runSync = (argv) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), listOpen: () => ({ json: [] }), readHold: () => null }); return [rc, out.join("\n")]; };
+const runSync = (argv, live = { error: "no live read in this test" }) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), listOpen: () => ({ json: [] }), readHold: () => null, readSync: () => live }); return [rc, out.join("\n")]; };
 
 test("fleet roles: every account has a `sync` role in the worker environment on sonnet, escalating to Opus only for a hand-written conflict", () => {
   const j = JSON.parse(read("tests/data/fleet-roles.json"));
@@ -852,7 +852,7 @@ test("dup SYNC: any live sync worker is found by its tag, whatever PR it started
   const d = duplicates({ kind: "SYNC", number: 9336, sessions });
   assert.equal(d.length, 1);
   assert.equal(d[0].slice(0, 15), "live session s1");
-  assert.equal(d[0].split(" message it instead of launching ")[1], "(`brief.mjs sync 9336 --head <sha> --verdict <v>` prints the `SYNC #9336` message)");
+  assert.equal(d[0].split(" message it instead of launching ")[1], "(`brief.mjs sync 9336` prints the `SYNC #9336` message)");
   assert.equal(runSync(["dup", "--sync", "9336"])[0], 0);
   assert.equal(runSync(["dup", "--sync", "x"])[0], 2);
 });
@@ -867,12 +867,7 @@ test("sync message: only a needs-sync sync verdict; the first line is `SYNC #<n>
   const errs = [...["tip-red", "no", undefined].map((v) => [syncMessage({ number: 1, head: "abcdef1", verdict: v }).error, "--verdict"]),
     [syncMessage({ number: 1, verdict: "conflict" }).error, "--head"], [syncMessage({ number: "x", head: "abcdef1", verdict: "conflict" }).error, "PR number"]];
   assert.deepEqual(errs.filter(([e, want]) => missing(e, [want]).length), []);
-  let [rc, out] = runSync(["sync", "9336", "--head", "abcdef1", "--verdict", "stale-red"]);
-  assert.equal(rc, 0, out);
-  assert.equal(out.split("\n")[0], "SYNC #9336 — head abcdef1 · needs-sync stale-red");
-  [rc] = runSync(["sync", "9336", "--head", "abcdef1", "--verdict", "tip-red"]);
-  assert.equal(rc, 2);
-  [rc, out] = runSync(["role", "sync"]);
+  let [rc, out] = runSync(["role", "sync"]);
   assert.equal(rc, 0, out);
   assert.equal(out.split("\n")[0], loadRoles().worker.id);
   assert.deepEqual(missing(out, ["model sonnet"]), []);
@@ -883,6 +878,39 @@ test("docs: the orchestrator brief names the sync role and its message; steward'
   assert.deepEqual(missing(ob, ["**Sync**", "`SYNC #<n>`", "brief.mjs sync"]), []);
   assert.deepEqual(missing(read(".claude/skills/steward/references/sync-worker.md"), ["## Per PR", "## Between messages", "## Hand back"]), []);
   assert.deepEqual(missing(read(".claude/skills/steward/SKILL.md"), ["references/sync-worker.md"]), []);
+});
+
+test("#9552 m1: `brief.mjs sync <n>` re-reads needs-sync on the live head and refuses what sync-pr would refuse", () => {
+  const live = (verdict) => ({ head: "abcdef1234", branch: "claude/x", verdict });
+  let [rc, out] = runSync(["sync", "9336"], live("conflict"));
+  assert.equal(rc, 0, out);
+  assert.equal(out.split("\n")[0], "SYNC #9336 — head abcdef1 · needs-sync conflict · branch claude/x");
+  [rc, out] = runSync(["sync", "9336", "--head", "1111111", "--verdict", "stale-red"], live("conflict"));
+  assert.equal(rc, 0, out);
+  assert.deepEqual(missing(out, ["note: --verdict stale-red is stale; needs-sync now reads conflict", "SYNC #9336 — head abcdef1 · needs-sync conflict"]), [], "the live read wins over the caller's flags");
+  for (const v of ["no", "tip-red"]) {
+    [rc, out] = runSync(["sync", "9336", "--verdict", "conflict"], live(v));
+    assert.equal(rc, 1, out);
+    assert.equal(out, `= brief sync-refused #9336 — needs-sync reads \`${v}\` on abcdef1: sync-pr would refuse it; send nothing`);
+  }
+  [rc, out] = runSync(["sync", "9336"]);
+  assert.equal(rc, 3, out);
+  assert.deepEqual(missing(out, ["sync-refused #9336", "no live read"]), []);
+  assert.equal(runSync(["sync", "x"])[0], 2);
+  for (const v of [...SYNC_VERDICTS, "no", "tip-red"]) {
+    const o = runSync(["sync", "9336"], live(v))[1] + (syncMessage({ number: 1, ...live(v) }).text || "");
+    assert.deepEqual(["--onto-red-tip", "--force-clean-behind"].filter((f) => o.includes(f)), [], `${v}: never prints a force flag`);
+  }
+});
+
+test("#9552 m1: liveSync reads the PR's head branch and asks needs-sync with fetch and the merge check, as sync-pr does", () => {
+  let asked;
+  const api = (p) => (p === "pulls/9336" ? { json: { head: { ref: "claude/x", sha: "f".repeat(40) } } } : { error: "404" });
+  const r = liveSync(9336, { api, check: (b, o) => { asked = [b, o.fetch, typeof o.mergeCheck]; return { ok: true, verdict: "tip-red", head: "a".repeat(40) }; } });
+  assert.deepEqual(asked, ["claude/x", true, "function"]);
+  assert.deepEqual(r, { head: "a".repeat(40), branch: "claude/x", verdict: "tip-red" });
+  assert.equal(liveSync(1, { api, check: () => assert.fail("no check without a PR") }).error, "cannot read PR #1: 404");
+  assert.equal(liveSync(9336, { api, check: () => ({ ok: false, error: "fetch failed" }) }).error, "needs-sync could not decide: fetch failed");
 });
 
 // ── spec / launch from an issue ──

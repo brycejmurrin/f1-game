@@ -16,8 +16,8 @@ main-thread assistant entry's context + N; with no such entry yet, soft = N (the
 A session with no brief (one Bryce opened) has no cap and gets nothing; a worker brief states its own STOP AT
 (.claude/agents/README.md §Parent and child).
 
-  UserPromptSubmit, PostToolUse — advisory: one line, `context N k / cap C k`, once per level (soft, hard) per
-                                   session (state in artifacts/ctx-cap/). Any error → no output. The first soft
+  UserPromptSubmit, PostToolUse — advisory: one line, `context N k / cap C k`, once per level (soft, hard, then
+                                   every +REPEAT_K past hard, #8021 m13a) per session (state in artifacts/ctx-cap/). Any error → no output. The first soft
                                    crossing also starts session-report.mjs --cap (a `CAP …` line on the PR).
   PreToolUse (Agent)             — over the HARD cap, deny a new spawn (permissionDecision "deny",
                                    https://code.claude.com/docs/en/hooks §PreToolUse decision control); the
@@ -35,6 +35,7 @@ import re
 import sys
 
 HARD_DELTA_K = 50
+REPEAT_K = 50          # past the hard cap the advisory repeats every +50k (#8021 m13a, #8075 row 10: one line was ignored)
 TAIL = 4 << 20
 SPAWNS = ("Agent",)
 
@@ -194,13 +195,14 @@ def decide(data, root, env):
                 "hand off (skill handoff; .claude/agents/README.md §Parent and child)." % (line, hard, src))}})
     if k < soft:
         return ""
-    level = "hard" if k >= hard else "soft"
+    step = (k - hard) // REPEAT_K if k >= hard else -1
+    level = "soft" if step < 0 else ("hard" if step == 0 else "hard+%dk" % (step * REPEAT_K))
     if not once(root, data.get("session_id"), level):
         return ""
     if level == "soft":
         report_cap(root, env, "soft %dk/%dk (%s)" % (k, soft, src), path)
     msg =("context-cap: %s (%s; hard %dk). %s (skill handoff)." % (line, src, hard,
-           "Over the hard cap: push and hand off now; new Agent spawns are refused" if level == "hard"
+           "Over the hard cap: push and hand off now; new Agent spawns are refused" if level != "soft"
            else "Over the soft cap: finish the current unit, push, hand off"))
     if event == "UserPromptSubmit":
         return msg
