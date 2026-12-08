@@ -1,12 +1,12 @@
 {
   "files": {
     "js/game.js": {
-      "codeLines": -1,
-      "gMembers": -2,
-      "lines": -2
+      "codeLines": -2,
+      "gMembers": -3,
+      "lines": -3
     }
   },
   "tree": {
-    "eagerCodeBytes": 77
+    "eagerCodeBytes": 87
   }
 }
