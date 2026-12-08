@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, COUNT_FIRST,
+import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient } from "../../tools/ci/brief.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
@@ -526,6 +526,26 @@ test("reaper: a recurring trigger on a live predecessor is reaped; with no block
     "lineage unknown (the newest block has no lineage: line)", "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)"]);
 });
 
+// #9173 orchestrator notes: a bare `reap` (the FULL routine's text) defaults its own inputs: #1780 through the api, the
+// triggers from the blocks' `triggers:` lines, the sessions from scratch/orch/sessions.json.
+test("reaper: a bare reap reads the board, derives triggers from older blocks and defaults the sessions file", () => {
+  const { blocks } = parseOrchestratorBlocks([block("session_old", "2026-11-26T20:00:00Z", "trig_o1, trig_keep"), block("session_new", "2026-11-27T01:00:00Z", "trig_keep, trig_n1"), block("session_ancient", "2026-11-20T01:00:00Z", "trig_x")]);
+  assert.deepEqual(blockTriggers(blocks).map((t) => [t.id, t.persistent_session_id]), [["trig_o1", "session_old"]], "the newest block's ids and blocks over 24 h old are left out");
+  assert.deepEqual(blockTriggers([]), []);
+  const calls = [], out = [];
+  const api = (p) => { calls.push(p); return p === `issues/${ORCH_ISSUE}` ? { json: { comments: 2 } } : { json: [{ body: block("session_old", "2026-11-26T20:00:00Z", "trig_o1") }, { body: block("session_new", "2026-11-27T01:00:00Z", "trig_n1") }] }; };
+  const files = { [REAP_SESSIONS]: JSON.stringify({ data: [{ id: "session_old", status_bucket: "completed" }] }) };
+  assert.equal(main(["reap"], { log: (l) => out.push(l), read: (f) => files[f], api }), 0);
+  assert.deepEqual(calls, [`issues/${ORCH_ISSUE}`, `issues/${ORCH_ISSUE}/comments?per_page=100&page=1`]);
+  assert.ok(out.some((l) => /^note: no --triggers file: 1 trigger id/.test(l)), out.join("\n"));
+  assert.ok(out.some((l) => l.startsWith(`note: sessions from ${REAP_SESSIONS}`)));
+  assert.deepEqual(out.filter((l) => l.startsWith("disable ")), ["disable trig_o1 (named by the block at 2026-11-26T20:00:00Z) — recurring, bound to session_old, not the newest orchestrator block's session_new"], out.join("\n"));
+  assert.equal(out.at(-1), "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)");
+  const err = [];
+  assert.equal(main(["reap"], { log: (l) => err.push(l), read: () => undefined, api: () => ({ error: "HTTP 502" }) }), 3);
+  assert.equal(err.at(-1), "= brief cannot-judge — #1780 comments: HTTP 502");
+});
+
 // ── one address, lineage, rotation contract (#8019 A1, A2, B1) ──
 const fullBlock = (session, at, extra = "") => `\`\`\`orchestrator\nsession: ${session}\naccount: acct\nenv-role: orchestrator\ntriggers: trig_a\n${extra}at: ${at}\n\`\`\`\n`;
 
@@ -593,7 +613,12 @@ test("lineage: live sessions under ANY orchestrator in the chain, across a broke
   assert.equal(main(["lineage", "--blocks", "b", "--sessions", "s"], { log: (l) => out.push(l), read: (f) => files[f] }), 0);
   assert.equal(out.at(-1), "= brief lineage — 4 live session(s) under the block chain, 3 under a predecessor (message them as the newest block's session_F)");
   assert.equal(out[0], "ORPHAN session_r1 review_ready parent session_R — PR 7908");
-  assert.equal(main(["lineage", "--blocks", "b"], { log: () => {}, read: (f) => files[f] }), 2, "--sessions is required");
+  assert.equal(main(["lineage", "--blocks", "b"], { log: () => {}, read: (f) => files[f] }), 2, "--sessions is required when none is saved");
+  // Surface audit S6: a bare lineage reads scratch/orch/sessions.json like a bare reap.
+  const saved = [];
+  assert.equal(main(["lineage", "--blocks", "b"], { log: (l) => saved.push(l), read: (f) => ({ ...files, [REAP_SESSIONS]: files.s })[f] }), 0);
+  assert.equal(saved[0], `note: sessions from ${REAP_SESSIONS} (pass --sessions <fresh list_sessions page> for the current state)`);
+  assert.equal(saved.at(-1), out.at(-1));
 });
 
 // Host parity G2 (#7854): while the Board's newest marker is `hold-all:`, render prints TIP: paused naming it.
