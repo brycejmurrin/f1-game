@@ -106,11 +106,7 @@ function selectCamMode(index, focus) {
   if (focus) $("ct-tab-" + CAM_MODES[index].id).focus();
 }
 function camTabKey(index, e) {
-  let next = null;
-  if (e.key === "ArrowRight") next = (index + 1) % CAM_MODES.length;
-  else if (e.key === "ArrowLeft") next = (index - 1 + CAM_MODES.length) % CAM_MODES.length;
-  else if (e.key === "Home") next = 0;
-  else if (e.key === "End") next = CAM_MODES.length - 1;
+  const next = Dom.rovingStep(e.key, index, CAM_MODES.length);
   if (next == null) return;
   e.preventDefault(); e.stopPropagation();
   selectCamMode(next, true);

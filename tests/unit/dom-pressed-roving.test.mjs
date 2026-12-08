@@ -43,3 +43,58 @@ test("Dom.paintPressed writes one spelling from a truthy state", () => {
   // The VM realm has its own TypeError, so match the name, not the constructor.
   assert.throws(() => paintPressed(null, true), { name: "TypeError" }, "a null element throws, like the copies");
 });
+
+// #9550 m1: the three remaining roving-tab copies, frozen as they read at b2cadb86, against
+// the Dom.rovingStep form each caller now uses. Same index (or element) for every key at
+// both ends, an empty list, and setup-sheet's value-not-found (at = -1) chooser.
+const OLD = {
+  camTabKey(key, index, n) { // js/camera/tuner-panel.js
+    let next = null;
+    if (key === "ArrowRight") next = (index + 1) % n;
+    else if (key === "ArrowLeft") next = (index - 1 + n) % n;
+    else if (key === "Home") next = 0;
+    else if (key === "End") next = n - 1;
+    return next;
+  },
+  chipKey(key, i, n) { // js/camera/flyby-editor.js
+    let next = null;
+    if (key === "ArrowRight") next = (i + 1) % n;
+    else if (key === "ArrowLeft") next = (i - 1 + n) % n;
+    else if (key === "Home") next = 0;
+    else if (key === "End") next = n - 1;
+    return next;
+  },
+  chooser(key, at, options) { // js/garage/setup-sheet.js cs-category keydown
+    let next;
+    if (key === "ArrowLeft") next = options[(at + options.length - 1) % options.length];
+    else if (key === "ArrowRight") next = options[(at + 1) % options.length];
+    else if (key === "Home") next = options[0];
+    else if (key === "End") next = options.at(-1);
+    return next || null;
+  },
+};
+
+test("#9550 m1: tuner-panel, flyby-editor and setup-sheet copies match Dom.rovingStep", () => {
+  const { rovingStep } = load();
+  const keys = ["ArrowRight", "ArrowLeft", "Home", "End", "ArrowUp", "ArrowDown", "Enter", " "];
+  for (const n of [1, 2, 5]) {
+    for (const at of [0, n - 1]) {
+      for (const key of keys) {
+        const msg = `${key} at ${at} of ${n}`;
+        assert.equal(rovingStep(key, at, n), OLD.camTabKey(key, at, n), "camTabKey " + msg);
+        assert.equal(rovingStep(key, at, n), OLD.chipKey(key, at, n), "chipKey " + msg);
+      }
+    }
+  }
+  for (const n of [0, 1, 2, 5]) {
+    const options = Array.from({ length: n }, (_, k) => ({ value: "c" + k }));
+    for (const at of [-1, 0, Math.max(0, n - 1)]) {
+      for (const key of keys) {
+        const step = rovingStep(key, at, options.length);
+        const now = (step == null ? null : options[step]) || null;
+        assert.equal(now, OLD.chooser(key, at, options), `chooser ${key} at ${at} of ${n}`);
+      }
+    }
+  }
+});
+

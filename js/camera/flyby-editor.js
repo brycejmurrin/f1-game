@@ -452,11 +452,7 @@ function refreshChips() {
 
 function chipKey(i, e) {
   const list = ensure();
-  let next = null;
-  if (e.key === "ArrowRight") next = (i + 1) % list.length;
-  else if (e.key === "ArrowLeft") next = (i - 1 + list.length) % list.length;
-  else if (e.key === "Home") next = 0;
-  else if (e.key === "End") next = list.length - 1;
+  const next = Dom.rovingStep(e.key, i, list.length);
   if (next == null) return;
   e.preventDefault(); e.stopPropagation();
   sel = next; setU(midOf(next)); refreshChips(); refreshRows(); preview();

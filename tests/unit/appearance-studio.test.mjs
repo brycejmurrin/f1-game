@@ -7,6 +7,7 @@ import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const source = fs.readFileSync(new URL("../../js/ui/appearance-studio.js", import.meta.url), "utf8").replace(/^const AppearanceStudio/m, "var AppearanceStudio");
 const bodySource = fs.readFileSync(new URL("../../js/ui/appearance-studio-ui.js", import.meta.url), "utf8").replace(/^const AppearanceStudioBody/m, "var AppearanceStudioBody");
@@ -40,6 +41,7 @@ function load(initial = {}, durable = true, reduced = false, document, globals =
     AppearanceOpts: { restore: (v) => owners.push(v) }, ScreenLooks: { normalize: (_id, v) => ({ ...v }), apply() {}, refresh() {} },
     window: { matchMedia: () => ({ matches: reduced }) }, document, ...globals });
   ensureM4(context);
+  loadDom(context);   // Dom.paintPressed (#9550): dom.js loads long before the Studio
   vm.runInContext(bodySource, context, { filename: absSrc("js/ui/appearance-studio-ui.js") }); vm.runInContext(source, context, { filename: absSrc("js/ui/appearance-studio.js") });
   if (document && open) context.AppearanceStudio.initUI();
   return { studio: context.AppearanceStudio, values, writes, owners };
@@ -64,6 +66,7 @@ test("game's Studio integration refreshes touch button size after profile apply,
   vm.runInContext(fs.readFileSync(new URL("../../js/ui/scale.js", import.meta.url), "utf8"), context);
   vm.runInContext("const uiScale = UiScale.create(scaleDeps);", context);
   ensureM4(context);
+  loadDom(context);   // Dom.paintPressed (#9550): dom.js loads long before the Studio
   vm.runInContext(bodySource, context, { filename: absSrc("js/ui/appearance-studio-ui.js") });
   ensureM4(context);
   vm.runInContext(source, context, { filename: absSrc("js/ui/appearance-studio.js") });
@@ -108,6 +111,7 @@ function loadWithControls(moving = false) {
   // use their real owners and real SettingRow selects.
   context.document = { readyState: "loading", addEventListener() {} };
   ensureM4(context);
+  loadDom(context);   // Dom.paintPressed (#9550): dom.js loads long before the Studio
   vm.runInContext(bodySource, context, { filename: absSrc("js/ui/appearance-studio-ui.js") }); vm.runInContext(source, context, { filename: absSrc("js/ui/appearance-studio.js") }); context.document = dom.document;
   return { studio: context.AppearanceStudio, appearance: context.AppearanceOpts, dom, values, title: context.TitleLayout };
 }
@@ -308,6 +312,7 @@ test("Screen profile scope covers pause layout keys and HUD style (#4920)", () =
     const ctx = vm.createContext({ GameStore: { store }, Log: { info() {}, warn() {} }, setTimeout, clearTimeout,
       AppearanceOpts: { restore() {} }, ScreenLooks: { normalize: (_id, x) => ({ ...x }), apply() {}, refresh() {} }, window: { matchMedia: () => ({ matches: false }) } });
     ensureM4(ctx);
+    loadDom(ctx);   // Dom.paintPressed (#9550): dom.js loads long before the Studio
     vm.runInContext(bodySource.replace('profileTarget = "home"', 'profileTarget = "' + page + '"'), ctx, { filename: absSrc("js/ui/appearance-studio-ui.js") });
     ensureM4(ctx);
     vm.runInContext(source, ctx, { filename: absSrc("js/ui/appearance-studio.js") });
@@ -494,6 +499,7 @@ test("Opening Appearance marks the panel busy and defers scene preview off the c
   });
   context.window = context;
   ensureM4(context);
+  loadDom(context);   // Dom.paintPressed (#9550): dom.js loads long before the Studio
   vm.runInContext(bodySource, context, { filename: absSrc("js/ui/appearance-studio-ui.js") }); vm.runInContext(source, context, { filename: absSrc("js/ui/appearance-studio.js") });
   context.AppearanceStudio.initUI();
   context.AppearanceStudio.attach({ previewScene: (s) => sceneHits.push(plain(s)) });
@@ -548,6 +554,7 @@ test("closing Appearance cancels a pending store debounce so sceneChanged cannot
   // Force initUI now (document complete) so the MutationObserver and store.subscribe wire.
   Object.defineProperty(dom.document, "readyState", { value: "complete" });
   ensureM4(context);
+  loadDom(context);   // Dom.paintPressed (#9550): dom.js loads long before the Studio
   vm.runInContext(bodySource, context, { filename: absSrc("js/ui/appearance-studio-ui.js") });
   ensureM4(context);
   vm.runInContext(source, context, { filename: absSrc("js/ui/appearance-studio.js") });
@@ -1016,6 +1023,7 @@ test("Home scene subscribers work before first Appearance visit and can unsubscr
   ctx.AppearanceStudio.setScene("garage");
   assert.equal(changes, 1);
   ensureM4(ctx);
+  loadDom(ctx);   // Dom.paintPressed (#9550): dom.js loads long before the Studio
   vm.runInContext(bodySource, ctx, { filename: absSrc("js/ui/appearance-studio-ui.js") });
   assert.equal(ctx.AppearanceStudio.loaded(), true);
   ctx.AppearanceStudio.setScene("night");

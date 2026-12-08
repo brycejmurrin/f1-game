@@ -59,7 +59,7 @@ function openTrackDetail() {
       const on = favList().includes(t.id);
       fav.textContent = on ? "★ FAVOURITE" : "☆ FAVOURITE";
       fav.classList.toggle("active", on);
-      fav.setAttribute("aria-pressed", on ? "true" : "false");
+      Dom.paintPressed(fav, on);
     };
     fav.onclick = () => { toggleFav(t.id); paintFav(); };
     paintFav();
@@ -114,7 +114,7 @@ function openTrackDetail() {
     mapCanvas.setAttribute("aria-label", t.name + " circuit map · " + label);
     for (const button of controls.children) {
       const on = button.value === next;
-      button.setAttribute("aria-pressed", String(on));
+      Dom.paintPressed(button, on);
       button.classList.toggle("active", on);
     }
     legend.replaceChildren();
