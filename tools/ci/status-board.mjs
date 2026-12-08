@@ -12,6 +12,8 @@
  *
  *   node tools/ci/pr-board.mjs --json > scratch/orch/pr-board.json
  *   node tools/ci/status-board.mjs [--dir scratch/orch] [--out <file>]   # writes <dir>/status/board.html
+ *   node tools/ci/status-board.mjs --since scratch/orch/board-rows.json    # the same, printing only rows changed since
+ *                                                       # that snapshot (then rewritten), plus the admit line
  *
  * Then publish the file with the Artifact tool (same file path, so the same URL; a successor passes `url`).
  *
@@ -51,6 +53,7 @@
  * Exits: 0 written (no state.json only warns: its sections are blank).
  */
 import { ghExec } from "../lib/gh-cli.mjs";
+import { strictFlags } from "../lib/cli-args.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -642,14 +645,41 @@ export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
   return { state, board, sessions, costs, merged, batches, tries, quietMerges, tipRun, deployedSha, since, now, quarantine, inputs };
 }
 
-export function main(argv) {
-  const flag = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
-  if (argv.includes("--help") || argv.includes("-h")) { console.log("usage: node tools/ci/status-board.mjs [--dir scratch/orch] [--out <dir>/status/board.html]"); return 0; }
-  const dir = flag("--dir") || path.join("scratch", "orch");
-  const out = flag("--out") || path.join(dir, "status", "board.html");
+/* --since <file> (#9551 m3): an orchestrator rotation re-ran the board 3x and re-read every row each time. The
+ * snapshot is {key: state} per row (PRs, batches, sessions); the file is the previous run's snapshot, rewritten
+ * with this run's, so each call prints only what moved since the last one. */
+const prState = (r) => `${r.draft ? "draft" : r.land ? "land" : "ready"} ci=${r.ci || "?"}${isRed(r) ? " red" : ""}`;
+/** model → {"#<n>": state, "batch #<n>": state, "session <id>": state}. Pure. */
+export function boardSnapshot({ board = [], batches = [], sessions = [] } = {}) {
+  const snap = {};
+  for (const r of board) snap[`#${r.number}`] = `${prState(r)} · ${String(r.title || "").slice(0, 60)}`;
+  for (const b of batches) snap[`batch #${b.n}`] = `${b.claimed ? "claimed" : "open"} · ${String(b.title || "").slice(0, 60)}`;
+  for (const x of sessions) if (x?.id) snap[`session ${x.id}`] = `${bucketOf(x)} · ${String(x.title || "").slice(0, 60)}`;
+  return snap;
+}
+/** Rows whose state differs between two snapshots, as printable lines: `+` new, `~` changed, `-` gone. Pure. */
+export function changedRows(prev = {}, next = {}) {
+  const out = [];
+  for (const [k, v] of Object.entries(next)) {
+    if (!(k in prev)) out.push(`+ ${k} ${v}`);
+    else if (prev[k] !== v) out.push(`~ ${k} ${prev[k]} -> ${v}`);
+  }
+  for (const [k, v] of Object.entries(prev)) if (!(k in next)) out.push(`- ${k} ${v}`);
+  return out;
+}
+
+const USAGE = "usage: node tools/ci/status-board.mjs [--dir scratch/orch] [--out <dir>/status/board.html] [--since <snapshot.json>]\n"
+  + "  --since <file>  print only rows (PRs, batches, sessions) whose state changed since the snapshot in <file>, plus the admit line;\n"
+  + "                  then rewrite <file> with this run's snapshot (a missing file counts every row as new)";
+
+export function main(argv, { gh, now, log = console.log } = {}) {
+  const { flag: flags } = strictFlags(argv, ["--dir", "--out", "--since"], USAGE, { exit: (c) => { throw Object.assign(new Error("exit"), { exitCode: c }); } });
+  const dir = flags("--dir") || path.join("scratch", "orch");
+  const out = flags("--out") || path.join(dir, "status", "board.html");
+  const since = flags("--since");
   // No state.json degrades (surface audit S17): the page builds without Needs, lineage and quota, and says so.
   if (!fs.existsSync(path.join(dir, "state.json"))) console.error(`status-board: warning: no ${path.join(dir, "state.json")} (the orchestrator's state file; node tools/ci/orch-restore.mjs writes it): Needs, lineage and quota are blank`);
-  const model = collect(dir);
+  const model = collect(dir, { ...(gh ? { gh } : {}), ...(now != null ? { now } : {}) });
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, renderBoard(model));
   const pw = playbookWarning(model.state.playbook);
@@ -658,10 +688,24 @@ export function main(argv) {
   if (qw) console.error(`status-board: warning: ${qw}`);
   if ((model.inputs || []).some((x) => x.error || !x.at)) console.error(`status-board: warning: ${inputsLine(model.inputs, model.now)}`);
   const adm = admitOf(model);
-  console.log(`${out}: ${model.board.length} PRs, ${model.batches.length} batches, ${model.merged.length} merged 24h, tip ${tipStateOf(model.tipRun)}`);
-  console.log(`admit ${adm.admit} (${adm.rate} merges/h over 6 h, ${adm.landQ} landing, ${adm.activeDrafts} active drafts)`);
-  console.log(archiveLine(archiveRows(model)));
+  const admitLine = `admit ${adm.admit} (${adm.rate} merges/h over 6 h, ${adm.landQ} landing, ${adm.activeDrafts} active drafts)`;
+  if (since) {
+    const prev = readJson(since, {}) || {};
+    const next = boardSnapshot(model);
+    const rows = changedRows(prev, next);
+    log(`${out}: ${rows.length} changed row${rows.length === 1 ? "" : "s"} since ${since}, tip ${tipStateOf(model.tipRun)}`);
+    for (const r of rows) log(r);
+    log(admitLine);
+    fs.mkdirSync(path.dirname(path.resolve(since)), { recursive: true });
+    fs.writeFileSync(since, JSON.stringify(next, null, 1));
+    return 0;
+  }
+  log(`${out}: ${model.board.length} PRs, ${model.batches.length} batches, ${model.merged.length} merged 24h, tip ${tipStateOf(model.tipRun)}`);
+  log(admitLine);
+  log(archiveLine(archiveRows(model)));
   return 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try { process.exitCode = main(process.argv.slice(2)); } catch (e) { if (e?.exitCode == null) throw e; process.exitCode = e.exitCode; }
+}
