@@ -7,6 +7,7 @@
  *
  *   node tools/gen/gen-test-groups.mjs            # write
  *   node tools/gen/gen-test-groups.mjs --check    # fail on drift (fast gate)
+ *   node tools/gen/gen-test-groups.mjs --add <test> --like <sibling>   # register a new test where its sibling is
  *
  * Adding a group was three coordinated edits — a package.json script, the
  * TOOLING_FAST_FILES array, and a docs/TESTING.md row — and nothing failed
@@ -200,9 +201,65 @@ export function renderPkg(doc, pkgText) {
   return JSON.stringify(pkg, null, 2) + trailing;
 }
 
-function main() {
+/* `--add <test> --like <sibling>` (friction 2026-12-08 r2 row 6). A hand edit of tests/groups.json failed the
+ * merge-hygiene normalizer at commit (an unsorted insert) or widened the `--changed` floor to every file (a note row
+ * or any edit beyond file entries: tooling-fast-select's groupsMembershipDelta). This places the new test in every
+ * list its sibling is in (`toolingFast` and each group's `files`, never a union's derived list), so the diff is file
+ * entries ADDED and nothing else, then normalizes and re-derives the unions. */
+
+/** Every list `file` is in: "toolingFast" and the names of the non-union groups whose `files` carry it. PURE. */
+export function listsOf(doc, file) {
+  const out = (doc.toolingFast || []).includes(file) ? ["toolingFast"] : [];
+  for (const [name, def] of Object.entries(doc.groups || {}))
+    if (!("union" in def) && (def.files || []).includes(file)) out.push(name);
+  return out;
+}
+
+/** `doc` with `test` added to every list `like` is in; `lists` names them. Throws when `like` is in no list or
+ *  `test` already is in one (a move is a hand decision). PURE: `doc` is not mutated. */
+export function addLike(doc, test, like) {
+  if (test === like) throw new Error(`--add and --like name the same file ${test}`);
+  const lists = listsOf(doc, like);
+  if (!lists.length) throw new Error(`--like ${like} is in no tests/groups.json list (toolingFast or a group's files; a glob does not count)`);
+  const already = listsOf(doc, test);
+  if (already.length) throw new Error(`${test} is already listed in ${already.join(", ")}: edit its lists by hand (a move), not --add`);
+  const next = { ...doc, groups: { ...doc.groups } };
+  for (const list of lists) {
+    if (list === "toolingFast") next.toolingFast = [...doc.toolingFast, test];
+    else next.groups[list] = { ...doc.groups[list], files: [...doc.groups[list].files, test] };
+  }
+  return { doc: next, lists };
+}
+
+/** tests/groups.json's next text after addLike: unions re-derived, then merge-hygiene's normal form. */
+export async function addLikeText(text, test, like) {
+  const { normalizeGroups } = await import("../check/merge-hygiene.mjs");
+  const { doc, lists } = addLike(JSON.parse(text), test, like);
+  const next = JSON.stringify(normalizeGroups(resolveUnions(doc)), null, 2) + "\n";
+  return { text: next, lists };
+}
+
+async function addMain(argv) {
+  const at = (flag) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : undefined; };
+  const test = at("--add"), like = at("--like");
+  if (!test || !like || test.startsWith("--") || like.startsWith("--") || argv.length !== 4) {
+    console.error("usage: node tools/gen/gen-test-groups.mjs --add <tests/…/new.test.mjs> --like <tests/…/sibling.test.mjs>");
+    process.exit(2);
+  }
+  if (!fs.existsSync(path.join(ROOT, test))) { console.error(`gen-test-groups: ${test} does not exist (write the test first)`); process.exit(1); }
+  let r;
+  try { r = await addLikeText(fs.readFileSync(GROUPS, "utf8"), test, like); }
+  catch (e) { console.error(`gen-test-groups: ${e.message}`); process.exit(1); }
+  fs.writeFileSync(GROUPS, r.text);
+  const pkgNext = renderPkg(JSON.parse(r.text), fs.readFileSync(PKG, "utf8"));
+  if (pkgNext !== fs.readFileSync(PKG, "utf8")) fs.writeFileSync(PKG, pkgNext);
+  console.log(`gen-test-groups: added ${test} to ${r.lists.join(", ")} (as ${like}); tests/groups.json normalized — stage it with the test`);
+}
+
+async function main() {
   // An unknown flag used to fall through to WRITE mode and rewrite package.json (G1).
   const argv = process.argv.slice(2);
+  if (argv.includes("--add") || argv.includes("--like")) return addMain(argv);
   // `--files test:x` prints the group's file tokens, one per line: ci.yml's path filters read this, not
   // a regex over package.json. An unknown group or an empty list exits 1.
   if (argv[0] === "--files") {
@@ -213,7 +270,7 @@ function main() {
   }
   const unknown = argv.filter((a) => a !== "--check");
   if (unknown.length) {
-    console.error(`gen-test-groups: unknown argument ${unknown.join(" ")}\nusage: node tools/gen/gen-test-groups.mjs [--check] | --files test:<group>`);
+    console.error(`gen-test-groups: unknown argument ${unknown.join(" ")}\nusage: node tools/gen/gen-test-groups.mjs [--check] | --files test:<group> | --add <test> --like <sibling>`);
     process.exit(2);
   }
   const check = process.argv.includes("--check");
@@ -239,4 +296,4 @@ function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

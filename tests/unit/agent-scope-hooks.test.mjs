@@ -329,6 +329,7 @@ test("mcp-browser-guard.sh: a subagent never drives a browser; the main session 
       { tool_name: "mcp__apex-tools__apex_job_start", agent_id: "a1", tool_input: { kind: "memory_census" } },
       { tool_name: "mcp__apex-tools__apex_agent", agent_id: "a1", tool_input: {} },
       { tool_name: "mcp__apex-tools__apex_capture_set", agent_id: "a1", tool_input: { cells: [] } },
+      { tool_name: "mcp__apex-tools__apex_capture", agent_id: "a1", tool_input: { mode: "track_frame" } },
       { tool_name: "mcp__apex-tools__apex_shot", agent_id: "a1", tool_input: "not json" },
       { tool_name: "mcp__apex-tools__apex_debug_chrome", agent_id: "a1", tool_input: { action: "start" } }, { tool_name: "mcp__plugin_browser-use_browser-use__x", agent_id: "a1" },
       { tool_name: "mcp__browserstack__runBrowserLiveSession", agent_id: "a1" },
@@ -378,7 +379,7 @@ process.exit(process.argv[2] === "occupant" ? 0 : 1);
     const g = settings.hooks.PreToolUse.find((x) => x.hooks.some((h) => h.command.includes("mcp-browser-guard.sh")));
     const re = new RegExp(g.matcher);
     for (const n of ["mcp__playwright-official__browser_navigate", "mcp__chrome-devtools__new_page", "mcp__js-debugger__debugger_attach", "mcp__apex-tools__apex_shot",
-      "mcp__apex-tools__apex_job_start", "mcp__apex-tools__apex_capture_set", "mcp__apex-tools__apex_debug_chrome", "mcp__plugin_browser-use_browser-use__x", "mcp__browserstack__runBrowserLiveSession"])
+      "mcp__apex-tools__apex_job_start", "mcp__apex-tools__apex_capture", "mcp__apex-tools__apex_capture_set", "mcp__apex-tools__apex_debug_chrome", "mcp__plugin_browser-use_browser-use__x", "mcp__browserstack__runBrowserLiveSession"])
       assert.ok(re.test(n), `matcher must select ${n}`);
     for (const n of ["mcp__apex-tools__apex_track_audit", "mcp__apex-tools__apex_status", "mcp__github__get_me", "Bash"]) assert.ok(!re.test(n), `matcher must leave ${n} alone`);
     // the live-run check (the one safety rule that had no mechanism): a `playwright test` whose cwd is under THIS checkout

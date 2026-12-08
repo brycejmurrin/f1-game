@@ -1,0 +1,107 @@
+// brief.mjs, friction retro round 2 (the agent-friction-2026-12-08-r2 note on draft PR #9422, rows 3, 12, 16 and R1-6): the WRITES
+// and SHIP lines, a carve's OWNED widening and its "No ratchet raise" refusal, the live tip read, and AGENTS.md's
+// headroom. No network: the tip run and the Board are stand-ins; every check is an exact equality.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { renderBrief, lintBrief, splitLaunch, specProblems, main, WRITE_PROBE_LINE, SHIP_LINE, isCarve, carveTests, carveOwned,
+  carveRatchetProblem, liveTip, withLiveTip, agentsHeadroom, HEADROOM_RE } from "../../tools/ci/brief.mjs";
+
+const SPEC = {
+  kind: "ISSUE", number: 9001, role: "worker", task: "fix the thing", scope: "one PR", owned: ["tools/ci/brief.mjs"],
+  stopAt: "start+150k", tip: { state: "green", sha: "c1e4f959aaaa" }, env: "worker",
+};
+// Fixture paths are built from prefixes so the docs-integrity path scan does not read them as real files.
+const J = "js/ui/", T = "tests/unit/", RD = "tests/data/ratchets.d/";
+const lines = (t) => splitLaunch(t).brief.split("\n");
+const lineOf = (t, head) => lines(t).find((l) => l.startsWith(head)) || "";
+
+test("row 3: every brief probes one write first; a worker brief ships its own PR, a read-only TASK does not", () => {
+  const worker = renderBrief(SPEC);
+  assert.ok(lines(worker).includes(WRITE_PROBE_LINE));
+  assert.ok(lines(worker).includes(SHIP_LINE));
+  const survey = renderBrief({ ...SPEC, kind: "TASK", number: undefined, slug: "hunt-x", owned: [], readOnly: true, role: "hunter" });
+  assert.ok(lines(survey).includes(WRITE_PROBE_LINE));
+  assert.ok(!lines(survey).includes(SHIP_LINE));
+  assert.deepEqual(lintBrief(splitLaunch(worker).brief), []);
+});
+
+test("R1-6: a carve's OWNED gains its branch's ratchet fragment and the tests naming a moved file", () => {
+  const tests = [
+    { file: `${T}hud.test.mjs`, text: "read('js/ui/hud.js')" },
+    { file: `${T}hud-vm.test.mjs`, text: "load hud.js in the VM" },
+    { file: `${T}other.test.mjs`, text: "nothing here" },
+  ];
+  const carve = { ...SPEC, role: "gardener carve", owned: [`${J}hud.js`, `${J}hud-gauges.js`], branch: "claude/carve-hud" };
+  assert.equal(isCarve(carve), true);
+  assert.equal(isCarve({ ...carve, carve: false }), false);
+  assert.equal(isCarve(SPEC), false);
+  assert.deepEqual(carveTests(carve.owned, tests), [`${T}hud.test.mjs`, `${T}hud-vm.test.mjs`]);
+  assert.deepEqual(carveOwned(carve, tests), [`${RD}claude--carve-hud.json`, `${T}hud.test.mjs`, `${T}hud-vm.test.mjs`]);
+  assert.deepEqual(carveOwned({ ...carve, branch: undefined }, [], 12), ["tests/data/ratchets.d/<your branch, / as -->.json"]);
+  const many = Array.from({ length: 14 }, (_, i) => ({ file: `tests/unit/t${i}.test.mjs`, text: "hud.js" }));
+  assert.equal(carveOwned(carve, many, 12).at(-1), "(+2 more tests naming an owned file)");
+  const out = renderBrief(carve);
+  const owned = lineOf(out, "OWNED:").split(", ");
+  assert.deepEqual(owned.slice(0, 3), [`OWNED: ${J}hud.js`, `${J}hud-gauges.js`, `${RD}claude--carve-hud.json`]);
+  assert.equal(owned.at(-1).endsWith(" (a carve: its ratchet fragment and the tests that name a moved file)"), true, owned.at(-1));
+  assert.equal(lineOf(renderBrief(SPEC), "OWNED:"), "OWNED: tools/ci/brief.mjs");
+});
+
+test("R1-6: a carve that adds a js/ file may not assert a bare \"No ratchet raise\"", () => {
+  const exists = (p) => p === `${J}hud.js`;
+  const carve = { ...SPEC, task: "carve hud gauges", owned: [`${J}hud.js`, `${J}hud-gauges.js`], humanSteps: ["No ratchet raise"] };
+  assert.equal(carveRatchetProblem(carve, exists), `a carve that adds ${J}hud-gauges.js asserts "No ratchet raise": a new js/ file is eager until the manifest says lazy; name its eagerCodeBytes booking in the branch fragment (or say it loads lazy)`);
+  assert.equal(carveRatchetProblem({ ...carve, humanSteps: ["No ratchet raise: eagerCodeBytes booked in the fragment"] }, exists), null);
+  assert.equal(carveRatchetProblem({ ...carve, scope: "the new file loads lazy" }, exists), null);
+  assert.equal(carveRatchetProblem({ ...carve, owned: [`${J}hud.js`] }, exists), null, "no new file");
+  assert.equal(carveRatchetProblem({ ...carve, task: "fix hud" }, exists), null, "not a carve");
+});
+
+test("row 12: the live pages.yml run replaces the spec's tip and a difference is a warning", () => {
+  assert.equal(liveTip(null), null);
+  assert.equal(liveTip({ status: "in_progress" }), null);
+  const red = liveTip({ id: 77, status: "completed", conclusion: "failure", head_sha: "abcdef1234567" });
+  assert.deepEqual(red, { state: "red", sha: "abcdef1234567", run: 77, why: "pages.yml run 77 failure" });
+  const r = withLiveTip(SPEC, red);
+  assert.deepEqual(r.spec.tip, { state: "red", sha: "abcdef1234567", note: "live pages.yml run 77 failure: a DEPLOY-RED fix lands first; work on, and sync onto the tip once it does" });
+  assert.equal(r.warn, "the spec's tip (green c1e4f959) differs from the live tip (red abcdef12, pages.yml run 77 failure): TIP printed live");
+  const same = withLiveTip(SPEC, liveTip({ id: 78, status: "completed", conclusion: "success", head_sha: "c1e4f959aaaa" }));
+  assert.equal(same.warn, null);
+  assert.deepEqual(same.spec.tip, { state: "green", sha: "c1e4f959aaaa" });
+  assert.deepEqual(lintBrief(splitLaunch(renderBrief(r.spec)).brief), [], "a live red tip still lints (it carries a note)");
+});
+
+test("row 12: render reads the tip after the Board; --no-tip, --no-hold or an unreadable Board keep the spec's", () => {
+  const run = (argv, { readHold = () => null, readTip = () => ({ id: 9, status: "completed", conclusion: "failure", head_sha: "deadbeef00" }) } = {}) => {
+    const out = [];
+    const rc = main(["render", "--spec", "s.json", "--no-dup", ...argv], { log: (l) => out.push(l), read: () => JSON.stringify(SPEC), readHold, readTip });
+    return [rc, out.join("\n")];
+  };
+  let [rc, out] = run([]);
+  assert.equal(rc, 0, out);
+  assert.equal(lineOf(out.slice(out.indexOf("This message")), "TIP:"), "TIP: red at deadbeef — live pages.yml run 9 failure: a DEPLOY-RED fix lands first; work on, and sync onto the tip once it does");
+  assert.equal(lineOf(out, "warning:"), "warning: the spec's tip (green c1e4f959) differs from the live tip (red deadbeef, pages.yml run 9 failure): TIP printed live");
+  for (const opts of [[["--no-tip"]], [["--no-hold"]], [[], { readHold: () => { throw new Error("offline"); } }]]) {
+    [rc, out] = run(...opts);
+    assert.equal(lineOf(out.slice(out.indexOf("This message")), "TIP:"), "TIP: green at c1e4f959", JSON.stringify(opts[0]));
+  }
+  [rc, out] = run([], { readTip: () => ({ status: "in_progress" }) });
+  assert.equal(lineOf(out, "warning:"), "warning: live tip unread (pages.yml run still running): TIP printed from the spec");
+});
+
+test("row 16: AGENTS.md in OWNED needs its byte-cap headroom, in the spec and in a hand-written brief", () => {
+  const h = agentsHeadroom();
+  assert.ok(Number.isInteger(h), "the budget file and AGENTS.md read");
+  const own = { ...SPEC, owned: ["AGENTS.md", "tools/ci/brief.mjs"] };
+  const p = specProblems(own);
+  assert.equal(p.length, 1, p.join("; "));
+  assert.equal(p[0], `owned lists AGENTS.md: state its byte-cap headroom as agentsHeadroom (now ${h} B under agentsMdBytes, tests/data/agent-config-budgets.json); a clause that does not fit is found only at the end of a full floor`);
+  assert.deepEqual(specProblems({ ...own, agentsHeadroom: h }), []);
+  const out = renderBrief({ ...own, agentsHeadroom: 45 });
+  assert.equal(lineOf(out, "AGENTS.md HEADROOM:"), "AGENTS.md HEADROOM: 45 B under the byte cap (agentsMdBytes); slim what you replace, never raise it");
+  const brief = splitLaunch(out).brief;
+  assert.deepEqual(lintBrief(brief), []);
+  const bare = brief.split("\n").filter((l) => !HEADROOM_RE.test(l)).join("\n");
+  assert.deepEqual(lintBrief(bare), [`AGENTS.md HEADROOM: <bytes> (OWNED lists AGENTS.md; ${h} B left now under agentsMdBytes)`]);
+  assert.deepEqual(lintBrief(bare.replace("OWNED: AGENTS.md, ", "OWNED: js/track/AGENTS.md, ")), [], "a nested AGENTS.md is not the root cap");
+});
