@@ -1,1 +1,0 @@
-Fixed: `tools/ci/open-pr.mjs` no longer refuses a claim on another member of a batch issue when an earlier claim names its member only in prose (`PR A = member 1`, `(member 3: …)`) or names a lettered `PR <X>` whose `(#<n> <X>)` PR has merged (#8655).

@@ -1,1 +1,0 @@
-Fixed: The garage bay no longer goes blank a few seconds after you open GARAGE from the title while the circuit behind it finishes loading; that background shader warm now waits until you leave the garage.

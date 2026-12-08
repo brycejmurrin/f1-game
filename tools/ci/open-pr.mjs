@@ -23,7 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY, REPO } from "./github-api.mjs";
 import { branchPrPath, getAll, labelsOf } from "./lib/gh-rows.mjs";
-import { bodyRefusal, labelRefusal, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
+import { bodyRefusal, labelRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
 
 const USAGE = `usage: node tools/ci/open-pr.mjs --issue <n> --title <title> --body-file <file> [--branch <b>] [--lane claude|cursor|codex] [--owner <host>:<id>] [--member <k>] [--dry-run]
   Opens a DRAFT PR from the branch into ${DEPLOY}, adds lane:<lane>, claims the issue; an open PR for the branch is reported, not duplicated.
@@ -153,7 +153,7 @@ export function main(argv, { call = api, branchOf = currentBranch, readFile = (f
   if (!refsIssue(body, n)) { log(`open-pr refused: the body has no \`Closes #${n}\` or \`Refs #${n}\` line (steward §Lane 2)`); return 1; }
   const why = bodyRefusal(body) || labelRefusal(lane);
   if (why) { log(`open-pr ${why}`); return 1; }
-  const owner = v["--owner"] || sessionOwner(env);
+  const owner = v["--owner"] ? ownerKey(v["--owner"]) : sessionOwner(env);
   const member = "--member" in v ? memberKey(v["--member"]) : null;
   if ("--member" in v && member === null) { log(`open-pr refused: --member ${v["--member"]} names no member number (e.g. 3 or m3)`); return 1; }
 

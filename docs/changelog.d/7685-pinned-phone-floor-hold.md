@@ -1,1 +1,0 @@
-Fixed: On a phone with RESOLUTION pinned, a race that has slowed to 30 fps (a hot phone with nothing left to shed) no longer hands every graphics effect back at that frame rate; the shed effects stay off until frames return to the refresh (#7685).

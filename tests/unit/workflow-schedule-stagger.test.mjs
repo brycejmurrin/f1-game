@@ -25,7 +25,7 @@ test("lit-wgsl-advisory: pull_request into the deploy branch, its census job on 
   const wf = read("lit-wgsl-advisory.yml");
   assert.deepEqual(Object.keys(wf.on), ["pull_request"]);
   assert.deepEqual(wf.on.pull_request.types, ["opened", "synchronize", "reopened", "ready_for_review"]);
-  assert.equal(wf.jobs.census.if, "${{ !github.event.pull_request.draft }}", "a draft does nothing; the ready flip runs it");
+  assert.equal(wf.jobs.census.if, "${{ !github.event.pull_request.draft && !startsWith(github.head_ref, 'train/') }}", "a draft does nothing; the ready flip runs it; a merge train's PR skips it (#9345 row E)");
 });
 
 // land.yml and ci.yml still sit on :17 (other open PRs edit them); they move in a follow-up.

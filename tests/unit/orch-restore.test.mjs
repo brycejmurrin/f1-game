@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  ORCH_WRITES, MIRROR_MAX_BYTES, findMirror, findNeeds, findHandoff, parseNeeds, newestRotation, routinesOf, sessionRows, restoreState, main,
+  ORCH_WRITES, MIRROR_MAX_BYTES, findMirror, findNeeds, findHandoff, parseNeeds, newestRotation, routinesOf, sessionRows, restoreState, restoreBus, main,
 } from "../../tools/ci/orch-restore.mjs";
 import { lintRoutine, scratchPaths, expandBraces, main as briefMain } from "../../tools/ci/brief.mjs";
 import { playbookWarning, PLAYBOOK_MAX_BYTES } from "../../tools/ci/status-board.mjs";
@@ -117,4 +117,37 @@ test("the playbook warning fires over 8 KB only", () => {
   assert.equal(playbookWarning(null), "");
   assert.equal(playbookWarning({ bytes: 8192 }), "");
   assert.ok(/^Playbook mirror is 35 KB, over 8 KB/.test(playbookWarning({ bytes: 35860 })), playbookWarning({ bytes: 35860 }));
+});
+
+test("cold bus restore recovers exact ACKs and same-second pending requests", () => {
+  const at = "2026-12-01T19:00:00Z";
+  const msg = (id, from, to, kind, body) =>
+    c(id, at, ["```bus", `FROM: ${from}`, `TO: ${to}`, `KIND: ${kind}`, "```", body].join("\n"));
+  const a = msg(101, "codex:task-a", "claude", "ASK", "First request");
+  const b = msg(102, "grok:DAD", "all", "REPORT", "Second request");
+  const wrong = msg(103, "grok:DAD", "codex", "ACK", "ACK-ID: 101");
+  const ack = msg(104, "claude:session_017BBBBBBB", "codex:task-a", "ACK", "ACK-ID: 101");
+  assert.deepEqual(restoreBus([wrong, b, a], "session_017BBBBBBB").pending.map(({ id }) => id), [101, 102]);
+  const restored = restoreBus([ack, b, wrong, a, ack], "session_017BBBBBBB");
+  assert.deepEqual(restored.cursor, { createdAt: at, commentId: 104 });
+  assert.deepEqual(restored.pending.map(({ id }) => id), [102]);
+});
+
+test("leadership checks use live Board results and stop a predecessor after transfer", () => {
+  const run = (self, comments, readError) => {
+    const logs = [];
+    const code = briefMain(["orchestrator", "--assert-current"], {
+      env: { CLAUDE_CODE_REMOTE_SESSION_ID: self },
+      api: (endpoint) => endpoint.endsWith("/comments?per_page=100&page=1")
+        ? readError ? { error: "HTTP 503" } : { json: comments }
+        : { json: { comments: comments.length } },
+      log: (x) => logs.push(x),
+    });
+    return [code, logs.join("\n")];
+  };
+  assert.equal(run("cse_017AAAAAAA", BOARD.slice(0, 3))[0], 0);
+  assert.deepEqual(run("cse_017AAAAAAA", BOARD), [1, "= brief stand-down — #1780 names session_017BBBBBBB"]);
+  assert.equal(run("cse_017BBBBBBB", BOARD)[0], 0);
+  assert.equal(run("cse_017BBBBBBB", BOARD, true)[0], 3);
+  assert.equal(run("", BOARD)[0], 3);
 });
