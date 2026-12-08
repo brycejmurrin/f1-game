@@ -87,9 +87,9 @@ export function conflictReplay({ since = "", ref = `origin/${DEPLOY}`, git = git
  *  the merges it has and printed `= conflicts 0 PRs landed` for a window with 102 (#8584 retro r3, #9551 m2).
  *  `git` is injectable (the test runs it in a temp repo). → {local, remote, stale}; `stale` is null when either
  *  side is unreadable (offline, no such ref): the caller warns then, it refuses only a known lag. */
-export function deployRefLag({ deploy = DEPLOY, git = gitRun } = {}) {
-  const loc = git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${deploy}`]);
-  const rem = git(["ls-remote", "origin", `refs/heads/${deploy}`]);
+export function deployRefLag({ deploy = DEPLOY, git = gitRun, cwd } = {}) {
+  const loc = git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${deploy}`], cwd);
+  const rem = git(["ls-remote", "origin", `refs/heads/${deploy}`], cwd);
   const local = loc.status === 0 ? String(loc.stdout).trim() : "";
   const remote = rem.status === 0 ? (String(rem.stdout).trim().split(/\s+/)[0] || "") : "";
   return { local, remote, stale: local && remote ? local !== remote : null };
@@ -190,7 +190,7 @@ export function transcriptStats(texts, meta = null) {
 
 // ---- CLI ------------------------------------------------------------------------------------------------
 
-function gitRun(args) { return spawnSync("git", args, { encoding: "utf8", maxBuffer: 64 << 20, timeout: 120_000 }); }
+function gitRun(args, cwd) { return spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 << 20, timeout: 120_000 }); }
 const VALUE = ["--since", "--ref", "--run", "--save", "--from", "--created", "--updated", "--cost"];
 const BOOL = ["--json", "--help"];
 const usageText = () => fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^\/\/ {3}(node |add )|^\/\/ {50,}#/.test(l)).map((l) => l.slice(3)).join("\n");
