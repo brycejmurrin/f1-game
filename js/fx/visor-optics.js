@@ -28,6 +28,7 @@ const VisorOptics = (function () {
   // The light model and the port geometry load first (tools/manifest.cjs LAZY_RACE_SESSION edges, #9278 m2).
   const { MAX_GLINTS, clampTo, lightMap, lightField, clearLightField, publishLightField, warmWorld, copyLightMap } = VisorLight;
   const { portBox, portPath, portImage, r2 } = VisorPort;
+  const len3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);   // V8 allocates on 3-arg Math.hypot (#7478)
   const BUDGETS = [
     { name: "full", hz: HZ, glints: MAX_GLINTS, beams: true },
     { name: "reduced", hz: 10, glints: 4, beams: false },
@@ -67,11 +68,11 @@ const VisorOptics = (function () {
   function motionCadence(dt) {
     if (!_G || !_G.camEye || !_G.camTgt || !(dt > 0)) return false;
     const eye = _G.camEye, tgt = _G.camTgt;
-    const dx = tgt[0] - eye[0], dy = tgt[1] - eye[1], dz = tgt[2] - eye[2], length = Math.hypot(dx, dy, dz) || 1;
+    const dx = tgt[0] - eye[0], dy = tgt[1] - eye[1], dz = tgt[2] - eye[2], length = len3(dx, dy, dz) || 1;
     const fx = dx / length, fy = dy / length, fz = dz / length;
     if (_cameraSampled) {
-      const shift = Math.hypot(eye[0] - _cameraSample[0], eye[1] - _cameraSample[1], eye[2] - _cameraSample[2]);
-      const turn = Math.hypot(fx - _cameraSample[3], fy - _cameraSample[4], fz - _cameraSample[5]);
+      const shift = len3(eye[0] - _cameraSample[0], eye[1] - _cameraSample[1], eye[2] - _cameraSample[2]);
+      const turn = len3(fx - _cameraSample[3], fy - _cameraSample[4], fz - _cameraSample[5]);
       // Ignore tiny helmet jitter; a short hold avoids switching the upload cadence at every threshold crossing.
       if (shift > Math.max(0.02, dt * 25) || turn > Math.max(0.003, dt * 0.3)) _motionHold = 0.2;
       else _motionHold = Math.max(0, _motionHold - dt);
