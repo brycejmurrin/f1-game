@@ -117,22 +117,22 @@ const VisorOptics = (function () {
   const lum = (c) => (c ? 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] : 0);
   const r2 = (v) => Math.round(v * 100) / 100;
 
-  function setCockpitOccluder(geometry, matrix) {
+  /** The cockpit halo's ray blocker for this draw. Returns what the shell must redo: 1 = repaint (settings dirty),
+   *  2 = paint now (cadence reset); 0 = nothing changed. */
+  function setOccluder(geometry, matrix) {
     const was = _cockpitBlocked;
     _cockpitBlocked = false;
     if (!geometry || !(geometry.triangles?.length >= 9 || (geometry.positions?.length >= 9 && geometry.indices?.length >= 3)) || !geometry.bounds || !matrix) {
-      if (was) { _settingsDirty = true; _acc = 1; }
       _occluderGeometry = null;
-      return;
+      return was ? 3 : 0;
     }
     // Invert the affine model transform once per draw. Preserve ray parameters even for scaled geometry.
     const a = matrix[0], b = matrix[4], c = matrix[8], d = matrix[1], e = matrix[5], f = matrix[9],
       g = matrix[2], h = matrix[6], i = matrix[10];
     const det = a * (e * i - f * h) + b * (f * g - d * i) + c * (d * h - e * g);
     if (!Number.isFinite(det) || Math.abs(det) < 1e-10) {
-      if (was) { _settingsDirty = true; _acc = 1; }
       _occluderGeometry = null;
-      return;
+      return was ? 3 : 0;
     }
     const geometryChanged = !was || geometry !== _occluderGeometry;
     let matrixChanged = false;
@@ -141,9 +141,8 @@ const VisorOptics = (function () {
       _occluderMatrix[j] = matrix[j];
     }
     _occluderGeometry = geometry;
-    if (geometryChanged) _acc = 1;
-    if (geometryChanged || matrixChanged) _settingsDirty = true;
-    if (!geometryChanged && !matrixChanged) { _cockpitBlocked = true; return; }
+    const flags = (geometryChanged ? 2 : 0) | (geometryChanged || matrixChanged ? 1 : 0);
+    if (!geometryChanged && !matrixChanged) { _cockpitBlocked = true; return flags; }
     const inv = _cockpitBlocker.inverse, k = 1 / det;
     inv[0] = (e * i - f * h) * k; inv[1] = (c * h - b * i) * k; inv[2] = (b * f - c * e) * k;
     inv[4] = (f * g - d * i) * k; inv[5] = (a * i - c * g) * k; inv[6] = (c * d - a * f) * k;
@@ -154,6 +153,14 @@ const VisorOptics = (function () {
     _cockpitBlocker.positions = geometry.positions; _cockpitBlocker.indices = geometry.indices; _cockpitBlocker.nodes = geometry.nodes;
     if (geometry.nodes && geometry.nodes.length / 10 > _rayStack.length) _rayStack = new Int32Array(geometry.nodes.length / 10);
     _cockpitBlocked = true;
+    return flags;
+  }
+  function unblock() { _cockpitBlocked = false; }
+  function occluder() { return _cockpitBlocked ? _cockpitBlocker : null; }
+  function setCockpitOccluder(geometry, matrix) {
+    const redo = setOccluder(geometry, matrix);
+    if (redo & 2) _acc = 1;
+    if (redo & 1) _settingsDirty = true;
   }
 
   function rayBox(bounds, offset, maxT) {
@@ -314,6 +321,7 @@ const VisorOptics = (function () {
     slot.value = v; slot.age = _coverageEpoch;
     return v;
   }
+  function resetCoverage() { for (const rec of _coverage) rec.age = -1; }
 
   // Shared analytical lighting for water highlights: normalized screen positions and radius/minDim.
   // Slots and RGB arrays are reused; consumers read once per water paint and never read scene pixels.
@@ -326,9 +334,9 @@ const VisorOptics = (function () {
     _lightField.active = false; _lightField.count = 0; _lightField.ambientStrength = 0;
     _lightField.ambient[0] = _lightField.ambient[1] = _lightField.ambient[2] = 0;
   }
-  function publishLightField(m, scene) {
-    const f = _lightField, base = Math.max(1, Math.min(_w, _h));
-    f.active = true; f.width = _w; f.height = _h; f.count = 0; f.revision++;
+  function publishLightField(m, scene, w, h) {
+    const f = _lightField, base = Math.max(1, Math.min(w, h));
+    f.active = true; f.width = w; f.height = h; f.count = 0; f.revision++;
     const exp = scene.exposure > 0 ? scene.exposure : 1, amb = scene.ambientSky;
     f.ambientStrength = clampTo(lum(amb) * exp, 0, 1);
     for (let i = 0; i < 3; i++) f.ambient[i] = clampTo((amb ? amb[i] : 0) * exp, 0, 1);
@@ -336,7 +344,7 @@ const VisorOptics = (function () {
       const source = i < 0 ? m.sun : m.glints[i];
       if (!source || !(source.k > 0)) continue;
       const dst = f.sources[f.count++];
-      dst.x = source.x / _w; dst.y = source.y / _h; dst.r = source.r / base; dst.k = source.k;
+      dst.x = source.x / w; dst.y = source.y / h; dst.r = source.r / base; dst.k = source.k;
       for (let c = 0; c < 3; c++) dst.rgb[c] = source.rgb[c] / 255;
     }
   }
@@ -1124,13 +1132,13 @@ const VisorOptics = (function () {
    *  (the last paint stays). vs is unused today (kept for the airflow/heat ideas); reduced: prefers-reduced-motion. */
   function tick(dt, on, vs, reduced) {
     const helmet = _helmet();
-    if (!helmet) { _cockpitBlocked = false; _syncBend(false); _syncBudget(0); _show(false); return; }
+    if (!helmet) { unblock(); _syncBend(false); _syncBudget(0); _show(false); return; }
     const visor = _opt("visor", "off");
     const quality = _opt("visorQuality", "auto");
     const resized = visor !== "off" && _size();
     _port(visor);                                              // OFF clears the aperture without measuring the viewport
     const changed = _syncBudget(visor !== "off" && on ? Math.max(_pressureBudget(), quality === "low" ? 1 : 0) : 0);
-    if (visor === "off" || !on || _fxLow() || _shed) { if (visor === "off" || !on) _cockpitBlocked = false; _syncBend(false); _show(false); return; }
+    if (visor === "off" || !on || _fxLow() || _shed) { if (visor === "off" || !on) unblock(); _syncBend(false); _show(false); return; }
     const budget = BUDGETS[_budget];
     // The world filter is independent of the reflection canvas, including on resize.
     const t2 = typeof performance !== "undefined" && performance.now ? performance.now() : 0;
@@ -1173,7 +1181,7 @@ const VisorOptics = (function () {
       m = lightMap(scene, _w, _h, { level, fringe, smoke: visor === "smoke", tint: visor === "smoke" ? _lens : null,
         bloom: Number.isFinite(tune?.bloomMul) ? tune.bloomMul : 1, glare: Number.isFinite(tune?.glareStr) ? tune.glareStr : 0.12, beams, glintLimit: budget.glints, style: _opt("visorLightStyle", "classic"),
         visibilitySamples: _budget ? 1 : quality === "high" ? 9 : 5, smoothVisibility: true, visibilityDt });
-      publishLightField(m, scene);
+      publishLightField(m, scene, _w, _h);
       // With the sun behind the driver and no visible lamps, only the sky gradient remains.
       // Its pixels depend on sky brightness and viewport size, even as the helmet moves.
       const hazeOnly = !m.sun && !m.rim && !m.glints.length && m.fringe <= 0.004;
@@ -1233,7 +1241,7 @@ const VisorOptics = (function () {
     document.body.toggleAttribute("data-visor-folded", !!on);
     document.body.toggleAttribute("data-visor-light-folded", on === 2);
   }
-  function clear() { _cameraSampled = false; _motionHold = 0; for (const rec of _coverage) rec.age = -1; _cockpitBlocked = false; _syncBend(false); folded(false); _syncBudget(0); _show(false); }
+  function clear() { _cameraSampled = false; _motionHold = 0; resetCoverage(); unblock(); _syncBend(false); folded(false); _syncBudget(0); _show(false); }
 
   /** Live scene snapshot for __apex.visorScene — keeps apex.js a one-line delegate. */
   const _sceneLive = {};
@@ -1267,7 +1275,7 @@ const VisorOptics = (function () {
     scene.fogDensity = (G.frame.fogDensity || 0) * (tune?.fogDensityMul ?? 1);
     scene.fogHeight = tune?.fogHeight ?? G.frame.fogHeight ?? 0;
     scene.track = G.track;
-    scene.occluder = _cockpitBlocked ? _cockpitBlocker : null;
+    scene.occluder = occluder();
     return scene;
   }
 
