@@ -4,25 +4,25 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readOrigin } from "./apex-harness-sessions.mjs";
-import { runClaude } from "../ci/claude-agents.mjs";
+import { pageClaudeReferences, runClaude } from "../ci/claude-agents.mjs";
 
 const git = promisify(execFile);
 const source = "claude-code-cloud-cli";
 const repository = "brycejmurrin/f1-game";
 const sessionPattern = /^(?:session_|cse_)[A-Za-z0-9_-]{1,128}$/;
-const fields = { list: ["limit"], start: ["prompt"], followup: ["sessionId", "prompt"], steer: ["sessionId", "prompt"] };
+const fields = { list: ["limit", "cursor"], verify: ["sessionId"], start: ["prompt"], followup: ["sessionId", "prompt"], steer: ["sessionId", "prompt"] };
 const commonArgs = ["--setting-sources", "", "--strict-mcp-config"];
 const launchCommand = 'exec "$APEX_CLAUDE_PTY_BIN" --setting-sources "" --strict-mcp-config --cloud="$APEX_CLAUDE_PTY_PROMPT"';
 
 export const CLAUDE_CLOUD_CONTROL = {
   name: "apex_claude_cloud_control", kind: "tree",
-  description: "Tree — start and message F1 Claude Code cloud sessions. List returns registered session references. Steer queues a message. The host requires a dedicated Claude CLI profile.",
+  description: "Tree — launch and message F1 Claude Cloud sessions. List pages the dedicated profile registry; verify checks a reference's registration. Steer queues.",
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   inputSchema: {
     type: "object", properties: {
       operation: { type: "string", enum: Object.keys(fields) },
       sessionId: { type: "string" }, prompt: { type: "string" },
-      limit: { type: "integer", minimum: 1, maximum: 25 }, dryRun: { type: "boolean" },
+      limit: { type: "integer", minimum: 1, maximum: 25 }, cursor: { type: "string" }, dryRun: { type: "boolean" },
     },
     required: ["operation"], additionalProperties: false,
   },
@@ -31,17 +31,25 @@ export const CLAUDE_CLOUD_CONTROL = {
 const fail = (error, message, extra = {}) => ({ ok: false, source, error, message, ...extra });
 const acceptedSession = (value) => typeof value === "string" && sessionPattern.test(value);
 const sessionUrl = (id) => `https://claude.ai/code/${id}`;
+const parseSessionReference = (value) => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  const prefix = "https://claude.ai/code/";
+  const id = trimmed.startsWith(prefix) ? trimmed.slice(prefix.length) : trimmed;
+  return acceptedSession(id) ? id : null;
+};
 
 function validate({ operation, dryRun, ...args }) {
   if (!Object.hasOwn(fields, operation) || Object.keys(args).some((key) => !fields[operation].includes(key)) ||
-      (dryRun !== undefined && typeof dryRun !== "boolean")) return "Choose list, start, followup, or steer and pass only its arguments.";
-  if (fields[operation].includes("sessionId") && !acceptedSession(args.sessionId)) return "Pass a Claude Code cloud session ID.";
+      (dryRun !== undefined && typeof dryRun !== "boolean")) return "Choose list, verify, start, followup, or steer and pass only its arguments.";
+  if (fields[operation].includes("sessionId") && !parseSessionReference(args.sessionId)) return "Pass a Claude Code cloud session ID or canonical session URL.";
   if (fields[operation].includes("prompt") && (typeof args.prompt !== "string" ||
       !args.prompt.trim() || args.prompt.length > 4096 || args.prompt.includes("\0"))) return "Pass a non-empty prompt up to 4096 characters.";
-  if (operation === "start" && (acceptedSession(args.prompt.trim()) || /^https?:\/\//i.test(args.prompt.trim()))) {
+  if (operation === "start" && parseSessionReference(args.prompt)) {
     return "Pass a task description for start and use followup for a session ID or link.";
   }
   if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 25)) return "Pass a limit from 1 to 25.";
+  if (args.cursor !== undefined && (typeof args.cursor !== "string" || !/^[1-9]\d{0,7}\.[a-f0-9]{64}$/.test(args.cursor))) return "Pass a cursor returned by list.";
   return null;
 }
 
@@ -60,8 +68,10 @@ function sessionReferences(profile, allowed) {
   const adopted = (allowed || "").split(/[,\s]+/).filter(Boolean);
   if (!adopted.every(acceptedSession)) throw new Error("An operator-configured session ID is invalid.");
   const launched = registered ? fs.readdirSync(registry, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && acceptedSession(entry.name)).map((entry) => entry.name) : [];
-  return { registry, ids: new Set([...adopted, ...launched]) };
+    .filter((entry) => entry.isFile() && acceptedSession(entry.name)).map((entry) => entry.name).sort() : [];
+  const references = new Map(adopted.map((id) => [id, "operator_adopted"]));
+  for (const id of launched) if (!references.has(id)) references.set(id, "tool_launch");
+  return { registry, references };
 }
 
 function signedInContext(env, profile) {
@@ -87,23 +97,33 @@ async function publishedCheckout(cwd, signal) {
 export async function controlClaudeCloud(args, { root, signal, mock, env = process.env, run = runClaude } = {}) {
   const invalid = validate(args);
   if (invalid) return fail("bad_args", invalid);
-  const { operation, sessionId, prompt, limit = 25 } = args;
+  const { operation, prompt, limit = 25, cursor } = args;
+  const sessionId = parseSessionReference(args.sessionId);
   const timeout = AbortSignal.timeout(45_000);
   const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const target = { operation, repository, ...(sessionId ? { sessionId } : {}) };
   const profile = env.APEX_CLAUDE_CLOUD_PROFILE_DIR;
-  const uncertain = (extra = {}) => fail("outcome_unknown", "Check the Claude session before retrying this request.", { ...target, ...extra });
+  const uncertain = (id = sessionId) => fail("outcome_unknown", "Check the Claude session before retrying this request.", {
+    ...target, submission: "unknown",
+    ...(id && { sessionId: id, url: sessionUrl(id), next: { operation: "verify", sessionId: id } }),
+  });
+  const notStarted = (error) => fail(error || "cli_not_started", "The Claude command did not start.", { ...target, submission: "not_started" });
   let submitted = false;
   try {
     if (await readOrigin(root, bounded) !== repository) return fail("scope_required", "Use the F1 GitHub checkout.");
     if (mock || args.dryRun) return { ok: true, source, ...target, dryRun: true };
     if (!privateDirectory(profile)) return fail("profile_required", "Configure a private APEX_CLAUDE_CLOUD_PROFILE_DIR for a dedicated Claude account.");
-    const { ids, registry } = sessionReferences(profile, env.APEX_CLAUDE_CLOUD_ALLOWED_SESSIONS);
-    if (operation === "list") return {
-      ok: true, source, ...target, scope: "registered_references", total: ids.size,
-      items: [...ids].slice(0, limit).map((id) => ({ id, url: sessionUrl(id) })), truncated: ids.size > limit,
-    };
-    if (sessionId && !ids.has(sessionId)) return fail("session_out_of_scope", "Use a session launched by this tool or registered by the operator.", target);
+    const { registry, references } = sessionReferences(profile, env.APEX_CLAUDE_CLOUD_ALLOWED_SESSIONS);
+    if (operation === "list") {
+      const items = Array.from(references, ([id, referenceSource]) => ({ id, url: sessionUrl(id), referenceSource }));
+      const page = pageClaudeReferences(items, { scope: ["control", profile], cursor, limit });
+      return { source, ...target, scope: "registered_references", live: false, ...page,
+        ...(page.ok && { page: { rows: page.items.length } }) };
+    }
+    if (operation === "verify") return { ok: true, source, ...target, scope: "registered_references", live: false,
+      ...(references.has(sessionId) ? { registration: "registered", referenceSource: references.get(sessionId) }
+        : { registration: "unverified", next: "Check the dedicated profile's Claude Cloud picker. An operator must register an existing session before sending a follow-up." }) };
+    if (sessionId && !references.has(sessionId)) return fail("session_out_of_scope", "Use a session launched by this tool or registered by the operator.", target);
     const cliEnv = signedInContext(env, profile);
     const auth = await run(["auth", "status", "--json"], { cwd: root, env: cliEnv, signal: bounded });
     if (auth.error) return fail(auth.error, "Claude CLI auth status could not be read.", target);
@@ -125,24 +145,26 @@ export async function controlClaudeCloud(args, { root, signal, mock, env = proce
         cwd, signal: bounded, executable: "script",
         env: { ...cliEnv, SHELL: "/bin/sh", APEX_CLAUDE_PTY_BIN: env.APEX_CLAUDE_BIN || "claude", APEX_CLAUDE_PTY_PROMPT: prompt },
       });
-      if (result.error === "cli_unavailable") return fail("terminal_unavailable", "Install util-linux script on the MCP host.", target);
+      if (result.error === "cli_unavailable") return fail("terminal_unavailable", "Install util-linux script on the MCP host.", { ...target, submission: "not_started" });
+      if (result.started === false) return notStarted(result.error);
       const id = /(?:^|\r?\n)View: https:\/\/claude\.ai\/code\/((?:session_|cse_)[A-Za-z0-9_-]{1,128})(?:[?\s]|$)/.exec(result.stdout)?.[1];
       if (result.error || result.exit !== 0 || !id || /branch .* is not on GitHub/i.test(result.stdout)) {
-        return uncertain(id ? { sessionId: id, url: sessionUrl(id) } : {});
+        return uncertain(id);
       }
       try { fs.writeFileSync(path.join(registry, id), "", { mode: 0o600, flag: "wx" }); }
-      catch { return uncertain({ sessionId: id, url: sessionUrl(id) }); }
-      return { ok: true, source, ...target, ...checkout, sessionId: id, url: sessionUrl(id) };
+      catch { return uncertain(id); }
+      return { ok: true, source, ...target, ...checkout, sessionId: id, url: sessionUrl(id), submission: "confirmed" };
     }
     bounded.throwIfAborted();
     submitted = true;
     const result = await run([...commonArgs, "--print", "--output-format", "json", "--cloud", sessionId], {
       cwd: root, signal: bounded, env: cliEnv, input: prompt,
     });
+    if (result.started === false) return notStarted(result.error);
     if (result.error || result.exit !== 0) return uncertain();
     const receipt = JSON.parse(result.stdout);
     if (receipt.ok !== true || receipt.session_id !== sessionId) return uncertain();
-    return { ok: true, source, ...target, url: sessionUrl(sessionId), delivery: "queued" };
+    return { ok: true, source, ...target, url: sessionUrl(sessionId), delivery: "queued", submission: "confirmed" };
   } catch {
     if (submitted) return uncertain();
     if (signal?.aborted) return fail("cancelled", "Claude control was cancelled before submission.", target);

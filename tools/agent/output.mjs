@@ -85,7 +85,7 @@ export function summarizeOutput(value, { level = 'compact' } = {}) {
     if (budget.nodes-- <= 0) return { omitted: true, reason: 'summary node budget' };
     if (v === null || typeof v === 'boolean' || typeof v === 'number') return v;
     if (typeof v === 'string') {
-      if (key === 'nextCursor' && v.length <= 1152) {
+      if (key === 'nextCursor' && v.length <= 4096) {
         budget.remaining -= v.length;
         return v;
       }
@@ -168,7 +168,7 @@ function previewMcpResult(result, level) {
     return { summary: summarizeOutput(result, { level }) };
   }
   // The provider cursor advances over the retained page, not the preview shown to the caller.
-  const { nextCursor, ...preview } = body;
+  const { nextCursor, lastCommentId, ...preview } = body;
   const summary = summarizeOutput({ structuredContent: preview }, { level });
   const items = summary.structuredContent?.items;
   const previewRows = Array.isArray(items) ? items.at(-1)?.displayedItems ?? items.length : 0;

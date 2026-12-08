@@ -10,6 +10,7 @@ const recipients = ["claude", "codex", "grok"];
 const kinds = new Set(["HELLO", "ACTIVE", "FALLBACK", "HANDBACK", "HANDOFF", "ASK", "ACK", "DONE", "ROTATE", "REPORT"]);
 const pageSize = 50;
 const maxPages = 8;
+const maxSeekPage = 2 ** 20;
 const maxLimit = 25;
 const commentId = (value) => Number.isSafeInteger(value) && value > 0;
 const fail = (error, message) => ({ ok: false, error, message });
@@ -29,6 +30,29 @@ function getComments(page, options) {
   return readHarnessGithub(`${issueNumber}/comments?per_page=${pageSize}&page=${page}`, {
     ...options, maxBuffer: 2 * 1024 * 1024, jq: "[.[] | {id,html_url,created_at,body:.body[:4097]}]",
   });
+}
+
+async function firstUnreadPage(readPage, after) {
+  if (!after) return 1;
+  let lower = 0;
+  let upper = 1;
+  // The watermark is a comment ID, not an offset. Seek on ordered page ends
+  // so deleted comments and previously scanned pages never pin the cursor.
+  while (true) {
+    const rows = await readPage(upper);
+    if (!rows.length || rows.at(-1).id > after) break;
+    if (rows.length < pageSize) return null;
+    lower = upper;
+    if (upper >= maxSeekPage) throw Object.assign(new Error("Inbox seek limit reached."), { code: "scan_limit" });
+    upper *= 2;
+  }
+  while (upper - lower > 1) {
+    const middle = Math.floor((upper + lower) / 2);
+    const rows = await readPage(middle);
+    if (!rows.length || rows.at(-1).id > after) upper = middle;
+    else lower = middle;
+  }
+  return upper;
 }
 
 function readReference(value) {
@@ -72,23 +96,38 @@ export async function readHarnessInbox(args, { root, signal, mock, origin = read
   const after = cursor ?? 0;
   const result = { ok: true, untrustedData: true, issue, scanned: 0, items: [], malformed: [],
     lastCommentId: cursor ?? null, nextCursor: null };
-  let previous = 0;
+  const finish = (extra) => ({ ...result, page: { rows: result.scanned }, ...extra });
+  const pages = new Map();
+  const invalidPage = () => Object.assign(new Error("Invalid inbox comment page."), { code: "invalid_comments" });
+  const readPage = async (page) => {
+    if (pages.has(page)) return pages.get(page);
+    const rows = await commentsRead(page, { root, signal: bounded });
+    bounded.throwIfAborted();
+    if (!Array.isArray(rows) || rows.length > pageSize) throw invalidPage();
+    let previous = 0;
+    for (const row of rows) {
+      const id = row?.id;
+      if (!commentId(id) || id <= previous || row.html_url !== `${issueUrl}#issuecomment-${id}`) throw invalidPage();
+      previous = id;
+    }
+    for (const [number, known] of pages) {
+      const [earlier, later] = number < page ? [known, rows] : [rows, known];
+      if (later.length && (earlier.length < pageSize || earlier.at(-1).id >= later[0].id)) throw invalidPage();
+    }
+    pages.set(page, rows);
+    return rows;
+  };
   try {
     bounded.throwIfAborted();
     if (await origin(root, bounded) !== REPO) return fail("scope_required", "The checkout must have the F1 GitHub origin.");
-    for (let page = 1; page <= maxPages; page += 1) {
-      const rows = await commentsRead(page, { root, signal: bounded });
-      bounded.throwIfAborted();
-      if (!Array.isArray(rows) || rows.length > pageSize) return fail("invalid_comments", "GitHub did not return an issue comment page.");
+    const first = await firstUnreadPage(readPage, after);
+    if (first === null) return finish();
+    for (let page = first; page < first + maxPages; page += 1) {
+      const rows = await readPage(page);
       for (const row of rows) {
-        const id = row?.id;
-        const url = `${issueUrl}#issuecomment-${id}`;
-        if (!commentId(id) || id <= previous || row.html_url !== url) {
-          return fail("invalid_comments", "GitHub comments had unexpected IDs, links, or ordering.");
-        }
-        previous = id;
+        const { id, html_url: url } = row;
         if (id <= after) continue;
-        if (result.scanned === limit) return { ...result, nextCursor: result.lastCommentId };
+        if (result.scanned === limit) return finish({ nextCursor: result.lastCommentId });
         result.scanned += 1;
         result.lastCommentId = id;
         const message = parseMessage(row.body);
@@ -97,13 +136,15 @@ export async function readHarnessInbox(args, { root, signal, mock, origin = read
           result.items.push({ id, url, createdAt: row.created_at, ...message });
         }
       }
-      if (rows.length < pageSize) return result;
+      if (rows.length < pageSize) return finish();
     }
-    if (result.scanned > 0) return { ...result, nextCursor: result.lastCommentId, scanLimitReached: true };
+    if (result.scanned > 0) return finish({ nextCursor: result.lastCommentId, scanLimitReached: true });
     return fail("scan_limit", "The comment cursor could not be reached within the issue scan limit.");
   } catch (error) {
     if (signal?.aborted) return fail("cancelled", "The inbox read was cancelled.");
     if (deadline.aborted || error.killed) return fail("timeout", "The inbox read timed out.");
+    if (error.code === "invalid_comments") return fail("invalid_comments", "GitHub comments had unexpected IDs, links, or ordering.");
+    if (error.code === "scan_limit") return fail("scan_limit", "The comment cursor could not be reached within the issue seek limit.");
     if (error.code === "ENOENT") return fail("cli_unavailable", "Install the GitHub CLI on the MCP host.");
     return fail("inbox_read_failed", "GitHub comment lookup failed. Verify issue visibility and the GitHub CLI login on the MCP host.");
   }

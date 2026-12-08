@@ -4,7 +4,6 @@ import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import path from "node:path";
 import { readGrokStreamEvidence } from "./apex-harness-grok.mjs";
-import { limitTranscriptText, TRANSCRIPT_TEXT_LIMIT } from "./apex-harness-text.mjs";
 
 const SOURCE = "grok-local-stream-replay";
 const REGISTRY = "APEX_GROK_LOCAL_REGISTRY";
@@ -71,8 +70,8 @@ async function registeredCwd(entry, checkout, readOrigin, signal) {
   }
 }
 
-function paginate(rows, cursor, limit, scope, anchors = rows) {
-  const digest = createHash("sha256").update(JSON.stringify([scope, anchors])).digest("hex");
+function paginate(rows, cursor, limit, scope) {
+  const digest = createHash("sha256").update(JSON.stringify([scope, rows])).digest("hex");
   const parsed = cursor && CURSOR.exec(cursor);
   const start = parsed ? Number(parsed[1]) : 0;
   if (cursor && (!parsed || parsed[2] !== digest || start >= rows.length)) return null;
@@ -83,16 +82,18 @@ function paginate(rows, cursor, limit, scope, anchors = rows) {
 async function replay(entry, cwd, signal) {
   const turns = [];
   const knownTurnIds = new Set();
+  let truncated = false;
   for (const file of entry.streams) {
     const output = readGrokStreamEvidence(await boundedFile(file, STREAM_BYTES, signal), { scan: true });
     if (output.sessionId !== entry.sessionId || !absolute(output.cwd) || await realpath(output.cwd) !== cwd) return null;
     const turn = output.evidence.turns[0];
     if (turn.turnId && knownTurnIds.has(turn.turnId)) throw new Error("duplicate turn ID");
     if (turn.turnId) knownTurnIds.add(turn.turnId);
-    turns.push({ ...turn, stopReason: output.stopReason, mcpTools: output.tools,
+    truncated ||= output.evidence.truncated === true;
+    turns.push({ ...turn, mcpTools: output.tools,
       items: output.items.map((row) => ({ ...row, turnId: turn.turnId })) });
   }
-  return turns;
+  return { turns, truncated };
 }
 
 export async function readGrokLocalSession({ root, operation, sessionId, limit, cursor, signal, env, readOrigin }) {
@@ -125,24 +126,26 @@ export async function readGrokLocalSession({ root, operation, sessionId, limit, 
   const cwd = entry && await registeredCwd(entry, checkout, readOrigin, signal);
   if (!cwd) return fail("session_out_of_scope", "The Grok local session is outside this checkout's registrations.");
 
-  let turns;
+  let recording;
   try {
-    turns = await replay(entry, cwd, signal);
+    recording = await replay(entry, cwd, signal);
   } catch (error) {
     signal.throwIfAborted();
     return error instanceof RangeError ? fail("output_limit", "A Grok local stream exceeded the read limit.")
       : fail("provider_output", "A Grok local stream could not be read or lacked terminal evidence.");
   }
-  if (!turns) return fail("session_out_of_scope", "A recorded Grok turn does not match its registered session and working directory.");
+  if (!recording) return fail("session_out_of_scope", "A recorded Grok turn does not match its registered session and working directory.");
+  const { turns, truncated } = recording;
   const summaries = turns.map(({ items, ...summary }) => summary);
-  const session = { id: sessionId, status: summaries.at(-1).status, stopReason: summaries.at(-1).stopReason,
+  const last = summaries.at(-1);
+  const session = { id: sessionId, status: last.status, stopReason: last.stopReason,
+    ...(last.statusReason && { statusReason: last.statusReason }),
     statusScope: "last_registered_turn" };
-  const evidence = { scope: "session", provenance: "registered_streams", turns: summaries };
+  const evidence = { scope: "session", provenance: "registered_streams", turns: summaries, ...(truncated && { truncated: true }) };
   if (operation === "status") return { ok: true, source: SOURCE, session, evidence };
 
   const messages = turns.flatMap((turn) => turn.items);
-  const anchors = messages.map(({ role, text, turnId }) => ({ role, text: limitTranscriptText(text, TRANSCRIPT_TEXT_LIMIT).text, turnId }));
-  const page = paginate(messages, cursor, limit, [checkout, sessionId, summaries], anchors);
+  const page = paginate(messages, cursor, limit, [checkout, sessionId, evidence]);
   if (!page) return fail("stale_cursor", "The Grok local transcript changed. Restart at the first page.");
   return { ok: true, source: SOURCE, session, items: page.rows, nextCursor: page.nextCursor, evidence };
 }

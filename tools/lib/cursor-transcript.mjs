@@ -12,21 +12,48 @@
 // A transcript is another agent's record: prompts, code, tool output, sometimes secrets. Everything printed here is
 // bounded and masked (best effort, not a guarantee: see `redact`), and callers label it as DATA, never instructions.
 
-/** One SSE body -> [{event, data}], skipping rows that are not JSON (a partial last row). */
-export function parseSse(text) {
-  const out = [];
-  let ev = null;
-  for (const line of text.split("\n")) {
-    if (line.startsWith("event: ")) ev = line.slice(7).trim();
-    else if (line.startsWith("data: ")) {
-      try {
-        out.push({ event: ev, data: JSON.parse(line.slice(6)) });
-      } catch {
-        /* partial row */
+import { readToolOutcome } from "./harness-receipts.mjs";
+
+/** Decode complete SSE frames, keeping framing loss separate from the valid events. */
+export function parseSseFrames(text) {
+  const events = [];
+  const lines = text.replace(/^\uFEFF/, "").split(/\r\n|\n|\r/);
+  let event = "message";
+  let data = [];
+  let pending = false;
+  let malformed = 0;
+  // The last split item never ends in a line break. Only a complete blank line dispatches a frame.
+  for (const line of lines.slice(0, -1)) {
+    if (line === "") {
+      if (data.length) {
+        try {
+          events.push({ event, data: JSON.parse(data.join("\n")) });
+        } catch {
+          malformed++;
+        }
       }
+      event = "message";
+      data = [];
+      pending = false;
+      continue;
+    }
+    const separator = line.indexOf(":");
+    const field = separator < 0 ? line : line.slice(0, separator);
+    const value = separator < 0 ? "" : line.slice(separator + 1).replace(/^ /, "");
+    if (field === "event") {
+      event = value || "message";
+      pending = true;
+    } else if (field === "data") {
+      data.push(value);
+      pending = true;
     }
   }
-  return out;
+  const unterminated = pending || /^(?:event|data)(?::|$)/.test(lines.at(-1));
+  return { events, malformed, unterminated };
+}
+
+export function parseSse(text) {
+  return parseSseFrames(text).events;
 }
 
 // Best-effort masks for credentials that show up in tool output. A pattern list cannot promise a clean transcript.
@@ -58,6 +85,14 @@ export function squash(s, width = 160) {
 
 const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
+function mcpOutcome(success) {
+  if (!Array.isArray(success?.content)) return readToolOutcome(success);
+  // Cursor can wrap a TextContent object under a text key in legacy streams.
+  const content = success.content.slice(0, 32).map((part) =>
+    typeof part?.text?.text === "string" ? { type: "text", text: part.text.text } : part);
+  return readToolOutcome({ ...success, content, truncated: success.truncated === true || success.content.length > content.length });
+}
+
 /** The longest string anywhere inside `o` (the body of a result whose shape we do not know). */
 function longestString(o, depth = 0) {
   if (typeof o === "string") return o;
@@ -80,9 +115,9 @@ export function errorHead(name, result) {
   let bad = null;
   if (result.error) bad = result.error.message || result.error.error || JSON.stringify(result.error);
   else if (result.spawnError) bad = `spawnError ${result.spawnError.message || JSON.stringify(result.spawnError)}`;
-  else if (name === "mcp" && result.success) {
+  else if (name === "mcp" && mcpOutcome(result.success) === "failed") {
     const m = /"ok":\s*false[^}]*?"(?:error|message)":\s*"([^"]{0,120})/.exec(JSON.stringify(result.success).replace(/\\"/g, '"'));
-    if (m) bad = `ok:false ${m[1]}`;
+    bad = m ? `ok:false ${m[1]}` : "tool reported failure";
   }
   if (bad === null) return null;
   return `${name}: ${squash(typeof bad === "string" ? bad : JSON.stringify(bad), 90)}`;
@@ -135,7 +170,7 @@ export function groupCalls(events) {
   const map = new Map();
   let anon = 0;
   for (const { event, data } of events) {
-    if (event !== "tool_call") continue;
+    if (event !== "tool_call" || !isObj(data)) continue;
     const id = data.callId || `anon-${++anon}`;
     if (!map.has(id)) map.set(id, { callId: id, name: data.name || "?", args: null, status: data.status, result: undefined });
     foldCallEvent(map.get(id), data);
@@ -147,7 +182,7 @@ export function groupCalls(events) {
  * Rows for one run, in stream order. kinds: status, chat (consecutive assistant chunks merged), thinking (chars only),
  * tool, result, error. A tool row merges the events that share a callId.
  */
-const CHAT_BREAKS = new Set(["tool_call", "thinking", "status", "result", "error"]);
+const CHAT_BREAKS = new Set(["tool_call", "thinking", "status", "result", "error", "user"]);
 
 export function parseRun(sseText, run = {}) {
   const rows = [];
@@ -157,7 +192,8 @@ export function parseRun(sseText, run = {}) {
   for (const { event, data } of parseSse(sseText)) {
     // Assistant text arrives in chunks with streaming `interaction_update` events between them (25,214 of 25,269 gaps
     // measured); only a visible boundary starts a new message.
-    if (CHAT_BREAKS.has(event)) chat = null;
+    if (CHAT_BREAKS.has(event) || (event === "interaction_update" && data?.type === "turn-ended")) chat = null;
+    if (!isObj(data)) continue;
     if (event === "assistant") {
       const t = typeof data.text === "string" ? data.text : "";
       if (!chat) rows.push((chat = { kind: "chat", text: "" }));
@@ -184,6 +220,10 @@ export function parseRun(sseText, run = {}) {
   for (const r of rows) {
     if (r.kind !== "tool") continue;
     r.error = errorHead(r.name, r.result);
+    const success = r.result?.success;
+    r.outcome = r.error ? "failed" : r.status === "running" ? "pending"
+      : r.status === "completed" && isObj(success) && (r.name !== "mcp" || mcpOutcome(success) !== "incomplete")
+        ? "succeeded" : "unknown";
     const b = resultBody(r.name, r.result);
     r.resultSize = b.size;
     r.resultText = b.text;
@@ -220,7 +260,7 @@ export function errorStreak(rows) {
 /** One line per run: status, duration, counts, the final reply head. */
 export function summaryLine(p, width = 140) {
   const fin = p.rows.findLast?.((r) => r.kind === "result") ?? [...p.rows].reverse().find((r) => r.kind === "result");
-  return `RUN ${p.run8} ${p.status} dur=${Math.round((p.durationMs || 0) / 1000)}s calls=${p.stats.calls} err=${p.stats.errors} streak=${errorStreak(p.rows)} elidedArgs=${p.stats.elidedArgs} "${squash(fin?.text || "", width)}"`;
+  return `RUN ${p.run8} ${p.status}${p.replayComplete === false ? " replay=partial" : ""} dur=${Math.round((p.durationMs || 0) / 1000)}s calls=${p.stats.calls} err=${p.stats.errors} streak=${errorStreak(p.rows)} elidedArgs=${p.stats.elidedArgs} "${squash(fin?.text || "", width)}"`;
 }
 
 /**
@@ -241,7 +281,8 @@ export function renderLines(parsed, { only = ONLY, tool, grep, results = false, 
         const showTool = want.has("tools") || (want.has("errors") && r.error);
         if (!showTool) continue;
         if (!want.has("tools") && !r.error) continue;
-        line = `TOOL ${p.run8}#${r.seq} ${r.name} ${r.error ? "ERR" : "ok"} ${argsSummary(r.name, r.args, width)} res=${r.resultSize}c`;
+        const verdict = { failed: "ERR", succeeded: "ok" }[r.outcome] || r.outcome;
+        line = `TOOL ${p.run8}#${r.seq} ${r.name} ${verdict} ${argsSummary(r.name, r.args, width)} res=${r.resultSize}c`;
         if (r.error) line += ` !! ${squash(r.error, width)}`;
         else if (results && r.resultText) line += ` -> ${squash(r.resultText, width)}`;
       } else if (r.kind === "chat" && want.has("chat") && !tool) {
@@ -268,6 +309,7 @@ export function findCall(parsed, ref, { max = 4000 } = {}) {
           ref: `${p.run8}#${r.seq}`,
           name: r.name,
           error: r.error,
+          outcome: r.outcome,
           args: argsSummary(r.name, r.args, 400),
           chars: full.length,
           truncated: full.length > max,
@@ -280,18 +322,23 @@ export function findCall(parsed, ref, { max = 4000 } = {}) {
 }
 
 /** Normalized rows for another tool: bounded and masked, never the raw results. */
-export function jsonRows(parsed, { width = 400, tool, only } = {}) {
+export function jsonRows(parsed, { width = 400, tool, only, grep } = {}) {
   const want = new Set(only || ONLY);
+  const re = grep ? new RegExp(grep, "i") : null;
   const out = [];
+  const emit = (row) => {
+    if (!re || re.test(Object.values(row).join(" "))) out.push(row);
+  };
   for (const p of parsed) {
-    out.push({ kind: "run", run: p.run8, status: p.status, durationMs: p.durationMs ?? null, ...p.stats, streak: errorStreak(p.rows) });
+    out.push({ kind: "run", run: p.run8, status: p.status, replayComplete: p.replayComplete, durationMs: p.durationMs ?? null, ...p.stats, streak: errorStreak(p.rows) });
     for (const r of p.rows) {
       if (r.kind === "tool") {
         if (tool && r.name !== tool) continue;
         if (!want.has("tools") && !(want.has("errors") && r.error)) continue;
-        out.push({ kind: "tool", run: p.run8, seq: r.seq, callId: r.callId, name: r.name, ok: !r.error, error: r.error || null, args: argsSummary(r.name, r.args, width), resultSize: r.resultSize, resultHead: squash(r.resultText, width) });
+        const ok = r.outcome === "succeeded" ? true : r.outcome === "failed" ? false : null;
+        emit({ kind: "tool", run: p.run8, seq: r.seq, callId: r.callId, name: r.name, ok, outcome: r.outcome, error: r.error || null, args: argsSummary(r.name, r.args, width), resultSize: r.resultSize, resultHead: squash(r.resultText, width) });
       } else if ((r.kind === "chat" || r.kind === "result") && want.has("chat") && !tool) {
-        out.push({ kind: r.kind, run: p.run8, ...(r.status && { status: r.status }), text: squash(r.text, width * 5) });
+        emit({ kind: r.kind, run: p.run8, ...(r.status && { status: r.status }), text: squash(r.text, width * 5) });
       }
     }
   }

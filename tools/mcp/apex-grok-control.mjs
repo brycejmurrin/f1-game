@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { lstat, readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { boundedBody, githubRepository, readOrigin, remoteReader } from "./apex-harness-sessions.mjs";
+import { boundedBody, githubRepository, readOrigin } from "./apex-harness-sessions.mjs";
 
 const source = "grok-cloud-agents-api";
 const base = "https://api.cursor.com";
@@ -11,20 +11,20 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const agentId = /^bc-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const runIdPattern = /^run-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const fields = {
-  start: ["prompt"], status: ["sessionId"], followup: ["sessionId", "prompt"],
+  start: ["prompt"], status: ["sessionId", "runId"], followup: ["sessionId", "prompt"],
   steer: ["sessionId", "prompt"], cancel: ["sessionId", "runId"],
   archive: ["sessionId"], unarchive: ["sessionId"],
 };
 
 export const GROK_CONTROL = {
   name: "apex_grok_control", kind: "tree",
-  description: "Tree — start, inspect, follow up, steer, cancel, archive or unarchive a registered Grok cloud agent. Use dryRun to preview.",
+  description: "Tree — manage a registered Grok cloud agent. Pass runId with status to inspect that run. Use dryRun to preview.",
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   inputSchema: {
     type: "object", additionalProperties: false, required: ["operation"],
     properties: {
       operation: { type: "string", enum: Object.keys(fields) },
-      sessionId: { type: "string" }, runId: { type: "string" },
+      sessionId: { type: "string" }, runId: { type: "string", description: "Required for cancel and optional for exact run status." },
       prompt: { type: "string", maxLength: 4096 }, dryRun: { type: "boolean" },
     },
   },
@@ -37,7 +37,8 @@ function validate({ operation, dryRun, ...args }) {
   for (const key of fields[operation]) {
     const value = args[key];
     if (key === "sessionId" && !(typeof value === "string" && agentId.test(value))) return "Pass a bc-<uuid> sessionId.";
-    if (key === "runId" && !(typeof value === "string" && runIdPattern.test(value))) return "Pass a run-<uuid> runId.";
+    if (key === "runId" && !(operation === "status" && value === undefined) &&
+        !(typeof value === "string" && runIdPattern.test(value))) return "Pass a run-<uuid> runId.";
     if (key === "prompt" && !(typeof value === "string" && value.trim() && value.length <= 4096)) return "Pass a prompt of 1–4096 characters.";
   }
   return null;
@@ -46,6 +47,39 @@ function validate({ operation, dryRun, ...args }) {
 const failure = (error, message, details) => ({ ok: false, source, error, message, ...details });
 const singleRepo = (record) => Array.isArray(record?.repos) && record.repos.length === 1 && githubRepository(record.repos[0]?.url) === apexRepository;
 const inScope = (agent, sessionId, environmentId) => agent?.id === sessionId && singleRepo(agent) && agent.env?.id === environmentId;
+const inRun = (run, sessionId, id) => run?.id === id && run.agentId === sessionId;
+const runStates = new Set(["CREATING", "RUNNING", "WAITING_FOR_BACKGROUND_WORK", "FINISHED", "ERROR", "CANCELLED", "EXPIRED"]);
+const providerErrors = {
+  400: { usage_limit_exceeded: "The Grok Cloud Agents account has exhausted its prepaid balance." },
+  403: { feature_unavailable: "The configured account does not have access to this Cloud Agents feature.",
+    plan_required: "The configured account needs an eligible Grok plan." },
+  409: { agent_busy: "An active run is still using this agent. Check its run status before retrying.",
+    agent_archived: "Unarchive the agent before sending work.",
+    run_not_cancellable: "Check the run status. The provider refused cancellation for its current state." },
+  429: { rate_limit_exceeded: "The provider rate limit was exceeded. Wait before retrying." },
+};
+
+async function rejectedRequest(response, details) {
+  const { status } = response;
+  const retry = status === 429 && response.headers.get("Retry-After");
+  if (typeof retry === "string" && /^\d{1,6}$/.test(retry)) details = { ...details, retryAfterSeconds: Number(retry) };
+  const known = providerErrors[status];
+  if (known) {
+    const code = (await boundedBody(response, 8192).then(JSON.parse).catch(() => null))?.error?.code;
+    if (typeof code === "string" && Object.hasOwn(known, code)) return failure(code, known[code], details);
+  }
+  if (!response.bodyUsed) await response.body?.cancel();
+  const code = { 401: "provider_auth_failed", 403: "provider_auth_failed", 404: "session_not_found", 409: "provider_conflict", 429: "rate_limited" }[status] || "provider_error";
+  return failure(code, `The Cloud Agents API returned HTTP ${status}.`, details);
+}
+
+class GrokReadError extends Error {
+  constructor({ error, message, retryAfterSeconds }) {
+    super(message);
+    this.code = error;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
 
 async function privateDirectory(directory) {
   if (typeof directory !== "string" || !isAbsolute(directory)) return false;
@@ -85,7 +119,16 @@ export async function controlGrok(args, { root, signal, mock, env = process.env,
     const directory = env.APEX_GROK_CONTROL_STATE_DIR;
     if (!await privateDirectory(directory)) return failure("state_directory_required", "Configure a private APEX_GROK_CONTROL_STATE_DIR owned by the MCP account.");
     const headers = { Authorization: `Bearer ${key}`, Accept: "application/json" };
-    const read = remoteReader(base, headers, fetchImpl, requestSignal);
+    const request = (route, method, body) => fetchImpl(new URL(route, base), {
+      method, signal: requestSignal, redirect: "error",
+      headers: { ...headers, ...(body && { "Content-Type": "application/json" }) },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+    const read = async (route) => {
+      const response = await request(route, "GET");
+      if (!response.ok) throw new GrokReadError(await rejectedRequest(response));
+      return JSON.parse(await boundedBody(response, 2 * 1024 * 1024));
+    };
     let route = "/v1/agents";
     let body;
     let register;
@@ -104,8 +147,15 @@ export async function controlGrok(args, { root, signal, mock, env = process.env,
       const agent = await read(route);
       if (!inScope(agent, sessionId, environmentId)) return failure("session_out_of_scope", "The Grok session must belong to the configured Apex environment.", target());
       if (operation === "status") {
-        return { ok: true, ...target(), status: safeStatus(agent.status),
+        const lifecycle = { ok: true, ...target(), status: safeStatus(agent.status), statusScope: "agent_lifecycle",
           ...(runIdPattern.test(agent.latestRunId) && { latestRunId: agent.latestRunId }) };
+        if (runId === undefined) return lifecycle;
+        const record = await read(`${route}/runs/${runId}`);
+        if (!inRun(record, sessionId, runId)) return failure("run_out_of_scope", "The Grok run must belong to this session.", target());
+        const run = runStates.has(record.status)
+          ? { id: runId, status: record.status }
+          : { id: runId, status: "UNKNOWN", statusReason: "unrecognized_run_status" };
+        return { ...lifecycle, run };
       }
       if (operation === "followup" || operation === "steer") {
         route += "/runs";
@@ -113,7 +163,7 @@ export async function controlGrok(args, { root, signal, mock, env = process.env,
       } else if (operation === "cancel") {
         route += `/runs/${runId}`;
         const run = await read(route);
-        if (run?.id !== runId || run.agentId !== sessionId) return failure("run_out_of_scope", "The Grok run must belong to this session.", target());
+        if (!inRun(run, sessionId, runId)) return failure("run_out_of_scope", "The Grok run must belong to this session.", target());
         route += "/cancel";
       } else {
         route += `/${operation}`;
@@ -123,29 +173,22 @@ export async function controlGrok(args, { root, signal, mock, env = process.env,
     if (register) await writeFile(register, environmentId, { flag: "wx", mode: 0o600 });
     requestSignal.throwIfAborted();
     submitted = true;
-    const response = await fetchImpl(new URL(route, base), {
-      method: "POST", signal: requestSignal, redirect: "error",
-      headers: { ...headers, ...(body && { "Content-Type": "application/json" }) },
-      ...(body && { body: JSON.stringify(body) }),
-    });
+    const response = await request(route, "POST", body);
     if (!response.ok) {
-      const status = response.status;
-      if (status === 400) {
-        const error = await boundedBody(response, 8192).then(JSON.parse).catch(() => null);
-        if (error?.error?.code === "usage_limit_exceeded") return failure("usage_limit_exceeded", "The Grok Cloud Agents account has exhausted its prepaid balance.", target());
+      if (response.status === 408 || response.status >= 500) {
+        await response.body?.cancel().catch(() => {});
+        return uncertain();
       }
-      if (!response.bodyUsed) await response.body?.cancel();
-      if (status === 408 || status >= 500) return uncertain();
-      const code = { 401: "provider_auth_failed", 403: "provider_auth_failed", 404: "session_not_found", 409: "provider_conflict", 429: "rate_limited" }[status] || "provider_error";
-      return failure(code, `The Cloud Agents API returned HTTP ${status}.`, target());
+      return await rejectedRequest(response, target());
     }
     const accepted = receipt(operation, JSON.parse(await boundedBody(response, 2 * 1024 * 1024)), sessionId, runId, environmentId);
     return accepted ? { ok: true, ...target(), ...accepted } : uncertain();
   } catch (error) {
     if (submitted) return uncertain();
     if (requestSignal.aborted) return failure("aborted", "The Grok request stopped before a provider write.", target());
-    const code = ["provider_auth_failed", "session_not_found", "rate_limited"].includes(error?.code) ? error.code : "provider_error";
-    return failure(code, "Grok could not verify its target or prepare the request.", target());
+    if (error instanceof GrokReadError) return failure(error.code, error.message, { ...target(),
+      ...(error.retryAfterSeconds !== undefined && { retryAfterSeconds: error.retryAfterSeconds }) });
+    return failure("provider_error", "Grok could not verify its target or prepare the request.", target());
   }
 }
 
