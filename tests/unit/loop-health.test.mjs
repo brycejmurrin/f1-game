@@ -453,3 +453,31 @@ test("stall latch: a context-loss latch (no stamp) and a lapsed stamp are never 
   const later = loadStall({ t0: 400 * DAY, seed: { ...loss, "apex26.stallLatch": "0:1" } });
   assert.equal(later.ls.get("apex26.envProbeOff"), "1", "a loss latch written after a lapse is not the watchdog's to clear");
 });
+
+// #9288 m2 (#6454 row 3): LoopHealth.gfxLatch is the one owner of the two lighter-renderer keys. The key names are
+// stored on players' devices and read by RESET RENDERER (renderer-picker.js): they must never change.
+test("gfxLatch: held/hold/release read and write the unchanged apex26.* keys; raw storage errors reach the caller", () => {
+  const ls = new Map();
+  const localStorage = { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => ls.set(k, String(v)), removeItem: (k) => ls.delete(k) };
+  const { LoopHealth } = load({ t: 0 }, { localStorage });
+  const L = LoopHealth.gfxLatch;
+  assert.deepEqual({ ...L.keys }, { envProbeOff: "apex26.envProbeOff", perChunkOff: "apex26.perChunkOff" });
+  assert.ok(Object.isFrozen(L) && Object.isFrozen(L.keys), "the owner and its key table are frozen");
+  assert.equal(L.held("envProbeOff"), false);
+  L.hold("envProbeOff");
+  assert.equal(ls.get("apex26.envProbeOff"), "1", "hold writes \"1\" under the shipped key");
+  assert.equal(L.held("envProbeOff"), true);
+  assert.equal(L.held("perChunkOff"), false, "the two latches are independent");
+  ls.set("apex26.perChunkOff", "true");
+  assert.equal(L.held("perChunkOff"), false, "only the exact \"1\" the writers store counts as held");
+  L.hold("perChunkOff");
+  L.release("envProbeOff");
+  assert.equal(ls.has("apex26.envProbeOff"), false, "release removes the key, not a \"0\"");
+  assert.equal(L.held("perChunkOff"), true);
+  assert.throws(() => L.held("stallLatch"), /unknown latch stallLatch/, "a typo is loud, never a read of apex26.undefined");
+  // Callers keep their own try (webglcontextlost, the slider): the owner must not swallow a blocked store.
+  const blocked = load({ t: 0 }, { localStorage: { getItem() { throw new Error("SecurityError"); }, setItem() { throw new Error("QuotaExceeded"); }, removeItem() { throw new Error("SecurityError"); } } }).LoopHealth.gfxLatch;
+  assert.throws(() => blocked.hold("envProbeOff"), /QuotaExceeded/);
+  assert.throws(() => blocked.held("perChunkOff"), /SecurityError/);
+  assert.throws(() => blocked.release("perChunkOff"), /SecurityError/);
+});
