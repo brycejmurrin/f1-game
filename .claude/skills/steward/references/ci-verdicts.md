@@ -46,3 +46,9 @@ locally and answers `tip-crossed` when one fails.
   ship-push CI run. `ci-watch.mjs --pages` watches it after a deploy-branch push.
 - **Live means your commit is an ANCESTOR of the live `apex-sha`**: ask agent `deploy-research`; never curl
   github.io from the main context.
+
+## Tip fixes
+
+A red deploy branch is claimed through the Board and fixed by a PR; the deploy branch is never pushed to. Before
+opening a tip fix, list the open PRs of the last hour that name the failing test or carry `deploy:red`; if one exists,
+comment there instead of opening a second.
