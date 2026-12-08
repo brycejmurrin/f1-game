@@ -2,6 +2,9 @@
   "files": {
     "js/render/three/tlx-shadow.js": {
       "lines": 3
+    },
+    "js/render/three/tsl-lit.js": {
+      "lines": 4
     }
   }
 }
