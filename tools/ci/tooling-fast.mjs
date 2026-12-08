@@ -55,6 +55,7 @@
  * that pool when the diff's pins point at them, so the edit loop keeps them.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { gitTry } from "../lib/git-run.mjs";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
@@ -338,7 +339,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   const fullPasses = [];
   const evidence = evidenceLog ? beginVerification({ logPath: evidenceLog, files: files.map(rel), source, runtime }) : null;
   if (evidence) emit(verificationMarker(evidence).replace(/^\[tooling-fast\] /, ""));
-  const startHead = source?.head || (fullSuite ? spawnSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).stdout.trim() : "");
+  const startHead = source?.head || (fullSuite ? gitTry(["rev-parse", "HEAD"]) : "");
   const startTree = source?.tree || (fullSuite ? workTreeId(ROOT) : null);
 
   const suiteStart = Date.now();
@@ -704,8 +705,7 @@ export function floorLogPath(branch = currentBranch(), logDir = LOGDIR) {
   return path.join(logDir, `floor-${String(branch || "HEAD").replace(/[^A-Za-z0-9._-]+/g, "-")}.log`);
 }
 function currentBranch() {
-  const g = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: ROOT, encoding: "utf8" });
-  return (g.status === 0 && g.stdout.trim()) || "HEAD";
+  return gitTry(["rev-parse", "--abbrev-ref", "HEAD"]) || "HEAD";
 }
 
 /** The pid of a live registered tooling-fast run, else null (the run-pid record `--stop` reads). */

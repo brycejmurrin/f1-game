@@ -12,14 +12,15 @@
 //   gitTry(args, opts)  → trimmed stdout, or "" on any failure (advisory reads only)
 //
 // `cwd` defaults to the repo root; `run` (gitRun) is injectable for tests;
-// `trim: "end"` keeps leading whitespace (porcelain's index-status column).
+// `trim: "end"` keeps leading whitespace (porcelain's index-status column); `trim: false` keeps the bytes as git
+// wrote them (a `git show <rev>:<file>` compared with the work tree, `-z` lists, porcelain push lines).
 import { spawnSync, execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const BIG = 64 << 20;   // a merge-tree or log of a busy branch overruns spawnSync's 1 MB default
-const trimmer = (trim) => (s) => (trim === "end" ? String(s || "").trimEnd() : String(s || "").trim());
+const trimmer = (trim) => (s) => (trim === false ? String(s || "") : trim === "end" ? String(s || "").trimEnd() : String(s || "").trim());
 
 export function gitRun(args, { cwd = ROOT, run = spawnSync, maxBuffer = BIG, trim, ...opts } = {}) {
   const r = run("git", args, { cwd, encoding: "utf8", maxBuffer, ...opts });

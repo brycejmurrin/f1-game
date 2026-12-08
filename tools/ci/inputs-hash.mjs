@@ -14,7 +14,7 @@
  * (parts census). NO_MEMO=1 in the workflow skips the cache (nightly auditor).
  */
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { gitOut } from "../lib/git-run.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -73,9 +73,7 @@ export function expandInputPaths(declared, root = ROOT) {
     if (d === "." || d === "./") {
       // Index inventory needs no commit history and includes staged new paths.
       // NUL framing preserves tabs/newlines; never traverse directory symlinks.
-      const tracked = execFileSync("git", ["ls-files", "--cached", "--deduplicate", "-z"], {
-        cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
-      });
+      const tracked = gitOut(["ls-files", "--cached", "--deduplicate", "-z"], { cwd: root, trim: false });
       out.push(...tracked.split("\0").filter(Boolean));
       continue;
     }
