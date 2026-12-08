@@ -30,21 +30,16 @@ import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const fixture = (name) => JSON.parse(read("tests/data/save-fixtures/" + name));
 
 function makeDisk(seed = {}) {
-  const m = new Map(Object.entries(seed));
-  return {
-    _m: m,
-    getItem(k) { return m.has(k) ? m.get(k) : null; },
-    setItem(k, v) { m.set(k, String(v)); },
-    removeItem(k) { m.delete(k); },
-    key(i) { return [...m.keys()][i] ?? null; },
-    get length() { return m.size; },
-  };
+  const disk = makeStorage(seed);
+  disk._m = disk._map;
+  return disk;
 }
 
 // The career file stack as save-integrity-phase2.test.mjs boots it.

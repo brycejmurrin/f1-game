@@ -8,6 +8,7 @@ import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/perf/bench-run.js"), "utf8");
 const SPANS = readFileSync(join(ROOT, "js/perf/spans.js"), "utf8");
@@ -412,8 +413,7 @@ test("bench-run summary median: odd → middle, even → mean of the middle pair
 test("bench-run plan storage round trip, GameStore present and absent (#9200)", async () => {
   const settle = () => new Promise((r) => setImmediate(r));
   const mk = (withStore, ls = new Map()) => {
-    const localStorage = { get length() { return ls.size; }, key: (i) => [...ls.keys()][i] ?? null,
-      getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => { ls.set(k, String(v)); }, removeItem: (k) => { ls.delete(k); } };
+    const localStorage = makeStorage(ls);
     const full = (k) => (k.indexOf("apex26.") === 0 ? k : "apex26." + k), via = [];
     const store = { raw: (k) => { via.push("raw"); return localStorage.getItem(full(k)); },
       rawSet: (k, v) => { via.push("rawSet"); localStorage.setItem(full(k), v); return true; },

@@ -7,16 +7,12 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const rel = "js/render/three/tlx-util.js";
 const doc = { createElement: () => ({ width: 0, height: 0 }) };
 const store = new Map();
-const localStorage = {
-  getItem(k) { return store.has(k) ? store.get(k) : null; },
-  setItem(k, v) { store.set(k, String(v)); },
-  removeItem(k) { store.delete(k); },
-  clear() { store.clear(); },
-};
+const localStorage = makeStorage(store);
 const ctx = vm.createContext({ Math, WeakSet, Promise, Error, Uint8ClampedArray, performance, setTimeout, document: doc, localStorage });
 vm.runInContext(fs.readFileSync(new URL("../../" + rel, import.meta.url), "utf8") + "\nglobalThis.__u = TLXUtil;", ctx, { filename: absSrc(rel) });
 const U = ctx.__u;

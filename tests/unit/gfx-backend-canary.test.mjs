@@ -44,6 +44,7 @@ import { seedClipboard } from "../helpers/seed-clipboard.mjs";
 import { bootGlx, recordingOverlay } from "../helpers/glx-mock.mjs";
 import { gameSource, symbolSource, GAME_REL } from "../helpers/game-source.mjs";
 import { bootRendererBoot } from "../helpers/renderer-boot-vm.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -979,16 +980,6 @@ test("nextBackend / prevBackend wrap both ways around webgl2 → three → webgp
   assert.equal(G.backendLabel("three"), "THREE.JS");
   assert.equal(G.backendLabel("webgpu"), "WEBGPU");
 });
-
-function makeStorage(seed) {
-  const m = new Map(Object.entries(seed || {}));
-  return {
-    getItem: (k) => (m.has(k) ? m.get(k) : null),
-    setItem: (k, v) => { m.set(k, String(v)); },
-    removeItem: (k) => { m.delete(k); },
-    _map: m,
-  };
-}
 
 test("RESET RENDERER is injected next to #pm-renderer, not written into the shell", () => {
   // The injection itself (a <button> created inside #pm-display-adv,
@@ -4248,14 +4239,8 @@ test("the boot canary holds across a run of frames, and no path arms it behind s
 function rendererBootRun(ls, { bindPick = true, xrPick = null, realGfx = false, calls = [], ss = new Map(), build = undefined } = {}) {
   const ctx = vm.createContext({
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
-    localStorage: {
-      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
-      setItem: (k, v) => { ls.set(k, String(v)); }, removeItem: (k) => { ls.delete(k); },
-    },
-    sessionStorage: {
-      getItem: (k) => (ss.has(k) ? ss.get(k) : null),
-      setItem: (k, v) => { ss.set(k, String(v)); }, removeItem: (k) => { ss.delete(k); },
-    },
+    localStorage: makeStorage(ls),
+    sessionStorage: makeStorage(ss),
     ApexXR: { bootPick: () => xrPick },
     // requestAdapter must resolve: unset default skips three.webgpu when it is null.
     navigator: { gpu: { requestAdapter: async () => ({}) } },
@@ -4284,14 +4269,8 @@ test("unset default skips three.webgpu when requestAdapter is null", async () =>
   const ss = new Map();
   const ctx = vm.createContext({
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
-    localStorage: {
-      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
-      setItem: (k, v) => { ls.set(k, String(v)); }, removeItem: (k) => { ls.delete(k); },
-    },
-    sessionStorage: {
-      getItem: (k) => (ss.has(k) ? ss.get(k) : null),
-      setItem: (k, v) => { ss.set(k, String(v)); }, removeItem: (k) => { ss.delete(k); },
-    },
+    localStorage: makeStorage(ls),
+    sessionStorage: makeStorage(ss),
     ApexXR: { bootPick: () => null },
     navigator: { gpu: { requestAdapter: async () => null } },
     location: { reload() { throw new Error("no reload expected"); } },

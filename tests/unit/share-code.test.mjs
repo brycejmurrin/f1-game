@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 const SRC = "js/ui/share-code.js";
 const j = (v) => JSON.parse(JSON.stringify(v));
 
@@ -641,11 +642,7 @@ test("failed completion marker leaves durable pending recovery; failed Undo mark
 test("UNDO of a setup code on an empty store leaves the key absent, not pinned to the garage default (#2191)", () => {
   const { ShareCode, sandbox } = harness();
   const disk = new Map();
-  sandbox.localStorage = {
-    getItem: (k) => (disk.has(k) ? disk.get(k) : null),
-    setItem: (k, v) => disk.set(k, String(v)),
-    removeItem: (k) => disk.delete(k),
-  };
+  sandbox.localStorage = makeStorage(disk);
   sandbox.Log = { warn() {}, info() {}, debug() {}, error() {}, enabled: () => false };
   sandbox.window = sandbox;
   const ctx = vm.createContext(sandbox);

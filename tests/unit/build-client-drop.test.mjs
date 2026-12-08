@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const src = readFileSync(new URL("../../js/track/build-client.js", import.meta.url), "utf8");
 
@@ -29,7 +30,7 @@ function page(globals = {}) {
   const ctx = vm.createContext({
     console, URL, Promise,
     Worker: FakeWorker,
-    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) },
+    localStorage: makeStorage(store),
     location: { href: "https://example.test/index.html" },
     document: { readyState: "complete", getElementById: () => null, querySelectorAll: () => [] },
     ApexRoster: { TRACK_VM: ["fixture-track-a.js"], TRACK_WORKER_EXTRA: [] },
@@ -131,7 +132,7 @@ function client({ answer = "never", lazyV = null } = {}) {
     Log: { info() {}, warn() {}, debug() {} }, window: { __APEX_BUILD: 7 }, location: { href: "http://x/index.html" },
     document: { querySelectorAll: () => [], readyState: "loading", addEventListener() {},
       getElementById: (id) => (id === "apex-lazy-v" && lazyV ? { textContent: JSON.stringify(lazyV) } : null) },
-    localStorage: { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) },
+    localStorage: makeStorage(mem),
     requestIdleCallback: (fn) => { idles.push(fn); return idles.length; },
     ApexRoster: { TRACK_VM: ["js/track/core/geom.js"], TRACK_WORKER_EXTRA: [] },
     Worker: class {
@@ -274,7 +275,7 @@ function readyPage({ adopt = () => true } = {}) {
   const ctx = vm.createContext({
     console, URL, Promise,
     Worker: FakeWorker,
-    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) },
+    localStorage: makeStorage(store),
     location: { href: "https://example.test/index.html" },
     document: { readyState: "complete", getElementById: () => null, querySelectorAll: () => [] },
     ApexRoster: { TRACK_VM: ["fixture-track-a.js"], TRACK_WORKER_EXTRA: [] },

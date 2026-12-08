@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { WebGPURenderer, InspectorBase } from "../../vendor/three-0.187.0/three.webgpu.min.js";
 import { ROOT, read } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 
 
@@ -44,7 +45,7 @@ function load(search, { hostname = "localhost", protocol = "http:", webdriver = 
   const sb = {
     location: { search, hostname, protocol },
     navigator: { webdriver },
-    localStorage: { getItem: (k) => (disk.has(k) ? disk.get(k) : null), setItem: (k, v) => disk.set(k, String(v)) },
+    localStorage: makeStorage(disk),
     Log: { info() {} },
     document: document || { body: { appendChild() {} }, createElement: () => ({ style: {}, setAttribute() {}, addEventListener() {}, parentNode: null }) },
     __importInspector: importInspector || (() => Promise.reject(new Error("unexpected inspector import"))),

@@ -14,6 +14,7 @@ import { viewerHtml } from "../../tools/viewer/viewer-data.mjs";
 import { CAT_FRAME } from "../../tools/viewer/viewer-shots.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 /** An inert value: any property is another inert value (kept, so writes stick),
  *  calls return the receiver's sibling, numbers coerce to 0. Never thenable. */
@@ -78,7 +79,7 @@ function boot(sel) {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     ResizeObserver: class { observe() {} },
     MutationObserver: class { observe() {} },
-    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); } },
+    localStorage: makeStorage(store),
   };
   sandbox.window = sandbox; sandbox.globalThis = sandbox;
   const ctx = vm.createContext(sandbox);

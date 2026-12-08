@@ -9,6 +9,7 @@ import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { evalRealRace } from "../helpers/eval-real-race.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const apiSource = (await Promise.all(["api-transport", "api"].map((name) =>
   readFile(new URL(`../../js/data/${name}.js`, import.meta.url), "utf8")))).join("\n");
@@ -320,8 +321,7 @@ test("a session result cached before the session froze is refetched, not served 
       return { ok: true, status: 200, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) };
     },
     AbortController,
-    localStorage: { get length() { return store.size; }, key: (i) => [...store.keys()][i] ?? null,
-      getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    localStorage: makeStorage(store),
     Date: FakeDate, setTimeout: (f) => setImmediate(f), clearTimeout() {},
   });
   seedLog(context);
@@ -1130,8 +1130,7 @@ function routeHarness(routes, { store = new Map(), start = Date.parse("2026-10-1
         headers: { get: () => null }, json: async () => JSON.parse(text), text: async () => text };
     },
     AbortController,
-    localStorage: { get length() { return store.size; }, key: (i) => [...store.keys()][i] ?? null,
-      getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    localStorage: makeStorage(store),
     Date: FakeDate, setTimeout: (f) => setImmediate(f), clearTimeout() {},
   });
   seedLog(context);
@@ -1645,8 +1644,7 @@ test("an empty meetings(year) answer is not kept in the cache (#9044 C5)", async
       return { ok: true, status: 200, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) };
     },
     AbortController, Date,
-    localStorage: { get length() { return store.size; }, key: (i) => [...store.keys()][i] ?? null,
-      getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    localStorage: makeStorage(store),
     setTimeout: (f) => setImmediate(f), clearTimeout() {},
   });
   seedLog(context);
@@ -1674,8 +1672,7 @@ test("the latest session, once frozen, gets the historic TTL, not 10 min (#9044 
       return { ok: true, status: 200, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) };
     },
     AbortController,
-    localStorage: { get length() { return store.size; }, key: (i) => [...store.keys()][i] ?? null,
-      getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    localStorage: makeStorage(store),
     Date: FakeDate, setTimeout: (f) => setImmediate(f), clearTimeout() {},
   });
   seedLog(context);

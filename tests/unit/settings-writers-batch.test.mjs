@@ -17,6 +17,7 @@ import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { PROFILES, bootSettingsVm, runSettingsSteps } from "../helpers/settings-apply-vm.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const BASELINE = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/settings-apply-baseline.json"), "utf8"));
 
@@ -24,8 +25,7 @@ const BASELINE = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/settings
 function realStore(seed) {
   const m = new Map();
   const ctx = { console, Log: { warn() {}, info() {}, error() {}, debug() {} },
-    localStorage: { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k),
-      clear: () => m.clear(), key: (i) => [...m.keys()][i] ?? null, get length() { return m.size; } } };
+    localStorage: makeStorage(m) };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   seedSaveMigrate(ctx);

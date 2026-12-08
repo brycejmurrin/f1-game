@@ -9,6 +9,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/core/dev-flags.js"), "utf8");
 
@@ -17,11 +18,7 @@ function boot({ search = "", hash = "", store = {}, gameStore = null } = {}) {
   const loc = { search, hash };
   const sb = {
     location: loc,
-    localStorage: {
-      getItem(k) { return disk.has(k) ? disk.get(k) : null; },
-      setItem(k, v) { disk.set(k, String(v)); },
-      removeItem(k) { disk.delete(k); },
-    },
+    localStorage: makeStorage(disk),
   };
   if (gameStore) sb.GameStore = { store: { raw: (k) => (k in gameStore ? gameStore[k] : null) } };
   sb.window = sb;

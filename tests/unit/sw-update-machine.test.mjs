@@ -13,6 +13,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { createSwWorld } from "./fixtures/fake-sw-container.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 const INDEX = read("index.html");
@@ -62,7 +63,7 @@ function updateCheck(world, page) {
 async function run(changedBytes) {
   const world = createSwWorld();
   const session = new Map();
-  const sessionStorage = { getItem: (k) => (session.has(k) ? session.get(k) : null), setItem: (k, v) => session.set(k, String(v)) };
+  const sessionStorage = makeStorage(session);
   world.deploy(N, "sw-source-1");
   await loadPage(world, sessionStorage, "");                 // first visit: install N
   let page = await loadPage(world, sessionStorage, "");     // a later launch, controlled by N
@@ -115,7 +116,7 @@ function guardPage({ answer, timers }) {
     location: { search: "", pathname: "/", hash: "", replace: (u) => replaced.push(u) },
     history: { state: null, replaceState() {} },
     navigator: {},
-    sessionStorage: { getItem: (k) => (session.has(k) ? session.get(k) : null), setItem: (k, v) => session.set(k, String(v)) },
+    sessionStorage: makeStorage(session),
     fetch: () => answer.promise,   // ignores the abort signal: the deadline must hold anyway
     setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; },
     clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].cleared = true; },

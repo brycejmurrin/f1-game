@@ -14,6 +14,7 @@ import vm from "node:vm";
 import path from "node:path";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 const require = createRequire(import.meta.url);
 const { buildContext } = require("../../tools/track/verify-track.cjs");
 const MANIFEST = require("../../tools/manifest.cjs");
@@ -231,7 +232,7 @@ test("a worker error answers an error message, never a throw", async () => {
 
 test("BUILD IN BACKGROUND's write flips exactly what enabled() (and loadTrackStepped) reads", () => {
   const mem = new Map();
-  main.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) };
+  main.localStorage = makeStorage(mem);
   main.Worker = main.Worker || class {};
   main.navigator = { hardwareConcurrency: 4 };
   const C = main.TrackBuildClient;
@@ -253,7 +254,7 @@ test("turning BUILD IN BACKGROUND off terminates the worker; on spawns a fresh o
   const ctx = vm.createContext({ Promise, Map, URL, setTimeout, console,
     Log: { info() {}, warn() {}, debug() {} }, window: { __APEX_BUILD: 1 }, location: { href: "http://x/index.html" },
     document: { querySelectorAll: () => [], readyState: "loading", addEventListener() {} },
-    localStorage: { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) },
+    localStorage: makeStorage(mem),
     ApexRoster: { TRACK_VM: ["js/track/core/geom.js"], TRACK_WORKER_EXTRA: [] },
     Worker: class { constructor() { this.terminated = 0; this.posted = []; made.push(this); }
       postMessage(m) { this.posted.push(m.type); } terminate() { this.terminated++; } } });

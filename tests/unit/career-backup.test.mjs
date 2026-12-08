@@ -34,6 +34,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 // The REAL predicate from js/data/teams.js (not a hand copy that can drift from it).
 const realIsReal = (() => {
@@ -73,11 +74,7 @@ function loadHarness(options = {}) {
     Math, JSON, Object, Array, String, Number, Date, Set, Map, Promise, Blob,
     isNaN, isFinite, parseInt, console, setTimeout, clearTimeout, queueMicrotask,
     URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
-    localStorage: {
-      getItem: (k) => disk.has(k) ? disk.get(k) : null,
-      setItem: (k, v) => disk.set(k, String(v)),
-      removeItem: (k) => disk.delete(k),
-    },
+    localStorage: makeStorage(disk),
     window: {
       addEventListener: (name, fn) => listeners.set(name, fn),
       __APEX_BUILD: "test-build",
