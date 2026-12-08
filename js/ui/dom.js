@@ -127,9 +127,9 @@ const Dom = (function () {
 
   // A closed fold's summary line: `bits` is [[key, label], …]; each pair becomes
   // <span data-fold="key">label</span>, separated by " · ". The labels are the
-  // callers' constants; < > " escaped too: TILT carries a stored value (#5900).
+  // callers' constants; & < > " escaped too: TILT carries a stored value (#5900, #9480).
   const foldHtml = new WeakMap();
-  const esc = (v) => String(v).replace(/[<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";");
+  const esc = (v) => String(v).replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";");
   function paintFold(target, bits) {
     if (!target) return;
     const html = bits.map((p, i) =>

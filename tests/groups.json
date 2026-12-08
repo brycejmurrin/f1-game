@@ -502,6 +502,7 @@
     "tests/unit/dom-is-desktop.test.mjs",
     "tests/unit/dom-one-of.test.mjs",
     "tests/unit/dom-ownership.test.mjs",
+    "tests/unit/dom-paint-fold.test.mjs",
     "tests/unit/dom-pressed-roving.test.mjs",
     "tests/unit/drill-grip.test.mjs",
     "tests/unit/drill-host-hardening.test.mjs",
