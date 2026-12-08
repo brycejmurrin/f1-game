@@ -28,8 +28,9 @@
 // train, so the suspect set halves each round; a car that was alone in a red train is left out until its head changes.
 // SPLIT BISECT (#8353 row 4): the bisect train carries only that suspect half, and every other car rides the train
 // stacked on it (bisectAccept modes, bisectMode), so a red bisect never holds a green car that was not a suspect. A build
-// stacked on a train that carries NO suspect is itself the bisect train, and only a merged train that carried a suspect
-// ends the bisect (STACKED TRAINS, 2026-12-03). When the red's failing tests name exactly one suspect's diff, that car
+// stacked on a train that carries NO suspect takes the innocents like a build onto the tip (BISECT ON A STACK, #9340
+// row I; the bisect half rides a fold no other car boards, or once a suspect starves), and only a merged train that
+// carried a suspect ends the bisect (STACKED TRAINS, 2026-12-03). When the red's failing tests name exactly one suspect's diff, that car
 // is the whole suspect set and rides the bisect train alone (TARGETED SUSPECT, 2026-12-04). A red no car caused (a test that also fails on the base, a stale
 // baseline row: classifyRed) closes stale and halves nothing (NOT THE CARS' RED); a red on specs first runs them on the
 // base (BASE RUN). A train
@@ -246,14 +247,17 @@ export const PARALLEL = "parallel";
  *  speculative CI runs beside the bisect train's, and a red bisect rebases it onto the tip, never halving it); `mode`
  *  "others" is that stacked train: no suspect boards it (they wait on the bisect's verdict), every other car at full
  *  size. "all" (default) is the old mixed train. */
-export function bisectAccept({ suspects = new Set(), cap = TRAIN_MAX, accept = null, mode = "all", under = 0 }) {
-  // "others" is chosen by bisectMode only when train #`under` holds a suspect, so its refusal text is true.
+export function bisectAccept({ suspects = new Set(), cap = TRAIN_MAX, accept = null, mode = "all", under = 0, stacked = false }) {
+  // `under`: set by planTrain only when train #`under` holds a suspect, so its refusal text is true. `stacked`: a fold
+  // stacked on a train that holds none (BISECT ON A STACK below): the suspects WAIT there, so the starvation bound counts it.
   if (!suspects.size || cap >= TRAIN_MAX) return accept;
   let took = 0;
   return (x) => {
     const sus = suspects.has(x.car.pr);
     if (mode === "suspects" && !sus) return { ok: false, why: `${PARALLEL}: the train stacked on this one once it runs, else the next train (it did not ride the red train; the bisect train carries only its suspects)` };
-    if (mode === "others" && sus) return { ok: false, why: under ? `${WAITING}: the next train (it rode the red train; train #${under} under this one carries the bisect half)` : `${PARALLEL}: the train stacked on this one (it rode the red train; INNOCENTS FIRST: the bisect half rides on top of the other cars' train)` };
+    if (mode === "others" && sus) return { ok: false, why: under ? `${WAITING}: the next train (it rode the red train; train #${under} under this one carries the bisect half)`
+      : stacked ? `${WAITING}: the next train (it rode the red train; INNOCENTS FIRST on a stack: the bisect half rides a fold no other car boards, or once a suspect has waited ${STARVE_TRAINS} trains)`
+        : `${PARALLEL}: the train stacked on this one (it rode the red train; INNOCENTS FIRST: the bisect half rides on top of the other cars' train)` };
     if (sus && took >= cap) return { ok: false, why: `${WAITING}: the next train (it rode the red train; this one takes ${cap} of its cars, bisect)` };
     const a = accept ? accept(x) : { ok: true };
     if (a?.ok && sus) took++;
@@ -270,11 +274,18 @@ export function bisectAccept({ suspects = new Set(), cap = TRAIN_MAX, accept = n
  *  INNOCENTS FIRST (#9184 row 2, 2026-12-08: on 12-06 eleven innocent cars waited 2–3.5 h stacked on serial bisect
  *  trains). A fold onto the TIP is "others": the cars that did not ride the red train go first, onto the tip, at full
  *  size, and the bisect half is the train stacked on them (planTrain folds the suspects onto the tip instead when no
- *  other car boards). A red bisect half then costs the innocents nothing: they are already under it. Pure. */
-export function bisectMode({ bisecting = false, under = new Set(), suspects = new Set() } = {}) {
+ *  other car boards). A red bisect half then costs the innocents nothing: they are already under it.
+ *  BISECT ON A STACK (#9340 row I, Bryce's "Yes, after rows A–D" 2026-12-08 ~08:01Z; run 48002616782): a fold stacked
+ *  on a train with no suspect was "suspects", so on 12-08 06:41Z the stack on #9316 (its 3 cars all innocents) carried
+ *  #9182 alone and refused 11 innocent cars (7 green) as `parallel` for ~46 min. It now bisects like a fold onto the
+ *  tip: "others" (innocents board at full size, the suspects wait; planTrain folds the suspects when no other car
+ *  boards). Liveness: once a suspect is in `starved` (named WAITING in STARVE_TRAINS train bodies) the stacked fold is
+ *  "suspects" again, so a steady queue of innocents cannot starve the bisect half. Pure. */
+export function bisectMode({ bisecting = false, under = new Set(), suspects = new Set(), starved = new Set() } = {}) {
   if (!bisecting) return "all";
   if (!under.size) return "others"; // INNOCENTS FIRST (#9184 row 2): a fold onto the tip carries the cars that were not suspects
-  return [...under].some((pr) => suspects.has(pr)) ? "others" : "suspects";
+  if ([...under].some((pr) => suspects.has(pr))) return "others"; // stacked on the bisect half
+  return [...suspects].some((pr) => starved.has(pr)) ? "suspects" : "others"; // BISECT ON A STACK (#9340 row I)
 }
 /** PRs named WAITING in at least `bound` of the given train bodies (newest trains, closed or open). Pure. */
 export function starvedPrs(bodies, bound = STARVE_TRAINS) {
@@ -1358,10 +1369,14 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
   }
   // SPLIT BISECT (#8353 row 4): the bisect train takes only suspects; the train stacked on it takes only the others. A
   // bisect train with no suspect left to board (excluded, conflicting, screened red) folds as the old mixed train, so
-  // the other cars never wait on a bisect that cannot run. A fold stacked on a train with no suspect aboard is the
-  // bisect train too (bisectMode).
+  // the other cars never wait on a bisect that cannot run. A fold stacked on a train with no suspect aboard takes the
+  // innocents like a fold onto the tip, unless a suspect has starved (bisectMode, BISECT ON A STACK).
   const bisecting = bisect && hist.suspects.size > 0 && suspectCap < max;
-  const mode = bisectMode({ bisecting, under, suspects: hist.suspects });
+  const mode = bisectMode({ bisecting, under, suspects: hist.suspects, starved });
+  // The train underneath holds a suspect (the bisect half): only then do the refusals name it, and only a fold with
+  // none under it (the tip, or a stack on innocents: BISECT ON A STACK) folds the suspects when no other car boards.
+  const underSus = [...under].some((pr) => hist.suspects.has(pr));
+  const splitOpts = { suspects: hist.suspects, cap: suspectCap, mode, under: underSus ? onto?.number || 0 : 0, stacked: under.size > 0 && !underSus };
   // A LANE FOR A BROAD CAR (above): a broad car passed over by STARVE_TRAINS trains rides the next train alone.
   // LANE FROM THE SCREEN (#9184 row 1): `laneHint` undefined (the screen, --plan) picks the lane here; a number (the
   // build, from its screen file: 0 = none) takes the screen's pick and never re-derives it, so the build cannot pick a
@@ -1388,7 +1403,7 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
     if (fl.error) return { error: fl.error };
     if (fl.cars.length) {
       if (laneHint === undefined && acceptOn && rest.length) {
-        const pre = foldCars({ base, cars: rest, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode, under: onto?.number || 0 }) });
+        const pre = foldCars({ base, cars: rest, cwd, git, max, accept: bisectAccept({ ...splitOpts, accept: acceptOn }) });
         if (pre.error) return { error: pre.error };
       }
       for (const c of ready) if (c.pr !== lane.pr) skipped.push({ pr: c.pr, why: `${WAITING}: the next train (#${lane.pr} rides this one alone: a broad car's lane)` });
@@ -1397,15 +1412,16 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
     log(`  broad-car lane: #${lane.pr} did not fold (${fl.dropped.map((d) => d.why).join("; ") || "refused"}); the normal fold of the other cars runs`);
     skipped.push(...fl.dropped);
   }
-  let fold = foldCars({ base, cars: rest, cwd, git, max, from, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode, under: onto?.number || 0 }) });
+  let fold = foldCars({ base, cars: rest, cwd, git, max, from, accept: bisectAccept({ ...splitOpts, accept: acceptOn }) });
   if (!fold.error && mode === "suspects" && !fold.cars.length && rest.some((c) => !hist.suspects.has(c.pr))) {
     log("  split bisect: no suspect boards, so the other cars fold as one mixed train");
     fold = foldCars({ base, cars: rest, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn }) });
   }
-  // INNOCENTS FIRST: onto the tip with no other car to board, the bisect half itself is this train.
+  // INNOCENTS FIRST: onto the tip, or a stack on a train with no suspect (#9340 row I), with no other car to board, the
+  // bisect half itself is this train.
   // `rest`, like the folds above: a lane car the screen kept out stays out.
-  if (!fold.error && mode === "others" && !under.size && !fold.cars.length && rest.some((c) => hist.suspects.has(c.pr))) {
-    log("  innocents first: no other car boards, so the bisect half folds onto the tip");
+  if (!fold.error && mode === "others" && !underSus && !fold.cars.length && rest.some((c) => hist.suspects.has(c.pr))) {
+    log(`  innocents first: no other car boards, so the bisect half folds onto ${onto ? `train #${onto.number}` : "the tip"}`);
     fold = foldCars({ base, cars: rest, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode: "suspects" }) });
   }
   if (fold.error) return { error: fold.error };
