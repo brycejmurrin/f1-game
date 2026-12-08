@@ -1286,6 +1286,7 @@ const LAZY_AUDIO = [
   "js/audio/cues.js",
   "js/audio/engine.js",
   "js/audio/music-lib.js",
+  "js/audio/spotify-auth.js", // SpotifyAuth: token store, PKCE, token endpoint (#9274 m1)
   "js/audio/spotify.js",
   "js/audio/rivals.js",
   "js/audio/crowd.js",
@@ -1301,6 +1302,7 @@ const LAZY_AUDIO = [
   "js/audio/driving-cues.js",
 ];
 const LAZY_AUDIO_EDGES = [
+  ["js/audio/spotify-auth.js", "js/audio/spotify.js"], // eval-time destructure of SpotifyAuth
   ["js/audio/signal.js", "js/audio/engine.js"],
   ["js/audio/soundtrack.js", "js/audio/engine.js"],
   ["js/audio/radio-fx.js", "js/audio/engine.js"],
