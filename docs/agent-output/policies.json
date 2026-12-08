@@ -646,6 +646,11 @@
       "presentation": "native",
       "preserve": "every offending line verbatim (PR, line number, keyword ref, quoted body line) and the = closing-refs verdict; exit 1 on a ref that would close an open PR, 3 when it cannot judge"
     },
+    "tools/ci/config-carry.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One #n carry routine|protected <head8> or #n re-read <paths> line each, then = config-carry; --json; exit 1 due, 3 API"
+    },
     "tools/ci/config-paths.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -809,7 +814,7 @@
     "tools/ci/land-stall.mjs": {
       "action": "keep-native",
       "presentation": "native",
-      "preserve": "One LAND-STALL / TRAIN-IDLE / CLEAN-UNARMED / LAND-QUEUE line each, then = land-stall; exit 1 on a stall, 3 API"
+      "preserve": "One LAND-STALL / TRAIN-IDLE / CLEAN-UNARMED / LAND-QUEUE / CONFIG-VOID line each, then = land-stall; exit 1 on a stall, 3 API"
     },
     "tools/ci/leg-early-exit.mjs": {
       "action": "keep-native",
@@ -1105,6 +1110,16 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "train number, outcome and close reason, every car with its head, the CI tally, the gate state and description, each screen/build job's = merge-train lines; exit 3 when it cannot judge"
+    },
+    "tools/ci/pr-line.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One PR line per number in the order asked: head, state, mergeable, labels, merge time and commit; an unreadable PR keeps its line and exit 3; --files rows"
+    },
+    "tools/ci/job-log.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The == job header with its line and match counts, numbered --grep lines and the --max cut notice, failing test titles and the ##[error] tail; log unavailable is exit 3"
     },
     "tools/ci/twinned-specs.mjs": {
       "action": "targeted-summary",

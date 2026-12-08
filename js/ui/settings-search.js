@@ -136,8 +136,9 @@ const SettingsSearch = (function () {
     optionText.set(row.target, { el: target, sig: optionSig(target), labels });
     return labels + " " + extra;
   }
+  const wordsOf = (q) => String(q || "").replace(/[-_]/g, " ").toLowerCase().split(/\s+/).filter(Boolean); // "-"/"_" are spaces
   function find(query) {
-    const words = String(query || "").replace(/[-_]/g, " ").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = wordsOf(query);
     if (!words.length) return optionText.clear(), [];
     // One chip per destination: catalog rows that share a page and target ("backup", "share code") read as duplicates.
     const out = [], seen = new Set();
@@ -154,7 +155,7 @@ const SettingsSearch = (function () {
   // A chip group (Home scene: Mix environments · Night garage · …) is one row:
   // focus the chip the query names, not the group's first chip (#8339).
   function namedChip(target, query) {
-    const words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+    const words = wordsOf(query);
     if (!words.length) return null;
     let best = null, bestN = 0;
     for (const b of target.querySelectorAll("button")) {

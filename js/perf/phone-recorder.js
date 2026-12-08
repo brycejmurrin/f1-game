@@ -234,7 +234,13 @@ const PhoneRecorder = (function () {
       return s;
     }
     function persist() {
-      const txt = serialize();
+      let txt = serialize();
+      // Over the storage budget: mirror the NEWEST samples. Skipping the write left an older, smaller copy
+      // in storage, which adopt() then loaded as the latest after a tab kill. SHARE still carries every sample.
+      for (let keep = rec ? rec.samples.length : 0; txt.length > MAX_SAVE_CHARS && keep > 0;) {
+        keep >>= 1;
+        txt = JSON.stringify(Object.assign({}, rec, { samples: keep ? rec.samples.slice(-keep) : [], truncated: true, mirroredSamples: keep }));
+      }
       if (txt.length <= MAX_SAVE_CHARS) env.save(txt);
     }
     function start(opts) {

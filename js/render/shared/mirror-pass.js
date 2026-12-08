@@ -47,7 +47,9 @@ const MirrorPass = (function () {
   //        GLX / WGX draw the mirror as before.
   //   CPU: the re-rank (FrameLights.viewLights) is reused while the eye stays
   //        within RERANK_M of the last rank, the aim within ~2 deg, for at most
-  //        RERANK_EVERY mirror frames; this frame's tail-lights are always fresh.
+  //        RERANK_EVERY mirror frames. A held frame keeps the rank but not the
+  //        colour: it re-asks viewLights from the held eye, a re-tint (#9435),
+  //        so lamp colour, flicker and this frame's tail-lights are always fresh.
   // apex26.tlxMirLampCap: unset = 8, "0" = the cap off (the full ranked
   // set on every backend), 1..48 = that cap. The list handed to the pass
   // is shortened to the cap, so GLX / WGX / TLX all break their lamp loop
@@ -136,13 +138,12 @@ const MirrorPass = (function () {
     const _sv = { viewProj: null, view: null, proj: null, invProj: null, invViewProj: null, eye: null, cullDist: 0, lite: undefined, freezeInst: undefined, sky: null, tune: undefined, lights: null, tailStart: 0, tailCount: 0, lampCap: undefined };
     let _instFreezeSkips = 0, _instRefresh = 0;
     const _aim = [0, 0, 0];   // the pass camera's ground-plane aim, for FrameLights.viewLights
-    // E9's held re-rank: the ranked lamps (no tail-lights) of the last viewLights
-    // call, where and which way it ranked from, and how many frames it has served.
-    const _vlBuf = [], _vlEye = [0, 0, 0], _vlAim = [0, 0, 0];
+    // E9's held re-rank: where and which way the last viewLights call ranked from,
+    // and how many frames it has served.
+    const _vlEye = [0, 0, 0], _vlAim = [0, 0, 0];
     const _capBuf = [];
     const _capRanks = [];
-    const _vlOut = { lights: null, tailStart: 0, tailCount: 0 };
-    let _vlLamps = 0, _vlAge = Infinity, _vlTrack = null, _vlSrc = null, _vlRanks = 0, _vlHeld = 0;
+    let _vlAge = Infinity, _vlTrack = null, _vlSrc = null, _vlRanks = 0, _vlHeld = 0;
     function mirrorLights(frame) {
       if (typeof FrameLights === "undefined" || !FrameLights.viewLights) return null;
       const L = frame.lights;
@@ -151,13 +152,13 @@ const MirrorPass = (function () {
         const al = Math.hypot(_aim[0], _aim[2]) * Math.hypot(_vlAim[0], _vlAim[2]) || 1;
         if (dx * dx + dy * dy + dz * dz < RERANK_M * RERANK_M
             && (_aim[0] * _vlAim[0] + _aim[2] * _vlAim[2]) / al > RERANK_AIM_COS) {
-          _vlAge++; _vlHeld++;
-          const tc = frame.tailCount | 0, ts = tc > 0 ? frame.tailStart | 0 : (L.length / 15) | 0;
-          let j = _vlLamps * 15;
-          for (let i = ts * 15, n = (ts + tc) * 15; i < n; i++) _vlBuf[j++] = L[i];
-          _vlBuf.length = j;
-          _vlOut.lights = _vlBuf; _vlOut.tailStart = _vlLamps; _vlOut.tailCount = tc;
-          return _vlOut;
+          // RANK HELD, COLOUR FRESH (#9435). Asked from the HELD eye and aim, viewLights sees no eye motion since
+          // its rank (its standstill rule skips the age budget) and takes its reuse path: the same members in order,
+          // re-tinted with this frame's LAMP LEVEL, flicker, warm-up and entry ramp, O(cap) and no heap rebuild.
+          // Copying the held lamps and only refreshing the tail-lights left them up to RERANK_EVERY frames stale.
+          // A null answer (the main view did not rank this frame) falls through to the rank below.
+          const held = FrameLights.viewLights(frame, _vlEye, _vlAim);
+          if (held) { _vlAge++; _vlHeld++; return held; }
         }
       }
       // viewLights reuses its heap while the rear eye stays inside FrameLights'
@@ -165,10 +166,7 @@ const MirrorPass = (function () {
       const vl = FrameLights.viewLights(frame, _eye, _aim);
       _vlAge = Infinity;
       if (!vl || !(_lampCap > 0)) return vl;
-      const n = vl.lights.length;
-      for (let i = 0; i < n; i++) _vlBuf[i] = vl.lights[i];
-      _vlBuf.length = n;
-      _vlLamps = vl.tailStart; _vlAge = 0; _vlRanks++;
+      _vlAge = 0; _vlRanks++;
       _vlTrack = G.track; _vlSrc = L;
       for (let i = 0; i < 3; i++) { _vlEye[i] = _eye[i]; _vlAim[i] = _aim[i]; }
       return vl;
@@ -203,7 +201,7 @@ const MirrorPass = (function () {
       for (let i = tailFrom; i < tailTo; i++) _capBuf[j++] = src[i];
       _capBuf.length = j;
       _capOut.tailStart = keepLamps; _capOut.tailCount = tc;
-      return _capOut;   // scratch, as _vlOut: read at once by pass(), never kept
+      return _capOut;   // scratch: read at once by pass(), never kept
     }
     const _capOut = { lights: _capBuf, tailStart: 0, tailCount: 0 };
     // THE SUN'S VIEW-DEPENDENT TERMS STAY OUT OF THE MIRROR (a phone report:

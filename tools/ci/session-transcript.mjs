@@ -29,6 +29,7 @@
 //   node tools/ci/session-transcript.mjs <page.txt>... --tally skills,cache-breaks   # Skill calls by name; turns whose cache read fell > 50 %
 //   node tools/ci/session-transcript.mjs <page.txt>... --tally agents   # per thread (main / subagent type): lsp · grep · read · browser shares
 //   node tools/ci/session-transcript.mjs <page.txt>... --tally tools,bash,denials   # calls per tool; Bash calls per command head; every denied call
+//   node tools/ci/session-transcript.mjs <page.txt>... --tally bash-shapes [--top 30] [--json]   # Bash calls by whole-command SHAPE (ids, shas, heredocs folded): calls, sessions, failed/refused/retried, median s; pages of MANY sessions in one call
 //   node tools/ci/session-transcript.mjs <page.txt>... --created <iso> --updated <iso> [--cost <usd>]   # the get_session fields inline: refuse another session's page, no saved file needed
 //
 // MISATTRIBUTION (tx-bryce-routines-failed X3, 2026-10-26): `list_events` on an archived session can return ANOTHER
@@ -130,7 +131,7 @@ export function normalize(rawEvents) {
           const row = { t, kind: "call", tag: callTag(c.name), tool: c.name, ...(c.name === "Skill" && c.input?.skill ? { skill: String(c.input.skill) } : {}),
             text: `${c.name.startsWith("mcp__") ? mcpName(c.name) + " " : callTag(c.name) === "TOOL" ? c.name + " " : ""}${describeCall(c.name, c.input)}`,
             note: c.input?.description && c.name === "Bash" ? oneLine(c.input.description) : "", sub, agent, id: c.id,
-            ...(c.name === "Bash" ? { cmd: String(c.input?.command || "") } : {}) };
+            ...(c.name === "Bash" ? { cmd: String(c.input?.command || ""), at, sid: b.session_id || null } : {}) };
           calls.set(c.id, row);
           rows.push(row);
         }
@@ -146,7 +147,7 @@ export function normalize(rawEvents) {
           const out = oneLine(textOf(r.content));
           const res = { err: !!r.is_error, out, denied: m.non_execution_kind || (m.permission_decision?.decision === "deny" ? "denied" : null),
             by: m.permission_decision ? `${m.permission_decision.decision}/${m.permission_decision.reason_type || m.permission_decision.source}` : null };
-          if (row) Object.assign(row, { result: res, err: res.err || !!res.denied });
+          if (row) Object.assign(row, { result: res, err: res.err || !!res.denied, ...(row.at && at ? { secs: Math.max(0, Math.round((Date.parse(at) - Date.parse(row.at)) / 1000)) } : {}) });
           else rows.push({ t, kind: "call", tag: "RESULT", text: `(call not on these pages) ${r.tool_use_id}`, result: res, err: res.err, sub });
         }
       } else {
@@ -470,6 +471,81 @@ export function tallyDenials(rows, width = 160) {
     `= denials ${d.length}${d.length ? `: ${Object.entries(by).map(([k, n]) => `${k}×${n}`).join(" · ")}` : " (none on these pages)"}`].join("\n");
 }
 
+// --tally bash-shapes: Bash calls grouped by SHAPE, the whole command with its variable parts folded: the `cd` /
+// env / subagent-marker preamble and heredoc bodies dropped, each `;`/`&&`/`|` segment reduced to its head (a node
+// script keeps its path and flag NAMES, `gh api` its method and endpoint with numbers -> N and shas -> SHA, a loop its
+// keyword). Two calls with one shape are one recipe typed twice: the candidates for a script or a flag (bash-mining
+// 2026-12-08). Per shape: calls, sessions (distinct CLI session ids on the pages), failed (error, denied or
+// hook-refused), retried (a failed call whose lead head runs again within 3 Bash calls of its thread), median seconds
+// from call to result. Rank = calls x sessions. Pure.
+const GH_ROOT = /^\/?repos\/[\w.-]+\/[\w.-]+\//;
+const foldIds = (s) => s.replace(/\$\{?\w+\}?|\$\([^)]*\)/g, "N").replace(/\b[0-9a-f]{7,40}\b/g, "SHA").replace(/\b\d+\b/g, "N").replace(/\?.*$/, "");
+function segShape(seg) {
+  seg = seg.replace(/^[({\s]+/, "").replace(/^(do|then|else)\s+/, "").replace(/^(\w+=\S*\s+)+/, "");
+  const w = seg.split(/\s+/).filter(Boolean);
+  if (!w[0] || /^(cd|export|set|source|do|done|then|fi|else|echo|true|:|\.)$|^#/.test(w[0])) return null;
+  if (/^(for|while|until|if)$/.test(w[0])) return w[0];
+  if (w[0] === "gh" && w[1] === "api") {
+    const mi = w.findIndex((x) => x === "-X" || x === "--method");
+    const method = mi > 0 ? w[mi + 1] : w.some((x) => /^-[fF]$|^--(raw-)?field$|^--input$/.test(x)) ? "POST" : "GET";
+    const ep = w.slice(2).find((x, i, a) => !x.startsWith("-") && !/^(-X|--method|-H|--jq|-q|-f|-F|--input|-t|--template)$/.test(a[i - 1] || ""));
+    const jq = w.some((x) => x === "--jq" || x === "-q") ? " --jq" : "";
+    return `gh api ${method === "GET" ? "" : method + " "}${foldIds(String(ep || "?").replace(/^["']|["']$/g, "").replace(GH_ROOT, ""))}${jq}`;
+  }
+  if (/^(node|python3?|bash|sh|npx)$/.test(w[0])) {
+    const script = w.slice(1).find((x) => !x.startsWith("-"));
+    if (!script || /^['"<]/.test(script)) return w.some((x) => /^(-e|-c|-|--input-type\S*|<<HEREDOC)$/.test(x)) ? `${w[0]} -e` : w[0];
+    const flags = [...new Set(w.filter((x) => /^--[a-z]/.test(x)).map((x) => x.split("=")[0]))].sort();
+    return [w[0], script.replace(/^\.\//, "").replace(/^(artifacts|scratch|\/tmp|\/root)\/\S*/, "PATH"), ...flags].join(" ");
+  }
+  if (w[0] === "git" || w[0] === "npm") return w[1] ? `${w[0]} ${w[1]}` : w[0];
+  return w[0];
+}
+export function bashShape(cmd) {
+  const text = String(cmd || "").replace(/<<-?\s*['"]?(\w+)['"]?[^\n]*\n[\s\S]*?\n\s*\1\b/g, "<<HEREDOC")
+    .replace(/'[^']*'/g, (q) => (/[|;&\n]/.test(q) ? "'…'" : q)).replace(/"[^"$`]*"/g, (q) => (/[|;&\n]/.test(q) ? '"…"' : q));
+  const out = [];
+  for (const seg of text.split(/&&|\|\||;|\n|\|/)) {
+    const s = segShape(seg.trim());
+    if (s && out[out.length - 1] !== s) out.push(s);
+  }
+  return out.length ? out.join(" | ") : "(empty)";
+}
+const median = (a) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor((a.length - 1) / 2)] : null);
+export function bashShapes(rows) {
+  const by = new Map();
+  const threads = new Map(); // thread → its Bash rows in order
+  for (const r of rows) {
+    if (r.kind !== "call" || r.tool !== "Bash") continue;
+    const k = `${r.sid || ""}|${r.sub || "main"}`;
+    if (!threads.has(k)) threads.set(k, []);
+    threads.get(k).push(r);
+  }
+  for (const list of threads.values()) list.forEach((r, i) => {
+    const shape = bashShape(r.cmd);
+    const lead = shape.split(" | ")[0];
+    const e = by.get(shape) || { shape, calls: 0, sessions: new Set(), failed: 0, refused: 0, retried: 0, secs: [], example: oneLine(r.cmd) };
+    e.calls++;
+    if (r.sid) e.sessions.add(r.sid);
+    if (r.secs != null) e.secs.push(r.secs);
+    if (r.err) {
+      e.failed++;
+      if (r.result?.denied || HOOK_BLOCK.test(r.result?.out || "")) e.refused++;
+      if (list.slice(i + 1, i + 4).some((n) => bashShape(n.cmd).split(" | ")[0] === lead)) e.retried++;
+    }
+    by.set(shape, e);
+  });
+  return [...by.values()].map((e) => ({ shape: e.shape, calls: e.calls, sessions: e.sessions.size, failed: e.failed, refused: e.refused, retried: e.retried,
+    secs: median(e.secs), score: e.calls * Math.max(1, e.sessions.size), example: e.example }))
+    .sort((a, b) => b.score - a.score || b.failed - a.failed || a.shape.localeCompare(b.shape));
+}
+export function tallyBashShapes(rows, top = 30, width = 160) {
+  const list = bashShapes(rows);
+  const total = list.reduce((n, e) => n + e.calls, 0);
+  return [...list.slice(0, top).map((e) => `${String(e.calls).padStart(4)}× ${String(e.sessions).padStart(2)} sess  fail ${e.failed} (refused ${e.refused}, retried ${e.retried})  ${e.secs == null ? "?" : e.secs} s  ${clip(e.shape, Math.max(40, width - 60))}`),
+    `= bash-shapes ${total} calls · ${list.length} shapes${list.length > top ? ` · top ${top} shown (--top N)` : ""}${total ? "" : " (none on these pages)"}`].join("\n");
+}
+
 // --tally cache-breaks: main-thread turns whose cache read fell by more than CACHE_BREAK_FALL against the turn before
 // (a prompt-cache miss re-bills the whole prefix at the write rate). Input: contextRows(). Pure.
 export const CACHE_BREAK_FALL = 0.5;
@@ -513,8 +589,8 @@ export function eventsFromJsonl(text) {
   });
 }
 
-export const TALLY = ["skills", "cache-breaks", "agents", "tools", "bash", "denials"];
-const VALUE_FLAGS = ["--only", "--grep", "--width", "--cap", "--title", "--session", "--session-json", "--tally", "--created", "--updated", "--cost"];
+export const TALLY = ["skills", "cache-breaks", "agents", "tools", "bash", "bash-shapes", "denials"];
+const VALUE_FLAGS = ["--only", "--grep", "--width", "--cap", "--title", "--session", "--session-json", "--tally", "--created", "--updated", "--cost", "--top"];
 const BOOL_FLAGS = ["--hooks", "--json", "--summary", "--raw", "--ctx", "--digest", "--help"];
 
 export function parseArgs(argv) {
@@ -538,6 +614,7 @@ export function parseArgs(argv) {
     else if (a === "--created") opts.created = argv[++i];
     else if (a === "--updated") opts.updated = argv[++i];
     else if (a === "--cost") opts.cost = Number(argv[++i]);
+    else if (a === "--top") opts.top = Number(argv[++i]);
     else if (a === "--tally") opts.tally = String(argv[++i] || "").split(",").filter(Boolean);
     else if (a === "-h" || a === "--help") opts.help = true;
     else opts.files.push(a);
@@ -588,6 +665,7 @@ function main() {
     if (opts.tally.includes("agents")) console.log(tallyAgents(normalize(events)));
     if (opts.tally.includes("tools")) console.log(tallyTools(normalize(events)));
     if (opts.tally.includes("bash")) console.log(tallyBash(normalize(events)));
+    if (opts.tally.includes("bash-shapes")) { const r = normalize(events); console.log(opts.json ? JSON.stringify(bashShapes(r).slice(0, opts.top || 30)) : tallyBashShapes(r, opts.top || 30, opts.width)); }
     if (opts.tally.includes("denials")) console.log(tallyDenials(normalize(events), opts.width));
     return;
   }

@@ -663,7 +663,8 @@ test("a widened selection keeps the topical tests the changed paths pin (and a c
   assert.deepEqual(plain.files, [floorA, floorB]);
   assert.equal("topical" in plain, false);
   // The real floor, the incident's shape: a js/net edit beside a run-all path keeps net-lobby-lifecycle.
-  const real = selectToolingFastChanged([src, ["tests/helpers", "dom-vm.mjs"].join("/")]);
+  // A helper no listed test imports still widens (dom-vm.mjs routes to its importers since retro 2026-12-08 r2).
+  const real = selectToolingFastChanged([src, ["tests/helpers", "iphone15.mjs"].join("/")]);
   const lobby = "tests/unit/net-lobby-lifecycle.test.mjs";
   assert.deepEqual(TOOLING_FAST_FILES.filter((f) => f === lobby), [], "net-lobby-lifecycle is a topical test, not a floor file");
   assert.deepEqual([lobby].filter((f) => !selectToolingFastChanged([src]).files.includes(f)), [], "the narrow selection has it");
@@ -1041,8 +1042,12 @@ test("tests/groups.json: added or moved file entries narrow to those files and t
   assert.deepEqual([narrow.reason, narrow.files], ["matched", [contract, fresh]]);
   const alone = selectToolingFastChanged([G], { allFiles: all, scripts, pinIndex, filePairs: { [G]: { before, after: added } } });
   assert.deepEqual(alone.files, [contract, fresh], "the registered file is seeded even when the diff does not carry it");
+  // Rows only (a file left every list, a comment row): routed to the groups.json readers since retro 2026-12-08 r2
+  // (groupsRowDelta; tests/unit/tooling-fast-widen.test.mjs pins the route). Every other refusal still widens.
+  const rowsOnly = new Set(["a file left every list", "a comment row changed"]);
   for (const [why, after] of Object.entries(refused)) {
     const wide = selectToolingFastChanged([G, fresh], { allFiles: all, scripts, pinIndex, filePairs: { [G]: { before, after } } });
+    if (rowsOnly.has(why)) { assert.deepEqual([wide.widened, wide.files.includes(contract)], [undefined, true], why); continue; }
     assert.deepEqual([wide.reason, wide.because, wide.files], ["run-all-path", G, all], why);
   }
   // A caller with its own file list and no before/after pair keeps the old fail-safe (an unreadable base reads the same).

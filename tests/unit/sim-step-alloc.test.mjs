@@ -17,7 +17,7 @@ import { allocPerCall } from "../helpers/alloc-per-call.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
-const SPORTING = join(ROOT, "js/race/sporting-regs.js"), BAND = join(ROOT, "js/physics/ai-band.js");
+const SPORTING = join(ROOT, "js/race/sporting-regs.js"), BAND = join(ROOT, "js/physics/ai-band.js"), MAT4 = join(ROOT, "js/core/mat4.js");   // AiBand binds M4 at eval (#9279)
 
 test("allocation probe distinguishes a warm no-op, retained objects and a collection inside the window", () => {
   const idle = allocPerCall("() => {}");
@@ -48,7 +48,7 @@ test("AiBand catch-up: factor(ctx) + applyVmax(…, out) on a reused ctx allocat
     const ctx = { leadProg: 0.5, carProg: 0.5, trackTotal: 5793.5, raceT: 30.5, launchT0: 0.5, bandAuth: 0.25 }, out = { vmax: 0.5, bandNow: 0.5 };
     let last = null;   // the answer escapes, as in updateCar (an unused one is escape-analysed away); a let double would box
     return (i) => { ctx.leadProg = 1200.5 + (i & 255); ctx.carProg = 900.25 + (i & 127); last = AiBand.applyVmax(80.5, AiBand.factor(ctx), 0.9, 1.08, out); };
-  })()`, { prelude: [BAND] });
+  })()`, { prelude: [MAT4, BAND] });
   assert.equal(r.gcInside, false, "a GC landed inside the window: the measurement is void");
   assert.equal(r.bytesPerCall, 0, `catch-up band allocates ${r.bytes} B over 20000 calls`);
   // The per-step caller must take the out path: no ctx literal, the shared out object. The band stage moved from

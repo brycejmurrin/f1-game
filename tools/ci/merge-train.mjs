@@ -61,10 +61,11 @@
 //
 // Exit: 0 done (or nothing to do), 1 usage, API or git error.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { api, DEPLOY, REPO } from "./github-api.mjs";
+import { api, DEPLOY, isRateLimit, REPO } from "./github-api.mjs";
 import { readDeployTip, RED_CONCLUSIONS } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView } from "./lib/tip-gate.mjs";
 import { applyFragments, AUTO_RAISE_METRICS, autoRaiseBlockReason, entry as ratchetEntry, fragmentName, mergeFragment, METRICS } from "../check/ratchets.mjs";
@@ -1001,19 +1002,56 @@ export function screenAccept(screen) {
 
 /* SCREEN MEMO (#9340 row C, 2026-12-08). A screen measured every fold from scratch, about 70 s a car, so a re-screen of
  * the same 20 cars (a cron, a kick, a screen stacked on a train that just opened) cost 23 min for verdicts it already
- * had. A check reads only the worktree: HEAD is the tip, the index and files are the fold's tree, and `changed` is the
- * diff from the parent fold's tree. So the key is the screening code's own commit (`salt`), the tip, the parent fold's
- * TREE (it holds every earlier car's content, re-snaps included: stronger than the list of earlier heads, and commit
- * dates do not move it), the fold's tree and the car's pr@head. A moved tip, a changed earlier car, a different
+ * had. A check reads only the worktree: HEAD is the fold base, the index and files are the fold's tree, and `changed`
+ * is the diff from the parent fold's tree. So the key is the screening code (`salt`), the base's TREE, the parent
+ * fold's TREE (it holds every earlier car's content, re-snaps included: stronger than the list of earlier heads, and
+ * commit dates do not move it) and the fold's tree. A base with other content, a changed earlier car, a different
  * screener or a different merge result misses. Only GREEN verdicts are kept: a red is re-measured (a timeout never
  * sticks), and a memo can only skip work for a car the train's own gate still measures, like the verdict file itself.
- * The retest cap still runs on a hit. land.yml hands the newest screen artifact's memo to the next screen (--memo). */
+ * The retest cap still runs on a hit. land.yml hands the newest screen artifact's memo to the next screen (--memo).
+ *
+ * TIP MOVES (#9446 row 1, 2026-12-08). The first key held the checkout's COMMIT as the salt and the base's COMMIT.
+ * land.yml checks out the deploy tip, so every merge to deploy changed the salt and dropped every key, and a train's
+ * own merge turned its head into a new commit with the same tree: 4 hits in 227 green folds over 46 screens. A check
+ * reads the base only as a tree (ratchets.mjs relative mode and `--base HEAD` read `HEAD:<path>`; the tip-red
+ * pre-check resets to HEAD's tree), which the lane already relies on: a fold screened on train N's head is built on
+ * the merge commit that carries the same tree. So the base is keyed by its tree, and the salt is `screenSalt`: the
+ * content of the files that decide a verdict, not the commit they sit in. pr@head left the key: no check reads it,
+ * and a car re-synced to the same merge result is the same fold. A base whose CONTENT moved still misses, on purpose:
+ * the pin counters judge growth against it, so a fold green on one base can be over on another. */
+/** The screener's own code: these two files choose the steps and the environment a fold is measured with (every step
+ *  itself is the fold's own script, read from the fold's tree), and the walk adds all they import. */
+export const SCREENER_ENTRIES = Object.freeze(["tools/ci/merge-train.mjs", "tools/ci/merge-gate.mjs"]);
+/** Read with them: the lockfile (the checkout's node_modules run the fold's scripts) and the workflow (Node, env). */
+export const SCREENER_PINS = Object.freeze(["package-lock.json", ".github/workflows/land.yml"]);
+/** SCREENER_ENTRIES and every file they reach by a relative import (static, dynamic or require), sorted. */
+export function screenerFiles(root = ROOT, fsx = fs) {
+  const seen = new Set(), todo = [...SCREENER_ENTRIES];
+  while (todo.length) {
+    const rel = todo.pop();
+    if (seen.has(rel)) continue;
+    let text;
+    try { text = fsx.readFileSync(path.join(root, rel), "utf8"); } catch { continue; }
+    seen.add(rel);
+    for (const m of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/g)) todo.push(path.posix.normalize(path.posix.join(path.posix.dirname(rel), m[1])));
+  }
+  return [...seen].sort();
+}
+/** The memo salt: 40 hex over the content of screenerFiles and SCREENER_PINS. "" (no memo this run) when an entry or
+ *  a pin is unreadable: an unknown screener never reuses a verdict. */
+export function screenSalt(root = ROOT, fsx = fs) {
+  const files = screenerFiles(root, fsx);
+  if (!SCREENER_ENTRIES.every((f) => files.includes(f))) return "";
+  const h = createHash("sha256");
+  try { for (const f of [...files, ...SCREENER_PINS]) h.update(`${f}\0${createHash("sha256").update(fsx.readFileSync(path.join(root, f))).digest("hex")}\n`); } catch { return ""; }
+  return h.digest("hex").slice(0, 40);
+}
 export const MEMO_MAX = 400;
 /** LATE GREEN re-polls of the land queue after the screen's fold (screenMain). */
 export const LATE_POLLS = 3;
 /** A build log line that opened or promoted a train (land.yml train job, output `opened`: train-kick screens again). */
 export const TRAIN_OPENED = /^= merge-train (?:opened|promoted) #\d+/m;
-const MEMO_KEY = /^[0-9a-f]{40}:[0-9a-f]{40}:[0-9a-f]{40}:[0-9a-f]{40}:\d{1,7}@[0-9a-f]{40}$/;
+const MEMO_KEY = /^[0-9a-f]{40}(?::[0-9a-f]{40}){3}$/; // salt:baseTree:parentTree:foldTree (a first-shape key drops)
 /** A screen file's `memo` keys as a Set (malformed entries dropped, newest MEMO_MAX kept); empty when unreadable. Pure. */
 export function readMemo(text) {
   let j;
@@ -1024,11 +1062,12 @@ export function readMemo(text) {
 /** The screen job's accept: materialise each candidate fold in ONE throw-away worktree whose HEAD is the tip (so the
  *  pin counters judge the growth the fold adds, as the gate's own row does) and run `check` (merge-gate
  *  ratchetsOnMerge) there. Records every verdict in `out`. `memo` (a Set, SCREEN MEMO) answers a fold it holds with
- *  no check and gains each green one. → { accept, cleanup }. */
+ *  no check and gains each green one; `salt` is screenSalt (none: no memo). → { accept, cleanup }. */
 export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare = null, out = [], now = Date.now, budgetMs = SCREEN_BUDGET_MS, fsx = fs, retest = null, memo = null, salt = "", stop = null, onVerdict = null }) {
   const wt = path.join(cwd, "artifacts", "merge-train", "screen-wt");
   const started = now();
-  let ready = null;
+  let ready = null, tipTree = null;
+  const treeOf = (c) => String(git(["rev-parse", "--verify", "-q", `${c}^{tree}`]).stdout || "").trim();
   const cleanup = () => { git(["worktree", "remove", "--force", wt]); git(["worktree", "prune"]); fsx.rmSync(wt, { recursive: true, force: true }); };
   const setup = () => {
     cleanup();
@@ -1043,8 +1082,9 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
     const dead = stop ? stop(tip) : "";
     if (dead) return { ok: false, why: `not screened (screen void: ${dead})` };
     const record = (ok, why) => { const i = out.findIndex((v) => v.pr === car.pr && v.head === car.head); if (i >= 0) out.splice(i, 1); out.push({ pr: car.pr, head: car.head, ok, why: plainWhy(why) }); onVerdict?.({ pr: car.pr, head: car.head, ok, why, memo: hit }); return { ok, why }; };
-    const pt = memo && parent && SHA.test(String(salt)) ? String(git(["rev-parse", "--verify", "-q", `${parent}^{tree}`]).stdout || "").trim() : "";
-    const key = pt ? `${salt}:${tip}:${pt}:${tree}:${car.pr}@${car.head}` : "";
+    const pt = memo && parent && SHA.test(String(salt)) ? treeOf(parent) : "";
+    if (pt && tipTree === null) tipTree = treeOf(tip);
+    const key = pt ? `${salt}:${tipTree}:${pt}:${tree}` : "";
     const hit = Boolean(key && MEMO_KEY.test(key) && memo.has(key));
     if (!hit && now() - started > budgetMs) return { ok: false, why: "not screened (screen time budget spent)" };
     // The car cap by retest seconds (retestBudget), before the ratchets: a car it refuses costs no screen time.
@@ -2578,7 +2618,42 @@ export async function readTrainState(t, { request = api, now = Date.now(), log =
   return { m, cars, ciConclusion, ciRun, runNote, g, d };
 }
 
-export async function main(argv, { request = api, cwd = ROOT, log = console.log, now = Date.now(), tipCheck = runTipGate, carGate = null, runFailed = junitFailedOfRun, jobLog = ghJobLog, readQuarantineOf = readQuarantine } = {}) {
+/** BUILD ERRORS NAME THEIR CALL (train-403, 2026-12-08: runs 48132268831 and 48134785725 logged only
+ *  `= merge-train error — HTTP 403`). Wraps `request` so a failed call's error reads `<METHOD> <path>: HTTP <status> —
+ *  <GitHub message>`; `limited` holds the route of the last rate-limited reply (isRateLimit). Pure apart from `request`. */
+export function namedRequest(request) {
+  const seen = { limited: "" };
+  const wrapped = (pathQs, opts = {}) => {
+    const r = request(pathQs, opts);
+    if (!r?.error) return r;
+    const route = `${String(opts?.method || "GET").toUpperCase()} ${String(pathQs).replace(/\?.*$/, "")}`;
+    if (isRateLimit(r)) seen.limited = route;
+    return { ...r, error: `${route}: ${r.error}${r.message ? ` — ${r.message}` : ""}` };
+  };
+  return { request: wrapped, seen };
+}
+
+/** The --build exit: an error line caused by a rate-limited call (its route in the line) is an idle, exit 0, not a
+ *  red: the next scheduled run retries. Any other error, a permission 403 included, stays an error. */
+export async function main(argv, opts = {}) {
+  if (!argv.includes("--build")) return mainRun(argv, opts);
+  const log = opts.log || console.log;
+  const { request, seen } = namedRequest(opts.request || api);
+  let idle = false;
+  const gate = (line) => {
+    const s = String(line);
+    if (seen.limited && /^= merge-train error\b/.test(s) && s.includes(`${seen.limited}: HTTP`)) {
+      idle = true;
+      log(`= merge-train idle — rate-limited on ${seen.limited}; the next run retries (${s.replace(/^= merge-train error — /, "")})`);
+      return;
+    }
+    log(line);
+  };
+  const code = await mainRun(argv, { ...opts, request, log: gate });
+  return idle ? 0 : code;
+}
+
+async function mainRun(argv, { request = api, cwd = ROOT, log = console.log, now = Date.now(), tipCheck = runTipGate, carGate = null, runFailed = junitFailedOfRun, jobLog = ghJobLog, readQuarantineOf = readQuarantine } = {}) {
   // ci.yml's ratchet step (#8239): TRAIN_REF/TRAIN_BODY are the event's head ref and body; prints the base to diff.
   const rb = argv.indexOf("--ratchet-base");
   if (rb >= 0) {
@@ -2779,13 +2854,12 @@ async function stackBuild({ request, cwd, log, now, max, running, screenFile, no
 
 /** `--screen`: the train-screen job. Skips (writes `{skip}`) while a train is open: the build closes it first and the
  *  next run screens. `check` defaults to merge-gate's ratchetsOnMerge, `gen` to gen:check (both run the fold's own scripts). Exit 0 with a file written, 1 on an error. */
-export async function screenMain({ out, request = api, cwd = ROOT, log = console.log, now = Date.now(), max = TRAIN_MAX, check = null, gen = null, clock = Date.now, carGate = null, bound = null, limitMs = null, jobLog = ghJobLog, readQuarantineOf = readQuarantine, memoFile = null }) {
+export async function screenMain({ out, request = api, cwd = ROOT, log = console.log, now = Date.now(), max = TRAIN_MAX, check = null, gen = null, clock = Date.now, carGate = null, bound = null, limitMs = null, jobLog = ghJobLog, readQuarantineOf = readQuarantine, memoFile = null, salt = screenSalt() }) {
   if (!out) { log(USAGE); return 1; }
-  // SCREEN MEMO (row C): the last screen's green folds, salted with this checkout's commit (the screening code).
+  // SCREEN MEMO (row C): the last screen's green folds, salted with the screening code this process runs (screenSalt).
   let memoText = null;
   if (memoFile) try { memoText = fs.readFileSync(path.resolve(cwd, memoFile), "utf8"); } catch { /* none: screen everything */ }
   const memo = readMemo(memoText), memoIn = memo.size;
-  const salt = String(gitIn(cwd)(["rev-parse", "HEAD"]).stdout || "").trim().toLowerCase();
   const write = (j) => { fs.mkdirSync(path.dirname(path.resolve(cwd, out)), { recursive: true }); fs.writeFileSync(path.resolve(cwd, out), `${JSON.stringify({ ...j, memo: [...memo].slice(-MEMO_MAX) })}\n`); };
   const open = listPulls(request, "open");
   if (open.error) { log(`= merge-train error — ${open.error}`); return 1; }
