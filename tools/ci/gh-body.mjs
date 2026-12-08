@@ -26,7 +26,7 @@
 // to one line; every body edit goes through this tool). An --append of an open `- [ ]` item while no `**now:**` item
 // is open warns (#9173 F14: ready-gate's plan-open row then refuses ship-pr). Exit: 0 written / dry-run, 1 refused /
 // usage, 3 API error.
-import { execFileSync } from "node:child_process";
+import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api } from "./github-api.mjs";
@@ -246,7 +246,7 @@ export function applyOp(body, op, value, extra = {}) {
 const OPS = ["--set", "--tick", "--drop", "--now", "--append", "--replace", "--lease", "--head", "--prepend"];
 const ONCE = ["--now", "--lease", "--head"];
 const MODS = { "--evidence": ["--tick", "evidence"], "--why": ["--drop", "why"], "--with": ["--replace", "with"], "--owner": ["--lease", "owner"] };
-const gitHead = () => { try { return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
+const gitHead = () => gitTry(["rev-parse", "HEAD"], { cwd: process.cwd() });
 
 /** parseArgs' `seq` as ops in argv order: { ops: [{ flag, op, value, extra }] } or { error }. A modifier (--evidence,
  *  --why, --with, --owner) binds to the nearest earlier op of its kind that lacks one, else to the next one. Pure. */

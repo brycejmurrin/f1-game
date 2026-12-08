@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Classify a changed-path list for CI step skips (docs / css / code).
 // @doc PR diff kind: docs-only, css-only (plus prose), or code — step-level skips, never a pull_request paths filter.
-import { execFileSync } from "node:child_process";
+import { gitOut } from "../lib/git-run.mjs";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -85,10 +85,8 @@ function parseNameStatusZ(out) {
 /** Paths changed since `ref`, rename/copy sources included (ledger M36).
  *  `--name-only` would list only the destination of a `git mv` and mis-classify
  *  a moved circuit as docs-only. */
-export function changedSince(ref, { cwd = ROOT, run = execFileSync } = {}) {
-  const out = run("git", ["diff", "--name-status", "-z", "-M", ref], {
-    cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
-  });
+export function changedSince(ref, { cwd = ROOT } = {}) {
+  const out = gitOut(["diff", "--name-status", "-z", "-M", ref], { cwd, trim: false });
   return parseNameStatusZ(out);
 }
 

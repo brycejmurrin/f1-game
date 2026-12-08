@@ -54,7 +54,7 @@
 // createdAt`, the report's CI column. (--open-heads / --merged-heads, plain
 // line files, still work.) Without a PR list the tool refuses --apply: an
 // unknown PR set is not an empty one.
-import { execFileSync, spawnSync } from "node:child_process";
+import { gitOut, gitRun } from "../lib/git-run.mjs";
 import fs from "node:fs";
 import { audit, indexPrs, indexRuns, inSurvey, parseRefs, readJson, renderMarkdown, surveyScope, SURVEY_QUIET_HOURS, VERDICTS } from "./branch-audit.mjs";
 
@@ -162,7 +162,7 @@ function arg(argv, flag, dflt) {
 }
 
 export function main(argv = process.argv.slice(2)) {
-  const git = (...a) => execFileSync("git", a, { encoding: "utf8", maxBuffer: 64 << 20 });
+  const git = (...a) => gitOut(a, { cwd: process.cwd(), trim: false });
   const base = arg(argv, "--base", DEPLOY);
   const minAgeDays = Number(arg(argv, "--min-age-days", "1"));
   const keepSrc = arg(argv, "--keep", "");
@@ -228,18 +228,18 @@ export function main(argv = process.argv.slice(2)) {
         const ref = s.slice(1);
         return `--force-with-lease=${ref}:${expected.get(ref)}`;
       });
-      const r = spawnSync("git", ["push", "--porcelain", ...leases, "origin", ...batch], { encoding: "utf8", maxBuffer: 16 << 20 });
-      for (const ref of landedRefs(r.stdout)) landed.add(ref);
+      const r = gitRun(["push", "--porcelain", ...leases, "origin", ...batch], { cwd: process.cwd(), trim: false });
+      for (const ref of landedRefs(r.out)) landed.add(ref);
       if (leases.length) {
-        for (const line of (r.stdout || "").split("\n")) if (line.startsWith("!\t")) console.error(line);
+        for (const line of r.out.split("\n")) if (line.startsWith("!\t")) console.error(line);
       }
-      if (r.status !== 0) process.stderr.write((r.stderr || "").split("\n").filter((l) => /rejected|error/.test(l)).slice(0, 5).join("\n") + "\n");
+      if (r.code !== 0) process.stderr.write(r.err.split("\n").filter((l) => /rejected|error/.test(l)).slice(0, 5).join("\n") + "\n");
     }
     return landed;
   };
   // MIGRATE the first run's archive TAGS to refs/archive/* (tags download with
   // every clone). A tag is deleted only once its refs/archive copy landed.
-  try { execFileSync("git", ["fetch", "--quiet", "origin", `+${OLD_ARCHIVE_TAGS}*:${OLD_ARCHIVE_TAGS}*`], { stdio: "inherit" }); } catch (_) { /* none yet */ }
+  gitRun(["fetch", "--quiet", "origin", `+${OLD_ARCHIVE_TAGS}*:${OLD_ARCHIVE_TAGS}*`], { cwd: process.cwd(), stdio: "inherit" });   // none yet: a no-op
   const old = migrateTagRefs(git("for-each-ref", "--format=%(objectname) %(refname)", OLD_ARCHIVE_TAGS));
   if (old.push.length) {
     const moved = pushRefs(old.push);

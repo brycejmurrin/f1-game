@@ -24,7 +24,7 @@
 //   node tools/ci/select-specs.mjs --files js/ui/hud.js       # a hypothetical change, on any tree
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { gitOut } from "../lib/git-run.mjs";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { pick, stripSpecOwner, extraSpecs } from "./pick-tests.mjs";
@@ -1130,7 +1130,7 @@ export const TRACKED = [
   // reader, the impact map, the timings reader and the twin observer. select-specs.test.mjs fails on any
   // tools/ci or tools/lib module a planner imports that this list misses.
   /^tools\/(ci\/)?(manifest\.cjs|pick-tests\.mjs|select-specs\.mjs|select-budget\.mjs|run-playwright\.mjs|fat-shard\.mjs|pick-unit-slices\.mjs|node-plan\.mjs|geometry-paths\.mjs|twinned-specs\.mjs|ci-select-specs-step\.sh|ci-resolve-before\.sh|change-kind\.mjs|docs-fast-tests\.mjs|tooling-fast\.mjs|tooling-fast-select\.mjs|lib\/node-floor\.mjs|spec-timings\.mjs|test-observed\.mjs)$/,
-  /^tools\/lib\/(changed-files|impact-map)\.mjs$/,
+  /^tools\/lib\/(changed-files|impact-map|git-run)\.mjs$/,
   /^tests\/helpers\/(fixtures|global-setup|live-reporter)\.js$/,  // EVERY spec's plumbing
   /^\.github\//,                      // the job that runs the selection
   /^(index\.html|sw\.js|version\.json)$/,   // the shell, its precache, its cache key
@@ -1319,8 +1319,8 @@ export function specsRacing(ids, root = ROOT) {
 export function dataCircuits(file, ref, root = ROOT, afterRef) {
   const read = (txt) => { try { return JSON.parse(txt); } catch { return null; } };
   let before, after;
-  const readRef = (sha) => read(execFileSync("git", ["show", `${sha}:${file}`], {
-    cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+  const readRef = (sha) => read(gitOut(["show", `${sha}:${file}`], {
+    cwd: root, stdio: ["ignore", "pipe", "ignore"],
     ...(afterRef ? { env: { ...process.env, GIT_NO_LAZY_FETCH: "1" } } : {}),
   }));
   // A blob:none CI checkout (ci.yml select job) has HEAD blobs from checkout
@@ -1896,14 +1896,12 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
 export function applyBotSpecTimings({ root = ROOT, env = process.env, file } = {}) {
   if (env.APEX_SPEC_TIMINGS) return "env";
   // The bot branch accumulates every deploy run and is larger than Node's
-  // default 1 MiB execFileSync buffer (the committed file alone is ~0.8 MiB).
-  const git = (args) => execFileSync("git", args, {
-    cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
-  });
+  // default 1 MiB execFileSync buffer (the committed file alone is ~0.8 MiB); git-run allows 64 MiB.
+  const git = (args) => gitOut(args, { cwd: root });
   let text;
   try {
     git(["rev-parse", "--verify", "--quiet", "origin/bot/spec-timings"]);
-    text = git(["show", "origin/bot/spec-timings:tests/data/spec-timings.json"]);
+    text = gitOut(["show", "origin/bot/spec-timings:tests/data/spec-timings.json"], { cwd: root, trim: false });
   } catch {
     return "committed";
   }

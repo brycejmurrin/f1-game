@@ -7,7 +7,7 @@
 //
 // Carved out of tooling-fast.mjs (#7935 m6, Bryce's `decision:` c7320610047): the runner and the selection had
 // become one 1,900-line file whose two halves change for different reasons.
-import { execFileSync } from "node:child_process";
+import { gitOut, gitRun } from "../lib/git-run.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -210,8 +210,8 @@ function readGenPair(file, opts = {}) {
   const root = opts.root || ROOT;
   const ref = opts.diffBase || `origin/${DEPLOY_BRANCH}`;
   try {
-    const base = execFileSync("git", ["merge-base", "HEAD", ref], { cwd: root, encoding: "utf8" }).trim();
-    const before = execFileSync("git", ["show", `${base}:${file}`], { cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
+    const base = gitOut(["merge-base", "HEAD", ref], { cwd: root });
+    const before = gitOut(["show", `${base}:${file}`], { cwd: root, trim: false });
     return { before, after: fs.readFileSync(path.join(root, file), "utf8") };
   } catch (_) {
     return null;
@@ -240,7 +240,7 @@ export function generatedOnlyPaths(changed, opts = {}) {
  * @returns {string[]|null} the paths the merge brought, or null when HEAD is not a pure sync
  */
 export function syncMergePaths(root = ROOT, opts = {}) {
-  const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const git = (...a) => gitOut(a, { cwd: root, stdio: ["ignore", "pipe", "ignore"] });
   try {
     const parents = git("rev-list", "--parents", "-n", "1", "HEAD").split(/\s+/).slice(1);
     if (parents.length !== 2) return null;
@@ -248,7 +248,7 @@ export function syncMergePaths(root = ROOT, opts = {}) {
     // Uncommitted edits are authored work the merge says nothing about.
     if (git("status", "--porcelain")) return null;
     // The second parent must BE deploy history and HEAD must not be (the deploy tip is itself a merge commit).
-    const reach = (a, b) => { try { execFileSync("git", ["merge-base", "--is-ancestor", a, b], { cwd: root, stdio: "ignore" }); return true; } catch (_) { return false; } };
+    const reach = (a, b) => gitRun(["merge-base", "--is-ancestor", a, b], { cwd: root }).code === 0;
     const tipRef = `origin/${DEPLOY_BRANCH}`;
     if (opts.tipRef !== null && (!reach(p2, opts.tipRef || tipRef) || reach("HEAD", opts.tipRef || tipRef))) return null;
     const paths = git("diff", "--name-only", p1, "HEAD").split("\n").filter(Boolean);
@@ -277,7 +277,7 @@ export const SYNC_REGEN_SUBJECT = "merge: regenerate derived files on the union 
  * @returns {{ paths: string[], impure: string[], clean: string[] }|null}
  */
 export function syncMergeScope(root = ROOT, opts = {}) {
-  const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const git = (...a) => gitOut(a, { cwd: root, stdio: ["ignore", "pipe", "ignore"] });
   try {
     if (git("status", "--porcelain")) return null;
     let merge = "HEAD";
@@ -288,7 +288,7 @@ export function syncMergeScope(root = ROOT, opts = {}) {
     }
     if (parents.length !== 2) return null;
     const [p1, p2] = parents;
-    const reach = (a, b) => { try { execFileSync("git", ["merge-base", "--is-ancestor", a, b], { cwd: root, stdio: "ignore" }); return true; } catch (_) { return false; } };
+    const reach = (a, b) => gitRun(["merge-base", "--is-ancestor", a, b], { cwd: root }).code === 0;
     const tipRef = `origin/${DEPLOY_BRANCH}`;
     if (opts.tipRef !== null && (!reach(p2, opts.tipRef || tipRef) || reach("HEAD", opts.tipRef || tipRef))) return null;
     const names = (...a) => git("diff", "--name-only", ...a).split("\n").filter(Boolean);
@@ -433,10 +433,8 @@ function readNarrowDiff(file, opts = {}) {
   const root = opts.root || ROOT;
   const ref = opts.diffBase || `origin/${DEPLOY_BRANCH}`;
   try {
-    const base = execFileSync("git", ["merge-base", "HEAD", ref], { cwd: root, encoding: "utf8" }).trim();
-    return execFileSync("git", ["diff", "-U0", base, "--", file], {
-      cwd: root, encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
-    });
+    const base = gitOut(["merge-base", "HEAD", ref], { cwd: root });
+    return gitOut(["diff", "-U0", base, "--", file], { cwd: root, trim: false });
   } catch (_) {
     return null;
   }
@@ -448,8 +446,8 @@ function readPackagePair(opts = {}) {
   const root = opts.root || ROOT;
   const ref = opts.diffBase || `origin/${DEPLOY_BRANCH}`;
   try {
-    const base = execFileSync("git", ["merge-base", "HEAD", ref], { cwd: root, encoding: "utf8" }).trim();
-    const before = execFileSync("git", ["show", `${base}:package.json`], { cwd: root, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
+    const base = gitOut(["merge-base", "HEAD", ref], { cwd: root });
+    const before = gitOut(["show", `${base}:package.json`], { cwd: root, trim: false });
     const after = fs.readFileSync(path.join(root, "package.json"), "utf8");
     return { before, after };
   } catch (_) {
@@ -509,8 +507,8 @@ function readFilePair(file, opts = {}) {
   const root = opts.root || ROOT;
   const ref = opts.diffBase || `origin/${DEPLOY_BRANCH}`;
   try {
-    const base = execFileSync("git", ["merge-base", "HEAD", ref], { cwd: root, encoding: "utf8" }).trim();
-    const before = execFileSync("git", ["show", `${base}:${file}`], { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    const base = gitOut(["merge-base", "HEAD", ref], { cwd: root });
+    const before = gitOut(["show", `${base}:${file}`], { cwd: root, trim: false });
     return { before, after: fs.readFileSync(path.join(root, file), "utf8") };
   } catch (_) {
     return null;

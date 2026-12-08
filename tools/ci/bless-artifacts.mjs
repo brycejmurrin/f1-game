@@ -19,7 +19,7 @@
 // Pure core (stageable, mergeStaged) is unit-tested in tests/unit/bless-artifacts.test.mjs.
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { gitRun } from "../lib/git-run.mjs";
 import { fileURLToPath } from "node:url";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 
@@ -86,8 +86,8 @@ function stage() {
   for (const p of [...BASELINES, ...RUN_OUTPUTS]) {
     const abs = path.join(root, p);
     const text = fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : null;
-    const diff = spawnSync("git", ["diff", "--quiet", "HEAD", "--", p], { cwd: root });
-    files[p] = { text, changed: diff.status === 1 };
+    const diff = gitRun(["diff", "--quiet", "HEAD", "--", p], { cwd: root });
+    files[p] = { text, changed: diff.code === 1 };
   }
   const picked = stageable(files, reason);
   fs.rmSync(out, { recursive: true, force: true });
