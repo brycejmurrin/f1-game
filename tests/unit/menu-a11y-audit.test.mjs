@@ -1437,7 +1437,7 @@ const ESC_TABLE = [
     listen: /window\.addEventListener\("keydown", \(e\) => \{\s*if \(!preview \|\| e\.target\?\.closest\?\.\("#screen-arranger"\)\) return;/ },
   { file: "garage/setup-camera.js", phase: "window", consumes: true, why: "the camera panel shuts; stays a window listener AFTER setup-sheet's so the paint editor's listener sees the panel open and stands down (a claim would run first, shut the panel, and the editor would cancel on the same key)",
     listen: /window\.addEventListener\("keydown", \(e\) => \{[\s\S]*?if \(e\.key === "Escape" && G\.setupPreviewOn && setupCamPanelOpen\(\)/ },
-  { file: "learn-drills/drill-card.js", phase: "document", consumes: true, why: "the drill result card goes back to the lesson (with R retry), ahead of Escape-to-pause",
+  { file: "learn-drills/drill-card.js", phase: "document", consumes: true, why: "the drill result card goes back to the lesson (with R retry). Not a layer, registered at show AFTER the door, so it acts only while no layer owns Escape; ahead of input.js's bubble Escape-to-pause",
     listen: /document\.addEventListener\("keydown", onKey, true\);/ },
 ];
 
