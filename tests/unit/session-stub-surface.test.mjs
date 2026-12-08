@@ -215,3 +215,20 @@ test("the stub AudioPanel's first SOUND ON press loads the audio bundle and stay
     assert.deepEqual(writes.filter(([k]) => k === "sound"), [["sound", true]], "it saves sound=true, never a mute");
   } finally { P._ensure = was; }
 });
+
+// #9443: the stub Duel held BUMP / LEGEND_BUMP / LEGEND_CAR values that differed from js/race/duel.js and that nothing read.
+// The stub is a surface contract: it keeps no constants, and every member it keeps is a function on the real module.
+test("the stub Duel keeps only no-op methods, each also a function on the real Duel", () => {
+  const stub = stubGlobal("Duel");
+  const rbox = { window: {} };
+  rbox.window = rbox;
+  vm.createContext(rbox);
+  vm.runInContext(readFileSync(join(ROOT, "js/race/duel.js"), "utf8"), rbox, { filename: absSrc("js/race/duel.js") });
+  const real = vm.runInContext("Duel", rbox);
+  const keys = Object.keys(stub).filter((k) => k !== "_stub");
+  assert.deepEqual(keys.sort(), ["asLegend", "bump", "pick"], "the stub holds the three methods game.js reads, no constants");
+  for (const k of keys) {
+    assert.equal(typeof stub[k], "function", `stub Duel.${k} is a function`);
+    assert.equal(typeof real[k], "function", `real Duel.${k} is a function`);
+  }
+});
