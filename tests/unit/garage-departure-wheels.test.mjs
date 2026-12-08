@@ -19,7 +19,7 @@ function load() {
     vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), ctx, { filename: absSrc(f) });
   }
   ctx.Car3D = {
-    TYRE_BAND: [null, [1, 0, 0]],
+    AXLES: { frontZ: 1.7, rearZ: -1.6, wheelY: 0.34 }, TYRE_BAND: [null, [1, 0, 0]],
     BRAKE_CALIPER: [null, [1, 1, 0]],
     buildWheelLayers() { return { rotating: {}, fixed: {} }; },
   };
@@ -70,7 +70,7 @@ test('createGarage draw links material prototype only when the mat identity chan
     console, performance: { now: () => 0 },
   });
   ctx.Car3D = {
-    TYRE_BAND: [null, [1, 0, 0]],
+    AXLES: { frontZ: 1.7, rearZ: -1.6, wheelY: 0.34 }, TYRE_BAND: [null, [1, 0, 0]],
     BRAKE_CALIPER: [null, [1, 1, 0]],
     buildWheelLayers() {
       return {

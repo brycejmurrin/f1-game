@@ -177,6 +177,7 @@
     "RendererBoot",
     "RenderRate",
     "SaveMigrate",
+    "SceneryCellGrid",
     "SceneryCity",
     "SceneryIdentity",
     "SceneryNature",

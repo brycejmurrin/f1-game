@@ -422,26 +422,26 @@ test("the Grand Prix leg then scores the full table and closes the round", () =>
   assert.equal(season.teamPts.t0, 8 + 25);
 });
 
-test("qualiNext is the same function as quali", () => {
+test("quali() is the one 'does this session qualify' predicate (#7151: the qualiNext alias is gone)", () => {
   const { S } = load({ seasonCfg: { sprint: true } });
-  assert.equal(S.qualiNext, S.quali, "qualiNext is an alias, not a separate no-op wrapper");
+  assert.equal(S.qualiNext, undefined, "callers read quali(); no second name for the same rule");
 });
 
 test("a sprint weekend qualifies TWICE: SPRINT QUALIFYING, then again for the GP (FIA 2026 SR B2.2.1)", () => {
   const { S } = load({ seasonCfg: { sprint: true } });
   S.engage("season");
   const season = S.blank();
-  assert.equal(S.qualiNext(season), true, "the weekend opens with sprint qualifying");
+  assert.equal(S.quali(season), true, "the weekend opens with sprint qualifying");
   assert.equal(S.qualiLabel(season), "SPRINT QUALIFYING");
   season.qualiOrder = [{ id: "d0", t: 80 }]; season.qualiTrack = "bahrain"; season.qualiMode = "season";   // what quali-model persists
   S.award(season, field(4));
   assert.equal(season.qualiOrder, undefined, "the sprint spends its session: the GP cannot grid off it");
   assert.equal(season.qualiTrack, undefined);
   assert.equal(season.qualiMode, undefined, "S7: the mode stamp goes with the order it described");
-  assert.equal(S.qualiNext(season), true, "...so the Grand Prix qualifies again");
+  assert.equal(S.quali(season), true, "...so the Grand Prix qualifies again");
   assert.equal(S.qualiLabel(season), "QUALIFYING");
   S.award(season, field(4));
-  assert.equal(S.qualiNext(season), true, "the next weekend qualifies again");
+  assert.equal(S.quali(season), true, "the next weekend qualifies again");
   assert.equal(S.qualiLabel(season), "SPRINT QUALIFYING");
 });
 
@@ -449,9 +449,9 @@ test("a season with qualifying off never qualifies, sprint or not; outside a sea
   const { S } = load({ seasonCfg: { sprint: true, quali: false } });
   S.engage("season");
   const season = S.blank();
-  assert.equal(S.qualiNext(season), false);
+  assert.equal(S.quali(season), false);
   S.award(season, field(3));
-  assert.equal(S.qualiNext(season), false, "the GP leg does not qualify either");
+  assert.equal(S.quali(season), false, "the GP leg does not qualify either");
   S.engage("gp");
   assert.equal(S.qualiLabel(season), "QUALIFYING", "outside a season there is no sprint session");
 });

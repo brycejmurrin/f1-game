@@ -1648,7 +1648,7 @@ test("CircuitKit.headingAt and slopeRidge keep each circuit formula (#7151 C5c)"
     calls,
     adopted,
   }, {
-    statics: ["create", "farHill", "headingAt", "slopeRidge"],
+    statics: ["create", "farHill", "headingAt", "slopeRidge", "startFrac"],
     formula: [
       { id: "donington", sample: "centreline", side: 1, dist: 0, step: 4, slopeRidge: true, pad: 10, sink: 0.35 },
       { id: "mosport", sample: "centreline", side: 1, dist: 0, step: 4, slopeRidge: true, pad: 10, sink: 0.35 },

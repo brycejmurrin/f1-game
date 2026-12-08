@@ -19,6 +19,7 @@ const SceneryStands = (function () {
     return (t > pal.flashAt ? pal.flash : t > pal.darkAt ? pal.dark : pal.deep).slice();
   }
 
+  /** @param {SceneryCtx} ctx */
   function create(ctx, along) {
     const { out, track, def, n, ds, hw, px, py, pz, NIGHT, MAT,
             indexBarrier,

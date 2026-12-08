@@ -90,7 +90,7 @@ function boot(extra) {
   sb.window = sb;
   const v = vm.createContext(sb);
   const files = ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js",
-    "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/ui/platform-session.js", "js/audio/engine.js"];
+    "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/ui/platform-session.js", "js/audio/engine.js"];
   for (const f of files) {
     if (f === "js/audio/engine.js" && extra && extra.seen) wrapFactories(sb, extra.seen);
     vm.runInContext(read(f).replace(/^const\b/gm, "var"), v, { filename: absSrc(f) });

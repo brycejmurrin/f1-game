@@ -143,7 +143,7 @@
       // the T1-T3 snail. Pit complex, Yu lakes, snail runoff and the lotus
       // secondary stand must go through sl() or they land a sector late.
       // Engine pit complex on side +1; main stand on side -1.
-      const SL = Math.round((1 - api.def._sceneryShift) * 1e4) / 1e4;
+      const SL = CircuitKit.startFrac(api.def);
       const sl = (f) => (((f + SL) % 1) + 1) % 1;
 
       (function pitBuilding() {
