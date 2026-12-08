@@ -50,6 +50,40 @@ const TrackMesh = (function () {
     return lift * x / (2 * w) * (bp.bsign[k] + (bp.varying ? bp.varying[k] * x / (2 * w) : 0));
   }
 
+  // FOLD LIMITS at node k: out[0] (left, o < 0) and out[1] (right) are the largest |o| a rail may sit at
+  // without folding, Infinity where that side cannot fold. A rail at offset o runs BACKWARDS over a node span
+  // when o·dot(r[k+1]-r[k], t) < -|dP| (turn radius < |o|) and its quads fold back over the neighbouring
+  // strip; the limit is 0.85 of that bound over either neighbouring span, read two ways: the chord (the
+  // quad's own edge) and the span's start-node tangent (what verify-track's roadGeoChecks tests; a tight
+  // turn folds under the second first). The one home for the road's verge clamp and the kerb rails (#9519 m1).
+  const _fold = [Infinity, Infinity];
+  function foldLimits(track, k, out) {
+    const { n, px, pz, rx, rz, tx, tz } = track;
+    out[0] = out[1] = Infinity;
+    for (let sp = 0; sp < 2; sp++) {
+      const ka = sp ? k : (k - 1 + n) % n, kb = sp ? (k + 1) % n : k;
+      const dx = px[kb] - px[ka], dz = pz[kb] - pz[ka], L = __M.hypot(dx, dz) || 1;
+      const drx = rx[kb] - rx[ka], drz = rz[kb] - rz[ka];
+      for (let pass = 0; pass < 2; pass++) {
+        const ux = pass ? tx[ka] : dx / L, uz = pass ? tz[ka] : dz / L;
+        const D = dx * ux + dz * uz, drt = drx * ux + drz * uz;
+        if (__M.abs(drt) < 1e-6 || D <= 0) continue;
+        const lim = 0.85 * D / __M.abs(drt), s = drt > 0 ? 0 : 1;   // fold side: o·drt < 0
+        if (lim < out[s]) out[s] = lim;
+      }
+    }
+    return out;
+  }
+
+  // bankOffsetAt between nodes, at arc s: lerped along the lap, as the road's quads draw it.
+  function bankAtS(track, s, o) {
+    if (!track.bankP) return 0;
+    const n = track.n, L = track.total, fi = ((s % L + L) % L) / L * n;
+    const i = __M.floor(fi) % n, f = fi - __M.floor(fi);
+    const a = bankOffsetAt(track, i, o);
+    return a + (bankOffsetAt(track, (i + 1) % n, o) - a) * f;
+  }
+
   // The banked running surface's NORMAL at node k, lateral offset `o`.
   // Across the lap the surface leans; its local derivative g yields the
   // tangent r + u·g, including a progressive bowl. This is the roll
@@ -70,16 +104,18 @@ const TrackMesh = (function () {
     if (!(lift[k] > 0) && !(lift[kp] > 0) && !(lift[kn] > 0)) return u;
     const w = track.hw[k];
     const g = (lift[k] > 0 && w > 0 && __M.abs(o) <= w) ? lift[k] / (2 * w) * (bp.bsign[k] + (bp.varying ? bp.varying[k] * o / w : 0)) : 0;
-    const { px, py, pz, rx, ry, rz } = track;
-    const at = (j) => {
-      const uj = upOf(track, j), b = bankOffsetAt(track, j, o);
-      return [px[j] + rx[j] * o + uj[0] * b, py[j] + ry[j] * o + uj[1] * b, pz[j] + rz[j] * o + uj[2] * b];
-    };
-    const A = at(kp), B = at(kn);
-    const L = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];              // along the lap
-    const X = [r[0] + u[0] * g, r[1] + u[1] * g, r[2] + u[2] * g];  // across, +right
-    let nx = X[1] * L[2] - X[2] * L[1], ny = X[2] * L[0] - X[0] * L[2], nz = X[0] * L[1] - X[1] * L[0];
-    const len = __M.hypot(nx, ny, nz);
+    // Scalar on purpose (#9519 m3): this runs per road vertex, so no closure or arrays, and a 2-term sqrt (#7478).
+    const { px, py, pz, rx, ry, rz, tx, ty, tz } = track;
+    const bA = bankOffsetAt(track, kp, o), bB = bankOffsetAt(track, kn, o);
+    // upOf(j) = cross(r_j, t_j), inlined; L = B − A, the banked rail's chord along the lap.
+    const uAx = ry[kp] * tz[kp] - rz[kp] * ty[kp], uAy = rz[kp] * tx[kp] - rx[kp] * tz[kp], uAz = rx[kp] * ty[kp] - ry[kp] * tx[kp];
+    const uBx = ry[kn] * tz[kn] - rz[kn] * ty[kn], uBy = rz[kn] * tx[kn] - rx[kn] * tz[kn], uBz = rx[kn] * ty[kn] - ry[kn] * tx[kn];
+    const Lx = (px[kn] + rx[kn] * o + uBx * bB) - (px[kp] + rx[kp] * o + uAx * bA);
+    const Ly = (py[kn] + ry[kn] * o + uBy * bB) - (py[kp] + ry[kp] * o + uAy * bA);
+    const Lz = (pz[kn] + rz[kn] * o + uBz * bB) - (pz[kp] + rz[kp] * o + uAz * bA);
+    const Xx = r[0] + u[0] * g, Xy = r[1] + u[1] * g, Xz = r[2] + u[2] * g;  // across, +right
+    const nx = Xy * Lz - Xz * Ly, ny = Xz * Lx - Xx * Lz, nz = Xx * Ly - Xy * Lx;
+    const len = __M.sqrt(nx * nx + ny * ny + nz * nz);
     if (!(len > 1e-9)) return u;
     const sg = (nx * u[0] + ny * u[1] + nz * u[2]) < 0 ? -1 / len : 1 / len;
     return [nx * sg, ny * sg, nz * sg];
@@ -147,8 +183,14 @@ const TrackMesh = (function () {
         const r = [track.rx[k], track.ry[k], track.rz[k]];
         const w = hw[k];
         // two rails; push the smaller offset first so winding matches the road
-        const oA = side > 0 ? w + KERB_GAP : -(w + KERB_GAP + KW);
-        const oB = side > 0 ? w + KERB_GAP + KW : -(w + KERB_GAP);
+        let oA = side > 0 ? w + KERB_GAP : -(w + KERB_GAP + KW);
+        let oB = side > 0 ? w + KERB_GAP + KW : -(w + KERB_GAP);
+        // The road's fold clamp (foldLimits): on a kink tighter than the rail, both rails pull in to the
+        // limit (floor 0.4 m, as the running surface) and the strip narrows instead of folding. Visual only:
+        // onKerb still reads hw + KERB_RIDE.
+        const lim = __M.max(0.4, foldLimits(track, k, _fold)[side > 0 ? 1 : 0]);
+        if (__M.abs(oA) > lim) oA = __M.sign(oA) * lim;
+        if (__M.abs(oB) > lim) oB = __M.sign(oB) * lim;
         const arc = k0 * ds + i * ds;   // monotone along the strip (ds-spaced nodes)
         // latT: 0 at the road-edge rail, 1 at the outer rail (crown / profile).
         const hA = kerbH(arc, side > 0 ? 0 : 1, style, KH0) + bankOffsetAt(track, k, oA);
@@ -584,34 +626,22 @@ const TrackMesh = (function () {
       if (track.bankP && track.bankP.varying && track.bankP.varying[k]) {
         for (let v = 2; v <= 11; v++) offs[v] = w * ((v - 2) * 2 / 9 - 1);
       }
-      // VERGE FOLD CLAMP. A rail at offset o runs BACKWARDS over a node span when
-      // o·dot(r[k+1]-r[k], t) < -|dP| (turn radius < |o|); its quads then fold
-      // back over the neighbouring strip. On the fold side only, pull the verge
-      // columns (0/1 or 12/13) in to 0.85 of the fold limit of either
-      // neighbouring span, never inside w. RUNNING SURFACE too: where that limit is
-      // itself inside w (a centreline kink tighter than the half-width: korea,
-      // bahrain, buddh, shanghai — verify-track's "centreline" row), the fold-side
+      // VERGE FOLD CLAMP (foldLimits). On the fold side only, pull the verge
+      // columns (0/1 or 12/13) in to the fold limit, never inside w. RUNNING SURFACE too:
+      // where that limit is itself inside w (a centreline kink tighter than the half-width:
+      // bahrain, fuji, nurburgring, sochi on 2026-12-08 — verify-track's "centreline" row), the fold-side
       // edge columns (2..4 / 9..11) and the verge pull in to it (floor 0.4 m, outside
       // the ±0.35 centre columns), so the inside edge narrows instead of inverting.
       // Visual only: the (s, x) road model and the driving boundary still read hw.
-      for (let sp = 0; sp < 2; sp++) {
-        const ka = sp ? k : (k - 1 + n) % n, kb = sp ? (k + 1) % n : k;
-        const dx = px[kb] - px[ka], dz = pz[kb] - pz[ka], L = __M.hypot(dx, dz) || 1;
-        const drx = track.rx[kb] - track.rx[ka], drz = track.rz[kb] - track.rz[ka];
-        // Two readings of "along": the chord (the quad's own edge) and the span's
-        // start-node tangent (what verify-track's roadGeoChecks tests); a tight
-        // turn folds under the second first.
-        for (let pass = 0; pass < 2; pass++) {
-          const ux = pass ? track.tx[ka] : dx / L, uz = pass ? track.tz[ka] : dz / L;
-          const D = dx * ux + dz * uz, drt = drx * ux + drz * uz;
-          if (__M.abs(drt) < 1e-6 || D <= 0) continue;
-          const limRun = 0.85 * D / __M.abs(drt), lim = __M.max(w, limRun);
-          const v0 = drt > 0 ? 0 : 12, sg = drt > 0 ? -1 : 1;   // fold side: o·drt < 0
-          for (let v = v0; v < v0 + 2; v++) if (__M.abs(offs[v]) > lim) offs[v] = sg * lim;
-          if (limRun < w) {
-            const lr = __M.max(0.4, limRun), r0 = drt > 0 ? 0 : 9, r1 = drt > 0 ? 5 : 14;
-            for (let v = r0; v < r1; v++) if (__M.abs(offs[v]) > lr) offs[v] = sg * lr;
-          }
+      foldLimits(track, k, _fold);
+      for (let s = 0; s < 2; s++) {
+        const limRun = _fold[s];
+        if (limRun === Infinity) continue;
+        const lim = __M.max(w, limRun), v0 = s ? 12 : 0, sg = s ? 1 : -1;
+        for (let v = v0; v < v0 + 2; v++) if (__M.abs(offs[v]) > lim) offs[v] = sg * lim;
+        if (limRun < w) {
+          const lr = __M.max(0.4, limRun), r0 = s ? 9 : 0, r1 = s ? 14 : 5;
+          for (let v = r0; v < r1; v++) if (__M.abs(offs[v]) > lr) offs[v] = sg * lr;
         }
       }
       for (let v = 0; v < V; v++) {
@@ -1113,9 +1143,11 @@ const TrackMesh = (function () {
       const strip = (o0, o1, d0, d1, c) => {
         const base = out.pos.length / 3;
         const vert = (o, d) => {
-          out.pos.push(P[0] + r[0] * o + t[0] * d + u[0] * GRID_LIFT,
-                       P[1] + r[1] * o + t[1] * d + u[1] * GRID_LIFT,
-                       P[2] + r[2] * o + t[2] * d + u[2] * GRID_LIFT);
+          // On a banked grid the tarmac at offset o is bankOffsetAt above the centreline plane (#9519 m2).
+          const h = GRID_LIFT + bankAtS(track, slot.s + d, o);
+          out.pos.push(P[0] + r[0] * o + t[0] * d + u[0] * h,
+                       P[1] + r[1] * o + t[1] * d + u[1] * h,
+                       P[2] + r[2] * o + t[2] * d + u[2] * h);
           out.nrm.push(u[0], u[1], u[2]);
           out.col.push(c[0], c[1], c[2]);
         };

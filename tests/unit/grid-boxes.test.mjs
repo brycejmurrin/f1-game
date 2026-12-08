@@ -416,3 +416,38 @@ for (const id of Object.keys(PAINT_PINNED)) {
     assert.deepEqual(got, PAINT_PINNED[id]);
   });
 }
+
+// #9519 m2: on a BANKED grid the tarmac at offset o sits bankOffsetAt above the centreline's plane. The paint
+// once rode that plane (one sample per slot, no bank), buried up to 35 mm at Indianapolis and lifted 10 mm
+// off it at Okayama. Every vertex must sit GRID_LIFT above the banked surface under it, within 1 mm: the
+// surface is the road's own node lerp, P + r·o + u·bankOffsetAt, between the two nodes around the vertex.
+const GRID_LIFT = 0.05;
+for (const id of ["indianapolis", "okayama", "miami"]) {
+  test(`${id}: grid-box paint sits GRID_LIFT above the banked tarmac`, () => {
+    const { track, TrackMesh, pos } = built(id);
+    const { n, px, py, pz, rx, ry, rz, tx, ty, tz } = track;
+    const nv = TrackMesh.GRID_SLOTS * QUADS_PER_SLOT * 4;
+    const surf = (j, o) => {
+      const u = TrackMesh.upOf(track, j), b = TrackMesh.bankOffsetAt(track, j, o);
+      return { p: [px[j] + rx[j] * o + u[0] * b, py[j] + ry[j] * o + u[1] * b, pz[j] + rz[j] * o + u[2] * b], u };
+    };
+    let lo = Infinity, hi = -Infinity, banked = 0;
+    for (let v = pos.length / 3 - nv; v < pos.length / 3; v++) {
+      const V = [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]];
+      let k = 0, bd = Infinity;
+      for (let j = 0; j < n; j++) { const d = (V[0] - px[j]) ** 2 + (V[2] - pz[j]) ** 2; if (d < bd) { bd = d; k = j; } }
+      const along = (j) => (V[0] - px[j]) * tx[j] + (V[1] - py[j]) * ty[j] + (V[2] - pz[j]) * tz[j];
+      if (along(k) < 0) k = (k - 1 + n) % n;
+      const k1 = (k + 1) % n, f = along(k) / Math.hypot(px[k1] - px[k], py[k1] - py[k], pz[k1] - pz[k]);
+      const o = (V[0] - px[k]) * rx[k] + (V[1] - py[k]) * ry[k] + (V[2] - pz[k]) * rz[k];
+      const A = surf(k, o), B = surf(k1, o);
+      if (TrackMesh.bankOffsetAt(track, k, o) !== 0) banked++;
+      let h = 0;
+      for (let c = 0; c < 3; c++) h += (V[c] - (A.p[c] + (B.p[c] - A.p[c]) * f)) * (A.u[c] + (B.u[c] - A.u[c]) * f);
+      lo = Math.min(lo, h); hi = Math.max(hi, h);
+    }
+    assert.ok(banked >= 16, `${id}: the grid is banked (${banked} of ${nv} vertices)`);
+    assert.ok(lo >= GRID_LIFT - 0.001, `${id}: paint ${(lo * 1000).toFixed(1)} mm above the tarmac, want ≥ ${GRID_LIFT * 1000 - 1}`);
+    assert.ok(hi <= GRID_LIFT + 0.001, `${id}: paint ${(hi * 1000).toFixed(1)} mm above the tarmac, want ≤ ${GRID_LIFT * 1000 + 1}`);
+  });
+}

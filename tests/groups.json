@@ -3369,6 +3369,7 @@
     "test:sweeps": {
       "files": [
         "tests/unit/baked-model-road-guard.test.mjs",
+        "tests/unit/bank-normal.test.mjs",
         "tests/unit/barrier-runoff-jumps.test.mjs",
         "tests/unit/build-steps.test.mjs",
         "tests/unit/build-worker.test.mjs",
