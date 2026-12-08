@@ -1870,6 +1870,30 @@ jobs:
             echo "no push or cron train run waits to screen: this kick screens and builds"
           fi
 
+  # SCREEN ON OPEN (#9340 row B): a build that opened or promoted a train dispatches the stale sweep at once, whose
+  # train-screen (EARLY SCREEN) folds the next stack over the open train, so a stack is screened while the train runs
+  # and boards when it merges, not 20-25 min after (the Pages pass of that merge is deduped by tip sha). actions:
+  # write and nothing else, no checkout, no repo code, no secret. kick_defer folds it into a pending push or cron run.
+  train-kick:
+    name: merge train kick on open
+    needs: train
+    if: always() && needs.train.outputs.opened == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Screen the next stack now
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          if gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/dispatches" -f ref="$DEPLOY_BRANCH" -f "inputs[stale]=true" >/dev/null; then
+            echo "a train opened: the next stack's screen is dispatched (stale sweep)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::could not dispatch the next stack's screen; the :17/:47 cron screens it"
+          fi
+
   train-screen:
     name: merge train screen
     needs: kick_defer
@@ -1965,13 +1989,42 @@ jobs:
           node-version: 22
       - run: npm ci
         if: steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'
+      # SCREEN MEMO (#9340 row C): the newest train-screen artifact of a deploy-branch land.yml run in this repo carries
+      # the green folds it measured (screen.json `memo`); a fold with the same screener commit, tip, parent tree, tree
+      # and car head is not measured again. Data only, keys shape-checked (merge-train.mjs readMemo): a forged key can
+      # only let a car ride that the train's own gate then measures. Any unreadable read screens everything (fail open).
+      - name: Fetch the last screen's memo
+        if: steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          R=$GITHUB_REPOSITORY
+          mkdir -p screen-memo
+          rid=$(gh api "repos/$R" --jq .id 2>/dev/null) || rid=""
+          [ -n "$rid" ] || { echo "screen memo: repository unreadable; screening everything"; exit 0; }
+          ids=$(gh api "repos/$R/actions/artifacts?name=train-screen&per_page=30" 2>/dev/null | jq -r --arg b "$DEPLOY_BRANCH" --arg run "$RUN_ID" --argjson rid "$rid" \
+            '.artifacts[]? | select(.expired == false and .size_in_bytes < 1048576 and .workflow_run.head_branch == $b
+              and .workflow_run.repository_id == $rid and .workflow_run.head_repository_id == $rid and (.workflow_run.id | tostring) != $run)
+              | "\(.id) \(.workflow_run.id)"' | head -n 5) || ids=""
+          while read -r aid wid; do
+            [ -n "$aid" ] || continue
+            p=$(gh api "repos/$R/actions/runs/$wid" --jq .path 2>/dev/null) || p=""
+            [ "$p" = ".github/workflows/land.yml" ] || continue
+            if gh api "repos/$R/actions/artifacts/$aid/zip" > screen-memo/prev.zip 2>/dev/null && unzip -o -q screen-memo/prev.zip screen.json -d screen-memo; then
+              echo "screen memo: artifact $aid of run $wid"; exit 0
+            fi
+          done <<<"$ids"
+          echo "screen memo: none readable; screening everything"
       - name: merge-train --screen
         if: steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
-          code=0; out=$(node tools/ci/merge-train.mjs --screen --out screen/screen.json 2>&1) || code=$?
+          code=0; out=$(node tools/ci/merge-train.mjs --screen --out screen/screen.json --memo screen-memo/screen.json 2>&1) || code=$?
           echo "$out"
           # shellcheck disable=SC2016 # the backticks are Markdown for the step summary, not a command substitution
           printf '### merge train screen\n\n```\n%s\n```\n' "$out" >> "$GITHUB_STEP_SUMMARY"
@@ -2005,6 +2058,8 @@ jobs:
     permissions:
       contents: read
       issues: read
+    outputs:
+      opened: ${{ steps.build.outputs.opened }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2021,6 +2076,7 @@ jobs:
           name: train-screen
           path: screen/
       - name: merge-train --build
+        id: build
         env:
           LAND_TOKEN: ${{ secrets.LAND_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -2072,6 +2128,8 @@ jobs:
           GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$LAND_TOKEN" | base64 -w0)"; export GIT_CONFIG_VALUE_0
           echo "::add-mask::$GIT_CONFIG_VALUE_0"
           code=0; out=$(node tools/ci/merge-train.mjs --build --screen-file screen/screen.json 2>&1) || code=$?
+          # SCREEN ON OPEN (train-kick): the line merge-train.mjs TRAIN_OPENED matches.
+          if grep -Eq '^= merge-train (opened|promoted) #[0-9]+' <<<"$out"; then echo "opened=true" >> "$GITHUB_OUTPUT"; fi
           echo "$out"
           # shellcheck disable=SC2016 # the backticks are Markdown for the step summary, not a command substitution
           printf '### merge train\n\n```\n%s\n```\n' "$out" >> "$GITHUB_STEP_SUMMARY"
