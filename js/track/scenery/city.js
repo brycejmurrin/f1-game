@@ -392,9 +392,18 @@ const SceneryCity = (function () {
       claim();
     };
     // neonTowerBody returns early from a dozen refused sections with out._mat still
-    // METAL; the wrapper resets it on every path so the next emitter is untextured.
+    // METAL; the wrapper is the one exit path: it resets _mat on every path so the next
+    // emitter is untextured, and blocks the driving boundary whenever anything stood
+    // (a refused later section used to skip blockAt: Monaco k=579 tiered, #9486).
     // Returns whether any geometry shipped, so a refused tower un-notes its building record.
-    const neonTower = (...args) => { const n0 = out.idx.length; neonTowerBody(...args); out._mat = 0; return out.idx.length > n0; };
+    const neonTower = (k, side, dist, w, h, d, ...rest) => {
+      const n0 = out.idx.length;
+      neonTowerBody(k, side, dist, w, h, d, ...rest);
+      out._mat = 0;
+      const stood = out.idx.length > n0;
+      if (stood) { const reach = Math.max(w, d); blockAt(k, side, dist - reach / 2, reach / 2); }
+      return stood;
+    };
     const neonTowerBody = (k, side, dist, w, h, d, neon, kind, tone, neonAmt) => {
       const a = anchor(k, side, dist), b = [a.r, a.u, a.t];
       const reach = Math.max(w, d);   // used below for cylinder/dome/drum radii
@@ -654,8 +663,6 @@ const SceneryCity = (function () {
         out._mat = MAT.METAL;
         addBox(out, vadd(a.c, a.u, h + 0.5), [w * 0.5, 1.0, d * 0.5], cap, b);
       }
-      out._mat = 0;
-      blockAt(k, side, dist - reach / 2, reach / 2);
     };
     const neonSign = (k, side, dist, h, neon) => {
       const a = anchor(k, side, dist), b = [a.r, a.u, a.t];
@@ -770,7 +777,7 @@ const SceneryCity = (function () {
         ctx.noteSuppressed("motorhome", `motorhome SUPPRESSED at k=${k} side=${side}: gap=${gap} w=${w}`);
         return;
       }
-      ctx.note("motorhome", [p.c[0], p.c[1] + h / 2, p.c[2]], [w, h, d], { k, side });
+      const mhRec = ctx.note("motorhome", [p.c[0], p.c[1] + h / 2, p.c[2]], [w, h, d], { k, side });
       const hh = hash(k * 7.3 + side * 4.1 + gap);
       const body = opts.wall || MOTORHOME_BODY[Math.floor(hh * MOTORHOME_BODY.length) % MOTORHOME_BODY.length];
       const accent = opts.accent || [0.75, 0.10, 0.10];
@@ -778,7 +785,10 @@ const SceneryCity = (function () {
       const winCol = opts.window || (nightLit ? [1.5, 1.3, 0.85] : [0.30, 0.36, 0.42]);
       const loH = h * 0.56;
       const start = out.pos.length;
-      if (addBox(out, vadd(p.c, p.u, loH / 2), [w, loH, d], body, b) === false) return;
+      if (addBox(out, vadd(p.c, p.u, loH / 2), [w, loH, d], body, b) === false) {
+        if (ctx.unnote) ctx.unnote(mhRec);   // first box refused: nothing stands (#9486)
+        return;
+      }
       addBox(out, vadd(p.c, p.u, loH + (h - loH) / 2), [w * 0.86, h - loH, d * 0.90], body, b);
       // Window ribbon along the lower deck's road-facing wall.
       const faceOff = -side * (w / 2 + 0.02);
