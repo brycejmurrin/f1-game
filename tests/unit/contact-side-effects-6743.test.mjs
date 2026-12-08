@@ -8,6 +8,8 @@
  *      and the shipped default pace decides exactly as before.
  * P8 — collide.js orientedResponse fired DebrisWorld.carImpact and incidentSim.notifyCar on every
  *      relaxation pass; they take the once-per-pair-per-step firstPairFx gate, as the unoriented path.
+ * #9202 row 6 (Gardener #9195) — characterization pins: the gate decisions at PACE 1 and 1.5, a hair
+ *      either side of each edge, held through the move of paceSev onto G.pace.k.
  * Run: node --test tests/unit/contact-side-effects-6743.test.mjs
  */
 import { test } from "node:test";
@@ -91,7 +93,9 @@ test("P8: a pass that only depenetrates does not spend the hooks' slot: a later 
 });
 
 // ── P7 ──────────────────────────────────────────────────────────────────────
-function debris(PACE) {
+// G mirrors the live façade: PACE and pace.k = max(PACE, 0.05) (js/race/pace-math.js).
+function debris(PACE) { return debrisG({ cars: [], PACE, pace: { k: Math.max(PACE, 0.05) } }); }
+function debrisG(G) {
   const ctx = vm.createContext({ PhysicsConsts,
     URL, document: {}, location: { href: "http://localhost/index.html" },
     GameStore: { store: { raw: () => "0" } }, localStorage: { getItem: () => null }, requestIdleCallback() {},
@@ -100,10 +104,10 @@ function debris(PACE) {
   vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8") + "; this.M4 = M4;", ctx, { filename: absSrc("js/core/mat4.js") });   // M4.rng32 binds at eval
   // The gates live with the pools (js/physics/debris-pools.js, LAZY_DEBRIS); W is DebrisWorld's façade, cut to what they read.
   vm.runInContext(readFileSync(join(ROOT, "js/physics/debris-pools.js"), "utf8"), ctx, { filename: absSrc("js/physics/debris-pools.js") });
-  const P = vm.runInContext("DebrisPools", ctx).create({ G: { cars: [], PACE }, RAPIER: null });
+  const P = vm.runInContext("DebrisPools", ctx).create({ G, RAPIER: null });
   return { carImpact: P.carImpact, wallImpact: P.wallImpact, status: P.stats };
 }
-const DEF_PACE = Math.pow(1.06, -3);   // the shipped OVERALL SPEED notch (collide.js sevRef)
+const DEF_PACE = Math.pow(1.06, -3);   // the shipped OVERALL SPEED notch (PhysicsConsts.SEV_PACE_REF)
 const car = (speed) => ({ s: 10, x: 0, speed, num: 1 });
 const carQueued = (pace, stdClosing) => { const M = debris(pace); M.carImpact(car(0), car(0), stdClosing * pace / DEF_PACE); return M.status().queued; };
 const wallQueued = (pace, stdSpeed) => { const M = debris(pace); M.wallImpact(car(stdSpeed * pace / DEF_PACE), 1, 0); return M.status().queued; };
@@ -132,4 +136,32 @@ test("#8343: DebrisWorld.wallImpact reads a lateral speed: same debris at 30, 60
     assert.deepEqual(at, [at[1], at[1], at[1]], `lateral ${lat} m/s queued at 30/60/120 Hz: ${at.join(" / ")}`);
   }
   assert.deepEqual([2, 4].map(sev), [0, 1], "WALL_SEV_MIN = 3 still splits at the default pace, as overrun*60 did at 60 Hz");
+});
+
+// ── #9202 row 6: characterization pins for the debris severity scale ─────────
+// sev = v * REF / max(PACE, 0.05), REF the notch-11 anchor. REL sits far above float rounding and
+// far below any real hit, so these hold the pre-carve gate decisions, not a last-bit spelling.
+const REL = 1e-9, SEV_MIN = 3;   // CAR_SEV_MIN = WALL_SEV_MIN = 3 (debris-pools.js)
+const carAt = (G, closing) => { const M = debrisG(G); M.carImpact(car(0), car(0), closing); return M.status().queued; };
+const wallAt = (G, vIn, speed) => { const M = debrisG(G); M.wallImpact(car(speed), 1, vIn); return M.status().queued; };
+const liveG = (pace) => ({ cars: [], PACE: pace, pace: { k: Math.max(pace, 0.05) } });
+for (const pace of [1, 1.5, DEF_PACE]) {
+  const edge = SEV_MIN * pace / DEF_PACE;   // the raw m/s that scores exactly the gate at this pace
+  test(`#9202 pin: PACE ${pace.toFixed(4)} car-car debris gate at ${edge.toFixed(4)} m/s closing`, () => {
+    const G = liveG(pace);
+    assert.deepEqual([carAt(G, edge * (1 + REL)), carAt(G, edge * (1 - REL))], [1, 0]);
+    const vs = [2, 3, 3.5, 4, 5, 8, 20];
+    assert.deepEqual(vs.map((v) => carAt(G, v)), vs.map((v) => (v * DEF_PACE / pace >= SEV_MIN ? 1 : 0)));
+  });
+  test(`#9202 pin: PACE ${pace.toFixed(4)} wall debris gate reads vIn + 0.15·|speed| against ${edge.toFixed(4)}`, () => {
+    const G = liveG(pace);
+    assert.deepEqual([wallAt(G, edge * (1 + REL), 0), wallAt(G, edge * (1 - REL), 0)], [1, 0], "vIn alone");
+    assert.deepEqual([wallAt(G, 0, edge / 0.15 * (1 + REL)), wallAt(G, 0, edge / 0.15 * (1 - REL))], [1, 0], "ground speed alone");
+    assert.equal(wallAt(G, 1, -(edge - 1) / 0.15 * (1 + REL)), 1, "|speed|: a reversing car scores its magnitude");
+  });
+}
+test("#9202 pin: a bare VM G (no PACE, no pace) scores on the anchor: the identity", () => {
+  const G = { cars: [] };
+  assert.deepEqual([carAt(G, SEV_MIN * (1 + REL)), carAt(G, SEV_MIN * (1 - REL))], [1, 0]);
+  assert.deepEqual([wallAt(G, SEV_MIN * (1 + REL), 0), wallAt(G, SEV_MIN * (1 - REL), 0)], [1, 0]);
 });

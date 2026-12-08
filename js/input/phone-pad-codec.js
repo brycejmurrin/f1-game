@@ -251,7 +251,7 @@ const PhonePadCodec = (function () {
     if (!code) return null;
     try {
       const text = href != null ? String(href) : location.hash;
-      const m = text.slice(text.indexOf("#")).match(/(?:^#|&)relay=([^&]*)/);
+      const m = text.slice(Math.max(0, text.indexOf("#"))).match(/(?:^#|&)relay=([^&]*)/);
       const relay = m ? relayUrl(decodeURIComponent(m[1])) : null;
       return { code, relay, invalid: !!m && !relay };
     } catch (_) { return { code, relay: null, invalid: true }; }

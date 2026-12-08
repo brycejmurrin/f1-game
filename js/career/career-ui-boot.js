@@ -54,9 +54,15 @@ function create(G) {
   ensureScreen();
   // Defer the sheet controls the stub shares with CareerScreen.create so a
   // click during the fetch is queued on ensure() rather than dropped. create()
-  // rebinds these once the real screen mounts.
+  // rebinds these once the real screen mounts. Like #cr-go below, each control
+  // keeps only its latest queued tap: a double-tap during the fetch must not
+  // close the sheet and open the garage twice (#9208).
   function defer(fn) {
-    return () => { ensure().then((r) => { if (r) fn(r); }); };
+    let generation = 0;
+    return () => {
+      const mine = ++generation;
+      ensure().then((r) => { if (r && mine === generation) fn(r); });
+    };
   }
   function openEntry(method, origin) {
     if (entryFailed && G.refreshCareerButton) G.refreshCareerButton();

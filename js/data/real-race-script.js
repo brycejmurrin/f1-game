@@ -412,11 +412,7 @@ const DataRealRaceScript = (function () {
     return book;
   }
 
-  function fmtLap(t) {
-    if (!(t > 0) || !isFinite(t)) return "—";
-    const ms = Math.round(t * 1000), m = Math.floor(ms / 60000), sec = (ms - m * 60000) / 1000;   // round first: never "1:60.000"
-    return m + ":" + (sec < 10 ? "0" : "") + sec.toFixed(3);
-  }
+  const fmtLap = (t) => Dom.fmtLap(+t, "—", 3, true);   // 1:21.163, 0:45.100, "—"; +t keeps "58.4" → 0:58.400 (pin: replay-fmtlap-pin.test.mjs)
   // Not Dom.fmtGap: this board blanks the leader (0 → "") and prints null as "—" (pin: gap-format-pin.test.mjs).
   function fmtGap(v) { return v == null ? "—" : v === 0 ? "" : "+" + v.toFixed(3); }
 

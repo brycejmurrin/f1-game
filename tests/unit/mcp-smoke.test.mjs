@@ -101,11 +101,14 @@ test("opt-in harness canary verifies live reads and scoped provider access witho
   const inboxRoute = "apex_tools__apex_harness_inbox";
   const sessionsRoute = "apex_tools__apex_harness_sessions";
   const outcomes = [];
-  for (const scenario of ["configuration", "provider_empty", "missing_inbox", "missing_cli", "dry_run", "denied"]) {
+  for (const scenario of ["configuration", "provider_empty", "missing_inbox", "missing_cli", "dry_run", "denied", "claude_registry", "claude_live"]) {
     const {tools, receipt} = hostedCanaryFixture();
     const paths = scenario === "missing_inbox" ? [issueRoute, sessionsRoute] : [issueRoute, inboxRoute, sessionsRoute];
     tools.push(...paths.map(name => ({name, inputSchema: {type: "object", properties: {}}})));
     const calls = [];
+    const claude = scenario.startsWith("claude_");
+    const provider = claude ? "claude-cloud" : ["provider_empty", "denied"].includes(scenario) ? "cursor-cloud" : undefined;
+    const account = claude ? "a" : undefined;
     const client = {
       listTools: async () => ({tools}),
       callTool: async ({name, arguments: args}, _schema, options) => {
@@ -124,16 +127,15 @@ test("opt-in harness canary verifies live reads and scoped provider access witho
           if (scenario === "dry_run") return {structuredContent: {...body, dryRun: true}};
           return {structuredContent: {...body, untrustedData: true, scanned: 1, items: [{message: "private fixture"}], malformed: []}};
         }
-        const readiness = args.probe
+        const readiness = claude ? {check: "registered_references", state: "empty", live: scenario === "claude_live"} : args.probe
           ? {check: "scoped_list", state: scenario === "denied" ? "auth_denied" : "empty"}
           : {check: "configuration", state: "unchecked"};
-        return {structuredContent: {ok: true, operations: ["capabilities"], providers: [{provider: "cursor-cloud", readiness}]}};
+        return {structuredContent: {ok: true, operations: ["capabilities"], providers: [{provider: provider ?? "cursor-cloud", account, readiness}]}};
       },
     };
-    const provider = ["provider_empty", "denied"].includes(scenario) ? "cursor-cloud" : undefined;
-    const report = await checkHostedCanary(client, CANARY_HEAD, {checkHarness: !provider, harnessProvider: provider});
+    const report = await checkHostedCanary(client, CANARY_HEAD, {checkHarness: !provider, harnessProvider: provider, harnessAccount: account});
     const expectedCalls = paths.map(name => [name, name === issueRoute ? {issueNumber: 8679} :
-      name === inboxRoute ? {limit: 1} : {operation: "capabilities", ...(provider && {provider, probe: true})}, 45000]);
+      name === inboxRoute ? {limit: 1} : {operation: "capabilities", ...(provider && {provider, probe: true}), ...(account && {account})}, 45000]);
     assert.deepEqual(calls, expectedCalls);
     assert.equal(JSON.stringify(report).includes("private fixture"), false);
     outcomes.push([report.ok, ...report.probes.slice(-3).map(({status, reason}) => reason ?? status)]);
@@ -145,7 +147,10 @@ test("opt-in harness canary verifies live reads and scoped provider access witho
     [false, "pass", "cli_unavailable", "pass"],
     [false, "pass", "unexpected_response", "pass"],
     [false, "pass", "pass", "auth_denied"],
+    [true, "pass", "pass", "pass"],
+    [false, "pass", "pass", "unexpected_response"],
   ]);
+  await assert.rejects(checkHostedCanary({}, CANARY_HEAD, {harnessProvider: "claude-cloud"}), /--harness-account/);
 });
 
 test("hosted canary verifies capture worker identity and reports occupancy separately", async () => {

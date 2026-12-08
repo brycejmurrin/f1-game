@@ -2,7 +2,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { REPO, urlFor } from "../ci/github-api.mjs";
-import { transcriptProviders, readHarnessSessions, readOrigin, safeText } from "./apex-harness-sessions.mjs";
+import { transcriptProviders, readHarnessSessions, readOrigin, safeText, validateHarnessRead } from "./apex-harness-sessions.mjs";
 import { ACCOUNT_SCHEMA } from "./apex-harness-accounts.mjs";
 
 export const HARNESS_ISSUE = {
@@ -77,12 +77,23 @@ function issueToolReceipts(evidence, issueNumber) {
 export async function readHarnessIssue(args, { root, signal, mock, origin = readOrigin, issueRead = getIssue,
   sessionRead = readHarnessSessions } = {}) {
   const { issueNumber, provider, account, sessionId, runId, cursor, dryRun } = args;
-  if (!Number.isSafeInteger(issueNumber) || issueNumber < 1 || issueNumber > 2147483647 ||
-      (provider !== undefined && !transcriptProviders.includes(provider)) || Boolean(sessionId) !== Boolean(provider) ||
-      (account !== undefined && (!sessionId || typeof account !== "string" || !new RegExp(ACCOUNT_SCHEMA.pattern).test(account))) ||
-      (runId !== undefined && ((provider !== "cursor-cloud" && !(provider === "grok-cloud" && account !== undefined)) || !sessionId || typeof runId !== "string" || !/^[a-z0-9_][a-z0-9_-]{0,199}$/i.test(runId))) ||
-      (cursor !== undefined && !sessionId)) return fail("bad_args", "Use an issue number, and supply provider and sessionId together for transcript checks.");
-  if (mock || dryRun) return { ok: true, dryRun: true, issueNumber, ...(account !== undefined && { account }) };
+  if (!Number.isSafeInteger(issueNumber) || issueNumber < 1 || issueNumber > 2147483647) {
+    return fail("bad_args", "Choose a valid issue number.");
+  }
+  const checksTranscript = [provider, account, sessionId, runId, cursor].some(value => value !== undefined);
+  const transcriptArgs = { operation: "transcript", provider, ...(account !== undefined && { account }), sessionId, runId, cursor, limit: 10 };
+  if (checksTranscript) {
+    if (!transcriptProviders.includes(provider)) return fail("bad_args", "Choose a transcript provider and sessionId.");
+    const invalid = validateHarnessRead(transcriptArgs);
+    if (invalid) return invalid;
+  }
+  if (mock || dryRun) {
+    if (checksTranscript) {
+      const preview = await sessionRead({ ...transcriptArgs, dryRun: true }, { root, signal, mock });
+      if (!preview.ok) return preview;
+    }
+    return { ok: true, dryRun: true, issueNumber, ...(account !== undefined && { account }) };
+  }
   const deadline = AbortSignal.timeout(40_000);
   const bounded = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const url = `https://github.com/${REPO}/issues/${issueNumber}`;
@@ -100,7 +111,7 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
       bodyExcerpt: body.slice(0, 4000), bodyTruncated: body.length > 4000,
     } };
     if (!sessionId) return result;
-    const page = await sessionRead({ operation: "transcript", provider, ...(account !== undefined && { account }), sessionId, runId, cursor, limit: 10 }, { root, signal: bounded });
+    const page = await sessionRead(transcriptArgs, { root, signal: bounded, scanForIssue: true });
     if (!page.ok) return page;
     // A bare #123 can refer to any repository. Accept only a qualified link or slug.
     const boundary = String.raw`(?=$|[\s<>"'\x60)\]}>]|[.,;:!?](?=$|[\s)"'\]}]))`;
@@ -108,10 +119,12 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
     const link = String.raw`https://github\.com/${REPO}/issues/${issueNumber}(?=[?#]|${boundary})`;
     const reference = new RegExp(`${prefix}(?:${link}|${REPO}#${issueNumber}${boundary})`, "i");
     const matched = page.items.filter(row => reference.test(row.text));
-    result.evidence.transcriptReference = { source: page.source, rowsChecked: page.items.length, referencesOnPage: matched.length };
+    const clippedRows = page.items.filter(row => row.textTruncated).length;
+    result.evidence.transcriptReference = { source: page.source, rowsChecked: page.items.length, referencesOnPage: matched.length,
+      textCoverage: clippedRows ? "partial" : "complete", ...(clippedRows > 0 && { clippedRows }) };
     result.evidence.providerToolReceipt = issueToolReceipts(page.evidence, issueNumber);
     return { ...result, transcript: { provider, ...(page.account && { account: page.account }), sessionId, source: page.source, rowsChecked: page.items.length,
-      referencesOnPage: matched.length, roles: [...new Set(matched.map(row => row.role))], nextCursor: page.nextCursor,
+      referencesOnPage: matched.length, roles: [...new Set(matched.map(row => row.role))], nextCursor: page.nextCursor ?? null,
       ...(page.runId && { runId: page.runId }), evidence: page.evidence,
       ...(page.transcriptCompleteness !== undefined && { transcriptCompleteness: page.transcriptCompleteness }) } };
   } catch (error) {

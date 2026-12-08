@@ -539,8 +539,16 @@ read-only.
   unknown. Credentials are host
   configuration. Reads can overlap browser work. A page can contain fewer rows
   than requested after filtering.
-  Follow `nextCursor` while it is present, including after an empty page. The
-  local Claude reader scans ahead over filtered events within a
+  Follow `nextCursor` while it is present, including after an empty page.
+  A compact preview with `page.requiresReplay` reports `page.rows` and
+  `page.previewRows`. Recover the page and its cursor with `output_read`
+  using `artifact.path`, `format:"original"`, and `outputLevel:"full"`.
+  Choose a small `limit` or `view:"messages"` or `view:"evidence"` to reduce
+  transcript output. Both views advance the same page. `page.clippedRows`
+  counts clipped inline text rows, and `textTruncated` identifies them.
+  The issue reader scans a longer, bounded version of each redacted row and
+  reports its own `textCoverage`.
+  The local Claude reader scans ahead over filtered events within a
   bounded request. Cursor status and list expose `latestRunId` when available.
   Transcript responses mark their completeness, including partial active
   streams. For a Cursor session whose latest run stream expired, the reader
@@ -753,7 +761,7 @@ To check hosted activation, save the native `f1_gateway_contract {includeDigests
 
 For a hosted Streamable HTTP endpoint, run `node tools/mcp/check-chat-contract.mjs --hosted-canary https://host/mcp --expected-checkout <full-sha>`. Set `APEX_HOSTED_CANARY_TOKEN` when the endpoint uses bearer authentication. One MCP session lists tools, calls Apex status, reads manifest edges and reads debugger session evidence. The JSON verdict includes each probe's outcome and verifies a native contract receipt against the catalog observed in that session. The three probes run without opening a browser or attaching the debugger.
 
-Add `--harness-readiness` when validating a hosted install that needs GitHub issue and inbox access. It reads issue #8679, scans one inbox comment, and checks harness capability discovery. Use `--harness-provider cursor-cloud` to also verify a single repository-scoped provider read. An authorized empty result passes. The report uses bounded status codes and omits comments, transcripts, and credentials. The hosted session and the attached ChatGPT App have separate catalogs, so run `f1_gateway_contract` through the App to check its binding.
+Add `--harness-readiness` when validating a hosted install that needs GitHub issue and inbox access. It reads issue #8679, scans one inbox comment, and checks harness capability discovery. Use `--harness-provider cursor-cloud --harness-account a` to verify a named account's repository-scoped read. Use `--harness-provider claude-cloud --harness-account a` to verify a registered-reference read. An authorized empty result passes for either scope. The report uses bounded status codes and omits comments, transcripts, and credentials. The hosted session and the attached ChatGPT App have separate catalogs, so run `f1_gateway_contract` through the App to check its binding.
 
 For repeatable Codex onboarding, run `bash tools/env/codex-setup.sh` from the new checkout to pin Node, install lockfile dependencies, and configure the repository hooks. Use `bash tools/env/install-browsers.sh --plan` to inspect browser and cache selection before installing. Then run `bash tools/env/ensure-mcp-ready.sh --strict` for the local wrappers and the hosted canary for the deployed service. Supply credentials through the environment's secret bindings. Cloud Tailscale enrollment and pinned SSH access to a worker are checked from the running executor, separately from these MCP probes.
 

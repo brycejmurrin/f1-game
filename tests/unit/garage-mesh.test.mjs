@@ -1010,6 +1010,12 @@ function garageWheelHarness() {
   });
   for (const file of ["js/core/mat4.js", "js/car/car-wheels.js"])
     vm.runInContext(read(file), ctx, { filename: absSrc(file) });
+  // The real colour parser (CarWheels' tints read CarMaterials.zoneColour at call time, #9201), set as a
+  // context property so a test may swap in a stub that keeps it.
+  const mats = vm.createContext({ console, Math, Object, Array, Float32Array, JSON, Number, String, Boolean, isFinite, Map, Set, WeakMap });
+  for (const file of ["js/core/log.js", "js/car/car-material-shade.js", "js/car/car-materials.js"])
+    vm.runInContext(read(file), mats, { filename: absSrc(file) });
+  ctx.CarMaterials = { zoneColour: vm.runInContext("CarMaterials", mats).zoneColour };
   const gfx = { createMesh(data) { meshes.push(data); return data; },
     freeMesh(mesh) { freed.push(mesh); },
     draw(mesh, matrix) { draws.push({ mesh, matrix: Array.from(matrix) }); } };
@@ -1370,7 +1376,7 @@ test("same-ID garage wheel edits and Undo invalidate fitted layers on the real m
   const bust = new Function("departureWheels", "GarageScene", `let _spMeshKey = "car", _flapBustAt; const _pk = { val: null };
     ${fnSource(read("js/garage/setup-camera.js"), "function spMeshBust()")}
     return spMeshBust;`)(wheels, { dropPreviewMeshes() {} });
-  h.ctx.CarMaterials = { SURFACES: { paint: 101 }, FINISH_SURFACE: { matte: 102 } };
+  h.ctx.CarMaterials = { ...h.ctx.CarMaterials, SURFACES: { paint: 101 }, FINISH_SURFACE: { matte: 102 } };
   const original = { rimTint: "#ff0000", caliperTint: "#00ff00", sidewallInk: "#0000ff", rimFinish: "gloss" };
   wheels.prepare("same-id", original, tiers);
   for (const liv of [{ rimTint: "#334455", caliperTint: "#ff3300", sidewallInk: "#ffffff", rimFinish: "matte" }, original]) {

@@ -58,6 +58,21 @@ const LobbyCodes = (function () {
     }
     if (at < 0) return raw;                       // peekCode says "not an invite code"
     let long = false;
+    // longAhead[i]: a long code-charset fragment comes at or after token i
+    // before any non-code token. One right-to-left pass, so a pasted wall of
+    // short words stays linear (#9204 N1: the per-crumb forward re-scan was
+    // O(n²), 28 s of main-thread freeze at 120 KB).
+    let longAhead = null;
+    const aheadFrom = (k) => {
+      if (!longAhead) {
+        longAhead = new Uint8Array(tokens.length + 1);
+        for (let j = tokens.length - 1; j > at; j--) {
+          const n = tokens[j].replace(TAIL_JUNK, "");
+          longAhead[j] = !n || !CODE_CHARS.test(n) ? 0 : (n.length >= FRAGMENT_MIN ? 1 : longAhead[j + 1]);
+        }
+      }
+      return longAhead[k] === 1;
+    };
     for (let i = at + 1; i < tokens.length && !ended; i++) {
       // Punctuation after a fragment ends the code there; a short tail only
       // keeps its punctuation-stripped form when a bracket opened the code.
@@ -68,15 +83,7 @@ const LobbyCodes = (function () {
       // A short CODE_CHARS crumb is usually English ("thanks"). Keep it when a
       // later long code-charset fragment follows — phone soft-wrap of a URL or
       // paste often yields a short middle line between two longer ones.
-      let more = false;
-      if (!ended) {
-        for (let j = i + 1; j < tokens.length; j++) {
-          const n = tokens[j].replace(TAIL_JUNK, "");
-          if (!n || !CODE_CHARS.test(n)) break;
-          if (n.length >= FRAGMENT_MIN) { more = true; break; }
-        }
-      }
-      if (more) { code += t; continue; }
+      if (!ended && aheadFrom(i + 1)) { code += t; continue; }
       // Final short tail after a long fragment: keep base64url-ish crumbs and
       // bracketed closers, not a lone English word ("thanks" / "now") that
       // follows a body rejoined from an APEX1.s.\n fold.
