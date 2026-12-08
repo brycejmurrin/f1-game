@@ -12,8 +12,11 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 
 const source = (path) => fs.readFileSync(new URL("../../" + path, import.meta.url), "utf8");
+// lumArr reads LiveryTex.lum at call time (#9201): hand the standalone file the real one.
+let _texLum = null;
+const texLum = () => _texLum || (_texLum = loadAtlas().LT.lum);
 function load(extra = {}) {
-  const ctx = vm.createContext(extra);
+  const ctx = vm.createContext({ LiveryTex: { lum: texLum() }, ...extra });
   vm.runInContext(source("js/car/livery-design.js"), ctx, { filename: absSrc("js/car/livery-design.js") });
   return { ctx, D: vm.runInContext("LiveryDesign", ctx) };
 }
@@ -200,7 +203,7 @@ function editorFixture() {
   pillRow("TAIL STYLE", "finStyle", ["team", "chevron", "none"], "team");
   Object.defineProperty(spineRow, "nextSibling", { get: () => root.children[root.children.indexOf(spineRow) + 1] });
   const nameRow = dom.document.createElement("label"); root.appendChild(nameRow);
-  ctx.LiveryTex = { tailStyleOf: (id) => (id === "mclaren" ? "chevron" : "diag") };
+  ctx.LiveryTex = { lum: texLum(), tailStyleOf: (id) => (id === "mclaren" ? "chevron" : "diag") };
   editor = E.attach(root, draft, { flush() {}, changed, preview(value) { previews.push(plain(value)); },
     pillRow, spineRow, bodyRow, nameRow, teamId: "mclaren", scrollRoot });
   const click = (text) => { const b = root.querySelectorAll("button").find((b) => b.textContent === text); assert.ok(b, text); assert.ok(!b.disabled, text + " enabled"); b.onclick(); };

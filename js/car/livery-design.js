@@ -51,10 +51,10 @@ const LiveryDesign = (function () {
   // held liverytex.js (Fleet B #3455 owns that path for swatch adoption).
   const DESIGN_FLOOR = 2.0;
   const INK_DARK = [0.06, 0.06, 0.08], INK_LIGHT = [0.97, 0.97, 0.98];
+  // The one sRGB luminance is LiveryTex.lum (#9201), read at call time: liverytex.js evaluates after this file.
   function lumArr(c) {
     if (!Array.isArray(c) || c.length < 3) return null;
-    const f = (v) => { v = Math.max(0, Math.min(1, +v)); return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };   // the sRGB 0.04045 knee liverytex.js lin() uses (#5743)
-    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+    return LiveryTex.lum([c[0], c[1], c[2]].map((v) => Math.max(0, Math.min(1, +v))));
   }
   function contrastArr(a, b) {
     const la = lumArr(a), lb = lumArr(b);
