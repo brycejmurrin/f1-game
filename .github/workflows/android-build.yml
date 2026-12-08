@@ -30,7 +30,9 @@ permissions:
   contents: read
 
 env:
-  NODE_VERSION: "22.14.0"
+  # @capacitor/cli 9 refuses NodeJS < 24 ("The Capacitor CLI requires NodeJS >=24.0.0"); the rest
+  # of the repo stays on 22, so only this job moves.
+  NODE_VERSION: "24"
 
 jobs:
   assemble-debug:

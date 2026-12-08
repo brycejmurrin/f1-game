@@ -3,6 +3,9 @@
   "private": true,
   "description": "Capacitor Android shell for the Apex 26 stamped staged site (sideload debug APK).",
   "version": "0.0.0-dev",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "sync-web": "node scripts/sync-web.mjs",
     "sync-web:dev": "node scripts/sync-web.mjs --dev",

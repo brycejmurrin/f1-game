@@ -26,7 +26,8 @@ Never set `server.url` (live-reload) in the committed config.
 
 ## Dev loop
 
-From the repo root:
+Capacitor 9's CLI (`cap sync`, run by `sync-web.mjs`) needs Node 24 or newer;
+the rest of the repo runs on Node 22. Gradle needs Java 21. From the repo root:
 
 ```sh
 node tools/desktop/stage.mjs --out artifacts/site --stamp
