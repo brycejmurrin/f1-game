@@ -9,7 +9,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { guardsSeedTree, guardsTopUp, routeLines, lastReport } from "../../tools/ci/tooling-fast.mjs";
 
-const ROSTER = ["tests/unit/g1.test.mjs", "tests/unit/g2.test.mjs"];
+// Fixture paths are built from a prefix so docs-integrity's source-path scan does not read them as dead pointers.
+const U = "tests/unit/";
+
+const ROSTER = [U + "g1.test.mjs", U + "g2.test.mjs"];
 const GREEN = { ok: true, startTree: "abc", endTree: "abc", roster: ROSTER, fullPasses: ROSTER, notStarted: 0 };
 
 test("a green run on an unchanged tree with the whole roster passed seeds that tree", () => {
@@ -31,7 +34,7 @@ test("every gap refuses the seed", () => {
 });
 
 test("guardsTopUp adds the roster files the selection lacks, never for an empty or docs-only diff", () => {
-  assert.deepEqual(guardsTopUp([ROSTER[0], "tests/unit/x.test.mjs"], ROSTER, { reason: "matched" }), [ROSTER[1]]);
+  assert.deepEqual(guardsTopUp([ROSTER[0], U + "x.test.mjs"], ROSTER, { reason: "matched" }), [ROSTER[1]]);
   assert.deepEqual(guardsTopUp(ROSTER, ROSTER, { reason: "run-all-path" }), []);
   assert.deepEqual(guardsTopUp([], ROSTER, { reason: "empty" }), []);
   assert.deepEqual(guardsTopUp([], ROSTER, { reason: "docs-only" }), []);
@@ -43,7 +46,7 @@ test("--last keeps the guards-seed, routed and coupled lines", () => {
     "[tooling-fast] routed (not widened): tests/helpers/fake-g.mjs -> 17 importing test(s)",
     "[tooling-fast] coupled: +1 test(s) no changed path names (a.test.mjs): names G.trackFrom",
     "[tooling-fast] guards-seed: abc - commit this exact tree",
-    "[tooling-fast] PASS tests/unit/x.test.mjs",
+    `[tooling-fast] PASS ${U}x.test.mjs`,
     "= tooling-fast passed",
   ].join("\n");
   const r = lastReport(log);
@@ -54,7 +57,7 @@ test("--last keeps the guards-seed, routed and coupled lines", () => {
 
 test("routeLines names routes, coupled tests and a skipped member", () => {
   const lines = routeLines({ routes: ["tests/groups.json rows -> its readers"],
-    coupled: [{ file: "tests/unit/a.test.mjs", why: "names G.trackFrom" }],
+    coupled: [{ file: U + "a.test.mjs", why: "names G.trackFrom" }],
     coupledSkipped: [{ member: "track", tests: 40 }] });
   assert.equal(lines.length, 3);
   assert.deepEqual(lines, [

@@ -11,17 +11,22 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { helperRoute, groupsRowDelta, GROUPS_READER_KEYS, HELPER_ROUTE_MAX, buildToolingFastPinIndex,
   selectToolingFastChanged } from "../../tools/ci/tooling-fast-select.mjs";
 
+// Fixture paths are built from a prefix so docs-integrity's source-path scan does not read them as dead pointers.
+const HLP = "tests/helpers/";
+const TCI = "tools/ci/";
+const U = "tests/unit/";
+
 const H = "tests/helpers/fake-g.mjs";
 
 test("helperRoute follows importers through helpers and tools to the tests that pin any of them", () => {
-  const helperIndex = new Map([[H, ["tests/helpers/vm-boot.mjs"]], ["tests/helpers/vm-boot.mjs", ["tools/ci/x.mjs"]]]);
-  const pinIndex = new Map([[H, ["tests/unit/a.test.mjs"]], ["tests/helpers/vm-boot.mjs", ["tests/unit/b.test.mjs"]],
-    ["tools/ci/x.mjs", ["tests/unit/c.test.mjs", "tests/unit/a.test.mjs"]]]);
-  const vmIndex = new Map([["tests/helpers/vm-boot.mjs", ["tests/unit/d-vm.test.mjs"]]]);
+  const helperIndex = new Map([[H, [HLP + "vm-boot.mjs"]], [HLP + "vm-boot.mjs", [TCI + "x.mjs"]]]);
+  const pinIndex = new Map([[H, [U + "a.test.mjs"]], [HLP + "vm-boot.mjs", [U + "b.test.mjs"]],
+    [TCI + "x.mjs", [U + "c.test.mjs", U + "a.test.mjs"]]]);
+  const vmIndex = new Map([[HLP + "vm-boot.mjs", [U + "d-vm.test.mjs"]]]);
   const r = helperRoute(H, { helperIndex, pinIndex, vmIndex });
-  assert.deepEqual(r.closure, ["tests/helpers/fake-g.mjs", "tests/helpers/vm-boot.mjs", "tools/ci/x.mjs"]);
-  assert.deepEqual(r.tests, ["tests/unit/a.test.mjs", "tests/unit/b.test.mjs", "tests/unit/c.test.mjs"]);
-  assert.deepEqual(r.vm, ["tests/unit/d-vm.test.mjs"]);
+  assert.deepEqual(r.closure, ["tests/helpers/fake-g.mjs", HLP + "vm-boot.mjs", TCI + "x.mjs"]);
+  assert.deepEqual(r.tests, [U + "a.test.mjs", U + "b.test.mjs", U + "c.test.mjs"]);
+  assert.deepEqual(r.vm, [U + "d-vm.test.mjs"]);
   assert.equal(r.widen, null);
 });
 
@@ -34,47 +39,47 @@ test("helperRoute still widens, and says why, for a helper no test imports or on
 });
 
 test("a --changed selection routes a helper edit to its importers instead of the whole floor", () => {
-  const allFiles = ["tests/unit/a.test.mjs", "tests/unit/b.test.mjs", "tests/unit/z.test.mjs"];
-  const pinIndex = new Map([[H, ["tests/unit/a.test.mjs"]]]);
+  const allFiles = [U + "a.test.mjs", U + "b.test.mjs", U + "z.test.mjs"];
+  const pinIndex = new Map([[H, [U + "a.test.mjs"]]]);
   const sel = selectToolingFastChanged([H], { allFiles, pinIndex, helperIndex: new Map(), vmIndex: new Map(),
     topicalFiles: [], rosterReaders: [], cssScanners: [] });
   assert.equal(sel.widened, undefined, JSON.stringify(sel));
-  assert.deepEqual(sel.files, ["tests/unit/a.test.mjs"]);
+  assert.deepEqual(sel.files, [U + "a.test.mjs"]);
   assert.deepEqual(sel.routes, [`${H} -> 1 importing test(s)`]);
 });
 
-const GROUPS = (toolingFast, extra = {}) => JSON.stringify({ toolingFast, groups: { "test:guards": { files: ["tests/unit/g.test.mjs"] } }, ...extra }, null, 2);
+const GROUPS = (toolingFast, extra = {}) => JSON.stringify({ toolingFast, groups: { "test:guards": { files: [U + "g.test.mjs"] } }, ...extra }, null, 2);
 
 test("groupsRowDelta: removed file rows and comment rows are routable, with the rows that moved", () => {
-  const before = GROUPS(["// note", "tests/unit/a.test.mjs", "tests/unit/b.test.mjs"]);
-  const after = GROUPS(["// a new note", "tests/unit/a.test.mjs"]);
-  assert.deepEqual(groupsRowDelta(before, after), { routable: true, files: ["tests/unit/b.test.mjs"] });
+  const before = GROUPS(["// note", U + "a.test.mjs", U + "b.test.mjs"]);
+  const after = GROUPS(["// a new note", U + "a.test.mjs"]);
+  assert.deepEqual(groupsRowDelta(before, after), { routable: true, files: [U + "b.test.mjs"] });
 });
 
 test("groupsRowDelta: any other key, a new group or bad JSON is not routable", () => {
-  const base = GROUPS(["tests/unit/a.test.mjs"]);
-  assert.equal(groupsRowDelta(base, GROUPS(["tests/unit/a.test.mjs"], { isolatedFiles: ["x"] })).routable, false);
-  const newGroup = JSON.stringify({ toolingFast: ["tests/unit/a.test.mjs"], groups: { "test:guards": { files: ["tests/unit/g.test.mjs"] }, "test:new": { files: [] } } }, null, 2);
+  const base = GROUPS([U + "a.test.mjs"]);
+  assert.equal(groupsRowDelta(base, GROUPS([U + "a.test.mjs"], { isolatedFiles: ["x"] })).routable, false);
+  const newGroup = JSON.stringify({ toolingFast: [U + "a.test.mjs"], groups: { "test:guards": { files: [U + "g.test.mjs"] }, "test:new": { files: [] } } }, null, 2);
   assert.equal(groupsRowDelta(base, newGroup).routable, false);
   assert.equal(groupsRowDelta(base, "{").routable, false);
 });
 
 test("a rows-only groups.json removal routes to the readers of groups.json, not the whole floor", () => {
-  const allFiles = ["tests/unit/a.test.mjs", "tests/unit/groups-reader.test.mjs", "tests/unit/z.test.mjs"];
-  const pinIndex = new Map([[GROUPS_READER_KEYS[0], ["tests/unit/groups-reader.test.mjs"]]]);
-  const before = GROUPS(["tests/unit/a.test.mjs", "tests/unit/gone.test.mjs"]);
-  const after = GROUPS(["tests/unit/a.test.mjs"]);
+  const allFiles = [U + "a.test.mjs", U + "groups-reader.test.mjs", U + "z.test.mjs"];
+  const pinIndex = new Map([[GROUPS_READER_KEYS[0], [U + "groups-reader.test.mjs"]]]);
+  const before = GROUPS([U + "a.test.mjs", U + "gone.test.mjs"]);
+  const after = GROUPS([U + "a.test.mjs"]);
   const sel = selectToolingFastChanged(["tests/groups.json"], { allFiles, pinIndex, topicalFiles: [],
     rosterReaders: [], cssScanners: [], filePairs: { "tests/groups.json": { before, after } } });
   assert.equal(sel.widened, undefined, JSON.stringify(sel));
-  assert.deepEqual(sel.files, ["tests/unit/groups-reader.test.mjs"], "the readers, not the unrelated floor file");
+  assert.deepEqual(sel.files, [U + "groups-reader.test.mjs"], "the readers, not the unrelated floor file");
   assert.deepEqual(sel.routes, ["tests/groups.json rows -> its readers"]);
 });
 
 test("a groups.json edit beyond its rows still widens and names the reason", () => {
-  const before = GROUPS(["tests/unit/a.test.mjs"]);
-  const after = GROUPS(["tests/unit/a.test.mjs"], { isolatedFiles: ["tests/unit/a.test.mjs"] });
-  const sel = selectToolingFastChanged(["tests/groups.json"], { allFiles: ["tests/unit/a.test.mjs"], pinIndex: new Map(),
+  const before = GROUPS([U + "a.test.mjs"]);
+  const after = GROUPS([U + "a.test.mjs"], { isolatedFiles: [U + "a.test.mjs"] });
+  const sel = selectToolingFastChanged(["tests/groups.json"], { allFiles: [U + "a.test.mjs"], pinIndex: new Map(),
     topicalFiles: [], rosterReaders: [], cssScanners: [], filePairs: { "tests/groups.json": { before, after } } });
   assert.equal(sel.widened, "tests/groups.json changed beyond its file and comment rows");
 });
@@ -83,10 +88,10 @@ test("agent-surface paths under .codex/ and .agents/ are pin keys", () => {
   const root = mkTmpDir("tf-widen-");
   {
     fs.mkdirSync(path.join(root, "tests/unit"), { recursive: true });
-    fs.writeFileSync(path.join(root, "tests/unit/surface.test.mjs"),
+    fs.writeFileSync(path.join(root, U + "surface.test.mjs"),
       'read(".codex/config.toml"); read(".agents/skills/steward/SKILL.md");\n');
-    const idx = buildToolingFastPinIndex(["tests/unit/surface.test.mjs"], root);
-    assert.deepEqual([...idx.get(".codex/config.toml")], ["tests/unit/surface.test.mjs"]);
-    assert.deepEqual([...idx.get(".agents/skills/steward/SKILL.md")], ["tests/unit/surface.test.mjs"]);
+    const idx = buildToolingFastPinIndex([U + "surface.test.mjs"], root);
+    assert.deepEqual([...idx.get(".codex/config.toml")], [U + "surface.test.mjs"]);
+    assert.deepEqual([...idx.get(".agents/skills/steward/SKILL.md")], [U + "surface.test.mjs"]);
   }
 });

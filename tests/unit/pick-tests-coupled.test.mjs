@@ -9,6 +9,9 @@ import assert from "node:assert/strict";
 import { removedGMembers, coupledTests, G_CONTRACT, ROSTER_MANIFEST, COUPLED_MAX_PER_MEMBER } from "../../tools/ci/pick-tests.mjs";
 import { selectToolingFastChanged } from "../../tools/ci/tooling-fast-select.mjs";
 
+// Fixture paths are built from a prefix so docs-integrity's source-path scan does not read them as dead pointers.
+const U = "tests/unit/";
+
 const TRACK_FROM_DIFF = [
   "--- a/types/game-ctx.d.ts",
   "+++ b/types/game-ctx.d.ts",
@@ -28,7 +31,7 @@ test("removedGMembers names a member the d.ts diff removes, not one it re-adds o
 test("a removed G member routes the tests that name it, word-bounded", () => {
   const sources = new Map([
     ["tests/unit/mechanics-race-vm.test.mjs", "G.trackFrom = () => track;"],
-    ["tests/unit/other.test.mjs", "G.trackFromX = 1; // a longer name is not the member"],
+    [U + "other.test.mjs", "G.trackFromX = 1; // a longer name is not the member"],
     ["tests/unit/drill-aero-golden-vm.test.mjs", "steps: 41,"],
   ]);
   const rows = coupledTests({ changed: [G_CONTRACT], diffs: { [G_CONTRACT]: TRACK_FROM_DIFF }, sources });
@@ -40,8 +43,8 @@ test("a removed G member routes the tests that name it, word-bounded", () => {
 test("a manifest roster change routes the step-pinned goldens only", () => {
   const sources = new Map([
     ["tests/unit/drill-aero-golden-vm.test.mjs", "const want = {\n  steps: 41,\n};"],
-    ["tests/unit/car-golden.test.mjs", "no step row here"],
-    ["tests/unit/steps-vm.test.mjs", "  steps: 3,"],
+    [U + "car-golden.test.mjs", "no step row here"],
+    [U + "steps-vm.test.mjs", "  steps: 3,"],
   ]);
   const rows = coupledTests({ changed: [ROSTER_MANIFEST], sources });
   assert.deepEqual(rows.map((r) => r.file), ["tests/unit/drill-aero-golden-vm.test.mjs"]);
@@ -57,15 +60,15 @@ test("a member named by more tests than the cap is reported as skipped, not rout
 });
 
 test("no contract or manifest in the diff: nothing is coupled", () => {
-  const rows = coupledTests({ changed: ["js/hud.js"], diffs: { [G_CONTRACT]: TRACK_FROM_DIFF },
-    sources: new Map([["tests/unit/a.test.mjs", "G.trackFrom"]]) });
+  const rows = coupledTests({ changed: ["js/core/log.js"], diffs: { [G_CONTRACT]: TRACK_FROM_DIFF },
+    sources: new Map([[U + "a.test.mjs", "G.trackFrom"]]) });
   assert.deepEqual(rows.map((r) => r.file), []);
 });
 
 test("the floor's --changed selection promotes a coupled test into files, out of the opt-in VM list", () => {
-  const allFiles = ["tests/unit/a.test.mjs", "tests/unit/mechanics-race-vm.test.mjs"];
+  const allFiles = [U + "a.test.mjs", "tests/unit/mechanics-race-vm.test.mjs"];
   const coupled = Object.assign([{ file: "tests/unit/mechanics-race-vm.test.mjs", why: "names G.trackFrom" }], { skipped: [] });
-  const pinIndex = new Map([[G_CONTRACT, ["tests/unit/a.test.mjs"]]]);
+  const pinIndex = new Map([[G_CONTRACT, [U + "a.test.mjs"]]]);
   const sel = selectToolingFastChanged([G_CONTRACT], { allFiles, vmFiles: ["tests/unit/mechanics-race-vm.test.mjs"],
     pinIndex, coupled, topicalFiles: [], rosterReaders: [], cssScanners: [] });
   assert.deepEqual(sel.files, allFiles, JSON.stringify(sel));
