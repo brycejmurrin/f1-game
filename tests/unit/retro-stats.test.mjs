@@ -1,0 +1,125 @@
+// retro-stats (#8584 R2) — the four retro measurements on fixtures: a faked git for the sync merge-tree replay, a saved
+// Actions jobs page for queue waits, a saved boarding file (the `--save` shape) for train boarding gaps, and a hand-built
+// list_events page for the transcript tallies. Pure functions plus one CLI run on the offline fixture; under a second.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { pct, dur, landingMerge, isSync, replay, conflictReplay, renderConflicts, queueWaits, renderQueue, boardingGaps, renderBoarding,
+  fetchBoarding, transcriptStats, parseArgs } from "../../tools/ci/retro-stats.mjs";
+import { ROOT } from "../helpers/root.mjs";
+
+const FIX = path.join(ROOT, "tests/unit/fixtures/retro-stats");
+const json = (f) => JSON.parse(fs.readFileSync(path.join(FIX, f), "utf8"));
+
+test("pct is nearest-rank; dur picks s, m or h", () => {
+  assert.equal(pct([5, 1, 3, 2, 4], 50), 3);
+  assert.equal(pct([5, 1, 3, 2, 4], 90), 5);
+  assert.equal(pct([], 90), 0);
+  assert.deepEqual([dur(42), dur(300), dur(5400)], ["42s", "5m", "1.5h"]);
+});
+
+test("merge subjects: a landing merge names its PR, a train is not a car, a sync is the deploy branch merged in", () => {
+  assert.deepEqual(landingMerge("Merge pull request #9321 from brycejmurrin/claude/build-props-lamps-9285"), { pr: 9321, ref: "claude/build-props-lamps-9285", train: false });
+  assert.equal(landingMerge("Merge pull request #9396 from brycejmurrin/train/20261208T1452-9394").train, true);
+  assert.equal(landingMerge("Merge branch 'x'"), null);
+  assert.ok(isSync("Merge remote-tracking branch 'origin/claude/f1-game-project-26h3ng' into claude/x-1"));
+  assert.ok(isSync("Merge branch 'claude/f1-game-project-26h3ng' into claude/x-1"));
+  assert.ok(!isSync("Merge branch 'claude/other' into claude/x-1"));
+});
+
+// A faked git: the deploy log has one solo PR (two syncs: one conflicted, one clean), one train merge (skipped) and one
+// PR that never synced. merge-tree exits 1 with the conflicted paths after the tree id, 0 when clean.
+const SYNC = "Merge remote-tracking branch 'origin/claude/f1-game-project-26h3ng' into claude/a-1";
+function fakeGit(args) {
+  const [cmd] = args;
+  if (cmd === "log" && args[1] === "origin/claude/f1-game-project-26h3ng") return { status: 0, stdout: [
+    "m1 t0 a9\tMerge pull request #11 from o/claude/a-1",
+    "m2 t0 tr\tMerge pull request #12 from o/train/20261208T1200-11",
+    "m3 t0 b9\tMerge pull request #13 from o/claude/b-2",
+    "s9 a1 t1\t" + SYNC].join("\n") };
+  if (cmd === "log" && args[1] === "t0..a9") return { status: 0, stdout: [`s1 a1 t1\t${SYNC}\t# Conflicts:`, `s2 a2 t2\t${SYNC}\t`, "s3 a3 a4\tMerge branch 'topic'\t"].join("\n") };
+  if (cmd === "log") return { status: 0, stdout: "" };
+  if (cmd === "merge-tree") return args.includes("a1") ? { status: 1, stdout: "treeid\nsw.js\ndocs/ARCHITECTURE.md\n" } : { status: 0, stdout: "treeid\n" };
+  return { status: 128, stdout: "", stderr: "unexpected" };
+}
+
+test("conflicts: every sync of a landed PR is replayed with merge-tree; trains and non-sync merges are skipped", () => {
+  const prs = conflictReplay({ git: fakeGit });
+  assert.deepEqual(prs.map((p) => [p.pr, p.syncs.length]), [[11, 2], [13, 0]]);
+  assert.deepEqual(prs[0].syncs.map((s) => [s.sha, s.clean, s.recorded]), [["s1", false, true], ["s2", true, false]]);
+  assert.deepEqual(prs[0].syncs[0].files, ["sw.js", "docs/ARCHITECTURE.md"]);
+  assert.equal(renderConflicts(prs), "#11 syncs 2 · conflicted 1 (sw.js, docs/ARCHITECTURE.md)\n"
+    + "= conflicts 2 PRs landed · 1 synced · 2 syncs: 1 conflicted, 1 clean (a clean sync was not needed for the merge itself)");
+  assert.equal(replay("x", "y", () => ({ status: 128 })).error, "merge-tree exit 128");
+  assert.throws(() => conflictReplay({ git: () => ({ status: 128, stderr: "bad ref" }) }), /git log .* failed: bad ref/);
+});
+
+test("queue: wait = started_at - created_at per job, by job name without its matrix suffix; unstarted jobs drop", () => {
+  const w = queueWaits(json("jobs.json").jobs);
+  assert.deepEqual(w.map((x) => [x.name, x.wait]), [["fast", 30], ["fast", 300], ["gate", 1200]]);
+  assert.equal(renderQueue(w), "gate: 1 jobs · p50 20m · p90 20m · max 20m\nfast: 2 jobs · p50 30s · p90 5m · max 5m\n"
+    + "= queue 3 jobs in 2 runs · p50 5m · p90 20m · max 20m");
+});
+
+test("boarding: the latest land at or before the first train carrying the car; a re-land after a train counts from the re-land", () => {
+  const data = json("boarding.json");
+  const g = boardingGaps(data);
+  assert.deepEqual(g.gaps.map((x) => [x.pr, x.train, x.gap]), [[9314, 9381, 15960], [9328, 9381, 13380], [9333, 9390, 1440]]);
+  assert.deepEqual(g.unmatched, [9321, 9400], "9321 landed after its only train; 9400 has no land");
+  assert.equal(renderBoarding(g, data.trains.length).split("\n").at(-1), "= boarding 3 cars over 3 trains · p50 3.7h · p90 4.4h · max 4.4h · 2 with no land-then-train pair (#9321 #9400)");
+});
+
+test("boarding --since fetches train manifests and each car's land events (faked REST)", () => {
+  const sha = "a".repeat(40);
+  const body = `x <!-- merge-train ${JSON.stringify({ base: sha, cars: [{ pr: 7, head: sha }, { pr: 8, head: sha }] })} -->`;
+  const calls = [];
+  const get = (p) => {
+    calls.push(p);
+    if (p.startsWith("pulls")) return { json: [
+      { number: 20, created_at: "2026-12-08T12:00:00Z", head: { ref: "train/x" }, body },
+      { number: 19, created_at: "2026-12-08T11:00:00Z", head: { ref: "claude/y" }, body: "" },
+      { number: 18, created_at: "2026-12-07T01:00:00Z", head: { ref: "train/old" }, body }] };
+    return { json: [{ event: "labeled", label: { name: "land" }, created_at: "2026-12-08T11:30:00Z" }, { event: "labeled", label: { name: "claimed" }, created_at: "2026-12-08T09:00:00Z" }] };
+  };
+  const d = fetchBoarding("2026-12-08T00:00:00Z", get);
+  assert.deepEqual(d.trains, [{ pr: 20, created_at: "2026-12-08T12:00:00Z", cars: [7, 8] }]);
+  assert.deepEqual(d.lands, { 7: ["2026-12-08T11:30:00Z"], 8: ["2026-12-08T11:30:00Z"] });
+  assert.equal(calls.filter((c) => c.startsWith("pulls")).length, 1, "a short page ends the listing");
+  assert.throws(() => fetchBoarding("x", () => ({ error: "HTTP 502" })), /pulls page 1: HTTP 502/);
+});
+
+test("transcripts: one summary line and five tallies; inline get_session fields refuse another session's page", () => {
+  const ev = (s, k, body) => ({ created_at: `2026-12-08T10:00:0${s}Z`, [k]: { uuid: `r${s}`, internal_anthropic_catchall: body } });
+  const events = [
+    ev(1, "user", { message: { role: "user", content: "retro please" } }),
+    ev(2, "assistant", { message: { content: [{ type: "tool_use", id: "c1", name: "Bash", input: { command: "grep -rn x js" } }] } }),
+    ev(3, "assistant", { message: { content: [{ type: "tool_use", id: "c2", name: "Skill", input: { skill: "retro" } }] } }),
+    ev(4, "result", { subtype: "success", num_turns: 2, duration_ms: 1000, total_cost_usd: 0.4 }),
+  ];
+  const page = JSON.stringify({ ccr: { data: events, has_more: false } });
+  const s = transcriptStats([page]);
+  assert.equal(s.lines.length, 6);
+  assert.deepEqual(s.lines[0].split(" | ").slice(0, 2), ["retro please", "$0.40"]);
+  assert.equal(s.lines[1], "= tools 2 calls: Bash×1 Skill×1");
+  assert.equal(s.lines[2], "= bash 1 calls: grep×1");
+  assert.equal(s.lines[4], "= skills 1 calls: retro×1");
+  const wrong = transcriptStats([page], { created: "2026-12-08T11:00:00Z", updated: "2026-12-08T12:00:00Z" });
+  assert.equal(wrong.misattributed.filter((w) => w.startsWith("4 event(s) before the session was created")).length, 1);
+  assert.ok(transcriptStats([page], { created: "2026-12-08T09:00:00Z", updated: "2026-12-08T11:00:00Z", cost: 1 }).lines);
+});
+
+test("CLI: usage errors exit 2; boarding --from reads the fixture offline", () => {
+  assert.throws(() => parseArgs(["nope"]), /unknown subcommand nope/);
+  assert.throws(() => parseArgs(["queue"]), /queue takes saved jobs pages/);
+  assert.throws(() => parseArgs(["boarding"]), /--since <iso> or --from/);
+  assert.throws(() => parseArgs(["transcripts", "p", "--created", "x"]), /go together/);
+  assert.throws(() => parseArgs(["conflicts", "--sinse", "x"]), /unknown flag --sinse/);
+  assert.equal(parseArgs([]).help, true);
+  const r = spawnSync(process.execPath, ["tools/ci/retro-stats.mjs", "boarding", "--from", path.join(FIX, "boarding.json")], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.split("\n").filter((l) => l.startsWith("#9314 ")).join("|"), "#9314 land 06:32Z → train #9381 10:58Z: 4.4h");
+  const bad = spawnSync(process.execPath, ["tools/ci/retro-stats.mjs", "queue"], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(bad.status, 2);
+});
