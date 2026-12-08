@@ -453,7 +453,7 @@ test("Claude Code aliases select private profiles and isolate both cloud registr
     root, env, fetchImpl: () => assert.fail("The registry read is local"),
   });
   const cap = (await cloud({ operation: "capabilities" })).providers[0];
-  assert.deepEqual(cap.operations, ["list"]);
+  assert.deepEqual(cap.operations, ["list", "transcript"]);
   assert.equal(cap.live, false);
   assert.deepEqual(cap.accounts.map(({ account }) => account), ["personal", "work"]);
   const references = await cloud({ operation: "list", account: "work", limit: 1 });
@@ -471,7 +471,7 @@ test("Claude Code aliases select private profiles and isolate both cloud registr
   assert.equal((await cloud({ operation: "list", account: "personal" })).items[0].id, "session_personal");
   assert.equal((await cloud({ operation: "list" })).error, "scope_required");
   assert.equal((await cloud({ operation: "list", account: "work", cursor: "fixture" })).error, "account_cursor_mismatch");
-  assert.equal((await cloud({ operation: "transcript", account: "work", sessionId: "session_work" })).error, "provider_unsupported");
+  assert.equal((await cloud({ operation: "transcript", account: "work", sessionId: "session_work" })).error, "export_not_found");
   await Promise.all([call("auth", "work"), call("auth", "personal")]);
   assert.deepEqual(seen.sort(), [personal, work].sort());
   assert.equal((await call("local-list", "work")).error, "bad_args");
@@ -480,6 +480,66 @@ test("Claude Code aliases select private profiles and isolate both cloud registr
   fs.chmodSync(work, 0o755);
   assert.equal((await call("auth", "work")).error, "account_profile_required");
   assert.equal(seen.length, 2);
+});
+
+test("Claude operator exports are private, redacted and bound to account, session and repository", async (t) => {
+  const root = mkOutsideTemp("apex-claude-export-test-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const git = initRepo(root);
+  git("remote", "add", "origin", "https://github.com/brycejmurrin/f1-game.git");
+  const dirs = Object.fromEntries(["a", "b"].map((account) => [account, path.join(root, account)]));
+  for (const dir of Object.values(dirs)) fs.mkdirSync(dir, { mode: 0o700 });
+  const env = { APEX_HARNESS_ACCOUNTS: JSON.stringify({ "claude-code": {
+    a: { profileDir: dirs.a }, b: { profileDir: dirs.b },
+  } }) };
+  const command = path.join(ROOT, "tools/mcp/claude-code-profile.mjs");
+  const exportFile = path.join(root, "test-export.txt");
+  const sessionId = "session_same_id";
+  const syntheticCode = "493321";
+  const syntheticToken = "ghp_0123456789abcdefghijklmnopqrstuvwxyz";
+  const put = (account, body) => {
+    fs.writeFileSync(exportFile, body, { mode: 0o600 });
+    const runs = nodeRun(command, ["record-export", account, sessionId, "--checkout", root, "--file", exportFile], env);
+    assert.equal(runs.status, 0, runs.stderr);
+    return JSON.parse(runs.stdout);
+  };
+  const a = put("a", ["Claude Code", "A-only rendered text", "APEX_CLAUDE_AUTH_CODE=" + syntheticCode,
+    "Bearer " + syntheticToken, "39 more lines (ctrl+o to expand)", "Z".repeat(1900)].join("\n"));
+  put("b", "Claude Code\nB-only rendered text");
+  const read = (args) => readHarnessSessions({ provider: "claude-cloud", operation: "transcript", sessionId,
+    account: "a", limit: 1, ...args }, { root, env, fetchImpl: () => assert.fail("Operator export reads are local") });
+  assert.deepEqual(a.coverage, { format: "rendered_text", binding: "operator_registered", completeCloudHistory: false,
+    visibleLines: 6, collapsedOutputMarkers: 1 });
+  const first = await read({});
+  assert.equal(first.ok, true);
+  assert.equal(first.source, "claude-code-operator-export");
+  assert.deepEqual(first.transcriptCompleteness, { state: "partial", reason: "operator_export" });
+  assert.deepEqual(first.exportCoverage, a.coverage);
+  assert.match(first.items[0].text, /A-only rendered text/);
+  assert.match(first.items[0].text, /<redacted>/);
+  assert.ok(!JSON.stringify(first).includes(syntheticCode));
+  assert.ok(!JSON.stringify(first).includes(syntheticToken));
+  assert.ok(first.nextCursor);
+  assert.equal((await read({ cursor: first.nextCursor })).ok, true);
+  const evidence = await read({ view: "evidence" });
+  assert.deepEqual(evidence.items, []);
+  assert.equal(evidence.evidence.availability, "not_supported");
+  assert.deepEqual(evidence.exportCoverage, first.exportCoverage);
+  assert.equal((await read({ account: "b", cursor: first.nextCursor })).error, "account_cursor_mismatch");
+  assert.match((await read({ account: "b" })).items[0].text, /B-only rendered text/);
+  assert.equal((await read({ sessionId: "../private" })).error, "bad_args");
+  assert.equal((await read({ sessionId: "session_unregistered" })).error, "export_not_found");
+  assert.equal((await read({ operation: "status" })).error, "provider_unsupported");
+
+  const record = path.join(dirs.a, "apex-claude-exports", "a", sessionId + ".json");
+  assert.equal(fs.statSync(record).mode & 0o777, 0o600);
+  put("a", "Claude Code\nA newer snapshot");
+  assert.equal((await read({ cursor: first.nextCursor })).error, "stale_cursor");
+  fs.unlinkSync(record);
+  fs.symlinkSync(exportFile, record);
+  assert.equal((await read({})).error, "export_invalid");
+  git("remote", "set-url", "origin", "https://github.com/another/repo.git");
+  assert.equal((await read({ account: "b" })).error, "scope_required");
 });
 
 test("Claude profile setup uses only the selected profile and requires a terminal for login", (t) => {

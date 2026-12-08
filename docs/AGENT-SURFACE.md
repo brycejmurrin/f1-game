@@ -708,6 +708,30 @@ read-only.
   exists. Check the visible history before treating a resumed session as a
   complete transcript.
 
+  For a particular F1 Claude Cloud session, get its exact session ID from
+  Claude Code on the web and use the named profile in a disposable F1 checkout.
+
+  ```sh
+  umask 077
+  node tools/mcp/claude-code-profile.mjs replay work "$SESSION_ID" --checkout "$REPLAY_CHECKOUT"
+  ```
+
+  In the resumed CLI, run `/export /private/path/replay.txt` using a new file.
+  Confirm that the export came from the named account, exact session and F1
+  repository, then register it on the same host.
+
+  ```sh
+  node tools/mcp/claude-code-profile.mjs record-export work "$SESSION_ID" --checkout "$REPLAY_CHECKOUT" --file /private/path/replay.txt
+  ```
+
+  Read it with `apex_harness_sessions` using `operation:"transcript"`,
+  `provider:"claude-cloud"`, the same `account` and `sessionId`, and
+  `view:"messages"`. The named profile stores a private, redacted snapshot.
+  It reports operator registration, visible lines and collapsed-output markers
+  as coverage. Pages contain rendered text chunks. The Cloud session registry
+  still lists references, and live transcript fetching uses the official CLI.
+  The snapshot's completeness is partial even when no collapse marker appears.
+
   Use `apex_harness_auth {"operation":"status","provider":"grok-cloud","account":"work"}`
   to check a configured alias. A key binding is checked against the Cursor Cloud
   Agents identity endpoint. A missing or rejected key returns its binding name
