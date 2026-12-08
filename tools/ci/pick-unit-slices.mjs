@@ -36,13 +36,13 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 export const SLICES = [
   "guards",
   "vm-a1", "vm-a2",
-  "vm-b1", "vm-b2",
+  "vm-b1", "vm-b2", "vm-b3",
   "page-a", "page-b", "slow",
   "driving-model",
 ];
 
 /** Node matrix ids only (ci.yml strategy.matrix via unit-plan). */
-export const NODE_SLICES = ["vm-a1", "vm-a2", "vm-b1", "vm-b2", "page-a", "page-b", "slow"];
+export const NODE_SLICES = ["vm-a1", "vm-a2", "vm-b1", "vm-b2", "vm-b3", "page-a", "page-b", "slow"];
 
 /**
  * Measured / expected p50 job durations (seconds). Used only for --costs /
@@ -63,7 +63,8 @@ export const SLICE_COST_P50_SEC = {
   "vm-a1": 259,
   "vm-a2": 190,
   "vm-b1": 599,
-  "vm-b2": 595,
+  "vm-b2": 540, // 2026-12-08 (#9340 row H): the old vm-b2 halved, ~9 min each in the slow-runner mode
+  "vm-b3": 540,
   "page-a": 301,
   "page-b": 181,
   slow: 592,
@@ -85,6 +86,7 @@ export const SLICE_SCRIPTS = {
   "vm-a2": ["test:game-vm-a", "test:garage-unit"],
   "vm-b1": ["test:game-vm-b1"],
   "vm-b2": ["test:game-vm-b2"],
+  "vm-b3": ["test:game-vm-b3"],
   "page-a": ["test:vm-page-a"],
   "page-b": ["test:vm-page-b"],
   slow: ["test:node-slow", "test:steering-unit", "test:mcp", "test:service-worker", "test:lifecycle-unit", "test:agent-contract"],
@@ -107,7 +109,7 @@ export function guestsOnPageA(rows) {
 /** Elevation twin → both circuit shards. */
 const VM_A = ["vm-a1", "vm-a2"];
 /** game-vm-b partitions (the VM twins of the browser specs). */
-const VM_B = ["vm-b1", "vm-b2"];
+const VM_B = ["vm-b1", "vm-b2", "vm-b3"];
 /** Former page-slow packed pair. */
 const PAGE_SLOW = ["page-a", "page-b", "slow"];
 /** Where each rider lives now (2026-10-15); RULES name a rider by its row. */
