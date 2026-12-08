@@ -866,3 +866,106 @@ test("#8342 r4: an AI in the lane just past its box centre crawls and is served;
   c = at(-tol * 3, 2.5);
   assert.ok(Number.isFinite(G.pits.approachV(c)), "short of the box: the ordinary envelope");
 });
+
+// ---- batch #9139 (hunt #9080 H1-H2). H2: the box latch counts every stop and every plan reader indexes
+// lapsAt[pitStops], so an unplanned wet stop before lapsAt[0] was counted as that slot (PitStrategy.alignPlan).
+// H1: the final-lap arm exemption read the LIVE two-compound rule; endRace judges the one latched at the flag.
+async function freshRace9139(laps) {
+  await g.race(ID, "day", "dry", { laps });
+  const a = g.apex; a.tyres({ level: "real" }); a.go(); a.rivals([]);
+  const c = g.G.cars.find((x) => !x.human && !x.retired);
+  assert.ok(c && c.pitPlan, "an AI car with a plan");
+  return c;
+}
+
+test("H2: an unplanned wet stop before lapsAt[0] keeps lapsAt[0] as NEXT, and the AI's think reads that slot", async () => {
+  const c = await freshRace9139(20);
+  const G = g.G, wet0 = G.trackWetness;
+  const plan = c.pitPlan;
+  plan.stops = 2; plan.lapsAt = [8, 14]; plan.seq = ["medium", "hard", "soft"]; plan.scripted = false;
+  try {
+    // The weather stop on lap 3: latched in the box (pitStops counts it), wets fitted mid-hold.
+    G.trackWetness = () => 1;
+    c.lap = 3; c.pitState = "box"; c.pitFitted = false; c.pitStops = 1; c.pitNext = G.tyres.classRecord("wet");
+    G.pits.serviceCar(c);
+    assert.equal(c.tyre.tread, 2, "precondition: the wet set is on");
+    assert.equal(plan.lapsAt[c.pitStops], 8, "the first planned slot is still next");
+    assert.deepEqual(plan.lapsAt, [3, 8, 14]);
+    assert.deepEqual(plan.seq, ["medium", "wet", "hard", "soft"]);
+    assert.equal(plan.stops, 3);
+    c.pitState = "none"; c.pitFitted = true; c.lap = 5;
+    const info = G.pits.planInfo(c);
+    assert.equal(info.next, 8, "planInfo.next is lapsAt[0], not lapsAt[1]");
+    assert.equal(G.pits.windowOf(c), "P8", "the gap chip names the same slot");
+    // Dry again, back on slicks, at lap 8: the AI's think boxes for THAT slot (lapsAt[1] = 14 said wait).
+    G.trackWetness = () => 0;
+    c.tyre = G.tyres.classRecord("medium"); c.lap = 8; c.pitArmed = false; c.pitNext = null;
+    assert.equal(G.pits.think(c), "plan", "think reads the realigned slot");
+  } finally {
+    G.trackWetness = wet0; c.pitStops = 0; c.pitArmed = false; c.pitNext = null; c.pitState = "none";
+  }
+});
+
+test("H2 control: a stop on the planned tread, or a weather stop once the slot is due, is the planned stop", async () => {
+  const c = await freshRace9139(20);
+  const G = g.G, wet0 = G.trackWetness;
+  const plan = c.pitPlan;
+  try {
+    G.trackWetness = () => 0;
+    plan.stops = 2; plan.lapsAt = [8, 14]; plan.seq = ["medium", "hard", "soft"]; plan.scripted = false;
+    c.lap = 3; c.pitState = "box"; c.pitFitted = false; c.pitStops = 1; c.pitNext = G.tyres.classRecord("hard");
+    G.pits.serviceCar(c);
+    assert.deepEqual(plan.lapsAt, [8, 14], "a dry-for-dry early stop is the planned one (undercut, caution)");
+    G.trackWetness = () => 1;
+    plan.stops = 2; plan.lapsAt = [8, 14]; plan.seq = ["medium", "hard", "soft"];
+    c.lap = 8; c.pitState = "box"; c.pitFitted = false; c.pitStops = 1; c.pitNext = G.tyres.classRecord("wet");
+    G.pits.serviceCar(c);
+    assert.deepEqual(plan.lapsAt, [8, 14], "a wet stop at the slot's lap is the planned stop on wets");
+  } finally {
+    G.trackWetness = wet0; c.pitStops = 0; c.pitArmed = false; c.pitNext = null; c.pitState = "none";
+  }
+});
+
+test("H1: an armed AI owing the compound keeps its arm through a last-lap weather flip; compoundDue agrees with the verdict", async () => {
+  const c = await freshRace9139(10);
+  const G = g.G, wet0 = G.trackWetness;
+  const lead = G.cars.find((x) => x !== c && !x.retired);
+  try {
+    G.trackWetness = () => 0;
+    assert.ok(G.pits.twoCompoundApplies(), "precondition: a dry 10-lap race binds the rule");
+    assert.ok((c.tyreLog || []).length <= 1, "precondition: only the grid set run");
+    c.lap = G.lapsTarget; c.pitArmed = true; c.pitState = "none";
+    G.pits.update(c, 1 / 60);
+    assert.equal(c.pitArmed, true, "owed: armed on the final lap");
+    G.trackWetness = () => 1;   // the tread class flips on the last lap
+    assert.equal(G.pits.twoCompoundApplies(), false, "anti-vacuity: the live rule is off now");
+    G.pits.update(c, 1 / 60);
+    assert.equal(c.pitArmed, true, "the arm survives the flip: the rule bound on this lap");
+    assert.equal(G.pits.compoundDue(c), true, "the warning holds too");
+
+    // The flag falls while dry: game.js latches cmpAtFlag = twoCompoundApplies() that step, and the step's own
+    // pits read (the armed car's update) latches the same live rule.
+    G.trackWetness = () => 0;
+    lead.finished = true; lead.lap = G.lapsTarget + 1;
+    const latched = G.pits.twoCompoundApplies();
+    assert.equal(latched, true);
+    G.pits.update(c, 1 / 60);
+    G.trackWetness = () => 1;   // …then it rains
+    G.pits.update(c, 1 / 60);
+    assert.equal(c.pitArmed, true, "after the flag the latched rule keeps the owed arm");
+    const due = G.pits.compoundDue(c);
+    assert.equal(due, true, "compoundDue reads the latched rule");
+    const short = (c.tyreLog || []).length <= 1;   // one dry set run: SportingRegs.compoundShort
+    assert.equal(latched && short, due, "…which is the verdict's (applies = the latch, the car short)");
+
+    // Latched OFF (wet at the flag), then dry: no warning, as the verdict will not apply.
+    lead.finished = false; G.pits.compoundDue(c);   // flag in: latch clears
+    G.trackWetness = () => 1; lead.finished = true;
+    assert.equal(G.pits.twoCompoundApplies(), false);
+    assert.equal(G.pits.compoundDue(c), false, "the first read after the flag latches the wet (off) rule");
+    G.trackWetness = () => 0;
+    assert.equal(G.pits.compoundDue(c), false, "latched off: not due, whatever the live read says");
+  } finally {
+    G.trackWetness = wet0; lead.finished = false; c.pitArmed = false; c.pitState = "none";
+  }
+});
