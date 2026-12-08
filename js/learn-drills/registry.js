@@ -166,26 +166,31 @@ const DrillRegistry = (function () {
           if (typeof MenuQuitTail !== "undefined") MenuQuitTail.keepFlow(quitFlow.flow, quitFlow.session);
         },
       };
-      UiExperience.leavePracticePick();
-      G.flow = s.flow;
-      G.session = s.session;
-      G.trackIdx = track;
-      G.raceWeather = s.weather;
-      G.raceChangeable = s.changeable;
-      G.raceGrid = s.grid;
-      G.duel = s.duel;
-      setDirtyAir(variantOf(d, variant).dirtyAir || s.dirtyAir);
-      Wind.setLevel(s.wind);
-      try {
-        if (typeof d.stage === "function") undo = d.stage(G) || null;
+      let racing = false;
+      try {   // #9478: a throw from here on left `current` set, and the guard above refused every later drill
+        UiExperience.leavePracticePick();
+        G.flow = s.flow;
+        G.session = s.session;
+        G.trackIdx = track;
+        G.raceWeather = s.weather;
+        G.raceChangeable = s.changeable;
+        G.raceGrid = s.grid;
+        G.duel = s.duel;
+        setDirtyAir(variantOf(d, variant).dirtyAir || s.dirtyAir);
+        Wind.setLevel(s.wind);
+        if (typeof d.stage === "function") undo = d.stage(G) || null;   // a stage() that throws part-way undoes itself
         if (typeof d.vary === "function") d.vary(G, current.variant);
+        racing = true;
         port.startRace();
-      } catch (e) {   // #9478: a throw here left `current` set, and the guard above refused every later drill
+      } catch (e) {
         const a = current;
-        current = null;
+        current = null;   // first: quitToMenu's end("quit") then reopens nothing (the LEARN door does)
         failure = "ERROR: " + String(e && e.message || e).slice(0, 80);
         Log.warn("ui", "drill " + id + " launch threw: " + (e && e.stack || e));
-        try { if (a) a.restore(); } catch (r) { Log.warn("ui", "drill " + id + " restore threw: " + (r && r.message || r)); }
+        try {
+          if (racing) G.quitToMenu();   // startRace's sync head already showed the loading screen and set practice
+          a.restore();
+        } catch (r) { Log.warn("ui", "drill " + id + " rollback threw: " + (r && r.message || r)); }
         return false;
       }
       return true;

@@ -127,7 +127,8 @@ test("#9478: a throw in stage(), vary() or startRace() rolls the launch back and
     ctx.DrillRegistry.define({ id: "bad", lesson: "x", begin() { return true; }, setup,
       stage: where === "stage" ? boom : () => () => { undone++; }, vary: where === "vary" ? boom : undefined });
     const startRace = () => { log.push(["startRace"]); if (where === "startRace") boom(); };
-    const G = makeG(log, { startRace });
+    let quits = 0;
+    const G = makeG(log, { startRace, quitToMenu: () => { quits++; } });
     const drills = host(ctx, G, log);
     assert.equal(drills.launch("bad"), false, where);
     assert.equal(drills.active(), null, where + ": current cleared");
@@ -138,6 +139,7 @@ test("#9478: a throw in stage(), vary() or startRace() rolls the launch back and
     assert.equal(ctx.Wind.level(), "calm", where);
     assert.equal(undone, where === "stage" ? 0 : 1, where + ": stage()'s own undo ran");
     assert.ok(!log.some(([k]) => k === "reopen"), where + ": no lesson reopen from the host");
+    assert.equal(quits, where === "startRace" ? 1 : 0, where + ": only a started race is quit (its loading screen, practice flag)");
     G.startRace = () => log.push(["startRace"]);
     assert.equal(drills.launch("aero"), true, where + ": a good drill still launches");
     assert.equal(drills.failure(), "");
