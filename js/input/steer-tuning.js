@@ -66,6 +66,7 @@ const PACE_V2_TO_V3 = (() => {
 
 function migSet(st, to, key, value, why) {
   const had = st.get(key, null);
+  if (st.has && !st.has(key)) return;   // #9466: a file lacking the key
   st.set(key, value);
   if (had === value) return;
   Log.info("game", `steer schema v${to}: ${key} ${had === null ? "(unset)" : had} -> ${value}${why ? " — " + why : ""}`);
@@ -156,7 +157,7 @@ function migrateValues(from, values) {
   const out = Object.assign({}, values);
   if (!(Number.isInteger(from) && from >= 1 && from < STEER_SCHEMA)) return out;
   const has = (k) => Object.prototype.hasOwnProperty.call(out, k) && out[k] !== null && out[k] !== undefined;
-  const st = { get: (k, d) => (has(k) ? out[k] : d), set: (k, v) => { if (has(k)) out[k] = v; } };
+  const st = { get: (k, d) => (has(k) ? out[k] : d), set: (k, v) => { if (has(k)) out[k] = v; }, has };
   for (const step of STEER_MIGRATIONS) if (from < step.to) step.apply(st);
   return out;
 }

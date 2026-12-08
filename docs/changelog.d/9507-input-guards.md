@@ -1,0 +1,1 @@
+Fixed: assigning a controller axis no longer throws on a browser without gamepad support; LOAD SETTINGS stops logging steering migrations for keys the file never had; a settings file with a malformed touch-button colour no longer keeps and re-exports it (#9464, #9466, #9490).

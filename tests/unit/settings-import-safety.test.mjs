@@ -38,10 +38,11 @@ function boot({ disk: seed = {}, mobile = false, refuseAt = 0 } = {}) {
     rawSet(k, v) { if (refused()) return false; disk.set(full(k), String(v)); return true; },
     rawDel(k) { disk.delete(full(k)); return true; },
   };
+  const logs = [];
   const sb = {
     Math, Object, Array, Number, JSON, Map, Set, Date, String,
     setTimeout: () => 0, clearTimeout() {},
-    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    Log: { info: (_s, m) => logs.push(m), warn() {}, debug() {}, error() {}, enabled: () => false },
     GameStore: { store },
     GfxQuality: { defaultId: (m) => (m ? "medium" : "high") },
     Input: { keysAreDefault: () => true, padsAreDefault: () => true },
@@ -58,7 +59,7 @@ function boot({ disk: seed = {}, mobile = false, refuseAt = 0 } = {}) {
   const SE = vm.runInContext("SettingsExport", ctx), ST = vm.runInContext("SteerTuning", ctx);
   const G = { gfx: { isMobile: mobile } };
   const plain = (v) => JSON.parse(JSON.stringify(v));
-  return { disk, ST, SE, loadFile: (file) => plain(SE.applySettings(file, G)), load: (settings, extra = {}) => plain(SE.applySettings({ format: FORMAT, settings, ...extra }, G)),
+  return { disk, logs, ST, SE, loadFile: (file) => plain(SE.applySettings(file, G)), load: (settings, extra = {}) => plain(SE.applySettings({ format: FORMAT, settings, ...extra }, G)),
     collect: (mode) => plain(SE.collect(mode, G)) };
 }
 
@@ -76,6 +77,18 @@ test("#5004: every rung above the file's version runs, only over keys the file c
   assert.equal(b.disk.get("apex26.gripSteer"), "1", "v5: a non-number grip steer is OFF");
   assert.equal(b.disk.get("apex26.drivingHelp"), "4", "a key the file does not carry is the device's own");
   assert.deepEqual(JSON.parse(JSON.stringify(b.ST.migrateValues(1, { drivingHelp: 6, raceLine: 2 }))), { drivingHelp: 1, raceLine: 0 });
+});
+
+// #9466: the file ladder logged "key: (unset) -> value" for rungs whose key the file lacks, which it never wrote.
+test("#9466: migrateValues logs only the migrations it applied to keys the file carries", () => {
+  const b = boot();
+  b.logs.length = 0;
+  b.ST.migrateValues(1, { pace: 3 });
+  assert.deepEqual(b.logs.filter((m) => /drivingHelp|raceLine/.test(m)), [], "absent keys are not migrated, so not logged");
+  b.logs.length = 0;
+  b.ST.migrateValues(1, { drivingHelp: 6 });
+  assert.equal(b.logs.filter((m) => /drivingHelp 6 -> 1/.test(m)).length, 1, "a carried key that changed still logs");
+  assert.deepEqual(b.logs.filter((m) => /raceLine/.test(m)), []);
 });
 
 test("#5004: a file at or past STEER_SCHEMA (or without a version) is written as it is", () => {
