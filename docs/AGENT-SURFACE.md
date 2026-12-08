@@ -835,7 +835,29 @@ To check hosted activation, save the native `f1_gateway_contract {includeDigests
 
 For a hosted Streamable HTTP endpoint, run `node tools/mcp/check-chat-contract.mjs --hosted-canary https://host/mcp --expected-checkout <full-sha>`. Set `APEX_HOSTED_CANARY_TOKEN` when the endpoint uses bearer authentication. One MCP session lists tools, calls Apex status, reads manifest edges and reads debugger session evidence. The JSON verdict includes each probe's outcome and verifies a native contract receipt against the catalog observed in that session. The three probes run without opening a browser or attaching the debugger.
 
-Add `--harness-readiness` when validating a hosted install that needs GitHub issue and inbox access. It reads issue #8679, scans one inbox comment, and checks harness capability discovery. Use `--harness-provider cursor-cloud --harness-account a` to verify a named account's repository-scoped read. Use `--harness-provider claude-cloud --harness-account a` to verify a registered-reference read. An authorized empty result passes for either scope. The report uses bounded status codes and omits comments, transcripts, and credentials. The hosted session and the attached ChatGPT App have separate catalogs, so run `f1_gateway_contract` through the App to check its binding.
+### Hosted post-deploy readiness
+
+Start in the chat that uses **F1 Cloud MCP 1.19**. F1 Dev Tools attaches the same App. Call `apex_help` for the preferred Apex routes and `f1_gateway_contract` for the App's gateway identity. Use the Pilot's direct connection to diagnose a missing or stale App attachment.
+
+Save a JSON object to `scratch/post-deploy-evidence.json` with these fields:
+
+- `cloud.source_config_version_id` and `cloud.latest_published_config_version_id` from Cloud Environment status for the active executor. Use `null` for a version the service could not report.
+- `hostToolNames`, an array of all route names actually exposed by the App in that chat. Use the host's discovery output, including its prefixes if present. The contract's own gateway list is a separate observation.
+
+Run the hosted check from the repository. Set `GATEWAY_MCP_URL`, `GATEWAY_SHA`, and `CAPTURE_SHA` to the endpoint and rollout's expected commits. Replace the example aliases with the ones selected from `apex_harness_sessions {operation:"capabilities"}`.
+
+```sh
+node tools/mcp/check-chat-contract.mjs \
+  --hosted-canary "$GATEWAY_MCP_URL" --expected-checkout "$GATEWAY_SHA" \
+  --expected-capture-checkout "$CAPTURE_SHA" --post-deploy-evidence scratch/post-deploy-evidence.json \
+  --harness-target cursor-cloud:a --harness-target grok-cloud:a --harness-target claude-cloud:a
+```
+
+The JSON reports gateway and capture worker activation, the attached App's name parity with the hosted catalog, Cloud configuration drift, browser occupancy, and one result per selected harness account. A busy browser is a valid observation. Wait for it to clear before a render canary. Scoped list access may return an empty page. Claude Cloud checks the registered-reference store, so verify live session access through the authorized Claude Code host when required. An account row appears only when selected. Start, send, stop, capture, and SSH checks are separate operator actions.
+
+For a narrower check, use `--harness-readiness` to read issue #8679, scan one inbox comment, and check harness capability discovery. `--harness-provider cursor-cloud --harness-account a` checks one named account. Repeat `--harness-target PROVIDER[:ALIAS]` to check several accounts with a single issue and inbox read. The report omits comments, transcripts, and credentials.
+
+### Local onboarding
 
 For repeatable Codex onboarding, run `bash tools/env/codex-setup.sh` from the new checkout to pin Node, install lockfile dependencies, and configure the repository hooks. Use `bash tools/env/install-browsers.sh --plan` to inspect browser and cache selection before installing. Then run `bash tools/env/ensure-mcp-ready.sh --strict` for the local wrappers and the hosted canary for the deployed service. Supply credentials through the environment's secret bindings. Cloud Tailscale enrollment and pinned SSH access to a worker are checked from the running executor, separately from these MCP probes.
 
