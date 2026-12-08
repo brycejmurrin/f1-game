@@ -1075,7 +1075,8 @@ test("land.yml: no job holding a write permission or a secret checks out or runs
   // The merge train holds LAND_TOKEN, so it runs only the DEPLOY branch's gate closure (protected paths): no PR
   // checkout, no install, one node script. Car heads are fetched as git objects and folded with merge-tree.
   const train = LAND.jobs.train;
-  assert.deepEqual(train.permissions, { contents: "read", issues: "read", actions: "read" }, "the train writes only through LAND_TOKEN; actions: read is fail-fast's job-log read (#9340 row G)");
+  assert.deepEqual(train.permissions, { contents: "read", issues: "read", actions: "read", "pull-requests": "read", checks: "read", statuses: "read" }, "the train writes only through LAND_TOKEN; actions: read is fail-fast's job-log read (#9340 row G); the rest are TRAIN_READ_TOKEN's build reads (#9503 rec 2)");
+  assert.equal(train.steps.find((st) => /merge-train\.mjs/.test(st.run || "")).env.TRAIN_READ_TOKEN, "${{ github.token }}", "#9503 rec 2: the build's GETs ride the workflow token, never LAND_TOKEN's shared user quota");
   assert.equal(train.steps.find((st) => /merge-train\.mjs/.test(st.run || "")).env.APEX_LOG_TOKEN, "${{ github.token }}", "#9340 row G: job logs are read with the workflow token, never LAND_TOKEN (no Actions permission)");
   const checkout = train.steps.find((st) => /actions\/checkout@/.test(st.uses || ""));
   assert.equal(checkout.with?.ref, "${{ env.DEPLOY_BRANCH }}");

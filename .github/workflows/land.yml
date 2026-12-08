@@ -2236,6 +2236,10 @@ jobs:
       contents: read
       issues: read
       actions: read   # row G (#9340): fail-fast reads a train's job logs with this token (APEX_LOG_TOKEN), not LAND_TOKEN
+      # #9503 rec 2: TRAIN_READ_TOKEN (this token) carries the build's GETs: open PRs, car heads, check-runs, statuses.
+      pull-requests: read
+      checks: read
+      statuses: read
     outputs:
       opened: ${{ steps.build.outputs.opened }}
     steps:
@@ -2260,6 +2264,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           # Row G (#9340): LAND_TOKEN has no Actions permission, so its job-log reads failed and fail-fast never fired.
           APEX_LOG_TOKEN: ${{ github.token }}
+          # #9503 rec 2 (2026-12-08 18:36-19:29Z: every build failed with HTTP 403, LAND_TOKEN's user quota shared with
+          # every agent session): merge-train --build sends every GET with this token, its own per-repo quota, and
+          # keeps LAND_TOKEN for the writes (push, PR create, labels) whose events must start workflows.
+          TRAIN_READ_TOKEN: ${{ github.token }}
           SCREEN_RESULT: ${{ needs.train-screen.result }}
         run: |
           set -uo pipefail

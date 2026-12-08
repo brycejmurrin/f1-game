@@ -18,7 +18,8 @@
  * etags (a Map-like url → { etag, json } store, bounded by etagMax; If-None-Match on a hit, a 304
  * reuses the stored body — free against the primary rate limit), timeoutS, follow
  * (curl -L: a job-log 302 to blob storage; curl drops the auth header off-host),
- * retries (backoff list), sleepSync, run (spawnSync stand-in), env, gh; api() only: allowShrink (skip the
+ * retries (backoff list), sleepSync, run (spawnSync stand-in), env, gh, quotaWait (opt-in: a quotaWaiter() that
+ * sleeps out a quota 403/429 up to QUOTA_WAIT_CAP_MS, then retries once; #9503); api() only: allowShrink (skip the
  * body size threshold on an issues/<n> or pulls/<n> PATCH, shrinkGuard below, #9209) and expectedBody (refuse
  * when the observed body differs from the caller's original read).
  *
@@ -40,14 +41,15 @@ const defaultSleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuff
 export const urlFor = (pathQs) => /^https?:\/\//.test(pathQs) ? pathQs : `https://api.github.com/repos/${REPO}/${pathQs}`;
 
 function requestOnce(pathQs, { run = spawnSync, env = process.env, gh, token, anonymous = false,
-  method = "GET", body, etags, etagMax = ETAG_CACHE_MAX, timeoutS = 30, follow = false, deferRateLimit = false } = {}) {
+  method = "GET", body, etags, etagMax = ETAG_CACHE_MAX, timeoutS = 30, follow = false, deferRateLimit = false, quotaWait = null } = {}) {
   if (token === undefined) token = githubToken(gh !== undefined ? { env, gh } : { env });
   if (!token && !anonymous) return { error: NO_TOKEN_HINT };
   const url = urlFor(pathQs);
   const conditional = method === "GET" && etags;
   const prior = conditional ? etags.get(url) : undefined;
   // -w: the status code, the response ETag and Retry-After on the last line (`%header{}`, curl >= 7.84).
-  const report = "\n%{http_code} %header{etag} %header{retry-after}" + (deferRateLimit ? " %header{x-ratelimit-remaining}" : "");
+  const quota = deferRateLimit || !!quotaWait;
+  const report = "\n%{http_code} %header{etag} %header{retry-after}" + (quota ? " %header{x-ratelimit-remaining} %header{x-ratelimit-reset}" : "");
   const args = ["-sS", ...(follow ? ["-L"] : []), "--max-time", String(timeoutS), ...(token ? ["-K", "-"] : []),
     ...(method !== "GET" ? ["-X", method] : []), "-w", report,
     "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28",
@@ -68,7 +70,7 @@ function requestOnce(pathQs, { run = spawnSync, env = process.env, gh, token, an
   if (r.status !== 0) return { error: (r.stderr || r.error?.code || "curl failed").trim() };
   const out = (r.stdout || "").split("\n");
   // Split on single spaces: an absent header prints as an empty field ("429  3": no ETag, Retry-After 3).
-  const [codeText = "", etag = "", retryAfter = "", remaining = ""] = (out.pop() || "").replace(/\r/g, "").replace(/^\s+/, "").split(" ");
+  const [codeText = "", etag = "", retryAfter = "", remaining = "", reset = ""] = (out.pop() || "").replace(/\r/g, "").replace(/^\s+/, "").split(" ");
   const status = Number(codeText);
   if (status === 304 && prior) return { status: 200, json: prior.json, text: "", etag: prior.etag, cached: true };
   const text = out.join("\n");
@@ -81,7 +83,33 @@ function requestOnce(pathQs, { run = spawnSync, env = process.env, gh, token, an
   }
   const rateLimited = deferRateLimit && (status === 429 ||
     (status === 403 && (remaining === "0" || !!retryAfter || /rate limit/i.test(json?.message || ""))));
-  return { status, json, text, etag, ...(rateLimited ? { rateLimited: true } : {}), ...(retryAfter ? { retryAfter: Number(retryAfter) } : {}), ...(bad ? { badJson: true } : {}) };
+  return { status, json, text, etag, ...(rateLimited ? { rateLimited: true } : {}), ...(retryAfter ? { retryAfter: Number(retryAfter) } : {}),
+    ...(quota && remaining ? { remaining: Number(remaining) } : {}), ...(quota && reset ? { reset: Number(reset) } : {}), ...(bad ? { badJson: true } : {}) };
+}
+
+/** QUOTA WAIT (#9503 rec 2, 2026-12-08: 18:36-19:29Z no train opened, every build failed on a quota 403 after a full
+ *  screen). The longest single wait for a quota reset; a longer one is not waited (the caller's idle exit stands). */
+export const QUOTA_WAIT_CAP_MS = 5 * 60_000;
+/** A secondary limit with no Retry-After: GitHub says "wait at least one minute before retrying" (best-practices page). */
+export const SECONDARY_WAIT_MS = 60_000;
+
+/** The shared, opt-in wait state for one process (merge-train --build): at most `capMs` per wait and `budgetMs` in
+ *  all, so a job under a 15-min timeout never sleeps past it. `now`/`sleep` are the clock (fake in tests). */
+export function quotaWaiter({ capMs = QUOTA_WAIT_CAP_MS, budgetMs = capMs, now = Date.now, sleep = defaultSleepSync, log = null } = {}) {
+  return { capMs, budgetMs, spentMs: 0, now, sleep, log, waits: [] };
+}
+
+/** Milliseconds until a quota-limited reply may be retried, or null when it is no quota limit (a permission 403).
+ *  Retry-After wins; a spent primary quota (x-ratelimit-remaining 0) waits for x-ratelimit-reset (+1 s); any other
+ *  rate-limit 403/429 is a secondary limit: SECONDARY_WAIT_MS. Pure. */
+export function quotaDelayMs(r, nowMs) {
+  if (!r || !(r.status === 403 || r.status === 429)) return null;
+  const named = /rate limit/i.test(String(r.json?.message || ""));
+  const spent = r.remaining === 0;
+  if (r.status === 403 && !(named || spent || r.retryAfter > 0)) return null;
+  if (r.retryAfter > 0) return r.retryAfter * 1000;
+  if (spent && r.reset > 0) return Math.max(0, r.reset * 1000 - nowMs) + 1000;
+  return SECONDARY_WAIT_MS;
 }
 
 /** Longest Retry-After a CLI waits out in-process; a longer one is returned as the error. */
@@ -93,6 +121,21 @@ export const MAX_RETRY_AFTER_S = 10;
  *  a 429 honours it: up to MAX_RETRY_AFTER_S it is slept, past that the 429
  *  stands (a CLI that blocks a minute looks hung); no header → the backoff list. */
 export function request(pathQs, opts = {}) {
+  const r = requestRetrying(pathQs, opts);
+  const w = opts.quotaWait;
+  if (!w || r.error) return r;
+  // Opt-in (`quotaWait: quotaWaiter()`): a quota-limited reply whose reset is within the cap and the budget is slept
+  // out, then the call is made once more (5xx backoff included, no second quota wait). Past the cap it returns as is.
+  const d = quotaDelayMs(r, w.now());
+  if (d === null || d > w.capMs || w.spentMs + d > w.budgetMs) return r;
+  w.spentMs += d;
+  w.waits.push({ pathQs, ms: d, status: r.status });
+  w.log?.(`quota wait: ${String(opts.method || "GET").toUpperCase()} ${String(pathQs).replace(/\?.*$/, "")} got HTTP ${r.status} (rate limit); waiting ${Math.ceil(d / 1000)} s for the reset, then one retry`);
+  w.sleep(d);
+  return requestRetrying(pathQs, opts);
+}
+
+function requestRetrying(pathQs, opts) {
   const { retries = RETRY_DELAYS_MS, sleepSync: nap = defaultSleepSync } = opts;
   for (let attempt = 0; ; attempt++) {
     const r = requestOnce(pathQs, opts);
@@ -166,7 +209,7 @@ export const isRateLimit = (r) => Boolean(r?.rateLimited || r?.status === 429 ||
  * A PATCH of an issue/PR `body` passes shrinkGuard first (`allowShrink: true` opts out).
  * @param {string} pathQs
  * @param {{ run?: typeof spawnSync, env?: NodeJS.ProcessEnv, gh?: () => string|null, retries?: number[], sleepSync?: (ms: number) => void,
- *   etags?: Map<string, {etag: string, json: any}>|null, etagMax?: number, deferRateLimit?: boolean, method?: string, body?: any, token?: string|null, anonymous?: boolean, timeoutS?: number, follow?: boolean, allowShrink?: boolean, expectedBody?: string }} [opts]
+ *   etags?: Map<string, {etag: string, json: any}>|null, etagMax?: number, deferRateLimit?: boolean, quotaWait?: ReturnType<typeof quotaWaiter>|null, method?: string, body?: any, token?: string|null, anonymous?: boolean, timeoutS?: number, follow?: boolean, allowShrink?: boolean, expectedBody?: string }} [opts]
  */
 export function api(pathQs, opts = {}) {
   const refused = shrinkGuard(pathQs, opts);

@@ -217,3 +217,65 @@ test("shrinkGuard leaves other writes alone: comments, a state-only PATCH, POSTs
   assert.equal(shrinkGuard("pulls/7", o), null);
   assert.deepEqual(calls, [], "none of them read anything");
 });
+
+// --- quota wait (#9503 rec 2, 2026-12-08 18:36-19:29Z: every train build failed on a quota 403). Opt-in, fake clock.
+import { quotaWaiter, quotaDelayMs, QUOTA_WAIT_CAP_MS, SECONDARY_WAIT_MS } from "../../tools/ci/github-api.mjs";
+const NOW = 1_765_000_000_000;
+const quotaRun = (replies, args = []) => (_c, a) => { args.push(a); return { status: 0, stdout: replies.shift() }; };
+
+test("quotaWait: a spent-quota 403 sleeps until x-ratelimit-reset (+1 s), then retries once", () => {
+  const slept = [];
+  const w = quotaWaiter({ now: () => NOW, sleep: (ms) => slept.push(ms) });
+  const reset = NOW / 1000 + 120;
+  const args = [];
+  const r = api("pulls", { token: "t", quotaWait: w, run: quotaRun([`{"message":"API rate limit exceeded for user ID 1."}\n403   0 ${reset}`, '[1]\n200'], args) });
+  assert.deepEqual(r, { json: [1] });
+  assert.deepEqual(slept, [121_000]);
+  assert.equal(w.spentMs, 121_000);
+  assert.ok(args[0].includes("-w") && args[0][args[0].indexOf("-w") + 1].includes("%header{x-ratelimit-reset}"), "the reset header is asked for");
+});
+
+test("quotaWait: a reset past the cap is not waited; the limited reply returns at once", () => {
+  const w = quotaWaiter({ now: () => NOW, sleep: () => { throw new Error("must not sleep past the cap"); } });
+  const reset = NOW / 1000 + QUOTA_WAIT_CAP_MS / 1000 + 60;
+  const r = api("pulls", { token: "t", quotaWait: w, run: quotaRun([`{"message":"API rate limit exceeded"}\n403   0 ${reset}`]) });
+  assert.equal(r.error, "HTTP 403");
+  assert.equal(w.spentMs, 0);
+});
+
+test("quotaWait: one retry only, and one budget per waiter", () => {
+  const slept = [];
+  const w = quotaWaiter({ now: () => NOW, sleep: (ms) => slept.push(ms) });
+  const limited = '{"message":"You have exceeded a secondary rate limit."}\n403';
+  let calls = 0;
+  const run = () => (calls++, { status: 0, stdout: limited });
+  assert.equal(api("a", { token: "t", quotaWait: w, run }).error, "HTTP 403");
+  assert.equal(calls, 2, "the first call and one retry");
+  assert.deepEqual(slept, [SECONDARY_WAIT_MS]);
+  // The budget defaults to the cap: 5 secondary waits fit, the 6th does not.
+  for (let i = 0; i < 4; i++) api("a", { token: "t", quotaWait: w, run });
+  assert.equal(slept.length, 5);
+  api("a", { token: "t", quotaWait: w, run });
+  assert.equal(slept.length, 5, "a spent budget waits no more");
+});
+
+test("quotaWait: a permission 403 is no quota limit (no wait), and without quotaWait nothing changes", () => {
+  const w = quotaWaiter({ now: () => NOW, sleep: () => { throw new Error("no wait"); } });
+  let calls = 0;
+  const run = () => (calls++, { status: 0, stdout: '{"message":"Resource not accessible by integration"}\n403' });
+  assert.equal(api("a", { token: "t", quotaWait: w, run }).error, "HTTP 403");
+  assert.equal(calls, 1);
+  calls = 0;
+  assert.equal(api("a", { token: "t", sleepSync: () => {}, run: () => (calls++, { status: 0, stdout: '{"message":"API rate limit exceeded"}\n403   0 1' }) }).error, "HTTP 403");
+  assert.equal(calls, 1, "a caller that did not opt in fails at once, as before");
+});
+
+test("quotaDelayMs: Retry-After wins; spent quota waits for its reset; a named limit is secondary", () => {
+  assert.equal(quotaDelayMs({ status: 403, retryAfter: 30 }, NOW), 30_000);
+  assert.equal(quotaDelayMs({ status: 403, remaining: 0, reset: NOW / 1000 + 10 }, NOW), 11_000);
+  assert.equal(quotaDelayMs({ status: 403, remaining: 0, reset: NOW / 1000 - 10 }, NOW), 1000, "a reset already past: retry after 1 s");
+  assert.equal(quotaDelayMs({ status: 429 }, NOW), SECONDARY_WAIT_MS);
+  assert.equal(quotaDelayMs({ status: 403, json: { message: "secondary rate limit" } }, NOW), SECONDARY_WAIT_MS);
+  assert.equal(quotaDelayMs({ status: 403, json: { message: "Resource not accessible" } }, NOW), null);
+  assert.equal(quotaDelayMs({ status: 404 }, NOW), null);
+});
