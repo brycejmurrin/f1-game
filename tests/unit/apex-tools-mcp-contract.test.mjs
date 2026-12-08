@@ -151,7 +151,7 @@ test("every tool carries title and honest MCP annotations; tool-specific outputS
   // MCP 2025-06-18 ToolAnnotations default to destructiveHint: true and
   // openWorldHint: true — wrong for 25 of these 26 wraps. The hints derive from
   // the catalog's kind (docs/notes/AGENT-SURFACE-SURVEY-2026-10-05.md §4).
-  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])[0].result.tools;
+  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools;
   const readOnly = [], destructive = [], openWorld = [], withSchema = [];
   for (const t of listed) {
     assert.match(t.title, /^Apex 26 · /, t.name);
@@ -188,7 +188,7 @@ test("real results of the fast tree tools conform to their advertised outputSche
   // MCP 2025-06-18: a server that advertises outputSchema MUST return
   // conforming structuredContent. The shapes were measured from these same
   // calls on 2026-10-05; a CLI that renames a key fails here, not in a client.
-  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])[0].result.tools;
+  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools;
   const schemaOf = (n) => listed.find((t) => t.name === n).outputSchema;
   const typeOk = (v, type) => (Array.isArray(type) ? type : [type]).some((t) =>
     t === "null" ? v === null
@@ -228,7 +228,7 @@ test("real results of the fast tree tools conform to their advertised outputSche
 });
 
 test("all advertised schemas reject unknown keys; argument shapes, enums and bounds are enforced", () => {
-  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])[0].result.tools;
+  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools;
   for (const tool of listed) {
     assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
     const r = callCli(tool.name, { dryRun: true, unsupported: true });
@@ -335,7 +335,7 @@ test("stdio survives null/scalar/batch/malformed envelopes and invalid arguments
     { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "apex_status", arguments: null } },
     { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: 3 } },
     { jsonrpc: "2.0", id: 99, method: "ping" },
-    { jsonrpc: "2.0", id: 100, method: "tools/list" },
+    { jsonrpc: "2.0", id: 100, method: "tools/list", params: { includeRoutes: true } },
   ];
   const errors = rpc(requests);
   assert.equal(errors.length, requests.length);
@@ -655,7 +655,7 @@ test("runSpawn never blocks, and a cancel or timeout kills the child's process g
 });
 
 test("tree-tool schemas do not advertise target or url; browser tools keep them", () => {
-  const tools = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])[0].result.tools;
+  const tools = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools;
   const by = (n) => tools.find((t) => t.name === n).inputSchema.properties;
   for (const n of ["apex_pick_tests", "apex_select_specs", "apex_verify_change_fast"]) {
     assert.ok(!("target" in by(n)) && !("url" in by(n)), n);

@@ -69,7 +69,8 @@ test("drop() disposes one key and takes it off the order", () => {
 });
 
 test("car-draw.js frees the wheel-pair caches in ONE place", () => {
-  const src = fs.readFileSync("js/car/car-draw.js", "utf8");
+  // The caches live in CarWheels.createRaceWheels (#9284 m3); car-draw.js keeps putBoundedMesh and the two callers.
+  const src = fs.readFileSync("js/car/car-draw.js", "utf8") + fs.readFileSync("js/car/car-wheels.js", "utf8");
   assert.equal((src.match(/BoundedCache\.clear\(wheelMeshCache, wheelMeshOrder, freeWheelPair\)/g) || []).length, 1);
   assert.equal((src.match(/for \(const k in (wheelMeshCache|fieldWheelCache)\)/g) || []).length, 0, "no copied free loop");
   assert.equal((src.match(/freeWheelCaches\(\);/g) || []).length, 2, "loadCarModel and invalidateFactoryMeshCaches call it");

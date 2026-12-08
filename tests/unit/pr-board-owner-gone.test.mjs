@@ -23,7 +23,8 @@ test("ownerGone: archived, missing and none are flagged; live and other hosts ar
   const gone = ownerGone(rows, SESSIONS);
   assert.deepEqual(gone.map((g) => [g.number, g.why]), [[8005, "archived"], [7971, "archived"], [7999, "missing"], [7991, "none"], [7987, "none"], [7955, "none"]]);
   assert.equal(ownerGoneLines(gone)[0], "UNOWNED-DEAD #8005 cloud:session_017Gone0001 (archived) → WATCH #8005");
-  assert.equal(ownerGoneLines(gone)[1], "OWNER-GONE #7999 cloud:session_017Never0001 (missing) → WATCH #7999", "#7971 left at land: folded into AT-LAND");
+  assert.equal(ownerGoneLines(gone)[1], "OWNER-UNKNOWN #7999 cloud:session_017Never0001 (missing from saved sessions) → reconcile owner and head");
+  assert.equal(ownerless(rows[2], gone.find((r) => r.number === 7999)), null);
   assert.equal(ownerGoneLines(gone).at(-1), "AT-LAND 1 PR(s) whose owner left at land (expected): #7971 → no live sentinel known: WATCH each, or launch one with SCOPE #7971");
 });
 
@@ -41,6 +42,8 @@ test("ownerGoneLines: AT-LAND rows fold into one line naming the live sentinel",
   assert.equal(sentinel, "session_017Sent0001");
   assert.deepEqual(ownerGoneLines(gone, { sentinel }), ["UNOWNED-DEAD #3 cloud:session_017Gone0001 (archived) → WATCH #3",
     "AT-LAND 3 PR(s) whose owner left at land (expected): #1, #2, #4 → sentinel session_017Sent0001 reconciles them (HOW 4b); send nothing"]);
+  assert.equal(ownerGoneLines(gone, { sentinel: { id: "session_017Unlisted01", live: false } }).at(-1),
+    "AT-LAND 3 PR(s) whose owner left at land (expected): #1, #2, #4 → verify recorded sentinel session_017Unlisted01 with get_session before routing WATCH");
   const failed = ownerGone([{ number: 5, owner: "landing cloud:session_017Fail0001", land: true }], [{ id: "session_017Fail0001", status_bucket: "SESSION_STATUS_BUCKET_FAILED" }]);
   assert.deepEqual(ownerGoneLines(failed, { sentinel }), ["UNOWNED-DEAD #5 landing cloud:session_017Fail0001 (failed) → WATCH #5"], "a failed owner is still a death, not AT-LAND");
 });
@@ -48,7 +51,7 @@ test("ownerGoneLines: AT-LAND rows fold into one line naming the live sentinel",
 test("liveSentinel: a recorded id counts when no saved row is tagged; an archived one does not", () => {
   assert.equal(liveSentinel(SESSIONS, new Set(["session_017Live0001"])), "session_017Live0001");
   assert.equal(liveSentinel(SESSIONS, new Set(["session_017Gone0001"])), null);
-  assert.equal(liveSentinel(SESSIONS, new Set(["session_017Unlisted01"])), "session_017Unlisted01", "recorded but not on the saved page");
+  assert.equal(liveSentinel(SESSIONS, new Set(["session_017Unlisted01"])), null, "an unlisted recorded id still needs verification");
   assert.equal(liveSentinel(SESSIONS), null);
 });
 
@@ -120,6 +123,11 @@ test("needsOrchRow: pending, stale, and acknowledged by exact comment ID or nonc
   assert.equal(needsOrchRow(issue, standing, NOW).state, "acked", "every request has an ack after it");
   const later = needsOrchRow(issue, [...standing, C(6, "2026-12-03T07:00:00Z", "request p1-d")], NOW);
   assert.deepEqual([later.state, later.age], ["STALE", "2h"], "an ack for an earlier request leaves a later one pending");
+  const overlap = [C(12, "2026-12-03T07:40:00Z", "nonce: older"), C(13, "2026-12-03T08:52:00Z", "request-id: newer"),
+    C(14, "2026-12-03T08:57:00Z", "orchestrator-ack: older"), C(15, "2026-12-03T08:58:00Z", "orchestrator-ack: unrelated")];
+  assert.deepEqual([needsOrchRow(issue, overlap, NOW).state, needsOrchRow(issue, overlap, NOW).at], ["pending", overlap[1].created_at]);
+  assert.equal(needsOrchRow(issue, [overlap[0], overlap[1], C(14, overlap[2].created_at, "orchestrator-ack: #13")], NOW).at, overlap[0].created_at);
+  assert.equal(needsOrchRow(issue, [...overlap, C(16, "2026-12-03T08:59:00Z", "orchestrator-ack: newer")], NOW).state, "acked");
   const bare = needsOrchRow({ number: 9, title: "x", created_at: "2026-12-03T08:45:00Z", pull_request: {} }, [], NOW);
   assert.deepEqual([bare.state, bare.kind, bare.age], ["pending", "PR", "15m"], "no comment: the item's creation is the request");
   assert.deepEqual(needsOrchLines([later, fresh]), [
@@ -155,6 +163,19 @@ test("measureNeedsOrch lists labelled items with GETs only and brief prints them
   const out = brief({ rows: [] }, { needsOrch: m, now: NOW }).split("\n");
   assert.deepEqual(out, ["NEEDS-ORCH #7854 1h acked (issue) — t", "= pr-board: 0 open"]);
   assert.deepEqual(brief({ rows: [] }, { needsOrch: measureNeedsOrch({ get: () => ({ error: "HTTP 401" }) }) }).split("\n")[0], "NEEDS-ORCH unknown (read error: HTTP 401)");
+});
+
+test("measureNeedsOrch keeps requests on earlier pages and degrades on an unread page", () => {
+  const issue = { number: 7854, comments: 101, created_at: "2026-12-01T00:00:00Z" };
+  const request = C(1, "2026-12-02T02:53:00Z", "nonce: pending-on-page-one");
+  const pages = {
+    100: { json: [request, ...Array.from({ length: 99 }, (_, i) => C(i + 2, "2026-12-02T03:00:00Z", "orchestrator: FYI"))] },
+    101: { json: [C(101, "2026-12-03T08:50:00Z", "orchestrator-ack: another-request")] },
+  };
+  const snap = { get: () => ({ json: [issue] }), comments: (_, count) => pages[count] };
+  assert.equal(measureNeedsOrch(snap, NOW).rows[0].at, request.created_at);
+  pages[101] = { error: "HTTP 503" };
+  assert.equal(measureNeedsOrch(snap, NOW).rows[0].readError, "comments page 2: HTTP 503");
 });
 
 test("labels: needs-orchestrator and lane:grok are in .github/labels.json, the label source", () => {

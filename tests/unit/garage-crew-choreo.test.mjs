@@ -371,7 +371,8 @@ test("the garage draws a Blender crew without rebuilding meshes mid-playback", (
 });
 
 test("pit-lane.js and car-draw.js: the hook is a read-only delegate", () => {
-  const draw = read("js/car/car-draw.js"), fn = draw.slice(draw.indexOf("function drawPitCrew"), draw.indexOf("function pitCrewDrawn"));
+  // drawPitCrew moved with the planted wheels into CarWheels.createRaceWheels (#9284 m3).
+  const draw = read("js/car/car-wheels.js"), fn = draw.slice(draw.indexOf("function drawPitCrew"), draw.indexOf("function pitCrewDrawn"));
   assert.ok(/PitCrewAnim\.draw\(G, c, base,/.test(fn), "drawPitCrew asks PitCrewAnim first");
   assert.ok(fn.indexOf("PitCrewAnim") < fn.indexOf("getCrewMesh"), "...before the static mesh");
   const src = read("js/garage/pit-crew.js").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");

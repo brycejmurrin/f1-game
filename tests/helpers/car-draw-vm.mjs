@@ -134,6 +134,10 @@ export function carDrawVm({ casters = false, cam = "chase", legends = false, pla
   run(ctx, "js/car/bounded-cache.js");
   // LAZY_DECAL_CACHE: resident unless `decalCache: false` (the door test loads it itself through a LazyBundles stub).
   if (decalCache) run(ctx, "js/car/decal-cache.js");
+  // The planted-wheel drawer (#9284 m3) is the REAL CarWheels.createRaceWheels; the rest of CarWheels stays the stub above.
+  const wheelStub = ctx.CarWheels;
+  run(ctx, "js/car/car-wheels.js");
+  ctx.CarWheels = Object.assign({}, wheelStub, { createRaceWheels: ctx.CarWheels.createRaceWheels });
   run(ctx, "js/car/car-draw.js");
   run(ctx, "js/render/shared/canvas-css-size.js");   // CanvasCssSize.dprBase: the mirror target's DPR
   run(ctx, "js/render/shared/mirror-pass.js");

@@ -1,4 +1,4 @@
-/* NetPlay — the game side of multiplayer. Created with the G ctx façade, like every other js/game module. THE AUTHORITY MODEL, because everything here follows fro… */
+/* NetPlay — the game side of multiplayer. Created with an explicit deps bag (game.js netPlayDeps(), #9281), not the G ctx façade. THE AUTHORITY MODEL, because everything here follows fro… */
 "use strict";
 
 const NetPlay = (function () {
@@ -118,10 +118,10 @@ const NetPlay = (function () {
   // lapsTarget + 1 for a full-distance finish, lower for a lapped car flagged
   // out. Absent or malformed, the full distance (what older builds assume).
   function finishLap(lap) {
-    const n = Number(lap), top = (G_lapsTarget() || 0) + 1;
+    const n = Number(lap), top = (depsLapsTarget() || 0) + 1;
     return Number.isFinite(n) && n >= 1 ? Math.min(top, Math.floor(n)) : top;
   }
-  let G_lapsTarget = () => 0;   // bound to the façade in create()
+  let depsLapsTarget = () => 0;   // bound to the deps bag in create()
   // Host ingress caps per guest connection, per EVENT_WINDOW_MS (bindSession):
   // NetWire.RATES, the table's rate column. MODEL: a start + its ack each count.
   const LAP_RATE = NetWire.RATES.lap.host, STRATEGY_RATE = NetWire.RATES.strategy.host, MODEL_RATE = NetWire.RATES.model.host;
@@ -157,9 +157,12 @@ const NetPlay = (function () {
   let epochSerial = 0;
   const { strategyState, applyStrategy, STRATEGY_VERSION, modelRevision } = StrategyWire.create();
 
-  // deps.qualiNet: game.js's QualiNet, the in-race QUALI/QLIVE receiver (#6496).
-  function create(G, deps = {}) {
-    G_lapsTarget = () => G.lapsTarget;
+  // `deps` is NetPlay's whole read set, built by game.js's netPlayDeps() (#9281 m2), never the G façade:
+  // getters over live state (track, cars, player, lapsTarget, raceT, netRaceT, gridPreOrdered), get/set
+  // netNow and netStart, the seams (wireId, setCarRole, swapGridSlots, retireCar, worldFromTrack,
+  // announce, applyCaution, cautionLevel), COUNTDOWN_S, and qualiNet, the in-race QUALI/QLIVE receiver (#6496).
+  function create(deps = {}) {
+    depsLapsTarget = () => deps.lapsTarget;
     const sessions = new Map(), peerEpochs = new Map();
     const sessionKinds = new Map(), peerInfo = new Map();
     const peerKind = (peer) => SpectatePolicy.kind(peer);
@@ -214,7 +217,7 @@ const NetPlay = (function () {
       return Object.assign({
         car, profile: null, heardAt: null, everHeard: false, stale: false, hostAi: false,
         interp: NetSnapshot.createInterp({
-          total: G.track.total,
+          total: deps.track.total,
           delayMs: opts.interpDelayMs != null ? opts.interpDelayMs : INTERP_DELAY_MS,
           adaptive: opts.interpDelayMs == null,
         }),
@@ -238,13 +241,13 @@ const NetPlay = (function () {
     function goLocal(r) {
       r.stale = true; r._gapRaceS = null;
       if (!r.hostAi) { r.car._nOwnerLap = r.car.lap; r.car._nOwnerS = r.car.s; r.car._nFallback = true; }
-      if (!r.hostAi) G.setCarRole(r.car, false, false);
+      if (!r.hostAi) deps.setCarRole(r.car, false, false);
       r.car.netInput = null;
       scrubForHandBack(r.car);
     }
     function goWire(r) {
       r.stale = false;
-      const gap = r._gapRaceS, tot = (G.track && G.track.total) || 0;
+      const gap = r._gapRaceS, tot = (deps.track && deps.track.total) || 0;
       if (role === "host" && !r.hostAi && gap > 0 && tot > 0 && Number.isFinite(raceTime())) {
         r.car._nGapLaps = Math.floor(gap * SPEED_LIMIT / tot); r.car._nGapUntil = raceTime() + GAP_WINDOW_S;
       }
@@ -253,7 +256,7 @@ const NetPlay = (function () {
         r.car.lap = r.car._nOwnerLap; r.car.s = r.car._nOwnerS;
         r.car._nFallback = false;
       }
-      if (!r.hostAi) G.setCarRole(r.car, true, false);
+      if (!r.hostAi) deps.setCarRole(r.car, true, false);
     }
     let lastPublish = -Infinity, lastStrategy = -Infinity, lastDigest = -Infinity, lastTickAt = 0;
     const aiStrategyPhases = new Map(); // wire -> last sent phase/time, host-owned cars only
@@ -283,7 +286,7 @@ const NetPlay = (function () {
     const PEER_LAPS_CAP = 64;
     let peerLaps = [];
     let peerResult = null;                // the host's classification, if sent
-    let resultCars = null;                // the G.cars it classifies (one array per race)
+    let resultCars = null;                // the deps.cars it classifies (one array per race)
     const eventLog = [];                  // recent inbound events, for status()
     // Guest-side race-state digest (#7509 Ph9, D4 A). The count is frames that
     // disagreed; the wires are the ids from the latest disagreeing frame.
@@ -294,7 +297,7 @@ const NetPlay = (function () {
     const _smp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 8 };
 
     function pickRemoteSlot(profile) {
-      const cars = G.cars || [];
+      const cars = deps.cars || [];
       const claimed = new Set(remoteList().map((r) => r.car));
       const free = (c) => c && !c.local && !claimed.has(c);
       lastSlotFallback = null;
@@ -331,15 +334,15 @@ const NetPlay = (function () {
     // it negotiation-free: join order is knowledge the guests do not all share,
     // and wireId is derivable from the profiles everyone already has.
     function separateGrid() {
-      const cars = G.cars || [];
+      const cars = deps.cars || [];
       const at = (pos) => cars.find((c) => c.gridPos === pos);
       const move = (car, pos) => {
         const held = at(pos);
-        if (held && held !== car) G.swapGridSlots(car, held);
+        if (held && held !== car) deps.swapGridSlots(car, held);
       };
       const humans = [localCar, ...remoteList().map((r) => r.car)]
         .filter(Boolean)
-        .sort((a, b) => G.wireId(a) - G.wireId(b));
+        .sort((a, b) => deps.wireId(a) - deps.wireId(b));
       if (humans.length < 2) return;
 
       // A QUALIFYING GRID IS ALREADY RIGHT, AND RE-LAYING IT DESYNCS THE RACE.
@@ -356,7 +359,7 @@ const NetPlay = (function () {
       // this function exists to fix — every peer's own car posed at the same s —
       // cannot occur when the slots came from qualifying, because qualifying
       // already gave each car a distinct one.
-      if (G.gridPreOrdered) return;
+      if (deps.gridPreOrdered) return;
 
       let first = localCar.gridPos;
       const last = cars.length;                  // gridPos is 1-based
@@ -369,17 +372,17 @@ const NetPlay = (function () {
     // never permission for a guest to raise it. The opening crossing cannot
     // finish anyone (RaceControl.lineTransition uses the same lap > 1 rule).
     function finishAllowed(lap) {
-      return lap > 1 && (role !== "host" || lap > G.lapsTarget ||
-        G.cars.some((c) => c.finished && !c.retired));
+      return lap > 1 && (role !== "host" || lap > deps.lapsTarget ||
+        deps.cars.some((c) => c.finished && !c.retired));
     }
     // The hidden pump advances netNow while rAF/physics is stopped. Validation
     // and fallback finishes use the shared green clock, not the last sim step.
-    function raceTime() { return Number.isFinite(G.netRaceT) ? G.netRaceT : G.raceT; }
+    function raceTime() { return Number.isFinite(deps.netRaceT) ? deps.netRaceT : deps.raceT; }
     function poseRemote(c, st) {
       // clampWire (module scope) — the same clamp the predicted sample gets.
-      st = clampWire(st, (G.track && G.track.total) || 0, G.lapsTarget, _clamped);
+      st = clampWire(st, (deps.track && deps.track.total) || 0, deps.lapsTarget, _clamped);
       // HOST: a guest's lap is EARNED, not declared (gateLap, module scope).
-      if (role === "host") st.lap = gateLap(c, st, (G.track && G.track.total) || 0, raceTime());
+      if (role === "host") st.lap = gateLap(c, st, (deps.track && deps.track.total) || 0, raceTime());
       c.s = st.s;
       c.x = st.x;
       c.xVis = st.x;
@@ -393,11 +396,11 @@ const NetPlay = (function () {
       c.braking = !!st.braking;
 
       // One spline sample: the world position fills _smp, and the yaw below reads its tangent (it sampled c.s twice).
-      const w = G.worldFromTrack(c.s, c.x, _smp);
+      const w = deps.worldFromTrack(c.s, c.x, _smp);
       c.px = w.x;
       c.pz = w.z;
 
-      const total = (G.track && G.track.total) || 0;
+      const total = (deps.track && deps.track.total) || 0;
       // LOCAL convention (gridUp / the lap-line code): lap 0 on the grid with
       // prog ≈ -14, prog ≈ 0 at the first crossing, i.e. prog = (lap-1)*total
       // + s. `lap*total + s` ranked every remote human a whole lap ahead:
@@ -418,23 +421,23 @@ const NetPlay = (function () {
       // target otherwise.
       // A short finish may arrive before the winner's delayed pose. Hold it
       // briefly, but never let an early claim survive until a later real flag.
-      if (c._nFinLap <= G.lapsTarget && Number.isFinite(c._nFin) && Math.abs(c._nFin - raceTime()) > FIN_SLACK_S) {
+      if (c._nFinLap <= deps.lapsTarget && Number.isFinite(c._nFin) && Math.abs(c._nFin - raceTime()) > FIN_SLACK_S) {
         c._nFin = null; c._nFinLap = null;
       }
-      const finLap = Number.isFinite(c._nFin) && c._nFinLap != null ? c._nFinLap : G.lapsTarget + 1;
-      if (!c.finished && !c.retired && G.lapsTarget > 0 && c.lap >= finLap && !st.extrapolated && finishAllowed(finLap)) {
+      const finLap = Number.isFinite(c._nFin) && c._nFinLap != null ? c._nFinLap : deps.lapsTarget + 1;
+      if (!c.finished && !c.retired && deps.lapsTarget > 0 && c.lap >= finLap && !st.extrapolated && finishAllowed(finLap)) {
         // A `fin` that arrived before this pose crossed (LAP handler) is used now.
         const pf = c._nFin;
         c.finished = true;
         c.finishT = Number.isFinite(pf) && Math.abs(pf - raceTime()) <= FIN_SLACK_S ? pf : raceTime();
         c._nFin = null; c._nFinLap = null;
         // A held short finish was not relayed before the authoritative flag.
-        if (role === "host" && finLap <= G.lapsTarget && Number.isFinite(pf)) {
+        if (role === "host" && finLap <= deps.lapsTarget && Number.isFinite(pf)) {
           broadcast(EV.LAP, { lap: finLap, code: c.code, driverId: c.driverId, fin: c.finishT, invalid: true });
         }
       }
 
-      if (G.track) {
+      if (deps.track) {
         let psi = Math.atan2(_smp.t[0], _smp.t[2]) - c.head;
         while (psi > Math.PI) psi -= Math.PI * 2;
         while (psi < -Math.PI) psi += Math.PI * 2;
@@ -453,7 +456,7 @@ const NetPlay = (function () {
       const clock = from || session;
       if (!clock) return;
       const t = clock.peerToLocal(pkt.tick);
-      // EVERY entry, routed by the id on the wire: G.wireId(), the same number
+      // EVERY entry, routed by the id on the wire: deps.wireId(), the same number
       // on every screen (a sender's own cars[] index is not — the two grids
       // disagree), so a packet carrying several cars (which is what a relaying
       // host sends) lands each one on the right rival.
@@ -487,10 +490,10 @@ const NetPlay = (function () {
         if (ownOnly == null) return;
       }
       // ARRIVAL, not frame time: the transport stamps each message as it lands
-      // (session.js passes it through); G.netNow is the rAF tick that DRAINED
+      // (session.js passes it through); deps.netNow is the rAF tick that DRAINED
       // the inbox, up to a frame later, which read as a frame of extra lag and
       // jitter in the adaptive delay. A transport with no stamp falls back.
-      const arrival = Number.isFinite(arrivedAt) ? arrivedAt : G.netNow;
+      const arrival = Number.isFinite(arrivedAt) ? arrivedAt : deps.netNow;
       for (const entry of pkt.cars) {
         if (ownOnly != null && entry.id !== ownOnly) continue;
         // A guest also takes the host's AI (aiRemotes); a host never has any.
@@ -504,7 +507,7 @@ const NetPlay = (function () {
           // race clock across a silence: goWire's bound on the laps it may have hidden
           if (!r.stale) r._gapRaceS = 0; else if (r._gapRaceS == null) r._gapRaceS = raceTime() - r._heardRaceT;   // first packet's gap wins
           r._heardRaceT = raceTime();
-          r.heardAt = Number.isFinite(arrival) ? arrival : (G.netNow != null ? G.netNow : r.heardAt);
+          r.heardAt = Number.isFinite(arrival) ? arrival : (deps.netNow != null ? deps.netNow : r.heardAt);
           r.everHeard = true;
         }
       }
@@ -648,12 +651,12 @@ const NetPlay = (function () {
         // model and were mid-race on it. Close that peer's session and
         // let onClose hand its car back to the AI, exactly as a drop does.
         if (role === "host" && sessions.size > 1) {
-          if (G.announce) G.announce("A RIVAL IS ON A DIFFERENT GAME VERSION — DROPPED", 4, "info");
+          if (deps.announce) deps.announce("A RIVAL IS ON A DIFFERENT GAME VERSION — DROPPED", 4, "info");
           closeWhy.set(id, "incompatible_physics");
           try { s.close(); } catch (e) { /* already gone; onClose still runs */ }
           closeWhy.delete(id);
         } else {
-          if (G.announce) G.announce("GAME VERSIONS DIFFER — RELOAD BOTH GAMES", 4, "info");
+          if (deps.announce) deps.announce("GAME VERSIONS DIFFER — RELOAD BOTH GAMES", 4, "info");
           stop("incompatible_physics");
         }
         return;
@@ -667,7 +670,7 @@ const NetPlay = (function () {
     function onPeerStrategy(d, id, s) {   // EV.STRATEGY
       // Each receiver names a fresh race epoch. A queued pit event from a
       // previous race on the same circuit cannot change this race's tyres.
-      if (d.epoch === epoch && G.track && G.track.def && d.track === G.track.def.id) {
+      if (d.epoch === epoch && deps.track && deps.track.def && d.track === deps.track.def.id) {
         // Only the connected host may speak for AI (or relay humans).
         // Guests sending to a host remain restricted to their seated car.
         const fromHost = (role === "guest" || role === SpectatePolicy.SPECTATOR) && s === session;
@@ -701,7 +704,7 @@ const NetPlay = (function () {
       // netStartArm, defaults it the same way). ONE START per race: once the countdown has consumed it (startSync.seen,
       // netStart null) a duplicate — the host answers every late ARMED with
       // the named moment — must not re-arm a past instant.
-      if (!ownsRaceControl() && !(startSync.seen && !G.netStart)) startSync.onStart(d.at, d.hold);
+      if (!ownsRaceControl() && !(startSync.seen && !deps.netStart)) startSync.onStart(d.at, d.hold);
     }
     function onPeerArmed(d, id, s) {   // EV.ARMED
       if (role === "host") startSync.onArmed(id, s);
@@ -724,7 +727,7 @@ const NetPlay = (function () {
       // the rival's car kept lastLap 0 and best Infinity all race — the
       // radio handed YOU the fastest lap and never timed their laps.
       // Bounded (lapTimeOk): a 0.001 s "best" took fastest lap for good.
-      const total = (G.track && G.track.total) || 0;
+      const total = (deps.track && deps.track.total) || 0;
       const lt = Number(d.time), best = Number(d.best);
       const ltOk = !d.invalid && lapTimeOk(lt, total), bestOk = lapTimeOk(best, total);
       const finLap = finishLap(d.lap);
@@ -751,7 +754,7 @@ const NetPlay = (function () {
       if (fr && ret && !fr.car.finished && !fr.car.retired) {
         // The host's AI is parked and announced here too (retireCar). Retired,
         // it stays parked after a hand-back: updateCar never drives it again.
-        if (fr.hostAi && G.retireCar) G.retireCar(fr.car, ret);
+        if (fr.hostAi && deps.retireCar) deps.retireCar(fr.car, ret);
         CarFields.retire(fr.car, ret);
         fr.car._nFin = null; fr.car._nFinLap = null;
       }
@@ -765,7 +768,7 @@ const NetPlay = (function () {
       // a lap early (or park fin under the wrong _nFinLap).
       if (role === "host" && fr) {
         const ownerLap = Number(d.lap);
-        const lapOut = Number.isFinite(ownerLap) ? Math.min(Math.max(Math.floor(ownerLap), 0), (G.lapsTarget || 0) + 1) : fr.car.lap;
+        const lapOut = Number.isFinite(ownerLap) ? Math.min(Math.max(Math.floor(ownerLap), 0), (deps.lapsTarget || 0) + 1) : fr.car.lap;
         const out = { lap: lapOut, time: ltOk ? lt : null, best: bestOk ? best : null,
           code: fr.car.code, driverId: fr.car.driverId, fin: finOk && finishAllowed(finLap) ? fin : undefined, invalid: !!d.invalid,
           retired: ret || undefined };
@@ -775,7 +778,7 @@ const NetPlay = (function () {
       }
     }
     function onPeerResult(d, id, s) {   // EV.RESULT
-      if (!ownsClassification() && validClassification(d, G.cars)) peerResult = d;
+      if (!ownsClassification() && validClassification(d, deps.cars)) peerResult = d;
     }
     function onPeerLeft(d, id, s) {   // EV.LEFT
       // Only the host speaks for the roster; a guest naming a wire id
@@ -785,16 +788,16 @@ const NetPlay = (function () {
         // The HOST's AI drives that car now and publishes it with the
         // rest of the field: pose it from the wire, never re-simulate it.
         const r = remotes.get(d.wire);
-        G.setCarRole(r.car, false, false);
+        deps.setCarRole(r.car, false, false);
         r.car._nHuman = false; r.car._nFallback = false;
         remotes.delete(d.wire);
         r.hostAi = true; r.stale = false;
         aiRemotes.set(d.wire, r);
-        if (G.announce) G.announce("RIVAL DISCONNECTED", 2);
+        if (deps.announce) deps.announce("RIVAL DISCONNECTED", 2);
       } else handBackToAI(d.why || "peer_closed", d.wire);
     }
     function onPeerCaution(d, id, s) {   // EV.CAUTION
-      if (!ownsRaceControl() && G.applyCaution) G.applyCaution(d);
+      if (!ownsRaceControl() && deps.applyCaution) deps.applyCaution(d);
     }
     // Merge two sorted digests. A wire id only one side has, or a row whose
     // lap / finished / retired differs, is a mismatch. Caution is compared by
@@ -816,13 +819,13 @@ const NetPlay = (function () {
       return bad;
     }
     function cautionNow() {
-      if (typeof G.cautionLevel !== "function") return 0;
-      const n = G.cautionLevel();
+      if (typeof deps.cautionLevel !== "function") return 0;
+      const n = deps.cautionLevel();
       return typeof n === "number" ? n : 0;
     }
     function digestRows() {
-      const cars = G.cars || [];
-      const idOf = G.wireId;
+      const cars = deps.cars || [];
+      const idOf = deps.wireId;
       const rows = [];
       if (typeof idOf !== "function") return rows;
       for (let i = 0; i < cars.length; i++) {
@@ -864,13 +867,13 @@ const NetPlay = (function () {
       const gone = id == null ? remoteList() : [remotes.get(id)].filter(Boolean);
       for (const r of gone) {
         r.car._nHuman = false; r.car._nFallback = false;
-        G.setCarRole(r.car, false, false);
+        deps.setCarRole(r.car, false, false);
         r.car.netInput = null;
         scrubForHandBack(r.car);   // a returned rival races on: no instant DNF, no bogus lap
-        remotes.delete(G.wireId(r.car));
+        remotes.delete(deps.wireId(r.car));
       }
-      if (reason && gone.length && G.announce) {
-        G.announce(role === "guest" && id == null
+      if (reason && gone.length && deps.announce) {
+        deps.announce(role === "guest" && id == null
           ? "HOST LEFT — RIVALS NOW AI"
           : "RIVAL DISCONNECTED", 2);
       }
@@ -888,13 +891,13 @@ const NetPlay = (function () {
         return NetBytes.ERR(NetBytes.CODE.ALREADY_ACTIVE, "A network race is already active.");
       }
       peerLaps = [];
-      peerResult = null; resultCars = G.cars;
+      peerResult = null; resultCars = deps.cars;
       resultWaitFrom = null;
       if (!opts.transport && !opts.session) {
         Log.warn("net", "play start fail no_transport");
         return NetBytes.ERR(NetBytes.CODE.NO_TRANSPORT, "No connection to race over.");
       }
-      if (!G.track) {
+      if (!deps.track) {
         Log.warn("net", "play start fail no_track");
         return NetBytes.ERR(NetBytes.CODE.NO_TRACK, "Load a track before starting a session.");
       }
@@ -909,7 +912,7 @@ const NetPlay = (function () {
         || (opts.session ? [{ id: PEER_ONE, session: opts.session }] : null)
         || [{ id: PEER_ONE, session: NetSession.create({ transport: opts.transport, role }) }];
       localCar = role === SpectatePolicy.SPECTATOR ? null
-        : (G.cars || []).find((c) => c.local) || G.player || null;
+        : (deps.cars || []).find((c) => c.local) || deps.player || null;
       remotes.clear();
       // Reserve named seats first, including guests whose HELLO was relayed by
       // the host. A connected driver whose HELLO is late gets a remaining seat.
@@ -930,18 +933,18 @@ const NetPlay = (function () {
         if (SpectatePolicy.isSpectator(j)) continue;
         const car = pickRemoteSlot(j.profile);
         if (!car) continue;
-        peerCar.set(j.id != null ? j.id : PEER_ONE, G.wireId(car));
-        G.setCarRole(car, true, false);
+        peerCar.set(j.id != null ? j.id : PEER_ONE, deps.wireId(car));
+        deps.setCarRole(car, true, false);
         car._nHuman = true; car._nFallback = false;   // connected membership survives temporary AI motion
         car._nFin = null; car._nFinLap = null; car._nMid = false; car._nRiseT = null;   // gateLap / pending-fin state, per race
         car.mods = j.mods || car.mods || null;
-        remotes.set(G.wireId(car), makeRemote(car, opts, { profile: j.profile || null }));
+        remotes.set(deps.wireId(car), makeRemote(car, opts, { profile: j.profile || null }));
       }
       // Each friend's paint for this race (#5037), stamped on its car as car.netPaint
       // for the car draw (CarDraw.paintTeam): what they sent, never this phone's store.
-      if (remotes.size && typeof LobbyRoster !== "undefined") LobbyRoster.paintField(G.cars || [], remoteList());
+      if (remotes.size && typeof LobbyRoster !== "undefined") LobbyRoster.paintField(deps.cars || [], remoteList());
       if ((role !== SpectatePolicy.SPECTATOR && (!localCar || (!remotes.size && !(role === "host" && hasSpectator))))
-          || (role === SpectatePolicy.SPECTATOR && !(G.cars || []).length)) {
+          || (role === SpectatePolicy.SPECTATOR && !(deps.cars || []).length)) {
         // start() adopts the lobby's sessions, but a failed adoption must not
         // leave their handlers/socket alive behind a race that never started.
         // Slot selection has already marked any partial rival as human, so
@@ -984,8 +987,8 @@ const NetPlay = (function () {
       aiRemotes.clear();
       aiReplicated = (role === "guest" || role === SpectatePolicy.SPECTATOR) && opts.hostAi !== false;
       if (aiReplicated) {
-        for (const c of G.cars || []) {
-          const wid = G.wireId(c);
+        for (const c of deps.cars || []) {
+          const wid = deps.wireId(c);
           if (c === localCar || wid < 0 || remotes.has(wid) || (role !== SpectatePolicy.SPECTATOR && c.human)) continue;
           aiRemotes.set(wid, makeRemote(c, opts, { hostAi: true }));
         }
@@ -1000,22 +1003,22 @@ const NetPlay = (function () {
       lastPhaseA = lastPhaseB = lastPhaseC = lastFitted = lastNext = lastCompound = null;
       lastReason = null;
       startSync.reset();
-      G.netNow = null;
+      deps.netNow = null;
       active = true;
       broadcast(EV.MODEL, { physics: modelRevision(), strategy: STRATEGY_VERSION, epoch });
       if (role === "guest") { try { broadcast(EV.ARMED, {}); } catch (e) { /* a dead session must not stop start() */ } }
       Log.info("net", "play start " + role + " n=" + remotes.size);
-      const ids = remoteList().map((r) => G.cars.indexOf(r.car));
-      return { ok: true, role, localId: G.cars.indexOf(localCar), remoteId: ids[0], remoteIds: ids };
+      const ids = remoteList().map((r) => deps.cars.indexOf(r.car));
+      return { ok: true, role, localId: deps.cars.indexOf(localCar), remoteId: ids[0], remoteIds: ids };
     }
 
     const SETTLE_MS = 600;
-    // ONE clock for the whole countdown. G.netNow is the rAF timestamp tick()
+    // ONE clock for the whole countdown. deps.netNow is the rAF timestamp tick()
     // publishes, so this is identical to performance.now() in production — but
     // naming the moment off one clock while game.js counts down against another
     // puts the deadline on wall time, where no test can reach it. That is why
     // the ARM_WAIT backstop has never had one.
-    const nowMs = () => (G.netNow != null ? G.netNow : performance.now());
+    const nowMs = () => (deps.netNow != null ? deps.netNow : performance.now());
     // 45 s, not 20: a guest in ANOTHER APP when START is pressed cannot arm —
     // its build waits on requestAnimationFrame, which a hidden tab never gets
     // (developer.chrome.com/blog/timer-throttling-in-chrome-88) — and at 20 s
@@ -1042,7 +1045,7 @@ const NetPlay = (function () {
       deadline: 0,                  // host: when to stop waiting for ARMED
       armedSentAt: -Infinity,       // guest: when ARMED last went out (re-sent until START lands)
       // Guest: a START has been ACCEPTED this race. Keying the re-send below on
-      // `!G.netStart` alone is not enough: the countdown CONSUMES netStart at
+      // `!deps.netStart` alone is not enough: the countdown CONSUMES netStart at
       // lights-out (game.js: "consumed; never carry it into the next race"), so
       // from green onward the guest would say ARMED every second for the whole
       // race, the host would answer each with the named moment (the late-ARMED
@@ -1065,7 +1068,7 @@ const NetPlay = (function () {
       allArmed: () => startSync.armedPeers.size >= remotes.size,
       arm: hostStart, onStart: armStart, onArmed: armedFrom, name: nameTheMoment, tick: startTick,
       // The game holds its lights while this is true.
-      awaiting: () => active && !G.netStart && (role === "guest" || startSync.deadline > 0) &&
+      awaiting: () => active && !deps.netStart && (role === "guest" || startSync.deadline > 0) &&
         (!startSync.holdUntil || nowMs() < startSync.holdUntil),
     };
 
@@ -1091,7 +1094,7 @@ const NetPlay = (function () {
       // Generous both ways: the host's own lead is a countdown plus SETTLE_MS,
       // and a late ARMED is told a moment already up to ARM_WAIT_MS past.
       if (!Number.isFinite(at) || Math.abs(at - nowMs()) > HOLD_MAX_MS) return;
-      G.netStart = { at, hold, now: nowMs };
+      deps.netStart = { at, hold, now: nowMs };
       startSync.seen = true;
     }
 
@@ -1149,7 +1152,7 @@ const NetPlay = (function () {
       if (role !== "host" || !session) return false;
       startSync.deadline = 0;
       const hold = 0.2 + Math.random() * 1.8;
-      const at = nowMs() + (G.COUNTDOWN_S + hold) * 1000 + SETTLE_MS;
+      const at = nowMs() + (deps.COUNTDOWN_S + hold) * 1000 + SETTLE_MS;
       // `at` goes out in THE HOST'S OWN CLOCK, as every snapshot tick does, and
       // the guest converts ONCE (armStart -> peerToLocal). Converting on BOTH
       // sides (localToPeer out, peerToLocal in) puts the guest's instant off by
@@ -1162,7 +1165,7 @@ const NetPlay = (function () {
         try { s.sendEvent(EV.START, { at, hold }); } catch (e) { /* a dead session must not stop naming it for the rest */ }
       }
       startSync.named = { at, hold };
-      G.netStart = { at, hold, now: nowMs };
+      deps.netStart = { at, hold, now: nowMs };
       return true;
     }
 
@@ -1171,9 +1174,9 @@ const NetPlay = (function () {
       if (startSync.held && !startSync.seen && session.synced()) armStart(startSync.held.at, startSync.held.hold);
 
       if (startSync.deadline && now >= startSync.deadline) nameTheMoment();
-      else if (startSync.deadline && now - startSync.since >= ARM_SAY_AFTER_MS && now - startSync.saidAt >= ARM_SAY_EVERY_MS && G.announce) {
+      else if (startSync.deadline && now - startSync.since >= ARM_SAY_AFTER_MS && now - startSync.saidAt >= ARM_SAY_EVERY_MS && deps.announce) {
         startSync.saidAt = now;
-        G.announce("WAITING FOR RIVAL — " + Math.ceil((startSync.deadline - now) / 1000) + " s", 2, "info");
+        deps.announce("WAITING FOR RIVAL — " + Math.ceil((startSync.deadline - now) / 1000) + " s", 2, "info");
       }
       // A guest whose circuit builds FIRST sends its ARMED while the host is
       // still inside `await G.startRace()`: the host's LOBBY session pumps it,
@@ -1181,7 +1184,7 @@ const NetPlay = (function () {
       // split start once the guest's HOLD_MAX_MS runs out. Say it again each
       // second until the moment is named;
       // armedPeers.add is idempotent and a late one just re-sends START.
-      if (role === "guest" && !G.netStart && !startSync.seen && now - startSync.armedSentAt >= ARMED_RESEND_MS) {
+      if (role === "guest" && !deps.netStart && !startSync.seen && now - startSync.armedSentAt >= ARMED_RESEND_MS) {
         startSync.armedSentAt = now;
         try { broadcast(EV.ARMED, {}); } catch (e) { /* a dead session must not stop the tick */ }
       }
@@ -1224,7 +1227,7 @@ const NetPlay = (function () {
     let resultWaitFrom = null;
     function awaitingResult(now) {
       if (!active || role !== "guest" || peerResult) return false;
-      const t = now != null ? now : (G.netNow || 0);
+      const t = now != null ? now : (deps.netNow || 0);
       if (resultWaitFrom == null) resultWaitFrom = t;
       return (t - resultWaitFrom) < RESULT_WAIT_MS;
     }
@@ -1254,12 +1257,12 @@ const NetPlay = (function () {
       peerCar.clear();
       session = null;
       startSync.reset();
-      G.netNow = null;              // a session's clock, not the page's
+      deps.netNow = null;              // a session's clock, not the page's
       // Same argument for the armed start: game.js clears netStart only when
       // a countdown runs to COMPLETION, so a friend race quit mid-lights left
       // a past-dated netStart behind and the NEXT solo race lit all five
       // lamps in one frame and skipped its countdown entirely.
-      G.netStart = null;
+      deps.netStart = null;
       runOnStop(reason);
       return true;
     }
@@ -1288,7 +1291,7 @@ const NetPlay = (function () {
         if (startSync.deadline) startSync.deadline += tickGap;
       }
       lastTickAt = now;
-      G.netNow = now;
+      deps.netNow = now;
       if (!startSync.holdUntil) startSync.holdUntil = now + HOLD_MAX_MS;
       // pump() can deliver the close that ends a session — onClose removes it
       // from the map and may call stop() — so iterate a SNAPSHOT and re-check
@@ -1356,8 +1359,8 @@ const NetPlay = (function () {
         const raw = r.interp.predict(now, r._smpPred || (r._smpPred = {}));
         const c = r.car;
         if (raw) {
-          const total = (G.track && G.track.total) || 0;
-          const pred = clampWire(raw, total, G.lapsTarget, r._smpClamp || (r._smpClamp = {}));
+          const total = (deps.track && deps.track.total) || 0;
+          const pred = clampWire(raw, total, deps.lapsTarget, r._smpClamp || (r._smpClamp = {}));
           if (role === "host" && pred.lap > (c.lap || 0) + 1) pred.lap = (c.lap || 0) + 1;   // gateLap's bound
           c._nOk = true;
           c._nProg = (pred.lap - 1) * total + pred.s;   // same convention as poseRemote
@@ -1376,22 +1379,22 @@ const NetPlay = (function () {
       const phaseChanged = phaseA !== lastPhaseA || phaseB !== lastPhaseB || phaseC !== lastPhaseC
         || fitted !== lastFitted || next !== lastNext || compound !== lastCompound;
       const peerArrived = lastStrategy === -Infinity;
-      if (localCar && G.track && G.track.def && (now - lastStrategy >= 1000 || phaseChanged)) {
+      if (localCar && deps.track && deps.track.def && (now - lastStrategy >= 1000 || phaseChanged)) {
         // MODEL (a guest supplying its race epoch) and start() reset lastStrategy to -Infinity: only
         // THEN does a terminal state need resending. On the 1 s cadence it cost one reliable event per
         // retired car per guest for the rest of the race, filling a frozen guest's EVENT_INBOX_CAP.
         lastStrategy = now; lastPhaseA = phaseA; lastPhaseB = phaseB; lastPhaseC = phaseC;
         lastFitted = fitted; lastNext = next; lastCompound = compound;
-        broadcastStrategy(strategyState(localCar, G.wireId(localCar), G.track.def.id, !phaseChanged && !peerArrived));
+        broadcastStrategy(strategyState(localCar, deps.wireId(localCar), deps.track.def.id, !phaseChanged && !peerArrived));
         // Resend the host's terminal AI state with the existing reliable sync.
         // A guest may bind its race handlers after the original retirement.
         // The relay echo forwards a guest's scalar refresh as scalars, so a receiver whose epoch
         // arrived after that guest's last phase would never see its tyre or stint log: resend each
         // relayed human's full state with the new epoch.
         if (role === "host" && peerArrived) for (const [wire, r] of remotes) {
-          if (r.stratHeard) broadcastStrategy(strategyState(r.car, wire, G.track.def.id));
+          if (r.stratHeard) broadcastStrategy(strategyState(r.car, wire, deps.track.def.id));
         }
-        if (role === "host" && peerArrived) for (const c of G.cars || []) {
+        if (role === "host" && peerArrived) for (const c of deps.cars || []) {
           if (!c.local && !c.human && c.retired) reportLap({ lap: c.lap, code: c.code,
             driverId: c.driverId, retired: c.dnf || "mechanical", invalid: true });
         }
@@ -1399,8 +1402,8 @@ const NetPlay = (function () {
       // Net-owned AI never run the guest's pit/tyre simulation. Publish their
       // strategy independently of the local driver's phase: each at 1 Hz,
       // immediately on a pit/tyre phase change, and for each arriving epoch.
-      if (role === "host" && G.track && G.track.def) for (const c of G.cars || []) {
-        const wire = G.wireId(c);
+      if (role === "host" && deps.track && deps.track.def) for (const c of deps.cars || []) {
+        const wire = deps.wireId(c);
         // Retired AI: the LAP retirement event is the last word (and peerArrived
         // re-sends it above). A 1 Hz strategy refresh of a parked car is noise.
         if (c === localCar || c.retired || wire < 0 || remotes.has(wire)) continue;
@@ -1409,7 +1412,7 @@ const NetPlay = (function () {
             || c.pitState !== last.pit || c.pitArmed !== last.armed || c.pitFitted !== last.fitted
             || (c.pitNext && c.pitNext.id) !== last.next || c.compoundShortAtFinish !== last.compound;
         if (phase || now - last.at >= 1000) {
-          broadcastStrategy(strategyState(c, wire, G.track.def.id, !phase));
+          broadcastStrategy(strategyState(c, wire, deps.track.def.id, !phase));
           // Stagger the 1 Hz refresh: each AI car's phase is pushed LATER by its wire id, so the field's
           // ~21 payloads spread over the second instead of bursting in one frame, and no interval is
           // ever shorter than 1 s (perf hunt 4).
@@ -1438,7 +1441,7 @@ const NetPlay = (function () {
         // ~19 Hz at 144. Advance by the period instead; after a stall longer
         // than two periods, restart the phase rather than burst to catch up.
         lastPublish = now - lastPublish > 2 * PUBLISH_MS ? now : lastPublish + PUBLISH_MS;
-        _pubOne[0] = _pubOwn; _pubOwn.id = G.wireId(localCar); _pubOwn.car = localCar;
+        _pubOne[0] = _pubOwn; _pubOwn.id = deps.wireId(localCar); _pubOwn.car = localCar;
         // Bounded: a pose from the future, or one older than a stall's worth,
         // is a clock we cannot trust — stamp the frame instead.
         const at = Number.isFinite(poseAt) && poseAt <= now && now - poseAt <= POSE_AGE_MAX_MS ? poseAt : now;
@@ -1454,19 +1457,19 @@ const NetPlay = (function () {
         _relay.length = 0;
         if (role === "host" && (sessions.size > 1 || withAi)) {
           if (sessions.size > 1) for (const r of remotes.values()) {
-            const id = G.wireId(r.car), rat = r.interp.presentedAt ? r.interp.presentedAt() : now;
+            const id = deps.wireId(r.car), rat = r.interp.presentedAt ? r.interp.presentedAt() : now;
             if (r.stale || id < 0 || !Number.isFinite(rat)) continue;   // nothing posed yet: nothing to relay
             if (r.heardAt != null && now - r.heardAt > RELAY_FRESH_MS) continue;   // silent: not a frozen pose with a fresh stamp
             relayPush(id, r.car, rat);
           }
-          if (withAi) for (const c of G.cars || []) {
+          if (withAi) for (const c of deps.cars || []) {
             if (c === localCar) continue;
             // A retired/DNF AI is already parked on every peer via the LAP event
             // (retireCar → reportLap). Relaying its frozen pose at 10 Hz wastes
             // the aged datagram and kept posing a car updateCar will never drive
             // again (#4270). Live AI and human remotes are unchanged.
             if (c.retired) continue;
-            const id = G.wireId(c), r = id >= 0 ? remotes.get(id) : null;
+            const id = deps.wireId(c), r = id >= 0 ? remotes.get(id) : null;
             if (id < 0 || r) continue;   // human owner poses are relayed above; never fallback motion
             relayPush(id, c, at);
           }
@@ -1514,14 +1517,14 @@ const NetPlay = (function () {
       // The host's RESULT after the race's session ended (BYE, transport
       // close): a host that quits as it publishes must not hand the guest its
       // own, differing order (#2199). Only for the field it classifies — the
-      // next race builds a new G.cars — and never after this side quit.
-      lastResult: () => (!active && role === "guest" && lastReason !== "local" && G.cars === resultCars) ? peerResult : null,
+      // next race builds a new deps.cars — and never after this side quit.
+      lastResult: () => (!active && role === "guest" && lastReason !== "local" && deps.cars === resultCars) ? peerResult : null,
       // updateCar() consults this: a car posed from the network must not also
       // be simulated locally, or the two fight every frame. A membership test
       // now rather than an identity one, the same shape incidentSim.owns has.
       owns: (c) => {
         if (!active || c == null) return false;
-        const id = G.wireId(c), r = remotes.get(id) || aiRemotes.get(id);
+        const id = deps.wireId(c), r = remotes.get(id) || aiRemotes.get(id);
         return !!r && r.car === c && !r.stale;   // a silent rival is the local AI's until it speaks
       },
       rivalDriverIds: () => remoteList().map((r) => r.car.driverId).filter((x) => x != null),
@@ -1529,25 +1532,25 @@ const NetPlay = (function () {
       role: () => role,
       predict: (c, now) => {
         if (!active) return null;
-        const r = c == null ? remoteList()[0] : remotes.get(G.wireId(c));
+        const r = c == null ? remoteList()[0] : remotes.get(deps.wireId(c));
         const raw = r ? r.interp.predict(now == null ? nowMs() : now) : null;
-        return raw ? clampWire(raw, (G.track && G.track.total) || 0, G.lapsTarget) : null;
+        return raw ? clampWire(raw, (deps.track && deps.track.total) || 0, deps.lapsTarget) : null;
       },
       sendEvent: (type, data) =>
         (sessions.size && SpectatePolicy.canPublish(role) ? broadcast(type, data) : false),
       onEvent: (type, fn) => (session ? session.onEvent(type, fn) : false),
       status: () => ({
         active, role, reason: lastReason,
-        localId: localCar ? G.cars.indexOf(localCar) : -1,
-        remoteId: remoteList().length ? G.cars.indexOf(remoteList()[0].car) : -1,
+        localId: localCar ? deps.cars.indexOf(localCar) : -1,
+        remoteId: remoteList().length ? deps.cars.indexOf(remoteList()[0].car) : -1,
         remotes: remoteList().map((r) => ({
-          id: G.cars.indexOf(r.car), wire: G.wireId(r.car),
+          id: deps.cars.indexOf(r.car), wire: deps.wireId(r.car),
           driverId: r.car.driverId, buffered: r.interp.size(), timing: r.interp.timing ? r.interp.timing() : null,
         })),
         slotFallback: lastSlotFallback,
         hostAi: aiRemotes.size,                    // guest: AI cars posed from the host
         spectators: [...sessionKinds.values()].filter((kind) => kind === SpectatePolicy.SPECTATOR).length,
-        stale: [...remotes.values(), ...aiRemotes.values()].filter((r) => r.stale).map((r) => G.wireId(r.car)),
+        stale: [...remotes.values(), ...aiRemotes.values()].filter((r) => r.stale).map((r) => deps.wireId(r.car)),
         net: session ? session.stats() : null,
         buffered: remoteList().length ? remoteList()[0].interp.size() : 0,
         events: eventLog.length,
@@ -1555,7 +1558,7 @@ const NetPlay = (function () {
         digestMismatchWires: digestMismatchWires.slice(),
         peerLaps: peerLaps.length,
         peerResult: !!peerResult,
-        startPending: !!G.netStart,
+        startPending: !!deps.netStart,
       }),
       EV,
     };
