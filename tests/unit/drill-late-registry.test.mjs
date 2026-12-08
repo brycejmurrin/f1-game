@@ -5,14 +5,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = new URL("../../", import.meta.url).pathname;
-const { LAZY_LEARN } = createRequire(import.meta.url)(ROOT + "tools/manifest.cjs");
+const { LAZY_LEARN } = createRequire(import.meta.url)(path.join(ROOT, "tools/manifest.cjs"));
 const REGISTRY = "js/learn-drills/registry.js";
-const read = f => fs.readFileSync(ROOT + f, "utf8");
+const read = f => fs.readFileSync(path.join(ROOT, f), "utf8");
 // A descriptor module: it calls DrillRegistry.define({ id: "<id>", lesson: … }) from its own define().
 const modules = LAZY_LEARN.filter(f => f !== REGISTRY && /^\s*define\(\);/m.test(read(f)));
 const idsOf = f => [...read(f).matchAll(/\bid: "([a-z-]+)", lesson:/g)].map(m => m[1]);
