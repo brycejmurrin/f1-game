@@ -1,0 +1,1 @@
+Improved: TRACK SELECTOR › TILE NAMES now reads AUTO / ALL / NONE. AUTO is today's strip (a short phone strip names only the circuits that share a flag), ALL names every circuit tile in the small strip text, NONE shows flags only. A saved SHOW reads AUTO and HIDE reads NONE (#9538).
