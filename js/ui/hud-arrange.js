@@ -416,7 +416,7 @@ const HudArrange = (() => {
             switchButton.focus?.();
           }
         }, "hud-arrange-switch");
-        switchButton.setAttribute("aria-pressed", "false");
+        Dom.paintPressed(switchButton, false);
         header.appendChild(switchButton);
       }
       header.appendChild(mk("Cancel", "Cancel arrangement edits", () => requestClose(false), "hud-arrange-cancel"));
@@ -461,9 +461,9 @@ const HudArrange = (() => {
       const step = mk("Fine", "Toggle fine or coarse movement", () => {
         coarse = !coarse;
         step.textContent = coarse ? "Coarse" : "Fine";
-        step.setAttribute("aria-pressed", String(coarse));
+        Dom.paintPressed(step, coarse);
       }, "hud-arrange-step");
-      step.setAttribute("aria-pressed", "false");
+      Dom.paintPressed(step, false);
       position.appendChild(step);
       const measure = row(sections.place.panel, "hud-arrange-measure", "Resize selected HUD element");
 
@@ -808,12 +808,12 @@ const HudArrange = (() => {
       if (expanded && toolSection === "presets" && sections.presets.option.disabled) toolSection = "place";
       sectionPicker.value = toolSection;
       for (const [key, { panel }] of Object.entries(sections)) panel.hidden = toolSection !== key;
-      pickReferenceButton.setAttribute("aria-pressed", String(pickingRef && toolSection === "align"));
+      Dom.paintPressed(pickReferenceButton, pickingRef && toolSection === "align");
       edgeToggle.disabled = !cur || locked(selected);
-      edgeToggle.setAttribute("aria-pressed", String(!!cur?.edge));
+      Dom.paintPressed(edgeToggle, !!cur?.edge);
       for (const button of geometryButtons) button.disabled = edgeToggle.disabled;
       lockButton.disabled = !cur;
-      lockButton.setAttribute("aria-pressed", String(locked(selected)));
+      Dom.paintPressed(lockButton, locked(selected));
       samplePicker.value = sample;
       resetHud.textContent = "Reset " + sideLabel(editSide) + " HUD";
       resetHud.setAttribute("aria-label", resetHud.textContent + " for " + context.set);
@@ -1638,7 +1638,7 @@ const HudArrange = (() => {
       if (bar) bar.hidden = !editing;
       if (editing && !was) focusAfterMirror(picker);
       const btn = $("pm-hud-arrange");
-      btn?.setAttribute("aria-pressed", editing ? "true" : "false");
+      if (btn) Dom.paintPressed(btn, editing);
       if (was && !editing && restore !== false) {
         const target = opener?.isConnected && opener !== document.body ? opener : btn;
         focusAfterMirror(target);
