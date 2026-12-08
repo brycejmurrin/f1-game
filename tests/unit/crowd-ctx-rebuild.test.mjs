@@ -17,6 +17,7 @@ import { ROOT } from "../helpers/root.mjs";
 const CROWD = fs.readFileSync(path.join(ROOT, "js/audio/crowd.js"), "utf8");
 const SIGNAL = fs.readFileSync(path.join(ROOT, "js/audio/signal.js"), "utf8");
 const ENGINE = fs.readFileSync(path.join(ROOT, "js/audio/engine.js"), "utf8");
+const LIFECYCLE = fs.readFileSync(path.join(ROOT, "js/audio/engine-ctx.js"), "utf8");   // rebuildCtx's sequence (#9575 m1)
 
 function param(v) {
   const p = {
@@ -173,9 +174,16 @@ test("rebuildCtx / startEngineGraph in engine.js call CrowdAudio detach+attach (
   // are not enough when startEngineGraph runs without startEngine).
   assert.match(ENGINE, /CrowdAudio\.detach/, "rebuildCtx tears the crowd bed off the dying context");
   assert.match(ENGINE, /CrowdAudio\.attach/, "rebuildCtx / startEngineGraph re-attach onto the new context");
-  const rebuildIdx = ENGINE.indexOf("function rebuildCtx()");
-  const detachIdx = ENGINE.indexOf("CrowdAudio.detach", rebuildIdx);
-  const createIdx = ENGINE.indexOf("if (!createCtx())", rebuildIdx);
+  // rebuildCtx (js/audio/engine-ctx.js) runs the engine's dropGraph hook, then createCtx, then restoreGraph.
+  const rebuildIdx = LIFECYCLE.indexOf("function rebuildCtx()");
+  const dropIdx = LIFECYCLE.indexOf("h.dropGraph()", rebuildIdx);
+  const lcCreateIdx = LIFECYCLE.indexOf("if (!createCtx())", rebuildIdx);
+  const lcRestoreIdx = LIFECYCLE.indexOf("h.restoreGraph(snap)", lcCreateIdx);
+  assert.ok(rebuildIdx > 0 && dropIdx > rebuildIdx && dropIdx < lcCreateIdx && lcRestoreIdx > lcCreateIdx,
+    "rebuildCtx drops the graph before createCtx and restores it after");
+  const dropGraphIdx = ENGINE.indexOf("function dropGraph()");
+  const detachIdx = ENGINE.indexOf("CrowdAudio.detach", dropGraphIdx);
+  const createIdx = ENGINE.indexOf("restoreGraph(snap) {");
   // The re-attach goes through attachCrowd() (binds the AudioHost record, #7407 item 1), which calls CrowdAudio.attach.
   const ATTACH = "attachCrowd();";
   const helper = ENGINE.indexOf("function attachCrowd()");
@@ -183,9 +191,10 @@ test("rebuildCtx / startEngineGraph in engine.js call CrowdAudio detach+attach (
   assert.ok(helper > 0 && helperCall > helper && helperCall < ENGINE.indexOf("\n  }\n", helper),
     "attachCrowd() calls CrowdAudio.attach");
   const attachIdx = ENGINE.indexOf(ATTACH, createIdx);
-  assert.ok(rebuildIdx > 0 && detachIdx > rebuildIdx && detachIdx < createIdx,
-    "detach runs inside rebuildCtx before createCtx");
-  assert.ok(attachIdx > createIdx, "attach runs after createCtx in rebuildCtx");
+  assert.ok(dropGraphIdx > 0 && detachIdx > dropGraphIdx && detachIdx < ENGINE.indexOf("\n  }\n", dropGraphIdx),
+    "detach runs inside dropGraph (before createCtx)");
+  assert.ok(createIdx > 0 && attachIdx > createIdx && attachIdx < ENGINE.indexOf("\n    },\n", createIdx),
+    "attach runs inside restoreGraph (after createCtx)");
   const graphIdx = ENGINE.indexOf("function startEngineGraph()");
   const graphAttach = ENGINE.indexOf(ATTACH, graphIdx);
   const stopIdx = ENGINE.indexOf("function stopEngine()", graphIdx);

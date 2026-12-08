@@ -2556,6 +2556,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/engine-ctx.js",
+      "global": "GameAudioCtx",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/engine.js",
       "global": "GameAudio",
       "roster": "LAZY_AUDIO"

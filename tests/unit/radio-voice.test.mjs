@@ -880,7 +880,7 @@ test("the SPOTTER row lives in the TEAM RADIO section, and the folded summary sh
 });
 
 test("hunt fixes: an 'interrupted' resume() never counts as recovered; TLX stops reloading after the fallback; Escape in the garage yields to a dialog", () => {
-  const eng = readFileSync(join(ROOT, "js/audio/engine.js"), "utf8");
+  const eng = readFileSync(join(ROOT, "js/audio/engine-ctx.js"), "utf8");   // resumeIfNeeded (#9575 m1)
   assert.match(eng, /if \(!ctx \|\| ctx\.state !== "running"\) return;\s*rebuildTries = 0;/);
   const tlx = readFileSync(join(ROOT, "js/render/three/tlx.js"), "utf8");
   assert.match(tlx, /if \(n === 3 && !\(typeof GfxEscalation !== "undefined" && GfxEscalation\.raceEntryActive && GfxEscalation\.raceEntryActive\(\)\)\) \{\s*setTimeout\(function \(\) \{ try \{ sessionStorage\.setItem\("apex26\.ctxLostNotice", "1"\); \} catch \(_\) \{[^}]*\} try \{ location\.reload\(\); \}/,
@@ -1284,7 +1284,7 @@ test("race mix audition stops only the preview generation it started", () => {
 // hide-time suspend). Every other squelch test injects window.RadioSquelchCtx
 // and so never took that path; these load the REAL engine.js beside it.
 const ENGINE_FILES = ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js",
-  "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine.js"];
+  "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine-ctx.js", "js/audio/engine.js"];
 async function loadWithEngine({ mobile = false } = {}) {
   const { createRequire } = await import("node:module");
   const fakeAudio = createRequire(import.meta.url)("./fake-audio-vm.cjs");

@@ -1296,6 +1296,7 @@ const LAZY_AUDIO = [
   "js/audio/mix-duck.js",
   "js/audio/cues.js",
   "js/audio/venue.js",
+  "js/audio/engine-ctx.js",   // GameAudioCtx: the AudioContext lifecycle engine.js builds at eval (#9575 m1)
   "js/audio/engine.js",
   "js/audio/music-db.js",     // MusicDb: MY TRACKS' IndexedDB connection (#9274 m3)
   "js/audio/music-lib.js",
@@ -1326,6 +1327,7 @@ const LAZY_AUDIO_EDGES = [
   ["js/audio/mix-duck.js", "js/audio/engine.js"],
   ["js/audio/cues.js", "js/audio/engine.js"],
   ["js/audio/venue.js", "js/audio/engine.js"],
+  ["js/audio/engine-ctx.js", "js/audio/engine.js"],
   ["js/audio/engine.js", "js/audio/music-lib.js"],
   ["js/audio/music-db.js", "js/audio/music-lib.js"], // eval-time destructure of MusicDb
   ["js/audio/engine.js", "js/audio/crowd.js"],
