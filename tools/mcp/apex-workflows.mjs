@@ -170,7 +170,10 @@ export function extendHarnessSessions(schema, schemaFor, cursorVerbs) {
         ...(account && { account }) },
     };
   }
-  schema.properties.source = { type: "string", enum: ["scoped", ...Object.keys(sessionSources)] };
+  schema.properties.source = {
+    type: "string", enum: ["scoped", ...Object.keys(sessionSources)],
+    description: "cursor-api reads all agents the default key can see.",
+  };
   schema.properties.operation = { ...schema.properties.operation, enum: [...new Set([
     ...scopedOperations, ...Object.values(cliVerbs).flat(),
   ])] };

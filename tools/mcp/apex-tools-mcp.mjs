@@ -2305,17 +2305,23 @@ function handleHelp(args = {}) {
     return toolResult({ ok: true, tools, preferredTools: tools.filter((name) => !Object.hasOwn(preferredWorkflow, name)), routes: ROUTES });
   }
   const t = CATALOG.find((c) => c.name === args.tool);
-  if (!t) return refuse("unknown_tool", `unknown tool ${args.tool}`, `Pick one of: ${CATALOG.map((c) => c.name).join(", ")}.`);
-  if (args.variant !== undefined) {
+  if (t && args.variant !== undefined) {
     const variants = t.variants ?? {};
     if (!Object.hasOwn(variants, args.variant)) {
       return refuse("bad_args", "Unknown help variant.", Object.keys(variants).join(", ") || "This tool has one schema.");
     }
     return toolResult({ ok: true, tool: t.name, variant: args.variant, inputSchema: variants[args.variant] });
   }
-  return toolResult({ ok: true, tool: t.name, description: t.description, inputSchema: t.inputSchema,
-    ...(t.variants && { variants: t.variants }),
-    ...(Object.hasOwn(preferredWorkflow, t.name) && { preferredTool: preferredWorkflow[t.name] }) });
+  const preferredTool = Object.hasOwn(preferredWorkflow, args.tool) ? preferredWorkflow[args.tool] : undefined;
+  if (t && (t.variants || preferredTool)) {
+    const outputSchema = t.name === "apex_harness_sessions" ? toolOutputSchema(t) : undefined;
+    return toolResult({ ok: true, tool: t.name, description: t.description, inputSchema: t.inputSchema,
+      ...(t.variants && { variants: t.variants }),
+      ...(preferredTool && { preferredTool }),
+      ...(outputSchema && outputSchema !== CLI_RESULT_SCHEMA && { outputSchema }) });
+  }
+  if (!t) return refuse("unknown_tool", `unknown tool ${args.tool}`, `Pick one of: ${CATALOG.map((c) => c.name).join(", ")}.`);
+  return toolResult({ ok: true, tool: t.name, description: t.description, inputSchema: t.inputSchema });
 }
 function lowerCircuitIds(args) {
   if (!isObject(args)) return args;
@@ -3209,7 +3215,7 @@ function cutAt(text, max) {
 function compactDescription(name, d) {
   if (Object.hasOwn(preferredWorkflow, name)) {
     const kind = d.startsWith("Browser") ? "Browser (lock first)" : "Tree";
-    return `${kind} — compatibility route. Prefer ${preferredWorkflow[name]}. Full contract: apex_help.`;
+    return `${kind} — compatibility route. Prefer ${preferredWorkflow[name]}. See apex_help.`;
   }
   if (name === "apex_claude_agents") return "Tree — Claude CLI sessions.";
   if (name === CLAUDE_CLOUD_CONTROL.name) return "Tree — Claude CLI control.";
@@ -3219,7 +3225,7 @@ function compactDescription(name, d) {
   if (name === "apex_cursor_agents") return "Tree — Cursor Cloud reads.";
   if (name === "apex_harness_issue") return "Tree — issue references.";
   if (name === HARNESS_INBOX.name) return "Tree — read orchestrator bus comments.";
-  if (name === "apex_harness_sessions") return "Tree — scoped sessions and transcripts. cursor-api reads all agents visible to the default Cursor API key.";
+  if (name === "apex_harness_sessions") return "Tree — sessions and transcripts.";
   if (name === CURSOR_CONTROL.name) return "Tree — Cursor controls.";
   if (name === "apex_pick_tests") return "Tree — choose test groups for a ref, staged changes or files. Skill: check-changes.";
   if (name === "apex_select_specs") return "Tree — rank specs and find the cheapest floor. Skill: check-changes.";
@@ -3281,6 +3287,7 @@ function publishedInputSchema(t) {
       };
       schema.properties[field] = retainShape(t.inputSchema.properties[field]);
     }
+    if (t.name === "apex_harness_sessions") schema.properties.source = compactSchema(t.inputSchema.properties.source);
     return schema;
   }
   // Detailed property prose and bounds are available from apex_help.
@@ -3438,13 +3445,13 @@ function extras() {
 // Claude Cloud control uses a dedicated profile (Bryce, 2026-12-07, #9027; docs/AGENT-SURFACE.md §Per vendor).
 const ROUTE_PROSE = [
   "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
-  "WORKFLOWS — apex_capture chooses a capture mode, apex_verify chooses a check, and apex_evidence reads, compares or packs results. " +
-    "Use apex_harness_sessions for reads, apex_harness_auth for sign-in and apex_harness_control for Cloud control. " +
-    "apex_help returns mode schemas. Existing route names remain callable.",
   "VENDOR — apex_harness_sessions reads. apex_cursor_control writes only for this checkout's GitHub origin: no delete, no account-wide cancel. " +
     "apex_grok_control manages Grok Cloud Agents in the configured environment. " +
     "apex_claude_cloud_control starts or messages F1 Claude sessions (dedicated profile). " +
     "apex_cursor_agents stays read-only, as does apex_claude_agents. Sign-in: apex_harness_auth and apex_claude_auth. GitHub (PR body, labels, comments) is the bus.",
+  "WORKFLOWS — apex_capture chooses a capture mode, apex_verify chooses a check, and apex_evidence reads, compares or packs results. " +
+    "Use apex_harness_sessions for reads, apex_harness_auth for sign-in and apex_harness_control for Cloud control. " +
+    "apex_help returns mode schemas. Existing route names remain callable.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
     "structured track/game data without a browser: apex_agent {vm:true}; one __apex expr: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +

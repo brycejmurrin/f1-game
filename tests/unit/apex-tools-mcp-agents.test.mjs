@@ -679,15 +679,17 @@ test("apex_harness_sessions advertises reads in MCP and validates selection befo
   const responses = rpc([
     { jsonrpc: "2.0", id: 1, method: "tools/list" },
     ...args.map((argument, i) => ({ jsonrpc: "2.0", id: i + 2, method: "tools/call", params: { name, arguments: argument } })),
+    { jsonrpc: "2.0", id: "scoped", method: "tools/call", params: {
+      name: "apex_help", arguments: { tool: name, variant: "scoped" },
+    } },
   ]);
   const [listed, capabilities, missingId, mock, write] = args.concat(null).map((_, i) => responses.find((reply) => reply.id === i + 1));
-  const tool = listed.result.tools.find((entry) => entry.name === name);
+  const published = listed.result.tools.find((entry) => entry.name === name);
+  const scoped = responses.find((reply) => reply.id === "scoped").result.structuredContent;
+  const tool = { ...published, inputSchema: scoped.inputSchema };
   assert.equal(tool.annotations.readOnlyHint, true);
   assert.equal(tool.annotations.openWorldHint, true);
-  assert.deepEqual(tool.inputSchema.properties.operation.enum.slice(0, 4), ["capabilities", "list", "status", "transcript"]);
-  assert.deepEqual(tool.inputSchema.properties.source.enum, ["scoped", "claude-cli", "cursor-api"]);
-  assert.ok(tool.inputSchema.properties.operation.enum.includes("digest"));
-  assert.ok(!tool.inputSchema.properties.operation.enum.includes("send"));
+  assert.deepEqual(tool.inputSchema.properties.operation.enum, ["capabilities", "list", "status", "transcript"]);
   assert.deepEqual(capabilities.result.structuredContent.providers.map((row) => row.provider), providers);
   assert.ok(tool.inputSchema.properties.provider.enum.includes("claude-cloud"));
   assert.equal(listed.result.tools.find((entry) => entry.name === "apex_harness_issue")
@@ -699,6 +701,9 @@ test("apex_harness_sessions advertises reads in MCP and validates selection befo
   assert.equal(missingId.result.structuredContent.error, "bad_args");
   assert.equal(mock.result.structuredContent.dryRun, true);
   assert.equal(write.result.isError, true);
+  assert.deepEqual(published.inputSchema.properties.source.enum, ["scoped", "claude-cli", "cursor-api"]);
+  assert.ok(published.inputSchema.properties.operation.enum.includes("digest"));
+  assert.ok(!published.inputSchema.properties.operation.enum.includes("send"));
 });
 
 test("harness readiness separates configuration from a scoped provider check", async (t) => {
