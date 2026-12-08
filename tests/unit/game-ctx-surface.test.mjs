@@ -110,7 +110,7 @@ test("module reads through direct, destructured and aliased G.els are emitted ag
 
 test("the usage extractor finds the G reference sites it is supposed to check", () => {
   const shadow = emitShadow();
-  assert.ok(shadow.sites >= 5930, `only ${shadow.sites} G reference sites extracted — the scope walk broke`);   // measured 5930 on the #6044 deployment base
+  assert.ok(shadow.sites >= 5860, `only ${shadow.sites} G reference sites extracted — the scope walk broke`);   // measured 5866 (#9284 m3: 5979 → 5866, CarDraw's gfx/camMode/camEye/headlessMode reads moved behind its render view V)
   assert.ok(shadow.files > 115, `only ${shadow.files} files in the shadow — the entry scan broke`);   // actual 121 (98 factories + 23 entry-only)
   const writes = (shadow.text.match(/= __never;/g) || []).length;
   const destructures = (shadow.text.match(/^ {2}\{ const \{/gm) || []).length;
