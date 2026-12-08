@@ -21,6 +21,7 @@ const DesignerWorkspace = (function () {
     const closeMenu = (e) => {
       if ((e.key === "Escape" || e.type === "cancel") && menu.open && !root.hidden && !e.target?.closest?.("#screen-arranger")) {
         e.preventDefault(); e.stopPropagation();
+        // Load-bearing: the claim registry only stopPropagation()s, and the designer's own window-capture onBack comes after it.
         if (e.stopImmediatePropagation) e.stopImmediatePropagation();
         menu.open = false; trigger.focus();
         return true;
@@ -29,7 +30,8 @@ const DesignerWorkspace = (function () {
     };
     menu.addEventListener("keydown", closeMenu);
     menu.addEventListener("cancel", closeMenu);
-    if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("keydown", closeMenu, true);
+    // A keyboard Escape is a TopModal claim (#7924 m8), asked ahead of the designer's door.
+    if (typeof window !== "undefined") window.TopModal?.claimEscape(closeMenu);
     files.addEventListener("click", () => { menu.open = false; trigger.focus(); });
     const status = el("div", "td-chips"); status.dataset.role = "workspace-status";
     const checks = btn("CHECKS · WAITING", "sel-chip", () => { onTest(); requestAnimationFrame(() => { ui.checksGroup.scrollIntoView({ block: "nearest" }); ui.checksGroup.focus(); }); });
