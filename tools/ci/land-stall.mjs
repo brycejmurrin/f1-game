@@ -212,7 +212,7 @@ export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = n
     const m = newest ? minsSince(newest, now) : Infinity;
     if (m > TRAIN_IDLE_MIN) {
       const shown = cars.map((p) => `#${p.number}`).slice(0, 8).join(" ") + (cars.length > 8 ? ` +${cars.length - 8}` : "");
-      out.push({ kind: "train", line: `TRAIN-IDLE ${newest ? ageWord(m) : `> ${TRAIN_IDLE_MIN}m`}: no train opened since ${newest || "the recent page"} with ${cars.length} boardable car(s) (${shown}); read land.yml train-screen logs for \`= merge-train idle\`` });
+      out.push({ kind: "train", line: `TRAIN-IDLE ${newest ? ageWord(m) : `> ${TRAIN_IDLE_MIN}m`}: no train opened since ${newest || "the recent page"} with ${cars.length} boardable car(s) (${shown}); read land.yml train-screen logs for \`= merge-train idle\``, act: trainIdleAct(landJobs) });
     }
   }
   // #9184 row 8: a green car waiting with no train open. One line for every such car, each with its minutes.
@@ -234,6 +234,17 @@ export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = n
   }
   return out;
 }
+
+/** TRAIN-IDLE's act (routines.md §LIGHT 2): a live `merge train screen` job means wait, since each dispatch queues
+ *  another ~12 min serial screen in `land-train-screen`; none means ONE land.yml `stale=true` dispatch. Pure. */
+export const SCREEN_JOB = "merge train screen";
+export function trainIdleAct(landJobs = []) {
+  const live = landJobs.find(({ job }) => job?.name === SCREEN_JOB && job.status !== "completed");
+  return live ? `screen in flight: run ${live.runId} — wait, never dispatch` : "no screen: dispatch ONE land.yml stale=true";
+}
+
+/** A stall's printed line: its act, when it has one, after ` → `. Pure. */
+export const printLine = (s) => (s.act ? `${s.line} → ${s.act}` : s.line);
 
 /** The footer. Pure. */
 export function footer(list) {
@@ -295,7 +306,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
 One line per land stall (#7837 F3), then \`= land-stall none|<k> stall(s) (…)\`:
   LAND-STALL #<n>   an open, ready \`land\` PR whose newest \`gate\` status is older than ${UNMOVED_MIN} min
-  TRAIN-IDLE        no train open, >= ${MIN_CARS} boardable cars, no train/ PR opened in ${TRAIN_IDLE_MIN} min
+  TRAIN-IDLE        no train open, >= ${MIN_CARS} boardable cars, no train/ PR opened in ${TRAIN_IDLE_MIN} min; ends
+                    \`→ screen in flight: run <id> — wait\` or \`→ no screen: dispatch ONE land.yml stale=true\`
   CLEAN-UNARMED #<n>  gate passed, mergeable clean, unarmed > 30 min or on a moved tip
   STALE-GATE #<n>   the \`gate\` is parked behind "a train in flight" and no train has been open for ${PARK_IDLE_MIN} min
   (a car of an open train gets no LAND-STALL or STALE-GATE line: the train measures it)
@@ -308,6 +320,6 @@ Read-only (GET). Exit 0 none, 1 a stall, 2 bad args, 3 API/token.`);
   const v = measure();
   if (!v.ok) { console.error(`land-stall: ${v.error}`); process.exit(3); }
   if (argv.includes("--json")) console.log(JSON.stringify({ stalls: v.stalls, requests: v.requests }, null, 2));
-  else console.log([...v.stalls.map((s) => s.line), footer(v.stalls)].join("\n"));
+  else console.log([...v.stalls.map(printLine), footer(v.stalls)].join("\n"));
   process.exit(v.stalls.length ? 1 : 0);
 }

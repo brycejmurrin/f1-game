@@ -501,9 +501,9 @@ test("rotation block: parse, validate, newest wins; the handoff skill's own exam
 test("reaper: an enabled trigger bound to an archived session gives exactly one disable act", () => {
   const { blocks } = parseOrchestratorBlocks(block("session_new", "2026-11-27T01:00:00Z"));
   const triggers = [
-    { id: "trig_dead", name: "FULL", enabled: true, cron_expression: "19 * * * *", persistent_session_id: "session_arch" },
-    { id: "trig_a", name: "FULL", enabled: true, cron_expression: "19 * * * *", persistent_session_id: "session_new" },
-    { id: "trig_off", enabled: false, cron_expression: "49 * * * *", persistent_session_id: "session_arch" },
+    { id: "trig_dead", name: "FULL", enabled: true, cron_expression: "34 * * * *", persistent_session_id: "session_arch" },
+    { id: "trig_a", name: "FULL", enabled: true, cron_expression: "34 * * * *", persistent_session_id: "session_new" },
+    { id: "trig_off", enabled: false, cron_expression: "4 * * * *", persistent_session_id: "session_arch" },
     { id: "trig_fresh", enabled: true, cron_expression: "0 8 * * *" },
     { id: "trig_once", enabled: true, run_once_at: "2026-11-27T09:00:00Z", persistent_session_id: "session_worker" },
   ];
@@ -517,7 +517,7 @@ test("reaper: an enabled trigger bound to an archived session gives exactly one 
 
 test("reaper: a recurring trigger on a live predecessor is reaped; with no block only the archived rule applies", () => {
   const { blocks } = parseOrchestratorBlocks([block("session_old", "2026-11-26T01:00:00Z"), block("session_new", "2026-11-27T01:00:00Z")]);
-  const triggers = [{ id: "trig_old", name: "LIGHT", enabled: true, cron_expression: "49 * * * *", persistent_session_id: "session_old" }];
+  const triggers = [{ id: "trig_old", name: "LIGHT", enabled: true, cron_expression: "4 * * * *", persistent_session_id: "session_old" }];
   const sessions = [{ id: "session_old", status_bucket: "completed" }];
   assert.deepEqual(reapActs({ blocks, triggers, sessions }).map((a) => a.trigger), ["trig_old"]);
   assert.deepEqual(reapActs({ blocks: [], triggers, sessions }), []);
@@ -541,8 +541,10 @@ test("reaper: a bare reap reads the board, derives triggers from older blocks an
   assert.deepEqual(calls, [`issues/${ORCH_ISSUE}`, `issues/${ORCH_ISSUE}/comments?per_page=100&page=1`]);
   assert.ok(out.some((l) => /^note: no --triggers file: 1 trigger id/.test(l)), out.join("\n"));
   assert.ok(out.some((l) => l.startsWith(`note: sessions from ${REAP_SESSIONS}`)));
-  assert.deepEqual(out.filter((l) => l.startsWith("disable ")), ["disable trig_o1 (named by the block at 2026-11-26T20:00:00Z) — recurring, bound to session_old, not the newest orchestrator block's session_new"], out.join("\n"));
-  assert.equal(out.at(-1), "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)");
+  // Block-derived ids carry no enabled state: a bare reap prints candidates, never `disable` acts (2026-12-08: 8 repeats).
+  assert.deepEqual(out.filter((l) => l.startsWith("disable ")), [], out.join("\n"));
+  assert.deepEqual(out.filter((l) => l.startsWith("candidate ")), ["candidate trig_o1 (named by the block at 2026-11-26T20:00:00Z) — recurring, bound to session_old, not the newest orchestrator block's session_new"], out.join("\n"));
+  assert.equal(out.at(-1), "= brief reap — 0 trigger(s) to disable, 1 candidate(s) (may already be disabled): save list_triggers {enabled:true} and pass --triggers");
   const err = [];
   assert.equal(main(["reap"], { log: (l) => err.push(l), read: () => undefined, api: () => ({ error: "HTTP 502" }) }), 3);
   assert.equal(err.at(-1), "= brief cannot-judge — #1780 comments: HTTP 502");
@@ -586,7 +588,7 @@ test("rotation block: lineage and watch parse; a real 2026-12-01 block with note
   assert.equal(freshRootNeed({ lineage: { depth: 5, cap: 8 } }), null);
   assert.equal(freshRootNeed({ lineage: null }), null, "no lineage line: unknown, no Needs line");
   assert.equal(lineageLine({ lineage: { depth: 2, cap: 8 } }), "lineage 2/8");
-  const real = "```orchestrator\nsession: session_017YzwxwuLgCPdFKWcWqqGc5\naccount: brycejmurrin\nenv-role: orchestrator (fresh lineage, depth 0; started by Bryce from claude.ai)\ntriggers: trig_01VyfDa2VbPiUNec1ZbpN12p (:19 FULL), trig_01PrVns7ExDMeYiks6X2jy39 (:49 LIGHT)\nat: 2026-12-01T16:41Z\n```";
+  const real = "```orchestrator\nsession: session_017YzwxwuLgCPdFKWcWqqGc5\naccount: brycejmurrin\nenv-role: orchestrator (fresh lineage, depth 0; started by Bryce from claude.ai)\ntriggers: trig_01VyfDa2VbPiUNec1ZbpN12p (:34 FULL), trig_01PrVns7ExDMeYiks6X2jy39 (:04 LIGHT)\nat: 2026-12-01T16:41Z\n```";
   const r = parseOrchestratorBlocks(real, loadRoles());
   assert.deepEqual(r.problems, []);
   assert.deepEqual(r.blocks[0].triggers, ["trig_01VyfDa2VbPiUNec1ZbpN12p", "trig_01PrVns7ExDMeYiks6X2jy39"]);
