@@ -23,10 +23,11 @@ import { fileURLToPath } from "node:url";
 import { githubToken, NO_TOKEN_HINT } from "../ci/github-token.mjs";
 import { proxyFetch } from "../lib/proxy-fetch.mjs";
 import { isMain } from "../lib/is-main.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-export const SHIP_BRANCH = "claude/f1-game-project-26h3ng";
+export const SHIP_BRANCH = DEPLOY_BRANCH;
 export const REPO = "brycejmurrin/f1-game";
 export const WORKFLOW_FILE = "garage-before.yml";
 export const WORKFLOW_NAME = "Garage before";

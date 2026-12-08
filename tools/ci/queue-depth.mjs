@@ -79,6 +79,7 @@ import { api } from "./github-api.mjs";   // githubToken + curl -K - (token on s
 import { branchPrPath } from "./lib/gh-rows.mjs";
 import { createSnapshot } from "../lib/pr-snapshot.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 /** Concurrent standard (Linux) job slots on the account. */
@@ -291,7 +292,7 @@ export function optionalWorkAdmission(snapshot) {
 }
 
 // ── #2182: does this push start CI at all? ──────────────────────────────────
-const DEPLOY = "claude/f1-game-project-26h3ng";
+const DEPLOY = DEPLOY_BRANCH;
 const OWNER = "brycejmurrin";
 /** git push options that take a separate value. */
 const PUSH_OPT_VALUE = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
