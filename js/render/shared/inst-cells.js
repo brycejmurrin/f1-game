@@ -97,6 +97,19 @@ const InstCells = (function () {
     s[3] = cd || 0; s[4] = fog ? fog[0] : 0; s[5] = fog ? fog[1] : 0;
   }
 
+  // The six frustum planes equal the snapshot the resident pack was built from
+  // (GLX + TLX cullInstances fast path, #9283 m2; WGX keeps its copy, D-049).
+  function samePlanes(batch, planes) {
+    const s = batch._cullPlanes;
+    for (let pi = 0, po = 0; pi < 6; pi++) {
+      const p = planes[pi];
+      for (let k = 0; k < 4; k++, po++) if (s[po] !== p[k]) return false;
+    }
+    return true;
+  }
+  // Env-probe draw-distance cap, metres (GLX + TLX; docs/PERF-FINDINGS.md, tools/gfx/chunk-reach.cjs).
+  const ENV_CULL_M = 150;
+
   /** Scratch Int32Array on the batch, grown to at least cn. */
   function scratchKeys(batch, cn) {
     let ks = batch._cellKeyScratch;
@@ -135,6 +148,6 @@ const InstCells = (function () {
     return freeze && previous === pass - 1 && !!batch._cullPlanes;
   }
 
-  return { enabled, collectVisible, sameRadial, recordRadial, scratchKeys, sameKey, recordKey, invalidate, holdMirror };
+  return { enabled, collectVisible, sameRadial, recordRadial, samePlanes, ENV_CULL_M, scratchKeys, sameKey, recordKey, invalidate, holdMirror };
 })();
 Object.freeze(InstCells);

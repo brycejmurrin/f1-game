@@ -8,14 +8,11 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import vm from "node:vm";
-import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
-import { ROOT } from "../helpers/root.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
-const run = (ctx, rel) => vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), ctx, { filename: absSrc(rel) });
+const run = (ctx, rel) => loadJs(ctx, rel);
 const j = (v) => JSON.parse(JSON.stringify(v));
 
 function boot() {

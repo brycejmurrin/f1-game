@@ -110,6 +110,7 @@ const BUNDLES = {
     "js/career/regulations.js": () => typeof Regulations !== "undefined",
     "js/career/ai-dev.js": () => typeof CareerAiDev !== "undefined",
     "js/career/experience.js": () => typeof CareerExperience !== "undefined",
+    "js/career/career-objectives.js": () => typeof CareerObjectives !== "undefined",
   }, () => {   // mirrors career.js engage()
     if (typeof Career === "undefined" || !Career.inCareer || !Career.inCareer() || !Career.applyRegs) return;
     if (Career.applyRegs() && Career.save) Career.save({ migration: true });
@@ -562,6 +563,7 @@ const AUDIO_GLOBAL = {
   "js/audio/crowd.js": () => globalThis.CrowdAudio,
   "js/audio/car-sfx.js": () => globalThis.CarSfx,
   "js/audio/voice-pack.js": () => globalThis.VoicePack,
+  "js/audio/radio-squelch.js": () => globalThis.RadioSquelch,
   "js/audio/radio-voice.js": () => globalThis.RadioVoice,
   "js/audio/announcer-recorded.js": () => globalThis.RecordedAnnouncer,
   "js/audio/announcer-script.js": () => globalThis.AnnouncerScript,

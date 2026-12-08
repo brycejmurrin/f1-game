@@ -1343,8 +1343,8 @@ Still open:
 
 ## Curvature channels — the "arc must not reach the driver" table
 
-Every consumer of `Tracks.curvature()` (direct calls plus the two
-destructured aliases in `js/track/core/mesh.js` and `js/track/tracks.js` /
+Every consumer of `Tracks.curvature()` (direct calls plus the
+destructured aliases in `js/track/tracks.js` /
 `js/track/scenery/build-props.js`)
 classified into its legitimate channel. Audited 2026-08-27 by the
 physics-contract-auditor: ZERO violations — every player-path read is
@@ -1384,7 +1384,7 @@ with the AI field alive, parked half a lap away so that window cannot touch the 
 | `js/perf/soak-run.js` | `probe` + the `control` look-ahead loop (AUTO SOAK) | **assist-gated** | a soak-only INPUT SYNTHESISER, the same law as `tests/specs/autopilot.spec.js`: it writes `G._testInput` (the seam `inputOf()` reads for the local car) and nothing else on the car. It exists only between `SoakRun.start()` and `finish()`; `start()` is called only by perf harnesses a person starts (PhoneRecorder's AUTO SOAK button, `js/perf/bench-run.js` BENCHMARK legs, `js/perf/gpu-test-run.js`), and it is not a setting, persists nothing, and clears `_testInput` on completion, quit, or a hidden page. `drive()` / `policy()` (#6397) lend the same law, bent onto the pit lane by PitLane's own `laneX` / `laneDrive` / `entryV` / `approachV`, to an AGENT: the phone bridge's `drive` command and `__apex.rollout({policy:"autopilot"\|"box"})`; same seam, started only by that command, released on stop, pause, quit, a hidden page or a trusted touch/key. A normal race never reaches it, with assists on or off |
 | `js/ui/track-maps.js` | measureApex/detectDRS/detectCorners | **broadcast-only** | 2D picker/popup/minimap outlines (menus + HUD drawing only) |
 | `js/editor/validate.js` | `straightRun` (TrackPit's `PIT_K` walk from the start line) + the built `curv` LUT in `judge` | **broadcast-only** | the track designer's validator: judges a design's BUILT centreline for the editor's issue list (radius, kink, fold, start straights, lap estimate) and the picker's baked turns, read once per edit in a menu — the race that follows builds its own LUT and no car reads these numbers |
-| `js/track/core/mesh.js` | findCorners, bankingProfile, `bankAngle`, banked-corner pick; `buildRoad` racing-line wear band (reads `track.line`, the line LUT TrackLine.bake derived from curv) | **surface** | build-time road-geometry decisions baked into the mesh — road shape itself; `bankAngle` is the accessor the AI look and the agent corner report call; the wear band is vertex COLOUR along the baked line, a picture on the asphalt no car reads |
+| `js/track/core/surface.js` | findCorners, bankingProfile, `bankAngle`, banked-corner pick (moved from core/mesh.js, #9330; mesh.js's `buildRoad` racing-line wear band reads `track.line`, the line LUT TrackLine.bake derived from curv, and no curvature itself) | **surface** | build-time road-geometry decisions baked into the mesh — road shape itself; `bankAngle` is the accessor the AI look and the agent corner report call; the wear band is vertex COLOUR along the baked line, a picture on the asphalt no car reads |
 | `js/track/tracks.js` | build LUT bake; re-exports `bankAngle` | **surface** | the producer itself (centreline curv[] bake); `bankAngle` is TrackMesh's accessor, re-exported here |
 | `js/track/scenery/build-props.js` | signboard side pick, pit-pass curvature | **surface** | static scenery placement (`TrackBuildProps.build`) |
 | `js/track/scenery/lamps.js` | braking-zone lamp placement (the custom-lamp cap's priority, `selectCustomLamps`) | **surface** | static scenery placement (`SceneryLamps`, called by `TrackBuildProps.build`) |

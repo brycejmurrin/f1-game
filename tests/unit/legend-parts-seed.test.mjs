@@ -23,6 +23,7 @@ import vm from "node:vm";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const P = loadParts();
 
@@ -244,8 +245,7 @@ test("MY TEAM preview busts the mesh only for a changed draft, and debounces the
 // #1289 seedLegendParts reads the RAW key (a miss is a miss); strict from here.
 test("a fresh install's Legends seat 0 builds the period car, not the shipped sheet", () => {
   const disk = new Map();
-  const localStorage = { getItem: (k) => (disk.has(k) ? disk.get(k) : null), setItem: (k, v) => disk.set(k, String(v)),
-    removeItem: (k) => disk.delete(k), clear: () => disk.clear(), key: (i) => [...disk.keys()][i] ?? null, get length() { return disk.size; } };
+  const localStorage = makeStorage(disk);
   const ctx = vm.createContext({ console, Object, Math, Array, String, Number, JSON, Date, Map, Set, Error, localStorage,
     document: { querySelector: () => null } });
   ctx.window = ctx; ctx.globalThis = ctx;

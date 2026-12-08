@@ -8,6 +8,7 @@ import { CODEX_CURSOR_LIMIT, readCodexSession } from "./apex-harness-codex.mjs";
 import { readGrokSession } from "./apex-harness-grok.mjs";
 import { grokLocalCapability, readGrokLocalSession } from "./apex-harness-grok-local.mjs";
 import { claudeLocalCapability, readClaudeLocalSession } from "./apex-harness-claude-local.mjs";
+import { CLAUDE_EXPORT_SOURCE, claudeExportSessionId, readClaudeExport } from "./apex-harness-claude-export.mjs";
 import { ACCOUNT_SCHEMA, harnessAccounts, harnessCliEnv, listHarnessAccounts, selectHarnessAccount } from "./apex-harness-accounts.mjs";
 import { limitTranscriptText, safeText, scanText, TRANSCRIPT_SCAN_LIMIT, TRANSCRIPT_TEXT_LIMIT } from "./apex-harness-text.mjs";
 import { REPO } from "../ci/github-api.mjs";
@@ -81,7 +82,8 @@ function capabilities(env) {
     { provider: "codex-local", source: "codex-app-server", scope: "exact local checkout", requires: ["Codex CLI with App Server"] },
     { ...claudeLocal, readiness: { check: "configuration", state: claudeLocal.configured ? "unchecked" : "runtime_unavailable" } },
     { provider: "claude-cloud", source: CLAUDE_CLOUD_SOURCE, scope: "registered_references", live: false,
-      operations: ["list"], requires: ["A named Claude Code profile"], listPagination: true,
+      operations: ["list", "transcript"], requires: ["A named Claude Code profile"], listPagination: true,
+      transcriptPagination: true, transcriptScope: "private operator-registered rendered export",
       readiness: { check: "configuration", state: "scope_required" } },
   ].map((row) => ({ readiness: { check: "configuration", state: "unchecked" }, ...row }));
 }
@@ -568,7 +570,8 @@ const readers = { "cursor-cloud": readCursor, "grok-cloud": (options) => {
   return readGrokSession({ ...options, ...(profile && { cliEnv: harnessCliEnv(options.env, "grok-cloud", profile) }) });
 },
   "grok-local": (options) => readGrokLocalSession({ ...options, readOrigin }), "codex-local": readCodexSession,
-  "claude-local": readClaudeLocalSession, "claude-cloud": readClaudeCloudReferences };
+  "claude-local": readClaudeLocalSession, "claude-cloud": (options) => options.operation === "transcript"
+    ? readClaudeExport({ ...options, readOrigin }) : readClaudeCloudReferences(options) };
 
 export function validateHarnessRead({ operation, provider, account, sessionId, runId, transcriptScope, cursor, probe, view, limit }) {
   if (!operations.includes(operation) || (provider !== undefined && !Object.hasOwn(readers, provider))
@@ -592,6 +595,9 @@ export function validateHarnessRead({ operation, provider, account, sessionId, r
   }
   if (needsSession && ["cursor-cloud", "grok-cloud"].includes(provider) && !cursorAgentId.test(sessionId)) {
     return fail("bad_args", "Use the bc-<uuid> session ID from the selected provider's list.");
+  }
+  if (provider === "claude-cloud" && operation === "transcript" && !claudeExportSessionId.test(sessionId)) {
+    return fail("bad_args", "Use an exact session_ or cse_ Claude Cloud session ID.");
   }
   if (cursor !== undefined && (typeof cursor !== "string" || !cursor || cursor.length > (provider === "codex-local" ? CODEX_CURSOR_LIMIT : 1152) ||
       !["list", "transcript"].includes(operation))) {
@@ -645,13 +651,14 @@ export async function readHarnessSessions(args, context = {}) {
     }
     return { ok: true, operations, providers: choices, ...(!config.ok && { accountConfigError: config.error }) };
   }
-  const source = selected?.key && provider === "grok-cloud" ? GROK_API_SOURCE : choices[0].source;
+  const source = provider === "claude-cloud" && operation === "transcript" ? CLAUDE_EXPORT_SOURCE
+    : selected?.key && provider === "grok-cloud" ? GROK_API_SOURCE : choices[0].source;
   if (provider === "claude-cloud") {
-    if (operation !== "list") {
-      return { ...fail("provider_unsupported", "Claude Code Cloud supports registered references only. Use the interactive claude --teleport picker to open a cloud session.", source),
-        next: "Use a named claude-cloud list for registered references." };
+    if (operation === "status") {
+      return { ...fail("provider_unsupported", "Claude Code Cloud reads registered references and private operator exports.", source),
+        next: "Use a named claude-cloud list or read an operator export with transcript." };
     }
-    if (!selected?.profileDir) return fail("scope_required", "Select a named Claude Code account to read its registered cloud references.", source);
+    if (!selected?.profileDir) return fail("scope_required", "Select a named Claude Code account to read its cloud references or exports.", source);
   }
   const cursorFor = (value) => {
     const stamp = createHmac("sha256", selected.key ?? selected.profileDir).update(JSON.stringify([

@@ -100,7 +100,9 @@ function bootTuner(weather = "wet", saved = null, extraDefs = []) {
   h.ctx.ltStore = h.store; h.ctx.LT = h.LT; h.ctx.gfx = { hasPerChunkLights: true };
   vm.runInContext("var _perChunkOff = false, _envProbeOff = false;", h.ctx,
     { filename: absSrc("tests/unit/lighting-tuner-reset-weather.test.mjs") });
-  // Exercise the real game setter's rising-edge latch clearing with the real store.
+  // Exercise the real game setter's rising-edge latch clearing with the real store and the real latch owner
+  // (LoopHealth.gfxLatch, #9288 m2).
+  vm.runInContext(read("js/perf/loop-health.js"), h.ctx, { filename: absSrc("js/perf/loop-health.js") });
   vm.runInContext(read("js/race/light-tune-edit.js"), h.ctx, { filename: absSrc("js/race/light-tune-edit.js") });
   vm.runInContext(symbolSource("function setLightTune(id, v)"), h.ctx);
   Object.assign(h.G, { $, els: {}, ltKey: h.store.key, setLightTune: h.ctx.setLightTune,

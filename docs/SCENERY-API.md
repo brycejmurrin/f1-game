@@ -27,7 +27,9 @@ see [DEBUG-HOOKS.md](DEBUG-HOOKS.md).
 > `THEME_DEF`, `STAND_SET_DEF`, the colour packs) stay in
 > `js/track/scenery/data.js`; the generators (`neonTower`, `streetLamp`, …) are
 > in `js/track/scenery/city.js`, `conifer` and the rest of the flora in
-> `js/track/scenery/nature.js`, and the theme tables in `js/track/scenery/themes.js`.
+> `js/track/scenery/nature.js`, every stand and crowd (`grandstand`/`grandstandEx`, `crowdBank`,
+> `spectatorHill`, the `bleacher` family, one `crowdPick` colour pick) in `js/track/scenery/stands.js`,
+> and the theme tables in `js/track/scenery/themes.js`.
 > This doc covers only the per-circuit `scenery(api)` toolkit.
 
 ## Road half-width overlays (`hwZones`)
@@ -440,7 +442,7 @@ setting it there is a declaration of the local species, not a visible change.
 | `tower(k, side, dist, baseW, h, opts)` | tapered tower; `opts:{col,seg,cap,capCol,mast}` |
 | `grandstand(s, side, gap, len, shell, crowd)` | raked stand: shell + crowd + cantilever roof (legacy 6-arg form; delegates to `grandstandEx` with no opts) |
 | `grandstandEx(s, side, gap, len, shell, crowd, opts)` | the full stand model — see **Grandstand variants** below |
-| `spectatorHill(s0, s1, side, gap, opts)` | informal grass-bank terracing: stepped earth risers + standing crowd, no shell/roof. `opts:{rows,rise,depth,grass,riser,density,step,crowd}`; `col` stands in for `grass` when that is absent; `h` is NOT honoured (see nature.js) |
+| `spectatorHill(s0, s1, side, gap, opts)` | informal grass-bank terracing: stepped earth risers + standing crowd, no shell/roof. `opts:{rows,rise,depth,grass,riser,density,step,crowd}`; `col` stands in for `grass` when that is absent; `h` is NOT honoured (see stands.js `createCrowd`) |
 | `bleacher(s0, s1, side, gap, opts)` | open raked seating on a bolted frame — see **Open seating** below |
 | `scaffoldStand(s0, s1, side, gap, opts)` | rented tube-and-plank temporary seating — see **Open seating** below |
 | `terrace(s0, s1, side, gap, opts)` | mass-concrete stepped terracing — see **Open seating** below |

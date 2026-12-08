@@ -17,7 +17,7 @@
  * read the PHASE ORDER, not the milliseconds (AGENTS.md §Seeing the game).
  */
 import { chromium } from "playwright";
-import { chromiumPath } from "../lib/chromium-path.mjs";
+import { chromiumPath, launchBrowser } from "../lib/chromium-path.mjs";
 import { installProbeInit, gotoGame, chromiumArgsForBackend } from "./probe-page.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { isMain } from "../lib/is-main.mjs";
@@ -42,7 +42,7 @@ async function main() {
   const SETTLE = +opt("settle", 0), BACKEND = opt("backend", "webgl2"), URL = opt("url", "http://localhost:3456/");
   const INVALIDATE = argv.includes("--invalidate");
 
-  const browser = await chromium.launch({ executablePath: process.env.APEX_CHROMIUM || chromiumPath(), args: chromiumArgsForBackend(BACKEND) });
+  const browser = await launchBrowser(chromium, { executablePath: process.env.APEX_CHROMIUM || chromiumPath(), args: chromiumArgsForBackend(BACKEND) });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     const errors = [];

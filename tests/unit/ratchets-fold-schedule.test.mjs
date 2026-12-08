@@ -73,3 +73,13 @@ test("the workflow is daily + dispatch, starts its own CI, pushes a bot branch t
   assert.match(w, /MIN_FRAGMENTS: \$\{\{ inputs\.min_fragments/, "the dispatch input enters shell via env only");
   assert.doesNotMatch(w, /run:[^\n]*\$\{\{ inputs\./);
 });
+
+test("the gh-only skip check runs FIRST and gates the checkout and npm ci (#9370)", () => {
+  const steps = createRequire(import.meta.url)("yaml").parse(fs.readFileSync(path.join(ROOT, ".github/workflows/ratchets-fold.yml"), "utf8")).jobs.fold.steps;
+  assert.equal(steps[0].id, "open", "the open-fold-PR check is step one: it needs only gh");
+  for (const uses of ["actions/checkout@", "./.github/actions/setup-apex"]) {
+    const st = steps.find((x) => String(x.uses || "").startsWith(uses));
+    assert.equal(st.if, "steps.open.outputs.n == '0'", `${uses} runs only when no fold PR is open`);
+  }
+  assert.equal(steps.find((x) => x.id === "fold").if, "steps.open.outputs.n == '0'");
+});

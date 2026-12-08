@@ -354,7 +354,7 @@ test("layered spectator banks cannot coincide", () => {
   // apart on it while its 6.5/3.0 pair landed 18 mm apart. Both axes must move
   // — the gap alone leaves two identical ladders' END CAPS on one plane, which
   // is where 400 of okayama's coplanar pairs lived (2026-09-22).
-  const src = read("js/track/scenery/nature.js");
+  const src = read("js/track/scenery/stands.js");   // spectatorHill moved from nature.js (#9286 m1)
   assert.match(src, /const slot = hillSeq\+\+ % 5, SEP = TrackGeom\.MIN_SEP;/,
     "spectatorHill must take a deterministic per-call slot");
   assert.match(src, /gap \+= 0\.017 \+ slot \* SEP;/,

@@ -7,18 +7,9 @@ import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
-
-function makeStorage(seed) {
-  const disk = new Map(Object.entries(seed || {}));
-  return {
-    getItem(k) { return disk.has(k) ? disk.get(k) : null; },
-    setItem(k, v) { disk.set(k, String(v)); },
-    removeItem(k) { disk.delete(k); },
-    _disk: disk,
-  };
-}
 
 function bootOpts(lsSeed, ssSeed) {
   const ls = makeStorage(lsSeed);

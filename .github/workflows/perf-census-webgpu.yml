@@ -35,7 +35,9 @@ jobs:
   census:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft || startsWith(github.head_ref, 'train/') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # 4.3-7.4 min a run (the last 15 non-skipped runs, 2026-12-08); 10 caps a hang instead of burning 25 (#9371).
+    # continue-on-error keeps a timeout green, so the last step names it as a warning.
+    timeout-minutes: 10
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -88,3 +90,9 @@ jobs:
         with:
           name: perf-census-webgpu
           path: artifacts/census/
+      # #9371: the job is continue-on-error, so a failed step or the 10 min timeout would otherwise read as green.
+      - name: Advisory census failed or timed out
+        if: ${{ failure() || cancelled() }}
+        run: |
+          echo "::warning title=WebGPU perf census did not finish::The advisory census failed, hit its 10 min cap (it takes ~5 min) or was cancelled. It blocks nothing; see this job's log."
+          echo "**WebGPU perf census: failed, timed out or cancelled (advisory)** — see the job log." >> "$GITHUB_STEP_SUMMARY"

@@ -14,7 +14,7 @@ const Tracks = (function () {
 
   const { cross, norm } = TrackGeom;
   const { cr, crc, sample, curvatureRaw, curvature, project, wallAt, postLimits, surfaceFolds } = TrackSpline;
-  const { bankingProfile, onKerb, kerbEdge, kerbGrassDepth, kerbStyleAt, bankAngle, banking,
+  const { bankingProfile, bankAngle, banking } = TrackSurface, { onKerb, kerbEdge, kerbGrassDepth, kerbStyleAt,
           buildRoad, buildTerrainSteps, buildFloor } = TrackMesh;
   const lerp = M4.lerp, __M = Math;
   // The def factory (js/track/core/def.js): palettes, SRTM readers, realPoints

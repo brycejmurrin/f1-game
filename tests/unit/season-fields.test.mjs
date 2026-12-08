@@ -21,6 +21,7 @@ import vm from "node:vm";
 import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const src = (p) => read(p).replace(/^const\b/gm, "var");
 
@@ -31,11 +32,7 @@ function loadHarness() {
   const ctx = vm.createContext({ I18n: i18nStub(),
     Math, JSON, Object, Array, String, Number, Date, Set, Map, Promise, Blob,
     isNaN, isFinite, parseInt, console, setTimeout, clearTimeout, queueMicrotask,
-    localStorage: {
-      getItem: (k) => disk.has(k) ? disk.get(k) : null,
-      setItem: (k, v) => disk.set(k, String(v)),
-      removeItem: (k) => disk.delete(k),
-    },
+    localStorage: makeStorage(disk),
     window: { addEventListener() {}, __APEX_BUILD: "test-build" },
     document: { createElement: () => ({ click() {}, remove() {}, setAttribute() {}, style: {} }),
       body: { appendChild() {}, insertAdjacentHTML() {} }, addEventListener() {} },

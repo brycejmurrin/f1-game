@@ -748,7 +748,7 @@ test("LAZY_RACE_SESSION is tagless; FULL keeps the session stub", () => {
 test("LAZY_TRACK_BUILD is tagless; TRACK_VM keeps the build files", () => {
   const tagged = new Set(scriptSrcs.map(stripV));
   const want = [
-    "js/track/scenery/build-props.js", "js/track/scenery/cell-grid.js", "js/track/scenery/lamps.js", "js/track/scenery/api-wrap.js",
+    "js/track/scenery/build-props.js", "js/track/scenery/cell-grid.js", "js/track/scenery/lamps.js", "js/track/scenery/water.js", "js/track/scenery/api-wrap.js",
     "js/track/scenery/nature.js", "js/track/scenery/landforms.js",
     "js/track/scenery/city.js", "js/track/scenery/facade.js",
     "js/track/scenery/structures.js", "js/track/scenery/stands.js",
@@ -758,11 +758,12 @@ test("LAZY_TRACK_BUILD is tagless; TRACK_VM keeps the build files", () => {
     "js/track/scenery/guards.js",
     "js/track/scenery/region.js",
     "js/track/scenery/detail.js", "js/render/shared/mesh-detail-subdivide.js", "js/render/shared/mesh-detail.js",   // the detail tiers above ULTRA (#5951)
-    "js/camera/flyby-shots-data.js", // shot table: flyby-seq reads it at eval, so it stays immediately before
+    "js/camera/flyby-shots-data.js", // shot table: flyby-seq reads it at eval, so it stays before it
+    "js/camera/flyby-marks.js", // landmarks / corners: flyby-seq destructures FlybyMarks at eval (#9278 m1)
     "js/camera/flyby-seq.js",   // menu flyby: ensureScenery loads this bundle before any frame that calls FlybySeq (#7965)
   ];
   assert.equal((MANIFEST.LAZY_TRACK_BUILD || []).length, want.length);
-  const notTrackVm = new Set(["js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js"]);
+  const notTrackVm = new Set(["js/camera/flyby-shots-data.js", "js/camera/flyby-marks.js", "js/camera/flyby-seq.js"]);
   for (const f of want) {
     assert.ok((MANIFEST.LAZY_TRACK_BUILD || []).includes(f), `${f} must be in LAZY_TRACK_BUILD`);
     if (!notTrackVm.has(f))
@@ -773,6 +774,8 @@ test("LAZY_TRACK_BUILD is tagless; TRACK_VM keeps the build files", () => {
   const build = MANIFEST.LAZY_TRACK_BUILD || [];
   assert.ok(build.indexOf("js/camera/flyby-shots-data.js") < build.indexOf("js/camera/flyby-seq.js"),
     "FlybyShotsData evaluates before FlybySeq reads DEFAULT");
+  assert.ok(build.indexOf("js/camera/flyby-marks.js") < build.indexOf("js/camera/flyby-seq.js"),
+    "FlybyMarks evaluates before FlybySeq destructures it");
   // mesh-detail.js calls MeshDetailSubdivide.create while it evaluates. List order is not the
   // wait: loadBackendScripts starts every predecessor-free file in one pump. The edge is.
   assert.equal(build.indexOf("js/render/shared/mesh-detail.js"),

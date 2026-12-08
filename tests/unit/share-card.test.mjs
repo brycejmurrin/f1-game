@@ -118,10 +118,10 @@ test("Daily Challenge exposes a delivery hook built from its canonical result", 
   const Daily = vm.runInContext("DailyChallenge", ctx);
   const disk = new Map(), G = {
     store: { get: (k, d) => disk.has(k) ? disk.get(k) : d, set: (k, v) => disk.set(k, v) },
-    fmtTime: (t) => t.toFixed(3), ttDistance: 1, seed: 1,
+    fmtTime: (t) => t.toFixed(3), seed: 1,
     records: { key: () => null, restoreDaily() {}, prepareDaily() {} }, startRace() {},
   };
-  const daily = Daily.create(G);
+  const daily = Daily.create(G, { ttDistance: 1 });
   daily.open("2026-10-17");
   daily.record(81.345);
   assert.equal(await daily.shareCard("gold"), "downloaded");

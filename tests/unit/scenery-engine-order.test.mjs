@@ -35,11 +35,14 @@ function load(file, name, globals = {}) {
 const Geom = load("js/track/core/geom.js", "TrackGeom");
 
 function natureHarness(over = {}) {
-  const Nature = load("js/track/scenery/nature.js", "SceneryNature", {
+  const globals = {
     TrackGeom: Geom, TrackSceneryData: { CROWD_DAY: [[0.5, 0.5, 0.5]], STAND_LIVERIES: {} },
     TrackGraph: { NODE_COLOR: [1, 1, 1] },
     SceneryLandforms: { create: () => ({ peak: () => {}, mountain: () => {}, ridge: () => {} }) },
-  });
+  };
+  // grandstandEx and the crowd banks live in stands.js since #9286 m1; nature.create calls SceneryStands.createCrowd.
+  const Nature = load("js/track/scenery/nature.js", "SceneryNature",
+    { ...globals, SceneryStands: load("js/track/scenery/stands.js", "SceneryStands", globals) });
   const N = 200;
   const out = { pos: [], nrm: [], col: [], idx: [], mat: [], _mat: 0 };
   const notes = [], unnoted = [], suppressed = [], barriers = [], solids = [], instances = [];

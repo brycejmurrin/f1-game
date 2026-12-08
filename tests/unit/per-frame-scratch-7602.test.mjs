@@ -4,7 +4,7 @@
  *   camPoseOf(player) runs playerAnchor → trackFrom on the drawn pose, and
  *   render() asks for the SAME pose in the same frame; the second read must
  *   cost no Tracks.sample and return the bit-identical (s, x), even after a
- *   caller mutated the object it was handed (__apex.trackFrom hands out _tf).
+ *   caller mutated the object it was handed (trackFrom hands out _tf).
  * Member 3: entrySettings() builds its JSON only when a field moved. The intro
  *   live() polls it every 8 ms; a poll with nothing changed must not stringify,
  *   and every result must equal the original one-expression stringify.
@@ -21,7 +21,14 @@ const { createGame } = require("../../tools/lib/game-vm.cjs");
 const SRC = gameSource();
 
 let g = null;
-before(async () => { g = await createGame({}); await g.race("monza", "day", "dry"); });
+// game.js hands trackFrom to IncidentSim.create's deps (#9281 m1, no longer on G): capture it there.
+let trackFrom = null;
+const onEval = (rel, ctx) => {
+  if (rel !== "js/physics/incident-sim.js") return;
+  const m = ctx.IncidentSim;
+  ctx.IncidentSim = Object.assign({}, m, { create(G, li, deps) { trackFrom = deps && deps.trackFrom; return m.create(G, li, deps); } });
+};
+before(async () => { g = await createGame({ onEval }); await g.race("monza", "day", "dry"); assert.equal(typeof trackFrom, "function"); });
 after(() => { if (g) g.close(); });
 
 function countSamples(fn) {
@@ -38,16 +45,16 @@ test("member 2: a repeated trackFrom read samples nothing and is bit-identical",
     g.sandbox.Tracks.sample(tr, s0, smp);
     const px = smp.p[0] + smp.r[0] * 2.5, pz = smp.p[2] + smp.r[2] * 2.5, sp = s0 + 0.7;
     let first = null;
-    const n1 = countSamples(() => { const r = G.trackFrom(px, pz, sp); first = { s: r.s, x: r.x }; });
+    const n1 = countSamples(() => { const r = trackFrom(px, pz, sp); first = { s: r.s, x: r.x }; });
     assert.ok(n1 > 0, "the first read samples the track");
-    const r2 = G.trackFrom(px, pz, sp);
+    const r2 = trackFrom(px, pz, sp);
     r2.s = -1; r2.x = 999;   // a caller scribbles on the handed-out object
     let again = null;
-    const n2 = countSamples(() => { const r = G.trackFrom(px, pz, sp); again = { s: r.s, x: r.x }; });
+    const n2 = countSamples(() => { const r = trackFrom(px, pz, sp); again = { s: r.s, x: r.x }; });
     assert.equal(n2, 0, `s0=${s0}: the same (px, pz, s) re-read must not re-sample (base re-ran the search)`);
     assert.ok(Object.is(again.s, first.s) && Object.is(again.x, first.x), "memo read is bit-identical");
     // Any other input reads afresh.
-    const n3 = countSamples(() => G.trackFrom(px + 0.01, pz, sp));
+    const n3 = countSamples(() => trackFrom(px + 0.01, pz, sp));
     assert.ok(n3 > 0, "a moved point re-reads");
   }
 });

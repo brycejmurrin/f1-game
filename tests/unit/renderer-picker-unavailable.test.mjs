@@ -11,6 +11,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { seedClipboard } from "../helpers/seed-clipboard.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 function element(tag, id) {
   const listeners = {};
@@ -55,9 +56,7 @@ function bootPicker({ windowName = "", ls = null, ss = null, survey = null, copy
   };
   const win = { addEventListener() {}, name: windowName };
   const location = { reloads: 0, reload() { this.reloads++; } };
-  const mapStore = (m) => m && {
-    getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k),
-  };
+  const mapStore = (m) => m && makeStorage(m);
   const ctx = vm.createContext({
     document,
     localStorage: mapStore(ls) || { getItem: () => null, setItem() {}, removeItem() {} },

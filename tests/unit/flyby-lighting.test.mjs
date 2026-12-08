@@ -110,7 +110,7 @@ test("the cinematic's render numbers live in one place, as numbers", () => {
   const sb = withM4({ Math, JSON, Object, Array, Number, String, isFinite, console });
   sb.window = sb;
   const asVar = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8").replace(/^const\b/gm, "var");
-  vm.runInNewContext(asVar("../../js/camera/flyby-shots-data.js") + "\n" + asVar("../../js/camera/flyby-seq.js"), sb, { filename: absSrc("js/camera/flyby-seq.js") });
+  vm.runInNewContext(asVar("../../js/camera/flyby-shots-data.js") + "\n" + asVar("../../js/camera/flyby-marks.js") + "\n" + asVar("../../js/camera/flyby-seq.js"), sb, { filename: absSrc("js/camera/flyby-seq.js") });
   const FS = sb.FlybySeq;
   assert.ok(FS, "js/camera/flyby-seq.js assigns the FlybySeq global");
   assert.equal(typeof FS.FAR, "number", "FlybySeq.FAR is the flyby's far plane, and it must be exported");

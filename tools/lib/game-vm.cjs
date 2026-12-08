@@ -805,6 +805,18 @@ function runRapierScript(body, ctx, filename) {
   }
 }
 
+/** loadJs(ctx, relPath, { constToVar, tail }) — run ONE game source in a caller's VM context, the loader unit tests
+ *  used to hand-roll (#9290 m2, #7134 row 1). Reads `relPath` (repo-relative, or absolute as given), optionally
+ *  rewrites top-level `const` to `var` (so the file's globals land on the context, as runFile does), appends `tail`,
+ *  and runs it with an ABSOLUTE filename (vm-filename-lint: V8 coverage and breakpoints map back). No cache, no
+ *  record: plain vm.runInContext, byte-for-byte what the copies did. Returns the script's completion value. */
+function loadJs(ctx, relPath, opts) {
+  const { constToVar = false, tail = "" } = opts || {};
+  const filename = path.isAbsolute(relPath) ? relPath : path.join(ROOT, relPath);
+  const src = fs.readFileSync(filename, "utf8");
+  return vm.runInContext((constToVar ? src.replace(/^const\b/gm, "var") : src) + tail, ctx, { filename });
+}
+
 function runFile(ctx, relPath, record) {
   const src = fs.readFileSync(path.join(ROOT, relPath), "utf8");
   const t0 = performance.now();
@@ -1108,7 +1120,7 @@ async function createGame(opts) {
   }
 }
 
-module.exports = { createGame, scriptLoadErrors, settle, settleAsync: settle, captureStepState, ROOT, SKIP, SEATS };
+module.exports = { createGame, loadJs, scriptLoadErrors, settle, settleAsync: settle, captureStepState, ROOT, SKIP, SEATS };
 
 if (require.main === module) {
   (async () => {

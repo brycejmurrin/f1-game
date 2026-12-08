@@ -161,9 +161,9 @@ test("seven consecutive daily-challenge days unlock DAILY DEVOTION through Daily
   const stored = new Map();
   const G = {
     store: { get: (k, d) => (stored.has(k) ? JSON.parse(stored.get(k)) : d), set: (k, v) => stored.set(k, JSON.stringify(v)) },
-    ttDistance: 4, flow: "gp", timeTrial: false, startRace() {},
+    flow: "gp", timeTrial: false, startRace() {},
   };
-  const d = D.create(G);
+  const d = D.create(G, { ttDistance: 4 });
   for (let i = 1; i <= 7; i++) {
     const day = "2026-09-0" + i;
     d.select(day, "open");

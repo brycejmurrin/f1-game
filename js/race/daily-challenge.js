@@ -146,9 +146,10 @@ const DailyChallenge = (function () {
     return e;
   }
 
-  function create(G) {
+  // deps.ttDistance: the time-trial distance a staged session runs when its plan names no laps (#9281 m1, off G).
+  function create(G, deps = {}) {
     Log.info("game", "DailyChallenge.create");
-    const { store } = G;
+    const { store } = G, { ttDistance } = deps;
     let active = null;   // the plan of the session being driven, else null
     let savedSeed, savedStream;   // G.seed and the sim stream's position from before the Daily took them over (restored by stop)
 
@@ -173,7 +174,7 @@ const DailyChallenge = (function () {
       G.flow = "gp"; G.timeTrial = true;
       G.trackIdx = idx;
       G.raceWeather = p.weather; G.raceTimeOfDay = p.tod;
-      G.raceLaps = p.laps || G.ttDistance;
+      G.raceLaps = p.laps || ttDistance;
       // The day's seed replaces the session's for this run only: quali-model,
       // reliability and the launch hash draw from G.simSeed(), so leaving it
       // set made every later one-off GP grid depend on having played the Daily.

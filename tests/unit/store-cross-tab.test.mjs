@@ -833,7 +833,7 @@ function loadCareerMirrored(options = {}) {
   h.ctx.Tracks = { LIST: [{ id: "a" }], SEASON: [{ id: "a" }] };
   h.ctx.Parts = { getFactorySetup: () => ({}), setLegality() {} };
   for (const file of ["js/core/hash32.js", "js/core/mat4.js", "js/data/driver-ratings.js",
-    "js/career/career-market.js", "js/career/career.js", "js/career/season-cal.js", "js/career/career-backup-merge.js", "js/career/career-backup.js"]) {
+    "js/career/career-market.js", "js/career/career.js", "js/career/career-objectives.js", "js/career/season-cal.js", "js/career/career-backup-merge.js", "js/career/career-backup.js"]) {
     vm.runInContext(readFileSync(join(ROOT, file), "utf8"), h.ctx, { filename: absSrc(file) });
   }
   for (const name of ["Career", "SeasonCal", "CareerBackup"]) h[name] = vm.runInContext(name, h.ctx);

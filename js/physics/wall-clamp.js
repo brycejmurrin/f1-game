@@ -16,6 +16,39 @@ const WallClamp = (function () {
   const clamp = M4.clamp;
   const _lim = { r: 0, l: 0, laneMin: 0, side: 0 };
 
+  // Wall scrubs (moved from AiDrive, #9279 m2: this file is their only reader).
+  // First-frame strike: the fraction of speed a head-on hit takes.
+  function wallHitLoss(street) { return street ? 0.30 : 0.28; }
+  // Steer-into-wall scrub (m/s²). Streets 40→26→20; permanents 16.
+  function wallSteerScrub(street) { return street ? 20 : 16; }
+  // AI has no heading slide; this is the clamp-frame speed scrub (m/s²), the same on streets and permanents.
+  const WALL_AI_SCRUB = 12;
+  function wallAiScrub() { return WALL_AI_SCRUB; }
+
+  // A non-player car's wall bump / scrape SFX (positional). Cooldown lives in GameAudio —
+  // never touch c.collideT (AI patience / contact give reads it).
+  function fieldWallSfx(c, firstStrike, incidence, worldFromTrack, smp) {
+    const fxInc = firstStrike ? incidence : Math.max(incidence, 0.2);
+    const kind = firstStrike && incidence >= 0.45 ? "bump" : "scrape";
+    let wx = c.px, wz = c.pz;
+    if ((wx == null || wz == null) && worldFromTrack) {
+      const w = worldFromTrack(c.s, c.x, smp);
+      if (w) { wx = w.x; wz = w.z; }
+    }
+    // team.id is a STRING ("haas") — index it in Teams.LIST, never
+    // multiply it (NaN | 0 keyed the whole field 10000, #2170).
+    let key = c._wireId;
+    if (key == null) {
+      const id = c.team && c.team.id;
+      const list = typeof Teams !== "undefined" ? Teams.LIST : [];
+      let ti = -1;
+      for (let i = 0; i < list.length; i++) if (list[i].id === id) { ti = i; break; }
+      key = (ti < 0 ? list.length : ti) * 4 + (c.seat | 0);
+    }
+    key = (key | 0) + 10000;
+    GameAudio.fieldContact(kind, fxInc, wx, wz, key);
+  }
+
   // Hard lateral clamp + incidence scrub + pit/gantry limits + human writeback.
   // Mutates `c` (x, speed, head, vLat, wallT, wasOnWall, wallHits, collideT,
   // px/pz when pinned) and scratch buffers ctx.postLim / ctx.smp.
@@ -122,7 +155,7 @@ const WallClamp = (function () {
         // first-frame impact: lose only the normal component — a graze is nearly
         // free, a head-on hit bites hard.
         const strike = travelIn && !c.wasOnWall;
-        if (strike) c.speed *= 1 - incidence * AiDrive.wallHitLoss(!!track.street);
+        if (strike) c.speed *= 1 - incidence * wallHitLoss(!!track.street);
         if (strike && c.isPlayer && incidence > 0.12) c.wallHits = (c.wallHits | 0) + 1;
         if (noseIn) {
           // straighten the nose toward the wall tangent so the car slides along it
@@ -160,40 +193,19 @@ const WallClamp = (function () {
           }
         } else if (!c.isPlayer && soundOn && typeof GameAudio !== "undefined" && GameAudio.fieldContact) {
           // Radio r9: AI / rival wall bump + scrape (positional). Player path
-          // above stays byte-identical. Cooldown lives in GameAudio — do not
-          // touch c.collideT (AI patience / contact give reads it).
+          // above stays byte-identical.
           // Grind gate uses incidence (not a second WALL_SCRAPE_SPEED speed
           // literal — vstd pins unique approved sites).
           const firstStrike = !c.wasOnWall && noseIn && incidence > 0.12;
           const grindScrape = c.wasOnWall && noseIn && incidence > 0.08;
-          if (firstStrike || grindScrape) {
-            const fxInc = firstStrike ? incidence : Math.max(incidence, 0.2);
-            const kind = firstStrike && incidence >= 0.45 ? "bump" : "scrape";
-            let wx = c.px, wz = c.pz;
-            if ((wx == null || wz == null) && worldFromTrack) {
-              const w = worldFromTrack(c.s, c.x, smp);
-              if (w) { wx = w.x; wz = w.z; }
-            }
-            // team.id is a STRING ("haas") — index it in Teams.LIST, never
-            // multiply it (NaN | 0 keyed the whole field 10000, #2170).
-            let key = c._wireId;
-            if (key == null) {
-              const id = c.team && c.team.id;
-              const list = typeof Teams !== "undefined" ? Teams.LIST : [];
-              let ti = -1;
-              for (let i = 0; i < list.length; i++) if (list[i].id === id) { ti = i; break; }
-              key = (ti < 0 ? list.length : ti) * 4 + (c.seat | 0);
-            }
-            key = (key | 0) + 10000;
-            GameAudio.fieldContact(kind, fxInc, wx, wz, key);
-          }
+          if (firstStrike || grindScrape) fieldWallSfx(c, firstStrike, incidence, worldFromTrack, smp);
         }
         // Steering held INTO the barrier while pinned = the wall denies that turn,
         // which scrubs speed — you can't ride the wall for free. `steer` is the
         // driver input (sign = turn direction); `into` is ±1 for the wall side.
         const pushIn = Math.max(0, into * steer);
         if (pushIn > 0.02) {
-          const scrub = pushIn * AiDrive.wallSteerScrub(!!track.street) * paceK * dt;
+          const scrub = pushIn * wallSteerScrub(!!track.street) * paceK * dt;
           if (c.speed > 0) c.speed = Math.max(0, c.speed - scrub);
           else if (c.speed < 0) c.speed = Math.min(0, c.speed + scrub);
           c.wallT = 0.35;     // brief auto-throttle suppress
@@ -202,12 +214,11 @@ const WallClamp = (function () {
         // the player just drives off the barrier — no sticky pin, no auto-rescue.
       } else {
         // AI has no world-space heading to slide; clamp + gentle scrub.
-        c.speed = Math.max(0, c.speed - AiDrive.wallAiScrub() * paceK * dt);
+        c.speed = Math.max(0, c.speed - wallAiScrub() * paceK * dt);
         // Offline AI wall SFX (#2212). The VS FRIEND path above needs c.human
         // (heading incidence); offline AI is human:false and never reached it.
         // Incidence proxy: |vLat|/speed, steer-into-wall, and a first-pin
-        // speed stand-in. Cooldown / range / voice-cap live in GameAudio —
-        // do not touch c.collideT (AI patience / contact give reads it).
+        // speed stand-in. Cooldown / range / voice-cap live in GameAudio.
         if (soundOn && typeof GameAudio !== "undefined" && GameAudio.fieldContact) {
           const spd = Math.abs(c.speed) || 0;
           const slipInc = spd > 1e-3 ? Math.min(1, Math.abs(c.vLat || 0) / spd) : 0;
@@ -219,25 +230,7 @@ const WallClamp = (function () {
           }
           const firstStrike = !c.wasOnWall && incidence > 0.12;
           const grindScrape = c.wasOnWall && incidence > 0.08;
-          if (firstStrike || grindScrape) {
-            const fxInc = firstStrike ? incidence : Math.max(incidence, 0.2);
-            const kind = firstStrike && incidence >= 0.45 ? "bump" : "scrape";
-            let wx = c.px, wz = c.pz;
-            if ((wx == null || wz == null) && worldFromTrack) {
-              const w = worldFromTrack(c.s, c.x, smp);
-              if (w) { wx = w.x; wz = w.z; }
-            }
-            let key = c._wireId;
-            if (key == null) {
-              const id = c.team && c.team.id;
-              const list = typeof Teams !== "undefined" ? Teams.LIST : [];
-              let ti = -1;
-              for (let i = 0; i < list.length; i++) if (list[i].id === id) { ti = i; break; }
-              key = (ti < 0 ? list.length : ti) * 4 + (c.seat | 0);
-            }
-            key = (key | 0) + 10000;
-            GameAudio.fieldContact(kind, fxInc, wx, wz, key);
-          }
+          if (firstStrike || grindScrape) fieldWallSfx(c, firstStrike, incidence, worldFromTrack, smp);
         }
       }
       c.wasOnWall = true;
@@ -273,6 +266,6 @@ const WallClamp = (function () {
     // and the world mirror below both re-sample at the advanced s.)
   }
 
-  return { apply };
+  return { apply, wallHitLoss, wallSteerScrub, wallAiScrub };
 })();
 Object.freeze(WallClamp);

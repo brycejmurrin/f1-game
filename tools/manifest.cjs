@@ -645,6 +645,7 @@ const TRACK_VM = [
   "js/track/scenery/detail.js",
   "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
   "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
+  "js/track/scenery/water.js", // SceneryWater: the water block build-props reads at call time (#9285 m2)
   "js/track/scenery/build-props.js",
   // The garages ARE the setup screen's bay (GarageScene.buildStatic), placed by
   // js/track/scenery/pits.js at build time; the row is Teams.LIST's. Both load
@@ -826,7 +827,7 @@ const HARD_EDGES = [
   ["js/track/core/geom.js", "js/track/tracks.js"],               // tracks destructures TrackGeom at eval
   ["js/track/core/spline.js", "js/track/tracks.js"],             // tracks destructures TrackSpline at eval
   ["js/track/core/geom.js", "js/track/core/mesh.js"],                 // mesh destructures TrackGeom at eval
-  ["js/track/core/spline.js", "js/track/core/mesh.js"],               // mesh destructures TrackSpline at eval
+  ["js/track/core/surface.js", "js/track/tracks.js"],                 // tracks destructures TrackSurface's banking trio at eval (#9330)
   ["js/track/core/mesh.js", "js/track/tracks.js"],               // tracks destructures TrackMesh at eval
   ["js/track/core/geom.js", "js/track/core/def.js"],             // def destructures TrackGeom.norm at eval (palettes)
   ["js/track/core/def.js", "js/track/tracks.js"],                // tracks calls TrackDef.circuitRegistry at eval (LIST = DEFS.map(fromRaw))
@@ -1172,6 +1173,7 @@ const COMPANION_TAIL = [
   "js/ui/ui-shape.js",   // UiShape: screen-placement reads it at eval (the phone / screen-shape answer)
   "js/ui/screen-regions.js",
   "js/ui/screen-placement.js",
+  "js/ui/dom.js",        // Dom.FOCUSABLE: screen-arranger's restoreFocus fallback reads it (#9337)
   "js/ui/screen-arranger.js",
 ];
 
@@ -1287,6 +1289,7 @@ const LAZY_AUDIO = [
   "js/audio/cues.js",
   "js/audio/venue.js",
   "js/audio/engine.js",
+  "js/audio/music-db.js",     // MusicDb: MY TRACKS' IndexedDB connection (#9274 m3)
   "js/audio/music-lib.js",
   "js/audio/spotify-auth.js", // SpotifyAuth: token store, PKCE, token endpoint (#9274 m1)
   "js/audio/spotify.js",
@@ -1295,11 +1298,13 @@ const LAZY_AUDIO = [
   "js/audio/car-sfx.js",
   "js/audio/voice-pack.js",
   "js/audio/battle-earcon.js", // finite opt-in motifs; panel and voice cancellation share the helper
+  "js/audio/radio-squelch.js", // RadioSquelch: the engineer squelch's noise buffer + band-pass pool; radio-voice reads it at call time
   "js/audio/radio-voice.js",
   "js/data/circuit-lore.js",   // CircuitLore: the announcer's authored half (and flyby-seq's corner lines); typeof-guarded readers
   "js/audio/announcer-recorded.js",
   "js/audio/announcer-script.js", // AnnouncerScript: the announcer's lines as pure text; announcer.js destructures it at eval
   "js/audio/announcer.js",
+  "js/audio/panel-tone.js",    // AudioPanelTone: the ENGINE TONE section the panel builds at construction (#9274 m2)
   "js/audio/panel.js",
   "js/audio/driving-cues.js",
 ];
@@ -1314,14 +1319,17 @@ const LAZY_AUDIO_EDGES = [
   ["js/audio/cues.js", "js/audio/engine.js"],
   ["js/audio/venue.js", "js/audio/engine.js"],
   ["js/audio/engine.js", "js/audio/music-lib.js"],
+  ["js/audio/music-db.js", "js/audio/music-lib.js"], // eval-time destructure of MusicDb
   ["js/audio/engine.js", "js/audio/crowd.js"],
   ["js/audio/voice-pack.js", "js/audio/radio-voice.js"],
   ["js/audio/battle-earcon.js", "js/audio/radio-voice.js"], // stop/halt cancels all owned motifs
   ["js/audio/battle-earcon.js", "js/audio/panel.js"], // creates the preview service at panel construction
+  ["js/audio/radio-squelch.js", "js/audio/radio-voice.js"],
   ["js/audio/radio-voice.js", "js/audio/announcer.js"],
   ["js/audio/announcer-recorded.js", "js/audio/announcer.js"],
   ["js/audio/announcer-script.js", "js/audio/announcer.js"],
   ["js/audio/engine.js", "js/audio/panel.js"],
+  ["js/audio/panel-tone.js", "js/audio/panel.js"], // the panel's create() builds the tone section
   ["js/audio/radio-voice.js", "js/audio/panel.js"],
   ["js/audio/announcer.js", "js/audio/panel.js"],
 ];
@@ -1462,19 +1470,21 @@ const LAZY_CAM_EDITOR_EDGES = [];
 const LAZY_CAREER_UI = [
   "js/career/career-backup-merge.js", // CareerBackupMerge: the backup's season/badges/daily/records merges (#7879; read at call time)
   "js/career/career-backup.js", // CareerBackup: versioned six-slot export/import (reads store / SaveMigrate at call time)
+  "js/career/career-guide.js", // CareerGuide: the guide copy and its two cards, data only (#9277 m1; read at call time)
   "js/career/career-planning-ui.js", // read-only planning cards and explicit recovery
   "js/career/career-setup-ui.js", // CareerSetupUI: the NEW CAREER setup panes and the promise picker (#7879 m3; read at call time)
   "js/career/career-ui.js",   // CareerScreen
 ];
 const LAZY_CAREER_UI_EDGES = [["js/career/career-planning-ui.js", "js/career/career-ui.js"]];
 
-// Career-only bodies (15.6 KB stripped): AI winter development, era regulations, the experience ledger. No boot
+// Career-only bodies: AI winter development, era regulations, the experience ledger, the round brief. No boot
 // stub (a stub would defeat the consumers' typeof guards): ensureCareerBody() loads them at idle, at the career
 // door, at career race entry and the career garage door, then re-runs Career.applyRegs().
 const LAZY_CAREER = [
   "js/career/regulations.js",
   "js/career/ai-dev.js",
   "js/career/experience.js",
+  "js/career/career-objectives.js", // CareerObjectives: the round brief (#9277 m2); Career.create()s it at call time
 ];
 const LAZY_CAREER_EDGES = [];
 
@@ -1604,8 +1614,10 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/detail.js", // TrackDetail: crowd figures, dense trees, kerb profile, far terrain for the detail tiers above ULTRA
   "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
   "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
+  "js/track/scenery/water.js", // SceneryWater: the water block build-props reads at call time (#9285 m2)
   "js/track/scenery/build-props.js",
-  "js/camera/flyby-shots-data.js", // FlybyShotsData: the shipped DEFAULT shot table. Eval-time input of flyby-seq, so it stays immediately before it
+  "js/camera/flyby-shots-data.js", // FlybyShotsData: the shipped DEFAULT shot table. Eval-time input of flyby-seq, so it stays before it
+  "js/camera/flyby-marks.js", // FlybyMarks: landmarks, bounds, corners (#9278 m1). Eval-time input of flyby-seq, so it stays immediately before it
   "js/camera/flyby-seq.js", // FlybySeq: menu flyby. FULL until #7965; ensureScenery loads it before the first frame that calls it
 ];
 const LAZY_TRACK_BUILD_EDGES = [
@@ -1630,6 +1642,7 @@ const LAZY_TRACK_BUILD_EDGES = [
   ["js/track/core/hidden-faces.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/models.js", "js/track/scenery/build-props.js"],
   ["js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js"],
+  ["js/camera/flyby-marks.js", "js/camera/flyby-seq.js"],
 ];
 
 // MULTIPLAYER (js/net/*). 241 KB of WebRTC — nostr/rendezvous signalling, SDP,

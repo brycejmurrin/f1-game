@@ -1,4 +1,5 @@
 import { readCssSource } from "../helpers/css-source.mjs";
+import { unnestCss } from "./css-flat.mjs";   // #9289 m2 nests the pause-compact prefixes
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -87,7 +88,7 @@ test("garage camera stack hides under a dim overlay, not under garage itself", (
 });
 
 test("compact pause stack tightens without changing type tokens", () => {
-  const css = readCssSource("css/components.css");
+  const css = unnestCss(readCssSource("css/components.css"));
   // max(36px, --tap-min), not a bare 36px: the 36 floor is the compact tighten
   // this test guards; the --tap-min arm only wins below 100% UI SIZE, where a
   // flat 36 local px painted RESUME at 14-18px (2026-08-21 sweep, pause @40).
@@ -111,7 +112,7 @@ test("short phone pause (≤400px) caps the sheet and uses a 2-col tray with no 
 });
 
 test("the phone pause card (#5153 gap 10) is keyed on the body's own density + shape, for every layout", () => {
-  const overlays = fs.readFileSync(path.join(ROOT, "css/overlays.css"), "utf8");
+  const overlays = unnestCss(fs.readFileSync(path.join(ROOT, "css/overlays.css"), "utf8"));
   const dialogs = readCssSource("css/dialogs.css");
   // Two keys, one specificity: the body's own-px tier, or the window itself being short (#5200).
   const PHONE = String.raw`body:is\(\[data-density="compact"\]\[data-shape="wide"\], \[data-pause-short\]\)`;
