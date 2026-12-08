@@ -448,6 +448,7 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
   .touchbtn, .hud-bottom {
     --btn-k: calc(var(--hud-btn-scale) / var(--portrait-btn-base, 1));
     --btn-room: min(calc((100vw - var(--sal) - var(--sar) - 54px) / 244), calc((100vh - var(--sat) - var(--sab) - 264px) / 380));
+    --btn-room: min(calc((100vw - var(--sal) - var(--sar) - 54px) / 244), calc((100svh - var(--sat) - var(--sab) - 264px) / 380));
     --btn: clamp(44px, calc(76px * var(--btn-k)), max(76px, calc(var(--btn-room) * 76)));
     --steer: clamp(calc(44px * 84 / 76), calc(84px * var(--btn-k)), max(84px, calc(var(--btn-room) * 84)));
     --btn-pitch: calc(var(--btn) + var(--btn-gap));
