@@ -1829,6 +1829,7 @@
         "tests/unit/career-settle.test.mjs",
         "tests/unit/career-setup-file.test.mjs",
         "tests/unit/career-ui-lazy.test.mjs",
+        "tests/unit/daily-challenge-history-weeks.test.mjs",
         "tests/unit/daily-challenge.test.mjs",
         "tests/unit/damage.test.mjs",
         "tests/unit/debris-opts.test.mjs",

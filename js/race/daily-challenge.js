@@ -8,6 +8,7 @@ const DailyChallenge = (function () {
   // WEEKLY CUP (#8619): one plan per ISO week. The hash key is weekly:<yyyy>-W<ww>; weekly.v1 never shares a record with daily.v1.
   const WEEKLY_KEY = "weekly.v1";
   const HISTORY_DAYS = 60;
+  const HISTORY_WEEKS = 60;
   // Weighted to dry; the rest are game.js WEATHER chips. loadTrack lights night per circuit.
   const WEATHER = ["dry", "dry", "overcast", "wet", "rain", "fog"];
   const TOD = ["default", "dawn", "day", "dusk", "night"];
@@ -141,7 +142,7 @@ const DailyChallenge = (function () {
     }
     if (num(e.best) == null || lapTime < e.best) e.best = +lapTime.toFixed(3);
     const anchor = newest && newest < week ? newest : week;
-    const cut = shiftWeek(anchor, -HISTORY_DAYS);
+    const cut = shiftWeek(anchor, -HISTORY_WEEKS);
     if (cut) for (const k of Object.keys(d.days)) if (k < cut) delete d.days[k];
     return e;
   }
