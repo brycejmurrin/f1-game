@@ -322,9 +322,7 @@
 #sel-inner[data-density="compact"] #sel-tracks .track-row:not(.shares-flag) .track-row-name {
   display: none;
 }
-#sel-inner[data-density="compact"] #sel-tracks .shares-flag .track-row-name,
-:root[data-look-select-names="all"] #sel-inner[data-density="compact"] #sel-tracks .track-row .track-row-name {
-  display: block;
+#sel-inner[data-density="compact"] #sel-tracks .shares-flag .track-row-name {
   max-width: 15ch;
   font-size: var(--fs-micro);
   white-space: normal;
@@ -375,7 +373,16 @@
 :root[data-look-select-rows="2"] #sel-tracks { grid-template-rows: repeat(2, auto); }
 :root[data-look-select-rows="3"] #sel-tracks { grid-template-rows: repeat(3, auto); }
 :root[data-look-select-rows] #sel-tracks > #sel-track-empty { grid-row: 1 / -1; max-height: none; }
-/* TILE NAMES (#9538): ALL is with the shared-flag rule above; NONE is flags only. */
+/* TILE NAMES (#9538): AUTO is the strip above; ALL names every compact tile in
+   the shared-flag style; NONE is flags only, shared-flag tiles included. */
+:root[data-look-select-names="all"] #sel-inner[data-density="compact"] #sel-tracks .track-row .track-row-name {
+  display: block;
+  max-width: 15ch;
+  font-size: var(--fs-micro);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  letter-spacing: normal;
+}
 :root[data-look-select-names="none"] #sel-tracks .track-row-name { display: none; }
 /* STRIP POSITION: #sel-body is a flex column of shelf then hero, so order
    moves the shelf under the hero without touching the DOM. Visual only — the
