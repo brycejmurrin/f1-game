@@ -410,3 +410,18 @@ test("restore round-trips a real copy even when a target holds a stale id or out
   assert.equal(h.store.restore(r.undo), true);
   assert.deepEqual(snap(h), before);
 });
+
+test("look mode copies the settled source profile, not a mid weather blend in LT", () => {
+  const h = loadStore();
+  h.store.set("ssrWetMul", 1.4);
+  h.store.set("keyMul", 0.6);
+  // The weather arc's blended re-apply leaves LT between two profiles.
+  h.LT.ssrWetMul = 0.9;
+  h.LT.keyMul = 0.8;
+  h.store.copyToTracks("look");
+
+  for (const t of ["monza", "spa"]) {
+    assert.equal(resolved(h, t, "dusk", "wet", "ssrWetMul"), 1.4, t + " got the settled value");
+    assert.equal(resolved(h, t, "dusk", "wet", "keyMul"), 0.6);
+  }
+});

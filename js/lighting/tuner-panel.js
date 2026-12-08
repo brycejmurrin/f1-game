@@ -7,7 +7,7 @@ Log.info("game", "TunerPanel.create");
 const { photoState } = deps;
 const { TUNE_DEFS, LT } = LightTune;
 // Stable helpers from the game.js closure.
-const { $, els, ltKey, setLightTune, persistLightTune, applyLightTune, setTimeOfDay, weather } = G;
+const { $, ltKey, setLightTune, persistLightTune, applyLightTune, setTimeOfDay, weather } = G;
 const exitPhotoMode = (...a) => G.exitPhotoMode(...a);
 
 function fmtTune(d, v) {
