@@ -11,7 +11,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import vm from "node:vm";
 import { PROFILES, bootSettingsVm, runSettingsSteps } from "../helpers/settings-apply-vm.mjs";
+import { read } from "../helpers/root.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
+// scale.js saves the kept gear-row size through SettingRow.saveDelta (#7923 m19); the shared harness stubs
+// SettingRow without it, so hand its context the real one.
+const saveDelta = (() => { const c = vm.createContext({ window: {} }); vm.runInContext(read("js/ui/setting-row.js"), c, { filename: absSrc("js/ui/setting-row.js") }); return c.window.SettingRow.saveDelta; })();
 
 const BASELINE = new URL("../data/settings-apply-baseline.json", import.meta.url);
 
@@ -26,7 +32,9 @@ function boot(p) {
     subscribe: (f) => { subs.push(f); return () => {}; }, raw: () => null, rawSet: () => true,
     batch: (fn) => fn(),   // pass-through: this pin keeps the per-write order; settings-writers-batch.test.mjs pins the real store's batch
   };
-  return { ...bootSettingsVm(p, store), values, log };
+  const h = bootSettingsVm(p, store);
+  h.context.SettingRow.saveDelta = saveDelta;
+  return { ...h, values, log };
 }
 
 const sorted = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));

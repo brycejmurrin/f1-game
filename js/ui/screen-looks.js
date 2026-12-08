@@ -175,7 +175,7 @@ const ScreenLooks = (function () {
     const diff = {};
     let any = false;
     for (const n of s.knobs) if (look[n.k] !== shipDef(n)) { diff[n.k] = look[n.k]; any = true; }
-    store.set(s.key, any ? diff : null);
+    SettingRow.saveDelta(store, s.key, diff, !any);
   }
   function isShipped(id) {
     const s = screen(id);
