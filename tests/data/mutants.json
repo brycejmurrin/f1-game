@@ -19,7 +19,7 @@
   "mutants": [
     {
       "id": "m-wall-scrub-flat",
-      "file": "js/physics/ai-drive.js",
+      "file": "js/physics/wall-clamp.js",
       "find": "return street ? 20 : 16;",
       "replace": "return street ? 0 : 0;",
       "why": "Kills the steer-scaled wall scrub, so leaning gently on the barrier costs the same as burying the wheel in it — the flat stop the scrub test was written against.",
