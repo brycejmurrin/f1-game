@@ -1,6 +1,6 @@
 /* hunt-render-rec-persist.test.mjs — the PHONE TEST storage mirror never goes stale.
  *
- * HUNT-RENDER 2026-12-08: persist() skipped the write once the recording's JSON
+ * Row 3 of docs/notes/HUNT-RENDER-2026-12-08.md: persist() skipped the write once the recording's JSON
  * passed MAX_SAVE_CHARS, so storage kept an OLDER, smaller copy and adopt()
  * loaded it as the latest after an iOS tab kill (and the final STOP write was
  * skipped too). Over the budget the mirror now carries the newest samples.
