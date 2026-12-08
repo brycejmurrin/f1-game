@@ -449,6 +449,7 @@ function measuredFixture() {
     set(k,v) { return this.write(k,v).durable; }, keyRevision: k => revisions.get(k) || 0,
     write(k,v) { saved.set(k, structuredClone(v)); revisions.set(k,(revisions.get(k)||0)+1); return {ok:true,durable:true}; } };
   const ctx = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), GameStore:{store}, PhysicsConsts:{BB_REF:.56} });
+  vm.runInContext(read('js/perf/spans.js'),ctx,{filename:absSrc('js/perf/spans.js')});   // PerfSpans.medianMean (#9200)
   for (const file of ['setup-tune','setup-presets','setup-trials']) vm.runInContext(read('js/garage/'+file+'.js'),ctx);
   const S=vm.runInContext('SetupTune',ctx), P=vm.runInContext('SetupPresets',ctx), T=vm.runInContext('SetupTrials',ctx);
   const context=()=>({unscored:true,stableWeather:true,physics:'rev1',car:'haas',parts:{engine:'a'},track:'monza',point:0,weather:{type:'dry',wet:0},tyres:{id:'medium',wear:0,temp:85},fuel:1,energy:1,assists:{traction:false}});
@@ -704,6 +705,7 @@ function reloadable(saved, opts = {}) {
   };
   const ctx = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), localStorage, Career: opts.career, PhysicsConsts:{BB_REF:.56}, setTimeout: fn => timers.push(fn) });
   seedStore(ctx);
+  vm.runInContext(read('js/perf/spans.js'),ctx,{filename:absSrc('js/perf/spans.js')});   // PerfSpans.medianMean (#9200)
   for (const file of ['setup-tune','setup-presets','setup-trials']) vm.runInContext(read('js/garage/'+file+'.js'),ctx,{filename:absSrc('js/garage/'+file+'.js')});
   timers.splice(0).forEach(fn => fn());
   return { dom, store: ctx.GameStore.store, S: vm.runInContext('SetupTune',ctx), T: vm.runInContext('SetupTrials',ctx) };

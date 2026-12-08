@@ -46,6 +46,7 @@ function fixture({ realInsights = false } = {}) {
     PhysicsConsts: { BRAKE: 22, REVISION: 'test' }
   });
   if (realInsights) vm.runInContext(readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/race/mastery-store.js') });
+  if (realInsights) vm.runInContext(readFileSync(new URL('../../js/perf/spans.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/perf/spans.js') });   // eager at boot: race-insights' pace parity reads PerfSpans.median
   if (realInsights) vm.runInContext(readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), ctx);
   // Shell order (#4748): the FULL façade, then the LAZY_RACE_SESSION body it creates.
   // LAZY_RACE_SESSION loads the SimState registry (js/core/sim-state.js, #6860) before the body that captures through it.

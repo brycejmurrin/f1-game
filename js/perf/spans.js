@@ -36,6 +36,9 @@ const PerfSpans = (() => {
 
   const r2=n=>n==null||!isFinite(+n)?null:Math.round(+n*100)/100,
     pct=(s,q)=>s.length?s[Math.min(s.length-1,Math.max(0,Math.ceil(q*s.length)-1))]:null,
+    // Median home (#9200): even → the higher middle; medianMean → the pair's mean over finite values.
+    median=a=>a&&a.length?Array.from(a).sort((x,y)=>x-y)[a.length>>1]:null,
+    medianMean=a=>{const v=Array.from(a||[]).filter(x=>x!=null&&isFinite(x)).map(Number).sort((x,y)=>x-y),m=v.length>>1;return v.length?v.length%2?v[m]:(v[m-1]+v[m])/2:null},
     safe=(f,d)=>{try{const v=f();return v===void 0?d:v}catch(_){return d}},
     // error-object (playerDiag): a throw is {error}. Unlike safe(), an undefined result stays undefined.
     safeError=(f)=>{try{return f()}catch(e){return{error:String((e&&e.message)||e)}}},
@@ -214,7 +217,7 @@ const PerfSpans = (() => {
       measure: (v) => { if (v !== undefined) { measure = !!v; if (!measure) clearMeasured(); } return measure; },
       loaf: () => ({ supported: loafSupported, entries: loafEntries() }),
       report: () => ({ on, measure, ring: RING, spans: stats(), loaf: { supported: loafSupported, entries: loafEntries() } }),
-      r2,pct,safe,safeError,safeOr,
+      r2,pct,median,medianMean,safe,safeError,safeOr,
     };
   }
   return create();
