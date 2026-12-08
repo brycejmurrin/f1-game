@@ -108,6 +108,18 @@ test("MY TEAM edits at livery capacity commit both identity fields together or p
   check(next.id);
 });
 
+test("saveAndFitLivery keeps the row exactly once when oldId equals the new id", () => {
+  const h = harness("myteam");
+  const rows = [0, 1, 2].map(i => ({ id: "custom_" + i, name: "paint" + i, c1: [1, 0, 0], c2: [0, 0, 1] }));
+  assert.ok(h.Career.setIdentityValue("livery.custom.custom", rows));
+  const next = { ...rows[1], name: "Edited" };
+  assert.equal(h.paint.saveAndFitLivery("custom", rows[1].id, next).ok, true);
+  const paints = h.reload().identityValue("livery.custom.custom", []);
+  assert.deepEqual(paints.map(r => r.id), ["custom_0", "custom_1", "custom_2"]);
+  assert.equal(paints[1].name, "Edited");
+  assert.equal(h.reload().identityValue("livery.custom"), "custom_1");
+});
+
 const snap = (Career) => JSON.stringify(Career.data());
 // load() normalises a save (migrateCareer), so compare reload with reload.
 const reloaded = (h) => JSON.stringify(h.reload().data());

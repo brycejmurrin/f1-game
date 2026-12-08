@@ -20,3 +20,9 @@ declare const Teams: { TIER_V: number[]; LIST: any[] };
 /** js/physics/consts.js — inside `include`, but it assigns `window.PhysicsConsts = {…}`, which binds no global
  * name for the checker; WallEndFace reads FIXED_DT from it (one home, #8027). Only the fields an opted-in file reads. */
 declare const PhysicsConsts: { FIXED_DT: number; [k: string]: any };
+
+/** js/core/mat4.js — the math helpers; AiBand binds clamp/lerp at eval (the trail push/yield, #9279). */
+declare const M4: { clamp(v: number, lo: number, hi: number): number; lerp(a: number, b: number, t: number): number; [k: string]: any };
+
+/** js/race/sporting-regs.js — AiBand.trailStep ends a trail behind a pitting car (#9279). */
+declare const SportingRegs: { inPit(c: any): boolean; [k: string]: any };

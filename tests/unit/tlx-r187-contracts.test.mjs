@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import v8 from "node:v8";
 import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
@@ -350,4 +351,41 @@ test("#7435 R22: releaseGeoMirrors keeps a Stream attribute's array and still fr
   assert.equal(pos.array, null, "a static uploaded attribute is still freed");
   assert.ok(stream.array && stream.array.length === 9, "the Stream attribute keeps its array: its writes bump the version");
   assert.ok(dyn.array && dyn.array.length === 9, "Dynamic is kept, as before");
+});
+
+// #9436: mirrorLedger noted a WeakRef per nulled attribute and dropped them only in repair(), reached only from a
+// null-mirror catch, so the list grew for the renderer's lifetime. note() now prunes collected refs past a limit.
+// GC is forced through v8.setFlagsFromString, so no runner flag is needed.
+v8.setFlagsFromString("--expose-gc");
+const gc = vm.runInNewContext("gc");
+// A WeakRef's target stays alive until the job that created it ends, so yield before and after the collection.
+const tick = () => new Promise((r) => setImmediate(r));
+const attr = () => ({ array: new Float32Array(4) });
+
+test("note() drops collected refs: the ledger stays bounded on the normal (no repair) path (#9436)", async () => {
+  const L = LEDGER.mirrorLedger();
+  const live = Array.from({ length: 10 }, attr);
+  for (const a of live) L.note(a);
+  (() => { for (let i = 0; i < 4086; i++) L.note(attr()); })();   // 4096 notes: the limit has grown to 4096
+  assert.equal(L.size(), 4096, "nothing is dropped while every target is alive");
+  await tick(); gc(); await tick(); gc();
+  L.note(attr());   // at the limit: prunes before it pushes
+  assert.ok(L.size() <= 64, `the dead refs are gone (size ${L.size()}, was 4097 before #9436)`);
+  assert.ok(L.size() >= live.length + 1, "the live attributes and the new note are kept");
+  for (const a of live) a.array = null;   // a null-mirror throw: repair() still finds every live nulled attribute
+  assert.equal(L.repair(), live.length, "repair() restores the kept attributes");
+  for (const a of live) assert.ok(a.array instanceof Float32Array && a.array.length === 0, "a zero-length view of the noted class");
+});
+
+test("note() ignores an attribute without an array and records its class (#9436 keeps LP-01)", () => {
+  const L = LEDGER.mirrorLedger();
+  L.note(null); L.note({ array: null });
+  assert.equal(L.size(), 0);
+  const a = { array: new Uint16Array(3) };
+  L.note(a);
+  assert.equal(a.__tlxArrayCtor, Uint16Array);
+  a.array = null;
+  assert.equal(L.repair(), 1);
+  assert.ok(a.array instanceof Uint16Array);
+  assert.equal(L.size(), 0, "a repaired attribute leaves the ledger");
 });

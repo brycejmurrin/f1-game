@@ -860,7 +860,7 @@ const GLXBackend = (function () {
         get skyHi() { return frameSkyHorizon; },
         get skyLo() { return frameSkyZenith; },
         get lights() { return frameLights; },
-        get allLights() { return frameAllLights; },
+        get allLights() { return frameAllLights; }, get token() { return _frameToken; },   // token: per-begin() LampChunks.resolve tok (#9434)
         get perChunkLights() { return framePerChunkLights; },
         get roadChunkLamps() { return frameRoadChunkLamps; },
         get tailStart() { return frameTailStart; },

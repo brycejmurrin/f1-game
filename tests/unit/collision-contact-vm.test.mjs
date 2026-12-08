@@ -437,7 +437,7 @@ function replayContactFixture(count = 2) {
     },
   });
   // pose() now retires through CarFields (#7930 m8b); the fixture has to load the leaf.
-  for (const file of ["js/core/mat4.js", "js/race/pace-math.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js", "js/race/car-fields.js", "js/race/real-replay.js"]) {
+  for (const file of ["js/core/mat4.js", "js/race/pace-math.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js", "js/race/car-fields.js", "js/race/real-replay.js"]) {
     vm.runInContext(readFileSync(join(ROOT_C, file), "utf8"), ctx, { filename: absSrc(file) });
   }
   const cars = Array.from({ length: count }, (_, i) => ({ code: "C" + i, human: false }));
@@ -680,7 +680,7 @@ test("a three-car pileup notifies every distinct unordered pair once per solver 
       Log: { info() {}, enabled: () => false }, Tracks: { wallAt: () => 100 },
       IncidentSim: { owns: () => false, notifyCar: (a, b, v) => incident.push([a.id, b.id, v]) },
       DebrisWorld: { active: () => true, carImpact: (a, b, v) => debris.push([a.id, b.id, v]) } });
-    for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
+    for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
       vm.runInContext(readFileSync(join(ROOT_C, file), "utf8"), ctx, { filename: absSrc(file) });
     const cars = cluster().slice(0, n).concat(Array.from({ length: Math.max(0, n - 3) }, (_, i) => car("other" + i, 200 + i * 200, 40)));
     const G = { track: { total: 6000 }, player: null, netPlay: { owns: () => false }, PACE: 1, pace: { k: Math.max(1, 0.05) }, raceT: 0,
@@ -739,7 +739,7 @@ test("an AI striker into a parked player: the AI pays the whole share, the playe
 test("an AI rear-end punts the player no further than the cap over all four passes", () => {
   const ctx = vm.createContext({ PhysicsConsts, Math, Number, Object, WeakMap, Log: { info() {}, enabled: () => false },
     Tracks: { wallAt: () => 100 }, IncidentSim: { owns: () => false, notifyCar() {} }, DebrisWorld: { active: () => false } });
-  for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
+  for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
     vm.runInContext(readFileSync(join(ROOT_C, file), "utf8"), ctx, { filename: absSrc(file) });
   const p = { id: "p", prog: 104.6, s: 104.6, speed: 20, x: 0, human: true, yawVis: 0 };
   const ai = { id: "ai", prog: 100, s: 100, speed: 50, x: 0, human: false };
@@ -766,7 +766,7 @@ test("an AI rear-end punts the player no further than the cap over all four pass
 function miniSolver(G, cg) {
   const ctx = vm.createContext({ PhysicsConsts, Math, Number, Object, WeakMap, Log: { info() {}, enabled: () => false },
     Tracks: { wallAt: () => 100, postLimits() {} }, IncidentSim: { owns: () => false, notifyCar() {} }, DebrisWorld: { active: () => false } });
-  for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-drive.js"].concat(cg ? [] : ["js/physics/contact-geometry.js"]))
+  for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js"].concat(cg ? [] : ["js/physics/contact-geometry.js"]))
     vm.runInContext(readFileSync(join(ROOT_C, file), "utf8"), ctx, { filename: absSrc(file) });
   if (cg) ctx.ContactGeometry = cg(ctx);
   vm.runInContext(readFileSync(join(ROOT_C, "js/physics/collide.js"), "utf8"), ctx, { filename: absSrc("js/physics/collide.js") });
@@ -829,7 +829,7 @@ test("side-rub scrub bleeds the same fraction of vStd at any PACE", () => {
   const rub = (pace) => {
     const ctx = vm.createContext({ PhysicsConsts, Math, Number, Object, WeakMap, Log: { info() {}, enabled: () => false },
       Tracks: { wallAt: () => 100, postLimits() {} }, IncidentSim: { owns: () => false, notifyCar() {} }, DebrisWorld: { active: () => false } });
-    for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
+    for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
       vm.runInContext(readFileSync(join(ROOT_C, file), "utf8"), ctx, { filename: absSrc(file) });
     const v0 = 40 * pace;
     const a = { id: "a", prog: 100, s: 100, speed: v0, x: 0, human: false };

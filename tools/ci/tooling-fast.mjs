@@ -72,6 +72,7 @@ import { loadGroups } from "../gen/gen-test-groups.mjs";
 import { workTreeId } from "../lib/work-tree-id.mjs";
 import { verificationIdentity, beginVerification, finishVerification, guardRuntime, verificationMarker } from "./verification-receipt.mjs";
 import { DEPLOY_BRANCH } from "./pick-tests.mjs";
+import { writeOk, okPath, FRESH_MS } from "./guards-verdict.mjs";
 // The floor's data and the --changed selection live in their own modules (#7935 m6): this file runs the floor.
 // Every name they export is re-exported below, so callers of tooling-fast.mjs are unchanged.
 import { TOOLING_FAST_FILES, TIMINGS_FILE, LOCAL_TIMINGS_FILE, loadTimings, ciShardFiles } from "./lib/node-floor.mjs";
@@ -85,7 +86,7 @@ export { buildToolingFastPinIndex, guardsRanFiles, NARROWABLE_INFRA, NARROW_INFR
   unifiedDiffContentLines, isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff,
   GROUPS_JSON, groupsMembershipDelta, classifyNarrowableInfra, GATE_VM_GROUP, gateVmPool, gateVmMatches,
   CSS_SCAN_TEST_RE, CSS_TREE_SCAN_VIA_TOOL, cssTreeScanners, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders,
-  buildDataDirReaders, selectToolingFastChanged, GUARDS_FULL_PATHS, GUARDS_HARD_FULL, TRAIN_HEAD_RE, guardsScope } from "./tooling-fast-select.mjs";
+  buildDataDirReaders, selectToolingFastChanged, HELPER_ROUTE_MAX, helperRoute, groupsRowDelta, GROUPS_READER_KEYS, GUARDS_FULL_PATHS, GUARDS_HARD_FULL, TRAIN_HEAD_RE, guardsScope } from "./tooling-fast-select.mjs";
 import { waiterCommand } from "./wait-for.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -346,6 +347,9 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   const runtime = evidenceLog ? guardRuntime(ROOT) : null;
   const guardFiles = new Set(runtime ? loadGroups().groups?.["test:guards"]?.files : []);
   const fullPasses = [];
+  // The guards seed (below) reads its own roster: the hook's cache write needs no guard runtime, so neither does the seed.
+  const seedRoster = new Set(opts.guardsSeed ? loadGroups().groups?.["test:guards"]?.files || [] : []);
+  const seedPasses = [];
   const evidence = evidenceLog ? beginVerification({ logPath: evidenceLog, files: files.map(rel), source, runtime }) : null;
   if (evidence) emit(verificationMarker(evidence).replace(/^\[tooling-fast\] /, ""));
   const startHead = source?.head || (fullSuite ? gitTry(["rev-parse", "HEAD"]) : "");
@@ -436,6 +440,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
     const empty = cleanExit ? emptyRunReason((r.stdout || "") + (r.stderr || ""), rel) : null;
     const ok = cleanExit && !empty;
     if (ok && guardFiles.has(rel) && eligibleGuardPass(rel, r.stdout)) fullPasses.push(rel);
+    if (ok && seedRoster.has(rel) && eligibleGuardPass(rel, r.stdout)) seedPasses.push(rel);
     if (ok) passed++; else failed++;
     const verdict = ok ? "PASS" : "FAIL";
     live.delete(child);
@@ -531,6 +536,15 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   const endTree = endSource?.tree || (fullSuite && startTree ? workTreeId(ROOT) : null);
   const stampTree = ok && fullSuite && startTree && startTree === endTree ? startTree : null;
   if (stampTree) emit(`= tree ${stampTree} head ${startHead}`);
+  // Seed the pre-commit guards cache for the tree this run just proved (retro 2026-12-08 r2 row 7).
+  const seedTree = opts.guardsSeed ? guardsSeedTree({ ok, startTree: source?.tree, endTree: endSource?.tree,
+    roster: [...seedRoster], fullPasses: seedPasses, notStarted }) : null;
+  if (seedTree) {
+    try {
+      writeOk(okPath(ROOT), seedTree);
+      emit(`guards-seed: ${seedTree.slice(0, 12)} - commit this exact tree (stage every change) within ${FRESH_MS / 60000} min and the hook reuses this run's test:guards`);
+    } catch (_) { /* a cache; the hook runs the guards itself */ }
+  }
   // --quiet drops PASS lines, so a red run names its files and its log here, always, before the verdict.
   if (!ok) {
     const bad = results.filter((r) => !r.ok).map((r) => r.file);
@@ -637,6 +651,42 @@ export function changedVsDeploy(root = ROOT, { branch = DEPLOY_BRANCH, run } = {
 export const LONG_RUN_MS = 120_000;
 export const LONG_RUN_HINT =
   "Long run: run it as ONE background task logging to artifacts/logs/ (AGENTS.md rule 4), e.g. node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg (prints the waiter to arm; then --last) (tool cap is 600 s)";
+
+/* GUARDS SEED (friction retro 2026-12-08 r2 row 7: "guards: cache miss" right after a green floor). The pre-commit
+ * hook's cache (tools/ci/guards-verdict.mjs) holds the `git write-tree` of a tree that passed test:guards; a
+ * `--changed` floor rarely ran the whole guards roster, and its receipt route (APEX_FLOOR_GUARD_LOG) is read only
+ * when a caller sets that variable, which nothing does. So a local `--changed` floor tops up the roster files it did
+ * not select, and a green run on an unchanged tree in which every roster file passed in full writes the cache for
+ * its add -A tree: the index tree once every change is staged. */
+
+/** Guard roster files a local `--changed` selection lacks (none for an empty or docs-only diff). Pure. */
+export function guardsTopUp(files, roster, meta) {
+  if (!meta || !Array.isArray(roster) || !roster.length || meta.reason === "empty" || meta.reason === "docs-only") return [];
+  const have = new Set(files || []);
+  return roster.filter((f) => !have.has(f));
+}
+
+/** The tree to write into the pre-commit guards cache, or null: a green run with nothing left unstarted, the same
+ *  tree at start and end, and every roster file among the full passes. Like the hook's own cache write
+ *  (guards-verdict.mjs runGuards), no guard runtime is required: NODE_OPTIONS is set in every cloud container. Pure. */
+export function guardsSeedTree({ ok, startTree, endTree, roster, fullPasses, notStarted } = {}) {
+  if (!ok || notStarted || !startTree || startTree !== endTree || !Array.isArray(roster) || !roster.length) return null;
+  const passed = new Set(fullPasses || []);
+  return roster.every((f) => passed.has(f)) ? endTree : null;
+}
+
+/** The `--changed` lines that say what was routed instead of widened and which unnamed coupled tests were added. */
+export function routeLines(meta) {
+  if (!meta) return [];
+  const out = [];
+  if (meta.routes?.length) out.push(`[tooling-fast] routed (not widened): ${meta.routes.join("; ")}`);
+  if (meta.coupled?.length) {
+    const names = meta.coupled.map((r) => path.basename(r.file)).slice(0, 6).join(", ") + (meta.coupled.length > 6 ? ", …" : "");
+    out.push(`[tooling-fast] coupled: +${meta.coupled.length} test(s) no changed path names (${names}): ${meta.coupled[0].why}`);
+  }
+  for (const s of meta.coupledSkipped || []) out.push(`[tooling-fast] coupled: ${s.member} is named by ${s.tests} tests (over the cap); CI's full tiers judge them`);
+  return out;
+}
 
 /** First output line when --changed falls back to the full suite (#2890). */
 export function widenedLine(meta, fileCount) {
@@ -794,7 +844,7 @@ export function startBg(argv, { branch, logDir = LOGDIR, spawnChild = spawn } = 
 export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", livePid = null, progress = null) {
   if (text == null) return { code: 2, lines: [`[tooling-fast] --last: no floor log at ${log}; start one with: node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg`] };
   const all = String(text).split("\n");
-  const keep = all.filter((l) => /^\[tooling-fast\] (--changed |--bg start|FAIL |guards-first: \d+ red|merge in progress|  \| |failing files:|log:|source receipt:|gen:check FAILED|= run )/.test(l)
+  const keep = all.filter((l) => /^\[tooling-fast\] (--changed |--bg start|routed |coupled: |guards-seed: |FAIL |guards-first: \d+ red|merge in progress|  \| |failing files:|log:|source receipt:|gen:check FAILED|= run )/.test(l)
     || /^(WIDENED:|= tooling-fast |= bg exit )/.test(l));
   const closing = all.find((l) => /^= tooling-fast (passed|failed)/.test(l));
   // Any trailer without a closing line ended before a verdict (a kill, a crash, or a mode that prints none): not green.
@@ -808,6 +858,19 @@ export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", live
     lines.push(`[tooling-fast] progress: ${summary} as of ${new Date(progress.updatedAt).toISOString()}`);
   }
   return { code: 3, lines: [...lines, `[tooling-fast] --last: no verdict yet (still running${livePid ? `, pid ${livePid}` : ""}); arm: ${waiterCommand(log, FLOOR_VERDICT_RE)}`] };
+}
+
+/** The `--changed` selection for this checkout: a sync merge's scope, else the diff against the deploy base.
+ *  Throws NO_DEPLOY_BASE like changedVsDeploy. */
+function changedSelection(parsed) {
+  // CI keeps the strict all-or-nothing shortcut; a local run (sync-pr.mjs's verify) scopes an impure sync to the merge.
+  const scoped = parsed.noSyncShortcut || process.env.GITHUB_ACTIONS ? null : syncMergeScope();
+  const synced = parsed.noSyncShortcut || scoped ? null : syncMergePaths();
+  const diff = !scoped && !synced ? changedVsDeploy() : null;
+  const meta = scoped ? selectSyncMerge(scoped.paths, { impure: scoped.impure })
+    : synced ? selectSyncMerge(synced)
+    : { ...selectToolingFastChanged(diff.paths, { diffBase: diff.base.ref }), base: diff.base };
+  return { meta, scoped };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -856,6 +919,15 @@ if (isMain) {
     // One floor at a time (AGENTS.md rule 4): a second detached run would only race the first for the box.
     const live = liveFloorPid();
     if (live) { console.error(`[tooling-fast] --bg: a run is live (pid ${live}); wait for it (--last) or stop it (--stop)`); process.exit(2); }
+    // The reason a --changed floor widened, or what it routed, belongs on the caller's console at start, not only
+    // in the log after it (retro 2026-12-08 r2, R1-1). The child selects again; a failure here prints nothing.
+    if (parsed.changed) {
+      try {
+        const { meta } = changedSelection(parsed);
+        const n = meta.files.length + (parsed.withVm ? (meta.vm || []).filter((f) => !meta.files.includes(f)).length : 0);
+        for (const l of [widenedLine(meta, n), changedHeader(meta, n), ...routeLines(meta)]) if (l) console.log(l);
+      } catch (_) { /* the background run reports it */ }
+    }
     const r = startBg(process.argv.slice(2));
     console.log(`[tooling-fast] --bg pid=${r.pid} log=${path.relative(ROOT, r.log)}`);
     console.log(`wait: ${r.waiter}`);
@@ -888,22 +960,14 @@ if (isMain) {
   let files0 = parsed.files;
   let changedMeta = null;
   if (parsed.changed) {
-    // CI keeps the strict all-or-nothing shortcut; a local run (sync-pr.mjs's verify) scopes an impure sync to the merge.
-    const scoped = parsed.noSyncShortcut || process.env.GITHUB_ACTIONS ? null : syncMergeScope();
-    const synced = parsed.noSyncShortcut || scoped ? null : syncMergePaths();
-    let diff = null;
-    if (!scoped && !synced) {
-      try { diff = changedVsDeploy(); }
-      catch (e) {
-        if (e.code !== "NO_DEPLOY_BASE") throw e;
-        console.error(e.message);
-        console.log(closingLine(false, 0, 0));
-        process.exit(4);
-      }
+    let scoped;
+    try { ({ meta: changedMeta, scoped } = changedSelection(parsed)); }
+    catch (e) {
+      if (e.code !== "NO_DEPLOY_BASE") throw e;
+      console.error(e.message);
+      console.log(closingLine(false, 0, 0));
+      process.exit(4);
     }
-    changedMeta = scoped ? selectSyncMerge(scoped.paths, { impure: scoped.impure })
-      : synced ? selectSyncMerge(synced)
-      : { ...selectToolingFastChanged(diff.paths, { diffBase: diff.base.ref }), base: diff.base };
     if (scoped?.clean?.length) console.log(`[tooling-fast] sync merge: ${scoped.clean.length} both-sides path(s) git merged cleanly (${scoped.clean.slice(0, 6).join(", ")}${scoped.clean.length > 6 ? ", …" : ""}): CI proves them on the pushed head`);
     if (scoped?.impure.length) console.log(`[tooling-fast] sync merge: ${scoped.paths.length} path(s) from the tip, ${scoped.impure.length} decided by the merge (${scoped.impure.slice(0, 6).join(", ")}${scoped.impure.length > 6 ? ", …" : ""}); --no-sync-shortcut selects the branch diff`);
     files0 = changedMeta.files;
@@ -914,6 +978,7 @@ if (isMain) {
     console.log(changedHeader(changedMeta, files0.length));
     const vmLine = gateVmLine(vm, parsed.withVm);
     if (vmLine) console.log(vmLine);
+    for (const l of routeLines(changedMeta)) console.log(l);
     if (changedMeta.reason === "empty") {
       // An empty diff selects zero files and the runner printed `= run passed (0 passed, 0 failed)` with exit 0: a
       // vacuous green that read as proof. Nothing was verified, so say so and fail (exit 3, distinct from a test failure).
@@ -928,6 +993,14 @@ if (isMain) {
     } catch (_) { /* timings absent: no hint */ }
   } else if (!files0) {
     files0 = [...TOOLING_FAST_FILES];
+  }
+  const local = !parsed.shard && !process.env.CI && !process.env.GITHUB_ACTIONS;
+  const guardRoster = loadGroups().groups?.["test:guards"]?.files || [];
+  // Guards seed (row 7): a local --changed floor runs the whole guards roster, so its green seeds the commit's cache.
+  const topUp = changedMeta && local ? guardsTopUp(files0, guardRoster, changedMeta) : [];
+  if (topUp.length) {
+    files0 = [...files0, ...topUp];
+    console.log(`[tooling-fast] guards-seed: +${topUp.length} test:guards file(s) so a green run seeds the pre-commit cache`);
   }
   const files = ciShardFiles(files0, parsed.shard);
   if (changedMeta?.genCheck) {
@@ -962,9 +1035,10 @@ if (isMain) {
     workflowAnnotations: true,
     preflightFiles: changedMeta?.widened && !parsed.shard && !process.env.CI && !process.env.GITHUB_ACTIONS
       ? LOCAL_PREFLIGHT_FILES : undefined,
-    // A local whole-floor run (widened --changed, or no selection at all) runs the guards tier first and stops on its red.
-    guardsFirst: (changedMeta ? changedMeta.widened : !parsed.files) && !parsed.shard && !process.env.CI && !process.env.GITHUB_ACTIONS
-      ? loadGroups().groups?.["test:guards"]?.files : undefined,
+    // A local whole-floor run (widened --changed, or no selection at all) runs the guards tier first and stops on its red;
+    // so does a local --changed run that topped the roster up (guards seed, above).
+    guardsFirst: (changedMeta ? changedMeta.widened || topUp.length : !parsed.files) && local ? guardRoster : undefined,
+    guardsSeed: Boolean(changedMeta) && local,
     jobs: parsed.jobs,
     bail: parsed.bail,
     quiet: parsed.quiet,
