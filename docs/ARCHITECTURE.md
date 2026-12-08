@@ -229,6 +229,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `custom-team.js` | `CustomTeam` | tag | MY TEAM: load/sync, customize dialog, emblem upload. |
 | `career-backup-merge.js` | `CareerBackupMerge` | LAZY_CAREER_UI | CAREER BACKUP MERGE: how an imported backup's standalone extras meet this device's (#7879 / #7351 C5, carved from career-backup.js). |
 | `career-backup.js` | `CareerBackup` | LAZY_CAREER_UI | CAREER BACKUP: versioned export/import of all six career slots (plus optional standalone season / badges / daily and the MY TEAM identity). |
+| `career-guide.js` | `CareerGuide` | LAZY_CAREER_UI | the career guide's COPY (LAZY_CAREER_UI, #9277 m1): HOW CAREER WORKS and HOW MY TEAM WORKS, and the two modes-screen cards that open them. |
 | `career-planning-ui.js` | `CareerPlanningUI` | LAZY_CAREER_UI | Read-only Career planning cards and explicit local save recovery actions. |
 | `career-setup-ui.js` | `CareerSetupUI` | LAZY_CAREER_UI | the NEW CAREER setup panes (LAZY_CAREER_UI, #7879 m3): CAREER TYPE, the team or hire grid, the driver form, THE SEAT, YOUR PROMISE, CALENDAR and BEFORE YOU… |
 | `career-ui.js` | `CareerScreen` | LAZY_CAREER_UI | the CAREER screen (#career), LAZY_CAREER_UI. |

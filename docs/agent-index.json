@@ -1802,6 +1802,7 @@
         "tests/unit/career-cross-tab.test.mjs",
         "tests/unit/career-data-audio-improvements.test.mjs",
         "tests/unit/career-determinism.test.mjs",
+        "tests/unit/career-guide.test.mjs",
         "tests/unit/career-hub-spend.test.mjs",
         "tests/unit/career-lazy.test.mjs",
         "tests/unit/career-legends.test.mjs",
@@ -2940,6 +2941,11 @@
     {
       "path": "js/career/career-backup.js",
       "global": "CareerBackup",
+      "roster": "LAZY_CAREER_UI"
+    },
+    {
+      "path": "js/career/career-guide.js",
+      "global": "CareerGuide",
       "roster": "LAZY_CAREER_UI"
     },
     {

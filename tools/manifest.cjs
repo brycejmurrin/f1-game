@@ -1461,6 +1461,7 @@ const LAZY_CAM_EDITOR_EDGES = [];
 const LAZY_CAREER_UI = [
   "js/career/career-backup-merge.js", // CareerBackupMerge: the backup's season/badges/daily/records merges (#7879; read at call time)
   "js/career/career-backup.js", // CareerBackup: versioned six-slot export/import (reads store / SaveMigrate at call time)
+  "js/career/career-guide.js", // CareerGuide: the guide copy and its two cards, data only (#9277 m1; read at call time)
   "js/career/career-planning-ui.js", // read-only planning cards and explicit recovery
   "js/career/career-setup-ui.js", // CareerSetupUI: the NEW CAREER setup panes and the promise picker (#7879 m3; read at call time)
   "js/career/career-ui.js",   // CareerScreen
