@@ -48,11 +48,12 @@ three wordings, one contradicting the skill). Evidence: `docs/notes/ORCHESTRATIO
 
 ## Roles
 
-Most launches are an issue or a PR (`ISSUE n`, `CONTINUE PR n`, `DEPLOY-RED`, `TASK <slug>`). One standing role is
+Most launches are an issue or a PR (`ISSUE n`, `CONTINUE PR n`, `DEPLOY-RED`, `TASK <slug>`). Two standing roles are
 launched by judgement:
 
 | Role | Launch when | Never when | Brief |
 |---|---|---|---|
+| **Sync** (fleet role `sync`: worker environment, `model: sonnet`; #8584 B1, orchestrator pick issuecomment-7501252378) | a `land` PR reads a sync verdict (`node tools/ci/needs-sync.mjs <branch>`) and its owner session has ended: first `send_message` the owner `sync #<n>` while it is live; else ONE sync worker per wave, launched on the first need, then fed each next PR as the `SYNC #<n>` message `node tools/ci/brief.mjs sync <n> --head <sha> --verdict <v>` prints (`brief.mjs dup --sync <n>` names the live one), and retired at its `RETIRING` report | a second sync worker while one is live; `tip-red` (wait for the fix) or `no`; a red that is not `stale-red`, or a hand-written conflict: that PR's `HANDBACK #<n>` becomes a `CONTINUE PR` on the inherited model (Opus), the role's only escalation | `SYNC <n>` (`kind: "SYNC"`, `role: "sync"`; `brief.mjs render` adds the `STANDING:` and `ESCALATE:` lines); per PR: skill `steward` [`references/sync-worker.md`](../../steward/references/sync-worker.md) |
 | **Gardener** (skill `gardener`) | a SURVEY when no open `tracking` issue for the area is younger than its `Re-measure-by:` line; a CARVE worker only for an item Bryce picked (his `ready` or `decision:`), and only when the skill's §CARVE quiet-queue check passes | that check fails: never on a red tip or a busy queue, one Gardener PR at a time; a SURVEY never opens a PR | `TASK: gardener survey <area>` (output: a tracking issue) or `ISSUE <n>`; STATE lists the open PRs' files |
 
 ## Launch precedence
