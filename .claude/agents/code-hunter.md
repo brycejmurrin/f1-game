@@ -102,12 +102,18 @@ For a slice that is a skill, an agent card, a rule file or a fat module:
 ## Return format (cap 12 rows)
 
 ```
-FINDING <n> | bug|perf|dead-code|drift|contradiction|duplication|mess | sev high|med|low | file:line | mechanism (trigger → effect) | proposed fix | test that would catch it | CONFIRMED|CODE-TRACED|PLAUSIBLE [| runtime: needs-browser]
+FINDING 1 | duplication | sev low | js/ui/dom.js:149 | fmtLap is declared again in 6 files (lsp_symbols fmtLap = 7) → a format change misses the copies | one shared formatter | unit test pinning fmtLap(83.456) per caller | CODE-TRACED
 covered: <files read in full>
 not covered: <files in the slice you did not read, and why>
 measured: <exact command + numbers, or none>
 tools used: lsp <n> · grep <m> · read <k>   (calls you made; the evidence rule: `.claude/agents/README.md` §LSP-first)
 ```
+
+The row above is an example (the contract hook quotes it on a refusal); copy its shape, with your own finding.
+Each row: `FINDING <n> | <kind> | sev <s> | <path:line> | mechanism (trigger → effect) | proposed fix | test that would
+catch it | <confidence>[ | runtime: needs-browser]`. `<n>` and the line are digits; kind is one of `bug`, `perf`,
+`dead-code`, `drift`, `contradiction`, `duplication`, `mess`; sev `high`/`med`/`low`; confidence `CONFIRMED`,
+`CODE-TRACED` or `PLAUSIBLE`.
 
 A suspect only a RUNNING game can confirm (a leak across restarts, a hitch, a
 black frame after a transition, a race between async loads) keeps its row with
