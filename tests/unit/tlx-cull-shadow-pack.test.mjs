@@ -39,6 +39,7 @@ function load() {
   const ctx = vm.createContext({ localStorage: { getItem: () => null }, Math, Float32Array, Float64Array, Int32Array, Array });
   vm.runInContext(read("js/render/shared/frustum.js").replace(/^const Frustum/m, "var Frustum"), ctx, { filename: absSrc("js/render/shared/frustum.js") });
   vm.runInContext(read("js/render/shared/inst-cells.js").replace(/^const InstCells/m, "var InstCells"), ctx, { filename: absSrc("js/render/shared/inst-cells.js") });
+  vm.runInContext(read("js/render/shared/lod-select.js"), ctx, { filename: absSrc("js/render/shared/lod-select.js") });   // TLX's cell pick (#6547 step 7)
   Object.assign(ctx, { _mirActive: false, frameEye: null, frameCullDist: 0, frameCullFog: null });
   Object.assign(ctx, { _softAdapter: false, isWebGPU: () => false, _skipBatchesPin: false, _forceBatches: false,
     _forceHw: new Set(), _passBatch: b => b });

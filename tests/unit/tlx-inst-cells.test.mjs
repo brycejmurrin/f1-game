@@ -19,10 +19,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import vm from "node:vm";
 import { fnSource } from "../helpers/fn-source.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const read = rel => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 const TLX = read("js/render/three/tlx.js");
+
+/** LodSelect, TLX's cell pick (#6547 step 7), evaluated with its filename against the given Frustum. */
+function lodSelect(Frustum) {
+  const ctx = vm.createContext({ Math, Object, Frustum });
+  vm.runInContext(read("js/render/shared/lod-select.js"), ctx, { filename: absSrc("js/render/shared/lod-select.js") });
+  return vm.runInContext("LodSelect", ctx);
+}
 
 /** The source of `function <name>(` through its matching close brace. */
 function lift(src, name) {
@@ -46,12 +55,13 @@ function load(storage = {}) {
   const writes = [];
   const _writeInstanceMatrices = (imesh, m, c, n) => { writes.push(n); };
   const TLXShaders = { aabbInFrustum: Frustum.aabbInFrustum };
+  const LodSelect = lodSelect(Frustum);
   // eslint-disable-next-line no-new-func
-  const fns = new Function("TLXShaders", "InstCells", "_writeInstanceMatrices", "Frustum",
+  const fns = new Function("TLXShaders", "InstCells", "_writeInstanceMatrices", "Frustum", "LodSelect",
     `"use strict"; const _mirActive = false, frameEye = null, frameCullDist = 0, frameCullFog = null,
       _mirEye = null, _mirCull = 0, _mirFog = null;
       ${lift(TLX, "cellDroppedHead")}\n${lift(TLX, "cullInstances")}\n${lift(TLX, "updateInstances")}\n` +
-    "return { cullInstances, updateInstances, cellDroppedHead };")(TLXShaders, InstCells, _writeInstanceMatrices, Frustum);
+    "return { cullInstances, updateInstances, cellDroppedHead };")(TLXShaders, InstCells, _writeInstanceMatrices, Frustum, LodSelect);
   // Ten instances on a line, x = 5, 15, ... 95: one per 10 m cell.
   const n = 10, mats = new Float32Array(n * 16);
   for (let i = 0; i < n; i++) {
@@ -258,12 +268,13 @@ function loadGpuPack() {
     .map(name => fnSource(TLX, `function ${name}(`)).join("\n");
   // Radial frame locals match load() — cullInstances reads frameEye/frameCullDist
   // (and _mir*) after the instance-suffix / radial cull work on this PR.
+  const LodSelect = lodSelect(Frustum);
   // eslint-disable-next-line no-new-func
-  const fns = new Function("TLXShaders", "InstCells", "_instColorAttr", "Frustum",
+  const fns = new Function("TLXShaders", "InstCells", "_instColorAttr", "Frustum", "LodSelect",
     `"use strict"; const _mirActive = false, frameEye = null, frameCullDist = 0, frameCullFog = null,
       _mirEye = null, _mirCull = 0, _mirFog = null;
       ${declarations}
-      return { cullInstances, updateInstances, write: _writeInstanceMatrices };`)(TLXShaders, InstCells, mesh => mesh.tint, Frustum);
+      return { cullInstances, updateInstances, write: _writeInstanceMatrices };`)(TLXShaders, InstCells, mesh => mesh.tint, Frustum, LodSelect);
 
   function attribute(length) {
     let version = 0, sentVersion = 0;

@@ -1,4 +1,4 @@
-/* lod-select.test.mjs — #6547 step 6: the GLX visible set over a recorded camera path.
+/* lod-select.test.mjs — #6547 steps 6 and 7: the GLX and TLX visible sets over a recorded camera path.
  *
  * CHARACTERIZATION PIN. The real js/render/glx/glx.js boots on the recording
  * WebGL2 mock (tests/helpers/glx-mock.mjs) and culls one celled instanced batch
@@ -7,7 +7,8 @@
  * camera pack (the instance ids in pack order) and the lamp-reach shadow pack
  * are hashed. EXPECTED was recorded from the tip before LodSelect existed
  * (e2d5c439): routing cullInstances through LodSelect must not change one id
- * or its order, with the cell-set cache on and off (apex26.instCellCache=0).
+ * or its order, with the cell-set cache on and off (apex26.instCellCache=0). Step 7: TLX's real cullInstances
+ * (lifted from js/render/three/tlx.js) walks the same path and must produce the same table.
  *
  * Run: node --test tests/unit/lod-select.test.mjs   (RECORD=1 prints the table)
  */
@@ -19,6 +20,7 @@ import vm from "node:vm";
 import { bootGlx } from "../helpers/glx-mock.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { fnSource } from "../helpers/fn-source.mjs";
 
 const N = 2400, RING = 600, FRAMES = 48;
 
@@ -198,4 +200,64 @@ test("GLX cullInstances routes its cell pick through LodSelect", () => {
   h.GLX.begin(h.frame(f));
   h.GLX.cullInstances(batch, h.GLX.makeFrustumPlanes(f.viewProj));
   assert.equal(calls, 1);
+});
+
+// ---- TLX (#6547 step 7): the real cullInstances lifted from js/render/three/tlx.js over the same path ----
+function tlxRig(ls = {}) {
+  const ctx = vm.createContext({ Math, Object, Array, Number, Float32Array, Float64Array, Int8Array, Int32Array, WeakMap, Map,
+    URLSearchParams, localStorage: { getItem: (k) => (k in ls ? ls[k] : null) }, location: { search: "" },
+    frameEye: null, frameCullDist: 0, frameCullFog: null, _mirActive: false, _mirEye: null, _mirCull: 0, _mirFog: null,
+    _writeInstanceMatrices() {} });
+  for (const f of ["js/render/shared/frustum.js", "js/render/shared/inst-cells.js", "js/render/shared/lod-select.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  ctx.TLXShaders = ctx.Frustum;
+  const tlx = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
+  vm.runInContext(fnSource(tlx, "function cellDroppedHead(batch, ks, kN) {") + "\n"
+    + fnSource(tlx, "function cullInstances(batch, planes, opts) {") + "\nthis.cull = cullInstances;", ctx,
+  { filename: absSrc("js/render/three/tlx.js") });
+  const m = instances();
+  const batch = { instances: N, visible: N, imesh: {}, srcMatrices: m, srcColors: null,
+    packMatrices: new Float32Array(m.length), packColors: null, cells: ctx.Frustum.bucketInstances(m, N, BOX.pos, 72, 4) };
+  return { ctx, batch };
+}
+function tlxWalk(ls) {
+  const { ctx, batch } = tlxRig(ls);
+  const rows = [];
+  for (let i = 0; i < FRAMES; i++) {
+    const f = framePath(i), planes = ctx.Frustum.makeFrustumPlanes(f.viewProj);
+    ctx.frameEye = f.eye; ctx.frameCullDist = f.cullDist; ctx.frameCullFog = f.cullFog;
+    const n = ctx.cull(batch, planes);
+    assert.equal(ctx.cull(batch, planes), n, `frame ${i}: a repeat cull is the same set`);
+    const sn = ctx.cull(batch, planes, { upload: false, reach: [f.eye[0], f.eye[1], f.eye[2], 180] });
+    rows.push(`${n}:${fnv(idsOf(batch.packMatrices, n))}/${sn}:${fnv(idsOf(batch._shadowPack, sn))}`);
+  }
+  return { rows, ctx };
+}
+
+test("TLX visible set over the recorded camera path equals the collectVisible set (step 7)", () => {
+  // EXPECTED is the pre-LodSelect GLX table, i.e. the InstCells.collectVisible pick: TLX's pack of the same
+  // celled batch along the same path is the same ids in the same order, camera and lamp-reach shadow alike.
+  assert.deepEqual(tlxWalk({}).rows, EXPECTED);
+  assert.deepEqual(tlxWalk({ "apex26.instCellCache": "0" }).rows, EXPECTED, "cell-set cache off: same set");
+});
+
+test("TLX cullInstances routes its camera pick through LodSelect, not collectVisible", () => {
+  const { ctx, batch } = tlxRig();
+  let ls = 0, cv = 0;
+  const L = ctx.LodSelect, I = ctx.InstCells;
+  ctx.LodSelect = { ...L, select: (...a) => { ls++; return L.select(...a); } };
+  ctx.InstCells = { ...I, collectVisible: (...a) => { cv++; return I.collectVisible(...a); } };
+  const f = framePath(0);
+  ctx.frameEye = f.eye; ctx.frameCullDist = f.cullDist; ctx.frameCullFog = f.cullFog;
+  ctx.cull(batch, ctx.Frustum.makeFrustumPlanes(f.viewProj));
+  assert.deepEqual([ls, cv], [1, 0]);
+});
+
+test("lod-select.js evaluates twice in one realm (webgl2 + three groups: a TLX tab that later loads GLX)", () => {
+  const ctx = vm.createContext({ Math, Object, Frustum: {} });
+  const src = fs.readFileSync(path.join(ROOT, "js/render/shared/lod-select.js"), "utf8");   // as shipped: no const->var rewrite
+  const opts = { filename: absSrc("js/render/shared/lod-select.js") };
+  vm.runInContext(src, ctx, opts);
+  assert.doesNotThrow(() => vm.runInContext(src, ctx, opts), "a second injection must not redeclare");
+  assert.equal(typeof vm.runInContext("LodSelect.select", ctx), "function");
 });
