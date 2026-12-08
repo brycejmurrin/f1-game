@@ -1,0 +1,1 @@
+Fixed: ARRANGE HUD no longer looks like a dead button when its editor cannot load. It now says why: if a new version went live while the game was open, it asks you to reload; otherwise it asks you to tap again (#9270).

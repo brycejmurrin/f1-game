@@ -572,6 +572,7 @@ function start(opts) {
   // The opening brief is stored HERE, at a write point: objective() is a pure read
   // since #7366, so nothing else stores it before the first pick (#7485).
   career.obj = objective();
+  if (career.obj == null) objOwed = career;   // the bundle has not landed: objectives() stores it when it does
   Log.info("game", `Career.start flavour=${flavour} team=${teamId}`);
   // Quota plays on session-only (persistence-dom.spec); a refusal puts the old career back (#5657).
   save();
@@ -1177,68 +1178,25 @@ function upgradeFacility() {
   return commit(() => { career.money -= cost; career.facility = facility() + 1; });
 }
 
-// One brief per round, drawn from the career seed so a refresh cannot reroll it.
-// The save stores {round, type, value, done}, never the sentence (prose in a save
-// needs a migration to reword); `round` matters because endRace() advances the
-// calendar BEFORE settleRound() runs.
-const OBJ_KINDS = [
-  { type: "finish", value: (team) => clamp(expectedFinish(team) - 1, 1, 20) },
-  { type: "beatMate", value: () => 0 },
-  { type: "outQualMate", value: () => 0 },
-  { type: "points", value: () => 1 },
-  { type: "clean", value: () => 0 },
-];
-const OBJ_LABELS = {
-  finish: (v) => `Finish P${v} or better`,
-  beatMate: () => "Finish ahead of your team-mate",
-  outQualMate: () => "Out-qualify your team-mate",
-  points: (v) => (v > 1 ? `Score ${v} points` : "Score championship points"),
-  clean: () => "Clean race — no track limits, no penalty",
-};
-function objectiveLabel(o) {
-  const f = o && Object.hasOwn(OBJ_LABELS, o.type) ? OBJ_LABELS[o.type] : null;
-  return f ? f(o.value) : "";
-}
-
-// THE BRIEF IS A CHOICE, NOT A DEMAND. One dealt objective makes a round
-// something that happens to you; three makes it a decision — take the safe
-// points brief in a bad car, or gamble the finish brief when the car is quick.
-// The three are drawn PURELY from the seed, exactly as the single one was, and
-// the player's pick is the only stored part. That keeps settleRound's invariant
-// intact: it recomputes the brief rather than reading `career.obj`, so the
-// settlement can never disagree with what the hub showed, and it still cannot
-// be rerolled by reloading.
-//
-// INDEX 0 IS THE LEGACY DRAW. The choices start at the kind a single-brief save
-// was dealt and walk forward through OBJ_KINDS, so a save with no pick — every save
-// written before this existed — keeps precisely the brief it already had.
+// The round brief is LAZY_CAREER (career-objectives.js, #9277 m2). Every door that reads one awaits that bundle
+// (the career screen mounts after it; startRaceBody refuses a career race without it); before it lands a read
+// answers null / "" / false, as era() does for Regulations, and settleRound refuses to settle.
 const OBJ_CHOICES = 3;
-function objectiveAt(r, i) {
-  const team = teamOf(career.team);
-  const base = Math.floor(rnd(career.year, "obj", r) * OBJ_KINDS.length);
-  const kind = OBJ_KINDS[(base + i) % OBJ_KINDS.length];
-  return { round: r, type: kind.type, value: team ? kind.value(team) : 0, done: null };
+let objs = null, objOwed = null;   // objOwed: the career start() could not store its opening brief in (cold __apex door)
+function objectives() {
+  if (!objs && typeof CareerObjectives !== "undefined") {
+    objs = CareerObjectives.create({ data: () => career, CHOICES: OBJ_CHOICES, teamOf, rnd, expectedFinish, scored, cleanRace, ahead, seasonDone });
+    // start()'s write, deferred to the bundle (#7485): only for the career it was owed to.
+    if (objOwed && objOwed === career && career.obj == null) { career.obj = objs.objective(); save(); }
+    objOwed = null;
+  }
+  return objs;
 }
-function objectiveChoices(r) {
-  const out = [];
-  for (let i = 0; i < OBJ_CHOICES; i++) out.push(objectiveAt(r, i));
-  return out;
-}
-// A pick is keyed on its round, so a stale one from an earlier round (or from
-// last season, after rollover resets the counter) reads as "unchosen" and falls
-// back to index 0 rather than silently applying to a round it was never for.
-function objectivePick(r) {
-  const p = career && career.objPick;
-  return p && p.round === r ? clamp(p.i | 0, 0, OBJ_CHOICES - 1) : 0;
-}
-function objectiveFor(r) { return objectiveAt(r, objectivePick(r)); }
-// Locked once the weekend is under way: quali or a sprint has already decided
-// part of what some of these briefs measure, so picking after that is choosing
-// with the answer in hand.
-function objectiveLocked() {
-  const s = career && career.season;
-  return !!(s && (s.stage || s.qualiOrder || s.sprintOrder || s.startedRound === s.round));
-}
+const viaObj = (name, none) => (...a) => { const o = /** @type {any} */ (objectives()); return o ? o[name](...a) : none; };
+const objective = viaObj("objective", null), objectiveFor = viaObj("objectiveFor", null);
+const objectiveLabel = viaObj("objectiveLabel", ""), objectiveMet = viaObj("objectiveMet", false);
+const objectiveChoices = viaObj("objectiveChoices", []), objectivePick = viaObj("objectivePick", 0);
+const objectiveLocked = viaObj("objectiveLocked", false);
 // A SIMULATED qualifying is never persisted (qualiOrder stays empty) and a career
 // has no sprint stage, so simulating quali — or starting the race and quitting —
 // unlocked the briefs again with the grid already known. Stamp the round as under
@@ -1251,33 +1209,11 @@ function markWeekendStarted() {
   save();
 }
 function chooseObjective(i) {
-  if (!career || blocked() || seasonDone() || objectiveLocked()) return false;
+  if (!career || blocked() || seasonDone() || !objectives() || objectiveLocked()) return false;
   const pick = clamp(i | 0, 0, OBJ_CHOICES - 1);
   const r = career.season.round;
   if (objectivePick(r) === pick && career.obj && career.obj.round === r) return true;
   return commit(() => { career.objPick = { round: r, i: pick }; career.obj = objectiveFor(r); });
-}
-function objective() {
-  if (!career) return null;
-  if (seasonDone()) return null;
-  const r = career.season.round;
-  // A read never writes (#7366): the hub calls this on every render, and the draw
-  // is pure, so a stale or missing `career.obj` derives the brief in place.
-  // settleRound recomputes it too, and chooseObjective stores the pick itself.
-  if (career.obj && career.obj.round === r) return career.obj;
-  return objectiveFor(r);
-}
-function objectiveMet(o, ctx) {
-  switch (o.type) {
-    // #9051: an unclassified DNF or a DSQ did not finish, whatever its order slot.
-    case "finish": return !ctx.player.dsq && scored(ctx.player) && ctx.pos <= o.value;
-    case "points": return ctx.pts >= o.value;
-    case "clean": return cleanRace(ctx.player);
-    // #9098: the same gate — a player out of the race only "beats" a mate who is also out.
-    case "beatMate": return !ctx.player.dsq && scored(ctx.player) && ahead(ctx.pos, ctx.matePos, /* nil */ false, ctx.mate);
-    case "outQualMate": return !ctx.mate || (ctx.player.gridPos || 99) < (ctx.mate.gridPos || 99);
-    default: return false;
-  }
 }
 
 function prizeFor(pos) {
@@ -1312,6 +1248,7 @@ function seasonCraft() {
 
 function settleRound(order, player, table = Teams.POINTS) {   // table: a shortened race pays SeasonCal.payTable
   if (!inCareer() || !player || blocked()) return null;
+  if (!objectives()) { Log.warn("game", "settleRound: the career bundle (objectives) has not landed"); return null; }
   // The calendar has already moved on, so the brief that was live for this race is
   // the PREVIOUS round's. Idempotent: a second call for the same raced round must
   // not re-pay prize/salary/wages (half-written saves + re-entry would double it).

@@ -1814,6 +1814,7 @@
         "tests/unit/career-hub-spend.test.mjs",
         "tests/unit/career-lazy.test.mjs",
         "tests/unit/career-legends.test.mjs",
+        "tests/unit/career-objectives.test.mjs",
         "tests/unit/career-parts-regs.test.mjs",
         "tests/unit/career-planning-ui-download.test.mjs",
         "tests/unit/career-planning.test.mjs",
@@ -1915,6 +1916,7 @@
         "tests/unit/editor-workspace.test.mjs",
         "tests/unit/garage-defaults.test.mjs",
         "tests/unit/grip-steer.test.mjs",
+        "tests/unit/hud-arrange-create.test.mjs",
         "tests/unit/hud-arrange-door.test.mjs",
         "tests/unit/hud-arrange.test.mjs",
         "tests/unit/input-bindings.test.mjs",
@@ -2980,6 +2982,11 @@
       "path": "js/career/career-market.js",
       "global": "CareerMarket",
       "roster": "tag"
+    },
+    {
+      "path": "js/career/career-objectives.js",
+      "global": "CareerObjectives",
+      "roster": "LAZY_CAREER"
     },
     {
       "path": "js/career/career-planning-ui.js",
