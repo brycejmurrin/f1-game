@@ -5137,7 +5137,8 @@ test("driving feel: the player tows with the AI's window and gain, the fronts lo
   // The car-draw frame step advances private visual phases. The numeric
   // multi-view/traction-isolation checks live in mirror-pass-carbuild.test.mjs.
   const cd = read("js/car/car-draw.js").replace(/^[ \t]*\/\/.*$/gm, "");
-  const phases = fnSource(cd, "function advanceWheelPhases(dt)");
+  // The phase step moved with the planted wheels into CarWheels.createRaceWheels (#9284 m3).
+  const phases = fnSource(read("js/car/car-wheels.js").replace(/^[ \t]*\/\/.*$/gm, ""), "function advanceWheelPhases(dt)");
   assert.match(phases, /CarWheels\.phaseStep\(c\.speed, dt, R, c\.wheelLock \|\| 0\)[\s\S]*phase\.front = CarWheels\.wrapPhase/,
     "frame step uses CarWheels.phaseStep (v/R·dt); fronts freeze via (1−lock)");
   assert.match(game, /const thr = c\.human \? onThrottle : !braking;/, "AI cars lift when they start braking");
@@ -6757,6 +6758,7 @@ test("menu player and cockpit preparation reuse the real race mesh keys", () => 
   const playerPartsFor = eval("(" + fnSource(read("js/car/car-draw.js"), "function playerPartsFor(") + ")");
   // js/car/car-draw.js reads the backend and the parts through the G façade and the livery through deps.
   const G = { gfx: { createMesh: x => x }, getTeamParts: () => ({}) };
+  const V = G;   // car-draw's read-only render view (#9284 m3): the evals below read V.gfx / V.camMode
   const deps = { resolveLivery: () => ({ c1: [], c2: [] }) };
   const carDecalNum = (t, c) => c.num;
   const putBoundedMesh = (cache, order, key, make) => cache[key] || (cache[key] = make());
@@ -6792,6 +6794,7 @@ test("selector car assets yield for costly work, skip cached waits, and cancel s
     // game.js helpers arrive through deps.
     const G = { headlessMode: false, teamIdx: 0, driverIdx: 1, camMode: 0, store: { rev: 1, get: (_key, fallback) => fallback },
                 cars: [{ live: true }], gfx: { warming: () => compiling } };
+    const V = G;   // the render view (#9284 m3): headless flips mid-run, so V is the live G
     const cars = G.cars, player = cars[0];
     const Teams = { LIST: [
       { id: "a", drivers: [{ num: 1 }, { num: 2 }] },
@@ -6842,6 +6845,8 @@ test("selector car assets yield for costly work, skip cached waits, and cancel s
     };
     // The prep's yield, the real one: no requestAnimationFrame in this scope, so it is the 32 ms timer above.
     const menuStepYield = eval("(" + fnSource(read("js/car/car-draw.js"), "function menuStepYield(") + ")");
+    // The first-person camera test, the real one (#9284 m3 named the four copies fpCam).
+    const fpCam = eval(read("js/car/car-draw.js").match(/const fpCam = (\(\) => [^;]+);/)[1]);
     const prepare = eval("(async function(current){" + fnBody(read("js/car/car-draw.js"), "prepareMenuCarAssets") + "})");
     await prepare(current);
     assert.equal(_mirrorWarmAllowed, false, "default settings keep experimental mirror warming off");

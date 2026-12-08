@@ -382,17 +382,18 @@ function annotations(jobId) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const argv = process.argv.slice(2);
-export const USAGE = `usage: node tools/ci/ci-watch.mjs [--sha <sha|ref> | --pr <n>] [--tests [--tail <n>]] [--pages] [--once] [--failures-only] [--wait] [--jobs] [--state <file|none>] [--timeout <min>] [--interval <s>] [--since <ISO>|none]
+export const USAGE = `usage: node tools/ci/ci-watch.mjs [--sha <sha|ref> | --pr <n> [--expected-head <full-sha>]] [--tests [--tail <n>]] [--pages] [--once] [--failures-only] [--wait] [--jobs] [--state <file|none>] [--timeout <min>] [--interval <s>] [--since <ISO>|none]
   Polls every workflow run for a SHA (default HEAD) every 60 s, with ETag conditional GETs (a 304 is free):
   one [ci-watch] line per job, a red\'s failing step,
   then one \`= ci <verdict>\` line (passed | failed | cancelled | superseded | none). --pages adds the Pages train.
   --failures-only: only red/cancelled jobs and the final line. --wait: long poll (12 h default timeout). --jobs: list waiting legs and exit.
   --pr <n>: watch the PR's head and print one PR line (head, draft|ready|merged, mergeable_state, labels) first.
+  --expected-head <full-sha>: refuse before checking CI if the PR head differs from the relayed head.
   --tests: per red job, the failing test titles and the last --tail <n> (default 20) lines of its log up to the error.
   --state <file|none>: reported-job keys across re-arms. --once polls one time and exits. --since: runs created earlier never count (default: the open PR's last
   ready flip / reopen; none = no floor). Details: the header of this file and skill steward (AGENTS.md rules 8, 12–13).
   An unknown flag prints this usage and exits 2.`;
-export const KNOWN_FLAGS = ["--sha", "--pr", "--tests", "--tail", "--pages", "--once", "--failures-only", "--wait", "--jobs", "--state", "--timeout", "--interval", "--since"];
+export const KNOWN_FLAGS = ["--sha", "--pr", "--expected-head", "--tests", "--tail", "--pages", "--once", "--failures-only", "--wait", "--jobs", "--state", "--timeout", "--interval", "--since"];
 // Only as the entry point: a module that imports this one keeps its own argv.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) strictFlags(argv, KNOWN_FLAGS, USAGE);
 const opt = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
@@ -482,14 +483,20 @@ export function triggerFloor(pr, request = api) {
  *  makes it the lookup (#8052 R2: no `pulls/N --jq head.sha` chained in front); else `ref` resolves to a full sha
  *  (actions/runs?head_sha= matches a FULL sha only: a short one read as "no run", 2026-09-27, and as `associated PR
  *  lookup: HTTP 422`, 2026-10-10). `since`: an ISO time, "none", or null = the open PR's trigger floor (#2259). */
-export function resolveTarget({ pr = null, ref = "HEAD", since: sinceArg = null, request = api, revParse } = {}) {
+export function resolveTarget({ pr = null, ref = "HEAD", expectedHead = null, since: sinceArg = null, request = api, revParse } = {}) {
   const lines = [];
+  if (expectedHead !== null && (pr === null || !/^[a-f0-9]{40}$/i.test(expectedHead))) {
+    return { error: "--expected-head requires --pr and a full 40-character SHA", lines };
+  }
   let prKnown = null;
   if (pr != null) {
     const got = fetchPr(pr, request);
     if (got.error) return { error: got.error, lines };
     prKnown = got.pr;
     lines.push(prLine(prKnown));
+    if (expectedHead !== null && prKnown.head.sha.toLowerCase() !== expectedHead.toLowerCase()) {
+      return { error: `PR #${pr} head moved to ${prKnown.head.sha}; relayed head ${expectedHead} is stale`, lines };
+    }
   }
   const resolved = resolveSha(prKnown ? prKnown.head.sha : ref, { request, ...(revParse ? { revParse } : {}) });
   if (resolved.error) return { error: resolved.error, lines };
@@ -673,7 +680,8 @@ async function watchPages(sha, { interval, deadline }) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (opt("--pr", null) != null && argv.includes("--sha")) { say("= ci unknown — give --sha or --pr, not both"); process.exit(2); }
-  const target = resolveTarget({ pr: opt("--pr", null), ref: opt("--sha", "HEAD"), since: opt("--since", null) });
+  const expectedHead = argv.includes("--expected-head") ? opt("--expected-head") || "" : null;
+  const target = resolveTarget({ pr: opt("--pr", null), ref: opt("--sha", "HEAD"), expectedHead, since: opt("--since", null) });
   for (const l of target.lines || []) say(l);
   if (target.error) { say(`= ci unknown — ${target.error}`); process.exit(3); }
   const { sha, since, tier } = target;

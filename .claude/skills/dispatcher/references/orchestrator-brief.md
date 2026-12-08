@@ -85,6 +85,9 @@ SAME function of `merge-train.mjs` or `merge-gate.mjs` as an open `land` PR wait
 
 ## The brief
 
+For protected paths, `brief.mjs render --attended` produces a handoff for the attended session and omits cloud
+launch metadata. Use the normal render path for a read-only investigation with protected paths outside OWNED.
+
 Generate it, never hand-write it: `node tools/ci/brief.mjs render --spec <spec.json> --sessions <list_sessions.json>`
 is the one home of the template, its spec fields (the tool's header) and its refusals (a missing STOP AT or tip
 state, a future `askAt`, `allow-protected`, "merged" in a worker's report, a literal `session_…`, a duplicate launch,

@@ -1,6 +1,6 @@
 ---
 name: f1-animation-cameras
-description: "Use when changing camera or animation motion: garage pit-work arrivals, chase, broadcast or Flyby cameras, camera tuners, follow blends, jumpy cuts, replay cameras that snap or keep a stale follow anchor after a seek. Not measuring lag or stills → playwright-probe; handling → tune-physics."
+description: "Use when changing camera or animation motion: garage pit-work arrivals, chase, broadcast or Flyby cameras, camera tuners, follow blends, jumpy cuts, replay cameras that snap or keep a stale anchor after a seek. Not measuring lag or stills → playwright-probe; handling → tune-physics."
 ---
 
 # Animation and cameras in f1-game

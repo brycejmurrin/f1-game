@@ -191,7 +191,8 @@ test("the cockpit lens draws the live mirror glass XOR the sky-tint fallback", (
     if (member) gfx.drawMirrorGlass = (m, b) => { calls.push(["glass", m, b]); return accepts; };
     const MirrorPass = { instance: () => (mp === null ? null : { drawing: () => mp === "drawing" }) };
     const make = new Function("G", "MirrorPass", "Car3D", "teamDecalState", "getMirrorGlass", "getMirrorFallback",
-      `const _mirrorFbOpts = { doubleSided: true, emissive: 0.55 }, _glassBase = new Float32Array(16);
+      `const V = G;   // car-draw's read-only render view (#9284 m3)
+       const _mirrorFbOpts = { doubleSided: true, emissive: 0.55 }, _glassBase = new Float32Array(16);
        let _glassQuads = null, _glassLive = 0, _glassFb = 0;
        ${fn}
        return { draw: drawMirrorLens, counts: () => [_glassLive, _glassFb], quads: () => _glassQuads };`);

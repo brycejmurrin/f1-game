@@ -1,6 +1,6 @@
 ---
 name: input-controls
-description: "Use when steering or controls misbehave: stuck touch steering or buttons on iPhone, phone-as-controller, gamepad dead zone or drift, tilt, keys leaking into menus, assists or the GRIP STEER slider. Not for: grip or understeer → tune-physics; menu focus → ui-menu-a11y; screenshots → playwright-probe."
+description: "Use when steering or controls misbehave: stuck touch steering or buttons on iPhone, phone-as-controller, gamepad dead zone or drift, tilt, assists or the GRIP STEER slider. Not for: grip or understeer → tune-physics; menu focus → ui-menu-a11y; screenshots → playwright-probe."
 ---
 
 # Driving input — devices, not forces

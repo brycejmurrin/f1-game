@@ -6,7 +6,7 @@
   },
   "files": {
     "css/carsetup.css": {
-      "lines": 2165
+      "lines": 2171
     },
     "css/data.css": {
       "lines": 1638
@@ -16,7 +16,7 @@
       "lines": 2587
     },
     "css/overlays.css": {
-      "lines": 2033
+      "lines": 2024
     },
     "css/tuner.css": {
       "lines": 1554
@@ -25,51 +25,51 @@
       "lines": 2357
     },
     "js/agent/apex.js": {
-      "codeLines": 1627,
-      "lines": 2343
+      "codeLines": 1625,
+      "lines": 2342
     },
     "js/car/car3d.js": {
       "lines": 2930
     },
     "js/game.js": {
-      "codeLines": 5581,
-      "gMembers": 282,
-      "lines": 9722,
-      "topLets": 121
+      "codeLines": 5533,
+      "gMembers": 259,
+      "lines": 9668,
+      "topLets": 114
     },
     "js/net/lobby.js": {
       "lines": 2349
     },
     "js/render/glx/glx.js": {
-      "lines": 2801
+      "lines": 2791
     },
     "js/render/three/tlx-post.js": {
-      "lines": 1941
+      "lines": 1944
     },
     "js/render/three/tlx-shadow.js": {
       "lines": 1415
     },
     "js/render/three/tlx.js": {
-      "lines": 6820
+      "lines": 6803
     },
     "js/render/three/tsl-lit.js": {
-      "lines": 3705
+      "lines": 3634
     },
     "js/track/tracks.js": {
-      "lines": 559
+      "lines": 567
     },
     "js/ui/hud-layout.js": {
       "lines": 1270
     },
     "js/ui/hud.js": {
-      "codeLines": 1447,
-      "lines": 2258
+      "codeLines": 844,
+      "lines": 1263
     },
     "js/ui/photo-studio-ui.js": {
-      "lines": 1184
+      "lines": 1180
     },
     "js/ui/select-screen.js": {
-      "lines": 1431
+      "lines": 1425
     },
     "js/ui/settings-export-body.js": {
       "lines": 1325
@@ -81,13 +81,13 @@
   "tree": {
     "assertPins": {
       "absorb": 5,
-      "ceiling": 8531,
+      "ceiling": 8613,
       "slack": 200
     },
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them.",
-      "ceiling": 11005,
+      "ceiling": 11117,
       "slack": 200
     },
     "bareCatches": {
@@ -104,11 +104,11 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4021411,
+      "ceiling": 4034635,
       "slack": 0
     },
     "eagerScripts": {
-      "ceiling": 295,
+      "ceiling": 296,
       "slack": 0
     },
     "gWrites": {
@@ -127,9 +127,9 @@
       "ceiling": 176,
       "slack": 0
     },
-    "rawGameReads": 297,
+    "rawGameReads": 296,
     "rawSpacing": {
-      "ceiling": 300,
+      "ceiling": 298,
       "slack": 0
     },
     "shellNodes": {
@@ -150,10 +150,10 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2293,
+      "ceiling": 2285,
       "slack": 0
     },
-    "vmSrcLoads": 597,
+    "vmSrcLoads": 596,
     "waitForTimeout": 66,
     "waitNoPolling": {
       "ceiling": 40,

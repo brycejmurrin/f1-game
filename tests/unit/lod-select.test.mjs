@@ -1,0 +1,201 @@
+/* lod-select.test.mjs — #6547 step 6: the GLX visible set over a recorded camera path.
+ *
+ * CHARACTERIZATION PIN. The real js/render/glx/glx.js boots on the recording
+ * WebGL2 mock (tests/helpers/glx-mock.mjs) and culls one celled instanced batch
+ * (2,400 instances on a 600 m ring, the 72 m prop cell) along a 48-eye lap with
+ * the draw-distance cap and the fog wall switching on and off. Each frame's
+ * camera pack (the instance ids in pack order) and the lamp-reach shadow pack
+ * are hashed. EXPECTED was recorded from the tip before LodSelect existed
+ * (e2d5c439): routing cullInstances through LodSelect must not change one id
+ * or its order, with the cell-set cache on and off (apex26.instCellCache=0).
+ *
+ * Run: node --test tests/unit/lod-select.test.mjs   (RECORD=1 prints the table)
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { bootGlx } from "../helpers/glx-mock.mjs";
+import { ROOT } from "../helpers/root.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
+
+const N = 2400, RING = 600, FRAMES = 48;
+
+// Deterministic scatter (LCG): instance i carries its id in the translation's spare w-row slot.
+function instances() {
+  const m = new Float32Array(N * 16);
+  let s = 12345;
+  const rnd = () => ((s = (s * 1103515245 + 12345) >>> 0) / 4294967296);
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2, r = RING + (rnd() - 0.5) * 160, o = i * 16;
+    m[o] = 1; m[o + 5] = 1; m[o + 10] = 1; m[o + 15] = 1;
+    m[o + 12] = Math.cos(a) * r; m[o + 13] = rnd() * 25; m[o + 14] = Math.sin(a) * r;
+    m[o + 3] = i;   // id (column 0 w): never read by the cull, copied by the pack
+  }
+  return m;
+}
+const BOX = { pos: [-2, 0, -2, 2, 0, -2, 2, 4, 2, -2, 4, 2], nrm: [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0],
+  col: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], idx: [0, 1, 2, 0, 2, 3] };
+
+// Column-major perspective (GL clip) and lookAt.
+function perspective(fovY, aspect, near, far) {
+  const f = 1 / Math.tan(fovY / 2), nf = 1 / (near - far), o = new Float32Array(16);
+  o[0] = f / aspect; o[5] = f; o[10] = (far + near) * nf; o[11] = -1; o[14] = 2 * far * near * nf;
+  return o;
+}
+function lookAt(e, t) {
+  let zx = e[0] - t[0], zy = e[1] - t[1], zz = e[2] - t[2];
+  let l = Math.hypot(zx, zy, zz); zx /= l; zy /= l; zz /= l;
+  let xx = zz, xy = 0, xz = -zx;   // up (0,1,0) × z
+  l = Math.hypot(xx, xy, xz); xx /= l; xy /= l; xz /= l;
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  const o = new Float32Array(16);
+  o[0] = xx; o[4] = xy; o[8] = xz; o[1] = yx; o[5] = yy; o[9] = yz; o[2] = zx; o[6] = zy; o[10] = zz;
+  o[12] = -(xx * e[0] + xy * e[1] + xz * e[2]); o[13] = -(yx * e[0] + yy * e[1] + yz * e[2]);
+  o[14] = -(zx * e[0] + zy * e[1] + zz * e[2]); o[15] = 1;
+  return o;
+}
+function mul(a, b) {
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let v = 0;
+    for (let k = 0; k < 4; k++) v += a[k * 4 + r] * b[c * 4 + k];
+    o[c * 4 + r] = v;
+  }
+  return o;
+}
+// The recorded path: a lap at chase height, the FOV breathing between 50° and 70°,
+// the hard cap and the fog wall (flat and height-thinned) toggling frame to frame.
+function framePath(i) {
+  const a = (i / FRAMES) * Math.PI * 2, r = RING + Math.sin(i) * 30;
+  const eye = [Math.cos(a) * r, 3 + (i % 5), Math.sin(a) * r];
+  const at = [Math.cos(a + 0.2) * RING, 2, Math.sin(a + 0.2) * RING];
+  const fov = (60 + Math.sin(i * 0.7) * 10) * Math.PI / 180;
+  const proj = perspective(fov, 852 / 393, 0.5, 2500);
+  const cullDist = [0, 400, 250, 0][i % 4];
+  const cullFog = [null, null, [0.006, 0], [0.008, 0.02]][(i >> 1) % 4];
+  return { eye, proj, viewProj: mul(proj, lookAt(eye, at)), cullDist, cullFog };
+}
+const fnv = (ids) => { let h = 0x811c9dc5; for (const v of ids) { h ^= v; h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); };
+const idsOf = (pack, n) => { const out = new Array(n); for (let j = 0; j < n; j++) out[j] = pack[j * 16 + 3]; return out; };
+
+function walk(ls) {
+  const h = bootGlx({ ls });
+  const batch = h.GLX.createInstancedBatch(BOX, instances(), null, { cellSize: 72, radius: 4 });
+  const rows = [];
+  for (let i = 0; i < FRAMES; i++) {
+    const f = framePath(i);
+    h.GLX.begin(h.frame(f));
+    const planes = h.GLX.makeFrustumPlanes(f.viewProj);
+    const n = h.GLX.cullInstances(batch, planes);
+    const again = h.GLX.cullInstances(batch, planes);   // the cache hit returns the same count
+    assert.equal(again, n, `frame ${i}: a repeat cull is the same set`);
+    const sn = h.GLX.cullInstances(batch, planes, { upload: false, reach: [f.eye[0], f.eye[1], f.eye[2], 180] });
+    rows.push(`${n}:${fnv(idsOf(batch.packMatrices, n))}/${sn}:${fnv(idsOf(batch._shadowPacked, sn))}`);
+  }
+  return rows;
+}
+
+// Recorded at e2d5c439 (before LodSelect) with RECORD=1.
+// Each row is `camera count:hash/shadow count:hash`.
+const EXPECTED = ["818:c7283e79/152:8ba47b81","296:ead469fc/133:2c132834","187:35361731/147:dd99d653","872:cecfd4fc/145:571d94e2","385:7333f186/168:36e5588d","319:4e605490/152:bbd82007","193:c9a7afaf/153:97a07933","445:a27031c2/180:126e54e4","931:49598879/169:66389e05","318:ec0b28e3/169:191fbeb1","230:8b963070/182:1a824050","699:c17c8be0/158:c8bfba0f","404:5809df7b/184:89781617","322:1072dda0/173:2754b82b","188:8b026fcc/146:8153d83e","442:b7aef530/138:6915673c","675:df191d15/141:256baa3e","316:f18e38e2/151:ba1fbb8","188:adc7dabe/141:f1eaf31","907:9e70040f/179:673bc437","363:bb939de3/165:db9c6f09","316:8a9fdc38/172:16a4fdb7","225:d300d92a/175:59dc0f7c","442:949ed7bc/165:4644fb93","601:5e616d25/161:f6a3a343","291:34205259/140:7d4a151e","188:eaa5d590/146:a2685b9a","965:225090c0/138:4b33fd52","350:13879ca6/134:c35e3846","316:577cde92/166:2b2c430d","204:2b63e11f/156:7f71b1ba","438:1b6c210b/158:971649e2","888:1cee8384/165:503dbd36","309:bd6f4740/166:ca756dba","204:e6d66004/159:a37c5088","691:f399d030/158:c3cd58d","409:46f65f22/182:122806b9","321:97564106/158:c0ada66","188:68a26446/147:1c8f325b","407:44cee10f/140:35e0131b","959:43623cef/146:7e58356d","314:4cd547ce/163:57b67f8e","191:b4b75df4/141:a25a35c6","569:12290266/120:908aeefe","344:2e8e09a4/157:b78df0bc","308:9d00221a/166:c9d2df39","222:7bfbb513/174:4a27acba","441:436402c5/163:9b9e3329"];
+
+test("GLX visible set over the recorded camera path equals the pre-LodSelect tip", () => {
+  const rows = walk({});
+  if (process.env.RECORD) { console.log(JSON.stringify(rows)); return; }
+  assert.ok(rows.some((r) => !r.startsWith("0:")), "the path sees instances");
+  assert.ok(rows.some((r) => r.startsWith("0:") || +r.split(":")[0] < N / 4), "the path culls");
+  assert.deepEqual(rows, EXPECTED);
+});
+
+test("the cell-set cache off (apex26.instCellCache=0) culls the same set", () => {
+  assert.deepEqual(walk({ "apex26.instCellCache": "0" }), walk({}));
+});
+
+// ---- LodSelect, pure (frustum.js + inst-cells.js + lod-select.js in a VM) ----
+function loadPure() {
+  const ctx = vm.createContext({ Math, Object, Array, Number, Float32Array, Float64Array, Int8Array, Int32Array, WeakMap, Map,
+    URLSearchParams, localStorage: { getItem: () => null }, location: { search: "" } });
+  for (const f of ["js/render/shared/frustum.js", "js/render/shared/inst-cells.js", "js/render/shared/lod-select.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  return vm.runInContext("({ Frustum, InstCells, LodSelect })", ctx);
+}
+function cellsOf(Frustum) {
+  const m = instances();
+  return Frustum.bucketInstances(m, N, BOX.pos, 72, 4);
+}
+
+test("LodSelect.select with no bands is InstCells.collectVisible over the path", () => {
+  const { Frustum, InstCells, LodSelect } = loadPure();
+  const cells = cellsOf(Frustum);
+  const a = new Int32Array(cells.length), b = new Int32Array(cells.length);
+  for (let i = 0; i < FRAMES; i++) {
+    const f = framePath(i), planes = Frustum.makeFrustumPlanes(f.viewProj);
+    for (const eye of [f.eye, null]) {
+      const na = InstCells.collectVisible(planes, cells, a, Frustum.aabbInFrustum, eye, f.cullDist, f.cullFog);
+      const nb = LodSelect.select(planes, cells, b, Frustum.aabbInFrustum, eye, f.cullDist, f.cullFog);
+      assert.deepEqual(Array.from(b.subarray(0, nb)), Array.from(a.subarray(0, na)), `frame ${i} eye ${!!eye}`);
+    }
+  }
+});
+
+test("px bands: a metre cut at the reference view is the same cut in px", () => {
+  const { LodSelect } = loadPure();
+  assert.equal(LodSelect.REF.hPx, 1179, "iPhone 15 landscape, 393 CSS px at 3x");
+  assert.ok(Math.abs(LodSelect.REF.fovY - Math.PI / 3) < 1e-12, "60 deg, FieldLod's reference lens");
+  for (const [r, m] of [[6, 40], [1, 45], [2, 120], [12, 250]]) {
+    const px = LodSelect.fromMetres(r, m);
+    assert.ok(Math.abs(LodSelect.metresAt(r, px) - m) < 1e-9, `${r} m radius at ${m} m round-trips`);
+    const bands = [{ band: "near", px }, { band: "far", px: 0 }];
+    assert.equal(LodSelect.bandIndex(bands, LodSelect.pxAt(r, m * 0.999)), 0, "inside the cut: near");
+    assert.equal(LodSelect.bandIndex(bands, LodSelect.pxAt(r, m * 1.001)), 1, "past the cut: far");
+  }
+  // A taller view (the 2234 px MacBook panel) keeps the near band further out than the phone.
+  const px = LodSelect.fromMetres(6, 40), bands = [{ band: "near", px }, { band: "far", px: 0 }];
+  assert.equal(LodSelect.bandIndex(bands, LodSelect.pxAt(6, 70, 2234)), 0);
+  assert.equal(LodSelect.bandIndex(bands, LodSelect.pxAt(6, 70)), 1);
+});
+
+test("bands hold within +-10 % of the distance (FieldLod's hysteresis)", () => {
+  const { LodSelect } = loadPure();
+  const cut = 50, px = LodSelect.fromMetres(1, cut), bands = [{ band: "near", px }, { band: "far", px: 0 }];
+  const at = (m, prev) => LodSelect.bandIndex(bands, LodSelect.pxAt(1, m), prev);
+  assert.equal(at(cut * 1.05, 0), 0, "near holds to +10 %");
+  assert.equal(at(cut * 1.12, 0), 1, "and drops past it");
+  assert.equal(at(cut * 0.95, 1), 1, "far holds to -10 %");
+  assert.equal(at(cut * 0.88, 1), 0, "and returns inside it");
+});
+
+test("a banded batch keeps only its band's cells; the band batches partition the visible set", () => {
+  const { Frustum, LodSelect } = loadPure();
+  const cells = cellsOf(Frustum), f = framePath(3), planes = Frustum.makeFrustumPlanes(f.viewProj);
+  const all = new Int32Array(cells.length);
+  const nAll = LodSelect.select(planes, cells, all, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog);
+  const bands = [{ band: "near", px: LodSelect.fromMetres(6, 120) }, { band: "far", px: 0 }];
+  const prev = new Int8Array(cells.length).fill(-1), got = [];
+  for (let band = 0; band < 2; band++) {
+    const ks = new Int32Array(cells.length);
+    const n = LodSelect.select(planes, cells, ks, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog, { r: 6, bands, band, prev });
+    assert.ok(n > 0 && n < nAll, `band ${band} holds some of the ${nAll} cells`);
+    got.push(...ks.subarray(0, n));
+  }
+  assert.deepEqual(got.sort((x, y) => x - y), Array.from(all.subarray(0, nAll)).sort((x, y) => x - y));
+  // A shadow cull (eye null) ignores bands: casters stay whole.
+  const ks = new Int32Array(cells.length);
+  assert.equal(LodSelect.select(planes, cells, ks, Frustum.aabbInFrustum, null, 0, null, { r: 6, bands, band: 1, prev }),
+    LodSelect.select(planes, cells, ks, Frustum.aabbInFrustum, null, 0, null));
+});
+
+test("GLX cullInstances routes its cell pick through LodSelect", () => {
+  const h = bootGlx();
+  const batch = h.GLX.createInstancedBatch(BOX, instances(), null, { cellSize: 72, radius: 4 });
+  const LS = h.sandbox.LodSelect;
+  let calls = 0;
+  const real = LS.select;
+  h.sandbox.LodSelect = Object.freeze({ ...LS, select: (...a) => { calls++; return real(...a); } });
+  const f = framePath(0);
+  h.GLX.begin(h.frame(f));
+  h.GLX.cullInstances(batch, h.GLX.makeFrustumPlanes(f.viewProj));
+  assert.equal(calls, 1);
+});
