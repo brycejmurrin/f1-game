@@ -85,7 +85,8 @@ do not do: record it in the PR body and add `needs-decision`.
   node tools/ci/gh-body.mjs --pr <n> --append "<item>"
   ```
   Never fetch → edit → PATCH the body by hand; write a body or comment file in ONE call and post it in the NEXT
-  (`node tools/ci/gh-post.mjs --pr <n> --body-file <file>`). Read a PR's or issue's comments with
+  (`node tools/ci/gh-post.mjs --pr <n> --body-file <file>`); many posts are one literal file and one call each, never a
+  `for … gh api` write loop (`bash-guard` and the classifier refuse it, #8584 E2). Read a PR's or issue's comments with
   `node tools/ci/gh-comments.mjs --issue <n> --last 5` (`gh pr view` / `gh issue view` are refused). Refresh the
   Hand-off block at every push and whenever you add `land`, `needs-owner` or `needs-decision`.
 - After each commit, read the pre-commit hook's `RAISED <scope> <metric>: <old> -> <new> (+N, …)` lines (the hook
