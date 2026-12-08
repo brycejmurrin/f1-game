@@ -82,12 +82,6 @@ const PhoneRecorder = (function () {
     return out;
   }
 
-  function median(a) {
-    if (!a.length) return 0;
-    const s = a.slice().sort((x, y) => x - y);
-    return s[s.length >> 1];
-  }
-
   function probeGl() {
     const out = { ok: false };
     if (typeof document === "undefined") return out;
@@ -276,7 +270,7 @@ const PhoneRecorder = (function () {
       if (lastFrameAt && !rec.cadence) {
         deltas.push(now - lastFrameAt);
         if (deltas.length >= CADENCE_FRAMES) {
-          const m = median(deltas);
+          const m = PerfSpans.median(deltas);   // upper-middle; the window is never empty here
           rec.cadence = { metric: "raf-callback", frames: deltas.length, medianMs: r2(m), hz: m > 0 ? r2(1000 / m) : null,
             maxMs: r2(Math.max.apply(null, deltas)) };
           deltas = [];

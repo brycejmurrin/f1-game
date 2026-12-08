@@ -81,12 +81,16 @@ test("bench-run pathPrefs: three.js plus THREE PATH (tlxForceGL 0 = WebGPU, 1 = 
   assert.equal(B.pathPrefs(null, mine), mine);
 });
 
-test("bench-run median: odd, even, empty, and nulls skipped", () => {
-  const B = load();
-  assert.equal(B.median([3, 1, 2]), 2);
-  assert.equal(B.median([4, 1, 2, 3]), 2.5);
-  assert.equal(B.median([]), null);
-  assert.equal(B.median([null, 5, undefined]), 5);
+test("bench-run's median home PerfSpans.medianMean: odd, even, empty, and nulls skipped (#9200)", () => {
+  const P = vm.runInNewContext(SPANS + ";PerfSpans", { performance: { now: () => 0 } }, { filename: absSrc("js/perf/spans.js") });
+  assert.equal(P.medianMean([3, 1, 2]), 2);
+  assert.equal(P.medianMean([4, 1, 2, 3]), 2.5);
+  assert.equal(P.medianMean([]), null);
+  assert.equal(P.medianMean([null, 5, undefined]), 5);
+  // The upper-middle median the other perf readers share: even takes the higher of the middle pair.
+  assert.equal(P.median([4, 1, 2, 3]), 3);
+  assert.equal(P.median([3, 1, 2]), 2);
+  assert.equal(P.median([]), null);
 });
 
 test("bench-run summarize: per bound api, medians over finished legs only; failed and reloaded legs do not count", () => {
