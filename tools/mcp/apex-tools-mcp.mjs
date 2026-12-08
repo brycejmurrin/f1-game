@@ -2212,7 +2212,7 @@ export async function withCursorVerdict(pending) {
     body.stdout = "";
   } else {
     const diagnostic = body.out.providerError;
-    const why = { 1: diagnostic?.code || (verdict === "BUSY" || verdict === "NOT_CANCELLABLE" ? verdict.toLowerCase() : "cli_error"), 2: "no_key", 3: verdict === "TWIN" ? "twin" : "refused", 124: "still_running" }[body.exit];
+    const why = { 1: diagnostic?.code || (verdict === "BUSY" || verdict === "NOT_CANCELLABLE" ? verdict.toLowerCase() : "cli_error"), 2: "no_key", 3: verdict === "TWIN" ? "twin" : "refused", 124: "still_running" }[body.exit] || "cli_error";
     body.ok = false;
     body.error = why;
     body.message = body.exit === 1 && diagnostic?.message ? diagnostic.message : first.slice(0, 300) || `cursor-agents exited ${body.exit}`;
@@ -2220,6 +2220,7 @@ export async function withCursorVerdict(pending) {
     body.stdout = "";
   }
   result.content[0].text = JSON.stringify(body);
+  result.structuredContent = body;
   if (body.ok === false) result.isError = true;
   return result;
 }

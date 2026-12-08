@@ -9,7 +9,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {CONTRACT,GATEWAY_TOOLS,RELEASE,UPSTREAMS} from './chat-gateway.mjs';
-import {validateHarnessRead} from './apex-harness-sessions.mjs';
+import {safeText, validateHarnessRead} from './apex-harness-sessions.mjs';
 import { isMain } from "../lib/is-main.mjs";
 import {DIGEST_FORMAT, inputSchemaDigest, normalizeHostName, verifyNativeGatewayReceipt} from './doctor-catalog.mjs';
 export {normalizeHostName};
@@ -49,7 +49,7 @@ const HARNESS_ISSUE = 8679;
 const HARNESS_ERRORS = new Set(['cli_unavailable', 'scope_required', 'issue_read_failed', 'inbox_read_failed', 'issue_closed',
   'invalid_comments', 'scan_limit', 'timeout', 'cancelled']);
 const PROVIDER_ERRORS = new Set(['missing_credential', 'scope_required', 'runtime_unavailable', 'auth_denied', 'access_denied',
-  'egress_blocked', 'transport_error', 'timeout', 'rate_limited', 'cancelled', 'read_failed']);
+  'egress_blocked', 'transport_error', 'timeout', 'rate_limited', 'cancelled', 'read_failed', 'unsupported']);
 const PROVIDER_ACCESS = new Set(['ready', 'empty', 'empty_page']);
 const harnessCapabilities = body => body?.ok === true && Array.isArray(body.operations) &&
   body.operations.includes('capabilities') && Array.isArray(body.providers) && body.providers.length > 0;
@@ -82,7 +82,12 @@ function harnessProbes(provider, account) {
       failure: body => {
         const probe = readiness(body);
         if (body?.ok === false && typeof body.error === 'string' && /^[a-z_]+$/.test(body.error)) return body.error;
-        return probe?.check === 'scoped_list' && PROVIDER_ERRORS.has(probe.state) ? probe.state : null;
+        if (probe?.check !== 'scoped_list' || !PROVIDER_ERRORS.has(probe.state)) return null;
+        return probe.state === 'unsupported' ? 'provider_unsupported' : probe.state;
+      },
+      recovery: body => {
+        const probe = readiness(body);
+        return probe?.state === 'unsupported' && typeof probe.next === 'string' ? safeText(probe.next, 240) : null;
       },
       valid: body => {
         if (!harnessCapabilities(body)) return false;
@@ -181,7 +186,7 @@ export async function checkHostedCanary(client, expectedCheckout, {expectedCaptu
   let apexStartedAt;
   const selectedProbes = checkHarness || harnessProvider
     ? [...CANARY_PROBES, ...harnessProbes(harnessProvider, harnessAccount)] : CANARY_PROBES;
-  for (const {name, args, valid, failure, timeout = PROBE_TIMEOUT_MS} of selectedProbes) {
+  for (const {name, args, valid, failure, recovery, timeout = PROBE_TIMEOUT_MS} of selectedProbes) {
     if (!entries.has(name)) {
       probes.push({name, status: 'unavailable'});
       continue;
@@ -197,7 +202,9 @@ export async function checkHostedCanary(client, expectedCheckout, {expectedCaptu
         else if (identity.stale !== false || !Number.isFinite(Date.parse(identity.startedAt))) reason = 'apex_probe_freshness_unverified';
         else apexStartedAt = identity.startedAt;
       }
-      probes.push({name, status: reason ? 'fail' : 'pass', latencyMs: Math.round(performance.now() - start), ...(reason && {reason})});
+      const next = reason && recovery?.(body);
+      probes.push({name, status: reason ? 'fail' : 'pass', latencyMs: Math.round(performance.now() - start),
+        ...(reason && {reason}), ...(next && {next})});
     } catch {
       probes.push({name, status: 'fail', reason: 'request_failed', latencyMs: Math.round(performance.now() - start)});
     }

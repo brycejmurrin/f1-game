@@ -776,10 +776,35 @@ test("Cursor transcript deduplicates tool updates and separates tool outcomes fr
   stream = visible + update("tool-call-started", { callId: "call-1" }) +
     tool("call-1", "completed", { args: { toolName: "apex_harness_issue" }, truncated: { result: true } }) + end();
   assert.deepEqual((await read()).evidence.turns, [{ ...turn, toolCoverage: "partial",
-    toolCalls: [{ id: "call-1", name: "apex_harness_issue", status: "unknown" }] }]);
+    toolCalls: [{ id: "call-1", name: "apex_harness_issue", status: "unknown", statusReason: "truncated" }] }]);
   stream = visible + update("tool-call-started", { callId: "call-1" }) + update("tool-call-completed", { callId: "call-1" }) + end();
   assert.deepEqual((await read()).evidence.turns, [{ ...turn, toolCoverage: "partial",
-    toolCalls: [{ id: "call-1", name: null, status: "unknown" }] }]);
+    toolCalls: [{ id: "call-1", name: null, status: "unknown", statusReason: "not_recorded" }] }]);
+  stream = visible + tool("anonymous", "completed", { result: { success: {} }, truncated: { args: true } }) + end();
+  const unidentified = (await read()).evidence.turns[0];
+  assert.equal(unidentified.toolCoverage, "partial");
+  assert.deepEqual(unidentified.toolCalls[0], { id: "anonymous", name: null, status: "succeeded", identityReason: "truncated" });
+  stream = visible + tool("mismatch", "running", { args: { toolName: "first_tool" } }) +
+    tool("mismatch", "completed", { args: { toolName: "other_tool" }, result: { success: {} } }) +
+    tool("clipped-error", "completed", { args: { toolName: "other_tool" },
+      result: { error: { message: privateData } }, truncated: { result: true } }) +
+    tool("logical-error", "completed", { args: { toolName: "other_tool" }, result: { success: { isError: false,
+      structuredContent: { success: false } } } }) + end();
+  assert.deepEqual((await read()).evidence.turns[0].toolCalls, [
+    { id: "mismatch", name: null, status: "unknown", statusReason: "ambiguous" },
+    { id: "clipped-error", name: "other_tool", status: "failed" },
+    { id: "logical-error", name: "other_tool", status: "failed" },
+  ]);
+  const issueUrl = "https://github.com/brycejmurrin/f1-game/issues/8679";
+  const completeFrame = frame("result", { runId, status: "FINISHED", text: issueUrl });
+  stream = visible + update("turn-ended") + frame("assistant", { text: "another turn" }) + update("turn-ended") +
+    completeFrame + frame("done", {});
+  const multiple = await read({ limit: 10 });
+  assert.deepEqual(multiple.items.map(({ text }) => text), ["first", "second", "another turn", issueUrl]);
+  assert.deepEqual(multiple.run, { id: runId, status: "FINISHED" });
+  assert.equal(multiple.evidence.run.status, "completed");
+  stream = visible + completeFrame + frame("assistant", { text: "late" }) + frame("done", {});
+  assert.deepEqual((await read()).transcriptCompleteness, { state: "partial", reason: "invalid_terminal" });
   const compositeId = `call-3\n${privateData}`;
   stream = visible + tool(compositeId, "running", { args: { toolName: "apex_harness_issue" } }) +
     tool(compositeId, "completed", { result: { error: { message: privateData } } }) +
@@ -799,12 +824,24 @@ test("Cursor transcript deduplicates tool updates and separates tool outcomes fr
   assert.deepEqual(old.evidence.turns, [{ ...noCalls, turnId: earlierRunId }]);
   assert.deepEqual(readPaths.slice(-3), [`/v1/agents/${sessionId}`, `/v1/agents/${sessionId}/runs/${earlierRunId}`,
     `/v1/agents/${sessionId}/runs/${earlierRunId}/stream`]);
+  const exact = await read({ operation: "status", runId: earlierRunId });
+  assert.deepEqual(exact.run, { id: earlierRunId, status: "UNKNOWN" });
   earlierRunAgent = "another-agent";
   assert.equal((await read({ runId: earlierRunId })).error, "run_out_of_scope");
   assert.equal(readPaths.at(-1), `/v1/agents/${sessionId}/runs/${earlierRunId}`);
   const readsBeforeInvalidSelectors = readPaths.length;
   assert.equal((await read({ runId: "../other-run" })).error, "bad_args");
-  assert.equal((await read({ runId: earlierRunId, operation: "status" })).error, "bad_args");
   assert.equal((await read({ runId: earlierRunId, provider: "grok-cloud" })).error, "bad_args");
+  assert.equal((await read({ sessionId: "unsupported-id", dryRun: true })).error, "bad_args");
   assert.equal(readPaths.length, readsBeforeInvalidSelectors);
+
+  const prefix = "A synthetic transcript sentence. ".repeat(70);
+  stream = frame("user", { text: prefix + "first bounded tail" }) + frame("assistant", { text: "reply" }) + end();
+  const anchored = await read();
+  assert.ok(anchored.nextCursor);
+  stream = frame("user", { text: prefix + "changed bounded tail" }) + frame("assistant", { text: "reply" }) + end();
+  assert.equal((await read({ cursor: anchored.nextCursor })).error, "stale_cursor");
+  stream = visible + tool("proof", "completed", { args: { toolName: "apex_harness_issue" },
+    result: { success: { structuredContent: { ok: true, issue: { number: 8679, state: "open", url: issueUrl } } } } }) + end();
+  assert.deepEqual((await read()).evidence.turns[0].toolCalls[0].issue, { ok: true, issueNumber: 8679, state: "open" });
 });

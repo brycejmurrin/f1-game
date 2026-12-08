@@ -3,13 +3,15 @@ import { createHash, createHmac } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createClaudeAgents } from "../ci/claude-agents.mjs";
-import { parseSse } from "../lib/cursor-transcript.mjs";
-import { readCodexSession } from "./apex-harness-codex.mjs";
+import { parseSseFrames } from "../lib/cursor-transcript.mjs";
+import { CODEX_CURSOR_LIMIT, readCodexSession } from "./apex-harness-codex.mjs";
 import { readGrokSession } from "./apex-harness-grok.mjs";
 import { grokLocalCapability, readGrokLocalSession } from "./apex-harness-grok-local.mjs";
 import { claudeLocalCapability, readClaudeLocalSession } from "./apex-harness-claude-local.mjs";
 import { ACCOUNT_SCHEMA, harnessAccounts, harnessCliEnv, listHarnessAccounts, selectHarnessAccount } from "./apex-harness-accounts.mjs";
 import { limitTranscriptText, safeText, scanText, TRANSCRIPT_SCAN_LIMIT, TRANSCRIPT_TEXT_LIMIT } from "./apex-harness-text.mjs";
+import { REPO } from "../ci/github-api.mjs";
+import { readIssueProof, readToolOutcome } from "../lib/harness-receipts.mjs";
 export { safeText } from "./apex-harness-text.mjs";
 
 const git = promisify(execFile);
@@ -43,7 +45,7 @@ export const HARNESS_CATALOG = [{
       runId: { type: "string", minLength: 1, maxLength: 200 },
       limit: { type: "integer", minimum: 1, maximum: MAX_PAGE },
       view: { type: "string", enum: views },
-      cursor: { type: "string", minLength: 1, maxLength: 1152 },
+      cursor: { type: "string", minLength: 1, maxLength: CODEX_CURSOR_LIMIT },
       probe: { type: "boolean" },
       dryRun: { type: "boolean" },
     },
@@ -54,6 +56,17 @@ export const HARNESS_CATALOG = [{
 const fail = (error, message, source) => ({ ok: false, error, message, ...(source && { source }) });
 const page = (source, items, nextCursor, extra) => ({ ok: true, source, items, nextCursor: nextCursor || null, ...extra });
 const summarize = (source, session) => ({ ok: true, source, session });
+
+function withIsoTimestamps(session) {
+  const timestamps = {};
+  for (const key of ["createdAt", "updatedAt"]) {
+    const value = session[key];
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(value)) continue;
+    const time = Date.parse(value);
+    if (Number.isFinite(time)) timestamps[`${key}Iso`] = new Date(time).toISOString();
+  }
+  return { ...session, ...timestamps };
+}
 
 function capabilities(env) {
   const grokLocal = grokLocalCapability(env);
@@ -66,7 +79,7 @@ function capabilities(env) {
     { provider: "codex-local", source: "codex-app-server", scope: "exact local checkout", requires: ["Codex CLI with App Server"] },
     { ...claudeLocal, readiness: { check: "configuration", state: claudeLocal.configured ? "unchecked" : "runtime_unavailable" } },
     { provider: "claude-cloud", source: CLAUDE_CLOUD_SOURCE, scope: "registered_references", live: false,
-      operations: ["list"], requires: ["A named Claude Code profile"], listPagination: false,
+      operations: ["list"], requires: ["A named Claude Code profile"], listPagination: true,
       readiness: { check: "configuration", state: "scope_required" } },
   ].map((row) => ({ readiness: { check: "configuration", state: "unchecked" }, ...row }));
 }
@@ -84,6 +97,9 @@ function listReadiness(result) {
   if (!result.ok) return { check: "scoped_list", state: readinessByError[result.error] ?? "read_failed", error: result.error,
     ...(result.error === "provider_unsupported" && { next: result.next }) };
   const visibleSessions = result.items.length;
+  if (!visibleSessions && result.listCompleteness?.reason === "malformed_rows") {
+    return { check: "scoped_list", state: "read_failed", error: "provider_output", listCompleteness: result.listCompleteness };
+  }
   if (result.scope === "registered_references") {
     return { check: "registered_references", state: result.registryState, visibleSessions, live: false };
   }
@@ -157,7 +173,7 @@ async function boundedCursorStream(response, signal) {
       text += decoder.decode(value, { stream: true });
     }
   } catch (error) {
-    if (!signal.aborted) throw error;
+    if (!signal.aborted) cutoff = "transport_interrupted";
   } finally {
     signal.removeEventListener("abort", cancel);
     if (!ended) cancel();
@@ -169,7 +185,9 @@ async function boundedCursorStream(response, signal) {
   // frame. Retain only frames whose blank-line terminator arrived.
   const lf = text.lastIndexOf("\n\n");
   const crlf = text.lastIndexOf("\n\r\n");
-  const end = Math.max(lf < 0 ? 0 : lf + 2, crlf < 0 ? 0 : crlf + 3);
+  const cr = text.lastIndexOf("\r\r");
+  const end = Math.max(lf < 0 ? 0 : lf + 2, crlf < 0 ? 0 : crlf + 3, cr < 0 ? 0 : cr + 2);
+  if (!end && cutoff === "transport_interrupted") throw new ProviderReadError("transport_error", "The provider stream disconnected before the first complete frame.");
   return { text: text.slice(0, end), cutoff: cutoff ?? "deadline" };
 }
 
@@ -212,8 +230,10 @@ function providerList(body, itemsKey, cursorKey) {
   return { items, cursor };
 }
 
+const providerState = (value) => typeof value === "string" && /^[A-Z][A-Z0-9_]{0,49}$/.test(value) ? value : null;
 const cursorSummary = (row, repository) => ({
-  id: row.id, title: safeText(row.name, 250), status: row.status,
+  id: row.id, title: safeText(row.name, 250), status: providerState(row.status) ?? "UNKNOWN",
+  statusScope: "agent_lifecycle",
   repository, createdAt: row.createdAt, updatedAt: row.updatedAt,
   ...(typeof row.latestRunId === "string" && resourceId.test(row.latestRunId) && { latestRunId: row.latestRunId }),
 });
@@ -223,11 +243,39 @@ export function cursorInScope(row, repository) {
     && row.repos.every((repo) => githubRepository(repo?.url) === repository);
 }
 
+async function scopedCursorList(rows, repository, read, limit) {
+  if (rows.length > MAX_PAGE) throw new ProviderReadError("provider_error", "The provider exceeded the session page limit.");
+  const items = [];
+  let malformedRows = 0;
+  // Some list schemas carry only agent summaries. Confirm scope through the
+  // detail route in bounded batches before exposing an otherwise unscoped ID.
+  for (let offset = 0; offset < rows.length && items.length < limit; offset += 4) {
+    const batch = await Promise.all(rows.slice(offset, offset + 4).map(async (row) => {
+      if (typeof row?.id !== "string" || !cursorAgentId.test(row.id) ||
+          (row.status !== undefined && !providerState(row.status))) {
+        malformedRows++;
+        return null;
+      }
+      if (Object.hasOwn(row, "repos")) return cursorInScope(row, repository) ? row : null;
+      try {
+        const detail = await read(`/v1/agents/${row.id}`);
+        return detail?.id === row.id && cursorInScope(detail, repository) ? detail : null;
+      } catch (error) {
+        if (error.code === "session_not_found") return null;
+        throw error;
+      }
+    }));
+    items.push(...batch.filter(Boolean));
+  }
+  return { items: items.slice(0, limit).map((row) => cursorSummary(row, repository)), malformedRows };
+}
+
 function cursorMessages(events) {
   const messages = [];
   let assistant;
   for (const { event, data } of events) {
-    if (["user", "tool_call", "thinking", "status", "result", "error"].includes(event)) assistant = undefined;
+    if (["user", "tool_call", "thinking", "status", "result", "error"].includes(event) ||
+        (event === "interaction_update" && data?.type === "turn-ended")) assistant = undefined;
     if (event === "assistant" && typeof data?.text === "string" && data.text) {
       if (!assistant) {
         assistant = { role: "assistant", text: "" };
@@ -237,18 +285,18 @@ function cursorMessages(events) {
     }
     if (event === "user" && typeof data?.text === "string" && data.text) messages.push({ role: "user", text: data.text });
   }
-  if (!messages.some((message) => message.role === "assistant")) {
-    const result = events.findLast(({ event, data }) => event === "result" && typeof data?.text === "string" && data.text);
-    if (result) messages.push({ role: "assistant", text: result.data.text });
+  const result = events.findLast(({ event, data }) => event === "result" && typeof data?.text === "string" && data.text);
+  const last = messages.findLast((message) => message.role === "assistant");
+  if (result && result.data.text.trim() !== last?.text.trim()) {
+    messages.push({ role: "assistant", text: result.data.text });
   }
   return messages;
 }
 
 const MAX_CURSOR_CALLS = 100;
 const cursorTerminalStatus = new Map([["FINISHED", "completed"], ["ERROR", "failed"],
-  ["CANCELLED", "failed"], ["EXPIRED", "failed"]]);
+  ["CANCELLED", "cancelled"], ["EXPIRED", "expired"]]);
 const cursorIdentifier = (value) => typeof value === "string" && /^[a-z0-9_.:-]{1,128}$/i.test(value) ? value : null;
-const cursorToolError = (result) => result?.ok === false || result?.isError === true;
 
 function cursorCallId(value) {
   if (typeof value !== "string" || value.length === 0 || value.length > 512) return null;
@@ -256,47 +304,38 @@ function cursorCallId(value) {
   return cursorIdentifier(value) ? safeText(value) : `cursor-call-${createHash("sha256").update(value).digest("hex").slice(0, 32)}`;
 }
 
-function cursorCallStatus(data) {
+function cursorCallOutcome(data) {
   const result = data.result;
-  if (!result || data.truncated?.result) return "unknown";
-  if (result.error || result.spawnError) return "failed";
-  const success = result.success;
-  if (!success || typeof success !== "object") return "unknown";
-  if (data.name && data.name !== "mcp") return "succeeded";
-  if (cursorToolError(success) || cursorToolError(success.structuredContent)) return "failed";
-  for (const item of Array.isArray(success.content) ? success.content : []) {
-    const text = typeof item?.text === "string" ? item.text.trimStart() : "";
-    if (!text.startsWith("{")) continue;
-    if (text.length > 64 * 1024) return "unknown";
-    try {
-      if (cursorToolError(JSON.parse(text))) return "failed";
-    } catch { /* Plain text can start with a brace. */ }
-  }
-  return "succeeded";
+  const outcome = readToolOutcome(result?.success);
+  if (result?.error || result?.spawnError || outcome === "failed") return { status: "failed" };
+  if (data.truncated?.result) return { status: "unknown", statusReason: "truncated" };
+  if (outcome === "incomplete") return { status: "unknown", statusReason: "incomplete" };
+  if (result?.success && typeof result.success === "object") return { status: "succeeded" };
+  return { status: "unknown", statusReason: "not_recorded" };
 }
 
-function cursorStreamIsFramed(stream, events) {
-  // parseSse skips malformed payloads. A skipped provider frame must not manufacture a zero-call turn.
-  const frames = stream.split(/\r?\n\r?\n/).filter((frame) => /^(?:event|data):/m.test(frame));
-  return frames.length === events.length && events.every(({ data }) => data && typeof data === "object" && !Array.isArray(data)) && frames.every((frame) =>
-    frame.match(/^event:/gm)?.length === 1 && frame.match(/^data:/gm)?.length === 1);
+function cursorStreamHasTerminalResult({ events, malformed, unterminated }, runId) {
+  if (malformed || unterminated || events.at(-1)?.event !== "done") return false;
+  if (!events.every(({ data }) => data && typeof data === "object" && !Array.isArray(data))) return false;
+  const terminal = events.findIndex(({ event }) => event === "result");
+  if (terminal < 0 || events.filter(({ event }) => event === "result" || event === "done").length !== 2) return false;
+  const { status, runId: resultId } = events[terminal].data;
+  if (!cursorTerminalStatus.has(status) || resultId !== runId) return false;
+  return events.slice(terminal + 1, -1).every(({ event }) => event === "status");
 }
 
-function cursorStreamHasTerminalResult(stream, events, runId) {
-  const results = events.filter(({ event }) => event === "result");
-  const result = results[0];
-  return results.length === 1 && cursorTerminalStatus.has(result?.data?.status) && result.data.runId === runId &&
-    events.at(-1)?.event === "done" && events.filter(({ event }) => event === "done").length === 1 &&
-    cursorStreamIsFramed(stream, events);
-}
-
-function cursorEvidence(events, runId, completeStream) {
+function cursorEvidence(events, runId, completeStream, runStatus) {
   const turnEnds = events.filter(({ event, data }) => event === "interaction_update" && data?.type === "turn-ended");
   // Cursor's turn-ended update has no turn ID. The run ID identifies a turn only for a single ended turn.
   const result = events.find(({ event }) => event === "result");
-  const status = cursorTerminalStatus.get(result?.data?.status);
-  const completeTurn = completeStream && turnEnds.length === 1 && events.indexOf(turnEnds[0]) < events.indexOf(result);
+  const terminalIndex = events.indexOf(result);
+  const turnIndex = events.indexOf(turnEnds[0]);
+  const anotherTurn = turnIndex >= 0 && events.slice(turnIndex + 1, terminalIndex)
+    .some(({ event }) => event === "user" || event === "assistant");
+  const completeTurn = completeStream && turnEnds.length === 1 && turnIndex < terminalIndex && !anotherTurn;
   const calls = new Map();
+  const ambiguous = new Set();
+  const contradictoryProof = new Set();
   let hasGaps = events.some(({ event }) => event === "error");
   let turnEnded = false;
   let truncated = false;
@@ -308,6 +347,7 @@ function cursorEvidence(events, runId, completeStream) {
     if (turnEnded) hasGaps = true;
     const id = cursorCallId(data?.callId);
     const key = id ? data.callId : Symbol();
+    if (ambiguous.has(key)) continue;
     let call = calls.get(key);
     if (!call) {
       if (calls.size >= MAX_CURSOR_CALLS) { truncated = true; continue; }
@@ -317,20 +357,50 @@ function cursorEvidence(events, runId, completeStream) {
     if (event !== "tool_call") continue;
     const family = cursorIdentifier(data?.name);
     const name = cursorIdentifier(family === "mcp" ? data.args?.toolName : family);
-    if (name || (!call.name && family)) call.name = safeText(name ?? family);
+    const cleanName = name && safeText(name);
+    if (cleanName && call.name && cleanName !== call.name) {
+      // An opaque identifier reused by a different tool cannot prove either invocation's outcome.
+      Object.assign(call, { name: null, status: "unknown", statusReason: "ambiguous" });
+      delete call.issue;
+      ambiguous.add(key);
+      continue;
+    }
+    if (cleanName) {
+      call.name = cleanName;
+      delete call.identityReason;
+    } else if (!call.name && family === "mcp") {
+      call.identityReason = data.truncated?.args ? "truncated" : "not_recorded";
+    }
     if (data?.status === "completed") {
-      const outcome = cursorCallStatus(data);
+      const outcome = cursorCallOutcome(data);
       // A repeated update with missing data or a conflicting outcome cannot erase a recorded failure.
-      if (call.status === "unknown" || outcome === "failed") call.status = outcome;
-    } else if (data?.status !== "running") hasGaps = true;
+      if (call.status === "unknown" || call.status === "running" || outcome.status === "failed") {
+        delete call.statusReason;
+        Object.assign(call, outcome);
+      }
+      if (call.status === "failed") delete call.issue;
+      if (call.status === "succeeded" && !contradictoryProof.has(key) && /(?:^|__)apex_harness_issue$/.test(call.name ?? "")) {
+        const proof = readIssueProof(data.result?.success, outcome.status, REPO);
+        if (proof && call.issue && (call.issue.issueNumber !== proof.issueNumber || call.issue.state !== proof.state)) {
+          delete call.issue;
+          contradictoryProof.add(key);
+        } else if (proof) call.issue = proof;
+      }
+    } else if (data?.status === "running") {
+      if (call.status === "unknown" && !call.statusReason) call.status = "running";
+    } else hasGaps = true;
   }
-  const toolCalls = [...calls.values()];
-  if (turnEnds.length > 1) {
+  const toolCalls = [...calls.values()].map(call => call.status === "unknown" && !call.statusReason
+    ? { ...call, statusReason: "not_recorded" } : call);
+  const streamOutcome = completeStream ? result.data.status : undefined;
+  const status = cursorTerminalStatus.get(streamOutcome) ?? cursorTerminalStatus.get(runStatus);
+  if (turnEnds.length > 1 || anotherTurn || (completeStream && turnEnds.length === 0)) {
     return { scope: "run", turns: [], ...(truncated && { truncated }), run: {
-      runId, status: completeStream ? status : "unknown", toolCoverage: toolCalls.length ? "partial" : "unknown", toolCalls,
+      runId, status: status ?? "unknown", toolCoverage: toolCalls.length ? "partial" : "unknown", toolCalls,
     } };
   }
-  const covered = completeTurn && !hasGaps && !truncated && toolCalls.every((call) => call.id && call.name && call.status !== "unknown");
+  const covered = completeTurn && !hasGaps && !truncated && toolCalls.every((call) =>
+    call.id && call.name && ["succeeded", "failed"].includes(call.status));
   return { scope: "run", ...(truncated && { truncated }), turns: [{ turnId: completeTurn ? runId : null, status: completeTurn ? status : "unknown",
     toolCoverage: covered ? "complete" : toolCalls.length ? "partial" : "unknown", toolCalls }] };
 }
@@ -367,19 +437,29 @@ function cursorTranscriptPage(source, messages, stamp, cursor, limit, details) {
 async function readExpiredCursorConversation(read, repository, sessionId, cursor, limit, original) {
   let conversation;
   try { conversation = await read(`/v0/agents/${sessionId}/conversation`); }
-  catch { throw original; }
+  catch (error) {
+    if (["provider_auth_failed", "provider_access_denied", "rate_limited", "egress_blocked"].includes(error.code)) throw error;
+    throw original;
+  }
   if (conversation?.id !== sessionId || !Array.isArray(conversation.messages)) throw original;
   const messages = conversation.messages.flatMap((message) => {
     const role = message?.type === "user_message" ? "user" : message?.type === "assistant_message" ? "assistant" : null;
     return role && typeof message.text === "string" ? [{ role, ...scanText(message.text) }] : [];
   });
   if (!messages.length) throw original;
-  const shown = messages.map(({ role, text }) => ({ role, text: limitTranscriptText(text, TRANSCRIPT_TEXT_LIMIT).text }));
-  const stamp = createHash("sha256").update(JSON.stringify(["cursor-v0-conversation", repository, sessionId, shown])).digest("hex");
+  const stamp = createHash("sha256").update(JSON.stringify(["cursor-v0-conversation", repository, sessionId, messages])).digest("hex");
   return cursorTranscriptPage(CURSOR_SOURCE, messages, stamp, cursor, limit, {
     transcriptCompleteness: { state: "partial", reason: "run_stream_expired" },
-    transcriptSource: "legacy-conversation", evidence: { scope: "conversation", turns: [] },
+    transcriptSource: "legacy-conversation", evidence: { scope: "conversation", turns: [], availability: "transcript_expired" },
   });
+}
+
+async function cursorRun(read, route, sessionId, runId) {
+  const run = await read(`${route}/runs/${runId}`);
+  if (run?.id !== runId || run.agentId !== sessionId) {
+    throw new ProviderReadError("run_out_of_scope", "The provider run is outside this session.");
+  }
+  return { id: runId, status: providerState(run.status) ?? "UNKNOWN" };
 }
 
 async function readCursor({ root, provider, operation, sessionId, runId: requestedRunId, limit, cursor, signal, env, fetchImpl, selected }) {
@@ -394,22 +474,32 @@ async function readCursor({ root, provider, operation, sessionId, runId: request
   const inScope = (row) => cursorInScope(row, repository);
   if (operation === "list") {
     const list = providerList(await read("/v1/agents", { limit, cursor }), "items", "nextCursor");
-    return page(source, list.items.filter(inScope).slice(0, limit).map((row) => cursorSummary(row, repository)), list.cursor);
+    const { items, malformedRows } = await scopedCursorList(list.items, repository, read, limit);
+    return page(source, items, list.cursor, malformedRows
+      ? { listCompleteness: { state: "partial", reason: "malformed_rows", malformedRows } } : undefined);
   }
   if (!cursorAgentId.test(sessionId)) return fail("bad_args", `${label} requires a bc-<uuid> session ID.`, source);
   const route = `/v1/agents/${sessionId}`;
   const agent = await read(route);
   if (agent?.id !== sessionId || !inScope(agent)) return fail("session_out_of_scope", `The ${label} session is outside this checkout's GitHub origin.`, source);
-  if (operation === "status") return summarize(source, cursorSummary(agent, repository));
+  if (operation === "status") {
+    const session = cursorSummary(agent, repository);
+    const run = requestedRunId && await cursorRun(read, route, sessionId, requestedRunId);
+    return { ...summarize(source, session), ...(run && { run }) };
+  }
   const runId = requestedRunId ?? agent.latestRunId;
-  if (!runId) return page(source, [], null, { untrustedData: true, evidence: { scope: "run", turns: [] } });
+  if (!runId) return page(source, [], null, { untrustedData: true, evidence: { scope: "run", turns: [], availability: "no_run" } });
   if (typeof runId !== "string" || !resourceId.test(runId)) return fail("provider_error", "The provider returned an invalid run ID.", source);
   const runRoute = `${route}/runs/${runId}`;
   let finished = agent.status === "IDLE" || agent.status === "ARCHIVED";
-  if (requestedRunId !== undefined) {
-    const run = await read(runRoute);
-    if (run?.id !== runId || run.agentId !== sessionId) return fail("run_out_of_scope", "The Cursor run is outside this session.", source);
-    finished = cursorTerminalStatus.has(run.status);
+  let run;
+  if (requestedRunId !== undefined || agent.status === "ACTIVE") {
+    try {
+      run = await cursorRun(read, route, sessionId, runId);
+      finished = cursorTerminalStatus.has(run.status);
+    } catch (error) {
+      if (requestedRunId !== undefined || error.code !== "session_not_found") throw error;
+    }
   }
   let replay;
   try { replay = await readCursorTranscriptStream(`${runRoute}/stream`, headers, fetchImpl, signal, finished); }
@@ -419,23 +509,29 @@ async function readCursor({ root, provider, operation, sessionId, runId: request
   }
   const { text: stream, cutoff } = replay;
   signal.throwIfAborted();
-  const events = parseSse(stream);
+  const parsed = parseSseFrames(stream);
+  const { events } = parsed;
   const messages = cursorMessages(events).map(({ role, text }) => ({ role, ...scanText(text) }));
-  const completeStream = !cutoff && cursorStreamHasTerminalResult(stream, events, runId);
-  const transcriptCompleteness = completeStream ? { state: "complete" } : { state: "partial", reason: cutoff ?? "unterminated" };
-  const evidence = cursorEvidence(events, runId, completeStream);
-  // Keep the original continuation anchors when only the inline text presentation changes.
-  const shown = messages.map(({ role, text }) => ({ role, text: limitTranscriptText(text, TRANSCRIPT_TEXT_LIMIT).text }));
-  const stamp = createHash("sha256").update(JSON.stringify([repository, sessionId, runId, shown, evidence])).digest("hex");
-  return cursorTranscriptPage(source, messages, stamp, cursor, limit, { runId, transcriptCompleteness, evidence });
+  const completeStream = !cutoff && cursorStreamHasTerminalResult(parsed, runId);
+  const invalidReason = parsed.malformed ? "invalid_frame"
+    : parsed.unterminated || events.at(-1)?.event !== "done" ? "unterminated" : "invalid_terminal";
+  const transcriptCompleteness = completeStream ? { state: "complete" } : { state: "partial", reason: cutoff ?? invalidReason };
+  const evidence = cursorEvidence(events, runId, completeStream, run?.status);
+  const terminalStatus = completeStream ? events.find(({ event }) => event === "result").data.status : null;
+  if (terminalStatus) run = { id: runId, status: terminalStatus };
+  // Hash the bounded evidence and scan text before projecting either output view.
+  const stamp = createHash("sha256").update(JSON.stringify([repository, sessionId, runId, messages, evidence, run])).digest("hex");
+  return cursorTranscriptPage(source, messages, stamp, cursor, limit, {
+    runId, ...(run && { run }), transcriptCompleteness, evidence,
+  });
 }
 
-async function readClaudeCloudReferences({ root, account, limit, signal, selected }) {
+async function readClaudeCloudReferences({ root, account, limit, cursor, signal, selected }) {
   if (!await readOrigin(root, signal)) return fail("scope_required", "A GitHub checkout is required to read Claude Code references.", CLAUDE_CLOUD_SOURCE);
-  const result = await createClaudeAgents({ root })({ verb: "list", options: { limit } }, { profileDir: selected.profileDir });
+  const result = await createClaudeAgents({ root })({ verb: "list", options: { limit, ...(cursor && { cursor }) } }, { profileDir: selected.profileDir });
   if (!result.ok) return fail(result.error, result.message, CLAUDE_CLOUD_SOURCE);
   // The registry has no verified repository field. Return addresses and scope, without profile titles.
-  return page(CLAUDE_CLOUD_SOURCE, result.sessions.map(({ id, url }) => ({ id, url })), null, {
+  return page(CLAUDE_CLOUD_SOURCE, result.sessions.map(({ id, url, referenceSource }) => ({ id, url, referenceSource })), result.nextCursor, {
     scope: "registered_references", live: false, registryState: result.registryState,
     listCompleteness: { state: "bounded", reason: "registered_references", total: result.total, truncated: result.truncated },
     hostPickerCommand: `node tools/mcp/claude-code-profile.mjs sessions ${account}`,
@@ -458,15 +554,18 @@ export function validateHarnessRead({ operation, provider, account, sessionId, r
   if (account !== undefined && (!Object.hasOwn(accountProviders, provider) || typeof account !== "string" || !accountPattern.test(account))) {
     return fail("bad_args", "Select a valid account alias for Cursor Cloud, Grok Cloud or Claude Cloud.");
   }
-  if (runId !== undefined && ((provider !== "cursor-cloud" && !(provider === "grok-cloud" && account !== undefined)) || operation !== "transcript" ||
+  if (runId !== undefined && (!["cursor-cloud", "grok-cloud"].includes(provider) || !["status", "transcript"].includes(operation) ||
       typeof runId !== "string" || !resourceId.test(runId))) {
-    return fail("bad_args", "Pass runId for a Cursor Cloud or named Grok Cloud transcript.");
+    return fail("bad_args", "Pass runId for Cursor Cloud or API-backed Grok Cloud status or transcript.");
   }
   const needsSession = operation === "status" || operation === "transcript";
   if (needsSession ? typeof sessionId !== "string" || !sessionId || sessionId.length > 200 : sessionId !== undefined) {
     return fail("bad_args", "Pass sessionId only for status or transcript.");
   }
-  if (cursor !== undefined && (typeof cursor !== "string" || !cursor || cursor.length > 1152 ||
+  if (needsSession && ["cursor-cloud", "grok-cloud"].includes(provider) && !cursorAgentId.test(sessionId)) {
+    return fail("bad_args", "Use the bc-<uuid> session ID from the selected provider's list.");
+  }
+  if (cursor !== undefined && (typeof cursor !== "string" || !cursor || cursor.length > (provider === "codex-local" ? CODEX_CURSOR_LIMIT : 1152) ||
       !["list", "transcript"].includes(operation))) {
     return fail("bad_args", "Pass a valid continuation cursor for list or transcript.");
   }
@@ -488,7 +587,11 @@ export async function readHarnessSessions(args, context = {}) {
   const config = (named || operation === "capabilities") ? harnessAccounts(env) : null;
   const selected = named ? selectHarnessAccount(config, accountProviders[provider], account, env) : null;
   if (selected && !selected.ok) return selected;
-  if (selected?.profileDir && runId !== undefined) return fail("bad_args", "A Grok CLI profile reads session transcripts. Pass runId only with a Grok API key account.");
+  if (provider === "grok-cloud" && runId !== undefined && !selected?.key) {
+    if (operation === "transcript") return fail("bad_args", "Grok Build CLI reads session transcripts. Pass runId only with a Grok API key account.");
+    return { ...fail("provider_unsupported", "Grok Build CLI reads session lifecycle status.", "grok-build-cloud"),
+      next: "Use apex_grok_control status with runId or select a named API-backed account." };
+  }
   const choices = capabilities(env).filter((row) => !provider || row.provider === provider);
   if (operation === "capabilities") {
     for (const row of choices) {
@@ -505,6 +608,7 @@ export async function readHarnessSessions(args, context = {}) {
       if (provider === "grok-cloud" && selected.key) {
         row.source = GROK_API_SOURCE;
         row.listPagination = true;
+        row.runStatus = true;
       }
     }
     if (probe && !mock && !dryRun) {
@@ -520,7 +624,6 @@ export async function readHarnessSessions(args, context = {}) {
         next: "Use a named claude-cloud list for registered references." };
     }
     if (!selected?.profileDir) return fail("scope_required", "Select a named Claude Code account to read its registered cloud references.", source);
-    if (cursor != null) return fail("bad_args", "The Claude Code cloud reference list has no continuation.", source);
   }
   const cursorFor = (value) => {
     const stamp = createHmac("sha256", selected.key ?? selected.profileDir).update(JSON.stringify([
@@ -545,12 +648,14 @@ export async function readHarnessSessions(args, context = {}) {
       signal: boundedSignal, env, fetchImpl, safeText, loadClaudeLocalSdk, selected });
     boundedSignal.throwIfAborted();
     const rows = result.items?.length;
+    if (result.ok && operation === "list") result.items = result.items.map(withIsoTimestamps);
+    if (result.ok && result.session) result.session = withIsoTimestamps(result.session);
     if (result.ok && operation === "transcript") {
       const textLimit = scanForIssue ? TRANSCRIPT_SCAN_LIMIT : TRANSCRIPT_TEXT_LIMIT;
       if (view === "evidence") result.items = [];
       else result.items = result.items.map(({ text, textTruncated, ...row }) =>
         ({ ...row, ...limitTranscriptText(text, textLimit, textTruncated) }));
-      const evidence = result.evidence ?? { scope: "page", turns: [] };
+      const evidence = result.evidence ?? { scope: "page", turns: [], availability: "not_supported" };
       for (const record of evidence.run ? [evidence.run, ...evidence.turns] : evidence.turns) {
         record.toolActivity = record.toolCalls.length ? "observed" : record.toolCoverage === "complete" ? "none" : "unknown";
       }
