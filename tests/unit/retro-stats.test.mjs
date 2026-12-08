@@ -13,7 +13,7 @@ import { DEPLOY } from "../../tools/ci/github-api.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
-import { cleanEnv } from "../helpers/clean-env.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
 
 const FIX = path.join(ROOT, "tests/unit/fixtures/retro-stats");
 const json = (f) => JSON.parse(fs.readFileSync(path.join(FIX, f), "utf8"));
@@ -147,7 +147,7 @@ test("conflicts: a local origin/<deploy> that lags its remote is refused naming 
   const lag = deployRefLag({ cwd: work });
   assert.equal(lag.stale, true, JSON.stringify(lag));
   assert.match(staleRefMessage(lag), /git fetch origin .*--ref/);
-  const cli = (...args) => spawnSync(process.execPath, [path.join(ROOT, "tools/ci/retro-stats.mjs"), "conflicts", ...args], { cwd: work, env: cleanEnv(), encoding: "utf8" });
+  const cli = (...args) => nodeRun(path.join(ROOT, "tools/ci/retro-stats.mjs"), ["conflicts", ...args], {}, { cwd: work });
   const refused = cli();
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
   assert.match(refused.stderr, /stale ref undercounts/);
