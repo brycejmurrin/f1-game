@@ -231,6 +231,8 @@
     "tests/unit/car-geom-shared.test.mjs",
     "tests/unit/car-geometry-decimate.test.mjs",
     "tests/unit/car-mesh-crew-cache.test.mjs",
+    "// #9284 m2: one retro cockpit frame's draw-call count + call hash, pinned across the telemetry facade move. ~0.1 s.",
+    "tests/unit/car-mesh.test.mjs",
     "tests/unit/car-multi-shot-tools.test.mjs",
     "tests/unit/car-presentation-canary.test.mjs",
     "tests/unit/car-presentation-vm.test.mjs",
