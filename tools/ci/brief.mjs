@@ -4,7 +4,8 @@
 //   node tools/ci/brief.mjs render --spec <spec.json> [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>]
 //   node tools/ci/brief.mjs lint <brief.txt>
 //   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
-//   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> [--sessions <list_sessions.json>] [--allow-merged]
+//   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> | --sync <pr> [--sessions <list_sessions.json>] [--allow-merged]
+//   node tools/ci/brief.mjs sync <pr> --head <sha> --verdict <needs-sync verdict> [--branch <b>]   (the `SYNC #<n>` message for the standing sync worker, #8584 B1)
 //   node tools/ci/brief.mjs role <role> [--account <key>]   (the environment id to pass to create_session; tests/data/fleet-roles.json, per Claude account)
 //   node tools/ci/brief.mjs reap [--triggers <list_triggers.json>] [--blocks <comments.json|txt>] [--sessions <list_sessions.json>]
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>]   (the session to message: the newest block's)
@@ -96,8 +97,9 @@ import { closingIssues } from "./lib/gh-rows.mjs";
 import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, blockTexts } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
+import { SYNC_VERDICTS } from "./needs-sync.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> --head <sha> --verdict <needs-sync verdict> [--branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -114,7 +116,13 @@ export const WORKER_KINDS = Object.freeze(["ISSUE", "CONTINUE PR"]);
 export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9:-]*$/;
 /** An ASK time this far past the clock is a wrong stamp, not skew. */
 export const ASK_SKEW_MS = 60_000;
-export const KINDS = Object.freeze(["ISSUE", "CONTINUE PR", "DEPLOY-RED", "TASK"]);
+export const KINDS = Object.freeze(["ISSUE", "CONTINUE PR", "DEPLOY-RED", "TASK", "SYNC"]);
+/** The kinds that end each PR at `land` (a "merged" report moment is refused for these). */
+export const LAND_KINDS = Object.freeze([...WORKER_KINDS, "SYNC"]);
+/** #8584 B1: the wave's ONE standing sync worker carries this tag whatever PR it started on, so `dup` finds it. */
+export const SYNC_TAG = "apex:sync-worker";
+/** The line a SYNC launch adds: the session stays up for the next `SYNC #<n>` message (orchestrator pick 2026-12-08 00:55Z). */
+export const STANDING_LINE = "STANDING: you are this wave's one sync worker: this PR first, then each `SYNC #<n>` message the orchestrator sends, one PR at a time, until STOP AT (skill `steward` references/sync-worker.md); never a code fix: a red that is not stale-red, or a hand-written conflict, goes back as `HANDBACK #<n> <why>`";
 export const SLUG_RE = /^[a-z0-9-]+$/;
 /** The default MESSAGE ME ONLY WHEN moments. A worker ends at `land` and never sees the merge (#7409, #7472). */
 export const DEFAULT_REPORT = Object.freeze(["blocked", "refused (facts only)", "a decision is needed", "land added (PR open; GitHub merges)", "handing off"]);
@@ -123,7 +131,7 @@ export const STOP_AT_RE = /^STOP AT:\s*(start\+\d+k|\d+k)\b/m;
 export const TIP_RE = /^TIP:\s*(green|red|paused)\b/m;
 /** The lines a brief must carry, as [label, regex]; order is print order. */
 export const REQUIRED = Object.freeze([
-  ["address line (ISSUE <n> | CONTINUE PR <n> | DEPLOY-RED <run id> | TASK <slug>)", /^(?:(?:ISSUE|CONTINUE PR|DEPLOY-RED) \d+\b|TASK [a-z0-9-]+(?![\w-]))/m],
+  ["address line (ISSUE <n> | CONTINUE PR <n> | DEPLOY-RED <run id> | TASK <slug> | SYNC <pr>)", /^(?:(?:ISSUE|CONTINUE PR|DEPLOY-RED|SYNC) \d+\b|TASK [a-z0-9-]+(?![\w-]))/m],
   ["ROLE:", /^ROLE:\s*\S/m],
   ["SCOPE:", /^SCOPE:\s*\S/m],
   ["OWNED:", /^OWNED:\s*\S/m],
@@ -135,10 +143,21 @@ export const REQUIRED = Object.freeze([
 ]);
 
 /** Roles that may launch on a cheaper model than the inherited one (#8502 item 10; .claude/agents/README.md). */
-export const MODEL_ROLE_RE = /sentinel|\bdoc|triage/i;
+export const MODEL_ROLE_RE = /sentinel|\bdoc|triage|\bsync\b/i;
 export const MODELS = Object.freeze(["inherited", "opus", "sonnet", "haiku"]);
-/** The model a launch passes to create_session: the spec's, else inherited. Pure. */
-export const modelOf = (s) => String(s.model || "inherited").trim();
+/** The model a launch passes to create_session: the spec's, else its role row's (`sync`: sonnet), else inherited. Pure. */
+export const modelOf = (s, env = null) => String(s.model || env?.model || "inherited").trim();
+/** A spec's environment role: `env`, else `sync` for a SYNC launch, else `worker`. */
+export const envRoleOf = (s) => s.env || (s.kind === "SYNC" ? "sync" : "worker");
+/** A role to its environment, as lib/roles.mjs resolveRole, except a row with `env` (the `sync` role, #8584 B1) runs
+ *  in that role's environment and adds its own `model` and `escalate`. Null when unknown. Pure. */
+export function roleEnv(nameOrRole, roles = loadRoles()) {
+  const k = String(nameOrRole ?? "").trim(), row = Object.hasOwn(roles, k) ? roles[k] : null;
+  if (!row?.env) return resolveRole(k, roles);
+  const base = roles[row.env]?.env ? null : resolveRole(row.env, roles);
+  if (!base) return null;
+  return { ...base, role: k, permissionMode: row.permissionMode || base.permissionMode, model: row.model || "inherited", escalate: row.escalate || "" };
+}
 /** The repository every launch checks out (create_session source_url, #9189 F4). */
 export const REPO_URL = "https://github.com/brycejmurrin/f1-game";
 /** Tools a worker may call without a prompt: its one report (#9189 F8). */
@@ -181,7 +200,7 @@ export function quotaRefusal(spec, state) {
 }
 
 const TAG_HEAD = Object.freeze({ "ISSUE": "issue", "CONTINUE PR": "pr", "DEPLOY-RED": "deploy-red", "TASK": "task" });
-export const sessionTag = (kind, n) => `apex:${TAG_HEAD[kind] || "pr"}-${n}`;
+export const sessionTag = (kind, n) => (kind === "SYNC" ? SYNC_TAG : `apex:${TAG_HEAD[kind] || "pr"}-${n}`);
 /** The address id: a TASK's slug (`slug`, else `number`), every other kind's number. Pure. */
 export const specId = (s) => (s.kind === "TASK" ? (s.slug ?? s.number) : s.number);
 export const address = (kind, n) => `${kind} ${n}`;
@@ -261,9 +280,10 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   if (s.tip?.state && s.tip.state !== "green" && !String(s.tip?.note || "").trim()) p.push("tip.note is required when the tip is not green (what to do until it is)");
   if (!Array.isArray(s.owned) || (!s.owned.length && s.readOnly !== true)) p.push("owned must list the paths the worker may edit (owned: [] only with readOnly: true)");
   if (s.forbidden != null && !Array.isArray(s.forbidden)) p.push("forbidden must be a list");
-  const model = modelOf(s);
+  const roleRow = roleEnv(envRoleOf(s), roles);
+  const model = modelOf(s, roleRow);
   if (!MODELS.includes(model) && !/^claude-[a-z0-9.-]+$/.test(model)) p.push(`model must be one of ${MODELS.join(" | ")} or a claude-… id`);
-  else if (!["inherited", "opus"].includes(model) && !/opus/.test(model) && !MODEL_ROLE_RE.test(String(s.role || ""))) p.push(`model "${model}": only a sentinel, doc or triage role may launch on a cheaper model (the default stays inherited)`);
+  else if (!["inherited", "opus"].includes(model) && !/opus/.test(model) && !MODEL_ROLE_RE.test(String(s.role || "")) && model !== roleRow?.model) p.push(`model "${model}": only a sentinel, doc or triage role may launch on a cheaper model (the default stays inherited)`);
   for (const k of ["quotaOverride", "admitOverride"]) if (s[k] != null && (typeof s[k] !== "object" || !String(s[k].words || "").trim() || !String(s[k].at || "").trim())) p.push(`${k} must quote Bryce: { "words": "<his words>", "at": "<time>" }`);
   if (s.redFix != null && (typeof s.redFix !== "boolean" || (s.redFix && s.kind !== "CONTINUE PR"))) p.push("redFix must be true or false, and true only on a CONTINUE PR that fixes a red");
   if ("sourceUrl" in s && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(String(s.sourceUrl ?? ""))) p.push(`sourceUrl must be a GitHub repository URL (default ${REPO_URL}); a launch without one has no checkout (#9189 F4)`);
@@ -272,10 +292,10 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   if (badSkill.length) p.push(`skills must be skill names (${badSkill.map((k) => `"${k}"`).join(", ")}): e.g. "skills": ["tune-physics"]`);
   if (futureAsk(s.askAt, now)) p.push(ASK_FUTURE(s.askAt));
   if (/allow-protected/.test(JSON.stringify(s))) p.push(NO_HATCH);
-  if (WORKER_KINDS.includes(s.kind) && (s.report || []).some((r) => /\bmerged\b/i.test(r))) p.push(`report: ${NO_MERGED}`);
+  if (LAND_KINDS.includes(s.kind) && (s.report || []).some((r) => /\bmerged\b/i.test(r))) p.push(`report: ${NO_MERGED}`);
   const ids = findEnvLiterals(JSON.stringify(s));
   if (ids.length) p.push(`a literal environment id (${ids.join(", ")}): name the role (env: "worker"); brief.mjs role <role> prints the id`);
-  else if (!resolveRole(s.env || "worker", roles)) p.push(`env "${s.env}" is not a role in tests/data/fleet-roles.json (${Object.keys(roles).join(" | ")})`);
+  else if (!roleRow) p.push(`env "${envRoleOf(s)}" is not a role in tests/data/fleet-roles.json (${Object.keys(roles).join(" | ")})`);
   return p;
 }
 
@@ -333,7 +353,7 @@ function subagentReportRows(subagents) {
 
 /** The brief text, then a blank line and the `LAUNCH:` block (create_session metadata, not sent). */
 export function renderBrief(s, roles = loadRoles()) {
-  const env = resolveRole(s.env || "worker", roles);
+  const env = roleEnv(envRoleOf(s), roles);
   const steps = [...(s.humanSteps || []), ...predictSteps(s.owned).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
   const tip = s.tip;
   const lines = [
@@ -345,7 +365,9 @@ export function renderBrief(s, roles = loadRoles()) {
     ...(s.ask ? [`ASK (Bryce's words${s.askAt ? `, ${s.askAt}` : ""}): "${s.ask}"`] : []),
     `TASK: ${s.task}`,
     ...(countFirst(s) ? [countFirstLine(s)] : []),
-    ...(s.kind === "CONTINUE PR" ? [`ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, post exactly \`${adoptLine(s.number, "<host>:<your session id>", s.head || "<head sha7>")}\` (ADOPT_RE reads the owner right after the dash, the sha after the owner)`] : []),
+    ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [`ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, post exactly \`${adoptLine(s.number, "<host>:<your session id>", s.head || "<head sha7>")}\` (ADOPT_RE reads the owner right after the dash, the sha after the owner)`] : []),
+    ...(s.kind === "SYNC" ? [STANDING_LINE] : []),
+    ...(env.escalate ? [`ESCALATE: ${env.escalate}`] : []),
     ...(s.evidence ? [`EVIDENCE: ${s.evidence}`] : []),
     ...(s.state ? [`STATE: ${s.state}`] : []),
     ...(s.profile ? [`PROFILE: ${s.profile}`] : []),
@@ -361,7 +383,7 @@ export function renderBrief(s, roles = loadRoles()) {
     "",
     "LAUNCH: (create_session metadata; not part of the sent text)",
     `  env: ${env.role} ("${env.name}") · permission_mode ${s.permissionMode || env.permissionMode} · tags ["${sessionTag(s.kind, specId(s))}"]`,
-    `  model: ${modelOf(s) === "inherited" ? "inherited (omit create_session model)" : `${modelOf(s)} (create_session model)`}`,
+    `  model: ${modelOf(s, env) === "inherited" ? "inherited (omit create_session model)" : `${modelOf(s, env)} (create_session model)`}`,
     `  source_url: ${s.sourceUrl || REPO_URL}${s.branch ? ` · source_revision ${s.branch}` : ""}`,
     `  extra_allowed_tools: ${JSON.stringify(EXTRA_ALLOWED_TOOLS)}`,
     ...(attendedPaths(s.owned).length ? [`  ATTENDED ONLY: ${attendedPaths(s.owned).join(", ")} (PROTECTED: launch while Bryce is on to tap config-ok)`] : []),
@@ -369,6 +391,21 @@ export function renderBrief(s, roles = loadRoles()) {
     ...(s.admitOverride ? [`  admit override (Bryce's words, ${s.admitOverride.at}): "${s.admitOverride.words}"`] : []),
   ];
   return lines.join("\n");
+}
+
+/** #8584 B1: the message that hands the standing sync worker its next PR (send_message, never a new launch). The
+ *  orchestrator runs `needs-sync` first: only a sync verdict is sent (`tip-red` waits for the fix; `no` has nothing
+ *  to sync). Pure. @returns {{ text: string } | { error: string }} */
+export function syncMessage({ number, head, verdict, branch } = {}) {
+  if (!/^\d{1,7}$/.test(String(number ?? ""))) return { error: "the PR number" };
+  if (!/^[0-9a-f]{7,40}$/i.test(String(head ?? ""))) return { error: "--head <sha> (the PR head the sync starts from)" };
+  if (!SYNC_VERDICTS.includes(verdict)) return { error: `--verdict must be a needs-sync sync verdict (${SYNC_VERDICTS.join(" | ")}); got "${verdict ?? ""}": tip-red waits for the fix, no has nothing to sync` };
+  if (branch != null && !/^[\w./-]+$/.test(String(branch))) return { error: "--branch must be a branch name" };
+  const h = String(head).slice(0, 7);
+  return { text: [
+    `SYNC #${number} — head ${h} · needs-sync ${verdict}${branch ? ` · branch ${branch}` : ""}`,
+    `ADOPT: post exactly \`${adoptLine(number, "<host>:<your session id>", h)}\` unless the newest adoption comment is already yours; then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${ORCH_ADDRESS}).`,
+  ].join("\n") };
 }
 
 /** Split rendered output into the text to send and its `LAUNCH:` block. Pure. */
@@ -396,7 +433,7 @@ export function lintBrief(text, { now = Date.now() } = {}) {
   const bad = BAD_ADOPT_RE.exec(t);
   if (bad) missing.push(`an adoption line ADOPT_RE reads: \`${adoptLine(/\d+/.exec(bad[0])[0])}\` (owner right after the dash, sha after it; #8584 B2)`);
   const kind = (REQUIRED[0][1].exec(t) || [""])[0].replace(/ [\w-]+$/, "");
-  if (WORKER_KINDS.includes(kind) && /^MESSAGE ME ONLY WHEN:.*\bmerged\b/im.test(t)) missing.push(`no ${NO_MERGED}`);
+  if (LAND_KINDS.includes(kind) && /^MESSAGE ME ONLY WHEN:.*\bmerged\b/im.test(t)) missing.push(`no ${NO_MERGED}`);
   if (tip && tip[1] !== "green" && !/^TIP:\s*\S+.*\S\s*[—-]\s*\S/m.test(t)) missing.push("TIP: a red or paused tip names what to do until it is green (`TIP: red — …`)");
   return missing;
 }
@@ -442,7 +479,7 @@ export function duplicates({ kind, number, pulls = [], sessions = [], self = "" 
   const titleRe = new RegExp(`(^|\\W)${esc}${kind === "TASK" ? "(?![\\w-])" : "(\\D|$)"}`, "i");
   for (const s of sessions) {
     if (!isLive(s) || (self && s.id === self)) continue;
-    if ((s.tags || []).includes(tag) || titleRe.test(String(s.title || ""))) out.push(`live session ${s.id} (${s.status_bucket || s.status || "?"}) is already on ${addr}${(s.tags || []).includes(tag) ? ` (tag ${tag})` : " (title)"}: message it instead of launching`);
+    if ((s.tags || []).includes(tag) || titleRe.test(String(s.title || ""))) out.push(`live session ${s.id} (${s.status_bucket || s.status || "?"}) is already on ${addr}${(s.tags || []).includes(tag) ? ` (tag ${tag})` : " (title)"}: message it instead of launching${kind === "SYNC" ? ` (\`brief.mjs sync ${n} --head <sha> --verdict <v>\` prints the \`SYNC #${n}\` message)` : ""}`);
   }
   return out;
 }
@@ -592,7 +629,11 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     return m.length ? 1 : 0;
   }
   if (cmd === "dup") {
-    const issue = flag(rest, "--issue"), pr = flag(rest, "--pr"), red = flag(rest, "--deploy-red"), slug = flag(rest, "--task");
+    const issue = flag(rest, "--issue"), pr = flag(rest, "--pr"), red = flag(rest, "--deploy-red"), slug = flag(rest, "--task"), sync = flag(rest, "--sync");
+    if (sync != null) {
+      if (!/^\d{1,7}$/.test(sync)) { log(USAGE); return 2; }
+      return dupCheck({ kind: "SYNC", number: sync, sessionsFile: flag(rest, "--sessions"), log, listOpen, api });
+    }
     if (slug != null) {
       if (!SLUG_RE.test(slug)) { log(USAGE); return 2; }
       return dupCheck({ kind: "TASK", number: slug, sessionsFile: flag(rest, "--sessions"), log, listOpen, api });
@@ -601,14 +642,21 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     if (!(red && !issue && !pr ? /^\d{1,12}$/ : /^\d{1,7}$/).test(number || "")) { log(USAGE); return 2; }
     return dupCheck({ kind: issue ? "ISSUE" : pr ? "CONTINUE PR" : "DEPLOY-RED", number, sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged") });
   }
+  if (cmd === "sync") {
+    const m = syncMessage({ number: rest[0], head: flag(rest, "--head"), verdict: flag(rest, "--verdict"), branch: flag(rest, "--branch") });
+    if (m.error) { log(`sync: ${m.error}\n${USAGE}`); return 2; }
+    log(m.text);
+    log(`= brief sync #${rest[0]} — send_message the text above to the live standing sync worker (\`dup --sync ${rest[0]}\` names it; none live: render a SYNC launch)`);
+    return 0;
+  }
   if (cmd === "role") {
     let r;
     let acct;
-    try { acct = loadAccount(undefined, { account: flag(rest, "--account") || "" }); r = resolveRole(rest[0], acct.roles); } catch (e) { log(`= brief cannot-judge — fleet roles: ${e.message}`); return 3; }
+    try { acct = loadAccount(undefined, { account: flag(rest, "--account") || "" }); r = roleEnv(rest[0], acct.roles); } catch (e) { log(`= brief cannot-judge — fleet roles: ${e.message}`); return 3; }
     if (!r) { log(`= brief role-unknown — "${rest[0] ?? ""}" (name a role from tests/data/fleet-roles.json)`); return rest[0] ? 1 : 2; }
     log(`${r.id}`);
     const others = acct.key ? accountKeys().filter((k) => k !== acct.key) : [];
-    log(`= brief role ${r.role} — environment "${r.name}", permission_mode ${r.permissionMode}` +
+    log(`= brief role ${r.role} — environment "${r.name}", permission_mode ${r.permissionMode}${r.model ? `, model ${r.model}` : ""}` +
       (acct.key ? ` — account ${acct.key} (${acct.why})${others.length ? `; create_session "not found": rerun with --account ${others.join(" | ")}` : ""}` : ""));
     return 0;
   }
