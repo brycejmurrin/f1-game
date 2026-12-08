@@ -65,6 +65,8 @@ const IncidentSim = (function () {
   const rng32 = M4.rng32;
   function fin(v) { return typeof v === "number" && Number.isFinite(v); }
   const clamp = M4.clamp;                     // shared scalar helper (js/core/mat4.js)
+  // Own Tracks.sample scratch (#9202): never game.js's G.smp, which the frame has live elsewhere; reused, no allocation.
+  const _smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
 
   function create(ctx, lapInvalidated = null) {
     Log.info("game", "IncidentSim.create");
@@ -233,7 +235,7 @@ const IncidentSim = (function () {
       // already derives the AI yaw from the tangent; the launch must agree.
       let head = 0;
       if (c.human && fin(c.head)) head = c.head;
-      else { try { Tracks.sample(track, c.s, G.smp); head = Math.atan2(G.smp.t[0], G.smp.t[2]); } catch { head = fin(c.head) ? c.head : 0; } }
+      else { try { Tracks.sample(track, c.s, _smp); head = Math.atan2(_smp.t[0], _smp.t[2]); } catch { head = fin(c.head) ? c.head : 0; } }
       const spd = fin(c.speed) ? c.speed : 0;
       const vLat = fin(c.vLat) ? c.vLat : 0;
       const fx = Math.sin(head), fz = Math.cos(head);
@@ -345,10 +347,10 @@ const IncidentSim = (function () {
         // heading, a rival spun 180 deg while still sliding forwards came back
         // at -20 m/s and reversed down the track into the pack behind. A human
         // keeps the body-relative sign: its c.head is the real heading.
-        if (!c.human && G.track && G.smp) {
+        if (!c.human && G.track) {
           try {
-            Tracks.sample(G.track, tf.s, G.smp);
-            const vT = vWx * G.smp.t[0] + vWz * G.smp.t[2];
+            Tracks.sample(G.track, tf.s, _smp);
+            const vT = vWx * _smp.t[0] + vWz * _smp.t[2];
             if (fin(vT)) speed = vT;
           } catch { /* keep the body-relative speed */ }
         }
@@ -473,8 +475,8 @@ const IncidentSim = (function () {
           // is the body velocity projected on the tangent, not on its yaw.
           let tX = NaN, tZ = NaN;
           try {
-            Tracks.sample(G.track, c.s, G.smp);
-            const t = G.smp && G.smp.t;
+            Tracks.sample(G.track, c.s, _smp);
+            const t = _smp.t;
             if (t) { const tl = Math.hypot(t[0], t[2]) || 1; tX = t[0] / tl; tZ = t[2] / tl; }
           } catch { /* no tangent: fall back to the body's own heading below */ }
           const haveT = fin(tX) && fin(tZ);
@@ -504,13 +506,13 @@ const IncidentSim = (function () {
   function rescueAI(c) {
     const track = G.track; if (!track || !c) return;
     try {
-      Tracks.sample(track, c.s, G.smp);
-      c.x = clamp(c.x || 0, -(G.smp.hw - 1.5), G.smp.hw - 1.5);
+      Tracks.sample(track, c.s, _smp);
+      c.x = clamp(c.x || 0, -(_smp.hw - 1.5), _smp.hw - 1.5);
       // Pace-scaled restore floor, capped at vTop() — the exact sibling of the
       // rescue floors in game.js; a bare 14 was 39% of top speed at pace 0.5
       // and effectively top speed at pace 0.2.
       c.speed = Math.min(G.vTop(), Math.max(fin(c.speed) ? c.speed : 0, 14 * G.pace.k));
-      c.head = Math.atan2(G.smp.t[0], G.smp.t[2]);
+      c.head = Math.atan2(_smp.t[0], _smp.t[2]);
       if (G.worldFromTrack) {
         const w = G.worldFromTrack(c.s, c.x);
         if (w) { c.px = w.x; c.pz = w.z; }
