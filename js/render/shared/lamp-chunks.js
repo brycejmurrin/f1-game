@@ -121,7 +121,8 @@ const LampChunks = (function () {
     for (let c = 0; c < nc; c++) {
       const src = full.lists[c], m = Math.min(cap, src.length);
       // slice(), not subarray(): a view would share the full bake's buffer, so
-      // any consumer writing through it would corrupt the master copy. m <= 24.
+      // any consumer writing through it would corrupt the master copy. m <= cap
+      // (CAP 24, or HI_CHUNK 48 under an EXTREME `lightsHi` TLX boot; #9145 row 6).
       lists[c] = m === src.length ? src : src.slice(0, m);
       total += m;
     }

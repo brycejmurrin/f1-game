@@ -46,8 +46,9 @@ import { inflateRawSync } from "node:zlib";
 import { githubToken, NO_TOKEN_HINT } from "./github-token.mjs";
 import { normaliseSpec, isSpecFile, testcases } from "../lib/junit.mjs";
 import { proxyFetch } from "../lib/proxy-fetch.mjs";   // #2188: Node fetch ignores HTTPS_PROXY
+import { API_ROOT, REPO, githubHeaders, retryingFetch } from "./lib/github-fetch.mjs";
 
-export const REPO = "brycejmurrin/f1-game";
+export { REPO };
 export const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
 export const WORKFLOW_FILE = "ci.yml";
 const DEFAULT_RUNS = 14;
@@ -81,7 +82,7 @@ const BASE_RED_LABEL = "base-red";
 export const BASE_RED_MARKER = "<!-- flake-tally base-red: rewritten every 2 h by .github/workflows/flake-tally.yml -->";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const API = `https://api.github.com/repos/${REPO}`;
+const API = API_ROOT;
 
 /** @typedef {{ spec: string, title: string, kind: "fail"|"flaky", runId: number|string, branch?: string }} FlakeEvent */
 /** @typedef {{ test: string, spec: string, fails: number, flakyPasses: number, runsSeen: number, lastSeenRunId: number|string, branches: string[] }} TallyRow */
@@ -596,40 +597,23 @@ export async function githubApi(method, pathQs, { token, raw = false, absUrl = n
   const auth = token || githubToken();
   if (!auth) return { error: NO_TOKEN_HINT };
   const url = absUrl || `${API}/${pathQs}`;
-  const headers = {
-    Accept: raw ? "application/vnd.github+json" : "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-    Authorization: `Bearer ${auth}`,
-  };
-  if (raw && /\/logs$/.test(url)) headers.Accept = "application/vnd.github+json";
-  let last = null;
-  for (let attempt = 1; attempt <= 4; attempt++) {
-    let res;
-    try {
-      res = await _fetch(url, { method, headers, body, signal: AbortSignal.timeout(90_000) });
-    } catch (err) {
-      last = err;
-      if (attempt === 4) return { error: String(err.message || err) };
-      await _delay(Math.min(1000 * (2 ** (attempt - 1)), 8000));
-      continue;
-    }
-    const code = res.status;
-    if (code === 204) return { code, text: "" };
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (code >= 200 && code <= 299) {
-      if (raw) return { code, buffer: buf, text: buf.toString("utf8") };
-      const text = buf.toString("utf8");
-      if (!text.trim()) return { code, text };
-      try { return { code, json: JSON.parse(text) }; } catch { return { code, text }; }
-    }
-    if ((code === 429 || code >= 500) && attempt < 4) {
-      await _delay(Math.min(1000 * (2 ** (attempt - 1)), 8000));
-      last = { code, text: buf.toString("utf8").slice(0, 200) };
-      continue;
-    }
-    return { error: `HTTP ${code} ${buf.toString("utf8").slice(0, 240)}`, code };
+  let res;
+  try {
+    // 4 attempts, 1 s / 2 s / 4 s apart (github-api's RETRY_DELAYS_MS), on a network error, a 429 or a 5xx.
+    res = await retryingFetch(url, { method, headers: githubHeaders(auth), body }, { fetch: _fetch, delay: _delay, timeoutMs: 90_000 });
+  } catch (err) {
+    return { error: String(err?.message || err) };
   }
-  return { error: String(last?.message || last || "githubApi failed") };
+  const code = res.status;
+  if (code === 204) return { code, text: "" };
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (code >= 200 && code <= 299) {
+    if (raw) return { code, buffer: buf, text: buf.toString("utf8") };
+    const text = buf.toString("utf8");
+    if (!text.trim()) return { code, text };
+    try { return { code, json: JSON.parse(text) }; } catch { return { code, text }; }
+  }
+  return { error: `HTTP ${code} ${buf.toString("utf8").slice(0, 240)}`, code };
 }
 
 /** Last N completed scheduled workflow runs on the deploy branch. */

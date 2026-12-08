@@ -532,3 +532,27 @@ test("cross / smooth twins: TrackGeom.cross and M4.smoothstep equal the retired 
   }
   for (const t of [NaN, Infinity, -Infinity, -0, 0, 1, 0.5, 1e-300]) assert.ok(Object.is(smooth(t), oldSmooth(t)), "smooth " + t);
 });
+
+// #9143 R5: scene-crew frees only a rig create() returned.
+test("a throw on the 3rd crew-service upload frees the first two", () => {
+  const ctx = vm.createContext({ Math, Object, Array, Number, Float32Array, Error, Log: { info() {}, warn() {} } });
+  for (const f of ["js/core/mat4.js", "js/track/core/geom.js", "js/track/core/pit.js", "js/garage/scene-prims.js", "js/garage/crew-draw.js", "js/garage/crew-motion.js", "js/garage/crew-service.js"])
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const Service = vm.runInContext("GarageCrewService", ctx);
+  const made = [], freed = [];
+  let n = 0;
+  const gfx = {
+    createMesh: () => { if (++n === 3) throw new Error("device lost"); const m = { id: n }; made.push(m); return m; },
+    freeMesh: (m) => freed.push(m),
+  };
+  const nose = { z: 2.8, under: 0.1 }, frontJack = () => 0;
+  assert.throws(() => Service.create(gfx, nose, frontJack, [1, 0, 0]), /device lost/);
+  assert.equal(made.length, 2);
+  assert.deepEqual(freed, made, "both uploaded meshes are freed");
+
+  // The happy path still builds six meshes and frees none.
+  n = -100; made.length = 0; freed.length = 0;
+  const rig = Service.create(gfx, nose, frontJack, [1, 0, 0]);
+  assert.equal(made.length, 6); assert.equal(freed.length, 0);
+  assert.equal(Service.free(rig, gfx), 6);
+});

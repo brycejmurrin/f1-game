@@ -145,6 +145,14 @@ test("issue evidence distinguishes a live read, a text reference, and provider r
   ] });
   assert.deepEqual(result.transcript.evidence, evidence);
   assert.deepEqual(result.transcript.transcriptCompleteness, transcriptCompleteness);
+  const runEvidence = { scope: "run", turns: [], run: { runId: "run-1", toolCoverage: "partial",
+    toolCalls: [{ id: "exact", name: tool, status: "succeeded", issue }] } };
+  const run = await readHarnessIssue({ ...args, provider: "cursor-cloud" }, { ...deps, sessionRead: async () => ({
+    ...transcript, evidence: runEvidence,
+  }) });
+  assert.deepEqual(run.evidence.providerToolReceipt, { scope: "run", activity: "observed", calls: [
+    { turnId: null, id: "exact", status: "succeeded", exactIssueRead: true },
+  ] });
 });
 
 test("issue transcript recovery and paging preserve the issue and named account", async () => {

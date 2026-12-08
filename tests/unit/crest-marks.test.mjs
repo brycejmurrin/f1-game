@@ -903,3 +903,63 @@ test("a second trace of the same path parses nothing", () => {
   for (let i = 0; i < 6; i++) tracePath(recorder(), F, d);
   assert.equal(counter.parseFloat - after, 0, "six more traces (a halo + outline + fill) call no parseFloat");
 });
+
+/* ── #9144: emoji-first team names paint whole code points, never a lone surrogate ── */
+const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+// A canvas stand-in: every method is a no-op except the text calls it records.
+function surrogateCtx() {
+  const calls = [];
+  const ctx = new Proxy({}, {
+    get(t, k) {
+      if (k in t) return t[k];
+      if (k === "measureText") return (s) => ({ width: 10 * Array.from(s).length });
+      if (k === "fillText" || k === "strokeText") return (s) => calls.push({ kind: k, s });
+      return () => {};
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+  return { ctx, calls };
+}
+
+// Load the real crest-draw + liverytex; a wrapping LiveryCrests hands back the
+// deps liverytex passes in, which carry the module-private drawWordmark.
+function loadWordmark() {
+  const sb = {
+    console, Math, Object, Array, String, Number, JSON, Map, Set, isNaN, isFinite, parseInt, parseFloat,
+    document: { querySelector: () => null, createElement: () => ({ getContext: () => surrogateCtx().ctx, width: 0, height: 0 }) },
+  };
+  sb.globalThis = sb;
+  vm.createContext(sb);
+  const run = (f, src) => vm.runInContext(src ?? fs.readFileSync(path.join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/data/teams.js", "js/car/liveries.js",
+                   "js/car/crest-paths.js", "js/car/livery-design.js", "js/car/livery-graphics.js"]) run(f);
+  const crest = fs.readFileSync(path.join(ROOT, "js/car/crest-draw.js"), "utf8").replace(/\bLiveryCrests\b/g, "RealCrests");
+  assert.ok(crest.includes("const RealCrests ="), "crest-draw still declares LiveryCrests");
+  run("js/car/crest-draw.js", crest +
+    "\nconst LiveryCrests = { create(d) { globalThis.__deps = d; return RealCrests.create(d); } };\n");
+  run("js/car/liverytex.js");
+  return { drawWordmark: sb.__deps.drawWordmark, RealCrests: vm.runInContext("RealCrests", sb) };
+}
+
+test("drawWordmark sends whole code points to fillText (#9144)", () => {
+  const { drawWordmark } = loadWordmark();
+  const { ctx, calls } = surrogateCtx();
+  drawWordmark(ctx, "😀AB", { x: 0, y: 0, w: 400, h: 120 }, [1, 1, 1], { halo: [0, 0, 0] });
+  const fills = calls.filter((c) => c.kind === "fillText").map((c) => c.s);
+  assert.deepEqual(fills, ["😀", "A", "B"]);
+  for (const c of calls) assert.ok(!LONE.test(c.s), `lone surrogate reached ${c.kind}: ${JSON.stringify(c.s)}`);
+});
+
+test("emblemLetter takes the whole first code point of the team name (#9144)", () => {
+  const { RealCrests } = loadWordmark();
+  const seen = [];
+  const f = { X: (u) => u, Y: (v) => v, S: (s) => s };
+  const { EMBLEMS } = RealCrests.create({
+    css: String, fit: () => f, drawWordmark: (_c, text) => seen.push(text), teamShort: String,
+    crestSpecFor: () => null, crestKey: String, legendOf: () => ({ car: "😀 Racing" }),
+    CREST_DISC: {}, CREST_MARGIN: 0.05, STROKE_MIN: 0, TEXT_MIN: 0,
+  });
+  EMBLEMS.shield(surrogateCtx().ctx, { x: 0, y: 0, w: 200, h: 200 }, { mark: [1, 0, 0], alt: [1, 1, 1] }, false, "custom");
+  assert.deepEqual(seen, ["😀"]);
+});

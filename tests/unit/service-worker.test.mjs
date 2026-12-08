@@ -3275,3 +3275,17 @@ test("an old worker that read a newer version.json never creates apex26-<N+1> (#
     assert.equal(h.stores.has("apex26-322"), want, `worker ${workerBuild}: apex26-322 ${want ? "is its own" : "is not created"}`);
   }
 });
+
+test("a rejecting per-generation match in matchPreferCurrent falls through to the network (#9136 M2)", async () => {
+  const url = `${ORIGIN}/js/core/log.js?v=${hash12("network body")}`;  // verifyHashedResponse checks the tag
+  const h = createHarness({
+    fetchImpl: async (request) => (requestKey(request) === url ? new Response("network body", { status: 200 }) : new Response("{}", { status: 404 })),
+    storageMatchImpl: (_req, options) => (options && options.cacheName != null ? Promise.reject(new Error("storage error")) : undefined),
+  });
+  h.stores.set("apex26-321", new Map());
+  const ev = h.fetchEvent(new Request(url));
+  const res = await ev.responsePromise;
+  assert.equal(res.status, 200, "the cache-first asset resolves from the network, not a rejected respondWith");
+  assert.equal(await res.text(), "network body");
+  await Promise.allSettled(ev.lifetimes);
+});

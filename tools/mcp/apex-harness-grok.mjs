@@ -74,6 +74,7 @@ function agentSummary(row, repository) {
   return {
     id: row.bcId,
     repository,
+    ...(typeof row.name === "string" && { title: safeTranscriptText(row.name, 200) }),
     status: validLabel(row.status) ? redact(row.status) : "UNKNOWN",
     agentSource: validLabel(row.source) ? redact(row.source) : null,
     createdAt: dateString(row.createdAtMs),
@@ -83,11 +84,11 @@ function agentSummary(row, repository) {
 
 const record = (value) => Boolean(value && typeof value === "object" && !Array.isArray(value));
 
-function safeTranscriptText(text) {
+function safeTranscriptText(text, max = 4_000) {
   const safe = redact(stripVTControlCharacters(text))
     .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, "<redacted:private-key>")
     .replace(/\b[A-Za-z0-9_-]{32,}#[A-Za-z0-9_-]{16,}\b/g, "<redacted:oauth-code>");
-  return safe.length <= 4_000 ? safe : `${safe.slice(0, 3_999)}…`;
+  return safe.length <= max ? safe : `${safe.slice(0, max - 1)}…`;
 }
 
 function safeIdentifier(text) {
@@ -373,8 +374,10 @@ export async function readGrokSession({ root, operation, sessionId, limit = 20, 
 
     if (operation === "list") {
       const result = await run(binary, ["cloud", "list", "--format", "json", "--repo", repository, "--limit", String(limit)], options);
-      const items = jsonLines(result.stdout).map((row) => agentSummary(row, repository)).filter(Boolean).slice(0, limit);
-      return { ok: true, source: SOURCE, items, nextCursor: null };
+      const rows = jsonLines(result.stdout);
+      const items = rows.map((row) => agentSummary(row, repository)).filter(Boolean).slice(0, limit);
+      return { ok: true, source: SOURCE, items, nextCursor: null, untrustedData: true,
+        listCompleteness: { state: "bounded", limit, limitReached: rows.length >= limit } };
     }
 
     const result = await run(binary, ["cloud", "get", sessionId, "--format", "json"], options);
@@ -382,7 +385,7 @@ export async function readGrokSession({ root, operation, sessionId, limit = 20, 
     if (session?.id !== sessionId) {
       return failure("session_not_found", "The Grok Cloud session was not found in this repository.");
     }
-    if (operation === "status") return { ok: true, source: SOURCE, session };
+    if (operation === "status") return { ok: true, source: SOURCE, session, untrustedData: true };
 
     const transcript = await run(binary, ["cloud", "transcript", sessionId, "--stdout"], runOptions(root, signal, MAX_TRANSCRIPT_BYTES, 25_000, cliEnv));
     return transcriptPage(transcript.stdout, session, limit, cursor);

@@ -267,7 +267,7 @@ const HudLayout = (function () {
   function persist(out) {
     const st = migrate(out);
     const atFactory = !out.byIsland && PROFILES.every(pn => SETS.every(sn => matchesFactory(st[pn][sn], pn, sn)));
-    store?.set(KEY, atFactory ? null : out);
+    if (store) SettingRow.saveDelta(store, KEY, out, atFactory);
   }
   function save(st, live, sn, pn) {
     const raw = rawLayout(), side = islandSlot(), out = { v: 4, ...raw };
