@@ -17,6 +17,7 @@ import {
   baselineText, carTree, shrinkOver, transitionDirectCalls, SHRINK_REGISTRY, TRANSITIONS,
   STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, selectedLegsStarted, trainInFlight, retestBudget, screenTipSide, planTrain,
   UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase, readMemo, MEMO_MAX, TRAIN_OPENED, screenSalt, screenerFiles, SCREENER_ENTRIES, SCREENER_PINS,
+  screenVoid, voidWatch, VOID_POLL_MS, mmss,
 } from "../../tools/ci/merge-train.mjs";
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
@@ -1085,7 +1086,10 @@ test("SCREEN ON OPEN (#9340 row B): a build that opens or promotes a train dispa
       const r = spawnSync("bash", ["-c", run], { cwd: dir, encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: DEPLOY, GITHUB_STEP_SUMMARY: path.join(dir, "summary"), GITHUB_OUTPUT: path.join(dir, "out"), ...env } });
       return { code: r.status, calls: fs.readFileSync(calls, "utf8").trim().split("\n").filter(Boolean), out: fs.readFileSync(path.join(dir, "out"), "utf8") };
     };
-    assert.deepEqual(sh(kick.steps[0].run), { code: 0, calls: [`gh api --method POST repos/o/r/actions/workflows/land.yml/dispatches -f ref=${DEPLOY} -f inputs[stale]=true`], out: "" });
+    const runsRead = `gh api repos/o/r/actions/workflows/land.yml/runs?event=workflow_dispatch&branch=${DEPLOY}&per_page=30 --jq`;
+    const k = sh(kick.steps[0].run);
+    assert.deepEqual({ code: k.code, read: k.calls[0].startsWith(runsRead), post: k.calls.slice(1), out: k.out },
+      { code: 0, read: true, post: [`gh api --method POST repos/o/r/actions/workflows/land.yml/dispatches -f ref=${DEPLOY} -f inputs[stale]=true`], out: "" });
     // the build step's `opened` output: the shell line and TRAIN_OPENED agree on the build's real log lines
     const build = train.steps.find((s) => s.id === "build");
     const line = build.run.split("\n").find((l) => l.trim().startsWith("if grep"));
@@ -1099,6 +1103,129 @@ test("SCREEN ON OPEN (#9340 row B): a build that opens or promotes a train dispa
     assert.deepEqual({ before: fetch >= 0 && fetch < screen, open: steps[fetch]["continue-on-error"] }, { before: true, open: true });
     assert.deepEqual(sh(steps[screen].run).calls, ["node tools/ci/merge-train.mjs --screen --out screen/screen.json --memo screen-memo/screen.json"]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("KICK DEBOUNCE (#9503 rec 5a): a plain kick is not dispatched while a stale sweep is queued; a red kick always is", async () => {
+  const { parse } = await import("yaml");
+  const wf = parse(fs.readFileSync(path.join(ROOT, ".github/workflows/land.yml"), "utf8"));
+  const kick = wf.jobs["train-kick"].steps[0].run;
+  const post = wf.jobs.retry.steps.find((s) => /KICK DEBOUNCE/.test(s.run || "")).run;
+  const dir = scratch("merge-train-debounce-");
+  try {
+    const calls = path.join(dir, "calls");
+    // gh stub: the runs read answers the --jq filter over a fixture list of runs; a POST is recorded
+    const runs = (status) => JSON.stringify({ workflow_runs: [{ display_title: "Land retry pr=1 head=- attempt=1", status: "queued" }, { display_title: "Land stale sweep", status }] });
+    fs.writeFileSync(path.join(dir, "gh"), `#!/bin/bash\necho "gh $*" >> "${calls}"\nif [[ "$*" == *"/runs?"* ]]; then f=""; for a in "$@"; do [ "$p" = --jq ] && f=$a; p=$a; done; printf '%s' "$RUNS" | jq -r "$f"; fi\n`, { mode: 0o755 });
+    const sh = (run, env) => {
+      fs.writeFileSync(calls, "");
+      const r = spawnSync("bash", ["-c", run], { cwd: dir, encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: DEPLOY, GITHUB_STEP_SUMMARY: path.join(dir, "summary"), GITHUB_OUTPUT: path.join(dir, "out"), ...env } });
+      return { code: r.status, posts: fs.readFileSync(calls, "utf8").split("\n").filter((l) => l.includes("--method POST")).length };
+    };
+    assert.deepEqual(sh(kick, { RUNS: runs("queued") }), { code: 0, posts: 0 }, "a queued sweep screens the open train");
+    assert.deepEqual(sh(kick, { RUNS: runs("pending") }), { code: 0, posts: 0 });
+    assert.deepEqual(sh(kick, { RUNS: runs("in_progress") }), { code: 0, posts: 1 }, "a sweep already running read the state before the open");
+    assert.deepEqual(sh(kick, { RUNS: "not json" }), { code: 0, posts: 1 }, "an unreadable list dispatches (fail open)");
+    assert.deepEqual(sh(post, { RUNS: runs("queued"), KICK: "true" }), { code: 0, posts: 0 });
+    assert.deepEqual(sh(post, { RUNS: runs("queued"), KICK: "true", RED: "9493" }), { code: 0, posts: 1 }, "a red-train kick never debounces");
+    assert.deepEqual(sh(post, { RUNS: runs("completed"), KICK: "true" }), { code: 0, posts: 1 });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("SETTLE RACE (#9503 rec 1b): a build that just started, or a screen that just succeeded, is busy; a first 'nobody builds' is confirmed by a second read", async () => {
+  const { parse } = await import("yaml");
+  const wf = parse(fs.readFileSync(path.join(ROOT, ".github/workflows/land.yml"), "utf8"));
+  const settle = wf.jobs["train-screen"].steps.find((s) => s.id === "settle").run;
+  const dir = scratch("merge-train-settle-");
+  try {
+    const calls = path.join(dir, "calls");
+    // gh stub: runs list → run 7; run 7's jobs → $JOBS (the --jq filter applied by real jq)
+    fs.writeFileSync(path.join(dir, "gh"), `#!/bin/bash\necho "gh $*" >> "${calls}"\nf=""; for a in "$@"; do [ "$p" = --jq ] && f=$a; p=$a; done\nif [[ "$*" == *"/jobs?"* ]]; then printf '%s' "$JOBS" | jq -r "$f"; else printf '%s' '{"workflow_runs":[{"id":7,"event":"schedule"}]}' | jq -r "$f"; fi\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const iso = (agoS) => new Date(Date.now() - agoS * 1000).toISOString().replace(/\.\d+Z$/, "Z");
+    const sh = (jobs) => {
+      fs.writeFileSync(calls, "");
+      const r = spawnSync("bash", ["-c", settle], { cwd: dir, encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: DEPLOY, GITHUB_STEP_SUMMARY: path.join(dir, "summary"), RUN_ID: "1", BUILD_WAIT_TRIES: "2", JOBS: JSON.stringify({ jobs }) } });
+      const lines = fs.readFileSync(calls, "utf8").split("\n");
+      return { code: r.status, polls: lines.filter((l) => l.includes("/jobs?")).length, lists: lines.filter((l) => l.includes("status=in_progress")).length, out: r.stdout.trim().split("\n").at(-1) };
+    };
+    const idle = sh([{ name: "merge train screen", conclusion: "success", completed_at: iso(600) }, { name: "merge train", status: "completed", started_at: iso(500) }]);
+    assert.deepEqual(idle, { code: 0, polls: 2, lists: 2, out: "no other run is building a train: screening (waited 0 poll(s), confirmed)" }, "an idle read is confirmed by one more read");
+    const started = sh([{ name: "merge train screen", conclusion: null }, { name: "merge train", status: "in_progress", started_at: iso(5) }]);
+    const spent = "::notice::run(s) 7 still build a train after 2 poll(s): screening anyway";
+    assert.deepEqual(started, { code: 0, polls: 3, lists: 1, out: spent }, "a build that started 5 s ago is busy");
+    const justScreened = sh([{ name: "merge train screen", conclusion: "success", completed_at: iso(5) }, { name: "merge train", status: "completed", started_at: iso(4) }]);
+    assert.deepEqual(justScreened, { code: 0, polls: 3, lists: 1, out: spent }, "a screen that succeeded 5 s ago is busy");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("VOID SCREEN (#9503 rec 1a): screenVoid names a train that opened or a tip that moved under a plain-tip screen; nothing else voids", () => {
+  const train = (number, o = {}) => ({ number, head: { ref: `${TRAIN_PREFIX}x-${number}` }, labels: [{ name: TRAIN_LABEL }], ...o });
+  const car = pull(7);
+  assert.equal(screenVoid({ open: [car, train(9493)], tip: sha("a"), base: sha("a") }), "train #9493 opened");
+  assert.equal(screenVoid({ open: [car], tip: sha("b"), base: sha("a") }), `tip moved ${sha("a").slice(0, 8)} to ${sha("b").slice(0, 8)}`);
+  // not void: the train it stacks on; a train open at its start; a moved tip under a stacked screen; unread reads
+  assert.equal(screenVoid({ open: [car, train(100)], ontoPr: 100, plain: false, tip: sha("b"), base: sha("a") }), "");
+  assert.equal(screenVoid({ open: [train(100)], known: [100], tip: sha("a"), base: sha("a") }), "");
+  assert.equal(screenVoid({ open: null, tip: "", base: sha("a") }), "");
+  assert.equal(screenVoid({ open: [car], tip: sha("a"), base: sha("a") }), "");
+  assert.equal(mmss(0), "00:00");
+  assert.equal(mmss(125_900), "02:05");
+});
+
+test("VOID SCREEN: voidWatch reads at most once per VOID_POLL_MS (open pulls + tip), stays void, and fails open on an unreadable read", () => {
+  let t = 0, tip = sha("a"), open = [], fail = false;
+  const reads = [];
+  const request = (p) => { reads.push(p.split("?")[0]); if (fail) return { error: "HTTP 403" }; return p.startsWith("pulls?") ? { json: open } : { json: { commit: { sha: tip } } }; };
+  const logs = [];
+  const w = voidWatch({ request, clock: () => t, log: (l) => logs.push(l) });
+  assert.equal(w.check(sha("a")), "", "no read before VOID_POLL_MS");
+  assert.equal(reads.length, 0);
+  t = VOID_POLL_MS;
+  assert.equal(w.check(sha("a")), "");
+  assert.deepEqual(reads, ["pulls", `branches/${encodeURIComponent(DEPLOY)}`], "two GETs");
+  fail = true; t += VOID_POLL_MS;
+  assert.equal(w.check(sha("a")), "", "unreadable: screen on");
+  fail = false; tip = sha("b");
+  assert.equal(w.check(sha("a"), { force: true }), `tip moved ${sha("a").slice(0, 8)} to ${sha("b").slice(0, 8)}`);
+  const n = reads.length;
+  assert.equal(w.check(sha("a"), { force: true }), w.why, "void sticks");
+  assert.equal(reads.length, n, "no read once void");
+  assert.deepEqual(logs.map((l) => l.split(" (")[0].split(";")[0]), ["  void check unreadable", `  screen void: tip moved ${sha("a").slice(0, 8)} to ${sha("b").slice(0, 8)}`]);
+  // a stacked screen reads only the open pulls
+  const r2 = [];
+  const s = voidWatch({ request: (p) => { r2.push(p); return { json: [] }; }, plain: false, ontoPr: 100, clock: () => t });
+  s.check(sha("a"), { force: true });
+  assert.equal(r2.length, 1);
+});
+
+test("VOID SCREEN: screenMain stops a plain-tip screen when a train opens or the tip moves mid-screen (skip, exit 0), and screens on when stacked", async () => {
+  const okGate = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
+  const run = async (f, during) => {
+    let t = 0, checks = 0;
+    const logs = [];
+    const check = () => { checks++; t += VOID_POLL_MS + 1; if (checks === 1) during(f); return { ok: true }; };
+    const code = await screenMain({ out: f.screenFile, request: f.request, cwd: f.dir, log: (l) => logs.push(l), check, gen: () => ({ ok: true }), carGate: okGate, clock: () => t });
+    return { code, checks, logs, screen: readScreen(fs.readFileSync(f.screenFile, "utf8")) };
+  };
+  let f = stackFixture();
+  try {
+    f.state.trainOpen = false; // a plain-tip screen of cars #1-#5; train #100 opens after the first fold
+    const r = await run(f, (x) => { x.state.trainOpen = true; });
+    assert.deepEqual({ code: r.code, checks: r.checks, skip: r.screen.skip }, { code: 0, checks: 1, skip: "void: train #100 opened" }, r.logs.join("\n"));
+    assert.deepEqual(r.logs.filter((l) => l.startsWith("  [") || l.startsWith("= ")), [`  [00:45] ok   #1 ${f.heads[1].slice(0, 8)}`, "= merge-train screen skipped — void: train #100 opened"], "one [mm:ss] line per verdict, then the void skip");
+  } finally { f.rm(); }
+  f = stackFixture();
+  try {
+    f.state.trainOpen = false;
+    const r = await run(f, (x) => { x.state.tip = x.N.head; });
+    assert.deepEqual({ code: r.code, checks: r.checks, skip: r.screen.skip }, { code: 0, checks: 1, skip: `void: tip moved ${f.base.slice(0, 8)} to ${f.N.head.slice(0, 8)}` }, r.logs.join("\n"));
+  } finally { f.rm(); }
+  f = stackFixture();
+  try { // stacked on #100: the tip moving under it is not void (stackedScreenOnTip); every car is screened
+    const r = await run(f, (x) => { x.state.tip = x.N.head; });
+    assert.deepEqual({ code: r.code, skip: r.screen.skip, stack: r.screen.stack, cars: r.screen.cars.map((c) => [c.pr, c.ok]) },
+      { code: 0, skip: "", stack: { pr: 100, head: f.N.head }, cars: [[3, true], [4, true], [5, true]] }, r.logs.join("\n"));
+  } finally { f.rm(); }
 });
 
 test("#6584 + SPECULATIVE CI: N+1 stacked on N's head gets its CI as a no-land PR while N runs; once N merges THAT PR is promoted (no new PR, no new run)", async () => {
