@@ -204,6 +204,7 @@ export function decide(q) {
   const legs = jobs.filter((j) => strip(j.name).startsWith(LEG_PREFIX));
   const bad = legs.filter((j) => j.conclusion !== "success");
   if (bad.length) return no(`run ${id}: ${bad.length} selected leg(s) did not pass (${bad.map((j) => `${strip(j.name)}=${j.conclusion}`).slice(0, 3).join(", ")})`);
+  if (legs.some((j) => strip(j.name).includes(`(${PREBOARD_LEG}`))) return no(`run ${id} ran only its pre-board leg (D-069): two specs, not the plan`);
   if (q.hasLegs && legs.length === 0) return no(`run ${id} ran no selected leg (its own verdict was reused or empty) — not chained onto`);
   const how = r.head_sha === q.head ? `same head ${q.head.slice(0, 12)}` : `head ${String(r.head_sha).slice(0, 12)}, same tree ${q.tree.slice(0, 12)}`;
   return { reuse: true, run: id, why: `reusing run ${id}: ${how}, same base ${q.base.slice(0, 12)} (the deploy tip), same plan, ${legs.length} leg(s) green on attempt 1, ${matched.length - 1} other run(s) on this tree clean` };
@@ -236,6 +237,65 @@ export function deferVerdict({ event = "", draft = false, called = false, headRe
   const dropped = droppedCount(sel);
   if (dropped !== 0) return no(`the plan dropped ${dropped} spec(s); the verdict judges that as before`);
   return { defer: true, why: `deferring ${sel.shards.length} selected leg(s) to the merge train (D-061): the train runs them on its fold; this run lands the PR only as a train car` };
+}
+
+/**
+ * THE PRE-BOARD LEG (D-069, amends D-061; Bryce 2026-12-08 ~08:01Z "Top 1–2 specs only"). Two trains went red on a
+ * car's OWN selected spec (#9134 title-fit, #9316 photo-studio), each about 30 min of train life, because D-061 made
+ * the train the first run of every selected leg. A deferred ready run now runs ONE leg holding the car's one or two
+ * top-ranked selected specs; the rest stay deferred to the train. A red pre-board leg reds the car's `CI`, so merge-gate's
+ * ci row (forTrainCar included) refuses it and the car never boards. The run is still marked deferred: it proves
+ * two specs, not the plan, so it lands only as a train car, and decide() never reuses it as a full verdict.
+ *
+ * Order: select()'s rank (0 a car edited the spec, 1 it failed last run, 2 affected, 3 routed), then the cheaper
+ * spec, then the path. Only a spec that ran whole on a single-worker, no-retry leg of the plan is a candidate (a
+ * `--shard` piece, a fat-UI or a quarantined leg keeps its own shape on the train). The pair must fit
+ * PREBOARD_BUDGET_SEC of measured test time, so a car costs about one runner start plus at most 3 min: within the
+ * brief's ~5 runner-min per car. A spec over the budget is passed over for the next-ranked one that fits.
+ */
+export const PREBOARD_MAX_SPECS = 2;
+export const PREBOARD_BUDGET_SEC = 180;
+export const PREBOARD_LEG = "preboard-1";
+/** → the chosen spec rows `{ file, rank, sec }`, best first. Pure. */
+export function preboardSpecs(sel, { max = PREBOARD_MAX_SPECS, budgetSec = PREBOARD_BUDGET_SEC } = {}) {
+  const rows = Array.isArray(sel?.shards) ? sel.shards : [];
+  const whole = new Set();
+  for (const r of rows) {
+    if (!r || typeof r.specs !== "string" || r.shard || r.retries || (r.workers != null && r.workers !== 1)) continue;
+    for (const f of r.specs.split(/\s+/).filter(Boolean)) whole.add(f);
+  }
+  const seen = new Set();
+  const cands = [];
+  for (const k of ["selected", "oversize", "overflow", "overBudgetRun", "spill"]) {
+    for (const s of Array.isArray(sel?.[k]) ? sel[k] : []) {
+      if (!s?.file || seen.has(s.file) || !whole.has(s.file)) continue;
+      seen.add(s.file);
+      cands.push({ file: s.file, rank: Number.isFinite(s.rank) ? s.rank : 3, sec: Number.isFinite(s.sec) ? s.sec : Infinity });
+    }
+  }
+  cands.sort((a, b) => a.rank - b.rank || a.sec - b.sec || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  const out = [];
+  let sec = 0;
+  for (const c of cands) {
+    if (out.length >= max) break;
+    if (sec + c.sec > budgetSec) continue;
+    out.push(c);
+    sec += c.sec;
+  }
+  return out;
+}
+/** → the matrix for the pre-board run: [] or ONE leg in the plan's own row shape. Pure. */
+export function preboardShards(sel, opts) {
+  const picked = preboardSpecs(sel, opts);
+  if (!picked.length) return [];
+  const files = picked.map((p) => p.file);
+  const from = (sel.shards || []).filter((r) => r.specs.split(/\s+/).some((f) => files.includes(f)));
+  const sec = Math.round(picked.reduce((n, p) => n + p.sec, 0));
+  const tests = picked.reduce((n, p) => n + ((sel.selected || []).concat(sel.oversize || [], sel.overflow || [], sel.overBudgetRun || [], sel.spill || [])
+    .find((s) => s.file === p.file)?.tests || 1), 0);
+  return [{ name: PREBOARD_LEG, specs: files.join(" "), shard: "", tests, sec,
+    perTest: Math.max(...from.map((r) => r.perTest || 0)), workers: 1, retries: 0,
+    timeout: Math.max(...from.map((r) => r.timeout || 0)), circuits: from[0]?.circuits ?? "", lane: from[0]?.lane ?? -1 }];
 }
 
 function gh(args) {
@@ -281,8 +341,11 @@ function main(argv = process.argv.slice(2)) {
       headRef: env.PR_HEAD_REF || "", labels: Array.isArray(labels) ? labels : [], sel, reused: env.REUSED === "true" });
     console.error(`reuse-draft-selected --defer: ${v.why}`);
     if (v.defer) console.log(`::notice title=apex-selected-deferred::${v.why}`);
-    if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `defer=${v.defer}\n`);
-    else out(`defer=${v.defer}\n`);
+    const pre = v.defer ? preboardShards(sel) : [];
+    if (v.defer) console.log(`::notice title=apex-selected-preboard::${pre.length ? `pre-board leg runs ${pre[0].specs} (~${pre[0].sec} s) before the car may board (D-069)` : "no spec fits the pre-board budget; every leg is deferred"}`);
+    const lines = `defer=${v.defer}\npreboard=${JSON.stringify(pre)}\n`;
+    if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, lines);
+    else out(lines);
     return;
   }
   if (argv.includes("--record")) {
