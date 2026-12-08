@@ -63,8 +63,8 @@ surface without hand-wiring:
 | Personas / subagents | `.claude/agents/*.md` | Claude and Cursor load these directly. Codex hosts may expose collaboration agents; when they do not, use the same persona contracts through launch prompts and `AGENTS.md`. Never create a second Codex persona tree. |
 | MCP catalog | `.mcp.json` + `.cursor/mcp.json` | Lockstep (unit-tested). Desktop Cursor loads them; Cloud often does not. |
 | Codex MCP | `.codex/config.toml` | Project `[mcp_servers.*]` lockstepped to `.mcp.json`. Loads only when the project is **trusted**; user overrides may live in `~/.codex/config.toml`. |
-| Claude MCP approve | `.claude/settings.json` → `enabledMcpjsonServers` | Lists the six catalog servers so Claude Code auto-approves project `.mcp.json` **after** workspace trust. Ignored until the trust dialog is accepted (Claude Code ≥2.1.196). |
-| Cloud VM | `.cursor/environment.json` | `install` + `start` (`node tools/serve.mjs` on :3456) + allowlist of the six catalog commands (each row needs a `name`). Cursor ignores `terminals` when `start` is absent. |
+| Claude MCP approve | `.claude/settings.json` → `enabledMcpjsonServers` | Lists the five catalog servers so Claude Code auto-approves project `.mcp.json` **after** workspace trust. Ignored until the trust dialog is accepted (Claude Code ≥2.1.196). |
+| Cloud VM | `.cursor/environment.json` | `install` + `start` (`node tools/serve.mjs` on :3456) + allowlist of the five catalog commands (each row needs a `name`). Cursor ignores `terminals` when `start` is absent. |
 | Cursor entry | `.cursor/rules/apex-shared.mdc` | Always-on pointer at AGENTS / skills / MCP. |
 | Guard hooks | `.claude/settings.json` hooks; `.cursor/hooks.json`; `.codex/hooks.json` | Yes. (Not `docs/AGENT-HOOKS.md`: that generated file indexes the game's `__apex` hooks; these Claude Code hooks are listed in `.claude/rules/claude-config.md`.) The git pre-commit hook owns `test:guards` for every host; PreToolUse guards make fast, fail-closed refusals. One rule set, two doors: Claude runs `.claude/hooks/bash-guard.sh` and `protect-files.sh`; Cursor reaches the same scripts through `.cursor/hooks/shell-guard.sh` (`beforeShellExecution`), `edit-guard.sh` (`preToolUse` with no matcher: the script picks the file writes and deletes, since Cursor's edit tool names are undocumented) and `mcp-guard.sh`, each answering in Cursor's `permission` JSON ([hooks](https://cursor.com/docs/agent/hooks), [tool map](https://cursor.com/docs/reference/third-party-hooks)). The shared safety bans (2026-10-22): no hand ratchet raise, no edit to another branch's `tests/data/ratchets.d` fragment, no push over a foreign pusher, no `pkill -f` (`tests/unit/cross-tool-guards.test.mjs`). |
 
@@ -108,7 +108,7 @@ does not discover, install or validate hosted tools.
 3. **MCP (required for `apex_*` / `browser_*` / `chrome_*` / `debugger_*` in Cloud):** the host
    does **not** attach project `.mcp.json` by itself ([capabilities](https://cursor.com/docs/cloud-agent/capabilities)).
    In [Cloud Agents → Integrations & MCP](https://cursor.com/agents) (team-shared:
-   Dashboard → Plugins & MCPs) register these six **stdio** servers — copy
+   Dashboard → Plugins & MCPs) register these five **stdio** servers — copy
    **`mcpServers` from root `.mcp.json`** (lockstep with `.cursor/mcp.json`) so
    compact output runs through `output-level-mcp.sh`. The environment allowlist
    glob also admits a shorter dashboard line (`bash tools/mcp/<wrapper>.sh …`);
@@ -125,7 +125,7 @@ does not discover, install or validate hosted tools.
    ([enterprise MCP allowlist](https://cursor.com/docs/enterprise/model-and-integration-management);
    `tests/unit/environment-json.test.mjs`). A stale save shows three nameless
    `{ "command": "bash" }` rows in `environment-info` (or bare `npx` for
-   playwright) and host attach fails. **Enable all six** in the launch MCP
+   playwright) and host attach fails. **Enable all five** in the launch MCP
    dropdown (catalog often ships only two until toggled — measured 2026-09-03;
    re-checked 2026-10-06).
 4. Put secrets in Cursor Secrets — never commit them into `mcp.json` `env`.
@@ -149,11 +149,11 @@ end (Playwright chrome-channel symlink, chrome-devtools clone when egress allows
 `PLAYWRIGHT_BROWSERS_PATH`, then `mcp-smoke.mjs` including js-debugger and
 apex-lsp list-tools) — that validates the VM, not host MCP attachment. If `environment-info` shows an allowlist without
 **`name`** on each row, re-**Save** the environment from git’s
-`.cursor/environment.json`, then start a **new** agent with all six MCPs enabled.
+`.cursor/environment.json`, then start a **new** agent with all five MCPs enabled.
 
 When the host catalog is empty, use the Fallback column below (and
 `./tools/mcp/apex-tools-mcp.sh call …`). Repo `mcpServerAllowlist` rows name only
-the six `.mcp.json` servers. Optional Cursor **plugin** MCPs (e.g. **browser-use**
+the five `.mcp.json` servers. Optional Cursor **plugin** MCPs (e.g. **browser-use**
 for `browser_exec` / `browser_screenshot` on the shared `debug-chrome` CDP browser)
 live in `mcpPluginServerAllowlist` — enable the plugin in Integrations and tick it
 at agent launch; **js-debugger** remains the in-repo source debugger.
@@ -161,7 +161,7 @@ at agent launch; **js-debugger** remains the in-repo source debugger.
 ## MCP servers
 
 **Repo catalog** (root `.mcp.json` for Claude Code, `.cursor/mcp.json` for
-Cursor, `.codex/config.toml` for Codex — the same six servers, lockstepped by
+Cursor, `.codex/config.toml` for Codex — the same five servers, lockstepped by
 `tests/unit/agent-config.test.mjs`; the debugger joins the three retained after the 2026-09 trim). Stdio wrappers use `command: bash` +
 `args: ["tools/…", …]` because Cursor looks up `command` on `PATH`. The
 `playwright-official` row launches the shell wrapper's `run`, which pins
