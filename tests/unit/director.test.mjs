@@ -86,7 +86,7 @@ test("post-finish TV uses the director's car and releases the spectator display 
     track: { total: 1000 }, player, cars: [player, rival], camMode: 0,
     dashKph: speed => speed * 3.6, setCamMode(i) { G.camMode = i; },
     camVantage: () => ({ eye: [0, 5, 1], tgt: [0, 0, 0] }) };
-  const director = D.create(G, () => true, () => { requests++; });
+  const director = D.create(G, () => true, () => { requests++; }, { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } });
   director.tick(0.25);
   assert.equal(document.body.dataset.spectator, undefined);
   assert.equal(requests, 0, "the live race does not load the replay presentation");
@@ -146,7 +146,7 @@ test("create().tick writes dbgCam from camVantage and never mutates car speed", 
   vm.runInContext(src("js/camera/director.js"), ctx, { filename: absSrc("js/camera/director.js") });
   const Dir = vm.runInContext("Director", ctx);
   G.camMode = 1;   // tv
-  const api = Dir.create(G);
+  const api = Dir.create(G, undefined, undefined, { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } });
   const speed0 = car.speed;
   api.tick(D.SHOT_MIN_S + 1);
   assert.ok(G.dbgCam, "director owns dbgCam while TV is on");
@@ -185,7 +185,7 @@ test("the live director's battle pick is the same at OVERALL SPEED 0.469 as at p
       netPlay: { active: () => false }, vTop: () => 72 * pace, pace: { vScale: pace },
       camVantage: (mode, s, x) => ({ eye: [s, 5, x], tgt: [s + 10, 2, x], fov: 50 }),
     };
-    const api = Dir.create(G);
+    const api = Dir.create(G, undefined, undefined, { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } });
     api.tick(1);
     return api.status().subject;
   };
@@ -205,15 +205,16 @@ function cameraScene() {
   const D = boot({ CamModes: camModesStub([{ id: "chase" }, { id: "tv" }]) });
   const car = { code: "VER", prog: 100, s: 100, speed: 50 };
   const G = {
-    state: "race", paused: false, photoMode: false, camMode: 1,
+    state: "race", paused: false, camMode: 1,
     player: car, cars: [car], track: {}, dbgCam: null,
     netPlay: { active: () => false },
     setCamMode(i) { G.camMode = i; },
     camVantage(_shot, s) { return { eye: [s, 5, 0], tgt: [s + 10, 2, 0], fov: 50 }; },
   };
   let eligible = true;
-  const api = D.create(G, () => eligible);
-  return { D, G, car, api, eligibility(v) { eligible = v; } };
+  const photoState = { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } };
+  const api = D.create(G, () => eligible, undefined, photoState);
+  return { D, G, car, api, photoState, eligibility(v) { eligible = v; } };
 }
 
 test("WATCH or scrub ownership prevents live TV cuts and retired-seat auto-spectate", () => {
@@ -257,14 +258,14 @@ test("Pause holds the director's shot and clock without forcing a retired-seat c
 });
 
 test("Photo and foreign debug cameras keep ownership through TV ticks, reset and exit", () => {
-  const { G, api } = cameraScene();
+  const { G, api, photoState } = cameraScene();
   api.tick(1);
   const photo = { eye: [4, 8, 12], target: [14, 8, 12], fov: 70 };
   G.dbgCam = photo;
-  G.photoMode = true;
+  photoState.mode = true;
   api.tick(20);
   assert.equal(G.dbgCam, photo, "Photo retains its published pose");
-  G.photoMode = false;
+  photoState.mode = false;
   api.tick(20);
   assert.equal(G.dbgCam, photo, "an external tool's camera retains ownership too");
   assert.equal(api.status().on, false, "director does not report a foreign camera as its own");
@@ -310,11 +311,11 @@ function realCamScene() {
   // A parked subject: nothing moves but the bend under it.
   const car = { code: "VER", prog: 100, s: 1000, x: 0, speed: 50, px: 0, pz: 1000, head: 0 };
   const G = {
-    state: "race", paused: false, photoMode: false, camMode: 1, player: car, cars: [car], track, dbgCam: null,
+    state: "race", paused: false, camMode: 1, player: car, cars: [car], track, dbgCam: null,
     netPlay: { active: () => false }, setCamMode(i) { G.camMode = i; },
     camVantage: (mode, s, x, spd, now, extra) => GameCams.vantage(track, mode, s, x, spd, now, extra),
   };
-  return { Director, CamFeel, G, bend, ctx, Tracks, api: Director.create(G) };
+  return { Director, CamFeel, G, bend, ctx, Tracks, api: Director.create(G, undefined, undefined, { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } }) };
 }
 
 test("post-finish shots frame signed bank lift at the final interpolated pose, including unbanked and raw fallback poses", () => {
@@ -502,7 +503,7 @@ test("create().tick skips the running-car scan while holding a fresh shot (SHOT_
   vm.runInContext(src("js/race/broadcast.js"), ctx, { filename: absSrc("js/race/broadcast.js") });
   vm.runInContext(src("js/camera/director.js"), ctx, { filename: absSrc("js/camera/director.js") });
   const Dir = vm.runInContext("Director", ctx);
-  const api = Dir.create(G);
+  const api = Dir.create(G, undefined, undefined, { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } });
   api.tick(Dir.SHOT_MIN_S + 1);                 // first cut scans the field
   assert.ok(carReads >= 1 && G.dbgCam, "the cut scanned the field and took the air");
   carReads = 0; vantageCalls = 0;
@@ -570,11 +571,11 @@ test("manual TV handoff snaps to the player's camera once, including paused and 
     assert.equal(snaps, 1, "only the actual TV release is a discontinuity");
   }
   for (const owner of ["photo", "foreign", "replay", "reset"]) {
-    const { G, api, eligibility } = cameraScene();
+    const { G, api, eligibility, photoState } = cameraScene();
     api.tick(1);
     G.snapGameCam = () => assert.fail(`${owner} retains camera authority`);
     G.camMode = 0;
-    if (owner === "photo") G.photoMode = true;
+    if (owner === "photo") photoState.mode = true;
     if (owner === "foreign") G.dbgCam = { eye: [100, 5, 0] };
     if (owner === "replay") eligibility(false);
     if (owner === "reset") api.reset(); else api.tick(1);

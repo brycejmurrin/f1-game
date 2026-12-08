@@ -51,7 +51,7 @@ function replayAudio() {
   const { ReplayBuf, RivalAudio } = vm.runInContext("({ ReplayBuf, RivalAudio })", ctx);
   const me = car({ s: 100 }), rival = car({ s: 110, finished: false, dnf: "mechanical", finishT: 17 });
   const G = { cars: [me, rival], player: me, track: { total: LAP }, raceT: 2 };
-  const ring = ReplayBuf.create(G), audio = RivalAudio.create(G);
+  const ring = ReplayBuf.create(G, undefined, { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } }), audio = RivalAudio.create(G);
   ring.sample(0, G.cars); rival.finished = true; ring.sample(1, G.cars);
   rival.retired = true; ring.sample(2, G.cars);
   return { G, me, rival, ring, audio, ReplayBuf };
@@ -100,7 +100,7 @@ test("replay audio cleanup handles clear, reset and changed field identities", (
 
 test("replay audio ownership cleanup does not erase a newer instance", () => {
   const { G, me, rival, ring, audio, ReplayBuf } = replayAudio();
-  const other = ReplayBuf.create(G);
+  const other = ReplayBuf.create(G, undefined, { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } });
   other.sample(0, G.cars); other.sample(1, G.cars);
   ring.beginScrub(false); ring.apply(0);
   other.beginScrub(false); other.apply(0);

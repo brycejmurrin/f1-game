@@ -99,10 +99,10 @@ function boot(opts) {
   const bus = ctx.createGain();
   resetCreated();
   const results = { hidden: true };
+  const photoState = { mode: !!o.photoMode, cam: {} };
   const G = {
     state: o.state || "race",
     paused: !!o.paused,
-    photoMode: !!o.photoMode,
     track: { total: 5000, props: o.props || [] },
     player: o.player || { s: 50, pos: 5, finished: false },
   };
@@ -138,10 +138,10 @@ function boot(opts) {
   };
   GameAudioSignal.create(host);
   CrowdAudio.bindHost(host);
-  CrowdAudio.bind(G);
+  CrowdAudio.bind(G, photoState);
   CrowdAudio.attach(ctx, bus);
   resetCreated();
-  return { CrowdAudio, GameAudio, G, ctx, nodes, bus, results, created, resetCreated, doc: sb.document, sfx: {
+  return { CrowdAudio, GameAudio, G, photoState, ctx, nodes, bus, results, created, resetCreated, doc: sb.document, sfx: {
     get on() { return sfxEnabled; },
     set on(v) { sfxEnabled = !!v; },
   } };
@@ -197,12 +197,12 @@ test("silent on countdown, pause, results, and SFX off", () => {
   assert.equal(b.CrowdAudio.inspect().bed, 0, "pause silent");
 
   b.G.paused = false;
-  b.G.photoMode = true;
+  b.photoState.mode = true;
   b.ctx.currentTime += 0.05;
   b.CrowdAudio.update();
   assert.equal(b.CrowdAudio.inspect().bed, 0, "photo mode silent");
 
-  b.G.photoMode = false;
+  b.photoState.mode = false;
   b.results.hidden = false;
   b.ctx.currentTime += 0.05;
   b.CrowdAudio.update();
@@ -342,7 +342,8 @@ test("crowd reattaches after an AudioContext rebuild (startEngineGraph bypass)",
   const a = countingContext(), b = countingContext();
   let liveCtx = a.ctx, liveBus = a.ctx.createGain();
   const results = { hidden: true };
-  const G = { state: "race", paused: false, photoMode: false, track: { total: 5000, props: [] },
+  const photoState = { mode: false, cam: {} };
+  const G = { state: "race", paused: false, track: { total: 5000, props: [] },
     player: { s: 50, pos: 5, finished: false } };
   const GameAudio = installLayerBus({
     _stub: false, enabled: () => true,
@@ -360,7 +361,7 @@ test("crowd reattaches after an AudioContext rebuild (startEngineGraph bypass)",
     context: () => liveCtx, bus: () => liveBus, sfxOk: () => true, now: () => liveCtx.currentTime,
   };
   CrowdAudio.bindHost(host);
-  CrowdAudio.bind(G);
+  CrowdAudio.bind(G, photoState);
   assert.equal(CrowdAudio.attach(), true);
   assert.equal(CrowdAudio.inspect().attached, true);
   const oldSrc = a.nodes.find((n) => n.kind === "src");

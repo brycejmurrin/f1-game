@@ -119,7 +119,7 @@ function bootTuner(weather = "wet", saved = null, extraDefs = []) {
   }
   h.G._ltStore = h.store.profiles;
   vm.runInContext(read("js/lighting/tuner-panel.js"), h.ctx, { filename: absSrc("js/lighting/tuner-panel.js") });
-  h.panel = vm.runInContext("TunerPanel", h.ctx).create(h.G);
+  h.panel = vm.runInContext("TunerPanel", h.ctx).create(h.G, { photoState: { mode: false } });
   h.panel.buildLightTunePanel();
   h.$ = $; h.storage = storage;
   h.input = (id, value) => { const input = $("lt-in-" + id); input.value = String(value); input.oninput(); };
@@ -602,7 +602,7 @@ test("#5041: TIME / WEATHER preview chips stand down in a live VS FRIEND race (t
   h.G.els.pmsettings = { hidden: false };
   // The panel destructured the setters at create(); rebuild it (chips too) on the spies.
   h.$("lt-preview").dataset = {};
-  h.panel = vm.runInContext("TunerPanel", h.ctx).create(h.G);
+  h.panel = vm.runInContext("TunerPanel", h.ctx).create(h.G, { photoState: { mode: false } });
   h.panel.buildLightTunePanel();
   h.$("pm-lighting").onclick();
   assert.equal(h.$("lt-preview").hidden, true, "the chip rows are hidden while a net race is live");

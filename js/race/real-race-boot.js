@@ -43,13 +43,13 @@ const RealRace = (function () {
   let live = null;     // the newest façade's body instance — the statics below reach it
   let newest = null;   // that façade's guarded creation
 
-  function create(G) {
+  function create(G, deps) {
     Log.info("game", "RealRace.create (boot stub)");
     let /** @type {ReturnType<typeof RealRaceBody.create> | null} */ mine = null;   // this G's body instance, made once the bundle has landed
     /** The guarded creation: the body, made ONCE, the first time anything asks after LAZY_REAL_RACE evaluated. */
     const body = () => {
       if (mine || typeof RealRaceBody === "undefined") return mine;
-      mine = RealRaceBody.create(G);
+      mine = RealRaceBody.create(G, deps);
       if (newest === body) live = mine;
       return mine;
     };

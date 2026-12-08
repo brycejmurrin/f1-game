@@ -32,7 +32,7 @@ function rig({ pausedFirst }) {
     getComputedStyle: () => ({ display: classes.has("rotate-ok") || !ctx.rotateBlockMql.matches ? "none" : "flex" }),
     requestAnimationFrame: () => 0,
     rotateBlockMql: { matches: true }, state: "race", netPlay: { active: () => false },
-    paused: pausedFirst, rotatePauseOnly: false, photoMode: false, garageReturn: "select",
+    paused: pausedFirst, rotatePauseOnly: false, photoState: { mode: false }, garageReturn: "select",
     els: { pausemenu, pmsettings: { hidden: true } },
     Screens: { go(id, hidden) { if (id === "pausemenu") pausemenu.hidden = !!hidden; } }, calls,
   });

@@ -227,6 +227,9 @@ interface TrackSample { p: Vec3; t: Vec3; r: Vec3; hw: number; }
 
 /** Free-fly photo camera pose. */
 interface PhotoCam { pos: Vec3; yaw: number; pitch: number; fov: number; }
+/** The photo state's one owner (Photomode.createState, #9281 m3): handed to each
+    reader as its `photoState` create dep, never a G slot. */
+interface PhotoState { mode: boolean; readonly cam: PhotoCam; }
 
 /** The lighting profile store, keyed "track|timeOfDay|weather" (plus "*").
     Owner: js/lighting/profiles.js; tuner.js mutates it for RESET/COPY VALUES. */
@@ -659,12 +662,10 @@ interface GameCtx {
   /** The R&D gate for the garage listing: fittable option ids, or null. */
   readonly careerOwned: () => Set<string> | null;
 
-  // ── Photo mode + the lighting tuner's live profile object ─────────────────
-  photoMode: boolean;
+  // ── The lighting tuner's live profile object ───────────────────────────────
   _ltStore: LightProfiles;
   readonly envProbeOff: boolean;
   readonly perChunkOff: boolean;
-  readonly photoCam: PhotoCam;
   readonly applyResMode: () => void;
   /** Select-screen track card refresh — Menus owns it; UiScale calls it on zoom. */
   readonly updateTrackPreview: () => void;

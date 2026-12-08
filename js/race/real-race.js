@@ -24,7 +24,7 @@ const RealRaceBody = (function () {
 
   const { dropSpeed, seatOnRoad, V_DROP_MIN } = RealRace;   // the boot stub's (FULL): FlyingStart reads them in every flying start
 
-  function create(G) {
+  function create(G, deps) {
     Log.info("game", "RealRace.create");
     let active = null;    // {script, laps, startLap, seat, seatMap, saved}
     let armed = false, placed = false;
@@ -44,7 +44,7 @@ const RealRaceBody = (function () {
     // status().watch for that call only so classification uses the published
     // markers arm() set (same path as WATCH). SportingRegs is frozen — cannot wrap it.
     let endRaceWrap = null, classifyPublished = false;
-    const replay = typeof RealReplay !== "undefined" ? RealReplay.create(G) : null;   // WATCH / HIGHLIGHTS: the field posed from real positions
+    const replay = typeof RealReplay !== "undefined" ? RealReplay.create(G, deps) : null;   // WATCH / HIGHLIGHTS: the field posed from real positions
     const smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };   // a reusable Tracks.sample slot
 
     function stage(script, opts = {}) {

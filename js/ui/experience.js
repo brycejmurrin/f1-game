@@ -611,7 +611,7 @@ const UiExperience = (function () {
       }
       if (trackHome) {
         world.begin(s.mode, trackView);
-        if (photoOpen && G.photoMode) deps.updateTrackPhoto(Math.min(dt || 0, 1 / 20));
+        if (photoOpen && deps.photoState.mode) deps.updateTrackPhoto(Math.min(dt || 0, 1 / 20));
         return !world.needsFrame(dt, { interactive: photoOpen, force: photoOpen && dt === 0 });
       }
       elapsed += Math.max(0, dt || 0);

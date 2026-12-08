@@ -33,7 +33,7 @@ test("TV director: decideCut's field list is reused frame to frame (player fallb
   // cars: [] → runningList() is empty → the director falls back to the player's row.
   const G = { state: "race", session: "race", track: { total: 1000 }, player, cars: [], camMode: 0,
     camVantage: () => ({ eye: [0, 5, 1], tgt: [0, 0, 0], fov: 50 }) };
-  const dir = D.create(G, () => true, () => {});
+  const dir = D.create(G, () => true, () => {}, { mode: false });
   for (let i = 0; i < 9; i++) { player.prog += 50; dir.tick(1); }
   assert.ok(seen.length >= 4, `decideCut consulted the field on ${seen.length} frames`);
   assert.equal(new Set(seen).size, 1, "one pooled list, not a fresh [{ key: player, … }] per frame");

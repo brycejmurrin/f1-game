@@ -123,12 +123,12 @@ function anchorText(pose) {
 
 let live = null;   // the one created instance, for __apex.freeCam (js/agent/apex.js)
 
-/** photo = { enter, exit, publish, releaseKeys } from js/camera/photo-cam.js,
+/** photo = { photoState, enter, exit, publish, releaseKeys } from js/camera/photo-cam.js,
  *  which creates this from inside its own create() — the free camera IS photo
  *  mode with a different panel, not a second fly-cam. */
 function create(G, photo) {
 Log.info("game", "FreeCam.create");
-const { $, photoCam } = G;
+const { $ } = G, { photoState } = photo, photoCam = photoState.cam;
 // back / actions: set only when a tool opened this as its SUB-MODE (the flyby
 // editor's FREE CAMERA button, enterFrom below). DONE then returns to that tool
 // rather than to the pause menu, and the tool's pose actions show in #fc-shot.
@@ -395,7 +395,7 @@ function close(showPauseMenu, keepPhotoMode) {
     window.removeEventListener("wheel", onWheel, { passive: true });
     window.removeEventListener("blur", releaseKeys);
   }
-  if (!keepPhotoMode && G.photoMode && photo && photo.exit) photo.exit();
+  if (!keepPhotoMode && photoState.mode && photo && photo.exit) photo.exit();
   // Opened as a tool's sub-mode: DONE goes back to that tool, not the menu.
   if (showPauseMenu && back) { back(); return; }
   if (showPauseMenu && G.paused) {

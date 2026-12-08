@@ -30,7 +30,7 @@ function fixture({ rate = 1, commentary = false, reel = false, radio = false, so
     radio: radio ? eventTimes.map((t, i) => ({ t, num: i + 1, url: "https://example.test/radio.mp3" })) : [] };
   const options = { script, traces: { frame: "track", cars: { 1: trace(50), 2: trace(45) } },
     seats: new Map(cars.map((c, i) => [c, drivers[i]])), camera: "side", rate, reel };
-  const replay = vm.runInContext("RealReplay", ctx).create(G);
+  const replay = vm.runInContext("RealReplay", ctx).create(G, { photoState: { mode: false } });
   assert.equal(replay.start(options), true);
   // game.js drains accepted cards only when `still` is absent or still true.
   const drain = () => pending.splice(0).filter((card) => !card.still || card.still()).map((card) => card.text);

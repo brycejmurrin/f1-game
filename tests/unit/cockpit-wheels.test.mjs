@@ -974,7 +974,7 @@ test("primeRace: the race's first rendered frame draws every warm-built mesh onc
     : k === "primeWheelExtras" ? (m) => extras.push(Array.from(m)) : k === "primeRetroDigits" ? (m) => retro.push(Array.from(m))
     : (a) => { calls[k] = (calls[k] || 0) + 1; return { carMesh: String(k), arg: a }; } });
   // create() destructures the getters, so build a CarDraw on this CarMesh (the helper's ignores the argument).
-  const carDraw = ctx.CarDraw.create(G, { resolveLivery: () => ({ c1: [1, 0, 0], c2: [0, 0, 1] }), partsVisualKey: () => "111111111111",
+  const carDraw = ctx.CarDraw.create(G, { photoState: { mode: false }, resolveLivery: () => ({ c1: [1, 0, 0], c2: [0, 0, 1] }), partsVisualKey: () => "111111111111",
     drawAeroFlaps: (team, aLvl, b, m, paint, style, only, still) => flaps.push({ team: team.id, b, still, zero: Array.from(m).every((x) => x === 0), paint }),
     damp: (a) => a, isTimeTrial: () => false, isQuali: () => false });
   Object.assign(G, { raceTimeOfDay: "day", track: { total: 5000, def: {} }, dashKph: (sp) => sp * 3.6, raceT: 0 });
@@ -1068,7 +1068,7 @@ test("primeRace follows the field it is given (a short field) and keys the wheel
   const v = carDrawVm({ cam: "chase" });
   const { ctx, G } = v;
   ctx.CockpitOpts = Object.assign({}, loadOpts({}).opts, { haloSize: () => 2, body: () => "standard", wheel: () => "f1" });
-  const carDraw = ctx.CarDraw.create(G, { resolveLivery: () => ({ c1: [1, 0, 0], c2: [0, 0, 1] }), partsVisualKey: () => "111111111111",
+  const carDraw = ctx.CarDraw.create(G, { photoState: { mode: false }, resolveLivery: () => ({ c1: [1, 0, 0], c2: [0, 0, 1] }), partsVisualKey: () => "111111111111",
     drawAeroFlaps() {}, damp: (a) => a, isTimeTrial: () => false, isQuali: () => false });
   let shadows = 0;
   G.gfx.drawShadow = () => { shadows++; };

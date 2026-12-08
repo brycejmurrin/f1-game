@@ -17,10 +17,13 @@ function focusScene(fromControl) {
   return sceneOwnsFocus();
 }
 
-function create(G) {
+// The photo state's one owner (#9281): game.js makes one, readers get it as a create dep.
+function createState() { return { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } }; }
+
+function create(G, deps) {
 Log.info("game", "Photomode.create");
 // Stable bindings from the game.js closure.
-const { $, gfx, photoCam, applyResMode } = G;
+const { $, gfx, applyResMode } = G, { photoState } = deps, photoCam = photoState.cam;
 // THE HELD FLY-CAM INPUT, owned here (it lived on G until #9198): keys, the two
 // touch sticks (−1..1), the scene drag, the UP/DOWN holds and the render scale
 // to restore on exit. `camera.input` below exposes it to the VM tests.
@@ -38,7 +41,7 @@ let prevScale = 1;    // render scale to restore when leaving photo mode
 // dock, created here so js/game.js gains nothing. Absent in the VM tests that
 // boot this file alone, so every use below is guarded.
 const freeCam = typeof FreeCam !== "undefined"
-  ? FreeCam.create(G, { enter: enterPhotoMode, exit: exitPhotoMode, publish: () => updatePhotoCam(0), releaseKeys: releasePhotoInput })
+  ? FreeCam.create(G, { photoState, enter: enterPhotoMode, exit: exitPhotoMode, publish: () => updatePhotoCam(0), releaseKeys: releasePhotoInput })
   : null;
 
 function initPhotoCam() {
@@ -80,10 +83,10 @@ function writeCameraInput(input, moveX, moveY, lookX, lookY, vertical) {
   input.vertical = signedAxis(vertical);
 }
 function setPadInput(moveX, moveY, lookX, lookY, vertical) {
-  if (G.photoMode) writeCameraInput(padInput, moveX, moveY, lookX, lookY, vertical);
+  if (photoState.mode) writeCameraInput(padInput, moveX, moveY, lookX, lookY, vertical);
 }
 function setRemoteCameraInput(moveX, moveY, lookX, lookY, vertical) {
-  if (G.photoMode) writeCameraInput(remoteInput, moveX, moveY, lookX, lookY, vertical);
+  if (photoState.mode) writeCameraInput(remoteInput, moveX, moveY, lookX, lookY, vertical);
 }
 function releasePhotoKeys() {
   for (const code in aliasHeld) aliasHeld[code] = false;
@@ -146,12 +149,12 @@ function updatePhotoCam(dt) {
   if (freeCam) freeCam.decorate(G.dbgCam, dt);   // roll, lens, status line — inert unless its panel is open
 }
 function enterPhotoMode(opener = null) {
-  if (G.photoMode) return;
+  if (photoState.mode) return;
   Log.info("game", "Photomode.enter");
   lightingOpener = opener;
   lastPanelFocus = lastPanelLayer = null;
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-  G.photoMode = true;
+  photoState.mode = true;
   PerfGov.setAutoRes(false);
   prevScale = gfx.getRenderScale ? gfx.getRenderScale() : 1;
   // Full scale while framing (PerfGov may sit at 0.7); exit restores it (#4648).
@@ -171,9 +174,9 @@ function enterPhotoMode(opener = null) {
   if (opener) focusScene(opener);
 }
 function exitPhotoMode() {
-  if (!G.photoMode) return;
+  if (!photoState.mode) return;
   Log.info("game", "Photomode.exit");
-  G.photoMode = false;
+  photoState.mode = false;
   releasePhotoInput();
   if (freeCam) freeCam.onPhotoExit();       // resume / quit / the tuner closing take the free-cam panel with them
   G.dbgCam = null;                          // hand the game camera back
@@ -301,7 +304,7 @@ function wirePhotoPointer(el, press, finish, update) {
   const moveOutside = (e) => { if (e.pointerId === pid && !el.contains(e.target)) move(e); };
   pointerReleases.push(release);
   el.addEventListener("pointerdown", e => {
-    if (pid !== null || !G.photoMode || e.button > 0 || press(e) === false) return;
+    if (pid !== null || !photoState.mode || e.button > 0 || press(e) === false) return;
     pid = e.pointerId;
     try { el.setPointerCapture(pid); } catch (_) { /* a retargeted lift is still seen on window */ }
     window.addEventListener("pointerup", endIf, true);
@@ -370,13 +373,13 @@ wirePhotoHold("pc-down", () => altitude("down", true), () => altitude("down", fa
       photoMouse.drag = false; photoMouse.pid = null;
     };
     canvas.addEventListener("pointerdown", (e) => {
-      if (!G.photoMode || photoMouse.drag || e.button > 0) return;
+      if (!photoState.mode || photoMouse.drag || e.button > 0) return;
       photoMouse.drag = true; photoMouse.pid = e.pointerId;
       photoMouse.px = e.clientX; photoMouse.py = e.clientY;
       if (focusScene()) e.preventDefault();
     });
     window.addEventListener("pointermove", (e) => {
-      if (!G.photoMode || !photoMouse.drag || e.pointerId !== photoMouse.pid) return;
+      if (!photoState.mode || !photoMouse.drag || e.pointerId !== photoMouse.pid) return;
       photoMouse.dx += e.clientX - photoMouse.px; photoMouse.dy += e.clientY - photoMouse.py;
       photoMouse.px = e.clientX; photoMouse.py = e.clientY;
     });
@@ -386,7 +389,7 @@ wirePhotoHold("pc-down", () => altitude("down", true), () => altitude("down", fa
 }
 $("pc-toggle").onclick = (event) => {
   if (G.soundOn) GameAudio.uiSelect();
-  if (G.photoMode) exitPhotoMode();
+  if (photoState.mode) exitPhotoMode();
   else enterPhotoMode(event?.currentTarget || $("pc-toggle"));
 };
 $("pc-exit").onclick = () => {
@@ -418,13 +421,13 @@ $("pc-fov").oninput = (e) => {
   photoCam.fov = M4.isNum(v) ? M4.clamp(v, CamTune.FOV_MIN, CamTune.FOV_MAX) : 60;
 };
 
-const camera = { updatePhotoCam, enterPhotoMode, exitPhotoMode, setPadInput, setRemoteCameraInput, freeCam,
-  isActive: () => G.photoMode,
+const camera = { updatePhotoCam, enterPhotoMode, exitPhotoMode, setPadInput, setRemoteCameraInput, freeCam, photoState,
+  isActive: () => photoState.mode,
   input: { keys: photoKeys, move: photoMove, look: photoLook, mouse: photoMouse,
     get alt() { return photoAlt; }, get vertT() { return photoVertT; }, get prevScale() { return prevScale; } } };
 if (typeof Input !== "undefined") Input.bindPhotoCamera?.(camera);
 return camera;
 }
 
-return { create, focusScene, sceneOwnsFocus };
+return { create, createState, focusScene, sceneOwnsFocus };
 })();

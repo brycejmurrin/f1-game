@@ -70,8 +70,9 @@ function bootCrowd() {
   liveCtx = a.ctx;
   liveBus = a.ctx.createGain();
   const results = { hidden: true };
+  const photoState = { mode: false, cam: {} };
   const G = {
-    state: "race", paused: false, photoMode: false,
+    state: "race", paused: false,
     track: { total: 5000, props: [] },
     player: { s: 50, pos: 5, finished: false },
   };
@@ -113,7 +114,7 @@ function bootCrowd() {
     now: () => liveCtx.currentTime,
   };
   CrowdAudio.bindHost(host);
-  CrowdAudio.bind(G);
+  CrowdAudio.bind(G, photoState);
   assert.equal(CrowdAudio.attach(), true);
   return {
     CrowdAudio, GameAudio, G, a,

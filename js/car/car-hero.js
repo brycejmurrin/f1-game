@@ -515,7 +515,7 @@ const CarHero = (function () {
         if (r.d2 > NEAR_FULL_OUT * NEAR_FULL_OUT || _flushFrame - r.f > NEAR_FULL_IDLE) { K.d(k); return; }
       }
       const eye = K.G.camEye;
-      if (K.G.photoMode || !eye) return;
+      if (K.photoState.mode || !eye) return;
       let best = -1, bestD2 = NEAR_FULL_IN * NEAR_FULL_IN, bestKey = null;
       for (let i = 0; i < _decalCount; i++) {
         if (K.s[i] || K.k[i]) continue;   // the player's own car has its own 2048

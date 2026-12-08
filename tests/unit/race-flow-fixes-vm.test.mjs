@@ -83,9 +83,10 @@ const GUARD_IDS = ["overlay", "hud", "lights", "loading", "announce", "pausemenu
 const GUARD_MODULES = ["GameAudio", "RaceEntryProfile", "GLX", "PerfGov", "Input", "PedalTravel", "TouchButtonActions"];
 function fingerprint(g) {
   const { G, apex: a, sandbox: sb, ctx } = g, ls = sb.localStorage, doc = sb.document, fp = {};
-  for (const k of ["state", "session", "flow", "seasonMode", "practice", "timeTrial", "paused", "frozen", "photoMode",
+  for (const k of ["state", "session", "flow", "seasonMode", "practice", "timeTrial", "paused", "frozen",
     "headlessMode", "raceGrid", "raceWeather", "raceLaps", "raceChangeable", "raceTimeOfDay", "raceTyreWear", "trackIdx",
     "soundOn", "setupPreviewOn", "PACE", "DRIFT", "PLAYER_GRIP", "FRONT_GRIP", "ROAD_FOLLOW", "raceT"]) fp["G." + k] = G[k];
+  fp.photoMode = g.made.Photomode.photoState.mode;   // the photo state lives off G (#9281 m3)
   fp["gfx.isMobile"] = G.gfx && G.gfx.isMobile;
   fp.caution = JSON.stringify(a.caution());
   fp.flagHold = a.flagHold().on;
@@ -529,12 +530,12 @@ test("a flag that falls under the pause closes the pause tools: no lt-open / pho
     await $("pm-lighting").onclick();   // SETTINGS > LIGHTING TUNER, then a preview and FREE CAMERA inside it
     G.setTimeOfDay(tod0 === "night" ? "day" : "night");
     $("pc-toggle").onclick();
-    assert.ok(doc.body.classList.contains("lt-open") && G.photoMode, "precondition: the tuner and photo mode are up");
+    assert.ok(doc.body.classList.contains("lt-open") && g.made.Photomode.photoState.mode, "precondition: the tuner and photo mode are up");
     assert.notEqual(G.raceTimeOfDay, tod0, "precondition: the preview moved the time of day");
     G.endRace();   // a VS FRIEND race runs on under the card: the rival's flag (or the host's RESULT) ends it
     assert.equal(G.state, "results");
     assert.equal(doc.body.classList.contains("lt-open"), false, "lt-open hides #hud, #pausebtn and every .touchbtn in the next race");
-    assert.equal(G.photoMode, false, "photo mode's capture-phase key handler would eat WASD/arrows next race");
+    assert.equal(g.made.Photomode.photoState.mode, false, "photo mode's capture-phase key handler would eat WASD/arrows next race");
     assert.equal($("lighting").hidden, true);
     assert.equal(G.raceTimeOfDay, tod0, "the tuner's preview is not the next race's time of day");
   } finally { g.close(); }

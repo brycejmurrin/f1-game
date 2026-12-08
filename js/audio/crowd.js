@@ -38,7 +38,7 @@ var CrowdAudio = (function () {
 
 
   let host = null;
-  let G = null;
+  let G = null, photoState = null;
   let actx = null, bus = null;
   let bedSrc = null, bedFilt = null, bedGain = null;
   let cheers = null;             // { src, filt, g, freeAt }[]
@@ -238,7 +238,7 @@ var CrowdAudio = (function () {
     if (!G) return false;
     if (G.state !== "race") return false;
     if (G.paused) return false;
-    if (G.photoMode) return false;
+    if (photoState && photoState.mode) return false;
     if (resultsOpen()) return false;
     return true;
   }
@@ -398,8 +398,9 @@ var CrowdAudio = (function () {
     if (h) host = h;
   }
 
-  function bind(game) {
+  function bind(game, photo) {
     if (game) G = game;
+    if (photo) photoState = photo;
     wrapGameAudio();
     if (context() && sfxBus()) attach();
   }

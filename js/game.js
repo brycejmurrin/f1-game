@@ -75,7 +75,8 @@ let _backendBound = false;
 // dependencies request strict loading so a failed predecessor never executes
 // hub.js and poisons its top-level lexical binding for the entire page.
 const { load: loadBackendScripts } = ScriptLoader.create();
-const lazyBundles = LazyBundles.create({
+const photoState = Photomode.createState();   // photo mode + pose: one owner, a create dep, not G (#9281)
+const lazyBundles = LazyBundles.create({ photoState,
   els, loadBackendScripts, getContext: () => G,
   applyLightTuneIfReady: () => { if (ltStore) applyLightTune(); },
   createNetwork: () => { netPlay = NetPlay.create(netPlayDeps()); netLobby = NetLobby.create(G, { raceSettings, qualiNet }); return netLobby; },
@@ -750,8 +751,6 @@ let dbgCam = null;   // debug free camera override (set via __apex.view); null =
 // opened. Feeds dbgCam every paused frame (see updatePhotoCam / tick()). ----
 // The held fly-cam input (keys, sticks, drag, render scale to restore) lives in
 // that module's closure (#9198).
-let photoMode = false;
-const photoCam = { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 };
 // Studio light rig (__apex.studio): a ring of test lamps that follows the player
 // car — inspect paint/reflection response on any track at any time of day,
 // independent of the session's real lamps. null = off.
@@ -3298,14 +3297,11 @@ const G = {
   // team" by itself, so outside a career this is a no-op the garage can ignore.
   // Read per rebuild rather than held, so a part researched mid-session shows up.
   careerOwned: () => Career.owned(Teams.LIST[teamIdx] && Teams.LIST[teamIdx].id),
-  // Mutable state + helpers consumed by js/camera/photo-cam.js.
-  get photoMode() { return photoMode; }, set photoMode(v) { photoMode = v; },
   // The live profile object owned by js/lighting/profiles.js — js/lighting/tuner-panel.js
   // deletes a key out of it for the tuner's RESET and merges it for COPY VALUES.
   get _ltStore() { return ltStore.profiles; }, set _ltStore(v) { ltStore.profiles = v; },
   get envProbeOff() { return _envProbeOff; },
   get perChunkOff() { return _perChunkOff; },
-  photoCam,
   applyResMode: (...a) => applyResMode(...a),   // const from UiScale.create(G) below — defer
   ltKey: (...a) => ltKey(...a),
   // (setLightTune is a hoisted function, exposed as a plain shorthand below.)
@@ -3478,7 +3474,7 @@ const coach = DrivingCoach.create(G);     // FULL — UiExperience captures this
 setupTrialSession = SetupTrialSession.create(G);
 let raceRadio = RaceRadio.create(G);   // LAZY_RACE_SESSION — radio
 const daily = DailyChallenge.create(G, { ttDistance: TT_LAPS });   // the day's time-trial plan (js/race/daily-challenge.js)
-const realRace = RealRace.create(G);      // a real Grand Prix replayed from its timing script: the FULL stub (js/race/real-race-boot.js) until LAZY_REAL_RACE lands
+const realRace = RealRace.create(G, { photoState });      // a real Grand Prix replayed from its timing script: the FULL stub (js/race/real-race-boot.js) until LAZY_REAL_RACE lands
 function flyingStartDeps() { return { realRace: () => realRace.isActive() || setupTrialSession?.pending() || setupTrialSession?.active() || !!drills?.active(), setPaused, recompute: recomputePlayerMods }; }   // setPaused + recompute: its RETRY LAP (js/race/lap-retry.js, #6965, #8159)
 let flyingStart = FlyingStart.create(G, flyingStartDeps());   // LAZY_RACE_SESSION; re-created in onRaceSessionReady
 var jumpStartPenalty = JumpStartPenalty.create(G, {
@@ -3487,8 +3483,8 @@ var jumpStartPenalty = JumpStartPenalty.create(G, {
 titleMenu = TitleMenu.create(G, openDataHub, null,   // returning-player, Daily and Learn (js/ui/title-menu.js); its LEARN drill launches through G.drills()
   show => showTouchControls(show, false, show));   // the race dock previewed under LEARN's thumb trainer
 const onboard = Onboard.create(G),
-  director = Director.create(G, () => !realRace.isWatch() && !replayBuf.isScrubbing(), lazyBundles.ensureReplayBroadcast),
-  replayBuf = ReplayBuf.create(G, () => !realRace.isWatch()), // coach + live TV (solo only) + replay ring
+  director = Director.create(G, () => !realRace.isWatch() && !replayBuf.isScrubbing(), lazyBundles.ensureReplayBroadcast, photoState),
+  replayBuf = ReplayBuf.create(G, () => !realRace.isWatch(), photoState), // coach + live TV (solo only) + replay ring
   resultsCam = ResultsCam.create(G, () => !realRace.isWatch()); resultsCam.attachReplay(replayBuf);
 // Results / TT-leaderboard / standings DOM builders (js/ui/results-sheet.js).
 const { buildResults, buildTTResults, buildStandings, buildChampion, quali: qualiSheet } = GameResults.create(G);
@@ -3509,7 +3505,7 @@ const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setT
 // wheel spec, decal queue, cockpit rig, planted wheels, warm-ups, GLB body.
 // resolveLivery lives in CustomLiveries; partsVisualKey / drawAeroFlaps / damp
 // stay here (the garage and the setup preview share them via deps).
-const carDraw = CarDraw.create(G, { resolveLivery, factoryLivery, partsVisualKey, drawAeroFlaps, damp, isTimeTrial, isQuali });
+const carDraw = CarDraw.create(G, { photoState, resolveLivery, factoryLivery, partsVisualKey, drawAeroFlaps, damp, isTimeTrial, isQuali });
 const { teamMesh, teamBodyMesh, playerBodyMesh, teamDecalState, carDecalNum,
         drawCarDecals, queueCarDecals, drawPlayerWheels, drawPitCrew, pitCrewDrawn, drawCockpitRig,
         warmCarAssetsAsync, prepareMenuCarAssets } = carDraw;
@@ -4175,7 +4171,7 @@ function drivingLineApi(trk) {
 const rivalAudio = audioHandle(RivalAudio.create(G));   // the field around you, for GameAudio.setRivals (a handle: adopted after ensureAudio)
 const carSfx = audioHandle(CarSfx.create(G));           // tyre scrub, lock-up, surface, pit limiter (a handle: adopted after ensureAudio)
 // Photo mode (js/camera/photo-cam.js) and lighting tuner (js/lighting/tuner-panel.js).
-const photomode = Photomode.create(G), { updatePhotoCam, exitPhotoMode } = photomode, { refreshLightTunePanel, closeLightTuner } = LightingTunerDoor.create(G);
+const photomode = Photomode.create(G, { photoState }), { updatePhotoCam, exitPhotoMode } = photomode, { refreshLightTunePanel, closeLightTuner } = LightingTunerDoor.create(G, { photoState });
 // CAMERA TUNER panel UI (js/camera/tuner-panel.js) — per-camera-mode framing offsets.
 CamTune.bindContext(() => ({ track: G.track?.def?.id, car: ((G.state === "race" || G.state === "count") && G.player?.team?.id) || Teams.LIST[G.teamIdx]?.id }));
 const { closeCamTuner } = CamTunerPanel.create(G);
@@ -4347,7 +4343,7 @@ function syncRotateBlocker(moveFocus) {
   if (active && rotateBlockMql.matches && !paused && (state === "race" || state === "count") && !netPlay.active()) setPaused(true, "rotate-block");
   if (paused && !(garageReturn === "pit" && !$("carsetup").hidden)) {
     // ARRANGE temporarily hides Settings. Reopening Pause would cancel the editor on rotation.
-    const hide = active || photoMode || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
+    const hide = active || photoState.mode || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
     // Focus survives the round trip: remember the control the card loses (kept on the card), restore it when the card returns
     if (hide && !was && ae && els.pausemenu.contains(ae)) els.pausemenu._back = ae;
     Screens.go("pausemenu", hide); if (!hide) rotatePauseOnly = false;   // the card was seen: it is the player's pause now
@@ -7866,8 +7862,8 @@ function render(dt) {
   // Never in a flyby frame (`cine`: the editor preview, flybyCam, free-cam's flyby lens).
   const driverGuide = racing && !ceremonyView && player && !player.finished && !player.retired && !realRace.isWatch();
   const drillMarkings = drills?.guide()?.draw(gfx, track && drivingLineApi(track), renderAlpha,
-    driverGuide && state === "race" && !photoMode && !cine && !paused && !replayBuf.isScrubbing());
-  if (!drillMarkings && state !== "menu" && !cine && track && player && (photoMode || driverGuide)) DrivingLine.draw(gfx, drivingLineApi(track), Math.abs(player.speed));
+    driverGuide && state === "race" && !photoState.mode && !cine && !paused && !replayBuf.isScrubbing());
+  if (!drillMarkings && state !== "menu" && !cine && track && player && (photoState.mode || driverGuide)) DrivingLine.draw(gfx, drivingLineApi(track), Math.abs(player.speed));
   // Cockpit view doesn't draw the car you're sitting in: a first-person RIG
   // (wheel/halo/mirrors) + the car's shadow instead, body mesh skipped. Was two
   // always-equal booleans, so the `hide && !rig` skip they guarded never fired.
@@ -8312,8 +8308,8 @@ function render(dt) {
   marshalPanels.update(dt);   // the posts' light panels: yellow / red / green from race control
   Particles.update(fxDt);
   Particles.draw(!_xrEyes && _carCullPlanes ? _carCullPlanes[4] : null);   // XR replays one packet for both eyes
-  if (typeof VisorOptics !== "undefined") VisorOptics.tick(paused ? 0 : dt, onboard && !photoMode, player ? vStd(player.speed) : 0, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
-  Droplets.tick(paused ? 0 : dt, onboard && !photoMode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
+  if (typeof VisorOptics !== "undefined") VisorOptics.tick(paused ? 0 : dt, onboard && !photoState.mode, player ? vStd(player.speed) : 0, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
+  Droplets.tick(paused ? 0 : dt, onboard && !photoState.mode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
 
   // Per-time cinematic grade + bloom. DRAMATIC = high contrast, deep shadows,
   // bloom ONLY on genuinely bright sources (floodlights, sun disc, neon) against
@@ -8501,7 +8497,7 @@ function render(dt) {
   }
   // EXHAUST HEAT HAZE: the marked anchor through this frame's view-proj -> {u, v, str} for the composite warp (COMPOSITE_FS uHaze*). Off on memory-limited phones.
   po.haze = haze ? haze.at(_mVP) : null;
-  po.readVisorLens = !photoMode && !_xrEyes && typeof VisorOptics !== "undefined" ? VisorOptics.frameLens : null;
+  po.readVisorLens = !photoState.mode && !_xrEyes && typeof VisorOptics !== "undefined" ? VisorOptics.frameLens : null;
   po.visorFolded = false;
   PerfSpans.begin("present"); armBackendProbe();
   if (!XrBoot.present(gfx, _xrEyes, po)) gfx.present(po);
@@ -8584,7 +8580,7 @@ function tickBody(now) {
     PerfGov.tick(_dtMs, drew);
     if (drew) FieldLod.updateModelBudget(_dtMs, gfx.height, PerfGov);
   }
-  if (typeof GfxQuality !== "undefined") GfxQuality.setCinema(setupPreviewOn || photoMode || replayBuf.isScrubbing());   // CINEMA: garage / photo / replay (EXTREME only)
+  if (typeof GfxQuality !== "undefined") GfxQuality.setCinema(setupPreviewOn || photoState.mode || replayBuf.isScrubbing());   // CINEMA: garage / photo / replay (EXTREME only)
   PerfSpans.begin("input"); Input.poll(); BrakeCue.tick(); if (typeof DrivingCues !== "undefined") DrivingCues.tick(); PerfSpans.end("input");
   onboard.tick(dt);   // coach marks; the TV director ticks after the physics step (below)
   // Multiplayer runs BEFORE the paused gate, and the gate below lets it through,
@@ -8619,11 +8615,11 @@ function tickBody(now) {
     // SETTINGS still needs selected live frames: the sky animates and SAVE SCREENSHOT
     // waits for a fresh present (headed GLX has no preserved buffer).
     if (XrBoot.comfort() || setupPreviewOn || replayBuf.isScrubbing() || ((state === "race" || state === "count") &&
-        (!paused || !els.lighting.hidden || !els.camtune.hidden || !els.flyby.hidden || photoMode || !els.pmsettings.hidden))) {
+        (!paused || !els.lighting.hidden || !els.camtune.hidden || !els.flyby.hidden || photoState.mode || !els.pmsettings.hidden))) {
       // NO governor here: it only ever stepped the scale UP on these paused frames (each step a full
       // render-target reallocation), so the scale stays where the race left it (photo mode pins its own).
-      if (photoMode) updatePhotoCam(Math.min(dt, 1 / 20)); replayBuf.tickScrub(dt); // dt already clamped to 1/4 s (#5030)
-      const settingsOnly = paused && !setupPreviewOn && !replayBuf.isScrubbing() && !photoMode &&
+      if (photoState.mode) updatePhotoCam(Math.min(dt, 1 / 20)); replayBuf.tickScrub(dt); // dt already clamped to 1/4 s (#5030)
+      const settingsOnly = paused && !setupPreviewOn && !replayBuf.isScrubbing() && !photoState.mode &&
         els.lighting.hidden && els.camtune.hidden && els.flyby.hidden && !els.pmsettings.hidden;
       // SETTINGS alone draws at 20 Hz, a full race frame each, not vsync-cheap on a phone (#5049); skipped dt is
       // carried for the sky. Tuners/photo/scrub/garage stay live.
@@ -8668,7 +8664,7 @@ function tickBody(now) {
   } else _poseAt = null;
   renderAlpha = clamp(physAcc / PHYS_DT, 0, 1);   // 0..1 leftover fraction for render interp
   PerfSpans.begin("camera"); director.tick(dt); PerfSpans.end("camera");   // TV director (dbgCam only): after the step, on the pose render draws (camPoseOf)
-  if (photoMode && paused && netPlay.active()) updatePhotoCam(Math.min(dt, 1 / 20));
+  if (photoState.mode && paused && netPlay.active()) updatePhotoCam(Math.min(dt, 1 / 20));
   if (state === "results") { resultsCam.tick(dt); const rc = RaceCeremony.get(); if (rc) rc.tick(Math.max(0, _dtMs / 1000)); }   // wall-clock ms on purpose (a clamp stalls the beats)
   if (state !== "race" && state !== "count") GameAudio.feedReplayScrub(soundOn && player, state === "results" && replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop);   // results HIGHLIGHTS: engines + field per clip; orbit, NEXT, RACE AGAIN or MENU (each ends the scrub) silences once
   RenderRate.observe(_dtMs);
@@ -8910,7 +8906,7 @@ HudElements.configure({ context: () => ({ state, hasPlayer: !!player, profile: h
         note.textContent = row.unavailableReason; LiveRegion.say(row.unavailableReason, "hud"); } }
     else { settingsNav.show(page, true); revealHudRequirement(target); } },
 });
-photoStudio = PhotoStudio.create(G, { freeCam: photomode.freeCam, ltStore, renderFrame: () => render(0),
+photoStudio = PhotoStudio.create(G, { photoState, freeCam: photomode.freeCam, ltStore, renderFrame: () => render(0),
   borrowCar: () => {
     // A fresh photo subject, never the last race's live car or seeded stream.
     const before = { cars, player }, rng = _simRngState;
@@ -8926,7 +8922,7 @@ function openExperiencePhoto(source, trigger) { return UiExperience.openPhoto(G,
   trackHome: state === "menu" && uiExperience && ["track", "pitlane"].includes(uiExperience.state().scene.mode), trackReady: menuWorld(),
   photoView: () => uiExperience.photoView(), onWaiting: () => AppearanceStudio.notify("Return Home to finish loading this scene, then open Photo Studio."),
   photoSubject: (m) => uiExperience.photoSubject(m), reopen: (opener) => openExperiencePhoto("home", opener), onDone: () => uiExperience.photoSubject(null) }); }
-uiExperience = UiExperience.create(G, { setupCam, curtain, coach, openPhoto: openExperiencePhoto, openPractice: () => openTimeTrial(false),
+uiExperience = UiExperience.create(G, { photoState, setupCam, curtain, coach, openPhoto: openExperiencePhoto, openPractice: () => openTimeTrial(false),
   prepareTrack: scheduleFlybyTrack, trackReady: menuWorld, trackKey: () => menuKey(trackIdx), updateTrackPhoto: updatePhotoCam,
   captureTrackCamera: () => ({ eye: camEye.slice(), tgt: camTgt.slice(), fov: camFov }),
   restoreTrackCamera: (v) => { if (v) { camEye.splice(0, 3, ...v.eye); camTgt.splice(0, 3, ...v.tgt); camFov = v.fov; } },

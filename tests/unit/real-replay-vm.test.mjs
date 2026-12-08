@@ -225,7 +225,7 @@ test("WATCH snaps after posing on mid-race entry and seek, and releases camera o
   const G = { track: { total: 1000 }, cars: [car], state: "race", camMode: 0,
     followCar: (c) => { G.player = c; }, snapGameCam: () => snaps.push(G.player.prog),
     setCamMode: (m, opts) => { G.camMode = m; writes.push(opts.persist); } };
-  const replay = R.create(G);
+  const replay = R.create(G, { photoState: { mode: false } });
   const options = { script: { drivers: [driver] }, traces: { frame: "track", cars: { 63: line(0, 50, 0, 0, 30) } },
     seats: new Map([[car, driver]]), startLap: 2, camera: "heli" };
   assert.equal(replay.start(options), true);

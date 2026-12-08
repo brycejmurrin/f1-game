@@ -83,7 +83,7 @@ const Director = (function () {
   let _live = null;
   function live() { return _live; }
 
-  function create(G, eligible = () => true, loadPresentation) {
+  function create(G, eligible = () => true, loadPresentation, photoState) {
     Log.info("game", "Director.create");
     let wall = 0, lastCut = -1e9, cuts = 0, onAirShot = null, subject = null;
     let ownCamera = null, autoSpectate = true, forcedTv = false, prevMode = -1;
@@ -182,7 +182,7 @@ const Director = (function () {
       if (st !== "race" && st !== "count") { clearDbg(); return; }
       // WATCH and instant replay own the picture; Photo/tools may replace our
       // camera too. Release only our own object, before any auto-spectate cut.
-      if (!eligible() || G.photoMode) { clearDbg(); return; }
+      if (!eligible() || photoState.mode) { clearDbg(); return; }
       if (G.dbgCam && G.dbgCam !== ownCamera) { ownCamera = null; return; }
       if (G.paused) {
         if (modeId() !== "tv") clearDbg(true);   // a paused camera selection still takes effect
@@ -247,7 +247,7 @@ const Director = (function () {
       updateCamera(dt);
       const player = G.player;
       const watching = G.state === "race" && G.session === "race" && (player?.finished || player?.retired)
-        && !G.netPlay?.active() && !G.photoMode && eligible();
+        && !G.netPlay?.active() && !photoState.mode && eligible();
       if (watching) {
         if (typeof ReplayBroadcast === "undefined") {
           if (!presentationRequested && loadPresentation) {

@@ -36,7 +36,7 @@ test("rotation never resurfaces the pause card over an active photo camera", () 
   for (const photoMode of [false, true]) for (const active of [false, true]) {
     const box = { setAttribute() {} }, pausemenu = { hidden: false };
     const ctx = vm.createContext({ $: () => box, getComputedStyle: () => ({ display: active ? "flex" : "none" }),
-      rotateBlockMql: { matches: true }, paused: true, photoMode, els: { pausemenu }, Screens: pauseScreens(pausemenu), garageReturn: "select" });   // not the pit garage's own pause
+      rotateBlockMql: { matches: true }, paused: true, photoState: { mode: photoMode }, els: { pausemenu }, Screens: pauseScreens(pausemenu), garageReturn: "select" });   // not the pit garage's own pause
     vm.runInContext(fn, ctx); ctx.syncRotateBlocker(false);
     assert.equal(pausemenu.hidden, active || photoMode);
   }
@@ -49,7 +49,7 @@ test("rotation keeps foreground Settings above Pause until Settings closes", () 
   const garage = { hidden: true };
   const ctx = vm.createContext({ $: id => id === "carsetup" ? garage : box,
     getComputedStyle: () => ({ display: portrait ? "flex" : "none" }),
-    rotateBlockMql: { matches: true }, paused: true, photoMode: false,
+    rotateBlockMql: { matches: true }, paused: true, photoState: { mode: false },
     els: { pausemenu, pmsettings }, Screens: pauseScreens(pausemenu), garageReturn: "select" });
   vm.runInContext(fn, ctx);
   ctx.syncRotateBlocker(false);
@@ -61,10 +61,10 @@ test("rotation keeps foreground Settings above Pause until Settings closes", () 
   pmsettings.hidden = true;
   ctx.syncRotateBlocker(false);
   assert.equal(pausemenu.hidden, false, "closing Settings restores the ordinary pause card");
-  ctx.photoMode = true;
+  ctx.photoState.mode = true;
   ctx.syncRotateBlocker(false);
   assert.equal(pausemenu.hidden, true, "photo camera retains its existing pause ownership");
-  ctx.photoMode = false; ctx.garageReturn = "pit"; garage.hidden = false;
+  ctx.photoState.mode = false; ctx.garageReturn = "pit"; garage.hidden = false;
   ctx.syncRotateBlocker(false);
   assert.equal(pausemenu.hidden, true, "pit work retains its existing pause ownership");
 });
@@ -75,7 +75,7 @@ test("rotating a paused race keeps HUD arrange and dock touch edits above the pa
   pausemenu.hidden = pmsettings.hidden = true; // the editor temporarily hides both
   const gate = document.createElement("div");
   const ctx = vm.createContext({ document, $: () => gate, els: { pausemenu, pmsettings }, Screens: pauseScreens(pausemenu),
-    rotateBlockMql: { matches: true }, paused: true, photoMode: false, garageReturn: "select",
+    rotateBlockMql: { matches: true }, paused: true, photoState: { mode: false }, garageReturn: "select",
     getComputedStyle: () => ({ display: "none" }) }); // RACE IN PORTRAIT is enabled
   vm.runInContext(symbolSource("function syncRotateBlocker("), ctx, { filename: absSrc("js/game.js") });
   document.body.setAttribute("data-hud-arrange", "1");
@@ -118,7 +118,7 @@ test('online Photo camera input integrates while shared physics continues; solo 
       // The paused branch's return line hands the frame to GameAudio.feedReplayScrub.
       GameAudio: { feedReplayScrub() {} }, soundOn: false, player: null, rivalAudio: null,
       naturalGear() { return 1; }, rpmFor() { return 0; }, isWetAt() { return false; }, vTop() { return 1; },
-      _poseAt: null, photoMode: photo, photomode: {}, setupPreviewOn: false, PhotoStudio: { sampling: () => null },
+      _poseAt: null, photoState: { mode: photo }, photomode: {}, setupPreviewOn: false, PhotoStudio: { sampling: () => null },
       els: { lighting: { hidden: true }, camtune: { hidden: true }, flyby: { hidden: true } },
       announceT: 0, hitStop: 0, frozen: false, track: {}, physAcc: 0, PHYS_DT: 1 / 60, cars: [], renderAlpha: 0,   // track: the K1 null-track gate wants a built world
       banner: { tick() {}, clear() {}, announce() {}, get t() { return 0; } }, feel: { shake: 0, camRoll: 0, hitStop: 0 },
@@ -185,7 +185,7 @@ function boot() {
   const ctx = vm.createContext(sb);
   for (const f of ["js/core/log.js", "js/core/mat4.js", "js/camera/offsets.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js", "js/render/shared/driving-line.js", "js/camera/photo-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   const G = {
-    $: (id) => dom.byId(id), gfx: {}, photoCam: { pos: [0, 0, 0], pitch: 0, yaw: 0, fov: 60 },
+    $: (id) => dom.byId(id), gfx: {},
     applyResMode() {}, snapGameCam() {}, camEye: [0, 0, 0], camTgt: [0, 0, -1], camFov: 60,
   };
   for (const id of ["pc-move", "pc-look"]) {
@@ -193,14 +193,16 @@ function boot() {
     dom.byId(id).appendChild(nub);
   }
   const photomode = vm.runInContext("Photomode", ctx);
-  const api = photomode.create(G);
-  return { dom, G, api, ctx, photomode, key: (e) => {
+  const photoState = photomode.createState();
+  photoState.cam = { pos: [0, 0, 0], pitch: 0, yaw: 0, fov: 60 };
+  const api = photomode.create(G, { photoState });
+  return { dom, G, photoState, api, ctx, photomode, key: (e) => {
     for (const listener of [...(listeners.get(e.type) || [])]) listener(e);
   } };
 }
 
 test("Photo Studio panel keeps native keys while an unfocused scene flies and keyups release", () => {
-  const { dom, G, api, key } = boot();
+  const { dom, G, photoState, api, key } = boot();
   Object.assign(api.input.keys, { up: false, pu: false, yl: false, w: false }); api.enterPhotoMode();
   const panel = dom.byId("ps-panel"), button = dom.document.createElement("button"); panel.appendChild(button); button.focus();
   const event = (code, type = "keydown") => ({ code, type, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() {} });
@@ -211,7 +213,7 @@ test("Photo Studio panel keeps native keys while an unfocused scene flies and ke
   button.blur();
   const move = event("KeyW"); key(move); api.updatePhotoCam(0.05);
   assert.equal(move.prevented, true, "W is a camera control when no panel control has focus");
-  assert.ok(G.photoCam.pos[2] < -1, "the camera moves forward when the scene owns input");
+  assert.ok(photoState.cam.pos[2] < -1, "the camera moves forward when the scene owns input");
   const field = dom.document.createElement("input"); panel.appendChild(field); field.focus();
   key({ type: "focusin", target: field });
   assert.equal(api.input.keys.w, false, "moving focus to a field releases a held camera key");
@@ -226,7 +228,7 @@ test("Photo Studio panel keeps native keys while an unfocused scene flies and ke
 
 for (const heldBeforeRotation of [false, true]) {
   test(`visible portrait blocker keeps ${heldBeforeRotation ? "previously held" : "fresh"} camera keys out`, () => {
-    const { dom, G, api, ctx, key } = boot();
+    const { dom, G, photoState, api, ctx, key } = boot();
     const blocker = dom.byId("rotate-device"), openControls = dom.document.createElement("button");
     openControls.id = "rotate-controls";
     blocker.appendChild(openControls);
@@ -244,16 +246,16 @@ for (const heldBeforeRotation of [false, true]) {
     if (heldBeforeRotation) {
       event("KeyW");
       api.updatePhotoCam(.1);
-      assert.ok(G.photoCam.pos[2] < 0);
+      assert.ok(photoState.cam.pos[2] < 0);
     }
-    const position = G.photoCam.pos[2];
+    const position = photoState.cam.pos[2];
     blocker._rect = { width: 390, height: 844 };
     openControls.focus();
     key({ type: "focusin", target: openControls });
     assert.equal(vm.runInContext("UiLayers.top().id", ctx), "rotate-device");
     const fresh = heldBeforeRotation ? null : event("KeyW");
     api.updatePhotoCam(.1);
-    assert.equal(G.photoCam.pos[2], position, "W cannot move the camera under the blocker");
+    assert.equal(photoState.cam.pos[2], position, "W cannot move the camera under the blocker");
     assert.ok(!api.input.keys.w);
     assert.ok(!fresh?.prevented, "the camera must leave blocker keys alone");
     for (const type of ["keydown", "keyup"]) {
@@ -266,16 +268,16 @@ for (const heldBeforeRotation of [false, true]) {
     blocker._rect = { width: 0, height: 0 };
     openControls.blur();
     api.updatePhotoCam(.1);
-    assert.equal(G.photoCam.pos[2], position, "a stale hold cannot move the camera when the blocker leaves");
+    assert.equal(photoState.cam.pos[2], position, "a stale hold cannot move the camera when the blocker leaves");
     assert.equal(event("KeyW").prevented, true);
     api.updatePhotoCam(.1);
-    assert.ok(G.photoCam.pos[2] < position, "a fresh press drives the camera again");
+    assert.ok(photoState.cam.pos[2] < position, "a fresh press drives the camera again");
   });
 }
 
 test("#pc-restore and Studio buttons keep Space activation on keydown AND keyup (#3562)", () => {
   for (const host of ["pc-restore", "ps-panel", "screen-arranger"]) {
-    const { dom, G, api, key } = boot();
+    const { dom, G, photoState, api, key } = boot();
     api.enterPhotoMode();
     let button = dom.byId(host);
     if (host !== "pc-restore") { button = dom.document.createElement("button"); dom.byId(host).appendChild(button); }
@@ -296,40 +298,40 @@ test("#pc-restore and Studio buttons keep Space activation on keydown AND keyup 
 
 test("either UP key can be released while its other physical alias keeps flying upward", () => {
   for (const first of ["KeyR", "Space"]) {
-    const { G, api, key } = boot(), second = first === "KeyR" ? "Space" : "KeyR";
+    const { G, photoState, api, key } = boot(), second = first === "KeyR" ? "Space" : "KeyR";
     const send = (code, type) => key({ code, type, preventDefault() {}, stopPropagation() {} });
     api.enterPhotoMode();
     send(first, "keydown"); send(first, "keydown"); send(second, "keydown");
     send(first, "keyup");
     api.updatePhotoCam(.1);
-    assert.ok(G.photoCam.pos[1] > 0, second + " still owns upward movement");
+    assert.ok(photoState.cam.pos[1] > 0, second + " still owns upward movement");
     send(second, "keyup");
-    const height = G.photoCam.pos[1]; api.updatePhotoCam(.1);
-    assert.equal(G.photoCam.pos[1], height, "the final release stops upward movement");
+    const height = photoState.cam.pos[1]; api.updatePhotoCam(.1);
+    assert.equal(photoState.cam.pos[1], height, "the final release stops upward movement");
   }
 });
 
 test("either Shift can be released while the other keeps the photo camera boosted", () => {
   for (const first of ["ShiftLeft", "ShiftRight"]) {
-    const { G, api, key } = boot(), second = first === "ShiftLeft" ? "ShiftRight" : "ShiftLeft";
+    const { G, photoState, api, key } = boot(), second = first === "ShiftLeft" ? "ShiftRight" : "ShiftLeft";
     const send = (code, type) => key({ code, type, preventDefault() {}, stopPropagation() {} });
     api.enterPhotoMode();
     send("KeyW", "keydown"); send(first, "keydown"); send(first, "keydown"); send(second, "keydown");
     send(first, "keyup"); api.updatePhotoCam(.1);
-    const heldDistance = -G.photoCam.pos[2];
+    const heldDistance = -photoState.cam.pos[2];
     send(second, "keyup"); api.updatePhotoCam(.1);
-    const normalDistance = -G.photoCam.pos[2] - heldDistance;
+    const normalDistance = -photoState.cam.pos[2] - heldDistance;
     assert.ok(heldDistance > normalDistance * 2, "the remaining Shift keeps boost; the final release restores normal speed");
   }
 });
 
 test("ignored Studio Space and stale alias keyups do not cancel a different held key", () => {
-  const { dom, G, api, key } = boot();
+  const { dom, G, photoState, api, key } = boot();
   const send = (code, type) => key({ code, type, preventDefault() {}, stopPropagation() {} });
   api.enterPhotoMode(); send("KeyR", "keydown");
   const panel = dom.byId("ps-panel"), button = dom.document.createElement("button"); panel.appendChild(button); button.focus();
   send("Space", "keydown"); send("Space", "keyup"); api.updatePhotoCam(.1);
-  assert.ok(G.photoCam.pos[1] > 0, "activating a Studio button with Space leaves held R alone");
+  assert.ok(photoState.cam.pos[1] > 0, "activating a Studio button with Space leaves held R alone");
   button.blur();
   send("ShiftLeft", "keydown"); send("ShiftRight", "keydown");
   key({ type: "blur" });
@@ -337,16 +339,16 @@ test("ignored Studio Space and stale alias keyups do not cancel a different held
   send("ShiftLeft", "keydown"); send("ShiftLeft", "keyup");
   assert.equal(api.input.keys.boost, false, "blur clears the other physical Shift too");
   send("Space", "keydown"); send("KeyR", "keyup");
-  const before = G.photoCam.pos[1]; api.updatePhotoCam(.1);
-  assert.ok(G.photoCam.pos[1] > before, "an old keyup after blur cannot cancel newly held Space");
+  const before = photoState.cam.pos[1]; api.updatePhotoCam(.1);
+  assert.ok(photoState.cam.pos[1] > before, "an old keyup after blur cannot cancel newly held Space");
   api.exitPhotoMode(); api.enterPhotoMode();
   send("KeyR", "keydown"); send("KeyR", "keyup");
-  const resetHeight = G.photoCam.pos[1]; api.updatePhotoCam(.1);
-  assert.equal(G.photoCam.pos[1], resetHeight, "re-entry clears prior alias state");
+  const resetHeight = photoState.cam.pos[1]; api.updatePhotoCam(.1);
+  assert.equal(photoState.cam.pos[1], resetHeight, "re-entry clears prior alias state");
 });
 
 test("fly-cam UP hold survives the boundary pointerleave and a capture steal; a hidden button releases", () => {
-  const { dom, G, api, key } = boot();
+  const { dom, G, photoState, api, key } = boot();
   api.enterPhotoMode();
   const el = dom.byId("pc-up");
   el.isConnected = true;   // mini-dom has no isConnected — this is a live, visible button
@@ -372,7 +374,7 @@ test("fly-cam UP hold survives the boundary pointerleave and a capture steal; a 
 
 test("opposite altitude holds cancel together and releasing either preserves the other pointer", () => {
   for (const first of ["up", "down"]) {
-    const { dom, G, api } = boot(), second = first === "up" ? "down" : "up";
+    const { dom, G, photoState, api } = boot(), second = first === "up" ? "down" : "up";
     api.enterPhotoMode();
     dom.dispatch(dom.byId("pc-" + first), { type: "pointerdown", pointerId: 1 });
     dom.dispatch(dom.byId("pc-" + second), { type: "pointerdown", pointerId: 2 });
@@ -384,7 +386,7 @@ test("opposite altitude holds cancel together and releasing either preserves the
 });
 
 test("sized movement and look sticks use visual ring geometry and keep the nub inside the local ring", () => {
-  const { dom, G, api, key } = boot();
+  const { dom, G, photoState, api, key } = boot();
   api.enterPhotoMode();
   for (const [id, vec, size, factor] of [["pc-move", api.input.move, 180, 1.5], ["pc-look", api.input.look, 74, 0.75]]) {
     const el = dom.byId(id), nub = el.querySelector(".pc-nub");
@@ -427,7 +429,7 @@ test("sized movement and look sticks use visual ring geometry and keep the nub i
 });
 
 test("Camera focus keeps arrows in the scene and Tab returns to the initiating control", () => {
-  const { dom, G, api, photomode, key } = boot();
+  const { dom, G, photoState, api, photomode, key } = boot();
   api.enterPhotoMode();
   const panel = dom.byId("ps-panel"), button = dom.document.createElement("button");
   panel.appendChild(button);
@@ -436,8 +438,8 @@ test("Camera focus keeps arrows in the scene and Tab returns to the initiating c
   send("ArrowRight");
   send("KeyW");
   api.updatePhotoCam(.1);
-  assert.ok(G.photoCam.yaw > 0);
-  assert.ok(G.photoCam.pos[2] < 0);
+  assert.ok(photoState.cam.yaw > 0);
+  assert.ok(photoState.cam.pos[2] < 0);
   send("Tab");
   key({ type: "focusin", target: button });
   assert.equal(dom.document.activeElement, button);
@@ -450,7 +452,7 @@ test("Camera focus keeps arrows in the scene and Tab returns to the initiating c
 });
 
 test("Modified shortcuts keep their browser defaults and reset held camera keys", () => {
-  const { G, api, key } = boot();
+  const { G, photoState, api, key } = boot();
   api.enterPhotoMode();
   const event = (code, modifiers = {}) => {
     const e = { type: "keydown", code, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, ...modifiers };
@@ -468,33 +470,33 @@ test("Modified shortcuts keep their browser defaults and reset held camera keys"
 });
 
 test("Physical and paired camera samples are bounded, independent and cleared on exit", () => {
-  const { G, api } = boot();
+  const { G, photoState, api } = boot();
   api.setPadInput(1, -1, 1, -1, 1);
   api.enterPhotoMode();
   api.updatePhotoCam(.1);
-  assert.deepEqual(G.photoCam.pos, [0, 0, 0]);
+  assert.deepEqual(photoState.cam.pos, [0, 0, 0]);
   api.setPadInput(2, -2, 0, 0, NaN);
   api.updatePhotoCam(.1);
-  assert.ok(Math.abs(G.photoCam.pos[0] - 3.4) < 1e-8);
-  assert.ok(Math.abs(G.photoCam.pos[2] + 3.4) < 1e-8);
+  assert.ok(Math.abs(photoState.cam.pos[0] - 3.4) < 1e-8);
+  assert.ok(Math.abs(photoState.cam.pos[2] + 3.4) < 1e-8);
   api.setRemoteCameraInput(0, 0, 1, -1, 1);
   api.setPadInput(0, 0, 0, 0, 0);
   api.updatePhotoCam(.1);
-  assert.ok(G.photoCam.yaw > 0 && G.photoCam.pitch > 0 && G.photoCam.pos[1] > 0);
+  assert.ok(photoState.cam.yaw > 0 && photoState.cam.pitch > 0 && photoState.cam.pos[1] > 0);
   api.exitPhotoMode(); api.enterPhotoMode();
   api.updatePhotoCam(.1);
-  assert.deepEqual(G.photoCam.pos, [0, 0, 0]);
-  assert.equal(G.photoCam.yaw, 0);
+  assert.deepEqual(photoState.cam.pos, [0, 0, 0]);
+  assert.equal(photoState.cam.yaw, 0);
 });
 
 test("updatePhotoCam reuses one pooled dbgCam and resets decorate()'s optional fields (#7678)", () => {
-  const { G, api } = boot();
+  const { G, photoState, api } = boot();
   Object.assign(api.input.move, { x: 0, y: 0 }); Object.assign(api.input.look, { x: 0, y: 0 }); Object.assign(api.input.mouse, { dx: 0, dy: 0 });
   api.updatePhotoCam(0.05);
   const cam = G.dbgCam;
   assert.ok(cam && cam.eye.length === 3);
   cam.onboard = "cockpit"; cam.cine = true; cam.dof = { focus: 1, blur: 1 }; cam.roll = 0.3;
-  G.photoCam.pos[0] = 7;
+  photoState.cam.pos[0] = 7;
   api.updatePhotoCam(0.05);
   assert.equal(G.dbgCam, cam, "same object every paused frame");
   assert.equal(cam.eye[0], 7, "refilled in place");

@@ -69,7 +69,7 @@ const ReplayBuf = (function () {
   }
 
   // The caller can reserve pose ownership (for example, a recorded WATCH).
-  function create(G, eligible) {
+  function create(G, eligible, photoState) {
     Log.info("game", "ReplayBuf.create");
     let audioCars = null;
     const audioOwner = {
@@ -323,7 +323,7 @@ const ReplayBuf = (function () {
       // Photo/tools and results/director shots own dbgCam; a scrub must not
       // reseed their camera or clear their look state. The live rig uses the
       // same complete reset as WATCH seeks (including its outer anchor).
-      snapped = !G.photoMode && !G.dbgCam && !!G.snapGameCam;
+      snapped = !photoState.mode && !G.dbgCam && !!G.snapGameCam;
       if (snapped) G.snapGameCam();
     }
     const _applySnap = { t: 0, k: 0, cars: [] };   // consumed at once by apply()
@@ -432,19 +432,19 @@ const ReplayBuf = (function () {
       flushScrubInput();
       const moment = clamp(tag.t, w.t0, w.t1);
       const times = [Math.max(w.t0, moment - 1), moment, Math.min(w.t1, moment + 1)];
-      const photoPose = () => G.photoCam ? JSON.stringify([G.photoCam.pos, G.photoCam.yaw, G.photoCam.pitch, G.photoCam.fov]) : null;
+      const photoPose = () => photoState.cam ? JSON.stringify([photoState.cam.pos, photoState.cam.yaw, photoState.cam.pitch, photoState.cam.fov]) : null;
       const debugPose = () => G.dbgCam ? JSON.stringify([G.dbgCam.eye, G.dbgCam.target, G.dbgCam.fov, G.dbgCam.roll]) : null;
       const studioOwner = () => { if (typeof PhotoStudio.state !== "function") return null; const state = PhotoStudio.state(); return JSON.stringify([state.open, state.generation]); };
       const saved = { t: scrubT, playing: scrubPlaying, rate: scrubRate, paused: G.paused, mode: G.camMode,
-        dbg: G.dbgCam, player: G.player, photo: G.photoCam, photoMode: G.photoMode,
+        dbg: G.dbgCam, player: G.player, photo: photoState.cam, photoMode: photoState.mode,
         photoPose: photoPose(), dbgPose: debugPose(), studio: studioOwner() };
       let ownedT = scrubT;
       const generation = ++sheetGeneration; sheetBusy = true; sheetCancelled = false; scrubPlaying = false; paintDock();
       // Check camera INPUTS/identities, not rendered eye/FOV damping outputs.
       // A user acquiring a camera or moving the scrub owns the newer state.
       const owns = () => generation === sheetGeneration && scrubbing && allowed() && G.paused === saved.paused &&
-        G.camMode === saved.mode && (G.dbgCam === saved.dbg || saved.photoMode && debugPose() === saved.dbgPose) && G.player === saved.player && G.photoMode === saved.photoMode &&
-        G.photoCam === saved.photo && photoPose() === saved.photoPose && debugPose() === saved.dbgPose && studioOwner() === saved.studio &&
+        G.camMode === saved.mode && (G.dbgCam === saved.dbg || saved.photoMode && debugPose() === saved.dbgPose) && G.player === saved.player && photoState.mode === saved.photoMode &&
+        photoState.cam === saved.photo && photoPose() === saved.photoPose && debugPose() === saved.dbgPose && studioOwner() === saved.studio &&
         scrubT === ownedT && !scrubPlaying && scrubRate === saved.rate;
       const cancelled = () => sheetCancelled || !owns();
       const seek = (t) => {

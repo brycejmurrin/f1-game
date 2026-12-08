@@ -862,11 +862,11 @@ async function settle(pred, maxTurns) {
  *   allowScriptErrors  true keeps a lazily injected script's load error in
  *           record.scripts instead of rejecting (createGame and race() reject
  *           by default; see assertScriptsLoaded)
- *   handle  { apex, G, made (MADE instances: made.QualiNet, made.RaceSettings), ctx, sandbox, seat, step(n, dt), race(id, tod, wx, opts), aiOnly({untilAllFlagged}),
+ *   handle  { apex, G, made (MADE instances: made.QualiNet, made.RaceSettings, made.Photomode), ctx, sandbox, seat, step(n, dt), race(id, tod, wx, opts), aiOnly({untilAllFlagged}),
  *             settle(pred), flushTimers(), pumpFrame(now) (throws on a frame
  *             fault), record, bootMs, trackMs }
  */
-const MADE = ["QualiNet", "RaceSettings"];
+const MADE = ["QualiNet", "RaceSettings", "Photomode"];
 async function createGame(opts) {
   opts = opts || {};
   let G = null;
