@@ -377,6 +377,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `api-wrap.js` | `SceneryApiWrap` | LAZY_TRACK_BUILD | SceneryApiWrap: the scenery(api) coordinate wrap (origin shift, reverse side, authored-frame along/every). |
 | `region.js` | `TrackSceneryRegion` | LAZY_TRACK_BUILD | Optional bounded CPU scenery emission. |
 | `detail.js` | `TrackDetail` | LAZY_TRACK_BUILD | TrackDetail: the desktop DETAIL level a track build runs at (0 = today, HIGH and every phone; 1 = ULTRA; 2 = EXTREME) and the build-time geometry its EXTREME… |
+| `lamps.js` | `SceneryLamps` | LAZY_TRACK_BUILD | SceneryLamps: TrackBuildProps' lamp registries and density mast fill. create(env) holds the three registries (custom / mast / pit, one record shape that… |
 | `build-props.js` | `TrackBuildProps` | LAZY_TRACK_BUILD | TrackBuildProps: buildProps orchestration (guards + theme dress + scenery API + lamps + pits). |
 
 **`js/track/`**

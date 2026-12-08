@@ -5444,6 +5444,11 @@
       "roster": "LAZY_TRACK_BUILD"
     },
     {
+      "path": "js/track/scenery/lamps.js",
+      "global": "SceneryLamps",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/track/scenery/landforms.js",
       "global": "SceneryLandforms",
       "roster": "LAZY_TRACK_BUILD"

@@ -643,6 +643,7 @@ const TRACK_VM = [
   "js/track/scenery/api-wrap.js",
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js",
+  "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
   "js/track/scenery/build-props.js",
   // The garages ARE the setup screen's bay (GarageScene.buildStatic), placed by
   // js/track/scenery/pits.js at build time; the row is Teams.LIST's. Both load
@@ -1592,6 +1593,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/api-wrap.js",
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js", // TrackDetail: crowd figures, dense trees, kerb profile, far terrain for the detail tiers above ULTRA
+  "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
   "js/track/scenery/build-props.js",
   "js/camera/flyby-shots-data.js", // FlybyShotsData: the shipped DEFAULT shot table. Eval-time input of flyby-seq, so it stays immediately before it
   "js/camera/flyby-seq.js", // FlybySeq: menu flyby. FULL until #7965; ensureScenery loads it before the first frame that calls it

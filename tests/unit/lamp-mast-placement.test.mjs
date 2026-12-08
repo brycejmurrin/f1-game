@@ -1,6 +1,6 @@
 // lamp-mast-placement.test.mjs — the generic floodlight-mast pass (#7636).
 //
-// js/track/scenery/build-props.js stands a pole every `mstride` nodes, sides
+// js/track/scenery/lamps.js (fillMasts) stands a pole every `mstride` nodes, sides
 // alternating. Three defects, each pinned by one test below (all failed on
 // 0775efa5, when every pole stood at a flat 6 m off the road edge):
 //

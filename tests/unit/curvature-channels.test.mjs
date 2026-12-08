@@ -60,7 +60,7 @@ const SITES = {
   "js/game.js": 10, "js/physics/aero-zones.js": 1, "js/physics/brake-cue.js": 1,
   "js/perf/soak-run.js": 2, "js/physics/debris-world.js": 1, "js/race/pit-geom.js": 1, "js/race/quali-model.js": 1,
   "js/race/real-race-boot.js": 1, "js/render/shared/driving-line.js": 5, "js/track/core/mesh.js": 3,
-  "js/track/scenery/build-props.js": 3, "js/track/scenery/pits.js": 2, "js/track/tracks.js": 3,
+  "js/track/scenery/build-props.js": 2, "js/track/scenery/lamps.js": 1, "js/track/scenery/pits.js": 2, "js/track/tracks.js": 3,
   "js/ui/track-maps.js": 5,
 };
 function codeOnly(src) {
@@ -145,7 +145,7 @@ const TOKENS = {
   "js/physics/collide.js": 2, "js/physics/debris-world.js": 1, "js/race/car-fields.js": 11, "js/race/pit-geom.js": 2, "js/race/quali-model.js": 4,
   "js/race/real-race-boot.js": 2, "js/render/glx/glx.js": 5, "js/render/shared/driving-line.js": 5,
   "js/track/core/line.js": 13, "js/track/core/mesh.js": 6, "js/track/core/pit.js": 13, "js/track/core/spline.js": 2,
-  "js/track/scenery/build-props.js": 5, "js/track/scenery/pits.js": 4, "js/track/tracks.js": 8,
+  "js/track/scenery/build-props.js": 3, "js/track/scenery/lamps.js": 2, "js/track/scenery/pits.js": 4, "js/track/tracks.js": 8,
   "js/ui/track-maps.js": 5,
 };
 const ledgerBullets = () => {
