@@ -1242,7 +1242,7 @@ const TLX = (function () {
       function fixedActive() { return fixedTargets && !!(post && post.fixedOk && post.fixedOk()); }
       function wantSpatialUpscale() {
         if (fixedActive()) return W !== presentW || H !== presentH;
-        return spatialUpscale && renderScale < 0.98 && !!(post && post.spatialOk && post.spatialOk());
+        return PostCommon.spatialUpscaleOn(spatialUpscale, renderScale, post);
       }
       // `out` (optional) is filled instead of a fresh object: tlx-post's per-present read.
       function getPresentSize(out) { const o = out || {}; o.width = presentW || W; o.height = presentH || H; return o; }
@@ -5110,10 +5110,10 @@ const TLX = (function () {
         // function, which then runs against a null gl/CHK because GLX.init()
         // never ran on this path — the feature test passes and the call throws
         // inside GLX. Saying "not supported" is the honest version of that.
-        occlusionCull: () => ({ supported: false, on: false }),
-        occlusionStats: () => ({ supported: false, on: false }),
-        multiDraw: () => ({ supported: false, on: false }),
-        multiDrawStats: () => ({ supported: false, on: false }),
+        occlusionCull: GLX.unsupportedFeature,
+        occlusionStats: GLX.unsupportedFeature,
+        multiDraw: GLX.unsupportedFeature,
+        multiDrawStats: GLX.unsupportedFeature,
         get isWebGPU() { return isWebGPU(); },
         isSoftwareRaster() { return softwareGL || _softAdapter; },
 
