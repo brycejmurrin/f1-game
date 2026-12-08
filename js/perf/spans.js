@@ -45,6 +45,12 @@ const PerfSpans = (() => {
     // fallback-or-error (diag): a passed fallback wins, else {error}. Unlike safe(), an undefined result stays undefined.
     safeOr=(f,d)=>{try{return f()}catch(e){return d!==void 0?d:{error:String((e&&e.message)||e)}}};
 
+  // Raw-key storage home (#9200): GameStore.store's raw trio, else localStorage. get → text|null; set/del → false on failure.
+  const rawStore=k=>{const S=()=>typeof GameStore!=="undefined"&&GameStore.store||null;return{
+    get:()=>safe(()=>{const s=S();return s?s.raw(k):localStorage.getItem(k)},null),
+    set:t=>safe(()=>{const s=S();if(s)return s.rawSet(k,t)!==false;localStorage.setItem(k,t);return true},false),
+    del:()=>safe(()=>{const s=S();if(s)s.rawDel(k);else localStorage.removeItem(k);return true},false)}};
+
   const RING = 512; // span ring (~8.5 s @ 60 Hz)
   const LOAF_CAP = 32; // LoAF entries kept
   const LOAF_SCRIPTS = 4; // longest scripts per LoAF
@@ -210,7 +216,7 @@ const PerfSpans = (() => {
       return on;
     }
     return {
-      create,
+      create, rawStore,
       begin, end, reset, stats, phases:PHASES,
       isOn:()=>on,
       on:setOn,

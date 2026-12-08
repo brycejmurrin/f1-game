@@ -65,13 +65,11 @@ const BenchRun = (function () {
   const BC = () => (typeof BenchCapture !== "undefined" ? BenchCapture : null);
   function log(msg) { try { Log.info("game", "BenchRun " + msg); } catch (_) { /* Log not loaded */ } }
   function store() { return typeof GameStore !== "undefined" && GameStore.store ? GameStore.store : null; }
-  function load() { try { const s = store(); const t = s ? s.raw(KEY) : localStorage.getItem(KEY); return t ? JSON.parse(t) : null; } catch (_) { return null; } }
-  /** false: the plan is not on disk, so the run cannot cross a reload (#5006). */
-  function save(p) {
-    try { const t = JSON.stringify(p); const s = store(); if (s) return s.rawSet(KEY, t) !== false; localStorage.setItem(KEY, t); return true; }
-    catch (_) { return false; }   // blocked or full storage
-  }
-  function clear() { try { const s = store(); if (s) s.rawDel(KEY); else localStorage.removeItem(KEY); } catch (_) { /* blocked storage */ } }
+  const plan$ = PerfSpans.rawStore(KEY);
+  function load() { try { const t = plan$.get(); return t ? JSON.parse(t) : null; } catch (_) { return null; } }
+  /** false: the plan is not on disk (blocked or full storage), so the run cannot cross a reload (#5006). */
+  function save(p) { try { return plan$.set(JSON.stringify(p)); } catch (_) { return false; } }
+  function clear() { plan$.del(); }
 
   // The mean-of-middle-pair median, so saved even-length baselines do not shift (#9200).
   const mid = (a) => r2(PerfSpans.medianMean(a));
