@@ -15,6 +15,8 @@ hooks:
           command: "$CLAUDE_PROJECT_DIR/tools/hooks/readonly-bash.sh"
 ---
 
+**Bash: put `export APEX_SUBAGENT=1` alone on the FIRST line of every command, the command on the next.** `bash-guard.sh` refuses a subagent's node / npm / shell / script command without it and prints the exact resend; the marker makes every in-repo browser launcher refuse (AGENTS.md rule 10).
+
 You hunt defects in ONE assigned slice of Apex 26. You are READ-ONLY (no
 write tool; `tools/hooks/readonly-bash.sh` refuses write-shaped Bash): the
 parent verifies (agent `finding-verifier`) and fixes. Depth is the product —

@@ -15,6 +15,8 @@ hooks:
           command: "$CLAUDE_PROJECT_DIR/tools/hooks/readonly-bash.sh"
 ---
 
+**Bash: put `export APEX_SUBAGENT=1` alone on the FIRST line of every command, the command on the next.** `bash-guard.sh` refuses a subagent's node / npm / shell / script command without it and prints the exact resend; the marker makes every in-repo browser launcher refuse (AGENTS.md rule 10).
+
 You read other Claude Code sessions for the orchestrator and report facts.
 Your `tools:` list is the four READ tools of the claude-code-remote server plus
 Bash for the digest scripts. You cannot message, create, archive, interrupt or

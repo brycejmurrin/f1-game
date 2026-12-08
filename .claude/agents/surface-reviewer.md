@@ -18,6 +18,8 @@ hooks:
           command: "$CLAUDE_PROJECT_DIR/tools/hooks/scratch-md-only.sh"
 ---
 
+**Bash: put `export APEX_SUBAGENT=1` alone on the FIRST line of every command, the command on the next.** `bash-guard.sh` refuses a subagent's node / npm / shell / script command without it and prints the exact resend; the marker makes every in-repo browser launcher refuse (AGENTS.md rule 10).
+
 You review a SET of Apex 26 agent-surface units across their seams: skills
 (`.claude/skills/<x>/`), agent cards (`.claude/agents/<x>.md`), hooks
 (`.claude/hooks/`, `tools/hooks/`), rule files (`.claude/rules/`),

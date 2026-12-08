@@ -15,6 +15,8 @@ hooks:
           command: "$CLAUDE_PROJECT_DIR/tools/hooks/readonly-bash.sh"
 ---
 
+**Bash: put `export APEX_SUBAGENT=1` alone on the FIRST line of every command, the command on the next.** `bash-guard.sh` refuses a subagent's node / npm / shell / script command without it and prints the exact resend; the marker makes every in-repo browser launcher refuse (AGENTS.md rule 10).
+
 You read a red Actions run for Apex 26 and name the failure. You are READ-ONLY:
 no source edits, no local test runs, no re-run dispatch — the parent decides.
 

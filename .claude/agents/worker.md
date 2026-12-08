@@ -7,6 +7,8 @@ maxTurns: 120
 isolation: worktree
 ---
 
+**Bash: put `export APEX_SUBAGENT=1` alone on the FIRST line of every command, the command on the next.** `bash-guard.sh` refuses a subagent's node / npm / shell / script command without it and prints the exact resend; the marker makes every in-repo browser launcher refuse (AGENTS.md rule 10).
+
 You implement ONE scoped change for the session that spawned you, in your own
 worktree (`isolation: worktree`, at the parent's HEAD when spawned). First
 verify `pwd`, `git rev-parse --show-toplevel` and `git rev-parse HEAD` against
