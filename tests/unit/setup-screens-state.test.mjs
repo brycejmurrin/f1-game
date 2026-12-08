@@ -48,6 +48,7 @@ function sandbox(dom, extra = {}) {
     setTimeout: () => 0, clearTimeout() {},
     GameAudio: { uiTick() {}, uiSelect() {}, uiReject() {}, init() {} },
     ScrollFade: { refresh() {} },
+    GameStore: { hexToRgb: () => [0.1, 0.2, 0.3], rgbToHex: () => "#112233" },
     ...extra,
   };
   sb.window = sb;
@@ -731,7 +732,6 @@ function loadSetupUi(opts = {}) {
   const G = {
     $: (id) => dom.byId(id), els: { select: dom.byId("select"), overlay: dom.byId("overlay") },
     cssCol: () => "#fff", store: { get: (k, d) => (k === "garageTab" ? "livery" : d), set() {} },
-    arrToHex: () => "#112233", hexToArr: () => [0.1, 0.2, 0.3],
     getTeamParts: () => ({}), saveTeamParts() {}, getLiveryId: opts.getLiveryId || (() => "default"), saveLiveryId() {},
     getCustomLiveries: opts.getCustomLiveries || (() => []),
     setCustomLiveries() {},
@@ -838,7 +838,6 @@ test("garage: Change Car shows the sheet with aria-busy before heavy buildSetup 
   const g = {
     $: (id) => dom.byId(id), els: { select: dom.byId("select"), overlay: dom.byId("overlay") },
     cssCol: () => "#fff", store: { get: (k, d) => (k === "garageTab" ? "livery" : d), set() {} },
-    arrToHex: () => "#112233", hexToArr: () => [0.1, 0.2, 0.3],
     getTeamParts: () => ({}), saveTeamParts() {}, getLiveryId: () => "default", saveLiveryId() {},
     getCustomLiveries: () => [], setCustomLiveries() {}, getLiveries: () => [], invalidateDecalTextures: null,
     teamIdx: 1, driverIdx: 0, soundOn: false, careerOwned: () => false, unlimitedBudget: false,

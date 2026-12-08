@@ -150,7 +150,7 @@ test("actual car mesh retains geometry and carbon while regional finishes reach 
 test("design fields survive draft, stored livery and live resolver round-trips", () => {
   const hex = (c) => "#" + c.map((n) => Math.round(n * 255).toString(16).padStart(2, "0")).join("");
   const rgb = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255);
-  const { ctx } = load({ arrToHex: hex, hexToArr: rgb });
+  const { ctx } = load({ rgbToHex: hex, hexToRgb: rgb });
   vm.runInContext(source("js/car/liveries.js") + source("js/car/custom-liveries.js"), ctx);
   const sheet = source("js/garage/setup-sheet.js");
   vm.runInContext(sheet.slice(sheet.indexOf("const LIV_DRAFT_COLORS"), sheet.indexOf("function csTabId")), ctx);
@@ -398,14 +398,15 @@ test("TAIL STYLE TEAM names the motif it paints — and the atlas agrees for eve
 // D1: the editor previewed a draft as the team's own scheme (id "default", brand mark palette) and
 // SAVE & FIT stored it under a custom id, so the marks changed colour the moment you saved.
 test("a paint job started from the team's own scheme saves the marks the editor showed, on every team", () => {
-  const A = loadAtlas(), sheet = source("js/garage/setup-sheet.js"), game = source("js/game.js");
+  const A = loadAtlas(), sheet = source("js/garage/setup-sheet.js");
   const ctx = vm.createContext({ LiveryTex: A.LT, Liveries: A.Liveries, Math, Object, Array, String, Number, JSON, parseInt });
-  for (const name of ["hexToArr", "arrToHex"]) vm.runInContext(game.match(new RegExp("^function " + name + "\\(.*$", "m"))[0], ctx);
+  vm.runInContext(source("js/career/save-migrate.js") + source("js/core/store.js").replace(/^const\b/gm, "var")
+    + ";var hexToRgb = GameStore.hexToRgb, rgbToHex = GameStore.rgbToHex;", ctx, { filename: absSrc("js/core/store.js") });
   vm.runInContext(sheet.slice(sheet.indexOf("const LIV_DRAFT_COLORS"), sheet.indexOf("// WHAT EACH ROW ACTUALLY PAINTS")), ctx);
   vm.runInContext(sheet.slice(sheet.indexOf("function livDraftFrom("), sheet.indexOf("function csTabId(")), ctx);
   const run = (code) => vm.runInContext(code, ctx);
   const ops = (team, liv) => JSON.stringify(A.paint(team, liv));
-  const livOf = (d, id) => run(`(d) => Object.assign({ id: ${JSON.stringify(id)}, c1: hexToArr(d.c1), c2: hexToArr(d.c2) }, livDraftTo(d, false))`)(d);
+  const livOf = (d, id) => run(`(d) => Object.assign({ id: ${JSON.stringify(id)}, c1: hexToRgb(d.c1), c2: hexToRgb(d.c2) }, livDraftTo(d, false))`)(d);
   assert.match(sheet, /id: "custom_draft"/, "the live preview resolves the draft under a custom id, as the save does");
   let sensitive = 0;
   for (const t of A.Teams.LIST.filter((x) => !x.legends && x.id !== "custom")) {
@@ -602,7 +603,7 @@ test("editor greys REPEATS / LINE WEIGHT / KEYLINE per layout", () => {
 // One resolved object per live draft (B·H13): setup-sheet replaces livDraftOverride on every effective
 // edit, so the resolver keys on its identity and identity memos downstream (CarWheels.tints) can hit.
 test("a live draft resolves to the same object until the draft is replaced", () => {
-  const { ctx } = load({ arrToHex: () => "#000000", hexToArr: () => [0, 0, 0] });
+  const { ctx } = load({ rgbToHex: () => "#000000", hexToRgb: () => [0, 0, 0] });
   for (const f of ["js/car/liveries.js", "js/car/custom-liveries.js"]) vm.runInContext(source(f), ctx, { filename: absSrc(f) });
   const r = vm.runInContext(`(() => {
     const L = CustomLiveries.create({ store: { get: () => null, rev: 1 } }), team = { id: "ferrari", color: [1, 0, 0], color2: [1, 1, 1] };

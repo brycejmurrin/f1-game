@@ -295,9 +295,9 @@ test("the save and the live preview both convert through livDraftTo", () => {
   assert.equal((SHEET.match(/livDraftTo\(d, true\)/g) || []).length, 1, "the live preview must convert through livDraftTo");
   // The shapes those two used to be spelled as. Either coming back means the
   // list has been forked again.
-  assert.equal(/if \(d\.[A-Za-z0-9]+\) liv\.[A-Za-z0-9]+ = hexToArr/.test(SHEET), false,
+  assert.equal(/if \(d\.[A-Za-z0-9]+\) liv\.[A-Za-z0-9]+ = hexToRgb/.test(SHEET), false,
     "a hand-written save chain is back — extend livDraftTo instead");
-  assert.equal(/liv: \{ c1: hexToArr\(d\.c1\)/.test(SHEET), false,
+  assert.equal(/liv: \{ c1: hexToRgb\(d\.c1\)/.test(SHEET), false,
     "a hand-written preview literal is back — extend livDraftTo instead");
 });
 
@@ -428,7 +428,7 @@ for (const missingSource of [false, true]) test(`saving a custom edit ${missingS
     store: { rev: 0, get: (k, d) => disk.has(k) ? disk.get(k) : d, set(k, v) { disk.set(k, v); this.rev++; return true; } },
     container, team, livSaveIds: new WeakMap(), G: { teamIdx: 0, soundOn: false }, save: {}, csLivTeamId: team.id,
     csLivEditId: "old", csLivCreating: true, csLivDraft: draft, d: draft,
-    hexToArr: (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255),
+    hexToRgb: (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255),
     livIdCounter: () => "new", endLivPreview() {}, discardLivDraft() { assert.fail("same-team edit must be saved"); },
     buildSetup() {
       container.replaceChildren();

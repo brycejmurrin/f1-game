@@ -352,7 +352,6 @@ test("setup sheet: a swap on an over-cap build is accepted only while G.unlimite
     const G = {
       $: (id) => dom.byId(id), els: { select: dom.byId("select"), overlay: dom.byId("overlay") },
       cssCol: () => "#fff", store: { get: (k, d) => (k === "garageTab" ? catId : d), set() {} },
-      arrToHex: () => "#112233", hexToArr: () => [0.1, 0.2, 0.3],
       getTeamParts: () => build, saveTeamParts: (id, p) => saved.push([id, p[catId]]),
       getLiveryId: () => "default", saveLiveryId() {},
       getCustomLiveries: () => [], setCustomLiveries() {}, getLiveries: () => [], invalidateDecalTextures: null,

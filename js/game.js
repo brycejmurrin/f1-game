@@ -3291,7 +3291,7 @@ const G = {
   get unlimitedBudget() { return unlimitedBudget; }, set unlimitedBudget(v) { unlimitedBudget = v; },
   get teamIdx() { return teamIdx; }, set teamIdx(v) { teamIdx = v; clampDriverIdx(); },
   // Stable helpers consumed by js/garage/setup-sheet.js.
-  arrToHex, hexToArr, getTeamParts, saveTeamParts, recomputePlayerMods, getLiveryId, getLiveries,
+  getTeamParts, saveTeamParts, recomputePlayerMods, getLiveryId, getLiveries,
   invalidateDecalTextures: (id) => carDraw.invalidateDecalTextures(id),   // const from CarDraw.create(G) below — defer
   // Drop every procedural body/wheel GPU cache (CarDraw). Specs that hook
   // Car3D.build call this via __apex.clearCarMeshCaches so a warm sharedTest
@@ -3590,7 +3590,7 @@ const mirrorPass = MirrorPass.create(G, { drawWorldMeshes, drawCar: carDraw.draw
 
 // MY TEAM load/sync + customize dialog (js/career/custom-team.js).
 customTeam = CustomTeam.create({
-  $, store, Teams, DEFAULT_CUSTOM, hexToRgb, rgbToHex, hexToArr, clamp,
+  $, store, Teams, DEFAULT_CUSTOM, hexToRgb, rgbToHex, clamp,
   invalidateDecalTextures: (id) => carDraw.invalidateDecalTextures(id),
   invalidateCustomMeshCaches: () => carDraw.invalidateCustomMeshCaches(),
   spMeshBust,
@@ -4302,9 +4302,6 @@ RaceEntryProfile.bindGame({ state: () => G.state, loadPhase: () => loadingScreen
 const audioPanel = audioHandle(AudioPanel.create(G));   // stub at boot; the real panel is adopted onto it after ensureAudio
 
 function cssCol(c) { return "rgb(" + (c[0] * 255 | 0) + "," + (c[1] * 255 | 0) + "," + (c[2] * 255 | 0) + ")"; }
-// Convert between an <input type=color> hex string and a [r,g,b] 0..1 array.
-function hexToArr(h) { const n = parseInt(String(h).slice(1), 16) || 0; return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
-function arrToHex(a) { const f = (v) => ("0" + Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16)).slice(-2); return "#" + f(a[0]) + f(a[1]) + f(a[2]); }
 // Arm-then-confirm for destructive buttons — the career slot DELETE→DELETE?
 // pattern, lifted so the livery ✕ and a mid-season APPLY stop being the only
 // irreversible actions in the app with no confirmation. First press arms the

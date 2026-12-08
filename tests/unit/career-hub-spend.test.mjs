@@ -233,7 +233,7 @@ function customTeamDialog(stored, extra = {}) {
   run(sb, "js/career/custom-team.js");
   const ct = sb.CustomTeam.create({
     $, store, Teams, DEFAULT_CUSTOM: Teams.DEFAULT_CUSTOM,
-    hexToRgb: () => [1, 0, 0], rgbToHex: () => "#ff0000", hexToArr: () => [1, 0, 0], clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
+    hexToRgb: () => [1, 0, 0], rgbToHex: () => "#ff0000", clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     invalidateDecalTextures() {}, invalidateCustomMeshCaches() {}, spMeshBust() {},
     getLivDraftOverride: () => null, setLivDraftOverride() {}, getSoundOn: () => false, GameAudio: sb.GameAudio,
     getEls: () => els, getTeamIdx: () => 0, setTeamIdx() {}, getDriverIdx: () => 0,
