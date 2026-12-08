@@ -452,7 +452,7 @@ function replayContactFixture(count = 2) {
     const p = i < 2 ? 100 + 3 * i : 200 + 20 * i, speed = i === 0 ? 40 : 20;
     traces.cars[i + 1] = { t: [0, 1, 2], prog: [p, p + speed, p + 2 * speed], x: [4, 4, 4] };
   }
-  const replay = vm.runInContext("RealReplay", ctx).create(G);
+  const replay = vm.runInContext("RealReplay", ctx).create(G, { photoState: { mode: false } });
   assert.equal(replay.start({ script: { drivers }, traces, seats: new Map(cars.map((c, i) => [c, drivers[i]])), follow: "C0" }), true);
   replay.seek(0.1);
   const create = (owner) => vm.runInContext("Collide", ctx).create(G, () => { effects++; }, owner);
