@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { bootGlx } from "../helpers/glx-mock.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -255,9 +256,8 @@ test("TLX cullInstances routes its camera pick through LodSelect, not collectVis
 
 test("lod-select.js evaluates twice in one realm (webgl2 + three groups: a TLX tab that later loads GLX)", () => {
   const ctx = vm.createContext({ Math, Object, Frustum: {} });
-  const src = fs.readFileSync(path.join(ROOT, "js/render/shared/lod-select.js"), "utf8");   // as shipped: no const->var rewrite
-  const opts = { filename: absSrc("js/render/shared/lod-select.js") };
-  vm.runInContext(src, ctx, opts);
-  assert.doesNotThrow(() => vm.runInContext(src, ctx, opts), "a second injection must not redeclare");
+  const { loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  loadJs(ctx, "js/render/shared/lod-select.js");   // as shipped: no const->var rewrite
+  assert.doesNotThrow(() => loadJs(ctx, "js/render/shared/lod-select.js"), "a second injection must not redeclare");
   assert.equal(typeof vm.runInContext("LodSelect.select", ctx), "function");
 });
