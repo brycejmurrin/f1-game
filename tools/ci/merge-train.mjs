@@ -1025,7 +1025,7 @@ export function readMemo(text) {
  *  pin counters judge the growth the fold adds, as the gate's own row does) and run `check` (merge-gate
  *  ratchetsOnMerge) there. Records every verdict in `out`. `memo` (a Set, SCREEN MEMO) answers a fold it holds with
  *  no check and gains each green one. → { accept, cleanup }. */
-export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare = null, out = [], now = Date.now, budgetMs = SCREEN_BUDGET_MS, fsx = fs, retest = null, memo = null, salt = "" }) {
+export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare = null, out = [], now = Date.now, budgetMs = SCREEN_BUDGET_MS, fsx = fs, retest = null, memo = null, salt = "", stop = null, onVerdict = null }) {
   const wt = path.join(cwd, "artifacts", "merge-train", "screen-wt");
   const started = now();
   let ready = null;
@@ -1039,7 +1039,10 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
   };
   const accept = ({ car, tree, kept = 0, parent = "", lead = false }) => {
     // One verdict per car head: a deferred car that is later tried as the lead replaces its first verdict.
-    const record = (ok, why) => { const i = out.findIndex((v) => v.pr === car.pr && v.head === car.head); if (i >= 0) out.splice(i, 1); out.push({ pr: car.pr, head: car.head, ok, why: plainWhy(why) }); return { ok, why }; };
+    // VOID SCREEN (#9503 rec 1): a screen whose verdict is already dead measures nothing more (and records nothing).
+    const dead = stop ? stop(tip) : "";
+    if (dead) return { ok: false, why: `not screened (screen void: ${dead})` };
+    const record = (ok, why) => { const i = out.findIndex((v) => v.pr === car.pr && v.head === car.head); if (i >= 0) out.splice(i, 1); out.push({ pr: car.pr, head: car.head, ok, why: plainWhy(why) }); onVerdict?.({ pr: car.pr, head: car.head, ok, why, memo: hit }); return { ok, why }; };
     const pt = memo && parent && SHA.test(String(salt)) ? String(git(["rev-parse", "--verify", "-q", `${parent}^{tree}`]).stdout || "").trim() : "";
     const key = pt ? `${salt}:${tip}:${pt}:${tree}:${car.pr}@${car.head}` : "";
     const hit = Boolean(key && MEMO_KEY.test(key) && memo.has(key));
@@ -1066,6 +1069,45 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
   };
   return { accept, cleanup };
 }
+
+/* VOID SCREEN (#9503 rec 1, 2026-12-08). The one `land-train-screen` slot was held 20-25 min by screens whose verdict
+ * was dead before they finished: a plain-tip screen that started just before train #9493 opened (19:26Z) folded 19
+ * cars onto a tip the build then called moved, and the screen-on-open kick, the one screen that could stack on #9493,
+ * waited 20.7 min behind it. So a screen re-reads the open trains (and, folding onto the plain tip, the tip) between
+ * folds, at most once per VOID_POLL_MS (1 open-PR page + 1 branch GET), and before its late-green polls. A train
+ * that opened which this screen is not stacked on, or a tip that moved under a plain-tip screen, makes it void: it
+ * writes `{skip: "void: …"}` and exits 0, freeing the slot. An unreadable read never voids (fail open: screen on). */
+export const VOID_POLL_MS = 45_000;
+/** Why a running screen's verdict is already dead, or "". `open`: the open pulls rows (null: unread); `known`: the
+ *  train PR numbers open when the screen started; `ontoPr`: the train it is stacked on (0: none); `plain`: it folds onto
+ *  the deploy tip `base`, and `tip` is the tip now ("" unread). Pure. */
+export function screenVoid({ open = null, tip = "", base = "", ontoPr = 0, plain = true, known = [] }) {
+  const fresh = (open || []).filter((p) => String(p?.head?.ref || "").startsWith(TRAIN_PREFIX) && !isStackPr(p) && p.number !== ontoPr && !known.includes(p.number));
+  if (fresh.length) return `train #${fresh[0].number} opened`;
+  const now = String(tip || "").toLowerCase(), was = String(base || "").toLowerCase();
+  if (plain && SHA.test(now) && SHA.test(was) && now !== was) return `tip moved ${was.slice(0, 8)} to ${now.slice(0, 8)}`;
+  return "";
+}
+/** A throttled screenVoid over live reads. `check(base, {force})` → the void reason ("" while live); once void, it stays
+ *  void with no further reads. The first read is due VOID_POLL_MS after creation (planTrain has just read both). */
+export function voidWatch({ request = api, ontoPr = 0, plain = true, known = [], clock = Date.now, everyMs = VOID_POLL_MS, log = (_s) => {} } = {}) {
+  let why = "", last = clock(), warned = false;
+  const check = (base = "", { force = false } = {}) => {
+    if (why) return why;
+    const t = clock();
+    if (!force && t - last < everyMs) return "";
+    last = t;
+    const open = listPulls(request, "open");
+    const tipR = plain ? request(`branches/${encodeURIComponent(DEPLOY)}`) : null;
+    if ((open.error || tipR?.error) && !warned) { warned = true; log(`  void check unreadable (${open.error || tipR.error}): screening on`); }
+    why = screenVoid({ open: open.error ? null : open.rows, tip: tipR && !tipR.error ? tipR.json?.commit?.sha : "", base, ontoPr, plain, known });
+    if (why) log(`  screen void: ${why}; this screen stops (its verdict could not open a train)`);
+    return why;
+  };
+  return { check, get why() { return why; } };
+}
+/** `[mm:ss]` of a duration in ms (the per-car screen line, #9503 rec 5b). Pure. */
+export const mmss = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
 
 /* FOLD GUARDS (#8353 row 5, ~13 train reds a week): two reds exist only on the fold, where every car was green alone.
  * Cars each under an entry's absorb add up past it (#8317, 20 cars: eagerCodeBytes +6,842 B against 5,000), which only
@@ -2749,6 +2791,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   if (open.error) { log(`= merge-train error — ${open.error}`); return 1; }
   const trains = open.rows.filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && !isStackPr(p));
   const skip = (why) => { write({ skip: why }); log(`= merge-train screen skipped — ${why}`); return 0; };
+  const known = trains.map((p) => p.number);
   if (trains.length > 1) return skip(`trains ${trains.map((p) => `#${p.number}`).join(",")} are open`);
   // EARLY SCREEN (#8353 row 3: after a red or stale close the lane sat empty p50 17 min, up to 27, because the only
   // screen was stacked on the dead train's head; run 47038669898 closed #8321 and #8322 opened 27 min later). The open
@@ -2801,6 +2844,10 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   } : null);
   const verdicts = [];
   let sf = null;
+  // PER-CAR TIMES (#9503 rec 5b): one `[mm:ss]` line per verdict, streamed (land.yml tees), so per-fold cost is readable.
+  const tStart = clock();
+  const stamp = (v) => log(`  [${mmss(clock() - tStart)}] ${v.ok ? "ok  " : "RED "} #${v.pr} ${String(v.head).slice(0, 8)}${v.memo ? " (memo)" : ""}`);
+  const voided = (w) => skip(`void: ${w.why}`);
   const boundOf = bound || (gate ? (p, o) => gate.retestBound(p, o) : null);
   const line = limitMs ?? gate?.RETEST_REFUSE_MS ?? null;
   const retestFor = (tip, stackedOn = null) => (boundOf && Number.isFinite(line) ? retestBudget({ base: tip, newer: screenTipSide({ base: tip, onto: stackedOn, git: gitIn(cwd) }), cwd, bound: boundOf, limitMs: line, log }) : null);
@@ -2809,8 +2856,10 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
     if (!ontoJoin) return skip(late.stacked);
     const lateVerdicts = [];
     let lateSf = null;
-    const latePlan = await planTrain({ request, cwd, max, now, log, onto: ontoJoin, carGate, bisect: false, acceptFor: (tip) => (lateSf = screenFold({ tip, cwd, check: ratchets, prepare, out: lateVerdicts, now: clock, retest: retestFor(tip, ontoJoin), memo, salt })).accept });
+    const w = voidWatch({ request, ontoPr: live[0].number, plain: false, known, clock, log });
+    const latePlan = await planTrain({ request, cwd, max, now, log, onto: ontoJoin, carGate, bisect: false, acceptFor: (tip) => (lateSf = screenFold({ tip, cwd, check: ratchets, prepare, out: lateVerdicts, now: clock, retest: retestFor(tip, ontoJoin), memo, salt, stop: w.check, onVerdict: stamp })).accept });
     lateSf?.cleanup();
+    if (w.why) return voided(w);
     const lateCars = latePlan?.cars || [];
     if (latePlan?.error || (!lateCars.length && !latePlan?.lane)) return skip(late.stacked);
     const full = late.sr.stack.cars.length + lateCars.length > max;
@@ -2822,9 +2871,11 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
     return 0;
   }
   if (due) { // the cars the build's rebase keeps, folded onto the tip in order, each cumulative fold screened
-    sf = screenFold({ tip: due.tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(due.tip), memo, salt });
+    const w = voidWatch({ request, known, clock, log });
+    sf = screenFold({ tip: due.tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(due.tip), memo, salt, stop: w.check, onVerdict: stamp });
     const f = foldCars({ base: due.tip, cars: due.plan.keep, cwd, accept: sf.accept });
     sf.cleanup();
+    if (w.why) return voided(w);
     if (f.error) { log(`= merge-train error — rebase screen of ${due.x.ref}: ${f.error}`); return 1; }
     write({ tip: due.tip, rebase: due.x.ref, cars: verdicts });
     for (const v of verdicts) log(`  ${v.ok ? "ok  " : "RED "} #${v.pr} ${v.head.slice(0, 8)}${v.ok ? "" : `: ${v.why}`}`);
@@ -2832,8 +2883,10 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
     return 0;
   }
   const t0 = clock();
-  let plan = await planTrain({ request, cwd, max, now, log, onto, carGate, bisect: false, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(tip, onto), memo, salt })).accept });
+  const w = voidWatch({ request, ontoPr: onto?.number || 0, plain: !onto, known, clock, log });
+  let plan = await planTrain({ request, cwd, max, now, log, onto, carGate, bisect: false, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp })).accept });
   sf?.cleanup();
+  if (w.why) return voided(w);
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }
   /* LATE GREEN (#9340 row D, 2026-12-08). The screen polled the land queue once, at its start; a car that got `land` or
    * turned green during its 20-25 min read "not screened at this head" on the build (screenAccept: 36 rows on 15 trains)
@@ -2844,11 +2897,13 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   for (let poll = 0; !plan.lane && plan.cars.length < max && poll < LATE_POLLS; poll++) {
     const left = SCREEN_BUDGET_MS - (clock() - t0);
     if (left <= 0) break;
+    if (w.check(plan.base, { force: true })) return voided(w);
     const seen = new Set(verdicts.map((v) => `${v.pr}@${v.head}`));
     sf = null;
     const more = await planTrain({ request, cwd, max, now, log: () => {}, onto, carGate, bisect: false, lane: 0, seen, from: { base: plan.base, head: plan.head, cars: plan.cars },
-      acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: left, retest: retestFor(tip, onto), memo, salt })).accept });
+      acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: left, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp })).accept });
     sf?.cleanup();
+    if (w.why) return voided(w);
     if (more.error) { log(`  late green: no re-poll (${more.error})`); break; }
     if (more.cars.length <= plan.cars.length) break;
     log(`  late green: ${more.cars.slice(plan.cars.length).map((c) => `#${c.pr}`).join(",")} screened on top of the fold`);
