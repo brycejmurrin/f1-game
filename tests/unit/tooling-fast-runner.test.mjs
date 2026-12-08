@@ -751,6 +751,15 @@ test("--changed: a tests/data file selects the unit files that pin it; an unpinn
   assert.deepEqual(unpinned.files, all);
 });
 
+test("--changed: the html-sink allowlist selects its lint test, never the full floor (#9551 m1)", () => {
+  // Assembled so this selector test does not itself pin the data file.
+  const data = ["tests/data", "html-sink-allowlist.json"].join("/");
+  const sel = selectToolingFastChanged([data]);
+  assert.equal(sel.reason, "matched");
+  assert.ok(sel.files.includes("tests/unit/html-sink-lint.test.mjs"), sel.files.join(", "));
+  assert.ok(sel.files.length < 60, `${sel.files.length} files selected`);
+});
+
 test("branch ratchet fragments include baseline and directory consumers alongside directly affected game tests", () => {
   const frag = ["tests/data/ratchets.d", "topic.json"].join("/");
   // Assemble the fixture path so this selector test does not become a consumer of the game camera.
