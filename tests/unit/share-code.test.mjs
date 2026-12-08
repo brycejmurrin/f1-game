@@ -107,7 +107,7 @@ test("livery encode/decode keeps colours", () => {
 
 test("a fully customized editor livery round-trips every optional paint field", () => {
   const editor = fs.readFileSync(path.join(ROOT, "js/garage/setup-sheet.js"), "utf8");
-  const ctx = vm.createContext({ hexToArr: () => [0.2, 0.4, 0.6] });
+  const ctx = vm.createContext({ hexToRgb: () => [0.2, 0.4, 0.6] });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/car/liveries.js"), "utf8"), ctx, { filename: absSrc("js/car/liveries.js") });
   vm.runInContext(editor.slice(editor.indexOf("const LIV_DRAFT_COLORS"), editor.indexOf("const LIV_ROW_HINT")) +
     editor.slice(editor.indexOf("function livDraftTo("), editor.indexOf("function csTabId(")), ctx, { filename: absSrc("js/garage/setup-sheet.js") });

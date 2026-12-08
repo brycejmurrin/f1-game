@@ -114,7 +114,7 @@ const RaceEntryProfile = (() => {
   }
 
   function softwareRaster() {
-    try { return typeof PerfGov !== "undefined" && PerfGov.isSoftware(); }
+    try { return typeof PerfGov !== "undefined" && PerfGov.softwareRaster(); }
     catch (_) { return false; }
   }
 
@@ -485,7 +485,7 @@ const RaceEntryProfile = (() => {
     begin, beginUi, continueWindow, afterPaint, end, lap, mark, notePresent, tickFrame,
     requestWarm, noteWarm, raiseHandoff, span, spanAsync, afterPresent, runSession, clearMenuEntrySession,
     snapshot, stageTable, diffStages, stagesFromSnapshot, compileVerdict, noteFallback,
-    introBudgetLeft, setProgressSink, softwareRaster, stallHandoffCover, readbackCover, bindGame,
+    introBudgetLeft, setProgressSink, stallHandoffCover, readbackCover, bindGame,
     legs: () => legs.slice(),
     warmHistory: () => warmHistory.slice(),
     menuEntrySession: () => menuEntrySession,

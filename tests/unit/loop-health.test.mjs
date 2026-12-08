@@ -164,7 +164,7 @@ function loadStall(opts = {}) {
     performance: { now: () => clock.t }, Date: { now: () => clock.t }, Math, console,
     navigator: { webdriver, userAgent: ua }, document: doc, location: { search, reload: () => { calls.reload++; } },
     localStorage: store(ls), sessionStorage: store(ss),
-    PerfGov: { forceLow: () => calls.tier.push(4), softwareRaster: () => softwareGL, isSoftware: () => softwareGL },
+    PerfGov: { forceLow: () => calls.tier.push(4), softwareRaster: () => softwareGL },
     PostCommon: { softwareRaceShed: (gl, nav, knob) => gl && !(knob === "0") && (knob === "1" || (nav && !nav.webdriver && !/apex-game-vm/.test(nav.userAgent || ""))) },
     G: { state: "menu" },
     RaceEntryProfile: {

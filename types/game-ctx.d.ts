@@ -629,8 +629,6 @@ interface GameCtx {
   teamIdx: number;
 
   // ── Livery/parts persistence helpers (js/garage/setup-sheet.js) ────────────────
-  readonly arrToHex: (a: Vec3) => string;
-  readonly hexToArr: (h: string) => Vec3;
   /** Arm-then-confirm for destructive buttons (the career DELETE? idiom, shared): first call arms in place and returns false, second runs `action`; disarm = the caller rebuilding the node. */
   readonly armConfirm: (btn: HTMLElement, armedText: string, action: () => void) => boolean;
   readonly getTeamParts: (teamId: string) => PartsSetup;
@@ -687,9 +685,8 @@ interface GameCtx {
   readonly satAdjust: (rgb: Vec3, amt: number) => Vec3;
   /** Falling rain at the followed car, independent of road wetness (0..1.5). */
   readonly viewRainfall: () => number;
-  readonly isWetRoad: () => boolean;
-  readonly isWetAt: (c?: { s: number; x: number } | null) => boolean;
-  readonly initRainDrops: () => void;
+  /** The live WeatherArc instance (js/race/weather-arc.js): its road wet gates and the drizzle reseed (#9198 row 5). */
+  readonly wxArc: { isWetRoad(): boolean; isWetAt(c?: { s: number; x: number } | null): boolean; seedDrizzle(): void };
   readonly isFloodActiveSession: () => boolean;
   readonly _nightAmbientBand: () => number;
   readonly applyLightTune: (fromApplyRace?: boolean, opts?: { holdRebuild?: boolean }) => void;

@@ -18,7 +18,7 @@ const CustomTeam = (function () {
 
   function create(hooks) {
     const {
-      $, store, Teams, DEFAULT_CUSTOM, hexToRgb, rgbToHex, hexToArr, clamp,
+      $, store, Teams, DEFAULT_CUSTOM, hexToRgb, rgbToHex, clamp,
       invalidateDecalTextures, invalidateCustomMeshCaches, spMeshBust,
       getLivDraftOverride, setLivDraftOverride, getSoundOn, GameAudio,
       getEls, getTeamIdx, setTeamIdx, getDriverIdx, setDriverIdx, buildSelect, buildSetup,
@@ -246,7 +246,7 @@ const CustomTeam = (function () {
     function czPreview3d() {
       czPreviewTimer = null;
       const liv = Object.assign(
-        { id: "default", c1: hexToArr($("cz-color").value), c2: hexToArr($("cz-color2").value) },
+        { id: "default", c1: hexToRgb($("cz-color").value), c2: hexToRgb($("cz-color2").value) },
         czLivFromDialog());
       setLivDraftOverride({ teamId: "custom", liv });
       // The decal atlas (LOGO TINT / MONOGRAM / OUTLINE rows) is cached per

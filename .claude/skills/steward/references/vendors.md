@@ -8,6 +8,7 @@
 - Grok launcher (DAD)
 - Every non-Claude host
 - `LAND_TOKEN` and the ruleset
+- Floor waits and ship-pr off Claude
 
 ## Claude cloud session (`lane:claude`, the default)
 
@@ -135,3 +136,18 @@ branch protection is deleted) requires ONE check, `gate` (source: GitHub Actions
 check: `merge-gate.mjs`'s ci row enforces it, reading the newest check named exactly `CI`. The ruleset allows merge
 commits only, forbids direct pushes and binds administrators; `pages.yml`'s workflow-level concurrency group (one
 running train, one pending, the newest pending replaces the older) is the pacing rule.
+
+## Floor waits and ship-pr off Claude
+
+- **Cursor / Codex (no task-end wake):** block on the floor log in ONE foreground call, never `sleep N && tail`. A
+  Cursor worker never uses `--background` (the shell guard denies it; `waiterCommand` prints the foreground form when
+  `CURSOR_AGENT` is set): `node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9`
+  (exit 0 = verdict printed, 124 = still running; run it once more, then report). Then `node tools/ci/tooling-fast.mjs --last`.
+- That `--log-matches` regex is only for the floor log, whose verdict lines read `= tooling-fast passed` or `= bg …`.
+  `node tools/ci/verify-change.mjs --fast --json` prints a JSON object keyed `"verdict":`, which matches neither: use
+  `--log-matches <log> '"verdict"'`, or drop `--json` and wait for `^verdict:`. A verdict already in the log you read
+  needs no 9-minute wait.
+- A Cursor worker does not wait on a live CI run before its next push: `subscribe_github_ci` and end the turn.
+- **ship-pr:** run `node tools/ci/ship-pr.mjs --pr <n>` WITHOUT `--apply`. Exit 0 = the gate passed; it prints the
+  two calls. `--apply` always refuses off Claude ("not a cloud session (CLAUDE_CODE_REMOTE_SESSION_ID unset)"): do
+  not retry it, make the two calls yourself (steward §Land 3), then unsubscribe the PR watches as above.

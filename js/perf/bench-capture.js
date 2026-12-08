@@ -242,7 +242,7 @@ const BenchCapture = (function () {
   function crumb(L) {
     const c = { v: VERSION, label: L.label, at: new Date().toISOString(), t: r2((now() - L.t0) / 1000), last: L.timeline.slice(-6),
       logs: L.logs.slice(-12), errors: L.errors.slice(-6), events: L.events.slice(-8) };
-    safe(() => { const s = typeof GameStore !== "undefined" && GameStore.store; const txt = JSON.stringify(c); if (s) s.rawSet(CRUMB, txt); else localStorage.setItem(CRUMB, txt); }, null);
+    safe(() => PerfSpans.rawStore(CRUMB).set(JSON.stringify(c)), null);
   }
   function pullLogs(L) {
     if (typeof Log === "undefined" || !Log.records) return;
@@ -341,12 +341,12 @@ const BenchCapture = (function () {
   }
   // The breadcrumb a leg left when the page died under it (bench-run marks that leg "reloaded").
   function recover() {
-    const txt = safe(() => { const s = typeof GameStore !== "undefined" && GameStore.store; return s ? s.raw(CRUMB) : localStorage.getItem(CRUMB); }, null);
+    const txt = PerfSpans.rawStore(CRUMB).get();
     clearCrumb();
     const c = safe(() => (txt ? JSON.parse(txt) : null), null);
     return c && c.v === VERSION ? c : null;
   }
-  function clearCrumb() { safe(() => { const s = typeof GameStore !== "undefined" && GameStore.store; if (s) s.rawDel(CRUMB); else localStorage.removeItem(CRUMB); }, null); }
+  function clearCrumb() { PerfSpans.rawStore(CRUMB).del(); }
 
   // GAPS / clean stay module-local (gapStats + log/error paths use them; no external callers).
   return { VERSION, CRUMB, CAP, sampleLogs, gapStats, passTimes, compileStats, budget,

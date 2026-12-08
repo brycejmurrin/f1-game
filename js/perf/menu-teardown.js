@@ -15,7 +15,7 @@ const MenuTeardown = (function () {
   const syncLog = [];
 
   function software() {
-    try { return typeof PerfGov !== "undefined" && PerfGov.isSoftware(); }
+    try { return typeof PerfGov !== "undefined" && PerfGov.softwareRaster(); }
     catch (_) { return false; }
   }
   function now() {

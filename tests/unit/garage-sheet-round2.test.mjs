@@ -48,7 +48,8 @@ function harness({ menus = { teamSwatch: () => makeDom().document.createElement(
   if (era) sb.Parts.setLegality(sb.Regulations.legalityFor(era), era);
   const tuneStore = new Map();
   sb.GameStore = { store: { get: (key, fallback) => tuneStore.has(key) ? tuneStore.get(key) : fallback,
-    set: (key, value) => value === undefined ? tuneStore.delete(key) : tuneStore.set(key, value) } };
+    set: (key, value) => value === undefined ? tuneStore.delete(key) : tuneStore.set(key, value) },
+    hexToRgb: () => [0.1, 0.2, 0.3], rgbToHex: () => "#112233" };   // a paint disk loads the real store.js pair
   run("js/garage/setup-tune.js");
   run("js/garage/setup-experiments.js");
   sb.LiveryTex = { NUM_FONT_IDS: ["default"], SPONSOR_PACK_IDS: ["default"] };
@@ -66,7 +67,6 @@ function harness({ menus = { teamSwatch: () => makeDom().document.createElement(
   const G = {
     $: (id) => dom.byId(id), els: { select: dom.byId("select"), overlay: dom.byId("overlay") }, cssCol: () => "#fff",
     store: { get: (k, d) => (k === "garageTab" ? tab : d), set() {} },
-    arrToHex: () => "#112233", hexToArr: () => [0.1, 0.2, 0.3],
     getTeamParts: () => parts,
     saveTeamParts: (id, p) => { saved.push(JSON.stringify(p)); if (p !== parts) { for (const k of Object.keys(parts)) delete parts[k]; Object.assign(parts, p); } },
     getLiveryId: () => fittedLivery, saveLiveryId: (_team, id) => { fittedLivery = id; }, getCustomLiveries: () => [], setCustomLiveries() {}, getLiveries: () => liveries,
@@ -87,8 +87,7 @@ function harness({ menus = { teamSwatch: () => makeDom().document.createElement(
     run("js/car/custom-liveries.js");
     customLiv = sb.CustomLiveries.create({ store: sb.GameStore.store });
     Object.assign(G, { getLiveryId: customLiv.getLiveryId, saveLiveryId: customLiv.saveLiveryId,
-      getCustomLiveries: customLiv.getCustomLiveries, getLiveries: customLiv.getLiveries,
-      arrToHex: sb.GameStore.rgbToHex, hexToArr: sb.GameStore.hexToRgb });
+      getCustomLiveries: customLiv.getCustomLiveries, getLiveries: customLiv.getLiveries });
   }
   vm.runInContext(src("js/garage/setup-sheet.js"), sb, { filename: absSrc("js/garage/setup-sheet.js") });
   const ui = sb.SetupUI.create(G, customLiv || G, menus);   // without a paint disk the stub G carries the livery hooks

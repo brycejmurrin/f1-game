@@ -50,8 +50,8 @@ function boot(trackId = "t", { particles = false, saved = {} } = {}) {
   const G = {
     clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     store: { get: (k, d) => (k in saved ? saved[k] : d), set: (k, v) => { saved[k] = JSON.parse(JSON.stringify(v)); } },
-    satAdjust: (c) => c, isRaining: () => G.raceWeather === "rain", isWetRoad: () => G.raceWeather === "rain" || G.raceWeather === "wet",
-    isFloodActiveSession: () => false, _nightAmbientBand: () => 0, initRainDrops: () => { if (rain) rain.rainSeed(G.raceWeather === "wet"); },
+    satAdjust: (c) => c, isRaining: () => G.raceWeather === "rain", wxArc: { isWetRoad: () => G.raceWeather === "rain" || G.raceWeather === "wet", isWetAt: () => false, seedDrizzle: () => { if (rain) rain.rainSeed(G.raceWeather === "wet"); } },
+    isFloodActiveSession: () => false, _nightAmbientBand: () => 0,
     applyLightTune: (f, o) => ltStore.apply(f, o), applyRaceSettings: (b) => atmo.applyRaceSettings(b),
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },
     frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },

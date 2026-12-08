@@ -509,7 +509,7 @@ test("observer callbacks are conservatively scoped to the owning generation", as
 
 test("stageTable and diffStages summarise span legs for probes", () => {
   let t = 0;
-  const P = load({ performance: { now: () => t }, PerfGov: { softwareRaster: () => true, isSoftware: () => true } });
+  const P = load({ performance: { now: () => t }, PerfGov: { softwareRaster: () => true } });
   P.begin("race");
   t = 50;
   P.mark("awaitIntroWarm:start");
@@ -551,7 +551,7 @@ test("nested spans report selfMs: gridCountdown minus the car warm it encloses (
 test("software GL reports span starts to the progress sink", () => {
   let t = 0;
   const labels = [];
-  const P = load({ performance: { now: () => t }, PerfGov: { softwareRaster: () => true, isSoftware: () => true } });
+  const P = load({ performance: { now: () => t }, PerfGov: { softwareRaster: () => true } });
   P.beginUi("race");
   P.setProgressSink((label) => labels.push(label));
   P.mark("introPrepare:start");
@@ -561,7 +561,7 @@ test("software GL reports span starts to the progress sink", () => {
 
 test("introBudgetLeft reaches 0 after the soft budget elapses", () => {
   let t = 1;   // snapshot.budgetLeftMs is null when introBudgetT0 is 0 (falsy stamp)
-  const P = load({ performance: { now: () => t }, PerfGov: { softwareRaster: () => true, isSoftware: () => true } });
+  const P = load({ performance: { now: () => t }, PerfGov: { softwareRaster: () => true } });
   P.begin("race");
   assert.equal(P.introBudgetLeft(), 45000);
   assert.equal(P.snapshot().budgetLeftMs, 45000);
@@ -652,7 +652,7 @@ test("ended duration stays fixed and a new window resets its terminal clock", ()
 // browser while a VM that injected a global G passed. This sandbox injects NO G or loadingScreen.
 test("stallHandoffCover reads game state and loading phase through bindGame, never a bare global", () => {
   let state = "menu", phase = "", soft = false;
-  const P = load({ PerfGov: { softwareRaster: () => soft, isSoftware: () => soft } });
+  const P = load({ PerfGov: { softwareRaster: () => soft } });
   assert.equal(P.stallHandoffCover(), false, "nothing bound, nothing armed: no cover");
   P.bindGame({ state: () => state, loadPhase: () => phase });
   state = "count";
