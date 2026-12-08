@@ -1658,17 +1658,18 @@ Profile persistence and the (track, time-of-day, weather) resolution live in
 ## js/car/cockpit-rig.js — `CockpitRig`
 
 Steering wheel, dash, cabin, glass and shift-light builders, moved out of
-`car-mesh.js` with the same memo caches. `CarMesh.init` forwards the renderer
+`car-mesh.js` with the same memo caches, and the wheel telemetry (#9284 m2): the
+7-seg gear/speed digits, ERS and aero bars, OT lamp, pedal/unit status plate
+(`drawWheelExtras`) and the 2000s wheel (`drawRetroTelemetry`). `CarMesh.init` forwards the renderer
 handle. Callers stay on `CarMesh.*`: the `CarMesh` return reads these keys at
 eval (`HARD_EDGES`).
 
 ## js/car/car-mesh.js — `CarMesh`
 
 Car decal-quad geometry (`carDecalData` + the shared decal meshes), the effect
-quads (brake-glow ring, rain light, exhaust/boost flames, ERS strip) and the
-gear/speed digits, ERS and pedal bars, and OT lamp, with their memo caches.
-The wheel, dash, cabin, glass and shift lights are `CockpitRig`, re-exported
-here. Only dependency is the renderer handle, injected once at boot:
+quads (brake-glow ring, rain light, exhaust/boost flames, ERS strip), with
+their memo caches. The wheel, dash, cabin, glass, shift lights and wheel
+telemetry are `CockpitRig`, re-exported here. Only dependency is the renderer handle, injected once at boot:
 `CarMesh.init(gfx)`. State-coupled car drawing (teamMesh, playerBodyMesh,
 cockpitBodyMesh, drawCockpitRig, decal textures) lives in `CarDraw` (`js/car/car-draw.js`).
 
