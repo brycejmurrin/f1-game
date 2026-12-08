@@ -44,7 +44,7 @@ function harness(over = {}) {
     addPrism: TG.addPrism, addPyramid: TG.addPyramid, RAW: TG,
     post() {}, recordBarrier() {}, indexBarrier() {},
     groundYAt: () => 0, terrainYAt: () => 0, onTrack: () => false, overheadSpan: () => true, rejBox: () => false,
-    massBlocked: () => false, treeInFootprint: () => false,
+    massBlocked: () => false, treeInFootprint: () => false, reserveEmittedSolid() {},
     hash: () => 0.5, cross: TG.cross, norm: TG.norm, vadd: TG.vadd,
     anchor: (k, side, gap) => ({ c: [side * (6 + gap), 0, k * 4], r: [1, 0, 0], u: [0, 1, 0], t: [0, 0, 1] }),
     kitOf: (_key, def) => def, noteSuppressed() {}, noteSpan() {},
@@ -129,6 +129,17 @@ test("3c: a refused first section still blocks and claims the plinth that ships"
   whole.C.building(10, 1, 20, 12, 24, 10, { arch: "flat" });
   assert.equal(whole.blocks.length, 1, "a standing building blocks once");
   assert.equal(whole.masses.length, 1);
+});
+
+test("#9486 m1: a motorhome whose first box is refused un-notes its record", () => {
+  const refused = city({ addBox: () => false });
+  refused.C.motorhome(10, 1, 4, 6, 4, 14, { wall: [0.8, 0.8, 0.8] });
+  assert.equal(refused.notes.length, 1, "noted before the first box");
+  assert.deepEqual(refused.unnoted, refused.notes, "nothing stands: the record goes back");
+
+  const landed = city();
+  landed.C.motorhome(10, 1, 4, 6, 4, 14, { wall: [0.8, 0.8, 0.8] });
+  assert.equal(landed.unnoted.length, 0, "a standing motorhome keeps its record");
 });
 
 test("3d: two wall() runs that differ only in alt both emit", () => {

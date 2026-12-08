@@ -770,7 +770,7 @@ const SceneryCity = (function () {
         ctx.noteSuppressed("motorhome", `motorhome SUPPRESSED at k=${k} side=${side}: gap=${gap} w=${w}`);
         return;
       }
-      ctx.note("motorhome", [p.c[0], p.c[1] + h / 2, p.c[2]], [w, h, d], { k, side });
+      const mhRec = ctx.note("motorhome", [p.c[0], p.c[1] + h / 2, p.c[2]], [w, h, d], { k, side });
       const hh = hash(k * 7.3 + side * 4.1 + gap);
       const body = opts.wall || MOTORHOME_BODY[Math.floor(hh * MOTORHOME_BODY.length) % MOTORHOME_BODY.length];
       const accent = opts.accent || [0.75, 0.10, 0.10];
@@ -778,7 +778,10 @@ const SceneryCity = (function () {
       const winCol = opts.window || (nightLit ? [1.5, 1.3, 0.85] : [0.30, 0.36, 0.42]);
       const loH = h * 0.56;
       const start = out.pos.length;
-      if (addBox(out, vadd(p.c, p.u, loH / 2), [w, loH, d], body, b) === false) return;
+      if (addBox(out, vadd(p.c, p.u, loH / 2), [w, loH, d], body, b) === false) {
+        if (ctx.unnote) ctx.unnote(mhRec);   // first box refused: nothing stands (#9486)
+        return;
+      }
       addBox(out, vadd(p.c, p.u, loH + (h - loH) / 2), [w * 0.86, h - loH, d * 0.90], body, b);
       // Window ribbon along the lower deck's road-facing wall.
       const faceOff = -side * (w / 2 + 0.02);
