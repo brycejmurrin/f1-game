@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { decideSync, needsSync, exitCode, verdictLine, VERDICTS, gateRetestRefusal, gateMergeRefusal, unionTextConflicts, mergeCrossing, SYNC_VERDICTS, mergeBases, githubMergeability, needsSyncSweep, sweepLine, sweepExitCode, parseArgs, createMergeCache, missingRemoteRef, screenDefersAlone } from "../../tools/ci/needs-sync.mjs";
+import { decideSync, needsSync, exitCode, verdictLine, VERDICTS, gateRetestRefusal, gateMergeRefusal, unionTextConflicts, mergeCrossing, SYNC_VERDICTS, mergeBases, githubMergeability, needsSyncSweep, sweepLine, sweepExitCode, parseArgs, createMergeCache, missingRemoteRef, screenDefersAlone, cliOptions, cliLines } from "../../tools/ci/needs-sync.mjs";
 import { syncRefusal, forceCleanBehindWarning } from "../../tools/ci/sync-pr.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
@@ -36,14 +36,14 @@ test("decideSync: a stray `distance` fact changes nothing (the verdict went with
 });
 test("exit codes and verdict line", () => {
   assert.deepEqual(VERDICTS, ["conflict", "union-conflict", "github-dirty", "stale-red", "retest-refused", "gate-refused", "tip-crossed", "tip-red", "no"]);
-  assert.equal(exitCode({ ok: true, verdict: "tip-crossed" }), 0, "tip-crossed is a sync");
-  assert.equal(exitCode({ ok: true, verdict: "gate-refused" }), 0, "gate-refused is a sync");
-  assert.equal(exitCode({ ok: true, verdict: "union-conflict" }), 0, "union-conflict is a sync");
-  assert.equal(exitCode({ ok: true, verdict: "retest-refused" }), 0, "retest-refused is a sync");
-  assert.equal(exitCode({ ok: true, verdict: "tip-red" }), 1, "tip-red is not a sync");
-  assert.equal(exitCode({ ok: true, verdict: "conflict" }), 0);
-  assert.equal(exitCode({ ok: true, verdict: "stale-red" }), 0);
-  assert.equal(exitCode({ ok: true, verdict: "no" }), 1);
+  assert.equal(exitCode({ ok: true, verdict: "tip-crossed" }), 1, "tip-crossed is a sync");
+  assert.equal(exitCode({ ok: true, verdict: "gate-refused" }), 1, "gate-refused is a sync");
+  assert.equal(exitCode({ ok: true, verdict: "union-conflict" }), 1, "union-conflict is a sync");
+  assert.equal(exitCode({ ok: true, verdict: "retest-refused" }), 1, "retest-refused is a sync");
+  assert.equal(exitCode({ ok: true, verdict: "tip-red" }), 0, "tip-red is not a sync");
+  assert.equal(exitCode({ ok: true, verdict: "conflict" }), 1);
+  assert.equal(exitCode({ ok: true, verdict: "stale-red" }), 1);
+  assert.equal(exitCode({ ok: true, verdict: "no" }), 0);
   assert.equal(exitCode({ ok: false }), 3);
   assert.equal(verdictLine({ verdict: "stale-red" }), "= sync needed: stale-red");
 });
@@ -109,7 +109,7 @@ test("needsSync: the deploy tip red in a spec leg = tip-red; a publish-only (pla
   const spec = needsSync("pr", { fetch: false, readGit: rg(), request: tipApi(pagesRun(9, "failure"), [{ name: "ci / Selected specs (change-aware gate) (selected-1)", conclusion: "failure" }, { name: "deploy", conclusion: "skipped" }]) });
   assert.equal(spec.verdict, "tip-red");
   assert.equal(spec.why, "pages.yml run 9 on 1421575a concluded failure on code: failed job(s) `ci / Selected specs (change-aware gate) (selected-1)`: do not sync onto a red tip; wait for the fix to land");
-  assert.equal(exitCode(spec), 1);
+  assert.equal(exitCode(spec), 0);
   const platform = needsSync("pr", { fetch: false, readGit: rg(), request: tipApi(pagesRun(42880431465, "failure"), [{ name: "ci / CI", conclusion: "success" },
     { name: "deploy", conclusion: "failure", steps: [{ name: "Publish to Pages (retry)", conclusion: "failure" }, { name: "Pages publish failed (platform)", conclusion: "failure" }, { name: "Deploy verdict", conclusion: "failure" }] }]) });
   assert.equal(platform.verdict, "no", "run 42880431465 failed only in publish");
@@ -247,13 +247,13 @@ const greenApi = (createdAt, statusesOf, calls = []) => (p) => {
   if (m) return { json: statusesOf(m[1]) };
   return { json: { workflow_runs: [], jobs: [] } };
 };
-test("needsSync (a): retest FAIL on the current head, the tip merged after its CI run = retest-refused, exit 0", () => {
+test("needsSync (a): retest FAIL on the current head, the tip merged after its CI run = retest-refused, exit 1", () => {
   const calls = [];
   const v = needsSync("pr", { fetch: false, readGit: alias(repo(["a.txt", "a\n"], ["b.txt", "b\n"])), request: greenApi("2000-01-01T00:00:00Z", () => [gate(REFUSED)], calls) });
   assert.equal(v.verdict, "retest-refused");
   assert.equal(v.why, `the gate's retest row refused this head and 1 tip merge(s) since its CI run remain (${v.tip.slice(0, 8)}): sync and push, so a fresh CI run tests this combination`);
   assert.deepEqual(v.retest, { refused: true, evidence: REFUSED, tipMerges: 1, commits: [v.tip] });
-  assert.equal(exitCode(v), 0);
+  assert.equal(exitCode(v), 1);
   assert.equal(verdictLine(v), "= sync needed: retest-refused");
   assert.equal(calls.filter((p) => p === `commits/${v.head}/statuses?per_page=100`).length, 1, "the status read is on the current head");
 });
@@ -270,7 +270,7 @@ test("needsSync (c): retest FAIL, the window counts no tip merge, but the head i
   assert.equal(v.verdict, "retest-refused");
   assert.equal(v.why, "the gate's retest row refused this head and the head is still behind the tip it was re-tested on: sync and push, so a fresh CI run tests this combination");
   assert.deepEqual(v.retest, { refused: true, evidence: REFUSED, tipMerges: 0, commits: [] });
-  assert.equal(exitCode(v), 0);
+  assert.equal(exitCode(v), 1);
 });
 test("needsSync (d, #7837 F4): retest FAIL on a train car (ready, land, no hold, unarmed) = no; held or draft keeps retest-refused", () => {
   const withPr = (pr) => { const api = greenApi("2000-01-01T00:00:00Z", () => [gate(REFUSED)]); return (p) => (p.startsWith("pulls?head=") ? { json: pr ? [pr] : [] } : api(p)); };
@@ -279,7 +279,7 @@ test("needsSync (d, #7837 F4): retest FAIL on a train car (ready, land, no hold,
   const v = run(car);
   assert.equal(v.verdict, "no");
   assert.equal(v.why, "the gate's retest row refused this head, but it is a train car (ready, land, no hold, unarmed): the next train re-tests it on the fold; sync only for a conflict, a stale red or a real red");
-  assert.equal(exitCode(v), 1);
+  assert.equal(exitCode(v), 0);
   assert.equal(run({ ...car, labels: [{ name: "land" }, { name: "hold" }] }).verdict, "retest-refused");
   assert.equal(run({ ...car, draft: true }).verdict, "retest-refused");
   assert.equal(run(null).verdict, "retest-refused", "no open PR: the old cure");
@@ -321,7 +321,7 @@ test("needsSync: red head whose recorded base is behind the tip = stale-red, exi
   assert.equal(v.ciBase, oldBase);
   assert.equal(v.baseMoved, true);
   assert.equal(v.why, `ci.yml is red on the head and the run merged onto ${oldBase.slice(0, 8)}, not the current tip (1 tip commit(s) past that base)`);
-  assert.equal(exitCode(v), 0);
+  assert.equal(exitCode(v), 1);
   const same = needsSync("pr", { fetch: false, readGit: rg, request: redApi(tipSha) });
   assert.equal(same.verdict, "no", "the run already tested the current tip: the red is the branch's own");
   assert.equal(same.baseMoved, false);
@@ -359,7 +359,7 @@ test("needsSync: a green head the gate refused on gen / ratchets = gate-refused,
     const v = needsSync("pr", { fetch: false, readGit: alias(repo(["a.txt", "a\n"], ["b.txt", "b\n"])), request: greenApi("2100-01-01T00:00:00Z", () => [gate(d)]) });
     assert.equal(v.verdict, "gate-refused", d);
     assert.deepEqual(v.gate.rows, rows);
-    assert.equal(exitCode(v), 0);
+    assert.equal(exitCode(v), 1);
     assert.equal(verdictLine(v), "= sync needed: gate-refused");
   }
 });
@@ -396,7 +396,7 @@ test("needsSync: both sides append to a union file = union-conflict, exit 0 (mer
   assert.equal(v.conflict, false, "the union driver merges it");
   assert.deepEqual(v.unionConflicts, ["LOG.md"]);
   assert.equal(v.verdict, "union-conflict");
-  assert.equal(exitCode(v), 0);
+  assert.equal(exitCode(v), 1);
 });
 
 test("needsSync: a union file changed on one side only, or edits that merge as text, stay no", () => {
@@ -454,7 +454,7 @@ test("needsSync: a green draft whose local merge crosses a ratchet = tip-crossed
     mergeCheck: (a) => { calls.push(a); return crossedMerge; } });
   assert.equal(v.verdict, "tip-crossed");
   assert.deepEqual(v.merge, { rows: ["ratchets"], evidence: RAT_OVER });
-  assert.equal(exitCode(v), 0);
+  assert.equal(exitCode(v), 1);
   assert.equal(verdictLine(v), "= sync needed: tip-crossed");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].head, v.head); assert.equal(calls[0].headRef, "pr"); assert.equal(calls[0].ciAt, null, "no retest row");
@@ -462,13 +462,13 @@ test("needsSync: a green draft whose local merge crosses a ratchet = tip-crossed
 test("needsSync: a clean local merge stays no (clean-behind is not a reason)", () => {
   const v = needsSync("pr", { fetch: false, readGit: alias(repo(["a.txt", "a\n"], ["b.txt", "b\n"])), request: greenApi("2100-01-01T00:00:00Z", () => []), mergeCheck: () => cleanMerge });
   assert.equal(v.verdict, "no");
-  assert.equal(exitCode(v), 1);
+  assert.equal(exitCode(v), 0);
 });
 test("needsSync: an unreadable local merge is no sync verdict (fail safe) and names why", () => {
   const v = needsSync("pr", { fetch: false, readGit: alias(repo(["a.txt", "a\n"], ["b.txt", "b\n"])), request: greenApi("2100-01-01T00:00:00Z", () => []),
     mergeCheck: () => ({ ok: false, evidence: "worktree add failed: boom", tip: "1a2b3c4d", error: true }) });
   assert.equal(v.verdict, "no");
-  assert.equal(exitCode(v), 1);
+  assert.equal(exitCode(v), 0);
   assert.equal(v.merge, null);
   assert.equal(v.note, "the local merge onto the tip is unreadable (worktree add failed: boom): tip-crossed cannot be detected");
 });
@@ -518,7 +518,7 @@ const api = (pr, calls = []) => (p) => {
 
 test("VERDICTS: github-dirty is a sync verdict (exit 0)", () => {
   assert.deepEqual([VERDICTS, SYNC_VERDICTS].map((l) => l.filter((v) => v === "github-dirty").length), [1, 1]);
-  assert.equal(exitCode({ ok: true, verdict: "github-dirty" }), 0);
+  assert.equal(exitCode({ ok: true, verdict: "github-dirty" }), 1);
 });
 
 test("decideSync: GitHub dirty with several bases = github-dirty; one base, or behind a conflict / red tip, does not", () => {
@@ -552,7 +552,7 @@ test("needsSync: criss-cross + GitHub dirty = github-dirty (local merge clean), 
   assert.equal(v.ok, true); assert.equal(v.behind, true); assert.equal(v.conflict, false);
   assert.equal(v.verdict, "github-dirty", v.why);
   assert.equal(v.mergeBases.length, 2);
-  assert.equal(exitCode(v), 0);
+  assert.equal(exitCode(v), 1);
   assert.equal(syncRefusal(v), null, "no force flag needed");
   assert.equal(forceCleanBehindWarning(v), null, "no override warning");
 });
@@ -612,7 +612,7 @@ test("needsSyncSweep: three PRs = ONE fetch with explicit pull refspecs, ONE dep
   assert.deepEqual(s.results.map((v) => v.head), [101, 102, 103].map(r.sha));
   assert.equal(s.tip, r.tip);
   assert.deepEqual(s.counts, { no: 2, conflict: 1 });
-  assert.equal(sweepExitCode(s), 0, "one PR needs a sync");
+  assert.equal(sweepExitCode(s), 1, "one PR needs a sync");
   assert.equal(sweepLine(s.results[1]), "= sync needed: conflict (merging the deploy tip conflicts) pr=#102 branch=b102");
   assert.equal(sweepLine(s.results[0]), "= sync needed: no (behind with no conflict (ci success): clean-behind is not a reason) pr=#101 branch=b101");
 });
@@ -717,7 +717,7 @@ test("needsSyncSweep: --all-land sweeps every open PR that carries land; offline
   const pulls = [pullOf(101, { labels: [{ name: "land" }] }), pullOf(102), pullOf(103, { labels: ["land"] })];
   const s = needsSyncSweep([], { readGit: r.readGit(), request: sweepApi(pulls), allLand: true });
   assert.deepEqual(s.results.map((v) => v.pr), [101, 103]);
-  assert.equal(sweepExitCode(s), 1, "nothing to sync");
+  assert.equal(sweepExitCode(s), 0, "nothing to sync");
   assert.deepEqual(needsSyncSweep([], { readGit: r.readGit(), request: () => ({ error: "HTTP 502" }), allLand: true }), { ok: false, error: "open PRs unreadable: HTTP 502" });
   const before = r.fetches.length;
   const off = needsSyncSweep([{ pr: 102 }, { branch: "b101" }], { offline: true, readGit: r.readGit(), request: () => assert.fail("offline reads no API") });
@@ -766,4 +766,35 @@ test("screenDefersAlone (#8583 A2): the screen's own alone test on the car's mer
   assert.equal(screenDefersAlone({ tip: T, head: H, readGit, bound: () => ({ error: "no timings" }), limitMs: 1 }), null);
   assert.equal(screenDefersAlone({ tip: T, head: H, readGit, bound: () => { throw new Error("x"); }, limitMs: 1 }), null);
   assert.equal(screenDefersAlone({ tip: T, head: H, readGit: (a) => (a[0] === "merge-tree" ? { code: 1, out: "" } : readGit(a)), bound, limitMs: 1 }), null, "a conflict is its own verdict");
+});
+
+// #8584 row 5: the single-branch CLI reads cached refs unless --fetch, prints the verdict line first, exits 0 on `no`.
+test("CLI: cached refs by default, --fetch fetches, --offline never fetches", () => {
+  const opts = (argv) => cliOptions(parseArgs(argv).flags);
+  assert.deepEqual(opts(["b101"]), { fetch: false, offline: false }, "default: cached refs");
+  assert.deepEqual(opts(["b101", "--fetch"]), { fetch: true, offline: false });
+  assert.deepEqual(opts(["b101", "--fetch", "--offline"]), { fetch: false, offline: true }, "--offline wins");
+  assert.equal(parseArgs(["b101", "--fetch"]).bad, "");
+  const r = sweepRepo();
+  const cached = needsSync("b101", { ...opts(["b101"]), readGit: r.readGit(), request: sweepApi([]) });
+  assert.deepEqual(r.fetches, [], "the cached read runs no git fetch");
+  assert.equal(cached.verdict, "no");
+  const fetched = needsSync("b101", { ...opts(["b101", "--fetch"]), readGit: r.readGit(), request: sweepApi([]) });
+  assert.deepEqual(r.fetches, [["fetch", "--no-tags", "origin", "b101", "claude/f1-game-project-26h3ng"]]);
+  assert.equal(fetched.verdict, cached.verdict);
+});
+test("CLI: verdict line first, then notes; a missing cached ref names --fetch; exit 0 no / 1 sync / 3 undecided", () => {
+  const v = { ok: true, verdict: "no", why: "up to date", note: "a note", head: "a".repeat(40), tip: "b".repeat(40) };
+  const lines = cliLines(v);
+  assert.deepEqual(lines[0], { stream: "out", text: "= sync needed: no (up to date)" });
+  assert.deepEqual(lines.slice(1).map((l) => l.stream), ["err", "err"]);
+  assert.match(lines[2].text, /cached refs aaaaaaaa on tip bbbbbbbb .*--fetch/);
+  assert.deepEqual(cliLines({ ...v, note: null }, { fetched: true }), [{ stream: "out", text: "= sync needed: no (up to date)" }], "fetched: no cached note");
+  assert.equal(JSON.parse(cliLines(v, { json: true })[0].text).refs, "cached");
+  assert.deepEqual(cliLines({ ok: false, error: "cannot resolve origin/x" }), [{ stream: "err", text: "needs-sync: cannot resolve origin/x (cached refs: pass --fetch)" }]);
+  assert.deepEqual(cliLines({ ok: false, error: "cannot resolve origin/x" }, { fetched: true }), [{ stream: "err", text: "needs-sync: cannot resolve origin/x" }]);
+  assert.equal(exitCode({ ok: true, verdict: "no" }), 0, "no sync needed exits 0");
+  assert.equal(exitCode({ ok: true, verdict: "tip-red" }), 0);
+  for (const s of SYNC_VERDICTS) assert.equal(exitCode({ ok: true, verdict: s }), 1, s);
+  assert.equal(exitCode({ ok: false }), 3);
 });
