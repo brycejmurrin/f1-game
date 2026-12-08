@@ -24,7 +24,7 @@ function boot() {
   const G = {
     raceWeather: "dry", soundOn: false, track: null, announce() {}, applyRaceSettings() {},
     simSeed: () => 1, raceRound: 0, lapsTarget: 3, raceLaps: 3,
-    isWetRoad: () => false, isRaining: () => false, initRainDrops() {},
+    wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, isRaining: () => false,
   };
   const wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
   const TM = ctx.TyreModel;

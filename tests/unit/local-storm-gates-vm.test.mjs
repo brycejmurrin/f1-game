@@ -28,8 +28,8 @@ function spots(G) {
   for (let i = 0; i < n; i++) {
     const s = G.track.total * i / n, c = { s, x: 0 };
     G.player.s = s;
-    if (G.viewRainfall() >= 0.72 && G.isWetAt(c)) wetS ??= s;
-    if (G.viewRainfall() < 0.05 && !G.isWetAt(c)) dryS ??= s;
+    if (G.viewRainfall() >= 0.72 && G.wxArc.isWetAt(c)) wetS ??= s;
+    if (G.viewRainfall() < 0.05 && !G.wxArc.isWetAt(c)) dryS ??= s;
   }
   return { wetS, dryS };
 }
@@ -60,8 +60,8 @@ test("the wet-car SFX follows the surface under the car, not the lap mean", asyn
   try {
     const { G } = race;
     const { wetS, dryS } = spots(G);
-    assert.equal(G.isWetAt({ s: wetS, x: 0 }), true);
-    assert.equal(G.isWetAt({ s: dryS, x: 0 }), false, "dry stretch of a wet lap mean");
+    assert.equal(G.wxArc.isWetAt({ s: wetS, x: 0 }), true);
+    assert.equal(G.wxArc.isWetAt({ s: dryS, x: 0 }), false, "dry stretch of a wet lap mean");
   } finally { race.close(); }
 });
 
@@ -70,7 +70,7 @@ test("CarSfx sends wet from the car's own surface (isWetAt), not the lap-mean is
   const sb = { GameAudio: { setCarSfx: (o) => sent.push({ ...o }), pitGun() {} }, performance: { now: () => 0 } };
   const vctx = vm.createContext(sb);
   vm.runInContext(readFileSync(absSrc("js/audio/car-sfx.js"), "utf8"), vctx, { filename: absSrc("js/audio/car-sfx.js") });
-  const G = { vTop: () => 100, raceT: 0, pits: null, isWetRoad: () => false, isWetAt: (c) => c.s > 500 };
+  const G = { vTop: () => 100, raceT: 0, pits: null, wxArc: { isWetRoad: () => false, isWetAt: (c) => c.s > 500, seedDrizzle: () => {} } };
   const S = vm.runInContext("CarSfx", vctx).create(G);
   S.update({ s: 900, x: 0, speed: 50 });
   assert.equal(sent.at(-1).wet, true, "the car is under the cell while the lap mean is dry");

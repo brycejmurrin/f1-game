@@ -49,7 +49,7 @@ function loadStore(weather, saved = null, defs = DEFS) {
     track: { def: { id: "monaco", night: false } },
     raceTimeOfDay: "dusk",
     get raceWeather() { return st.weather; },
-    state: "race", applyRaceSettings() {}, isWetRoad: () => true, initRainDrops() {},
+    state: "race", applyRaceSettings() {}, wxArc: { isWetRoad: () => true, isWetAt: () => false, seedDrizzle: () => {} },
   };
   const ctx = vm.createContext({
     window: { LightPresets: {} }, LightTune: { TUNE_DEFS: defs, LT: {} },
@@ -67,12 +67,12 @@ test("rain knobs re-seed an arriving shower on a dry road, and leave a cleared w
   const b = loadStore("dry", null, [...DEFS, { id: "rainCount", def: 360, min: 0, max: 1000, reinitRain: true }]);
   let calls = 0, rainfall = 0.2;
   b.G.viewRainfall = () => rainfall;
-  b.G.isWetRoad = () => false;
-  b.G.initRainDrops = () => { calls++; };
+  let wetRoad = false;
+  b.G.wxArc = { isWetRoad: () => wetRoad, isWetAt: () => false, seedDrizzle: () => { calls++; } };
   b.store.set("rainCount", 400);
   assert.equal(calls, 1, "rain is arriving before the road is wet");
   rainfall = 0;
-  b.G.isWetRoad = () => true;
+  wetRoad = true;
   b.store.set("rainCount", 450);
   assert.equal(calls, 1, "standing water does not re-seed falling rain");
 });
@@ -376,8 +376,8 @@ function bootArc({ headless = false } = {}) {
     raceWeather: "dry", soundOn: false, track: {}, headlessMode: headless, frame: { wetness: 0 },
     announce() {}, simSeed: () => 1, raceRound: 0, lapsTarget: 3, raceLaps: 3, netPlay: { active: () => false },
     applyRaceSettings: (b) => applied.push(b),
-    isWetRoad: () => G.raceWeather === "wet" || G.raceWeather === "rain",
-    initRainDrops() {}, trackWetness: () => 1,
+    wxArc: { isWetRoad: () => G.raceWeather === "wet" || G.raceWeather === "rain", isWetAt: () => false, seedDrizzle: () => {} },
+    trackWetness: () => 1,
   });
   const wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
   return { G, wa, rain, applied };
@@ -441,8 +441,8 @@ function bootAtmo() {
     store: { get: (k, d) => (k in saved ? saved[k] : d), set: (k, v) => { saved[k] = JSON.parse(JSON.stringify(v)); } },
     // the atmosphere module writes these real G members (js/game.js declares them)
     _cloudBase: undefined, _ltBase: undefined, _ltFlash: 0, _ltNextT: 0, _lastFloodEmit: undefined,
-    satAdjust: (c) => c, isWetRoad: () => G.raceWeather === "rain" || G.raceWeather === "wet",
-    isFloodActiveSession: () => false, _nightAmbientBand: () => 0, initRainDrops: () => {},
+    satAdjust: (c) => c, wxArc: { isWetRoad: () => G.raceWeather === "rain" || G.raceWeather === "wet", isWetAt: () => false, seedDrizzle: () => {} },
+    isFloodActiveSession: () => false, _nightAmbientBand: () => 0,
     applyLightTune: (f, o) => ltStore.apply(f, o), applyRaceSettings: (b) => atmo.applyRaceSettings(b),
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },
     frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },
