@@ -248,6 +248,31 @@ export function readOriginalMcpArtifact({ root = process.cwd(), artifact, maxByt
   } finally { fs.closeSync(fd); }
 }
 
+/** Read the saved MCP response without invoking or re-presenting the original tool. */
+export function readSavedMcpOutput(args, root) {
+  const { artifact, format, pointer, offset, limit, outputLevel, ...extra } = args;
+  if (Object.keys(extra).length || (format !== undefined && !['page', 'collection', 'original'].includes(format)) ||
+      (pointer !== undefined && (typeof pointer !== 'string' || format !== 'collection')) ||
+      typeof artifact !== 'string' || (offset !== undefined && (!Number.isInteger(offset) || offset < 0)) ||
+      (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 65536))) {
+    throw new Error('Invalid output_read arguments');
+  }
+  const level = validateOutputLevel(outputLevel);
+  if (format === 'original') {
+    if (level !== 'full' || offset !== undefined || limit !== undefined) {
+      throw new Error('format=original requires outputLevel=full and no offset/limit; use format=page for paged JSON evidence');
+    }
+    return readOriginalMcpArtifact({ root, artifact });
+  }
+  const page = format === 'collection'
+    ? readOutputCollection({ root, artifact, pointer, offset, limit })
+    : readOutputArtifact({ root, artifact, offset, limit, level });
+  // Send byte pages as text behind a one-line header, without re-escaping the bytes.
+  const { text, ...meta } = page;
+  const content = format === 'collection' || page.encoding ? JSON.stringify(page) : `${JSON.stringify(meta)}\n${text}`;
+  return { content: [{ type: 'text', text: content }], structuredContent: page };
+}
+
 function embeddedJson(text) {
   const parsed = parseEmbeddedJson(text);
   if (!parsed) throw new Error('collection pointer crosses text that is not JSON');

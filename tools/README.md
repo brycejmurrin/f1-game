@@ -622,6 +622,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/apex-sim-trace.mjs** | Record bounded Node VM simulation traces and compare SHA-256-pinned receipts offline. | agent-view |
 | **mcp/apex-tools-mcp.mjs** | Repo MCP server: wraps a pinned subset of these CLIs as `apex_*` tools; tree (no lock) vs browser (lock). | check-changes |
 | **mcp/apex-tools-mcp.sh** | Cursor / Cloud stdio entry for the `apex_*` MCP (`.mcp.json` → `serve`); `help`/`call`/`smoke` from a shell. | check-changes |
+| **mcp/apex-workflows.mjs** | Preferred Apex workflow routes backed by the existing tool handlers. | — |
 | **mcp/browser-http-up.mjs** | Keep the phone browser MCP and its public tunnel up. Reuse a live address; start one only when it is dead. | phone-browser |
 | **mcp/browser-http.mjs** | Phone-sized Chromium over streamable HTTP on 127.0.0.1. Not a .mcp.json server. | phone-browser |
 | **mcp/browserstack-mcp.sh** | Official @browserstack/mcp-server wrapper (help/status/run): `browserstack` stdio server, env credentials only. | mcp-probe |

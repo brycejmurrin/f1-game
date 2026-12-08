@@ -1099,14 +1099,16 @@ const idleApex = {ok: true, lock: {held: false}, chromeDaemon: {up: false}, debu
 test('Apex cancels a distinct durable job while browser launch is still ordered', {timeout:5000}, async () => {
   const browserStarted = Promise.withResolvers(), finishLaunch = Promise.withResolvers();
   const browserId = 'capture_set-abc-123-012345abcdef', otherId = 'frame_fleet-abc-123-123456abcdef';
-  const names = ['apex_job_start','apex_capture_set','apex_status','apex_job_status','apex_job_cancel'];
+  const names = ['apex_job_start','apex_capture','apex_status','apex_job_status','apex_job_cancel'];
   let occupied = false, cancelCalls = 0;
   const gateway = await createGateway({connect: async family => ({
     ...mockUpstream(),
     listTools: async () => ({tools:family === 'apex-tools' ? names.map(name=>({...probeTool,name})) : [probeTool]}),
     callTool: async ({name,arguments:args}) => {
       if (name === 'apex_job_start') return mcpBody({ok:true,jobId:otherId,state:'running'});
-      if (name === 'apex_capture_set') {
+      if (name === 'apex_capture') {
+        if (args.options?.dryRun === true) return mcpBody({ok:true,dryRun:true});
+        assert.deepEqual(args, {mode:'capture_set', requestId:'gateway-capture-fixture'});
         occupied = true;
         browserStarted.resolve();
         await finishLaunch.promise;
@@ -1131,8 +1133,9 @@ test('Apex cancels a distinct durable job while browser launch is still ordered'
   const status = () => call(BROWSER_STATUS,{target:'playwright'}).then(result=>result.structuredContent);
   try {
     await call('apex_tools__apex_job_start',{kind:'frame_fleet'});
-    const launching = call('apex_tools__apex_capture_set');
+    const launching = call('apex_tools__apex_capture',{mode:'capture_set', requestId:'gateway-capture-fixture'});
     await browserStarted.promise;
+    assert.equal((await call('apex_tools__apex_capture',{mode:'capture_set', options:{dryRun:true}})).structuredContent.dryRun,true);
     await assert.rejects(call('apex_tools__apex_job_cancel',{jobId:otherId},AbortSignal.abort(Error('aborted before dispatch'))), /aborted before dispatch/);
     assert.equal(cancelCalls,0);
     assert.equal((await call('apex_tools__apex_job_cancel',{jobId:otherId})).structuredContent.state,'cancelled');

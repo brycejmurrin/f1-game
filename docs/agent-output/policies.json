@@ -2121,6 +2121,11 @@
       "presentation": "native",
       "preserve": "@c10"
     },
+    "tools/mcp/apex-workflows.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Preferred Apex routes, mode and provider schemas, and the original tool dispatch contract."
+    },
     "tools/mcp/browser-http-up.mjs": {
       "action": "keep-native",
       "presentation": "native",

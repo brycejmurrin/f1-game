@@ -339,6 +339,28 @@ test('original retrieval restores saved image blocks without executing the actio
   assert.equal(large.error.code, -32602);
 });
 
+test('Apex evidence read shares output_read paging and full replay', async t => {
+  const code = fixture.replace(
+    "{name:'plain',inputSchema:{type:'object',properties:{}}}",
+    "{name:'apex_evidence',inputSchema:{type:'object',properties:{operation:{type:'string'},outputLevel:{type:'string'}}}}",
+  );
+  const h = harness(t, code, 'apex-tools');
+  const list = (await h.request('list-evidence', 'tools/list')).result.tools;
+  const schema = list.find(tool => tool.name === 'apex_evidence').inputSchema;
+  assert.ok(schema.properties.outputLevel);
+  assert.equal(schema.properties._outputLevel, undefined);
+  const artifact = (await h.call('save-evidence', 'echo', {})).result.structuredContent.artifact.path;
+  for (const options of [{ limit: 101 }, { format: 'original', outputLevel: 'full' }]) {
+    const old = await h.call(`old-${options.format}`, 'output_read', { artifact, ...options });
+    const current = await h.call(`new-${options.format}`, 'apex_evidence', { operation: 'read', artifact, ...options });
+    assert.ok(old.result);
+    assert.deepEqual(current.result, old.result);
+  }
+  const compare = await h.call('compare-evidence', 'apex_evidence', { operation: 'compare', outputLevel: 'full' });
+  assert.deepEqual(compare.result.structuredContent.args, { operation: 'compare' });
+  assert.equal(compare.result.structuredContent.calls, 2);
+});
+
 test('failure stderr is retained privately with an actionable artifact reference', async t => {
   const h = harness(t);
   h.send({ jsonrpc: '2.0', method: 'die' });

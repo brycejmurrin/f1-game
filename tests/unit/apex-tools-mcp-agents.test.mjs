@@ -640,7 +640,10 @@ test("apex_harness_sessions advertises reads in MCP and validates selection befo
   const tool = listed.result.tools.find((entry) => entry.name === name);
   assert.equal(tool.annotations.readOnlyHint, true);
   assert.equal(tool.annotations.openWorldHint, true);
-  assert.deepEqual(tool.inputSchema.properties.operation.enum, ["capabilities", "list", "status", "transcript"]);
+  assert.deepEqual(tool.inputSchema.properties.operation.enum.slice(0, 4), ["capabilities", "list", "status", "transcript"]);
+  assert.deepEqual(tool.inputSchema.properties.source.enum, ["scoped", "claude-cli", "cursor-api"]);
+  assert.ok(tool.inputSchema.properties.operation.enum.includes("digest"));
+  assert.ok(!tool.inputSchema.properties.operation.enum.includes("send"));
   assert.deepEqual(capabilities.result.structuredContent.providers.map((row) => row.provider), ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-local"]);
   const claudeLocal = capabilities.result.structuredContent.providers.find((row) => row.provider === "claude-local");
   assert.equal(claudeLocal.source, "claude-agent-sdk");
