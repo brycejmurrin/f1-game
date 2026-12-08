@@ -51,8 +51,8 @@ export const SCOPED_RE = new RegExp(String.raw`\b(?:picks?|members?|m|r)\s*#?\d+
 /** The claim-line parenthetical scope: `(PR <X>: …)`, `(scope: …)`, or a member-id list that the paren's `:` or `)`
  *  closes, `(member 3: …)` (#8655: the #7928 PR B claim). Tested against the `claims #n` line only. A list that runs on
  *  into a range or prose, `(members 1–8, …)`, `(member 3 and the rest …)`, `(members 1 pin, 4, 6)`, and one that does
- *  not open on an id, `(remaining members m1, m3)`, still block. */
-const PAREN_MEMBERS = String.raw`\(\s*(members?\s+#?\d+(?:${JOIN}${ID})*)\s*[:)]`;
+ *  not open on an id, `(remaining members m1, m3)`, still block. `(item 1: …)` counts like `(member 1: …)` (#8977). */
+const PAREN_MEMBERS = String.raw`\(\s*((?:members?|items?)\s+#?\d+(?:${JOIN}${ID})*)\s*[:)]`;
 export const SCOPE_PAREN_RE = new RegExp(String.raw`\((?:PR\s+#?\w+|scope)\s*:\s*[^)\s]|${PAREN_MEMBERS}`, "i");
 /** The claim-line prose scope `PR <X> = member 1` (#8655: c7333212755 on #7885, "PR A = member 1 (…). Members 2–8
  *  stay for later PRs."); several clauses (`PR A = m1, then PR B = m2`) all count. The id list must end cleanly

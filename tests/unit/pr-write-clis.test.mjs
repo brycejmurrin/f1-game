@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFooter, FOOTER, parseArgs, sessionOwner } from "../../tools/ci/lib/write-guard.mjs";
+import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFooter, FOOTER, parseArgs, sessionOwner, ownerKey } from "../../tools/ci/lib/write-guard.mjs";
 import { main as body, applyOp, applyOps, appendWarning, planOps, openItems, shrinkRefusal } from "../../tools/ci/gh-body.mjs";
 import { main as post } from "../../tools/ci/gh-post.mjs";
 import { main as openPr, claimState, scopedMembers, memberKey } from "../../tools/ci/open-pr.mjs";
@@ -496,4 +496,19 @@ test("gh-body --append warns on an open item while no now: item is open", () => 
   const out = [];
   assert.equal(body(["--pr", "7", "--append", "more", "--dry-run"], { get: () => ({ json: { body: ticked } }), patch: () => ({ json: {} }), log: (l) => out.push(l) }), 0);
   assert.ok(out.some((l) => l.startsWith("gh-body warning: appended 1 open item")), out.join("\n"));
+});
+
+// #9259 R8: an owner line written with the id a session reads of itself (`cse_X`) names the same session as `session_X`.
+test("ownerKey: cse_ becomes session_, the host prefix is kept; ship --apply matches either spelling", () => {
+  assert.equal(ownerKey("cloud:cse_01AB"), "cloud:session_01AB");
+  assert.equal(ownerKey("cse_01AB"), "session_01AB");
+  assert.equal(ownerKey("cloud:session_01AB"), "cloud:session_01AB");
+  assert.equal(ownerKey("cursor:bc-x"), "cursor:bc-x");
+  assert.equal(ownerKey(null), "");
+  const body = (owner) => `## Plan\n- [ ] land: x\n\n\`\`\`handoff\nhead: abc\nowner: ${owner} until 2026-12-08T09:00Z\nnext: y\n\`\`\``;
+  const me = sessionOwner({ CLAUDE_CODE_REMOTE_SESSION_ID: "session_X01AB" });
+  assert.deepEqual(applyOwnerRefusal(7, body("cloud:cse_X01AB"), me), [], "owner cloud:cse_X, session session_X: the owner check passes");
+  assert.deepEqual(applyOwnerRefusal(7, body("cloud:session_X01AB"), sessionOwner({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_X01AB" })), []);
+  const refused = applyOwnerRefusal(7, body("cloud:session_Y01AB"), me);
+  assert.match(refused[0] || "", /owner-only — the Hand-off owner is cloud:session_Y01AB, not this session \(cloud:session_X01AB\)/, "another session still refuses");
 });

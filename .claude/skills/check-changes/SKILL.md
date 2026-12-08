@@ -55,6 +55,9 @@ never pgrep or tail a task .output: run AGENTS.md loop step 3 (it ends `--bg`), 
 `node tools/ci/wait-for.mjs --background --timeout 45 --log-matches <log> '^= '` as the task or the `Monitor` command:
 it ENDS at the verdict. A Cursor worker never uses `--background`: run `node tools/ci/wait-for.mjs --log-matches <log> '<re>' --timeout 9` in the foreground (exit 124 means run once more, then report). Never a bare `tail -f` pipe: it cannot end, expires at 30 min and wakes you for nothing. The verdict is the log's closing `= …` line
 (`= tooling-fast passed|failed (<n> files, <m> failed)`; a `test-bg` log's `= bg exit N`); never the process table.
+An edit made while a floor runs waits: never restart the floor; let it reach its verdict, then run
+`tooling-fast --changed` once for the new edits (rule 2). A UI or browser tool's exit 75 means deferred, not failed:
+a floor or a browser run holds the box; wait for that `wait:` line, then retry once.
 
 The commit hook guards Cursor and Codex commits too (AGENTS.md §Agent extensions; two calls: rule 12).
 
