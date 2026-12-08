@@ -17,7 +17,7 @@ import { ROOT } from "../helpers/root.mjs";
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 const panelSrc = () => read("js/audio/panel.js").replace(/^const\b/gm, "var");
 
-function bootPanelOnAudioInner(radioGlobals = null) {
+function bootPanelOnAudioInner(radioGlobals = null, { audio = null, stored = null, onPaint = null } = {}) {
   const dom = makeDom();
   const inner = dom.makeElement("div", "audioset-inner");
   dom.body.appendChild(inner);
@@ -42,7 +42,7 @@ function bootPanelOnAudioInner(radioGlobals = null) {
   const wired = new Map();
   const SettingRow = {
     wire(id, o) { wired.set(id, o); return null; },
-    paint() {}, optionDisabled() {}, disable() {}, labels: (l) => l.map((v) => [v, v]),
+    paint(el, value, values) { if (onPaint) onPaint(el, value, values); }, optionDisabled() {}, disable() {}, labels: (l) => l.map((v) => [v, v]),
   };
   const GameAudio = {
     init() {}, setEnabled() {}, setMusicEnabled() {}, setSfxEnabled() {}, setUiEnabled() {},
@@ -56,8 +56,11 @@ function bootPanelOnAudioInner(radioGlobals = null) {
     setLayer: () => {}, radioFxLevel: () => 1,
     granular: () => ({ on: true, ready: false, active: false, period: 0 }),
     setGranular: (v) => v, grain: () => ({ on: true, ready: false, active: false, period: 0 }), setGrain: (v) => v,
+    ...(audio || {}),
   };
-  const store = { get: (_k, d) => d, set() {}, subscribe: () => () => {} };
+  const store = stored
+    ? { get: (k, d) => (stored.has(k) ? stored.get(k) : d), set: (k, v) => { stored.set(k, v); }, subscribe: () => () => {} }
+    : { get: (_k, d) => d, set() {}, subscribe: () => () => {} };
   const G = {
     $: (id) => dom.byId(id),
     els: { soundbtn: dom.byId("soundbtn") },
@@ -77,14 +80,16 @@ function bootPanelOnAudioInner(radioGlobals = null) {
   seedLog(ctx);
   seedDom(ctx);
   vm.runInContext(read("js/ui/setting-row.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/setting-row.js") });
+  // The shell's option rows are not in mini-dom: a recording stub stands in for the real rows.
+  if (onPaint) sb.SettingRow = SettingRow;
   vm.runInContext(`${panelSrc()}; globalThis.__audioPanel = AudioPanel;`, ctx, { filename: absSrc("js/audio/panel.js") });
   if (radioGlobals) {
     vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
     G.state = "race"; G.paused = true;
     G.radio = vm.runInContext("RadioVoice.create(G)", ctx);
   }
-  ctx.__audioPanel.create(G);
-  return { dom, G, ctx, details, foldBody, scrollCalls: () => scrollCalls, scrollOpts: () => scrollOpts, scrollFadeCalls };
+  const panel = ctx.__audioPanel.create(G);
+  return { dom, G, ctx, panel, wired, details, foldBody, scrollCalls: () => scrollCalls, scrollOpts: () => scrollOpts, scrollFadeCalls };
 }
 
 test("opening a fold inside #audioset-inner scrolls its body into view and refreshes ScrollFade", () => {
@@ -208,4 +213,110 @@ test("audio page leave preserves a later independent voice and does not stop uno
     assert.equal(race.stops.length, raceStops, "page cleanup never halts newer/unowned live race radio");
     assert.equal(race.speaks.length, 1, "the actual race transmission survives without a stale TEST playing");
   }
+});
+
+// #9274 m2 characterization: the ENGINE TONE surface (profile row, tuner
+// sliders, layer switches, RESET) paints and persists the same DOM and store
+// writes wherever its code lives. A stateful GameAudio double stands in for
+// the engine; the ids come from the shell, not from the panel source.
+function bootTonePanel() {
+  const html = read("index.html");
+  const sliders = [...html.matchAll(/<input id="(as-t-[\w-]+)"/g)].map((m) => m[1]);
+  const layerIds = [...html.matchAll(/id="(as-l-[\w-]+)"/g)].map((m) => m[1]);
+  const PRESET = { team: { pitch: 0.85, revRange: 1.3, boost: 1.12 }, broadcast: { pitch: 0.9, brightness: 1.2, boost: 1.2 } };
+  const FLAT = { idle: 1, pitch: 1, revRange: 1, curve: 1, gravel: 0.5, detune: 0.5, brightness: 1, sub: 0.5, limiter: 0.5,
+    limRate: 1, limPitch: 0.5, boost: 1, boostPitch: 1, whine: 0.5, harvest: 0.5, wind: 0.5, screech: 0.5, brakes: 0.5,
+    shift: 0.5, rivals: 0.5, reverb: 1, overrun: 1 };
+  let profile = "team", tune = { ...FLAT, ...PRESET.team };
+  const layers = { whine: true, harvest: true, ers: true, wind: true, limiter: true, screech: true,
+    sub: true, gravel: true, brakes: true, rivals: true, reverb: true, overrun: true };
+  const calls = [], paints = [];
+  const audio = {
+    profile: () => profile,
+    setProfile: (n) => { calls.push(["setProfile", n]); profile = PRESET[n] ? n : "team"; tune = { ...FLAT, ...PRESET[profile] }; return profile; },
+    tune: () => ({ ...tune }),
+    setTune: (o) => { calls.push(["setTune", JSON.stringify(o)]); Object.assign(tune, o); profile = "custom"; },
+    layers: () => ({ ...layers }),
+    setLayer: (k, on) => { calls.push(["setLayer", k, on]); layers[k] = !!on; },
+    uiTick: () => calls.push(["uiTick"]),
+    startMusic() {}, stopMusic() {}, unlock() {}, resume() {}, menuMusic() {},
+  };
+  const stored = new Map([["sndProfile", "broadcast"], ["sndTune", { pitch: 1.07, wind: 0.75 }], ["sndLayers", { whine: false, ers: "no" }]]);
+  const h = bootPanelOnAudioInner(null, { audio, stored, onPaint: (el, v, values) => paints.push([el, v, values]) });
+  h.dom.document.createTextNode = (text) => { const node = h.dom.makeElement("span"); node.nodeType = 3; node.textContent = text; return node; };
+  for (const id of ["as-mvol", "as-svol", "as-rvol", "as-rfx"]) {
+    const row = h.dom.makeElement("label"); row.className = "tune-row"; row.appendChild(h.dom.byId(id));
+  }
+  const snap = () => ({
+    sliders: Object.fromEntries(sliders.map((id) => [id, [h.dom.byId(id).value, h.dom.byId(id + "-v").textContent]])),
+    layers: Object.fromEntries(layerIds.map((id) => [id, [h.dom.byId(id).classList.contains("active"), h.dom.byId(id).getAttribute("aria-pressed")]])),
+    note: h.dom.byId("as-p-note").textContent,
+    paint: paints.filter(([el]) => el === h.dom.byId("as-p")).map(([, v, values]) => ["as-p", v, values.map((r) => r.join(":")).join(",")]).pop() || null,
+    store: Object.fromEntries([...stored].map(([k, v]) => [k, JSON.stringify(v)])),
+  });
+  return { ...h, sliders, layerIds, calls, paints, snap, stored };
+}
+
+test("ENGINE TONE characterization: stored tone restores, then sliders, layers, profile row and RESET paint and persist the same", () => {
+  const h = bootTonePanel();
+  assert.equal(h.sliders.length, 22);
+  assert.equal(h.layerIds.length, 12);
+  h.panel.init();
+  const restored = h.calls.slice();
+  assert.deepEqual(restored.filter((c) => c[0] !== "uiTick"),
+    [["setProfile", "broadcast"], ["setTune", JSON.stringify({ pitch: 1.07, wind: 0.75 })], ["setLayer", "whine", false]]);
+  const afterInit = h.snap();
+  // The restore runs before any repaint: init's own sync leaves the tone surface as the stored state.
+  assert.deepEqual(afterInit.sliders["as-t-pitch"], ["47", "107"]);
+  assert.deepEqual(afterInit.sliders["as-t-wind"], ["15", "75"]);
+  assert.deepEqual(afterInit.layers["as-l-whine"], [false, "false"]);
+  assert.deepEqual(afterInit.layers["as-l-ers"], [true, "true"]);
+  assert.equal(afterInit.note, "Your own tune. RESET returns to your team's engine sound.");
+  assert.deepEqual(afterInit.paint, ["as-p", "custom",
+    "team:TEAM,broadcast:BROADCAST,trackside:TRACKSIDE,cockpit:COCKPIT,v10:V10,custom:CUSTOM:true"]);
+
+  // Profile row write: setProfile, persist profile + tune, repaint.
+  h.calls.length = 0;
+  h.wired.get("as-p").write("broadcast");
+  assert.deepEqual(h.calls, [["setProfile", "broadcast"], ["uiTick"]]);
+  assert.equal(h.wired.get("as-p").read(), "broadcast");
+  const s1 = h.snap();
+  assert.equal(s1.note, "Bright and forward, with the turbo up and the idle clean. The TV mix.");
+  assert.deepEqual(s1.sliders["as-t-pitch"], ["30", "90"]);
+  assert.deepEqual(s1.sliders["as-t-bright"], ["90", "120"]);
+  assert.equal(s1.store.sndProfile, '"broadcast"');
+  assert.equal(JSON.parse(s1.store.sndTune).boost, 1.2);
+
+  // Slider drag: setTune on input (no store write), persist on change.
+  const pitch = h.dom.byId("as-t-pitch");
+  pitch.value = "40";
+  h.calls.length = 0;
+  pitch.oninput();
+  assert.deepEqual(h.calls, [["setTune", JSON.stringify({ pitch: 0.6 + 40 * 0.01 })]]);
+  assert.equal(h.snap().store.sndProfile, '"broadcast"', "input writes nothing");
+  assert.deepEqual(h.snap().sliders["as-t-pitch"], ["40", "100"]);
+  pitch.onchange();
+  const s2 = h.snap();
+  assert.equal(s2.store.sndProfile, '"custom"');
+  assert.equal(JSON.parse(s2.store.sndTune).pitch, 0.6 + 40 * 0.01);
+  assert.equal(s2.paint[1], "custom");
+
+  // Layer switch: toggles, stores the whole layer map, repaints, ticks.
+  h.calls.length = 0;
+  h.dom.byId("as-l-sub").onclick();
+  assert.deepEqual(h.calls, [["setLayer", "sub", false], ["uiTick"]]);
+  const s3 = h.snap();
+  assert.deepEqual(s3.layers["as-l-sub"], [false, "false"]);
+  assert.equal(JSON.parse(s3.store.sndLayers).sub, false);
+
+  // RESET: every layer on, layer map stored, TEAM profile, tick.
+  h.calls.length = 0;
+  h.dom.byId("as-t-reset").onclick();
+  assert.deepEqual(h.calls, [...h.layerIds.map((id) => ["setLayer", id.slice(5), true]), ["setProfile", "team"], ["uiTick"]]);
+  const s4 = h.snap();
+  assert.ok(Object.values(s4.layers).every(([on, aria]) => on && aria === "true"));
+  assert.equal(s4.store.sndProfile, '"team"');
+  assert.equal(s4.note, "Follows your team's engine — the default sound.");
+  assert.deepEqual(s4.sliders["as-t-boost"], ["112", "112"]);
+  assert.deepEqual(s4.sliders["as-t-range"], ["110", "130"]);
 });
