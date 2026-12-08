@@ -9343,7 +9343,7 @@ els.resNext.onclick = () => {
   // endRace ran with NetPlay still live, so endChangeable() KEPT the host's
   // weather plan — this solo race would have replayed the host's {to, dur}.
   wxArc.endSession();
-  if (isChampionship() && (SeasonCal.qualiNext(season) || (SeasonCal.quali() && !quali.results()))) openQuali();
+  if (isChampionship() && (SeasonCal.quali(season) || (SeasonCal.quali() && !quali.results()))) openQuali();
   else if (isChampionship()) startRaceFromSheet();   // RACE AGAIN / TRY AGAIN (one-offs, trials) stay quick restarts
   else startRaceCovered();
 };

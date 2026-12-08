@@ -99,7 +99,7 @@ function sheet(o = {}) {
     GameAudio: {}, Tracks: { LIST },
     SettingRow: { paint() {}, disable() {}, wire() {} },
     DrivingLine: { mode: () => "off", setMode: (v) => v },
-    SeasonCal: { formatLaps: (n) => n, quali: () => false, qualiNext: () => false },
+    SeasonCal: { formatLaps: (n) => n, quali: () => false },
     qualiResults: () => null, openQuali() {}, enableTilt() {},
     getSteerMode: () => "buttons", buildStandings() {}, raceIntro: (go) => go(),
     // game.js's predicate, shaped as game.js builds it (one-off: the grid rule, not TT, not a real race)

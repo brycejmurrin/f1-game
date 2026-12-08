@@ -643,6 +643,7 @@ const TRACK_VM = [
   "js/track/scenery/api-wrap.js",
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js",
+  "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
   "js/track/scenery/build-props.js",
   // The garages ARE the setup screen's bay (GarageScene.buildStatic), placed by
   // js/track/scenery/pits.js at build time; the row is Teams.LIST's. Both load
@@ -1026,6 +1027,7 @@ const DEFERRED = {
     "js/render/three/tsl-chunks.js",
     "js/render/three/tsl-viewport.js",
     "js/render/three/tsl-carsurf.js",   // TLX car surface detail (EXTREME carSurf): read by tsl-lit at factory time
+    "js/render/three/tsl-lamp-grid.js",   // TLXShaders.lampGrid: the per-chunk lamp uploads, read by tsl-lit at factory time
     "js/render/three/tsl-lit.js",
     "js/render/three/tsl-mat-detail-math.js",   // TLXShaders.matDetailMath: the JS twin of the matDetail weights, node tests only
     "js/render/three/tsl-sky.js",
@@ -1122,6 +1124,7 @@ const LAZY_PERF = [
   "js/perf/gpu-test-run.js",   // GpuTestRun: PHONE TEST > GPU TEST, one-tap phase run over SoakRun
   "js/perf/phone-recorder.js", // PhoneRecorder: SETTINGS > METRICS > PHONE TEST (RECORD / SHARE soak JSON, #1633)
   "js/perf/bench-capture.js",  // BenchCapture: BENCHMARK's per-leg profiling record; bench-run.js hooks it
+  "js/perf/bench-summary.js",  // BenchSummary: BENCHMARK's pure results arithmetic (overs, medians, scene rows, advice)
   "js/perf/bench-run.js",      // BenchRun: SETTINGS > GRAPHICS > BENCHMARK (#bench), resumes across reloads
   "js/perf/metrics-panel.js",  // GameMetricsPanel: the METRICS overlay painter; GameMetrics (FULL) asks for it when ON (#4978 row 3)
 ];
@@ -1281,8 +1284,10 @@ const LAZY_AUDIO = [
   "js/audio/ers-layer.js",
   "js/audio/mix-duck.js",
   "js/audio/cues.js",
+  "js/audio/venue.js",
   "js/audio/engine.js",
   "js/audio/music-lib.js",
+  "js/audio/spotify-auth.js", // SpotifyAuth: token store, PKCE, token endpoint (#9274 m1)
   "js/audio/spotify.js",
   "js/audio/rivals.js",
   "js/audio/crowd.js",
@@ -1292,11 +1297,13 @@ const LAZY_AUDIO = [
   "js/audio/radio-voice.js",
   "js/data/circuit-lore.js",   // CircuitLore: the announcer's authored half (and flyby-seq's corner lines); typeof-guarded readers
   "js/audio/announcer-recorded.js",
+  "js/audio/announcer-script.js", // AnnouncerScript: the announcer's lines as pure text; announcer.js destructures it at eval
   "js/audio/announcer.js",
   "js/audio/panel.js",
   "js/audio/driving-cues.js",
 ];
 const LAZY_AUDIO_EDGES = [
+  ["js/audio/spotify-auth.js", "js/audio/spotify.js"], // eval-time destructure of SpotifyAuth
   ["js/audio/signal.js", "js/audio/engine.js"],
   ["js/audio/soundtrack.js", "js/audio/engine.js"],
   ["js/audio/radio-fx.js", "js/audio/engine.js"],
@@ -1304,6 +1311,7 @@ const LAZY_AUDIO_EDGES = [
   ["js/audio/ers-layer.js", "js/audio/engine.js"],
   ["js/audio/mix-duck.js", "js/audio/engine.js"],
   ["js/audio/cues.js", "js/audio/engine.js"],
+  ["js/audio/venue.js", "js/audio/engine.js"],
   ["js/audio/engine.js", "js/audio/music-lib.js"],
   ["js/audio/engine.js", "js/audio/crowd.js"],
   ["js/audio/voice-pack.js", "js/audio/radio-voice.js"],
@@ -1311,6 +1319,7 @@ const LAZY_AUDIO_EDGES = [
   ["js/audio/battle-earcon.js", "js/audio/panel.js"], // creates the preview service at panel construction
   ["js/audio/radio-voice.js", "js/audio/announcer.js"],
   ["js/audio/announcer-recorded.js", "js/audio/announcer.js"],
+  ["js/audio/announcer-script.js", "js/audio/announcer.js"],
   ["js/audio/engine.js", "js/audio/panel.js"],
   ["js/audio/radio-voice.js", "js/audio/panel.js"],
   ["js/audio/announcer.js", "js/audio/panel.js"],
@@ -1592,6 +1601,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/api-wrap.js",
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js", // TrackDetail: crowd figures, dense trees, kerb profile, far terrain for the detail tiers above ULTRA
+  "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
   "js/track/scenery/build-props.js",
   "js/camera/flyby-shots-data.js", // FlybyShotsData: the shipped DEFAULT shot table. Eval-time input of flyby-seq, so it stays immediately before it
   "js/camera/flyby-seq.js", // FlybySeq: menu flyby. FULL until #7965; ensureScenery loads it before the first frame that calls it

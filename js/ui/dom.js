@@ -218,6 +218,22 @@ const Dom = (function () {
     return fallback;
   }
 
-  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop, safeInsets, FOCUSABLE, oneOf };
+  // aria-pressed from a truthy state: "true" / "false", one spelling (#6455 row 5).
+  // A plain write every call, like the copies it replaces; a null element throws.
+  function paintPressed(node, on) {
+    node.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+
+  // A tab or chip row's arrow keys (#6455 row 1): ArrowRight / ArrowLeft wrap,
+  // Home / End jump; any other key returns null and the caller lets it pass.
+  function rovingStep(key, at, count) {
+    if (key === "ArrowRight") return (at + 1) % count;
+    if (key === "ArrowLeft") return (at - 1 + count) % count;
+    if (key === "Home") return 0;
+    if (key === "End") return count - 1;
+    return null;
+  }
+
+  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop, safeInsets, FOCUSABLE, oneOf, paintPressed, rovingStep };
 })();
 Object.freeze(Dom);

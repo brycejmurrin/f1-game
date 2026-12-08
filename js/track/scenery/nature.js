@@ -52,6 +52,7 @@ const SceneryNature = (function () {
     });
   }
 
+  /** @param {SceneryCtx} ctx */
   function create(ctx) {
     const { out, track, n, ds, hw, px, py, pz, NIGHT, MAT, def,
             clearTreeDist,
