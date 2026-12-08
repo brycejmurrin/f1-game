@@ -5499,6 +5499,11 @@
       "roster": "LAZY_TRACK_BUILD"
     },
     {
+      "path": "js/track/scenery/water.js",
+      "global": "SceneryWater",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/track/tracks.js",
       "global": "Tracks",
       "roster": "tag"
