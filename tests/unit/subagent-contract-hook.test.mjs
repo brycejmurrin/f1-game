@@ -257,3 +257,35 @@ test("#8056 P3: session-reader and finding-verifier may lead with PARTIAL <reaso
   blocks(stop("finding-verifier", "CLAIM 1 | WRONG | x\nrefuted: 0/1 stale: 0/1\ntools used: lsp 0 · grep 0 · read 1"),
     new RegExp(esc(`The card's example row, verbatim: ${card}.`)), "the refusal quotes the card's own example row");
 });
+
+// #9191 (#9173 F9): a card's example rows are the shape a reporter copies, so each one must pass the hook's own
+// row regex. The table is read from the hook with Python's ast (never a JS copy of a Python regex) and matched with
+// Python's re, exactly as the hook does. An example row is a line (stripped like the hook's lines()) that starts
+// `<PREFIX> <digit>` or `<PREFIX> none`; a `<PREFIX> <n> | …` line is a shape template, not an example.
+test("#9191: every concrete example row in a contracted card matches the hook's row regex", () => {
+  const py = String.raw`
+import ast, json, os, re, sys
+hook, agents = sys.argv[1], sys.argv[2]
+tree = ast.parse(open(hook, encoding="utf8").read())
+C = next(ast.literal_eval(n.value) for n in tree.body
+         if isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "C" for t in n.targets))
+out = {"checked": 0, "bad": []}
+for name, c in C.items():
+    if not c.get("prefix") or not c.get("row"):
+        continue
+    pat = re.compile(c["row"])
+    for i, raw in enumerate(open(os.path.join(agents, c["file"]), encoding="utf8"), 1):
+        s = raw.strip().strip("\x60").strip()
+        if not re.match(re.escape(c["prefix"]) + r" +(\d|none\b)", s):
+            continue
+        out["checked"] += 1
+        if not pat.match(s):
+            out["bad"].append(".claude/agents/%s:%d %s" % (c["file"], i, s))
+print(json.dumps(out))
+`;
+  const r = spawnSync("python3", ["-c", py, HOOK, path.join(ROOT, ".claude/agents")], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const { checked, bad } = JSON.parse(r.stdout);
+  assert.ok(checked >= 2, `found only ${checked} example rows; the extractor lost the cards`);
+  assert.deepEqual(bad, [], "these card example rows fail the hook's row regex (a cite needs a real path:line):\n" + bad.join("\n"));
+});

@@ -21,6 +21,7 @@ import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const IDS = ["albert_park", "shanghai", "suzuka", "miami", "montreal", "monaco", "catalunya", "redbull", "silverstone", "spa",
   "hungaroring", "zandvoort", "monza", "madrid", "baku", "sepang", "singapore", "cota", "mexico", "interlagos", "vegas",
@@ -30,6 +31,7 @@ function load(n = 24, realParts = false) {
   const stored = new Map();
   const ctx = vm.createContext({ I18n: i18nStub(),  Math, JSON, Object, Array, String, Number, Date, isNaN, isFinite, console, Set, Map, WeakSet, Infinity, Error });
   ctx.window = ctx;
+  ctx.Screens ??= screensStub((id) => ctx.document?.getElementById?.(id) ?? null);   // #7924 m8a
   ctx.GameStore = {
     CAREER_V: 1,
     store: {
