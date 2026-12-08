@@ -3748,7 +3748,7 @@ function sheetRelease(hide) {
 }
 /** Cold preparation's cover: prep scrim (card hidden), unless race settings already covers it. */
 function introCover(info, n) {
-  const sheetPrep = _introSheet && typeof RaceEntryProfile !== "undefined" && RaceEntryProfile.softwareRaster && RaceEntryProfile.softwareRaster();
+  const sheetPrep = _introSheet && PerfGov.softwareRaster();
   if (!_introSheet || sheetPrep) loadingScreen.prep(info);   // no skip before ready (studioReady): a press is ignored, not latched
 }
 /** Garage-out finished → race/session card. Every intro path ends here (strict sequence). */
@@ -4133,7 +4133,7 @@ function raceIntro(go) {
   // Players and harnesses alike: a harness-only card would test a path no player sees.
   let forceSoftwareFlyby = false;
   try { forceSoftwareFlyby = typeof DevFlags !== "undefined" && !!DevFlags.get("swFlyby"); } catch (_) { /* bench A/B */ }
-  if (typeof RaceEntryProfile !== "undefined" && RaceEntryProfile.softwareRaster && RaceEntryProfile.softwareRaster() && !forceSoftwareFlyby) info.hasWorld = false;
+  if (PerfGov.softwareRaster() && !forceSoftwareFlyby) info.hasWorld = false;
   (async () => {
     try {
       await RaceEntryProfile.spanAsync("flyby", async () => {
@@ -6841,7 +6841,7 @@ function clearRaceEntrySoften() {
 function installRaceEntrySoften() {
   if (typeof GfxEscalation === "undefined" || !GfxEscalation.registerRaceEntrySoften) return;
   GfxEscalation.registerRaceEntrySoften(() => {
-    if (typeof RaceEntryProfile === "undefined" || !RaceEntryProfile.softwareRaster || !RaceEntryProfile.softwareRaster()) return;
+    if (!PerfGov.softwareRaster()) return;
     _raceEntryEnvProbeSession = true;
   });
 }
