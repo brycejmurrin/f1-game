@@ -74,6 +74,7 @@ function bootPicker({ windowName = "", ls = null, ss = null, survey = null, copy
   ctx.ApexClipboard = { write: async (text) => { copied.push(text); return copyOk; } };
   vm.runInContext(read("js/perf/gfx-escalation.js"), ctx, { filename: absSrc("js/perf/gfx-escalation.js") });
   vm.runInContext(read("js/perf/renderer-picker.js"), ctx, { filename: absSrc("js/perf/renderer-picker.js") });
+  vm.runInContext(read("js/render/shared/compatibility-recovery.js"), ctx, { filename: absSrc("js/render/shared/compatibility-recovery.js") });
   const G = vm.runInContext("RendererPicker", ctx);
   return { G, byId, hud, overlay, dataDialog, helpDialog, document, win, location, copied };
 }
