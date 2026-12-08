@@ -145,8 +145,10 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   update it in the same turn as any merge, launch, archive, decision or tap. It survives a compaction.
 - **Quota watchdog** each cycle and on every child-session event: `tools/ci/child-health.mjs` over the lineage (flags:
   routines.md §FULL), never `children:true` (#8019). Act on every PARK / RELAUNCH row (`needs-owner`, a `CONTINUE PR`
-  on another model or after the reset) and WAITING row (answer it, or park and relaunch). Archive a worker when its
-  `UNOWNED #n` arrives; never wait for the merge.
+  on another model or after the reset) and WAITING row (answer it, or park and relaunch). Archive a worker only after its
+  `UNOWNED #n` or `DONE` line, or its turn's `result` event (`list_events` kinds `["result"]`), never mid-turn: a
+  session archived with a turn open reads `failed`, the same as a death, and `child-health` can no longer tell them
+  apart (#8584 D3); never wait for the merge.
 - Big reads go through a subagent that writes a file under `scratch/` and hands back at most 20 lines: child
   transcripts agent `session-reader`, job logs agent `ci-red-triage`; never raw `list_events` or a `cat` of briefs
   inline (7 compactions in 2 h 15 min lost findings, retro r2 row 10).
