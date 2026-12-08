@@ -663,6 +663,28 @@ test("Escape/back is one behaviour: every layer names its own door, and every do
   assert.match(tm, /function onEscape[\s\S]*?getAttribute\("data-esc-close"\)[\s\S]*?btn\.click\(\)/);
 });
 
+// #7151 (#6455 row 8, safe half): the shell <dialog> doors drifted between
+// `<button type="button">` and a bare `<button>`. No shell dialog holds a
+// <form>, so a bare button submits nothing and the type attribute is the only
+// difference: every door now spells it the same way.
+test("every shell <dialog>'s Escape door is a <button type=\"button\"> and no dialog holds a <form>", () => {
+  const shell = read("index.html").replace(/<!--[\s\S]*?-->/g, "");
+  const drift = [];
+  let doors = 0;
+  for (const m of shell.matchAll(/<dialog\b([^>]*)>([\s\S]*?)<\/dialog>/g)) {
+    const id = (m[1].match(/\bid="([^"]+)"/) || [])[1] || "(anonymous)";
+    if (/<form\b/.test(m[2])) drift.push(`#${id} holds a <form>`);
+    const via = m[1].match(/data-esc-close="([^"]+)"/);
+    if (!via) continue;
+    const btn = shell.match(new RegExp(`<button\\b[^>]*\\bid="${via[1]}"[^>]*>`));
+    if (!btn) drift.push(`#${id} → #${via[1]} is not a shell <button>`);
+    else if (!/\btype="button"/.test(btn[0])) drift.push(`#${via[1]} (door of #${id}) lacks type="button"`);
+    doors++;
+  }
+  assert.deepEqual(drift, []);
+  assert.ok(doors >= 19, `found ${doors} shell dialog doors`);
+});
+
 test("Learn opens a named modal and returns focus to the selected lesson after unloading", async () => {
   const dom = makeDom();
   let top = "settings";
