@@ -222,7 +222,7 @@ test("the tallest dock column fits a 390px landscape phone at HUD SIZE 200 %, an
   // Against what the dock actually paints at: BUTTON SIZE floored at 1 (the tap
   // floor in css/touch-controls.css), or a cap between BUTTON SIZE and 1 is dropped.
   assert.match(read("js/ui/hud-fit.js"), /set\("--hud-z-dock", capDock, Math\.max\(btnFloor, btnScale\)\)/, "the dock cap is judged against the floored BUTTON SIZE (--hud-btn-floor, the 44px rung)");
-  assert.match(hud, /getPropertyValue\("--hud-btn-scale"\) \|\| mult/,
+  assert.match(read("js/ui/hud-fit.js"), /getPropertyValue\("--hud-btn-scale"\) \|\| mult/,
     "unset controls use a fixed default independent of HUD size");
   const capTilt = (H - 3 * air) / tallestTilt;
   assert.ok(capTilt >= 2, `tilt/manual cap (${capTilt.toFixed(2)}) only bites past 200 % on 390px — the raw slider fits every setting`);

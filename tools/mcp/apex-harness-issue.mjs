@@ -2,7 +2,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { REPO, urlFor } from "../ci/github-api.mjs";
-import { providers, readHarnessSessions, readOrigin, safeText } from "./apex-harness-sessions.mjs";
+import { transcriptProviders, readHarnessSessions, readOrigin, safeText } from "./apex-harness-sessions.mjs";
 import { ACCOUNT_SCHEMA } from "./apex-harness-accounts.mjs";
 
 export const HARNESS_ISSUE = {
@@ -10,7 +10,7 @@ export const HARNESS_ISSUE = {
   description: "Tree — read an open F1 GitHub issue. Pass provider and sessionId together to check one transcript page for its canonical issue reference. Returns match counts and a continuation, without quoting the transcript.",
   inputSchema: { type: "object", additionalProperties: false, required: ["issueNumber"], properties: {
     issueNumber: { type: "integer", minimum: 1, maximum: 2147483647 },
-    provider: { type: "string", enum: providers },
+    provider: { type: "string", enum: transcriptProviders },
     account: ACCOUNT_SCHEMA,
     sessionId: { type: "string", minLength: 1, maxLength: 200 },
     runId: { type: "string", minLength: 1, maxLength: 200 },
@@ -61,12 +61,13 @@ function getIssue(number, options) {
 
 function issueToolReceipts(evidence, issueNumber) {
   const turns = evidence?.turns ?? [];
-  const calls = turns.flatMap(turn => (turn.mcpTools ?? turn.toolCalls ?? [])
+  const records = evidence?.run ? [evidence.run, ...turns] : turns;
+  const calls = records.flatMap(record => (record.mcpTools ?? record.toolCalls ?? [])
     .filter(call => /(?:^|__)apex_harness_issue$/.test(call.name ?? call.tool ?? ""))
     .map(call => {
       const exactIssueRead = call.status === "succeeded" && call.issue?.ok === true &&
         call.issue.issueNumber === issueNumber && call.issue.state === "open";
-      return { turnId: turn.turnId ?? null, id: call.id ?? null, status: call.status, exactIssueRead };
+      return { turnId: record.turnId ?? null, id: call.id ?? null, status: call.status, exactIssueRead };
     }));
   const complete = !evidence?.truncated && turns.length > 0 && turns.every(turn => turn.toolCoverage === "complete");
   return { scope: evidence?.scope ?? null, calls,
@@ -77,7 +78,7 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
   sessionRead = readHarnessSessions } = {}) {
   const { issueNumber, provider, account, sessionId, runId, cursor, dryRun } = args;
   if (!Number.isSafeInteger(issueNumber) || issueNumber < 1 || issueNumber > 2147483647 ||
-      (provider !== undefined && !providers.includes(provider)) || Boolean(sessionId) !== Boolean(provider) ||
+      (provider !== undefined && !transcriptProviders.includes(provider)) || Boolean(sessionId) !== Boolean(provider) ||
       (account !== undefined && (!sessionId || typeof account !== "string" || !new RegExp(ACCOUNT_SCHEMA.pattern).test(account))) ||
       (runId !== undefined && ((provider !== "cursor-cloud" && !(provider === "grok-cloud" && account !== undefined)) || !sessionId || typeof runId !== "string" || !/^[a-z0-9_][a-z0-9_-]{0,199}$/i.test(runId))) ||
       (cursor !== undefined && !sessionId)) return fail("bad_args", "Use an issue number, and supply provider and sessionId together for transcript checks.");

@@ -18,7 +18,9 @@ const CAMG = fs.readFileSync(path.join(ROOT, "js/camera/cam-groups.js"), "utf8")
 const PACK = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-pack.js"), "utf8");
 // hud-layout reads CamGroups and HudLayoutPack at eval (tools/manifest.cjs HARD_EDGES), so every
 // harness evaluates them together, in load order.
-const SRC = CAMG + "\n" + PACK + "\n" + fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
+// HudLayout saves through SettingRow.saveDelta (#7923 m19): every context gets the real SettingRow as a global.
+const ROW = "(function (window) {\n" + fs.readFileSync(path.join(ROOT, "js/ui/setting-row.js"), "utf8") + "\n}).call(this, this);";
+const SRC = ROW + "\n" + CAMG + "\n" + PACK + "\n" + fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
 const EDITOR = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-editor.js"), "utf8");
 const DOCK = fs.readFileSync(path.join(ROOT, "js/ui/dock-layout.js"), "utf8");
 const CSS = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");

@@ -41,7 +41,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { realpathSync } from "node:fs";
 
-import { chromiumArgsForBackend, installProbeInit } from "./probe-page.mjs";
+import { chromiumArgsForBackend, installProbeInit, raceTrack, waitForApex } from "./probe-page.mjs";
 import { parseFlags } from "../lib/cli-args.mjs";
 import { BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
 
@@ -285,9 +285,6 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
 
   if (!Number.isInteger(opts.seed) || opts.seed < 0 || opts.seed > 0xffffffff) { console.error("seed must be a uint32"); process.exit(2); }
 
-  // Budgets sized off measurements, shared with apex-eval.mjs.
-  const BOOT_MS = 45000, TRACK_MS = 45000;
-
   // `car` is carView() JSON (measured geometry, no frame), so it runs in the VM too.
   // main() returns runVm()'s promise or the browser route's, so a caller can await the whole command.
   async function runVm() {
@@ -357,12 +354,7 @@ return (async () => {
       const page = await browser.newPage({ viewport: OWNER_VIEWPORT });
       await installProbeInit(page, { backend: "three" });
       await page.goto(srv.url + "?seed=" + opts.seed);
-      // BOOT_MS, polling: 100 — both halves. An idle container defines __apex
-      // 10.3-12.6 s after goto (3 boots, 2026-10-02) and a fresh Chromium is
-      // slower, so 15 s failed this tool 2 of 2 through apex_agent; and rAF
-      // polling on a rendering page can starve the timeout itself
-      // (tools/check/wait-polling-lint.mjs).
-      await page.waitForFunction(() => window.__apex != null, null, { timeout: BOOT_MS, polling: 100 });
+      await waitForApex(page);   // budget and timer polling: probe-page.mjs APEX_BOOT_MS
 
 
       if (opts.cmd === "help") {
@@ -370,12 +362,7 @@ return (async () => {
         return;
       }
 
-      await page.evaluate(([t, w, tod]) => window.__apex.race(t, tod || undefined, w || undefined),
-                          [track, opts.weather, opts.tod]);
-      // A TLX monza build measures 16.6 s on SwiftShader (apex-eval.mjs TRACK_MS).
-      await page.waitForFunction(() => window.__apex.info().track != null, null, { timeout: TRACK_MS, polling: 100 });
-
-      await sleep(1600);                       // mesh build
+      await raceTrack(page, track, { weather: opts.weather, tod: opts.tod, sleep });   // + the 1.6 s mesh-build settle
 
       // Stage the car, then let frames actually draw. visible() reads the LAST
       // RENDERED frame, so skipping this reports a camera still at its pre-jump

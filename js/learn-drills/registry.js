@@ -42,9 +42,15 @@ const DrillRegistry = (function () {
     return d;
   }
   let foreign = false;
-  /** The Thumb drill host: hold(true) while it is live so registry launch() refuses (one foreign host). */
-  const hold = on => { foreign = !!on; };
-  const thumbHostBusy = () => foreign;
+  /** @type {null | (() => boolean)} */
+  let foreignLive = null;
+  /** The Thumb drill host: hold(true, live) while it is live so registry launch() refuses (one foreign host). live():
+   *  the host still runs; a hold it outlived (its stop() never ran) refused every LEARN drill until a reload (#9174). */
+  const hold = (on, live) => { foreign = !!on; foreignLive = foreign && typeof live === "function" ? live : null; };
+  function thumbHostBusy() {
+    if (foreign && foreignLive && !foreignLive()) { Log.warn("ui", "DrillRegistry: releasing a stale Thumb hold"); hold(false); }
+    return foreign;
+  }
   /** The registry drill host from game.js (create/launch): a live descriptor drill blocks the Thumb host. */
   function registryHostBusy(G) {
     const host = G.drills?.();
@@ -183,7 +189,7 @@ const DrillRegistry = (function () {
       current.restore();
       current = null;
       lastResult = null;
-      if (!failed && reason !== "place-failed") {
+      if (!failed && reason !== "place-failed" && reason !== "stale") {   // "stale": the LEARN door clears a leftover, then launches (#9174)
         const reopen = hooks.reopenLesson || ((lesson, r) => typeof LearnDoor !== "undefined" && LearnDoor.reopen(lesson, r));
         reopen(d.lesson, result ? { id: d.id, result } : null);
       }

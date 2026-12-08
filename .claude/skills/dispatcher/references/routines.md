@@ -22,10 +22,9 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 
 ## FULL `19 * * * *`
 
-0. **Reaper.** Save `list_triggers {enabled:true}`, `list_sessions {mine:true}` and #1780's comments (every page:
-   `gh api 'repos/brycejmurrin/f1-game/issues/1780/comments?per_page=100&page=<n>'`), then
-   `node tools/ci/brief.mjs reap --triggers <f> --blocks <f> --sessions <f>` and `update_trigger enabled:false` each
-   `disable trig_…` line it prints, one logged line per act.
+0. **Reaper.** Run a bare `node tools/ci/brief.mjs reap` (it reads #1780's blocks itself, `scratch/orch/sessions.json`
+   and the blocks' `triggers:` ids; pass `--triggers <saved list_triggers {enabled:true}>` for the full list), then
+   `update_trigger enabled:false` each `disable trig_…` line it prints, one logged line per act.
 1. Steps 1–4 above.
 2. **Children.** `node tools/ci/child-health.mjs --sessions <page> --blocks <#1780 comments> --watching <the sentinel's
    list from the playbook> [--results <id>=<file> …]` (a failed child's `list_events kinds:["result"]` page per

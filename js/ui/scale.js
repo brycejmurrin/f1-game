@@ -263,7 +263,7 @@ const UiScale = (() => {
     if (btnEl) btnEl.oninput = (e) => {
       const resize = () => {
         const h = rowFor("hudScale"), c = fitCaps(), k = readScale("hudBotKeep"), b = c ? Math.min(h.value, Math.ceil(c.bot * 100 - 1e-6)) : h.value;
-        if (!(k && k.hud === h.value) && isSet("hudScale")) writeScale("hudBotKeep", b < h.value - 0.5 ? { hud: h.value, bot: b } : null);
+        if (!(k && k.hud === h.value) && isSet("hudScale")) SettingRow.saveDelta(arrangeScale, "hudBotKeep", { hud: h.value, bot: b }, !(b < h.value - 0.5));
         pinPainted("hudScale");
         writeScale("hudBtnScale", fromSlider("hudBtnScale", e.target.value));
       };

@@ -2329,6 +2329,58 @@ test("broad-car lane (#8583 A2): #8496 alone, then #8572 alone, then the normal 
   assert.equal(broadStarvedPrs([body("- #7: retest bound ~900 s alone"), body("- #7: retest bound ~900 s alone")]).size, 0, `fewer than ${STARVE_TRAINS} trains`);
 });
 
+// #9184 row 1 (Bryce's pick 2026-12-08 00:53Z), the 12-06 10:08-16:08Z deadlock (run 47651411184): the screen gave
+// #8853 the broad-car lane and screened only it; the build did not take the lane (its own broadAlone read differed:
+// no "broad-car lane" line in its log), folded #8853 alone, read #8869 and #8878 "not screened at this head" and
+// printed "too few cars", every 30 min for 6 h. Car 1 plays #8853, cars 2 and 3 #8869 and #8878.
+test("broad-car lane deadlock (#9184 row 1): the build follows the screen's lane, and falls back to the other screened cars when it refuses the lane car", async () => {
+  const { planTrain } = await import("../../tools/ci/merge-train.mjs");
+  const f = stackFixture();
+  try {
+    f.state.trainOpen = false;
+    for (const n of [4, 5]) f.state.pulls[n].state = "closed";
+    const now = Date.parse("2026-11-25T12:00:00Z");
+    const trains = [1, 2, 3].map((k) => ({ number: 90 + k, state: "closed", merged_at: `2026-11-25T1${k - 1}:30:00Z`, closed_at: `2026-11-25T1${k - 1}:30:00Z`, updated_at: `2026-11-25T1${k - 1}:30:00Z`,
+      head: { sha: String(k).repeat(40), ref: `train/m-${k}`, repo: { full_name: REPO } }, base: { ref: DEPLOY }, labels: [{ name: "land" }, { name: TRAIN_LABEL }],
+      body: `${renderManifest({ base: f.base, cars: [{ pr: 80 + k, head: "8".repeat(40), ref: `car-${80 + k}` }] })}\n## Not in this train\n\n- #1: red alone on the fold (screen on c8eca723): retest bound ~900 s alone (110 unit file(s), the unit files both sides select\n` }));
+    const request = (p, o) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? trains : [] } : f.request(p, o));
+    const rowsOk = Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }]));
+    const ok = () => ({ head: "", rows: rowsOk });
+    // The screen: the broad car is deferred unless it leads alone; every verdict is recorded, as screenFold does.
+    const out = [];
+    const recorder = () => ({ car, kept, lead }) => {
+      const v = car.pr !== 1 || lead ? { ok: true } : kept ? { ok: false, why: "retest bound ~900 s with this car" } : { ok: false, defer: true, why: "retest bound ~900 s alone: too broad to share a train" };
+      const i = out.findIndex((x) => x.pr === car.pr); if (i >= 0) out.splice(i, 1);
+      out.push({ pr: car.pr, head: car.head, ok: v.ok, why: v.why || "" });
+      return v;
+    };
+    const s = await planTrain({ request, cwd: f.dir, now, carGate: ok, bisect: false, acceptFor: recorder, broadOf: (c) => c.pr === 1 });
+    assert.equal(s.error, undefined, s.error);
+    assert.deepEqual([s.cars.map((c) => c.pr), s.lane], [[1], 1], "the screen still gives #8853 the lane");
+    assert.deepEqual(out.map((v) => [v.pr, v.ok]).sort(), [[1, true], [2, true], [3, true]], "and now screens the other cars too, for the build's fallback");
+    const screen = readScreen(JSON.stringify({ tip: f.base, cars: out, lane: s.lane }));
+    assert.equal(screen.lane, 1, "the screen file carries the lane");
+
+    // The build's own broadAlone reads #8853 as not broad (the 12-06 divergence): it follows the screen's lane anyway.
+    const build = (gate, sc = screen) => planTrain({ request, cwd: f.dir, now, carGate: gate, acceptFor: () => screenAccept(sc), broadOf: () => false, lane: sc.lane || 0 });
+    const a = await build(ok);
+    assert.deepEqual([a.cars.map((c) => c.pr), a.enough, a.lane], [[1], true, 1], "a 1-car lane train, as the screen measured");
+
+    // The build refuses the lane car (no green CI): the other screened cars form the train instead of "too few cars".
+    const noCi = (pr) => (pr === 1 ? { head: "", rows: { ...rowsOk, ci: { ok: false, evidence: "CI not green" } } } : ok());
+    const b = await build(noCi);
+    assert.equal(b.error, undefined, b.error);
+    assert.deepEqual([b.cars.map((c) => c.pr), b.enough, b.lane], [[2, 3], true, undefined], "#8869 + #8878 ride a normal train");
+    assert.ok(b.dropped.some((d) => d.pr === 1 && /ci: CI not green/.test(d.why)), "the lane car is named with the build's refusal");
+
+    // The 12-06 screen file (only #8853 screened, no lane field): the old outcome, too few cars, so the test pins the cause.
+    const old = readScreen(JSON.stringify({ tip: f.base, cars: out.filter((v) => v.pr === 1) }));
+    const c = await build(ok, old);
+    assert.deepEqual([c.cars.map((x) => x.pr), c.enough], [[1], false], "only #8853 folds: too few cars");
+    assert.deepEqual(c.dropped.filter((d) => /not screened at this head/.test(d.why)).map((d) => d.pr).sort(), [2, 3]);
+  } finally { f.rm(); }
+});
+
 // ---- research-ci row 6, fold half (#8583; the sync-pr half is #8616): the tip's deletion of a BUILT path ----------
 // A path the tip made BUILT or RETIRED conflicts with an older car only as modify/delete; the train fold takes the
 // tip's deletion (tipDeletions, the deploy.mjs cureableConflicts builtF cure) instead of leaving the car out for a sync.

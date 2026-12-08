@@ -75,6 +75,10 @@
  * (`landing`, `released`, `none`, `bot:`, empty) into the sentinel's one reconcile test. A cursor:/codex:/grok: owner's liveness is unknown here and is skipped. The LIGHT routine
  * sends each one to the PR sentinel as `WATCH #n` (skill `dispatcher` orchestrator-brief §Standing routines): on
  * 2026-12-01 nine open PRs named an archived owner and their events reached nobody. --json adds `ownerGone` per row.
+ * AT-LAND (2026-12-08 00:19Z: 18 OWNER-GONE lines a cycle for landing PRs whose owners were archived by design): a
+ * `land` PR, or an `owner: landing …` lease, whose owner is archived, unlisted or none ended at `land` as steward §Land 4
+ * says; its rows fold into ONE `AT-LAND …` line, which names the live sentinel (a tagged session on the pages, or
+ * state.json's `sentinel` id; --state) that reconciles them itself (HOW 4b), and asks for a WATCH only when none is.
  *
  * FOREIGN-LAPSED (#8075 row 3): one `FOREIGN-LAPSED #n <owner> (<why>) → <runner>` line per open PR whose owner is on
  * another host (cursor:, codex:, grok:) and whose lease lapsed, or which carries `land` with a refused merge gate. Its
@@ -102,10 +106,10 @@ import { ADOPT_RE, RELEASE_RE } from "./lib/gh-rows.mjs";
 import { handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable, ageWord } from "./lib/merge-status.mjs";
 import { isArchived } from "./lib/roles.mjs";
-import { sessionsFrom, ownerSession, sessionDeath } from "./child-health.mjs";
+import { sessionsFrom, ownerSession, sessionDeath, sessionKey, isSentinel, recordedSentinels, readState } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
-import { staleGate, parkedGate, lastTrainClose, RECENT_PULLS } from "./land-stall.mjs";
+import { staleGate, parkedGate, lastTrainClose, openTrainCars, RECENT_PULLS } from "./land-stall.mjs";
 import { ciVerdict, REQUIRED_CHECK, CI_APP } from "./merge-gate.mjs";
 
 export { DEPLOY };
@@ -236,9 +240,10 @@ export function fullTierPassed(jobs = []) {
  *   pr = the pulls/{n} object (needs number, title, draft, head.sha/ref, auto_merge, mergeable_state, labels);
  *   statuses = the head's commits/<sha>/statuses page (the merge gate). deployTip = the deploy branch's head sha.
  *   openTrains = a Set of open train/ PR numbers (from the full open list; null skips the STALE-GATE flag);
- *   trainClosedAt = when the newest train/ PR closed (null: none known, the park's own age counts).
+ *   trainClosedAt = when the newest train/ PR closed (null: none known, the park's own age counts);
+ *   trainCars = land-stall's openTrainCars map (car PR → open train): a car gets no STALE / STALE-GATE flag.
  */
-export function evaluate(items, { now = Date.now(), deployTip = null, openTrains = null, trainClosedAt = null } = {}) {
+export function evaluate(items, { now = Date.now(), deployTip = null, openTrains = null, trainClosedAt = null, trainCars = null } = {}) {
   const rows = [];
   for (const it of [...(items || [])].sort((a, b) => a.pr.number - b.pr.number)) {
     const pr = it.pr;
@@ -289,7 +294,11 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
     row.churn = adopted === null ? null : adopted >= CHURN_ADOPTIONS;
     row.boardable = trainBoardable(row);
     row.mergeFlags = mergeFlags(row.merge, { deployTip, armed: row.armed, land: row.land, boardable: row.boardable, mergeableState: row.mergeableState, now });
-    row.staleGateMin = row.land && !row.draft ? staleGate(row.merge, { openTrains, trainClosedAt, now }) : null;
+    // A car of an open train is measured by the train, never by its own gate text: no STALE, no STALE-GATE (land-stall's
+    // openTrainCars, the one predicate; surface audit S9: 8 STALE rows while #9178 ran).
+    row.trainCar = trainCars?.get(row.number) ?? null;
+    if (row.trainCar != null) row.mergeFlags = row.mergeFlags.filter((f) => !/^STALE\b/.test(f));
+    row.staleGateMin = row.land && !row.draft && row.trainCar == null ? staleGate(row.merge, { openTrains, trainClosedAt, now }) : null;
     if (row.staleGateMin != null) row.mergeFlags.push(`STALE-GATE ${ageWord(row.staleGateMin)} (parked behind a train, none open that long; nothing measures it)`);
     const d = decide(row);
     rows.push({ ...row, suggest: d.action, why: d.why });
@@ -480,7 +489,7 @@ export function measure(opts = {}) {
     else trainClosedAt = lastTrainClose(recent.json || []);
   }
   snap.save();
-  const result = evaluate(items, { deployTip, openTrains, trainClosedAt });
+  const result = evaluate(items, { deployTip, openTrains, trainClosedAt, trainCars: openTrainCars(list.json || []) });
   return { ok: true, ...result, ...(skipped.length ? { skipped } : {}), requests: snap.stats() };
 }
 
@@ -537,26 +546,45 @@ export const mergedLines = (since, prs) => [...prs.map((p) => `#${p.number}  ${p
  *  Other hosts (cursor:, codex:, grok:) are skipped: their liveness is unknown here (FOREIGN-LAPSED).
  *  Pure. @returns {{ number: number, owner: string, session: string|null, why: "archived"|"failed"|"disconnected"|"missing"|"none" }[]} */
 export function ownerGone(rows, sessions) {
-  const byId = new Map((sessions || []).filter((s) => s && s.id).map((s) => [s.id, s]));
+  const byId = new Map((sessions || []).filter((s) => s && s.id).map((s) => [sessionKey(s.id), s]));
   const out = [];
   for (const r of rows || []) {
+    // A draft is its worker's; a train/ PR is the land machinery's (surface audit S8: 24 of 29 rows were these or #9180's cse_ id).
+    if (r.draft || /^train\//.test(String(r.branch || ""))) continue;
     const owner = String(r.owner || "-").trim();
-    if (owner === "-" || /^none\b/i.test(owner) || /^released\b/i.test(owner)) { out.push({ number: r.number, owner, session: null, why: "none" }); continue; }
+    const atLand = !!r.land || /^landing\b/i.test(owner);
+    if (owner === "-" || /^none\b/i.test(owner) || /^released\b/i.test(owner)) { out.push({ number: r.number, owner, session: null, why: "none", atLand }); continue; }
     if (FOREIGN_OWNER.test(owner)) continue;
     const session = ownerSession(owner);
     if (!session) continue;
-    const s = byId.get(session);
-    if (!s) { out.push({ number: r.number, owner, session, why: "missing" }); continue; }
+    const s = byId.get(sessionKey(session));
+    if (!s) { out.push({ number: r.number, owner, session, why: "missing", atLand }); continue; }
     const death = sessionDeath(s);
-    if (death) out.push({ number: r.number, owner, session, why: death });
+    if (death) out.push({ number: r.number, owner, session, why: death, atLand: atLand && death === "archived" });
   }
   return out;
 }
 /** The DEAD words: an owner session that exists but cannot act. Printed as UNOWNED-DEAD, the rest as OWNER-GONE. */
 export const DEAD_WHY = Object.freeze(["archived", "failed", "disconnected"]);
 /** One line per gone owner: `UNOWNED-DEAD #n <owner> (<archived|failed|disconnected>) → WATCH #n` for a dead session,
- *  `OWNER-GONE #n <owner> (<missing|none>) → WATCH #n` otherwise. Pure. */
-export const ownerGoneLines = (gone) => gone.map((g) => `${DEAD_WHY.includes(g.why) ? "UNOWNED-DEAD" : "OWNER-GONE"} #${g.number} ${g.owner} (${g.why}) → WATCH #${g.number}`);
+ *  `OWNER-GONE #n <owner> (<missing|none>) → WATCH #n` otherwise; the `atLand` rows (archived, unlisted or no owner at
+ *  `land`: the owner left by design) fold into one `AT-LAND` line naming `sentinel` (a session id) or asking for one. Pure. */
+export function ownerGoneLines(gone, { sentinel = null } = {}) {
+  const lines = gone.filter((g) => !g.atLand).map((g) => `${DEAD_WHY.includes(g.why) ? "UNOWNED-DEAD" : "OWNER-GONE"} #${g.number} ${g.owner} (${g.why}) → WATCH #${g.number}`);
+  const land = gone.filter((g) => g.atLand).map((g) => `#${g.number}`);
+  if (land.length) lines.push(`AT-LAND ${land.length} PR(s) whose owner left at land (expected): ${land.join(", ")} → ${sentinel ? `sentinel ${sentinel} reconciles them (HOW 4b); send nothing` : `no live sentinel known: WATCH each, or launch one with SCOPE ${land.join(", ")}`}`);
+  return lines;
+}
+
+/** The live PR sentinel for AT-LAND: a non-dead tagged row on the saved pages, else a recorded id (state.json
+ *  `sentinel`) the pages list alive or do not list at all; null when none. Pure. */
+export function liveSentinel(sessions, recorded = new Set()) {
+  const rows = sessions || [];
+  const tagged = rows.find((s) => s && isSentinel(s) && !sessionDeath(s));
+  if (tagged) return tagged.id;
+  for (const id of recorded) { const s = rows.find((x) => x && sessionKey(x.id) === sessionKey(id)); if (!s || !sessionDeath(s)) return id; }
+  return null;
+}
 
 /** The PR sentinel's reconcile test (orchestrator-brief §PR sentinel, HOW 4b): does this open row need a watcher?
  *  Never a draft or a cursor:/codex:/grok: row (those hosts' leases are watched by their own rules). True for an
@@ -665,7 +693,7 @@ export function measureNeedsOrch(snap, now = Date.now()) {
 }
 
 function parseArgs(argv) {
-  const out = { json: false, only: null, alarm: false, brief: false, sessions: [] };
+  const out = { json: false, only: null, alarm: false, brief: false, sessions: [], state: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") out.json = true;
@@ -675,6 +703,10 @@ function parseArgs(argv) {
     else if (a === "--sessions") {
       if (!argv[i + 1]) return { error: "--sessions needs a saved list_sessions page" };
       out.sessions.push(argv[++i]);
+    }
+    else if (a === "--state") {
+      if (!argv[i + 1]) return { error: "--state needs the orchestrator's state.json" };
+      out.state = argv[++i];
     }
     else if (a === "--pr") {
       const ns = String(argv[++i] ?? "").split(",").map(Number);
@@ -693,7 +725,7 @@ function parseArgs(argv) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
-  exitIfHelp(argv, `usage: node tools/ci/pr-board.mjs [--json | --brief] [--pr <n>[,<n>…]] [--alarm] [--sessions <saved list_sessions page> ...] | --merged-since <T> [--json]
+  exitIfHelp(argv, `usage: node tools/ci/pr-board.mjs [--json | --brief] [--pr <n>[,<n>…]] [--alarm] [--sessions <saved list_sessions page> ... [--state scratch/orch/state.json]] | --merged-since <T> [--json]
 
 --pr takes one number or a comma list (--pr 7949,7958 --brief: one line each). --merged-since <ISO | 30m | 3h | 2d> lists the PRs
 merged into the deploy branch at/after T, oldest first (\`#n  <merged_at>  <title>\`), train/ PRs included; json keys: { since, prs: [{ number, title, mergedAt, head, url }] }.
@@ -702,7 +734,8 @@ closed or merged number with a stderr note; a single --pr that is not open exits
 
 --sessions (repeatable: every page of list_sessions {mine:true}) adds one \`UNOWNED-DEAD #n <owner> (archived|failed|disconnected) → WATCH #n\`
 line per open PR whose Hand-off owner session child-health's DEAD test reads dead, and one \`OWNER-GONE #n <owner> (missing|none) → WATCH #n\`
-per owner absent from the pages or none (#8019 C1); --json adds ownerGone. --json always adds \`ownerless\` (true|false; null for a
+per owner absent from the pages or none (#8019 C1); --json adds ownerGone. A \`land\` PR whose owner is archived, absent or none
+folds into ONE \`AT-LAND …\` line naming the live sentinel (tagged on the pages, or --state's \`sentinel\` id): expected, no WATCH. --json always adds \`ownerless\` (true|false; null for a
 draft or a cursor:/codex:/grok: row): the PR sentinel's reconcile test, which counts a dead owner only with --sessions.
 
 --brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item),
@@ -784,7 +817,7 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
     for (const l of foreignLapsedLines(foreign)) console.log(l);
   }
   if (sessionRows && !args.json) {
-    for (const l of ownerGoneLines(gone)) console.log(l);
+    for (const l of ownerGoneLines(gone, { sentinel: liveSentinel(sessionRows, recordedSentinels({ state: readState(args.state) })) })) console.log(l);
     console.log(`= owner-gone: ${gone.length} of ${v.rows.length} open PR(s) (${sessionRows.length} saved session rows)`);
   }
   process.exitCode = okExit;

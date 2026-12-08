@@ -345,11 +345,10 @@ const Droplets = (function () {
    *  storm: the heavier tier. vs: the viewed car's vStd speed (m/s). reduced: prefers-reduced-motion.
    *  dt 0 (paused) freezes the drops in place. */
   function tick(dt, on, rain, storm, vs, reduced, lens) {
-    // The shield's own optics ride this heartbeat: the eye-port, the added light and the rim bend (js/fx/visor-optics.js).
-    if (typeof VisorOptics !== "undefined") VisorOptics.tick(dt, on, vs, reduced);
+    // game.js's render heartbeat ticks VisorOptics just before this call, so its lightField is this frame's.
     const motionChanged = _reduced !== !!reduced;
     _reduced = !!reduced;
-    // Dry frames still tick shield optics above. No water can move or spawn.
+    // Dry frames: no water can move or spawn.
     const falling = rain >= RAIN_MIN;
     if (!on || (!falling && !_n)) { _show(false); return; }
     const helmet = _helmet();

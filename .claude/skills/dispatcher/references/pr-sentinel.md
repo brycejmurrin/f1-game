@@ -17,6 +17,10 @@ by the orchestrator's own busy context.
   owner and no watcher (no live `apex:task-pr-sentinel` session, or not on `--watching <the sentinel's list>`): send
   `WATCH #n`, or launch a sentinel when none is live. It prints `UNOWNED-DEAD #n` for any ready PR, `land` or not,
   whose owner session is failed, disconnected or archived (the same DEAD test; #1780 c7405520684 rank 4): the same act.
+  Record the live sentinel's id as `state.json` `sentinel` or a `sentinel: session_…` line in your ```orchestrator
+  block: `child-health` and `pr-board` read it, so a sentinel missing from the saved pages or the lineage filter is
+  not reported as "none live". An owner archived after `land` prints one `AT-LAND` line (expected; the sentinel
+  reconciles it), not `OWNER-GONE`.
 - **Its watch list grows from three feeds:** a LIGHT routine's `OWNER-GONE #n` and `UNOWNED-DEAD #n` lines, a worker's
   `UNOWNED #n` (steward §Land 4), and, at a rotation, the predecessor's own subscriptions (sent as `WATCH` before it
   unsubscribes). Send `UNWATCH #n` before launching a `CONTINUE PR` on it: the new owner subscribes itself.

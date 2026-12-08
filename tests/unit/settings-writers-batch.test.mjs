@@ -35,6 +35,13 @@ function realStore(seed) {
   return store;
 }
 
+/** The real SettingRow.saveDelta, loaded from js/ui/setting-row.js. */
+const SAVE_DELTA = (() => {
+  const c = vm.createContext({ window: {} });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/setting-row.js"), "utf8"), c, { filename: absSrc("js/ui/setting-row.js") });
+  return c.window.SettingRow.saveDelta;
+})();
+
 const sorted = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
 
 /** Run the pinned actions over the real store; per action: the writes, the notifications and the paint state. */
@@ -44,6 +51,7 @@ function runProfile(p) {
   store.set = (k, v) => { log.push({ w: k }); return set(k, v); };   // own property: the modules call store.set(...)
   store.subscribe((c) => log.push({ n: c }));
   const h = bootSettingsVm(p, store), steps = [];
+  h.context.SettingRow.saveDelta = SAVE_DELTA;   // the harness stub lacks the real null-at-default saver (#7923 m19)
   const record = (step) => {
     const html = h.dom.documentElement;
     steps.push({ step, log: log.splice(0), paint: { htmlVars: sorted(html.style._decls), htmlData: sorted(html.dataset || {}),

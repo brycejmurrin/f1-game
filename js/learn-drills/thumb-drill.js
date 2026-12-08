@@ -133,7 +133,7 @@ const ThumbDrill = (function () {
     G.flow = "gp";
     G.session = "tt";
     G.trackIdx = vegas;
-    if (typeof DrillRegistry !== "undefined") DrillRegistry.hold(true);
+    if (typeof DrillRegistry !== "undefined") DrillRegistry.hold(true, () => !!live);
     const handle = live = run(G, onFail, () => {
       G.flow = previous.flow;   // through the setter, as the aero drill restores it
       G.session = previous.session;

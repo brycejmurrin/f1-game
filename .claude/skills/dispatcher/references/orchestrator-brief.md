@@ -142,6 +142,9 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   priority "now", name its exceptions in the same message, and expect a push to cross it.
 - Never push to, flip or label a live owner's PR, nor edit its body beyond ticking a Plan line: message the owner.
   What you may do unasked and report after: AGENTS.md §Coordination.
+- Edit an issue or PR body (a groom, the Plan, the Needs list) only through `node tools/ci/gh-body.mjs` (`--prepend`
+  for a groom's lead line), never a hand-rolled `api()` PATCH: it refuses a result under half the current body unless
+  `--allow-shrink` (#9173 F1).
 - **Tip-red bulletin.** On a red deploy tip, name the failing test (agent `ci-red-triage`) and the one fixing PR (the
   `deploy:red` claim); launch a fixer only if none exists. ONE Board (#1780) comment `tip-red:` (sha, test, fixing PR)
   sent to every live worker; at the fix, one `tip-green:`. Other markers: `hold-all:` (no host pushes or re-runs)

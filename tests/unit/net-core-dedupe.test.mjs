@@ -100,3 +100,21 @@ test("hex codec: golden vectors, wire hex lowercase, bytesToHex stays uppercase"
   assert.equal(NetBytes.bytesToHex(new Uint8Array([0, 10, 171, 255])), "000AABFF");
   assert.equal(NetBytes.bytesToHex(new Uint8Array([0, 10, 171, 255]), ":"), "00:0A:AB:FF");
 });
+
+test("#7928 m7c: NetBytes.randomBytes (CSPRNG, else Math.random) is PhonePadCodec.makePeerId's source", () => {
+  const load = (g) => {
+    const ctx = vm.createContext({ Object, Uint8Array, btoa, atob, String, Array, parseInt, Math, JSON, Number, isFinite, URL, ...g });
+    run(ctx, "js/net/bytes.js"); run(ctx, "js/input/phone-pad-codec.js");
+    return { NetBytes: vm.runInContext("NetBytes", ctx), Codec: vm.runInContext("PhonePadCodec", ctx) };
+  };
+  let filled = 0;
+  const csprng = load({ crypto: { getRandomValues: (b) => { filled++; b.fill(0xab); return b; } } });
+  assert.deepEqual([...csprng.NetBytes.randomBytes(4)], [0xab, 0xab, 0xab, 0xab]);
+  assert.equal(csprng.Codec.makePeerId(), "ab".repeat(16), "128 bits, lowercase hex, from NetBytes");
+  assert.equal(filled, 2);
+  const bare = load({});   // no crypto global: the Math.random fallback, still a valid hello id
+  const id = bare.Codec.makePeerId();
+  assert.equal(id.length, 32);
+  assert.equal(bare.NetBytes.bytesToHexLower(bare.NetBytes.hexToBytes(id)), id, "lowercase hex, every digit kept");
+  assert.equal(bare.NetBytes.randomBytes(7).length, 7);
+});
