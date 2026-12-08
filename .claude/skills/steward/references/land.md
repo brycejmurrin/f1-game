@@ -33,8 +33,9 @@ Read when you need the detail behind SKILL.md §Land (the steps themselves are t
 
 ## Review
 
-A diff touching `js/`, `css/`, `index.html` or `sw.js`: after the first push (during draft CI), run agent
-`pr-reviewer` on the PR and tick `- [x] review: <n> findings, <k> accepted (<reviewed sha>)`; accepted findings go in ONE
+A diff touching `js/`, `css/`, `index.html` or `sw.js`: while the FIRST floor runs, run agent `pr-reviewer` on the
+local diff (`git diff origin/claude/f1-game-project-26h3ng...`), so accepted findings join the first push (retro r2 row 9: a
+review after the push cost a second floor and CI round); tick `- [x] review: <n> findings, <k> accepted (<reviewed sha>)`; accepted findings go in ONE
 push, whose draft run then gates the flip (steward §Land 1). Advisory: no gate row, no label (Bryce's `decision: A1`, PR #6377;
 blocking is re-decided after 2 weeks). Bryce's own `land` skips it: when the PR timeline has a `labeled land` event
 whose actor is `brycejmurrin` with no `performed_via_github_app` (his click, not an app's or an agent's), do not run
