@@ -414,3 +414,40 @@ test("#8554 row 1: a cancel that times out on a Node target explains the Node di
   const page = await callTool(fake("page"), "debugger_control", { action: "cancel" });
   assert.equal(page.structuredContent.error, timeout.message);
 });
+
+test("#8554 row 1 live: a Node debugger_run busy loop is not cancellable; cancelling program JS ends the process", async () => {
+  const { p, endpoint } = await inspectBrk(`${FX}/live.fixture.cjs`);
+  const exited = once(p, "exit");
+  const s = new DebugSession();
+  try {
+    const [{ id }] = (await s.listTargets(endpoint)).targets;
+    await s.attach(endpoint, id);
+    assert.ok(await s.waitForPause(3000));
+    await s.control("resume", s.pause.token, 0);
+    s.cdp.timeout = 1000; // the terminateExecution reply would wait the default 5 s
+    // A debugger_run expression still executing: Node dispatches no inspector command until it returns.
+    const { operationId } = await s.runTool("(() => { const t = Date.now(); while (Date.now() - t < 2500) {} return 'finished-spin'; })()");
+    await new Promise(r => setTimeout(r, 300));
+    const cancel = await callTool(s, "debugger_control", { action: "cancel" });
+    assert.equal(cancel.isError, true, JSON.stringify(cancel.structuredContent));
+    assert.match(cancel.structuredContent.error, /response timed out.*Node dispatches no inspector command.*cancelling it ends the whole Node process/);
+    const settled = await s.waitForOperation({ operationId, timeoutMs: 5000 });
+    assert.equal(settled.outcome, "settled", JSON.stringify(settled));
+    const op = settled.operation;
+    assert.equal(op.status, "completed", JSON.stringify(op)); // ran to its end, not cancelled
+    assert.equal(op.result.result.value, "finished-spin");
+    // JS the program started (a timer's loop) is reached at once, and terminateExecution ends the process.
+    const timer = await s.runTool("setTimeout(() => { const t = Date.now(); while (Date.now() - t < 5000) {} }, 0), 1");
+    await s.waitForOperation({ operationId: timer.operationId, timeoutMs: 3000 });
+    await new Promise(r => setTimeout(r, 200));
+    const started = Date.now();
+    const ack = await callTool(s, "debugger_control", { action: "cancel" });
+    assert.notEqual(ack.isError, true, JSON.stringify(ack.structuredContent));
+    const [code] = await exited;
+    assert.equal(code, 1);
+    assert.ok(Date.now() - started < 3000, "the process ended before the 5 s loop could finish");
+  } finally {
+    await s.detach();
+    p.kill("SIGKILL");
+  }
+});
