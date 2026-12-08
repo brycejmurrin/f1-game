@@ -76,6 +76,7 @@ const STAMPED_LAZY = [
   "js/camera/extra-rigs.js",
   "js/camera/feel-fx.js",
   "js/camera/flyby-editor.js",
+  "js/camera/flyby-marks.js",
   "js/camera/flyby-seq.js",
   "js/camera/flyby-shots-data.js",
   "js/camera/trackside.js",
@@ -889,6 +890,7 @@ async function precacheAssetLists() {
     "js/track/scenery/cell-grid.js",
     "js/track/scenery/build-props.js",
     "js/camera/flyby-shots-data.js",
+    "js/camera/flyby-marks.js",
     "js/camera/flyby-seq.js",
     // LAZY_GARAGE_EXTERIOR — optional selected-circuit pit slice
     "js/garage/exterior-geometry.js",
@@ -904,6 +906,7 @@ async function precacheAssetLists() {
     "js/audio/cues.js",
     "js/audio/venue.js",
     "js/audio/engine.js",
+    "js/audio/music-db.js",
     "js/audio/music-lib.js",
     "js/audio/spotify-auth.js",
     "js/audio/spotify.js",
@@ -917,6 +920,7 @@ async function precacheAssetLists() {
     "js/audio/announcer-recorded.js",
     "js/audio/announcer-script.js",
     "js/audio/announcer.js",
+    "js/audio/panel-tone.js",
     "js/audio/panel.js",
     "js/audio/driving-cues.js",
     // LAZY_WORKER — worker entry scripts (new Worker, never a page tag)

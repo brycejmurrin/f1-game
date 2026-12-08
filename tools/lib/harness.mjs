@@ -48,7 +48,9 @@ import { extname, join, normalize, relative, resolve, sep } from "node:path";
 
 import { fileURLToPath } from "node:url";
 
-import { chromiumPath, normalizeBrowserFlavor, resolveChromium } from "./chromium-path.mjs";
+import { chromiumPath, launchBrowser, normalizeBrowserFlavor, resolveChromium } from "./chromium-path.mjs";
+/** Re-exported so CLIs that load harness.mjs dynamically (audio-test.cjs) reach the one launch path (#9291 m1). */
+export { launchBrowser };
 import { ensureBuilt } from "../gen/ensure-built.mjs";
 import { jobCleanupProcesses, processBirth, snapshotJobProcessTree } from "./process-tree.mjs";
 

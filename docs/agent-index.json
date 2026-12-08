@@ -2553,8 +2553,18 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/music-db.js",
+      "global": "MusicDb",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/music-lib.js",
       "global": "MusicLib",
+      "roster": "LAZY_AUDIO"
+    },
+    {
+      "path": "js/audio/panel-tone.js",
+      "global": "AudioPanelTone",
       "roster": "LAZY_AUDIO"
     },
     {
@@ -2691,6 +2701,11 @@
       "path": "js/camera/flyby-editor.js",
       "global": "FlybyEditor",
       "roster": "LAZY_CAM_EDITOR"
+    },
+    {
+      "path": "js/camera/flyby-marks.js",
+      "global": "FlybyMarks",
+      "roster": "LAZY_TRACK_BUILD"
     },
     {
       "path": "js/camera/flyby-panel.js",

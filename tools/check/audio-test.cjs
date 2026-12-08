@@ -54,7 +54,7 @@ if (argv.includes("--help") || argv.includes("-h")) {
   const exe = harness.pickChromium();
   let exitCode = 1;
   try {
-  const b = await chromium.launch({ headless: true, ...(exe ? { executablePath: exe } : {}),
+  const b = await harness.launchBrowser(chromium, { headless: true, ...(exe ? { executablePath: exe } : {}),
     args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"] });
   const page = await b.newPage();
   const errs = []; page.on("pageerror", (e) => errs.push(e.message));
@@ -117,7 +117,7 @@ if (argv.includes("--help") || argv.includes("-h")) {
 
   // Per-manufacturer voices: same invariants must hold under every voice, and
   // the timbres must actually differ (relative rate offsets + centroid spread).
-  const b2 = await chromium.launch({ headless: true, ...(exe ? { executablePath: exe } : {}),
+  const b2 = await harness.launchBrowser(chromium, { headless: true, ...(exe ? { executablePath: exe } : {}),
     args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"] });
   const page2 = await b2.newPage();
   const errs2 = []; page2.on("pageerror", (e) => errs2.push(e.message));

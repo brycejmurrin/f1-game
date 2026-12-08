@@ -554,6 +554,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `cues.js` | `GameAudioCues` | LAZY_AUDIO | GameAudioCues: the assist-gated one-shot cues (brake click train, drive brake tone, corner call). create(host) reads the live blip, sfxOk and now service… |
 | `venue.js` | `GameAudioVenue` | LAZY_AUDIO | GameAudioVenue: circuit reverb — the venue a track definition maps to, its generated impulse response (cached per venue, cleared on a context rebuild) and the… |
 | `engine.js` | `GameAudio` | LAZY_AUDIO | GameAudio: WebAudio for Apex 26 — a synthesized/sample-based engine voice and race SFX, plus a streamed-MP3 soundtrack. init() must be called from a user… |
+| `music-db.js` | `MusicDb` | LAZY_AUDIO | MusicDb — the IndexedDB half of MusicLib (js/audio/music-lib.js), carved out whole (#9274 m3): the one connection (open with a deadline, never caching a… |
 | `music-lib.js` | `MusicLib` | LAZY_AUDIO | MusicLib — bring your own music. |
 | `spotify-auth.js` | `SpotifyAuth` | LAZY_AUDIO | SpotifyAuth — the sign-in half of SpotifyMusic (js/audio/spotify.js), carved out whole (#9274 m1): the stored token, the PKCE pieces, the token endpoint and… |
 | `spotify.js` | `SpotifyMusic` | LAZY_AUDIO | SpotifyMusic — OPTIONAL, PERSONAL-USE Spotify Premium soundtrack for Apex 26. |
@@ -566,6 +567,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `announcer-recorded.js` | `RecordedAnnouncer` | LAZY_AUDIO | A recorded read owns its pending load as well as its playing clips. |
 | `announcer-script.js` | `AnnouncerScript` | LAZY_AUDIO | The announcer's SCRIPT: every line it can say, as pure text (#9273 m1, from js/audio/announcer.js). |
 | `announcer.js` | `Announcer` | LAZY_AUDIO | The pre-race announcer: "Welcome to Apex 26…", read over the loading flyby. |
+| `panel-tone.js` | `AudioPanelTone` | LAZY_AUDIO | AudioPanelTone — the ENGINE TONE section of the MUSIC & SOUND panel (js/audio/panel.js), carved out whole (#9274 m2): the PROFILE row, the tuner sliders, the… |
 | `panel.js` | `AudioPanel` | LAZY_AUDIO | MUSIC & SOUND panel — the mixer plus the master-sound plumbing. |
 | `driving-cues.js` | `DrivingCues` | LAZY_AUDIO | assist-gated audio driving cues (braking tone + L/R corner calls). |
 
@@ -694,6 +696,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `cam-avoid.js` | `CamAvoid` | LAZY_RACE_SESSION | broadcast-camera wall / building avoidance for open circuits. |
 | `feel-fx.js` | `CamFx` | LAZY_RACE_SESSION | CamFx: the chase-cam ACCELERATION SURGE and the render-only IMPACT HOLD + FLASH (#7095, #6543 I1 + I3, D-053). |
 | `flyby-shots-data.js` | `FlybyShotsData` | LAZY_TRACK_BUILD | FLYBY SHOT TABLE: the shipped pre-race flyby sequence. |
+| `flyby-marks.js` | `FlybyMarks` | LAZY_TRACK_BUILD | FLYBY MARKS: what a flyby shot is ABOUT on this circuit — its landmarks (the built scenery it is recognised by), the lap's bounds, and its corners (apex arc,… |
 | `flyby-seq.js` | `FlybySeq` | LAZY_TRACK_BUILD | FLYBY SHOT SEQUENCER: the pre-race loading screen's camera. |
 | `tuner-panel.js` | `CamTunerEditor` | LAZY_CAM_EDITOR | the CAMERA TUNER pause-menu panel: a chip per player camera mode plus a slider per knob from CamTune.defs(), comfort knobs, a global baseline scope, presets,… |
 | `flyby-editor.js` | `FlybyEditor` | LAZY_CAM_EDITOR | FLYBY SHOT EDITOR DOM panel (LAZY_CAM_EDITOR). |

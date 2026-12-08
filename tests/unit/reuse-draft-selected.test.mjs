@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parse as parseYAML } from "yaml";
-import { decide, deferVerdict, DEFER_EXEMPT_LABELS, planKey, droppedCount, recordLine, parseRecord, parseGuardsRecord, trainCars, RECORD_TITLE, TRAIN_MARK, MAX_CANDIDATES } from "../../tools/ci/reuse-draft-selected.mjs";
+import { decide, deferVerdict, preboardSpecs, preboardShards, PREBOARD_MAX_SPECS, PREBOARD_BUDGET_SEC, PREBOARD_LEG, DEFER_EXEMPT_LABELS, planKey, droppedCount, recordLine, parseRecord, parseGuardsRecord, trainCars, RECORD_TITLE, TRAIN_MARK, MAX_CANDIDATES } from "../../tools/ci/reuse-draft-selected.mjs";
 import { TRAIN_MARK as WRITER_MARK } from "../../tools/ci/merge-train.mjs";
 import { selectedGateVerdict } from "../../tools/ci/selected-gate-verdict.mjs";
 import { verdict } from "../../tools/ci/ci-verdict.mjs";
@@ -254,4 +254,71 @@ test("D-061: selected-gate-verdict passes a deferral only on a ready pull_reques
   assert.equal(selectedGateVerdict({ ...ready, event: "schedule" }).ok, false);
   assert.equal(selectedGateVerdict({ ...ready, dropped: "2" }).ok, false, "a deferral with dropped specs fails closed");
   assert.equal(selectedGateVerdict({ ...ready, selected: "failure" }).ok, false, "a deferral never waives a red matrix");
+});
+
+// D-069 (amends D-061, Bryce 2026-12-08 "Top 1–2 specs only"): a deferred car runs its top-ranked specs before boarding.
+const preSel = {
+  shards: [
+    { name: "selected-1", specs: "tests/specs/boot-guard.spec.js tests/specs/title-fit.spec.js tests/specs/presets.spec.js", shard: "", tests: 9, sec: 200, perTest: 180, workers: 1, retries: 0, timeout: 14, circuits: "monza", lane: 5 },
+    { name: "oversize-hud-layout-1of3", specs: "tests/specs/hud-layout.spec.js", shard: "1/3", tests: 30, sec: 300, perTest: 180, workers: 1, retries: 0, timeout: 18, circuits: "monza", lane: 6 },
+    { name: "oversize-gamepad", specs: "tests/specs/gamepad.spec.js", shard: "", tests: 2, sec: 20, perTest: 180, workers: 1, retries: 1, timeout: 12, circuits: "monza", lane: 7 },
+  ],
+  selected: [
+    { file: "tests/specs/boot-guard.spec.js", tests: 3, rank: 3, sec: 20 },
+    { file: "tests/specs/title-fit.spec.js", tests: 4, rank: 1, sec: 90 },
+    { file: "tests/specs/presets.spec.js", tests: 2, rank: 2, sec: 60 },
+  ],
+  oversize: [{ file: "tests/specs/hud-layout.spec.js", tests: 90, rank: 0, sec: 900 }, { file: "tests/specs/gamepad.spec.js", tests: 2, rank: 0, sec: 20 }],
+};
+
+test("D-069 preboardSpecs: the one or two best-ranked whole specs within the budget; sharded and retry legs never", () => {
+  const files = (o) => preboardSpecs(preSel, o).map((p) => p.file);
+  assert.deepEqual(files(), ["tests/specs/title-fit.spec.js", "tests/specs/presets.spec.js"], "rank 1 then rank 2; the rank-0 specs are a --shard piece and a quarantined retry leg");
+  assert.equal(PREBOARD_MAX_SPECS, 2);
+  assert.ok(PREBOARD_BUDGET_SEC <= 180, "about one runner start plus at most 3 min per car (~5 runner-min, the brief's stop line)");
+  assert.deepEqual(files({ max: 1 }), ["tests/specs/title-fit.spec.js"]);
+  assert.deepEqual(files({ budgetSec: 100 }), ["tests/specs/title-fit.spec.js"], "c (150 s with b) and a (110 s with b) are over the budget: b alone");
+  assert.deepEqual(files({ budgetSec: 50 }), ["tests/specs/boot-guard.spec.js"], "a spec over the budget is passed over for the next-ranked one that fits");
+  assert.deepEqual(files({ budgetSec: 10 }), []);
+  assert.deepEqual(preboardSpecs(null), []);
+  assert.deepEqual(preboardSpecs({ shards: [] }), []);
+});
+
+test("D-069 preboardShards: ONE leg in the plan's row shape that selected-gate-verdict can check spec by spec", () => {
+  const [leg, ...rest] = preboardShards(preSel);
+  assert.equal(rest.length, 0);
+  assert.equal(leg.name, PREBOARD_LEG);
+  assert.equal(leg.specs, "tests/specs/title-fit.spec.js tests/specs/presets.spec.js");
+  assert.deepEqual({ shard: leg.shard, workers: leg.workers, retries: leg.retries, tests: leg.tests, sec: leg.sec, perTest: leg.perTest, timeout: leg.timeout, circuits: leg.circuits, lane: leg.lane },
+    { shard: "", workers: 1, retries: 0, tests: 6, sec: 150, perTest: 180, timeout: 14, circuits: "monza", lane: 5 });
+  assert.deepEqual(preboardShards({ ...preSel, selected: [] , oversize: [] }), []);
+  const v = selectedGateVerdict({ select: "success", selected: "success", guards: "success", dropped: "0", called: "false", draft: "false", event: "pull_request", failedSpecs: [], deferred: "true",
+    evidence: { started: [PREBOARD_LEG], junit: [PREBOARD_LEG], planned: { specs: ["tests/specs/title-fit.spec.js", "tests/specs/presets.spec.js"] }, ran: ["tests/specs/title-fit.spec.js"] } });
+  assert.equal(v.ok, false, "a pre-board spec with no testcase is a red, never a pass");
+});
+
+test("D-069 boarding: a red pre-board leg reds the verdict, so the car's CI is red and merge-gate's ci row never boards it", () => {
+  const base = { select: "success", guards: "success", dropped: "0", called: "false", draft: "false", event: "pull_request", deferred: "true" };
+  assert.equal(selectedGateVerdict({ ...base, selected: "failure", failedSpecs: ["tests/specs/title-fit.spec.js"] }).ok, false);
+  assert.equal(selectedGateVerdict({ ...base, selected: "cancelled", failedSpecs: [] }).ok, false);
+});
+
+test("D-069: ci.yml hands a deferred run's legs the pre-board plan and still marks the run deferred", () => {
+  const ci = parseYAML(ciWorkflow);
+  assert.equal(ci.jobs.select.outputs.shards, "${{ steps.defer_selected.outputs.defer == 'true' && steps.defer_selected.outputs.preboard || steps.sel.outputs.shards }}",
+    "the matrix and the verdict's SHARDS both read this output, so the verdict checks the plan the legs ran");
+  const mark = ci.jobs["selected-verdict"].steps.find((s) => s.name === "Selected legs deferred to the merge train");
+  assert.ok(String(mark.if).includes("needs.selected.result == 'success'"), "a pre-board run proved two specs, not the plan: it lands only as a train car");
+});
+
+test("D-069 decide(): a run that ran only its pre-board leg is never reused as a full selected verdict", () => {
+  const jobs = [
+    { id: 1, name: "Structural guards (tooling A)", conclusion: "success" },
+    { id: 2, name: "Select specs for this change", conclusion: "success" },
+    { id: 3, name: `Selected specs (change-aware gate) (${PREBOARD_LEG}, …)`, conclusion: "success" },
+    { id: 5, name: "Selected specs (verdict)", conclusion: "success" },
+  ];
+  const v = decide(world({ jobs }));
+  assert.equal(v.reuse, false);
+  assert.match(v.why, /pre-board/);
 });

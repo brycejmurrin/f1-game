@@ -56,6 +56,7 @@
 // unknown PR set is not an empty one.
 import { gitOut, gitRun } from "../lib/git-run.mjs";
 import fs from "node:fs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 import { audit, indexPrs, indexRuns, inSurvey, parseRefs, readJson, renderMarkdown, surveyScope, SURVEY_QUIET_HOURS, VERDICTS } from "./branch-audit.mjs";
 
 export { parseRefs };
@@ -106,7 +107,7 @@ export function archiveRefs(prune, reasons, shaOf) {
   return prune.filter((n) => !LOSSLESS.has(reasons.get(n))).map((n) => `${shaOf(n)}:${ARCHIVE_PREFIX}${n}`);
 }
 
-export const DEPLOY = "claude/f1-game-project-26h3ng";
+export const DEPLOY = DEPLOY_BRANCH;
 // gh-pages, the claims board branch (retired 2026-10-27, kept as history) and phone-shots (the orphan branch
 // of issue screenshots the retired phone-shots.yml filled, #5246, #6536): state that is never merged and must never
 // be audited away.

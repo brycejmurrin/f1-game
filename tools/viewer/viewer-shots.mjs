@@ -12,7 +12,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
-import { chromiumPath } from "../lib/chromium-path.mjs";
+import { chromiumPath, launchBrowser } from "../lib/chromium-path.mjs";
 import { escapeHtml } from "../lib/screenshot-gallery.cjs";
 
 const CDN = /^https:\/\/cdn\.jsdelivr\.net\/npm\/(.+)$/;
@@ -77,7 +77,7 @@ export async function pixelDiffPct(a, b) {
 export async function shootViewer(htmlPath, { cars = [], circuits = [], sheet = null, match = null, frame = null, outDir, cacheDir }) {
   const keep = match ? new RegExp(match) : null;
   fs.mkdirSync(outDir, { recursive: true });
-  const browser = await chromium.launch({ executablePath: chromiumPath(), args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
+  const browser = await launchBrowser(chromium, { executablePath: chromiumPath(), args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
     const page = await browser.newPage({ viewport: sheet ? { width: 640, height: 900 } : { width: 960, height: 1100 }, deviceScaleFactor: 1 });
     const errors = [];
