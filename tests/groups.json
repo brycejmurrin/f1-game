@@ -795,6 +795,7 @@
     "// #3317: Hungaroring pit-straight fir-rank carve + pale 2025 pit mass (day/dry orbit@0).",
     "tests/unit/hungaroring-pit-firs-orbit.test.mjs",
     "tests/unit/hunt-render-rec-persist.test.mjs",
+    "tests/unit/hunt-sim-coach-rewind-tyres.test.mjs",
     "tests/unit/hunt-sim-pit-plan-box.test.mjs",
     "// Round-2: hwZones are control-point index fractions — every zone with a curated turn inside its window narrows that corner.",
     "tests/unit/hw-zones.test.mjs",
