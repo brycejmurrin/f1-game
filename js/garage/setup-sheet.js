@@ -382,11 +382,8 @@ function syncCsCategoryChooser(tabs) {
     chooser.addEventListener("change", () => activateCsCat(chooser.value, false));
     chooser.addEventListener("keydown", (e) => {
       const options = Array.from(chooser.children), at = options.findIndex((op) => op.value === chooser.value);
-      let next;
-      if (e.key === "ArrowLeft") next = options[(at + options.length - 1) % options.length];
-      else if (e.key === "ArrowRight") next = options[(at + 1) % options.length];
-      else if (e.key === "Home") next = options[0];
-      else if (e.key === "End") next = options.at(-1);
+      const step = Dom.rovingStep(e.key, at, options.length);
+      const next = step == null ? null : options[step];
       if (!next) return;
       e.preventDefault(); e.stopPropagation();
       activateCsCat(next.value, false);
