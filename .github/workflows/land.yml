@@ -2072,6 +2072,7 @@ jobs:
           runs=$(gh api "repos/$R/actions/workflows/land.yml/runs?event=push&branch=$DEPLOY_BRANCH&head_sha=$tip&per_page=20" \
             --jq '[.workflow_runs[] | select(.id != '"$GITHUB_RUN_ID"') | .id] | .[]' 2>/dev/null) || runs=""
           for id in $runs; do
+            # shellcheck disable=SC2016 # $n is a jq variable, not a shell expansion
             c=$(gh api "repos/$R/actions/runs/$id/jobs?per_page=100" \
               --jq '[("merge train screen", "merge train") as $n | [.jobs[] | select(.name == $n) | .conclusion] | first // "none"] | join(" ")' 2>/dev/null) || c=""
             if [ "$c" = "success success" ]; then
