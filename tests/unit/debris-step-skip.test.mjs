@@ -237,7 +237,6 @@ test("idle Rapier mirrors start incidents at the current human and AI pose", asy
   const G = { track: { total: 5000, n: 1000, height: 4, def: { id: "straight" } },
     cars: [car], player: car, gfx: { mobileTier: true }, PACE: 1, pace: { k: Math.max(1, 0.05) },
     vTop: () => 72, smp: {}, store: { rev: 0 }, rescuePlayer() {},
-    trackFrom: (px, pz) => ({ s: px, x: -pz }),
     worldFromTrack: (s, x) => ({ x: s, z: -x }) };
   const ctx = vm.createContext({ PhysicsConsts,
     URL, document: {}, location: { href: "http://localhost/js/game.js" },
@@ -261,7 +260,7 @@ test("idle Rapier mirrors start incidents at the current human and AI pose", asy
   debris.create(G);
   assert.equal(await debris.ready(), true);
   assert.equal(debris.prime(), true);
-  incident.create(G);
+  incident.create(G, null, { trackFrom: (px, pz) => ({ s: px, x: -pz }) });   // game.js passes trackFrom in the create deps (#9281)
   try {
     for (const human of [true, false]) {
       incident.reset();
@@ -340,14 +339,13 @@ test("IncidentSim handback recovers a transient demotion and the next promotion 
   Object.assign(car, { px: 0, pz: 0, head: 0.4, speed: 40, vLat: 0, yawRateCur: 0, human: true, isPlayer: true, prog: 0 });
   Object.assign(d.G, {
     player: car, pace: { k: 1 }, PACE: 1, vTop: () => 72, smp: {},
-    trackFrom: (px, pz) => ({ s: px, x: -pz }),
     worldFromTrack: (s, x) => ({ x: s, z: -x }),
   });
   d.G.track.total = 5000;
   for (const file of ["js/race/race-control.js", "js/physics/incident-sim.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), d.ctx, { filename: absSrc(file) });
   const incident = vm.runInContext("IncidentSim", d.ctx);
-  incident.create(d.G);
+  incident.create(d.G, null, { trackFrom: (px, pz) => ({ s: px, x: -pz }) });
   const launch = () => { incident.forceLaunch(); incident.preStep(1 / 60); };
 
   kinematicFails = 1;
