@@ -3084,11 +3084,6 @@ const G = {
   closeSettings: () => closeSettings(),
   get seasonMode() { return isChampionship(); },
   set seasonMode(v) { setFlow(v ? "season" : "gp"); },
-  // The bare championship round in a season/career, else the per-session race
-  // counter. NOT armReliability()'s draw round — that is SeasonCal.drawRound(),
-  // which splits a sprint weekend in two; js/race/quali-model.js calls drawRound
-  // itself and reads this only as the fallback when SeasonCal is absent.
-  get seasonRound() { return isChampionship() && season ? season.round : raceIndex; },
   get ttNewRecord() { return lapRec.ttNewRecord; }, set ttNewRecord(v) { lapRec.ttNewRecord = v; },
   get ttSessionTs() { return lapRec.ttSessionTs; },
   get records() { return records; },
@@ -3319,10 +3314,8 @@ const G = {
   // initialised before ApexApi.create(G) runs at the end of boot).
   smp, smp2, canvas,
   get gfx() { return gfx; },
-  // Local (s,x)↔world helpers for the incident sim's guarded handover writeback
-  // (js/physics/incident-sim.js). trackFrom is the LOCAL predictor+Newton read (never
-  // a global search — see its comment), worldFromTrack its exact inverse.
-  trackFrom: (px, pz, sp) => trackFrom(px, pz, sp),
+  // world←(s,x) for the incident sim's guarded handover writeback (js/physics/incident-sim.js);
+  // its inverse trackFrom reaches the sim through IncidentSim.create deps.
   worldFromTrack: (s, x, out) => worldFromTrack(s, x, out || smp2),   // `out` (a Tracks.sample record) keeps the sample at s
   GAME_LAPS, TT_LAPS, LONG_GRIP, COUNTDOWN_S,
   raceProfile,   // the race-entry stopwatch (startRace), read by __apex.raceProfile()
@@ -3367,7 +3360,6 @@ const G = {
   refreshLightTunePanel: (...a) => refreshLightTunePanel(...a),   // const initialised below — defer
   setCamMode: (...a) => setCamMode(...a),   // const from CamModes.create(G) below — defer
   rescuePlayer, setLightTune, snapGameCam,
-  onIncidentLineCross,
   // Live weather + time of day (js/race/weather-arc.js) — deferred, wxArc is created below.
   setWeatherLive: (w) => wxArc.setWeatherLive(w),
   setTimeOfDay: (tod, opt) => wxArc.setTimeOfDay(tod, opt),
@@ -3415,7 +3407,6 @@ const G = {
       renderFrame: _frameNo, simulationTime: raceT, renderTime: _skyT,
       warming: !!((gfx.warming && (gfx.warming() || (gfx.warmQueued && gfx.warmQueued()))) || mirrorPass.preparing()), liveTicks: PerfGov.ticks() };   // tickBody's holds; PerfGov.tick runs only on the live race frames (__apex.info())
   },
-  get ttDistance() { return TT_LAPS; },   // the time-trial distance a daily session stages (lapRec.ttLaps is the session's lap list)
   // CHANGEABLE conditions: the weather walks from the chip's start to a
   // target the host decides (wxArcPlan) — see startRace / WeatherArc.planFor.
   get raceChangeable() { return wxArc.changeable; }, set raceChangeable(v) { wxArc.changeable = !!v; dropDerivedPlan(); },   // a DERIVED plan (cached below) is dropped by every setting it reads; an assigned (host) one stays
@@ -3478,7 +3469,7 @@ let records = SessionRecords.create(G);   // LAZY_RACE_SESSION
 const coach = DrivingCoach.create(G);     // FULL — UiExperience captures this instance
 setupTrialSession = SetupTrialSession.create(G);
 let raceRadio = RaceRadio.create(G);   // LAZY_RACE_SESSION — radio
-const daily = DailyChallenge.create(G);   // the day's time-trial plan (js/race/daily-challenge.js)
+const daily = DailyChallenge.create(G, { ttDistance: TT_LAPS });   // the day's time-trial plan (js/race/daily-challenge.js)
 const realRace = RealRace.create(G);      // a real Grand Prix replayed from its timing script: the FULL stub (js/race/real-race-boot.js) until LAZY_REAL_RACE lands
 function flyingStartDeps() { return { realRace: () => realRace.isActive() || setupTrialSession?.pending() || setupTrialSession?.active() || !!drills?.active(), setPaused, recompute: recomputePlayerMods }; }   // setPaused + recompute: its RETRY LAP (js/race/lap-retry.js, #6965, #8159)
 let flyingStart = FlyingStart.create(G, flyingStartDeps());   // LAZY_RACE_SESSION; re-created in onRaceSessionReady
@@ -3579,7 +3570,10 @@ const careerUi = CareerUI.create(G);
 const seasonUi = SeasonUI.create(G);
 // QUALIFYING — the model (js/race/quali-model.js: the flying lap plus the simulated field,
 // holding the classification between session and grid) and its sheet (quali-sheet.js).
-const quali = Quali.create(G);
+// seasonRound: the bare championship round in a season/career, else the per-session race counter.
+// NOT armReliability()'s draw round — that is SeasonCal.drawRound(), which splits a sprint weekend
+// in two; quali-model calls drawRound itself and reads this only as the fallback when SeasonCal is absent.
+const quali = Quali.create(G, { seasonRound: () => (isChampionship() && season ? season.round : raceIndex) });
 qualiNet = QualiNet.create({
   $, fmtTime, isQuali,
   getPlayer: () => player,
@@ -4191,7 +4185,8 @@ DebrisWorld.create(G);
 // flagged, fallback-guarded window (extends the sacred xPinned + (prog,x)
 // exceptions). Inert (owns() is a Set read) unless a flag is on AND the debris
 // side-world is live. DEFAULT ON per feature (apex26.r2Airborne/r3Contact/c1Pileup).
-const incidentSim = IncidentSim.create(G, c => { if (c.human && c.isPlayer && isQuali() && c.lap >= 1) quali.markDeletedLap(c, qualiNet.hasArmed()); });
+const incidentSim = IncidentSim.create(G, c => { if (c.human && c.isPlayer && isQuali() && c.lap >= 1) quali.markDeletedLap(c, qualiNet.hasArmed()); },
+  { onLineCross: onIncidentLineCross, trackFrom });
 // THE RACE SCOPE (js/core/scopes.js, #6949): which transition clears what. The subsets differ ON PURPOSE —
 // a restart never resets raceCtl (redFlagRestart continues the flag machine through raceCtl.rewound()),
 // endRace clears raceCtl and hands takeovers back (#7077 K7), and quitToMenu's mid-quali IncidentSim hand-back stays a direct call before

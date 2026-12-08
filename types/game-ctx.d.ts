@@ -435,8 +435,6 @@ interface GameCtx {
   readonly closeSettings: () => void;
   readonly openWatchPhoto: () => boolean;
   seasonMode: boolean;
-  /** The championship round in a season/career, else the session race counter. */
-  readonly seasonRound: number;
   ttNewRecord: boolean;
   readonly ttSessionTs: number;
   ttRecord: number;
@@ -693,8 +691,6 @@ interface GameCtx {
   readonly smp2: TrackSample;
   readonly canvas: HTMLCanvasElement;
   readonly gfx: GfxBackend | null;
-  /** LOCAL predictor + Newton read — never a global search. See its comment. */
-  readonly trackFrom: (px: number, pz: number, sPredicted: number) => { s: number; x: number };
   readonly worldFromTrack: (s: number, x: number, out?: { p: number[]; t: number[]; r: number[] }) => { x: number; z: number };
 
   // ── Model constants published for js/race/quali-model.js and the net layer ──────
@@ -764,7 +760,6 @@ interface GameCtx {
   readonly refreshLightTunePanel: () => void;
   readonly setCamMode: (m: number, opts?: { persist?: boolean; owner?: object; priority?: number; release?: boolean; transient?: boolean }) => void;
   readonly rescuePlayer: (c: CarState) => void;
-  readonly onIncidentLineCross: (c: CarState, cross: LineTransition, newS: number) => void;
   readonly setLightTune: (id: string, v: unknown) => void;
   readonly setWeatherLive: (w: Weather) => void;
   /** A real replay: every car AI-flagged, this one local (camera, HUD, audio); nobody drives. */
@@ -818,8 +813,6 @@ interface GameCtx {
   readonly paceRef: () => Float32Array;
   /** Read-only rendered camera damping anchors and independent simulation/render clocks; `warming`/`liveTicks` are tickBody's holds (__apex.info()). */
   readonly cameraDampingState: () => { eye: number[]; target: number[]; fov: number; previousAnchor: (number | null)[]; nextAnchor: (number | null)[]; renderFrame: number; simulationTime: number; renderTime: number; warming: boolean; liveTicks: number; };
-  /** TT_LAPS — the time-trial distance a daily session stages (ttLaps is the lap LIST). */
-  readonly ttDistance: number;
   /** True while an #announce message is still on screen — a coach mark waits for it. */
   readonly announceBusy: boolean;
   /** CHANGEABLE conditions: the weather walks from the chip's pick to wxArcPlan.to. */
