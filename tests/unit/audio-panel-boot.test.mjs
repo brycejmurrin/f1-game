@@ -45,6 +45,7 @@ function boot({ soundOn, musicEnabled, raceRadio, data = {}, extra = {} }) {
   sb.window = sb;
   const ctx = vm.createContext(sb);
   seedLog(ctx); seedDom(ctx);
+  vm.runInContext(read("js/audio/panel-tone.js"), ctx, { filename: absSrc("js/audio/panel-tone.js") });
   vm.runInContext(read("js/audio/panel.js").replace(/^const\b/gm, "var") + "; globalThis.__audioPanel = AudioPanel;", ctx, { filename: absSrc("js/audio/panel.js") });
   const panel = ctx.__audioPanel.create(G);
   calls.length = 0;
