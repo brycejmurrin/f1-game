@@ -105,6 +105,21 @@ function goodList() {
   return [shot("one", "start"), shot("two", "corner")];
 }
 
+test("fromSaved clamps an all-finite fov pair and passes any other shot through untouched (#7151 row #7114 pin)", () => {
+  const v = FP.SHOTS_VERSION;
+  const shot = (fov) => ({ id: "a", dur: 1, fov });
+  const bad = [[NaN, 40], [36, Infinity], [-Infinity, 40], ["40", 40], [null, 40], [undefined, 40], [{}, 40]];
+  const shots = bad.map(shot);
+  const out = FP.fromSaved({ v, shots });
+  for (let i = 0; i < bad.length; i++) assert.equal(out[i], shots[i], `fov ${JSON.stringify(bad[i])} kept as-is`);
+  const ok = shot([1, 500]), mid = shot([-0, 45.5]);
+  const [o, m] = FP.fromSaved({ v, shots: [ok, mid] });
+  assert.notEqual(o, ok, "a finite pair is copied, never edited in place");
+  assert.deepEqual(Array.from(o.fov), [FP.FOV.min, FP.FOV.max]);
+  assert.deepEqual(ok.fov, [1, 500], "the saved list is not mutated");
+  assert.deepEqual(Array.from(m.fov), [FP.FOV.min, 45.5]);
+});
+
 /* ── the list algebra ─────────────────────────────────────────────────────── */
 
 test("the pickers reach every corner, a normalised one-shot list, and name the height offset", () => {
