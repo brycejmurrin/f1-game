@@ -8,6 +8,13 @@ name: Base run
 # `tip-red:` bulletin); green → the train's red stands and the bisect runs as before. Its own file, not a ci.yml
 # input: ci.yml's dispatch starts ~25 jobs (browser-group.yml's header), and ci.yml stays exactly as it was.
 #
+# SUSPECT PROBES (#9184 row 2): with `car_pr` + `car_sha` the same run folds that one car's head alone onto the base
+# first (merge-train.mjs probeTitle; one dispatch per car of the red train, all in parallel, beside the plain base run).
+# Red on a failed spec → that car is the culprit; green → it rides the next train at full size; anything else (a
+# conflicting fold fails before any spec runs, no junit) → no verdict, and the bisect halves as before. The car's code
+# runs here as it does in its own PR's CI: a same-repository PR head (forks never ride a train), a read-only token,
+# no secret; `--base-run-check` proves the sha is on that PR's head ref before anything is merged.
+#
 # NOT A GATE: nothing requires it. Every input is text from whoever dispatched, so the validate step checks each one
 # (specs against SPEC_FILE and the repo, base_sha as a 40-hex ancestor of the deploy branch, base_run as `train #<n>`)
 # before anything is checked out at it; no input is interpolated into a shell line. Only deploy-branch commits run.
@@ -30,15 +37,26 @@ on:
         description: "who asked, as `train #<n>`; with base_sha it names the run (merge-train.mjs baseRunTitle)"
         required: true
         type: string
+      car_pr:
+        description: "SUSPECT PROBE: a car of that train, as a PR number; empty for the plain base run"
+        required: false
+        type: string
+        default: ""
+      car_sha:
+        description: "SUSPECT PROBE: the head that car rode the red train at (40-hex); with car_pr or not at all"
+        required: false
+        type: string
+        default: ""
 
 # merge-train.mjs finds its run by this exact title (baseRunTitle): keep the two in step.
-run-name: "base-run ${{ inputs.base_sha }} ${{ inputs.base_run }}"
+run-name: "base-run ${{ inputs.base_sha }} ${{ inputs.base_run }}${{ inputs.car_pr && format(' car #{0}', inputs.car_pr) || '' }}"
 
 permissions:
   contents: read
 
 concurrency:
-  group: base-run-${{ inputs.base_run }}
+  # One group per car: a probe never queues behind (or replaces) its siblings or the plain base run.
+  group: base-run-${{ inputs.base_run }}-${{ inputs.car_pr }}
   cancel-in-progress: false
 
 jobs:
@@ -59,11 +77,20 @@ jobs:
           SPECS: ${{ inputs.specs }}
           BASE_SHA: ${{ inputs.base_sha }}
           BASE_RUN: ${{ inputs.base_run }}
+          CAR_PR: ${{ inputs.car_pr }}
+          CAR_SHA: ${{ inputs.car_sha }}
         run: node tools/ci/merge-train.mjs --base-run-check
       - name: Check out the base
         env:
           BASE_SHA: ${{ inputs.base_sha }}
         run: git checkout --quiet --detach "$BASE_SHA"
+      # SUSPECT PROBE: the car alone on the base (the validate step fetched and checked its head). A conflict fails
+      # here, before any spec: no junit, so merge-train reads no verdict and halves as before.
+      - name: Fold the car alone onto the base
+        if: inputs.car_pr != ''
+        env:
+          CAR_SHA: ${{ inputs.car_sha }}
+        run: git -c user.name=merge-train -c user.email=merge-train@users.noreply.github.com merge --quiet --no-ff --no-edit "$CAR_SHA"
       - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
       - name: Playwright Chromium (cached)
         uses: ./.github/actions/playwright-chromium
