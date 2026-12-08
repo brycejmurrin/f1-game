@@ -24,6 +24,7 @@ function paint(file, soundOn) {
   sb.window = sb;
   const ctx = vm.createContext(sb);
   seedLog(ctx); seedDom(ctx);
+  if (file === "js/audio/panel.js") vm.runInContext(read("js/audio/panel-tone.js"), ctx, { filename: path.join(ROOT, "js/audio/panel-tone.js") });
   vm.runInContext(read(file).replace(/^(?:const|var)\b/gm, "var") + "; globalThis.__p = AudioPanel;", ctx, { filename: path.join(ROOT, file) });
   const panel = ctx.__p.create(G);
   if (!panel._stub) panel.init();

@@ -911,6 +911,7 @@ async function precacheAssetLists() {
     "js/data/circuit-lore.js",
     "js/audio/announcer-recorded.js",
     "js/audio/announcer.js",
+    "js/audio/panel-tone.js",
     "js/audio/panel.js",
     "js/audio/driving-cues.js",
     // LAZY_WORKER — worker entry scripts (new Worker, never a page tag)

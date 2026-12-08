@@ -82,6 +82,7 @@ function bootPanelOnAudioInner(radioGlobals = null, { audio = null, stored = nul
   vm.runInContext(read("js/ui/setting-row.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/setting-row.js") });
   // The shell's option rows are not in mini-dom: a recording stub stands in for the real rows.
   if (onPaint) sb.SettingRow = SettingRow;
+  vm.runInContext(read("js/audio/panel-tone.js"), ctx, { filename: absSrc("js/audio/panel-tone.js") });
   vm.runInContext(`${panelSrc()}; globalThis.__audioPanel = AudioPanel;`, ctx, { filename: absSrc("js/audio/panel.js") });
   if (radioGlobals) {
     vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
@@ -111,7 +112,7 @@ test("every ENGINE TONE slider reproduces all named presets and displays the fac
   const ctx = vm.createContext({});
   vm.runInContext(read("js/audio/tone-model.js"), ctx, { filename: absSrc("js/audio/tone-model.js") });
   const { TUNE_DEF, TUNE_RANGE, SOUND_PROFILES } = vm.runInContext("GameAudioToneModel", ctx);
-  const rows = [...read("js/audio/panel.js").matchAll(/\{ k: "(\w+)",\s*id: "(as-t-[\w-]+)",\s*lo: ([\d.]+),\s*step: ([\d.]+) \}/g)]
+  const rows = [...read("js/audio/panel-tone.js").matchAll(/\{ k: "(\w+)",\s*id: "(as-t-[\w-]+)",\s*lo: ([\d.]+),\s*step: ([\d.]+) \}/g)]
     .map((m) => ({ k: m[1], id: m[2], lo: +m[3], step: +m[4] }));
   assert.ok(rows.length >= 20, "found the TONE rows (" + rows.length + ")");
   for (const r of rows) {

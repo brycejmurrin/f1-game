@@ -500,7 +500,7 @@ test("in top gear the rev-limiter chop is a burst, not a wall", async () => {
 });
 
 test("every id the ENGINE TONE panel looks up exists in the shell", () => {
-  // js/audio/panel.js drives this section from tables, so its lookups are
+  // js/audio/panel-tone.js drives this section from tables, so its lookups are
   // `$(t.id)` and `$(t.id + "-v")` — dynamic reads, which
   // tools/check/shell-ids.mjs can only COUNT, never resolve. That is the whole
   // reason its ratchet exists, and raising it (43 -> 50 for this feature) buys
@@ -509,7 +509,7 @@ test("every id the ENGINE TONE panel looks up exists in the shell", () => {
   // shell — the same guarantee `$("as-mvol")` gets for free, restored for the
   // table-driven form. A typo here is otherwise a null dereference inside an
   // IIFE at the moment the player opens the panel.
-  const panel = fs.readFileSync(path.join(ROOT, "js/audio/panel.js"), "utf8");
+  const panel = fs.readFileSync(path.join(ROOT, "js/audio/panel-tone.js"), "utf8");
   const shell = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
   const declared = new Set([...shell.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 
@@ -527,7 +527,7 @@ test("every id the ENGINE TONE panel looks up exists in the shell", () => {
   // Each slider owns TWO nodes: the range input and the <b> that reads its value.
   for (const id of sliders) for (const suffix of ["", "-v"]) if (!declared.has(id + suffix)) missing.push(id + suffix);
   for (const id of [...layers, "as-p", "as-p-sel", "as-t-reset", "as-p-note", "as-engine-details"]) if (!declared.has(id)) missing.push(id);
-  assert.deepEqual(missing, [], "js/audio/panel.js looks up an id that index.html does not declare");
+  assert.deepEqual(missing, [], "js/audio/panel-tone.js looks up an id that index.html does not declare");
 });
 
 test("every sound profile and layer the panel offers is one the engine knows", () => {
@@ -535,7 +535,7 @@ test("every sound profile and layer the panel offers is one the engine knows", (
   // strings, and GameAudio silently falls back to "team" for an unknown
   // profile — so a rename in the engine would leave a button that lights up
   // and does nothing, which is worse than one that throws.
-  const panel = fs.readFileSync(path.join(ROOT, "js/audio/panel.js"), "utf8");
+  const panel = fs.readFileSync(path.join(ROOT, "js/audio/panel-tone.js"), "utf8");
   const A = await_boot();
   // PROFILE_VALUES feeds the PROFILE setting row; the disabled CUSTOM entry
   // (`, true`) is a state, not a pick, and the two-field regex skips it.
@@ -720,7 +720,7 @@ test("every slider spans its trim's FULL range and can land exactly on 1.0", () 
   // one place and not the others — a slider that stops short of its trim's
   // maximum is a control the player cannot reach the end of, and one that
   // cannot hit 1.0 exactly cannot reproduce a neutral trim.
-  const panel = fs.readFileSync(path.join(ROOT, "js/audio/panel.js"), "utf8");
+  const panel = fs.readFileSync(path.join(ROOT, "js/audio/panel-tone.js"), "utf8");
   const shell = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
   const A = boot().GameAudio;
   const range = A.tuneRange();

@@ -17,6 +17,7 @@ const liveSource = (await Promise.all(["tab-utils", "live"].map((name) =>
   readFile(new URL(`../../js/data/${name}.js`, import.meta.url), "utf8")))).join("\n");
 const dataCss = await readFile(new URL("../../css/data.css", import.meta.url), "utf8");
 const audioPanelSource = await readFile(new URL("../../js/audio/panel.js", import.meta.url), "utf8");
+const audioPanelToneSource = await readFile(new URL("../../js/audio/panel-tone.js", import.meta.url), "utf8");
 const menusSource = await readFile(new URL("../../js/ui/select-screen.js", import.meta.url), "utf8");
 
 test("a skipped View Transition cannot raise unhandled animation rejections or apply the screen twice", async () => {
@@ -138,6 +139,7 @@ function audioPanelHarness({ voiceUI = false } = {}) {
   seedGameAudioSignalBridge(sandbox);
   const context = vm.createContext(sandbox);
   seedDom(context);   // the closed-fold summaries paint through Dom.paintFold
+  vm.runInContext(audioPanelToneSource, context, { filename: absSrc("js/audio/panel-tone.js") });
   vm.runInContext(`${audioPanelSource}\nglobalThis.__panel = AudioPanel;`, context,
     { filename: absSrc("js/audio/panel.js") });
   return { panel: context.__panel.create(G), G, nodes, calls, writes, wired, voices, tunes, GameAudio };

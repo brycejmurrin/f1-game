@@ -1293,6 +1293,7 @@ const LAZY_AUDIO = [
   "js/data/circuit-lore.js",   // CircuitLore: the announcer's authored half (and flyby-seq's corner lines); typeof-guarded readers
   "js/audio/announcer-recorded.js",
   "js/audio/announcer.js",
+  "js/audio/panel-tone.js",    // AudioPanelTone: the ENGINE TONE section the panel builds at construction (#9274 m2)
   "js/audio/panel.js",
   "js/audio/driving-cues.js",
 ];
@@ -1312,6 +1313,7 @@ const LAZY_AUDIO_EDGES = [
   ["js/audio/radio-voice.js", "js/audio/announcer.js"],
   ["js/audio/announcer-recorded.js", "js/audio/announcer.js"],
   ["js/audio/engine.js", "js/audio/panel.js"],
+  ["js/audio/panel-tone.js", "js/audio/panel.js"], // the panel's create() builds the tone section
   ["js/audio/radio-voice.js", "js/audio/panel.js"],
   ["js/audio/announcer.js", "js/audio/panel.js"],
 ];
