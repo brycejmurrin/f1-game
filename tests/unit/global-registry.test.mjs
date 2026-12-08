@@ -63,6 +63,9 @@ const MULTI_GLOBAL = {
   // eagerScripts is exact, so LazyEditorDoor shares dom.js's slot (#7927 m4b).
   // It is not a Dom method: Dom stays free of G. Program-level var LazyEditorDoor.
   "js/ui/dom.js": ["Dom", "LazyEditorDoor"],
+  // #9562 m1: GameModes (the one G.flow/G.session writer) shares session-entry.js's eager slot;
+  // session-kind.js is LAZY_RACE_SESSION and the title doors fire before it lands.
+  "js/race/session-entry.js": ["GameModes", "SessionEntry"],
   // Title-boot audio stub: installs the full LAZY_AUDIO surface so menus do not
   // throw; ensureAudio() reinjects the real modules (var reassignment).
   "js/audio/stub.js": [

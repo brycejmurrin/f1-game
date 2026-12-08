@@ -79,7 +79,7 @@ test("each title-flow door writes the same {flow, session} pair, in order, and n
 // Shrink-only pin: direct `G.flow =` / `G.session =` write lines outside the one writer's file.
 // 24 on f1d469e6; m1 re-points title-flow's 6 (≤ 18); m2 takes it to 0 (#9562).
 const WRITER = "js/race/session-entry.js";
-const CEILING = 24;
+const CEILING = 18;
 function directWriteLines() {
   const rows = [];
   const walk = (dir) => {
