@@ -524,3 +524,40 @@ test("a temporary benchmark mirror override leaves the player's preference intac
   assert.equal(h.mp.drawing(), false);
   assert.equal(h.stored.hudMirror, "on");
 });
+
+// #9435: a HELD mirror frame (eye within RERANK_M, inside RERANK_EVERY) copied only the tail-lights, so the ranked lamps
+// kept the colour of the frame that ranked them. It now re-asks viewLights from the held eye: rank held, colour fresh.
+test("a held mirror frame keeps the lamp rank but takes this frame's lamp colour (#9435)", () => {
+  const h = boot({ mode: "on", rankLights: true });
+  const lamps = [];
+  for (let i = 0; i < 60; i++) lamps.push(i % 2 ? 8 : -8, 8, 90 - i * 4, 1, 0.9, 0.7, 40, 0, -1, 0, 0.5, 0.2, 0, 0, 1);
+  const track = { _lights: lamps };
+  let rear = null;
+  const begin = h.gfx.mirrorBegin;
+  h.gfx.mirrorBegin = (frame, w, height) => { rear = Array.from(frame.lights); return begin(frame, w, height); };
+  const pass = (t, scale) => {
+    h.frame.time = t; h.clock.t = t * 1000;   // FrameLights' entry ramp runs on performance.now()
+    h.FL.setFrameLights(h.frame, track, [{}, {}], [0, 1.2, 100], scale, [0, 0, 1], false);
+    h.frame.tailStart = (h.frame.lights.length / 15) | 0; h.frame.tailCount = 0;
+    rear = null; h.render();
+    assert.ok(rear, "the mirror drew");
+    return rear;
+  };
+  const z = (L) => L.filter((_, i) => i % 15 === 2);
+  const rgb = (L) => L.filter((_, i) => i % 15 >= 3 && i % 15 <= 5);
+  // Warm up past the entry ramp (lamps fade in on wall time), then stop on a pass that RANKED, so the next is held.
+  let a, t = 0;
+  for (let i = 0; i < 40; i++) {
+    const r0 = h.mp.state().lampRanks;
+    a = pass(t += 0.5, 1);
+    if (i >= 8 && h.mp.state().lampRanks > r0) break;
+  }
+  assert.ok(Math.max(...a.filter((_, i) => i % 15 === 3)) > 0, "precondition: the warmed mirror lamps are lit");
+  const ranks = h.mp.state().lampRanks, held = h.mp.state().lampHeld;
+  const b = pass(t + 0.5, [0.2, 0.4, 1]);   // a new per-channel lamp scale (LAMP LEVEL / TEMPERATURE), same places
+  assert.equal(h.mp.state().lampRanks, ranks, "no new rank: the second pass is inside the hold");
+  assert.equal(h.mp.state().lampHeld, held + 1, "the second pass was a held frame");
+  assert.deepEqual(z(b), z(a), "the held rank keeps its lamps in the same order");
+  assert.notDeepEqual(rgb(b), rgb(a), "and the held lamps carry this frame's colour, not the ranked frame's");
+  for (let i = 0; i < b.length; i += 15) assert.ok(b[i + 5] > b[i + 3], `lamp ${i / 15} is the new blue tint`);
+});
