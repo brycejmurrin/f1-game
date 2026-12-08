@@ -1089,8 +1089,8 @@ const TLX = (function () {
             return;
           }
           if (!document.hidden) {
-            try { localStorage.setItem("apex26.envProbeOff", "1"); } catch (_) { /* no storage: the knob stays as-is and the tier gate is the only defence left */ }
-            try { localStorage.setItem("apex26.perChunkOff", "1"); } catch (_) { /* ditto — nothing in this handler may throw */ }
+            try { LoopHealth.gfxLatch.hold("envProbeOff"); } catch (_) { /* no storage: the knob stays as-is and the tier gate is the only defence left */ }
+            try { LoopHealth.gfxLatch.hold("perChunkOff"); } catch (_) { /* ditto — nothing in this handler may throw */ }
           } else {
             // HIDDEN loss: iOS drops the device of a backgrounded tab as a
             // matter of course. Reloading now (and counting it against the
