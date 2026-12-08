@@ -201,6 +201,27 @@ const PostCommon = (function () {
     return str * (PerfGov.lookPostShed && PerfGov.lookPostShed() ? 0.22 : 0.55);
   }
 
+  // One lamp-halo billboard, GLX + TLX drawGlow (#9283 m2; WGX keeps its copy, D-049). lights is the 15-float
+  // frame.lights record stream, o a record offset. Writes [cx,cy,cz,r,g,b,brad] into out (Float64Array(7): the
+  // callers compare Math.fround of these against their Float32 stream) and returns false for no halo: glareW
+  // (field 14) 0 = a fixture-less light, or the lamp is past the 170 m near-field fade (lens glare is a near-field
+  // veil; far lamps already bloom on their emissive heads). Colours carry PHYSICAL intensities: normalised to a
+  // display-scale corona that keeps the hue. brad: a ~2 m lens halo scaled by the glare weight, not a beam cone.
+  function glowLamp(lights, o, ex, ey, ez, out) {
+    const glareW = lights[o + 14];
+    if (!(glareW > 0)) return false;
+    const cx = lights[o], cy = lights[o + 1], cz = lights[o + 2];
+    const dxE = cx - ex, dyE = cy - ey, dzE = cz - ez;
+    const fade = Math.min(1, Math.max(0, (170 - Math.sqrt(dxE * dxE + dyE * dyE + dzE * dzE)) / 110));
+    if (fade <= 0) return false;
+    const r = lights[o + 3], g = lights[o + 4], b = lights[o + 5];
+    const cm = Math.max(r, g, b) || 1;
+    const csc = Math.min(1, 3.2 / cm) * (0.5 + 0.5 * Math.min(1, cm / 40)) * fade * glareW;
+    out[0] = cx; out[1] = cy; out[2] = cz; out[3] = r * csc; out[4] = g * csc; out[5] = b * csc;
+    out[6] = Math.min(2.2, lights[o + 6] * 0.10) * (0.7 + 0.6 * Math.min(glareW, 2));
+    return true;
+  }
+
   // #7141 (#6479 rows 2+4). ONE table of what a backend uses when game.js's frame builder / atmosphere.js left a
   // field off (a garage or probe frame): fogColor is the TLX value (Bryce's D1, 2026-11-25). WGX is frozen (D-049)
   // and keeps its own [0.5,0.6,0.7]; tests/unit/render-frame-defaults.test.mjs pins the difference.
@@ -309,6 +330,6 @@ const PostCommon = (function () {
     return worst > 0 ? Math.log2(worst) : -Infinity;
   }
 
-  return { makeDirtCanvas, keepNearest, hdrGradeOn, sunScreen, flareTapsDepth, knob, FRAME_DEFAULTS, frameDefault, isSoftwareRenderer, sunShadowStrength, roadReflection, softwareGlowScale, softwareRaceShed, mipFootprintLod, spatialUpscaleOn };
+  return { makeDirtCanvas, keepNearest, hdrGradeOn, sunScreen, flareTapsDepth, knob, FRAME_DEFAULTS, frameDefault, isSoftwareRenderer, sunShadowStrength, roadReflection, softwareGlowScale, softwareRaceShed, mipFootprintLod, spatialUpscaleOn, glowLamp };
 })();
 Object.freeze(PostCommon);

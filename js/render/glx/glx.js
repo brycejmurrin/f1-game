@@ -155,7 +155,7 @@ const GLXBackend = (function () {
   // Probe draw-distance cull, metres. Counted reach in docs/PERF-FINDINGS.md /
   // tools/gfx/chunk-reach.cjs. A face is 90 deg across ENV_SIZE pixels = 1.41 deg/px,
   // so a 20 m building subtends ~5.4 px at 150 m and 0.9 px at the 900 m far plane.
-  const ENV_CULL_M = 150;
+  const ENV_CULL_M = InstCells.ENV_CULL_M;   // 150
   let envTex = null, envFBO = null, envDepthRB = null, envDummyTex = null;
   let _envDisabled = false;   // envInit() found the probe FBO incomplete: analytic reflections only
   let envFacesMask = 0, envReady = false, _envActive = false;
@@ -2138,16 +2138,8 @@ const GLXBackend = (function () {
     }
     // There is one camera GPU instance buffer, so only its resident pack can be
     // a hit. The shadow path never consults or writes that cache.
-    let samePack = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog);
-    if (samePack) {
-      let po = 0;
-      for (let pi = 0; pi < 6 && samePack; pi++) {
-        const p = planes[pi];
-        for (let k = 0; k < 4; k++, po++) {
-          if (batch._cullPlanes[po] !== p[k]) { samePack = false; break; }
-        }
-      }
-    }
+    const samePack = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog)
+      && InstCells.samePlanes(batch, planes);
     if (samePack) { batch.visible = batch._cullN; return batch._cullN; }
     // CELL-SET KEY (ON; apex26.instCellCache=0 disables — docs/notes/PERF-FINDINGS 2c).
     // The pack is a deterministic function of the surviving cell set, so this
@@ -2508,6 +2500,7 @@ const GLXBackend = (function () {
   // drawSky, before present) so the glare lands in the scene buffer and
   // participates in bloom. `str` scales halo brightness (0 disables).
   const _glowCorners = [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]];
+  const _glowLamp = new Float64Array(7);   // PostCommon.glowLamp out: [cx,cy,cz,r,g,b,brad]
   function drawGlow(lights, str) {
     if (ctxGone() || !glowProg || !lights || !lights.length || !(str > 0)) return;
     frontCCW();
@@ -2525,26 +2518,10 @@ const GLXBackend = (function () {
       // Per-lamp glare weight (record field 14): 0 = fixture-less light (edge
       // washers) that must never paint a floating halo; >1 = big soft glare
       // (heritage globes, flood banks).
-      const glareW = lights[o + 14];
-      if (!(glareW > 0)) continue;
-      const cx = lights[o], cy = lights[o + 1], cz = lights[o + 2];
-      // Lens glare is a NEAR-FIELD veiling effect. Distant sources already read
-      // as bloom on their emissive head geometry — a halo billboard out there is
-      // a detached orb hanging in the sky (elevated flood heads especially).
-      const dxE = cx - ex, dyE = cy - ey, dzE = cz - ez;
-      const dEye = Math.sqrt(dxE * dxE + dyE * dyE + dzE * dzE);
-      const fade = Math.min(1, Math.max(0, (170 - dEye) / 110));
-      if (fade <= 0) continue;
-      // Light colours carry PHYSICAL intensities (hundreds, for the inverse-square
-      // shader) — normalise to a display-scale corona colour that keeps the hue.
-      let r = lights[o + 3], g = lights[o + 4], b = lights[o + 5];
-      const rad = lights[o + 6];
-      const cm = Math.max(r, g, b) || 1;
-      const csc = Math.min(1, 3.2 / cm) * (0.5 + 0.5 * Math.min(1, cm / 40)) * fade * glareW;
-      r *= csc; g *= csc; b *= csc;
-      // Billboard size: a small LENS HALO hugging the lamp head — NOT a beam cone.
-      // Sized to the lens housing (~2 m) and scaled by the lamp's glare weight.
-      const brad = Math.min(2.2, rad * 0.10) * (0.7 + 0.6 * Math.min(glareW, 2));
+      // Skip, near-field fade, colour normalise and halo size: PostCommon.glowLamp.
+      if (!PostCommon.glowLamp(lights, o, ex, ey, ez, _glowLamp)) continue;
+      const cx = _glowLamp[0], cy = _glowLamp[1], cz = _glowLamp[2];
+      const r = _glowLamp[3], g = _glowLamp[4], b = _glowLamp[5], brad = _glowLamp[6];
       if (dirty || glowData[p + 2] !== fr(cx) || glowData[p + 3] !== fr(cy) || glowData[p + 4] !== fr(cz)
         || glowData[p + 5] !== fr(r) || glowData[p + 6] !== fr(g) || glowData[p + 7] !== fr(b) || glowData[p + 8] !== fr(brad)) {
         for (let v = 0, q = p; v < 6; v++) {

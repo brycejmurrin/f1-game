@@ -1510,7 +1510,7 @@ const TLX = (function () {
           reason: String(reason || "Post-processing failed").replace(/\s+/g, " ").slice(0, 160) };
       }
       const ENV_SIZE = _detailOpt("envMap") ? 128 : 64;
-      const ENV_CULL_M = 150;
+      const ENV_CULL_M = InstCells.ENV_CULL_M;   // 150
       let envRT = null, envDummy = null;
       // REAR-VIEW MIRROR (js/render/shared/mirror-pass.js). The env probe's
       // shape with a 2-D target: mirrorBegin (before begin(), like a probe
@@ -2447,16 +2447,8 @@ const TLX = (function () {
         const eye = shadow ? null : (_mirActive ? _mirEye : frameEye);
         const cd = shadow ? 0 : (_mirActive ? _mirCull : frameCullDist);
         const fog = shadow ? null : (_mirActive ? _mirFog : frameCullFog);
-        let samePack = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog);
-        if (samePack) {
-          let po = 0;
-          for (let pi = 0; pi < 6 && samePack; pi++) {
-            const p = planes[pi];
-            for (let k = 0; k < 4; k++, po++) {
-              if (batch._cullPlanes[po] !== p[k]) { samePack = false; break; }
-            }
-          }
-        }
+        const samePack = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog)
+          && InstCells.samePlanes(batch, planes);
         if (samePack) { batch.visible = batch._cullN; return batch._cullN; }
         // CELL-SET KEY (GLX/WGX parity; apex26.instCellCache=0 disables —
         // docs/notes/PERF-FINDINGS 2c). A moving camera never repeats its
@@ -3167,6 +3159,7 @@ const TLX = (function () {
       const lineStream = { geo: null, ib: null, cap: 0, min: 2048 * 2, stride: 7,
         attrs: [["position", 3, 0], ["lineAcross", 1, 3], ["lineSpeed", 1, 4], ["lineZone", 1, 5], ["lineAlong", 1, 6]] };
       const glowStream = { geo: null, ib: null, cap: 0 };
+      const _glowLamp = new Float64Array(7);   // PostCommon.glowLamp out: [cx,cy,cz,r,g,b,brad]
       let _wrapPart = true;   // R9 A/B handle: apex26.tlxPartWrap=0 restores the copy into TLX's own array
       _wrapPart = TLXUtil.latchOn("apex26.tlxPartWrap");
       const PART_ATTRS = [["fxCorner", 2, 0], ["position", 3, 2], ["fxColor", 3, 5], ["fxSize", 1, 8], ["fxAlpha", 1, 9]];
@@ -6233,19 +6226,9 @@ const TLX = (function () {
           const ex = frameEye ? frameEye[0] : 0, ey = frameEye ? frameEye[1] : 0, ez = frameEye ? frameEye[2] : 0;
           for (let i = 0; i < nL; i++) {
             const o = i * 15;
-            const glareW = lights[o + 14];   // 0 = fixture-less light — no halo
-            if (!(glareW > 0)) continue;
-            const cx = lights[o], cy = lights[o + 1], cz = lights[o + 2];
-            const dxE = cx - ex, dyE = cy - ey, dzE = cz - ez;
-            const dEye = Math.sqrt(dxE * dxE + dyE * dyE + dzE * dzE);
-            const fade = Math.min(1, Math.max(0, (170 - dEye) / 110));
-            if (fade <= 0) continue;
-            let r = lights[o + 3], g = lights[o + 4], b = lights[o + 5];
-            const rad = lights[o + 6];
-            const cm = Math.max(r, g, b) || 1;
-            const csc = Math.min(1, 3.2 / cm) * (0.5 + 0.5 * Math.min(1, cm / 40)) * fade * glareW;
-            r *= csc; g *= csc; b *= csc;
-            const brad = Math.min(2.2, rad * 0.10) * (0.7 + 0.6 * Math.min(glareW, 2));
+            if (!PostCommon.glowLamp(lights, o, ex, ey, ez, _glowLamp)) continue;   // no halo / out of reach
+            const cx = _glowLamp[0], cy = _glowLamp[1], cz = _glowLamp[2];
+            const r = _glowLamp[3], g = _glowLamp[4], b = _glowLamp[5], brad = _glowLamp[6];
             if (dirty || out[p] !== fr(cx) || out[p + 1] !== fr(cy) || out[p + 2] !== fr(cz) || out[p + 3] !== fr(r)
               || out[p + 4] !== fr(g) || out[p + 5] !== fr(b) || out[p + 6] !== fr(brad)) {
               out[p] = cx; out[p + 1] = cy; out[p + 2] = cz;

@@ -1,0 +1,15 @@
+{
+  "files": {
+    "js/render/glx/glx.js": {
+      "lines": -23
+    },
+    "js/render/three/tlx.js": {
+      "lines": -17
+    }
+  },
+  "tree": {
+    "assertPins": 2,
+    "assertPinsAll": 2,
+    "eagerCodeBytes": 829
+  }
+}
