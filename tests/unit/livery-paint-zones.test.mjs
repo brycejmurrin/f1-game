@@ -380,3 +380,62 @@ test("normalizeImported still remaps a catalog id collision after filtering hole
   assert.equal(out.selectedId, out.liveries[0].id);
   assert.equal(out.repaired, 1);
 });
+
+// THE ONE COLOUR PARSER (#9201 row 8, Gardener #9195). CarMaterials.zoneColour reads an [r,g,b]
+// array or a 6-digit hex into 0..1 floats; car-wheels' tint reader (rimTint / caliperTint /
+// sidewallInk, seen through CarWheels.tints) answers the same table, plus null for an unset value.
+// Pinned against the two copies before they became one. The context loads in MANIFEST order:
+// car-wheels.js evaluates before car-materials.js, so the wheel side reaches CarMaterials at call time.
+const C3 = (() => {
+  const ctx = vm.createContext({ console, Math, Object, Array, Float32Array, JSON, Number, String, Boolean, isFinite, Map, Set, WeakMap });
+  for (const f of ["js/core/log.js", "js/car/car-wheels.js", "js/car/car-material-shade.js", "js/car/car-materials.js"])
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  return { M: vm.runInContext("CarMaterials", ctx), W: vm.runInContext("CarWheels", ctx) };
+})();
+const plain3 = (v) => v == null ? v : Array.from(v);
+const hex3 = (n) => [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255];
+const COLOUR_TABLE = [   // [input, expected]
+  [[0.1, 0.2, 0.3], [0.1, 0.2, 0.3]],
+  [[0.1, 0.2, 0.3, 0.9], [0.1, 0.2, 0.3]],   // extra channels dropped
+  [[2, -1, 0.5], [2, -1, 0.5]],               // no clamp here: callers clamp
+  [[0.1, 0.2], null],                         // short array
+  [[], null],
+  [[0.1, NaN, 0.3], null],
+  [[0.1, Infinity, 0.3], null],
+  [[0.1, "0.2", 0.3], null],
+  ["#aabbcc", hex3(0xaabbcc)],
+  ["aabbcc", hex3(0xaabbcc)],
+  ["#AABBCC", hex3(0xaabbcc)],
+  ["#000000", [0, 0, 0]],
+  ["#ffffff", [1, 1, 1]],
+  ["#abc", null],                             // 3-digit hex is not read
+  ["#aabbccdd", null],
+  ["#gg0000", null],
+  [" #aabbcc", null],
+  ["", null],
+  [null, null],
+  [undefined, null],
+  [0, null],
+  [0xaabbcc, null],
+  [{ r: 1, g: 0, b: 0 }, null],
+];
+
+test("colour parser: CarMaterials.zoneColour answers the table with a fresh array", () => {
+  for (const [v, want] of COLOUR_TABLE) assert.deepEqual(plain3(C3.M.zoneColour(v)), want, JSON.stringify(v));
+  const src = [0.1, 0.2, 0.3];
+  assert.notEqual(C3.M.zoneColour(src), src);
+});
+
+test("colour parser: car-wheels tints read rimTint / caliperTint / sidewallInk through the same table", () => {
+  const slot = { rimTint: "rim", caliperTint: "cal", sidewallInk: "ink" };
+  for (const [v, want] of COLOUR_TABLE) {
+    for (const field of Object.keys(slot)) {
+      const t = C3.W.tints({ [field]: v });
+      assert.deepEqual(plain3(t[slot[field]]), want, `${field} = ${JSON.stringify(v)}`);
+      if (want == null) assert.equal(t.key, "", `${field} = ${JSON.stringify(v)}: no tint, no key`);
+    }
+  }
+  for (const liv of [null, undefined, 0, "", "ferrari", {}, { rimTint: null, caliperTint: "", sidewallInk: 0 }])
+    assert.equal(C3.W.tints(liv).key, "", JSON.stringify(liv));
+  assert.equal(C3.W.tints({ rimTint: "#ff0000", caliperTint: [0, 0, 1] }).key, "|w255,0,0;0,0,255");
+});
