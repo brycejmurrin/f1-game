@@ -24,7 +24,7 @@ import { REPO } from "../../tools/ci/github-api.mjs";
 const OWN_PAGES = { event: "push", head_repository: { full_name: REPO } };
 import { parse as parseYAML } from "yaml";
 import { planHash } from "../../tools/ci/ready-gate.mjs";
-import { RETEST_BROAD, broadRetest, readScreen, TRAIN_IDLE_MIN } from "../../tools/ci/merge-train.mjs";
+import { RETEST_BROAD, broadRetest, readScreen, TRAIN_IDLE_MIN, trainOnlyGate } from "../../tools/ci/merge-train.mjs";
 import { AGENT_APP_SLUG, byAgent, byOwner } from "../../tools/ci/lib/provenance.mjs";
 import { BOUND_MAX_AGE_MIN, receiptVerdict, writeReceipt, readReceipt, receiptPath, mainCheckout, MAX_AGE_MIN, GATE_FILES, gateFileHashes, gateFilesVerdict, gateClosure, staticImports, MAX_FUTURE_S, headPinProblem } from "../../tools/lib/gate-receipt.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
@@ -1320,7 +1320,7 @@ test("land.yml retry job: actions write only, no checkout, no repo code, no secr
   assert.deepEqual(j.needs, ["resolve", "post", "arm"]);
   assert.equal(runsRepoCode(j), false);
   assert.equal(usesSecret(j), false, "GITHUB_TOKEN: its workflow_dispatch is one of the two events it may start");
-  const needs = (post, arm) => ({ needs: { resolve: { result: "success" }, post: { outputs: { retry: post } }, arm: { outputs: { retry: arm } } } });
+  const needs = (post, arm) => ({ needs: { resolve: { result: "success", outputs: {} }, post: { outputs: { retry: post } }, arm: { outputs: { retry: arm } } } });
   assert.equal(ghExpr(j.if, needs("[]", "")), false);
   assert.equal(ghExpr(j.if, needs("", "")), false, "post skipped");
   assert.equal(ghExpr(j.if, needs('[{"number":7}]', "")), true);
@@ -4128,7 +4128,7 @@ test("research-ci row 4: a ci=TRAIN wait kicks the train build when no train is 
 
 test("#7047 (#6913 phase 3): post's kick dispatches the train build at once (stale sweep: train-screen + train); no kick, no build", () => {
   const run = LAND.jobs.retry.steps[0].run;
-  const needs = (o) => ({ needs: { resolve: { result: "success" }, post: { outputs: { retry: "[]", kick: "false", ...o } }, arm: { outputs: { retry: "" } } } });
+  const needs = (o) => ({ needs: { resolve: { result: "success", outputs: { kick: "false" } }, post: { outputs: { retry: "[]", kick: "false", ...o } }, arm: { outputs: { retry: "" } } } });
   assert.equal(ghExpr(LAND.jobs.retry.if, needs({ kick: "true" })), true, "a kick alone starts the retry job");
   assert.equal(ghExpr(LAND.jobs.retry.if, needs({})), false);
   const go = (kick, asked = []) => runStep(run, { ATTEMPT: "0", POST_RETRY: JSON.stringify(asked), ARM_RETRY: "", KICK: kick, FAKE_WRAPPER_CHECKS: "null" });
@@ -4146,6 +4146,121 @@ test("#7047 (#6913 phase 3): post's kick dispatches the train build at once (sta
   assert.deepEqual(posts(r), [], "no kick, nothing asked: no dispatch");
   r = go("true", [{ number: 7, head: HEAD7 }]);
   assert.equal(posts(r).length, 2, "a kick and a re-gate both go out");
+});
+
+// #9184 row 3a (#9104: 12 of 30 cars waited over 2 h): a car that moves aboard the open train made it stale, yet the
+// train waited for its own CI before the build closed it. resolve now kicks the build at once (retry's stale sweep).
+test("#9184 row 3a: a push to, or `land` lost by, a car the open train lists kicks the train build at once; an unchanged or unlisted car does not", () => {
+  const pick = LAND.jobs.resolve.steps.find(s => s.id === "pick").run;
+  const OLD = "d".repeat(40);
+  const train = (cars, o = {}) => ({ number: 90, draft: false, head: { ref: "train/20261208T0100-7", sha: TIP_B, repo: { full_name: "o/r" } },
+    labels: [{ name: "train" }, { name: "land" }], body: `## Cars\n<!-- merge-train ${JSON.stringify({ cars })} -->\n`, ...o });
+  const go = (board, pr = {}, extra = {}) => runStep(pick, { EVENT: "pull_request_target", ACTION: "synchronize", PR_NUMBER: "7", FAKE_PR: pr7(pr),
+    FAKE_ARM_BOARD: JSON.stringify(board), GITHUB_EVENT_PATH: "missing.json", ...extra });
+  let r = go([train([{ pr: 7, head: OLD }, { pr: 8, head: TIP_A }])]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.out.kick, "true", "the car's head moved under train #90: build now");
+  r = go([train([{ pr: 7, head: HEAD7 }])], { labels: [] }, { ACTION: "unlabeled" });
+  assert.equal(r.out.kick, "true", "`land` removed from a car: build now");
+  for (const [why, board, pr] of [
+    ["the car is unchanged", [train([{ pr: 7, head: HEAD7 }])], {}],
+    ["the car is not aboard", [train([{ pr: 8, head: OLD }])], {}],
+    ["no train is open", [], {}],
+    ["a held train is not in flight", [train([{ pr: 7, head: OLD }], { labels: [{ name: "train" }, { name: "land" }, { name: "hold" }] })], {}],
+    ["a draft train is not in flight", [train([{ pr: 7, head: OLD }], { draft: true })], {}],
+    ["a train PR is no car", [train([{ pr: 7, head: OLD }])], { head: { sha: HEAD7, ref: "train/x" } }],
+  ]) {
+    r = go(board, pr);
+    assert.equal(r.status, 0, `${why}: ${r.stderr}`);
+    assert.equal(r.out.kick, "false", why);
+  }
+  r = go([train([{ pr: 7, head: OLD }])], {}, { GH_ARM_LIST_ERROR: "HTTP 502" });
+  assert.equal(r.out.kick, "false", "an unreadable board kicks nothing (the train's own close still catches it)");
+  r = runStep(pick, { EVENT: "workflow_dispatch", IN_PR: "7", IN_HEAD: HEAD7, IN_ATTEMPT: "1", FAKE_PR: pr7(), FAKE_ARM_BOARD: JSON.stringify([train([{ pr: 7, head: OLD }])]) });
+  assert.equal(r.out.kick, "false", "only a direct PR event: a re-gate dispatch moved nothing");
+  // resolve's kick reaches retry with post skipped, and retry's KICK carries either kick.
+  const out = (pick, rows) => ({ steps: { pick: { outputs: { kick: pick } }, rows: { outputs: { kick: rows } } } });
+  assert.equal(ghExpr(LAND.jobs.resolve.outputs.kick, out("true", "")), "true");
+  assert.equal(ghExpr(LAND.jobs.resolve.outputs.kick, out("", "true")), "true");
+  assert.equal(ghExpr(LAND.jobs.resolve.outputs.kick, out("false", "")), "false");
+  const needs = (rk, pk) => ({ needs: { resolve: { result: "success", outputs: { kick: rk } }, post: { outputs: { kick: pk } }, arm: { outputs: {} } } });
+  assert.equal(ghExpr(LAND.jobs.retry.if, needs("true", undefined)), true, "post skipped: resolve's kick alone starts retry");
+  assert.equal(ghExpr(LAND.jobs.retry.steps[0].env.KICK, needs("true", undefined)), "true");
+  assert.equal(ghExpr(LAND.jobs.retry.steps[0].env.KICK, needs("false", "true")), "true");
+  assert.equal(ghExpr(LAND.jobs.retry.steps[0].env.KICK, needs("false", "false")), "false");
+});
+
+// #9184 row 7: a `ci=TRAIN` car (D-061) can never arm alone, yet each verdict ran a post job and each sweep re-gated it
+// (about 365 retry and sweep dispatches in 48 h). The rows step parks it with the same line post wrote.
+test("#9184 row 7: the rows step parks a ci=TRAIN row itself (no land-gate, post, arm or retry job) and kicks only with no train in flight", () => {
+  const run = LAND.jobs.resolve.steps.find(s => s.id === "rows").run;
+  const AT = "2026-12-08T01:00:00Z";
+  const line = (ci) => `= merge-gate waiting — open=ok hold=ok plan=ok ci=${ci} config=ok pr=#7 sha=${HEAD7} tip=${TIP_A}`;
+  const gate = (state, description, at) => JSON.stringify([{ context: "gate", state, description, created_at: at }]);
+  const go = (extra = {}, ci = "TRAIN") => runStep(`node() { printf '%s\\n' "$FAKE_NODE_OUT"; return 3; }\n${run}`, {
+    PRS: JSON.stringify([{ number: 7, head: HEAD7 }]), VALIDATED_TIP: "", POSTONLY: "[]", AT, FAKE_NODE_OUT: line(ci), FAKE_ARM_BOARD: "[]", ...extra });
+  const posted = (r) => r.calls.filter((c) => c.startsWith("body ")).map((c) => JSON.parse(c.slice(5)));
+  let r = go();
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual([r.out.rows, r.out.gated, r.out.parked, r.out.settled, r.out.kick], ["[]", "[]", "[7]", "true", "true"], "no train in flight: parked, and the build is kicked");
+  assert.deepEqual(posted(r), [{ state: "pending", context: "gate", description: [...line("TRAIN")].slice(0, 140).join(""), target_url: "https://github.com/o/r/actions/runs/1" }], "post's own text, cut to 140 as write_gate cuts it");
+  assert.equal(trainOnlyGate(posted(r)[0].description), true, "merge-train still counts the car a train-only orphan");
+  r = go({ FAKE_ARM_BOARD: JSON.stringify([trainPR()]) });
+  assert.deepEqual([r.out.parked, r.out.kick], ["[7]", "false"], "a train in flight: parked, nothing to kick");
+  r = go({ FAKE_STATUSES: gate("pending", [...line("TRAIN")].slice(0, 140).join(""), "2026-12-08T00:30:00Z") });
+  assert.deepEqual([r.out.parked, posted(r).length], ["[7]", 0], "already parked: no status write");
+  for (const [why, extra, ci] of [
+    ["an armed or train PR goes to post", { POSTONLY: "[7]" }],
+    ["a newer gate is post's to judge", { FAKE_STATUSES: gate("success", "= merge-gate passed", "2026-12-08T01:00:30Z") }],
+    ["an unreadable board leaves it to post", { GH_ARM_LIST_ERROR: "HTTP 502" }],
+    ["a failed write leaves it to post", { GH_POST_RC: "1" }],
+    ["a CI wait is not a train wait", {}, "WAIT"],
+  ]) {
+    r = go(extra, ci);
+    assert.equal(r.status, 0, `${why}: ${r.stderr}`);
+    assert.deepEqual([JSON.parse(r.out.rows).map((x) => x.number), r.out.parked, r.out.settled], [[7], "[]", "false"], why);
+  }
+  const post = (o) => ghExpr(LAND.jobs.post.if, { needs: { resolve: { result: "success", outputs: { validated_tip: "", landable: "true", selected: "[]", notasked: "[]", disarm: "[]", ...o } } } });
+  assert.equal(post({ settled: "true" }), false, "every row parked: no post job");
+  assert.equal(post({ settled: "" }), true, "a failed rows step still reaches post (will retry)");
+  assert.equal(post({ settled: "true", notasked: '[{"number":8}]' }), true, "post's other inputs still start it");
+});
+
+test("#9184 row 7: the sweep never re-gates a parked ci=TRAIN car; a CI completion its gate already measured starts no gate job", () => {
+  const sweep = LAND.jobs.sweep.steps.find((st) => st.name.startsWith("Re-gate the land PRs")).run;
+  const h = "1".repeat(40);
+  const TRAIN_LINE = `= merge-gate waiting — open=ok hold=ok plan=ok ci=TRAIN config=ok pr=#7 sha=${h} tip=${TIP_A}`;
+  const car = (o = {}) => ({ number: 7, headRefOid: h, headRefName: "claude/x", isDraft: false, labels: [{ name: "land" }], autoMergeRequest: null, ...o });
+  const sw = (description, lands = [car()]) => runStep(sweep, { FAKE_LANDS: JSON.stringify(lands), STALE_MAX: "4",
+    FAKE_STATUSES: JSON.stringify({ [h]: [{ context: "gate", state: "pending", created_at: "2026-01-01T01:00:00Z", description }] }),
+    FAKE_RUNS: JSON.stringify({ workflow_runs: [{ status: "completed", conclusion: "success", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:30:00Z" }] }) });
+  const sent = (r) => r.calls.filter((c) => c.includes("land.yml/dispatches")).map((c) => Number(/inputs\[pr\]=(\d+)/.exec(c)[1]));
+  let r = sw(TRAIN_LINE);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(sent(r), [], "deferred to the train: the build boards it, no re-gate");
+  assert.deepEqual(r.stdout.split("\n").filter((l) => l.startsWith("#7:")), ["#7: deferred to the train (ci=TRAIN); the train build boards it"]);
+  assert.deepEqual(sent(sw(TRAIN_LINE, [car({ autoMergeRequest: {} })])), [7], "an armed car is re-gated as before");
+  assert.deepEqual(sent(sw(TRAIN_LINE.replace("ci=TRAIN", "ci=WAIT"))), [7], "a stale CI wait is re-gated as before");
+  // resolve on a CI completion: the gate posted after that run finished already measured it.
+  const pick = LAND.jobs.resolve.steps.find(s => s.id === "pick").run;
+  const TL = TRAIN_LINE.replace(h, HEAD7);
+  const done = (statuses, pr = {}) => runStep(pick, { EVENT: "workflow_run", RUN_NAME: "CI", RUN_CONCLUSION: "success", RUN_BRANCH: "claude/x", RUN_REPO: "o/r",
+    RUN_SHA: HEAD7, RUN_DONE: "2026-12-08T01:00:00Z", CANDIDATES: JSON.stringify([{ number: 7, base: { ref: DEPLOY_BRANCH } }]), FAKE_PR: pr7(pr), FAKE_ARM_BOARD: "[]",
+    FAKE_STATUSES: JSON.stringify(statuses) });
+  const gates = (r) => JSON.parse(r.out.prs).map((p) => p.number);
+  r = done([{ context: "gate", state: "pending", description: TL, created_at: "2026-12-08T01:02:00Z" }]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(gates(r), [], "the gate already measured this run: no gate job");
+  for (const [why, statuses, pr] of [
+    ["a gate older than the run", [{ context: "gate", state: "pending", description: TL, created_at: "2026-12-08T00:58:00Z" }], {}],
+    ["a CI wait", [{ context: "gate", state: "pending", description: TL.replace("ci=TRAIN", "ci=WAIT"), created_at: "2026-12-08T01:02:00Z" }], {}],
+    ["an armed car", [{ context: "gate", state: "pending", description: TL, created_at: "2026-12-08T01:02:00Z" }], { auto_merge: {} }],
+    ["no gate yet", [], {}],
+  ]) {
+    r = done(statuses, pr);
+    assert.equal(r.status, 0, `${why}: ${r.stderr}`);
+    assert.deepEqual(gates(r), [7], why);
+  }
 });
 
 test("land.yml resolve trusted rows (trains as default): `fixer` is true only when the base row passed as the red-tip fixer", () => {

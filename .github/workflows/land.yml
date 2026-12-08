@@ -279,6 +279,9 @@ jobs:
       disarm: ${{ steps.pick.outputs.disarm }}
       paused: ${{ steps.pick.outputs.paused }}
       at: ${{ steps.pick.outputs.at }}
+      # #9184: a car that moved aboard the open train (pick, row 3a) or a parked ci=TRAIN row with no train (rows, row 7).
+      kick: ${{ (steps.pick.outputs.kick == 'true' || steps.rows.outputs.kick == 'true') && 'true' || 'false' }}
+      settled: ${{ steps.rows.outputs.settled }}
     steps:
       - name: Resolve the PRs and their state
         id: pick
@@ -292,6 +295,7 @@ jobs:
           RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
           RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name || github.repository }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_DONE: ${{ github.event.workflow_run.updated_at }}
           CANDIDATES: ${{ toJSON(github.event.workflow_run.pull_requests) }}
           IN_PR: ${{ github.event.inputs.pr }}
           IN_HEAD: ${{ github.event.inputs.head }}
@@ -378,17 +382,26 @@ jobs:
           # train_wait: sets TRAIN_WAIT to "train #N" while an open, ready `train/` PR of this repository carries `train` +
           # `land` and no `hold` (post's train_in_flight, first clause; the stacked and promote-window cases stay post's).
           # Read once per run; an unreadable read sets "" (gate as before).
+          # open_pulls: the open PRs into the deploy branch, read at most once per run into OPEN_PULLS ("" = unreadable).
+          # train_wait and the car-moved kick (#9184 row 3a) share it.
+          open_pulls_seen=false
+          OPEN_PULLS=""
+          open_pulls() {
+            if [ "$open_pulls_seen" = false ]; then
+              open_pulls_seen=true
+              OPEN_PULLS=$(gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base="$DEPLOY_BRANCH" -F per_page=100 2>/dev/null | jq -cs 'add // []' 2>/dev/null) || OPEN_PULLS=""
+            fi
+          }
           train_wait_seen=false
           TRAIN_WAIT=""
           train_wait() {
-            local pulls
             if [ "$train_wait_seen" = false ]; then
               train_wait_seen=true
-              pulls=$(gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base="$DEPLOY_BRANCH" -F per_page=100 2>/dev/null | jq -cs 'add // []' 2>/dev/null) || pulls=""
-              [ -z "$pulls" ] || TRAIN_WAIT=$(jq -r --arg repo "$GITHUB_REPOSITORY" '
+              open_pulls
+              [ -z "$OPEN_PULLS" ] || TRAIN_WAIT=$(jq -r --arg repo "$GITHUB_REPOSITORY" '
                 map(select(.draft == false and (.head.ref // "" | startswith("train/")) and .head.repo.full_name == $repo
                   and ([.labels[].name] | index("train") != null and index("land") != null and index("hold") == null)))
-                | sort_by(.number) | first | if . == null then "" else "train #\(.number)" end' <<<"$pulls" 2>/dev/null) || TRAIN_WAIT=""
+                | sort_by(.number) | first | if . == null then "" else "train #\(.number)" end' <<<"$OPEN_PULLS" 2>/dev/null) || TRAIN_WAIT=""
             fi
           }
           fetched='[]'
@@ -468,6 +481,20 @@ jobs:
                   continue
                 fi
               fi
+              # DEFERRED CAR, STALE CI EVENT (#9184 row 7): a CI completion whose head already carries a pending
+              # `ci=TRAIN` gate posted AFTER that run finished was measured by that gate: re-gating it reads the same
+              # deferral again. Unarmed non-train PRs only; any unreadable read gates as before.
+              if [ "$EVENT" = workflow_run ] && [ "$armed" != true ] && ! has train && [ -n "${RUN_DONE:-}" ]; then
+                rdone=$(date -u -d "$RUN_DONE" +%s 2>/dev/null) || rdone=""
+                cnow=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/statuses?per_page=100" \
+                      --jq '[.[] | select(.context == "gate")] | first | if . == null then "" else "\(.created_at | fromdateiso8601 | floor) \(.state) \(.description // "")" end' 2>/dev/null) || cnow=""
+                ct=${cnow%% *}; crest=${cnow#* }
+                if [[ "$rdone" =~ ^[0-9]+$ ]] && [[ "$ct" =~ ^[0-9]+$ ]] && [ "$ct" -ge "$rdone" ] \
+                    && [[ "$crest" == "pending = merge-gate waiting — "* ]] && [[ " ${crest#pending } " == *" ci=TRAIN "* ]]; then
+                  echo "PR #$n: gate already waits ci=TRAIN on ${head:0:12}, posted after this CI run finished; no gate job"
+                  continue
+                fi
+              fi
               # NO GATE FOR A PR THAT CANNOT BOARD (#7916 m3): while a train is in flight, post would only write "waiting —
               # a train is in flight" (no arm, no retry), so resolve writes that status itself and starts no gate job. Only
               # an unarmed non-train PR on a direct event, and never a possible red-tip fixer (`deploy:red` or `priority`:
@@ -498,7 +525,9 @@ jobs:
                   echo "::warning::PR #$n: could not post the waiting status; gating as before"
                 fi
               fi
-              rows=$(jq -c --argjson n "$n" --arg h "$head" --argjson p "$prio" --arg c "$created" '. + [{number: $n, head: $h, prio: $p, created: $c}]' <<<"$rows")
+              # postonly: an armed or train PR keeps its `ci=TRAIN` verdict for post (disarm, train rules); the rows step parks the rest.
+              po=false; { [ "$armed" = true ] || jq -e '.head.ref // "" | startswith("train/")' <<<"$pr" >/dev/null; } && po=true
+              rows=$(jq -c --argjson n "$n" --arg h "$head" --argjson p "$prio" --arg c "$created" --argjson po "$po" '. + [{number: $n, head: $h, prio: $p, created: $c, postonly: $po}]' <<<"$rows")
             else
               # A direct event publishes its invalidation. A tip pass only needs to invalidate an armed PR here.
               if [ "$train" = true ] && [ "$armed" != true ]; then continue; fi
@@ -514,8 +543,33 @@ jobs:
               if [ "$armed" = true ]; then disarm=$(jq -c --argjson n "$n" '. + [$n]' <<<"$disarm"); fi
             fi
           done < <(jq -c '.[]' <<<"$fetched")
+          # CAR MOVED (#9184 row 3a; #9104: 12 of 30 cars waited over 2 h): a push to, or `land` removed from, a car the
+          # open train's manifest lists makes that train stale (merge-train trainDisposition: head moved or lost land).
+          # Kick the train build now (retry dispatches the stale sweep: train-screen + train), whose EARLY SCREEN closes
+          # the train stale and refolds the rest without that car, instead of waiting for the train's CI to finish.
+          # An unreadable pulls read kicks nothing (the train's own close and the :17/:47 cron still catch it).
+          kick=false
+          if [ "$EVENT" = pull_request_target ] && [[ "${PR_NUMBER:-}" =~ ^[0-9]+$ ]]; then
+            car=$(jq -c --argjson n "$PR_NUMBER" 'first(.[] | select(.number == $n and ((.head.ref // "") | startswith("train/") | not))) // empty' <<<"$fetched")
+            if [ -n "$car" ]; then
+              open_pulls
+              moved=""
+              [ -z "$OPEN_PULLS" ] || moved=$(jq -r --argjson c "$car" --arg repo "$GITHUB_REPOSITORY" '
+                ($c.number) as $n | ($c.head.sha // "" | ascii_downcase) as $h | ([$c.labels[]?.name] | index("land") != null) as $land
+                | [.[] | select(.draft == false and (.head.ref // "" | startswith("train/")) and .head.repo.full_name == $repo
+                      and ([.labels[].name] | index("train") != null and index("land") != null and index("hold") == null))
+                    | . as $t | [.body // "" | capture("<!-- merge-train (?<j>\\{[^\\n]*\\}) -->")? | .j | fromjson? | .cars[]?
+                        | select(.pr == $n and (((.head | tostring | ascii_downcase) != $h) or ($land | not)))]
+                    | select(length > 0) | "train #\($t.number)"] | unique | join(", ")' <<<"$OPEN_PULLS" 2>/dev/null) || moved=""
+              if [ -n "$moved" ]; then
+                kick=true
+                echo "::notice::PR #$PR_NUMBER moved or lost land while aboard $moved; kicking the train build (it closes stale and refolds without it)"
+              fi
+            fi
+          fi
           # The trusted checks below walk the sorted tip queue until the first eligible PR, including past the old four-PR window.
           prs=$(jq -c --argjson train "$train" 'sort_by(.prio, .created, .number) | if $train then . else .[:4] end | map({number, head})' <<<"$rows")
+          postonly=$(jq -c 'map(select(.postonly) | .number)' <<<"$rows")
           validated_tip=""
           if [ "$train" = true ]; then validated_tip=$RUN_SHA; fi
           landable=false; [ "$prs" != '[]' ] && landable=true
@@ -528,8 +582,10 @@ jobs:
             echo "paused=$paused"
             echo "at=$at"
             echo "attempt=$attempt"
+            echo "kick=$kick"
+            echo "postonly=$postonly"
           } >> "$GITHUB_OUTPUT"
-          echo "landable=$landable prs=$prs notasked=$notasked disarm=$disarm paused=$paused at=$at attempt=$attempt"
+          echo "landable=$landable prs=$prs notasked=$notasked disarm=$disarm paused=$paused at=$at attempt=$attempt kick=$kick"
       # THE TRUSTED ROWS (#7916 m2, Bryce's A 2026-12-01 ~19:29Z: the former `trusted-rows` job, now steps of this one):
       # merge-gate.mjs --trusted (open, hold, plan, ci, config) from the deploy branch's own code. It fetches each head's
       # objects for the merge-base and never checks them out or runs them, so `post` can believe it where it cannot
@@ -558,9 +614,60 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PRS: ${{ steps.pick.outputs.prs }}
           VALIDATED_TIP: ${{ steps.pick.outputs.validated_tip }}
+          POSTONLY: ${{ steps.pick.outputs.postonly }}
+          AT: ${{ steps.pick.outputs.at }}
         run: |
           set -uo pipefail
           rows='[]'
+          # DEFERRED CAR PARK (#9184 row 7; D-061): a `ci=TRAIN` row lands only as a train car, so post could only write
+          # its waiting line (no arm, no retry). On a direct event this step writes that line itself, unchanged (merge-train
+          # trainOnlyGate reads it to board the car alone), and the row leaves `rows`: no land-gate, post, arm or retry
+          # job. With no train in flight it KICKs the train build, as post did. It leaves to post: an armed or train PR
+          # (POSTONLY), a head whose newest `gate` is newer than resolve's read, and any unreadable read or failed write.
+          parked='[]'
+          kick=false
+          at_s=$(date -u -d "${AT:-}" +%s 2>/dev/null) || at_s=""
+          train_read=false
+          train_on="?"
+          train_on_now() {
+            local pulls
+            [ "$train_read" = false ] || return 0
+            train_read=true
+            pulls=$(gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base="$DEPLOY_BRANCH" -F per_page=100 2>/dev/null | jq -cs 'add // []' 2>/dev/null) || return 0
+            [ -n "$pulls" ] || return 0
+            train_on=$(jq -r --arg repo "$GITHUB_REPOSITORY" '
+              map(select(.draft == false and (.head.ref // "" | startswith("train/")) and .head.repo.full_name == $repo
+                and ([.labels[].name] | index("train") != null and index("land") != null and index("hold") == null)))
+              | sort_by(.number) | first | if . == null then "" else "train #\(.number)" end' <<<"$pulls" 2>/dev/null) || train_on="?"
+          }
+          # park_train_only <n> <head> <line>: 0 = parked (status current or written), 1 = leave the row to post.
+          park_train_only() {
+            local n=$1 h=$2 line=$3 desc seen seen_t seen_rest body
+            [[ "$at_s" =~ ^[0-9]+$ ]] || return 1
+            jq -e --argjson n "$n" 'index($n) == null' <<<"${POSTONLY:-[]}" >/dev/null 2>&1 || return 1
+            train_on_now
+            [ "$train_on" != "?" ] || return 1
+            desc=$(jq -rn --arg t "$line" '$t | .[0:140]') || return 1
+            seen=$(gh api "repos/$GITHUB_REPOSITORY/commits/$h/statuses?per_page=100" \
+              --jq '[.[] | select(.context == "gate")] | first | if . == null then "" else "\(.created_at | fromdateiso8601 | floor) \(.state) \(.description // "")" end' 2>/dev/null) || return 1
+            if [ -n "$seen" ]; then
+              seen_t=${seen%% *}; seen_rest=${seen#* }
+              [[ "$seen_t" =~ ^[0-9]+$ ]] || return 1
+              [ "$seen_t" -le "$at_s" ] || return 1   # a newer verdict: post's write_gate decides whether to keep it
+            fi
+            if [ "${seen_rest:-}" != "pending $desc" ]; then
+              body=$(jq -cn --arg t "$desc" --arg u "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+                '{state: "pending", context: "gate", description: $t, target_url: $u}') || return 1
+              gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$h" --input - <<<"$body" >/dev/null || return 1
+            fi
+            if [ -n "$train_on" ]; then
+              echo "PR #$n: ci=TRAIN while $train_on is in flight; parked on ${h:0:12}, no post job" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "PR #$n: ci=TRAIN and no train in flight; parked on ${h:0:12}, kicking the train build" | tee -a "$GITHUB_STEP_SUMMARY"
+              kick=true
+            fi
+            parked=$(jq -c --argjson n "$n" '. + [$n]' <<<"$parked")
+          }
           if [ -n "$VALIDATED_TIP" ] && [ "$(git rev-parse HEAD)" != "$VALIDATED_TIP" ]; then
             echo "The completed Pages run belongs to a superseded tip."
             PRS='[]'
@@ -581,6 +688,10 @@ jobs:
             fi
             # fixer: the base row passed as the red-tip fixer (merge-gate baseRow); post lets only that PR skip a train.
             fixer=false; grep -qE '^= gate base: ok .*\(the fixer\)$' <<<"$out" && fixer=true
+            if [ -z "$VALIDATED_TIP" ] && [ "$code" = 3 ] && [ "$fixer" != true ] && [[ " $line " == *" ci=TRAIN "* ]] \
+                && park_train_only "$n" "$h" "$line"; then
+              continue
+            fi
             rows=$(jq -c --argjson n "$n" --arg h "$h" --argjson c "$code" --arg l "$line" --arg t "$tip" --argjson f "$fixer" \
               '. + [{number: $n, head: $h, code: $c, line: $l, tip: $t, fixer: $f}]' <<<"$rows")
             [ "$code" != 4 ] || break   # trusted transport observed quota; leave later heads for the sweep
@@ -588,10 +699,16 @@ jobs:
           done 3< <(jq -c '.[]' <<<"$PRS")
           # #8353 row 9: a land-gate leg (`gated`) only for a row the trusted rows passed. post settles a refused (2), waiting
           # (3) or failed row from the trusted line alone, so a leg there ran npm ci and merge-gate for nothing (6 of 11 sampled).
+          # settled: every PR this run measured was parked above, so post has nothing to write (its other inputs, notasked
+          # and disarm, still start it on their own).
+          settled=$(jq -n --argjson r "$rows" --argjson p "$parked" --argjson all "$PRS" '$r == [] and ($p | length) > 0 and ($p | length) == ($all | length)')
           {
             echo "selected=$(jq -c 'map({number,head})' <<<"$rows")"
             echo "gated=$(jq -c 'map(select(.code == 0) | {number,head})' <<<"$rows")"
             echo "rows=$rows"
+            echo "parked=$parked"
+            echo "settled=$settled"
+            echo "kick=$kick"
           } >> "$GITHUB_OUTPUT"
 
   # THE GATE: merge-gate.mjs --check, one fresh runner per PR. The merge result's own scripts run here, so the token
@@ -657,7 +774,7 @@ jobs:
     needs: [resolve, land-gate]
     if: >-
       !cancelled() && needs.resolve.result == 'success'
-      && ((needs.resolve.outputs.validated_tip == '' && needs.resolve.outputs.landable == 'true')
+      && ((needs.resolve.outputs.validated_tip == '' && needs.resolve.outputs.landable == 'true' && needs.resolve.outputs.settled != 'true')
         || (needs.resolve.outputs.selected != '' && needs.resolve.outputs.selected != '[]')
         || needs.resolve.outputs.notasked != '[]' || needs.resolve.outputs.disarm != '[]')
     runs-on: ubuntu-latest
@@ -1425,7 +1542,8 @@ jobs:
     if: >-
       !cancelled() && needs.resolve.result == 'success'
       && needs.arm.outputs.backoff != 'true'
-      && ((needs.post.outputs.retry != '' && needs.post.outputs.retry != '[]') || needs.arm.outputs.retry != '' || needs.post.outputs.kick == 'true')
+      && ((needs.post.outputs.retry != '' && needs.post.outputs.retry != '[]') || needs.arm.outputs.retry != '' || needs.post.outputs.kick == 'true'
+        || needs.resolve.outputs.kick == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -1439,7 +1557,7 @@ jobs:
           ATTEMPT: ${{ needs.resolve.outputs.attempt }}
           POST_RETRY: ${{ needs.post.outputs.retry }}
           ARM_RETRY: ${{ needs.arm.outputs.retry }}
-          KICK: ${{ needs.post.outputs.kick }}
+          KICK: ${{ (needs.post.outputs.kick == 'true' || needs.resolve.outputs.kick == 'true') && 'true' || 'false' }}
         run: |
           set -euo pipefail
           a=0; [[ "${ATTEMPT:-}" =~ ^[0-9]{1,3}$ ]] && a=$ATTEMPT
@@ -1451,7 +1569,7 @@ jobs:
           # Its title "Land stale sweep" spends no PR's retry budget.
           if [ "${KICK:-}" = true ]; then
             if gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/dispatches" -f ref="$DEPLOY_BRANCH" -f "inputs[stale]=true" >/dev/null; then
-              echo "no train open: merge train build dispatched (stale sweep)" | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "merge train build dispatched (stale sweep): no train open, or a car moved aboard the open one" | tee -a "$GITHUB_STEP_SUMMARY"
             else
               echo "::warning::could not dispatch the merge train build; the :17/:47 cron builds it"
             fi
@@ -1636,6 +1754,11 @@ jobs:
             if [ "$newest_t" -lt "$ci_done" ]; then why="gate (${newest_s:-none}) is older than the last green CI"
             elif [ "$newest_s" = pending ] && [ "$train" != true ] && [[ "$newest_d" == "= merge-gate waiting — "*" in flight; this PR boards the next train" ]] && parked_wait; then
               echo "#$n: waits for the train in flight (boards the next one)"; continue
+            elif [ "$newest_s" = pending ] && [ "$train" != true ] && [ "$armed" != true ] && [[ "$newest_d" == "= merge-gate waiting — "* ]] \
+                && [[ " $newest_d " == *" ci=TRAIN "* ]]; then
+              # #9184 row 7: a deferred car (D-061) lands only as a train car; re-gating reads the same deferral. The
+              # train build boards it (soloLane counts it an orphan) and a tip pass re-gates it.
+              echo "#$n: deferred to the train (ci=TRAIN); the train build boards it"; continue
             elif [ "$newest_s" = pending ] && [ $((now - newest_t)) -gt 900 ]; then why="gate has been pending for $(((now - newest_t) / 60)) min with CI finished"
             elif [ "$newest_s" = success ] && [ "$tip_t" -gt "$newest_t" ]; then
               # Green, and the tip moved since: the pass measured an older tip, and no Pages run (a docs-only merge)
