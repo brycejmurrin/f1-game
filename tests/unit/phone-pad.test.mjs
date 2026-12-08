@@ -2170,7 +2170,8 @@ function wakePad(over = {}, extra = {}) {
   if (extra.location) sb.location = extra.location;
   if (extra.sensor) { sb.DeviceOrientationEvent = {}; sb.TiltRoll = TiltRoll; }
   const ctx = vm.createContext(sb);
-  for (const f of ["js/input/pedal-travel.js", "js/input/touch-button-actions.js", "js/input/phone-pad-codec.js", "js/input/haptics.js", "js/input/phone-pad-page.js", "js/input/phone-pad.js"])
+  // controller.html's order: NetBytes first (PhonePadCodec.makePeerId binds it at call time).
+  for (const f of ["js/net/bytes.js", "js/input/pedal-travel.js", "js/input/touch-button-actions.js", "js/input/phone-pad-codec.js", "js/input/haptics.js", "js/input/phone-pad-page.js", "js/input/phone-pad.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const P = vm.runInContext("PhonePad", ctx);
   const dom = { connect: fakeEl(), body: fakeEl(), status: fakeEl(), ...(extra.codeIn ? { codeIn: fakeEl() } : {}) };
@@ -4025,13 +4026,13 @@ test("#7320 row 7: padSession send reuses one scratch sample object", () => {
   const clock = { t: 0 };
   const transport = { status: "open", onMessage() {}, onOpen() {}, onClose() {}, send: () => true, pump: () => 0, close() {} };
   const src = { roll: () => 0, thr: () => 1, brk: () => 0, held: () => 0 };
-  // A test-side wrapper, not a hook in the codec (#7709): phone-pad.js destructures
-  // the codec at load, so a copy of it is loaded against a wrapped encodeSample.
+  // A test-side wrapper, not a hook in the codec (#7709): phone-pad-page.js (padSession's
+  // home, #7928 m7c) destructures the codec at load, so a copy is loaded against a wrapped encodeSample.
   const inputs = [];
   const realCodec = globalThis.PhonePadCodec;
   globalThis.PhonePadCodec = { ...realCodec, encodeSample: (s) => { inputs.push(s); return realCodec.encodeSample(s); } };
   let Pad;
-  try { Pad = load("js/input/phone-pad.js", "PhonePad"); } finally { globalThis.PhonePadCodec = realCodec; }
+  try { Pad = load("js/input/phone-pad-page.js", "PhonePadPage"); } finally { globalThis.PhonePadCodec = realCodec; }
   const session = Pad.padSession(transport, src, { now: () => clock.t, heartbeat: false });
   try {
     assert.ok(session.sample(true));

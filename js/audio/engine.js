@@ -106,7 +106,7 @@ var GameAudio = (function () {
    * phone set to HIGH — the setting people reach for when fps is already
    * bad. Audio follows the device; the renderer keeps its own HIGH path. */
   function lowPower() {
-    return typeof GameAudioSignal !== "undefined" && GameAudioSignal && GameAudioSignal.lowTier ? GameAudioSignal.lowTier() : false;
+    return GameAudioSignal.lowTier ? !!GameAudioSignal.lowTier() : false;   // engine eval already needs GameAudioSignal
   }
 
   // CAMERA MIX. Onboard you hear the engine and your own air; from a TV camera
@@ -208,6 +208,8 @@ var GameAudio = (function () {
     let at = -1;
     for (let i = 0; i < regLayers.length; i++) if (regLayers[i].name === name) { at = i; break; }
     if (at >= 0) regLayers[at] = row; else regLayers.push(row);
+    // AudioHost (#7407 item 1): a layer that takes the record gets it here (replaces signal.js's lastHost stash).
+    if (typeof hooks.bindHost === "function") try { hooks.bindHost(host); } catch (e) { /* a layer must not break the engine */ }
     regLayers.sort((a, b) => a.order - b.order || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     return true;
   }
@@ -407,8 +409,22 @@ var GameAudio = (function () {
     return v;
   }
 
-  // These services are functions so a rebuild never leaves a module holding the old context.
-  const signal = GameAudioSignal.create({ context: () => ctx, bus: () => sfxBus, sfxOk, oneShotOk, now });
+  // AudioHost (#7407 item 1): one record for every factory; each reads its own keys. Thunks, so a
+  // rebuild never leaves a module holding the old context; mix/soundtrack members forward (built below).
+  const host = {
+    context: () => ctx, master: () => master, sfxBus: () => sfxBus, bus: () => sfxBus, focusBus: () => focusBus,
+    ctxGen: () => ctxGen, now, sfxOk, oneShotOk, enabled, lowTier: lowPower, clamp01, resumeRejected,
+    engineRunning: () => engineOn, sfxEnabled: () => sfxEnabled, sfxVol: () => sfxVol,
+    soundtrackRadioDuck: (on) => soundtrackRadioDuck(on),
+    setSpotterDuck: (on) => setSpotterDuck(on),
+    setVoiceFocusHold: (on, owner) => setVoiceFocusHold(on, owner),
+    setVoiceFocusSpan: (owner, start, end, context) => setVoiceFocusSpan(owner, start, end, context),
+  };
+  const signal = GameAudioSignal.create(host);
+  function attachCrowd() {   // re-binds the engine's record before the re-attach (rebuild / startEngineGraph)
+    if (typeof CrowdAudio === "undefined" || !CrowdAudio.attach) return;
+    try { if (CrowdAudio.bindHost) CrowdAudio.bindHost(host); CrowdAudio.attach(); } catch (e) { /* stub / mid-teardown */ }
+  }
   const { env, blip, loopNoise, noisePool, bindNoise, noise, hiss, scrapeNoise } = signal;
   // Rival engine notes and field contact: RivalAudio.engineVoices. Bound on each
   // call so a later eval of rivals.js (the tune harness, a lazy load) wins.
@@ -432,27 +448,18 @@ var GameAudio = (function () {
     return RA.engineVoices;
   }
   const { detectPeriod, findStableLoop } = GameAudioSignal;
-  const soundtrack = GameAudioSoundtrack.create({
-    context: () => ctx, master: () => master, enabled, engineRunning: () => engineOn,
-    sfxOk, clamp01, now, resumeRejected,
-  });
+  const soundtrack = GameAudioSoundtrack.create(host);
   const cues = GameAudioCues.create({ blip, sfxOk, now });
   const { brakeCue, assistPlaybackQuiet, driveBrakeTone, cornerCall } = cues;
   const { startMusic, stopMusic, setMusicEnabled, skipTrack, prevTrack, trackName, tracks, addTracks, removeTrack, playTrackId, currentTrackId, setMusicBackend, musicBackend, setMusicSource, musicSource, sourceCounts, setMusicVolume, setRadioDuck: soundtrackRadioDuck } = soundtrack;
   // Duck holds, the −8 dB SFX dip and the selective focus bus: js/audio/mix-duck.js.
   // GameAudio keeps the public methods; the host is the live context and buses.
-  const mix = GameAudioMix.create({
-    context: () => ctx, sfxBus: () => sfxBus, sfxEnabled: () => sfxEnabled, sfxVol: () => sfxVol,
-    soundtrackRadioDuck,
-  });
+  const mix = GameAudioMix.create(host);
   const {
     setRadioDuck, setSpotterDuck, setVoiceFocusHold, setVoiceFocusSpan, setRadioFocusDb, getRadioFocusDb,
     applySfxDuck, applyMusicDuck, writeSfx, refreshFocus, primeBuses, releaseBuses, dropHolds,
   } = mix;
-  const radio = GameAudioRadioFx.create({
-    context: () => ctx, master: () => master, bus: () => sfxBus, enabled, sfxOk, now,
-    setSpotterDuck, setVoiceFocusHold, setVoiceFocusSpan,
-  }, signal);
+  const radio = GameAudioRadioFx.create(host, signal);
   const { decodeClip, radioVoice, radioSting, radioStingStop, setRadioFx } = radio;
   let ctxGen = 0;
   // Offline render (#2966): when set, createCtx builds an OfflineAudioContext
@@ -935,9 +942,7 @@ var GameAudio = (function () {
     // No new context: keep the race's intent so the next successful init() rebuilds the engine.
     if (!createCtx()) { if (wasEngine) engineWanted = true; return; }
     reapplyContextState();
-    if (typeof CrowdAudio !== "undefined" && CrowdAudio.attach) {
-      try { CrowdAudio.attach(); } catch (e) { /* stub / mid-teardown */ }
-    }
+    attachCrowd();
     if (wasMusic) soundtrack.resumeMusic(wasTrack);
     if (wasEngine) startEngineGraph();
     if (rainWanted) startRain();
@@ -1478,9 +1483,7 @@ var GameAudio = (function () {
     catch (e) { try { stopEngine(); } catch (_) { /* teardown of a half-graph */ } engineOn = false; throw e; }
     // Visibility-resume and rebuildCtx call this directly (not startEngine), so
     // the crowd wrapper on startEngine never runs — re-bind the bed here (#3289).
-    if (typeof CrowdAudio !== "undefined" && CrowdAudio.attach) {
-      try { CrowdAudio.attach(); } catch (e) { /* stub / mid-teardown */ }
-    }
+    attachCrowd();
   }
 
   function stopEngine() {

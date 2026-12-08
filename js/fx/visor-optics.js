@@ -16,8 +16,8 @@
  *           css/helmet-visor.css): zero across the centre, strongest at the port's rim, following its shape.
  *
  * The lighting→visor mapping (lightMap) and the port geometry (portPath) are pure functions, unit-tested in
- * tests/unit/visor-optics.test.mjs. Droplets.tick (js/fx/droplets.js, game.js's per-frame onboard-overlay
- * heartbeat) calls tick(); nothing here touches the simulation. One CSS-pixel canvas with a phone budget
+ * tests/unit/visor-optics.test.mjs. game.js's render heartbeat calls tick() once per frame, just before
+ * Droplets.tick (which reads lightField()); nothing here touches the simulation. One CSS-pixel canvas with a phone budget
  * for repaint cadence and decorative complexity; synchronous paint statistics exclude compositor cost. */
 const VisorOptics = (function () {
   "use strict";
@@ -1120,7 +1120,7 @@ const VisorOptics = (function () {
     return false;
   }
 
-  /** Once per rendered frame (from Droplets.tick). on: an onboard camera, racing, not photo mode. dt 0 = paused
+  /** Once per rendered frame (game.js render, just before Droplets.tick). on: an onboard camera, racing, not photo mode. dt 0 = paused
    *  (the last paint stays). vs is unused today (kept for the airflow/heat ideas); reduced: prefers-reduced-motion. */
   function tick(dt, on, vs, reduced) {
     const helmet = _helmet();

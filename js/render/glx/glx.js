@@ -124,7 +124,15 @@ const GLXBackend = (function () {
   // Output target (VR task 30): final FBO + viewport; null = canvas backbuffer.
   let outFBO = null, outVP = null, renderSizeOverride = null;
   const outputFBO = () => outFBO;
-  const outputViewport = (w, h) => outVP ? [outVP.x, outVP.y, outVP.w, outVP.h] : [0, 0, w, h];
+  // outputViewport/getSize/getPresentSize return SCRATCH (#9145 row 3: post.js
+  // calls them several times a frame). Every caller reads the fields at once;
+  // copy before keeping one.
+  const _ovp = [0, 0, 0, 0], _sz = { width: 0, height: 0 }, _psz = { width: 0, height: 0 };
+  const outputViewport = (w, h) => {
+    if (outVP) { _ovp[0] = outVP.x; _ovp[1] = outVP.y; _ovp[2] = outVP.w; _ovp[3] = outVP.h; }
+    else { _ovp[0] = 0; _ovp[1] = 0; _ovp[2] = w; _ovp[3] = h; }
+    return _ovp;
+  };
   function setOutput(fbo, vp) {
     outFBO = fbo || null;
     outVP = vp && vp.w > 0 && vp.h > 0 ? { x: vp.x | 0, y: vp.y | 0, w: vp.w | 0, h: vp.h | 0 } : null;
@@ -827,8 +835,8 @@ const GLXBackend = (function () {
       // (or -1) per draw, then restore the global slot. The lit program is
       // already bound on every chunked draw path. Through ufI (#3291), not raw uniform1i.
       setLampShadowSlot: (i) => { ufI(litU.uLampShadowIdx, _litUf, "lampShadowIdx", i | 0); },
-      getSize: () => ({ width, height }),
-      getPresentSize: () => ({ width: presentW || width, height: presentH || height }),
+      getSize: () => { _sz.width = width; _sz.height = height; return _sz; },
+      getPresentSize: () => { _psz.width = presentW || width; _psz.height = presentH || height; return _psz; },
       outputFBO, outputViewport, setOutput, clearOutput,
       outputClipped: () => !!outVP,
       setRenderSizeOverride,
@@ -935,7 +943,7 @@ const GLXBackend = (function () {
       // vertex (DrivingLine.STRIDE = 7), uploaded once per circuit.
       lineVAO = gl.createVertexArray();
       gl.bindVertexArray(lineVAO);
-      lineVBO = gl.createBuffer();
+      lineVBO = gl.createBuffer(); lineCap = 0;   // a fresh buffer holds nothing (#9145 row 5)
       gl.bindBuffer(gl.ARRAY_BUFFER, lineVBO);
       const lst = 7 * 4;
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, lst, 0);
@@ -2482,9 +2490,11 @@ const GLXBackend = (function () {
     setDepthMask(false);
     setPolyOffset(ROAD_BIAS);
     bindVAO(lineVAO);
-    if (dirty) {
+    const nF = vertCount * 7;
+    // Same condition as drawSkidBatch: a count past the buffer uploads even when
+    // the caller did not flag dirty (#9145 row 5), so a draw never reads past it.
+    if (dirty || nF > lineCap) {
       gl.bindBuffer(gl.ARRAY_BUFFER, lineVBO);
-      const nF = vertCount * 7;
       if (nF > lineCap) {
         lineCap = nF;
         gl.bufferData(gl.ARRAY_BUFFER, lineCap * 4, gl.STATIC_DRAW);

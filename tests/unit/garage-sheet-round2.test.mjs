@@ -17,6 +17,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 // `const X = (…)()` is script-scope in a VM: re-declare as var so the sandbox object sees it.
@@ -38,6 +39,7 @@ function harness({ career = false, era = null, unlimited = false, stored = {}, t
     GameAudio: { uiTick() {}, uiSelect() {}, uiReject() {}, init() {} }, ScrollFade: { refresh() {} },
   };
   sb.window = sb;
+  sb.Screens = screensStub((id) => dom.byId(id));   // js/ui/experience.js hides #pausemenu through it (#7924 m8a)
   vm.createContext(sb);
   loadUiScale(sb);   // HudEnv (#7924)
   const run = (f) => vm.runInContext(src(f), sb, { filename: absSrc(f) });

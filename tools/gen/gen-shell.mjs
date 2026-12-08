@@ -38,7 +38,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { ROOT, isMain, firstDiff, ensureFile, spliceMarked } from "./gen-lib.mjs";
+import { ROOT, isMain, firstDiff, ensureFile, emitAll, spliceMarked } from "./gen-lib.mjs";
 import { TARGET as ROSTER_TARGET, generate as rosterGenerate, trackedInGit as rosterTracked } from "./gen-roster.mjs";
 
 const require = createRequire(import.meta.url);
@@ -406,14 +406,7 @@ export function main(argv = process.argv.slice(2)) {
     return 1;
   }
   const out = generate();
-  for (const rel of TARGETS) {
-    const abs = path.join(ROOT, rel);
-    const current = fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : null;
-    if (current === out[rel]) { process.stdout.write(`${rel}: unchanged\n`); continue; }
-    fs.writeFileSync(abs, out[rel]);
-    process.stdout.write(`${rel}: written\n`);
-  }
-  return 0;
+  return emitAll(TARGETS.map((rel) => [rel, out[rel]]), argv, { gate: false });
 }
 
 if (isMain(import.meta.url)) process.exit(main());

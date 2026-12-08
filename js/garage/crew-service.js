@@ -139,27 +139,31 @@ const GarageCrewService = (function () {
   }
   // frontJack is GarageCrew's chassis-aware jack builder; its handle is drawn
   // separately here so a pump can tilt it about the pivot.
+  // Uploads go through GarageCrewDraw.uploadMeshes: a throw mid-build frees the
+  // meshes already made, since the caller never sees a half-built rig to free.
   function create(gfx, nose, frontJack, stripe) {
-    let a = acc();
-    const gripZ = frontJack(a, nose, false), rootZ = gripZ + .52, pivotZ = Math.max(2.72, nose.z) + .14, pivotY = nose.under - .03;
-    // The bay-metres jack turned into operator-local +z.
-    for (let i = 0; i < a.pos.length; i += 3) {
-      a.pos[i] = -a.pos[i]; a.pos[i + 2] = rootZ - a.pos[i + 2];
-      a.nrm[i] = -a.nrm[i]; a.nrm[i + 2] = -a.nrm[i + 2];
-    }
-    const base = gfx.createMesh(a);
-    a = acc();
-    tube(a, [0, 0, 0], [0, .92 - pivotY, -1.06], .03, [.62, .63, .66], 8);
-    block(a, 0, .92 - pivotY, -1.06, .27, .025, .025, [.72, .12, .08]);
-    const handle = gfx.createMesh(a);
-    a = acc(); blanket(a, stripe);
-    const cover = gfx.createMesh(a);
-    a = acc(); plugProp(a, stripe);
-    const plug = gfx.createMesh(a);
-    a = acc(); tube(a, [0, 0, 0], [0, 1, 0], .018, [.45, .23, .07], 8);
-    const cable = gfx.createMesh(a);
-    a = acc(); serviceStation(a, stripe);
-    return { base, handle, cover, plug, cable, station: gfx.createMesh(a), rootZ, pivotZ: rootZ - pivotZ, pivotY, actors: actors(), m: new Float32Array(16) };
+    return GarageCrewDraw.uploadMeshes(gfx, (upload) => {
+      let a = acc();
+      const gripZ = frontJack(a, nose, false), rootZ = gripZ + .52, pivotZ = Math.max(2.72, nose.z) + .14, pivotY = nose.under - .03;
+      // The bay-metres jack turned into operator-local +z.
+      for (let i = 0; i < a.pos.length; i += 3) {
+        a.pos[i] = -a.pos[i]; a.pos[i + 2] = rootZ - a.pos[i + 2];
+        a.nrm[i] = -a.nrm[i]; a.nrm[i + 2] = -a.nrm[i + 2];
+      }
+      const base = upload(a);
+      a = acc();
+      tube(a, [0, 0, 0], [0, .92 - pivotY, -1.06], .03, [.62, .63, .66], 8);
+      block(a, 0, .92 - pivotY, -1.06, .27, .025, .025, [.72, .12, .08]);
+      const handle = upload(a);
+      a = acc(); blanket(a, stripe);
+      const cover = upload(a);
+      a = acc(); plugProp(a, stripe);
+      const plug = upload(a);
+      a = acc(); tube(a, [0, 0, 0], [0, 1, 0], .018, [.45, .23, .07], 8);
+      const cable = upload(a);
+      a = acc(); serviceStation(a, stripe);
+      return { base, handle, cover, plug, cable, station: upload(a), rootZ, pivotZ: rootZ - pivotZ, pivotY, actors: actors(), m: new Float32Array(16) };
+    });
   }
   // Reuse one unit cylinder and matrix for the hanging hose's three spans.
   function cableSpan(rig, gfx, x, y, z, tx, ty, tz, opts) {

@@ -131,8 +131,31 @@ export function argGate(argv, { allowed = ["--check"], tool = process.argv[1] ? 
 export function emit(rel, content, argv = process.argv.slice(2)) {
   const gated = argGate(argv);
   if (gated !== null) return gated;
+  return emitOne(rel, content, { check: argv.includes("--check") });
+}
+
+/**
+ * `emit` for a generator with several targets (#7935 m4, #7408 row 8): one argv gate, then every
+ * [rel, content] pair of `files` (an object or an iterable of pairs) is written or checked with emit's
+ * wording. Returns 0, 1 when any target drifted (check mode), or the gate's code. `gate: false` when the
+ * caller already gated its argv; `gen` names the generator in the STALE hint (default: argv[1]);
+ * `root` is the tree the paths are relative to (tests).
+ */
+export function emitAll(files, argv = process.argv.slice(2), { gate = true, gen, root = ROOT } = {}) {
+  if (gate) {
+    const gated = argGate(argv);
+    if (gated !== null) return gated;
+  }
   const check = argv.includes("--check");
-  const abs = path.join(ROOT, rel);
+  let code = 0;
+  for (const [rel, content] of (Symbol.iterator in Object(files) ? files : Object.entries(files))) {
+    code = Math.max(code, emitOne(rel, content, { check, gen, root }));
+  }
+  return code;
+}
+
+function emitOne(rel, content, { check, gen, root = ROOT }) {
+  const abs = path.join(root, rel);
   const current = fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : null;
   const bytes = Buffer.byteLength(content, "utf8");
   if (check) {
@@ -149,7 +172,7 @@ export function emit(rel, content, argv = process.argv.slice(2)) {
     // The generator's REAL path, relative to the repo — not `tools/` plus its
     // basename, which every generator has printed since they moved into
     // tools/gen/ and which sends the reader to a path that does not exist.
-    const gen = process.argv[1] ? path.relative(ROOT, process.argv[1]) : "the generator";
+    gen = gen || (process.argv[1] ? path.relative(ROOT, process.argv[1]) : "the generator");
     process.stdout.write(`${rel}: STALE — regenerate with \`node ${gen}\`\n${firstDiff(current || "", content)}\n`);
     return 1;
   }

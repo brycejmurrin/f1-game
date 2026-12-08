@@ -55,6 +55,14 @@ const NetBytes = (function () {
     return s;
   }
 
+  // `n` random bytes: the CSPRNG where the page has one, else Math.random (an id, never a key or a nonce).
+  function randomBytes(n) {
+    const out = new Uint8Array(n);
+    try { if (typeof crypto !== "undefined" && crypto.getRandomValues) return crypto.getRandomValues(out); } catch (_) { /* no CSPRNG */ }
+    for (let i = 0; i < n; i++) out[i] = Math.floor(Math.random() * 256);
+    return out;
+  }
+
   // fetch() that is ABORTED after `ms`, the timer covering the body read too: read(res) runs inside the window and its result is returned; a stall rejects with an AbortError.
   async function fetchBounded(url, init, ms, read) {
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -85,6 +93,6 @@ const NetBytes = (function () {
   // A failure with no message has no `message` key, as the hand-built literals it replaced (#7929 m4).
   const ERR = (error, message, extra) => Object.assign(message === undefined ? { ok: false, error } : { ok: false, error, message }, extra);
 
-  return { bytesToB64, b64ToBytes, bytesToB64url, b64urlToBytes, hexToBytes, bytesToHex, bytesToHexLower, ascii, fetchBounded, CODE, ERR };
+  return { bytesToB64, b64ToBytes, bytesToB64url, b64urlToBytes, hexToBytes, bytesToHex, bytesToHexLower, ascii, randomBytes, fetchBounded, CODE, ERR };
 })();
 Object.freeze(NetBytes);
