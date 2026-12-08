@@ -1364,9 +1364,11 @@ test("garage camera bar and red labels clear AA over light and dark ground (#833
   assert.equal(decl(cssRules(readCssSource("css/career.css")), ".cr-nr-round", "color"), "var(--red-ink)");
 });
 
-/* ESCAPE-ORDER TABLE — the keydown-Escape table for js/ui/ (#7924 m8,
- * #7401 P11's evidence): every place outside the layer door that reads the
- * Escape key, WHERE it listens, and whether it CONSUMES the key.
+/* ESCAPE-ORDER TABLE — the keydown-Escape table for js/ui/ and the
+ * directories ESC_DIRS adds (#7924 m8 slices 1-3, #7401 P11's evidence): every
+ * place outside the layer door that reads the Escape key, WHERE it listens,
+ * and whether it CONSUMES the key. A bare file name is js/ui/; any other row
+ * names its path under js/.
  *
  * Order is the behaviour. TopModal.onEscape (js/ui/modal.js) presses the top
  * layer's data-esc-close door from a document-CAPTURE listener installed in
@@ -1379,7 +1381,11 @@ test("garage camera bar and red labels clear AA over light and dark ground (#833
  * it to the table on purpose (or route it through the door), never silently.
  * Static source pins only; behaviour lives in each screen's own unit test and
  * the menu-keyboard spec. */
-const escSrc = (f) => fs.readFileSync(path.join(ROOT, "js/ui", f), "utf8");
+const escSrc = (f) => fs.readFileSync(path.join(ROOT, f.includes("/") ? "js" : "js/ui", f), "utf8");
+// The scanned directories (non-recursive); js/ui rows keep bare names.
+const ESC_DIRS = ["ui", "editor", "garage", "learn-drills"];
+const escFiles = () => ESC_DIRS.flatMap((d) => fs.readdirSync(path.join(ROOT, "js", d))
+  .filter((f) => f.endsWith(".js")).map((f) => (d === "ui" ? f : `${d}/${f}`)));
 
 // phase: "claim" | "window" | "document" (both capture) | "element" | "none" (not a listener).
 // reads: Escape-reading source lines the row owns (default 1).
@@ -1414,9 +1420,28 @@ const ESC_TABLE = [
     listen: /help\.addEventListener\("keydown", \(e\) => \{ if \(e\.key === "Escape" && !booted\(\) && !help\.hidden\) \{ e\.preventDefault\(\); close\.click\(\); \} \}\);/ },
   { file: "platform-session.js", phase: "none", consumes: false, why: "Escape is not a user-activation gesture",
     listen: /t === "keydown" \? k !== "Escape"/ },
+  // Slice 2 (#7924 m8): js/editor, js/garage, js/learn-drills.
+  { file: "editor/workspace.js", phase: "window", consumes: true, why: "the open SHARE & FILES menu shuts, not the designer",
+    listen: /window\.addEventListener\("keydown", closeMenu, true\);/ },
+  { file: "editor/designer.js", phase: "window", consumes: true, reads: 2, why: "a selected point or strip node lets go first (with ctrl-Z undo and pad B `cancel`)",
+    listen: /window\.addEventListener\("keydown", onBack, true\);\s*window\.addEventListener\("cancel", onBack, true\);/ },
+  { file: "editor/custom-tracks.js", phase: "document", consumes: false, why: "Escape during the TRACK DESIGNER door's lazy load cancels the open",
+    listen: /doc\.addEventListener\("keydown", cancel, true\);/ },
+  { file: "editor/canvas.js", phase: "element", consumes: false, why: "the focused map drops its selection (with arrows; preventDefault only)",
+    listen: /canvas\.addEventListener\("keydown", onKey\);/ },
+  { file: "editor/profile.js", phase: "element", consumes: false, why: "the focused height strip drops its selection (with arrows; preventDefault only)",
+    listen: /canvas\.addEventListener\("keydown", onKey\);/ },
+  { file: "garage/setup-sheet.js", phase: "window", consumes: true, why: "the paint editor cancels; registers BEFORE setup-camera and stands down while the camera panel is open (#5045)",
+    listen: /window\.addEventListener\("keydown", \(e\) => \{\s*if \(e\.key !== "Escape" \|\| !csLivCreating/ },
+  { file: "garage/setup-camera.js", phase: "window", consumes: true, why: "a setup-camera preview stops (with Space and arrows)",
+    listen: /window\.addEventListener\("keydown", \(e\) => \{\s*if \(!preview \|\| e\.target\?\.closest\?\.\("#screen-arranger"\)\) return;/ },
+  { file: "garage/setup-camera.js", phase: "window", consumes: true, why: "the camera panel shuts; stays a window listener AFTER setup-sheet's so the paint editor's listener sees the panel open and stands down (a claim would run first, shut the panel, and the editor would cancel on the same key)",
+    listen: /window\.addEventListener\("keydown", \(e\) => \{[\s\S]*?if \(e\.key === "Escape" && G\.setupPreviewOn && setupCamPanelOpen\(\)/ },
+  { file: "learn-drills/drill-card.js", phase: "document", consumes: true, why: "the drill result card goes back to the lesson (with R retry), ahead of Escape-to-pause",
+    listen: /document\.addEventListener\("keydown", onKey, true\);/ },
 ];
 
-const ESC_READ = /key [!=]== "Escape"|code === "Escape"|k !== "Escape"/;
+const ESC_READ = /key [!=]== "Escape"|code === "Escape"|\bk [!=]== "Escape"|case "Escape"/;
 // Lines, not matches: key-binds reads `e.code === "Escape" || e.key === "Escape"` on one line.
 const escLines = (text) => text.split("\n").filter((l) => ESC_READ.test(l)).length;
 
@@ -1424,12 +1449,12 @@ test("every js/ui Escape reader outside the door is in the table, one row per re
   const want = {};
   for (const row of ESC_TABLE) if (row.reads !== 0) want[row.file] = (want[row.file] || 0) + (row.reads ?? 1);
   const have = {};
-  for (const f of fs.readdirSync(path.join(ROOT, "js/ui"))) {
-    if (!f.endsWith(".js") || f === "modal.js") continue;
+  for (const f of escFiles()) {
+    if (f === "modal.js") continue;
     const n = escLines(escSrc(f));
     if (n) have[f] = n;
   }
-  assert.deepEqual(have, want, "a new or moved Escape reader in js/ui/: add its row (phase, consumes) or route it through the layer door");
+  assert.deepEqual(have, want, "a new or moved Escape reader in a scanned directory: add its row (phase, consumes) or route it through the layer door");
 });
 
 test("each table row listens where the table says", () => {
@@ -1442,7 +1467,7 @@ test("the door itself is document capture, installed in TopModal.init (after loa
   assert.equal(escLines(m), 2, "modal.js reads Escape in onEscape and the claim registry only");
   assert.match(m, /window\.addEventListener\("keydown", onEscapeClaim, true\);/, "the claim registry is one window-capture listener, installed at load");
   const claims = ESC_TABLE.filter((r) => r.phase === "claim").map((r) => r.file).sort();
-  const claimers = fs.readdirSync(path.join(ROOT, "js/ui")).filter((f) => f !== "modal.js" && /TopModal\?\.claimEscape\(/.test(escSrc(f))).sort();
+  const claimers = escFiles().filter((f) => f !== "modal.js" && /TopModal\?\.claimEscape\(/.test(escSrc(f))).sort();
   assert.deepEqual(claimers, claims, "every claimEscape caller is a claim row");
 });
 
@@ -1477,7 +1502,7 @@ test("claimEscape: claims run in order, every claim is asked, a taken key is pre
 });
 
 test("consuming window-capture rows stop the key before the door", () => {
-  const stops = /e\.preventDefault\(\);\s*e\.stop(Immediate)?Propagation\(\)/;
+  const stops = /\b(e|ev)\.preventDefault\(\);\s*\1\.stop(Immediate)?Propagation\(\)/;
   // key-binds stays a local window listener: an armed capture owns EVERY key, Escape is one branch of it.
   for (const row of ESC_TABLE.filter((r) => r.phase === "window" && r.consumes && r.file !== "key-binds.js")) {
     assert.match(escSrc(row.file), stops, `${row.file} stops Escape before TopModal.onEscape`);
