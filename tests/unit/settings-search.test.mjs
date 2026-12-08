@@ -7,6 +7,12 @@ import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
+// SettingsSearch derives its catalog from the SPEC rows' `search:` tuples (#7923 m17): load SPEC once.
+const SPEC = (() => {
+  const c = vm.createContext({ console });
+  for (const f of ["js/core/mat4.js", "js/core/save-schema-registry.js", "js/ui/settings-export.js"]) vm.runInContext(read(f), c, { filename: absSrc(f) });
+  return vm.runInContext("SettingsExport.SPEC", c);
+})();
 function boot({ lazy = false } = {}) {
   const dom = makeDom({ readyState: "loading" });
   dom.document.getElementById = (id) => dom.document.querySelector("#" + id);
@@ -17,7 +23,7 @@ function boot({ lazy = false } = {}) {
   el("section", "advanced", body); el("section", "audioset", body);
   for (const id of ["pm-open-controls", "pm-open-display", "pm-open-driving", "pm-open-appearance", "pm-open-a11y", "pm-open-files", "pm-advanced", "pm-audio"]) el("button", id, index);
   let complete;
-  const ctx = vm.createContext({ document: dom.document, window: {}, Log: { info() {}, warn() {} }, GameAudio: { _stub: lazy }, AudioPanel: { _ensure: () => new Promise((r) => { complete = r; }) } });
+  const ctx = vm.createContext({ document: dom.document, window: {}, Log: { info() {}, warn() {} }, SaveSchemaRegistry: { settingsSpec: SPEC }, GameAudio: { _stub: lazy }, AudioPanel: { _ensure: () => new Promise((r) => { complete = r; }) } });
   vm.runInContext(read("js/ui/settings-search.js") + ";this.Search=SettingsSearch;", ctx, { filename: absSrc("js/ui/settings-search.js") });
   vm.runInContext(read("js/ui/settings-tabs.js") + ";this.Nav=SettingsNav;", ctx, { filename: absSrc("js/ui/settings-tabs.js") });
   const nav = ctx.Nav.create(null, () => {});
@@ -425,7 +431,7 @@ test("FIND A SETTING shows one chip per destination when catalog rows share a ta
 test("settings search: a target with no select is queried once until a session restarts or a register lands", () => {
   let queries = 0, mounted = null;
   const document = { querySelector: (sel) => { if (sel === "#late-sel") { queries++; return mounted; } return null; } };
-  const ctx = vm.createContext({ document, window: {}, Log: { info() {}, warn() {} } });
+  const ctx = vm.createContext({ document, window: {}, Log: { info() {}, warn() {} }, SaveSchemaRegistry: { settingsSpec: SPEC } });
   vm.runInContext(read("js/ui/settings-search.js") + ";this.S=SettingsSearch;", ctx, { filename: absSrc("js/ui/settings-search.js") });
   const S = ctx.S;
   const make = (id) => ({ id, label: "Zzz " + id, page: "p", target: "late-sel", aliases: "", navigate() {} });

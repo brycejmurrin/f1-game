@@ -24,6 +24,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 // `const X = (function…` lands in the VM's lexical scope; as `var` it lands on the sandbox.
@@ -43,6 +44,7 @@ function sandbox(dom, extra = {}) {
     ...extra,
   };
   sb.window = sb;
+  sb.Screens ??= screensStub((id) => sb.document?.getElementById?.(id) ?? null);   // #7924 m8a
   return sb;
 }
 

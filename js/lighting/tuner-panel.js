@@ -458,9 +458,9 @@ function openLightTuner() {
   refreshLtPreviewActive();
   $("lt-preview").hidden = netLive();
   $("lt-json").hidden = true;
-  $("lighting").hidden = false;
+  Screens.go("lighting");
   document.body.classList.add("lt-open");   // hide race HUD + touch controls underneath
-  els.pmsettings.hidden = true;     // unobstructed live preview (opened from settings)
+  Screens.go("pmsettings", true);     // unobstructed live preview (opened from settings)
   // Nested under VISUAL STUDIO (#pm-panel-visual): hide that page too, and give
   // exactly it back on close; never the HUD & CAMERA page (#5066).
   const visualPage = $("pm-panel-visual");
@@ -476,10 +476,10 @@ function closeLightTuner(showPauseMenu) {
   if (_ltPrevWx != null && weather() !== _ltPrevWx) weather(_ltPrevWx);
   if (_ltArcSaved) { G.weatherArc = _ltPrevArc; _ltArcSaved = false; _ltPrevArc = undefined; }
   _ltPrevTOD = null; _ltPrevWx = null;
-  $("lighting").hidden = true;
+  Screens.go("lighting", true);
   document.body.classList.remove("lt-open");   // restore race HUD + touch controls
   if (showPauseMenu && G.paused) {
-    els.pmsettings.hidden = false;   // back to the settings menu
+    Screens.go("pmsettings");   // back to the settings menu
     const visualPage = $("pm-panel-visual");
     if (visualPage) visualPage.hidden = false;   // ...specifically its VISUAL STUDIO page
   }

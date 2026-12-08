@@ -1069,7 +1069,7 @@ test("land.yml: no job holding a write permission or a secret checks out or runs
   // the build reads its verdict artifact as data and only ever runs the deploy branch's merge-train.mjs.
   const screen = LAND.jobs["train-screen"];
   assert.ok(Object.values(screen.permissions).every((v) => v === "read"), "the screen's token is read-only");
-  assert.deepEqual(LAND.jobs.train.needs, "train-screen");
+  assert.deepEqual(LAND.jobs.train.needs, ["kick_defer", "train-screen"], "the build also skips on a kick's defer (#9184 row 5)");
   assert.equal(LAND.jobs.train.steps.find((st) => /actions\/download-artifact@/.test(st.uses || ""))?.with?.name, "train-screen");
   // The merge train holds LAND_TOKEN, so it runs only the DEPLOY branch's gate closure (protected paths): no PR
   // checkout, no install, one node script. Car heads are fetched as git objects and folded with merge-tree.
@@ -2377,7 +2377,7 @@ test("land.yml edited: only a BODY edit on a `land` PR re-gates; a title edit ru
   assert.equal(group(prt("edited", { title: { from: "x" } })), "land-edit-99", "a title edit never cancels the PR's evaluation");
   assert.equal(group(prt("edited", { body: { from: "x" } })), "land-edit-99", "a body edit neither cancels nor replaces the PR's land-<n> run");
   assert.equal(group(prt("synchronize", undefined)), "land-7", "a push still cancels the PR's in-flight evaluation");
-  assert.equal(ghExpr(LAND.concurrency.group, { event_name: "schedule", run_id: 4, event: {} }), "land-stale-sweep");
+  assert.equal(ghExpr(LAND.concurrency.group, { event_name: "schedule", run_id: 4, event: {} }), "land-train-run", "#9184 row 5: the cron shares the push's train-run group");
 });
 
 // #6536 R3: the gate reads the body only through planVerdict and trainManifest; resolve re-gates an edit only when it
@@ -2526,7 +2526,7 @@ test("land.yml sweep (finding 2, #8013 m1): a push to the deploy branch sweeps (
     assert.equal(ghExpr(LAND.jobs[name].if, push()), true, `${name}: a deploy-branch push runs the train`);
     assert.equal(ghExpr(LAND.jobs[name].if, push("refs/heads/train-next/abc-1-2")), false, `${name}: never another ref's push`);
   }
-  assert.equal(ghExpr(LAND.concurrency.group, push()), "land-stale-sweep", "pushes share the sweep's group, never a per-sha group");
+  assert.equal(ghExpr(LAND.concurrency.group, push()), "land-train-run", "pushes share the cron's train-run group (#9184 row 5), never a per-sha group nor the kicks' land-stale-sweep");
   assert.equal(ghExpr(LAND.concurrency["cancel-in-progress"], push()), false);
   const [rate, sweep] = job.steps;
   assert.equal(ghExpr(rate.if, push()), true, "a push sweep shares the SWEEP_GAP_MIN rate cap (#6057 quota)");
@@ -4141,7 +4141,7 @@ test("#7047 (#6913 phase 3): post's kick dispatches the train build at once (sta
   for (const job of ["train-screen", "train"]) {
     assert.equal(!!ghExpr(LAND.jobs[job].if, { event_name: "workflow_dispatch", ref: `refs/heads/${DEPLOY_BRANCH}`, event: { inputs: { stale: "true" } } }), true, `${job} runs on the kick`);
   }
-  assert.equal(ghExpr(LAND.concurrency.group, { event_name: "workflow_dispatch", event: { inputs: { stale: "true" } } }), "land-stale-sweep", "kicks share one pending slot with the cron and push sweeps");
+  assert.equal(ghExpr(LAND.concurrency.group, { event_name: "workflow_dispatch", event: { inputs: { stale: "true" } } }), "land-stale-sweep", "kicks share one pending slot with each other, never with the push and cron train runs (#9184 row 5)");
   r = go("false");
   assert.deepEqual(posts(r), [], "no kick, nothing asked: no dispatch");
   r = go("true", [{ number: 7, head: HEAD7 }]);
@@ -4159,6 +4159,46 @@ test("land.yml resolve trusted rows (trains as default): `fixer` is true only wh
   assert.equal(go("the deploy tip is green on code"), false);
   assert.equal(go("tip red on code at bbbbbbbb; `deploy:red` is set and this head contains the red commit bbbbbbbb: its CI ran on top of the red tip, so the ci row is the proof (the fixer)"), true);
   assert.equal(go("tip red; `priority` added by brycejmurrin in person at 2026-11-25T18:00:00Z: this PR may land over the red tip (the fixer)"), true);
+});
+
+test("land.yml kick_defer (#9184 row 5): a kick skips its screen and build while a push or cron train run has not screened", () => {
+  const job = LAND.jobs.kick_defer;
+  const run = job.steps.find((s) => s.id === "pending").run;
+  const ev = (event_name, inputs = {}, extra = {}) => ({ event_name, ref: `refs/heads/${DEPLOY_BRANCH}`, event: { inputs, ...extra } });
+  assert.equal(ghExpr(job.if, ev("workflow_dispatch", { stale: "true" })), true, "a kick reads the history");
+  for (const g of [ev("push"), ev("schedule"), ev("workflow_dispatch", { pr: "7" })]) assert.equal(ghExpr(job.if, g), false, `${g.event_name} never defers`);
+  assert.deepEqual(LAND.jobs["train-screen"].needs, "kick_defer");
+  assert.deepEqual(LAND.jobs.train.needs, ["kick_defer", "train-screen"]);
+  const pages = ev("workflow_run", {}, { workflow_run: { name: "Deploy to GitHub Pages", head_branch: DEPLOY_BRANCH, conclusion: "success" } });
+  for (const name of ["train-screen", "train"]) {
+    const cond = LAND.jobs[name].if;
+    for (const g of [ev("push"), ev("schedule"), ev("workflow_dispatch", { stale: "true" }), pages]) {
+      assert.equal(!!ghExpr(cond, { ...g, needs: { kick_defer: { outputs: {} } } }), true, `${name} runs on ${g.event_name} with no defer`);
+      assert.equal(!!ghExpr(cond, { ...g, needs: { kick_defer: { outputs: { defer: "true" } } } }), false, `${name} skips on a defer`);
+    }
+  }
+  // A fake gh filtered by the ?status= the step asks for; JOBS maps a run id to its screen job's status.
+  const go = (runs, jobs = {}, fail = "") => {
+    const fake = `gh() { echo "gh $*" >> "$GH_LOG"; local url=$2 q=""; set -- "\${@:3}"; while [ $# -gt 0 ]; do [ "$1" != --jq ] || q=$2; shift; done;
+      [ -z "$FAIL" ] || [[ "$url" != *"$FAIL"* ]] || return 1;
+      case "$url" in
+        *"/runs?"*) st=$(sed -n 's/.*status=\\([a-z_]*\\).*/\\1/p' <<<"$url"); jq -r "$q" <<<"$(jq -c --arg s "$st" '{workflow_runs: [.[] | select(.status == $s)]}' <<<"$RUNS")" ;;
+        *"/jobs"*) id=$(sed -n 's#.*/runs/\\([0-9]*\\)/jobs.*#\\1#p' <<<"$url"); jq -r "$q" <<<"$(jq -c --arg i "$id" '{jobs: [{name: "merge train screen", status: (.[$i] // "completed")}]}' <<<"$JOBS")" ;;
+      esac; }`;
+    const r = runStep(`${fake}\n${run}`, { RUN_ID: "99", RUNS: JSON.stringify(runs), JOBS: JSON.stringify(jobs), FAIL: fail });
+    assert.equal(r.status, 0, r.stderr);
+    return r;
+  };
+  const push = (id, status, event = "push") => ({ id, status, event });
+  assert.equal(go([]).out.defer, undefined, "nothing pending: the kick screens");
+  assert.equal(go([push(5, "queued")]).out.defer, "true", "a queued push run screens later");
+  assert.equal(go([push(5, "pending", "schedule")]).out.defer, "true", "a pending cron run screens later");
+  assert.equal(go([push(99, "queued", "push")]).out.defer, undefined, "its own run never counts");
+  assert.equal(go([push(5, "queued", "workflow_dispatch")]).out.defer, undefined, "another kick is not a push or cron run");
+  assert.equal(go([push(5, "in_progress")], { 5: "queued" }).out.defer, "true", "a running push run whose screen job waits in land-train-screen");
+  for (const js of ["in_progress", "completed"]) assert.equal(go([push(5, "in_progress")], { 5: js }).out.defer, undefined, `a screen job ${js} already read the state`);
+  assert.equal(go([push(5, "queued")], {}, "/runs?").out.defer, undefined, "unreadable history screens (fail open)");
+  assert.equal(go([push(5, "in_progress")], { 5: "queued" }, "/jobs").out.defer, undefined, "an unreadable jobs list screens (fail open)");
 });
 
 test("land.yml resolve trusted rows (#6686 finding 6): baseVerdict's REAL fixer output, through rowLines, sets `fixer`; a rewording fails here", () => {
