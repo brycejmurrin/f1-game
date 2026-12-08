@@ -9,6 +9,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 // The REAL predicate from js/data/teams.js (not a hand copy that can drift from it).
 const realIsReal = (() => {
@@ -442,6 +443,7 @@ function pressHubBack(standalone, startHidden) {
   const { Career, ctx } = load({ disk, tracks: { LIST: tracks, SEASON: tracks, seasonIndex: () => 0 } });
   const dom = makeDom();
   ctx.document = dom.document;
+  ctx.Screens = screensStub(dom.byId);   // #7924 m8a
   ctx.Dom = { el: (tag, cls = "", text = "") => {
     const n = dom.document.createElement(tag); n.className = cls; n.textContent = text; return n;
   } };
@@ -890,6 +892,7 @@ test("real CareerScreen creates and opens hub and slots with planning helper pre
   const dom = makeDom();
   for (const id of ["cg-body", "ch-body"]) dom.document.body.appendChild(dom.byId(id));
   ctx.document = dom.document;
+  ctx.Screens = screensStub(dom.byId);   // #7924 m8a
   ctx.Dom = { el: (tag, cls = "", text = "") => {
     const n = dom.document.createElement(tag); n.className = cls; n.textContent = text; return n;
   } };

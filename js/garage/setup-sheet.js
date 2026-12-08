@@ -1816,9 +1816,7 @@ function openSetup() {
   // Show the garage sheet first, then build its DOM off the click stack.
   // Change Car used to call buildSetup() before unhiding #carsetup, so the
   // select/season screen froze with no sheet (and Back stopped responding).
-  els.select.hidden = true;
-  els.overlay.hidden = true;
-  $("vsfriend").hidden = true;
+  for (const id of ["select", "overlay", "vsfriend"]) Screens.go(id, true);
   const cs = $("carsetup");
   const generation = ++csVisitGeneration;
   tuneExperiments.visit(Teams.LIST[G.teamIdx]);
@@ -1826,7 +1824,7 @@ function openSetup() {
   // BEFORE the sheet paints. Waiting for buildSetup() let the two-button foot
   // show first and jump when syncGarageExitChrome ran — the CLOSE tap missed.
   syncGarageExitChrome();
-  cs.hidden = false;
+  Screens.go("carsetup");
   G.setupPreviewOn = true;
   cs.setAttribute("aria-busy", "true");
   const finish = () => {
