@@ -589,7 +589,6 @@ test("TLX lamp scans visit only submitted chunked records after a high-water fra
 });
 
 test("TLX fills the active lamp, index and grid data without clearing texture capacity", () => {
-  const source = readFileSync(join(ROOT, "js/render/three/tsl-lit.js"), "utf8");
   let clearWrites = 0;
   class CountedTexture extends Float32Array {
     fill(value) { clearWrites += this.length; return super.fill(value); }
@@ -598,7 +597,9 @@ test("TLX fills the active lamp, index and grid data without clearing texture ca
   const gpu = { LAMPS: 1024, IDXW: 256, G: 256, lampTex: texture(1024 * 16),
     idxTex: texture(256 * 256), gridTex: texture(256 * 256 * 2) };
   const uniforms = { lgOn: {}, lgCell: {}, lgIdxW: {}, lgOrigin: { value: { set() {} } }, lgSize: { value: { set() {} } } };
-  const upload = new Function("LGRID", "U", "LampChunks", liftBlock(source, "function setLampGrid(info)") + ";return setLampGrid;")(gpu, uniforms, LampChunks);
+  const shell = { TLXShaders: {} };
+  const upload = new Function("window", "LampChunks", readFileSync(join(ROOT, "js/render/three/tsl-lamp-grid.js"), "utf8") + ";return window.TLXShaders;")(shell, LampChunks)
+    .lampGrid(gpu, uniforms).setLampGrid;
   const lights = lampSet([[0, 0, 0, 100], [72, 0, 0, 50]]);
   for (const coords of [[0, 1, 2], [1], [0, 2]]) {
     const cells = coords.map(gx => ({ gx, gz: gx % 2, min: [gx * 72, 0, 0], max: [gx * 72 + 1, 1, 1] }));
