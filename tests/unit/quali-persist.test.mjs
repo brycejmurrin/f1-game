@@ -19,6 +19,7 @@ import { gameSource, symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { createRequire } from "node:module";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/race/quali-model.js"), "utf8");
 const GAME = gameSource();   // game.js + the modules carved from it (tests/helpers/game-source.mjs)
@@ -375,6 +376,7 @@ function loadSheet({ dom = false, globals = {} } = {}) {
     Map, QualiSheet: undefined,
     Teams: { LIST: [{ id: "rb", color: [1, 0, 0] }, { id: "me", color: [0, 0, 1] }] },
     ScrollFade: { refresh() { refreshed++; } },
+    Screens: screensStub(G.$),   // open()/close() write #quali through Screens.go (#7924 m8a)
     document: { createElement: (tag) => new El(tag) },
     ...globals,
   };

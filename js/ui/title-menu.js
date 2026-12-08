@@ -382,8 +382,7 @@ const TitleMenu = (function () {
         G.flow = "gp";
         G.timeTrial = hint.session.session === "tt";
         G.buildSelect();
-        G.els.overlay.hidden = true;
-        G.els.select.hidden = false;
+        Screens.go("select", { hide: ["overlay"] });
         if (G.scheduleFlybyTrack) G.scheduleFlybyTrack(true);
         if (G.soundOn) GameAudio.uiSelect();
         return;

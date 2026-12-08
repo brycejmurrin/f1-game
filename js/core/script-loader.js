@@ -119,8 +119,10 @@ const stranded = new Map();
 // One admitted browser attempt owns only its element and responsive-time timers.
 // It knows nothing about bundles, strict sharing, evaluated scripts or retries.
 // onLoad runs IN the load event (not a later promise turn): readiness must be
-// checked before dependent scripts can become eligible in the graph.
-function browserAttempt(src, href, sri, opts, onLoad) {
+// checked before dependent scripts can become eligible in the graph. probe:
+// false when the caller ignores `retry` (#9137 M2), so an SRI error is not
+// re-downloaded and hashed only to be discarded.
+function browserAttempt(src, href, sri, opts, onLoad, probe) {
   return new Promise((resolve) => {
     const el = document.createElement("script");
     if (sri) el.integrity = sri;
@@ -163,7 +165,7 @@ function browserAttempt(src, href, sri, opts, onLoad) {
     };
     el.onerror = () => {
       if (el.remove) el.remove();
-      if (!sri) { settle(false, true); return; }
+      if (!sri || !probe) { settle(false, !sri); return; }
       if (timed) { W.clearTimeout(slowT); W.clearTimeout(deadT); }   // the probe is not the file's deadline
       sriFailureTransient(href, sri, timed ? W : null, deadlineMs).then((t) => settle(false, t));
     };
@@ -172,8 +174,8 @@ function browserAttempt(src, href, sri, opts, onLoad) {
 }
 // AN SRI LOAD THAT FAILED FOR GOOD IS NOT RETRIED (#7683, #7492 P4). onerror cannot
 // tell a 503 from a hash mismatch (a deploy replaced the file under an old key):
-// a retry can cure the first and never the second. Ask once: a network error or a
-// 5xx is transient; a 4xx, or a body that still fails its pin, is permanent. With
+// a retry can cure the first and never the second. Ask once: a network error, a
+// 5xx, 408 or 429 is transient; any other 4xx, or a body that still fails its pin, is permanent. With
 // no fetch (or no digest to compare) a 2xx counts as the mismatch. The probe busts
 // the key as a retry would (a cache-first SW must not answer it), and a probe that
 // hangs past the deadline counts as transient: the load always settles (#2582).
@@ -182,7 +184,7 @@ function sriFailureTransient(href, sri, W, deadlineMs) {
   let t;
   const hung = W ? new Promise((r) => { t = W.setTimeout(() => r(true), deadlineMs); }) : null;
   const probe = fetch(href + (href.indexOf("?") >= 0 ? "&" : "?") + "probe=1", { cache: "no-store", credentials: "same-origin" }).then(async (res) => {
-    if (!res || res.status >= 500) return true;
+    if (!res || res.status >= 500 || res.status === 408 || res.status === 429) return true;
     if (!res.ok) return false;
     const subtle = typeof crypto !== "undefined" && crypto.subtle;
     if (!subtle || typeof res.arrayBuffer !== "function") return false;
@@ -244,6 +246,11 @@ function loadBackendScripts(files, edges, opts) {
   for (const [a, b] of (edges || BACKEND_EDGES)) {
     if (preds.has(a) && preds.has(b)) preds.get(b).push(a);
   }
+  // Strict bundles with a `loaded` set, and strict multi-file bundles, keep one inject per file per
+  // attempt: a miss leaves siblings resident and the next ensure* retries only what is missing.
+  // `transientRetry: false` (the idle lighting prefetch, which re-asks at race start) does the same.
+  // Only non-strict loads and single-file strict loads without `loaded` retry a transient 5xx in place.
+  const deferInjectRetry = (strict && (loaded || files.length > 1)) || (opts && opts.transientRetry === false);
   const injectOnce = (src, cacheBust) => {
     if (typeof UpdateCheck !== "undefined" && UpdateCheck.blocksLazyLoad()) {
       if (typeof Log !== "undefined") Log.warn("game", "lazy load refused, a newer build is active: " + src);
@@ -262,25 +269,32 @@ function loadBackendScripts(files, edges, opts) {
       catch (_) { ready = false; }
       if (ready) evaluated.add(src);
       return ready;
-    }).then((r) => { if (r.late) stranded.set(src, r.late); return r; });
+    }, !deferInjectRetry).then((r) => {
+      if (r.late) {
+        stranded.set(src, r.late);
+        r.late.then(() => { if (stranded.get(src) === r.late) stranded.delete(src); });
+      }
+      return r;
+    });
   };
-  // A strict retry waits one more deadline for it.
+  // A strict retry waits one more deadline for it. Still silent then: the copy
+  // may yet evaluate, so a second <script> would redeclare its const (#9137 M1).
+  // Returns true while it is still in flight; the entry clears only when it settles.
   const awaitStranded = async (src) => {
     const late = stranded.get(src), W = typeof window !== "undefined" ? window : null;
-    if (!late || !W || typeof W.setTimeout !== "function") return;
+    if (!late || !W || typeof W.setTimeout !== "function") return false;
     let t;
-    await Promise.race([late, new Promise((r) => { t = W.setTimeout(r, (opts && opts.deadlineMs) || DEADLINE_MS); })]);
+    const settled = await Promise.race([late.then(() => true), new Promise((r) => { t = W.setTimeout(() => r(false), (opts && opts.deadlineMs) || DEADLINE_MS); })]);
     W.clearTimeout(t);
-    stranded.delete(src);
+    return !settled;
   };
-  // Strict bundles with a `loaded` set keep one inject per file per attempt: a miss leaves siblings
-  // resident and the next ensure* retries only what is missing. `transientRetry: false` is ONLY for
-  // the idle lighting prefetch (it re-asks at race start); blocking loads keep the 503 retry in place.
-  const deferInjectRetry = (strict && (loaded || files.length > 1)) || (opts && opts.transientRetry === false);
   const injectFile = async (src) => {
     if (typeof UpdateCheck !== "undefined" && UpdateCheck.prepareLazyLoad && !(await UpdateCheck.prepareLazyLoad(generationScope))) return false;
     // Strict retry: already evaluated in this tab — no second <script>.
-    if (strict && !evaluated.has(src)) await awaitStranded(src);
+    if (strict && !evaluated.has(src) && await awaitStranded(src)) {
+      if (typeof Log !== "undefined") Log.warn("game", "lazy load still in flight after a second deadline, not re-injected: " + src);
+      return false;
+    }
     if (strict && evaluated.has(src)) return true;
     const optBust = opts && opts.cacheBust;
     if (deferInjectRetry) {

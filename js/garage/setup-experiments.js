@@ -3,6 +3,7 @@
  * SetupTune/Parts are available. No physics model or stored key is added. */
 const SetupExperiments = (function () {
   "use strict";
+  const REFUSED = "The setup could not be saved; nothing was changed.";
   function create(G, refreshStats) {
     const { $, getTeamParts } = G;
     if (typeof SetupTrials !== "undefined") SetupTrials.mountPause(G);
@@ -111,7 +112,7 @@ const SetupExperiments = (function () {
       wrap.appendChild(reset);
       restore = document.createElement("button"); restore.type = "button"; restore.className = "cs-liv-ed-cancel";
       restore.textContent = "RESTORE PREVIOUS SETUP";
-      restore.onclick = () => { flushTune(); csTuneExperiments.delete(team.id); SetupTune.set(team.id, previous); refresh(); };
+      restore.onclick = () => { flushTune(); if (!SetupTune.set(team.id, previous)) { advice.textContent = REFUSED; return; } csTuneExperiments.delete(team.id); refresh(); };
       wrap.appendChild(restore);
 
       const coach = document.createElement("div"); coach.className = "chip-row";
@@ -154,13 +155,15 @@ const SetupExperiments = (function () {
         const before = SetupTune.get(team.id), patch = SetupTune.experiment(symptom.id, before);
         if (!patch) return;
         const after = SetupTune.set(team.id, patch);
+        // A refused write left the sheet as it was: no experiment to undo.
+        if (!after) { advice.textContent = REFUSED; return; }
         csTuneExperiments.set(team.id, { before, after, symptom: symptom.id }); refresh();
       };
       undo.onclick = () => {
         flushTune();
         const saved = csTuneExperiments.get(team.id);
         if (!saved) return;
-        if (sameTune(SetupTune.get(team.id), saved.after)) SetupTune.set(team.id, saved.before);
+        if (sameTune(SetupTune.get(team.id), saved.after) && !SetupTune.set(team.id, saved.before)) { advice.textContent = REFUSED; return; }
         csTuneExperiments.delete(team.id); refresh();
       };
       wrap.append(coach, advice, apply, undo);

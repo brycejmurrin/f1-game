@@ -274,9 +274,8 @@ const restoreMenuAfterGraphicsReset = () => {
   };
   closeDialog($("race-settings"));
   closeDialog($("loading"));
-  if (els.select) els.select.hidden = true;
+  Screens.go("overlay", { hide: ["select"] });   // one screen writer (#7924 m8a)
   if (els.overlay) {
-    els.overlay.hidden = false;
     if ("inert" in els.overlay) els.overlay.inert = false;
     els.overlay.removeAttribute("aria-hidden");
     delete els.overlay.dataset.homeReady;

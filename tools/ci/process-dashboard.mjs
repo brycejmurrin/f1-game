@@ -24,13 +24,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { githubToken, NO_TOKEN_HINT } from "./github-token.mjs";
 import { proxyFetch } from "../lib/proxy-fetch.mjs";
+import { API_ROOT, REPO, githubHeaders, retryingFetch } from "./lib/github-fetch.mjs";
 import { tipState } from "./lib/deploy-tip.mjs";
 import { TRAIN_PREFIX, trainManifest, trainResult } from "./merge-train.mjs";
 
-export const REPO = "brycejmurrin/f1-game";
+export { REPO };
 export const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
 export const METRICS_BRANCH = "metrics";
-const API = `https://api.github.com/repos/${REPO}`;
+const API = API_ROOT;
 
 /** Jobs page size. `jobs?per_page=100` 502s on large runs (flake-tally #2233;
  *  process-dashboard run 39724286675 / 39578940130). Page at 30 like flake-tally. */
@@ -849,40 +850,17 @@ export function formatMarkdown(dash, { baseline = false } = {}) {
  * @param {{ retries?: number }} [opts]
  */
 export async function ghJson(url, token, { retries = 3 } = {}) {
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "apex-process-dashboard",
-  };
-  let lastErr;
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
-      const res = await _fetch(url, { headers });
-      if (!res.ok) {
-        const body = await res.text();
-        const err = new Error(`${res.status} ${url} ${body.slice(0, 200)}`);
-        if (TRANSIENT_HTTP.has(res.status) && attempt < retries) {
-          lastErr = err;
-          await _delay(Math.min(8_000, 400 * 2 ** attempt));
-          continue;
-        }
-        throw err;
-      }
-      return res.json();
-    } catch (err) {
-      lastErr = err;
-      const status = Number(/^(\d{3})\b/.exec(err?.message || "")?.[1] || 0);
-      const transient = TRANSIENT_HTTP.has(status)
-        || /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket/i.test(String(err?.message || err));
-      if (transient && attempt < retries) {
-        await _delay(Math.min(8_000, 400 * 2 ** attempt));
-        continue;
-      }
-      throw err;
-    }
+  const res = await retryingFetch(url, { headers: githubHeaders(token, { userAgent: "apex-process-dashboard" }) }, {
+    fetch: _fetch, delay: _delay,
+    delaysMs: Array.from({ length: Math.max(0, retries) }, (_, a) => Math.min(8_000, 400 * 2 ** a)),
+    retryStatus: (code) => TRANSIENT_HTTP.has(code),
+    retryError: (err) => /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket/i.test(String(err?.message || err)),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`${res.status} ${url} ${body.slice(0, 200)}`);
   }
-  throw lastErr;
+  return res.json();
 }
 
 function slimRun(r) {
