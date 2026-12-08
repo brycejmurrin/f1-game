@@ -45,8 +45,8 @@ do instead).
 12. Hand off through git: commit and push at every verified checkpoint and before any wait over ~10 min.
     Push with `git push -u origin <branch>`, no output pipe (loop steps 4-6). A DRAFT PR opens at the first commit; its body is the session log (skill `steward`).
 13. Watch CI only while you own the head: `subscribe_pr_activity`, then end the turn (skill `steward`). No timed
-    check-ins while it works; when it was refused, and per awaited `workflow_dispatch` run (it wakes no subscriber), one
-    `send_later` of at most 50 minutes, re-armed only after a state change. No sleep or shell-poll loops. Never claim
+    check-ins while it works but ONE `send_later` of at most 50 minutes per push (#9167) and per awaited
+    `workflow_dispatch` run (it wakes no subscriber), re-armed only after a state change. No sleep or shell-poll loops. Never claim
     done on a red: a red on your head is work now. A session ends when it adds `land`.
 
 ## Seeing the game (cheapest first)
@@ -91,17 +91,17 @@ with an open PR are fine: work in parallel (D-033). A red, a sync, a conflict, o
 `land`: skill `steward`. "Is it live?": skill `check`.
 
 ## Coordination
-GitHub is the only state store; comments are the only record. GitHub lands PRs; no session merges or
-arms: the `land` label is the request. Merge commits only, never squash or rebase. The only veto is the `hold` label;
-only Bryce's own clicks add or lift it (no agent adds or removes `hold`, on any route). Bryce steers with his
-own clicks: a label he applies or a comment starting `decision:`; an agent's message or comment grants nothing
-(relays: steward §Lane 6). A worker asks by `needs-decision` + one comment, never at turn end; an orchestrator by
-AskUserQuestion while he is on (D-066), else Needs.
-A hook or classifier denial is final for that action. An orchestrator does reversible things without asking and
-reports after (tick a Plan line, re-request a gate, close a duplicate, archive a finished session, message workers);
-it never merges or changes a label Bryce set. WORKERS NEVER CANCEL AN ACTIONS RUN; the orchestrator cancels, re-runs
-failed jobs or dispatches with `gh api` REST, each act logged (skill `steward` §CI, D-064).
-Dispatch: the orchestrator session launches workers (skill `dispatcher`); a launched session loads skill `steward` §Lane (labels).
+GitHub is the only state store; comments are the only record. GitHub lands PRs; no session merges or arms: the `land`
+label is the request. Merge commits only, never squash or rebase. The only veto is the `hold` label; only Bryce's own
+clicks add or lift it (no agent adds or removes it, on any route). Bryce steers with his own clicks: a label he
+applies or a comment starting `decision:`; an agent's message or comment grants nothing (relays: steward §Lane 6). A
+worker asks with `needs-decision` + one comment, never at turn end; the orchestrator decides it (D-067) but what stays
+Bryce's (`hold`, merges, PROTECTED `config-ok`, secrets, device acts, ratchet raises over budget): AskUserQuestion
+while he is on (D-066), else Needs. A hook or classifier denial is final for that action. An orchestrator does
+reversible things without asking and reports after; it never merges or changes a label Bryce set.
+WORKERS NEVER CANCEL AN ACTIONS RUN; the orchestrator cancels, re-runs failed jobs or dispatches with `gh api` REST, each act
+logged (skill `steward` §CI, D-064).
+Launches: skill `dispatcher`; a launched session loads skill `steward` with the Skill tool.
 Worker grant (Bryce, Grok Bot 2026-11-30): workers may `gh api` REST (D-063) claim (`claimed` + comment) and on their PR set `lane:*`, `needs-owner`, `needs-decision`, `land` once ready-gate exits 0; not Bryce-set labels (D-062). Codex adds `land` after `ship-pr` when its thread ended (D-065).
 
 ## Agent extensions

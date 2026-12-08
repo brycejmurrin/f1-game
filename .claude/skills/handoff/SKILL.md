@@ -55,12 +55,13 @@ Endings by audience (steps 1–2 are shared):
 - **Attended** (the user asked, or the context is long; no brief, so no cap advisory): steps 1–3, then output the
   prompt in chat in ONE code block. Add no `needs-owner` unless the user leaves the PR to the fleet.
 - **Unattended owner at its cap or stuck** (skill `steward` §Lane 5; `context-cap.py` advises against the first
-  `STOP AT` line of the session's brief; its number's home is dispatcher `references/orchestrator-brief.md`, Worker cap): steps 1–2, then add `needs-owner` (the one-label `gh api` recipe in skill `steward` `references/labels.md`)
+  `STOP AT` line of the session's brief): steps 1–2, then add `needs-owner` (the one-label `gh api` recipe in skill `steward` `references/labels.md`)
   and end. No chat prompt: the takeover reads only the Hand-off
   block and the Plan; the orchestrator launches it once no live owner names the PR.
 - **Quota wall** (a usage-limit warning or a 429 `usage_limit_reached`; six workers died on one at 2026-11-18
   22:32–23:37Z and two lost uncommitted work, #5844): do step 1 and refresh the Hand-off block NOW, before the
   next call, then end without arming a check-in; every wake re-hits the wall. Long waits: AGENTS.md rule 12.
-- **Orchestrator at ~700k context** (D-060): dispatcher [`references/rotation.md`](../dispatcher/references/rotation.md).
+- **Orchestrator ending** (a rotation on a lineage need; an orchestrator or sentinel otherwise compacts in place,
+  D-068): dispatcher [`references/rotation.md`](../dispatcher/references/rotation.md).
 
 A hunt or survey session ends one way: skill `steward` `references/labels.md` §Hunt and survey output (issues, never a docs PR).

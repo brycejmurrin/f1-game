@@ -5,29 +5,27 @@ description: "Use when asked how workers get launched, why an issue was not pick
 
 # Dispatch — the orchestrator session launches workers
 
-There is no dispatch Action: `.github/workflows/dispatch.yml` and its planner `dispatch.mjs` were retired on 2026-11-25
-(#6536, Bryce's answer relayed there; the Action had been `disabled_manually` since 2026-11-05). The orchestrator is
-the session Bryce steers in his own chat (skill `steward` §CI): it reads GitHub state, launches each worker with
+The orchestrator is the session Bryce steers in his own chat (skill `steward` §CI): it reads GitHub state, launches each worker with
 `create_session` and a one-line address (`ISSUE n` / `CONTINUE PR n` / `DEPLOY-RED <run id>` / `TASK <slug>`) plus a brief, and
 re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loads skill `steward` §Lane.
 
 - Run acts (cancel, re-run failed jobs, dispatch; moved out of the steward body): [`references/ci-run-acts.md`](references/ci-run-acts.md).
-- The brief: [`references/orchestrator-brief.md`](references/orchestrator-brief.md) (what to check before a wave,
-  the brief template, the standing roles it may launch without an issue (the Gardener, skill `gardener`), what to
-  send while workers run, standing routines, launch precedence, the status page and the PR sentinel). The base prompt every worker shares is
-  `tools/ci/worker-prompt.md` (also the "Apex worker" scheduled task's saved prompt, for a hand fire).
-- How many: `node tools/ci/status-board.mjs` prints `admit N` (launch admission, orchestrator-brief §Launch
-  precedence row 3, which says how to answer Bryce's "launch N").
+- The brief: [`references/orchestrator-brief.md`](references/orchestrator-brief.md) (before a wave, roles, launch
+  precedence, `brief.mjs render`, deciding `needs-decision` under Bryce's grant, while workers run, status page,
+  durable state). The FULL and LIGHT routines: [`references/routines.md`](references/routines.md). The PR sentinel:
+  [`references/pr-sentinel.md`](references/pr-sentinel.md). A hand fire's address prompt: `tools/ci/worker-prompt.md`.
+- How many: `node tools/ci/status-board.mjs` prints `admit N` (orchestrator-brief §Launch precedence row 3; an empty
+  pipe admits at least 1).
 - The launch rule: a `ready` issue without `claimed`, `blocked`, `needs-decision` or `epic`, not a `batched` member
   (its `batch` issue is the ONE launch), and with no open PR that closes it. `node tools/ci/ready-sweep.mjs` (GETs
   only) lists those units, their stale cites and the "ready over cap" row; `node tools/ci/pr-board.mjs --json` lists
   open PRs with their heads, leases and owners.
 - Bryce's steering is his own click: `priority` on an issue or PR goes first; `dispatch:merge-pause` on the Dispatch
   issue (#3899) stops `land.yml` arming. They count only as his own click (`tools/ci/lib/provenance.mjs`).
-  `dispatch:pause` was the Action's switch and nothing reads it now.
 - The Board is issue #1780: the orchestrator posts `tip-red:` bulletins there; `tip-alarm.yml` posts the tip's red
   and green notes and labels it `deploy:red`.
-- Orchestrator rotation at ~700k context (D-060): [`references/rotation.md`](references/rotation.md).
+- Context thresholds (window 300k: the orchestrator and sentinel compact in place; worker `STOP AT: start+150k`) and
+  orchestrator rotation on a lineage need: [`references/rotation.md`](references/rotation.md) §Threshold (D-068).
 
 An orchestrator on Codex or Cursor (no `create_session`, no `send_message`: GitHub is the whole bus, Bryce launches):
 [`references/other-hosts.md`](references/other-hosts.md).
