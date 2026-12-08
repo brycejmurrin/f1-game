@@ -8,7 +8,7 @@ const DataTelemetry = (function () {
 
     const { driverColor, laneColors } = DataTelemetryModel.create(ctx);
     const { dcode, sessionShort, laneRole } = DataTelemetryModel;
-    const { buildTelemetryView, pauseAnim } = DataTelemetryView.create(ctx, {
+    const { buildTelemetryView, pauseAnim, contextPending } = DataTelemetryView.create(ctx, {
       stop: stopTelAnim,
       setView: function (view) { telView = view; }
     });
@@ -280,7 +280,7 @@ const DataTelemetry = (function () {
       }
       telemReturnFocus = null;
       if (restore && restore.isConnected && restore.focus) restore.focus();
-      if (leavingTab !== true || !telLanes) return false;
+      if (leavingTab !== true || !(telLanes || contextPending?.())) return false;   // + lap context (#9471)
       F1API.cancelAll();
       return true;
     }

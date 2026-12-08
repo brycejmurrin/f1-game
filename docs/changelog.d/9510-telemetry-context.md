@@ -1,0 +1,1 @@
+Fixed: the telemetry popup's Lap context panel says "Tyres: unknown" instead of "Tyres: null" when the feed has no compound, and it now fetches its tyre, weather, race-control and traffic data only when you open it (or show Track Replay); leaving the tab cancels a load still running (#9510, #9471).
