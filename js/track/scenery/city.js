@@ -392,9 +392,18 @@ const SceneryCity = (function () {
       claim();
     };
     // neonTowerBody returns early from a dozen refused sections with out._mat still
-    // METAL; the wrapper resets it on every path so the next emitter is untextured.
+    // METAL; the wrapper is the one exit path: it resets _mat on every path so the next
+    // emitter is untextured, and blocks the driving boundary whenever anything stood
+    // (a refused later section used to skip blockAt: Monaco k=579 tiered, #9486).
     // Returns whether any geometry shipped, so a refused tower un-notes its building record.
-    const neonTower = (...args) => { const n0 = out.idx.length; neonTowerBody(...args); out._mat = 0; return out.idx.length > n0; };
+    const neonTower = (k, side, dist, w, h, d, ...rest) => {
+      const n0 = out.idx.length;
+      neonTowerBody(k, side, dist, w, h, d, ...rest);
+      out._mat = 0;
+      const stood = out.idx.length > n0;
+      if (stood) { const reach = Math.max(w, d); blockAt(k, side, dist - reach / 2, reach / 2); }
+      return stood;
+    };
     const neonTowerBody = (k, side, dist, w, h, d, neon, kind, tone, neonAmt) => {
       const a = anchor(k, side, dist), b = [a.r, a.u, a.t];
       const reach = Math.max(w, d);   // used below for cylinder/dome/drum radii
@@ -654,8 +663,6 @@ const SceneryCity = (function () {
         out._mat = MAT.METAL;
         addBox(out, vadd(a.c, a.u, h + 0.5), [w * 0.5, 1.0, d * 0.5], cap, b);
       }
-      out._mat = 0;
-      blockAt(k, side, dist - reach / 2, reach / 2);
     };
     const neonSign = (k, side, dist, h, neon) => {
       const a = anchor(k, side, dist), b = [a.r, a.u, a.t];

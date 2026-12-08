@@ -142,6 +142,28 @@ test("#9486 m1: a motorhome whose first box is refused un-notes its record", () 
   assert.equal(landed.unnoted.length, 0, "a standing motorhome keeps its record");
 });
 
+test("#9486 m2: a neonTower whose second section is refused still blocks once and resets _mat", () => {
+  const w = 10, d = 10;
+  const t = city((_rec, TG) => ({
+    // podium: the wide base lands, the slender tower above (w*0.7) is refused.
+    addBox: (o, c, sz, ...rest) => (Math.abs(sz[0] - w * 0.7) < 1e-6 && Math.abs(sz[2] - d * 0.7) < 1e-6 ? false : TG.addBox(o, c, sz, ...rest)),
+  }));
+  const stood = t.C.neonTower(10, 1, 20, w, 60, d, [1, 0, 1], "podium", null, 0);
+  assert.equal(stood, true, "the podium shipped");
+  assert.ok(t.ctx.out.idx.length > 0);
+  assert.equal(t.blocks.length, 1, "a car stops at the standing podium");
+  assert.equal(t.ctx.out._mat, 0, "METAL does not leak onto the next emitter");
+
+  const whole = city();
+  whole.C.neonTower(10, 1, 20, w, 60, d, [1, 0, 1], "podium", null, 0);
+  assert.equal(whole.blocks.length, 1, "a whole tower blocks once");
+  assert.equal(whole.ctx.out._mat, 0);
+
+  const none = city({ addBox: () => false });
+  assert.equal(none.C.neonTower(10, 1, 20, w, 60, d, [1, 0, 1], "podium", null, 0), false);
+  assert.equal(none.blocks.length, 0, "nothing stands, nothing blocks");
+});
+
 test("3d: two wall() runs that differ only in alt both emit", () => {
   const h = structures();
   h.S.wall(0.1, 0.2, 1, 3, 1, null, 0.5);
