@@ -826,7 +826,7 @@ const HARD_EDGES = [
   ["js/track/core/geom.js", "js/track/tracks.js"],               // tracks destructures TrackGeom at eval
   ["js/track/core/spline.js", "js/track/tracks.js"],             // tracks destructures TrackSpline at eval
   ["js/track/core/geom.js", "js/track/core/mesh.js"],                 // mesh destructures TrackGeom at eval
-  ["js/track/core/spline.js", "js/track/core/mesh.js"],               // mesh destructures TrackSpline at eval
+  ["js/track/core/surface.js", "js/track/tracks.js"],                 // tracks destructures TrackSurface's banking trio at eval (#9330)
   ["js/track/core/mesh.js", "js/track/tracks.js"],               // tracks destructures TrackMesh at eval
   ["js/track/core/geom.js", "js/track/core/def.js"],             // def destructures TrackGeom.norm at eval (palettes)
   ["js/track/core/def.js", "js/track/tracks.js"],                // tracks calls TrackDef.circuitRegistry at eval (LIST = DEFS.map(fromRaw))

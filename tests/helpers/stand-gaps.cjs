@@ -28,7 +28,9 @@ function measureStandGaps(env, id) {
   const Orig = env.sandbox.SceneryStands;
   const stations = [];   // { call, k, spacing, boxes: [{c, sz, b}] }
   let cur = null, call = 0, trackRef = null;
+  // Spread the original: nature.js calls SceneryStands.createCrowd (#9286 m1), which this wrapper leaves unmeasured.
   env.sandbox.SceneryStands = {
+    ...Orig,
     create(ctx, along) {
       trackRef = ctx;
       const wrappedAlong = (s0, s1, step, fn, tag) => along(s0, s1, step, (k, spacing) => {

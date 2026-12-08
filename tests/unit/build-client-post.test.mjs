@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const src = readFileSync(new URL("../../js/track/build-client.js", import.meta.url), "utf8");
 
@@ -29,7 +30,7 @@ function page({ throwOn = null } = {}) {
   const ctx = vm.createContext({
     console, URL, Promise,
     Worker: FakeWorker,
-    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) },
+    localStorage: makeStorage(store),
     location: { href: "https://example.test/index.html" },
     document: { readyState: "complete", getElementById: () => null, querySelectorAll: () => [] },
     ApexRoster: { TRACK_VM: ["fixture-track-a.js"], TRACK_WORKER_EXTRA: [] },

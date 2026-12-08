@@ -1068,14 +1068,20 @@ export const FOLD_GUARDS = Object.freeze([
   { test: "tests/unit/transition-direct-calls.test.mjs", scope: /^js\/|^tests\/unit\/fixtures\/transition-direct-calls\.json$/ },
   { test: "tests/unit/wait-polling.test.mjs", scope: /^(?:tests|tools)\// },
   { test: "tests/unit/skill-progressive.test.mjs", scope: /^\.claude\/(?:skills|agents)\// },
+  // #9340 row F: the count guards one car reddened alone on 4 trains (#9104 #9165 #9181 #9295); ~2.7 s together.
+  { test: "tests/unit/dom-ownership.test.mjs", scope: /^(?:js|css)\/|^index\.html$|^tests\/data\/dom-ownership-baseline\.json$/ },
+  { test: "tests/unit/frozen-globals.test.mjs", scope: /^js\/|^tools\/manifest\.cjs$|^tests\/data\/frozen-globals\.json$/ },
+  { test: "tests/unit/test-helper-ratchets.test.mjs", scope: /^tests\/(?:helpers|unit|specs)\/|^tests\/data\/learn-drill-refs\.json$/ },
 ]);
 /** The guards a fold must hold for a car that changed `changed` (null: unknown, every guard). Pure. */
 export const foldGuardsFor = (changed) => FOLD_GUARDS.filter((g) => !Array.isArray(changed) || changed.some((f) => g.scope.test(f)));
 /** Run `ratchets.mjs --base HEAD` and the scoped FOLD_GUARDS in the fold worktree `cwd`. `env` is merge-gate's
- *  untrustedEnv (PR code runs here). → { ok, evidence }. */
-export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync }) {
+ *  untrustedEnv (PR code runs here). TIP-RED PRE-CHECK (#9340 row F): with `tip` ({ reds: Map, reset(cwd) }), a guard
+ *  red on the fold is re-run once per tip head on the tip (`reset` puts the worktree back on HEAD, built); red there
+ *  too, it is the tip's red, not the car's, and refuses no car. → { ok, evidence }. */
+export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync, tip = null }) {
   const steps = [{ name: "ratchets.mjs --base", argv: ["tools/check/ratchets.mjs", "--base", "HEAD"] },
-    ...foldGuardsFor(changed).map((g) => ({ name: path.basename(g.test, ".test.mjs"), argv: ["--test", g.test] }))];
+    ...foldGuardsFor(changed).map((g) => ({ name: path.basename(g.test, ".test.mjs"), argv: ["--test", g.test], guard: g.test }))];
   const e = { ...env };
   delete e.APEX_RATCHET_ABSOLUTE;
   delete e.NODE_TEST_CONTEXT; // a nested `node --test` exits 0 on a failing test under it (ratchetsOnMerge, 2026-10-21)
@@ -1084,10 +1090,20 @@ export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync }) {
     const r = run(process.execPath, s.argv, { cwd, env: e, encoding: "utf8", timeout: 180_000, maxBuffer: 16 << 20 });
     if (r.error || r.status !== 0) {
       const tail = `${r.stdout || ""}\n${r.stderr || ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !/^#|^ok |^TAP/.test(l)).slice(-2).join(" | ").slice(0, 160);
-      bad.push(`${s.name}: ${r.error ? r.error.message : tail || `exit ${r.status}`}`);
+      bad.push({ s, msg: `${s.name}: ${r.error ? r.error.message : tail || `exit ${r.status}`}` });
     }
   }
-  return bad.length ? { ok: false, evidence: `red on the fold: ${bad.join("; ")}` } : { ok: true, evidence: `${steps.map((s) => s.name).join(", ")} hold on the fold` };
+  let head = "";
+  const tipRed = ({ s }) => {
+    if (!tip || !s.guard) return false;
+    if (!head) { head = String(run("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).stdout || "").trim() || "?"; tip.reset(cwd); }
+    const key = `${head}:${s.guard}`;
+    if (!tip.reds.has(key)) { const r = run(process.execPath, s.argv, { cwd, env: e, encoding: "utf8", timeout: 180_000, maxBuffer: 16 << 20 }); tip.reds.set(key, Boolean(r.error) || r.status !== 0); }
+    return tip.reds.get(key);
+  };
+  const real = bad.filter((b) => !tipRed(b));
+  const note = bad.length > real.length ? ` (red on the tip too, not the car's: ${bad.filter((b) => !real.includes(b)).map((b) => b.s.name).join(", ")})` : "";
+  return real.length ? { ok: false, evidence: `red on the fold: ${real.map((b) => b.msg).join("; ")}${note}` } : { ok: true, evidence: `${steps.map((s) => s.name).join(", ")} hold on the fold${note}` };
 }
 /** Two screen checks as one: both must hold; the first that refuses is the verdict (the second does not run). Pure. */
 export const bothChecks = (a, b) => (o) => {
@@ -2751,7 +2767,9 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   }
   const onto = live[0] || null;
   const gate = check ? null : await import("./merge-gate.mjs");
-  const ratchets = check || bothChecks(gate.ratchetsOnMerge, (o) => foldGuards({ cwd: o.cwd, changed: o.changed, env: gate.untrustedEnv() }));
+  const tipReds = new Map(); // the tip-red pre-check's verdicts, per tip head and guard, for this screen
+  const atTip = (c) => { spawnSync("git", ["read-tree", "-u", "--reset", "HEAD"], { cwd: c }); spawnSync("git", ["clean", "-fdqx", "-e", "node_modules"], { cwd: c }); prepare?.({ cwd: c }); };
+  const ratchets = check || bothChecks(gate.ratchetsOnMerge, (o) => foldGuards({ cwd: o.cwd, changed: o.changed, env: gate.untrustedEnv(), tip: { reds: tipReds, reset: atTip } }));
   const prepare = gen || (gate ? ({ cwd: wt }) => {
     const r = spawnSync("npm", ["run", "-s", "gen:check"], { cwd: wt, env: gate.untrustedEnv(), encoding: "utf8", timeout: 600_000, maxBuffer: 16 << 20 });
     const tail = `${r.stdout || ""}\n${r.stderr || ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !/^>|^npm /.test(l)).slice(-2).join(" | ");

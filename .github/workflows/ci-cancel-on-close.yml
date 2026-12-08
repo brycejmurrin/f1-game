@@ -39,20 +39,22 @@ jobs:
             echo "PR #$PR reopened or closed again since this event"
             exit 0
           fi
-          for st in queued in_progress pending waiting requested; do
-            ids=$(gh api --paginate -X GET "repos/$REPO/actions/runs" -f branch="$BRANCH" -f event=pull_request -f status="$st" -f per_page=100 |
-              jq -r '.workflow_runs[] | select(.head_repository.full_name == env.HEAD_REPO)
-                | select((.created_at | type == "string") and .created_at < env.CLOSED_AT)
-                | select(.run_attempt == 1 or ((.run_started_at | type == "string") and .run_started_at < env.CLOSED_AT))
-                | select(if (.pull_requests | length) == 0 then .head_sha == env.HEAD_SHA
-                         else all(.pull_requests[]; .number == (env.PR | tonumber)) end)
-                | .id')
-            while read -r id; do
-              [ -n "$id" ] || continue
-              echo "cancel $id"
-              gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null || echo "  (already finishing)"
-            done <<<"$ids"
-          done
+          # One listing, newest first (#9382): a closed PR's live runs are its
+          # newest, so the first 100 runs of the branch hold them. Status is
+          # filtered here, not by five per-status listings.
+          ids=$(gh api -X GET "repos/$REPO/actions/runs" -f branch="$BRANCH" -f event=pull_request -f per_page=100 |
+            jq -r '.workflow_runs[] | select(.status != "completed")
+              | select(.head_repository.full_name == env.HEAD_REPO)
+              | select((.created_at | type == "string") and .created_at < env.CLOSED_AT)
+              | select(.run_attempt == 1 or ((.run_started_at | type == "string") and .run_started_at < env.CLOSED_AT))
+              | select(if (.pull_requests | length) == 0 then .head_sha == env.HEAD_SHA
+                       else all(.pull_requests[]; .number == (env.PR | tonumber)) end)
+              | .id')
+          while read -r id; do
+            [ -n "$id" ] || continue
+            echo "cancel $id"
+            gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null || echo "  (already finishing)"
+          done <<<"$ids"
 
   cancel-empty:
     if: github.event_name == 'schedule'
@@ -69,8 +71,15 @@ jobs:
         run: |
           set -euo pipefail
           cutoff=$(date -u -d '2 hours ago' '+%Y-%m-%dT%H:%M:%SZ')
+          # A ghost run GitHub refuses to cancel or force-cancel (409 twice,
+          # #9345 row 3) is retried for 24 h, then only listed: purging it is a
+          # GitHub Support request, not this job's.
+          giveup=$(date -u -d '24 hours ago' '+%Y-%m-%dT%H:%M:%SZ')
+          summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+          failed=0 stale=()
           runs=$(gh api --paginate -X GET "repos/$REPO/actions/runs" -f status=queued -f "created=<$cutoff" -f per_page=100 |
-            jq -r '.workflow_runs[] | [.id, .run_attempt] | @tsv')
+            jq -r '.workflow_runs[] | [.id, .run_attempt, (.created_at // "")] | @tsv')
+          is409() { [[ "$1" == HTTP/*" 409 "* || "$1" == HTTP/*" 409"$'\n'* ]]; }
           eligible() {
             local id=$1 attempt=$2 current jobs
             current=$(gh api "repos/$REPO/actions/runs/$id") || return 1
@@ -81,17 +90,32 @@ jobs:
             jobs=$(gh api "repos/$REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=1") || return 1
             jq -e '.total_count == 0' <<<"$jobs" >/dev/null
           }
-          while read -r id attempt; do
+          while IFS=$'\t' read -r id attempt created; do
             [[ "$id" =~ ^[0-9]+$ && "$attempt" =~ ^[1-9][0-9]*$ ]] || continue
+            if [[ -n "$created" && "$created" < "$giveup" ]]; then stale+=("$id"); continue; fi
             eligible "$id" "$attempt" || continue
             echo "cancel queued run $id, attempt $attempt, with no jobs"
             if response=$(gh api --include -X POST "repos/$REPO/actions/runs/$id/cancel" 2>&1); then continue; fi
             # GitHub has returned 409 for stuck runs (#5848). Re-read eligibility
             # so a normal conflict with a starting or completed run cannot escalate.
-            if [[ "$response" == HTTP/*" 409 "* || "$response" == HTTP/*" 409"$'\n'* ]] && eligible "$id" "$attempt"; then
-              gh api -X POST "repos/$REPO/actions/runs/$id/force-cancel" >/dev/null ||
+            if is409 "$response" && eligible "$id" "$attempt"; then
+              if forced=$(gh api --include -X POST "repos/$REPO/actions/runs/$id/force-cancel" 2>&1); then continue; fi
+              if is409 "$forced"; then
+                echo "::error::GitHub refused cancel and force-cancel (409) for run $id"
+                failed=1
+              else
                 echo "::warning::GitHub did not accept force-cancel for run $id"
+              fi
             else
               echo "::warning::GitHub did not accept cancel for run $id"
             fi
           done <<<"$runs"
+          if ((${#stale[@]})); then
+            echo "::warning::${#stale[@]} queued run(s) older than 24 h are no longer retried: ${stale[*]}"
+            {
+              echo "### Queued runs no longer retried (older than 24 h)"
+              echo "GitHub refused to cancel these; purging them is a GitHub Support request (#9345)."
+              printf -- '- %s\n' "${stale[@]}"
+            } >>"$summary"
+          fi
+          exit "$failed"

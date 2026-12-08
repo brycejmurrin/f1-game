@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 /* The real SettingRow.schemaValues over the real SPEC (#7923 m19): the stub rows take the
    options the shipped menu takes from SettingsExport.SPEC's oneOf. */
@@ -194,7 +195,7 @@ function bootStamp(stored) {
   const ls = new Map(Object.entries(stored).map(([k, v]) => ["apex26." + k, JSON.stringify(v)]));
   vm.runInNewContext(body, {
     JSON,
-    localStorage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null) },
+    localStorage: makeStorage(ls),
     window: { matchMedia: () => ({ matches: false }) },
     matchMedia: () => ({ matches: false }),
     document: { documentElement: { dataset }, body: null },

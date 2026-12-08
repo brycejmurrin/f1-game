@@ -23,6 +23,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const require = createRequire(import.meta.url);
 const DEFAULTS_SRC = path.join(ROOT, "js/data/garage-defaults.js");
@@ -33,16 +34,9 @@ const EXPORT_BODY_SRC = path.join(ROOT, "js/ui/settings-export-body.js");
 const MANIFEST = path.join(ROOT, "tools/manifest.cjs");
 
 function makeDisk(seed = {}) {
-  const m = new Map(Object.entries(seed));
-  return {
-    _m: m,
-    getItem(k) { return m.has(k) ? m.get(k) : null; },
-    setItem(k, v) { m.set(k, String(v)); },
-    removeItem(k) { m.delete(k); },
-    clear() { m.clear(); },
-    key(i) { return [...m.keys()][i] ?? null; },
-    get length() { return m.size; },
-  };
+  const disk = makeStorage(seed);
+  disk._m = disk._map;
+  return disk;
 }
 
 function load(diskSeed) {

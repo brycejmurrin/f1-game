@@ -8,6 +8,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/perf/bench-capture.js"), "utf8");
 const RUN = readFileSync(join(ROOT, "js/perf/bench-run.js"), "utf8");
@@ -18,7 +19,7 @@ function load(extra) {
   const store = new Map();
   const ctx = Object.assign({
     performance: { now: () => 1000 },
-    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    localStorage: makeStorage(store),
     setInterval: () => 1, clearInterval: () => {},
   }, extra);
   vm.runInNewContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });

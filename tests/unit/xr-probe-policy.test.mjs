@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { read } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 function load(ctx, rel) {
   vm.runInContext(read(rel).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(rel) });
@@ -16,11 +17,7 @@ function harness({ ls = {}, isSessionSupported, setTimeout: setT, clearTimeout: 
   let calls = 0;
   const ctx = vm.createContext({
     console,
-    localStorage: {
-      getItem: (k) => (store.has(k) ? store.get(k) : null),
-      setItem: (k, v) => store.set(k, String(v)),
-      removeItem: (k) => store.delete(k),
-    },
+    localStorage: makeStorage(store),
     navigator: { xr: { isSessionSupported: (mode) => { calls++; return isSessionSupported(mode); } } },
     setTimeout: setT || setTimeout,
     clearTimeout: clearT || clearTimeout,

@@ -55,15 +55,18 @@ export const TEAM_SHARDS = Object.freeze([
 ]);
 export const TEAMS = Object.freeze(TEAM_SHARDS.flat());
 
-/** Recapture when any of these moved since the last pack (the scheduled-run gate). */
+/**
+ * Recapture when any of these moved since the last pack (the scheduled-run gate): only what the garage frame
+ * shows — the car, the garage, the team liveries and the angle capture. Not js/render/ or this recipe and its
+ * workflow (#9383, #9345 row 5): js/render/ moves on nearly every deploy day, so the daily cron never skipped and
+ * recaptured the 4-shard macOS grid each day (~14 macOS runner-min). A renderer change that should refresh the
+ * pack is a workflow_dispatch (dispatch always captures).
+ */
 export const WATCH_PATHS = Object.freeze([
   "js/car/",
   "js/garage/",
-  "js/render/",
   "js/data/teams.js",
   "tools/shot/garage-angles.mjs",
-  "tools/shot/garage-before.mjs",
-  ".github/workflows/garage-before.yml",
 ]);
 
 export const USAGE = `usage: node tools/shot/garage-before.mjs --plan|--args|--manifest|--help

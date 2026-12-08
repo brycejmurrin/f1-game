@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { eagerScriptsOf } from "../../tools/check/boot-wall.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const require = createRequire(import.meta.url);
 const MANIFEST = require("../../tools/manifest.cjs");
@@ -27,7 +28,7 @@ function boot({ preset, mobile = false, gfxDetail = null, choices = {}, phoneCho
     console, Promise, setTimeout, clearTimeout,
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] }, LAZY_GFX_HI: HI, LAZY_GFX_HI_EDGES: MANIFEST.LAZY_GFX_HI_EDGES },
     GameStore: { store: { get: (k, d) => (k === "gfxPreset" ? preset : k === "gfxFeatureOverrides" ? choices : k === "gfxPhoneFeatureOverrides" ? phoneChoices : d), set() {}, raw: (k) => (raw.has(k) ? raw.get(k) : null), rawSet: (k, v) => raw.set(k, v) } },
-    localStorage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => ls.set(k, String(v)), removeItem: (k) => ls.delete(k) },
+    localStorage: makeStorage(ls),
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     ApexXR: { bootPick: () => null, detect: async () => {} },
     navigator: { gpu: { requestAdapter: async () => ({}) } },

@@ -39,7 +39,6 @@ function loadQuali(opts = {}) {
     $: () => null,
     season: opts.season || { round: 0 },
     seasonMode: true,
-    seasonRound: 0,
     cars: opts.cars || [
       car("p1", "VER", "Verstappen", "rb", true),
       car("p2", "HAM", "Hamilton", "me", false),
@@ -90,7 +89,7 @@ function loadQuali(opts = {}) {
   vm.createContext(ctx);
   seedLog(ctx);
   vm.runInContext(SRC.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/race/quali-model.js") });
-  return { q: ctx.Quali.create(G), G, saved, ctx };
+  return { q: ctx.Quali.create(G, { seasonRound: () => 0 }), G, saved, ctx };
 }
 
 test("clear() keeps a driven persist; clear(true) forgets it", () => {

@@ -18,6 +18,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { seedSaveFile } from "../helpers/seed-save-migrate.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const FORMAT = "apex26-settings-v1";
 
@@ -45,7 +46,7 @@ function boot({ disk: seed = {}, mobile = false, refuseAt = 0 } = {}) {
     GfxQuality: { defaultId: (m) => (m ? "medium" : "high") },
     Input: { keysAreDefault: () => true, padsAreDefault: () => true },
     navigator: { userAgent: "test" },
-    localStorage: { getItem: (k) => (disk.has(k) ? disk.get(k) : null) },
+    localStorage: makeStorage(disk),
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);

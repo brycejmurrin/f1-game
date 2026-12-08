@@ -9,6 +9,7 @@ import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { seedGameAudioSignalBridge } from "../helpers/game-audio-signal-bridge.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/audio/spotify.js"), "utf8");
 const AUTH_SRC = readFileSync(join(ROOT, "js/audio/spotify-auth.js"), "utf8");
@@ -86,11 +87,7 @@ function load(fetchImpl, opts = {}) {
       setItem: (key, value) => disk.set(key, String(value)),
       removeItem: (key) => disk.delete(key),
     },
-    sessionStorage: {
-      getItem: (k) => (session.has(k) ? session.get(k) : null),
-      setItem: (k, v) => session.set(k, String(v)),
-      removeItem: (k) => session.delete(k),
-    },
+    sessionStorage: makeStorage(session),
     Log: { info() {}, warn() {}, debug() {} },
   };
   sandbox.window = sandbox;
@@ -930,16 +927,8 @@ function loadAuth(fetchImpl, opts = {}) {
       createElement() { return { setAttribute() {} }; },
       head: { appendChild() {} },
     },
-    localStorage: {
-      getItem: (k) => (disk.has(k) ? disk.get(k) : null),
-      setItem: (k, v) => disk.set(k, String(v)),
-      removeItem: (k) => disk.delete(k),
-    },
-    sessionStorage: {
-      getItem: (k) => (session.has(k) ? session.get(k) : null),
-      setItem: (k, v) => session.set(k, String(v)),
-      removeItem: (k) => session.delete(k),
-    },
+    localStorage: makeStorage(disk),
+    sessionStorage: makeStorage(session),
     Log: { info() {}, warn() {}, debug() {} },
   };
   sandbox.window = sandbox;

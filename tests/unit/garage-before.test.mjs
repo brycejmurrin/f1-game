@@ -56,14 +56,16 @@ test("artifact name is garage-before-<sha>; parse rejects Car shot names", () =>
   assert.equal(parseArtifactSha("garage-angles-before-" + sha), null);
 });
 
-test("watched paths cover car/garage/render, teams.js and the capture tools", () => {
+test("watched paths are only what the garage frame shows: car, garage, teams.js, the angle capture (#9383)", () => {
+  assert.deepEqual([...WATCH_PATHS], ["js/car/", "js/garage/", "js/data/teams.js", "tools/shot/garage-angles.mjs"]);
   assert.ok(pathWatched("js/car/car3d.js"));
   assert.ok(pathWatched("js/garage/setup-sheet.js"));
-  assert.ok(pathWatched("js/render/gfx.js"));
   assert.ok(pathWatched("js/data/teams.js"));
   assert.ok(pathWatched("tools/shot/garage-angles.mjs"));
-  assert.ok(pathWatched("tools/shot/garage-before.mjs"));
-  assert.ok(pathWatched(".github/workflows/garage-before.yml"));
+  // js/render/ moves on nearly every deploy day: watching it meant the daily cron never skipped (#9345 row 5).
+  assert.ok(!pathWatched("js/render/gfx.js"));
+  assert.ok(!pathWatched("tools/shot/garage-before.mjs"));
+  assert.ok(!pathWatched(".github/workflows/garage-before.yml"));
   assert.ok(!pathWatched("js/game.js"));
   assert.ok(!pathWatched("docs/TESTING.md"));
   assert.deepEqual(watchedFiles(["js/car/car3d.js", "css/hud.css", { filename: "js/data/teams.js" }]),

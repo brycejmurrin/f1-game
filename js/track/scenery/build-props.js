@@ -35,7 +35,8 @@ const TrackBuildProps = (function () {
   const { MAT, cross, norm, vadd, emit, addBox, addPrism, addPyramid,
           addCone, addCyl, addFrustum, addMountain } = TrackGeom;
   const { curvature } = TrackSpline;
-  const { upOf, hash, findCorners, bankOffsetAt, nodeGrid } = TrackMesh;
+  const { upOf, hash, bankOffsetAt, nodeGrid } = TrackMesh;
+  const { findCorners } = TrackSurface;   // moved from TrackMesh with the banking profile (#9330)
   const lerp = M4.lerp, __M = Math, __isFinite = Number.isFinite;
 
   const RAW = { addBox, addCyl, addCone, addFrustum, addPrism, addPyramid, addMountain, roundNormals: TrackGeom.roundNormals };

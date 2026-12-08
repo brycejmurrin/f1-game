@@ -488,7 +488,7 @@ test("Indianapolis carries Turn 13 banking through the exit", () => {
 });
 
 // bankZones with a `frac` that lands on a straight > 60 m from every curated apex
-// are silently re-seated onto the nearest unclaimed apex (mesh.js bankingProfile),
+// are silently re-seated onto the nearest unclaimed apex (surface.js bankingProfile),
 // so the authored fraction and its comment no longer say where the camber is
 // (watkins_glen's "Esses" was 951 m from the corner it banked). Author `turn: N`
 // instead. This replays the re-seat test and demands none fires.

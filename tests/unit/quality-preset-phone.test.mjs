@@ -17,6 +17,7 @@ import { seedStoreGlobal } from "../helpers/seed-store.mjs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 seedLogGlobal();
 seedStoreGlobal();
@@ -86,11 +87,7 @@ test("isWeakPhone: deviceMemory < 4 and missing navigator.gpu", () => {
 test("set() on a phone clamps ULTRA to HIGH and skips it in cycle()", () => {
   const Q = loadQuality();
   const disk = new Map();
-  globalThis.localStorage = {
-    getItem: (k) => (disk.has(k) ? disk.get(k) : null),
-    setItem: (k, v) => disk.set(k, String(v)),
-    removeItem: (k) => disk.delete(k),
-  };
+  globalThis.localStorage = makeStorage(disk);
   globalThis.GLX = { isMobile: true };
   globalThis.PerfGov = { setUserTier() {} };
   GameStore.store.set("gfxPreset", null);
@@ -128,11 +125,7 @@ test("phone ULTRA row is disabled with the NOT ON PHONES note", () => {
     wire() {},
   };
   const disk = new Map();
-  globalThis.localStorage = {
-    getItem: (k) => (disk.has(k) ? disk.get(k) : null),
-    setItem: (k, v) => disk.set(k, String(v)),
-    removeItem: (k) => disk.delete(k),
-  };
+  globalThis.localStorage = makeStorage(disk);
   globalThis.document = {
     readyState: "complete",
     getElementById: (id) => (id === "pm-gfx"
