@@ -310,33 +310,37 @@ test("--since <file> prints only rows whose state changed, plus admit; the plain
   fs.writeFileSync(path.join(dir, "sessions.json"), JSON.stringify([{ id: "session_a", title: "worker a", status_bucket: "working" }]));
   const out = path.join(dir, "board.html"), snap = path.join(dir, "rows.json");
   const run = (argv) => { const lines = []; assert.equal(main(argv, { gh: offline, now: NOW, log: (l) => lines.push(l) }), 0); return lines; };
+  // The admit and archive lines main prints, derived from the same offline model it builds.
+  const expected = () => {
+    const m = collect(dir, { gh: offline, now: NOW }), a = admitOf(m);
+    return { admit: `admit ${a.admit} (${a.rate} merges/h over 6 h, ${a.landQ} landing, ${a.activeDrafts} active drafts)`,
+      archive: archiveLine(archiveRows(m)) };
+  };
 
   // Plain call: the same three lines as before the flag existed, and no snapshot written.
   board([pr(1), pr(2)]);
   const plain = run(["--dir", dir, "--out", out]);
-  assert.equal(plain.length, 3, plain.join("\n"));
-  assert.equal(plain[0], `${out}: 2 PRs, 0 batches, 0 merged 24h, tip unknown`);
-  assert.match(plain[1], /^admit \d+ \(/);
-  assert.match(plain[2], /^archive: /);
+  const e1 = expected();
+  assert.deepEqual(plain, [`${out}: 2 PRs, 0 batches, 0 merged 24h, tip unknown`, e1.admit, e1.archive]);
   assert.equal(fs.existsSync(snap), false);
 
   // First --since: no file, every row is new; the file is written (both flag spellings parse).
   const first = run([`--dir=${dir}`, "--out", out, "--since", snap]);
-  assert.deepEqual(first.slice(1, -1), ["+ #1 draft ci=running · pr 1", "+ #2 draft ci=running · pr 2", "+ session session_a working · worker a"]);
-  assert.match(first[0], /3 changed rows since/);
-  assert.match(first.at(-1), /^admit /);
+  assert.deepEqual(first, [`${out}: 3 changed rows since ${snap}, tip unknown`,
+    "+ #1 draft ci=running · pr 1", "+ #2 draft ci=running · pr 2", "+ session session_a working · worker a", e1.admit]);
 
   // Second snapshot: #1 went green and ready, #2 closed, #3 opened; the session did not move.
   board([pr(1, { draft: false, ci: "success" }), pr(3)]);
   const second = run(["--dir", dir, "--out", out, `--since=${snap}`]);
-  assert.deepEqual(second.slice(1, -1), [
+  const e2 = expected();
+  assert.deepEqual(second, [`${out}: 3 changed rows since ${snap}, tip unknown`,
     "~ #1 draft ci=running · pr 1 -> ready ci=success · pr 1",
     "+ #3 draft ci=running · pr 3",
     "- #2 draft ci=running · pr 2",
+    e2.admit,
   ]);
-  assert.match(second.at(-1), /^admit /);
   // Nothing moved: only the header and admit.
-  assert.deepEqual(run(["--dir", dir, "--out", out, "--since", snap]).length, 2);
+  assert.deepEqual(run(["--dir", dir, "--out", out, "--since", snap]), [`${out}: 0 changed rows since ${snap}, tip unknown`, e2.admit]);
   assert.deepEqual(changedRows(boardSnapshot({ board: [pr(9)] }), boardSnapshot({ board: [pr(9)] })), []);
   // A typo is a usage error, not a silent full board.
   assert.throws(() => main(["--sinse", snap], { gh: offline, now: NOW, log: () => {} }), (e) => e.exitCode === 2);

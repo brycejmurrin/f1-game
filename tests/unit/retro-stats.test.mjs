@@ -145,17 +145,21 @@ test("conflicts: a local origin/<deploy> that lags its remote is refused naming 
   g("push", "-q", "origin", `HEAD:refs/heads/${DEPLOY}`);
   g("update-ref", `refs/remotes/origin/${DEPLOY}`, "HEAD~1");
   const lag = deployRefLag({ cwd: work });
-  assert.equal(lag.stale, true, JSON.stringify(lag));
-  assert.match(staleRefMessage(lag), /git fetch origin .*--ref/);
+  const sha = (rev) => g("rev-parse", rev).trim();
+  assert.deepEqual(lag, { local: sha("HEAD~1"), remote: sha("HEAD"), stale: true });
+  // The message names both shas and the exact fetch (the first backticked command), then the --ref way out.
+  const msg = staleRefMessage(lag);
+  assert.equal(msg.split("`")[1], `git fetch origin ${DEPLOY}`);
+  assert.equal(msg.split(" ").filter((w) => w === lag.local.slice(0, 8) || w === "--ref").length, 2, msg);
   const cli = (...args) => nodeRun(path.join(ROOT, "tools/ci/retro-stats.mjs"), ["conflicts", ...args], {}, { cwd: work });
   const refused = cli();
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-  assert.match(refused.stderr, /stale ref undercounts/);
-  assert.doesNotMatch(refused.stdout, /= conflicts/);
-  // An explicit --ref is the caller's choice: no check, the replay runs.
+  assert.equal(refused.stderr, `${msg}\n`);
+  assert.equal(refused.stdout, "", "a refused replay prints no = conflicts line");
+  // An explicit --ref is the caller's choice: no check, the replay runs (two plain commits: no PR landed).
   const pinned = cli("--ref", "HEAD");
   assert.equal(pinned.status, 0, pinned.stderr);
-  assert.match(pinned.stdout, /^= conflicts 0 PRs landed/m);
+  assert.equal(pinned.stdout, `${renderConflicts([])}\n`);
   // An unreadable remote: unknown, so the caller warns instead of refusing.
   g("remote", "set-url", "origin", path.join(tmp, "missing.git"));
   assert.equal(deployRefLag({ cwd: work }).stale, null);

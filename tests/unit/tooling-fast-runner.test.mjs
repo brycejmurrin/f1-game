@@ -754,9 +754,13 @@ test("--changed: a tests/data file selects the unit files that pin it; an unpinn
 test("--changed: the html-sink allowlist selects its lint test, never the full floor (#9551 m1)", () => {
   // Assembled so this selector test does not itself pin the data file.
   const data = ["tests/data", "html-sink-allowlist.json"].join("/");
+  const lint = ["tests/unit", "html-sink-lint.test.mjs"].join("/");
+  // The pin index maps the allowlist to the lint test (its ALLOWLIST literal), and the selection carries that pinner.
+  const pinners = [...(buildToolingFastPinIndex([lint]).get(data) || [])];
+  assert.deepEqual(pinners, [lint]);
   const sel = selectToolingFastChanged([data]);
   assert.equal(sel.reason, "matched");
-  assert.ok(sel.files.includes("tests/unit/html-sink-lint.test.mjs"), sel.files.join(", "));
+  assert.deepEqual(pinners.filter((f) => !sel.files.includes(f)), [], sel.files.join(", "));
   assert.ok(sel.files.length < 60, `${sel.files.length} files selected`);
 });
 
