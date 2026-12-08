@@ -1692,10 +1692,18 @@ jobs:
           # of waiting for the :17/:47 cron or the next Pages run. The stale sweep's dispatch runs train-screen + train
           # (and the sweep); its `land-stale-sweep` group keeps one pending run, so a burst of kicks collapses into one.
           # Its title "Land stale sweep" spends no PR's retry budget.
+          # sweep_pending: prints 1 when a stale sweep (title "Land stale sweep") is queued and not started: one GET.
+          sweep_pending() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/runs?event=workflow_dispatch&branch=$DEPLOY_BRANCH&per_page=30" \
+              --jq '[.workflow_runs[] | select(.display_title == "Land stale sweep" and (.status == "queued" or .status == "pending" or .status == "waiting"))] | if length > 0 then 1 else 0 end' 2>/dev/null || echo 0
+          }
           if [ "${KICK:-}" = true ]; then
             # RED TRAIN (row G, #9340): a red train's kick carries `red`, so it never defers and no plain kick replaces it.
             red=(); [[ "${RED:-}" =~ ^[0-9]+$ ]] && red=(-f "inputs[red]=$RED")
-            if gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/dispatches" -f ref="$DEPLOY_BRANCH" -f "inputs[stale]=true" "${red[@]}" >/dev/null; then
+            # KICK DEBOUNCE (#9503 rec 5a): a stale sweep already queued reads the live state when it starts.
+            if [ ${#red[@]} = 0 ] && [ "$(sweep_pending)" = 1 ]; then
+              echo "merge train build not dispatched: a stale sweep is already queued and builds it" | tee -a "$GITHUB_STEP_SUMMARY"
+            elif gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/dispatches" -f ref="$DEPLOY_BRANCH" -f "inputs[stale]=true" "${red[@]}" >/dev/null; then
               echo "merge train build dispatched (stale sweep): no train open, or a car moved aboard the open one" | tee -a "$GITHUB_STEP_SUMMARY"
             else
               echo "::warning::could not dispatch the merge train build; the :17/:47 cron builds it"
@@ -2014,7 +2022,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
-          if gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/dispatches" -f ref="$DEPLOY_BRANCH" -f "inputs[stale]=true" >/dev/null; then
+          # sweep_pending: prints 1 when a stale sweep (title "Land stale sweep") is queued and not started: one GET.
+          sweep_pending() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/runs?event=workflow_dispatch&branch=$DEPLOY_BRANCH&per_page=30" \
+              --jq '[.workflow_runs[] | select(.display_title == "Land stale sweep" and (.status == "queued" or .status == "pending" or .status == "waiting"))] | if length > 0 then 1 else 0 end' 2>/dev/null || echo 0
+          }
+          # KICK DEBOUNCE (#9503 rec 5a): a stale sweep already queued screens the open train when it starts.
+          if [ "$(sweep_pending)" = 1 ]; then
+            echo "a train opened: a stale sweep is already queued and screens the next stack" | tee -a "$GITHUB_STEP_SUMMARY"
+          elif gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/dispatches" -f ref="$DEPLOY_BRANCH" -f "inputs[stale]=true" >/dev/null; then
             echo "a train opened: the next stack's screen is dispatched (stale sweep)" | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "::warning::could not dispatch the next stack's screen; the :17/:47 cron screens it"
@@ -2128,24 +2144,34 @@ jobs:
           set -uo pipefail
           R=$GITHUB_REPOSITORY
           poll=${BUILD_POLL_S:-20}; tries=${BUILD_WAIT_TRIES:-24}
-          # building <run id>: prints 1 while that run's screen succeeded and its build job is absent or not completed.
+          # building <run id>: prints 1 while that run's screen succeeded and its build job is absent or not completed,
+          # or (SETTLE RACE, #9503 rec 1: run 48140723798 logged "waited 0" at 19:26:04Z, 5 s after run 48138961821's
+          # build job started) its build job started, or its screen succeeded, in the last RECENT_S seconds.
           building() {
-            # shellcheck disable=SC2016 # $s and $b are jq variables, not shell expansions
+            # shellcheck disable=SC2016 # $s, $b and $r are jq variables, not shell expansions
             gh api "repos/$R/actions/runs/$1/jobs?per_page=100" --jq '
-              ([.jobs[] | select(.name == "merge train screen") | .conclusion] | first // "") as $s
-              | ([.jobs[] | select(.name == "merge train") | .status] | first // "none") as $b
-              | if $s == "success" and $b != "completed" then 1 else 0 end' 2>/dev/null || echo 0
+              def recent($t): ($t // "") as $x | $x != "" and (now - ($x | fromdateiso8601)) < (env.RECENT_S // "90" | tonumber);
+              ([.jobs[] | select(.name == "merge train screen")] | first // {}) as $s
+              | ([.jobs[] | select(.name == "merge train")] | first // {}) as $b
+              | if ($s.conclusion == "success" and ($b.status // "none") != "completed")
+                  or (($b.status // "none") != "completed" and recent($b.started_at))
+                  or ($s.conclusion == "success" and recent($s.completed_at)) then 1 else 0 end' 2>/dev/null || echo 0
           }
-          ids=$(gh api "repos/$R/actions/workflows/land.yml/runs?branch=$DEPLOY_BRANCH&status=in_progress&per_page=100" \
-            --jq '.workflow_runs[] | select(.event != "pull_request_target") | .id' 2>/dev/null) || ids=""
-          n=0
+          running() {
+            gh api "repos/$R/actions/workflows/land.yml/runs?branch=$DEPLOY_BRANCH&status=in_progress&per_page=100" \
+              --jq '.workflow_runs[] | select(.event != "pull_request_target") | .id' 2>/dev/null || true
+          }
+          ids=$(running)
+          n=0; confirmed=""
           while :; do
             busy=""
             for id in $ids; do
               [ "$id" != "$RUN_ID" ] || continue
               if [ "$(building "$id")" = 1 ]; then busy="$busy $id"; fi
             done
-            if [ -z "$busy" ]; then echo "no other run is building a train: screening (waited $n poll(s))"; break; fi
+            # SETTLE RACE: a first "nobody builds" is read once more, CONFIRM_S later, before the screen starts on it.
+            if [ -z "$busy" ] && [ "$n" = 0 ] && [ -z "$confirmed" ]; then confirmed=1; sleep "${CONFIRM_S:-10}"; ids=$(running); continue; fi
+            if [ -z "$busy" ]; then echo "no other run is building a train: screening (waited $n poll(s), confirmed)"; break; fi
             if [ "$n" -ge "$tries" ]; then
               echo "::notice::run(s)$busy still build a train after $n poll(s): screening anyway" | tee -a "$GITHUB_STEP_SUMMARY"; break
             fi
@@ -2201,10 +2227,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
-          code=0; out=$(node tools/ci/merge-train.mjs --screen --out screen/screen.json --memo screen-memo/screen.json 2>&1) || code=$?
-          echo "$out"
+          # STREAMED (#9503 rec 5b): tee, not out=$(…), so each car's `[mm:ss]` line carries the job log's own timestamp.
+          log="${RUNNER_TEMP:-.}/screen.log"
+          node tools/ci/merge-train.mjs --screen --out screen/screen.json --memo screen-memo/screen.json 2>&1 | tee "$log"
+          code=${PIPESTATUS[0]}
           # shellcheck disable=SC2016 # the backticks are Markdown for the step summary, not a command substitution
-          printf '### merge train screen\n\n```\n%s\n```\n' "$out" >> "$GITHUB_STEP_SUMMARY"
+          printf '### merge train screen\n\n```\n%s\n```\n' "$(cat "$log")" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
