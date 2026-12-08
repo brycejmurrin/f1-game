@@ -591,6 +591,7 @@
         "tests/unit/race-frame-alloc-6752.test.mjs",
         "tests/unit/radio-can-speak.test.mjs",
         "tests/unit/radio-duration.test.mjs",
+        "tests/unit/radio-squelch.test.mjs",
         "tests/unit/radio-sting-stop-fade.test.mjs",
         "tests/unit/radio-voice.test.mjs",
         "tests/unit/real-replay-captions.test.mjs",
