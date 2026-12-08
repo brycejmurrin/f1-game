@@ -4662,7 +4662,7 @@ esac
 `, { mode: 0o755 });
     fs.writeFileSync(path.join(bin, "unzip"), `#!/bin/bash\nprintf '{"artifact":%s}' "$(cat "$3")" > "$5/local-rows.json"\n`, { mode: 0o755 });
     const out = spawnSync("bash", ["-c", fetch.run], { cwd: D, encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: "deploy-x", NAME: "land-local-9-h-t" } });
+      env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: "deploy-x", NAME: "land-local-9-h-t" } });
     assert.equal(out.status, 0, out.stderr);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(D, "local-cache/local-rows.json"), "utf8")), { artifact: 5 }, "only the land.yml pull_request_target run in this repo is trusted");
     assert.equal(out.stdout.trim(), "cached local rows: artifact 5 of land run 55 (pull_request_target)");
