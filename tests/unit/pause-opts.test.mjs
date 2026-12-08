@@ -15,6 +15,19 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
+
+/* The real SettingRow.schemaValues over the real SPEC (#7923 m19): the stub rows take the
+   options the shipped menu takes from SettingsExport.SPEC's oneOf. */
+const schemaValues = (() => {
+  const c = withM4({ Object, Array, String, Number, Math, JSON, Map, Set, Error, document: {} });
+  c.window = c;
+  for (const f of ["js/ui/setting-row.js", "js/ui/settings-export.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), c, { filename: absSrc(f) });
+  const M = vm.runInContext("SettingRow", c);
+  return (k, names) => JSON.parse(JSON.stringify(M.schemaValues(k, names)));
+})();
+
 
 const FILE = "js/ui/pause-opts.js";
 const SRC = fs.readFileSync(path.join(ROOT, FILE), "utf8").replace(/^const\b/gm, "var");
@@ -114,6 +127,8 @@ function load({ stored = {}, readyState = "complete", looks = null, secondary = 
         wired.set(id, spec);
       },
       paint: (id, v) => painted.push([id, v]),
+      schemaValues,
+      fromSchema(k, id, label) { const values = schemaValues(k); return Object.assign(this.build(id, label, values), { values }); },
     },
     setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; },
     clearTimeout: (id) => { timers.delete(id); },

@@ -39,7 +39,8 @@ function boot(file, extra = {}, dom = {}) {
     subscribe() {}, raw: () => null, rawSet: () => true, remove() {}, keys: () => [] };
   const rowCalls = [];
   const SettingRow = { build: (id) => { rowCalls.push(id); return { row: inert(), sel: null }; }, wire: (id) => { rowCalls.push(id); },
-    labels: (v) => v, paint() {} };
+    labels: (v) => v, paint() {},
+    schemaValues: () => [], fromSchema: (k, id) => { rowCalls.push(id); return { row: inert(), sel: null, values: [] }; } };
   const ctx = vm.createContext({
     document, window: { matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {} },
     navigator: { userAgent: "node" }, Log: { info() {}, warn() {}, error() {} },

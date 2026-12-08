@@ -1096,7 +1096,7 @@ function loadLayoutPresets() {
   sb.window = sb;
   const ctx = vm.createContext(sb);
   const run = (f) => vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
-  for (const f of ["js/ui/dom.js", "js/ui/setting-row.js", "js/ui/pause-opts.js", "js/ui/title-layout.js", "js/ui/screen-looks.js", "js/core/mat4.js", "js/data/settings-defaults.js", "js/ui/layout-presets.js"]) run(f);
+  for (const f of ["js/core/mat4.js", "js/ui/dom.js", "js/ui/setting-row.js", "js/ui/settings-export.js", "js/ui/pause-opts.js", "js/ui/title-layout.js", "js/ui/screen-looks.js", "js/data/settings-defaults.js", "js/ui/layout-presets.js"]) run(f);
   return {
     M: vm.runInContext("LayoutPresets", ctx),
     S: vm.runInContext("ScreenLooks", ctx),
