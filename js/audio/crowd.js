@@ -27,8 +27,9 @@ var CrowdAudio = (function () {
   const STAND_REF = 28;
   const EMPTY = 1e-4;
 
-  function lowPower() {
-    return typeof GameAudioSignal !== "undefined" && GameAudioSignal && GameAudioSignal.lowTier ? GameAudioSignal.lowTier() : false;
+  function lowPower() {   // the engine's AudioHost record (#7407 item 1); attach() already needs GameAudioSignal
+    if (host && host.lowTier) return !!host.lowTier();
+    return GameAudioSignal.lowTier ? !!GameAudioSignal.lowTier() : false;
   }
 
   function aim(param, target, t, tau) {
@@ -405,6 +406,7 @@ var CrowdAudio = (function () {
 
   const crowdHooks = {
     order: 20,
+    bindHost(h) { bindHost(h); },   // GameAudio.registerLayer hands over the engine's AudioHost record
     idle(on) { idle(on); },
     before: {
       sfxEnabled(b) { sfxOn = !!b; },
@@ -424,12 +426,7 @@ var CrowdAudio = (function () {
     if (ga && !ga._stub && typeof ga.registerLayer === "function") wrapped = true;
   }
 
-  // Host from GameAudioSignal.create (may run before this file evaluates —
-  // signal.js stashes lastHost for us).
-  if (typeof GameAudioSignal !== "undefined" && GameAudioSignal && GameAudioSignal.lastHost) {
-    try { bindHost(GameAudioSignal.lastHost()); } catch (e) { /* */ }
-  }
-  wrapGameAudio();
+  wrapGameAudio();   // registerLayer (or the stub queue, adopted at engine eval) binds the host
 
   function inspect() {
     return {

@@ -175,12 +175,18 @@ test("rebuildCtx / startEngineGraph in engine.js call CrowdAudio detach+attach (
   const rebuildIdx = ENGINE.indexOf("function rebuildCtx()");
   const detachIdx = ENGINE.indexOf("CrowdAudio.detach", rebuildIdx);
   const createIdx = ENGINE.indexOf("if (!createCtx())", rebuildIdx);
-  const attachIdx = ENGINE.indexOf("CrowdAudio.attach", createIdx);
+  // The re-attach goes through attachCrowd() (binds the AudioHost record, #7407 item 1), which calls CrowdAudio.attach.
+  const ATTACH = "attachCrowd();";
+  const helper = ENGINE.indexOf("function attachCrowd()");
+  const helperCall = ENGINE.indexOf("CrowdAudio.attach()", helper);
+  assert.ok(helper > 0 && helperCall > helper && helperCall < ENGINE.indexOf("\n  }\n", helper),
+    "attachCrowd() calls CrowdAudio.attach");
+  const attachIdx = ENGINE.indexOf(ATTACH, createIdx);
   assert.ok(rebuildIdx > 0 && detachIdx > rebuildIdx && detachIdx < createIdx,
     "detach runs inside rebuildCtx before createCtx");
   assert.ok(attachIdx > createIdx, "attach runs after createCtx in rebuildCtx");
   const graphIdx = ENGINE.indexOf("function startEngineGraph()");
-  const graphAttach = ENGINE.indexOf("CrowdAudio.attach", graphIdx);
+  const graphAttach = ENGINE.indexOf(ATTACH, graphIdx);
   const stopIdx = ENGINE.indexOf("function stopEngine()", graphIdx);
   assert.ok(graphAttach > graphIdx && graphAttach < stopIdx,
     "startEngineGraph re-binds crowd after the engine body (visibility / rebuild bypass)");
