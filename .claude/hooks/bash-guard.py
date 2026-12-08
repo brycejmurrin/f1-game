@@ -507,6 +507,7 @@ from github_rules import label_change_refusal, create_labels_refusal, body_refus
 import github_rules  # noqa: E402
 REST_HOW = ("gh api REST writes are allowed (GitHub MCP retired 2026-11-30), but not this one: ")
 BODY_CURE = ("Cure: write the body with the Write tool FIRST (its own call), then post it with a literal absolute path, "
+             "`node tools/ci/gh-post.mjs --issue <n> --body-file /abs/path/body.md` (or `--pr <n>`) for a comment, or "
              "`gh api repos/{o}/{r}/issues/<n>/comments -F body=@/abs/path/body.md`, one post per call; or, in the same "
              "command, `cat > /abs/path/body.md <<'EOF'` … `EOF` before the gh call (a quoted delimiter, not piped into it).")
 
@@ -823,8 +824,10 @@ def _poll_sleep_n(argv):
     return float(m.group(1))
 
 
-def _poll_body_tool(argv):
-    """A command a loop body must not run: sleep (any duration), ci-watch, wait-for, `gh api`, `gh run`."""
+def _poll_body_tool(argv, polling=True):
+    """A command a loop body must not run: sleep (any duration), ci-watch, wait-for, a watching `gh`, and `gh api` /
+    `gh run` when the loop polls (`polling`: a while/until loop). A `for`/`select` over a word list is a finite read:
+    `for n in 1 2; do gh api repos/a/b; done` passes (#9190 F10a); its `sleep` still makes it a poll."""
     if not argv:
         return False
     b = os.path.basename(argv[0])
@@ -834,7 +837,9 @@ def _poll_body_tool(argv):
         return True
     if b == "gh":
         rest = [a for a in argv[1:] if not a.startswith("-")]
-        return bool(rest) and rest[0] in ("api", "run")
+        if any(a == "--watch" or a.startswith("--watch=") for a in argv[1:]) or "watch" in rest[1:2]:
+            return True
+        return polling and bool(rest) and rest[0] in ("api", "run")
     return False
 
 
@@ -854,6 +859,7 @@ def _scan_poll(text, depth=0):
     except ParseError:
         return None
     loop = await_do = 0
+    opened, kinds = [], []   # loop keywords awaiting `do`; the kinds of the loops we are inside
     at_start = True
     i = 0
     n = len(toks)
@@ -871,15 +877,19 @@ def _scan_poll(text, depth=0):
             text_w = toks[i][2]
             if text_w in _LOOP_OPEN:
                 await_do += 1
+                opened.append(text_w)
                 i += 1
                 continue
             if text_w == "do" and await_do:
                 await_do -= 1
                 loop += 1
+                kinds.append(opened.pop() if opened else "while")
                 i += 1
                 continue
             if text_w == "done" and loop:
                 loop -= 1
+                if kinds:
+                    kinds.pop()
                 i += 1
                 continue
         words = []
@@ -891,7 +901,9 @@ def _scan_poll(text, depth=0):
         except ParseError:
             argv = words
         at_start = False
-        if loop and _poll_body_tool(argv):
+        # A while/until condition (await_do > 0, between the keyword and `do`) polls too: `until gh api x; do …`.
+        polling = any(k in ("while", "until") for k in kinds) or any(k in ("while", "until") for k in opened)
+        if (loop or (await_do and polling)) and _poll_body_tool(argv, polling):
             return POLL_MSG
         secs = _poll_sleep_n(argv)
         if secs is not None and secs >= 20:

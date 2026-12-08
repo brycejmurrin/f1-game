@@ -390,7 +390,7 @@ test("#8056 P1: a same-command quoted heredoc body is judged on its text; a body
     refused("gh api repos/a/b/issues/1/comments -F body=@$HOME/x.md", /cannot evaluate/);
     // the refusal names both causes and the recipe
     refused("gh api repos/a/b/issues/1/comments -F body=@missing-note.md",
-      /does not exist yet when the hook runs[^]*Write tool FIRST[^]*literal absolute path[^]*one post per call[^]*cat > \/abs\/path\/body\.md <<'EOF'/);
+      /does not exist yet when the hook runs[^]*Write tool FIRST[^]*literal absolute path[^]*node tools\/ci\/gh-post\.mjs --issue <n> --body-file[^]*one post per call[^]*cat > \/abs\/path\/body\.md <<'EOF'/);
     // #8056 review: a heredoc that may not run, or another writer of F in the call, never lifts the old judgement
     fs.writeFileSync(f, "decision: x\n");
     refused(`false && cat > ${f} <<'EOF'\nok\nEOF\n${post}`, /reads as Bryce's own decision/);
@@ -424,8 +424,15 @@ test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", ()
   for (const cmd of [
     "while true; do sleep 1; done",
     "while true; do node tools/ci/ci-watch.mjs --sha abc --once; done",
-    "for i in 1 2; do gh api repos/a/b/actions/runs/1; done",
     "until false; do gh run view 1; done",
+    "while true; do gh run view 1; sleep 30; done",
+    "until gh api x; do sleep 5; done",
+    "while gh api repos/a/b/actions/runs/1; do :; done",
+    "for i in 1 2; do gh api repos/a/b/actions/runs/1; sleep 5; done",
+    "for i in 1 2; do gh run watch 1; done",
+    "for i in 1 2; do gh run view 1 --watch; done",
+    "for i in 1 2; do node tools/ci/ci-watch.mjs --once; done",
+    "for i in 1 2; do while true; do gh api x; done; done",
     "while true; do node tools/ci/wait-for.mjs; done",
     "bash -c 'while true; do sleep 1; done'",
     "bash <<'EOF'\nwhile true; do sleep 1; done\nEOF",
@@ -442,6 +449,11 @@ test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", ()
     "gh run view 1",
     "node tools/ci/wait-for.mjs",
     "if true; then sleep 5; fi",
+    // #9190 F10a: a `for` over a literal word list is a finite read, not a poll.
+    "for i in 1 2; do gh api repos/a/b/actions/runs/1; done",
+    "for l in source:hunt source:gardener; do gh api repos/a/b/issues -f labels=$l; done",
+    "for n in 9184 8584; do gh api repos/a/b/issues/$n --jq .title; done",
+    "for p in 9541 9545; do gh api repos/a/b/pulls/$p; done",
   ]) allowed(cmd);
   refused("if true; then sleep 25; fi", POLL);
 });
