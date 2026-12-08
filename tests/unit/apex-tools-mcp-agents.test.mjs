@@ -11,6 +11,7 @@ import Ajv from "ajv";
 import { ROOT, MCP, rpc, callCli, mkOutsideTemp } from "../helpers/apex-tools-mcp.mjs";
 import { controlGrok } from "../../tools/mcp/apex-grok-control.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
 import { providers, readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
 import { readHarnessIssue } from "../../tools/mcp/apex-harness-issue.mjs";
 import { readCodexSession } from "../../tools/mcp/apex-harness-codex.mjs";
@@ -530,8 +531,10 @@ console.log(JSON.stringify({ loggedIn, authMethod: "claude.ai", email: "operator
   fs.mkdirSync(checkout);
   const git = initRepo(checkout);
   git("remote", "add", "origin", "https://github.com/another/repo.git");
-  const replay = () => spawnSync(process.execPath, ["--import", tty, command, "sessions", "work", "--checkout", checkout],
-    { env: { ...env, TERM: "xterm-256color" }, encoding: "utf8" });
+  // nodeRun's first argument is the first node argv entry, so "--import" leads; its cwd/timeout/maxBuffer
+  // defaults are reset to spawnSync's so the replay runs exactly as a bare spawnSync would.
+  const replay = () => nodeRun("--import", [tty, command, "sessions", "work", "--checkout", checkout], {},
+    { env: { ...env, TERM: "xterm-256color" }, cwd: undefined, timeout: undefined, maxBuffer: undefined });
   assert.match(replay().stderr, /same GitHub origin/);
   const origin = execFileSync("git", ["config", "--local", "--get", "remote.origin.url"], { cwd: ROOT, encoding: "utf8" }).trim();
   git("remote", "set-url", "origin", origin);
