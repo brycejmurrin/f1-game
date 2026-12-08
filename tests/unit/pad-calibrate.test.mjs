@@ -23,7 +23,7 @@ function boot() {
   const listeners = {}, clock = { t: 100 }, state = { pads: [] }, logs = [];
   const el = () => ({ addEventListener() {}, removeEventListener() {}, style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, getAttribute: () => null, removeAttribute() {}, children: [], getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 300 }), setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false });
   const sb = { Math, Object, Array, Number, isFinite, JSON, Map, Set, Date, Event,
-    performance: { now: () => clock.t }, navigator: { getGamepads: () => state.pads }, screen: {},
+    performance: { now: () => clock.t }, navigator: { getGamepads: () => { if (state.throws) throw new Error("denied"); return state.pads; } }, screen: {},
     Log: { info: (_s, m) => logs.push(m), warn() {}, debug() {}, error() {}, enabled: () => false },
     addEventListener: (t, f) => { (listeners[t] ||= []).push(f); }, removeEventListener() {}, dispatchEvent() {}, setTimeout: () => 0, clearTimeout() {},
     matchMedia: () => ({ matches: false, addEventListener() {} }),
@@ -253,4 +253,13 @@ test("setPadRest resets the driving offset and the map", () => {
   assert.equal(Input.debugState().padRestOffset, 0);
   assert.deepEqual(store(), { q: 0.05 });
   assert.equal(Input.padRest(), 0, "the driving pad has no entry now");
+});
+
+// #9464: readPads() is null when the Gamepad API is missing or throws; the owner lookup must not hand null to find.
+test("setPadAxisMap with an owner key returns null, without throwing, when getGamepads throws", () => {
+  const { Input, state } = boot();
+  const before = JSON.stringify(Input.getPadAxisMap());
+  state.throws = true;
+  assert.equal(Input.setPadAxisMap({ steer: 1 }, "0:x"), null);
+  assert.equal(JSON.stringify(Input.getPadAxisMap()), before, "nothing was written");
 });

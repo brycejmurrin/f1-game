@@ -182,7 +182,7 @@ test("GPU timer: a capped display with a busy GPU does not get its extras back",
 
 test("CINEMA follows the garage, photo mode and the replay scrub every frame, and lifts only on EXTREME", () => {
   const body = symbolSource("function tickBody(");
-  assert.match(body, /typeof GfxQuality !== "undefined"\) GfxQuality\.setCinema\(setupPreviewOn \|\| photoMode \|\| replayBuf\.isScrubbing\(\)\)/,
+  assert.match(body, /typeof GfxQuality !== "undefined"\) GfxQuality\.setCinema\(setupPreviewOn \|\| photoState\.mode \|\| replayBuf\.isScrubbing\(\)\)/,
     "one derivation per frame: every exit path (DONE, Escape, race end, scrub end) turns it off on the next frame");
   for (const [preset, want] of [["high", false], ["ultra", false], ["extreme", true]]) {
     const { GQ } = rig(preset, { tlx: true });

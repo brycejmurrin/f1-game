@@ -34,6 +34,7 @@ const CarDraw = (function () {
   }
   function create(G, deps) {
     Log.info("game", "CarDraw.create");
+    const { photoState } = deps;
     FieldLod.init(G.store);   // apex26.fieldLod, read once at boot (0 = no rival LOD)
     // THE RENDER VIEW (#9284 m3): the four G members this module draws with, read-only. Live getters,
     // not a frame-top copy: the warm, menu and garage paths draw between frames and must see the
@@ -516,7 +517,7 @@ const CarDraw = (function () {
     const _decalSeen = new Map();   // key -> flush frame it was last minted / drawn
     let _flushFrame = 0;
     function sweepStaleDecals() {
-      if (G.photoMode || (G.state !== "race" && G.state !== "count")) return 0;
+      if (photoState.mode || (G.state !== "race" && G.state !== "count")) return 0;
       // The field keeps its atlases whether or not a decal was queued lately: a rival past the LOD range, behind
       // the eye or outside the frustum queues none, yet re-mints mid-frame (a hitch) when it closes up.
       const field = new Set(), cars = G.cars || [];
@@ -621,7 +622,7 @@ const CarDraw = (function () {
     // this frame draws, and pick the one car allowed to mint.
     function planPhotoAtlases() {
       _photoMint = null;
-      if (!G.photoMode) {
+      if (!photoState.mode) {
         if (_photoOn) releasePhotoAtlases();
         _photoOn = false;
         return;
@@ -659,7 +660,7 @@ const CarDraw = (function () {
     // player-tier preview exists or this frame's plan picked it; otherwise the
     // half tier. 2048 is the real player car only (getCarDecalTexture 4th arg).
     function decalTextureFor(team, num, usePlayerSetup) {
-      if (usePlayerSetup || !G.photoMode) return getCarDecalTexture(team, num, usePlayerSetup);
+      if (usePlayerSetup || !photoState.mode) return getCarDecalTexture(team, num, usePlayerSetup);
       const key = decalKeyFor(team, num, true);
       if (_photoKeys.has(key) || key === _photoMint) {
         const minting = key === _photoMint;
@@ -1864,7 +1865,7 @@ const CarDraw = (function () {
       if (++_flushFrame % DECAL_SWEEP_EVERY === 0) sweepStaleDecals();
       // NEAR RIVAL FULL ATLASES (desktop EXTREME): js/car/car-hero.js nearAtlases, handed this file's decal state
       // (its K, short keys: the atlas cache, pending hi-res kicks, the decal queue, the key / drop / upgrade calls).
-      if (_near === null) _near = typeof CarHero !== "undefined" && CarHero.nearAtlases({ G, c: _decalTexCache, p: _hiPendingView,
+      if (_near === null) _near = typeof CarHero !== "undefined" && CarHero.nearAtlases({ G, photoState, c: _decalTexCache, p: _hiPendingView,
         s: _decalSetup, k: _decalCockpit, t: _decalTeams, n: _decalNums, m: _decalMats, K: decalKeyFor, d: dropDecalTexture,
         h: schedulePlayerHiRes, D: carDetail }) || 0;
       if (_near) _near.plan(_flushFrame, _decalCount);

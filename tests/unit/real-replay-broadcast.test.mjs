@@ -534,7 +534,7 @@ test("WATCH broadcast: the running order's speeds are the cars' own, whatever th
     const R = vm.runInContext("RealReplay", ctx);
     const a = { code: "RUS" }, b = { code: "LEC" }, da = { code: "RUS", num: 63, pos: 1, lapStart: [0] }, db = { code: "LEC", num: 16, pos: 2, lapStart: [0] };
     const G = { track: { total: 100000 }, cars: [a, b], state: "race", camMode: 0, followCar: (c) => { G.player = c; }, snapGameCam() {}, setCamMode() {} };
-    const replay = R.create(G);
+    const replay = R.create(G, { photoState: { mode: false } });
     assert.equal(replay.start({ script: { drivers: [da, db] }, traces: { frame: "track", cars: { 63: line(0, 50, 0, 0, 60), 16: line(-20, 50, 0, 0, 60) } },
       seats: new Map([[a, da], [b, db]]), startLap: 1, camera: "heli", rate }), true);
     replay.seek(10);

@@ -122,7 +122,7 @@ const PedalTravel = (function () {
     const out = {};
     if (!object(value)) return out;
     for (const field of ["idleColor", "pressedColor"]) {
-      if (Object.hasOwn(colors, value[field])) out[field] = value[field];
+      if (typeof value[field] === "string" && Object.hasOwn(colors, value[field])) out[field] = value[field];
     }
     if (!BUTTONS.includes(id)) {
       if (id === "look") return out;

@@ -2,8 +2,9 @@
 const TunerPanel = (function () {
   "use strict";
 
-function create(G) {
+function create(G, deps) {
 Log.info("game", "TunerPanel.create");
+const { photoState } = deps;
 const { TUNE_DEFS, LT } = LightTune;
 // Stable helpers from the game.js closure.
 const { $, els, ltKey, setLightTune, persistLightTune, applyLightTune, setTimeOfDay, weather } = G;
@@ -469,7 +470,7 @@ function openLightTuner() {
 $("pm-lighting").onclick = openLightTuner;
 function closeLightTuner(showPauseMenu) {
   Log.info("game", "TunerPanel.close");
-  if (G.photoMode) exitPhotoMode();
+  if (photoState.mode) exitPhotoMode();
   _ltUndo = null; ltDisarm();   // the copy's one-step revert does not outlive the panel
   // Restore the race's real time & weather (preview was transient).
   if (_ltPrevTOD != null && setTimeOfDay() !== _ltPrevTOD) setTimeOfDay(_ltPrevTOD, { defer: true });   // a tap back before the build ran builds nothing

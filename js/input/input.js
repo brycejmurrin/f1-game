@@ -909,6 +909,7 @@ const Input = (function () {
     let owner = null;
     if (ownerKey != null) {
       const pads = readPads();
+      if (!pads) return null;   // #9464
       owner = Array.prototype.find.call(pads, (p, i) => p && p.connected && padKey(p, i) === ownerKey);
       if (!owner) return null;   // a disconnected wizard cannot change another device
       const profiles = ensureDeviceProfiles();

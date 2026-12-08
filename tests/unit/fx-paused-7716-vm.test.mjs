@@ -36,8 +36,8 @@ test("row 1: paused photo-mode frames lay no skid mark and leave the particle po
     const P = G.player;
     assert.ok(P.speed > 10, `the player is moving (${P.speed})`);
     G.cmd.pause(true, "test");
-    G.photoMode = true;   // the render gate's photo flag (enterPhotoMode's DOM work is not under test)
-    assert.equal(G.photoMode, true, "photo mode is on");
+    g.made.Photomode.photoState.mode = true;   // the render gate's photo flag (enterPhotoMode's DOM work is not under test)
+    assert.equal(g.made.Photomode.photoState.mode, true, "photo mode is on");
     // Held mid-slide: the frozen car reads as sliding hard on every held frame.
     P.skidIntensity = 1; P.offroad = true;
     const presents = { n: 0 }, GLX = g.sandbox.GLX, present = GLX.present;

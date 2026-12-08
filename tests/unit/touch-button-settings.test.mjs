@@ -758,4 +758,8 @@ test("SLIDE DEAD ZONE ignores the first pixels of an explicit slide and is OFF u
   assert.equal(JSON.stringify(model.normalizeProfiles({ v: 1, buttons: { brake: { end: 20, deadPx: 7 } } }).buttons.brake), JSON.stringify({ end: 20 }),
     "only the offered sizes survive an import");
   assert.equal(model.normalizeProfiles({ v: 1, buttons: { gas: { end: 50, deadPx: 12 } } }).buttons.gas.deadPx, 12);
+  // #9490 row 2: hasOwn coerced its key, so ["red"] passed as the id "red" and re-exported as an array.
+  assert.equal(model.normalizeProfiles({ v: 1, buttons: { gas: { idleColor: ["red"] } } })?.buttons?.gas?.idleColor, undefined,
+    "a non-string colour id is dropped");
+  assert.equal(model.normalizeProfiles({ v: 1, buttons: { gas: { idleColor: "red" } } }).buttons.gas.idleColor, "red", "a valid id is kept");
 });

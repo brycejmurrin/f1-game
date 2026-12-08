@@ -244,16 +244,18 @@ function bootPhotoCam(scale = 0.7) {
       getRenderScale: () => scales[scales.length - 1],
       setRenderScale: (s) => { scales.push(s); return true; },
     },
-    photoCam: { pos: [0, 0, 0], pitch: 0, yaw: 0, fov: 60 },
     applyResMode() {}, snapGameCam() {},
     camEye: [0, 5, 10], camTgt: [0, 0, 0], camFov: 60,
   };
-  const api = vm.runInContext("Photomode", ctx).create(G);
-  return { dom, G, api, scales };
+  const Photomode = vm.runInContext("Photomode", ctx);
+  const photoState = Photomode.createState();
+  photoState.cam = { pos: [0, 0, 0], pitch: 0, yaw: 0, fov: 60 };
+  const api = Photomode.create(G, { photoState });
+  return { dom, G, api, scales, photoState };
 }
 
 test("enterPhotoMode raises a soft render scale to 1 and exit restores it (HUNT-PHOTO #2)", () => {
-  const { G, api, scales } = bootPhotoCam(0.7);
+  const { G, photoState, api, scales } = bootPhotoCam(0.7);
   api.enterPhotoMode();
   assert.equal(api.input.prevScale, 0.7);
   assert.equal(scales.at(-1), 1, "photo framing is sharp");
@@ -272,13 +274,13 @@ test("enterPhotoMode does not call setRenderScale when already at 1", () => {
 // render scale it restores, the camera height it flies), so it holds whether
 // that state lives on G or in the Photomode closure.
 test("photo-cam state: each visit restores its own entry scale and the climb ramp restarts per hold", () => {
-  const { dom, G, api, scales } = bootPhotoCam(0.7);
+  const { dom, G, photoState, api, scales } = bootPhotoCam(0.7);
   api.enterPhotoMode(); api.exitPhotoMode();
   assert.equal(scales.at(-1), 0.7);
   scales.push(0.5);
   api.enterPhotoMode();
   assert.equal(scales.at(-1), 1);
-  const up = dom.byId("pc-up"), climb = () => { const y = G.photoCam.pos[1]; api.updatePhotoCam(0.1); return G.photoCam.pos[1] - y; };
+  const up = dom.byId("pc-up"), climb = () => { const y = photoState.cam.pos[1]; api.updatePhotoCam(0.1); return photoState.cam.pos[1] - y; };
   dom.dispatch(up, { type: "pointerdown", pointerId: 3 });
   const first = climb(); for (let i = 0; i < 8; i++) climb(); const later = climb();
   assert.ok(first > 0 && later > first * 2, "a held UP ramps its climb rate");
@@ -294,21 +296,21 @@ test("photo-cam state: each visit restores its own entry scale and the climb ram
 });
 
 test("pc-fov oninput clamps to 20..110 and rejects non-finite (HUNT-PHOTO #3)", () => {
-  const { dom, G, api } = bootPhotoCam(1);
+  const { dom, G, photoState, api } = bootPhotoCam(1);
   api.enterPhotoMode();
   const fov = dom.byId("pc-fov");
   fov.value = "15";
   fov.dispatchEvent({ type: "input" });
-  assert.equal(G.photoCam.fov, 20);
+  assert.equal(photoState.cam.fov, 20);
   fov.value = "200";
   fov.dispatchEvent({ type: "input" });
-  assert.equal(G.photoCam.fov, 110);
+  assert.equal(photoState.cam.fov, 110);
   fov.value = "72";
   fov.dispatchEvent({ type: "input" });
-  assert.equal(G.photoCam.fov, 72);
+  assert.equal(photoState.cam.fov, 72);
   fov.value = "not-a-number";
   fov.dispatchEvent({ type: "input" });
-  assert.equal(G.photoCam.fov, 60);
+  assert.equal(photoState.cam.fov, 60);
 });
 
 test("look end() keeps a key the user changed during the look", () => {

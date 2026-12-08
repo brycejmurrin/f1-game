@@ -56,7 +56,7 @@ export function transportReplay(extra = {}, { completeSubject = false } = {}) {
   const G = { cars, track: { total: 1000 }, state: "race", camMode: 0, raceT: 0,
     followCar: (c) => { G.player = c; }, snapGameCam: () => snaps.push(G.player.prog),
     setCamMode: (m) => { G.camMode = m; } };
-  const replay = vm.runInContext("RealReplay", ctx).create(G);
+  const replay = vm.runInContext("RealReplay", ctx).create(G, { photoState: { mode: false } });
   const options = { script: { laps: 2, drivers, passes: [{ t: 12, lap: 1, by: 2, over: 1, pos: 1 }] },
     traces: { frame: "track", cars: { 1: line(0, 50, 0, 0, 30), 2: line(0, 45, 0, 0, completeSubject ? 30 : 10) } },
     seats: new Map([[cars[0], drivers[0]], [cars[1], drivers[1]]]), follow: "AAA", camera: "auto" };
@@ -101,7 +101,7 @@ export function audioHarness() {
   const a = { code: "RUS", rpm: 12000 }, b = { code: "LEC", rpm: 12000 };
   const da = { code: "RUS", num: 63, pos: 1, lapStart: [0] }, db = { code: "LEC", num: 16, pos: 2, lapStart: [0] };
   const G = { track: { total: 100000 }, cars: [a, b], state: "race", camMode: 0, followCar: (c) => { G.player = c; }, snapGameCam() {}, setCamMode() {} };
-  const replay = R.create(G);
+  const replay = R.create(G, { photoState: { mode: false } });
   assert.equal(replay.start({ script: { drivers: [da, db] }, traces: { frame: "track", cars: { 63: line(0, 50, 0, 0, 60), 16: line(-20, 50, 0, 0, 20) } },
     seats: new Map([[a, da], [b, db]]), startLap: 1, camera: "heli" }), true);
   return { replay, a, b, G };

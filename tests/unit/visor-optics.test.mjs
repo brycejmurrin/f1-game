@@ -520,10 +520,10 @@ test("visor heartbeat (#7926 m12): game.js render ticks VisorOptics ungated, jus
   const d = lines.findIndex((l) => /^\s*Droplets\.tick\(/.test(l));
   assert.ok(d > 0, "game.js render calls Droplets.tick");
   const v = lines[d - 1];
-  assert.match(v, /^\s*if \(typeof VisorOptics !== "undefined"\) VisorOptics\.tick\(paused \? 0 : dt, onboard && !photoMode, player \? vStd\(player\.speed\) : 0, motionReduced\(\)\);/,
+  assert.match(v, /^\s*if \(typeof VisorOptics !== "undefined"\) VisorOptics\.tick\(paused \? 0 : dt, onboard && !photoState\.mode, player \? vStd\(player\.speed\) : 0, motionReduced\(\)\);/,
     "the line before Droplets.tick ticks the visor with Droplets' dt, on, vs and reduced");
   const args = lines[d].match(/Droplets\.tick\((.*)\);/)[1];
-  for (const a of ["paused ? 0 : dt", "onboard && !photoMode", "player ? vStd(player.speed) : 0", "motionReduced()"])
+  for (const a of ["paused ? 0 : dt", "onboard && !photoState.mode", "player ? vStd(player.speed) : 0", "motionReduced()"])
     assert.ok(args.includes(a), "Droplets.tick still passes " + a);
 });
 

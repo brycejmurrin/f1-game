@@ -268,7 +268,8 @@ const RealReplay = (function () {
   }
 
   // ── The engine ────────────────────────────────────────────────────────────
-  function create(G) {
+  function create(G, deps) {
+    const { photoState } = deps;
     let run = null;   // {script, cars: Map car->{num, tr, d}, T, speed, follow, reel, reelIdx, list, fired, fit, finished, onKey}
     let captionGeneration = 0;
     let /** @type {ReturnType<typeof WatchTransport.create> | null} */ transport = null;
@@ -578,7 +579,7 @@ const RealReplay = (function () {
     }
 
     function onKey(e) {
-      if (!run || G.state !== "race" || G.paused || G.photoMode || !e || e.repeat) return;
+      if (!run || G.state !== "race" || G.paused || photoState.mode || !e || e.repeat) return;
       // Ctrl/Cmd/Alt chords belong to the browser (Ctrl+Plus/Minus zoom, Ctrl+N, Alt+arrows):
       // the replay keys are the bare keys, and Shift stays theirs (Shift+= is "+").
       if (e.ctrlKey || e.metaKey || e.altKey) return;

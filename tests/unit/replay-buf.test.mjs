@@ -33,8 +33,12 @@ function boot(document, extras = {}) {
   // The scrub's pose schema lives in CarFields.SNAPSHOT.POSE (#7931 m5); it loads standalone.
   vm.runInContext(src("js/race/car-fields.js"), ctx, { filename: absSrc("js/race/car-fields.js") });
   vm.runInContext(src("js/camera/replay-buf.js"), ctx, { filename: absSrc("js/camera/replay-buf.js") });
-  POSE_BY_R.set(vm.runInContext("ReplayBuf", ctx), vm.runInContext("CarFields.SNAPSHOT.POSE", ctx));
-  return vm.runInContext("ReplayBuf", ctx);
+  const RB = vm.runInContext("ReplayBuf", ctx);
+  // photoState is the 3rd create() arg (Photomode.createState()'s shape); tests that care pass their own.
+  const R = { ...RB, create: (G, eligible, photoState = { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } }) => RB.create(G, eligible, photoState) };
+  POSE_BY_R.set(R, vm.runInContext("CarFields.SNAPSHOT.POSE", ctx));
+  POSE_BY_R.set(RB, vm.runInContext("CarFields.SNAPSHOT.POSE", ctx));
+  return R;
 }
 
 function cars(n, base) {
@@ -146,7 +150,7 @@ test("instant replay cuts the drone tether on entry, explicit seeks, LAST and ex
   };
   let cuts = 0;
   G.snapGameCam = () => { cuts++; ExtraRigs.reset("drone"); solve(true); };
-  const rb = R.create(G);
+  const rb = R.create(G, undefined, { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } });
   for (let i = 0; i <= 300; i++) { c.s = c.pz = i * 2; rb.sample(i / 30, G.cars); }
   solve();   // seed the tether on the live car at z=600
   assert.equal(rb.beginScrub(false), true);
@@ -168,11 +172,12 @@ test("instant replay cuts the drone tether on entry, explicit seeks, LAST and ex
 });
 
 test("replay seeks preserve photo and debug-camera ownership", () => {
-  for (const owner of [{ photoMode: true }, { dbgCam: { _resultsCam: true } }, { dbgCam: { director: true } }]) {
+  for (const owner of [{ photoState: { mode: true } }, { dbgCam: { _resultsCam: true } }, { dbgCam: { director: true } }]) {
     const R = boot(), field = cars(1);
     let cuts = 0;
-    const G = { cars: field, ...owner, snapGameCam() { cuts++; } };
-    const api = R.create(G);
+    const { photoState, ...gOwner } = owner;
+    const G = { cars: field, ...gOwner, snapGameCam() { cuts++; } };
+    const api = R.create(G, undefined, photoState && { ...photoState, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } });
     api.sample(0, field); field[0].s += 10; api.sample(1, field);
     assert.equal(api.beginScrub(false), true);
     api.apply(0); api.tickScrub(0.1); api.endScrub();
@@ -485,12 +490,15 @@ test("one car's teleport (RECOVER / rescue) snaps without clearing; fast or stal
 });
 
 async function bootSoloRaceForScrubAudio() {
-  let fa = null, rb = null;
+  let fa = null, rb = null, photoState = null;
   // The game's ring is a closure handle, never a G member (1a-F3): catch the instance ReplayBuf.create hands game.js.
   const trapCreate = (sb) => {
-    let mod;
+    let mod, pm;
     Object.defineProperty(sb, "ReplayBuf", { configurable: true, enumerable: true, get: () => mod,
       set: (v) => { mod = Object.assign({}, v, { create: (...a) => (rb = v.create(...a)) }); } });
+    // photo state has one owner, Photomode.createState() (#9281 m3), no longer a G member: catch the instance game.js makes.
+    Object.defineProperty(sb, "Photomode", { configurable: true, enumerable: true, get: () => pm,
+      set: (v) => { pm = Object.assign({}, v, { createState: (...a) => (photoState = v.createState(...a)) }); } });
   };
   const g = await createGame({ carMeshes: false, storage: { sound: true }, onSandbox: (sb) => { fa = installFakeAudio(sb); trapCreate(sb); } });   // sound ships off (#5977)
   const sb = g.sandbox;
@@ -505,7 +513,7 @@ async function bootSoloRaceForScrubAudio() {
   const t0 = sb.performance.now();
   for (let i = 1; i <= 240; i++) g.pumpFrame(t0 + i * 1000 / 60);
   assert.ok(rb, "ReplayBuf.create was trapped");
-  return { g, sb, G: g.G, rb, t0, frameBase: 240 };
+  return { g, sb, G: g.G, rb, photoState, t0, frameBase: 240 };
 }
 
 test("the replay ring is not a G expando: game.js never assigns G.replayBuf (1a-F3)", () => {
@@ -639,13 +647,13 @@ test("dbgCam during replay scrub pans rivals from the free camera, not chase", a
 });
 
 test("pause + free camera without scrub stays silent (#1262)", async () => {
-  const { g, sb, G, rb, t0, frameBase } = await bootSoloRaceForScrubAudio();
+  const { g, sb, G, rb, photoState, t0, frameBase } = await bootSoloRaceForScrubAudio();
   try {
     G.els.pausebtn.onclick();
     assert.equal(G.paused, true);
     assert.equal(sb.GameAudio.debug().engineOn, false);
     g.sandbox.document.getElementById("pc-toggle").onclick();
-    assert.equal(G.photoMode, true);
+    assert.equal(photoState.mode, true);
     assert.equal(rb.isScrubbing(), false);
     for (let i = 1; i <= 5; i++) g.pumpFrame(t0 + (frameBase + i) * 1000 / 60);
     assert.equal(sb.GameAudio.debug().engineOn, false, "plain pause + photo cam: no engine");
@@ -753,15 +761,16 @@ for (const outcome of ["success", "error", "cancel"]) test(`contact sheet restor
       if (outcome === "cancel") { api.cancelContactSheet(); assert.equal(cancelled(), true); throw new Error("cancelled"); }
       if (outcome === "error") throw new Error("readback failed"); return true;
     } } });
-  const field = cars(1), G = { cars: field, player: field[0], paused: true, camMode: 3, dbgCam: { eye: [1, 2, 3] }, photoCam: { pos: [4, 5, 6], yaw: 1, pitch: 2, fov: 50 } };
-  api = R.create(G); api.reset(field);
+  const field = cars(1), G = { cars: field, player: field[0], paused: true, camMode: 3, dbgCam: { eye: [1, 2, 3] } };
+  const photoState = { mode: false, cam: { pos: [4, 5, 6], yaw: 1, pitch: 2, fov: 50 } };
+  api = R.create(G, undefined, photoState); api.reset(field);
   for (let t = 0; t <= 4; t++) { field[0].px = t; api.sample(t, field); }
   api.pushTag("spin", 2, 0); assert.equal(api.beginScrub(false), true); api.apply(3);
   const prior = JSON.parse(JSON.stringify(api.status()));
   assert.equal(await api.contactSheet(0), outcome === "success");
   assert.deepEqual(times, [1, 2, 3]); assert.equal(maximum, 1);
   assert.equal(api.status().scrubT, prior.scrubT); assert.equal(api.status().scrubPlaying, prior.scrubPlaying); assert.equal(api.status().scrubRate, prior.scrubRate);
-  assert.equal(G.paused, true); assert.equal(G.camMode, 3); assert.deepEqual(G.dbgCam.eye, [1, 2, 3]); assert.deepEqual(G.photoCam.pos, [4, 5, 6]);
+  assert.equal(G.paused, true); assert.equal(G.camMode, 3); assert.deepEqual(G.dbgCam.eye, [1, 2, 3]); assert.deepEqual(photoState.cam.pos, [4, 5, 6]);
   assert.equal(field[0].px, 3); assert.equal(resets.filter((s) => s === "smooth").length, 4);
 });
 
@@ -769,23 +778,23 @@ for (const change of ["mode", "debug identity", "debug pose", "photo pose", "fol
   let resolve, check, lateSeek; const R = boot(undefined, { PhotoStudio: { contactSheet(_times, seek, cancelled) {
     seek(1); check = cancelled; lateSeek = seek; return new Promise((r) => { resolve = r; });
   } } });
-  const field = cars(2), G = { cars: field, player: field[0], paused: true, camMode: 3, dbgCam: { eye: [1, 2, 3], target: [4, 5, 6], fov: 60 }, photoMode: false,
-    photoCam: { pos: [4, 5, 6], yaw: 1, pitch: 2, fov: 50 } };
-  const api = R.create(G); api.reset(field);
+  const field = cars(2), G = { cars: field, player: field[0], paused: true, camMode: 3, dbgCam: { eye: [1, 2, 3], target: [4, 5, 6], fov: 60 } };
+  const photoState = { mode: false, cam: { pos: [4, 5, 6], yaw: 1, pitch: 2, fov: 50 } };
+  const api = R.create(G, undefined, photoState); api.reset(field);
   for (let t = 0; t <= 4; t++) { field[0].px = t; api.sample(t, field); }
   api.pushTag("spin", 2, 0); api.beginScrub(false); api.apply(3);
   const pending = api.contactSheet(0);
   if (change === "mode") G.camMode = 7;
   if (change === "debug identity") G.dbgCam = { eye: [9, 9, 9] };
   if (change === "debug pose") G.dbgCam.eye[0] = 9;
-  if (change === "photo pose") G.photoCam.pos[0] = 9;
+  if (change === "photo pose") photoState.cam.pos[0] = 9;
   if (change === "follow") G.player = field[1];
   if (change === "scrub time") api.apply(4);
-  if (change === "photo session") G.photoMode = true;
-  const expected = JSON.stringify([G.camMode, G.dbgCam, G.photoCam, G.player, api.status().scrubT]);
+  if (change === "photo session") photoState.mode = true;
+  const expected = JSON.stringify([G.camMode, G.dbgCam, photoState.cam, G.player, api.status().scrubT]);
   assert.equal(check(), true); assert.throws(() => lateSeek(2), /ownership changed/);
   resolve(true); assert.equal(await pending, false);
-  assert.equal(JSON.stringify([G.camMode, G.dbgCam, G.photoCam, G.player, api.status().scrubT]), expected, "finally preserves newer owner and scrub state");
+  assert.equal(JSON.stringify([G.camMode, G.dbgCam, photoState.cam, G.player, api.status().scrubT]), expected, "finally preserves newer owner and scrub state");
 });
 
 test("obsolete contact sheet cannot clear a reopened scrub's new capture busy state", async () => {
@@ -807,8 +816,9 @@ test("obsolete contact sheet cannot clear a reopened scrub's new capture busy st
 
 test("contact sheet allows photo renderer to rebuild an unchanged debug pose", async () => {
   let resolve, cancelled; const R = boot(undefined, { PhotoStudio: { contactSheet(_ts, seek, check) { seek(1); cancelled = check; return new Promise((r) => { resolve = r; }); } } });
-  const field = cars(1), G = { cars: field, player: field[0], paused: true, camMode: 3, photoMode: true, dbgCam: { eye: [1, 2, 3], target: [4, 5, 6], fov: 60 }, photoCam: { pos: [1, 2, 3], yaw: 0, pitch: 0, fov: 60 } };
-  const api = R.create(G); api.reset(field); for (let t = 0; t <= 4; t++) api.sample(t, field);
+  const field = cars(1), G = { cars: field, player: field[0], paused: true, camMode: 3, dbgCam: { eye: [1, 2, 3], target: [4, 5, 6], fov: 60 } };
+  const photoState = { mode: true, cam: { pos: [1, 2, 3], yaw: 0, pitch: 0, fov: 60 } };
+  const api = R.create(G, undefined, photoState); api.reset(field); for (let t = 0; t <= 4; t++) api.sample(t, field);
   api.pushTag("spin", 2, 0); api.beginScrub(false); api.apply(3);
   const pending = api.contactSheet(0); G.dbgCam = { ...G.dbgCam, eye: G.dbgCam.eye.slice(), target: G.dbgCam.target.slice() };
   assert.equal(cancelled(), false); resolve(true); assert.equal(await pending, true); assert.equal(api.status().scrubT, 3);
