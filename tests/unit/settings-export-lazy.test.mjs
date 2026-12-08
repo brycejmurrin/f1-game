@@ -13,6 +13,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { seedSaveFile, seedSaveMigrate as seedSaveMigrateCareer } from "../helpers/seed-save-migrate.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const BRYCE = "tests/data/settings-live-export-2026-11-10.json";
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -38,7 +39,7 @@ function boot({ lazy = false, mobile = true, disk: seed = {} } = {}) {
     GfxQuality: { defaultId: (m) => (m ? "medium" : "high") },
     Input: { keysAreDefault: () => true, padsAreDefault: () => true },
     navigator: { userAgent: "test" },
-    localStorage: { getItem: (k) => (disk.has(k) ? disk.get(k) : null) },
+    localStorage: makeStorage(disk),
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);

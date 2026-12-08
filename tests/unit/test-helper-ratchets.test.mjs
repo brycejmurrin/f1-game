@@ -92,8 +92,9 @@ const UNIT_COPIES = [
     re: new RegExp("=>\\s*(?:cp\\.)?spawnSync\\(process\\.exec" + "Path,", "g") },
   { what: "copied Proxy canvas recorder (use canvasCtx from tests/helpers/canvas-ctx.mjs)", ceiling: 8,
     re: new RegExp("\\bk in (\\w+) \\? \\1\\[k\\] : \\(\\) => " + "\\{\\}", "g") },
-  // #9290 m3: the named copies moved to tests/helpers/storage-faults.mjs; the inline ones shrink from here.
-  { what: "inline Map-backed Storage fake (use makeStorage from tests/helpers/storage-faults.mjs)", ceiling: 92,
+  // #9290 m3: every plain copy uses makeStorage (tests/helpers/storage-faults.mjs); the copies left add write faults,
+  // counters or no-op writes, and shrink from here.
+  { what: "inline Map-backed Storage fake (use makeStorage from tests/helpers/storage-faults.mjs)", ceiling: 27,
     re: new RegExp("getItem(?:: \\(k\\) =>|\\(k\\) \\{) \\(?(?:return )?\\w+\\.ha" + "s\\(k\\)", "g") },
 ];
 

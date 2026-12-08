@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const src = readFileSync(new URL("../../js/render/renderer-boot.js", import.meta.url), "utf8");
 const BOOT_STEP_MS = Number(src.match(/let ms = (\d+);/)?.[1] || 15000);
@@ -24,8 +25,8 @@ function boot({ stored = "three", gfxCreate, loadBackend, xrDetect, noGLX = fals
   const ctx = vm.createContext({
     console, Promise,
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
-    localStorage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => ls.set(k, String(v)), removeItem: (k) => ls.delete(k) },
-    sessionStorage: { getItem: (k) => (ss.has(k) ? ss.get(k) : null), setItem: (k, v) => ss.set(k, String(v)), removeItem: (k) => ss.delete(k) },
+    localStorage: makeStorage(ls),
+    sessionStorage: makeStorage(ss),
     ApexXR: { bootPick: () => null, detect: xrDetect || (async () => {}) },
     navigator: { gpu: { requestAdapter: requestAdapter || (async () => ({})) } },
     location: { reload() { if (!onReload) throw new Error("no reload expected"); onReload(); } },

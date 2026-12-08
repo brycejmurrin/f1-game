@@ -21,6 +21,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 seedLogGlobal();
 
@@ -3969,8 +3970,7 @@ test("#6449 row 2: pad() keeps its peer id in sessionStorage, so a reloaded page
   const had = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
   try {
     const store = new Map();
-    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: {
-      getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)) } });
+    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: makeStorage(store) });
     const first = await hello();
     assert.match(first, /^[0-9a-f]{32}$/);
     assert.equal(store.get("apex26.padPeerId"), first, "stored under apex26.padPeerId");

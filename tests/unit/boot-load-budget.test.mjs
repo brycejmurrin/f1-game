@@ -22,6 +22,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { load } from "../../tools/check/ratchets.mjs";
 import { eagerScriptsOf, wallNow } from "../../tools/check/boot-wall.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
 const manifest = createRequire(import.meta.url)("../../tools/manifest.cjs");
@@ -75,7 +76,7 @@ test("the renderer boot spends at most one adapter request before Gfx.create, fo
     const ctx = vm.createContext({
       Promise,
       ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
-      localStorage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => ls.set(k, String(v)), removeItem: (k) => ls.delete(k) },
+      localStorage: makeStorage(ls),
       sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
       ApexXR: { bootPick: () => null, detect: async () => {} },
       navigator: { gpu: { requestAdapter: async () => { asked++; return { tag: "a" }; } } },

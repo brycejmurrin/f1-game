@@ -17,6 +17,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/perf/loop-health.js"), "utf8");
 
@@ -146,7 +147,7 @@ function loadStall(opts = {}) {
   if (reloadsSpent != null) ss.set("apex26.stallReloads", String(reloadsSpent));
   if (envProbeOff) ls.set("apex26.envProbeOff", "1");
   if (perChunkOff) ls.set("apex26.perChunkOff", "1");
-  const store = (m) => ({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
+  const store = (m) => (makeStorage(m));
   const listeners = {};
   const cover = { hidden: true };
   const carsetup = { hidden: true };
@@ -284,7 +285,7 @@ test("stall: #race-settings (PREPARING…) uses the same relaxed cover as #loadi
   const calls = { tier: [], reload: 0 };
   const ls = new Map();
   const ss = new Map();
-  const store = (m) => ({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
+  const store = (m) => (makeStorage(m));
   const listeners = {};
   const cover = { hidden: true };
   const doc = {

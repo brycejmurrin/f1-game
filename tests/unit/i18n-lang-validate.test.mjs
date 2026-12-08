@@ -18,6 +18,7 @@ import { createRequire } from "node:module";
 import { ROOT } from "../helpers/root.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const require = createRequire(import.meta.url);
 const BAD = ["x", "", "   ", "a".repeat(5000), "../../etc", "en/../../etc", "e n", "%2e%2e", "de-DE-x-" + "y".repeat(40)];
@@ -28,10 +29,7 @@ function loadI18n({ stored, search = "", manifest } = {}) {
   if (stored !== undefined) m.set("apex26.lang", JSON.stringify(stored));
   const ctx = {
     URLSearchParams, console,
-    localStorage: {
-      getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); },
-      removeItem: (k) => { m.delete(k); }, clear: () => m.clear(),
-    },
+    localStorage: makeStorage(m),
     location: { search, href: "http://localhost/" + search },
     navigator: { languages: ["en-US"], language: "en-US" },
     document: { documentElement: { lang: "en", dir: "ltr", setAttribute() {} }, addEventListener() {}, querySelectorAll() { return []; } },

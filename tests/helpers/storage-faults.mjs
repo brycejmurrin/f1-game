@@ -23,15 +23,19 @@ export function storageError(name, message = ERROR_MESSAGES[name] || name) {
 
 /**
  * The plain, fault-free Map-backed localStorage / sessionStorage fake (#9290 m3: one home for what four test files
- * copied). `seed` is `{ key: value }`; `_map` is the backing Map for assertions. Keys are not coerced (the copies
- * never did); values are stored as strings; setItem/removeItem return undefined like the real Storage.
+ * copied). `seed` is `{ key: value }`, or a Map the caller keeps: it then IS the backing store, so a test reads and
+ * seeds it directly. `_map` is the backing Map for assertions. Keys are not coerced (the copies never did); values
+ * are stored as strings; setItem/removeItem/clear return undefined like the real Storage.
  */
 export function makeStorage(seed) {
-  const m = new Map(Object.entries(seed || {}));
+  const m = seed instanceof Map ? seed : new Map(Object.entries(seed || {}));
   return {
+    get length() { return m.size; },
+    key: (i) => [...m.keys()][i] ?? null,
     getItem: (k) => (m.has(k) ? m.get(k) : null),
     setItem: (k, v) => { m.set(k, String(v)); },
     removeItem: (k) => { m.delete(k); },
+    clear: () => { m.clear(); },
     _map: m,
   };
 }

@@ -4239,14 +4239,8 @@ test("the boot canary holds across a run of frames, and no path arms it behind s
 function rendererBootRun(ls, { bindPick = true, xrPick = null, realGfx = false, calls = [], ss = new Map(), build = undefined } = {}) {
   const ctx = vm.createContext({
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
-    localStorage: {
-      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
-      setItem: (k, v) => { ls.set(k, String(v)); }, removeItem: (k) => { ls.delete(k); },
-    },
-    sessionStorage: {
-      getItem: (k) => (ss.has(k) ? ss.get(k) : null),
-      setItem: (k, v) => { ss.set(k, String(v)); }, removeItem: (k) => { ss.delete(k); },
-    },
+    localStorage: makeStorage(ls),
+    sessionStorage: makeStorage(ss),
     ApexXR: { bootPick: () => xrPick },
     // requestAdapter must resolve: unset default skips three.webgpu when it is null.
     navigator: { gpu: { requestAdapter: async () => ({}) } },
@@ -4275,14 +4269,8 @@ test("unset default skips three.webgpu when requestAdapter is null", async () =>
   const ss = new Map();
   const ctx = vm.createContext({
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
-    localStorage: {
-      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
-      setItem: (k, v) => { ls.set(k, String(v)); }, removeItem: (k) => { ls.delete(k); },
-    },
-    sessionStorage: {
-      getItem: (k) => (ss.has(k) ? ss.get(k) : null),
-      setItem: (k, v) => { ss.set(k, String(v)); }, removeItem: (k) => { ss.delete(k); },
-    },
+    localStorage: makeStorage(ls),
+    sessionStorage: makeStorage(ss),
     ApexXR: { bootPick: () => null },
     navigator: { gpu: { requestAdapter: async () => null } },
     location: { reload() { throw new Error("no reload expected"); } },
