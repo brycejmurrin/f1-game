@@ -216,7 +216,29 @@ const TitleMenu = (function () {
   function wireLearn(G, openDataHub, launchDrill, previewControls) {
     // A LEARN drill launches through G.drills() (js/learn-drills/registry.js), the host __apex.drill* drives too;
     // launchDrill is a test seam (tests/unit/menu-a11y-audit.test.mjs), null from game.js.
-    launchDrill ??= id => G.drills().launch(id);
+    launchDrill ??= id => {
+      let ok = false, why = "";
+      try {
+        clearStaleDrill();
+        why = G.netPlay.active() ? "A MULTIPLAYER SESSION IS OPEN" : G.state !== "menu" ? "THE GAME IS NOT AT THE TITLE"
+          : DrillRegistry.thumbHostBusy() || G.drills().active() ? "ANOTHER DRILL IS STILL RUNNING" : "";
+        ok = G.drills().launch(id);
+      } catch (e) { Log.warn("ui", "Learn drill " + id + " threw: " + (e && e.message || e)); }
+      if (!ok) {   // learn-door reopens the lesson (#9174)
+        Log.warn("ui", "Learn drill " + id + " refused: " + (why || "launch returned false") + " (state " + G.state + ")");
+        G.announce("COULD NOT START THE DRILL — " + (why || "TRY AGAIN FROM THE LESSON"), 4, "warning");
+      }
+      return ok;
+    };
+    // #9174: TRY IN THE CAR closed the sheet and started nothing. The title on top means no drill race is loading or
+    // running, so a drill still marked live there is left over from one whose exit never reached end() (a throw in
+    // quitToMenu before drills.end), and it refused every later launch until a reload. Clear it. (A stale Thumb hold
+    // clears itself: DrillRegistry.thumbHostBusy.)
+    function clearStaleDrill() {
+      if (G.state !== "menu" || UiLayers.top()?.id !== "overlay" || !G.drills().active()) return;
+      Log.warn("ui", "Learn: clearing a stale drill " + G.drills().active().id);
+      G.drills().end("stale");
+    }
     const menu = G.$("menu-buttons");
     if (!menu) return;
     const door = document.createElement("button");
