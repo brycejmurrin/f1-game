@@ -1,0 +1,146 @@
+// @ts-check
+// The merge-train screen's per-fold cost: one lint cache for every fold of a screen, and a stable fold order.
+import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
+import { cachedResult, cacheRoot } from "../../tools/lib/lint-cache.mjs";
+import { carCandidates, foldCars, readMemo, screenFold, screenLintCache, screenOrder } from "../../tools/ci/merge-train.mjs";
+
+const DEPLOY = "claude/f1-game-project-26h3ng";
+const sha = (c) => c.repeat(40);
+const scratch = (prefix) => { const d = path.join(ROOT, "artifacts", "tmp"); fs.mkdirSync(d, { recursive: true }); return fs.mkdtempSync(path.join(d, prefix)); };
+function repo() {
+  const dir = scratch("fold-cost-");
+  const g = initRepo(dir, { branch: "main" });
+  const write = (f, s) => fs.writeFileSync(path.join(dir, f), s);
+  write("a.txt", "a\n"); write("b.txt", "b\n"); g("add", "."); g("commit", "-qm", "base");
+  const base = g("rev-parse", "HEAD");
+  const branch = (name, f, s) => { g("switch", "-qc", name, base); write(f, s); g("add", "."); g("commit", "-qm", name); return g("rev-parse", "HEAD"); };
+  const h1 = branch("one", "c.txt", "one\n"), h2 = branch("two", "d.txt", "two\n"), h3 = branch("three", "e.txt", "three\n");
+  g("switch", "-q", "main");
+  return { dir, g, base, h1, h2, h3, rm: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+const pin = { GIT_AUTHOR_DATE: "2026-12-08T00:00:00Z", GIT_COMMITTER_DATE: "2026-12-08T00:00:00Z" };
+/** A fold check shaped like the tree linters: one cachedResult per .txt file of the fold (lint-cache's real key). */
+const linting = (env, computed, version = "v1") => ({ cwd }) => {
+  for (const f of fs.readdirSync(cwd).filter((x) => x.endsWith(".txt")).sort()) {
+    const src = fs.readFileSync(path.join(cwd, f), "utf8");
+    cachedResult({ namespace: "fold-cost-test", version, file: f, src, root: cacheRoot(env) }, () => (computed.push(f), { n: src.length }));
+  }
+  return { ok: true };
+};
+// git clean -x in the worktree: what screenFold does between folds, which emptied a cache kept inside it.
+const prepare = ({ cwd }) => { fs.mkdirSync(path.join(cwd, "artifacts", ".lintcache"), { recursive: true }); return { ok: true }; };
+
+test("FOLD LINT CACHE: every fold of a screen shares one cache outside the worktree; a fold re-lints only what its car changed", () => {
+  const r = repo();
+  try {
+    const env = {}, computed = [], roots = [];
+    const check = linting(env, computed);
+    const sf = screenFold({ tip: r.base, cwd: r.dir, check: (o) => (roots.push(env.APEX_LINT_CACHE), check(o)), prepare, out: [], env });
+    const cars = [{ pr: 1, head: r.h1, ref: "one" }, { pr: 2, head: r.h2, ref: "two" }];
+    const f = foldCars({ base: r.base, cars, cwd: r.dir, env: pin, accept: sf.accept });
+    assert.deepEqual(f.cars.map((c) => c.pr), [1, 2]);
+    const dir = screenLintCache(r.dir);
+    assert.deepEqual(roots, [dir, dir], "one cache for every fold");
+    assert.ok(!path.relative(path.join(r.dir, "artifacts", "merge-train", "screen-wt"), dir).match(/^[^.]/), "outside the fold worktree");
+    assert.deepEqual(computed, ["a.txt", "b.txt", "c.txt", "d.txt"], "fold 2 is a hit for a, b and c (same text) and a miss for d (its car's file)");
+    sf.cleanup();
+    assert.equal(env.APEX_LINT_CACHE, undefined, "cleanup puts the environment back");
+    assert.equal(fs.existsSync(dir), false, "and removes the screen's cache");
+  } finally { r.rm(); }
+});
+
+test("FOLD LINT CACHE is exact: a changed file text or a changed linter (its version) misses; the same text and linter hits", () => {
+  const root = scratch("fold-cost-cache-");
+  try {
+    const n = { c: 0 };
+    const run = (o) => cachedResult({ namespace: "x", version: "v1", file: "a.js", src: "1", root, ...o }, () => (n.c++, { v: o.src ?? "1" }));
+    run({});
+    run({});
+    assert.equal(n.c, 1, "the same file text under the same linter is a hit");
+    run({ src: "2" });
+    assert.equal(n.c, 2, "another tree's text misses");
+    run({ version: "v2" });
+    assert.equal(n.c, 3, "another linter source (linterVersion) misses");
+    run({ file: "b.js" });
+    assert.equal(n.c, 4, "the same text under another name misses");
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("FOLD LINT CACHE: a fold whose car changes the linter misses everywhere; a caller's APEX_LINT_CACHE (0 = off) is kept", () => {
+  const r = repo();
+  try {
+    const env = {}, computed = [];
+    let fold = 0;
+    // fold 2's car edits the linter (its version changes): every file is linted again
+    const sf = screenFold({ tip: r.base, cwd: r.dir, check: (o) => linting(env, computed, ++fold === 2 ? "v2" : "v1")(o), prepare, out: [], env });
+    foldCars({ base: r.base, cars: [{ pr: 1, head: r.h1, ref: "one" }, { pr: 2, head: r.h2, ref: "two" }], cwd: r.dir, env: pin, accept: sf.accept });
+    sf.cleanup();
+    assert.deepEqual(computed, ["a.txt", "b.txt", "c.txt", "a.txt", "b.txt", "c.txt", "d.txt"]);
+    for (const set of ["0", path.join(r.dir, "mine")]) {
+      const own = { APEX_LINT_CACHE: set }, seen = [];
+      const s2 = screenFold({ tip: r.base, cwd: r.dir, check: () => (seen.push(own.APEX_LINT_CACHE), { ok: true }), prepare, out: [], env: own });
+      foldCars({ base: r.base, cars: [{ pr: 1, head: r.h1, ref: "one" }], cwd: r.dir, env: pin, accept: s2.accept });
+      s2.cleanup();
+      assert.deepEqual(seen, [set]);
+      assert.equal(own.APEX_LINT_CACHE, set);
+    }
+    const off = { APEX_LINT_CACHE: "0" }, n = { c: 0 };
+    cachedResult({ namespace: "x", version: "v", file: "a", src: "a", root: cacheRoot(off) }, () => n.c++);
+    cachedResult({ namespace: "x", version: "v", file: "a", src: "a", root: cacheRoot(off) }, () => n.c++);
+    assert.equal(n.c, 2, "APEX_LINT_CACHE=0 still computes every time");
+  } finally { r.rm(); }
+});
+
+const pull = (n, head, created, o = {}) => ({ number: n, state: "open", draft: false, labels: [{ name: "land" }], head: { sha: head, ref: `claude/x-${n}`, repo: { full_name: "o/r" } }, base: { ref: DEPLOY, repo: { full_name: "o/r" } }, created_at: created, ...o });
+
+test("STABLE FOLD ORDER: the last screen's green cars keep their order inside a tier; priority and starved still lead", () => {
+  const rows = [pull(10, sha("a"), "2026-12-08T01:00:00Z"), pull(11, sha("b"), "2026-12-08T02:00:00Z"), pull(12, sha("c"), "2026-12-08T03:00:00Z"),
+    pull(13, sha("d"), "2026-12-08T00:30:00Z", { labels: [{ name: "land" }, { name: "priority" }] }), pull(14, sha("e"), "2026-12-08T04:00:00Z")];
+  assert.deepEqual(carCandidates(rows).cars.map((c) => c.pr), [13, 10, 11, 12, 14], "no order: priority, then oldest (unchanged)");
+  const order = [`12@${sha("c")}`, `11@${sha("b")}`, `14@${sha("f")}`, `12@${sha("c")}`];
+  assert.deepEqual(carCandidates(rows, { order }).cars.map((c) => c.pr), [13, 12, 11, 10, 14],
+    "measured cars first in the measured order, then the rest oldest first; #14's head moved, so it is new");
+  assert.deepEqual(carCandidates(rows, { order, starved: new Set([14]) }).cars.map((c) => c.pr), [13, 14, 12, 11, 10], "a starved car still seats right after priority");
+});
+
+test("screenOrder: a screen file's GREEN cars in fold order; a red, a skip or garbage gives none", () => {
+  const file = { tip: sha("a"), cars: [{ pr: 5, head: sha("b"), ok: true, why: "" }, { pr: 6, head: sha("c"), ok: false, why: "over" }, { pr: 4, head: sha("d"), ok: true, why: "" }] };
+  assert.deepEqual(screenOrder(JSON.stringify(file)), [`5@${sha("b")}`, `4@${sha("d")}`]);
+  assert.deepEqual(screenOrder(JSON.stringify({ tip: sha("a"), skip: "void" })), []);
+  assert.deepEqual(screenOrder("{"), []);
+  assert.deepEqual(screenOrder(null), []);
+});
+
+test("STABLE FOLD ORDER: an older car that turns ready after a screen is measured once, after the memo's folds (#9451: 13 folds re-measured)", () => {
+  const r = repo();
+  try {
+    let checks = 0;
+    const memo = new Set();
+    const screen = (rows, memoText, at) => {
+      const out = [];
+      const sf = screenFold({ tip: r.base, cwd: r.dir, check: () => (checks++, { ok: true }), prepare: () => ({ ok: true }), out, memo, salt: r.base, env: { APEX_LINT_CACHE: "0" } });
+      const cars = carCandidates(rows, { order: screenOrder(memoText) }).cars;
+      const f = foldCars({ base: r.base, cars, cwd: r.dir, env: { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at }, accept: sf.accept });
+      sf.cleanup();
+      return { text: JSON.stringify({ tip: r.base, cars: out, memo: [...memo] }), f };
+    };
+    const first = screen([pull(1, r.h1, "2026-12-08T02:00:00Z"), pull(2, r.h2, "2026-12-08T03:00:00Z")], null, "2026-12-08T10:00:00Z");
+    assert.equal(checks, 2);
+    // #3 is OLDER than both, so oldest-first would fold it first and change every later fold's parent tree
+    const rows = [pull(1, r.h1, "2026-12-08T02:00:00Z"), pull(2, r.h2, "2026-12-08T03:00:00Z"), pull(3, r.h3, "2026-12-08T01:00:00Z")];
+    assert.deepEqual(carCandidates(rows).cars.map((c) => c.pr), [3, 1, 2]);
+    const second = screen(rows, first.text, "2026-12-08T10:30:00Z");
+    assert.equal(checks, 3, "only the new car is measured: the memo answers #1 and #2");
+    assert.deepEqual(second.f.cars.map((c) => c.pr), [1, 2, 3]);
+    assert.equal(readMemo(second.text).size, 3);
+    // the build folds in the screen file's order, so it builds the folds the screen measured
+    const build = carCandidates(rows, { order: screenOrder(second.text) }).cars.map((c) => c.pr);
+    assert.deepEqual(build, [1, 2, 3]);
+  } finally { r.rm(); }
+});

@@ -225,3 +225,42 @@ test("host(): a pairing ~2 min old is still fresh; one past 5 min asks ALLOW", a
   assert.equal(old.ctl.state().phase, "confirming");
   old.ctl.cancel();
 });
+
+// #9467: a relay pairing link selects a private relay for the page; a bare room code
+// scanned afterwards is a public room and must drop it, or the code dials the wrong relay.
+test("pad(): scanning a bare room code after a relay pairing link resets the session relay", async () => {
+  const el = () => {
+    const n = { attrs: {}, textContent: "", value: "", disabled: false, hidden: false, classes: new Set(), children: [],
+      style: { setProperty() {} }, append() {}, setAttribute(k, v) { n.attrs[k] = v; }, removeAttribute(k) { delete n.attrs[k]; },
+      addEventListener() {}, setPointerCapture() {}, getBoundingClientRect: () => ({ top: 0, height: 10, left: 0, width: 10 }) };
+    n.classList = { add: (c) => n.classes.add(c), remove: (c) => n.classes.delete(c), toggle: (c, on) => (on ? n.classes.add(c) : n.classes.delete(c)) };
+    return n;
+  };
+  const lcd = () => {
+    const mk = () => { const n = el(); n.style.width = ""; return n; };
+    return { gear: mk(), speed: mk(), lap: mk(), pos: mk(), ers: mk(), flag: mk(), ot: mk(), aero: mk(), last: mk(),
+      leds: { children: Array.from({ length: 15 }, mk) }, screen: mk(), team: mk(), body: mk() };
+  };
+  const [padEnd] = S.NetTransport.loopback({ latencyMs: 1, rnd: S.NetTransport.seededRnd(9) });
+  let onCode = null;
+  const Scan = { supported: () => true, create: () => ({
+    start: async (video, cb) => { onCode = cb; return { ok: true }; }, stop: () => { onCode = null; }, active: () => !!onCode }) };
+  const relays = [], swaps = [];
+  const dom = { body: el(), status: el(), codeIn: el(), connect: el(), scan: el(), scanBox: el(), video: el(), buttons: {}, hud: lcd() };
+  const ctl = S.PhonePad.pad(dom, { deps: { scan: () => Scan, rtc: () => padEnd, prefetchIce: async () => null,
+    normalise: (c) => String(c).toUpperCase(), valid: (c) => c.length === 8,
+    setSessionUrl: (url) => { relays.push(url); return true; }, privateRelay: () => relays.at(-1) != null,
+    swap: async (o) => { swaps.push(o.code); return { ok: false, error: "expired" }; }, acceptInvite: async () => ({ ok: false }) } });
+  const scanText = async (text) => {
+    await ctl.scan();
+    const deliver = onCode; onCode = null;   // NetScan stops itself before it hands the code over
+    deliver(text);
+    await settlePad();
+  };
+  await scanText("https://example.test/f1-game/pad#pad=XYZ78923&relay=https%3A%2F%2Fr.example");
+  assert.equal(relays.at(-1), "https://r.example", "the relay link selects its relay");
+  await scanText("ABCD2345");
+  assert.equal(relays.at(-1), null, "a bare code goes back to public signalling");
+  assert.deepEqual(swaps, ["XYZ78923", "ABCD2345"]);
+  ctl.cancel?.();
+});

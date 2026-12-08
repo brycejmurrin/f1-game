@@ -443,6 +443,7 @@ const DrivingCoachBody = (function () {
         if (G.player) G.player.incidentInvalidLap = true;
       }
       G.records.invalidate(); clearTrace(); quiet = 2; elapsed = 0; clearCandidate();   // RETRY restarts the 0.1 s insights cycle (#8151)
+      tyreAcc = null;   // the tyre watch re-primes: its lap is from the world this replaced, and a lap going BACK is not a lap to judge
       return true;
     }
     // A CHECKPOINT IS A WORLD TOO. Same reasoning as rewind: saving a starting

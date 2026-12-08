@@ -23,6 +23,9 @@ const TouchButtonActions = (() => {
     if (!el) return;
     let mode, timingMs, customMs, pointer = null, began = 0, previous = -Infinity, touchClick = false;
     let ticks = null, picker = null, pickerGeneration;
+    // Touch contacts down on this control (#9465): a mouse or pen press while one is held must not
+    // clear touchClick, or that touch's trailing native click fires the gesture a second time.
+    const touches = new Set();
     function cancelPress(onlyDown = false) {
       if (onlyDown && pointer === null) return;
       activePresses.delete(cancelPress);
@@ -68,8 +71,14 @@ const TouchButtonActions = (() => {
     if (["left", "right", "gas", "brake"].includes(id) || id === "look") return;
     const consume = e => { e.preventDefault(); e.stopImmediatePropagation(); };
     el.addEventListener("pointerdown", e => {
-      touchClick = e.pointerType === "touch" && !!mode;
+      if (e.pointerType !== "touch") {
+        for (const id of touches) if (el.hasPointerCapture?.(id) === false) touches.delete(id);
+        if (!touches.size) touchClick = false;
+        return;
+      }
+      touchClick = !!mode;
       if (!touchClick) return;
+      touches.add(e.pointerId);
       consume(e);
       // A stale contact (#6619): iOS can drop the pointerup while another thumb holds GAS, so
       // noFingers never runs. Reclaim it when the same id comes back or its capture is gone.
@@ -89,6 +98,7 @@ const TouchButtonActions = (() => {
       try { el.setPointerCapture(pointer); } catch (_) { /* implicit touch capture still delivers a lift */ }
     }, true);
     el.addEventListener("pointerup", e => {
+      if (e.pointerType === "touch") touches.delete(e.pointerId);
       if (!mode || e.pointerType !== "touch") return;
       consume(e);
       if (pointer !== e.pointerId) return;
@@ -110,7 +120,7 @@ const TouchButtonActions = (() => {
       if (previous !== -Infinity) activePresses.add(cancelPress);
       if (fire) el.click();
     }, true);
-    const cancel = e => { if (e.pointerId === pointer) cancelPress(); };
+    const cancel = e => { touches.delete(e.pointerId); if (e.pointerId === pointer) cancelPress(); };
     el.addEventListener("pointercancel", cancel, true);
     el.addEventListener("lostpointercapture", cancel, true);
     el.addEventListener("click", e => { if (touchClick && e.detail > 0) consume(e); }, true);

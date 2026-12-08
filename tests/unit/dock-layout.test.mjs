@@ -447,7 +447,7 @@ function bootCreate(opts = {}) {
   const winL = {}, docL = {}, observers = new Map();
   const settings = { hidden: false };
   const pause = { hidden: true };
-  const els = { "dock-left": dockEl(), "dock-right": dockEl(), pmsettings: settings, pausemenu: pause };
+  const els = { "dock-left": dockEl(), "dock-right": dockEl(), pmsettings: settings, pausemenu: pause, ...opts.els };
   const made = [];
   const bodyAttrs = {};
   let leaveSettings;
@@ -682,6 +682,32 @@ test("copy other notch is a reversible edit in the current bank and steering sch
   assert.equal(sets.length, 1);
   assert.equal(api.bag().buttons.controls["btn-throttle"].width, 105, "Shared buttons are untouched");
   assert.deepEqual(api.bag().byIsland.right.buttons, api.bag().byIsland.left.buttons);
+});
+
+test("RESET DOCK LAYOUT clears the scheme's notch banks on both sides (#9477)", () => {
+  const reset = {};
+  const { ctx, api, sets } = bootCreate({ els: { "pm-dock-reset": reset }, saved: {
+    buttons: { R: { x: 0.2, y: 0 }, controls: { "btn-throttle": { width: 125 } } },
+    tilt: { L: { x: 0.1, y: 0 } },
+    byIsland: {
+      left: { buttons: { R: { x: 0.12 }, controls: { "btn-brake": { width: 85 } } } },
+      right: { buttons: { L: { x: 0.3 } }, tilt: { R: { x: 0.05 } } },
+    },
+  } });
+  assert.equal(typeof reset.onclick, "function", "RESET is wired");
+  assert.equal(api.resetCurrent, undefined, "one reset path: the uncalled resetCurrent is gone");
+  reset.onclick();
+  const saved = sets.at(-1)[1];
+  assert.equal(saved.byIsland?.left, undefined, "the left bank held only this scheme and is pruned");
+  assert.deepEqual(Object.keys(saved.byIsland.right), ["tilt"], "the right bank loses only this scheme");
+  assert.equal(saved.byIsland.right.tilt.R.x, 0.05, "another scheme's bank stays");
+  assert.deepEqual(saved.buttons, ctx.DockLayout.emptyScheme());
+  assert.equal(saved.tilt.L.x, 0.1, "another scheme's shared layout stays");
+  const def = JSON.stringify(ctx.DockLayout.emptyScheme());
+  for (const side of ["left", "right", ""]) {
+    ctx.DockLayout.apply("buttons", api.bag(), {}, null, side);
+    assert.equal(ctx.DockLayout.requested(), def, "apply() lands on the default with the notch " + (side || "off"));
+  }
 });
 
 test("notch preset flips keep independent drafts and save only on Done", () => {

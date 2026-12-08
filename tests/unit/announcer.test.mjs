@@ -468,6 +468,19 @@ test("a cancel from OUTSIDE the announcer ends its read instead of skipping to t
   assert.equal(spoken(synth).length, first, "an interrupted line ends the chain");
 });
 
+test("an external cancel hides the loading-screen caption exactly once (#9460)", () => {
+  const { A, G, synth, context } = load();
+  let done = 0;
+  context.Captions = { onAnnouncerLine() {}, announcerDone() { done++; } };
+  const ann = A.create(G);
+  ann.preview({ track: { name: "MONZA", gp: "Italian GP", lengthKm: 5.793 }, laps: 53 });
+  const u = synth.calls.filter((c) => c.m === "speak").at(-1).u;
+  const before = done;   // preview() itself stops any earlier read first
+  u.onerror({ error: "canceled" });
+  u.onerror({ error: "canceled" });   // a duplicate must not fire it again
+  assert.equal(done - before, 1, "Captions.announcerDone is called once");
+});
+
 for (const firstEvent of ["end", "error"]) {
   test(`a system utterance settled by ${firstEvent} cannot disturb its successor`, () => {
     const { A, G, synth } = load();
