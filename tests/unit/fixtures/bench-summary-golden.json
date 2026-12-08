@@ -1,0 +1,201 @@
+{
+ "summarize": {
+  "webgpu": {
+   "legs": 2,
+   "phases": {
+    "default": {
+     "p50": 18.38,
+     "p95": 33.08,
+     "fps": 54.63,
+     "n": 2
+    },
+    "s50": {
+     "p50": 15.38,
+     "p95": 27.56,
+     "fps": 65.39,
+     "n": 2
+    },
+    "s100": {
+     "p50": 23.38,
+     "p95": 38.59,
+     "fps": 42.88,
+     "n": 2
+    }
+   },
+   "fill": 6.13,
+   "mirrorMs": 1.84,
+   "coldMs": 3172.5,
+   "warmMs": 817.25,
+   "links": 2,
+   "pipes": 6,
+   "gpuTimer": true
+  },
+  "webgl2": {
+   "legs": 3,
+   "phases": {
+    "default": {
+     "p50": 22.75,
+     "p95": 40.95,
+     "fps": 43.96,
+     "n": 3
+    },
+    "s50": {
+     "p50": 19.75,
+     "p95": 34.13,
+     "fps": 50.63,
+     "n": 3
+    },
+    "s100": {
+     "p50": 27.75,
+     "p95": 47.78,
+     "fps": 36.04,
+     "n": 3
+    }
+   },
+   "fill": 7.58,
+   "mirrorMs": 2.28,
+   "coldMs": 3227.5,
+   "warmMs": 822.75,
+   "links": 3,
+   "pipes": 9,
+   "gpuTimer": false
+  },
+  "current": {
+   "legs": 1,
+   "phases": {
+    "default": {
+     "p50": 18,
+     "p95": 32.4,
+     "fps": 55.56,
+     "n": 1
+    },
+    "s50": {
+     "p50": 15,
+     "p95": 27,
+     "fps": 66.67,
+     "n": 1
+    },
+    "s100": {
+     "p50": 23,
+     "p95": 37.8,
+     "fps": 43.48,
+     "n": 1
+    }
+   },
+   "fill": 6,
+   "mirrorMs": 1.8,
+   "coldMs": 3180,
+   "warmMs": 818,
+   "links": 1,
+   "pipes": 3,
+   "gpuTimer": false
+  }
+ },
+ "scenes": [
+  {
+   "label": "Monza dry",
+   "state": "done",
+   "p50": 16.6,
+   "p95": 24,
+   "p99": 31,
+   "fps": 59.5,
+   "n33": 2,
+   "n50": 0,
+   "links": 0,
+   "pipes": 1,
+   "coldMs": 5100,
+   "time": null
+  },
+  {
+   "label": "Spa rain",
+   "state": "failed",
+   "reason": "race could not start"
+  },
+  {
+   "label": "Lap WEBGPU",
+   "state": "done",
+   "p50": 17,
+   "p95": 26,
+   "p99": 40,
+   "fps": 58,
+   "n33": 4,
+   "n50": 1,
+   "links": 1,
+   "pipes": 2,
+   "coldMs": 4100,
+   "time": "84.2 s"
+  },
+  {
+   "label": "Garage \u00b7 tabs",
+   "state": "done",
+   "p50": 8,
+   "p95": 12,
+   "fps": 120,
+   "coldMs": null,
+   "time": null
+  },
+  {
+   "label": "Garage \u00b7 spin",
+   "state": "done",
+   "p50": 9,
+   "p95": 14,
+   "fps": 110,
+   "coldMs": null,
+   "time": null
+  },
+  {
+   "label": "Livery \u00b7 finish",
+   "state": "done",
+   "p50": 10,
+   "p95": 15,
+   "coldMs": null,
+   "time": "42 ms"
+  },
+  {
+   "label": "Livery \u00b7 GPU growth",
+   "state": "growth",
+   "reason": "textures +2 \u00b7 geometries 0 \u00b7 sticky geo -1 \u00b7 texture MB +1.25"
+  },
+  {
+   "label": "Livery",
+   "state": "running",
+   "reason": null
+  }
+ ],
+ "overs": [
+  {
+   "n33": 3,
+   "n50": 1,
+   "over33": 30
+  },
+  {
+   "n33": 0,
+   "n50": 0,
+   "over33": null
+  },
+  {
+   "n33": 3,
+   "n50": 1,
+   "over33": 75
+  },
+  {
+   "n33": 1,
+   "n50": 1,
+   "over33": 100
+  }
+ ],
+ "growth": [
+  {
+   "textures": 0,
+   "geometries": 2,
+   "texMB": -0.25
+  },
+  {},
+  {},
+  {}
+ ],
+ "advice": [
+  "Turn the rear-view mirror off. The 95th-percentile interval between rendered frames improved by 10 ms in dry daylight and 10 ms on a wet night.",
+  "Insufficient comparable samples. Try again with the game in the foreground."
+ ]
+}

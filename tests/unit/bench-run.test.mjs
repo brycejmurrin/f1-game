@@ -442,3 +442,15 @@ test("bench-run plan storage round trip, GameStore present and absent (#9200)", 
   assert.equal(B.stop(), false);
   assert.equal(ls.size, 0);
 });
+
+// Characterization (#9276): the pure summary block, pinned on a recorded legs fixture before and after its carve.
+test("bench-run summary block: summarize / scenes / overs / growth / graphicsAdvice match the recorded golden", async () => {
+  const { LEGS, FRAMES, COUNTERS, graphicsResults } = await import("./fixtures/bench-legs.mjs");
+  const GOLD = JSON.parse(readFileSync(join(ROOT, "tests/unit/fixtures/bench-summary-golden.json"), "utf8"));
+  const B = load();
+  assert.deepEqual(J(B.summarize(LEGS)), GOLD.summarize);
+  assert.deepEqual(J(B.scenes(LEGS)), GOLD.scenes);
+  assert.deepEqual(J(FRAMES.map((d) => B.overs(d))), GOLD.overs);
+  assert.deepEqual(J(COUNTERS.map(([a, b]) => B.growth(a, b))), GOLD.growth);
+  assert.deepEqual([B.graphicsAdvice(graphicsResults(B.newPlan("graphics", {}))), B.graphicsAdvice([])], GOLD.advice);
+});
