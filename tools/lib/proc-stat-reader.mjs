@@ -111,9 +111,12 @@ export function parseProcStat(raw) {
   return { state, startTime: cursor === -1 ? undefined : take() };
 }
 
+// Exited, not just zombie: a reaped task passes through X ("dead"; x on 2.6.33-3.13) after Z
+// before its /proc entry goes, so a Z-only test read it alive again after Z (#9363: 58 of 150 reaps).
+const EXITED = new Set(['Z', 'X', 'x']);
 export function isZombie(stat) {
   const state = stat !== null && typeof stat === 'object' ? stat.state : parseProcStat(stat).state;
-  return state === 'Z';
+  return EXITED.has(state);
 }
 
 export function readProcStat(pid, io = fs) {
