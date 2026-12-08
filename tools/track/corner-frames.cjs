@@ -11,7 +11,7 @@
 //
 //   turns   every def.turns[i] (racing frame) against the nearest local peak
 //           of smoothed |curvature| on the built centreline (metres).
-//   banks   every bankZone, resolved the way TrackMesh.bankingProfile does
+//   banks   every bankZone, resolved the way TrackSurface.bankingProfile does
 //           (`turn:` straight off the table; `frac:` + _sceneryShift, lap
 //           mirror, re-seat when it lands on a straight > 60 m from an apex),
 //           against the corner its `turn:` or trailing comment names.

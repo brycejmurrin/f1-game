@@ -22,7 +22,7 @@ tables, and `build-props.js` orchestration), and `tracks.js` at the root is
   months). Never flip a curvature sign without a rendered lap.
 - **`_sceneryShift`**: frac-keyed def tables must respect the 7a173519
   start-line rotation. Consume fracs via the compensated idiom (see
-  `bankingProfile` in mesh.js or `buildCenterline`) — a raw `def` frac read
+  `bankingProfile` in core/surface.js or `buildCenterline`) — a raw `def` frac read
   places things 2/3 of a lap away.
 - **Prefer a turn index to a lap fraction** when anchoring anything to a
   CORNER. A frac only means something against the exact centreline it was

@@ -197,7 +197,7 @@ test("page diagnostic settings bypass worker requests and defaults remain eligib
 
  test("Tracks reports compact-off and unchunked diagnostic modes", () => {
   let unchunked = null;
-  const ctx = vm.createContext({ TrackGeom: {}, TrackSpline: {}, TrackMesh: {},
+  const ctx = vm.createContext({ TrackGeom: {}, TrackSpline: {}, TrackSurface: {}, TrackMesh: {},
     TrackDef: { circuitRegistry: () => ({}) }, M4: {}, localStorage: { getItem: () => unchunked } });
   vm.runInContext(readFileSync(new URL("../../js/track/tracks.js", import.meta.url), "utf8"), ctx);
   const tracks = vm.runInContext("Tracks", ctx);
