@@ -4157,10 +4157,18 @@ test("#9340 row G: post on a train PR refused for a red CI kicks the train build
 // #9340 row G: a train whose guard, node, sweep or lint job fails mid-run kicks the build from ci.yml itself, so
 // fail-fast closes it while the rest of its CI still runs (before: the next cron or sweep, 6.4-24.2 min after the first
 // failure). The watch needs no job, so the slowest guard shard never delays it (#9295: shards ended 05:49-05:55).
-test("#9340 row G: ci.yml's red-train watch runs only on a same-repo train PR, from the deploy branch's code, and never reds CI", () => {
+test("#9340 row G: the red-train watch runs only on a same-repo train PR, from the deploy branch's code, and never reds CI", () => {
+  // Its own workflow since 2026-12-08: as a ci.yml job its actions: write made pages.yml's call of ci.yml a
+  // startup_failure (runs 48098914892, 48102138715; workflow-lint-call-permissions.test.mjs pins the class).
   const CI = parseYAML(ciWorkflow);
-  const job = CI.jobs["train-red-watch"];
-  assert.equal(job.needs, undefined, "starts with the run");
+  assert.equal(CI.jobs["train-red-watch"], undefined, "never back in ci.yml: pages.yml calls ci.yml with a read-only token");
+  assert.ok(!CI.jobs["ci-verdict"].needs.includes("train-red-watch"));
+  const WATCH = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/train-red-watch.yml"), "utf8"));
+  assert.deepEqual(WATCH.on.pull_request.types, ["opened", "synchronize", "reopened"], "starts with the train's CI run");
+  assert.deepEqual(WATCH.on.pull_request.branches, [DEPLOY_BRANCH]);
+  assert.deepEqual(WATCH.permissions, {}, "the workflow token grants nothing; the job asks for its own");
+  const job = WATCH.jobs["train-red-watch"];
+  assert.equal(job.needs, undefined, "starts at once");
   assert.deepEqual(job.permissions, { contents: "read", actions: "write", "pull-requests": "read" }, "reads its run's jobs and the train's state, sends the dispatch and its run's cancel");
   const co = job.steps.find((st) => String(st.uses || "").startsWith("actions/checkout@"));
   assert.equal(co.with.ref, "claude/f1-game-project-26h3ng", "the deploy branch's script, never the train head's code beside actions: write");
@@ -4176,15 +4184,13 @@ test("#9340 row G: ci.yml's red-train watch runs only on a same-repo train PR, f
   assert.ok(watch, "the watch step");
   assert.equal(watch["continue-on-error"], true, "advisory: never reds CI");
   assert.equal(watch.env.PR, "${{ github.event.pull_request.number }}");
-  assert.ok(CI.jobs["ci-verdict"].needs.includes("train-red-watch"), "every job feeds the verdict");
-  const on = ({ ref = "train/20261208T0545-9", repo = "brycejmurrin/f1-game", event = "pull_request", key = "" } = {}) =>
-    Boolean(evalTemplate(job.if, { github: { event_name: event, head_ref: ref, repository: "brycejmurrin/f1-game",
-      event: { pull_request: { head: { repo: { full_name: repo } } } } }, inputs: { concurrency_key: key } }));
+  assert.equal(watch.env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}", "finds the train's ci.yml run by its head");
+  const on = ({ ref = "train/20261208T0545-9", repo = "brycejmurrin/f1-game" } = {}) =>
+    Boolean(evalTemplate(job.if, { github: { event_name: "pull_request", head_ref: ref, repository: "brycejmurrin/f1-game",
+      event: { pull_request: { head: { repo: { full_name: repo } } } } } }));
   assert.equal(on(), true, "a same-repo train PR is watched");
   assert.equal(on({ ref: "claude/x" }), false, "a car's red is the car's own");
   assert.equal(on({ repo: "someone/fork" }), false, "never a fork's head");
-  assert.equal(on({ key: "pages-123" }), false, "never the deploy gate's call");
-  assert.equal(on({ event: "workflow_dispatch" }), false);
   const red = { event_name: "workflow_dispatch", ref: `refs/heads/${DEPLOY_BRANCH}`, event: { inputs: { stale: "true", red: "9" } } };
   assert.equal(!!ghExpr(LAND.jobs.train.if, { ...red, needs: { kick_defer: { outputs: {} } } }), true, "the red kick builds the train");
   assert.equal(ghExpr(LAND.concurrency.group, red), "land-red-train", "a plain kick never replaces a pending red kick");
