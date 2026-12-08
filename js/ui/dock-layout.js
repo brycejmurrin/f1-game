@@ -545,7 +545,7 @@ const DockLayout = (function () {
       const btn = document.createElement("button");
       btn.id = "pm-dock-reposition";
       btn.type = "button";
-      btn.setAttribute("aria-pressed", "false");
+      Dom.paintPressed(btn, false);
       btn.textContent = "REPOSITION TOUCH CONTROLS";
       const tip = document.createElement("p");
       tip.className = "adv-help";
@@ -724,7 +724,7 @@ const DockLayout = (function () {
     const btn = document.createElement("button");
     btn.id = "pm-hud-arrange";
     btn.type = "button";
-    btn.setAttribute("aria-pressed", "false");
+    Dom.paintPressed(btn, false);
     btn.textContent = "ARRANGE HUD";
     const tip = document.createElement("p");
     tip.className = "adv-help";

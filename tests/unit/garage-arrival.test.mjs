@@ -1876,7 +1876,7 @@ test('departure wheels cache fitted layers and rotate rims while calipers remain
   let builds = 0, freed = 0;
   const draws = [];
   const c = vm.createContext({
-    Car3D: { TYRE_BAND: [null, [1,0,0]], BRAKE_CALIPER: [null, [1,1,0]],
+    Car3D: { AXLES: { frontZ: 1.7, rearZ: -1.6, wheelY: 0.34 }, TYRE_BAND: [null, [1,0,0]], BRAKE_CALIPER: [null, [1,1,0]],
       buildWheelLayers() { builds++; return { rotating: {}, fixed: {} }; } } });
   vm.runInContext(readFileSync(new URL('../../js/garage/entrance-motion.js', import.meta.url), 'utf8'), c, { filename: absSrc('js/garage/entrance-motion.js') });
   for (const f of ['js/core/mat4.js', 'js/car/car-wheels.js', 'js/garage/departure-wheels.js'])
@@ -1922,7 +1922,7 @@ test('PREVIEW OUT CUT applies departure distance so spokes advance across 100 ms
   // DAD 2026-11-02: Race start preview at ~3.1 s held identical spoke angles across 6 frames
   // because previewPose never published pose.distance (body used poseOut, rims stayed at 0).
   const wheelsCtx = vm.createContext({
-    Car3D: { TYRE_BAND: [null, [1, 0, 0]], BRAKE_CALIPER: [null, [1, 1, 0]],
+    Car3D: { AXLES: { frontZ: 1.7, rearZ: -1.6, wheelY: 0.34 }, TYRE_BAND: [null, [1, 0, 0]], BRAKE_CALIPER: [null, [1, 1, 0]],
       buildWheelLayers() { return { rotating: {}, fixed: {} }; } },
     GarageArrival: Arrival, GarageDepartureMotion: DepartureMotion
   });

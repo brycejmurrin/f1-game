@@ -1089,8 +1089,8 @@ const TLX = (function () {
             return;
           }
           if (!document.hidden) {
-            try { localStorage.setItem("apex26.envProbeOff", "1"); } catch (_) { /* no storage: the knob stays as-is and the tier gate is the only defence left */ }
-            try { localStorage.setItem("apex26.perChunkOff", "1"); } catch (_) { /* ditto — nothing in this handler may throw */ }
+            try { LoopHealth.gfxLatch.hold("envProbeOff"); } catch (_) { /* no storage: the knob stays as-is and the tier gate is the only defence left */ }
+            try { LoopHealth.gfxLatch.hold("perChunkOff"); } catch (_) { /* ditto — nothing in this handler may throw */ }
           } else {
             // HIDDEN loss: iOS drops the device of a backgrounded tab as a
             // matter of course. Reloading now (and counting it against the
@@ -1242,7 +1242,7 @@ const TLX = (function () {
       function fixedActive() { return fixedTargets && !!(post && post.fixedOk && post.fixedOk()); }
       function wantSpatialUpscale() {
         if (fixedActive()) return W !== presentW || H !== presentH;
-        return spatialUpscale && renderScale < 0.98 && !!(post && post.spatialOk && post.spatialOk());
+        return PostCommon.spatialUpscaleOn(spatialUpscale, renderScale, post);
       }
       // `out` (optional) is filled instead of a fresh object: tlx-post's per-present read.
       function getPresentSize(out) { const o = out || {}; o.width = presentW || W; o.height = presentH || H; return o; }
@@ -5110,10 +5110,10 @@ const TLX = (function () {
         // function, which then runs against a null gl/CHK because GLX.init()
         // never ran on this path — the feature test passes and the call throws
         // inside GLX. Saying "not supported" is the honest version of that.
-        occlusionCull: () => ({ supported: false, on: false }),
-        occlusionStats: () => ({ supported: false, on: false }),
-        multiDraw: () => ({ supported: false, on: false }),
-        multiDrawStats: () => ({ supported: false, on: false }),
+        occlusionCull: GLX.unsupportedFeature,
+        occlusionStats: GLX.unsupportedFeature,
+        multiDraw: GLX.unsupportedFeature,
+        multiDrawStats: GLX.unsupportedFeature,
         get isWebGPU() { return isWebGPU(); },
         isSoftwareRaster() { return softwareGL || _softAdapter; },
 

@@ -37,6 +37,7 @@ import { fileURLToPath } from "node:url";
 import { cssRules, decl, ruleFor } from "../helpers/css-rules.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { GAME_REL } from "../helpers/game-source.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
@@ -660,6 +661,28 @@ test("Escape/back is one behaviour: every layer names its own door, and every do
   const tm = code("js/ui/modal.js");
   assert.match(tm, /el\.addEventListener\("cancel"[\s\S]*?getAttribute\("data-esc-close"\)[\s\S]*?btn\.click\(\)/);
   assert.match(tm, /function onEscape[\s\S]*?getAttribute\("data-esc-close"\)[\s\S]*?btn\.click\(\)/);
+});
+
+// #7151 (#6455 row 8, safe half): the shell <dialog> doors drifted between
+// `<button type="button">` and a bare `<button>`. No shell dialog holds a
+// <form>, so a bare button submits nothing and the type attribute is the only
+// difference: every door now spells it the same way.
+test("every shell <dialog>'s Escape door is a <button type=\"button\"> and no dialog holds a <form>", () => {
+  const shell = read("index.html").replace(/<!--[\s\S]*?-->/g, "");
+  const drift = [];
+  let doors = 0;
+  for (const m of shell.matchAll(/<dialog\b([^>]*)>([\s\S]*?)<\/dialog>/g)) {
+    const id = (m[1].match(/\bid="([^"]+)"/) || [])[1] || "(anonymous)";
+    if (/<form\b/.test(m[2])) drift.push(`#${id} holds a <form>`);
+    const via = m[1].match(/data-esc-close="([^"]+)"/);
+    if (!via) continue;
+    const btn = shell.match(new RegExp(`<button\\b[^>]*\\bid="${via[1]}"[^>]*>`));
+    if (!btn) drift.push(`#${id} → #${via[1]} is not a shell <button>`);
+    else if (!/\btype="button"/.test(btn[0])) drift.push(`#${via[1]} (door of #${id}) lacks type="button"`);
+    doors++;
+  }
+  assert.deepEqual(drift, []);
+  assert.ok(doors >= 19, `found ${doors} shell dialog doors`);
 });
 
 test("Learn opens a named modal and returns focus to the selected lesson after unloading", async () => {
@@ -1381,13 +1404,16 @@ test("garage camera bar and red labels clear AA over light and dark ground (#833
  * it to the table on purpose (or route it through the door), never silently.
  * Static source pins only; behaviour lives in each screen's own unit test and
  * the menu-keyboard spec. */
-const escSrc = (f) => fs.readFileSync(path.join(ROOT, f.includes("/") ? "js" : "js/ui", f), "utf8");
-// The scanned directories (non-recursive); js/ui rows keep bare names.
-const ESC_DIRS = ["ui", "editor", "garage", "learn-drills"];
+const escSrc = (f) => fs.readFileSync(path.join(ROOT, f.includes("/") || ESC_FILES.includes(f) ? "js" : "js/ui", f), "utf8");
+// The scanned directories (non-recursive) and single files under js/; js/ui rows keep bare names.
+const ESC_DIRS = ["ui", "editor", "garage", "learn-drills", "input", "camera", "core"];
+const GAME_ESC = GAME_REL.slice("js/".length);   // no quoted path literal (source-pin-hygiene)
+const ESC_FILES = [GAME_ESC];
 const escFiles = () => ESC_DIRS.flatMap((d) => fs.readdirSync(path.join(ROOT, "js", d))
-  .filter((f) => f.endsWith(".js")).map((f) => (d === "ui" ? f : `${d}/${f}`)));
+  .filter((f) => f.endsWith(".js")).map((f) => (d === "ui" ? f : `${d}/${f}`))).concat(ESC_FILES);
 
-// phase: "claim" | "window" | "document" (both capture) | "element" | "none" (not a listener).
+// phase: "claim" | "window" | "document" (both capture) | "bubble" (window/document, not capture: after the door)
+//   | "element" | "frame" (another page: controller.html or the cockpit preview iframe, no TopModal) | "none" (not a listener).
 // reads: Escape-reading source lines the row owns (default 1).
 // consumes: the site calls preventDefault + stop*Propagation on Escape.
 const ESC_TABLE = [
@@ -1439,6 +1465,23 @@ const ESC_TABLE = [
     listen: /window\.addEventListener\("keydown", \(e\) => \{[\s\S]*?if \(e\.key === "Escape" && G\.setupPreviewOn && setupCamPanelOpen\(\)/ },
   { file: "learn-drills/drill-card.js", phase: "document", consumes: true, why: "the drill result card goes back to the lesson (with R retry). Not a layer, registered at show AFTER the door, so it acts only while no layer owns Escape; ahead of input.js's bubble Escape-to-pause",
     listen: /document\.addEventListener\("keydown", onKey, true\);/ },
+  // Slice 3 (#7924 m8): js/input, js/camera, js/core, js/game.js. None takes Escape instead of a door today.
+  { file: "input/input.js", phase: "bubble", consumes: false, why: "Escape pauses only in a race with no layer open and no text field (preventDefault only); the door ran first (capture) whenever one is",
+    listen: /window\.addEventListener\("keydown", function \(e\) \{ onKey\(e, true\); \}\);/ },
+  { file: "camera/cam-picker.js", phase: "element", consumes: true, why: "the in-race camera picker (role=menu) shuts and hands focus to its trigger (with arrows, Home, End)",
+    listen: /el\.addEventListener\("keydown", \(e\) => \{\s*const items = focusItems\(\);/ },
+  { file: "camera/cockpit-preview.js", phase: "document", consumes: true, why: "the open cockpit preview closes. Registered at the lazy COCKPIT build, AFTER TopModal.init, so the Settings door runs first; a claim would let the preview alone take the key (a behaviour change, not this slice)",
+    listen: /doc\.addEventListener\("keydown", \(e\) => \{\s*if \(e\.key !== "Escape" \|\| !iframe/ },
+  { file: "camera/cockpit-preview.js", phase: "frame", consumes: false, why: "inside the preview iframe: Escape asks the host to close",
+    listen: /document\.addEventListener\("keydown", \(event\) => \{\s*if \(event\.key === "Escape" && window\.CockpitPreviewFrame\.onClose\)/ },
+  { file: "input/phone-pad-page.js", phase: "frame", consumes: false, why: "controller.html: the utilities panel shuts (bubble; preventDefault only)",
+    listen: /track\(document, "keydown", utilityKey\);/ },
+  { file: "input/phone-pad-page.js", phase: "frame", consumes: true, why: "controller.html: the layout sheet or arrange mode ends (document capture)",
+    listen: /dom\.doc\?\.addEventListener\?\.\("keydown", e => \{\s*if \(e\.key !== "Escape"/ },
+  { file: "core/lazy-bundles.js", phase: "window", consumes: false, why: "Escape is not an audio-unlock gesture (observe only)",
+    listen: /window\.addEventListener\(t, audioGestureUnlock, true\);/ },
+  { file: GAME_ESC, phase: "window", consumes: false, why: "the first-key audio kick skips Escape (observe only)",
+    listen: /window\.addEventListener\("keydown", keyKick, true\);/ },
 ];
 
 const ESC_READ = /key [!=]== "Escape"|code === "Escape"|\bk [!=]== "Escape"|case "Escape"/;

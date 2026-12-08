@@ -845,6 +845,43 @@ exec /bin/mv "$@"
   } finally { fs.rmSync(fake, { recursive: true, force: true }); }
 });
 
+// #9363: a reaped lock owner read dead (Z) and then alive (X, mid-reap), so readLock judged the lock held by a live
+// owner with no cleanup row. A worker polls alive() while this thread kills and reaps; dead must stay dead.
+test("alive() never reads a reaped process alive again once it read it dead", { skip: !fs.existsSync("/proc/self/stat") && "needs Linux /proc" }, async () => {
+  const { Worker } = await import("node:worker_threads");
+  const poller = new Worker(`
+const { parentPort } = require("node:worker_threads");
+const fs = require("node:fs");
+import(${JSON.stringify(new URL("../../tools/lib/process-tree.mjs", import.meta.url).href)}).then(({ alive }) => {
+  parentPort.postMessage("ready");
+  parentPort.on("message", (pid) => {
+    let dead = false, revived = 0;
+    for (const t0 = Date.now(); Date.now() - t0 < 5000;) {
+      if (!alive(pid)) dead = true; else if (dead) revived++;
+      if (!fs.existsSync("/proc/" + pid)) break;
+    }
+    if (!alive(pid)) dead = true;   // a descheduled poller can miss Z and X; once gone it must read dead
+    parentPort.postMessage({ pid, dead, revived });
+  });
+});`, { eval: true });
+  const next = () => new Promise((resolve) => poller.once("message", resolve));
+  try {
+    await next();
+    const results = [];
+    for (let i = 0; i < 40; i++) {
+      const child = spawn("sleep", ["30"], { stdio: "ignore" });
+      await new Promise((resolve) => child.once("spawn", resolve));
+      const result = next();
+      poller.postMessage(child.pid);
+      await delay(5);
+      child.kill("SIGKILL");
+      for (const t0 = Date.now(); Date.now() - t0 < 20;) { /* hold the zombie so the poller reads Z before the reap */ }
+      results.push(await result);
+    }
+    assert.deepEqual(results.filter((r) => !r.dead || r.revived), []);
+  } finally { await poller.terminate(); }
+});
+
 test("a one-shot survey keeps the shared browser lock across checkouts until cleanup is proven", async (t) => {
   const extrasModule = new URL("../../tools/mcp/apex-extras.mjs", import.meta.url).href;
   const admissionModule = new URL("../../tools/mcp/job-admission.mjs", import.meta.url).href;

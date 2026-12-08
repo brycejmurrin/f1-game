@@ -27,9 +27,9 @@ import { proxyFetch } from "../lib/proxy-fetch.mjs";
 import { API_ROOT, REPO, githubHeaders, retryingFetch } from "./lib/github-fetch.mjs";
 import { tipState } from "./lib/deploy-tip.mjs";
 import { TRAIN_PREFIX, trainManifest, trainResult } from "./merge-train.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
-export { REPO };
-export const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
+export { REPO, DEPLOY_BRANCH };
 export const METRICS_BRANCH = "metrics";
 const API = API_ROOT;
 

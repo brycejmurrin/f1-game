@@ -28,6 +28,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
@@ -98,6 +99,7 @@ function boot(disk = {}, o = {}) {
     } }) };
   }
   vm.runInNewContext(src("js/race/session-phys.js"), sb, { filename: absSrc("js/race/session-phys.js") });
+  loadDom(sb);   // Dom.paintPressed / rovingStep: dom.js is eager and earlier in the page
   vm.runInNewContext(src("js/ui/select-screen.js"), sb, { filename: absSrc("js/ui/select-screen.js") });
   const $ = (id) => dom.byId(id);
   const selTracks = $("sel-tracks");

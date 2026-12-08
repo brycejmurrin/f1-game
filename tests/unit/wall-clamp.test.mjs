@@ -55,11 +55,6 @@ function load(hooks = {}) {
     wallImpact: () => {},
     promoteBarrier: () => {},
   };
-  ctx.AiDrive = {
-    wallHitLoss: () => 0.14,
-    wallSteerScrub: () => 8,
-    wallAiScrub: () => 4,
-  };
   ctx.TrackPit = { EXIT_WALL_W: 0.35 };
   ctx.GameAudio = {
     collision: hooks.onCollision || (() => {}),
@@ -127,12 +122,10 @@ test("car past wallR is pinned and wasOnWall set", () => {
   assert.ok(c.speed < 40, "AI scrub bleeds speed");
 });
 
-// AI clamp-frame scrub is ONE constant on streets and permanents (ai-drive.js WALL_AI_SCRUB, audit4 F7):
-// the AI branch asks for it with no street flag and bleeds the same speed on either circuit kind.
-test("AI wall scrub: the same bleed on a street and a permanent circuit, no street flag passed", () => {
-  const { ctx, WallClamp } = load();
-  const asked = [];
-  ctx.AiDrive.wallAiScrub = (...a) => { asked.push(a.length); return 12; };
+// AI clamp-frame scrub is ONE constant on streets and permanents (WallClamp WALL_AI_SCRUB, audit4 F7;
+// moved from ai-drive.js, #9279 m2): it bleeds the same speed on either circuit kind.
+test("AI wall scrub: the same bleed on a street and a permanent circuit, no street flag read", () => {
+  const { WallClamp } = load();
   const lost = {};
   for (const street of [false, true]) {
     const c = { s: 10, x: 7.5, human: false, isPlayer: false, speed: 40, vLat: 0, head: 0, wasOnWall: false, wallT: 0, wallHits: 0, collideT: 0 };
@@ -141,7 +134,7 @@ test("AI wall scrub: the same bleed on a street and a permanent circuit, no stre
   }
   assert.ok(Math.abs(lost.false - 12 * DT) < 1e-9, "permanent: 12 m/s² for one step");
   assert.equal(lost.true, lost.false, "street: the same scrub");
-  assert.deepEqual(asked, [0, 0], "wallAiScrub takes no street flag");
+  assert.equal(WallClamp.wallAiScrub.length, 0, "wallAiScrub takes no street flag");
 });
 
 test("human xPinned rebuilds px/pz via worldFromTrack", () => {
@@ -493,7 +486,7 @@ test("reverse tail-first into a wall: wallHits +1, speed loss, first-strike SFX"
   WallClamp.apply(c, baseCtx({ soundOn: true }));
   assert.equal(c.x, 5, "pinned to wallR");
   assert.equal(c.wallHits, 1, "tail-first strike counts as a wall hit");
-  const loss = Math.abs(Math.sin(0.4)) * 0.14;
+  const loss = Math.abs(Math.sin(0.4)) * WallClamp.wallHitLoss(false);
   assert.ok(Math.abs(c.speed - -5 * (1 - loss)) < 1e-9, `reverse speed scrubbed by incidence (${c.speed})`);
   assert.ok(c.speed < 0, "still reversing — the hit scrubs, never flips direction");
   assert.equal(audioHits, 1, "first-strike collision SFX plays");

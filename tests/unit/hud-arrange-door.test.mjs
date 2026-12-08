@@ -10,6 +10,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/dock-layout.js"), "utf8");
 
@@ -33,6 +34,8 @@ function harness(load) {
     ScriptLoader: { create: () => ({ load: (files, edges, opts) => { loads.push({ files, edges, opts }); return load(ctx, files); } }) },
   };
   vm.createContext(ctx);
+  // Dom.paintPressed (js/ui/dom.js, eager and earlier in the manifest) paints the ARRANGE HUD button.
+  loadDom(ctx);
   vm.runInContext(SRC.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/dock-layout.js") });
   const settings = { hidden: false };
   ids.set("pmsettings", settings);

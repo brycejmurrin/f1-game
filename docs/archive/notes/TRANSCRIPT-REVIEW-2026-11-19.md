@@ -9,7 +9,7 @@ Re-measured 2026-12-03 in `AGENT-TRANSCRIPT-REVIEW-2026-12-03.md` (§Recurrence:
 A PROPOSAL plus measurements. Bryce, 2026-11-19 ~08:58Z (00:58 PT): "launch a session to go into deep agent and
 subagent transcripts over the last week or so to look for issues or improvements", then "go deeper into analysis and
 patterns", "launch more subagents to look for patterns and ways to improve" and "go even deeper and look at subagents,
-prompts, skills, tools". Shape follows [ORCHESTRATION-REVIEW-2026-11-11.md](ORCHESTRATION-REVIEW-2026-11-11.md)
+prompts, skills, tools". Shape follows [ORCHESTRATION-REVIEW-2026-11-11.md](../../notes/ORCHESTRATION-REVIEW-2026-11-11.md)
 (the baseline every "was / now" figure below compares with). Deploy tip read: `f47fca8f`. Nothing under a config
 path changes in this PR: every hook, tool, workflow, skill or AGENTS.md change is a proposal, filed as an issue
 (§Issues filed) or listed under §Proposed text fixes.
