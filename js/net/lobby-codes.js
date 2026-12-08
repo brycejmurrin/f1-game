@@ -207,18 +207,15 @@ const LobbyCodes = (function () {
       say("Point the camera at their code…");
       const attempt = NetScan.create();
       scanner = attempt;
-      let delivered = false;
       const res = await attempt.start(e.scanVideo, (text) => {
         // A decoder/camera from an older scan may finish after a second scan has
         // started. It may stop itself, but it must not stop the new scanner,
         // hide its panel, or deliver into the wrong input.
         if (scanner !== attempt || scannerGeneration !== gen) { attempt.stop(); return; }
-        delivered = true;
         stopScan();
         say("Got it.");
         deliver(kind, text);
       });
-      if (delivered) return res;
       if (scanner !== attempt || scannerGeneration !== gen) {
         attempt.stop();
         return cancelledResult();

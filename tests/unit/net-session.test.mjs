@@ -296,6 +296,25 @@ test("a malformed event is dropped rather than thrown", () => {
   assert.equal(b.alive(), true, "a bad event is not a disconnect");
 });
 
+test("a text event frame is capped in UTF-8 bytes, not UTF-16 units (#9474)", () => {
+  const [ta, tb] = NetTransport.loopback({ latencyMs: 0, rnd: seededRnd(5) });
+  const b = NetSession.create({ transport: tb });
+  const got = [];
+  b.onEvent("settings", (d) => got.push(d.pad.length));
+  const cap = NetWire.row("settings").maxBytes;
+  const frame = (ch, n) => JSON.stringify({ t: "settings", d: { pad: ch.repeat(n) } });
+  const n = Math.floor(cap / 2);          // half the cap in units: under it as ASCII, ~1.5x over it as "€"
+  const euro = frame("€", n);
+  assert.ok(euro.length < cap && new TextEncoder().encode(euro).byteLength > cap, "precondition: under in units, over in bytes");
+  ta.send("event", frame("e", n));
+  ta.send("event", euro);
+  // Past the largest row's cap in bytes but not in units: refused at the frame gate.
+  ta.send("event", frame("€", Math.floor(NetWire.MAX_FRAME_BYTES / 2)));
+  b.pump(10);
+  assert.deepEqual(got, [n], "only the ASCII frame is delivered");
+  assert.equal(b.wireDrops().oversize, 2, "both 3-byte-padded frames are counted oversize");
+});
+
 test("an open transport that never receives a valid packet times out", () => {
   let inbound, closed = 0;
   const transport = {
@@ -685,6 +704,50 @@ test("a single low-RTT outlier PONG cannot steal the offset before a step run co
   exchange(T0 + 1200, 5000, 2);
   assert.ok(Math.abs(session.offset() - 5000) < 5,
     `three agreeing outliers confirm the step, got ${session.offset()}`);
+});
+
+test("a clock step after 12 s of PONG silence stays synced and fires onClockStep (#9473)", () => {
+  // Every sample is past clockMaxAgeMs when the first post-silence PONG lands.
+  // Filtering after the step test emptied `samples` (synced() false) and the
+  // next PONG seeded the new offset with no step handler: netplay kept its
+  // old-offset interps.
+  const { near, far, T0 } = bareFarEnd();
+  const session = NetSession.create({
+    transport: near, pingEveryMs: 1, syncPingEveryMs: 1, clockStepRun: 3, timeoutMs: 60000,
+  });
+  let steps = 0;
+  session.onClockStep(() => { steps++; });
+  let lastPing = null;
+  const realSend = near.send.bind(near);
+  near.send = (channel, data) => {
+    const ok = realSend(channel, data);
+    if (channel === NetTransport.STATE && data && data.byteLength >= 13) {
+      const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      if (dv.getUint8(0) === NetSession.PING) lastPing = { id: dv.getUint32(1), t0: dv.getFloat64(5) };
+    }
+    return ok;
+  };
+  const exchange = (tPing, skew, rtt) => {
+    lastPing = null;
+    session.pump(tPing);
+    far.pump(tPing);
+    const { id, t0 } = lastPing;
+    const dv = new DataView(new ArrayBuffer(29));
+    dv.setUint8(0, NetSession.PONG); dv.setUint32(1, id >>> 0);
+    dv.setFloat64(5, t0); dv.setFloat64(13, t0 + skew + rtt / 2); dv.setFloat64(21, t0 + skew + rtt / 2);
+    far.send(NetTransport.STATE, new Uint8Array(dv.buffer));
+    session.pump(tPing + rtt);
+  };
+  for (let i = 0; i < 3; i++) exchange(T0 + i * 200, 0, 100);
+  assert.equal(session.offset(), 0, "precondition: synced at offset 0");
+  const quiet = T0 + 400 + 12000;          // 12 s, no PONGs
+  exchange(quiet, 3000, 100);
+  assert.equal(session.synced(), true, "one post-silence PONG does not un-sync the session");
+  assert.equal(session.offset(), 0, "nor does it move the offset before a run confirms");
+  exchange(quiet + 200, 3000, 100);
+  exchange(quiet + 400, 3000, 100);
+  assert.ok(Math.abs(session.offset() - 3000) < 5, `the run adopts +3000, got ${session.offset()}`);
+  assert.equal(steps, 1, "and the step reaches onClockStep exactly once");
 });
 
 test("a reply held by the peer for a frame does not bias the clock offset", () => {
