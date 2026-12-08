@@ -786,7 +786,7 @@ const DockLayout = (function () {
       pendingDoor?.door.removeAttribute("aria-busy");
       pendingDoor = null;
     }
-    if (typeof SettingsNav !== "undefined") SettingsNav.onLeave(cancelDoorOpen);
+    if (typeof SettingsNav !== "undefined") SettingsNav.onLeave(() => { cancelDoorOpen(); help(); });
     if (typeof MutationObserver !== "undefined") {
       const observer = new MutationObserver(records => {
         if (pendingDoor && records.some(record => record.target === pendingDoor.origin)) cancelDoorOpen();
@@ -796,18 +796,12 @@ const DockLayout = (function () {
     // A failed open says why (#9270): the HUD door used to clear aria-busy and stay silent, so a refused lazy
     // load (a newer build went live under an open app: UpdateCheck refuses until a reload) read as a dead button.
     const HELP = tip.textContent;
-    function failed(mode) {
-      const what = mode === "hud" ? "ARRANGE HUD" : "touch controls";
-      const msg = typeof UpdateCheck !== "undefined" && UpdateCheck.blocksLazyLoad?.({ quiet: true })
-        ? "A new version is ready. Reload the game to open " + what + "." : "Could not open " + what + ". Tap again to retry.";
-      G.announce?.(msg, 3, "coach");
-      if (mode === "hud") tip.textContent = msg;
-    }
+    const help = t => { tip.textContent = t || HELP; tip.dataset.help = t ? "keep" : ""; };   // HIDE help must not hide a failure
     function open(mode, door) {
       if (session || door.closest?.("[hidden], [inert]")) return;
       const origin = currentDialog();
       const start = () => {
-        tip.textContent = HELP;
+        help();
         if (origin?.hidden || door.closest?.("[hidden], [inert]")) return;
         if (!touch) return editor.setEditing(!editor.isEditing(), undefined, true, { opener: door });
         session = { mode, origin, opener: door, visited: new Set([mode]) };
@@ -820,8 +814,11 @@ const DockLayout = (function () {
       (mode === "hud" ? loadHud() : touch.ready()).then(next => {
         if (pendingDoor !== request) return;
         cancelDoorOpen();
-        if (next) start();
-        else failed(mode);
+        if (next) return start();
+        const what = mode == "hud" ? "ARRANGE HUD" : "touch controls", msg = typeof UpdateCheck != "undefined" && UpdateCheck.blocksLazyLoad({ quiet: true })
+          ? "New version ready. Reload to open " + what + "." : "Could not open " + what + ". Tap again to retry.";
+        G.announce?.(msg, 3, "coach");
+        if (mode == "hud") help(msg);
       });
     }
     btn.onclick = () => open("hud", btn);

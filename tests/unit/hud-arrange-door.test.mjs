@@ -14,7 +14,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/dock-layout.js"), "utf8");
 
 function node(id) {
-  const n = { id, attrs: {}, children: [], parentNode: null, nextSibling: null,
+  const n = { id, attrs: {}, dataset: {}, children: [], parentNode: null, nextSibling: null,
     setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
     removeAttribute(k) { delete this.attrs[k]; },
     insertBefore(child, ref) { child.parentNode = this; const i = ref ? this.children.indexOf(ref) : -1; this.children.splice(i < 0 ? this.children.length : i, 0, child); } };
@@ -90,12 +90,14 @@ test("a failed load logs, says so on the door and the next tap retries (#9270: n
   assert.equal(h.btn.getAttribute("aria-busy"), null);
   assert.deepEqual(said, ["Could not open ARRANGE HUD. Tap again to retry."]);
   assert.equal(tip.textContent, said[0], "the help line under the door carries the failure while SETTINGS covers the race");
+  assert.equal(tip.dataset.help, "keep", "HELP TEXT: HIDE must not hide the failure");
   fail = false;
   h.btn.onclick();
   await h.settle();
   assert.equal(h.loads.length, 2);
   assert.equal(h.made.length, 1);
   assert.equal(tip.textContent, help, "a good open puts the help back");
+  assert.notEqual(tip.dataset.help, "keep", "and HIDE may hide the help again");
 });
 
 test("a lazy load refused for a newer live build tells the player to reload, not to tap again (#9270)", async () => {
@@ -105,10 +107,26 @@ test("a lazy load refused for a newer live build tells the player to reload, not
   h.btn.onclick();
   await h.settle();
   assert.equal(h.made.length, 0);
-  assert.deepEqual(said, ["A new version is ready. Reload the game to open ARRANGE HUD."]);
+  assert.deepEqual(said, ["New version ready. Reload to open ARRANGE HUD."]);
   assert.equal(h.host.children.find((c) => c.id === "pm-hud-arrange-help").textContent, said[0]);
 });
 
+test("leaving Settings after a failed open puts the help back (#9270)", async () => {
+  let leave;
+  const h = harness(() => Promise.reject(new Error("offline")));
+  const lookup = h.G.$, host = node("host2"), sum = node("pm-hud-details-sum");
+  h.ctx.SettingsNav = { onLeave: fn => { leave = fn; } };
+  host.insertBefore(sum, null);
+  h.G.$ = id => id === "pm-hud-details-sum" ? sum : id === "pm-hud-arrange" ? null : lookup(id);
+  const btn = h.ctx.DockLayout.arrangeDoor(h.G, () => null);
+  const tip = host.children.find(c => c.id === "pm-hud-arrange-help"), help = tip.textContent;
+  btn.onclick();
+  await h.settle();
+  assert.notEqual(tip.textContent, help);
+  leave();
+  assert.equal(tip.textContent, help);
+  assert.notEqual(tip.dataset.help, "keep");
+});
 
 test("leaving Settings before Arrange HUD loads keeps the editor closed until the next tap", async () => {
   let complete, opens = 0;
