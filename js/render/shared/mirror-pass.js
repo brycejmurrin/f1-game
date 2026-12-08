@@ -222,10 +222,14 @@ const MirrorPass = (function () {
     const MIRROR_TUNE = { carSunGlint: 0, carSparkle: 0, windowSunFlash: 0, shadowStr: 0 };
     let _mirTune = null, _mirTuneSrc;
 
-    // The target for a frame of cssW x cssH CSS px: device pixels (DPR capped as
-    // the main canvas is: 1.5 on a mobileTier phone, else 2 — glx.js / tlx.js
-    // DPR_CAP) x the rung's res (x the render scale, scaledRes) x SS. A flat cap
-    // of 2 gave an iPhone (DPR 3) 1.78 times the lite rung's designed pixels. It reallocates
+    // The target for a frame of cssW x cssH CSS px: device pixels at the BASE DPR
+    // cap (CanvasCssSize.dprBase: 1.5 on a mobileTier phone, else 2) x the rung's
+    // res (x the render scale, scaledRes) x SS. Deliberately NOT the main canvas's
+    // cap: TLX's dprCapFor also takes GRAPHICS HIGH's and RESOLUTION MAX's boosts
+    // (2 / 3), and the mirror ignores them because its x2 supersample covers the
+    // gap (phone at HIGH: 1.5 x 0.6 x 2 = 1.8 px per CSS px against the main
+    // view's 2.0; the boosted DPR would cost ~1.8x the pixels, #9568 m3). A flat
+    // cap of 2 gave an iPhone (DPR 3) 1.78 times the lite rung's designed pixels. It reallocates
     // when the frame resizes, the rung changes or the main frame's scale moves.
     function targetSize(cssW, cssH, res) {
       const dpr = CanvasCssSize.dprBase(G.gfx && G.gfx.mobileTier);
