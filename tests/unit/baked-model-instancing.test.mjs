@@ -71,6 +71,36 @@ test("requested model height uses real mesh bounds and keeps sway materials", ()
   env.trim(0); env.release(track);
 });
 
+test("a mat-less mesh stamped under MAT.FOLIAGE flushes with FOLIAGE, batched or copied (#9486 m3)", () => {
+  // Every shipped pack model carries per-vertex mat, which wins over out._mat in addMesh and meshModel alike;
+  // a mesh WITHOUT one takes the stamp-time out._mat at call time, so the deferred flush must replay that too.
+  const env = buildContext(), def = env.Tracks.LIST.find((d) => d.id === ID), FOLIAGE = env.TrackGeom.MAT.FOLIAGE;
+  const pos = [], nrm = [], col = [], idx = [];
+  for (let i = 0; i < 400; i++) {             // 400 separate triangles: 1200 verts, well over the saving threshold
+    pos.push(i * 0.01, 0, 0, i * 0.01 + 0.5, 1, 0, i * 0.01, 1, 0.5);
+    nrm.push(0, 1, 0, 0, 1, 0, 0, 1, 0); col.push(0.2, 0.5, 0.2, 0.2, 0.5, 0.2, 0.2, 0.5, 0.2);
+    idx.push(i * 3, i * 3 + 1, i * 3 + 2);
+  }
+  const fake = { pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), col: Float32Array.from(col), idx: Uint32Array.from(idx) };
+  const real = env.sandbox.Assets.modelSync;
+  env.sandbox.Assets.modelSync = (id) => (id === "fake_bush" || id === "fake_once" ? fake : real(id));
+  env.sandbox.GLX.createInstancedBatch = stub;
+  def.scenery = (api) => {
+    api.out._mat = FOLIAGE;
+    for (const k of [0, 40, 80]) api.bakedModel("fake_bush", k, -1, 120);
+    api.bakedModel("fake_once", 120, -1, 120);
+    api.out._mat = 0;
+  };
+  const track = env.Tracks.build(def);
+  const rec = track.modelInstances, bush = rec["fake_bush|m" + FOLIAGE], once = rec["fake_once|m" + FOLIAGE];
+  assert.ok(bush && bush.inst && bush.n === 3, "the repeated stamp is batched under its material key");
+  assert.equal(bush.mat, FOLIAGE);
+  const b = meshBatches(track).find((x) => x.model === "mesh:fake_bush|m" + FOLIAGE);
+  assert.ok(b && Array.from(b.geo.mat).every((m) => m === FOLIAGE), "the batched geometry carries FOLIAGE");
+  assert.ok(once && !once.inst && once.mat === FOLIAGE, "the one-off copy is recorded with FOLIAGE");
+  env.trim(0); env.release(track);
+});
+
 test("the batch API on: repeated placements leave the soup, one-offs stay copies", () => {
   const on = build(), off = build({ flag: false });
   const rec = on.modelInstances;
