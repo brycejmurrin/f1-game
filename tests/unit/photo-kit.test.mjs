@@ -252,6 +252,31 @@ test("enterPhotoMode does not call setRenderScale when already at 1", () => {
   api.exitPhotoMode();
 });
 
+// #9198 row 1 pin: the photo-cam's held state, read only through behaviour (the
+// render scale it restores, the camera height it flies), so it holds whether
+// that state lives on G or in the Photomode closure.
+test("photo-cam state: each visit restores its own entry scale and the climb ramp restarts per hold", () => {
+  const { dom, G, api, scales } = bootPhotoCam(0.7);
+  api.enterPhotoMode(); api.exitPhotoMode();
+  assert.equal(scales.at(-1), 0.7);
+  scales.push(0.5);
+  api.enterPhotoMode();
+  assert.equal(scales.at(-1), 1);
+  const up = dom.byId("pc-up"), climb = () => { const y = G.photoCam.pos[1]; api.updatePhotoCam(0.1); return G.photoCam.pos[1] - y; };
+  dom.dispatch(up, { type: "pointerdown", pointerId: 3 });
+  const first = climb(); for (let i = 0; i < 8; i++) climb(); const later = climb();
+  assert.ok(first > 0 && later > first * 2, "a held UP ramps its climb rate");
+  dom.dispatch(up, { type: "pointerup", pointerId: 3 });
+  assert.equal(climb(), 0, "release stops the climb");
+  dom.dispatch(up, { type: "pointerdown", pointerId: 4 });
+  assert.ok(Math.abs(climb() - first) < 1e-9, "a fresh hold starts the ramp over");
+  api.exitPhotoMode();
+  assert.equal(scales.at(-1), 0.5, "the second visit restores the scale it entered at");
+  api.enterPhotoMode();
+  assert.equal(climb(), 0, "exit released the held UP");
+  api.exitPhotoMode();
+});
+
 test("pc-fov oninput clamps to 20..110 and rejects non-finite (HUNT-PHOTO #3)", () => {
   const { dom, G, api } = bootPhotoCam(1);
   api.enterPhotoMode();
