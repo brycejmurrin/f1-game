@@ -322,14 +322,16 @@ const SettingsSearch = (function () {
   // Escape / pad B (`cancel`) in a non-empty FIND A SETTING clears it first, like the circuit search.
   function onEscape(e) {
     const cancel = e.type === "cancel";
-    if ((!cancel && e.key !== "Escape") || e.isComposing || e.defaultPrevented) return;
+    if ((!cancel && e.key !== "Escape") || e.isComposing || e.defaultPrevented) return false;
     const t = cancel ? document.activeElement : e.target;
-    if (!t || !t.value || !t.closest || !t.closest("[data-settings-search]")) return;
+    if (!t || !t.value || !t.closest || !t.closest("[data-settings-search]")) return false;
     t.value = ""; if (t.oninput) t.oninput();
     e.preventDefault(); e.stopPropagation();
+    return true;
   }
+  // The key: a claim on TopModal's Escape registry (#7924 m8). Pad B's `cancel` has no registry.
   if (typeof window !== "undefined" && window.addEventListener) {
-    window.addEventListener("keydown", onEscape, true);
+    window.TopModal?.claimEscape(onEscape);
     window.addEventListener("cancel", onEscape, true);
   }
   return Object.freeze({ get CATALOG() { return catalogRows(); }, register, registerRaceSettings, find, reveal, create, onEscape });

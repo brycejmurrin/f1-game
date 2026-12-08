@@ -596,19 +596,18 @@ els.selTracks.addEventListener("keydown", (e) => {
 
 // ESCAPE IN THE SEARCH FIELD CLEARS THE SEARCH FIRST. TopModal's Escape
 // (js/ui/modal.js, document/capture) presses #select's BACK door, so with text
-// typed it threw away the whole picker instead of the query. Window CAPTURE,
-// not a listener on the input: document-capture runs before anything at the
-// target, so only window-capture is early enough. An empty field (or an IME
-// composition, where Escape cancels the candidate) lets the key through.
-window.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || e.isComposing || e.defaultPrevented) return;
+// typed it threw away the whole picker instead of the query. A claim on
+// TopModal's window-capture Escape registry (#7924 m8), not a listener on the
+// input: document-capture runs before anything at the target. An empty field
+// (or an IME composition, where Escape cancels the candidate) lets the key through.
+window.TopModal?.claimEscape((e) => {
+  if (e.isComposing || e.defaultPrevented) return false;
   const t = e.target;
-  if (!t || t.id !== "sel-track-search" || !t.value) return;
+  if (!t || t.id !== "sel-track-search" || !t.value) return false;
   t.value = "";
   applyTrackSearch("", true);
-  e.preventDefault();
-  e.stopPropagation();
-}, true);
+  return true;
+});
 
 const normalTrackQuery = () => trackQuery.trim().toLocaleLowerCase();
 function trackSearchText(t, group) {
