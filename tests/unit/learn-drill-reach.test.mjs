@@ -126,3 +126,65 @@ test("a time-trial drill's countdown frame does not arm FlyingStart, so the dril
     assert.equal(g.apex.drillState().id, "taper", "and the drill is live");
   } finally { g.close(); }
 });
+
+// #9174 (Bryce: "I tap TRY IN THE CAR, the sheet closes and nothing starts"): a launch the registry REFUSES closed the
+// sheet and did nothing: no drill, no message, the player on a bare title.
+/** Open LEARN on Grip & Braking and post its lab's scenario message, as TRY IN THE CAR does. */
+async function tryInTheCar(g, ev, before) {
+  await openLearn(g, ev);
+  ev('document.getElementById("learn-close").click()');
+  await g.settleAsync(() => g.G.state === "menu" && ev("UiLayers.top()?.id") === "overlay");
+  ev('document.getElementById("mb-learn").click()');
+  await g.settleAsync(() => ev('document.getElementById("learn").hidden === false'));
+  if (ev('document.getElementById("learn-lab").hidden === false')) ev('document.getElementById("learn-close").click()');
+  ev('document.getElementById("learn-open-braking").click()');
+  before();
+  ev('dispatchEvent({ type: "message", origin: location.origin, source: document.getElementById("learn-lab").contentWindow, data: { type: "apex-learn-scenario", id: "grip" } })');
+}
+
+test("a refused drill launch reopens its lesson and says why, instead of a silent bare title", async () => {
+  const { g, ev } = await boot();
+  const net = g.G.netPlay, active = net.active;
+  try {
+    await tryInTheCar(g, ev, () => { net.active = () => true; });   // a real refusal: launch() never starts a drill mid-netplay
+    // reopen() polls for the title on setTimeout, which the VM fires only by hand.
+    const reopenedNow = () => ev('document.getElementById("learn").hidden === false && document.getElementById("learn-lab").getAttribute("src") === "learn/braking/index.html"');
+    let reopened = false;
+    for (let i = 0; i < 40 && !reopened; i++) {
+      await g.settleAsync(() => true);
+      g.flushTimers(true);
+      await new Promise(r => setTimeout(r, 10));
+      reopened = reopenedNow();
+    }
+    assert.equal(g.apex.drillState().active, false, "the refused drill did not start");
+    assert.ok(reopened, "LEARN reopened on the Grip & Braking lesson (top=" + ev("UiLayers.top()?.id") + ")");
+    assert.match(String(ev(`document.getElementById("announce-text")?.textContent || ""`)), /COULD NOT START THE DRILL — A MULTIPLAYER SESSION IS OPEN/, "the title said why");
+  } finally { net.active = active; g.close(); }
+});
+
+test("a Thumb hold left over at the title is cleared, and TRY IN THE CAR starts the drill", async () => {
+  const { g, ev } = await boot();
+  try {
+    // The Thumb drill's hold outlived it (no ThumbDrill live): every registry launch refused until a reload.
+    await tryInTheCar(g, ev, () => ev("DrillRegistry.hold(true, () => false)"));   // a hold its host outlived
+    const started = await g.settleAsync(() => !!g.G.drills().active());
+    assert.ok(started, "the grip drill launched");
+    assert.equal(g.G.drills().active().id, "grip");
+    assert.equal(ev("DrillRegistry.thumbHostBusy()"), false, "the stale hold was released");
+  } finally { g.close(); }
+});
+
+test("a drill still marked live at the title (its exit never reached end()) is cleared, and the next drill starts", async () => {
+  const { g, ev } = await boot();
+  const real = g.G.startRace;
+  try {
+    await tryInTheCar(g, ev, () => {
+      g.G.startRace = () => Promise.resolve(false);   // a race that never came and never quit: current stays set
+      assert.equal(g.G.drills().launch("lines"), true);
+      g.G.startRace = real;
+      assert.equal(g.G.drills().active().id, "lines", "the leftover drill");
+    });
+    const started = await g.settleAsync(() => g.G.drills().active()?.id === "grip");
+    assert.ok(started, "the leftover was ended and the grip drill launched (active=" + g.G.drills().active()?.id + ")");
+  } finally { g.G.startRace = real; g.close(); }
+});

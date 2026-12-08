@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFooter, FOOTER, parseArgs, sessionOwner } from "../../tools/ci/lib/write-guard.mjs";
-import { main as body, applyOp, applyOps, planOps, openItems } from "../../tools/ci/gh-body.mjs";
+import { main as body, applyOp, applyOps, appendWarning, planOps, openItems, shrinkRefusal } from "../../tools/ci/gh-body.mjs";
 import { main as post } from "../../tools/ci/gh-post.mjs";
 import { main as openPr, claimState, scopedMembers, memberKey } from "../../tools/ci/open-pr.mjs";
 import { main as ship, nextCalls, planEdit, applyOwnerRefusal } from "../../tools/ci/ship-pr.mjs";
@@ -444,4 +444,41 @@ test("open-pr opens past a released claim and posts its own claim", () => {
   assert.equal(rc, 0, out.join("\n"));
   assert.deepEqual(calls.filter(([m]) => m === "POST").map(([, p]) => p), ["pulls", "issues/99/labels", "issues/42/comments"]);
   assert.ok(out.some((l) => /cursor:OTHER c\/1 was released/.test(l)));
+});
+
+// #9173 F1: a groom's hand-rolled PATCH wiped 7 bodies; gh-body refuses a write under half the current body unless
+// --allow-shrink, and --prepend gives grooms their lead line without a hand PATCH.
+test("gh-body --prepend inserts a lead line or replaces the one with the same key; empty or multi-line refuses", () => {
+  const issue = "**remaining:** #1, #2\n\n## Members\n- #1\n- #2";
+  assert.equal(applyOp(issue, "prepend", "**remaining:** #2").body, "**remaining:** #2\n\n## Members\n- #1\n- #2");
+  assert.equal(applyOp(issue, "prepend", "Status: groomed").body, `Status: groomed\n${issue}`);
+  assert.equal(applyOp("\n\nremaining: #1\nx", "prepend", "remaining: none").body, "\n\nremaining: none\nx", "the first non-empty line is the lead");
+  assert.ok(applyOp(issue, "prepend", "").error);
+  assert.ok(applyOp(issue, "prepend", "a\nb").error);
+});
+
+test("gh-body refuses a result under 50% of the current body unless --allow-shrink", () => {
+  assert.equal(shrinkRefusal("x".repeat(100), "x".repeat(50)), null);
+  assert.equal(shrinkRefusal("x".repeat(100), "x".repeat(49)), "refused: the new body is 49 chars, under 50% of the current 100 (#9173 F1: a groom wiped 7 bodies this way); pass --allow-shrink if the cut is meant");
+  assert.equal(shrinkRefusal("", "x"), null, "an empty body cannot shrink");
+  const big = ["## Plan", "- [ ] **now:** x", `- [ ] ${"long item ".repeat(30)}`, "- [ ] land: y"].join("\n");
+  const out = [], writes = [];
+  const run = (argv) => { out.length = 0; return body(argv, { get: () => ({ json: { body: big } }), patch: (...a) => (writes.push(a), { json: {} }), log: (l) => out.push(l) }); };
+  assert.equal(run(["--pr", "7", "--replace", "long item", "--with", "- [ ] short"]), 1);
+  assert.equal(writes.length, 0);
+  assert.equal(out.at(-1), "gh-body refused: the new body is 50 chars, under 50% of the current 345 (#9173 F1: a groom wiped 7 bodies this way); pass --allow-shrink if the cut is meant (#7, nothing written)");
+  assert.equal(run(["--pr", "7", "--replace", "long item", "--with", "- [ ] short", "--allow-shrink"]), 0);
+  assert.equal(writes.length, 1);
+});
+
+// #9173 F14: an open item appended after the now: item was ticked fails ready-gate's plan row later; warn at once.
+test("gh-body --append warns on an open item while no now: item is open", () => {
+  const ticked = "## Plan\n- [x] **now:** done — abc\n- [ ] land: x";
+  assert.equal(appendWarning(`${ticked}\n- [ ] more`, [{ op: "append", value: "more" }]), "warning: appended 1 open item(s) while no **now:** item is open (\"more\"); ready-gate's plan-open row refuses ship-pr until each is ticked (--tick \"<prefix>\" --evidence \"<sha: verdict>\") or appended as \"[x] …\"");
+  assert.equal(appendWarning(`${ticked}\n- [x] more`, [{ op: "append", value: "[x] more" }]), null, "a ticked append is fine");
+  assert.equal(appendWarning("## Plan\n- [ ] **now:** x\n- [ ] more\n- [ ] land: y", [{ op: "append", value: "more" }]), null, "an open now: item carries it");
+  assert.equal(appendWarning(ticked, [{ op: "tick", value: "x" }]), null);
+  const out = [];
+  assert.equal(body(["--pr", "7", "--append", "more", "--dry-run"], { get: () => ({ json: { body: ticked } }), patch: () => ({ json: {} }), log: (l) => out.push(l) }), 0);
+  assert.ok(out.some((l) => l.startsWith("gh-body warning: appended 1 open item")), out.join("\n"));
 });

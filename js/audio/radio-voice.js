@@ -303,7 +303,27 @@ var RadioVoice = (function () {
     out.atClose = secs;
     return out;
   }
+  // AudioHost (#7407 item 1 c): the engine hands its record (context, sfxBus, ctxGen, now, lowTier)
+  // through registerLayer's bindHost hook; engine.js evals first in LAZY_AUDIO. A harness whose
+  // GameAudio is a plain fake (no registerLayer) keeps reading that global. The voice API itself
+  // (radioVoice, ducks, focus hold, sting) stays on GameAudio: tests and specs observe it there.
+  let host = null;
+  const voiceLayer = { order: 60, bindHost(h) { if (h) host = h; } };
+  (function publishVoiceLayer() {
+    const ga = typeof GameAudio !== "undefined" ? GameAudio : null;
+    if (ga && typeof ga.registerLayer === "function") ga.registerLayer("radio-voice", voiceLayer);
+    else if (ga && ga._stub) {   // the engine adopts the stub's queue at eval (adoptAudioLayers)
+      const q = ga._layerQueue || (ga._layerQueue = []);
+      for (let i = q.length - 1; i >= 0; i--) if (q[i] && q[i].name === "radio-voice") q.splice(i, 1);
+      q.push({ name: "radio-voice", hooks: voiceLayer });
+    }
+  })();
+  /** The engine's record once bound, else the GameAudio global (null before either exists). */
+  function audioHost() {
+    return host || (typeof GameAudio !== "undefined" && GameAudio ? GameAudio : null);
+  }
   function lowTierDevice() {
+    if (host && host.lowTier) return !!host.lowTier();
     return typeof GameAudioSignal !== "undefined" && GameAudioSignal && GameAudioSignal.lowTier ? GameAudioSignal.lowTier() : false;
   }
 
@@ -425,7 +445,7 @@ var RadioVoice = (function () {
     const synth = typeof window !== "undefined" && window.speechSynthesis;
     const Utter = typeof window !== "undefined" && window.SpeechSynthesisUtterance;
     const api = !!(synth && typeof Utter === "function");
-    const pack = typeof VoicePack !== "undefined" && typeof GameAudio !== "undefined" ? VoicePack.create(G) : null;
+    const pack = typeof VoicePack !== "undefined" && audioHost() ? VoicePack.create(G, { host: () => host }) : null;
     if (!api && !pack) { Log.info("audio", "RadioVoice: no speechSynthesis — the radio stays written"); return inert(); }
     let enabled = !!G.store.get("radioVoice", false);
     let volume = G.store.get("volRadio");
@@ -510,13 +530,15 @@ var RadioVoice = (function () {
     function audioCtx() {
       const w = typeof window !== "undefined" ? window : null;
       if (w && w.RadioSquelchCtx) return w.RadioSquelchCtx;   // unit-test hook
-      if (typeof GameAudio === "undefined" || !GameAudio || typeof GameAudio.context !== "function") return null;
-      try { return GameAudio.context() || null; } catch (e) { return null; }   // mid-teardown
+      const a = audioHost();
+      if (!a || typeof a.context !== "function") return null;
+      try { return a.context() || null; } catch (e) { return null; }   // mid-teardown
     }
     function squelchDest(ctx) {
       let bus = null;
+      const a = audioHost();
       try {
-        if (GameAudio.context() === ctx && typeof GameAudio.sfxBus === "function") bus = GameAudio.sfxBus();
+        if (a.context() === ctx && typeof a.sfxBus === "function") bus = a.sfxBus();
       } catch (e) { /* stub or hook context */ }
       return bus || ctx.destination || null;
     }
@@ -878,7 +900,8 @@ var RadioVoice = (function () {
         return false;
       }
       const u = new Utter(p.text);
-      const focusGen = GameAudio && GameAudio.ctxGen ? GameAudio.ctxGen() : null;
+      const a = audioHost();
+      const focusGen = a && a.ctxGen ? a.ctxGen() : null;
       u.voice = voiceFor(p.speaker, true);   // speakPlanned only ever carries a card line (say())
       u.rate = p.rate; u.pitch = p.pitch; u.volume = p.volume;
       // Only the LIVE line may release the duck and the deadline — see `current`.
@@ -900,7 +923,7 @@ var RadioVoice = (function () {
       u.onstart = () => {
         started++;
         if (u === current && p.squelchEpoch === squelchEpoch && canSpeak({ soundOn: audioOn(G), enabled, volume }) && u.volume > 0
-            && (!GameAudio.ctxGen || GameAudio.ctxGen() === focusGen)
+            && (!a.ctxGen || a.ctxGen() === focusGen)
             && GameAudio && GameAudio.setVoiceFocusHold) GameAudio.setVoiceFocusHold(true, u);
       };
       if (GameAudio && GameAudio.setRadioDuck) GameAudio.setRadioDuck(true);

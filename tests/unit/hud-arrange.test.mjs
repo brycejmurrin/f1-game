@@ -34,6 +34,8 @@ function visibilityPolicy(elements, stored = {}, rows = {}, environment = {}) {
   loadUiShape(ctx);
   // UiShape.phone() is HudLayout's phone test (#7924 m6): follow the HudElements stub's answer.
   if (elements && elements.phone) vm.runInContext('UiShape = Object.freeze(Object.assign({}, UiShape, { phone: () => HudElements.phone() }));', ctx);
+  // HudLayout saves through SettingRow.saveDelta (#7923 m19): the real SettingRow, as a global.
+  vm.runInContext("(function (window) {\n" + ROW + "\n}).call(this, this);", ctx, { filename: absSrc("js/ui/setting-row.js") });
   vm.runInContext((PACK + "\n" + POLICY).replace(/^const\b/gm, 'var'), ctx);
   return ctx.HudLayout;
 }

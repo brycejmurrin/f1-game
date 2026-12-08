@@ -575,7 +575,7 @@ const RaceSettings = (function () {
 
     function openDuelPicker() {
       buildDuelPicker();
-      $("duel-picker").hidden = false;
+      Screens.go("duel-picker");
       // FOCUS THE CURRENT PICK, not a search field. Fourteen options is a list you read, not one you filter, and landing on
       // the active row means the keyboard starts where the player already is.
       queueMicrotask(() => {
@@ -587,7 +587,7 @@ const RaceSettings = (function () {
     }
 
     function closeDuelPicker() {
-      $("duel-picker").hidden = true;
+      Screens.go("duel-picker", true);
       const open = $("rs-duel-open");
       if (open) open.focus();
     }
@@ -742,9 +742,9 @@ const RaceSettings = (function () {
     }
 
     function openRaceSetup() {
-      $("vsfriend").hidden = true;
+      Screens.go("vsfriend", true);
       buildSelect();
-      els.select.hidden = false;
+      Screens.go("select");
       if (G.soundOn) GameAudio.uiSelect();
     }
 
@@ -783,8 +783,7 @@ const RaceSettings = (function () {
       rsReturn = from || "select";
       stageDraft();
       buildRaceSettings();
-      $(rsReturn).hidden = true;
-      $("race-settings").hidden = false;
+      Screens.go("race-settings", { hide: [rsReturn] });
       scheduleFlybyTrack();
     }
 
@@ -795,9 +794,8 @@ const RaceSettings = (function () {
       searchReturn = back;
       rsReturn = "pmsettings";
       buildRaceSettings();
-      $("pmsettings").hidden = true;
+      Screens.go("race-settings", { hide: ["pmsettings"] });
       const sheet = $("race-settings");
-      sheet.hidden = false;
       // #6267: open now, not in TopModal's later microtask, so the result keeps focus.
       if (typeof sheet.showModal === "function" && !sheet.open) { try { sheet.showModal(); } catch (_) { /* not connected */ } }
       if (arrived) arrived();
@@ -809,19 +807,19 @@ const RaceSettings = (function () {
         if (G.soundOn) GameAudio.uiSelect();
         if (els.selGo.dataset.seasonComplete === "1") {
           buildStandings();
-          $("standings").hidden = false;
+          Screens.go("standings");
           return;
         }
         openRaceSettings("select");
       };
       $("sel-car").onclick = () => { if (G.daily?.current()?.class !== "standard") openGarage("select"); };
       $("rs-cancel").onclick = () => {
-        $("race-settings").hidden = true;
-        if (searchReturn) { const back = searchReturn; searchReturn = null; $("pmsettings").hidden = false; back(); return; }
+        Screens.go("race-settings", true);
+        if (searchReturn) { const back = searchReturn; searchReturn = null; Screens.go("pmsettings"); back(); return; }
         // Rebuilt, not just revealed: reached from results -> NEXT ROUND ->
         // qualifying -> BACK, the picker still titled the previous round.
         if (rsReturn === "select") buildSelect();
-        $(rsReturn).hidden = false;
+        Screens.go(rsReturn);
       };
       $("rs-go").onclick = () => {
         if (G.soundOn) GameAudio.uiSelect();
@@ -833,12 +831,12 @@ const RaceSettings = (function () {
         // without this, #loading stays under the dialog for the whole long task.
         const dismissSheet = () => {
           if (!sheet) return;
-          sheet.hidden = true;
+          Screens.go("race-settings", true);
           try { if (sheet.open && typeof sheet.close === "function") sheet.close(); } catch (_) { /* already closed */ }
         };
         if (netRoom) {
           dismissSheet();
-          $("vsfriend").hidden = false;
+          Screens.go("vsfriend");
           netLobby.roomChanged("race");
           return;
         }

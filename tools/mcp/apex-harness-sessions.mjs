@@ -2,6 +2,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify, stripVTControlCharacters } from "node:util";
+import { createClaudeAgents } from "../ci/claude-agents.mjs";
 import { parseSse, redact } from "../lib/cursor-transcript.mjs";
 import { readCodexSession } from "./apex-harness-codex.mjs";
 import { readGrokSession } from "./apex-harness-grok.mjs";
@@ -17,7 +18,10 @@ const MAX_PAGE = 25;
 const CURSOR_ACTIVE_STREAM_BUDGET_MS = 5_000;
 const CURSOR_FINISHED_STREAM_BUDGET_MS = 15_000;
 const CURSOR_STREAM_MAX_BYTES = 8 * 1024 * 1024;
-export const providers = ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-local"];
+export const transcriptProviders = ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-local"];
+export const providers = [...transcriptProviders, "claude-cloud"];
+const accountProviders = { "cursor-cloud": "cursor-cloud", "grok-cloud": "grok-cloud", "claude-cloud": "claude-code" };
+const CLAUDE_CLOUD_SOURCE = "local_reference_registry";
 const operations = ["capabilities", "list", "status", "transcript"];
 export const cursorAgentId = /^bc-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const resourceId = /^[a-z0-9_][a-z0-9_-]{0,199}$/i;
@@ -63,6 +67,9 @@ function capabilities(env) {
     { ...grokLocal, readiness: { check: "configuration", state: grokLocal.configured ? "unchecked" : "scope_required" } },
     { provider: "codex-local", source: "codex-app-server", scope: "exact local checkout", requires: ["Codex CLI with App Server"] },
     { ...claudeLocal, readiness: { check: "configuration", state: claudeLocal.configured ? "unchecked" : "runtime_unavailable" } },
+    { provider: "claude-cloud", source: CLAUDE_CLOUD_SOURCE, scope: "registered_references", live: false,
+      operations: ["list"], requires: ["A named Claude Code profile"], listPagination: false,
+      readiness: { check: "configuration", state: "scope_required" } },
   ].map((row) => ({ readiness: { check: "configuration", state: "unchecked" }, ...row }));
 }
 
@@ -79,9 +86,13 @@ function listReadiness(result) {
   if (!result.ok) return { check: "scoped_list", state: readinessByError[result.error] ?? "read_failed", error: result.error,
     ...(result.error === "provider_unsupported" && { next: result.next }) };
   const visibleSessions = result.items.length;
-  const hasMore = Boolean(result.nextCursor);
-  return { check: "scoped_list", state: visibleSessions ? "ready" : hasMore ? "empty_page" : "empty",
-    visibleSessions, hasMore };
+  if (result.scope === "registered_references") {
+    return { check: "registered_references", state: result.registryState, visibleSessions, live: false };
+  }
+  const hasMore = result.listCompleteness?.state === "bounded" && result.listCompleteness.limitReached
+    ? null : Boolean(result.nextCursor);
+  return { check: "scoped_list", state: visibleSessions ? "ready" : hasMore === false ? "empty" : "empty_page",
+    visibleSessions, hasMore, ...(result.listCompleteness && { listCompleteness: result.listCompleteness }) };
 }
 
 export function githubRepository(value) {
@@ -284,13 +295,13 @@ function cursorStreamHasTerminalResult(stream, events, runId) {
 function cursorEvidence(events, runId, completeStream) {
   const turnEnds = events.filter(({ event, data }) => event === "interaction_update" && data?.type === "turn-ended");
   // Cursor's turn-ended update has no turn ID. The run ID identifies a turn only for a single ended turn.
-  if (turnEnds.length > 1) return { scope: "run", turns: [] };
   const result = events.find(({ event }) => event === "result");
   const status = cursorTerminalStatus.get(result?.data?.status);
   const completeTurn = completeStream && turnEnds.length === 1 && events.indexOf(turnEnds[0]) < events.indexOf(result);
   const calls = new Map();
   let hasGaps = events.some(({ event }) => event === "error");
   let turnEnded = false;
+  let truncated = false;
   for (const { event, data } of events) {
     if (event === "interaction_update" && data?.type === "turn-ended") turnEnded = true;
     const detailed = event === "interaction_update" &&
@@ -301,7 +312,7 @@ function cursorEvidence(events, runId, completeStream) {
     const key = id ? data.callId : Symbol();
     let call = calls.get(key);
     if (!call) {
-      if (calls.size >= MAX_CURSOR_CALLS) { hasGaps = true; continue; }
+      if (calls.size >= MAX_CURSOR_CALLS) { truncated = true; continue; }
       call = { id, name: null, status: "unknown" };
       calls.set(key, call);
     }
@@ -316,8 +327,13 @@ function cursorEvidence(events, runId, completeStream) {
     } else if (data?.status !== "running") hasGaps = true;
   }
   const toolCalls = [...calls.values()];
-  const covered = completeTurn && !hasGaps && toolCalls.every((call) => call.id && call.name && call.status !== "unknown");
-  return { scope: "run", turns: [{ turnId: completeTurn ? runId : null, status: completeTurn ? status : "unknown",
+  if (turnEnds.length > 1) {
+    return { scope: "run", turns: [], ...(truncated && { truncated }), run: {
+      runId, status: completeStream ? status : "unknown", toolCoverage: toolCalls.length ? "partial" : "unknown", toolCalls,
+    } };
+  }
+  const covered = completeTurn && !hasGaps && !truncated && toolCalls.every((call) => call.id && call.name && call.status !== "unknown");
+  return { scope: "run", ...(truncated && { truncated }), turns: [{ turnId: completeTurn ? runId : null, status: completeTurn ? status : "unknown",
     toolCoverage: covered ? "complete" : toolCalls.length ? "partial" : "unknown", toolCalls }] };
 }
 
@@ -413,13 +429,25 @@ async function readCursor({ root, provider, operation, sessionId, runId: request
   return cursorTranscriptPage(source, messages, stamp, cursor, limit, { runId, transcriptCompleteness, evidence });
 }
 
+async function readClaudeCloudReferences({ root, account, limit, signal, selected }) {
+  if (!await readOrigin(root, signal)) return fail("scope_required", "A GitHub checkout is required to read Claude Code references.", CLAUDE_CLOUD_SOURCE);
+  const result = await createClaudeAgents({ root })({ verb: "list", options: { limit } }, { profileDir: selected.profileDir });
+  if (!result.ok) return fail(result.error, result.message, CLAUDE_CLOUD_SOURCE);
+  // The registry has no verified repository field. Return addresses and scope, without profile titles.
+  return page(CLAUDE_CLOUD_SOURCE, result.sessions.map(({ id, url }) => ({ id, url })), null, {
+    scope: "registered_references", live: false, registryState: result.registryState,
+    listCompleteness: { state: "bounded", reason: "registered_references", total: result.total, truncated: result.truncated },
+    hostPickerCommand: `node tools/mcp/claude-code-profile.mjs sessions ${account}`,
+  });
+}
+
 const readers = { "cursor-cloud": readCursor, "grok-cloud": (options) => {
   if (options.selected?.key) return readCursor(options);
   const profile = options.selected?.profileDir;
   return readGrokSession({ ...options, ...(profile && { cliEnv: harnessCliEnv(options.env, "grok-cloud", profile) }) });
 },
   "grok-local": (options) => readGrokLocalSession({ ...options, readOrigin }), "codex-local": readCodexSession,
-  "claude-local": readClaudeLocalSession };
+  "claude-local": readClaudeLocalSession, "claude-cloud": readClaudeCloudReferences };
 
 export async function readHarnessSessions(args, context = {}) {
   const { root, signal, mock, env = process.env, fetchImpl = fetch, loadClaudeLocalSdk } = context;
@@ -429,11 +457,11 @@ export async function readHarnessSessions(args, context = {}) {
       typeof runId !== "string" || !resourceId.test(runId))) {
     return fail("bad_args", "Pass runId for a Cursor Cloud or named Grok Cloud transcript.");
   }
-  if (named && (!Object.hasOwn(readers, provider) || !["cursor-cloud", "grok-cloud"].includes(provider))) {
-    return fail("bad_args", "Choose Cursor Cloud or Grok Cloud when passing account.");
+  if (named && !Object.hasOwn(accountProviders, provider)) {
+    return fail("bad_args", "Choose Cursor Cloud, Grok Cloud, or Claude Cloud when passing account.");
   }
   const config = (named || operation === "capabilities") ? harnessAccounts(env) : null;
-  const selected = named ? selectHarnessAccount(config, provider, account, env) : null;
+  const selected = named ? selectHarnessAccount(config, accountProviders[provider], account, env) : null;
   if (selected && !selected.ok) return selected;
   if (selected?.profileDir && runId !== undefined) return fail("bad_args", "A Grok CLI profile reads session transcripts. Pass runId only with a Grok API key account.");
   const choices = capabilities(env).filter((row) => !provider || row.provider === provider);
@@ -441,8 +469,9 @@ export async function readHarnessSessions(args, context = {}) {
   if (operation === "capabilities") {
     if (probe && !Object.hasOwn(readers, provider)) return fail("bad_args", "Choose exactly one provider to probe.");
     for (const row of choices) {
-      const accounts = listHarnessAccounts(config, row.provider, env);
+      const accounts = listHarnessAccounts(config, accountProviders[row.provider] ?? row.provider, env);
       if (accounts.length) row.accounts = accounts;
+      if (row.provider === "claude-cloud") row.configured = accounts.some((entry) => entry.configured);
     }
     if (selected) {
       const row = choices[0];
@@ -463,6 +492,14 @@ export async function readHarnessSessions(args, context = {}) {
   }
   if (!Object.hasOwn(readers, provider)) return fail("bad_args", "Choose a provider for this operation.");
   const source = selected?.key && provider === "grok-cloud" ? GROK_API_SOURCE : choices[0].source;
+  if (provider === "claude-cloud") {
+    if (operation !== "list") {
+      return { ...fail("provider_unsupported", "Claude Code Cloud supports registered references only. Use the interactive claude --teleport picker to open a cloud session.", source),
+        next: "Use a named claude-cloud list for registered references." };
+    }
+    if (!selected?.profileDir) return fail("scope_required", "Select a named Claude Code account to read its registered cloud references.", source);
+    if (cursor != null) return fail("bad_args", "The Claude Code cloud reference list has no continuation.", source);
+  }
   if (operation === "list" ? sessionId !== undefined : !sessionId) return fail("bad_args", "Pass sessionId only for status or transcript.", source);
   if (operation === "status" && cursor) return fail("bad_args", "Pass a cursor only for list or transcript.", source);
   if (cursor != null && (typeof cursor !== "string" || cursor.length > 1152)) return fail("bad_args", "Pass a valid continuation cursor.", source);
@@ -485,14 +522,14 @@ export async function readHarnessSessions(args, context = {}) {
   const boundedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   try {
     boundedSignal.throwIfAborted();
-    const result = await readers[provider]({ root, provider, operation, sessionId, runId, limit, cursor: next,
+    const result = await readers[provider]({ root, provider, operation, account, sessionId, runId, limit, cursor: next,
       signal: boundedSignal, env, fetchImpl, safeText, loadClaudeLocalSdk, selected });
     boundedSignal.throwIfAborted();
     if (result.ok && operation === "transcript") {
       result.items = result.items.map((row) => ({ ...row, text: safeText(row.text) }));
       const evidence = result.evidence ?? { scope: "page", turns: [] };
-      for (const turn of evidence.turns) {
-        turn.toolActivity = turn.toolCalls.length ? "observed" : turn.toolCoverage === "complete" ? "none" : "unknown";
+      for (const record of evidence.run ? [evidence.run, ...evidence.turns] : evidence.turns) {
+        record.toolActivity = record.toolCalls.length ? "observed" : record.toolCoverage === "complete" ? "none" : "unknown";
       }
       result.evidence = evidence;
       result.untrustedData = true;
