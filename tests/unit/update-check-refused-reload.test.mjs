@@ -37,7 +37,7 @@ function rig({ safe = true, state = "menu", cover = false, reloadedTo = null } =
   const u = UC.create({
     guardOk: () => true, fetch: async () => ({ ok: true, json: async () => ({ build: 105 }) }),
     inRace: () => w.state === "race" || w.state === "count", state: () => w.state,
-    cover: () => ({ hidden: !w.cover }), chip: () => chip, safe: () => w.safe,
+    cover: () => ({ hidden: !w.cover }), chip: () => chip, safe: (asked) => (typeof w.safe === "function" ? w.safe(asked) : w.safe),
     persist: () => { persisted++; },
     location: { pathname: "/f1-game/", search: "", hash: "", replace: (url) => { replaced = url; } },
   });
@@ -90,11 +90,46 @@ test("once per build: a shell that came back old after reloading to this build k
   assert.equal(h.chip.textContent, "UPDATE READY · RELOAD TO CONTINUE", "the refusal still explains itself");
 });
 
-test("platform-session wires safe(): the title or the asking tap, menu state only, no friend session", () => {
+test("only the refusal itself is 'asked': a later, unrelated tap never reloads (review F2)", async () => {
+  const seen = [];
+  const h = rig();
+  // The tap counts only at the moment of the refusal: safe(asked) as platform-session wires it.
+  h.w.safe = false;
+  h.UC.blocksLazyLoad(); await flush();   // a background refusal under Settings: no tap behind it
+  assert.equal(h.replaced, null);
+  h.w.safe = (asked) => (seen.push(asked), asked);
+  h.u.render(); await flush();            // the follow timer, while the player taps something else
+  assert.equal(h.replaced, null, "a render is never 'asked'");
+  assert.deepEqual(seen, [false]);
+  h.UC.blocksLazyLoad(); await flush();   // the player taps a lazy door: that refusal is asked
+  assert.equal(h.replaced, "/f1-game/?b=105");
+  assert.equal(seen.at(-1), true);
+});
+
+test("platform-session's safe(asked): menu state, no friend session or RACE A FRIEND sheet, title or the asking tap", () => {
+  // Evaluate the shipped arrow itself against stubs (behaviour, not a source pin).
   const src = read("js/ui/platform-session.js");
-  const line = src.split("\n").find((l) => /^\s*safe:/.test(l)) || "";
-  assert.match(line, /G\.state === "menu"/);
-  assert.match(line, /G\.netPlay\.active\(\)/);
-  assert.match(line, /UiLayers\.top\(\)\?\.id === "overlay"/);
-  assert.match(line, /userActivation/);
+  const at = src.indexOf("safe: (asked) =>") + "safe: ".length;
+  const end = src.indexOf(",\n", at);
+  const s = { state: "menu", net: false, friend: true, top: "overlay", active: false };
+  const ctx = vm.createContext({
+    G: { get state() { return s.state; }, netPlay: { active: () => s.net } },
+    $: (id) => (id === "vsfriend" ? { hidden: s.friend } : null),
+    UiLayers: { top: () => ({ id: s.top }) },
+    navigator: { userActivation: { get isActive() { return s.active; } } },
+  });
+  const safe = vm.runInContext("(" + src.slice(at, end) + ")", ctx, { filename: absSrc("js/ui/platform-session.js") });
+  const cases = [
+    [{}, false, true, "the title"],
+    [{ state: "race" }, false, false, "mid-race"],
+    [{ net: true }, false, false, "a friend session"],
+    [{ friend: false }, false, false, "the RACE A FRIEND sheet open"],
+    [{ top: "settings" }, false, false, "a dialog, no tap"],
+    [{ top: "settings", active: true }, false, false, "a dialog, an unrelated tap (not asked)"],
+    [{ top: "settings", active: true }, true, true, "a dialog, the asking tap"],
+  ];
+  for (const [over, asked, want, why] of cases) {
+    Object.assign(s, { state: "menu", net: false, friend: true, top: "overlay", active: false }, over);
+    assert.equal(safe(asked), want, why);
+  }
 });

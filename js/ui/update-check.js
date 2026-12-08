@@ -91,6 +91,8 @@ const UpdateCheck = (function () {
     let follow = 0;   // once ready: re-render on a slow timer, so the chip follows race start / finish
     let refusedFor = 0;   // the build a refused lazy load was last explained for (once per build)
     let refusedSaid = "";  // …and the build + line the screen reader has been given
+    const safe = o.safe || (() => false);   // reloadIfSafe: may a refused load reload now?
+    let autoFor = 0;   // the build reloadIfSafe last reloaded into (once per build)
 
     function render() {
       const el = chip();
@@ -116,22 +118,25 @@ const UpdateCheck = (function () {
     // circuit were dead buttons with only a small chip to explain them. Say so,
     // once per pending build, on the chip the player is already being offered.
     function noteRefused() {
-      if (!(ready > booted) || refusedFor === ready) return;
-      refusedFor = ready;
-      const el = chip();
-      if (el) el.textContent = REFUSED_CHIP;
-      render();
+      if (!(ready > booted)) return;
+      if (refusedFor !== ready) {
+        refusedFor = ready;
+        const el = chip();
+        if (el) el.textContent = REFUSED_CHIP;
+        render();
+      }
+      reloadIfSafe(true);   // every refusal, not only the first: this one may be the player's tap
     }
 
     // A REFUSED DOOR RELOADS AT THE NEXT SAFE POINT (#9174, #9270). The chip is the only reload door, and it
     // stands down under every modal dialog (Settings, the LEARN sheet) and the race-entry cover, so ARRANGE HUD
     // and TRY IN THE CAR did nothing after a deploy went live, and every retry was refused again. Once a load is
-    // refused, the first moment o.safe() holds (platform-session.js: the title, or the tap that asked; never a
-    // race or a friend session) reloads. Once per build: a shell that comes back old again keeps only the chip.
-    const safe = o.safe || (() => false);
-    let autoFor = 0;
-    function reloadIfSafe() {
-      if (!(refusedFor > booted) || refusedFor !== ready || autoFor === ready || busy() || !safe()) return;
+    // refused, the first moment o.safe(asked) holds reloads. asked is true only at the refusal itself, so
+    // platform-session.js can count the tap behind it; later renders pass false and wait for the title (a
+    // background refusal there reloads too: nothing on the title is lost). Never in a race, under the cover or a
+    // friend session. Once per build: a shell that comes back old again keeps only the chip.
+    function reloadIfSafe(asked) {
+      if (!(refusedFor > booted) || refusedFor !== ready || autoFor === ready || busy() || !safe(!!asked)) return;
       try { if (sessionStorage.getItem(RELOAD_KEY) === String(ready)) return; } catch (e) { /* private mode: reload once */ }
       const b = autoFor = ready;
       try { Log.info("game", "a lazy load was refused: reloading into build " + b); } catch (e) { /* logging never blocks */ }

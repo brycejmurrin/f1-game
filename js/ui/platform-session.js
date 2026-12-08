@@ -312,8 +312,10 @@ const updates = UpdateCheck.create({
   state: () => G.state,          // menus and "results" show the chip; count / race hide it (#5070, #7918 D3 A)
   cover: () => $("loading"),     // the race-entry cover: hide before the lights, not 2 s into them
   chip: () => $("update-chip"),
-  // A refused lazy load reloads here (#9174, #9270): at the title, or within the tap that asked for the door.
-  safe: () => G.state === "menu" && !G.netPlay.active() && (UiLayers.top()?.id === "overlay" || !!navigator.userActivation?.isActive),
+  // A refused lazy load reloads here (#9174, #9270): on the title, or at the refusal itself when a tap asked for
+  // the door. Never with RACE A FRIEND open: a reload drops the pairing.
+  safe: (asked) => G.state === "menu" && !G.netPlay.active() && $("vsfriend")?.hidden !== false
+    && (UiLayers.top()?.id === "overlay" || (asked && !!navigator.userActivation?.isActive)),
   persist: () => { Ghost.flush(); if (typeof InputGhost !== "undefined") InputGhost.flush(); return store.mirrorFlush && store.mirrorFlush(); },
 });
 const chip = $("update-chip");
