@@ -1136,6 +1136,8 @@ test("a stored yes without navigator.xr is dropped to a stored no and the button
   const caps = await ctx.ApexXR.detect();
   assert.equal(caps.vr, false);
   assert.equal(values.get("apex26.xrCaps"), "0");
+  assert.equal((await ctx.ApexXR.detect()).vr, false, "a second detect does not re-adopt the yes");
+  assert.equal(await ctx.XrBoot.recheck(), false);
   assert.equal(ctx.XrSession.isSupported(), false);
   assert.equal(ctx.XrUi.ensureButton().hidden, true);
 });
