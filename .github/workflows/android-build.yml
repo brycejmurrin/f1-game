@@ -1,0 +1,80 @@
+# Android build (Capacitor shell, mobile/)
+#
+# Proves mobile/android still assembles a debug APK: Capacitor 9 needs AGP 9.x,
+# Java 21 and minSdk 26 (#9418). Before this workflow nothing in CI built
+# mobile/ (mobile/README.md). Unsigned debug build only: no secrets, no keystore,
+# no upload. The staged game is not built here; a placeholder www/ stands in,
+# because this job proves the native toolchain, not the web bytes.
+#
+# Toolchain: the runner image's preinstalled JDK 21 ($JAVA_HOME_21_X64) and
+# Android SDK ($ANDROID_HOME); AGP fetches any missing platform or build-tools.
+# No iOS lane: the repo has no iOS project (mobile/ is Android-only).
+
+name: Android build
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "mobile/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/android-build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: android-build-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('ref-{0}', github.ref) }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22.14.0"
+
+jobs:
+  assemble-debug:
+    name: assembleDebug (Java 21)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          # No package-manager cache: a restored cache is an input a PR run could have written.
+          package-manager-cache: false
+
+      - name: Use the runner's JDK 21
+        shell: bash
+        run: |
+          test -n "$JAVA_HOME_21_X64"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          "$JAVA_HOME_21_X64/bin/java" -version
+
+      - name: Install mobile deps
+        working-directory: mobile
+        run: npm ci
+
+      - name: Placeholder web dir + cap sync
+        working-directory: mobile
+        shell: bash
+        run: |
+          mkdir -p www
+          printf '<!doctype html><title>Apex 26</title>\n' > www/index.html
+          npx cap sync android
+
+      - name: Committed Capacitor files match cap sync
+        shell: bash
+        run: git diff --exit-code -- mobile/android/capacitor.settings.gradle mobile/android/app/capacitor.build.gradle
+
+      - name: assembleDebug
+        working-directory: mobile/android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: APK exists
+        shell: bash
+        run: ls -la mobile/android/app/build/outputs/apk/debug/app-debug.apk
