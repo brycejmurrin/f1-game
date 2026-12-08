@@ -502,7 +502,7 @@ const GLXChunked = (function () {
         // pre-baked list. Resolved first: the shadow-slot lookup keys on it.
         // Restore (below) is in finally so a mid-draw throw cannot leave the
         // chunk slot armed while begin()'s ufI cache still holds the global (#3291).
-        const _tbl = LampChunks.resolve(F.allLights, chunks, F.perChunkLights);
+        const _tbl = LampChunks.resolve(F.allLights, chunks, F.perChunkLights, void 0, F.token);   // once per begin() (#9434)
         const SH = core.shadow;
         let shadowAllIdx = -1;
         // Not in the mirror pass: SH.lampIdx is a slot of the FORWARD list.

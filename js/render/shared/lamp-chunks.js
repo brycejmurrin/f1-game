@@ -202,10 +202,14 @@ const LampChunks = (function () {
     return null;
   }
   // capMax: see capFor (TLX's lightsHi bake). It is part of the key; the knob, through the cap, is not.
-  function resolve(lights, chunks, knob, capMax) {
+  // ONCE PER begin() (#9434): GLX and WGX resolve from every drawChunked (props, glass, terrain, road, env faces,
+  // mirror), and _moved() is an O(lamps) scan whose answer cannot change inside one begin(): setFrame refills the
+  // lamps before it. `tok` is the backend's per-begin() counter; with the same token and lights array the scan is
+  // skipped. No token (TLX, tests) keeps the per-call check.
+  function resolve(lights, chunks, knob, capMax, tok) {
     const fullCap = capFor(1, capMax), cap = capFor(knob, capMax);
     let e = _cache.get(chunks);
-    if (!e || e.src !== lights || e.fullCap !== fullCap || _moved(e.snap, lights)) {
+    if (!e || e.src !== lights || e.fullCap !== fullCap || (tok == null || e.tok !== tok) && _moved(e.snap, lights)) {
       const snap = _snap(lights), box = _boxes(chunks), hit = _byContent(box, snap, fullCap);
       // Bake at the FULL cap once; every narrower cap is a prefix of it.
       const full = hit ? hit.full : buildTable(lights, chunks, 1, fullCap);
@@ -213,6 +217,7 @@ const LampChunks = (function () {
       _cache.set(chunks, e);
       if (!hit) { _content.push(e); if (_content.length > CONTENT_MAX) _content.shift(); }
     }
+    e.tok = tok;
     if (e.cap !== cap) { e.table = cap === fullCap ? e.full : _reCap(e.full, cap); e.cap = cap; }
     return e.table;
   }

@@ -1106,6 +1106,16 @@
       "presentation": "native",
       "preserve": "train number, outcome and close reason, every car with its head, the CI tally, the gate state and description, each screen/build job's = merge-train lines; exit 3 when it cannot judge"
     },
+    "tools/ci/pr-line.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One PR line per number in the order asked: head, state, mergeable, labels, merge time and commit; an unreadable PR keeps its line and exit 3; --files rows"
+    },
+    "tools/ci/job-log.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The == job header with its line and match counts, numbered --grep lines and the --max cut notice, failing test titles and the ##[error] tail; log unavailable is exit 3"
+    },
     "tools/ci/twinned-specs.mjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",

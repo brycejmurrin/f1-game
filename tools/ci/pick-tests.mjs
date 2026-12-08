@@ -580,6 +580,64 @@ export function newModuleTriggers(added, globals = []) {
   return { modules: mods, globals: [...new Set(globals)] };
 }
 
+/* TESTS COUPLED TO MOVED CODE (friction retro 2026-12-08 r2, row 2). The floor routes a test by the PATHS it names,
+ * so two couplings escaped it and each cost a second CI round:
+ *  1. a G member that left the façade: types/game-ctx.d.ts (the machine-checked G contract) loses `trackFrom`, and a
+ *     VM suite that still stubs `trackFrom` on its fake G goes red (mechanics-race-vm, #9281). The suite named the
+ *     changed module and was LISTED as an opt-in `--with-vm` suite, never run; a test that names the removed member is
+ *     coupled to this exact change, so it runs.
+ *  2. a roster change in tools/manifest.cjs moves the load-tick count a step-pinned golden asserts (`steps: 40` in
+ *     drill-aero-golden-vm); it names no path the manifest edit touched.
+ * Pure over the diff text and the candidate sources; tooling-fast-select runs these (promoted out of the opt-in VM
+ * list) and the CLI below names them. `X.create(` routing was the third proposal: refuted, the suite in the evidence
+ * already named the module's path, so the miss was the opt-in, not the route. */
+export const G_CONTRACT = "types/game-ctx.d.ts";
+export const ROSTER_MANIFEST = "tools/manifest.cjs";
+/** A golden that pins a step count: a `steps: <n>,` row in a *golden* test file. */
+export const STEP_GOLDEN_FILE_RE = /golden[^/]*\.test\.mjs$/;
+export const STEP_GOLDEN_RE = /^\s*steps:\s*\d+\s*,/m;
+/** A removed member name this short or a name more tests than this mention is noise, not a coupling. */
+export const COUPLED_MIN_NAME = 4;
+export const COUPLED_MAX_PER_MEMBER = 25;
+const D_TS_MEMBER_RE = /^[-+]\s*(?:readonly\s+)?([A-Za-z_$][\w$]*)\??\s*[:(]/;
+
+/** Member names a game-ctx.d.ts diff removes and does not add back. Pure. */
+export function removedGMembers(diffText) {
+  const gone = new Set(), added = new Set();
+  for (const line of String(diffText || "").split("\n")) {
+    if (line.startsWith("---") || line.startsWith("+++")) continue;
+    const m = D_TS_MEMBER_RE.exec(line);
+    if (!m || m[1].length < COUPLED_MIN_NAME) continue;
+    (line[0] === "-" ? gone : added).add(m[1]);
+  }
+  return [...gone].filter((n) => !added.has(n)).sort();
+}
+
+/** Tests coupled to the change that no path pin reaches. `diffs`: changed path → unified diff text (only
+ *  types/game-ctx.d.ts is read); `sources`: candidate test file → source text (a Map or a function). Returns
+ *  `[{ file, why }]` sorted by file, plus `skipped` members whose name more than COUPLED_MAX_PER_MEMBER tests use. */
+export function coupledTests({ changed = [], diffs = {}, sources } = {}) {
+  const norm = new Set(changed.map((f) => String(f).replace(/\\/g, "/")));
+  const list = sources instanceof Map ? [...sources.keys()] : (sources?.files || []);
+  const read = sources instanceof Map ? (f) => sources.get(f) || "" : (sources?.read || (() => ""));
+  const out = new Map(), skipped = [];
+  if (norm.has(G_CONTRACT)) {
+    for (const name of removedGMembers(diffs[G_CONTRACT])) {
+      const re = new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}(?![\\w$])`);
+      const hits = list.filter((f) => re.test(read(f)));
+      if (hits.length > COUPLED_MAX_PER_MEMBER) { skipped.push({ member: name, tests: hits.length }); continue; }
+      for (const f of hits) if (!out.has(f)) out.set(f, `names G.${name}, which ${G_CONTRACT} removes`);
+    }
+  }
+  if (norm.has(ROSTER_MANIFEST)) {
+    for (const f of list) if (STEP_GOLDEN_FILE_RE.test(f) && STEP_GOLDEN_RE.test(read(f)) && !out.has(f)) {
+      out.set(f, `pins a load-step count, which a ${ROSTER_MANIFEST} roster change moves`);
+    }
+  }
+  const rows = [...out].map(([file, why]) => ({ file, why })).sort((a, b) => a.file.localeCompare(b.file));
+  return Object.assign(rows, { skipped });
+}
+
 function gitLines(args) {
   try { return gitOut(args, { stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter(Boolean); }
   catch (_) { return []; }
@@ -682,6 +740,17 @@ function printExtras(files, argv, selected = []) {
   if (specs.length) {
     console.log(`\n${specs.length} spec(s) the group rules do not name (the PR's selected shard runs them; one group on the pushed branch: node tools/ci/remote-group.mjs <group>; never run them locally, AGENTS.md rule 5):`);
     for (const r of specs) console.log(`    ${r.spec}  (${r.kind === "shared-ui-layer" ? "shared UI layer" : "loads"} ${r.module})`);
+  }
+  if (files.includes(G_CONTRACT) || files.includes(ROSTER_MANIFEST)) {
+    const base = resolveDeployBase(DEPLOY_BRANCH, { cwd: ROOT })?.sha || "";
+    const diffs = { [G_CONTRACT]: base ? gitLines(["diff", "-U0", base, "--", G_CONTRACT]).join("\n") : "" };
+    const tests = gitLines(["ls-files", "tests/unit"]).filter((f) => f.endsWith(".test.mjs"));
+    const read = (f) => { try { return fs.readFileSync(path.join(ROOT, f), "utf8"); } catch (_) { return ""; } };
+    const coupled = coupledTests({ changed: files, diffs, sources: { files: tests, read } });
+    if (coupled.length) {
+      console.log(`\n${coupled.length} unit test(s) coupled to this change that no path names (tooling-fast --changed runs them):`);
+      for (const r of coupled) console.log(`    ${r.file}  (${r.why})`);
+    }
   }
   const explicit = argv.filter((a, n) => !a.startsWith("--") && !(argv.indexOf("--since") >= 0 && n === argv.indexOf("--since") + 1));
   const { added, globals } = addedSinceBase(explicit);

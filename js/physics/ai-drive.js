@@ -5,6 +5,8 @@ const AiDrive = (function () {
   const clamp = M4.clamp;
   const lerp = M4.lerp;
   const { START_ATTACK } = AiStart;   // js/physics/ai-start.js, bound at eval; callers use AiStart.* directly (#7897)
+  // trail push/yield: ai-band.js (#9279)
+  const { TRAIL_WIN_S, TRAIL_NEAR_S, TRAIL_FAR_S, scriptPaceOf, trailStep, trailN, trailYieldStep, trailYieldCorner, trailYieldEase: bandYieldEase } = AiBand;
   const R = PhysicsConsts.VMAX;
   const damp = (c, t, l, dt) => lerp(c, t, 1 - Math.exp(-l * dt));
 
@@ -856,95 +858,7 @@ const AiDrive = (function () {
     return 1 + amp * Math.sin((t || 0) * (2 * Math.PI / period) + r * 6 * Math.PI);
   }
 
-  // PUSH TO PASS (#2356). The longest faster-behind-slower episodes were pairs
-  // 30-45 m apart at ~0.9 s: outside the traffic scan, the tow and the latch,
-  // with a 0.3-0.9 % edge that the pace phase above (±0.5-1.6 %) swamps for
-  // half of every period, so the quicker car never closed and no queue knob
-  // ever reached it (docs/notes/AI-PASS-COMPLETION-TRAIL-YIELD-2026-10-19.md). A driver
-  // stuck behind a slower car pushes: after TRAIL_T0 s within TRAIL_WIN_S of
-  // the SAME scripted-slower car directly ahead, vmax rises to +TRAIL_PUSH by
-  // TRAIL_T1. The extra pace also lifts paceVmax, so the hunger and concede
-  // knobs gated on PASS_EDGE reach the pair once it closes. Permanents only
-  // (streets keep their gates); a human ahead never triggers it; pace is the
-  // scripted tierV x skill, so nothing derived from the arc goes in.
-  const TRAIL_WIN_S = 1.2, TRAIL_EDGE = 0.0025, TRAIL_T0 = 6, TRAIL_T1 = 20, TRAIL_PUSH = 0.02;
-  function trailCase(street, ourPace, aheadPace, gap, speed, aheadHuman) {
-    if (street || aheadHuman || !(ourPace > 0) || !(aheadPace > 0)) return false;
-    if (ourPace / aheadPace - 1 <= TRAIL_EDGE) return false;
-    return gap > 0 && gap < TRAIL_WIN_S * Math.max(speed || 0, 1);
-  }
-  // The per-car step game.js calls once per AI update (beside pacePhase):
-  // `ahead` is the car directly ahead in rank, `open` the caller's session
-  // gate (a green race, out of the pit lane). Writes c.trailT / c._trOf — the
-  // same car must stay ahead or the timer restarts — and returns the push.
-  function scriptPaceOf(o) { return o && o.tierV > 0 && o.skill > 0 ? o.tierV * o.skill : 0; }
-  function trailStep(c, ahead, open, street, dt) {
-    // A closed gate (caution, pit lane, flag) or a car ahead that is pitting
-    // or done ends the trail at once: a bleed there kept a 32 s trail pushing,
-    // and its yielder lifting under the caution cap, for ~8 s. Only a break in
-    // the gap bleeds.
-    if (!ahead || !open || ahead.finished || SportingRegs.inPit(ahead)) { c.trailT = 0; c._trOf = null; return 1; }
-    // The gap reads the tick-start snapshot (game.js _snapProg), so a neighbour updated earlier this tick shows the same
-    // pose as one updated later: update order must not decide (audit4 F3). A bare object (unit tests) falls back to prog.
-    const on = trailCase(street, scriptPaceOf(c), scriptPaceOf(ahead), snapProg(ahead) - snapProg(c), c.speed, !!ahead.human);
-    c.trailT = trailTime(ahead === c._trOf ? c.trailT : 0, on, dt);
-    if (on || !c.trailT) c._trOf = on ? ahead : null;
-    return trailPush(c.trailT, street);
-  }
-  function trailTime(prev, on, dt) { return on ? (prev || 0) + dt : Math.max(0, (prev || 0) - 3 * dt); }   // a flicker past the window bleeds, it does not reset
-  function trailN(trailT, street) { return street || !(trailT > TRAIL_T0) ? 0 : clamp((trailT - TRAIL_T0) / (TRAIL_T1 - TRAIL_T0), 0, 1); }
-  function trailPush(trailT, street) { return 1 + TRAIL_PUSH * trailN(trailT, street); }
-  // ...and the backstop: a car the SAME quicker car has trailed for
-  // TRAIL_YIELD_T s lets it by (game.js letPass: ease, pull aside, no cover),
-  // so no faster-behind-slower episode outlives a minute on a permanent.
-  const TRAIL_YIELD_T = 8;
-  function trailYield(trailT, street) { return !street && trailT > TRAIL_YIELD_T; }
-  // The car-side step (game.js, at letPass): `behind` is the car directly
-  // behind in rank. Sets c._trYT (its trail time scaled by how close it is,
-  // 0 = no yield) and c._trYS, the side to step to: AWAY from the move — the
-  // latched pass side when it has one, else away from where it sits — never
-  // just our freer side, which was the attacker's own side often enough to put
-  // it in the run-off (silverstone BEA<PER, 8-10 m wide).
-  // The yield is full with the trailer within TRAIL_NEAR_S and gone past
-  // TRAIL_FAR_S: lifting for a car 1.2 s back cost the yielder 4-7 s a lap and
-  // slowed the train behind it, with no pass on offer (quali-pace-parity,
-  // monza PER for GAS 53-75 m back); the trailer's push closes that gap.
-  const TRAIL_NEAR_S = 0.6, TRAIL_FAR_S = 1.2;
-  function snapProg(o) { return o._snapProg ?? o.prog; }
-  function trailYieldStep(c, behind, street) {
-    const near = behind ? clamp((TRAIL_FAR_S - (snapProg(c) - snapProg(behind)) / Math.max((behind._snapSpeed ?? behind.speed) || 0, 1)) / (TRAIL_FAR_S - TRAIL_NEAR_S), 0, 1) : 0;
-    // A finished car (returns before trailStep) or a human one (never runs it) keeps a frozen latch: never yield to it.
-    if (!(behind && !behind.finished && !behind.human && behind._trOf === c && trailYield(behind.trailT, street) && near > 0)) { c._trYT = 0; return false; }
-    c._trYT = behind.trailT * near;
-    c._trYS = behind.passOf === c ? -behind.passSide : ((c._snapX ?? c.x) >= (behind._snapX ?? behind.x) ? 1 : -1);
-    return true;
-  }
-  // The blue-flag ease (letPassEase, 1-3.5 %) let the follower draw alongside
-  // and lose it again off-line in the next corner (monza RUS<GAS: 1.7 m short
-  // at T1, then 20 m down on the exit); past the patience the lift deepens to
-  // 6 % over TRAIL_YIELD_RAMP s so the move completes on one straight.
-  const TRAIL_YIELD_RAMP = 6, TRAIL_YIELD_EASE = 0.90;
-  function trailYieldEase(trailT, t) {
-    if (trailT < TRAIL_YIELD_T) return lerp(1, letPassEase(t), clamp(trailT / TRAIL_YIELD_T, 0, 1));   // a far trailer: part of the blue-flag ease
-    return lerp(letPassEase(t), TRAIL_YIELD_EASE, clamp((trailT - TRAIL_YIELD_T) / TRAIL_YIELD_RAMP, 0, 1)) * trailYieldDeep(trailT, TRAIL_DEEP_EASE);
-  }
-  // The lift is a vmax cap, so it only binds on the straights; the corners were
-  // where the yielder kept pulling 15 m on every exit while the follower sat
-  // off-line in its wake (silverstone). The yielder's corner authority eases
-  // too, a third as deep, so the follower is still on its gearbox at the exit.
-  const TRAIL_YIELD_CORNER = 0.965;
-  function trailYieldCorner(trailT) {
-    return lerp(1, TRAIL_YIELD_CORNER, clamp((trailT - TRAIL_YIELD_T) / TRAIL_YIELD_RAMP, 0, 1)) * trailYieldDeep(trailT, TRAIL_DEEP_CORNER);
-  }
-  // ...and if the trail outlives both ramps, the lift keeps deepening: a
-  // further 6 % vmax and 4 % corner authority from TRAIL_DEEP_T0 to
-  // TRAIL_DEEP_T1 s. At a full 10 % lift the follower still lost 15-20 m in
-  // every slow corner, in the yielder's dirty air (silverstone LEC<ALO, +1 %,
-  // 66 s). 15 seeds x 8 laps: silverstone longest 98 -> 57 s.
-  const TRAIL_DEEP_T0 = 18, TRAIL_DEEP_T1 = 32, TRAIL_DEEP_EASE = 0.94, TRAIL_DEEP_CORNER = 0.96;
-  function trailYieldDeep(trailT, floor) {
-    return lerp(1, floor, clamp((trailT - TRAIL_DEEP_T0) / (TRAIL_DEEP_T1 - TRAIL_DEEP_T0), 0, 1));
-  }
+  function trailYieldEase(trailT, t) { return bandYieldEase(trailT, letPassEase(t)); }
 
   // A PASS IS A POSITION, NOT A BIAS. otPull's return is a lateral offset
   // added to the follower's OWN target line — and the car it is passing sits
@@ -1707,6 +1621,6 @@ const AiDrive = (function () {
     mistakeChance, mistakeTotal, mistakePhase, mistakeBrakeMul, mistakeGatherMul,
     lodLab,
     // Internals pinned only by tests/unit/ai-drive.test.mjs — no game caller (audit4 P4/F8). Not API.
-    _t: Object.freeze({ isMate, ordersMul, followTime, followBase, streetOtScale, defendWindowT, queuePatience, trailCase, trailTime, trailPush, trailYield }),
+    _t: Object.freeze({ isMate, ordersMul, followTime, followBase, streetOtScale, defendWindowT, queuePatience }),
   };
 })();

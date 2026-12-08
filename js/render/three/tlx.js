@@ -6733,20 +6733,20 @@ const TLX = (function () {
   // repair() gives every one still null a zero-length view of that class. Only UPLOADED attributes are nulled
   // (releaseGeoMirrors' uploaded(), the chunked release's lit-draw gate), so the view never reaches createAttribute
   // (gpu-census 26's zero-byte buffer was an index / never-uploaded chunk), and the GPU buffer draws unchanged.
+  // PRUNED (#9436): repair() runs only on a null-mirror catch, so note() drops dead refs past lim (2x survivors, min 1024).
   function mirrorLedger() {
-    let refs = [];
+    let refs = [], lim = 1024;
     return {
       note(a) {
         if (!a || !a.array) return;
         a.__tlxArrayCtor = a.array.constructor;
+        if (refs.length >= lim) { refs = refs.filter((r) => r.deref() !== undefined); lim = Math.max(1024, refs.length * 2); }
         refs.push(typeof WeakRef === "function" ? new WeakRef(a) : { deref: () => a });
       },
       repair() {
-        let n = 0;
-        const keep = [];
+        let n = 0; const keep = [];
         for (const r of refs) {
-          const a = r.deref();
-          if (!a) continue;
+          const a = r.deref(); if (!a) continue;
           if (a.array == null) { a.array = new (a.__tlxArrayCtor || Float32Array)(0); n++; }
           else keep.push(r);
         }
