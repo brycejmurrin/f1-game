@@ -1,1 +1,0 @@
-Fixed: Changing the seed or round no longer leaves a stale derived weather plan, a deferred world rebuild gets one more try after a time-of-day flip, and a built track records the time of day and grid size it was built with (#7891).

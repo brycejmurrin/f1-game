@@ -1,1 +1,0 @@
-Improved: Monaco and Baku look like street circuits at the edge. The barriers now carry long one-colour sponsor wraps over bare Armco or concrete instead of national stripes. A 3.5 m mesh debris fence runs behind them all lap, and the ground beyond is paved instead of grass (#7704).

@@ -1,1 +1,0 @@
-Fixed: Tapping RACE IN PORTRAIT on the rotate prompt mid-race now resumes the race instead of opening the pause card with GAS dead; a race you paused yourself before rotating still shows its pause card (#8337).

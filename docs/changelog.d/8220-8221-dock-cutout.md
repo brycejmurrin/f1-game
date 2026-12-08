@@ -1,1 +1,0 @@
-Fixed: iPhone Device Guide overlays use one width-derived scale so cutout proportions stay true in shorter landscape viewports, and unknown viewport widths paint the safe-area preview without clearing the saved device. Left-notch dock layout caps whole-group cutout nudges so a widely separated steering pair cannot push the opposite arrow past the safe inset.

@@ -1,1 +1,0 @@
-Improved: The TLX GPU frame timer switches on only while the desktop upper ladder is live and unpinned, so timestamp queries are not issued during menus, garage, or `govHold` / `setTierHold` sessions.

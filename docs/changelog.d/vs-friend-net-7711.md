@@ -1,1 +1,0 @@
-Fixed: VS FRIEND — a guest whose host left while the race was loading now gets their own laps, weather, difficulty and Duel back when that race ends. One guest's clock jump no longer freezes and then snaps every other car on the host. A relay that dropped mid-message can no longer lift the room-code inbox's decrypt cap (#7711).

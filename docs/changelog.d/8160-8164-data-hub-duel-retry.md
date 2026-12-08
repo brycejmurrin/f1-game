@@ -1,2 +1,0 @@
-Fixed: Data Hub RACE IT: WATCH STOP DUEL and row JUMP IN only commit seat and lap after RealRace accepts the handoff (#8160).
-Fixed: Data Hub Results: session-picker RETRY paints loading in the tab body while the list refetch is pending (#8164).

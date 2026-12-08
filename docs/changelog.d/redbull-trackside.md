@@ -1,1 +1,0 @@
-Improved: Red Bull Ring trackside now matches the real place. Run-off is grey asphalt, not green meadow, with the barrier at the back of it at T1, T3, T4, T7-8, T9 and T10. A gravel strip sits behind the exit kerbs, as the FIA added in 2024, and the tyre walls stand in front of the Armco.

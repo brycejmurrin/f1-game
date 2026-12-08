@@ -1,1 +1,0 @@
-Fixed: The GARAGE no longer shows a black screen while it loads on a cold start (first open → GARAGE, or track selection → GARAGE). A PREPARING GARAGE plate covers the bay until the garage's first frame is on screen, then gets out of the way at once (#7700).

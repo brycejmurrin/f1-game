@@ -1,1 +1,0 @@
-Fixed: TRACK DESIGNER — FIX and FIX ALL on a hilly design no longer drop new points to 0 m height (a red grade wall); an arrow-key nudge made while dragging a point is now kept in that drag instead of being lost (#7714).
