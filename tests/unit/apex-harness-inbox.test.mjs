@@ -187,3 +187,49 @@ test("issue evidence distinguishes a live read, a text reference, and provider r
   assert.equal(counts.transcript.evidence, undefined);
   assert.equal(counts.issue.bodyExcerpt, undefined);
 });
+
+test("issue transcript recovery and paging preserve the issue and named account", async () => {
+  const issueNumber = 8679;
+  const provider = "cursor-cloud";
+  const account = "b";
+  const sessionId = "bc-11111111-1111-1111-1111-111111111111";
+  const request = { issueNumber, provider, account, sessionId };
+  const deps = { origin, issueRead: async () => ({ number: issueNumber, html_url: issueUrl, isPull: false, state: "open" }) };
+  const expired = await readHarnessIssue({ ...request, runId: "run-expired" }, { ...deps, sessionRead: async () => ({
+    ok: false, error: "transcript_expired",
+    next: { operation: "transcript", provider, account, sessionId, transcriptScope: "conversation", limit: 10 },
+  }) });
+  assert.equal(expired.ok, false);
+  assert.equal(expired.issue.number, issueNumber);
+  assert.equal(expired.evidence.issueRead.status, "succeeded");
+  assert.deepEqual(expired.next, { ...request, transcriptScope: "conversation" });
+
+  const read = async (args) => {
+    assert.equal(args.account, account);
+    assert.equal(args.sessionId, sessionId);
+    assert.equal(args.runId, undefined);
+    assert.equal(args.transcriptScope, "conversation");
+    return {
+      ok: true, account, source: "cursor-cloud-api", transcriptSource: "legacy-conversation",
+      items: [{ role: "user", text: `private transcript detail ${issueUrl}` }],
+      nextCursor: args.cursor ? null : "fixture-cursor",
+      evidence: { scope: "conversation", turns: [] },
+      transcriptCompleteness: { state: "partial", reason: "conversation_only" },
+    };
+  };
+  const page = await readHarnessIssue(expired.next, { ...deps, sessionRead: read });
+  assert.equal(page.transcript.referencesOnPage, 1);
+  assert.equal(page.transcript.transcriptSource, "legacy-conversation");
+  assert.equal(page.evidence.providerToolReceipt.activity, "unknown");
+  assert.doesNotMatch(JSON.stringify(page), /private transcript detail/);
+  assert.deepEqual(page.transcript.next, { ...expired.next, cursor: "fixture-cursor" });
+  const last = await readHarnessIssue(page.transcript.next, { ...deps, sessionRead: read });
+  assert.equal(last.transcript.next, undefined);
+  assert.equal(last.transcript.nextCursor, null);
+
+  const pinned = await readHarnessIssue(request, { ...deps, sessionRead: async () => ({
+    ok: true, account, items: [], runId: "run-latest", nextCursor: "run-cursor",
+  }) });
+  assert.deepEqual(pinned.transcript.next, { ...request, runId: "run-latest", cursor: "run-cursor" });
+  assert.equal((await readHarnessIssue({ ...expired.next, runId: "run-expired" }, deps)).error, "bad_args");
+});
