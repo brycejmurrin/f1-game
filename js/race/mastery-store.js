@@ -73,7 +73,7 @@ const MasteryStore = (function () {
     const all = entries(store), found = all.find(e => e.key === key);
     const improved = !!(found && Number.isFinite(found.best) && score < found.best);
     const best = found && Number.isFinite(found.best) ? Math.min(found.best, score) : score;
-    store.set("circuitMastery", { version: 1, entries: all.filter(e => e.key !== key).concat({ key, best, completed: Math.min(9999, (found && Number.isFinite(found.completed) ? Math.max(0, Math.floor(found.completed)) : 0) + 1) }) });
+    store.set("circuitMastery", { version: 1, entries: all.filter(e => e.key !== key).concat({ key, best, completed: Math.min(9999, (found && Number.isFinite(found.completed) ? Math.max(0, Math.floor(found.completed)) : 0) + 1) }).slice(-KEEP) });
     return improved;
   }
   return Object.freeze({ DRILLS, needsRivals, keyOf, normalizeMasteryEntries, entries, read, bank });
