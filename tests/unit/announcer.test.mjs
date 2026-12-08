@@ -68,6 +68,7 @@ function load({ api = true, voices = [], stored = {}, soundOn = true, lore = tru
   // The wrap-up's margin reads the classified clock (RaceControl.classifiedT, #7930 m4).
   vm.runInContext(read("js/race/race-control.js"), ctx, { filename: absSrc("js/race/race-control.js") });
   vm.runInContext(read("js/audio/announcer-recorded.js"), ctx, { filename: absSrc("js/audio/announcer-recorded.js") });
+  vm.runInContext(read("js/audio/announcer-script.js"), ctx, { filename: absSrc("js/audio/announcer-script.js") });
   vm.runInContext(read("js/audio/announcer.js"), ctx, { filename: absSrc("js/audio/announcer.js") });
   const A = vm.runInContext("Announcer", ctx);
   const RV = vm.runInContext("RadioVoice", ctx);
@@ -1520,7 +1521,7 @@ function loadPin() {
   ctx.GameAudio = { setRadioDuck() {} };
   withM4(ctx);
   const files = ["js/audio/radio-fx.js", "js/audio/radio-voice.js", "js/data/circuit-lore.js", "js/race/race-control.js",
-    "js/audio/announcer-recorded.js", "js/audio/announcer.js"];
+    "js/audio/announcer-recorded.js", "js/audio/announcer-script.js", "js/audio/announcer.js"];
   for (const f of files) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   return vm.runInContext("Announcer", ctx);
 }

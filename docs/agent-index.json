@@ -2499,6 +2499,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/announcer-script.js",
+      "global": "AnnouncerScript",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/announcer.js",
       "global": "Announcer",
       "roster": "LAZY_AUDIO"
