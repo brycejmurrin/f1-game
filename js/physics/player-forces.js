@@ -483,8 +483,7 @@ const PlayerForces = (function () {
         r = clamp((r + rdotI * h) / (1 + brakeOver * h), -4, 4);
         head -= r * h;
       }
-      const _lyT = clamp((LOW_YAW_V - vAbs) / LOW_YAW_V, 0, 1);
-      const w = _lyT * _lyT * (3 - 2 * _lyT);
+      const w = M4.smoothstep((LOW_YAW_V - vAbs) / LOW_YAW_V);
       c.vLat = (1 - w) * v1 + w * vL;
       c.yawRateCur = (1 - w) * r1 + w * r;
       c.head = (1 - w) * head1 + w * head;

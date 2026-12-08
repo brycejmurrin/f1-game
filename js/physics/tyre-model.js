@@ -232,7 +232,12 @@ const TyreModel = (function () {
     const slide = clamp(fin(c.skidIntensity, 0), 0, 1);
     const raw = clamp(LOAD_IDLE + W_LAT * lat * lat + W_LONG * lng * lng + W_SLIDE * slide
       + (c.onKerb ? W_KERB : 0), LOAD_MIN, LOAD_MAX);
-    return Math.min(LOAD_MAX_N, raw / LOAD_REF + (c.offroad ? W_OFF_N : 0));
+    return finishLoad(raw, LOAD_REF, c);
+  }
+  // The one finishing tail both load paths share (#4936): divide the clamped sum
+  // onto the normalised scale, add the off-road price there, cap at LOAD_MAX_N.
+  function finishLoad(clamped, ref, c) {
+    return Math.min(LOAD_MAX_N, clamped / ref + (c.offroad ? W_OFF_N : 0));
   }
 
   // The AI has no slip angle to read, so its lateral term is implicit: a car
@@ -286,8 +291,8 @@ const TyreModel = (function () {
     const cons = clamp(fin(c.consistency, 0.75), 0, 1);
     const lng = clamp(fin(Math.abs(aiLong(c)) / Math.max(1, aTop), 0), 0, 1);
     const care = 1 - LOAD_AI_CARE * clamp(fin(c.tyreCare, 0), -1, 1);
-    return Math.min(LOAD_MAX_N, clamp((LOAD_AI_BASE + LOAD_AI_STYLE * (1 - cons) + LOAD_AI_LONG * lng * lng) * care,
-      LOAD_MIN, LOAD_MAX) / LOAD_AI_REF + (c.offroad ? W_OFF_N : 0));
+    return finishLoad(clamp((LOAD_AI_BASE + LOAD_AI_STYLE * (1 - cons) + LOAD_AI_LONG * lng * lng) * care,
+      LOAD_MIN, LOAD_MAX), LOAD_AI_REF, c);
   }
 
   // ── GRIP ──────────────────────────────────────────────────────────────────
