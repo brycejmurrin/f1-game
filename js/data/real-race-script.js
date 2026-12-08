@@ -206,6 +206,14 @@ const DataRealRaceScript = (function () {
     // COMPLETE means a classification with a winner and every driver's laps in:
     // a race still running (or one OpenF1 has not finished publishing) builds,
     // and can be played, but is never cached — the next open fetches it again.
+    // Every timed (driver|lap), plus an explicitly published untimed lap 1, indexed in
+    // ONE pass over the raw rows (#9469: was laps.some per lap per driver).
+    const covered = new Set();
+    for (const l of laps) {
+      if (!l) continue;
+      const n = lapNo(l.lap_number);
+      if (num(l.lap_duration) > 0 || (n === 1 && l.lap_duration === null)) covered.add(num(l.driver_number) + "|" + n);
+    }
     const complete = totalLaps > 0 && drivers.some((d) => d.pos === 1 && d.lapsDone === totalLaps && d.laps.some((t) => t > 0)) && drivers.every((d) => {
       const result = arr(raw.result).find((r) => r && num(r.driver_number) === d.num);
       if (!result) return false;
@@ -214,10 +222,7 @@ const DataRealRaceScript = (function () {
       // feed row. Retirees need only their classified distance, including zero.
       const done = num(result.number_of_laps);
       if (!Number.isInteger(done) || done < 0 || done > totalLaps) return false;
-      for (let n = 1; n <= done; n++) {
-        if (!laps.some((l) => l && num(l.driver_number) === d.num && lapNo(l.lap_number) === n &&
-          (num(l.lap_duration) > 0 || (n === 1 && l.lap_duration === null)))) return false;
-      }
+      for (let n = 1; n <= done; n++) if (!covered.has(d.num + "|" + n)) return false;
       return true;
     });
     return {
