@@ -82,17 +82,19 @@ test("ASSETS_DEFAULT records each loader's asset-pack default; installAssets add
 test("verify-track runs exactly the manifest-order plan and keeps its assets default (pack off unless asked)", () => {
   const MANIFEST = require("../../tools/manifest.cjs");
   const sb = require("../../tools/lib/vm-sandbox.cjs");
-  const vtPath = require.resolve("../../tools/track/verify-track.cjs");
+  // PR 3: verify-track builds THROUGH track-build-vm, which binds makeRunFile at require — reload both.
+  const paths = ["../../tools/track/verify-track.cjs", "../../tools/lib/track-build-vm.cjs"].map((p) => require.resolve(p));
   const orig = sb.makeRunFile, seen = [];
   sb.makeRunFile = (ctx, root, o) => { const run = orig(ctx, root, o); return (p) => { seen.push(p); return run(p); }; };
-  delete require.cache[vtPath];
+  for (const p of paths) delete require.cache[p];
   let vt;
-  try { vt = require(vtPath); } finally { sb.makeRunFile = orig; }
+  try { vt = require(paths[0]); } finally { sb.makeRunFile = orig; }
   const off = vt.buildContext(null, { quiet: true });
   assert.deepEqual(seen, sb.trackLoadPlan(MANIFEST, { order: "manifest" }).files);
   assert.equal(off._vmContext.Assets, undefined, "ASSETS_DEFAULT.verifyTrack: no pack by default");
+  assert.equal(off._vmContext.__prims, undefined, "instrument: false — no emitter wrappers on the guard's context");
   assert.ok(vt.buildContext(null, { quiet: true, assets: true })._vmContext.Assets, "assets:true installs the pack");
-  delete require.cache[vtPath];
+  for (const p of paths) delete require.cache[p];
 });
 
 // #2501: --json is one JSON document; the text-only reports refuse it.
