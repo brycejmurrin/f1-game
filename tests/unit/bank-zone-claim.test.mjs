@@ -23,6 +23,7 @@ function loadMesh() {
     TrackSpline: { curvature: (_t, s) => curv(s), cr: () => 0 },
     TrackSpace: { wrap01: (v) => ((v % 1) + 1) % 1, sceneryOriginDelta: (d) => (d && d._sceneryShift) || 0 },
     M4: { lerp: (a, b, t) => a + (b - a) * t },
+    TrackPitMesh: {},   // mesh.js re-exports the grid/pit paint at eval; unused here
   });
   const src = absSrc("js/track/core/mesh.js");
   vm.runInContext(fs.readFileSync(src, "utf8") + "\nglobalThis.TrackMesh = TrackMesh;", ctx, { filename: absSrc("js/track/core/mesh.js") });
@@ -68,6 +69,7 @@ test("a near-straight loose zone (≤ BANK_RESEAT_M) does not claim its apex", (
     TrackSpline: { curvature: (_t, s) => curv(s), cr: () => 0 },
     TrackSpace: { wrap01: (v) => ((v % 1) + 1) % 1, sceneryOriginDelta: (d) => (d && d._sceneryShift) || 0 },
     M4: { lerp: (a, b, t) => a + (b - a) * t },
+    TrackPitMesh: {},   // mesh.js re-exports the grid/pit paint at eval; unused here
   });
   const src = absSrc("js/track/core/mesh.js");
   vm.runInContext(fs.readFileSync(src, "utf8") + "\nglobalThis.TrackMesh = TrackMesh;", ctx, {
@@ -97,6 +99,7 @@ test("a turn: zone with no def.turns is skipped with a warning, not banked at th
     TrackSpline: { curvature: () => 0, cr: () => 0 },
     TrackSpace: { wrap01: (v) => ((v % 1) + 1) % 1, sceneryOriginDelta: () => 0 },
     M4: { lerp: (a, b, t) => a + (b - a) * t },
+    TrackPitMesh: {},   // mesh.js re-exports the grid/pit paint at eval; unused here
   });
   vm.runInContext(fs.readFileSync(absSrc("js/track/core/mesh.js"), "utf8") + "\nglobalThis.TrackMesh = TrackMesh;", ctx, {
     filename: absSrc("js/track/core/mesh.js"),

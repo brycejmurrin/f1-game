@@ -5359,6 +5359,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/track/core/pit-mesh.js",
+      "global": "TrackPitMesh",
+      "roster": "tag"
+    },
+    {
       "path": "js/track/core/pit.js",
       "global": "TrackPit",
       "roster": "tag"

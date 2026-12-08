@@ -193,6 +193,7 @@ const FULL = [
   // before the first Tracks.build). TRACK_VM still loads them for verify-track.
   "js/track/core/spline.js",
   "js/track/core/line.js",
+  "js/track/core/pit-mesh.js", // TrackPitMesh: grid boxes + pit paint; mesh.js re-exports it at eval (#7151)
   "js/track/core/mesh.js",
   "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw) and circuitRegistry; tracks.js reads it at eval
   CIRCUIT_META, // GENERATED meta — full defs are LAZY_CIRCUIT
@@ -623,6 +624,7 @@ const TRACK_VM = [
   "js/track/scenery/circuit-kit.js",
   "js/track/core/spline.js",
   "js/track/core/line.js",
+  "js/track/core/pit-mesh.js",
   "js/track/core/mesh.js",
   "js/track/core/hidden-faces.js",
   "js/track/core/terrain-query.js", // TrackTerrainQuery: terrainY + propTop/instTop, called by Tracks.build (#7927)
@@ -825,6 +827,8 @@ const HARD_EDGES = [
   ["js/track/core/spline.js", "js/track/tracks.js"],             // tracks destructures TrackSpline at eval
   ["js/track/core/geom.js", "js/track/core/mesh.js"],                 // mesh destructures TrackGeom at eval
   ["js/track/core/spline.js", "js/track/core/mesh.js"],               // mesh destructures TrackSpline at eval
+  ["js/track/core/geom.js", "js/track/core/pit-mesh.js"],             // pit-mesh destructures TrackGeom at eval
+  ["js/track/core/pit-mesh.js", "js/track/core/mesh.js"],             // mesh destructures TrackPitMesh at eval (#7151)
   ["js/track/core/mesh.js", "js/track/tracks.js"],               // tracks destructures TrackMesh at eval
   ["js/track/core/geom.js", "js/track/core/def.js"],             // def destructures TrackGeom.norm at eval (palettes)
   ["js/track/core/def.js", "js/track/tracks.js"],                // tracks calls TrackDef.circuitRegistry at eval (LIST = DEFS.map(fromRaw))

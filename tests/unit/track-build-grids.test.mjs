@@ -210,7 +210,7 @@ function countColumnArrays(track) {
   });
   const line = roadAnchorLine();
   return post("Debugger.enable").then(() => {
-    for (const f of ["js/core/log.js", "js/core/mat4.js", "js/track/core/geom.js", "js/track/core/spline.js"]) {
+    for (const f of ["js/core/log.js", "js/core/mat4.js", "js/track/core/geom.js", "js/track/core/spline.js", "js/track/core/pit-mesh.js"]) {
       vm.runInContext(readFileSync(path.join(ROOT, f), "utf8").replace(/^const /mg, "var "), ctx, { filename: absSrc(f) });
     }
     const file = absSrc("js/track/core/mesh.js");
