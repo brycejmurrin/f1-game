@@ -77,7 +77,7 @@
  * AT-LAND (2026-12-08 00:19Z: 18 OWNER-GONE lines a cycle for landing PRs whose owners were archived by design): a
  * `land` PR, or an `owner: landing …` lease, whose owner is archived or none ended at `land` as steward §Land 4
  * says; its rows fold into ONE `AT-LAND …` line, which names the live sentinel (a tagged session on the pages, or
- * state.json's `sentinel` id; --state) that reconciles them itself (HOW 4b), and asks for a WATCH only when none is.
+ * a recorded sentinel observed on the pages) that reconciles them itself (HOW 4b). An unlisted recorded id requires verification.
  *
  * FOREIGN-LAPSED (#8075 row 3): one `FOREIGN-LAPSED #n <owner> (<why>) → <runner>` line per open PR whose owner is on
  * another host (cursor:, codex:, grok:) and whose lease lapsed, or which carries `land` with a refused merge gate. Its
@@ -105,7 +105,7 @@ import { ADOPT_RE, RELEASE_RE } from "./lib/gh-rows.mjs";
 import { handoffField, handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable, ageWord } from "./lib/merge-status.mjs";
 import { isArchived } from "./lib/roles.mjs";
-import { sessionsFrom, ownerSession, sessionDeath, sessionKey, isSentinel, recordedSentinels, readState } from "./child-health.mjs";
+import { sessionsFrom, ownerSession, sessionDeath, sessionKey, isSentinel, recordedSentinels, unlistedSentinel, readState } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
 import { staleGate, parkedGate, lastTrainClose, openTrainCars, RECENT_PULLS } from "./land-stall.mjs";
@@ -576,17 +576,21 @@ export function ownerGoneLines(gone, { sentinel = null } = {}) {
     ? `OWNER-UNKNOWN #${g.number} ${g.owner} (missing from saved sessions) → reconcile owner and head`
     : `${DEAD_WHY.includes(g.why) ? "UNOWNED-DEAD" : "OWNER-GONE"} #${g.number} ${g.owner} (${g.why}) → WATCH #${g.number}`);
   const land = gone.filter((g) => g.atLand).map((g) => `#${g.number}`);
-  if (land.length) lines.push(`AT-LAND ${land.length} PR(s) whose owner left at land (expected): ${land.join(", ")} → ${sentinel ? `sentinel ${sentinel} reconciles them (HOW 4b); send nothing` : `no live sentinel known: WATCH each, or launch one with SCOPE ${land.join(", ")}`}`);
+  if (land.length) {
+    const next = sentinel?.live === false ? `verify recorded sentinel ${sentinel.id} with get_session before routing WATCH`
+      : sentinel ? `sentinel ${sentinel} reconciles them (HOW 4b); send nothing`
+      : `no live sentinel known: WATCH each, or launch one with SCOPE ${land.join(", ")}`;
+    lines.push(`AT-LAND ${land.length} PR(s) whose owner left at land (expected): ${land.join(", ")} → ${next}`);
+  }
   return lines;
 }
 
-/** The live PR sentinel for AT-LAND: a non-dead tagged row on the saved pages, else a recorded id (state.json
- *  `sentinel`) the pages list alive or do not list at all; null when none. Pure. */
+/** A tagged or recorded sentinel with a non-dead row on the saved pages, or null. Pure. */
 export function liveSentinel(sessions, recorded = new Set()) {
   const rows = sessions || [];
   const tagged = rows.find((s) => s && isSentinel(s) && !sessionDeath(s));
   if (tagged) return tagged.id;
-  for (const id of recorded) { const s = rows.find((x) => x && sessionKey(x.id) === sessionKey(id)); if (!s || !sessionDeath(s)) return id; }
+  for (const id of recorded) { const s = rows.find((x) => x?.id && sessionKey(x.id) === sessionKey(id)); if (s && !sessionDeath(s)) return s.id; }
   return null;
 }
 
@@ -706,7 +710,7 @@ export const needsOrchLines = (rows) => rows.map((r) => {
   return `NEEDS-ORCH #${r.number} ${r.age} ${r.state} (${r.kind}) — ${clip(r.title, 60)}${requests}${r.state === "STALE" ? ` → orchestrator-ack: within ${ACK_DEADLINE_MIN} min` : ""}`;
 });
 
-/** Every open issue and PR carrying `needs-orchestrator`, with its complete comment history. GET only.
+/** Every open issue and PR carrying `needs-orchestrator`, with its complete bounded comment history. GET only.
  *  https://docs.github.com/en/rest/issues/issues#list-repository-issues */
 export function measureNeedsOrch(snap, now = Date.now()) {
   const r = snap.get("issues?labels=needs-orchestrator&state=open&per_page=100");
@@ -840,7 +844,11 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
     for (const l of foreignLapsedLines(foreign)) console.log(l);
   }
   if (sessionRows && !args.json) {
-    for (const l of ownerGoneLines(gone, { sentinel: liveSentinel(sessionRows, recordedSentinels({ state: readState(args.state) })) })) console.log(l);
+    const recorded = recordedSentinels({ state: readState(args.state) });
+    const live = liveSentinel(sessionRows, recorded);
+    const unlisted = live ? null : unlistedSentinel(sessionRows, recorded);
+    const sentinel = live || (unlisted && { id: unlisted, live: false });
+    for (const l of ownerGoneLines(gone, { sentinel })) console.log(l);
     console.log(`= owner-gone: ${gone.length} of ${v.rows.length} open PR(s) (${sessionRows.length} saved session rows)`);
   }
   process.exitCode = okExit;
