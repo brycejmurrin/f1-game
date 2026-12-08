@@ -1886,6 +1886,11 @@
       "presentation": "native",
       "preserve": "@c3"
     },
+    "tools/lib/repo.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
     "tools/lib/road-position-checks.cjs": {
       "action": "no-direct-output",
       "presentation": "native",
