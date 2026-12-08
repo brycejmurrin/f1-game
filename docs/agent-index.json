@@ -5223,6 +5223,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tsl-lamp-grid.js",
+      "global": "TLXShaders",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tsl-lit.js",
       "global": "TLXShaders",
       "roster": "DEFERRED:three"
