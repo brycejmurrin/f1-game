@@ -438,6 +438,7 @@
     "tests/unit/debris-step-skip.test.mjs",
     "// #8015 m1: the lazy DecalCache door (preview before it lands, one ask, phone never, failed load paused) and its books.",
     "tests/unit/decal-cache-lazy.test.mjs",
+    "tests/unit/decal-cache-release.test.mjs",
     "tests/unit/deep-link.test.mjs",
     "// ...and a third of the same family: two widgets keyed on ONE sign convention",
     "// were painted opposite colours. Neither half is wrong alone, so only a test",
