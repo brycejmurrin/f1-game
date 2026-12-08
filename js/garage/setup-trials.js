@@ -29,12 +29,17 @@ const SetupTrials = (() => {
     for (const k of SetupTune.FIELDS) sheet[k] = SetupTune.clampField(k, before[k]) ?? sheet[k];
     return durable(st, SetupTune.keyFor(team), SetupTune.stamp(team, sheet));
   }
+  // Dead journal (#9475): its sheet is gone or retokened, or its career slot holds a new seed.
+  function stranded(st, rec, raw) {
+    const m = /^careerSetup\.(\w+)\.(\d+)\./.exec(rec.key), s = m && st.get(`career.${m[1]}.${m[2]}`, null);
+    return !raw || !!rec.token && (raw.setupTrial !== rec.token || s?.seed != null && raw.seed != null && s.seed !== raw.seed);
+  }
   function recover(st) {
     const rec = !run && st.get(RK, null);
     if (!rec) return false;
     if (typeof rec.teamId !== "string" || !rec.before || (!rec.token && !rec.owned)) { forget(st); return false; }
-    if (SetupTune.keyFor(rec.teamId) !== rec.key) return false;
     const raw = st.get(rec.key, null);
+    if (SetupTune.keyFor(rec.teamId) !== rec.key) { if (stranded(st, rec, raw)) forget(st); return false; }
     if (raw && (!rec.token || raw.setupTrial === rec.token) && raw.seed !== SetupTune.stamp(rec.teamId, {}).seed) return false;
     // Old journals identified an attempt by its tune. A new journal spans all arms:
     // only a committed trial write carries its token, and an ordinary edit removes it.
@@ -163,7 +168,8 @@ const SetupTrials = (() => {
     const ui = { section: box, refresh: paint, dispose() { if (observer) observer.disconnect(); listeners.delete(paint); box.remove(); pauseMounts.delete(G); } }; pauseMounts.set(G, ui); return ui;
   }
   function mount(host, o) {
-    if (o && recover(o.store) && o.refresh) o.refresh();
+    if (!o?.store) return null;
+    if (recover(o.store) && o.refresh) o.refresh();
     const box = document.createElement("section"); box.className = "player-tool-panel";
     const title = document.createElement("h3"); title.className = "sel-label"; title.textContent = "MEASURE A SETUP · UNSCORED LAUNCH";
     const status = document.createElement("p"); status.className = "adv-help"; status.setAttribute("role", "status");
