@@ -439,10 +439,13 @@ const CircuitKit = (function () {
     };
   }
 
-  // Heading a few nodes ahead, for ridge() angles. All three circuits look
-  // ahead 4 nodes. Donington and Mosport call (k) and sample side 1, dist 0.
-  // Okayama calls (k, side, dist) and samples there. Not a key of create():
-  // same reason as farHill.
+  // Heading a few nodes ahead, for ridge() angles: an angle measured from +x
+  // toward +z, ridge()'s convention (its long axis is [cos a, 0, sin a]).
+  // It returned atan2(dx, dz), the angle from +z, until #9486: every ridge it
+  // fed ran mirrored across x = z, right only at 45 degrees. All three circuits
+  // look ahead 4 nodes. Donington and Mosport call (k) and sample side 1,
+  // dist 0. Okayama calls (k, side, dist) and samples there. Not a key of
+  // create(): same reason as farHill.
   function headingAt(tune) {
     const anchor = tune.anchor, n = tune.n;
     return function (k, side, dist) {
@@ -450,7 +453,7 @@ const CircuitKit = (function () {
       const d = dist === undefined ? 0 : dist;
       const a = anchor(k, s, d).c;
       const b = anchor((k + 4) % n, s, d).c;
-      return Math.atan2(b[0] - a[0], b[2] - a[2]);
+      return Math.atan2(b[2] - a[2], b[0] - a[0]);
     };
   }
 
