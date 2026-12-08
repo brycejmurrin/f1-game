@@ -292,7 +292,7 @@ const LightStore = (() => {
       const from = [];
       for (const d of TUNE_DEFS) {
         const k = keyFor(d.id, src);
-        // "look" reads the settled profile, not LT: mid weather blend LT holds blended values.
+        // "look": settled profile, not blended LT
         const v = mode === "look" ? valueAt(src, d) : profiles[k]?.[d.id];
         if (Number.isFinite(v) && (mode === "look" || !isMask(k, d.id))) from.push([d, v]);
       }
