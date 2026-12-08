@@ -175,7 +175,12 @@ const LearnDoor = (function () {
           leaveLesson();
           dialog.hidden = true;
           queueMicrotask(() => {
-            if (dialog.hidden && UiLayers.top()?.id === "overlay") launchDrill(drill.id);
+            if (!dialog.hidden || UiLayers.top()?.id !== "overlay") return;
+            // A refused or throwing launch (a host busy, the state not "menu", #9174) must not leave the player on a
+            // bare title with the sheet gone: reopen the lesson. launchDrill's owner says why (title-menu.js).
+            let ok = false;
+            try { ok = launchDrill(drill.id) !== false; } catch (e) { Log.warn("ui", "Learn drill " + drill.id + " threw: " + (e && e.message || e)); }
+            if (!ok) reopen(drill.lesson);
           });
           return;
         }
