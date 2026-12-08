@@ -125,3 +125,107 @@ test('soundtrack: SOUND OFF refuses playTrackId (#6886 row 7)', () => {
   assert.equal(T.playTrackId('user:1'), false); assert.equal(T.currentTrackId(), null);
   on = true; assert.equal(T.playTrackId('user:1'), true);
 });
+
+// #9274 m3 characterization: MY TRACKS' IndexedDB contract (name, version,
+// object store and its key, one transaction per operation and its mode, the
+// stored record shape) through a fake IDB whose disk outlives a MusicLib
+// instance, so a second boot reads back what the first one wrote.
+function fakeIdb() {
+  const disk = { stores: new Map(), opens: [], txs: [], closes: 0, dbs: [], failNextTx: null };
+  const later = (fn) => queueMicrotask(fn);
+  function makeDb() {
+    const db = {
+      objectStoreNames: { contains: (n) => disk.stores.has(n) },
+      createObjectStore(n, opts) { disk.stores.set(n, { opts: { ...opts }, rows: new Map(), next: 1 }); },
+      close() { disk.closes++; },
+      transaction(name, mode) {
+        if (disk.failNextTx) { const e = disk.failNextTx; disk.failNextTx = null; throw e; }
+        disk.txs.push([name, mode]);
+        const s = disk.stores.get(name), t = {};
+        const req = (fill) => { const r = {}; later(() => { fill(r); if (r.onsuccess) r.onsuccess(); }); return r; };
+        const done = () => later(() => later(() => later(() => { if (t.oncomplete) t.oncomplete(); })));
+        t.objectStore = () => ({
+          getAll: () => req((r) => { r.result = [...s.rows.values()].map((v) => ({ ...v })); }),
+          add(rec) { const r = req((x) => { const id = s.next++; s.rows.set(id, { ...rec, id }); x.result = id; }); done(); return r; },
+          delete(id) { const r = req(() => { s.rows.delete(id); }); done(); return r; },
+          clear() { const r = req(() => { s.rows.clear(); }); done(); return r; },
+        });
+        return t;
+      },
+    };
+    disk.dbs.push(db);
+    return db;
+  }
+  const indexedDB = {
+    open(name, version) {
+      disk.opens.push([name, version]);
+      const r = {};
+      later(() => { r.result = makeDb(); if (!disk.stores.size && r.onupgradeneeded) r.onupgradeneeded(); r.onsuccess(); });
+      return r;
+    },
+  };
+  return { disk, indexedDB };
+}
+function bootMusicLib(idb) {
+  const added = [], removed = [];
+  const ctx = vm.createContext({ Log: { info() {}, warn() {} }, GameAudio: { addTracks: (e) => added.push(...e.map((x) => x.id)), removeTrack: (id) => removed.push(id), tracks: () => [] },
+    document: { readyState: 'loading', getElementById: () => null, addEventListener() {} }, URL: { createObjectURL: () => 'blob:u', revokeObjectURL() {} },
+    setTimeout, clearTimeout, queueMicrotask, navigator: {}, indexedDB: idb.indexedDB });
+  ctx.window = ctx;
+  seedGameAudioSignalBridge(ctx);
+  vm.runInContext(read('js/audio/music-lib.js'), ctx, { filename: absSrc('js/audio/music-lib.js') });
+  return { L: ctx.MusicLib, added, removed };
+}
+test('MY TRACKS IndexedDB contract: same DB name and version, put/list/delete/clear round-trip across a reboot (#9274 m3)', async () => {
+  const idb = fakeIdb();
+  const song = (n, size) => ({ name: n + '.mp3', type: 'audio/mpeg', size });
+  const a = bootMusicLib(idb);
+  assert.deepEqual(await a.L.list(), []);
+  assert.deepEqual(idb.disk.opens, [['apex26.music', 1]]);
+  assert.deepEqual([...idb.disk.stores.keys()], ['tracks']);
+  assert.deepEqual(idb.disk.stores.get('tracks').opts, { keyPath: 'id', autoIncrement: true });
+  assert.equal(a.L.available(), true);
+
+  const r = await a.L.add([song('First_Song', 1111), song('second song', 2222)]);
+  assert.equal(r.added, 2);
+  assert.deepEqual(a.added, ['user:1', 'user:2']);
+  const rows = [...idb.disk.stores.get('tracks').rows.values()];
+  assert.deepEqual(rows.map((x) => Object.keys(x).sort().join(',')), ['added,blob,id,name,size,type', 'added,blob,id,name,size,type']);
+  assert.deepEqual(rows.map((x) => [x.id, x.name, x.size, x.type, x.blob.name]),
+    [[1, 'First Song', 1111, 'audio/mpeg', 'First_Song.mp3'], [2, 'second song', 2222, 'audio/mpeg', 'second song.mp3']]);
+  assert.deepEqual(idb.disk.txs, [['tracks', 'readonly'], ['tracks', 'readwrite'], ['tracks', 'readwrite']]);
+
+  // A second page boot on the same disk lists what the first wrote, oldest first.
+  const b = bootMusicLib(idb);
+  const listed = await b.L.list();
+  assert.deepEqual(listed.map((m) => [m.id, m.name, m.size]), [[1, 'First Song', 1111], [2, 'second song', 2222]]);
+  assert.equal(listed[0].added, rows[0].added);
+  assert.deepEqual([...new Set(b.added)], ['user:1', 'user:2'], 'the reboot hands both uploads to the playlist');
+  assert.deepEqual(idb.disk.opens, [['apex26.music', 1], ['apex26.music', 1]]);
+
+  assert.equal(await b.L.remove(1), true);
+  assert.deepEqual(b.removed, ['user:1']);
+  assert.deepEqual([...idb.disk.stores.get('tracks').rows.keys()], [2]);
+  await b.L.clear();
+  assert.deepEqual(b.removed, ['user:1', 'user:2']);
+  assert.equal(idb.disk.stores.get('tracks').rows.size, 0);
+  assert.deepEqual(await bootMusicLib(idb).L.list(), []);
+});
+test('MY TRACKS IndexedDB: a lost connection reopens once and the write lands; versionchange closes and goes dead (#9274 m3)', async () => {
+  const idb = fakeIdb();
+  const { L } = bootMusicLib(idb);
+  await L.list();
+  const lost = new Error('gone'); lost.name = 'InvalidStateError';
+  idb.disk.failNextTx = lost;
+  assert.equal((await L.add([{ name: 'x.mp3', type: 'audio/mpeg', size: 5 }])).added, 1);
+  assert.equal(idb.disk.opens.length, 2, 'the dead handle is dropped and the DB opened again');
+  assert.equal(idb.disk.closes, 1, 'the dead handle is closed');
+  assert.equal(idb.disk.stores.get('tracks').rows.size, 1);
+  const live = idb.disk.dbs[idb.disk.dbs.length - 1];
+  live.onversionchange();
+  assert.equal(idb.disk.closes, 2, 'another tab upgrading closes this connection');
+  assert.equal(L.available(), false);
+  assert.deepEqual((await L.list()).map((m) => m.name), ['x'], 'the next init reopens and reads the disk');
+  assert.equal(idb.disk.opens.length, 3);
+  assert.equal(L.available(), true);
+});
