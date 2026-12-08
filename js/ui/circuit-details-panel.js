@@ -8,6 +8,35 @@ function create({ G, whenCircuit, favList, toggleFav, vt }) {
 // and a stale closure over the PREVIOUS circuit — on every visit.
 let detailRO = null, detailZoom = null;
 
+// #9564: the best TT medal won here in any record class. SessionRecords (LAZY_RACE_SESSION) writes
+// apex26.ttMedals.v1 = {"<circuit>": {"<class key>": "gold"}}; the title screen has only its stub, so read the row.
+const MEDAL_RANK = { bronze: 1, silver: 2, gold: 3 };
+function bestTtMedal(id) {
+  let all = null;
+  try { all = G.store && G.store.get("ttMedals.v1", null); } catch (_) { all = null; }
+  const row = all && typeof all === "object" && Object.prototype.hasOwnProperty.call(all, id) ? all[id] : null;
+  let top = null;
+  if (row && typeof row === "object") for (const m of Object.values(row)) {
+    if (typeof m === "string" && Object.prototype.hasOwnProperty.call(MEDAL_RANK, m) && (!top || MEDAL_RANK[m] > MEDAL_RANK[top])) top = m;
+  }
+  return top;
+}
+function paintMedal(t) {
+  const meta = document.getElementById("track-detail-meta");
+  if (!meta || !meta.parentNode) return;
+  let el = document.getElementById("track-detail-medal");
+  if (!el) {
+    el = document.createElement("p");
+    el.id = "track-detail-medal";
+    el.className = "track-detail-medal";
+    meta.parentNode.insertBefore(el, meta.nextSibling);
+  }
+  const medal = bestTtMedal(t.id);
+  el.hidden = !medal;
+  el.textContent = medal ? "TIME TRIAL BEST — " + medal.toUpperCase() + " MEDAL" : "";
+  el.style.color = medal ? `var(--${medal})` : "";
+}
+
 function openTrackDetail() {
   const t = Tracks.LIST[G.trackIdx];
   if (!t) return;
@@ -34,6 +63,7 @@ function openTrackDetail() {
     dz && dz.length ? dz.length + (dz.length === 1 ? " aero zone" : " aero zones") : ""
   ].filter(Boolean).join("  ·  ");
   document.getElementById("track-detail-meta").textContent = meta;
+  paintMedal(t);
 
   // Circuit type flags
   const nightEl = document.getElementById("tdf-night");

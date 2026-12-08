@@ -716,6 +716,14 @@ function buildTTResults() {
     if (held) ml.style.color = `var(--${held})`;
     els.resultsTable.appendChild(mr);
   }
+  // BEST EVER (#9564): the class's stored medal (apex26.ttMedals.v1) outlives a cleared or replaced ghost.
+  const ever = G.records.classMedal ? G.records.classMedal() : null;
+  if (ever) {
+    const { row: er, value: ev } = pairRow(tr("results.bestEverMedal", null, "BEST EVER MEDAL"), medalName(ever));
+    er.id = "res-tt-best-medal";
+    ev.style.color = `var(--${ever})`;
+    els.resultsTable.appendChild(er);
+  }
 
   // leaderboard header
   const lbHead = document.createElement("div");

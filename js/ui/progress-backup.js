@@ -7,6 +7,7 @@
    - circuitMastery: per entry key, the better best and the larger completed count;
    - ghosts: per circuit/context id, the faster valid trace, inside Ghost's 512 KiB budget;
    - onboarding: a mark seen on either device stays seen;
+   - ttMedals: per circuit × record class, the better TT medal (#9564);
    - circuits: CustomTracks.importCollection (validated, existing designs win).
    Old settings files without `progress` still import. Career, the season save itself, photos and
    replays are not here. Needs GameStore at call time; SeasonCal and CustomTracks are optional. */
@@ -58,6 +59,22 @@ function masteryEntries(raw) {
     nonNegInt(e.completed) ? e : { ...e, completed: 0 })).filter(e => e.key.length <= 512);
 }
 
+// TT medals (#9564, js/race/session-records.js): {"<circuit>": {"<class key>": "gold"|"silver"|"bronze"}}.
+// Only well-formed rows travel; a merge keeps the better medal per circuit × class.
+const TT_MEDALS_KEY = "ttMedals.v1", MEDAL_RANK = { bronze: 1, silver: 2, gold: 3 };
+const medalRank = (m) => (typeof m === "string" && Object.prototype.hasOwnProperty.call(MEDAL_RANK, m) ? MEDAL_RANK[m] : 0);
+function ttMedalsOf(raw) {
+  const out = {};
+  if (!isObj(raw)) return out;
+  for (const [id, row] of Object.entries(raw)) {
+    if (!ID_RE.test(id) || id === "__proto__" || !isObj(row)) continue;
+    const keep = {};
+    for (const [cls, m] of Object.entries(row)) if (cls.length <= GHOST_CLASS_ID_MAX && cls !== "__proto__" && medalRank(m)) keep[cls] = m;
+    if (Object.keys(keep).length) out[id] = keep;
+  }
+  return out;
+}
+
 function collect() {
   const s = store();
   if (!s) return {};
@@ -72,6 +89,8 @@ function collect() {
     for (const [id, g] of Object.entries(ghosts)) if (ghostIdOk(id) && ghostOk(g)) keep[id] = g;
     if (Object.keys(keep).length) out.ghosts = clone(keep);
   }
+  const medals = ttMedalsOf(s.get(TT_MEDALS_KEY, null));
+  if (Object.keys(medals).length) out.ttMedals = medals;
   for (const k of ["onboarded", "onboardRaces", "pitTaught"]) {
     const v = s.get(k, null);
     if (nonNegInt(v) && v > 0) out[k] = v;
@@ -147,6 +166,20 @@ function apply(bag) {
         merged[id] = next[id]; moved = true;
       }
       if (moved) put(GHOST_KEY, merged);
+    }
+  }
+
+  if ("ttMedals" in bag) {
+    const incoming = ttMedalsOf(bag.ttMedals);
+    if (!Object.keys(incoming).length) r.rejected++;
+    else {
+      const merged = ttMedalsOf(s.get(TT_MEDALS_KEY, null));
+      let moved = false;
+      for (const [id, row] of Object.entries(incoming)) {
+        const have = merged[id] || (merged[id] = {});
+        for (const [cls, m] of Object.entries(row)) if (medalRank(m) > medalRank(have[cls])) { have[cls] = m; moved = true; }
+      }
+      if (moved || pending.has(TT_MEDALS_KEY)) put(TT_MEDALS_KEY, merged); else r.skipped++;
     }
   }
 
