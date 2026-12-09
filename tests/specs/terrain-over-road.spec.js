@@ -200,20 +200,25 @@ for (const trk of TRACKS) {
       // A STRIP over 9 consecutive lap nodes across the whole ladder (a single small triangle is
       // rejected by the scan's neighbour guard on circuits with sparse nodes — mugello,
       // nurburgring, paul_ricard read 0 in CI): the same shape a real over-road wedge has.
-      // The scan ignores faces wholly under y = -0.5 (underground), so plant where the lap is
-      // highest; a lap that never rises above y = -1.5 cannot host the control (control = null).
+      // Exercise both the road's original datum and the same geometry translated
+      // below the historical Y = -0.5 cutoff.
       let m0 = 0; for (let i = 0; i < M - 9; i++) if (tps[i * LADDER.length + 2].y > tps[m0 * LADDER.length + 2].y) m0 = i;
       const L = LADDER.length, pp = [], ii = [];
       for (let i = m0; i < m0 + 9; i++) for (const si of [0, L - 1]) { const t = tps[i * L + si]; pp.push(t.x, t.y + 1, t.z); }
       for (let q = 0; q < 8; q++) { const v = q * 2; ii.push(v, v + 1, v + 2, v + 1, v + 3, v + 2); }
-      const planted = { pos: pp, idx: ii };
-      const control = window.__overRoadScan(planted, { name: "terrain", tps, px, pz, M, ladder: LADDER.length, trackNodeCount, knownCrossover: false });
-      return { road: scan("road"), terr: scan("terrain"), control: tps[m0 * L + 2].y + 1 < -0.5 ? null : control.max };
+      const plantedScan = (pos, samples) => window.__overRoadScan({ pos, idx: ii },
+        { name: "terrain", tps: samples, px, pz, M, ladder: L, trackNodeCount, knownCrossover: false }).max;
+      const maxPlantedY = Math.max(...pp.filter((_, i) => i % 3 === 1));
+      const shift = -1 - maxPlantedY;
+      const lowPos = pp.map((v, i) => i % 3 === 1 ? v + shift : v);
+      const lowSamples = tps.map((tp) => ({ ...tp, y: tp.y + shift }));
+      return { road: scan("road"), terr: scan("terrain"), control: plantedScan(pp, tps), lowControl: plantedScan(lowPos, lowSamples) };
     }, CROSSOVER_TRACKS.has(trk));
     console.log(`over-road ${trk}: road=${r.road?.max ?? "?"} terr=${r.terr?.max ?? "?"}${r.err ? " ERR:" + r.err : ""}`);
     if (r.err) offenders.push(`${trk}: ${r.err}`);
     else {
-      if (r.control !== null) expect(r.control, `${trk}: the scan must see a planted face 1 m over the line (wiring check)`).toBeGreaterThan(0.9);
+      expect(r.control, `${trk}: the scan must see a planted face 1 m over the line (wiring check)`).toBeGreaterThan(0.9);
+      expect(r.lowControl, `${trk}: the same planted face below Y = -0.5 must still be detected`).toBe(r.control);
       if (r.terr.max > TOL) offenders.push(
         `${trk} TERRAIN ${r.terr.max}m over road @${JSON.stringify(r.terr.fr)} worst=${JSON.stringify(r.terr.worst)}`
       );
