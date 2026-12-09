@@ -9,12 +9,13 @@ const MAX_PIXELS = 4_194_304;
 const MAX_DIMENSION = 8192;
 const HEATMAP_MAX_DIMENSION = 640;
 const HEATMAP_MAX_BYTES = 512 * 1024;
+const CAMERA_POSE_TOLERANCE = 0.000001;
 const JOB_ID = /^[a-z][a-z0-9_]{0,39}-[0-9a-z]{1,12}-[1-9][0-9]{0,9}-[0-9a-f]{12}$/;
 const VERSION = /^sha256:[0-9a-f]{64}$/;
 const ROLES = ["capture", "shot"];
 const CAPTURE_CONDITIONS = {
   dom: ["screen"],
-  garage: ["team", "backend", "gpu", "cameraPose.az", "cameraPose.el", "cameraPose.effectiveDistance"],
+  garage: ["team", "backend", "gpu", "cameraPose.az", "cameraPose.el", "cameraPose.effectiveDistance", "cameraPose.pan"],
   race: ["track", "fraction", "raceCamera", "visor", "visorPortDisplayed", "backend", "gpu", "seed"],
 };
 
@@ -56,8 +57,13 @@ function validRef(value) {
 function observedValue(observed, field) {
   if (field.startsWith("cameraPose.")) {
     const pose = observed?.cameraPose;
-    const value = pose?.[field.slice("cameraPose.".length)];
-    return pose?.active === true && Number.isFinite(value) ? value : undefined;
+    if (pose?.active !== true) return undefined;
+    const value = pose[field.slice("cameraPose.".length)];
+    if (field === "cameraPose.pan") {
+      return Array.isArray(value) && (value.length === 2 || value.length === 3) && Array.from(value).every(Number.isFinite)
+        ? value : undefined;
+    }
+    return Number.isFinite(value) ? value : undefined;
   }
   const value = observed?.[field];
   if (field === "rendering") return typeof value === "string" && Object.hasOwn(CAPTURE_CONDITIONS, value) ? value : undefined;
@@ -72,7 +78,10 @@ function conditionsMatch(field, before, after) {
     const distance = Math.abs(before - after);
     return Math.min(distance, 1 - distance) <= 0.001;
   }
-  if (field.startsWith("cameraPose.")) return Math.abs(before - after) <= 0.000001;
+  if (field === "cameraPose.pan") {
+    return before.every((value, index) => Math.abs(value - after[index]) <= CAMERA_POSE_TOLERANCE);
+  }
+  if (field.startsWith("cameraPose.")) return Math.abs(before - after) <= CAMERA_POSE_TOLERANCE;
   return before === after;
 }
 
@@ -89,8 +98,10 @@ function compareProvenance(before, after) {
   for (const field of ["rendering", ...conditions]) {
     const left = observedValue(before, field);
     const right = observedValue(after, field);
-    if (left === undefined || right === undefined) unverified.push(field);
-    else if (!conditionsMatch(field, left, right)) mismatches.push(field);
+    // A two-axis pan and the live three-axis world offset have different coordinate bases.
+    if (left === undefined || right === undefined || (field === "cameraPose.pan" && left.length !== right.length)) {
+      unverified.push(field);
+    } else if (!conditionsMatch(field, left, right)) mismatches.push(field);
     else compared.push(field);
   }
   if (mismatches.length) return { status: "incompatible", mismatches };
