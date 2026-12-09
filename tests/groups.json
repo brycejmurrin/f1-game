@@ -277,6 +277,8 @@
     "tests/unit/chromium-shell.test.mjs",
     "tests/unit/chunk-floodlight-shadow.test.mjs",
     "tests/unit/chunked-index-ranges.test.mjs",
+    "// #9578 m3: tools/ci/ argv readers keep their old argv → value table after moving onto cli-args.mjs.",
+    "tests/unit/ci-argv-table.test.mjs",
     "tests/unit/ci-cancel-on-close.test.mjs",
     "tests/unit/ci-conclusions.test.mjs",
     "tests/unit/ci-coverage.test.mjs",
