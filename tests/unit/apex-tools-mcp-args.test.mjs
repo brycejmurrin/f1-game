@@ -492,6 +492,27 @@ test("apex_catalog lists the ids the other tools accept, from their own schemas 
   assert.ok(b.jobKinds.includes("ui_matrix") && b.jobKinds.includes("float_all"));
   assert.ok(!b.uiViewports.includes("phone-landscape-844x390"), "the two viewport families stay distinct");
 });
+test("apex_agent advertises and forwards its supported atmosphere options", () => {
+  const [listed] = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }]);
+  const { properties } = listed.result.tools.find(tool => tool.name === "apex_agent").inputSchema;
+  assert.deepEqual(properties.weather.enum, ["dry", "wet", "rain", "overcast", "fog"]);
+  assert.deepEqual(properties.tod.enum, ["dawn", "day", "dusk", "night"]);
+
+  const common = { track: "monza", command: "atmosphere", vm: true, dryRun: true };
+  const [valid, omitted, storm, blank, noon] = callTools([
+    ["apex_agent", { ...common, weather: "rain", tod: "dusk" }],
+    ["apex_agent", common],
+    ["apex_agent", { ...common, weather: "storm" }],
+    ["apex_agent", { ...common, weather: "" }],
+    ["apex_agent", { ...common, tod: "noon" }],
+  ]).map(result => result.body);
+  const { argv } = valid;
+  assert.equal(argv[argv.indexOf("--weather") + 1], "rain");
+  assert.equal(argv[argv.indexOf("--tod") + 1], "dusk");
+  assert.deepEqual(omitted.argv.filter(arg => arg === "--weather" || arg === "--tod"), []);
+  for (const rejected of [storm, blank, noon]) assert.equal(rejected.error, "bad_args");
+});
+
 test("shot surveys take the authored location ids shot-survey.mjs --list-locations prints (apex_locations left 2026-11-03)", async () => {
   // The catalog is a plain CLI now: the same listSurveyLocations the CLI prints feeds apex_shot_survey.location.
   const { listSurveyLocations } = await import("../../tools/lib/survey-scenarios.mjs");
