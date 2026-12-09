@@ -308,7 +308,7 @@ test("ship-pr on plan-open prints the exact Plan edit: each open line, its ticke
   const EV = "'01234567: <evidence: the verdict line, test or run that proves it>'";
   const GB = "node tools/ci/gh-body.mjs --pr 7";
   assert.deepEqual(lines, [
-    "Plan edit (2 open of 4): run ONE gh-body line per item below (it edits that one body line), then re-run ship-pr.",
+    "Plan edit (2 open of 4): prefer the ONE combined gh-body call at the end (one body PATCH); the per-item lines pick tick or strike per item; then re-run ship-pr.",
     "  was:    - [ ] **now:** wire the alarm",
     `  tick:   ${GB} --tick 'wire the alarm' --evidence ${EV}`,
     `  strike: ${GB} --drop 'wire the alarm' --why '<why>'`,
@@ -317,7 +317,22 @@ test("ship-pr on plan-open prints the exact Plan edit: each open line, its ticke
     `  tick:   ${GB} --tick 'docs row' --evidence ${EV}`,
     `  strike: ${GB} --drop 'docs row' --why '<why>'`,
     `  add as the LAST Plan item (it never blocks): ${GB} --append '${LAND_LINE}'`,
-  ], "each open line as it stands, its gh-body tick / strike commands, the now: fold, a missing land: line; nothing outside ## Plan");
+    `  all in ONE call (one PATCH; swap a --tick for --drop <key> --why '<why>' to strike): ${GB} --tick 'wire the alarm' --evidence ${EV} --tick 'docs row' --evidence ${EV} --append '${LAND_LINE}'`,
+  ], "each open line as it stands, its gh-body tick / strike commands, the now: fold, a missing land: line, then ONE combined call; nothing outside ## Plan");
+  // #9657: the combined call, run through gh-body's own argv → ops → applyOps, ticks both items in ONE result (one PATCH).
+  const { planOps, applyOps } = await import("../../tools/ci/gh-body.mjs");
+  const cmd = lines.at(-1).slice(lines.at(-1).indexOf(GB) + GB.length);
+  const words = [...cmd.matchAll(/'((?:[^']|'\\'')*)'|(\S+)/g)].map((m) => m[1] !== undefined ? m[1].replace(/'\\''/g, "'") : m[2]);
+  const seq = [];
+  for (let i = 0; i < words.length; i += 2) seq.push({ name: words[i], value: words[i + 1] });
+  const plan = planOps(seq);
+  assert.ok(!plan.error, plan.error);
+  const res = applyOps(body, plan.ops);
+  assert.ok(!res.error, res.error);
+  assert.equal(res.changes.length, 3, "two ticks and the land: append, all in one result");
+  const ticked = res.body.split("\n").filter((l) => /\[x\] .*(wire the alarm|docs row)/.test(l));
+  assert.equal(ticked.length, 2, `both open items ticked in one body:\n${res.body}`);
+  assert.deepEqual(planEdit(res.body, "s").filter((l) => !l.includes("land:")), [], "after the one call only the land: line is open");
   const withLand = body.replace("## Verified", "- [ ] land: ready → land → gate\n## Verified");
   assert.equal(planEdit(withLand, "s").filter((l) => l.startsWith("  add as the LAST")).length, 0, "a Plan with a land: line is not told to add one");
   assert.deepEqual(planEdit("## Plan\n- [x] done — s\n- [ ] land: go", "s"), [], "a closed Plan needs no edit");
