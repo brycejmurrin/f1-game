@@ -348,91 +348,12 @@ const GLXBackend = (function () {
   }
   // The one uniform1f cache (post.js loads first). Same compare / upload / !loc rules.
   const uf1 = (loc, cache, key, v) => GLXPost.uf1(gl, loc, cache, key, v);
-  // int twin, for the sampler UNIT bindings and uLampShadowIdx: seven
-  // uniform1i calls ran on every begin() — twice a game frame with the probe
-  // live — to re-state unit numbers that change only on relink. The cache is
-  // _litUf, cleared with it, so a relink re-uploads.
-  function ufI(loc, cache, key, v) {
-    if (!loc) return;
-    if (cache[key] !== v) { gl.uniform1i(loc, v); cache[key] = v; }
-  }
-  // mat4 twin of uf1, for uModel: 103.2 uploads a frame against 50.3 distinct
-  // values (docs/PERF-FINDINGS.md 2h),
-  // because drawChunked calls litMaterial once per chunk RUN and every run of
-  // one mesh shares that mesh's model matrix.
-  //
-  // It COPIES the sixteen floats rather than retaining the caller's array, and
-  // that is load-bearing: callers hand in scratch matrices they mutate in place
-  // between draws (game.js's _wheelWorld/_ringWorld, DebrisWorld's _mat), so a
-  // retained reference would compare a value against itself and skip a real
-  // change. Sixteen float compares to save a GL call is the right trade; the
-  // measured 50.3 is what a COPYING cache achieves, not an idealised one.
-  function ufM4(loc, cache, key, m) {
-    if (!loc) return;
-    let p = cache[key];
-    if (p) {
-      let same = true;
-      for (let i = 0; i < 16; i++) if (p[i] !== m[i]) { same = false; break; }
-      if (same) return;
-    } else p = cache[key] = new Float32Array(16);
-    for (let i = 0; i < 16; i++) p[i] = m[i];
-    gl.uniformMatrix4fv(loc, false, m);
-  }
-
-  // vec3 twin of uf1. MEASURED on the current tree (vegas night, full field):
-  // uniform3fv runs 32.4 times a frame and 22.8
-  // of those re-send a value the program already holds — 70.2% collapsible, the
-  // most concentrated redundancy left in the frame after uModel and uNumLights.
-  // The cause is the same one those two had: begin() runs several times per game
-  // frame (six env-cube faces, the shadow pass, the main camera) and the SUN,
-  // AMBIENT, FOG and SKY terms are frame-global, identical in every one of them.
-  //
-  // It COPIES the three floats for the same load-bearing reason ufM4 does:
-  // callers hand in scratch arrays they mutate in place between begins
-  // (_ambScratchG / _ambScratchS above), so a retained reference would compare a
-  // value against itself and skip a real change.
-  // THE STORE IS A PLAIN ARRAY, NOT A Float32Array, and that is the whole
-  // difference between a cache and a cost. Written first with Float32Array(3)
-  // — the obvious mirror of ufM4 — it skipped NOTHING: measured 17.5 calls a
-  // frame, 0 skips. A Float32Array ROUNDS on store, so the comparison was a
-  // float32 against the float64 the caller passed and could not match:
-  //     cached = 0.11999999731779099   incoming = 0.12
-  // ufM4 gets away with Float32Array only because M4 hands it Float32Array
-  // matrices already; these vec3s are plain JS number arrays off `frame`.
-  // A cache that never hits is worse than none — it pays the branch and the
-  // allocation to change nothing — so this one keeps the caller's precision.
-  function uf3(loc, cache, key, v) {
-    if (!loc) return;
-    const p = cache[key];
-    if (p !== undefined && p[0] === v[0] && p[1] === v[1] && p[2] === v[2]) return;
-    // Copy, never retain: callers pass scratch arrays they mutate in place
-    // (_ambScratchG / _ambScratchS), so a retained reference would compare a
-    // value against itself and skip a real change — ufM4's reason, unchanged.
-    if (p === undefined) cache[key] = [v[0], v[1], v[2]];
-    else { p[0] = v[0]; p[1] = v[1]; p[2] = v[2]; }
-    gl.uniform3fv(loc, v);
-  }
-  // vec4 twin of uf3 — pit lane/box change once per session; begin() runs up
-  // to ~8× a game frame (env faces + main), so uncached uniform4f re-stated
-  // them every begin.
-  function uf4(loc, cache, key, a, b, c, d) {
-    if (!loc) return;
-    const p = cache[key];
-    if (p !== undefined && p[0] === a && p[1] === b && p[2] === c && p[3] === d) return;
-    if (p === undefined) cache[key] = [a, b, c, d];
-    else { p[0] = a; p[1] = b; p[2] = c; p[3] = d; }
-    gl.uniform4f(loc, a, b, c, d);
-  }
-  // vec2 twin — bake origin/size/atlas are session-stable but begin() re-enters
-  // for env faces; without a cache they re-upload every begin.
-  function uf2(loc, cache, key, a, b) {
-    if (!loc) return;
-    const p = cache[key];
-    if (p !== undefined && p[0] === a && p[1] === b) return;
-    if (p === undefined) cache[key] = [a, b];
-    else { p[0] = a; p[1] = b; }
-    gl.uniform2f(loc, a, b);
-  }
+  // Its int / vec / mat4 twins (GLXPost): hoisted forwarders, like the declarations they replace.
+  function ufI(loc, cache, key, v) { GLXPost.ufI(gl, loc, cache, key, v); }
+  function ufM4(loc, cache, key, m) { GLXPost.ufM4(gl, loc, cache, key, m); }
+  function uf3(loc, cache, key, v) { GLXPost.uf3(gl, loc, cache, key, v); }
+  function uf4(loc, cache, key, a, b, c, d) { GLXPost.uf4(gl, loc, cache, key, a, b, c, d); }
+  function uf2(loc, cache, key, a, b) { GLXPost.uf2(gl, loc, cache, key, a, b); }
 
   // VAO bind cache — drawElements requires the right VAO, but consecutive draws
   // of the same mesh (or repeated skid/shadow quads sharing shadowVAO) would
