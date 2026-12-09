@@ -264,6 +264,8 @@
     "tests/unit/change-kind.test.mjs",
     "tests/unit/changed-files.test.mjs",
     "tests/unit/changelog-fragments.test.mjs",
+    "// tools/check argv table: each instrument's flag() drift recorded before/after the cli-args move (#9578).",
+    "tests/unit/check-argv-table.test.mjs",
     "// Opt-in checkJs: files marked // @ts-check type-check clean under tsc (~0.5 s).",
     "tests/unit/check-js-types.test.mjs",
     "tests/unit/child-health.test.mjs",
