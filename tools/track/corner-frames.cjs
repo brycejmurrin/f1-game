@@ -38,6 +38,7 @@ if (require.main === module && process.argv.slice(2).some((a) => a === "--help" 
 }
 const fs = require("fs");
 const path = require("path");
+const { maskNonCode } = require("../lib/js-strip.mjs");
 
 const ROOT = path.resolve(__dirname, "../..");
 const TURN_M = 12;     // a curated apex within this of a curvature peak is "on" it
@@ -172,6 +173,35 @@ function lineLabels(src) {
   return lab;
 }
 
+// The array and its rows are code; their labels come from the same lines in the original source.
+function bankZoneComments(src) {
+  const code = maskNonCode(src);
+  const property = /^[ \t]*bankZones\s*:\s*\[/m.exec(code);
+  if (!property) return [];
+  const start = property.index + property[0].length;
+  let depth = 1, end = start;
+  for (; end < code.length && depth; end++) {
+    if (code[end] === "[") depth++;
+    if (code[end] === "]") depth--;
+  }
+  if (depth) return [];
+  const sourceLines = src.slice(start, end - 1).split("\n");
+  return code.slice(start, end - 1).split("\n").flatMap((line, i) =>
+    /\{\s*(frac|turn)\s*:/.test(line) ? [(sourceLines[i].split("//")[1] || "").trim()] : []);
+}
+
+// An explicit adjacent-turn link is anchored between its apexes, in racing direction.
+function bankLinkGap(comment, turns, frac) {
+  const link = /^T(\d+)-T(\d+) link$/.exec(comment);
+  if (!link || turns.length < 2) return null;
+  const from = Number(link[1]), to = Number(link[2]);
+  if (from < 1 || from > turns.length || to !== (from % turns.length) + 1) return null;
+  const start = turns[from - 1];
+  const span = wrap01(turns[to - 1] - start);
+  const along = wrap01(frac - start);
+  return along <= span ? 0 : Math.min(along - span, 1 - along);
+}
+
 // ---------------------------------------------------------------- scenery capture
 const K_FNS = ["place", "prop", "backdrop", "groundPlane", "anchor", "pine", "tree", "palm", "conifer", "building",
   "house", "motorhome", "tower", "billboard", "marshalPost", "bush", "signBoard", "ferrisWheel", "floodMast",
@@ -272,22 +302,12 @@ function measure(Tracks, id) {
   // bank zones ------------------------------------------------------
   const zones = def.bankZones || [];
   if (zones.length) {
-    // the trailing comment of each zone row, in source order
-    const zoneLines = [];
-    const bz = src.indexOf("bankZones");
-    if (bz >= 0) {
-      const tail = src.slice(bz).split("\n");
-      for (const l of tail.slice(1)) {
-        if (/^\s*\]/.test(l)) break;
-        if (/\{\s*(frac|turn)\s*:/.test(l)) zoneLines.push(l);
-      }
-    }
+    const comments = bankZoneComments(src);
     const dress = def._sceneryShift || 0;
     const mirror = def.reverse && def.sceneryLapMirror ? -1 : 1;
     const nearestTurn = (f) => { let b = -1, bd = 1; turns.forEach((t, i) => { const d = lapGap(t, f); if (d < bd) { bd = d; b = i; } }); return { t: b + 1, m: bd * L }; };
     zones.forEach((z, i) => {
-      const text = zoneLines[i] || "";
-      const comment = (text.split("//")[1] || "").trim();
+      const comment = comments[i] || "";
       let centre, claim = [];
       if (Number.isFinite(z.turn)) {
         centre = turns[((Math.round(z.turn) - 1) % turns.length + turns.length) % turns.length];
@@ -299,8 +319,8 @@ function measure(Tracks, id) {
       // A turn-anchored zone has no dependency on the other zones. Build its
       // contribution in isolation: a stronger bank nearby can otherwise win
       // the search through the combined profile (both Pouhon apexes reported
-      // at Fagnes). Frac anchors share the engine's nearest-unclaimed-apex
-      // re-seating pass, so those must be measured on the complete profile.
+      // at Fagnes). Start with the complete profile for frac anchors, which
+      // share the engine's nearest-unclaimed-apex re-seating pass.
       const turnAnchor = Number.isFinite(z.turn);
       const bankTrack = turnAnchor
         ? Tracks.buildCenterline({ ...def, bankZones: [z] }, { line: false })
@@ -309,12 +329,23 @@ function measure(Tracks, id) {
       let at = centre;
       if (lift) {
         const half = Math.round(((z.widthM || 120) / 2) / (L / n));
-        const k0 = Math.round(centre * n);
+        const k0 = Math.round(centre * n) % n;
         // Nearest first, so a tie between this zone and an equal neighbour's
         // peak (Mexico T8/T9: both 3.0 deg, 87 m apart) resolves to this zone.
         const radius = turnAnchor ? Math.ceil(n / 2) : half * 3;
         let best = -1;
         for (let a = 0; a <= radius; a++) for (const j of a ? [a, -a] : [0]) { const k = ((k0 + j) % n + n) % n; if (lift[k] > best) { best = lift[k]; at = k / n; } }
+        const paintedHalf = Math.max(1, Math.round((z.widthM || 40) / (L / n) / 2));
+        if (!turnAnchor && claim.length && lapGap(at, k0 / n) * n > paintedHalf) {
+          // A taller neighbour can win the wide search even when this zone
+          // stayed at its authored station. Confirm the isolated peak and its
+          // contribution to the actual build before attributing that station.
+          const own = Tracks.buildCenterline({ ...def, bankZones: [z] }, { line: false }).bankP?.lift;
+          if (own?.[k0] > 0 && own.every(value => value <= own[k0])) {
+            const other = Tracks.buildCenterline({ ...def, bankZones: zones.filter((_, j) => j !== i) }, { line: false }).bankP;
+            if (lift[k0] > (other?.lift[k0] ?? 0)) at = k0 / n;
+          }
+        }
       }
       const near = nearestTurn(at);
       let m, bad, detail;
@@ -324,6 +355,7 @@ function measure(Tracks, id) {
         /^T\d+ exit, measured peak (\d+(?:\.\d+)?) m after apex$/i.exec(comment);
       const continuousBank = !turnAnchor && claim.length === 2 && claim[1] === claim[0] + 1 &&
         /^T\d+-T\d+ continuous bank$/.test(comment);
+      const linkGap = turnAnchor ? null : bankLinkGap(comment, turns, at);
       if (exitStation) {
         const stationM = Number(exitStation[1]);
         const apex = turns[claim[0] - 1];
@@ -348,6 +380,10 @@ function measure(Tracks, id) {
         }
         bad = m > L / n / 2 || !covered;
         detail = `claims continuous T${claim[0]}–T${claim[1]} span, peaks at ${at.toFixed(4)} (${covered ? "continuous camber" : "span not covered"})`;
+      } else if (linkGap !== null) {
+        m = linkGap * L;
+        bad = m > L / n / 2;
+        detail = `claims ${comment}, builds at ${at.toFixed(4)}`;
       } else if (claim.length) {
         m = Math.min(...claim.map((t) => lapGap(turns[t - 1], at) * L));
         bad = m > BANK_M;
@@ -446,7 +482,7 @@ function audit(ids, Tracks) {
   return rows;
 }
 
-module.exports = { audit, measure, cornersIn, lineLabels, stableKey, context, kinkAt, TURN_M, BANK_M, KIT_M };
+module.exports = { audit, measure, cornersIn, lineLabels, bankZoneComments, bankLinkGap, stableKey, context, kinkAt, TURN_M, BANK_M, KIT_M };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
