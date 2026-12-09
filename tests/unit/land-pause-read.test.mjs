@@ -53,7 +53,8 @@ const DISPATCH = JSON.stringify([{ number: 12, title: "Dispatch" }]);
 const built = (r) => r.calls.filter((c) => c.startsWith("node tools/ci/merge-train.mjs --build")).length;
 
 test("train pause read: GITHUB_TOKEN, not LAND_TOKEN's shared user quota; no pause builds", () => {
-  assert.equal(build.env.GITHUB_TOKEN, "${{ github.token }}");
+  // APP TOKEN (#9633): the apex26-ci app token when it mints, else the job token; never LAND_TOKEN.
+  assert.equal(build.env.GITHUB_TOKEN, "${{ steps.app.outputs.token || github.token }}");
   assert.equal(LAND.jobs.train.permissions.issues, "read", "the job token may read the Dispatch issue and its events");
   const r = run(build.run);
   assert.equal(r.status, 0, r.stderr);
