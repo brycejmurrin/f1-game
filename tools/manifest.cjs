@@ -1050,6 +1050,7 @@ const DEFERRED = {
     "js/render/three/tlx-post-discard.js",   // TLXShaders.postDiscard: read when postChain() builds a chain, not at eval
     "js/render/three/tlx-post.js",
     "js/render/three/tlx-mem.js",
+    "js/render/three/tlx-mirror-release.js",   // TLXMirrorRelease: releaseGeoMirrors, the static CPU-mirror release (before tlx.js, #9718 m2)
     "js/render/three/tlx-texpool.js",
     "js/render/three/tlx-mirror.js",
     "js/render/three/tlx-matpack.js",
@@ -1821,6 +1822,7 @@ const DEFERRED_EDGES = [
   ["js/render/three/tlx-util.js", "js/render/three/tlx.js"],     // tlx.js destructures TLXUtil at eval
   ["js/render/three/tlx-texpool.js", "js/render/three/tlx.js"],  // tlx.js calls TLXTexPool.create at TLX.create
   ["js/render/three/tlx-debug.js", "js/render/three/tlx.js"],     // TLX.create calls TLXDebug.create for __tlx
+  ["js/render/three/tlx-mirror-release.js", "js/render/three/tlx.js"], // TLX.create calls TLXMirrorRelease.create
   ["js/render/shared/soft-waiters.js", "js/render/three/tlx-softblit.js"], // notify / await at call time
   ["js/render/three/tlx-softblit.js", "js/render/three/tlx.js"], // TLX.create calls TLXSoftBlit.create
 ];

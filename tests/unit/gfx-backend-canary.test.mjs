@@ -6085,12 +6085,13 @@ test("TLX builds its SSR MRT node once, not once per frame", () => {
 // (lavapipe draws the road at every tier). Two rules keep it shut.
 test("the geometry mirror sweep caches bounds before it frees, and never runs on a phone", () => {
   const tlx = read("js/render/three/tlx.js");
+  const mirrorRel = read("js/render/three/tlx-mirror-release.js");   // releaseGeoMirrors since #9718 m2
 
   // 1. Bounds are computed BEFORE any array is emptied. three's render walk
   //    computes a bounding sphere for every drawn object when sortObjects is
   //    on, culled or not, and it reads position.array to do it.
-  const rel = tlx.slice(tlx.indexOf("function releaseGeoMirrors("));
-  const body = rel.slice(0, rel.indexOf("\n      }"));
+  const rel = mirrorRel.slice(mirrorRel.indexOf("function releaseGeoMirrors("));
+  const body = rel.slice(0, rel.indexOf("\n    }"));
   const boundsAt = body.indexOf("computeBoundingSphere()");
   // The free is `a.array = null`, and it MUST be null rather than a zero-length
   // typed array — the same rule releaseMirrors carries above, for the same
@@ -6102,7 +6103,7 @@ test("the geometry mirror sweep caches bounds before it frees, and never runs on
   // accounting, not allocation — so this guard stands on the hardware A/B alone.
   // COMMENTS STRIPPED, for the reason recorded above: the first version of the
   // sibling check matched the prose explaining the rule and failed a good file.
-  const bodyCode = fnBody(code("js/render/three/tlx.js"), "releaseGeoMirrors");
+  const bodyCode = fnBody(code("js/render/three/tlx-mirror-release.js"), "releaseGeoMirrors");
   const dropAt = bodyCode.indexOf("a.array = null");
   assert.ok(boundsAt > 0, "releaseGeoMirrors no longer caches the bounding sphere");
   assert.ok(dropAt > 0, "releaseGeoMirrors no longer frees anything — check this test, not the code");

@@ -3,13 +3,13 @@
  * #7151). Fake geometries and a fake backend: the WebGPU keep, the bounds gate, the Instanced / Dynamic / Stream skips,
  * the not-yet-uploaded keep (no __tlxFreed, so the next sweep retries), the NULL drop and its byte count, the index left
  * alone, the ledger note, and the renderer read at call time (TLX.create assigns it after the function exists).
- * rig()'s loader is the only part that knows where the function lives; every test body is unchanged across the move. */
+ * rig()'s loader is the only part that knows where the function lives (since the move: TLXMirrorRelease.create, given
+ * the getter TLX.create passes); the move re-pointed the loader alone, and every test body is unchanged across it. */
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { read } from "../helpers/root.mjs";
-import { fnSource } from "../helpers/fn-source.mjs";
 
 const THREE = { StaticDrawUsage: 35044, DynamicDrawUsage: 35048, StreamDrawUsage: 35040 };
 
@@ -17,14 +17,12 @@ function rig({ webgpu = false } = {}) {
   const noted = [];
   const ledger = { note(a) { noted.push(a); } };
   const isWebGPU = () => webgpu;
-  const rel = "js/render/three/tlx.js";
-  const src = `(function (THREE, isWebGPU, _mirrorLedger) {
-    let renderer;
-    ${fnSource(read(rel), "function releaseGeoMirrors(g) {")}
-    return { release: releaseGeoMirrors, setRenderer: (r) => { renderer = r; } };
-  })`;
-  const make = vm.runInContext(src, vm.createContext({ Math }), { filename: absSrc(rel) });
-  const h = make(THREE, isWebGPU, ledger);
+  let renderer;
+  const rel = "js/render/three/tlx-mirror-release.js";
+  const ctx = vm.createContext({ Math, Object });
+  vm.runInContext(read(rel) + "\nglobalThis.TLXMirrorRelease = TLXMirrorRelease;", ctx, { filename: absSrc(rel) });
+  const h = { release: ctx.TLXMirrorRelease.create({ THREE, isWebGPU, renderer: () => renderer, ledger }).release,
+    setRenderer: (r) => { renderer = r; } };
   return { release: h.release, setRenderer: h.setRenderer, noted };
 }
 
