@@ -719,6 +719,7 @@
     "// #7604: GGX alpha floor (puddle / lamp glint) pinned identically on GLX, TLX and WGX. < 1 s, no browser.",
     "tests/unit/ggx-roughness-floor.test.mjs",
     "tests/unit/gh-body-adopt.test.mjs",
+    "tests/unit/gh-body-plan-slice.test.mjs",
     "tests/unit/gh-body-reads.test.mjs",
     "tests/unit/gh-cli.test.mjs",
     "// gh-rows: shared GitHub row helpers (closing keywords, batch members, pagination) moved out of the retired dispatch.mjs (#6536). < 0.1 s.",
