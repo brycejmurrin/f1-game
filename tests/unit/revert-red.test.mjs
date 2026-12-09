@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { parse as parseYAML } from "yaml";
-import { decide, gather, publicationStanding, mergePaused, mergedPullOf, trainCars, revertBody, ownerComment, commitMessage, revertBranch,
+import { decide, gather, publicationStanding, mergePaused, mergedPullOf, trainCars, revertBody, ownerComment, notifyRollback, commitMessage, revertBranch,
   FIXER_LABEL as TOOL_FIXER, TRAIN_MARK as TOOL_TRAIN_MARK, REVERT_MARK, REVERT_LABELS, PAUSE_LABEL } from "../../tools/ci/revert-red.mjs";
 import { baseVerdict, fixerProof, FIXER_LABEL } from "../../tools/ci/merge-gate.mjs";
 import { TRAIN_MARK } from "../../tools/ci/merge-train.mjs";
@@ -70,20 +70,114 @@ test("every other stand-down gives no act", () => {
   }
 });
 
-test("a merged train is reverted whole and names its cars", () => {
-  const body = `train\n<!-- merge-train ${JSON.stringify({ base: PARENT, cars: [{ pr: 11, head: SIDE }, { pr: 12, head: SIDE }] })} -->`;
-  const v = decide(input({ pull: pull({ head: { ref: "train/20261207T1000-11-12" }, body }) }));
-  assert.equal(v.act, "revert", v.reason);
-  assert.equal(v.plan.train, true);
-  assert.deepEqual(v.plan.cars, [11, 12]);
-  const b = revertBody(v.plan);
-  const mark = JSON.parse(REVERT_MARK.exec(b)[1]);
-  assert.deepEqual([mark.red, mark.pr, mark.cars, mark.run], [RED, 4242, [11, 12], 900]);
-  const [car, own] = [ownerComment(v.plan, 77, 11).split("\n"), ownerComment(v.plan, 77, 4242).split("\n")];
-  assert.equal(car[0].split(". pages")[0], "revert-red: this PR's merge was reverted (a car of train #4242, reverted whole)");
-  assert.equal(car[2], "- revert PR: #77");
-  assert.equal(own[0].split(". pages")[0], "revert-red: this PR's merge was reverted");
-  assert.equal(commitMessage(v.plan).split("\n")[0], "Revert the merge of #4242 (red tip aaaaaaaa)");
+test("a whole-train rollback records each car head and gives only that car's replay scope", () => {
+  const cars = [{ pr: 11, head: SIDE }, { pr: 12, head: RED }];
+  const body = `train\n<!-- merge-train ${JSON.stringify({ base: PARENT, cars })} -->`;
+  const { act, plan } = decide(input({ pull: pull({ head: { ref: "train/20261207T1000-11-12" }, body }) }));
+  assert.equal(act, "revert");
+  assert.equal(plan.train, true);
+  assert.deepEqual(plan.cars, cars);
+  const revert = revertBody(plan);
+  const mark = JSON.parse(REVERT_MARK.exec(revert)[1]);
+  assert.deepEqual([mark.red, mark.pr, mark.cars, mark.run], [RED, 4242, cars, 900]);
+  for (const { pr, head } of cars) {
+    const lines = ownerComment(plan, 77, pr).split("\n");
+    assert.equal(lines[0].split(". Pages")[0], "revert-red: this car of train #4242 has a proposed rollback");
+    assert.equal(lines[2], "- revert PR: #77");
+    assert.equal(lines[3], `- car #${pr} boarded at \`${head}\`.`);
+    assert.equal(lines[4], "- to re-land: After the rollback merges, reconstruct only the intended car changes on the current deploy tip. Review any dependencies separately and open a fresh PR.");
+    assert.equal(lines.at(-1), `<!-- revert-red-notice 77:${pr} -->`);
+  }
+  assert.equal(commitMessage(plan).split("\n")[0], "Revert the merge of #4242 (red tip aaaaaaaa)");
+});
+
+test("a completed solo rollback says it merged and allows the solo inverse and fix", () => {
+  const { plan } = decide(input());
+  const notice = ownerComment(plan, 77, plan.pr, { merged: true }).split("\n");
+  assert.equal(notice[0].split(". Pages")[0], "revert-red: this PR was rolled back");
+  assert.equal(notice[3], "- to re-land: After the rollback merges, open a fresh PR from the deploy tip with the inverse of the rollback and the fix.");
+});
+
+function rollbackFixture(overrides = {}) {
+  return {
+    number: 77, state: "open", merged_at: null, html_url: "https://github.com/o/r/pull/77",
+    base: { ref: DEPLOY }, head: { ref: revertBranch(RED), repo: { full_name: REPO } },
+    body: revertBody({ ...decide(input()).plan, train: true, cars: [{ pr: 11, head: SIDE }, { pr: 12, head: PARENT }] }),
+    ...overrides,
+  };
+}
+
+function notices({ firstFailure = null, committed = false, comments = new Map() } = {}) {
+  const writes = [], logs = [];
+  let waits = 0;
+  return {
+    comments, writes, logs, waits: () => waits,
+    options: { deployBranch: DEPLOY, repo: REPO, wait: () => { waits++; }, log: (line) => logs.push(line), request: (route, opts) => {
+      const pr = Number(route.split("/")[1]);
+      const received = comments.get(pr) || [];
+      if (!opts) {
+        const page = Number(new URLSearchParams(route.split("?")[1]).get("page"));
+        return { json: received.slice((page - 1) * 100, page * 100) };
+      }
+      assert.equal(opts.method, "POST");
+      assert.deepEqual(opts.retries, [], "the transport must not blindly retry a comment POST");
+      writes.push(pr);
+      if (pr === firstFailure) {
+        firstFailure = null;
+        if (committed) comments.set(pr, [...received, opts.body]);
+        return { error: "HTTP 503", status: 503 };
+      }
+      comments.set(pr, [...received, opts.body]);
+      return { json: opts.body };
+    } },
+  };
+}
+
+test("a transient car or wrapper failure retries only that recipient", () => {
+  for (const missing of [11, 4242]) {
+    const mock = notices({ firstFailure: missing });
+    const rollback = rollbackFixture();
+    assert.deepEqual(notifyRollback(rollback, mock.options), []);
+    assert.deepEqual(mock.writes, [4242, 11, 12, missing]);
+    assert.equal(mock.waits(), 1);
+    assert.deepEqual(notifyRollback(rollback, mock.options), []);
+    assert.deepEqual(mock.writes, [4242, 11, 12, missing]);
+    for (const pr of [4242, 11, 12]) assert.equal(mock.comments.get(pr).length, 1);
+  }
+});
+
+test("a lost POST response is recovered by rereading the recipient marker", () => {
+  const mock = notices({ firstFailure: 11, committed: true });
+  assert.deepEqual(notifyRollback(rollbackFixture(), mock.options), []);
+  assert.deepEqual(mock.writes, [4242, 11, 12]);
+  assert.equal(mock.comments.get(11).length, 1);
+});
+
+test("legacy number-only rollback notices are recovered after merge and legacy receipts suppress duplicates", () => {
+  const legacy = (number) => ({ body: `revert-red: this PR's merge was reverted.\n- revert PR: #${number}\nPosted by revert-red.yml (tools/ci/revert-red.mjs).` });
+  const comments = new Map([[4242, [...Array.from({ length: 100 }, () => ({ body: "other comment" })), legacy(77)]], [12, [legacy(770)]]]);
+  const mock = notices({ comments });
+  const body = `<!-- revert-red ${JSON.stringify({ red: RED, pr: 4242, train: true, cars: [11, 12], run: 900 })} -->`;
+  const rollback = rollbackFixture({ body, state: "closed", merged_at: "2026-12-07T10:15:00Z" });
+  assert.deepEqual(notifyRollback(rollback, mock.options), []);
+  assert.deepEqual(mock.writes, [11, 12], "read across the wrapper's later page and distinguish rollback #77 from #770");
+  const lines = mock.comments.get(11)[0].body.split("\n");
+  assert.equal(lines[0].split(". Pages")[0], "revert-red: this car of train #4242 was rolled back");
+  assert.equal(lines[3], "- car #11's exact head was not recorded. Recover it from train #4242 before re-landing.");
+  assert.deepEqual(notifyRollback({ ...rollback, merged_at: null }, mock.options), []);
+  assert.deepEqual(mock.writes, [11, 12], "a closed unmerged rollback has no current notice");
+});
+
+test("an unreadable comment inventory refuses that recipient and leaves a partial-delivery warning", () => {
+  const mock = notices();
+  const request = mock.options.request;
+  mock.options.request = (route, opts) => route === "issues/11/comments?per_page=100&page=1"
+    ? { error: "HTTP 403", status: 403 }
+    : request(route, opts);
+  assert.deepEqual(notifyRollback(rollbackFixture(), mock.options), [11]);
+  assert.deepEqual(mock.writes, [4242, 12]);
+  assert.equal(mock.waits(), 0);
+  assert.deepEqual(mock.logs, ["commented on #4242", "commented on #12", "::warning::revert-red: rollback #77 notice still missing for #11: HTTP 403"]);
 });
 
 test("pure helpers: merged PR lookup, train cars, branch name", () => {
