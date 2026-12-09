@@ -501,7 +501,7 @@ const CSS_PRELOAD = [
 // Title paints #overlay / #title / #menu-buttons (tokens, components, title,
 // menus, responsive). Everything below is a [hidden] screen or dialog at
 // first paint — defer it. Keep every deferred file as rel=stylesheet (sw.js
-// essential-set). fonts-hud.css is Barlow + unused Titillium @font-face.
+// essential-set). fonts-hud.css declares deferred Barlow and upright Titillium faces.
 const CSS_DEFERRED = [
   "css/tuner.css", "css/carsetup.css", "css/hud.css", "css/hud-formats.css", "css/fonts-hud.css", "css/touch-button-colors.css", "css/touch-controls.css",
   "css/overlays.css", "css/loading.css", "css/a11y-loading.css",
