@@ -153,10 +153,10 @@ for (const mode of ["buttons", "touch", "keyboard"]) {
   for (const route of routes) {
     const keyboard = mode === "keyboard";
     const released = route === "bypass" || route === "pause" || route === "countdown";
-    const name = keyboard && released
-      ? `#9735: keyboard released during Pause or Resume countdown starts centered (${route})`
-      : `${mode}: ${route} preserves the right steering state on the first live tick`;
-    test(name, () => {
+    const behavior = keyboard && released
+      ? "#9735: keyboard released during Pause or Resume countdown starts centered"
+      : `${mode} preserves the right steering state on the first live tick`;
+    test(`${behavior} (${route})`, () => {
       const bypass = route.includes("bypass");
       const { Input, clock, pause, resume, experience, canvas, right, key } = bootInput({ coarse: !keyboard, webdriver: bypass });
       const fireDrag = (type, clientX) => canvas.fire(type, { changedTouches: [{ identifier: 1, clientX, clientY: 130 }] });
