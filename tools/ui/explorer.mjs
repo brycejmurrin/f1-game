@@ -6,7 +6,7 @@ import path from "node:path";
 import { assertRepoOutput } from "../lib/output-paths.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { makeFlags } from "../lib/cli-args.mjs";
+import { makeFlags, argReader } from "../lib/cli-args.mjs";
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
 import { chromiumArgsForBackend } from "../shot/probe-page.mjs";
 import { SCREENS } from "./menu-screens.mjs";
@@ -55,11 +55,7 @@ export function parseOptions(argv) {
   const f = makeFlags(argv, FLAGS);
   // The shared reader treats leading '-' as a flag. Preserve numeric negatives
   // here so invalid budgets are rejected rather than silently using defaults.
-  const flag = (name, fallback) => {
-    const equal = argv.find((a) => a.startsWith(name + "="));
-    if (equal !== undefined) return equal.slice(name.length + 1);
-    const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : fallback;
-  };
+  const flag = argReader(argv, { stop: "", emptyEq: "empty" });
   const positional = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];

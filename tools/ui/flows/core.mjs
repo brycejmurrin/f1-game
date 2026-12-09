@@ -4,7 +4,7 @@
 // The probes that gather the evidence live in ./probes.mjs (Chromium; parent-only).
 import os from "node:os";
 import path from "node:path";
-import { makeFlags, CliArgError } from "../../lib/cli-args.mjs";
+import { makeFlags, CliArgError, argReader } from "../../lib/cli-args.mjs";
 import { assertRepoOutput } from "../../lib/output-paths.mjs";
 import { FLOW_DOOR_SPEC, menuDoor } from "../menu-readiness.mjs";
 
@@ -66,12 +66,7 @@ const BOOLEAN = ["--touch", "--mouse", "--list", "--help"];
 /** Parse argv (both `--x=v` and `--x v`). Throws CliArgError on a bad invocation. */
 export function parseOptions(argv, { root = process.cwd() } = {}) {
   const f = makeFlags(argv, FLAGS);
-  const flag = (name, fallback = null) => {
-    const eq = argv.find((a) => a.startsWith(name + "="));
-    if (eq !== undefined) return eq.slice(name.length + 1);
-    const i = argv.indexOf(name);
-    return i >= 0 ? argv[i + 1] : fallback;
-  };
+  const flag = argReader(argv, { stop: "", emptyEq: "empty", missing: "next" });
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith("--")) throw new CliArgError(`Unexpected argument ${a}`);
@@ -79,7 +74,7 @@ export function parseOptions(argv, { root = process.cwd() } = {}) {
     if (!a.includes("=")) { if (argv[i + 1] === undefined || argv[i + 1].startsWith("--")) throw new CliArgError(`${a} requires a value`); i++; }
   }
   const list = (name, all) => {
-    const raw = flag(name);
+    const raw = flag(name, null);
     if (raw === null) return [...all];
     const items = [...new Set(String(raw).split(",").map((v) => v.trim()).filter(Boolean))];
     if (!items.length) throw new CliArgError(`${name} requires at least one value`);
@@ -97,7 +92,7 @@ export function parseOptions(argv, { root = process.cwd() } = {}) {
   if (width < 240 || width > 3840 || height < 240 || height > 2160) throw new CliArgError("--viewport: width 240..3840, height 240..2160");
   if (f.has("--touch") && f.has("--mouse")) throw new CliArgError("--touch and --mouse are exclusive");
   const outDir = assertRepoOutput(root, path.resolve(root, flag("--out", "artifacts/ui-flows")), CliArgError);
-  const diff = flag("--diff");
+  const diff = flag("--diff", null);
   if (diff !== null && !String(diff).trim()) throw new CliArgError("--diff requires a flows.json path");
   return { checks: CHECKS.filter((c) => checks.includes(c)), doors, viewport: { width, height }, touch: !f.has("--mouse"),
     outDir, diff: diff === null ? null : path.resolve(root, diff), list: f.has("--list"), help: f.has("--help") };

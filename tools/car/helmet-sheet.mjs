@@ -21,6 +21,7 @@ import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import sharp from "sharp";
+import { argReader } from "../lib/cli-args.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
@@ -33,10 +34,8 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log(HELP.trim());
   process.exit(0);
 }
-const flag = (name, dflt) => {
-  const hit = process.argv.slice(2).find((a) => a.startsWith("--" + name + "="));
-  return hit ? hit.slice(name.length + 3) : dflt;
-};
+// `--name=v` as before; the space form `--name v` is now read too (argReader).
+const flag = argReader(process.argv.slice(2), { prefix: "--", emptyEq: "empty" });
 
 const Helmets = new Function(readFileSync(resolve(ROOT, "js/car/helmets.js"), "utf8") + "; return Helmets;")();
 const Teams = new Function(readFileSync(resolve(ROOT, "js/core/mat4.js"), "utf8") + ";\n" + readFileSync(resolve(ROOT, "js/data/teams.js"), "utf8") + "; return Teams;")();
