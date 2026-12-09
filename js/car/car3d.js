@@ -217,7 +217,7 @@ const Car3D = (function () {
     mirrorLightAnchors, cockpitMirrorGlass,
     buildPartRecipes, aeroLevelOf, aeroStyleOf,
     buildSharedChassis, bodyAnchors, fitBodyDetails, addInletMouth,
-    buildSidepodBodywork, buildEngineCoverBodywork, addNoseSDuct, CAR_HALF, buildExhaust,
+    buildSidepodBodywork, buildEngineCoverBodywork, addNoseSDuct, CAR_HALF, buildExhaust, buildPodInlets,
   } = body;
 
   const { PH_HALO, PH_HOOP, PH_MIRROR, PH_RIM, FINISH_FIELDS, finishPass, refinish } = CarMaterials;   // finish stand-ins
@@ -1000,106 +1000,8 @@ const Car3D = (function () {
     }
 
     part("bodyDetail");
-    const engInlet = engStyle && engStyle.inlet != null ? engStyle.inlet
-                   : (tier("engine") === 2 ? 2 : tier("engine") === 0 ? 0 : 1);
-    for (const s of [-1, 1]) {
-      const inlet = podGeom.inlet;
-      if (!podGeom.conceptInlet && !anchors.podSculpt) {
-        if (engInlet === 0) {
-          // Letterbox: the shallowest duct on the grid, and no lip at all.
-          addInletMouth(out, s * inlet.x, inlet.y, inlet.z,
-                        inlet.width * 0.75, inlet.height * 0.38, c1, 0.034, 0);
-        } else if (engInlet === 2) {
-          addInletMouth(out, s * inlet.x, inlet.y, inlet.z,
-                        inlet.width * 0.92, inlet.height * 0.82, c1, 0.075, 0.016);
-          // Splitter bar across the throat — a wide mouth needs one or it reads
-          // as a missing panel rather than a radiator.
-          addBox(out, s * inlet.x, inlet.y, inlet.z - 0.030,
-                 inlet.width * 0.86, 0.012, 0.014, CARBON, SURFACES.carbon);
-        } else if (engInlet === 3) {
-          for (const dx of [-1, 1])
-            addInletMouth(out, s * (inlet.x + dx * inlet.width * 0.22), inlet.y, inlet.z,
-                          inlet.width * 0.34, inlet.height * 0.88, c1, 0.060, 0.010);
-        } else {
-          // Reverse-P (2026 field majority): tall inboard stem, not a square scoop.
-          addInletMouth(out, s * (inlet.x - inlet.width * 0.12),
-                        inlet.y + inlet.height * 0.08, inlet.z,
-                        inlet.width * 0.48, inlet.height * 0.88, c1, 0.055, 0.012);
-        }
-      }
-      const fenceN = Math.max(0, Math.min(10, Math.round(floorStyle.fences)));
-      const fenceH = Math.max(0.6, Math.min(2.25, floorStyle.fenceH));
-      const fenceStep = fenceN > 1 ? 1.08 / (fenceN - 1) : 0;
-      // Floor fences sit outboard of the pod and stay under the sponsor board
-      // (yFrac 0.32..0.80) so a side ray hits the board first (body-split);
-      // tall STYLE fences climbed to 0.58, into the board (#3111 F14).
-      const fenceCap = (z) => {
-        const pod = anchors.podAt(z);
-        const frac = 0.28 + 0.02 * Math.max(0, Math.min(1, (fenceH - 1.0) / 1.25));
-        return pod.bottom + frac * (pod.top - pod.bottom);
-      };
-      // One capped top line for the row (each fence capped itself off the stepped pod bottom: a
-      // 99-210 mm staircase), straight nose-to-tail and dropped under every cap. The ends stay
-      // upright plates (Bryce 2026-10-20: crisp fence edges; only the rail is smoothed).
-      const fz0 = 0.515, fz1 = 0.325 - (fenceN - 1) * fenceStep;
-      const capLine = (z) => fenceCap(fz0) + (fenceCap(fz1) - fenceCap(fz0)) * (fz0 - z) / (fz0 - fz1);
-      let capDrop = 0;
-      for (let i = 0; i < fenceN; i++) for (const dz of [0.095, 0, -0.095]) capDrop = Math.max(capDrop, capLine(0.42 - i * fenceStep + dz) - fenceCap(0.42 - i * fenceStep + dz));
-      const fenceTop = (z) => Math.max(railTop(z) + 0.018, Math.min(0.160 + rideDY + 0.132 * fenceH, capLine(z) - capDrop));
-      zone("floor", () => { for (let i = 0; i < fenceN; i++) {
-        const fz = 0.42 - i * fenceStep;
-        addStationLoft(out, [0.095, -0.095].map((dz) => {   // seated on the rail, overhanging its face by 8 mm
-          const z = fz + dz, u = (0.095 - dz) / 0.19;
-          const r = railAt(z), w = 0.028 - 0.006 * u, x = s * (r.x + r.w / 2 + w / 2 - 0.008);
-          const yb = railTop(z) + 0.0006, yt = fenceTop(z);
-          return [[x - w / 2, yb, z], [x + w / 2, yb, z], [x + w / 2, yt, z], [x - w / 2, yt, z]];
-        }), CARBON);
-      } });
-      const edgeLip = Math.max(0, Math.min(2, floorStyle.edgeLip || 0));
-      if (edgeLip > 0) {
-        const ef = floorEdgeAt(0.50), er = floorEdgeAt(-1.10);
-        addSpan(out,
-          { z: 0.50, x: s * (ef + 0.006), y: 0.080 + rideDY,
-            w: 0.014, h: 0.038 + 0.028 * edgeLip },
-          { z: -1.10, x: s * (er + 0.006), y: 0.094 + rideDY,
-            w: 0.012, h: 0.034 + 0.026 * edgeLip },
-          CARBON, null, SURFACES.carbon);
-        addBeveledSpan(out,
-          { z: 0.50, x: s * (ef + 0.030 + 0.055 * edgeLip), y: 0.118 + rideDY,
-            w: 0.038 + 0.065 * edgeLip, h: 0.012 + 0.006 * Math.max(0, edgeLip - 1) },
-          { z: -1.10, x: s * (er + 0.028 + 0.050 * edgeLip), y: 0.138 + rideDY,
-            w: 0.032 + 0.058 * edgeLip, h: 0.010 + 0.005 * Math.max(0, edgeLip - 1) },
-          0.004, accentC, null, SURFACES.paint);
-      }
-      if (Math.round(floorStyle.gurney || 0) > 0) {
-        const er = railAt(-1.12).x;   // sits on the rail top, wherever the tyre tuck put it
-        addBox(out, s * (er + 0.012), railTop(-1.12) + 0.011, -1.12,
-               0.026, 0.024, 0.014, CARBON, SURFACES.carbon);
-      }
-      if (Math.round(floorStyle.scroll || 0) > 0) {
-        const es = floorEdgeAt(-1.12), et = floorEdgeAt(-1.38);
-        addSpan(out,
-          { z: -1.08, x: s * (es + 0.010), y: 0.128 + rideDY, w: 0.022, h: 0.028 },
-          { z: -1.38, x: s * (et + 0.016), y: 0.172 + rideDY, w: 0.018, h: 0.050 },
-          CARBON, null, SURFACES.carbon);
-      }
-      const TI = [0.62, 0.60, 0.56];
-      const skids = Math.max(0, Math.min(2, Math.round(floorStyle.skid || 0)));
-      for (let i = 0; i < skids; i++) {
-        const sz = 0.30 - i * 1.10;
-        const z0 = sz + 0.16, z1 = sz - 0.16;
-        addSpan(out,
-          { z: z0, x: s * (floorEdgeAt(z0) - 0.09), y: 0.062 + rideDY, w: 0.20, h: 0.010 },
-          { z: z1, x: s * (floorEdgeAt(z1) - 0.09), y: 0.062 + rideDY, w: 0.20, h: 0.010 },
-          CARBON, null, SURFACES.carbon);
-        addBox(out, s * (floorEdgeAt(sz) - 0.09), 0.050 + rideDY, sz, 0.145, 0.014, 0.22,
-               TI, SURFACES.metal);
-        for (const bz of [sz + 0.09, sz - 0.09]) {
-          addBox(out, s * (floorEdgeAt(bz) - 0.012), 0.070 + rideDY, bz, 0.014, 0.008, 0.014,
-                 [0.50, 0.48, 0.44], SURFACES.metal);
-        }
-      }
-    }
+    buildPodInlets(out,   // CarBodyGeom (#9660 m1)
+      { podGeom, anchors, engStyle, engTier: tier("engine"), c1, floorStyle, rideDY, railTop, railAt, floorEdgeAt, zone, accentC });
     if (Math.round(floorStyle.plank || 0) > 0 && !ckpt) {
       const PLANK = [0.52, 0.40, 0.22];
       addSpan(out,
