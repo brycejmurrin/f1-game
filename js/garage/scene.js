@@ -133,22 +133,9 @@ function buildShell(out, liv, L) {
   // `front`/`rear`, so there is nothing to gain by finding it a flat-keyed one.
   panelGrid(out, [-W, CEIL_Y, Z_BACK], [W * 2, 0, 0], [0, 0, Z_DOOR - Z_BACK], 4, 4,
     [0, -1, 0], () => (LW ? LW.ceil : DARK));
-  // Roof truss is its own mesh (buildTruss): the TOP preset looks down through
+  // Roof truss is its own mesh: the TOP preset looks down through
   // the ceiling, and the cross-members laid over the car have to hide there.
 }
-function buildTruss(out, L, bay) {
-  if (GarageDress.lookTruss(out, L)) return;
-  for (let s = -1; s <= 1; s += 2)
-    block(out, s * 2.6, CEIL_Y - 0.42, 0, 0.06, 0.06, (Z_DOOR - Z_BACK) / 2, STEEL, MAT.METAL);
-  for (let i = 0; i <= 4; i++) {
-    const z = Z_BACK + (Z_DOOR - Z_BACK) * (i / 4);
-    block(out, 0, CEIL_Y - 0.42, z, 2.7, 0.05, 0.06, STEEL, MAT.METAL);
-    // Hanger rods to the roof: the truss hung 0.42 m under the ceiling held by
-    // nothing. Setup-screen bay only (`bay`); the trackside rows keep their tri budget.
-    if (bay) for (let s = -1; s <= 1; s += 2) block(out, s * 2.6, CEIL_Y - 0.185, z, 0.015, 0.185, 0.015, STEEL, MAT.METAL);
-  }
-}
-
 // ── props ──────────────────────────────────────────────────────────────────
 // Grouped BY WALL, and each group is drawn only while the eye is on the inside
 // of its wall. The shell gets this for free from back-face culling; a solid
@@ -1138,7 +1125,7 @@ function buildStatic(liv, opts) {
   // propsGeo. The truss used to live inside buildShell; keep calling it here
   // so extracting it for the TOP hide does not drop 84 tris × 12 bays from
   // monaco/monza STRIP (1008 tris). The live bay draws trussMesh separately.
-  buildTruss(out);
+  GarageDress.truss(out);
   buildBayFloor(out, liv);
   const led = {};
   for (let i = 0; i < SIDES.length; i++) led[SIDES[i]] = acc();
@@ -1298,7 +1285,7 @@ function rebuild(team, liv, info, ctx) {
     let shell, truss, led, flr, fallback, g;
     GaragePrims.run("room", () => {
       shell = acc(); buildShell(shell, liv, look);
-      if (roof) buildTruss(truss = acc(), look, true);
+      if (roof) GarageDress.truss(truss = acc(), look, true);
       led = {};
       for (let i = 0; i < SIDES.length; i++) led[SIDES[i]] = acc();
       buildLed(led, liv);
