@@ -615,6 +615,45 @@ test('durable capture receipts without a new launch cannot replace browser owner
   }
 });
 
+test('busy capture replay returns typed request recovery without replacing browser ownership', async () => {
+  const requestId = 'original-capture-request';
+  const jobId = 'capture_set-abc-123-012345abcdef';
+  const receipt = {ok:true,jobId,kind:'capture_set',requestState:'launch_committed'};
+  let launches = 0, occupied = false;
+  const gateway = await createGateway({connect: async family => family !== 'apex-tools' ? mockUpstream() : ({
+    ...mockUpstream(),
+    listTools: async () => ({tools:['apex_status','apex_job_status','apex_capture_set'].map(name=>({...probeTool,name}))}),
+    callTool: async ({name, arguments: args}) => {
+      if (name === 'apex_status') return mcpBody({...idleApex,lock:{held:occupied},browserJob:occupied ? {jobId} : null});
+      if (name === 'apex_job_status') return mcpBody(args.requestId === requestId ? receipt : {jobId,state:occupied ? 'running' : 'done'});
+      assert.equal(name,'apex_capture_set');
+      launches++;
+      occupied = true;
+      return mcpBody({...receipt,state:'running'});
+    },
+  })});
+  const call = (name, args = {}) => gateway.call({name,arguments:args});
+  const start = (id) => call('apex_tools__apex_capture_set',{requestId:id});
+  const owner = async () => (await call(BROWSER_STATUS,{target:'playwright'})).structuredContent.owner;
+  try {
+    assert.equal((await start(requestId)).structuredContent.jobId,jobId);
+    const prior = await owner();
+    assert.deepEqual(prior,{family:'apex-tools',guard:'job',jobId});
+    for (const id of [requestId,'new-capture-while-busy']) {
+      const blocked = await start(id);
+      assert.equal(blocked.isError,true);
+      assert.deepEqual(blocked.structuredContent,{
+        ok:false,error:'browser_busy',requestId:id,
+        message:'The browser is occupied. This attempt was not dispatched.',
+        fix:'Check apex_job_status {requestId} with the original ID. A returned jobId identifies the reserved capture.',
+      });
+    }
+    assert.deepEqual((await call('apex_tools__apex_job_status',{requestId})).structuredContent,receipt);
+    assert.deepEqual(await owner(),prior);
+    assert.equal(launches,1);
+  } finally { await gateway.close(); }
+});
+
 test('gateway browser status preserves a terminal capture-set lease and reports cleanup failures', {timeout: 5000}, async () => {
   const calls = [], closes = [];
   const jobId = 'capture_set-abc-123-012345abcdef';

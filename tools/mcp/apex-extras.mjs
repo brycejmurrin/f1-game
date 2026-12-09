@@ -1266,6 +1266,34 @@ export function createExtras(ctx) {
     "Use a random opaque capture request ID.");
   const unavailableRequestReceipt = () => refuse("job_request_receipt_unavailable", "The capture request receipt could not be verified.",
     "Check the durable receipt before submitting another capture.");
+  // Old wrappers have no gate receipt. Only a successful exit and evidence from
+  // the exact reserved producer can recover their launch.
+  function verifiedCaptureRequestLaunch(saved) {
+    try {
+      const job = JSON.parse(readEvidenceBytes(jobManifestPath(saved.jobId), JOB_SUMMARY_MANIFEST_BYTES));
+      if (job?.id !== saved.jobId || job.kind !== saved.kind || job.exitReceipt !== true ||
+          !Array.isArray(job.argv) || !job.argv.every(arg => typeof arg === "string")) return false;
+      const exit = diskExitReceipt(job);
+      if (exit !== 0) return false;
+      if (job.kind === "capture_set") {
+        const [, script, runId, recipe] = job.argv;
+        if (job.argv.length !== 4 || script !== nodeArgv("shot/capture-set.mjs")[1] ||
+            saved.report !== captureSetReportPath(runId) ||
+            saved.inputDigest !== captureIdentity({ kind: job.kind, inputs: JSON.parse(recipe) })) return false;
+        // The sender can disappear before promoting the manifest out of "running".
+        // Classify this bounded copy with the real exit receipt before checking evidence.
+        recordJobVerdict(job, exit);
+        return Boolean(captureSetTerminalEvidence(job));
+      }
+      const [, script, ...args] = job.argv;
+      const [timeout, track, fraction, view, artifact, ...settings] = args;
+      if (!artifact || script !== nodeArgv("shot/capture-job.mjs")[1] ||
+          saved.inputDigest !== captureIdentity({ kind: job.kind, inputs: [timeout, track, fraction, view, ...settings] })) return false;
+      const out = readJobEvidenceOutput(job);
+      return out?.ok === true && out.artifact === path.relative(ROOT, path.resolve(ROOT, artifact)) &&
+        Boolean(jobEvidence(job.kind, out, "capture"));
+    } catch { return false; }
+  }
   function recoverCaptureRequest(files, expected) {
     try { assertSafeOut(files.dir); } catch { return unavailableRequestReceipt(); }
     const saved = readCaptureRequestReservation(files.reservation);
@@ -1278,7 +1306,14 @@ export function createExtras(ctx) {
       return refuse("job_request_conflict", "This request ID belongs to a different capture plan or checkout.",
         "Recover the original job with apex_job_status {requestId}, or choose a new ID for a different capture.");
     }
-    const requestState = readCaptureRequestOutcome(files.outcome, saved.jobId);
+    // An observed gate decision is stronger than the sender's acknowledgement.
+    let requestState = readCaptureRequestOutcome(files.gate, saved.jobId);
+    if (requestState === "pending") requestState = readCaptureRequestOutcome(files.outcome, saved.jobId);
+    if (requestState === "pending" && verifiedCaptureRequestLaunch(saved)) {
+      requestState = "launch_committed";
+      try { publishJobFileOnce(files.outcome, { jobId: saved.jobId, state: requestState }); }
+      catch { /* Proof remains available from the producer even if publication fails. */ }
+    }
     const receipt = { jobId: saved.jobId, kind: saved.kind, requestState,
       ...(saved.kind === "capture_set" && { report: saved.report }) };
     if (expected && requestState === "not_started") {
@@ -1421,14 +1456,19 @@ export function createExtras(ctx) {
       }
       const exitFile = jobExitPath(id);
       const script = [
-        'if read -r gate && [ "$gate" = go ] && [ ! -e "$APEX_JOB_CANCEL_FILE" ]; then "$@"; c=$?',
-        'elif [ -n "$APEX_JOB_GATE_MANIFEST" ] && [ -f "$APEX_JOB_GATE_MANIFEST" ]; then ' +
-          'if [ -n "$APEX_CAPTURE_SET_GATE_REPORT" ]; then "$1" "$2" --gate-aborted; fi; c=125; else exit 125; fi',
+        'record_gate() { if [ -n "$APEX_JOB_REQUEST_GATE" ]; then (' +
+          'receipt=$(mktemp "$APEX_JOB_REQUEST_GATE.tmp.XXXXXXXX") || exit; ' +
+          `printf '{"jobId":"%s","state":"%s"}\\n' "$APEX_JOB_REQUEST_GATE_ID" "$1" > "$receipt" && ln "$receipt" "$APEX_JOB_REQUEST_GATE"; ` +
+          'rm -f "$receipt"); fi; }',
+        'if read -r gate && [ "$gate" = go ] && [ ! -e "$APEX_JOB_CANCEL_FILE" ]; then record_gate launch_committed; "$@"; c=$?',
+        'else record_gate not_started; if [ -n "$APEX_JOB_GATE_MANIFEST" ] && [ -f "$APEX_JOB_GATE_MANIFEST" ]; then ' +
+          'if [ -n "$APEX_CAPTURE_SET_GATE_REPORT" ]; then "$1" "$2" --gate-aborted; fi; c=125; else exit 125; fi; fi',
         'receipt=$(mktemp "$APEX_JOB_EXIT_FILE.tmp.XXXXXXXX") && { printf %s "$c" > "$receipt" && mv -f "$receipt" "$APEX_JOB_EXIT_FILE" || rm -f "$receipt"; }',
         'exit "$c"',
       ].join("; ");
       child = spawnJob("/bin/sh", ["-c", script, "sh", ...plan.argv],
         { cwd: ROOT, detached: true, env: { ...env, APEX_JOB_EXIT_FILE: exitFile, APEX_JOB_CANCEL_FILE: jobCancelPath(id),
+          APEX_JOB_REQUEST_GATE: requestReserved ? requestFiles.gate : "", APEX_JOB_REQUEST_GATE_ID: id,
           APEX_JOB_GATE_MANIFEST: durableBrowserLock || (kind === "capture_set" && captureLease) ? jobManifestPath(id) : "",
           APEX_CAPTURE_SET_GATE_REPORT: kind === "capture_set" && captureLease ? "1" : "" },
           stdio: ["pipe", logFd, errFd] });
