@@ -122,8 +122,9 @@ function buildLtPreview() {
 // "confirm" reads as broken the moment ordinary rendering load eats it — the
 // second, deliberate click landing back on the ARM branch instead of firing.
 let _ltUndo = null;            // snapshot from the last copy, or null
-let _ltArmed = null;           // id of the armed button, or null
-let _ltArmT = 0, _ltFlashT = 0;
+let _ltArm = null;             // Dom.armSlot (#9576 m1), made at the first click; entry.id names the button
+let _ltFlashT = 0;
+const ltArm = () => _ltArm || (_ltArm = Dom.armSlot({ ms: 20000, cls: "on", onExpire: ltDisarm }));
 const LT_SPREAD = [
   ["edits", "MY EDITS"],
   ["look", "FULL LOOK"],
@@ -134,8 +135,8 @@ function ltTargetCount() {
   return Math.max(0, n - 1);
 }
 function ltDisarm() {
-  _ltArmed = null;
-  clearTimeout(_ltArmT); clearTimeout(_ltFlashT);
+  if (_ltArm) _ltArm.disarm();
+  clearTimeout(_ltFlashT);
   for (const [id, label] of LT_SPREAD) if (ltSpreadBtn[id]) {
     ltSpreadBtn[id].textContent = label;
     ltSpreadBtn[id].classList.remove("on");
@@ -148,15 +149,13 @@ function ltFlash(btn, text) {
   _ltFlashT = setTimeout(ltDisarm, 2200);
 }
 function ltSpread(id, btn) {
-  if (_ltArmed !== id) {   // first click arms; arming one disarms the other
+  const slot = ltArm(), armed = slot.armed();
+  if (!armed || armed.id !== id) {   // first click arms; arming one disarms the other
     ltDisarm();
-    _ltArmed = id; btn.classList.add("on");
-    btn.textContent = "COPY TO " + ltTargetCount() + "?";
-    _ltArmT = setTimeout(ltDisarm, 20000);
+    slot.arm(btn, "COPY TO " + ltTargetCount() + "?", { data: { id } });
     return;
   }
-  clearTimeout(_ltArmT);
-  _ltArmed = null; btn.classList.remove("on");
+  slot.take();
   const r = G.copyLightTune(id);
   if (!r.ok) { ltFlash(btn, r.error === "no-edits" ? "NOTHING TUNED" : "NO TRACK"); return; }
   persistLightTune();

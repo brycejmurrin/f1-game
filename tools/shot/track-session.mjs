@@ -37,7 +37,7 @@ import { awaitCaptureReady, mutateCaptureScene, installProbeInit, screenshotPres
 import { parseCaptureOptions, captureContextOptions, captureLaunchOptions, captureScreenshotOptions,
   captureExtension, applyCaptureProfile } from "./capture-options.mjs";
 import { captureBrowserDiagnostics, assertCaptureGpuCapability, startCaptureTrace } from "./capture-diagnostics.mjs";
-import { parseFlags } from "../lib/cli-args.mjs";
+import { argReader, parseFlags } from "../lib/cli-args.mjs";
 import { loadAllModels, loadPlayerModels, readCaptureFallbacks, summarizeCaptureFallbacks, formatCaptureFallbacks, skipBatchesWarning } from "./capture-fallbacks.mjs";
 import { writeSurveyPanel } from "./shot-gallery.cjs";
 
@@ -45,7 +45,8 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, 
 const options = parseCaptureOptions(process.argv.slice(2));
 const argv = options.positionals;
 parseFlags(argv, ["--serve", "--track", "--out", "--backend", "--output-root", "--designs"]);
-const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 && i + 1 < argv.length ? argv[i + 1] : d; };
+// Space form only, and the next token is the value even when it is a flag.
+const flag = argReader(argv, { eq: false, stop: "" });
 const BOOT_MS = 45000, TRACK_MS = 60000, PRESENT_MS = 90000;
 const CAMS = new Set(["park", "eye", "orbit", "cinematic", "trackside"]);
 const TODS = new Set(["day", "dusk", "dawn", "night"]);

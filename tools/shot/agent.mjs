@@ -42,7 +42,7 @@ import { createRequire } from "node:module";
 import { realpathSync } from "node:fs";
 
 import { chromiumArgsForBackend, installProbeInit, raceTrack, waitForApex } from "./probe-page.mjs";
-import { parseFlags } from "../lib/cli-args.mjs";
+import { argReader, parseFlags } from "../lib/cli-args.mjs";
 import { BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
 
 export const AGENT_FRAME_COMMANDS = Object.freeze(["render", "frame", "plan", "visible"]);
@@ -217,12 +217,8 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   const hookQuery = cmd === "help" ? helpHookName(argv) : null;
   if (hookQuery) process.exit(printOneHook(hookQuery));
 
-  const flag = (name, def) => {
-    const equal = argv.find((arg) => arg.startsWith("--" + name + "="));
-    if (equal != null) return equal.slice(name.length + 3);
-    const i = argv.indexOf("--" + name);
-    return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : def;
-  };
+  // Bare names; a "-5" next token IS a value (negative offsets), `--x=` reads "".
+  const flag = argReader(argv, { prefix: "--", emptyEq: "empty", stop: "--", blank: false });
   const has = (name) => argv.includes("--" + name);
   const num = (name, def) => {
     const v = flag(name, null);

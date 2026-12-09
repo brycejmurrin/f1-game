@@ -24,6 +24,7 @@ import { githubToken, NO_TOKEN_HINT } from "../ci/github-token.mjs";
 import { proxyFetch } from "../lib/proxy-fetch.mjs";
 import { isMain } from "../lib/is-main.mjs";
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
+import { argReader } from "../lib/cli-args.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -435,13 +436,8 @@ function loadArtifactsFlag(argv) {
   return JSON.parse(raw);
 }
 
-function flag(argv, name, dflt) {
-  const eq = argv.find((a) => a.startsWith(name + "="));
-  if (eq) return eq.slice(name.length + 1);
-  const i = argv.indexOf(name);
-  if (i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("-")) return argv[i + 1];
-  return dflt;
-}
+/** `--name=` reads "" and an empty "" next token is no value. */
+const flag = (argv, name, dflt) => argReader(argv, { emptyEq: "empty", blank: false })(name, dflt);
 
 export async function planMain(argv = []) {
   const event = process.env.EVENT_NAME || "workflow_dispatch";

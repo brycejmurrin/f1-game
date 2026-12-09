@@ -9,16 +9,6 @@ import { parseCaptureOptions, captureViewport, captureScreenshotOptions } from "
 const CAMS = new Set(["park", "eye", "orbit", "cinematic", "trackside"]);
 export const WEATHERS = ["dry", "wet", "rain", "overcast", "fog"];
 
-export function flag(argv, name, fallback) {
-  const i = argv.indexOf(name);
-  if (i < 0 || i + 1 >= argv.length) return fallback;
-  return argv[i + 1];
-}
-
-export function has(argv, name) {
-  return argv.includes(name);
-}
-
 function finiteNumber(name, raw) {
   const value = parseFloat(raw);
   if (!Number.isFinite(value)) throw new Error(`bad ${name}: ${raw}`);

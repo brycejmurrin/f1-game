@@ -1,6 +1,6 @@
 /* Apex 26 — Dom: the DOM/format helpers every DOM-built screen shares
    (el / h / writer / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop / safeInsets / FOCUSABLE). Pure functions over `document` — no game state,
-   no G. oneOf is the shared [[id, label]] guard (#7923 m15). Loads before its first consumer (js/audio/panel.js in tools/manifest.cjs);
+   no G. armConfirm / armSlot are the one arm-to-confirm home (#9576 m1). oneOf is the shared [[id, label]] guard (#7923 m15). Loads before its first consumer (js/audio/panel.js in tools/manifest.cjs);
    career-ui and season-ui destructure it at eval. LazyEditorDoor shares this script
    slot (#7927 m4b): eagerScripts is exact, and this file already loads before the
    camera, lighting and flyby doors. It is a separate global, not a Dom method,
@@ -234,6 +234,63 @@ const Dom = (function () {
     return null;
   }
 
-  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop, safeInsets, FOCUSABLE, oneOf, paintPressed, rovingStep };
+  // ARM-TO-CONFIRM, one home (#9576 m1, #6454 row 8). armConfirm is G.armConfirm's
+  // stateless idiom: the first press arms in place (label swap, .armed, the armed
+  // state in an aria-label name), the second runs `action` and returns true. No
+  // timer and no label restore: the caller's rebuild disarms.
+  function armConfirm(btn, armedText, action) {
+    const name = btn.getAttribute("aria-label");
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = "1";
+      btn.textContent = armedText;
+      btn.classList.add("armed");
+      if (name) { btn.dataset.name = name; btn.setAttribute("aria-label", "Confirm: " + name + ". Press again"); }
+      return false;
+    }
+    delete btn.dataset.armed;
+    btn.classList.remove("armed");
+    if (btn.dataset.name) { btn.setAttribute("aria-label", btn.dataset.name); delete btn.dataset.name; }
+    action();
+    return true;
+  }
+  // armSlot: ONE armed button per group, for the timed sites. Each site keeps its
+  // own numbers (`ms`, `cls`); they differ on purpose. arm(btn, text, o) disarms
+  // the previous button, swaps the label (o.label is what comes back, default the
+  // text now), sets o.aria as the armed aria-label, and copies o.data onto the
+  // entry. disarm() puts label, class and aria back; take() ends the arm without
+  // touching the label (the caller paints the result). At `ms` the slot disarms,
+  // then calls onExpire(entry).
+  /** @param {{ ms?: number, cls?: string, onExpire?: ((entry: any) => void) | null }} [opts] */
+  function armSlot({ ms = 0, cls = "", onExpire = null } = {}) {
+    let cur = null, timer = 0;
+    const take = () => {
+      clearTimeout(timer);
+      const a = cur;
+      cur = null;
+      if (a && cls) a.btn.classList.remove(cls);
+      return a;
+    };
+    const disarm = () => {
+      const a = take();
+      if (a) {
+        a.btn.textContent = a.label;
+        if (a.aria === null) a.btn.removeAttribute("aria-label");
+        else if (a.aria !== undefined) a.btn.setAttribute("aria-label", a.aria);
+      }
+      return a;
+    };
+    const arm = (btn, text, o = {}) => {
+      disarm();
+      cur = Object.assign({ btn, label: o.label ?? btn.textContent }, o.data);
+      if (o.aria) { cur.aria = btn.getAttribute("aria-label") ?? null; btn.setAttribute("aria-label", o.aria); }
+      btn.textContent = text;
+      if (cls) btn.classList.add(cls);
+      if (ms) timer = setTimeout(() => { const a = disarm(); if (onExpire) onExpire(a); }, ms);
+      return cur;
+    };
+    return { arm, disarm, take, armed: () => cur, is: (btn) => cur?.btn === btn };
+  }
+
+  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop, safeInsets, FOCUSABLE, oneOf, paintPressed, rovingStep, armConfirm, armSlot };
 })();
 Object.freeze(Dom);

@@ -43,15 +43,13 @@ import {
 import { assertSafePathToken, resolveRepoDefault } from "../lib/output-paths.mjs";
 import { fileURLToPath } from "node:url";
 import { awaitPresentedFrame, screenshotPresentedCanvas } from "./probe-page.mjs";
-import { exitIfHelp } from "../lib/cli-args.mjs";
+import { argReader, exitIfHelp } from "../lib/cli-args.mjs";
 import { loadAllModels, reportCaptureFallbacks } from "./capture-fallbacks.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
-function flag(argv, name, fallback) {
-  const i = argv.indexOf(name);
-  return i >= 0 && i + 1 < argv.length ? argv[i + 1] : fallback;
-}
+// Space form only, and the next token is the value even when it is a flag.
+const flag = (argv, name, fallback) => argReader(argv, { eq: false, stop: "" })(name, fallback);
 
 const argv = process.argv.slice(2);
 exitIfHelp(argv, `backend-compare — same scene on GLX/TLX/WGX + pixel diff
