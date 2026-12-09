@@ -8,9 +8,10 @@
 //   node tools/ci/open-pr.mjs --no-issue --title "<title>" [--body-file <file> | --body-init] …   a PR with no issue: PR + lane label, no claim
 //
 // Body (#9589 m1): with no --body-file (or --body-init) the body is built from .github/pull_request_template.md, its
-// Hand-off `head:` set to HEAD and `owner:` to this session `until` now + 4 h (as `gh-body --lease 4h` writes it), and
-// `Closes #<n>` under `## Goal`; --dry-run prints it. A --body-file keeps its text and fills only the Hand-off
-// placeholders it still has. The template's headings are pinned (TEMPLATE_HEADINGS, unit-tested against the file).
+// Hand-off `head:` set to HEAD and `owner:` to this session `until` now + 4 h (as `gh-body --lease 4h` writes it),
+// `Closes #<n>` under `## Goal`, its blank `- [ ]` Plan item dropped; --dry-run prints it. A --body-file keeps its
+// text and fills only the Hand-off placeholders it still has. The template's headings are pinned (TEMPLATE_HEADINGS,
+// unit-tested against the file).
 //
 // Skill steward §Open as one command. The body must carry `Closes #<n>` or `Refs #<n>` for the issue. If an open PR
 // already has this branch as its head it is reported (its URL), never duplicated; the label and claim steps still
@@ -69,7 +70,9 @@ export function initBody(template, ctx = {}) {
   const got = headings(template);
   if (got.join("|") !== TEMPLATE_HEADINGS.join("|")) return { error: `${TEMPLATE} headings [${got.join(", ")}] differ from open-pr's TEMPLATE_HEADINGS [${TEMPLATE_HEADINGS.join(", ")}]: update both together` };
   if (!HEAD_PH.test(template) || !OWNER_PH.test(template)) return { error: `${TEMPLATE} has no Hand-off \`head: <sha>\` / \`owner: <…>\` placeholder to fill` };
-  return { body: fillBody(template, ctx) };
+  // The template's blank `- [ ]` Plan item goes: gh-body cannot address it (every Plan line starts `- [ ]`), and the
+  // `**now:**` item plus `--append` cover what it stood for.
+  return { body: fillBody(template.replace(/^- \[ \][ \t]*\r?\n/m, ""), ctx) };
 }
 
 /** The body names the issue in a `Closes #n` / `Fixes #n` / `Resolves #n` / `Refs #n` line. Pure. */

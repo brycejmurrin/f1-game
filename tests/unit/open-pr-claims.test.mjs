@@ -225,6 +225,8 @@ test("--body-init body: the template's headings plus exactly Closes under Goal, 
   assert.equal(error, undefined);
   assert.deepEqual(headings(body), TEMPLATE_HEADINGS);
   assert.deepEqual(addedTo(TPL, body), ["Closes #42", "head: 01234567", LEASE]);
+  assert.deepEqual(addedTo(body, TPL).filter((l) => !l.startsWith("head: <") && !l.startsWith("owner: <")), ["- [ ]"],
+    "besides the two filled placeholders, the blank Plan item (gh-body cannot address it) is the one line dropped");
   const ls = body.split("\n");
   assert.equal(ls[ls.indexOf("## Goal") + 1], "Closes #42");
   assert.equal(lineOf(body, "- [ ] land:"), "- [ ] land: add the `land` label once ready-gate exits 0");
