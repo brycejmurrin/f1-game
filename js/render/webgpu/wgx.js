@@ -4437,12 +4437,11 @@ const WGX = (function () {
       // COPY_SRC rgba8 target on software (composited to #game via 2D blit).
       try {
         currentView = _acquirePresentView();
-        // Nothing submits on these bails, so the dropped encoder cannot reference
-        // the retired objects: flush them now — unless a pending shadow encoder,
-        // which rides a LATER submit, still might.
-        if (!currentView) { litPass = null; encoder = null; currentView = null; _retireIdleFlush(); return; }
-      } catch (_) {
-        litPass = null; encoder = null; currentView = null; _retireIdleFlush(); return;
+        if (!currentView) throw new Error("no present view");
+      } catch (e) {
+        _retireIdleFlush();   // Nothing submits, but a pending shadow encoder may still name retired resources.
+        _jsStrike("present view", e);   // Keep capture queued through transient drops and reject it at the cap.
+        return;
       }
       _queueOutputProbe();
       const o = opts || {};
