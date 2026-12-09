@@ -30,10 +30,12 @@
 // usage, 3 API error.
 import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
+import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { api, githubBody } from "./github-api.mjs";
 import { bodyRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
-import { handoffLease, leaseOwnerKey, leaseState } from "./lib/lease.mjs";
+import { handoffLease, leaseOwnerKey, leaseState, ownerEvents, PARK_LABELS } from "./lib/lease.mjs";
+import { getAll } from "./lib/gh-rows.mjs";
 import { planBodySource } from "./ready-gate.mjs";
 
 const USAGE = `EXAMPLES (ops repeat and apply in argv order; one PATCH, all or nothing):
@@ -372,6 +374,14 @@ export function adoptCheck({ body, labels = [], comments = [], number, self }, n
   return { ...base, error: `refused: PR #${number} lease is ${state} (owner: ${owner}${until ? ` until ${until}` : ""}); ${why}. Nothing written.` };
 }
 
+// Saved with the lease PATCH, so a later invocation can distinguish a partial
+// adoption from an ordinary lease or a newer owner. The comment completes it.
+const ADOPTION = /^<!-- adoption: ([a-f0-9]+) ([a-f0-9]{64}) ([a-f0-9-]{36}) -->$/m;
+const adoptionState = (body, comments, n) => createHash("sha256")
+  .update(JSON.stringify([handoffLease(body), ownerEvents(comments, n)])).digest("hex");
+const prLabels = (pr) => (pr.labels || []).map((label) => label?.name || label);
+const adoptionBlocked = (labels) => labels.some((label) => ["hold", "land", ...PARK_LABELS].includes(label));
+
 /** `--adopt --pr <n> [--owner <host:id>] [--lease 4h]` (#9591 m3): read the PR and its comments, refuse a live lease
  *  (a Codex owner's excepted), then write the new `owner: … until …` (one PATCH, checked against the read body) and
  *  post `adopts PR #<n> — <owner> head <sha7>`. Exit: 0 adopted or already yours, 1 refused / usage, 3 API error. */
@@ -389,20 +399,73 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self }
   if (r.json.state !== "open") return log(`gh-body: refused: PR #${n} is ${r.json.merged_at ? "merged" : r.json.state}; nothing written`), 1;
   const c = comments(n);
   if (c.error || !Array.isArray(c.json)) return log(`gh-body: reading #${n} comments failed: ${c.error || "not a list"}`), 3;
-  const labels = (r.json.labels || []).map((l) => l?.name || l);
+  const labels = prLabels(r.json);
   const chk = adoptCheck({ body: cur, labels, comments: c.json, number: n, self: owner }, now());
   if (chk.error) return log(`gh-body ${chk.error}`), 1;
-  if (chk.mine) return log(`gh-body: PR #${n} is already yours (${chk.state}); renew with --pr ${n} --lease 4h --head`), 0;
-  const res = applyOp(cur, "lease", dur, { owner, now: now() });
-  if (res.error) return log(`gh-body refused (#${n}, nothing written): ${res.error}`), 1;
-  const w = patch("pulls", n, res.body, false, cur);
-  if (w.bodyConflict) return log(`gh-body: PATCH #${n} refused: ${w.error} (the body moved since the read: re-read and re-check the lease)`), 3;
+  const sha = r.json.head?.sha;
+  const existing = ADOPTION.exec(cur);
+  const latest = ownerEvents(c.json, n).at(-1);
+  const otherOwnerEvent = latest && (latest.kind === "release" || !sameOwner(leaseOwnerKey(latest.session), owner));
+  const owned = `gh-body: PR #${n} is already yours (${chk.state}); renew with --pr ${n} --lease 4h --head`;
+  if (chk.mine && !existing) {
+    if (otherOwnerEvent) return log(`gh-body: #${n} saved lease conflicts with ownership history; adoption unresolved.`), 3;
+    return log(owned), 0;
+  }
+
+  // A matching comment is durable even after a later push or lease renewal.
+  const receiptLine = (pin, id) => `adopts PR #${n} — ${owner} head ${pin.slice(0, 7)} (receipt ${id})`;
+  const hasReceipt = (rows, line) => rows.some((row) => row?.body?.split(/\r?\n/, 1)[0] === line);
+  if (chk.mine && hasReceipt(c.json, receiptLine(existing[1], existing[3]))) {
+    if (otherOwnerEvent) return log(`gh-body: #${n} ownership changed since the adoption receipt.`), 3;
+    return log(owned), 0;
+  }
+
+  if (!/^[a-f0-9]{7,40}$/.test(sha || "") || adoptionBlocked(labels)) {
+    return log(`gh-body: #${n} adoption refused; head or labels do not permit the write.`), 1;
+  }
+  let prepared = cur;
+  let expected = existing?.[2];
+  let id = existing?.[3];
+  if (chk.mine) {
+    if (sha !== existing[1] || Date.parse(chk.until) <= now() || !chk.until ||
+        chk.owner !== owner || adoptionState(cur, c.json, n) !== expected) {
+      return log(`gh-body: #${n} pending adoption no longer matches the head, lease or ownership history.`), 3;
+    }
+  } else {
+    const res = applyOp(cur, "lease", dur, { owner, now: now() });
+    if (res.error) return log(`gh-body refused (#${n}, nothing written): ${res.error}`), 1;
+    id = randomUUID();
+    expected = adoptionState(res.body, c.json, n);
+    const marker = `<!-- adoption: ${sha} ${expected} ${id} -->`;
+    prepared = existing ? res.body.replace(ADOPTION, marker) : `${res.body}\n\n${marker}`;
+    const w = patch("pulls", n, prepared, false, cur);
+    if (w.bodyConflict) return log(`gh-body: PATCH #${n} refused: ${w.error} (the body moved since the read: re-read and re-check the lease)`), 3;
+    log(`- ${res.change.was}`); log(`+ ${res.change.now}`);
+  }
+
+  const stillActionable = (saved) => !saved.error && saved.json?.state === "open" &&
+    saved.json.head?.sha === sha && githubBody(saved.json) === prepared && !adoptionBlocked(prLabels(saved.json)) &&
+    Date.parse(handoffLease(prepared).until) > now();
+  const refreshed = comments(n);
   const saved = get("pulls", n);
-  if (saved.error || githubBody(saved.json) !== res.body) return log(`gh-body: #${n} lease write unverified; ${w.error || saved.error || "saved body differs"}. No adopt comment posted.`), 3;
-  log(`- ${res.change.was}`); log(`+ ${res.change.now}`);
-  const line = `adopts PR #${n} — ${owner} head ${String(r.json.head?.sha || "").slice(0, 7) || "?"}`;
-  const p = post(n, withFooter(`${line} (lease was ${chk.state}: ${chk.owner}${chk.until ? ` until ${chk.until}` : ""})`));
-  if (p.error) return log(`gh-body: lease written, but the adopt comment failed (${p.error}); post it: node tools/ci/gh-post.mjs --pr ${n} with "${line}"`), 3;
+  const line = receiptLine(sha, id);
+  if (refreshed.error || !Array.isArray(refreshed.json) || !stillActionable(saved)) {
+    return log(`gh-body: #${n} lease or ownership history unverified. No adopt comment posted.`), 3;
+  }
+  if (hasReceipt(refreshed.json, line) && sameOwner(leaseOwnerKey(ownerEvents(refreshed.json, n).at(-1)?.session), owner)) {
+    return log(owned), 0;
+  }
+  if (adoptionState(prepared, refreshed.json, n) !== expected) {
+    return log(`gh-body: #${n} ownership history changed. No adopt comment posted.`), 3;
+  }
+  const p = post(n, withFooter(line));
+  if (p.error) {
+    const readback = comments(n);
+    if (readback.error || !Array.isArray(readback.json) || !hasReceipt(readback.json, line) ||
+        !sameOwner(leaseOwnerKey(ownerEvents(readback.json, n).at(-1)?.session), owner) || !stillActionable(get("pulls", n))) {
+      return log(`gh-body: lease written, but the adopt comment is unverified (${p.error}); retry --adopt on #${n}.`), 3;
+    }
+  }
   log(`gh-body: PR #${n} adopted: ${line}`);
   if (labels.includes("needs-owner")) log(`gh-body: next: gh api -X DELETE repos/brycejmurrin/f1-game/issues/${n}/labels/needs-owner`);
   return 0;
@@ -447,10 +510,23 @@ export function applyOps(body, ops, ctx = {}) {
   return { body, changes };
 }
 
+function readAdoptionComments(request, n) {
+  const maxPages = 10;
+  try {
+    const json = getAll(request, `issues/${n}/comments`, { maxPages, pick: (rows) => {
+      if (!Array.isArray(rows)) throw new Error("not a list");
+      return rows;
+    } });
+    return json.length < maxPages * 100 ? { json } : { error: "ownership history exceeds the page limit" };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
 /* --allow-shrink lifts the length check, while the prepared body must still match the fresh read in api(). */
 export function main(argv, { request = api, get = (kind, n) => request(`${kind}/${n}`),
   patch = (kind, n, body, allowShrink, expectedBody) => request(`${kind}/${n}`, { method: "PATCH", body: { body }, expectedBody, ...(allowShrink ? { allowShrink: true } : {}) }), log = console.log,
-  now = () => Date.now(), head = gitHead, comments = (n) => request(`issues/${n}/comments?per_page=100`),
+  now = () => Date.now(), head = gitHead, comments = (n) => readAdoptionComments(request, n),
   post = (n, body) => request(`issues/${n}/comments`, { method: "POST", body: { body } }), self = () => sessionOwner() } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const mods = Object.keys(MODS);

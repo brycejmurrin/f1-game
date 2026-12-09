@@ -1,5 +1,5 @@
 // @ts-check
-/** pinPreviousLook + seedLocalStorage — one place for boot look pins (#7925 m3).
+/** Shared boot look pins and local storage seeds (#7925 m3).
  *  Init bodies are fully self-contained so addInitScript can evaluate them in the page. */
 
 /** hud-layout: TEXT/HOME/cam plus default hud layout seeds. */
@@ -37,18 +37,6 @@ export function pinPreviousLookTitle() {
       localStorage.setItem("apex26.homeScene", '"garage"');
     } catch (_) { /* storage off */ }
   };
-}
-
-/** @deprecated Use a named pinPreviousLook* factory; kept for callers that pass extras. */
-export function pinPreviousLook(extra = {}) {
-  if (extra.hudSeed) return pinPreviousLookHud();
-  if (extra.camMode === false) return pinPreviousLookTitle();
-  return pinPreviousLookRedesign();
-}
-
-/** @param {import("@playwright/test").Page} page @param {Parameters<typeof pinPreviousLook>[0]} [extra] */
-export async function addPinPreviousLook(page, extra = {}) {
-  await page.addInitScript(pinPreviousLook(extra));
 }
 
 /** @param {import("@playwright/test").Page} page @param {{ json: object, raw: object }} store */

@@ -307,6 +307,8 @@ const WheelState = (function () {
       if (b) thermalKeep = c.brakeFade;
     }
     let aReqF = +opts.aReqF || 0, aReqR = +opts.aReqR || 0;
+    // The chassis integrated the original demand, so include pressure/torque cuts in its correction.
+    const want = Math.abs(aReqF) + Math.abs(aReqR);
     if (assistLevel() !== "off") {
       const A = ASSIST[_level];
       const lf = c._absF || (c._absF = { on: 0, t: 0 });
@@ -353,7 +355,6 @@ const WheelState = (function () {
     c.axFrac = Math.max(c.axFracF, c.axFracR);
     c.slipFactor = Math.sqrt(Math.max(0, 1 - c.axFracR * c.axFracR));
 
-    const want = Math.abs(aReqF) + Math.abs(aReqR);
     _results.shortfall = want > 1e-6 ? clamp(1 - (_fOut.ach + _rOut.ach) / want, 0, 1) : 0;
     if (thermalKeep < 1) _results.shortfall = 1 - (1 - _results.shortfall) * thermalKeep;
     _results.latScaleF = clamp(_fOut.latScale != null ? _fOut.latScale : 1, 0.05, 1);

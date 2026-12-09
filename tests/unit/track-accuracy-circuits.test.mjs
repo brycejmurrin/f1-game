@@ -13,10 +13,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
+import path from "node:path";
 import { createRequire } from "node:module";
 import { compareCircuit, MAX_SHAPE_ERROR, signedArea, validateMappings }
   from "../../tools/track/track-accuracy-validator.mjs";
+import { refreshReferences } from "../../tools/track/refresh-f1-circuit-reference.mjs";
 import { CIRCUIT_MAP, RACE_DIRECTION_OVERRIDES } from "../helpers/track-accuracy-map.mjs";
+import { fixture } from "../helpers/validation-cli.mjs";
 
 const require2 = createRequire(import.meta.url);
 const { buildContext } = require2("../../tools/track/verify-track.cjs");
@@ -59,6 +62,51 @@ test("the circuit map covers every shipped circuit and every pinned reference, o
   assert.deepEqual(validateMappings(CIRCUIT_MAP, game, references), []);
   assert.deepEqual(Object.keys(game).sort(), Object.keys(CIRCUIT_MAP).sort());
   assert.equal(references.size, Object.keys(CIRCUIT_MAP).length);
+});
+
+function referenceFixture(t) {
+  const output = path.join(fixture(t), "reference.geojson");
+  const prior = JSON.stringify(REFERENCE, null, 1) + "\n";
+  fs.writeFileSync(output, prior);
+  return { output, prior };
+}
+
+const mockUpstream = (features) => async () => ({
+  ok: true,
+  json: async () => ({ type: "FeatureCollection", features }),
+});
+
+test("a targeted reference refresh preserves the remaining pinned circuits", async (t) => {
+  const { output } = referenceFixture(t);
+  const monza = references.get(CIRCUIT_MAP.monza), mosport = references.get(CIRCUIT_MAP.mosport);
+  const replacement = { ...monza, properties: { ...monza.properties, Name: "Refreshed Monza" } };
+  const result = await refreshReferences([monza.properties.id], { output, fetchSource: mockUpstream([replacement]) });
+  assert.deepEqual(result, { refreshed: 1, total: references.size });
+
+  const refreshed = JSON.parse(fs.readFileSync(output, "utf8"));
+  assert.equal(refreshed.source, REFERENCE.source, "mixed provenance remains documented");
+  assert.equal(refreshed.license, REFERENCE.license);
+  assert.deepEqual(refreshed.features, REFERENCE.features.map((feature) => feature === monza ? replacement : feature));
+  assert.deepEqual(refreshed.features.find((feature) => feature.properties.id === mosport.properties.id), mosport);
+
+  const allIds = [...references.keys()];
+  const full = await refreshReferences(allIds, { output, fetchSource: mockUpstream(REFERENCE.features) });
+  assert.deepEqual(full, { refreshed: allIds.length, total: allIds.length });
+  assert.deepEqual(JSON.parse(fs.readFileSync(output, "utf8")).features, REFERENCE.features);
+});
+
+test("reference refresh rejects missing and ambiguous requested features without writing", async (t) => {
+  const { output, prior } = referenceFixture(t);
+  const ids = [CIRCUIT_MAP.monza, CIRCUIT_MAP.monaco];
+  const monza = references.get(ids[0]);
+  await assert.rejects(refreshReferences(ids, { output, fetchSource: mockUpstream([monza]) }), /missing requested ids: mc-1929/);
+  assert.equal(fs.readFileSync(output, "utf8"), prior);
+  await assert.rejects(refreshReferences(ids, { output, fetchSource: mockUpstream([monza, monza]) }),
+    /multiple upstream features for requested id: it-1922/);
+  assert.equal(fs.readFileSync(output, "utf8"), prior);
+  await assert.rejects(refreshReferences(["unknown"], { output, fetchSource: () => assert.fail("unknown id reached fetch") }),
+    /unknown pinned reference ids: unknown/);
+  assert.equal(fs.readFileSync(output, "utf8"), prior);
 });
 
 test("every authored path matches its reference in direction and shape (the spec's verdict)", () => {

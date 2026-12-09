@@ -5,6 +5,7 @@
 //
 // The hashes were recorded on the pre-move tree (tip 4802e27d). A change to the gate, the line, the pit
 // lane / box / grid paint or a circuit's start geometry moves them on purpose: re-record with the reason.
+// #9717 re-recorded the start-line decal column for the updated pit lane marks.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -22,9 +23,9 @@ const channels = (g) => ({ pos: g.pos, nrm: g.nrm, col: g.col, idx: g.idx });
 
 // id → [gate geometry, start-line geometry, track.startGate]
 const PINNED = {
-  monza: ["f81bcb2af996ea0f", "f3eb14d7afeb5d0c", "7aafb6684de04f1b"],
-  monaco: ["361be326cd52b125", "a636574cd2d32d3a", "b34fecf57f1ce97a"],
-  spa: ["bbd19d6377ebd19f", "2aa390e0617f7f2b", "195ed20a40b8690d"],
+  monza: ["f81bcb2af996ea0f", "120d9c082dce2dd5", "7aafb6684de04f1b"],
+  monaco: ["361be326cd52b125", "013b8bbdceb648dc", "b34fecf57f1ce97a"],
+  spa: ["bbd19d6377ebd19f", "726d310c924a9c34", "195ed20a40b8690d"],
 };
 
 test("the gate, the start-line decal and track.startGate build byte-identical on monza, monaco and spa", () => {

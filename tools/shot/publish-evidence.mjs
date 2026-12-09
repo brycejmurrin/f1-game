@@ -28,6 +28,57 @@ const inside = (base, target) => {
 };
 const runDefault = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], maxBuffer: 16 * 2 ** 20, ...opts });
 
+export function selectEvidenceArtifactId(pages, name) {
+  if (!name || !Array.isArray(pages) || !pages.length || pages.some((page) => !Array.isArray(page?.artifacts))) {
+    throw new Error("Cannot identify the artifact from the workflow run's artifact list");
+  }
+  const matches = pages.flatMap((page) => page.artifacts).filter((artifact) => artifact?.name === name);
+  if (matches.length > 1) throw new Error("Artifact name is ambiguous in this run; select an exact artifact_id");
+  const id = matches[0]?.id;
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error("No artifact with that exact name in this run");
+  return id;
+}
+
+/** REST run_attempt describes the run at lookup time. The artifact metadata has no producer attempt. */
+export function artifactEvidenceReceipt({ run, artifact, repository, runId, artifactId, artifactName }) {
+  if (String(run.id) !== runId || run.repository?.full_name !== repository || run.status !== "completed"
+      || !/^[a-f0-9]{40}$/.test(run.head_sha || "") || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1) {
+    throw new Error("Select a completed run from this repository with a valid source SHA and attempt");
+  }
+  if (!Number.isSafeInteger(artifact.id) || artifact.id < 1 || String(artifact.id) !== String(artifactId) || String(artifact.workflow_run?.id) !== runId
+      || artifact.workflow_run.head_sha !== run.head_sha || !artifact.name || (artifactName && artifact.name !== artifactName)) {
+    throw new Error("Artifact ID, run, head or name does not match the requested evidence");
+  }
+  if (artifact.expired !== false) throw new Error("The selected artifact has expired or its retention is unknown");
+  if (!Number.isFinite(Date.parse(artifact.created_at))) throw new Error("The selected artifact has no valid creation time");
+  if (artifact.digest != null && !/^sha256:[a-f0-9]{64}$/.test(artifact.digest)) {
+    throw new Error("The selected artifact has an invalid provider digest");
+  }
+  return {
+    workflowRunUrl: run.html_url,
+    runId: run.id,
+    observedRunAttempt: run.run_attempt,
+    producerRunAttempt: null,
+    event: run.event,
+    workflowHeadRepository: run.head_repository?.full_name,
+    workflowRunHeadSha: run.head_sha,
+    captureSourceSha: null,
+    captureSourceVerification: "unverified; consult producer metadata or checkout logs",
+    artifactId: artifact.id,
+    artifactName: artifact.name,
+    artifactCreatedAt: artifact.created_at,
+    artifactDigest: artifact.digest ?? null,
+  };
+}
+
+export function verifyEvidenceArtifactZip(receipt, file) {
+  const downloadedZipDigest = `sha256:${hashFile(file)}`;
+  if (receipt.artifactDigest && receipt.artifactDigest !== downloadedZipDigest) {
+    throw new Error(`Downloaded artifact ${receipt.artifactId} does not match its provider digest`);
+  }
+  return { ...receipt, downloadedZipDigest };
+}
+
 export function inspectEvidence({ root = ROOT, dir, label }) {
   if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(label || "")) throw new Error("--label must be 1–48 lowercase letters, digits or hyphens");
   const input = fs.realpathSync(assertOutputDir(path.resolve(root, dir || "."), root, "--dir"));

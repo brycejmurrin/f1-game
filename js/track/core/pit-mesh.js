@@ -128,7 +128,7 @@ const TrackPitMesh = (function () {
   // arc and laterals in world-right, so every triangle faces UP like the road
   // and the grid boxes — four of the five box quads were wound DOWN, and the
   // decal mesh is drawn single-sided, so they were culled on every backend.
-  function pitPaint(track, out, s, lon0, lon1, a0, a1, b0, b1, col, nrm) {
+  function pitPaint(track, out, s, lon0, lon1, a0, a1, b0, b1, col, nrm, fitRow) {
     if (lon1 < lon0) { [lon0, lon1, a0, a1, b0, b1] = [lon1, lon0, b0, b1, a0, a1]; }
     const ds = track.total / track.n, rows = [lon0];
     for (let c = (Math.floor((s + lon0) / ds) + 1) * ds - s; c < lon1 - 1e-4; c += ds) if (c > lon0 + 1e-4) rows.push(c);
@@ -136,7 +136,8 @@ const TrackPitMesh = (function () {
     let prev = null;
     for (const lon of rows) {
       const t = lon1 > lon0 ? (lon - lon0) / (lon1 - lon0) : 0;
-      const l0 = a0 + (b0 - a0) * t, l1 = a1 + (b1 - a1) * t;
+      let l0 = a0 + (b0 - a0) * t, l1 = a1 + (b1 - a1) * t;
+      if (fitRow) [l0, l1] = fitRow(s + lon, l0, l1);
       const row = [laneAt(track, s + lon, Math.min(l0, l1), PIT_PAINT), laneAt(track, s + lon, Math.max(l0, l1), PIT_PAINT)];
       if (prev) {
         const base = out.pos.length / 3;
@@ -237,36 +238,57 @@ const TrackPitMesh = (function () {
     return buildPitMarks(track, out);
   }
 
+  // TrackPit.at gives the lane's signed bands at a node. Interpolate those
+  // edges between nodes as the ribbon does, including the entry and exit taper.
+  function paintBand(track, s, fast) {
+    const { n, total: L, pit } = track, ds = L / n;
+    const fi = ((s % L + L) % L) / ds, k = Math.floor(fi) % n, f = fi - Math.floor(fi);
+    const bounds = (i) => {
+      const band = TrackPit.at(track, i * ds), edge = pit.side * track.hw[i];
+      return band ? [band.inner, fast ? band.fastOut : band.outer] : [edge, edge];
+    };
+    const a = bounds(k), b = bounds((k + 1) % n);
+    return [M4.lerp(a[0], b[0], f), M4.lerp(a[1], b[1], f)];
+  }
+
   // THE LANE'S PAINT, appended after the ribbon it lies on (buildPitLane calls
   // it last; exported so tests/unit/pit-complex.test.mjs can measure it against
   // the ribbon alone). Every quad goes through pitPaint(), PIT_PAINT above it.
   function buildPitMarks(track, out) {
     const p = track.pit;
-    if (!p) return out;
-    const { n, total: L } = track, sd = p.side, o = p.off;
+    if (!p || p.painted) return out;
+    const L = track.total, sd = p.side;
     const white = track.def.palette.line || [0.95, 0.95, 0.98];
+    const stripe = (s) => {
+      const [inner, outer] = paintBand(track, s, false);
+      const inset = Math.min(0.05, Math.abs(outer - inner) * 0.5);
+      return [inner + sd * inset, outer - sd * inset];
+    };
+    const chevron = (s, left, right) => {
+      const [inner, outer] = paintBand(track, s, true);
+      const centre = (inner + outer) * 0.5;
+      const scale = Math.min(1, Math.abs(outer - inner) / 1.4);
+      return [centre + left * scale, centre + right * scale];
+    };
     // THE ENTRY LINE AND THE EXIT LINE: a continuous 10 cm line across the
     // whole lane where the limiter comes on and where it goes off (FIM §4.11.10.1/.2).
     const smp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 0 };
     for (const s of [p.sIn, p.sOut]) {
-      const k = ((Math.round((s / L) * n) % n) + n) % n;
-      if (!(p.w[k] > 0.5)) continue;
+      if (!(TrackPit.at(track, s)?.w > 0.5)) continue;
       TrackSpline.sample(track, s, smp);
       const uu = TrackGeom.norm(cross(TrackGeom.norm(smp.r), TrackGeom.norm(smp.t)));
-      const x0 = sd * (smp.hw + o.fastIn * p.v[k] + 0.05), x1 = sd * (smp.hw + o.workOut * p.w[k] - 0.05);
-      pitPaint(track, out, s, -0.05, 0.05, x0, x1, x0, x1, white, uu);
+      pitPaint(track, out, s, -0.05, 0.05, 0, 0, 0, 0, white, uu, stripe);
     }
     // ARROWS down the entry road: a white chevron every 12 m on the peel's
     // own centre, pointing into the lane — the paint a driver reads before
     // any board. Skipped while the road is still a sliver (w < 0.25).
     for (let d = 10; d < p.entryRoadM - 4; d += 12) {
-      const s = ((p.sA + d) % L + L) % L, k = ((Math.round((s / L) * n) % n) + n) % n;
-      if (!(p.w[k] > 0.25)) continue;
+      const s = ((p.sA + d) % L + L) % L;
+      if (!(TrackPit.at(track, s)?.w > 0.25)) continue;
       TrackSpline.sample(track, s, smp);
       const uu = TrackGeom.norm(cross(TrackGeom.norm(smp.r), TrackGeom.norm(smp.t)));
-      const xc = sd * (smp.hw + (o.fastIn * p.v[k] + o.workOut * p.w[k]) * 0.5);
-      pitPaint(track, out, s, -1.2, 0.5, xc - 0.16, xc + 0.16, xc - 0.16, xc + 0.16, white, uu);   // the shaft
-      pitPaint(track, out, s, 0.3, 1.4, xc - 0.7, xc + 0.7, xc, xc, white, uu);                     // the head (a triangle)
+      pitPaint(track, out, s, -1.2, 0.5, -0.16, 0.16, -0.16, 0.16, white, uu, chevron);   // the shaft
+      pitPaint(track, out, s, 0.3, 1.4, -0.7, 0.7, 0, 0, white, uu, chevron);             // the head
     }
     return out;
   }

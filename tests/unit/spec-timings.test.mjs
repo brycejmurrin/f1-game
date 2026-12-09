@@ -624,3 +624,32 @@ test("spec-timings.yml fetches the junit FIRST and checks out only when there is
   const merge = steps.find((st) => st.name === "Merge into tests/data/spec-timings.json");
   assert.match(merge.run, /find "\$RUNNER_TEMP\/junit-in" -name junit\.xml/, "the merge reads where the fetch wrote");
 });
+
+test("spec-timings.yml yields the last 150 calls of the shared token before any spending call (#9633, #9715)", async () => {
+  const { parse } = await import("yaml");
+  const fetch = parse(fs.readFileSync(path.join(ROOT, ".github/workflows/spec-timings.yml"), "utf8")).jobs.merge.steps[0];
+  const read = fetch.run.indexOf("gh api rate_limit");
+  assert.ok(read >= 0, "the fetch step reads the budget");
+  for (const spend of ["gh run list", "gh run download"]) {
+    assert.ok(read < fetch.run.indexOf(spend), `the read comes before ${spend}`);
+  }
+  const { spawnSync } = await import("node:child_process");
+  const dir = mkTmpDir("timings-reserve-");
+  try {
+    const out = path.join(dir, "out"), calls = path.join(dir, "calls");
+    const ran = (left) => {
+      fs.writeFileSync(out, ""); fs.writeFileSync(calls, "");
+      fs.writeFileSync(path.join(dir, "gh"),
+        `#!/bin/sh\nif [ "$1 $2" = "api rate_limit" ]; then echo ${left}; else echo "$*" >> "${calls}"; fi\n`, { mode: 0o755 });
+      const r = spawnSync("bash", ["-eo", "pipefail", "-c", fetch.run], { encoding: "utf8",
+        env: { PATH: `${dir}:/usr/bin:/bin`, RUNNER_TEMP: dir, GITHUB_OUTPUT: out, RUN_ID: "42" } });
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stdout, new RegExp(`github token: core\\.remaining=${left}`));
+      assert.match(fs.readFileSync(out, "utf8"), /^found=false$/m, "no junit (fake gh): nothing downstream runs");
+      return fs.readFileSync(calls, "utf8").includes("run download 42");
+    };
+    assert.equal(ran(149), false, "under the 150-call reserve: no fetch, the job ends cleanly");
+    assert.equal(ran(150), true, "at the reserve it fetches");
+    assert.equal(ran("unknown"), true, "an unreadable budget fails open");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

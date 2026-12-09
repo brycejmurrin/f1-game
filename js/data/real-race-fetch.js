@@ -33,10 +33,11 @@ const DataRealRaceFetch = (function () {
   function fetchRaw(sessionKey, fresh, options) {
     if (!fresh && options && options.revalidate) forgetPaths(sessionKey, REVALIDATE_PATHS);
     const q = (path, opts) => F1API.request(base() + path + "session_key=" + encodeURIComponent(sessionKey), TTL, fresh ? Object.assign({}, opts, { cache: false }) : opts);
-    return Promise.all([
+    const requests = [
       q("/sessions?"), q("/drivers?"), q("/laps?", { cache: false }), q("/stints?"), q("/pit?"), q("/overtakes?"),
       q("/race_control?"), q("/weather?"), q("/session_result?"), q("/position?", { cache: "memory" }), q("/team_radio?"),
-    ]).then((r) => {
+    ];
+    const rawResult = Promise.all(requests).then((r) => {
       const session = arr(r[0])[0] || { session_key: sessionKey };
       const raw = { session, drivers: r[1], laps: r[2], stints: r[3], pits: r[4], overtakes: r[5], raceControl: r[6], weather: r[7], result: r[8], positions: r[9], teamRadio: r[10] };
       // The weekend's NAME lives on the meeting, not the session (F1API.meetings is the picker's cached list).
@@ -47,6 +48,9 @@ const DataRealRaceFetch = (function () {
         return raw;
       }, () => raw);
     });
+    // Keep cancellation ownership while siblings drain, including on a fail-fast result.
+    if (options?.trackRequests) options.trackRequests(Promise.allSettled([...requests, rawResult]));
+    return rawResult;
   }
 
   /** Drop the cached bodies of a race that was not complete, so the next open

@@ -38,8 +38,9 @@ test("gripMult differs by s: the car in the shower has wet grip, the car outside
   // A car with no s (a probe) reads the lap mean.
   assert.ok(G.gripMult({ tread: 0 }) > inside && G.gripMult({ tread: 0 }) < 1);
   g.apex.step(1 / 60, 1);   // the arc tick publishes the sector picture on the arc
-  assert.deepEqual([...G.weatherArc.where], [2], "the shower is in sector 2");
-  assert.deepEqual([...G.weatherArc.sectors].map((o) => o.raining), [false, true, false]);
+  // The shower reaches lap fraction 0.6, past Monza's sector 3 boundary.
+  assert.deepEqual([...G.weatherArc.where], [2, 3], "the shower reaches sectors 2 and 3");
+  assert.deepEqual([...G.weatherArc.sectors].map((o) => o.raining), [false, true, true]);
 });
 
 test("treadFor reads the LAP-WEIGHTED wetness — a narrow shower keeps slicks the call, a wide one wants inters", () => {

@@ -451,9 +451,9 @@ test("#7046: fetchMergePath reads the last land label, the train manifest and th
         { event: "unlabeled", label: { name: "land" }, created_at: "2026-11-28T09:30:00Z" },
         { event: "labeled", label: { name: "land" }, created_at: "2026-11-28T10:00:00Z" },
       ]);
-      if (/land\.yml\/runs/.test(url)) return json({ workflow_runs: [{ id: 5, created_at: "2026-11-28T10:00:00Z", updated_at: "2026-11-28T10:20:00Z", conclusion: "success", display_title: "Land retry pr=11 head=- attempt=1", event: "workflow_dispatch" }] });
+      if (/land\.yml\/runs/.test(url)) return json({ total_count: 1, workflow_runs: [{ id: 5, created_at: "2026-11-28T10:00:00Z", updated_at: "2026-11-28T10:20:00Z", conclusion: "success", display_title: "Land retry pr=11 head=- attempt=1", event: "workflow_dispatch" }] });
       if (/runs\/5\/jobs/.test(url)) return json({ jobs: [{ name: "land-gate (#11)", created_at: "2026-11-28T10:00:00Z", started_at: "2026-11-28T10:05:00Z", completed_at: "2026-11-28T10:09:00Z", conclusion: "success" }] });
-      return json({ workflow_runs: [] });
+      return json({ total_count: 0, workflow_runs: [] });
     },
     delay: async () => {},
   });
@@ -461,7 +461,11 @@ test("#7046: fetchMergePath reads the last land label, the train manifest and th
     const raw = await fetchMergePath("t", { hours: 6, now });
     assert.deepEqual(raw.prs.find((p) => p.number === 11).land_at, "2026-11-28T10:00:00Z", "the LAST land label");
     assert.deepEqual(raw.prs.find((p) => p.number === 20), { number: 20, head_ref: "train/20", created_at: "2026-11-28T09:00:00Z", merged_at: null, closed_at: "2026-11-28T10:00:00Z", land_at: null, cars: [11], outcome: "red" });
-    assert.ok(calls.some((u) => /land\.yml\/runs\?.*created=%3E%3D2026-11-28T06%3A00%3A00Z/.test(u)), calls.join("\n"));
+    const inventories = calls.map((u) => new URL(u)).filter((u) => /(?:land|ci)\.yml\/runs$/.test(u.pathname));
+    assert.deepEqual(inventories.map((u) => u.searchParams.get("created")), [
+      "2026-11-28T06:00:00Z..2026-11-28T12:00:00Z",
+      "2026-11-27T06:00:00Z..2026-11-28T12:00:00Z",
+    ], "an unsaturated inventory needs one request per workflow, including CI's pre-window day");
     const mp = reduceMergePath(raw);
     assert.deepEqual(mp.land_to_merge.direct, { n: 1, p50_min: 60, p90_min: 60, max_min: 60 });
     assert.equal(mp.land.retry_dispatches, 1);
@@ -566,11 +570,11 @@ test("fetchMergePath marks a deploy:red fixer, keeps merge shas, and reads ci.ym
         { number: 11, title: "fix the red from #9", body: "", labels: [{ name: "deploy:red" }], merge_commit_sha: "f".repeat(40), head: { ref: "claude/fix" }, created_at: "2026-11-28T08:00:00Z", merged_at: "2026-11-28T11:00:00Z", closed_at: "2026-11-28T11:00:00Z", updated_at: "2026-11-28T11:00:00Z" },
       ]);
       if (/\/issues\/11\/events/.test(url)) return json([{ event: "labeled", label: { name: "land" }, created_at: "2026-11-28T10:30:00Z" }]);
-      if (/ci\.yml\/runs/.test(url)) return json({ workflow_runs: [{ id: 7, head_branch: "claude/fix", event: "pull_request", conclusion: "success", created_at: "2026-11-28T09:00:00Z", updated_at: "2026-11-28T09:30:00Z" }] });
+      if (/ci\.yml\/runs/.test(url)) return json({ total_count: 1, workflow_runs: [{ id: 7, head_branch: "claude/fix", event: "pull_request", conclusion: "success", created_at: "2026-11-28T09:00:00Z", updated_at: "2026-11-28T09:30:00Z" }] });
       if (/runs\/7\/jobs/.test(url)) return json({ jobs: [job("2026-11-28T09:00:00Z", "2026-11-28T09:20:00Z"), job("2026-11-28T09:00:00Z", "2026-11-28T09:10:00Z")], total_count: 2 });
       if (/pages\.yml\/runs/.test(url)) return json({ workflow_runs: [{ id: 8, head_sha: "e".repeat(40), created_at: "2026-11-28T11:05:00Z", updated_at: "2026-11-28T11:30:00Z", conclusion: "success" }] });
       if (/runs\/8\/jobs/.test(url)) return json({ jobs: [job("2026-11-28T11:05:00Z", "2026-11-28T11:25:00Z")] });
-      return json({ workflow_runs: [] });
+      return json({ total_count: 0, workflow_runs: [] });
     },
     delay: async () => {},
   });
@@ -587,6 +591,119 @@ test("fetchMergePath marks a deploy:red fixer, keeps merge shas, and reads ci.ym
     assert.deepEqual(mp.runner_min.by_workflow.ci, { runs: 1, estimated: 0, min: 30 });
     assert.equal(mp.runner_min.ci_by_route.fixer.min, 30);
     assert.equal(mp.runner_min.per_merged_pr, 50);
+  } finally {
+    setProcessDashboardTestHooks();
+  }
+});
+
+test("#9800: the workflow search cap never makes early merge-path hours look idle", async () => {
+  const now = Date.parse("2026-12-09T12:00:00Z");
+  const run = (id, created_at, conclusion = "success") => ({ id, created_at, updated_at: created_at, conclusion });
+  const ci = run(5000, "2026-12-08T15:00:00Z");
+  const preWindow = run(5001, "2026-12-07T13:00:00Z");
+  const newest = run(1, "2026-12-09T09:00:00Z");
+  const oldest = run(501, "2026-12-08T12:00:00Z");
+  const busyStart = Date.parse("2026-12-09T06:00:01Z");
+  const busy = Array.from({ length: 1000 }, (_, i) => run(1000 + i, new Date(busyStart + i * 1000).toISOString(), "skipped"));
+  const land = [newest, ...busy, oldest];
+  const lists = [], jobs = [];
+  const json = (j) => ({ ok: true, json: async () => j });
+  setProcessDashboardTestHooks({
+    fetch: async (url) => {
+      const { pathname, searchParams } = new URL(url);
+      const workflow = /workflows\/(land|ci)\.yml\/runs$/.exec(pathname)?.[1];
+      if (workflow) {
+        const created = searchParams.get("created"), page = Number(searchParams.get("page"));
+        const [from, to] = created.split("..").map(Date.parse);
+        lists.push({ workflow, from, to, page });
+        const found = (workflow === "land" ? land : [ci, preWindow])
+          .filter((r) => Date.parse(r.created_at) >= from && Date.parse(r.created_at) <= to);
+        // The long search advertises >1,000 and would return an empty page 11.
+        return json({ total_count: found.length, workflow_runs: found.slice(0, 1000).slice((page - 1) * 100, page * 100) });
+      }
+      const id = /\/runs\/(\d+)\/jobs$/.exec(pathname)?.[1];
+      if (id) { jobs.push(+id); return json({ total_count: 0, jobs: [] }); }
+      return pathname.endsWith("/pulls") ? json([]) : json({ workflow_runs: [] });
+    },
+  });
+  try {
+    const input = await fetchMergePath("t", { now, hours: 24, landJobRuns: 1, runnerJobRuns: 1 });
+    const mp = reduceMergePath(input);
+    assert.equal(mp.land.started, land.length);
+    assert.equal(mp.hourly["2026-12-08T12Z"].land_runs, 1);
+    assert.deepEqual(input.ciRuns.map((r) => r.id), [ci.id, preWindow.id]);
+    assert.deepEqual(jobs, [newest.id, ci.id], "metadata recovery does not widen job-detail sampling");
+    assert(lists.every(({ page }) => page <= 10));
+    const splits = lists.filter(({ workflow, page }) => workflow === "land" && page === 1);
+    assert(splits.length > 1);
+    assert(splits.some(({ from, to }) => from <= Date.parse(oldest.created_at) && to < now));
+    assert.equal(lists.filter(({ workflow }) => workflow === "ci").length, 1);
+  } finally {
+    setProcessDashboardTestHooks();
+  }
+});
+
+test("#9800: inventory dedupes IDs repeated across pages and includes the end-second", async () => {
+  const at = "2026-12-09T12:00:00Z", now = Date.parse(at);
+  const rows = Array.from({ length: 101 }, (_, i) => ({ id: i + 1, created_at: at, conclusion: "skipped" }));
+  const pages = [];
+  setProcessDashboardTestHooks({
+    fetch: async (url) => {
+      const { pathname, searchParams } = new URL(url);
+      const json = (j) => ({ ok: true, json: async () => j });
+      if (/land\.yml\/runs$/.test(pathname)) {
+        const page = +searchParams.get("page");
+        pages.push(page);
+        return json({ total_count: rows.length, workflow_runs: page === 1 ? rows.slice(0, 100) : rows.slice(99) });
+      }
+      return pathname.endsWith("/pulls") ? json([]) : json({ total_count: 0, workflow_runs: [] });
+    },
+  });
+  try {
+    const input = await fetchMergePath("t", { now, landJobRuns: 0 });
+    assert.deepEqual(pages, [1, 2]);
+    assert.equal(input.landRuns.length, rows.length);
+    assert.equal(input.landRuns.filter((r) => r.id === 100).length, 1);
+  } finally {
+    setProcessDashboardTestHooks();
+  }
+});
+
+test("#9800: incomplete inventories never publish complete Land or CI metrics", async () => {
+  const now = Date.parse("2026-12-09T12:00:00Z");
+  let mode = "saturated";
+  setProcessDashboardTestHooks({
+    fetch: async (url) => {
+      const { pathname, searchParams } = new URL(url);
+      const json = (j) => ({ ok: true, json: async () => j });
+      if (pathname.endsWith("/pulls")) return json([]);
+      if (pathname.includes("/land.yml/runs")) {
+        if (mode === "saturated") return json({ total_count: 1001, workflow_runs: [] });
+        if (mode === "malformed") return json({ total_count: 1 });
+        if (mode === "missing") return json({ total_count: 1, workflow_runs: [] });
+      }
+      if (mode === "ci-error" && pathname.includes("/ci.yml/runs") && searchParams.has("created"))
+        return { ok: false, status: 403, text: async () => "provider refused inventory" };
+      return json({ total_count: 0, workflow_runs: [] });
+    },
+  });
+  try {
+    await assert.rejects(fetchMergePath("t", { now, runInventoryPageBudget: 1 }), /land.yml inventory incomplete.*metadata page budget/);
+    await assert.rejects(fetchMergePath("t", { now, hours: 0 }), /land.yml inventory incomplete.*one-second range/);
+    mode = "missing";
+    await assert.rejects(fetchMergePath("t", { now, hours: 0 }), /land.yml inventory incomplete.*one-second range/);
+    mode = "malformed";
+    const landDash = await fetchDashboard({ token: "t", now });
+    assert.equal(landDash.merge_path.error.split("): ").at(-1), "invalid run list or count on page 1");
+    assert.equal(landDash.merge_path.land, undefined);
+
+    mode = "ci-error";
+    const ciDash = await fetchDashboard({ token: "t", now });
+    assert.equal(ciDash.merge_path.runner_min.error.split(" https://")[0], "ci.yml runs not read: 403");
+    assert.equal(ciDash.merge_path.car_green_to_board.error, ciDash.merge_path.runner_min.error);
+    assert.equal(ciDash.merge_path.land.started, 0, "the independently complete Land collection stays visible");
+    const greenLine = formatMergePath(ciDash.merge_path).find((line) => line.startsWith("- Car green → first board"));
+    assert.equal(greenLine, `- Car green → first board: not measured: ${ciDash.merge_path.runner_min.error}.`);
   } finally {
     setProcessDashboardTestHooks();
   }
@@ -631,10 +748,10 @@ test("#9371: a run cache spares the runs it holds, re-reads a re-run, and the ou
       const jobs = n.jobs.get(id);
       return json({ total_count: jobs.length, jobs });
     }
-    if (/ci\.yml\/runs/.test(url)) return json({ workflow_runs: n.ci });
-    if (/land\.yml\/runs/.test(url)) return json({ workflow_runs: n.land });
+    if (/ci\.yml\/runs/.test(url)) return json({ total_count: n.ci.length, workflow_runs: n.ci });
+    if (/land\.yml\/runs/.test(url)) return json({ total_count: n.land.length, workflow_runs: n.land });
     if (/\/pulls\?/.test(url)) return json([]);
-    return json({ workflow_runs: [] });
+    return json({ total_count: 0, workflow_runs: [] });
   };
   const run = async (n, prior) => {
     const calls = [];

@@ -529,7 +529,8 @@ export function reduceMergePath(input) {
       red_prs: redTrains.map((t) => t.number).sort((a, b) => a - b),
     },
     hourly,
-    car_green_to_board: carGreenToBoard(prs, trains, carTrain, input.ciRuns, inWin),
+    car_green_to_board: input.ciInventoryError ? { error: input.ciInventoryError }
+      : carGreenToBoard(prs, trains, carTrain, input.ciRuns, inWin),
     latent_red: latentReds({ prs, carTrain, fixers: mergedPrs.filter((m) => m.route === "fixer"), pagesRuns: input.pagesRuns, toMs }),
     runner_min: runnerMinutes(input, { inWin, ranRuns, routeOfRef, mergedPrs, prsMerged, trainsMerged: train.length }),
   };
@@ -731,7 +732,8 @@ export function costLines(mp) {
   const f = mp.land_to_merge?.fixer;
   if (f?.n) out.push(`- Fixer PRs (\`deploy:red\`, D-039; not in Direct PR above): ${f.n}, land → merge p50 ${mins(f.p50_min)}, max ${mins(f.max_min)}.`);
   const g = mp.car_green_to_board;
-  if (g) out.push(`- Car green → first board (max(land, last green ci.yml) → the first train that listed it): n ${g.n}, p50 ${mins(g.p50_min)}, p90 ${mins(g.p90_min)}, max ${mins(g.max_min)}${g.no_green ? `; ${g.no_green} with no green read (from land)` : ""}.`);
+  if (g?.error) out.push(`- Car green → first board: not measured: ${g.error}.`);
+  else if (g) out.push(`- Car green → first board (max(land, last green ci.yml) → the first train that listed it): n ${g.n}, p50 ${mins(g.p50_min)}, p90 ${mins(g.p90_min)}, max ${mins(g.max_min)}${g.no_green ? `; ${g.no_green} with no green read (from land)` : ""}.`);
   const lr = mp.latent_red;
   if (lr) out.push(`- Latent red (merge of the commit a fixer names → the red it fixed): ${lr.n ? `n ${lr.n}, p50 ${mins(lr.p50_min)}, max ${mins(lr.max_min)}: ${lr.rows.map((r) => `#${r.fixer} names ${r.culprit} (${r.culprit_merged_at}) → red ${r.red_at} ${r.red_sha}, ${mins(r.age_min)}`).join("; ")}` : "none measured"}${lr.unnamed ? `; ${lr.unnamed} fixer(s) named no merged commit` : ""}.`);
   const r = mp.runner_min;
@@ -1085,6 +1087,60 @@ async function pagedRuns(token, workflow, params, maxPages) {
   return out;
 }
 
+const RUN_PAGE_SIZE = 100;
+const RUN_SEARCH_LIMIT = 1_000;
+// Count list pages, separately from job-detail sampling. A saturated search
+// often needs only its first page to establish that it must be subdivided.
+const RUN_INVENTORY_PAGE_BUDGET = 80;
+
+/** GitHub caps a filtered run search at 1,000 rows even when total_count is
+ * larger. Partition by whole seconds and credit only complete subranges. */
+async function workflowRunInventory(token, workflow, fromMs, toMs, pageBudget) {
+  const iso = (second) => new Date(second * 1000).toISOString().replace(".000Z", "Z");
+  let pages = 0;
+  const runs = new Map();
+
+  async function readRange(from, to) {
+    const created = `${iso(from)}..${iso(to)}`;
+    const incomplete = (why) => new Error(`${workflow} inventory incomplete (${created}): ${why}`);
+    const rows = new Map();
+    let expected;
+    for (let page = 1; page <= RUN_SEARCH_LIMIT / RUN_PAGE_SIZE; page++) {
+      if (pages >= pageBudget) throw incomplete(`metadata page budget (${pageBudget}) exhausted`);
+      pages++;
+      const q = new URLSearchParams({ per_page: String(RUN_PAGE_SIZE), page: String(page), created });
+      const { workflow_runs: batch, total_count: total } = (await ghJson(`${API}/actions/workflows/${workflow}/runs?${q}`, token)) ?? {};
+      if (!Array.isArray(batch) || batch.length > RUN_PAGE_SIZE || !Number.isInteger(total) || total < batch.length)
+        throw incomplete(`invalid run list or count on page ${page}`);
+      if (total > RUN_SEARCH_LIMIT) break;
+      expected ??= total;
+      if (expected !== total) throw incomplete(`run count changed on page ${page}`);
+      for (const run of batch) {
+        const second = Math.floor(Date.parse(run?.created_at) / 1000);
+        if (!Number.isSafeInteger(run?.id) || !(second >= from && second <= to))
+          throw incomplete(`invalid run ID or creation time on page ${page}`);
+        rows.set(run.id, run);
+      }
+      if (batch.length < RUN_PAGE_SIZE) {
+        if (rows.size < expected) break;
+        if (rows.size > expected) throw incomplete(`received more distinct runs than advertised on page ${page}`);
+        for (const [id, run] of rows) runs.set(id, run);
+        return;
+      }
+    }
+    if (from === to) throw incomplete("a one-second range still exceeds retrievable results");
+    const middle = Math.floor((from + to) / 2);
+    await readRange(middle + 1, to);
+    await readRange(from, middle);
+  }
+
+  await readRange(Math.floor(fromMs / 1000), Math.floor(toMs / 1000));
+  return [...runs.values()].filter((run) => {
+    const at = Date.parse(run.created_at);
+    return at >= fromMs && at <= toMs;
+  });
+}
+
 /** The last `labeled: land` event of a PR (issue events are oldest first). */
 async function lastLandAt(token, number) {
   let at = null;
@@ -1097,7 +1153,7 @@ async function lastLandAt(token, number) {
 }
 
 /** Read the merge-path input for the last `hours`. Network; the reducer is reduceMergePath. */
-export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobRuns = LAND_JOB_RUNS, runnerJobRuns = RUNNER_JOB_RUNS, now = Date.now(), cache = openRunCache(null) } = {}) {
+export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobRuns = LAND_JOB_RUNS, runnerJobRuns = RUNNER_JOB_RUNS, now = Date.now(), cache = openRunCache(null), runInventoryPageBudget = RUN_INVENTORY_PAGE_BUDGET } = {}) {
   const fromMs = now - hours * 3_600_000;
   const window = { from: new Date(fromMs).toISOString(), to: new Date(now).toISOString() };
   const prs = [];
@@ -1126,8 +1182,7 @@ export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobR
     p.land_at = await lastLandAt(token, p.number);
   });
 
-  const created = `>=${new Date(fromMs).toISOString().slice(0, 19)}Z`;
-  const landRuns = (await pagedRuns(token, "land.yml", { created }, 60)).map((r) => ({
+  const landRuns = (await workflowRunInventory(token, "land.yml", fromMs, now, runInventoryPageBudget)).map((r) => ({
     id: r.id, created_at: r.created_at, updated_at: r.updated_at, conclusion: r.conclusion, title: r.display_title || r.name || "", event: r.event,
   }));
   const reading = landRuns.filter((r) => r.conclusion && r.conclusion !== "skipped")
@@ -1143,7 +1198,8 @@ export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobR
   });
 
   // A day before the window, so the state at its start is known.
-  const pagesFrom = `>=${new Date(fromMs - 86_400_000).toISOString().slice(0, 19)}Z`;
+  const dayBefore = fromMs - 86_400_000;
+  const pagesFrom = `>=${new Date(dayBefore).toISOString().slice(0, 19)}Z`;
   const pagesRuns = (await pagedRuns(token, "pages.yml", { branch: DEPLOY_BRANCH, status: "completed", created: pagesFrom }, 5)).map((r) => ({
     id: r.id, head_sha: r.head_sha, created_at: r.created_at, updated_at: r.updated_at, conclusion: r.conclusion,
   }));
@@ -1165,7 +1221,7 @@ export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobR
   // estimated at the mean of their class (runnerMinutes). A failed read names itself and leaves the other rows.
   let ciRuns = null, runnerError = null;
   try {
-    ciRuns = (await pagedRuns(token, "ci.yml", { created: pagesFrom }, 10)).map((r) => ({
+    ciRuns = (await workflowRunInventory(token, "ci.yml", dayBefore, now, runInventoryPageBudget)).map((r) => ({
       id: r.id, head_branch: r.head_branch || "", event: r.event, conclusion: r.conclusion, created_at: r.created_at, updated_at: r.updated_at,
     }));
     const read = ciRuns.filter((r) => r.conclusion && ms(r.created_at) >= fromMs)
@@ -1188,7 +1244,10 @@ export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobR
   } catch (e) {
     runnerError = `ci.yml runs not read: ${String(e?.message || e).slice(0, 200)}`;
   }
-  return { window, prs, landRuns, pagesRuns, ciRuns, ...(runnerError ? { runnerError } : {}) };
+  return {
+    window, prs, landRuns, pagesRuns, ciRuns,
+    ...(runnerError ? { runnerError, ...(!ciRuns ? { ciInventoryError: runnerError } : {}) } : {}),
+  };
 }
 
 /** `prior`: the last published dashboard JSON; its `run_cache` spares the runs it holds (#9371). The result carries

@@ -65,9 +65,9 @@ const VIEWPOINTS = {
   "sochi-olympic-rings": { authored: .062, source: "js/circuits/scenery/sochi.js anchor K(0.062)" },
   "sochi-shayba-arena": { authored: .245, source: "js/circuits/scenery/sochi.js anchor K(0.245)" },
   "spa-raidillon-gold-dual-jumbotron": { authored: .159, source: "js/circuits/scenery/spa.js anchor K(0.159)" },
-  "spa-eau-rouge-brook-crossing": { authored: .184, source: "js/circuits/scenery/spa.js anchor K(0.184)" },
+  "spa-eau-rouge-brook-crossing": { racing: .1336, source: "js/circuits/scenery/spa.js anchor K(sl(0.1336))" },
   "spa-timing-tower": { authored: .985, source: "js/circuits/scenery/spa.js timingTower K(0.985)" },
-  "zolder-sterrenwacht": { authored: .1802, source: "js/circuits/scenery/zolder.js anchor K(0.1802)" },
+  "zolder-sterrenwacht": { authored: .4338, source: "js/circuits/scenery/zolder.js anchor K(0.4338)" },
 };
 const DISPLAY_NAMES = {
   "albert-msac": "MSAC",

@@ -238,10 +238,14 @@ test("no scenery file registers the same modelGroup id twice", () => {
   assert.deepEqual(bad, [], "rename one of the duplicate modelGroup calls");
 });
 
-// gpLaps — a REAL grand prix distance per circuit, derived from lengthKm by the
-// actual regulation rather than the flat 57 the lap picker offered on all forty.
-// Derived, so there is no authored table to fall out of step with lengthKm; the
-// pin is that the derivation lands on the real races within the 1-dp rounding.
+// Overrides pin real race distances where length rounding or the represented
+// historical layout calls for a specific count.
+const FULL_LAP_OVERRIDES = [
+  ["monaco", 78], ["singapore", 62], ["zandvoort", 72], ["catalunya", 66], ["portimao", 66], ["madrid", 57],
+  ["buenos_aires", 72], ["donington", 76], ["dijon", 80], ["mont_tremblant", 90], ["watkins_glen", 59],
+];
+
+// gpLaps derives from the distance rule on circuits without an authored override.
 test("gpLaps is the circuit's real race distance, not a flat number", () => {
   const Tracks = buildContext();
   const at = (id) => Tracks.LIST.find((t) => t.id === id);
@@ -258,11 +262,7 @@ test("gpLaps is the circuit's real race distance, not a flat number", () => {
   near("monza", 53);
   near("silverstone", 52);
 
-  // lengthKm's rounding puts six circuits a lap off the real race, and three
-  // classics store their projected trace length (#5316 CIRC1-06), so they
-  // carry an authored `gpLaps` (def.js fromRaw). Exact, not ±1.
-  for (const [id, laps] of [["monaco", 78], ["singapore", 62], ["zandvoort", 72], ["catalunya", 66], ["portimao", 66], ["madrid", 57],
-    ["buenos_aires", 72], ["donington", 76], ["dijon", 80]])
+  for (const [id, laps] of FULL_LAP_OVERRIDES)
     assert.equal(at(id).gpLaps, laps, `${id} race distance`);
 
   // The defect this replaced: one number for every circuit. Monaco and Spa must
@@ -295,8 +295,7 @@ test("the title's meta stubs carry the menu fields their hydrated defs do (gpLap
   const stubs = vm.runInContext("Tracks", sb).LIST;
   const full = buildContext().LIST;
   const at = (id) => stubs.find((t) => t.id === id);
-  for (const [id, laps] of [["monaco", 78], ["singapore", 62], ["zandvoort", 72], ["catalunya", 66], ["portimao", 66], ["madrid", 57],
-    ["buenos_aires", 72], ["donington", 76], ["dijon", 80]]) {
+  for (const [id, laps] of FULL_LAP_OVERRIDES) {
     assert.ok(at(id) && at(id)._metaOnly, `${id} boots as a meta stub`);
     assert.equal(at(id).gpLaps, laps, `${id}: the title's FULL race distance`);
   }

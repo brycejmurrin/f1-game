@@ -18,6 +18,7 @@
     night: false,
     theme: "green",
     lengthKm: 5.4,
+    gpLaps: 59,  // 1971–74 United States GPs on the Boot layout with uninterrupted Esses.
     tyreSeverity: 1.02,  // Historic US permanent; near-neutral
     baseHW: 7.5,
     sceneryCoordinates: "racing",

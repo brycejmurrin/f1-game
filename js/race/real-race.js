@@ -154,16 +154,19 @@ const RealRaceBody = (function () {
       classifyPublished = false;
     }
 
-    // While a driven real race is armed, wrap G.endRace so status().watch reads
-    // true for that call: endRace then keeps arm()'s SCRIPT_DSQ markers instead
-    // of wiping them via SportingRegs.applyCompoundRule (#3287). isWatch() stays false.
-    function installEndRacePreserve() {
+    // A driven real race needs its published DSQ markers during classification (#3287).
+    // WATCH needs to disarm after Results is built, even if physics stops on that frame.
+    function wrapEndRace() {
       if (endRaceWrap || typeof G.endRace !== "function") return;
       const orig = G.endRace;
-      G["endRace"] = function (forcedOrder) {
-        classifyPublished = true;
+      G["endRace"] = function (forcedOrder, quitting) {
+        const watch = active.watch;
+        classifyPublished = !watch;
         try { return orig.apply(this, arguments); }
-        finally { classifyPublished = false; }
+        finally {
+          classifyPublished = false;
+          if (watch && !quitting && armed && G.state === "results") disarm();
+        }
       };
       endRaceWrap = { orig };
     }
@@ -212,7 +215,7 @@ const RealRaceBody = (function () {
       tables = { pace: paceTable(script), cum, refNum, wins: cautionsFor(script, simLaps), at: fieldAt(script, active.startLap),
         watchStarts: winner && winner.lapStart || [], watchCautions: script.cautions || [] };
       const wearOn = G.tyres && G.tyres.on && G.tyres.on();
-      if (!active.watch) installEndRacePreserve();
+      wrapEndRace();
       for (const c of cars) {
         const f = field.get(c);
         if (!c.human) {
@@ -257,7 +260,7 @@ const RealRaceBody = (function () {
         const seats = new Map();
         for (const [c2, f2] of field) seats.set(c2, f2.d);
         const ok = replay.start({ script, traces: active.traces, seats, startLap: active.startLap, follow: active.seatCode, camera: active.camera, reel: active.reel, onTimeline: watchTimeline });
-        if (!ok) { active.watch = false; active.reel = false; installEndRacePreserve(); Log.warn("game", "RealRace.arm: the replay did not start — racing it instead"); }
+        if (!ok) { active.watch = false; active.reel = false; Log.warn("game", "RealRace.arm: the replay did not start — racing it instead"); }
         else placed = true;
       }
       if (G.announce) G.announce((active.watch ? (active.reel ? "HIGHLIGHTS · " : "REAL REPLAY · ") : "REAL RACE · ") + String(script.name || script.circuit || "").toUpperCase() + (active.startLap > 1 && !active.reel ? " · LAP " + active.startLap : ""), 2.5, "info");

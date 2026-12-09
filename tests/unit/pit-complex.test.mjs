@@ -917,6 +917,93 @@ test("pit paint stands >= 10 mm clear of the lane (and the hatch of the road), e
   }
 });
 
+test("pit marks span and center on drivable bands at right, left and bayless tapers", () => {
+  const { Tracks: T, TrackMesh: TM, TrackPit: P } = ctxOnce();
+  const makeTrack = (id) => {
+    const def = T.LIST.find((d) => d.id === id);
+    const t = T.buildCenterline(def);
+    t.pit = P.build(t, def, T.curvature);
+    return t;
+  };
+  const checkPaint = (t) => {
+    const p = t.pit, ds = t.total / t.n;
+    const marks = TM.buildPitMarks(t, { pos: [], nrm: [], col: [], idx: [] });
+    const weightsAt = (s) => {
+      const node = wrap(s, t.total) / ds, k = Math.floor(node), f = node - k, next = (k + 1) % t.n;
+      const lerp = (a, b) => a * (1 - f) + b * f;
+      const hw = lerp(t.hw[k], t.hw[next]);
+      return {
+        inner: hw + p.off.fastIn * lerp(p.v[k], p.v[next]),
+        fast: hw + p.off.fastOut * lerp(p.w[k], p.w[next]),
+        outer: hw + lerp(P.outerAt(p, k), P.outerAt(p, next)),
+      };
+    };
+    const smp = { p: [], t: [], r: [], hw: 0 };
+    let vertex = 0, limiterCount = 0, chevronCount = 0, narrowHeads = 0;
+    const checkQuad = (start, end, checkRow) => {
+      // The emitted strip cuts at longitudinal mesh rings. Match both rows
+      // of each quad to those stations and project its real vertices laterally.
+      const rows = [start];
+      for (let s = (Math.floor(start / ds) + 1) * ds; s < end - 1e-4; s += ds)
+        if (s > start + 1e-4) rows.push(s);
+      rows.push(end);
+      for (let i = 1; i < rows.length; i++) for (const s of [rows[i - 1], rows[i]]) {
+        T.sample(t, s, smp);
+        const { p: centre, r } = smp;
+        const r2 = r[0] * r[0] + r[1] * r[1] + r[2] * r[2];
+        const lats = [];
+        for (let pair = 0; pair < 2; pair++, vertex += 3)
+          lats.push(p.side * r.reduce((sum, x, j) => sum + x * (marks.pos[vertex + j] - centre[j]), 0) / r2);
+        checkRow(s, lats.sort((a, b) => a - b), weightsAt(s));
+      }
+    };
+    const close = (actual, expected, what) => assert.ok(Math.abs(actual - expected) < 0.002,
+      `${t.def.id} ${what}: ${actual} m vs ${expected} m`);
+    const active = (s, min) => p.w[Math.round(wrap(s, t.total) / ds) % t.n] > min;
+    for (const s of [p.sIn, p.sOut]) {
+      if (!active(s, 0.5)) continue;
+      checkQuad(s - 0.05, s + 0.05, (_s, [lo, hi], { inner, outer }) => {
+        close(lo, inner + 0.05, "stripe inner edge");
+        close(hi, outer - 0.05, "stripe outer edge");
+      });
+      limiterCount++;
+    }
+    for (let d = 10; d < p.entryRoadM - 4; d += 12) {
+      const s = wrap(p.sA + d, t.total);
+      if (!active(s, 0.25)) continue;
+      const checkChevron = (_s, [lo, hi], { inner, fast }) => {
+        close((lo + hi) * 0.5, (inner + fast) * 0.5, "fast lane centre");
+        assert.ok(lo >= inner - 0.002 && hi <= fast + 0.002, `${t.def.id}: chevron leaves the fast lane`);
+      };
+      checkQuad(s - 1.2, s + 0.5, checkChevron);
+      checkQuad(s + 0.3, s + 1.4, (rowS, [lo, hi], band) => {
+        checkChevron(rowS, [lo, hi], band);
+        if (Math.abs(rowS - s - 0.3) < 1e-4 && band.fast - band.inner < 1.4) {
+          close(hi - lo, band.fast - band.inner, "scaled narrow chevron head");
+          narrowHeads++;
+        }
+      });
+      chevronCount++;
+    }
+    assert.equal(vertex, marks.pos.length, `${t.def.id}: every emitted paint vertex checked`);
+    return { limiterCount, chevronCount, narrowHeads };
+  };
+  for (const [id, side, hasBays] of [["monza", 1, true], ["singapore", -1, true], ["jeddah", -1, false]]) {
+    const t = makeTrack(id);
+    assert.equal(t.pit.side, side, id);
+    assert.equal(t.pit.hasBays, hasBays, id);
+    const result = checkPaint(t);
+    assert.equal(result.limiterCount, 2, id);
+    assert.ok(result.chevronCount > 0, id);
+  }
+  const sliver = makeTrack("monza");
+  sliver.pit = { ...sliver.pit, sA: 0, entryRoadM: 16, off: { ...sliver.pit.off, fastOut: 3.5 } };
+  sliver.pit.w.fill(0.26);
+  sliver.pit.v.fill(0);
+  sliver.pit.b.fill(0);
+  assert.deepEqual(checkPaint(sliver), { limiterCount: 0, chevronCount: 1, narrowHeads: 1 });
+});
+
 test("the ENTRY road has a drivable floor: no circuit's peel is squeezed into a 30 m road (#5089)", () => {
   // silverstone, suzuka and magny_cours got a 30 m entry road (ROAD_MIN), so
   // the armed AI's line moved 7.35 m sideways in 15 m — ~7 g at the 80 km/h

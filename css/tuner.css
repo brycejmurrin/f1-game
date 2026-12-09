@@ -907,9 +907,7 @@ body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="co
    same intent now holds at every scale. Step 2 of the migration order in
    docs/archive/research/ZOOM-ORIENTATION-STRUCTURE-2026-08.md.
 
-   The selectors are scoped rather than the block being wrapped, because CSS
-   nesting is used nowhere in this codebase (`:is()` and `:has()` are). Both this
-   block and the wide-and-short rail block below take the SAME prefix on purpose:
+   This block and the wide-and-short rail block below take the SAME prefix:
    the rail block overrides several of these rules and only wins by being later,
    which requires equal specificity. Scoping one and not the other would have
    silently broken the rail layout. */

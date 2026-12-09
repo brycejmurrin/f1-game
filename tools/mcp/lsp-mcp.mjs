@@ -1164,13 +1164,16 @@ export class Lsp {
       msg: m.called ? `${m.owner}.${m.member}() is called, but no declaration of it defines '${m.member}' (TypeError at run time)` : `${m.owner}.${m.member} is read, but no declaration of it defines '${m.member}' (always undefined)`,
       src: (lines[m.line0] || "").trim() }));
   }
+  async diagnosticFileList(config) {
+    const { stdout, stderr } = await execFileAsync(this.cmd, ["--listFilesOnly", "--pretty", "false", "--project", config],
+      { cwd: this.root, encoding: "utf8", timeout: Math.min(this.timeout, 6000), killSignal: "SIGKILL", maxBuffer: 2 * 1024 * 1024 });
+    if (stderr.trim()) throw Error("Cannot verify the compiler file list");
+    return stdout.trim().split(/\r?\n/);
+  }
   async hasClosedDiagnosticFileList(config, requested, tracked, generated) {
     // Loading the input graph is cheaper than checking the working and HEAD
     // overlays. If the graph is broader than our proof, use ordinary diagnostics.
-    const { stdout, stderr } = await execFileAsync(this.cmd, ["--listFilesOnly", "--pretty", "false", "--project", config],
-      { cwd: this.root, encoding: "utf8", timeout: Math.min(this.timeout, 6000), killSignal: "SIGKILL", maxBuffer: 2 * 1024 * 1024 });
-    if (stderr.trim()) return false;
-    const files = stdout.trim().split(/\r?\n/);
+    const files = await this.diagnosticFileList(config);
     if (!files.includes(requested)) return false;
     const compilerPackage = path.dirname(path.dirname(fs.realpathSync(this.cmd)));
     const nativePackages = path.resolve(compilerPackage, "../@typescript");
@@ -1250,21 +1253,38 @@ export class Lsp {
       return await this.hasClosedDiagnosticFileList(active[0], absolute, tracked, ignored[0]) && git(statusArgs) === status;
     } catch { return false; }
   }
-  async diagnosticOverlay(file, revision, git) {
+  async externalDiagnosticChange(file, changed, configs) {
+    const outside = changed.filter(other => other !== file &&
+      (sourceLanguage(other) || other.endsWith(".json")) &&
+      !configs.has(path.resolve(this.root, other)) &&
+      !inScope(other, this.src) && !inScope(other, "types"));
+    if (!outside.length) return false;
+    // Absent inputs could have been in the HEAD graph. Package metadata and
+    // project settings can change resolution without appearing in the file list.
+    try {
+      const targets = outside.map(other => path.join(this.root, other));
+      if (targets.some(target => path.basename(target) === "package.json" ||
+          !fs.lstatSync(target).isFile() || fs.realpathSync(target) !== target)) return true;
+      const rootConfigs = [...configs].filter(config => path.dirname(config) === this.root &&
+        /^(?:js|ts)config\.json$/.test(path.basename(config)) && fs.existsSync(config));
+      if (rootConfigs.length !== 1 || [...configs].some(config => inScope(path.relative(this.root, config), this.src))) return true;
+      const files = await this.diagnosticFileList(rootConfigs[0]);
+      if (!files.includes(path.join(this.root, file)) || files.some(input => !path.isAbsolute(input))) return true;
+      const inputs = new Set(files.map(input => fs.realpathSync(input)));
+      return targets.some(target => inputs.has(target));
+    } catch { return true; }
+  }
+  async diagnosticOverlay(file, revision, git, changed, configs) {
     let changedOthers, added = new Set();
     try {
       const gitPaths = args => git(args).split("\0").filter(Boolean);
-      // --no-renames includes both ends. Added sources were empty at HEAD;
-      // deleted sources cannot be overlaid into the current compiler project.
-      const changed = [...gitPaths(["diff", "--name-only", "--no-renames", "-z", revision, "--"]),
-        ...gitPaths(["ls-files", "--others", "--exclude-standard", "-z"])];
-      const configs = configFiles(this.root, this.src);
       const externalConfig = [...configs].some(absolute => {
         const rel = path.relative(this.root, absolute);
         return rel.startsWith("..") || path.isAbsolute(rel) || rel.split(path.sep).includes("node_modules");
       });
       changedOthers = [...new Set(changed.filter(other => other !== file && /\.[cm]?js$/.test(other) && other.startsWith(`${this.src}/`)))];
       if (changedOthers.length) {
+        // Added sources were empty at HEAD. Deleted inputs cannot be overlaid into the current project.
         const atHead = new Set(gitPaths(["ls-tree", "-r", "--name-only", "-z", revision, "--", this.src]));
         changedOthers = changedOthers.filter(other => atHead.has(other) || fs.existsSync(path.join(this.root, other)));
         added = new Set(changedOthers.filter(other => !atHead.has(other)));
@@ -1290,10 +1310,30 @@ export class Lsp {
     const git = args => execFileSync("git", args, { cwd: this.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     const headRevision = () => git(["rev-parse", "--verify", "HEAD"]).trim();
     let head = null, revision;
-    try { revision = baselineRevision ?? headRevision(); head = git(["show", `${revision}:${f}`]); } catch { }
+    try {
+      // Scratch projects can sit inside a different repository's worktree.
+      if (fs.realpathSync(git(["rev-parse", "--show-toplevel"]).trim()) === fs.realpathSync(this.root)) {
+        revision = baselineRevision ?? headRevision();
+        head = git(["show", `${revision}:${f}`]);
+      }
+    } catch { }
     if (!all && await this.unchangedDiagnosticBaseline(f, head, git) && headRevision() === revision)
       return `0 new since HEAD in ${f} (project inputs unchanged; pre-existing diagnostics were not enumerated; all: true lists them)`;
-    const overlay = head === null || all ? null : await this.diagnosticOverlay(f, revision, git);
+    let changed = null, configs;
+    if (revision) {
+      try {
+        // Include both ends of a rename so a previously resolved input cannot silently disappear.
+        const tracked = git(["diff", "--name-only", "--no-renames", "-z", revision, "--"]);
+        const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"]);
+        changed = [...new Set([...tracked.split("\0"), ...untracked.split("\0")].filter(Boolean))];
+        configs = configFiles(this.root, this.src);
+      } catch { changed = null; }
+    }
+    const externalChange = revision && (!changed || await this.externalDiagnosticChange(f, changed, configs));
+    const overlay = head === null || all || externalChange ? null : await this.diagnosticOverlay(f, revision, git, changed, configs);
+    // Navigation only watches the indexed roots. A potentially affected
+    // diagnostic must start with a fresh worker, including after a later revert.
+    if (externalChange && this.proc) this.stopCompiler();
     await this.prepare();
     const diagnosticProc = this.proc, generation = this.generation;
     const ownsCompiler = () => this.proc === diagnosticProc && this.generation === generation;
@@ -1332,7 +1372,12 @@ export class Lsp {
       const hiddenNow = this.stubHidden;   // the HEAD check below counts its own; report the working tree's
       const fmt = d => `${f}:${d.line0 + 1}:${d.col0 + 1}  ${d.code} ${d.msg}`;
       if (head === null || all) return `${now.length} high-signal diagnostic${now.length === 1 ? "" : "s"} in ${f} (${head === null ? "not tracked at HEAD" : "all"}${this.stubNote(hiddenNow)}; per-file @ts-check)\n${now.map(fmt).join("\n")}`.trim();
-      if (overlay === null) return `${now.length} high-signal diagnostics in ${f} (HEAD subtraction skipped: configuration, package config or declaration dependencies differ from HEAD${this.stubNote(hiddenNow)}; per-file @ts-check)\n${now.map(fmt).join("\n")}`.trim();
+      if (overlay === null) {
+        const changedConfig = changed?.some(other => configs.has(path.resolve(this.root, other)));
+        const reason = externalChange && !changedConfig ? "compiler inputs outside the index could not be matched to HEAD" :
+          "configuration, package config or declaration dependencies differ from HEAD";
+        return `${now.length} high-signal diagnostics in ${f} (HEAD subtraction skipped: ${reason}${this.stubNote(hiddenNow)}; per-file @ts-check)\n${now.map(fmt).join("\n")}`.trim();
+      }
       for (const [other, old] of overlay) change(other, old);
       // An identical document in an unchanged source/config environment has the same diagnostics.
       const before = !overlay.size && current === head ? now : await check(head, new Map([[f, head], ...overlay]));
@@ -1352,12 +1397,10 @@ export class Lsp {
         catch (error) { cleanupError ??= error; }
         finally { this.open.delete(file); this.syms.delete(file); }
       }
-      if (cleanupError) {
-        if (ownsCompiler()) {
-          try { this.stopCompiler(); } catch { /* preserve the original failure */ }
-        }
-        if (!failed) throw cleanupError;
+      if ((cleanupError || externalChange) && ownsCompiler()) {
+        try { this.stopCompiler(); } catch { /* preserve the original failure */ }
       }
+      if (cleanupError && !failed) throw cleanupError;
     }
   }
   // B5 (2026-11-20): 22 of game.js's 26 diagnostics were TS2554 "Expected 0 arguments" against a placeholder the

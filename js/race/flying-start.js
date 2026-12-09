@@ -15,6 +15,7 @@ var FlyingStart = (function () {
   const MARGIN_S = 2.5;      // s of road left to the line after GO, at drop speed
   const MIN_RUN_M = 150;     // m: never dropped in closer to the line than this
   const MAX_RUN_FRAC = 0.3;  // …nor more than this share of a lap back (a short circuit)
+  const LINE_GUARD_S = 0.25; // give the next physics step room even if the run-up was faster than planned
   const GO_HOLD_S = 0.8;     // s the GO plate stays up after the hand-over
 
   /** Metres before the line the run-up starts: the hand-over and the margin,
@@ -46,10 +47,14 @@ var FlyingStart = (function () {
     function place(c) {
       const track = G.track, total = track.total, vTop = G.vTop();
       const speedAt = (s) => RealRace.dropSpeed(track, s, vTop, G.wrapS);
-      // Two passes: the run-up depends on the speed, the speed on where the run-up starts.
-      let run = runUpMetres(speedAt(G.wrapS(-MIN_RUN_M)), total);
-      const v = speedAt(G.wrapS(-run));
-      run = runUpMetres(v, total);
+      // Only move upstream. A slower station reached by moving back cannot justify moving
+      // forward into the faster approach we already ruled out (Madrid's last corner).
+      let run = runUpMetres(0, total);
+      for (let i = 0; i < 4; i++) {
+        const need = runUpMetres(speedAt(G.wrapS(-run)), total);
+        if (need <= run) break;
+        run = i === 3 ? runUpMetres(vTop, total) : need;
+      }
       const s = G.wrapS(-run);
       c.s = s; c._prevS = s; c.prog = -run; c.lap = 0;
       c.x = 0; c.xVis = 0; c.speed = speedAt(s);
@@ -97,8 +102,11 @@ var FlyingStart = (function () {
       handover.t -= dt;
       const left = Math.ceil(handover.t);
       if (left < handover.said && left > 0) { handover.said = left; count(left); }
-      if (handover.t > 0) return;
       const c = handover.c;
+      // A short run or acceleration can spend the available road before the timer.
+      // update() runs ahead of physics, so hand over while there is still a step to the line.
+      const reserve = Math.max(c.speed, G.vTop()) * Math.max(LINE_GUARD_S, 3 * dt);
+      if (handover.t > 0 && G.track.total - c.s > reserve) return;
       G.setCarRole(c, true, true);
       RealRace.seatOnRoad(G.track, c);   // c.head is still the DROP heading: the AI never advances it
       c.launch = null; c.launchOn = false;

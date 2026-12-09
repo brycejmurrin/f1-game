@@ -12,7 +12,7 @@ var PitStrategy = (function () {
 
   /** `lane`: the PitLane instance's own reads and writes this half calls (all hoisted declarations there). */
   function create(G, lane) {
-    const { z, enabled, limit, estimate, nextFor, nextSlot, refreshAiNext, setNext, arm, toEntry, cautionLevel } = lane;
+    const { z, enabled, limit, estimate, nextFor, nextSlot, refreshAiNext, setNext, arm, toEntry, toService, cautionLevel } = lane;
     // ── STRATEGY ─────────────────────────────────────────────────────────────
     // The plan is AiDrive's (AiStrategy.stintPlan); here is the race state it needs and the state its decisions
     // write, beside the pit state machine rather than in game.js (ratcheted, and this is not game-loop work).
@@ -254,7 +254,7 @@ var PitStrategy = (function () {
       return WeatherArc.showerStopPays(arc, want, entry, finish, lossS(), entryPaid) ? want : 0;
     }
     const aiWorld = { persona: "ai", laps: 0, flagOut: false, flyingOwns: false, caution: 0, wantTread: 0, wetness: 0,
-      track: null, cars: null, isOut: (o) => RaceControl.isOut(o), tyres: null };
+      track: null, cars: null, isOut: (o) => RaceControl.isOut(o), tyres: null, treadLapsLeft: null };
     function think(c) {
       const plan = c && c.pitPlan;
       if (c && c.pitNext && !c.human && !c.local) refreshAiNext(c);   // armed, before the early return below
@@ -263,18 +263,18 @@ var PitStrategy = (function () {
       // The flying-start run-up hands the player's car to the AI for a few
       // seconds (js/race/flying-start.js); its plan is still the player's.
       if (G.flyingStart && G.flyingStart.owns(c)) return "";
-      // The last lap, or the leader already flagged: no stop pays (the player's
-      // engineer has the same finalLap guard). Once the leader has flagged no car
-      // boxes at all, a lapped one on the wrong tyre for the weather included.
+      // Once the leader takes the flag, even lapped cars stop pitting.
       if ((G.lapsTarget > 0 && (c.lap || 0) >= G.lapsTarget) || flagNow()) return "";
       // A red flag (4) is not a pit window: the field is held and the restart clears arms.
       if (cautionNow() >= 4) return "";
       const wantTread = recommendedTread(c);
       const wrongTread = !!c.tyre && (c.tyre.tread || 0) !== wantTread;
-      // Second caution read, unconditional past the red guard. Inside a step the memo makes it free.
       const w = aiWorld;   // one scratch record refilled per call: think() only reads it, nothing keeps it (#9440)
       w.laps = G.lapsTarget; w.caution = cautionNow(); w.wantTread = wantTread; w.wetness = _wetLast;
       w.track = G.track; w.cars = G.cars; w.tyres = G.tyres;
+      const trackM = w.track && w.track.total;
+      w.treadLapsLeft = wrongTread && trackM > 0
+        ? Math.max(0, lapsToFlag(c) - (clamp(c.s, 0, trackM) + (toService ? toService(c) : 0)) / trackM) : null;
       const why = AiPitWall.think(c, w);
       if (!why) return "";
       const want = aiClassFor(c, wantTread, wrongTread);

@@ -570,26 +570,61 @@ test("apex_verify_change_fast routes to a background verify_change_fast job, pin
   assert.ok(sync.argv.includes("--fast") && sync.argv.includes("--json") && !sync.argv.includes("--wait"));
 });
 
-// verify-change --fast exits 2 for a "partial" verdict (browser groups not run, by design): the job is done, not failed.
-test("a verify_change_fast job that exits 2 (partial) is done; any other non-zero exit is failed", async () => {
+test("fast verification binds sync, durable and recovered verdicts to complete producer output", async () => {
   const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
   const { splitOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const { fastVerificationCallResult } = await import("../../tools/mcp/fast-verification-receipt.mjs");
+  fs.mkdirSync(path.join(ROOT, "artifacts"), { recursive: true });
   const fake = fs.mkdtempSync(path.join(ROOT, "artifacts", "apex-jobs-test-"));
   try {
     fs.mkdirSync(path.join(fake, "tools", "ci"), { recursive: true });
     fs.mkdirSync(path.join(fake, "tools", "track"), { recursive: true });
-    fs.writeFileSync(path.join(fake, "tools/ci/verify-change.mjs"), 'console.log(JSON.stringify({ verdict: "partial", notRun: ["browser"] })); process.exit(Number(process.env.VC_EXIT || 2));\n');
     fs.writeFileSync(path.join(fake, "tools/track/verify-track.cjs"), "process.exit(2);\n");
     const toolResult = (body, { isError = false } = {}) => ({ content: [{ type: "text", text: JSON.stringify(body) }], ...(isError || body.ok === false ? { isError: true } : {}) });
     const refuse = (error, message, fix) => toolResult({ ok: false, error, message, fix });
-    const x = createExtras({ ROOT: fake, toolResult, refuse, acquireLock: () => null, releaseLock() {}, occupancyRefuse: () => null,
+    const fixture = () => createExtras({ ROOT: fake, toolResult, refuse, acquireLock: () => null, releaseLock() {}, occupancyRefuse: () => null,
       assertSafeOut: (p) => p, knownCircuits: () => ["monza"], runSpawn: null, splitOut, log() {}, mockMode: () => false });
+    const x = fixture();
+    const recovered = fixture().handlers.apex_job_status;
     const body = (r) => JSON.parse(r.content[0].text);
-    const settle = async (jobId) => body(await x.handlers.apex_job_status({ jobId, wait: 30 }));
-    const vc = await settle(body(x.handlers.apex_job_start({ kind: "verify_change_fast" })).jobId);
-    assert.equal(vc.state, "done", JSON.stringify(vc));
-    assert.equal(vc.exit, 2);
-    assert.equal(vc.out.verdict, "partial");
+    const verify = (verdict, extra = {}) => ({ verdict, selection: "matched", files: 1,
+      phases: [{ name: "cache", ok: true }], batches: [], notRun: [], ...extra });
+    const settle = async (jobId) => body(await x.handlers.apex_job_status({ jobId, wait: 30, image: false }));
+    for (const [exit, stdout, expected] of [
+      [0, JSON.stringify(verify("pass")), "done"],
+      [2, JSON.stringify(verify("partial", { notRun: ["browser"] })), "done"],
+      [2, JSON.stringify(verify("nothing-ran", { selection: "none", files: 0, phases: [] })), "done"],
+      [2, JSON.stringify({ verdict: "no-deploy-base", error: "no deploy base" }), "failed"],
+      [2, "", "failed"],
+      [2, "{", "failed"],
+      [2, JSON.stringify({ verdict: "partial" }), "failed"],
+      [0, JSON.stringify(verify("partial")), "failed"],
+      [2, JSON.stringify(verify("pass")), "failed"],
+    ]) {
+      const parsed = splitOut(stdout).out;
+      const sync = fastVerificationCallResult({ exit, ok: exit === 0, out: parsed, stderr: "fixture stderr" });
+      assert.equal(sync.ok, expected === "done", stdout);
+      assert.equal(sync.out, parsed, "retain the producer verdict");
+      assert.equal(sync.stderr, "fixture stderr");
+
+      fs.writeFileSync(path.join(fake, "tools/ci/verify-change.mjs"),
+        `process.stdout.write(${JSON.stringify(stdout)}); process.stderr.write("fixture stderr"); process.exit(${exit});\n`);
+      const jobId = body(x.handlers.apex_job_start({ kind: "verify_change_fast" })).jobId;
+      const result = await settle(jobId);
+      assert.equal(result.state, expected, JSON.stringify(result));
+      assert.equal(result.exit, exit);
+      assert.deepEqual(result.out ?? null, parsed);
+      const manifest = path.join(fake, "artifacts", "logs", "apex-jobs", `${jobId}.json`);
+      const saved = JSON.parse(fs.readFileSync(manifest, "utf8"));
+      delete saved.fastVerificationValidated;
+      for (const state of ["running", "done"]) {
+        // Simulate a caller lost before the exit callback and an older false completion.
+        fs.writeFileSync(manifest, JSON.stringify({ ...saved, state }));
+        assert.equal(body(recovered({ jobId, detail: "summary" })).statusNeedsDetail, true);
+        assert.equal(body(await recovered({ jobId, image: false })).state, expected, stdout);
+        assert.equal(body(recovered({ jobId, detail: "summary" })).state, expected);
+      }
+    }
     // The same exit 2 from another kind is a failure.
     const other = await settle(body(x.handlers.apex_job_start({ kind: "verify_all" })).jobId);
     assert.equal(other.state, "failed", JSON.stringify(other));

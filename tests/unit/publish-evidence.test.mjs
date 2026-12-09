@@ -7,7 +7,7 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { inspectEvidence, prepareEvidence, publishEvidence, STORAGE_ANCHOR, main, OWNER_WRITE_REFUSAL } from "../../tools/shot/publish-evidence.mjs";
+import { artifactEvidenceReceipt, inspectEvidence, prepareEvidence, publishEvidence, selectEvidenceArtifactId, verifyEvidenceArtifactZip, STORAGE_ANCHOR, main, OWNER_WRITE_REFUSAL } from "../../tools/shot/publish-evidence.mjs";
 import { exportHistoryEvidence, validateHistorySelection } from "../../tools/shot/export-history-evidence.mjs";
 
 function fixture(t) {
@@ -64,6 +64,71 @@ test("bundle round-trips nested gallery files and records their hashes and sourc
   assert.equal(fs.readFileSync(path.join(out, "files", "index.html"), "utf8"), '<img src="media/view.svg">');
   assert.equal(fs.existsSync(path.join(base, "bundle")), false);
   assert.equal(bundle.state, "prepared");
+});
+
+const artifactSelection = {
+  repository: "brycejmurrin/f1-game",
+  runId: "48215560379",
+  artifactId: "16241504394",
+  artifactName: "github-pages-1",
+};
+
+function archiveRunFixture() {
+  const head = "b40305e2de10e9caf91e249c7d336bc4ca7770ac";
+  const { repository, runId, artifactId, artifactName } = artifactSelection;
+  return {
+    ...artifactSelection,
+    run: {
+      id: Number(runId), status: "completed", head_sha: head, run_attempt: 3, event: "push",
+      repository: { full_name: repository }, html_url: `https://github.com/${repository}/actions/runs/${runId}`,
+    },
+    artifact: {
+      id: Number(artifactId), name: artifactName, expired: false, created_at: "2026-12-09T02:47:14Z",
+      workflow_run: { id: Number(runId), head_sha: head },
+    },
+  };
+}
+
+test("archive keeps an exact artifact ID and checked ZIP digest across a later workflow attempt", (t) => {
+  const { dir } = fixture(t);
+  const file = path.join(dir, "download.zip");
+  const bytes = Buffer.from("ZIP download fixture");
+  fs.writeFileSync(file, bytes);
+  const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+  const input = archiveRunFixture();
+  input.artifact.digest = digest;
+  const receipt = verifyEvidenceArtifactZip(artifactEvidenceReceipt(input), file);
+  assert.equal(receipt.artifactId, Number(artifactSelection.artifactId));
+  assert.equal(receipt.artifactName, artifactSelection.artifactName);
+  assert.equal(receipt.artifactCreatedAt, input.artifact.created_at);
+  assert.equal(receipt.artifactDigest, digest);
+  assert.equal(receipt.downloadedZipDigest, digest);
+  assert.equal(receipt.observedRunAttempt, 3);
+  assert.equal(receipt.producerRunAttempt, null);
+  assert.equal(receipt.captureSourceSha, null);
+  assert.equal(Object.hasOwn(receipt, "runAttempt"), false);
+
+  fs.appendFileSync(file, " changed");
+  assert.throws(() => verifyEvidenceArtifactZip(receipt, file), /does not match its provider digest/);
+  const legacy = verifyEvidenceArtifactZip(artifactEvidenceReceipt(archiveRunFixture()), file);
+  assert.equal(legacy.artifactDigest, null);
+  assert.notEqual(legacy.downloadedZipDigest, digest);
+});
+
+test("archive requires a unique exact name or an ID from the requested run and rejects stale evidence", () => {
+  const input = archiveRunFixture();
+  const second = { ...input.artifact, id: input.artifact.id + 1 };
+  assert.equal(selectEvidenceArtifactId([{ artifacts: [input.artifact] }], input.artifactName), input.artifact.id);
+  assert.throws(() => selectEvidenceArtifactId([{ artifacts: [input.artifact] }, { artifacts: [second] }], input.artifactName), /ambiguous/);
+  assert.throws(() => selectEvidenceArtifactId([{ artifacts: [] }], input.artifactName), /No artifact/);
+  assert.throws(() => selectEvidenceArtifactId([{ artifacts: [input.artifact] }, {}], input.artifactName), /artifact list/);
+  assert.equal(artifactEvidenceReceipt({ ...input, artifactId: String(second.id), artifact: second }).artifactId, second.id);
+  assert.throws(() => artifactEvidenceReceipt({ ...input, artifact: second }), /does not match/);
+  assert.throws(() => artifactEvidenceReceipt({ ...input, artifactName: "other" }), /does not match/);
+  assert.throws(() => artifactEvidenceReceipt({ ...input, artifact: { ...input.artifact, expired: true } }), /expired/);
+  const otherRun = { ...input.artifact.workflow_run, id: 10 };
+  assert.throws(() => artifactEvidenceReceipt({ ...input, artifact: { ...input.artifact, workflow_run: otherRun } }), /does not match/);
+  assert.throws(() => artifactEvidenceReceipt({ ...input, run: { ...input.run, status: "in_progress" } }), /completed run/);
 });
 
 test("a redirected upload output is rejected before it can create files elsewhere", (t) => {

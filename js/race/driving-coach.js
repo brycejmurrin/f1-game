@@ -606,6 +606,10 @@ const DrivingCoachBody = (function () {
         }
         if (!planned) emptyRow(decisions, "No rival is lining up a pass right now.");
       }
+      paintPitPanel();
+    }
+    // The pit panel (#9661 m3): paint()'s tail, so the watcher's early return still ends the paint.
+    function paintPitPanel() {
       const panel = $("pm-pit-panel");
       const pitHelp = $("pm-pit-help"), note = $("pm-pit-estimate");
       if (panel) panel.hidden = watching();

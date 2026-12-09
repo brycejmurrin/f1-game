@@ -2,10 +2,14 @@
 // request cannot report green. tools/ci/pick-tests.mjs: a selection receipt keeps uncovered config and skill-only routing, and a typo or missing-value flag is refused before any diff is read.
 // Regrouped per tool out of validation-cli.test.mjs (#3043 T5-30), assertions unchanged.
 // Run: node --test tests/unit/validation-cli-pick-tests.test.mjs
+import "../helpers/git-fixture-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { commitAll, initRepo } from "../helpers/git-fixture-env.mjs";
 import { selectionReceipt, validateSelectionArgs } from "../../tools/ci/pick-tests.mjs";
-import { cli } from "../helpers/validation-cli.mjs";
+import { cli, fixture, ROOT } from "../helpers/validation-cli.mjs";
 
 test("selection receipts retain uncovered config in a mixed change and route skill-only changes", () => {
   const scripts = { "test:tooling-fast": "node test" };
@@ -32,4 +36,40 @@ test("selector and verifier reject typo and missing-value flags before diff sele
   assert.equal(plan.status, 0, plan.stderr);
   assert.equal(JSON.parse(plan.stdout).selection, "partial");
   assert.deepEqual(JSON.parse(plan.stdout).unclaimed, ["playwright.config.js"]);
+});
+
+test("revision-only selectors reject filenames and preserve real refs, ranges and path modes", (t) => {
+  const dir = fixture(t);
+  const git = initRepo(dir);
+  const probe = path.join(dir, "AGENTS.md");
+  fs.writeFileSync(probe, "base\n");
+  commitAll(dir, "base");
+  fs.writeFileSync(probe, "head\n");
+  commitAll(dir, "head");
+  const env = { GIT_DIR: path.join(dir, ".git"), GIT_WORK_TREE: dir,
+    APEX_SPEC_TIMINGS: path.join(ROOT, "tests/data/spec-timings.json") };
+  for (const [tool, options, ref, expected] of [
+    ["pick-tests", [], "HEAD", 0],
+    ["select-specs", [], "HEAD~1..HEAD", 1],
+    ["verify-change", ["--plan"], "HEAD~1", 1],
+  ]) {
+    const run = ref => cli(`tools/ci/${tool}.mjs`, [...options, "--since", ref, "--json"], env);
+    const bad = run("AGENTS.md");
+    assert.ifError(bad.error);
+    assert.notEqual(bad.status, 0, `${tool}: ${bad.stdout}`);
+    assert.match(bad.stderr, /bad revision.*AGENTS\.md/);
+    const good = run(ref);
+    assert.ifError(good.error);
+    assert.equal(good.status, 0, `${tool} ${ref}: ${good.stderr}`);
+    const result = JSON.parse(good.stdout);
+    assert.equal(result.files?.length ?? result.changed, expected, `${tool} ${ref}`);
+  }
+  const explicit = cli("tools/ci/pick-tests.mjs", ["AGENTS.md", "--json"], env);
+  assert.equal(explicit.status, 0, explicit.stderr);
+  assert.deepEqual(JSON.parse(explicit.stdout).files, ["AGENTS.md"]);
+  fs.writeFileSync(probe, "staged\n");
+  git("add", "AGENTS.md");
+  const staged = cli("tools/ci/verify-change.mjs", ["--staged", "--plan"], env);
+  assert.equal(staged.status, 0, staged.stderr);
+  assert.deepEqual(JSON.parse(staged.stdout).files, ["AGENTS.md"]);
 });

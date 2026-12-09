@@ -244,7 +244,7 @@ body[data-density="compact"] .dh-tab {
 }
 body[data-density="compact"] .dh-content { padding: var(--gap); }
 body[data-density="compact"] .dh-loading,
-body[data-density="compact"] .dh-error { gap: var(--gap); padding: var(--gap); }
+body[data-density="compact"] .dh-error { gap: var(--gap); }
 body[data-density="compact"] .dh-race-sub {
   white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
 }

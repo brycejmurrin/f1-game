@@ -146,10 +146,13 @@ var GameAudioSoundtrack = (function () {
       try { if (musicSrc) { musicSrc.onended = null; musicSrc.stop(); musicSrc.disconnect(); } } catch (e) { /* stop-before-start is a documented throw; the source is being replaced regardless */ }
       stopStream(false);
     }
+    function detachAndPause(el) {
+      el.onended = el.onerror = el.onloadedmetadata = el.onplaying = el.onpause = el.ontimeupdate = null;
+      try { el.pause(); } catch (e) { /* an element mid-teardown is silent either way */ }
+    }
     function releaseEl(el) {
       if (!el) return;
-      el.onended = el.onerror = el.onloadedmetadata = el.onplaying = el.onpause = el.ontimeupdate = null;
-      try { el.pause(); } catch (e) { /* nothing playing */ }
+      detachAndPause(el);
       try { el.removeAttribute("src"); el.load(); } catch (e) { /* nothing loaded */ }
     }
     function dropPreload() { preUrl = null; releaseEl(preEl); }
@@ -181,8 +184,7 @@ var GameAudioSoundtrack = (function () {
       if (!musicEl) return;
       captureStreamPos();
       const el = musicEl;
-      el.onended = el.onerror = el.onloadedmetadata = el.onplaying = el.onpause = el.ontimeupdate = null;
-      try { el.pause(); } catch (e) { /* an element mid-teardown is silent either way */ }
+      detachAndPause(el);
       if (release) {
         dropPreload();
         try { el.removeAttribute("src"); el.load(); } catch (e) { /* nothing loaded */ }

@@ -146,7 +146,17 @@ const RainCells = (function () {
     for (let i = 0; i < segs.length; i++) {
       const fr = segFrac(i, segs.length), k = fr < b[0] ? 0 : fr < b[1] ? 1 : 2, o = out[k];
       o.wet += segs[i]; o.n++;
-      if (cell && covered(cell, fr, t)) o.raining = true;
+    }
+    // Rain covers a continuous interval. Use the nearest periodic copy of the
+    // cell centre to each sector's midpoint, including across start/finish.
+    if (cell && t < cell.life && cell.h > 0) {
+      const centre = cell.c0 + cell.v * t / cell.total;
+      const edges = [0, b[0], b[1], 1];
+      for (let k = 0; k < out.length; k++) {
+        const start = edges[k], end = edges[k + 1];
+        const distance = centre - (start + end) / 2;
+        out[k].raining = Math.abs(distance - Math.round(distance)) < cell.h + (end - start) / 2;
+      }
     }
     for (const o of out) { o.wet = o.n ? o.wet / o.n : 0; delete o.n; }
     return out;

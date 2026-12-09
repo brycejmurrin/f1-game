@@ -3167,7 +3167,11 @@ test("an install with no stall is unchanged by the essential idle bound (#7520 2
   const inits = [];
   const ordinary = installFetch();
   const h = createHarness({ globals: scaledEssentialTimer,
-    fetchImpl: async (request, init) => { inits.push([requestKey(request), init]); await new Promise((r) => setTimeout(r, 5)); return ordinary(request, init); } });
+    // The no-stall control should not race a host timer against the scaled deadline.
+    fetchImpl: (request, init) => {
+      inits.push([requestKey(request), init]);
+      return ordinary(request, init);
+    } });
   await h.lifecycleEvent("install").done();
   assert.equal(h.skipped, 1);
   const cache = h.stores.get("apex26-321");
