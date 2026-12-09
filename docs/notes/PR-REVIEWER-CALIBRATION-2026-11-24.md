@@ -1,6 +1,6 @@
 # pr-reviewer calibration replay (2026-11-24)
 
-Kind: measurement · Re-measure-by: 2026-12-23 (re-measured 2026-12-09, below; the A2/A0 call is pending with Bryce)
+Kind: measurement · Re-measure-by: 2026-12-23 (re-measured 2026-12-09, below; A0 chosen by the orchestrator)
 
 Bryce's `decision: A1` (PR #6377, comment 7145323212) adds the advisory `.claude/agents/pr-reviewer.md`, with a
 two-week pilot. Before it ran on a live PR, the card was replayed read-only on the reds the proposal names
@@ -47,4 +47,5 @@ merged:>=2026-11-24`, 767 hits, 8 pages), keeping the last `review: <n> findings
 - 2558 findings, 517 accepted: an acceptance rate of about 20%, below the 50% A2 threshold.
 - Catches CI missed are not counted: the Plan line does not say whether CI would have caught a finding, so that half
   of the A2 test needs a per-PR read (measure pending).
-- The A2-or-A0 call is Bryce's (`PROCESS-REVIEW-2026-11-24.md` §4a); this note decides nothing.
+- Orchestrator decision (2026-12-09, under Bryce's grant "You decide", ~01:30Z, relayed by the orchestrator): 20% is
+  below the 50% threshold, so A0 chosen: keep pr-reviewer advisory, no blocking step. No A2 wiring is filed.
