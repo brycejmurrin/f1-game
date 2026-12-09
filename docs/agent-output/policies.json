@@ -2331,6 +2331,11 @@
       "presentation": "native",
       "preserve": "Match completed comparison verdicts to exit codes and retain infrastructure failures"
     },
+    "tools/mcp/hud-resource-evidence.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "MCP resource identity, MIME type and verified producer bytes within size and retention limits"
+    },
     "tools/mcp/ios-console.mjs": {
       "action": "keep-native",
       "presentation": "native",

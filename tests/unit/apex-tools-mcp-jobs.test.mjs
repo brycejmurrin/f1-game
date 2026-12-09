@@ -14,6 +14,11 @@ import { cleanEnv } from "../helpers/clean-env.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { captureIdentity } from "../../tools/lib/survey-scenarios.mjs";
 import { describeJobDiagnosis } from "../../tools/mcp/apex-job-diagnosis.mjs";
+import { handleRpc } from "../../tools/mcp/apex-tools-mcp.mjs";
+import { createHudResourceRegistry } from "../../tools/mcp/hud-resource-evidence.mjs";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createGateway } from "../../tools/mcp/chat-gateway.mjs";
 
 test("2026-10-03 tools: track session, jobs and UI pin their argv and refuse bad input", () => {
   const body = (r) => JSON.parse(r.stdout);
@@ -131,6 +136,109 @@ test("resources/list and resources/read serve the agent references", () => {
   const texts = slugs.map((_, i) => parts.find((m) => m.id === 100 + i).result.contents[0].text);
   assert.ok(texts.every((t) => t.length < 50000), "every DEBUG-HOOKS section fits; split one that outgrows 50,000 chars");
   assert.equal(texts.join(""), fs.readFileSync(path.join(ROOT, "docs/DEBUG-HOOKS.md"), "utf8"));
+});
+
+test("synchronous HUD resource links read exact producer bytes through Apex and the gateway", async (t) => {
+  const { default: sharp } = await import("sharp");
+  const parent = path.join(ROOT, "artifacts");
+  fs.mkdirSync(parent, { recursive: true });
+  const outDir = fs.mkdtempSync(path.join(parent, "hud-resource-test-"));
+  const rel = path.relative(ROOT, outDir);
+  const oldMock = process.env.APEX_MCP_MOCK;
+  process.env.APEX_MCP_MOCK = "1";
+  t.after(() => {
+    if (oldMock === undefined) delete process.env.APEX_MCP_MOCK;
+    else process.env.APEX_MCP_MOCK = oldMock;
+    fs.rmSync(outDir, { recursive: true, force: true });
+  });
+  const pixel = () => sharp({ create: { width: 4, height: 4, channels: 3, background: "#263610" } });
+  const png = await pixel().png().toBuffer();
+  const jpg = await pixel().jpeg().toBuffer();
+  const report = JSON.stringify({ findings: [], note: "🏁" });
+  const fixtures = new Map([
+    ["report.json", ["application/json", report]], ["index.md", ["text/markdown", "# HUD index\n"]],
+    ["findings.md", ["text/markdown", "# HUD findings\n"]], ["index.html", ["text/html", "<p>HUD preview</p>"]],
+    ["mock-cell.png", ["image/png", png]], ["sheet.jpg", ["image/jpeg", jpg]],
+  ]);
+  fs.mkdirSync(path.join(outDir, "shots"));
+  for (const [name, [, bytes]] of fixtures) fs.writeFileSync(path.join(outDir, name), bytes);
+  fs.writeFileSync(path.join(outDir, "shots", "mock-cell.png"), png);
+
+  let id = 0;
+  const call = (method, params) => handleRpc({ jsonrpc: "2.0", id: ++id, method, params });
+  const gateway = await createGateway({
+    captureWorkerUrl: "",
+    connect: async () => ({
+      close: async () => {},
+      readResource: async (params) => {
+        const result = await call("resources/read", params);
+        if (result.error) throw Object.assign(new Error(result.error.message), { code: result.error.code });
+        return result.result;
+      },
+    }),
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "hud-resource-fixture", version: "1" });
+  t.after(async () => { await client.close(); await gateway.close(); await gateway.server.close(); });
+  await gateway.server.connect(serverTransport);
+  await client.connect(clientTransport);
+
+  const tools = new Map([
+    ["hud_mock", ["sheet.jpg", "index.md", "report.json", "mock-cell.png"]],
+    ["hud_frame", ["mock-cell.png", "report.json"]],
+    ["hud_survey", ["findings.md", "index.html", "report.json"]],
+  ]);
+  const runReports = [];
+  for (const [mode, names] of tools) {
+    const response = await call("tools/call", { name: "apex_capture", arguments: { mode, async: false, options: { out: rel } } });
+    assert.equal(response.result?.structuredContent?.ok, true, JSON.stringify(response.error || response.result?.structuredContent));
+    assert.equal(response.result.structuredContent.report, path.join(rel, "report.json"));
+    const links = response.result.content.filter((item) => item.type === "resource_link");
+    assert.deepEqual(links.map((link) => link.name), names);
+    for (const { uri, name } of links) {
+      const [mimeType, bytes] = fixtures.get(name);
+      const expected = { uri, mimeType, ...(Buffer.isBuffer(bytes) ? { blob: bytes.toString("base64") } : { text: bytes }) };
+      assert.deepEqual((await call("resources/read", { uri })).result.contents, [expected]);
+      assert.deepEqual((await client.readResource({ uri })).contents, [expected]);
+      if (name === "report.json") runReports.push(uri);
+    }
+  }
+  assert.equal(new Set(runReports).size, tools.size);
+  fs.writeFileSync(path.join(outDir, "report.json"), report.replace("🏁", "🏎"));
+  for (const uri of [...runReports, runReports[0].replace(/\/\d+$/, "/99")]) {
+    assert.equal((await call("resources/read", { uri })).error.code, -32002);
+  }
+});
+
+test("synchronous HUD evidence refuses unsafe, oversized, missing and expired files", (t) => {
+  const parent = path.join(ROOT, "artifacts");
+  fs.mkdirSync(parent, { recursive: true });
+  const root = fs.mkdtempSync(path.join(parent, "hud-resource-bounds-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, "run");
+  fs.mkdirSync(dir);
+  const write = (name, body) => fs.writeFileSync(path.join(dir, name), body);
+  write("ok.json", "{}");
+  write("invalid.png", "not a PNG");
+  write("large.json", JSON.stringify({ data: "x".repeat(512 * 1024) }));
+  fs.writeFileSync(path.join(root, "outside.json"), "{}");
+  fs.symlinkSync(path.join(dir, "ok.json"), path.join(dir, "leaf.json"));
+  fs.symlinkSync(root, path.join(dir, "dir-link"));
+  let time = 0;
+  const registry = createHudResourceRegistry(ROOT, { now: () => time });
+  const artifacts = ["ok.json", "invalid.png", "large.json", "missing.json", "leaf.json", "dir-link/outside.json", "../outside.json"]
+    .map((name) => [path.relative(ROOT, path.join(dir, name)), name.endsWith(".png") ? "image/png" : "application/json", name]);
+  const [link, ...extras] = registry.register(path.relative(ROOT, dir), artifacts);
+  assert.deepEqual(extras, []);
+  assert.equal(link.name, "ok.json");
+  assert.deepEqual(registry.read(link.uri), { uri: link.uri, mimeType: "application/json", text: "{}" });
+  fs.renameSync(path.join(dir, "ok.json"), path.join(dir, "saved.json"));
+  fs.symlinkSync(path.join(dir, "saved.json"), path.join(dir, "ok.json"));
+  assert.equal(registry.read(link.uri), null);
+  fs.unlinkSync(path.join(dir, "ok.json"));
+  fs.renameSync(path.join(dir, "saved.json"), path.join(dir, "ok.json"));
+  time = 15 * 60 * 1000;
+  assert.equal(registry.read(link.uri), null);
 });
 
 test("completed HUD job links resolve through MCP to the verified, bounded evidence", async (t) => {
