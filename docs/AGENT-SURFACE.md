@@ -868,6 +868,8 @@ Add `exportBundle:true` to the `apex_evidence` pack request with an exact versio
 
 Use `apex_job_status {jobId,detail:"retry"}` to plan a fresh job from retryable cells after a terminal capture-set failure. It keeps the completed cells' original references and offers retry arguments once cleanup is confirmed. `apex_track_model_usage` runs one circuit build in the Node VM and reports model lookups, placements and declared pack metadata.
 
+To continue track-model pagination, reuse `track` and `includeUnused`, pass the previous page's `nextOffset` as `offset`, and pass the first page's exact `inventoryVersion` as `expectedVersion`. The raw CLI takes `--offset` and `--expected-version` with the same values. If the inventory or query changed, `inventory_version_mismatch` means start again at offset zero. Older offset-only reads still work and report `paginationBinding: "unbound"`.
+
 On the chat gateway, `f1_gateway_browser_status` reports ownership for `apex`, `playwright` or `devtools`. `f1_gateway_contract` can compare the active catalog with a host's names and input-schema digests. `lsp_script_edges` lists manifest and static load dependencies for a classic script. After `debugger_run`, pass its operation ID to `debugger_wait` for bounded observation of settlement or a pause.
 
 Pass the gateway's `ownerReceipt` from browser status to `f1_gateway_browser_release {ifOwner}` to release only the observed ownership. A stale or foreign receipt returns `ownership_changed` before any upstream release. If status returns a null receipt, take a fresh observation. SDK callers can relist on `notifications/tools/list_changed`; the gateway refreshes the affected upstream catalog and leaves dispatched requests alone.
