@@ -239,12 +239,12 @@ const DataTelemetryView = (function () {
         function toggleBtn(cls, on, title) {
           const b = el("button", "dh-legend-item " + cls + (on ? "" : " dh-off"));
           b.type = "button"; b.title = title;
-          b.setAttribute("aria-pressed", on ? "true" : "false");
+          Dom.paintPressed(b, on);
           return b;
         }
         function setState(b, on) {
           b.classList.toggle("dh-off", !on);
-          b.setAttribute("aria-pressed", on ? "true" : "false");
+          Dom.paintPressed(b, on);
         }
         if (!view.compare) {
           const item = toggleBtn("", view.visible[ch.id], "Show / hide " + ch.label);

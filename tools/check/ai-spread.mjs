@@ -19,7 +19,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { wearArg } from "../lib/cli-args.mjs";
+import { LEGACY_ARGV, makeFlags, wearArg } from "../lib/cli-args.mjs";
 import { isMain } from "../lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
@@ -124,7 +124,7 @@ export function summarize(r) {
 
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
-  const flag = (k, d) => { const i = argv.indexOf("--" + k); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : d; };
+  const { flag } = makeFlags(argv, null, LEGACY_ARGV.dash2);
   if (argv.includes("--help")) { console.log("ai-spread [--track bahrain[,monza]] [--laps 10] [--runs 3] [--seed 1] [--diff normal] [--wear off] [--set dirtyAir=off] [--json]"); process.exit(0); }
   const tracks = flag("track", "bahrain").split(","), laps = +flag("laps", 10), runs = +flag("runs", 3), seed0 = +flag("seed", 1);
   const diff = flag("diff", "normal"), wear = wearArg(argv), out = [];

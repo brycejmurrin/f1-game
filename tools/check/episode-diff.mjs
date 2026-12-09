@@ -31,6 +31,7 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import { isMain } from "../lib/is-main.mjs";
+import { LEGACY_ARGV, makeFlags } from "../lib/cli-args.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
@@ -151,11 +152,7 @@ export async function episodeLeaks({ track = "monza", seed = 42, episodes = 3, s
 
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
-  const flag = (name, def) => {
-    const i = argv.indexOf("--" + name);
-    return i >= 0 && argv[i + 1] != null ? argv[i + 1] : def;
-  };
-  const has = (name) => argv.includes("--" + name);
+  const { flag, has } = makeFlags(argv, null, LEGACY_ARGV.defined);
 
   try {
   const allowed = new Set(["--track", "--seed", "--episodes", "--seconds", "--json", "--help"]);

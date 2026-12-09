@@ -114,7 +114,7 @@ test("the usage extractor finds the G reference sites it is supposed to check", 
   assert.ok(shadow.files > 115, `only ${shadow.files} files in the shadow — the entry scan broke`);   // actual 121 (98 factories + 23 entry-only)
   const writes = (shadow.text.match(/= __never;/g) || []).length;
   const destructures = (shadow.text.match(/^ {2}\{ const \{/gm) || []).length;
-  assert.ok(writes > 300, `only ${writes} write sites extracted`);   // actual 338 (2026-11-20)
+  assert.ok(writes > 280, `only ${writes} write sites extracted`);   // actual 338 (2026-11-20); 292 after #9562 m2 moved 17 G.flow/G.session write lines into GameModes by design
   assert.ok(destructures > 25, `only ${destructures} \`const {…} = ctx\` destructures extracted`);   // actual 33 (2026-11-20)
 });
 

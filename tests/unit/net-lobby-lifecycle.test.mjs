@@ -6,6 +6,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { seedClipboard } from "../helpers/seed-clipboard.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
 const SOURCE = await readFile(new URL("../../js/net/lobby.js", import.meta.url), "utf8");
 const LOBBY_CODES = await readFile(new URL("../../js/net/lobby-codes.js", import.meta.url), "utf8");
@@ -174,6 +175,7 @@ function harness({ wakeLock, prefetchIce, scanFactory, teams, netSession, transp
   vm.runInContext(STRATEGY_WIRE, context, { filename: absSrc("js/net/strategy-wire.js") });
   vm.runInContext(CAR_FIELDS + ";globalThis.CarFields = CarFields;", context, { filename: absSrc("js/race/car-fields.js") });
   context.NetPlay = vm.runInContext(NETPLAY + ";NetPlay", context, { filename: absSrc("js/net/netplay.js") });
+  ensureGameModes(context);
   const NetLobby = vm.runInContext(SOURCE + ";NetLobby", context, { filename: absSrc("js/net/lobby.js") });
   const G = {
     teamIdx: 0, driverIdx: 0, trackIdx: 0, raceLaps: 3,

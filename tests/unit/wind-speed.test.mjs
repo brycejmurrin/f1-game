@@ -125,15 +125,15 @@ test("wind gain and cutoff rise monotonically with speed", () => {
 test("setEngine wind level and cutoff follow speed, gated on the grid", async () => {
   const { GameAudio: A } = await sampleEngine();
   A.setEngine(0.3, 0, false, 0, 1, PH);
-  assert.equal(A.windLevel(), 0, "stationary: wind gated");
+  assert.equal(A.probe.windLevel(), 0, "stationary: wind gated");
   A.setEngine(0.5, 0, false, 0.25, 3, PH);
-  const pit = A.windLevel();
+  const pit = A.probe.windLevel();
   const pitHz = A.windCutoff();
   A.setEngine(0.8, 0, false, 0.6, 6, PH);
-  const mid = A.windLevel();
+  const mid = A.probe.windLevel();
   const midHz = A.windCutoff();
   A.setEngine(0.95, 0, false, 1, 8, PH);
-  const top = A.windLevel();
+  const top = A.probe.windLevel();
   const topHz = A.windCutoff();
   assert.ok(pit > 0 && mid > pit && top > mid, `wind gain ${pit} → ${mid} → ${top}`);
   assert.ok(midHz > pitHz && topHz > midHz, `wind cutoff ${pitHz} → ${midHz} → ${topHz}`);
@@ -148,7 +148,7 @@ test("setEngine wind ramps via setTargetAtTime and creates no nodes per frame", 
     ctx[k] = (...a) => { created++; return f(...a); };
   }
   A.setEngine(0.7, 0, false, 0.7, 6, PH);
-  const gainNode = [...live].find((n) => n.kind === "gain" && Math.abs(n.gain.value - A.windLevel()) < 1e-12);
+  const gainNode = [...live].find((n) => n.kind === "gain" && Math.abs(n.gain.value - A.probe.windLevel()) < 1e-12);
   const filt = [...live].find((n) => n.kind === "biquad" && Math.abs(n.frequency.value - A.windCutoff()) < 1e-6);
   assert.ok(gainNode, "precondition: wind gain found");
   assert.ok(filt, "precondition: wind bandpass (Q 0.7) found");

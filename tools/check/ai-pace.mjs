@@ -38,7 +38,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { wearArg } from "../lib/cli-args.mjs";
+import { LEGACY_ARGV, makeFlags, wearArg } from "../lib/cli-args.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -54,11 +54,7 @@ if (argv.includes("--help") || argv.includes("-h")) {
 Owned by ai-racecraft.`);
   process.exit(0);
 }
-const flag = (name, def) => {
-  const i = argv.indexOf("--" + name);
-  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : def;
-};
-const has = (name) => argv.includes("--" + name);
+const { flag, has } = makeFlags(argv, null, LEGACY_ARGV.dash2);
 
 const TRACK = flag("track", "monza");
 // Default OFF — the harness's own pin, so every lap time already recorded with

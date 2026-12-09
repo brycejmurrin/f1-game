@@ -30,6 +30,9 @@
  * `failed` / `disconnected`. Without a saved result page a failed child's cause is `unknown` (save its page).
  * A failed child whose saved page (kinds user + result) ends on a tool_result that is a hook or classifier refusal,
  * with no error result after it, reads `refused` (#9259 R6): relay the refusal, relaunch only with the fix.
+ * A dead child whose cause is still `unknown` takes the cause from the newest `DEAD|CAP <session> <#pr|-> <head7|-> <cause>`
+ * line that .claude/hooks/session-report.mjs commented for its id (#8584 m1): live, one page of each PR it owns (comments
+ * since a day before its last update); offline, --reports <saved comments JSON>. No line: it stays `unknown`.
  * A live child whose row reads status_bucket blocked or status_category need_input is WAITING (a permission prompt or a question no
  * human is watching); the brief prints its needs_action so the orchestrator answers it or relaunches the PR
  * (retro 2026-11-25).
@@ -188,6 +191,32 @@ export function classifyChild(row, result = null, refusal = null) {
     evidence: evidence.slice(0, 200),
     refused: cause === "refused" ? refusal.text : null,
   };
+}
+
+/** A `DEAD|CAP <session> <#pr|-> <head7|-> <cause>` line (session-report.mjs lineOf), optionally in backticks. */
+const REPORT_LINE = /^\s*`?(DEAD|CAP) ((?:session|cse)_[A-Za-z0-9]+) (#\d+|-) (\S+) (.+?)`?\s*$/gm;
+
+/** The newest DEAD/CAP report for `sessionId` among saved issue comments ({ body, created_at }), else null. Pure. */
+export function reportedCause(comments, sessionId) {
+  const key = sessionKey(sessionId);
+  let best = null;
+  for (const [i, c] of (comments || []).entries()) {
+    for (const m of String(c?.body || "").matchAll(REPORT_LINE)) {
+      if (sessionKey(m[2]) !== key) continue;
+      const at = c.created_at || "";
+      if (!best || at > best.at || (at === best.at && i >= best.i)) best = { kind: m[1], cause: oneLine(m[5]), pr: m[3], at, i };
+    }
+  }
+  return best && { kind: best.kind, cause: best.cause, pr: best.pr, at: best.at };
+}
+
+/** Dead children still `unknown` take a reported DEAD/CAP cause (reportedCause); the rest are unchanged. Pure. */
+export function withReportedCauses(children, comments) {
+  return children.map((c) => {
+    if (!c.dead || c.cause !== "unknown") return c;
+    const r = reportedCause(comments, c.id);
+    return r ? { ...c, cause: r.cause, reported: `${r.kind} ${r.pr}${r.at ? ` ${r.at}` : ""}` } : c;
+  });
 }
 
 /** The comparable part of a session id: `cse_X` (the id the session reads of itself) and `session_X` (list_sessions'
@@ -372,7 +401,7 @@ export const watchingSet = (v) => new Set(String(v || "").split(/[\s,]+/).map((x
 export function render(children, rows) {
   const dead = children.filter((c) => c.dead);
   const lines = [`= child-health: ${children.length} children, ${dead.length} dead, ${rows.length} PR${rows.length === 1 ? "" : "s"} with a dead owner`];
-  for (const c of dead) lines.push(`DEAD ${c.id} ${c.cause}${c.resets ? ` resets ${c.resets}` : ""} — ${c.title.slice(0, 70)}${c.cause === "unknown" ? " (save its list_events kinds:[user, result] page)" : ""}${c.cause === "refused" ? ` · last tool refused: ${c.refused} → relay the refusal, relaunch only with the fix` : ""}`);
+  for (const c of dead) lines.push(`DEAD ${c.id} ${c.cause}${c.resets ? ` resets ${c.resets}` : ""} — ${c.title.slice(0, 70)}${c.cause === "unknown" ? " (save its list_events kinds:[user, result] page)" : ""}${c.reported ? ` (hook ${c.reported})` : ""}${c.cause === "refused" ? ` · last tool refused: ${c.refused} → relay the refusal, relaunch only with the fix` : ""}`);
   for (const c of children.filter((k) => k.waiting)) lines.push(`WAITING ${c.id} need_input — ${c.title.slice(0, 50)}${c.needs ? ` · ${c.needs}` : ""} → answer it, or park and relaunch its PR`);
   for (const r of rows) lines.push(`${r.act.padEnd(8)} #${r.pr} owner ${r.session} (${r.cause}) → ${r.next}`);
   return lines.join("\n");
@@ -389,6 +418,23 @@ function openPrs() {
   return { prs };
 }
 
+/** One page of comments on each open PR an unknown-cause child owns, since a day before its last update (the hook
+ *  posts at session end). A read error drops that PR: its child stays `unknown`. */
+function reportComments(unknown, prs) {
+  const keys = new Map(unknown.map((c) => [sessionKey(c.id), c]));
+  const out = [];
+  for (const pr of prs) {
+    const sid = ownerSession(handoffLease(pr.body).owner);
+    const child = sid && keys.get(sessionKey(sid));
+    if (!child) continue;
+    const t = Date.parse(child.at || "");
+    const since = Number.isFinite(t) ? `&since=${encodeURIComponent(new Date(t - 86400e3).toISOString())}` : "";
+    const r = api(`issues/${pr.number}/comments?per_page=100${since}`);
+    if (!r.error && Array.isArray(r.json)) out.push(...r.json);
+  }
+  return out;
+}
+
 /** Keep only the rows under the block chain (#8019 A2). Pure. */
 export function lineageRows(rows, blockText) {
   const { blocks } = parseOrchestratorBlocks(blockTexts(blockText));
@@ -396,11 +442,12 @@ export function lineageRows(rows, blockText) {
   return rows.filter((r) => ids.has(r.id));
 }
 
-const USAGE = `usage: node tools/ci/child-health.mjs --sessions <saved list_sessions page> [--blocks <#1780 comments>] [--results <id>=<file> ...] [--prs <saved pulls JSON>] [--board <saved pr-board --json>] [--watching <#n,#n>] [--state <state.json>] [--json]
+const USAGE = `usage: node tools/ci/child-health.mjs --sessions <saved list_sessions page> [--blocks <#1780 comments>] [--results <id>=<file> ...] [--prs <saved pulls JSON>] [--board <saved pr-board --json>] [--reports <saved PR comments JSON>] [--watching <#n,#n>] [--state <state.json>] [--json]
 Which open PRs name a child session that died as owner, plus LAND-RED: a land PR past its lease's until-time whose gate
 or CI is red (--board, else a live pr-board read), plus UNOWNED-UNWATCHED: a ready land PR with no live owner and no
 watcher (--watching: the sentinel's list; else any live sentinel: tagged, or state.json's \`sentinel\` id, or the block's sentinel: line), plus UNOWNED-DEAD: any ready PR whose owner session is
-failed, disconnected or archived and unwatched. Exit: 0 none, 1 some dead owner, LAND-RED, UNOWNED-UNWATCHED or UNOWNED-DEAD, 2 bad args, 3 no token / API error.`;
+failed, disconnected or archived and unwatched. A dead child of unknown cause takes its hook's DEAD/CAP comment line
+(--reports, else one page of its PRs' comments). Exit: 0 none, 1 some dead owner, LAND-RED, UNOWNED-UNWATCHED or UNOWNED-DEAD, 2 bad args, 3 no token / API error.`;
 
 /** The orchestrator's state.json (`--state`, default scratch/orch/state.json); null when absent or unreadable. */
 export function readState(file) {
@@ -409,7 +456,7 @@ export function readState(file) {
 
 async function main(argv) {
   exitIfHelp(argv, USAGE);
-  const known = ["--sessions", "--blocks", "--results", "--prs", "--board", "--watching", "--state", "--json"];
+  const known = ["--sessions", "--blocks", "--results", "--prs", "--board", "--reports", "--watching", "--state", "--json"];
   let f;
   try { f = makeFlags(argv, known); } catch (e) { console.error(e.message); return 2; }
   const sessionFiles = argv.flatMap((a, i) => (a === "--sessions" ? [argv[i + 1]] : a.startsWith("--sessions=") ? [a.slice(11)] : [])).filter(Boolean);
@@ -428,7 +475,7 @@ async function main(argv) {
       return [a.slice(0, eq), { result: lastResult(page), refusal: lastRefusal(page) }];
     }));
   } catch (e) { console.error(`child-health: ${e.message}`); return 2; }
-  const children = withSentinels(rows.map((r) => classifyChild(r, results.get(r.id)?.result || null, results.get(r.id)?.refusal || null)),
+  let children = withSentinels(rows.map((r) => classifyChild(r, results.get(r.id)?.result || null, results.get(r.id)?.refusal || null)),
     allRows.map((r) => classifyChild(r, results.get(r.id)?.result || null, results.get(r.id)?.refusal || null)), recorded);
   let prs;
   if (f.flag("--prs")) {
@@ -438,6 +485,11 @@ async function main(argv) {
     if (r.error) { console.error(`child-health: GitHub: ${r.error}`); return 3; }
     prs = r.prs;
   }
+  const unknown = children.filter((c) => c.dead && c.cause === "unknown");
+  if (unknown.length && f.flag("--reports")) {
+    try { children = withReportedCauses(children, [].concat(JSON.parse(fs.readFileSync(f.flag("--reports"), "utf8"))).flat()); }
+    catch (e) { console.error(`child-health: --reports: ${e.message}`); return 2; }
+  } else if (unknown.length && !f.flag("--prs")) children = withReportedCauses(children, reportComments(unknown, prs));
   const out = deadOwnedPrs(children, prs);
   let board = null;
   if (f.flag("--board")) {

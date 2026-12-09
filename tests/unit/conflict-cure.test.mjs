@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveGenBlocks, mergeJson3, mergePackageJson, pathListsFromSource, planTipCures } from "../../tools/lib/conflict-cure.mjs";
+import { resolveGenBlocks, mergeJson3, mergePackageJson, pathListsFromSource, planTipCures, mergeGroupsJson, mergeStringList3 } from "../../tools/lib/conflict-cure.mjs";
 import * as generatedPaths from "../../tools/lib/generated-paths.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
@@ -134,4 +134,44 @@ test("planTipCures: the tip's new BUILT deletion and GENERATED copy; nothing the
   assert.deepEqual(planTipCures({ conflicted: [roster], tip, local, tipTracks: () => true }).remove, [],
     "a path the tip still tracks is not a deletion to take");
   assert.deepEqual(planTipCures({ conflicted: [hand], tip, local, tipTracks: () => true }), { remove: [], takeTip: [] }, "an authored file is never cured");
+});
+
+// tests/groups.json by key (#9590, from #9570 row 8): two PRs each adding a member to one group, one also adding a
+// group, conflicted on adjacent lines and were cured by hand 5 times.
+const GROUPS = (groups, extra = {}) => JSON.stringify({ "//": ["note"], toolingFast: ["a.test.mjs"], groups, ...extra }, null, 2) + "\n";
+const G_BASE = GROUPS({ "test:a": { kind: "node", files: ["a1.spec", "a3.spec"] }, "test:b": { kind: "node", files: ["b.spec"] } });
+const G_OURS = GROUPS({ "test:a": { kind: "node", files: ["a1.spec", "a2.spec", "a3.spec"] }, "test:b": { kind: "node", files: ["b.spec"] } });
+const G_THEIRS = GROUPS({ "test:a": { kind: "node", files: ["a1.spec", "a3.spec", "a4.spec"] }, "test:b": { kind: "node", files: ["b.spec"] }, "test:c": { kind: "node", files: ["c.spec"] } });
+
+test("mergeGroupsJson: both sides' members of one group, and the group one side added, in the file's format", () => {
+  const m = mergeGroupsJson(G_BASE, G_OURS, G_THEIRS);
+  assert.equal(m.error, undefined);
+  assert.deepEqual(m.conflicts, []);
+  assert.equal(m.text, GROUPS({
+    "test:a": { kind: "node", files: ["a1.spec", "a2.spec", "a3.spec", "a4.spec"] },
+    "test:b": { kind: "node", files: ["b.spec"] },
+    "test:c": { kind: "node", files: ["c.spec"] },
+  }));
+  assert.equal(mergeGroupsJson(G_BASE, G_THEIRS, G_OURS).text, m.text, "the same union whichever side is ours");
+});
+
+test("mergeGroupsJson stops on a malformed side and on a field edited differently on both sides", () => {
+  const bad = [
+    [G_BASE, G_OURS, G_THEIRS.replace("test:c", "test:c\","), "theirs"],          // a stray quote: does not parse
+    [G_BASE, "<<<<<<< HEAD\n", G_THEIRS, "ours"],                                  // conflict markers left in
+    [G_BASE, JSON.stringify({ toolingFast: [] }), G_THEIRS, "ours"],                // parses, but no groups object
+  ];
+  for (const [b, o, t, side] of bad) {
+    const r = mergeGroupsJson(b, o, t);
+    assert.equal(r.side, side);
+    assert.equal(r.text, undefined, "no merged text to write");
+  }
+  const kind = (k) => G_BASE.replace('"kind": "node",\n      "files": [\n        "b.spec', `"kind": "${k}",\n      "files": [\n        "b.spec`);
+  assert.deepEqual(mergeGroupsJson(G_BASE, kind("browser"), kind("vm")).conflicts, ["groups.test:b.kind"]);
+});
+
+test("mergeStringList3: removals from either side go, additions keep their place, sorted lists stay sorted", () => {
+  assert.deepEqual(mergeStringList3(["a", "b", "c"], ["a", "c"], ["a", "b", "c", "d"]), ["a", "c", "d"]);
+  assert.deepEqual(mergeStringList3(["z", "a"], ["z", "o", "a"], ["z", "a", "t"]), ["z", "o", "a", "t"], "unsorted: theirs lands after its predecessor");
+  assert.deepEqual(mergeStringList3([], ["x"], ["w"]), ["w", "x"]);
 });

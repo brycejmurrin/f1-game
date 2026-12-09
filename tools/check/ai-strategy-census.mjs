@@ -25,13 +25,14 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { LEGACY_ARGV, makeFlags } from "../lib/cli-args.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { createGame } = require(path.join(ROOT, "tools/lib/game-vm.cjs"));
 
 const argv = process.argv.slice(2);
-const flag = (k, d) => { const i = argv.indexOf("--" + k); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
+const { flag } = makeFlags(argv, null, LEGACY_ARGV.any);
 if (argv.includes("--help") || argv.includes("-h")) {
   console.log("usage: node tools/check/ai-strategy-census.mjs --track <id> --laps <n> [--seed n] [--weather dry|wet|rain] [--json]");
   process.exit(0);

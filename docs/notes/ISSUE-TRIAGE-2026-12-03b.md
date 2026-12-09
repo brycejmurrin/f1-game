@@ -1,6 +1,6 @@
 # Issue triage 2026-12-03b: all 79 open issues (evening pass)
 
-Kind: decision · Re-measure-by: 2026-12-10 (re-check: the ledger-only rows below have been applied by their owners or
+Kind: decision · Re-measure-by: 2026-12-22 (measure pending, re-dated 2026-12-09) (re-check: the ledger-only rows below have been applied by their owners or
 dropped, and the CLOSE rows held for protection have been closed or answered)
 
 Bryce's ask (2026-12-03 23:13Z, relayed by the orchestrator, task `issue-triage-80`): "We still have 80 issues let's

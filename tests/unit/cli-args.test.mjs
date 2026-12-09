@@ -116,3 +116,15 @@ test("argReader: defaults read like makeFlags' flag; each option is one recorded
   assert.deepEqual(read({ eq: false, stop: "", missing: "next" }).map(String), ["D", "D", "1", "undefined", "--y", "-5", "D", ""]);
   assert.equal(argReader(["--seed", "7"], { prefix: "--" })("seed", "D"), "7");
 });
+
+test("LEGACY_ARGV presets: bare names, no = form, unknown flags pass, takes() per drift (#9578)", async () => {
+  const { LEGACY_ARGV } = await import("../../tools/lib/cli-args.mjs");
+  const f = makeFlags(["--team", "rb", "--out=x", "--bogus"], null, LEGACY_ARGV.dash2);
+  assert.equal(f.flag("team", "d"), "rb");
+  assert.equal(f.flag("out", "d"), "d");
+  assert.ok(f.has("bogus") && !f.has("out"));
+  assert.equal(makeFlags(["--a", "--b"], null, LEGACY_ARGV.any).flag("a", "d"), "--b");
+  assert.equal(makeFlags(["--a", ""], null, LEGACY_ARGV.definedDash2).flag("a", "d"), "");
+  // The strict default is untouched by the options.
+  assert.equal(makeFlags(["--team=rb"], KNOWN).flag("--team"), "rb");
+});

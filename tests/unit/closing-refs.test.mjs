@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { closingRefs, offendingRefs, checkPr, main, listOpenPulls } from "../../tools/ci/closing-refs.mjs";
-import { main as ship } from "../../tools/ci/ship-pr.mjs";
+import { main as ship, reviewWarning } from "../../tools/ci/ship-pr.mjs";
 
 const REPO = "brycejmurrin/f1-game";
 const nums = (body) => closingRefs(body, REPO).map((r) => r.number);
@@ -104,4 +104,51 @@ test("#7505 R11: ship-pr refuses a foreign --repo before any check runs; the hom
   assert.match(out[0], /ship refused: --repo someone\/else/);
   assert.equal(ship(["--pr", "9", "--repo", "brycejmurrin/f1-game"], opts), 0);
   assert.equal(ran.length, 1);
+});
+
+// #8584 m2 (retro R P1): a closing keyword aimed at an OPEN issue is refused when its line hedges it, or when another
+// line says the issue stays open; a plain "Closes #N" on its own line passes.
+test("#8584 m2: hedged closing keywords on an open issue are refused; a plain Closes passes", () => {
+  const lookup = (n) => ({ pr: false, open: n !== 50 });
+  const refused = (body) => offendingRefs(body, { self: 1, lookup }).bad.map((r) => [r.number, r.issue]);
+  assert.deepEqual(refused("This does not close #42."), [[42, true]]);
+  assert.deepEqual(refused("Closes #42 is NOT claimed: m3 is another PR"), [[42, true]]);
+  assert.deepEqual(refused("fix #42's open rows except m3"), [[42, true]]);
+  assert.deepEqual(refused("Fixes #42\n\nRefs #42 — the issue stays open for m3"), [[42, true]]);
+  assert.deepEqual(refused("Closes #42"), [], "a plain closing line passes");
+  assert.deepEqual(refused("Refs #42 — stays open"), [], "Refs alone closes nothing");
+  assert.deepEqual(refused("does not close #50"), [], "a closed issue is not judged");
+  assert.deepEqual(refused("Closes #42\nRefs #420 stays open"), [], "#420 is not #42");
+  const c = checkPr(7, { getPr: () => ({ json: { body: "This does not close #42." } }), lookup });
+  assert.equal(c.ok, false);
+  assert.equal(c.lines[0], '#7 line 1: "close #42" would CLOSE open issue #42 on merge, but its line says "not" — write "Refs #42" or "part of #42" instead\n    > This does not close #42.');
+});
+
+// #8584 m2 (retro R P2): ship-pr's advisory review warning for a lane:cursor / lane:codex code PR.
+const body = (review) => `## Plan\n- [x] code\n${review ? "- [x] review: pr-reviewer 0 blockers\n" : ""}- [ ] land: x\n`;
+const prOf = (lane, review) => ({ body: body(review), labels: [{ name: lane }] });
+const files = (...names) => names.map((filename) => ({ filename }));
+
+test("reviewWarning: a lane:cursor js/ diff with no review: item warns; with one, or off-lane, or no code, it is silent", () => {
+  const warn = reviewWarning(9, prOf("lane:cursor", false), files("js/roster.js", "docs/AGENT-HOOKS.md"));
+  assert.equal(warn.length, 1);
+  assert.equal(warn[0], "ship warning #9: lane:cursor PR touches 1 code file(s) (js/roster.js) and its Plan has no ticked `review:` item — run agent `pr-reviewer` on the diff before `land` (advisory, not a refusal)");
+  assert.deepEqual(reviewWarning(9, prOf("lane:cursor", true), files("js/roster.js")), []);
+  assert.deepEqual(reviewWarning(9, prOf("lane:claude", false), files("js/roster.js")), []);
+  assert.deepEqual(reviewWarning(9, prOf("lane:codex", false), files("tools/ci/ship-pr.mjs")), []);
+  assert.equal(reviewWarning(9, prOf("lane:codex", false), files("sw.js", "index.html", "css/a11y-loading.css", "css/appearance-studio.css")).length, 1);
+  assert.equal(reviewWarning(9, prOf("lane:codex", false), null).length, 1, "an unreadable list says so");
+});
+
+test("ship-pr prints the warning and still runs the gate (advisory only)", () => {
+  const ran = [], out = [];
+  const rc = ship(["--pr", "9"], { run: (a) => (ran.push(a), 0), log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }),
+    getPr: () => ({ json: prOf("lane:cursor", false) }), getComments: () => ({ json: [] }), getFiles: () => ({ json: files("js/roster.js") }) });
+  assert.equal(rc, 0);
+  assert.equal(ran.length, 1, "the gate ran");
+  assert.equal(out.filter((l) => l.startsWith("ship warning #9:")).length, 1);
+  const quiet = [];
+  ship(["--pr", "9"], { run: () => 0, log: (l) => quiet.push(l), closing: () => ({ ok: true, lines: [] }),
+    getPr: () => ({ json: prOf("lane:cursor", true) }), getComments: () => ({ json: [] }), getFiles: () => ({ json: files("js/roster.js") }) });
+  assert.equal(quiet.filter((l) => l.startsWith("ship warning")).length, 0);
 });

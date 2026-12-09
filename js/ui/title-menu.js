@@ -403,11 +403,9 @@ const TitleMenu = (function () {
         if (idx < 0) return;
         G.trackIdx = idx;
         // Free play only: lastSession never carries a season/career flow into this picker (6-F3).
-        G.flow = "gp";
+        GameModes.setFlow(G, "gp");
         G.timeTrial = hint.session.session === "tt";
-        G.buildSelect();
-        Screens.go("select", { hide: ["overlay"] });
-        if (G.scheduleFlybyTrack) G.scheduleFlybyTrack(true);
+        GameModes.openPicker(G, { flyby: true });
         if (G.soundOn) GameAudio.uiSelect();
         return;
       }

@@ -1360,7 +1360,7 @@ function create(G) {
     // (build() retitles this button per state — see buildSlotPanes/buildHubPanes.)
     close();
     Screens.go("overlay");
-    G.flow = "gp"; G.session = "race";
+    GameModes.enter(G, "race");
     // ...and the third: a career weekend's qualifying classification must not
     // follow the player into the standalone SEASON the title screen offers next.
     G.qualiClear();

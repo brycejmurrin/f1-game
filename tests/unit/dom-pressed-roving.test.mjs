@@ -98,3 +98,19 @@ test("#9550 m1: tuner-panel, flyby-editor and setup-sheet copies match Dom.rovin
   }
 });
 
+
+// #9618 m1+m2: the exact `setAttribute("aria-pressed", x ? "true" : "false")` copies outside js/ui now call
+// Dom.paintPressed; the per-file call counts pin it. Left out (VM tests load them without dom.js):
+// career-ui.js, race-settings.js, setup-sheet.js, real-race-tab.js.
+const REPOINTED = {
+  "js/career/career-setup-ui.js": 6, "js/career/season-ui.js": 1,
+  "js/editor/designer.js": 9, "js/data/live.js": 3, "js/data/telemetry-view.js": 2,
+  "js/data/results.js": 1, "js/data/telemetry.js": 1,
+};
+for (const [file, n] of Object.entries(REPOINTED)) {
+  test(`${file}: ${n} Dom.paintPressed call(s), no hand-written aria-pressed copy`, () => {
+    const src = fs.readFileSync(path.join(ROOT, file), "utf8");
+    assert.equal((src.match(/Dom\.paintPressed\(/g) || []).length, n);
+    assert.equal((src.match(/setAttribute\("aria-pressed", [^;]*? \? "true" : "false"\)/g) || []).length, 0);
+  });
+}

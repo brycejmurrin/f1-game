@@ -13,6 +13,7 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
 function element() {
   return { hidden: false, width: 0, height: 0, setAttribute() {}, append() {}, addEventListener() {}, remove() { this.removed = true; }, getContext: () => null };
@@ -34,6 +35,7 @@ function load({ tracks = [{ id: "bahrain" }, { id: "monza" }] } = {}) {
     Float32Array,
   };
   vm.createContext(ctx);
+  ensureGameModes(ctx);
   for (const rel of ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/aero.js", "js/ui/learn-door.js"]) {
     vm.runInContext(readFileSync(absSrc(rel), "utf8"), ctx, { filename: absSrc(rel) });
   }
@@ -238,6 +240,7 @@ function loadCard() {
   const ctx = { document: dom.document, Log: { info() {} }, Tracks: { LIST: [{ id: "monza" }] }, Wind: { level: () => "calm", setLevel() {} },
     UiExperience: { leavePracticePick() {} }, structuredClone };
   vm.createContext(ctx);
+  ensureGameModes(ctx);
   for (const rel of ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js"]) {
     vm.runInContext(readFileSync(absSrc(rel), "utf8"), ctx, { filename: absSrc(rel) });
   }

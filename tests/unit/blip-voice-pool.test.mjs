@@ -176,7 +176,7 @@ test("sustained lift: GameAudio overrun blips stay within the pool cap", async (
   const oscDelta = counts.osc - osc0;
   const gainDelta = counts.gain - gain0;
   const fires = Signal.blipFireTotal() - fire0;
-  const ovr = GameAudio.overrunState().fired;
+  const ovr = GameAudio.probe.overrunState().fired;
   assert.ok(ovr >= 20, `overrun still crackles across 300 frames (fired=${ovr})`);
   // Noise bursts still allocate GainNodes (out of scope); blip() oscillators must not.
   assert.ok(fires >= 1, `some square overrun pops still fire (blipFireTotal Δ=${fires})`);

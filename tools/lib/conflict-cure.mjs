@@ -145,3 +145,62 @@ export function planTipCures({ conflicted = [], tip = {}, local = {}, tipTracks 
   }
   return { remove, takeTip };
 }
+
+// TESTS/GROUPS.JSON, STRUCTURALLY (#9590, from #9570 row 8). The file is authored (generated-paths.mjs keeps it off
+// the cure lists) and `.gitattributes` forbids merge=union for JSON, so two PRs that each add a member to the same
+// group, or each add a group, conflicted on adjacent lines and sync-pr stopped: 5 PRs in 3 CONTINUE sessions were
+// cured by hand (`sed -i` by line number, a python heredoc). The edits are set edits, so a three-way merge by key
+// with string lists merged as sets reconciles them; a scalar or object edited differently on both sides, or a side
+// that does not parse, is still a real conflict and the sync stops as before.
+
+/** Three-way merge of two string lists against their base: what either side removed from the base goes, what either
+ *  side added stays. OURS keeps its order; an item only THEIRS added lands after its nearest predecessor in theirs
+ *  that the result holds (else first). Lists both sides kept sorted stay sorted. */
+export function mergeStringList3(base = [], ours, theirs) {
+  const b = new Set(base), o = new Set(ours), t = new Set(theirs);
+  const out = ours.filter((x) => !(b.has(x) && !t.has(x)));
+  for (let i = 0; i < theirs.length; i++) {
+    const x = theirs[i];
+    if (b.has(x) || o.has(x)) continue;
+    let at = 0;
+    for (let j = i - 1; j >= 0; j--) { const k = out.indexOf(theirs[j]); if (k >= 0) { at = k + 1; break; } }
+    out.splice(at, 0, x);
+  }
+  const sorted = (a) => a.every((x, n) => n === 0 || a[n - 1] <= x);
+  return sorted(ours) && sorted(theirs) ? [...out].sort() : out;
+}
+
+const isStrList = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
+
+/** groups.json texts (base may be empty for an add/add) → { text, conflicts } | { side, error }. `error`: a side does not
+ *  parse or lacks a `groups` object (stop). `conflicts`: dotted paths edited differently on both sides (stop). */
+export function mergeGroupsJson(baseText, oursText, theirsText) {
+  const docs = [];
+  for (const [side, s] of [["base", baseText], ["ours", oursText], ["theirs", theirsText]]) {
+    if (side === "base" && !(s && s.trim())) { docs.push({}); continue; }
+    let j;
+    try { j = JSON.parse(s); } catch (e) { return { side, error: `${side} tests/groups.json does not parse: ${e.message}` }; }
+    if (!isObj(j) || (side !== "base" && !isObj(j.groups))) return { side, error: `${side} tests/groups.json has no "groups" object` };
+    docs.push(j);
+  }
+  const conflicts = [];
+  const go = (b, o, t, p) => {
+    if (same(o, t)) return o;
+    if (same(b, o)) return t;
+    if (same(b, t)) return o;
+    if (isStrList(o) && isStrList(t) && (b === undefined || isStrList(b))) return mergeStringList3(b || [], o, t);
+    if (isObj(o) && isObj(t)) {
+      const bb = isObj(b) ? b : {};
+      const res = {};
+      for (const k of [...Object.keys(o), ...Object.keys(t).filter((k) => !(k in o))]) {
+        const v = go(bb[k], o[k], t[k], p ? `${p}.${k}` : k);
+        if (v !== undefined) res[k] = v;
+      }
+      return res;
+    }
+    conflicts.push(p || "(root)");
+    return o;
+  };
+  const merged = go(docs[0], docs[1], docs[2], "");
+  return { text: JSON.stringify(merged, null, 2) + "\n", conflicts };
+}

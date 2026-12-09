@@ -1,6 +1,6 @@
 # Issue triage 2026-12-03: all 90 open issues
 
-Kind: decision · Re-measure-by: 2026-12-10 (re-check: by then the EDIT rows below are applied or dropped and the
+Kind: decision · Re-measure-by: 2026-12-22 (measure pending, re-dated 2026-12-09) (re-check: by then the EDIT rows below are applied or dropped and the
 NEEDS-BRYCE rows answered)
 
 Bryce's ask (2026-12-03 09:05Z, relayed by the orchestrator, task `issue-triage`): "Launch a session to use subagents

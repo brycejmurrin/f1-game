@@ -1471,9 +1471,9 @@ const TrackDesigner = (function () {
     refreshMapView();
     if (ui.modes) for (const b of ui.modes.children) {
       const on = b.dataset.mode === mode;
-      b.classList.toggle("active", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.classList.toggle("active", on); Dom.paintPressed(b, on);
     }
-    for (const b of ui.tools.children) { const on = b.dataset.tool === tool; b.classList.toggle("active", on); b.setAttribute("aria-pressed", on ? "true" : "false"); }
+    for (const b of ui.tools.children) { const on = b.dataset.tool === tool; b.classList.toggle("active", on); Dom.paintPressed(b, on); }
     const kind = TrackStamps.KINDS[tool];
     const showElev = mode === "elevation";
     if (ui.toolsGroup) ui.toolsGroup.hidden = mode !== "edit";
@@ -1495,7 +1495,7 @@ const TrackDesigner = (function () {
     ui.dirL.hidden = ui.dirR.hidden = !dir;
     if (kind && mode === "edit") {
       ui.dirL.classList.toggle("active", params.dir === 1); ui.dirR.classList.toggle("active", params.dir === -1);
-      ui.dirL.setAttribute("aria-pressed", params.dir === 1 ? "true" : "false"); ui.dirR.setAttribute("aria-pressed", params.dir === -1 ? "true" : "false");
+      Dom.paintPressed(ui.dirL, params.dir === 1); Dom.paintPressed(ui.dirR, params.dir === -1);
       ui.apply.textContent = span >= 0 && sel >= 0 ? "REPLACE THE SELECTED SPAN" : sel >= 0 ? "STAMP AFTER POINT " + (sel + 1) : "STAMP AT THE START";
       ui.shapeLabel.textContent = "CORNERS · " + stampExample();
     } else if (ui.shapeLabel) {
@@ -1529,7 +1529,7 @@ const TrackDesigner = (function () {
       ui.spanEnd.hidden = true; // RANGE is the single visible selection workflow.
       ui.spanEnd.disabled = !(sel >= 0);
       ui.spanEnd.classList.toggle("active", !!spanArm);
-      ui.spanEnd.setAttribute("aria-pressed", spanArm ? "true" : "false");
+      Dom.paintPressed(ui.spanEnd, spanArm);
       ui.spanEnd.textContent = hasSpan() ? ("SPAN " + (sel + 1) + "–" + (span + 1)) : (spanArm ? "TAP END…" : "SELECT END");
     }
     ui.hint.textContent = ui.toolHint.textContent = toolHint();
@@ -1543,12 +1543,12 @@ const TrackDesigner = (function () {
     }
     if (ui.kerbChips) for (const b of ui.kerbChips.children) {
       const on = b.dataset.kerb === kerbOf(design);
-      b.classList.toggle("active", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.classList.toggle("active", on); Dom.paintPressed(b, on);
     }
     if (ui.bermOn) {
       const on = bermsOn(design);
-      ui.bermOn.classList.toggle("active", on); ui.bermOn.setAttribute("aria-pressed", on ? "true" : "false");
-      ui.bermOff.classList.toggle("active", !on); ui.bermOff.setAttribute("aria-pressed", !on ? "true" : "false");
+      ui.bermOn.classList.toggle("active", on); Dom.paintPressed(ui.bermOn, on);
+      ui.bermOff.classList.toggle("active", !on); Dom.paintPressed(ui.bermOff, !on);
     }
     if (ui.circuitGroup) {
       ui.circuitGroup.hidden = mode === "scenery" || showElev;
@@ -2335,7 +2335,7 @@ const TrackDesigner = (function () {
     const s0 = design.seed >>> 0;
     const baseSeed = Number.isFinite(seed) ? seed >>> 0 : (Math.imul(s0 ^ (s0 >>> 13), 0x2c1b3c6d) + 0x6a09e667) >>> 0;
     candStyle = style;
-    for (const st of DESIGN_STYLES) { const on = st === style; ui.styles[st].setAttribute("aria-pressed", on ? "true" : "false"); ui.styles[st].classList.toggle("active", on); }
+    for (const st of DESIGN_STYLES) { const on = st === style; Dom.paintPressed(ui.styles[st], on); ui.styles[st].classList.toggle("active", on); }
     const opts = { tries: 3, base: cleanBase(design), check: TrackValidate.check, score: I.rate };
     const per = Math.ceil(DESIGN_N / DESIGN_SLICES), found = [];
     return runSliced("Designing " + DESIGN_N + " circuits…", DESIGN_SLICES, (k) => {
