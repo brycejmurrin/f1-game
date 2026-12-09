@@ -450,10 +450,6 @@ const HudLayout = (function () {
     const r = (doc && doc.documentElement) || {};
     return [r.clientWidth || window.innerWidth, r.clientHeight || window.innerHeight];
   }
-  function packNow() {
-    if (!doc || typeof window === "undefined" || !vp()[0]) return;
-    packPhone(...vp());
-  }
   function screenBounds(W = vp()[0], H = vp()[1], gap = EDGE, edgeRect) {
     const sa = doc && doc.documentElement ? Dom.safeInsets(doc.documentElement) : { l: 0, r: 0, t: 0, b: 0 };
     const inset = (side) => Math.max(0, sa[side]);
@@ -559,43 +555,10 @@ const HudLayout = (function () {
     packPhone(W, H);
     schedulePackFollowUp(); // strat/rel/tyres paint after fitHud, so the first pack misses them
   }
-  let _packFollow = 0;
-  function schedulePackFollowUp() {
-    if (_packFollow) return;
-    _packFollow = 1;
-    const run = () => {
-      _packFollow = 0;
-      packNow();
-      // One more pack a beat later: the 10 Hz tick may unhide a readout the observer missed.
-      if (typeof setTimeout === "function") setTimeout(packNow, 120);
-    };
-    if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => requestAnimationFrame(run));
-    } else if (typeof setTimeout === "function") {
-      setTimeout(run, 32);
-    } else {
-      _packFollow = 0;
-    }
-  }
 
-  const { PACK_AIR, packPhoneRects, packPhone, clearPackMarks } = HudLayoutPack.create({
-    doc, store, screenBounds, ELEMENTS, manuallyPlaced, resetClearance, clearReadouts, clampAxis,
+  const { PACK_AIR, packPhoneRects, packPhone, clearPackMarks, schedulePackFollowUp, watchPackUnhide } = HudLayoutPack.create({
+    doc, store, vp, screenBounds, ELEMENTS, manuallyPlaced, resetClearance, clearReadouts, clampAxis,
   });
-  let _packMo = null;
-  function watchPackUnhide() {
-    if (_packMo || !doc || typeof MutationObserver !== "function") return;
-    try {
-      _packMo = new MutationObserver(() => {
-        packNow();
-      });
-      const watch = (id) => {
-        const el = doc.getElementById(id);
-        if (el) _packMo.observe(el, { attributes: true, attributeFilter: ["hidden"] });
-      };
-      watch("hud-strat"); watch("hud-rel"); watch("hud-tyre"); watch("hud-inputs");
-      watch("hud-limits"); watch("hud-flag");
-    } catch (_) { _packMo = null; }
-  }
 
   const CLEAR_CTRL = Object.freeze(Object.fromEntries(byFlag("clearCtrl").map((w) => [w.id, 1])));
   function clearControls(W, H) {
