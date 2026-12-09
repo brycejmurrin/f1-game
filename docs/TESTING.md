@@ -33,8 +33,10 @@ Agents never run a browser test locally (AGENTS.md rule 5; the local-run
 machinery went on 2026-11-03, docs/plans/2026-11-03-agent-surface-reset.md §4.2).
 Draft pushes run the fast tier. To test a browser group before marking a PR ready,
 Bryce can opt in with `node tools/ci/remote-group.mjs <group>` (`browser-group.yml`).
-Ready PRs run `ci.yml`'s change-aware selected legs with the full budget
-(`DEFAULT_BUDGET_MIN` in `tools/ci/select-specs.mjs`). CI skips browser work
+Ready PRs compute `ci.yml`'s change-aware browser plan. When the full selected
+plan is deferred to the merge train, the ready run can execute a smaller
+pre-board subset. See [Verification §3](VERIFICATION.md#3-the-pre-push-floor)
+for deferral, reuse, and exceptions. CI skips browser work
 when every changed path qualifies under `readyBrowserExempt` in `tools/ci/change-kind.mjs`.
 Eligible changes include Markdown in `docs/`, the listed root Markdown files, and four Node
 reporting tools (`ci-watch`, `pr-board`, `queue-depth` and `session-status`) with their matching unit tests.
@@ -77,9 +79,10 @@ under a time budget and names everything it skipped (`--since <ref>`,
 `--budget-min N`; [VERIFICATION.md](VERIFICATION.md) §1).
 
 It powers the blocking change-aware CI gate and is just as useful interactively
-(`node tools/ci/select-specs.mjs --since <ref>` prints the plan CI will run). An
-edited spec runs first, alone, in the PR's `selected` legs; there is no local
-single-spec route for an agent.
+(`node tools/ci/select-specs.mjs --since <ref>` prints the selected plan).
+Edited specs get selection priority. The [ready-stage policy](VERIFICATION.md#3-the-pre-push-floor)
+decides which selected legs run on the PR and which run on the train. Agents
+need Bryce's attended opt-in to run one spec locally.
 
 Two routes go past the group RULES (2026-10-05). A circuit edit
 (`js/circuits/<id>.js`) also routes every spec that RACES that circuit
@@ -182,9 +185,9 @@ serializes the agent behind SwiftShader several times over.
 | generated files in the diff | `--changed` does not widen on generator output (`index.html`/`sw.js` `@gen-shell` blocks, `js/roster.js`, `impact-map.json`, `ratchets.json`, `agent-index.json`, `version.json`, …): it runs `npm run gen:check` plus the tests that pin the file. A HEAD that is a pure deploy-tip merge selects `gen:check` plus docs-integrity. `--quiet` ends a red run with `failing files:` and `log:` lines |
 | before the ready flip | `node tools/ci/preflip-probe.mjs --pr <n>` merges the current deploy tip into the PR head in a temp worktree and runs the ratchets, `fixture-consumer-audit`, the assert-pin ratchet and the diff's unit files: the reds GitHub's merge ref shows and the branch alone cannot (#4108, #4190). `ready-gate --pr` prints its receipt as an `advisory:` line, never a block |
 | track/scenery edit | `node tools/track/verify-track.cjs <id>` (2 s, headless) FIRST |
-| once, when the edits are done | nothing local: the groups `pick-tests` names run on the PR — a draft push gets the fast tier, and a ready PR runs the browser jobs its diff needs; a whole group (`remote-group.mjs`) is Bryce's opt-in; name any left unrun in the PR (AGENTS.md rule 9). Only Bryce, attending, grants a local single spec (`tools/ci/test-bg.mjs`) |
+| once, when the edits are done | a draft push gets the fast tier. The [ready-stage policy](VERIFICATION.md#3-the-pre-push-floor) governs where the selected browser specs run. A whole group (`remote-group.mjs`) is Bryce's opt-in. Name any left unrun in the PR (AGENTS.md rule 9). Only Bryce, attending, grants a local single spec (`tools/ci/test-bg.mjs`) |
 | a geometry edit ([VERIFICATION.md](VERIFICATION.md) §By change) | CI's `sweeps` job runs `npm run test:sweeps` on the PR when the diff reaches the fleet build's inputs (`node tools/ci/geometry-paths.mjs --ere` prints them: `js/track/`, `js/circuits/`, `tools/track|lib`, the `TRACK_VM` modules); a lighting, car, debris-world or driving-line edit runs only its targeted suite there (`--targeted <list>` names it). A local run is only Bryce's attended opt-in |
-| single spec | not local: the PR's `selected` legs run an edited spec first, alone (`select-specs.mjs`); its whole group (`remote-group.mjs`) is Bryce's opt-in |
+| single spec | `select-specs.mjs` prioritizes edited specs. The [ready-stage policy](VERIFICATION.md#3-the-pre-push-floor) governs execution. Its whole group (`remote-group.mjs`) is Bryce's opt-in |
 | single unit suite | `node --test tests/unit/<file>.test.mjs` |
 
 **Known container-only reds.** `tests/unit/agent-config.test.mjs` "claude plugin validate …" used to fail in every cloud
@@ -1060,7 +1063,7 @@ Two always-judged checks give the PR verdict fixed names:
 | Lane | When | What |
 |---|---|---|
 | **Draft PR** | `pull_request` + draft (`opened` / `synchronize` / `reopened`) | Every push runs structural guards A–D, the selector and the parts census. Automatic browser jobs, including the selected legs, driving-model and XR, wait until ready. Bryce can dispatch a whole group for earlier feedback. The verdict is named `CI (draft fast tier)`. |
-| **Ready PR** | `pull_request` + ready, including `ready_for_review` | Marking ready cancels the draft run and starts the full tier on the same head. Selected browser legs, smoke and staged-boot run unless the full diff qualifies for the docs or audited Node-only exemption. Mixed or unknown changes take the normal route. The selector routes Node slices, geometry sweeps, driving-model, renderer-macos and XR. Desktop pack-smoke runs for packaging paths. The chunk-merge timing and WebGPU census workflows also run when a ready PR touches their benchmark paths, or by manual dispatch. |
+| **Ready PR** | `pull_request` + ready, including `ready_for_review` | Marking ready starts the full tier on the same head. The [ready-stage policy](VERIFICATION.md#3-the-pre-push-floor) governs selected browser legs and pre-board execution. Smoke and staged boot follow the browser exemption. The selector routes Node slices, geometry sweeps, driving-model, renderer-macos and XR. Desktop pack-smoke runs for packaging paths. The chunk-merge timing and WebGPU census workflows also run when a ready PR touches their benchmark paths, or by manual dispatch. |
 
 **Check names (GitHub UI)** — fast tier on a **draft** PR (`ci.yml` has no push trigger; a deploy-branch push is judged by the Pages release train's `ci / …` rows):
 
@@ -1073,7 +1076,7 @@ Two always-judged checks give the PR verdict fixed names:
 
 **Full tier** adds (ready/non-draft PR, Pages train / `workflow_dispatch` with `concurrency_key`, nightly `schedule` where noted):
 
-- `Selected specs (…)` matrix legs when routed, `Smoke (page boots, __apex responds)`, `Per-circuit geometry sweeps` (+ four shard legs and roll-up); the ship / renderer / WebXR path questions are steps of `Select specs for this change` (2026-10-15; they were the `Does this diff …?` jobs)
+- `Selected specs (…)` matrix legs when scheduled by the [ready-stage policy](VERIFICATION.md#3-the-pre-push-floor), `Smoke (page boots, __apex responds)`, and `Per-circuit geometry sweeps` (four shard legs and roll-up). The ship, renderer, and WebXR path questions are steps of `Select specs for this change`.
 - `Driving model (characterization traces)` when routed
 - `Renderer specs on a real GPU (macos-latest, Metal)` when the diff reaches `js/render/**`
 - `Emulated VR (IWER / xr-emulated)` when the diff reaches XR paths
