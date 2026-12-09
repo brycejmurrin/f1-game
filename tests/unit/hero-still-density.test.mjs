@@ -21,7 +21,7 @@ const BIG_TOTAL = 3.2 * 1024 * 1024, BIG_WORST = 96 * 1024;   // measured 2026-1
 
 /** The generator's size constants and stillFiles(), evaluated (importing the script would start a capture batch). */
 function genApi() {
-  const consts = gen.slice(gen.indexOf("export const STILL_W"), gen.indexOf("function flag("));
+  const consts = gen.slice(gen.indexOf("export const STILL_W"), gen.indexOf("const USAGE"));
   const body = consts.replace(/export /g, "") + "\n({ STILL_W, STILL_H, STILL_2X_W, STILL_2X_H, stillFiles })";
   return vm.runInNewContext(body, {}, { filename: absSrc("tools/gen/track-stills.mjs") });
 }
