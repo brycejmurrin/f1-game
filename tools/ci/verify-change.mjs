@@ -93,7 +93,7 @@ async function changedFiles() {
   // Rename SOURCES too (ledger M36; tools/lib/changed-files.mjs): `--name-only`
   // lists only a moved file's destination, so its old directory's rules never fired.
   if (flag("--staged")) return changedPaths(["--cached"], { cwd: ROOT });
-  if (opt("--since")) return changedPaths([opt("--since")], { cwd: ROOT });
+  if (opt("--since")) return changedPaths([opt("--since"), "--"], { cwd: ROOT });
   if (!deployBase) {
     // A refusal, not a guess: exit 2 is the "not a verdict" code (usage / unmatched).
     const error = noDeployBaseMessage(DEPLOY_BRANCH, "verify-change");
@@ -283,8 +283,8 @@ if (!fastOk) await finish("fail", { notRun: batches.flat() });
 // diff is — and this used to answer both with `pass`, exit 0. That is the
 // answer an agent gets from `apex_verify_change_fast` and from verify-agent
 // when it asks "did I break anything?", after running one advisory cache-check.
-// finish() already exits 2 for anything that is neither pass nor fail, and
-// apex-tools-mcp allows exit 2, so this needs no new vocabulary.
+// finish() exits 2 for an incomplete verdict. MCP distinguishes the producer's
+// completed result from a refusal or usage error that also exits 2.
 if (receipt.unclaimed.length) {
   await finish(selReason, {
     notRun: batches.flat(),
