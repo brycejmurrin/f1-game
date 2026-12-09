@@ -33,8 +33,10 @@ Agents never run a browser test locally (AGENTS.md rule 5; the local-run
 machinery went on 2026-11-03, docs/plans/2026-11-03-agent-surface-reset.md §4.2).
 Draft pushes run the fast tier. To test a browser group before marking a PR ready,
 Bryce can opt in with `node tools/ci/remote-group.mjs <group>` (`browser-group.yml`).
-Ready PRs run `ci.yml`'s change-aware selected legs with the full budget
-(`DEFAULT_BUDGET_MIN` in `tools/ci/select-specs.mjs`). CI skips browser work
+Ready PRs compute `ci.yml`'s change-aware browser plan. When the full selected
+plan is deferred to the merge train, the ready run can execute a smaller
+pre-board subset. See [Verification §3](VERIFICATION.md#3-the-pre-push-floor)
+for deferral, reuse, and exceptions. CI skips browser work
 when every changed path qualifies under `readyBrowserExempt` in `tools/ci/change-kind.mjs`.
 Eligible changes include Markdown in `docs/`, the listed root Markdown files, and four Node
 reporting tools (`ci-watch`, `pr-board`, `queue-depth` and `session-status`) with their matching unit tests.
@@ -77,9 +79,10 @@ under a time budget and names everything it skipped (`--since <ref>`,
 `--budget-min N`; [VERIFICATION.md](VERIFICATION.md) §1).
 
 It powers the blocking change-aware CI gate and is just as useful interactively
-(`node tools/ci/select-specs.mjs --since <ref>` prints the plan CI will run). An
-edited spec runs first, alone, in the PR's `selected` legs; there is no local
-single-spec route for an agent.
+(`node tools/ci/select-specs.mjs --since <ref>` prints the selected plan).
+Edited specs get selection priority. The [ready-stage policy](VERIFICATION.md#3-the-pre-push-floor)
+decides which selected legs run on the PR and which run on the train. Agents
+need Bryce's attended opt-in to run one spec locally.
 
 Two routes go past the group RULES (2026-10-05). A circuit edit
 (`js/circuits/<id>.js`) also routes every spec that RACES that circuit
@@ -182,9 +185,9 @@ serializes the agent behind SwiftShader several times over.
 | generated files in the diff | `--changed` does not widen on generator output (`index.html`/`sw.js` `@gen-shell` blocks, `js/roster.js`, `impact-map.json`, `ratchets.json`, `agent-index.json`, `version.json`, …): it runs `npm run gen:check` plus the tests that pin the file. A HEAD that is a pure deploy-tip merge selects `gen:check` plus docs-integrity. `--quiet` ends a red run with `failing files:` and `log:` lines |
 | before the ready flip | `node tools/ci/preflip-probe.mjs --pr <n>` merges the current deploy tip into the PR head in a temp worktree and runs the ratchets, `fixture-consumer-audit`, the assert-pin ratchet and the diff's unit files: the reds GitHub's merge ref shows and the branch alone cannot (#4108, #4190). `ready-gate --pr` prints its receipt as an `advisory:` line, never a block |
 | track/scenery edit | `node tools/track/verify-track.cjs <id>` (2 s, headless) FIRST |
-| once, when the edits are done | nothing local: the groups `pick-tests` names run on the PR — a draft push gets the fast tier, and a ready PR runs the browser jobs its diff needs; a whole group (`remote-group.mjs`) is Bryce's opt-in; name any left unrun in the PR (AGENTS.md rule 9). Only Bryce, attending, grants a local single spec (`tools/ci/test-bg.mjs`) |
+| once, when the edits are done | a draft push gets the fast tier. The [ready-stage policy](VERIFICATION.md#3-the-pre-push-floor) governs where the selected browser specs run. A whole group (`remote-group.mjs`) is Bryce's opt-in. Name any left unrun in the PR (AGENTS.md rule 9). Only Bryce, attending, grants a local single spec (`tools/ci/test-bg.mjs`) |
 | a geometry edit ([VERIFICATION.md](VERIFICATION.md) §By change) | CI's `sweeps` job runs `npm run test:sweeps` on the PR when the diff reaches the fleet build's inputs (`node tools/ci/geometry-paths.mjs --ere` prints them: `js/track/`, `js/circuits/`, `tools/track|lib`, the `TRACK_VM` modules); a lighting, car, debris-world or driving-line edit runs only its targeted suite there (`--targeted <list>` names it). A local run is only Bryce's attended opt-in |
-| single spec | not local: the PR's `selected` legs run an edited spec first, alone (`select-specs.mjs`); its whole group (`remote-group.mjs`) is Bryce's opt-in |
+| single spec | `select-specs.mjs` prioritizes edited specs. The [ready-stage policy](VERIFICATION.md#3-the-pre-push-floor) governs execution. Its whole group (`remote-group.mjs`) is Bryce's opt-in |
 | single unit suite | `node --test tests/unit/<file>.test.mjs` |
 
 **Known container-only reds.** `tests/unit/agent-config.test.mjs` "claude plugin validate …" used to fail in every cloud
@@ -446,7 +449,7 @@ tools directly.)
 | `stall-reload-sw` | `stall-reload-sw.spec.js` — software GL (three + `tlxForceGL`, `?stallwatch=1`): cold `__apex.race("bahrain")` must reach the grid with `apex26.stallReloads` still 0 and no stall `reload` act. Artifact `artifacts/stall-reload-sw/after-fix.json`. |
 | `gallery` | `ui-audit.spec.js` alone — a CAPTURE HARNESS whose product is a PNG gallery, run **on demand**. It asserts nothing beyond "the screen appeared", so its 39 green ticks were being counted as `ui` coverage while dominating that group's wall time (13-108 s per shot). No `pick-tests` rule routes to it: galleries are run on purpose, like `tests/manual/`. `test:audit` still sees it, so it cannot go orphan |
 | `xr` | Immersive Web Emulation Runtime (IWER) emulated-VR suite — Playwright project `xr-emulated`, pinned `tests/vendor/iwer-2.5.0.min.js`, `forceInstall` metaQuest3. Spec-level only (not Quest GPU). Run `npm run test:xr`. Path-gated CI job `xr` (the `select` job's "Does this diff touch WebXR?" step) when the diff touches `js/xr/`, IWER, or `vr-emulated.spec.js`. On-device checklist: `docs/notes/XR-QUEST-ON-DEVICE.md` |
-| `webkit` | WebKit iPhone-path proxy — Playwright project `webkit` (`Desktop Safari`), `tests/specs/webkit-boot.spec.js` only. Opt-in via `APEX_WEBKIT=1` or `--project=webkit` (so bare `npm test` never needs a WebKit binary). Pins `apex26.gfxBackend=three` + `apex26.tlxForceGL=1`. Run `npm run test:webkit` on a macOS host. See §WebKit leg below |
+| `webkit` | WebKit iPhone-path proxy — Playwright project `webkit` (`Desktop Safari`), `tests/specs/webkit-boot.spec.js` only. Opt-in via `APEX_WEBKIT=1` or `--project=webkit` (so bare `npm test` never needs a WebKit binary). Pins `apex26.gfxBackend=three` + `apex26.tlxForceGL=1`. The weekly CI run uses Ubuntu. See §WebKit leg below |
 
 ### Node groups (`node --test`, no browser)
 
@@ -888,18 +891,16 @@ authority stays `tools/gfx/wgx-validate.mjs`. Evidence: `docs/notes/SKILL-MCP-SC
 
 ### WebKit leg (iPhone-path proxy) — #2705
 
-Every ordinary browser job and `npm test` project runs Chromium. The phone's
-shipped path is three.js WebGL2 on WebKit (JavaScriptCore + ANGLE-Metal), so a
-change that only looks green under Chromium/SwiftShader can still break on
-Bryce's iPhone. The opt-in `webkit` project is the nearest proxy (its dispatch-only
-workflow `webkit-leg.yml` never ran and was deleted 2026-10-27; it proxied TLX WebGL2,
-not his TLX WebGPU path):
+The default browser projects use Chromium. The opt-in `webkit` project exercises
+three.js WebGL2 in the browser engine family Safari uses. The weekly Ubuntu run
+and a macOS WebKit run provide desktop proxies. Physical iPhone checks cover
+the shipped Safari build, GPU path, and device behavior.
 
 | piece | what |
 |---|---|
-| trigger | `npm run test:webkit` by hand — not on any PR or schedule |
-| host | macOS (ANGLE-Metal like iOS, no extra packages); Linux needs `npx playwright install --with-deps webkit` |
-| project | Playwright `webkit` (`devices["Desktop Safari"]`), gated by `APEX_WEBKIT=1`; `WEBKIT_SPECS` are ignored by `headless` / `render` / `xr-emulated` |
+| trigger | Weekly on Ubuntu through `browser-group.yml` (one shard), or an owner-approved dispatch of the `webkit` group. Ordinary PR browser legs use Chromium |
+| host | Ubuntu CI installs WebKit and its OS dependencies with `npx playwright install --with-deps webkit`. An attended local run can also use macOS |
+| project | `npm run test:webkit` selects Playwright's `webkit` project (`devices["Desktop Safari"]`). Explicit selection uses `--project=webkit` or `APEX_WEBKIT=1`; `headless`, `render`, and `xr-emulated` ignore `WEBKIT_SPECS` |
 | pins | `apex26.gfxBackend=three`, `apex26.tlxForceGL=1` |
 | report | `artifacts/webkit-leg/report.json`: `browser.version()`, boot (`__apex.info().track` + backend), first race frame, short rAF frame-time sample, heap after two race cycles |
 
@@ -909,11 +910,9 @@ a desktop WebKit, not whatever Safari ships on the phone, and it does not
 reproduce iOS thermal or jetsam behaviour. The run prints
 `browser.version()` so nobody reads a green tick as "the phone is fine".
 
-**Local install.** On this agent container, `npx playwright install webkit`
-downloads but host-library validation fails. Prove Chromium projects are
-unchanged locally (`npx playwright test --list` still shows only headless /
-render / xr-emulated collecting ordinary specs). A real WebKit run needs a macOS
-host: `npm run test:webkit`.
+The weekly Ubuntu job installs its own OS dependencies. For an owner-approved
+local run, use a host with those libraries and run `npm run test:webkit`. The
+weekly job and the manual group are separate from the Chromium PR gate.
 
 **pass-census under WebKit.** `tools/gfx/pass-census.mjs` launches Chromium via
 `tools/lib/harness.mjs` (`launchChromium`) and is not WebKit-capable. The
@@ -1064,7 +1063,7 @@ Two always-judged checks give the PR verdict fixed names:
 | Lane | When | What |
 |---|---|---|
 | **Draft PR** | `pull_request` + draft (`opened` / `synchronize` / `reopened`) | Every push runs structural guards A–D, the selector and the parts census. Automatic browser jobs, including the selected legs, driving-model and XR, wait until ready. Bryce can dispatch a whole group for earlier feedback. The verdict is named `CI (draft fast tier)`. |
-| **Ready PR** | `pull_request` + ready, including `ready_for_review` | Marking ready cancels the draft run and starts the full tier on the same head. Selected browser legs, smoke and staged-boot run unless the full diff qualifies for the docs or audited Node-only exemption. Mixed or unknown changes take the normal route. The selector routes Node slices, geometry sweeps, driving-model, renderer-macos and XR. Desktop pack-smoke runs for packaging paths. The chunk-merge timing and WebGPU census workflows also run when a ready PR touches their benchmark paths, or by manual dispatch. |
+| **Ready PR** | `pull_request` + ready, including `ready_for_review` | Marking ready starts the full tier on the same head. The [ready-stage policy](VERIFICATION.md#3-the-pre-push-floor) governs selected browser legs and pre-board execution. Smoke and staged boot follow the browser exemption. The selector routes Node slices, geometry sweeps, driving-model, renderer-macos and XR. Desktop pack-smoke runs for packaging paths. The chunk-merge timing and WebGPU census workflows also run when a ready PR touches their benchmark paths, or by manual dispatch. |
 
 **Check names (GitHub UI)** — fast tier on a **draft** PR (`ci.yml` has no push trigger; a deploy-branch push is judged by the Pages release train's `ci / …` rows):
 
@@ -1077,7 +1076,7 @@ Two always-judged checks give the PR verdict fixed names:
 
 **Full tier** adds (ready/non-draft PR, Pages train / `workflow_dispatch` with `concurrency_key`, nightly `schedule` where noted):
 
-- `Selected specs (…)` matrix legs when routed, `Smoke (page boots, __apex responds)`, `Per-circuit geometry sweeps` (+ four shard legs and roll-up); the ship / renderer / WebXR path questions are steps of `Select specs for this change` (2026-10-15; they were the `Does this diff …?` jobs)
+- `Selected specs (…)` matrix legs when scheduled by the [ready-stage policy](VERIFICATION.md#3-the-pre-push-floor), `Smoke (page boots, __apex responds)`, and `Per-circuit geometry sweeps` (four shard legs and roll-up). The ship, renderer, and WebXR path questions are steps of `Select specs for this change`.
 - `Driving model (characterization traces)` when routed
 - `Renderer specs on a real GPU (macos-latest, Metal)` when the diff reaches `js/render/**`
 - `Emulated VR (IWER / xr-emulated)` when the diff reaches XR paths
