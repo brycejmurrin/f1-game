@@ -58,7 +58,7 @@ const SetupTrialSession = (() => {
       if (team < 0 || !same(SetupTune.get(o.teamId), o.tune)) return { ok: false, reason: "The proposed team or setup changed." };
       const op = { generation: ++generation, isCurrent: o.isCurrent, pending: true };
       operation = op; initial = null;
-      G.teamIdx = team; G.flow = "gp"; G.session = "tt";
+      G.teamIdx = team; GameModes.enter(G, "tt");
       const fail = reason => { if (operation === op) { operation = null; initial = null; } return { ok: false, reason }; };
       try {
         if (!current(op)) return fail("Setup trial was cancelled.");

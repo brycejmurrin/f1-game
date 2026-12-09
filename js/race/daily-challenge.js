@@ -172,7 +172,7 @@ const DailyChallenge = (function () {
       const idx = Tracks.LIST.findIndex((t) => t.id === p.trackId);
       if (idx < 0) return null;
       if (G.records) G.records.restoreDaily();
-      G.flow = "gp"; G.timeTrial = true;
+      GameModes.setFlow(G, "gp"); G.timeTrial = true;
       G.trackIdx = idx;
       G.raceWeather = p.weather; G.raceTimeOfDay = p.tod;
       G.raceLaps = p.laps || ttDistance;

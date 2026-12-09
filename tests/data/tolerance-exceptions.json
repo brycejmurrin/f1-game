@@ -70,6 +70,11 @@
       "file": "tests/unit/game-ctx-surface.test.mjs",
       "line": "shadow.sites >= 5650",
       "reason": "Not a tolerance: an extractor-health inventory floor on G reference sites. #9281 m2 (NetPlay deps bag) and #9284 m3 (CarDraw view V) move reads off G by design (5979 -> 5709 on f1d469e6); #9562 m1 moves the title doors' 12 G.flow/G.session writes into GameModes (5697), and m2 moves 18 more, so 5650 keeps about 1% headroom over m1."
+    },
+    {
+      "file": "tests/unit/game-ctx-surface.test.mjs",
+      "line": "writes > 280",
+      "reason": "Not a tolerance: an extractor-health inventory floor on G write sites (338 on 2026-11-20). #9562 m2 moves the last 17 direct G.flow/G.session write lines into GameModes (js/race/session-entry.js) by design (292 on this branch), so the floor drops 300 -> 280 (about 4% headroom); the extractor itself is unchanged."
     }
   ]
 }

@@ -35,6 +35,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
 // `const X = (function…` lands in the VM's lexical scope; as `var` it lands on the sandbox.
 const src = (p) => read(p).replace(/^const\b/gm, "var");
@@ -183,6 +184,7 @@ function loadCareerUi(careerOpts = {}, uiGlobals = {}) {
   vm.runInNewContext(src("js/career/experience.js"), sb, { filename: absSrc("js/career/experience.js") });
   vm.runInNewContext(src("js/career/career-setup-ui.js"), sb, { filename: absSrc("js/career/career-setup-ui.js") });
   vm.runInNewContext(src("js/career/career-guide.js"), sb, { filename: absSrc("js/career/career-guide.js") });   // CareerGuide (#9277 m1)
+  ensureGameModes(sb);
   vm.runInNewContext(src("js/career/career-ui.js"), sb, { filename: absSrc("js/career/career-ui.js") });
   const ui = sb.CareerScreen.create(G);
   return { dom, ui, Career, G, $: G.$ };

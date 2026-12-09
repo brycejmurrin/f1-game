@@ -79,5 +79,17 @@ GameModes = Object.freeze((function () {
     if (opts && opts.duel !== undefined) G.duel = !!opts.duel;
     return m;
   }
-  return { MODES, enter };
+  // m2: the flow-only doors (session untouched) and the exact-pair restore of a saved {flow, session}.
+  function setFlow(G, flow) { G.flow = flow; }
+  function restore(G, p) {
+    G.flow = p.flow;   // through the setter first, as enter does
+    G.session = p.session;
+  }
+  // The circuit-picker tail: build it, show it over the title, optionally queue its flyby.
+  function openPicker(G, opts) {
+    G.buildSelect();
+    Screens.go("select", { hide: ["overlay"] });
+    if (opts && opts.flyby && G.scheduleFlybyTrack) G.scheduleFlybyTrack(true);
+  }
+  return { MODES, enter, setFlow, restore, openPicker };
 })());

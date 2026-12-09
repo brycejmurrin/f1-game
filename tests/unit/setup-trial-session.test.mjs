@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { absSrc } from '../helpers/abs-src.mjs';
+import { ensureGameModes } from '../helpers/game-modes-vm.mjs';
 const source = fs.readFileSync(new URL('../../js/race/setup-trial-session.js', import.meta.url), 'utf8');
 const recordBox = vm.createContext({});
 vm.runInContext(fs.readFileSync(new URL('../../js/race/session-phys.js', import.meta.url), 'utf8'), recordBox, { filename: absSrc('js/race/session-phys.js') });
@@ -35,6 +36,7 @@ function fixture() {
   };
   G.startRace = async () => { state.starts++; fresh(); };
   const box = vm.createContext({ PhysicsConsts: { REVISION: 12 }, Teams: { LIST: [{ id: 'haas' }] }, SetupTune: { get: () => state.tune }, SessionPhys: vm.runInContext('SessionPhys', recordBox) });
+  ensureGameModes(box);
   vm.runInContext(source, box);
   const runtime = vm.runInContext('SetupTrialSession', box).create(G);
   const options = () => ({ teamId: 'haas', tune: plain(state.tune), mode: 'launch', isCurrent: () => true });
