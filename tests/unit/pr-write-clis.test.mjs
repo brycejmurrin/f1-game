@@ -672,16 +672,26 @@ const H_LANDED = H_BODY
   .replace("head: 11112222", "head: abcdef12")
   .replace("owner: cloud:session_01ME until 2026-12-09T03:00Z", "owner: landing cloud:session_01ME until 2026-12-09T05:00Z");
 
-function handoffFixture(initial = {}) {
+function handoffFixture(initial = {}, { afterLand, afterPatch, patchError } = {}) {
   let pr = { state: "open", draft: true, labels: [], body: H_BODY, head: { sha: H_HEAD }, ...initial };
   const receipt = { kind: "ready", head: H_HEAD, planHash: planHash(pr.body), ok: true };
-  const patches = [], acts = [], out = [];
+  const patches = [], acts = [], out = [], comments = [];
   const deps = {
-    run: () => 0, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getComments: () => ({ json: [] }),
+    run: () => 0, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getComments: () => ({ json: comments }),
     getPr: () => ({ json: pr }), getReceipt: (n) => ({ ...receipt, pr: n, at: new Date().toISOString() }),
     flip: () => { acts.push("flip"); pr = { ...pr, draft: false }; return { json: null }; },
-    label: () => { acts.push("land"); pr = { ...pr, labels: [{ name: "land" }] }; return { json: [] }; },
-    patch: (n, body, expected) => { patches.push({ n, body, expected }); pr = { ...pr, body }; return { json: {} }; },
+    label: () => {
+      acts.push("land");
+      pr = { ...pr, labels: [{ name: "land" }] };
+      afterLand?.(pr, comments);
+      return { json: [] };
+    },
+    patch: (n, body, expected) => {
+      patches.push({ n, body, expected });
+      pr = { ...pr, body };
+      afterPatch?.(pr, comments);
+      return patchError ? { error: patchError } : { json: {} };
+    },
     now: () => H_NOW, env: ME,
   };
   return { deps, patches, acts, out, pr: () => pr };
@@ -707,6 +717,45 @@ test("--handoff prints the exact UNOWNED send line and the trig_ id to delete", 
     "then end the turn; GitHub merges it, not you.",
   ]);
   assert.equal(handoffSends(7, H_HEAD, "no trigger")[1], "delete: no trig_ id in the body (delete_trigger any send_later you armed)");
+});
+
+test("--handoff refuses drift on either side of the body write and reports partial progress", () => {
+  const drift = {
+    head: (pr) => { pr.head = { sha: "2".repeat(40) }; },
+    Plan: (pr) => { pr.body = pr.body.replace("- [x] the work", "- [ ] the work"); },
+    owner: (pr) => { pr.body = pr.body.replace("session_01ME", "session_01OTHER"); },
+    adoption: (_, comments) => comments.push({ body: "adopts PR #7 — cloud:session_01OTHER", created_at: "2026-12-09T01:30:00Z" }),
+    release: (_, comments) => comments.push({ body: "releases PR #7", created_at: "2026-12-09T01:30:00Z" }),
+    hold: (pr) => pr.labels.push({ name: "hold" }),
+    "missing land": (pr) => { pr.labels = []; },
+    draft: (pr) => { pr.draft = true; },
+    closed: (pr) => { pr.state = "closed"; },
+    merged: (pr) => { pr.merged = true; },
+  };
+  for (const [name, change] of Object.entries(drift)) {
+    for (const phase of ["afterLand", "afterPatch"]) {
+      const caseName = `${name} ${phase}`;
+      const f = handoffFixture({}, { [phase]: change });
+      assert.equal(ship(H_ARGV, f.deps), 1, caseName);
+      assert.equal(f.patches.length, phase === "afterLand" ? 0 : 1, caseName);
+      assert.deepEqual(f.acts, ["flip", "land"], caseName);
+      assert.equal(f.out.some((line) => line.startsWith("send:") || line.startsWith("delete:")), false, caseName);
+      const partial = phase === "afterLand" ? "reached the land-label step" : "PATCH unverified";
+      assert.equal(f.out.at(-1).includes(partial), true, caseName);
+    }
+  }
+});
+
+test("--handoff confirms an ambiguous PATCH only with matching live authorization and body", () => {
+  const saved = handoffFixture({}, { patchError: "response lost" });
+  assert.equal(ship(H_ARGV, saved.deps), 0);
+  assert.equal(saved.patches.length, 1);
+  assert.equal(saved.out.some((line) => line.startsWith("send: UNOWNED #7 abcdef1")), true);
+
+  const moved = handoffFixture({}, { afterPatch: (pr) => { pr.body += "\nOther saved text"; }, patchError: "response lost" });
+  assert.equal(ship(H_ARGV, moved.deps), 3);
+  assert.equal(moved.patches.length, 1);
+  assert.equal(moved.out.some((line) => line.startsWith("send:")), false);
 });
 
 test("--handoff re-run is idempotent: no flip, no label, no PATCH, the same send line", () => {

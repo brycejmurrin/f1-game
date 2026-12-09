@@ -1,7 +1,8 @@
 // @doc Bound a single MCP screenshot job and publish its verified PNG evidence.
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { relative } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -143,17 +144,22 @@ try {
 async function verifyOutput() {
   try {
     const manifest = JSON.parse(await readFile(`${out}.capture.json`, "utf8"));
+    const png = await readFile(out);
     const { default: sharp } = await import("sharp");
-    const image = sharp(out, { failOn: "warning" });
+    const image = sharp(png, { failOn: "warning" });
     const { format, width, height } = await image.metadata();
     await image.raw().toBuffer();
     if (format !== "png" || width !== manifest.viewport.width || height !== manifest.viewport.height ||
         !manifest.renderer.positive || !manifest.pixels.meaningful) throw new Error("capture evidence did not verify");
-    if ((await stat(out)).size > 512 * 1024) {
-      await image.resize({ width: 640, withoutEnlargement: true }).jpeg({ quality: 75 }).toFile(`${out}.preview.jpg`);
+    const fingerprint = (bytes) => ({ bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
+    const evidence = fingerprint(png);
+    if (png.length > 512 * 1024) {
+      const preview = await image.resize({ width: 640, withoutEnlargement: true }).jpeg({ quality: 75 }).toBuffer();
+      await writeFile(`${out}.preview.jpg`, preview);
+      evidence.preview = fingerprint(preview);
     }
     console.log(JSON.stringify({ ok: true, artifact: relative(process.cwd(), out),
-      width, height, backend: manifest.renderer.actual, gpu: manifest.browser.actual.renderer,
+      width, height, evidence, backend: manifest.renderer.actual, gpu: manifest.browser.actual.renderer,
       camera: manifest.frame.camera.mode, track, fraction: Number(frac), renderScale: manifest.state.render.scale,
       ...(manifest.frame.clear ? { clearance: manifest.frame.clear } : {}) }));
   } catch (error) {

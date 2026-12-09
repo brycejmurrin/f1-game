@@ -992,7 +992,12 @@ Pins the wrap always applies (you cannot override them):
   to `apex_job_start` kinds `hud_shot` / `hud_survey` and return a `jobId`
   (poll `apex_job_status`). `async: false` blocks instead; only that path's
   results carry `structuredContent`, its serialized copy as the first text
-  block, and `resource_link`s (PNG / findings.md / index.html / report.json)
+  block, and `resource_link`s (PNG / findings.md / index.html / report.json).
+  For all three synchronous HUD modes, use the exact `apex://hud-evidence/…`
+  link with MCP `resources/read`. The link is scoped to the serving process
+  and retained for up to 15 minutes. If a host cannot read MCP resources,
+  use the repo-relative paths on the executor or use the asynchronous
+  `apex_job_status` evidence route for remote reads.
 - Browser wraps never take `--url`; output paths (`out`) must stay under
   `artifacts/` or `scratch/`
 

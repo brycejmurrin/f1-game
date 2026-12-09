@@ -14,6 +14,13 @@ import { cleanEnv } from "../helpers/clean-env.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { captureIdentity } from "../../tools/lib/survey-scenarios.mjs";
 import { describeJobDiagnosis } from "../../tools/mcp/apex-job-diagnosis.mjs";
+import { handleRpc } from "../../tools/mcp/apex-tools-mcp.mjs";
+import { createHudResourceRegistry } from "../../tools/mcp/hud-resource-evidence.mjs";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createGateway } from "../../tools/mcp/chat-gateway.mjs";
+
+const captureFingerprint = (bytes) => ({ bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
 
 test("2026-10-03 tools: track session, jobs and UI pin their argv and refuse bad input", () => {
   const body = (r) => JSON.parse(r.stdout);
@@ -186,6 +193,109 @@ test("resources/list and resources/read serve the agent references", () => {
   const texts = slugs.map((_, i) => parts.find((m) => m.id === 100 + i).result.contents[0].text);
   assert.ok(texts.every((t) => t.length < 50000), "every DEBUG-HOOKS section fits; split one that outgrows 50,000 chars");
   assert.equal(texts.join(""), fs.readFileSync(path.join(ROOT, "docs/DEBUG-HOOKS.md"), "utf8"));
+});
+
+test("synchronous HUD resource links read exact producer bytes through Apex and the gateway", async (t) => {
+  const { default: sharp } = await import("sharp");
+  const parent = path.join(ROOT, "artifacts");
+  fs.mkdirSync(parent, { recursive: true });
+  const outDir = fs.mkdtempSync(path.join(parent, "hud-resource-test-"));
+  const rel = path.relative(ROOT, outDir);
+  const oldMock = process.env.APEX_MCP_MOCK;
+  process.env.APEX_MCP_MOCK = "1";
+  t.after(() => {
+    if (oldMock === undefined) delete process.env.APEX_MCP_MOCK;
+    else process.env.APEX_MCP_MOCK = oldMock;
+    fs.rmSync(outDir, { recursive: true, force: true });
+  });
+  const pixel = () => sharp({ create: { width: 4, height: 4, channels: 3, background: "#263610" } });
+  const png = await pixel().png().toBuffer();
+  const jpg = await pixel().jpeg().toBuffer();
+  const report = JSON.stringify({ findings: [], note: "🏁" });
+  const fixtures = new Map([
+    ["report.json", ["application/json", report]], ["index.md", ["text/markdown", "# HUD index\n"]],
+    ["findings.md", ["text/markdown", "# HUD findings\n"]], ["index.html", ["text/html", "<p>HUD preview</p>"]],
+    ["mock-cell.png", ["image/png", png]], ["sheet.jpg", ["image/jpeg", jpg]],
+  ]);
+  fs.mkdirSync(path.join(outDir, "shots"));
+  for (const [name, [, bytes]] of fixtures) fs.writeFileSync(path.join(outDir, name), bytes);
+  fs.writeFileSync(path.join(outDir, "shots", "mock-cell.png"), png);
+
+  let id = 0;
+  const call = (method, params) => handleRpc({ jsonrpc: "2.0", id: ++id, method, params });
+  const gateway = await createGateway({
+    captureWorkerUrl: "",
+    connect: async () => ({
+      close: async () => {},
+      readResource: async (params) => {
+        const result = await call("resources/read", params);
+        if (result.error) throw Object.assign(new Error(result.error.message), { code: result.error.code });
+        return result.result;
+      },
+    }),
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "hud-resource-fixture", version: "1" });
+  t.after(async () => { await client.close(); await gateway.close(); await gateway.server.close(); });
+  await gateway.server.connect(serverTransport);
+  await client.connect(clientTransport);
+
+  const tools = new Map([
+    ["hud_mock", ["sheet.jpg", "index.md", "report.json", "mock-cell.png"]],
+    ["hud_frame", ["mock-cell.png", "report.json"]],
+    ["hud_survey", ["findings.md", "index.html", "report.json"]],
+  ]);
+  const runReports = [];
+  for (const [mode, names] of tools) {
+    const response = await call("tools/call", { name: "apex_capture", arguments: { mode, async: false, options: { out: rel } } });
+    assert.equal(response.result?.structuredContent?.ok, true, JSON.stringify(response.error || response.result?.structuredContent));
+    assert.equal(response.result.structuredContent.report, path.join(rel, "report.json"));
+    const links = response.result.content.filter((item) => item.type === "resource_link");
+    assert.deepEqual(links.map((link) => link.name), names);
+    for (const { uri, name } of links) {
+      const [mimeType, bytes] = fixtures.get(name);
+      const expected = { uri, mimeType, ...(Buffer.isBuffer(bytes) ? { blob: bytes.toString("base64") } : { text: bytes }) };
+      assert.deepEqual((await call("resources/read", { uri })).result.contents, [expected]);
+      assert.deepEqual((await client.readResource({ uri })).contents, [expected]);
+      if (name === "report.json") runReports.push(uri);
+    }
+  }
+  assert.equal(new Set(runReports).size, tools.size);
+  fs.writeFileSync(path.join(outDir, "report.json"), report.replace("🏁", "🏎"));
+  for (const uri of [...runReports, runReports[0].replace(/\/\d+$/, "/99")]) {
+    assert.equal((await call("resources/read", { uri })).error.code, -32002);
+  }
+});
+
+test("synchronous HUD evidence refuses unsafe, oversized, missing and expired files", (t) => {
+  const parent = path.join(ROOT, "artifacts");
+  fs.mkdirSync(parent, { recursive: true });
+  const root = fs.mkdtempSync(path.join(parent, "hud-resource-bounds-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, "run");
+  fs.mkdirSync(dir);
+  const write = (name, body) => fs.writeFileSync(path.join(dir, name), body);
+  write("ok.json", "{}");
+  write("invalid.png", "not a PNG");
+  write("large.json", JSON.stringify({ data: "x".repeat(512 * 1024) }));
+  fs.writeFileSync(path.join(root, "outside.json"), "{}");
+  fs.symlinkSync(path.join(dir, "ok.json"), path.join(dir, "leaf.json"));
+  fs.symlinkSync(root, path.join(dir, "dir-link"));
+  let time = 0;
+  const registry = createHudResourceRegistry(ROOT, { now: () => time });
+  const artifacts = ["ok.json", "invalid.png", "large.json", "missing.json", "leaf.json", "dir-link/outside.json", "../outside.json"]
+    .map((name) => [path.relative(ROOT, path.join(dir, name)), name.endsWith(".png") ? "image/png" : "application/json", name]);
+  const [link, ...extras] = registry.register(path.relative(ROOT, dir), artifacts);
+  assert.deepEqual(extras, []);
+  assert.equal(link.name, "ok.json");
+  assert.deepEqual(registry.read(link.uri), { uri: link.uri, mimeType: "application/json", text: "{}" });
+  fs.renameSync(path.join(dir, "ok.json"), path.join(dir, "saved.json"));
+  fs.symlinkSync(path.join(dir, "saved.json"), path.join(dir, "ok.json"));
+  assert.equal(registry.read(link.uri), null);
+  fs.unlinkSync(path.join(dir, "ok.json"));
+  fs.renameSync(path.join(dir, "saved.json"), path.join(dir, "ok.json"));
+  time = 15 * 60 * 1000;
+  assert.equal(registry.read(link.uri), null);
 });
 
 test("completed HUD job links resolve through MCP to the verified, bounded evidence", async (t) => {
@@ -458,6 +568,7 @@ test("a job's reported log is the file holding its output, and status tails it",
     const fixture = sharp({ create: { width: 640, height: 320, channels: 3, background: "#263610" } });
     const full = await fixture.clone().png({ compressionLevel: 0 }).toBuffer();
     const preview = await fixture.clone().resize(16).jpeg().toBuffer();
+    const evidence = { ...captureFingerprint(full), preview: captureFingerprint(preview) };
     fs.writeFileSync(path.join(fake, "full.png"), full);
     fs.writeFileSync(path.join(fake, "preview.jpg"), preview);
     fs.writeFileSync(path.join(fake, "tools/shot/capture-job.mjs"), `
@@ -467,27 +578,78 @@ test("a job's reported log is the file holding its output, and status tails it",
       fs.mkdirSync(path.dirname(artifact), { recursive: true });
       fs.copyFileSync(${JSON.stringify(path.join(fake, "full.png"))}, artifact);
       fs.copyFileSync(${JSON.stringify(path.join(fake, "preview.jpg"))}, artifact + ".preview.jpg");
-      console.log(JSON.stringify({ ok: true, artifact, camera: "helmet", backend: "webgl2", gpu: "SwiftShader", width: 640, height: 320 }));
+      console.log(JSON.stringify({ ok: true, artifact, camera: "helmet", backend: "webgl2", gpu: "SwiftShader", width: 640, height: 320,
+        evidence: ${JSON.stringify(evidence)} }));
     `);
     const capture = body(x.handlers.apex_job_start({ kind: "capture_shot", track: "monza" }));
-    assert.equal((await settle(capture.jobId)).state, "done");
-    const attachments = (image) => x.handlers.apex_job_status({ jobId: capture.jobId, image }).content.slice(1);
+    const finished = await settle(capture.jobId);
+    assert.equal(finished.state, "done");
+    assert.equal(finished.captureEvidence, "producer-verified");
+    const status = (args) => x.handlers.apex_job_status({ jobId: capture.jobId, ...args });
+    const attachments = (image) => status({ image }).content.slice(1);
+    const readPage = (args) => body(status({ evidence: { role: "capture", ...args } }));
     assert.deepEqual(attachments().map(c => c.mimeType), ["image/png", "image/jpeg"]);
     assert.equal(attachments()[1].data, preview.toString("base64"));
     assert.deepEqual(attachments(false).map(c => c.type), ["resource_link"]);
     assert.deepEqual(attachments(true).map(c => c.mimeType), ["image/png", "image/png"]);
     assert.equal(attachments(true)[1].data, full.toString("base64"));
-    const page = body(x.handlers.apex_job_status({ jobId: capture.jobId, evidence: { role: "capture", limit: 12 } }));
-    assert.equal(page.evidence.uri, attachments(false)[0].uri);
-    assert.deepEqual(Buffer.from(page.evidence.data, "base64"), full.subarray(0, 12));
+    const { evidence: page } = readPage({ limit: 12 });
+    const { uri, version } = page;
+    assert.equal(uri, attachments(false)[0].uri);
+    assert.equal(page.provenance, "producer-verified");
+    assert.equal(version, `sha256:${evidence.sha256}`);
+    assert.deepEqual(x.readJobEvidence(uri), { uri, mimeType: "image/png", blob: full.toString("base64") });
+    const pages = [Buffer.from(page.data, "base64")];
+    for (let offset = page.nextOffset; offset !== null;) {
+      const { evidence: next } = readPage({ offset, limit: 16384, version });
+      pages.push(Buffer.from(next.data, "base64"));
+      offset = next.nextOffset;
+    }
+    assert.deepEqual(Buffer.concat(pages), full);
     const diagnosis = x.handlers.apex_job_status({ jobId: capture.jobId, detail: "diagnosis" });
     assert.deepEqual(diagnosis.content.slice(1).map(c => c.type), ["resource_link"]);
     assert.equal(body(diagnosis).diagnosis.requested.placement, "park");
     assert.equal(body(diagnosis).diagnosis.observed.camera, "helmet");
-    const pack = await x.handlers.apex_evidence_pack({ sources: [{ jobId: capture.jobId, role: "capture", version: page.evidence.version }], contactSheet: false });
-    assert.equal(body(pack).entries[0].version, page.evidence.version);
+    const packEvidence = () => x.handlers.apex_evidence_pack({ sources: [{ jobId: capture.jobId, role: "capture", version }], contactSheet: false });
+    const pack = await packEvidence();
+    assert.equal(body(pack).entries[0].version, version);
     assert.deepEqual([body(pack).entries[0].width, body(pack).entries[0].height], [640, 320]);
-    assert.equal(pack.content[1].uri, page.evidence.uri);
+    assert.equal(pack.content[1].uri, uri);
+
+    const artifact = path.join(fake, finished.out.artifact);
+    const replacement = (width) => sharp({ create: { width, height: 320, channels: 3, background: "#aaeedd" } });
+    fs.writeFileSync(`${artifact}.preview.jpg`, await replacement(640).resize(16).jpeg().toBuffer());
+    assert.deepEqual(attachments().map(c => c.type), ["resource_link"]);
+    assert.equal(attachments(true)[1].data, full.toString("base64"));
+
+    for (const width of [640, 320]) {
+      const png = await replacement(width).png({ compressionLevel: 0 }).toBuffer();
+      if (width === 640) assert.equal(png.length, full.length, "same geometry and byte count still require the producer digest");
+      fs.writeFileSync(artifact, png);
+      const changed = status({ image: true });
+      assert.deepEqual([body(changed).state, body(changed).captureEvidence, changed.content.length], ["done", "changed", 1]);
+      assert.equal(readPage().error, "job_evidence_changed");
+      assert.equal(readPage({ offset: 12, version }).error, "job_evidence_changed");
+      assert.equal(x.readJobEvidence(uri), null);
+      assert.equal(x.readJobEvidence(`${uri}?version=${version}`), null);
+      assert.equal(body(await packEvidence()).entries[0].status, "missing");
+    }
+
+    const log = path.join(fake, finished.log);
+    const { evidence: _fingerprint, ...legacy } = finished.out;
+    fs.writeFileSync(log, JSON.stringify(legacy));
+    const legacyPage = readPage();
+    assert.equal(legacyPage.evidence.provenance, "legacy-unpinned");
+    assert.equal(body(status()).captureEvidence, "legacy-unpinned");
+    fs.writeFileSync(artifact, full);
+    assert.equal(readPage({ version: legacyPage.evidence.version }).error, "job_evidence_changed");
+    const foreignArtifact = "artifacts/shot-jobs/other.png";
+    fs.copyFileSync(artifact, path.join(fake, foreignArtifact));
+    fs.writeFileSync(log, JSON.stringify({ ...finished.out, artifact: foreignArtifact }));
+    assert.equal(readPage().error, "job_evidence_unavailable");
+
+    fs.writeFileSync(log, JSON.stringify({ ...finished.out, width: 639 }));
+    assert.equal(readPage().error, "job_evidence_changed", "the verifier tests the producer geometry even after a digest match");
   } finally { fs.rmSync(fake, { recursive: true, force: true }); }
 });
 
@@ -1515,7 +1677,7 @@ test("apex-eval: the shapeOf helper it injects into the page parses (named fn ex
   assert.equal(win.__shape([1, 2]).startsWith("Array(2)"), true);
 });
 
-function runCaptureFixture(childSource) {
+function runCaptureFixture(childSource, status = 1) {
   const fixture = mkTmpDir("shot-capture-job-");
   const worker = "tools/shot/capture-job.mjs";
   for (const source of [worker, "tools/mcp/job-admission.mjs", "tools/lib/process-tree.mjs", "tools/lib/proc-stat-reader.mjs", "tools/lib/cli-args.mjs"]) {
@@ -1532,8 +1694,8 @@ function runCaptureFixture(childSource) {
   });
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
-  assert.equal(result.status, 1, result.stderr);
-  return { verdict: JSON.parse(result.stdout), stderr: result.stderr };
+  assert.equal(result.status, status, result.stderr);
+  return { verdict: JSON.parse(result.stdout), stderr: result.stderr, fixture };
 }
 
 test("capture job reports the first failure phase through child shutdown", () => {
@@ -1568,6 +1730,23 @@ test("capture job rejects malformed evidence after a successful child exit", () 
     phase: "verify-output",
   });
   assert.match(stderr, /capture output verification failed:/);
+});
+
+test("capture job fingerprints the decoded PNG and producer preview bytes", () => {
+  const { verdict, fixture } = runCaptureFixture(`
+    import { writeFileSync } from "node:fs";
+    import sharp from "sharp";
+    const output = process.argv[5];
+    const width = 800, height = 320;
+    await sharp({ create: { width, height, channels: 3, background: "#448877" } }).png({ compressionLevel: 0 }).toFile(output);
+    writeFileSync(output + ".capture.json", JSON.stringify({ viewport: { width, height },
+      renderer: { positive: true, actual: "webgl2" }, pixels: { meaningful: true }, browser: { actual: { renderer: "fixture" } },
+      frame: { camera: { mode: "park" } }, state: { render: { scale: 1 } } }));
+  `, 0);
+  assert.deepEqual([verdict.ok, verdict.width, verdict.height], [true, 800, 320]);
+  const png = fs.readFileSync(path.join(fixture, verdict.artifact));
+  const preview = fs.readFileSync(path.join(fixture, `${verdict.artifact}.preview.jpg`));
+  assert.deepEqual(verdict.evidence, { ...captureFingerprint(png), preview: captureFingerprint(preview) });
 });
 
 const mixedCaptureCells = [
