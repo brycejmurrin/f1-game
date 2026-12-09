@@ -43,11 +43,12 @@
 // mistake this tool exists to stop.
 import { readFileSync } from "node:fs";
 import { startStaticServer, launchChromium, shutdown } from "../lib/harness.mjs";
-import { parseFlags } from "../lib/cli-args.mjs";
+import { argReader, parseFlags } from "../lib/cli-args.mjs";
 
 const args = process.argv.slice(2);
 parseFlags(args, ["--w", "--h"]);
-const flag = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
+// Space form only; the next token as is, undefined when the flag is last.
+const flag = argReader(args, { eq: false, stop: "", missing: "next" });
 const positional = args.filter((a, i) => !a.startsWith("--") && !(i > 0 && args[i - 1].startsWith("--")));
 const src = positional[0];
 if (!src) { console.error("usage: node tools/shot/repro-shot.mjs <repro.json> [out.png]"); process.exit(2); }

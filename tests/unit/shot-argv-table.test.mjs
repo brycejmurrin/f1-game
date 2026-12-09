@@ -15,7 +15,7 @@ import vm from "node:vm";
 import * as cliArgs from "../../tools/lib/cli-args.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const ROOT = new URL("../../tools/shot/", import.meta.url);
+const SHOT_DIR = new URL("../../tools/shot/", import.meta.url);
 
 /** The `flag` definition in `src`: a `function flag(…) {…}` or a `const flag = …;` statement. */
 export function extractFlagDef(src) {
@@ -78,7 +78,7 @@ const TABLE = {
 
 for (const [file, [name, want]] of Object.entries(TABLE)) {
   test(`tools/shot/${file}: flag() keeps its argv → value table`, () => {
-    const code = extractFlagDef(readFileSync(new URL(file, ROOT), "utf8"));
+    const code = extractFlagDef(readFileSync(new URL(file, SHOT_DIR), "utf8"));
     assert.ok(code, `${file}: no flag definition found`);
     const dashed = name.startsWith("--") ? name : `--${name}`;
     const got = SHAPES.map((shape) => readWith(file, code,
