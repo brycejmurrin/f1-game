@@ -43,6 +43,9 @@
     "js/net/lobby.js": {
       "lines": 2349
     },
+    "js/race/driving-coach.js": {
+      "lines": 682
+    },
     "js/render/glx/glx.js": {
       "lines": 2791
     },
@@ -57,6 +60,9 @@
     },
     "js/render/three/tsl-lit.js": {
       "lines": 3634
+    },
+    "js/track/core/mesh.js": {
+      "lines": 1175
     },
     "js/track/scenery/build-props.js": {
       "lines": 2102

@@ -473,7 +473,7 @@ function create(G) {
       const button = el("button", "sel-chip" + (mode === pickerMode ? " active" : ""), label);
       button.type = "button";
       button.dataset.mode = mode;
-      button.setAttribute("aria-pressed", String(mode === pickerMode));
+      Dom.paintPressed(button, mode === pickerMode);
       button.setAttribute("aria-controls", mode === "driver" ? "cr-left" : "cr-right");
       button.onclick = () => {
         if (mode !== pickerMode) {

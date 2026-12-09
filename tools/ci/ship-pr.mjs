@@ -107,7 +107,9 @@ export const LAND_LINE = "- [ ] land: flip ready → `land` label → land.yml `
 
 /** The exact Plan body edit for an open Plan, as lines to print; [] when the Plan is closed or absent. Pure.
  *  Each open item: the line as it stands, then its ticked form (head sha prefilled, the evidence left to fill) and
- *  its struck form; a `**now:**` item also gets the fold-into-`land:` form (skill steward §Land 1). */
+ *  its struck form; a `**now:**` item also gets the fold-into-`land:` form (skill steward §Land 1). The last line is
+ *  ONE combined gh-body call that ticks every open item (and appends a missing land: line): one body PATCH, so one
+ *  `edited` event for land.yml instead of one per item (#9657, #9633 row 8). */
 export function planEdit(body, sha = "", pr = "<n>") {
   const p = planVerdict(body);
   if (p.state !== "open") return [];
@@ -115,7 +117,9 @@ export function planEdit(body, sha = "", pr = "<n>") {
   const raw = planBodySource(body).split(/\r?\n/);
   const lineOf = (t) => raw.find((l) => { const m = /^[ \t]*[-*][ \t]+\[ \][ \t]*(.*)$/.exec(l); return m && (m[1].trim() || "(empty item)") === t; }) || `- [ ] ${t}`;
   const gb = `node tools/ci/gh-body.mjs --pr ${pr}`;
-  const out = [`Plan edit (${p.open.length} open of ${p.items}): run ONE gh-body line per item below (it edits that one body line), then re-run ship-pr.`];
+  const out = [`Plan edit (${p.open.length} open of ${p.items}): prefer the ONE combined gh-body call at the end (one body PATCH); the per-item lines pick tick or strike per item; then re-run ship-pr.`];
+  const ev = sq(`${sha8}: <evidence: the verdict line, test or run that proves it>`);
+  const all = [];
   for (const t of p.open) {
     const line = lineOf(t).trimEnd();
     const lead = /^[ \t]*[-*][ \t]+/.exec(line)?.[0] || "- ";
@@ -123,12 +127,14 @@ export function planEdit(body, sha = "", pr = "<n>") {
     out.push(`  was:    ${line}`);
     if (!text) { out.push(`  delete: the empty placeholder line, or write the step it stood for and tick it`); continue; }
     const key = sq(text.replace(/^(\*\*)?now:(\*\*)?\s*/i, "").slice(0, 60) || text);
-    out.push(`  tick:   ${gb} --tick ${key} --evidence ${sq(`${sha8}: <evidence: the verdict line, test or run that proves it>`)}`);
+    all.push(`--tick ${key} --evidence ${ev}`);
+    out.push(`  tick:   ${gb} --tick ${key} --evidence ${ev}`);
     out.push(`  strike: ${gb} --drop ${key} --why ${sq("<why>")}`);
     if (NOW_ITEM.test(text)) out.push(`  or fold what is left into the land: line: ${LAND_LINE} (after: ${text.replace(/^(\*\*)?now:(\*\*)?\s*/i, "")})`);
   }
   const hasLand = raw.some((l) => { const m = /^[ \t]*[-*][ \t]+\[[ xX~]\][ \t]*(.*)$/.exec(l); return m && LAND_ITEM.test(m[1].trim()); });
-  if (!hasLand) out.push(`  add as the LAST Plan item (it never blocks): ${gb} --append ${sq(LAND_LINE)}`);
+  if (!hasLand) { out.push(`  add as the LAST Plan item (it never blocks): ${gb} --append ${sq(LAND_LINE)}`); all.push(`--append ${sq(LAND_LINE)}`); }
+  if (all.length) out.push(`  all in ONE call (one PATCH; swap a --tick for --drop <key> --why '<why>' to strike): ${gb} ${all.join(" ")}`);
   return out;
 }
 

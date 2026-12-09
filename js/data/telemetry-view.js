@@ -422,8 +422,8 @@ const DataTelemetryView = (function () {
           detail.toggleAttribute("data-telemetry-replay-view", show);
           mainArea.hidden = sideArea.hidden = show;
           replay.hidden = !show;
-          charts.setAttribute("aria-pressed", String(!show));
-          track.setAttribute("aria-pressed", String(show));
+          Dom.paintPressed(charts, !show);
+          Dom.paintPressed(track, show);
           detail.scrollTop = 0;
           if (show) {
             view.replay.resize();

@@ -6,8 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { makeDom } from '../helpers/mini-dom.mjs';
 import { absSrc } from '../helpers/abs-src.mjs';
 import { screensStub } from '../helpers/screens-stub.mjs';
+import { loadDom } from '../helpers/dom-vm.mjs';
 const code = fs.readFileSync(new URL('../../js/ui/experience.js', import.meta.url), 'utf8');
-const ctx = vm.createContext({}); vm.runInContext(code + ';globalThis.api=UiExperience;', ctx);
+const ctx = vm.createContext({}); loadDom(ctx); vm.runInContext(code + ';globalThis.api=UiExperience;', ctx);
 test('Home solo practice stays in sync with the coach and does not offer goals requiring rivals', () => {
   const dom = makeDom({ tagFor: id => id === 'practice-goal' ? 'select' : 'div' });
   let selected = 'lap', opens = 0;
@@ -20,6 +21,7 @@ test('Home solo practice stays in sync with the coach and does not offer goals r
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const G = { $: dom.byId, state: 'menu', setupPreviewOn: false };
   local.api.create(G, { coach, trackReady: () => true, openPractice: () => opens++ });
@@ -58,6 +60,7 @@ test('pause context reads live classification and distinguishes online practice'
 });
 test('pause context carries the career brief line from CareerExperience', () => {
   const local = vm.createContext({ CareerExperience: { objectiveStatus: (G) => G.session === 'race' ? 'OBJECTIVE · TARGET P6 · NOW P8' : '' } });
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const p = {lap: 2}, G = { player:p, ranked:[p], track:{def:{name:'Monza'}}, session:'race', lapsTarget:12 };
   assert.equal(local.api.raceBrief(G).objective, 'OBJECTIVE · TARGET P6 · NOW P8');
@@ -137,6 +140,7 @@ test('Home Photo keeps its manual camera through resize and temporary hiding, th
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const ui = local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false }, { setupCam, trackReady: () => true });
   ui.renderHome(1 / 60); dom.byId('photo-studio').hidden = false; ui.renderHome(1 / 60);
@@ -183,6 +187,7 @@ test('narrow resize does not stopHome/beginHome; debounced settle only calls gfx
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const gfx = { resize() { resizes++; } };
   const ui = local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false, gfx }, { setupCam, trackReady: () => true });
@@ -227,6 +232,7 @@ test('stopHome cancels a pending Home resize so settle cannot fire mid-race', ()
   const local = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local,
     { filename: absSrc('js/race/mastery-store.js') });
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local, { filename: absSrc('js/ui/experience.js') });
   const gfx = { resize() { resizes++; } };
   const ui = local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false, gfx }, { setupCam, trackReady: () => true });
@@ -274,6 +280,7 @@ test('previewScene skips software GL and downscales capture edges', async () => 
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   // Soft path: no beginHome / no frame
   const softGfx = { softPresent: () => true, backendState: () => ({ softwareGL: true }) };
@@ -293,6 +300,7 @@ test('previewScene skips software GL and downscales capture edges', async () => 
   const local2 = vm.createContext({ ...sandbox, document: dom.document });
   local2.window = local2;
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local2);
+  loadDom(local2);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local2);
   const uiHard = local2.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false, gfx: hardGfx, teamIdx: 0 },
     { setupCam, trackReady: () => true });
@@ -371,6 +379,7 @@ test('photoSubject lays a scene over the stored one for the visit only, resolves
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const G = { $: dom.byId, state: 'menu', setupPreviewOn: false };
   const ui = local.api.create(G, { setupCam, trackReady: () => trackReady, prepareTrack: () => { trackReady = true; } });
@@ -434,6 +443,7 @@ test("Home stamp survives game-vm's detached querySelector stub", () => {
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ";globalThis.api=UiExperience;", local);
   const G = { $: dom.byId, state: "menu", setupPreviewOn: false };
   assert.doesNotThrow(() => local.api.create(G, { trackReady: () => true }));
@@ -460,6 +470,7 @@ test("renderHome yields the game loop when setupCam Home ended out-of-band", () 
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const ui = local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false }, { setupCam, trackReady: () => true });
   assert.equal(ui.renderHome(1 / 24), true);
@@ -490,6 +501,7 @@ test("renderHome yields under still/reduce when setupCam Home ended out-of-band"
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const ui = local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false }, { setupCam, trackReady: () => true });
   assert.equal(ui.renderHome(1 / 60), true, "first still frame paints");
@@ -521,6 +533,7 @@ test("PERF-4: renderHome does no per-frame teardown work while racing with Home 
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const G = { $: dom.byId, state: 'menu', setupPreviewOn: false };
   const ui = local.api.create(G, { setupCam, trackReady: () => true });
@@ -554,6 +567,7 @@ test('track Home measures the menu pane once per scene/viewport key, not every t
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const setupCam = { captureCamera: () => ({}), restoreCamera() {}, beginHome: () => true, endHome() {}, homeState: () => null, renderHome: () => true };
   const ui = local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false }, { setupCam, trackReady: () => true });
@@ -566,6 +580,7 @@ test('track Home measures the menu pane once per scene/viewport key, not every t
 test('paused WATCH and HIGHLIGHTS describe the replay and followed driver without a driving objective', () => {
   let watched = { watch: true, name: '2025 Italian Grand Prix', replay: { follow: 'LEC', reel: 0 } };
   const local = vm.createContext({ RealRace: { status: () => watched }, CareerExperience: { objectiveStatus: () => 'Finish P1' } });
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const player = { lap: 3 }, G = { player, track: { def: { name: 'Monza' } }, ranked: [player], lapsTarget: 53 };
   let brief = local.api.raceBrief(G);
@@ -594,6 +609,7 @@ test('WATCH pause omits driving strategy copy and restores the strategy door for
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const player = { lap: 2 }, G = { $: dom.byId, state: 'race', player, ranked: [player], track: { def: { name: 'Monza' } }, lapsTarget: 53, tyres: { on: () => true } };
   local.api.create(G, { coach: { paint() {}, practiceGoal: () => 'free' }, trackReady: () => true });
@@ -622,6 +638,7 @@ test('pause LINE tile cycles the DRIVING LINE in-race, saves it like the RACE SE
   sandbox.window = sandbox;
   sandbox.MasteryStore = { DRILLS: {}, needsRivals: () => false };   // a stub: the practice goal list is not under test here
   const local = vm.createContext(sandbox);
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local, { filename: fileURLToPath(new URL('../../js/ui/experience.js', import.meta.url)) });
   const tray = dom.byId('pm-quick-doors'), rewind = dom.byId('pm-checkpoint');
   tray.appendChild(rewind);
@@ -673,6 +690,7 @@ test('Home shot comes from the fixed homeCamera on the stored scene and on a Pho
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local, { filename: absSrc('js/race/mastery-store.js') });
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local, { filename: absSrc('js/ui/experience.js') });
   const G = { $: dom.byId, state: 'menu', setupPreviewOn: false };
   const ui = local.api.create(G, { setupCam, trackReady: () => false, prepareTrack() {} });
@@ -690,6 +708,7 @@ test('a cold Photo launch leaves Settings usable and abandons the launch after n
   const G = { state: 'race', paused: true, $: id => nodes[id] };
   let page = 'visual', finish, opens = 0;
   const local = vm.createContext({ SettingsNav: { current: () => page } });
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local, { filename: absSrc('js/ui/experience.js') });
   const studio = { loaded: () => false, ensureLoaded: () => new Promise(resolve => { finish = resolve; }), open: () => ++opens };
   const deps = { source: 'race', photoStudio: studio, setPaused() { assert.fail('race pause state changed'); } };
@@ -708,6 +727,7 @@ test('Photo launch restores caller visibility on synchronous and asynchronous er
     const nodes = { pmsettings: { hidden: false }, carsetup: { hidden: true }, pausemenu: { hidden: true } };
     const G = { state:'race', paused:true, teamIdx:0, player:{lap:1}, $: id => nodes[id] };
     const local = vm.createContext({ Teams: { LIST:[{ name:'McLaren' }] }, Screens: screensStub(G.$) });
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
     vm.runInContext(code + ';globalThis.api=UiExperience;', local, { filename: absSrc('js/ui/experience.js') });
     const result = await local.api.openPhoto(G, { source:'race', photoStudio:{ open }, setPaused(value) { G.paused=value; } });
     assert.equal(result, false);
@@ -732,6 +752,7 @@ test('a cold Home garage Photo waits for homeReady, then opens; 20s, navigation 
   };
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
+  loadDom(local);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(code + ';globalThis.api=UiExperience;', local, { filename: absSrc('js/ui/experience.js') });
   const G = { $: dom.byId, state: 'menu', teamIdx: 0, paused: false };
   const deps = () => ({

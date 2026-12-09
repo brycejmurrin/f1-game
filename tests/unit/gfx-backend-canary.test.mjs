@@ -5521,7 +5521,7 @@ test("TLX SSAO does not flip N.z; SSR self-hit still does", () => {
 
 test("road-marking mip uses unclamped fwX on all three backends", () => {
   const glx = read("js/render/glx/shaders/glsl-lit.js").replace(/^[ \t]*\/\/.*$/gm, "");
-  const tsl = read("js/render/three/tsl-lit.js").replace(/^[ \t]*\/\/.*$/gm, "");
+  const tsl = read("js/render/three/tsl-road-marks.js").replace(/^[ \t]*\/\/.*$/gm, "");
   const chunks = read("js/render/webgpu/wgsl-chunks.js").replace(/^[ \t]*\/\/.*$/gm, "");
   assert.match(glx, /float fwX = max\(fwidth\(x\), 1e-4\)/,
     "GLX mip must read raw fwidth, not the clamped aaX (0.30 ceiling → mip 0)");
@@ -5641,7 +5641,7 @@ test("the hand-made WebGL2 context still matches three's own attribute set", () 
 
 test("GLX and TLX road-marking mip use the raw footprint, like WGX", () => {
   const glx = read("js/render/glx/shaders/glsl-lit.js").replace(/^[ \t]*\/\/.*$/gm, "");
-  const tsl = read("js/render/three/tsl-lit.js").replace(/^[ \t]*\/\/.*$/gm, "");
+  const tsl = read("js/render/three/tsl-road-marks.js").replace(/^[ \t]*\/\/.*$/gm, "");
   assert.match(glx, /float fwX = max\(fwidth\(x\), 1e-4\);/,
     "GLX must keep the unclamped lateral footprint for mip");
   assert.match(glx, /float mip = clamp\(1\.0 - \(fwX - 0\.10\) \/ 0\.55, 0\.0, 1\.0\);/,
@@ -7791,7 +7791,7 @@ test("decal shaders: sun-map PCF + lamp pools in GLSL, TSL and WGSL; TLX premult
   assert.match(fx, /const sh = DL && DL\.shadow \? DL\.shadow\(wp, N\) : float\(1\.0\);/);
   assert.match(fx, /const pool = DL && DL\.pool \? DL\.pool\(wp, N\) : vec3\(0\.0\);/);
   assert.match(fx, /m\.blendSrc = THREE\.OneFactor;\s*\/\/ premultiplied atlas/);
-  const tlx = read("js/render/three/tlx.js");
+  const tlx = read("js/render/three/tlx-texhandle.js");   // createTexture moved out of tlx.js (#9718 m1)
   assert.match(tlx, /t\.premultiplyAlpha = true;/, "TLX createTexture uploads premultiplied");
 });
 

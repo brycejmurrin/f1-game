@@ -378,3 +378,67 @@ test("a swapped-in preload applies a pending resume offset", async () => {
   assert.equal(pre.paused, false);
   assert.equal(pre.currentTime, 0, "a fresh track starts at the top");
 });
+
+test("stream replacement and stop detach callbacks before pausing and release the spare first", async () => {
+  const handlerOrder = ["ontimeupdate", "onpause", "onplaying", "onloadedmetadata", "onerror", "onended"];
+  const detach = (id, url) => [...handlerOrder.map((key) => [id, key, null]), [id, "pause", url]];
+  const song2 = "assets/music/song2.mp3";
+  const song3 = "assets/music/song3.mp3";
+  const song4 = "assets/music/song4.mp3";
+
+  for (const pauseThrows of [false, true]) {
+    StreamAudio.all = [];
+    const trace = [];
+    let nextId = 0;
+    class TracedAudio extends StreamAudio {
+      constructor() {
+        super();
+        this.id = nextId++;
+        for (const key of handlerOrder) {
+          let handler;
+          Object.defineProperty(this, key, {
+            get: () => handler,
+            set: (value) => {
+              handler = value;
+              if (value === null) trace.push([this.id, key, null]);
+            },
+          });
+        }
+      }
+      pause() {
+        trace.push([this.id, "pause", this.src]);
+        if (pauseThrows) throw new Error("pause unavailable");
+        super.pause();
+      }
+      removeAttribute(name) {
+        trace.push([this.id, "remove", name, this.src]);
+        super.removeAttribute(name);
+      }
+      load() { trace.push([this.id, "load", this.src]); }
+    }
+    const nearingEnd = (el) => { el.duration = 200; el.currentTime = 190; el.ontimeupdate(); };
+    const { A, mediaEls } = boot({ Audio: TracedAudio, mediaSource: true });
+    A.init(); await flush();
+    assert.ok(A.playTrackId("builtin:song2"));
+    const oldActive = mediaEls[0];
+    nearingEnd(oldActive);
+    const newActive = mediaEls[1];
+    trace.length = 0;
+
+    assert.ok(A.playTrackId("builtin:song3"));
+    assert.deepEqual(newActive.srcSets, [song3], "promotion reuses the preloaded source");
+    assert.deepEqual(trace.splice(0), [
+      ...detach(oldActive.id, song2), ...detach(oldActive.id, song2),
+      [oldActive.id, "remove", "src", song2], [oldActive.id, "load", ""],
+    ], "replacement pauses the old source before releasing it as the spare");
+
+    nearingEnd(newActive);
+    assert.equal(oldActive.src, song4);
+    A.stopMusic();
+    assert.deepEqual(trace, [
+      ...detach(newActive.id, song3), ...detach(oldActive.id, song4),
+      [oldActive.id, "remove", "src", song4], [oldActive.id, "load", ""],
+      [newActive.id, "remove", "src", song3], [newActive.id, "load", ""],
+    ], "stop clears the staged source before releasing the active source, even when pause throws");
+  }
+});

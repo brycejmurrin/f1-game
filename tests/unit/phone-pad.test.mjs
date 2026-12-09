@@ -37,6 +37,7 @@ globalThis.PedalTravel = load("js/input/pedal-travel.js", "PedalTravel");
 globalThis.TouchButtonActions = load("js/input/touch-button-actions.js", "TouchButtonActions");
 globalThis.PhonePadCodec = load("js/input/phone-pad-codec.js", "PhonePadCodec");
 globalThis.InputHaptics = load("js/input/haptics.js", "InputHaptics");
+globalThis.Dom = load("js/ui/dom.js", "Dom");   // Dom.paintPressed (#9662): dom.js loads long before the page
 globalThis.PhonePadPage = load("js/input/phone-pad-page.js", "PhonePadPage");
 const PhonePad = globalThis.PhonePad = load("js/input/phone-pad.js", "PhonePad");
 

@@ -359,7 +359,7 @@ const GarageArrival = (function () {
       }
       shotEls.forEach((el, i) => { if (el) el.value = value.shots[i]; });
       const style = styleOf(value);
-      for (const id of Object.keys(STYLES)) { const b = $("ga-style-" + id); if (b && b.setAttribute) b.setAttribute("aria-pressed", String(id === style)); }
+      for (const id of Object.keys(STYLES)) { const b = $("ga-style-" + id); if (b && b.setAttribute) Dom.paintPressed(b, id === style); }
       // CUSTOM's three per-shot pickers only show under CUSTOM.
       const row = $("ga-shots-row");
       if (row) row.hidden = value.angle !== "custom";
