@@ -523,6 +523,7 @@ test("a WebGPU garage photo draws once into a readable target after a race", asy
     const draws = []; let target, blits = 0;
     const sandbox = {
       _captureSource: "post", _captureDraw: false, _softBlit: soft, _blitRT: garage, post: { captureTarget: () => race },
+      _displayCanvas: soft ? { width: 1, height: 1 } : null,
       ownGL: null, renderer: { backend: {}, setRenderTarget(rt) { target = rt; }, readRenderTargetPixelsAsync() {} },
       _xr: { paint: () => false },   // no eyes latched: the flat path (tlx-xr.js, #7875 PR B3)
       _readLdr: async rt => { assert.equal(rt, garage); return {w: 1, h: 1, data: [41, 52, 63, 255]}; },
