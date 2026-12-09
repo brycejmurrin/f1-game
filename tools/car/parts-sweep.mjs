@@ -41,6 +41,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { isMain } from "../lib/is-main.mjs";
+import { makeFlags, argReader } from "../lib/cli-args.mjs";
 import { closestOnTri, visibleMask } from "./lib/fit-geom.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -809,16 +810,16 @@ How much does each catalog option change the car? Offline via node:vm.
 Exits non-zero when any row is INVISIBLE or BROKEN.`);
     return;
   }
-  const flag = (n, d) => { const i = args.indexOf("--" + n); return i < 0 ? d : args[i + 1]; };
-  const has = (n) => args.includes("--" + n);
-  const workersArg = args.find((a) => a.startsWith("--workers="));
-  const workers = workersArg ? +workersArg.slice(10) : undefined;
-  const catsArg = args.find((a) => a.startsWith("--cats="));
-  const cats = catsArg ? catsArg.slice(7).split(",") : null;
-  const teamArg = args.find((a) => a.startsWith("--team="));
-  const teamId = teamArg ? teamArg.slice(7) : undefined;
-  const onlyArg = args.find((a) => a.startsWith("--only="));
-  const only = onlyArg ? onlyArg.slice(7).split(",") : null;
+  // `--x=v` as before; the space form `--x v` is now read too. Unknown flags still pass (workers share argv).
+  const { has } = makeFlags(args, null, { prefix: "--" });
+  const arg = argReader(args, { prefix: "--", emptyEq: "empty" });
+  const workersArg = arg("workers");
+  const workers = workersArg !== undefined ? +workersArg : undefined;
+  const catsArg = arg("cats");
+  const cats = catsArg !== undefined ? catsArg.split(",") : null;
+  const teamId = arg("team");
+  const onlyArg = arg("only");
+  const only = onlyArg !== undefined ? onlyArg.split(",") : null;
 
   const vis = !has("novis");
   const M = loadParts();

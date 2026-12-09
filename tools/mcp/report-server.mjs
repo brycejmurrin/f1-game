@@ -37,6 +37,7 @@ import { networkInterfaces } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startStaticServer } from "../lib/harness.mjs";
+import { argReader } from "../lib/cli-args.mjs";
 
 const MAX_BYTES = 32 * 1024 * 1024;   // a bundle with a PNG is ~100 KB; this is only a floodgate
 const MAX_TOTAL_BYTES = 128 * 1024 * 1024;
@@ -281,10 +282,7 @@ Prints tokenised LAN URLs; Ctrl-C to stop. Needs a phone on the same network —
 loopback-only harness servers cannot reach a device.`);
     process.exit(0);
   }
-  const flag = (name, def) => {
-    const i = argv.indexOf(name);
-    return i >= 0 && argv[i + 1] ? argv[i + 1] : def;
-  };
+  const flag = argReader(argv, { eq: false, stop: "", blank: false });
   const srv = await startReportServer({
     port: Number(flag("--port", "3456")),
     host: flag("--host", "0.0.0.0"),
