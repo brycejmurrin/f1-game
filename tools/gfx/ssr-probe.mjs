@@ -50,13 +50,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
 import { fileURLToPath } from "node:url";
+import { argReader } from "../lib/cli-args.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
-const arg = (n, d) => {
-  const hit = process.argv.find((a) => a.startsWith(`--${n}=`));
-  return hit ? hit.slice(n.length + 3) : d;
-};
-const flag = (n) => process.argv.includes(`--${n}`);
+// `--n=v` (as before) and now also `--n v`; an empty `--n=` is read as "" like the old copy.
+const arg = argReader(process.argv.slice(2), { prefix: "--", emptyEq: "empty" });
 
 const TRACK = arg("track", "redbull");
 const TOD = arg("tod", "dusk");
@@ -67,7 +65,7 @@ const LABEL = arg("label", "shot");
 const DEBUG = arg("debug", "off");
 // Pin road wetness (LT.wetness) so captures don't race the ramp. -1 = leave auto.
 const WETNESS = Number(arg("wetness", WEATHER === "wet" ? "1" : "-1"));
-const HI = flag("hi");
+const HI = process.argv.includes("--hi");
 const OUT = join(ROOT, "scratch", "captures", "ssr");
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {

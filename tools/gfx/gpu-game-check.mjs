@@ -48,6 +48,7 @@ import { gpuObjectCounter, memCyclesVerdict } from "./mem-cycles-lib.mjs";
 import { WEBGPU_LAVAPE_CHROMIUM_ARGS, WEBGPU_LAVAPE_ENV } from "../lib/harness.mjs";
 import { ENTRIES, parseEntry, parseCam, parseWeather, raceArgs, WEATHERS, switchBeat, menuPrepReady, raceGate, prepTimelineStart, prepTimelineRead } from "../lib/census-entry.mjs";
 import { fullChromiumPath, launchBrowser } from "../lib/chromium-path.mjs";
+import { argReader } from "../lib/cli-args.mjs";
 
 function parseCensusLabs(cli, ls, tlxWebGpu) {
   const relay = "apex26.measureLabs=";
@@ -249,7 +250,7 @@ if (argv.includes("--help") || argv.includes("-h")) {
 `);
   process.exit(0);
 }
-const flag = (n, d = null) => { const i = argv.indexOf(n); return i > -1 ? argv[i + 1] : d; };
+const flag = argReader(argv, { eq: false, stop: "", missing: "next" });   // space form only, any next token is the value (as before)
 // The track is the first bare word that is not some flag's value.
 const VALUE_FLAGS = new Set(["--json", "--shot", "--backend", "--path", "--cam", "--tod", "--clock", "--weather", "--beats", "--ls", "--lab",
   "--boot-timeout", "--race-timeout", "--entry", "--menu-timeout", "--profile", "--port", "--mem-cycles"]);

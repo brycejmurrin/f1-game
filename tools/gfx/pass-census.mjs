@@ -31,7 +31,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startStaticServer, launchChromium, shutdown, WEBGPU_LAVAPE_CHROMIUM_ARGS, WEBGPU_LAVAPE_ENV, WEBGPU_CENSUS_ARM, adapterMismatch, readWebgpuAdapter } from "../lib/harness.mjs";
-import { exitIfHelp } from "../lib/cli-args.mjs";
+import { exitIfHelp, argReader } from "../lib/cli-args.mjs";
 import { tlxCensusInit } from "../lib/census-hooks.mjs";
 import { parkKey, parkPasses, baselineCell, uboFlat, compareParkBaseline, staleParkNotice, PARK_MEMORY_REPORTED } from "./pass-census-lib.mjs";
 
@@ -49,13 +49,7 @@ exitIfHelp(argv, `usage: node tools/gfx/pass-census.mjs [track=monaco] [--frames
   Draw calls and triangles per render pass per frame on TLX's WebGL2 path (exact counts, not timings).
   Link calls are stubbed unless --real-link, so the scene reaches steady state quickly under SwiftShader.`);
 
-function flag(name, dflt) {
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === name) return argv[i + 1];
-    if (argv[i].startsWith(name + "=")) return argv[i].slice(name.length + 1);
-  }
-  return dflt;
-}
+const flag = argReader(argv, { stop: "", emptyEq: "empty", missing: "next" });
 const VALUED = new Set(["--frames", "--warm", "--json", "--camera", "--tune", "--park-at", "--baseline", "--ls"]);
 const track = argv.filter((a, i) => !a.startsWith("--") && !VALUED.has(argv[i - 1]))[0] || "monaco";
 const FRAMES = Math.max(10, +flag("--frames", 120) || 120);

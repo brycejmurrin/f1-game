@@ -17,7 +17,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startStaticServer, launchChromium, shutdown, sleep } from "../lib/harness.mjs";
-import { exitIfHelp, parseFlags } from "../lib/cli-args.mjs";
+import { exitIfHelp, parseFlags, argReader } from "../lib/cli-args.mjs";
 import { chromiumArgsForBackend, installProbeInit, gotoGame, openGarage } from "../shot/probe-page.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -30,10 +30,7 @@ exitIfHelp(argv, `usage: node tools/perf/garage-census.mjs [--root DIR] [--label
   the setup sheet's button count, and Car3D.build ms + tris for the team body and every
   Car3D.BODY_STYLE_IDS entry. --root serves another checkout (the baseline worktree).`);
 parseFlags(argv, ["--root", "--label", "--backend", "--team", "--frames", "--size", "--json", "--finishes", "--finish-frames"]);
-const flag = (n, d) => {
-  const i = argv.indexOf(n);
-  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : d;
-};
+const flag = argReader(argv, { eq: false, stop: "--", blank: false });
 const root = resolve(flag("--root", ROOT));
 const label = flag("--label", root === resolve(ROOT) ? "tree" : root.split("/").pop());
 const backend = flag("--backend", "three");
