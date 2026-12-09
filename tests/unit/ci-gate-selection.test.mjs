@@ -18,7 +18,7 @@ import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 test("every path a ci.yml change filter names still exists", () => {
-  // The job filters are `grep -qE` alternations over the changed-file list, and
+  // The job filters are `grep -zqE` alternations over the changed-file list, and
   // a branch of one that names a moved file simply never matches: the job it
   // guards is skipped for exactly the diffs it was written to catch, and the run
   // is green. Two were dead when this was written — the geometry sweeps filtered
@@ -33,7 +33,7 @@ test("every path a ci.yml change filter names still exists", () => {
 
   const dead = [];
   let filters = 0, checked = 0;
-  for (const m of ciWorkflow.matchAll(/grep -qE '\^\(([^']+)\)'/g)) {
+  for (const m of ciWorkflow.matchAll(/grep -zqE '\^\(([^']+)\)'/g)) {
     filters++;
     for (const branch of m[1].split("|")) {
       const b = branch.replace(/\$$/, "");
@@ -46,7 +46,7 @@ test("every path a ci.yml change filter names still exists", () => {
   }
   // Floors (#7474): a reformatted filter line would match nothing and pass on nothing.
   // 2 filter lines and 12 literal branches when written; they may only grow.
-  const RE = "/grep -qE '\\^\\(([^']+)\\)'/ in this test";
+  const RE = "/grep -zqE '\\^\\(([^']+)\\)'/ in this test";
   assert.ok(filters >= 2, `only ${filters} ci.yml change filter line(s) matched ${RE} — update the regex to the new filter format`);
   assert.ok(checked >= 12, `only ${checked} literal filter branch(es) checked (floor 12) — update ${RE} to the new filter format`);
   assert.deepEqual(dead, [],
@@ -501,6 +501,78 @@ test("XR filter executes renderer, lazy-roster and emulated-spec changes while s
       assert.equal(result.status, 0, `${file}: ${result.stderr}\n${result.stdout}`);
       assert.equal(fs.readFileSync(output, "utf8").trim(), `xr=${expected}`, `${file}: ${result.stdout}`);
     }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("fixed filters use both rename endpoints and match literal Git paths", () => {
+  const { jobs } = parseYAML(ciWorkflow);
+  const steps = Object.fromEntries(jobs.select.steps.map(({ id, run }) => [id, run]));
+  const parts = jobs["sweeps-parts"].steps.find(({ id }) => id === "filter").run;
+  const dir = mkTmpDir("fixed-filter-paths-");
+  try {
+    const repo = path.join(dir, "repo");
+    fs.mkdirSync(repo);
+    const git = initRepo(repo);
+    git("config", "diff.renames", "true");
+    git("config", "core.quotePath", "true");
+    const write = (file) => {
+      const dest = path.join(repo, file);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, `${file}\n`);
+    };
+    const cases = [
+      { script: parts, output: "parts", file: "js/car/car-wheels.js", move: true },
+      { script: steps.geometry, output: "geometry", file: "js/track/tracks.js", move: true },
+      { script: steps.geometry, output: "geometry", file: "js/track/écurie.js" },
+      { script: steps.geometry, output: "targeted", file: "js/lighting/lighting.js", move: true, expected: "tests/unit/lamp-fixture-anchor.test.mjs" },
+      { script: steps.renderer, output: "renderer", file: "js/render/gfx.js", move: true },
+      { script: steps.xrfilter, output: "xr", file: "js/xr/xr-session.js", move: true },
+    ];
+    const gfx = JSON.parse(fs.readFileSync(new URL("../groups.json", import.meta.url), "utf8")).groups["test:gfx"].files[0];
+    for (const { file, move } of cases) if (move) write(file);
+    write(gfx);
+    write("js/circuits/monza.js");
+    const base = commitAll(repo, "base");
+    const run = (script, event = "push", called = "false") => {
+      const output = path.join(dir, "outputs");
+      fs.writeFileSync(output, "");
+      const result = cp.spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
+        cwd: ROOT, encoding: "utf8",
+        env: cleanEnv({ GIT_DIR: path.join(repo, ".git"), GIT_WORK_TREE: repo, EVENT: event,
+          CALLED: called, BEFORE: base, GITHUB_SHA: git("rev-parse", "HEAD"), GITHUB_OUTPUT: output, RUNNER_TEMP: dir }),
+      });
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      return Object.fromEntries(fs.readFileSync(output, "utf8").trim().split("\n").map((line) => line.split("=")));
+    };
+    for (const { script, output, file, move, expected = "true" } of cases) {
+      git("checkout", "-q", "--detach", base);
+      if (move) git("mv", file, "moved.js");
+      else write(file);
+      commitAll(repo, "change");
+      if (move) assert.deepEqual(git("diff", "--name-status", base, "HEAD").split("\t"), ["R100", file, "moved.js"]);
+      const result = run(script);
+      assert.equal(result[output], expected, file);
+      if (output === "targeted") assert.equal(result.geometry, "false");
+    }
+    git("checkout", "-q", "--detach", base);
+    git("rm", gfx);
+    commitAll(repo, "delete a fixed gfx spec");
+    assert.deepEqual(run(steps.renderer), { renderer: "true" });
+
+    git("checkout", "-q", "--detach", base);
+    git("mv", "js/circuits/monza.js", "js/circuits/spa.js");
+    commitAll(repo, "move between circuit paths");
+    assert.deepEqual(run(steps.geometry, "schedule", "true"), { geometry: "true", circuits: "monza,spa" });
+
+    git("checkout", "-q", "--detach", base);
+    write("notes/unrelated\njs/xr/example.js");
+    write("notes/unrelated\njs/lighting/lighting.js");
+    commitAll(repo, "docs paths with embedded newlines");
+    assert.deepEqual(run(steps.xrfilter), { xr: "false" });
+    assert.deepEqual(run(steps.renderer), { renderer: "false" });
+    assert.deepEqual(run(steps.geometry), { geometry: "false", targeted: "" });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
