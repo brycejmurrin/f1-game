@@ -116,6 +116,32 @@ export function makeFlags(argv, known, { prefix = "", eq = true, takes = (n) => 
   };
 }
 
+/** NON-VALIDATING value reader, `(name, dflt) => value`, for a tool whose unknown-flag check lives elsewhere
+ *  (parseFlags, its own allowlist) or nowhere. The defaults read exactly like makeFlags' `flag`; each option
+ *  names one way a hand-rolled copy drifted, so the move onto this file kept every tool's behaviour and the
+ *  drift is now spelled out at the call (#9578; the per-tool table is tests/unit/shot-argv-table.test.mjs).
+ *    prefix   prepended to `name` ("--" for a tool that passes bare names)
+ *    eq       false: `--name=v` is not read at all
+ *    emptyEq  "empty": `--name=` gives "" (default: gives dflt)
+ *    stop     a next token starting with this is not a value; "" means any next token is
+ *    blank    false: an empty "" next token is not a value
+ *    missing  "next": a present flag with no value gives argv[i+1] as is (undefined at the end); default: dflt */
+export function argReader(argv, { prefix = "", eq = true, emptyEq = "default", stop = "-", blank = true, missing = "default" } = {}) {
+  return (name, dflt) => {
+    const n = prefix + name;
+    const hit = eq ? argv.find((a) => a.startsWith(n + "=")) : undefined;
+    if (hit !== undefined) {
+      const v = hit.slice(n.length + 1);
+      return v || emptyEq === "empty" ? v : dflt;
+    }
+    const i = argv.indexOf(n);
+    if (i < 0) return dflt;
+    const next = argv[i + 1];
+    if (next !== undefined && (blank || next !== "") && !(stop && next.startsWith(stop))) return next;
+    return missing === "next" ? next : dflt;
+  };
+}
+
 /** TYRE WEAR for the AI instruments (`ai-pace` / `ai-field` / `ai-line` /
  *  `ai-human`), which parse at module scope and share a hand-rolled `flag()`
  *  each, so this reads argv itself rather than going through makeFlags.

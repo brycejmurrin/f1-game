@@ -131,6 +131,7 @@ import { loadParts } from "../car/parts-sweep.mjs";
 import { loadAtlas } from "../car/livery-contrast.mjs";
 import { occlusionMap, hiddenIn } from "../car/flank-occlusion.mjs";
 import { sweep as spineSweep, writePng as writeFlatPng } from "../car/spine-station.mjs";
+import { argReader } from "../lib/cli-args.mjs";
 
 const LIVE_BASE = "https://brycejmurrin.github.io/f1-game/";
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -184,14 +185,8 @@ if (argv.includes("--help") || argv.includes("-h")) {
     process.exit(2);
   }
 }
-/** Accept `--name=value` and `--name value` (render-car style). */
-const flag = (name, dflt) => {
-  const eq = argv.find((a) => a.startsWith(name + "="));
-  if (eq) return eq.slice(name.length + 1) || dflt;
-  const i = argv.indexOf(name);
-  if (i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("-")) return argv[i + 1];
-  return dflt;
-};
+/** Accept `--name=value` and `--name value` (render-car style); an empty "" next token is no value. */
+const flag = argReader(argv, { blank: false });
 // --team takes a LIST, or `all`. Every other axis has always been a list because
 // the point of this tool is a WALK; team was the one that still cost a whole
 // browser per value.

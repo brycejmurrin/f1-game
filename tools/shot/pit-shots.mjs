@@ -46,7 +46,7 @@ import {
 } from "../lib/harness.mjs";
 import { assertSafePathToken, resolveRepoDefault } from "../lib/output-paths.mjs";
 import { awaitPresentedFrame, screenshotPresentedCanvas } from "./probe-page.mjs";
-import { exitIfHelp } from "../lib/cli-args.mjs";
+import { argReader, exitIfHelp } from "../lib/cli-args.mjs";
 import { loadAllModels } from "./capture-fallbacks.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
@@ -58,11 +58,8 @@ exitIfHelp(argv, `pit-shots — pit-lane shot set from resolved geometry
     [--teams all|none|…] [--wait S] [--viewport WxH] [--full] [--no-models]
 
 --plan prints the frame list without launching Chromium.`);
-function flag(name, fallback) {
-  const i = argv.indexOf(name);
-  if (i < 0 || i + 1 >= argv.length) return fallback;
-  return argv[i + 1];
-}
+// Space form only, and the next token is the value even when it is a flag.
+const flag = argReader(argv, { eq: false, stop: "" });
 const has = (name) => argv.includes(name);
 
 const positionals = [];

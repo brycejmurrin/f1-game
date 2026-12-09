@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
-import { makeFlags, parseFlags, exitIfHelp, strictFlags, CliArgError } from "../../tools/lib/cli-args.mjs";
+import { argReader, makeFlags, parseFlags, exitIfHelp, strictFlags, CliArgError } from "../../tools/lib/cli-args.mjs";
 import { gitRun, gitMust, gitTry, gitOut } from "../../tools/lib/git-run.mjs";
 
 const KNOWN = ["--team", "--out", "--help"];
@@ -102,6 +102,19 @@ test("rulebook CLIs: --help exits 0 within 10 s; --definitely-not-a-flag exits 2
   const r = run("tools/check/ratchets.mjs", "--help");
   if (r.status !== 0 || !/usage/.test(r.stdout)) bad.push(`ratchets --help -> ${r.status ?? r.signal}`);
   assert.deepEqual(bad, []);
+});
+
+test("argReader: defaults read like makeFlags' flag; each option is one recorded drift (#9578)", () => {
+  const shapes = [[], ["--x=1"], ["--x", "1"], ["--x"], ["--x", "--y"], ["--x", "-5"], ["--x="], ["--x", ""]];
+  const read = (opts) => shapes.map((a) => argReader(a, opts)("--x", "D"));
+  assert.deepEqual(read(), shapes.map((a) => makeFlags(a, ["--x", "--y"]).flag("--x", "D")));
+  assert.deepEqual(read({ eq: false }), ["D", "D", "1", "D", "D", "D", "D", ""]);
+  assert.deepEqual(read({ emptyEq: "empty" }), ["D", "1", "1", "D", "D", "D", "", ""]);
+  assert.deepEqual(read({ stop: "" }), ["D", "1", "1", "D", "--y", "-5", "D", ""]);
+  assert.deepEqual(read({ stop: "--" }), ["D", "1", "1", "D", "D", "-5", "D", ""]);
+  assert.deepEqual(read({ blank: false }), ["D", "1", "1", "D", "D", "D", "D", "D"]);
+  assert.deepEqual(read({ eq: false, stop: "", missing: "next" }).map(String), ["D", "D", "1", "undefined", "--y", "-5", "D", ""]);
+  assert.equal(argReader(["--seed", "7"], { prefix: "--" })("seed", "D"), "7");
 });
 
 test("LEGACY_ARGV presets: bare names, no = form, unknown flags pass, takes() per drift (#9578)", async () => {
