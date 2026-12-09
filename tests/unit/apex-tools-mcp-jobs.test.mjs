@@ -15,6 +15,8 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { captureIdentity } from "../../tools/lib/survey-scenarios.mjs";
 import { describeJobDiagnosis } from "../../tools/mcp/apex-job-diagnosis.mjs";
 
+const captureFingerprint = (bytes) => ({ bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
+
 test("2026-10-03 tools: track session, jobs and UI pin their argv and refuse bad input", () => {
   const body = (r) => JSON.parse(r.stdout);
   const ok = (name, args, re) => {
@@ -458,6 +460,7 @@ test("a job's reported log is the file holding its output, and status tails it",
     const fixture = sharp({ create: { width: 640, height: 320, channels: 3, background: "#263610" } });
     const full = await fixture.clone().png({ compressionLevel: 0 }).toBuffer();
     const preview = await fixture.clone().resize(16).jpeg().toBuffer();
+    const evidence = { ...captureFingerprint(full), preview: captureFingerprint(preview) };
     fs.writeFileSync(path.join(fake, "full.png"), full);
     fs.writeFileSync(path.join(fake, "preview.jpg"), preview);
     fs.writeFileSync(path.join(fake, "tools/shot/capture-job.mjs"), `
@@ -467,27 +470,78 @@ test("a job's reported log is the file holding its output, and status tails it",
       fs.mkdirSync(path.dirname(artifact), { recursive: true });
       fs.copyFileSync(${JSON.stringify(path.join(fake, "full.png"))}, artifact);
       fs.copyFileSync(${JSON.stringify(path.join(fake, "preview.jpg"))}, artifact + ".preview.jpg");
-      console.log(JSON.stringify({ ok: true, artifact, camera: "helmet", backend: "webgl2", gpu: "SwiftShader", width: 640, height: 320 }));
+      console.log(JSON.stringify({ ok: true, artifact, camera: "helmet", backend: "webgl2", gpu: "SwiftShader", width: 640, height: 320,
+        evidence: ${JSON.stringify(evidence)} }));
     `);
     const capture = body(x.handlers.apex_job_start({ kind: "capture_shot", track: "monza" }));
-    assert.equal((await settle(capture.jobId)).state, "done");
-    const attachments = (image) => x.handlers.apex_job_status({ jobId: capture.jobId, image }).content.slice(1);
+    const finished = await settle(capture.jobId);
+    assert.equal(finished.state, "done");
+    assert.equal(finished.captureEvidence, "producer-verified");
+    const status = (args) => x.handlers.apex_job_status({ jobId: capture.jobId, ...args });
+    const attachments = (image) => status({ image }).content.slice(1);
+    const readPage = (args) => body(status({ evidence: { role: "capture", ...args } }));
     assert.deepEqual(attachments().map(c => c.mimeType), ["image/png", "image/jpeg"]);
     assert.equal(attachments()[1].data, preview.toString("base64"));
     assert.deepEqual(attachments(false).map(c => c.type), ["resource_link"]);
     assert.deepEqual(attachments(true).map(c => c.mimeType), ["image/png", "image/png"]);
     assert.equal(attachments(true)[1].data, full.toString("base64"));
-    const page = body(x.handlers.apex_job_status({ jobId: capture.jobId, evidence: { role: "capture", limit: 12 } }));
-    assert.equal(page.evidence.uri, attachments(false)[0].uri);
-    assert.deepEqual(Buffer.from(page.evidence.data, "base64"), full.subarray(0, 12));
+    const { evidence: page } = readPage({ limit: 12 });
+    const { uri, version } = page;
+    assert.equal(uri, attachments(false)[0].uri);
+    assert.equal(page.provenance, "producer-verified");
+    assert.equal(version, `sha256:${evidence.sha256}`);
+    assert.deepEqual(x.readJobEvidence(uri), { uri, mimeType: "image/png", blob: full.toString("base64") });
+    const pages = [Buffer.from(page.data, "base64")];
+    for (let offset = page.nextOffset; offset !== null;) {
+      const { evidence: next } = readPage({ offset, limit: 16384, version });
+      pages.push(Buffer.from(next.data, "base64"));
+      offset = next.nextOffset;
+    }
+    assert.deepEqual(Buffer.concat(pages), full);
     const diagnosis = x.handlers.apex_job_status({ jobId: capture.jobId, detail: "diagnosis" });
     assert.deepEqual(diagnosis.content.slice(1).map(c => c.type), ["resource_link"]);
     assert.equal(body(diagnosis).diagnosis.requested.placement, "park");
     assert.equal(body(diagnosis).diagnosis.observed.camera, "helmet");
-    const pack = await x.handlers.apex_evidence_pack({ sources: [{ jobId: capture.jobId, role: "capture", version: page.evidence.version }], contactSheet: false });
-    assert.equal(body(pack).entries[0].version, page.evidence.version);
+    const packEvidence = () => x.handlers.apex_evidence_pack({ sources: [{ jobId: capture.jobId, role: "capture", version }], contactSheet: false });
+    const pack = await packEvidence();
+    assert.equal(body(pack).entries[0].version, version);
     assert.deepEqual([body(pack).entries[0].width, body(pack).entries[0].height], [640, 320]);
-    assert.equal(pack.content[1].uri, page.evidence.uri);
+    assert.equal(pack.content[1].uri, uri);
+
+    const artifact = path.join(fake, finished.out.artifact);
+    const replacement = (width) => sharp({ create: { width, height: 320, channels: 3, background: "#aaeedd" } });
+    fs.writeFileSync(`${artifact}.preview.jpg`, await replacement(640).resize(16).jpeg().toBuffer());
+    assert.deepEqual(attachments().map(c => c.type), ["resource_link"]);
+    assert.equal(attachments(true)[1].data, full.toString("base64"));
+
+    for (const width of [640, 320]) {
+      const png = await replacement(width).png({ compressionLevel: 0 }).toBuffer();
+      if (width === 640) assert.equal(png.length, full.length, "same geometry and byte count still require the producer digest");
+      fs.writeFileSync(artifact, png);
+      const changed = status({ image: true });
+      assert.deepEqual([body(changed).state, body(changed).captureEvidence, changed.content.length], ["done", "changed", 1]);
+      assert.equal(readPage().error, "job_evidence_changed");
+      assert.equal(readPage({ offset: 12, version }).error, "job_evidence_changed");
+      assert.equal(x.readJobEvidence(uri), null);
+      assert.equal(x.readJobEvidence(`${uri}?version=${version}`), null);
+      assert.equal(body(await packEvidence()).entries[0].status, "missing");
+    }
+
+    const log = path.join(fake, finished.log);
+    const { evidence: _fingerprint, ...legacy } = finished.out;
+    fs.writeFileSync(log, JSON.stringify(legacy));
+    const legacyPage = readPage();
+    assert.equal(legacyPage.evidence.provenance, "legacy-unpinned");
+    assert.equal(body(status()).captureEvidence, "legacy-unpinned");
+    fs.writeFileSync(artifact, full);
+    assert.equal(readPage({ version: legacyPage.evidence.version }).error, "job_evidence_changed");
+    const foreignArtifact = "artifacts/shot-jobs/other.png";
+    fs.copyFileSync(artifact, path.join(fake, foreignArtifact));
+    fs.writeFileSync(log, JSON.stringify({ ...finished.out, artifact: foreignArtifact }));
+    assert.equal(readPage().error, "job_evidence_unavailable");
+
+    fs.writeFileSync(log, JSON.stringify({ ...finished.out, width: 639 }));
+    assert.equal(readPage().error, "job_evidence_changed", "the verifier tests the producer geometry even after a digest match");
   } finally { fs.rmSync(fake, { recursive: true, force: true }); }
 });
 
@@ -1515,7 +1569,7 @@ test("apex-eval: the shapeOf helper it injects into the page parses (named fn ex
   assert.equal(win.__shape([1, 2]).startsWith("Array(2)"), true);
 });
 
-function runCaptureFixture(childSource) {
+function runCaptureFixture(childSource, status = 1) {
   const fixture = mkTmpDir("shot-capture-job-");
   const worker = "tools/shot/capture-job.mjs";
   for (const source of [worker, "tools/mcp/job-admission.mjs", "tools/lib/process-tree.mjs", "tools/lib/proc-stat-reader.mjs", "tools/lib/cli-args.mjs"]) {
@@ -1532,8 +1586,8 @@ function runCaptureFixture(childSource) {
   });
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
-  assert.equal(result.status, 1, result.stderr);
-  return { verdict: JSON.parse(result.stdout), stderr: result.stderr };
+  assert.equal(result.status, status, result.stderr);
+  return { verdict: JSON.parse(result.stdout), stderr: result.stderr, fixture };
 }
 
 test("capture job reports the first failure phase through child shutdown", () => {
@@ -1568,6 +1622,23 @@ test("capture job rejects malformed evidence after a successful child exit", () 
     phase: "verify-output",
   });
   assert.match(stderr, /capture output verification failed:/);
+});
+
+test("capture job fingerprints the decoded PNG and producer preview bytes", () => {
+  const { verdict, fixture } = runCaptureFixture(`
+    import { writeFileSync } from "node:fs";
+    import sharp from "sharp";
+    const output = process.argv[5];
+    const width = 800, height = 320;
+    await sharp({ create: { width, height, channels: 3, background: "#448877" } }).png({ compressionLevel: 0 }).toFile(output);
+    writeFileSync(output + ".capture.json", JSON.stringify({ viewport: { width, height },
+      renderer: { positive: true, actual: "webgl2" }, pixels: { meaningful: true }, browser: { actual: { renderer: "fixture" } },
+      frame: { camera: { mode: "park" } }, state: { render: { scale: 1 } } }));
+  `, 0);
+  assert.deepEqual([verdict.ok, verdict.width, verdict.height], [true, 800, 320]);
+  const png = fs.readFileSync(path.join(fixture, verdict.artifact));
+  const preview = fs.readFileSync(path.join(fixture, `${verdict.artifact}.preview.jpg`));
+  assert.deepEqual(verdict.evidence, { ...captureFingerprint(png), preview: captureFingerprint(preview) });
 });
 
 const mixedCaptureCells = [
