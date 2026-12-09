@@ -1474,7 +1474,9 @@ function pinDigest(v) {
 const LANDMARK_PIN = {
   monza: {"lm":"4ed7c983a8c966e3","base":"d743f4e2febf4ce0","bounds":"114593039e686bb1","corners":"7939fa9882da8a4c","anchors":"1e192705d85e8a12","fallback":"126cd7a9f14757f8","plans":"7264eca1a881ff4d","select":"9381a1e2d9b08f2b"},
   monaco: {"lm":"c701561676065700","base":"b3740991fffe1ea8","bounds":"f8f8fe58725939aa","corners":"724e744544b67c67","anchors":"b3577f9272e8f0d8","fallback":"e2fa1b64b3bfa086","plans":"6b4ddfa2846119fd","select":"9381a1e2d9b08f2b"},
-  bahrain: {"lm":"00f6279377d9f8d3","base":"ed2953157d52b13f","bounds":"c21403eeecd59721","corners":"9be83a10ec93c26f","anchors":"869dabfb085827cc","fallback":"3681930354ba90dd","plans":"740355d0a6093abe","select":"9381a1e2d9b08f2b"},
+  // #9719: Resited banks move two grandstand bases and one wide2 candidate's
+  // visibility score. Landmark order and selected framing stay the same.
+  bahrain: {"lm":"7f9fa96c7eceb49a","base":"3173d36f5e11a43a","bounds":"c21403eeecd59721","corners":"9be83a10ec93c26f","anchors":"869dabfb085827cc","fallback":"3681930354ba90dd","plans":"528cb75d43984b77","select":"9381a1e2d9b08f2b"},
 };
 for (const id of CIRCUITS) {
   test(`#9278 m1: ${id} landmarks/corners region and planShot are pinned`, async () => {
