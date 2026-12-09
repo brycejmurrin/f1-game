@@ -1054,6 +1054,7 @@ const DEFERRED = {
     "js/render/three/tlx-xr.js",
     "js/render/three/tlx-debug.js",
     "js/render/three/tlx-softblit.js",   // TLXSoftBlit: soft-present readback and the #game-soft overlay (before tlx.js)
+    "js/render/shared/lod-select.js",   // LodSelect: TLX's cullInstances cell pick (call time, #6547 step 7); also in webgl2, so a `var`
     "js/render/three/tlx.js",
   ],
 };
