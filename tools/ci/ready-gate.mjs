@@ -29,7 +29,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { api } from "./github-api.mjs";
+import { api, REPO } from "./github-api.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { commitTreeId } from "../lib/work-tree-id.mjs";
 import { writeReceipt } from "../lib/gate-receipt.mjs";
@@ -219,6 +219,7 @@ export function resolveSha({ sha, pr, git = spawnSync, request = api } = {}) {
     const labels = (one.json?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
     return {
       sha: head, error: null, pr: n,
+      pull: { number: n, head: one.json.head, base: one.json.base },
       state: one.json?.state || "open", draft: one.json?.draft !== false, merged: !!one.json?.merged,
       mergeableState: one.json?.mergeable_state ?? null,
       branch: one.json?.head?.ref || "", body: one.json?.body || "", title: one.json?.title || "",
@@ -230,26 +231,82 @@ export function resolveSha({ sha, pr, git = spawnSync, request = api } = {}) {
   return { sha: r.stdout.trim(), error: null };
 }
 
-/** Decide the tip: Structural guards on the head, else the local stamp. @returns {{ state, evidence, code, sha, source }} */
-export function evaluate({ sha, localOnly = false, request = api, localOpts } = {}) {
+/** A bounded GitHub list read. A partial or malformed page must not clear the gate. */
+function evidenceRows(endpoint, field, request) {
+  const rows = [];
+  const separator = endpoint.includes("?") ? "&" : "?";
+  for (let page = 1; page <= 10; page++) {
+    const result = request(`${endpoint}${separator}per_page=100${page > 1 ? `&page=${page}` : ""}`);
+    if (result.error) return { error: result.error };
+    const batch = result.json?.[field];
+    if (!Array.isArray(batch)) return { error: `unreadable ${field} payload` };
+    rows.push(...batch);
+    const total = result.json.total_count;
+    if (Number.isInteger(total) && rows.length >= total) return { rows };
+    if (batch.length < 100) return Number.isInteger(total) ? { error: `incomplete ${field} list` } : { rows };
+  }
+  return { error: `${field} exceeds the evidence page limit` };
+}
+
+function pullKey(pull) {
+  const { number, head, base } = pull || {};
+  if (!(number > 0 && head?.repo?.id > 0 && base?.repo?.id > 0 && head.ref && base.ref)) return null;
+  return JSON.stringify([number, head.repo.id, head.ref, base.repo.id, base.ref]);
+}
+
+function scopedGuards(sha, pull, request) {
+  const intended = pullKey(pull);
+  if (pull && (!intended || pull.head.sha !== sha)) return { state: "none", evidence: "could not verify the intended PR and its tip", code: 1 };
+  const { rows: workflows, error } = evidenceRows(`actions/workflows/ci.yml/runs?head_sha=${encodeURIComponent(sha)}&event=pull_request`, "workflow_runs", request);
+  if (error) return { error };
+  const runs = [];
+  for (const run of workflows) {
+    if (run?.event !== "pull_request" || run.head_sha !== sha || String(run.path || "").replace(/@.*$/, "") !== ".github/workflows/ci.yml" ||
+        !(run.id > 0 && run.check_suite_id > 0 && Number.isInteger(run.run_attempt) && run.run_attempt > 0) ||
+        !Array.isArray(run.pull_requests) || run.pull_requests.length !== 1) continue;
+    const [association] = run.pull_requests;
+    const key = pullKey(association);
+    if (!key || (pull && key !== intended) || association.head.sha !== sha || run.head_branch !== association.head.ref ||
+        run.head_repository?.id !== association.head.repo.id || run.repository?.id !== association.base.repo.id) continue;
+    runs.push({ run, key });
+  }
+  if (!runs.length) return { state: "none", evidence: "no ci.yml suite verified for the intended PR on tip", code: 1 };
+  if (!pull && new Set(runs.map(({ key }) => key)).size > 1) {
+    return { state: "none", evidence: "several PRs have ci.yml on this tip; pass --pr to identify the intended PR", code: 1 };
+  }
+  const names = new Set([GUARDS_JOB, GUARDS_A, GUARDS_B, GUARDS_C, GUARDS_D]);
+  for (const { run } of runs.sort((a, b) => b.run.id - a.run.id)) {
+    if (run.conclusion === "skipped") continue;
+    const { rows: checks, error: checksError } = evidenceRows(`check-suites/${run.check_suite_id}/check-runs?filter=all`, "check_runs", request);
+    if (checksError) return { error: checksError };
+    let matches = checks.filter((c) => names.has(c?.name) && c.head_sha === sha && c.app?.slug === "github-actions" &&
+      c.check_suite?.id === run.check_suite_id && c.details_url === `https://github.com/${REPO}/actions/runs/${run.id}/job/${c.id}`);
+    // A rerun keeps its suite and run ID. Use GitHub's attempt-specific job list to exclude stale checks.
+    if (run.run_attempt > 1 && matches.length) {
+      const { rows: jobs, error: jobsError } = evidenceRows(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, "jobs", request);
+      if (jobsError) return { error: jobsError };
+      const ids = new Set(jobs.filter((j) => j?.run_id === run.id && j.run_attempt === run.run_attempt && j.head_sha === sha &&
+        j.check_run_url === `https://api.github.com/repos/${REPO}/check-runs/${j.id}`).map((j) => j.id));
+      matches = matches.filter((c) => ids.has(c.id));
+    }
+    // A CI-ignored edit/label event has only skipped guard checks. Unlike an incomplete suite it can be passed over.
+    if (run.status === "completed" && matches.length && matches.every((c) => c.conclusion === "skipped")) continue;
+    if (!matches.length) return { state: "pending", evidence: `no verified Structural guards from ci.yml run ${run.id} attempt ${run.run_attempt} yet`, code: 1 };
+    return guardsVerdict(matches);
+  }
+  return { state: "none", evidence: "no Structural guards executed in the intended PR's ci.yml suites on tip", code: 1 };
+}
+
+/** Decide the tip: Structural guards in a verified PR CI suite, else the local stamp. */
+export function evaluate({ sha, pull, localOnly = false, request = api, localOpts } = {}) {
   if (!sha) return { state: "none", evidence: "no tip sha", code: 1, sha: null, source: null };
   const local = localVerdict(sha, localOpts);
   if (localOnly) return { ...local, sha, source: "local" };
-  const list = [];
-  let checks, page = 1;
-  do {
-    checks = request(`commits/${encodeURIComponent(sha)}/check-runs?per_page=100${page > 1 ? `&page=${page}` : ""}`);
-    if (checks.error) break;
-    const batch = checks.json?.check_runs || [];
-    list.push(...batch);
-    if (!batch.length || (checks.json?.total_count != null ? list.length >= checks.json.total_count : batch.length < 100)) break;
-    page++;
-  } while (true);
-  if (checks.error) {
-    if (local.state === "passed") return { ...local, sha, source: "local-fallback", apiError: checks.error };
-    return { state: "unknown", evidence: checks.error, code: 3, sha, source: "api" };
+  const remote = scopedGuards(sha, pull, request);
+  if (remote.error) {
+    if (local.state === "passed") return { ...local, sha, source: "local-fallback", apiError: remote.error };
+    return { state: "unknown", evidence: remote.error, code: 3, sha, source: "api" };
   }
-  const remote = guardsVerdict(list);
   if (remote.state === "passed" || remote.state === "failed") return { ...remote, sha, source: "ci" };
   // pending/none: a local green stamp unblocks a worker who ran tooling-fast before CI finished
   if (local.state === "passed") return { ...local, sha, source: "local" };
@@ -361,7 +418,7 @@ export function stampReadySha(sha, { tree = "", stampPath = LOCAL_STAMP, write =
 }
 
 const USAGE = `usage: node tools/ci/ready-gate.mjs [--sha <sha|ref>] [--pr <n>] [--local] [--json] [--wait [--timeout <min>]]
-  The worker's pre-flip check. Exit 0 only when tooling-fast / Structural guards is green on the
+  The worker's pre-flip check. Exit 0 only when the matching tooling-fast stamp or intended PR's ci.yml Structural guards is green on the
   tip and, with --pr: the PR is an open draft, not CONFLICTING (mergeable_state dirty: sync first), every item of
   the body's ## Plan checklist is ticked or struck (an item starting \`land:\` is the landing step and never blocks),
   and .claude/memory/ edits carry \`memory-change: <reason>\` in the body or the \`memory-change\` label.
@@ -438,7 +495,7 @@ export function main(argv, { request = api, resolve = resolveSha, judge = evalua
     const code = checkPull();
     if (code) return code;
   }
-  let judged = judge({ sha: resolved.sha, localOnly, request });
+  let judged = judge({ sha: resolved.sha, pull: resolved.pull, localOnly, request });
   if (waitMin > 0) {
     const deadline = now() + waitMin * 60_000;
     let lastSaid = 0;
@@ -449,7 +506,7 @@ export function main(argv, { request = api, resolve = resolveSha, judge = evalua
         const code = refreshPull() || checkPull();
         if (code) return code;
       }
-      judged = judge({ sha: resolved.sha, localOnly, request });
+      judged = judge({ sha: resolved.sha, pull: resolved.pull, localOnly, request });
     }
   }
   const v = withMemory(withPlan(judged, resolved.body, resolved.author), resolved.files,
