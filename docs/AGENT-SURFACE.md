@@ -1028,6 +1028,19 @@ Host catalog empty (this Cloud dashboard often is):
 ./tools/mcp/apex-tools-mcp.sh call apex_pick_tests '{"since":"HEAD~1"}'
 ```
 
+The hosted `outputLevel` option controls presentation. For raw CLI replay,
+run the shell wrapper from the verified checkout root and remove only that
+option. The CLI already emits full native JSON. This command replays a hosted
+Portimão shot survey that requested `outputLevel: "full"`.
+
+```sh
+./tools/mcp/apex-tools-mcp.sh call apex_shot_survey \
+  '{"track":"portimao","preset":"custom","fracs":[0.2,0.315],"cam":"park","backend":"webgl2","gl":"swiftshader","profile":"preview","async":true,"dryRun":true}'
+```
+
+Append `| jq '{track, shots, options}'` to display selected fields in the
+terminal.
+
 `dryRun: true` prints argv and spawns nothing. Browser wraps take the lock —
 `apex_status` first. `./tools/mcp/apex-tools-mcp.sh smoke` checks the repo shell
 wrappers without taking the lock.
