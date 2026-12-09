@@ -101,7 +101,7 @@ tip live (pages.yml) and warns when the spec's `tip` differs; a carve's OWNED ga
 naming a moved file; a worker brief adds `SHIP:`. Carry an earlier worker's finding on the same gap, and the next
 decision id (`D-NNN`, one per brief), into EVIDENCE.
 Pass `stopAt` from [`rotation.md`](rotation.md) §Threshold. Send the text above the `LAUNCH:` block; the block is the
-`create_session` metadata. `brief.mjs lint <file>` checks a hand-edited one. Its output, which `brief.test.mjs`
+`create_session` metadata. `render --spec <f> --prompt-out <file>` writes exactly that send text to `<file>` (no awk/sed cut of the `LAUNCH:` block); `brief.mjs watch <pr>` prints the one `WATCH #<pr> <head7> …` line to send the PR sentinel. `brief.mjs lint <file>` checks a hand-edited one. Its output, which `brief.test.mjs`
 pins to this fence:
 
 ```text
