@@ -903,32 +903,45 @@ export function createExtras(ctx) {
       return { ...meta, bytes, text };
     } catch { return null; }
   }
-  function captureSetCells(job, out, reportEvidence = jobEvidence(job.kind, out, "report"), includeUnverified = false) {
-    if (!out || !reportEvidence || job.kind !== "capture_set") return [];
-    const validState = job.state === "done" ? out.ok === true && out.state === "verified" :
-      out.ok === false && (out.state === "partial" || (includeUnverified && out.state === "failed"));
-    if (!validState) return [];
+  const hasJobEvidence = (job) => Object.hasOwn(JOB_EVIDENCE, job.kind) &&
+    (job.state === "done" || (job.kind === "capture_set" && ["failed", "cancelled"].includes(job.state)));
+  function captureSetTerminalEvidence(job, out) {
+    if (job.kind !== "capture_set" || !hasJobEvidence(job)) return null;
+    out ??= readJobEvidenceOutput(job);
+    if (!out) return null;
+    const verified = out.ok === true && out.state === "verified";
+    const partialOrFailed = out.ok === false && ["partial", "failed"].includes(out.state);
+    if (!(verified && job.state !== "failed" || partialOrFailed && job.state !== "done")) return null;
     try {
       const reportPath = captureSetReportPath(job.argv?.[2]);
       if (out.report !== reportPath || out.out !== path.dirname(reportPath) ||
-          evidencePath(reportPath) !== path.resolve(fs.realpathSync(ROOT), reportPath)) return [];
-      return captureSetEvidenceCells(out, JSON.parse(reportEvidence.text), { includeUnverified });
-    } catch { return []; }
+          evidencePath(reportPath) !== path.resolve(fs.realpathSync(ROOT), reportPath)) return null;
+      const evidence = jobEvidence(job.kind, out, "report");
+      if (!evidence) return null;
+      const report = JSON.parse(evidence.text);
+      const cells = captureSetEvidenceCells(out, report, { includeUnverified: true });
+      if (!cells.length) return null;
+      // Browser cleanup and retry authority are verified independently.
+      if (job.state === "cancelled") {
+        const plan = planCaptureSet(JSON.parse(job.argv[3]));
+        if (!captureSetCheckpointCells(report, reportPath, plan, EVIDENCE_TYPES.capture.limit).length) return null;
+      }
+      return { out, report: evidence, cells };
+    } catch { return null; }
   }
   function captureSetEvidenceIndex(job) {
     if (job.kind !== "capture_set") {
       return refuse("bad_args", "The evidence index requires a capture-set job.", "Pass the jobId from apex_capture_set.");
     }
-    const out = hasJobEvidence(job) ? readJobEvidenceOutput(job) : null;
-    const cells = captureSetCells(job, out, undefined, true);
-    if (!cells.length) {
+    const terminal = captureSetTerminalEvidence(job);
+    if (!terminal) {
       return refuse("job_evidence_unavailable", "No consistent terminal capture-set receipt.",
         "Check the job status or wait for the capture set to finish.");
     }
-    const entries = cells.map((cell) => {
+    const entries = terminal.cells.map((cell) => {
       const { id: cellId, status } = cell;
       const row = { cellId, status };
-      if (status !== "verified" || !captureSetCellPath(out.out, cell, EVIDENCE_TYPES.capture.limit)) return row;
+      if (status !== "verified" || !captureSetCellPath(terminal.out.out, cell, EVIDENCE_TYPES.capture.limit)) return row;
       const { width, height, bytes, sha256 } = cell.evidence;
       const version = `sha256:${sha256}`;
       const uri = jobEvidenceUri(job.id, "capture", cellId);
@@ -1051,8 +1064,6 @@ export function createExtras(ctx) {
       ...(apexJobNeedsCleanupDetail(job) && !cleanup.verified ? { cleanupNeedsDetail: true } : {}),
     };
   };
-  const hasJobEvidence = (j) => Object.hasOwn(JOB_EVIDENCE, j.kind) &&
-    (j.state === "done" || (j.kind === "capture_set" && j.state === "failed"));
   function jobDetail(j, image, detail) {
     const v = jobView(j);
     const logAbs = confined(v.log);
@@ -1065,14 +1076,16 @@ export function createExtras(ctx) {
           ? readJobEvidenceOutput(j) : ctx.splitOut(fs.readFileSync(logAbs, "utf8")).out);
         if (out != null) v.out = capJobOut(out, v.log);
         if (evidenceOut) {
+          const terminal = j.kind === "capture_set" ? captureSetTerminalEvidence(j, evidenceOut) : null;
           for (const role of Object.keys(JOB_EVIDENCE[j.kind])) {
-            const evidence = jobEvidence(j.kind, evidenceOut, role);
+            const evidence = j.kind === "capture_set" ? terminal?.report : jobEvidence(j.kind, evidenceOut, role);
             if (!evidence) continue;
             const { name, mimeType, description, size } = evidence;
             links.push({ type: "resource_link", uri: jobEvidenceUri(j.id, role), name, mimeType, description, size });
             if (role === "capture") capture = evidence;
-            if (j.kind === "capture_set" && role === "report") {
-              for (const cell of captureSetCells(j, evidenceOut, evidence)) {
+            if (terminal) {
+              for (const cell of terminal.cells) {
+                if (cell.status !== "verified") continue;
                 const image = captureSetPng(j, evidenceOut, cell);
                 if (!image || image.changed) continue;
                 const { uri, name, mimeType, description, size } = image;
@@ -1107,13 +1120,15 @@ export function createExtras(ctx) {
   }
   function lookupJobEvidence(j, role, cellId) {
     if (!j || !hasJobEvidence(j)) return null;
-    if (cellId !== undefined) {
-      if (j.kind !== "capture_set" || role !== "capture" || !validCaptureCellId(cellId)) return null;
-      const out = readJobEvidenceOutput(j);
-      const cell = captureSetCells(j, out).find((candidate) => candidate.id === cellId);
-      return cell ? captureSetPng(j, out, cell) : null;
+    if (j.kind === "capture_set") {
+      if (cellId === undefined ? role !== "report" : role !== "capture" || !validCaptureCellId(cellId)) return null;
+      const terminal = captureSetTerminalEvidence(j);
+      if (!terminal) return null;
+      if (role === "report") return { ...terminal.report, uri: jobEvidenceUri(j.id, role) };
+      const cell = terminal.cells.find((candidate) => candidate.id === cellId && candidate.status === "verified");
+      return cell ? captureSetPng(j, terminal.out, cell) : null;
     }
-    if (!Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
+    if (cellId !== undefined || !Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
     const evidence = jobEvidence(j.kind, readJobEvidenceOutput(j), role);
     return evidence ? { ...evidence, uri: jobEvidenceUri(j.id, role) } : null;
   }
@@ -1143,18 +1158,20 @@ export function createExtras(ctx) {
         }
       } catch { /* An older or incomplete job may have no usable recipe. */ }
     }
-    const cells = captureSetCells(job, out, undefined, true);
+    const terminal = out ? captureSetTerminalEvidence(job, out) : null;
     // Modern receipts must agree with the canonical file before a retry uses
     // their failed or preserved cells. Older stdout-only jobs use legacy checks.
-    const retryPlan = out?.version === 1 && !pending && !cells.length
+    const retryPlan = out?.version === 1 && !pending && !terminal
       ? { retry: null, preserved: [], reason: "report-inconsistent" }
       : planCaptureSetRetry(out, { jobState: state, cleanupPending: pending, cleanupComplete: cleanupComplete || undefined, originalArgs });
     if (retryPlan.preserved.length) {
       retryPlan.preserved = retryPlan.preserved.map(({ id }) => {
-        const cell = cells.find(candidate => candidate.id === id);
-        const image = cell && captureSetPng(job, out, cell);
+        const cell = terminal?.cells.find(candidate => candidate.id === id && candidate.status === "verified");
+        const image = cell && captureSetPng(job, terminal.out, cell);
         if (!image || image.changed) return { id, evidenceUnavailable: true };
-        return { id, evidence: { jobId: job.id, role: "capture", cellId: id, uri: image.uri, version: `sha256:${image.sha256}` } };
+        const version = `sha256:${image.sha256}`;
+        return { id, evidence: { jobId: job.id, role: "capture", cellId: id, uri: image.uri,
+          pinnedUri: pinnedEvidenceUri(image.uri, version), version } };
       });
     }
     return toolResult({ ok: true, jobId: job.id, kind: job.kind, state, ...(pending && { cleanupPending: true }), retryPlan });
