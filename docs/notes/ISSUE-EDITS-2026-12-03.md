@@ -1,6 +1,6 @@
 # Issue edits 2026-12-03: the triage's top edits, applied
 
-Kind: decision · Re-measure-by: 2026-12-10 (re-check: the Done-whens below closed or renewed, the released issues
+Kind: decision · Re-measure-by: 2026-12-22 (measure pending, re-dated 2026-12-09) (re-check: the Done-whens below closed or renewed, the released issues
 re-owned or still open)
 
 Bryce's ask (2026-12-03 ~09:25Z, orchestrator chat): "Let's launch sessions to fix all findings". This session carried

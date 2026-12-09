@@ -1,6 +1,6 @@
 # Braking and grip on Bryce's profile: A/B of today's merges (#6705, 2026-11-25)
 
-Kind: measurement · Re-measure-by: 2026-12-09, or as soon as `Parts.playerMods` or the player brake path changes
+Kind: measurement · Re-measure-by: 2026-12-22 (measure pending, re-dated 2026-12-09), or as soon as `Parts.playerMods` or the player brake path changes
 (rerun the script below at the tip).
 
 Ask (Bryce, 2026-11-25 ~21:40Z): "On the current live I feel like breaking and grip got worse". He chose "Measure first".

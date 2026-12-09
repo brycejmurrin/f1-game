@@ -1,6 +1,6 @@
 # Process review: merge train, labels, a review step and a consolidation step (2026-11-24)
 
-Kind: research + proposal · Re-measure-by: 2026-12-08
+Kind: research + proposal · Re-measure-by: 2026-12-23 (re-measured 2026-12-09 in §4a; A0 chosen by the orchestrator)
 
 Ask (Bryce, 2026-11-24 ~21:32Z, relayed in the orchestrator's brief): "let's use a session to do a bunch of web
 research, look at our git processes merge train labels etc and consider adding a review step and maybe a
@@ -224,6 +224,9 @@ What the research and today's data say together:
   `docs/notes/` follow-up.
 - At Re-measure-by, decide A2 (blocking) if the reviewer catches what CI did not at an acceptance rate of 50% or more.
   Otherwise drop it to A0.
+- Re-measure 2026-12-09 (`PR-REVIEWER-CALIBRATION-2026-11-24.md` §Re-measure): 633 merged PRs carry the line,
+  2558 findings, 517 accepted (about 20%, below 50%); catches CI missed are not yet counted. Orchestrator decision under Bryce's grant (2026-12-09): A0 chosen: keep
+  pr-reviewer advisory, no blocking step.
 - A1 needs only a new agent card and a steward §Land line, both ROUTINE paths. A2 and A3 touch PROTECTED paths.
 
 ### 4b. A consolidation step
