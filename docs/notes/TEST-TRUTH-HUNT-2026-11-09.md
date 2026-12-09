@@ -1,6 +1,6 @@
 # Test truth hunt — which tests protect a player? (2026-11-09)
 
-Kind: measurement · Re-measure-by: 2026-12-09
+Kind: measurement · Re-measure-by: 2026-12-22 (measure pending, re-dated 2026-12-09)
 
 Hunter lane for orchestrator `session_01BEw9UJmEwfcqKAJBDp6TYy`, tree `e808230`. The question: of the
 unit files and browser specs, which can actually fail when the game breaks for the owner on his phone.

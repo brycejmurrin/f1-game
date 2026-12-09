@@ -1,6 +1,6 @@
 # Agent roles: what the subagents actually call (2026-11-25)
 
-Kind: measurement · Re-measure-by: 2026-12-09 (two weeks of LSP-first cards; rerun the recipe below on that week's hunter and gardener sessions and compare the lsp share with 1.3%).
+Kind: measurement · Re-measure-by: 2026-12-22 (measure pending, re-dated 2026-12-09) (two weeks of LSP-first cards; rerun the recipe below on that week's hunter and gardener sessions and compare the lsp share with 1.3%).
 
 Ask (Bryce, 2026-11-25 ~02:31Z): "Let's verify their subagents are using it, otherwise we should design specific
 subagent types for each role to launch." What prompted it: the first Gardener survey (session_017YzwxyzdifNVPPbSVMvGg8)
