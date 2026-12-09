@@ -81,3 +81,4 @@ const CoachLapTracker = (function () {
   }
   return { create };
 })();
+Object.freeze(CoachLapTracker);
