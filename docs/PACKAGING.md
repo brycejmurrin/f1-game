@@ -2,9 +2,12 @@
 
 Native wrappers around the site GitHub Pages publishes, staged by the same
 `tools/desktop/stage.mjs` (`stageSiteMinified`) the Pages deploy runs. There is
-no second gameplay codebase and no build step for the game itself. Neither
-wrapper has ever been released: no Windows, macOS, Android or iOS package has
-been built or run by CI (desktop CI: Ubuntu pull-request pack-smoke plus a weekly Wednesday pack-smoke on Ubuntu, Windows and macOS; tag and `workflow_dispatch` runs use the three OSes too — `.github/workflows/desktop.yml`; nothing in CI builds `mobile/`).
+no second gameplay codebase and no build step for the game itself.
+[Desktop CI](../.github/workflows/desktop.yml) runs unpacked pack-smoke on Ubuntu
+for ready packaging PRs and on Ubuntu, Windows and macOS on a weekly schedule.
+[Android CI](../.github/workflows/android-build.yml) builds a debug APK with
+placeholder web content. See the platform sections for installer publication,
+signing, and device verification.
 
 The staged `js/` is byte-identical to Pages only when terser is installed at the
 repo root (`npm ci`). A missing terser fails a release build (`APEX_RELEASE_BUILD=1`,
@@ -25,11 +28,11 @@ records **desktop packaging + icons** and the **Android sideload APK** path.
 **Do not change `appId` (`io.github.brycejmurrin.apex26`) or `productName`
 (`Apex 26`).** Those identifiers plus the `app://apex/` origin are frozen:
 changing them orphans localStorage / IndexedDB / `userData` (career, garage,
-music). Single source: `desktop/lib/identity.cjs`. **Known gap closed for
-career:** if a wrapper origin / app-id change does wipe the buckets, the player
-can restore via CAREER BACKUP (`js/career/career-backup.js` — EXPORT / IMPORT
-on the slot cards; format `apex26-career-backup-v1`). Garage / music still have
-no equivalent dump.
+music). Single source: `desktop/lib/identity.cjs`. Before changing wrappers,
+export career slots through **CAREER BACKUP** on the slot cards
+(`apex26-career-backup-v1`). In **SAVES & DATA**, **SAVE GARAGE FILE** exports
+parts, setups, liveries and your team. **LOAD GARAGE FILE** replaces garage data
+and preserves settings and career saves. Local music has no equivalent export.
 
 ### Version
 
@@ -109,9 +112,9 @@ work.
 
 ## Android
 
-Sideloadable **debug APK** path only. No Play listing, no signed AAB, no CI
-workflow in this change (those are later tasks). Never treat unit tests as
-device evidence.
+Sideloadable **debug APK** path. [Android CI](../.github/workflows/android-build.yml)
+assembles a debug APK using placeholder web content to check the native
+toolchain. A Play listing, signed AAB and device verification are separate.
 
 ### Identity (frozen)
 
@@ -123,22 +126,24 @@ device evidence.
 
 Changing `appId` or `androidScheme` after a player has saves **orphans**
 localStorage and IndexedDB. Tests pin the committed config to the identity
-file. `server.url` must never ship (live-reload). Career saves can be restored
-from a CAREER BACKUP file (`CareerBackup` / slot-card EXPORT·IMPORT); garage
-and music still cannot.
+file. `server.url` must never ship (live-reload). Restore career slots from a
+**CAREER BACKUP** file. Use **SAVES & DATA** → **GARAGE FILE** for parts, setups,
+liveries and team. The garage restore replaces garage data and preserves
+settings and career saves. Local music has no equivalent export.
 
 ### Dev loop
 
+Use Node 24 or newer and follow the [locked dependency setup](../mobile/README.md#dev-loop).
+From the repo root:
+
 ```sh
-node tools/desktop/stage.mjs --out artifacts/site --stamp
 node mobile/scripts/sync-web.mjs
 cd mobile/android && ./gradlew assembleDebug
 ```
 
-`sync-web.mjs` copies the stamped tree into `mobile/www` (Capacitor `webDir`)
-and runs `npx cap sync android`. A fresh stage calls `stageSiteMinified` then
-`stampStaged` from `tools/desktop/stage.mjs` (the Electron/Pages stager).
-Unstamped `?v=dev` output is refused unless `--dev`.
+Sync uses the shared Electron and Pages stager when there is no current stage
+to reuse. It copies the result into `mobile/www` and runs `cap sync android`.
+See the [mobile dev loop](../mobile/README.md#dev-loop) for `--src` and `--dev`.
 
 Inspect a debug APK with `chrome://inspect`. Committed
 `webContentsDebuggingEnabled` is `false`; flip locally, do not commit `true`.
