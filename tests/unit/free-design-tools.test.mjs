@@ -1815,6 +1815,65 @@ test('evidence compare refuses unequal dimensions and known capture condition di
   assert.equal(incompatible.content.length, 1);
 });
 
+test('evidence compare checks both components of observed garage camera pan', async () => {
+  const bytes = await solidPng();
+  const before = comparisonRef(bytes, 'baseline'), after = comparisonRef(bytes, 'candidate');
+  const pose = {active: true, az: 1.2, el: 0.3, effectiveDistance: 7, pan: [2, -1]};
+  let candidatePose = pose;
+  const compare = evidenceCompare((_jobId, _role, cellId) => pngEvidence(bytes, {
+    rendering: 'garage', team: 'ferrari', backend: 'webgl2', gpu: 'SwiftShader',
+    cameraPose: cellId === before.cellId ? pose : candidatePose,
+  }));
+  for (const pan of [[3, -1], [2, 0]]) {
+    candidatePose = {...pose, pan};
+    const different = await compare({before, after});
+    assert.equal(different.structuredContent.error, 'evidence_compare_incompatible');
+    assert.deepEqual(different.structuredContent.provenance, {status: 'incompatible', mismatches: ['cameraPose.pan']});
+  }
+  for (const pan of [pose.pan, [2 + 0.0000005, -1 - 0.0000005]]) {
+    candidatePose = {...pose, pan};
+    const same = await compare({before, after});
+    assert.equal(same.structuredContent.provenance.status, 'compatible');
+    assert.equal(same.structuredContent.provenance.compared.filter(field => field === 'cameraPose.pan').length, 1);
+  }
+  for (const pan of [undefined, null, [2], [2, 0, -1, 0], [2, Infinity], ['2', -1]]) {
+    candidatePose = {...pose, pan};
+    const unknown = await compare({before, after});
+    assert.equal(unknown.structuredContent.provenance.status, 'unknown');
+    assert.deepEqual(unknown.structuredContent.provenance.unverified, ['cameraPose.pan']);
+  }
+  candidatePose = {...pose, active: false, pan: [3, 0]};
+  const inactive = await compare({before, after});
+  assert.equal(inactive.structuredContent.provenance.status, 'unknown');
+  assert.deepEqual(inactive.structuredContent.provenance.unverified,
+    ['cameraPose.az', 'cameraPose.el', 'cameraPose.effectiveDistance', 'cameraPose.pan']);
+});
+
+test('evidence compare checks live garage world offsets and leaves mixed pan representations unknown', async () => {
+  const bytes = await solidPng();
+  const before = comparisonRef(bytes, 'baseline'), after = comparisonRef(bytes, 'candidate');
+  // garageCam() publishes the measured world-space X/Y/Z pan in the capture sidecar.
+  const pose = {active: true, az: 1.2, el: 0.3, effectiveDistance: 7, pan: [2, 0, -1]};
+  let candidatePan = [2, 0, -1];
+  const compare = evidenceCompare((_jobId, _role, cellId) => pngEvidence(bytes, {
+    rendering: 'garage', team: 'ferrari', backend: 'webgl2', gpu: 'SwiftShader',
+    cameraPose: cellId === before.cellId ? pose : {...pose, pan: candidatePan},
+  }));
+  const same = await compare({before, after});
+  assert.equal(same.structuredContent.provenance.status, 'compatible');
+  for (const pan of [[3, 0, -1], [2, 1, -1], [2, 0, -2]]) {
+    candidatePan = pan;
+    const different = await compare({before, after});
+    assert.deepEqual(different.structuredContent.provenance, {status: 'incompatible', mismatches: ['cameraPose.pan']});
+  }
+  for (const pan of [[2, -1], [2, NaN, -1], [2, undefined, -1]]) {
+    candidatePan = pan;
+    const unknown = await compare({before, after});
+    assert.equal(unknown.structuredContent.provenance.status, 'unknown');
+    assert.deepEqual(unknown.structuredContent.provenance.unverified, ['cameraPose.pan']);
+  }
+});
+
 test('evidence compare requires matching observed race seeds and keeps legacy seed evidence unknown', async () => {
   const bytes = await solidPng();
   const before = comparisonRef(bytes, 'baseline'), after = comparisonRef(bytes, 'candidate');
