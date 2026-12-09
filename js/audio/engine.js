@@ -2414,8 +2414,7 @@ var GameAudio = (function () {
     return r;
   }
   adoptAudioLayers();
-  // Read-only test/agent probes (#9575): GameAudio.probe.*.
-  const probe = {
+  const probe = {   // read-only test/agent probes: GameAudio.probe.* (#9575)
     // Test hook: mix-duck latch under announcer/radio (Job 5). sfx is the
     // composed bus target; lin / attackTau / releaseTau are the ramp contract.
     mixDuck() { return mix.snapshot(); },
@@ -2435,9 +2434,7 @@ var GameAudio = (function () {
     limiterHz() { return limOsc ? +limOsc.frequency.value.toFixed(2) : 0; },
     // The cut's pitch sag, in cents of swing, and the levels behind the trims.
     limiterCents() { return limPitch ? +limPitch.gain.value.toFixed(3) : 0; },
-    ersLevel() {
-      return typeof ErsLayer !== "undefined" && ErsLayer.deployLevel ? +ErsLayer.deployLevel() || 0 : 0;
-    },
+    ersLevel() { return typeof ErsLayer !== "undefined" && ErsLayer.deployLevel ? +ErsLayer.deployLevel() || 0 : 0; },
     ersAudio() { return (typeof ErsLayer !== "undefined" && ErsLayer.inspect) ? ErsLayer.inspect() : null; },
     harvestLevel() { return harvGain ? +harvGain.gain.value : 0; },
     harvestCoastLevel() { return +harvCoastLevel.toFixed(5); },
@@ -2487,8 +2484,7 @@ var GameAudio = (function () {
     centroidHz() {
       if (!ctx || !engineOn || !engGain) return 0;
       if (!dbgAnalyser) {
-        // Lazy debug tap (test-only caller): created on first read, torn down
-        // with the engine in stopEngine like before.
+        // Lazy debug tap (test-only): made on first read, torn down with the engine in stopEngine.
         dbgAnalyser = ctx.createAnalyser();
         dbgAnalyser.fftSize = 16384;
         dbgAnalyser.smoothingTimeConstant = 0;   // instantaneous spectrum for clean test reads
@@ -2640,11 +2636,6 @@ var GameAudio = (function () {
     setSfxEnabled: setSfxEnabledPublic,
     setMusicVolume,
     volumes,
-    probe,
-    // The documented inspection trio (skill audio-debug) stays top-level as thin
-    // aliases; every other reader goes through probe.* (#9575).
-    debug: () => probe.debug(),
-    rate: () => probe.rate(),
-    centroidHz: () => probe.centroidHz(),
+    probe, debug: () => probe.debug(), rate: () => probe.rate(), centroidHz: () => probe.centroidHz(),   // trio: skill audio-debug
   };
 })();
