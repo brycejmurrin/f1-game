@@ -782,6 +782,7 @@ async function precacheAssetLists() {
     "js/render/glx/soft.js",
     "js/render/glx/materials.js",
     "js/render/glx/gpu-timer.js",
+    "js/render/glx/texledger.js",
     "js/render/shared/lod-select.js",
     "js/render/glx/glx.js",
     "js/render/webgpu/wgsl-chunks.js",

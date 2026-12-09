@@ -766,6 +766,8 @@
     "// #2153: GLX resize() snaps a ±1 px present/render jitter (WGX hysteresis) so the post chain is not rebuilt (mock).",
     "tests/unit/glx-resize-hysteresis.test.mjs",
     "tests/unit/glx-resource-balance.test.mjs",
+    "// #9726 m2: GLXTexLedger alone (create/note/forget/get/census, mipBytes, frozen surface). VM, < 0.2 s.",
+    "tests/unit/glx-texledger-module.test.mjs",
     "// #9726 m2: GLX texture ledger behind texCensus (mip table, byKind/biggest, lost-context shape, excludes copy) on the glx mock, < 1 s.",
     "tests/unit/glx-texledger.test.mjs",
     "tests/unit/glx-tlx-cull-glow.test.mjs",
