@@ -52,11 +52,11 @@ test("every workflow step that diffs a pull request resolves its base through th
   const CALL = /\[ "\$EVENT" = pull_request \] && BEFORE="\$\(bash tools\/ci\/ci-pr-base\.sh "\$\{BEFORE:-\}"\)"/;
   assert.match(job("sweeps-parts", "sweeps"), CALL, "the parts census filter");
   assert.match(job("select", "selected"), CALL, "the shared geometry sweeps filter");
-  // The three path filters and the node-slice plan are steps of `select` since 2026-10-15.
+  // The three path filters are steps of `select` since 2026-10-15; the node-slice plan is its own job since #9559.
   assert.match(job("select", "selected"), CALL, "the renderer / xr filter steps");
   assert.match(job("node-suites", "sweeps-parts"), /BASE="\$\(bash tools\/ci\/ci-pr-base\.sh "\$\{PR_BASE:-\}"\)"/, "the node-suites plan step");
   // 15-F3: the two steps #1292 missed. xr-filter's regex names ci.yml, so a stale base re-ran the VR job.
-  assert.match(job("select", "selected"), /BASE="\$\(bash tools\/ci\/ci-pr-base\.sh "\$\{PR_BASE:-\}"\)"/, "the node-slice plan step");
+  assert.match(job("node-slices", "select"), /BASE="\$\(bash tools\/ci\/ci-pr-base\.sh "\$\{PR_BASE:-\}"\)"/, "the node-slice plan step");
   assert.match(resolver, /\[ "\$EVENT" = pull_request \] && BEFORE="\$\(bash "\$\(dirname "\$0"\)\/ci-pr-base\.sh" "\$BEFORE"\)"/,
     "the selected gate's resolver");
 });
