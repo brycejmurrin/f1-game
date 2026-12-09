@@ -860,6 +860,8 @@
     "// #7915: def.kerbs per-corner kerb styles — every row binds a corner, sausages drive as kerb, apexes stay flat (buildContext, ~3 s).",
     "tests/unit/junit-lib.test.mjs",
     "tests/unit/kerb-by-corner.test.mjs",
+    "// #9560: the kerb mask (kerbL/kerbR) ends where the kerb is painted, monza + suzuka (buildContext, ~3 s).",
+    "tests/unit/kerb-mask-extent.test.mjs",
     "tests/unit/kerb-strip-surface.test.mjs",
     "// knob-ab.mjs fails a visual knob whose ON vs OFF frame does not beat the noise floor (#1885 puddles). Pure.",
     "tests/unit/knob-ab.test.mjs",
