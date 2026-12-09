@@ -4262,29 +4262,9 @@ RaceEntryProfile.bindGame({ state: () => G.state, loadPhase: () => loadingScreen
 const audioPanel = audioHandle(AudioPanel.create(G));   // stub at boot; the real panel is adopted onto it after ensureAudio
 
 function cssCol(c) { return "rgb(" + (c[0] * 255 | 0) + "," + (c[1] * 255 | 0) + "," + (c[2] * 255 | 0) + ")"; }
-// Arm-then-confirm for destructive buttons — the career slot DELETE→DELETE?
-// pattern, lifted so the livery ✕ and a mid-season APPLY stop being the only
-// irreversible actions in the app with no confirmation. First press arms the
-// button in place (label swap + .armed, no modal, no reflow); the second runs
-// the action. Returns true when the action ran. Disarm is the caller's rebuild
-// or any other click path replacing the node.
-function armConfirm(btn, armedText, action) {
-  // An aria-label outranks the text, so a labelled button (the livery ✕) was
-  // announced unchanged when armed; the armed state goes into the name too.
-  const name = btn.getAttribute("aria-label");
-  if (!btn.dataset.armed) {
-    btn.dataset.armed = "1";
-    btn.textContent = armedText;
-    btn.classList.add("armed");
-    if (name) { btn.dataset.name = name; btn.setAttribute("aria-label", "Confirm: " + name + ". Press again"); }
-    return false;
-  }
-  delete btn.dataset.armed;
-  btn.classList.remove("armed");
-  if (btn.dataset.name) { btn.setAttribute("aria-label", btn.dataset.name); delete btn.dataset.name; }
-  action();
-  return true;
-}
+// Arm-then-confirm for destructive buttons (career DELETE?, livery ✕, mid-season
+// APPLY): the one home is Dom.armConfirm (js/ui/dom.js, #9576 m1).
+function armConfirm(btn, armedText, action) { return Dom.armConfirm(btn, armedText, action); }
 
 // Every menu layer, gone. Until multiplayer, startRace() could name the three
 // screens a race is reachable FROM, because the player pressing GO was

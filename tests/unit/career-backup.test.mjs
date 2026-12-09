@@ -117,6 +117,7 @@ function loadHarness(options = {}) {
   // The MY TEAM identity is shape-gated by the GARAGE file's garageValue.
   if (options.settingsExport !== false) {
     ensureM4(ctx);
+    vm.runInContext(DOM_SOURCE, ctx, { filename: absSrc("js/ui/dom.js") });   // Dom.armSlot (#9576 m1)
     vm.runInContext(src("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
     vm.runInContext(src("js/career/save-file.js"), ctx, { filename: absSrc("js/career/save-file.js") });   // the doors read through SaveFile (#7933 m3)
     vm.runInContext(src("js/ui/save-file-ui.js"), ctx, { filename: absSrc("js/ui/save-file-ui.js") });

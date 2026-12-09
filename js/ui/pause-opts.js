@@ -117,8 +117,10 @@ const PauseOpts = (function () {
   function setConfirm(v) { const r = setConfirmRaw(v); if (r === "off") disarm(); return r; }
 
   // ── CONFIRM QUIT / RESTART ─────────────────────────────────────────────
-  let armed = null;   // { btn, text, aria, wallAt, evAt } — wallAt from performance.now()
-  let armTimer = 0;
+  // The arm itself is a Dom.armSlot (#9576 m1), made at the first arm: entry { btn, label, aria, wallAt, evAt },
+  // wallAt from performance.now(). At ARM_MAX_MS it reverts, and expiredArm keeps the gesture's clock.
+  let _slot = null;
+  const armed = () => (_slot ? _slot.armed() : null);
   let expiredArm = null; // { btn, evAt, wallAt } after the idle timer reverts the label
   let confirmPending = null;   // btn.id while a pointerup-driven el.click() is in flight
   let confirmPendingAt = 0;    // wallNow() when it was set: the trusted click that clears it may never come
@@ -145,7 +147,7 @@ const PauseOpts = (function () {
     pruneDowns();
     // A new press on an armed button starts a new gesture. A down still queued
     // from a ghost whose click never arrived must not become this gesture's clock.
-    if (armed && armed.btn === btn) downQ = downQ.filter((d) => d.id !== btn.id);
+    if (armed() && armed().btn === btn) downQ = downQ.filter((d) => d.id !== btn.id);
     downQ.push({ id: btn.id, ts: e.timeStamp, wall: wallNow(), pointerId: e.pointerId, released: false });
     if (downQ.length > 6) downQ.shift();
   }
@@ -173,79 +175,51 @@ const PauseOpts = (function () {
     }
     return Number.isFinite(e.timeStamp) ? e.timeStamp : null;
   }
-  function clearArmTimer() {
-    if (armTimer) { clearTimeout(armTimer); armTimer = 0; }
-  }
   // Gesture age from the events' own timeStamps. Input queued behind a long
   // frame (software GL) is handled in one late batch: the wall gap collapses
   // to ~0 or stretches past ARM_MAX_MS while the user's real gap was 400 ms.
   function eventAge(e) {
-    if (!armed || armed.evAt == null || !e || !e.isTrusted) return null;
+    if (!armed() || armed().evAt == null || !e || !e.isTrusted) return null;
     const ts = stampOf(e);
     if (!Number.isFinite(ts)) return null;
-    return ts - armed.evAt;
+    return ts - armed().evAt;
   }
   function expireIfStale(e) {
-    if (!armed || wallNow() - armed.wallAt < ARM_MAX_MS) return;
+    if (!armed() || wallNow() - armed().wallAt < ARM_MAX_MS) return;
     const ev = eventAge(e);
     if (ev != null && ev >= 0 && ev < ARM_MAX_MS) return;   // the tap itself came in time; only its handling was late
     disarm();
   }
   // Young on BOTH clocks = the same double tap. Old on either = deliberate.
   function youngTap(e) {
-    if (!armed || wallNow() - armed.wallAt >= ARM_MIN_MS) return false;
+    if (!armed() || wallNow() - armed().wallAt >= ARM_MIN_MS) return false;
     const ev = eventAge(e);
     return !(ev != null && ev >= ARM_MIN_MS);
   }
-  function revertBtn(a) {
-    a.btn.textContent = a.text;
-    if (a.aria == null) a.btn.removeAttribute("aria-label");
-    else a.btn.setAttribute("aria-label", a.aria);
-    if (a.btn.classList) a.btn.classList.remove("armed");
-  }
   function disarm() {
     expiredArm = null;
-    if (!armed) return;
-    const a = armed;
-    armed = null;
-    clearArmTimer();
-    revertBtn(a);
+    if (_slot) _slot.disarm();
   }
   // The label goes back at ARM_MAX_MS, but the gesture's event time stays so a
   // confirm already queued behind a long frame is not read as a fresh arm.
-  function expireArmTimer() {
-    armTimer = 0;
-    if (!armed) return;
-    const a = armed;
-    armed = null;
-    revertBtn(a);
-    expiredArm = { btn: a.btn, evAt: a.evAt, wallAt: a.wallAt };
-  }
+  const expireArm = (a) => { expiredArm = { btn: a.btn, evAt: a.evAt, wallAt: a.wallAt }; };
   function arm(btn, e) {
     const fromDown = e && e.isTrusted ? takeDown(btn.id) : null;
     disarm();
-    armed = {
-      btn,
-      evAt: Number.isFinite(fromDown) ? fromDown
-        : (e && e.isTrusted && Number.isFinite(e.timeStamp) ? e.timeStamp : null),
-      text: btn.textContent,
-      aria: btn.getAttribute ? btn.getAttribute("aria-label") : null,
-      wallAt: wallNow(),
-    };
-    btn.textContent = ARMED_LABEL;
-    const confirmLabel = "Confirm: " + armed.text.toLowerCase();
-    btn.setAttribute("aria-label", confirmLabel);
-    if (btn.classList) btn.classList.add("armed");
+    const evAt = Number.isFinite(fromDown) ? fromDown
+      : (e && e.isTrusted && Number.isFinite(e.timeStamp) ? e.timeStamp : null);
+    const confirmLabel = "Confirm: " + btn.textContent.toLowerCase();
+    if (!_slot) _slot = Dom.armSlot({ ms: ARM_MAX_MS, cls: "armed", onExpire: expireArm });
+    _slot.arm(btn, ARMED_LABEL, { aria: confirmLabel, data: { evAt, wallAt: wallNow() } });
     // A label swap on the focused button is not reliably re-read (#7497 row 11).
     if (typeof LiveRegion !== "undefined") LiveRegion.say(confirmLabel + ". Press again.", "save");
-    armTimer = setTimeout(expireArmTimer, ARM_MAX_MS);
   }
   const armAge = (t) => {
-    if (!armed) return Infinity;
+    if (!armed()) return Infinity;
     const now = t != null ? t : wallNow();
-    return now - armed.wallAt;
+    return now - armed().wallAt;
   };
-  const isArmed = (id) => !!(armed && armed.btn && armed.btn.id === id);
+  const isArmed = (id) => !!(armed() && armed().btn && armed().btn.id === id);
 
   // CAPTURE phase on the card: runs before the button's own onclick, so an
   // unarmed press is swallowed here and never reaches js/game.js. Any other
@@ -272,15 +246,15 @@ const PauseOpts = (function () {
       expiredArm = null;
       return;
     }
-    if (!btn || !GUARDED[btn.id] || btn.disabled) { if (armed) disarm(); else expiredArm = null; return; }
+    if (!btn || !GUARDED[btn.id] || btn.disabled) { if (armed()) disarm(); else expiredArm = null; return; }
     if (confirmMode() === "off") { disarm(); return; }
-    if (!armed && expiredArm && expiredArm.btn === btn && e && e.isTrusted && e.detail !== 0
+    if (!armed() && expiredArm && expiredArm.btn === btn && e && e.isTrusted && e.detail !== 0
         && expiredArm.evAt != null && Number.isFinite(e.timeStamp)) {
       const ev = e.timeStamp - expiredArm.evAt;
       if (ev >= ARM_MIN_MS && ev < ARM_MAX_MS) { expiredArm = null; return; }
     }
     if (expiredArm && expiredArm.btn === btn) expiredArm = null;
-    const live = !!(armed && armed.btn === btn);
+    const live = !!(armed() && armed().btn === btn);
     // Keyboard activation (detail 0) and a script's el.click() (untrusted) are
     // deliberate; only a fast pointer repeat is the accidental double tap.
     const ghost = live && e.isTrusted && e.detail !== 0 && youngTap(e);
@@ -306,7 +280,7 @@ const PauseOpts = (function () {
     const btn = guardedBtn(e.target);
     if (!btn || btn.id !== down.id) { downQ.splice(downQ.indexOf(down), 1); return; }
     expireIfStale(e);
-    if (btn.disabled || confirmMode() === "off" || !armed || armed.btn !== btn) return;
+    if (btn.disabled || confirmMode() === "off" || !armed() || armed().btn !== btn) return;
     if (youngTap(e)) return;
     downQ.splice(downQ.indexOf(down), 1);
     confirmPending = btn.id;

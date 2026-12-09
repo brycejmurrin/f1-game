@@ -6,6 +6,7 @@ import { makeDom } from '../helpers/mini-dom.mjs';
 import { seedStore } from '../helpers/seed-store.mjs';
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { GAME_REL } from "../helpers/game-source.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
 const read = p => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
@@ -57,6 +58,7 @@ function dirtyExitFixture(from) {
     teamSwatch: () => document.createElement('span'), setTeamPicker() {}, openCustomize() {}, livDraftOverride: null, setupCam: { meshKey: '' },
     armConfirm: context.armConfirm, setupPreviewOn: true,
   };
+  loadDom(context);   // G.armConfirm forwards to Dom.armConfirm (#9576 m1)
   loadUiScale(context);   // HudEnv (#7924): setup-sheet reads UiScale.env
   run('js/garage/setup-sheet.js'); context.G = G;
   const ui = vm.runInContext('SetupUI.create(G, G, G)', context);

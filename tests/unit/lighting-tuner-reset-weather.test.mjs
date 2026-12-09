@@ -30,6 +30,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { fakeG } from "../helpers/fake-g.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const host = (v) => JSON.parse(JSON.stringify(v));   // VM-realm prototypes
@@ -118,6 +119,7 @@ function bootTuner(weather = "wet", saved = null, extraDefs = []) {
     });
   }
   h.G._ltStore = h.store.profiles;
+  loadDom(h.ctx);   // the spread buttons arm through Dom.armSlot (#9576 m1)
   vm.runInContext(read("js/lighting/tuner-panel.js"), h.ctx, { filename: absSrc("js/lighting/tuner-panel.js") });
   h.panel = vm.runInContext("TunerPanel", h.ctx).create(h.G, { photoState: { mode: false } });
   h.panel.buildLightTunePanel();

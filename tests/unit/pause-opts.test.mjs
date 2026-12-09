@@ -15,6 +15,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
@@ -145,6 +146,7 @@ function load({ stored = {}, readyState = "complete", looks = null, secondary = 
   if (secondary) ctx.InputHoldButtons = secondary;
   if (modalShield) ctx.TopModal = modalShield;
   if (liveRegion) ctx.LiveRegion = liveRegion;
+  loadDom(ctx);   // the QUIT/RESTART arm is a Dom.armSlot (#9576 m1)
   vm.runInContext(SRC, ctx, { filename: absSrc(FILE) });
   if (looks) ctx.ScreenLooks = looks;
   // A click as the browser dispatches it: capture listeners on #pausemenu

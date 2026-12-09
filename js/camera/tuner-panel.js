@@ -200,25 +200,19 @@ function buildTools(host) {
   allBtn.type = "button"; allBtn.className = "opt-btn lt-preview-btn"; allBtn.id = "ct-copy-all-btn";
   allBtn.textContent = "HERE → ALL";
   allBtn.title = "Copy this camera's per-mode edits onto every other camera. Click twice to confirm.";
-  let armed = false, armT = 0;
+  // Two clicks to confirm (Dom.armSlot, #9576 m1): a 20 s window, the lighting tuner's measured reason.
+  let allArm = null, flashT = 0;
   allBtn.onclick = () => {
-    if (!armed) {
-      clearTimeout(armT);
-      armed = true;
-      allBtn.classList.add("on");
-      allBtn.textContent = "COPY TO ALL?";
-      clearTimeout(armT);
-      armT = setTimeout(() => { armed = false; allBtn.classList.remove("on"); allBtn.textContent = "HERE → ALL"; }, 20000);
-      return;
-    }
-    clearTimeout(armT);
-    armed = false; allBtn.classList.remove("on");
+    clearTimeout(flashT);
+    allArm = allArm || Dom.armSlot({ ms: 20000, cls: "on" });
+    if (!allArm.is(allBtn)) { allArm.arm(allBtn, "COPY TO ALL?", { label: "HERE → ALL" }); return; }
+    allArm.take();
     const n = CamTune.applyToAllModes(curMode());
     CamTune.persist("modes");
     applyLive();
     refreshCamTunePanel();
     allBtn.textContent = "COPIED " + n + " ✓";
-    armT = setTimeout(() => { allBtn.textContent = "HERE → ALL"; }, 1800);
+    flashT = setTimeout(() => { allBtn.textContent = "HERE → ALL"; }, 1800);
   };
   copy.appendChild(allBtn);
   host.appendChild(copy);
