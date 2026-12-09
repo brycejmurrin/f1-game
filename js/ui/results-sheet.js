@@ -90,14 +90,6 @@ function ptsLabel(season, driverId) {
   const net = SeasonCal.netPts(season, driverId);
   return net === pts ? tr("results.points", { points: trN(pts) }, "{points} pts") : tr("results.netPoints", { net: trN(net), points: trN(pts) }, "{net} ({points}) pts");
 }
-// [teamId, pts] in SeasonCal.rankTeams order — the one constructors' rule
-// Career.teamStandings uses too (points, countback, tier, id). A points-only
-// sort left ties in teamPts insertion order, so on equal points this sheet
-// could show the player's team P8 while Career settled the teamPos goal as P9.
-function teamOrder(season) {
-  const tp = season.teamPts || {};
-  return Object.keys(tp).sort((a, b) => SeasonCal.rankTeams(season, a, b)).map((id) => [id, tp[id]]);
-}
 // THE CHAMPIONSHIP TABLE, NOT THE GRID. Season points are keyed by seat
 // (team:index) and the grid holds only THIS race's teams, so a Season raced
 // partly as MY TEAM / LEGENDS kept that seat's points after a team switch while
@@ -160,6 +152,21 @@ function rankRow(container, i, color, name, ptsText, extraClass, autoWidth) {
   const row = buildRow({ pos: trN(i + 1), color, name: nm, pts: pt, cls: extraClass || "", swatchHidden: true });
   container.appendChild(row);
   return row;
+}
+
+function appendConstructorStandings(G, container, season, limit) {
+  const head = document.createElement("div");
+  head.className = "sel-label";
+  head.textContent = tr("results.constructors", null, "CONSTRUCTORS");
+  container.appendChild(head);
+  const ranking = rankingList(container, tr("results.constructorStandings", null, "Constructor standings"), "constructors");
+  // Match Career.teamStandings: points, countback, tier, then stable ID.
+  const points = season.teamPts || {};
+  const ids = Object.keys(points).sort((a, b) => SeasonCal.rankTeams(season, a, b)).slice(0, limit);
+  ids.forEach((id, i) => {
+    const team = Teams.LIST.find((t) => t.id === id) || { color: [0.5, 0.5, 0.5], name: id };
+    rankRow(ranking, i, G.cssCol(team.color), team.name || id, tr("results.points", { points: trN(points[id]) }, "{points} pts"));
+  });
 }
 
 // [data-say] cards are spoken once per result after the sheet shows (a pre-filled role=status is silent).
@@ -614,17 +621,7 @@ function buildResults(order, race) {
       rankRow(driverRanking, i, seatColor(G, c), c.name ? `${c.code}  ${c.name}` : c.code,
         ptsLabel(season, c.driverId), c.isPlayer ? " you" : "");
     });
-    // Team championship (top 5)
-    const tmHead = document.createElement("div");
-    tmHead.className = "sel-label";
-    tmHead.textContent = tr("results.constructors", null, "CONSTRUCTORS");
-    els.resultsTable.appendChild(tmHead);
-    const constructorRanking = rankingList(els.resultsTable, tr("results.constructorStandings", null, "Constructor standings"), "constructors");
-    const tmList = teamOrder(season).slice(0, 5);
-    tmList.forEach(([teamId, pts], i) => {
-      const team = Teams.LIST.find((t) => t.id === teamId) || { color: [0.5, 0.5, 0.5], name: teamId };
-      rankRow(constructorRanking, i, G.cssCol(team.color), team.name || teamId, tr("results.points", { points: trN(pts) }, "{points} pts"));
-    });
+    appendConstructorStandings(G, els.resultsTable, season, 5);
     // The view marker distinguishes a race result from the champion panel;
     // navigation never depends on this translated action label. The label names the mode's NEXT hook (GameModes, #9562 m3).
     els.resNext.textContent = GameModes.resultsHook(G, "next").mode === "career" ? tr("results.returnToCareer", null, "RETURN TO CAREER")
@@ -936,18 +933,7 @@ function buildStandings() {
   const standChips = dep.ShareCardChips; if (standChips) standChips.append(body, "standings-card",
     () => ShareCardData.fromSeason(cardRows, { round, rounds }), "standings-round-" + round);
 
-  // Team standings
-  const tmHead = document.createElement("div");
-  tmHead.className = "sel-label";
-  tmHead.textContent = tr("results.constructors", null, "CONSTRUCTORS");
-  body.appendChild(tmHead);
-
-  const constructorRanking = rankingList(body, tr("results.constructorStandings", null, "Constructor standings"), "constructors");
-  const tmList = teamOrder(season);
-  tmList.forEach(([teamId, pts], i) => {
-    const team = Teams.LIST.find((t) => t.id === teamId) || { color: [0.5, 0.5, 0.5], name: teamId };
-    rankRow(constructorRanking, i, G.cssCol(team.color), team.name || teamId, tr("results.points", { points: trN(pts) }, "{points} pts"));
-  });
+  appendConstructorStandings(G, body, season);
 
   // Next round info
   if (round < rounds) {

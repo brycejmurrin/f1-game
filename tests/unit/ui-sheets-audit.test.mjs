@@ -218,6 +218,51 @@ test("RESULTS and STANDINGS share the career constructor tie policy", () => {
   assert.ok(h.SeasonCal.rankTeams(season, "red", "blue") < 0, "points remain decisive");
 });
 
+test("RESULTS caps the translated constructors list at five while STANDINGS keeps the full table before the next venue", () => {
+  const { season, cars } = tiedSeason();
+  season.teamPts = { blue: 1234, red: 1234, retired: 900, unnamed: 800, amber: 700, violet: 600 };
+  season.finishes["blue:0"] = [0, 2];
+  season.finishes["red:0"] = [1];
+  const red = { ...cars[0].team, tier: 4 }, blue = { ...cars[1].team, tier: 1 };
+  const teams = [blue, red, { id: "unnamed", name: "", color: [0, 1, 0] },
+    { id: "amber", name: "AMBER", color: [1, 1, 0] }, { id: "violet", name: "VIOLET", color: [1, 0, 1] }];
+  const h = bootResults({ season, cars, catalogue: {
+    "results.constructors": "KONSTRUKTEURE", "results.constructorStandings": "Konstrukteurswertung",
+    "results.points": "{points} Punkte",
+  }, globals: { Teams: { POINTS, LIST: teams }, ShareCardChips: {
+    available: () => false,
+    append(parent, id) {
+      const chips = h.dom.document.createElement("div");
+      chips.id = id;
+      parent.appendChild(chips);
+    },
+  } } });
+
+  const expected = [
+    ["1", "rgb(1,0,0)", "RED", "1.234 Punkte"],
+    ["2", "rgb(0,0,1)", "BLUE", "1.234 Punkte"],
+    ["3", "rgb(0.5,0.5,0.5)", "retired", "900 Punkte"],
+    ["4", "rgb(0,1,0)", "unnamed", "800 Punkte"],
+    ["5", "rgb(1,1,0)", "AMBER", "700 Punkte"],
+    ["6", "rgb(1,0,1)", "VIOLET", "600 Punkte"],
+  ];
+  function constructorRows(parent, precedingPart) {
+    const index = parent.children.findIndex(node => node.getAttribute("data-ranking") === "constructors");
+    const list = parent.children[index];
+    assert.equal(parent.children[index - 1].textContent, "KONSTRUKTEURE");
+    assert.equal(parent.children[index - 2].getAttribute("data-ranking") || parent.children[index - 2].id, precedingPart);
+    assert.equal(list.getAttribute("aria-label"), "Konstrukteurswertung");
+    return list.children.map(({ children: [pos, swatch, name, points] }) => [pos.textContent, swatch.style.background, name.textContent, points.textContent]);
+  }
+  h.api.buildResults(cars.slice());
+  assert.deepEqual(constructorRows(h.els.resultsTable, "drivers"), expected.slice(0, 5));
+  h.api.buildStandings();
+  const body = h.dom.byId("standings-body");
+  assert.deepEqual(constructorRows(body, "standings-card"), expected);
+  assert.equal(body.children.at(-2).getAttribute("data-ranking"), "constructors");
+  assert.equal(body.children.at(-1).textContent, "NEXT: ROUND 3 — MELBOURNE (melbourne GP)");
+});
+
 test("a WATCHED real race (REAL REPLAY / HIGHLIGHTS) awards no badge and draws no YOUR RACE card; a driven one does", () => {
   // RealReplay.finish() ends a watched race through G.endRace -> buildResults,
   // with the FOLLOWED car as G.player (G.followCar). Nobody drove it: the sheet

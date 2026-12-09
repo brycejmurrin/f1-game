@@ -1076,12 +1076,11 @@ test("rankTeams: points, then the team's tier, then the id — one order for eve
   const season = { teamPts: { b: 10, a: 10, c: 12, z: 10 } };
   assert.deepEqual(["a", "b", "c", "z"].sort((x, y) => S.rankTeams(season, x, y)), ["c", "a", "b", "z"],
     "no tier known: points then id");
-  // results-sheet routes both CONSTRUCTORS tables through teamOrder → rankTeams
-  // (not a bare Object.entries sort); career.teamStandings still ranks by id.
+  // Both CONSTRUCTORS tables use the shared renderer and Career's comparator.
   const results = readFileSync(join(ROOT, "js/ui/results-sheet.js"), "utf8");
-  assert.match(results, /function teamOrder\(season\)/);
-  assert.match(results, /teamOrder\(season\)\.slice\(0, 5\)/, "results CONSTRUCTORS uses teamOrder");
-  assert.match(results, /^\s*const tmList = teamOrder\(season\);/m, "standings CONSTRUCTORS uses teamOrder");
+  assert.match(results, /SeasonCal\.rankTeams\(season, a, b\)/);
+  assert.match(results, /appendConstructorStandings\(G, els\.resultsTable, season, 5\)/);
+  assert.match(results, /appendConstructorStandings\(G, body, season\)/);
   assert.match(readFileSync(join(ROOT, "js/career/career.js"), "utf8"), /SeasonCal\.rankTeams\(career\.season, a\.id, b\.id\)/);
 });
 
