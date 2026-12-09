@@ -6,12 +6,10 @@
  * getters TLX.create passes); the move re-pointed the loader alone, and every test body below is unchanged across it. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const ROOT = new URL("../../", import.meta.url);
-const read = (rel) => fs.readFileSync(new URL(rel, ROOT), "utf8");
+import { read } from "../helpers/root.mjs";
 
 class FakeBitmap { constructor(w = 8, h = 4) { this.width = w; this.height = h; } }
 let made = 0;
