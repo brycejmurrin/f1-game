@@ -62,7 +62,7 @@ function extractInput(raw, CD, C) {
         if (design) return { design };
       }
       const code = from?.code ?? obj?.code;
-      if (typeof code === "string") return { code: code.trim() };
+      if (typeof code === "string") s = code;
     } catch (_) { /* fall through — may still be a bare code */ }
   }
   // A pasted #track=… URL fragment or full URL.

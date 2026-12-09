@@ -160,12 +160,15 @@ test("usable design-only and matching envelopes validate, and unusable designs f
   const editor = bootEditor();
   const oval = design({ name: "OVAL IN FILE" });
   const code = await editor.CD.encode(oval);
+  const url = editor.CD.shareUrl(code, "https://example.test/");
   const scenarios = [
     { envelope: editor.CD.fileEnvelope(oval, null) },
     { envelope: editor.CD.fileEnvelope(oval, code) },
     { envelope: editor.CD.fileEnvelope({ pts: [] }, code), expectedCode: code },
     { envelope: editor.CD.fileEnvelope(null, code), expectedCode: code },
     { envelope: { code }, expectedCode: code },
+    { envelope: { code: url }, expectedCode: code },
+    { envelope: editor.CD.fileEnvelope(null, url), expectedCode: code },
   ];
   for (const { envelope, expectedCode } of scenarios) {
     const result = await run(["--json"], { editor, stdin: () => JSON.stringify(envelope) });
@@ -176,7 +179,7 @@ test("usable design-only and matching envelopes validate, and unusable designs f
     assert.equal(report.code, expectedCode);
   }
 
-  const link = await run(["--json", editor.CD.shareUrl(code, "https://example.test/")], { editor });
+  const link = await run(["--json", url], { editor });
   assert.equal(link.exitCode, 0, link.stderr + link.stdout);
   assert.equal(JSON.parse(link.stdout).code, code);
 });
