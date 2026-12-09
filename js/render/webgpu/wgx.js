@@ -1125,7 +1125,7 @@ const WGX = (function () {
 
     // Scene targets (allocated on resize / size change).
     let sceneTex = null, depthTex = null, sceneView = null, depthView = null,
-        depthSampleView = null, blitBindGroup = null, _texW = 0, _texH = 0,
+        blitBindGroup = null, _texW = 0, _texH = 0,
         _targetRetryAt = 0, _targetRetryW = 0, _targetRetryH = 0, _targetFails = 0;
 
     //    _buildPost; size-dependent targets + bind groups (re)built in
@@ -2399,7 +2399,7 @@ const WGX = (function () {
           ssaoBlurTex, godrayBlurTex, bloomLv, bloomDownUBO, bloomUpUBO, sceneMSTex, depthMSTex };
         sceneTex = null; depthTex = null; sceneMSTex = null; depthMSTex = null;
         sceneMSView = null; depthMSView = null; depthResolveBG = null;
-        sceneView = null; depthView = null; depthSampleView = null; blitBindGroup = null;
+        sceneView = null; depthView = null; blitBindGroup = null;
         ssaoTex = null; godrayTex = null; ssaoBlurTex = null; godrayBlurTex = null;
         ldrTex = null; ssrTex = null;
         ssaoView = null; godrayView = null; ssaoBlurView = null; godrayBlurView = null;
@@ -2644,7 +2644,7 @@ const WGX = (function () {
       sceneMSView = next.sceneMSView || null; depthMSView = next.depthMSView || null;
       depthResolveBG = null;   // depthMSView changed — recreate on next present
       sceneView = next.sceneView; depthView = next.depthView;
-      depthSampleView = next.depthSampleView; blitBindGroup = next.blitBindGroup;
+      blitBindGroup = next.blitBindGroup;
       ssaoTex = next.ssaoTex || null; godrayTex = next.godrayTex || null;
       ssaoBlurTex = next.ssaoBlurTex || null; godrayBlurTex = next.godrayBlurTex || null;
       ldrTex = next.ldrTex || null; ssrTex = next.ssrTex || null;
