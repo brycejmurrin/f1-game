@@ -410,6 +410,69 @@ test("hunt #5694 B7: REFRESH THIS SESSION drops a positions download in flight",
   assert.equal(h.nodes.find((n) => n.text === "CANCEL DOWNLOAD").hidden, true, "the download no longer reads as running");
 });
 
+test("leaving REFRESH THIS SESSION cancels pending timing without releasing a newer load", async () => {
+  const raw = rawBaku(), pending = new Set();
+  const endpoints = { sessions: [raw.session], drivers: raw.drivers, laps: raw.laps, stints: raw.stints,
+    pit: raw.pits, overtakes: raw.overtakes, race_control: raw.raceControl, weather: raw.weather,
+    session_result: raw.result, position: raw.positions, team_radio: raw.teamRadio };
+  let cancels = 0, pickSession;
+  const { D, findTeam } = load({ Tracks: { LIST: TRACKS }, localStorage: makeStorage(new Map()), F1API: {
+    OPENF1: "https://example.invalid",
+    request(url) {
+      const endpoint = new URL(url).pathname.split("/").at(-1);
+      return new Promise((resolve, reject) => {
+        pending.add({ resolve: () => resolve(endpoints[endpoint]), reject });
+      });
+    },
+    meetings: async () => [],
+    cancelAll() { cancels++; pending.clear(); },   // deliberately allow a queued callback to arrive late
+  } });
+  const script = D.build(raw, findTeam, TRACKS);
+  const meta = { sessionKey: script.sessionKey, name: "Race", type: "Race" };
+  D.remember(script);
+  const dom = makeDom(), flush = () => new Promise((resolve) => setImmediate(resolve));
+  const tab = D.create({ el: dom.el, clear: dom.clear, emptyMsg: (t) => dom.el("div", null, t), spinner: () => dom.el("div"),
+    sel: { meta }, ensureSession: async () => {}, buildPicker: (pick) => { pickSession = pick; return dom.el("div"); },
+    teamChip: (c) => dom.el("span", null, c), fmtDateTime: (v) => v, findTeam, isOpen: () => true });
+  const nodes = (n) => [n, ...n.children.flatMap(nodes)];
+  const refresh = (tree) => nodes(tree).find((n) => n.text === "REFRESH THIS SESSION");
+  const startRefresh = (tree) => {
+    refresh(tree).onclick();
+    assert.equal(pending.size, 11, "the manual refresh starts all timing requests");
+  };
+  let tree = await tab.loadRealRace(); await flush();
+  tab.cancel();
+  assert.equal(cancels, 0, "the idle tab does not cancel other work");
+
+  tree = await tab.loadRealRace(); await flush();
+  startRefresh(tree);
+  const abandoned = [...pending];
+  pickSession(meta); await flush();
+  assert.equal(cancels, 1, "replacing the picker selection cancels the old refresh");
+  assert.equal(pending.size, 0);
+  startRefresh(tree);
+  const latest = refresh(tree);
+  for (const request of abandoned) request.resolve();
+  await flush();
+  assert.equal(refresh(tree), latest, "a late success cannot repaint the replacement");
+  const cancelled = [...pending];
+  tab.cancel();
+  assert.equal(cancels, 2, "leaving the tab still cancels the replacement refresh");
+  assert.equal(pending.size, 0);
+  for (const request of cancelled) request.reject(new Error("cancelled"));
+  await flush();
+  assert.equal(latest.disabled, true, "the old refresh cannot repaint its error after tab exit");
+
+  tree = await tab.loadRealRace(); await flush();
+  startRefresh(tree);
+  for (const request of pending) request.reject(new Error("offline"));
+  pending.clear(); await flush();
+  assert.equal(refresh(tree).disabled, false, "the failed refresh can be retried");
+  assert.ok(nodes(tree).some((n) => /previous replay is still available/.test(n.textContent)));
+  tab.cancel();
+  assert.equal(cancels, 2, "a settled refresh no longer owns cancellation");
+});
+
 test("WATCH launch failures keep cached and downloaded positions retryable in the open Hub", async (t) => {
   for (const cached of [false, true]) for (const throws of [false, true]) {
     await t.test(`${cached ? "cached" : "downloaded"} positions, ${throws ? "throw" : "refusal"}`, async () => {

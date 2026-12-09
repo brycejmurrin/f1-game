@@ -45,6 +45,10 @@ const DataRealRace = (function () {
       releaseIncomplete();
     }
     function releaseIncomplete() { partialTraces = null; if (traces && !traces.complete) traces = null; }
+    function beginBodyFetch(generation) {
+      bodyFetch = true;
+      return () => { if (generation === bodyGen) bodyFetch = false; };
+    }
 
     function tracks() { return typeof Tracks !== "undefined" && Tracks.LIST ? Tracks.LIST : []; }
 
@@ -107,8 +111,7 @@ const DataRealRace = (function () {
       const slot = el("div");
       slot.appendChild(spinner());
       body.appendChild(slot);
-      bodyFetch = true;
-      const doneFetch = () => { if (myGen === bodyGen) bodyFetch = false; };
+      const doneFetch = beginBodyFetch(myGen);
       raceSession(meta).then((race) => {
         if (myGen !== bodyGen) return;
         if (!race) { clear(slot); slot.appendChild(emptyMsg(NO_RACE_MSG)); return; }
@@ -530,10 +533,11 @@ const DataRealRace = (function () {
         if (loading) { requestGen++; loading = null; F1API.cancelAll(); }
         updateReplayRow();
         const generation = bodyGen; refresh.disabled = true; status.textContent = "Refreshing timing…";
+        const doneFetch = beginBodyFetch(generation);
         scriptFor(script.sessionKey, true, () => generation === bodyGen && slot.isConnected !== false && (!isOpen || isOpen())).then((next) => {
           if (generation !== bodyGen || slot.isConnected === false || (isOpen && !isOpen())) return;
           traces = null; slot.textContent = ""; paint(next, slot);
-        }, () => { if (generation === bodyGen && slot.isConnected !== false) { refresh.disabled = false; status.textContent = "Refresh failed. The previous replay is still available."; } });
+        }, () => { if (generation === bodyGen && slot.isConnected !== false) { refresh.disabled = false; status.textContent = "Refresh failed. The previous replay is still available."; } }).then(doneFetch, doneFetch);
       };
       source.appendChild(refresh); source.appendChild(status); slot.appendChild(source);
     }
