@@ -57,11 +57,12 @@ do not do: record it in the PR body and add `needs-decision`.
 ## Open
 
 1. Branch, commit and push as AGENTS.md says (§Git branch, rule 12).
-2. Open a DRAFT PR into `claude/f1-game-project-26h3ng` (`gh api repos/brycejmurrin/f1-game/pulls -F draft=true
-   -F body=@scratch/<file>` plus `title`, `head`, `base`; `bash-guard.sh` must read that file before the call, so write it first) from
-   `.github/pull_request_template.md`: Goal, Plan (exactly one `**now:**`; the LAST item is the gate-exempt
-   `- [ ] land: …` line), Verified / Not run, the Hand-off fence (`head:`, `owner:`, `next:`). Never `deploy.mjs
-   --pr` (a READY PR, no template). 2, 3 and the §Lane 1 claim in one idempotent call: `node tools/ci/open-pr.mjs --issue <n> --title "…" --body-file scratch/<file>`.
+2. Open a DRAFT PR into `claude/f1-game-project-26h3ng` with the lane label and the §Lane 1 claim in one idempotent
+   call: `node tools/ci/open-pr.mjs --issue <n> --title "…"` (`--no-issue` for a PR with no issue: no claim). With no
+   `--body-file` it builds the body from `.github/pull_request_template.md` (Hand-off `head:`, `owner: … until`,
+   `Closes #<n>` filled; `--dry-run` prints it); never hand-fill or re-read the template. Then fill Goal and the Plan
+   (exactly one `**now:**`; the LAST item stays the gate-exempt `- [ ] land: …` line) with `gh-body` (§Push). Never
+   `deploy.mjs --pr` (a READY PR, no template).
 3. A PROTECTED-config edit (`isProtectedConfigPath`) goes in its own small PR, so the code PR never waits on
    Bryce's `config-ok` (#9184 6c).
 4. Add the lane label: `lane:claude` for Claude Code, `lane:cursor` for Cursor, `lane:codex` for Codex (the one-label
