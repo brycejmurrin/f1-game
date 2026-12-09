@@ -4396,7 +4396,8 @@ function quitToMenu() {
   PerfGov.sentinelArm(false); netPlay.stop("local"); hideCamPicker();   // inactive: forgets a stale disconnect reason
   if (setupTrialSession) setupTrialSession.cancel();
   if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Session ended before attempt completed");
-  if (garageReturn === "pit") { setupCam.cancelArrival(); $("carsetup").hidden = true; setupPreviewOn = false; pitWorkSpec = null; garageReturn = "select"; }   // the pit garage goes down with the race (comment above)
+  // Release the pit garage scope before the race exit switches it to Home.
+  if (garageReturn === "pit") { globalThis.TLXShaders?.memScope?.pop("garage"); setupCam.cancelArrival(); $("carsetup").hidden = true; setupPreviewOn = false; pitWorkSpec = null; garageReturn = "select"; }
   // A mid-quali quit: the 1-car trim is not the menu's field. A takeover is keyed by the TRIM's index, so it is
   // handed back before the swap; after it, index 0 named the full field's first car (perf-debug-e5b2).
   if (qualiField) { try { IncidentSim.reset(); } catch (_) { /* module absent */ } cars = qualiField; qualiField = null; }
@@ -4426,10 +4427,6 @@ function quitToMenu() {
   setHudUserHidden(false);   // clear clean-screen mode on exit
   els.hud.hidden = true; els.lights.hidden = true; els.pausebtn.hidden = true;
   if (els.btnCam) els.btnCam.hidden = true;
-  // Pit WORK garage: leaveGarage BEFORE closeRaceSheets resets garageReturn to
-  // "select" (and the VM harness's .screen query is incomplete without withScreens —
-  // leaveGarage is the real close; #1378 / 2-F2).
-  if (garageReturn === "pit" && !$("carsetup").hidden) { leaveGarage(); pitWorkSpec = null; garageReturn = "select"; }   // closes without closePitWork's engine start
   closeRaceSheets(); banner.clear();   // the announce drain has no state gate: a queued race message re-showed itself over the title screen
   // ...and the RADIO around that card. Its bed was stopped only by RadioVoice's
   // #announce observer, which is the VOICE's teardown and does not exist at all
