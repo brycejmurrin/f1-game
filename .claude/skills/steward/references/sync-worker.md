@@ -27,7 +27,8 @@ The launch brief's PR first, then each `SYNC #<n> — head <sha7> · needs-sync 
 ## Hand back
 
 You never fix code. Send `HANDBACK #<n> <why>` (one line, `node tools/ci/brief.mjs send orchestrator …`) and set
-`needs-owner` when `sync-pr` hands back a hand-written conflict (`../../check-changes/references/sync-pr.md`), or the
+`needs-owner` when `sync-pr` hands back a hand-written conflict (`../../check-changes/references/sync-pr.md`; a
+`tests/groups.json`-only conflict is no hand-back: `sync-pr` merges it by key, #9590), or the
 CI on your push is red and `needs-sync` does not read `stale-red` (name the failing test in the line:
 `node tools/ci/job-log.mjs --run <run id>` prints each failed job's tests and log tail, no hand `jobs/<id>/logs` pipe). The orchestrator relaunches that PR as a
 `CONTINUE PR` on the inherited model (Opus): the role's only escalation (B1 addendum; `tests/data/fleet-roles.json`
