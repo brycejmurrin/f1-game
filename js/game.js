@@ -8486,16 +8486,6 @@ function render(dt) {
   po.visorFolded = false;
   PerfSpans.begin("present"); armBackendProbe();
   if (!XrBoot.present(gfx, _xrEyes, po)) gfx.present(po);
-  // Photo Studio borrows this race projection once. Track rebuilds, view changes and
-  // aspect changes cannot supply the starting lens for a different view.
-  photoRaceLens.visit = !vis && (state === "race" || state === "count") && !photoState.mode && !replayBuf.isScrubbing() &&
-    !_xrEyes && !(gfx.warming && gfx.warming()) ? titleVisit : -1;
-  if (photoRaceLens.visit !== -1) {
-    photoRaceLens.aspect = gfx.aspect;
-    photoRaceLens.viewport = innerWidth / innerHeight;
-    photoRaceLens.mode = camMode;
-    photoRaceLens.fovY = fovY;
-  }
   PerfSpans.end("present"); if (typeof VisorOptics !== "undefined") VisorOptics.folded(po.visorFolded);
   if (homeTrack && !(gfx.warming && gfx.warming())) uiExperience.didRenderTrack();
   RaceEntryProfile.afterPresent(loadingScreen, gfx, mirrorPass.preparing());
@@ -8507,6 +8497,16 @@ function render(dt) {
     _backendProved = true;
     if (_probeArmed) { _probeArmed = false; try { localStorage.removeItem("apex26.gfxBackendProbe"); } catch (_) { /* nothing was armed if storage is blocked */ } }
     rendererBoot.proved();   // clears an older crash strike — only when the PICK ran, not its GLX fallback
+  }
+  // Photo Studio borrows this race projection once. Track rebuilds, view changes and
+  // aspect changes cannot supply the starting lens for a different view.
+  photoRaceLens.visit = !vis && (state === "race" || state === "count") && !photoState.mode && !replayBuf.isScrubbing() &&
+    !_xrEyes && !(gfx.warming && gfx.warming()) ? titleVisit : -1;
+  if (photoRaceLens.visit !== -1) {
+    photoRaceLens.aspect = gfx.aspect;
+    photoRaceLens.viewport = innerWidth / innerHeight;
+    photoRaceLens.mode = camMode;
+    photoRaceLens.fovY = fovY;
   }
 }
 

@@ -6982,6 +6982,7 @@ test("selector preparation rejects stale requests, reuses the world, and waits f
 
 test("selector retains a different circuit during compilation, then releases it and starts the stepped build without an idle wait", async () => {
   const src = read("js/game.js"), previous = { id: "a", meshes: {} }, freed = [], builds = [];
+  const photoRaceLens = { visit: 1 };
   let track = previous, builtTrackId = "a", builtTrackNight = false, builtGridSlots = 22, compiling = true, _menuFly = {};
   const _menuGate = { generation: 0, warm: 0, track, ready: "0|default|dry|22" };
   const state = "menu", setupPreviewOn = false, trackIdx = 1, raceTimeOfDay = "default", raceWeather = "dry";
@@ -7019,6 +7020,7 @@ test("selector retains a different circuit during compilation, then releases it 
   assert.equal([...timers.values()][0].ms, 100, "only the compile retry is queued");
   compiling = false; await fire();
   assert.deepEqual(freed, [previous], "the real stepped loader releases the previous world once");
+  assert.equal(photoRaceLens.visit, -1, "the released world cannot supply the starting photo lens");
   assert.deepEqual(builds, ["b"], "the next compile retry starts the stepped build directly");
   assert.equal(_menuGate.ready, menuKey(1)); assert.strictEqual(_menuGate.track, track);
   assert.equal(track.id, "b"); assert.equal(_menuFly, null, "old flyby plans retire with their circuit");
