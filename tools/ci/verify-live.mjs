@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Verify the bytes published by Pages against the stamped runtime tree.
-// @doc Post-deploy byte and SHA-256 verification for the shell, secondary pages, service worker, and lazy assets.
+// @doc Post-deploy byte and SHA-256 verification for the shell, secondary pages, service worker, and eager and lazy assets.
 // This runs from a fresh checkout after deploy, so it catches CDN/artifact
 // publication errors that version.json and the shell meta cannot see.
 import fs from "node:fs/promises";
@@ -11,6 +11,8 @@ import { strictFlags } from "../lib/cli-args.mjs";
 import { STAGE_ROOT_FILES } from "../desktop/stage-files.mjs";
 
 const timeoutMs = 15_000;
+const EAGER_CONCURRENCY = 16;
+const EAGER_BUDGET_MS = 120_000;
 /** GitHub Pages / Fastly occasionally answers 502/503 for one lazy path while
  *  version.json and index.html are already live (pages.yml verify-live, Oct 18
  *  failures on fuji.js / spotter.js / tlx-shadow.js). Retry those, not 404. */
@@ -58,9 +60,9 @@ function contextualError(url, error) {
 }
 
 /**
- * Cache-busted GET with bounded retries on transient CDN status codes.
+ * GET with bounded retries on transient CDN status codes.
  * @param {string} url
- * @param {{retries?: number, sleep?: (ms:number)=>Promise<void>, fetchImpl?: typeof fetch}} [opts]
+ * @param {{retries?: number, sleep?: (ms:number)=>Promise<void>, fetchImpl?: typeof fetch, signal?: AbortSignal}} [opts]
  */
 export async function fetchBytes(url, opts = {}) {
   const retries = opts.retries ?? 4;
@@ -69,7 +71,9 @@ export async function fetchBytes(url, opts = {}) {
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const signal = AbortSignal.timeout(timeoutMs);
+      opts.signal?.throwIfAborted();
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
       const response = await fetchImpl(url, { cache: "no-store", signal });
       const bytes = Buffer.from(await response.arrayBuffer());
       if (!response.ok) {
@@ -86,7 +90,7 @@ export async function fetchBytes(url, opts = {}) {
       lastError = error;
       const status = Number(/HTTP (\d+)/.exec(error?.message || "")?.[1] || 0);
       const transient = status ? TRANSIENT_HTTP.has(status) : transientTransport(error);
-      if (transient && attempt < retries) {
+      if (transient && attempt < retries && !opts.signal?.aborted) {
         await sleep(Math.min(8_000, 400 * 2 ** attempt));
         continue;
       }
@@ -105,6 +109,36 @@ function jsonBlock(html, id) {
   if (!match) throw new Error(`index.html: missing ${id}`);
   try { return JSON.parse(match[1]); }
   catch { throw new Error(`index.html: invalid JSON in ${id}`); }
+}
+
+// The stamp puts one SHA-256 integrity value on eager script and stylesheet tags.
+// Skip comments and raw-text bodies so examples and inline scripts cannot add probes.
+function addEagerAssets(assets, html, pageUrl, siteBase) {
+  const tags = /<!--[\s\S]*?-->|<(script|style)\b([^>]*)>[\s\S]*?<\/\1\s*>|<link\b([^>]*)>/gi;
+  for (const [, rawTag, rawAttrs, linkAttrs] of html.matchAll(tags)) {
+    const tag = rawTag?.toLowerCase();
+    if (tag === "style" || (rawAttrs == null && linkAttrs == null)) continue;
+    const attributes = (rawAttrs ?? linkAttrs).matchAll(/\s+([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g);
+    const attrs = Object.fromEntries([...attributes]
+      .map(([, name, double, single, bare]) => [name.toLowerCase(), double ?? single ?? bare]));
+    const rels = (attrs.rel || "").toLowerCase().split(/\s+/);
+    const style = rels.includes("stylesheet") || (rels.includes("preload") && attrs.as?.toLowerCase() === "style");
+    if (tag !== "script" && !style) continue;
+    const href = tag === "script" ? attrs.src : attrs.href;
+    if (!href || !attrs.integrity?.startsWith("sha256-")) continue;
+    const url = new URL(href.replace(/&amp;/g, "&"), pageUrl);
+    if (url.origin !== siteBase.origin || !url.pathname.startsWith(siteBase.pathname) || !url.searchParams.has("v")) continue;
+    url.hash = "";
+    const rel = decodeURIComponent(url.pathname.slice(siteBase.pathname.length));
+    // A stage asset filename cannot escape the runtime root after URL decoding.
+    if (!rel || rel.includes("\\") || rel.split("/").some((part) => !part || part === "." || part === "..")) continue;
+    let asset = assets.get(url.href);
+    if (!asset) {
+      asset = { rel, hashes: new Set() };
+      assets.set(url.href, asset);
+    }
+    asset.hashes.add(attrs.integrity);
+  }
 }
 
 /** The root files verified by default, DERIVED from the stage allow-list (#5306: a hand-kept list missed
@@ -133,12 +167,16 @@ export async function verifyLive({
   );
   const errors = [];
   const checked = [];
+  const siteBase = new URL(cleanBase(baseUrl));
+  const eager = new Map();
   const compare = async (rel) => {
     try {
       const [actual, expected] = await Promise.all([get(rel), readExpected(root, rel)]);
       checked.push(rel);
       if (!actual.equals(expected)) {
         errors.push(`${rel}: live bytes differ (live sha256=${digest(actual, "hex")}, expected sha256=${digest(expected, "hex")})`);
+      } else if (rel.endsWith(".html")) {
+        addEagerAssets(eager, expected.toString("utf8"), urlFor(baseUrl, rel), siteBase);
       }
       return actual;
     } catch (error) {
@@ -166,12 +204,31 @@ export async function verifyLive({
       } catch (error) { errors.push(`${rel}: ${error.message}`); }
     }));
   }
+  // Keep the caller-visible query byte-for-byte and cap the burst and retry window.
+  const budget = AbortSignal.timeout(EAGER_BUDGET_MS);
+  const eagerOpts = { ...fetchOpts, signal: fetchOpts.signal ? AbortSignal.any([fetchOpts.signal, budget]) : budget };
+  const pending = eager.entries();
+  await Promise.all(Array.from({ length: Math.min(EAGER_CONCURRENCY, eager.size) }, async () => {
+    for (const [url, { rel, hashes }] of pending) {
+      const request = new URL(url);
+      const label = rel + request.search;
+      try {
+        const [actual, expected] = await Promise.all([fetchBytes(url, eagerOpts), readExpected(root, rel)]);
+        const sri = `sha256-${digest(actual)}`;
+        checked.push(label);
+        for (const expectedSri of hashes) {
+          if (sri !== expectedSri) errors.push(`${label}: live hash ${sri} does not match shell ${expectedSri}`);
+        }
+        if (!actual.equals(expected)) errors.push(`${label}: live bytes differ from checked-out commit`);
+      } catch (error) { errors.push(`${label}: ${error.message}`); }
+    }
+  }));
   return { ok: errors.length === 0, checked, errors };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const USAGE = "usage: node tools/ci/verify-live.mjs <base-url> [runtime-root]\n"
-    + "  fetches every published runtime file under <base-url> and compares bytes + SHA-256 with [runtime-root] (default .);\n"
+    + "  compares published shells, service worker, eager assets, and lazy assets with [runtime-root] (default .);\n"
     + "  exit 0 all match / 1 a mismatch / 2 usage (an unknown flag included).";
   strictFlags(process.argv.slice(2), [], USAGE);
   const [baseUrl, root = "."] = process.argv.slice(2);
