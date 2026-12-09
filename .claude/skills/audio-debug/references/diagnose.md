@@ -119,7 +119,7 @@ unless `sfxOk()` (ctx exists, master AND sfx bus on); there is no layer switch
 for it. The remaining gate is the SHIFT trim (`#as-t-shift`; `0` =
 silent gearbox; the rev-cut duck is separate and survives it).
 
-Read it: `GameAudio.shiftState()` → `{ fired, peak }` (not in `__apex.audio()`;
+Read it: `GameAudio.probe.shiftState()` → `{ fired, peak }` (not in `__apex.audio()`;
 call it via `apex_eval` without `vm:true`, or DevTools). `fired` not rising on an upshift = the
 trigger never reached `shift()` (check `soundOn`, `c.local`, gear mode);
 `fired` rising with `peak: 0` = SHIFT trim at 0; both fine = bus/mute, see
