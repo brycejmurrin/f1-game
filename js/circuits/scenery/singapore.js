@@ -24,6 +24,10 @@
       // shift 33 m in the air — measured in the Node build, see
       // docs/notes/ARCHITECTURE-REVIEW.md §7.)
       const kitNode = (s) => (n - K(s)) % n;
+      // The paddock stations are measured from the timing line. Convert them
+      // back to the authored frame and let the wrapped helpers flip the side.
+      const pitNode = (s) => TrackSpace.sceneryNodeToAuthored(def, K(s), n);
+      const pitSide = 1; // authored right becomes racing left
 
       // Shared-kit adoption: bounded race operations outside the bay hero zones.
       if (circuitKit) {
@@ -757,7 +761,8 @@
         const SAGE = [0.42, 0.52, 0.44];
         const SAGE_D = [0.32, 0.40, 0.34];
         const GLASS = [0.55, 0.78, 0.88];
-        const a0 = anchor(K(0.01), -1, 38);
+        // Keep the 28 m envelope behind the garages and their service road.
+        const a0 = anchor(pitNode(0.01), pitSide, 42);
         const gy = groundAt(a0.c[0], a0.c[2], { fallback: a0.c[1] });
         const a  = {
           c: [a0.c[0], gy, a0.c[2]],
@@ -1145,8 +1150,7 @@
       // bakedModel is a pure enhancement (false when the pack lacks the id) and
       // carries its own road guard; ids stay string literals so ensureScenery
       // fetches them. Tents behind the paddock, TV camera pods at the big corners.
-      // Authored-frame fracs (sceneryStartFrac 0.5075); pit hospitality is K(0.01)/-1.
-      for (const s of [0.96, 0.985, 0.01]) bakedModel("k_tentlong", K(s), -1, 95, { scale: 2.4 });
+      for (const s of [0.96, 0.985, 0.01]) bakedModel("k_tentlong", pitNode(s), pitSide, 95, { scale: 2.4 });
       for (const [s, side] of [[0.10, 1], [0.18, 1], [0.34, -1], [0.62, 1], [0.86, 1]])
         bakedModel("k_camera_exclusive", K(s), side, 13, { scale: 3 });
 

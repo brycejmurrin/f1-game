@@ -30,8 +30,9 @@ const PINS = {
   "monza|copy": { verts: "5afb826b5ade8716", inst: "d1a8464274c6afe4", models: "1fe5e77bbd1481a5", lamps: "d8da1f66a7daf57b" },
   "cota|inst": { verts: "1155e1ea1dea8833", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5", lamps: "19531eed7326e25e" },
   "cota|copy": { verts: "66bfd0682da967c8", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5", lamps: "19531eed7326e25e" },
-  "singapore|inst|night": { verts: "87141b96d1561089", inst: "ae98e8748cd530eb", models: "e86d97cf88b09d05", lamps: "3abdd2648860e169" },
-  "singapore|inst|day": { verts: "03c61fca6535be3f", inst: "8344236be2d03869", models: "2c4b834030479440", lamps: "3abdd2648860e169" },
+  // #9722: relocating the tents and wave roof changes the soup and model transforms.
+  "singapore|inst|night": { verts: "2f56862b3a96ae90", inst: "ae98e8748cd530eb", models: "2b7353749eb47fbc", lamps: "3abdd2648860e169" },
+  "singapore|inst|day": { verts: "85335931cbf8519f", inst: "8344236be2d03869", models: "01aa735bcece7581", lamps: "3abdd2648860e169" },
 };
 
 const ctx = buildContext();
@@ -43,11 +44,12 @@ const feed = (hash, a) => {
   hash.update(String(f.length) + ":"); hash.update(Buffer.from(f.buffer, f.byteOffset, f.byteLength));
 };
 
-function digest(id, inst, night) {
+function digest(id, inst, night, inspect) {
   ctx.sandbox.GLX.createInstancedBatch = inst ? stub : undefined;
   ctx.sandbox.localStorage = undefined;
   const T = ctx.Tracks;
   const t = T.build(T.LIST.find((d) => d.id === id), night == null ? undefined : { night });
+  if (inspect) inspect(t);
   const g = t.propsGeo, vh = h();
   for (const k of ["pos", "nrm", "col", "mat", "idx"]) feed(vh, g[k]);
   const ih = h();
@@ -70,13 +72,56 @@ function digest(id, inst, night) {
   return out;
 }
 
-const CASES = [["monza", true], ["monza", false], ["cota", true], ["cota", false],
-  ["singapore", true, true], ["singapore", true, false]];
-for (const [id, inst, night] of CASES) {
-  const key = id + "|" + (inst ? "inst" : "copy") + (night == null ? "" : night ? "|night" : "|day");
+function assertPitHospitality(track, roofCenter) {
+  assert.equal(track.pit.side, -1, "Singapore has a left-side pit");
+  const tents = track.modelInstances.k_tentlong;
+  assert.equal(tents?.n, 3, "all three paddock tents are emitted");
+  assert.ok(roofCenter, "the hospitality roof is emitted");
+  // Compare against the intended racing nodes. A farther tent can project
+  // more closely onto another leg of this street circuit.
+  const at = (frac, gap, x, z) => {
+    const k = Math.round(frac * track.n);
+    assert.ok(track.pit.keep[k] > 0, `node at ${frac} is alongside the pit`);
+    const offset = track.pit.side * (track.hw[k] + gap);
+    const expectedX = track.px[k] + offset * track.rx[k];
+    const expectedZ = track.pz[k] + offset * track.rz[k];
+    assert.ok(Math.hypot(x - expectedX, z - expectedZ) < 1, `asset belongs behind the left pit at ${frac}`);
+  };
+  [0.96, 0.985, 0.01].forEach((frac, i) => at(frac, 95, tents.xf[5 * i], tents.xf[5 * i + 2]));
+  at(0.01, 42, roofCenter[0], roofCenter[2]);
+}
+
+const CASES = [["monza", true], ["monza", false], ["cota", true], ["cota", false]];
+for (const [id, inst] of CASES) {
+  const key = id + "|" + (inst ? "inst" : "copy");
   test(`scenery carve pin unchanged: ${key}`, () => {
-    const got = digest(id, inst, night);
+    const got = digest(id, inst);
     if (process.env.PIN_PRINT) console.log(JSON.stringify(key) + ": " + JSON.stringify(got) + ",");
     assert.deepEqual(got, PINS[key]);
+  });
+}
+
+for (const [tod, night] of [["day", false], ["night", true]]) {
+  test(`Singapore packed paddock tents belong to the pit-side start straight by ${tod}`, () => {
+    let roofCenter;
+    const scenery = ctx.sandbox.TrackScenery;
+    const draw = scenery.singapore;
+    scenery.singapore = (api) => {
+      const modelGroup = api.modelGroup;
+      api.modelGroup = (id, bounds, emit, opts) => {
+        const emitted = modelGroup(id, bounds, emit, opts);
+        if (id === "singapore-pit-wave-roof" && emitted) roofCenter = bounds.center;
+        return emitted;
+      };
+      return draw(api);
+    };
+    try {
+      const got = digest("singapore", true, night, (track) => assertPitHospitality(track, roofCenter));
+      const key = "singapore|inst|" + tod;
+      if (process.env.PIN_PRINT) console.log(JSON.stringify(key) + ": " + JSON.stringify(got) + ",");
+      assert.deepEqual(got, PINS[key]);
+    } finally {
+      scenery.singapore = draw;
+    }
   });
 }
