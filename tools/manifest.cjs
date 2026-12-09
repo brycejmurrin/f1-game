@@ -1062,6 +1062,7 @@ const DEFERRED = {
     "js/render/three/tlx-matpack.js",
     "js/render/three/tlx-xr.js",
     "js/render/three/tlx-debug.js",
+    "js/render/three/tlx-warmprobe.js",   // TLXWarmProbe: compileWarmProbe / lineIndex / _layoutKey (before tlx.js, #9718 m3)
     "js/render/three/tlx-softblit.js",   // TLXSoftBlit: soft-present readback and the #game-soft overlay (before tlx.js)
     "js/render/shared/lod-select.js",   // LodSelect: TLX's cullInstances cell pick (call time, #6547 step 7); also in webgl2, so a `var`
     "js/render/three/tlx.js",
@@ -1831,6 +1832,7 @@ const DEFERRED_EDGES = [
   ["js/render/three/tlx-texpool.js", "js/render/three/tlx.js"],  // tlx.js calls TLXTexPool.create at TLX.create
   ["js/render/three/tlx-texhandle.js", "js/render/three/tlx.js"],  // tlx.js calls TLXTexHandle.create at TLX.create
   ["js/render/three/tlx-debug.js", "js/render/three/tlx.js"],     // TLX.create calls TLXDebug.create for __tlx
+  ["js/render/three/tlx-warmprobe.js", "js/render/three/tlx.js"], // TLX.create calls TLXWarmProbe.create
   ["js/render/three/tlx-mirror-release.js", "js/render/three/tlx.js"], // TLX.create calls TLXMirrorRelease.create
   ["js/render/shared/soft-waiters.js", "js/render/three/tlx-softblit.js"], // notify / await at call time
   ["js/render/three/tlx-softblit.js", "js/render/three/tlx.js"], // TLX.create calls TLXSoftBlit.create
