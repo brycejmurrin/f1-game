@@ -736,8 +736,8 @@ async function precacheAssetLists() {
     "icons/icon-192.png",
     "icons/icon-512.png",
     "icons/icon-maskable-512.png",
-    // Manifest shortcuts (Quick race / Daily / Next GP / Controller / Garage)
-    // all share this 96px icon. OS usually fetches it at install, but an
+    // The shortcuts in manifest.json share this 96px icon, including Thumb
+    // trainer. The OS usually fetches it at install, but an
     // offline re-open of the installed app still asks the SW for it (audit4 L7).
     "icons/shortcut-96.png",
     // In-game APP ICON picker sets (appearance-opts.js).
