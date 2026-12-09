@@ -887,7 +887,8 @@ jobs:
     # interpolate matrix.needed (or any other matrix key) into the name
     # (#454 a9a805839: the expected check never appeared).
     name: Pure-node unit suites (${{ matrix.slice }})
-    needs: [select]
+    # node-slices, not select (#9559): the rows start as soon as their own plan exists, beside select.
+    needs: [node-slices]
     runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
     # NEVER skipped for any_node=false (2026-09-30, PR #522): a job skipped at
     # the job level never expands its matrix, so the one check it reports is
@@ -912,7 +913,7 @@ jobs:
     # A DRAFT RUNS ITS VM SHARDS (#7837 F8, #8013 m2, 2026-12-01): #7833 and #7824 went red on vm-* at their first
     # ready run, after SHIP. The plan step keeps a draft's needed vm-a*/vm-b* rows only
     # (tools/ci/lib/draft-node-slices.mjs); page-a/page-b/slow stay ready-only, and a draft with no vm row skips here.
-    if: ${{ inputs.concurrency_key == '' && (needs.select.outputs.any_node == 'true' || github.event_name != 'pull_request') }}
+    if: ${{ inputs.concurrency_key == '' && (needs.node-slices.outputs.any_node == 'true' || github.event_name != 'pull_request') }}
     # actions:read for base-green.sh (the plan step asks whether the previous
     # tip was gated green). A job that names permissions gets ONLY what it
     # names, hence contents too.
@@ -984,14 +985,14 @@ jobs:
         # heaviest, ai-racecraft 304 s and ai-teammate-gap-pool 344 s, apart;
         # the agent-determinism / dev-tools / persistence twins stay in b2):
         # ~8-9 min each in the slow mode, so vm-b1 (max ~13.4) is the pole.
-        # Matrix rows come from select's plan step / pick-unit-slices. On a
+        # Matrix rows come from the node-slices job / pick-unit-slices. On a
         # deploy push and the train every NODE_SLICE name is present (needed
         # true|false) for the Pages reuse check; a pull request lists
         # only the needed rows (2026-10-15: `CI` is the one required check —
         # until then a subset left vm-a1/vm-a2 unreported on #454, BLOCKED
         # with an otherwise green CI). Unneeded rows exit 0.
         # node-plan.mjs (step below) still skips scripts INSIDE a needed runner.
-        include: ${{ fromJSON(needs.select.outputs.slices) }}
+        include: ${{ fromJSON(needs.node-slices.outputs.slices) }}
     # MEASURED locally 2026-09-03, warm: net 12s, service-worker 4s, lifecycle
     # 0s, state 1s, agent-contract 0s, audio 0s, mcp 12s, node-slow 115s,
     # game-vm 161s = 305s total (+ garage-unit 39s, steering-unit 1s, 2026-09-10). Plus npm ci, which cost 3m32s and 5m02s on the
@@ -1113,7 +1114,7 @@ jobs:
         env:
           SLICE: ${{ matrix.slice }}
           NEEDED: ${{ matrix.needed }}
-          SLICE_ROWS: ${{ needs.select.outputs.slices }}
+          SLICE_ROWS: ${{ needs.node-slices.outputs.slices }}
           APEX_REQUIRE_TOOLS: ${{ matrix.slice == 'slow' && 'pillow,numpy' || '' }}
         run: |
           # ONE SLICE PER RUNNER (matrix.slice). Every script stays on its own
@@ -1878,13 +1879,13 @@ jobs:
 
   driving-model:
     name: Driving model (characterization traces)
-    needs: [select]
+    needs: [select, node-slices]
     runs-on: ubuntu-latest
-    # Also skipped when unit-plan says this diff does not need the characterization
+    # Also skipped when the node-slice plan (node-slices job, #9559) says this diff does not need the characterization
     # (ci-verdict treats that skip as a pass). Not on the Pages call
     # (`concurrency_key` set; decision D2 in the CI selection plan,
     # PR #2560 §6): 0 train catches in 40 h; PRs and the nightly keep it.
-    if: ${{ needs.select.outputs.browser_exempt != 'true' && (inputs.concurrency_key == '' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.select.outputs.driving == 'true') }}
+    if: ${{ needs.select.outputs.browser_exempt != 'true' && (inputs.concurrency_key == '' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.node-slices.outputs.driving == 'true') }}
     # 42 s measured in CI (run 31197770813, step 7). The old 10-minute cap was
     # consumed entirely by an uncached Chromium install on run 32083395969, so
     # the characterization never started and Pages was blocked. Keep the same
@@ -2204,6 +2205,97 @@ jobs:
   # A PR's event.before is not its comparison base, so the selector uses
   # pull_request.base.sha; pushes (direct or via the Pages call, whose github
   # context is the caller's push) use event.before; ci-resolve-before.sh owns the HEAD~1 fallback (branch push or PR only).
+  node-slices:
+    # THE NODE-SLICE PLAN, BESIDE select AND NOT INSIDE IT (#9559, #9340 row L). Folded into select on 2026-10-15 to
+    # save a job start; but inside select the node rows waited for the WHOLE select job
+    # (spec selection, reuse and defer lookups, twins, path filters, base verdict), ~0.8 min on every run, and a node
+    # shard was the slowest leg on 4 of 9 sampled trains. This job runs in parallel with select, so node-suites starts
+    # as soon as its own plan exists; the browser legs stay gated on select. Same checkout and npm ci as select
+    # (pick-unit-slices.mjs imports select-specs.mjs, which needs espree), one more runner per run.
+    # Always runs (no `if:`), as the node matrix does: a dispatch without a diff still gets its --all plan.
+    # actions:read for base-green.sh (the push delta gate). A job that names permissions gets ONLY what it names.
+    name: Plan node unit slices
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 10
+    outputs:
+      slices: ${{ steps.plan.outputs.slices }}
+      any_node: ${{ steps.plan.outputs.any_node }}
+      driving: ${{ steps.plan.outputs.driving }}
+      plan_reason: ${{ steps.plan.outputs.reason }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
+      # WHICH NODE SLICES DOES THIS DIFF NEED? (2026-09-29; `unit-plan` until
+      # 2026-10-15, then a step of select, now the node-slices job: #9559.) pick-unit-slices.mjs
+      # maps paths → runners, FAIL-SAFE → all; schedule / dispatch run --all.
+      # On a deploy push and the train every slice row is emitted (needed
+      # true|false) so the train's reuse check sees expanded node rows; a PULL
+      # REQUEST lists only the needed rows (--needed-only; `CI` is the one
+      # required check since 2026-10-15) and node-suites skips at the job
+      # level when none is (its `if:`).
+      - name: Plan node unit slices
+        id: plan
+        env:
+          NEEDED_ONLY: ${{ github.event_name == 'pull_request' }}
+          DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
+          EVENT: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          CALLED: ${{ inputs.concurrency_key != '' }}
+          LIVE_BEFORE: ${{ inputs.before_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          FLAG=""; [ "${NEEDED_ONLY:-}" = "true" ] && FLAG="--needed-only"
+          # A draft keeps only its needed vm rows (#8013 m2); every other event passes the plan through unchanged.
+          pick() { GITHUB_OUTPUT="" node tools/ci/pick-unit-slices.mjs "$@" --github-output | node tools/ci/lib/draft-node-slices.mjs "--draft=${DRAFT:-false}"; }
+          # Schedule / dispatch: no meaningful diff — run every slice.
+          case "$EVENT" in
+            schedule|workflow_dispatch)
+              pick --all
+              exit 0
+              ;;
+          esac
+          # Same delta-gate base as node-suites' plan step (base-green.sh):
+          # Pages call → live commit; PR → event base; push → before only when
+          # that tip was gated green (else fail-safe --all).
+          BASE=""
+          if [ "$CALLED" = "true" ]; then
+            BASE="${LIVE_BEFORE:-}"
+          elif [ "$EVENT" = "pull_request" ]; then
+            # The test commit's first parent, not the event's base.sha, which lags
+            # one sync behind (tools/ci/ci-pr-base.sh; 15-F3, 2026-10-10).
+            BASE="$(bash tools/ci/ci-pr-base.sh "${PR_BASE:-}")"
+          elif [ "$EVENT" = "push" ]; then
+            if [ "$(bash tools/ci/base-green.sh "${PUSH_BEFORE:-}")" = green ]; then
+              BASE="${PUSH_BEFORE:-}"
+            else
+              echo "the previous tip ${PUSH_BEFORE:-?} is not known green: every slice runs" >&2
+              pick --all
+              exit 0
+            fi
+          fi
+          case "${BASE}" in
+            ""|0000000000000000000000000000000000000000)
+              echo "no base SHA — fail-safe --all" >&2
+              pick --all
+              exit 0
+              ;;
+          esac
+          if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo "base $BASE unreachable — fail-safe --all" >&2
+            pick --all
+            exit 0
+          fi
+          pick --since "$BASE" $FLAG
+
   select:
     name: Select specs for this change
     runs-on: ubuntu-latest
@@ -2215,7 +2307,7 @@ jobs:
     # every spec the last day of merges routed, with room for more overflow
     # shards than one change gets — so a spec a 15-minute per-change budget
     # squeezes out runs within a day, not on its group's night in 11.
-    # THE PLAN JOB (2026-10-15). Also plans the node slices (was `unit-plan`),
+    # THE PLAN JOB (2026-10-15). Planned the node slices too until #9559 (now the node-slices job, beside it),
     # answers the ship / renderer / xr path questions (were three filter jobs)
     # and asks nothing a draft fast tier does not need. One runner, one
     # checkout, one npm ci, one queue hop in front of node rows, selected legs,
@@ -2256,11 +2348,7 @@ jobs:
       reason: ${{ steps.sel.outputs.reason }}
       # Browser groups the runner fan-out could not represent (select-specs perGroupPlan).
       unrepresented: ${{ steps.sel.outputs.unrepresented }}
-      # The node-slice plan (was unit-plan's).
-      slices: ${{ steps.plan.outputs.slices }}
-      any_node: ${{ steps.plan.outputs.any_node }}
-      driving: ${{ steps.plan.outputs.driving }}
-      plan_reason: ${{ steps.plan.outputs.reason }}
+      # The node-slice plan moved to the `node-slices` job (#9559): read needs.node-slices.outputs.*.
       # The three path filters (were ship-filter / renderer-filter / xr-filter).
       # Empty when the step did not run; every consumer reads empty as its
       # own job `if:` decides (smoke runs on != 'false'; renderer/xr on == 'true').
@@ -2401,71 +2489,6 @@ jobs:
             if [ -n "$TARGETED" ]; then echo "RUNNING TARGETED SWEEPS: $TARGETED"
             else echo "no targeted sweep reads this diff either"; fi
           fi
-      # WHICH NODE SLICES DOES THIS DIFF NEED? (2026-09-29; a job of its own,
-      # `unit-plan`, until 2026-10-15 — one more queue hop before any node
-      # row could start, p50 11.7 min on 2026-10-15.) pick-unit-slices.mjs
-      # maps paths → runners, FAIL-SAFE → all; schedule / dispatch run --all.
-      # On a deploy push and the train every slice row is emitted (needed
-      # true|false) so the train's reuse check sees expanded node rows; a PULL
-      # REQUEST lists only the needed rows (--needed-only; `CI` is the one
-      # required check since 2026-10-15) and node-suites skips at the job
-      # level when none is (its `if:`).
-      - name: Plan node unit slices
-        id: plan
-        env:
-          NEEDED_ONLY: ${{ github.event_name == 'pull_request' }}
-          DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
-          EVENT: ${{ github.event_name }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          CALLED: ${{ inputs.concurrency_key != '' }}
-          LIVE_BEFORE: ${{ inputs.before_sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -u
-          FLAG=""; [ "${NEEDED_ONLY:-}" = "true" ] && FLAG="--needed-only"
-          # A draft keeps only its needed vm rows (#8013 m2); every other event passes the plan through unchanged.
-          pick() { GITHUB_OUTPUT="" node tools/ci/pick-unit-slices.mjs "$@" --github-output | node tools/ci/lib/draft-node-slices.mjs "--draft=${DRAFT:-false}"; }
-          # Schedule / dispatch: no meaningful diff — run every slice.
-          case "$EVENT" in
-            schedule|workflow_dispatch)
-              pick --all
-              exit 0
-              ;;
-          esac
-          # Same delta-gate base as node-suites' plan step (base-green.sh):
-          # Pages call → live commit; PR → event base; push → before only when
-          # that tip was gated green (else fail-safe --all).
-          BASE=""
-          if [ "$CALLED" = "true" ]; then
-            BASE="${LIVE_BEFORE:-}"
-          elif [ "$EVENT" = "pull_request" ]; then
-            # The test commit's first parent, not the event's base.sha, which lags
-            # one sync behind (tools/ci/ci-pr-base.sh; 15-F3, 2026-10-10).
-            BASE="$(bash tools/ci/ci-pr-base.sh "${PR_BASE:-}")"
-          elif [ "$EVENT" = "push" ]; then
-            if [ "$(bash tools/ci/base-green.sh "${PUSH_BEFORE:-}")" = green ]; then
-              BASE="${PUSH_BEFORE:-}"
-            else
-              echo "the previous tip ${PUSH_BEFORE:-?} is not known green: every slice runs" >&2
-              pick --all
-              exit 0
-            fi
-          fi
-          case "${BASE}" in
-            ""|0000000000000000000000000000000000000000)
-              echo "no base SHA — fail-safe --all" >&2
-              pick --all
-              exit 0
-              ;;
-          esac
-          if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
-            echo "base $BASE unreachable — fail-safe --all" >&2
-            pick --all
-            exit 0
-          fi
-          pick --since "$BASE" $FLAG
-
       # PREVIOUSLY-FAILING SPECS, carried across runs. Fowler's TIA survey
       # records Microsoft's TIA and Google's Testar both re-running the last
       # run's failures unconditionally — a test that just failed is the single
@@ -3534,6 +3557,7 @@ jobs:
       - renderer-macos
       - xr
       - train-twins
+      - node-slices
       - select
       - selected
       - selected-verdict
