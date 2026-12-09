@@ -6,8 +6,10 @@
 //
 // #9660 m1 extends it (recorded on bfe33c83, before that move): every engine option (the pod inlet mouth) and every
 // floor option (fences, edge lip, gurney, scroll, skids) on one car, for the pod inlet/fence loop leaving buildOne.
+// #9660 m2 extends it again (recorded on 5dd5b443, before that move): every aero option (rear wing, beam wing,
+// endplates, diffuser) and every gearbox option (casing, strakes, fins) on one car, for the rear assembly.
 //
-// Run: node --test tests/unit/car3d-exhaust-leaf-pin.test.mjs   (~5 s, no browser)
+// Run: node --test tests/unit/car3d-exhaust-leaf-pin.test.mjs   (~20 s, no browser)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -41,9 +43,13 @@ function measure() {
   const tint = { exhaustTint: "#33aaff" };
   got.flame = hashOf(fuel.options.map((o) => car(ferrari, {}, Object.assign({}, Parts.getFactorySetup(ferrari), { fuel: o.id })))
     .concat([car(ferrari, {}, undefined, tint), car(ferrari, { cockpit: true }, undefined, tint)]));
-  const sweep = (cat) => hashOf(Parts.CATALOG.find((c) => c.id === cat).options.map((o) => car(ferrari, {}, Object.assign({}, Parts.getFactorySetup(ferrari), { [cat]: o.id }))));
+  const builds = (cat, extra = {}) => Parts.CATALOG.find((c) => c.id === cat).options.map((o) => car(ferrari, extra, Object.assign({}, Parts.getFactorySetup(ferrari), { [cat]: o.id })));
+  const sweep = (cat) => hashOf(builds(cat));
   got.engineSweep = sweep("engine");
   got.floorSweep = sweep("floor");
+  // Both shade paths (the rounded CarShade build and the flat one) for the rear wing and gearbox.
+  got.aeroSweep = hashOf([true, false].flatMap((smooth) => builds("aero", { smooth })));
+  got.gearboxSweep = hashOf([true, false].flatMap((smooth) => builds("gearbox", { smooth })));
   got.lods = hashOf([car(ferrari, { field: true }), car(ferrari, { silhouette: true })]);
   return got;
 }
@@ -64,13 +70,15 @@ const PIN = {
   exhaustSweep: "36e629f88f701c99",
   engineSweep: "988c0fa3a753b1eb",
   floorSweep: "881b2e4227ede588",
+  aeroSweep: "e26d8e37643631eb",
+  gearboxSweep: "d2873381dd225696",
   flame: "af95e502722bac0f",
   lods: "61c780d002d72c5e",
 };
 
-test("exhaust and pod inlet leaf moves: car meshes are byte-identical to the pre-move tip", () => {
+test("exhaust, pod inlet and rear assembly leaf moves: car meshes are byte-identical to the pre-move tip", () => {
   const got = measure();
   if (process.env.PIN_PRINT) { console.log(JSON.stringify(got, null, 2)); return; }
-  assert.equal(Object.keys(got).length, Teams.LIST.length + 6);
+  assert.equal(Object.keys(got).length, Teams.LIST.length + 8);
   assert.deepEqual(got, PIN);
 });
