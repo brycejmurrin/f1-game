@@ -1,1 +1,1 @@
-Fixed: Road-edge paint follows the pinched edge through Fuji's tight corners.
+Fixed: The default and WebGL2 renderers keep road-edge paint visible through Fuji's tight corners.

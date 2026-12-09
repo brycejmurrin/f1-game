@@ -2508,7 +2508,7 @@ test("no WGSL derivative sits where control flow can be non-uniform", () => {
                     // the defect in place. A pin copied from the source proves only that
                     // nobody changed it. tests/unit/wgsl-bindings.test.mjs now checks the
                     // property instead: no program may name another program's binding.
-                    /roadMarkings\(&albedo, &rough, vTrk, fwTrk, F\.pitLane, F\.pitBox, in\.wpos\.xz\);/,
+                    /roadMarkings\(&albedo, &rough, vTrk, fwTrk, F\.pitLane, F\.pitBox\);/,
                     // The one the first fix missed: this sits behind `if (detail
                     // > 0.001)`, so it must READ the hoisted footprint.
                     /let mnFpAbs = max\(fwWpos\.x, fwWpos\.z\);/]) {
@@ -2630,7 +2630,7 @@ test("WGSL derivative uniform control flow: fw1 is gone for good", () => {
 
 test("derivatives stay OUT of the material helper bodies (the WGSL NaN-white road)", () => {
   // The mechanism the hoist above fixes, pinned per-helper: these functions
-  // all early-return on per-fragment values (roadMarkings on trk.z > 0 — the
+  // all early-return on per-fragment values (roadMarkings on trk.z > 0.5 — the
   // road surface itself), so a derivative INSIDE any of them either
   // invalidates the whole lit pipeline (enforcing Dawn: WGX silently fell back
   // to GLX) or executes UNDEFINED values exactly where the returns diverge

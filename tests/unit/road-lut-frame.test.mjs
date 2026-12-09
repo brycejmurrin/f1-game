@@ -39,7 +39,6 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { loadBake, censusCircuit } from "../../tools/gfx/road-lut-census.mjs";
 
 // A frame SWAP is the defect. Real curvature at a hairpin tops out near 60.
@@ -91,45 +90,4 @@ test("the road LUT samples the centreline at lat 0, not the -0.30 m centre-line 
   const worst = Math.max(...lateral.map(Math.abs));
   assert.ok(worst < 1e-3,
     `a baked sample sits ${worst.toFixed(3)} m off the centreline — WGX road paint shifts sideways by that much vs GLX`);
-});
-
-test("the WGX road LUT stores left and right paint segments apart from nominal widths", () => {
-  const bake = loadBake();
-  const pos = [], trk = [], nominal = [];
-  for (let k = 0; k < 8; k++) {
-    for (const x of [-6, -0.3, 0.3, 6]) {
-      const width = k === 2 && x === -6 ? 5.5 : k === 3 && x === 6 ? 5.25 : 6;
-      const lat = Math.abs(x) === 6 ? Math.sign(x) * width : x;
-      pos.push(k * 4, 0, lat);
-      nominal.push(k * 4, lat, 6);
-      trk.push(k * 4, lat, width);
-    }
-  }
-  const base = bake(pos, nominal);
-  const clamped = bake(pos, trk);
-  assert.deepEqual(clamped.slice(0, base.length), base, "nominal LUT remains exact for puddles, painted pits and terrain");
-  const paint = clamped.slice(base.length + 4);
-  const expected = [4, -5.9, 8, -5.4, 8, -5.4, 12, -5.9, 8, 5.9, 12, 5.15, 12, 5.15, 16, 5.9];
-  assert.equal(clamped[base.length], expected.length / 4);
-  assert.equal(paint.length, expected.length);
-  expected.forEach((value, i) => assert.ok(Math.abs(paint[i] - value) < 1e-6));
-
-  // WGX binds the full allocation in 64-float blocks. A zero-padded vec4
-  // represents a spurious stripe directly on the centreline at world origin.
-  for (const lut of [base, clamped]) {
-    const padded = new Float32Array(Math.ceil(lut.length / 64) * 64);
-    padded.set(lut);
-    assert.deepEqual([...padded.slice(-4)], [0, 0, 0, 0]);
-    const first = 8 + padded[6] * padded[7] * 16 * 4;
-    const count = padded[first];
-    const segments = padded.slice(first + 4, first + 4 + count * 4);
-    assert.deepEqual(segments, lut === base ? new Float32Array() : paint);
-    for (let i = 0; i < segments.length; i += 4) {
-      const [, az, , bz] = segments.subarray(i, i + 4);
-      assert.ok((az > 1 && bz > 1) || (az < -1 && bz < -1),
-        "the ordinary centreline at origin stays outside the sparse stripe override");
-    }
-  }
-  const shader = readFileSync(new URL("../../js/render/webgpu/wgsl-chunks.js", import.meta.url), "utf8");
-  assert.match(shader, /let count = min\(u32\(matTrkArr\[first\]\.x\), end - first - 1u\);\s+var closest = 1\.0;\s+for \(var i = 0u; i < count; i \+= 1u\) \{\s+let edge = matTrkArr\[first \+ 1u \+ i\];/);
 });
