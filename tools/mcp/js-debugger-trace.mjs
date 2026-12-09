@@ -326,7 +326,7 @@ export function hitchWindowsFromCpuProfile(profile, { thresholdMs = 50, maxWindo
 
 /**
  * Summarise a SamplingHeapProfile (HeapProfiler.stopSampling).
- * Walks the tree summing selfSize; returns top sites by allocated bytes.
+ * Counts protocol samples separately from tree nodes with positive selfSize.
  */
 export function summarizeHeapSample(profile, { top = 20 } = {}) {
   const head = profile?.head;
@@ -346,7 +346,8 @@ export function summarizeHeapSample(profile, { top = 20 } = {}) {
     kind: "heap",
     totalBytes,
     totalKb: Math.round(totalBytes / 1024),
-    samples: rows.length,
+    samples: Array.isArray(profile.samples) ? profile.samples.length : null,
+    allocationNodes: rows.length,
     top: rows.slice(0, top).map(r => ({
       name: r.name, kb: Math.round(r.bytes / 1024),
       pct: totalBytes ? +(100 * r.bytes / totalBytes).toFixed(1) : 0,

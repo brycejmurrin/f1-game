@@ -85,6 +85,30 @@ test("bad_args names the way forward: required hint, did-you-mean, valid keys, g
   assert.match(type.message, /frac must be number, got string/);
 });
 
+test("track model inventory forwards the exact continuation version through MCP and the raw CLI", () => {
+  const expectedVersion = `sha256:${"0".repeat(64)}`;
+  const request = { track: "spa", offset: 1, limit: 1, includeUnused: true, expectedVersion, dryRun: true };
+  const dryRun = callCli("apex_track_model_usage", request);
+  assert.equal(dryRun.status, 0, dryRun.stderr || dryRun.stdout);
+  const { argv } = JSON.parse(dryRun.stdout);
+  assert.deepEqual(argv.slice(2), ["--track", "spa", "--offset", "1", "--limit", "1",
+    "--expected-version", expectedVersion, "--include-unused"]);
+
+  const raw = spawnSync(argv[0], argv.slice(1), { cwd: ROOT, encoding: "utf8", timeout: 30000 });
+  assert.equal(raw.status, 1, raw.error?.message || raw.stderr || raw.stdout);
+  const refusal = JSON.parse(raw.stdout);
+  assert.equal(refusal.error, "inventory_version_mismatch");
+  assert.equal(refusal.expectedVersion, expectedVersion);
+  const digest = Buffer.from(refusal.inventoryVersion.slice(7), "hex");
+  assert.equal(digest.length, 32);
+  assert.equal(refusal.inventoryVersion, `sha256:${digest.toString("hex")}`);
+  assert.equal(Object.hasOwn(refusal, "rows"), false);
+
+  const invalid = callCli("apex_track_model_usage", { ...request, expectedVersion: `sha256:${"z".repeat(64)}` });
+  assert.equal(invalid.status, 1, invalid.stderr);
+  assert.equal(JSON.parse(invalid.stdout).error, "bad_args");
+});
+
 test("parity, survey and spec selectors survive local discovery and the configured host-facing adapter", async (t) => {
   const local = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools;
   const client = new Client({ name: "selector-schema-test", version: "1" });
