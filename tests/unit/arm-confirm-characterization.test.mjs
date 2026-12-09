@@ -18,15 +18,16 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { seedSaveMigrate, seedSaveFile } from "../helpers/seed-save-migrate.mjs";
 import { camModesStub } from "../helpers/camera-modes.mjs";
-import { read } from "../helpers/root.mjs";
 import { GAME_REL, symbolSource } from "../helpers/game-source.mjs";
+import gameVm from "../../tools/lib/game-vm.cjs";
 
-const run = (ctx, file, src = read(file)) => vm.runInContext(src, ctx, { filename: absSrc(file) });
+const { loadJs } = gameVm;
 
 // A manual clock: setTimeout/clearTimeout queue, performance.now() on the same time line, and
 // advance(ms) firing every due callback in (due time, insertion) order.
@@ -62,7 +63,7 @@ function loadArmConfirm() {
   seedLog(ctx);
   loadDom(ctx);
   if (vm.runInContext("typeof Dom.armConfirm", ctx) === "function") return { clock, dom, armConfirm: vm.runInContext("Dom.armConfirm", ctx) };
-  run(ctx, GAME_REL, symbolSource("function armConfirm(btn, armedText, action)"));
+  vm.runInContext(symbolSource("function armConfirm(btn, armedText, action)"), ctx, { filename: absSrc(GAME_REL) });
   return { clock, dom, armConfirm: vm.runInContext("armConfirm", ctx) };
 }
 
@@ -114,20 +115,17 @@ function bootFiles() {
     GameAudio: {}, Input: { keysAreDefault: () => true, padsAreDefault: () => true },
     GfxQuality: { defaultId: () => "high", isIPhone: () => false },
     GarageDefaults: { has: () => false, file: () => ({ format: "apex26-garage-v1", garage: { team: 0 } }) },
-    localStorage: {
-      get length() { return disk.size; }, key: (i) => [...disk.keys()][i],
-      getItem: (k) => (disk.has(k) ? disk.get(k) : null), setItem: (k, v) => disk.set(k, v), removeItem: (k) => disk.delete(k),
-    },
+    localStorage: makeStorage(disk),
   };
   sb.window = sb;
   const ctx = ensureM4(vm.createContext(sb));
   seedSaveMigrate(ctx);
-  run(ctx, "js/core/store.js");
+  loadJs(ctx, "js/core/store.js");
   sb.GameStore = vm.runInContext("GameStore", ctx);
-  for (const f of ["js/ui/dock-layout.js", "js/input/controller-profiles.js", "js/car/custom-liveries.js", "js/ui/settings-export.js"]) run(ctx, f);
+  for (const f of ["js/ui/dock-layout.js", "js/input/controller-profiles.js", "js/car/custom-liveries.js", "js/ui/settings-export.js"]) loadJs(ctx, f);
   loadDom(ctx);
   seedSaveFile(ctx);
-  run(ctx, "js/ui/settings-export-body.js");
+  loadJs(ctx, "js/ui/settings-export-body.js");
   const SettingsExport = vm.runInContext("SettingsExport", ctx);
   SettingsExport.create({ gfx: { isMobile: false }, soundOn: false });
   dom.body.appendChild(SettingsExport.garageRow());
@@ -206,7 +204,7 @@ function bootPause() {
     ...timerGlobals(clock), GameStore: { store: { get: (k, d) => (store.has(k) ? store.get(k) : d), set: (k, v) => store.set(k, v) } } });
   seedLog(ctx);
   loadDom(ctx);
-  run(ctx, "js/ui/pause-opts.js", read("js/ui/pause-opts.js").replace(/^const\b/gm, "var"));
+  loadJs(ctx, "js/ui/pause-opts.js", { constToVar: true });
   function press(btn, extra = { isTrusted: false, detail: 0 }) {
     let stopped = false;
     const ev = { type: "click", target: btn, timeStamp: clock.now(), ...extra,
@@ -285,7 +283,7 @@ function bootLightTuner() {
   ctx.window = ctx;
   seedLog(ctx);
   loadDom(ctx);
-  run(ctx, "js/lighting/tuner-panel.js", read("js/lighting/tuner-panel.js") + "\n;globalThis.__panel = TunerPanel;");
+  loadJs(ctx, "js/lighting/tuner-panel.js", { tail: "\n;globalThis.__panel = TunerPanel;" });
   const G = { $: (id) => dom.byId(id), els: {}, ltKey: () => "monza|day|dry", setLightTune: () => true,
     persistLightTune() {}, applyLightTune() {}, setTimeOfDay: () => "day", weather: () => "dry", track: { def: { name: "Monza" } },
     copyLightTune: (id) => { copies.push(id); return { ok: true, tracks: 3, undo: {} }; }, restoreLightTune: () => true };
@@ -350,12 +348,11 @@ function bootCamTuner() {
   const ctx = vm.createContext(sb);
   seedLog(ctx);
   loadDom(ctx);
-  const varRead = (f) => read(f).replace(/^const\b/gm, "var");
-  run(ctx, "js/track/core/space.js", varRead("js/track/core/space.js"));
-  run(ctx, "js/camera/offsets.js", varRead("js/camera/offsets.js"));
+  loadJs(ctx, "js/track/core/space.js", { constToVar: true });
+  loadJs(ctx, "js/camera/offsets.js", { constToVar: true });
   ctx.CamTune.bindContext(() => ({ track: G.track.def.id, car: sb.Teams.LIST[G.teamIdx].id }));
   ctx.CamModes = camModesStub([{ id: "chase", label: "CHASE" }, { id: "cockpit", label: "COCKPIT" }]);
-  run(ctx, "js/camera/tuner-panel.js", varRead("js/camera/tuner-panel.js") + "\n;globalThis.__panel = CamTunerEditor;");
+  loadJs(ctx, "js/camera/tuner-panel.js", { constToVar: true, tail: "\n;globalThis.__panel = CamTunerEditor;" });
   ctx.__panel.create(G).buildCamTunePanel();
   return { clock, btn: dom.byId("ct-copy-all-btn") };
 }
