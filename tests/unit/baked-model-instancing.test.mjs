@@ -272,8 +272,10 @@ test("track model usage distinguishes missing lookups, recorded placements, and 
   assert.equal(first.total, 4);
   assert.equal(first.nextOffset, 2);
   assert.deepEqual(first.rows, observed.rows.slice(0, 2));
-  const second = run({ includeUnused: true, limit: 2, offset: first.nextOffset });
+  const second = run({ includeUnused: true, limit: 2, offset: first.nextOffset, expectedVersion: first.inventoryVersion });
   assert.equal(second.nextOffset, null);
+  assert.equal(second.inventoryVersion, first.inventoryVersion);
+  assert.equal(second.paginationBinding, "version_bound");
   assert.deepEqual(second.summary, observed.summary);
   assert.deepEqual(second.rows, [
     observed.rows[2],
@@ -288,13 +290,78 @@ test("track model usage distinguishes missing lookups, recorded placements, and 
   assert.equal(releases, 3);
 });
 
+test("track model inventory continuations bind all rows and the effective query", () => {
+  let ids = ["d", "b", "c"];
+  const assets = { modelSync() { return {}; } };
+  let builds = 0;
+  const run = options => trackModelUsage({ track: "spa", ...options }, {
+    readManifest: () => ({ models: Object.fromEntries(ids.map(id => [id, { md5: `${id}-declared` }])) }),
+    createContext: () => ({
+      sandbox: { Assets: assets },
+      Tracks: {
+        LIST: [{ id: "spa" }, { id: "monza" }],
+        build() {
+          builds++;
+          for (const id of ids) assets.modelSync(id);
+          return {};
+        },
+      },
+      mark: () => 0, trim() {}, release() {},
+    }),
+  });
+  const first = run({ limit: 1 });
+  const digest = Buffer.from(first.inventoryVersion.slice(7), "hex");
+  assert.equal(digest.length, 32);
+  assert.equal(first.inventoryVersion, `sha256:${digest.toString("hex")}`);
+  assert.equal(first.paginationBinding, "first_page");
+  assert.deepEqual(first.rows.map(row => row.modelId), ["b"]);
+
+  ids.reverse(); // Input order changes, but the complete returned inventory is sorted.
+  const next = run({ offset: first.nextOffset, limit: 2, expectedVersion: first.inventoryVersion });
+  assert.equal(next.inventoryVersion, first.inventoryVersion);
+  assert.equal(next.paginationBinding, "version_bound");
+  assert.deepEqual(next.rows.map(row => row.modelId), ["c", "d"]);
+  const empty = run({ offset: first.total, expectedVersion: first.inventoryVersion });
+  assert.equal(empty.inventoryVersion, first.inventoryVersion);
+  assert.deepEqual(empty.rows, []);
+  assert.equal(empty.nextOffset, null);
+
+  for (const options of [{ track: "monza" }, { includeUnused: true }]) {
+    const otherQuery = run(options);
+    assert.equal(otherQuery.total, first.total);
+    assert.deepEqual(otherQuery.rows.slice(0, 1), first.rows);
+    assert.equal(run({ ...options, offset: first.nextOffset, expectedVersion: first.inventoryVersion }).error,
+      "inventory_version_mismatch");
+  }
+  const unknown = run({ expectedVersion: `sha256:${"0".repeat(64)}` });
+  assert.equal(unknown.error, "inventory_version_mismatch");
+  const buildsBeforeInvalid = builds;
+  assert.equal(run({ expectedVersion: "bad" }).error, "bad_args");
+  assert.equal(builds, buildsBeforeInvalid, "invalid tokens do not start the track VM");
+
+  ids = ["a", "b", "d"]; // Same total and source, but offset 1 would now repeat the old first row.
+  const changed = run({ offset: first.nextOffset, expectedVersion: first.inventoryVersion });
+  assert.equal(changed.error, "inventory_version_mismatch");
+  assert.equal(changed.expectedVersion, first.inventoryVersion);
+  assert.deepEqual(changed.source, first.source);
+  assert.notEqual(changed.inventoryVersion, first.inventoryVersion);
+  assert.equal(Object.hasOwn(changed, "rows"), false);
+  assert.equal(Object.hasOwn(changed, "nextOffset"), false);
+  const unbound = run({ offset: first.nextOffset, limit: 1 });
+  assert.equal(unbound.paginationBinding, "unbound");
+  assert.equal(unbound.total, first.total);
+  assert.deepEqual(unbound.rows, first.rows);
+  assert.equal(unbound.inventoryVersion, changed.inventoryVersion);
+});
+
 test("track model usage CLI reports Spa's engine-implied pines and refuses unbounded inputs", () => {
   const cli = (...args) => nodeRun(modelUsageCli, args, {}, { timeout: 30000 });
   const help = cli("--help");
   assert.equal(help.status, 0, help.stderr);
-  assert.equal(help.stdout.split("\n")[0], "Usage: node tools/track/track-model-usage.cjs --track ID [--limit 1..100] [--offset 0..100000] [--include-unused]");
+  assert.equal(help.stdout.split("\n")[0], "Usage: node tools/track/track-model-usage.cjs --track ID [--limit 1..100] [--offset 0..100000] [--include-unused] [--expected-version VERSION]");
   for (const args of [[], ["--track", "typo"], ["--track", "spa", "--limit", "101"],
-    ["--track", "spa", "--offset", "100001"], ["--track", "spa", "--extra"]]) {
+    ["--track", "spa", "--offset", "100001"], ["--track", "spa", "--extra"],
+    ["--track", "spa", "--expected-version", "invalid"], ["--track", "spa", "--expected-version"]]) {
     const refused = cli(...args);
     assert.equal(refused.status, 2, refused.stderr);
     assert.equal(JSON.parse(refused.stdout).error, "bad_args");

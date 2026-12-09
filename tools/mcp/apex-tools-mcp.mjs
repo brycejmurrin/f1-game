@@ -821,9 +821,10 @@ const CATALOG = [
     inputSchema: {
       type: "object", required: ["track"], properties: {
         track: { type: "string", description: "Canonical circuit id from apex_catalog." },
-        offset: { type: "integer", minimum: 0, maximum: 100000, description: "Skip rows in model id order." },
+        offset: { type: "integer", minimum: 0, maximum: 100000, description: "Pass nextOffset with expectedVersion to continue. An offset alone is unbound." },
         limit: { type: "integer", minimum: 1, maximum: 100, description: "Rows to return, default 25." },
         includeUnused: { type: "boolean", description: "Include unused manifest entries." },
+        expectedVersion: { type: "string", pattern: "^sha256:[a-f0-9]{64}$", description: "Exact inventoryVersion from the first page for the same track and includeUnused setting." },
         dryRun: { type: "boolean" },
       },
     },
@@ -1967,11 +1968,16 @@ function buildArgv(name, args) {
       if (args.budgetMin != null) argv.push("--budget-min", String(args.budgetMin));
       return argv;
     }
-    case "apex_track_model_usage":
+    case "apex_track_model_usage": {
+      if (args.expectedVersion !== undefined && !/^sha256:[a-f0-9]{64}$/.test(args.expectedVersion)) {
+        badArgs("expectedVersion must be sha256: followed by 64 lowercase hexadecimal digits", "Use the first page's exact inventoryVersion.");
+      }
       return [...nodeTool("track/track-model-usage.cjs"), "--track", args.track,
         ...(args.offset !== undefined ? ["--offset", String(args.offset)] : []),
         ...(args.limit !== undefined ? ["--limit", String(args.limit)] : []),
+        ...(args.expectedVersion !== undefined ? ["--expected-version", args.expectedVersion] : []),
         ...(args.includeUnused ? ["--include-unused"] : [])];
+    }
     case "apex_graph_parity": {
       if (!args.base) {
         badArgs(
@@ -3206,7 +3212,8 @@ const OUTPUT_SCHEMAS = {
     error: S("string"), message: S("string"), fix: S("string") } },
   apex_track_model_usage: cliOut({ ok: S("boolean"), track: S("string"), browser: S("boolean"), mode: S("string"), source: S("object"),
     summary: S("object"), fallback: S("string"), rows: S("array"), total: S("integer"), offset: S("integer"), limit: S("integer"),
-    includeUnused: S("boolean"), nextOffset: S(["integer", "null"]), limitation: S("string") }),
+    includeUnused: S("boolean"), inventoryVersion: S("string"), expectedVersion: S("string"),
+    paginationBinding: { enum: ["first_page", "version_bound", "unbound"] }, nextOffset: S(["integer", "null"]), limitation: S("string") }),
   apex_evidence_compare: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), width: S("integer"), height: S("integer"),
     provenance: S("object"), pixels: S("object"), heatmap: S(["object", "null"]), error: S("string"), message: S("string"), fix: S("string") } },
   apex_hud_shot: HUD_RESULT_SCHEMA,
