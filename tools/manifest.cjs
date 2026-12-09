@@ -1267,6 +1267,7 @@ const LAZY_RACE_SESSION = [
   "js/race/stopped-cars.js", // StoppedCars: cars stopped on the road, RaceControl's second hazard source (W34)
   "js/race/retired-card.js", // RetiredCard: a retired solo player's RETIRED card + SKIP TO RESULTS (W34); RaceControl typeof-guards it
   "js/race/race-insights.js", // RaceInsights.create(G): the drill engine (#7883 R7); its one caller is the coach body below
+  "js/race/coach-tips.js", // CoachTips: the coach body's read-only tip classifier (#9577 m3); the body calls it at call time
   "js/race/driving-coach.js", // DrivingCoachBody: the coach (#4748); the FULL façade js/race/driving-coach-boot.js creates it once it lands
   "js/ui/hud-inputs.js",     // HudInputs: opt-in INPUTS trace + pause REVIEW INPUTS (mounts itself); GameHud typeof-guards it (#5682)
 ];

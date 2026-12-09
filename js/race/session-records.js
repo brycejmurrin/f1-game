@@ -2,6 +2,41 @@
 "use strict";
 var SessionRecords = (function () {
   const PHYS = SessionPhys.PHYS;
+  // #9564: the best TT medal per circuit × record class (the Ghost.contextKey class `key` below), apex26.ttMedals.v1 =
+  // {"<circuit>": {"<class key>": "gold"}}. Kept apart from the ghost, so clearing or replacing a ghost keeps the medal;
+  // never downgraded. Readers: CircuitDetailsPanel (title screen), ProgressBackup (SAVE FILE).
+  const MEDALS_KEY = "ttMedals.v1", MEDAL_CLASSES_MAX = 48;
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const isObj = (v) => M4.isObj(v);   // read at call time: SessionRecords evaluates before some loaders seed M4
+  const medalRank = (m) => (typeof m === "string" && own(Quali.MEDAL_RANK, m) ? Quali.MEDAL_RANK[m] : 0);
+  function medalsOf(store, circuit) {
+    let all = null;
+    try { all = store && store.get(MEDALS_KEY, null); } catch (_) { all = null; }
+    all = isObj(all) ? all : {};
+    return { all, row: typeof circuit === "string" && own(all, circuit) && isObj(all[circuit]) ? all[circuit] : {} };
+  }
+  /** Keep `medal` for circuit × class when it beats the stored one. True when it was written. */
+  function recordMedal(store, circuit, cls, medal) {
+    if (!store || !medalRank(medal) || typeof circuit !== "string" || !circuit || typeof cls !== "string" || !cls) return false;
+    const { all, row } = medalsOf(store, circuit);
+    if (own(row, cls) && medalRank(row[cls]) >= medalRank(medal)) return false;
+    const next = { ...row };
+    delete next[cls];
+    next[cls] = medal;
+    // Bounded per circuit: past the cap the oldest of the lowest medals goes, never the one just won.
+    for (let keys = Object.keys(next); keys.length > MEDAL_CLASSES_MAX; keys = Object.keys(next)) {
+      const drop = keys.slice(0, -1).reduce((a, k) => (medalRank(next[k]) < medalRank(next[a]) ? k : a));
+      delete next[drop];
+    }
+    try { store.set(MEDALS_KEY, { ...all, [circuit]: next }); return true; } catch (_) { return false; }   // never blocks the lap's ghost save
+  }
+  /** The best stored medal for a circuit, over `classes` (default: every class), or null. */
+  function bestMedal(store, circuit, classes) {
+    const { row } = medalsOf(store, circuit);
+    let top = null;
+    for (const k of classes || Object.keys(row)) if (own(row, k) && medalRank(row[k]) > medalRank(top)) top = row[k];
+    return top;
+  }
   function create(G) {
     let key = null, revision = -1, spoiled = false, dailyRestore = null, assistRestore = null;
     let comparedGuest = null, comparedKey = null;
@@ -135,6 +170,7 @@ var SessionRecords = (function () {
       // #5588 B: a ghost is only replaced by a FASTER lap, so it keeps the better of the held and the new medal.
       const fresh = Quali.medalFor(lapTime, pole), held = Ghost.medal(), R = Quali.MEDAL_RANK, prev = Ghost.bestTime();
       const medal = (R[held] || 0) > (R[fresh] || 0) ? held : fresh;
+      if (medal) recordMedal(G.store, G.track.def.id, key, medal);   // #9564: the held ghost's medal migrates in too
       // prevBest: the PB this lap replaced, so YOUR PB can show the gain (it read +0.000 on every record, #5672).
       const up = Ghost.finishLap(lapTime, { medal, pole: +pole.toFixed(3), context: key,
         pace: G.PACE, difficulty: G.difficulty, weather: G.raceWeather, prevBest: isFinite(prev) ? prev : null });
@@ -161,10 +197,12 @@ var SessionRecords = (function () {
       return true;
     }
     function board(id) { return id === Ghost.track() ? comparableBoard(id) : GameStore.ttBoard(id); }
+    // The best medal ever won in this circuit × class (a TT's historic tyre-wear keys count as this class).
+    function classMedal() { return G.track ? bestMedal(G.store, G.track.def.id, comparableKeys()) : null; }
     return { begin, current, config, sample, sampleInput, accept, board, invalidate, finish, prepareDaily, restoreDaily, key: () => key,
-      acceptedBest, acceptedNewRecord, acceptedPriorBest, matchesContext };
+      acceptedBest, acceptedNewRecord, acceptedPriorBest, matchesContext, classMedal };
   }
   // PHYS stays on SessionPhys (boot) and is module-local here via SessionPhys.PHYS.
-  return { create };
+  return { create, MEDALS_KEY, recordMedal, bestMedal };
 })();
 Object.freeze(SessionRecords);

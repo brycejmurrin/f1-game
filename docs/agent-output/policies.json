@@ -761,6 +761,11 @@
       "presentation": "native",
       "preserve": "Library: handoffLease / leaseState / ownerEvents / adoptedUnleased over a PR body and its comments; no CLI output"
     },
+    "tools/ci/lib/brief-from-issue.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: specFromIssue launch spec (or a refusal with its exit code) from an issue body, the body parsers and launchTitle; no CLI output"
+    },
     "tools/ci/lib/conclusions.mjs": {
       "action": "keep-native",
       "presentation": "native",

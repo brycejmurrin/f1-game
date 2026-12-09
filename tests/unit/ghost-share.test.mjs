@@ -693,6 +693,20 @@ test("CLEAR GHOST rebuilds the sheet inside TopModal.keepFocus on the results ro
   assert.equal(scopes[0], h.G.els.results, "focus is kept within #results across the rebuild");
 });
 
+test("#9564: the TT sheet's BEST EVER MEDAL line reads the stored class medal and survives CLEAR GHOST", () => {
+  const none = resultsHarness({ ghost: fixture });
+  assert.equal(none.dom.has("res-tt-best-medal"), false, "no stored medal: no line");
+  let rebuilt = 0;
+  const TopModal = { keepFocus(scope, fn) { rebuilt++; fn(); } };
+  const h = resultsHarness({ ghost: fixture, records: { classMedal: () => "gold" }, extra: { TopModal } });
+  const line = () => h.dom.byId("res-tt-best-medal").children.map((c) => c.textContent).join(" ");
+  assert.equal(line(), "BEST EVER MEDAL GOLD");
+  const clr = h.dom.byId("res-ghost-clear");
+  clr.onclick(); clr.onclick();
+  assert.equal(rebuilt, 1, "the PB ghost was cleared and the sheet rebuilt");
+  assert.equal(line(), "BEST EVER MEDAL GOLD", "the rebuilt sheet still shows the stored medal");
+});
+
 test("Results retains the clear control on refusal and keeps the local PB when clearing a guest", () => {
   let allowed = false, writes = 0, rebuilt = 0;
   const TopModal = { keepFocus(scope, fn) { rebuilt++; fn(); } };

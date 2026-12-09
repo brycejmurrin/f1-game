@@ -1,0 +1,183 @@
+/* tt-medals.test.mjs — #9564 (#6884 A2): the best Time Trial medal per circuit × record class, kept in
+ * apex26.ttMedals.v1 apart from the ghost. Real SessionRecords (store + finish), real Quali ranks, real
+ * ProgressBackup over the real GameStore (SAVE FILE), and the Circuit Details panel's medal line.
+ * Run: node --test tests/unit/tt-medals.test.mjs
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { seedLog } from "../helpers/seed-log.mjs";
+import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { fnSource } from "../helpers/fn-source.mjs";
+import { read } from "../helpers/root.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
+
+const plain = (v) => JSON.parse(JSON.stringify(v));   // values cross the VM realm
+
+function memStore(init = {}) {
+  const data = new Map(Object.entries(init).map(([k, v]) => [k, JSON.stringify(v)]));
+  return { rev: 1, data,
+    get: (k, d) => (data.has(k) ? JSON.parse(data.get(k)) : d),
+    set: (k, v) => { data.set(k, JSON.stringify(v)); return true; } };
+}
+
+/** Real SessionRecords + Quali over a stub Ghost (only a FASTER lap replaces it, like js/car/ghost.js). */
+function records(store = memStore()) {
+  let ghost = null;
+  const Ghost = {
+    contextKey: (c) => JSON.stringify(c), setTrack() {}, envelope: () => null, startLap() {}, record() {},
+    bestTime: () => (ghost ? ghost.time : Infinity), medal: () => (ghost ? ghost.meta.medal : null),
+    finishLap: (t, meta) => { if (ghost && t >= ghost.time) return false; ghost = { time: t, meta }; return true; },
+  };
+  const G = { player: { team: { id: "mclaren" }, tierV: 1, code: "NOR", name: "Norris" },
+    track: { def: { id: "monza" }, n: 1, total: 1 }, session: "tt", raceWeather: "dry", difficulty: "normal",
+    raceTimeOfDay: "day", store, PACE: 0.84, ttRecord: Infinity, fmtTime: (t) => t.toFixed(3),
+    recordControls: () => "keys", announce() {}, daily: { current: () => null, isActive: () => false, record() {} } };
+  const ctx = vm.createContext({ G, Ghost, Teams: { LIST: [{ id: "mclaren" }] }, Input: { setSteerSpeedRef() {} },
+    PhysicsConsts: { REVISION: 1 }, GameStore: { ttBoard: () => [], ttBoardAdd() {} } });
+  seedLog(ctx);
+  loadJs(ctx, "js/race/quali-model.js");
+  vm.runInContext("globalThis.Quali = Quali;", ctx);
+  vm.runInContext(read("js/race/session-phys.js") + ";globalThis.SessionPhys = SessionPhys;", ctx, { filename: absSrc("js/race/session-phys.js") });
+  ensureM4(ctx); loadJs(ctx, "js/race/session-records.js");
+  const S = vm.runInContext("SessionRecords", ctx);
+  const rec = S.create(G);
+  rec.begin();
+  return { S, G, rec, store, clearGhost: () => { ghost = null; } };
+}
+
+test("bronze → gold → silver for one circuit × class leaves gold; another class is independent", () => {
+  const { S, store } = records();
+  assert.equal(S.MEDALS_KEY, "ttMedals.v1");
+  assert.equal(S.recordMedal(store, "monza", "A", "bronze"), true);
+  assert.equal(S.recordMedal(store, "monza", "A", "gold"), true);
+  assert.equal(S.recordMedal(store, "monza", "A", "silver"), false, "never downgraded");
+  assert.equal(S.bestMedal(store, "monza", ["A"]), "gold");
+  assert.equal(S.recordMedal(store, "monza", "B", "bronze"), true);
+  assert.equal(S.bestMedal(store, "monza", ["B"]), "bronze", "class B keeps its own medal");
+  assert.equal(S.bestMedal(store, "monza"), "gold", "over every class: the best");
+  assert.equal(S.bestMedal(store, "spa"), null);
+  assert.deepEqual(plain(store.get("ttMedals.v1")), { monza: { A: "gold", B: "bronze" } });
+  assert.equal(S.recordMedal(store, "monza", "A", "platinum"), false, "an unknown tier writes nothing");
+  assert.equal(S.recordMedal(store, "monza", "A", "toString"), false);
+});
+
+test("a malformed stored value reads as empty, does not throw, and the next medal replaces it", () => {
+  for (const bad of ["garbage", 7, [], null, { monza: "gold" }, { monza: ["gold"] }, { monza: { A: "toString", B: 3 } }]) {
+    const { S, store } = records(memStore({ "ttMedals.v1": bad }));
+    assert.equal(S.bestMedal(store, "monza"), null, JSON.stringify(bad));
+    assert.equal(S.bestMedal(store, "monza", ["A", "constructor", "__proto__"]), null);
+    assert.equal(S.recordMedal(store, "monza", "A", "silver"), true);
+    assert.equal(S.bestMedal(store, "monza", ["A"]), "silver");
+  }
+  const throwing = { get() { throw new Error("blocked disk"); }, set() {} };
+  const { S } = records();
+  assert.equal(S.bestMedal(throwing, "monza"), null);
+  const full = { get: () => null, set() { throw new Error("quota"); } };
+  assert.equal(S.recordMedal(full, "monza", "A", "gold"), false, "a failed write is swallowed, never thrown into the lap");
+});
+
+test("finish() stores the lap's medal under the record class, and clearing the ghost keeps it", () => {
+  const h = records();
+  const pole = 80;
+  assert.equal(h.rec.finish(85, [], pole), true);              // within 7 %: bronze
+  assert.equal(h.rec.classMedal(), "bronze");
+  assert.equal(h.rec.finish(79.9, [], pole), true);            // beats pole: gold
+  assert.equal(h.rec.classMedal(), "gold");
+  const row = plain(h.store.get("ttMedals.v1")).monza;
+  assert.deepEqual(Object.values(row), ["gold"]);
+  assert.equal(Object.keys(row)[0], h.rec.key(), "keyed by the class SessionRecords stamps on the ghost");
+  h.clearGhost();                                              // results sheet: ✕ CLEAR GHOST, confirmed
+  assert.equal(h.rec.classMedal(), "gold", "the stored medal outlives the ghost");
+  assert.equal(h.rec.finish(82, [], pole), true);              // a silver lap on an empty ghost
+  assert.equal(h.rec.classMedal(), "gold", "and a later, lower medal never downgrades it");
+});
+
+test("a held ghost medal migrates into the store on the class's next accepted lap", () => {
+  const h = records();
+  h.rec.finish(79, [], 80);                                    // gold ghost, stored
+  h.store.data.delete("ttMedals.v1");                          // a device from before #9564
+  h.rec.finish(90, [], 80);                                    // slower, no medal: the ghost (gold) is kept
+  assert.equal(h.rec.classMedal(), "gold");
+});
+
+/** One device for the SAVE FILE: the real GameStore over its own localStorage, plus ProgressBackup. */
+function device(disk = {}) {
+  const map = new Map(Object.entries(disk).map(([k, v]) => ["apex26." + k, JSON.stringify(v)]));
+  const sb = {
+    Math, Object, Array, Number, JSON, Map, Set, Date, String, setTimeout: () => 0, clearTimeout() {},
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    localStorage: {
+      get length() { return map.size; },
+      key(i) { return Array.from(map.keys())[i]; },
+      getItem(k) { const v = map.get(k); return v === undefined ? null : v; },
+      setItem(k, v) { map.set(k, String(v)); },
+      removeItem(k) { map.delete(k); },
+    },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  seedSaveMigrate(ctx);
+  vm.runInContext(read("js/core/save-schema-registry.js"), ctx, { filename: absSrc("js/core/save-schema-registry.js") });
+  vm.runInContext(read("js/core/store.js"), ctx, { filename: absSrc("js/core/store.js") });
+  vm.runInContext(read("js/race/mastery-store.js"), ctx, { filename: absSrc("js/race/mastery-store.js") });
+  ensureM4(ctx);
+  vm.runInContext(read("js/ui/progress-backup.js").replace(/^const\b/m, "var"), ctx, { filename: absSrc("js/ui/progress-backup.js") });
+  const P = ctx.ProgressBackup;
+  const disk1 = (k) => { const v = map.get("apex26." + k); return v === undefined ? undefined : JSON.parse(v); };
+  return { collect: () => plain(P.collect()), apply: (bag) => plain(P.apply(bag)), disk: disk1,
+    resolve: (k) => plain(vm.runInContext("SaveSchemaRegistry", ctx).resolve(k)) };
+}
+const CLS = JSON.stringify({ circuit: "monza", physics: 1 });
+
+test("ttMedals.v1 is a registered progress row and round-trips through the SAVE FILE progress section", () => {
+  const a = device({ "ttMedals.v1": { monza: { [CLS]: "gold" }, spa: { B: "bronze" } } });
+  assert.equal(a.resolve("apex26.ttMedals.v1").owner, "js/race/session-records.js");
+  assert.equal(a.resolve("apex26.ttMedals.v1").section, "progress");
+  const file = JSON.parse(JSON.stringify({ progress: a.collect() }));
+  assert.deepEqual(file.progress.ttMedals, { monza: { [CLS]: "gold" }, spa: { B: "bronze" } });
+  const b = device();
+  const r = b.apply(file.progress);
+  assert.equal(r.rejected, 0);
+  assert.deepEqual(b.disk("ttMedals.v1"), { monza: { [CLS]: "gold" }, spa: { B: "bronze" } });
+});
+
+test("import merges medals per circuit × class: the better medal wins, nothing is downgraded", () => {
+  const b = device({ "ttMedals.v1": { monza: { [CLS]: "silver", C: "gold" } } });
+  b.apply({ ttMedals: { monza: { [CLS]: "gold", C: "bronze", D: "bronze" }, spa: { B: "silver" } } });
+  assert.deepEqual(b.disk("ttMedals.v1"), { monza: { [CLS]: "gold", C: "gold", D: "bronze" }, spa: { B: "silver" } });
+  const again = b.apply({ ttMedals: { monza: { C: "silver" } } });
+  assert.equal(again.skipped, 1, "nothing better: no write");
+  const bad = b.apply({ ttMedals: { "bad id!\u0000": { A: "gold" }, monza: { A: "platinum" }, __proto__: { A: "gold" } } });
+  assert.equal(bad.rejected, 1, "a section with no valid row is rejected");
+  assert.deepEqual(b.disk("ttMedals.v1").monza, { [CLS]: "gold", C: "gold", D: "bronze" });
+  assert.equal(device().collect().ttMedals, undefined, "an empty device exports no ttMedals");
+});
+
+test("Circuit Details shows the circuit's best TT medal, and nothing for a circuit without one", () => {
+  const SRC = read("js/ui/circuit-details-panel.js");
+  const nodes = new Map();
+  const node = (id) => ({ id, hidden: false, textContent: "", style: {}, className: "", nextSibling: null });
+  const meta = node("track-detail-meta");
+  meta.parentNode = { insertBefore(el) { nodes.set(el.id, el); } };
+  nodes.set(meta.id, meta);
+  const document = { getElementById: (id) => nodes.get(id) || null, createElement: () => node("") };
+  const store = memStore({ "ttMedals.v1": { monza: { A: "bronze", B: "gold" }, spa: { A: "nonsense" } } });
+  const ctx = vm.createContext({ document, G: { store }, Object });
+  vm.runInContext("const MEDAL_RANK = { bronze: 1, silver: 2, gold: 3 };\n" + fnSource(SRC, "function bestTtMedal(id) {")
+    + "\n" + fnSource(SRC, "function paintMedal(t) {") + "\nglobalThis.paintMedal = paintMedal;", ctx,
+  { filename: absSrc("js/ui/circuit-details-panel.js") });
+  ctx.paintMedal({ id: "monza" });
+  const el = nodes.get("track-detail-medal");
+  assert.ok(el, "the medal line is built beside the meta line");
+  assert.equal(el.hidden, false);
+  assert.equal(el.textContent, "TIME TRIAL BEST — GOLD MEDAL");
+  assert.equal(el.style.color, "var(--gold)");
+  for (const id of ["spa", "suzuka", "__proto__", "constructor"]) {
+    ctx.paintMedal({ id });
+    assert.equal(el.hidden, true, id);
+    assert.equal(el.textContent, "", id);
+  }
+});

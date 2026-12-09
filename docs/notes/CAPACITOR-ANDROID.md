@@ -1,6 +1,26 @@
 # Capacitor Android research citations (task 45)
 
-Summary: Capacitor 8 pins, config/SystemBars/Filesystem URLs, import-map floor, plugins-without-bundler decision for `NativeDownload` (2026-09-29).
+Summary: Capacitor 9 pins and toolchain (#9418, 2026-12-08); the original Capacitor 8 config/SystemBars/Filesystem URLs, import-map floor, plugins-without-bundler decision for `NativeDownload` (2026-09-29).
+
+## Capacitor 9 (2026-12-08, #9418)
+
+Read from the published npm tarballs in-session (`npm pack`), not from prose docs:
+
+| Fact | Source |
+|---|---|
+| `@capacitor/{core,android,cli}@9.1.1`, `@capacitor/filesystem@9.0.0`, `@capacitor/share@9.0.2`; both plugins peer `@capacitor/core >=9.0.0` | `npm view @capacitor/<p> dist-tags` / `peerDependencies` |
+| Android modules: AGP 9.4.1, `JavaVersion.VERSION_21`, minSdk 26 default, compileSdk 37 default | `capacitor/build.gradle` in `@capacitor/android@9.1.1`; `android/build.gradle` in each plugin |
+| `@capacitor/cli@9.1.1` `engines.node >=24.0.0`; `cap sync` exits `[fatal] The Capacitor CLI requires NodeJS >=24.0.0` on Node 22 | android-build run 48176561459 |
+| Template: Gradle wrapper 9.8.2, minSdk 26, compile/target 37, cordovaAndroidVersion 15.1.0, explicit `rootProject.ext` reads in `app/build.gradle` | `assets/android-template.tar.gz` in `@capacitor/cli@9.1.1` |
+
+Taken here: AGP 9.4.1, wrapper 9.8.2, minSdk 26 (orchestrator pick on #9418: drops Android 7.x), cordovaAndroidVersion
+15.1.0, the template's explicit ext reads, and the `cap migrate` Android edits (`dist/tasks/migrate.js`): no
+`capacitor-cordova-android-plugins` module (no Cordova plugins), `proguard-android-optimize.txt`. Not taken: release
+`minifyEnabled true` (R8) and dropping the explicit targetSdk, both behaviour changes. compile/target SDK stay 36: a targetSdk move changes runtime behaviour and
+is its own change. `.github/workflows/android-build.yml` assembles a debug APK on Java 21 for every PR touching
+`mobile/`. There is no iOS project.
+
+## Capacitor 8 (2026-09-29)
 
 Fetched 2026-09-29 while adding `mobile/`. Training-data versions are not
 evidence; these URLs were read in-session.
