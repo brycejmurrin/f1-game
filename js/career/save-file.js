@@ -161,7 +161,7 @@ const SaveFile = (function () {
       const issue = f.career == null ? null : isObj(f.career) ? careerRowIssue(f.career) : "not-object";
       if (issue) skipped.push({ section: "career", key: "career", reason: issue });
       else if (f.career != null) recovery.career = f.career;
-      if (f.season !== undefined && !CareerBackup.recoverySeasonAlias(f.career, f.season)) recovery.season = f.season;
+      if (f.season !== undefined && (f.season !== null || recovery.career) && !SaveMigrate.recoverySeasonAlias(f.career, f.season)) recovery.season = f.season;
       if (!Object.keys(recovery).length) return { kind: "recovery", sections: {} };
       return { kind: "recovery", sections: { career: { v: careerV(), data: {}, recovery } } };
     },
@@ -275,7 +275,7 @@ const SaveFile = (function () {
     const rec = rd.sections.career && rd.sections.career.recovery;
     const file = { format: "apex26-recovery-v1" };
     if (rec && rec.career !== undefined) file.career = rec.career;
-    if (rec && rec.season !== undefined && !CareerBackup.recoverySeasonAlias(rec.career, rec.season)) file.season = rec.season;
+    if (rec && rec.season !== undefined && !SaveMigrate.recoverySeasonAlias(rec.career, rec.season)) file.season = rec.season;
     if (file.career == null && file.season == null) return { ok: true, envelope: null, skipped: rows };
     let r = CareerBackup.recoveryEnvelope(file, target, rawText);
     if (!r.ok && file.career != null && !RECOVERY_FILE_FAULT.has(r.reason)) {
@@ -421,11 +421,6 @@ const SaveFile = (function () {
       const mark = skipped.length;
       const got = LEGACY[f.format](f, skipped);
       keepNewer(f, got.sections.career, skipped, mark);
-      // A recovery with no live career still carries the standalone season (RECOVER SLOT restores it alone).
-      if (kind === "recovery" && f.career == null && isObj(f.season) && !got.sections.career) {
-        skipped.splice(mark);
-        got.sections.career = { v: careerV(), data: {}, recovery: { season: f.season } };
-      }
       if (!device && isObj(f.device) && (want("settings") || want("progress"))) device = f.device;
       for (const name of Object.keys(got.sections)) {
         if (!want(name) || has(sections, name)) continue;
