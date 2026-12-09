@@ -4748,6 +4748,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/coach-tips.js",
+      "global": "CoachTips",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/race/cooldown-lap.js",
       "global": "CooldownLap",
       "roster": "LAZY_RACE_SESSION"
