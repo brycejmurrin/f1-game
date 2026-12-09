@@ -4,10 +4,15 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { parse } from "yaml";
+import { evalTemplate } from "../helpers/ci-workflow.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const require = createRequire(import.meta.url);
 const identity = require("../../desktop/lib/identity.cjs");
@@ -59,6 +64,45 @@ test("release artifact uploads retain every configured installer format", () => 
       assert.ok(extensions[kind], `unknown installer format ${kind}`);
       assert.ok(upload.includes(`desktop/dist/*.${extensions[kind]}`),
         `${kind} installers must survive the release runner`);
+    }
+  }
+});
+
+test("desktop release and report names differ across attempts and match their upload receipts", (t) => {
+  const { jobs } = parse(fs.readFileSync(path.join(ROOT, ".github/workflows/desktop.yml"), "utf8"));
+  const dir = mkTmpDir("desktop-artifact-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [jobId, prefix] of [["pack-smoke", "desktop-pw"], ["release-build", "apex26-desktop"]]) {
+    const job = jobs[jobId];
+    const upload = job.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
+    const receipt = job.steps.find((step) => step.name === "Record artifact upload");
+    assert.ok(upload?.id && receipt);
+
+    for (const attempt of [1, 2]) {
+      const github = { run_number: 816, run_attempt: attempt };
+      const matrix = { os: "macos-latest" };
+      const jobEnv = { ARTIFACT_NAME: evalTemplate(job.env.ARTIFACT_NAME, { github, matrix }) };
+      const archive = evalTemplate(upload.with.name, { env: jobEnv });
+      assert.equal(archive, `${prefix}-macos-latest-b816-a${attempt}`);
+
+      const id = String(12340 + attempt);
+      const digest = String(attempt).repeat(64);
+      const steps = { [upload.id]: { outcome: "success", outputs: { "artifact-id": id, "artifact-digest": digest } } };
+      const ctx = { github, matrix, env: jobEnv, steps };
+      assert.equal(evalTemplate(receipt.if, ctx), true);
+      const receiptEnv = Object.fromEntries(Object.entries(receipt.env).map(([key, value]) => [key, evalTemplate(value, ctx)]));
+      const summary = path.join(dir, `${jobId}-${attempt}.md`);
+      const result = spawnSync("bash", ["-e", "-c", receipt.run], {
+        env: cleanEnv({ ...jobEnv, ...receiptEnv, GITHUB_RUN_ATTEMPT: String(attempt), GITHUB_STEP_SUMMARY: summary }),
+        encoding: "utf8",
+      });
+      assert.equal(result.status, 0, result.error?.message || result.stderr);
+      assert.equal(fs.readFileSync(summary, "utf8"), [
+        "### Artifact upload", "", `- Archive: \`${archive}\``, `- Run attempt: ${attempt}`,
+        `- Artifact ID: ${id}`, `- SHA-256 digest: \`${digest}\``, "",
+      ].join("\n"));
+      assert.equal(evalTemplate(receipt.if, { steps: { [upload.id]: { outcome: "failure", outputs: steps[upload.id].outputs } } }), false);
+      assert.equal(evalTemplate(receipt.if, { steps: { [upload.id]: { outcome: "success", outputs: { "artifact-id": "", "artifact-digest": "" } } } }), false);
     }
   }
 });
