@@ -88,6 +88,54 @@ const counts = (Tracks, id) => {
   return track.modelDiagnostics.suppressedCounts || {};
 };
 
+test("water clipping partitions mixed grids in emission order and preserves touching cells", () => {
+  const file = "js/track/scenery/water.js";
+  const ctx = vm.createContext({});
+  vm.runInContext(read(file), ctx, { filename: absSrc(file) });
+  const SceneryWater = vm.runInContext("SceneryWater", ctx);
+  const px = [5], pz = [5];
+  const waterBuf = { pos: [] };
+  const diagnostics = { emitted: [], suppressed: [] };
+  const runs = [];
+  const water = SceneryWater.create({
+    track: { rx: [0], rz: [0] }, n: 1, ds: 1, px, pz, hw: [0], pyMin: 10,
+    waterBuf, onTrack: () => false, diagnostics,
+    emit(buf, quad, color, interior) {
+      buf.pos.push(...quad.flat());
+      runs.push({ quad: Array.from(quad, (v) => Array.from(v)), color, interior: Array.from(interior) });
+    },
+  });
+  const color = [0.1, 0.2, 0.3];
+  const field = (cell, id) => water.waterField(0, 1, 0, 0, 1, cell, color, { id, required: true });
+  assert.equal(field(4, "inner"), 1);
+  assert.equal(field(12, "outer"), 4);
+  assert.equal(field(6, "covered"), 0);
+  assert.equal(field(6, "covered again"), 0);
+  px[0] = 13;
+  assert.equal(field(4, "touching"), 1);
+  assert.equal(field(4, "same cell"), 0);
+
+  const y = 10 - 0.82;
+  const expected = [
+    [4, 4, 8, 8], // inner
+    [0, 0, 4, 12], [8, 0, 12, 12], [4, 0, 8, 4], [4, 8, 8, 12], // left, right, lower, upper
+    [12, 4, 16, 8], // touches the outer grid on the right
+  ];
+  assert.deepEqual(runs, expected.map(([x0, z0, x1, z1]) => ({
+    quad: [[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]],
+    color,
+    interior: [(x0 + x1) / 2, y - 10, (z0 + z1) / 2],
+  })));
+  assert.deepEqual(structuredClone(diagnostics), {
+    emitted: [
+      { id: "inner", required: true, vertices: 4, water: true, runs: 1 },
+      { id: "outer", required: true, vertices: 16, water: true, runs: 4 },
+      { id: "touching", required: true, vertices: 4, water: true, runs: 1 },
+    ],
+    suppressed: ["covered", "covered again", "same cell"].map((id) => ({ id, required: true, reason: "no cell placed" })),
+  });
+});
+
 test("water occupancy uses world footprints across Montreal's 8 m and 12 m grids", () => {
   const Tracks = buildContext(null, { quiet: true });
   Tracks.setKeepGeometry(true);
