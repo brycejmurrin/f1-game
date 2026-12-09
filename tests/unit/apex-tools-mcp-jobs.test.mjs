@@ -1002,6 +1002,86 @@ setTimeout(() => process.exit(1), 20000).unref();
   });
 });
 
+test("browser cancellation reports pending teardown and preserves the terminal job until proof", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { lockPayload, readLock, reapStaleLock, recordCaptureBrowserCleanup, writeLock } = await import("../../tools/mcp/job-admission.mjs");
+  const { processBirth } = await import("../../tools/lib/process-tree.mjs");
+  const dead = { pid: 2147483647, birth: "proc:12345678-1234-1234-1234-123456789012:1" };
+
+  for (const kind of ["capture_shot", "capture_set", "shot_survey", "hud_shot", "float_all"]) await t.test(kind, async (t) => {
+    const root = mkTmpDir("job-cancel-verdict-");
+    const listeners = new Set(process.listeners("exit"));
+    t.after(() => {
+      for (const listener of process.listeners("exit")) if (!listeners.has(listener)) process.off("exit", listener);
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+    const dir = path.join(root, "artifacts/logs/apex-jobs");
+    fs.mkdirSync(dir, { recursive: true });
+    const lock = path.join(root, "browser.lock");
+    const id = jid(kind, 9);
+    const cancelFile = path.join(dir, `${id}.cancelled`);
+    const exitFile = path.join(dir, `${id}.exit`);
+    const browser = kind !== "float_all";
+    const capture = kind.startsWith("capture_");
+    const survey = kind === "shot_survey";
+    const live = kind === "hud_shot" ? { pid: process.pid, birth: processBirth(process.pid) } : null;
+    const owner = live || dead;
+    const payload = { ...lockPayload(`apex_job:${kind}`), ...owner };
+    const lease = { file: lock, id, token: payload.token };
+    if (capture) assert.equal(writeLock(lock, { ...payload, captureId: id }), null);
+    if (kind === "capture_shot") {
+      assert.equal(recordCaptureBrowserCleanup(lease, "launch", { state: "tracked", identities: [dead] }), true);
+    }
+    if (survey) assert.equal(writeLock(lock, { ...payload, durableJob: { id, kind, exitFile, cancelFile } }), null);
+    const started = Date.now() - 100;
+    fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({
+      id, kind, state: browser ? "running" : "done", ...owner, started, argv: [], browser,
+      log: `artifacts/logs/apex-jobs/${id}.log`,
+      ...(capture && { captureLeaseToken: payload.token }),
+      ...(survey && { durableBrowserLock: true }),
+    }));
+    const marker = (identities, complete = false) => fs.writeFileSync(cancelFile, JSON.stringify({
+      state: "cancelled", ended: started + 50, cleanup: { identities, pids: identities.map((i) => i.pid), complete },
+    }));
+    if (browser) marker(survey ? [] : [owner]);
+    const killAttempts = [];
+    const { handlers } = createExtras(extrasCtx({
+      ROOT: root, captureLockPath: () => lock,
+      spawnJob() { assert.fail("the cancellation fixture must never launch a job"); },
+      killJobTree(owned) { killAttempts.push(owned); return { survivors: owned }; },
+    }).ctx);
+    const cancel = async () => JSON.parse((await handlers.apex_job_cancel({ jobId: id })).content[0].text);
+    const fields = (reply) => [reply.ok, reply.jobId, reply.state, reply.survivors, reply.cleanupPending, reply.error];
+    if (!browser) {
+      assert.deepEqual(fields(await cancel()), [true, id, "done", undefined, undefined, undefined]);
+      assert.deepEqual(killAttempts, []);
+      return;
+    }
+
+    const pending = [false, id, "cancelled", live ? 1 : 0, true, "job_cleanup_unverified"];
+    assert.deepEqual(fields(await cancel()), pending);
+    assert.deepEqual(fields(await cancel()), pending, "repeated cancellation reports the same unresolved cleanup");
+    assert.deepEqual(killAttempts, live ? [[live.pid], [live.pid]] : []);
+    if (live) return;
+    assert.equal(readLock(lock).held, true);
+    assert.equal(reapStaleLock(lock).reaped, false, "new jobs remain blocked without teardown proof");
+    if (kind === "capture_shot") {
+      assert.equal(recordCaptureBrowserCleanup(lease, "worker", { state: "tracked", identities: [dead] }), true);
+    } else if (kind === "capture_set") {
+      const receipt = { version: 2, id, token: payload.token, supervisor: dead,
+        coordinator: { ...dead, pid: dead.pid - 1 } };
+      for (const [source, state] of [["launch", "started"], ["worker", "complete"]]) {
+        fs.writeFileSync(`${lock}.${payload.token}.capture-${source}.json`, JSON.stringify({ ...receipt, state }));
+      }
+    } else marker([dead], true);
+    reapStaleLock(lock);
+    assert.equal(readLock(lock).held, false, "a verified teardown permits lease release");
+    const cleared = await cancel();
+    assert.deepEqual(fields(cleared), [true, id, "cancelled", 0, undefined, undefined]);
+    if (capture) assert.equal(cleared.cleanupVerified, true);
+  });
+});
+
 test("a one-shot capture set releases a shared lease only on explicit teardown or gate abort", async (t) => {
   const extrasModule = new URL("../../tools/mcp/apex-extras.mjs", import.meta.url).href;
   const admissionModule = new URL("../../tools/mcp/job-admission.mjs", import.meta.url).href;

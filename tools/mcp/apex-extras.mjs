@@ -1751,7 +1751,8 @@ export function createExtras(ctx) {
       if (survivors === 0) releaseJobLock(j);
     } else if (j.state === "cancelled") survivors = 0;
     const view = jobView(j);
-    const cleanupUnverified = managedCaptureSet(j) && view.cleanupPending;
+    // Zero tracked survivors does not verify a managed browser lease.
+    const cleanupUnverified = apexJobUsesBrowser(j.kind) && view.cleanupPending;
     return toolResult({ ok: !cleanupUnverified && (survivors == null || survivors === 0), ...view, survivors,
       ...(cleanupUnverified && { error: "job_cleanup_unverified" }) });
   }
