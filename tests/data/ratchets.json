@@ -43,6 +43,9 @@
     "js/net/lobby.js": {
       "lines": 2349
     },
+    "js/race/driving-coach.js": {
+      "lines": 682
+    },
     "js/render/glx/glx.js": {
       "lines": 2791
     },
