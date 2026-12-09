@@ -40,6 +40,7 @@ import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { seedDom } from "../helpers/seed-dom.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";
 import { seedGameAudioSignalBridge } from "../helpers/game-audio-signal-bridge.mjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";   // gfx-quality.js persists through GameStore.store's raw lane
 import { ROOT, read } from "../helpers/root.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
@@ -115,6 +116,7 @@ function bootResults({ state = "menu", season, cars, netPlay, seasonMode = true,
   vm.runInContext(src("js/race/race-control.js"), ctx, { filename: absSrc("js/race/race-control.js") });   // shortRun: the sheet's points table
   vm.runInContext(src("js/ui/results-story.js"), ctx, { filename: absSrc("js/ui/results-story.js") });
   vm.runInContext(src("js/ui/results-coach.js"), ctx, { filename: absSrc("js/ui/results-coach.js") });
+  ensureGameModes(ctx);   // the sheet labels NEXT from the mode's results hook (#9562 m3)
   vm.runInContext(src("js/ui/results-sheet.js"), ctx, { filename: absSrc("js/ui/results-sheet.js") });
   const SeasonCal = vm.runInContext("SeasonCal", ctx);
   const els = { results: dom.byId("results"), resultsTable: dom.byId("results-table"), resultsTitle: dom.byId("results-title"), resNext: dom.byId("res-next"), resMenu: dom.byId("res-menu") };
@@ -1370,17 +1372,18 @@ test("resNext uses the results view through translated first and second champion
   const source = read("js/game.js");
   const start = source.indexOf("els.resNext.onclick = () => {");
   assert.ok(start >= 0);
-  const end = source.indexOf("\n};", start);
+  const end = source.indexOf("\n};", source.indexOf("const resultsNav = {", start));   // the handler and the GameModes nav steps it hands over
   assert.ok(end > start);
   let championBuilds = 0, cleared = 0, menus = 0;
   const ctx = vm.createContext({
-    els: h.els, season,
+    els: h.els, season, G: { flow: "season", session: "race" },
     resultsCam: { reset() {} }, RaceCeremony: { resetLive() {} }, announcer: { stop() {} },
     isCareer: () => false, isChampionship: () => true,
     SeasonCal: { rounds: () => 3, clear: () => { cleared++; return { ok: true }; } },
     buildChampion: () => { championBuilds++; h.api.buildChampion(); },
     quitToMenu: () => { menus++; },
   });
+  ensureGameModes(ctx);
   vm.runInContext(source.slice(start, end + 3), ctx);
   // A stale English label must not turn an explicitly marked race view into
   // the second click. The real builder supplies the translated next action.

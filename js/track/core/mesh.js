@@ -263,14 +263,16 @@ const TrackMesh = (function () {
     // stripe phase is the UNWRAPPED arc k·ds — a span from k = -3 and one from
     // k = n-3 stripe differently unless the lap is a whole number of stripe periods.
     const quad = { "-1": new Int8Array(n), "1": new Int8Array(n) };   // 0 = bare, else wrap + 2
-    const cover = (k0, k1, side) => {   // ribbon(k0, k1) lays quads k0..k1-1
+    // cover(k0, k1) marks quads k0..k1 INCLUSIVE, the nodes markKerb marks: the painted kerb ends where the physics
+    // mask ends (#9560 option A; the mask, and so the surface, is as shipped; it once laid k0..k1-1, a 4 m gap).
+    const cover = (k0, k1, side) => {
       const q = quad[side];
-      for (let k = k0; k < k1; k++) {
+      for (let k = k0; k <= k1; k++) {
         const i = ((k % n) + n) % n;
         if (!q[i]) q[i] = (k - i) / n + 2;
       }
     };
-    const corners = TrackSurface.findCorners(track, 0.006); // core/surface.js, with the banking profile (#9330)
+    const corners = TrackSurface.findCorners(track, .006); // core/surface.js, with the banking profile (#9330)
     for (const c of corners) {
       const sp = cornerKerbSpans(c);
       cover(sp.apex.k0, sp.apex.k1, sp.apex.side);
@@ -303,7 +305,8 @@ const TrackMesh = (function () {
   }
 
   // The two painted strips findCorners' corner `c` lays: the inside one over the apex (lo..hi around the peak)
-  // and the outside one from the peak through the exit (0.7 of hi). Quad ranges [k0, k1), unwrapped.
+  // and the outside one from the peak through the exit (0.7 of hi). Node and quad ranges [k0, k1] inclusive, unwrapped
+  // (markKerb's mask, cover's paint and kerbTurnStyles all walk k0..k1, #9560).
   function cornerKerbSpans(c) {
     const inside = c.sign > 0 ? -1 : 1, exLen = Math.max(2, Math.round(c.hi * 0.7));
     return { apex: { side: inside, k0: c.k - c.lo, k1: c.k + c.hi }, exit: { side: -inside, k0: c.k + 1, k1: c.k + 1 + exLen } };
@@ -341,12 +344,12 @@ const TrackMesh = (function () {
     const n = track.n, sty = { "-1": new Uint8Array(n), "1": new Uint8Array(n) }, apexQ = { "-1": new Uint8Array(n), "1": new Uint8Array(n) };
     for (const c of corners) {
       const a = cornerKerbSpans(c).apex;
-      for (let k = a.k0; k < a.k1; k++) apexQ[a.side][((k % n) + n) % n] = 1;
+      for (let k = a.k0; k <= a.k1; k++) apexQ[a.side][(k % n + n) % n] = 1;
     }
     // Exit rows first, then apex rows, so an explicit apex row has the last word on a shared quad.
     for (const pass of ["exit", "apex"]) for (const sp of spans) {
       if (sp.at !== pass) continue;
-      for (let k = sp.k0; k < sp.k1; k++) {
+      for (let k = sp.k0; k <= sp.k1; k++) {
         const i = ((k % n) + n) % n;
         if (!quad[sp.side][i] || (pass === "exit" && apexQ[sp.side][i])) continue;
         sty[sp.side][i] = sp.code;

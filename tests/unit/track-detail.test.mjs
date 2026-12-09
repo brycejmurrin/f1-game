@@ -17,6 +17,11 @@
 //    mounted on the street wall's top (no base plates, posts from the cap); measured, not widened.
 //  * 2026-12-02 (#8189): monaco detail0 props 267605 -> 263064 — the detail-0 wall-top fence fuses its sheets into
 //    the soup and stands a post every >= 20 m (lod-census red on #8183); measured, not widened.
+//  * 2026-12-09 (#9650, #9560 option A): monza road 51394 -> 51538 / 55882 -> 56314, monaco 31334 -> 31592 /
+//    37882 -> 38656 (detail0 / detail2) — the painted kerb now lays quads k0..k1 inclusive, the nodes markKerb masks
+//    (painted == masked: monza 342, monaco 506; +21 / +39 end quads, flat ribbon at detail 0 and profiled at 2). Kerb
+//    flags hash the same; only track.roadGeo (render-only debris collider, never a car) gains the quads. The props
+//    pins re-measured with them are the tip's (identical with the base mesh.js); measured, not widened.
 //  * Detail 2 adds no zero-area triangle; its drawn road (with the profiled kerbs) is what a later re-chunk draws
 //    (track.roadDrawGeo), crowd3d seats figures, treesHi stamps the pack's LOD0 trees, and Monaco's street panels
 //    wear the W-beam face (propsHi). The TLX crowd vertex stage: tests/unit/tlx-crowd-anim.test.mjs.
