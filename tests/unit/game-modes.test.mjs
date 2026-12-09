@@ -165,19 +165,19 @@ test("each mode's results hook builds the same sheet and sends NEXT to the same 
   const got = {};
   for (const [id, [G]] of Object.entries(RESULT_MODES)) got[id] = routeOf(GM, { ...G });
   assert.deepEqual(got, Object.fromEntries(Object.entries(RESULT_MODES).map(([id, [, want]]) => [id, want])));
-  assert.equal(GM.resultsHook({ flow: "career", session: "race" }, "next").id, "career", "results-sheet.js labels RETURN TO CAREER from this id");
-  assert.equal(GM.resultsHook({ flow: "season", session: "race" }, "next").id, "season");
+  assert.equal(GM.resultsHook({ flow: "career", session: "race" }, "next").mode, "career", "results-sheet.js labels RETURN TO CAREER from this mode");
+  assert.equal(GM.resultsHook({ flow: "season", session: "race" }, "next").mode, "season");
 });
 
 test("a new mode adds its results hook through GameModes.defineResults, with endRace and resNext unchanged", () => {
   const GM = gameModes();
   const calls = [];
-  GM.defineResults({ id: "stub", match: (G) => G.flow === "stub",
+  GM.defineResults({ mode: "stub", match: (G) => G.flow === "stub",
     sheet: (G, s) => { calls.push("stub-sheet"); return true; }, next: (G, n) => { calls.push("stub-next"); n.again(); } });
   const r = routeOf(GM, { flow: "stub", session: "race" });
   assert.deepEqual(calls, ["stub-sheet", "stub-next"]);
   assert.deepEqual(r, { sheet: "own", next: "again" }, "the stub built its own sheet (endRace stops), then restarted");
   assert.deepEqual(routeOf(GM, { flow: "gp", session: "race" }), { sheet: "race", next: "again" }, "the catch-all race hook still answers the rest");
-  assert.throws(() => GM.defineResults({ id: "bad" }), /match/);
-  assert.throws(() => GM.defineResults({ id: "race", match: () => true }), /catch-all/, "the catch-all keeps its sheet and next");
+  assert.throws(() => GM.defineResults({ mode: "bad" }), /match/);
+  assert.throws(() => GM.defineResults({ mode: "race", match: () => true }), /catch-all/, "the catch-all keeps its sheet and next");
 });

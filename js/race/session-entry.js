@@ -95,20 +95,21 @@ GameModes = Object.freeze((function () {
    * the RESULTS next button asks resultsNext where it goes; each walks RESULTS in order and the first hook
    * that matches AND defines that slot answers. sheet(G, sheets) returns true when it built its own sheet
    * (endRace stops there); false means the race classification. next(G, nav) calls one nav step. A new
-   * mode calls defineResults and leaves endRace alone (tests/unit/game-modes.test.mjs adds a stub mode). */
+   * mode calls defineResults and leaves endRace alone (tests/unit/game-modes.test.mjs adds a stub mode). The key is
+   * `mode`, not `id`: tests/unit/dom-ownership.test.mjs reads an `id: "career"` row as a reach into #career. */
   const RESULTS = [
-    { id: "quali", match: (G) => G.session === "quali", sheet: (G, s) => { s.quali(); return true; } },
-    { id: "tt", match: (G) => G.session === "tt", sheet: (G, s) => { s.tt(); return true; } },   // daily / evening / weekly too
-    { id: "career", match: (G) => G.flow === "career", next: (G, n) => n.career() },   // the hub, never the next round
-    { id: "season", match: (G) => G.flow === "season", next: (G, n) => n.season() },
+    { mode: "quali", match: (G) => G.session === "quali", sheet: (G, s) => { s.quali(); return true; } },
+    { mode: "tt", match: (G) => G.session === "tt", sheet: (G, s) => { s.tt(); return true; } },   // daily / evening / weekly too
+    { mode: "career", match: (G) => G.flow === "career", next: (G, n) => n.career() },   // the hub, never the next round
+    { mode: "season", match: (G) => G.flow === "season", next: (G, n) => n.season() },
     // A one-off GP, DUEL, VS FRIEND and a watched real race: the classification sheet, then a quick restart.
-    { id: "race", match: () => true, sheet: () => false, next: (G, n) => n.again() },
+    { mode: "race", match: () => true, sheet: () => false, next: (G, n) => n.again() },
   ];
-  /** Add (or replace by id) a results hook; it is tried before the catch-all "race" hook. */
+  /** Add (or replace by mode) a results hook; it is tried before the catch-all "race" hook. */
   function defineResults(hook) {
-    if (!hook || !hook.id || typeof hook.match !== "function") throw new Error("GameModes.defineResults: {id, match} required");
-    if (hook.id === "race") throw new Error("GameModes.defineResults: the catch-all race hook is fixed");
-    const at = RESULTS.findIndex((h) => h.id === hook.id);
+    if (!hook || !hook.mode || typeof hook.match !== "function") throw new Error("GameModes.defineResults: {mode, match} required");
+    if (hook.mode === "race") throw new Error("GameModes.defineResults: the catch-all race hook is fixed");
+    const at = RESULTS.findIndex((h) => h.mode === hook.mode);
     if (at >= 0) RESULTS[at] = hook; else RESULTS.splice(RESULTS.length - 1, 0, hook);
   }
   function resultsHook(G, slot) {
