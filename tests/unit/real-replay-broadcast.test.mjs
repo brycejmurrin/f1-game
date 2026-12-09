@@ -622,20 +622,20 @@ test('AUTO evaluates the requested subject, isolates probes, and rejects HUD-edg
 });
 
 test('WATCH probes only at eligible cuts and uses the incoming driver', () => {
-  let xr=false;const probed=[];
+  let xr=false;const probed=[], probeSpeeds=[];
   const ctx=vm.createContext({Log:{info(){},debug(){}},XrBoot:{comfort:()=>xr},
     CamModes:{CAM_MODES:['side','heli','chase','tcam','cinematic','low'].map(id=>({id}))},
     FlybySight:{camera:()=>({}),project:()=>({x:0,y:0}),transmit:()=>({Tdrawn:1})}});
   const B=loadReplayBroadcast(ctx),a={code:'AAA',px:0,pz:0,s:0},b={code:'BBB',px:100,pz:0,s:100};
-  const G={track:{},player:a,camMode:0,setCamMode:m=>{G.camMode=m;},camVantage:(shot,s,x,spd,now,e)=>{probed.push(e.att);return {eye:[s,5,-10],tgt:[s,1,0],fov:55};}};
-  const bc=B.create(G,{setFollow:c=>{G.player=c;}});
+  const G={track:{},player:a,camMode:0,setCamMode:m=>{G.camMode=m;},camVantage:(shot,s,x,spd,now,e)=>{probed.push(e.att);probeSpeeds.push(spd);return {eye:[s,5,-10],tgt:[s,1,0],fov:55};}};
+  const bc=B.create(G,{setFollow:c=>{G.player=c;},cameraSpeed:c=>c === b ? 50 : 0});
   const st={script:{drivers:[]},T:0,speed:1,reel:false,follow:a,list:[{t:10,kind:'pass',num:2}],isOut:()=>false,carOf:()=>b,running:()=>[]};
-  bc.start({auto:true,tower:false});probed.length=0;
+  bc.start({auto:true,tower:false});assert.deepEqual(probeSpeeds,[0]);probed.length=0;
   st.T=1;bc.tick(1,st);assert.equal(probed.length,0);
   let pipSets = 0; const Set0 = Set; ctx.Set = (...a) => (pipSets++, new Set0(...a));
   for (let i = 0; i < 20; i++) bc.tick(0.25, st);
   assert.equal(pipSets, 0, "#7319 R12: pipTick must not allocate a Set per tower tick");
-  st.T=5;bc.tick(4,st);assert.deepEqual(probed,[b]);
+  st.T=5;bc.tick(4,st);assert.deepEqual(probed,[b]);assert.deepEqual(probeSpeeds,[0,50]);
   probed.length=0;bc.setLocked(true);st.T=25;bc.tick(20,st);assert.equal(probed.length,0);
   bc.setAuto(true);xr=true;bc.tick(20,st);assert.equal(probed.length,0);
   xr=false;bc.manual();bc.tick(1,st);assert.equal(probed.length,0);bc.stop();

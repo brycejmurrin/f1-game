@@ -164,15 +164,19 @@ const RaceEntryProfile = (() => {
       rows.push({ n: "studioWait", ms: +(shown.t - r.t0).toFixed(2), kind: "span", open: false, t0: r.t0, t1: shown.t });
       rows.push({ n: "driveOut", ms: +(r.t1 - shown.t).toFixed(2), kind: "span", open: false, t0: shown.t, t1: r.t1 });
     }
-    // SPANS NEST, SO `ms` DOES NOT ADD UP (#3674): gridCountdown encloses warmCarAssets and debrisPrime, mirrorPrepare
-    // encloses programWarm. Summed, the Device Farm read 0.7-0.9 s of "grid" next to 0.7-1.4 s of car warm; the grid's
-    // own work was 24-51 ms. `selfMs` is a closed span minus the closed spans directly inside it — the column to sum.
-    const spans = rows.filter((r) => r.kind === "span" && r.t1 != null);
-    const inside = (c, p) => c !== p && c.t0 >= p.t0 && c.t1 <= p.t1 && !(c.t0 === p.t0 && c.t1 === p.t1 && spans.indexOf(c) < spans.indexOf(p));
-    for (const p of spans) {
-      const kids = spans.filter((c) => inside(c, p));
-      const direct = kids.filter((c) => !kids.some((k) => inside(c, k)));
-      p.selfMs = +Math.max(0, p.ms - direct.reduce((s, c) => s + c.ms, 0)).toFixed(2);
+    // A span's selfMs excludes wall time covered by closed spans inside it (#3674).
+    // Sorted starts let one sweep subtract their union, including overlapping siblings.
+    // Siblings' own selfMs can still overlap and should not be summed as elapsed time.
+    const spans = rows.filter((r) => r.kind === "span" && r.t1 != null).sort((a, b) => a.t0 - b.t0 || b.t1 - a.t1);
+    for (const [i, p] of spans.entries()) {
+      let self = p.ms, end = p.t0;
+      for (let j = i + 1; j < spans.length && spans[j].t0 < p.t1; j++) {
+        const c = spans[j];
+        if (c.t1 > p.t1 || c.t1 <= end) continue;
+        self -= c.t1 - Math.max(c.t0, end);
+        end = c.t1;
+      }
+      p.selfMs = +Math.max(0, self).toFixed(2);
     }
     for (const r of rows) { delete r.t0; delete r.t1; }
     return rows;

@@ -755,7 +755,7 @@ interface GameCtx {
   readonly copyLightTune: (mode?: string) => unknown;
   readonly restoreLightTune: (undo?: unknown) => unknown;
   readonly refreshLightTunePanel: () => void;
-  readonly setCamMode: (m: number, opts?: { persist?: boolean; owner?: object; priority?: number; release?: boolean; transient?: boolean }) => void;
+  readonly setCamMode: (m: number, opts?: { persist?: boolean; owner?: object; priority?: number; release?: boolean; transient?: boolean; consumeCycle?: boolean }) => void;
   readonly rescuePlayer: (c: CarState) => void;
   readonly setLightTune: (id: string, v: unknown) => void;
   readonly setWeatherLive: (w: Weather) => void;
