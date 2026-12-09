@@ -524,6 +524,7 @@ test("tools/list preserves every accepted top-level input for compact discovery 
     if (spec.type === "object") return Object.fromEntries((spec.required || []).map((key) => [key, sample(spec.properties[key])]));
     return "x".repeat(spec.minLength || 1);
   }
+  const patternedSamples = { "apex_harness_inbox.successor": "claude:session_Next" };
   for (const name of names) {
     const published = listed.tools.find((tool) => tool.name === name).inputSchema;
     const full = out.find((m) => m.id === name).result.structuredContent.inputSchema;
@@ -532,7 +533,7 @@ test("tools/list preserves every accepted top-level input for compact discovery 
     assert.equal(published.additionalProperties, false, name);
     const base = sample(full);
     for (const [key, spec] of Object.entries(full.properties)) {
-      const values = spec.enum ? [...spec.enum] : [sample(spec)];
+      const values = spec.enum ? [...spec.enum] : [patternedSamples[`${name}.${key}`] ?? sample(spec)];
       if (spec.minimum != null) values.push(spec.minimum);
       if (spec.maximum != null) values.push(spec.maximum);
       for (const value of values) {
