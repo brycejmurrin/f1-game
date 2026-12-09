@@ -2091,6 +2091,208 @@ const CarBodyGeom = (function () {
     };
   }
 
+  // EXHAUST (#9577 m1, pure move from car3d.js buildOne): pipes, tips, flare, wrap, wastegates, lip,
+  // shield, heat tint, hood and stack. Returns the single tip's numbers the rain light, the DRS pod
+  // and the Smooth Case plate read later in buildOne.
+  function buildExhaust(out, { ckpt, exhStyle, engStyle, engTier, _ckAcc, liv, fuelStyle }) {
+    const MET = SURFACES.metal, CF = SURFACES.carbon;   // aliases keep the move inside the eager byte wall
+    // Tip radius for the rain light. Cockpit: cheap stub (!ckpt has full tips).
+    let exhTipRForLamp = 0.07;
+    let exhTipLowY = 1, exhSleeveTopY = 0;   // a single tip: its bell's lowest point (Smooth Case plate) and its heat sleeve's top (DRS pod)
+    const exhTwin = exhStyle.pipes != null ? exhStyle.pipes >= 3
+      : (engStyle ? !!engStyle.twin : engTier === 2);
+    if (ckpt) {
+      addTube(out, [[0, 0.40, -2.04], [0, 0.40, -2.20]], 0.07, 6,
+              [0.16, 0.16, 0.17], MET);
+    } else {
+    const exhBore = Math.max(0.7, Math.min(1.5, exhStyle.bore));
+    // Floor the BASE radius for twins, then scale by bore — clamping after bore
+    // collapsed hyper_scav (1.30) onto sig_audi_exh (1.133) at 0.095.
+    const exhBase = engStyle ? (engStyle.twin ? 0.09 : (engStyle.in < 0.9 ? 0.05 : 0.07))
+                          : (engTier === 0 ? 0.05 : engTier === 2 ? 0.09 : 0.07);
+    const exhR = (exhTwin ? Math.max(exhBase, 0.076) : exhBase) * exhBore;
+    const fuelFlame = _ckAcc(CarMaterials.zoneColour(liv.exhaustTint)) || fuelStyle && fuelStyle.flame || [1.15, 0.42, 0.14];   // EXHAUST HEAT (liv.exhaustTint) beats the fuel part's flame
+    const fTwin = [fuelFlame[0]*0.9, fuelFlame[1]*0.9, fuelFlame[2]*0.9];
+    const exhMetal = [0.16, 0.16, 0.17], exhFlareC = [0.18, 0.18, 0.19];
+    const glazeOf = (rgb) => rgb.map((value) => Math.min(value * 0.45, 0.65));
+    // Round exhaust pieces (Bryce 2026-10-19: no square plate on a round pipe). A
+    // CLOSED 12-sided frustum r0@z0 → r1@z1 (discs share the rim vertices, so no
+    // open edge); both windings; capCol paints the z1 disc (the glowing mouth).
+    // ONE winding, facing away from (cx, cy, zc) — the solid's centre — so the
+    // fit audit's inside test is not fooled by a double-sided shell.
+    const exhCone = (cx, cy, z0, r0, z1, r1, col, surf, zc) => { for (let k = 0; k < 12; k++) {
+      const a = k * Math.PI / 6, b = a + Math.PI / 6, P = (r, t, z) => [cx + r * Math.cos(t), cy + r * Math.sin(t), z];
+      const q = [P(r0, a, z0), P(r0, b, z0), P(r1, b, z1), P(r1, a, z1)], c = r1 ? q[3] : q[2];
+      const u = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], v = [c[0] - q[0][0], c[1] - q[0][1], c[2] - q[0][2]];
+      const m = [(q[0][0] + q[2][0]) / 2 - cx, (q[0][1] + q[2][1]) / 2 - cy, (q[0][2] + q[2][2]) / 2 - zc];
+      const out1 = (u[1] * v[2] - u[2] * v[1]) * m[0] + (u[2] * v[0] - u[0] * v[2]) * m[1] + (u[0] * v[1] - u[1] * v[0]) * m[2] > 0;
+      // r1 = 0 is a disc: ONE triangle (a quad with q[2] = q[3] left a zero-area, zero-normal tri).
+      if (!r1) { if (out1) addTri(out, q[0], q[1], q[2], col, surf); else addTri(out, q[2], q[1], q[0], col, surf); }
+      else if (out1) addQuad(out, q[0], q[1], q[2], q[3], col, surf); else addQuad(out, q[3], q[2], q[1], q[0], col, surf); } };
+    const exhSolid = (cx, cy, z0, r0, z1, r1, col, surf, capCol) => { const zc = (z0 + z1) / 2;
+      exhCone(cx, cy, z0, r0, z1, r1, col, surf, zc);
+      exhCone(cx, cy, z0, r0, z0, 0, col, surf, zc); exhCone(cx, cy, z1, r1, z1, 0, capCol || col, surf, zc); };
+    const EXH_OUT = 0.34;
+    // Twins low beside the crash structure; single tip in the rain-light cavity.
+    const EXH_Y = exhTwin ? 0.40 : 0.50;
+    const heatOf = (c) => { const g = glazeOf(c);
+      return [exhMetal[0]*0.55+g[0]*0.45, exhMetal[1]*0.55+g[1]*0.45, exhMetal[2]*0.55+g[2]*0.45]; };
+    const tipZ = exhTwin ? -2.55 : -2.58;   // at/behind rain-light plane
+    const exits = exhTwin ? [-EXH_OUT, EXH_OUT] : [0];
+    const tipRShow = exhTwin ? exhR : Math.max(exhR * 1.35, 0.095);
+    if (exhTwin) {
+      addTube(out, [[0, EXH_Y, -2.00], [0, EXH_Y, -2.10]], exhR * 0.55, 8,
+              exhMetal, MET);
+    }
+    for (const cx of exits) {
+      if (exhTwin) {
+        const s = Math.sign(cx) || 1;
+        addTube(out, [[s * 0.08, EXH_Y, -2.05], [cx, EXH_Y, -2.30]], exhR * 0.85, 8,
+                exhMetal, MET);
+        addTube(out, [[cx, EXH_Y, -2.28], [cx, EXH_Y, tipZ]], exhR, 8,
+                exhMetal, MET);
+      } else {
+        addTube(out, [[0, EXH_Y, -1.99], [0, EXH_Y, tipZ]], tipRShow * 0.85, 8,
+                exhMetal, MET);
+        // Its root, 1 cm inside the engine cover, is capped on addTube's own ring (x = r sin, y = r cos),
+        // so the rim welds shut instead of reading as an open edge where the pylon no longer seals it.
+        const capR = tipRShow * 0.85, ring = (j) => [capR * Math.sin(j / 4 * Math.PI), EXH_Y + capR * Math.cos(j / 4 * Math.PI), -1.99];
+        for (let k = 0; k < 8; k++) addTri(out, [0, EXH_Y, -1.99], ring((k + 1) % 8), ring(k), exhMetal, MET);
+      }
+      const flame = exhTwin ? fTwin : fuelFlame, rPipe = tipRShow;
+      addTube(out, [[cx, EXH_Y, tipZ + 0.10], [cx, EXH_Y, tipZ + 0.01]],
+              rPipe * 1.08, 8, heatOf(flame), MET);
+      // Round tip: a chamfered lip from a ring 5 mm inside the heat sleeve's mouth (1.08 r — a 12-gon
+      // and the 8-gon share the 0/90/180/270° vertices, so it welds the sleeve; nearer the mouth its
+      // cap z-fought the rain-light housing and lamp faces at -2.570/-2.568) down to the 0.86 r face.
+      exhSolid(cx, EXH_Y, tipZ + 0.015, rPipe * 1.08, tipZ, rPipe * 0.86, exhMetal, MET, glazeOf(flame));
+      exhCone(cx, EXH_Y, tipZ - 0.002, rPipe * 0.86, tipZ - 0.002, rPipe * 0.68, [0.05, 0.04, 0.04], CF, tipZ + 0.04);   // carbon rim on the tip face
+    }
+    if (exhTwin && (exhStyle.wastegate || 0) >= 1) {
+      addBox(out, 0, EXH_Y + exhR * 1.08 + 0.014, tipZ + 0.02, EXH_OUT * 2.05, 0.028, 0.045,   // rests on both heat sleeves
+             exhMetal, MET);
+    }
+    const exhFlare = Math.max(0, Math.min(1, exhStyle.flare || 0));
+    if (exhFlare > 0) {
+      // Megaphone open rim at the rear face (no solid tip — keeps the rain light).
+      const flareMul = exhTwin ? 0.55 : 1.15;
+      for (const cx of exits) {
+        // 0.8: a round flare of the old diamond's AREA, so it no longer swallows the rain light.
+        const tip = tipRShow * (1 + flareMul * exhFlare) * 0.8;
+        const z0 = tipZ + 0.08, z1 = tipZ + 0.005;
+        const mouth = glazeOf(exhTwin ? fTwin : fuelFlame).map((v) => v * 0.6);   // the bell's face glows like the plain tip's
+        exhSolid(cx, EXH_Y, z0, tipRShow * 1.08, z1, Math.max(tip, tipRShow * 1.08), exhFlareC, MET, mouth);
+        exhSolid(cx, EXH_Y, z1, tip * 1.05, z1 - 0.012, tip * 1.12, [0.22, 0.22, 0.24], MET);
+        exhCone(cx, EXH_Y, z1 - 0.013, tip * 0.92, z1 - 0.013, 0, mouth, MET, z1);   // glowing mouth inside the rim
+      }
+    }
+    if (exhStyle.wrap) {
+      for (const cx of exits) {
+        // A single tip's pipe (r >= 1.15 exhR) swallows these two sleeves whole: they were
+        // never seen, and their faces outvoted the crash box the pipe root sits in.
+        if (exhTwin) addBox(out, cx, EXH_Y, -2.10, exhR * 1.18, exhR * 1.18, 0.06,
+               [0.72, 0.70, 0.66], SURFACES.panel);
+        if (exhTwin) addBox(out, cx, EXH_Y, -2.06, exhR * 1.24, exhR * 1.12, 0.045,
+               [0.68, 0.66, 0.62], SURFACES.panel);
+        if (!exhTwin) {
+          addBox(out, 0, EXH_Y, -1.96, exhR * 1.14, exhR * 1.22, 0.045,
+                 [0.74, 0.72, 0.67], SURFACES.panel);
+          addBox(out, 0, EXH_Y, -2.02, exhR * 1.30, 0.012, 0.012,
+                 [0.22, 0.22, 0.24], MET);
+        }
+      }
+    }
+    const exhGates = Math.max(0, Math.min(2, Math.round(exhStyle.wastegate || 0)));
+    const exhTint = Math.max(0, Math.min(2, Math.round(exhStyle.heatTint || 0)));
+    const tintBands = exhTint === 2 ? [[0.40, 0.24, 0.52], [0.22, 0.26, 0.62], [0.30, 0.22, 0.50], [0.18, 0.30, 0.66]]
+      : [[0.80, 0.64, 0.30], [0.66, 0.42, 0.26], [0.44, 0.30, 0.56], [0.22, 0.34, 0.68]];
+    // gateStack (D6): wastegates stacked ABOVE the main tip on the centreline. Roots at ±0.024
+    // run inside the rear-wing pylon (±0.045): at ±0.03 their side faces z-fought its walls.
+    const gateStack = !!exhStyle.gateStack && !exhTwin;
+    for (let i = 0; i < exhGates; i++) {
+      const s = i === 0 ? -1 : 1;
+      const gx = gateStack ? s * 0.024 : exhTwin ? s * (EXH_OUT * 0.55) : s * 0.075;
+      const tipX = gateStack ? 0 : exhTwin ? s * EXH_OUT * 0.72 : s * 0.098;
+      const gy = gateStack ? EXH_Y + tipRShow + 0.05 + i * 0.075 : 0.53;
+      const gw = gateStack ? 0.050 : 0.030;
+      addSpan(out, { z: -2.02, x: gx, y: gateStack ? gy - 0.04 : 0.47, w: 0.036, h: 0.036 },
+                   { z: tipZ + 0.06, x: tipX, y: gy, w: gw, h: gw },
+              [0.20, 0.20, 0.22], null, MET);
+      addBox(out, tipX, gy + 0.005, tipZ + 0.05, gw + 0.010, gw + 0.010, 0.028,
+             [0.22, 0.22, 0.24], MET);
+      addBox(out, tipX, gy + 0.005, tipZ + 0.032, gw * 0.66, gw * 0.66, 0.012,
+             glazeOf(fTwin), MET);
+      // Stacked gates stand proud of the crash structure, tempered like the main tip.
+      if (gateStack) addTube(out, [[0, gy + 0.005, tipZ + 0.06], [0, gy + 0.005, tipZ - 0.09]], gw * 0.75, 10,
+                             exhTint ? tintBands[3 - i] : [0.62, 0.60, 0.58], MET);
+    }
+    const exhLip = Math.max(0, Math.min(2, Math.round(exhStyle.lip || 0)));
+    if (exhLip >= 1) {
+      for (const cx of exits) {
+        const colR = exhR * (1 + (exhTwin ? 0.18 : 0.22) * exhLip);
+        addBox(out, cx, EXH_Y, tipZ + (exhTwin ? 0.14 : 0.22),
+               colR * (exhTwin ? 2.0 : 2.15), colR * (exhTwin ? 2.0 : 2.15),
+               exhTwin ? 0.06 : 0.09, CARBON, CF);
+        if (!exhTwin) {
+          addBox(out, 0, EXH_Y, tipZ + 0.16, colR * 1.95, colR * 1.95, 0.03,
+                 [0.20, 0.20, 0.22], MET);
+        }
+      }
+    }
+    if (exhLip >= 2 && !exhTwin) {
+      const colR = exhR * 1.44;
+      addBox(out, 0, EXH_Y, tipZ + 0.28, colR * 2.35, colR * 2.35, 0.06, CARBON, CF);
+    }
+    if (exhStyle.shield) {
+      for (const cx of exits) {
+        addBox(out, cx, EXH_Y + tipRShow + 0.028, tipZ + (exhTwin ? 0.16 : 0.22),
+               Math.max(exhTwin ? 0.10 : 0.12, tipRShow * (exhTwin ? 2.4 : 2.6)), 0.010,
+               exhTwin ? 0.14 : 0.16, [0.32, 0.30, 0.28], MET);
+        if (!exhTwin) {
+          for (const s of [-1, 1]) {
+            addBox(out, s * (tipRShow + 0.022), EXH_Y + tipRShow * 0.45, tipZ + 0.22,
+                   0.010, tipRShow * 1.05, 0.13, [0.28, 0.26, 0.24], MET);
+          }
+        }
+      }
+    }
+    // D6 preview: heatTint = titanium temper bands behind the tip (1 straw→blue, 2 burnt
+    // purple); hood = carbon visor overhanging a single exit, red-edged.
+    const tintR = (exhTwin ? exhR : tipRShow * 0.85) * 1.08;   // one radius: a stepped run read as jagged rings
+    // ONE closed run of 12-gon sleeves (no open tube ends): it starts where the tip's chamfer
+    // (1.08 r → 0.86 r over 15 mm) reaches tintR, so its first ring sits on the tip; dark end cap = mouth.
+    for (const cx of exhTint ? exits : []) {
+      const zA = tipZ + 0.015 * Math.max(0, Math.min(1, (tintR - tipRShow * 0.86) / (tipRShow * 0.22)));
+      const zE = tipZ - 0.10, zc = (zA + zE) / 2;
+      let z = zA;
+      tintBands.forEach((c, i) => { const z1 = tipZ - 0.01 - i * 0.03; exhCone(cx, EXH_Y, z, tintR, z1, tintR, c, MET, zc); z = z1; });
+      exhCone(cx, EXH_Y, zA, tintR, zA, 0, tintBands[0], MET, zc);
+      exhCone(cx, EXH_Y, zE, tintR, zE, 0, [0.04, 0.04, 0.04], CF, zc);
+    }
+    if (exhStyle.hood && !exhTwin) {
+      const hr = tipRShow * (1 + 1.15 * exhFlare) + 0.03;
+      // The visor runs 2 cm further forward than its side plates, over the heat shield's tail, so the shield hangs from it.
+      addBox(out, 0, EXH_Y + hr, tipZ - 0.01, hr * 2.4, 0.016, 0.32, CARBON, CF);
+      for (const s of [-1, 1]) addBox(out, s * hr * 1.2, EXH_Y + hr * 0.35, tipZ - 0.02, 0.014, hr * 1.4, 0.30, CARBON, CF);
+      addBox(out, 0, EXH_Y + hr + 0.014, tipZ - 0.16, hr * 2.4, 0.010, 0.02, [0.85, 0.12, 0.10], SURFACES.paint);
+      // Mount: a carbon post from the heat sleeve's crown 3 mm into the visor (it hung on the DRS rail).
+      const postLo = EXH_Y + tipRShow * 1.08 - 0.003, postHi = EXH_Y + hr - 0.008 + 0.003;
+      addBox(out, 0, (postLo + postHi) / 2, tipZ + 0.05, 0.03, postHi - postLo, 0.04, CARBON, CF);
+    }
+    exhTipRForLamp = tipRShow * (exhFlare > 0 && !exhTwin ? (1 + 1.15 * exhFlare) : 1);
+    if (!exhTwin) exhTipLowY = EXH_Y - tipRShow * Math.max(1.08, exhFlare > 0 ? (1 + 1.15 * exhFlare) * 0.8 * 1.12 : 0);
+    if (!exhTwin) exhSleeveTopY = EXH_Y + tipRShow * 1.08;
+    // STACK (STYLE parts, 2026-10-18): an upswept tail-pipe stack over the crash
+    // structure, 1 single / 2 twin, so an exhaust option reads from behind.
+    const exhStack = Math.max(0, Math.min(2, Math.round(exhStyle.stack || 0)));
+    for (let i = 0; i < exhStack; i++) {
+      const sx = exhStack === 2 ? (i ? 0.16 : -0.16) : 0;
+      addTube(out, [[sx, 0.46, -2.28], [sx, 0.78, -2.48], [sx, 1.08, -2.60]], 0.085 * exhBore, 8, [0.62, 0.60, 0.58], MET);
+      addBox(out, sx, 1.12, -2.61, 0.20 * exhBore, 0.08, 0.18 * exhBore, fuelFlame.map((v) => Math.min(v, 1)), MET);
+    }
+    }
+    return { exhTipRForLamp, exhTipLowY, exhSleeveTopY };
+  }
   function buildEngineCoverBodywork(out, c1, accentC, eng, anchors, rise, sideMark, trimAft) {
     const coverHeight = Math.max(0.78, Math.min(1.28, eng.coverHeight));
     rise = rise || 0;
@@ -2183,7 +2385,7 @@ const CarBodyGeom = (function () {
       mirrorLightAnchors, cockpitMirrorGlass,
       buildPartRecipes, aeroLevelOf, aeroStyleOf,
       buildSharedChassis, bodyAnchors, fitBodyDetails, addInletMouth,
-      buildSidepodBodywork, buildEngineCoverBodywork, addNoseSDuct, CAR_HALF, COVER_CROWN,
+      buildSidepodBodywork, buildEngineCoverBodywork, addNoseSDuct, CAR_HALF, COVER_CROWN, buildExhaust,
     };
   }
   return { create, chineCut };
