@@ -382,7 +382,7 @@ function bootPrimer(opts = {}) {
     return hits.length;
   }
   function loadEngine() {
-    const files = ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine.js"];
+    const files = ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine-ctx.js", "js/audio/engine.js"];
     for (const rel of files) vm.runInContext(src(rel).replace(/^const\b/gm, "var"), v, { filename: absSrc(rel) });
   }
   return { v, contexts, bag, fire, loadEngine };

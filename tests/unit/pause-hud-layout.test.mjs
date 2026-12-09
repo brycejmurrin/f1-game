@@ -272,7 +272,7 @@ test("losing focus while visible pauses a solo race; an iOS audio interruption d
   assert.match(blur, /if \(G.state === "race" \|\| G.state === "count"\) setPaused\(true, "blur"\);/);
   assert.match(game, /GameAudio\.onInterrupted\(\(\) => \{\s*if \(\(G.state === "race" \|\| G.state === "count"\) && !G\.netPlay\.active\(\) && !G\.paused\) setPaused\(true, "audio-interrupted"\);/, "#5017: never a second pause");
   const eng = fs.readFileSync(path.join(ROOT, "js/audio/engine.js"), "utf8");
-  assert.match(eng, /ctx\.state === "interrupted" && _onInterrupted/);
+  assert.match(eng, /interrupted\(\) \{\s*if \(_onInterrupted\) \{ try \{ _onInterrupted\(\);/);
 });
 
 test("a context lost within 3 s of becoming visible is iOS's late-reported BACKGROUND loss on every backend", () => {
