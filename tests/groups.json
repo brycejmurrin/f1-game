@@ -1383,7 +1383,7 @@
     "// #8015 m2: the light-cue tables ride the lazy scene-moods.js; the eager index matches, the identity until it lands, one ask.",
     "tests/unit/scene-mood-lazy.test.mjs",
     "tests/unit/scenery-api-contract.test.mjs",
-    "// #9573 m1: the baked-models carve pin, monza + cota with and without the batch API (~4 s).",
+    "// #9573 m1/m2: the scenery carve pin (baked models, lens/night fixtures): monza + cota with and without the batch API, singapore night + day (~9 s).",
     "tests/unit/scenery-baked-models-pin.test.mjs",
     "tests/unit/scenery-batch-key.test.mjs",
     "tests/unit/scenery-build-props-verdicts.test.mjs",

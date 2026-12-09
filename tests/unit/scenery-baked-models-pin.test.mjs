@@ -9,7 +9,11 @@
 // Re-pin only with a stated behaviour change (never to get green): print the new values with
 //   PIN_PRINT=1 node --test tests/unit/scenery-baked-models-pin.test.mjs
 //
-// Run: node --test tests/unit/scenery-baked-models-pin.test.mjs   (~6 s: four builds)
+// #9573 m2 (#7151 C15) reuses it for the lens/night fixtures step (the lens table, the mast fill and the
+// track.lampPosts concat): a `lamps` hash (track.lampPosts plus hasAlwaysLamps) on every key, and singapore
+// (a night circuit) built at night and by day, so both lens tables are pinned.
+//
+// Run: node --test tests/unit/scenery-baked-models-pin.test.mjs   (~9 s: six builds)
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -22,10 +26,12 @@ const require = createRequire(import.meta.url);
 const { buildContext } = require(path.join(ROOT, "tools", "lib", "track-build-vm.cjs"));
 
 const PINS = {
-  "monza|inst": { verts: "3ecc354df9e2c403", inst: "b8d3d4fe9035f9e0", models: "79ebff65b5af97f6" },
-  "monza|copy": { verts: "5afb826b5ade8716", inst: "d1a8464274c6afe4", models: "1fe5e77bbd1481a5" },
-  "cota|inst": { verts: "1155e1ea1dea8833", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5" },
-  "cota|copy": { verts: "66bfd0682da967c8", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5" },
+  "monza|inst": { verts: "3ecc354df9e2c403", inst: "b8d3d4fe9035f9e0", models: "79ebff65b5af97f6", lamps: "d8da1f66a7daf57b" },
+  "monza|copy": { verts: "5afb826b5ade8716", inst: "d1a8464274c6afe4", models: "1fe5e77bbd1481a5", lamps: "d8da1f66a7daf57b" },
+  "cota|inst": { verts: "1155e1ea1dea8833", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5", lamps: "19531eed7326e25e" },
+  "cota|copy": { verts: "66bfd0682da967c8", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5", lamps: "19531eed7326e25e" },
+  "singapore|inst|night": { verts: "87141b96d1561089", inst: "ae98e8748cd530eb", models: "e86d97cf88b09d05", lamps: "3abdd2648860e169" },
+  "singapore|inst|day": { verts: "03c61fca6535be3f", inst: "8344236be2d03869", models: "2c4b834030479440", lamps: "3abdd2648860e169" },
 };
 
 const ctx = buildContext();
@@ -37,11 +43,11 @@ const feed = (hash, a) => {
   hash.update(String(f.length) + ":"); hash.update(Buffer.from(f.buffer, f.byteOffset, f.byteLength));
 };
 
-function digest(id, inst) {
+function digest(id, inst, night) {
   ctx.sandbox.GLX.createInstancedBatch = inst ? stub : undefined;
   ctx.sandbox.localStorage = undefined;
   const T = ctx.Tracks;
-  const t = T.build(T.LIST.find((d) => d.id === id));
+  const t = T.build(T.LIST.find((d) => d.id === id), night == null ? undefined : { night });
   const g = t.propsGeo, vh = h();
   for (const k of ["pos", "nrm", "col", "mat", "idx"]) feed(vh, g[k]);
   const ih = h();
@@ -57,18 +63,20 @@ function digest(id, inst) {
   }
   const occ = t._lightOccluders;
   feed(mh, occ && occ.boxes);
-  const out = { verts: vh.digest("hex").slice(0, 16), inst: ih.digest("hex").slice(0, 16), models: mh.digest("hex").slice(0, 16) };
+  const lh = h().update(JSON.stringify([t.lampPosts, !!t.hasAlwaysLamps]));
+  const out = { verts: vh.digest("hex").slice(0, 16), inst: ih.digest("hex").slice(0, 16), models: mh.digest("hex").slice(0, 16),
+    lamps: lh.digest("hex").slice(0, 16) };
   ctx.trim(0); ctx.release(t);
   return out;
 }
 
-for (const id of ["monza", "cota"]) {
-  for (const inst of [true, false]) {
-    const key = id + "|" + (inst ? "inst" : "copy");
-    test(`baked-model scenery pin unchanged: ${key}`, () => {
-      const got = digest(id, inst);
-      if (process.env.PIN_PRINT) console.log(JSON.stringify(key) + ": " + JSON.stringify(got) + ",");
-      assert.deepEqual(got, PINS[key]);
-    });
-  }
+const CASES = [["monza", true], ["monza", false], ["cota", true], ["cota", false],
+  ["singapore", true, true], ["singapore", true, false]];
+for (const [id, inst, night] of CASES) {
+  const key = id + "|" + (inst ? "inst" : "copy") + (night == null ? "" : night ? "|night" : "|day");
+  test(`scenery carve pin unchanged: ${key}`, () => {
+    const got = digest(id, inst, night);
+    if (process.env.PIN_PRINT) console.log(JSON.stringify(key) + ": " + JSON.stringify(got) + ",");
+    assert.deepEqual(got, PINS[key]);
+  });
 }
