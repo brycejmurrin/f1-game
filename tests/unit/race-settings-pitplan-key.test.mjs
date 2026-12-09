@@ -22,6 +22,75 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 
+test("cold and warm pit pins preserve live store order, casting and exceptions", () => {
+  const ctx = vm.createContext({ M4: {}, PitGeom: {}, SaveMigrate: {} });
+  const load = (file) => vm.runInContext(readFileSync(new URL("../../" + file, import.meta.url), "utf8"),
+    ctx, { filename: absSrc(file) });
+  load("js/race/session-stub.js");
+  load("js/race/pit-strategy.js");
+  const cold = vm.runInContext("PitLane", ctx).create;
+  const warm = vm.runInContext("PitStrategy", ctx).create;
+  const bare = cold({ get track() { assert.fail("an absent store must skip the key"); } });
+  assert.equal(bare.pinnedStops(), null);
+  assert.equal(bare.setPinnedStops(1), undefined);
+
+  const events = [];
+  let GStore, track;
+  const G = { get store() { events.push("store"); return GStore(); },
+    get track() { events.push("track"); return track(); } };
+  const models = [cold(G), warm(G, {})];
+  assert.deepEqual(events, [], "creating either model must not evaluate the pin store or track");
+  load("js/core/store.js");
+
+  const fault = new Error("injected getter or cast failure");
+  const logOrder = (op) => ["store", "store", "probe:" + op, "store", "method:" + op, "track", "def"];
+  for (const pins of models) {
+    for (const { write, id, key, stored, value, expected, fail } of [
+      { id: " Spa ", key: " Spa ", stored: 4294967301, expected: 2 },
+      { id: " ", key: "legacy", stored: -3, expected: 0 },
+      { key: "legacy", stored: "auto", expected: null },
+      { write: true, id: " Spa ", key: " Spa ", value: 4294967301, expected: 5 },
+      { write: true, key: "legacy", value: null, expected: "auto" },
+      { id: "spa", fail: "method" },
+      { id: "spa", fail: "def" },
+      { write: true, id: "spa", fail: "cast" },
+    ]) {
+      events.length = 0;
+      const op = write ? "set" : "get";
+      let reads = 0;
+      const live = { get [op]() {
+        events.push("method:" + op);
+        if (fail === "method") throw fault;
+        return function (k, v) {
+          events.push("call");
+          assert.equal(this, live);
+          assert.equal(k, "pitPlan." + key);
+          assert.equal(v, write ? expected : "auto");
+          return write ? true : stored;
+        };
+      } };
+      GStore = () => ++reads === 3 ? live : { get [op]() { events.push("probe:" + op); return true; } };
+      track = () => ({ get def() { events.push("def"); if (fail === "def") throw fault; return null; },
+        get id() { events.push("legacy id"); return "legacy"; } });
+      const input = fail === "cast" ? { valueOf() { events.push("cast"); throw fault; } } : value;
+      const call = () => write ? pins.setPinnedStops(input, id) : pins.pinnedStops(id);
+      const order = logOrder(op);
+      if (fail) {
+        assert.throws(call, (err) => err === fault);
+        assert.deepEqual(events, fail === "method" ? order.slice(0, 5) : fail === "def" ? order : [...order, "cast"]);
+      } else {
+        assert.equal(call(), write ? undefined : expected);
+        assert.deepEqual(events, [...order, ...(key === "legacy" ? ["legacy id"] : []), "call"]);
+      }
+    }
+    GStore = () => undefined;
+    events.length = 0;
+    assert.equal(pins.pinnedStops(), null);
+    assert.equal(pins.setPinnedStops(1), undefined);
+    assert.deepEqual(events, ["store", "store"]);
+  }
+});
+
 test("STRATEGY after a pick: the pin is asked and written for the selected circuit, no plan from the built one", async () => {
   let planWire = null;
   const g = await createGame({ storage: { tyreWear: "real", "pitPlan.monza": 0, "pitPlan.spa": 2 }, onSandbox: (S) => {
