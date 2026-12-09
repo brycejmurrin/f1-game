@@ -519,7 +519,7 @@ function buildLookRows(optsEl) {
     for (const id of ids) {
       const b = document.createElement("button");
       b.type = "button"; b.className = "sel-chip" + (id === cur ? " active" : "");
-      b.setAttribute("aria-pressed", id === cur ? "true" : "false");
+      Dom.paintPressed(b, id === cur);
       b.dataset.csLook = key + ":" + id;
       b.textContent = name(id);
       b.onclick = () => {
@@ -591,7 +591,7 @@ function buildTeamOptions(optsEl, team) {
     b.disabled = taken || !!identityLocked();
     if (taken) b.title = "Taken by the other player";
     else if (identityLocked()) b.title = lockReason;
-    b.setAttribute("aria-pressed", i === G.driverIdx ? "true" : "false");
+    Dom.paintPressed(b, i === G.driverIdx);
     b.dataset.csDriver = String(i);
     // Legends park an unsourced number at 1 (select-screen driverLabel's rule): no "#1" there.
     const num = team.legends && !(d.num > 1) ? "" : `#${d.num} `;
@@ -850,7 +850,7 @@ function buildSetup() {
     const restricted = opt.supplier || opt.suppliers || opt.team || opt.teams;
     row.className = "cs-opt" + (active ? " active" : "") + (wouldExceed ? " over-budget" : "")
                   + (locked ? " locked" : "") + (restricted ? " exclusive" : "");
-    row.setAttribute("aria-pressed", active ? "true" : "false");
+    Dom.paintPressed(row, active);
     row.dataset.csOpt = opt.id;
     row.dataset.csCat = activeCat.id;
     row.addEventListener("focus", () => showComparison(opt));
@@ -1109,7 +1109,7 @@ function makeLiveryRow(team, liv, cur, isCustom) {
   row.dataset.csLivery = liv.id;
   row.setAttribute("aria-label", "Select " + liv.name + " livery");
   row.title = liv.name;
-  row.setAttribute("aria-pressed", active ? "true" : "false");
+  Dom.paintPressed(row, active);
   const rowWrap = document.createElement("div");
   rowWrap.className = "cs-liv-row";
   rowWrap.appendChild(row);

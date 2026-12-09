@@ -179,7 +179,7 @@ const DataLive = (function () {
       autoBtn.type = "button";
       autoBtn.title = "Auto-refresh every 30s";
       autoBtn.setAttribute("data-aria-toggle", "");
-      autoBtn.setAttribute("aria-pressed", liveOpts.auto ? "true" : "false");
+      Dom.paintPressed(autoBtn, liveOpts.auto);
       const stamp = el("span", "dh-live-updated", "");
       bar.appendChild(refreshBtn);
       bar.appendChild(autoBtn);
@@ -326,7 +326,7 @@ const DataLive = (function () {
       autoBtn.addEventListener("click", () => {
         liveOpts.auto = !liveOpts.auto;
         autoBtn.classList.toggle("active", liveOpts.auto);
-        autoBtn.setAttribute("aria-pressed", liveOpts.auto ? "true" : "false");
+        Dom.paintPressed(autoBtn, liveOpts.auto);
         stopLiveAuto();
         resumeLiveAuto();
       });
@@ -404,7 +404,7 @@ const DataLive = (function () {
         for (const k in sortBtns) {
           const on = k === liveOpts.sort;
           sortBtns[k].classList.toggle("active", on);
-          sortBtns[k].setAttribute("aria-pressed", on ? "true" : "false");
+          Dom.paintPressed(sortBtns[k], on);
         }
         clear(rows);
         const list = positions.slice();

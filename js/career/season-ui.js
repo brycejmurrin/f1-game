@@ -84,7 +84,7 @@ function create(G) {
         b.type = "button";
         b.disabled = !on;
         b.setAttribute("aria-label", `${label} — ${t.name}`);
-        if (k === 3) b.setAttribute("aria-pressed", sprintHere ? "true" : "false");
+        if (k === 3) Dom.paintPressed(b, sprintHere);
         b.onclick = withDraft(() => {
           const row = act(); tick(); build(); focusCal(row, k);
           // build() replaced the row the player was on: say what moved (hunt #5694 I3).
