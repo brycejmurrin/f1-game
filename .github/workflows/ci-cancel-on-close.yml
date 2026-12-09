@@ -34,27 +34,61 @@ jobs:
           CLOSED_AT: ${{ github.event.pull_request.closed_at }}
         run: |
           set -euo pipefail
-          pr=$(gh api "repos/$REPO/pulls/$PR")
-          if ! jq -e '.state == "closed" and .closed_at == env.CLOSED_AT and (.closed_at | type == "string")' <<<"$pr" >/dev/null; then
-            echo "PR #$PR reopened or closed again since this event"
+          same_close() {
+            local pr
+            pr=$(gh api "repos/$REPO/pulls/$PR") || return 1
+            jq -e '.state == "closed" and .closed_at == env.CLOSED_AT and (.closed_at | type == "string")' <<<"$pr" >/dev/null
+          }
+          if ! same_close; then
+            echo "Cannot verify the current close of PR #$PR"
             exit 0
           fi
-          # One listing, newest first (#9382): a closed PR's live runs are its
-          # newest, so the first 100 runs of the branch hold them. Status is
-          # filtered here, not by five per-status listings.
-          ids=$(gh api -X GET "repos/$REPO/actions/runs" -f branch="$BRANCH" -f event=pull_request -f per_page=100 |
-            jq -r '.workflow_runs[] | select(.status != "completed")
-              | select(.head_repository.full_name == env.HEAD_REPO)
-              | select((.created_at | type == "string") and .created_at < env.CLOSED_AT)
-              | select(.run_attempt == 1 or ((.run_started_at | type == "string") and .run_started_at < env.CLOSED_AT))
-              | select(if (.pull_requests | length) == 0 then .head_sha == env.HEAD_SHA
-                       else all(.pull_requests[]; .number == (env.PR | tonumber)) end)
-              | .id')
-          while read -r id; do
-            [ -n "$id" ] || continue
+          # Keep the two-read no-live-run path (#9382).
+          runs=$(gh api -X GET "repos/$REPO/actions/runs" -f branch="$BRANCH" -f event=pull_request -f per_page=100 |
+            jq -r '
+              def eligible_age:
+                (.created_at | type == "string") and .created_at < env.CLOSED_AT
+                and (.run_attempt == 1 or ((.run_started_at | type == "string") and .run_started_at < env.CLOSED_AT));
+              .workflow_runs[] | select(.status != "completed" and .head_repository.full_name == env.HEAD_REPO and eligible_age)
+              | select((.id | type) == "number" and (.run_attempt | type) == "number")
+              | if (.pull_requests | type) == "array" and (.pull_requests | length) > 0 then
+                  select(all(.pull_requests[]; .number == (env.PR | tonumber))) | [.id, .run_attempt, "linked"]
+                else select(.head_sha == env.HEAD_SHA) | [.id, .run_attempt, "ambiguous"]
+                end | @tsv')
+          while IFS=$'\t' read -r id attempt association; do
+            [[ "$id" =~ ^[0-9]+$ && "$attempt" =~ ^[1-9][0-9]*$ ]] || continue
+            if [[ "$association" == ambiguous ]]; then
+              # GitHub's head filter selects owner/ref. Compare repo and SHA too,
+              # keeping the run if the inventory or any candidate is uncertain.
+              if ! gh api --paginate --slurp -X GET "repos/$REPO/pulls" \
+                  -f state=open -f head="${HEAD_REPO%%/*}:$BRANCH" -f per_page=100 |
+                jq -e '
+                  type == "array" and length > 0 and all(.[]; type == "array")
+                  and all(.[][]; (.number | type) == "number" and
+                    (.number == (env.PR | tonumber) or
+                      (.head.repo.full_name != null and .head.repo.full_name != env.HEAD_REPO) or
+                      (.head.ref != null and .head.ref != env.BRANCH) or
+                      (.head.sha != null and .head.sha != env.HEAD_SHA)))
+                ' >/dev/null; then
+                echo "Preserve run $id: PR association is ambiguous"
+                continue
+              fi
+            fi
+            current=$(gh api "repos/$REPO/actions/runs/$id") || continue
+            jq -e --argjson attempt "$attempt" --arg association "$association" '
+              .status != "completed" and .event == "pull_request"
+              and .run_attempt == $attempt and .head_repository.full_name == env.HEAD_REPO
+              and (.created_at | type == "string") and .created_at < env.CLOSED_AT
+              and (.run_attempt == 1 or ((.run_started_at | type == "string") and .run_started_at < env.CLOSED_AT))
+              and (if (.pull_requests | type) == "array" and (.pull_requests | length) > 0 then
+                all(.pull_requests[]; .number == (env.PR | tonumber))
+              else $association == "ambiguous" and .head_sha == env.HEAD_SHA
+              end)
+            ' <<<"$current" >/dev/null || continue
+            same_close || break
             echo "cancel $id"
             gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null || echo "  (already finishing)"
-          done <<<"$ids"
+          done <<<"$runs"
 
   cancel-empty:
     if: github.event_name == 'schedule'
