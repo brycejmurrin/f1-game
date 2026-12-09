@@ -34,7 +34,7 @@ function titleIsLive(top = UiLayers.top()) {
   return !titleTransition && !UiLayers.inRace() && !els.overlay.hidden && (!top || top.id === "overlay");
 }
 $("mb-race").onclick = () => {
-  G.flow = "gp"; G.session = "race";
+  GameModes.enter(G, "race");
   restoreFreePlaySelection();
   G.buildSelect();
   // Root VT: old title snapshot fades out before the select sheet fades in
@@ -54,14 +54,14 @@ if ($("mb-vs")) $("mb-vs").onclick = () => {
   Promise.resolve(ensureNet()).then((ok) => ok, () => false).then((ok) => {
     if (request !== lobbyRequest || navigation !== titleTransitionSerial || !titleIsLive()) return;
     if (!ok) { G.announce("COULD NOT LOAD — CHECK YOUR CONNECTION OR RELOAD", 4, "warning"); return; }
-    G.flow = "gp"; G.session = "race";
+    GameModes.enter(G, "race");
     restoreFreePlaySelection();
     G.netLobby.open();
   });
   if (G.soundOn) GameAudio.uiSelect();
 };
 function openTimeTrial(selectDaily, staged) {
-  G.flow = "gp"; G.session = "tt";
+  GameModes.enter(G, "tt");
   if (selectDaily) G.daily.select(staged?.day, staged?.mode, staged?.variant);
   else {
     if (staged?.track) G.daily.stop();
@@ -125,7 +125,7 @@ async function consumeGhostHash() {
         },
         openGarage: (from) => { if (G.openGarage) G.openGarage(from || "share"); },
         openDaily: (_decoded, staged) => {
-          G.flow = "gp"; G.session = "tt";
+          GameModes.enter(G, "tt");
           G.daily.select(staged.day, staged.mode);
           G.buildSelect();
           vt(() => { Screens.go("select", { hide: ["overlay"] }); });
@@ -159,7 +159,7 @@ if (htpClose) {
   });
 }
 $("mb-season").onclick = () => {
-  G.flow = "season"; G.session = "race";
+  GameModes.enter(G, "season");
   // Replace any career alias with the repaired standalone save; finished stays readable.
   G.season = SeasonCal.load();
   // Finished championship: trackIndex(rounds()) is -1 — park the flyby on the
@@ -177,7 +177,7 @@ $("mb-season").onclick = () => {
 };
 // Career's calendar is fixed, so its hub replaces the circuit picker.
 function openCareer() {
-  G.flow = "career"; G.session = "race";
+  GameModes.enter(G, "career");
   deps.selectCareer();
   // vt: the same staggered root fade RACE / SEASON / GARAGE take off the title.
   vt(() => { careerUi.openHub(); Screens.go("overlay", true); });

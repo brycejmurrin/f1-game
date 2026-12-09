@@ -627,6 +627,8 @@
     "tests/unit/game-ctx-closed.test.mjs",
     "tests/unit/game-ctx-surface.test.mjs",
     "tests/unit/game-flags-scratch-7518.test.mjs",
+    "// #9562 m1: every title-flow door's ordered {flow, session} writes, and the shrink-only pin on direct G.flow/G.session writes outside GameModes.",
+    "tests/unit/game-modes.test.mjs",
     "// Expensive game-systems CLIs (ai-pace/field/line/human, player-dyn,",
     "// physics-tune-sweep, career-economy) must answer --help without booting",
     "// the VM / Chromium. Measured 2026-10-01: --help silently ran the full work.",

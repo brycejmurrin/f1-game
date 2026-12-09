@@ -68,8 +68,8 @@
     },
     {
       "file": "tests/unit/game-ctx-surface.test.mjs",
-      "line": "shadow.sites >= 5700",
-      "reason": "Not a tolerance: an extractor-health inventory floor on G reference sites. #9281 m2 (NetPlay deps bag) and #9284 m3 (CarDraw view V) move reads off G by design, so the true count falls from 5979 to about 5750-5800 with both merged; 5700 keeps about 1% headroom over that."
+      "line": "shadow.sites >= 5650",
+      "reason": "Not a tolerance: an extractor-health inventory floor on G reference sites. #9281 m2 (NetPlay deps bag) and #9284 m3 (CarDraw view V) move reads off G by design (5979 -> 5709 on f1d469e6); #9562 m1 moves the title doors' 12 G.flow/G.session writes into GameModes (5697), and m2 moves 18 more, so 5650 keeps about 1% headroom over m1."
     }
   ]
 }
