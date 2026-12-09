@@ -46,8 +46,19 @@ export function members(body) {
 }
 /** The OWNED line's text, cut before a `Collides:` clause; null when the body has none. Pure. */
 export function ownedLine(body) {
-  const m = OWNED_RE.exec(String(body || ""));
-  return m ? m[1].split(/\bCollides:/)[0].trim() : null;
+  const text = String(body || "");
+  const m = OWNED_RE.exec(text);
+  if (!m) return null;
+  const inline = m[1].split(/\bCollides:/)[0].trim();
+  if (inline.replace(/\*/g, "").trim()) return inline;
+  // A heading (`**Files (OWNED):**`) over a bullet list: the bullets up to the first non-bullet line.
+  const after = text.slice(m.index + m[0].length).split("\n").slice(1);
+  const bullets = [];
+  for (const l of after) {
+    if (/^\s*[-*+] /.test(l)) bullets.push(l.replace(/^\s*[-*+] /, "").trim());
+    else if (l.trim() || bullets.length) break;
+  }
+  return bullets.join("; ");
 }
 /** The `Collides:` clause of a text ("none…" reads as none), else null. Pure. */
 export function collides(text) {
@@ -105,13 +116,17 @@ export function specFromIssue(issue, { member, ask, askAt, tip, state, skills = 
   const title = String(issue.title || "").trim();
   // OWNED: the member's own `Files:` list when it names one, else the body's OWNED line; plus the tests the unit names.
   const memberFiles = row && /\bFiles:/.test(row.text) ? pathsIn(row.text.split(/\bFiles:/)[1]) : [];
-  const base = memberFiles.length ? memberFiles : pathsIn(owned);
+  // OWNED prose that points back ("the 5 sites named above") folds in the paths cited before it (#9584 field row 5).
+  const above = !memberFiles.length && /\b(?:named|cited|listed) above\b/i.test(owned.replace(/\btests (?:named|cited|listed) above\b/gi, ""))
+    ? pathsIn(row ? row.row : body.slice(0, OWNED_RE.exec(body).index)).filter((p) => !/^tests\//.test(p)) : [];
+  const base = memberFiles.length ? memberFiles : [...new Set([...pathsIn(owned), ...above])];
   const tests = pathsIn(row ? row.row : body).filter((p) => /^tests\//.test(p));
   const ownedPaths = [...new Set([...base, ...tests])];
   if (!ownedPaths.length) return { error: `#${n}: the OWNED line names no backticked path ("${clip(owned, 80)}"): write the spec by hand`, code: 1 };
   const labelsEarly = (issue.labels || []).map((l) => (typeof l === "string" ? l : l.name));
   const held = labelsEarly.filter((l) => HOLD_LABELS.includes(l));
   if (held.length) notes.push(`#${n} carries ${held.join(", ")}: check the launch rule (\`brief.mjs dup --issue ${n}\`, its claim comments) before launching`);
+  if (above.length) notes.push(`OWNED-INCOMPLETE: the OWNED line points at paths "above"; folded ${above.length} cited path(s) in: check them and narrow to the blocks it names`);
   if (memberFiles.length) notes.push(`OWNED from ${member}'s Files: list, not the body's OWNED line`);
   const done = doneWhen(row ? row.row : body);
   const task = row

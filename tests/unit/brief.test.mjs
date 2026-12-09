@@ -7,7 +7,7 @@ import path from "node:path";
 import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, attendedPaths, syncMessage, liveSync, roleEnv, modelOf, SYNC_TAG, STANDING_LINE } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, attendedPaths, syncMessage, liveSync, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
@@ -1004,6 +1004,44 @@ test("#9568 shape (a bare `Files:` line, no OWNED): refused so the orchestrator 
   const r = specFromIssue(ISSUE(9568, B9568), { member: "m1", tip: TIP, skills: SKILLS });
   assert.equal(r.code, 1);
   assert.equal(r.error, `#9568: ${NO_OWNED}`);
+});
+
+// #9585 shape (orchestrator field report, 2026-12-09 00:06Z): `**Files (OWNED):**` is a heading over a bullet list.
+const CI = "tools/ci/", ST = ".claude/skills/steward/";
+const B9585 = [
+  "## Goal", "One call per land step.", "",
+  "- [ ] **m1 — ship-pr writes the body.** One PATCH.", "  - **Done when:** a unit test in `tests/unit/` pins the PATCH body.", "",
+  "**Files (OWNED):**", `- \`${CI}ship-pr.mjs\``, `- \`${CI}gh-body.mjs\` (export the op functions only)`, "- their unit tests",
+  `- \`${ST}SKILL.md\``, `- \`${ST}references/land.md\``, "",
+  "`tools/ci/` is CONFIG, so routine `config-ok` applies.", "",
+  `**Collides:** #9581 on \`${ST}references/sync-worker.md\`. Rebase after it.`,
+].join("\n");
+
+test("#9585 shape: an OWNED heading over a bullet list reads every bullet path, and stops at the first non-bullet line", () => {
+  assert.equal(ownedLine(B9585), `\`${CI}ship-pr.mjs\`; \`${CI}gh-body.mjs\` (export the op functions only); their unit tests; \`${ST}SKILL.md\`; \`${ST}references/land.md\``);
+  const r = specFromIssue(ISSUE(9585, B9585), { tip: TIP, skills: SKILLS });
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.spec.owned, [`${CI}ship-pr.mjs`, `${CI}gh-body.mjs`, `${ST}SKILL.md`, `${ST}references/land.md`, T]);
+  assert.equal(ownedLine("**Files (OWNED):**\n\nprose, no bullets"), "");
+  assert.equal(specFromIssue(ISSUE(1, "**Files (OWNED):**\n\nprose")).code, 1);
+});
+
+// #9576 shape (field row 5): OWNED prose points at sites "named above"; the paths cited before it fold in, with a note.
+const B9576 = [
+  "## Goal", "Arm and skip sites call Dom helpers.", "",
+  `- arm sites: \`${SH}a.js:12\`, \`${SH}b.js:40-44\``, `- skip sites: \`${SH}c.js:7\``, "",
+  `Files (OWNED): the arm sites and the skip sites named above (those blocks only), \`${SH}dom.js\``,
+].join("\n");
+
+test("#9576 shape: OWNED prose that says \"named above\" folds in the paths cited before it and notes OWNED-INCOMPLETE", () => {
+  const r = specFromIssue(ISSUE(9576, B9576), { tip: TIP, skills: SKILLS });
+  assert.deepEqual(r.spec.owned, [`${SH}dom.js`, `${SH}a.js`, `${SH}b.js`, `${SH}c.js`]);
+  assert.deepEqual(r.notes, ['OWNED-INCOMPLETE: the OWNED line points at paths "above"; folded 3 cited path(s) in: check them and narrow to the blocks it names']);
+});
+
+test("field row 4: a roster or hub file in OWNED never widens a carve to every test that names it", () => {
+  const tests = [{ file: `${T}x.test.mjs`, text: "tools/manifest.cjs" }, { file: `${T}y.test.mjs`, text: "js/core/lazy-bundles.js" }];
+  assert.deepEqual(carveTests(["tools/manifest.cjs", "js/core/lazy-bundles.js"], tests), [`${T}y.test.mjs`]);
 });
 
 test("refusals: an unknown member, a PR, a closed issue; a held label is a note, not a refusal", () => {

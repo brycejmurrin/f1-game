@@ -259,8 +259,10 @@ export function unitTests(dir = TEST_DIR) {
 }
 /** The tests that name an owned source file (its repo path, or its basename): a carve's moved code is pinned there.
  *  Pure given `tests` ([{file, text}]). */
+/** Roster and hub files nearly every test names: never a reason to widen a carve's OWNED (#9584 field row 4). */
+export const CARVE_HUBS = ["tools/manifest.cjs", "tests/groups.json", "types/game-ctx.d.ts"];
 export function carveTests(owned = [], tests = unitTests()) {
-  const src = (owned || []).filter((p) => /\.(m?js|cjs)$/.test(p) && !/^tests\//.test(p));
+  const src = (owned || []).filter((p) => /\.(m?js|cjs)$/.test(p) && !/^tests\//.test(p) && !CARVE_HUBS.includes(p));
   const needles = [...new Set(src.flatMap((p) => [p, path.basename(p)]))];
   return tests.filter((t) => needles.some((n) => t.text.includes(n))).map((t) => t.file).filter((f) => !owned.includes(f));
 }
