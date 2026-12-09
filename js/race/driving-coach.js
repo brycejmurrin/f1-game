@@ -560,39 +560,8 @@ const DrivingCoachBody = (function () {
         : practice ? "Practice active. Laps and ghosts will not be saved. Restore Starting Point restores the saved grid, race clock and practice goal. Rewind steps the grid and race clock back. Restart to set records again."
           : "Saving a starting point, or rewinding, makes this session unscored: laps and ghosts will not be saved. Restart the session to set records again.";
       const drillInfo = $("pm-drill-status"), summary = insights.summary();
-      if (drillInfo) {
-        const guide = { free: "Repeat any section at your own pace.", sector: "Finish the next sector without contact or leaving the track.",
-          corner: "Drive through the next corner and out the other side. The result shows your time, minimum speed and exit speed.",
-          lap: "Cross the start line to begin timing, then complete one full lap without contact or leaving the track. Practice laps are not saved, so this is how to time one.",
-          braking: "Build speed before saving, then brake firmly and keep braking until the car stops. Coasting to a stop does not count.",
-          trail: "Build speed before saving. Brake firmly, keep some brake on as the car turns in, then release it while the car is still turning.",
-          grip: "Build speed before saving. Brake firmly for the next turn and turn in while you bleed the brake off; the run ends 150 m past the turn.",
-          taper: "Save on a straight, then stay flat out for 400 m. Press BOOST once and see where the push lands: it is strongest at low speed.",
-          harvest: "Brake firmly to a stop on the marker. The motor harvests until the store is full; then the discs do it all.",
-          torque: "Save on a straight, then stay flat out from a slow exit. Press BOOST as you pick up the throttle: the timer stops where the taper begins.",
-          cooling: "Tyre wear must be enabled. Save, then complete one clean lap from the line on the same set in stable weather. Shows measured grain and grip changes, without a recovery promise.",
-          groove: "Drive the sector on the drier groove: on a part-wet road the rubbered-in line grips best. Stay on the track.",
-          charge: "LEARN's Charge-Sustaining Lap: set a DEPLOY, SAVE or MANUAL plan per sector, then drive one lap that ends with at least the store it started with.",
-          thermal: "LEARN's Tyre Thermal Lab: drive to the line keeping the tyre surface inside its working window. Load and speed heat it; a slide on a cold tyre grains it.",
-          slalom: "Make six direction changes while moving: the car must change direction, not just the stick. Stay on the track and avoid contact.",
-          launch: "Stop the car before saving, then launch to racing speed. Timed from your first throttle.",
-          start: "Set this on the grid before the lights. The run ends at the first corner and scores the places you gained off the line.",
-          slipstream: "Save behind the car ahead, then close the gap in its wake without contact or leaving the track.",
-          overtake: "Save behind a similarly paced car, then pass it and hold clear without contact or leaving the track.",
-          defend: "Save with a rival close behind, then hold your place under pressure without contact or leaving the track.",
-          backmarkers: "Save before slower traffic, then clear three slower cars without contact or leaving the track.",
-          apex: "Save on the straight before a turn, then drive it and carry on down the straight. The result shows your time, minimum speed and exit speed." };
-        // start / slipstream / defend are stored NEGATED (mastery keeps the MINIMUM): undo the sign here, once, in each drill's own unit.
-        const fmt = (mode, s) => mode === "braking" ? s.toFixed(0) + " m from " + insights.brakingRef() : mode === "lap" ? G.fmtTime(s) : mode === "launch" ? s.toFixed(2) + "s"
-          : mode === "start" ? (-s >= 0 ? "+" : "") + (-s) + (Math.abs(s) === 1 ? " place" : " places")
-          : mode === "slipstream" ? Math.max(0, -s).toFixed(0) + " m closed" : mode === "defend" ? Math.max(0, -s).toFixed(1) + "s held" : s.toFixed(1) + "s";
-        const last = summary.lastDrill, tries = insights.attempts(drillMode), clean = tries.filter(a => a.clean), saved = insights.mastery(drillMode);
-        drillInfo.textContent = guide[drillMode]
-          + (last && last.mode === drillMode ? " Last attempt: " + (last.clean ? "completed · " + last.text : "retry suggested · " + last.reason) + "." : "")
-          + (tries.length ? " This session: " + tries.length + " attempt" + (tries.length === 1 ? "" : "s") + ", " + clean.length + " clean"
-            + (clean.length && drillMode !== "cooling" ? ", best " + fmt(drillMode, Math.min(...clean.map(a => a.score))) : "") + "." : "")
-          + (saved ? " Saved best: " + fmt(drillMode, saved.best) + " over " + saved.completed + " clean run" + (saved.completed === 1 ? "" : "s") + "." : "");
-      }
+      if (drillInfo) drillInfo.textContent = CoachTips.drillGuide(drillMode, { last: summary.lastDrill, tries: insights.attempts(drillMode),
+        saved: insights.mastery(drillMode), brakingRef: () => insights.brakingRef(), fmtTime: t => G.fmtTime(t) });
       const f = insights.forecast(), strategy = $("pm-stint-forecast");
       if (strategy) strategy.textContent = !G.tyres.on() ? "Enable tyre wear for stint forecasts." : !f || f.remainingLaps == null ? "Drive at least half a lap on this set for a tyre-life estimate."
         : "Tyre life ≈ " + f.remainingLaps.toFixed(1) + " laps · " + (f.reachesFinish ? "projected to reach the finish" : "another stop may be needed")

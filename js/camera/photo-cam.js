@@ -215,7 +215,7 @@ let lineBtn = null;   // built below; a held reference, not an id lookup (the sh
 function paintPhotoLine() {
   const b = lineBtn; if (!b) return;
   const on = DrivingLine.shown();
-  b.textContent = on ? "HIDE LINE" : "SHOW LINE"; b.setAttribute("aria-pressed", on ? "true" : "false");
+  b.textContent = on ? "HIDE LINE" : "SHOW LINE"; Dom.paintPressed(b, on);
 }
 function togglePhotoLine() {
   DrivingLine.setPhoto(!DrivingLine.shown());

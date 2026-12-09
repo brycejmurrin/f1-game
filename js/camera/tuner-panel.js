@@ -129,7 +129,7 @@ function buildTools(host) {
     const b = document.createElement("button");
     b.type = "button"; b.className = "opt-btn lt-preview-btn";
     b.dataset.scope = id;
-    b.setAttribute("aria-pressed", id === _scope ? "true" : "false");
+    Dom.paintPressed(b, id === _scope);
     b.textContent = label;
     b.onclick = () => { _scope = id; refreshCamTunePanel(); };
     scope.appendChild(b);
@@ -398,7 +398,7 @@ function updateCtProfileLabel() {
     for (const id of Object.keys(sm)) {
       const on = _scope === id;
       sm[id].classList.toggle("on", on);
-      sm[id].setAttribute("aria-pressed", on ? "true" : "false");
+      Dom.paintPressed(sm[id], on);
     }
   }
 }

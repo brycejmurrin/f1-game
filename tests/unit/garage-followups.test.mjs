@@ -131,6 +131,7 @@ function tuneFixture() {
     Parts: { RH_GAIN: .06, aeroLoad: (_p, _t, tune) => Math.min(1, Math.max(0, 1 + .06 * (tune?.rake || 0))) }, G: { soundOn: false, $: id => dom.byId(id), getTeamParts: () => ({}) },
   });
   vm.runInContext(read('js/garage/setup-tune.js') + '; globalThis.S = SetupTune;', context, { filename: absSrc("js/garage/setup-tune.js") });
+  loadDom(context);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(read("js/garage/setup-experiments.js") + ";globalThis.experiments = SetupExperiments.create(G, () => {});", context, { filename: absSrc("js/garage/setup-experiments.js") });
   const team = { id: 'haas', short: 'HAA' }, container = dom.byId('fixture');
   const build = () => { container.replaceChildren(); context.experiments.build(container, team); };
@@ -329,6 +330,7 @@ test('palette rebuild preserves only palette-owned focus, including repeated mat
   });
   context.window = context;
   context.Screens ??= screensStub((id) => context.document?.getElementById?.(id) ?? null);   // #7924 m8a
+  loadDom(context);   // Dom.paintPressed (#9662): dom.js loads long before these modules
   const run = path => vm.runInContext(read(path), context, { filename: absSrc(path) });
   for (const path of ['js/core/mat4.js', 'js/physics/consts.js', 'js/car/parts.js', 'js/data/teams.js',
     'js/garage/experience.js', 'js/garage/setup-tune.js', 'js/garage/setup-experiments.js', 'js/garage/surface-inspection.js',
@@ -575,6 +577,7 @@ test("restoring the camera after INSPECT puts the AERO button back with the flap
   const aero = button(), spots = [];
   const c = vm.createContext({ $: (id) => (id === "cs-aero" ? aero : null), GarageScene: { spot: (n) => spots.push(n) },
     setSetupSpin() {}, setupPreviewXOn: false, setupPreviewAeroX: 0 });
+  loadDom(c);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(slice(cam, "function setSetupAero(on, opts) {", "function setupZoom(")
     + slice(cam, "function restoreCamera(s) {", "function setHomeView("), c, at(CAM));
   const saved = { az: 1, el: 0.2, dist: 8, spin: false, orbit: [0, 0, 0], target: [0, 0, 0], pan: [0, 0, 0],

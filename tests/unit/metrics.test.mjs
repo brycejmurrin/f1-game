@@ -18,6 +18,7 @@ import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { DOM_SRC } from "../helpers/dom-vm.mjs";
 const SRC = readFileSync(join(ROOT, "js/perf/metrics-overlay.js"), "utf8");
 // The painter + snapshot() are LAZY_PERF (#4978 row 3); a harness that wants them loads both.
 const PANEL = readFileSync(join(ROOT, "js/perf/metrics-panel.js"), "utf8");
@@ -43,6 +44,9 @@ function load(opts) {
     __apex: opts.apex,
   };
   const ctx = vm.createContext(sandbox);
+  // Dom.paintPressed (#9652): dom.js alone, not loadDom — its SettingsDefaults would turn the pinned
+  // "auto"/fallback rows below into the page's table defaults (metricsPos is "left" there).
+  vm.runInContext(DOM_SRC, ctx, { filename: absSrc("js/ui/dom.js") });
   seedLog(ctx);
   seedStore(ctx);   // metrics.js persists through GameStore.store's raw lane, over the fake localStorage above
   vm.runInContext(SRC, ctx, { filename: absSrc("js/perf/metrics-overlay.js") });

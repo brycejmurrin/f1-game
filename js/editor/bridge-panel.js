@@ -100,7 +100,7 @@ const DesignerBridges = (function () {
         const edit = btn("EDIT", "sel-chip", () => {
           editing = i; length.value = String(b.halfM * 2); rise.value = String(b.rise); refresh(current); length.focus();
         });
-        edit.setAttribute("aria-label", "Edit road bridge " + (i + 1)); edit.setAttribute("aria-pressed", String(editing === i));
+        edit.setAttribute("aria-label", "Edit road bridge " + (i + 1)); Dom.paintPressed(edit, editing === i);
         const remove = btn("REMOVE", "sel-chip", () => {
           const next = bridges().filter((_, at) => at !== i); editing = -1; commit(next, "Bridge removed");
         });

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const src = readFileSync(new URL("../../js/garage/setup-camera.js", import.meta.url), "utf8");
 const start = src.indexOf("function setSetupAero(on, opts) {");
@@ -16,6 +17,7 @@ function harness(state) {
   const btn = { classList: { toggle() {} }, setAttribute() {}, querySelector: () => null };
   const c = vm.createContext({ setupPreviewXOn: false, ...state, $: () => btn,
     setSetupView: (n) => calls.push(["view", n]), setSetupSpin: (v) => calls.push(["spin", v]) });
+  loadDom(c);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(src.slice(start, end), c);
   return { c, calls };
 }
