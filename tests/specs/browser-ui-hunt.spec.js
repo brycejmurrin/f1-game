@@ -35,15 +35,16 @@ test.describe("Accessible settings discovery", () => {
     await page.addInitScript(() => localStorage.setItem("apex26.gfxBackend", "webgl2"));
     await waitReady(page); await page.evaluate(() => window.__apex.headless(true));
     await page.locator("#mb-settings").tap(); await page.locator("#pm-open-appearance").tap();
-    const jump = page.locator('#appearance-studio [data-settings-jump="a11y"]'), body = page.locator("#pm-settings-body"), motion = page.locator("#pm-motion-sel");
-    const value = await motion.inputValue();
+    const jump = page.locator('#appearance-studio [data-settings-jump="a11y"]'), body = page.locator("#pm-settings-body"), motion = page.locator("#pm-motion-value");
+    const model = page.locator("#pm-motion-sel");
+    const value = await model.inputValue();
     for (const escape of [true, false]) {
       await jump.scrollIntoViewIfNeeded(); const scroll = await body.evaluate(e => e.scrollTop);
       await jump.tap(); await expect(motion).toBeFocused(); await expect(motion).toBeInViewport();
       if (escape) await page.keyboard.press("Escape"); else await page.locator("#pm-settings-close").tap();
       await expect(jump).toBeFocused(); await expect(jump).toBeInViewport();
       await expect.poll(() => body.evaluate(e => e.scrollTop)).toBeCloseTo(scroll, 0);
-      await expect(motion).toHaveValue(value);
+      await expect(model).toHaveValue(value);
     }
     await page.keyboard.press("Escape"); await expect(page.locator("#pm-open-appearance")).toBeFocused();
     await expect(page.locator("#pm-open-appearance")).toBeInViewport({ ratio: 1 });

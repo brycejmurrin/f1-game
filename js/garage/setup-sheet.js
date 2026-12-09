@@ -1887,7 +1887,7 @@ window.addEventListener("keydown", (e) => {
   if (!cancel) return;
   e.preventDefault();
   e.stopPropagation();
-  cancel.click();
+  if (!e.repeat) cancel.click();
 }, true);
 // Both footer routes hide #carsetup: DONE is the visible exit for ordinary visits,
 // while RACE SETUP also offers BACK. Guard before either navigation handler runs.

@@ -250,7 +250,7 @@ const TitleMenu = (function () {
     door.type = "button";
     door.setAttribute("aria-haspopup", "dialog");
     (G.$("menu-explore") || menu).appendChild(door);
-    let loading = false;
+    let loading = false, ready = false;
     const titleReady = () => G.state === "menu" && UiLayers.top()?.id === "overlay";
     door.addEventListener("click", async () => {
       // A deep link's lesson rides on this one tap only: an early return must not leave it for the next LEARN tap.
@@ -258,14 +258,15 @@ const TitleMenu = (function () {
       delete door.dataset.openLesson;
       if (loading || !titleReady()) return;
       if (G.soundOn) GameAudio.uiSelect();
-      if (typeof LearnDoor === "undefined") {
+      if (!ready) {
         loading = true;
         door.setAttribute("aria-busy", "true");
         const ok = await ScriptLoader.create().load(ApexRoster.LAZY_LEARN, [], { strict: true }).catch(() => false);
         loading = false;
         door.removeAttribute("aria-busy");
+        ready = ok && typeof LearnDoor !== "undefined";
         if (!titleReady()) return;
-        if (!ok || typeof LearnDoor === "undefined") {
+        if (!ready) {
           G.announce("COULD NOT LOAD LEARN — CHECK YOUR CONNECTION OR RELOAD", 4, "warning");
           return;
         }

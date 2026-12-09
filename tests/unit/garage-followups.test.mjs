@@ -652,14 +652,16 @@ test("one Escape with the CAMERA panel open over the paint editor closes the pan
   const camEsc = slice(cam, 'window.addEventListener("keydown", (e) => {\n  // …but only when the GARAGE is the top layer', "}, true);") + "}, true);";
   for (const [src, f] of sheetFirst ? [[sheetEsc, SHEET], [camEsc, CAM]] : [[camEsc, CAM], [sheetEsc, SHEET]]) vm.runInContext(src, c, at(f));
   assert.equal(listeners.length, 2);
-  const press = () => {
-    const e = { key: "Escape", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+  const press = (repeat = false) => {
+    const e = { key: "Escape", repeat, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
     for (const fn of listeners) fn(e);
     return e;
   };
   assert.equal(press().defaultPrevented, true, "the key is claimed");
   assert.equal(panel.hidden, true, "the panel closes");
   assert.equal(cancel.clicks, 0, "CANCEL is not pressed by the same key");
+  assert.equal(press(true).defaultPrevented, true, "a repeat is consumed");
+  assert.equal(cancel.clicks, 0, "holding Escape cannot act on the next layer");
   press();
   assert.equal(cancel.clicks, 1, "the next Escape is the editor's");
 });
@@ -860,4 +862,16 @@ test('syncDeps queries each dep row controls once, not per input (#7756)', () =>
   const c = vm.createContext({ deps: [{ row, when: () => false, why: 'x' }], attrIf() {}, propIf: (el, k, v) => { el[k] = v; } });
   vm.runInContext(src + '\nfor (let n = 0; n < 20; n++) syncDeps();', c, { filename: absSrc('js/garage/setup-sheet.js') });
   assert.equal(queries, 1); assert.equal(btn.disabled, true);
+});
+
+test("refusing setup trial admission does not write a tune or recovery journal", async () => {
+  const h = measuredFixture();
+  h.S.set("haas", h.candidate);
+  h.T.create({ teamId: "haas", store: h.store, baseline: h.baseline, candidate: h.candidate,
+    admit: () => ({ ok: false, reason: "Choose a solo session" }),
+    launch: () => assert.fail("the restart should not run") });
+  assert.equal(await h.T.attempt("baseline"), false);
+  assert.deepEqual(plain(h.S.get("haas")), plain(h.candidate));
+  assert.equal(h.store.get("setupTrialRecover", null), null);
+  assert.equal(h.T.summary().reason, "Choose a solo session");
 });

@@ -369,32 +369,32 @@ test("career: a NEW CAREER draft does not survive leaving the screen", () => {
     "a draft abandoned at MAIN MENU came back as NEW CAREER on openHub()");
 });
 
-// UI hunt 3: a refused START sent the draft to the picker (build() clears the
-// draft), and that picker's BACK reached close() with the EMPTY slot still the
-// live one — the title showed no career and a reload re-homed the save.
-test("career: slot refusal keeps the picker open for used and empty targets", () => {
+test("career: a used-slot refusal preserves the picker and an empty draft requires no storage", () => {
   const { ui, $, Career, G } = loadCareerUi({ slotFailure: "QuotaExceededError" });
   const notices = [];
   G.announce = (notice) => notices.push(notice);
   ui.openSlots();
   const slots = $("cr-left").querySelectorAll(".cr-slot-main");
   slots[0].onclick();
-  slots[1].onclick();
   assert.equal($("cr-title").textContent, "CAREER MODES");
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /STORAGE FULL.*SLOT KEPT/);
+  slots[1].onclick();
+  assert.equal($("cr-title").textContent, "NEW CAREER");
   assert.equal(Career.slot().i, 0);
-  assert.equal(notices.length, 2);
-  for (const notice of notices) assert.match(notice, /STORAGE FULL.*SLOT KEPT/);
+  assert.equal(notices.length, 1);
 });
 
-test("career: any exit that abandons a NEW CAREER draft gives the borrowed slot back", () => {
+test("career: a NEW CAREER draft and its shared exit preserve the live slot", () => {
   const { ui, $, Career } = loadCareerUi();
   ui.openSlots();
   assert.deepEqual(Career.slot(), { flavour: "driver", i: 0 });
   $("cr-left").querySelectorAll(".cr-slot.empty")[0].querySelector(".cr-slot-main").onclick();
   assert.equal($("cr-title").textContent, "NEW CAREER");
-  assert.notDeepEqual(Career.slot(), { flavour: "driver", i: 0 }, "the empty slot is borrowed while drafting");
+  assert.deepEqual(Career.slot(), { flavour: "driver", i: 0 }, "drafting leaves the live slot selected");
+  assert.deepEqual(Career.calls, [], "opening an empty draft performs no slot operation");
   ui.close();
-  assert.deepEqual(Career.slot(), { flavour: "driver", i: 0 }, "the shared exit restores the player's live slot");
+  assert.deepEqual(Career.slot(), { flavour: "driver", i: 0 }, "closing preserves the player's live slot");
 });
 
 test("career: an armed DELETE? disarms when the screen closes", () => {

@@ -79,6 +79,14 @@ const DataResults = (function () {
     let bodyGen = 0;
     let round = "all";        // "all" | 0 | 1 | 2 — which qualifying round is shown
 
+    function showPickerState(body, wrap, status, message) {
+      ++bodyGen;
+      clear(body);
+      body.appendChild(message ? emptyMsg(message) : spinner());
+      wrap.tabOutcome = { status, error: null, at: Date.now(), dataAt: null, offlineCopy: false, hasData: false };
+      if (onOutcome) onOutcome(wrap);
+    }
+
     function loadResults() {
       return ensureSession(false).then(function () {
         const wrap = el("div", "dh-tabbody");
@@ -86,20 +94,15 @@ const DataResults = (function () {
         wrap.appendChild(buildPicker(function (meta) {
           renderBody(meta, body, wrap);
           invalidateOther("results");
-        }, null, function () {
-          clear(body);
-          body.appendChild(emptyMsg("Couldn't load results. Check your connection and retry."));
-        }, function () {
-          clear(body);
-          const slot = el("div");
-          slot.appendChild(spinner());
-          body.appendChild(slot);
-          wrap.tabOutcome = { status: "loading", error: null, at: Date.now(), dataAt: null, offlineCopy: false, hasData: false };
-          if (onOutcome) onOutcome(wrap);
-        }));
+        }, null,
+          () => showPickerState(body, wrap, "unavailable", "Couldn't load results. Check your connection and retry."),
+          (changed) => {
+            if (changed) invalidateOther("results");
+            if (sel.sessionKey === null) showPickerState(body, wrap, "loading");
+          }));
         wrap.appendChild(body);
         if (sel.sessionKey === null) {
-          body.appendChild(emptyMsg(NO_RESULT_MSG));
+          showPickerState(body, wrap, "unavailable", "No sessions available for this selection.");
           return wrap;
         }
         renderBody(sel.meta, body, wrap);
@@ -122,8 +125,7 @@ const DataResults = (function () {
       round = "all";           // a new session starts on its own overall order
       clear(body);
       if (!meta || meta.sessionKey == null) {
-        body.appendChild(emptyMsg(NO_RESULT_MSG));
-        publish("empty");
+        showPickerState(body, wrap, "unavailable", "No sessions available for this selection.");
         return;
       }
       body.appendChild(header(meta));
@@ -165,15 +167,15 @@ const DataResults = (function () {
 
       if (kindOf(meta) === "qualifying") {
         const ran = roundsRan(rows);
-        if (ran.length > 1) {
-          slot.appendChild(rounds(meta, ran, function (r) {
-            round = r;
-            paint(meta, rows, drivers, slot);
-          }));
-        }
         if (round !== "all" && ran.indexOf(round) === -1) round = "all";
-        slot.appendChild(round === "all" ? qualiTable(meta, rows, byNum)
-                                         : roundTable(meta, rows, byNum, round));
+        const table = el("div");
+        const paintTable = () => {
+          clear(table);
+          table.appendChild(round === "all" ? qualiTable(meta, rows, byNum) : roundTable(meta, rows, byNum, round));
+        };
+        if (ran.length > 1) slot.appendChild(rounds(meta, ran, paintTable));
+        slot.appendChild(table);
+        paintTable();
         return;
       }
       round = "all";
@@ -194,14 +196,23 @@ const DataResults = (function () {
 
     function rounds(meta, ran, onPick) {
       const box = el("div", "dh-rounds");
+      const paintRound = (button, pressed) => {
+        button.classList.toggle("active", pressed);
+        Dom.paintPressed(button, pressed);
+      };
       const opts = [["all", "OVERALL"]].concat(ran.map(function (i) {
         return [i, qLabel(meta, i)];
       }));
       opts.forEach(function (o) {
-        const b = el("button", "dh-pill" + (o[0] === round ? " active" : ""), o[1]);
+        const b = el("button", "dh-pill", o[1]);
         b.type = "button";
-        Dom.paintPressed(b, o[0] === round);
-        b.addEventListener("click", function () { if (o[0] !== round) onPick(o[0]); });
+        paintRound(b, o[0] === round);
+        b.addEventListener("click", function () {
+          if (o[0] === round) return;
+          round = o[0];
+          for (const item of box.children) paintRound(item, item === b);
+          onPick();
+        });
         box.appendChild(b);
       });
       return box;

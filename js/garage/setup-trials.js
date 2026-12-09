@@ -55,7 +55,7 @@ const SetupTrials = (() => {
     const candidate = copy(o.candidateNow ? o.candidateNow() : o.candidate);
     const token = globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + "-" + (++sequence).toString(36);
     run = { key: SetupTune.keyFor(o.teamId), seed: SetupTune.stamp(o.teamId, {}).seed, token,
-      teamId: o.teamId, store: o.store, launch: o.launch, refresh: o.refresh, cancelRuntime: o.cancelRuntime,
+      teamId: o.teamId, store: o.store, admit: o.admit, launch: o.launch, refresh: o.refresh, cancelRuntime: o.cancelRuntime,
       before: SetupTune.get(o.teamId), baseline: copy(o.baseline), candidate, receipts: [], pending: null,
       owned: null, revision: null, context: null, busy: false };
     notify(); return true;
@@ -80,6 +80,8 @@ const SetupTrials = (() => {
     const r = run;
     if (!r || r.busy || r.pending || !["baseline", "control", "candidate"].includes(arm) || r.receipts.filter(x => x.arm === arm).length >= 6) return false;
     if (!sameScope(r) || (r.owned && !owns(r))) { r.reason = "Mechanical setup changed outside this comparison. Cancel and start again."; notify(); return false; }
+    const admission = r.admit?.(r.teamId);
+    if (admission && !admission.ok) { r.reason = admission.reason; notify(); return false; }
     const tune = arm === "candidate" ? r.candidate : r.baseline, key = r.key;
     const journal = { teamId: r.teamId, key, before: r.before, token: r.token };
     const existing = r.store.get(RK, null);

@@ -45,7 +45,14 @@ export function el(tag, cls, text, mode = "tab") {
   };
   if (mode === "results") {
     node.id = null;
-    node.classList = { add(c) { node.cls = node.cls ? node.cls + " " + c : c; } };
+    node.classList = {
+      add(c) { this.toggle(c, true); },
+      toggle(c, on) {
+        const classes = new Set((node.cls || "").split(" ").filter(Boolean));
+        if (on) classes.add(c); else classes.delete(c);
+        node.cls = [...classes].join(" ");
+      },
+    };
     node.fire = (ev) => { (node.listeners[ev] || []).forEach((fn) => fn()); };
     return node;
   }

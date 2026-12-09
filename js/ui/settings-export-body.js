@@ -733,6 +733,7 @@ function settingsScope(file) {
   if (progress.seasonCfg) descriptions.push("season setup replaced");
   if (progress.circuitMastery) descriptions.push("circuit mastery merged");
   if (progress.ghosts) descriptions.push("fastest ghosts kept");
+  if (progress.learnMedals) descriptions.push("best LEARN medals merged");
   if (progress.circuits) descriptions.push("custom circuits merged");
   if (["onboarded", "onboardRaces", "pitTaught"].some(key => key in Object(progress))) descriptions.push("onboarding progress merged");
   return descriptions.length ? descriptions.join(", ") : "No supported settings or progress";
