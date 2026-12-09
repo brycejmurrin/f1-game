@@ -30,9 +30,11 @@ main.setTimeout = setTimeout; main.performance = performance;
 // transferred a buffer it still caches would meet it detached on its NEXT build
 // in the same worker — which the two-builds test below would catch (hunt 3 X7).
 function spawnWorker({ importScripts: importHook } = {}) {
-  const posted = [], transferred = [];
+  const posted = [], transferred = [], transferredTerrain = [];
   const ctx = vm.createContext({ performance, console, URL, setTimeout, clearTimeout, postMessage: (m, t) => {
     transferred.push((t || []).length);
+    const grid = m.track?._terrGrid;
+    if (grid) transferredTerrain.push(["start", "list", "lo"].map((k) => (t || []).includes(grid[k].buffer)));
     posted.push(structuredClone(m, { transfer: t || [] }));
   } });
   ctx.self = ctx;
@@ -44,7 +46,7 @@ function spawnWorker({ importScripts: importHook } = {}) {
   };
   ctx.importScripts = importHook ? (...files) => importHook(ctx, ...files) : loadFiles;
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/track/build-worker.js"), "utf8"), ctx, { filename: absSrc("js/track/build-worker.js") });
-  return { send: async (m) => { await ctx.onmessage({ data: m }); }, posted, transferred, ctx };
+  return { send: async (m) => { await ctx.onmessage({ data: m }); }, posted, transferred, transferredTerrain, ctx };
 }
 const vmFiles = MANIFEST.TRACK_VM.flatMap((e) => (e === "@circuits" ? MANIFEST.CIRCUITS.map((id) => MANIFEST.circuitPath(id)) : [e]));
 
@@ -143,6 +145,13 @@ for (const id of ["monza", "vegas"]) {
     for (const g of [msg.track.roadGeo, msg.track.terrainGeo]) {
       for (const k of ["pos", "nrm", "col", "mat", "idx"]) assert.ok(ArrayBuffer.isView(g[k]), k + " is typed in the post");
       assert.ok(g.idx instanceof Uint32Array);
+    }
+    const grid = msg.track._terrGrid;
+    assert.deepEqual(worker.transferredTerrain.at(-1), [true, true, true], "terrain grid channels are on the transfer list");
+    assert.equal(grid.geo, msg.track.terrainGeo, "the packed grid still identifies its terrain geometry");
+    for (const [k, Type] of [["start", Int32Array], ["list", Uint32Array], ["lo", Float64Array]]) {
+      assert.ok(grid[k] instanceof Type, `${k} kept its width across the worker post`);
+      assert.deepEqual(Buffer.from(grid[k].buffer), Buffer.from(tA._terrGrid[k].buffer), `${k} bytes match the main-thread grid`);
     }
     for (const r of msg.recs) {
       const g = r.args && r.args[0];
