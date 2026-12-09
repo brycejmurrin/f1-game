@@ -9,7 +9,7 @@
 //
 // Body (#9589 m1): with no --body-file (or --body-init) the body is built from .github/pull_request_template.md, its
 // Hand-off `head:` set to HEAD and `owner:` to this session `until` now + 4 h (as `gh-body --lease 4h` writes it),
-// `Closes #<n>` under `## Goal`, its blank `- [ ]` Plan item dropped; --dry-run prints it. A --body-file keeps its
+// `Closes #<n>` (or `Refs #<n>` for --member) under `## Goal`, its blank `- [ ]` Plan item dropped; --dry-run prints it. A --body-file keeps its
 // text and fills only the Hand-off placeholders it still has. The template's headings are pinned (TEMPLATE_HEADINGS,
 // unit-tested against the file).
 //
@@ -37,10 +37,10 @@ import { bodyRefusal, labelRefusal, ownerKey, parseArgs, sameOwner, sessionOwner
 export const TEMPLATE = ".github/pull_request_template.md";
 const USAGE = `usage: node tools/ci/open-pr.mjs (--issue <n> | --no-issue) --title <title> [--body-file <file> | --body-init] [--branch <b>] [--lane claude|cursor|codex] [--owner <host>:<id>] [--member <k>] [--dry-run]
   Opens a DRAFT PR from the branch into ${DEPLOY}, adds lane:<lane>, claims the issue; an open PR for the branch is reported, not duplicated.
-  --body-init (the default with no --body-file): the body is ${TEMPLATE} with head:, owner: … until and Closes #<n> filled; --dry-run prints it.
+  --body-init (the default with no --body-file): the body is ${TEMPLATE} with head:, owner: … until and the issue link filled; --dry-run prints it.
   --body-file <file>: that body; only the Hand-off head:/owner: placeholders it still has are filled.
   --no-issue (or no --issue): a PR for no issue: the draft PR and the lane label, no claim and no Closes line.
-  --member <k>: claim only member k of an umbrella issue (the claim reads \`Scope: m<k> only\` and blocks no other member).`;
+  --member <k>: claim only member k and insert Refs #<n> in the default body. To close the umbrella on the final member, supply Closes #<n> in --body-file.`;
 
 /** The template's `## ` headings in order. A unit test pins this against the file, and initBody refuses a template
  *  whose headings differ, so a template edit fails loudly instead of drifting from what open-pr writes. */
@@ -55,13 +55,13 @@ export const INIT_LEASE_H = LEASE_MAX_H;
 /**
  * Fill the placeholders a body still has. Pure. `head` (a sha) replaces `head: <sha>`; `owner` replaces the
  * `owner: <…>` line with `owner: <owner> until <now + leaseH>Z` (the gh-body --lease shape); `issue` adds `Closes #<n>`
- * under `## Goal` when the body names no issue line. A line already filled is left alone; an absent value fills nothing.
+ * or `Refs #<n>` for a member under `## Goal` when no issue line exists. Existing lines are preserved.
  */
-export function fillBody(body, { issue = null, head = "", owner = "", now = Date.now(), leaseH = INIT_LEASE_H } = {}) {
+export function fillBody(body, { issue = null, member = null, head = "", owner = "", now = Date.now(), leaseH = INIT_LEASE_H } = {}) {
   let out = String(body || "");
   if (head && HEAD_PH.test(out)) out = out.replace(HEAD_PH, `head: ${String(head).slice(0, 8)}`);
   if (owner && OWNER_PH.test(out)) out = out.replace(OWNER_PH, `owner: ${owner} until ${new Date(now + leaseH * 3600000).toISOString().slice(0, 16)}Z`);
-  if (issue && !refsIssue(out, issue)) out = out.replace(/^## Goal[ \t]*\r?\n/m, (h) => `${h}Closes #${issue}\n`);
+  if (issue && !refsIssue(out, issue)) out = out.replace(/^## Goal[ \t]*\r?\n/m, (h) => `${h}${member === null ? "Closes" : "Refs"} #${issue}\n`);
   return out;
 }
 /** The --body-init body: the template, filled. {body} or {error} when the template lost a pinned heading or a
@@ -198,6 +198,8 @@ export function main(argv, { call = api, branchOf = currentBranch, headOf = curr
   if (a.flags.has("--body-init") && v["--body-file"]) { log(`open-pr: --body-init and --body-file together\n${USAGE}`); return 1; }
   if (noIssue && "--member" in v) { log(`open-pr: --member needs --issue\n${USAGE}`); return 1; }
   if ((!noIssue && !/^\d{1,7}$/.test(n || "")) || !String(v["--title"] || "").trim()) { log(USAGE); return 1; }
+  const member = "--member" in v ? memberKey(v["--member"]) : null;
+  if ("--member" in v && member === null) { log(`open-pr refused: --member ${v["--member"]} names no member number (e.g. 3 or m3)`); return 1; }
   const branch = v["--branch"] || branchOf();
   if (!branch || branch === DEPLOY) { log(`open-pr refused: branch ${branch || "(detached HEAD)"} — work on your own branch, never the deploy branch`); return 1; }
   const lane = `lane:${v["--lane"] || "claude"}`;
@@ -207,7 +209,7 @@ export function main(argv, { call = api, branchOf = currentBranch, headOf = curr
   if (init) {
     let tpl;
     try { tpl = readTemplate(); } catch (e) { log(`open-pr: cannot read ${TEMPLATE}: ${e.message}`); return 1; }
-    const r = initBody(tpl, { issue: n, head: headOf() || "", owner: owner || "", now });
+    const r = initBody(tpl, { issue: n, member, head: headOf() || "", owner: owner || "", now });
     if (r.error) { log(`open-pr refused: ${r.error}`); return 1; }
     body = r.body;
   } else {
@@ -219,8 +221,6 @@ export function main(argv, { call = api, branchOf = currentBranch, headOf = curr
   const why = bodyRefusal(body) || labelRefusal(lane);
   if (why) { log(`open-pr ${why}`); return 1; }
   if (dry && init) log(`open-pr --dry-run: body from ${TEMPLATE}:\n${body}`);
-  const member = "--member" in v ? memberKey(v["--member"]) : null;
-  if ("--member" in v && member === null) { log(`open-pr refused: --member ${v["--member"]} names no member number (e.g. 3 or m3)`); return 1; }
 
   let issue = null, first = null;
   if (noIssue) log("open-pr: no issue: the draft PR and its lane label only; no claim (#9589 m2)");
