@@ -81,6 +81,14 @@ export const TRAIN_LABEL = "train";
  *  of about 0.105, optimum ~9 cars per shot, ~11–12 once the base-moved fragment reds are re-snapped. Note
  *  docs/notes/MERGE-TRAIN-2026-11-18.md §Cap). */
 export const TRAIN_MAX = 20;
+/** BOUNDED STACK SCREEN (#9503 rec 3, #9340 row 5, 2026-12-09). Folds per screen stacked on an open train N's head.
+ *  The screen-on-open kick measured every ready car onto N (up to TRAIN_MAX folds, ~70 s each: 20-25 min), so the
+ *  `train-next/…` stack (D-057) opened after N's CI had finished and the next train waited for the whole screen. A
+ *  stacked screen folds at most STACK_MAX cars within STACK_BUDGET_MS; the rest are `waiting` and ride a later fold.
+ *  Stack depth stays 1, and the bisect (D-070) and eject-on-red are unchanged: they act on the cars aboard. */
+export const STACK_MAX = 8;
+/** A stacked screen's wall-clock budget (≈ 12 min: STACK_MAX folds at the measured ~70-90 s a fold). */
+export const STACK_BUDGET_MS = 12 * 60_000;
 /** How far back closed trains count for the bisect (hours). */
 export const HISTORY_H = 24;
 /** The manifest in a train PR body: one JSON object, `{"base":sha,"cars":[{"pr":n,"head":sha,"ref":branch}]}`. */
@@ -2915,7 +2923,7 @@ async function stackBuild({ request, cwd, log, now, max, running, screenFile, no
 
 /** `--screen`: the train-screen job. Skips (writes `{skip}`) while a train is open: the build closes it first and the
  *  next run screens. `check` defaults to merge-gate's ratchetsOnMerge, `gen` to gen:check (both run the fold's own scripts). Exit 0 with a file written, 1 on an error. */
-export async function screenMain({ out, request = api, cwd = ROOT, log = console.log, now = Date.now(), max = TRAIN_MAX, check = null, gen = null, clock = Date.now, carGate = null, bound = null, limitMs = null, jobLog = ghJobLog, readQuarantineOf = readQuarantine, memoFile = null, salt = screenSalt() }) {
+export async function screenMain({ out, request = api, cwd = ROOT, log = console.log, now = Date.now(), max = TRAIN_MAX, stackMax = STACK_MAX, stackBudgetMs = STACK_BUDGET_MS, check = null, gen = null, clock = Date.now, carGate = null, bound = null, limitMs = null, jobLog = ghJobLog, readQuarantineOf = readQuarantine, memoFile = null, salt = screenSalt() }) {
   if (!out) { log(USAGE); return 1; }
   // SCREEN MEMO (row C): the last screen's green folds, salted with the screening code this process runs (screenSalt).
   let memoText = null;
@@ -3018,8 +3026,10 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
     return 0;
   }
   const t0 = clock();
+  // BOUNDED STACK SCREEN: stacked on train N, at most stackMax folds within stackBudgetMs, so the stack opens in N's CI.
+  const cap = onto ? Math.min(max, stackMax) : max, budget = onto ? Math.min(SCREEN_BUDGET_MS, stackBudgetMs) : SCREEN_BUDGET_MS;
   const w = voidWatch({ request, ontoPr: onto?.number || 0, plain: !onto, known, clock, log });
-  let plan = await planTrain({ request, cwd, max, now, log, onto, carGate, bisect: false, order: memoOrder, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp })).accept });
+  let plan = await planTrain({ request, cwd, max: cap, now, log, onto, carGate, bisect: false, order: memoOrder, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: budget, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp })).accept });
   sf?.cleanup();
   if (w.why) return voided(w);
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }
@@ -3029,13 +3039,13 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
    * written: each car with no verdict at its head is screened ON TOP of the fold (foldCars `from`), so no earlier
    * verdict is re-measured, within what is left of SCREEN_BUDGET_MS, at most LATE_POLLS times, while the fold has
    * room. A moved base (tip or stacked head) keeps the first fold. A broad car's lane rides alone: no re-poll. */
-  for (let poll = 0; !plan.lane && plan.cars.length < max && poll < LATE_POLLS; poll++) {
-    const left = SCREEN_BUDGET_MS - (clock() - t0);
+  for (let poll = 0; !plan.lane && plan.cars.length < cap && poll < LATE_POLLS; poll++) {
+    const left = budget - (clock() - t0);
     if (left <= 0) break;
     if (w.check(plan.base, { force: true })) return voided(w);
     const seen = new Set(verdicts.map((v) => `${v.pr}@${v.head}`));
     sf = null;
-    const more = await planTrain({ request, cwd, max, now, log: () => {}, onto, carGate, bisect: false, lane: 0, seen, from: { base: plan.base, head: plan.head, cars: plan.cars },
+    const more = await planTrain({ request, cwd, max: cap, now, log: () => {}, onto, carGate, bisect: false, lane: 0, seen, from: { base: plan.base, head: plan.head, cars: plan.cars },
       acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: left, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp })).accept });
     sf?.cleanup();
     if (w.why) return voided(w);
@@ -3045,6 +3055,8 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
     plan = more;
   }
   if (memoIn) log(`  screen memo: ${memoIn} green fold(s) read from the last screen`);
+  const capped = onto && cap < max ? (plan.dropped || []).filter((d) => String(d.why).startsWith(`${WAITING}: the next train (this one is full)`)).map((d) => `#${d.pr}`) : [];
+  if (capped.length) log(`  stack cap: ${capped.join(",")} wait for a later fold (STACK_MAX ${cap} folds on train #${onto.number})`);
   write({ tip: plan.base, ...(onto ? { stack: { pr: onto.number, head: plan.base } } : {}), cars: verdicts, ...(plan.lane ? { lane: plan.lane } : {}) });
   for (const v of verdicts) log(`  ${v.ok ? "ok  " : "RED "} #${v.pr} ${v.head.slice(0, 8)}${v.ok ? "" : `: ${v.why}`}`);
   log(`= merge-train screen — ${verdicts.filter((v) => v.ok).length} of ${verdicts.length} car(s) green on the fold onto ${plan.base.slice(0, 12)}${onto ? ` (train #${onto.number}'s head)` : ""}; cars=${plan.cars.map((c) => `#${c.pr}`).join(",") || "none"}`);

@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
 import {
-  TRAIN_MAX, TRAIN_PREFIX, TRAIN_LABEL, CAR_ROWS, RESOLVE_CAP, newestRun, trainManifest, renderManifest, trainResult, trainBody,
+  TRAIN_MAX, STACK_MAX, STACK_BUDGET_MS, TRAIN_PREFIX, TRAIN_LABEL, CAR_ROWS, RESOLVE_CAP, newestRun, trainManifest, renderManifest, trainResult, trainBody,
   carCandidates, carVerdict, openTrainCarIds, boardedTrainOf, resolveLandable,
   trainHistory, foldCars, verifyTrain, trainRow, trainDisposition, carMessage, redOnRedTip, main,
   stuckGreen, retryAttempts, STUCK_GREEN_MIN, RETRY_MAX, isStackPr, strayTrainRefs, broadRetest, RETEST_BROAD,
@@ -1435,6 +1435,28 @@ test("#6584: the screen stacks on the one open train: it folds onto that head an
     const b = await f.build();
     assert.deepEqual(b.logs, [`= merge-train waiting — train #100 is still running; the screen was not stacked on its head ${f.N.head.slice(0, 8)}, nothing stacked`]);
     assert.deepEqual(f.stacks(), []);
+  } finally { f.rm(); }
+});
+
+test("BOUNDED STACK SCREEN (#9503 rec 3): a screen stacked on train N folds at most STACK_MAX cars; the rest wait; onto the tip the cap is TRAIN_MAX", async () => {
+  const f = stackFixture();
+  try {
+    assert.ok(STACK_MAX >= 1 && STACK_MAX < TRAIN_MAX && STACK_BUDGET_MS < SCREEN_BUDGET_MS);
+    const out = path.join(f.root, "s.json"), logs = [];
+    let checks = 0;
+    const gate = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
+    const code = await screenMain({ out, request: f.request, cwd: f.dir, log: (l) => logs.push(l), stackMax: 2, check: () => (checks++, { ok: true }), gen: () => ({ ok: true }), carGate: gate });
+    assert.equal(code, 0, logs.join("\n"));
+    const s = readScreen(fs.readFileSync(out, "utf8"));
+    assert.deepEqual({ stack: s.stack, cars: s.cars.map((c) => c.pr), checks }, { stack: { pr: 100, head: f.N.head }, cars: [3, 4], checks: 2 }, "two folds onto N's head, #5 not measured");
+    assert.deepEqual(logs.filter((l) => l.startsWith("  stack cap")), ["  stack cap: #5 wait for a later fold (STACK_MAX 2 folds on train #100)"], logs.join("\n"));
+    // onto the tip (no train open) the stack cap does not apply
+    f.merge();
+    const so = path.join(f.root, "s2.json"), tl = [];
+    assert.equal(await screenMain({ out: so, request: f.request, cwd: f.dir, log: (l) => tl.push(l), stackMax: 2, check: () => ({ ok: true }), gen: () => ({ ok: true }), carGate: gate }), 0);
+    const t = readScreen(fs.readFileSync(so, "utf8"));
+    assert.deepEqual({ stack: t.stack, cars: t.cars.map((c) => c.pr) }, { stack: undefined, cars: [3, 4, 5] });
+    assert.deepEqual(tl.filter((l) => l.startsWith("  stack cap")), [], tl.join("\n"));
   } finally { f.rm(); }
 });
 
