@@ -7,12 +7,14 @@ import path from "node:path";
 import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, attendedPaths, syncMessage, liveSync, roleEnv, modelOf, SYNC_TAG, STANDING_LINE } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, attendedPaths, syncMessage, liveSync, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
+import { specFromIssue, members, ownedLine, pathsIn, asPath, skillsIn, collides, mergeOrder, doneWhen, NO_OWNED, DEFAULT_STOP, launchTitle }
+  from "../../tools/ci/lib/brief-from-issue.mjs";
 import { isProtectedConfigPath } from "../../tools/ci/merge-gate.mjs";
 
 const SPEC = {
@@ -909,4 +911,184 @@ test("#9552 m1: liveSync reads the PR's head branch and asks needs-sync with fet
   assert.deepEqual(r, { head: "a".repeat(40), branch: "claude/x", verdict: "tip-red" });
   assert.equal(liveSync(1, { api, check: () => assert.fail("no check without a PR") }).error, "cannot read PR #1: 404");
   assert.equal(liveSync(9336, { api, check: () => ({ ok: false, error: "fetch failed" }) }).error, "needs-sync could not decide: fetch failed");
+});
+
+// ── spec / launch from an issue ──
+// `spec` / `launch` and lib/brief-from-issue.mjs: a launch spec derived from an issue body (Bryce,
+// 2026-12-08 23:28Z: "shouldnt we be generated briefs automatically"). Fixture bodies are trimmed copies of #9565 (the
+// planner shape: members, Files (OWNED), Skill, Collides) and #9568 (a hunt batch with a bare `Files:` line: refused).
+// No network: the issue, the tip run, the Board and the open pulls are stand-ins.
+
+// Paths built from prefixes so the docs-integrity path scan does not read a planned (not yet real) file as a reference.
+const SH = "js/render/shared/", T = "tests/unit/";
+const B9565 = [
+  "**remaining:** m1, m2, m3, all unclaimed. Planned 2026-12-08 (TASK plan-8584-epics), tip `f1d469e6`.",
+  "Source: #6547 steps 7, 9 and 10. Each PR writes `Refs #<this>`. Skill `renderer-debug` (TLX/GLX), `scenery-dress` (m2 kinds), `check-changes`.",
+  "",
+  "## Members",
+  "",
+  "- [ ] **m1 — step 7: TLX per-cell instance cull through `LodSelect.select`.** Replace the TLX `InstCells.collectVisible` call (`js/render/three/tlx.js:2462`). **Done when:** `tests/unit/lod-select.test.mjs` gains a TLX case; `lsp_diagnostics` clean.",
+  `- [ ] **m2 — step 9: the first declared LOD kinds.** Trees declare px bands. Files: \`js/track/scenery/nature.js\`, a \`LodKinds\` table in \`${SH}\`. **Done when:** detail-0 hashes unchanged (\`${T}lod-census.test.mjs\`).`,
+  "- [ ] **m3 — step 10: governor `lodReach` rung.** A rung in `js/perf/governor.js`. **Collides:** PR #9544 edits `js/perf/governor.js`: start after it merges. **Done when:** `tests/unit/perf-governor-upper.test.mjs` pins the shed order.",
+  "",
+  "## Merge order",
+  "",
+  `m1 → m2 → m3, one PR each. Files (OWNED): \`js/render/three/tlx.js\` (instanced cull block only), \`${SH}lod-select.js\`, \`js/perf/governor.js\`, \`docs/DEBUG-HOOKS.md\`, the tests named above. Collides: none today (\`tools/ci/path-overlap.mjs\`, on \`${SH}\`).`,
+].join("\n");
+const B9568 = [
+  "Source: hunt `hunt-iphone-webgpu` staging issue #9561. Order: m1, m2, m3 (disjoint files). Skill: `renderer-debug`. Model: Sonnet.",
+  "## Members",
+  "- [ ] **m1: TLX lamp shadow map takes depth32float without `float32-filterable` (desktop).** `js/render/three/tlx-shadow.js:199-203`. **Done when:** a unit case asserts the type.",
+  "## Merge order",
+  "One PR, m1, m2, m3 as separate commits.",
+  "Files: `js/render/three/tlx-shadow.js`, `js/render/three/tsl-lit.js`, plus their unit tests.",
+].join("\n");
+const ISSUE = (n, body, extra = {}) => ({ number: n, title: `batch: fixture ${n}`, body, state: "open", labels: [{ name: "ready" }, { name: "batch" }], ...extra });
+const SKILLS = ["renderer-debug", "scenery-dress", "check-changes", "code-nav"];
+const TIP = { state: "green", sha: "f1d469e6aaaa" };
+
+test("the body parsers: members, OWNED line (cut before Collides), paths, skills, collides, merge order, Done-when", () => {
+  assert.deepEqual(members(B9565).map((m) => m.id), ["m1", "m2", "m3"]);
+  assert.equal(members(B9565)[0].title, "step 7: TLX per-cell instance cull through `LodSelect.select`");
+  assert.ok(!ownedLine(B9565).includes("path-overlap"));
+  assert.deepEqual(pathsIn(ownedLine(B9565)), ["js/render/three/tlx.js", `${SH}lod-select.js`, "js/perf/governor.js", "docs/DEBUG-HOOKS.md"]);
+  assert.equal(asPath("js/render/three/tlx.js:2462"), "js/render/three/tlx.js");
+  assert.equal(asPath("LodSelect.select"), null);
+  assert.equal(asPath("G.flow = "), null);
+  assert.equal(asPath("AGENTS.md"), "AGENTS.md");
+  assert.deepEqual(skillsIn(B9565, SKILLS), ["renderer-debug", "scenery-dress", "check-changes"]);
+  assert.deepEqual(skillsIn("Skill `renderer-debug`, `not-a-skill`.", SKILLS), ["renderer-debug"]);
+  assert.equal(collides("Collides: none today (x)"), null);
+  assert.equal(collides(members(B9565)[2].row), "PR #9544 edits `js/perf/governor.js`: start after it merges.");
+  assert.equal(mergeOrder(B9565), "m1 → m2 → m3, one PR each.");
+  assert.deepEqual(doneWhen(members(B9565)[0].row), ["`tests/unit/lod-select.test.mjs` gains a TLX case; `lsp_diagnostics` clean."]);
+});
+
+test("#9565 shape, member m1: task is the title + the row, OWNED is the body's line plus the row's tests, skills from the Skill line", () => {
+  const r = specFromIssue(ISSUE(9565, B9565), { member: "m1", tip: TIP, skills: SKILLS, ask: "generate briefs", askAt: "2026-12-08 23:28Z" });
+  assert.equal(r.error, undefined);
+  const s = r.spec;
+  assert.equal(s.kind, "ISSUE");
+  assert.equal(s.number, 9565);
+  assert.equal(s.task, "m1 of batch #9565 (batch: fixture 9565): step 7: TLX per-cell instance cull through `LodSelect.select`. Replace the TLX `InstCells.collectVisible` call (`js/render/three/tlx.js:2462`). **Done when:** `tests/unit/lod-select.test.mjs` gains a TLX case; `lsp_diagnostics` clean.");
+  assert.deepEqual(s.owned, ["js/render/three/tlx.js", `${SH}lod-select.js`, "js/perf/governor.js", "docs/DEBUG-HOOKS.md", "tests/unit/lod-select.test.mjs"]);
+  assert.deepEqual(s.skills, ["renderer-debug", "scenery-dress", "check-changes"]);
+  assert.equal(s.stopAndTell, DEFAULT_STOP);
+  assert.equal(s.scope, "one PR: member m1 of #9565 only; it writes `Refs #9565`, the batch's last member writes `Closes #9565` (Merge order: m1 → m2 → m3, one PR each.)");
+  assert.deepEqual(s.tip, TIP);
+  assert.equal(s.ask, "generate briefs");
+  assert.equal(s.askAt, "2026-12-08 23:28Z");
+  assert.equal(s.state, "labels ready,batch; remaining: m1, m2, m3, all unclaimed. Planned 2026-12-08 (TASK plan-8584-epics), tip `f1d469e6`.");
+  assert.deepEqual(specProblems(s), [], "the derived spec passes render's own checks");
+});
+
+test("#9565 shape: m2's own Files: list wins over the OWNED line; m3's Collides becomes STOP AND TELL ME", () => {
+  const m2 = specFromIssue(ISSUE(9565, B9565), { member: "m2", tip: TIP, skills: SKILLS });
+  assert.deepEqual(m2.spec.owned, ["js/track/scenery/nature.js", SH, `${T}lod-census.test.mjs`]);
+  assert.deepEqual(m2.notes, ["OWNED from m2's Files: list, not the body's OWNED line"]);
+  const m3 = specFromIssue(ISSUE(9565, B9565), { member: "m3", tip: TIP, skills: SKILLS });
+  assert.equal(m3.spec.stopAndTell, "PR #9544 edits `js/perf/governor.js`: start after it merges.");
+  assert.deepEqual(m3.spec.owned, ["js/render/three/tlx.js", `${SH}lod-select.js`, "js/perf/governor.js", "docs/DEBUG-HOOKS.md", "tests/unit/perf-governor-upper.test.mjs"]);
+});
+
+test("whole issue (no member): task is the title + every Done-when row; no tip read marks the tip paused", () => {
+  const r = specFromIssue(ISSUE(9565, B9565), { skills: SKILLS });
+  assert.equal(r.spec.task, "batch: fixture 9565. Done when: `tests/unit/lod-select.test.mjs` gains a TLX case; `lsp_diagnostics` clean. | detail-0 hashes unchanged (`tests/unit/lod-census.test.mjs`). | `tests/unit/perf-governor-upper.test.mjs` pins the shed order. (members m1, m2, m3; the body's Merge order rules)");
+  assert.equal(r.spec.stopAndTell, "PR #9544 edits `js/perf/governor.js`: start after it merges.");
+  assert.equal(r.spec.tip.state, "paused");
+  assert.equal(r.spec.scope, "per the body's Merge order: m1 → m2 → m3, one PR each.");
+  assert.deepEqual(specProblems(r.spec), []);
+});
+
+test("#9568 shape (a bare `Files:` line, no OWNED): refused so the orchestrator writes the spec by hand", () => {
+  const r = specFromIssue(ISSUE(9568, B9568), { member: "m1", tip: TIP, skills: SKILLS });
+  assert.equal(r.code, 1);
+  assert.equal(r.error, `#9568: ${NO_OWNED}`);
+});
+
+// #9585 shape (orchestrator field report, 2026-12-09 00:06Z): `**Files (OWNED):**` is a heading over a bullet list.
+const CI = "tools/ci/", ST = ".claude/skills/steward/";
+const B9585 = [
+  "## Goal", "One call per land step.", "",
+  "- [ ] **m1 — ship-pr writes the body.** One PATCH.", "  - **Done when:** a unit test in `tests/unit/` pins the PATCH body.", "",
+  "**Files (OWNED):**", `- \`${CI}ship-pr.mjs\``, `- \`${CI}gh-body.mjs\` (export the op functions only)`, "- their unit tests",
+  `- \`${ST}SKILL.md\``, `- \`${ST}references/land.md\``, "",
+  "`tools/ci/` is CONFIG, so routine `config-ok` applies.", "",
+  `**Collides:** #9581 on \`${ST}references/sync-worker.md\`. Rebase after it.`,
+].join("\n");
+
+test("#9585 shape: an OWNED heading over a bullet list reads every bullet path, and stops at the first non-bullet line", () => {
+  assert.equal(ownedLine(B9585), `\`${CI}ship-pr.mjs\`; \`${CI}gh-body.mjs\` (export the op functions only); their unit tests; \`${ST}SKILL.md\`; \`${ST}references/land.md\``);
+  const r = specFromIssue(ISSUE(9585, B9585), { tip: TIP, skills: SKILLS });
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.spec.owned, [`${CI}ship-pr.mjs`, `${CI}gh-body.mjs`, `${ST}SKILL.md`, `${ST}references/land.md`, T]);
+  assert.equal(ownedLine("**Files (OWNED):**\n\nprose, no bullets"), "");
+  assert.equal(specFromIssue(ISSUE(1, "**Files (OWNED):**\n\nprose")).code, 1);
+});
+
+// #9576 shape (field row 5): OWNED prose points at sites "named above"; the paths cited before it fold in, with a note.
+const B9576 = [
+  "## Goal", "Arm and skip sites call Dom helpers.", "",
+  `- arm sites: \`${SH}a.js:12\`, \`${SH}b.js:40-44\``, `- skip sites: \`${SH}c.js:7\``, "",
+  `Files (OWNED): the arm sites and the skip sites named above (those blocks only), \`${SH}dom.js\``,
+].join("\n");
+
+test("#9576 shape: OWNED prose that says \"named above\" folds in the paths cited before it and notes OWNED-INCOMPLETE", () => {
+  const r = specFromIssue(ISSUE(9576, B9576), { tip: TIP, skills: SKILLS });
+  assert.deepEqual(r.spec.owned, [`${SH}dom.js`, `${SH}a.js`, `${SH}b.js`, `${SH}c.js`]);
+  assert.deepEqual(r.notes, ['OWNED-INCOMPLETE: the OWNED line points at paths "above"; folded 3 cited path(s) in: check them and narrow to the blocks it names']);
+});
+
+test("field row 4: a roster or hub file in OWNED never widens a carve to every test that names it", () => {
+  const tests = [{ file: `${T}x.test.mjs`, text: "tools/manifest.cjs" }, { file: `${T}y.test.mjs`, text: "js/core/lazy-bundles.js" }];
+  assert.deepEqual(carveTests(["tools/manifest.cjs", "js/core/lazy-bundles.js"], tests), [`${T}y.test.mjs`]);
+});
+
+test("refusals: an unknown member, a PR, a closed issue; a held label is a note, not a refusal", () => {
+  assert.equal(specFromIssue(ISSUE(9565, B9565), { member: "m9" }).error, "#9565 has no member m9 (members: m1, m2, m3)");
+  assert.equal(specFromIssue(ISSUE(9565, B9565, { pull_request: {} })).error, "#9565 is a pull request: launch it as CONTINUE PR");
+  assert.equal(specFromIssue(ISSUE(9565, B9565, { state: "closed" })).error, "#9565 is closed");
+  const held = specFromIssue(ISSUE(9565, B9565, { labels: [{ name: "claimed" }] }), { member: "m1", tip: TIP });
+  assert.deepEqual(held.notes, ["#9565 carries claimed: check the launch rule (`brief.mjs dup --issue 9565`, its claim comments) before launching"]);
+});
+
+const deps = (issue, out) => ({
+  log: (l) => out.push(l),
+  api: (p) => (p === `issues/${issue.number}` ? { json: issue } : { error: `unexpected ${p}` }),
+  readDoneTip: () => ({ status: "completed", conclusion: "success", head_sha: TIP.sha, id: 1 }),
+  readTip: () => null, readHold: () => null, listOpen: () => ({ json: [] }), now: () => Date.parse("2026-12-08T23:40:00Z"),
+});
+
+test("main spec: prints the JSON (askAt now is stamped), --out writes it; a #9568 body exits 1", () => {
+  const out = [];
+  assert.equal(main(["spec", "--issue", "9565", "--batch-member", "m1", "--ask", "generate briefs"], deps(ISSUE(9565, B9565), out)), 0);
+  const spec = JSON.parse(out.filter((l) => !l.startsWith("note:")).join("\n"));
+  assert.equal(spec.askAt, "2026-12-08 23:40Z");
+  assert.deepEqual(spec.tip, { state: "green", sha: TIP.sha });
+  const written = {}, o2 = [];
+  assert.equal(main(["spec", "--issue", "9565", "--out", "scratch/s.json"], { ...deps(ISSUE(9565, B9565), o2), write: (f, t) => { written[f] = t; } }), 0);
+  assert.equal(JSON.parse(written["scratch/s.json"]).number, 9565);
+  const o3 = [];
+  assert.equal(main(["spec", "--issue", "9568"], deps(ISSUE(9568, B9568), o3)), 1);
+  assert.equal(o3.at(-1), `= brief spec-refused — #9568: ${NO_OWNED}`);
+  assert.equal(main(["spec", "--issue", "x"], deps(ISSUE(9565, B9565), [])), 2);
+});
+
+test("main launch: the brief, then CREATE_SESSION args whose prompt is the sent text; admit 0 refuses", () => {
+  const out = [];
+  assert.equal(main(["launch", "--issue", "9565", "--batch-member", "m1", "--admit", "1", "--no-dup"], deps(ISSUE(9565, B9565), out)), 0);
+  const text = out.join("\n");
+  const cs = JSON.parse(out.find((l) => l.startsWith("CREATE_SESSION: ")).slice(16));
+  assert.equal(cs.title, launchTitle(9565, "batch: fixture 9565", "m1"));
+  assert.equal(cs.title, "ISSUE 9565 m1: batch: fixture 9565");
+  assert.deepEqual(cs.tags, ["apex:issue-9565"]);
+  assert.equal(cs.permission_mode, "auto");
+  assert.deepEqual(cs.extra_allowed_tools, ["mcp__claude-code-remote__send_message"]);
+  assert.equal(splitLaunch(text.slice(text.indexOf(BRIEF_HEADER), text.indexOf("\nCREATE_SESSION: "))).brief.trimEnd(), cs.prompt, "the prompt is exactly the text above the LAUNCH: block");
+  assert.deepEqual(lintBrief(splitLaunch(cs.prompt).brief), []);
+  assert.equal(cs.prompt.split("\n").find((l) => l.startsWith("SKILLS:")), "SKILLS: load skill `renderer-debug`, then skill `scenery-dress`, then skill `check-changes`, before the first edit");
+  const o2 = [];
+  assert.equal(main(["launch", "--issue", "9565", "--batch-member", "m1", "--admit", "0", "--no-dup"], deps(ISSUE(9565, B9565), o2)), 2);
+  assert.ok(!o2.some((l) => l.startsWith("CREATE_SESSION")));
+  assert.equal(main(["launch", "--issue", "9565", "--attended"], deps(ISSUE(9565, B9565), [])), 2);
 });
