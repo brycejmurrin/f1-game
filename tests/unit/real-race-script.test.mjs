@@ -471,6 +471,32 @@ test("leaving REFRESH THIS SESSION cancels pending timing without releasing a ne
   assert.ok(nodes(tree).some((n) => /previous replay is still available/.test(n.textContent)));
   tab.cancel();
   assert.equal(cancels, 2, "a settled refresh no longer owns cancellation");
+
+  tree = await tab.loadRealRace(); await flush();
+  startRefresh(tree);
+  const failed = pending.values().next().value;
+  pending.delete(failed); failed.reject(new Error("one endpoint failed"));
+  await flush();
+  assert.equal(refresh(tree).disabled, false, "retry is available even while the failed batch drains");
+  assert.equal(pending.size, 10);
+  tab.cancel();
+  assert.equal(cancels, 3, "leaving after an endpoint error cancels the ten outstanding siblings");
+  assert.equal(pending.size, 0);
+
+  tree = await tab.loadRealRace(); await flush();
+  startRefresh(tree);
+  const firstRequest = pending.values().next().value;
+  pending.delete(firstRequest); firstRequest.reject(new Error("one endpoint failed"));
+  await flush();
+  const draining = [...pending];
+  refresh(tree).onclick();
+  assert.equal(pending.size, 21, "the retry shares the current session with the draining batch");
+  for (const request of draining) { pending.delete(request); request.resolve(); }
+  await flush();
+  assert.equal(pending.size, 11);
+  tab.cancel();
+  assert.equal(cancels, 4, "the older drain does not release the current retry's cancellation");
+  assert.equal(pending.size, 0);
 });
 
 test("WATCH launch failures keep cached and downloaded positions retryable in the open Hub", async (t) => {

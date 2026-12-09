@@ -30,7 +30,7 @@ const DataRealRace = (function () {
     let seatCode = null;   // the DRIVE AS pick, a driver code (null: the first seated driver)
     let traces = null;     // the real positions for the painted script, once loaded
     let loading = null;    // {done, total} while the positions load
-    let bodyFetch = false; // raceSession/scriptFor in flight (the ~11 OpenF1 bodies before paint)
+    let bodyFetch = 0, refreshGen = 0;
     let requestGen = 0, replayUi = null, traceError = "", partialTraces = null, traceWork = Promise.resolve();
     let driveAction = null;
     let queuedGo = null;   // latest playback request for this session, kept through a failed download
@@ -40,14 +40,14 @@ const DataRealRace = (function () {
     // the next tab's load). Idle cancel must not abort another tab's work.
     function cancel() {
       if (loading || bodyFetch) F1API.cancelAll();
-      bodyFetch = false;
+      bodyFetch = 0;
       ++bodyGen; ++requestGen; loading = null; queuedGo = null; replayUi = null; driveAction = null; traceError = "";
       releaseIncomplete();
     }
     function releaseIncomplete() { partialTraces = null; if (traces && !traces.complete) traces = null; }
     function beginBodyFetch(generation) {
-      bodyFetch = true;
-      return () => { if (generation === bodyGen) bodyFetch = false; };
+      bodyFetch++;
+      return () => { if (generation === bodyGen) bodyFetch--; };
     }
 
     function tracks() { return typeof Tracks !== "undefined" && Tracks.LIST ? Tracks.LIST : []; }
@@ -57,7 +57,9 @@ const DataRealRace = (function () {
       const hit = !fresh && cached(sessionKey);
       if (hit) return Promise.resolve(Object.assign({}, hit, { provenance: "cached" }));
       const stale = !fresh && provisional(sessionKey);   // past its 30 min: refetch the stewards' bodies (#6603)
-      return fetchRaw(sessionKey, !!fresh, { revalidate: !!stale }).then((raw) => {
+      return fetchRaw(sessionKey, !!fresh, {
+        revalidate: !!stale, trackRequests: (drained) => drained.then(beginBodyFetch(bodyGen)),
+      }).then((raw) => {
         if (current && !current()) throw new Error("cancelled");
         const script = build(raw, findTeam, tracks());
         // Forget an incomplete race BEFORE the no-drivers throw: an empty pre-race
@@ -101,7 +103,7 @@ const DataRealRace = (function () {
       // A picker change abandons the old session's download: drop its queued
       // OpenF1 requests, or the new session's bodies wait behind them (#7315).
       if (loading || bodyFetch) F1API.cancelAll();
-      bodyFetch = false;
+      bodyFetch = 0;
       ++requestGen;
       releaseIncomplete();
       loading = null; queuedGo = null; replayUi = null; driveAction = null; traceError = "";
@@ -532,12 +534,13 @@ const DataRealRace = (function () {
         queuedGo = null;
         if (loading) { requestGen++; loading = null; F1API.cancelAll(); }
         updateReplayRow();
-        const generation = bodyGen; refresh.disabled = true; status.textContent = "Refreshing timing…";
-        const doneFetch = beginBodyFetch(generation);
-        scriptFor(script.sessionKey, true, () => generation === bodyGen && slot.isConnected !== false && (!isOpen || isOpen())).then((next) => {
-          if (generation !== bodyGen || slot.isConnected === false || (isOpen && !isOpen())) return;
+        const generation = bodyGen, attempt = ++refreshGen;
+        const current = () => generation === bodyGen && attempt === refreshGen && slot.isConnected !== false && (!isOpen || isOpen());
+        refresh.disabled = true; status.textContent = "Refreshing timing…";
+        scriptFor(script.sessionKey, true, current).then((next) => {
+          if (!current()) return;
           traces = null; slot.textContent = ""; paint(next, slot);
-        }, () => { if (generation === bodyGen && slot.isConnected !== false) { refresh.disabled = false; status.textContent = "Refresh failed. The previous replay is still available."; } }).then(doneFetch, doneFetch);
+        }, () => { if (current()) { refresh.disabled = false; status.textContent = "Refresh failed. The previous replay is still available."; } });
       };
       source.appendChild(refresh); source.appendChild(status); slot.appendChild(source);
     }
