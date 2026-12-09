@@ -203,8 +203,7 @@ export function lintLocalePair(en, locale, lang, opts = {}) {
       if (sets.some((s) => s !== first)) {
         errors.push({ code: "pool-slots", lang, key: k, msg: `pool variants have unequal placeholder sets: ${k}` });
       }
-      const enSlots = extractPlaceholders(ev[0] != null ? ev[0] : "").join(",");
-      // Compare pool against English first variant's slots (plan: same slot set).
+      // Compare placeholder unions across all variants in each pool.
       const enAll = new Set();
       for (const s of ev) for (const p of extractPlaceholders(s)) enAll.add(p);
       const locAll = new Set();
@@ -221,7 +220,6 @@ export function lintLocalePair(en, locale, lang, opts = {}) {
           locale: [...locAll].sort(),
         });
       }
-      void enSlots;
       continue;
     }
 
