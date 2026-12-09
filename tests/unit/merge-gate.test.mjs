@@ -1019,6 +1019,8 @@ const LAND = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/land.y
 const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
 const writes = (j) => j.permissions === "write-all" || Object.values(j.permissions || {}).some((v) => v === "write");
 const usesSecret = (j) => /\bsecrets\./.test(JSON.stringify(j));
+/** APP TOKEN (#9633): the job's only secrets are the apex26-ci app's, read by its fail-soft mint step (workflow-lint.test). */
+const onlyAppSecrets = (j) => (JSON.stringify(j).match(/\bsecrets\.\w+/g) || []).every((x) => /^secrets\.APEX_APP_(ID|KEY)$/.test(x));
 const runsRepoCode = (j) => (j.steps || []).some((st) => /actions\/checkout@/.test(st.uses || "") || /(^|[\s;(|&])(node|npm|npx)\s/m.test(st.run || ""));
 const jobsWhere = (pred) => Object.keys(LAND.jobs).filter((k) => pred(LAND.jobs[k]));
 
@@ -1054,7 +1056,8 @@ test("land.yml triggers: pull_request_target (never pull_request), workflow_run 
 
 test("land.yml: no job holding a write permission or a secret checks out or runs code; the PR-code legs are read-only", () => {
   assert.deepEqual(jobsWhere(writes), ["resolve", "post", "arm", "retry", "sweep", "train-kick"], "resolve writes only the waiting `gate` status (#7916 m3), before its trusted-rows steps check out the deploy branch; train-kick (#9340 row B) only dispatches");
-  assert.deepEqual(jobsWhere(usesSecret), ["post", "arm", "train"], "LAND_TOKEN lives in post (disarm), arm and the merge train (the sync job left with AUTO-SYNC, 2026-11-03)");
+  assert.deepEqual(jobsWhere(usesSecret), ["post", "arm", "retry", "sweep", "train"], "LAND_TOKEN lives in post (disarm), arm and the merge train (the sync job left with AUTO-SYNC, 2026-11-03); the apex26-ci app token (#9633) also in retry and sweep");
+  assert.deepEqual(jobsWhere((j) => usesSecret(j) && !onlyAppSecrets(j)), ["post", "arm", "train"], "LAND_TOKEN stays where it was, as the app token's fallback");
   assert.deepEqual(jobsWhere(runsRepoCode), ["resolve", "land-gate", "land-prewarm", "train-screen", "train"], "only resolve's trusted-rows steps (deploy-branch code, no PR code), the read-only legs and the train check out or run code");
   // #7916 m2 (Bryce's A, 2026-12-01 ~19:29Z): trusted-rows is steps of resolve, not a job; the single-PR land path is
   // resolve, land-gate, post, arm (4 jobs; arm keeps its own land-arm queue, finding 3).
@@ -1076,8 +1079,8 @@ test("land.yml: no job holding a write permission or a secret checks out or runs
   // checkout, no install, one node script. Car heads are fetched as git objects and folded with merge-tree.
   const train = LAND.jobs.train;
   assert.deepEqual(train.permissions, { contents: "read", issues: "read", actions: "read", "pull-requests": "read", checks: "read", statuses: "read" }, "the train writes only through LAND_TOKEN; actions: read is fail-fast's job-log read (#9340 row G); the rest are TRAIN_READ_TOKEN's build reads (#9503 rec 2)");
-  assert.equal(train.steps.find((st) => /merge-train\.mjs/.test(st.run || "")).env.TRAIN_READ_TOKEN, "${{ github.token }}", "#9503 rec 2: the build's GETs ride the workflow token, never LAND_TOKEN's shared user quota");
-  assert.equal(train.steps.find((st) => /merge-train\.mjs/.test(st.run || "")).env.APEX_LOG_TOKEN, "${{ github.token }}", "#9340 row G: job logs are read with the workflow token, never LAND_TOKEN (no Actions permission)");
+  assert.equal(train.steps.find((st) => /merge-train\.mjs/.test(st.run || "")).env.TRAIN_READ_TOKEN, "${{ steps.app.outputs.token || github.token }}", "#9503 rec 2: the build's GETs ride the workflow token, never LAND_TOKEN's shared user quota");
+  assert.equal(train.steps.find((st) => /merge-train\.mjs/.test(st.run || "")).env.APEX_LOG_TOKEN, "${{ steps.app.outputs.token || github.token }}", "#9340 row G: job logs are read with the workflow token, never LAND_TOKEN (no Actions permission)");
   const checkout = train.steps.find((st) => /actions\/checkout@/.test(st.uses || ""));
   assert.equal(checkout.with?.ref, "${{ env.DEPLOY_BRANCH }}");
   assert.equal(checkout.with?.["persist-credentials"], false);
@@ -1323,14 +1326,14 @@ test("land.yml retry job: actions write only, no checkout, no repo code, no secr
   assert.deepEqual(j.permissions, { actions: "write", "pull-requests": "read", statuses: "read" }, "P1 reads the land queue; the only write is the dispatch");
   assert.deepEqual(j.needs, ["resolve", "post", "arm"]);
   assert.equal(runsRepoCode(j), false);
-  assert.equal(usesSecret(j), false, "GITHUB_TOKEN: its workflow_dispatch is one of the two events it may start");
+  assert.equal(onlyAppSecrets(j), true, "no LAND_TOKEN: the app token (#9633) or GITHUB_TOKEN, whose workflow_dispatch is one of the two events it may start");
   const needs = (post, arm) => ({ needs: { resolve: { result: "success", outputs: {} }, post: { outputs: { retry: post } }, arm: { outputs: { retry: arm } } } });
   assert.equal(ghExpr(j.if, needs("[]", "")), false);
   assert.equal(ghExpr(j.if, needs("", "")), false, "post skipped");
   assert.equal(ghExpr(j.if, needs('[{"number":7}]', "")), true);
   assert.equal(ghExpr(j.if, needs("[]", '{"number":7}')), true);
-  assert.equal(j.steps[0].env.POST_RETRY, "${{ needs.post.outputs.retry }}");
-  assert.equal(j.steps[0].env.ARM_RETRY, "${{ needs.arm.outputs.retry }}");
+  assert.equal(j.steps.at(-1).env.POST_RETRY, "${{ needs.post.outputs.retry }}");
+  assert.equal(j.steps.at(-1).env.ARM_RETRY, "${{ needs.arm.outputs.retry }}");
   for (const result of ["success", "failure", "skipped"]) {
     const ctx = needs('[{"number":7}]', ""); ctx.needs.arm.result = result;
     assert.equal(ghExpr(j.if, ctx), true, `${result}: available post retry survives an arm failure or skip`);
@@ -1346,7 +1349,7 @@ test("land.yml arm (finding 3): its own job, serialized across PRs in one queue;
   assert.equal(j.steps.find(s => /download-artifact/.test(s.uses || ""))["timeout-minutes"], 10, "artifact download retains its old job's ceiling");
   assert.ok(j.steps.findIndex(s => s.id === "post_budget") < j.steps.findIndex(s => /download-artifact/.test(s.uses || "")));
   assert.equal(post.env.POST_DEADLINE, "${{ steps.post_budget.outputs.deadline }}");
-  assert.deepEqual(j.steps.map(s => s.id || "download"), ["post_budget", "download", "post"]);
+  assert.deepEqual(j.steps.map(s => s.id || "download"), ["app", "app_limit", "post_budget", "download", "post"], "the app-token mint (#9633) runs before the post-phase clock starts");
   assert.deepEqual(j.outputs, { arm: "${{ steps.post.outputs.arm }}", retry: "${{ steps.post.outputs.retry }}", kick: "${{ steps.post.outputs.kick }}", red: "${{ steps.post.outputs.red }}" });
   assert.equal(j.env, undefined, "LAND_TOKEN is never job-scoped");
   assert.equal(runsRepoCode(j), false);
@@ -1359,7 +1362,7 @@ test("land.yml arm (finding 3): its own job, serialized across PRs in one queue;
   assert.deepEqual(a.outputs, { retry: "${{ steps.arm.outputs.retry }}", backoff: "${{ steps.arm.outputs.backoff }}" });
   assert.deepEqual(a.environment, { name: "land", deployment: false });
   assert.equal(a.env, undefined, "LAND_TOKEN is never job-scoped");
-  assert.equal(step.env.LAND_TOKEN, "${{ secrets.LAND_TOKEN }}");
+  assert.equal(step.env.LAND_TOKEN, "${{ steps.app.outputs.token || secrets.LAND_TOKEN }}", "the app token (#9633), LAND_TOKEN its fallback");
   assert.equal(step.env.ARM, "${{ needs.post.outputs.arm }}");
   assert.equal(runsRepoCode(a), false);
   const ctx = (result, arm) => ({ needs: { resolve: { result: "success" }, post: { result, outputs: { arm } } } });
@@ -1679,7 +1682,7 @@ test("land.yml post phase: timeout stops blocked API work without arming and doe
 
 test("land.yml combined outputs: retries survive a skipped or failed arm and stay deduplicated and bounded", () => {
   const { env, files } = postFixture();
-  const retry = r => runStep(LAND.jobs.retry.steps[0].run, { ATTEMPT: "0", POST_RETRY: r.retry, ARM_RETRY: r.arm_retry });
+  const retry = r => runStep(LAND.jobs.retry.steps.at(-1).run, { ATTEMPT: "0", POST_RETRY: r.retry, ARM_RETRY: r.arm_retry });
   let combined = postThenArm(env, { NOW_TIP: TIP_A, NOW_TIP_AFTER: TIP_B, FAKE_PR: pr7(), GH_MERGE_RC: "17",
     GH_MERGE_STDERR: "GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)" }, files);
   assert.equal(combined.result, "success", "the known race hands off to re-gating, never repeats merge");
@@ -1907,7 +1910,7 @@ test("land.yml post (STALE TIP): success only onto the tip the gate measured; a 
 });
 
 test("land.yml retry: dispatches each PR once on the deploy branch with attempt+1, and stops at RETRY_MAX", () => {
-  const run = LAND.jobs.retry.steps[0].run;
+  const run = LAND.jobs.retry.steps.at(-1).run;
   const go = (attempt, post, arm, extra = {}) => runStep(run, { ATTEMPT: attempt, POST_RETRY: post, ARM_RETRY: arm, ...extra });
   const item = JSON.stringify({ number: 7, head: HEAD7 });
   let r = go("0", `[${item}]`, item);
@@ -1927,7 +1930,7 @@ test("land.yml retry: dispatches each PR once on the deploy branch with attempt+
 });
 
 test("land.yml retry (P1): only the head of the land queue is re-gated; a stale or unreadable queue never blocks", () => {
-  const run = LAND.jobs.retry.steps[0].run;
+  const run = LAND.jobs.retry.steps.at(-1).run;
   const ago = (min) => new Date(Date.now() - min * 60000).toISOString().replace(/\.\d{3}Z$/, "Z");
   // #8353 row 9: only trains and possible red-tip fixers are re-gated at once, so these queue members carry `deploy:red`.
   const node = (number, created, gate, o = {}) => ({ number, isDraft: false, createdAt: created, autoMergeRequest: null, labels: { nodes: [{ name: "land" }, { name: "deploy:red" }, ...(o.labels || [])] },
@@ -2465,7 +2468,7 @@ test("land.yml post: `land` on a draft writes a gate failure naming the flip, an
 test("land.yml sweep: re-gates a land PR whose gate is older than its green CI (or pending after it), bounded by STALE_MAX and RETRY_MAX", () => {
   const job = LAND.jobs.sweep;
   assert.deepEqual(job.permissions, { actions: "write", "pull-requests": "read", issues: "read", statuses: "read" });
-  assert.ok(!runsRepoCode(job) && !usesSecret(job), "no PR code, no secret");
+  assert.ok(!runsRepoCode(job) && onlyAppSecrets(job), "no PR code, no secret but the app token's (#9633)");
   assert.equal(ghExpr(job.if, { event_name: "schedule" }), true);
   const disp = (stale, ref = `refs/heads/${DEPLOY_BRANCH}`) => ({ event_name: "workflow_dispatch", ref, event: { inputs: { stale } } });
   assert.equal(ghExpr(job.if, { event_name: "pull_request_target" }), false);
@@ -2540,7 +2543,7 @@ test("land.yml sweep (finding 2, #8013 m1): a push to the deploy branch sweeps (
   }
   assert.equal(ghExpr(LAND.concurrency.group, push()), "land-train-run", "pushes share the cron's train-run group (#9184 row 5), never a per-sha group nor the kicks' land-stale-sweep");
   assert.equal(ghExpr(LAND.concurrency["cancel-in-progress"], push()), false);
-  const [rate, sweep] = job.steps;
+  const [rate, sweep] = job.steps.slice(-2);
   assert.equal(ghExpr(rate.if, push()), true, "a push sweep shares the SWEEP_GAP_MIN rate cap (#6057 quota)");
   const base = Math.floor((Date.now() - 40 * 60000) / 60000) * 60000;
   const T = (m) => new Date(base + m * 60000).toISOString().replace(".000Z", "Z");
@@ -2625,8 +2628,8 @@ test("land.yml sweep: no workflow_run path; push is SWEEP_GAP_MIN-capped; unread
     "manual stale=true dispatch stays");
   assert.deepEqual(LAND.on.workflow_run.workflows, ["CI", "Deploy to GitHub Pages"], "workflow_run stays for resolve/retry, not for sweep");
   assert.ok(LAND.on.schedule[0].cron, "the cron stays as the backstop");
-  assert.ok(!runsRepoCode(job) && !usesSecret(job), "no PR code, no secret");
-  const [rate, sweep] = job.steps;
+  assert.ok(!runsRepoCode(job) && onlyAppSecrets(job), "no PR code, no secret but the app token's (#9633)");
+  const [rate, sweep] = job.steps.slice(-2);
   assert.equal(rate.id, "rate");
   assert.equal(ghExpr(rate.if, wr("success")), false, "workflow_run is not a sweep path, so it is not rate-checked");
   assert.equal(ghExpr(rate.if, push), true, "push sweeps share the SWEEP_GAP_MIN rate cap");
@@ -3641,7 +3644,7 @@ test("land.yml arm (#6711): a train whose arm fails is handed to retry, and the 
   assert.equal(ghExpr(LAND.jobs.retry.if, { needs }), true, "retry runs after the failed arm");
   // #6797 row 3: the re-arm PATH, not a fresh arm. The failed arm's own `retry` output feeds the retry job; its
   // dispatch inputs (pr, head, attempt) are the state the re-gated pass starts from, and that pass arms the train.
-  const dispatched = runStep(LAND.jobs.retry.steps[0].run, { ATTEMPT: "0", POST_RETRY: "", ARM_RETRY: failed.out.retry });
+  const dispatched = runStep(LAND.jobs.retry.steps.at(-1).run, { ATTEMPT: "0", POST_RETRY: "", ARM_RETRY: failed.out.retry });
   assert.equal(dispatched.status, 0, dispatched.stderr);
   const posts = dispatched.calls.filter((c) => c.includes("--method POST"));
   assert.deepEqual(posts, [`gh api --method POST repos/o/r/actions/workflows/land.yml/dispatches -f ref=${DEPLOY_BRANCH} -f inputs[pr]=7 -f inputs[head]=${HEAD7} -f inputs[attempt]=1`],
@@ -4206,7 +4209,7 @@ test("#9340 row G: the red-train watch runs only on a same-repo train PR, from t
 });
 
 test("#7047 (#6913 phase 3): post's kick dispatches the train build at once (stale sweep: train-screen + train); no kick, no build", () => {
-  const run = LAND.jobs.retry.steps[0].run;
+  const run = LAND.jobs.retry.steps.at(-1).run;
   const needs = (o) => ({ needs: { resolve: { result: "success", outputs: { kick: "false" } }, post: { outputs: { retry: "[]", kick: "false", ...o } }, arm: { outputs: { retry: "" } } } });
   assert.equal(ghExpr(LAND.jobs.retry.if, needs({ kick: "true" })), true, "a kick alone starts the retry job");
   assert.equal(ghExpr(LAND.jobs.retry.if, needs({})), false);
@@ -4224,7 +4227,7 @@ test("#7047 (#6913 phase 3): post's kick dispatches the train build at once (sta
   r = runStep(run, { ATTEMPT: "0", POST_RETRY: "[]", ARM_RETRY: "", KICK: "true", RED: "9", FAKE_WRAPPER_CHECKS: "null" });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(posts(r), [`gh api --method POST repos/o/r/actions/workflows/land.yml/dispatches -f ref=${DEPLOY_BRANCH} -f inputs[stale]=true -f inputs[red]=9`], "a red train's kick names it (row G, #9340)");
-  assert.equal(LAND.jobs.retry.steps[0].env.RED, "${{ needs.post.outputs.red }}");
+  assert.equal(LAND.jobs.retry.steps.at(-1).env.RED, "${{ needs.post.outputs.red }}");
   r = go("false");
   assert.deepEqual(posts(r), [], "no kick, nothing asked: no dispatch");
   r = go("true", [{ number: 7, head: HEAD7 }]);
@@ -4268,9 +4271,9 @@ test("#9184 row 3a: a push to, or `land` lost by, a car the open train lists kic
   assert.equal(ghExpr(LAND.jobs.resolve.outputs.kick, out("false", "")), "false");
   const needs = (rk, pk) => ({ needs: { resolve: { result: "success", outputs: { kick: rk } }, post: { outputs: { kick: pk } }, arm: { outputs: {} } } });
   assert.equal(ghExpr(LAND.jobs.retry.if, needs("true", undefined)), true, "post skipped: resolve's kick alone starts retry");
-  assert.equal(ghExpr(LAND.jobs.retry.steps[0].env.KICK, needs("true", undefined)), "true");
-  assert.equal(ghExpr(LAND.jobs.retry.steps[0].env.KICK, needs("false", "true")), "true");
-  assert.equal(ghExpr(LAND.jobs.retry.steps[0].env.KICK, needs("false", "false")), "false");
+  assert.equal(ghExpr(LAND.jobs.retry.steps.at(-1).env.KICK, needs("true", undefined)), "true");
+  assert.equal(ghExpr(LAND.jobs.retry.steps.at(-1).env.KICK, needs("false", "true")), "true");
+  assert.equal(ghExpr(LAND.jobs.retry.steps.at(-1).env.KICK, needs("false", "false")), "false");
 });
 
 // #9184 row 7: a `ci=TRAIN` car (D-061) can never arm alone, yet each verdict ran a post job and each sweep re-gated it
@@ -4539,7 +4542,7 @@ test("retestBound with a tip side (merge-train-throughput): the screen's bound I
 });
 
 test("land.yml retry (trains as default): no solo re-gate is dispatched while a train is open; trains and deploy:red still are", () => {
-  const run = LAND.jobs.retry.steps[0].run;
+  const run = LAND.jobs.retry.steps.at(-1).run;
   const node = (number, o = {}) => ({ number, isDraft: false, createdAt: "2026-11-25T18:00:00Z", headRefName: o.ref || `claude/x-${number}`, autoMergeRequest: null,
     labels: { nodes: [{ name: "land" }, ...(o.labels || [])] }, commits: { nodes: [{ commit: { status: null } }] } });
   const train = node(6671, { ref: "train/20261125-1734", labels: [{ name: "train" }] });

@@ -27,7 +27,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { startStaticServer, launchChromium, shutdown, WEBGPU_CHROMIUM_ARGS } from "../lib/harness.mjs";
-import { exitIfHelp } from "../lib/cli-args.mjs";
+import { exitIfHelp, argReader } from "../lib/cli-args.mjs";
 import { chromiumLaunchOptionsForBackend, classifyWebGpuAdapter } from "../shot/probe-page.mjs";
 import {
   aggregateRows, tableRows, formatBandTable, recommend, passKeyTotals, passTotalsFromKeys,
@@ -49,13 +49,7 @@ exitIfHelp(argv, `usage: node tools/perf/mesh-census.mjs [track] [--backend tlx|
   Counts uniform writes and depth-pass index writes. --hardware requires a
   verified physical adapter. The default WebGPU arm uses SwiftShader.`);
 
-function flag(name, dflt) {
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === name) return argv[i + 1];
-    if (argv[i].startsWith(name + "=")) return argv[i].slice(name.length + 1);
-  }
-  return dflt;
-}
+const flag = argReader(argv, { stop: "", emptyEq: "empty", missing: "next" });
 const VALUED = new Set(["--backend", "--frames", "--warm", "--tracks", "--json", "--md", "--viewport", "--preset", "--lab"]);
 const positional = argv.filter((a, i) => !a.startsWith("--") && !VALUED.has(argv[i - 1]));
 const FRAMES = Math.max(8, +flag("--frames", 40) || 40);

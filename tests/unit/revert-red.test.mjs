@@ -124,6 +124,6 @@ test("revert-red.yml: workflow_run on pages.yml (D-054), serialised, LAND_TOKEN 
   const steps = wf.jobs.revert.steps;
   const tokenSteps = steps.filter((s) => JSON.stringify(s).includes("LAND_TOKEN"));
   assert.deepEqual(tokenSteps.map((s) => s.uses), ["./.github/actions/open-bot-pr"]);
-  const runs = steps.filter((s) => s.run).map((s) => s.run);
+  const runs = steps.filter((s) => s.run && s.id !== "app_limit").map((s) => s.run); // app_limit: the app-token log (#9633, workflow-lint.test)
   assert.deepEqual(runs, ["node tools/ci/revert-red.mjs --apply", "node tools/ci/revert-red.mjs --notify"], "no run field is interpolated into a script");
 });
