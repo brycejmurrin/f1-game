@@ -1244,6 +1244,7 @@ const LAZY_RACE_SESSION = [
   "js/race/damage.js",
   "js/race/damage-handling.js",   // DamageHandling: the opt-in DAMAGE → HANDLING read (#1578; OFF = no effect)
   "js/race/duel.js",
+  "js/race/last-out.js",       // LastOut: the LAST OUT elimination format (#9563, D-048); registers its GameModes results hook at eval
   "js/race/session-records.js",
   "js/race/pit-geom.js",
   "js/race/session-kind.js",   // SessionKind: pure session record (#7930); pit-lane and cooldown-lap read it at call time
