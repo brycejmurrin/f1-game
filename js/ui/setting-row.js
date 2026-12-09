@@ -190,7 +190,7 @@ window.SettingRow = (function () {
       const button = doc().createElement("button");
       button.type = "button";
       button.id = p.el.id + "-value";
-      button.className = "setting-cycle-value";
+      button.className = "set-cycle-value";
       button.disabled = p.sel.disabled;
       button.setAttribute("aria-labelledby", p.sel.getAttribute("aria-labelledby") + " " + button.id);
       const desc = p.sel.getAttribute("aria-describedby");
