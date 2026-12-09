@@ -2459,9 +2459,11 @@ const TLX = (function () {
         const cs = batch.cells;
         const useKey = !shadow && InstCells.enabled();
         const ks = useKey ? InstCells.scratchKeys(batch, cs.length) : null;
-        // THE CELL PICK is LodSelect's (#6547 step 7, js/render/shared/lod-select.js), as GLX: frustum + radial budget in
-        // source order, plus a declared kind's px band (batch.lod, attachOpts) at this frame's view (_lodView).
-        const kN = useKey ? LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, batch.lod, _mirActive ? null : _lodView) : -1;
+        // Keep LodSelect's px bands for declared kinds. The grouping lab only changes the unbanded traversal.
+        let kN = -1;
+        if (useKey) kN = InstCells.groupsEnabled && !batch.lod
+          ? InstCells.collectVisible(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, true)
+          : LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, batch.lod, _mirActive ? null : _lodView);
         // NOT writing _cullPlanes on a hit is load-bearing: it must keep
         // describing the frustum that physically wrote imesh.
         if (useKey && InstCells.sameKey(batch, ks, kN)) { batch.visible = batch._cullN; return batch._cullN; }
