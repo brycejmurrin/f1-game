@@ -991,16 +991,6 @@ const bad = rows.filter((r) => !r.skipped && ((r.clipped || []).length || (r.off
 const deep = rows.filter((r) => !r.skipped && (r.deepScroll || []).length);
 console.log(`\n${rows.length} cells, ${bad.length} with something to look at, ` +
   `${skipped.length} skipped (nothing measured) -> ${path.relative(ROOT, OUT)}/index.html`);
-// One JSON document for MCP / scripts (apex_ui_fit): this run's rows only, not the merged history.
-if (opts.json) {
-  console.log(JSON.stringify({
-    ok: skipped.length === 0 && rows.length > 0,
-    outDir: path.relative(ROOT, OUT),
-    rows,
-    skipped: skipped.length,
-    bad: bad.length,
-  }));
-}
 if (deep.length) {
   // Amber, and tallied apart from the red count on purpose — see the probe.
   const worst = deep.flatMap((r) => (r.deepScroll || []).map((d) => ({ ...d, cell: `${r.screen} ${r.viewport}` })))
@@ -1024,6 +1014,17 @@ if (skipped.length) {
     `    node tools/ui/layout-audit.mjs --viewports=${vps} --screens=${scr} --jobs=1` +
     (SCALES[0] == null ? "" : ` --scale=${SCALES.join(",")}`) +
     (THEMES_AXIS.length === 1 && THEMES_AXIS[0] === "dark" ? "" : ` --theme=${[...new Set(skipped.map(rowTheme))].join(",")}`));
+}
+// The MCP parser reads a terminal JSON document. Keep the human diagnostics
+// ahead of it, and include only this run's rows, not the merged history.
+if (opts.json) {
+  console.log(JSON.stringify({
+    ok: skipped.length === 0 && rows.length > 0,
+    outDir: path.relative(ROOT, OUT),
+    rows,
+    skipped: skipped.length,
+    bad: bad.length,
+  }));
 }
 
 function writeIndex(rows) {
