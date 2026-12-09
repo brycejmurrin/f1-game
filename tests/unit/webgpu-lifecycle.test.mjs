@@ -4198,6 +4198,92 @@ test("freeTexture destroys at once outside a frame, after the submit inside one;
   assert.equal(bailed.texture.destroyed, true, "a present with no view submitted nothing, so it flushes the retire list");
 });
 
+for (const softAdapter of [false, true]) {
+  const route = softAdapter ? "soft target allocation failure" : "native view throw";
+  test(`WGX present-view recovery is bounded after a ${route} (#9775)`, async () => {
+    const storage = new Map(), session = new Map();
+    let reloads = 0;
+    const h = makeGpuHarness({ softAdapter, storage, session, onReload: () => { reloads++; } });
+    const gfx = await h.create();
+    assert.equal(gfx.softPresent(), softAdapter);
+    assert.equal(gfx.begin({}), true);
+    gfx.present({});
+    const submits = h.submitCount;
+
+    if (softAdapter) {
+      const createTexture = h.device.createTexture;
+      const { RENDER_ATTACHMENT, TEXTURE_BINDING, COPY_SRC } = h.vm.GPUTextureUsage;
+      h.device.createTexture = (desc) => {
+        if (desc.format === "rgba8unorm" && desc.usage === (RENDER_ATTACHMENT | TEXTURE_BINDING | COPY_SRC)) {
+          throw new Error("injected soft target allocation failure");
+        }
+        return createTexture(desc);
+      };
+      gfx.setRenderScale(0.7); // The cached soft output must be replaced at the smaller size.
+    } else {
+      h.setPresentViewFail(true);
+    }
+
+    const capture = assert.rejects(gfx.capturePixels(), /renderer unavailable/);
+    for (let i = 0; i < 2; i++) {
+      assert.equal(gfx.begin({}), true);
+      gfx.present({});
+      assert.equal(gfx.ctxLost(), false);
+      assert.equal(reloads, 0);
+      await assert.rejects(gfx.capturePixels(), /already pending/);
+    }
+    assert.equal(gfx.begin({}), true);
+    gfx.present({});
+    assert.equal(gfx.ctxLost(), true);
+    await capture;
+    assert.equal(h.submitCount, submits, "an incomplete frame must not submit");
+    assert.equal(session.get("apex26.gfxClaimFail"), "1");
+    assert.equal(session.get("apex26.gfxBound"), "webgl2");
+    assert.match(storage.get("apex26.gfxWgxFail"), softAdapter
+      ? /present view threw: no present view/
+      : /present view threw: injected present-view failure/);
+    assert.equal(gfx.begin({}), false);
+    gfx.present({});
+    assert.equal(reloads, 1);
+  });
+}
+
+test("WGX present-view recovery keeps capture and shadow work after a transient failure (#9775)", async () => {
+  const h = makeGpuHarness();
+  const gfx = await h.create();
+  // Supply the readback methods after boot so only the runtime capture uses them.
+  const createEncoder = h.device.createCommandEncoder;
+  h.device.createCommandEncoder = () => ({ ...createEncoder(), copyTextureToBuffer() {} });
+  Object.assign(h.canvas.getContext("webgpu").getCurrentTexture(), { width: 8, height: 4 });
+  const mesh = gfx.createMesh(roadMeshData(1));
+  const shadowBuffer = mesh.vbuf;
+  gfx.shadowBegin();
+  gfx.castShadow(mesh);
+  gfx.shadowEnd();
+  gfx.freeMesh(mesh);
+
+  const capture = gfx.capturePixels();
+  const submits = h.submitCount;
+  const present = (fail) => {
+    h.setPresentViewFail(fail);
+    assert.equal(gfx.begin({}), true);
+    gfx.present({});
+    assert.equal(gfx.ctxLost(), false);
+  };
+  present(true);
+  await assert.rejects(gfx.capturePixels(), /already pending/);
+  assert.equal(shadowBuffer.destroyed, false, "the pending shadow encoder still names the buffer");
+  assert.equal(h.submitCount, submits);
+  present(false);
+  assert.equal(shadowBuffer.destroyed, true, "the recovered frame submits the shadow work before retiring its buffer");
+  const pixels = await capture;
+  assert.deepEqual([pixels.width, pixels.height], [8, 4]);
+
+  // A successful submission clears the whole streak, even after two drops.
+  for (const fail of [true, true, false, true, true, false]) present(fail);
+  assert.equal(h.submitCount, submits + 3);
+});
+
 for (const info of [{ reason: "unknown" }, { reason: "out-of-memory" }]) {
   test(`queued capture settles on device loss ${info.reason}`, async () => {
     const h = makeGpuHarness(); const gfx = await h.create();
