@@ -648,6 +648,7 @@ const TRACK_VM = [
   "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
   "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
   "js/track/scenery/water.js", // SceneryWater: the water block build-props reads at call time (#9285 m2)
+  "js/track/scenery/baked-models.js", // SceneryBakedModels: bakedModel / flushModels build-props creates per build (#9573 m1)
   "js/track/scenery/build-props.js",
   // The garages ARE the setup screen's bay (GarageScene.buildStatic), placed by
   // js/track/scenery/pits.js at build time; the row is Teams.LIST's. Both load
@@ -1629,6 +1630,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
   "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
   "js/track/scenery/water.js", // SceneryWater: the water block build-props reads at call time (#9285 m2)
+  "js/track/scenery/baked-models.js", // SceneryBakedModels: bakedModel / flushModels build-props creates per build (#9573 m1)
   "js/track/scenery/build-props.js",
   "js/camera/flyby-shots-data.js", // FlybyShotsData: the shipped DEFAULT shot table. Eval-time input of flyby-seq, so it stays before it
   "js/camera/flyby-marks.js", // FlybyMarks: landmarks, bounds, corners (#9278 m1). Eval-time input of flyby-seq, so it stays immediately before it
