@@ -9,8 +9,8 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 
-function load() {
-  const ctx = withM4({ Log: { info() {} } });
+function load(globals = { Log: { info() {} } }) {
+  const ctx = withM4(globals);
   vm.runInNewContext(
     fs.readFileSync(path.join(ROOT, "js/camera/cam-comfort.js"), "utf8") + "\nthis.exported = CamComfort;",
     ctx, { filename: absSrc("js/camera/cam-comfort.js") });
@@ -80,6 +80,28 @@ test("active follows the stored preference", () => {
   assert.equal(CC.active(rawStore({ [CC.KEY]: "on" })), true);
   assert.equal(CC.active(rawStore({ [CC.KEY]: "off" })), false);
   assert.equal(CC.active(rawStore()), false);
+});
+
+test("camera comfort resolves the current global store and preserves explicit-store precedence", () => {
+  const globals = {};
+  const CC = load(globals);
+  assert.equal(CC.choice(), null, "global store is optional");
+
+  const on = Object.assign(rawStore({ [CC.KEY]: "on", blurNotch: 5 }), { rev: 0, rawRev: 0 });
+  const off = Object.assign(rawStore({ [CC.KEY]: "off", blurNotch: 1 }), { rev: 0, rawRev: 0 });
+  globals.GameStore = { store: on };
+  assert.equal(CC.active(), true);
+  assert.equal(CC.blurAmount(), 1);
+
+  let reads = 0;
+  globals.GameStore = { get store() { reads++; return off; } };
+  assert.equal(CC.active(), false, "a replacement with matching revisions invalidates the memo");
+  assert.equal(CC.blurAmount(), 0);
+  assert.equal(reads, 2, "each call resolves the global store once");
+
+  assert.equal(CC.choice(on), "on");
+  assert.equal(CC.choice({}), null, "an incomplete explicit store still takes precedence");
+  assert.equal(reads, 2, "explicit stores skip the global accessor");
 });
 
 test("mode-switch boots CamComfort; game.js camComfort ORs it", () => {
