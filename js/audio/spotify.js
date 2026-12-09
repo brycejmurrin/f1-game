@@ -1105,12 +1105,8 @@ window.SpotifyMusic = (function () {
     if (!available()) { setStatus("off", copyOff()); return Promise.resolve(); }
     if (state === "connected") return Promise.resolve();
     const gen = sessionGen;
-    if (mode() === "remote") {
-      return validToken().then((t) => gen !== sessionGen ? undefined : t ? connectRemote()
-        : (readToken() ? setStatus("configured",
-          "Could not renew the Spotify session. Check your connection and try again.") : beginAuth()));
-    }
-    return validToken().then((t) => gen !== sessionGen ? undefined : t ? bootPlayer()
+    const connectTransport = mode() === "remote" ? connectRemote : bootPlayer;
+    return validToken().then((t) => gen !== sessionGen ? undefined : t ? connectTransport()
       : (readToken() ? setStatus("configured",
         "Could not renew the Spotify session. Check your connection and try again.") : beginAuth()));
   }
