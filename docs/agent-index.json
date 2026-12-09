@@ -5334,6 +5334,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tsl-road-marks.js",
+      "global": "TLXShaders",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tsl-sky.js",
       "global": "TLXShaders",
       "roster": "DEFERRED:three"
