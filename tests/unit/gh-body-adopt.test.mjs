@@ -9,20 +9,26 @@ const NOW = Date.parse("2026-12-09T02:00:00Z");
 const ME = "cloud:session_me";
 const body = (owner) => ["## Plan", "- [ ] **now:** x", "- [ ] land: y", "## Hand-off", "```handoff", "head: abc1234", `owner: ${owner}`, "next: push", "```"].join("\n");
 
-function fixture(owner, { labels = [], comments = [], state = "open", conflict = false } = {}) {
+function fixture(owner, { labels = [], comments = [], state = "open", conflict = false, postError = false, persist = false } = {}) {
   let saved = body(owner);
   const writes = [], out = [];
+  let head = "feedc0de1122";
   return {
-    writes, out,
+    writes, out, comments,
+    changeHead: (sha) => { head = sha; },
     deps: {
-      get: (kind, n) => ({ json: { number: Number(n), state, body: saved, labels: labels.map((name) => ({ name })), head: { sha: "feedc0de1122" } } }),
+      get: (kind, n) => ({ json: { number: Number(n), state, body: saved, labels: labels.map((name) => ({ name })), head: { sha: head } } }),
       patch: (kind, n, b, allowShrink, expected) => {
         writes.push(["PATCH", `${kind}/${n}`, b, expected]);
         if (conflict) return { error: "body changed", bodyConflict: true };
         saved = b; return { json: {} };
       },
       comments: () => ({ json: comments }),
-      post: (n, b) => { writes.push(["POST", `issues/${n}/comments`, b]); return { json: {} }; },
+      post: (n, b) => {
+        writes.push(["POST", `issues/${n}/comments`, b]);
+        if (!postError || persist) comments.push({ body: b, created_at: "2026-12-09T02:01:00Z" });
+        return postError ? { error: "response lost" } : { json: {} };
+      },
       log: (l) => out.push(l), now: () => NOW, self: () => ME,
     },
   };
@@ -50,14 +56,16 @@ test("--adopt on a lapsed lease: one PATCH checked against the read body, then o
   assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
   assert.deepEqual(f.writes.map((w) => w[0] + " " + w[1]), ["PATCH pulls/7", "POST issues/7/comments"]);
   assert.equal(f.writes[0][3], body("cloud:session_old until 2026-12-09T01:00Z"), "the PATCH carries the body it read");
-  assert.equal(f.writes[0][2], body("cloud:session_me until 2026-12-09T06:00Z"));
+  assert.ok(f.writes[0][2].startsWith(body("cloud:session_me until 2026-12-09T06:00Z")));
   const c = f.writes[1][2];
-  assert.equal(c, `adopts PR #7 — cloud:session_me head feedc0d (lease was lapsed: cloud:session_old until 2026-12-09T01:00Z)${FOOTER}`);
+  const marker = /<!-- adoption: feedc0de1122 [a-f0-9]{64} ([a-f0-9-]{36}) -->/.exec(f.writes[0][2]);
+  assert.ok(marker);
+  assert.equal(c, `adopts PR #7 — cloud:session_me head feedc0d (receipt ${marker[1]})${FOOTER}`);
   assert.deepEqual(ADOPT_RE.exec(c).slice(1), ["7", "cloud:session_me"]);
   assert.equal(f.out.at(-1), "gh-body: next: gh api -X DELETE repos/brycejmurrin/f1-game/issues/7/labels/needs-owner");
   const g = fixture("codex:th_1 until 2026-12-09T03:00Z");
   assert.equal(main(["--adopt", "--pr", "7", "--owner", "cloud:cse_other", "--lease", "2h"], g.deps), 0);
-  assert.equal(g.writes[0][2], body("cloud:session_other until 2026-12-09T04:00Z"), "--owner and --lease are honoured");
+  assert.ok(g.writes[0][2].startsWith(body("cloud:session_other until 2026-12-09T04:00Z")), "--owner and --lease are honoured");
 });
 
 test("--adopt refuses a live lease, a closed PR, misuse and a moved body with nothing (or no comment) written", () => {
@@ -82,4 +90,46 @@ test("--adopt refuses a live lease, a closed PR, misuse and a moved body with no
   const mine = fixture("cloud:session_me until 2026-12-09T03:00Z");
   assert.equal(main(["--adopt", "--pr", "7"], mine.deps), 0);
   assert.deepEqual([mine.writes, mine.out], [[], ["gh-body: PR #7 is already yours (live); renew with --pr 7 --lease 4h --head"]]);
+});
+
+
+test("a missing receipt after a saved lease retries only the comment", () => {
+  const release = { body: "releases PR #7", created_at: "2026-12-09T01:30:00Z" };
+  const f = fixture("released cloud:session_old", { comments: [release], postError: true });
+  const argv = ["--adopt", "--pr", "7"];
+  assert.equal(main(argv, f.deps), 3);
+  const originalPost = f.deps.post;
+  f.deps.post = (n, b) => {
+    originalPost(n, b);
+    return { json: {} };
+  };
+  assert.equal(main(argv, f.deps), 0, f.out.join("\n"));
+  assert.deepEqual(f.writes.map(([method]) => method), ["PATCH", "POST", "POST"]);
+  assert.equal(f.writes[1][2], f.writes[2][2], "retries the same receipt");
+});
+
+test("a lost POST response confirms the persisted receipt without a duplicate", () => {
+  const f = fixture("none", { postError: true, persist: true });
+  const argv = ["--adopt", "--pr", "7"];
+  assert.equal(main(argv, f.deps), 0, f.out.join("\n"));
+  assert.equal(main(argv, f.deps), 0, f.out.join("\n"));
+  assert.deepEqual(f.writes.map(([method]) => method), ["PATCH", "POST"]);
+});
+
+test("a pending receipt refuses a replacement head or competing adoption without another write", () => {
+  for (const change of [
+    (f) => f.changeHead("123456789abc"),
+    (f) => f.comments.push({ body: "adopts PR #7 — cloud:session_other", created_at: "2026-12-09T02:02:00Z" }),
+  ]) {
+    const f = fixture("none", { postError: true });
+    const argv = ["--adopt", "--pr", "7"];
+    assert.equal(main(argv, f.deps), 3);
+    change(f);
+    assert.equal(main(argv, f.deps), 3);
+    assert.deepEqual(f.writes.map(([method]) => method), ["PATCH", "POST"]);
+  }
+  const f = fixture("cloud:session_me until 2026-12-09T03:00Z",
+    { comments: [{ body: "releases PR #7", created_at: "2026-12-09T01:30:00Z" }] });
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 3);
+  assert.deepEqual(f.writes, []);
 });
