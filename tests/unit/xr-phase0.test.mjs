@@ -10,6 +10,7 @@ import { waitXrFrames, installIwerFixture } from "../helpers/iwer-install.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
@@ -335,6 +336,7 @@ function xrUiOn({ ua, xr = null, presenting = false } = {}) {
     XrSession: { on: () => () => {}, probe: async () => true, isPresenting: () => presenting, isSupported: () => true },
     setTimeout: () => 1, clearTimeout() {},
   });
+  loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   vm.runInContext(read("js/xr/xr-ui.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-ui.js") });
   ctx.XrUi.show(true);
   return button;
@@ -380,6 +382,7 @@ test("a pending VR entry waits for a fresh tap after renderer reload", async () 
       start() { return ctx.navigator.xr.requestSession("immersive-vr"); } },
   });
   seedLog(ctx);
+  loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   vm.runInContext(read("js/xr/xr-ui.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-ui.js") });
   vm.runInContext(read("js/xr/xr-boot.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-boot.js") });
   ctx.XrBoot.bind({ gfx: { xrCapable: () => true, attachXrSession() {} }, tickBody() {}, windowTick() {},
@@ -469,6 +472,7 @@ test("XrUi.mount creates hidden #xr-enter until capability probe says yes", () =
     end: async () => {},
     on: () => () => {},
   };
+  loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   vm.runInContext(read("js/xr/xr-ui.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-ui.js") });
   const btn = ctx.XrUi.mount(body);
   assert.equal(btn.id, "xr-enter");
@@ -1050,6 +1054,7 @@ test("fresh lazy XR boot publishes capability to settings and the next boot", as
     { filename: absSrc("js/xr/xr-boot.js") });
   ctx.ApexRoster = { LAZY_XR: ["plan", "opts", "apex", "session", "ui"], LAZY_XR_EDGES: [] };
   ctx.ScriptLoader = { create: () => ({ load: async () => {
+    loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
     for (const name of ["xr-plan", "xr-opts", "apex-xr", "xr-session", "xr-ui"])
       vm.runInContext(read(`js/xr/${name}.js`).replace(/^const\b/gm, "var"), ctx,
         { filename: absSrc(`js/xr/${name}.js`) });
@@ -1109,6 +1114,7 @@ function lazyXrBoot(values, xr) {
   vm.runInContext(read("js/xr/xr-boot.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-boot.js") });
   ctx.ApexRoster = { LAZY_XR: ["plan", "opts", "apex", "session", "ui"], LAZY_XR_EDGES: [] };
   ctx.ScriptLoader = { create: () => ({ load: async () => {
+    loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
     for (const name of ["xr-plan", "xr-opts", "apex-xr", "xr-session", "xr-ui"])
       vm.runInContext(read(`js/xr/${name}.js`).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(`js/xr/${name}.js`) });
     return true;
@@ -1422,6 +1428,7 @@ test("XrUi.flashMessage disables the button for 3.5 s then restores the label; o
   ctx.XrSession = { isPresenting: () => false, isSupported: () => true, probe: async () => true,
     start: async () => { starts++; return {}; }, end: async () => {}, on: () => () => {} };
   ctx.XrBoot = { ensureXrBackend: () => ({ ok: false, message: "VR needs WebGL2 (allow site storage)" }) };
+  loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   vm.runInContext(read("js/xr/xr-ui.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-ui.js") });
   await ctx.XrUi.onClick({ preventDefault() {}, stopPropagation() {} });
   assert.equal(el.textContent, "VR needs WebGL2 (allow site storage)");
@@ -1499,6 +1506,7 @@ test('#8328 row 4: a session stuck before its first frame reads EXIT VR and the 
   h.ctx.document = { body: { appendChild: (n) => n },
     createElement: (tag) => (tag === 'button' ? btn : { setAttribute(k, v) { this[k] = v; } }) };
   h.ctx.XrBoot = undefined;   // the backend gate is covered elsewhere; this is the session label
+  loadDom(h.ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   vm.runInContext(read('js/xr/xr-ui.js').replace(/^const\b/gm, 'var'), h.ctx, { filename: absSrc('js/xr/xr-ui.js') });
   h.ctx.XrSession.seed(true);
   h.ctx.XrUi.mount(h.ctx.document.body);

@@ -9,6 +9,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/perf/bench-run.js"), "utf8");
 const SPANS = readFileSync(join(ROOT, "js/perf/spans.js"), "utf8");
@@ -22,10 +23,12 @@ function bootPerf(ctx) {
 function benchIn(ctx) {
   vm.runInNewContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
   vm.runInNewContext(SUMMARY, ctx, { filename: absSrc("js/perf/bench-summary.js") });
+  loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   return vm.runInNewContext(SRC + "\n;BenchRun", ctx, { filename: absSrc("js/perf/bench-run.js") });
 }
 function benchInContext(ctx) {
   bootPerf(ctx);
+  loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   return vm.runInContext(SRC + "\n;BenchRun", ctx, { filename: absSrc("js/perf/bench-run.js") });
 }
 const load = () => benchIn({ performance: { now: () => 0 } });
@@ -352,6 +355,7 @@ test("Graphics opens the real Benchmark dialog for arrangement without running a
     GameStore:{store:{raw(){return null;}, rawSet(...args){writes.push(args);}}}});
   vm.runInContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
   vm.runInContext(SUMMARY, ctx, { filename: absSrc("js/perf/bench-summary.js") });
+  loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   vm.runInContext(SRC + "\nBenchRun.create({});", ctx, { filename: absSrc("js/perf/bench-run.js") });
   timers.get(400)();
   panel.querySelector("#pm-bench-open").click();
