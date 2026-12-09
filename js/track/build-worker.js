@@ -113,6 +113,12 @@ function circuitOnce(m) {
   return p;
 }
 
+function requireRequestedDef(m) {
+  const def = Tracks.LIST[m.idx];
+  if (!def || def.id !== m.id) throw new Error("worker track list differs at " + m.idx + " (" + (def && def.id) + " != " + m.id + ")");
+  return def;
+}
+
 // Relative URLs resolve against the PAGE (init's `base`), not this script:
 // assets.js fetches "assets/pack/…", which from js/track/ would 404.
 function pageRelativeFetch(base) {
@@ -214,8 +220,7 @@ async function build(m, job) {
   const hydrating = circuitOnce(m);
   if (hydrating) await hydrating;
   if (m.scenery && !_scenery.has(m.scenery)) await sceneryOnce(m.scenery);
-  const def = Tracks.LIST[m.idx];
-  if (!def || def.id !== m.id) throw new Error("worker track list differs at " + m.idx + " (" + (def && def.id) + " != " + m.id + ")");
+  const def = requireRequestedDef(m);
   if (def._metaOnly) throw new Error("worker holds only the picker stub for " + m.id + " (no circuit file posted)");
   adoptTeam(m.team);
   const src = scenerySrc(def, m.detailFeatures?.treesHi);
@@ -298,8 +303,7 @@ self.onmessage = async (e) => {
       // open's long task (D·DP5 / iPhone 15 hitch).
       const hydrating = circuitOnce(m);
       if (hydrating) await hydrating;
-      const def = Tracks.LIST[m.idx];
-      if (!def || def.id !== m.id) throw new Error("worker track list differs at " + m.idx + " (" + (def && def.id) + " != " + m.id + ")");
+      const def = requireRequestedDef(m);
       if (def._metaOnly || !(def.path && def.path.pts && def.path.pts.length)) {
         self.postMessage({ type: "preview", seq: m.seq, id: m.id, track: null });
         return;
