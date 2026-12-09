@@ -144,3 +144,38 @@ test("STABLE FOLD ORDER: an older car that turns ready after a screen is measure
     assert.deepEqual(build, [1, 2, 3]);
   } finally { r.rm(); }
 });
+
+test("MEMO RETEST (#9451 P3): a memo hit calls no retest; a first car whose key a lead fold may have made is re-measured", () => {
+  const r = repo();
+  try {
+    const cars = [{ pr: 1, head: r.h1, ref: "one" }, { pr: 2, head: r.h2, ref: "two" }];
+    const memo = new Set(), calls = [];
+    let checks = 0;
+    const retest = (o) => (calls.push(`${o.kept}${o.lead ? "L" : ""}`), { ok: true, ms: 1 });
+    const run = (list = cars) => {
+      const out = [];
+      const sf = screenFold({ tip: r.base, cwd: r.dir, check: () => (checks++, { ok: true }), prepare: () => ({ ok: true }), out, memo, salt: r.base, retest, env: { APEX_LINT_CACHE: "0" } });
+      foldCars({ base: r.base, cars: list, cwd: r.dir, env: pin, accept: sf.accept });
+      sf.cleanup();
+      return out;
+    };
+    const first = run();
+    assert.deepEqual({ checks, calls }, { checks: 2, calls: ["0", "1"] }, "a miss measures both the retest and the ratchets");
+    calls.length = 0;
+    assert.deepEqual(run(), first, "the same verdicts");
+    assert.deepEqual({ checks, calls }, { checks: 2, calls: ["0"] }, "the second car's hit calls no retest; the first car (kept 0, not the lead) is re-measured");
+    // a hit on a lead fold skips it too (retestBudget passes a lead car unmeasured)
+    calls.length = 0;
+    const out = [];
+    const sf = screenFold({ tip: r.base, cwd: r.dir, check: () => assert.fail("a hit runs no check"), out, memo, salt: r.base, retest, env: { APEX_LINT_CACHE: "0" } });
+    assert.deepEqual(sf.accept({ car: cars[0], tree: r.g("merge-tree", "--write-tree", r.base, r.h1), kept: 0, parent: r.base, lead: true }), { ok: true, why: "" });
+    sf.cleanup();
+    assert.deepEqual(calls, [], "a lead hit calls no retest");
+    // a red retest on a non-hit is still recorded red and kept out of the memo
+    const size = memo.size;
+    const sr = screenFold({ tip: r.base, cwd: r.dir, check: () => ({ ok: true }), prepare: () => ({ ok: true }), out: [], memo, salt: r.base, retest: () => ({ ok: false, why: "over the line" }), env: { APEX_LINT_CACHE: "0" } });
+    foldCars({ base: r.base, cars: [{ pr: 3, head: r.h3, ref: "three" }], cwd: r.dir, env: pin, accept: sr.accept });
+    sr.cleanup();
+    assert.equal(memo.size, size);
+  } finally { r.rm(); }
+});
