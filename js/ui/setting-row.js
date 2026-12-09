@@ -137,20 +137,12 @@ window.SettingRow = (function () {
      wrap:false (LAPS) stops at the ends instead of 3 ↔ FULL. */
   function step(p, dir, read, write) {
     const all = options(p.sel);
-    const n = all.length;
     if (!all.some((o) => !o.disabled)) return;
     const cur = S(read());
     let i = all.findIndex((o) => o.value === cur);
     if (i < 0) i = dir > 0 ? -1 : 0;   // an unlisted value: › the first, ‹ the last
-    const wrap = wraps(p);
-    for (let k = 1; k <= n; k++) {
-      const j = i + dir * k;
-      if (!wrap && (j < 0 || j >= n)) break;
-      const o = all[wrap ? ((j % n) + n) % n : j];
-      if (o.disabled) continue;
-      if (o.value !== cur) write(o.value);
-      break;
-    }
+    const next = Dom.nextEnabledIndex(all, i, dir, wraps(p));
+    if (next >= 0 && all[next].value !== cur) write(all[next].value);
     paint(p.el, read());
   }
 
