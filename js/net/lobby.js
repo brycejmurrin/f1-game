@@ -1304,7 +1304,7 @@ const NetLobby = (function () {
         sealRoom();
         if (rs().setNetRoom) rs().setNetRoom(false);
         try {
-          G.flow = "gp";
+          GameModes.setFlow(G, "gp");
           opened = qn().openQualiForNet(finishStart);   // calls back when TO THE GRID is pressed
         } catch (e) {
           qualifyingFailed();
@@ -1345,8 +1345,7 @@ const NetLobby = (function () {
       try {
         // A friend race is a one-off Grand Prix, never a championship round
         // or a time trial. flow/session are the authority (js/game.js).
-        G.flow = "gp";
-        G.session = "race";
+        GameModes.enter(G, "race");
         // startRace is ASYNC (it awaits ensureScenery) — without the await,
         // netPlay.start() below ran before makeCars()/gridUp(): on a fresh
         // page G.cars was [] (no_slot → cancel → quitToMenu, the friend race

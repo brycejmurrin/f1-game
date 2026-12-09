@@ -77,9 +77,9 @@ test("each title-flow door writes the same {flow, session} pair, in order, and n
 });
 
 // Shrink-only pin: direct `G.flow =` / `G.session =` write lines outside the one writer's file.
-// 24 on f1d469e6; m1 re-points title-flow's 6 (≤ 18); m2 takes it to 0 (#9562).
+// 24 on f1d469e6; m1 re-points title-flow's 6 (≤ 18); m2 re-points the other 18 (0, #9562).
 const WRITER = "js/race/session-entry.js";
-const CEILING = 18;
+const CEILING = 0;
 function directWriteLines() {
   const rows = [];
   const walk = (dir) => {
@@ -97,4 +97,41 @@ function directWriteLines() {
 test("direct G.flow / G.session write lines outside GameModes only shrink", () => {
   const rows = directWriteLines();
   assert.ok(rows.length <= CEILING, `${rows.length} direct mode-write lines (ceiling ${CEILING}); route new ones through GameModes.enter:\n${rows.join("\n")}`);
+});
+
+// m2 entry points: the writes each makes, in order, on a recording G (the shapes the re-pointed sites wrote by hand).
+function recorder(extra = {}) {
+  const writes = [];
+  const base = { flow: "title", session: "none", practice: false, duel: false, timeTrial: false, ...extra };
+  const G = new Proxy(base, { set(t, k, v) { if (MODE_KEYS.has(k)) writes.push(`${String(k)}=${v}`); t[k] = v; return true; } });
+  return { G, writes };
+}
+function gameModes(ctxExtra = {}) {
+  const ctx = vm.createContext({ ...ctxExtra });
+  vm.runInContext(read(WRITER), ctx, { filename: absSrc(WRITER) });
+  return ctx.GameModes;
+}
+
+test("GameModes.setFlow writes flow only; restore writes the exact {flow, session} pair, flow first", () => {
+  const GM = gameModes();
+  let r = recorder();
+  GM.setFlow(r.G, "gp");
+  assert.deepEqual(r.writes, ["flow=gp"]);
+  r = recorder();
+  GM.restore(r.G, { flow: "career", session: "quali", track: 3, duel: true });   // extra keys ignored
+  assert.deepEqual(r.writes, ["flow=career", "session=quali"]);
+});
+
+test("GameModes.openPicker builds the picker, shows it over the title, and queues the flyby only when asked", () => {
+  const calls = [];
+  const GM = gameModes({ Screens: { go: (id, o) => calls.push(`go:${id}:${o.hide.join(",")}`) } });
+  const G = { buildSelect: () => calls.push("build"), scheduleFlybyTrack: (b) => calls.push(`flyby:${b}`) };
+  GM.openPicker(G, { flyby: true });
+  assert.deepEqual(calls, ["build", "go:select:overlay", "flyby:true"]);
+  calls.length = 0;
+  GM.openPicker(G);
+  assert.deepEqual(calls, ["build", "go:select:overlay"]);
+  calls.length = 0;
+  GM.openPicker({ buildSelect: () => calls.push("build") }, { flyby: true });   // no flyby hook: skipped, as title-menu guarded it
+  assert.deepEqual(calls, ["build", "go:select:overlay"]);
 });

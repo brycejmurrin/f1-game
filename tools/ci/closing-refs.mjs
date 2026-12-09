@@ -9,6 +9,10 @@
 // `CLOSES #10`). Targets: `#N`, `owner/repo#N`, or the issue/PR URL. Only the ref right after the keyword closes
 // (`Fixes #1, #2` closes #1 only). #5750's "#5599 (fix #5800)" and #5904's "fix #5800 in flight" closed open PR #5800
 // twice on 2026-11-19. Safe wording: "fixed by #5800", "see #5800", "#5800 (in flight)".
+// #8584 m2 (retro R P1): a closing keyword aimed at an OPEN ISSUE is refused too when its line hedges it
+// ("does not close #N", "Closes #N is NOT claimed", "fix #N's open rows except …": not, n't, never, except, remain,
+// stays/left open) or another line says the issue stays open ("Refs #N — stays open"): GitHub closes it all the same.
+// Safe wording: `Refs #N`, `part of #N`. An unhedged "Closes #N" on an issue passes.
 // This module is NOT in merge-gate's import closure (ready-gate is PROTECTED): ship-pr runs it before ready-gate.
 //
 //   node tools/ci/closing-refs.mjs --pr <n>        # exit 1 when the body would close an open PR
@@ -46,7 +50,21 @@ export function closingRefs(body, repo = REPO) {
   return out;
 }
 
-/** The refs that would close an OPEN pull request other than `self`. `lookup(n)` → { pr: bool, open: bool } | { error }. */
+/** Words on a line that say the closing keyword does not mean "close" (#8584 m2). */
+export const HEDGE = /\b(?:not|never|except|remain(?:s|ing)?|stays? open|left open)\b|n't\b/i;
+const STAYS_OPEN = /\b(?:stays?|remains?|left|keep(?:s|ing)?)\s+(?:it\s+)?open\b/i;
+
+/** Why a closing ref to an open issue is hedged: the hedge word on its line, or a "stays open" line about the same
+ *  issue elsewhere in the body; else null. Pure. */
+export function hedgeOf(ref, body) {
+  const own = HEDGE.exec(ref.line);
+  if (own) return `its line says "${own[0]}"`;
+  const num = new RegExp(String.raw`#${ref.number}(?![0-9])`);
+  const other = String(body || "").split(/\r?\n/).find((l, i) => i + 1 !== ref.lineNo && num.test(l) && STAYS_OPEN.test(l));
+  return other ? `another line says it stays open ("${other.trim().slice(0, 80)}")` : null;
+}
+
+/** The refs that would close an OPEN pull request other than `self`, or a hedged open issue (hedgeOf). `lookup(n)` → { pr: bool, open: bool } | { error }. */
 export function offendingRefs(body, { self = 0, repo = REPO, lookup }) {
   const seen = new Map(), bad = [];
   for (const r of closingRefs(body, repo)) {
@@ -55,6 +73,7 @@ export function offendingRefs(body, { self = 0, repo = REPO, lookup }) {
     const t = seen.get(r.number);
     if (t?.error) return { error: `#${r.number}: ${t.error}` };
     if (t.pr && t.open) bad.push(r);
+    else if (!t.pr && t.open) { const hedge = hedgeOf(r, body); if (hedge) bad.push({ ...r, issue: true, hedge }); }
   }
   return { bad };
 }
@@ -67,8 +86,9 @@ export const ghLookup = (n) => {
 };
 
 /** Report lines for one PR's offenders. Pure. */
-export const describe = (pr, bad) => bad.map((r) =>
-  `#${pr} line ${r.lineNo}: "${r.text.trim()}" would CLOSE open PR #${r.number} on merge — reword (e.g. "fixed by #${r.number}", "see #${r.number}"); a colon does not defuse it\n    > ${r.line}`);
+export const describe = (pr, bad) => bad.map((r) => r.issue
+  ? `#${pr} line ${r.lineNo}: "${r.text.trim()}" would CLOSE open issue #${r.number} on merge, but ${r.hedge} — write "Refs #${r.number}" or "part of #${r.number}" instead\n    > ${r.line}`
+  : `#${pr} line ${r.lineNo}: "${r.text.trim()}" would CLOSE open PR #${r.number} on merge — reword (e.g. "fixed by #${r.number}", "see #${r.number}"); a colon does not defuse it\n    > ${r.line}`);
 
 /** ship-pr's check: { ok, lines } or { error }. */
 export function checkPr(pr, { getPr = (n) => api(`pulls/${n}`), lookup = ghLookup } = {}) {

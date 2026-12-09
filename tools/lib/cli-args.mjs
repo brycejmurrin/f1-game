@@ -69,11 +69,28 @@ export function strictFlags(argv, known, usage, { exit = (c) => process.exit(c) 
   }
 }
 
+/** LEGACY presets for makeFlags: the tools/check instruments' hand-rolled
+ *  space-form `flag(name, dflt)`, moved here as written (#9578). Names go in
+ *  bare (`flag("track")`), `--x=1` is NOT read, unknown flags pass (`known`
+ *  null), and each copy decided differently whether the next token is a value;
+ *  `takes` keeps that per kind. tests/unit/check-argv-table.test.mjs pins the
+ *  table. Unifying them onto the strict reader is a behaviour change. */
+const dash2 = (n) => !n.startsWith("--");
+export const LEGACY_ARGV = Object.freeze({
+  dash2: Object.freeze({ prefix: "--", eq: false, takes: (n) => !!n && dash2(n) }),
+  any: Object.freeze({ prefix: "--", eq: false, takes: (n) => !!n }),
+  definedDash2: Object.freeze({ prefix: "--", eq: false, takes: (n) => n != null && dash2(n) }),
+  defined: Object.freeze({ prefix: "--", eq: false, takes: (n) => n != null }),
+});
+
 /** `known` is every flag the tool accepts, WITH the leading dashes. Anything
- *  else in argv that looks like a flag throws, naming the near misses. */
-export function makeFlags(argv, known) {
-  const set = new Set(known);
-  for (const a of argv) {
+ *  else in argv that looks like a flag throws, naming the near misses.
+ *  `known` null skips that check (a LEGACY_ARGV tool only). Options:
+ *  `prefix` is prepended to every name, `eq: false` ignores `--x=v`, and
+ *  `takes(next)` says whether the token after `--x` is its value. */
+export function makeFlags(argv, known, { prefix = "", eq = true, takes = (n) => n !== undefined && !n.startsWith("-") } = {}) {
+  const set = new Set(known || []);
+  for (const a of known === null ? [] : argv) {
     if (!a.startsWith("--") || a === "--") continue;
     const name = VALUE.test(a) ? a.slice(0, a.indexOf("=")) : a;
     if (set.has(name)) continue;
@@ -82,19 +99,20 @@ export function makeFlags(argv, known) {
     throw new CliArgError(`unknown flag ${name}${near.length ? ` — did you mean ${near.join(" or ")}?` : ""}`
       + `\n  accepts: ${known.join(" ")}`);
   }
-  const read = (name, dflt) => {
-    const eq = argv.find((a) => a.startsWith(name + "="));
-    if (eq) return eq.slice(name.length + 1) || dflt;
+  const read = (bare, dflt) => {
+    const name = prefix + bare;
+    const hit = eq && argv.find((a) => a.startsWith(name + "="));
+    if (hit) return hit.slice(name.length + 1) || dflt;
     const i = argv.indexOf(name);
-    // `--a --b` must not read "--b" as a's value; a bare "-" prefix ends it.
-    if (i >= 0 && argv[i + 1] !== undefined && !argv[i + 1].startsWith("-")) return argv[i + 1];
+    // `--a --b` must not read "--b" as a's value; by default a bare "-" prefix ends it.
+    if (i >= 0 && takes(argv[i + 1])) return argv[i + 1];
     return dflt;
   };
   return {
     flag: read,
     /** Comma list; empty entries drop out so `--x=a,,b` is two. */
     list: (name, dflt) => (read(name, dflt) || "").split(",").map((s) => s.trim()).filter(Boolean),
-    has: (name) => argv.includes(name) || argv.some((a) => a.startsWith(name + "=")),
+    has: (bare) => argv.includes(prefix + bare) || (eq && argv.some((a) => a.startsWith(prefix + bare + "="))),
   };
 }
 

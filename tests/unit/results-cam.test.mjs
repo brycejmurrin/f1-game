@@ -404,7 +404,7 @@ test("HIGHLIGHTS: engine + field play over each clip, then silence exactly once 
   assert.equal(replayBuf.isScrubbing(), true);
   frame(1);
   assert.equal(audio.real.debug().engineOn, true, "the montage starts the engine voice (was -87 dB)");
-  assert.ok(audio.real.engineLevel() > 0, "and opens the note");
+  assert.ok(audio.real.probe.engineLevel() > 0, "and opens the note");
   assert.ok(field.collects > 0, "the field is collected for the TV camera mix");
   assert.ok(audio.real.rivalState().some((v) => v.gain > 0), "and fed to the rival voices");
   assert.equal(player.rpm, Math.min(15000, 5000 + player.speed * 1000 / 6), "revs follow the replayed speed (rpmFor(naturalGear(v), v))");

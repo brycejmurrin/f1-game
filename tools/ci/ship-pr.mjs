@@ -28,6 +28,9 @@
 // re-subscribe line, since the owner still has work on the PR.
 // First it runs closing-refs (#5929): a body line like "fix #5800" naming an OPEN pull request would close that PR on
 // merge, so ship refuses until it is reworded (ready-gate is PROTECTED, so the check lives here, a routine path).
+// Then the vendor review warning (#8584 m2, retro R P2): a `lane:cursor` or `lane:codex` PR whose diff touches js/,
+// css/, index.html or sw.js and whose Plan has no ticked `review:` item gets one advisory line (agent `pr-reviewer`);
+// it never refuses. An unreadable file list prints that it could not judge.
 // Then the lease (#6887 phase 4, lib/lease.mjs): when the newest `adopts PR #<n>` comment names a session the Hand-off
 // `owner:` line does not (ADOPTED-UNLEASED: #6849 at 05:52Z, an adoption over `owner: none`), ship refuses until the
 // adopter writes its lease (`owner: <host>:<session> until <ISO>`, skill steward §Lane 3). An unreadable PR or
@@ -130,6 +133,24 @@ export function planEdit(body, sha = "", pr = "<n>") {
 }
 
 const fetchPr = (n) => api(`pulls/${n}`);
+const fetchFiles = (n) => { try { return { json: getAll(api, `pulls/${n}/files`) }; } catch (e) { return { error: e.message }; } };
+
+/** Code paths a vendor PR needs a review for (steward §Land 1's pr-reviewer scope). */
+export const REVIEW_PATHS = /^(?:js\/|css\/|index\.html$|sw\.js$)/;
+const VENDOR_LANES = ["lane:cursor", "lane:codex"];
+
+/** The advisory review warning (#8584 m2): lines for a lane:cursor / lane:codex PR whose `files` touch REVIEW_PATHS
+ *  with no ticked `review:` Plan item, else []. `files` null means the list could not be read. Pure. */
+export function reviewWarning(pr, prJson, files) {
+  const lane = labelsOf(prJson).find((l) => VENDOR_LANES.includes(l));
+  if (!lane) return [];
+  if (!files) return [`ship warning #${pr}: ${lane} PR, but its file list could not be read to check for a needed review (advisory)`];
+  const code = files.map((f) => f?.filename || "").filter((f) => REVIEW_PATHS.test(f));
+  if (!code.length) return [];
+  const reviewed = planBodySource(prJson?.body || "").split(/\r?\n/).some((l) => /^[ \t]*[-*][ \t]+\[[xX]\][ \t]*(?:\*\*)?review:/i.test(l));
+  if (reviewed) return [];
+  return [`ship warning #${pr}: ${lane} PR touches ${code.length} code file(s) (${code.slice(0, 3).join(", ")}${code.length > 3 ? ", …" : ""}) and its Plan has no ticked \`review:\` item — run agent \`pr-reviewer\` on the diff before \`land\` (advisory, not a refusal)`];
+}
 const fetchComments = (n) => { try { return { json: getAll(api, `issues/${n}/comments`) }; } catch (e) { return { error: e.message }; } };
 
 /** The refusal lines for an adopted-unleased PR, else []. Pure. */
@@ -223,7 +244,7 @@ function apply(pr, p, { recheck, flip, label, log, handoffNext = false }) {
 }
 
 export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join(ROOT, "tools/ci/ready-gate.mjs"), ...a], { stdio: "inherit" }).status ?? 3, log = console.log, closing = checkPr, getPr = fetchPr, getComments = fetchComments,
-  getReceipt = (pr) => readReceipt(ROOT, "ready", pr), flip = ghFlip, label = addLand, patch = patchBody, now = Date.now, env = process.env } = {}) {
+  getReceipt = (pr) => readReceipt(ROOT, "ready", pr), flip = ghFlip, label = addLand, patch = patchBody, getFiles = fetchFiles, now = Date.now, env = process.env } = {}) {
   exitIfHelp(argv, USAGE);
   const i = argv.indexOf("--pr"), pr = i >= 0 ? argv[i + 1] : "";
   if (!/^\d{1,7}$/.test(pr || "")) { log(USAGE); return 1; }
@@ -252,6 +273,10 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   if (p0.error || !p0.json) { log(`ship could not read #${pr} (${p0.error || "missing PR data"})`); return 3; }
   const lease = checkLease(Number(pr), p0.json, getComments, log, { apply: doApply });
   if (lease) return lease;
+  if (labelsOf(p0.json).some((l) => VENDOR_LANES.includes(l))) {
+    const fl = getFiles(Number(pr));
+    reviewWarning(pr, p0.json, fl?.error || !Array.isArray(fl?.json) ? null : fl.json).forEach((l) => log(l));
+  }
   const alreadyReady = doApply && p0.json.draft === false;
   const head = p0.json.head?.sha;
   const plan = doApply ? planHash(p0.json.body) : null;

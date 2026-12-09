@@ -1316,7 +1316,8 @@ ERS deploy whine and the deploy whoosh, `boostPitch` the rev lift while
 deploying (4% stock). `harvest`, `wind`, `screech` and `rivals` are levels for
 layers that used to have only a switch.
 
-`GameAudio` carries more reads that only the tests want: `engineCut()` (the
+`GameAudio.probe` carries more reads that only the tests want (#9575; only
+`debug()`, `rate()` and `centroidHz()` keep top-level aliases): `engineCut()` (the
 core's live lowpass corner), `engineLevel()` (its gain, which is
 `level - limiterDepth`), `limiterHz()` (the chop rate), `limiterCents()` (the
 sag swing), `limiterHeld()` (seconds the TOP-GEAR cut has run — its 0.5 s burst
@@ -1436,7 +1437,7 @@ init, which has not run yet.
   responses are generated, not shipped. `GameAudio.venue()` reports the live send.
 - **OVERRUN** — crackle on a trailing throttle. `loadLift` is `clamp01(ax/12)`
   and so is zero the instant the throttle closes, which is why lifting used to
-  sound exactly like coasting. `GameAudio.overrunState()` reports `{fired,
+  sound exactly like coasting. `GameAudio.probe.overrunState()` reports `{fired,
   nextAt, now}`; one-shots have no persistent node to read.
 
 **Do not time the overrun from a headless probe here.** With no audio device

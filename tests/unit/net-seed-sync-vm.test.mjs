@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 
@@ -71,6 +72,7 @@ async function hostLobby(game) {
       sendEvent() { return true; }, deliver(t, d) { const fn = h.get(t); if (fn) fn(d); }, pump() {}, close() {}, clearHandlers() {} };
     sessions.push(s); return s;
   } };
+  ensureGameModes(context);
   const NetLobby = vm.runInContext(src("net/lobby.js") + ";NetLobby", context, { filename: absSrc("js/net/lobby.js") });
   const own = { teamIdx: 0, driverIdx: 0, trackIdx: 0, raceLaps: 3, raceWeather: "dry", raceTimeOfDay: "day",
     raceQuali: false, difficulty: "normal", store: { get: (_k, d) => d, set() {} },

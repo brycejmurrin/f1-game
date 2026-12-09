@@ -161,8 +161,7 @@ const DrillRegistry = (function () {
         },
         restore() {
           if (guide) guide.remove();
-          G.flow = previous.flow;   // through the setter: re-engages Career and SeasonCal for the player's own flow
-          G.session = previous.session;
+          GameModes.restore(G, previous);   // through the setter: re-engages Career and SeasonCal for the player's own flow
           G.trackIdx = previous.track;
           G.raceWeather = previous.weather;
           G.raceChangeable = previous.changeable;
@@ -178,8 +177,7 @@ const DrillRegistry = (function () {
       let racing = false;
       try {   // #9478: a throw from here on left `current` set, and the guard above refused every later drill
         UiExperience.leavePracticePick();
-        G.flow = s.flow;
-        G.session = s.session;
+        GameModes.restore(G, s);   // the drill's own {flow, session}
         G.trackIdx = track;
         G.raceWeather = s.weather;
         G.raceChangeable = s.changeable;

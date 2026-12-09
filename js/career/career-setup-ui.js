@@ -16,7 +16,7 @@ const CareerSetupUI = (function () {
     const wrap = el("div", "cr-seats");
     Career.AMBITION.forEach((a, i) => {
       const b = el("button", `cr-seat${i === cur ? " active" : ""}`);
-      b.setAttribute("aria-pressed", i === cur ? "true" : "false");
+      Dom.paintPressed(b, i === cur);
       // Relative, never an absolute P-number: expectedFinish() reads the career's
       // reputation, and on the setup form the career being configured does not
       // exist yet. The offers sheet, where one certainly does, prints the real
@@ -45,7 +45,7 @@ const CareerSetupUI = (function () {
       ["myteam", "MY TEAM", "Own the twelfth team. Run the money, run the drivers."],
     ]) {
       const b = el("button", `cr-flavour${draft.flavour === id ? " active" : ""}`);
-      b.setAttribute("aria-pressed", draft.flavour === id ? "true" : "false");
+      Dom.paintPressed(b, draft.flavour === id);
       b.append(el("span", "cr-flavour-name", label), el("span", "cr-flavour-blurb", blurb));
       b.onclick = () => {
         draft.flavour = id;
@@ -75,7 +75,7 @@ const CareerSetupUI = (function () {
       const grid = el("div", "cr-teamgrid");
       for (const t of starterTeams()) {
         const b = el("button", `cr-teamtile${draft.teamId === t.id ? " active" : ""}`);
-        b.setAttribute("aria-pressed", draft.teamId === t.id ? "true" : "false");
+        Dom.paintPressed(b, draft.teamId === t.id);
         const sw = el("span", "cr-teamtile-sw");
         sw.style.background = G.cssCol(t.color);
         sw.style.borderColor = G.cssCol(t.color2);
@@ -101,7 +101,7 @@ const CareerSetupUI = (function () {
       const list = el("div", "cr-teamgrid");
       for (const a of Career.freeAgents()) {
         const b = el("button", `cr-teamtile${draft.hire === a.code ? " active" : ""}`);
-        b.setAttribute("aria-pressed", draft.hire === a.code ? "true" : "false");
+        Dom.paintPressed(b, draft.hire === a.code);
         const sw = el("span", "cr-teamtile-sw");
         // Their pace, asked the way the race asks (driverSkill passes the TEAM's
         // tier, a custom team's is 2; DriverRatings.HIRES makes the answer the
@@ -167,7 +167,7 @@ const CareerSetupUI = (function () {
         const seats = el("div", "cr-seats");
         team.drivers.forEach((d, i) => {
           const b = el("button", `cr-seat${draft.seat === i ? " active" : ""}`);
-          b.setAttribute("aria-pressed", draft.seat === i ? "true" : "false");
+          Dom.paintPressed(b, draft.seat === i);
           b.append(el("span", "cr-seat-role", i === 0 ? "LEAD SEAT" : "SECOND SEAT"),
             el("span", "cr-seat-who", `replaces ${d.name}`));
           b.onclick = () => { draft.seat = i; rebuild(); if (G.soundOn) GameAudio.uiTick(); };
@@ -200,7 +200,7 @@ const CareerSetupUI = (function () {
       const on = (draft.calendar === "24" ? "24" : "real2026") === id;
       const b = el("button", `cr-seat${on ? " active" : ""}`);
       b.type = "button";
-      b.setAttribute("aria-pressed", on ? "true" : "false");
+      Dom.paintPressed(b, on);
       b.append(el("span", "cr-seat-role", label), el("span", "cr-seat-who", who));
       b.onclick = () => { draft.calendar = id; rebuild(); if (G.soundOn) GameAudio.uiTick(); };
       cals.appendChild(b);

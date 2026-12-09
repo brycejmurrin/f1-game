@@ -249,9 +249,9 @@ test("audition samples and cleanup cannot alter a later race engine claim, inclu
   assert.equal(A.debug().engineOn, true);
   A.startEngine(); // race starts synchronously before the settings-hidden observer runs
   assert.notEqual(A.enginePlaybackGeneration(), before, "even a start on the same running graph transfers ownership");
-  A.setEngine(0.7, 0, false, 0.6, 5); A.setSkid(0.75); const skid = A.skidLevel();
-  [...timers.values()].find((t) => t.ms === 1200).fn(); assert.equal(A.skidLevel(), skid, "later audition samples do not overwrite race skid");
-  audition.stop(); assert.equal(A.debug().engineOn, true); assert.equal(A.skidLevel(), skid, "cleanup cannot zero the race skid");
+  A.setEngine(0.7, 0, false, 0.6, 5); A.setSkid(0.75); const skid = A.probe.skidLevel();
+  [...timers.values()].find((t) => t.ms === 1200).fn(); assert.equal(A.probe.skidLevel(), skid, "later audition samples do not overwrite race skid");
+  audition.stop(); assert.equal(A.debug().engineOn, true); assert.equal(A.probe.skidLevel(), skid, "cleanup cannot zero the race skid");
   assert.equal(timers.size, 0); A.stopEngine();
 });
 

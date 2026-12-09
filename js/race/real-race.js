@@ -71,7 +71,7 @@ const RealRaceBody = (function () {
       active.script = script; active.laps = laps; active.startLap = startLap; active.seat = seat; active.seatCode = want.code; active.seatMap = seatMap;
       active.camera = opts.camera;
       active.watch = watch; active.reel = watch && !!opts.reel; active.traces = opts.traces || null;
-      G.flow = "gp"; G.session = "race"; G.timeTrial = false; G.duel = false;
+      GameModes.enter(G, "race"); G.timeTrial = false; G.duel = false;
       G.trackIdx = idx;
       G.teamIdx = ti; G.driverIdx = seat.di;
       G.raceLaps = laps;
@@ -131,7 +131,7 @@ const RealRaceBody = (function () {
       G.teamIdx = s.teamIdx; G.driverIdx = s.driverIdx; G.raceLaps = s.raceLaps;
       G.raceWeather = s.raceWeather; G.raceTimeOfDay = s.raceTimeOfDay; G.duel = s.duel;
       G.raceTyreWear = s.raceTyreWear; G.raceChangeable = s.raceChangeable;
-      G.trackIdx = s.trackIdx; if (s.flow && G.flow !== s.flow) G.flow = s.flow;
+      G.trackIdx = s.trackIdx; if (s.flow && G.flow !== s.flow) GameModes.setFlow(G, s.flow);
       disarm();
       active = null;
       Log.info("game", "RealRace.stop");

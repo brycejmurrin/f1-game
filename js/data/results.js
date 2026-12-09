@@ -200,7 +200,7 @@ const DataResults = (function () {
       opts.forEach(function (o) {
         const b = el("button", "dh-pill" + (o[0] === round ? " active" : ""), o[1]);
         b.type = "button";
-        b.setAttribute("aria-pressed", o[0] === round ? "true" : "false");
+        Dom.paintPressed(b, o[0] === round);
         b.addEventListener("click", function () { if (o[0] !== round) onPick(o[0]); });
         box.appendChild(b);
       });

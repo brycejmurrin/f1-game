@@ -95,38 +95,38 @@ test("ERS deploy whine level and pitch rise with deploy at speed", async () => {
     for (let i = 0; i < 4; i++) A.setEngine(0.75, deploy, false, 0.75, 6, { deploy, energy: 1 });
   };
   frame(0.25);
-  const low = A.ersLevel();
+  const low = A.probe.ersLevel();
   frame(1);
-  const high = A.ersLevel();
+  const high = A.probe.ersLevel();
   assert.ok(low > 0 && high > low * 1.4, `deploy level should scale whine (${low} -> ${high})`);
   frame(0.85);
-  const mid = A.ersLevel();
+  const mid = A.probe.ersLevel();
   frame(1);
-  assert.ok(A.ersLevel() > mid, "ERS whine should keep climbing toward full deploy");
+  assert.ok(A.probe.ersLevel() > mid, "ERS whine should keep climbing toward full deploy");
 });
 
 test("cylinder-cut engages on part-throttle and full-pack regen, not at full throttle", async () => {
   const A = await engine();
   A.setEngine(0.7, 0, false, 0.6, 5, { throttle: 1, deploy: 0, energy: 1 });
-  assert.equal(A.cylCutDepth(), 0, "full throttle: no cylinder-cut");
+  assert.equal(A.probe.cylCutDepth(), 0, "full throttle: no cylinder-cut");
   A.setEngine(0.7, 0, false, 0.6, 5, { throttle: 0.45, deploy: 0, energy: 0.8 });
-  assert.ok(A.cylCutDepth() > 0, "part throttle harvest should add a subtle cut");
+  assert.ok(A.probe.cylCutDepth() > 0, "part throttle harvest should add a subtle cut");
   A.setEngine(0.65, 0, false, 0.55, 5, { throttle: 0, brake: 0, deploy: 0, energy: 1, regen: 0.8 });
   for (let i = 0; i < 6; i++) A.setEngine(0.65, 0, false, 0.55, 5, { throttle: 0, brake: 0, deploy: 0, energy: 1, regen: 0.8 });
-  assert.ok(A.cylCutDepth() > 0, "full pack + lift-and-coast regen should clip harvest");
+  assert.ok(A.probe.cylCutDepth() > 0, "full pack + lift-and-coast regen should clip harvest");
 });
 
 test("lift-and-coast harvest is audible off throttle and brake; full throttle stays dry", async () => {
   const A = await engine();
   const coast = { throttle: 0, brake: 0, deploy: 0, energy: 0.7, regen: 0.85 };
   for (let i = 0; i < 10; i++) A.setEngine(0.55, 0, false, 0.72, 6, coast);
-  const coastLvl = A.harvestCoastLevel();
-  const coastAud = A.harvestLevel();
+  const coastLvl = A.probe.harvestCoastLevel();
+  const coastAud = A.probe.harvestLevel();
   assert.ok(coastLvl > 0.08, `coast regen level expected (${coastLvl})`);
   assert.ok(coastAud > 0, "lift-and-coast should drive harvest audibly");
   A.setEngine(0.85, 0, false, 0.72, 6, { throttle: 1, brake: 0, deploy: 0, energy: 0.7, regen: 0.85 });
   for (let i = 0; i < 6; i++) A.setEngine(0.85, 0, false, 0.72, 6, { throttle: 1, brake: 0, deploy: 0, energy: 0.7, regen: 0.85 });
-  assert.ok(A.harvestCoastLevel() < coastLvl * 0.2, "full throttle should not coast-harvest");
+  assert.ok(A.probe.harvestCoastLevel() < coastLvl * 0.2, "full throttle should not coast-harvest");
 });
 
 test("braking harvest still follows hard deceleration", async () => {
@@ -140,9 +140,9 @@ test("braking harvest still follows hard deceleration", async () => {
     ctxTime(0.05);
     A.setEngine(0.6, 0, false, 0.9 - i * 0.06, 5, { ax: -18, throttle: 0, brake: 0.9 });
   }
-  brakeHarv = A.harvestBrakeLevel();
+  brakeHarv = A.probe.harvestBrakeLevel();
   assert.ok(brakeHarv > 0.35, `braking decel harvest (${brakeHarv})`);
-  assert.ok(A.harvestLevel() > 0.01, "braking harvest is audible on the bus");
+  assert.ok(A.probe.harvestLevel() > 0.01, "braking harvest is audible on the bus");
 });
 
 // #5052: AudioParam writes that never settle. Each setTargetAtTime is a message to the audio

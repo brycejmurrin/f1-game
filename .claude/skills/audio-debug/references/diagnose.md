@@ -19,14 +19,14 @@ Load this when the engine is silent, pitch is flat, or a mute toggle did the
 | Engine (synth fallback) | Three detuned oscillators (saw×2 + square) through a speed-tracking lowpass until samples decode |
 | Pitch curve | `baseRate()` in `engine.js` (`RATE_IDLE`/`RATE_SPAN` scaled by the tune's `idle`/`revRange`, rev bent by `curve`), then × boost pitch, `rateTrim`, `pitch` and `revFlare` |
 | Pitch, per gear | Sample core: no gear term, one rev = one note in every gear (the synth fallback follows rev alone too: `SYNTH_IDLE_HZ` + rev × `SYNTH_SPAN_HZ`, `js/audio/engine.js`). `rev` = `rpmFor(gear, speed)` normalised, 1 at the top of each gear; `GameAudio.rate()` reads it |
-| Gravel | Sine at the crank rate into `engGain.gain`; depth falls with rev, × GRAVEL trim; `gravelDepth()` / `gravelHz()` |
-| Rev limiter | Square LFO into `engGain.gain` near the rev ceiling, and into the core's detune for the pitch sag; DEPTH / RATE / PITCH SAG trims; `limiterDepth()` / `limiterHz()` / `limiterCents()` |
-| Limiter, top gear | The cut is a short burst fading to a steady note (`limiterHeld()` is the clock) — a car pinned at top speed has no gear to shift into. Below top gear it never fades |
-| Turbo whine + wastegate | Sine tracking rev; a falling hiss once per lift after a spell under load (`wastegateState()`) |
+| Gravel | Sine at the crank rate into `engGain.gain`; depth falls with rev, × GRAVEL trim; `probe.gravelDepth()` / `probe.gravelHz()` |
+| Rev limiter | Square LFO into `engGain.gain` near the rev ceiling, and into the core's detune for the pitch sag; DEPTH / RATE / PITCH SAG trims; `probe.limiterDepth()` / `probe.limiterHz()` / `probe.limiterCents()` |
+| Limiter, top gear | The cut is a short burst fading to a steady note (`probe.limiterHeld()` is the clock) — a car pinned at top speed has no gear to shift into. Below top gear it never fades |
+| Turbo whine + wastegate | Sine tracking rev; a falling hiss once per lift after a spell under load (`probe.wastegateState()`) |
 | MGU-K harvest / ERS deploy | Filtered noise when decelerating (HARVEST trim) / soft sine while deploying + the low-register deploy whoosh (BOOST level) and a rev lift under deploy (BOOST rev lift) |
-| Brakes | Bandpass noise, gain = deceleration × speed; `brakeLevel()` |
-| Gear shift | Saw crack + click × SHIFT trim (`shiftState()`; silent cue: below); the rev-cut duck is the engine's. A DOWNSHIFT also blips `revFlare` (a brief rate lift); an upshift does not |
-| Overrun | Irregular crackle one-shots on a trailing throttle (`overrunState()`) |
+| Brakes | Bandpass noise, gain = deceleration × speed; `probe.brakeLevel()` |
+| Gear shift | Saw crack + click × SHIFT trim (`probe.shiftState()`; silent cue: below); the rev-cut duck is the engine's. A DOWNSHIFT also blips `revFlare` (a brief rate lift); an upshift does not |
+| Overrun | Irregular crackle one-shots on a trailing throttle (`probe.overrunState()`) |
 | Wind / tyre screech / sub | Speed² bandpass noise / slip-driven bandpass noise / sine an octave under `f0` |
 | Collision thud | White-noise burst scaled to impact `dv` |
 | Rivals / space | Panned, Doppler-shifted voice pool / generated-IR convolver per venue (desktop only) |
@@ -119,7 +119,7 @@ unless `sfxOk()` (ctx exists, master AND sfx bus on); there is no layer switch
 for it. The remaining gate is the SHIFT trim (`#as-t-shift`; `0` =
 silent gearbox; the rev-cut duck is separate and survives it).
 
-Read it: `GameAudio.shiftState()` → `{ fired, peak }` (not in `__apex.audio()`;
+Read it: `GameAudio.probe.shiftState()` → `{ fired, peak }` (not in `__apex.audio()`;
 call it via `apex_eval` without `vm:true`, or DevTools). `fired` not rising on an upshift = the
 trigger never reached `shift()` (check `soundOn`, `c.local`, gear mode);
 `fired` rising with `peak: 0` = SHIFT trim at 0; both fine = bus/mute, see
@@ -132,7 +132,7 @@ look at the callers.
 "No blip" has two readings. An UPSHIFT only ducks the engine (`shiftDuck`) and
 cracks; the heel-and-toe pitch flare (`revFlare`) is DOWNSHIFT-only (`shift(false)`),
 so a missing blip on an upshift is by design. For a missing downshift blip check
-`shiftState().fired` rises, then that the engine is running (`debug().engineOn`;
+`probe.shiftState().fired` rises, then that the engine is running (`debug().engineOn`;
 `shift()` sets the flare only when `engineOn`). The flare (Layers table) is sample core only (the synth fallback ignores it; `GameAudio.carSfx().revFlare` reads it) and is not scaled by the SHIFT trim
 (a trim of 0 silences the crack, not the flare).
 

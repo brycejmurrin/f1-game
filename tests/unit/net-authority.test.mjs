@@ -38,6 +38,7 @@ import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
 import { fakeG, netStubG } from "../helpers/fake-g.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { gameModesGlobal } from "../helpers/game-modes-vm.mjs";
 
 seedLogGlobal();
 const src = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -516,6 +517,7 @@ globalThis.NetScan = globalThis.NetScan || { supported: () => false, create: () 
 globalThis.LobbyCodes = eval(src("js/net/lobby-codes.js") + ";LobbyCodes");
 globalThis.LobbyRoster = eval(src("js/net/lobby-roster.js") + ";LobbyRoster");
 globalThis.LobbySettings = eval(src("js/net/lobby-settings.js") + ";LobbySettings");
+gameModesGlobal();   // lobby.js writes flow/session through GameModes (#9562 m2)
 const NetLobby = eval(src("js/net/lobby.js") + ";NetLobby");
 
 function lobbyG() {

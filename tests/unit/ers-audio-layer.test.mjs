@@ -259,10 +259,10 @@ test("GameAudio.setEngine drives the layer through the init/update hook", async 
   GameAudio.startEngine();
   assert.ok(ErsLayer.attached(), "init/startEngine binds the fixed ERS graph");
   GameAudio.setEngine(0.75, 1, false, 0.75, 6, { deploy: 1, energy: 1 });
-  assert.ok(GameAudio.ersLevel() > 0, "setEngine deploy reaches ErsLayer");
-  assert.ok(GameAudio.ersAudio() && GameAudio.ersAudio().deploy > 0, "ersAudio() exposes the layer");
+  assert.ok(GameAudio.probe.ersLevel() > 0, "setEngine deploy reaches ErsLayer");
+  assert.ok(GameAudio.probe.ersAudio() && GameAudio.probe.ersAudio().deploy > 0, "ersAudio() exposes the layer");
   GameAudio.setEngine(0.75, 0, false, 0.75, 6, { deploy: 0, energy: 0 });
-  assert.equal(GameAudio.ersLevel(), 0, "empty battery through setEngine is silent");
+  assert.equal(GameAudio.probe.ersLevel(), 0, "empty battery through setEngine is silent");
 });
 
 
