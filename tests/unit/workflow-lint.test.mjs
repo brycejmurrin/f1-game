@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { parse as parseYAML } from "yaml";
 import { lintWorkflows } from "../../tools/check/workflow-lint.mjs";
 import { ROOT, requireBins, resolveBin } from "../../tools/lib/lint-bins.mjs";
 import { requireTool } from "../helpers/require-tool.mjs";
@@ -137,4 +138,45 @@ test("an unavailable authoritative shellcheck override is skipped and explicitly
   assert.ok(args.includes("-shellcheck"));
   assert.equal(args[args.indexOf("-shellcheck") + 1], "", "do not let actionlint discover an unrelated binary");
   assert.equal(fs.existsSync(fixture.callsLog), false);
+});
+
+// APP TOKEN (#9633): the apex26-ci app key is a `land` ENVIRONMENT secret (deploy branch only), so every
+// actions/create-github-app-token step sits in a job that runs in that environment, pinned to a full commit sha,
+// fail-soft (continue-on-error, so Land never goes dark), and the key reaches nothing but that step's `private-key`.
+test("app token: minted only in land-environment jobs, sha-pinned, fail-soft; the key goes nowhere else", () => {
+  const dir = path.join(ROOT, ".github/workflows");
+  let mints = 0;
+  for (const f of fs.readdirSync(dir).filter((n) => /\.ya?ml$/.test(n))) {
+    const wf = parseYAML(fs.readFileSync(path.join(dir, f), "utf8"));
+    assert.equal(/secrets\.APEX_APP_(ID|KEY)/.test(JSON.stringify({ env: wf.env, on: wf.on })), false, `${f}: the app secrets are never workflow-scoped`);
+    for (const [name, job] of Object.entries(wf.jobs || {})) {
+      const where = `${f} ${name}`;
+      assert.equal(/secrets\.APEX_APP_(ID|KEY)/.test(JSON.stringify(job.env || {})), false, `${where}: never job-scoped env`);
+      for (const st of job.steps || []) {
+        const isMint = /^actions\/create-github-app-token@/.test(st.uses || "");
+        const s = JSON.stringify({ env: st.env, run: st.run, with: isMint ? undefined : st.with });
+        assert.equal(/secrets\.APEX_APP_(ID|KEY)/.test(s), false, `${where} "${st.name || st.uses}": the app secrets reach only the mint step`);
+        if (!isMint) continue;
+        mints++;
+        const env = typeof job.environment === "string" ? job.environment : job.environment?.name;
+        const next = job.steps[job.steps.indexOf(st) + 1]?.run || "";
+        // One fact object per mint: a failure diffs every property at once.
+        assert.deepEqual({
+          shaPinned: /^actions\/create-github-app-token@[0-9a-f]{40}$/.test(st.uses), // full commit sha
+          env, // the land environment holds APEX_APP_ID / APEX_APP_KEY
+          failSoft: st["continue-on-error"], // Land never goes dark
+          id: st.id, // steps.app.outputs.token
+          key: st.with?.["private-key"],
+          narrowed: Object.keys(st.with || {}).some((k) => k.startsWith("permission-")), // zizmor github-app
+          warnsOnFailedMint: /::warning::apex26-ci app token NOT minted/.test(next),
+          logsRateLimit: /gh api rate_limit/.test(next),
+        }, {
+          shaPinned: true, env: "land", failSoft: true, id: "app", key: "${{ secrets.APEX_APP_KEY }}",
+          narrowed: true, warnsOnFailedMint: true, logsRateLimit: true,
+        }, `${where}: the mint step and its rate-limit/warning step`);
+        assert.equal((job.steps || []).some((x) => /actions\/checkout@/.test(x.uses || "") && x.with?.ref && !/DEPLOY_BRANCH|claude\/f1-game-project-26h3ng/.test(x.with.ref)), false, `${where}: a job holding the app token checks out only the deploy branch`);
+      }
+    }
+  }
+  assert.ok(mints >= 1, "at least one mint step exists");
 });

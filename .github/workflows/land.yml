@@ -152,6 +152,15 @@ run-name: >-
 # train. `LAND_TOKEN` (fine-grained PAT or GitHub App token: contents, pull requests and workflows write on this
 # repository) arms when set; the fallback to `GITHUB_TOKEN` still lands the PR but warns, and the 6-hourly Pages cron
 # (or a manual dispatch) ships it.
+# APP TOKEN (#9633; GITHUB_TOKEN's 1,000 REST calls/h per repo ran out twice on 2026-12-09): post, arm, retry, sweep
+# and train run in the `land` environment and first mint the apex26-ci GitHub App's installation token
+# (actions/create-github-app-token, secrets APEX_APP_ID / APEX_APP_KEY, land environment only; its own 5,000+/h, and
+# its pushes, PRs, merges and dispatches start workflows as LAND_TOKEN's do). Each job uses it where it used LAND_TOKEN,
+# and for its reads and dispatches. FAIL-SOFT: a missing secret or an uninstalled app leaves the token empty, the next
+# step warns, and every use falls back to the token it replaced (LAND_TOKEN, then GITHUB_TOKEN). KEPT ON GITHUB_TOKEN:
+# every `gate` status write (the ruleset requires `gate` from integration 15368, GitHub Actions: an app-posted `gate`
+# would not count), so resolve's and post's GH_TOKEN; and the jobs that run PR or merge-result code (land-gate,
+# land-prewarm, train-screen), which never hold a secret. LAND_TOKEN stays only as the fallback; Bryce retires it.
 
 on:
   # Both privileged triggers run the deploy branch's file. No job checks out the PR: land-gate checks out the deploy
@@ -914,6 +923,26 @@ jobs:
       red: ${{ steps.post.outputs.red }}
       kick: ${{ steps.post.outputs.kick }}
     steps:
+      # APP TOKEN (header): here only the disarm uses it; GH_TOKEN stays GITHUB_TOKEN, which posts `gate`.
+      - name: Mint the apex26-ci app token (fail-soft)
+        id: app
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APEX_APP_ID }}
+          private-key: ${{ secrets.APEX_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: App token rate limit, or the fallback warning
+        id: app_limit
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          if [ -n "$APP_TOKEN" ]; then
+            GH_TOKEN="$APP_TOKEN" gh api rate_limit --jq '"app token: core.limit=\(.resources.core.limit) core.remaining=\(.resources.core.remaining)"' || echo "::warning::app token minted; its rate_limit read failed"
+          else
+            echo "::warning::apex26-ci app token NOT minted (APEX_APP_ID/APEX_APP_KEY missing from the land environment, or the app uninstalled): falling back to LAND_TOKEN / GITHUB_TOKEN" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       # Start one shared post-phase clock before download. Runner setup is outside this
       # clock, but remains covered by the combined 13-minute job cap.
       - name: Bound artifact download and posting to one ten-minute phase
@@ -934,7 +963,7 @@ jobs:
         env:
           POST_DEADLINE: ${{ steps.post_budget.outputs.deadline }}
           GH_TOKEN: ${{ github.token }}
-          DISARM_TOKEN: ${{ secrets.LAND_TOKEN || github.token }}
+          DISARM_TOKEN: ${{ steps.app.outputs.token || secrets.LAND_TOKEN || github.token }}
           PRS: ${{ needs.resolve.outputs.validated_tip && (needs.resolve.outputs.selected || '[]') || needs.resolve.outputs.prs }}
           NOTASKED: ${{ needs.resolve.outputs.notasked }}
           DISARM: ${{ needs.resolve.outputs.disarm }}
@@ -1368,11 +1397,36 @@ jobs:
       retry: ${{ steps.arm.outputs.retry }}
       backoff: ${{ steps.arm.outputs.backoff }}
     steps:
+      - name: Mint the apex26-ci app token (fail-soft)
+        id: app
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APEX_APP_ID }}
+          private-key: ${{ secrets.APEX_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+          permission-issues: read
+          permission-statuses: read
+          permission-checks: read
+      - name: App token rate limit, or the fallback warning
+        id: app_limit
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          if [ -n "$APP_TOKEN" ]; then
+            GH_TOKEN="$APP_TOKEN" gh api rate_limit --jq '"app token: core.limit=\(.resources.core.limit) core.remaining=\(.resources.core.remaining)"' || echo "::warning::app token minted; its rate_limit read failed"
+          else
+            echo "::warning::apex26-ci app token NOT minted (APEX_APP_ID/APEX_APP_KEY missing from the land environment, or the app uninstalled): falling back to LAND_TOKEN / GITHUB_TOKEN" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Re-check the vetoes and the tip, then arm pinned to the gated head
         id: arm
         env:
-          LAND_TOKEN: ${{ secrets.LAND_TOKEN }}
-          GITHUB_TOKEN: ${{ github.token }}
+          # APP TOKEN (header): the merge and every read here (arm writes nothing else); fail-soft to the old tokens.
+          LAND_TOKEN: ${{ steps.app.outputs.token || secrets.LAND_TOKEN }}
+          LAND_TOKEN_NAME: ${{ steps.app.outputs.token && 'the apex26-ci app token' || 'LAND_TOKEN' }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token || github.token }}
           ARM: ${{ needs.post.outputs.arm }}
           ATTEMPT: ${{ needs.resolve.outputs.attempt }}
         run: |
@@ -1592,7 +1646,7 @@ jobs:
           queue_allows_arm || exit 0
           who=GITHUB_TOKEN
           if [ -n "$LAND_TOKEN" ]; then
-            export GH_TOKEN="$LAND_TOKEN"; who=LAND_TOKEN
+            export GH_TOKEN="$LAND_TOKEN"; who="${LAND_TOKEN_NAME:-LAND_TOKEN}"
           else
             msg="a merge made by GITHUB_TOKEN will not start pages.yml; set LAND_TOKEN, see .claude/skills/steward/references/vendors.md"
             echo "::warning::$msg"
@@ -1670,14 +1724,39 @@ jobs:
         || needs.resolve.outputs.kick == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    # APP TOKEN (header): its reads and dispatches ride the app's quota; the permissions below serve the fallback.
+    environment:
+      name: land
+      deployment: false
     permissions:
       actions: write
       pull-requests: read
       statuses: read
     steps:
+      - name: Mint the apex26-ci app token (fail-soft)
+        id: app
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APEX_APP_ID }}
+          private-key: ${{ secrets.APEX_APP_KEY }}
+          permission-actions: write
+          permission-contents: read
+          permission-pull-requests: read
+          permission-statuses: read
+      - name: App token rate limit, or the fallback warning
+        id: app_limit
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          if [ -n "$APP_TOKEN" ]; then
+            GH_TOKEN="$APP_TOKEN" gh api rate_limit --jq '"app token: core.limit=\(.resources.core.limit) core.remaining=\(.resources.core.remaining)"' || echo "::warning::app token minted; its rate_limit read failed"
+          else
+            echo "::warning::apex26-ci app token NOT minted (APEX_APP_ID/APEX_APP_KEY missing from the land environment, or the app uninstalled): falling back to GITHUB_TOKEN" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Dispatch a fresh gate for each requested retry
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           ATTEMPT: ${{ needs.resolve.outputs.attempt }}
           POST_RETRY: ${{ needs.post.outputs.retry }}
           ARM_RETRY: ${{ needs.arm.outputs.retry }}
@@ -1777,12 +1856,38 @@ jobs:
       || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/claude/f1-game-project-26h3ng' && github.event.inputs.stale == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # APP TOKEN (header): its reads and dispatches ride the app's quota; the permissions below serve the fallback.
+    environment:
+      name: land
+      deployment: false
     permissions:
       actions: write
       pull-requests: read
       issues: read
       statuses: read
     steps:
+      - name: Mint the apex26-ci app token (fail-soft)
+        id: app
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APEX_APP_ID }}
+          private-key: ${{ secrets.APEX_APP_KEY }}
+          permission-actions: write
+          permission-contents: read
+          permission-pull-requests: read
+          permission-issues: read
+          permission-statuses: read
+      - name: App token rate limit, or the fallback warning
+        id: app_limit
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          if [ -n "$APP_TOKEN" ]; then
+            GH_TOKEN="$APP_TOKEN" gh api rate_limit --jq '"app token: core.limit=\(.resources.core.limit) core.remaining=\(.resources.core.remaining)"' || echo "::warning::app token minted; its rate_limit read failed"
+          else
+            echo "::warning::apex26-ci app token NOT minted (APEX_APP_ID/APEX_APP_KEY missing from the land environment, or the app uninstalled): falling back to GITHUB_TOKEN" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       # RATE LIMIT: a sweep whose RE-GATE STEP ran (or is running) in another land.yml run in the last SWEEP_GAP_MIN
       # minutes answers for this one. Matched on that step, never the job: a sweep that skipped here also concludes
       # success, and counting it would make every later sweep skip forever. Unreadable history (403, rate limit, error)
@@ -1791,7 +1896,7 @@ jobs:
         id: rate
         if: github.event_name == 'push'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           SWEEP_GAP_MIN: "20"
           RUN_ID: ${{ github.run_id }}
         run: |
@@ -1814,7 +1919,7 @@ jobs:
       - name: Re-gate the land PRs whose gate is older than their last green CI
         if: steps.rate.outputs.skip != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
         run: |
           set -uo pipefail
           R="$GITHUB_REPOSITORY"
@@ -2285,17 +2390,43 @@ jobs:
         with:
           name: train-screen
           path: screen/
+      - name: Mint the apex26-ci app token (fail-soft)
+        id: app
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APEX_APP_ID }}
+          private-key: ${{ secrets.APEX_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+          permission-statuses: write
+          permission-actions: write
+          permission-workflows: write
+          permission-checks: read
+      - name: App token rate limit, or the fallback warning
+        id: app_limit
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          if [ -n "$APP_TOKEN" ]; then
+            GH_TOKEN="$APP_TOKEN" gh api rate_limit --jq '"app token: core.limit=\(.resources.core.limit) core.remaining=\(.resources.core.remaining)"' || echo "::warning::app token minted; its rate_limit read failed"
+          else
+            echo "::warning::apex26-ci app token NOT minted (APEX_APP_ID/APEX_APP_KEY missing from the land environment, or the app uninstalled): falling back to LAND_TOKEN / GITHUB_TOKEN" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - name: merge-train --build
         id: build
         env:
-          LAND_TOKEN: ${{ secrets.LAND_TOKEN }}
-          GITHUB_TOKEN: ${{ github.token }}
+          # APP TOKEN (header): the app token, when minted, carries every write AND read below (its pushes and PRs start
+          # workflows; Actions read covers the job-log reads); each falls back to the token it used before.
+          LAND_TOKEN: ${{ steps.app.outputs.token || secrets.LAND_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token || github.token }}
           # Row G (#9340): LAND_TOKEN has no Actions permission, so its job-log reads failed and fail-fast never fired.
-          APEX_LOG_TOKEN: ${{ github.token }}
+          APEX_LOG_TOKEN: ${{ steps.app.outputs.token || github.token }}
           # #9503 rec 2 (2026-12-08 18:36-19:29Z: every build failed with HTTP 403, LAND_TOKEN's user quota shared with
-          # every agent session): merge-train --build sends every GET with this token, its own per-repo quota, and
+          # every agent session): merge-train --build sends every GET with this token, not LAND_TOKEN's user quota, and
           # keeps LAND_TOKEN for the writes (push, PR create, labels) whose events must start workflows.
-          TRAIN_READ_TOKEN: ${{ github.token }}
+          TRAIN_READ_TOKEN: ${{ steps.app.outputs.token || github.token }}
           SCREEN_RESULT: ${{ needs.train-screen.result }}
         run: |
           set -uo pipefail

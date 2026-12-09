@@ -18,6 +18,8 @@ name: Revert-first on a red tip
 # opened with GITHUB_TOKEN starts no CI, so the PR opens through .github/actions/open-bot-pr with LAND_TOKEN (its
 # pull_request run starts); without LAND_TOKEN that action dispatches ci.yml on the branch ("workflow_dispatch and
 # repository_dispatch events always create workflow runs": https://docs.github.com/en/actions/concepts/security/github_token).
+# APP TOKEN (#9633, land.yml header): the PR opens with the apex26-ci app token when it mints (its PR starts CI too),
+# else LAND_TOKEN as before; the push, the reads and the comments stay on GITHUB_TOKEN.
 
 on:
   workflow_run:   # zizmor: ignore[dangerous-triggers] the default branch's file, the deploy branch's checkout, no field of the run is interpolated or run
@@ -53,6 +55,26 @@ jobs:
       issues: write          # the comments on the reverted PRs; open-bot-pr's fallback issue
       actions: write         # open-bot-pr's ci.yml dispatch when LAND_TOKEN is unset
     steps:
+      - name: Mint the apex26-ci app token (fail-soft)
+        id: app
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APEX_APP_ID }}
+          private-key: ${{ secrets.APEX_APP_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+          permission-issues: write
+      - name: App token rate limit, or the fallback warning
+        id: app_limit
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          if [ -n "$APP_TOKEN" ]; then
+            GH_TOKEN="$APP_TOKEN" gh api rate_limit --jq '"app token: core.limit=\(.resources.core.limit) core.remaining=\(.resources.core.remaining)"' || echo "::warning::app token minted; its rate_limit read failed"
+          else
+            echo "::warning::apex26-ci app token NOT minted (APEX_APP_ID/APEX_APP_KEY missing from the land environment, or the app uninstalled): the revert PR opens with the token it used before" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1   # zizmor: ignore[artipacked] this job pushes revert/<sha12>
         with:
           ref: claude/f1-game-project-26h3ng
@@ -80,7 +102,7 @@ jobs:
           labels: ${{ steps.revert.outputs.labels }}
           issue-title: "revert PR needs a hand (revert-red)"
           what: revert-first
-          pr-token: ${{ secrets.LAND_TOKEN }}
+          pr-token: ${{ steps.app.outputs.token || secrets.LAND_TOKEN }}
           github-token: ${{ github.token }}
 
       - name: Tell the reverted PRs
