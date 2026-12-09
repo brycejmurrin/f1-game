@@ -573,6 +573,7 @@ const CARVIEW = [
   "js/perf/gfx-escalation.js",
   "js/render/glx/materials.js",   // GLXMaterials: baked material arrays (before glx.js)
   "js/render/glx/gpu-timer.js",   // GLXGpuTimer: disjoint timer query (before glx.js)
+  "js/render/glx/texledger.js",   // GLXTexLedger: resident texture bytes behind texCensus (before glx.js)
   "js/render/shared/lod-select.js",   // LodSelect: the cell + px-band pick cullInstances calls (call time, #6547 step 6)
   "js/render/glx/glx.js",
   "js/data/teams.js",
@@ -1017,6 +1018,7 @@ const DEFERRED = {
     "js/render/glx/soft.js",   // GLXSoft: headless soft-present overlay (before glx.js)
     "js/render/glx/materials.js",   // GLXMaterials: baked material arrays (before glx.js)
     "js/render/glx/gpu-timer.js",   // GLXGpuTimer: disjoint timer query (before glx.js)
+    "js/render/glx/texledger.js",   // GLXTexLedger: resident texture bytes behind texCensus (before glx.js)
     "js/render/shared/lod-select.js",   // LodSelect: the cell + px-band pick cullInstances calls (call time, #6547 step 6)
     "js/render/glx/glx.js",
   ],
@@ -1053,6 +1055,7 @@ const DEFERRED = {
     "js/render/three/tlx-post.js",
     "js/render/three/tlx-mem.js",
     "js/render/three/tlx-texpool.js",
+    "js/render/three/tlx-texhandle.js",   // TLXTexHandle: createTexture / uploadTexture / refillTexture (before tlx.js, #9718 m1)
     "js/render/three/tlx-mirror.js",
     "js/render/three/tlx-matpack.js",
     "js/render/three/tlx-xr.js",
@@ -1243,6 +1246,7 @@ const LAZY_RACE_SESSION = [
   "js/race/damage.js",
   "js/race/damage-handling.js",   // DamageHandling: the opt-in DAMAGE → HANDLING read (#1578; OFF = no effect)
   "js/race/duel.js",
+  "js/race/last-out.js",       // LastOut: the LAST OUT elimination format (#9563, D-048); registers its GameModes results hook at eval
   "js/race/session-records.js",
   "js/race/pit-geom.js",
   "js/race/session-kind.js",   // SessionKind: pure session record (#7930); pit-lane and cooldown-lap read it at call time
@@ -1796,7 +1800,7 @@ const DEFERRED_EDGES = [
     ["js/render/glx/shaders/glsl-chunks.js", `js/render/glx/shaders/${name}.js`]),
   ...["glsl-lit", "glsl-sky", "glsl-fx", "glsl-post"].map((name) =>
     [`js/render/glx/shaders/${name}.js`, "js/render/glx/glx.js"]),
-  ...["post", "shadow", "chunked", "soft", "materials", "gpu-timer"].map((name) =>
+  ...["post", "shadow", "chunked", "soft", "materials", "gpu-timer", "texledger"].map((name) =>
     [`js/render/glx/${name}.js`, "js/render/glx/glx.js"]),
   ["js/render/webgpu/wgsl-chunks.js", "js/render/webgpu/wgsl-post.js"], // string concat at eval
   ["js/render/webgpu/wgsl-chunks.js", "js/render/webgpu/wgsl-fx.js"],
@@ -1822,6 +1826,7 @@ const DEFERRED_EDGES = [
   ["js/render/three/tlx-util.js", "js/render/three/tlx-mirror.js"],   // mirror reads its latches through TLXUtil
   ["js/render/three/tlx-util.js", "js/render/three/tlx.js"],     // tlx.js destructures TLXUtil at eval
   ["js/render/three/tlx-texpool.js", "js/render/three/tlx.js"],  // tlx.js calls TLXTexPool.create at TLX.create
+  ["js/render/three/tlx-texhandle.js", "js/render/three/tlx.js"],  // tlx.js calls TLXTexHandle.create at TLX.create
   ["js/render/three/tlx-debug.js", "js/render/three/tlx.js"],     // TLX.create calls TLXDebug.create for __tlx
   ["js/render/shared/soft-waiters.js", "js/render/three/tlx-softblit.js"], // notify / await at call time
   ["js/render/three/tlx-softblit.js", "js/render/three/tlx.js"], // TLX.create calls TLXSoftBlit.create

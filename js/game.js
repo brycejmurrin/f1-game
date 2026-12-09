@@ -832,6 +832,7 @@ const duelSetting = () => duelMode;   // sticky race SETTING for session keys; g
 // WHICH legend the duel rival is, or "" for the ordinary fastest-car duel. A
 // race SETTING like duelMode itself, so it survives a restart the same way.
 let duelLegend = "";
+let lastOutMode = false;   // LAST OUT (#9563, D-048): js/race/last-out.js decides when it applies (LastOut.on)
 // The full field as it was before startRace() narrowed `cars` to the lone
 // qualifying car — Quali.simulate() needs every car to build a classification.
 let qualiField = null;
@@ -2616,6 +2617,7 @@ async function startRaceBody() {
   // the scrim. Lower it anyway rather than rely on that.
   // Awaited so startRace's latch spans the sheet's build; openQuali lands its own failure on the menu.
   if (!isQuali() && gridFromQuali() && !quali.order(cars)) { loadingScreen.stop(); await openQuali(); return false; }
+  if (typeof LastOut !== "undefined") cars = LastOut.start(G, (gridFromQuali() && quali.order(cars)) || cars, player);   // LAST OUT (#9563): the top 10 of the grid and the clock (js/race/last-out.js); after the quali check, which reads the full field
   RaceEntryProfile.mark("gridCountdown:start");
   gridUp(aeroDrill ? cars : gridOrderFor(gridFromQuali() ? quali.order(cars) : null));
   rlap("gridUp");
@@ -2753,7 +2755,7 @@ function entrySettings() {
     raceGrid, champGrid, duelSetting(), duelLegend, raceTyreWear,
     raceReliability, raceDirtyAir, DamageHandling.isEnabled(), raceAeroMode, simSeed(),   // not raceIndex: the body bumps it, and a repeat start would read as a new request
     wxArc.changeable, pl && true, pl && pl.to, pl && pl.dur, netPlay.active(), raceSettings && raceSettings.netRoom,
-    season ? _seasonEntryIds.get(season) : null, season && season.round, season && season.stage, SeasonCal.quali());
+    season ? _seasonEntryIds.get(season) : null, season && season.round, season && season.stage, SeasonCal.quali(), lastOutMode);
   if (!_esB.length || a.some(_esDiff)) { _esJson = JSON.stringify([...a.slice(0, 20), a[20] === true ? [a[21], a[22]] : a[20], ...a.slice(23)]); _esB.length = 0; _esB.push(...a); } return _esJson;
 }
 const _customTrackStarts = new WeakSet();
@@ -3120,6 +3122,7 @@ const G = {
   get practice() { return isPractice(); },
   set practice(v) { practiceMode = !!v; },
   get duel() { return duelMode; }, set duel(v) { duelMode = !!v; },
+  get lastOut() { return lastOutMode; }, set lastOut(v) { lastOutMode = !!v; },   // the LAST OUT race SETTING, sticky like duel
   get duelLegend() { return duelLegend; }, set duelLegend(v) { duelLegend = v || ""; },
   get lapsTarget() { return lapsTarget; },
   // RELIABILITY: the race setting, the shared arming path (so a simulated career
@@ -3657,7 +3660,7 @@ function flybyGridOrder() {
     const lg = r && duelLegend && typeof Legends !== "undefined" ? Legends.byId(duelLegend) : null;
     if (lg) Duel.asLegend(r, { id: lg.id, name: lg.name, code: lg.code, ratings: Legends.ratings(lg.id), team: Legends.raceTeam(lg.id) }, DriverRatings);
     cars = r ? [player, r] : [player];
-  }
+  } else if (typeof LastOut !== "undefined" && LastOut.on(G)) cars = LastOut.trim(cars, player);
   const base = gridFromQuali() ? quali.order(cars) : null;
   if (gridRule() === "random" && !base) return null;
   const pre = gridOrderFor(base);
@@ -4626,6 +4629,7 @@ function update(dt) {
   wxArc.tick(dt);   // dynamic weather progression (no-op unless an arc is armed)
   _atmo.tick(dt);   // the lighting cross-fade a weather-arc step started (no-op otherwise)
   checkRetirements(dt);
+  if (typeof LastOut !== "undefined" && LastOut.tick(dt)) { G.endRace(); return; }   // LAST OUT (#9563): one car left ends the race, as the flag's endRace below does
   // ranks by progress (reuse module-scope buffer, no per-step allocation).
   // RETIREMENTS ARE NOT IN THE FIELD. Dropping them here is one exclusion that
   // does four jobs: the HUD position stops counting a parked car, the AI stops

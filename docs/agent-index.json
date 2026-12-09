@@ -1865,6 +1865,7 @@
         "tests/unit/hud-strategy.test.mjs",
         "tests/unit/hud-tyres.test.mjs",
         "tests/unit/hud-widgets.test.mjs",
+        "tests/unit/last-out.test.mjs",
         "tests/unit/layout-presets.test.mjs",
         "tests/unit/legend-parts-seed.test.mjs",
         "tests/unit/legends-team.test.mjs",
@@ -4829,6 +4830,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/last-out.js",
+      "global": "LastOut",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/race/light-tune-edit.js",
       "global": "LightTuneEdit",
       "roster": "tag"
@@ -5099,6 +5105,11 @@
       "roster": "DEFERRED:webgl2"
     },
     {
+      "path": "js/render/glx/texledger.js",
+      "global": "GLXTexLedger",
+      "roster": "DEFERRED:webgl2"
+    },
+    {
       "path": "js/render/renderer-boot.js",
       "global": "RendererBoot",
       "roster": "tag"
@@ -5266,6 +5277,11 @@
     {
       "path": "js/render/three/tlx-softblit.js",
       "global": "TLXSoftBlit",
+      "roster": "DEFERRED:three"
+    },
+    {
+      "path": "js/render/three/tlx-texhandle.js",
+      "global": "TLXTexHandle",
       "roster": "DEFERRED:three"
     },
     {
