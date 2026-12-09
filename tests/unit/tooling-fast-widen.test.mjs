@@ -95,3 +95,38 @@ test("agent-surface paths under .codex/ and .agents/ are pin keys", () => {
     assert.deepEqual([...idx.get(".agents/skills/steward/SKILL.md")], [U + "surface.test.mjs"]);
   }
 });
+
+test("a test pins what its imported helpers load, transitively, from their code and exactly", () => {
+  const root = mkTmpDir("tf-widen-");
+  fs.mkdirSync(path.join(root, "tests/unit"), { recursive: true });
+  fs.mkdirSync(path.join(root, "tests/helpers"), { recursive: true });
+  const J = "js/";
+  fs.writeFileSync(path.join(root, U + "pins.test.mjs"), 'import { boot } from "../helpers/boot-vm.mjs";\n');
+  fs.writeFileSync(path.join(root, HLP + "boot-vm.mjs"), [
+    `/** Doc: "${J}doc-only.js" is only named here. */`,
+    `// and "${J}core/log.js" here`,
+    `import { more } from "./more-vm.mjs";`,
+    `export const FILES = ["${J}editor/randomise.js", "http://x.test/${J}nope.js"];`,
+  ].join("\n"));
+  fs.writeFileSync(path.join(root, HLP + "more-vm.mjs"), `export const more = "${J}circuits/";\n`);
+  const idx = buildToolingFastPinIndex([U + "pins.test.mjs"], root);
+  const t = U + "pins.test.mjs";
+  assert.deepEqual([...idx.get(HLP + "boot-vm.mjs")], [t]);
+  assert.deepEqual([...idx.get(HLP + "more-vm.mjs")], [t], "a helper's helper is followed");
+  assert.deepEqual([...idx.get(J + "editor/randomise.js")], [t], "the helper's load is the test's pin");
+  assert.deepEqual([...idx.get(J + "circuits")], [t], "a directory literal keeps its own key");
+  assert.equal(idx.get(J + "doc-only.js"), undefined, "a helper's comment is not a load");
+  assert.equal(idx.get(J + "core/log.js"), undefined, "nor a line comment");
+  assert.equal(idx.get(J + "editor"), undefined, "a helper load gives no parent-directory key");
+});
+
+test("#9546's file list selects m4-repoint-pins, which loads js/editor/randomise.js only through editor-vm", () => {
+  // PR #9546 (head 3e74a6ab) dropped generate()'s straightM key; its CI selected 84 floor tests without this pin and
+  // the red surfaced on train #9558 (run 48180948854).
+  const files = ["bridge-panel.js", "canvas.js", "designer.js", "randomise.js"].map((f) => "js/editor/" + f)
+    .concat([U + "designer-canvas.test.mjs", U + "track-designer-dom.test.mjs"]);
+  const sel = selectToolingFastChanged(files);
+  assert.equal(sel.widened, undefined, `stays narrow: ${sel.widened}`);
+  const want = ["m4-repoint-pins", "track-randomise"].map((t) => `${U}${t}.test.mjs`);
+  assert.deepEqual(want.filter((t) => !sel.files.includes(t)), [], "every test loading the generator runs");
+});
