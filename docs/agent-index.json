@@ -5250,6 +5250,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tlx-mirror-release.js",
+      "global": "TLXMirrorRelease",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tlx-mirror.js",
       "global": "TLXMirror",
       "roster": "DEFERRED:three"

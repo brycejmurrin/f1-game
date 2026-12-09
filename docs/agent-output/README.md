@@ -144,6 +144,11 @@ This restores original blocks without repeating the action, up to 8 MiB; larger
 artifacts remain accessible in bounded text pages. The default `format` is
 `page`. Original retrieval rejects page offsets/limits.
 
+In a compact or diagnostic envelope, `artifact.path` identifies the saved MCP
+response. When the tool supplies a separate artifact, `producerArtifact.path`
+identifies that file. For a native result with a tool-supplied artifact, the
+replay receipt is in `_meta["apex/agent-output"].artifact.path`.
+
 Use `format=collection`, `pointer`, `offset` and `limit` for exact rows without
 repeating the action. For example, `/structuredContent/rows` selects structured
 rows; `/content/0/text/rows` also works when native JSON lives inside a text

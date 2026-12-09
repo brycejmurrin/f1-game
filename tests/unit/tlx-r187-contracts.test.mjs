@@ -21,6 +21,7 @@ import { ROOT, read } from "../helpers/root.mjs";
 
 
 const TLX = read("js/render/three/tlx.js");
+const MIRROR_REL = read("js/render/three/tlx-mirror-release.js");   // releaseGeoMirrors since #9718 m2
 const CHUNKED = read("js/render/three/tlx-chunked.js");
 const code = (s) => s.replace(/^[ \t]*\/\/.*$/gm, "");
 
@@ -161,7 +162,7 @@ test("r187's WebGPU vertex-layout key reads every attribute's array; a released 
 });
 
 test("releaseGeoMirrors keeps the arrays on the WebGPU backend, before it touches any of them", () => {
-  const body = code(fnSource(TLX, "function releaseGeoMirrors(g) {"));
+  const body = code(fnSource(MIRROR_REL, "function releaseGeoMirrors(g) {"));
   const gate = body.indexOf("isWebGPU()");   // tlx.js's one bound-backend spelling (#7926 member 2)
   assert.ok(gate > 0, "the WebGPU gate is gone");
   assert.ok(gate < body.indexOf("computeBoundingSphere()") && gate < body.indexOf("a.array = null"));
@@ -235,7 +236,7 @@ function sweepRig(renderer) {
     const _mirrorStat = { sweeps: 0, geos: 0, freedMB: 0, drains: 0, chunks: 0, carSh: 0 };
     let _carMirrorAt = 0; const _carShReg = [];
     ${fnSource(TLX, "function isWebGPU() {")}
-    ${fnSource(TLX, "function releaseGeoMirrors(g) {")}
+    ${fnSource(MIRROR_REL, "function releaseGeoMirrors(g) {")}
     ${fnSource(TLX, "function sweepCarShadowMirrors(now) {")}
     return { sweep: sweepCarShadowMirrors, reg: (g) => _carShReg.push(new WeakRef(g)), stat: _mirrorStat };`);
   const ledger = TLX.includes("function mirrorLedger() {") ? LEDGER.mirrorLedger() : { note() {}, repair: () => 0 };
@@ -340,7 +341,7 @@ test("#7435 R22: releaseGeoMirrors keeps a Stream attribute's array and still fr
   const backend = { isWebGPUBackend: false, get: (a) => (data.has(a) ? data.get(a) : (data.set(a, { buffer: {} }), data.get(a))) };
   const release = new Function("THREE", "renderer", "_mirrorLedger", `"use strict";
     ${fnSource(TLX, "function isWebGPU() {")}
-    ${fnSource(TLX, "function releaseGeoMirrors(g) {")}
+    ${fnSource(MIRROR_REL, "function releaseGeoMirrors(g) {")}
     return releaseGeoMirrors;`)(THREE, { backend }, { note() {} });
   const g = new THREE.BufferGeometry();
   const pos = new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3);

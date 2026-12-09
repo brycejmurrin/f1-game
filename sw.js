@@ -814,6 +814,7 @@ async function precacheAssetLists() {
     "js/render/three/tlx-post-discard.js",
     "js/render/three/tlx-post.js",
     "js/render/three/tlx-mem.js",
+    "js/render/three/tlx-mirror-release.js",
     "js/render/three/tlx-texpool.js",
     "js/render/three/tlx-texhandle.js",
     "js/render/three/tlx-mirror.js",
