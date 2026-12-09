@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
 const OVERLAYS = ["#career-offers", "#career-history", "#career-guide", "#quali"];
 
@@ -131,6 +132,7 @@ test("CAREER MODES records slotsOrigin; title Esc never climbs to the hub", () =
     SeasonCal: { load: () => null, hasProgress: () => false, rounds: () => 24 },
     G: { soundOn: false, openCareer() { ctx.calls.push("hub"); }, qualiClear() {}, refreshCareerButton() {} },
   };
+  ensureGameModes(ctx);
   vm.runInNewContext(
     "var picking = false, pickerMode = 'driver', armedDelete = '', armedImport = '', pendingImport = null, draft = null, draftFrom = null, backupReadGeneration = 0;\n" +
     origin + "\nfunction build() {}\n" + open + close + back +

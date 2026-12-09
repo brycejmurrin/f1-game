@@ -29,6 +29,7 @@ import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { bootDataRealRace, makeDataTabDom } from "../helpers/data-tab-dom.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
 const FIXTURE = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/openf1-baku-2026-race.json"), "utf8"));
 const host = (v) => JSON.parse(JSON.stringify(v));
@@ -89,6 +90,7 @@ test("WATCH can start after the followed driver's retirement while JUMP IN still
   ensureM4(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-pace.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-boot.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-boot.js") });   // the FULL stub the body reads
+  ensureGameModes(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race.js") });
   const R = vm.runInContext("RealRace", ctx);
   const seated = Teams.LIST.find((t) => !t.custom && !t.legends && t.drivers && t.drivers.length);
@@ -205,6 +207,7 @@ test("a lapped finisher stays on the final lap board as '+N LAP'; a retirement s
   ensureM4(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-pace.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-boot.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-boot.js") });   // the FULL stub the body reads
+  ensureGameModes(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race.js") });
   const lap = (n, t) => Array.from({ length: n }, () => t);
   const script = { laps: 5, drivers: [
@@ -761,6 +764,7 @@ test("the passes, the lap board and the race book read straight off the real tim
   ensureM4(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-pace.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-boot.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-boot.js") });   // the FULL stub the body reads
+  ensureGameModes(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race.js") });
   const s = D.build(rawBaku(), findTeam, TRACKS);
   assert.equal(s.passes.length, 128, "OpenF1's 160 overtakes dated onto laps, minus the 32 on either side of a car retiring that lap");

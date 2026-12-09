@@ -14,6 +14,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { loadJs } from "../../tools/lib/game-vm.cjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
 const read = (f) => fs.readFileSync(new URL("../../" + f, import.meta.url), "utf8");
 const run = (ctx, f) => loadJs(ctx, f);
@@ -88,6 +89,7 @@ test("#5588 B: a past wet daily's share text follows the NEW target — its stor
   run(ctx, "js/race/quali-model.js");
   vm.runInContext("globalThis.Quali = Quali;", ctx);
   ensureM4(ctx);
+  ensureGameModes(ctx);
   run(ctx, "js/race/daily-challenge.js");
   const stored = new Map();
   const G = { store: { get: (k, d) => (stored.has(k) ? JSON.parse(stored.get(k)) : d), set: (k, v) => stored.set(k, JSON.stringify(v)) },

@@ -11,12 +11,14 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
 const require = createRequire(import.meta.url);
 const src = rel => readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
 
 function load() {
   const ctx = vm.createContext({ Log: { info() {}, warn() {} } });
+  ensureGameModes(ctx);
   for (const rel of ["js/ui/thumb-trainer.js", "js/learn-drills/thumb-drill.js"]) vm.runInContext(src(rel), ctx, { filename: absSrc(rel) });
   return vm.runInContext("({ ThumbTrainer, ThumbDrill })", ctx);
 }
@@ -209,6 +211,7 @@ function thumbDrillKeysHarness() {
     },
   };
   sb.window = sb;
+  ensureGameModes(sb);
   for (const rel of ["js/ui/thumb-trainer.js", "js/learn-drills/thumb-drill.js"]) {
     vm.runInNewContext(src(rel), sb, { filename: absSrc(rel) });
   }

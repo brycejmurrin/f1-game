@@ -35,6 +35,7 @@ import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
 // The REAL predicate from js/data/teams.js (not a hand copy that can drift from it).
 const realIsReal = (() => {
@@ -837,6 +838,7 @@ function restoreDaily(fileDaily, profileDaily, nextDay) {
   const streak = JSON.parse(b.disk.get("apex26.daily.v1")).streak;
   // The next day's lap through the real DailyChallenge.record → Badges.onStreak path.
   vm.runInContext(src("js/career/badges.js"), b.ctx, { filename: absSrc("js/career/badges.js") });
+  ensureGameModes(b.ctx);
   vm.runInContext(src("js/race/daily-challenge.js"), b.ctx, { filename: absSrc("js/race/daily-challenge.js") });
   b.ctx.G = { store: b.store, seed: 1, startRace() {} };
   const daily = vm.runInContext("DailyChallenge.create(G, { ttDistance: 4 })", b.ctx);
@@ -1140,6 +1142,7 @@ function bootBackupUi(options = {}) {
   vm.runInNewContext(DOM_SOURCE, sb, { filename: absSrc("js/ui/dom.js") });
   vm.runInNewContext(src("js/career/career-setup-ui.js"), sb, { filename: absSrc("js/career/career-setup-ui.js") });
   vm.runInNewContext(src("js/career/career-guide.js"), sb, { filename: absSrc("js/career/career-guide.js") });   // CareerGuide (#9277 m1)
+  ensureGameModes(sb);
   vm.runInNewContext(src("js/career/career-ui.js"), sb, { filename: absSrc("js/career/career-ui.js") });
   const ui = sb.CareerScreen.create(G);
   ui.openSlots();
@@ -1857,6 +1860,7 @@ test("import keeps the Daily per-class bests keyed by a JSON records context (#2
   const daily = JSON.parse(b.disk.get("apex26.daily.v1"));
   assert.deepEqual(daily.days["2026-10-15"].classes, { [context]: { best: 80, laps: 1 } }, "the class entry survives import");
 
+  ensureGameModes(b.ctx);
   vm.runInContext(src("js/race/daily-challenge.js"), b.ctx, { filename: absSrc("js/race/daily-challenge.js") });
   const d = vm.runInContext("DailyChallenge", b.ctx).create({
     store: b.store, fmtTime: (t) => t.toFixed(3), startRace() {},
@@ -1886,6 +1890,7 @@ test("native Daily backup round-trips 61 days of nine full records contexts", as
   const a = loadHarness();
   a.disk.set("apex26.career.driver.0", JSON.stringify(save({ money: 111 })));
   a.Career.load();
+  ensureGameModes(a.ctx);
   vm.runInContext(src("js/race/daily-challenge.js"), a.ctx, { filename: absSrc("js/race/daily-challenge.js") });
   const daily = vm.runInContext("DailyChallenge", a.ctx).create({ store: a.store });
   // SessionRecords contexts include the complete physics and car config.

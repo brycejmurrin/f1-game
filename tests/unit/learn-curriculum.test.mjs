@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
 // Each fixture is a setup a player can actually select in the sandbox.
 const setups = {
@@ -249,6 +250,7 @@ function loadLearnDoor() {
     Float32Array,
   };
   const registry = new URL("../../js/learn-drills/registry.js", import.meta.url);
+  ensureGameModes(context);
   vm.runInNewContext(readFileSync(registry, "utf8") + "\nthis.DrillRegistry = DrillRegistry;", context,
     { filename: fileURLToPath(registry) });
   const aero = new URL("../../js/learn-drills/aero.js", import.meta.url);

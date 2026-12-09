@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
 const src = rel => readFileSync(absSrc(rel), "utf8");
 function el() {
@@ -20,6 +21,7 @@ function load(files, extra = {}) {
     document: { createElement: el, body: { append() {} }, getElementById: id => byId[id] || null, addEventListener() {}, removeEventListener() {} },
     Tracks: { LIST: [{ id: "vegas" }, { id: "monza" }] }, ...extra };
   vm.createContext(ctx);
+  ensureGameModes(ctx);
   for (const rel of files) vm.runInContext(src(rel), ctx, { filename: absSrc(rel) });
   vm.runInContext("for (const n of ['ThumbDrill','DrillRegistry','DrillCard']) { try { this[n] = eval(n); } catch (e) {} }", ctx);
   return { ctx, byId };

@@ -68,7 +68,7 @@ function stageChallenge(G, d, h) {
   const idx = d && d.ok ? Tracks.LIST.findIndex((e) => e && e.id === d.track) : -1;
   if (idx < 0) return null;
   const prev = { flow: G.flow, session: G.session, trackIdx: G.trackIdx };   // restored if the door throws
-  G.flow = "gp"; G.session = "tt";
+  GameModes.enter(G, "tt");
   const daily = !!d.day && d.day === h.today;
   if (daily) G.daily.select(d.day);   // today's Daily keeps its own plan
   else {

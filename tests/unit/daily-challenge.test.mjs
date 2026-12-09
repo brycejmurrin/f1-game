@@ -20,6 +20,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
 // VM objects carry the VM realm's prototypes: compare plain-data copies.
 const host = (v) => JSON.parse(JSON.stringify(v));
@@ -47,6 +48,7 @@ test("STANDARD Daily and ordinary factory bodies share the factory recipe across
       SetupTune: { mods() {}, BB_REF: 0.5, brakeBias() {}, balance() {}, aero() {} },
       modsFor: () => ({}), tyreBaseModsFor: () => ({}), tyres: { applyCompound() {}, optionRecord: () => ({}) } });
     ensureM4(ctx);
+    ensureGameModes(ctx);
     for (const file of ["js/core/hash32.js", "js/race/session-phys.js", "js/race/session-records.js", "js/race/daily-challenge.js", "js/car/bounded-cache.js", "js/car/car-wheels.js", "js/car/car-draw.js"])
       vm.runInContext(readFileSync(join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
     G.records = vm.runInContext("SessionRecords.create(G)", ctx);
@@ -113,6 +115,7 @@ function load(opts = {}) {
   seedLog(ctx);
   seedHash32(ctx);
   ensureM4(ctx);
+  ensureGameModes(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/race/daily-challenge.js"), "utf8"), ctx, { filename: absSrc("js/race/daily-challenge.js") });
   const D = vm.runInContext("DailyChallenge", ctx);
   const stored = new Map();
@@ -138,6 +141,7 @@ test("COPY DAILY CODE binds time and medal to the same class PB across repeats",
     codeBtn: {},
   });
   seedLog(ctx); seedHash32(ctx); ensureM4(ctx);
+  ensureGameModes(ctx);
   for (const file of ["js/race/quali-model.js", "js/race/daily-challenge.js", "js/ui/share-code.js"]) {
     vm.runInContext(readFileSync(join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
   }
@@ -468,6 +472,7 @@ test("with no medal passed, the share line carries TODAY's — from today's best
   });
   seedLog(ctx); seedHash32(ctx);
   ensureM4(ctx);
+  ensureGameModes(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/race/daily-challenge.js"), "utf8"), ctx, { filename: absSrc("js/race/daily-challenge.js") });
   const d = vm.runInContext("DailyChallenge", ctx).create({ ...G, referencePole: (k) => (k === "medal" ? 82 : NaN) }, { ttDistance: 4 });
   d.open("2026-09-03");

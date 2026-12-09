@@ -130,13 +130,11 @@ const ThumbDrill = (function () {
     const previous = { flow: G.flow, session: G.session, track: G.trackIdx, goal: G.coach.practiceGoal() };
     const quitFlow = { flow: G.flow, session: G.session };
     if (typeof UiExperience !== "undefined" && UiExperience.leavePracticePick) UiExperience.leavePracticePick();
-    G.flow = "gp";
-    G.session = "tt";
+    GameModes.enter(G, "tt");
     G.trackIdx = vegas;
     if (typeof DrillRegistry !== "undefined") DrillRegistry.hold(true, () => !!live);
     const handle = live = run(G, onFail, () => {
-      G.flow = previous.flow;   // through the setter, as the aero drill restores it
-      G.session = previous.session;
+      GameModes.restore(G, previous);   // through the setter, as the aero drill restores it
       G.trackIdx = previous.track;
       G.coach.setPracticeGoal(previous.goal);
       if (typeof MenuQuitTail !== "undefined") MenuQuitTail.keepFlow(quitFlow.flow, quitFlow.session);
