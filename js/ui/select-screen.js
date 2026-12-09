@@ -1090,12 +1090,8 @@ function showStill(t) {
   img.src = src;
 }
 
-// TrackMaps.compute (via corners/draw) runs Tracks.buildCenterline on the main
-// thread. On an iPhone 15 that was 1.5–1.9 s of hitches on race-select open
-// (D·DP5). Chrome paints still+captions sync; maps wait on a cache hit, the
-// build worker's preview, or requestIdleCallback — never a sync cold compute
-// on the open's long task.
-let previewMapsTok = 0, previewMapsIdle = 0;
+// Paint captions immediately and defer cold map computation to idle or the worker (D·DP5).
+let previewMapsTok = 0, previewMapsIdle = 0, previewTrack;
 function previewMapsCached(t) {
   if (!t || !t.id || typeof TrackMaps === "undefined" || !TrackMaps.cachedIds) return false;
   try { return TrackMaps.cachedIds().indexOf(t.id) >= 0; } catch (_) { return false; }
@@ -1108,7 +1104,7 @@ function previewPathReady(t) {
 function whenCircuit(t, fn) {
   if (previewPathReady(t) || !G.ensureCircuit) return;
   const idx = G.trackIdx;
-  G.ensureCircuit(idx).then(() => { if (G.trackIdx === idx && previewPathReady(Tracks.LIST[idx])) fn(); })
+  G.ensureCircuit(idx).then(() => { if (G.trackIdx === idx && Tracks.LIST[idx] === t && previewPathReady(t)) fn(); })
     .catch((e) => Log.warn("track", "could not load circuit " + idx + ": " + ((e && e.message) || e)));
 }
 function fillPreviewMeta(t, crns, dir, elev, dz) {
@@ -1215,12 +1211,11 @@ function paintTrackPreviewMaps(t) {
   }
   const br = fit.w ? (map.width / fit.w) : 1;
   const lw = Math.max(2, Math.round(Math.min(fit.w, fit.h) / 42));
-  TrackMaps.draw(map, t, {
+  if (TrackMaps.draw(map, t, {
     color: "#ffffff", casing: "rgba(0,0,0,0.55)", startColor: "#e10600",
     width: lw * br, pad: Math.round(lw * 1.5) * br,
     corners: false, sectors: false, drs: false
-  });
-  map.dataset.drawn = "";
+  })) map.dataset.drawn = "";
 }
 function scheduleTrackPreviewMaps(t) {
   const tok = ++previewMapsTok;
@@ -1231,8 +1226,8 @@ function scheduleTrackPreviewMaps(t) {
     previewMapsIdle = 0;
   }
   const run = () => {
-    previewMapsIdle = 0;
     if (tok !== previewMapsTok || Tracks.LIST[G.trackIdx] !== t) return;
+    previewMapsIdle = 0;
     const finish = () => {
       if (tok !== previewMapsTok || Tracks.LIST[G.trackIdx] !== t) return;
       paintTrackPreviewMaps(t);
@@ -1287,6 +1282,13 @@ async function editCustomCircuit(button, id) {
 function updateTrackPreview() {
   if (!els.selPreviewMap) return;
   const t = Tracks.LIST[G.trackIdx];
+  if (t !== previewTrack) {
+    previewTrack = t;
+    previewMapsTok++;
+    delete els.selPreviewMap.dataset.drawn;
+    const profile = $("sel-preview-elev");
+    if (profile) { profile.hidden = true; profile.width = profile.width; }   // Reset the backing bitmap.
+  }
   if (!t) return;
   // Meta stubs have no path — hydrate LAZY_CIRCUIT then redraw (caption paints now).
   whenCircuit(t, updateTrackPreview);
@@ -1351,9 +1353,7 @@ function updateTrackPreview() {
     paintTrackPreviewMaps(t);
     return;
   }
-  // Size the canvas box now (no compute); draw after idle / worker so the
-  // open's long task stays off the main thread (D·DP5) without leaving a
-  // zero-width / attr-sized bitmap that CSS-squashes (ui-redesign skew).
+  // Fit the box before the deferred map draw.
   fillPreviewMeta(t, null, null, null, null);
   sizePreviewMapBox(t);
   scheduleTrackPreviewMaps(t);
