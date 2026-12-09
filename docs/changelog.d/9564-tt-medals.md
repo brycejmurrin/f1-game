@@ -1,0 +1,1 @@
+New: Time Trial keeps your best medal for each circuit and car/settings class, even after you clear or beat the ghost. Circuit Details shows the circuit's best TT medal, the TT results sheet adds a BEST EVER MEDAL line, and the SAVE FILE carries the medals (#9564).
