@@ -58,13 +58,16 @@ test("sync-web --dev copies an unstamped tree into an isolated destination witho
 
 test("sync-web copies a stamped (no ?v=dev) tree", (t) => {
   const { dir, www, args } = fixture(t);
-  fs.writeFileSync(path.join(dir, "index.html"), '<script src="js/game.js?v=abc123def456"></script>\n');
+  fs.writeFileSync(path.join(dir, "index.html"), '<script src="js/core/log.js?v=abc123def456"></script>\n');
+  fs.mkdirSync(path.join(dir, "js", "core"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "js", "core", "log.js"), "// staged fixture\n");
   const out = JSON.parse(run(args));
   assert.equal(out.ok, true);
   assert.equal(out.stamped, true);
   assert.equal(out.www, www);
   const html = fs.readFileSync(path.join(www, "index.html"), "utf8");
   assert.doesNotMatch(html, /\?v=dev/);
+  assert.equal(fs.readFileSync(path.join(www, "js", "core", "log.js"), "utf8"), "// staged fixture\n");
 });
 
 test("sync-web refuses a custom destination before staging unless sync is skipped", (t) => {

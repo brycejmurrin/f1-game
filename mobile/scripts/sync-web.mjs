@@ -66,7 +66,12 @@ function copyIsolated(src, dest) {
     throw new Error("sync-web: --out must not overlap the source tree");
   }
   fs.mkdirSync(target);   // exclusive reservation: EEXIST preserves any existing destination
-  fs.cpSync(src, target, { recursive: true, dereference: true, force: false, errorOnExist: true });
+  // The reserved root already exists, so apply the no-overwrite rule to its children.
+  for (const name of fs.readdirSync(src)) {
+    fs.cpSync(path.join(src, name), path.join(target, name), {
+      recursive: true, dereference: true, force: false, errorOnExist: true,
+    });
+  }
 }
 
 /**
