@@ -3,9 +3,8 @@
 **Theme:** `modern` (hybrid street/permanent) · **Time:** DAY · **Render:** procedural colored boxes, no textures
 
 ## 1. Setting
-A hybrid street/permanent circuit (`lengthKm` 5.47 in the def; official **5.414 km**
-per F1.com — do not “fix” the def length) with 22 corners wrapping the IFEMA
-Madrid exhibition grounds in the Barajas/Valdebebas district, north-east Madrid.
+A hybrid street/permanent circuit with 22 corners wrapping the IFEMA Madrid
+exhibition grounds in the Barajas/Valdebebas district, north-east Madrid.
 The lap mixes wide public-road urban sections with a purpose-built northern loop.
 Pit and paddock sit inside IFEMA's large rectangular exhibition halls. The defining
 structure is **La Monumental**, a ~550 m, ~270° banked stadium curve ringed by tall
@@ -61,9 +60,13 @@ Bright, dry Spanish midday — hard sun, crisp shadows, minimal fog (a faint dus
 Checked against madring.com, F1.com and racingcircuits.info. The Madring is a
 hybrid: public roads around the **IFEMA** halls joined to permanent sections
 built on adjacent **Valdebebas** land, with **two short tunnels** linking the
-Recinto Ferial to the Valdebebas expansion and back. Official length is
-**5.414 km** (F1.com / Wikipedia); the game def keeps `lengthKm` 5.47 and the
-OSM trace builds ~5.343 km — **UNCERTAIN / do not “fix” length here**.
+Recinto Ferial to the Valdebebas expansion and back.
+
+The game declares `lengthKm: 5.416` and `gpLaps: 57`. Its built OSM trace
+measures roughly 5.343 km. The source audit records 5.414 km from Formula 1's
+September 2026 race guide, while the circuit definition cites 5.416 km. The
+difference between those published figures is unresolved. [Track source audit](../research/TRACK-SOURCE-AUDIT-2026-10-19.md#madrid)
+
 Main straight ~523 m; 12 m wide except the main straight and Turn 1 (15 m).
 Its single most distinctive real-world fact is that it sits minutes from
 **Adolfo Suárez Madrid-Barajas** airport. Designer: Studio Dromo (Jarno
