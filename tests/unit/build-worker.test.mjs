@@ -30,7 +30,7 @@ main.setTimeout = setTimeout; main.performance = performance;
 // transferred a buffer it still caches would meet it detached on its NEXT build
 // in the same worker — which the two-builds test below would catch (hunt 3 X7).
 function spawnWorker({ importScripts: importHook } = {}) {
-  const posted = [], transferred = [];
+  const posted = [], transferred = [], imports = [];
   const ctx = vm.createContext({ performance, console, URL, setTimeout, clearTimeout, postMessage: (m, t) => {
     transferred.push((t || []).length);
     posted.push(structuredClone(m, { transfer: t || [] }));
@@ -42,9 +42,12 @@ function spawnWorker({ importScripts: importHook } = {}) {
       vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), ctx, { filename: absSrc(rel) });
     }
   };
-  ctx.importScripts = importHook ? (...files) => importHook(ctx, ...files) : loadFiles;
+  ctx.importScripts = (...files) => {
+    imports.push(...files);
+    if (importHook) importHook(ctx, ...files); else loadFiles(...files);
+  };
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/track/build-worker.js"), "utf8"), ctx, { filename: absSrc("js/track/build-worker.js") });
-  return { send: async (m) => { await ctx.onmessage({ data: m }); }, posted, transferred, ctx };
+  return { send: async (m) => { await ctx.onmessage({ data: m }); }, posted, transferred, imports, ctx };
 }
 const vmFiles = MANIFEST.TRACK_VM.flatMap((e) => (e === "@circuits" ? MANIFEST.CIRCUITS.map((id) => MANIFEST.circuitPath(id)) : [e]));
 
@@ -1019,13 +1022,15 @@ test("the worker inits without the circuit files and builds 3 circuits byte-iden
 });
 
 test("a meta-only worker previews a circuit from its one posted file", async () => {
-  const meta = vmFiles.filter((f) => !f.startsWith("js/circuits/"));
-  meta.splice(vmFiles.findIndex((f) => f.startsWith("js/circuits/")), 0, "js/track/circuit-meta.js");
   const w = spawnWorker();
-  await w.send({ type: "init", files: meta.map((f) => "http://x/" + f + "?v=1") });
+  await w.send(metaInit());
+  w.imports.length = 0;
   const idx = MANIFEST.CIRCUITS.indexOf("suzuka");
   assert.ok(vm.runInContext("Tracks", w.ctx).LIST[idx]._metaOnly, "premise: the worker holds a stub");
-  await w.send({ type: "preview", seq: 7, idx, id: "suzuka", circuit: "http://x/" + MANIFEST.circuitPath("suzuka") + "?v=1" });
+  const circuit = "http://x/" + MANIFEST.circuitPath("suzuka") + "?v=1";
+  await w.send({ type: "preview", seq: 7, idx: String(idx), id: "suzuka", circuit,
+    scenery: "http://x/" + MANIFEST.sceneryPath("suzuka") + "?v=1" });
+  assert.deepEqual(w.imports, [circuit], "preview hydrates the circuit but ignores scenery");
   const msg = w.posted.at(-1);
   assert.equal(msg.type, "preview", msg.message);
   assert.ok(msg.track && msg.track.n > 100, "the hydrated def answers a centreline");
@@ -1046,23 +1051,53 @@ const okayamaBuild = (seq, circuitId = "okayama") => ({
   circuit: circuitId ? "http://x/" + MANIFEST.circuitPath(circuitId) + "?v=1" : undefined,
 });
 
+test("worker build and preview keep their error replies and import order for invalid circuit requests", async () => {
+  const idx = MANIFEST.CIRCUITS.indexOf("okayama");
+  const cases = [
+    { idx, id: "monza", message: `worker track list differs at ${idx} (okayama != monza)` },
+    { idx: undefined, id: "okayama", message: "worker track list differs at undefined (undefined != okayama)" },
+  ];
+  let seq = 30;
+  for (const { message, ...request } of cases) {
+    for (const type of ["build", "preview"]) {
+      const w = spawnWorker();
+      await w.send(metaInit());
+      w.imports.length = 0;
+      w.posted.length = 0;
+      const m = { ...okayamaBuild(seq++), ...request, type };
+      await w.send(m);
+      assert.deepEqual(w.imports, type === "build" ? [m.scenery] : [], "a bad index/id never imports its circuit");
+      assert.deepEqual(w.posted, [{ type: "error", seq: m.seq, message }]);
+    }
+  }
+});
+
 test("F2: a circuit file that pushes no path for the id answers a loud error, never a stub-def world", async () => {
   const w = spawnWorker();
   await w.send(metaInit());
-  await w.send(okayamaBuild(1, "monza"));   // the wrong file: it pushes monza, not okayama
+  w.imports.length = 0;
+  const m = okayamaBuild(1, "monza");   // the wrong file: it pushes monza, not okayama
+  await w.send(m);
+  assert.deepEqual(w.imports, [m.circuit], "failed circuit hydration stops the build before scenery");
   const msg = w.posted.at(-1);
   assert.equal(msg.type, "error", "no built world from a stub def");
   assert.equal(msg.message, "circuit file pushed no path for okayama");
   assert.ok(vm.runInContext("Tracks", w.ctx).LIST[MANIFEST.CIRCUITS.indexOf("okayama")]._metaOnly, "the stub was not half-hydrated");
 });
 
-test("F2: a build that posts no circuit file to a meta-only worker answers an error naming the stub", async () => {
+test("F2: a build that posts no circuit file to a meta-only worker answers an error while preview returns null", async () => {
   const w = spawnWorker();
   await w.send(metaInit());
-  await w.send(okayamaBuild(2, null));
-  const msg = w.posted.at(-1);
-  assert.equal(msg.type, "error");
-  assert.equal(msg.message, "worker holds only the picker stub for okayama (no circuit file posted)");
+  w.imports.length = 0;
+  const m = okayamaBuild(2, null);
+  await w.send(m);
+  assert.deepEqual(w.posted.at(-1), { type: "error", seq: 2,
+    message: "worker holds only the picker stub for okayama (no circuit file posted)" });
+  assert.deepEqual(w.imports, [m.scenery]);
+  w.imports.length = 0;
+  await w.send({ ...m, type: "preview", seq: 3 });
+  assert.deepEqual(w.posted.at(-1), { type: "preview", seq: 3, id: "okayama", track: null });
+  assert.deepEqual(w.imports, []);
 });
 
 test("F3: a custom (designer) def posts no circuit URL, even when its id shadows a shipped circuit", async () => {
@@ -1100,7 +1135,10 @@ test("F4: two builds of one circuit share one import and one hydrate, and answer
   const T = vm.runInContext("Tracks", w.ctx), real = T.hydrate;
   T.hydrate = (d) => { hydrates++; return real(d); };
   w.posted.length = 0;
-  await Promise.all([w.send(okayamaBuild(11)), w.send(okayamaBuild(12))]);
+  w.imports.length = 0;
+  const m = okayamaBuild(11);
+  await Promise.all([w.send(m), w.send(okayamaBuild(12))]);
+  assert.deepEqual(w.imports, [m.circuit, m.scenery], "build hydrates the circuit before importing scenery");
   assert.deepEqual(w.posted.map((m) => m.type + ":" + m.seq), ["built:11", "built:12"], w.posted.map((m) => m.message).join(" "));
   assert.equal(imports, 1, "one import of the circuit file");
   assert.equal(hydrates, 1, "one hydrate of the stub");
