@@ -276,7 +276,7 @@ const RealReplay = (function () {
     const smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
     const at = {};
     // The replay broadcast: the timing tower and, with camera "auto", the director.
-    const bc = typeof ReplayBroadcast !== "undefined" ? ReplayBroadcast.create(G, { follow: (w) => follow(w), setFollow: (c) => setFollow(c), cameraOwner: () => run && run.cameraOwner }) : null;
+    const bc = typeof ReplayBroadcast !== "undefined" ? ReplayBroadcast.create(G, { follow: (w) => follow(w), setFollow: (c) => setFollow(c), cameraOwner: () => run && run.cameraOwner, cameraSpeed }) : null;
     // What it reads each frame — one object for the run, the lists computed only when asked.
     const bcState = {
       get script() { return run.script; }, get T() { return run.T; }, get speed() { return run.speed; },
@@ -306,7 +306,7 @@ const RealReplay = (function () {
       for (const c of G.cars) {
         const d = o.seats.get(c);
         const tr = d ? built.byNum.get(d.num) : null;
-        cars.set(c, { num: d ? d.num : null, d, tr: tr && tr.n ? tr : null, posed: false, parked: false, sampleIndex: 0 });
+        cars.set(c, { num: d ? d.num : null, d, tr: tr && tr.n ? tr : null, posed: false, parked: false, sampleIndex: 0, cameraSpeed: 0 });
       }
       if (![...cars.values()].some((f) => f.tr)) return false;
       const traces = [...cars.values()].filter((f) => f.tr).map((f) => f.tr);
@@ -372,6 +372,8 @@ const RealReplay = (function () {
     }
 
     function owns(c) { return !!run && run.cars.has(c); }
+    // The lens and look-ahead stay at the sampled pace while the audio sees a stopped car.
+    function cameraSpeed(c) { return (run && !run.finished ? run.cars.get(c)?.cameraSpeed : undefined) ?? (c?.speed || 0); }
 
     function onTrack(car) {
       return !!run.cars.get(car)?.cameraReady && !car.retired;
@@ -623,6 +625,7 @@ const RealReplay = (function () {
       for (const [c, f] of run.cars) {
         if (!f.tr) { if (!f.parked) { f.parked = true; CarFields.retire(c, f.d && f.d.dns ? "dns" : f.d && f.d.dnf ? "dnf" : null); idle(c); } continue; }
         sampleAt(f.tr, run.T, at, f);
+        f.cameraSpeed = Number.isFinite(at.speed) ? at.speed : 0;
         f.traceKph = at.speedKnown ? at.speed * 3.6 : undefined;
         f.cameraReady = !at.before && !at.ended && !at.gap;
         if (at.before && !discontinuous) { if (f.posed) { idle(c); } continue; }   // a seek before the trace reposes its first sample
@@ -633,9 +636,8 @@ const RealReplay = (function () {
         Tracks.sample(track, s, smp);
         const x = clamp(at.x, -(smp.hw + MAX_X), smp.hw + MAX_X);
         c.lap = lap; c.prog = at.prog; c.s = s; c.x = x; c.xVis = x;
-        // c.speed stays the trace's real m/s: the followed puppet is the camera target, and camVantage, CamFeel,
-        // ExtraRigs and the broadcast battles all read it. The transport runs 2×–8× faster, so the ENGINE note
-        // must too: game.js revs a replay puppet from c.speed × c.replayRate (its only reader; rpmFor caps redline).
+        // c.speed is the trace's m/s during playback. Only the engine note uses c.speed × c.replayRate
+        // (rpmFor caps redline), and transport pause silences it without changing the sampled camera pace.
         c.speed = at.speed; c.replayRate = run.speed;
         const rl = Math.hypot(smp.r[0], smp.r[2]) || 1;
         c.px = smp.p[0] + smp.r[0] / rl * x; c.pz = smp.p[2] + smp.r[2] / rl * x;
@@ -748,7 +750,7 @@ const RealReplay = (function () {
                radio: run.radio && run.T - run.radio.t <= RADIO_LINK_S ? { text: run.radio.text, lap: run.radio.lap, url: run.radio.url || "" } : null };
     }
 
-    const api = { start, stop, owns, tick, follow, setSpeed, stepSpeed, seek, skip, status, setPaused, eventStep, seekEvent, isRunning: () => !!run,
+    const api = { start, stop, owns, cameraSpeed, tick, follow, setSpeed, stepSpeed, seek, skip, status, setPaused, eventStep, seekEvent, isRunning: () => !!run,
              isPausedAt: (t) => !!run && run.paused && run.T === t,
              describe: () => run ? { name: run.script.name || run.script.circuit || "REAL RACE", startT: run.startT, drivers: [...run.cars.entries()].filter(([, f]) => f.tr && f.d).map(([c, f]) => ({ code: f.d.code, name: f.d.name, get available() { return !!run && onTrack(c); } })), events: run.events, speeds: SPEEDS } : null,
              setLocked: (v) => (bc && run ? bc.setLocked(v) : false),

@@ -18,6 +18,72 @@ const { createGame } = require("../../tools/lib/game-vm.cjs");
 import { ROOT, host, scriptIn, line, transportReplay, watchEnvironment } from "../helpers/real-replay-fixtures.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
+test("WATCH camera keeps sampled pace across pause, seek and resume", async () => {
+  const g = await createGame({ track: "baku", carMeshes: false });
+  try {
+    const { G, apex, sandbox } = g;
+    const { script } = scriptIn(g);
+    const race = vm.runInContext("RealRace", g.ctx);
+    const moving = line(-14, 50, 0, -5, 35);
+    moving.prog = moving.prog.map((s) => Math.min(s, 386));
+    const previousField = G.cars;
+    race.launch(script, { seat: "RUS", watch: true, camera: "hood",
+      traces: { frame: "track", cars: { 63: moving, 16: line(-24, 0, 2, -5, 35) } } });
+    await g.settle(() => G.cars !== previousField && G.state === "count", 8000);
+    assert.notEqual(G.cars, previousField);
+    g.step(2);
+    apex.go();
+    const replay = race.replay();
+    replay.seek(4);
+    apex.headless(false);
+    let now = sandbox.performance.now();
+    const frame = () => g.pumpFrame(now += 1000 / 60);
+    const fov = () => apex.camState().lens.fovY * 180 / Math.PI;
+    const holdLens = (baseline) => {
+      for (let i = 1; i <= 60; i++) {
+        frame();
+        if ([1, 8, 30, 60].includes(i)) {
+          assert.ok(Math.abs(fov() - baseline) < 0.1, "lens drift at paused frame " + i);
+        }
+      }
+    };
+    frame();
+    const movingFov = fov();
+    assert.ok(movingFov > 65 && G.player.speed === 50);
+    replay.setPaused(true);
+    const heldTime = replay.status().T, heldSubject = replay.status().follow;
+    holdLens(movingFov);
+    assert.equal(G.player.speed, 0, "audio sees a stopped car");
+    assert.equal(replay.cameraSpeed(G.player), 50);
+    assert.equal(replay.status().T, heldTime);
+
+    replay.seek(heldTime);
+    holdLens(movingFov);
+    assert.equal(replay.status().follow, heldSubject);
+    assert.equal(replay.status().T, heldTime);
+    replay.seek(12);
+    frame();
+    assert.equal(replay.cameraSpeed(G.player), 0, "a stationary trace sample is a valid camera speed");
+    const stationaryFov = fov();
+    assert.ok(movingFov - stationaryFov > 5);
+    holdLens(stationaryFov);
+
+    replay.seek(4);
+    replay.setPaused(false);
+    frame();
+    assert.equal(G.player.speed, 50, "resuming restores trace speed to the audio feed");
+    assert.ok(Math.abs(fov() - movingFov) < 0.1);
+
+    replay.setCamera("overhead");
+    frame();
+    const overheadFov = fov();
+    replay.setPaused(true);
+    holdLens(overheadFov);
+  } finally {
+    g.close();
+  }
+});
+
 test("the highlights list every moment of the race in time order, and the reel keeps the cuts", async () => {
   const g = await createGame({ track: "baku" });
   try {
