@@ -24,6 +24,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isMain } from "../lib/is-main.mjs";
+import { argReader } from "../lib/cli-args.mjs";
 
 // layout-audit's geometry run writes here whatever --out says.
 export const DEFAULT_DIR = "artifacts/layout-audit";
@@ -139,10 +140,7 @@ export function readAudit(p) {
 
 function main() {
   const argv = process.argv.slice(2);
-  const flag = (name, d) => {
-    const i = argv.indexOf(name);
-    return i >= 0 ? argv[i + 1] : d;
-  };
+  const flag = argReader(argv, { eq: false, stop: "", missing: "next" });
   const target = argv.find((a, i) => !a.startsWith("--") && !["--top", "--screen", "--viewport", "--cell"].includes(argv[i - 1])) || DEFAULT_DIR;
   const top = Number(flag("--top", 12));
   if (!Number.isInteger(top) || top < 1 || top > 200) throw new Error("--top must be 1..200");

@@ -36,7 +36,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { exitIfHelp } from "../lib/cli-args.mjs";
+import { argReader, exitIfHelp } from "../lib/cli-args.mjs";
 import { attr, isSpecFile, normaliseSpec, testcases } from "../lib/junit.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -459,10 +459,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const bad = argv.filter((a, i) => (a.startsWith("-") ? !BOOL.has(a) && !VALUED.has(a)
     : !VALUED.has(argv[i - 1]) && !fs.existsSync(path.resolve(a))));
   if (bad.length) { console.error(`spec-timings: unknown argument or missing file ${bad.join(" ")}; nothing written\n\n${USAGE}`); process.exit(2); }
-  const flag = (name, fallback = null) => {
-    const i = argv.indexOf(name);
-    return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback;
-  };
+  // Space form only; any non-empty next token is the value, even a flag.
+  const flag = (name, fallback = null) => argReader(argv, { eq: false, stop: "", blank: false })(name, fallback);
   const into = path.resolve(ROOT, flag("--into", TIMINGS_FILE));
   const json = argv.includes("--json");
 

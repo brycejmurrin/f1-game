@@ -109,7 +109,7 @@ var ParcFerme = (function () {
     let age = 0, orbitYaw = 0, frameAcc = 0;
     let frozen = false;
     let subjectCar = null;
-    let skipFn = null;
+    let /** @type {null | (() => void)} */ skipFn = null;
 
     function live() { return phase === "parcFerme"; }
 
@@ -164,13 +164,8 @@ var ParcFerme = (function () {
       cap.setAttribute("data-parc-caption", "");
       cap.textContent = CAPTION;
       cap.style.cssText = "margin:0;letter-spacing:0.18em;font-weight:700;font-size:var(--fs-title, 1.1rem);color:#fff;text-shadow:0 1px 4px #000;opacity:0.9";
-      const skip = document.createElement("button");
-      skip.id = "ceremony-parc-skip";
-      skip.type = "button";
-      skip.className = "bigbtn";
-      skip.textContent = SKIP_LABEL;
+      const skip = Dom.skipButton({ id: "ceremony-parc-skip", cls: "bigbtn", label: SKIP_LABEL, onClick: () => { if (skipFn) skipFn(); } });
       skip.style.cssText = "pointer-events:auto;min-height:var(--tap, 44px);min-width:calc(var(--tap, 44px) * 2.5)";
-      skip.addEventListener("click", () => { if (skipFn) skipFn(); });
       host.appendChild(cap);
       host.appendChild(skip);
       (document.body || document.documentElement).appendChild(host);

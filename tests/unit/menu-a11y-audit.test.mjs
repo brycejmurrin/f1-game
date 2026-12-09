@@ -629,7 +629,7 @@ test("Escape/back is one behaviour: every layer names its own door, and every do
       const owner = read(cooldown ? "js/race/ceremony.js" : "js/race/parc-ferme.js");
       const button = read(cooldown ? "js/race/cooldown-lap.js" : "js/race/parc-ferme.js");
       assert.ok(owner.includes(`setAttribute("data-esc-close", "${id}-skip")`));
-      assert.ok(button.includes(`.id = "${id}-skip"`));
+      assert.ok(button.includes(`.id = "${id}-skip"`) || button.includes(`Dom.skipButton({ id: "${id}-skip"`));   // the one SKIP builder (#9576 m2)
       continue;
     }
     if (id === "screen-arranger") continue;   // the live dialog's door: appearance-orientation.spec.js

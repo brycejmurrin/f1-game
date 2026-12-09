@@ -7,7 +7,7 @@ import path from "node:path";
 import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, attendedPaths, syncMessage, liveSync, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
@@ -1091,4 +1091,51 @@ test("main launch: the brief, then CREATE_SESSION args whose prompt is the sent 
   assert.equal(main(["launch", "--issue", "9565", "--batch-member", "m1", "--admit", "0", "--no-dup"], deps(ISSUE(9565, B9565), o2)), 2);
   assert.ok(!o2.some((l) => l.startsWith("CREATE_SESSION")));
   assert.equal(main(["launch", "--issue", "9565", "--attended"], deps(ISSUE(9565, B9565), [])), 2);
+});
+
+// #9591 m1
+
+const WSPEC = {
+  kind: "ISSUE", number: 6400, role: "worker", ask: "fix", askAt: "2026-11-25 02:47Z", task: "t", scope: "ONE PR",
+  owned: ["tools/ci/tip-alarm.mjs"], forbidden: ["tools/ci/merge-gate.mjs"], stopAt: "start+150k",
+  tip: { state: "paused", sha: "c1e4f9590000", note: "wait" },
+};
+const WNOW = Date.parse("2026-12-09T04:00:00Z");
+
+test("render --prompt-out writes the send text without the LAUNCH: block", () => {
+  const files = {}, out = [];
+  const rc = main(["render", "--spec", "s", "--no-dup", "--no-hold", "--prompt-out", "p.txt"],
+    { log: (l) => out.push(l), read: () => JSON.stringify(WSPEC), write: (f, t) => { files[f] = t; }, now: () => WNOW });
+  assert.equal(rc, 0, out.join("\n"));
+  assert.equal(files["p.txt"].search(/^LAUNCH:/m), -1);
+  assert.equal(out.filter((l) => l.startsWith("= brief prompt-out")).length, 1);
+  assert.equal(out.filter((l) => l.startsWith("LAUNCH:")).length, 1, "the metadata block still prints");
+});
+
+test("render --prompt-out writes nothing when render refuses", () => {
+  const files = {};
+  const rc = main(["render", "--spec", "s", "--no-dup", "--no-hold", "--prompt-out", "p.txt"],
+    { log: () => {}, read: () => JSON.stringify({ ...WSPEC, stopAt: undefined }), write: (f, t) => { files[f] = t; }, now: () => WNOW });
+  assert.notEqual(rc, 0);
+  assert.deepEqual(files, {});
+});
+
+const WPR = { number: 9600, state: "open", draft: false, mergeable_state: "clean", labels: [{ name: "land" }, { name: "lane:claude" }], title: "x",
+  head: { sha: "0123456789abcdef0123456789abcdef01234567", ref: "b" } };
+
+test("watchLine is the one WATCH #<pr> <head7> line", () => {
+  assert.equal(watchLine(WPR), "WATCH #9600 0123456 ready mergeable=clean labels=land,lane:claude");
+  assert.equal(watchLine({ ...WPR, draft: true, labels: [] }), "WATCH #9600 0123456 draft mergeable=clean labels=-");
+});
+
+test("watch <pr> reads one pull; an unreadable PR is exit 3", () => {
+  const out = [], seen = [];
+  const api = (p) => { seen.push(p); return { json: WPR }; };
+  assert.equal(main(["watch", "#9600"], { log: (l) => out.push(l), api }), 0);
+  assert.deepEqual(seen, ["pulls/9600"]);
+  assert.deepEqual(out, ["WATCH #9600 0123456 ready mergeable=clean labels=land,lane:claude"]);
+  const bad = [];
+  assert.equal(main(["watch", "9600"], { log: (l) => bad.push(l), api: () => ({ error: "HTTP 404" }) }), 3);
+  assert.equal(bad[0].split(" ")[3], "cannot-judge");
+  assert.equal(main(["watch", "x"], { log: () => {}, api }), 3);
 });

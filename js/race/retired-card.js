@@ -24,12 +24,11 @@ var RetiredCard = (function () {
     card.setAttribute("role", "status"); card.setAttribute("aria-live", "polite");
     title = document.createElement("b");
     const sub = document.createElement("span"); sub.textContent = "The race runs on to the flag.";
-    const btn = document.createElement("button"); btn.id = "retired-skip"; btn.type = "button"; btn.textContent = "SKIP TO RESULTS";
-    btn.addEventListener("click", () => {
+    const btn = Dom.skipButton({ id: "retired-skip", label: "SKIP TO RESULTS", onClick: () => {
       if (previewing || document.body.hasAttribute?.("data-hud-arrange")) return;
       const skip = document.getElementById("pm-skip-results");
       if (skip) skip.click();   // the pause menu's handler: one path to the results
-    });
+    } });
     card.append(title, sub, btn);
     document.body.appendChild(card);
     if (typeof HudLayout !== "undefined") HudLayout.apply();

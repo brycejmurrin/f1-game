@@ -18,6 +18,7 @@
  *        el.id = "x"                     (dotId)
  *        id="x" / id=\"x\" in a markup string or template (innerHTML)
  *        setAttribute("id", "x")
+ *        Dom.skipButton({ id: "x", … })  (the one SKIP builder, #9576 m2)
  *        builder("x", …) where `builder` is SettingRow.build or a function in
  *        the same file whose first parameter is `id` and whose body assigns
  *        `.id = id` or hands `id` to SettingRow.build (a "x-" + name first
@@ -79,11 +80,14 @@ function runtimeIds(files) {
   const setRow = read("js/ui/setting-row.js");
   assert.match(setRow, /function build\(id, labelText, values\) \{\s*const d = doc\(\);\s*const row = d\.createElement\("div"\);\s*row\.id = id;/,
     "SettingRow.build must still assign its first argument as the row id (this test trusts it as a builder)");
+  assert.match(read("js/ui/dom.js"), /function skipButton\(\{ id,[^)]*\}\) \{\s*const b = document\.createElement\("button"\);\s*b\.id = id;/,
+    "Dom.skipButton must still assign its id option (this test trusts it as a builder)");
   for (const file of files) {
     const src = read(file);
     for (const m of src.matchAll(/\.id\s*=\s*(["'`])([\w-]+)\1/g)) note(exact, m[2], file);
     for (const m of src.matchAll(/\bid=\\?(["'])([\w-]+)\\?\1/g)) note(exact, m[2], file);
     for (const m of src.matchAll(/setAttribute\(\s*["']id["']\s*,\s*(["'`])([\w-]+)\1/g)) note(exact, m[2], file);
+    for (const m of src.matchAll(/\bDom\.skipButton\(\{\s*id:\s*(["'])([\w-]+)\1/g)) note(exact, m[2], file);
     // el.id = "x-" + key  →  the prefix "x-".
     for (const m of src.matchAll(/\.id\s*=\s*(["'])([\w-]+-)\1\s*\+/g)) note(prefix, m[2], file);
     // el.id = fn(…) where fn returns `x-${…}` (setup-sheet.js csTabId)  →  the prefix "x-".

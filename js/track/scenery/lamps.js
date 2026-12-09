@@ -2,9 +2,29 @@
    three registries (custom / mast / pit, one record shape that js/lighting/track-lights.js reads off
    track.lampPosts) and the priority-aware custom-lamp cap; fillMasts(env) is the fz.lamp-keyed
    floodlight-mast pass that resets track.lampPosts and emits the poles. Carved out of build-props.js
-   buildSteps (#9285 m3, #6640 C12). LAZY_TRACK_BUILD and TRACK_VM, before build-props.js. */
+   buildSteps (#9285 m3, #6640 C12). create(env).fixtures(fillEnv) is the whole fixtures step: the lens
+   table, fillMasts and the custom + mast lampPosts concat (#9573 m2, #7151 C15). LAZY_TRACK_BUILD and
+   TRACK_VM, before build-props.js. */
 const SceneryLamps = (function () {
   "use strict";
+
+  // Painted lens albedo per lamp kind (js/lighting/track-lights.js LAMP_KINDS):
+  // over-white at night so the head glows in the props draw, plain by day.
+  // Moved here from build-props.js with the fixtures step (#9573 m2).
+  const LENS_NIGHT = {
+    flood_bank: [1.30, 1.33, 1.40], halide: [1.10, 1.20, 1.18],
+    sodium:     [1.32, 0.86, 0.42], halogen: [1.26, 1.06, 0.62],
+    led:        [1.16, 1.24, 1.36], globe:   [1.28, 1.00, 0.58],
+    work:       [1.12, 0.78, 0.40], fluor:   [1.06, 1.22, 1.02],
+    signal:     [1.55, 0.22, 0.18],
+  };
+  const LENS_DAY = {
+    flood_bank: [1.00, 1.01, 1.04], halide: [0.94, 0.99, 0.98],
+    sodium:     [1.04, 0.88, 0.62], halogen: [1.02, 0.94, 0.72],
+    led:        [0.96, 1.00, 1.05], globe:   [1.04, 0.94, 0.70],
+    work:       [0.98, 0.82, 0.58], fluor:   [0.92, 1.00, 0.90],
+    signal:     [1.15, 0.24, 0.20],
+  };
 
   function create(env) {
     const { track, n, ds, def, finiteVec, diagnostics, curvature } = env;
@@ -98,7 +118,26 @@ const SceneryLamps = (function () {
       pitLamps.push(lampRec(spec, "led", "pit"));
       return true;
     };
-    return { lampPost, selectCustomLamps, registerMastLamp, registerPitLamp, mastLamps, pitLamps };
+    // THE FIXTURES STEP (#9573 m2, carved out of build-props.js buildSteps): the
+    // painted LENS of a fixture, per lamp kind: over-white at night (the props
+    // draw glows any over-white vertex colour, js/game.js floodEmit) so the head
+    // reads as lit, plain by day. The masts and the pit canopy luminaires
+    // (SceneryPits) both paint from this one table, so the lens always matches
+    // the light track-lights.js emits for the kind. Then the density
+    // floodlight-mast fill (fz.lamp-keyed; resets track.lampPosts) and the kept
+    // custom lamps and masts onto track.lampPosts. `fillEnv` is fillMasts' env
+    // plus `night`; returns lensAlbedo for the pit complex.
+    const fixtures = (fillEnv) => {
+      const night = fillEnv.night;
+      const lensAlbedo = (kind) => (night ? LENS_NIGHT : LENS_DAY)[kind] || LENS_DAY.led;
+      fillMasts(Object.assign({}, fillEnv, { lensAlbedo }));
+      const keptLamps = selectCustomLamps();
+      for (const lamp of keptLamps) track.lampPosts.push(lamp);
+      for (const lamp of mastLamps) track.lampPosts.push(lamp);
+      track.hasAlwaysLamps = keptLamps.some((lamp) => lamp.always);
+      return lensAlbedo;
+    };
+    return { lampPost, selectCustomLamps, registerMastLamp, registerPitLamp, mastLamps, pitLamps, fixtures };
   }
 
   function fillMasts(env) {

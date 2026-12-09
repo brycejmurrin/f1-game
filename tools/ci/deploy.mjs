@@ -77,7 +77,7 @@ import { NODE_TEST_TIMEOUT_MS, groupFiles } from "../gen/gen-test-groups.mjs";
 import { resolveGenBlocks, mergePackageJson } from "../lib/conflict-cure.mjs";
 import { saveOutputArtifact } from "../agent/output.mjs";
 import { DEFAULT_LOG, stamp, readStatus, waitStatus } from "../lib/deploy-status.mjs";
-import { strictFlags } from "../lib/cli-args.mjs";
+import { makeFlags, strictFlags } from "../lib/cli-args.mjs";
 import { gitRun, gitMust } from "../lib/git-run.mjs";
 import { isBuilt, isRetired } from "../lib/generated-paths.mjs";
 import { applyFragments, EXCLUDED_FILES } from "../check/ratchets.mjs";
@@ -85,7 +85,8 @@ import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
-const flag = (n) => argv.includes(n);
+// Presence only: `--pr=1` is not `--pr`.
+const flag = makeFlags(argv, null, { eq: false }).has;
 export const KNOWN_FLAGS = ["--json", "--gate-only", "--train", "--plan", "--pr", "--pr-on-race", "--status", "--wait", "--timeout", "--log", "--help"];
 /** The header's usage block (`node tools/ci/deploy.mjs …` through the strict-flags line), comment marks stripped. */
 export function usage() {
