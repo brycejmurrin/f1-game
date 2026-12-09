@@ -826,6 +826,11 @@
       "presentation": "native",
       "preserve": "Library: runTipGate / tipView verdicts (state, tip sha, failed test names, evidence) for merge-gate's base row; no CLI output"
     },
+    "tools/ci/lib/tip-sweep-jobs.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: sweep job names, grouping and complete shard receipts for the planner and Board alarm; no CLI output"
+    },
     "tools/ci/land-stall.mjs": {
       "action": "keep-native",
       "presentation": "native",
