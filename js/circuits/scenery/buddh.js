@@ -73,7 +73,7 @@
       // so the chain helper keeps every slab small enough to survive.
       const bank = (s, side, dist, len, w, h, col) => {
         const a = anchor(K(s), side, dist);
-        ridge(a.c[0], a.c[2], a.c[1], Math.atan2(a.t[0], a.t[2]), len, w, h, col);
+        ridge(a.c[0], a.c[2], a.c[1], Math.atan2(a.t[2], a.t[0]), len, w, h, col);   // ridge() angles run from +x (#9486)
       };
 
       // Far-outfield props are anchored by arc position, so on a lap that

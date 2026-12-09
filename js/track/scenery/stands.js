@@ -21,10 +21,9 @@ const SceneryStands = (function () {
 
   /** @param {SceneryCtx} ctx */
   function create(ctx, along) {
-    const { out, track, def, n, ds, hw, px, py, pz, NIGHT, MAT,
-            indexBarrier,
-            addBox, addCyl, addFrustum, addPrism, RAW, blockAt, post, recordBarrier,
-            groundYAt, terrainYAt, onTrack, overheadSpan, hash, cross, norm, vadd,
+    const { out, track, def, n, ds, hw, px, pz, NIGHT, MAT,
+            addBox, addCyl, addPrism, recordBarrier,
+            groundYAt, terrainYAt, hash, cross, norm, vadd,
             anchor, rejBox } = ctx;
     const { CROWD_DAY } = TrackSceneryData;
     // crowdBand(): the ONE crowd primitive these stands share. A crowd is a

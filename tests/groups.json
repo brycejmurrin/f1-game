@@ -503,9 +503,11 @@
     "tests/unit/dom-is-desktop.test.mjs",
     "tests/unit/dom-one-of.test.mjs",
     "tests/unit/dom-ownership.test.mjs",
+    "tests/unit/dom-paint-fold.test.mjs",
     "tests/unit/dom-pressed-roving.test.mjs",
     "tests/unit/drill-grip.test.mjs",
     "tests/unit/drill-host-hardening.test.mjs",
+    "tests/unit/drill-late-registry.test.mjs",
     "tests/unit/drill-registry.test.mjs",
     "tests/unit/drill-telemetry.test.mjs",
     "// Decorrelated DriverRatings.BASE + skill()/overall personality pins.",
@@ -1575,6 +1577,8 @@
     "tests/unit/sync-step.test.mjs",
     "// Pixel-truth hunt F4: the TEAM tile crest bitmap follows devicePixelRatio (was a fixed 48 px canvas in a 32 CSS px box). Pure, instant.",
     "tests/unit/team-swatch-density.test.mjs",
+    "// #9510: lap-context panel: no 'Tyres: null', no request until it opens, a cancelled load is refetched. Pure, ~0.1 s.",
+    "tests/unit/telemetry-context.test.mjs",
     "tests/unit/telemetry-trace.test.mjs",
     "// Round-2: a DPR change under unchanged boxes refits the telemetry map canvas.",
     "tests/unit/telemetry-view-resize.test.mjs",
@@ -3369,6 +3373,7 @@
     "test:sweeps": {
       "files": [
         "tests/unit/baked-model-road-guard.test.mjs",
+        "tests/unit/bank-normal.test.mjs",
         "tests/unit/barrier-runoff-jumps.test.mjs",
         "tests/unit/build-steps.test.mjs",
         "tests/unit/build-worker.test.mjs",

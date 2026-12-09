@@ -4422,7 +4422,7 @@ test("land.yml train-screen (#9340): a screen waits for another run's train buil
           jq -r "$q" <<<"$(jq -c --arg i "$id" --argjson k "$k" '(.[$i] // [["success", "completed"]]) as $r | $r[[$k, ($r | length)] | min - 1] as $v
             | {jobs: ([{name: "merge train screen", conclusion: $v[0]}] + (if $v[1] == null then [] else [{name: "merge train", status: $v[1]}] end))}' <<<"$JOBS")" ;;
       esac; }`;
-    const r = runStep(`${fake}\n${steps[i].run}`, { RUN_ID: "99", RUNS: JSON.stringify(runs), JOBS: JSON.stringify(jobs), FAIL: fail, BUILD_POLL_S: "0", BUILD_WAIT_TRIES: tries });
+    const r = runStep(`${fake}\n${steps[i].run}`, { RUN_ID: "99", RUNS: JSON.stringify(runs), JOBS: JSON.stringify(jobs), FAIL: fail, BUILD_POLL_S: "0", CONFIRM_S: "0", BUILD_WAIT_TRIES: tries });
     assert.equal(r.status, 0, r.stderr);
     return { reads: r.calls.filter((c) => c.includes("/jobs")).length, waited: /this screen waits for it/.test(r.summary), spent: /screening anyway/.test(r.summary) };
   };
@@ -4434,10 +4434,10 @@ test("land.yml train-screen (#9340): a screen waits for another run's train buil
   assert.deepEqual(go([run(5)], { 5: [["success", "in_progress"], ["success", "completed"]] }), { reads: 2, waited: true, spent: false }, "a build in flight: wait, then screen");
   assert.deepEqual(go([run(5, "workflow_dispatch")], { 5: [["success", null], ["success", "queued"], ["success", "completed"]] }), { reads: 3, waited: true, spent: false }, "the build job not created yet, then queued in land-train");
   assert.deepEqual(go([run(5), run(6, "schedule")], { 5: [["success", "in_progress"], ["success", "completed"]] }), { reads: 3, waited: true, spent: false }, "later polls re-read only the runs that were building");
-  for (const c of ["failure", "cancelled", "skipped", null]) assert.deepEqual(go([run(5)], { 5: [[c, c === null ? null : "in_progress"]] }), { ...none, reads: 1 }, `a screen that ended ${c} (or still runs) leaves no train to wait for`);
+  for (const c of ["failure", "cancelled", "skipped", null]) assert.deepEqual(go([run(5)], { 5: [[c, c === null ? null : "in_progress"]] }), { ...none, reads: 2 }, `a screen that ended ${c} (or still runs) leaves no train to wait for (read twice: SETTLE RACE, #9503)`);
   assert.deepEqual(go([run(5)], { 5: [["success", "in_progress"]] }, { tries: "2" }), { reads: 3, waited: true, spent: true }, "a build that never ends: screen anyway after the cap (fail open)");
   assert.deepEqual(go([run(5)], { 5: [["success", "in_progress"]] }, { fail: "/runs?" }), none, "an unreadable run list screens (fail open)");
-  assert.deepEqual(go([run(5)], { 5: [["success", "in_progress"]] }, { fail: "/jobs" }), { ...none, reads: 1 }, "an unreadable jobs list screens (fail open)");
+  assert.deepEqual(go([run(5)], { 5: [["success", "in_progress"]] }, { fail: "/jobs" }), { ...none, reads: 2 }, "an unreadable jobs list screens (fail open), after the confirming read");
 });
 
 test("land.yml train (#9340): a build whose screen job was cancelled with no verdict is no red; a failed screen still is", () => {

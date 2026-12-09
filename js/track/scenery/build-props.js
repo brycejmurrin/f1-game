@@ -1926,9 +1926,14 @@ const TrackBuildProps = (function () {
       // instancing on, copy-vs-batch is decided once every call is in
       // (flushModels). The guard above already ran, so a rejected stamp still
       // degrades to nothing, never to a raw copy.
-      const key = o.mat != null ? id + "|m" + o.mat : id;
+      // The material is resolved NOW, as addMesh would at call time: an explicit
+      // o.mat wins, else (for a mesh with no per-vertex mat) the stamp-time
+      // out._mat. flushModels replays after the caller reset _mat, so without
+      // this a pine stamped under MAT.FOLIAGE flushed untextured (#9486).
+      const mat = o.mat != null ? o.mat : (!mesh.mat && out._mat) ? out._mat : null;
+      const key = mat != null ? id + "|m" + mat : id;
       let rec = _pendingModels.get(key);
-      if (!rec) _pendingModels.set(key, (rec = { id, mesh, mat: o.mat != null ? o.mat : null, xf: [], tint: [], anyTint: false }));
+      if (!rec) _pendingModels.set(key, (rec = { id, mesh, mat, xf: [], tint: [], anyTint: false }));
       const y = a.c[1] + (o.lift || 0), tn = o.tint || null;
       rec.xf.push(a.c[0], y, a.c[2], yaw, sc);
       rec.tint.push(tn ? tn[0] : 1, tn ? tn[1] : 1, tn ? tn[2] : 1);
@@ -1937,7 +1942,7 @@ const TrackBuildProps = (function () {
       if (!region && Math.floor((out._mat || 0) + 0.5) === MAT.FOLIAGE)
         TrackModels.lightMesh(lightBoxes, mesh, { x: a.c[0], y, z: a.c[2], rotY: yaw, scale: sc });
       if (INST_MODELS) return true;
-      return addMesh(out, mesh, { x: a.c[0], y, z: a.c[2], rotY: yaw, scale: sc, tint: tn, mat: o.mat });
+      return addMesh(out, mesh, { x: a.c[0], y, z: a.c[2], rotY: yaw, scale: sc, tint: tn, mat });
     }
     // A pack model placed N times is N copies of its triangles in the soup;
     // when the backend draws instanced batches (G.createInstancedBatch — the
@@ -2203,7 +2208,7 @@ const TrackBuildProps = (function () {
       const pitCtx = { track, out, rawBox: raw.addBox, rawEmit: emit, upOf, bankOffsetAt, terrainYAt, curvature: (s) => curvature(track, s),
                        night: NIGHT, lensAlbedo, registerLamp: registerPitLamp };
       // Stepped (perf hunt 7: the complex was one 100-380 VM ms step); build() is the same generator drained.
-      const pits = SceneryPits.buildSteps ? yield* SceneryPits.buildSteps(pitCtx) : SceneryPits.build(pitCtx);
+      const pits = yield* SceneryPits.buildSteps(pitCtx);
       // The mast/custom concat above has run; nothing reads lampPosts before
       // buildProps returns (the bake is per frame), so the canopy goes on last.
       for (const lamp of pitLamps) track.lampPosts.push(lamp);

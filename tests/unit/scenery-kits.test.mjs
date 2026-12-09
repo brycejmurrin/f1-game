@@ -1583,6 +1583,28 @@ test("CircuitKit uses LandmarkKit helpers directly (#7151 C4)", () => {
   assert.equal(api.finiteVector, undefined, "CircuitKit does not re-export a finiteVector wrapper");
 });
 
+test("a ridge laid along a straight running +x lies along +x (#9486)", () => {
+  // headingAt returned atan2(dx, dz), the angle from +z, but ridge() reads its
+  // angle from +x ([cos a, 0, sin a] is the long axis): ridges ran mirrored across x = z.
+  const CircuitKit = load(P.CIRCUIT_KIT, "CircuitKit");
+  const Landforms = load("js/track/scenery/landforms.js", "SceneryLandforms");
+  const prisms = [];
+  const { ridge } = Landforms.create({
+    out: {}, MAT: {}, onTrack: () => false, hash: () => 0.5, note() {}, noteSuppressed() {},
+    addPrism: (_o, c, size, _col, basis) => prisms.push({ size: Array.from(size), f: Array.from(basis[2]) }),
+  });
+  const n = 32;
+  for (const [name, dir] of [["+x", [1, 0]], ["+z", [0, 1]], ["diagonal", [0.8, 0.6]]]) {
+    prisms.length = 0;
+    const anchor = (k, side, dist) => ({ c: [k * 5 * dir[0] - side * dist * dir[1], 0, k * 5 * dir[1] + side * dist * dir[0]] });
+    ridge(0, 0, 0, CircuitKit.headingAt({ anchor, n })(3), 120, 20, 10, [0.2, 0.3, 0.2]);
+    const main = prisms[0];
+    assert.equal(main.size[2], 120, "the first prism carries the ridge length");
+    assert.ok(Math.abs(main.f[0] - dir[0]) < 1e-9 && Math.abs(main.f[2] - dir[1]) < 1e-9,
+      `${name}: ridge long axis ${main.f} runs with the road ${dir}`);
+  }
+});
+
 test("CircuitKit.headingAt and slopeRidge keep each circuit formula (#7151 C5c)", () => {
   const CircuitKit = load(P.CIRCUIT_KIT, "CircuitKit");
   const n = 16;
@@ -1591,15 +1613,16 @@ test("CircuitKit.headingAt and slopeRidge keep each circuit formula (#7151 C5c)"
   const anchor = (k, side, dist) => ({
     c: [k * 8 + side * (dist + 1), side * 0.25, k * k * 0.1 * side + dist],
   });
+  // ridge()'s convention: an angle from +x toward +z (#9486: it was atan2(dx, dz), mirrored across x = z).
   const centre = (k) => {
     const a = anchor(k, 1, 0).c;
     const b = anchor((k + 4) % n, 1, 0).c;
-    return Math.atan2(b[0] - a[0], b[2] - a[2]);
+    return Math.atan2(b[2] - a[2], b[0] - a[0]);
   };
   const placed = (k, side, dist) => {
     const a = anchor(k, side, dist).c;
     const b = anchor((k + 4) % n, side, dist).c;
-    return Math.atan2(b[0] - a[0], b[2] - a[2]);
+    return Math.atan2(b[2] - a[2], b[0] - a[0]);
   };
   const heading = CircuitKit.headingAt({ anchor, n });
   const samples = [];

@@ -67,7 +67,7 @@ test("fold summaries preserve identical DOM, including normalized entities, and 
       html = v.replace(/&#38;/g, "&amp;").replace(/ &(?!amp;)/g, " &amp;");
     },
   };
-  const bits = [["k", "MUSIC & SOUND"], ["on", "ON"], ["val", "&#38; MY TRACKS"]];
+  const bits = [["k", "MUSIC & SOUND"], ["on", "ON"], ["val", "& MY TRACKS"]];
   paintFold(target, bits);
   assert.equal(writes, 1, "the first render replaces the summary once");
   assert.equal(html, '<span data-fold="k">MUSIC &amp; SOUND</span><span data-fold="sep"> · </span><span data-fold="on">ON</span><span data-fold="sep"> · </span><span data-fold="val">&amp; MY TRACKS</span>');

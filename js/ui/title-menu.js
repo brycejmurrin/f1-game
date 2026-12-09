@@ -220,10 +220,12 @@ const TitleMenu = (function () {
       let ok = false, why = "";
       try {
         clearStaleDrill();
-        why = G.netPlay.active() ? "A MULTIPLAYER SESSION IS OPEN" : G.state !== "menu" ? "THE GAME IS NOT AT THE TITLE"
-          : DrillRegistry.thumbHostBusy() || G.drills().active() ? "ANOTHER DRILL IS STILL RUNNING" : "";
         ok = G.drills().launch(id);
-      } catch (e) { Log.warn("ui", "Learn drill " + id + " threw: " + (e && e.message || e)); }
+        if (!ok) why = G.drills().failure();   // the host's reason, a throw in stage()/startRace() included (#9478)
+      } catch (e) {
+        Log.warn("ui", "Learn drill " + id + " threw: " + (e && e.stack || e));
+        why = "ERROR: " + String(e && e.message || e).slice(0, 80);   // on screen, so a device report names the cause (#9174)
+      }
       if (!ok) {   // learn-door reopens the lesson (#9174)
         Log.warn("ui", "Learn drill " + id + " refused: " + (why || "launch returned false") + " (state " + G.state + ")");
         G.announce("COULD NOT START THE DRILL — " + (why || "TRY AGAIN FROM THE LESSON"), 4, "warning");

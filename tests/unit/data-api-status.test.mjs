@@ -1286,6 +1286,25 @@ test("RACE IT caches bulk positions without serializing them and fresh bypasses 
   assert.equal(serialized.length, 0);
 });
 
+// #9468: LIVE's whole-session /position and /intervals snapshots are memory-only,
+// so a multi-MB body never reaches JSON.stringify just to be discarded.
+test("LIVE whole-session /position and /intervals are cached in memory without serializing", async () => {
+  const rows = (n) => Array.from({ length: n }, (_, i) => ({ driver_number: i % 22 + 1, position: i % 22 + 1,
+    gap_to_leader: i % 22, date: "2026-10-15T11:" + String(i % 60).padStart(2, "0") + ":00.000Z" }));
+  const h = routeHarness({ "/position?": { status: 200, body: rows(3000) }, "/intervals?": { status: 200, body: rows(3000) } });
+  const serialized = [];
+  h.context.JSON = { parse: JSON.parse, stringify(value) {
+    if (value && Object.prototype.hasOwnProperty.call(value, "data")) serialized.push(value);
+    return JSON.stringify(value);
+  } };
+  const first = [await h.api.sessionPositions(4242), await h.api.sessionIntervals(4242)];
+  assert.equal(serialized.length, 0, "no cache payload is stringified");
+  assert.equal([...h.store.keys()].filter((k) => k.startsWith("apex26.api.")).length, 0, "nothing lands on disk");
+  const second = [await h.api.sessionPositions(4242), await h.api.sessionIntervals(4242)];
+  assert.equal(h.calls.length, 2, "the second read is served from memory");
+  assert.deepEqual(second.map((s) => s.cursor), first.map((s) => s.cursor));
+});
+
 test("memory-only cache retains stale fallback, auth refusal, LRU and explicit invalidation", async () => {
   const url = "https://api.openf1.org/v1/position?session_key=7";
   const key = "apex26.api." + url, policy = { cache: "memory" }, ttl = 1000;

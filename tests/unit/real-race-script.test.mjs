@@ -918,6 +918,29 @@ test("complete timing covers every classified distance, including retired and ex
   assert.equal(D.build(valid, findTeam, TRACKS).complete, true, "DNS needs no lap timing");
 });
 
+// #9469: `complete` indexes the raw lap rows once instead of scanning all of them
+// per lap per driver. A large synthetic body (the Baku race plus 6000 repeat
+// rows) pins the verdict, and a counting Proxy proves the rows are walked a
+// bounded number of times (the old scan read ~600 000 rows here).
+test("complete on a large lap body reads each raw row a bounded number of times", () => {
+  const { D, findTeam } = load();
+  const big = (mutate) => {
+    const raw = host(FIXTURE);
+    raw.laps = raw.laps.concat(Array.from({ length: 6000 }, (_, i) => host(FIXTURE.laps[i % FIXTURE.laps.length])));
+    if (mutate) mutate(raw);
+    let reads = 0;
+    raw.laps = new Proxy(raw.laps, { get(t, k, r) { if (typeof k === "string" && /^\d+$/.test(k)) reads++; return Reflect.get(t, k, r); } });
+    const script = D.build(raw, findTeam, TRACKS);
+    return { complete: script.complete, reads, rows: raw.laps.length };
+  };
+  const full = big();
+  assert.equal(full.complete, true, "duplicate rows do not change a complete race");
+  assert.ok(full.reads <= 8 * full.rows, `${full.reads} row reads for ${full.rows} rows`);
+  const winner = FIXTURE.result.find((r) => r.position === 1).driver_number;
+  const gap = big((raw) => { raw.laps = raw.laps.filter((l) => !(l.driver_number === winner && l.lap_number === 30)); });
+  assert.equal(gap.complete, false, "one missing winner lap still blocks the cache");
+});
+
 test("empty and two-point location responses cannot become a complete replay cache", async () => {
   const t0 = Date.parse("2026-09-20T11:00:00Z");
   const script = { sessionKey: 7, t0, complete: true, drivers: [{ num: 1, laps: [60], lapStart: [0] }, { num: 2, dns: true, laps: [], lapStart: [] }] };

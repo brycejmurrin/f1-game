@@ -106,6 +106,41 @@ test("berms:true lifts outer terrain on a banked node; berms:false does not", ()
   assert.ok(yOn > yIn + 0.2, `outer berm ${yOn.toFixed(2)} > inner ${yIn.toFixed(2)}`);
 });
 
+/** Kerb triangles by the sign of their XZ area: the road winding's sign vs the folded one (#9519 m1). */
+function kerbTriSigns(track, def) {
+  const g = track.roadGeo, P = g.pos, ka = def.palette.kerbA, kb = def.palette.kerbB;
+  const near = (i, c) => Math.abs(g.col[i * 3] - c[0]) < 1e-3 && Math.abs(g.col[i * 3 + 1] - c[1]) < 1e-3 && Math.abs(g.col[i * 3 + 2] - c[2]) < 1e-3;
+  const isKerb = (i) => g.trk[i * 3 + 2] === 0 && (near(i, ka) || near(i, kb));   // buildKerbSteps writes trk hw = 0
+  let up = 0, folded = 0;
+  for (let t = 0; t < g.idx.length; t += 3) {
+    const a = g.idx[t], b = g.idx[t + 1], c = g.idx[t + 2];
+    if (!isKerb(a) || !isKerb(b) || !isKerb(c)) continue;
+    const ex1 = P[b * 3] - P[a * 3], ez1 = P[b * 3 + 2] - P[a * 3 + 2], ex2 = P[c * 3] - P[a * 3], ez2 = P[c * 3 + 2] - P[a * 3 + 2];
+    const ny = ez1 * ex2 - ex1 * ez2;
+    if (Math.abs(ny) < 1e-6) continue;   // a rail pulled onto its partner: zero area, not folded
+    if (ny > 0) up++; else folded++;
+  }
+  return { up, folded };
+}
+
+test("kerb rails take the road's fold clamp: a kink tighter than the rail narrows the strip, never folds it", () => {
+  // A triangle traced every 40 m: its three Catmull-Rom corners are tighter than the kerb's outer rail
+  // (hw + 1.1 m). Before the clamp this build had 20 folded kerb triangles at the acute corner.
+  const T = engine(), ctx = T._vmContext;
+  const raw0 = ctx.TrackDefs.find((d) => d.id === "monza");
+  const pts = [];
+  for (const [p, q] of [[[0, 0], [900, 0]], [[900, 0], [0, 350]], [[0, 350], [0, 0]]]) {
+    const m = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 40);
+    for (let i = 0; i < m; i++) pts.push([p[0] + (q[0] - p[0]) * i / m, p[1] + (q[1] - p[1]) * i / m]);
+  }
+  const raw = Object.assign({}, raw0, { id: "fold_probe", path: { len: 2200, pts }, turns: null, sectors: null, kerbs: null, bankZones: null, elevations: null, bridges: null, hwZones: null });
+  const def = ctx.TrackDef.fromRaw(raw);
+  void def.points;
+  const { up, folded } = kerbTriSigns(T.build(def), def);
+  assert.ok(up > 50, `the probe lays kerbs (${up} up-facing triangles)`);
+  assert.equal(folded, 0, `${folded} folded kerb triangles`);
+});
+
 test("shipped circuit without kerbStyle/berms still builds (defaults)", () => {
   const { def, track } = buildShip("monza");
   assert.equal(def.kerbStyle, undefined);

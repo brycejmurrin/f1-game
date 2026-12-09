@@ -26,6 +26,7 @@ function driver(dur = 80, r = 1600, speedKmh = 200) {
 
 async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, gapped = false) {
   const dom = makeDom();
+  const net = { urls: [], cancels: 0, hang: false };
   const timers = new Map(), frames = new Map(), observers = [];
   let nextId = 0;
   const makeElement = dom.document.createElement;
@@ -83,7 +84,10 @@ async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, ga
       fastestLap: async () => ({ dateStart: new Date(1e12).toISOString(), lapDuration: 80, lapNumber: 3, s1, s2: 25, s3: 30 }),
       carData: async (_session, num) => num === 2 ? [] : trace.car,
       locationData: async (_session, num) => num === 2 ? [] : trace.loc,
-      stints: async () => [], pits: async () => []
+      stints: async () => [], pits: async () => [],
+      OPENF1: "https://openf1.test/v1",
+      request: (url) => { net.urls.push(url); return net.hang ? new Promise(() => {}) : Promise.resolve([]); },
+      cancelAll: () => { net.cancels++; }
     }
   });
   seedDom(context);
@@ -120,7 +124,7 @@ async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, ga
   for (const [id, fn] of timers) { timers.delete(id); fn(); }
   await Promise.resolve();
 
-  return { popup: dom.document.querySelector(".dh-tpopup"), observers, frames, context };
+  return { popup: dom.document.querySelector(".dh-tpopup"), observers, frames, context, dom, api, net };
 }
 
 test("a DPR change under unchanged boxes refits the map canvas as well as the chart", async () => {
@@ -260,4 +264,20 @@ test("Track View uses the map viewport and keeps playback position through map z
   assert.equal(toggle.getAttribute("aria-pressed"), "false");
   assert.equal(Number(seek.value), 24);
   assert.equal(popup.open, true);
+});
+
+// #9471: the lap-context panel fetched six requests per lane (one an all-driver `location` window) as the
+// popup was built, open or not, and leaving the tab never cancelled them (only lane fetches counted).
+test("lap context waits for its panel to open, and leaving the tab cancels a context-only load", async () => {
+  const { popup, dom, api, net } = await openPopup();
+  const panel = popup.querySelectorAll("details.dh-livecard")[0];
+  assert.ok(panel, "the lap-context panel is built");
+  assert.deepEqual(net.urls.filter((u) => u.includes("/location?")), [], "no traffic window before the panel opens");
+  net.hang = true;
+  panel.open = true; dom.dispatch(panel, { type: "toggle" });
+  assert.equal(net.urls.filter((u) => u.includes("/location?")).length, 0, "requests start on a microtask");
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(net.urls.filter((u) => u.includes("/location?")).length, 1, "opening the panel starts the context load");
+  assert.equal(api.closeTelemPopup(true), true, "a pending context load counts as in-flight work");
+  assert.equal(net.cancels, 1, "leaving the tab cancels it");
 });

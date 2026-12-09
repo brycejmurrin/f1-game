@@ -70,7 +70,7 @@ const ScreenLooks = (function () {
         ...core(["w", "density", "btn", "corners", "dim", "head"], { w: { phone: 125 } }),
         rng("tile", "TILE SIZE", 70, 160, 5, 100, { phone: 95 }),
         cyc("rows", "STRIP ROWS", [["1", "1"], ["2", "2"], ["3", "3"]], "1"),
-        cyc("names", "TILE NAMES", SHOWHIDE, "show"),
+        cyc("names", "TILE NAMES", [["auto", "AUTO"], ["all", "ALL"], ["none", "NONE"]], "auto", { legacy: { show: "auto", hide: "none" } }),
         cyc("strip", "STRIP POSITION", [["top", "TOP"], ["bottom", "BOTTOM"]], "top"),
       ]),
     }),
@@ -153,6 +153,7 @@ const ScreenLooks = (function () {
   const shipDef = (n) => (n.phone !== undefined && phone() ? n.phone : n.def);
   function clampKnob(n, v) {
     if (n.kind === "cycle") {
+      if (n.legacy && Object.hasOwn(n.legacy, v)) v = n.legacy[v];
       for (const [id] of n.values) if (id === v) return v;
       return shipDef(n);
     }

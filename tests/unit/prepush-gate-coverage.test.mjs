@@ -66,6 +66,7 @@ const SWEEPS_ONLY = new Map([
   ["driving-line-opts.test.mjs", "test:sweeps — per-circuit geometry"],
   ["driving-line.test.mjs", "test:sweeps — per-circuit geometry"],
   ["grid-boxes.test.mjs", "test:sweeps — per-circuit geometry"],
+  ["bank-normal.test.mjs", "test:sweeps — per-circuit geometry (banked road normals, two full builds)"],
   ["lamp-fixture-anchor.test.mjs", "test:sweeps — per-circuit geometry"],
   ["lamp-mast-placement.test.mjs", "test:sweeps — per-circuit geometry"],
   ["pit-complex.test.mjs", "test:sweeps — per-circuit geometry"],
