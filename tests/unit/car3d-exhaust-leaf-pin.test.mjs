@@ -4,6 +4,9 @@
 // every fuel option's flame and the EXHAUST HEAT livery tint.
 // A deliberate mesh change re-records them: PIN_PRINT=1 node --test tests/unit/car3d-exhaust-leaf-pin.test.mjs
 //
+// #9660 m1 extends it (recorded on bfe33c83, before that move): every engine option (the pod inlet mouth) and every
+// floor option (fences, edge lip, gurney, scroll, skids) on one car, for the pod inlet/fence loop leaving buildOne.
+//
 // Run: node --test tests/unit/car3d-exhaust-leaf-pin.test.mjs   (~5 s, no browser)
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -38,6 +41,9 @@ function measure() {
   const tint = { exhaustTint: "#33aaff" };
   got.flame = hashOf(fuel.options.map((o) => car(ferrari, {}, Object.assign({}, Parts.getFactorySetup(ferrari), { fuel: o.id })))
     .concat([car(ferrari, {}, undefined, tint), car(ferrari, { cockpit: true }, undefined, tint)]));
+  const sweep = (cat) => hashOf(Parts.CATALOG.find((c) => c.id === cat).options.map((o) => car(ferrari, {}, Object.assign({}, Parts.getFactorySetup(ferrari), { [cat]: o.id }))));
+  got.engineSweep = sweep("engine");
+  got.floorSweep = sweep("floor");
   got.lods = hashOf([car(ferrari, { field: true }), car(ferrari, { silhouette: true })]);
   return got;
 }
@@ -56,13 +62,15 @@ const PIN = {
   cadillac: "e16412f61ca500ef",
   cockpit: "c40c3a7591dde7a4",
   exhaustSweep: "36e629f88f701c99",
+  engineSweep: "988c0fa3a753b1eb",
+  floorSweep: "881b2e4227ede588",
   flame: "af95e502722bac0f",
   lods: "61c780d002d72c5e",
 };
 
-test("exhaust leaf move: car meshes are byte-identical to the pre-move tip", () => {
+test("exhaust and pod inlet leaf moves: car meshes are byte-identical to the pre-move tip", () => {
   const got = measure();
   if (process.env.PIN_PRINT) { console.log(JSON.stringify(got, null, 2)); return; }
-  assert.equal(Object.keys(got).length, Teams.LIST.length + 4);
+  assert.equal(Object.keys(got).length, Teams.LIST.length + 6);
   assert.deepEqual(got, PIN);
 });

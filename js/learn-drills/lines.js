@@ -217,7 +217,7 @@ const LinesDrill = (function () {
       task.textContent = v.task;
       readout.textContent = toCone < 600 ? "Cone in " + Math.round(toCone) + " m · aim " + KERB_IN + " m off the inside kerb · " + kmh(p.speed)
         : kmh(p.speed) + " · gate " + GATE_M + " m past the turn";
-      for (const b of pick) b.setAttribute("aria-pressed", String(b.id === "learn-lines-" + variant));
+      for (const b of pick) Dom.paintPressed(b, b.id === "learn-lines-" + variant);
       ask.hidden = !!book.answer || !winner(book.runs);
       return false;   // no road markings: the driving line keeps the road
     }

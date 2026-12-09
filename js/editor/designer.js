@@ -174,7 +174,7 @@ const TrackDesigner = (function () {
   function refreshMapView() {
     if (cv && design && cv.setScenery) cv.setScenery(design, sceneryView);
     for (const [b, on] of [[ui.outlineView, !sceneryView], [ui.sceneryView, sceneryView]]) if (b) {
-      b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+      b.classList.toggle("active", on); Dom.paintPressed(b, on);
     }
     if (ui.hint && design) ui.hint.textContent = toolHint();
   }
@@ -829,7 +829,7 @@ const TrackDesigner = (function () {
     ui.outlineView.dataset.mapView = "outline"; ui.sceneryView.dataset.mapView = "scenery";
     ui.heightHeat = btn("HEIGHT", "sel-chip", () => toggleElevationHeat());
     ui.heightHeat.setAttribute("aria-label", "Elevation heat map");
-    ui.heightHeat.setAttribute("aria-pressed", String(heightHeatOn));
+    Dom.paintPressed(ui.heightHeat, heightHeatOn);
     ui.heightHeat.title = "Colour road height: low purple → high yellow; legend in metres above sea level";
     ui.toolbar.append(ui.outlineView, ui.sceneryView, ui.heightHeat);
     stage.insertBefore(ui.toolbar, canvas);
@@ -1219,7 +1219,7 @@ const TrackDesigner = (function () {
     const steps = el("div", "td-chips"); steps.setAttribute("aria-label", "Elevation adjustment step");
     for (const v of [0.25, 1, 5]) {
       const b = btn(v + " m STEP", "sel-chip", () => { heightStep = v; refreshControls(); });
-      b.dataset.heightStep = String(v); b.setAttribute("aria-pressed", String(v === heightStep)); b.classList.toggle("active", v === heightStep); steps.appendChild(b);
+      b.dataset.heightStep = String(v); Dom.paintPressed(b, v === heightStep); b.classList.toggle("active", v === heightStep); steps.appendChild(b);
     }
     ui.elevActions = el("div", "td-chips");
     for (const [id, text] of [["level", "LEVEL"], ["smooth", "SMOOTH"], ["zero", "ZERO"]]) {
@@ -1513,7 +1513,7 @@ const TrackDesigner = (function () {
         if (document.activeElement !== ui.heightDelta) ui.heightDelta.value = String(heightStep);
       }
       for (const b of root.querySelectorAll("[data-height-step]")) {
-        const on = +b.dataset.heightStep === heightStep; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+        const on = +b.dataset.heightStep === heightStep; b.classList.toggle("active", on); Dom.paintPressed(b, on);
       }
     }
     if (ui.elevActions) for (const b of ui.elevActions.children) b.disabled = sel < 0;
@@ -1881,7 +1881,7 @@ const TrackDesigner = (function () {
   }
   function refreshHeat() {
     for (const [button, on] of [[ui.heat, heatOn], [ui.heightHeat, heightHeatOn]]) if (button) {
-      button.setAttribute("aria-pressed", String(on)); button.classList.toggle("active", on);
+      Dom.paintPressed(button, on); button.classList.toggle("active", on);
     }
     if (cv && cv.setHeat) cv.setHeat(heightHeatOn ? verdict && verdict.tr && verdict.tr.py : heatOn ? heatV : null, heightHeatOn ? "elevation" : "speed");
   }

@@ -16,6 +16,7 @@ import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
 
@@ -42,6 +43,7 @@ function harness({ menus = { teamSwatch: () => makeDom().document.createElement(
   sb.Screens = screensStub((id) => dom.byId(id));   // js/ui/experience.js hides #pausemenu through it (#7924 m8a)
   vm.createContext(sb);
   loadUiScale(sb);   // HudEnv (#7924)
+  loadDom(sb);   // Dom.paintPressed (#9662): dom.js loads long before these modules
   const run = (f) => vm.runInContext(src(f), sb, { filename: absSrc(f) });
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/car/parts.js", "js/data/teams.js", "js/career/regulations.js"]) run(f);
   run("js/garage/experience.js");
