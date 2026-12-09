@@ -68,7 +68,7 @@ const DesignerScenery = (function () {
     }
     const count = el("div", "td-hint"); count.dataset.role = "theme-results";
     count.setAttribute("role", "status");
-    function pressed(b, on) { b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); }
+    function pressed(b, on) { b.classList.toggle("active", on); Dom.paintPressed(b, on); }
     function filter() {
       let n = 0;
       for (const b of themes.children) { b.hidden = !matches(b.dataset.theme, category, search.value); if (!b.hidden) n++; }

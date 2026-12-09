@@ -56,7 +56,7 @@ const CareerPlanningUI = (function () {
       const locked = Career.objectiveLocked() || Career.round() !== sp.start;
       for (const offer of p.sponsorOffers()) {
         const b = button(n, `${offer.chosen ? "SELECTED · " : ""}${offer.label} · ${offer.pay} cr`, () => { if (p.chooseSponsor(offer.i)) rebuild(); }, locked);
-        b.setAttribute("aria-pressed", String(offer.chosen));
+        Dom.paintPressed(b, offer.chosen);
       }
       note(n, locked ? "Sponsor choice is locked for this window." : "Choose before the first weekend; both offers use the same window.");
       left.appendChild(n);
@@ -74,7 +74,7 @@ const CareerPlanningUI = (function () {
       const short = p.stakeShort();
       for (const [value, label] of [[false, "Standard"], [true, short ? `Committed · need ${stakeAmt} cr` : `Committed · ${stakeAmt} cr stake`]]) {
         const b = button(objective, label, () => { if (p.chooseStake(value)) rebuild(); }, Career.objectiveLocked() || (value && short));
-        b.setAttribute("aria-pressed", String(value === committed));
+        Dom.paintPressed(b, value === committed);
       }
     }
     const f = p.factory();

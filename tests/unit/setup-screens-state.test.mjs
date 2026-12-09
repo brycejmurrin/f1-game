@@ -29,6 +29,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -764,6 +765,7 @@ function loadSetupUi(opts = {}) {
   const sb = sandbox(dom, extra);
   vm.runInNewContext(src("js/garage/setup-experiments.js"), sb, { filename: absSrc("js/garage/setup-experiments.js") });
   loadUiScale(sb);   // HudEnv (#7924): setup-sheet reads UiScale.env
+  loadDom(sb);   // Dom.paintPressed (#9662): dom.js loads long before setup-sheet
   vm.runInNewContext(src("js/car/livery-design.js"), sb, { filename: absSrc("js/car/livery-design.js") });
   vm.runInNewContext(src("js/garage/livery-design-editor.js"), sb, { filename: absSrc("js/garage/livery-design-editor.js") });
   vm.runInNewContext(src("js/garage/setup-sheet.js"), sb, { filename: absSrc("js/garage/setup-sheet.js") });

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 const read = (name) => fs.readFileSync(new URL("../../" + name, import.meta.url), "utf8");
@@ -22,7 +23,7 @@ function host() {
     addEventListener: (t, fn) => { const list = events.get(t) || []; list.push(fn); events.set(t, list); },
     removeEventListener: (t, fn) => { events.set(t, (events.get(t) || []).filter((f) => f !== fn)); },
   };
-  sb.window = sb; vm.createContext(sb);
+  sb.window = sb; vm.createContext(sb); loadDom(sb);   // Dom.paintPressed (#9662)
   const run = (file, name) => { vm.runInContext(read(file), sb, { filename: absSrc(file) }); return vm.runInContext(name, sb); };
   const el = (tag, id, parent = dom.body) => { const node = dom.makeElement(tag, id); parent.appendChild(node); return node; };
   return { dom, sb, run, el, events };

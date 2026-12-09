@@ -98,7 +98,7 @@ const ShareCardChips = (function () {
       async function draw() {
         const mine = ++drawing;
         busy(true); status.textContent = "Drawing the card…";
-        for (const b of sizes.children) b.setAttribute("aria-pressed", String(b.dataset.size === size));
+        for (const b of sizes.children) Dom.paintPressed(b, b.dataset.size === size);
         try {
           const next = await ShareCard.render(model, size);
           if (mine !== drawing || !dlg.isConnected) return;

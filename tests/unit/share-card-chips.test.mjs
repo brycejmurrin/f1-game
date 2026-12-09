@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 
 function node(tag) {
@@ -31,6 +32,7 @@ function harness() {
     deliver: () => api.deliverGate(),
     download: () => { calls.download++; return api.downloadImpl(); },
   };
+  loadDom(sb);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/share/share-card-chips.js"), "utf8"), sb, { filename: absSrc("js/share/share-card-chips.js") });
   return { sb, nodes, api, calls, chips: vm.runInContext("ShareCardChips", sb) };
 }
