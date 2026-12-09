@@ -114,6 +114,9 @@ jobs:
       # exits the job cleanly rather than failing. It runs BEFORE the checkout (#9370), so gh names the
       # repository itself (GH_REPO) and the junit lands in RUNNER_TEMP: actions/checkout empties a
       # workspace that is not already this repository.
+      # RESERVE (#9633, #9715): the merge is catch-up evidence, and the next run's junit restores what one skipped
+      # run loses. Below 150 calls left in the shared GITHUB_TOKEN budget it ends cleanly (found=false: no fetch, no
+      # checkout, no push), so Pages deploys and Land's gate writes keep the rest. `rate_limit` itself is free.
       - name: Fetch this run's junit artifacts
         id: fetch
         env:
@@ -122,6 +125,13 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -u
+          left=$(gh api rate_limit --jq '.resources.core.remaining' 2>/dev/null || echo unknown)
+          echo "github token: core.remaining=$left"
+          if [ "$left" != unknown ] && [ "$left" -lt 150 ]; then
+            echo "::notice::spec-timings merge skipped: $left REST calls left this hour (reserve 150); the next run catches up"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           mkdir -p "$RUNNER_TEMP/junit-in"
           if [ -z "${RUN_ID:-}" ]; then
             # A dispatch has no triggering run: take the newest successful

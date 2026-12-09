@@ -380,6 +380,12 @@ const TrackBuildClient = (function () {
       return args;
     };
   }
+
+  function releaseChunk(gfx, h) {
+    gfx.freeChunkedMesh(h);
+    if (gfx.flushChunkedOwnership) gfx.flushChunkedOwnership();
+  }
+
   // Each token in track.meshes becomes its uploaded handle (`real`, by record index); a chunked
   // record the backend did not chunk is re-seated under its plain key, an empty one re-uploaded
   // unchunked (into `fallback`, which the caller owns until the replay succeeds).
@@ -405,7 +411,10 @@ const TrackBuildClient = (function () {
         fallback.push(m[base]);
         // The empty chunk handle is replaced, so the adopted track cannot
         // free it later. Remove it from our ledger before releasing it.
-        if (gfx.freeChunkedMesh) { real[tok.__rec] = null; gfx.freeChunkedMesh(h); if (gfx.flushChunkedOwnership) gfx.flushChunkedOwnership(); }
+        if (gfx.freeChunkedMesh) {
+          real[tok.__rec] = null;
+          releaseChunk(gfx, h);
+        }
       }
       if (ribbon) m[k] = null;
     }
@@ -419,7 +428,7 @@ const TrackBuildClient = (function () {
       if (!h) continue;
       try {
         if (r.op !== "mesh" && r.op !== "chunked") { if (gfx.freeInstancedBatch) gfx.freeInstancedBatch(h); }
-        else if (r.op === "chunked" && gfx.freeChunkedMesh) { gfx.freeChunkedMesh(h); if (gfx.flushChunkedOwnership) gfx.flushChunkedOwnership(); }
+        else if (r.op === "chunked" && gfx.freeChunkedMesh) releaseChunk(gfx, h);
         else gfx.freeMesh(h);
       } catch (_) { /* the replay's error is the one to surface */ }
     }

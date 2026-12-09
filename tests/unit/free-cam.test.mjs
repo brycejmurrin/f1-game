@@ -19,6 +19,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const plain = (v) => JSON.parse(JSON.stringify(v));   // VM-realm arrays fail deepStrictEqual on prototype
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
@@ -58,6 +59,7 @@ function boot() {
   Object.assign(sb, camTuneVm);
   sb.window = sb;
   const ctx = vm.createContext(sb);
+  loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   for (const f of [...FC_BOOT_CORE, "js/core/clipboard.js", "js/camera/photo-looks.js", "js/camera/photo-kit.js", "js/camera/free-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   const FC = vm.runInContext("FreeCam", ctx);
   const G = {
@@ -257,6 +259,7 @@ test("wired into the real photo mode: speed dial drives the fly-cam, Q rolls, EX
   Object.assign(sb, camTuneVm);
   sb.window = sb;
   const ctx = vm.createContext(sb);
+  loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   for (const f of [...FC_BOOT_CORE, "js/core/clipboard.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js", "js/render/shared/driving-line.js", "js/camera/photo-looks.js", "js/camera/photo-kit.js", "js/camera/free-cam.js", "js/camera/photo-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   const G = {
     $: (id) => dom.byId(id), gfx: {},
@@ -373,6 +376,7 @@ test("snap to a corner on built Monza: the real planner frames it from the outsi
   const { buildContext } = createRequire(import.meta.url)(path.join(ROOT, "tools/track/verify-track.cjs"));
   const Trk = buildContext(undefined, { quiet: true });
   const ctx = Trk._vmContext;
+  loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   for (const f of ["js/ui/track-maps.js", "js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-marks.js", "js/camera/flyby-seq.js", "js/camera/photo-looks.js", "js/camera/photo-kit.js", "js/camera/free-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   const FC = vm.runInContext("FreeCam", ctx), Fly = vm.runInContext("FlybySeq", ctx);
   const track = Trk.buildCenterline(Trk.LIST.find((d) => d.id === "monza"));

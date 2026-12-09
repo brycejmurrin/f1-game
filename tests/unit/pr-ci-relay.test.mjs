@@ -1,9 +1,12 @@
 import { strict as assert } from "node:assert";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
 import { DEPLOY, REPO } from "../../tools/ci/github-api.mjs";
 import { relay } from "../../tools/ci/pr-ci-relay.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -31,6 +34,20 @@ test("only eligible jobs share the issue writer's concurrency group", () => {
   assert.match(job.if, /workflow_run\.event == 'pull_request'/);
   assert.match(job.if, /\["failure","cancelled"\]/);
   assert.deepEqual(job.concurrency, { group: "pr-ci-relay", "cancel-in-progress": false });
+  // #9633: one sweep an hour, off Land's :07/:37 cron, and it yields the last 150 calls of the shared budget.
+  assert.deepEqual(workflow.on.schedule, [{ cron: "29 * * * *" }]);
+  const sweep = job.steps.find((step) => step.name === "Recover missed notices");
+  const dir = mkTmpDir("relay-reserve-");
+  try {
+    const ran = (left) => {
+      writeFileSync(join(dir, "gh"), `#!/bin/sh\necho ${left}\n`, { mode: 0o755 });
+      writeFileSync(join(dir, "node"), "#!/bin/sh\necho SWEPT\n", { mode: 0o755 });
+      return execFileSync("bash", ["-eo", "pipefail", "-c", sweep.run], { env: { PATH: `${dir}:/usr/bin:/bin` } }).toString().includes("SWEPT");
+    };
+    assert.equal(ran(149), false, "under the 150-call reserve the sweep waits for the next hour");
+    assert.equal(ran(150), true, "at the reserve it sweeps");
+    assert.equal(ran("unknown"), true, "an unreadable budget fails open");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 function fixture({ event = run, pr = pull, refresh, comments = [], history = [], related = [], events = { 20: event },

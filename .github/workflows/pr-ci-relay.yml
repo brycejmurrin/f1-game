@@ -6,9 +6,10 @@ on:
     workflows: [CI]
     types: [completed]
   schedule:
-    # Recover missed deliveries without relying on an agent or the top-of-hour queue.
-    - cron: '14 * * * *'
-    - cron: '44 * * * *'
+    # Recover missed deliveries without relying on an agent or the top-of-hour queue. Once an hour at :29 (#9633):
+    # workflow_run relays fresh reds, the sweep looks back two hours, and the old :14/:44 pair stacked on Land's cron
+    # at :45, where GITHUB_TOKEN's shared 1,000 REST calls/h ran out twice on 2026-12-09.
+    - cron: '29 * * * *'
 
 permissions: {}
 
@@ -47,6 +48,16 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: node tools/ci/pr-ci-relay.mjs --run "$RUN_ID" --attempt "$RUN_ATTEMPT" --apply
+      # RESERVE (#9633): the sweep is catch-up work (~1 call per open PR head). Below 150 calls left in the shared
+      # GITHUB_TOKEN budget it waits for the next hour, so Pages deploys and Land's gate writes keep the rest.
+      # `rate_limit` itself is free.
       - name: Recover missed notices
         if: github.event_name == 'schedule'
-        run: node tools/ci/pr-ci-relay.mjs --sweep --apply
+        run: |
+          left=$(gh api rate_limit --jq '.resources.core.remaining' 2>/dev/null || echo unknown)
+          echo "github token: core.remaining=$left"
+          if [ "$left" != unknown ] && [ "$left" -lt 150 ]; then
+            echo "::notice::relay sweep skipped: $left REST calls left this hour (reserve 150); the next sweep catches up"
+            exit 0
+          fi
+          node tools/ci/pr-ci-relay.mjs --sweep --apply

@@ -15,6 +15,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { camModesStub } from "../helpers/camera-modes.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var");
 
 function bootPanel(disk = new Map([["trackId", "monza"], ["team", 1]])) {
@@ -39,6 +40,7 @@ function bootPanel(disk = new Map([["trackId", "monza"], ["team", 1]])) {
   vm.runInContext(read("js/camera/offsets.js"), ctx, { filename: absSrc("js/camera/offsets.js") });
   ctx.CamTune.bindContext(() => ({ track: G.track?.def?.id, car: sb.Teams.LIST[G.teamIdx]?.id }));
   ctx.CamModes = camModesStub([{ id: "chase", label: "CHASE" }, { id: "cockpit", label: "COCKPIT" }]);
+  loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   vm.runInContext(read("js/camera/tuner-panel.js") + "\n;globalThis.__panel = CamTunerEditor;", ctx, { filename: absSrc("js/camera/tuner-panel.js") });
   const panel = ctx.__panel.create(G);
   panel.buildCamTunePanel();

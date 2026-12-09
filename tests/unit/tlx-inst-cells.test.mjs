@@ -59,7 +59,7 @@ function load(storage = {}) {
   // eslint-disable-next-line no-new-func
   const fns = new Function("TLXShaders", "InstCells", "_writeInstanceMatrices", "Frustum", "LodSelect",
     `"use strict"; const _mirActive = false, frameEye = null, frameCullDist = 0, frameCullFog = null,
-      _mirEye = null, _mirCull = 0, _mirFog = null;
+      _mirEye = null, _mirCull = 0, _mirFog = null, _lodView = { hPx: 0, tanHalf: 0 };
       ${lift(TLX, "cellDroppedHead")}\n${lift(TLX, "cullInstances")}\n${lift(TLX, "updateInstances")}\n` +
     "return { cullInstances, updateInstances, cellDroppedHead };")(TLXShaders, InstCells, _writeInstanceMatrices, Frustum, LodSelect);
   // Ten instances on a line, x = 5, 15, ... 95: one per 10 m cell.
@@ -272,7 +272,7 @@ function loadGpuPack() {
   // eslint-disable-next-line no-new-func
   const fns = new Function("TLXShaders", "InstCells", "_instColorAttr", "Frustum", "LodSelect",
     `"use strict"; const _mirActive = false, frameEye = null, frameCullDist = 0, frameCullFog = null,
-      _mirEye = null, _mirCull = 0, _mirFog = null;
+      _mirEye = null, _mirCull = 0, _mirFog = null, _lodView = { hPx: 0, tanHalf: 0 };
       ${declarations}
       return { cullInstances, updateInstances, write: _writeInstanceMatrices };`)(TLXShaders, InstCells, mesh => mesh.tint, Frustum, LodSelect);
 

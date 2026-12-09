@@ -169,7 +169,7 @@ const StintDrill = (function () {
     const cells = lapStrip(laps, "Predict the crossing lap", (lap) => {
       crossing = lap;
       for (const [n, cell] of cells) {
-        cell.setAttribute("aria-pressed", String(n === lap));
+        Dom.paintPressed(cell, n === lap);
         cell.style.background = n === lap ? "#1d4f91" : "#263744";
       }
       reveal.disabled = false;

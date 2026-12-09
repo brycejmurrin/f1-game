@@ -173,14 +173,16 @@ on:
   # A push to the deploy branch sweeps too: pages.yml ignores docs-only pushes (paths-ignore), so after a docs merge no
   # Pages workflow_run re-gates the land PRs a moved tip just made stale (audit 2026-11-21, finding 2).
   # It also runs the merge train (`train-screen` + `train`, #6584 follow-up): a merged train N moves the deploy branch,
-  # so the stacked N+1 is promoted at that push, not at the next Pages success or :17/:47 cron. Deploy branch ONLY: a
+  # so the stacked N+1 is promoted at that push, not at the next Pages success or :07/:37 cron. Deploy branch ONLY: a
   # push to `train/**` or `train-next/**` would run THAT ref's land.yml (the fold of PR code) with LAND_TOKEN.
   push:
     branches: [claude/f1-game-project-26h3ng]
   # Kept as is (#6536 R3): it fired 4 times in 48 h (2026-11-23..25), so it is a backstop; the train screen rides the
   # Pages `workflow_run` below (~42 a day). Thin it only with data showing another trigger fires the screen as often.
+  # MINUTES 7,37, not 17,47 (#9633, docs/notes/actions-api-burn-2026-12-09.md): with the PR CI relay's old :14/:44 sweep it
+  # stacked REST calls at :45, where GITHUB_TOKEN's 1,000/h ran out twice on 2026-12-09.
   schedule:
-    - cron: "17,47 * * * *"
+    - cron: "7,37 * * * *"
   workflow_run:   # zizmor: ignore[dangerous-triggers] same as pull_request_target above
     workflows: ["CI", "Deploy to GitHub Pages"]
     types: [completed]
@@ -342,6 +344,9 @@ jobs:
               exit 0
             fi
           fi
+          # MEASURE (#9633): resolve runs on GITHUB_TOKEN for every gated event; log the shared budget (`rate_limit` is free)
+          # so the 2026-12-23 re-measure of docs/notes/actions-api-burn-2026-12-09.md reads real counts.
+          gh api rate_limit --jq '"github token: core.used=\(.resources.core.used) core.remaining=\(.resources.core.remaining)"' 2>/dev/null || true
           # merge_paused (finding 7, 2026-11-21): true only while the open `Dispatch` issue carries dispatch:merge-pause AND
           # that label's newest `labeled` event is the repository owner's own click (no app), as dispatch.mjs counts it; an
           # agent's pause is ignored. Prints true|false; fails, printing nothing, when a read fails.
@@ -568,7 +573,7 @@ jobs:
           # open train's manifest lists makes that train stale (merge-train trainDisposition: head moved or lost land).
           # Kick the train build now (retry dispatches the stale sweep: train-screen + train), whose EARLY SCREEN closes
           # the train stale and refolds the rest without that car, instead of waiting for the train's CI to finish.
-          # An unreadable pulls read kicks nothing (the train's own close and the :17/:47 cron still catch it).
+          # An unreadable pulls read kicks nothing (the train's own close and the :07/:37 cron still catch it).
           kick=false
           if [ "$EVENT" = pull_request_target ] && [[ "${PR_NUMBER:-}" =~ ^[0-9]+$ ]]; then
             car=$(jq -c --argjson n "$PR_NUMBER" 'first(.[] | select(.number == $n and ((.head.ref // "") | startswith("train/") | not))) // empty' <<<"$fetched")
@@ -1767,8 +1772,20 @@ jobs:
           a=0; [[ "${ATTEMPT:-}" =~ ^[0-9]{1,3}$ ]] && a=$ATTEMPT
           list=$(jq -c -n --arg p "${POST_RETRY:-}" --arg a "${ARM_RETRY:-}" \
             '((if $p == "" then [] else ($p | fromjson) end) + (if $a == "" then [] else [$a | fromjson] end)) | unique_by(.number)')
+          # QUEUED RE-GATE DEDUPE (#9658, #9633 row 7: retry and sweep dispatched #9584 and #9572 2 s apart, 01:21:57Z):
+          # regate_queued <pr> <head> prints 1 when a `Land retry pr=<pr> head=<head> …` run (any attempt) other than this
+          # one is queued and not started: it reads the live state when it starts, so another dispatch would only spend
+          # GITHUB_TOKEN in its resolve. A RUNNING one may have read the state already (and two running runs would skip
+          # each other), so only a not-started run counts. One app-token GET; unreadable prints 0 (dispatch, as before).
+          regate_queued() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/runs?event=workflow_dispatch&branch=$DEPLOY_BRANCH&per_page=30" 2>/dev/null \
+              | jq -r --arg t "Land retry pr=$1 head=$2 attempt=" --arg me "${GITHUB_RUN_ID:-0}" \
+                  '[.workflow_runs[] | select((.id | tostring) != $me and ((.display_title // "") | startswith($t))
+                     and (.status as $s | ["queued", "waiting", "pending", "requested"] | index($s)))] | if length > 0 then 1 else 0 end' 2>/dev/null \
+              || echo 0
+          }
           # TRAIN FIRST (#7047, #6913 phase 3): post parked a green PR because no train is open, so build one now instead
-          # of waiting for the :17/:47 cron or the next Pages run. The stale sweep's dispatch runs train-screen + train
+          # of waiting for the :07/:37 cron or the next Pages run. The stale sweep's dispatch runs train-screen + train
           # (and the sweep); its `land-stale-sweep` group keeps one pending run, so a burst of kicks collapses into one.
           # Its title "Land stale sweep" spends no PR's retry budget.
           # sweep_pending: prints 1 when a stale sweep (title "Land stale sweep") is queued and not started: one GET.
@@ -1785,7 +1802,7 @@ jobs:
             elif gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/dispatches" -f ref="$DEPLOY_BRANCH" -f "inputs[stale]=true" "${red[@]}" >/dev/null; then
               echo "merge train build dispatched (stale sweep): no train open, or a car moved aboard the open one" | tee -a "$GITHUB_STEP_SUMMARY"
             else
-              echo "::warning::could not dispatch the merge train build; the :17/:47 cron builds it"
+              echo "::warning::could not dispatch the merge train build; the :07/:37 cron builds it"
             fi
           fi
           [ "$list" != "[]" ] || exit 0
@@ -1828,6 +1845,10 @@ jobs:
             fi
             if [ -n "$first" ] && [ "$n" != "$first" ]; then
               echo "::notice::#$n: not the head of the land queue (#$first is); its pending re-gate waits for the next train or sweep" | tee -a "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            if [ "$(regate_queued "$n" "$head")" = 1 ]; then
+              echo "::notice::#$n: a re-gate of ${head:0:12} is already queued and reads the live state; not dispatching another" | tee -a "$GITHUB_STEP_SUMMARY"
               continue
             fi
             # POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches: `ref` + `inputs` (strings).
@@ -1979,6 +2000,18 @@ jobs:
             grep -Eiq 'HTTP 429|rate[ -]limit.*HTTP 403|HTTP 403.*rate[ -]limit' "$sweep_error" || return 1
             say "GitHub installation quota exhausted; deferring remaining PRs to the next sweep"
           }
+          # QUEUED RE-GATE DEDUPE (#9658, #9633 row 7: retry and sweep dispatched #9584 and #9572 2 s apart, 01:21:57Z):
+          # regate_queued <pr> <head> prints 1 when a `Land retry pr=<pr> head=<head> …` run (any attempt) other than this
+          # one is queued and not started: it reads the live state when it starts, so another dispatch would only spend
+          # GITHUB_TOKEN in its resolve. A RUNNING one may have read the state already (and two running runs would skip
+          # each other), so only a not-started run counts. One app-token GET; unreadable prints 0 (dispatch, as before).
+          regate_queued() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/runs?event=workflow_dispatch&branch=$DEPLOY_BRANCH&per_page=30" 2>/dev/null \
+              | jq -r --arg t "Land retry pr=$1 head=$2 attempt=" --arg me "${GITHUB_RUN_ID:-0}" \
+                  '[.workflow_runs[] | select((.id | tostring) != $me and ((.display_title // "") | startswith($t))
+                     and (.status as $s | ["queued", "waiting", "pending", "requested"] | index($s)))] | if length > 0 then 1 else 0 end' 2>/dev/null \
+              || echo 0
+          }
           sent=0
           while IFS= read -r c <&3; do
             [ -n "$c" ] || continue
@@ -2029,6 +2062,7 @@ jobs:
               else say "#$n: $why, but $spent re-gates since CI finished spent the budget of $RETRY_MAX; a push, a label flip or the next train re-gates"; fi
               continue
             fi
+            if [ "$(regate_queued "$n" "$head")" = 1 ]; then echo "#$n: $why, but a re-gate of ${head:0:12} is already queued"; continue; fi
             if gh api --method POST "repos/$R/actions/workflows/land.yml/dispatches" \
                  -f ref="$DEPLOY_BRANCH" -f "inputs[pr]=$n" -f "inputs[head]=$head" -f "inputs[attempt]=$((spent + 1))" >/dev/null 2>"$sweep_error"; then
               sent=$((sent + 1)); say "#$n: $why; re-gate dispatched ($((spent + 1)) of $RETRY_MAX on ${head:0:12})"
@@ -2091,17 +2125,21 @@ jobs:
           # RED TRAIN (row G, #9340): a kick for a train whose CI went red never defers: no other run closes it sooner.
           if [[ "${RED:-}" =~ ^[0-9]+$ ]]; then echo "red-train kick for #$RED: screens and builds now, never defers"; exit 0; fi
           pending=""
-          for st in queued waiting pending in_progress; do
-            ids=$(gh api "repos/$R/actions/workflows/land.yml/runs?branch=$DEPLOY_BRANCH&status=$st&per_page=100" \
-              --jq '.workflow_runs[] | select(.event == "push" or .event == "schedule") | .id' 2>/dev/null) || ids=""
-            for id in $ids; do
-              [ "$id" != "$RUN_ID" ] || continue
-              if [ "$st" != in_progress ]; then pending="$id ($st)"; break 2; fi
-              js=$(gh api "repos/$R/actions/runs/$id/jobs?per_page=100" \
-                --jq '[.jobs[] | select(.name == "merge train screen") | .status] | first // ""' 2>/dev/null) || js=""
-              case "$js" in queued|waiting|pending|requested) pending="$id (its screen is $js)"; break 2 ;; esac
-            done
-          done
+          # ONE RUNS LIST (#9658, #9633 row 5a): the branch's newest 100 runs filtered by status in jq, not one list per
+          # status (four GITHUB_TOKEN reads); a pending or running push or cron run is among the newest 100 within minutes.
+          # Not-started runs come first (they defer with no jobs read), then the running ones, as the old status order.
+          # shellcheck disable=SC2016 # jq program, not shell
+          rows=$(gh api "repos/$R/actions/workflows/land.yml/runs?branch=$DEPLOY_BRANCH&per_page=100" \
+            --jq '[.workflow_runs[] | select((.event == "push" or .event == "schedule")
+                     and (.status as $s | ["queued", "waiting", "pending", "in_progress"] | index($s)))]
+                  | sort_by(if .status == "in_progress" then 1 else 0 end) | .[] | "\(.id) \(.status)"' 2>/dev/null) || rows=""
+          while read -r id st; do
+            [ -n "$id" ] && [ "$id" != "$RUN_ID" ] || continue
+            if [ "$st" != in_progress ]; then pending="$id ($st)"; break; fi
+            js=$(gh api "repos/$R/actions/runs/$id/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name == "merge train screen") | .status] | first // ""' 2>/dev/null) || js=""
+            case "$js" in queued|waiting|pending|requested) pending="$id (its screen is $js)"; break ;; esac
+          done <<<"$rows"
           if [ -n "$pending" ]; then
             echo "defer=true" >> "$GITHUB_OUTPUT"
             echo "::notice::train run $pending has not screened yet: it screens and builds; this kick skips both" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -2138,7 +2176,7 @@ jobs:
           elif gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/dispatches" -f ref="$DEPLOY_BRANCH" -f "inputs[stale]=true" >/dev/null; then
             echo "a train opened: the next stack's screen is dispatched (stale sweep)" | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            echo "::warning::could not dispatch the next stack's screen; the :17/:47 cron screens it"
+            echo "::warning::could not dispatch the next stack's screen; the :07/:37 cron screens it"
           fi
 
   train-screen:
@@ -2248,7 +2286,10 @@ jobs:
         run: |
           set -uo pipefail
           R=$GITHUB_REPOSITORY
-          poll=${BUILD_POLL_S:-20}; tries=${BUILD_WAIT_TRIES:-24}
+          # FEWER, LONGER POLLS (#9658, #9633 row 5b): 45 s x 8 = 6 min of wait (was 20 s x 24 = 8 min), each poll a
+          # GITHUB_TOKEN jobs read per building run. A train build takes 2-4 min, so 6 min still covers it; the cap
+          # only fails open (one early screen), and the CONFIRM_S read below still guards the settle race (#9503).
+          poll=${BUILD_POLL_S:-45}; tries=${BUILD_WAIT_TRIES:-8}
           # building <run id>: prints 1 while that run's screen succeeded and its build job is absent or not completed,
           # or (SETTLE RACE, #9503 rec 1: run 48140723798 logged "waited 0" at 19:26:04Z, 5 s after run 48138961821's
           # build job started) its build job started, or its screen succeeded, in the last RECENT_S seconds.

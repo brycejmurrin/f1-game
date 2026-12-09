@@ -1046,7 +1046,8 @@ test("land.yml triggers: pull_request_target (never pull_request), workflow_run 
   // #6536 R3 (48 h, 2026-11-23..25): every type above is a gate input, and GitHub cannot filter this event by label, so
   // thinning happens in resolve's if: and its screens, never by dropping a type. The cron is the sweep's and train's
   // backstop (4 fires in 48 h; Pages workflow_run drives the train): changing it needs new data, not a test edit.
-  assert.deepEqual(on.schedule, [{ cron: "17,47 * * * *" }]);
+  // Minutes 7,37 (#9633): the 2026-12-09 rate-limit audit moved it off :17/:47, clear of the relay sweep's :29.
+  assert.deepEqual(on.schedule, [{ cron: "7,37 * * * *" }]);
   assert.deepEqual(on.push, { branches: [DEPLOY_BRANCH] }, "a deploy-branch push sweeps (docs-only merges start no Pages train)");
   assert.deepEqual(Object.keys(on.workflow_dispatch.inputs), ["pr", "head", "attempt", "stale", "red"], "the immediate re-gate: one PR, the head its budget counts against, the attempt; or the stale-gate sweep, `red` naming a red train (row G, #9340) (no AUTO-SYNC input since 2026-11-03)");
   assert.equal(on.repository_dispatch, undefined);
@@ -1929,6 +1930,60 @@ test("land.yml retry: dispatches each PR once on the deploy branch with attempt+
   assert.equal(r.status, 0, "a failed dispatch warns and leaves the next train to re-gate");
 });
 
+test("land.yml re-gate dedupe (#9658, #9633 row 7): retry and sweep skip a PR/head whose re-gate is queued, not one that runs", () => {
+  const head = "1".repeat(40);
+  const queued = (status, o = {}) => ({ id: 50, status, created_at: new Date(Date.now() - 60000).toISOString().replace(/\.\d{3}Z$/, "Z"),
+    display_title: ghExpr(LAND["run-name"], { event_name: "workflow_dispatch", event: { inputs: { pr: 7, head: o.head || head, attempt: o.attempt || 1 } } }), ...o });
+  const hist = (...runs) => JSON.stringify({ total_count: runs.length, workflow_runs: runs });
+  const posts = (r) => r.calls.filter((c) => c.includes("--method POST") && c.includes("land.yml/dispatches")).length;
+  // retry: the requested re-gate of #7 at `head`.
+  const retry = (runs) => runStep(LAND.jobs.retry.steps.at(-1).run, { ATTEMPT: "0", POST_RETRY: JSON.stringify([{ number: 7, head }]), ARM_RETRY: "", FAKE_DISPATCHES: hist(...runs) });
+  for (const st of ["queued", "waiting", "pending", "requested"]) {
+    const r = retry([queued(st)]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(posts(r), 0, `a ${st} re-gate of the same head reads the live state: no second dispatch`);
+  }
+  assert.equal(posts(retry([queued("in_progress")])), 1, "a running re-gate may have read the state already: dispatch");
+  assert.equal(posts(retry([queued("completed")])), 1);
+  assert.equal(posts(retry([queued("queued", { head: "2".repeat(40) })])), 1, "another head is another re-gate");
+  assert.equal(posts(retry([queued("queued", { attempt: 2 })])), 0, "any attempt of the same PR and head counts");
+  assert.equal(posts(retry([queued("queued", { id: 1 })])), 1, "its own run (GITHUB_RUN_ID) never counts");
+  assert.equal(posts(runStep(LAND.jobs.retry.steps.at(-1).run, { ATTEMPT: "0", POST_RETRY: JSON.stringify([{ number: 7, head }]), ARM_RETRY: "", GH_HISTORY_ERROR: "1" })), 1,
+    "an unreadable run list dispatches, as before");
+  // sweep: #7's gate is older than its last green CI, so it would be re-gated.
+  const sweep = LAND.jobs.sweep.steps.find((st) => st.name.startsWith("Re-gate the land PRs"));
+  const T = (m) => new Date(Date.now() - (40 - m) * 60000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const go = (runs) => runStep(sweep.run, {
+    FAKE_LANDS: JSON.stringify([{ number: 7, headRefOid: head, isDraft: false, labels: [{ name: "land" }], autoMergeRequest: null }]),
+    FAKE_RUNS: JSON.stringify({ workflow_runs: [{ status: "completed", conclusion: "success", created_at: T(0), updated_at: T(5) }] }),
+    FAKE_STATUSES: "[]", STALE_MAX: "4", NOW_TIP: T(1), FAKE_DISPATCHES: hist(...runs) });
+  const s1 = go([queued("queued")]);
+  assert.equal(s1.status, 0, s1.stderr);
+  assert.equal(posts(s1), 0, "the sweep skips a head whose re-gate is queued");
+  assert.equal(posts(go([queued("in_progress")])), 1, "a running re-gate does not stop the sweep");
+  assert.equal(posts(go([])), 1);
+});
+
+test("land.yml train-screen settle poll (#9658, #9633 row 5b): fewer, longer polls; the wait stays >= 6 min and the confirm read stays", () => {
+  const run = LAND.jobs["train-screen"].steps.find((s) => s.id === "settle").run;
+  // Defaults only (no BUILD_POLL_S / BUILD_WAIT_TRIES / CONFIRM_S): `sleep` is faked and logs its seconds.
+  const go = (building) => {
+    const fake = `sleep() { echo "sleep $1" >> "$GH_LOG"; }
+gh() { echo "gh $*" >> "$GH_LOG"; local url=$2 q=""; set -- "\${@:3}"; while [ $# -gt 0 ]; do [ "$1" != --jq ] || q=$2; shift; done;
+  case "$url" in
+    *"/runs?"*) jq -r "$q" <<<'{"workflow_runs":[{"id":5,"event":"push","status":"in_progress"}]}' ;;
+    *"/jobs"*) jq -r "$q" <<<"$JOBS" ;;
+  esac; }`;
+    const r = runStep(`${fake}\n${run}`, { RUN_ID: "99", JOBS: JSON.stringify({ jobs: [{ name: "merge train screen", conclusion: "success" }, { name: "merge train", status: building ? "in_progress" : "completed" }] }) });
+    assert.equal(r.status, 0, r.stderr);
+    return r.calls.filter((c) => c.startsWith("sleep ")).map((c) => Number(c.slice(6)));
+  };
+  const waits = go(true);
+  assert.deepEqual(waits, Array(8).fill(45), "a build that never ends: 8 polls of 45 s (was 24 of 20 s), then screen anyway");
+  assert.ok(waits.reduce((a, b) => a + b, 0) >= 360, "a train build (2-4 min) still fits the wait");
+  assert.deepEqual(go(false), [10], "nobody builds: the settle-race confirm read (#9503) waits CONFIRM_S once, then screens");
+});
+
 test("land.yml retry (P1): only the head of the land queue is re-gated; a stale or unreadable queue never blocks", () => {
   const run = LAND.jobs.retry.steps.at(-1).run;
   const ago = (min) => new Date(Date.now() - min * 60000).toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -2605,7 +2660,7 @@ test("land.yml sweep (finding 5): the per-head budget counts land.yml re-gate DI
   const two = JSON.stringify([...JSON.parse(lands), { ...JSON.parse(lands)[0], number: 8 }]);
   const r = go([], { FAKE_LANDS: two });
   assert.equal(dispatches(r).length, 2);
-  assert.equal(r.calls.filter(c => c.includes("land.yml/runs?event=workflow_dispatch")).length, 1, "one snapshot covers both heads");
+  assert.equal(r.calls.filter(c => c.includes("land.yml/runs?event=workflow_dispatch") && c.includes("per_page=100")).length, 1, "one snapshot covers both heads");
   const refused = message => go([], { FAKE_LANDS: two, GH_CI_READ_ERR: message }).calls.filter(c => c.includes("ci.yml/runs?head_sha="));
   assert.equal(refused("gh: API rate limit exceeded for installation (HTTP 403)").length, 1);
   assert.equal(refused("gh: resource unavailable (HTTP 404)").length, 2);
@@ -2623,7 +2678,7 @@ test("land.yml sweep: no workflow_run path; push is SWEEP_GAP_MIN-capped; unread
   assert.deepEqual([ghExpr(job.if, wr("success")), ghExpr(job.if, wr("failure")), ghExpr(job.if, wr("cancelled"))], [false, false, false],
     "a CI/Pages workflow_run never starts the sweep (cron + stale dispatch + rate-capped push remain)");
   assert.equal(ghExpr(job.if, push), true, "a deploy-branch push still runs the sweep job");
-  assert.equal(ghExpr(job.if, { event_name: "schedule" }), true, "the :17/:47 cron stays");
+  assert.equal(ghExpr(job.if, { event_name: "schedule" }), true, "the :07/:37 cron stays");
   assert.equal(ghExpr(job.if, { event_name: "workflow_dispatch", ref: `refs/heads/${DEPLOY_BRANCH}`, event: { inputs: { stale: "true" } } }), true,
     "manual stale=true dispatch stays");
   assert.deepEqual(LAND.on.workflow_run.workflows, ["CI", "Deploy to GitHub Pages"], "workflow_run stays for resolve/retry, not for sweep");
@@ -4383,7 +4438,7 @@ test("land.yml kick_defer (#9184 row 5): a kick skips its screen and build while
     const fake = `gh() { echo "gh $*" >> "$GH_LOG"; local url=$2 q=""; set -- "\${@:3}"; while [ $# -gt 0 ]; do [ "$1" != --jq ] || q=$2; shift; done;
       [ -z "$FAIL" ] || [[ "$url" != *"$FAIL"* ]] || return 1;
       case "$url" in
-        *"/runs?"*) st=$(sed -n 's/.*status=\\([a-z_]*\\).*/\\1/p' <<<"$url"); jq -r "$q" <<<"$(jq -c --arg s "$st" '{workflow_runs: [.[] | select(.status == $s)]}' <<<"$RUNS")" ;;
+        *"/runs?"*) st=$(sed -n 's/.*status=\\([a-z_]*\\).*/\\1/p' <<<"$url"); jq -r "$q" <<<"$(jq -c --arg s "$st" '{workflow_runs: [.[] | select($s == "" or .status == $s)]}' <<<"$RUNS")" ;;
         *"/jobs"*) id=$(sed -n 's#.*/runs/\\([0-9]*\\)/jobs.*#\\1#p' <<<"$url"); jq -r "$q" <<<"$(jq -c --arg i "$id" '{jobs: [{name: "merge train screen", status: (.[$i] // "completed")}]}' <<<"$JOBS")" ;;
       esac; }`;
     const r = runStep(`${fake}\n${run}`, { RUN_ID: "99", RUNS: JSON.stringify(runs), JOBS: JSON.stringify(jobs), FAIL: fail });
@@ -4393,6 +4448,12 @@ test("land.yml kick_defer (#9184 row 5): a kick skips its screen and build while
   const push = (id, status, event = "push") => ({ id, status, event });
   assert.equal(go([]).out.defer, undefined, "nothing pending: the kick screens");
   assert.equal(go([push(5, "queued")]).out.defer, "true", "a queued push run screens later");
+  // ONE RUNS LIST (#9658, #9633 row 5a): one unfiltered runs read, statuses filtered in jq; not one read per status.
+  const one = go([push(5, "completed"), push(6, "in_progress"), push(7, "waiting")], { 6: "in_progress" });
+  assert.equal(one.out.defer, "true", "a waiting run defers even listed after a running one");
+  assert.deepEqual(one.calls.filter((c) => c.includes("/runs?")).map((c) => /status=/.test(c)), [false], "one runs list, no ?status=");
+  assert.equal(one.calls.filter((c) => c.includes("/jobs")).length, 0, "a not-started run defers before any jobs read");
+  assert.equal(go([push(5, "completed")], { 5: "queued" }).out.defer, undefined, "a completed run never defers");
   assert.equal(go([push(5, "pending", "schedule")]).out.defer, "true", "a pending cron run screens later");
   assert.equal(go([push(99, "queued", "push")]).out.defer, undefined, "its own run never counts");
   // RED TRAIN (row G, #9340): a kick for a red train never defers; no other run closes it sooner.

@@ -89,7 +89,7 @@ const XrUi = (function () {
     const on = inSession();
     _btn.textContent = on ? "EXIT VR" : _enterPrompt ? "TAP TO ENTER VR" : "ENTER VR";
     _btn.setAttribute("aria-label", on ? "Exit VR" : _enterPrompt ? "Tap to enter VR" : "Enter VR");
-    _btn.setAttribute("aria-pressed", on ? "true" : "false");
+    Dom.paintPressed(_btn, on);
   }
 
   // A handheld (phone / tablet), not a headset browser: Quest, Pico and Wolvic

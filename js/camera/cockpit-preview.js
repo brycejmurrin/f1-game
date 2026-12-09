@@ -34,7 +34,7 @@ const CockpitPreview = (function () {
       const state = snapshot(angle);
       status.textContent = "Stationary preview · " + CockpitOpts.CHOICES.body.labels[state.body] + " · " +
         CockpitOpts.CHOICES.interior.labels[state.interior] + " · " + CockpitOpts.CHOICES.wheel.labels[state.wheel];
-      for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.angle === angle));
+      for (const b of buttons) Dom.paintPressed(b, b.dataset.angle === angle);
       try { if (iframe.contentWindow.CockpitPreviewFrame) iframe.contentWindow.CockpitPreviewFrame.set(state); }
       catch (e) { status.textContent = "Preview unavailable. Your cockpit choices are saved."; Log.warn("game", "cockpit preview", e); }
     }

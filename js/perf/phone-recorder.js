@@ -416,7 +416,7 @@ const PhoneRecorder = (function () {
     _ui.auto.disabled = gpu;
     _ui.auto.textContent = auto && !gpu ? "STOP AUTO" : "AUTO SOAK";
     _ui.rec.disabled = auto;
-    _ui.rec.setAttribute("aria-pressed", r.isOn() ? "true" : "false");
+    Dom.paintPressed(_ui.rec, r.isOn());
     _ui.share.disabled = !have; _ui.copy.disabled = !have;
     if (!_ui.status.dataset.msg) {
       _ui.status.textContent = gpu ? "GPU test " + (GpuTestRun.status().state || "") + " · " + fmt(r.elapsedMs()) : auto ? "auto soak " + (SoakRun.status().state || "") + " · " + fmt(r.elapsedMs()) + " · " + r.count() + " samples" : r.isOn() ? "recording · " + fmt(r.elapsedMs()) + " · " + r.count() + " samples"

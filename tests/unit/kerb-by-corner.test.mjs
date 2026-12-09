@@ -42,7 +42,7 @@ for (const id of IDS) {
     const n = track.n, L = track.total;
     for (const sp of spans) {
       let sausage = 0;
-      for (let k = sp.k0; k < sp.k1; k++) {
+      for (let k = sp.k0; k <= sp.k1; k++) {
         const i = ((k % n) + n) % n, s = (i + 0.5) * L / n, x = sp.side * (track.hw[i] + 0.5);
         if (Tracks.kerbStyleAt(track, s, x) !== "sausage") continue;
         sausage++;
