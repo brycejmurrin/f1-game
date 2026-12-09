@@ -123,3 +123,43 @@ test("sectorWetness is pure of the arc clock: same t, same values", () => {
   G.raceT = 40; wa.tick(0);
   assert.deepEqual(Array.from(wa.sectorWetness()), a);
 });
+
+test("a local shower enters a timing sector before its first wetness center", () => {
+  // Built lap lengths rounded to metres, the same precision used to seed the cell.
+  for (const { id, total, sectors, dur, t, wet, dry, where } of [
+    { id: "Vegas", total: 6209, sectors: [0.2899, 0.6219], dur: 250, t: 317.5, wet: 0.29, dry: 0.32, where: [1, 2] },
+    { id: "Brands Hatch", total: 3887, sectors: [0.36, 0.65], dur: 130, t: 166, wet: 0.0003, dry: 0.04, where: [1, 3] },
+    { id: "Qatar", total: 5390, sectors: [0.3, 0.65], dur: 130, t: 132, wet: 0.28, dry: 0.27, where: [1, 2] },
+  ]) {
+    const { G, wa } = boot();
+    G.track = { total, def: { sectors } };
+    wa.changeable = true;
+    wa.plan = { to: "rain", dur };
+    const arc = wa.startChangeable();
+    assert.ok(arc?.cell, `${id}: local shower fixture`);
+    if (id === "Vegas") {
+      G.raceT = 300;
+      wa.tick(0);
+      assert.deepEqual(Array.from(arc.where), [1], "Vegas: only S1 reports rain before the boundary crossing");
+    }
+    G.raceT = t;
+    wa.tick(0);
+    assert.ok(wa.rainfallAt(wet * total) > 0, `${id}: rain reaches past the sector boundary`);
+    assert.equal(wa.rainfallAt(dry * total), 0, `${id}: the shower still has an edge`);
+    assert.deepEqual(Array.from(arc.where), where, `${id}: the published geography follows the cloud`);
+    const grid = Array.from(wa.sectorWetness());
+    for (const { sector, wet: meanWet, raining } of wa.rainSectors()) {
+      const samples = grid.filter((_, i) => {
+        const frac = (i + 0.5) / grid.length;
+        return sector === (frac < sectors[0] ? 1 : frac < sectors[1] ? 2 : 3);
+      });
+      assert.equal(raining, where.includes(sector), `${id} S${sector}: rain flag`);
+      assert.ok(Math.abs(meanWet - samples.reduce((sum, value) => sum + value, 0) / samples.length) < 1e-7,
+        `${id} S${sector}: wetness still averages the original grid`);
+    }
+    G.raceT = arc.cell.life + 1;
+    wa.tick(0);
+    assert.deepEqual(Array.from(arc.where), [], `${id}: the expired shower no longer covers any sector`);
+    assert.ok(Array.from(wa.sectorWetness()).some((w) => w > 0), `${id}: the road is still wet after expiry`);
+  }
+});
