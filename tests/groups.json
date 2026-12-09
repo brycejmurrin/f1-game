@@ -1462,6 +1462,8 @@
     "tests/unit/sheetshape-registry.test.mjs",
     "tests/unit/shell-ids.test.mjs",
     "tests/unit/ship-filter-paths.test.mjs",
+    "// #9578 m2: tools/shot/ argv readers keep their old argv → value table after moving onto cli-args.mjs.",
+    "tests/unit/shot-argv-table.test.mjs",
     "// shot.mjs --batch / --jpeg / --raster parse (no Chromium).",
     "tests/unit/shot-jobs.test.mjs",
     "// Shared survey runner: CLI and MCP manifests match, and colliding gallery names stay distinct.",
