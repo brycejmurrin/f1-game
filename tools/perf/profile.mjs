@@ -28,7 +28,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync, execFileSync } from "node:child_process";
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
-import { exitIfHelp, parseFlags } from "../lib/cli-args.mjs";
+import { exitIfHelp, parseFlags, argReader } from "../lib/cli-args.mjs";
 import { aggregate, diff, formatDiff, formatTable, intervalStats, supportsCaptureKey, profileScenario, profileScenarioSignature, profileComparability, profileOptionProblem } from "./lib.mjs";
 const CAPTURE_SRC = ["js/render/three/tlx.js", "js/render/glx/glx.js", "js/render/webgpu/wgx.js"];   // where a ref reads the apex26.wgxCapture switch
 
@@ -49,13 +49,7 @@ Boolean switches json/capture/help take no assigned value.
 Default track vegas, mode spans, frames 40, repeat 1. Output: artifacts/profiles/.`);
 parseFlags(argv, ["--mode", "--frames", "--steps", "--warm", "--repeat", "--base", "--json", "--capture", "--cpu-throttle", "--help"]);
 
-function flag(name, dflt) {
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === name) return argv[i + 1];
-    if (argv[i].startsWith(name + "=")) return argv[i].slice(name.length + 1);
-  }
-  return dflt;
-}
+const flag = argReader(argv, { stop: "", emptyEq: "empty", missing: "next" });
 const VALUED = new Set(["--mode", "--frames", "--steps", "--warm", "--repeat", "--base", "--cpu-throttle"]);
 const positional = argv.filter((a, i) => !a.startsWith("--") && !VALUED.has(argv[i - 1]));
 const track = positional[0] || "vegas";

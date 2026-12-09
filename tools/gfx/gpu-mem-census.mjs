@@ -24,7 +24,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startStaticServer, launchChromium, shutdown, WEBGPU_LAVAPE_CHROMIUM_ARGS, WEBGPU_LAVAPE_ENV, WEBGPU_CENSUS_ARM, adapterMismatch } from "../lib/harness.mjs";
 import { gpuMemInitSource, gpuMemSnapshot } from "./gpu-mem-webgpu.mjs";
-import { exitIfHelp } from "../lib/cli-args.mjs";
+import { exitIfHelp, argReader } from "../lib/cli-args.mjs";
 import { tlxCensusInit } from "../lib/census-hooks.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -37,13 +37,7 @@ exitIfHelp(argv, `usage: node tools/gfx/gpu-mem-census.mjs [track=monaco] [--war
   Requested GPU allocation estimates by format on TLX's WebGL2 path, from the allocation calls (allocation estimates, not a driver number).
   Link calls are stubbed unless --real-link, so the scene reaches steady state quickly under SwiftShader.`);
 
-function flag(name, dflt) {
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === name) return argv[i + 1];
-    if (argv[i].startsWith(name + "=")) return argv[i].slice(name.length + 1);
-  }
-  return dflt;
-}
+const flag = argReader(argv, { stop: "", emptyEq: "empty", missing: "next" });
 const VALUED = new Set(["--warm", "--json", "--visits"]);
 const track = argv.filter((a, i) => !a.startsWith("--") && !VALUED.has(argv[i - 1]))[0] || "monaco";
 const WARM = Number(flag("--warm", 60));
