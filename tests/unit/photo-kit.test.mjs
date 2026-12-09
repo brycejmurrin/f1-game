@@ -12,6 +12,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const srcFile = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 const camTuneVm = {
@@ -24,6 +25,7 @@ const camTuneVm = {
 function load() {
   const ctx = { ...camTuneVm };
   vm.runInNewContext(srcFile("js/camera/offsets.js"), ctx, { filename: absSrc("js/camera/offsets.js") });
+  loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   vm.runInNewContext(
     fs.readFileSync(path.join(ROOT, "js/camera/photo-looks.js"), "utf8") + "\n" +
     fs.readFileSync(path.join(ROOT, "js/camera/photo-kit.js"), "utf8") + "\nthis.exported = PhotoKit;",
@@ -233,6 +235,7 @@ function bootPhotoCam(scale = 0.7) {
   Object.assign(sb, camTuneVm);
   sb.window = sb;
   const ctx = vm.createContext(sb);
+  loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   for (const f of [
     "js/core/log.js", "js/core/mat4.js", "js/camera/offsets.js", "js/input/bindings.js", "js/input/pad-menu.js",
     "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js",

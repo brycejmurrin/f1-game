@@ -25,6 +25,7 @@ import { symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { boot as bootInput, fakePad } from "../helpers/key-binds-rig.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 // syncRotateBlocker writes the pause card through Screens.go. This slice does not
@@ -183,6 +184,7 @@ function boot() {
   });
   sb.window = sb;
   const ctx = vm.createContext(sb);
+  loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   for (const f of ["js/core/log.js", "js/core/mat4.js", "js/camera/offsets.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js", "js/render/shared/driving-line.js", "js/camera/photo-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   const G = {
     $: (id) => dom.byId(id), gfx: {},
