@@ -1325,20 +1325,6 @@ function create(G) {
     slotsOrigin = "title";
   }
 
-  // NEW CAREER field gate — empty name, non-3-letter code, number outside 1–99
-  // must not write a save. Career.start() would otherwise fill defaults.
-  function draftErrors(d) {
-    const out = {};
-    if (!d || !String(d.name || "").trim()) out.name = "Enter a name";
-    const code = String(d && d.code || "").trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(code)) out.code = "Code must be 3 letters";
-    // Ratings are keyed by code: a grid or hire code would race on that driver's ratings.
-    else if (typeof DriverRatings !== "undefined" && (Object.hasOwn(DriverRatings.BASE, code) || Object.hasOwn(DriverRatings.HIRES, code))) out.code = "Code already on the grid";
-    const n = d && d.num;
-    if (!Number.isInteger(n) || n < 1 || n > 99) out.num = "Number must be 1–99";
-    return out;
-  }
-
   $("cr-back").onclick = () => {
     // Hub-opened picker only: climb back to the hub through openCareer(). If the
     // live career was just DELETED, Career.load() re-homed to another save, and
@@ -1382,7 +1368,7 @@ function create(G) {
     // be reached and NEW CAREER would silently go racing instead.
     if (!Career.active()) {
       if (!draft) return;   // #cr-go is hidden on the slot picker (no draft yet); a click by id there threw on draft.flavour (F3)
-      const errs = draftErrors(draft);
+      const errs = CareerSetupUI.draftErrors(draft);
       if (Object.keys(errs).length) {
         draftFieldErr = errs;
         buildSetupPanes();

@@ -182,8 +182,7 @@ test("NEW CAREER START is gated on name / 3-letter code / number 1–99", () => 
   };
   vm.createContext(ctx);
   vm.runInContext(setup, ctx, { filename: absSrc("js/career/career-setup-ui.js") });
-  const gate = js.slice(js.indexOf("  function draftErrors(d)"), js.indexOf('  $("cr-back").onclick'));
-  vm.runInContext(gate + "\n" + handler, ctx, { filename: absSrc("js/career/career-ui.js") });
+  vm.runInContext(handler, ctx, { filename: absSrc("js/career/career-ui.js") });
   button.onclick();
   assert.deepEqual(calls, [
     ["rebuild", ["name", "Enter a name"], ["code", "Code must be 3 letters"], ["num", "Number must be 1–99"]],
@@ -199,9 +198,7 @@ test("NEW CAREER NUMBER validates the complete input value before starting", () 
   const field = setup.slice(setup.indexOf('    const numIn = addField("NUMBER"'), setup.indexOf('    numIn.min ='));
   const ctx = { draft: { name: "Test Driver", code: "TST", num: 99 }, onInput: null,
     addField(_label, _value, _max, onInput) { ctx.onInput = onInput; return {}; } };
-  const source = read("js/career/career-ui.js");
-  const gate = source.slice(source.indexOf("  function draftErrors(d)"), source.indexOf('  $("cr-back").onclick'));
-  vm.runInNewContext(field + gate + ";globalThis.errors = draftErrors;", ctx,
+  vm.runInNewContext(setup + "\n" + field + "\nglobalThis.errors = CareerSetupUI.draftErrors;", ctx,
     { filename: absSrc("js/career/career-setup-ui.js") });
   for (const value of ["1e2", "1.5", "100", "0", "-1", "", " ", "1e309", "not a number"]) {
     ctx.onInput(value);
@@ -216,9 +213,7 @@ test("NEW CAREER NUMBER validates the complete input value before starting", () 
 
 test("NEW CAREER CODE refuses a grid or hire code (ratings are keyed by code)", () => {
   const setup = read("js/career/career-setup-ui.js");
-  const source = read("js/career/career-ui.js");
-  const gate = source.slice(source.indexOf("  function draftErrors(d)"), source.indexOf('  $("cr-back").onclick'));
-  const make = (extra) => vm.runInNewContext(gate + "\ndraftErrors", { ...extra },
+  const make = (extra) => vm.runInNewContext(setup + "\nCareerSetupUI.draftErrors", { ...extra },
     { filename: absSrc("js/career/career-setup-ui.js") });
   const errors = make({ DriverRatings: { BASE: { VER: [] }, HIRES: { OKO: [] } } });
   const d = (code) => ({ name: "Test Driver", code, num: 7 });
