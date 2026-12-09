@@ -1796,8 +1796,10 @@ from the battery and fires on a flat one; the allowance is the only limiter. Gra
 Walls sit at the per-node barrier limit from `Tracks.wallAt`: a hard per-tick lateral clamp (`WallClamp`, `js/physics/wall-clamp.js`) with slide-along and a speed scrub; `Collide` keeps a soft post-contact barrier clamp after car-to-car resolution.
 Cars collide as ~4.8 × 2.0 m oriented boxes: lateral push + small speed loss.
 AI: follow racing-line offset = -curvatureAhead * k, brake by curvature, tier
-speed + rubber-band by difficulty (EASY/NORMAL/HARD). Start: the full grid (`gridUp()`; default grid rule
-`random` via `raceGrid` — `tier` is one rule and what a networked race forces), five red lights (1 s apart) then out. Race =
+speed + rubber-band by difficulty (EASY/NORMAL/HARD). Start: the full grid (`gridUp()`), five red lights
+(1 s apart) then out. A one-off race defaults to `raceGrid = "quali"`. A scripted start without a qualifying
+result can use `tier` for that start and restore the saved rule. Network play substitutes `tier` specifically
+for the `random` rule so peers agree on the grid. Race =
 `GAME_LAPS` (3). HUD (DOM): pos/lap/laptime/best, speed km/h, energy bar, OT
 indicator, gaps, minimap canvas 2D. Penalty: a repeating ladder — three
 warnings, +5 s on the 4th cut (announced in-race), then the warning count
