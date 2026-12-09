@@ -2369,6 +2369,33 @@ test("main --build fail-fast (#8075 row 5): a unit failure in a running train ru
   assert.equal(wait.find((w) => w.p === "pulls/90"), undefined, "a failure a quarantined spec may explain waits for the run to end");
 });
 
+// #9628 replay (train #9612): `Structural guards (tooling A)` failed on an expired Re-measure-by note that failed on
+// the base too (fixed by #9615). The runner's log carries ANSI colour; once read and stripped, toolingFails finds the
+// file and classifyRed calls it the tip's red: no suspects. With every log unread the build says BLIND and records it.
+test("#9628 replay: a coloured tooling-A log reads as the tip's red; every log unread closes red BLIND on the train body", async () => {
+  const { stripAnsi, toolingFails, classifyRed } = await import("../../tools/ci/merge-train.mjs");
+  const name = "every docs/notes Re-measure-by date is in the future";
+  const raw = LOG([`\x1b[32m[tooling-fast] PASS  1/295 ${UT("a")} duration=1s\x1b[0m`,
+    `\x1b[31m[tooling-fast] FAIL  2/295 ${UT("notes-remeasure")} duration=1s exit=1\x1b[0m`,
+    "[tooling-fast]   | failed 1 subtest(s):", `[tooling-fast]   | \x1b[31mnot ok 4 - ${name}\x1b[0m`,
+    "[tooling-fast]   |   error: 'a note Re-measure-by 2026-12-08 is past'", "[tooling-fast] FAIL 1 of 295"]);
+  assert.equal(toolingFails(raw).size, 0, "unstripped, the coloured FAIL line is not at the line start");
+  const fails = toolingFails(stripAnsi(raw));
+  assert.deepEqual([...fails.keys()], [UT("notes-remeasure")]);
+  const asked = [];
+  assert.deepEqual(classifyRed({ fails, tipNames: (files) => (asked.push(files), [name]) }),
+    { cause: "tip", sig: [UT("notes-remeasure")], why: `every failing test also fails on the train's base (${UT("notes-remeasure")})` });
+  assert.deepEqual(asked, [[UT("notes-remeasure")]]);
+  // BLIND: the run's one failed unit job's log unread → the red stands (a car's red) and the body records it.
+  const job = { id: 1, name: "Structural guards (tooling A)", conclusion: "failure", steps: [{ name: "Run tests", conclusion: "failure" }] };
+  const w = await ffBuild({ checkRun: { app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }, run: { id: 79, status: "completed", conclusion: "failure" }, jobs: [job], logs: {} });
+  const body = w.find((x) => x.p === "pulls/90").body.body;
+  const j = JSON.parse(/<!-- merge-train-result (\{.*\}) -->/.exec(body)[1]);
+  assert.equal(j.outcome, "red");
+  assert.equal(j.blind, "1/1");
+  assert.equal(j.cause, undefined, "blind: no cause is guessed");
+});
+
 test("main --build quarantine-aware cause (#8075 row 4): a red whose failed specs are all quarantined closes stale with a cause; its specs keep riding", async () => {
   const job = { id: 2, name: "Selected specs (change-aware gate)", conclusion: "failure", steps: [{ name: "Run specs", conclusion: "failure" }] };
   const w = await ffBuild({ checkRun: { app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }, run: { id: 78, status: "completed", conclusion: "failure" }, jobs: [job], logs: { 2: QSPEC }, failed: [QX] });
