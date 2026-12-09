@@ -57,7 +57,8 @@ Bryce's scheme (2026-11-25 ~02:44Z, relayed by the orchestrator). Every issue, w
 
 Ownership is not a label of this scheme: `lane:*` on the PR and `claimed` on the issue (§Lane). `node
 tools/ci/issue-labels.mjs` lists open issues with no type, two types or no area (GETs only; exit 2 when any).
-Fix a row with the one-label recipe above, after reading the issue.
+Fix a row, after reading the issue, with the recipe above or its tool: `node tools/ci/issue-labels.mjs --issues n,m
+--add a,b --remove c` (one POST per issue, one DELETE per removal; refuses the hooks' names; `--dry-run`).
 
 **Families** (colours are meaning-coded in `.github/labels.json`, Bryce's pick 2026-11-25: red stop/veto, amber
 attention, green merge flow, pastel areas, grey `source:*`, purple dispatch; `.github/workflows/labels-sync.yml`, dispatched by Bryce,
@@ -80,7 +81,8 @@ Deleted by Bryce 2026-11-25 (rows gone, so the labels sync never re-creates them
 The one home for what a `TASK` session writes (hunt, audit, survey, review, Gardener survey, plan); its brief may name
 another output, and the brief wins. Default, D-059 (2026-11-26):
 
-1. **Staging issue.** One `tracking` issue, `source:hunt` (a Gardener: `source:gardener`) plus its areas, whose body
+1. **Staging issue.** Create every issue with `node tools/ci/gh-post.mjs --new-issue --title "…" --body-file <f>
+   --label <name>…` (fan comments out with `gh-post --each <dir>`), never a raw `gh api` POST. One `tracking` issue, `source:hunt` (a Gardener: `source:gardener`) plus its areas, whose body
    is a checklist with one row per verified finding (`file:line`, mechanism in one clause, owner issue or PR or "not
    filed yet"). The detailed note may live on the session's branch, unmerged, linked by branch and head sha; no
    docs PR unless the brief names one (Bryce, 2026-11-25).

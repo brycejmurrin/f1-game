@@ -1,33 +1,130 @@
 #!/usr/bin/env node
-// gh-post.mjs — post one issue/PR comment in ONE call, the standard footer appended once (#8053 R2).
-// @doc Posts an issue/PR comment from a file or stdin with the Claude Code footer once; prints its URL.
+// gh-post.mjs — post one issue/PR comment in ONE call, the standard footer appended once (#8053 R2); also create an
+// issue (--new-issue) or post a directory of comments in order (--each), #9588 m1.
+// @doc Posts an issue/PR comment, a new issue (--new-issue) or one comment per <n>.md file (--each), footer once.
 // @section runner
 // @skill steward
 //
 //   node tools/ci/gh-post.mjs --pr <n> --body-file <file> [--dry-run]
 //   printf '%s\n' 'claims #123 — cloud:session_…' | node tools/ci/gh-post.mjs --issue 123
+//   node tools/ci/gh-post.mjs --new-issue --title "<t>" --body-file <file> [--label a]... [--dry-run]
+//   node tools/ci/gh-post.mjs --each <dir> [--dry-run]
 //
 // Replaces the two-call post (a body-file Write, then `gh api … -F body=@file`). It writes through github-api.mjs,
 // which bash-guard.py never sees, so it refuses what the guard refuses (lib/write-guard.mjs): a body starting
-// `decision:`. An empty body is refused. Exit: 0 posted (or --dry-run printed), 1 refused / usage, 3 API error.
+// `decision:`, and a new issue carrying a label only Bryce or the orchestrator adds (github_rules.py
+// create_labels_refusal). An empty body is refused. --new-issue resolves --body-file itself (cwd, then the repo
+// root), creates the issue, then adds every --label in ONE POST for that issue (#9594, Bryce's N5) and prints the
+// number. --each posts `<dir>/<n>.md` on issue n in ascending n, stops at the first failure and lists what it did
+// not post. Exit: 0 posted (or --dry-run printed), 1 refused / usage, 3 API error.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { api } from "./github-api.mjs";
-import { bodyRefusal, parseArgs, withFooter } from "./lib/write-guard.mjs";
+import { api as githubApi } from "./github-api.mjs";
+import { OWNER_ONLY_LABELS, bodyRefusal, parseArgs, withFooter } from "./lib/write-guard.mjs";
+import { ORCH_ADD_LABELS } from "./issue-labels.mjs";
 
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const USAGE = `usage: node tools/ci/gh-post.mjs (--issue <n> | --pr <n>) [--body-file <file>] [--dry-run]
-  Posts one comment (body from --body-file, else stdin), appends the standard footer once, prints the comment URL.`;
+       node tools/ci/gh-post.mjs --new-issue --title "<t>" --body-file <file> [--label <name>]... [--dry-run]
+       node tools/ci/gh-post.mjs --each <dir> [--dry-run]
+  Posts one comment (body from --body-file, else stdin), appends the standard footer once, prints the comment URL.
+  --new-issue creates an issue (footer once), adds its labels in one POST, prints "created #<n> <url>".
+  --each posts <dir>/<n>.md as a comment on issue n, ascending n, one call per file; stops at the first failure.`;
 
 const readStdin = () => { try { return fs.readFileSync(0, "utf8"); } catch { return ""; } };
+const errText = (r) => `${r.error}${r.message ? `: ${r.message}` : ""}`;
 
-export function main(argv, { post = (n, body) => api(`issues/${n}/comments`, { method: "POST", body: { body } }),
-  stdin = readStdin, readFile = (f) => fs.readFileSync(f, "utf8"), log = console.log } = {}) {
+/** A --body-file path as written, else under the repo root (a session's cwd is not always the root). */
+export function resolveBodyPath(p, { root = ROOT, exists = fs.existsSync } = {}) {
+  const here = path.resolve(p);
+  if (exists(here) || path.isAbsolute(p)) return here;
+  const atRoot = path.resolve(root, p);
+  return exists(atRoot) ? atRoot : here;
+}
+
+/** Why a new issue may not carry these labels, else null (github_rules.py create_labels_refusal, non-orchestrator). */
+export function createLabelsRefusal(names) {
+  const bad = [...new Set(names.map((x) => String(x).trim().toLowerCase()))].filter((x) => OWNER_ONLY_LABELS.has(x) || ORCH_ADD_LABELS.has(x)).sort();
+  return bad.length ? `refused: creating an issue that carries ${bad.join(", ")} reads as Bryce's own click; create it without, then ask (needs-decision plus one comment).` : null;
+}
+
+/** The `<n>.md` files of a --each directory, ascending n, and the names it ignores. Pure. */
+export function eachPlan(names) {
+  const files = names.filter((f) => /^\d{1,7}\.md$/.test(f)).map((f) => ({ n: Number(f.slice(0, -3)), file: f })).sort((a, b) => a.n - b.n);
+  return { files, ignored: names.filter((f) => !/^\d{1,7}\.md$/.test(f)).sort() };
+}
+
+function newIssue(a, { api, readFile, log, root }) {
+  const title = String(a.values["--title"] ?? "").trim();
+  const labels = a.seq.filter((s) => s.name === "--label").map((s) => String(s.value).trim()).filter(Boolean);
+  if (!title || a.values["--body-file"] === undefined) { log(`gh-post --new-issue needs --title and --body-file\n${USAGE}`); return 1; }
+  const file = resolveBodyPath(a.values["--body-file"], { root });
+  let raw;
+  try { raw = readFile(file); } catch (e) { log(`gh-post: cannot read ${file}: ${e.message}`); return 1; }
+  if (!String(raw || "").trim()) { log(`gh-post refused: ${file} is empty`); return 1; }
+  const why = bodyRefusal(raw) || createLabelsRefusal(labels);
+  if (why) { log(`gh-post ${why}`); return 1; }
+  const body = withFooter(raw);
+  if (a.flags.has("--dry-run")) {
+    log(`gh-post --dry-run: would create issue "${title}"${labels.length ? ` then POST labels [${labels.join(", ")}] in one call` : ""}:\n${body}`);
+    return 0;
+  }
+  const c = api("issues", { method: "POST", body: { title, body } });
+  const n = c.json?.number;
+  if (c.error || !n) { log(`gh-post: creating the issue failed: ${c.error ? errText(c) : "no number in the reply"}`); return 3; }
+  if (labels.length) {
+    const l = api(`issues/${n}/labels`, { method: "POST", body: { labels } });
+    if (l.error) { log(`gh-post: created #${n} ${c.json.html_url || ""} but adding labels [${labels.join(", ")}] failed: ${errText(l)}`); return 3; }
+  }
+  log(`created #${n} ${c.json.html_url || ""}`.trim());
+  return 0;
+}
+
+function each(a, { api, readFile, readDir, log }) {
+  const dir = path.resolve(a.values["--each"]);
+  let names;
+  try { names = readDir(dir); } catch (e) { log(`gh-post: cannot read ${dir}: ${e.message}`); return 1; }
+  const { files, ignored } = eachPlan(names);
+  if (!files.length) { log(`gh-post --each: no <n>.md files in ${dir}`); return 1; }
+  if (ignored.length) log(`gh-post --each: ignoring ${ignored.join(", ")} (not <n>.md)`);
+  const bodies = [];
+  for (const f of files) {
+    let raw;
+    try { raw = readFile(path.join(dir, f.file)); } catch (e) { log(`gh-post: cannot read ${f.file}: ${e.message}`); return 1; }
+    const why = !String(raw || "").trim() ? "refused: empty body" : bodyRefusal(raw);
+    if (why) { log(`gh-post ${f.file} ${why} (nothing posted)`); return 1; }
+    bodies.push({ ...f, body: withFooter(raw) });
+  }
+  if (a.flags.has("--dry-run")) { for (const b of bodies) log(`gh-post --dry-run: would post ${b.file} on #${b.n} (${b.body.length} chars)`); return 0; }
+  for (let i = 0; i < bodies.length; i++) {
+    const b = bodies[i];
+    const r = api(`issues/${b.n}/comments`, { method: "POST", body: { body: b.body } });
+    if (r.error) {
+      log(`gh-post: posting ${b.file} on #${b.n} failed: ${errText(r)}`);
+      log(`gh-post --each: stopped; not posted: ${bodies.slice(i).map((x) => x.file).join(", ")}`);
+      return 3;
+    }
+    log(r.json?.html_url || `posted ${b.file} on #${b.n}`);
+  }
+  return 0;
+}
+
+export function main(argv, { api = githubApi, post = (n, body) => api(`issues/${n}/comments`, { method: "POST", body: { body } }),
+  stdin = readStdin, readFile = (f) => fs.readFileSync(f, "utf8"), readDir = (d) => fs.readdirSync(d), log = console.log, root = ROOT } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
-  const a = parseArgs(argv, { values: ["--issue", "--pr", "--body-file"], bools: ["--dry-run"] });
+  const a = parseArgs(argv, { values: ["--issue", "--pr", "--body-file", "--title", "--label", "--each"], bools: ["--dry-run", "--new-issue"], multi: ["--label"] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
+  const modes = ["--issue", "--pr", "--each"].filter((m) => m in a.values).length + (a.flags.has("--new-issue") ? 1 : 0);
+  if (modes !== 1) { log(USAGE); return 1; }
+  if (a.flags.has("--new-issue")) return newIssue(a, { api, readFile, log, root });
+  if (("--title" in a.values) || a.seq.length) { log(`--title and --label go with --new-issue\n${USAGE}`); return 1; }
+  if ("--each" in a.values) {
+    if ("--body-file" in a.values) { log(`--each reads its own files; drop --body-file\n${USAGE}`); return 1; }
+    return each(a, { api, readFile, readDir, log });
+  }
   const n = a.values["--issue"] ?? a.values["--pr"];
-  if (("--issue" in a.values) === ("--pr" in a.values) || !/^\d{1,7}$/.test(n || "")) { log(USAGE); return 1; }
+  if (!/^\d{1,7}$/.test(n || "")) { log(USAGE); return 1; }
   let raw;
   try { raw = a.values["--body-file"] !== undefined ? readFile(a.values["--body-file"]) : stdin(); }
   catch (e) { log(`gh-post: cannot read ${a.values["--body-file"]}: ${e.message}`); return 1; }

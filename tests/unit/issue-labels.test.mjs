@@ -1,10 +1,11 @@
 // issue-labels — the label-scheme audit (tools/ci/issue-labels.mjs): one type, at least one area:*, PRs skipped,
-// the verdict line and exit codes, every TYPE present in .github/labels.json, and that the CLI only ever GETs.
+// the verdict line and exit codes, every TYPE present in .github/labels.json, that the audit CLI only ever GETs, and
+// the write mode's call sequence and refusals (#9588 m2).
 // No network: `api` is a stand-in. Every check is an exact equality.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { TYPES, gapsOf, audit, render, labelsJsonNames, main } from "../../tools/ci/issue-labels.mjs";
+import { TYPES, gapsOf, audit, render, labelsJsonNames, main, ORCH_ADD_LABELS, guardOrchAdd, writePlan } from "../../tools/ci/issue-labels.mjs";
 
 test("gaps: no type, two types and no area are each named; source/phone/needs-device are never required", () => {
   assert.deepEqual(gapsOf(["bug", "area:ui"]), []);
@@ -49,4 +50,53 @@ test("labels.json rows are what labels-sync.yml can apply: unique names, 6-hex c
   const bad = rows.filter((l) => !/^[0-9a-f]{6}$/.test(l.color) || !(l.description.length >= 1 && l.description.length <= 100)).map((l) => l.name);
   assert.deepEqual(bad, []);
   assert.equal(new Set(rows.map((l) => l.name)).size, rows.length);
+});
+
+// Write mode (#9588 m2): per issue ONE POST carrying every add (#9594, Bryce's N5), then one DELETE per removal; the
+// hooks' refused names; the stop at the first failure. The refused-name constant is pinned to github_rules.py.
+
+test("parity: ORCH_ADD_LABELS equals .claude/hooks/github_rules.py's set", () => {
+  const py = fs.readFileSync(new URL("../../.claude/hooks/github_rules.py", import.meta.url), "utf8");
+  assert.deepEqual([...guardOrchAdd(py)].sort(), [...ORCH_ADD_LABELS].sort(), "github_rules.py ORCH_ADD_LABELS changed: update tools/ci/issue-labels.mjs");
+  assert.notDeepEqual([...guardOrchAdd(py.replace(/^ORCH_ADD_LABELS\s*=\s*\{/m, '$&"freeze", '))].sort(), [...ORCH_ADD_LABELS].sort());
+});
+
+test("write: the call sequence is one POST per issue then one DELETE per removal, issue by issue", () => {
+  const seen = [], out = [];
+  const api = (p, o = {}) => (seen.push([o.method, p, o.body]), { json: [] });
+  assert.equal(main(["--add", "claimed,lane:claude", "--remove", "ready,needs owner", "--issues", "5,6"], { api, log: (l) => out.push(l) }), 0);
+  assert.deepEqual(seen, [
+    ["POST", "issues/5/labels", { labels: ["claimed", "lane:claude"] }],
+    ["DELETE", "issues/5/labels/ready", undefined],
+    ["DELETE", "issues/5/labels/needs%20owner", undefined],
+    ["POST", "issues/6/labels", { labels: ["claimed", "lane:claude"] }],
+    ["DELETE", "issues/6/labels/ready", undefined],
+    ["DELETE", "issues/6/labels/needs%20owner", undefined],
+  ]);
+  assert.equal(writePlan({ remove: ["ready"], issues: ["5"] }).calls.length, 1, "remove only: no POST");
+});
+
+test("write: refuses hold and config-ok either way, priority and ratchet-raise adds, and bad input, before any call", () => {
+  const seen = [];
+  const api = (p, o = {}) => (seen.push(p), { json: [] });
+  const run = (argv) => main(argv, { api, log: () => {} });
+  for (const argv of [["--add", "hold"], ["--remove", "Hold"], ["--add", "config-ok"], ["--remove", "config-ok"],
+    ["--add", "bug,priority"], ["--add", "ratchet-raise"], ["--add", "x", "--remove", "x"], []]) {
+    assert.equal(run([...argv, "--issues", "5"]), 1, argv.join(" "));
+  }
+  assert.equal(run(["--add", "bug", "--issues", "5,abc"]), 1);
+  assert.equal(run(["--add", "bug"]), 1);
+  assert.deepEqual(seen, []);
+  assert.equal(writePlan({ remove: ["priority", "ratchet-raise"], issues: ["5"] }).error, undefined, "removing an orchestrator label is not a hook refusal");
+});
+
+test("write: stops at the first failure and names what it did not do; --dry-run calls nothing", () => {
+  const seen = [], out = [];
+  const api = (p, o = {}) => (seen.push(p), p === "issues/5/labels/ready" ? { error: "HTTP 404", message: "Label does not exist" } : { json: [] });
+  assert.equal(main(["--add", "bug", "--remove", "ready", "--issues", "5,6"], { api, log: (l) => out.push(l) }), 3);
+  assert.deepEqual(seen, ["issues/5/labels", "issues/5/labels/ready"]);
+  assert.equal(out.at(-1), "issue-labels: stopped; not done: POST issues/6/labels; DELETE issues/6/labels/ready");
+  const dry = [];
+  assert.equal(main(["--add", "bug", "--issues", "7", "--dry-run"], { api: () => { throw new Error("no call"); }, log: (l) => dry.push(l) }), 0);
+  assert.deepEqual(dry, ["would POST issues/7/labels [bug]"]);
 });
