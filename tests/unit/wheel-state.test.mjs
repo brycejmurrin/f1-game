@@ -235,6 +235,23 @@ test("ABS level: default off; medium/full cap front lock vs off (#3983)", () => 
   assert.ok(full.minK >= med.minK - 1e-9, `full no worse than medium: ${full.minK} vs ${med.minK}`);
 });
 
+test("chassis shortfall includes ABS and TC demand cuts", () => {
+  const { WheelState } = load();
+  WheelState.setEnabled(true, false);
+  const brake = opts({ braking: true, aReqF: -20.6, aReqR: -3.5 });
+  const drive = opts({ thrOn: true, aReqR: 10 });
+  const run = (level, kappaF, kappaR, demand) => {
+    WheelState.setAssistLevel(level, false);
+    const c = { speed: 32, vwF: 32 * (1 + kappaF), vwR: 32 * (1 + kappaR), kappaF, kappaR };
+    return WheelState.stepPlayer(c, demand).shortfall;
+  };
+  assert.equal(run("off", -0.14, 0, brake), 0);
+  assert.equal(run("full", -0.05, 0, brake), 0);
+  assert.ok(run("full", -0.14, 0, brake) > 0.35);
+  assert.equal(run("off", 0, 0.2, drive), 0);
+  assert.ok(run("full", 0, 0.2, drive) > 0.4);
+});
+
 // #7741 (#7613 row 5 = A): ABS means all four wheels. Rear brake demand ~2× the rear's capacity locked the rear
 // with ABS selected because only the front demand was clamped. ABS pulses (latch past |κ| = abs, hold, release), and
 // the medium threshold sits past the lock readout's start, as on the front, so the bound is on the 30-step mean;

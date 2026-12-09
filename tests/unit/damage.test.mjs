@@ -137,6 +137,16 @@ test("wall: the pin's rising edge books one strike on the wall side; a kiss book
   assert.equal(D.state(k).hits, 0);
 });
 
+test("a steep tail-first wall strike damages the rear wing", () => {
+  const { Damage: D } = load();
+  const c = car({ x: -8, speed: -5, yawVis: -Math.PI / 2, wasOnWall: true });
+  D.observe(c, 1 / 60, 60);
+  const hit = D.state(c);
+  assert.equal(hit.hits, 1);
+  assert.ok(hit.rw > 0);
+  assert.equal(hit.fwL + hit.fwR, 0);
+});
+
 test("wall (#6715): a strike inside a car-contact cool-down books its excess over the last booked severity", () => {
   const { Damage: D } = load();
   const strike = (c) => { D.observe(c, 1 / 60, 90); c.wasOnWall = true; D.observe(c, 1 / 60, 90); };

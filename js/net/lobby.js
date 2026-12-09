@@ -692,11 +692,12 @@ const NetLobby = (function () {
         beginRace();
       });
       // A guest that left the quali sheet never reaches finishStart on its own; the host's qgo is its GO.
-      onGuestStart(QGO, () => {
+      onGuestStart(QGO, (d) => {
         if (!qualiAborted || !settingsCurrent() || settingsNeedsReady) return;
+        if (d.grid && d.revision !== settingsRevision) return;
         qualiAborted = false;
         close();
-        finishStart();
+        finishStart(d.grid);
       });
       // Lobby-phase LEFT (the race phase's carries `wire`, handled by NetPlay):
       // the host saying another guest's connection closed. Only the host may
@@ -1328,7 +1329,7 @@ const NetLobby = (function () {
     const { reportQuali, reportQualiLive } = NetPlay.qualiReporters(
       (type, data) => broadcast(type, data), () => !!session);
 
-    async function finishStart() {
+    async function finishStart(friendGrid) {
       if (!session) {   // all connections closed: q-go already closed the sheet, a silent return was a blank screen (H3-8)
         const wasGuest = role === "guest";
         cancel(); if (G.quitToMenu) G.quitToMenu();
@@ -1353,7 +1354,7 @@ const NetLobby = (function () {
         // car objects that makeCars() then replaced, so owns() never matched
         // and the rival's slot ran as AI while our own pose parked on the
         // old grid.
-        const outcome = await G.startRace();
+        const outcome = await G.startRace(friendGrid);
         if (!current()) return; // cancel/re-entry owns a different room, including failure cleanup
         // Every failed exit ends the lobby's hold on qualifying: left true,
         // Quali.persistOrder skipped saving for the rest of the page session.
@@ -1368,7 +1369,11 @@ const NetLobby = (function () {
           if (G.netPlay && G.netPlay.setOnStop) G.netPlay.setOnStop(restoreOwnRules);
           close(); return;
         }
-        if (role === "host") broadcast(QGO, null);   // guests that backed out of quali are waiting for this
+        if (role === "host") {
+          const grid = friendQualifying && G.cars?.length
+            ? G.cars.slice().sort((a, b) => a.gridPos - b.gridPos).map((c) => c.driverId) : null;
+          broadcast(QGO, grid ? { revision: settingsRevision, grid } : null);
+        }
       } catch (e) {
         if (!current()) return;
         say("Could not start the race: " + (e && e.message), true);

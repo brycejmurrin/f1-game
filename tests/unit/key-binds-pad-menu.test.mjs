@@ -512,6 +512,25 @@ test("an open camera picker takes the pad and the phone: D-pad moves it, A picks
 });
 
 // #6835 (#6544 r9): LT/RT page a pane but were never consumed, so a trigger held to page leaked as pedal on close.
+test("camera picker A selects a view without arming GAS TOGGLE", () => {
+  const { Input, sb, fire } = boot();
+  let open = true, clicks = 0;
+  sb.CamPicker = { visible: () => open };
+  sb.UiLayers.inRace = () => true;
+  sb.MenuNav = { activeLayer: () => null, FOCUSABLE: "button" };
+  sb.document.activeElement = { tagName: "BUTTON", disabled: false, matches: () => true,
+    closest: (sel) => sel === '[role="menu"]' ? {} : null, click() { clicks++; open = false; } };
+  const pad = fakePad(sb, fire, "Xbox Wireless Controller");
+  Input.setHoldMode({ throttle: "toggle", lookBack: "hold" });
+  Input.poll();
+  pad.press(0); Input.poll();
+  pad.release(0); Input.poll();
+  assert.equal(clicks, 1);
+  assert.equal(Input.throttleLevel(), 0);
+  pad.press(0); Input.poll();
+  assert.equal(Input.throttleLevel(), 1, "a fresh A press outside the picker still toggles throttle");
+});
+
 test("#6835 RT held to page a pane is not gas after the menu closes, until it is released", () => {
   const h = menuRig();
   const pad = fakePad(h.sb, h.fire, "Xbox Wireless Controller");

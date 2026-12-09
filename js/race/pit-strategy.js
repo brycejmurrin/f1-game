@@ -12,7 +12,7 @@ var PitStrategy = (function () {
 
   /** `lane`: the PitLane instance's own reads and writes this half calls (all hoisted declarations there). */
   function create(G, lane) {
-    const { z, enabled, limit, estimate, nextFor, nextSlot, refreshAiNext, setNext, arm, toEntry, cautionLevel } = lane;
+    const { z, enabled, limit, estimate, nextFor, nextSlot, refreshAiNext, setNext, arm, toEntry, toService, cautionLevel } = lane;
     // ── STRATEGY ─────────────────────────────────────────────────────────────
     // The plan is AiDrive's (AiStrategy.stintPlan); here is the race state it needs and the state its decisions
     // write, beside the pit state machine rather than in game.js (ratcheted, and this is not game-loop work).
@@ -254,7 +254,7 @@ var PitStrategy = (function () {
       return WeatherArc.showerStopPays(arc, want, entry, finish, lossS(), entryPaid) ? want : 0;
     }
     const aiWorld = { persona: "ai", laps: 0, flagOut: false, flyingOwns: false, caution: 0, wantTread: 0, wetness: 0,
-      track: null, cars: null, isOut: (o) => RaceControl.isOut(o), tyres: null };
+      track: null, cars: null, isOut: (o) => RaceControl.isOut(o), tyres: null, treadLapsLeft: null };
     function think(c) {
       const plan = c && c.pitPlan;
       if (c && c.pitNext && !c.human && !c.local) refreshAiNext(c);   // armed, before the early return below
@@ -275,6 +275,9 @@ var PitStrategy = (function () {
       const w = aiWorld;   // one scratch record refilled per call: think() only reads it, nothing keeps it (#9440)
       w.laps = G.lapsTarget; w.caution = cautionNow(); w.wantTread = wantTread; w.wetness = _wetLast;
       w.track = G.track; w.cars = G.cars; w.tyres = G.tyres;
+      const trackM = w.track && w.track.total;
+      w.treadLapsLeft = wrongTread && trackM > 0
+        ? Math.max(0, lapsToFlag(c) - (clamp(c.s, 0, trackM) + (toService ? toService(c) : 0)) / trackM) : null;
       const why = AiPitWall.think(c, w);
       if (!why) return "";
       const want = aiClassFor(c, wantTread, wrongTread);

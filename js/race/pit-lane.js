@@ -76,7 +76,7 @@ var PitLane = (function () {
     const { planFor, twoCompoundApplies, lapsToFlag, owesCompound, compoundDue, pinnedStops, setPinnedStops, lossS, lossAt,
       planInfo, nextCode, windowOf, replan, stepBegin, stepEnd, flagNow, recommendedTread, think,
       ownedTyres, ownedRecords, pickFor, aiClassFor } = PitStrategy.create(G,
-      { z, enabled, limit, estimate, nextFor, nextSlot, refreshAiNext, setNext, arm, toEntry, cautionLevel });
+      { z, enabled, limit, estimate, nextFor, nextSlot, refreshAiNext, setNext, arm, toEntry, toService, cautionLevel });
 
     /** The plan's class for the stop this car is on or heading to. In the box
      *  before the fit, pitStops already counts THIS stop (slot = pitStops);
@@ -252,6 +252,11 @@ var PitLane = (function () {
       const zz = z(), t = G.track;
       if (!zz || !t || !c || !inWindow(zz, c.s, t.total)) return -1;
       return boxThroughFor(c, zz, t.total) - throughM(zz, c.s, t.total);
+    }
+
+    function toService(c) {
+      const zz = z(), t = G.track;
+      return zz && t ? M4.wrapMod(zz.sIn + boxThroughFor(c, zz, t.total) - c.s, t.total) : 0;
     }
 
     /** Metres from this car FORWARD to the pit entry, 0 once inside the window. */
@@ -559,6 +564,10 @@ var PitLane = (function () {
      *  the HUD's held cue must agree with the cap. */
     function held(c) {
       return inLane(c) || onClosedLane(c) || (!!c && c.pitState === "out" && roadOf(c) === "exit");
+    }
+
+    function outsideQueue(c) {
+      return inLane(c) || (c?.pitState === "out" && roadOf(c) === "exit" && Tracks.inPitLane(G.track, c.s, c.x));
     }
 
     /** Inside the window at all — the arc test alone, without the lateral one. */
@@ -1261,7 +1270,7 @@ var PitLane = (function () {
     // toBox / roadOf / committing / boxBusy / setNext / inWindow stay module-
     // local (create internals + tests via PitLane.inWindow); nothing outside
     // reads them on the instance. session-stub may still stub extras.
-    return { zoneOf: () => z(), releaseTrack, limit, approachV, entryV, exitV, stopAnim, inLane, onClosedLane, held,
+    return { zoneOf: () => z(), releaseTrack, limit, approachV, entryV, exitV, stopAnim, inLane, onClosedLane, held, outsideQueue,
              arm, update, reset, clearArm, info, serviceCar, planFor, think, stepBegin, stepEnd,
              pickFor, recommendedTread, ownedTyres, choices, selectNext, estimate, commitFrac, toEntry, cue,
              worthStopping, canWork, addWork, workS: WORK_S,

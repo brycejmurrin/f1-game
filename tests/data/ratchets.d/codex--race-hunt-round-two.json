@@ -1,0 +1,14 @@
+{
+  "files": {
+    "js/game.js": {
+      "codeLines": 7,
+      "lines": 8
+    },
+    "js/net/lobby.js": {
+      "lines": 5
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 960
+  }
+}

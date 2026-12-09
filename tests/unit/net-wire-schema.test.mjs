@@ -53,10 +53,10 @@ const SAMPLES = {
   bye: {},
   left: { wire: 2, why: "bye" },
   qabort: null,
-  qgo: null,
+  qgo: { revision: 2, grid: ["ferrari:0", "mercedes:0"] },
 };
 // Rows whose payload carries nothing: any value decodes to the one frozen {}.
-const EMPTY_ROWS = new Set(["armed", "bye", "qabort", "qgo"]);
+const EMPTY_ROWS = new Set(["armed", "bye", "qabort"]);
 // Rows that decode to a plain bounded copy their owner validates further.
 const STRUCT_ROWS = new Set(["strategy", "hello", "settings", "caution"]);
 const TYPES = Object.keys(NetWire.ROWS);
