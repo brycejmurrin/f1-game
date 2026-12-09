@@ -223,6 +223,57 @@ test("setTierHold pins the upper ladder too (measurement pin)", () => {
   assert.equal(r.PerfGov.extrasShed(), 0);
 });
 
+test("holding a provisional extras shed pins the active rung until release", () => {
+  const r = rig("extreme", { tlx: true, gpu: () => 30 });
+  r.PerfGov.setAutoRes(false);
+  const load = (i) => (i % 20 === 0 ? 10 : 30);   // sustained pressure, independent of the extras rung
+  r.run(load, 45);
+  assert.equal(r.GQ.shed(), 1, "first shed awaits verification");
+  assert.equal(r.GQ.feature("ssgi"), false);
+  r.PerfGov.setTierHold(true);
+  assert.equal(r.timerOn(), false);
+  const held = [];
+  r.run(load, 1300, held);
+  assert.deepEqual([...new Set(held)], ["1.000|0|1"], "a failed shed trial cannot advance or roll back under hold");
+  assert.equal(r.GQ.shed(), 1);
+  assert.equal(r.GQ.feature("ssgi"), false);
+  r.PerfGov.setTierHold(false);
+  assert.equal(r.timerOn(), true);
+  r.run(load, 400);
+  assert.ok(r.GQ.shed() > 1, "release permits a fresh shed under sustained pressure");
+});
+
+test("holding a provisional extras restore pins the restored rung when load returns", () => {
+  const r = rig("extreme", { tlx: true });
+  r.PerfGov.setAutoRes(false);
+  r.run((i) => (i % 20 === 0 ? 10 : 29 - 3 * r.GQ.shed()), 900);
+  const before = r.GQ.shed();
+  assert.ok(before > 1, "load left several extras shed");
+  for (let i = 0; i < 1000 && r.GQ.shed() === before; i++) r.run(() => 10, 1);
+  assert.equal(r.GQ.shed(), before - 1, "first restore awaits verification");
+  const enabled = r.on();
+  r.PerfGov.setTierHold(true);
+  const held = [];
+  r.run(() => 45, 600, held);
+  assert.deepEqual([...new Set(held)], [`1.000|0|${before - 1}`], "load cannot trigger the old restore rollback");
+  assert.equal(r.on(), enabled);
+});
+
+test("releasing a short hold does not revive a stale extras shed trial", () => {
+  let gpu = 30;
+  const r = rig("extreme", { tlx: true, gpu: () => gpu });
+  r.PerfGov.setAutoRes(false);
+  const load = (i) => (i % 20 === 0 ? 10 : 30);
+  r.run(load, 45);
+  assert.equal(r.GQ.shed(), 1, "first shed awaits verification");
+  r.PerfGov.setTierHold(true);
+  r.PerfGov.setTierHold(false);
+  gpu = 2;   // a new extras shed would be refused on this CPU-bound workload
+  const released = [];
+  r.run(load, 600, released);
+  assert.deepEqual([...new Set(released.map((sample) => sample.split("|")[2]))], ["1"]);
+});
+
 test("explicit desktop extras at High can be shed under load", () => {
   const r = rig("high", { tlx: true, choices: { ssgi: true } });
   assert.equal(r.GQ.detail(), 0);

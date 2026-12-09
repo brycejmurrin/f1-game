@@ -112,7 +112,7 @@ const DEGRADE_OVER = 2.3;      // degrade at floor+2.3
 const RESTORE_WITHIN = 0.6;    // restore once the EMA is back within 0.6 of the floor
 
 // Why: docs/GOVERNOR-RATIONALE.md §gov-12.
-let _pendingVerify = null;   // {kind:"scale"|"tier", prev, ema} for the last unverified step
+let _pendingVerify = null;   // last unverified scale, tier or extras step
 const VERIFY_MARGIN = 0.5;
 const VERIFY_COOL = 5000;   // ms: the wait after a step that made things worse
 // Why: docs/GOVERNOR-RATIONALE.md §gov-13.
@@ -826,15 +826,14 @@ return {
     if (_pendingVerify && _pendingVerify.kind === "scale") _pendingVerify = null;
     if (_live) _govCoolMs = Math.max(_govCoolMs, VERIFY_COOL);   // see _live: never before the first race tick
   },
-  // The ladder pin described at _tierHold. Same pending-verify hygiene as
-  // setAutoRes, for the TIER kind: a provisional step must not be "reverted"
-  // by the evaluation after the hold lands, and releasing the hold must not
-  // let a stale verdict from before it revert a rung either.
+  // Hold both feature ladders at their current rung. Discard their pending
+  // trials so verification cannot continue a shed or revert a rung during or
+  // after the hold. A pending resolution trial still belongs to setAutoRes.
   tierHold: () => _tierHold,
   setTierHold: (on) => {
     _tierHold = !!on;
     _syncGpuTimer();
-    if (_pendingVerify && _pendingVerify.kind === "tier") _pendingVerify = null;
+    if (_pendingVerify?.kind !== "scale") _pendingVerify = null;
     if (_live) _govCoolMs = Math.max(_govCoolMs, VERIFY_COOL);
   },
   // SwiftShader / llvmpipe / soft-blit paths: intro shortcuts and one shared
