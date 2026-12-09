@@ -157,6 +157,31 @@ test("parity and survey reject missing or conflicting selectors before dispatch"
   }
 });
 
+test("raw CLI replays the exact hosted Portimão two-shot dry run from the checkout root", async t => {
+  const hosted = new Client({ name: "survey-presentation-fixture", version: "1" });
+  const { command, args } = JSON.parse(fs.readFileSync(path.join(ROOT, ".mcp.json"), "utf8")).mcpServers["apex-tools"];
+  const env = cleanEnv({ APEX_MCP_MOCK: "1" });
+  t.after(() => hosted.close());
+  await hosted.connect(new StdioClientTransport({ command, args, cwd: ROOT, env }));
+
+  const rawArgs = {
+    track: "portimao", preset: "custom", fracs: [0.2, 0.315], cam: "park", backend: "webgl2",
+    gl: "swiftshader", profile: "preview", async: true, dryRun: true,
+  };
+  const hostedPlan = await hosted.callTool({
+    name: "apex_shot_survey", arguments: { ...rawArgs, outputLevel: "full" },
+  });
+  const raw = spawnSync("bash", ["./tools/mcp/apex-tools-mcp.sh", "call", "apex_shot_survey", JSON.stringify(rawArgs)],
+    { cwd: ROOT, encoding: "utf8", env });
+  assert.equal(raw.status, 0, raw.stderr);
+  const plan = JSON.parse(raw.stdout);
+  assert.deepEqual(hostedPlan.structuredContent, plan);
+  assert.deepEqual([plan.ok, plan.dryRun, plan.track, plan.preset], [true, true, "portimao", "custom"]);
+  assert.deepEqual(plan.shots.map(({ frac, cam }) => [frac, cam]), [[0.2, "park"], [0.315, "park"]]);
+  assert.deepEqual([plan.options.backend, plan.options.gl, plan.options.profile, plan.options.async],
+    ["webgl2", "swiftshader", "preview", true]);
+});
+
 test("the gateway advertises and plans five typed survey tracks without widening memory census", async t => {
   const upstream = new Client({ name: "survey-schema-upstream", version: "1" });
   const { command, args } = JSON.parse(fs.readFileSync(path.join(ROOT, ".mcp.json"), "utf8")).mcpServers["apex-tools"];

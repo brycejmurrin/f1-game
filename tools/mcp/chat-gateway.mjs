@@ -16,6 +16,7 @@ import {compareGatewayCatalog, contractInputSchema, doctorWithCatalog, hostToolN
 import {apexBrowserRunnerCanCancel, apexJobNeedsCleanupDetail, apexJobUsesBrowser, EXTERNAL_BROWSER_ENDPOINTS} from './apex-job-browser-policy.mjs';
 import {createCapturePilot} from './capture-pilot.mjs';
 import {resolveWorkflow} from './apex-workflows.mjs';
+import {presentMcpResult} from '../agent/output.mjs';
 import { isMain } from "../lib/is-main.mjs";
 
 export const UPSTREAMS = ['apex-tools','apex-lsp','js-debugger','playwright-official','chrome-devtools'];
@@ -61,11 +62,12 @@ export const GATEWAY_TOOLS = new Map([
 ]);
 const PREFIXES = UPSTREAMS.map(name => [name.replaceAll('-', '_') + '__', name]);
 const APEX = 'apex-tools';
+const APEX_HELP = 'apex_tools__apex_help';
 const TOOL_TIMEOUT = 180000;
 const MAX_STATUS_WAITS = 4;
 const APEX_BACKGROUND = new Set(['apex_profile', 'apex_hud_shot', 'apex_hud_survey', 'apex_hud_mock', 'apex_capture_set']);
 const APEX_READS = new Set(['apex_tools__apex_status', 'apex_tools__apex_job_status',
-  'apex_tools__apex_catalog', 'apex_tools__apex_help', 'apex_tools__apex_evidence_pack',
+  'apex_tools__apex_catalog', APEX_HELP, 'apex_tools__apex_evidence_pack',
   'apex_tools__apex_evidence_compare', 'apex_tools__apex_track_model_usage', 'apex_tools__apex_sim_trace',
   'apex_tools__apex_harness_sessions', 'apex_tools__apex_harness_issue', 'apex_tools__apex_harness_inbox']);
 
@@ -79,6 +81,19 @@ function textResult(text, isError = false) {
 
 function structuredResult(body) {
   return {content: [{type: 'text', text: JSON.stringify(body)}], structuredContent: body};
+}
+
+function inputProperties(name) {
+  if (name === 'apex_tools__apex_doctor') return {hostToolNames: hostToolNamesSchema};
+  if (!DEBUG_LEASE_TOOLS.has(name)) return null;
+  return {ifOwner: {type: 'string', pattern: OWNER_RECEIPT.source,
+    description: name === DEBUG_CHROME
+      ? 'Current unowned browser receipt for start, or current owned receipt after detach for stop.'
+      : 'Current browser ownership receipt. Refresh after attach or detach.'}};
+}
+
+function addInputProperties(inputSchema, properties) {
+  return {...inputSchema, properties: {...inputSchema.properties, ...properties}};
 }
 
 function apexOccupancy(status) {
@@ -219,12 +234,12 @@ export async function createGateway({
     }, CATALOG_NOTIFY_MS);
   }
 
-  function invalidateFamily(name) {
+  function evictFamily(name) {
     const listing = listings.get(name);
-    if (!listing) return;
+    if (!listing) return false;
     listings.delete(name);
     listing.controller.abort(CATALOG_CHANGED);
-    notifyCatalogChange();
+    return true;
   }
 
   async function connectUpstream(name) {
@@ -246,22 +261,23 @@ export async function createGateway({
       const client = await cached;
       if (!ownsUpstream(name) && client instanceof Client && !client.transport && clients.get(name) === cached) {
         clients.delete(name);
-        invalidateFamily(name);
+        if (evictFamily(name)) notifyCatalogChange();
       }
     }
     if (closed) throw new Error('Gateway is closed');
     if (!clients.has(name)) {
       const pending = connectUpstream(name).then(client => {
         client.setNotificationHandler?.(ToolListChangedNotificationSchema, () => {
-          if (!closed && clients.get(name) === pending) invalidateFamily(name);
+          if (closed || clients.get(name) !== pending) return;
+          evictFamily(name);
+          notifyCatalogChange();
         });
         const onclose = client.onclose;
         client.onclose = () => {
           onclose?.call(client);
           if (closed || clients.get(name) !== pending) return;
           // Leave unresolved stateful connections available for explicit release.
-          if (ownsUpstream(name)) notifyCatalogChange();
-          else invalidateFamily(name);
+          if (ownsUpstream(name) || evictFamily(name)) notifyCatalogChange();
         };
         return client;
       }).catch(error => {
@@ -291,22 +307,14 @@ export async function createGateway({
           const {allOf: _formatConstraints, ...inputSchema} = tool.inputSchema;
           exposed.inputSchema = inputSchema;
         }
-        if (DEBUG_LEASE_TOOLS.has(key)) {
-          exposed.inputSchema = {...tool.inputSchema, properties: {...tool.inputSchema?.properties,
-            ifOwner: {type: 'string', pattern: OWNER_RECEIPT.source,
-              description: key === DEBUG_CHROME
-                ? 'Current unowned browser receipt for start, or current owned receipt after detach for stop.'
-                : 'Current browser ownership receipt. Refresh after attach or detach.'}}};
-        }
+        const properties = inputProperties(key);
+        if (properties) exposed.inputSchema = addInputProperties(exposed.inputSchema, properties);
         routes.set(key, {upstream: name, original: tool.name, tool: exposed});
       }
       cursor = list.nextCursor;
       if (cursor !== undefined && seen.has(cursor)) throw new Error('Repeated catalog cursor');
       if (cursor !== undefined) seen.add(cursor);
     } while (cursor !== undefined);
-    const doctor = routes.get('apex_tools__apex_doctor');
-    if (doctor) doctor.tool.inputSchema = {...doctor.tool.inputSchema,
-      properties: {...doctor.tool.inputSchema.properties, hostToolNames: hostToolNamesSchema}};
     return routes;
   }
 
@@ -370,10 +378,20 @@ export async function createGateway({
 
   async function routeFor(name) {
     const scope = PREFIXES.find(([prefix]) => name.startsWith(prefix));
-    const catalog = scope && await family(...scope);
-    const route = catalog?.routes.get(name);
-    if (!route) throw new Error('Unknown tool: ' + name);
-    return {...route, catalog};
+    if (scope) {
+      const upstreamName = scope[1];
+      const unavailable = () => new McpError(ErrorCode.InternalError, 'Upstream catalog unavailable', {
+        reason: 'catalog_unavailable', [OUTCOME_META]: {stage: 'discovery', dispatch: 'not_dispatched'},
+        upstream: upstreamName,
+      });
+      let catalog;
+      try { catalog = await family(...scope); }
+      catch { throw unavailable(); }
+      const route = catalog.routes.get(name);
+      if (route) return {...route, catalog};
+      if (!catalogStillCurrent(upstreamName, catalog)) throw unavailable();
+    }
+    throw new McpError(ErrorCode.InvalidParams, 'Unknown tool: ' + name);
   }
 
   function routeClient(route) {
@@ -596,7 +614,7 @@ export async function createGateway({
       const client = clients.get(active.upstream);
       if (client) await (await client).close();
       clients.delete(active.upstream);
-      invalidateFamily(active.upstream);
+      if (evictFamily(active.upstream)) notifyCatalogChange();
       setOwner(null);
     }
     return textResult('Browser ownership released.');
@@ -702,6 +720,22 @@ export async function createGateway({
     return dispatch(route, args, signal, timing);
   }
 
+  async function fullHelp(args, properties, signal, timing) {
+    const response = await directCall(APEX_HELP, args, signal, timing);
+    const body = response.structuredContent;
+    if (response.isError || body?.ok !== true || body.tool !== args.tool || !body.inputSchema) return response;
+    const updated = {...body, inputSchema: addInputProperties(body.inputSchema, properties)};
+    // The native Apex help payload mirrors structuredContent in its first text block.
+    const [nativeText, ...extraContent] = response.content;
+    const result = {...response, structuredContent: updated, content: [
+      {...nativeText, type: 'text', text: JSON.stringify(updated)}, ...extraContent,
+    ]};
+    if (!Object.hasOwn(result._meta ?? {}, 'apex/agent-output')) return result;
+    const {'apex/agent-output': _nativeReceipt, ...meta} = result._meta;
+    // The saved original must contain the same gateway schema as the full reply.
+    return presentMcpResult({...result, _meta: meta}, {root, tool: 'apex-tools/apex_help', level: 'full'});
+  }
+
   function queueLsp(run, timing) {
     const start = timing?.now();
     const queued = () => {
@@ -739,7 +773,7 @@ export async function createGateway({
       signal?.throwIfAborted();
       return name === BROWSER_STATUS ? browserStatus(args, signal) : gatewayContract(args, signal, timing);
     }
-    if (name === 'apex_tools__apex_help' && GATEWAY_TOOLS.has(args?.tool)) {
+    if (name === APEX_HELP && GATEWAY_TOOLS.has(args?.tool)) {
       signal?.throwIfAborted();
       if (Object.keys(args).some(key => !['tool', 'outputLevel'].includes(key)) ||
           (args.outputLevel !== undefined && !['compact', 'diagnostic', 'full'].includes(args.outputLevel))) {
@@ -747,6 +781,10 @@ export async function createGateway({
       }
       const {name: tool, description, inputSchema} = GATEWAY_TOOLS.get(args.tool);
       return Promise.resolve(structuredResult({ok: true, tool, description, inputSchema}));
+    }
+    if (name === APEX_HELP && args?.outputLevel === 'full' && typeof args.tool === 'string' && args.variant === undefined) {
+      const properties = inputProperties('apex_tools__' + args.tool);
+      if (properties) return fullHelp(args, properties, signal, timing);
     }
     if (isStatusWait(name, args)) return statusWait(name, args, signal, timing);
     // The Apex leaf validates the durable job identity and shares duplicate
