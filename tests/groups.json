@@ -323,6 +323,8 @@
     "// reads back what capture() wrote, so any drift from JSON semantics is a",
     "// rewind into a state the car was never in. Tested AGAINST the round trip.",
     "tests/unit/coach-clone.test.mjs",
+    "// #9577 m3: the coach tip classifier as a recorded table (advice/brakeUse/following), pinned across its carve.",
+    "tests/unit/coach-tips-characterization.test.mjs",
     "tests/unit/cockpit-preview.test.mjs",
     "// No road through the cockpit sides: lower-side frustum rays vs the cockpit build, 16:9-2.2:1.",
     "tests/unit/cockpit-side-occlusion.test.mjs",
