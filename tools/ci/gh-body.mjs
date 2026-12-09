@@ -45,7 +45,11 @@ usage: node tools/ci/gh-body.mjs (--pr <n> | --issue <n>) [--tick <prefix> [--ev
     [--lease <30m|4h> [--owner <host:id>]] [--head] [--prepend <line>] [--allow-shrink] [--dry-run]
   Each op edits exactly one body line; 0 or 2+ matches refuse with the candidates and nothing is written.
   --prepend puts a line first; when the first line already starts with the same **key:** it is replaced instead.
-  A result under 50% of the current body's length is refused unless --allow-shrink (never hand-PATCH a body).`;
+  A result under 50% of the current body's length is refused unless --allow-shrink (never hand-PATCH a body).
+READS (one GET per issue, nothing written):
+  node tools/ci/gh-body.mjs --issues 7,8,9 [--fields title,labels,state]   one tab-separated row per issue
+  node tools/ci/gh-body.mjs --issue 7 --section "Members"                  one heading's section (--pr or --issues too)
+  --fields: number,title,state,labels,assignees,author,comments,updated,created,closed,pr,milestone,url`;
 
 const ITEM = /^([ \t]*[-*][ \t]+)\[([ xX~])\][ \t]*(.*)$/;
 const NOW = /^(\*\*)?now:(\*\*)?\s*/i;
@@ -246,6 +250,76 @@ export function applyOp(body, op, value, extra = {}) {
   return { error: `unknown op ${op}` };
 }
 
+/** What --fields may name, each read off the one issue GET (#9591 m2); labels and assignees join with ",". */
+export const READ_FIELDS = {
+  number: (j) => j.number, title: (j) => j.title, state: (j) => j.state_reason && j.state === "closed" ? `closed:${j.state_reason}` : j.state,
+  labels: (j) => (j.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean).join(","),
+  assignees: (j) => (j.assignees || []).map((u) => u?.login).filter(Boolean).join(","), author: (j) => j.user?.login,
+  comments: (j) => j.comments, updated: (j) => j.updated_at, created: (j) => j.created_at, closed: (j) => j.closed_at,
+  pr: (j) => (j.pull_request ? "pr" : "issue"), milestone: (j) => j.milestone?.title, url: (j) => j.html_url,
+};
+export const READ_DEFAULT = ["title", "labels", "state"];
+
+/** One tab-separated row for an issue: `#<n>\t<field>…`; an empty field reads "-", tabs and newlines become spaces. Pure. */
+export function issueRow(n, json, fields = READ_DEFAULT) {
+  const cell = (v) => (v === undefined || v === null || v === "" ? "-" : String(v).replace(/[\t\r\n]+/g, " "));
+  return [`#${n}`, ...fields.map((f) => cell(READ_FIELDS[f](json || {})))].join("\t");
+}
+
+/** The section under one markdown heading: { text } from the heading line to the line before the next heading of the
+ *  same or a higher level (fenced lines never count as headings), trailing blank lines dropped; or { error,
+ *  candidates }. The heading matches case-insensitively, `#`s and `**` ignored: an exact text first, else the one
+ *  heading that starts with it. Pure. */
+export function sectionCut(body, heading) {
+  const want = String(heading || "").trim().replace(/^#+\s*/, "").toLowerCase();
+  if (!want) return { error: "section: an empty heading" };
+  const { lines, tags } = scan(body);
+  const heads = [];
+  lines.forEach((raw, i) => {
+    const m = !tags[i].fence && !tags[i].comment && /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$/.exec(raw.replace(/\r$/, ""));
+    if (m) heads.push({ i, level: m[1].length, text: m[2].replace(/\*\*/g, "").trim() });
+  });
+  const exact = heads.filter((h) => h.text.toLowerCase() === want);
+  const hits = exact.length ? exact : heads.filter((h) => h.text.toLowerCase().startsWith(want));
+  if (hits.length !== 1) {
+    return { error: `section "${heading}" matched ${hits.length} headings; ${hits.length ? "the matches" : "the headings"}:`,
+      candidates: (hits.length ? hits : heads).map((h) => `    ${"#".repeat(h.level)} ${h.text}`) };
+  }
+  const h = hits[0], next = heads.find((x) => x.i > h.i && x.level <= h.level);
+  const out = lines.slice(h.i, next ? next.i : lines.length).map((l) => l.replace(/\r$/, ""));
+  while (out.length > 1 && !out.at(-1).trim()) out.pop();
+  return { text: out.join("\n") };
+}
+
+/** The read-only route (#9591 m2): `--issues a,b,c [--fields …]` prints one row per issue, `--issue|--pr <n> --section
+ *  "<heading>"` prints that section (with --issues, each issue's under a `== #<n>` line). One GET per issue, no write.
+ *  Exit: 0 read, 1 usage / no such section, 3 API error. */
+export function readMain(v, ops, { get, log }) {
+  if (ops.length) return log(`gh-body: --issues / --section are read-only; drop the edit ops (${ops.map((o) => o.flag).join(" ")})`), 1;
+  if ("--issues" in v && ("--pr" in v || "--issue" in v)) return log("gh-body: --issues takes the list; drop --pr / --issue"), 1;
+  if ("--fields" in v && "--section" in v) return log("gh-body: --fields goes with the row read, --section with the section read; pick one"), 1;
+  if ("--fields" in v && !("--issues" in v)) return log("gh-body: --fields goes with --issues a,b,c"), 1;
+  const list = "--issues" in v ? String(v["--issues"]).split(",").map((s) => s.trim().replace(/^#/, "")).filter(Boolean) : [v["--pr"] ?? v["--issue"]];
+  if (!list.length || list.some((x) => !/^\d{1,7}$/.test(x || ""))) return log(`gh-body: expected issue numbers, got ${JSON.stringify(v["--issues"] ?? v["--pr"] ?? v["--issue"])}`), 1;
+  const fields = "--fields" in v ? String(v["--fields"]).split(",").map((s) => s.trim()).filter(Boolean) : READ_DEFAULT;
+  const bad = fields.filter((f) => !(f in READ_FIELDS));
+  if (!fields.length || bad.length) return log(`gh-body: unknown field(s) ${bad.join(",") || "(none named)"}; --fields takes ${Object.keys(READ_FIELDS).join(",")}`), 1;
+  const kind = "--pr" in v ? "pulls" : "issues";
+  let rc = 0;
+  for (const n of list) {
+    const r = get(kind, n);
+    if (r.error) { log(`#${n}\terror: ${r.error}`); rc = 3; continue; }
+    if (!("--section" in v)) { log(issueRow(n, r.json, fields)); continue; }
+    const cur = githubBody(r.json);
+    if (cur === undefined) { log(`#${n}\terror: missing or malformed body`); rc = 3; continue; }
+    const s = sectionCut(cur, v["--section"]);
+    if (list.length > 1) log(`== #${n}`);
+    if (s.error) { log(`gh-body: #${n} ${s.error}`); (s.candidates || []).forEach((c) => log(c)); rc ||= 1; continue; }
+    log(s.text);
+  }
+  return rc;
+}
+
 const OPS = ["--set", "--tick", "--drop", "--now", "--append", "--replace", "--lease", "--head", "--prepend"];
 const ONCE = ["--now", "--lease", "--head"];
 const MODS = { "--evidence": ["--tick", "evidence"], "--why": ["--drop", "why"], "--with": ["--replace", "with"], "--owner": ["--lease", "owner"] };
@@ -291,14 +365,15 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   now = () => Date.now(), head = gitHead } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const mods = Object.keys(MODS);
-  const a = parseArgs(argv, { values: ["--pr", "--issue", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink"], multi: [...OPS, ...mods] });
+  const a = parseArgs(argv, { values: ["--pr", "--issue", "--issues", "--fields", "--section", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink"], multi: [...OPS, ...mods] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
   const v = a.values;
-  const n = v["--pr"] ?? v["--issue"];
-  if (("--pr" in v) === ("--issue" in v) || !/^\d{1,7}$/.test(n || "")) { log(USAGE); return 1; }
   const plan = planOps(a.seq);
   if (plan.error) { log(`gh-body: ${plan.error}`); return 1; }
   const ops = plan.ops;
+  if (["--issues", "--fields", "--section"].some((f) => f in v)) return readMain(v, ops, { get, log });
+  const n = v["--pr"] ?? v["--issue"];
+  if (("--pr" in v) === ("--issue" in v) || !/^\d{1,7}$/.test(n || "")) { log(USAGE); return 1; }
   if (!ops.length) { log(`gh-body: no edit named\n${USAGE}`); return 1; }
   const kind = "--pr" in v ? "pulls" : "issues";
   const r = get(kind, n);
