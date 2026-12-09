@@ -446,7 +446,7 @@ tools directly.)
 | `stall-reload-sw` | `stall-reload-sw.spec.js` — software GL (three + `tlxForceGL`, `?stallwatch=1`): cold `__apex.race("bahrain")` must reach the grid with `apex26.stallReloads` still 0 and no stall `reload` act. Artifact `artifacts/stall-reload-sw/after-fix.json`. |
 | `gallery` | `ui-audit.spec.js` alone — a CAPTURE HARNESS whose product is a PNG gallery, run **on demand**. It asserts nothing beyond "the screen appeared", so its 39 green ticks were being counted as `ui` coverage while dominating that group's wall time (13-108 s per shot). No `pick-tests` rule routes to it: galleries are run on purpose, like `tests/manual/`. `test:audit` still sees it, so it cannot go orphan |
 | `xr` | Immersive Web Emulation Runtime (IWER) emulated-VR suite — Playwright project `xr-emulated`, pinned `tests/vendor/iwer-2.5.0.min.js`, `forceInstall` metaQuest3. Spec-level only (not Quest GPU). Run `npm run test:xr`. Path-gated CI job `xr` (the `select` job's "Does this diff touch WebXR?" step) when the diff touches `js/xr/`, IWER, or `vr-emulated.spec.js`. On-device checklist: `docs/notes/XR-QUEST-ON-DEVICE.md` |
-| `webkit` | WebKit iPhone-path proxy — Playwright project `webkit` (`Desktop Safari`), `tests/specs/webkit-boot.spec.js` only. Opt-in via `APEX_WEBKIT=1` or `--project=webkit` (so bare `npm test` never needs a WebKit binary). Pins `apex26.gfxBackend=three` + `apex26.tlxForceGL=1`. Run `npm run test:webkit` on a macOS host. See §WebKit leg below |
+| `webkit` | WebKit iPhone-path proxy — Playwright project `webkit` (`Desktop Safari`), `tests/specs/webkit-boot.spec.js` only. Opt-in via `APEX_WEBKIT=1` or `--project=webkit` (so bare `npm test` never needs a WebKit binary). Pins `apex26.gfxBackend=three` + `apex26.tlxForceGL=1`. The weekly CI run uses Ubuntu. See §WebKit leg below |
 
 ### Node groups (`node --test`, no browser)
 
@@ -888,18 +888,16 @@ authority stays `tools/gfx/wgx-validate.mjs`. Evidence: `docs/notes/SKILL-MCP-SC
 
 ### WebKit leg (iPhone-path proxy) — #2705
 
-Every ordinary browser job and `npm test` project runs Chromium. The phone's
-shipped path is three.js WebGL2 on WebKit (JavaScriptCore + ANGLE-Metal), so a
-change that only looks green under Chromium/SwiftShader can still break on
-Bryce's iPhone. The opt-in `webkit` project is the nearest proxy (its dispatch-only
-workflow `webkit-leg.yml` never ran and was deleted 2026-10-27; it proxied TLX WebGL2,
-not his TLX WebGPU path):
+The default browser projects use Chromium. The opt-in `webkit` project exercises
+three.js WebGL2 in the browser engine family Safari uses. The weekly Ubuntu run
+and a macOS WebKit run provide desktop proxies. Physical iPhone checks cover
+the shipped Safari build, GPU path, and device behavior.
 
 | piece | what |
 |---|---|
-| trigger | `npm run test:webkit` by hand — not on any PR or schedule |
-| host | macOS (ANGLE-Metal like iOS, no extra packages); Linux needs `npx playwright install --with-deps webkit` |
-| project | Playwright `webkit` (`devices["Desktop Safari"]`), gated by `APEX_WEBKIT=1`; `WEBKIT_SPECS` are ignored by `headless` / `render` / `xr-emulated` |
+| trigger | Weekly on Ubuntu through `browser-group.yml` (one shard), or an owner-approved dispatch of the `webkit` group. Ordinary PR browser legs use Chromium |
+| host | Ubuntu CI installs WebKit and its OS dependencies with `npx playwright install --with-deps webkit`. An attended local run can also use macOS |
+| project | `npm run test:webkit` selects Playwright's `webkit` project (`devices["Desktop Safari"]`). Explicit selection uses `--project=webkit` or `APEX_WEBKIT=1`; `headless`, `render`, and `xr-emulated` ignore `WEBKIT_SPECS` |
 | pins | `apex26.gfxBackend=three`, `apex26.tlxForceGL=1` |
 | report | `artifacts/webkit-leg/report.json`: `browser.version()`, boot (`__apex.info().track` + backend), first race frame, short rAF frame-time sample, heap after two race cycles |
 
@@ -909,11 +907,9 @@ a desktop WebKit, not whatever Safari ships on the phone, and it does not
 reproduce iOS thermal or jetsam behaviour. The run prints
 `browser.version()` so nobody reads a green tick as "the phone is fine".
 
-**Local install.** On this agent container, `npx playwright install webkit`
-downloads but host-library validation fails. Prove Chromium projects are
-unchanged locally (`npx playwright test --list` still shows only headless /
-render / xr-emulated collecting ordinary specs). A real WebKit run needs a macOS
-host: `npm run test:webkit`.
+The weekly Ubuntu job installs its own OS dependencies. For an owner-approved
+local run, use a host with those libraries and run `npm run test:webkit`. The
+weekly job and the manual group are separate from the Chromium PR gate.
 
 **pass-census under WebKit.** `tools/gfx/pass-census.mjs` launches Chromium via
 `tools/lib/harness.mjs` (`launchChromium`) and is not WebKit-capable. The
