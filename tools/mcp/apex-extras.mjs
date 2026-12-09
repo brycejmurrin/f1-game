@@ -48,6 +48,7 @@ import { CAPTURE_CELL_ID_SCHEMA, captureSetCellPath, captureSetCellProvenance, c
 import { createEvidencePack, evidenceVersion, pinnedEvidenceUri } from "./apex-evidence-pack.mjs";
 import { describeJobDiagnosis } from "./apex-job-diagnosis.mjs";
 import { completedGraphParity } from "./graph-parity-receipt.mjs";
+import { completedFastVerification } from "./fast-verification-receipt.mjs";
 import { apexJobNeedsCleanupDetail, apexJobUsesBrowser } from "./apex-job-browser-policy.mjs";
 import { jobOwnerGone, publishJobFileOnce, publishJobManifest, takeJobAdmission, processBirth, compareJobBirth,
   readJobExitReceipt, readJobCancellation, jobCleanupProcesses, jobCleanupStatus, prepareCaptureBrowserLease,
@@ -98,10 +99,17 @@ export function createExtras(ctx) {
   const bindCaptureLease = ctx.bindCaptureLease || bindCaptureBrowserLease;   // tests inject a failed lease transfer
   const logLine = log;   // jobStart's local `log` is the job's log PATH; logging from there goes through this
   const isGraphParityRun = (job) => job.kind === "graph_parity_all" && job.argv?.includes("--json");
-  /** verify-change --fast exits 2 for a "partial" verdict (the browser groups are not run by design): a result, not a failure — the sync tool allowed 0 and 2 too. */
-  const jobExitOk = (job, code) => isGraphParityRun(job)
-    ? completedGraphParity(readJobEvidenceOutput(job), code)
-    : code === 0 || (job.kind === "verify_change_fast" && code === 2);
+  const isFastVerification = (job) => job.kind === "verify_change_fast";
+  const jobExitOk = (job, code) => {
+    if (isGraphParityRun(job)) return completedGraphParity(readJobEvidenceOutput(job), code);
+    if (isFastVerification(job)) return (code === 0 || code === 2)
+      && completedFastVerification(readJobEvidenceOutput(job), code);
+    return code === 0;
+  };
+  const recordJobVerdict = (job, code) => {
+    job.state = jobExitOk(job, code) ? "done" : "failed";
+    if (isFastVerification(job) && job.state === "done") job.fastVerificationValidated = true;
+  };
   const nodeArgv = (rel, ...a) => [process.execPath, path.join(ROOT, "tools", rel), ...a];
   const bodyOf = (r) => JSON.parse(r.content[0].text);
   const rewrap = (r, patch) => { const b = { ...bodyOf(r), ...patch }; r.content[0].text = JSON.stringify(b); r.isError = b.ok === false ? true : undefined; if (!r.isError) delete r.isError; return r; };
@@ -649,6 +657,7 @@ export function createExtras(ctx) {
       publishManifest(j.id, {
         id: j.id, kind: j.kind, state: j.state, exit: j.exit, pid: j.child?.pid || j.pid || null,
         birth: j.birth || null, exitReceipt: j.exitReceipt, browser: j.browser, started: j.started, ended: j.ended, argv: j.argv,
+        ...(j.fastVerificationValidated && { fastVerificationValidated: true }),
         ...(j.captureLeaseToken && { captureLeaseToken: j.captureLeaseToken }),
         ...(j.durableBrowserLock && { durableBrowserLock: true }),
         log: path.relative(ROOT, j.log), stderr: path.relative(ROOT, j.err),
@@ -733,6 +742,12 @@ export function createExtras(ctx) {
       Object.assign(meta, { state: "failed", exit: "job owner exited before launch", ended: Date.now() });
       publishManifest(meta.id, meta);
     }
+    // Older fast-verification manifests treated exit 2 alone as completion.
+    if (meta?.state === "done" && isFastVerification(meta) && !meta.fastVerificationValidated) {
+      if (summary) return { ...meta, [STATUS_NEEDS_DETAIL]: true };
+      recordJobVerdict(meta, meta.exit);
+      try { publishManifest(meta.id, meta); } catch { /* evidence is still usable for this read */ }
+    }
     if (!meta || meta.state !== "running") return meta;
     // The one-shot caller may die before its exit handler runs. The wrapper's
     // .exit is authoritative even when its orphaned shell remains a zombie:
@@ -741,8 +756,8 @@ export function createExtras(ctx) {
     let exit = receipt ?? meta.exit;
     // A live PID whose start differs from the launch record is a reused PID: the job is gone.
     if (receipt == null && alive(meta.pid) && compareJobBirth(meta.birth, processBirth(meta.pid)) !== "different") return meta;
-    // The graph parity exit code also needs its structured verdict to distinguish differences from failure.
-    if (summary && isGraphParityRun(meta)) return { ...meta, [STATUS_NEEDS_DETAIL]: true };
+    // These jobs need their structured verdict in addition to the exit code.
+    if (summary && (isGraphParityRun(meta) || isFastVerification(meta))) return { ...meta, [STATUS_NEEDS_DETAIL]: true };
     // Only pre-receipt manifests can fall back to the log; a modern wrapper can
     // die after its child printed a success line but before the child's verdict exists.
     if (exit == null && !meta.exitReceipt && receipt === undefined) {
@@ -755,7 +770,7 @@ export function createExtras(ctx) {
         else if (/"ok"\s*:\s*false/.test(last) || last) exit = exit ?? 1;
       } catch { /* empty log */ }
     }
-    meta.state = jobExitOk(meta, exit) ? "done" : "failed";
+    recordJobVerdict(meta, exit);
     meta.exit = exit ?? 1;
     meta.ended = meta.ended || Date.now();
     try { publishManifest(meta.id, meta); } catch { /* */ }
@@ -1434,7 +1449,7 @@ export function createExtras(ctx) {
       j.ended = Date.now();
       j.exit = code ?? sig;
       reconcileCancellation(j);
-      if (j.state === "running") j.state = jobExitOk(j, code) ? "done" : "failed";
+      if (j.state === "running") recordJobVerdict(j, code);
       writeJobManifest(j);
       // Cross-owner cancellation releases only after durable cleanup completes.
       releaseJobLock(j);
