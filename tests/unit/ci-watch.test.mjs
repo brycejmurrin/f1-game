@@ -266,6 +266,41 @@ test("--pr --once waits for the current PR tier when only Land or the draft verd
   assert.deepEqual(cliVerdicts(draft, "ci"), [ciPass(62, " draft/fast tier")]);
 });
 
+test("a running PR watch follows a same-head ready flip and waits for its new CI run", async () => {
+  const pull = { ...pr(), draft: true, base: { ref: ciWatch.DEPLOY } };
+  const firstAt = "2026-12-01T05:00:00Z", readyAt = "2026-12-01T05:06:00Z";
+  const ci = { path: ".github/workflows/ci.yml", event: "pull_request", head_sha: SHA, pull_requests: [{ number: pull.number, base: pull.base }] };
+  const draft = { ...run(1, "CI", "completed", "success", firstAt), ...ci };
+  const olderReady = { ...run(2, "CI", "completed", "success", "2026-12-01T05:01:00Z"), ...ci };
+  const ready = { ...run(3, "CI", "completed", "success", readyAt), ...ci };
+  const lines = [], inspectedRuns = [];
+  let tick = 0;
+  const request = (endpoint) => {
+    if (endpoint === `pulls/${pull.number}`) return { json: { ...pull, draft: tick === 0 } };
+    if (endpoint.startsWith(`issues/${pull.number}/events?`)) {
+      return { json: tick === 0 ? [] : [{ event: "ready_for_review", created_at: readyAt }] };
+    }
+    if (endpoint.startsWith("actions/runs?")) {
+      if (tick === 0) return { json: { workflow_runs: [{ ...draft, status: "queued", conclusion: null }] } };
+      return { json: { workflow_runs: tick === 1 ? [draft] : tick === 2 ? [olderReady, draft] : [ready, olderReady, draft] } };
+    }
+    const runId = Number(/^actions\/runs\/(\d+)\/jobs\?/.exec(endpoint)?.[1]);
+    if (!runId) throw new Error(endpoint);
+    inspectedRuns.push(runId);
+    const name = runId === draft.id ? "CI (draft fast tier)" : "CI";
+    return { json: { jobs: tick === 0 ? [] : [job(runId, name, "completed", "success")] } };
+  };
+  const target = ciWatch.resolveTarget({ pr: pull.number, request, revParse: () => SHA });
+  const code = await watchSha(target.sha, { ...target, request, interval: 1, deadline: 600_000,
+    now: () => tick === 0 ? 0 : 360_000 + (tick - 1) * 1000, wait: async () => { tick++; }, report: (line) => lines.push(line) });
+  assert.equal(code, 0, lines.join("\n"));
+  assert.deepEqual(inspectedRuns, [draft.id, ready.id]);
+  assert.equal(tick, 3);
+  assert.deepEqual(lines.filter((line) => line.startsWith("= ci ")), [
+    `= ci passed (1 jobs, 0 failed, 0 skipped) sha=${SHA} run=#3 pull_request ready/full tier`,
+  ]);
+});
+
 test("CLI Pages withholds an older success while the newer head's ancestry is unknown", () => {
   const olderHead = "1".repeat(40), newerHead = "2".repeat(40);
   const pagesRuns = "actions/workflows/295002043/runs?branch=claude%2Ff1-game-project-26h3ng&per_page=10";
