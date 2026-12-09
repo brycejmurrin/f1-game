@@ -711,7 +711,7 @@ function changedFiles(argv) {
   }
   // Rename sources too (ledger M36): --name-only lists only the destination.
   if (argv.includes("--staged")) return changedPaths(["--cached"], { cwd: ROOT });
-  if (since >= 0 && argv[since + 1]) return changedPaths([argv[since + 1]], { cwd: ROOT });
+  if (since >= 0 && argv[since + 1]) return changedPaths([argv[since + 1], "--"], { cwd: ROOT });
   // Default: everything not yet on the branch point, plus the working tree.
   //
   // THE DEPLOY BRANCH IS THE BASE, not `main`. main is a stale diverged fork

@@ -2316,6 +2316,11 @@
       "presentation": "native",
       "preserve": "@c3"
     },
+    "tools/mcp/fast-verification-receipt.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Match complete fast verification verdicts to exit codes and retain producer refusals"
+    },
     "tools/mcp/garage-plan.mjs": {
       "action": "keep-native",
       "presentation": "native",
