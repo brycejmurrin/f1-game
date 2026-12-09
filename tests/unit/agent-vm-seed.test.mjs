@@ -9,15 +9,17 @@ import { mkTmpDir } from '../helpers/tmp-dir.mjs';
 async function vmBootOpts(argv, atmosphere = {}) {
   const booted = [];
   const stdout = [];
+  const stderr = [];
   let exited = null;
   const apex = { go() {}, jump() {}, atmosphere: () => atmosphere };
   const processStub = { argv: ['node', 'agent.mjs', ...argv], exitCode: 0, exit: (code) => { exited = code; } };
   await main(argv, {
-    process: processStub, console: { log: (line) => stdout.push(line), error() {} },
+    process: processStub, console: { log: (line) => stdout.push(line), error: (line) => stderr.push(line) },
     createRequire: () => () => ({ createGame: async (opts) => { booted.push({ ...opts }); return { apex, close() {} }; } }),
+    startStaticServer: () => assert.fail("browser route must not start for an invalid atmosphere option"),
     parseFlags: () => ({}),
   });
-  return { booted, exited, stdout };
+  return { booted, exited, stdout, stderr };
 }
 
 test('agent --vm boots the VM with the --seed it was given', async () => {
@@ -29,6 +31,34 @@ test('agent --vm boots the VM with the --seed it was given', async () => {
 test('agent --vm without --seed keeps the CLI default seed 1', async () => {
   const { booted } = await vmBootOpts(['spa', 'atmosphere', '--vm']);
   assert.equal(booted[0].search, '?seed=1');
+});
+
+test('agent rejects explicit invalid atmosphere options before VM or browser startup', async () => {
+  const cases = [
+    ["--weather", "snow"], ["--weather"], ["--weather="], ["--weather", ""],
+    ["--tod=noon"], ["--tod"], ["--tod="], ["--tod", ""],
+  ];
+  for (const route of [[], ["--vm"]]) {
+    for (const invalid of cases) {
+      const { booted, exited, stderr } = await vmBootOpts(["monza", "atmosphere", ...invalid, ...route]);
+      assert.equal(exited, 2, invalid.join(" "));
+      assert.deepEqual(booted, []);
+      assert.ok(stderr.some(line => line.startsWith(invalid[0].split("=")[0] + ": expected")), stderr.join("\n"));
+    }
+  }
+});
+
+test('agent keeps CLI rain and dusk, omitted defaults and raw storm mode', async () => {
+  const defaults = await vmBootOpts(["monza", "atmosphere", "--vm"]);
+  assert.equal(defaults.booted[0].wx, undefined);
+  assert.equal(defaults.booted[0].tod, undefined);
+  const staged = await vmBootOpts(["monza", "atmosphere", "--vm", "--weather=rain", "--tod", "dusk"]);
+  assert.equal(staged.exited, 0);
+  assert.equal(staged.booted[0].wx, "rain");
+  assert.equal(staged.booted[0].tod, "dusk");
+  const storm = await vmBootOpts(["monza", "atmosphere", "--vm", "--weather", "storm"]);
+  assert.equal(storm.exited, 0);
+  assert.equal(storm.booted[0].wx, "storm");
 });
 
 test('agent help --vm and car --vm reach createGame with the seed instead of being refused (#5296 W25)', async () => {

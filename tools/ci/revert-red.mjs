@@ -5,7 +5,8 @@
 //
 //   node tools/ci/revert-red.mjs --plan            # print the decision for RUN_ID (writes nothing)
 //   node tools/ci/revert-red.mjs --apply           # and commit + push revert/<sha12>, write GITHUB_OUTPUT for open-bot-pr
-//   node tools/ci/revert-red.mjs --notify          # comment on every reverted PR (after the revert PR is open)
+//   node tools/ci/revert-red.mjs --notify          # tell the affected PRs after opening a rollback
+//   node tools/ci/revert-red.mjs --notify --rollback-pr <n> # recover missed notices for a specific rollback
 //
 // WHY (#6913 phase 4, Bryce's "A" 2026-11-26; batch #7048, umbrella #8022 PR 4). A red tip holds every merge at the
 // merge gate's `base` row until a fixer lands. Revert-first closes the red window without a diagnosis: the merge
@@ -50,7 +51,7 @@ export const REVERT_MARK = /<!-- revert-red (\{[^\n]*\}) -->/;
 const USAGE = `revert-red.mjs — revert-first on a red deploy tip (revert-red.yml)
   --plan     print the decision for RUN_ID (writes nothing; the default)
   --apply    commit + push revert/<sha12> from the completed Pages event in GITHUB_EVENT_PATH
-  --notify   comment on every PR an open revert/ PR reverted
+  --notify   notify affected PRs; --rollback-pr <n> targets one open or merged rollback
 Env: GITHUB_REPOSITORY, RUN_ID, DEPLOY_BRANCH, GH_TOKEN`;
 const SHA = /^[0-9a-f]{40}$/;
 const PAGES_PATH = ".github/workflows/pages.yml";
@@ -61,14 +62,23 @@ const none = (code, reason) => ({ act: "none", code, reason });
 const sha8 = (s) => String(s || "").slice(0, 8);
 export const revertBranch = (sha) => `${REVERT_PREFIX}${String(sha || "").toLowerCase().slice(0, 12)}`;
 
+/** Car receipts from either a train manifest or a rollback marker. Older rollback markers carry PR numbers only. */
+function carEntries(cars) {
+  const entries = new Map();
+  for (const car of Array.isArray(cars) ? cars : []) {
+    const pr = Number(car?.pr ?? car);
+    if (!Number.isSafeInteger(pr) || pr < 1) continue;
+    const head = SHA.test(car?.head || "") ? car.head : null;
+    if (!entries.has(pr) || head) entries.set(pr, { pr, head });
+  }
+  return [...entries.values()];
+}
+
 /** The cars of a train PR body (merge-train manifest), [] when it carries none. Pure. */
 export function trainCars(body) {
   const m = TRAIN_MARK.exec(String(body || ""));
   if (!m) return [];
-  try {
-    const j = JSON.parse(m[1]);
-    return (Array.isArray(j?.cars) ? j.cars : []).map((c) => Number(c?.pr)).filter((n) => Number.isInteger(n) && n > 0);
-  } catch { return []; }
+  try { return carEntries(JSON.parse(m[1])?.cars); } catch { return []; }
 }
 
 /** The PR whose merge commit is `sha` into `deployBranch`, from commits/<sha>/pulls rows; null when none. Pure. */
@@ -124,13 +134,17 @@ export const commitMessage = (p) => `Revert the merge of #${p.pr} (red tip ${sha
 
 /** The revert PR body (open-bot-pr wraps it in the template's Plan). Pure. */
 export function revertBody(p) {
-  const who = p.train ? `train #${p.pr} (cars ${p.cars.map((n) => `#${n}`).join(", ") || "none listed"}), reverted whole` : `#${p.pr}`;
+  const who = p.train ? `train #${p.pr} (cars ${p.cars.map((car) => `#${car.pr}`).join(", ") || "none listed"})` : `#${p.pr}`;
+  const replay = p.train
+    ? "each car owner opens a fresh PR from the deploy tip with only their car's changes and any independently reviewed dependencies."
+    : "the reverted PR's owner opens a fresh PR from the deploy tip with the inverse of this rollback and the fix, after the rollback lands.";
   return [
     `Revert-first on a red deploy tip: pages.yml run ${p.runId} went red on code at \`${p.redSha}\`, the merge of ${who}.`,
     "",
     `- red run: ${p.runUrl}${p.jobs?.length ? `\n- failed job(s): ${p.jobs.slice(0, 3).map((j) => `\`${j}\``).join(", ")}` : ""}`,
     `- this head is the red tip plus one revert commit, so merge-gate's fixer route passes it (\`${FIXER_LABEL}\` + the head contains ${sha8(p.redSha)}) once its CI is green.`,
-    `- re-land: the reverted PR's owner opens a fresh PR (a revert of this revert, plus the fix).`,
+    ...(p.train ? ["- rollback scope: the whole train."] : []),
+    `- re-land: ${replay}`,
     "",
     "Opened by .github/workflows/revert-red.yml (tools/ci/revert-red.mjs). A `hold` stops it as on any PR.",
     "",
@@ -138,16 +152,25 @@ export function revertBody(p) {
   ].join("\n");
 }
 
-/** The comment on each reverted PR (the train PR and each car). Pure. */
-export function ownerComment(p, revertPr, target) {
-  const via = target === p.pr ? "" : ` (a car of train #${p.pr}, reverted whole)`;
+const noticeMarker = (rollback, target) => `<!-- revert-red-notice ${rollback}:${target} -->`;
+
+/** A receipt-bound notice to the wrapper or one of its cars. Pure. */
+export function ownerComment(p, rollback, target, { merged = false } = {}) {
+  const car = p.cars.find((c) => c.pr === target);
+  const subject = car ? `this car of train #${p.pr}` : p.train ? `train #${p.pr}` : "this PR";
+  const state = merged ? "was rolled back" : "has a proposed rollback";
+  const replay = p.train
+    ? "After the rollback merges, reconstruct only the intended car changes on the current deploy tip. Review any dependencies separately and open a fresh PR."
+    : "After the rollback merges, open a fresh PR from the deploy tip with the inverse of the rollback and the fix.";
   return [
-    `revert-red: this PR's merge was reverted${via}. pages.yml run ${p.runId} went red on code at \`${sha8(p.redSha)}\`: ${p.runUrl}`,
+    `revert-red: ${subject} ${state}. Pages run ${p.runId} went red on code at \`${sha8(p.redSha)}\`: ${p.runUrl}`,
     "",
-    `- revert PR: ${revertPr ? `#${revertPr}` : `\`${p.branch}\``}`,
-    "- to re-land: a fresh PR from the deploy tip that reverts that revert commit plus the fix (or, for an innocent car, the revert of the revert alone, then `land`).",
+    `- revert PR: #${rollback}`,
+    ...(car ? [car.head ? `- car #${target} boarded at \`${car.head}\`.` : `- car #${target}'s exact head was not recorded. Recover it from train #${p.pr} before re-landing.`] : []),
+    `- to re-land: ${replay}`,
     "",
     "Posted by revert-red.yml (tools/ci/revert-red.mjs).",
+    noticeMarker(rollback, target),
   ].join("\n");
 }
 
@@ -286,19 +309,70 @@ function applyPlan(p) {
   setOutput("labels", p.labels.join(","));
 }
 
-function notify(deployBranch) {
-  const prs = read(`pulls?state=open&base=${encodeURIComponent(deployBranch)}&per_page=100`).filter((x) => String(x?.head?.ref || "").startsWith(REVERT_PREFIX));
-  for (const rp of prs) {
-    const m = REVERT_MARK.exec(String(rp.body || ""));
-    if (!m) continue;
-    const j = JSON.parse(m[1]);
-    const p = { redSha: j.red, pr: j.pr, train: j.train, cars: j.cars || [], runId: j.run || "?", runUrl: j.url || rp.html_url, branch: rp.head.ref };
-    const said = (read(`issues/${j.pr}/comments?per_page=100`) || []).some((c) => String(c.body || "").includes(`revert PR: #${rp.number}`));
-    if (said) continue;
-    for (const n of [j.pr, ...p.cars]) {
-      const r = api(`issues/${n}/comments`, { method: "POST", body: { body: ownerComment(p, rp.number, n) } });
-      out(r.error ? `::warning::revert-red: comment on #${n} failed: ${r.error}` : `commented on #${n}`);
+/** A legacy notice has this footer and an exact rollback PR line, so #123 cannot match #1234. */
+function sawNotice(comments, rollback, target) {
+  return comments.some((comment) => {
+    const lines = comment.body.split("\n");
+    return lines.includes(noticeMarker(rollback, target))
+      || (lines[0].startsWith("revert-red: this PR's merge was reverted")
+        && lines.includes(`- revert PR: #${rollback}`)
+        && lines.includes("Posted by revert-red.yml (tools/ci/revert-red.mjs)."));
+  });
+}
+
+function notifyRecipient({ p, rollback, target, merged, request }) {
+  const path = `issues/${target}/comments`;
+  for (let page = 1; page <= 10; page++) {
+    const result = request(`${path}?per_page=100&page=${page}`);
+    if (result.error || !Array.isArray(result.json) || result.json.some((comment) => typeof comment?.body !== "string")) {
+      return { error: result.error || "comment list unreadable", status: result.status };
     }
+    if (sawNotice(result.json, rollback, target)) return { delivered: true };
+    if (result.json.length < 100) {
+      // On an ambiguous failure, re-read receipts before issuing another POST.
+      return request(path, { method: "POST", retries: [], body: { body: ownerComment(p, rollback, target, { merged }) } });
+    }
+  }
+  return { error: "comment history exhausted its read bound" };
+}
+
+/** Deliver missing notices for a verified open or merged rollback. One bounded recovery pass for transport failures. */
+export function notifyRollback(rp, { deployBranch, repo, request = api, log = out, wait = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000) }) {
+  if (!Number.isSafeInteger(rp?.number) || rp.number < 1 || rp.head?.repo?.full_name !== repo || rp.base?.ref !== deployBranch
+      || (rp.state !== "open" && !rp.merged_at)) return [];
+  const marker = REVERT_MARK.exec(String(rp.body || ""));
+  let j;
+  try { j = marker ? JSON.parse(marker[1]) : null; } catch { return []; }
+  if (!SHA.test(j?.red || "") || rp.head.ref !== revertBranch(j.red)
+      || !Number.isSafeInteger(j.pr) || j.pr < 1) return [];
+  const cars = j.train === true ? carEntries(j.cars) : [];
+  const p = { redSha: j.red, pr: j.pr, train: j.train === true, cars, runId: j.run || "?", runUrl: j.url || rp.html_url };
+  const merged = rp.state === "closed" && Boolean(rp.merged_at);
+  const deliver = (target) => {
+    const result = notifyRecipient({ p, rollback: rp.number, target, merged, request });
+    if (!result.error && !result.delivered) log(`commented on #${target}`);
+    return result.error ? { target, ...result } : null;
+  };
+  const targets = new Set([p.pr, ...cars.map((car) => car.pr)]);
+  let failures = [...targets].map(deliver).filter(Boolean);
+  if (failures.some((f) => !f.status || f.status >= 500)) {
+    const retryable = failures.filter((f) => !f.status || f.status >= 500);
+    wait();
+    failures = [...failures.filter((f) => f.status && f.status < 500), ...retryable.map((f) => deliver(f.target)).filter(Boolean)];
+  }
+  for (const f of failures) log(`::warning::revert-red: rollback #${rp.number} notice still missing for #${f.target}: ${f.error}`);
+  return failures.map((f) => f.target);
+}
+
+function notify(deployBranch, repo, selectedPr) {
+  if (selectedPr != null) {
+    if (!/^[1-9]\d*$/.test(selectedPr)) throw new Error("--rollback-pr needs a positive PR number");
+    notifyRollback(read(`pulls/${selectedPr}`), { deployBranch, repo });
+    return;
+  }
+  const prs = read(`pulls?state=open&base=${encodeURIComponent(deployBranch)}&per_page=100`);
+  for (const rp of prs.filter((p) => String(p?.head?.ref || "").startsWith(REVERT_PREFIX))) {
+    notifyRollback(rp, { deployBranch, repo });
   }
 }
 
@@ -307,7 +381,11 @@ function main(argv) {
   const { GITHUB_REPOSITORY: repo = "", RUN_ID: runId = "", DEPLOY_BRANCH: deployBranch = "" } = process.env;
   const owner = process.env.GITHUB_REPOSITORY_OWNER || repo.split("/")[0];
   if (argv.includes("--notify")) {
-    try { notify(deployBranch); } catch (e) { out(`::warning::revert-red --notify: ${e.message}`); }
+    const option = argv.indexOf("--rollback-pr");
+    try {
+      if (option >= 0 && !argv[option + 1]) throw new Error("--rollback-pr needs a positive PR number");
+      notify(deployBranch, repo, option < 0 ? null : argv[option + 1]);
+    } catch (e) { out(`::warning::revert-red --notify: ${e.message}`); }
     return 0;
   }
   if (!repo || !/^\d+$/.test(runId) || !deployBranch) { out("::warning::revert-red: GITHUB_REPOSITORY, RUN_ID and DEPLOY_BRANCH are required; nothing done"); return 0; }

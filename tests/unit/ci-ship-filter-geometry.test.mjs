@@ -12,8 +12,7 @@ import { ciWorkflow, evalTemplate } from "../helpers/ci-workflow.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 // Hermetic step env (#6977): the real workflow steps run with ONLY PATH, HOME and what a test sets, so no
-// CI-runner variable a step reads (PATHS_FILE, IS_PR, PR_FROM, PR_CHANGED, HIT, API, DEPLOYMENTS_FILE,
-// STATUSES_URL, LIVE, CHANGED, GITHUB_API_URL...) can leak into a fixture through a raw parent-env spread.
+// No CI-runner variables can leak into a fixture through a raw parent-env spread.
 // The runner's own git config (/etc/gitconfig, ~/.gitconfig: git 2.56.1 on ubuntu-latest vs 2.43 here) is shut out
 // too, so a fixture repo answers the same on both (#6977 recurrence, run 45902482125).
 const GIT_HERMETIC = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
@@ -46,12 +45,20 @@ test("ship-filter: a ready PR skips smoke only when neither its own diff nor its
     write("tools/desktop/stage-files.mjs", 'export function stagedNames() { return ["index.html", "app"]; }\n');
     write("tools/ci/ci-pr-base.sh", fs.readFileSync(new URL("../../tools/ci/ci-pr-base.sh", import.meta.url), "utf8"));
     write("index.html", "<!doctype html>\n"); write("app/a.js", "1\n"); write("notes/x.txt", "x\n"); write("tests/specs/smoke.spec.js", "//\n");
+    git("config", "diff.renames", "true"); git("config", "core.quotePath", "true");
     git("add", "-A"); git("commit", "-q", "-m", "live"); const LIVE = git("rev-parse", "HEAD");
     // A PR branch for each shape, all forked from the live commit.
     const branch = (name, file, body) => { git("checkout", "-q", "-b", name, LIVE); write(file, body); git("add", "-A"); git("commit", "-q", "-m", name); };
     branch("docs", "notes/x.txt", "y\n");
     branch("code", "app/b.js", "2\n");
     branch("smoke", "tests/specs/smoke.spec.js", "// edited\n");
+    branch("utf8", "app/écurie.js", "new bytes\n");
+    branch("not-staged", "indexXhtml", "not the shell\n");
+    branch("not-a-separate-path", "notes/new\napp/example.txt", "one path\n");
+    git("checkout", "-q", "-b", "rename-out", LIVE);
+    git("mv", "app/a.js", "notes/moved.js"); git("commit", "-qm", "rename out of app");
+    git("checkout", "-q", "-b", "delete", LIVE);
+    git("rm", "app/a.js"); git("commit", "-qm", "remove shipped file");
     // The deploy branch moves past live with an unpublished app/ (js/) change.
     git("checkout", "-q", "deploy"); write("app/a.js", "unpublished\n"); git("commit", "-q", "-am", "ahead"); const AHEAD = git("rev-parse", "HEAD");
     // refs/pull/N/merge: first parent = the base tip the merge was built on.
@@ -98,6 +105,16 @@ test("ship-filter: a ready PR skips smoke only when neither its own diff nor its
     const smoke = pr(LIVE, "smoke");
     assert.equal(smoke.ships, "true");
     assert.match(smoke.log, /fixed smoke spec/);
+    for (const head of ["rename-out", "utf8", "delete"]) {
+      const result = pr(LIVE, head);
+      assert.equal(result.ships, "true", result.log);
+      assert.equal(result.api, 0, `${head} ships in the PR itself`);
+      const pages = run(git("rev-parse", head), { EVENT: "schedule", CALLED: "true" });
+      assert.equal(pages.ships, "true", pages.log);
+      assert.equal(pages.api, 2, `${head} on Pages compares against the live SHA`);
+    }
+    assert.equal(pr(LIVE, "not-staged").ships, "false", "index.html matches literally");
+    assert.equal(pr(LIVE, "not-a-separate-path").ships, "false", "an embedded newline cannot start a shipped path");
     // Fail safe: no merge commit and no usable event base -> run smoke.
     const lost = run(git("rev-parse", "docs"), { EVENT: "pull_request", PR_BASE: "1234567890123456789012345678901234567890" });
     assert.equal(lost.ships, "true");
@@ -233,7 +250,7 @@ test("geometry planning avoids empty fanout without guessing an unknown diff is 
   try {
     // Run the workflow's actual shell with a controlled changed-path list,
     // retaining the real package suite list and real geometry routing module.
-    fs.writeFileSync(path.join(dir, "git"), '#!/bin/sh\ncase "$1" in\ncat-file) exit 0;;\ndiff) printf "%s\\n" "$FIXTURE_CHANGED";;\n*) exit 1;;\nesac\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, "git"), '#!/bin/sh\ncase "$1" in\ncat-file) exit 0;;\ndiff) printf "%s\\000" "$FIXTURE_CHANGED";;\n*) exit 1;;\nesac\n', { mode: 0o755 });
     const run = (changed, before = "known-base", event = "push", called = "false") => {
       const output = path.join(dir, "outputs");
       fs.writeFileSync(output, "");
