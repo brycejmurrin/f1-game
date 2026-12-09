@@ -13,6 +13,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
@@ -212,9 +213,9 @@ test("NEW CAREER NUMBER validates the complete input value before starting", () 
 });
 
 test("NEW CAREER CODE refuses a grid or hire code (ratings are keyed by code)", () => {
-  const setup = read("js/career/career-setup-ui.js");
-  const make = (extra) => vm.runInNewContext(setup + "\nCareerSetupUI.draftErrors", { ...extra },
-    { filename: absSrc("js/career/career-setup-ui.js") });
+  const make = (globals) => loadJs(vm.createContext(globals), "js/career/career-setup-ui.js", {
+    tail: "\nCareerSetupUI.draftErrors",
+  });
   const errors = make({ DriverRatings: { BASE: { VER: [] }, HIRES: { OKO: [] } } });
   const d = (code) => ({ name: "Test Driver", code, num: 7 });
   for (const code of ["ver", "OKO"]) assert.equal(errors(d(code)).code, "Code already on the grid", code);
