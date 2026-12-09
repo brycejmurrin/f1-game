@@ -1,0 +1,15 @@
+{
+  "files": {
+    "js/game.js": {
+      "codeLines": 4,
+      "gMembers": 1,
+      "lines": 4,
+      "topLets": 1
+    }
+  },
+  "tree": {
+    "assertPinsAll": 3,
+    "eagerCodeBytes": 387,
+    "typeofGuards": 3
+  }
+}

@@ -3743,6 +3743,7 @@ function bootBridgePanel() {
   const { ctx } = bootEditor();
   ctx.document = { createElement: bridgeFakeEl };
   vm.runInContext(read("js/editor/props.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/editor/props.js") });
+  loadDom(ctx);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(read("js/editor/bridge-panel.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/editor/bridge-panel.js") });
   const el = (tag, cls, text) => { const e = bridgeFakeEl(tag); e.textContent = text || ""; return e; };
   const btn = (label, cls, fn) => { const e = bridgeFakeEl("button"); e.textContent = label; e.fn = fn; return e; };

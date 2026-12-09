@@ -1126,6 +1126,11 @@
       "presentation": "native",
       "preserve": "One PR line per number in the order asked: head, state, mergeable, labels, merge time and commit; an unreadable PR keeps its line and exit 3; --files rows"
     },
+    "tools/ci/token-burn.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the `= token-burn` header line (runs, logs read, skipped, without the line), the hourly table, the per-event step table labelled ESTIMATE and its `!` error lines; --json is the report object; a list or log read failure is exit 3"
+    },
     "tools/ci/job-log.mjs": {
       "action": "keep-native",
       "presentation": "native",

@@ -227,7 +227,7 @@ const TelemetryDrill = (function () {
       const b = document.createElement("button");
       b.type = "button"; b.id = "learn-telemetry-" + c.id; b.textContent = c.label;
       b.setAttribute("aria-pressed", "false");
-      b.addEventListener("click", () => { cause = c.id; for (const el of chipEls) el.setAttribute("aria-pressed", String(el === b)); });
+      b.addEventListener("click", () => { cause = c.id; for (const el of chipEls) Dom.paintPressed(el, el === b); });
       return b;
     });
     const go = document.createElement("button");

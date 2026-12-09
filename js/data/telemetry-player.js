@@ -102,7 +102,7 @@ const DataTelemetryPlayer = (function () {
         focus.type = "button"; focus.setAttribute("aria-pressed", "false");
         focus.addEventListener("click", function () {
           view.toggleTrack();
-          focus.setAttribute("aria-pressed", String(view.trackOnly));
+          Dom.paintPressed(focus, view.trackOnly);
           focus.textContent = view.trackOnly ? "CHARTS & TRACK" : "TRACK VIEW";
         });
         bar.appendChild(focus);

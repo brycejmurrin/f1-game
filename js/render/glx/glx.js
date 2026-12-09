@@ -348,91 +348,12 @@ const GLXBackend = (function () {
   }
   // The one uniform1f cache (post.js loads first). Same compare / upload / !loc rules.
   const uf1 = (loc, cache, key, v) => GLXPost.uf1(gl, loc, cache, key, v);
-  // int twin, for the sampler UNIT bindings and uLampShadowIdx: seven
-  // uniform1i calls ran on every begin() — twice a game frame with the probe
-  // live — to re-state unit numbers that change only on relink. The cache is
-  // _litUf, cleared with it, so a relink re-uploads.
-  function ufI(loc, cache, key, v) {
-    if (!loc) return;
-    if (cache[key] !== v) { gl.uniform1i(loc, v); cache[key] = v; }
-  }
-  // mat4 twin of uf1, for uModel: 103.2 uploads a frame against 50.3 distinct
-  // values (docs/PERF-FINDINGS.md 2h),
-  // because drawChunked calls litMaterial once per chunk RUN and every run of
-  // one mesh shares that mesh's model matrix.
-  //
-  // It COPIES the sixteen floats rather than retaining the caller's array, and
-  // that is load-bearing: callers hand in scratch matrices they mutate in place
-  // between draws (game.js's _wheelWorld/_ringWorld, DebrisWorld's _mat), so a
-  // retained reference would compare a value against itself and skip a real
-  // change. Sixteen float compares to save a GL call is the right trade; the
-  // measured 50.3 is what a COPYING cache achieves, not an idealised one.
-  function ufM4(loc, cache, key, m) {
-    if (!loc) return;
-    let p = cache[key];
-    if (p) {
-      let same = true;
-      for (let i = 0; i < 16; i++) if (p[i] !== m[i]) { same = false; break; }
-      if (same) return;
-    } else p = cache[key] = new Float32Array(16);
-    for (let i = 0; i < 16; i++) p[i] = m[i];
-    gl.uniformMatrix4fv(loc, false, m);
-  }
-
-  // vec3 twin of uf1. MEASURED on the current tree (vegas night, full field):
-  // uniform3fv runs 32.4 times a frame and 22.8
-  // of those re-send a value the program already holds — 70.2% collapsible, the
-  // most concentrated redundancy left in the frame after uModel and uNumLights.
-  // The cause is the same one those two had: begin() runs several times per game
-  // frame (six env-cube faces, the shadow pass, the main camera) and the SUN,
-  // AMBIENT, FOG and SKY terms are frame-global, identical in every one of them.
-  //
-  // It COPIES the three floats for the same load-bearing reason ufM4 does:
-  // callers hand in scratch arrays they mutate in place between begins
-  // (_ambScratchG / _ambScratchS above), so a retained reference would compare a
-  // value against itself and skip a real change.
-  // THE STORE IS A PLAIN ARRAY, NOT A Float32Array, and that is the whole
-  // difference between a cache and a cost. Written first with Float32Array(3)
-  // — the obvious mirror of ufM4 — it skipped NOTHING: measured 17.5 calls a
-  // frame, 0 skips. A Float32Array ROUNDS on store, so the comparison was a
-  // float32 against the float64 the caller passed and could not match:
-  //     cached = 0.11999999731779099   incoming = 0.12
-  // ufM4 gets away with Float32Array only because M4 hands it Float32Array
-  // matrices already; these vec3s are plain JS number arrays off `frame`.
-  // A cache that never hits is worse than none — it pays the branch and the
-  // allocation to change nothing — so this one keeps the caller's precision.
-  function uf3(loc, cache, key, v) {
-    if (!loc) return;
-    const p = cache[key];
-    if (p !== undefined && p[0] === v[0] && p[1] === v[1] && p[2] === v[2]) return;
-    // Copy, never retain: callers pass scratch arrays they mutate in place
-    // (_ambScratchG / _ambScratchS), so a retained reference would compare a
-    // value against itself and skip a real change — ufM4's reason, unchanged.
-    if (p === undefined) cache[key] = [v[0], v[1], v[2]];
-    else { p[0] = v[0]; p[1] = v[1]; p[2] = v[2]; }
-    gl.uniform3fv(loc, v);
-  }
-  // vec4 twin of uf3 — pit lane/box change once per session; begin() runs up
-  // to ~8× a game frame (env faces + main), so uncached uniform4f re-stated
-  // them every begin.
-  function uf4(loc, cache, key, a, b, c, d) {
-    if (!loc) return;
-    const p = cache[key];
-    if (p !== undefined && p[0] === a && p[1] === b && p[2] === c && p[3] === d) return;
-    if (p === undefined) cache[key] = [a, b, c, d];
-    else { p[0] = a; p[1] = b; p[2] = c; p[3] = d; }
-    gl.uniform4f(loc, a, b, c, d);
-  }
-  // vec2 twin — bake origin/size/atlas are session-stable but begin() re-enters
-  // for env faces; without a cache they re-upload every begin.
-  function uf2(loc, cache, key, a, b) {
-    if (!loc) return;
-    const p = cache[key];
-    if (p !== undefined && p[0] === a && p[1] === b) return;
-    if (p === undefined) cache[key] = [a, b];
-    else { p[0] = a; p[1] = b; }
-    gl.uniform2f(loc, a, b);
-  }
+  // Its int / vec / mat4 twins (GLXPost): hoisted forwarders, like the declarations they replace.
+  function ufI(loc, cache, key, v) { GLXPost.ufI(gl, loc, cache, key, v); }
+  function ufM4(loc, cache, key, m) { GLXPost.ufM4(gl, loc, cache, key, m); }
+  function uf3(loc, cache, key, v) { GLXPost.uf3(gl, loc, cache, key, v); }
+  function uf4(loc, cache, key, a, b, c, d) { GLXPost.uf4(gl, loc, cache, key, a, b, c, d); }
+  function uf2(loc, cache, key, a, b) { GLXPost.uf2(gl, loc, cache, key, a, b); }
 
   // VAO bind cache — drawElements requires the right VAO, but consecutive draws
   // of the same mesh (or repeated skid/shadow quads sharing shadowVAO) would
@@ -1209,62 +1130,10 @@ const GLXBackend = (function () {
   }
   // Upload a canvas / ImageBitmap / ImageData as an RGBA texture (mipmapped, clamped).
   // ── texture byte census ────────────────────────────────────────────────────
-  // What is RESIDENT, not what was ever created. Exists because the biggest
-  // texture number in the game had never been measured: the livery atlases were
-  // estimated at ~147 MB from source constants, roughly ten times the packed
-  // world geometry, with no hook that could confirm or refute it
-  // (docs/plans/2026-09-14-texture-memory-plan.md, Task 1).
-  //
-  // Bytes are the EXACT mip chain, not the w*h*4*4/3 rule of thumb. That rule
-  // assumes a square texture and the livery atlas is 1024x1280: once the width
-  // bottoms out at 1 the chain keeps going down the height, and the estimate
-  // drifts. An instrument that is only approximately right is how the wrong
-  // thing gets optimised — which is the point of PERF-FINDINGS §0.
-  //
-  // NOT COUNTED, and the census says so in `excludes` rather than staying
-  // quiet about it: render targets (the shadow maps, the post chain, the env
-  // cube) are created directly against gl in shadow.js / post.js and never come
-  // through here. §2i and §2j are both about instruments that could not say
-  // "I measured nothing"; a total with a silent denominator is the same fault.
-  const _texLedger = new Map();          // texture -> { kind, w, h, layers, bytes }
-  const TEX_EXCLUDES = ["shadow maps", "post chain", "env cube", "non-GLX backends"];
-
-  function _mipBytes(w, h, layers, bytesPerTexel) {
-    let total = 0, mw = w, mh = h;
-    for (;;) {
-      total += mw * mh * layers * bytesPerTexel;
-      if (mw === 1 && mh === 1) return total;
-      mw = Math.max(1, mw >> 1); mh = Math.max(1, mh >> 1);
-    }
-  }
-  function _texNote(tex, kind, w, h, layers) {
-    if (!tex || !(w > 0) || !(h > 0)) return tex;
-    _texLedger.set(tex, { kind, w, h, layers, bytes: _mipBytes(w, h, layers, 4) });
-    return tex;
-  }
-  function _texForget(tex) { if (tex) _texLedger.delete(tex); }
-
-  // { bytes, count, byKind, biggest, excludes } — bytes and count are always
-  // NUMBERS, zero when nothing is resident, never undefined.
-  function texCensus() {
-    // A lost context freed every texture the driver held, whatever this ledger
-    // still remembers. Reporting the last number it happened to hold would be
-    // the §2u fault — an instrument that was blind to the state change and
-    // stayed confident through it.
-    if (ctxGone()) return { bytes: 0, count: 0, mb: 0, byKind: Object.create(null),
-                            biggest: null, contextLost: true, excludes: TEX_EXCLUDES.slice() };
-    const byKind = Object.create(null);
-    let bytes = 0, count = 0, biggest = null;
-    _texLedger.forEach((r) => {
-      bytes += r.bytes; count++;
-      byKind[r.kind] = (byKind[r.kind] || 0) + r.bytes;
-      if (!biggest || r.bytes > biggest.bytes) {
-        biggest = { kind: r.kind, w: r.w, h: r.h, layers: r.layers, bytes: r.bytes };
-      }
-    });
-    return { bytes, count, mb: +(bytes / 1048576).toFixed(2), byKind, biggest,
-             excludes: TEX_EXCLUDES.slice() };
-  }
+  // What is RESIDENT, not what was ever created: GLXTexLedger (glx/texledger.js) holds
+  // the exact mip-chain bytes and what the census leaves out (docs/plans/2026-09-14-texture-memory-plan.md).
+  const _texLedger = GLXTexLedger.create(ctxGone);
+  const _texNote = _texLedger.note, _texForget = _texLedger.forget, texCensus = _texLedger.census;
 
   // Upload src into content2D tex (texSubImage2D on a same-size refill, #7550). PREMULTIPLIED: every handle is a
   // drawDecal atlas (ONE / ONE_MINUS_SRC_ALPHA); straight, generateMipmap fringed logo edges dark. Both flags reset even
@@ -2070,7 +1939,7 @@ const GLXBackend = (function () {
       const cell = opts.cellSize;
       mesh.cells = Frustum.bucketInstances(matrices, mesh.instances, data.pos, cell, opts.radius);
       mesh.srcMatrices = matrices;      // CPU copies the repack reads from
-      mesh.srcColors = colors && colors.length ? colors : null;
+      mesh.srcColors = colors && colors.length ? colors : null; LodSelect.attachOpts(mesh, opts);   // a declared kind's px bands (opts.lod, #9565 m2)
       mesh.packMatrices = new Float32Array(matrices.length);
       mesh.packColors = mesh.srcColors ? new Float32Array(mesh.srcColors.length) : null;
     }
