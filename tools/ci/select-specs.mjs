@@ -1118,6 +1118,7 @@ export function riskOrder(legs, rank) {
 export const TRACKED = [
   /^package(-lock)?\.json$/,          // scripts + dependency versions
   /^playwright\.config\.js$/,         // projects, timeouts, the reporter
+  /^playwright\.gpu\.config\.js$/,    // Metal owns this config; keep the boot floor without RUNNER_PATHS fanout
   // `tools/ci/` selection machinery. Only manifest.cjs still sits at the
   // tools/ root. Changes to a selector, planner, base resolver or runner must
   // fail safe to the full gate instead of trusting routing produced by the

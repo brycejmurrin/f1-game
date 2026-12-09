@@ -9,10 +9,13 @@ import path from "node:path";
 import vm from "node:vm";
 import { parse as parseYaml } from "yaml";
 import { spawnSync } from "node:child_process";
-import { SELECTED_GATE } from "../../tools/ci/select-specs.mjs";
+import { SELECTED_GATE, select } from "../../tools/ci/select-specs.mjs";
 import { report, groupSpecs } from "../../tools/ci/ci-coverage.mjs";
 import { ciWorkflow, pagesWorkflow, selectJob, selectedJob, selectStep, shipFilter, rendererJob, rendererFilter, SELECTED_TIMEOUT_MS, evalTemplate } from "../helpers/ci-workflow.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { commitAll, initRepo } from "../helpers/git-fixture-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 test("a GREEN run's junit survives — the timings CI already measures", () => {
   /* tools/ci/spec-timings.mjs was written to build a rolling per-test duration
@@ -335,6 +338,58 @@ test("the renderer job is path-filtered on a cheap runner and joins the deploy g
   assert.doesNotMatch(rendererFilter, /renderer=false"[^\n]*\n[^\n]*exit 0/, "an unresolvable diff must RUN, never skip");
   // Pages calls reach it through ci.yml's selector and renderer condition.
   assert.doesNotMatch(pagesWorkflow, /renderer-macos|renderer-filter/);
+});
+
+test("GPU-config-only and gfx-shard-only ready PRs reach Metal through the workflow filter", () => {
+  const { jobs } = parseYaml(ciWorkflow);
+  const filter = jobs.select.steps.find(({ id }) => id === "renderer");
+  const renderer = jobs["renderer-macos"];
+  const dir = mkTmpDir("metal-routing-");
+  try {
+    const repo = path.join(dir, "repo");
+    fs.mkdirSync(repo);
+    const git = initRepo(repo);
+    fs.writeFileSync(path.join(repo, "README.md"), "base\n");
+    const base = commitAll(repo, "base");
+    const output = path.join(dir, "outputs");
+    for (const [file, expected] of [["playwright.gpu.config.js", true], ["tools/ci/gfx-shard.mjs", true],
+      [groupSpecs("test:gfx")[0], true], ["tools/check/ratchets.mjs", false]]) {
+      git("checkout", "-q", "--detach", base);
+      const dest = path.join(repo, file);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, "change\n");
+      const head = commitAll(repo, "change");
+      const merge = git("commit-tree", `${head}^{tree}`, "-p", base, "-p", head, "-m", "PR merge");
+      git("checkout", "-q", "--detach", merge);
+      for (const draft of [true, false]) {
+        const plan = select(undefined, undefined, { files: [file], readyPr: !draft });
+        assert.deepEqual(plan.unmatched, [], file);
+        const ctx = {
+          github: { event_name: "pull_request", head_ref: "codex/fixture", event: { pull_request: { draft } } },
+          inputs: { concurrency_key: "", renderer_macos: false },
+          needs: { select: { result: "success", outputs: { browser_exempt: String(plan.reason === "browser-exempt"), renderer: "" } },
+            "guards-a": { result: "success" } },
+        };
+        const filterRuns = Boolean(evalTemplate(String(filter.if), ctx));
+        assert.equal(filterRuns, !draft, file);
+        if (filterRuns) {
+          fs.writeFileSync(output, "");
+          const result = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", filter.run], {
+            cwd: ROOT, encoding: "utf8",
+            env: cleanEnv({ GIT_DIR: path.join(repo, ".git"), GIT_WORK_TREE: repo, EVENT: "pull_request", CALLED: "false",
+              BEFORE: "stale-base", GITHUB_SHA: merge, GITHUB_OUTPUT: output, RUNNER_TEMP: dir }),
+          });
+          assert.equal(result.status, 0, result.stderr + result.stdout);
+          const [key, value] = fs.readFileSync(output, "utf8").trim().split("=");
+          assert.deepEqual([key, value], ["renderer", String(expected)], file);
+          ctx.needs.select.outputs.renderer = value;
+        }
+        assert.equal(Boolean(evalTemplate(String(renderer.if), ctx)), !draft && expected, file);
+      }
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // #9383 (#9345 row 7): a superseding push cancelled the Metal legs mid-run (runs 47784466253, 47967064876) because
