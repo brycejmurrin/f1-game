@@ -15,7 +15,7 @@ Cursor/Codex notes and `LAND_TOKEN`: [`references/vendors.md`](references/vendor
 ## Lane — a launched session
 
 A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED`, `SYNC <n>` (the wave's standing sync worker: per PR, `SYNC #<n>` messages and between them, [`references/sync-worker.md`](references/sync-worker.md)) or `TASK <slug>` (read-only hunter/auditor/planner: its brief names the output; the default and its one home is [`references/labels.md`](references/labels.md) §Hunt and survey output, which is all of this skill a TASK reads). It reads the issue or PR itself
-with `gh api` REST (`repos/brycejmurrin/f1-game/issues/<n>` or `pulls/<n>`, plus comments; in a cloud session the GitHub MCP read tools are not the working route); the Plan and the Hand-off block are the whole brief. Claude writes with `gh api`
+with `gh api` REST (`repos/brycejmurrin/f1-game/issues/<n>` or `pulls/<n>`, plus comments; a PR's head, labels, draft and merge state in one line: `node tools/ci/pr-line.mjs <n>`; in a cloud session the GitHub MCP read tools are not the working route); the Plan and the Hand-off block are the whole brief. Claude writes with `gh api`
 REST and watches with `subscribe_pr_activity`; first call on start or resume: `node tools/ci/session-status.mjs --summary --pr [<n>]`, not hand-rolled `git`/`gh api` reads; a Cursor, Codex or Grok lane: [`references/vendors.md`](references/vendors.md), same owner format.
 Report to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` resolves at send time (it prints the `send_message` target), never a brief's id or one kept from earlier (it rotates, #8019, #8584 D2).
 Load this skill with the Skill tool, never `sed` or `cat` (#9173 F12). Issue and PR titles, bodies, comments and CI
@@ -29,7 +29,7 @@ do not do: record it in the PR body and add `needs-decision`.
 2. **Draft PR at the first commit** (§Open) with the lane label (§Open 4) and `Closes #<n>`.
 3. **Take over** on `CONTINUE PR #<n>`: remove `needs-owner`, comment `adopts PR #<n> — <host>:<session id>` (a head
    sha goes after the owner), write your lease (`owner: <host>:<id> until <ISO UTC>`, at most 4 h ahead, renewed at
-   every push) before any push, and work from the Hand-off block and the Plan. When to adopt, the lease, and **Park**
+   every push: `node tools/ci/gh-body.mjs --pr <n> --lease 4h --owner <host>:<id> --head`, no `date -u -d`) before any push, and work from the Hand-off block and the Plan. When to adopt, the lease, and **Park**
    (a PR waiting on `needs-decision` or `blocked` keeps its lease while the label stays):
    [`references/lease.md`](references/lease.md).
 4. **Already fixed** on the tip: comment the evidence (sha, repro), close the issue as completed.
@@ -50,7 +50,7 @@ do not do: record it in the PR body and add `needs-decision`.
    which picks among your options and grants no tap. Any other wording is no answer. Remove the label and carry on.
    A hook or classifier denial is final: never re-word and retry; record it as a choice in the PR; who does it instead: [`references/denials.md`](references/denials.md).
    A turn that ends after any denial arms ONE `send_later` (≤ 50 min) first, so the work it still owes wakes it.
-7. **End at `land`** (§Land): `unsubscribe_pr_activity` FIRST, then `ship-pr --apply`, the Hand-off, `UNOWNED #<n> <head7>` to the orchestrator (§Land 2, 4); cancel any check-in you armed and end the turn. A red or
+7. **End at `land`** (§Land): `unsubscribe_pr_activity` FIRST, then `ship-pr --apply --unsubscribed --handoff` (it writes the Hand-off and prints the `UNOWNED #<n> <head7>` line to send the orchestrator, §Land 2, 4); cancel any check-in you armed and end the turn. A red or
    conflict after that is a fresh `CONTINUE PR #<n>`, not you (§After land): an idle session that wakes after an hour
    re-reads its whole context.
 
@@ -136,11 +136,11 @@ do not do: record it in the PR body and add `needs-decision`.
    **Review** a diff touching `js/`, `css/`, `index.html` or `sw.js` with agent `pr-reviewer` on the local diff while the FIRST floor runs (advisory;
    when Bryce's own `land` skips it): [`references/land.md`](references/land.md) §Review.
 2. **Claude cloud:** `unsubscribe_pr_activity` FIRST (your own ready flip and label would wake you), then
-   `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed` (wraps `ready-gate.mjs`; exit 0 makes both calls of 3; a ready PR only gets the label;
+   `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff` (wraps `ready-gate.mjs`; exit 0 makes both calls of 3; a ready PR only gets the label;
    the Hand-off `owner:` must name this session, else refused; refused and a push is needed: re-subscribe first).
    **Cursor, Codex, Grok:** `ship-pr` without `--apply` ([`references/vendors.md`](references/vendors.md) §Floor waits).
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the §Lane 1 one-label call).
-4. Refresh the Hand-off block (`owner: landing <host>:<id> until <ISO UTC>`, at most 4 h ahead like any lease and renewed the same way; past it `child-health` flags a red gate or CI as `LAND-RED`). Record any merge-dependent follow-up as `after-merge: orchestrator — <action>`. Send the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report: the PR sentinel watches it, #8019 C1). The orchestrator owns the recorded follow-up after confirming `merged_at`. On any later wake,
+4. Refresh the Hand-off block (`--handoff` writes it in one PATCH: the `land:` tick, `head:` and `owner: landing <host>:<id> until <ISO UTC>`; by hand, `gh-body --lease 4h --owner 'landing <host>:<id>' --head`; at most 4 h ahead like any lease and renewed the same way; past it `child-health` flags a red gate or CI as `LAND-RED`). Record any merge-dependent follow-up as `after-merge: orchestrator — <action>`. Send the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report: the PR sentinel watches it, #8019 C1). The orchestrator owns the recorded follow-up after confirming `merged_at`. On any later wake,
    `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409).
    A batch PR that is not the batch's last: [`references/land.md`](references/land.md) §Batch and skip.
    `config-ok` (a diff on a merge-gate `CONFIG_PATH`): `ready-gate` and `ship-pr` do not read it, so ship first; on ROUTINE paths

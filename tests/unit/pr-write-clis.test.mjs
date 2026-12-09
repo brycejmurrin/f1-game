@@ -1,4 +1,4 @@
-// @doc PR write CLIs (#8053): guard parity with bash-guard.py, gh-body one-line edits, gh-post footer, open-pr idempotence, ship-pr --apply (owner-only). Fixture API only.
+// @doc PR write CLIs (#8053): guard parity with bash-guard.py, gh-body one-line edits, gh-post footer, open-pr idempotence, ship-pr --apply (owner-only) and --handoff (one PATCH). Fixture API only.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -8,7 +8,7 @@ import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFoote
 import { main as body, applyOp, applyOps, appendWarning, planOps, openItems, shrinkRefusal } from "../../tools/ci/gh-body.mjs";
 import { main as post } from "../../tools/ci/gh-post.mjs";
 import { main as openPr, claimState, scopedMembers, memberKey } from "../../tools/ci/open-pr.mjs";
-import { main as ship, nextCalls, planEdit, applyOwnerRefusal } from "../../tools/ci/ship-pr.mjs";
+import { main as ship, nextCalls, planEdit, applyOwnerRefusal, handoffEdit, handoffSends, leaseOwnerKey } from "../../tools/ci/ship-pr.mjs";
 import { planHash } from "../../tools/ci/ready-gate.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -658,4 +658,89 @@ test("#9317: open-pr treats a claude-cloud: claim on this session as its own, an
   const c = (body) => ({ body, html_url: "u" });
   assert.equal(claimState([c("claims #9 — cloud:session_A1"), c("releases #9 — claude-cloud:session_A1")], 9).blocking, null, "an aliased release voids the claim");
   assert.equal(claimState([c("claims #9 — cloud:session_A1"), c("releases #9 — claude-cloud:session_B1")], 9).blocking.owner, "cloud:session_A1");
+});
+
+// #9585 m1: ship-pr --handoff writes the landing hand-off in one PATCH (gh-body's applyOps).
+
+const H_HEAD = "abcdef1234567890".padEnd(40, "0");
+const H_NOW = Date.parse("2026-12-09T01:00:00Z");
+const H_BODY = ["## Goal", "x", "## Plan", "- [x] the work — 1111: pass", "- [ ] land: flip ready → `land` label → land.yml `gate` merges it",
+  "## Hand-off", "```handoff", "head: 11112222", "owner: cloud:session_01ME until 2026-12-09T03:00Z", "next: land (check-in trig_01ABC)", "```"].join("\n");
+const H_LANDED = H_BODY
+  .replace("- [ ] land: flip ready", "- [x] land: flip ready")
+  .replace("merges it\n", "merges it — abcdef12: land requested\n")
+  .replace("head: 11112222", "head: abcdef12")
+  .replace("owner: cloud:session_01ME until 2026-12-09T03:00Z", "owner: landing cloud:session_01ME until 2026-12-09T05:00Z");
+
+function handoffFixture(initial = {}) {
+  let pr = { state: "open", draft: true, labels: [], body: H_BODY, head: { sha: H_HEAD }, ...initial };
+  const receipt = { kind: "ready", head: H_HEAD, planHash: planHash(pr.body), ok: true };
+  const patches = [], acts = [], out = [];
+  const deps = {
+    run: () => 0, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getComments: () => ({ json: [] }),
+    getPr: () => ({ json: pr }), getReceipt: (n) => ({ ...receipt, pr: n, at: new Date().toISOString() }),
+    flip: () => { acts.push("flip"); pr = { ...pr, draft: false }; return { json: null }; },
+    label: () => { acts.push("land"); pr = { ...pr, labels: [{ name: "land" }] }; return { json: [] }; },
+    patch: (n, body, expected) => { patches.push({ n, body, expected }); pr = { ...pr, body }; return { json: {} }; },
+    now: () => H_NOW, env: ME,
+  };
+  return { deps, patches, acts, out, pr: () => pr };
+}
+const H_ARGV = ["--pr", "7", "--apply", "--unsubscribed", "--handoff"];
+
+test("--handoff: ONE PATCH carries the land tick, the landing lease and head:", () => {
+  const f = handoffFixture();
+  assert.equal(ship(H_ARGV, f.deps), 0);
+  assert.deepEqual(f.acts, ["flip", "land"]);
+  assert.equal(f.patches.length, 1, "exactly one body write");
+  assert.equal(f.patches[0].body, H_LANDED);
+  assert.equal(f.patches[0].expected, H_BODY, "the PATCH is pinned to the body it was built from");
+  assert.equal(f.out.filter((l) => l.startsWith("land requested on #7:")).length, 0, "no hand-chain hint when --handoff writes it");
+});
+
+test("--handoff prints the exact UNOWNED send line and the trig_ id to delete", () => {
+  const f = handoffFixture();
+  ship(H_ARGV, f.deps);
+  assert.deepEqual(f.out.slice(-3), [
+    "send: UNOWNED #7 abcdef1   (send_message to the session `node tools/ci/brief.mjs send orchestrator \"UNOWNED #7 abcdef1\"` prints)",
+    "delete: trig_01ABC   (delete_trigger: the check-in this body names)",
+    "then end the turn; GitHub merges it, not you.",
+  ]);
+  assert.equal(handoffSends(7, H_HEAD, "no trigger")[1], "delete: no trig_ id in the body (delete_trigger any send_later you armed)");
+});
+
+test("--handoff re-run is idempotent: no flip, no label, no PATCH, the same send line", () => {
+  const f = handoffFixture();
+  assert.equal(ship(H_ARGV, f.deps), 0);
+  const first = f.out.slice(-3);
+  f.out.length = 0;
+  assert.equal(ship(H_ARGV, f.deps), 0);
+  assert.deepEqual(f.acts, ["flip", "land"], "the second run writes no flip or label");
+  assert.equal(f.patches.length, 1, "the second run writes no body");
+  assert.equal(f.out.at(-4), "ship --handoff: #7 hand-off already written (no PATCH)");
+  assert.deepEqual(f.out.slice(-3), first);
+  const e = handoffEdit(H_LANDED, { me: "cloud:session_01ME", head: H_HEAD, now: H_NOW });
+  assert.deepEqual([e.body, e.ops.length], [H_LANDED, 0]);
+  const lapsed = handoffEdit(H_LANDED, { me: "cloud:session_01ME", head: H_HEAD, now: Date.parse("2026-12-09T06:00:00Z") });
+  assert.equal(lapsed.body, H_LANDED.replace("T05:00Z", "T10:00Z"), "a lapsed landing lease is renewed");
+});
+
+test("--handoff needs --apply; a red gate writes no hand-off", () => {
+  const f = handoffFixture();
+  assert.equal(ship(["--pr", "7", "--handoff"], f.deps), 1);
+  assert.equal(f.out[0], "ship refused #7: --handoff writes the landing hand-off after --apply; run --apply --unsubscribed --handoff");
+  const red = handoffFixture();
+  assert.equal(ship(H_ARGV, { ...red.deps, run: () => 1 }), 1);
+  assert.deepEqual([red.acts, red.patches], [[], []]);
+});
+
+test("owner forms: claude-code-cloud: and cloud: name one session; --handoff writes the cloud: form", () => {
+  assert.equal(leaseOwnerKey("claude-code-cloud:session_01ME"), leaseOwnerKey("cloud:session_01ME"));
+  assert.equal(leaseOwnerKey("landing claude-code-cloud:cse_01ME"), "cloud:session_01ME");
+  const body = H_BODY.replace("owner: cloud:", "owner: claude-code-cloud:");
+  assert.deepEqual(applyOwnerRefusal(7, body, "cloud:session_01ME"), []);
+  assert.equal(applyOwnerRefusal(7, body.replace("01ME", "01OTHER"), "cloud:session_01ME")[0], "ship --apply refused #7: owner-only — the Hand-off owner is claude-code-cloud:session_01OTHER, not this session (cloud:session_01ME). Nothing written.");
+  const f = handoffFixture({ body });
+  assert.equal(ship(H_ARGV, f.deps), 0);
+  assert.equal(f.patches[0].body, H_LANDED);
 });

@@ -17,6 +17,11 @@
 // printed for the lease owner to run by hand. No orchestrator or host exception. It checks the NAME only, not the
 // lease's `until` time (a lapsed lease is renewed with gh-body first). A body with two ```handoff fences is refused:
 // handoffLease reads the first, which could be an example.
+// --handoff (with --apply; #9585 m1) then writes the landing hand-off itself, in ONE PATCH built from gh-body.mjs's
+// op functions (applyOps, no copy): it ticks the Plan's `land:` item with `<head8>: land requested`, writes the
+// Hand-off `owner: landing <me> until <now+4h>` lease and `head: <head8>`, and prints the exact `UNOWNED #<n> <head7>`
+// line to send the orchestrator and each `trig_…` id the body names (the `send_later` check-in to delete_trigger). A
+// re-run writes nothing (a live `landing <me>` lease is kept). Owner lines spelled `claude-code-cloud:` read as `cloud:`.
 // --apply also needs --unsubscribed (#8502 row 4: ~240 no-op wakes a day, the owner's own flip and `land` echoing
 // back as PR events): a script cannot call the host's unsubscribe_pr_activity, so the owner calls it FIRST and says
 // so with the flag; without it --apply refuses before anything runs. A gate that then refuses prints the
@@ -28,7 +33,7 @@
 // adopter writes its lease (`owner: <host>:<session> until <ISO>`, skill steward §Lane 3). An unreadable PR or
 // incomplete adoption history stops the ship attempt.
 //
-//   node tools/ci/ship-pr.mjs --pr <n> [--apply --unsubscribed] [--repo owner/name]
+//   node tools/ci/ship-pr.mjs --pr <n> [--apply --unsubscribed [--handoff]] [--repo owner/name]
 //
 // Exit: ready-gate's own (0 pass, 1 refused, 3 no token / API error); closing-refs, the lease and --apply's owner check refuse with 1,
 // closing-refs cannot judge with 3; --apply exits 3 when the flip or the label write fails.
@@ -42,11 +47,45 @@ import { checkPr } from "./closing-refs.mjs";
 import { api, REPO } from "./github-api.mjs";
 import { planVerdict, planBodySource, planHash, LAND_ITEM, NOW_ITEM } from "./ready-gate.mjs";
 import { ADOPT_RE, RELEASE_RE, getAll, labelsOf } from "./lib/gh-rows.mjs";
-import { adoptedUnleased, handoffLease, leaseOwnerKey, leaseWord, ownerEvents } from "./lib/lease.mjs";
+import { adoptedUnleased, handoffField, handoffLease, leaseOwnerKey as leaseKey, leaseWord, ownerEvents } from "./lib/lease.mjs";
 import { sessionOwner } from "./lib/write-guard.mjs";
+import { applyOps, openItems } from "./gh-body.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const USAGE = "usage: node tools/ci/ship-pr.mjs --pr <n> [--apply --unsubscribed] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the two `gh api` calls that land it, or with --apply makes them (flip ready, add `land`).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.";
+const USAGE = "usage: node tools/ci/ship-pr.mjs --pr <n> [--apply --unsubscribed [--handoff]] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the two `gh api` calls that land it, or with --apply makes them (flip ready, add `land`).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.";
+
+/** The lease key of an owner token; `claude-code-cloud:` is the Claude cloud host too (#9570 row 1, E8). Pure. */
+export const leaseOwnerKey = (owner) => leaseKey(String(owner ?? "").replace(/(^|\s)claude-code-cloud:/i, "$1cloud:"));
+
+/** Hours the --handoff `landing` lease runs (the steward cap). */
+export const HANDOFF_LEASE = "4h";
+
+/** The --handoff edit of a landed PR's body: { body, changes, ops } through gh-body's applyOps (one PATCH), or
+ *  { error }. Ticks an open `land:` item, writes `owner: landing <me> until now+4h` unless a live landing lease of
+ *  `me` stands, and `head: <head8>`. An unchanged body means a re-run: nothing to write. Pure. */
+export function handoffEdit(body, { me, head, now }) {
+  const sha8 = String(head || "").slice(0, 8);
+  if (!/^[0-9a-f]{8}$/i.test(sha8)) return { error: `no head sha (${JSON.stringify(head)})` };
+  const ops = [];
+  const land = openItems(body).filter((x) => LAND_ITEM.test(x.text));
+  if (land.length === 1) ops.push({ flag: "--tick", op: "tick", value: land[0].text, extra: { evidence: `${sha8}: land requested` } });
+  const { owner, until } = handoffLease(body);
+  const live = leaseWord(owner) === "landing" && leaseOwnerKey(owner) === leaseOwnerKey(me) && Date.parse(until) > now;
+  if (!live) ops.push({ flag: "--lease", op: "lease", value: HANDOFF_LEASE, extra: { owner: `landing ${me}` } });
+  if (!String(handoffField(body, "head") || "").startsWith(sha8)) ops.push({ flag: "--head", op: "head", value: true, extra: { sha: head } });
+  if (!ops.length) return { body, changes: [], ops };
+  const res = applyOps(body, ops, { now });
+  return res.error ? { error: `${res.at}: ${res.error}` } : { ...res, ops };
+}
+
+/** What the owner does by hand after --handoff: the UNOWNED line and each named `trig_…` check-in to delete. Pure. */
+export function handoffSends(pr, head, body) {
+  const head7 = String(head || "").slice(0, 7);
+  const trig = [...new Set(String(body || "").match(/\btrig_[A-Za-z0-9]+/g) || [])];
+  return [`send: UNOWNED #${pr} ${head7}   (send_message to the session \`node tools/ci/brief.mjs send orchestrator "UNOWNED #${pr} ${head7}"\` prints)`,
+    ...(trig.length ? trig.map((t) => `delete: ${t}   (delete_trigger: the check-in this body names)`) : ["delete: no trig_ id in the body (delete_trigger any send_later you armed)"]),
+    "then end the turn; GitHub merges it, not you."];
+}
 
 /** A shell-safe single-quoted argument. Pure. */
 export const sq = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
@@ -141,8 +180,30 @@ function checkLease(pr, p, getComments, log, { apply = false } = {}) {
   return refusal.length ? 1 : 0;
 }
 
+const patchBody = (n, body, expectedBody) => api(`pulls/${n}`, { method: "PATCH", body: { body }, expectedBody });
+
+/** --handoff after a landed apply: read the PR, write the hand-off edit in ONE PATCH, read it back, print the sends. */
+function handoff(pr, { getPr, patch, me, now, log }) {
+  const r = getPr(Number(pr));
+  const cur = r.json?.body;
+  if (r.error || typeof cur !== "string") { log(`ship --handoff: could not read #${pr} (${r.error || "missing body"}); land stands, write the Hand-off with gh-body`); return 3; }
+  const head = r.json.head?.sha;
+  const e = handoffEdit(cur, { me, head, now: now() });
+  if (e.error) { log(`ship --handoff refused #${pr}: ${e.error}; land stands, nothing written`); return 1; }
+  if (e.body === cur) log(`ship --handoff: #${pr} hand-off already written (no PATCH)`);
+  else {
+    const w = patch(Number(pr), e.body, cur);
+    const back = getPr(Number(pr));
+    if (back.error || back.json?.body !== e.body) { log(`ship --handoff: #${pr} PATCH unverified (${w.error || back.error || "saved body differs"}); re-run ship-pr --handoff`); return 3; }
+    for (const c of e.changes) { if (c.was !== null) log(`- ${c.was}`); log(`+ ${c.now}`); }
+    log(`ship --handoff: #${pr} hand-off written in one PATCH (${e.changes.length} line${e.changes.length === 1 ? "" : "s"})`);
+  }
+  handoffSends(pr, head, cur).forEach((l) => log(l));
+  return 0;
+}
+
 /** After the ready flip, read back the current PR before adding land. */
-function apply(pr, p, { recheck, flip, label, log }) {
+function apply(pr, p, { recheck, flip, label, log, handoffNext = false }) {
   if (p.draft !== false) {
     const f = flip(Number(pr));
     if (f.error) { log(`ship --apply: the ready flip of #${pr} failed: ${f.error} (nothing labelled)`); return 3; }
@@ -157,16 +218,17 @@ function apply(pr, p, { recheck, flip, label, log }) {
     if (l.error) { log(`ship --apply: adding land to #${pr} failed: ${l.error}; add it: gh api -X POST repos/${REPO}/issues/${pr}/labels -f 'labels[]=land'`); return 3; }
     log(`ship --apply: land added to #${pr}`);
   }
-  log(`land requested on #${pr}: refresh the Hand-off (node tools/ci/gh-body.mjs --pr ${pr} --set 'owner: landing <host>:<id>'), send UNOWNED #${pr} <head7>, end the turn; GitHub merges it, not you.`);
+  if (!handoffNext) log(`land requested on #${pr}: refresh the Hand-off (node tools/ci/gh-body.mjs --pr ${pr} --set 'owner: landing <host>:<id>'), send UNOWNED #${pr} <head7>, end the turn; GitHub merges it, not you.`);
   return 0;
 }
 
 export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join(ROOT, "tools/ci/ready-gate.mjs"), ...a], { stdio: "inherit" }).status ?? 3, log = console.log, closing = checkPr, getPr = fetchPr, getComments = fetchComments,
-  getReceipt = (pr) => readReceipt(ROOT, "ready", pr), flip = ghFlip, label = addLand, env = process.env } = {}) {
+  getReceipt = (pr) => readReceipt(ROOT, "ready", pr), flip = ghFlip, label = addLand, patch = patchBody, now = Date.now, env = process.env } = {}) {
   exitIfHelp(argv, USAGE);
   const i = argv.indexOf("--pr"), pr = i >= 0 ? argv[i + 1] : "";
   if (!/^\d{1,7}$/.test(pr || "")) { log(USAGE); return 1; }
-  const doApply = argv.includes("--apply");
+  const doApply = argv.includes("--apply"), doHandoff = argv.includes("--handoff");
+  if (doHandoff && !doApply) { log(`ship refused #${pr}: --handoff writes the landing hand-off after --apply; run --apply --unsubscribed --handoff`); return 1; }
   const j = argv.indexOf("--repo");
   // The gate (ready-gate, closing-refs) reads REPO from the protected github-api.mjs: a foreign --repo would only change
   // the printed calls while every check ran against this repository (#7505 R11), so refuse it.
@@ -224,7 +286,8 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
       return { code: checkLease(Number(pr), p, getComments, log, { apply: true }), pr: p };
     };
     const checked = recheck();
-    return checked.code || apply(pr, checked.pr, { recheck, flip, label, log });
+    const landed = checked.code || apply(pr, checked.pr, { recheck, flip, label, log, handoffNext: doHandoff });
+    return landed || !doHandoff ? landed : handoff(pr, { getPr, patch, me, now, log });
   }
   if (code !== 0 && doApply) log(`ship --apply: nothing flipped; you unsubscribed for the flip, so subscribe_pr_activity on #${pr} again before you end the turn`);
   if (code === 0) nextCalls(pr).forEach((l) => log(l));
