@@ -5102,7 +5102,8 @@ const WGX = (function () {
 
     function createInstancedBatch(data, matrices, colors, opts) {
       const mesh = createMesh(data);
-      const n = (matrices && matrices.length) ? (matrices.length / 16) | 0 : 0;
+      // A coarse LOD twin (opts.lod.coarse, #9565 m2) is inert here: WGX bands nothing, so its _lod0 twin draws every tree.
+      const n = (matrices && matrices.length && !(opts && opts.lod && opts.lod.coarse)) ? (matrices.length / 16) | 0 : 0;
       const packed = new Float32Array(n * 20);
       for (let i = 0; i < n; i++) {
         // Build the GPU instance row directly; a circuit can have thousands of these matrices.
