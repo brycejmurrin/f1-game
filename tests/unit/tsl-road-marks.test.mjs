@@ -1,5 +1,5 @@
-// #9724 m1 (#7151): characterization pin of TLX's painted road markings, written BEFORE `roadMarkings` moves out of
-// tsl-lit.js into tsl-road-marks.js. roadMarkings is a TSL Fn without a layout, so it inlines into every non-chunked
+// #9724 m1 (#7151): characterization pin of TLX's painted road markings, first written before `roadMarkings` moved
+// from tsl-lit.js into tsl-road-marks.js. roadMarkings is a TSL Fn without a layout, so it inlines into every non-chunked
 // lit fragment that has a `trk` attribute. The pin builds that program with real three r187 TSL and hashes the
 // generated fragment text in BOTH languages (WGSL, and GLSL for the forceWebGL leg) for a fixed (trk, albedo, rough):
 // the road material id, its vertex albedo and the `trk` attribute. A carve that changes even one token changes a hash.
@@ -22,10 +22,12 @@ const LOAD = ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/re
   "js/render/three/tsl-chunks.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-lit.js"];
 for (const f of LOAD) vm.runInThisContext(read(f), { filename: absSrc(f) });
 
-// Pinned on 3421ced2 (before the carve). nodeVar / nodeUniform ids stripped, the text from the "// codes" marker on.
+// The carve preserved both 3421ced2 hashes. #9731 changes only the emitted marking guard from width > 0.5 to
+// width > 0.0 in each language, so any positive width at a fold-clamped edge can carry paint.
+// nodeVar / nodeUniform ids stripped, the text from the "// codes" marker on.
 const PIN = {
-  wgsl: "0a5cfc7aef5458ffae9b985ebdeb05c8ee8df168f6addd58891ed96e75604202",
-  glsl: "ce3039007afd9806730e818a9dfcb2718e75aa77963f3ac7517c6586f56319f5",
+  wgsl: "a5abf9bcfb0d17b8713505679ef8644aecda396ceb9ba763806b9af869f2cb95",
+  glsl: "ac5984a76515b7657bae7a03d9afc91c054ab7f5ff46ea0977dd5ae01ee56bd9",
 };
 
 const norm = (src, marker) => {
@@ -62,11 +64,11 @@ async function roadFragment(lang) {
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
 for (const lang of ["wgsl", "glsl"]) {
-  test(`#9724 pin: the non-chunked road fragment (${lang}) is byte-identical across the roadMarkings carve`, async () => {
+  test(`the non-chunked TLX road fragment (${lang}) matches its roadMarkings pin`, async () => {
     const text = await roadFragment(lang);
     // The markings are in the pinned text: the dash period, the edge band and the pit-lane paint constants.
     for (const lit of ["0.95", "0.97", "0.86", "7.0"]) assert.ok(text.includes(lit), `${lang} road fragment lost ${lit}`);
     if (process.env.PIN_PRINT) console.log(lang, sha(text));
-    assert.equal(sha(text), PIN[lang], `${lang} road fragment changed: the carve is not a pure move`);
+    assert.equal(sha(text), PIN[lang], `${lang} emitted road fragment changed`);
   });
 }

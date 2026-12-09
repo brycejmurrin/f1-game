@@ -124,8 +124,8 @@ test("the guard fires on the real defect, rather than being asserted to", () => 
   // The call site has since grown a second argument (F.pitBox, the painted pit
   // box), so the reconstruction tracks it rather than pinning the old spelling —
   // the defect being reproduced is the WRONG STRUCT NAME, not the arity.
-  const broken = chunks.LIT.replace("roadMarkings(&albedo, &rough, vTrk, fwTrk, F.pitLane, F.pitBox);",
-    "roadMarkings(&albedo, &rough, vTrk, fwTrk, U.pitLane, F.pitBox);");
+  const broken = chunks.LIT.replace("roadMarkings(&albedo, &rough, vTrk, fwTrk, F.pitLane, F.pitBox, in.wpos.xz);",
+    "roadMarkings(&albedo, &rough, vTrk, fwTrk, U.pitLane, F.pitBox, in.wpos.xz);");
   assert.notEqual(broken, chunks.LIT, "the call site still looks the way the fix left it");
   const bad = crossProgramRefs({ LIT: broken, SKY: chunks.SKY });
   assert.equal(bad.length, 1, "exactly the one bad reference");

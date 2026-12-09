@@ -712,11 +712,10 @@ const TrackMesh = (function () {
         }
         col.push(c[0], c[1], c[2]);
         mat.push(m);
-        // Track-space coords for the fragment-side marking SDF (roadMarkings()
-        // in js/render/glx/shaders/glsl-lit.js). hw > 0 is what marks a vertex as road
-        // SURFACE — the kerb ribbon and the edge skirt push hw 0 so they are
-        // skipped. Must stay in lockstep with pos: three writers append here.
-        trk.push(k * ds, o, w);
+        // Edge ink and visual pooling follow the clamped shoulders; painted pit lanes keep nominal width.
+        // The physical lateral coordinate stays in metres. Kerbs and skirts use width 0 to skip markings.
+        const edgeW = v <= 4 ? -offs[2] : v >= 9 ? offs[11] : w;
+        trk.push(k * ds, o, track.pit?.painted ? w : edgeW);
       }
     }
     // SEAM RING: node 0's columns again, with s = total. The last quad used to

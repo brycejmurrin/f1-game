@@ -413,9 +413,9 @@ fn pitLaneWidth(hw: f32) -> f32 { return min(PIT_LANE_W, max(PIT_LANE_MIN, 2.0 *
 // edge line. Mirrors GLXChunks.lit pitPaint / pitFloor.
 const PIT_PAINT = vec3<f32>(0.10, 0.36, 0.86);
 const PIT_FLOOR = vec3<f32>(0.15, 0.16, 0.19);
-fn roadMarkings(albedo_ptr: ptr<function, vec3<f32>>, rough_ptr: ptr<function, f32>, trk: vec3<f32>, fwTrk: vec3<f32>, pit: vec4<f32>, box: vec4<f32>) {
+fn roadMarkings(albedo_ptr: ptr<function, vec3<f32>>, rough_ptr: ptr<function, f32>, trk: vec3<f32>, fwTrk: vec3<f32>, pit: vec4<f32>, box: vec4<f32>, worldXZ: vec2<f32>) {
   let hw = trk.z;
-  if (hw <= 0.5) { return; }
+  if (hw <= 0.0) { return; }
   let s = trk.x; let x = trk.y;
   let paint = vec3<f32>(0.95, 0.95, 0.97);
   // UNCLAMPED lateral footprint drives minification fade. GLX clamps first then
@@ -425,7 +425,7 @@ fn roadMarkings(albedo_ptr: ptr<function, vec3<f32>>, rough_ptr: ptr<function, f
   // as a bare ribbon while WebGL2 on the same device still shows paint.
   let fwX = max(fwTrk.y, 1e-4);
   let aaX = min(fwX, 0.30);
-  let dEdge = abs(abs(x) - (hw - 0.10));
+  let dEdge = roadEdgeDistance(worldXZ, abs(abs(x) - (hw - 0.10)));
   let edge = 1.0 - smoothstep(0.10 - aaX, 0.10 + aaX, dEdge);
   let band = 1.0 - smoothstep(0.30 - aaX, 0.30 + aaX, abs(x));
   let ph = fract(s / 7.0);
@@ -658,6 +658,25 @@ struct MatScaleU { s : array<vec4<f32>, 5> };
 @group(0) @binding(18) var lampBakeIdx : texture_2d<f32>;
 @group(1) @binding(0) var<uniform> D : DrawU;
 @group(2) @binding(0) var<storage, read> matTrkArr : array<vec4<f32>>;
+// The LUT tail starts with a segment count followed by world-XZ stripe centres
+// on fold-clamped shoulders. The bound buffer can include zero-filled padding.
+// Close to a stored segment it replaces the chord-based distance for paint.
+fn roadEdgeDistance(worldXZ: vec2<f32>, nominal: f32) -> f32 {
+  if (matTrkArr[0].x != 12345.0) { return nominal; }
+  let grid = matTrkArr[1];
+  let first = 2u + u32(grid.z) * u32(grid.w) * 16u;
+  let end = arrayLength(&matTrkArr);
+  if (first >= end) { return nominal; }
+  let count = min(u32(matTrkArr[first].x), end - first - 1u);
+  var closest = 1.0;
+  for (var i = 0u; i < count; i += 1u) {
+    let edge = matTrkArr[first + 1u + i];
+    let segment = edge.zw - edge.xy;
+    let t = clamp(dot(worldXZ - edge.xy, segment) / max(dot(segment, segment), 1e-8), 0.0, 1.0);
+    closest = min(closest, distance(worldXZ, edge.xy + segment * t));
+  }
+  return select(nominal, closest, closest < 1.0);
+}
 // Reconstruct (mat, s, x, hw) from world XZ via the 32×32×16 centerline LUT
 // uploaded by WGX._makeRoadLUT. Magic 12345 distinguishes a LUT from the
 // dummy / per-vertex attr buffer. Uniform 16-iteration loop — no data-
@@ -1466,11 +1485,11 @@ fn fs_main(in : VSOut, @builtin(front_facing) ff : bool) -> @location(0) vec4<f3
     rough = clamp(rough + (patchM - 0.5) * 0.16 * min(detail * 4.0, 1.0), 0.04, 1.0);
   }
   applyMaterial(i32(vMatId + 0.5), &albedo, &rough, vDist, in.wpos, in.nrm, fwWpos, litPack, packOn);
-  // Unconditional, as GLX/TLX call it: roadMarkings gates itself on hw > 0.5,
+  // Unconditional, as GLX/TLX call it: roadMarkings requires positive width,
   // and vTrk is zero off the ribbon (LUT miss) and on every non-road draw once
   // the LUT exists. Gating on vMatId == 16 dropped the EDGE LINES: they sit in
   // the outer 0.2 m, outside the asphalt inset, so that id never reached them.
-  roadMarkings(&albedo, &rough, vTrk, fwTrk, F.pitLane, F.pitBox);
+  roadMarkings(&albedo, &rough, vTrk, fwTrk, F.pitLane, F.pitBox, in.wpos.xz);
 
   var f0 = mix(vec3<f32>(0.08 * specular), albedo, metalness);
 

@@ -22,15 +22,24 @@ const WGXRoadLut = (function () {
     }
     const mat = matArr && matArr.length === vCount ? toF32(matArr) : null;
     let raw = [];
+    const edges = new Map();
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     let skipHw = 0, skipLat = 0, skipMat = 0;
     for (let i = 0; i < vCount; i++) {
       const hw = trkA[i * 3 + 2], lat = trkA[i * 3 + 1];
+      const s = trkA[i * 3];
+      // The running edge's physical lateral offset equals its marking width.
+      // Asphalt wins over coincident verge vertices on a folded shoulder.
+      if (hw > 0 && Math.abs(Math.abs(lat) - hw) < 1e-4 && (!mat || mat[i] === 16)) {
+        let edge = edges.get(s);
+        if (!edge) edges.set(s, edge = []);
+        edge[lat < 0 ? 0 : 1] = { x: posA[i * 3], z: posA[i * 3 + 2], hw };
+      }
       if (hw <= 0.5) { skipHw++; continue; }
       if (Math.abs(lat) > 0.85) { skipLat++; continue; }
       if (mat && mat[i] !== 16) { skipMat++; continue; }
       const px = posA[i * 3], pz = posA[i * 3 + 2];
-      raw.push({ px, pz, s: trkA[i * 3], hw, lat });
+      raw.push({ px, pz, s, hw, lat });
       if (px < minX) minX = px; if (px > maxX) maxX = px;
       if (pz < minZ) minZ = pz; if (pz > maxZ) maxZ = pz;
     }
@@ -144,7 +153,19 @@ const WGXRoadLut = (function () {
         }
       }
     }
-    const out = new Float32Array(8 + GW * GH * SLOT * 4);
+    // At a tight pinch the LUT's chord is not a reliable lateral frame.
+    // Append a segment count and the paint centres in world XZ on affected shoulders.
+    const paint = [];
+    const paintPoint = (edge, station) => {
+      const dx = station.px - edge.x, dz = station.pz - edge.z;
+      const inset = 0.10 / Math.max(Math.hypot(dx, dz), 0.10);
+      return [edge.x + dx * inset, edge.z + dz * inset];
+    };
+    for (let i = 1; i < raw.length; i++) for (const side of [0, 1]) {
+      const a = raw[i - 1], b = raw[i], ea = edges.get(a.s)?.[side], eb = edges.get(b.s)?.[side];
+      if (ea && eb && (ea.hw < a.hw || eb.hw < b.hw)) paint.push(...paintPoint(ea, a), ...paintPoint(eb, b));
+    }
+    const out = new Float32Array(8 + GW * GH * SLOT * 4 + (paint.length ? 4 + paint.length : 0));
     // out[3] (h0.w in WGSL) carries the SAMPLE SPACING in metres. The shader
     // needs it to tell an along-track neighbour from a sample on another part
     // of the lap that happens to lie nearby — measured here rather than
@@ -171,6 +192,10 @@ const WGXRoadLut = (function () {
         out[o] = s.px; out[o + 1] = s.pz; out[o + 2] = s.s; out[o + 3] = s.hw;
         o += 4;
       }
+    }
+    if (paint.length) {
+      out[o] = paint.length / 4;
+      out.set(paint, o + 4);
     }
     return out;
   }

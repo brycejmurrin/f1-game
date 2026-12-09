@@ -17,7 +17,7 @@
      * by the `trk` attribute (js/render/glx/glx.js, tlx.js buildGeometry). This port
      * did not exist, so every road on this backend rendered as bare tarmac.
      *
-     * DERIVATIVES ARE UNCONDITIONAL. GLX opens with `if (hw <= 0.5) return;`
+     * DERIVATIVES ARE UNCONDITIONAL. GLX opens with `if (hw <= 0.0) return;`
      * and takes fwidth() after it — legal in GLSL, but the same shape in TSL
      * puts a derivative inside non-uniform control flow, which is a HARD WGSL
      * compile error (and it is reported asynchronously, so the backend boots
@@ -41,11 +41,11 @@
       const aaS = clamp(fwidth(s).div(7.0), 1e-4, 0.24).toVar();
       const albedo = vec3(albedoIn).toVar();
       const rough = float(roughIn).toVar();
-      // hw > 0.5 marks road SURFACE; every other mesh reads trk = (0,0,0), and
+      // Positive width marks road SURFACE; every other mesh reads trk = (0,0,0), and
       // the kerb ribbon / edge skirt push hw 0 so they are skipped too. The
       // branch holds no derivative (both fwidths are above it), so it is legal
       // in non-uniform control flow and off-road fragments skip the whole body.
-      If(hw.greaterThan(0.5), () => {
+      If(hw.greaterThan(0.0), () => {
         // Edge lines — a 0.20 m band just inside each tarmac edge.
         const dEdge = abs(abs(x).sub(hw.sub(0.10))).toVar();
         const edge = smoothstep(aaX.mul(-1.0).add(0.10), aaX.add(0.10), dEdge).oneMinus().toVar();

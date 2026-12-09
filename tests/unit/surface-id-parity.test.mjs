@@ -343,14 +343,18 @@ test("lamps and the baked lamp pools light the base BEFORE the lacquer's ccTrans
 });
 
 test("road paint reaches the edge lines on WGX: roadMarkings is not gated on the asphalt id", () => {
-  // GLX/TLX call roadMarkings on every fragment (it returns on hw <= 0.5). WGX
+  // GLX/TLX call roadMarkings on every fragment (zero width skips it). WGX
   // gated it on vMatId == 16, but its road ids come from the LUT with an inset,
   // so the 0.2 m edge-line band was never asphalt and never painted.
   const glx = code("js/render/glx/shaders/glsl-lit.js");
   assert.match(glx, /applyMaterial\(int\(vMat \+ 0\.5\), albedo, rough, vDist\);\s*\n\s*roadMarkings\(albedo, rough\);/,
     "GLX: roadMarkings follows applyMaterial unconditionally (the reference)");
   const w = code("js/render/webgpu/wgsl-chunks.js");
-  const call = w.indexOf("roadMarkings(&albedo, &rough, vTrk, fwTrk, F.pitLane, F.pitBox);");
+  const tlxRoadMarks = code("js/render/three/tsl-road-marks.js");
+  assert.match(glx, /float hw = vTrk\.z;\s*if \(hw <= 0\.0\) return;/);
+  assert.match(w, /let hw = trk\.z;\s*if \(hw <= 0\.0\) \{ return; \}/);
+  assert.match(tlxRoadMarks, /const hw = float\(trkIn\.z\)\.toVar\(\);[\s\S]{0,1200}If\(hw\.greaterThan\(0\.0\)/);
+  const call = w.indexOf("roadMarkings(&albedo, &rough, vTrk, fwTrk, F.pitLane, F.pitBox, in.wpos.xz);");
   assert.ok(call > 0, "WGX: the roadMarkings call moved — re-point this pin");
   const before = w.slice(w.lastIndexOf("applyMaterial(i32(vMatId + 0.5)", call), call);
   assert.ok(before.length > 0 && !/vMatId[^;\n]*== 16|if \(/.test(before),
