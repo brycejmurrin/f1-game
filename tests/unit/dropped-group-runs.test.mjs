@@ -8,7 +8,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { parse as parseYAML } from "yaml";
 import {
-  decide, droppedSpecs, scriptSpecs, groupLine, groupRecordLine, parseGroupRecord, parseRunTitle, covers, passedSpecFiles, GROUP_RECORD_TITLE, GROUP_PLAN_TITLE, GROUP_WORKFLOW_PATH,
+  decide, droppedSpecs, scriptSpecs, groupLine, groupRecordLine, parseGroupRecord, parseRunTitle, covers, passedSpecFiles, GROUP_RECORD_TITLE, GROUP_PLAN_TITLE, GROUP_WORKFLOW_PATH, QUEUE_JOB,
 } from "../../tools/ci/dropped-group-runs.mjs";
 import { runShardArgs, testedPair, prInput } from "../../tools/ci/remote-group.mjs";
 import { selectedGateVerdict } from "../../tools/ci/selected-gate-verdict.mjs";
@@ -21,6 +21,9 @@ const OLD = "c".repeat(40);
 const UI = "tests/specs/ui-scale.spec.js";
 const HOOKS = "tests/specs/new-hooks.spec.js";
 const GROUPS = { ui: [UI, "tests/specs/audio-smoke.spec.js"], hooks: [HOOKS] };
+const uiShard = (i, conclusion = "success") => ({ id: i, name: `ui (${i}/2)`, conclusion });
+const admission = (conclusion) => ({ id: 10, name: QUEUE_JOB, conclusion });
+const bless = { id: 11, name: "Blessed baselines (ui)", conclusion: "skipped" };
 // The exact refusal texts (whole strings, not patterns: the verdict job prints them as the reason a PR stays red).
 const none = (spec, note = "") => `no green same-head, same-base llvmpipe browser-group run covers ${spec}${note ? ` (run 300: ${note})` : ""}`;
 const tainted = (what) => `${UI}: ${what} — a group run that is not green on attempt 1 refuses it`;
@@ -29,7 +32,7 @@ const tainted = (what) => `${UI}: ${what} — a group run that is not green on a
 function world(over = {}) {
   const run = { id: 300, path: GROUP_WORKFLOW_PATH, event: "workflow_dispatch", head_sha: HEAD, status: "completed", conclusion: "success", run_attempt: 1, display_title: "browser group ui on cursor/x (llvmpipe)", ...over.run };
   const rec = (o = {}) => ({ head: HEAD, base: BASE, gl: "llvmpipe", flaky: true, group: "ui", ok: true, ...o });
-  const jobs = over.jobs || [{ id: 1, name: "ui (1/2)", conclusion: "success" }, { id: 2, name: "ui (2/2)", conclusion: "success" }];
+  const jobs = over.jobs || [uiShard(1), uiShard(2)];
   // Each job: its plan record (what it would run, written before any spec) and its end record (what passed).
   const pair = (units, o = {}, p = {}) => [
     { title: GROUP_PLAN_TITLE, message: groupRecordLine(rec({ units, ...o, ...p })) },
@@ -65,6 +68,40 @@ test("accept: a fat spec covered by every piece j/k across shards", () => {
   assert.equal(half.why, none(UI));
 });
 
+test("browser-group scaffolding is separate from the shard inventory", () => {
+  for (const result of ["skipped", "success"]) {
+    const v = decide(world({ jobs: [admission(result), uiShard(2), bless, uiShard(1)] }));
+    assert.equal(v.accept, true, v.why);
+  }
+  for (const job of [admission("failure"), { ...bless, conclusion: "success" }, { id: 12, name: "Unknown job", conclusion: "skipped" }]) {
+    const v = decide(world({ jobs: [job, uiShard(1), uiShard(2)] }));
+    assert.equal(v.accept, false, job.name);
+  }
+  assert.equal(decide(world({ jobs: [admission("success"), bless] })).accept, false);
+});
+
+test("count coverage requires a complete successful run and at least one passing receipt for the spec", () => {
+  const countRun = {
+    rec1: { countShard: "1/2", units: [`${UI}#1/2`] },
+    plan1: { units: GROUPS.ui.map((file) => `${file}#1/2`) },
+    rec2: { countShard: "2/2", units: [] },
+    plan2: { units: GROUPS.ui.map((file) => `${file}#2/2`) },
+  };
+  const v = decide(world(countRun));
+  assert.equal(v.accept, true, v.why);
+  for (const jobs of [
+    [uiShard(1)], [uiShard(1), uiShard(2, "failure")], [uiShard(1), uiShard(2, "skipped")],
+    [uiShard(1), { ...uiShard(1), id: 2 }], [uiShard(1), { ...uiShard(2), name: "ui (2/3)" }],
+  ]) assert.equal(decide(world({ ...countRun, jobs })).accept, false, JSON.stringify(jobs));
+  const { annotationsOf } = world(countRun);
+  assert.equal(decide(world({ ...countRun, notes: { 1: annotationsOf(1), 2: [] } })).accept, false);
+  assert.equal(decide(world({ ...countRun, rec1: { ...countRun.rec1, units: [] } })).accept, false);
+  assert.equal(decide(world({ ...countRun, rec2: { ...countRun.rec2, countShard: "1/2" } })).accept, false);
+  assert.equal(decide(world({ ...countRun, rec2: { units: [] } })).accept, false);
+  assert.equal(decide(world({ ...countRun, plan1: { units: [`${UI}#1/2`] } })).accept, false);
+  assert.equal(decide(world({ ...countRun, plan2: { ...countRun.plan2, countShard: undefined } })).accept, false);
+});
+
 test("refuse: no group run at all, or only one on another sha", () => {
   assert.equal(decide(world({ q: { runs: [] } })).accept, false);
   const v = decide(world({ run: { head_sha: OLD } }));
@@ -98,11 +135,11 @@ test("refuse: a red group run of the spec beside a green one (a pass after a red
 
 // #5871 (#5491 af41faed): taint is judged among runs on the same head AND the same base. A red `ui` run whose plan
 // records name another base tested a different merge pair; it must not taint a green same-base run.
-function redOn(planBases, extra = {}) {
+function redOn(planBases, extra = {}, auxiliaries = []) {
   const red = { id: 299, path: GROUP_WORKFLOW_PATH, event: "workflow_dispatch", head_sha: HEAD, status: "completed", conclusion: "failure", run_attempt: 1, display_title: "browser group ui on cursor/x (llvmpipe)", ...extra };
   const jobs = planBases.map((_, i) => ({ id: 90 + i, name: `ui (${i + 1}/${planBases.length})`, conclusion: i ? "success" : "failure" }));
   const plan = (base) => ({ title: GROUP_PLAN_TITLE, message: groupRecordLine({ head: HEAD, base, gl: "llvmpipe", flaky: true, group: "ui", ok: true, units: [UI] }) });
-  const base = world({ extraRuns: [red], jobsOf: (id) => (String(id) === "299" ? jobs : null) });
+  const base = world({ extraRuns: [red], jobsOf: (id) => (String(id) === "299" ? [...jobs, ...auxiliaries] : null) });
   const notesOf = base.annotationsOf;
   return { ...base, annotationsOf: (jobId) => {
     const i = Number(jobId) - 90;
@@ -112,7 +149,7 @@ function redOn(planBases, extra = {}) {
 }
 
 test("accept: a red group run on ANOTHER base does not taint a green same-base run (#5871)", () => {
-  const v = decide(redOn([OLD, OLD]));
+  const v = decide(redOn([OLD, OLD], {}, [admission("success"), bless]));
   assert.equal(v.accept, true, v.why);
   assert.deepEqual(v.runs, ["300"]);
   // A branch-head red (base=none) is another pair too.
@@ -128,6 +165,7 @@ test("refuse: a red group run on the SAME base still taints beside a green one (
   assert.equal(v.why, tainted("run 299 (group ui) is completed/failure, attempt 1"));
   // One job on this base is enough: a mixed run is not "another base".
   assert.equal(decide(redOn([OLD, BASE])).accept, false);
+  assert.equal(decide(redOn([OLD, "none"])).accept, false);
 });
 
 test("refuse: a red group run whose base cannot be read still taints (#5871)", () => {
@@ -196,11 +234,11 @@ test("refuse: a second record of either kind (a spec or helper printed one), an 
   assert.equal(claim.why, none(UI, `job ui (1/2)'s end record claims ${UI}, which its plan did not contain`));
   // Review S1's fixture: a green `hooks` run whose records claim ui-scale ran. ui-scale is not in test:hooks.
   const hooks = decide(world({
-    run: { display_title: "browser group hooks on cursor/x (llvmpipe)" }, jobs: one,
+    run: { display_title: "browser group hooks on cursor/x (llvmpipe)" }, jobs: [{ ...one[0], name: "hooks (1/1)" }],
     notes: { 1: [{ title: GROUP_PLAN_TITLE, message: rec({ group: "hooks" }) }, { title: GROUP_RECORD_TITLE, message: rec({ group: "hooks" }) }] },
   }));
   assert.equal(hooks.accept, false);
-  assert.equal(hooks.why, none(UI, `job ui (1/1)'s plan names ${UI}, which test:hooks does not contain`));
+  assert.equal(hooks.why, none(UI, `job hooks (1/1)'s plan names ${UI}, which test:hooks does not contain`));
 });
 
 test("junit is the evidence: a file passes with a passed case and no failure; skipped-only or failed files do not", () => {
@@ -234,6 +272,8 @@ test("the record round-trips, and a malformed unit or field is unreadable", () =
   assert.deepEqual(parseGroupRecord(line), { head: HEAD, base: BASE, gl: "llvmpipe", flaky: "fail", group: "ui", ok: true, units: [UI, `${HOOKS}#2/3`] });
   assert.equal(parseGroupRecord(line.replace(UI, "rm -rf /")), null);
   assert.equal(parseGroupRecord(line + " extra=1"), null);
+  const count = groupRecordLine({ head: HEAD, base: BASE, gl: "llvmpipe", flaky: true, group: "ui", ok: true, countShard: "1/2", units: [`${UI}#1/2`] });
+  assert.equal(parseGroupRecord(count).countShard, "1/2");
   assert.deepEqual(parseRunTitle("browser group ui on claude/a-b (llvmpipe)"), { group: "ui", gl: "llvmpipe" });
   assert.equal(covers([UI], UI), true);
   assert.equal(covers([`${UI}#1/1`], UI), true);
@@ -250,6 +290,9 @@ test("the shard step records what it ran: plain units, pieces, and every file's 
   const plan = JSON.stringify({ matrix: [{ shard: 1, total: 2 }, { shard: 2, total: 2 }], shards: [[UI, { file: "tests/specs/audio-smoke.spec.js", shard: "1/2" }], [{ file: "tests/specs/audio-smoke.spec.js", shard: "2/2" }]] });
   assert.deepEqual(runShardArgs({ group: "ui", plan, shard: 1, total: 2 }, scripts).units, [UI, "tests/specs/audio-smoke.spec.js#1/2"]);
   assert.deepEqual(runShardArgs({ group: "ui", plan: "", shard: 2, total: 4 }, scripts).units, ["tests/specs/audio-smoke.spec.js#2/4", `${UI}#2/4`]);
+  const withFlags = { "test:ui": `node tools/ci/run-playwright.mjs --project=webkit ${UI}` };
+  const count = runShardArgs({ group: "ui", plan: "", shard: 1, total: 2 }, withFlags);
+  assert.deepEqual(count.runs[0].units, [`${UI}#1/2`]);
 });
 
 test("the tested pair comes from the merge commit's parents, only on a PR merge ref", () => {
