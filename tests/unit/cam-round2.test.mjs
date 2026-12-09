@@ -270,16 +270,17 @@ test("C13: the drone's steady-state lag behind a moving car is the same at 30, 6
   assert.ok(Math.abs(l30 - l144) < 0.15 && Math.abs(l60 - l144) < 0.15, `lag 30/60/144 Hz = ${l30.toFixed(2)}/${l60.toFixed(2)}/${l144.toFixed(2)} m`);
 });
 
-test("C12: ExtraRigs.resetAuto clears the pit auto-cut bookkeeping", () => {
+test("C12: ExtraRigs.resetAuto releases the pit auto-cut", () => {
   const rig = loadRig();
   const ER = rig.ctx.ExtraRigs ?? vm.runInContext("ExtraRigs", rig.ctx);
   assert.equal(typeof ER.resetAuto, "function");
   const modes = [{ id: "chase" }, { id: "pitwall" }];
-  const G = { player: { pitState: "none" }, camMode: 0, store: { get: () => true }, setCamMode(i) { G.camMode = i; } };
+  const G = { player: { pitState: "none" }, camMode: 0, store: { get: () => true }, setCamMode(i, opts) { G.camMode = opts.release ? 0 : i; } };
   rig.ctx.CamModes = { CAM_MODES: modes };
   G.player.pitState = "in";
   assert.equal(ER.tickPitAuto(G), "pitwall", "auto-cut onto PIT WALL on pit entry");
-  ER.resetAuto();                 // the player quit the race mid auto-cut
-  G.camMode = 0; G.player.pitState = "none";
-  assert.equal(ER.tickPitAuto(G), null, "the next session does not 'restore' a stale mode");
+  ER.resetAuto(G);
+  assert.equal(G.camMode, 0, "quitting during the cut releases the view");
+  G.player.pitState = "none";
+  assert.equal(ER.tickPitAuto(G), null, "the next session has no pending restore");
 });
