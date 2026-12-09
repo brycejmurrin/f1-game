@@ -352,6 +352,11 @@ const TrackDesigner = (function () {
       pts: [pts[0]].concat(pts.slice(1).reverse()),
       heights: [hs[0] || 0].concat(hs.slice(1).reverse()),
     }, (f) => 1 - f, true);
+    // Old point k > 0 lands at N − k: keep the player's pick on the same point,
+    // and a span's ends swap so it still runs forward over the same road.
+    const N = pts.length, at = (k) => (k > 0 ? N - k : k);
+    if (hasSpan()) { const a = at(span); span = at(sel); sel = a; }
+    else { sel = at(sel); span = at(span); }
     commit(next, "reverse");
     message("Direction reversed");
     return true;

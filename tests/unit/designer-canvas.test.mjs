@@ -640,6 +640,22 @@ test("a pinch that starts on the closing segment hands the prior selection back,
   assert.ok(h.cv.selection().sel < N);
 });
 
+// #9517 m2: a pinch whose two touches start near-coincident (0.5 px) used a
+// sub-pixel baseline, so the first move pinned zoom at MAX_SCALE (40).
+test("a pinch from two touches 0.5 px apart zooms by a floored baseline, not to MAX_SCALE", () => {
+  const h = boot();
+  const s0 = h.cv.view().scale, c = { clientX: 320, clientY: 200 };
+  h.fire("pointerdown", c, 1, { pointerType: "touch" });
+  h.fire("pointerdown", h.off(c, 0.5, 0), 2, { pointerType: "touch" });
+  h.fire("pointermove", h.off(c, -25, 0), 1, { pointerType: "touch" });
+  h.fire("pointermove", h.off(c, 25, 0), 2, { pointerType: "touch" });
+  const s1 = h.cv.view().scale;
+  assert.ok(s1 > s0, "the spread still zooms in: " + s0 + " → " + s1);
+  assert.ok(s1 < 40, "below MAX_SCALE: " + s1);
+  assert.ok(s1 <= s0 * 50 / 24 + 1e-9, "scaled by at most 50 px / the 24 px floor");
+  h.fire("pointerup", h.off(c, -25, 0), 1); h.fire("pointerup", h.off(c, 25, 0), 2);
+});
+
 // #7316: the browser stealing an insert-drag (pointercancel on a scroll or edge
 // swipe, lostpointercapture under a dialog) left sel on the spliced index —
 // N on the closing segment — and never told the designer.

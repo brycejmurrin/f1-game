@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { lintSource, lintAll, isConstantHtml, audit, readAllowlist, rhsHash, rehash } from "../../tools/check/html-sink-lint.mjs";
+import { ALLOWLIST, lintSource, lintAll, isConstantHtml, audit, readAllowlist, rhsHash, rehash } from "../../tools/check/html-sink-lint.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const TOOL = fileURLToPath(new URL("../../tools/check/html-sink-lint.mjs", import.meta.url));
@@ -83,6 +83,9 @@ test("a malicious-shaped site in a fixture is caught", () => {
 });
 
 test("every HTML sink in js/ is constant or audited, and the allowlist is exact", () => {
+  // The literal pins the data file to this test in the tooling-fast --changed pin index (#9551 m1): an allowlist
+  // edit selects this file instead of widening the floor to the full suite.
+  assert.equal(ALLOWLIST, "tests/data/html-sink-allowlist.json");
   const a = audit();
   assert.deepEqual(a.parseErrors, [], "a js/ file failed to parse");
   assert.deepEqual(a.unaudited.map((s) => `${s.file}:${s.line} ${s.key}`), [],
