@@ -3278,6 +3278,7 @@
         "tests/unit/hud-strategy.test.mjs",
         "tests/unit/hud-tyres.test.mjs",
         "tests/unit/hud-widgets.test.mjs",
+        "tests/unit/last-out.test.mjs",
         "tests/unit/layout-presets.test.mjs",
         "tests/unit/legend-parts-seed.test.mjs",
         "tests/unit/legends-team.test.mjs",

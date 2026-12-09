@@ -1865,6 +1865,7 @@
         "tests/unit/hud-strategy.test.mjs",
         "tests/unit/hud-tyres.test.mjs",
         "tests/unit/hud-widgets.test.mjs",
+        "tests/unit/last-out.test.mjs",
         "tests/unit/layout-presets.test.mjs",
         "tests/unit/legend-parts-seed.test.mjs",
         "tests/unit/legends-team.test.mjs",
@@ -4826,6 +4827,11 @@
     {
       "path": "js/race/lap-retry.js",
       "global": "LapRetry",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
+      "path": "js/race/last-out.js",
+      "global": "LastOut",
       "roster": "LAZY_RACE_SESSION"
     },
     {
