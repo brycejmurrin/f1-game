@@ -472,6 +472,8 @@ test("XR filter executes renderer, lazy-roster and emulated-spec changes while s
       ["js/render/glx/glx.js", true],
       ["js/render/three/tlx.js", true],
       ["tools/manifest.cjs", true],
+      ["tools/gen/gen-roster.mjs", true],
+      ["tools/gen/ensure-built.mjs", true],
       ...xrSpecs.map((file) => [file, true]),
       ["js/xr/xr-session.js", true],
       ["tests/helpers/iwer-install.mjs", true],
@@ -479,6 +481,7 @@ test("XR filter executes renderer, lazy-roster and emulated-spec changes while s
       ["playwright.config.js", true],
       [".github/workflows/ci.yml", true],
       ["docs/TESTING.md", false],
+      ["tools/gen/gen-shell.mjs", false],
       ["js/render/three/tlx-post.js", false],
       ["js/race/race-control.js", false],
     ];
