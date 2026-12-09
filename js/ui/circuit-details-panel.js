@@ -28,7 +28,6 @@ function paintMedal(t) {
   if (!el) {
     el = document.createElement("p");
     el.id = "track-detail-medal";
-    el.className = "track-detail-medal";
     meta.parentNode.insertBefore(el, meta.nextSibling);
   }
   const medal = bestTtMedal(t.id);
