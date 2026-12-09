@@ -95,7 +95,7 @@ export function nextCalls(pr, repo = REPO) {
   return [
     `0. unsubscribe_pr_activity on #${pr} FIRST (host tool): your own flip and \`land\` otherwise wake you for nothing (#8502 row 4)`,
     `1. gh api -X POST repos/${repo}/pulls/${pr}/ccr/ready_for_review   (now, on the head ready-gate just judged; receipt good for ${MAX_AGE_MIN} min; a later push: re-run ship-pr)`,
-    `2. gh api -X POST repos/${repo}/issues/${pr}/labels -f 'labels[]=land'   (after the flip: \`land\` on a draft does nothing; one label per call, skill steward references/labels.md)`,
+    `2. gh api -X POST repos/${repo}/issues/${pr}/labels -f 'labels[]=land'   (after the flip: \`land\` on a draft does nothing; one issue per call, skill steward references/labels.md)`,
     `or both in one call, after step 0: node tools/ci/ship-pr.mjs --pr ${pr} --apply --unsubscribed (the Hand-off owner only); then node tools/ci/gh-body.mjs --pr ${pr} --set 'owner: landing <host>:<id>'; GitHub merges it, not you.`,
   ];
 }

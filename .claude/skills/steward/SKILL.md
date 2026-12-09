@@ -25,7 +25,7 @@ workflows, hooks, labels such as `land` or `config-ok`, removing `hold`, network
 do not do: record it in the PR body and add `needs-decision`.
 
 1. **Claim.** Comment `claims #<n> — <host>:<session id>` on the issue and add `claimed`. An older claim comment wins unless released or
-   scoped ([`references/issues.md`](references/issues.md) §Claims). Labels one name at a time (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=<name>"`, `-X DELETE …/labels/<name>`), never a whole-list replace ([`references/labels.md`](references/labels.md)).
+   scoped ([`references/issues.md`](references/issues.md) §Claims). Labels one issue per call (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=<name>"`, several `labels[]` allowed; `-X DELETE …/labels/<name>`, one name), never a whole-list replace ([`references/labels.md`](references/labels.md)).
 2. **Draft PR at the first commit** (§Open) with the lane label (§Open 4) and `Closes #<n>`.
 3. **Take over** on `CONTINUE PR #<n>`: remove `needs-owner`, comment `adopts PR #<n> — <host>:<session id>` (a head
    sha goes after the owner), write your lease (`owner: <host>:<id> until <ISO UTC>`, at most 4 h ahead, renewed at
