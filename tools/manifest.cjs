@@ -901,7 +901,8 @@ const HARD_EDGES = [
   ["js/core/hash32.js", "js/race/storm.js"],    // Storm.h01 finalises with Hash32.mix
   ["js/core/hash32.js", "js/race/wind.js"],     // Wind.h01 finalises with Hash32.mix
   ["js/race/rain-cells.js", "js/race/forecast.js"], // Forecast.h01 is RainCells.h01 (the former WxHash.fnv01)
-  ["js/race/session-phys.js", "js/race/setup-trial-session.js"], // the trial reads SessionPhys.PHYS at eval
+  ["js/race/session-phys.js", "js/garage/setup-trials.js"], // SetupTrials binds the setup snapshot comparison at eval
+  ["js/race/session-phys.js", "js/race/setup-trial-session.js"], // the trial binds the physics keys and snapshot comparison at eval
   ["js/race/real-race-boot.js", "js/game.js"],      // game.js calls RealRace.create(G) at eval time (the stub)
   ["js/race/session-entry.js", "js/game.js"], // game.js creates the shared start/quali entry coordinator
   ["js/race/race-control.js", "js/physics/incident-sim.js"], // takeover line crossings share RaceControl semantics
