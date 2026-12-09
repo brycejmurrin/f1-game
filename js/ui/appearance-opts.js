@@ -306,6 +306,7 @@ const AppearanceOpts = (function () {
     const el = root();
     if (!el) return;
     if (textSize === "normal") delete el.dataset.textSize; else el.dataset.textSize = textSize;
+    if (typeof Captions !== "undefined" && Captions.applyScale) Captions.applyScale(textSize);
     if (contrast === "high") el.dataset.uiContrast = "high"; else delete el.dataset.uiContrast;
     if (cvdMode === "off") delete el.dataset.cvd; else el.dataset.cvd = cvdMode;
     // CvdPalette owns the hex; data-cvd stays the stylesheet fallback.

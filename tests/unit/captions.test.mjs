@@ -7,6 +7,7 @@ import path from "node:path";
 import vm from "node:vm";
 
 import { ROOT } from "../helpers/root.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { seedDom } from "../helpers/seed-dom.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/captions.js"), "utf8");
 
@@ -98,6 +99,42 @@ test("settings keys round-trip through the store API", () => {
   assert.equal(store.get("captionPos"), "bottom");
   assert.equal(store.get("captionBg"), 55);
   assert.equal(store.get("captionSpeakerInk"), "off");
+});
+
+test("live Text Size changes give captions the same scale as reload", () => {
+  const store = memStore({ textSize: "normal", captionSize: "medium" });
+  const appearance = fs.readFileSync(path.join(ROOT, "js/ui/appearance-opts.js"), "utf8");
+  const cvd = fs.readFileSync(path.join(ROOT, "js/ui/cvd-palette.js"), "utf8");
+  function boot() {
+    const style = new Map();
+    const ready = [];
+    const document = {
+      documentElement: { dataset: {}, getAttribute: () => null, removeAttribute() {}, style: {
+        setProperty: (key, value) => style.set(key, value),
+        removeProperty: (key) => style.delete(key),
+      } },
+      getElementById: () => null,
+      readyState: "loading",
+      addEventListener: (type, listener) => { if (type === "DOMContentLoaded") ready.push(listener); },
+    };
+    const ctx = vm.createContext({ document, window: {}, GameStore: { store } });
+    seedDom(ctx);
+    vm.runInContext(cvd, ctx, { filename: absSrc("js/ui/cvd-palette.js") });
+    vm.runInContext(SRC, ctx, { filename: absSrc("js/ui/captions.js") });
+    vm.runInContext(appearance, ctx, { filename: absSrc("js/ui/appearance-opts.js") });
+    for (const listener of ready) listener();
+    return { opts: vm.runInContext("AppearanceOpts", ctx), scale: () => style.get("--caption-scale") };
+  }
+  const live = boot();
+  assert.equal(live.scale(), "1");
+  live.opts.setTextSize("larger");
+  assert.equal(live.scale(), "1.12");
+  assert.equal(live.scale(), boot().scale());
+  assert.equal(store.get("captionSize"), "medium");
+
+  live.opts.restore({ textSize: "large" });
+  assert.equal(live.scale(), "1.06");
+  assert.equal(store.get("textSize"), "larger", "restore only repaints live preferences");
 });
 
 test("large caption scale fits phone-landscape width budget at 38ch", () => {

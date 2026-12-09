@@ -50,12 +50,13 @@ const Captions = (function () {
   }
   readStore();
 
-  function sizeMult() {
-    const text = (typeof AppearanceOpts !== "undefined" && AppearanceOpts.textSize)
-      ? AppearanceOpts.textSize() : "large";
+  function applyScale(text = typeof AppearanceOpts !== "undefined" && AppearanceOpts.textSize
+    ? AppearanceOpts.textSize() : "large") {
+    const r = root();
+    if (!r) return;
     const textM = text === "larger" ? 1.12 : text === "large" ? 1.06 : 1;
     const capM = size === "large" ? 1.14 : size === "small" ? 0.92 : 1;
-    return textM * capM;
+    r.style.setProperty("--caption-scale", String(textM * capM));
   }
 
   /** WHO line for a radio `kind` (announce-banner calls this). */
@@ -156,7 +157,7 @@ const Captions = (function () {
     r.dataset.captions = mode;
     if (pos === "auto") r.removeAttribute("data-caption-pos");
     else r.dataset.captionPos = pos;
-    r.style.setProperty("--caption-scale", String(sizeMult()));
+    applyScale();
     r.style.setProperty("--caption-bg-a", String(bg / 100));
     r.dataset.captionSpeakerInk = speakerInk === "off" ? "off" : "on";
     r.style.setProperty("--caption-ch", String(TEXT_CH_MAX));
@@ -276,7 +277,7 @@ const Captions = (function () {
     radioWho, push, ring: () => ring.slice(),
     onRadio, onSpotter, onAnnouncerLine, announcerDone, clear,
     setMode, setSize, setPos, setBg, setSpeakerInk,
-    initAppearanceRows,
+    applyScale, initAppearanceRows,
   };
 })();
 Object.freeze(Captions);
