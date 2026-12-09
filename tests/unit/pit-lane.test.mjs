@@ -72,6 +72,33 @@ function fakeTrack({ total = 5386, n = 1346, hw = 7, runoff = 9, def = {} } = {}
   return t;
 }
 
+test("pit wall limits retain the strict threshold and cap a taper across the lap seam on either side", () => {
+  for (const side of [-1, 1]) {
+    const reads = [];
+    const watchWidths = (name, widths) => new Proxy(widths, {
+      get(values, key) {
+        assert.notEqual(key, "2", `${name} read outside the keep window`);
+        reads.push(`${name}:${key}`);
+        return values[key];
+      },
+    });
+    const track = {
+      n: 6,
+      hw: watchWidths("road", [7, 7, 0, 20, 7, 7]),
+      barL: Array(6).fill(30),
+      barR: Array(6).fill(30),
+      pit: { side, keep: [1, 1, 0, 1, 1, 1], w: watchWidths("pit", [2.1, 5, 0, 2.1, 4, 2]), off: { fastOut: 1, workOut: 1 } },
+    };
+    TP.openBoundary(track);
+    const [pitSide, otherSide] = side > 0 ? [track.barR, track.barL] : [track.barL, track.barR];
+    // A 2.1 m lane meets the threshold at node 0 and just exceeds it at node
+    // 3 in the original arithmetic. Nodes 5 and 0 share a taper cap.
+    assert.deepEqual(pitSide, [11.1, 11.1, 30, 21.200000000000003, 10.1, 11.1]);
+    assert.deepEqual(otherSide, Array(6).fill(30));
+    assert.deepEqual(reads.slice(0, 3), ["road:0", "pit:0", "road:0"]);
+  }
+});
+
 test("the window wraps the start/finish line", () => {
   const t = fakeTrack({ total: 5386 });
   const z = P.zoneOf(t);
