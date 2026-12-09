@@ -267,6 +267,27 @@ test('native compact presentation keeps a tool-supplied profile artifact path', 
   assert.deepEqual(JSON.parse(readOutputArtifact({ root, artifact: raw.path }).text).samples, [1]);
 });
 
+test('bounded profile results expose separate MCP replay and raw profile paths', t => {
+  const root = fixture(t);
+  const rows = Array.from({ length: 160 }, (_, i) => ({ name: `tick${i} ${'frame'.repeat(100)}`, ms: i }));
+  const rawProfile = { nodes: [], samples: [1, 2, 3] };
+  const producerArtifact = saveOutputArtifact(rawProfile, { root, tool: 'js-debugger-profile-cpu' });
+  const body = { ok: true, stopped: true, artifact: producerArtifact, summary: { byFnSelf: rows } };
+  const original = { content: [{ type: 'text', text: JSON.stringify(body) }], structuredContent: body };
+  for (const level of ['compact', 'diagnostic']) {
+    const response = presentMcpResult(original, { root, tool: 'apex-js-debugger/debugger_profile', level });
+    const envelope = response.structuredContent;
+    assert.equal(envelope.outputLevel, level);
+    assert.deepEqual(JSON.parse(response.content[0].text), envelope);
+    assert.deepEqual(envelope.producerArtifact, producerArtifact);
+    assert.deepEqual(readOriginalMcpArtifact({ root, artifact: envelope.artifact }), original);
+    const { sourcePointer } = envelope.summary.structuredContent.summary.byFnSelf.at(-1);
+    const page = readOutputCollection({ root, artifact: envelope.artifact, pointer: sourcePointer, offset: 158 });
+    assert.deepEqual(page.items, rows.slice(158));
+    assert.deepEqual(JSON.parse(readOutputArtifact({ root, artifact: envelope.producerArtifact.path }).text), rawProfile);
+  }
+});
+
 test('a mid-size answer the summary cannot shrink stays native; one it can shrink is summarized', t => {
   const root = fixture(t);
   // apex_doctor-shaped, ~1.7 KB: the envelope as sent (text mirror + structuredContent) is no smaller.

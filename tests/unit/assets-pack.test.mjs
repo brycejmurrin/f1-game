@@ -20,6 +20,7 @@ import { fnSource } from "../helpers/fn-source.mjs";
 import { createRequire } from "node:module";
 import cp from "node:child_process";
 import vm from "node:vm";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -2363,6 +2364,8 @@ test("ensureScenery awaits THIS circuit's models (Assets.modelsReady with the cl
       Log: { warn() {} },
     });
     ctx.window = ctx;
+    loadJs(ctx, "js/track/core/geom.js");
+    loadJs(ctx, "js/track/core/def.js");
     const bundles = vm.runInContext(src + "; LazyBundles", ctx).create({
       els: {}, loadBackendScripts: async (files) => {
         fetches.push([...files]); ctx.TrackScenery.monza = scenery; return true;

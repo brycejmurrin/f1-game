@@ -360,7 +360,6 @@ const ApexBridge = (function () {
   // link started is the player's own and stays.
   const gpuMod = () => window.ApexGpuCapture || null;   // its file sets window.ApexGpuCapture; callers try/catch
   function gpuStored() { try { const g = gpuMod(); return !!(g && g.stored()); } catch (_) { return false; } }
-  function gpuOn() { try { const g = gpuMod(); return !!(g && (g.stored() || g.status().on)); } catch (_) { return false; } }
   function gpuOff() {
     try { const g = gpuMod(); if (g) g.disable(); } catch (e) { say("gpuCapture off failed: " + ((e && e.message) || e)); }
   }

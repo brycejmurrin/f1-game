@@ -823,20 +823,57 @@ test("a fresh debugger recovers only receipts under the preselected recovery cap
   t.mock.timers.enable({ apis: ["Date"], now: receipt.expiresAt });
   assert.deepEqual((await query(recoveryKey)).structuredContent.evidenceReceipts, []);
 });
-test("failed durable receipt storage leaves the target ring untouched", async t => {
+test("small keyed clears persist the selected hits before trimming", async t => {
+  const root = mkdtempSync("artifacts/debugger-small-clear-test-");
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { s, c, id, key, context, run, evaluate } = await attachedLogpoint({ evidenceRoot: root });
+  const restarted = new DebugSession({ evidenceRoot: root });
+  const recover = async recoveryKey =>
+    (await callTool(restarted, "debugger_state", { evidenceOnly: true, recoveryKey })).structuredContent.evidenceReceipts;
+  for (const losesReply of [false, true]) {
+    const recoveryKey = randomBytes(32).toString("hex");
+    const value = losesReply ? "late hit" : "one selected hit";
+    if (!losesReply) run(value);
+    let pending;
+    c.reply = async (method, params) => {
+      if (method !== "Runtime.evaluate" || !params.expression.includes(".items.filter")) return evaluate(method, params);
+      [pending] = await recover(recoveryKey);
+      assert.equal(pending.status, "unconfirmed");
+      assert.equal(readOutputCollection({ root, artifact: pending.artifact.path, pointer: "/logpoints/0/items", limit: 1 }).items[0].v, value);
+      if (!losesReply) run("late hit");
+      const result = await evaluate(method, params);
+      if (losesReply) throw Error("fixture lost trim reply");
+      return result;
+    };
+    const clear = await callTool(s, "debugger_logpoint_read", { id, clear: true, recoveryKey });
+    assert.equal(clear.isError, losesReply);
+    assert.equal(clear.structuredContent.cleared, losesReply ? null : true);
+    assert.equal(clear.structuredContent.logpoints[0].items[0].v, value);
+    assert.equal(clear.structuredContent.receiptId, pending.receiptId);
+    assert.equal(JSON.stringify(clear).includes(recoveryKey), false);
+    assert.deepEqual(await recover(recoveryKey), [{ ...pending, status: losesReply ? "unconfirmed" : "cleared" }]);
+    assert.deepEqual(await recover(randomBytes(32).toString("hex")), []);
+    assert.deepEqual(Array.from(context.__apexDbgLog[key].items, hit => hit.v), losesReply ? [] : ["late hit"]);
+  }
+  await s.detach();
+});
+test("failed durable receipt storage leaves even a small target ring untouched", async t => {
   const root = mkdtempSync("artifacts/debugger-restart-test-");
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(`${root}/artifacts`);
   mkdirSync(`${root}/outside`, { mode: 0o700 });
   symlinkSync("../outside", `${root}/artifacts/debugger-receipts`, "dir");
-  const { s, c, id, key, context, run } = await attachedLogpoint({ maxHits: 300, maxChars: 500, evidenceRoot: root });
-  for (let i = 0; i < 150; i++) run("🧪".repeat(225));
+  const { s, c, id, key, context, run } = await attachedLogpoint({ evidenceRoot: root });
+  run("one retained hit");
   const before = c.calls.length;
   const result = await callTool(s, "debugger_logpoint_read", { id, clear: true, limit: 300, recoveryKey: randomBytes(32).toString("hex") });
   assert.equal(result.isError, true);
   assert.equal(c.calls.length - before, 1);
-  assert.equal(context.__apexDbgLog[key].n, 150);
+  assert.equal(context.__apexDbgLog[key].n, 1);
+  const read = await callTool(s, "debugger_logpoint_read", { id });
+  assert.equal(read.structuredContent.logpoints[0].items[0].v, "one retained hit");
   assert.deepEqual(readdirSync(`${root}/outside`), []);
+  await s.detach();
 });
 test("logpoint clear distinguishes a replaced ring from a lost acknowledgment", async () => {
   for (const replaced of [true, false]) {

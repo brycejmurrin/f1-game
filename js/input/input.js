@@ -223,6 +223,7 @@ const Input = (function () {
   let remPedalDz = REMOTE_PEDAL_ON;  // Legacy phone/XR samples are raw travel.
   let remHeld = 0;               // REMOTE_HELD bits
   let remoteDriveReady = false;
+  let remoteOwnsDrive = false;   // retained through neutral samples from the driving remote
   let remoteDriveGen = 0;        // bumped at each Resume: a link fences its in-flight samples on it (#6330)
   let remRoll = false;           // the last sample carried a roll: a phone with no sensor sends null
   let remStick = false, remSteer = 0;   // the last sample carried a STICK command (XR): -1..1, no tilt pipeline
@@ -424,7 +425,7 @@ const Input = (function () {
     if (!s) return false;
     const hadPhoneTilt = phoneTiltAvailable();
     const owner = typeof s.source === "string" ? s.source.slice(0, 32) : "remote";
-    if (owner !== remoteOwner) remSeq = null;
+    if (owner !== remoteOwner) { remSeq = null; remoteOwnsDrive = false; }
     remoteOwner = owner;
     const n = nowMs();
     remCamera = owner === "phone" && s.camera && remoteControlContext() === "camera" ? s.camera : null;
@@ -468,8 +469,9 @@ const Input = (function () {
     remoteMs = n;
     if (hadPhoneTilt !== phoneTiltAvailable()) onPhoneTiltChange?.();
     if (remoteDriveReady && (remoteDriveEngaged() || remHeld)) {
-        // Dock ownership, not the steer value (that is DEVICE_SOURCES): pedals clear
-        // a driving pad; a phone stick does not while the pad stick is deflected.
+      if (remoteDriveEngaged() && !localDriveEngaged()) remoteOwnsDrive = true;
+      // Dock ownership: pedals clear a driving pad; a phone stick does not
+      // while the pad stick is deflected.
       if (drivingPadKey !== null && remoteDriveEngaged(padSteerActive())) drivingPadKey = null;
       noteInputSource(owner === "phone" || !remStick ? "phone" : "controller");
     }
@@ -757,7 +759,7 @@ const Input = (function () {
     keyThrottleToggle = keyLookBackToggle = false;
   }
   function setLocalControlDevice(device, availabilityChanged = false) {
-    if (!availabilityChanged && device !== "controller") drivingPadKey = null;
+    if (!availabilityChanged && device !== "controller") { drivingPadKey = null; remoteOwnsDrive = false; }
     const before = controlDevice();
     localControlDevice = device;
     const after = controlDevice();
@@ -1912,7 +1914,11 @@ const Input = (function () {
     // pad (a call, an app switch, a flat battery): its pedals already zero at
     // REMOTE_STALE_MS, but the race ran on with the car coasting into a wall.
     const rAct = remoteActive();
-    if (remoteWas && !rAct) reportControllerLoss("remote");
+    if (remoteWas && !rAct) {
+      const lostDriver = remoteOwnsDrive;
+      remoteOwnsDrive = false;
+      if (lostDriver) reportControllerLoss("remote");
+    }
     remoteWas = rAct;
     if (!padConnected) {
       // Recovery re-probe on a monotonic deadline. gamepadconnected fires only
@@ -2042,7 +2048,7 @@ const Input = (function () {
     padSteer = padSteerAnalog ? stick : dpad;
     // Capture/menu presses still enter padPrevButtons below, but cannot arm a
     // driving toggle — even if their callback closes that owner this poll.
-    const padOwnsDrive = !cameraPad && !padCameraHeld && !axisCaptureHeld() && !padCaptureCb && !navMenu;
+    const padOwnsDrive = !cameraPad && !padCameraHeld && !axisCaptureHeld() && !padCaptureCb && !menuOpen;
     // pedals: analog triggers, a wheel's pedal AXES, or the A/B face buttons.
     const throttleInput = pedalLevel(Math.max(padActVal(pad, "throttle", consumed), padPedalAxis(axes, "throttle")), padPedalDeadzone.throttle);
     if (throttleIsToggle()) {
@@ -2069,7 +2075,7 @@ const Input = (function () {
     if (padActive) {
       noteInputSource("controller");
       if (padOwnsDrive) {
-        if (padDriveActive && !localDriveEngaged()) drivingPadKey = key;
+        if (padDriveActive && !localDriveEngaged()) { drivingPadKey = key; remoteOwnsDrive = false; }
         setLocalControlDevice("controller");
       }
     }
@@ -2355,7 +2361,7 @@ const Input = (function () {
       touchThrottleLevel() > 0 || btnBrakeVal > 0 || btnSteerLeftVal > 0 || btnSteerRightVal > 0 || !!activeTouch;
   }
   function noteTouchDrive(level) {
-    if (level > 0 && drivingPadKey !== null && !menuOverlayOpen()) drivingPadKey = null;
+    if (level > 0 && !menuOverlayOpen()) { drivingPadKey = null; remoteOwnsDrive = false; }
   }
   function throttleLevel() {
     const v = readDevice(DEVICE_CHANNELS.throttleLevel);
@@ -2878,6 +2884,7 @@ const Input = (function () {
 
   function reset() {
     drivingPadKey = null;
+    remoteOwnsDrive = false;
     heldKeys.clear();
     touches.clear();
     hideDragAnchor();

@@ -18,6 +18,72 @@ const { createGame } = require("../../tools/lib/game-vm.cjs");
 import { ROOT, host, scriptIn, line, transportReplay, watchEnvironment } from "../helpers/real-replay-fixtures.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
+test("WATCH camera keeps sampled pace across pause, seek and resume", async () => {
+  const g = await createGame({ track: "baku", carMeshes: false });
+  try {
+    const { G, apex, sandbox } = g;
+    const { script } = scriptIn(g);
+    const race = vm.runInContext("RealRace", g.ctx);
+    const moving = line(-14, 50, 0, -5, 35);
+    moving.prog = moving.prog.map((s) => Math.min(s, 386));
+    const previousField = G.cars;
+    race.launch(script, { seat: "RUS", watch: true, camera: "hood",
+      traces: { frame: "track", cars: { 63: moving, 16: line(-24, 0, 2, -5, 35) } } });
+    await g.settle(() => G.cars !== previousField && G.state === "count", 8000);
+    assert.notEqual(G.cars, previousField);
+    g.step(2);
+    apex.go();
+    const replay = race.replay();
+    replay.seek(4);
+    apex.headless(false);
+    let now = sandbox.performance.now();
+    const frame = () => g.pumpFrame(now += 1000 / 60);
+    const fov = () => apex.camState().lens.fovY * 180 / Math.PI;
+    const holdLens = (baseline) => {
+      for (let i = 1; i <= 60; i++) {
+        frame();
+        if ([1, 8, 30, 60].includes(i)) {
+          assert.ok(Math.abs(fov() - baseline) < 0.1, "lens drift at paused frame " + i);
+        }
+      }
+    };
+    frame();
+    const movingFov = fov();
+    assert.ok(movingFov > 65 && G.player.speed === 50);
+    replay.setPaused(true);
+    const heldTime = replay.status().T, heldSubject = replay.status().follow;
+    holdLens(movingFov);
+    assert.equal(G.player.speed, 0, "audio sees a stopped car");
+    assert.equal(replay.cameraSpeed(G.player), 50);
+    assert.equal(replay.status().T, heldTime);
+
+    replay.seek(heldTime);
+    holdLens(movingFov);
+    assert.equal(replay.status().follow, heldSubject);
+    assert.equal(replay.status().T, heldTime);
+    replay.seek(12);
+    frame();
+    assert.equal(replay.cameraSpeed(G.player), 0, "a stationary trace sample is a valid camera speed");
+    const stationaryFov = fov();
+    assert.ok(movingFov - stationaryFov > 5);
+    holdLens(stationaryFov);
+
+    replay.seek(4);
+    replay.setPaused(false);
+    frame();
+    assert.equal(G.player.speed, 50, "resuming restores trace speed to the audio feed");
+    assert.ok(Math.abs(fov() - movingFov) < 0.1);
+
+    replay.setCamera("overhead");
+    frame();
+    const overheadFov = fov();
+    replay.setPaused(true);
+    holdLens(overheadFov);
+  } finally {
+    g.close();
+  }
+});
+
 test("the highlights list every moment of the race in time order, and the reel keeps the cuts", async () => {
   const g = await createGame({ track: "baku" });
   try {
@@ -115,7 +181,7 @@ test("WATCH: the field becomes puppets on the countdown frame, the camera on the
   } finally { g.close(); }
 });
 
-test("WATCH official finishers and disqualifications survive the full game's result settlement", async () => {
+test("WATCH ends on the final animation-frame step, preserves official results, and can replay again", async () => {
   const g = await createGame({ track: "baku", storage: { tyreWear: "real" } });
   try {
     const { G } = g, RR = vm.runInContext("RealRace", g.ctx), regs = vm.runInContext("SportingRegs", g.ctx);
@@ -123,32 +189,63 @@ test("WATCH official finishers and disqualifications survive the full game's res
     const officialDsq = script.drivers.find((d) => d.code === "LEC");
     officialDsq.dsq = true; officialDsq.dnf = true; officialDsq.pos = null;
     const traces = { frame: "track", cars: { 63: line(-14, 50, 0, -5, 30), 16: line(-22, 48, 1, -5, 30) } };
+    const drivingCamera = G.camMode, savedCamera = G.store.get("camMode");
     const previousCars = G.cars;
     RR.launch(script, { seat: "RUS", watch: true, camera: "side", traces });
     await g.settle(() => G.cars !== previousCars && G.track && G.track.def && G.track.def.id === "baku" && (G.state === "count" || G.state === "race"), 8000);
-    g.step(2); g.apex.go();
-    const winner = G.cars.find((c) => c.code === "RUS"), dsq = G.cars.find((c) => c.code === "LEC");
-    assert.equal(G.pits.twoCompoundApplies(), true, "this dry full-distance race exercises the simulator's compound rule");
-    assert.equal(regs.compoundShort(winner.tyreLog), true, "position puppets have only the simulated grid tyre, not their real stops");
-    winner.penalty = 10;
-    RR.replay().seek(30); g.step(60 * 8);
-    assert.equal(G.state, "results");
-    assert.equal(winner.finished, true); assert.equal(winner.retired, false);
-    assert.equal(!!winner.dsq, false, "a real winner cannot be disqualified by the replay's simulated tyre log");
-    assert.equal(winner.dnf, null); assert.equal(winner.finPos, 1);
-    assert.equal(winner.penalty, 0, "simulator penalties cannot change the published finish clock");
-    const publishedWinner = script.drivers.find((d) => d.pos === 1), lastLap = publishedWinner.lapsDone - 1;
-    assert.equal(winner.finishT, publishedWinner.lapStart[lastLap] + publishedWinner.laps[lastLap]);
-    assert.equal(!!dsq.dsq, true, "the published disqualification must survive simulator settlement");
-    assert.equal(dsq.retired, false); assert.equal(dsq.finished, false);
-    const classification = G.els.resultsTable.children.find((n) => n.getAttribute("role") === "list"
-      && n.getAttribute("aria-label") === "Race classification");
-    assert.ok(classification, "published results expose the named race classification");
-    const rows = classification.children.filter((n) => String(n.className).split(" ").includes("res-row"));
-    assert.equal(rows.length, G.cars.length, "every official car retains one classification row");
-    const text = (row) => row.children.map((n) => n.textContent).join(" ");
-    assert.match(text(rows.find((row) => /LEC/.test(text(row)))), /DSQ/);
-    assert.doesNotMatch(text(rows.find((row) => /RUS/.test(text(row)))), /DSQ|DNF/);
+    const body = g.sandbox.document.body;
+    const transportCount = () => body.children.filter((node) => node.className === "watch-transport").length;
+    let stamp = performance.now();
+    for (const hz of [60, 100, 120]) {
+      g.step(2); g.apex.go();
+      assert.equal(transportCount(), 1, "each WATCH attaches one transport");
+      assert.notEqual(G.camMode, drivingCamera, "WATCH owns the requested camera during playback");
+      const winner = G.cars.find((c) => c.code === "RUS"), dsq = G.cars.find((c) => c.code === "LEC");
+      assert.equal(G.pits.twoCompoundApplies(), true, "this dry full-distance race exercises the simulator's compound rule");
+      assert.equal(regs.compoundShort(winner.tyreLog), true, "position puppets have only the simulated grid tyre, not their real stops");
+      winner.penalty = 10;
+      const replay = RR.replay();
+      replay.seek(30); replay.setSpeed(8);
+      const frame = () => { stamp += 1000 / hz; g.pumpFrame(stamp); };
+      for (let i = 0; i < 120 && G.state === "race"; i++) frame();
+      assert.equal(G.state, "results");
+      for (const framesAfterFlag of [0, 120]) {
+        for (let i = 0; i < framesAfterFlag; i++) frame();
+        assert.equal(RR.status().armed, false, `${hz} Hz, ${framesAfterFlag} Results frames: WATCH disarmed`);
+        assert.equal(replay.isRunning(), false, "no live replay remains on Results");
+        assert.equal(transportCount(), 0, "the transport is detached");
+        assert.equal(body.classList.contains("watch-controls-on"), false, "WATCH HUD styling is released");
+        assert.equal(G.camMode, drivingCamera, "Results has released the replay camera");
+        assert.equal(G.store.get("camMode"), savedCamera, "the saved driving camera still matches");
+      }
+      assert.equal(winner.finished, true); assert.equal(winner.retired, false);
+      assert.equal(!!winner.dsq, false, "a real winner cannot be disqualified by the replay's simulated tyre log");
+      assert.equal(winner.dnf, null); assert.equal(winner.finPos, 1);
+      assert.equal(winner.penalty, 0, "simulator penalties cannot change the published finish clock");
+      const publishedWinner = script.drivers.find((d) => d.pos === 1), lastLap = publishedWinner.lapsDone - 1;
+      assert.equal(winner.finishT, publishedWinner.lapStart[lastLap] + publishedWinner.laps[lastLap]);
+      assert.equal(!!dsq.dsq, true, "the published disqualification must survive simulator settlement");
+      assert.equal(dsq.retired, false); assert.equal(dsq.finished, false);
+      const classification = G.els.resultsTable.children.find((n) => n.getAttribute("role") === "list"
+        && n.getAttribute("aria-label") === "Race classification");
+      assert.ok(classification, "published results expose the named race classification");
+      const rows = classification.children.filter((n) => String(n.className).split(" ").includes("res-row"));
+      assert.equal(rows.length, G.cars.length, "every official car retains one classification row");
+      const text = (row) => row.children.map((n) => n.textContent).join(" ");
+      assert.match(text(rows.find((row) => /LEC/.test(text(row)))), /DSQ/);
+      assert.doesNotMatch(text(rows.find((row) => /RUS/.test(text(row)))), /DSQ|DNF/);
+      assert.equal(G.els.resNext.textContent, "WATCH AGAIN");
+      if (hz !== 120) {
+        const priorField = G.cars;
+        G.els.resNext.onclick();
+        await g.settle(() => G.cars !== priorField && G.state === "count", 8000);
+        assert.notEqual(G.cars, priorField, "WATCH AGAIN started the recorded field again");
+        assert.equal(G.state, "count");
+      }
+    }
+    G.els.resMenu.onclick();
+    assert.equal(G.state, "menu");
+    assert.equal(RR.status().active, false, "MENU releases the staged recording");
   } finally { g.close(); }
 });
 

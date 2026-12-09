@@ -146,8 +146,8 @@ var Damage = (function () {
       // nothing and, as before, leaves the cool alone. A booked one re-arms it.
       if (sev >= WALL_MIN && (r.cool <= 0 || sev > r.last)) {
         const part = r.cool <= 0 ? sev : sev - r.last;
-        // Steep nose-in: the front corner on the wall side; else a side scrape.
-        if (inc > 0.3) apply(r, LCAR, side * WCAR * 0.4, part, sev);
+        // A steep strike hits the end leading the car into the wall.
+        if (inc > 0.3) apply(r, spd < 0 ? -LCAR : LCAR, side * WCAR * 0.4, part, sev);
         else apply(r, 0, side * WCAR, part, sev);
         r.cool = COOL_S; r.last = sev;
       }

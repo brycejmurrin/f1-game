@@ -85,6 +85,7 @@ function rig() {
     WeakMap, season: null, daily: { current: () => null }, wxArc: { changeable: true, plan: null }, raceSettings: { netRoom: false },
     duelSetting: () => st.duel, DamageHandling: { isEnabled: () => st.dmg }, simSeed: () => st.seed,
     netPlay: { active: () => st.net }, SeasonCal: { quali: () => st.quali }, _seasonEntryIds: new WeakMap(),
+    lastOutMode: false,   // game.js's LAST OUT let (#9563 m1), the key's last field
   };
   FIELDS.forEach((f, i) => { sb[f] = i; });
   createContext(sb);
@@ -96,7 +97,7 @@ function rig() {
     sb.wxArc.changeable, sb.wxArc.plan && [sb.wxArc.plan.to, sb.wxArc.plan.dur],
     st.net, sb.raceSettings && sb.raceSettings.netRoom,
     sb.season ? sb._seasonEntryIds.get(sb.season) : null, sb.season && sb.season.round,
-    sb.season && sb.season.stage, st.quali]);
+    sb.season && sb.season.stage, st.quali, sb.lastOutMode]);
   return { sb, st, ref };
 }
 
@@ -130,5 +131,6 @@ test("member 3: every field change yields the original key, bit for bit", () => 
   sb.season = { round: 4, stage: "quali" }; check("a new season object gets a new id");
   sb.duelLegend = { name: "x" }; check("object field");
   sb.duelLegend.name = "y"; check("object field mutated in place");
+  sb.lastOutMode = true; check("LAST OUT");
   assert.ok(seen.size > 30, "the changes produced distinct keys");
 });

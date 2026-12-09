@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { parse as parseYAML } from "yaml";
-import { decide, gather, mergePaused, mergedPullOf, trainCars, revertBody, ownerComment, commitMessage, revertBranch,
+import { decide, gather, publicationStanding, mergePaused, mergedPullOf, trainCars, revertBody, ownerComment, commitMessage, revertBranch,
   FIXER_LABEL as TOOL_FIXER, TRAIN_MARK as TOOL_TRAIN_MARK, REVERT_MARK, REVERT_LABELS, PAUSE_LABEL } from "../../tools/ci/revert-red.mjs";
 import { baseVerdict, fixerProof, FIXER_LABEL } from "../../tools/ci/merge-gate.mjs";
 import { TRAIN_MARK } from "../../tools/ci/merge-train.mjs";
@@ -12,7 +12,7 @@ const DEPLOY = "claude/f1-game-project-26h3ng";
 const REPO = "o/r";
 const RED = "a".repeat(40), PARENT = "b".repeat(40), SIDE = "c".repeat(40);
 const run = (o = {}) => ({ id: 900, path: ".github/workflows/pages.yml", event: "push", head_branch: DEPLOY, head_repository: { full_name: REPO },
-  head_sha: RED, conclusion: "failure", created_at: "2026-12-07T10:00:00Z", html_url: "https://github.com/o/r/actions/runs/900", ...o });
+  head_sha: RED, status: "completed", conclusion: "failure", run_attempt: 1, created_at: "2026-12-07T10:00:00Z", updated_at: "2026-12-07T10:05:00Z", html_url: "https://github.com/o/r/actions/runs/900", ...o });
 const JOBS = [{ name: "ci / tooling A", conclusion: "failure", steps: [] }, { name: "deploy", conclusion: "skipped", steps: [] }];
 const pull = (o = {}) => ({ number: 4242, merged_at: "2026-12-07T09:55:00Z", merge_commit_sha: RED, base: { ref: DEPLOY }, head: { ref: "claude/some-fix" }, body: "", ...o });
 const commit = { sha: RED, parents: [{ sha: PARENT }, { sha: SIDE }] };
@@ -94,19 +94,107 @@ test("pure helpers: merged PR lookup, train cars, branch name", () => {
   assert.equal(revertBranch(RED.toUpperCase()), `revert/${RED.slice(0, 12)}`);
 });
 
-test("gather reads the inputs decide needs over REST (fake client)", () => {
-  const P = { "actions/runs/900": run(), "actions/runs/900/jobs?filter=latest&per_page=100": { jobs: JOBS },
+const completedOnTip = `actions/workflows/pages.yml/runs?branch=${encodeURIComponent(DEPLOY)}&head_sha=${RED}&status=completed&per_page=100`;
+const attemptJobsPath = (r) => `actions/runs/${r.id}/attempts/${r.run_attempt}/jobs?per_page=100`;
+const jobsResult = (jobs) => ({ jobs, total_count: jobs.length });
+const runsResult = (workflow_runs) => ({ workflow_runs, total_count: workflow_runs.length });
+const verifyJobs = (conclusion = "success", verifiedAt = "2026-12-07T10:09:00Z", byteCheck = conclusion) => jobsResult([
+  { name: "deploy", status: "completed", conclusion },
+  { name: "Live shell matches the published commit and build", status: "completed", conclusion, completed_at: verifiedAt,
+    steps: [{ name: "Verify published runtime bytes and lazy assets", conclusion: byteCheck }] },
+]);
+const recovered = (o = {}) => run({ id: 901, conclusion: "success", updated_at: "2026-12-07T10:10:00Z", ...o });
+
+function routes(extra = {}) {
+  const values = {
+    "actions/runs/900": run(), [attemptJobsPath(run())]: jobsResult(JOBS),
+    [completedOnTip]: runsResult([run()]),
     [`branches/${encodeURIComponent(DEPLOY)}`]: { commit: { sha: RED } },
     [`issues?state=open&labels=${encodeURIComponent(PAUSE_LABEL)}&per_page=50`]: [],
     [`pulls?state=open&base=${encodeURIComponent(DEPLOY)}&per_page=100`]: [{ number: 3, head: { ref: "claude/x" } }],
     [`commits/${RED}`]: commit, [`commits/${RED}/pulls`]: [pull()], "pulls/4242": pull({ body: "full" }),
-    [`actions/workflows/pages.yml/runs?head_sha=${PARENT}&status=completed&per_page=20`]: { workflow_runs: [run({ id: 899, head_sha: PARENT, conclusion: "success" })] } };
-  const get = (p) => { if (!(p in P)) throw new Error(`unexpected read ${p}`); return P[p]; };
-  const g = gather({ runId: 900, deployBranch: DEPLOY, repo: REPO, owner: "o", get });
+    [`actions/workflows/pages.yml/runs?head_sha=${PARENT}&status=completed&per_page=20`]: { workflow_runs: [run({ id: 899, head_sha: PARENT, conclusion: "success" })] },
+    ...extra,
+  };
+  return (p) => { assert(Object.hasOwn(values, p), `unexpected read ${p}`); return values[p]; };
+}
+
+const gatherFrom = (get, callback = run()) => gather({ runId: 900, deployBranch: DEPLOY, repo: REPO, owner: "o", callback, get });
+
+test("gather reads a complete current failure attempt and preserves genuine code-red rollback", () => {
+  const g = gatherFrom(routes());
   assert.equal(g.parentTip.state, "green");
   assert.equal(g.pull.body, "full");
   assert.deepEqual(g.openReverts, []);
   assert.equal(decide(g).act, "revert");
+  assert.equal(decide(gatherFrom(routes({
+    [`branches/${encodeURIComponent(DEPLOY)}`]: { commit: { sha: PARENT } },
+  }))).code, "tip-moved");
+});
+
+test("an older Pages failure callback stands down after a newer verified publication on the same SHA", () => {
+  // A rerun of a different, earlier-created workflow can publish later. Use the completion, not run creation or ID order.
+  const newer = recovered({ id: 898, run_attempt: 2, created_at: "2026-12-07T09:59:00Z" });
+  const v = decide(gatherFrom(routes({
+    [completedOnTip]: runsResult([run(), newer]),
+    [attemptJobsPath(newer)]: verifyJobs(),
+  })));
+  assert.deepEqual([v.act, v.code], ["none", "publication-recovered"]);
+});
+
+test("a same-run retry invalidates a delayed callback without reading the wrong attempt's jobs", () => {
+  for (const newer of [recovered({ id: 900, run_attempt: 2 }), run({ run_attempt: 2, status: "in_progress", conclusion: null })]) {
+    const v = decide(gatherFrom((p) => {
+      assert.equal(p, "actions/runs/900");
+      return newer;
+    }));
+    assert.deepEqual([v.act, v.code], ["none", "attempt-superseded"]);
+  }
+});
+
+test("an unrelated, earlier, pending or no-op success cannot supersede the current code red", () => {
+  const noop = recovered();
+  const retained = recovered({ id: 908, run_attempt: 2 });
+  const rows = [run(), noop, retained, recovered({ id: 902, head_branch: "other" }), recovered({ id: 903, head_sha: SIDE }),
+    recovered({ id: 904, head_repository: { full_name: "fork/r" } }), recovered({ id: 905, path: ".github/workflows/ci.yml" }),
+    recovered({ id: 906, status: "in_progress" }), recovered({ id: 907, updated_at: "2026-12-07T10:04:00Z" })];
+  const g = gatherFrom(routes({ [completedOnTip]: runsResult(rows), [attemptJobsPath(noop)]: verifyJobs("skipped"),
+    [attemptJobsPath(retained)]: verifyJobs("success", "2026-12-07T10:01:00Z") }));
+  assert.equal(decide(g).act, "revert");
+});
+
+test("unreadable, truncated, lagging or inconclusive same-SHA publication evidence stands down explicitly", () => {
+  const newer = recovered();
+  const timestampTie = recovered({ updated_at: run().updated_at });
+  const histories = [
+    { [completedOnTip]: null },
+    { [completedOnTip]: { workflow_runs: [run()], total_count: 101 } },
+    { [completedOnTip]: runsResult([]) },
+    { [completedOnTip]: runsResult([run(), {}]) },
+    { [completedOnTip]: runsResult([run(), newer]), [attemptJobsPath(newer)]: jobsResult([{ name: "deploy", conclusion: "success" }]) },
+    { [completedOnTip]: runsResult([run(), newer]), [attemptJobsPath(newer)]: verifyJobs("success", undefined, "skipped") },
+    { [completedOnTip]: runsResult([run(), timestampTie]), [attemptJobsPath(timestampTie)]: verifyJobs("success", run().updated_at) },
+  ];
+  for (const extra of histories) {
+    const v = decide(gatherFrom(routes(extra)));
+    assert.deepEqual([v.act, v.code], ["none", "publication-unreadable"], v.reason);
+  }
+});
+
+test("the final freshness read can catch a newly visible recovery without recreating the rollback decision", () => {
+  const g = gatherFrom(routes());
+  assert.equal(decide(g).act, "revert");
+  const newer = recovered();
+  assert.equal(publicationStanding({ ...g, get: routes({
+    [completedOnTip]: runsResult([run(), newer]), [attemptJobsPath(newer)]: verifyJobs(),
+  }) }).code, "publication-recovered");
+  const retry = recovered({ id: 900, run_attempt: 2 });
+  assert.equal(publicationStanding({ ...g, get: routes({
+    [completedOnTip]: runsResult([retry]),
+  }) }).code, "attempt-superseded");
+  assert.equal(publicationStanding({ ...g, get: routes({
+    [`branches/${encodeURIComponent(DEPLOY)}`]: { commit: { sha: PARENT } },
+  }) }).code, "tip-moved");
 });
 
 test("the inlined constants match their sources", () => {

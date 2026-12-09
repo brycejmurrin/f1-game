@@ -166,7 +166,7 @@ test("S6: quitToMenu mid-quali gives the menu the whole field back", async () =>
     assert.equal(G.state, "menu");
     assert.ok(G.cars.length > 1, "the field is back (" + G.cars.length + ")");
     assert.equal(G.qualiSim(0).length, G.cars.length, "so the menu-time quali preview sees all of it");
-    assert.equal(ev(g, "__auto"), 1, "the camera package's auto-cut state is reset on quit");
+    assert.equal(ev(g, "__auto"), 2, "the camera package's auto-cut state is reset on start and quit");
   } finally { g.close(); }
 });
 

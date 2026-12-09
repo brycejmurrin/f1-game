@@ -255,6 +255,9 @@ const ReplayBroadcast = (function () {
       const modes = typeof CamModes !== "undefined" ? CamModes.CAM_MODES : [];
       setCam = G.camMode; onAirShot = modes[setCam] ? modes[setCam].id : null;
     }
+    function chooseWatchShot(car, kind, onAir, n) {
+      return Broadcast.chooseWatchShot(G, car, kind, onAir, n, replay?.cameraSpeed?.(car));
+    }
     function camTo(id) {
       const i = modeIdx(id);
       if (i < 0 || !G.setCamMode) return false;
@@ -280,7 +283,7 @@ const ReplayBroadcast = (function () {
       cameraSuspended = false;
       shown = new Set(); towerT = 0; mode = "gap"; prevPos = new Map(); deltaAt = new Map();
       syncCamera();
-      if (auto) { camTo(Broadcast.chooseWatchShot(G, G.player, null, null, 0)); lastCut = 0; }
+      if (auto) { camTo(chooseWatchShot(G.player, null, null, 0)); lastCut = 0; }
       buildTower(o && o.tower !== false);
       if (typeof document !== "undefined" && document.body && document.createElement) viewer = makeViewer(document, live);
       if (!live) ensureGraphics();
@@ -437,7 +440,7 @@ const ReplayBroadcast = (function () {
     }
     function cut(c, kind, T) {
       lastCut = wall; cuts++;
-      camTo(Broadcast.chooseWatchShot(G, c || G.player, kind, onAirShot, cuts));
+      camTo(chooseWatchShot(c || G.player, kind, onAirShot, cuts));
       if (c && replay.setFollow) replay.setFollow(c);
       else if (G.snapGameCam) G.snapGameCam();
       Log.debug("game", "Broadcast.cut T=" + (+T).toFixed(1) + " kind=" + (kind || "-") + " shot=" + onAirShot + " car=" + (c ? c.code : "-"));
@@ -452,7 +455,7 @@ const ReplayBroadcast = (function () {
       // reelCutAt, not lastCut: every seek's resetTiming() clears lastCut.
       if (sameItem && wall - reelCutAt < SHOT_MIN_S) return;
       lastCut = reelCutAt = wall; cuts++;
-      camTo(Broadcast.chooseWatchShot(G, G.player, kind, onAirShot, cuts));
+      camTo(chooseWatchShot(G.player, kind, onAirShot, cuts));
     }
 
     /** Every frame from RealReplay.tick: dt wall seconds; st = {script, T, speed, list, reel, followNum,

@@ -151,7 +151,7 @@ test("createTextureArray: a packPix whose views do not sit page for page takes t
 
 // ── C2 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 test("the decal cache keeps a photo-mode set of 30 texture|glow keys without evicting one", () => {
-  for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-lit.js"])
+  for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-lit.js"])
     if (!(f.endsWith("tsl-lit.js") && globalThis.TLXShaders?.lit)) vm.runInThisContext(read(f), { filename: absSrc(f) });
   if (!globalThis.TLXShaders.fx) vm.runInThisContext(read("js/render/three/tsl-fx.js"), { filename: absSrc("js/render/three/tsl-fx.js") });
   const chunks = globalThis.TLXShaders.chunks(THREE, TSL);

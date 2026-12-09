@@ -76,7 +76,7 @@ var PitLane = (function () {
     const { planFor, twoCompoundApplies, lapsToFlag, owesCompound, compoundDue, pinnedStops, setPinnedStops, lossS, lossAt,
       planInfo, nextCode, windowOf, replan, stepBegin, stepEnd, flagNow, recommendedTread, think,
       ownedTyres, ownedRecords, pickFor, aiClassFor } = PitStrategy.create(G,
-      { z, enabled, limit, estimate, nextFor, nextSlot, refreshAiNext, setNext, arm, toEntry, cautionLevel });
+      { z, enabled, limit, estimate, nextFor, nextSlot, refreshAiNext, setNext, arm, toEntry, toService, cautionLevel });
 
     /** The plan's class for the stop this car is on or heading to. In the box
      *  before the fit, pitStops already counts THIS stop (slot = pitStops);
@@ -254,13 +254,17 @@ var PitLane = (function () {
       return boxThroughFor(c, zz, t.total) - throughM(zz, c.s, t.total);
     }
 
+    function toService(c) {
+      const zz = z(), t = G.track;
+      return zz && t ? M4.wrapMod(zz.sIn + boxThroughFor(c, zz, t.total) - c.s, t.total) : 0;
+    }
+
     /** Metres from this car FORWARD to the pit entry, 0 once inside the window. */
     function toEntry(c) {
       const zz = z(), t = G.track;
       if (!zz || !t || !c) return -1;
       if (inWindow(zz, c.s, t.total)) return 0;
-      const d = ((zz.sIn - c.s) % t.total + t.total) % t.total;
-      return d;
+      return M4.wrapMod(zz.sIn - c.s, t.total);
     }
 
     // THE CUE, because a gesture nobody can see is not a control. With no pit
@@ -532,10 +536,8 @@ var PitLane = (function () {
     function inLane(c) {
       if (!c) return false;
       if (c.pitState === "lane" || c.pitState === "box") return true;
-      // Serviced and driving away: still IN the lane until the exit line —
-      // the limiter stays on and the car stays on the pit road, because now
-      // there is a wall between it and the track. update() clears the state
-      // the moment the car leaves the window.
+      // A serviced car stays in the lane until it crosses the exit line.
+      // Limiter ownership through the exit road is handled by held().
       return c.pitState === "out" && inWindowOf(c);
     }
 
@@ -549,16 +551,14 @@ var PitLane = (function () {
       return inLaneLat(c, _smp.hw || 0, zz.side);
     }
 
-    /** Is the pit limiter holding this car? `inLane` plus the EXIT ROAD, which
-     *  a served car is still on after the window ends — one predicate, because
-     *  everything the lane forbids it forbids for exactly this long: the speed
-     *  cap (game.js), and overtake and X-mode, which are not a driver's to use
-     *  between the entry line and the exit. It lifts at the exit, not at the
-     *  box, so a car cannot light the boost up on its way out of the complex.
-     *  A SHUT lane's tarmac too (onClosedLane): capped there, so OT, boost and
-     *  the HUD's held cue must agree with the cap. */
+    /** The speed cap, boost, overtake and X-mode share this check through the
+     *  exit road. A closed pit lane still holds cars on its tarmac. */
     function held(c) {
       return inLane(c) || onClosedLane(c) || (!!c && c.pitState === "out" && roadOf(c) === "exit");
+    }
+
+    function outsideQueue(c) {
+      return inLane(c) || (c?.pitState === "out" && roadOf(c) === "exit" && Tracks.inPitLane(G.track, c.s, c.x));
     }
 
     /** Inside the window at all — the arc test alone, without the lateral one. */
@@ -1261,7 +1261,7 @@ var PitLane = (function () {
     // toBox / roadOf / committing / boxBusy / setNext / inWindow stay module-
     // local (create internals + tests via PitLane.inWindow); nothing outside
     // reads them on the instance. session-stub may still stub extras.
-    return { zoneOf: () => z(), releaseTrack, limit, approachV, entryV, exitV, stopAnim, inLane, onClosedLane, held,
+    return { zoneOf: () => z(), releaseTrack, limit, approachV, entryV, exitV, stopAnim, inLane, onClosedLane, held, outsideQueue,
              arm, update, reset, clearArm, info, serviceCar, planFor, think, stepBegin, stepEnd,
              pickFor, recommendedTread, ownedTyres, choices, selectNext, estimate, commitFrac, toEntry, cue,
              worthStopping, canWork, addWork, workS: WORK_S,

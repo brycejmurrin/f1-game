@@ -1761,11 +1761,11 @@ Summarises the armed `RaceEntryProfile` window as span rows (`introBuild`,
 Arms from the race-settings START tap (`beginUi`) through countdown. Use with
 `raceEntryProfile()` when you need raw marks; this is the stage table the
 `perf-race-entry` spec writes to `artifacts/perf-race-entry/*.json`.
-Spans nest (`gridCountdown` encloses `warmCarAssets` and `debrisPrime`; `mirrorPrepare`
-encloses `programWarm`), so `ms` does not add up: sum each closed span's `selfMs`, its time
-minus the closed spans directly inside it (#3674). A cold `__apex.race` entry skips race
-settings' car prep, so measure any player-facing entry floor on the menu path
-(`tools/lib/census-entry.mjs` `menu`).
+A closed span's `selfMs` is its wall time minus the union of the closed spans inside it.
+Concurrent siblings such as `introPlan` and `lampBake` can still cover the same time.
+Use the enclosing span's `ms` for elapsed wall time when stages run concurrently.
+A cold `__apex.race` entry skips race settings' car prep, so measure any player-facing
+entry floor on the menu path (`tools/lib/census-entry.mjs` `menu`).
 `compile` is the P2 verdict (#6609 step 9): `{ fallback, raceWarms, waitMs, held }`. RACE! may wait on the
 menu's warm (`waitMs`, the Shaders spans); a warm it starts is the fallback, named `unbuilt` (introBuild),
 `unwarmed` (introWarm on a built, never-warmed world) or `race` (startRaceBody's `warm:request`); `raceWarms`
@@ -5691,8 +5691,8 @@ __apex.save(__apex.fieldState(), "field.json")
 
 ```js
 __apex.matTex()          // current blend, 0..1
-__apex.matTex(0)         // pure procedural — the pre-scan look
-__apex.matTex(1)         // full baked CC0 photoscans
+__apex.matTex(0)         // base procedural shading
+__apex.matTex(1)         // full baked procedural material detail with the shipped pack
 __apex.assets()          // {supported, pack, uploaded, tier, layers, scales, bytes}
 ```
 
@@ -5702,10 +5702,9 @@ A/B fairly by locking the camera so both settings frame identically:
 __apex.race("monza"); setTimeout(function(){ __apex.eyeAt(0.25,0,2.5) }, 2000)
 ```
 
-**The check that matters is temporal, not static:** set `matTex(1)`, drive at
-speed, and watch the road far down a straight for crawling or shimmering. A
-screenshot cannot show it, and a photoscan is more prone to it than the
-procedural noise it replaced — see the `MAT.ASPHALT` note in `js/track/core/geom.js`.
+**Check in motion.** Set `matTex(1)`, drive at speed, and watch the road far
+down a straight for crawling or shimmering as the texture moves between frames.
+See the `MAT.ASPHALT` note in `js/track/core/geom.js`.
 
 Re-bake materials from real CC0 scans (needs `assets/pack/webbake.js`, see
 [research/ASSET-API-RESEARCH.md](research/ASSET-API-RESEARCH.md)):

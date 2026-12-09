@@ -1807,7 +1807,7 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
   // routes each first-parent diff against the runnable specs at the tip,
   // then packs their union once under the existing budget and gate policy.
   const changes = opts.history ?? [{ before: changedRef,
-    files: opts.files ?? changedPaths(opts.readyPr ? [changedRef, "HEAD"] : [changedRef]) }];
+    files: opts.files ?? changedPaths(opts.readyPr ? [changedRef, "HEAD", "--"] : [changedRef, "--"]) }];
   const changed = [...new Set(changes.flatMap((change) => change.files))];
   const scripts = pkgScripts();
   const impactPins = readImpactPins();

@@ -255,6 +255,60 @@ test("Garage photo offers the Team tab's room, crew and lighting at phone size a
   expect(await page.evaluate(() => GarageScene.mood()), "a garage look is a saved pick, not a preview").toBe("night");
   expect(pageErrors).toEqual([]);
 });
+test("Race Photo Studio inherits the presented lens before the player chooses a shot", async ({ page, pageErrors }) => {
+  test.setTimeout(210000);
+  const tolerance = 0.1 * Math.PI / 180, projectionWait = { timeout: 20000 };
+  await boot(page);
+  await page.evaluate(async () => {
+    __apex.seed(42);
+    __apex.headless(true);
+    await __apex.race("bahrain", "day", "dry");
+    __apex.go(); __apex.camera("chase"); __apex.park(0.1);
+    __apex.headless(false);
+  });
+  for (const viewport of [LANDSCAPE, { width: 800, height: 800 }]) {
+    await page.setViewportSize(viewport);
+    const before = await page.evaluate(async () => {
+      const shown = __apex.awaitPresent(30000);
+      __apex.snapCam(true);
+      await shown;
+      const fov = __apex.camState().lens.fovY;
+      document.getElementById("pausebtn").click();
+      return fov;
+    });
+    await clickLive(page, "pm-photo");
+    await expect(page.locator("#photo-studio")).toBeVisible();
+    await present(page);
+    const opening = await page.evaluate(async () => {
+      const lenses = [];
+      for (let i = 0; i < 8; i++) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        lenses.push(__apex.camState().lens.fovY);
+      }
+      return lenses;
+    });
+    for (const fov of opening) expect(Math.abs(fov - before)).toBeLessThan(tolerance);
+
+    await page.locator("#ps-focal-length").evaluate((/** @type {HTMLInputElement} */ input) => {
+      input.value = "80";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await expect.poll(() => page.evaluate(() => __apex.camState().lens.fovY), projectionWait).toBeLessThan(before);
+    await page.getByRole("button", { name: "RESET LENS", exact: true }).click();
+    const lensDelta = (expected) => page.evaluate((target) => Math.abs(__apex.camState().lens.fovY - target), expected);
+    await expect.poll(() => lensDelta(before), projectionWait).toBeLessThan(tolerance);
+    await page.getByRole("button", { name: "WIDE", exact: true }).click();
+    await expect.poll(() => lensDelta(80 * Math.PI / 180), projectionWait).toBeLessThan(tolerance);
+
+    await clickLive(page, "ps-close");
+    await expect(page.locator("#photo-studio")).toBeHidden();
+    await clickLive(page, "pm-resume");
+    await present(page);
+    await expect.poll(() => lensDelta(before), projectionWait).toBeLessThan(tolerance);
+  }
+  expect(pageErrors).toEqual([]);
+});
+
 test("Paused race photo keeps controls reachable at 200% and isolates panel scrolling", async ({ page, pageErrors }, info) => {
   // Race boot, two rotations at 200% each waiting for the sheet fit, a scroll
   // and the portrait gate measured 119-128 s on SwiftShader (2026-10-20, 3

@@ -16,12 +16,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
+const require = createRequire(import.meta.url);
+const { buildContext } = require("../../tools/track/verify-track.cjs");
 const src = (p) => readFileSync(join(ROOT, p), "utf8");
 
 function load(extra = {}) {
@@ -66,6 +69,35 @@ test("the detection line defaults to 90 % of the lap and a circuit's otDetectFra
   const def = { otDetectFrac: 0.8, _sceneryShift: 0.1 };
   assert.ok(Math.abs(OM.detectFrac(def) - 0.9) < 1e-12, "0.8 authored + 0.1 scenery shift");
   assert.ok(Math.abs(OM.detectFrac({ otDetectFrac: 0.95, _sceneryShift: 0.1 }) - 0.05) < 1e-12, "and wraps");
+});
+
+test("authored detection fraction survives circuit normalization and keeps its frame", () => {
+  const tracks = buildContext();
+  const ctx = tracks._vmContext;
+  const factory = vm.runInContext("TrackDef", ctx);
+  const file = "js/race/overtake-mode.js";
+  const mode = vm.runInContext(src(file) + "\n;OvertakeMode", ctx, { filename: absSrc(file) });
+  const build = (id, override = {}) => {
+    const raw = ctx.TrackDefs.find((def) => def.id === id);
+    return tracks.buildCenterline(factory.fromRaw({ ...raw, ...override }), { line: false });
+  };
+  const fractionAt = (built) => mode.detectS(built) / built.total;
+  const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-12, `${actual} != ${expected}`);
+
+  const silverstone = build("silverstone", { otDetectFrac: 0.42 });
+  const shift = silverstone.def._sceneryShift;
+  assert.ok(shift > 0 && shift < 1, "Silverstone has a shifted authoring origin");
+  assert.equal(silverstone.def.otDetectFrac, 0.42, "normalization keeps the raw fraction");
+  close(fractionAt(silverstone), (0.42 + shift) % 1);
+  close(fractionAt(build("silverstone", { otDetectFrac: 1 - shift / 2 })), shift / 2);
+
+  close(fractionAt(build("monza", { otDetectFrac: 0.42 })), 0.42);
+  assert.equal(fractionAt(build("monza", { otDetectFrac: 0 })), 0, "zero is a valid station");
+  for (const override of [{}, { otDetectFrac: NaN }, { otDetectFrac: Infinity }, { otDetectFrac: "0.42" }]) {
+    const built = build("silverstone", override);
+    assert.equal(Object.hasOwn(built.def, "otDetectFrac"), false);
+    close(fractionAt(built), 0.9);
+  }
 });
 
 test("the traffic search and the allowance share one detection-line lookup", () => {

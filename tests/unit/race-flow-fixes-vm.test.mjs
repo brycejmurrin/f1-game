@@ -545,18 +545,37 @@ test("QUIT from the pit WORK garage closes it at the title without starting the 
   const g = await createGame({ track: "monza", carMeshes: false });   // own boot: it wraps GameAudio.startEngine and turns sound on
   try {
     const sb = g.sandbox, G = g.G, $ = (id) => sb.document.getElementById(id);
-    g.step(30);
-    const p = G.player; p.pitState = "box"; p.pitT = 8; p.local = true;
-    G.els.workBtn.onclick();   // WORK ON CAR from the box
-    assert.ok(!$("carsetup").hidden && G.setupPreviewOn, "precondition: the pit garage is up");
+    const ledgerPath = "js/render/three/tlx-mem.js";
+    vm.runInContext(readFileSync(absSrc(ledgerPath), "utf8"), g.ctx, { filename: absSrc(ledgerPath) });
+    const scope = sb.TLXShaders.memScope;
+    scope.set("race");
+    function openPitGarage() {
+      g.step(30);
+      const p = G.player; p.pitState = "box"; p.pitT = 8; p.local = true;
+      G.els.workBtn.onclick();
+      assert.ok(!$("carsetup").hidden && G.setupPreviewOn, "precondition: the pit garage is up");
+      assert.equal(scope.current(), "garage");
+      return p;
+    }
+    openPitGarage();
+    $("cs-done").onclick();
+    if (!$("carsetup").hidden) $("cs-done").onclick();   // skip the pit-out sequence if it started
+    assert.equal(scope.current(), "race", "RETURN TO RACE restores the parent scope");
     let starts = 0; const orig = sb.GameAudio.startEngine.bind(sb.GameAudio);
     sb.GameAudio.startEngine = (...a) => { starts++; return orig(...a); };
     G.soundOn = true;
-    G.quitToMenu();   // the pause card's QUIT TO MENU (stacked by a hidden tab) and the rotate blocker's EXIT RACE
-    assert.equal(G.state, "menu");
-    assert.equal($("carsetup").hidden, true, "the garage must not stay over the title with RETURN TO RACE live");
-    assert.equal(G.setupPreviewOn, false, "the turntable stops drawing (and the Home world is eligible again)");
-    assert.equal(starts, 0, "no engine loop at the title");
+    for (let cycle = 0; cycle < 3; cycle++) {
+      if (cycle) await g.race("monza");
+      const player = openPitGarage(), pitTime = player.pitT, startsBeforeQuit = starts;
+      G.quitToMenu();
+      assert.equal(G.state, "menu");
+      assert.equal($("carsetup").hidden, true, "the garage must not stay over the title");
+      assert.equal(G.setupPreviewOn, false, "the turntable stops drawing");
+      assert.equal(starts, startsBeforeQuit, "no engine loop at the title");
+      assert.equal(player.pitT, pitTime, "quitting does not charge pit work");
+      assert.equal(scope.current(), "home");
+    }
+    assert.equal(scope.pop(), "boot", "no stale scope token survives the three quits");
   } finally { g.close(); }
 });
 
@@ -1214,8 +1233,8 @@ for (const [pauseWith, resumeWith] of [["KeyP", "KeyP"], ["Start", "Start"], ["K
   });
 }
 
-async function justFinishedPlayer(penalty = 0) {
-  const g = await freshRace({ carMeshes: false });
+async function justFinishedPlayer(penalty = 0, ownBoot = false) {
+  const g = await (ownBoot ? createGame({ track: "monza", carMeshes: false }) : freshRace({ carMeshes: false }));
   const { G, apex: a } = g;
   a.headless(true); await g.race("monza", "default", "dry", { laps: 3 }); g.step(1);
   const p = G.player, L = G.track.total, ai = G.cars.filter(c => !c.human), rival = ai[0];
@@ -1251,6 +1270,47 @@ for (const timing of ["pre-existing", "late"]) test(`QUIT preserves settlement w
     assert.equal(rival.finPos, 1);
     G.quitToMenu();
     assert.equal(p.finPos, 2, "repeated teardown cannot settle twice");
+  } finally { g.close(); }
+});
+
+test("portrait EXIT scores the flagged championship at its current classification", async () => {
+  const { g, G, p, rival, button } = await justFinishedPlayer(10, true);
+  try {
+    G.seasonMode = true;
+    G.season = vm.runInContext("SeasonCal.blank()", g.ctx);
+    const season = G.season;
+    const time = G.raceT;
+    button("rotate-exit").onclick();
+    assert.equal(G.state, "menu");
+    assert.equal(G.raceT, time);
+    assert.equal(rival.finished, false);
+    assert.equal(p.finPos, 1);
+    assert.equal(season.round, 1);
+    assert.equal(season.pts[p.driverId], 25);
+  } finally { g.close(); }
+});
+
+test("a driven qualifying timeout retains NO TIME after a late peer lap and grids last", async () => {
+  const g = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { G, apex: a } = g, doc = g.sandbox.document;
+    a.headless(true);
+    G.raceGrid = "quali";
+    await g.made.QualiNet.openQualiForNet(() => G.startRace());
+    doc.getElementById("q-drive").onclick();
+    assert.ok((await g.stepUntil(() => G.state === "count" || G.state === "race", { maxSteps: 300 })).ok);
+    a.go();
+    G.raceT = 359.9;
+    assert.ok((await g.stepUntil(() => G.state === "results", { maxSteps: 60 })).ok);
+    assert.equal(G.player.best, Infinity);
+    const qualifyingTitle = doc.getElementById("q-title");
+    assert.equal(qualifyingTitle.textContent, "QUALIFYING — NO TIME");
+    const rival = G.cars.find((c) => c !== G.player);
+    g.made.QualiNet.onPeerQuali({ driverId: rival.driverId, t: 80 });
+    assert.equal(qualifyingTitle.textContent, "QUALIFYING — NO TIME");
+    doc.getElementById("q-go").onclick();
+    assert.ok((await g.stepUntil(() => G.state === "count" || G.state === "race", { maxSteps: 300 })).ok);
+    assert.equal(G.player.gridPos, G.cars.length);
   } finally { g.close(); }
 });
 

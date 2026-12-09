@@ -21,8 +21,6 @@
 var RaceEngineer = (function () {
   "use strict";
 
-  const clamp = M4.clamp;
-
   // Wear thresholds, as a fraction of the set's life. 0.5 is information, 0.75
   // is the pit window opening (js/ui/hud.js turns the bar amber at 0.70 for the
   // same reason), 0.9 is the last useful warning and 1.0 is the cliff.

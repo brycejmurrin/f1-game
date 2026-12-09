@@ -512,9 +512,9 @@ test("missing or invalid exit receipts cannot turn a failed durable job into suc
     const h = f.make();
     const job = { id: "float_all-mabc123-1-0000000000b1", kind: "float_all", state: "running", exit: null,
       pid: process.pid, birth: processBirth(process.pid), browser: false, exitReceipt: true, started: Date.now(), argv: [] };
-    const putJob = (meta) => {
+    const putJob = (meta, result = { ok: true }) => {
       const log = path.join(f.dir, `${meta.id}.log`);
-      fs.writeFileSync(log, '{"ok":true}\n');
+      fs.writeFileSync(log, JSON.stringify(result) + "\n");
       fs.writeFileSync(path.join(f.dir, `${meta.id}.json`), JSON.stringify({ ...meta, log: path.relative(f.root, log) }));
     };
     const status = (id) => body(h.apex_job_status({ jobId: id }));
@@ -539,7 +539,8 @@ test("missing or invalid exit receipts cannot turn a failed durable job into suc
     assert.equal(status(legacy.id).state, "done", "pre-receipt logs remain readable");
 
     const partial = { ...job, id: "verify_change_fast-mabc123-1-0000000000b4", kind: "verify_change_fast" };
-    putJob(partial);
+    putJob(partial, { verdict: "partial", selection: "matched", files: 1,
+      phases: [{ name: "cache-check", ok: true, advisory: true }], batches: [["browser"]], notRun: ["browser"] });
     fs.writeFileSync(path.join(f.dir, `${partial.id}.exit`), "2\n");
     assert.equal(status(partial.id).exit, 2);
     assert.equal(status(partial.id).state, "done", "fast verification's partial exit is still allowed");

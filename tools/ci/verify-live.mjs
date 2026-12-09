@@ -154,7 +154,7 @@ export async function verifyLive({
     try { integrity = jsonBlock(index.toString("utf8"), "apex-lazy-integrity"); }
     catch (error) { errors.push(error.message); integrity = {}; }
     const lazy = Object.entries(integrity || {});
-    const results = await Promise.all(lazy.map(async ([rel, expectedSri]) => {
+    await Promise.all(lazy.map(async ([rel, expectedSri]) => {
       try {
         const actual = await get(rel);
         const expected = await readExpected(root, rel);
@@ -165,7 +165,6 @@ export async function verifyLive({
         if (sri !== expectedFileSri) errors.push(`${rel}: live bytes differ from checked-out commit`);
       } catch (error) { errors.push(`${rel}: ${error.message}`); }
     }));
-    void results;
   }
   return { ok: errors.length === 0, checked, errors };
 }

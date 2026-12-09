@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -211,6 +212,62 @@ test("#5049: paused SETTINGS draws at 20 Hz on a 60 Hz phone, first frame at onc
   R4.settle(1 / 60, 1000 / 60, false); assert.equal(R4.settle(1 / 60, 1000 / 60, false), false);
   R4.force(1 / 60, 1000 / 60);
   assert.equal(R4.settle(1 / 60, 1000 / 60, false), true, "back from a tuner (force), the sheet draws at once");
+});
+
+test("paused SETTINGS keeps 20 Hz and pays elapsed time at non-divisor and jittered refresh", () => {
+  for (const [hz, jitter] of [[75, 0], [90, 0], [144, 0], [144, 0.8]]) {
+    const R = load({ mobile: false });
+    let elapsed = 0, paid = 0, latestDraw = 0;
+    for (let i = 0; i < hz * 10; i++) {
+      const ms = 1000 / hz + (i % 2 ? jitter : -jitter);
+      elapsed += ms / 1000;
+      if (R.settle(ms / 1000, ms, false)) { paid += R.dt(); latestDraw = elapsed; }
+      if (i === 0) assert.equal(R.drawCount(), 1, "the first frame draws immediately");
+    }
+    assert.equal(R.drawCount(), 200, `${hz} Hz with ${jitter} ms jitter for ten seconds`);
+    assert.ok(Math.abs(paid - latestDraw) < 1e-9, "all elapsed time through the last draw reached the renderer");
+    assert.ok(elapsed - paid < 1 / 20, "only the current draw interval can be owed");
+  }
+});
+
+test("paused SETTINGS drops stale carry on a resume gap and draws at once on reopen", () => {
+  const R = load({ mobile: false });
+  R.settle(0.01, 10, false);
+  assert.equal(R.settle(0.01, 10, false), false);
+  assert.equal(R.settle(0.25, 4000, false), true);
+  assert.equal(R.dt(), 0.05, "a long gap advances only one bounded step without the old carry");
+  R.settle(0.01, 10, false);
+  assert.equal(R.settle(0.01, 10, false), false);
+  R.resetSettle();
+  assert.equal(R.settle(0.01, 10, false), true);
+  assert.equal(R.dt(), 0.01, "reopen starts without a previous visit's carry");
+});
+
+test("paused Settings pays the full elapsed sky clock through the game render path", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const game = await createGame({ track: "bahrain", carMeshes: false });
+  try {
+    const { G, sandbox } = game;
+    await G.startRace();
+    G.cmd.setState("race", "settings-test");
+    G.cmd.pause(true, "settings-test");
+    sandbox.document.getElementById("pm-settings").onclick();
+    let now = 10000;
+    game.pumpFrame(now);
+    assert.equal(G.els.pmsettings.hidden, false);
+    const skyStart = G.skyT, raceStart = G.raceT;
+    const drawStart = sandbox.RenderRate.drawCount();
+    let latestDraw = now;
+    for (let i = 0; i < 144; i++) {
+      const before = sandbox.RenderRate.drawCount();
+      game.pumpFrame(now += 1000 / 144);
+      if (sandbox.RenderRate.drawCount() > before) latestDraw = now;
+    }
+    assert.equal(sandbox.RenderRate.drawCount() - drawStart, 20);
+    assert.ok(Math.abs(G.skyT - skyStart - (latestDraw - 10000) / 1000) < 1e-9,
+      "sky time includes ordinary cadence intervals over 50 ms");
+    assert.equal(G.raceT, raceStart, "the race clock stays paused");
+  } finally { game.close(); }
 });
 
 test("desktop race targets respect display capacity and leave other presentation paths alone", () => {

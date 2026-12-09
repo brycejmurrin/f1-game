@@ -69,8 +69,8 @@ serve `js/` and `css/` from the working tree.
 ## 3. The pre-push floor
 
 AGENTS.md rule 3 (the command and the circuit case); the docs-only fast path for prose. No agent runs a browser spec
-locally (AGENTS.md rule 5): the specs `pick-tests` / `select-specs` name are proven
-by the `selected` legs of the merge train the PR boards (D-061), and a whole group runs on the pushed branch with
+locally (AGENTS.md rule 5). The ready run may run a pre-board subset. The merge train
+runs the full deferred selection (D-061, D-069). A whole group runs on the pushed branch with
 `node tools/ci/remote-group.mjs <group>` when Bryce opts in (the group names are the ones
 `pick-tests` prints):
 
@@ -86,8 +86,11 @@ the whole floor when the diff touches `tools/`, `tests/`, `.github/` or
 impact map, and listed unit tests that share a basename with and directly
 reference a changed game source also qualify for changed-file selection. See
 `guardsScope` in `tools/ci/tooling-fast.mjs`. Marking a PR ready starts the full tier on that
-head, minus the `selected` browser legs, which it defers to the merge train (D-061): the train runs
-them on its fold, and the gate lands a deferred PR only as a train car (`ci=TRAIN` when gated alone).
+head. When the ready run defers the full `selected` plan to the merge train (D-061), it first runs
+one pre-board leg with up to two top-ranked eligible specs within 180 seconds of measured test time
+(D-069). Eligible specs run whole with one worker and no retries. If none fits, there is no pre-board
+leg. A pre-board failure blocks boarding. The train runs the full deferred plan on its fold, and the gate
+lands a deferred PR only as a train car (`ci=TRAIN` when gated alone).
 A PR with `priority` or `deploy:red` on its ready run (or on a later push) runs its legs itself. The browser exemption applies only when every changed path qualifies as
 documentation or an audited Node-only path. A mixed diff containing a runtime
 change or an unknown path takes the normal browser route. Draft deferral

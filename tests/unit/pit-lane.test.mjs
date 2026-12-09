@@ -767,7 +767,7 @@ test("LANE_W agrees across the model and all three lit shaders", () => {
   const FILES = [
     "js/render/glx/shaders/glsl-lit.js",
     "js/render/webgpu/wgsl-chunks.js",
-    "js/render/three/tsl-lit.js",
+    "js/render/three/tsl-road-marks.js",
   ];
   // All THREE numbers, not just the width: the lane narrows on a tight circuit
   // (PitLane.laneWidth), so a backend that kept the flat width would paint the

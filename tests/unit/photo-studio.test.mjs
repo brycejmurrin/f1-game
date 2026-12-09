@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
@@ -47,10 +48,11 @@ function boot(options = {}) {
     weather(v) { if (v !== undefined) { G.weatherArc = null; G.raceWeather = v; } return G.raceWeather; },
     get _ltStore() { return ltProfiles.value; }, set _ltStore(v) { ltProfiles.value = v; },
     gfx: { capturePixels: () => { order.push("read"); return options.readback || Promise.resolve({ width: 160, height: 90, data: new Uint8ClampedArray(160 * 90 * 4).fill(123) }); } } };
+  const entryLenses = [];
   const freeCam = {
     state: () => current,
     setOverlaysVisible: (on) => { overlays = on; },
-    enterFrom: () => { order.push("enter"); photoState.mode = true; return true; },
+    enterFrom: (opts) => { entryLenses.push(opts.initialFov); order.push("enter"); photoState.mode = true; return true; },
     panel: () => dom.byId("freecam-inner"),
     close: (_pause, keep) => { closed++; order.push("close"); if (!keep) photoState.mode = false; },
     cmd: (v) => { current = v; restored = v; },
@@ -107,12 +109,94 @@ function boot(options = {}) {
   // (light-tune-edit.js). Photo Studio must never reach it (#5040).
   G.setLightTune = (id, v) => { latchWrites.push([id, v]); storage.delete("apex26.perChunkOff"); storage.delete("apex26.envProbeOff"); return ltStore.set(id, v); };
   // The light-store deps exactly as game.js hands them over, so this boot cannot pass while production differs.
-  const PS = ctx.PhotoStudio, api = PS.create(G, { photoState, freeCam, garage, renderFrame: () => { order.push("draw"); options.renderSample?.(ctx.PhotoStudioBody.sampling); },
+  const PS = ctx.PhotoStudio, api = PS.create(G, { photoState, freeCam, garage, raceFov: options.raceFov, renderFrame: () => { order.push("draw"); options.renderSample?.(ctx.PhotoStudioBody.sampling); },
     ltStore: GAME_DEPS.has("ltStore") ? ltStore : undefined, ltSet: GAME_DEPS.has("ltSet") ? ltStore.set : undefined,
     borrowCar: options.borrowCar ? () => options.borrowCar(G) : undefined });
   return { api, PS, win: ctx.window, Body: ctx.PhotoStudioBody, dom, order, downloads, canvasOps, G, photoState, storage, scene, LT, ltProfiles, ltWrites, latchWrites, windowEvents,
-    closed: () => closed, restored: () => restored, overlays: () => overlays };
+    closed: () => closed, restored: () => restored, overlays: () => overlays, entryLenses };
 }
+
+test("Photo Studio borrows a fresh race projection once and falls back after resize", async () => {
+  const { createGame, settle } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "bahrain" });
+  try {
+    const { apex, G, sandbox } = g;
+    await G.startRace();
+    assert.ok((await g.stepUntil(() => apex.info().state === "count", { maxSteps: 100 })).ok);
+    apex.camera("chase");
+    apex.snapCam();
+    apex.headless(false);
+    let now = sandbox.performance.now();
+    const frame = () => g.pumpFrame(now += 1000 / 60);
+    const open = async () => {
+      G.$("pausebtn").onclick();
+      G.$("pm-photo").click();
+      await settle(() => !G.$("photo-studio").hidden, 1000);
+      assert.equal(G.$("photo-studio").hidden, false);
+    };
+    const closeAndResume = () => {
+      G.$("ps-close").click();
+      frame();
+      assert.ok(G.$("photo-studio").hidden);
+      G.$("pm-resume").click();
+    };
+
+    frame();
+    assert.equal(apex.info().state, "count");
+    const gridFov = apex.camState().lens.fovY;
+    assert.ok(G.camFov - gridFov * 180 / Math.PI > 1, "the viewport caps the countdown projection");
+    await open();
+    frame();
+    assert.ok(Math.abs(apex.camState().lens.fovY - gridFov) < 1e-6, "Photo also inherits the countdown view");
+    closeAndResume();
+
+    apex.go();
+    apex.park(.1);
+    apex.snapCam();
+    frame();
+    const projected = apex.camState().lens.fovY;
+    assert.ok(G.camFov - projected * 180 / Math.PI > 1, "the viewport caps the race projection");
+    await open();
+    for (let i = 0; i < 8; i++) {
+      frame();
+      assert.ok(Math.abs(apex.camState().lens.fovY - projected) < 1e-6);
+    }
+    const wide = G.$("ps-shots").children.find((b) => b.textContent === "WIDE");
+    wide.click();
+    frame();
+    assert.ok(Math.abs(apex.camState().lens.fovY - 80 * Math.PI / 180) < 1e-6);
+
+    closeAndResume();
+    frame();
+    assert.ok(Math.abs(apex.camState().lens.fovY - projected) < 1e-6);
+
+    // Resize while paused before the renderer has submitted a frame at that viewport.
+    sandbox.innerWidth /= 2;
+    const fallback = G.camFov;
+    await open();
+    frame();
+    assert.ok(Math.abs(apex.camState().lens.fovY - fallback * Math.PI / 180) < 1e-6);
+  } finally {
+    g.close();
+  }
+});
+
+test("only a new Race or WATCH Photo Studio camera takes the race lens seed", () => {
+  const raceFov = () => 46.65;
+  for (const source of ["race", "watch", "home-track", "home", "garage"]) {
+    const b = boot({ raceFov });
+    assert.equal(b.api.open({ source }), true);
+    const expected = source === "race" || source === "watch" ? [46.65] : source === "home-track" ? [undefined] : [];
+    assert.deepEqual(b.entryLenses, expected, source);
+    b.api.close(false);
+  }
+  for (const options of [{ priorPhoto: true }, { priorCamera: { open: true } }]) {
+    const b = boot({ raceFov, ...options });
+    assert.equal(b.api.open({ source: "race" }), true);
+    assert.deepEqual(b.entryLenses, [undefined]);
+    b.api.close(false);
+  }
+});
 
 test("garage and race lens controls keep POV independent and pass the same focus to capture", async () => {
   let capturedLens, b;

@@ -18,7 +18,7 @@ import { createRequire } from "node:module";
 import { stageSiteMinified, stampStaged } from "../../tools/desktop/stage.mjs";
 import { writeNotices } from "../../desktop/scripts/notices.mjs";
 
-const { isCurrentStage, repoHead } = createRequire(import.meta.url)("../../desktop/lib/site.cjs");
+const { isReusableStage, recordCleanStage, repoHead } = createRequire(import.meta.url)("../../desktop/lib/site.cjs");
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MOBILE = path.resolve(HERE, "..");
@@ -66,15 +66,28 @@ function copyIsolated(src, dest) {
     throw new Error("sync-web: --out must not overlap the source tree");
   }
   fs.mkdirSync(target);   // exclusive reservation: EEXIST preserves any existing destination
-  fs.cpSync(src, target, { recursive: true, dereference: true, force: false, errorOnExist: true });
+  try {
+    for (const entry of fs.readdirSync(src)) {
+      fs.cpSync(path.join(src, entry), path.join(target, entry), { recursive: true, dereference: true, force: false, errorOnExist: true });
+    }
+  } catch (error) {
+    fs.rmSync(target, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+function cleanHead(root, { clean, head }) {
+  if (clean === undefined) {
+    const status = spawnSync("git", ["status", "--porcelain", "--untracked-files=normal"], { cwd: root, encoding: "utf8" });
+    clean = status.status === 0 && !status.stdout.trim();
+  }
+  return clean ? (head === undefined ? repoHead(root) : head) : null;
 }
 
 /**
  * The staged tree to package. An explicit --src is the caller's word. Without
- * one, an earlier stage in artifacts/site or _site is reused ONLY when its
- * apex-sha is HEAD and the working tree is clean (R3-ARCHITECTURE-11): artifacts/ is every
- * tool's regenerable-output dir, and reusing whatever sat there packaged an
- * APK of some earlier commit. null = stage fresh.
+ * one, reuse requires the checkout and the producer to be clean at the same
+ * HEAD. A same-SHA shell alone can be a preview of uncommitted files.
  * @param {{ root?: string, explicit?: string|null, head?: string|null, clean?: boolean }} [o]
  */
 function resolveSrc(o = {}) {
@@ -87,15 +100,10 @@ function resolveSrc(o = {}) {
     }
     return abs;
   }
-  // HEAD alone cannot identify uncommitted input bytes, including new files.
-  const status = o.clean === undefined
-    ? spawnSync("git", ["status", "--porcelain", "--untracked-files=normal"], { cwd: root, encoding: "utf8" })
-    : null;
-  const clean = o.clean !== undefined ? o.clean : status.status === 0 && !status.stdout.trim();
-  if (!clean) return null;
-  const head = o.head !== undefined ? o.head : repoHead(root);
+  const head = cleanHead(root, o);
+  if (!head) return null;
   for (const dir of [path.join(root, "artifacts", "site"), path.join(root, "_site")]) {
-    if (isCurrentStage(dir, head)) return dir;
+    if (isReusableStage(dir, head)) return dir;
   }
   return null;
 }
@@ -111,9 +119,11 @@ async function prepareSrc(o = {}) {
   let src = resolveSrc(o);
   if (!src) {
     const artifacts = path.join(root, "artifacts", "site");
+    const head = dev ? null : cleanHead(root, o);
     fs.mkdirSync(path.dirname(artifacts), { recursive: true });
     await (o.stage || stageSiteMinified)(artifacts, { root });
     if (!dev) (o.stamp || stampStaged)(artifacts, { root });
+    if (head && head === cleanHead(root, o)) recordCleanStage(artifacts, head);
     src = artifacts;
   }
   const html = fs.readFileSync(path.join(src, "index.html"), "utf8");
@@ -146,7 +156,7 @@ function usage() {
   console.log(`usage: node mobile/scripts/sync-web.mjs [--dev] [--src DIR] [--skip-sync] [--out DIR]
   copies a stamped staged site into mobile/www (Capacitor webDir)
   --dev        allow remaining ?v=dev cache tags
-  --src DIR    use this staged folder (default: artifacts/site or _site when stamped from HEAD and the working tree is clean, else stage fresh)
+  --src DIR    use this staged folder (default: reuse a clean stage at the current clean HEAD, or stage fresh)
   --out DIR    copy to a new isolated destination with an existing parent (requires --skip-sync)
   --skip-sync  copy only; do not run npx cap sync android`);
 }
@@ -186,4 +196,4 @@ if (isMain) {
   });
 }
 
-export { copyTree, prepareSrc, resolveSrc, writeAppNotices };
+export { copyIsolated, copyTree, prepareSrc, resolveSrc, writeAppNotices };
