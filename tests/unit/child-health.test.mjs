@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { boardRed, classifyChild, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines } from "../../tools/ci/child-health.mjs";
+import { boardRed, classifyChild, reportedCause, withReportedCauses, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines } from "../../tools/ci/child-health.mjs";
 
 const QUOTA_TEXT = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage_limit_reached"}} · You\'ve hit your Fable limit · resets 5am (UTC)';
 const envelope = (obj) => `<other-session nonce="x" untrusted="true">\nDATA\n    ${JSON.stringify({ ccr: obj })}\n</other-session nonce="x">`;
@@ -364,4 +364,42 @@ test("classifyChild + render: a failed child whose page ends on a refusal prints
 test("sessionKey (via ownerKey): cse_X and session_X are one session", () => {
   assert.equal(sessionKey("cse_01AB"), sessionKey("session_01AB"));
   assert.notEqual(sessionKey("session_01AB"), sessionKey("session_01AC"));
+});
+
+// #8584 m1: an `unknown` dead child takes the cause from its hook's DEAD|CAP comment line (session-report.mjs).
+test("#8584 m1: a DEAD/CAP comment line names an unknown child's cause; none leaves it unknown", () => {
+  const dead = classifyChild(row("session_x", "FAILED"));
+  assert.equal(dead.cause, "unknown");
+  const comments = [
+    { created_at: "2026-12-08T10:00:00Z", body: "`DEAD session_x #123 abc1234 session-end:other`\n\nsession-report.mjs (SessionEnd)." },
+    { created_at: "2026-12-08T11:00:00Z", body: "`DEAD session_x #123 abc1234 rate_limit`\n\nsession-report.mjs (StopFailure)." },
+    { created_at: "2026-12-08T12:00:00Z", body: "`DEAD session_other #9 - billing_error`" },
+  ];
+  assert.deepEqual(reportedCause(comments, "cse_x"), { kind: "DEAD", cause: "rate_limit", pr: "#123", at: "2026-12-08T11:00:00Z" });
+  const [c] = withReportedCauses([dead], comments);
+  assert.equal(c.cause, "rate_limit");
+  const line = render([c], []).split("\n")[1];
+  assert.equal(line.split(" ").slice(0, 3).join(" "), "DEAD session_x rate_limit");
+  assert.equal(line.slice(line.indexOf("(hook")), "(hook DEAD #123 2026-12-08T11:00:00Z)");
+  const [u] = withReportedCauses([dead], comments.slice(2));
+  assert.equal(u.cause, "unknown");
+  assert.equal(render([u], []).split("\n")[1].split(" ").slice(0, 3).join(" "), "DEAD session_x unknown");
+  const quota = classifyChild(row("session_x", "FAILED"), { is_error: true, result: QUOTA_TEXT });
+  assert.equal(withReportedCauses([quota], comments)[0].cause, "quota", "a known cause is kept");
+});
+
+test("#8584 m1 CLI: --reports feeds the saved PR comments offline", () => {
+  const dir = path.resolve("artifacts/tmp/child-health-test");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "kids-m1.txt"), envelope({ data: [row("session_xDEAD1", "FAILED")], has_more: false }));
+  fs.writeFileSync(path.join(dir, "prs-m1.json"), JSON.stringify([pr(123, "claude:session_xDEAD1")]));
+  fs.writeFileSync(path.join(dir, "reports-m1.json"), JSON.stringify([{ created_at: "2026-12-08T11:00:00Z", body: "`DEAD session_xDEAD1 #123 abc1234 rate_limit`" }]));
+  const args = ["tools/ci/child-health.mjs", "--sessions", path.join(dir, "kids-m1.txt"), "--prs", path.join(dir, "prs-m1.json")];
+  const r = spawnSync(process.execPath, [...args, "--reports", path.join(dir, "reports-m1.json")], { encoding: "utf8" });
+  assert.equal(r.status, 1, r.stderr);
+  const j = JSON.parse(spawnSync(process.execPath, [...args, "--reports", path.join(dir, "reports-m1.json"), "--json"], { encoding: "utf8" }).stdout);
+  assert.equal(j.children[0].cause, "rate_limit");
+  assert.deepEqual(j.prs.map((x) => [x.pr, x.cause]), [[123, "rate_limit"]], "the PR row carries the reported cause");
+  const none = JSON.parse(spawnSync(process.execPath, [...args, "--json"], { encoding: "utf8" }).stdout);
+  assert.equal(none.children[0].cause, "unknown");
 });
