@@ -11,7 +11,12 @@
  * PX BANDS. A batch that declares `lod = { r, bands: [{ band, px }, …], band, prev }` (bands finest first, the
  * last px 0; `band` = this batch's index; `prev` = an Int8Array per cell, -1 filled, shared by a kind's band
  * batches) also keeps only the cells whose projected size picks its band: px = r · hPx / (2 · tan(fovY/2) · d),
- * d the eye's distance to the cell AABB. No kind declares bands yet (LodKinds is step 9), so nothing changes.
+ * d the eye's distance to the cell AABB. `bandTo` (optional) widens it to the range band..bandTo. `share` (optional,
+ * from attach) is one per-cell band decision for TWIN batches (same placements, same order, so index-aligned cells):
+ * the first batch culled from an eye decides each cell, the others reuse it, so a tree is never drawn twice or not at
+ * all at a band edge.
+ * KINDS (LodKinds, #6547 step 9) are the declared kinds and attach() hangs a kind's lod on a built batch; both are
+ * read only at detail >= 1 (tracks.js passes no detail hooks at 0), so detail 0 draws exactly what it did.
  * The REFERENCE VIEW is the iPhone 15 chase camera: 393 CSS px tall at 3× (1179 device px) and 60° vertical
  * (FieldLod's lens reference). fromMetres(r, m) turns an existing metre cut into its px threshold there, so at
  * that view a band cut IS the metre cut. Hysteresis is FieldLod's ±10 % of distance.
@@ -53,21 +58,84 @@ var LodSelect = (function () {
     const radial = !!eye && (cd > 0 || !!(fog && fog[0] > 0));
     const banded = !!eye && !!lod && !!lod.bands && lod.bands.length > 1;
     const k = banded ? viewK(view) * lod.r : 0;
+    const hi = banded && lod.bandTo != null ? lod.bandTo : banded ? lod.band : 0;
+    const sh = banded && lod.share && lod.share.at.length === cells.length ? lod.share : null;
+    if (sh && (sh.ex !== eye[0] || sh.ey !== eye[1] || sh.ez !== eye[2] || sh.k !== k)) {
+      sh.ex = eye[0]; sh.ey = eye[1]; sh.ez = eye[2]; sh.k = k; sh.stamp = (sh.stamp + 1) | 0 || 1;
+    }
+    const prev = sh ? sh.prev : banded ? lod.prev : null;
     let kN = 0;
     for (let ci = 0, cn = cells.length; ci < cn; ci++) {
       const c = cells[ci];
       if (!aabbInFrustum(planes, c.mn, c.mx)) continue;
       if (radial && Frustum.radialCulled(c.mn, c.mx, eye[0], eye[1], eye[2], cd, fog)) continue;
       if (banded) {
-        const d = Math.sqrt(Frustum.aabbDist2(c.mn, c.mx, eye[0], eye[1], eye[2]));
-        const b = bandIndex(lod.bands, k / Math.max(1e-3, d), lod.prev ? lod.prev[ci] : -1);
-        if (lod.prev) lod.prev[ci] = b;
-        if (b !== lod.band) continue;
+        let b;
+        if (sh && sh.at[ci] === sh.stamp) b = prev[ci];
+        else {
+          const d = Math.sqrt(Frustum.aabbDist2(c.mn, c.mx, eye[0], eye[1], eye[2]));
+          b = bandIndex(lod.bands, k / Math.max(1e-3, d), prev ? prev[ci] : -1);
+          if (prev) prev[ci] = b;
+          if (sh) sh.at[ci] = sh.stamp;
+        }
+        if (b < lod.band || b > hi) continue;
       }
       ks[kN++] = ci;
     }
     return kN;
   }
 
-  return Object.freeze({ REF, pxAt, fromMetres, metresAt, bandIndex, select });
+  // ---- LodKinds (#6547 step 9): the declared kinds. One home; TLX and GLX read them through select(). ----------------
+  // r: the kind's radius in metres (the px of a cell is r projected at its distance). bands: finest first, each cut
+  // written as the metre distance it is at the reference view (fromMetres), the last 0. match: which built batches
+  // the kind owns (a graph.batches() record) and the band range each draws; null = not this kind's. minDetail: the
+  // first desktop DETAIL level (js/track/scenery/detail.js) that draws it banded; below it nothing is attached.
+  const band = (name, r, m) => Object.freeze({ band: name, px: m > 0 ? fromMetres(r, m) : 0 });
+  // Trees: the pack's pine (9.8 m tall, sizeM in assets/pack/manifest.json). treesHi stamps pine_lod0 near the road;
+  // its pine_lod1 twin (same placements) takes over past 160 m and the pair is culled past 700 m (~4 px at the
+  // reference view). The procedural band is where the graph's procedural trees stand; they declare no match yet,
+  // so they keep today's draw (the band cut still bounds pine_lod0, which draws through it).
+  const TREE_R = 4.9;
+  const TREE = Object.freeze({
+    name: "tree", r: TREE_R, minDetail: 1,
+    bands: Object.freeze([band("lod0", TREE_R, 60), band("procedural", TREE_R, 160), band("lod1", TREE_R, 700), band("cull", TREE_R, 0)]),
+    match: (rec) => (/^mesh:pine_lod0(\||$)/.test(rec.model) ? [0, 1] : /^mesh:pine_lod1(\||$)/.test(rec.model) ? [2, 2] : null),
+  });
+  // The EXTREME crowd (crowd3d figures, js/track/scenery/detail.js): ~0.5 m of a seated figure is under 2 px at the
+  // reference view past 250 m, where the figure batch's cells are culled (the stand body stays).
+  const CROWD_R = 0.5;
+  const CROWD = Object.freeze({
+    name: "crowd", r: CROWD_R, minDetail: 2,
+    bands: Object.freeze([band("figure", CROWD_R, 250), band("cull", CROWD_R, 0)]),
+    match: (rec) => (String(rec.model).startsWith("crowd-fig|") ? [0, 0] : null),
+  });
+  const KINDS = Object.freeze({ tree: TREE, crowd: CROWD });
+
+  /**
+   * Hang a declared kind's lod on a built instanced batch (tracks.js, after createInstancedBatch; detail >= 1 only).
+   * rec is its graph.batches() record, level the build's detail level, reg a Map the caller keeps for one build: twin
+   * batches of a kind (same instance count and placements) share one per-cell band decision through it. Returns the
+   * kind's name, or null when nothing was attached (no kind, level under its minDetail, no cells).
+   */
+  function attach(batch, rec, level, reg) {
+    if (!batch || !rec || !batch.cells || !(level >= 1)) return null;
+    for (const name in KINDS) {
+      const kind = KINDS[name];
+      if (level < kind.minDetail) continue;
+      const range = kind.match(rec);
+      if (!range) continue;
+      const n = batch.cells.length, m = rec.matrices;
+      const sig = m && m.length >= 16 ? `${name}|${rec.count}|${n}|${m[12]},${m[13]},${m[14]}` : null;
+      let share = sig && reg ? reg.get(sig) : null;
+      if (!share) {
+        share = { at: new Int32Array(n), prev: new Int8Array(n).fill(-1), ex: NaN, ey: NaN, ez: NaN, k: NaN, stamp: 0 };
+        if (sig && reg) reg.set(sig, share);
+      }
+      batch.lod = { r: kind.r, bands: kind.bands, band: range[0], bandTo: range[1], prev: share.prev, share, kind: name };
+      return name;
+    }
+    return null;
+  }
+
+  return Object.freeze({ REF, pxAt, fromMetres, metresAt, bandIndex, select, KINDS, attach });
 })();

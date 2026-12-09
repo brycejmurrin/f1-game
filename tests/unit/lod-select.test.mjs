@@ -261,3 +261,83 @@ test("lod-select.js evaluates twice in one realm (webgl2 + three groups: a TLX t
   assert.doesNotThrow(() => loadJs(ctx, "js/render/shared/lod-select.js"), "a second injection must not redeclare");
   assert.equal(typeof vm.runInContext("LodSelect.select", ctx), "function");
 });
+
+// ---- #9565 m2 (#6547 step 9): LodKinds, band ranges and the twin batches' shared band ------------------------------
+const rec = (model, matrices) => ({ model, count: matrices.length / 16, matrices });
+
+test("LodKinds: trees band lod0 / procedural / lod1 / cull, the crowd figure / cull; finest first, last px 0", () => {
+  const { LodSelect } = loadPure();
+  const { tree, crowd } = LodSelect.KINDS;
+  assert.deepEqual(Array.from(tree.bands, (b) => b.band), ["lod0", "procedural", "lod1", "cull"]);
+  assert.deepEqual(Array.from(crowd.bands, (b) => b.band), ["figure", "cull"]);
+  for (const k of [tree, crowd]) {
+    const px = k.bands.map((b) => b.px);
+    assert.equal(px[px.length - 1], 0, `${k.name}: the last band is open-ended`);
+    for (let i = 1; i < px.length; i++) assert.ok(px[i] < px[i - 1], `${k.name}: band ${i} is coarser than ${i - 1}`);
+  }
+  assert.equal(tree.minDetail, 1, "trees from ULTRA (treesHi)");
+  assert.equal(crowd.minDetail, 2, "the crowd at EXTREME only (crowd3d)");
+  assert.deepEqual(Array.from(tree.match(rec("mesh:pine_lod0|m7", new Float32Array(16)))), [0, 1]);
+  assert.deepEqual(Array.from(tree.match(rec("mesh:pine_lod1", new Float32Array(16)))), [2, 2]);
+  assert.equal(tree.match(rec("mesh:pine_lod00", new Float32Array(16))), null);
+  assert.equal(tree.match(rec("pine|3", new Float32Array(16))), null, "procedural trees declare nothing yet");
+  assert.deepEqual(Array.from(crowd.match(rec("crowd-fig|0|1", new Float32Array(16)))), [0, 0]);
+});
+
+test("attach: nothing below a kind's minDetail or for an undeclared batch; twins share one band record", () => {
+  const { Frustum, LodSelect } = loadPure();
+  const m = instances(), mk = () => ({ cells: Frustum.bucketInstances(m, N, BOX.pos, 72, 4) });
+  const reg = new Map();
+  for (const lv of [0, undefined, NaN]) {
+    const b = mk();
+    assert.equal(LodSelect.attach(b, rec("mesh:pine_lod0", m), lv, reg), null, `level ${lv}`);
+    assert.equal(b.lod, undefined, "detail 0 hangs nothing: the batch draws as today");
+  }
+  const crowd = mk();
+  assert.equal(LodSelect.attach(crowd, rec("crowd-fig|0|0", m), 1, reg), null, "crowd waits for EXTREME");
+  assert.equal(LodSelect.attach(crowd, rec("crowd-fig|0|0", m), 2, reg), "crowd");
+  const other = mk();
+  assert.equal(LodSelect.attach(other, rec("mesh:kenney_barrier", m), 2, reg), null);
+  const a = mk(), b = mk();
+  assert.equal(LodSelect.attach(a, rec("mesh:pine_lod0", m), 1, reg), "tree");
+  assert.equal(LodSelect.attach(b, rec("mesh:pine_lod1", m), 1, reg), "tree");
+  assert.equal(a.lod.share, b.lod.share, "same placements: one per-cell band decision");
+  assert.notEqual(crowd.lod.share, a.lod.share);
+  assert.deepEqual([a.lod.band, a.lod.bandTo, b.lod.band, b.lod.bandTo], [0, 1, 2, 2]);
+});
+
+test("tree twins over the camera path: lod0 and lod1 never share a cell, and together draw every uncut cell", () => {
+  const { Frustum, LodSelect } = loadPure();
+  const m = instances(), reg = new Map();
+  // lod1's geometry is smaller (its own cells' AABBs differ) but the placements are the same: index-aligned cells.
+  const B1 = { ...BOX, pos: BOX.pos.map((v, i) => (i % 3 === 1 ? v : v * 0.75)) };
+  const a = { cells: Frustum.bucketInstances(m, N, BOX.pos, 72, 4) }, b = { cells: Frustum.bucketInstances(m, N, B1.pos, 72, 3) };
+  assert.equal(a.cells.length, b.cells.length);
+  LodSelect.attach(a, rec("mesh:pine_lod0", m), 1, reg);
+  LodSelect.attach(b, rec("mesh:pine_lod1", m), 1, reg);
+  const plain = new Int32Array(a.cells.length), ka = new Int32Array(a.cells.length), kb = new Int32Array(a.cells.length);
+  let seen0 = 0, seen1 = 0, cut = 0;
+  for (let i = 0; i < FRAMES; i++) {
+    const f = framePath(i), planes = Frustum.makeFrustumPlanes(f.viewProj);
+    // Alternate which twin culls first: the shared decision must not depend on the order.
+    const [x, y, kx, ky] = i % 2 ? [b, a, kb, ka] : [a, b, ka, kb];
+    const nx = LodSelect.select(planes, x.cells, kx, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog, x.lod);
+    const ny = LodSelect.select(planes, y.cells, ky, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog, y.lod);
+    const [na, nb] = i % 2 ? [ny, nx] : [nx, ny];
+    const sa = new Set(ka.subarray(0, na)), sb = new Set(kb.subarray(0, nb));
+    for (const c of sa) assert.ok(!sb.has(c), `frame ${i}: cell ${c} drawn by both twins`);
+    seen0 += na; seen1 += nb;
+    // Every cell a twin's own plain (unbanded) pick keeps is drawn by the twin whose range holds the shared band;
+    // past the cull band by neither.
+    const np = LodSelect.select(planes, a.cells, plain, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog);
+    for (const c of plain.subarray(0, np)) {
+      const band = a.lod.share.prev[c];
+      if (band === 3) { cut++; assert.ok(!sa.has(c) && !sb.has(c), `frame ${i}: cell ${c} past the cull band drawn`); }
+      else if (band <= 1) assert.ok(sa.has(c), `frame ${i}: cell ${c} (band ${band}) not drawn by lod0`);
+    }
+    const pb = new Int32Array(b.cells.length), npb = LodSelect.select(planes, b.cells, pb, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog);
+    for (const c of pb.subarray(0, npb)) if (a.lod.share.prev[c] === 2) assert.ok(sb.has(c), `frame ${i}: cell ${c} (band 2) not drawn by lod1`);
+  }
+  assert.ok(seen0 > 0 && seen1 > 0, `both twins draw somewhere on the path (lod0 ${seen0}, lod1 ${seen1} cells)`);
+  assert.ok(cut > 0, "the path reaches past the cull band");
+});
