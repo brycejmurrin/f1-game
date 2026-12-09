@@ -89,7 +89,8 @@
   height: max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale)));
   min-height: max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale)));
 }
-.set-row > div > select {
+.set-row > div > select,
+.set-row > div > .setting-cycle-value {
   /* A FIXED 8rem, not a flex basis: with `width: auto` the select sized to
      its longest option, so ON and ALL rows put their chevrons at different
      x (measured 852x393). 8rem holds SUPER EASY / BROADCAST at --fs-3 bold;

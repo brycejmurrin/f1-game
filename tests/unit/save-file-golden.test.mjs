@@ -475,3 +475,24 @@ test("LOAD FILE applies a career-backup-v1 file through the career writer, the s
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual(plain(h.CB.build()).slots.map((s) => s.data && s.data.money), file.slots.map((s) => s.data && s.data.money));
 });
+
+test("legacy recovery keeps an independent season when the career is absent or newer", async () => {
+  const h = await boot();
+  for (const career of [null, { ...fixture("recovery-v1.json").career, v: h.CAREER_V + 1 }]) {
+    const plan = plain(h.SF.recovery({ format: "apex26-recovery-v1", career, season: { round: 3 } }, { flavour: "driver", i: 1 }));
+    assert.equal(plan.ok, true, plan.reason);
+    assert.deepEqual(plan.envelope.season, { round: 3 });
+    assert.deepEqual(plan.envelope.slots, []);
+    assert.equal(plan.skipped.length, career ? 1 : 0);
+  }
+});
+
+test("legacy recovery does not turn a rejected career's season alias into standalone progress", async () => {
+  const h = await boot();
+  const old = fixture("recovery-v1.json");
+  const career = { ...old.career, money: "abc" };
+  const plan = plain(h.SF.recovery({ ...old, career, season: structuredClone(career.season) }, { flavour: "driver", i: 1 }));
+  assert.equal(plan.ok, true);
+  assert.equal(plan.envelope, null);
+  assert.equal(plan.skipped[0].reason, "nan-money");
+});

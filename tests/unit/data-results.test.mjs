@@ -229,7 +229,10 @@ test("the overall qualifying table bands the field where each cut fell", async (
 
 test("a round view re-sorts on THAT round's time, not the classification", async () => {
   const tree = await render(QUALI_META, ZANDVOORT, Z_DRIVERS);
+  const before = find(tree, (n) => hasCls(n, "dh-pill"));
   clickPill(tree, "Q1");
+  const after = find(tree, (n) => hasCls(n, "dh-pill"));
+  assert.ok(before.every((button, i) => button === after[i]), "a round switch keeps the focused button mounted");
   assert.deepEqual(headers(tree), ["POS", "DRIVER", "TEAM", "Q1", "GAP"]);
   const r = rows(tree);
   // Piastri set the fastest Q1 lap and finished P4; Verstappen took pole from

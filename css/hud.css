@@ -1522,7 +1522,7 @@ body:not(.desktop) #announce-text {
   background: rgb(8 8 14 / calc(var(--caption-bg-a, 0.82) * var(--hud-panel-a-eff, 1)));
   border-radius: var(--r-sm);
   font-family: var(--font-hud);
-  font-size: calc(var(--fs-3) * var(--caption-scale, 1));
+  font-size: calc(var(--fs-3) * var(--caption-scale, 1) * var(--caption-text-scale, 1));
   font-weight: 600;
   line-height: 1.25;
   color: var(--text);

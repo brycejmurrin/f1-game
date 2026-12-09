@@ -1,0 +1,14 @@
+{
+  "files": {
+    "js/game.js": {
+      "codeLines": 2,
+      "lines": 2
+    },
+    "js/ui/settings-export-body.js": {
+      "lines": 1
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 2372
+  }
+}

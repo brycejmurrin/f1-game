@@ -34,7 +34,7 @@
     },
     {
       "id": "motion",
-      "target": "pm-motion-sel"
+      "target": "pm-motion-value"
     },
     {
       "id": "focus",

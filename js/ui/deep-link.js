@@ -44,12 +44,16 @@ function onBack($) {
 const SECTION_NAVS = "#htp-contents, #cg-contents, #ch-contents";
 function onSectionLink(e) {
   const a = e.target && e.target.closest ? e.target.closest("a[href^='#']") : null;
-  if (!a || !a.closest(SECTION_NAVS) || e.defaultPrevented || e.button > 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  if (!a || !a.closest(SECTION_NAVS) || e.defaultPrevented || e.button > 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const href = a.getAttribute("href"), sheet = a.closest("dialog, .sheet");
   const target = sheet && Array.from(sheet.querySelectorAll("[id]")).find((n) => "#" + n.id === href);
   if (!target) return;
   e.preventDefault();
   target.scrollIntoView({ block: "start" });
+  if (typeof target.focus === "function") {
+    if (target.tabIndex < 0 && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+    target.focus({ preventScroll: true });
+  }
   try { history.replaceState(history.state, "", href); } catch (_) { /* sandboxed page */ }
   if (typeof AriaState !== "undefined" && AriaState.sync) AriaState.sync();
 }

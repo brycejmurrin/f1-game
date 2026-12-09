@@ -353,6 +353,10 @@ const CareerBackup = (function () {
 
   // Recovery exports contain one active snapshot, not six named slots. The
   // destination is explicit and this adapter only reviews; apply owns writes.
+  function recoverySeasonAlias(career, season) {
+    return isObj(career?.season) && merge().sameSeasonValue(career.season, season);
+  }
+
   function recoveryEnvelope(raw, target, rawText) {
     if (!target || !Career.FLAVOURS.includes(target.flavour) || !Number.isInteger(target.i) || target.i < 0 || target.i >= Career.SLOTS) return { ok: false, reason: "bad-slot" };
     let clone, text;
@@ -391,7 +395,7 @@ const CareerBackup = (function () {
     // Older recovery exporters included G.season even during career play,
     // where it aliases career.season. Keep that snapshot only in its career
     // slot; restoring it as a standalone championship would mix the two modes.
-    const careerAlias = isObj(careerSeason) && merge().sameSeasonValue(careerSeason, clone.season);
+    const careerAlias = recoverySeasonAlias(clone.career, clone.season);
     if (clone.season != null && !careerAlias) {
       // The allowlist is SaveMigrate.SEASON_FIELDS' standalone backup rows (#7337).
       if (Object.keys(clone.season).some((k) => !SaveMigrate.SEASON_BACKUP_KEYS.includes(k))) return { ok: false, reason: "unsupported-season" };
@@ -988,7 +992,7 @@ const CareerBackup = (function () {
     serialize: serialize,
     exportAll: exportAll,
     validate: validate,
-    recoveryEnvelope: recoveryEnvelope,
+    recoveryEnvelope: recoveryEnvelope, recoverySeasonAlias,
     apply: apply,
     applyWithUndo: applyWithUndo,
     preview: preview,

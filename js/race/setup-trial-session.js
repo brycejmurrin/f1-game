@@ -47,15 +47,21 @@ const SetupTrialSession = (() => {
       return result;
     }
     function cancel() { generation++; operation = null; initial = null; }
-    async function restart(options) {
-      const o = options || {};
-      if (o.mode !== "launch" || typeof o.isCurrent !== "function" || !o.isCurrent()) return { ok: false, reason: "Setup trial no longer owns this request." };
+    function admission(teamId) {
       const continuing = operation && initial && current(operation) && G.practice && G.session === "tt";
       if (restricted() || (G.state !== "menu" && !(continuing && ["count", "race"].includes(G.state))))
         return { ok: false, reason: "Start setup trials from the solo menu or an existing setup trial." };
       if (!stable()) return { ok: false, reason: "Setup trials require stable selected weather." };
-      const team = Teams.LIST.findIndex(t => t.id === o.teamId);
-      if (team < 0 || !same(SetupTune.get(o.teamId), o.tune)) return { ok: false, reason: "The proposed team or setup changed." };
+      const team = Teams.LIST.findIndex(t => t.id === teamId);
+      return team < 0 ? { ok: false, reason: "The proposed team or setup changed." } : { ok: true, team };
+    }
+    async function restart(options) {
+      const o = options || {};
+      if (o.mode !== "launch" || typeof o.isCurrent !== "function" || !o.isCurrent()) return { ok: false, reason: "Setup trial no longer owns this request." };
+      const allowed = admission(o.teamId);
+      if (!allowed.ok) return allowed;
+      const team = allowed.team;
+      if (!same(SetupTune.get(o.teamId), o.tune)) return { ok: false, reason: "The proposed team or setup changed." };
       const op = { generation: ++generation, isCurrent: o.isCurrent, pending: true };
       operation = op; initial = null;
       G.teamIdx = team; GameModes.enter(G, "tt");
@@ -89,7 +95,7 @@ const SetupTrialSession = (() => {
         return { ok: true, context: context() };
       } catch (_) { return fail("The setup trial could not start safely."); }
     }
-    return Object.freeze({ restart, context, cancel,
+    return Object.freeze({ restart: Object.assign(restart, { admission }), context, cancel,
       pending: () => !!(operation && operation.pending && current(operation)),
       active: () => !!(operation && initial && current(operation)) });
   }

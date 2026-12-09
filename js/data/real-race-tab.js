@@ -30,6 +30,7 @@ const DataRealRace = (function () {
     let seatCode = null;   // the DRIVE AS pick, a driver code (null: the first seated driver)
     let traces = null;     // the real positions for the painted script, once loaded
     let loading = null;    // {done, total} while the positions load
+    let refreshing = null;
     let bodyFetch = false; // raceSession/scriptFor in flight (the ~11 OpenF1 bodies before paint)
     let requestGen = 0, replayUi = null, traceError = "", partialTraces = null, traceWork = Promise.resolve();
     let driveAction = null;
@@ -39,7 +40,8 @@ const DataRealRace = (function () {
     // 10–60 s 429 backoffs); drop them (showTab cancels this tab BEFORE it starts
     // the next tab's load). Idle cancel must not abort another tab's work.
     function cancel() {
-      if (loading || bodyFetch) F1API.cancelAll();
+      if (loading || bodyFetch || refreshing) F1API.cancelAll();
+      refreshing = null;
       bodyFetch = false;
       ++bodyGen; ++requestGen; loading = null; queuedGo = null; replayUi = null; driveAction = null; traceError = "";
       releaseIncomplete();
@@ -96,7 +98,8 @@ const DataRealRace = (function () {
     function renderBody(meta, body) {
       // A picker change abandons the old session's download: drop its queued
       // OpenF1 requests, or the new session's bodies wait behind them (#7315).
-      if (loading || bodyFetch) F1API.cancelAll();
+      if (loading || bodyFetch || refreshing) F1API.cancelAll();
+      refreshing = null;
       bodyFetch = false;
       ++requestGen;
       releaseIncomplete();
@@ -523,17 +526,34 @@ const DataRealRace = (function () {
       const licence = el("a", null, "CC BY-NC-SA 4.0 licence"); licence.href = "https://creativecommons.org/licenses/by-nc-sa/4.0/"; licence.target = "_blank"; licence.rel = "noopener noreferrer"; source.appendChild(licence);
       const refresh = el("button", "dh-pill", "REFRESH THIS SESSION"); refresh.type = "button";
       const status = el("p", null, ""); status.setAttribute("role", "status");
+      const showRefresh = busy => {
+        refresh.disabled = busy;
+        status.textContent = busy ? "Refreshing timing…" : "Refresh failed. The previous replay is still available.";
+      };
+      if (refreshing) { refreshing.show = showRefresh; showRefresh(true); }
       refresh.onclick = () => {
+        if (refreshing) return;
         // A positions download in flight belongs to the script being replaced:
         // drop its ~20 queued /location requests as CANCEL DOWNLOAD does (hunt #5694 B7).
         queuedGo = null;
         if (loading) { requestGen++; loading = null; F1API.cancelAll(); }
         updateReplayRow();
-        const generation = bodyGen; refresh.disabled = true; status.textContent = "Refreshing timing…";
-        scriptFor(script.sessionKey, true, () => generation === bodyGen && slot.isConnected !== false && (!isOpen || isOpen())).then((next) => {
-          if (generation !== bodyGen || slot.isConnected === false || (isOpen && !isOpen())) return;
-          traces = null; slot.textContent = ""; paint(next, slot);
-        }, () => { if (generation === bodyGen && slot.isConnected !== false) { refresh.disabled = false; status.textContent = "Refresh failed. The previous replay is still available."; } });
+        const token = refreshing = { show: showRefresh };
+        const current = () => refreshing === token && slot.isConnected !== false && (!isOpen || isOpen());
+        token.show(true);
+        scriptFor(script.sessionKey, true, current).then((next) => {
+          if (!current()) return;
+          refreshing = null;
+          ++bodyGen; ++requestGen;
+          if (loading) F1API.cancelAll();
+          loading = queuedGo = traces = replayUi = driveAction = null;
+          releaseIncomplete(); traceError = "";
+          slot.textContent = ""; paint(next, slot);
+        }, () => {
+          if (!current()) return;
+          refreshing = null;
+          token.show(false);
+        });
       };
       source.appendChild(refresh); source.appendChild(status); slot.appendChild(source);
     }

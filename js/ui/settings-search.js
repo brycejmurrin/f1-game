@@ -16,7 +16,7 @@ const SettingsSearch = (function () {
     ["arrange-controls", "Arrange touch controls", "controls", "pm-dock-reposition", "reposition buttons move resize align pedals steering"],
     "hud-phone-layout#pm-hl-island-sel", "map#pm-hudmap-sel", "gaps#pm-hudgaps-sel",
     ["appearance-arrange-screen", "Arrange a screen", "appearance", "appearance-arrange-screen", "menu arrangement layout screen picker move resize buttons text size"],
-    "ui-size#pm-uiscale", "motion#pm-motion-sel", "focus#pm-focus-sel", "colour#pm-cbcues-sel", "colour-vision#pm-cvd-sel", "captions#pm-captions-sel", "caption-size#pm-caption-size-sel", "caption-position#pm-caption-pos-sel",
+    "ui-size#pm-uiscale", "motion#pm-motion-value", "focus#pm-focus-sel", "colour#pm-cbcues-sel", "colour-vision#pm-cvd-sel", "captions#pm-captions-sel", "caption-size#pm-caption-size-sel", "caption-position#pm-caption-pos-sel",
     "caption-background#pm-caption-bg-sel", "caption-speaker#pm-caption-speaker-sel",
     ["hold-gas", "Gas hold / toggle (keyboard / pad)", "a11y", "pm-hold-throttle-sel", "throttle accelerator hold toggle accessibility"],
     ["hold-lookback", "Look back hold / toggle (keyboard / pad)", "a11y", "pm-hold-lookback-sel", "rear view mirror hold toggle accessibility"],
@@ -243,6 +243,7 @@ const SettingsSearch = (function () {
       slots.set(row.id, slot);
       return slot;
     }
+    let searchRequest = 0;
     function armResult(slot, row) {
       if (slot.row === row) return;
       slot.row = row;
@@ -255,8 +256,10 @@ const SettingsSearch = (function () {
           say("Pause during a session to open " + row.label + ".");
           return;
         }
-        // Own navigation only once the lazy race is won.
+        const request = ++searchRequest;
+        const isCurrent = () => request === searchRequest;
         const arrived = () => {
+          if (!isCurrent()) return false;
           last = row.id; fromSearch = true;
           if (o.onSelect) o.onSelect(row.page);
           const el = document.querySelector("#" + row.target);
@@ -267,7 +270,7 @@ const SettingsSearch = (function () {
           return placed;
         };
         if (typeof row.navigate === "function") { if (row.navigate(arrived) === false) unavailable(row); }
-        else o.show(row.page, true, arrived);
+        else o.show(row.page, true, arrived, undefined, isCurrent);
       };
     }
     function paint() {
@@ -291,6 +294,7 @@ const SettingsSearch = (function () {
     }
     let loadingGraphics = false;
     input.oninput = () => {
+      if (input.value === "") searchRequest++;
       paint();
       if (!input.value.trim()) return;
       if (typeof DesktopGraphics !== "undefined") { DesktopGraphics.indexSearch(); return; }
@@ -313,10 +317,10 @@ const SettingsSearch = (function () {
         if (target.scrollIntoView) target.scrollIntoView({ block: "nearest" });
         return document.activeElement === target;
       },
-      cancel() { fromSearch = false; clearFeedback(); },
+      cancel() { searchRequest++; fromSearch = false; clearFeedback(); },
       // Fresh sessions start unfiltered.
-      reset() { fromSearch = false; clearFeedback(); if (input.value) { input.value = ""; paint(); } },
-      dispose() { subscribers.delete(paint); clearFeedback(); box.remove(); },
+      reset() { searchRequest++; fromSearch = false; clearFeedback(); if (input.value) { input.value = ""; paint(); } },
+      dispose() { searchRequest++; subscribers.delete(paint); clearFeedback(); box.remove(); },
       input,
     });
   }

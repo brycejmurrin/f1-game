@@ -162,6 +162,7 @@ const A11yOpts = (function () {
     mountPanel();
     if (document.getElementById("pm-motion") && typeof TitleFx !== "undefined") {
       SettingRow.wire("pm-motion", {
+        cycle: true,
         values: MOTION,
         read: () => (TitleFx.choice ? TitleFx.choice() : "auto"),
         write: (v) => {

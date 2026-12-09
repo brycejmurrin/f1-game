@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- @gen-shell:csp -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-vzIQtaYQxCXfyBWN4SBAzu3GEPyGK0fJQnxYUb0+GDY=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-MwGwELPlR3O8hjDTUzH5SKwjE5WlDlQ68gWb/BSgKLY=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-cI+LxgF9Cc/Puc8rcPosRsvhkv9T//gQTUZTzuoUC+s=' 'sha256-rRCUE+YvfRr2q8WXGMvSesHb84Lhqt92fxdk9ppVtck=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-vzIQtaYQxCXfyBWN4SBAzu3GEPyGK0fJQnxYUb0+GDY=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-MwGwELPlR3O8hjDTUzH5SKwjE5WlDlQ68gWb/BSgKLY=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-cI+LxgF9Cc/Puc8rcPosRsvhkv9T//gQTUZTzuoUC+s=' 'sha256-ypkirRBC5/VydV96+QYe5cS75JoGBDFbQ1T8CrMF9WU=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- /@gen-shell:csp -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
@@ -820,7 +820,7 @@
     try { fr = JSON.parse(localStorage.getItem("apex26.focusRing")); } catch (e) { /* unset */ }
     try { cb = JSON.parse(localStorage.getItem("apex26.cbCues")); } catch (e) { /* unset */ }
     try {
-      if (mv === "off") { /* keep motion */ }
+      if (mv === "off") document.documentElement.dataset.titleMotion = "full";
       else if (mv === "reduce" || (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches))
         document.documentElement.dataset.motion = "reduce";
     } catch (e) { /* TitleFx answers at eval */ }

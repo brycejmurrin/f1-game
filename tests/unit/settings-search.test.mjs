@@ -32,9 +32,9 @@ function boot({ lazy = false } = {}) {
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
 test("search ownership survives a cross-link until BACK unwinds to the original result", () => {
-  for (const [destination, target] of [["a11y", "pm-motion-sel"], ["appearance", "pm-caption-size-sel"]]) {
+  for (const [destination, target] of [["a11y", "pm-motion-value"], ["appearance", "pm-caption-size-sel"]]) {
     const h = boot(), appearance = h.dom.document.querySelector("#pm-panel-appearance");
-    const caption = h.el("select", "pm-caption-size-sel", appearance), motion = h.el("select", "pm-motion-sel", h.dom.document.querySelector("#pm-panel-a11y"));
+    const caption = h.el("select", "pm-caption-size-sel", appearance), motion = h.el("select", "pm-motion-value", h.dom.document.querySelector("#pm-panel-a11y"));
     caption.value = "large"; motion.value = "auto";
     const result = h.result("caption size"); result.focus(); result.onclick();
     const jump = h.el("button", "appearance-motion-jump", appearance);
@@ -472,4 +472,23 @@ test("the settings breadcrumb root and the title CAREER door keep their data-i18
   h.nav.show("home");
   assert.equal(h.dom.document.querySelector("#dlg-settings").textContent, "AJUSTES");
   assert.match(read("js/ui/title-menu.js"), /setText\(label, [^;]*I18n\.t\("title\.career"/, "refresh() writes title.career through the catalog");
+});
+
+test("clearing search with Escape cancels its pending appearance navigation", async () => {
+  const h = boot();
+  let finish;
+  h.ctx.AppearanceStudio = {
+    loaded: () => false,
+    ensureLoaded: () => new Promise(resolve => { finish = resolve; }),
+    initUI() {},
+  };
+  h.result("caption size").onclick();
+  h.search.focus();
+  const event = { key: "Escape", target: h.search, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+  assert.equal(h.ctx.Search.onEscape(event), true);
+  finish(true);
+  await tick();
+  assert.equal(h.nav.current(), "home");
+  assert.equal(h.search.value, "");
+  assert.equal(h.dom.document.activeElement, h.search);
 });

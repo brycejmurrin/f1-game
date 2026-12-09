@@ -78,6 +78,8 @@ const TitleFx = (function () {
 
   function applyMotion() {
     if (!root || !root.dataset) return;
+    if (choice() === "off") root.dataset.titleMotion = "full";
+    else delete root.dataset.titleMotion;
     if (mode() === "reduce") { root.dataset.motion = "reduce"; endIntro(); }
     else delete root.dataset.motion;
   }

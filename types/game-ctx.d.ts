@@ -476,7 +476,7 @@ interface GameCtx {
   readonly trackWetness: () => number;
   readonly recordControls: () => Record<string, unknown>;
   /** Explicit solo standing-start setup comparisons; ordinary TT keeps its rolling start. */
-  readonly setupTrialRestart: (options: { teamId: string; tune: Record<string, number>; mode: "launch"; isCurrent: () => boolean }) => Promise<{ ok: boolean; context?: Record<string, unknown>; reason?: string }>;
+  readonly setupTrialRestart: ((options: { teamId: string; tune: Record<string, number>; mode: "launch"; isCurrent: () => boolean }) => Promise<{ ok: boolean; context?: Record<string, unknown>; reason?: string }>) & { admission: (teamId: string) => { ok: boolean; reason?: string } };
   readonly setupTrialContext: () => Record<string, unknown> | null;
   readonly setupTrialCancel: () => void;
   readonly realRace: { status(): { active: boolean; watch?: boolean }; isWatch(): boolean; isActive(): boolean; owns(car: CarState): boolean };

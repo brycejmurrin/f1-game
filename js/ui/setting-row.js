@@ -87,6 +87,8 @@ window.SettingRow = (function () {
     if (!p || !p.sel) return;
     if (values) fill(p.sel, values);
     p.sel.value = S(value);
+    const cycle = p.sel._srCycle;
+    if (cycle) cycle.textContent = options(p.sel).find(o => o.value === p.sel.value)?.textContent || "";
     paintEnds(p);
   }
 
@@ -95,7 +97,7 @@ window.SettingRow = (function () {
   function disable(h, off) {
     const p = parts(h);
     if (!p) return;
-    for (const x of [p.sel, p.prev, p.next]) if (x) x.disabled = !!off;
+    for (const x of [p.sel, p.sel?._srCycle, p.prev, p.next]) if (x) x.disabled = !!off;
     if (!off) paintEnds(p);
   }
 
@@ -182,7 +184,30 @@ window.SettingRow = (function () {
         const cur = p.sel._srLive;
         step(p, dir, cur.read, cur.write);
       });
-      if (p.prev && p.next) noPicker(p.sel, () => { const cur = p.sel._srLive; step(p, 1, cur.read, cur.write); });   // a chevron-less row keeps its native list
+      if (!opts.cycle && p.prev && p.next) noPicker(p.sel, () => { const cur = p.sel._srLive; step(p, 1, cur.read, cur.write); });   // a chevron-less row keeps its native list
+    }
+    if (opts.cycle && !p.sel._srCycle) {
+      const button = doc().createElement("button");
+      button.type = "button";
+      button.id = p.el.id + "-value";
+      button.className = "setting-cycle-value";
+      button.disabled = p.sel.disabled;
+      button.setAttribute("aria-labelledby", p.sel.getAttribute("aria-labelledby") + " " + button.id);
+      const desc = p.sel.getAttribute("aria-describedby");
+      if (desc) button.setAttribute("aria-describedby", desc);
+      const move = dir => {
+        const live = p.sel._srLive;
+        step(p, dir, live.read, live.write);
+      };
+      button.onclick = () => move(1);
+      button.addEventListener("keydown", e => {
+        if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        const dir = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+        if (dir) { e.preventDefault(); move(dir); }
+      });
+      p.sel.hidden = true;
+      p.sel.parentNode.insertBefore(button, p.sel);
+      p.sel._srCycle = button;
     }
     function stepFromPointer(event, button, dir) {
       event?.stopPropagation?.();
@@ -192,7 +217,7 @@ window.SettingRow = (function () {
       // finger: on iOS a scripted select.focus() inside a tap OPENS ITS
       // PICKER, which was why a ‹ › tap stepped AND dropped the list down
       // (Bryce, iPhone 15 Photo Studio, 2026-11-24).
-      if (button._srTouch !== true && doc()?.activeElement === button && !p.sel.disabled) p.sel.focus({ preventScroll: true });
+      if (button._srTouch !== true && doc()?.activeElement === button && !p.sel.disabled) (p.sel._srCycle || p.sel).focus({ preventScroll: true });
       step(p, dir, read, write);
     }
     for (const [b, dir] of [[p.prev, -1], [p.next, 1]]) {

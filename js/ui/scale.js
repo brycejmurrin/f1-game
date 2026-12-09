@@ -271,12 +271,14 @@ const UiScale = (() => {
       refreshFit();
     };
     // Revert restores this axis's independent default.
-    const revert = (key, apply) => (e) => {
+    const revert = (key, apply, slider) => (e) => {
       e.preventDefault(); e.stopPropagation();   // the button sits inside a <label>
+      const restoreFocus = slider && e.currentTarget && e.currentTarget === document.activeElement;
       store.set(key, null);
       apply();
+      if (restoreFocus) slider.focus({ preventScroll: true });
     };
-    const uiRev = $("pm-uiscale-r"); if (uiRev) uiRev.onclick = revert("uiScale", applyUiScale);
+    const uiRev = $("pm-uiscale-r"); if (uiRev) uiRev.onclick = revert("uiScale", applyUiScale, $("pm-uiscale"));
     const hudRev = $("pm-hudscale-r"); if (hudRev) hudRev.onclick = revert("hudScale", applyHudScale);
     const btnRev = $("pm-btnscale-r"); if (btnRev) btnRev.onclick = revert("hudBtnScale", applyBtnScale);
 

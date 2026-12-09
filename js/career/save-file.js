@@ -157,13 +157,12 @@ const SaveFile = (function () {
     },
     // One live career with no slot of its own: the RECOVER SLOT door picks the target at apply.
     "apex26-recovery-v1"(f, skipped) {
-      const issue = isObj(f.career) ? careerRowIssue(f.career) : "not-object";
-      if (issue) {
-        skipped.push({ section: "career", key: "career", reason: issue });
-        return { kind: "recovery", sections: {} };
-      }
-      const recovery = { career: f.career };
-      if (f.season !== undefined) recovery.season = f.season;
+      const recovery = {};
+      const issue = f.career == null ? null : isObj(f.career) ? careerRowIssue(f.career) : "not-object";
+      if (issue) skipped.push({ section: "career", key: "career", reason: issue });
+      else if (f.career != null) recovery.career = f.career;
+      if (f.season !== undefined && !CareerBackup.recoverySeasonAlias(f.career, f.season)) recovery.season = f.season;
+      if (!Object.keys(recovery).length) return { kind: "recovery", sections: {} };
       return { kind: "recovery", sections: { career: { v: careerV(), data: {}, recovery } } };
     },
   };
@@ -276,7 +275,7 @@ const SaveFile = (function () {
     const rec = rd.sections.career && rd.sections.career.recovery;
     const file = { format: "apex26-recovery-v1" };
     if (rec && rec.career !== undefined) file.career = rec.career;
-    if (rec && rec.season !== undefined) file.season = rec.season;
+    if (rec && rec.season !== undefined && !CareerBackup.recoverySeasonAlias(rec.career, rec.season)) file.season = rec.season;
     if (file.career == null && file.season == null) return { ok: true, envelope: null, skipped: rows };
     let r = CareerBackup.recoveryEnvelope(file, target, rawText);
     if (!r.ok && file.career != null && !RECOVERY_FILE_FAULT.has(r.reason)) {

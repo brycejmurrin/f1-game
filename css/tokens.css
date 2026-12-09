@@ -85,7 +85,8 @@
      rotate-device hint). Don't remove animation — make it instant and non-
      repeating, so one-shot transitions still complete but nothing throbs.
      WCAG 2.3.3 / vestibular safety. */
-  *, *::before, *::after {
+  :where(*):not(:where(:root[data-title-motion="full"] #overlay[data-intro] :is(#menu-brand, #title-car g[data-stage], #menu-buttons .bigbtn))),
+  *::before, *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     animation-delay: 0s !important; /* a staggered row (.res-row) must not wait its delay either */
@@ -887,10 +888,12 @@ body:not(.desktop) {
 :root[data-text-size="large"] {
   --fs-micro: 16px; --fs-2: 17px; --fs-3: 18px; --fs-4: 20px; --fs-5: 21px; --fs-6: 23px;
   --hud-text-boost: 1.10;
+  --caption-text-scale: 1.06;
 }
 :root[data-text-size="larger"] {
   --fs-micro: 18px; --fs-2: 20px; --fs-3: 21px; --fs-4: 22px; --fs-5: 23px; --fs-6: 26px;
   --hud-text-boost: 1.18;
+  --caption-text-scale: 1.12;
 }
 /* 12 PAINTED px FLOOR (#5235, #5586): menus zoom by --ui-scale, so every rung of every preset is max(<rung>,
    --fs-floor): never under 12 painted px, and max() keeps LARGER >= LARGE >= NORMAL at every UI SIZE. The bare rungs

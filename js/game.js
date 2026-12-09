@@ -3103,7 +3103,7 @@ const G = {
   get records() { return records; },
   get coach() { return coach; },
   get realRace() { return realRace; },
-  setupTrialRestart: (options) => setupTrialSession.restart(options),
+  get setupTrialRestart() { return setupTrialSession.restart; },
   setupTrialContext: () => setupTrialSession.context(),
   setupTrialCancel: () => { if (setupTrialSession && (setupTrialSession.pending() || setupTrialSession.active())) quitToMenu(); },
   openCoachDetails: () => { openSettings(); settingsNav.show("driving", true); },
@@ -8769,10 +8769,12 @@ if (typeof MenuQuitTail !== "undefined" && MenuQuitTail.wire) {
 $("mb-standings").onclick = () => { buildStandings(); $("standings").hidden = false; if (soundOn) GameAudio.uiSelect(); };
 $("standings-close").onclick = () => { $("standings").hidden = true; };
 // A refused or offline bundle says so: the tap sound already played, a silent door reads as broken.
+const homeDataIntent = { generation: 0 };
 function openDataHub(tab, options) {
-  const visit = titleVisit;
+  const visit = titleVisit, request = options ? null : ++homeDataIntent.generation;
   return ensureDataHub({ onSlow: () => { if (state === "menu" && visit === titleVisit) announce("STILL LOADING…", 4, "info"); } }).then((ok) => {
-    if (state !== "menu" || visit !== titleVisit || (options?.isCurrent && !options.isCurrent())) return false;
+    if (state !== "menu" || visit !== titleVisit || (options?.isCurrent && !options.isCurrent()) ||
+        (request !== null && (request !== homeDataIntent.generation || UiLayers.top()?.id !== "overlay"))) return false;
     if (ok) return DataHub.open(tab, options);
     if (!options) announce("COULD NOT LOAD — CHECK YOUR CONNECTION OR RELOAD", 4, "warning");
     return false;
