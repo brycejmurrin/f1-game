@@ -438,6 +438,7 @@ test("a job's reported log is the file holding its output, and status tails it",
 
 test("job history merges memory and disk, filters before paging, and resumes past new arrivals", async (t) => {
   const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { processBirth } = await import("../../tools/mcp/job-admission.mjs");
   const fake = fs.mkdtempSync(path.join(ROOT, "artifacts", "apex-jobs-history-test-"));
   t.after(() => fs.rmSync(fake, { recursive: true, force: true }));
   const child = Object.assign(new EventEmitter(), { pid: 2147483647, unref() {} });
@@ -453,11 +454,11 @@ test("job history merges memory and disk, filters before paging, and resumes pas
   const memoryManifest = path.join(fake, dir, `${memory}.json`);
   const record = JSON.parse(fs.readFileSync(memoryManifest, "utf8"));
   fs.writeFileSync(memoryManifest, JSON.stringify({ ...record, state: "failed", exit: 7 }));
-  const write = (kind, n, state, started) => {
+  const write = (kind, n, state, started, extra = {}) => {
     const id = jid(kind, n);
     const base = `${dir}/${id}`;
     fs.writeFileSync(path.join(fake, `${base}.json`), JSON.stringify({ id, kind, state, started, ended: started + 1,
-      exit: state === "done" ? 0 : 7, log: `${base}.log`, stderr: `${base}.err`, exitReceipt: true, argv: [] }));
+      exit: state === "done" ? 0 : 7, log: `${base}.log`, stderr: `${base}.err`, exitReceipt: true, argv: [], ...extra }));
     return id;
   };
   const tied = record.started - 2000;
@@ -501,6 +502,17 @@ test("job history merges memory and disk, filters before paging, and resumes pas
   assert.equal(detail.exit, 0);
   assert.equal(Object.hasOwn(detail, "count"), false);
   assert.equal(Object.hasOwn(detail, "nextCursor"), false);
+
+  const owner = { pid: process.pid, birth: processBirth(process.pid) };
+  const olderStart = write("float_all", 605, "starting", tied, { owner, ended: null, exit: null });
+  const newerStart = write("float_all", 606, "starting", tied + 1, { owner, ended: null, exit: null });
+  const running = write("float_all", 607, "running", tied + 2, { ...owner, ended: null, exit: null });
+  const starts = status({ state: "starting", limit: 1 });
+  assert.deepEqual(ids(starts), [newerStart]);
+  assert.equal(starts.total, 2);
+  assert.deepEqual(ids(status({ state: "starting", cursor: starts.nextCursor })), [olderStart]);
+  assert.equal(status({ state: "running", cursor: starts.nextCursor }).error, "bad_args");
+  assert.deepEqual(ids(status({ state: "running" })), [running]);
 });
 
 test("job history validates bounded list options through the MCP tool", () => {
@@ -511,7 +523,7 @@ test("job history validates bounded list options through the MCP tool", () => {
     { jobId, detail: "evidence_index", image: false }, { jobId, detail: "evidence_index", evidence: { role: "report" } }];
   const results = callTools(bad.map((args) => ["apex_job_status", args]));
   assert.deepEqual(results.map(({ body, isError }) => [body.error, isError]), bad.map(() => ["bad_args", true]));
-  const [list] = callTools([["apex_job_status", { offset: 100000, limit: 200, kind: "float_all" }]]);
+  const [list] = callTools([["apex_job_status", { offset: 100000, limit: 200, kind: "float_all", state: "starting" }]]);
   assert.deepEqual([list.body.ok, list.body.count, list.body.nextOffset, list.body.nextCursor], [true, 0, null, null]);
 });
 
@@ -624,7 +636,7 @@ test("batch and single job summaries read durable metadata without parsing job l
   });
 });
 
-test("aborting a job-status wait leaves the durable job running", async (t) => {
+test("a starting job stays active after a wait expires or the client aborts", async (t) => {
   const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
   const { splitOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
   const { processBirth } = await import("../../tools/mcp/job-admission.mjs");
@@ -635,19 +647,22 @@ test("aborting a job-status wait leaves the durable job running", async (t) => {
   fs.mkdirSync(path.join(fake, path.dirname(base)), { recursive: true });
   const owner = { pid: process.pid, birth: processBirth(process.pid) };
   const manifest = JSON.stringify({
-    id: jobId, kind: "float_all", state: "running", pid: owner.pid, birth: owner.birth, owner, exit: null, argv: [],
+    id: jobId, kind: "float_all", state: "starting", pid: null, owner, exit: null, argv: [],
     started: Date.now(), log: `${base}.log`, stderr: `${base}.err`,
   });
   const manifestPath = path.join(fake, `${base}.json`);
   fs.writeFileSync(manifestPath, manifest);
   const toolResult = body => ({ content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body });
   const { handlers } = createExtras({ ROOT: fake, toolResult, splitOut, refuse: (error, message, fix) => toolResult({ ok: false, error, message, fix }) });
-  assert.equal(handlers.apex_job_status({ jobId }).structuredContent.state, "running");
+  assert.equal(handlers.apex_job_status({ jobId }).structuredContent.state, "starting");
   const controller = new AbortController();
   const wait = handlers.apex_job_status({ jobId, wait: 1 }, { signal: controller.signal });
   controller.abort();
   assert.equal((await wait).structuredContent.error, "cancelled");
-  assert.equal(handlers.apex_job_status({ jobId }).structuredContent.state, "running");
+  const expired = await handlers.apex_job_status({ jobId, wait: 1 });
+  assert.deepEqual(JSON.parse(expired.content[0].text), expired.structuredContent);
+  assert.deepEqual([expired.structuredContent.state, expired.structuredContent.stillRunning], ["starting", true]);
+  assert.ok(expired.structuredContent.waitedS >= 1);
   assert.equal(fs.readFileSync(manifestPath, "utf8"), manifest);
   assert.equal(fs.existsSync(path.join(fake, `${base}.cancelled`)), false);
 });

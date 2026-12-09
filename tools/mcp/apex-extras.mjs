@@ -1541,9 +1541,9 @@ export function createExtras(ctx) {
     const image = args.image ?? (args.detail === "diagnosis" ? false : undefined);
     return args.evidence === undefined ? jobDetail(j, image, args.detail) : jobEvidencePage(j, args.evidence);
   }
-  /** `wait` (seconds, 1-300): hold the call until the job leaves "running" or the time is up, instead of the caller polling
-   *  apex_job_status in a loop. Returns the same body as without it, plus waitedS / stillRunning. A host may move a long MCP
-   *  call to the background on its own (it did at ~120 s for garage shots), so keep waits modest. */
+  /** `wait` (seconds, 1-300): hold the call until the job and its cleanup settle or the wait expires.
+   *  Returns the same body as without it, plus waitedS / stillRunning. Keep waits modest because
+   *  a host may move a long MCP call to the background. */
   function jobStatusWait(args, signal) {
     if (args.requestId !== undefined) return captureRequestStatus(args);
     if (args.jobIds !== undefined) return jobStatusBatch(args);
@@ -1565,6 +1565,7 @@ export function createExtras(ctx) {
   }
   const jobStatusWatchers = new Map();
   let jobStatusWaiterCount = 0;
+  const jobWaitPending = (state, hasPendingCleanup) => state === "starting" || state === "running" || hasPendingCleanup();
   function pollJobStatusWaits(id) {
     const watcher = jobStatusWatchers.get(id);
     if (!watcher) return;
@@ -1580,7 +1581,7 @@ export function createExtras(ctx) {
       // Advisory summary states already mean an owner is gone. Full callers
       // recover the old verdict when formatting their final status reply.
       if (!job || job[STATUS_NEEDS_DETAIL] ||
-          (job.state !== "starting" && job.state !== "running" && !jobCleanupView(job).pending)) {
+          !jobWaitPending(job.state, () => jobCleanupView(job).pending)) {
         for (const waiter of watcher.waiters) waiter.finish();
       }
     } catch (error) {
@@ -1630,7 +1631,7 @@ export function createExtras(ctx) {
     try {
       const b = { ...(r.structuredContent ?? bodyOf(r)) };
       b.waitedS = Math.round((performance.now() - t0) / 1000);
-      if (b.state === "running" || b.cleanupPending) b.stillRunning = true;
+      if (jobWaitPending(b.state, () => b.cleanupPending)) b.stillRunning = true;
       r.content[0].text = JSON.stringify(b);
       if (r.structuredContent) r.structuredContent = b;
     } catch { /* leave the reply as it is */ }
