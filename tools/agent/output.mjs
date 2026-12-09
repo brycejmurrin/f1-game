@@ -191,8 +191,9 @@ export function presentMcpResult(result, { root = process.cwd(), tool = 'mcp', l
   if (level === 'full') return Object.hasOwn(result._meta ?? {}, 'apex/agent-output') ? result : native;
   const toolArtifact = result.structuredContent?.artifact;
   const preview = previewMcpResult(result, level);
-  const receipt = !preview.page && toolArtifact && typeof toolArtifact === 'object' && typeof toolArtifact.path === 'string' ? toolArtifact : artifact;
-  const envelope = { outputLevel: level, ...preview, artifact: receipt };
+  const producerArtifact = toolArtifact && typeof toolArtifact === 'object' && typeof toolArtifact.path === 'string' ? toolArtifact : null;
+  // Collection pointers and full replay refer to the saved MCP response.
+  const envelope = { outputLevel: level, ...preview, artifact, ...(producerArtifact ? { producerArtifact } : {}) };
   // Preserve useful small native answers and their outputSchema. The receipt
   // is transport metadata, not an extra copy of the original payload.
   // A summary no smaller than the complete original saves nothing (measured 2026-10-19: compact
