@@ -196,9 +196,15 @@
         return keys.every((k) => st.parameters[k] === 0);
       } catch (_) { return false; }
     }
+    // WebGPU float32-filterable. three's WGSL builder counts a FloatType texture unfilterable without it
+    // (isUnfilterable) and then declares no comparison sampler for a depth32float map the lit program samples
+    // with one: an invalid lit program, on every material. Every copy-backed depth target below needs it on WebGPU.
+    const _f32Filt = () => { try { return !!(renderer.hasFeature && renderer.hasFeature("float32-filterable")); } catch (_) { return false; } };
     let { on: lampStaticOn, forced: lampStaticForced } = TLXUtil.parseLampStatic();
     if (isMobile || typeof renderer.copyTextureToTexture !== "function") lampStaticOn = false;
     if (lampStaticOn && !isWebGPU && !seedUnpackCache() && !lampStaticForced) lampStaticOn = false;
+    // #9568 m1: no float L1 lamp map (so no static cache) without it; apex26.tlxLampStatic=1 cannot force one.
+    if (lampStaticOn && isWebGPU && !_f32Filt()) lampStaticOn = false;
     const lampRT = isMobile ? null : makeDepthTarget(LAMP_SIZE, "TLXLampShadow", false, lampStaticOn);
     const lampStaticRT = lampStaticOn ? makeDepthTarget(LAMP_SIZE, "TLXLampStatic", false, true) : null;
     const _lampStaticVP = new Float32Array(16);
@@ -214,10 +220,7 @@
     // The copy-backed caches (the cascade car layer, the extra lamps' static props) need the copy L1 needs:
     // copyTextureToTexture between depth32float targets, and on WebGL the seeded UNPACK cache (seedUnpackCache).
     // apex26.tlxCsmCars=0 drops the cascade car layer (the far cascades stay static-only, as before).
-    // WebGPU: also float32-filterable. three's WGSL builder counts a FloatType texture unfilterable without it
-    // (isUnfilterable) and then declares no comparison sampler for the depth32float map the lit program samples
-    // with one: an invalid lit program, on every material. (The one-lamp L1 map carries the same exposure.)
-    const _f32Filt = () => { try { return !!(renderer.hasFeature && renderer.hasFeature("float32-filterable")); } catch (_) { return false; } };
+    // WebGPU: also float32-filterable (_f32Filt, above the L1 lamp map).
     // APEX shadowUhd (#7919 m6): tsl-lit.js compiles the extra PCF taps only when this is true.
     // A phone, a tier below APEX, or an adapter that cannot filter float32 keeps today's taps. Sun map size is unchanged.
     const shadowUhd = !isMobile && _f32Filt() && (() => { try { return GfxQuality.feature("shadowUhd") === true; } catch (_) { return false; } })();
