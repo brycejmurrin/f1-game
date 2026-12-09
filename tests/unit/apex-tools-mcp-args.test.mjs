@@ -535,6 +535,26 @@ test("shot surveys take the authored location ids shot-survey.mjs --list-locatio
   assert.equal(comparison.options.profile, 'comparison');
 });
 
+test("Apex and the raw CLI sum each prepared survey track's shot count", () => {
+  const tracks = ["spa", "monaco"];
+  const firstLocations = ["spa/eau-rouge", "monaco/turn-1"];
+  for (const [locations, counts, estimateMs] of [
+    [firstLocations, [3, 3], 150000],
+    [[...firstLocations, "spa/la-source"], [6, 3], 195000],
+  ]) {
+    const cli = spawnSync(process.execPath, [path.join(ROOT, "tools/shot/shot-survey.mjs"), "--tracks", tracks.join(","),
+      "--locations", locations.join(","), "--gl", "swiftshader", "--dry-run"], { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 60000 });
+    const mcp = callCli("apex_shot_survey", { tracks, locations, dryRun: true });
+    for (const result of [cli, mcp]) {
+      assert.equal(result.status, 0, result.stderr);
+      const body = JSON.parse(result.stdout);
+      assert.equal(body.ok, true);
+      assert.deepEqual(tracks.map((track) => body.plans[track].shots.length), counts);
+      assert.equal(body.estimateMs, estimateMs);
+    }
+  }
+});
+
 test('custom survey collection flows through the location catalog and async job argv', async () => {
   const { design } = await import('../helpers/editor-vm.mjs');
   const { loadSurveyDesigns } = await import('../../tools/lib/custom-survey-locations.mjs');
@@ -552,6 +572,13 @@ test('custom survey collection flows through the location catalog and async job 
     assert.equal(plan.ok, true);
     assert.equal(plan.options.profile, 'preview');
     assert.deepEqual(plan.shots[0].target, locations[0].target);
+    const cli = spawnSync(process.execPath, [path.join(ROOT, "tools/shot/shot-survey.mjs"), "--track", id, "--designs", file,
+      "--location", `${id}/pond-1`, "--angles", "overhead", "--gl", "swiftshader", "--dry-run"],
+    { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 60000 });
+    assert.equal(cli.status, 0, cli.stderr);
+    const local = JSON.parse(cli.stdout);
+    assert.deepEqual(local.tracks, [id]);
+    assert.deepEqual(local.shots, plan.shots);
     const { buildTrackShotSurveyPlan } = await import('../../tools/lib/track-shot-survey.mjs');
     const selected = buildTrackShotSurveyPlan({ preset: 'quick' }).shots[0].name;
     const job = JSON.parse(callCli('apex_job_start', { kind: 'shot_survey', track: id, designs: file, preset: 'quick', select: [selected], profile: 'preview', dryRun: true }).stdout);

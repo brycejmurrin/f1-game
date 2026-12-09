@@ -21,7 +21,7 @@ import { captureIdentity, sourceIdentity, surveyGlEnvironment } from "../lib/sur
 import { loadSurveyDesigns } from "../lib/custom-survey-locations.mjs";
 import {
   SURVEY_PRESET_KEYS,
-  estimateSurveyMs,
+  estimateSurveyPlansMs,
   pngBytesProblem,
   surveyTerminalState,
   normalizeSurveyTracks,
@@ -267,7 +267,7 @@ export function createExtras(ctx) {
     const wantPanel = args.panel !== false;
     const wantIndex = args.index !== false;
     const resume = !!args.resume;
-    const estimateMs = estimateSurveyMs(Math.max(...[...plans.values()].map(p => p.shots.length)), tracks.length);
+    const estimateMs = estimateSurveyPlansMs(plans);
     const profile = args.profile || (args.location || args.locations ? 'preview' : 'comparison');
     const backend = surveyBackend(args.backend);
     const asJob = !!(args.location || args.locations || args.designs || args.profile || args.seed != null || args.resume) || shouldSurveyAsync(args, plan, tracks.length);
