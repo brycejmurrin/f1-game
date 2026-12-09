@@ -225,6 +225,7 @@ var AiPitWall = (function () {
     q.wrongTread = wrongTread;
     q.treadGain = wrongTread ? treadGainPerLap(c.tyre.tread || 0, wantTread, world.wetness) : null;
     q.lapsLeft = lapsRemaining(c.lap, world.laps);
+    q.treadLapsLeft = world.treadLapsLeft;
     q.pitLossLaps = plan.pitLossLaps;
     q.scripted = !!plan.scripted;
     return AiStrategy.pitNow(q) || "";

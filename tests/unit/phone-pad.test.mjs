@@ -579,6 +579,24 @@ test("silence makes the source stale in 700 ms, and the keyboard takes over mean
   key("ArrowLeft", false);
 });
 
+test("only a phone that drove the car can interrupt coasting when it times out", () => {
+  for (const drove of [false, true]) {
+    const { Input, phone, frame, key, lostCount } = pair();
+    key("ArrowUp", true);
+    frame();
+    key("ArrowUp", false);
+    phone.thr = drove ? 1 : 0;
+    for (let i = 0; i < 5; i++) { frame(); Input.poll(); }
+    phone.thr = 0;
+    for (let i = 0; i < 5; i++) { frame(); Input.poll(); }
+    assert.equal(Input.remoteActive(), true);
+    assert.equal(Input.throttleLevel(), 0);
+    for (let i = 0; i < 55; i++) { frame(false); Input.poll(); }
+    assert.equal(Input.remoteActive(), false);
+    assert.equal(lostCount(), Number(drove));
+  }
+});
+
 test("a silent phone cannot leave its last roll steering through local tilt mode", () => {
   for (const mode of ["buttons", "touch", "tilt"]) {
     const { Input, clock } = bootInput();

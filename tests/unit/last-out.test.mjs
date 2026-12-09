@@ -123,6 +123,8 @@ test("the gate: a one-off race only, and start() trims to 10 (player kept) or cl
   const player = { code: "YOU" }, cars = [...Array.from({ length: 8 }, (_, i) => ({ code: "A" + i })), player, ...Array.from({ length: 5 }, (_, i) => ({ code: "B" + i }))];
   const t = LastOut.start(G, cars, player);
   assert.equal(t.length, 10); assert.equal(t[0], player); assert.ok(LastOut.run, "the clock is armed");
+  assert.equal(LastOut.start(G, cars, player, true), cars, "a lobby-owned build keeps the entire field before NetPlay starts");
+  assert.equal(LastOut.run, null, "the lobby build clears the previous solo clock");
   assert.equal(LastOut.start({ ...G, lastOut: false }, cars, player), cars, "off: the field is untouched");
   assert.equal(LastOut.run, null, "off: no stale run from the last race");
   const small = cars.slice(0, 6);

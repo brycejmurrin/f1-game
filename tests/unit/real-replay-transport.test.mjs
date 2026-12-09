@@ -182,6 +182,27 @@ test("WATCH transport pause holds the replay clock, and seek reposes ended and r
   replay.stop();
 });
 
+test("WATCH keyboard follow preserves AUTO when no subject can be selected", () => {
+  let keydown;
+  const { replay, options } = transportReplay({ window: {
+    addEventListener(type, callback) { if (type === "keydown") keydown = callback; },
+    removeEventListener() {},
+  } });
+  replay.stop();
+  options.script.passes = [];
+  options.traces.cars = { 1: line(-14, 50, 0, 0, 4), 2: line(-22, 55, 0, 12, 42) };
+  replay.start(options);
+  replay.seek(9);
+  replay.setPaused(true);
+  for (const code of ["Period", "Comma"])
+    keydown({ code, target: { tagName: "BODY" }, preventDefault() {}, stopPropagation() {} });
+  assert.equal(replay.status().broadcast.manual, false);
+  replay.setPaused(false);
+  for (let i = 0; i < 40; i++) replay.tick(0.1);
+  assert.equal(replay.status().follow, "BBB");
+  replay.stop();
+});
+
 test("Space leaves a focused WATCH disclosure to the browser and still toggles playback on the canvas or background", () => {
   let onKey;
   const { replay } = transportReplay({ window: {

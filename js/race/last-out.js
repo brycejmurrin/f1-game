@@ -101,8 +101,9 @@ var LastOut = (function () {
    * step calls tick(dt) after the retirements. */
   let current = null;
   /** @param {GameCtx} G */
-  function start(G, cars, player) {
-    current = on(G) ? create(G) : null;
+  function start(G, cars, player, fromLobby = false) {
+    // NetPlay takes ownership after the lobby has built the grid.
+    current = !fromLobby && on(G) ? create(G) : null;
     return current ? trim(cars, player) : cars;
   }
   function tick(dt) { return !!current && current.tick(dt); }

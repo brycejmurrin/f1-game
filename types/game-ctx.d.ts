@@ -816,7 +816,7 @@ interface GameCtx {
   /** The host's arc plan ({ to, dur }) or, solo, the seed-derived one; null when not changeable. */
   wxArcPlan: { to: Weather; dur: number } | null;
   readonly openGarageFrom: (from?: string) => void;
-  readonly startRace: () => void;
+  readonly startRace: (room?: { friend: true; grid?: readonly string[] }) => void;
   /** The pre-race screen (card, flyby, announcer) before `go` — js/race/real-race.js routes the Data Hub's JUMP IN through it. */
   readonly raceIntro: (go: () => void) => void;
   readonly startWeatherArc: (from: Weather, to: Weather, dur?: number) => void;
