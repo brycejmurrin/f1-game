@@ -3,7 +3,7 @@
 // shark fin lifted 0.30 m off the body). Node only, ~3 s.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FIT, analyse, loadCar, buildCar, sectionsOf } from "../../tools/car/lib/fit-geom.mjs";
+import { FIT, analyse, findRoot, loadCar, buildCar, sectionsOf } from "../../tools/car/lib/fit-geom.mjs";
 import { gaps, penetration, zfight, openEdges } from "../../tools/car/lib/fit-checks.mjs";
 import { auditMesh, compareRuns } from "../../tools/car/car-fit-audit.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -36,6 +36,18 @@ function mesh(sections) {
   return m;
 }
 const BODY = { box: [-0.3, 0, -1, 0.3, 0.3, 1] };
+
+test("union-find root lookup halves the visited path in place", () => {
+  const parents = Int32Array.of(1, 2, 3, 4, 4, 5);
+  assert.equal(findRoot(parents, 0), 4);
+  assert.deepEqual(Array.from(parents), [2, 2, 4, 4, 4, 5]);
+  assert.equal(findRoot(parents, 5), 5);
+});
+
+test("GAP returns an empty report when the mesh has no live triangles", () => {
+  const quad = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  assert.deepEqual(auditMesh(mesh([["chassis", [{ quad }]]]), ["GAP"]), { rows: [], joints: [], pieces: 0 });
+});
 
 test("FIT thresholds are the documented ones (widening one is a tolerance change)", () => {
   assert.deepEqual({ ...FIT }, { WELD_MM: 0.05, ATTACH_MM: 3, GAP_MM: 3, GAP_SEARCH_MM: 250, TYRE_PEN_MM: 3,
