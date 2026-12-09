@@ -80,75 +80,13 @@ const DrivingCoachBody = (function () {
     let tyreAcc = null;
     const tyreSaid = new Map();
     let log = [];   // one row per tip: which tip, which turn, when — the session's map
-    // The coach's tips answer "is the car at its limit"; they cannot answer
-    // "where am I slow", which is the question that actually moves lap times.
-    // This does, by differencing your elapsed time against the ghost's at the
-    // same ARC POSITION — the game knows where the car is on the road, so it
-    // sidesteps the distance-alignment error that GPS-based tools correct for
-    // (a tighter line reads as less distance driven and the deltas stop summing).
-    let bounds = null, boundKey = "", prevS = null, lastMark = null;
-    let segs = [], lapReport = null;
-    // Segment i runs from turn i's apex to the NEXT apex, so it carries the
-    // corner AND the straight after it. That is deliberate: exit speed
-    // propagates down the following straight, so attributing that straight to
-    // the corner that caused it is the only honest split. Naive apex-to-apex
-    // windows credit the straight and hide the exit that paid for it.
-    function cornerBounds() {
-      const t = G.track, turns = t && t.def && t.def.turns;
-      if (!turns || turns.length < 2 || !(t.total > 0)) return null;
-      const key = (t.def.id || "") + ":" + t.total + ":" + turns.length;
-      if (boundKey !== key) {
-        boundKey = key;
-        bounds = turns.map((f, i) => ({ turn: i + 1, s: ((((f % 1) + 1) % 1)) * t.total }));
-      }
-      return bounds;
-    }
-    // Did the car pass `x` going forwards between `a` and `b`? Wrap-safe.
-    const crossed = (a, b, x) => b >= a ? (x > a && x <= b) : (x > a || x <= b);
-    function closeLapReport() {
-      const rows = segs; segs = [];
-      if (rows.length < 2) return;
-      const worst = rows.reduce((m, r) => r.lost > m.lost ? r : m);
-      lapReport = { total: rows.reduce((n, r) => n + r.lost, 0), worst: { ...worst },
-        segments: rows.slice().sort((a, b) => b.lost - a.lost).map(r => ({ ...r })) };
-      // ONE corner, after the lap, never a live bar: a delta the driver chases
-      // mid-corner competes with looking ahead, which is the skill every coach
-      // teaches first.
+    // WHERE A LAP LOST TIME, corner by corner: CoachLapTracker (js/race/coach-lap-tracker.js, #9661 m2). A closed lap's
+    // worst corner is one advisory after the lap, never a live bar: a delta the driver chases mid-corner competes with
+    // looking ahead, which is the skill every coach teaches first.
+    const lapTracker = CoachLapTracker.create(G, { onLap: worst => {
       if (enabled && worst.lost >= MIN_LOSS_S)
         pendingReport = { text: "TURN " + worst.turn + " COST " + worst.lost.toFixed(2) + "S", expires: clock + 12 };
-    }
-    function trackLap(c) {
-      const bs = cornerBounds();
-      if (!bs || !c || !Ghost.timeAt) { prevS = c ? c.s : null; return; }
-      const s = c.s, a = prevS, total = G.track.total;
-      prevS = s;
-      if (a == null || !Number.isFinite(s)) return;
-      // A practice retry, a rescue or an incident takeover moves the car along
-      // the arc without driving it. Forward-of-half-a-lap in one frame is that,
-      // not a lap: measuring across it would invent a segment worth minutes.
-      if ((((s - a) % total) + total) % total > total * 0.5) { lastMark = null; segs = []; return; }
-      // A lap with a caution, a pit stop or a red-flag hold in it is not a
-      // lap to coach: its "loss" is the neutralisation, charged to one corner.
-      if (G.cautionLevel() > 0 || (c.pitState && c.pitState !== "none")) { lastMark = null; segs = []; return; }
-      for (const b of bs) {
-        if (!crossed(a, s, b.s)) continue;
-        // The reference is always the player's OWN personal-best Ghost, never a loaded
-        // rival (GhostShare guest) that the ghost car / DELTA chip may be racing.
-        const g = Ghost.timeAt(b.s), now = { turn: b.turn, t: G.raceT, g };
-        if (lastMark && lastMark.g != null && g != null && now.t > lastMark.t) {
-          // The ghost's clock restarts at the line, so a segment spanning it
-          // reads negative until the reference lap is added back.
-          let ref = g - lastMark.g;
-          if (ref < 0) ref += Ghost.bestTime ? Ghost.bestTime() : 0;
-          if (ref > 0) segs.push({ turn: lastMark.turn, lost: (now.t - lastMark.t) - ref });
-        }
-        lastMark = now;
-        // A lap is turn 1 to turn 1, NOT line to line: anchoring on the first
-        // apex is what keeps the segment that spans the start line — usually
-        // the last corner's exit onto the main straight — in the report.
-        if (b.turn === 1) closeLapReport();
-      }
-    }
+    } });
     // The curated FIA turn number the car is at, or null. def.turns holds apex
     // positions as RACING-LAP fractions in driving order, the same frame
     // sectorAt() reads def.sectors in, and it is read raw exactly as
@@ -215,6 +153,7 @@ const DrivingCoachBody = (function () {
     function status() {
       const c = G.player;
       if (!c) return null;
+      const lapReport = lapTracker.report();
       return Object.assign(sample(c), { coach: feedback(), insights: insights.summary(),
         lapReport: lapReport && { ...lapReport, worst: { ...lapReport.worst }, segments: lapReport.segments.map(r => ({ ...r })) } });
     }
@@ -225,7 +164,7 @@ const DrivingCoachBody = (function () {
     function remind(c) {
       if (clock < reminderAt || !Number.isFinite(c.lap) || !Number.isFinite(c.s) || c.speed < G.vTop() * 0.2 || loaded(c)) return false;
       reminderAt = clock + 0.5;
-      const bs = cornerBounds(); if (!bs) return false;
+      const bs = lapTracker.cornerBounds(); if (!bs) return false;
       const total = G.track.total;
       const next = bs.map(b => ({ ...b, d: ((b.s - c.s) % total + total) % total })).sort((a, b) => a.d - b.d)[0];
       const approachS = next.d / c.speed;
@@ -294,7 +233,7 @@ const DrivingCoachBody = (function () {
       // racing speed a 0.1 s sample step steps over 7 m of road.
       // The ghost a race happens to have loaded is whatever Time Trial ran
       // last (other weather, tyres, setup), so only a Time Trial is measured.
-      if (G.state === "race" && G.player && G.timeTrial) trackLap(G.player); else prevS = null;
+      if (G.state === "race" && G.player && G.timeTrial) lapTracker.track(G.player); else lapTracker.clearPrev();
       // Sample for rewind only while a rewind is actually possible. A scored
       // session pays nothing for this feature — no capture, no clone, no array.
       if (canPractice()) {
@@ -473,7 +412,7 @@ const DrivingCoachBody = (function () {
       releasePracticeWorlds(); practice = false; clearTrace(); elapsed = 0; quiet = 0; warnSeen = null; edge = null;
       reminded.clear(); reminderAt = 0; reminders = 0; pendingReport = null; tyreAcc = null; tyreSaid.clear();
       clock = 0; latest = null; log = []; clearCandidate(); lastTip.clear(); tipCounts.clear(); insights.reset();
-      prevS = null; lastMark = null; segs = []; lapReport = null;
+      lapTracker.reset();
     }
     let traceExporting = false;
     async function downloadTrace() {
@@ -481,7 +420,7 @@ const DrivingCoachBody = (function () {
       traceExporting = true;
       try {
         const blob = new Blob([JSON.stringify({ physics: PhysicsConsts.REVISION, configuration: G.records.config(), rows: traceRows(),
-          coach: feedback(), lapReport,
+          coach: feedback(), lapReport: lapTracker.report(),
           aiDecisions: (G.cars || []).filter(c => !c.human && c.passPlan).map(c => ({ driver: c.code, ...c.passPlan })),
           journal: insights.journal(), forecast: insights.forecast(), practice: insights.summary() }, null, 2)], { type: "application/json" });
         if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) {
@@ -514,7 +453,7 @@ const DrivingCoachBody = (function () {
       if (coachTip) coachTip.textContent = coaching.latest
         ? (coaching.latest.turn && !coaching.latest.reminder ? "Turn " + coaching.latest.turn + ": " : "") + coaching.latest.text + ". " + coaching.latest.detail
         : "Your next tip will appear here after you drive.";
-      const lapLine = $("pm-lap-report");
+      const lapLine = $("pm-lap-report"), lapReport = lapTracker.report();
       if (lapLine) lapLine.textContent = !lapReport
         ? "Drive a lap with a saved best on this circuit to see where the time went."
         // Two corners, never the whole list: changing many things at once is how

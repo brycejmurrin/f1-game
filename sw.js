@@ -869,6 +869,7 @@ async function precacheAssetLists() {
     "js/race/retired-card.js",
     "js/race/race-insights.js",
     "js/race/coach-tips.js",
+    "js/race/coach-lap-tracker.js",
     "js/race/driving-coach.js",
     "js/ui/hud-inputs.js",
     // LAZY_TRACK_BUILD — scenery toolkit behind ensureScenery / first Tracks.build

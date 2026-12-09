@@ -62,7 +62,7 @@ function fixture({ realInsights = false } = {}) {
   vm.runInContext(readFileSync(new URL('../../js/race/car-fields.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/race/car-fields.js') });   // FULL: SimState reads CarFields.SNAPSHOT
   vm.runInContext(readFileSync(new URL('../../js/race/lap-record.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/race/lap-record.js') });   // FULL: SimState's sectorValid part reads LapRecord.current() (#7931)
   vm.runInContext(readFileSync(new URL('../../js/core/sim-state.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/core/sim-state.js') });
-  for (const f of ['driving-coach-boot.js', 'coach-tips.js', 'driving-coach.js'])   // the body after its tip classifier (#9577 m3)
+  for (const f of ['driving-coach-boot.js', 'coach-tips.js', 'coach-lap-tracker.js', 'driving-coach.js'])   // the body after its tip classifier (#9577 m3) and lap tracker (#9661 m2)
     vm.runInContext(readFileSync(new URL('../../js/race/' + f, import.meta.url), 'utf8'), ctx, { filename: absSrc('js/race/' + f) });
   const coach = vm.runInContext('DrivingCoach', ctx).create(G);
   const tick = (seconds, fields = {}) => {

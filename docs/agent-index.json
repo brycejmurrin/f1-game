@@ -4749,6 +4749,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/coach-lap-tracker.js",
+      "global": "CoachLapTracker",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/race/coach-tips.js",
       "global": "CoachTips",
       "roster": "LAZY_RACE_SESSION"

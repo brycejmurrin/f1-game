@@ -38,8 +38,9 @@ function fixture() {
   vm.runInContext(read("js/race/car-fields.js"), ctx, { filename: absSrc("js/race/car-fields.js") });   // FULL: SimState reads CarFields.SNAPSHOT
   vm.runInContext(read("js/race/lap-record.js"), ctx, { filename: absSrc("js/race/lap-record.js") });   // FULL: SimState's sectorValid part (#7931)
   vm.runInContext(read("js/core/sim-state.js"), ctx, { filename: absSrc("js/core/sim-state.js") });   // LAZY_RACE_SESSION order: the registry (#6860) lands before the body
-  const evalBody = () => {   // LAZY_RACE_SESSION order: the tip classifier (#9577 m3), then the body
+  const evalBody = () => {   // LAZY_RACE_SESSION order: the tip classifier (#9577 m3), the lap tracker, then the body
     vm.runInContext(read("js/race/coach-tips.js"), ctx, { filename: absSrc("js/race/coach-tips.js") });
+    vm.runInContext(read("js/race/coach-lap-tracker.js"), ctx, { filename: absSrc("js/race/coach-lap-tracker.js") });   // the lap-loss tracker (#9661 m2)
     vm.runInContext(read("js/race/driving-coach.js"), ctx, { filename: absSrc("js/race/driving-coach.js") });
   };
   return { ctx, G, coach, nodes, saved, wired, painted, evalBody, ensures: () => ensures, land: (ok) => land(ok) };
