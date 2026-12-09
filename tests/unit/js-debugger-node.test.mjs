@@ -12,8 +12,10 @@ import { callTool, TOOLS } from "../../tools/mcp/js-debugger-mcp.mjs";
 import { nodeTest, probeCondition, repoFile } from "../../tools/mcp/js-debugger-node.mjs";
 
 const FX = "tests/fixtures/js-debugger";
-async function inspectBrk(file) {
-  const p = spawn(process.execPath, ["--inspect-brk=127.0.0.1:0", file], { stdio: ["ignore", "ignore", "pipe"] });
+async function inspectBrk(file, { ipc = false } = {}) {
+  const stdio = ["ignore", "ignore", "pipe"];
+  if (ipc) stdio.push("ipc");
+  const p = spawn(process.execPath, ["--inspect-brk=127.0.0.1:0", file], { stdio });
   let err = "";
   p.stderr.on("data", d => { err += d; });
   while (!/ws:\/\/127\.0\.0\.1:(\d+)/.test(err)) await new Promise(r => setTimeout(r, 20));
@@ -416,9 +418,24 @@ test("#8554 row 1: a cancel that times out on a Node target explains the Node di
   assert.equal(page.structuredContent.error, timeout.message);
 });
 
-test("#8554 row 1 live: a Node debugger_run busy loop is not cancellable; cancelling program JS ends the process", async () => {
+async function startAndObserveLoop(child, marker, start) {
+  const lines = createInterface({ input: child.stderr });
+  const entered = async () => {
+    for await (const [line] of on(lines, "line", { close: ["close"], signal: AbortSignal.timeout(3000) })) {
+      if (line === marker) return;
+    }
+    assert.fail(`Fixture exited before entering the loop: ${marker}`);
+  };
+  try {
+    const [, result] = await Promise.all([entered(), Promise.resolve().then(start)]);
+    return result;
+  } finally {
+    lines.close();
+  }
+}
+
+test("#8554 row 1 live: a Node debugger_run busy loop is not cancellable", async () => {
   const { p, endpoint } = await inspectBrk(`${FX}/live.fixture.cjs`);
-  const exited = once(p, "exit");
   const s = new DebugSession();
   try {
     const [{ id }] = (await s.listTargets(endpoint)).targets;
@@ -427,31 +444,43 @@ test("#8554 row 1 live: a Node debugger_run busy loop is not cancellable; cancel
     await s.control("resume", s.pause.token, 0);
     s.cdp.timeout = 1000; // the terminateExecution reply would wait the default 5 s
     // A debugger_run expression still executing: Node dispatches no inspector command until it returns.
-    const { operationId } = await s.runTool("(() => { const t = Date.now(); while (Date.now() - t < 2500) {} return 'finished-spin'; })()");
-    await new Promise(r => setTimeout(r, 300));
+    const marker = "debugger loop started";
+    const { operationId } = await startAndObserveLoop(p, marker, () => s.runTool(
+      `(() => {
+        process.getBuiltinModule("node:fs").writeSync(2, ${JSON.stringify(marker + "\n")});
+        const t = Date.now();
+        while (Date.now() - t < 2500) {}
+        return "finished-spin";
+      })()`,
+    ));
     const cancel = await callTool(s, "debugger_control", { action: "cancel" });
-    assert.equal(cancel.isError, true, JSON.stringify(cancel.structuredContent)); // the message is pinned by the row-1 test above
+    assert.equal(cancel.isError, true, JSON.stringify(cancel.structuredContent));
+    assert.equal(cancel.structuredContent.error.split(";")[0], "Runtime.terminateExecution response timed out");
     const settled = await s.waitForOperation({ operationId, timeoutMs: 5000 });
     assert.equal(settled.outcome, "settled", JSON.stringify(settled));
     const op = settled.operation;
     assert.equal(op.status, "completed", JSON.stringify(op)); // ran to its end, not cancelled
     assert.equal(op.result.result.value, "finished-spin");
-    // Cancel only after the fixture confirms its timer entered the loop.
-    const marker = "fixture timer started";
-    const lines = createInterface({ input: p.stderr });
-    const timerStarted = async () => {
-      for await (const [line] of on(lines, "line", { close: ["close"], signal: AbortSignal.timeout(3000) })) {
-        if (line === marker) return;
-      }
-      assert.fail("Fixture exited before starting its timer");
-    };
-    try {
-      await Promise.all([timerStarted(), s.runTool(
-        `setTimeout(() => { process.stderr.write(${JSON.stringify(marker + "\n")}); const t = Date.now(); while (Date.now() - t < 5000) {} }, 0), 1`,
-      )]);
-    } finally {
-      lines.close();
-    }
+  } finally {
+    await s.detach();
+    p.kill("SIGKILL");
+  }
+});
+
+test("#8554 row 1 live: cancelling program JS ends the Node process", async () => {
+  // A fresh inspector isolates program execution from any late debugger_run cancellation.
+  const { p, endpoint } = await inspectBrk(`${FX}/live.fixture.cjs`, { ipc: true });
+  const exited = once(p, "exit");
+  const s = new DebugSession();
+  try {
+    const [{ id }] = (await s.listTargets(endpoint)).targets;
+    await s.attach(endpoint, id);
+    assert.ok(await s.waitForPause(3000));
+    await s.control("resume", s.pause.token, 0);
+    s.cdp.timeout = 1000;
+    await startAndObserveLoop(p, "fixture program loop started", () => new Promise((resolve, reject) => {
+      p.send("start-cancellation-loop", error => { if (error) reject(error); else resolve(); });
+    }));
     const started = Date.now();
     const ack = await callTool(s, "debugger_control", { action: "cancel" });
     assert.notEqual(ack.isError, true, JSON.stringify(ack.structuredContent));
