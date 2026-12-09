@@ -171,20 +171,15 @@ var CooldownLap = (function () {
     function mountSkip(host, onSkip) {
       clearSkip();
       if (!host || typeof document === "undefined" || !document.createElement) return null;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.id = "ceremony-cooldown-skip";
-      btn.className = "bigbtn";
-      btn.textContent = SKIP_LABEL;
-      btn.setAttribute("data-ceremony-skip", "cooldown");
-      // Inline floor (not a new CSS class): tree cssClasses ratchet is shrink-only.
-      btn.style.minHeight = "max(var(--tap), " + TAP_MIN_CSS_PX + "px)";
-      btn.style.minWidth = "max(var(--tap), " + TAP_MIN_CSS_PX + "px)";
       skipHandler = function () {
         skip();
         if (typeof onSkip === "function") onSkip();
       };
-      btn.addEventListener("click", skipHandler);
+      const btn = Dom.skipButton({ id: "ceremony-cooldown-skip", cls: "bigbtn", label: SKIP_LABEL, onClick: skipHandler });
+      btn.setAttribute("data-ceremony-skip", "cooldown");
+      // Inline floor (not a new CSS class): tree cssClasses ratchet is shrink-only.
+      btn.style.minHeight = "max(var(--tap), " + TAP_MIN_CSS_PX + "px)";
+      btn.style.minWidth = "max(var(--tap), " + TAP_MIN_CSS_PX + "px)";
       host.appendChild(btn);
       skipEl = btn;
       return btn;

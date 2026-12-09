@@ -11,6 +11,7 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 function boot() {
@@ -174,7 +175,7 @@ test("mountSkip paints TAP_MIN_CSS_PX and skipTargetOk reads the box", () => {
     document: doc,
   };
   sb.window = sb;
-  const ctx = vm.createContext(sb);
+  const ctx = vm.createContext(sb); loadDom(ctx);
   for (const f of ["js/core/mat4.js", "js/race/real-race-boot.js", "js/race/session-kind.js", "js/race/cooldown-lap.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });   // RealRace.watching (#7883 R4)
   const CD = vm.runInContext("CooldownLap", ctx);
   const api = CD.create(raceG());

@@ -152,6 +152,7 @@ export function scan(root = ROOT) {
     const src = fs.readFileSync(f, "utf8");
     for (const m of src.matchAll(/\.id\s*=\s*["'`]([A-Za-z0-9_-]+)["'`]/g)) declared.add(m[1]);
     for (const m of src.matchAll(/\bid=\\?["']([A-Za-z0-9_-]+)\\?["']/g)) declared.add(m[1]);
+    for (const m of src.matchAll(/\bDom\.skipButton\(\{\s*id:\s*["']([A-Za-z0-9_-]+)["']/g)) declared.add(m[1]);   // the one SKIP builder (#9576 m2)
   }
 
   const read = new Map();      // id -> first site
