@@ -126,6 +126,11 @@ export const lockPayload = (tool, pid = process.pid) => ({ pid, birth: processBi
 
 export const JOB_ID_RE = /^([a-z][a-z0-9_]{0,39})-([0-9a-z]{1,12})-([1-9][0-9]{0,9})-([0-9a-f]{12})$/;
 const LOCK_TOKEN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+// Public comparison value. Never hand the lock token to a client.
+export function browserLeaseId(token) {
+  return typeof token === "string" && LOCK_TOKEN.test(token)
+    ? createHash("sha256").update("apex-browser-lease:").update(token).digest("hex") : undefined;
+}
 const CAPTURE_SOURCES = ["launch", "worker", "cancel"];
 const SMALL_JSON_MAX_BYTES = 64 * 1024;
 
@@ -425,7 +430,7 @@ function judgedCorrupt(lockPath, error, text) {
  *  with terminal evidence for transferred durable jobs,
  *  or the file is a corrupt or unreadable lock older than CORRUPT_LOCK_STALE_MS.
  *  A legacy lock with no birth falls back to liveness alone. */
-export function readLock(lockPath, { alive: isAlive = alive, birthOf = processBirth } = {}) {
+export function readLock(lockPath, { alive: isAlive = alive, birthOf = processBirth, includeLeaseId = false } = {}) {
   let text;
   try { text = fs.readFileSync(lockPath, "utf8"); }
   catch (e) { return e.code === "ENOENT" ? { held: false } : judgedCorrupt(lockPath, "unreadable"); }
@@ -433,7 +438,9 @@ export function readLock(lockPath, { alive: isAlive = alive, birthOf = processBi
   try { raw = JSON.parse(text); } catch { return judgedCorrupt(lockPath, "unreadable", text); }
   if (!isObject(raw) || !validPid(Number(raw.pid))) return judgedCorrupt(lockPath, "invalid owner", text);
   const pid = Number(raw.pid);
+  const leaseId = includeLeaseId && browserLeaseId(raw.token);
   const held = { held: true, pid, since: raw.since || null, tool: raw.tool || null, birth: raw.birth || null,
+    ...(leaseId && { leaseId }),
     ...(raw.captureId !== undefined && { captureId: raw.captureId }),
     ...(typeof raw.durableJob?.id === "string" && { jobId: raw.durableJob.id }) };
   const ownerAlive = isAlive(pid);

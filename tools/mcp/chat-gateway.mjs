@@ -13,7 +13,8 @@ import {ListToolsRequestSchema,CallToolRequestSchema, ListResourcesRequestSchema
   ListResourceTemplatesRequestSchema, ReadResourceRequestSchema, ToolListChangedNotificationSchema,
   ErrorCode, McpError} from '@modelcontextprotocol/sdk/types.js';
 import {compareGatewayCatalog, contractInputSchema, doctorWithCatalog, hostToolNamesSchema, parseHostSnapshot} from './doctor-catalog.mjs';
-import {apexBrowserRunnerCanCancel, apexJobNeedsCleanupDetail, apexJobUsesBrowser, EXTERNAL_BROWSER_ENDPOINTS} from './apex-job-browser-policy.mjs';
+import {apexBrowserRunnerCanCancel, apexJobNeedsCleanupDetail, apexJobUsesBrowser, BROWSER_LEASE_ID,
+  BROWSER_LEASE_META, BROWSER_WRAPPER_META, EXTERNAL_BROWSER_ENDPOINTS, isBrowserListing} from './apex-job-browser-policy.mjs';
 import {createCapturePilot} from './capture-pilot.mjs';
 import {resolveWorkflow} from './apex-workflows.mjs';
 import { isMain } from "../lib/is-main.mjs";
@@ -132,6 +133,8 @@ function isSavedOutput(name, schema) {
 function browserEffect(route, args) {
   if (isSavedOutput(route.original, route.tool.inputSchema)) return null;
   if (route.upstream !== APEX) {
+    if (route.wrapper === 'release' ||
+        (route.wrapper === 'managed' && isBrowserListing(route.upstream, route.original, args))) return null;
     return Object.hasOwn(EXTERNAL_BROWSER_ENDPOINTS, route.upstream) ? 'session' : null;
   }
   if (args.dryRun === true) return null;
@@ -298,7 +301,14 @@ export async function createGateway({
                 ? 'Current unowned browser receipt for start, or current owned receipt after detach for stop.'
                 : 'Current browser ownership receipt. Refresh after attach or detach.'}}};
         }
-        routes.set(key, {upstream: name, original: tool.name, tool: exposed});
+        const wrapper = Object.hasOwn(EXTERNAL_BROWSER_ENDPOINTS, name) ? tool._meta?.[BROWSER_WRAPPER_META] : undefined;
+        if (wrapper) {
+          const meta = {...tool._meta};
+          delete meta[BROWSER_WRAPPER_META];
+          if (Object.keys(meta).length) exposed._meta = meta;
+          else delete exposed._meta;
+        }
+        routes.set(key, {upstream: name, original: tool.name, tool: exposed, wrapper});
       }
       cursor = list.nextCursor;
       if (cursor !== undefined && seen.has(cursor)) throw new Error('Repeated catalog cursor');
@@ -483,8 +493,12 @@ export async function createGateway({
     } else if (lease && !lease.guard && lease.upstream !== target) {
       readiness = 'blocked';
       blocker = 'gateway_browser_owner';
-    } else if (lease?.upstream === target && !lease.guard && status?.lock?.tool === target &&
-        ['host_browser_lock', 'host_playwright'].includes(blocker)) {
+    } else if (lease?.upstream === target && lease.uncertain && cleanup.state === 'clear') {
+      readiness = 'unknown';
+      blocker = 'gateway_browser_outcome_unknown';
+    } else if (lease?.upstream === target && !lease.guard && !lease.uncertain && lease.leaseId &&
+        status?.lock?.held === true && status.lock.tool === target && status.lock.leaseId === lease.leaseId &&
+        (blocker === 'host_browser_lock' || (target === 'playwright-official' && blocker === 'host_playwright'))) {
       readiness = 'ready';
       blocker = null;
     }
@@ -662,7 +676,7 @@ export async function createGateway({
     if (effect && !admission.attached) {
       const guard = effect === 'job' || effect === 'debug-chrome' ? effect : null;
       if (prior?.upstream !== route.upstream || prior.guard !== guard || prior.jobId !== undefined) {
-        setOwner({upstream: route.upstream, guard});
+        setOwner({upstream: route.upstream, guard, ...(route.wrapper === 'managed' && {uncertain: true})});
       }
     }
     if (attaching) setDebugAttached(true);
@@ -672,10 +686,34 @@ export async function createGateway({
     } catch (error) {
       // SDK cancellation rejects before the leaf has necessarily reaped its children.
       if (cancellable && owner) setOwner({...owner, guard: 'runner'});
+      if (route.wrapper === 'managed' && effect && !admission.attached && owner?.upstream === route.upstream && !owner.uncertain) {
+        setOwner({...owner, uncertain: true});
+      }
       if (effect && route.upstream === APEX && mayStartSurveyJob(policyRoute, policyArgs)) setOwner({...owner, guard: 'job'});
       throw error;
     }
     const body = route.upstream === APEX ? resultBody(response) : null;
+    const receipt = response._meta?.[BROWSER_LEASE_META];
+    const validLeaseId = typeof receipt?.leaseId === 'string' && BROWSER_LEASE_ID.test(receipt.leaseId);
+    const isCurrentWrapper = !admission.attached && owner?.upstream === route.upstream && !owner.guard;
+    if (route.wrapper === 'managed' && effect && isCurrentWrapper) {
+      if (response.isError && receipt?.state === 'refused' && receipt.dispatch === 'not_sent' &&
+          resultBody(response)?.error === 'browser_reservation_refused') {
+        setOwner(prior);
+      } else if (receipt?.state === 'reserved' && validLeaseId && (owner.leaseId !== receipt.leaseId || owner.uncertain)) {
+        setOwner({...owner, leaseId: receipt.leaseId, uncertain: false});
+      }
+    }
+    if (route.wrapper === 'release' && isCurrentWrapper && !response.isError &&
+        receipt?.state === 'released' && validLeaseId && owner.leaseId === receipt.leaseId) {
+      const result = resultBody(response);
+      if (result?.ok === true && result.lock?.held === false && !result.survivors?.length) setOwner(null);
+    }
+    if (route.wrapper && receipt !== undefined) {
+      response = {...response, _meta: {...response._meta}};
+      delete response._meta[BROWSER_LEASE_META];
+      if (!Object.keys(response._meta).length) delete response._meta;
+    }
     if (attaching && response.isError) setDebugAttached(previouslyAttached);
     if (effect && route.upstream === APEX) {
       const debugStartRefused = effect === 'debug-chrome' && response.isError &&

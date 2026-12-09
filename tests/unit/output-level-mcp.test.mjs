@@ -631,7 +631,7 @@ test('a browser call after a close cancels the pending release (#8560)', async t
   assert.ok(fs.existsSync(h.lock), 'the reopened browser keeps the reservation');
 });
 
-test('a lock-file write failure is a tool error naming the path, not invalid params (#8561)', async t => {
+test('a lock-file write failure is a private non-dispatch tool error (#8561)', async t => {
   const root = mkTmpDir('output-gateway-lockfail-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const blocker = path.join(root, 'not-a-dir');
@@ -641,8 +641,13 @@ test('a lock-file write failure is a tool error naming the path, not invalid par
   const reply = await h.call('nav', 'browser_navigate', {});
   assert.equal(reply.error, undefined);
   assert.equal(reply.result.isError, true);
-  assert.match(reply.result.content[0].text, /could not be reserved/);
-  assert.ok(reply.result.content[0].text.includes(path.join(blocker, 'lease.lock')));
+  assert.deepEqual(reply.result.structuredContent, {
+    ok: false,
+    error: 'browser_reservation_refused',
+    message: 'The shared Apex browser reservation could not be verified.',
+  });
+  assert.deepEqual(reply.result._meta['apex/browser-lease'], {state: 'refused', dispatch: 'not_sent'});
+  assert.ok(!JSON.stringify(reply.result).includes(blocker));
 });
 
 test('cancelling the last overlapping call after an acknowledged close releases the lease (#8560)', async t => {
@@ -711,7 +716,7 @@ test('an old corrupt lock is reaped when a browser call reserves (#8561)', async
   assert.notEqual(fs.readFileSync(h.lock, 'utf8').trim(), 'garbage');
 });
 
-test('a fresh corrupt lock is refused and the refusal names its path (#8561)', async t => {
+test('a fresh corrupt lock proves non-dispatch without exposing its path (#8561, #9856)', async t => {
   const h = browserHarness(t);
   fs.mkdirSync(path.dirname(h.lock), { recursive: true });
   fs.writeFileSync(h.lock, 'garbage');
@@ -719,7 +724,9 @@ test('a fresh corrupt lock is refused and the refusal names its path (#8561)', a
   const reply = await h.call('nav', 'browser_navigate', {});
   assert.equal(reply.error, undefined);
   assert.equal(reply.result.isError, true);
-  assert.ok(reply.result.content[0].text.includes(h.lock), reply.result.content[0].text);
+  assert.equal(reply.result.structuredContent.error, 'browser_reservation_refused');
+  assert.deepEqual(reply.result._meta['apex/browser-lease'], {state: 'refused', dispatch: 'not_sent'});
+  assert.ok(!JSON.stringify(reply.result).includes(h.lock));
   assert.equal(fs.readFileSync(h.lock, 'utf8'), 'garbage', 'a fresh corrupt lock is not reaped');
 });
 

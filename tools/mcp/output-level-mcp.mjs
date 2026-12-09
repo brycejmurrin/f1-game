@@ -8,8 +8,8 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { presentMcpResult, readSavedMcpOutput, saveOutputArtifact, validateOutputLevel } from '../agent/output.mjs';
-import { EXTERNAL_BROWSER_ENDPOINTS } from './apex-job-browser-policy.mjs';
-import { lockPayload, processBirth, publishJobFileOnce, publishJobManifest, readLock, reapStaleLock } from './job-admission.mjs';
+import { BROWSER_LEASE_META, BROWSER_WRAPPER_META, EXTERNAL_BROWSER_ENDPOINTS, isBrowserListing } from './apex-job-browser-policy.mjs';
+import { browserLeaseId, lockPayload, processBirth, publishJobFileOnce, publishJobManifest, readLock, reapStaleLock } from './job-admission.mjs';
 import { killTreeAndWait, processTree as treeOf } from '../lib/process-tree.mjs';
 
 // tools/list is the text every schema-loading client pays, and a deferring client pays it per loaded
@@ -187,8 +187,13 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
   const browserLockPath = path.resolve(root, process.env.APEX_BROWSER_LOCK || 'scratch/apex-browser.lock');
   // closeSeen: a successful browser_close, the newest browser call, is waiting for overlapping calls to settle.
   let browserLease, browserEpoch = 0, closeSeen = false;
+  function ownsBrowserLease() {
+    if (!browserLease) return false;
+    const lock = readLock(browserLockPath, { includeLeaseId: true });
+    return lock.tool === server && lock.leaseId === browserLeaseId(browserLease);
+  }
   function reserveBrowser() {
-    if (browserLease) return true;
+    if (browserLease) return ownsBrowserLease();
     fs.mkdirSync(path.dirname(browserLockPath), { recursive: true });
     reapStaleLock(browserLockPath);
     const payload = lockPayload(server);
@@ -197,7 +202,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     return true;
   }
   function finishBrowserLease(survivors = []) {
-    if (!browserLease) return;
+    if (!browserLease) return false;
     try {
       // The live holder is the only wrapper allowed to unlink its reservation.
       const holder = JSON.parse(fs.readFileSync(browserLockPath, 'utf8'));
@@ -205,13 +210,18 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
         if (survivors.length) {
           const cleanup = survivors.map(pid => ({pid, birth: processBirth(pid)}));
           publishJobManifest(browserLockPath, {...holder, cleanup});
-        } else fs.unlinkSync(browserLockPath);
+        } else {
+          fs.unlinkSync(browserLockPath);
+          browserLease = undefined;
+          return true;
+        }
       }
       browserLease = undefined;
     } catch (error) {
       if (error.code === 'ENOENT') browserLease = undefined;
       else process.stderr.write('output-level-mcp: browser reservation could not be updated\n');
     }
+    return false;
   }
   // Release once the close is acknowledged and no other browser call is still in flight (#8560).
   function settleBrowser() {
@@ -232,6 +242,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       description: `Quit the Chromium this ${server} session launched, then release the Apex browser lock so apex_status reads lock.held false. The next browser call launches a fresh browser. A browser left on about:blank is released the same way after APEX_BROWSER_IDLE_MS (default 30000; 0 disables).`,
       inputSchema: { type: 'object', additionalProperties: false, properties: { outputLevel: LEVEL } },
       annotations: { idempotentHint: true, openWorldHint: false },
+      _meta: { [BROWSER_WRAPPER_META]: 'release' },
     };
   }
   const probes = new Map();
@@ -265,16 +276,19 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
   }
   function releaseOwnedBrowser() {
     releasing ??= (async () => {
+      // Yield before cleanup so even a no-op releases the in-flight guard.
+      await Promise.resolve();
       try {
-        reapStaleLock(browserLockPath);
-        let survivors = [];
-        if (browserLease) {
+        let survivors = [], releasedLeaseId;
+        if (!browserBusy() && ownsBrowserLease()) {
+          const leaseId = browserLeaseId(browserLease);
           survivors = await quitBrowser();
-          // A browser that would not exit keeps the lease: the lock is unlinked only once no Chromium is left.
-          if (!survivors.length) finishBrowserLease();
+          // A browser that would not exit keeps the lease.
+          if (!survivors.length && finishBrowserLease()) releasedLeaseId = leaseId;
         }
-        const held = readLock(browserLockPath).held === true;
-        return { ok: !held, lock: { held }, ...(survivors.length ? { survivors } : {}) };
+        const held = readLock(browserLockPath).held;
+        const body = { ok: held === false && !survivors.length, lock: { held }, ...(survivors.length ? { survivors } : {}) };
+        return { body, ...(body.ok && releasedLeaseId && { releasedLeaseId }) };
       } finally { releasing = undefined; }
     })();
     return releasing;
@@ -316,7 +330,12 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     // The general hint is in the server instructions; a renamed level key is per tool, so it stays here.
     const collision = parameter !== 'outputLevel' ? { description: `${tool.description ?? ''}\nOutput level key: ${parameter} (upstream outputLevel unchanged; collision).` } : {};
     const annotations = tool.annotations ? { annotations: withoutDefaultHints(tool.annotations, tool.title) } : {};
-    return { ...tool, ...collision, ...annotations, inputSchema: inputWithLevel(input, parameter), ...(tool.outputSchema ? { outputSchema: resultSchema(tool.outputSchema) } : {}) };
+    const { _meta: upstreamMeta, ...definition } = tool;
+    const meta = { ...upstreamMeta };
+    delete meta[BROWSER_WRAPPER_META];
+    if (ownsLocalBrowser) meta[BROWSER_WRAPPER_META] = 'managed';
+    return { ...definition, ...collision, ...annotations, ...(Object.keys(meta).length && { _meta: meta }),
+      inputSchema: inputWithLevel(input, parameter), ...(tool.outputSchema ? { outputSchema: resultSchema(tool.outputSchema) } : {}) };
   }
   const retrieval = () => ({
     name: retrievalName,
@@ -417,8 +436,9 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
         discovering.delete(key(message.id));
         if (own(message, 'id') && cancelled.delete(key(message.id))) { error(message, -32800, 'Request cancelled before dispatch'); return; }
         if (ownsLocalBrowser && pagesProbe && name === releaseBrowserName()) {
-          const body = await releaseOwnedBrowser();
-          const result = { content: [{ type: 'text', text: JSON.stringify(body) }], structuredContent: body };
+          const { body, releasedLeaseId } = await releaseOwnedBrowser();
+          const result = { content: [{ type: 'text', text: JSON.stringify(body) }], structuredContent: body,
+            ...(releasedLeaseId && { _meta: { [BROWSER_LEASE_META]: { state: 'released', leaseId: releasedLeaseId } } }) };
           if (own(message, 'id')) send({ jsonrpc: '2.0', id: message.id, result });
           return;
         }
@@ -447,8 +467,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
         }
         // A listing with no lease held asks about a browser this session never opened: answer it here, so it
         // neither reserves the lock nor launches Chromium. With a lease held it goes upstream as usual.
-        const listsPages = ownsLocalBrowser && !browserLease && pagesProbe?.name === name &&
-          (server === 'chrome-devtools' || (message.params?.arguments?.action ?? 'list') === 'list');
+        const listsPages = ownsLocalBrowser && !browserLease && isBrowserListing(server, name, message.params?.arguments);
         if (listsPages) {
           const text = server === 'chrome-devtools'
             ? '## Pages\n(no browser is open in this session: the first page tool call launches one; list_pages made no reservation)'
@@ -458,24 +477,29 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
         }
         const closesBrowser = server === 'playwright-official' && name === 'browser_close';
         const browserCall = ownsLocalBrowser && schemas.has(name) && (!closesBrowser || !!browserLease);
-        if (browserCall && releasing) {
-          if (own(message, 'id')) send({ jsonrpc: '2.0', id: message.id, result: { isError: true, content: [{ type: 'text', text: 'The browser is being released; retry in a few seconds and a fresh one launches.' }] } });
-          return;
+        let refusal;
+        if (browserCall) {
+          try {
+            if (releasing) refusal = 'The browser is being released. Retry after cleanup.';
+            else if (!reserveBrowser()) refusal = 'The shared Apex browser reservation is held. Close the owning browser or wait for cleanup.';
+          } catch {
+            refusal = 'The shared Apex browser reservation could not be verified.';
+          }
         }
-        let reserved = true, reserveError;
-        if (browserCall) { try { reserved = reserveBrowser(); } catch (e) { reserved = false; reserveError = e; } }
-        if (!reserved) {
-          // A lock-file failure is not the caller's arguments: report it as a tool error, never -32602 (#8561).
-          const text = reserveError ? `The shared Apex browser reservation at ${browserLockPath} could not be reserved: ${reserveError.message}`
-            : `The shared Apex browser reservation at ${browserLockPath} is held. Close the owning browser or wait for its cleanup.`;
-          if (own(message, 'id')) send({jsonrpc: '2.0', id: message.id, result: {isError: true, content: [{type: 'text', text}]}});
+        if (refusal) {
+          // The refusal proves that this request never reached the browser tool.
+          const body = { ok: false, error: 'browser_reservation_refused', message: refusal };
+          const result = { isError: true, content: [{ type: 'text', text: JSON.stringify(body) }], structuredContent: body,
+            _meta: { [BROWSER_LEASE_META]: { state: 'refused', dispatch: 'not_sent' } } };
+          if (own(message, 'id')) send({ jsonrpc: '2.0', id: message.id, result });
           return;
         }
         // Any browser call after a close reopens the browser, so the pending release no longer applies.
         if (browserCall && !closesBrowser) closeSeen = false;
         const epoch = browserCall ? ++browserEpoch : undefined;
         if (browserCall) disarmIdle();
-        if (own(message, 'id')) pending.set(key(message.id), { method: 'tools/call', level, name, epoch, closesBrowser });
+        const leaseId = browserCall ? browserLeaseId(browserLease) : undefined;
+        if (own(message, 'id')) pending.set(key(message.id), { method: 'tools/call', level, name, epoch, closesBrowser, leaseId });
       } catch (e) {
         discovering.delete(key(message.id));
         if (cancelled.delete(key(message.id))) error(message, -32800, 'Request cancelled before dispatch');
@@ -528,8 +552,17 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
           }
           message = { ...message, result: { ...message.result, tools } };
         } else {
-          try { message = { ...message, result: presentMcpResult(message.result, { root, tool: `${server}/${request.name}`, level: request.level }) }; }
+          // Replace the private key even when an upstream result uses the same name.
+          const { _meta: upstreamMeta, ...result } = message.result;
+          const meta = { ...upstreamMeta };
+          delete meta[BROWSER_LEASE_META];
+          let presented = { ...result, ...(Object.keys(meta).length && { _meta: meta }) };
+          try { presented = presentMcpResult(presented, { root, tool: `${server}/${request.name}`, level: request.level }); }
           catch { /* Preserve the original evidence if presentation or persistence fails. */ }
+          // Presentation can replace the body, so attach internal provenance afterwards.
+          if (request.leaseId) presented._meta = { ...presented._meta,
+            [BROWSER_LEASE_META]: { state: 'reserved', leaseId: request.leaseId } };
+          message = { ...message, result: presented };
         }
       }
     }

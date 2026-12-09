@@ -39,6 +39,7 @@ import { HARNESS_INBOX, readHarnessInbox } from "./apex-harness-inbox.mjs";
 import { HARNESS_CATALOG, readHarnessSessions } from "./apex-harness-sessions.mjs";
 import { CURSOR_CONTROL, controlCursor } from "./apex-cursor-control.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
+import { EXTERNAL_BROWSER_ENDPOINTS } from "./apex-job-browser-policy.mjs";
 import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
 import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_STATUS_BATCH_MAX, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
 import { createUITools, UI_INSPECT_SCHEMA, UI_DIFF_SCHEMA, UI_MISSION_SCHEMA } from "./ui-tools.mjs";
@@ -272,8 +273,9 @@ function testBgStatus() {
 // The lock carries its holder's start time (tools/mcp/job-admission.mjs): a live PID with another start time is a
 // reused PID, so the lock is stale; reaping moves the file aside and checks it before removing it.
 function lockInfo() {
-  const { text: _text, captureLease: _captureLease, ...info } = readLock(lockPath());
-  return info;
+  const { text: _text, captureLease: _captureLease, leaseId, ...info } = readLock(lockPath(), { includeLeaseId: true });
+  return leaseId && typeof info.tool === "string" && Object.hasOwn(EXTERNAL_BROWSER_ENDPOINTS, info.tool)
+    ? { ...info, leaseId } : info;
 }
 
 function reapStaleLock() {
