@@ -1306,7 +1306,7 @@ function updateTrackPreview() {
     }
   }
   els.selPreviewName.textContent = t.name + (t.night ? " ☾" : "");
-  els.selPreviewGp.textContent = t.gp || "";
+  els.selPreviewGp.textContent = G.flow === "season" ? SeasonCal.gpName(t) : t.gp || "";
   const factsEl = document.getElementById("sel-preview-facts");
   if (factsEl) {
     const kinds = [];
