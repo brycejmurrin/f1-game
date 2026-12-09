@@ -625,8 +625,8 @@ function buildResults(order, race) {
       rankRow(constructorRanking, i, G.cssCol(team.color), team.name || teamId, tr("results.points", { points: trN(pts) }, "{points} pts"));
     });
     // The view marker distinguishes a race result from the champion panel;
-    // navigation never depends on this translated action label.
-    els.resNext.textContent = G.flow === "career" ? tr("results.returnToCareer", null, "RETURN TO CAREER")
+    // navigation never depends on this translated action label. The label names the mode's NEXT hook (GameModes, #9562 m3).
+    els.resNext.textContent = GameModes.resultsHook(G, "next").id === "career" ? tr("results.returnToCareer", null, "RETURN TO CAREER")
       : sprint ? tr("results.toGrandPrix", null, "TO THE GRAND PRIX")
       : season.round >= SeasonCal.rounds(season) ? tr("results.viewChampion", null, "VIEW CHAMPION") : tr("results.nextRound", null, "NEXT ROUND");
   } else {

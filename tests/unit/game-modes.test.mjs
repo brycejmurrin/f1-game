@@ -135,3 +135,49 @@ test("GameModes.openPicker builds the picker, shows it over the title, and queue
   GM.openPicker({ buildSelect: () => calls.push("build") }, { flyby: true });   // no flyby hook: skipped, as title-menu guarded it
   assert.deepEqual(calls, ["build", "go:select:overlay"]);
 });
+
+// m3 (#6545 P9): per-mode results hooks. Mode → the sheet endRace builds and the step RESULTS' next button takes,
+// as game.js's inline branches routed them on b40305e2 (before the hooks): endRace tested isQuali() then
+// isTimeTrial() and otherwise classified the race; resNext tested isCareer() then isChampionship(), else restarted.
+const RESULT_MODES = {
+  race: [{ flow: "gp", session: "race" }, { sheet: "race", next: "again" }],
+  season: [{ flow: "season", session: "race" }, { sheet: "race", next: "season" }],
+  "season-quali": [{ flow: "season", session: "quali" }, { sheet: "quali", next: "season" }],
+  career: [{ flow: "career", session: "race" }, { sheet: "race", next: "career" }],
+  "career-quali": [{ flow: "career", session: "quali" }, { sheet: "quali", next: "career" }],
+  duel: [{ flow: "gp", session: "race", duel: true }, { sheet: "race", next: "again" }],
+  daily: [{ flow: "gp", session: "tt", timeTrial: true }, { sheet: "tt", next: "again" }],
+  tt: [{ flow: "gp", session: "tt" }, { sheet: "tt", next: "again" }],
+  "learn-drill-tt": [{ flow: "gp", session: "tt", practice: true }, { sheet: "tt", next: "again" }],
+  "learn-drill-race": [{ flow: "gp", session: "race", practice: true }, { sheet: "race", next: "again" }],
+  "vs-friend": [{ flow: "gp", session: "race", netPlay: true }, { sheet: "race", next: "again" }],
+};
+function routeOf(GM, G) {
+  let sheet = null, next = null;
+  const built = GM.resultsSheet(G, { quali: () => { sheet = "quali"; }, tt: () => { sheet = "tt"; } });
+  sheet = built ? sheet || "own" : "race";   // own: the hook built a sheet of its own; race: endRace classifies
+  GM.resultsNext(G, { career: () => { next = "career"; }, season: () => { next = "season"; }, again: () => { next = "again"; } });
+  return { sheet, next };
+}
+
+test("each mode's results hook builds the same sheet and sends NEXT to the same step as endRace / resNext did", () => {
+  const GM = gameModes();
+  const got = {};
+  for (const [id, [G]] of Object.entries(RESULT_MODES)) got[id] = routeOf(GM, { ...G });
+  assert.deepEqual(got, Object.fromEntries(Object.entries(RESULT_MODES).map(([id, [, want]]) => [id, want])));
+  assert.equal(GM.resultsHook({ flow: "career", session: "race" }, "next").id, "career", "results-sheet.js labels RETURN TO CAREER from this id");
+  assert.equal(GM.resultsHook({ flow: "season", session: "race" }, "next").id, "season");
+});
+
+test("a new mode adds its results hook through GameModes.defineResults, with endRace and resNext unchanged", () => {
+  const GM = gameModes();
+  const calls = [];
+  GM.defineResults({ id: "stub", match: (G) => G.flow === "stub",
+    sheet: (G, s) => { calls.push("stub-sheet"); return true; }, next: (G, n) => { calls.push("stub-next"); n.again(); } });
+  const r = routeOf(GM, { flow: "stub", session: "race" });
+  assert.deepEqual(calls, ["stub-sheet", "stub-next"]);
+  assert.deepEqual(r, { sheet: "own", next: "again" }, "the stub built its own sheet (endRace stops), then restarted");
+  assert.deepEqual(routeOf(GM, { flow: "gp", session: "race" }), { sheet: "race", next: "again" }, "the catch-all race hook still answers the rest");
+  assert.throws(() => GM.defineResults({ id: "bad" }), /match/);
+  assert.throws(() => GM.defineResults({ id: "race", match: () => true }), /catch-all/, "the catch-all keeps its sheet and next");
+});
