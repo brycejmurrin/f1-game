@@ -461,7 +461,7 @@ GH_GRAPHQL_READS = {
 }
 GH_NESTED = {("repo", "autolink"), ("repo", "deploy-key")}   # `gh repo autolink list` reads, the rest write
 REST_FOR = {
-    "label": "labels: ONE name at a time, `gh api -X POST repos/{o}/{r}/issues/<n>/labels -f 'labels[]=<name>'` or "
+    "label": "labels: one POST per issue (several `-f 'labels[]=<name>'` may share it), `gh api -X POST repos/{o}/{r}/issues/<n>/labels -f 'labels[]=<name>'`, or "
              "`gh api -X DELETE repos/{o}/{r}/issues/<n>/labels/<name>` (never config-ok or hold)",
     "comment": "a comment: `gh api repos/{o}/{r}/issues/<n>/comments -F body=@<file>` (issue or PR)",
     "pr": "a PR: `gh api repos/{o}/{r}/pulls -f title=… -f head=… -f base=… -F draft=true -F body=@<file>`, "

@@ -101,7 +101,7 @@ require_index_worktree_match() {
   git diff --quiet --no-ext-diff -- . ':(exclude).claude/memory/**'
   local rc=$?
   [ "$rc" = 0 ] && return 0
-  echo "pre-commit: BLOCKED — guards read the working tree, which does not match the commit index. Stage or stash unstaged tracked changes, then retry." >&2
+  echo "pre-commit: BLOCKED — guards read the working tree, which does not match the commit index. Stage the unstaged tracked changes, or set them aside: git stash push --keep-index -u -m <tag>; note its sha (git stash list --format='%H %gs'); commit; then git stash apply <sha> and drop that entry by tag (never bare git stash pop: the stack is shared)." >&2
   CURE="stage or stash the unstaged tracked changes (the guards read the working tree)"
   [ "$rc" = 1 ] && git diff --name-only -- . ':(exclude).claude/memory/**' >&2
   return 1
