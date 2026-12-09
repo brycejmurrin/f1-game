@@ -264,8 +264,7 @@ var PitLane = (function () {
       const zz = z(), t = G.track;
       if (!zz || !t || !c) return -1;
       if (inWindow(zz, c.s, t.total)) return 0;
-      const d = ((zz.sIn - c.s) % t.total + t.total) % t.total;
-      return d;
+      return M4.wrapMod(zz.sIn - c.s, t.total);
     }
 
     // THE CUE, because a gesture nobody can see is not a control. With no pit
@@ -537,10 +536,8 @@ var PitLane = (function () {
     function inLane(c) {
       if (!c) return false;
       if (c.pitState === "lane" || c.pitState === "box") return true;
-      // Serviced and driving away: still IN the lane until the exit line —
-      // the limiter stays on and the car stays on the pit road, because now
-      // there is a wall between it and the track. update() clears the state
-      // the moment the car leaves the window.
+      // A serviced car stays in the lane until it crosses the exit line.
+      // Limiter ownership through the exit road is handled by held().
       return c.pitState === "out" && inWindowOf(c);
     }
 
@@ -554,14 +551,8 @@ var PitLane = (function () {
       return inLaneLat(c, _smp.hw || 0, zz.side);
     }
 
-    /** Is the pit limiter holding this car? `inLane` plus the EXIT ROAD, which
-     *  a served car is still on after the window ends — one predicate, because
-     *  everything the lane forbids it forbids for exactly this long: the speed
-     *  cap (game.js), and overtake and X-mode, which are not a driver's to use
-     *  between the entry line and the exit. It lifts at the exit, not at the
-     *  box, so a car cannot light the boost up on its way out of the complex.
-     *  A SHUT lane's tarmac too (onClosedLane): capped there, so OT, boost and
-     *  the HUD's held cue must agree with the cap. */
+    /** The speed cap, boost, overtake and X-mode share this check through the
+     *  exit road. A closed pit lane still holds cars on its tarmac. */
     function held(c) {
       return inLane(c) || onClosedLane(c) || (!!c && c.pitState === "out" && roadOf(c) === "exit");
     }

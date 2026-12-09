@@ -1271,19 +1271,24 @@ test("portrait EXIT scores the flagged championship at its current classificatio
   } finally { g.close(); }
 });
 
-test("a driven qualifying timeout records NO TIME and grids behind timed cars", async () => {
+test("a driven qualifying timeout retains NO TIME after a late peer lap and grids last", async () => {
   const g = await createGame({ track: "monza", carMeshes: false });
   try {
     const { G, apex: a } = g, doc = g.sandbox.document;
     a.headless(true);
     G.raceGrid = "quali";
-    await G.startRace();
+    await g.made.QualiNet.openQualiForNet(() => G.startRace());
     doc.getElementById("q-drive").onclick();
     assert.ok((await g.stepUntil(() => G.state === "count" || G.state === "race", { maxSteps: 300 })).ok);
     a.go();
     G.raceT = 359.9;
     assert.ok((await g.stepUntil(() => G.state === "results", { maxSteps: 60 })).ok);
     assert.equal(G.player.best, Infinity);
+    const qualifyingTitle = doc.getElementById("q-title");
+    assert.equal(qualifyingTitle.textContent, "QUALIFYING — NO TIME");
+    const rival = G.cars.find((c) => c !== G.player);
+    g.made.QualiNet.onPeerQuali({ driverId: rival.driverId, t: 80 });
+    assert.equal(qualifyingTitle.textContent, "QUALIFYING — NO TIME");
     doc.getElementById("q-go").onclick();
     assert.ok((await g.stepUntil(() => G.state === "count" || G.state === "race", { maxSteps: 300 })).ok);
     assert.equal(G.player.gridPos, G.cars.length);

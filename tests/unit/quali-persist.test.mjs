@@ -304,7 +304,7 @@ test("openQuali restores via begin(); quit-to-menu keeps persist; friend-race us
   // the call — pin the three-way shape and that SC routes through the queue.
   // The per-level fractions live in RaceControl.CAR_RULE since #7930 m5 (tests/unit/race-control.test.mjs pins the table).
   assert.match(GAME, /vTop\(\) \* \(rule\.queue\s*\?\s*RaceControl\.scQueueFrac\([\s\S]*?\)\s*:\s*rule\.cap\)/);
-  assert.match(GAME, /RaceControl\.scQueueFrac\(c, cars, track\.total, ranked\[0\], vTop\(\), pits\.inLane\)/);
+  assert.match(GAME, /RaceControl\.scQueueFrac\(c, cars, track\.total, ranked\[0\], vTop\(\), pits\.outsideQueue\)/);
   assert.match(GAME, /const rule = RaceControl\.carRule\(raceCtl\.level\)/);   // the level's row, read once
   assert.match(GAME, /if \(rule\.hold && !c\.human && /);   // the AI keeps its place where the row says so (holdCap)
   // RACE AGAIN / quit-to-menu end the session first. Unguarded since
@@ -323,7 +323,7 @@ test("friend-race BACK aborts to the lobby; a null quali grid does not P12-shuff
   // loadingScreen.stop() before openQuali(), and an exact-line needle would
   // fail a change that keeps the behaviour it is here to pin. What matters is
   // that a null order routes to quali and BAILS OUT of the race start.
-  assert.match(GAME, /if \(!isQuali\(\) && gridFromQuali\(\) && !quali\.order\(cars\)\) \{[^}]*openQuali\(\);[^}]*return false;[^}]*\}/);
+  assert.match(GAME, /if \(!isQuali\(\) && gridFromQuali\(\) && !order\) \{[^}]*openQuali\(\);[^}]*return false;[^}]*\}/);
 });
 
 test("friend-race title quit cancels the lobby instead of aborting back into it", () => {

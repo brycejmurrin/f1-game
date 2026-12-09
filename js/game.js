@@ -2616,13 +2616,13 @@ async function startRaceBody() {
   // self-heals because #quali is a <dialog> in the top layer, which draws over
   // the scrim. Lower it anyway rather than rely on that.
   // Awaited so startRace's latch spans the sheet's build; openQuali lands its own failure on the menu.
-  const friendGrid = arguments[1];
+  const room = arguments[1], friendGrid = room?.grid;
   const byId = friendGrid && new Map(cars.map((c) => [c.driverId, c]));
   const order = friendGrid ? friendGrid.map((id) => byId.get(id)) : gridFromQuali() ? quali.order(cars) : null;
   if (friendGrid && (!gridFromQuali() || order.length !== cars.length || order.some((c) => !c) ||
       new Set(order).size !== cars.length)) throw new Error("Friend race grid does not match the field");
   if (!isQuali() && gridFromQuali() && !order) { loadingScreen.stop(); await openQuali(); return false; }
-  if (typeof LastOut !== "undefined") cars = LastOut.start(G, (!friendGrid && order) || cars, player);   // LAST OUT trims only the solo field, after qualifying reads the full field.
+  if (typeof LastOut !== "undefined") cars = LastOut.start(G, friendGrid ? cars : order || cars, player, !!room);
   RaceEntryProfile.mark("gridCountdown:start");
   gridUp(aeroDrill ? cars : friendGrid ? order : gridOrderFor(gridFromQuali() ? quali.order(cars) : null));
   rlap("gridUp");
@@ -2769,7 +2769,7 @@ const _customTrackStarts = new WeakSet();
 // LAZY_AUDIO only from the RACE tap: #1135 keeps its eval off the title, which the menu prep also serves.
 function kickRaceBundles(audio) { setupCam?.prewarmExterior(); for (const p of [ensureRaceSession(), ensureLightPresets(), ensureGarageData(), lazyBundles.ensureResultsSheet(), audio && ensureAudio()]) p?.catch?.(() => 0); }
 function startRace() {
-  const friendGrid = Array.isArray(arguments[0]) ? arguments[0].slice() : null;
+  const room = arguments[0]?.friend === true ? { grid: arguments[0].grid?.slice() } : null;
   pendingFinishQuit = false; titleVisit++; ttGarageDoor(false);
   if (setupTrialSession && !setupTrialSession.pending()) { setupTrialSession.cancel(); SetupTrials.invalidate("Session restarted"); }
   // TopModal mirrors hidden→close via MutationObserver (next task). Sync-close
@@ -2797,7 +2797,7 @@ function startRace() {
   clearTimeout(flybyBuildTimer); _menuGate.generation++;
   _menuGate.join = join ? mp.step : (prior ? prior.catch(() => false) : null);
   const request = RaceEntryProfile.runSession(sessionEntry, key, () => Promise.all([ensureScenery(idx), DebrisWorld.ready()]),
-    (current) => startRaceBody(current, friendGrid), () => key === entrySettings(),
+    (current) => startRaceBody(current, room), () => key === entrySettings(),
     (e) => { if (e) Log.error("game", "startRace failed", e); quitToMenu(); if (e) announce("COULD NOT LOAD CIRCUIT — CHECK CONNECTION", 3, "info"); });
   // Menu buttons fire and forget. Observe rejection on a separate branch so
   // those callers do not raise an unhandledrejection overlay; an awaiting agent
@@ -2950,10 +2950,12 @@ const endSheets = {
     }
     // A driven session without a valid lap records NO TIME. The SIMULATE
     // button has its own path for a player who chooses a modelled time.
-    quali.simulate(qualiNet.driven(myLap > 0 ? myLap : Infinity));
+    const settled = myLap > 0 ? myLap : Infinity;
+    qualiNet.markDone(settled);
+    quali.simulate(qualiNet.driven(settled));
     if (!(myLap > 0)) reportModelQuali();   // no valid lap: the rival still needs OUR time, or their sheet waits forever
     $("quali").classList.add("q-done");   // the session is run: only TO THE GRID now
-    qualiNet.markDone(); $("q-back").textContent = "MENU";
+    $("q-back").textContent = "MENU";
     qualiSheet.open(quali.rows(), qualifyingStartPosition());
     qualiNet.refreshQualiGate();
   },

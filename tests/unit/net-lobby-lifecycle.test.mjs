@@ -2613,7 +2613,7 @@ test("a guest's BACK from the quali sheet tells the host", async () => {
 test("a guest that backed out of quali joins the race when the host sends qgo (additive; old clients ignore it)", async () => {
   const { h, made } = await guestInQuali();
   let started = 0, netStarts = 0, grid;
-  h.G.startRace = async (order) => { started++; grid = order; return { ok: true }; };
+  h.G.startRace = async (entry) => { started++; grid = entry; return { ok: true }; };
   h.G.netPlay = { start: () => { netStarts++; return { ok: true }; }, hostStart() {} };
   try {
     made[0].deliver("qgo", { revision: 0, grid: ["alpha:0", "beta:0"] });
@@ -2626,7 +2626,8 @@ test("a guest that backed out of quali joins the race when the host sends qgo (a
     await new Promise((r) => setImmediate(r));
     assert.equal(started, 1, "the guest that left the sheet builds the race with the host");
     assert.equal(netStarts, 1);
-    assert.deepEqual(Array.from(grid), ["beta:0", "alpha:0"], "the race builds from the host order");
+    assert.equal(grid.friend, true, "the lobby owns the race build before NetPlay starts");
+    assert.deepEqual(Array.from(grid.grid), ["beta:0", "alpha:0"], "the race builds from the host order");
     made[0].deliver("qgo", {});
     await new Promise((r) => setImmediate(r));
     assert.equal(started, 1, "a repeated qgo does not start twice");

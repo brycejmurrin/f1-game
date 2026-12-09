@@ -263,15 +263,12 @@ var PitStrategy = (function () {
       // The flying-start run-up hands the player's car to the AI for a few
       // seconds (js/race/flying-start.js); its plan is still the player's.
       if (G.flyingStart && G.flyingStart.owns(c)) return "";
-      // The last lap, or the leader already flagged: no stop pays (the player's
-      // engineer has the same finalLap guard). Once the leader has flagged no car
-      // boxes at all, a lapped one on the wrong tyre for the weather included.
+      // Once the leader takes the flag, even lapped cars stop pitting.
       if ((G.lapsTarget > 0 && (c.lap || 0) >= G.lapsTarget) || flagNow()) return "";
       // A red flag (4) is not a pit window: the field is held and the restart clears arms.
       if (cautionNow() >= 4) return "";
       const wantTread = recommendedTread(c);
       const wrongTread = !!c.tyre && (c.tyre.tread || 0) !== wantTread;
-      // Second caution read, unconditional past the red guard. Inside a step the memo makes it free.
       const w = aiWorld;   // one scratch record refilled per call: think() only reads it, nothing keeps it (#9440)
       w.laps = G.lapsTarget; w.caution = cautionNow(); w.wantTread = wantTread; w.wetness = _wetLast;
       w.track = G.track; w.cars = G.cars; w.tyres = G.tyres;

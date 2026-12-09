@@ -1354,7 +1354,7 @@ const NetLobby = (function () {
         // car objects that makeCars() then replaced, so owns() never matched
         // and the rival's slot ran as AI while our own pose parked on the
         // old grid.
-        const outcome = await G.startRace(friendGrid);
+        const outcome = await G.startRace({ friend: true, grid: friendGrid });
         if (!current()) return; // cancel/re-entry owns a different room, including failure cleanup
         // Every failed exit ends the lobby's hold on qualifying: left true,
         // Quali.persistOrder skipped saving for the rest of the page session.
