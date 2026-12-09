@@ -536,3 +536,96 @@ test("soft blit: three dark reads in a row present and notify; a bright read pre
   await h.read(5);
   assert.deepEqual(h.st(), { notes: 2, puts: 2, shown: 5 }, 'a bright read presents at once');
 });
+
+test("TLX direct soft present matches the overlay during garage and post recovery (#9692)", async () => {
+  const blitSize = TLX.indexOf("      function _ensureBlitRT(");
+  const blitEnd = TLX.indexOf("      // three pads copyTextureToBuffer", blitSize);
+  const paint = TLX.indexOf("      const paintCanvas =");
+  const paintEnd = TLX.indexOf("      const dropTo =", paint);
+  const present = TLX.indexOf("          let painted = false;", paintEnd);
+  const presentEnd = TLX.indexOf("          if (!painted) {", present);
+  assert.ok(blitSize > 0 && blitEnd > blitSize && paint > 0 && paintEnd > paint && present > 0 && presentEnd > present);
+
+  const shown = [], reads = [], frames = [], errors = [];
+  const display = {
+    width: 100, height: 50, setAttribute() {},
+    getContext: () => ({
+      createImageData: (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
+      putImageData: (img) => shown.push([img.width, img.height, img.data[0]]),
+    }),
+  };
+  let target = null, postDisposed = 0;
+  const renderer = {
+    setRenderTarget(rt) { target = rt; },
+    readRenderTargetPixelsAsync(_rt, _x, _y, w, h) {
+      return new Promise((finish) => reads.push({ w, h, finish }));
+    },
+  };
+  const harness = new Function("THREE", "renderer", "document", "draw", "errors", "TLXUtil", `
+    ${read("js/render/shared/soft-waiters.js")}
+    ${read("js/render/three/tlx-softblit.js")}
+    const W = 72, H = 36, _xr = { paint: () => false }, scene = {}, camera = {};
+    const TSL = {}, lit = null, fx = null, pinSkyMaterial = () => {}, skyCacheStep = () => {};
+    const _renderTimed = draw, _soft = TLXSoftBlit.create({ renderer });
+    const _queueSoftBlit = (rt) => _soft.queue(rt), _cancelSoftBlits = () => _soft.cancel();
+    _soft.setEnabled(true);
+    const _displayCanvas = _soft.mount({ parentNode: { insertBefore() {} } });
+    const nullMirrorSkip = () => false, persistFail = (e) => errors.push(e.message), postFailure = () => {};
+    let _blitRT, _gpuLastOperation, _captureSource, _postRetryAt, _postRebuild, _postStrikes = 0;
+    let _softBlit = true, _captureDraw = false, post = null;
+    ${TLX.slice(blitSize, blitEnd)}
+    ${TLX.slice(paint, paintEnd)}
+    function frame(noEnv) {
+      const opts = {}, _postF = { proj: true, noEnv }, photoFocus = false;
+      ${TLX.slice(present, presentEnd)}
+      return painted;
+    }
+    return {
+      frame, soft: _soft,
+      setPost: (p) => { post = p; },
+      setCaptureOnly: (on) => { _softBlit = false; _captureDraw = on; },
+    };
+  `)(CORE, renderer, { createElement: () => display }, () => frames.push(target), errors, TLXUtil);
+  const complete = async (index, red) => {
+    const { w, h, finish } = reads[index];
+    finish(new Uint8Array(256 * Math.ceil(w * 4 / 256) * h).fill(red));
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+
+  harness.soft.queue({ width: 72, height: 36 });
+  await complete(0, 200);
+  assert.deepEqual(shown, [], "a mismatched bright read never reaches the overlay");
+
+  assert.equal(harness.frame(true), true);
+  await complete(1, 180);
+  assert.deepEqual(shown, [[100, 50, 180]], "the garage paints the present-sized overlay");
+
+  harness.frame(true);
+  harness.soft.cancel();
+  // Two backing size changes can give the old read the right dimensions again.
+  Object.assign(display, { width: 72, height: 36 });
+  Object.assign(display, { width: 100, height: 50 });
+  harness.setPost({
+    tagOn: () => false, sceneTarget: () => ({ width: 72, height: 36 }),
+    present() { throw new Error("post failed"); },
+    dispose() { postDisposed++; },
+  });
+  assert.equal(harness.frame(false), true);
+  assert.deepEqual(errors, ["post failed"]);
+  assert.equal(postDisposed, 1);
+  assert.equal(harness.soft.pending(), true);
+  await complete(2, 160);
+  assert.deepEqual(shown, [[100, 50, 180]], "invalidated read cannot repaint after resize");
+  assert.equal(harness.soft.pending(), true, "the obsolete completion does not release the new read's gate");
+  await complete(3, 220);
+  assert.deepEqual(shown, [[100, 50, 180], [100, 50, 220]], "the same-frame post fallback paints before the next resize");
+  assert.equal(harness.soft.state(true).shownGen, 4);
+
+  harness.setCaptureOnly(true);
+  harness.frame(true);
+  assert.deepEqual([frames.at(-1).width, frames.at(-1).height], [72, 36], "capture-only keeps render dimensions");
+  assert.equal(reads.length, 4);
+  harness.setCaptureOnly(false);
+  harness.frame(true);
+  assert.equal(frames.at(-1), null, "native direct presentation draws to the canvas");
+});

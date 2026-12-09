@@ -4991,7 +4991,8 @@ const TLX = (function () {
           return;
         }
         if (_softBlit || _captureDraw) {
-          const rt = _ensureBlitRT(W, H);
+          const display = _softBlit && _displayCanvas;   // Post can fail before the present-sized canvas is resized.
+          const rt = display ? _ensureBlitRT(display.width, display.height) : _ensureBlitRT(W, H);
           renderer.setRenderTarget(rt);
           try { _renderTimed(scene, camera); }
           finally { if (!_softBlit) renderer.setRenderTarget(null); }
@@ -6548,8 +6549,7 @@ const TLX = (function () {
             if (!nullMirrorSkip(e)) persistFail(e);
             else painted = true;
           }
-          // Post-only death: same materials, canvas (the 1269 intent). The chain is
-          // rebuilt at the next render-target realloc (<= 3 times a session).
+          // Post-only death: retry the same frame directly, before any resize.
           if (!painted && post) {
             if (opts && opts.visorFolded) opts.visorFolded = false;
             const deadPost = post;
