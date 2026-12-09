@@ -50,10 +50,11 @@ node tools/ci/verify-change.mjs --plan       # what this change needs (JSON); ex
 A few named unit files: `tooling-fast <file…> --quiet`, not a `node --test | grep` loop ([`docs/VERIFICATION.md`](../../../docs/VERIFICATION.md) §2).
 
 Anything over 2 minutes is ONE background Bash task logging to `artifacts/logs/` (AGENTS.md rule 4). The floor:
-never pgrep or tail a task .output: run AGENTS.md loop step 3 (it ends `--bg`), arm the `wait:` line it prints, then
-`tooling-fast --last` (verdict and FAIL blocks; exit 0/1, 2 no log, 3 running). Other waits:
-`node tools/ci/wait-for.mjs --background --timeout 45 --log-matches <log> '^= '` as the task or the `Monitor` command:
-it ENDS at the verdict. A Cursor worker never uses `--background`: run `node tools/ci/wait-for.mjs --log-matches <log> '<re>' --timeout 9` in the foreground (exit 124 means run once more, then report). Never a bare `tail -f` pipe: it cannot end, expires at 30 min and wakes you for nothing. The verdict is the log's closing `= …` line
+never pgrep or tail a task .output: run AGENTS.md loop step 3 (it ends `--bg`) and arm the `wait:` line it prints;
+on a hold it prints the floor's verdict and FAIL lines, so no `--last`, `| tail` or `| grep` after it (`tooling-fast
+--last` only re-reads a log you did not wait on; exit 0/1, 2 no log, 3 running). `--timeout` is in minutes. Other waits:
+`node tools/ci/wait-for.mjs --background --timeout 45 --log-matches <log> '^= '` as the task or the `Monitor` command
+(`--print-tail <n>` prints a non-floor log's last lines): it ENDS at the verdict. A Cursor worker never uses `--background`: run `node tools/ci/wait-for.mjs --log-matches <log> '<re>' --timeout 9` in the foreground (exit 124 means run once more, then report). Never a bare `tail -f` pipe: it cannot end, expires at 30 min and wakes you for nothing. The verdict is the log's closing `= …` line
 (`= tooling-fast passed|failed (<n> files, <m> failed)`; a `test-bg` log's `= bg exit N`); never the process table.
 An edit made while a floor runs waits: never restart the floor; let it reach its verdict, then run
 `tooling-fast --changed` once for the new edits (rule 2). A UI or browser tool's exit 75 means deferred, not failed:
