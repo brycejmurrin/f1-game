@@ -30,7 +30,8 @@ import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, githubBody } from "./github-api.mjs";
-import { bodyRefusal, ownerKey, parseArgs } from "./lib/write-guard.mjs";
+import { bodyRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
+import { handoffLease, leaseOwnerKey, leaseState } from "./lib/lease.mjs";
 
 const USAGE = `EXAMPLES (ops repeat and apply in argv order; one PATCH, all or nothing):
   node tools/ci/gh-body.mjs --pr 7 --tick "unit tests" --evidence "1a2b3c4d: 12 pass"     tick with its evidence
@@ -45,7 +46,13 @@ usage: node tools/ci/gh-body.mjs (--pr <n> | --issue <n>) [--tick <prefix> [--ev
     [--lease <30m|4h> [--owner <host:id>]] [--head] [--prepend <line>] [--allow-shrink] [--dry-run]
   Each op edits exactly one body line; 0 or 2+ matches refuse with the candidates and nothing is written.
   --prepend puts a line first; when the first line already starts with the same **key:** it is replaced instead.
-  A result under 50% of the current body's length is refused unless --allow-shrink (never hand-PATCH a body).`;
+  A result under 50% of the current body's length is refused unless --allow-shrink (never hand-PATCH a body).
+READS (one GET per issue, nothing written):
+  node tools/ci/gh-body.mjs --issues 7,8,9 [--fields title,labels,state]   one tab-separated row per issue
+  node tools/ci/gh-body.mjs --issue 7 --section "Members"                  one heading's section (--pr or --issues too)
+  --fields: number,title,state,labels,assignees,author,comments,updated,created,closed,pr,milestone,url
+ADOPT (a lapsed, released or ownerless lease, or a Codex owner's; refuses a live one):
+  node tools/ci/gh-body.mjs --adopt --pr 7 [--owner <host:id>] [--lease 4h]   new owner: lease, then the adopts PR comment`;
 
 const ITEM = /^([ \t]*[-*][ \t]+)\[([ xX~])\][ \t]*(.*)$/;
 const NOW = /^(\*\*)?now:(\*\*)?\s*/i;
@@ -246,6 +253,132 @@ export function applyOp(body, op, value, extra = {}) {
   return { error: `unknown op ${op}` };
 }
 
+/** What --fields may name, each read off the one issue GET (#9591 m2); labels and assignees join with ",". */
+export const READ_FIELDS = {
+  number: (j) => j.number, title: (j) => j.title, state: (j) => j.state_reason && j.state === "closed" ? `closed:${j.state_reason}` : j.state,
+  labels: (j) => (j.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean).join(","),
+  assignees: (j) => (j.assignees || []).map((u) => u?.login).filter(Boolean).join(","), author: (j) => j.user?.login,
+  comments: (j) => j.comments, updated: (j) => j.updated_at, created: (j) => j.created_at, closed: (j) => j.closed_at,
+  pr: (j) => (j.pull_request ? "pr" : "issue"), milestone: (j) => j.milestone?.title, url: (j) => j.html_url,
+};
+export const READ_DEFAULT = ["title", "labels", "state"];
+
+/** One tab-separated row for an issue: `#<n>\t<field>…`; an empty field reads "-", tabs and newlines become spaces. Pure. */
+export function issueRow(n, json, fields = READ_DEFAULT) {
+  const cell = (v) => (v === undefined || v === null || v === "" ? "-" : String(v).replace(/[\t\r\n]+/g, " "));
+  return [`#${n}`, ...fields.map((f) => cell(READ_FIELDS[f](json || {})))].join("\t");
+}
+
+/** The section under one markdown heading: { text } from the heading line to the line before the next heading of the
+ *  same or a higher level (fenced lines never count as headings), trailing blank lines dropped; or { error,
+ *  candidates }. The heading matches case-insensitively, `#`s and `**` ignored: an exact text first, else the one
+ *  heading that starts with it. Pure. */
+export function sectionCut(body, heading) {
+  const want = String(heading || "").trim().replace(/^#+\s*/, "").toLowerCase();
+  if (!want) return { error: "section: an empty heading" };
+  const { lines, tags } = scan(body);
+  const heads = [];
+  lines.forEach((raw, i) => {
+    const m = !tags[i].fence && !tags[i].comment && /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$/.exec(raw.replace(/\r$/, ""));
+    if (m) heads.push({ i, level: m[1].length, text: m[2].replace(/\*\*/g, "").trim() });
+  });
+  const exact = heads.filter((h) => h.text.toLowerCase() === want);
+  const hits = exact.length ? exact : heads.filter((h) => h.text.toLowerCase().startsWith(want));
+  if (hits.length !== 1) {
+    return { error: `section "${heading}" matched ${hits.length} headings; ${hits.length ? "the matches" : "the headings"}:`,
+      candidates: (hits.length ? hits : heads).map((h) => `    ${"#".repeat(h.level)} ${h.text}`) };
+  }
+  const h = hits[0], next = heads.find((x) => x.i > h.i && x.level <= h.level);
+  const out = lines.slice(h.i, next ? next.i : lines.length).map((l) => l.replace(/\r$/, ""));
+  while (out.length > 1 && !out.at(-1).trim()) out.pop();
+  return { text: out.join("\n") };
+}
+
+/** The read-only route (#9591 m2): `--issues a,b,c [--fields …]` prints one row per issue, `--issue|--pr <n> --section
+ *  "<heading>"` prints that section (with --issues, each issue's under a `== #<n>` line). One GET per issue, no write.
+ *  Exit: 0 read, 1 usage / no such section, 3 API error. */
+export function readMain(v, ops, { get, log }) {
+  if (ops.length) return log(`gh-body: --issues / --section are read-only; drop the edit ops (${ops.map((o) => o.flag).join(" ")})`), 1;
+  if ("--issues" in v && ("--pr" in v || "--issue" in v)) return log("gh-body: --issues takes the list; drop --pr / --issue"), 1;
+  if ("--fields" in v && "--section" in v) return log("gh-body: --fields goes with the row read, --section with the section read; pick one"), 1;
+  if ("--fields" in v && !("--issues" in v)) return log("gh-body: --fields goes with --issues a,b,c"), 1;
+  const list = "--issues" in v ? String(v["--issues"]).split(",").map((s) => s.trim().replace(/^#/, "")).filter(Boolean) : [v["--pr"] ?? v["--issue"]];
+  if (!list.length || list.some((x) => !/^\d{1,7}$/.test(x || ""))) return log(`gh-body: expected issue numbers, got ${JSON.stringify(v["--issues"] ?? v["--pr"] ?? v["--issue"])}`), 1;
+  const fields = "--fields" in v ? String(v["--fields"]).split(",").map((s) => s.trim()).filter(Boolean) : READ_DEFAULT;
+  const bad = fields.filter((f) => !(f in READ_FIELDS));
+  if (!fields.length || bad.length) return log(`gh-body: unknown field(s) ${bad.join(",") || "(none named)"}; --fields takes ${Object.keys(READ_FIELDS).join(",")}`), 1;
+  const kind = "--pr" in v ? "pulls" : "issues";
+  let rc = 0;
+  for (const n of list) {
+    const r = get(kind, n);
+    if (r.error) { log(`#${n}\terror: ${r.error}`); rc = 3; continue; }
+    if (!("--section" in v)) { log(issueRow(n, r.json, fields)); continue; }
+    const cur = githubBody(r.json);
+    if (cur === undefined) { log(`#${n}\terror: missing or malformed body`); rc = 3; continue; }
+    const s = sectionCut(cur, v["--section"]);
+    if (list.length > 1) log(`== #${n}`);
+    if (s.error) { log(`gh-body: #${n} ${s.error}`); (s.candidates || []).forEach((c) => log(c)); rc ||= 1; continue; }
+    log(s.text);
+  }
+  return rc;
+}
+
+/** Lease states an adopt may take over: a lapsed or handed-back lease, or no owner (skill steward references/lease.md). */
+export const ADOPTABLE = ["lapsed", "released", "none"];
+/** A Codex owner's lease may also be taken while live or open: the primary's takeover after its notice (vendors.md §Codex). */
+export const ADOPTABLE_CODEX = ["live", "open"];
+
+/** Whether `self` may adopt PR `number`: { ok, state, owner, until, mine? } or { error }. Pure. */
+export function adoptCheck({ body, labels = [], comments = [], number, self }, now = Date.now()) {
+  const { owner, until } = handoffLease(body);
+  const state = leaseState({ owner, until, labels, comments, number }, now);
+  const key = leaseOwnerKey(owner);
+  const base = { state, owner, until };
+  if (owner !== "-" && sameOwner(key, self)) return { ...base, ok: true, mine: true };
+  if (ADOPTABLE.includes(state) || (/^codex:/i.test(key) && ADOPTABLE_CODEX.includes(state))) return { ...base, ok: true };
+  const why = state === "parked" ? "a park label (needs-decision / blocked) still stands"
+    : state === "landing" ? "it carries `land`: re-own only on a red check, a refused gate or a conflict (steward §After land)"
+    : state === "open" ? "no until-time: a commit or comment under 2 h old means the owner is alive (lease.md)"
+    : `the lease runs until ${until}`;
+  return { ...base, error: `refused: PR #${number} lease is ${state} (owner: ${owner}${until ? ` until ${until}` : ""}); ${why}. Nothing written.` };
+}
+
+/** `--adopt --pr <n> [--owner <host:id>] [--lease 4h]` (#9591 m3): read the PR and its comments, refuse a live lease
+ *  (a Codex owner's excepted), then write the new `owner: … until …` (one PATCH, checked against the read body) and
+ *  post `adopts PR #<n> — <owner> head <sha7>`. Exit: 0 adopted or already yours, 1 refused / usage, 3 API error. */
+export function adoptMain(v, seq, { get, patch, comments, post, log, now, self }) {
+  if (!("--pr" in v) || "--issue" in v || !/^\d{1,7}$/.test(v["--pr"] || "")) return log("gh-body: --adopt takes --pr <n>"), 1;
+  const extra = seq.filter((s) => !["--adopt", "--owner", "--lease"].includes(s.name));
+  if (extra.length) return log(`gh-body: --adopt takes only --owner and --lease (drop ${extra.map((s) => s.name).join(" ")})`), 1;
+  const n = v["--pr"], dur = seq.findLast((s) => s.name === "--lease")?.value || "4h";
+  const owner = ownerKey(seq.findLast((s) => s.name === "--owner")?.value || self() || "");
+  if (!/^[a-z][a-z-]*:\S+$/i.test(owner)) return log(`gh-body: --adopt needs an owner like cloud:session_…; pass --owner <host:id> (got ${JSON.stringify(owner)})`), 1;
+  const r = get("pulls", n);
+  if (r.error) return log(`gh-body: reading #${n} failed: ${r.error}`), 3;
+  const cur = githubBody(r.json);
+  if (cur === undefined) return log(`gh-body: missing or malformed body on #${n}; nothing written`), 3;
+  if (r.json.state !== "open") return log(`gh-body: refused: PR #${n} is ${r.json.merged_at ? "merged" : r.json.state}; nothing written`), 1;
+  const c = comments(n);
+  if (c.error || !Array.isArray(c.json)) return log(`gh-body: reading #${n} comments failed: ${c.error || "not a list"}`), 3;
+  const labels = (r.json.labels || []).map((l) => l?.name || l);
+  const chk = adoptCheck({ body: cur, labels, comments: c.json, number: n, self: owner }, now());
+  if (chk.error) return log(`gh-body ${chk.error}`), 1;
+  if (chk.mine) return log(`gh-body: PR #${n} is already yours (${chk.state}); renew with --pr ${n} --lease 4h --head`), 0;
+  const res = applyOp(cur, "lease", dur, { owner, now: now() });
+  if (res.error) return log(`gh-body refused (#${n}, nothing written): ${res.error}`), 1;
+  const w = patch("pulls", n, res.body, false, cur);
+  if (w.bodyConflict) return log(`gh-body: PATCH #${n} refused: ${w.error} (the body moved since the read: re-read and re-check the lease)`), 3;
+  const saved = get("pulls", n);
+  if (saved.error || githubBody(saved.json) !== res.body) return log(`gh-body: #${n} lease write unverified; ${w.error || saved.error || "saved body differs"}. No adopt comment posted.`), 3;
+  log(`- ${res.change.was}`); log(`+ ${res.change.now}`);
+  const line = `adopts PR #${n} — ${owner} head ${String(r.json.head?.sha || "").slice(0, 7) || "?"}`;
+  const p = post(n, withFooter(`${line} (lease was ${chk.state}: ${chk.owner}${chk.until ? ` until ${chk.until}` : ""})`));
+  if (p.error) return log(`gh-body: lease written, but the adopt comment failed (${p.error}); post it: node tools/ci/gh-post.mjs --pr ${n} with "${line}"`), 3;
+  log(`gh-body: PR #${n} adopted: ${line}`);
+  if (labels.includes("needs-owner")) log(`gh-body: next: gh api -X DELETE repos/brycejmurrin/f1-game/issues/${n}/labels/needs-owner`);
+  return 0;
+}
+
 const OPS = ["--set", "--tick", "--drop", "--now", "--append", "--replace", "--lease", "--head", "--prepend"];
 const ONCE = ["--now", "--lease", "--head"];
 const MODS = { "--evidence": ["--tick", "evidence"], "--why": ["--drop", "why"], "--with": ["--replace", "with"], "--owner": ["--lease", "owner"] };
@@ -288,17 +421,23 @@ export function applyOps(body, ops, ctx = {}) {
 /* --allow-shrink lifts the length check, while the prepared body must still match the fresh read in api(). */
 export function main(argv, { request = api, get = (kind, n) => request(`${kind}/${n}`),
   patch = (kind, n, body, allowShrink, expectedBody) => request(`${kind}/${n}`, { method: "PATCH", body: { body }, expectedBody, ...(allowShrink ? { allowShrink: true } : {}) }), log = console.log,
-  now = () => Date.now(), head = gitHead } = {}) {
+  now = () => Date.now(), head = gitHead, comments = (n) => request(`issues/${n}/comments?per_page=100`),
+  post = (n, body) => request(`issues/${n}/comments`, { method: "POST", body: { body } }), self = () => sessionOwner() } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const mods = Object.keys(MODS);
-  const a = parseArgs(argv, { values: ["--pr", "--issue", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink"], multi: [...OPS, ...mods] });
+  const a = parseArgs(argv, { values: ["--pr", "--issue", "--issues", "--fields", "--section", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink", "--adopt"], multi: [...OPS, ...mods, "--adopt"] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
   const v = a.values;
-  const n = v["--pr"] ?? v["--issue"];
-  if (("--pr" in v) === ("--issue" in v) || !/^\d{1,7}$/.test(n || "")) { log(USAGE); return 1; }
+  if (a.flags.has("--adopt")) {
+    if (a.flags.has("--dry-run")) { log("gh-body: --adopt has no --dry-run; it refuses a live lease before any write"); return 1; }
+    return adoptMain(v, a.seq, { get, patch, comments, post, log, now, self });
+  }
   const plan = planOps(a.seq);
   if (plan.error) { log(`gh-body: ${plan.error}`); return 1; }
   const ops = plan.ops;
+  if (["--issues", "--fields", "--section"].some((f) => f in v)) return readMain(v, ops, { get, log });
+  const n = v["--pr"] ?? v["--issue"];
+  if (("--pr" in v) === ("--issue" in v) || !/^\d{1,7}$/.test(n || "")) { log(USAGE); return 1; }
   if (!ops.length) { log(`gh-body: no edit named\n${USAGE}`); return 1; }
   const kind = "--pr" in v ? "pulls" : "issues";
   const r = get(kind, n);
