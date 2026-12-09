@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { createRequire } from "node:module";
+import { setupApiMocks } from "../helpers/f1-api-mock.js";
+import { bootApex } from "../helpers/fixtures.js";
 
 const { LAZY_DATA } = createRequire(import.meta.url)("../../tools/manifest.cjs");
 
@@ -27,6 +29,40 @@ async function dataReady(page) {
   await page.addScriptTag({ url: "/js/core/i18n.js" });   // hub.js and schedule.js call I18n at init/render
   for (const file of LAZY_DATA) await page.addScriptTag({ url: "/" + file });
   await page.waitForFunction(() => typeof F1API !== "undefined" && typeof DataHub !== "undefined");
+}
+
+for (const { first, latest, selected } of [
+  { first: "mb-watch", latest: "mb-data", selected: "SCHEDULE" },
+  { first: "mb-data", latest: "mb-watch", selected: "WATCH & DRIVE" },
+]) {
+  test(`the latest Home door (${latest}) selects the tab after a shared cold load`, async ({ page }) => {
+    await setupApiMocks(page);
+    let releaseHub;
+    const heldHub = new Promise((resolve) => { releaseHub = resolve; });
+    await page.route("**/js/data/hub.js*", async (route) => {
+      await heldHub;
+      await route.continue();
+    });
+    await bootApex(page);
+    try {
+      await page.locator(`#${first}`).click();
+      await page.locator(`#${latest}`).click();
+    } finally {
+      releaseHub();
+    }
+
+    const hub = page.locator("#datahub");
+    await expect(hub.getByRole("tab", { name: selected, exact: true })).toHaveAttribute("aria-selected", "true");
+    const standings = hub.getByRole("tab", { name: "STANDINGS", exact: true });
+    const close = hub.locator("#dh-close-btn");
+    await standings.click();
+    await close.click();
+    await page.locator("#mb-watch").click();
+    await expect(hub.getByRole("tab", { name: "WATCH & DRIVE", exact: true })).toHaveAttribute("aria-selected", "true");
+    await close.click();
+    await page.locator("#mb-data").click();
+    await expect(standings).toHaveAttribute("aria-selected", "true");
+  });
 }
 
 test("superseded schedule responses retire native countdown observers", async ({ page }) => {
