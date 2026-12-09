@@ -1,0 +1,103 @@
+// gh-post --new-issue and --each (#9588 m1): the create request, ONE label POST per issue (#9594, Bryce's N5), the
+// --each order and its stop at the first failure, --dry-run for both, and the refusals. No network: `api` is a stand-in.
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { main, eachPlan, resolveBodyPath, createLabelsRefusal } from "../../tools/ci/gh-post.mjs";
+import { FOOTER } from "../../tools/ci/lib/write-guard.mjs";
+
+const rig = ({ fail = () => false, files = {}, dir = [] } = {}) => {
+  const calls = [], out = [];
+  const api = (p, o = {}) => {
+    calls.push([o.method || "GET", p, o.body]);
+    if (fail(p)) return { error: "HTTP 422", message: "nope" };
+    if (p === "issues") return { json: { number: 77, html_url: "u/77" } };
+    return { json: { html_url: `u/${p}` } };
+  };
+  const readFile = (f) => { const k = path.basename(f); if (!(k in files)) throw new Error("ENOENT"); return files[k]; };
+  const run = (argv) => main(argv, { api, readFile, readDir: () => dir, log: (l) => out.push(l), root: "/repo" });
+  return { calls, out, run };
+};
+
+test("--new-issue: one create request with the footer once, then ONE label POST carrying every --label; prints the number", () => {
+  const r = rig({ files: { "b.md": "Body\n" } });
+  assert.equal(r.run(["--new-issue", "--title", "T", "--body-file", "scratch/b.md", "--label", "bug", "--label", "area:ui"]), 0);
+  assert.deepEqual(r.calls, [
+    ["POST", "issues", { title: "T", body: "Body" + FOOTER }],
+    ["POST", "issues/77/labels", { labels: ["bug", "area:ui"] }],
+  ]);
+  assert.equal(r.out.at(-1), "created #77 u/77");
+  const bare = rig({ files: { "b.md": "Body" } });
+  assert.equal(bare.run(["--new-issue", "--title", "T", "--body-file", "b.md"]), 0);
+  assert.equal(bare.calls.length, 1, "no --label: no label POST");
+});
+
+test("--new-issue refuses before any call: owner/orchestrator labels, decision: body, empty body, missing title", () => {
+  const r = rig({ files: { "b.md": "Body", "d.md": "decision: A", "e.md": " \n" } });
+  for (const l of ["hold", "config-ok", "priority", "Ratchet-Raise"]) {
+    assert.equal(r.run(["--new-issue", "--title", "T", "--body-file", "b.md", "--label", "bug", "--label", l]), 1, l);
+  }
+  assert.equal(r.run(["--new-issue", "--title", "T", "--body-file", "d.md"]), 1);
+  assert.equal(r.run(["--new-issue", "--title", "T", "--body-file", "e.md"]), 1);
+  assert.equal(r.run(["--new-issue", "--body-file", "b.md"]), 1);
+  assert.equal(r.run(["--new-issue", "--title", "T", "--body-file", "b.md", "--issue", "3"]), 1, "two modes");
+  assert.equal(r.run(["--issue", "3", "--label", "bug"]), 1, "--label only with --new-issue");
+  assert.deepEqual(r.calls, []);
+  assert.equal(createLabelsRefusal(["bug", "area:ui", "source:hunt", "land"]), null);
+});
+
+test("--new-issue: a failed label POST names the created issue and exits 3; a failed create exits 3", () => {
+  const r = rig({ files: { "b.md": "Body" }, fail: (p) => p.endsWith("/labels") });
+  assert.equal(r.run(["--new-issue", "--title", "T", "--body-file", "b.md", "--label", "bug"]), 3);
+  assert.equal(r.out.at(-1), "gh-post: created #77 u/77 but adding labels [bug] failed: HTTP 422: nope");
+  const c = rig({ files: { "b.md": "Body" }, fail: (p) => p === "issues" });
+  assert.equal(c.run(["--new-issue", "--title", "T", "--body-file", "b.md", "--label", "bug"]), 3);
+  assert.equal(c.calls.length, 1, "no label POST after a failed create");
+});
+
+test("--new-issue --dry-run prints the create and the one label call and writes nothing", () => {
+  const r = rig({ files: { "b.md": "Body" } });
+  assert.equal(r.run(["--new-issue", "--title", "T", "--body-file", "b.md", "--label", "bug", "--label", "area:ui", "--dry-run"]), 0);
+  assert.deepEqual(r.calls, []);
+  assert.equal(r.out[0].split("\n")[0], 'gh-post --dry-run: would create issue "T" then POST labels [bug, area:ui] in one call:');
+});
+
+test("resolveBodyPath: as written when it exists, else under the repo root", () => {
+  const has = (set) => (p) => set.includes(p);
+  assert.equal(resolveBodyPath("scratch/b.md", { root: "/repo", exists: has([path.resolve("scratch/b.md")]) }), path.resolve("scratch/b.md"));
+  assert.equal(resolveBodyPath("scratch/b.md", { root: "/repo", exists: has(["/repo/scratch/b.md"]) }), "/repo/scratch/b.md");
+  assert.equal(resolveBodyPath("/abs/b.md", { root: "/repo", exists: has([]) }), "/abs/b.md");
+});
+
+test("--each: posts <n>.md on issue n in ascending n, footer once, ignoring other names", () => {
+  const files = { "120.md": "c", "9.md": "a", "33.md": "b" + FOOTER };
+  const r = rig({ files, dir: ["120.md", "notes.txt", "9.md", "33.md"] });
+  assert.equal(r.run(["--each", "scratch/posts"]), 0);
+  assert.deepEqual(r.calls, [
+    ["POST", "issues/9/comments", { body: "a" + FOOTER }],
+    ["POST", "issues/33/comments", { body: "b" + FOOTER }],
+    ["POST", "issues/120/comments", { body: "c" + FOOTER }],
+  ]);
+  assert.equal(r.out[0], "gh-post --each: ignoring notes.txt (not <n>.md)");
+  assert.deepEqual(eachPlan(["2.md", "10.md", "x.md"]), { files: [{ n: 2, file: "2.md" }, { n: 10, file: "10.md" }], ignored: ["x.md"] });
+});
+
+test("--each stops at the first failure and lists what it did not post", () => {
+  const r = rig({ files: { "1.md": "a", "2.md": "b", "3.md": "c" }, dir: ["1.md", "2.md", "3.md"], fail: (p) => p === "issues/2/comments" });
+  assert.equal(r.run(["--each", "d"]), 3);
+  assert.deepEqual(r.calls.map((c) => c[1]), ["issues/1/comments", "issues/2/comments"]);
+  assert.equal(r.out.at(-1), "gh-post --each: stopped; not posted: 2.md, 3.md");
+});
+
+test("--each refuses before posting any: a decision: or empty file, an empty dir; --dry-run posts nothing", () => {
+  const dec = rig({ files: { "1.md": "a", "2.md": "decision: A" }, dir: ["1.md", "2.md"] });
+  assert.equal(dec.run(["--each", "d"]), 1);
+  const empty = rig({ files: { "1.md": "a", "2.md": "  " }, dir: ["1.md", "2.md"] });
+  assert.equal(empty.run(["--each", "d"]), 1);
+  const none = rig({ dir: ["x.txt"] });
+  assert.equal(none.run(["--each", "d"]), 1);
+  const dry = rig({ files: { "4.md": "a", "5.md": "b" }, dir: ["5.md", "4.md"] });
+  assert.equal(dry.run(["--each", "d", "--dry-run"]), 0);
+  assert.deepEqual(dry.out.map((l) => l.replace(/ \(\d+ chars\)$/, "")), ["gh-post --dry-run: would post 4.md on #4", "gh-post --dry-run: would post 5.md on #5"]);
+  assert.equal(dec.calls.length + empty.calls.length + none.calls.length + dry.calls.length, 0);
+});
