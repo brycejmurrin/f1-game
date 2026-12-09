@@ -99,13 +99,17 @@ test("#9550 m1: tuner-panel, flyby-editor and setup-sheet copies match Dom.rovin
 });
 
 
-// #9618 m1+m2: the exact `setAttribute("aria-pressed", x ? "true" : "false")` copies outside js/ui now call
+// #9618 m1+m2+m3: the exact `setAttribute("aria-pressed", x ? "true" : "false")` copies outside js/ui now call
 // Dom.paintPressed; the per-file call counts pin it. Left out (VM tests load them without dom.js):
 // career-ui.js, race-settings.js, setup-sheet.js, real-race-tab.js.
 const REPOINTED = {
   "js/career/career-setup-ui.js": 6, "js/career/season-ui.js": 1,
   "js/editor/designer.js": 9, "js/data/live.js": 3, "js/data/telemetry-view.js": 2,
   "js/data/results.js": 1, "js/data/telemetry.js": 1,
+  // #9618 m3
+  "js/camera/tuner-panel.js": 2, "js/camera/free-cam.js": 1, "js/camera/photo-cam.js": 1, "js/camera/photo-looks.js": 1,
+  "js/audio/panel.js": 1, "js/perf/bench-run.js": 1, "js/perf/metrics-panel.js": 1, "js/perf/phone-recorder.js": 1,
+  "js/xr/xr-ui.js": 1, "js/net/lobby.js": 1,
 };
 for (const [file, n] of Object.entries(REPOINTED)) {
   test(`${file}: ${n} Dom.paintPressed call(s), no hand-written aria-pressed copy`, () => {
