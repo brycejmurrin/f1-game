@@ -81,6 +81,7 @@
   background: var(--scroll-thumb); border-radius: var(--r-sm);
 }
 #track-detail-meta { font-size: var(--fs-micro); color: var(--dim); letter-spacing: var(--ls-2); line-height: 1.5; }
+#track-detail-medal { margin: 0; font-size: var(--fs-micro); letter-spacing: var(--ls-2); line-height: 1.5; }
 .tds-subtitle { font-size: var(--fs-micro); color: var(--dim); letter-spacing: var(--ls-4); text-transform: uppercase; margin: 8px 0 calc(var(--gap) * 0.25); }
 #track-detail-elev-wrap { padding-inline: 0; min-width: 0; }
 #track-detail-elev { display: block; width: 100%; max-width: 100%; height: 48px; box-sizing: border-box; }

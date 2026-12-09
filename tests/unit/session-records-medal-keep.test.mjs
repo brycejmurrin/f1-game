@@ -39,7 +39,7 @@ function load(weather) {
   run(ctx, "js/race/quali-model.js");
   vm.runInContext("globalThis.Quali = Quali;", ctx);
   vm.runInContext(read("js/race/session-phys.js") + ";globalThis.SessionPhys = SessionPhys;", ctx, { filename: absSrc("js/race/session-phys.js") });
-  run(ctx, "js/race/session-records.js");
+  ensureM4(ctx); run(ctx, "js/race/session-records.js");
   const rec = vm.runInContext("SessionRecords.create(G)", ctx);
   rec.begin();
   return { rec, announced, held: () => Ghost.medal(), seed: (time, medal) => { ghost = { time, meta: { medal } }; }, Quali: ctx.Quali };
@@ -132,7 +132,7 @@ function loadPaceClass() {
   vm.runInContext("globalThis.Quali = Quali;", ctx);
   vm.runInContext(read("js/race/session-phys.js") + ";globalThis.SessionPhys = SessionPhys;", ctx, { filename: absSrc("js/race/session-phys.js") });
   G.recordControls = () => ctx.SessionPhys.controls({ autoThrottle: false, gearsManual: false, steerMode: "keys", aero: "auto" });
-  run(ctx, "js/race/session-records.js");
+  ensureM4(ctx); run(ctx, "js/race/session-records.js");
   const rec = vm.runInContext("SessionRecords.create(G)", ctx);
   rec.begin();
   const laps = [];

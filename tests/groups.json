@@ -3295,6 +3295,7 @@
         "tests/unit/team-parts-conflict.test.mjs",
         "tests/unit/title-fx.test.mjs",
         "tests/unit/title-layout.test.mjs",
+        "tests/unit/tt-medals.test.mjs",
         "tests/unit/tv-graphics.test.mjs"
       ],
       "kind": "node"
