@@ -39,7 +39,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
-import { strictFlags } from "../lib/cli-args.mjs";
+import { makeFlags, strictFlags } from "../lib/cli-args.mjs";
 import { STAGE_ROOT_FILES } from "../desktop/stage-files.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -48,7 +48,8 @@ strictFlags(argv, ["--check", "--json", "--apply", "--at", "--root", "--advance"
        node tools/ci/bump-cache.mjs --apply --at <N> --root <dir>   # deploy-side (pages.yml): hash a STAGED shell
        node tools/ci/bump-cache.mjs --apply --root <dir> (--advance | --merge <ref>)   # pick the build number from the tip / a merge
   There is no cache bump in development; --apply refuses without --root. An unknown flag prints this usage and exits 2.`);
-const flag = (name) => argv.includes(name);
+// Presence only: `--apply=1` is not `--apply` (strictFlags above rejects unknown names, not this form).
+const flag = makeFlags(argv, null, { eq: false }).has;
 const opt = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
 // --root is RESOLVED: pages.yml passes the relative `_site`, and the asset-path
 // guard below compares against an absolute prefix — a relative ROOT rejected

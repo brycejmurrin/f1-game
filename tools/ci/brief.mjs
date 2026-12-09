@@ -104,6 +104,7 @@ import { fileURLToPath } from "node:url";
 import { listOpenPulls } from "./closing-refs.mjs";
 import { api as ghApi } from "./github-api.mjs";
 import { gitRun } from "../lib/git-run.mjs";
+import { argReader } from "../lib/cli-args.mjs";
 import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, blockTexts } from "./lib/roles.mjs";
@@ -671,7 +672,8 @@ export function fetchBoardTexts({ api = ghApi, newestOnly = false } = {}) {
   return { texts: byPage.flat() };
 }
 
-const flag = (argv, name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
+// Space form only; the next token is the value even when it is a flag, and a flag at the end reads undefined.
+const flag = (argv, name) => argReader(argv, { eq: false, stop: "", missing: "next" })(name);
 
 /** The orchestrator's saved sessions (status-board's input), the default --sessions of a bare `reap`. */
 export const REAP_SESSIONS = "scratch/orch/sessions.json";

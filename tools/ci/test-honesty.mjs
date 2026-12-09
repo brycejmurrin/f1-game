@@ -31,10 +31,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { argReader } from "../lib/cli-args.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
-const flag = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
+// Space form only; the next token is the value even when it is a flag; absent reads null, at the end undefined.
+const flag = (name) => argReader(argv, { eq: false, stop: "", missing: "next" })(name, null);
 // --root/--baseline: the unit test's door (a fixture tree with planted skips).
 const SCAN_ROOT = path.resolve(flag("--root") || ROOT);
 const BASELINE = path.resolve(flag("--baseline") || path.join(ROOT, "tests/data/test-honesty-baseline.json"));

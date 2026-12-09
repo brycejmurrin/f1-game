@@ -61,7 +61,7 @@ import { plan as nodePlan } from "./node-plan.mjs";
 import { needsSync, verdictLine } from "./needs-sync.mjs";
 import { localMergeGenCheck } from "./merge-gate.mjs";
 import { syncMergeScope } from "./tooling-fast.mjs";
-import { strictFlags } from "../lib/cli-args.mjs";
+import { makeFlags, strictFlags } from "../lib/cli-args.mjs";
 import { gitRun, gitMust } from "../lib/git-run.mjs";
 import { pathListsFromSource, planTipCures, mergeGroupsJson } from "../lib/conflict-cure.mjs";
 import * as localGenerated from "../lib/generated-paths.mjs";
@@ -70,7 +70,8 @@ import { capForeground, FOREGROUND_CAP_SEC } from "./wait-for.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
-const flag = (n) => argv.includes(n);
+// Presence only: `--push=1` is not `--push`.
+const flag = makeFlags(argv, null, { eq: false }).has;
 const opt = (n) => { const a = argv.find((x) => x.startsWith(`${n}=`)); return a === undefined ? null : a.slice(n.length + 1); };
 const branch = argv.find((a) => !a.startsWith("--"));
 const REMOTE = "origin";

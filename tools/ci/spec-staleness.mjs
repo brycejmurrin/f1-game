@@ -54,6 +54,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { gitOut } from "../lib/git-run.mjs";
+import { argReader } from "../lib/cli-args.mjs";
 import { fileURLToPath } from "node:url";
 import { select } from "./select-specs.mjs";
 
@@ -65,10 +66,8 @@ if (argv.includes("--help") || argv.includes("-h")) {
     + "  --help: this text; the replay does not start.");
   process.exit(0);
 }
-const flag = (name, dflt) => {
-  const i = argv.indexOf(name);
-  return i >= 0 && argv[i + 1] ? argv[i + 1] : dflt;
-};
+// Space form only; any non-empty next token is the value, even a flag.
+const flag = argReader(argv, { eq: false, stop: "", blank: false });
 const DAYS = Math.max(1, parseInt(flag("--days", "30"), 10) || 30);
 const TOP = Math.max(1, parseInt(flag("--top", "25"), 10) || 25);
 const JSON_OUT = argv.includes("--json");
