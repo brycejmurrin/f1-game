@@ -69,6 +69,19 @@ test("every tool answers a minimal valid call (mock): ok, not a bad_args refusal
   assert.deepEqual(bad.map(([n, r]) => `${n}: ${r.body.message}`), [], "a minimal valid call must not be refused as bad_args");
 });
 
+test("guarded debug Chrome wrapper forwards the launch condition to the native stop", () => {
+  const id = "281c2077-061c-4987-9c43-92e03a5a25b3";
+  const [stop, legacy, badAction, badId] = callTools([
+    ["apex_debug_chrome", {action:"stop", expectedLaunchId:id, dryRun:true}],
+    ["apex_debug_chrome", {action:"stop", dryRun:true}],
+    ["apex_debug_chrome", {action:"status", expectedLaunchId:id, dryRun:true}],
+    ["apex_debug_chrome", {action:"stop", expectedLaunchId:"foreign", dryRun:true}],
+  ]);
+  assert.deepEqual(stop.body.argv.slice(-3), ["stop", "--if-launch", id]);
+  assert.equal(legacy.body.argv.at(-1), "stop");
+  assert.deepEqual([badAction.body.error,badId.body.error], ["bad_args","bad_args"]);
+});
+
 test("bad_args names the way forward: required hint, did-you-mean, valid keys, got-type", () => {
   const [needs, parity, key, en, type] = callTools([
     ["apex_unit_test", {}],

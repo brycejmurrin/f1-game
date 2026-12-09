@@ -9,6 +9,9 @@ import {screenshotReview,localImage,tokenHTML} from '../../tools/ui/design-evide
 import {checkCatalog,checkHostedCanary,normalizeHostName} from '../../tools/mcp/check-chat-contract.mjs';
 import {createEvidenceCompare} from '../../tools/mcp/apex-evidence-compare.mjs';
 import {BROWSER_STATUS,CONTRACT,createGateway,GATEWAY_TOOLS,UPSTREAMS,RELEASE,TIMING_META,OUTCOME_META} from '../../tools/mcp/chat-gateway.mjs';
+import {DebugSession} from '../../tools/mcp/js-debugger-session.mjs';
+import {callTool as callDebugger} from '../../tools/mcp/js-debugger-mcp.mjs';
+import {FakeCdp} from '../helpers/js-debugger-rig.mjs';
 import {inputSchemaDigest,verifyNativeGatewayReceipt} from '../../tools/mcp/doctor-catalog.mjs';
 import {presentMcpResult,readSavedMcpOutput} from '../../tools/agent/output.mjs';
 import {nodeRun} from '../helpers/node-run.mjs';
@@ -136,19 +139,53 @@ test('gateway exposes saved-output arguments as a flat object for hosted callers
   } finally { await gateway.close(); }
 });
 
-test('gateway keeps a debug lease while direct Chrome status reports a live browser', async () => {
-  let running = false;
+const debugEndpoint = 'http://127.0.0.1:9222';
+const debugLaunchA = '281c2077-061c-4987-9c43-92e03a5a25b3';
+const debugLaunchB = 'e2810d32-4647-4b6d-a12b-53cc40079b9c';
+const debugTool = name => ({...probeTool, name, ...(name === 'apex_debug_chrome' && {
+  inputSchema: {type:'object', properties:{expectedLaunchId:{type:'string'}}},
+})});
+
+test('gateway binds guarded stop and attach to the startup launch and reconciles stale attachment on transfer', async t => {
+  let liveLaunch = null, running = false, connected = false, stops = 0, entries = 0, lostStart = false;
+  const previousEndpoint = process.env.APEX_PW_CDP;
+  process.env.APEX_PW_CDP = debugEndpoint;
+  t.after(() => {
+    if (previousEndpoint === undefined) delete process.env.APEX_PW_CDP;
+    else process.env.APEX_PW_CDP = previousEndpoint;
+  });
   const forwarded = [];
   const gateway = await createGateway({connect: async family => ({
     ...mockUpstream(),
     listTools: async () => ({tools: (family === 'apex-tools' ? ['apex_status','apex_debug_chrome']
-      : family === 'js-debugger' ? ['debugger_attach','debugger_detach','debugger_state'] : ['probe']).map(name => ({...probeTool,name}))}),
+      : family === 'js-debugger' ? ['debugger_attach','debugger_detach','debugger_state'] : ['probe']).map(debugTool)}),
     callTool: async ({name, arguments: args}) => {
       if (name === 'apex_status') return mcpBody(idleApex);
-      if (name === 'apex_debug_chrome' && args.action === 'status') return mcpBody({ok: true, out: {running}});
-      if (name === 'debugger_state') return mcpBody({connected: running, paused: false, target: running ? {id:'page'} : null});
+      if (name === 'apex_debug_chrome' && args.action === 'status') {
+        return mcpBody({ok:true,out:{running, endpoint:debugEndpoint, launchId:liveLaunch}});
+      }
+      if (name === 'debugger_state') {
+        assert.deepEqual(args, {probe:false});
+        return mcpBody({connected, paused:false, target:connected ? {id:'page'} : null});
+      }
       forwarded.push({name,args});
-      if (name === 'apex_debug_chrome' && args.action === 'start') running = true;
+      if (name === 'apex_debug_chrome' && args.action === 'start') {
+        running = true;
+        liveLaunch = debugLaunchA;
+        if (lostStart) throw Error('lost startup receipt');
+        return mcpBody({ok:true,out:{started:true,endpoint:debugEndpoint,launchId:liveLaunch}});
+      }
+      if (name === 'apex_debug_chrome') {
+        if (args.expectedLaunchId !== liveLaunch) return {...mcpBody({ok:false,error:'debug_chrome_identity_changed'}),isError:true};
+        stops++;
+        running = false;
+      }
+      if (name === 'debugger_attach') connected = true;
+      if (name === 'debugger_detach') {
+        connected = false;
+        return mcpBody({detached:true});
+      }
+      if (name === 'probe') entries++;
       return probeResult;
     },
   })});
@@ -169,8 +206,15 @@ test('gateway keeps a debug lease while direct Chrome status reports a live brow
     assert.equal(first.host.debugChromeUp,true);
     assert.equal(first.blocker,'shared_debug_chrome');
     assert.equal((await call(RELEASE,{ifOwner:first.ownerReceipt})).isError,true);
+    liveLaunch = debugLaunchB;
+    assert.equal((await call('playwright_official__probe')).isError,true);
+    assert.equal((await call('js_debugger__debugger_attach',{targetId:'page',ifOwner:first.ownerReceipt})).isError,true);
+    assert.equal((await call('apex_tools__apex_debug_chrome',{action:'stop',ifOwner:first.ownerReceipt})).isError,true);
+    assert.deepEqual(forwarded.at(-1),{name:'apex_debug_chrome',args:{action:'stop',expectedLaunchId:debugLaunchA}});
+    assert.deepEqual([entries,stops,connected],[0,0,false]);
+    liveLaunch = debugLaunchA;
     await call('js_debugger__debugger_attach',{targetId:'page',ifOwner:first.ownerReceipt});
-    assert.deepEqual(forwarded.at(-1),{name:'debugger_attach',args:{targetId:'page'}});
+    assert.deepEqual(forwarded.at(-1),{name:'debugger_attach',args:{targetId:'page',endpoint:debugEndpoint}});
     const second = await status();
     assert.notEqual(second.ownerReceipt,first.ownerReceipt);
     assert.equal((await call('js_debugger__debugger_detach',{ifOwner:first.ownerReceipt})).isError,true);
@@ -179,12 +223,26 @@ test('gateway keeps a debug lease while direct Chrome status reports a live brow
     assert.equal((await call('apex_tools__apex_debug_chrome',{action:'stop',ifOwner:second.ownerReceipt})).isError,true);
     await call('js_debugger__debugger_attach',{targetId:'page',ifOwner:third.ownerReceipt});
     const orphan = await status();
+    assert.equal((await call('apex_tools__apex_debug_chrome',{action:'stop',ifOwner:orphan.ownerReceipt})).isError,true);
     running = false;
-    assert.equal((await call(RELEASE,{ifOwner:orphan.ownerReceipt})).isError,undefined);
-    assert.equal((await status()).debuggerAttached,false);
+    assert.equal((await call('playwright_official__probe')).isError,true);
+    assert.equal((await status()).ownerReceipt,orphan.ownerReceipt);
+    connected = false;
+    assert.equal((await call('playwright_official__probe')).isError,undefined);
+    const transferred = await status();
+    assert.equal(transferred.debuggerAttached,false);
+    assert.notEqual(transferred.ownerReceipt,orphan.ownerReceipt);
+    assert.equal((await call(RELEASE,{ifOwner:orphan.ownerReceipt})).isError,true);
+    assert.equal((await call(RELEASE,{ifOwner:transferred.ownerReceipt})).isError,undefined);
     const callCount = forwarded.length;
     assert.equal((await start(idle.ownerReceipt)).structuredContent.error,'ownership_changed');
     assert.equal(forwarded.length,callCount,'the old idle receipt cannot start a browser after release');
+    lostStart = true;
+    await assert.rejects(start((await status()).ownerReceipt), {message:'lost startup receipt'});
+    const unresolved = await status();
+    assert.equal((await call('apex_tools__apex_debug_chrome',{action:'stop',ifOwner:unresolved.ownerReceipt})).isError,true);
+    assert.equal((await call('js_debugger__debugger_attach',{targetId:'page',ifOwner:unresolved.ownerReceipt})).isError,true);
+    assert.equal(stops,0);
   } finally { await gateway.close(); }
 });
 
@@ -193,8 +251,10 @@ test('gateway conditional browser release fences same-family ownership and debug
   const makeGateway = () => createGateway({connect: async family => ({
     ...mockUpstream(),
     listTools: async () => ({tools: family === 'apex-tools' ? [{...probeTool, name:'apex_status'}]
-      : family === 'js-debugger' ? ['debugger_attach','debugger_detach'].map(name => ({...probeTool,name})) : [probeTool]}),
+      : family === 'js-debugger' ? ['debugger_attach','debugger_detach','debugger_state'].map(name => ({...probeTool,name})) : [probeTool]}),
     callTool: async ({name}) => {
+      if (name === 'debugger_state') return mcpBody({connected:false,paused:false,target:null});
+      if (name === 'debugger_detach') return mcpBody({detached:true});
       if (name !== 'apex_status') return probeResult;
       observations++;
       return mcpBody(idleApex);
@@ -239,6 +299,73 @@ test('gateway conditional browser release fences same-family ownership and debug
     assert.equal((await call(RELEASE)).isError,undefined,'legacy release remains available');
     assert.equal(closes,2);
   } finally { await gateway.close(); await foreign.close(); }
+});
+
+test('gateway keeps native detach errors and only clears attachment with a positive receipt and same-client state', async () => {
+  const target = {id:'page',type:'page',url:'about:blank',webSocketDebuggerUrl:'ws://127.0.0.1:9222/devtools/page/page'};
+  let debuggerClient;
+  const session = new DebugSession({
+    discover:async () => [target],
+    open:async () => { debuggerClient = new FakeCdp(); return debuggerClient; },
+  });
+  let loseDetach = false, running = false, stops = 0, stateCalls = 0;
+  const gateway = await createGateway({connect: async family => ({
+    ...mockUpstream(),
+    listTools:async () => ({tools:(family === 'apex-tools' ? ['apex_status','apex_debug_chrome']
+      : ['debugger_attach','debugger_detach','debugger_state']).map(debugTool)}),
+    callTool:async ({name, arguments:args}) => {
+      if (name === 'apex_status') return mcpBody(idleApex);
+      if (name === 'apex_debug_chrome') {
+        const launch = {endpoint:debugEndpoint,launchId:debugLaunchA};
+        if (args.action === 'start') {
+          running = true;
+          return mcpBody({ok:true,out:{...launch,started:true}});
+        }
+        if (args.action === 'status') return mcpBody({ok:true,out:{...launch,running}});
+        assert.equal(args.expectedLaunchId,debugLaunchA);
+        running = false;
+        stops++;
+        return mcpBody({ok:true});
+      }
+      if (name === 'debugger_state') {
+        stateCalls++;
+        assert.deepEqual(args,{probe:false});
+      }
+      const result = await callDebugger(session,name,args);
+      return loseDetach && name === 'debugger_detach' ? probeResult : result;
+    },
+  })});
+  const call = (name, args = {}) => gateway.call({name,arguments:args});
+  const status = async () => (await call(BROWSER_STATUS,{target:'apex'})).structuredContent;
+  try {
+    await call('apex_tools__apex_debug_chrome',{action:'start'});
+    let owner = await status();
+    assert.equal((await call('js_debugger__debugger_attach',{targetId:'page',ifOwner:owner.ownerReceipt})).isError,false);
+    owner = await status();
+    loseDetach = true;
+    await call('js_debugger__debugger_detach',{ifOwner:owner.ownerReceipt});
+    assert.equal(session.state().connected,false);
+    assert.equal((await status()).ownerReceipt,owner.ownerReceipt);
+    assert.equal((await call('apex_tools__apex_debug_chrome',{action:'stop',ifOwner:owner.ownerReceipt})).isError,true);
+    assert.equal(stateCalls,0);
+
+    loseDetach = false;
+    await call('js_debugger__debugger_attach',{targetId:'page',ifOwner:owner.ownerReceipt});
+    owner = await status();
+    debuggerClient.reply = async method => {
+      if (method === 'Runtime.releaseObjectGroup') throw Error('fixture cleanup error');
+      if (method === 'Debugger.disable') throw Error('fixture cleanup warning');
+      return {};
+    };
+    const detached = await call('js_debugger__debugger_detach',{ifOwner:owner.ownerReceipt});
+    assert.deepEqual([detached.isError, detached.structuredContent.detached, detached.structuredContent.cleanupErrors,
+      detached.structuredContent.cleanupWarnings], [true,true,["Runtime.releaseObjectGroup: fixture cleanup error"],["Debugger.disable: fixture cleanup warning"]]);
+    const released = await status();
+    assert.equal(released.debuggerAttached,false);
+    assert.notEqual(released.ownerReceipt,owner.ownerReceipt);
+    assert.equal((await call('apex_tools__apex_debug_chrome',{action:'stop',ifOwner:released.ownerReceipt})).isError,undefined);
+    assert.deepEqual([stateCalls,stops],[1,1]);
+  } finally { await gateway.close(); }
 });
 
 test('gateway coalesces family catalog changes, fences stale pages, and lets dispatched calls settle once', {timeout:5000}, async () => {
@@ -1312,8 +1439,13 @@ test('Apex browser job and debug Chrome actions own the browser until observed c
         jobRunning = true; browserJob = {jobId, kind: args.kind};
         return mcpBody({ok: true, jobId, state: 'running'});
       }
-      if (name === 'apex_debug_chrome' && args.action === 'status') return mcpBody({ok: true, out: {running: debugUp, endpoint}});
-      if (name === 'apex_debug_chrome') debugUp = args.action === 'start';
+      if (name === 'apex_debug_chrome' && args.action === 'status') {
+        return mcpBody({ok:true,out:{running:debugUp,endpoint,launchId:debugLaunchA}});
+      }
+      if (name === 'apex_debug_chrome') {
+        debugUp = args.action === 'start';
+        if (debugUp) return mcpBody({ok:true,out:{started:true,endpoint,launchId:debugLaunchA}});
+      }
       return probeResult;
     },
   })});

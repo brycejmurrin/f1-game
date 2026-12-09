@@ -336,7 +336,7 @@ The debugger never launches Chrome. The parent can use a CLI (not an MCP tool):
 ```sh
 node tools/mcp/debug-chrome.mjs start [--port 9222] [--url http://127.0.0.1:3456/] [--webgpu] [--device phone-landscape|desktop] [--headless-game]
 node tools/mcp/debug-chrome.mjs status   # endpoint, PIDs, page targets
-node tools/mcp/debug-chrome.mjs stop     # kills exactly the PIDs it recorded
+node tools/mcp/debug-chrome.mjs stop [--if-launch <id>]
 ```
 
 `start` runs `python3 -m http.server 3456` (unless something already serves it) and
@@ -344,8 +344,16 @@ Chromium with `--headless=new --no-sandbox --remote-debugging-port=9222
 --remote-debugging-address=127.0.0.1 --user-data-dir=scratch/debug-chrome
 --use-angle=swiftshader --enable-unsafe-swiftshader --window-size=844,390`. PIDs and logs
 live in `artifacts/debug-chrome/`. It refuses to start while a `playwright test`/test-bg
-run is live or `loadavg >= 3`. `stop` checks each PID's command line still carries the
-launch marker before signalling its process group, so a reused PID is skipped.
+run is live or `loadavg >= 3`. For a current launch, `stop` checks each process's
+recorded birth and command-line marker before signalling its process group. Use
+`--if-launch` with the launch ID from a verified start or status to stop only that launch.
+
+At the gateway, use the `ifOwner` receipt from browser status for guarded attach and stop.
+The gateway only binds a launch from its startup reply. A browser that answers the
+same port later cannot inherit that ownership. A change of browser mode after the
+debug browser exits requires the original debugger connection to report that it
+has no target and is disconnected and unpaused. If detach reports cleanup errors,
+the gateway preserves them while checking whether the attachment ended.
 
 ## Limits and ownership
 
