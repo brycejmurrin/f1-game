@@ -100,23 +100,6 @@ const TrackBuildProps = (function () {
   // Coordinate wrap lives in api-wrap.js so build-props stays the orchestrator.
   // along/every still hand authored-frame k (docs/BUGS.md S1) — do not remap twice.
 
-  // Painted lens albedo per lamp kind (js/lighting/track-lights.js LAMP_KINDS):
-  // over-white at night so the head glows in the props draw, plain by day.
-  const LENS_NIGHT = {
-    flood_bank: [1.30, 1.33, 1.40], halide: [1.10, 1.20, 1.18],
-    sodium:     [1.32, 0.86, 0.42], halogen: [1.26, 1.06, 0.62],
-    led:        [1.16, 1.24, 1.36], globe:   [1.28, 1.00, 0.58],
-    work:       [1.12, 0.78, 0.40], fluor:   [1.06, 1.22, 1.02],
-    signal:     [1.55, 0.22, 0.18],
-  };
-  const LENS_DAY = {
-    flood_bank: [1.00, 1.01, 1.04], halide: [0.94, 0.99, 0.98],
-    sodium:     [1.04, 0.88, 0.62], halogen: [1.02, 0.94, 0.72],
-    led:        [0.96, 1.00, 1.05], globe:   [1.04, 0.94, 0.70],
-    work:       [0.98, 0.82, 0.58], fluor:   [0.92, 1.00, 0.90],
-    signal:     [1.15, 0.24, 0.20],
-  };
-
   // THE PROPS PASS AS STEPS (Tracks.buildSteps delegates to it): it yields only
   // between whole emission phases, so build() — which runs it straight through —
   // produces byte-identical buffers.
@@ -1865,7 +1848,7 @@ const TrackBuildProps = (function () {
 
     // The three lamp registries (custom / mast / pit) and the priority-aware
     // custom-lamp cap live in SceneryLamps (lamps.js, #9285 m3).
-    const { lampPost, selectCustomLamps, registerMastLamp, registerPitLamp, mastLamps, pitLamps } =
+    const { lampPost, registerMastLamp, registerPitLamp, pitLamps, fixtures } =
       SceneryLamps.create({ track, n, ds, def, finiteVec, diagnostics, curvature });
     ctx.registerMastLamp = registerMastLamp;
 
@@ -1998,21 +1981,11 @@ const TrackBuildProps = (function () {
     yield;   // a step boundary for Tracks.buildSteps (nothing is half-written here)
     plantRoadsideTrees();
 
-    // The painted LENS of a fixture, per lamp kind: over-white at night (the
-    // props draw glows any over-white vertex colour, js/game.js floodEmit) so
-    // the head reads as lit, plain by day. The masts below and the pit
-    // canopy luminaires (SceneryPits) both paint from this one table, so the
-    // lens always matches the light track-lights.js emits for the kind.
+    // The fixtures step (the lens table, the density mast fill, the custom +
+    // mast lampPosts concat) lives in SceneryLamps fixtures (lamps.js, #9573 m2).
     yield;   // a step boundary for Tracks.buildSteps (nothing is half-written here)
-    const lensAlbedo = (kind) => (NIGHT ? LENS_NIGHT : LENS_DAY)[kind] || LENS_DAY.led;
-    // The density floodlight-mast fill (fz.lamp-keyed; resets track.lampPosts)
-    // lives in SceneryLamps.fillMasts (lamps.js, #9285 m3).
-    SceneryLamps.fillMasts({ ctx, track, theme, sceneryStepM, fz, n, hw, px, pz, hash, barrierClear, onTrack,
-      massBlocked, WALL_CLEAR, dressingExcluded, noteSuppressed, anchor, post, addCyl, addBox, vadd, out, lensAlbedo });
-    const keptLamps = selectCustomLamps();
-    for (const lamp of keptLamps) track.lampPosts.push(lamp);
-    for (const lamp of mastLamps) track.lampPosts.push(lamp);
-    track.hasAlwaysLamps = keptLamps.some((lamp) => lamp.always);
+    const lensAlbedo = fixtures({ ctx, track, theme, sceneryStepM, fz, n, hw, px, pz, hash, barrierClear, onTrack,
+      massBlocked, WALL_CLEAR, dressingExcluded, noteSuppressed, anchor, post, addCyl, addBox, vadd, out, night: NIGHT });
 
     // bridge supports: pillars from the ground up to the raised deck, set a
     // little along the deck from the exact crossing so they clear the lower road
