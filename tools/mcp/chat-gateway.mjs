@@ -720,11 +720,17 @@ export async function createGateway({
     ]);
     signal?.throwIfAborted();
     const capture = captureWorker.status === 'fulfilled' ? resultBody(captureWorker.value) : null;
+    const unverified = captureWorker.status === 'rejected' && captureWorker.reason?.data?.reason === 'capture_worker_unverified'
+      ? captureWorker.reason.data : null;
+    let occupancy = apexOccupancy(capture);
+    if (occupancy.state === 'clear' && (!Object.hasOwn(capture, 'browserJob') ||
+        !Array.isArray(capture.testBg?.browserRunning) || capture.testBg.error || typeof capture.playwright?.busy !== 'boolean')) {
+      occupancy = {state: 'unknown', reason: 'host_status_unverified'};
+    }
     return structuredResult({
       debugger: debuggerWorker.status === 'fulfilled' ? resultBody(debuggerWorker.value) : {readiness: 'unknown'},
-      capture: capture ? {readiness: capture.lock?.held === false && capture.browserJob === null ? 'ready' : 'blocked',
-        checkout: capture.server?.checkout, lock: capture.lock, browserJob: capture.browserJob}
-        : {readiness: 'unknown'},
+      capture: {readiness: occupancy.state === 'clear' ? 'ready' : occupancy.state, blocker: unverified?.reason ?? occupancy.reason,
+        ...(capture ? {checkout: capture.server?.checkout, stale: capture.server?.stale, lock: capture.lock, browserJob: capture.browserJob} : unverified?.worker)},
     });
   }
 
