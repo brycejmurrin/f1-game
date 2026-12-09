@@ -9,12 +9,14 @@ import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedDom } from "../helpers/seed-dom.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 const FILE = "js/ui/a11y-opts.js";
 const SRC = fs.readFileSync(path.join(ROOT, FILE), "utf8").replace(/^const\b/gm, "var");
 const TITLE = fs.readFileSync(path.join(ROOT, "js/ui/title-fx.js"), "utf8").replace(/^const\b/gm, "var");
+const ROW = "js/ui/setting-row.js";
 const SHELL = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
 const EXPORT = fs.readFileSync(path.join(ROOT, "js/ui/settings-export.js"), "utf8");
 const MANIFEST = fs.readFileSync(path.join(ROOT, "tools/manifest.cjs"), "utf8");
@@ -46,7 +48,7 @@ function el(id) {
   return e;
 }
 
-function load({ stored = {}, osReduce = false, readyState = "complete", withInput = false } = {}) {
+function load({ stored = {}, osReduce = false, readyState = "complete", withInput = false, realRows = false } = {}) {
   const written = {};
   const holds = [];   // withInput: every Input.setHoldMode the module makes
   const wired = [];
@@ -73,7 +75,7 @@ function load({ stored = {}, osReduce = false, readyState = "complete", withInpu
     row.appendChild(sel);
     ids.set(id, row);
     ids.set(id + "-sel", sel);
-    return { row, values };
+    return { row, control: sel, values };
   }
   const timers = new Map();
   let nextTimer = 1;
@@ -104,6 +106,18 @@ function load({ stored = {}, osReduce = false, readyState = "complete", withInpu
   });
   if (withInput) sb.Input = { setHoldMode: (m) => holds.push(JSON.parse(JSON.stringify(m))) };
   const ctx = vm.createContext(sb);
+  const dom = realRows ? makeDom({ readyState }) : null;
+  if (dom) {
+    dom.byId("pm-panel-a11y");
+    const lookup = dom.document.getElementById;
+    dom.document.getElementById = (id) => dom.has(id) ? lookup(id) : null;
+    dom.document.documentElement.dataset = html.dataset;
+    dom.document.visibilityState = "visible";
+    ctx.document = dom.document;
+    ctx.window.document = dom.document;
+    vm.runInContext(fs.readFileSync(path.join(ROOT, ROW), "utf8"), ctx, { filename: absSrc(ROW) });
+    ctx.SettingRow = ctx.window.SettingRow;
+  }
   seedDom(ctx);   // focus / cues / hold tokens go through Dom.oneOf at eval
   if (withInput) vm.runInContext(fs.readFileSync(path.join(ROOT, "js/input/bindings.js"), "utf8"), ctx, { filename: absSrc("js/input/bindings.js") });
   vm.runInContext(TITLE, ctx, { filename: absSrc("js/ui/title-fx.js") });
@@ -111,7 +125,7 @@ function load({ stored = {}, osReduce = false, readyState = "complete", withInpu
   return {
     A: vm.runInContext("A11yOpts", ctx),
     T: vm.runInContext("TitleFx", ctx),
-    html, written, wired, ids, panel, document, stored, holds,
+    html, written, wired, ids, panel, document, stored, holds, dom,
   };
 }
 
@@ -166,6 +180,28 @@ test("REDUCE MOTION AUTO follows OS; ON always; OFF overrides OS", () => {
   assert.equal(load({ osReduce: false, stored: { motion: "reduce" } }).T.mode(), "reduce");
   assert.equal(load({ osReduce: true, stored: { motion: "auto" } }).T.mode(), "reduce");
   assert.equal(load({ stored: { motion: "on" } }).T.choice(), "auto", "legacy MOTION: ON → AUTO");
+});
+
+test("REDUCE MOTION exposes its current choice on a button and repaints with TitleFx", () => {
+  const { A, T, dom } = load({ realRows: true });
+  const cycle = dom.byId("pm-motion-sel");
+  const model = dom.byId("pm-motion-model");
+  assert.equal(cycle.tagName, "INPUT");
+  assert.equal(cycle.type, "button");
+  assert.equal(model.hidden, true);
+  assert.equal(cycle.getAttribute("aria-describedby"), "pm-motion-help");
+  assert.equal(cycle.getAttribute("aria-label"), "REDUCE MOTION: AUTO");
+
+  A.wireRows();
+  cycle.click();
+  assert.equal(T.choice(), "reduce", "one activation advances one choice after rewiring");
+  assert.equal(cycle.getAttribute("aria-label"), "REDUCE MOTION: ON");
+  dom.dispatch(cycle, { type: "keydown", key: "ArrowLeft" });
+  assert.equal(T.choice(), "auto");
+  T.setChoice("off");
+  assert.equal(cycle.value, "OFF");
+  assert.equal(cycle.getAttribute("aria-label"), "REDUCE MOTION: OFF");
+  assert.equal(model.value, "off");
 });
 
 test("game-world, minimap and input-trace motion follow the resolved accessibility choice live", () => {
