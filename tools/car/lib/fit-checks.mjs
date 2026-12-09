@@ -3,14 +3,12 @@
 // Each returns rows { check, a, b, value, unit, fail, where, note }; `a`/`b`
 // are SECTION names, so a row key survives vertex renumbering between trees
 // (the --base comparison keys on car|style|check|a|b).
-import { FIT, eachNear, closestOnTri } from "./fit-geom.mjs";
+import { FIT, eachNear, closestOnTri, findRoot } from "./fit-geom.mjs";
 
 const TYRE_MATS = new Set([22, 33]);   // SURFACES.rubber, SURFACES.sidewall (js/car/car-materials.js)
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const mm = (m) => Math.round(m * 10000) / 10;   // metres -> mm, 0.1 mm
 const at = (p) => p ? [r3(p[0]), r3(p[1]), r3(p[2])] : null;
-
-function find(p, i) { while (p[i] !== i) { p[i] = p[p[i]]; i = p[i]; } return i; }
 
 // Unique welded vertices of a piece, as positions [x,y,z,...].
 function pieceVerts(A, p) {
@@ -40,9 +38,9 @@ export function gaps(A) {
     for (let i = 0; i < V.length; i += 3) {
       eachNear(A, V[i], V[i + 1], V[i + 2], r, (t) => {
         const q = A.piece[t];
-        if (q === p.id || find(par, q) === find(par, p.id) && A.sec[t] === p.sec) return;
+        if (q === p.id || findRoot(par, q) === findRoot(par, p.id) && A.sec[t] === p.sec) return;
         if (closestOnTri(A.T, t, V[i], V[i + 1], V[i + 2], cp) > r) return;
-        const ra = find(par, p.id), rb = find(par, q);
+        const ra = findRoot(par, p.id), rb = findRoot(par, q);
         if (ra !== rb) par[rb] = ra;
         if (A.sec[t] !== p.sec) {
           const a = A.S.names[p.sec], b = A.S.names[A.sec[t]], k = a < b ? a + "|" + b : b + "|" + a;
@@ -61,9 +59,9 @@ export function gaps(A) {
     for (const p of P) {
       const V = verts[p.id];
       for (let i = 0; i < V.length; i += 3) {
-        const q = insideOf(A, V[i], V[i + 1], V[i + 2], (t) => find(par, A.piece[t]) === find(par, p.id));
+        const q = insideOf(A, V[i], V[i + 1], V[i + 2], (t) => findRoot(par, A.piece[t]) === findRoot(par, p.id));
         if (q < 0) continue;
-        par[find(par, q)] = find(par, p.id); joined++;
+        par[findRoot(par, q)] = findRoot(par, p.id); joined++;
         break;
       }
     }
@@ -73,9 +71,9 @@ export function gaps(A) {
   let main = -1, bestA = -1;
   for (const p of P) if (p.sec === chassisIdx && p.area > bestA) { bestA = p.area; main = p.id; }
   if (main < 0) for (const p of P) if (p.area > bestA) { bestA = p.area; main = p.id; }
-  const mainRoot = find(par, main), clusters = new Map();
+  const mainRoot = findRoot(par, main), clusters = new Map();
   for (const p of P) {
-    const root = find(par, p.id);
+    const root = findRoot(par, p.id);
     if (root === mainRoot) continue;
     if (!clusters.has(root)) clusters.set(root, []);
     clusters.get(root).push(p);
