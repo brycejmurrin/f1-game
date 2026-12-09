@@ -6,7 +6,7 @@
 // debugging gap map, issue #2966 / PR #2959). OfflineAudioContext is the
 // deterministic way to assert what the graph actually emits.
 //
-// Tolerance (justified): we take GameAudio.fundamentalHz() (the scheduled
+// Tolerance (justified): we take GameAudio.probe.fundamentalHz() (the scheduled
 // engA / sample-rate aim) as ground truth, then find the magnitude peak in a
 // ±12 % window around it. The synth always runs engC an octave below and a
 // formant EQ + lowpass move energy around the pure oscillator Hz, so a global
@@ -124,7 +124,7 @@ test("OfflineAudioContext engine pitch tracks rev; screech layer crossfade is au
         GameAudio.setEngine(rev, 0, false, 0.55, gear, {
           slip: 1, ax: 0, onKerb: false, wet: false, throttle: 1, brake: 0,
         });
-        return GameAudio.fundamentalHz();
+        return GameAudio.probe.fundamentalHz();
       });
       const buf = await GameAudio.renderOffline();
       return { samples: buf.getChannelData(0), scheduled };
@@ -152,7 +152,7 @@ test("OfflineAudioContext engine pitch tracks rev; screech layer crossfade is au
           slip: 1, ax: 0, onKerb: false, wet: false, throttle: 0.2, brake: 0,
         });
         GameAudio.setSkid(0.85, false);
-        return GameAudio.skidLevel();
+        return GameAudio.probe.skidLevel();
       });
       const buf = await GameAudio.renderOffline();
       return { level, samples: buf.getChannelData(0) };

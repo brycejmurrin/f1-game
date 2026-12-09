@@ -2414,6 +2414,92 @@ var GameAudio = (function () {
     return r;
   }
   adoptAudioLayers();
+  const probe = {   // read-only test/agent probes: GameAudio.probe.* (#9575)
+    // Test hook: mix-duck latch under announcer/radio (Job 5). sfx is the
+    // composed bus target; lin / attackTau / releaseTau are the ramp contract.
+    mixDuck() { return mix.snapshot(); },
+    // Test hook: the airflow layer's live gain. It sits on sfxBus, so
+    // centroidHz() (which taps engGain, upstream of the bus) cannot see it —
+    // this is the only way to assert the layer actually tracks speed.
+    windLevel() { return windGain ? +(windGain._apexAimTgt ?? windGain.gain.value) : 0; },
+    // Same shape as windLevel: the rev-limiter chop lives on limGain, which
+    // feeds engGain.gain on the audio thread, so nothing downstream of the
+    // engine output can observe its depth.
+    limiterDepth() { return limGain ? +limGain.gain.value : 0; },
+    // Seconds the TOP-GEAR cut has been held (null below top gear or off the
+    // gate): the fade's clock, so a test can watch the burst end.
+    limiterHeld() { return limSince == null ? null : +(ctx.currentTime - limSince).toFixed(3); },
+    // The chop RATE, which is where the top half of the LIMITER trim goes once
+    // the depth has saturated at a full ignition cut.
+    limiterHz() { return limOsc ? +limOsc.frequency.value.toFixed(2) : 0; },
+    // The cut's pitch sag, in cents of swing, and the levels behind the trims.
+    limiterCents() { return limPitch ? +limPitch.gain.value.toFixed(3) : 0; },
+    ersLevel() { return typeof ErsLayer !== "undefined" && ErsLayer.deployLevel ? +ErsLayer.deployLevel() || 0 : 0; },
+    ersAudio() { return (typeof ErsLayer !== "undefined" && ErsLayer.inspect) ? ErsLayer.inspect() : null; },
+    harvestLevel() { return harvGain ? +harvGain.gain.value : 0; },
+    harvestCoastLevel() { return +harvCoastLevel.toFixed(5); },
+    harvestBrakeLevel() { return +harvBrakeLevel.toFixed(5); },
+    cylCutDepth() { return cylCutGain ? +cylCutGain.gain.value : 0; },
+    skidLevel() { return skidGain ? +(skidGain._apexSkidV ?? skidGain.gain.value) : 0; },
+    boostState() { return { fired: boostFired, peak: +boostPeak.toFixed(4) }; },
+    // The engine core's live lowpass corner, so the BRIGHTNESS trim's ceiling
+    // is assertable rather than a thing you can only hear.
+    engineCut() { return engFilter ? Math.round(engFilter.frequency.value) : 0; },
+    // The core's own gain, which is (level - limiterDepth): the pair is what
+    // says whether the rev-limiter gate cuts the note or inverts it.
+    engineLevel() { return engGain ? +engGain.gain.value : 0; },
+    // Same shape again: the sub-octave sits on its own gain straight into
+    // sfxBus, so centroidHz() (which taps engGain) cannot see it either.
+    subLevel() { return subOctGain ? +subOctGain.gain.value : 0; },
+    // Crackles emitted since boot, and when the next one is due. One-shots have
+    // no persistent node to read, so this is the only way to observe the layer.
+    overrunState() { return { fired: overrunFired, nextAt: +overrunT.toFixed(3), now: +now().toFixed(3) }; },
+    // The braking cue has no persistent node to read (see brakeCue), so this is
+    // the only way to assert the layer: blips emitted, the live urgency, and
+    // when the next one is due against the clock it is scheduled on.
+    brakeCueState: cues.brakeCueState,
+    driveCueState: cues.driveCueState,
+    // Same shape for the other one-shots the tune reaches: wastegate dumps
+    // (and how long the engine has been under load, which arms them) and the
+    // gear-shift crack with the level the SHIFT trim gave the last one.
+    wastegateState() { return { fired: wasteFired, pullT: +pullT.toFixed(3) }; },
+    shiftState() { return { fired: shiftFired, peak: +shiftPeak.toFixed(4) }; },
+    // The gravel modulation's live depth (a swing on engGain.gain, invisible
+    // downstream) and its crank rate; and the brake roar's live gain.
+    gravelDepth() { return gravGain ? +gravGain.gain.value : 0; },
+    gravelHz() { return gravOsc ? +gravOsc.frequency.value.toFixed(2) : 0; },
+    brakeLevel() { return brakeGain ? +brakeGain.gain.value : 0; },
+    subHz() { return subOctOsc ? +subOctOsc.frequency.value : 0; },
+    // The DETUNE trim as it lands on the sample source, in cents.
+    detuneCents() { return engSrcIdle && engSrcIdle.detune ? +engSrcIdle.detune.value.toFixed(4) : 0; },
+    rate() { return (engSrcIdle && engSrcIdle.playbackRate) ? +engSrcIdle.playbackRate.value : 0; },   // exact: tools/check/audio-test.cjs and the tune tests take ratios of it
+    // Last scheduled engine fundamental (Hz): sample-core from rate/period,
+    // synth-core from engA's aim target. OfflineAudioContext pitch tests use
+    // this as the ground truth the rendered spectrum must sit near (#2966).
+    fundamentalHz() {
+      if (usingSamples && enginePeriod > 1 && lastRate > 0) return (ctx.sampleRate * lastRate) / enginePeriod;
+      if (engA && engA.frequency) return +(engA.frequency._apexAimTgt ?? engA.frequency.value);
+      return 0;
+    },
+    centroidHz() {
+      if (!ctx || !engineOn || !engGain) return 0;
+      if (!dbgAnalyser) {
+        // Lazy debug tap (test-only): made on first read, torn down with the engine in stopEngine.
+        dbgAnalyser = ctx.createAnalyser();
+        dbgAnalyser.fftSize = 16384;
+        dbgAnalyser.smoothingTimeConstant = 0;   // instantaneous spectrum for clean test reads
+        engGain.connect(dbgAnalyser);
+      }
+      const n = dbgAnalyser.frequencyBinCount, arr = new Float32Array(n);
+      dbgAnalyser.getFloatFrequencyData(arr);
+      let num = 0, den = 0;
+      for (let i = 1; i < n; i++) { const m = Math.pow(10, arr[i] / 20); num += (i * ctx.sampleRate / dbgAnalyser.fftSize) * m; den += m; }
+      return den > 0 ? Math.round(num / den) : 0;
+    },
+    // debug/telemetry: lets tests confirm the recorded engine samples loaded
+    debug() { return { contextState: ctx ? ctx.state : "uninitialised", samplesReady, usingSamples, engineOn, voice: voiceName,
+      limSwing: limGain ? limGain._apexLimTgt ?? 0 : null, surfSched, loop: engSrcIdle ? { s: +engSrcIdle.loopStart.toFixed(2), e: +engSrcIdle.loopEnd.toFixed(2), win: engWin && [+engWin.start.toFixed(2), +engWin.end.toFixed(2)] } : null }; },
+  };
   return {
     onInterrupted,
     init,
@@ -2548,94 +2634,8 @@ var GameAudio = (function () {
     sourceCounts,
     setSfxVolume,
     setSfxEnabled: setSfxEnabledPublic,
-    // Test hook: mix-duck latch under announcer/radio (Job 5). sfx is the
-    // composed bus target; lin / attackTau / releaseTau are the ramp contract.
-    mixDuck() { return mix.snapshot(); },
     setMusicVolume,
     volumes,
-    // Test hook: the airflow layer's live gain. It sits on sfxBus, so
-    // centroidHz() (which taps engGain, upstream of the bus) cannot see it —
-    // this is the only way to assert the layer actually tracks speed.
-    windLevel() { return windGain ? +(windGain._apexAimTgt ?? windGain.gain.value) : 0; },
-    // Same shape as windLevel: the rev-limiter chop lives on limGain, which
-    // feeds engGain.gain on the audio thread, so nothing downstream of the
-    // engine output can observe its depth.
-    limiterDepth() { return limGain ? +limGain.gain.value : 0; },
-    // Seconds the TOP-GEAR cut has been held (null below top gear or off the
-    // gate): the fade's clock, so a test can watch the burst end.
-    limiterHeld() { return limSince == null ? null : +(ctx.currentTime - limSince).toFixed(3); },
-    // The chop RATE, which is where the top half of the LIMITER trim goes once
-    // the depth has saturated at a full ignition cut.
-    limiterHz() { return limOsc ? +limOsc.frequency.value.toFixed(2) : 0; },
-    // The cut's pitch sag, in cents of swing, and the levels behind the trims.
-    limiterCents() { return limPitch ? +limPitch.gain.value.toFixed(3) : 0; },
-    ersLevel() {
-      return typeof ErsLayer !== "undefined" && ErsLayer.deployLevel ? +ErsLayer.deployLevel() || 0 : 0;
-    },
-    ersAudio() { return (typeof ErsLayer !== "undefined" && ErsLayer.inspect) ? ErsLayer.inspect() : null; },
-    harvestLevel() { return harvGain ? +harvGain.gain.value : 0; },
-    harvestCoastLevel() { return +harvCoastLevel.toFixed(5); },
-    harvestBrakeLevel() { return +harvBrakeLevel.toFixed(5); },
-    cylCutDepth() { return cylCutGain ? +cylCutGain.gain.value : 0; },
-    skidLevel() { return skidGain ? +(skidGain._apexSkidV ?? skidGain.gain.value) : 0; },
-    boostState() { return { fired: boostFired, peak: +boostPeak.toFixed(4) }; },
-    // The engine core's live lowpass corner, so the BRIGHTNESS trim's ceiling
-    // is assertable rather than a thing you can only hear.
-    engineCut() { return engFilter ? Math.round(engFilter.frequency.value) : 0; },
-    // The core's own gain, which is (level - limiterDepth): the pair is what
-    // says whether the rev-limiter gate cuts the note or inverts it.
-    engineLevel() { return engGain ? +engGain.gain.value : 0; },
-    // Same shape again: the sub-octave sits on its own gain straight into
-    // sfxBus, so centroidHz() (which taps engGain) cannot see it either.
-    subLevel() { return subOctGain ? +subOctGain.gain.value : 0; },
-    // Crackles emitted since boot, and when the next one is due. One-shots have
-    // no persistent node to read, so this is the only way to observe the layer.
-    overrunState() { return { fired: overrunFired, nextAt: +overrunT.toFixed(3), now: +now().toFixed(3) }; },
-    // The braking cue has no persistent node to read (see brakeCue), so this is
-    // the only way to assert the layer: blips emitted, the live urgency, and
-    // when the next one is due against the clock it is scheduled on.
-    brakeCueState: cues.brakeCueState,
-    driveCueState: cues.driveCueState,
-    // Same shape for the other one-shots the tune reaches: wastegate dumps
-    // (and how long the engine has been under load, which arms them) and the
-    // gear-shift crack with the level the SHIFT trim gave the last one.
-    wastegateState() { return { fired: wasteFired, pullT: +pullT.toFixed(3) }; },
-    shiftState() { return { fired: shiftFired, peak: +shiftPeak.toFixed(4) }; },
-    // The gravel modulation's live depth (a swing on engGain.gain, invisible
-    // downstream) and its crank rate; and the brake roar's live gain.
-    gravelDepth() { return gravGain ? +gravGain.gain.value : 0; },
-    gravelHz() { return gravOsc ? +gravOsc.frequency.value.toFixed(2) : 0; },
-    brakeLevel() { return brakeGain ? +brakeGain.gain.value : 0; },
-    subHz() { return subOctOsc ? +subOctOsc.frequency.value : 0; },
-    // The DETUNE trim as it lands on the sample source, in cents.
-    detuneCents() { return engSrcIdle && engSrcIdle.detune ? +engSrcIdle.detune.value.toFixed(4) : 0; },
-    rate() { return (engSrcIdle && engSrcIdle.playbackRate) ? +engSrcIdle.playbackRate.value : 0; },   // exact: tools/check/audio-test.cjs and the tune tests take ratios of it
-    // Last scheduled engine fundamental (Hz): sample-core from rate/period,
-    // synth-core from engA's aim target. OfflineAudioContext pitch tests use
-    // this as the ground truth the rendered spectrum must sit near (#2966).
-    fundamentalHz() {
-      if (usingSamples && enginePeriod > 1 && lastRate > 0) return (ctx.sampleRate * lastRate) / enginePeriod;
-      if (engA && engA.frequency) return +(engA.frequency._apexAimTgt ?? engA.frequency.value);
-      return 0;
-    },
-    centroidHz() {
-      if (!ctx || !engineOn || !engGain) return 0;
-      if (!dbgAnalyser) {
-        // Lazy debug tap (test-only caller): created on first read, torn down
-        // with the engine in stopEngine like before.
-        dbgAnalyser = ctx.createAnalyser();
-        dbgAnalyser.fftSize = 16384;
-        dbgAnalyser.smoothingTimeConstant = 0;   // instantaneous spectrum for clean test reads
-        engGain.connect(dbgAnalyser);
-      }
-      const n = dbgAnalyser.frequencyBinCount, arr = new Float32Array(n);
-      dbgAnalyser.getFloatFrequencyData(arr);
-      let num = 0, den = 0;
-      for (let i = 1; i < n; i++) { const m = Math.pow(10, arr[i] / 20); num += (i * ctx.sampleRate / dbgAnalyser.fftSize) * m; den += m; }
-      return den > 0 ? Math.round(num / den) : 0;
-    },
-    // debug/telemetry: lets tests confirm the recorded engine samples loaded
-    debug() { return { contextState: ctx ? ctx.state : "uninitialised", samplesReady, usingSamples, engineOn, voice: voiceName,
-      limSwing: limGain ? limGain._apexLimTgt ?? 0 : null, surfSched, loop: engSrcIdle ? { s: +engSrcIdle.loopStart.toFixed(2), e: +engSrcIdle.loopEnd.toFixed(2), win: engWin && [+engWin.start.toFixed(2), +engWin.end.toFixed(2)] } : null }; },
+    probe, debug: () => probe.debug(), rate: () => probe.rate(), centroidHz: () => probe.centroidHz(),   // trio: skill audio-debug
   };
 })();

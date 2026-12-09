@@ -680,11 +680,11 @@ test("a rebuild forgets the old clock: revFlare and the limiter hold clock resta
   contexts[0].currentTime = 100;
   A.setEngine(0.99, 0, false, 0.95, 8, {});
   A.shift(false);
-  assert.equal(A.limiterHeld(), 0, "precondition: the top-gear cut began on the old clock");
+  assert.equal(A.probe.limiterHeld(), 0, "precondition: the top-gear cut began on the old clock");
   assert.ok(A.carSfx().revFlare > 0, "precondition: the downshift flare is live");
   fireDeviceChange(); await wait(DEVICE_REBUILD_DEBOUNCE_MS + 60); await flush();
   assert.equal(contexts.length, 2, "precondition: rebuilt");
-  assert.equal(A.limiterHeld(), null, "limSince is not a timestamp of the closed context");
+  assert.equal(A.probe.limiterHeld(), null, "limSince is not a timestamp of the closed context");
   assert.equal(A.carSfx().revFlare, 0);
 });
 
@@ -968,18 +968,18 @@ test("a rebuild resets the BRAKE CUE and driving-cue clocks to the new context (
   A.init(); await flush(); A.startEngine();
   contexts[0].currentTime = 600;
   A.brakeCue(1); A.driveBrakeTone(1);
-  assert.ok(A.brakeCueState().nextAt > 600, "precondition: the cue is stamped on the old clock");
-  assert.ok(A.driveCueState().nextAt > 600, "precondition: the driving cue is stamped on the old clock");
+  assert.ok(A.probe.brakeCueState().nextAt > 600, "precondition: the cue is stamped on the old clock");
+  assert.ok(A.probe.driveCueState().nextAt > 600, "precondition: the driving cue is stamped on the old clock");
   fireDeviceChange(); await wait(DEVICE_REBUILD_DEBOUNCE_MS + 60); await flush();
   assert.equal(contexts.length, 2, "precondition: rebuilt");
-  assert.ok(A.brakeCueState().nextAt < 1, "cueT is not a stamp of the closed clock");
-  assert.ok(A.driveCueState().nextAt < 1, "driveCueT is not either");
-  const before = A.brakeCueState().fired;
+  assert.ok(A.probe.brakeCueState().nextAt < 1, "cueT is not a stamp of the closed clock");
+  assert.ok(A.probe.driveCueState().nextAt < 1, "driveCueT is not either");
+  const before = A.probe.brakeCueState().fired;
   A.brakeCue(1);
-  assert.equal(A.brakeCueState().fired, before + 1, "BRAKE CUE fires on the new clock");
-  const dBefore = A.driveCueState().brakeFired;
+  assert.equal(A.probe.brakeCueState().fired, before + 1, "BRAKE CUE fires on the new clock");
+  const dBefore = A.probe.driveCueState().brakeFired;
   A.driveBrakeTone(1);
-  assert.equal(A.driveCueState().brakeFired, dBefore + 1, "the driving cue fires on the new clock");
+  assert.equal(A.probe.driveCueState().brakeFired, dBefore + 1, "the driving cue fires on the new clock");
 });
 
 test("a rain teardown that straddles a rebuild leaves the new context's rain state alone (#6886 row 10)", async () => {

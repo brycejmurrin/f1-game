@@ -2052,7 +2052,7 @@ const api = {
   },
 
   // audio() — the engine voice, the player tune and the layer switches in one
-  // read. `debug` is GameAudio.debug()'s existing bundle; the rest is the tuner
+  // read. `debug` is GameAudio.probe.debug()'s existing bundle; the rest is the tuner
   // surface (js/audio/engine.js), which had no hook at all before it had a UI.
   //
   //   __apex.audio()                          // { profile, voice, tune, layers, … }
@@ -2072,8 +2072,8 @@ const api = {
     return noAudio() || { ok: true, profile: GameAudio.profile(), profiles: GameAudio.profiles(),
       voice: GameAudio.voiceName(), voices: GameAudio.voices(),
       tune: GameAudio.tune(), range: GameAudio.tuneRange(), defaults: GameAudio.tuneDefaults(),
-      layers: GameAudio.layers(), rate: GameAudio.rate(), limiterDepth: GameAudio.limiterDepth(), windLevel: GameAudio.windLevel(),
-      gravelDepth: GameAudio.gravelDepth(), brakeLevel: GameAudio.brakeLevel(), wastegate: GameAudio.wastegateState(), debug: GameAudio.debug() };
+      layers: GameAudio.layers(), rate: GameAudio.probe.rate(), limiterDepth: GameAudio.probe.limiterDepth(), windLevel: GameAudio.probe.windLevel(),
+      gravelDepth: GameAudio.probe.gravelDepth(), brakeLevel: GameAudio.probe.brakeLevel(), wastegate: GameAudio.probe.wastegateState(), debug: GameAudio.probe.debug() };
   },
   audioTune(patch) {
     return noAudio() || GameAudio.setTune(patch);

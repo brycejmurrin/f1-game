@@ -135,35 +135,35 @@ test("overrun (lift) timbre is darker than on-throttle at the same rev", async (
   const { GameAudio: A } = await sampleEngine();
   const rev = 0.7, speed = 0.65, gear = 5;
   A.setEngine(rev, 0, false, speed, gear, { throttle: 1, ax: 4, axStd: 4 });
-  const onThrottle = A.engineCut();
-  const onLvl = A.engineLevel();
+  const onThrottle = A.probe.engineCut();
+  const onLvl = A.probe.engineLevel();
   A.setEngine(rev, 0, false, speed, gear, { throttle: 0, ax: -4, brake: 0 });
-  const liftCut = A.engineCut();
-  const liftLvl = A.engineLevel();
+  const liftCut = A.probe.engineCut();
+  const liftLvl = A.probe.engineLevel();
   assert.ok(liftCut < onThrottle * 0.95, `lift cut ${liftCut} must sit below on-throttle ${onThrottle}`);
   assert.ok(liftLvl < onLvl, `lift level ${liftLvl} must sit below on-throttle ${onLvl}`);
   A.setLayer("overrun", false);
   A.setEngine(rev, 0, false, speed, gear, { throttle: 0, ax: -4, brake: 0 });
-  assert.ok(A.engineCut() > liftCut, "overrun layer off restores the brighter closed-throttle colour");
+  assert.ok(A.probe.engineCut() > liftCut, "overrun layer off restores the brighter closed-throttle colour");
   A.setLayer("overrun", true);
 });
 
 test("an upshift dips the engine then recovers; the rev limiter chops at redline", async () => {
   const { GameAudio: A, ctxTime } = await sampleEngine();
   for (let i = 0; i < 4; i++) A.setEngine(0.7, 0, false, 0.6, 5, {});
-  const base = A.engineLevel();
+  const base = A.probe.engineLevel();
   A.shift(true);
   A.setEngine(0.7, 0, false, 0.6, 5, {});
-  const ducked = A.engineLevel();
+  const ducked = A.probe.engineLevel();
   assert.ok(ducked < base * 0.7, `shift duck must cut the note (${ducked} vs ${base})`);
   for (let i = 0; i < 40; i++) { ctxTime(0.02); A.setEngine(0.7, 0, false, 0.6, 5, {}); }
-  assert.ok(A.engineLevel() > ducked * 1.2, "duck recovers after ~0.12 s tau");
-  assert.ok(Math.abs(A.engineLevel() - base) < base * 0.05, "recovered level returns near the pre-shift base");
+  assert.ok(A.probe.engineLevel() > ducked * 1.2, "duck recovers after ~0.12 s tau");
+  assert.ok(Math.abs(A.probe.engineLevel() - base) < base * 0.05, "recovered level returns near the pre-shift base");
 
   A.setEngine(0.99, 0, false, 0.9, 7, {});
-  assert.ok(A.limiterDepth() > 0, "rev limiter must chop above 98.5% revs at speed");
+  assert.ok(A.probe.limiterDepth() > 0, "rev limiter must chop above 98.5% revs at speed");
   A.setEngine(0.8, 0, false, 0.9, 7, {});
-  assert.equal(A.limiterDepth(), 0, "below the gate the chop is gone");
+  assert.equal(A.probe.limiterDepth(), 0, "below the gate the chop is gone");
 });
 
 test("setEngine allocates zero nodes on a steady per-frame update", async () => {
@@ -188,7 +188,7 @@ test("two setEngine calls at one clock tick do not fake a decel (full-pack harve
   ctxTime(1 / 60);
   A.setEngine(0.6, 0, false, 0.60, 5, ph);
   A.setEngine(0.6, 0, false, 0.59, 5, ph);   // same currentTime: dt would clamp to 0.001 => decel 10/s
-  assert.equal(A.cylCutDepth(), 0, "a same-tick speed wobble must not open the harvest clip");
+  assert.equal(A.probe.cylCutDepth(), 0, "a same-tick speed wobble must not open the harvest clip");
 });
 
 // Rival engine notes and the field-contact pool moved into rivals.js. This pins

@@ -131,22 +131,22 @@ test("setSkid follows the slip map, glides, and lands an exact 0", async () => {
   // Scalar path: race-normalised intensity (no second SQUEAL_THRESH). Raw axes
   // still go through squealFromSlip — see the {lat,long} checks below.
   A.setSkid(0.6, false);
-  assert.ok(A.skidLevel() > 0, "a race intensity past 0 is audible");
-  assert.equal(A.skidLevel(), 0.6 * 0.16, "scalar setSkid gain is over * dry gain");
+  assert.ok(A.probe.skidLevel() > 0, "a race intensity past 0 is audible");
+  assert.equal(A.probe.skidLevel(), 0.6 * 0.16, "scalar setSkid gain is over * dry gain");
   A.setSkid(0.08, false);
-  assert.ok(A.skidLevel() > 0, "small positive race intensity still squeals (onset at 0.10 rad)");
+  assert.ok(A.probe.skidLevel() > 0, "small positive race intensity still squeals (onset at 0.10 rad)");
   A.setSkid(0, false);
-  assert.equal(A.skidLevel(), 0, "intensity 0 is silent");
+  assert.equal(A.probe.skidLevel(), 0, "intensity 0 is silent");
   A.setSkid({ lat: 0.08, long: 0, wet: false });
-  assert.equal(A.skidLevel(), 0, "raw axes still honour SQUEAL_THRESH");
+  assert.equal(A.probe.skidLevel(), 0, "raw axes still honour SQUEAL_THRESH");
   A.setSkid({ lat: 0.2, long: 0.5, wet: false });
-  const mid = A.skidLevel();
+  const mid = A.probe.skidLevel();
   A.setSkid({ lat: 0.2, long: 0.8, wet: false });
-  assert.ok(A.skidLevel() > mid, "more long slip raises the live gain");
+  assert.ok(A.probe.skidLevel() > mid, "more long slip raises the live gain");
   const pitch = A.skidPitch();
   assert.ok(pitch > 760, `pitch ${pitch} should sit above the dry rest`);
   A.setSkid(0, false);
-  assert.equal(A.skidLevel(), 0, "release lands an exact 0");
+  assert.equal(A.probe.skidLevel(), 0, "release lands an exact 0");
 });
 
 test("scalar setSkid lifts pitch from carSfx lock without {lat,long}", async () => {
@@ -170,7 +170,7 @@ test("setSkid ramps via setTargetAtTime and creates no nodes per frame", async (
   const filt = [...live].find((n) => n.kind === "biquad" && Math.abs(n.Q.value - 1.4) < 1e-9);
   assert.ok(filt, "precondition: skid bandpass (Q 1.4) exists");
   A.setSkid(0.4, false);
-  const gainNode = [...live].find((n) => n.kind === "gain" && Math.abs(n.gain.value - A.skidLevel()) < 1e-12);
+  const gainNode = [...live].find((n) => n.kind === "gain" && Math.abs(n.gain.value - A.probe.skidLevel()) < 1e-12);
   assert.ok(gainNode, "precondition: skid gain found");
   assert.equal(gainNode.gain.lastMethod, "target", "onset is a glide, not a .value poke");
   assert.equal(filt.frequency.lastMethod, "target", "pitch is a glide");

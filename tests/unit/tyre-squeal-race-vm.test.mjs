@@ -56,7 +56,7 @@ test("race-normalised intensity 0.10 (onset at 0.10 rad) makes skidLevel audible
     pin(player, "wheelLock", 0);
     g.step(3);
     assert.equal(player.skidIntensity, 0.10);
-    const level = sb.GameAudio.skidLevel();
+    const level = sb.GameAudio.probe.skidLevel();
     assert.ok(level > 0,
       `skidLevel=${level} at race intensity 0.10: second SQUEAL_THRESH still silencing onset`);
     assert.ok(Math.abs(level - 0.10 * 0.16) < 1e-9, `expected dry gain 0.016, got ${level}`);
@@ -94,10 +94,10 @@ test("squeal onset is 0.10 rad body slip: below it the tyres are silent, above i
     pin(player, "wheelLock", 0);
     pin(player, "skidIntensity", squealIntensity(0.09));
     g.step(3);
-    assert.equal(sb.GameAudio.skidLevel(), 0, "0.09 rad slip must be silent");
+    assert.equal(sb.GameAudio.probe.skidLevel(), 0, "0.09 rad slip must be silent");
     pin(player, "skidIntensity", squealIntensity(0.11));
     g.step(3);
-    assert.ok(sb.GameAudio.skidLevel() > 0, "0.11 rad slip must squeal");
+    assert.ok(sb.GameAudio.probe.skidLevel() > 0, "0.11 rad slip must squeal");
   } finally { g.close(); }
 });
 
