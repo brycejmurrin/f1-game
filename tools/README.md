@@ -131,7 +131,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/screenshot-gallery.cjs** | Shared offline screenshot pages: native navigation, image expansion and responsive cards, without scripts. | — |
 | **lib/session-contracts.mjs** | Normalize hosted tool envelopes and diagnose session capability prerequisites without calling remote services. | check-changes |
 | **lib/shot-match.mjs** | Pure matcher: where and at what SCALE a live element's pixels appear in a phone screenshot (zero-mean NCC). | — |
-| **lib/solid-in-road.cjs** | Solid-in-road audit: `solidsInRoad(track, prims)` lists shipped prop/glass prims whose XZ hull stands on tarmac. | scenery-dress |
+| **lib/solid-in-road.cjs** | Solid-in-road audit: `solidsInRoad(track, prims, mesh)` finds shipped prop/glass primitives that stand on the tarmac. | scenery-dress |
 | **lib/stats.mjs** | One owner for the copied median/quantile/mean helpers; an empty input answers null (tools/perf/lib keeps NaN). | — |
 | **lib/stuck-census.mjs** | Per-car AI stuck / rescue event tracker (pure; the VM loop lives in tools/check/ai-stuck.mjs). | ai-racecraft |
 | **lib/survey-scenarios.mjs** | Named survey locations, camera recipes and bounded reproducible scenario plans. | — |
