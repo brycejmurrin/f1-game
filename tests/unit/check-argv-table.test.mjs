@@ -11,10 +11,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import * as cliArgs from "../../tools/lib/cli-args.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const D = "DFLT";
 
 // Each probe: argv, then what flag("x", "DFLT") returns.
@@ -48,40 +47,29 @@ const FILES = {
   "ai-strategy-census": "any", "ai-tactics": "definedDash2", "episode-diff": "defined",
 };
 
-/** The file's reader: the hand-rolled `const flag = …` evaluated as written, or the cli-args preset it names. */
+/** The cli-args preset the file names (the table was recorded from the hand-rolled copies, e51c5c81). */
 function reader(file) {
   const src = fs.readFileSync(path.join(ROOT, "tools/check", `${file}.mjs`), "utf8");
   const preset = src.match(/makeFlags\(argv, null, LEGACY_ARGV\.(\w+)\)/);
-  if (preset) {
-    assert.ok(cliArgs.LEGACY_ARGV?.[preset[1]], `${file}: LEGACY_ARGV.${preset[1]} exists`);
-    return { kind: preset[1], make: (argv) => cliArgs.makeFlags(argv, null, cliArgs.LEGACY_ARGV[preset[1]]) };
-  }
-  const def = src.match(/const flag = \([^)]*\) => \{[\s\S]*?\};/);
-  assert.ok(def, `${file}: neither a LEGACY_ARGV preset nor a hand-rolled flag()`);
-  // eslint-disable-next-line no-new-func
-  return { kind: null, make: (argv) => ({ flag: new Function("argv", `${def[0]}\nreturn flag;`)(argv) }) };
+  assert.ok(preset, `${file}: reads argv through makeFlags(argv, null, LEGACY_ARGV.<kind>)`);
+  assert.ok(cliArgs.LEGACY_ARGV[preset[1]], `${file}: LEGACY_ARGV.${preset[1]} exists`);
+  return { kind: preset[1], make: (argv) => cliArgs.makeFlags(argv, null, cliArgs.LEGACY_ARGV[preset[1]]) };
 }
 
 for (const [file, kind] of Object.entries(FILES)) {
   test(`tools/check/${file}.mjs reads argv as recorded (${kind})`, () => {
     const r = reader(file);
-    if (r.kind) assert.equal(r.kind, kind, `${file}: preset matches the recorded drift`);
+    assert.equal(r.kind, kind, `${file}: preset matches the recorded drift`);
     const got = Object.fromEntries(Object.entries(PROBES).map(([k, argv]) => [k, r.make(argv).flag("x", D)]));
     assert.deepEqual(got, KINDS[kind]);
   });
 }
 
-// has("x"): bare only, `--x=1` is not seen. ai-pace and episode-diff define one; the rest call argv.includes inline.
+// has("x"): bare only, `--x=1` is not seen. ai-pace and episode-diff take it from the preset; the rest call argv.includes inline.
 const HAS = { eq: false, space: true, bare: true, no: false, unknown: false };
 for (const file of ["ai-pace", "episode-diff"]) {
   test(`tools/check/${file}.mjs has() reads argv as recorded`, () => {
-    const src = fs.readFileSync(path.join(ROOT, "tools/check", `${file}.mjs`), "utf8");
-    const def = src.match(/const has = \(name\) => argv\.includes\("--" \+ name\);/);
-    const preset = src.match(/makeFlags\(argv, null, LEGACY_ARGV\.(\w+)\)/);
-    assert.ok(def || /\bhas\b[^=]*\} = makeFlags\(argv, null, LEGACY_ARGV/.test(src), `${file}: has() from its own line or the preset`);
-    // eslint-disable-next-line no-new-func
-    const make = def ? (argv) => new Function("argv", `${def[0]}\nreturn has;`)(argv)
-      : (argv) => cliArgs.makeFlags(argv, null, cliArgs.LEGACY_ARGV[preset[1]]).has;
+    const make = (argv) => reader(file).make(argv).has;
     const got = Object.fromEntries(Object.keys(HAS).map((k) => [k, make(PROBES[k])("x")]));
     assert.deepEqual(got, HAS);
   });

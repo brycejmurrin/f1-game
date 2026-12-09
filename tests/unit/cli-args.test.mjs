@@ -103,3 +103,15 @@ test("rulebook CLIs: --help exits 0 within 10 s; --definitely-not-a-flag exits 2
   if (r.status !== 0 || !/usage/.test(r.stdout)) bad.push(`ratchets --help -> ${r.status ?? r.signal}`);
   assert.deepEqual(bad, []);
 });
+
+test("LEGACY_ARGV presets: bare names, no = form, unknown flags pass, takes() per drift (#9578)", async () => {
+  const { LEGACY_ARGV } = await import("../../tools/lib/cli-args.mjs");
+  const f = makeFlags(["--team", "rb", "--out=x", "--bogus"], null, LEGACY_ARGV.dash2);
+  assert.equal(f.flag("team", "d"), "rb");
+  assert.equal(f.flag("out", "d"), "d");
+  assert.ok(f.has("bogus") && !f.has("out"));
+  assert.equal(makeFlags(["--a", "--b"], null, LEGACY_ARGV.any).flag("a", "d"), "--b");
+  assert.equal(makeFlags(["--a", ""], null, LEGACY_ARGV.definedDash2).flag("a", "d"), "");
+  // The strict default is untouched by the options.
+  assert.equal(makeFlags(["--team=rb"], KNOWN).flag("--team"), "rb");
+});
