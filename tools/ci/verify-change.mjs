@@ -40,6 +40,7 @@ import { estimateToolingFast, loadTimings, selectToolingFastChanged, TOOLING_FAS
 import { liveCiRuns } from "./live-run-check.mjs";
 import { gitOut } from "../lib/git-run.mjs";
 import { changedPaths, noDeployBaseMessage, resolveDeployBase, untrackedPaths } from "../lib/changed-files.mjs";
+import { makeFlags } from "../lib/cli-args.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
@@ -58,7 +59,8 @@ async function exitAfterOutput(code, output, stream = process.stdout) {
 if (argv.includes("--help") || argv.includes("-h")) await exitAfterOutput(0, USAGE);
 try { validateSelectionArgs(argv, ["--staged", "--json", "--plan", "--fast", "--wait", "--keep-going", "--help", "-h"]); }
 catch (e) { await exitAfterOutput(2, `${e.message}\n${USAGE}`, process.stderr); }
-const flag = (name) => argv.includes(name);
+// Presence only: `--json=1` is not `--json`.
+const flag = makeFlags(argv, null, { eq: false }).has;
 const opt = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
 const JSON_OUT = flag("--json");
 const PREFIX = "[verify-change]";

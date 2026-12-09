@@ -41,6 +41,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ONLY, errorHead, findCall, groupCalls, jsonRows, parseRun, parseSse, parseSseFrames, renderLines, summaryLine } from "../lib/cursor-transcript.mjs";
+import { argReader } from "../lib/cli-args.mjs";
 
 // The stream parser and failure detection live in tools/lib/cursor-transcript.mjs (one copy, shared with the MCP tool).
 export { errorHead, parseSse };
@@ -926,10 +927,8 @@ export async function agentUsage(id) {
   return [`USAGE ${id} tokens=${d.totalUsage?.totalTokens ?? 0} chargedCents=${cents ?? "n/a"} runs=${runs.length}`];
 }
 
-const flag = (args, name, dflt) => {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : dflt;
-};
+// Space form only; the next token is the value even when it is a flag, and a flag at the end reads undefined.
+const flag = (args, name, dflt) => argReader(args, { eq: false, stop: "", missing: "next" })(name, dflt);
 const has = (args, name) => args.includes(name);
 const flagAll = (args, name) => args.flatMap((a, i) => (a === name && args[i + 1] ? [args[i + 1]] : []));
 /** Read a JSON file; JSON.parse's own message can quote the input (a secret), so a bad file gets a fixed message. */
