@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // @doc Worker brief: render from a JSON spec, lint a hand-written one (STOP AT, TIP), refuse a duplicate launch.
 //
-//   node tools/ci/brief.mjs render --spec <spec.json> [--attended] [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>]
+//   node tools/ci/brief.mjs watch <pr>   # the one `WATCH #<pr> <head7> …` line for the PR sentinel
+//   node tools/ci/brief.mjs render --spec <spec.json> [--prompt-out <file>] [--attended] [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>]
 //   node tools/ci/brief.mjs spec --issue <n> [--batch-member mK] [--ask "<Bryce's words>" [--ask-at <time>|now]] [--state "<text>"] [--out <spec.json>]
 //   node tools/ci/brief.mjs launch --issue <n> [--batch-member mK] [--ask …] --admit <N> [--sessions <file>] [render's flags] [--account <key>]
 //   node tools/ci/brief.mjs lint <brief.txt>
@@ -114,6 +115,8 @@ import { api as ghApi } from "./github-api.mjs";
 import { gitRun } from "../lib/git-run.mjs";
 import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
+import { fetchPr } from "./ci-watch.mjs";
+import { prRow } from "./pr-line.mjs";
 import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, blockTexts } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
@@ -123,7 +126,7 @@ import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY } from "./github-api.mjs";
 import { specFromIssue, launchTitle } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file> | --assert-current] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file> | --assert-current] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -553,6 +556,12 @@ export function liveSync(number, { api = ghApi, check = needsSync } = {}) {
   return v.ok ? { head: v.head || pr.json.head.sha, branch, verdict: v.verdict } : { error: `needs-sync could not decide: ${v.error}` };
 }
 
+/** The one `WATCH #<pr> <head7> <state> mergeable=… labels=…` line the PR sentinel is sent (pr-line.mjs's row, one read). Pure. */
+export function watchLine(pr) {
+  const row = prRow(pr);
+  return `WATCH #${row.number} ${row.head.slice(0, 7)} ${row.state} mergeable=${row.mergeable} labels=${row.labels.join(",") || "-"}`;
+}
+
 /** Split rendered output into the text to send and its `LAUNCH:` block. Pure. */
 export function splitLaunch(text) {
   const t = String(text || ""), i = t.search(/^LAUNCH:/m);
@@ -958,7 +967,22 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (!specFile) { log(USAGE); return 2; }
     let spec;
     try { spec = JSON.parse(read(specFile)); } catch (e) { log(`= brief cannot-judge — ${specFile}: ${e.message}`); return 3; }
-    return renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now, env, emit: log });
+    const promptOut = flag(rest, "--prompt-out");
+    if (!promptOut) return renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now, env, emit: log });
+    let rendered = "";
+    const code = renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now, env, emit: (t) => { rendered = t; } });
+    if (code) return code;
+    write(promptOut, `${splitLaunch(rendered).brief.trimEnd()}\n`);
+    log(`= brief prompt-out — wrote ${promptOut} (the send text, no LAUNCH: block); pass its content as create_session prompt`);
+    log(splitLaunch(rendered).launch.trimEnd());
+    return 0;
+  }
+  if (cmd === "watch") {
+    const n = (rest[0] || "").replace(/^#/, "");
+    const r = fetchPr(n, (p) => api(p));
+    if (r.error) { log(`= brief watch cannot-judge — ${r.error}`); return 3; }
+    log(watchLine(r.pr));
+    return 0;
   }
   log(USAGE);
   return 2;
