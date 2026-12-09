@@ -245,11 +245,11 @@ function run(id, opt, env) {
 // CLI
 
 const args = process.argv.slice(2);
-const flag = (name, def) => {
-  const i = args.indexOf(name);
-  return i >= 0 && args[i + 1] != null ? +args[i + 1] : def;
-};
-const opt = { depth: flag("--depth", DEPTH_MIN), adj: flag("--adj", ADJ) };
+// Node >= 22.12 can require() the ESM helper (engines: >=22; CI runs Node 22).
+const { argReader } = require("../lib/cli-args.mjs");
+const argRaw = argReader(args, { eq: false, stop: "" });   // space form only, any next token is the value (as before)
+const num = (name, def) => { const v = argRaw(name); return v !== undefined ? +v : def; };
+const opt = { depth: num("--depth", DEPTH_MIN), adj: num("--adj", ADJ) };
 const asJson = args.includes("--json");
 const gate = args.includes("--gate");
 const why = args.includes("--why");

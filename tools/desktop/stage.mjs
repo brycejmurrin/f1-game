@@ -37,17 +37,16 @@ import { STAGE_DIRS, STAGE_ROOT_FILES, stageExcluded } from "./stage-files.mjs";
 import { minifyStaged, minifyStagedShell } from "./minify.mjs";
 import { buildInto } from "../gen/ensure-built.mjs";
 import { isMain } from "../lib/is-main.mjs";
+import { makeFlags, argReader } from "../lib/cli-args.mjs";
 
 const require = createRequire(import.meta.url);
 const { appVersionFrom, readApexVersion } = require("../../desktop/lib/version.cjs");
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
-const flag = (name) => argv.includes(name);
-const opt = (name) => {
-  const i = argv.indexOf(name);
-  return i >= 0 ? argv[i + 1] : null;
-};
+const { has } = makeFlags(argv, null);   // presence checks (--help, --stamp, ...)
+const readArg = argReader(argv, { eq: false, stop: "", missing: "next" });
+const opt = (name) => readArg(name, null);
 
 // Resolve the longest existing prefix too: an output may not exist yet, but a
 // parent symlink can already point into the source tree. realpath semantics:
@@ -255,7 +254,7 @@ function usage() {
 }
 
 async function main() {
-  if (flag("--help") || flag("-h")) {
+  if (has("--help") || has("-h")) {
     usage();
     process.exit(0);
   }
@@ -265,14 +264,14 @@ async function main() {
     process.exit(2);
   }
   const outAbs = path.isAbsolute(out) ? out : path.join(ROOT, out);
-  const stampOnly = flag("--stamp-only");
+  const stampOnly = has("--stamp-only");
   if (stampOnly) {
     assertStageDest(outAbs, ROOT);
     if (!fs.existsSync(path.join(outAbs, "index.html"))) throw new Error(`stage: --stamp-only: nothing staged at ${outAbs}`);
   }
   // Resolve the stamp before replacing a usable output, including git-derived defaults.
   let stamp = null;
-  if (stampOnly || flag("--stamp")) {
+  if (stampOnly || has("--stamp")) {
     const atRaw = opt("--at");
     stamp = resolveStampInputs({
       at: atRaw != null ? Number(atRaw) : undefined,
@@ -281,7 +280,7 @@ async function main() {
   }
   const { dest, minified, shell } = stampOnly
     ? { dest: outAbs, minified: null, shell: null }
-    : await stageSiteMinified(outAbs, { minify: !flag("--no-minify") });
+    : await stageSiteMinified(outAbs, { minify: !has("--no-minify") });
   const build = stamp ? stampStaged(dest, stamp) : null;
   const ver = JSON.parse(fs.readFileSync(path.join(dest, "version.json"), "utf8"));
   console.log(JSON.stringify({

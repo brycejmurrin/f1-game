@@ -459,14 +459,16 @@ function idsFrom(argv) {
 // The option set main() derives from argv; `overhead` forces that mode on (for
 // --both) with the same flag-override rules as a plain `--overhead` run.
 function optsFrom(argv, overhead) {
+  const { argReader } = require("../lib/cli-args.mjs");   // Node >= 22.12 can require() the ESM helper
+  const raw = argReader(argv, { prefix: "--", eq: false, stop: "", missing: "next" });   // null = flag absent; undefined = flag with no value
   const flag = (name, def) => {
-    const i = argv.indexOf(`--${name}`);
-    if (i < 0) return def;
+    const v = raw(name, null);
+    if (v === null) return def;
     // A bad override used to become NaN (every `gap > NaN` is false, so the
     // analysis silently stopped filtering) or fall back to the default.
-    const n = Number(argv[i + 1]);
-    if (argv[i + 1] === undefined || !Number.isFinite(n) || n <= 0) {
-      throw new Error(`--${name} needs a positive number, got ${argv[i + 1] === undefined ? "nothing" : JSON.stringify(argv[i + 1])}`);
+    const n = Number(v);
+    if (v === undefined || !Number.isFinite(n) || n <= 0) {
+      throw new Error(`--${name} needs a positive number, got ${v === undefined ? "nothing" : JSON.stringify(v)}`);
     }
     return n;
   };

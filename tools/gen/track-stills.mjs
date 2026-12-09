@@ -33,7 +33,7 @@ import sharp from "sharp";
 import { launchChromium, shutdown, sleep, startStaticServer } from "../lib/harness.mjs";
 import { screenshotPresentedCanvas } from "../shot/probe-page.mjs";
 import { loadAllModels } from "../shot/capture-fallbacks.mjs";
-import { exitIfHelp } from "../lib/cli-args.mjs";
+import { exitIfHelp, argReader } from "../lib/cli-args.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 const OUT_DIR = resolve(ROOT, "assets", "stills");
@@ -50,17 +50,14 @@ export function stillFiles(id) {
   ];
 }
 
-function flag(argv, name, fallback) {
-  const i = argv.indexOf(name);
-  return i < 0 || i + 1 >= argv.length ? fallback : argv[i + 1];
-}
 const USAGE = "Usage: node tools/gen/track-stills.mjs [--force] [--frac f] [--aim yaw,pitch,dist]\nRenders per-circuit still images in Chromium; --help launches nothing.";
 exitIfHelp(process.argv.slice(2), USAGE);
 const argv = process.argv.slice(2);
 const force = argv.includes("--force");
-const fracArg = flag(argv, "--frac", "");
+const arg = argReader(argv, { eq: false, stop: "" });   // space form only, any next token is the value (as before)
+const fracArg = arg("--frac", "");
 // `--aim yaw,pitch,dist` overrides every circuit's camera for one run (trying a re-aim before it goes into HERO).
-const aimArg = (flag(argv, "--aim", "") || "").split(",").filter(Boolean).map(Number);
+const aimArg = (arg("--aim", "") || "").split(",").filter(Boolean).map(Number);
 if (aimArg.length && (aimArg.length !== 3 || !aimArg.every(Number.isFinite))) throw new Error("--aim takes yaw,pitch,dist");
 
 // The signature section per circuit — [arc lap fraction, time of day, optional [yaw, pitch, dist] (ORBIT below)].
@@ -137,8 +134,8 @@ const heroOf = (id) => {
   const aim = aimArg.length === 3 ? aimArg : Array.isArray(h[2]) && h[2].length === 3 && h[2].every(Number.isFinite) ? h[2] : ORBIT;
   return { frac: fracArg ? parseFloat(fracArg) : h[0], tod: h[1], yaw: aim[0], pitch: aim[1], dist: aim[2] };
 };
-const only = (flag(argv, "--only", "") || "").split(",").map((s) => s.trim()).filter(Boolean);
-const WAIT_MS = Math.max(5, parseFloat(flag(argv, "--wait", "180"))) * 1000;
+const only = (arg("--only", "") || "").split(",").map((s) => s.trim()).filter(Boolean);
+const WAIT_MS = Math.max(5, parseFloat(arg("--wait", "180"))) * 1000;
 
 const circuits = readdirSync(resolve(ROOT, "js", "circuits"))
   .filter((f) => f.endsWith(".js")).map((f) => f.replace(/\.js$/, ""))
