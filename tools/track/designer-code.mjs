@@ -12,7 +12,7 @@
  *   node tools/track/designer-code.mjs --json <code>
  *
  * Flags:
- *   --file <path>   read the code (or an apex26.track envelope) from a file
+ *   --file <path>   read a share code or apex26.track envelope from a file
  *   --json          emit one JSON object on stdout instead of the human report
  *   --help, -h      print usage
  */
@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { bootEditor } from "../../tests/helpers/editor-vm.mjs";
 
 export const USAGE = `usage: designer-code.mjs [<code> | --file <path>] [--json]
-  Decode a track-designer share code (arg, --file, or stdin), run TrackValidate
+  Read a share code or circuit file (arg, --file, or stdin), run TrackValidate
   (+ TrackInsight length / corners / issues), print a short report.
   Exit 1 on decode failure or any RED validation issue.`;
 
@@ -48,17 +48,21 @@ export function parseArgs(argv) {
   return out;
 }
 
-/** Pull an APXT* share code out of raw text or an apex26.track JSON envelope. */
-export function extractCode(raw, CD) {
-  if (raw == null) return null;
-  let s = String(raw).trim();
-  if (!s) return null;
+/** Select the native design before its fallback code, as the editor does. */
+function extractInput(raw, CD, C) {
+  let s = String(raw ?? "").trim();
+  if (!s) return {};
   if (s.startsWith("{") || s.startsWith("[")) {
     try {
       const obj = JSON.parse(s);
-      const from = CD && CD.fromFile ? CD.fromFile(obj) : null;
-      if (from && from.code) return String(from.code).trim();
-      if (obj && typeof obj.code === "string") return obj.code.trim();
+      const from = CD.fromFile(obj);
+      if (from?.design) {
+        let design;
+        try { design = C.sanitize(from.design); } catch (_) { /* try the fallback code */ }
+        if (design) return { design };
+      }
+      const code = from?.code ?? obj?.code;
+      if (typeof code === "string") return { code: code.trim() };
     } catch (_) { /* fall through — may still be a bare code */ }
   }
   // A pasted #track=… URL fragment or full URL.
@@ -69,8 +73,7 @@ export function extractCode(raw, CD) {
     const fromHash = CD.fromHash(s.startsWith("#") ? s : "#" + s);
     if (fromHash) s = fromHash;
   }
-  s = s.trim();
-  return s || null;
+  return { code: s.trim() };
 }
 
 function readStdinSync() {
@@ -95,32 +98,35 @@ export function resolveInput(args, readFile = fs.readFileSync, stdin = readStdin
   return { error: "no share code — pass an argument, --file <path>, or pipe on stdin" };
 }
 
-/** Decode + validate; returns a plain report object (never throws on bad codes). */
-export async function analyzeCode(code, editor) {
-  const { CD, V, ctx } = editor || bootEditor();
+/** Resolve and validate a shared design, regardless of input form. */
+export async function analyzeCode(raw, editor) {
+  const { CD, C, V, ctx } = editor || bootEditor();
   const I = ctx.TrackInsight;
-  const extracted = extractCode(code, CD);
-  if (!extracted) {
-    return { ok: false, exitCode: 1, stage: "input", reason: "empty", message: "no share code found in input" };
+  let { design, code } = extractInput(raw, CD, C);
+  let id = design?.id;
+  if (!design) {
+    if (!code) {
+      return { ok: false, exitCode: 1, stage: "input", reason: "empty", message: "no share code found in input" };
+    }
+    let decoded;
+    try {
+      decoded = await CD.decode(code);
+    } catch (e) {
+      return { ok: false, exitCode: 1, stage: "decode", reason: "exception", message: String(e && e.message || e) };
+    }
+    if (!decoded || decoded.ok === false) {
+      const reason = (decoded && decoded.reason) || "corrupt";
+      return {
+        ok: false,
+        exitCode: 1,
+        stage: "decode",
+        reason,
+        message: `decode failed: ${reason}`,
+        code,
+      };
+    }
+    ({ design, id } = decoded);
   }
-  let decoded;
-  try {
-    decoded = await CD.decode(extracted);
-  } catch (e) {
-    return { ok: false, exitCode: 1, stage: "decode", reason: "exception", message: String(e && e.message || e) };
-  }
-  if (!decoded || decoded.ok === false) {
-    const reason = (decoded && decoded.reason) || "corrupt";
-    return {
-      ok: false,
-      exitCode: 1,
-      stage: "decode",
-      reason,
-      message: `decode failed: ${reason}`,
-      code: extracted,
-    };
-  }
-  const design = decoded.design;
   let verdict;
   try {
     verdict = V.check(design);
@@ -131,7 +137,7 @@ export async function analyzeCode(code, editor) {
       stage: "validate",
       reason: "exception",
       message: String(e && e.message || e),
-      id: decoded.id,
+      id,
       name: design && design.name,
     };
   }
@@ -154,10 +160,10 @@ export async function analyzeCode(code, editor) {
     ok: valid,
     exitCode: valid ? 0 : 1,
     stage: "validate",
-    id: decoded.id,
+    id,
     name: design && design.name,
     theme: design && design.theme,
-    code: extracted,
+    code,
     lengthM,
     corners: cornerCount,
     cornerBands: corners.map((c) => ({
@@ -210,12 +216,10 @@ export async function run(argv = process.argv.slice(2), opts = {}) {
   if (input.error) {
     return { exitCode: 1, stdout: "", stderr: input.error + "\n" + USAGE + "\n" };
   }
-  const editor = opts.editor || bootEditor();
-  const code = extractCode(input.raw, editor.CD);
-  if (!code) {
-    return { exitCode: 1, stdout: "", stderr: "no share code found in input\n" };
+  const report = await analyzeCode(input.raw, opts.editor);
+  if (report.stage === "input") {
+    return { exitCode: 1, stdout: "", stderr: report.message + "\n" };
   }
-  const report = await analyzeCode(code, editor);
   if (args.json) {
     return { exitCode: report.exitCode, stdout: JSON.stringify(report, null, 2) + "\n", stderr: "" };
   }
