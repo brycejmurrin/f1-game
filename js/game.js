@@ -2928,6 +2928,29 @@ function netOrder(order) {
   return sorted;
 }
 
+// GameModes.resultsSheet's builders (js/race/session-entry.js): sessions that end outside the race classification.
+const endSheets = {
+  // Qualifying: the player's flying lap is measured against the simulated field and becomes the grid.
+  quali() {
+    cars = qualiField || cars; qualiField = null;   // handed back: left set, quitToMenu's mid-quali swap later replaced the RACE's field with this one
+    const myLap = player.lastLap > 0 ? player.lastLap : (player.best < Infinity ? player.best : 0);
+    // Tell the other player what we set BEFORE building the sheet: their side
+    // needs it to draw the same classification ours will.
+    if (myLap > 0) {
+      quali.clearDeletedLap(player, qualiNet.hasArmed());
+      qualiNet.reportQuali(player.driverId, myLap);
+    }
+    // Infinity = drove, but every lap was deleted: NO TIME, the back of the grid.
+    quali.simulate(qualiNet.driven(myLap > 0 ? myLap : quali.hasDeletedLap(player, qualiNet.hasArmed()) ? Infinity : 0));
+    if (!(myLap > 0)) reportModelQuali();   // no valid lap: the rival still needs OUR time, or their sheet waits forever
+    $("quali").classList.add("q-done");   // the session is run: only TO THE GRID now
+    qualiNet.markDone(); $("q-back").textContent = "MENU";
+    qualiSheet.open(quali.rows(), qualifyingStartPosition());
+    qualiNet.refreshQualiGate();
+  },
+  tt() { buildTTResults(); ttGarageDoor(false); Screens.go("results"); },
+};
+
 function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "count") return;   // one settlement per session; quitting (#7891): settled silently, no jingle, sheet or wrap-up
   Ghost.flush(); if (typeof InputGhost !== "undefined") InputGhost.flush();
   if (replayBuf.isScrubbing()) return; // scrub: no career settle / results
@@ -2965,28 +2988,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // Particles.rainActive() is the seed gate, not the audio flag.
   Particles.rainShow(false);
   if (soundOn && !quitting) GameAudio.finish();
-  // Qualifying ends in its own sheet: the player's flying lap is measured
-  // against the simulated field and becomes the grid. Mirrors the TT return
-  // below — first branch out, before any race classification is built.
-  if (isQuali()) {
-    cars = qualiField || cars; qualiField = null;   // handed back: left set, quitToMenu's mid-quali swap later replaced the RACE's field with this one
-    const myLap = player.lastLap > 0 ? player.lastLap : (player.best < Infinity ? player.best : 0);
-    // Tell the other player what we set BEFORE building the sheet: their side
-    // needs it to draw the same classification ours will.
-    if (myLap > 0) {
-      quali.clearDeletedLap(player, qualiNet.hasArmed());
-      qualiNet.reportQuali(player.driverId, myLap);
-    }
-    // Infinity = drove, but every lap was deleted: NO TIME, the back of the grid.
-    quali.simulate(qualiNet.driven(myLap > 0 ? myLap : quali.hasDeletedLap(player, qualiNet.hasArmed()) ? Infinity : 0));
-    if (!(myLap > 0)) reportModelQuali();   // no valid lap: the rival still needs OUR time, or their sheet waits forever
-    $("quali").classList.add("q-done");   // the session is run: only TO THE GRID now
-    qualiNet.markDone(); $("q-back").textContent = "MENU";
-    qualiSheet.open(quali.rows(), qualifyingStartPosition());
-    qualiNet.refreshQualiGate();
-    return;
-  }
-  if (isTimeTrial()) { buildTTResults(); ttGarageDoor(false); Screens.go("results"); return; }
+  if (GameModes.resultsSheet(G, endSheets)) return;   // qualifying / time trial end in their own sheet (GameModes results hooks, #9562 m3)
   careerSettlement = null;   // whatever the last career round paid is not this race's news
   // The only human RETIRED and the race ended early (RaceControl.finishDelay
   // counts a retired human as done). An AI whose drawn failure it had already
@@ -9277,18 +9279,21 @@ els.resMenu.onclick = () => {
 els.resNext.onclick = () => {
   resultsCam.reset(); RaceCeremony.resetLive();
   if (announcer.stop) announcer.stop();   // a read-out still waiting on the radio must not start over the hub / quali sheet
+  GameModes.resultsNext(G, resultsNav);   // where NEXT goes is the mode's results hook (#9562 m3)
+};
+// GameModes.resultsNext's steps (js/race/session-entry.js): the career hub, the championship, a quick restart.
+const resultsNav = {
   // Career never jumps straight into the next round: the weekend is one step of a
   // longer loop, and the hub is where you spend what you just earned.
-  if (isCareer()) {
+  career() {
     // The full return-to-menu teardown first, then the hub on top of it (the
     // title's own CAREER path). Hiding the sheet alone left state "results":
     // the hub's GARAGE drew the frozen race frame, and a race started later
     // from MAIN MENU sat on PREPARING… forever (every intro gates on "menu").
     qThen = () => { trackIdx = Career.trackIndex(); openCareer(); };   // after the quit tail's setFlow("gp")
     quitToMenu();
-    return;
-  }
-  if (isChampionship()) {
+  },
+  season() {
     if (season.round >= SeasonCal.rounds(season)) {
       // Older builders lack the marker, so keep their literal-only contract.
       if (!(els.results.dataset.resultsView === "champion" || (els.results.dataset.resultsView === undefined && els.resNext.textContent === "MAIN MENU"))) { buildChampion(); return; }
@@ -9303,28 +9308,31 @@ els.resNext.onclick = () => {
     // the weekend is already at — the Grand Prix is its second half.
     trackIdx = SeasonCal.trackIndex(season.round);
     raceLaps = SeasonCal.roundLaps(raceLaps, season, Tracks.LIST[trackIdx] && Tracks.LIST[trackIdx].gpLaps);
-  }
-  Screens.go("results", true);
-  // Every championship SESSION that races qualifies first — every round, and on
-  // a sprint weekend twice: SPRINT QUALIFYING, then qualifying again for the
-  // Grand Prix (FIA 2026 SR B2.2.1, B2.4.1(b)); endRace dropped the sprint's
-  // classification. openQuali() also clears the previous round's, which is what
-  // stops this grid being last week's. Only a season with qualifying off skips
-  // it — and a qualified weekend whose classification has since been dropped
-  // (quitToMenu() clears it) re-qualifies instead of gridding the player P12
-  // out of gridUp()'s tier fallback.
-  // RACE AGAIN after a FRIEND race is a solo race: end the session first (BYE to
-  // the rival, remotes handed back), or the new race runs with the old one's
-  // NetPlay live — the guest adopts the PREVIOUS race's RESULT rows onto the
-  // new cars (netOrder), LAP/STRATEGY keep going to the peer for cars no longer
-  // in the grid, and pause no longer stops the world (the netPlay.active() gates).
-  netPlay.stop("local");   // inactive after a mid-race drop: forgets the stale reason
-  // endRace ran with NetPlay still live, so endChangeable() KEPT the host's
-  // weather plan — this solo race would have replayed the host's {to, dur}.
-  wxArc.endSession();
-  if (isChampionship() && (SeasonCal.quali(season) || (SeasonCal.quali() && !quali.results()))) openQuali();
-  else if (isChampionship()) startRaceFromSheet();   // RACE AGAIN / TRY AGAIN (one-offs, trials) stay quick restarts
-  else startRaceCovered();
+    resultsNav.again();
+  },
+  again() {
+    Screens.go("results", true);
+    // Every championship SESSION that races qualifies first — every round, and on
+    // a sprint weekend twice: SPRINT QUALIFYING, then qualifying again for the
+    // Grand Prix (FIA 2026 SR B2.2.1, B2.4.1(b)); endRace dropped the sprint's
+    // classification. openQuali() also clears the previous round's, which is what
+    // stops this grid being last week's. Only a season with qualifying off skips
+    // it — and a qualified weekend whose classification has since been dropped
+    // (quitToMenu() clears it) re-qualifies instead of gridding the player P12
+    // out of gridUp()'s tier fallback.
+    // RACE AGAIN after a FRIEND race is a solo race: end the session first (BYE to
+    // the rival, remotes handed back), or the new race runs with the old one's
+    // NetPlay live — the guest adopts the PREVIOUS race's RESULT rows onto the
+    // new cars (netOrder), LAP/STRATEGY keep going to the peer for cars no longer
+    // in the grid, and pause no longer stops the world (the netPlay.active() gates).
+    netPlay.stop("local");   // inactive after a mid-race drop: forgets the stale reason
+    // endRace ran with NetPlay still live, so endChangeable() KEPT the host's
+    // weather plan — this solo race would have replayed the host's {to, dur}.
+    wxArc.endSession();
+    if (isChampionship() && (SeasonCal.quali(season) || (SeasonCal.quali() && !quali.results()))) openQuali();
+    else if (isChampionship()) startRaceFromSheet();   // RACE AGAIN / TRY AGAIN (one-offs, trials) stay quick restarts
+    else startRaceCovered();
+  },
 };
 
 function setPaused(p, why) {
