@@ -5105,6 +5105,11 @@
       "roster": "DEFERRED:webgl2"
     },
     {
+      "path": "js/render/glx/texledger.js",
+      "global": "GLXTexLedger",
+      "roster": "DEFERRED:webgl2"
+    },
+    {
       "path": "js/render/renderer-boot.js",
       "global": "RendererBoot",
       "roster": "tag"

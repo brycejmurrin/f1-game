@@ -756,6 +756,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `soft.js` | `GLXSoft` | DEFERRED:webgl2 | GLX soft-present overlay (split out of js/render/glx/glx.js). |
 | `materials.js` | `GLXMaterials` | DEFERRED:webgl2 | GLX baked material arrays (split out of js/render/glx/glx.js). setMaterialMaps adopts the pack; bindMaterialMaps binds it on units 10 and 11. |
 | `gpu-timer.js` | `GLXGpuTimer` | DEFERRED:webgl2 | GLX GPU frame timer (split out of js/render/glx/glx.js). |
+| `texledger.js` | `GLXTexLedger` | DEFERRED:webgl2 | GLX texture ledger (split out of js/render/glx/glx.js, #9726 m2). |
 | `glx.js` | `GLXBackend` | DEFERRED:webgl2 | WebGL2 renderer core: the PBR GGX lit pass (sun + 48 spot lamps, shadow maps, procedural materials, wet road, fog), the procedural sky and the FX passes — ~13… |
 
 **`js/render/webgpu/`**
