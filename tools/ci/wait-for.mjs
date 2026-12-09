@@ -14,6 +14,10 @@
 //   node tools/ci/wait-for.mjs --log-matches artifacts/logs/x.log '^= (run|bg exit)' --timeout 45 --background
 //   node tools/ci/wait-for.mjs --merged <sha> --timeout 240 --background   # the sanctioned merge watch (steward §7)
 //
+// On a hold, a --log-matches file that is a tooling-fast floor log prints its verdict lines after `= wait held`
+// (the FAIL lines, `failing files:` and the closing `= tooling-fast …`), so no separate `tooling-fast --last` call;
+// --print-tail <n> prints the last n lines of any --log-matches file instead (#9587).
+//
 // Exit 0 every condition held · 124 timeout (nothing is killed) · 2 usage error (an unknown flag, or a foreground --timeout over the cap).
 import fs from "node:fs";
 import os from "node:os";
@@ -37,7 +41,7 @@ export const FOREGROUND_CAP_SEC = 590;
  *  — and every header example without --background — was refused with exit 2 (W25 row 13). */
 export const DEFAULT_TIMEOUT_MIN = 9;
 
-export const FLAGS = ["--load-below", "--file-nonempty", "--log-matches", "--pid-gone", "--merged", "--timeout", "--poll", "--background", "--help"];
+export const FLAGS = ["--load-below", "--file-nonempty", "--log-matches", "--pid-gone", "--merged", "--timeout", "--poll", "--background", "--print-tail", "--help"];
 export const USAGE = `usage: node tools/ci/wait-for.mjs <condition>... [--timeout <min, default ${DEFAULT_TIMEOUT_MIN}>] [--poll <sec>] [--background]
   --load-below <n>        1-min loadavg < n
   --file-nonempty <path>  file exists with size > 0
@@ -45,19 +49,46 @@ export const USAGE = `usage: node tools/ci/wait-for.mjs <condition>... [--timeou
   --pid-gone <pid>        process <pid> no longer exists
   --merged <sha>          <sha> is an ancestor of origin/${DEPLOY_BRANCH} (fetched each poll, ≥ 30 s apart):
                           the one sanctioned merge watch — never a hand-rolled 'while … sleep' loop (AGENTS.md rules 4, 13)
+  --print-tail <n>        on a hold, print the last n lines of each --log-matches file (a tooling-fast log
+                          prints its verdict lines without it)
   --background            this waiter IS the run_in_background task: no cap on --timeout
   a foreground --timeout over ${FOREGROUND_CAP_SEC} s exits 2 (Bash's own limit is 600 s); longer ones belong in run_in_background with --background.
   conditions combine with AND; exit 0 held / 124 timeout / 2 usage. Run it as one background task.`;
 
+const shQuote = (v) => /^[\w./=:@%+,-]+$/.test(String(v)) ? String(v) : `'${String(v).replace(/'/g, `'\\''`)}'`;
+
 /** A foreground --timeout over the cap is REFUSED, never silently shortened (the clamp let a caller wait ~8 times
- *  as long as it asked for, believing one wait held). `background` lifts the cap. Pure. */
-export function capForeground(timeoutMin, background) {
+ *  as long as it asked for, believing one wait held). `background` lifts the cap. The refusal names the unit
+ *  (callers sent `--timeout 300` meaning seconds, #9587) and, given the argv, the exact `--background` resend. Pure. */
+export function capForeground(timeoutMin, background, argv = null) {
   if (background || timeoutMin * 60 <= FOREGROUND_CAP_SEC) return { timeoutMin, note: "" };
+  const resend = `node tools/ci/wait-for.mjs --background ${(argv || [`--timeout`, String(timeoutMin), "<condition>..."]).map((a) => a === "<condition>..." ? a : shQuote(a)).join(" ")}`;
   return {
     timeoutMin,
-    error: `wait-for: --timeout ${timeoutMin} min (${Math.round(timeoutMin * 60)} s) exceeds the ${FOREGROUND_CAP_SEC} s foreground cap — refused, nothing waited; ` +
-      "use --background / run_in_background: start this command with Bash run_in_background and add --background",
+    error: `wait-for: --timeout is in minutes; the foreground cap is ${Math.floor(FOREGROUND_CAP_SEC / 60)} ` +
+      `(--timeout ${timeoutMin} = ${Math.round(timeoutMin * 60)} s > ${FOREGROUND_CAP_SEC} s) — refused, nothing waited.\n` +
+      `resend as a Bash run_in_background task:\n  ${resend}`,
   };
+}
+
+/** The verdict-bearing lines of a tooling-fast floor log (null when `text` is not one): each FAIL line, the
+ *  `failing files:` line, a gen:check failure, the closing `= tooling-fast passed|failed (…)` and a `= bg exit N`. Pure. */
+export function floorVerdictLines(text) {
+  const all = String(text ?? "").split("\n");
+  if (!all.some((l) => /^(\[tooling-fast\] |= tooling-fast )/.test(l))) return null;
+  return all.filter((l) => /^\[tooling-fast\] (FAIL |failing files:|gen:check FAILED)/.test(l) || /^(= tooling-fast |= bg exit )/.test(l));
+}
+
+/** What a hold prints after `= wait held`, per --log-matches file: its last `printTail` lines when asked, else a
+ *  floor log's verdict lines, else nothing. Pure over `read`. */
+export function heldReport(conds, { printTail = 0, read = (p) => { try { return fs.readFileSync(p, "utf8"); } catch { return ""; } } } = {}) {
+  const out = [];
+  for (const c of conds.filter((x) => x.kind === "log")) {
+    const text = read(c.path);
+    const lines = printTail > 0 ? text.replace(/\n$/, "").split("\n").slice(-printTail) : floorVerdictLines(text);
+    if (lines?.length) out.push(`-- ${c.path}${printTail > 0 ? ` (last ${printTail} lines)` : " (floor verdict)"}`, ...lines);
+  }
+  return out;
 }
 
 /** The ONE waiter line a launcher prints (tooling-fast --bg, test-bg --spec): arm it instead of hand-rolling
@@ -79,7 +110,7 @@ export class UsageError extends Error {}
 
 export function parseArgs(argv) {
   const conds = [];
-  let timeoutMin = DEFAULT_TIMEOUT_MIN, pollSec = 3, background = false;
+  let timeoutMin = DEFAULT_TIMEOUT_MIN, pollSec = 3, background = false, printTail = 0;
   const num = (name, v, { positive = true } = {}) => {
     const n = Number(v);
     if (v === undefined || v.startsWith?.("-") || !Number.isFinite(n) || (positive && n <= 0)) throw new UsageError(`${name} needs a positive number, got ${JSON.stringify(v)}`);
@@ -95,6 +126,10 @@ export function parseArgs(argv) {
     if (val === undefined) val = argv[++i];
     if (name === "--timeout") timeoutMin = num(name, val);
     else if (name === "--poll") pollSec = num(name, val);
+    else if (name === "--print-tail") {
+      printTail = num(name, val);
+      if (!Number.isInteger(printTail)) throw new UsageError(`${name} needs a positive whole number of lines, got ${JSON.stringify(val)}`);
+    }
     else if (name === "--load-below") conds.push({ kind: "load", max: num(name, val) });
     else if (name === "--pid-gone") {
       const pid = num(name, val);
@@ -120,7 +155,8 @@ export function parseArgs(argv) {
   if (!conds.length) throw new UsageError("give at least one condition");
   // A --merged poll fetches from GitHub: never faster than every 30 s.
   if (conds.some((c) => c.kind === "merged") && pollSec < MERGED_POLL_MIN_SEC) pollSec = MERGED_POLL_MIN_SEC;
-  return { conds, timeoutMin, pollSec, background };
+  if (printTail && !conds.some((c) => c.kind === "log")) throw new UsageError("--print-tail needs a --log-matches condition");
+  return { conds, timeoutMin, pollSec, background, printTail };
 }
 
 /** Is `sha` on the deploy tip? Fetches first so a stale clone never answers "no" forever. */
@@ -175,10 +211,13 @@ async function main() {
   try { a = parseArgs(process.argv.slice(2)); }
   catch (e) { if (!(e instanceof UsageError)) throw e; console.error(`wait-for: ${e.message}\n${USAGE}`); return 2; }
   if (a.help) { console.log(USAGE); return 0; }
-  const cap = capForeground(a.timeoutMin, a.background || process.env.APEX_WAIT_BACKGROUND === "1");
+  const argv = process.argv.slice(2);
+  const cap = capForeground(a.timeoutMin, a.background || process.env.APEX_WAIT_BACKGROUND === "1", argv);
   if (cap.error) { console.error(cap.error); return 2; }
-  const r = await waitFor(resolveCondPaths(a.conds), a);
+  const conds = resolveCondPaths(a.conds);
+  const r = await waitFor(conds, a);
   console.log(r.text);
+  if (r.code === 0) for (const l of heldReport(conds, { printTail: a.printTail })) console.log(l);
   return r.code;
 }
 

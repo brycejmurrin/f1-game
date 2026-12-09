@@ -10,7 +10,7 @@ WebGL2, with a WebGL2 fallback. `CLAUDE.md` imports this file. Cursor and Codex 
 node tools/serve.mjs                      # :3456 (not npx serve)
 node tools/ci/pick-tests.mjs                # 1. which groups this change needs (they run on the PR)
 #                                             2. make ALL edits, then verify ONCE (rule 2)
-node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg   # 3. the local floor (rule 3), then its `wait:` line; a circuit: tools/track/verify-track.cjs <id>
+node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg   # 3. the local floor (rule 3), then its `wait:` line (prints the verdict); a circuit: tools/track/verify-track.cjs <id>
 git add <paths>                             # 4. stage in its own call
 git commit                                  # 5. the next call (timeout 300000); the hook runs test:guards
 git push -u origin <branch>                # 6. alone, no output pipe; then refresh the draft PR (rule 12)
