@@ -133,8 +133,4 @@ test("crowdMat: the fraction decodes to its part and facing exactly as the verte
       assert.ok(fr > 0.01, "inside the crowd branch");
     }
   }
-  assert.deepEqual([...TD.TREE_MODELS], ["pine_lod0", "tree_lod0", "palm_lod0"]);
-  assert.equal(TD.modelHint({ treesHi: false }), "");
-  assert.equal(TD.modelHint(null), "");
-  assert.equal(TD.modelHint({ treesHi: true }), ' "pine_lod0" "tree_lod0" "palm_lod0"');
 });

@@ -441,15 +441,17 @@ test("the worker fetches only the circuit's own models, none at init", async () 
 // circuit's models (ensureScenery awaits them), so it posts them with the build
 // and the worker seeds its Assets instead of fetching every file a second time.
 // A rebuild in the same worker posts none: the worker reported holding them.
-test("one model fetch per circuit: the worker seeds the page's models and fetches none", async () => {
+test("the worker seeds the page's authored and EXTREME tree models and fetches none", async () => {
   const { T, page, workerFetched, workers } = pageWithWorker();
   const man = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/pack/manifest.json"), "utf8"));
   const id = "monza", def = T.LIST.find((d) => d.id === id);
   const pageFetched = [];
   const diskPage = page.fetch;
   page.fetch = (u) => { pageFetched.push(String(u)); return diskPage(u); };
-  await page.Assets.modelsReady(0, String(page.TrackScenery[id]));
-  const want = circuitIds(page, id);
+  page.GfxQuality = { detail: () => 2, feature: (name) => name === "treesHi" };
+  const source = vm.runInContext("TrackDef", page).scenerySource(def, page.TrackScenery, true);
+  await page.Assets.modelsReady(0, source);
+  const want = [...circuitIds(page, id), "pine_lod0", "tree_lod0", "palm_lod0"];
   const isModel = (u) => Object.values(man.models).some((r) => bare(u).endsWith("/" + r.file));
   assert.equal(pageFetched.filter(isModel).length, want.length, "premise: the page fetched each of the circuit's models once");
   const sent = [];
@@ -481,14 +483,16 @@ test("Assets.seedModels takes well-formed decoded records only, never over a res
   A.seedModels(null);
 });
 
-test("a worker missing one of the circuit's model ids answers null, whatever its count", async () => {
+test("a worker missing a tier-selected tree model answers null, whatever its count", async () => {
   const man = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/pack/manifest.json"), "utf8"));
   const id = "monza";
-  let want = null;
-  const { T, page, workers } = pageWithWorker({ seed: false, workerRefuses: (u) => want && bare(u).endsWith("/" + man.models[want[0]].file) });
+  const treeId = "pine_lod0";
+  const { T, page, workers } = pageWithWorker({ seed: false, workerRefuses: (u) => bare(u).endsWith("/" + man.models[treeId].file) });
   const def = T.LIST.find((d) => d.id === id);
-  await page.Assets.modelsReady(0, String(page.TrackScenery[id]));
-  want = circuitIds(page, id);
+  page.GfxQuality = { detail: () => 2, feature: (name) => name === "treesHi" };
+  const source = vm.runInContext("TrackDef", page).scenerySource(def, page.TrackScenery, true);
+  await page.Assets.modelsReady(0, source);
+  const want = page.Assets.modelIds(source);
   assert.ok(want.every((m) => page.Assets.modelSync(m)), "premise: the page holds all of the circuit's models");
   // The worker stopped at its cap with a pile of OTHER circuits' models: more
   // than the page's count, so the old count check (#908) would have passed it.

@@ -327,12 +327,14 @@ const TrackDef = (function () {
   // The text Assets.modelIds/modelsReady scan for a circuit's pack-model ids: its scenery closure plus each id an
   // engine helper stamps for a def.furniture flag (ENGINE_MODELS; baked-model-instancing.test.mjs pins the set).
   const ENGINE_MODELS = Object.freeze({ bakedPines: "pine_lod0" });
-  function scenerySource(def, registry) {
+  // The tier's implicit assets are needed while the lazy TrackDetail script is still loading.
+  const TREE_MODEL_HINT = ' "pine_lod0" "tree_lod0" "palm_lod0"';
+  function scenerySource(def, registry, treesHi = false) {
     const fn = def && (def.scenery || (registry && registry[def.id]));
     let src = fn ? String(fn) : "";
     const f = def && def.furniture;
     if (f) for (const k in ENGINE_MODELS) if (f[k]) src += ' "' + ENGINE_MODELS[k] + '"';
-    return src;
+    return treesHi ? src + TREE_MODEL_HINT : src;
   }
 
   // The circuit REGISTRY: Tracks.LIST / SEASON / seasonIndex / hydrate / circuitPayloadResident, moved verbatim

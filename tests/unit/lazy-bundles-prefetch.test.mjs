@@ -431,6 +431,48 @@ test("ensureScenery asks for baked models while the track-build toolkit is still
   assert.equal(await p, true);
 });
 
+test("cold and warm scenery request the same authored and EXTREME tree models", async () => {
+  const treeIds = ["pine_lod0", "tree_lod0", "palm_lod0"];
+  const authoredId = "k_pylon";
+  for (const [tier, expected] of [["extreme", [authoredId, ...treeIds]], ["high", [authoredId, "pine_lod0"]]]) {
+    let releaseBuild;
+    const buildHeld = new Promise((resolve) => { releaseBuild = resolve; });
+    const calls = [];
+    const detailFile = "js/track/scenery/detail.js";
+    const w = world({
+      roster: { LAZY_TRACK_BUILD: [detailFile] },
+      globals: {
+        TrackBuildProps: undefined,
+        TrackGeom: {},
+        GfxQuality: { detail: () => tier === "extreme" ? 2 : 0, feature: (name) => name === "treesHi" && tier === "extreme" },
+        Tracks: { LIST: [{ id: "spa", furniture: { bakedPines: true } }], circuitPayloadResident: () => true },
+        TrackScenery: { spa(api) { api.bakedModel("k_pylon"); } },
+        Assets: { modelsReady(timeout, source) {
+          calls.push({ timeout, ids: [...new Set([...source.matchAll(/"([^"]+)"/g)].map((m) => m[1]))] });
+          return Promise.resolve();
+        } },
+      },
+      deps: {
+        loadBackendScripts: (files, _edges, opts) => buildHeld.then(() => {
+          vm.runInContext(read(detailFile), w.ctx, { filename: absSrc(detailFile) });
+          w.ctx.TrackBuildProps = {};
+          for (const f of files) opts.loaded.add(f);
+          return true;
+        }),
+      },
+    });
+    const defFile = "js/track/core/def.js";
+    vm.runInContext(read(defFile), w.ctx, { filename: absSrc(defFile) });
+    const cold = w.lb.ensureScenery(0);
+    await tick();
+    assert.deepEqual(calls, [{ timeout: 0, ids: expected }], tier + ": one complete request before TrackDetail loads");
+    releaseBuild();
+    assert.equal(await cold, true);
+    assert.equal(await w.lb.ensureScenery(0), true);
+    assert.deepEqual(calls, [{ timeout: 0, ids: expected }, { timeout: 0, ids: expected }], tier + ": same request after TrackDetail loads");
+  }
+});
+
 // ---- R3-ASYNC-2 / R3-PHONE-8 (hunt3 train) --------------------------------
 
 const ROOT_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
