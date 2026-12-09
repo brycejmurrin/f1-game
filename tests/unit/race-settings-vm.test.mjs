@@ -101,6 +101,9 @@ test("REMEMBER LAST RACE SETUP: a stored raceDraft opens the next solo circuit i
     assert.equal(open("monaco", false), full("monaco"), "FULL is this circuit's own FULL");
     assert.equal(G.raceWeather, "fog");
     assert.equal(G.raceChangeable, false);
+    for (const [id, laps] of [["mont_tremblant", 90], ["watkins_glen", 59], ["dijon", 80]]) {
+      assert.equal(open(id, false), laps, `${id}: remembered FULL uses the represented race distance`);
+    }
   } finally {
     G.store.rawDel("raceDraft");
     G.raceChangeable = false; G.wxArcPlan = null;

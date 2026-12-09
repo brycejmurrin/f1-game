@@ -145,6 +145,30 @@ test("singapore: frac bankZones under _sceneryShift and sceneryLapMirror", () =>
   assert.deepEqual(got, GOLDEN.singapore);
 });
 
+test("Bahrain banking sits on T1, T4, the T5–T7 sweep and T15 and preserves adverse T10", () => {
+  const def = byId("bahrain");
+  const track = Tracks.buildCenterline(def);
+  const angleAt = (f) => Tracks.bankAngle(track, f * track.total) * 180 / Math.PI;
+  for (const turn of [1, 4, 10, 15]) {
+    const angle = angleAt(def.turns[turn - 1]);
+    assert.ok(Math.abs(angle + 3) < 0.05, `T${turn} should have 3° of left-high roll at its apex, got ${angle}°`);
+  }
+  assert.ok(Tracks.curvature(track, def.turns[9] * track.total) > 0, "the left-high bank at the left-hand T10 is adverse");
+
+  for (const [turn, expected] of [[5, 0.56], [6, -4], [7, 0.89]]) {
+    const angle = angleAt(def.turns[turn - 1]);
+    assert.ok(Math.abs(angle - expected) < 0.1, `T${turn} belongs to the alternating tapered sweep, got ${angle}°`);
+  }
+  assert.equal(angleAt(def.turns[7]), 0, "the sweep ends before T8");
+  assert.ok(Math.abs(angleAt((0.4064 + def._sceneryShift) % 1) + 3.5) < 0.05, "the unnamed bank keeps its existing station");
+  assert.ok(angleAt((0.0475 + def._sceneryShift) % 1) > 0, "the old T1 station now follows the right-high sweep approach");
+
+  for (const authored of [0.1166, 0.3373, 0.9799]) {
+    const angle = angleAt((authored + def._sceneryShift) % 1);
+    assert.ok(Math.abs(angle) < 0.05, `the old fraction ${authored} should not carry the bank, got ${angle}°`);
+  }
+});
+
 test("legacy banked:true without zones auto-picks two corners", () => {
   const def = Object.assign({}, byId("zandvoort"), { bankZones: null });
   const got = measure(def);

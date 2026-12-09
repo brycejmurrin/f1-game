@@ -209,8 +209,7 @@ test("dirty files outside diagnostics can skip overlays only with a closed compi
   const remove = file => fs.unlinkSync(path.join(dir, file));
   try {
     w("fixtures/probe.mjs", changed);
-    assert.equal(await diagnose(), unchanged);
-    assert.equal(lsp.proc, null);
+    assert.deepEqual([await diagnose(), lsp.proc], [unchanged, null]);
 
     // This ignored path does not enter Git status. The live compiler input
     // list catches it as soon as the existing import starts resolving to it.
@@ -243,6 +242,48 @@ test("dirty files outside diagnostics can skip overlays only with a closed compi
       await assert.rejects(diagnose(), fallback);
     }
   } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("diagnostics see changed configured dependencies outside the navigation index", async () => {
+  const { dir, w, git } = lspFixture("lsp-external-delta-");
+  const consumer = "src/consumer.js", provider = "lib/provider.js";
+  const original = "export function ping(value, more) { return value + more; }\n";
+  const changed = "export function ping(value) { return value; }\n";
+  w("jsconfig.json", jsconfig({ include: ["src/**/*.js", "lib/**/*.js"] }));
+  w(provider, original);
+  w(consumer, "import { ping } from '../lib/provider.js';\nconst result = ping(1, 2);\n");
+  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
+  const worker = () => new Lsp({ root: dir, src: "src", anchor: consumer, idleMs: 0 });
+  const warm = worker(), cold = worker();
+  const arityError = /TS2554 Expected 0-1 arguments, but got 2/;
+  const evidence = text => ({
+    clean: /^0 high-signal diagnostics/.test(text),
+    skipped: /HEAD subtraction skipped: compiler inputs outside the index/.test(text),
+    arityError: arityError.test(text),
+  });
+  const clean = { clean: true, skipped: false, arityError: false };
+  const unclassified = { clean: false, skipped: true, arityError: true };
+  try {
+    const before = evidence(await warm.diagnose(consumer, true));
+    const workerWasWarm = Boolean(warm.proc);
+    w(provider, changed);
+    const freshDelta = evidence(await cold.diagnose(consumer));
+    const warmAll = evidence(await warm.diagnose(consumer, true));
+
+    w(provider, original);
+    const reverted = evidence(await warm.diagnose(consumer, true));
+    w(provider, changed);
+    const warmDelta = evidence(await warm.diagnose(consumer));
+    const providerWasIndexed = warm.mtimes.has(provider);
+
+    w(provider, original);
+    const final = evidence(await warm.diagnose(consumer, true));
+    assert.deepEqual({ before, workerWasWarm, freshDelta, warmAll, reverted, warmDelta, providerWasIndexed, final }, {
+      before: clean, workerWasWarm: true, freshDelta: unclassified,
+      warmAll: { clean: false, skipped: false, arityError: true },
+      reverted: clean, warmDelta: unclassified, providerWasIndexed: false, final: clean,
+    });
+  } finally { warm.stop(); cold.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("failed alias expansion is a retryable error in both callers and references", async () => {

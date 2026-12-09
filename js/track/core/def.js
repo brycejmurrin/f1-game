@@ -244,6 +244,8 @@ const TrackDef = (function () {
       // member of the family the comment above describes, and it would fail the
       // same silent way, since "no shift" is a legitimate value.
       sceneryStartFrac: d.sceneryStartFrac != null ? d.sceneryStartFrac : null,
+      // OvertakeMode resolves this authored scenery-frame station after the centreline is built.
+      ...(Number.isFinite(d.otDetectFrac) ? { otDetectFrac: d.otDetectFrac } : {}),
       // The def's curated FIA markings (RACING-LAP fractions, never fmap'd; no
       // sectors → thirds), real centreline and dressing rows (formerly the js/track/scenery/data.js
       // id tables) — all READ OFF THE BUILT DEF: the same trap as the seven above.
@@ -327,11 +329,13 @@ const TrackDef = (function () {
   // The text Assets.modelIds/modelsReady scan for a circuit's pack-model ids: its scenery closure plus each id an
   // engine helper stamps for a def.furniture flag (ENGINE_MODELS; baked-model-instancing.test.mjs pins the set).
   const ENGINE_MODELS = Object.freeze({ bakedPines: "pine_lod0" });
-  function scenerySource(def, registry) {
+  // The tier's implicit assets are needed while the lazy TrackDetail script is still loading.
+  function scenerySource(def, registry, treesHi = false) {
     const fn = def && (def.scenery || (registry && registry[def.id]));
     let src = fn ? String(fn) : "";
     const f = def && def.furniture;
     if (f) for (const k in ENGINE_MODELS) if (f[k]) src += ' "' + ENGINE_MODELS[k] + '"';
+    if (treesHi) src += ' "pine_lod0" "tree_lod0" "palm_lod0" "pine_lod1"';
     return src;
   }
 

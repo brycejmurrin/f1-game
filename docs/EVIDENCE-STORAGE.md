@@ -7,8 +7,10 @@ remain supported; do not rewrite or delete their history as part of this workflo
 
 ## Preserve an existing CI artifact
 
-Use **Actions → Archive evidence → Run workflow**. Select the completed capture's
-run ID, its exact artifact name, and a short label such as `monza-survey`. Once this
+Use **Actions → Archive evidence → Run workflow**. Supply the completed capture's
+run ID, a short label such as `monza-survey`, and either its artifact ID or its
+exact artifact name. If multiple artifacts in the run have the same name, use
+the numeric ID of the one you reviewed. If you provide both, they must match. Once this
 workflow has merged into the default branch, it can also be dispatched with the lines below. They are for
 Bryce's own shell: an agent dispatches through the GitHub MCP `actions_run_trigger` (never `gh workflow run`: a gh write is recorded as Bryce's own act and `bash-guard.sh` refuses it).
 
@@ -17,7 +19,8 @@ gh workflow run archive-evidence.yml --repo brycejmurrin/f1-game \
   -f run_id=123456789 -f artifact_name=car-shots -f label=monza-survey
 ```
 
-The job downloads only that artifact and publishes a checksum-verified release
+The job downloads the ZIP by exact artifact ID, checks it against GitHub's
+SHA-256 digest when present, and publishes a checksum-verified release
 bundle. Its summary contains the download links. The checkout used for packaging
 is the workflow-run head; **the actual captured revision remains unverified**.
 A capture job can use another input ref or a PR merge commit, so the run head
@@ -26,9 +29,12 @@ manifest and consult its checkout logs when identifying the actual capture SHA.
 
 The publisher executes from the selected workflow revision, not the packaging
 checkout; there is no dependency installation or capture-script execution. The
-bundle records the original run URL, attempt, event, artifact name and workflow
-head, with a separate explicit `captureSourceSha: null` marker. Run it before the
-Actions artifact expires.
+bundle's `_evidence-promotion.json` records the artifact ID, name, creation time,
+provider digest and downloaded ZIP digest, alongside the run URL, event, and
+workflow head. `observedRunAttempt` records the latest workflow attempt at lookup.
+`producerRunAttempt` remains null because earlier jobs can leave artifacts that
+survive a later run attempt. The capture revision remains `captureSourceSha: null`.
+Run it before the Actions artifact expires.
 
 This route uses the GitHub runner's token and needs no personal token. Some
 managed development environments provide API proxy credentials that cannot upload
@@ -41,7 +47,7 @@ procedure below.
 ## Preserve selected historical Git evidence
 
 The same manual workflow can archive an old committed capture without running any
-code from that checkout. Leave `run_id` and `artifact_name` blank; supply a full
+code from that checkout. Leave `run_id`, `artifact_id` and `artifact_name` blank. Supply a full
 `source_commit`, a JSON array of exact evidence paths in `source_paths`, and a
 label. Set `direct_images` only when documentation needs standalone image assets.
 

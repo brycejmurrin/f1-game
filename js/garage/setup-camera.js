@@ -364,7 +364,7 @@ function previewSync(pose) {
   const p = preview;
   if (!p) return;
   const len = previewLen(p), t = Math.min(p.t, len), set = (el, k, v) => { if (el && el[k] !== v) el[k] = v; };
-  const press = (el, on) => { if (el && el.setAttribute) el.setAttribute("aria-pressed", String(on)); };
+  const press = (el, on) => { if (el && el.setAttribute) Dom.paintPressed(el, on); };
   const play = $("ga-play");
   set(play, "textContent", p.paused ? "PLAY" : "PAUSE"); press(play, p.paused);
   press($("ga-loop"), p.loop); press($("ga-edit"), p.editing);
@@ -693,7 +693,7 @@ function setSetupSpin(on) {
   // is set here too so the state is correct before AriaState's observer fires.
   if (b) {
     b.classList.toggle("active", setupPreviewSpin);
-    b.setAttribute("aria-pressed", String(setupPreviewSpin));
+    Dom.paintPressed(b, setupPreviewSpin);
   }
 }
 // Ease the garage flaps at the SAME asymmetric rates the car uses on track (see
@@ -719,7 +719,7 @@ function setSetupAero(on, opts) {
     // `active` drives the lit style (and is what AriaState reads); the attribute
     // is set here too so the state is correct before AriaState's observer fires.
     b.classList.toggle("active", setupPreviewXOn);
-    b.setAttribute("aria-pressed", String(setupPreviewXOn));
+    Dom.paintPressed(b, setupPreviewXOn);
     const v = b.querySelector(".cs-aero-val");
     if (v) v.textContent = setupPreviewXOn ? "STRAIGHT MODE" : "CORNER MODE";
   }
@@ -1434,11 +1434,11 @@ function setSetupCamPanel(open) {
       wear.id = "cs-preview-worn";
       wear.className = "cs-view-btn";
       wear.textContent = "Preview worn tyres";
-      wear.setAttribute("aria-pressed", String(previewWorn));
+      Dom.paintPressed(wear, previewWorn);
       wear.onclick = () => {
         previewWorn = !previewWorn;
         wear.classList.toggle("active", previewWorn);
-        wear.setAttribute("aria-pressed", String(previewWorn));
+        Dom.paintPressed(wear, previewWorn);
       };
       p.firstElementChild.after(wear);
     }

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const read = (file) => fs.readFileSync(new URL("../../" + file, import.meta.url), "utf8");
 function setup(disk = new Map()) {
@@ -30,6 +31,7 @@ function setup(disk = new Map()) {
     if (tag === "iframe") el.contentWindow = {CockpitPreviewFrame:{set:(state)=>delivered.push(state),dispose:()=>disposed.push(el)}};
     return el;
   };
+  loadDom(ctx);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(read("js/camera/cockpit-preview.js") + ";this.preview=CockpitPreview",ctx, { filename: absSrc("js/camera/cockpit-preview.js") });
   const fold = create("details"); fold.open=true; dom.body.appendChild(fold);
   const host = create("div"); host.ownerDocument=dom.document; fold.appendChild(host);

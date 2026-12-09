@@ -37,6 +37,7 @@ globalThis.PedalTravel = load("js/input/pedal-travel.js", "PedalTravel");
 globalThis.TouchButtonActions = load("js/input/touch-button-actions.js", "TouchButtonActions");
 globalThis.PhonePadCodec = load("js/input/phone-pad-codec.js", "PhonePadCodec");
 globalThis.InputHaptics = load("js/input/haptics.js", "InputHaptics");
+globalThis.Dom = load("js/ui/dom.js", "Dom");   // Dom.paintPressed (#9662): dom.js loads long before the page
 globalThis.PhonePadPage = load("js/input/phone-pad-page.js", "PhonePadPage");
 const PhonePad = globalThis.PhonePad = load("js/input/phone-pad.js", "PhonePad");
 
@@ -576,6 +577,24 @@ test("silence makes the source stale in 700 ms, and the keyboard takes over mean
   assert.ok(Input.remoteActive(), "the phone is live throughout");
   assert.ok(Input.steer() < -0.9, "held ArrowLeft beats a live phone rolled right");
   key("ArrowLeft", false);
+});
+
+test("only a phone that drove the car can interrupt coasting when it times out", () => {
+  for (const drove of [false, true]) {
+    const { Input, phone, frame, key, lostCount } = pair();
+    key("ArrowUp", true);
+    frame();
+    key("ArrowUp", false);
+    phone.thr = drove ? 1 : 0;
+    for (let i = 0; i < 5; i++) { frame(); Input.poll(); }
+    phone.thr = 0;
+    for (let i = 0; i < 5; i++) { frame(); Input.poll(); }
+    assert.equal(Input.remoteActive(), true);
+    assert.equal(Input.throttleLevel(), 0);
+    for (let i = 0; i < 55; i++) { frame(false); Input.poll(); }
+    assert.equal(Input.remoteActive(), false);
+    assert.equal(lostCount(), Number(drove));
+  }
 });
 
 test("a silent phone cannot leave its last roll steering through local tilt mode", () => {

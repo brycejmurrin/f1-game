@@ -1584,13 +1584,13 @@ const PhonePadPage = (function () {
     }
     function paint() {
       const p = layoutPreset(cur);
-      for (const el of dom.presets || []) el.setAttribute("aria-pressed", String(el.dataset.preset === p));
-      for (const k of LAYOUT_KEYS) for (const z of ["L", "C", "R"]) if (picks[k]) picks[k][z].setAttribute("aria-pressed", String(cur.zone[k] === z));
-      if (dom.flickBtn) dom.flickBtn.setAttribute("aria-pressed", String(cur.shifts === "flick"));
-      dom.utilityBtn?.setAttribute("aria-pressed", String(!!cur.utility));
-      if (dom.swapBtn) dom.swapBtn.setAttribute("aria-pressed", String(cur.swap));
-      if (dom.pedalsBtn) dom.pedalsBtn.setAttribute("aria-pressed", String(cur.pedals === "side"));
-      if (dom.stripBtn) dom.stripBtn.setAttribute("aria-pressed", String(cur.strip === "column"));
+      for (const el of dom.presets || []) Dom.paintPressed(el, el.dataset.preset === p);
+      for (const k of LAYOUT_KEYS) for (const z of ["L", "C", "R"]) if (picks[k]) Dom.paintPressed(picks[k][z], cur.zone[k] === z);
+      if (dom.flickBtn) Dom.paintPressed(dom.flickBtn, cur.shifts === "flick");
+      if (dom.utilityBtn) Dom.paintPressed(dom.utilityBtn, !!cur.utility);
+      if (dom.swapBtn) Dom.paintPressed(dom.swapBtn, cur.swap);
+      if (dom.pedalsBtn) Dom.paintPressed(dom.pedalsBtn, cur.pedals === "side");
+      if (dom.stripBtn) Dom.paintPressed(dom.stripBtn, cur.strip === "column");
     }
     // Every change bumps this, so a file import still reading when a preset, a
     // toggle or another import lands is dropped instead of replacing it (#6287).
@@ -1801,7 +1801,7 @@ const PhonePadPage = (function () {
     });
     dom.edge?.addEventListener("click", () => dom.bar.toggleAttribute("data-bottom"));
     dom.step?.addEventListener("click", () => {
-      coarse = !coarse; dom.step.textContent = coarse ? "Coarse" : "Fine"; dom.step.setAttribute("aria-pressed", String(coarse));
+      coarse = !coarse; dom.step.textContent = coarse ? "Coarse" : "Fine"; Dom.paintPressed(dom.step, coarse);
     });
     const edit = fn => { stopDrag(true); remember(); fn(); };
     dom.shape?.addEventListener("change", () => {

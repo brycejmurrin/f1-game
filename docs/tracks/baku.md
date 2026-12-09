@@ -1,17 +1,21 @@
 # Baku City Circuit (Azerbaijan) — Visual Design Brief
 
-**Theme:** `street_night` · **Setting:** NIGHT-ish / dusk street race
+**Theme:** `street_day` · **Default time:** DAY
 
-> The real Azerbaijan Grand Prix runs in DAYTIME (a 15:00–17:00 local start);
-> the def's `night: true` is a look choice for the neon-and-floodlight brief
-> below, not a claim about the race. Leave it unless the brief changes.
+The definition sets `night: false` for the daytime Azerbaijan Grand Prix.
+Select NIGHT in the race time settings to use Baku's alternate lighting presets.
 
 ## 1. Setting
 A 6.0 km, 20-corner street circuit threading through the heart of Baku. The lap mixes wide modern boulevards along the Caspian Sea with a tight, twisting climb around the medieval walls of Içerisheher (the Old City). The Tilke-designed track wraps Government House, the Presidential Palace, and runs beneath the Flame Towers on the hill above. Two worlds collide: ancient sandstone fortress walls versus glass-and-steel Caspian-front towers.
 
 ## 2. Atmosphere & Palette
-Dusk/early-evening: deep indigo-to-violet sky fading orange at the horizon over the sea. Streetlights, illuminated landmarks, and floodlit barriers pop against the dark.
-- Sky / horizon: `[0.12, 0.10, 0.22]` deep, with warm band `[0.55, 0.30, 0.18]`
+The default is a hazy Caspian afternoon with a pale horizon, blue zenith and
+warm ground bounce. The authored zenith is `[0.30, 0.52, 0.82]` and the horizon
+is `[0.74, 0.78, 0.82]`.
+
+For optional evening and night lighting, streetlights, illuminated landmarks
+and floodlit barriers stand out against the darker sky.
+
 - Old-City sandstone walls: `[0.62, 0.50, 0.34]` warm, uplit `[0.85, 0.62, 0.30]`
 - Modern glass towers: `[0.20, 0.28, 0.40]` cool, lit windows `[0.95, 0.88, 0.55]`
 - Tarmac: `[0.10, 0.10, 0.12]`; kerbs red/white `[0.85,0.15,0.15]`/`[0.92,0.92,0.92]`
@@ -50,7 +54,7 @@ The road climbs through the Old City’s T8 castle section to T13 (s≈0.529), t
 - Flame Towers: three tapered shafts with **full-height LED fire** (stacked emissive orange/red/amber bands via `ledFacadeBands` when available, else inline frustum rings) plus a flame crown — readable on the skyline early in the lap, not trackside.
 - Castle Section squeeze (s≈0.42–0.50): road `hwZones` squeeze to `hw: 3.8` (~7.6 m full width) + sandstone walls/gates at **~1–2 m clearance** both sides.
 - Neftchilar L: sell the Caspian **void** — reflective sea + far silhouettes only; cull mid-ground palms, cafes, near piers, and dense boulevard buildings.
-- Line the whole lap with low repeating barrier/wall boxes; punctuate with floodlight poles (thin box + bright top) for the night mood.
+- Line the lap with low repeating barriers and floodlight poles. The poles light the optional night scene.
 - Concentrate lit boxes on the right of the long straight; keep the left visually empty.
 
 

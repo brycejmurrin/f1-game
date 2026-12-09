@@ -243,12 +243,12 @@ test("only GENERATED files cure themselves, and only when their source merged cl
   assert.equal(cure(["index.html", "version.json"]), true);
   assert.equal(cure(["tests/data/ratchets.json", "package.json"]), true, "two derived files together");
 
-  // The SOURCE being contested is what makes the derived file underivable —
-  // this is the condition that keeps auto-curing from papering over a real
-  // disagreement about which suites exist.
-  assert.equal(cure(["package.json", "tests/groups.json"]), false,
-    "groups.json conflicted: package.json cannot be derived from it");
-  assert.equal(cure(["tests/groups.json"]), false);
+  // tests/groups.json is authored but merges BY KEY inside the merge (#9590, #9672): two sides adding members or
+  // groups is a set edit. A field edited differently on both sides still stops, in mergeDeployTip (mergeGroupsJson).
+  assert.equal(cure(["package.json", "tests/groups.json"]), true,
+    "groups.json merges by key first; package.json is then derived from the union");
+  assert.deepEqual(cureableConflicts(["tests/groups.json"]).groupsF, ["tests/groups.json"]);
+  assert.equal(cure(["tests/groups.json", "js/car/liverytex.js"]), false,"an authored conflict beside it still stops");
 
   // Anything authored stops the deploy, alone or alongside a derived file.
   assert.equal(cure(["js/game.js"]), false);

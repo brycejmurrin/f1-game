@@ -527,11 +527,11 @@ const favList = () => {
   const v = store.get("favTracks", null);
   return Array.isArray(v) ? v.filter((id) => Tracks.LIST.some((t) => t.id === id)) : [];
 };
-let trackFilter = store.get("trackFilter", "all");
-if (trackFilter !== "all" && trackFilter !== "season" && trackFilter !== "classic" && trackFilter !== "daily-open" && trackFilter !== "custom" && trackFilter !== "fav") trackFilter = "all";
 // MY CIRCUITS: the player's own designs (js/editor/custom-tracks.js, `custom: true`,
 // appended after the 52). Like FAVOURITES the chip exists only once there is one.
 const trackFilters = [["all", "ALL"], ["season", "SEASON"], ["classic", "CLASSICS"], ["custom", "MY CIRCUITS"], ["fav", "♥ FAVOURITES"], ["daily-open", "DAILY OPEN"]];
+let trackFilter = store.get("trackFilter", "all");
+if (!trackFilters.some(([id]) => id === trackFilter)) trackFilter = "all";
 let trackQuery = "", filterExplicit = false;
 const hasCustom = () => Tracks.LIST.some((t) => t.custom);
 const practicePick = () => typeof UiExperience !== "undefined" && UiExperience.isPracticePick && UiExperience.isPracticePick();
@@ -1308,7 +1308,7 @@ function updateTrackPreview() {
     }
   }
   els.selPreviewName.textContent = t.name + (t.night ? " ☾" : "");
-  els.selPreviewGp.textContent = t.gp || "";
+  els.selPreviewGp.textContent = G.flow === "season" ? SeasonCal.gpName(t) : t.gp || "";
   const factsEl = document.getElementById("sel-preview-facts");
   if (factsEl) {
     const kinds = [];

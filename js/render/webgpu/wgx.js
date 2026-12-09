@@ -1125,7 +1125,7 @@ const WGX = (function () {
 
     // Scene targets (allocated on resize / size change).
     let sceneTex = null, depthTex = null, sceneView = null, depthView = null,
-        depthSampleView = null, blitBindGroup = null, _texW = 0, _texH = 0,
+        blitBindGroup = null, _texW = 0, _texH = 0,
         _targetRetryAt = 0, _targetRetryW = 0, _targetRetryH = 0, _targetFails = 0;
 
     //    _buildPost; size-dependent targets + bind groups (re)built in
@@ -2399,7 +2399,7 @@ const WGX = (function () {
           ssaoBlurTex, godrayBlurTex, bloomLv, bloomDownUBO, bloomUpUBO, sceneMSTex, depthMSTex };
         sceneTex = null; depthTex = null; sceneMSTex = null; depthMSTex = null;
         sceneMSView = null; depthMSView = null; depthResolveBG = null;
-        sceneView = null; depthView = null; depthSampleView = null; blitBindGroup = null;
+        sceneView = null; depthView = null; blitBindGroup = null;
         ssaoTex = null; godrayTex = null; ssaoBlurTex = null; godrayBlurTex = null;
         ldrTex = null; ssrTex = null;
         ssaoView = null; godrayView = null; ssaoBlurView = null; godrayBlurView = null;
@@ -2644,7 +2644,7 @@ const WGX = (function () {
       sceneMSView = next.sceneMSView || null; depthMSView = next.depthMSView || null;
       depthResolveBG = null;   // depthMSView changed — recreate on next present
       sceneView = next.sceneView; depthView = next.depthView;
-      depthSampleView = next.depthSampleView; blitBindGroup = next.blitBindGroup;
+      blitBindGroup = next.blitBindGroup;
       ssaoTex = next.ssaoTex || null; godrayTex = next.godrayTex || null;
       ssaoBlurTex = next.ssaoBlurTex || null; godrayBlurTex = next.godrayBlurTex || null;
       ldrTex = next.ldrTex || null; ssrTex = next.ssrTex || null;
@@ -4437,12 +4437,11 @@ const WGX = (function () {
       // COPY_SRC rgba8 target on software (composited to #game via 2D blit).
       try {
         currentView = _acquirePresentView();
-        // Nothing submits on these bails, so the dropped encoder cannot reference
-        // the retired objects: flush them now — unless a pending shadow encoder,
-        // which rides a LATER submit, still might.
-        if (!currentView) { litPass = null; encoder = null; currentView = null; _retireIdleFlush(); return; }
-      } catch (_) {
-        litPass = null; encoder = null; currentView = null; _retireIdleFlush(); return;
+        if (!currentView) throw new Error("no present view");
+      } catch (e) {
+        _retireIdleFlush();   // Nothing submits, but a pending shadow encoder may still name retired resources.
+        _jsStrike("present view", e);   // Keep capture queued through transient drops and reject it at the cap.
+        return;
       }
       _queueOutputProbe();
       const o = opts || {};
@@ -5102,7 +5101,8 @@ const WGX = (function () {
 
     function createInstancedBatch(data, matrices, colors, opts) {
       const mesh = createMesh(data);
-      const n = (matrices && matrices.length) ? (matrices.length / 16) | 0 : 0;
+      // A coarse LOD twin (opts.lod.coarse, #9565 m2) is inert here: WGX bands nothing, so its _lod0 twin draws every tree.
+      const n = (matrices && matrices.length && !(opts && opts.lod && opts.lod.coarse)) ? (matrices.length / 16) | 0 : 0;
       const packed = new Float32Array(n * 20);
       for (let i = 0; i < n; i++) {
         // Build the GPU instance row directly; a circuit can have thousands of these matrices.

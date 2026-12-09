@@ -48,6 +48,7 @@ import { CAPTURE_SET_SCHEMA } from "./capture-set-plan.mjs";
 import { EVIDENCE_PACK_SCHEMA } from "./apex-evidence-pack.mjs";
 import { createEvidenceCompare, EVIDENCE_COMPARE_SCHEMA } from "./apex-evidence-compare.mjs";
 import { completedGraphParity } from "./graph-parity-receipt.mjs";
+import { fastVerificationCallResult } from "./fast-verification-receipt.mjs";
 import { planSimulationTrace, SIM_TRACE_SCHEMA } from "./apex-sim-trace.mjs";
 // The apex_diagnostics wrap left on 2026-11-03; its typed job properties still feed apex_job_start's schema.
 import { DIAGNOSTICS_TOOL } from "./diagnostics-tools.mjs";
@@ -3071,11 +3072,12 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   // ~90-file diff (2026-10-05), where the cap killed it with no verdict. Ten
   // minutes is its ceiling; the host moves a long MCP call to the background.
   const timeoutMs = name === "apex_verify_change_fast" ? 600000 : longTree ? 180000 : 60000;
-  // Classified non-zero: verify-change --fast exit 2 = verdict partial (fast
-  // phase passed, remaining browser groups are not-run — never a tool crash).
-  const allowExit = name === "apex_verify_change_fast" ? new Set([0, 2]) : null;
-  const run = runSpawn(argv, { timeoutMs, allowExit, env, signal });
+  const run = runSpawn(argv, { timeoutMs, env, signal });
   if (simTrace) return run.then(simulationTraceReceipt);
+  if (name === "apex_verify_change_fast") return run.then((result) => {
+    const body = fastVerificationCallResult(result.structuredContent);
+    return toolResult(body, { isError: !body.ok });
+  });
   if (name === "apex_graph_parity") return run.then((result) => {
     const body = JSON.parse(result.content[0].text);
     if (body.error) return result;

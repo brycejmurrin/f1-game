@@ -68,12 +68,21 @@ jobs:
         with:
           node-version: 22
       # The tool imports only node builtins and tools/lib (no npm install).
+      # RESERVE (#9633, #9715), both modes: below 150 calls left in the shared GITHUB_TOKEN budget the tally waits,
+      # so Pages deploys and Land's gate writes keep the rest. base-red widens its window from its last successful
+      # run, and the daily tally reads 2 days, so the next slot reads what this one skipped. `rate_limit` is free.
       - name: Tally the failed runs (daily) or look for a red on the base (every 2 h)
         env:
           GITHUB_TOKEN: ${{ github.token }}
           DAYS: ${{ inputs.days || '2' }}
           MODE: ${{ github.event.schedule == '8 */2 * * *' && 'base-red' || inputs.mode || 'daily' }}
         run: |
+          left=$(gh api rate_limit --jq '.resources.core.remaining' 2>/dev/null || echo unknown)
+          echo "github token: core.remaining=$left"
+          if [ "$left" != unknown ] && [ "$left" -lt 150 ]; then
+            echo "::notice::flake tally ($MODE) skipped: $left REST calls left this hour (reserve 150); the next run catches up"
+            exit 0
+          fi
           if [ "$MODE" = base-red ]; then
             node tools/ci/flake-tally.mjs --base-red --since-last-success --issue --work-dir "$RUNNER_TEMP/flake-tally"
           else

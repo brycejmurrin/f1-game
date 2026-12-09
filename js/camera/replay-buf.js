@@ -20,7 +20,7 @@ const ReplayBuf = (function () {
   const HZ = 30;
   const WINDOW_S = 20;
   const MAX_FRAMES = HZ * WINDOW_S;           // 600
-  const FLOATS = 9;                           // s, x, yaw, speed, px, py, pz, steer, yawVis
+  const FLOATS = 10;                          // s, x, yaw, speed, px, py, pz, steer, yawVis, steerVis
   const AUX = ["aeroX", "brakeHeat", "throttleDemand", "brakeDemand"];   // 0..1 render cues, one byte each
   const BOX = AUX.length, AUXN = AUX.length + 1;   // + one byte: 0 not in its pit box, else 1 + stopAnim u * 254
   const MAX_CARS = 24;                         // MY TEAM / LEGENDS grids run 23-24 cars
@@ -151,6 +151,7 @@ const ReplayBuf = (function () {
       data[o + 6] = poseValue(c.pz, po, 6);
       data[o + 7] = poseValue(c.steer, po, 7);
       data[o + 8] = poseValue(c.yawVis, po, 8);
+      data[o + 9] = poseValue(c.steerVis, po, 9);
       const q = slot * AUXN;
       for (let k = 0; k < AUX.length; k++) aux[q + k] = Math.round(clamp(+c[AUX[k]] || 0, 0, 1) * 255);
       const stop = c.pitState === "box" ? (G.pits && G.pits.stopAnim ? G.pits.stopAnim(c).u : 0) : -1;
@@ -255,6 +256,7 @@ const ReplayBuf = (function () {
         if (!row) { row = {}; cars[c] = row; }
         row.s = _o[0]; row.x = _o[1]; row.head = _o[2]; row.speed = _o[3];
         row.px = _o[4]; row.py = _o[5]; row.pz = _o[6]; row.steer = _o[7]; row.yawVis = _o[8];
+        row.steerVis = _o[9];
         row.status = st;
         const qa = (i0 * nCars + c) * AUXN, qb = (i1 * nCars + c) * AUXN, ua = snap ? snapU : u;
         for (let k = 0; k < AUX.length; k++) row[AUX[k]] = (aux[qa + k] + (aux[qb + k] - aux[qa + k]) * ua) / 255;
@@ -290,6 +292,7 @@ const ReplayBuf = (function () {
         const c = cars[i], p = poses[i];
         c.s = p.s; c.x = p.x; c.head = p.head; c.speed = p.speed;
         c.px = p.px; c.py = p.py; c.pz = p.pz; c.steer = p.steer;
+        c.steerVis = p.steerVis; c._whlVis = clamp(p.steerVis, -1, 1);
         // Paused frames retain renderAlpha: both interpolation endpoints must
         // belong to this recorded pose, never the live frame we paused from.
         c.yawVis = p.yawVis;

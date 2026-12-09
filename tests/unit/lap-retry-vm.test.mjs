@@ -214,3 +214,62 @@ test("RETRY LAP recomputes the fitted setup before rearm (#8159)", async () => {
   }
   assert.deepEqual(report, want);
 });
+
+// Real centreline and AI run-up for #9820. The fixed-speed unit rig cannot
+// reproduce a faster final drop station or the car reaching the line under AI.
+async function awaitCountdown(g, previousCars) {
+  assert.ok(await g.settle(() => g.G.cars !== previousCars && g.G.state === "count", 4000),
+    "the session reached its normal countdown");
+}
+
+function driveToHandover(g) {
+  const { G, apex } = g;
+  const car = G.player;
+  // One tick at a time so a lap started under AI cannot be hidden by a later GO.
+  for (let tick = 0; tick < 60 * 4; tick++) {
+    apex.step(1 / 60, 1);
+    assert.equal(car.lap, 0, `timing started before the handover at tick ${tick}`);
+    assert.ok(car.prog < 0, "the car is still on the approach");
+    if (car.human) {
+      assert.ok(tick > 0, "the AI drove the run-up first");
+      assert.equal(G.flyingStart.active(), false);
+      return;
+    }
+    assert.equal(G.flyingStart.owns(car), true);
+  }
+  assert.fail("the player never took control");
+}
+
+test("player owns the car before the timing line at supported flying-start pace settings", async (t) => {
+  const g = await createGame({ storage: { trackId: "madrid" } });
+  t.after(() => g.close());
+  g.apex.headless(true);
+
+  for (const [id, notch] of [["madrid", 13], ["baku", 13], ["brands_hatch", 17], ["mosport", 17], ["sochi", 16]]) {
+    await t.test(`Time Trial on ${id} at pace notch ${notch}`, async () => {
+      const previousCars = g.G.cars;
+      assert.ok(g.apex.tt(id, "day"));
+      await awaitCountdown(g, previousCars);
+      g.apex.setPhysics({ pace: 1.06 ** (notch - 14) });
+      driveToHandover(g);
+      if (id === "madrid") {
+        assert.ok(g.G.flyingStart.retry.retry(), "the real TT retry re-arms the run-up");
+        assert.equal(g.G.player.human, false);
+        driveToHandover(g);
+      }
+    });
+  }
+
+  await t.test("Madrid qualifying launches from the qualifying sheet", async () => {
+    const { G, apex, sandbox } = g;
+    const sheet = sandbox.document.getElementById("quali");
+    assert.ok(apex.race("madrid", "day", "dry", { grid: "quali" }));
+    assert.ok(await g.settle(() => !sheet.hidden, 4000), "the qualifying sheet opened");
+    const previousCars = G.cars;
+    sandbox.document.getElementById("q-drive").onclick();
+    await awaitCountdown(g, previousCars);
+    assert.equal(G.session, "quali");
+    apex.setPhysics({ pace: 1.06 ** (13 - 14) });
+    driveToHandover(g);
+  });
+});

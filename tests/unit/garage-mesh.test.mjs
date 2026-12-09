@@ -12,6 +12,7 @@
 // only symptom is that the room looks slightly flatter than it did.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -20,6 +21,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 import { trisOf, surfaceY } from "../helpers/mesh-surface.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
+import { load as loadGarageDetail } from "../helpers/garage-hi-harness.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -851,6 +853,33 @@ test("workshop models keep their geometry budgets and parking envelopes", async 
     }
     if (floor) assert.ok(Math.abs(Math.min(...mesh.pos.filter((_, i) => i % 3 === 1))) < 1e-6, "floor contact");
   });
+});
+
+test("lite and detailed tool chests preserve their ordered mesh columns", () => {
+  const digest = (mesh) => {
+    const hash = createHash("sha256");
+    for (const key of ["pos", "nrm", "col", "mat", "idx"]) hash.update(key + ":" + JSON.stringify(mesh[key]) + ";");
+    return hash.digest("hex");
+  };
+  const placements = [
+    [-4.92, 3.6, "e19bfc24c348f5a5d0b2aad60f76983bfe932d293dcb01b3671a038e864e760e", "010cc246d208afbdb00e730dd1843f579b30dab1ec86f806d1595f4201384223"],
+    [4.92, -1.5, "bf927a42ad9f45cb9b2afee07d6c26e66c3372839671b6596a011a2ce702a624", "20373502493bd9047f4250ec3a96f18d634b16d3605af050005cee8a41757f86"],
+  ];
+  for (const [mode, options] of [
+    ["normal", {}],
+    ["dense unavailable", { features: { garageHi: true } }],
+    ["dense", { features: { garageHi: true }, hi: true }],
+  ]) {
+    const garage = loadGarageDetail(read, options);
+    const scene = garage.get("GarageScene"), equipment = garage.get("GarageEquipment"), prims = garage.get("GaragePrims");
+    const lite = scene.buildStatic(LIV, { props: "lite" });
+    assert.deepEqual([lite.idx.length, digest(lite)], [12318, "0297847cb4638133e2d3825135f2b5f2b3f3e852458d742dd2fcbe9c378c4123"], mode + " trackside bay");
+    for (const [x, z, normal, dense] of placements) {
+      const mesh = { pos: [], nrm: [], col: [], mat: [], idx: [] };
+      prims.run("room", () => equipment.toolChest(mesh, x, z, LIV.c1));
+      assert.deepEqual([mesh.idx.length, digest(mesh)], options.hi ? [4836, dense] : [1428, normal], `${mode} workshop chest at x=${x}`);
+    }
+  }
 });
 
 test("full workshop routes detailed models to the existing wall batches and leaves tyre access clear", () => {

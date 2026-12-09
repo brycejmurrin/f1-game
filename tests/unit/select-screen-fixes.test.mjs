@@ -237,6 +237,49 @@ function dailyStub(G) {
   };
 }
 
+test("the circuit picker accepts only its saved filter IDs without rewriting storage", () => {
+  const allTracks = ["Monza", "Spa", "Imola", "Test Loop"];
+  const hostile = { toString() { throw new Error("The saved filter must not be coerced"); } };
+  const cases = [
+    ["all", "all", allTracks],
+    ["season", "season", ["Monza", "Spa"]],
+    ["classic", "classic", ["Imola"]],
+    ["custom", "custom", ["Test Loop"]],
+    ["fav", "fav", ["Spa"]],
+    ["daily-open", "daily-open", ["Spa"]],
+    ...["removed", "FAV", " fav ", null, undefined, 0, [], new String("fav"), Symbol("fav"), hostile]
+      .map((value) => [value, "all", allTracks]),
+  ];
+  for (const [value, expectedFilter, expectedTracks] of cases) {
+    const reads = [], writes = [];
+    const store = {
+      subscribe: () => () => {},
+      get(key, fallback) {
+        if (key === "trackFilter") { reads.push([key, fallback]); return value; }
+        return key === "favTracks" ? ["spa"] : fallback;
+      },
+      set(key, next) { writes.push([key, next]); return true; },
+    };
+    const h = boot({}, { store });
+    h.LIST.push({ id: "test-loop", name: "Test Loop", country: "Test", custom: true });
+    h.G.timeTrial = true;
+    h.G.daily = dailyStub(h.G);
+    h.G.daily.select(undefined, "open");
+    h.menus.buildSelect();
+
+    const chips = h.dom.byId("sel-track-filter").querySelectorAll("[data-filter]");
+    assert.deepEqual(chips.map((chip) => [chip.dataset.filter, chip.textContent]), [
+      ["all", "ALL"], ["season", "SEASON"], ["classic", "CLASSICS"],
+      ["custom", "MY CIRCUITS"], ["fav", "♥ FAVOURITES"], ["daily-open", "DAILY OPEN"],
+    ]);
+    assert.deepEqual(chips.filter((chip) => chip.getAttribute("aria-pressed") === "true")
+      .map((chip) => chip.dataset.filter), [expectedFilter]);
+    assert.deepEqual(h.tiles().map((row) => row.getAttribute("aria-label")), expectedTracks);
+    assert.deepEqual(reads, [["trackFilter", "all"]]);
+    assert.deepEqual(writes.filter(([key]) => key === "trackFilter"), []);
+  }
+});
+
 test("#5889 regression: TODAY'S CHALLENGE with a search typed still arms the daily", () => {
   const h = boot({}, { trackIdx: 1, timeTrial: true });
   h.G.daily = dailyStub(h.G);

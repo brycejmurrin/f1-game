@@ -3,8 +3,9 @@
 // Node inspector, and the pause-cause / step-wait / query-less URL fixes. Real Node processes, no browser.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EventEmitter, once } from "node:events";
+import { EventEmitter, on, once } from "node:events";
 import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import { targets } from "../../tools/mcp/js-debugger-cdp.mjs";
 import { DebugSession, attachableUrl, breakpointTarget } from "../../tools/mcp/js-debugger-session.mjs";
 import { callTool, TOOLS } from "../../tools/mcp/js-debugger-mcp.mjs";
@@ -435,13 +436,27 @@ test("#8554 row 1 live: a Node debugger_run busy loop is not cancellable; cancel
     const op = settled.operation;
     assert.equal(op.status, "completed", JSON.stringify(op)); // ran to its end, not cancelled
     assert.equal(op.result.result.value, "finished-spin");
-    // JS the program started (a timer's loop) is reached at once, and terminateExecution ends the process.
-    const timer = await s.runTool("setTimeout(() => { const t = Date.now(); while (Date.now() - t < 5000) {} }, 0), 1");
-    await s.waitForOperation({ operationId: timer.operationId, timeoutMs: 3000 });
-    await new Promise(r => setTimeout(r, 200));
+    // Cancel only after the fixture confirms its timer entered the loop.
+    const marker = "fixture timer started";
+    const lines = createInterface({ input: p.stderr });
+    const timerStarted = async () => {
+      for await (const [line] of on(lines, "line", { close: ["close"], signal: AbortSignal.timeout(3000) })) {
+        if (line === marker) return;
+      }
+      assert.fail("Fixture exited before starting its timer");
+    };
+    try {
+      await Promise.all([timerStarted(), s.runTool(
+        `setTimeout(() => { process.stderr.write(${JSON.stringify(marker + "\n")}); const t = Date.now(); while (Date.now() - t < 5000) {} }, 0), 1`,
+      )]);
+    } finally {
+      lines.close();
+    }
     const started = Date.now();
     const ack = await callTool(s, "debugger_control", { action: "cancel" });
     assert.notEqual(ack.isError, true, JSON.stringify(ack.structuredContent));
+    // An acknowledged cancel may leave Node on its ordinary exit path, which waits for the inspector.
+    await s.detach();
     const [code] = await exited;
     assert.equal(code, 1);
     assert.ok(Date.now() - started < 3000, "the process ended before the 5 s loop could finish");

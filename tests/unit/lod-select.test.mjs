@@ -204,10 +204,10 @@ test("GLX cullInstances routes its cell pick through LodSelect", () => {
 });
 
 // ---- TLX (#6547 step 7): the real cullInstances lifted from js/render/three/tlx.js over the same path ----
-function tlxRig(ls = {}) {
+function tlxRig(ls = {}, { search = "", m = instances(), cellSize = 72 } = {}) {
   const ctx = vm.createContext({ Math, Object, Array, Number, Float32Array, Float64Array, Int8Array, Int32Array, WeakMap, Map,
-    URLSearchParams, localStorage: { getItem: (k) => (k in ls ? ls[k] : null) }, location: { search: "" },
-    frameEye: null, frameCullDist: 0, frameCullFog: null, _mirActive: false, _mirEye: null, _mirCull: 0, _mirFog: null,
+    URLSearchParams, localStorage: { getItem: (k) => (k in ls ? ls[k] : null) }, location: { search },
+    frameEye: null, _lodView: { hPx: 0, tanHalf: 0 }, frameCullDist: 0, frameCullFog: null, _mirActive: false, _mirEye: null, _mirCull: 0, _mirFog: null,
     _writeInstanceMatrices() {} });
   for (const f of ["js/render/shared/frustum.js", "js/render/shared/inst-cells.js", "js/render/shared/lod-select.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
@@ -216,9 +216,9 @@ function tlxRig(ls = {}) {
   vm.runInContext(fnSource(tlx, "function cellDroppedHead(batch, ks, kN) {") + "\n"
     + fnSource(tlx, "function cullInstances(batch, planes, opts) {") + "\nthis.cull = cullInstances;", ctx,
   { filename: absSrc("js/render/three/tlx.js") });
-  const m = instances();
-  const batch = { instances: N, visible: N, imesh: {}, srcMatrices: m, srcColors: null,
-    packMatrices: new Float32Array(m.length), packColors: null, cells: ctx.Frustum.bucketInstances(m, N, BOX.pos, 72, 4) };
+  const n = m.length / 16;
+  const batch = { instances: n, visible: n, imesh: {}, srcMatrices: m, srcColors: null,
+    packMatrices: new Float32Array(m.length), packColors: null, cells: ctx.Frustum.bucketInstances(m, n, BOX.pos, cellSize, 4) };
   return { ctx, batch };
 }
 function tlxWalk(ls) {
@@ -242,7 +242,7 @@ test("TLX visible set over the recorded camera path equals the collectVisible se
   assert.deepEqual(tlxWalk({ "apex26.instCellCache": "0" }).rows, EXPECTED, "cell-set cache off: same set");
 });
 
-test("TLX cullInstances routes its camera pick through LodSelect, not collectVisible", () => {
+test("TLX cullInstances routes its default camera pick through LodSelect", () => {
   const { ctx, batch } = tlxRig();
   let ls = 0, cv = 0;
   const L = ctx.LodSelect, I = ctx.InstCells;
@@ -254,10 +254,169 @@ test("TLX cullInstances routes its camera pick through LodSelect, not collectVis
   assert.deepEqual([ls, cv], [1, 0]);
 });
 
+test("TLX instCellGroups only groups unbanded camera cells and preserves their packed order", () => {
+  const n = 64, m = new Float32Array(n * 16);
+  for (let i = 0; i < n; i++) {
+    const o = i * 16;
+    m[o] = m[o + 5] = m[o + 10] = m[o + 15] = 1;
+    m[o + 3] = i;
+    m[o + 12] = i * 30;
+  }
+  const planes = [[1, 0, 0, -50], [-1, 0, 0, 225], [0, 1, 0, 100], [0, -1, 0, 100], [0, 0, 1, 100], [0, 0, -1, 100]];
+  const cull = (search, model, opts) => {
+    const { ctx, batch } = tlxRig({}, { search, m, cellSize: 30 });
+    if (model) ctx.LodSelect.attachOpts(batch, { lod: { model, count: n, level: 1, twin: true } });
+    ctx.frameEye = [0, 0, 0];
+    let checks = 0;
+    ctx.TLXShaders = { ...ctx.Frustum, aabbInFrustum: (...args) => {
+      checks++;
+      return ctx.Frustum.aabbInFrustum(...args);
+    } };
+    const count = ctx.cull(batch, planes, opts);
+    return { ids: idsOf(opts ? batch._shadowPack : batch.packMatrices, count), checks };
+  };
+  const lab = "?lab=instCellGroups", ids = [2, 3, 4, 5, 6, 7];
+  assert.deepEqual(cull(""), { ids, checks: 64 });
+  assert.deepEqual(cull(lab), { ids, checks: 16 });
+  assert.deepEqual(cull(lab, "mesh:pine_lod0"), { ids: [2, 3, 4, 5], checks: 64 });
+  assert.deepEqual(cull(lab, "mesh:pine_lod1"), { ids: [6, 7], checks: 64 });
+  assert.deepEqual(cull(lab, null, { upload: false }), { ids, checks: 64 });
+});
+
 test("lod-select.js evaluates twice in one realm (webgl2 + three groups: a TLX tab that later loads GLX)", () => {
   const ctx = vm.createContext({ Math, Object, Frustum: {} });
   const { loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
   loadJs(ctx, "js/render/shared/lod-select.js");   // as shipped: no const->var rewrite
   assert.doesNotThrow(() => loadJs(ctx, "js/render/shared/lod-select.js"), "a second injection must not redeclare");
   assert.equal(typeof vm.runInContext("LodSelect.select", ctx), "function");
+});
+
+// ---- #9565 m2 (#6547 step 9): LodKinds, band ranges and the twin batches' shared band ------------------------------
+const rec = (model, matrices) => ({ model, count: matrices.length / 16, matrices });
+
+test("LodKinds: trees band lod0 / procedural / lod1 / cull, the crowd figure / cull; finest first, last px 0", () => {
+  const { LodSelect } = loadPure();
+  const { tree, crowd } = LodSelect.KINDS;
+  assert.deepEqual(Array.from(tree.bands, (b) => b.band), ["lod0", "procedural", "lod1", "cull"]);
+  assert.deepEqual(Array.from(crowd.bands, (b) => b.band), ["figure", "cull"]);
+  for (const k of [tree, crowd]) {
+    const px = k.bands.map((b) => b.px);
+    assert.equal(px[px.length - 1], 0, `${k.name}: the last band is open-ended`);
+    for (let i = 1; i < px.length; i++) assert.ok(px[i] < px[i - 1], `${k.name}: band ${i} is coarser than ${i - 1}`);
+  }
+  assert.equal(tree.minDetail, 1, "trees from ULTRA (treesHi)");
+  assert.equal(crowd.minDetail, 2, "the crowd at EXTREME only (crowd3d)");
+  assert.deepEqual(Array.from(tree.match(rec("mesh:pine_lod0|m7", new Float32Array(16)))), [0, 1]);
+  assert.deepEqual(Array.from(tree.match(rec("mesh:pine_lod1", new Float32Array(16)))), [2, 2]);
+  assert.equal(tree.match(rec("mesh:pine_lod00", new Float32Array(16))), null);
+  assert.equal(tree.match(rec("pine|3", new Float32Array(16))), null, "procedural trees declare nothing yet");
+  assert.deepEqual(Array.from(crowd.match(rec("crowd-fig|0|1", new Float32Array(16)))), [0, 0]);
+});
+
+test("attach: nothing below a kind's minDetail or for an undeclared batch; twins share one band record", () => {
+  const { Frustum, LodSelect } = loadPure();
+  const m = instances(), mk = () => ({ cells: Frustum.bucketInstances(m, N, BOX.pos, 72, 4) });
+  const reg = new Map();
+  for (const lv of [0, undefined, NaN]) {
+    const b = mk();
+    assert.equal(LodSelect.attach(b, rec("mesh:pine_lod0", m), lv, reg), null, `level ${lv}`);
+    assert.equal(b.lod, undefined, "detail 0 hangs nothing: the batch draws as today");
+  }
+  const crowd = mk();
+  assert.equal(LodSelect.attach(crowd, rec("crowd-fig|0|0", m), 1, reg), null, "crowd waits for EXTREME");
+  assert.equal(LodSelect.attach(crowd, rec("crowd-fig|0|0", m), 2, reg), "crowd");
+  const other = mk();
+  assert.equal(LodSelect.attach(other, rec("mesh:kenney_barrier", m), 2, reg), null);
+  const a = mk(), b = mk();
+  assert.equal(LodSelect.attach(a, rec("mesh:pine_lod0", m), 1, reg), "tree");
+  assert.equal(LodSelect.attach(b, rec("mesh:pine_lod1", m), 1, reg), "tree");
+  assert.equal(a.lod.share, b.lod.share, "same placements: one per-cell band decision");
+  assert.notEqual(crowd.lod.share, a.lod.share);
+  assert.deepEqual([a.lod.band, a.lod.bandTo, b.lod.band, b.lod.bandTo], [0, 1, 2, 2]);
+});
+
+test("tree twins over the camera path: lod0 and lod1 never share a cell, and together draw every uncut cell", () => {
+  const { Frustum, LodSelect } = loadPure();
+  const m = instances(), reg = new Map();
+  // lod1's geometry is smaller (its own cells' AABBs differ) but the placements are the same: index-aligned cells.
+  const B1 = { ...BOX, pos: BOX.pos.map((v, i) => (i % 3 === 1 ? v : v * 0.75)) };
+  const a = { cells: Frustum.bucketInstances(m, N, BOX.pos, 72, 4) }, b = { cells: Frustum.bucketInstances(m, N, B1.pos, 72, 3) };
+  assert.equal(a.cells.length, b.cells.length);
+  LodSelect.attach(a, rec("mesh:pine_lod0", m), 1, reg);
+  LodSelect.attach(b, rec("mesh:pine_lod1", m), 1, reg);
+  const plain = new Int32Array(a.cells.length), ka = new Int32Array(a.cells.length), kb = new Int32Array(a.cells.length);
+  let seen0 = 0, seen1 = 0, cut = 0;
+  for (let i = 0; i < FRAMES; i++) {
+    const f = framePath(i), planes = Frustum.makeFrustumPlanes(f.viewProj);
+    // Alternate which twin culls first: the shared decision must not depend on the order.
+    const [x, y, kx, ky] = i % 2 ? [b, a, kb, ka] : [a, b, ka, kb];
+    const nx = LodSelect.select(planes, x.cells, kx, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog, x.lod);
+    const ny = LodSelect.select(planes, y.cells, ky, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog, y.lod);
+    const [na, nb] = i % 2 ? [ny, nx] : [nx, ny];
+    const sa = new Set(ka.subarray(0, na)), sb = new Set(kb.subarray(0, nb));
+    for (const c of sa) assert.ok(!sb.has(c), `frame ${i}: cell ${c} drawn by both twins`);
+    seen0 += na; seen1 += nb;
+    // Every cell a twin's own plain (unbanded) pick keeps is drawn by the twin whose range holds the shared band;
+    // past the cull band by neither.
+    const np = LodSelect.select(planes, a.cells, plain, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog);
+    for (const c of plain.subarray(0, np)) {
+      const band = a.lod.share.prev[c];
+      if (band === 3) { cut++; assert.ok(!sa.has(c) && !sb.has(c), `frame ${i}: cell ${c} past the cull band drawn`); }
+      else if (band <= 1) assert.ok(sa.has(c), `frame ${i}: cell ${c} (band ${band}) not drawn by lod0`);
+    }
+    const pb = new Int32Array(b.cells.length), npb = LodSelect.select(planes, b.cells, pb, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog);
+    for (const c of pb.subarray(0, npb)) if (a.lod.share.prev[c] === 2) assert.ok(sb.has(c), `frame ${i}: cell ${c} (band 2) not drawn by lod1`);
+  }
+  assert.ok(seen0 > 0 && seen1 > 0, `both twins draw somewhere on the path (lod0 ${seen0}, lod1 ${seen1} cells)`);
+  assert.ok(cut > 0, "the path reaches past the cull band");
+});
+
+// ---- #9565 m2 wiring: the backend seam (opts.lod from TrackDetail's inst, LodSelect.attachOpts) and the view ---------
+test("attachOpts: the backend attaches from a plain opts.lod spec; a twin-less lod0 draws every band but the cull", () => {
+  const { Frustum, LodSelect } = loadPure();
+  const m = instances(), mk = () => ({ cells: Frustum.bucketInstances(m, N, BOX.pos, 72, 4), srcMatrices: m });
+  const spec = (model, extra) => ({ cellSize: 72, lod: { model, count: N, level: 1, twin: false, coarse: false, ...extra } });
+  assert.equal(LodSelect.attachOpts(mk(), { cellSize: 72 }), null, "no spec: draws as today");
+  assert.equal(LodSelect.attachOpts({ cells: null }, spec("mesh:pine_lod0")), null, "no cells: nothing to band");
+  assert.equal(LodSelect.attachOpts(mk(), spec("mesh:pine_lod0", { level: 0 })), null, "detail 0");
+  const solo = mk();
+  assert.equal(LodSelect.attachOpts(solo, spec("mesh:pine_lod0|m5")), "tree");
+  assert.deepEqual([solo.lod.band, solo.lod.bandTo], [0, 2], "no pine_lod1 twin: lod0 also covers the lod1 band");
+  // A structured clone of the spec (the worker replay) attaches the same way; twins share one band record.
+  const a = mk(), b = mk();
+  LodSelect.attachOpts(a, structuredClone(spec("mesh:pine_lod0", { twin: true })));
+  LodSelect.attachOpts(b, structuredClone(spec("mesh:pine_lod1", { coarse: true })));
+  assert.deepEqual([a.lod.band, a.lod.bandTo, b.lod.band, b.lod.bandTo], [0, 1, 2, 2]);
+  assert.equal(a.lod.share, b.lod.share, "the page registry pairs the replayed twins");
+  const crowd = mk();
+  assert.equal(LodSelect.attachOpts(crowd, spec("crowd-fig|0|0", { level: 2 })), "crowd");
+  assert.deepEqual([crowd.lod.band, crowd.lod.bandTo], [0, 0], "the crowd's figure band is not widened over its cull");
+});
+
+test("viewOf: a projection's tan(fovY/2) and the buffer height; unknown parts fall back to the reference view", () => {
+  const { LodSelect } = loadPure();
+  const proj = new Float32Array(16); proj[5] = 1 / Math.tan(Math.PI / 6);
+  const v = LodSelect.viewOf({ hPx: 0, tanHalf: 0 }, proj, 1179);
+  assert.ok(Math.abs(v.tanHalf - LodSelect.REF.tanHalf) < 1e-6 && v.hPx === 1179);
+  // At the reference view a band cut is its metre cut: a cell 160 m off picks the same band with and without the view.
+  const bands = LodSelect.KINDS.tree.bands, k = (v.hPx / (2 * v.tanHalf)) * LodSelect.KINDS.tree.r;
+  assert.equal(LodSelect.bandIndex(bands, k / 159), LodSelect.bandIndex(bands, LodSelect.pxAt(LodSelect.KINDS.tree.r, 159)));
+  assert.deepEqual(LodSelect.viewOf({}, null, 0), { hPx: 0, tanHalf: 0 }, "no proj: select() uses the reference view");
+});
+
+test("TrackDetail's inst hands each batch its opts.lod spec; twin and coarse pair a model's _lod0 and _lod1 batches", () => {
+  const sb = { Math, Number, Array, Object, Float32Array, Float64Array, Uint8Array, String, Set, Map, Infinity, Log: { info() {}, warn() {} } };
+  vm.createContext(sb);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/track/scenery/detail.js"), "utf8") + "\nthis.TrackDetail = TrackDetail;", sb, { filename: absSrc("js/track/scenery/detail.js") });
+  const mkTrack = () => ({ def: { id: "t", street: true, palette: {} }, _gfx: {} });
+  assert.equal(sb.TrackDetail.attach(mkTrack(), { detail: 0 }), null, "detail 0: no hooks, so no opts.lod");
+  const X = sb.TrackDetail.attach(mkTrack(), { detail: 2 });
+  const all = [{ model: "mesh:pine_lod0|m5", count: 9 }, { model: "mesh:pine_lod1|m5", count: 9 },
+    { model: "mesh:tree_lod0", count: 4 }, { model: "crowd-fig|0|0", count: 30 }];
+  const lods = all.map((b) => X.inst(b, all).lod);
+  assert.deepEqual(lods.map((l) => [l.model, l.count, l.level, l.twin, l.coarse]), [
+    ["mesh:pine_lod0|m5", 9, 2, true, false], ["mesh:pine_lod1|m5", 9, 2, false, true],
+    ["mesh:tree_lod0", 4, 2, false, false], ["crowd-fig|0|0", 30, 2, false, false]]);
+  assert.equal(X.inst(all[3], all).crowd, true, "the crowd figures keep CROWD LIFE");
+  assert.equal(JSON.stringify(structuredClone(lods[0])), JSON.stringify(lods[0]), "the spec survives the worker's structured clone");
 });

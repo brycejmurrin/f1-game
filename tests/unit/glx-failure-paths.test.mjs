@@ -179,6 +179,44 @@ test("GLX retries incomplete scene and multisample targets on the next render si
   }
 });
 
+test("GLX matches the first present viewport to the canvas when SGSR fails and recovers (#9694)", () => {
+  const h = bootGlx({ extensions: ["EXT_color_buffer_float"] });
+  const resize = (width, height) => {
+    h.canvas.clientWidth = h.sandbox.innerWidth = width;
+    h.canvas.clientHeight = h.sandbox.innerHeight = height;
+    h.GLX.resize();
+  };
+  const present = () => {
+    h.reset();
+    h.GLX.begin(h.frame());
+    h.GLX.present({ bloom: 0 });
+    const viewport = h.calls.findLast(([name]) => name === "viewport")[1];
+    return { backing: [h.canvas.width, h.canvas.height], viewport };
+  };
+
+  resize(800, 450);
+  h.GLX.setRenderScale(0.7);
+  h.GLX.setSpatialUpscale(true);
+  assert.deepEqual(present(), { backing: [800, 450], viewport: [0, 0, 800, 450] });
+
+  const healthy = h.answers.checkFramebufferStatus;
+  let checks = 0;
+  h.answers.checkFramebufferStatus = () => ++checks === 1 ? 0 : healthy();
+  resize(1000, 500);
+  assert.equal(h.GLX.hdrMode(), false);
+  assert.deepEqual(present(), { backing: [700, 350], viewport: [0, 0, 700, 350] });
+
+  h.answers.checkFramebufferStatus = healthy;
+  h.reset();
+  h.GLX.resize();
+  assert.equal(h.count("createTexture"), 0, "a stable size keeps the fallback");
+
+  resize(1200, 600);
+  assert.equal(h.GLX.hdrMode(), true);
+  assert.deepEqual([h.GLX.width, h.GLX.height], [840, 420], "the scene remains scaled");
+  assert.deepEqual(present(), { backing: [1200, 600], viewport: [0, 0, 1200, 600] });
+});
+
 // #9038: shadow setup() kept the texture + FBO of every incomplete target for the
 // context's life. Stub gl: the Nth checkFramebufferStatus answers incomplete.
 async function shadowSetup(incompleteFrom) {

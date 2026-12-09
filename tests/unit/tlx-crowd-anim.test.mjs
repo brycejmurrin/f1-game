@@ -14,7 +14,7 @@ import * as THREE from "../../vendor/three-0.187.0/three.webgpu.min.js";
 const read = (rel) => fs.readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
 installThreeGlobals();
 globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {} };
-for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/shared/assets.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-lit.js"])
+for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/shared/assets.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-lit.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 
 // The lit factory's TSL with each Fn's direct attribute reads and If gates recorded (an If body is built after its
@@ -133,8 +133,4 @@ test("crowdMat: the fraction decodes to its part and facing exactly as the verte
       assert.ok(fr > 0.01, "inside the crowd branch");
     }
   }
-  assert.deepEqual([...TD.TREE_MODELS], ["pine_lod0", "tree_lod0", "palm_lod0"]);
-  assert.equal(TD.modelHint({ treesHi: false }), "");
-  assert.equal(TD.modelHint(null), "");
-  assert.equal(TD.modelHint({ treesHi: true }), ' "pine_lod0" "tree_lod0" "palm_lod0"');
 });

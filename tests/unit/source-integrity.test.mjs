@@ -302,8 +302,8 @@ test("portrait race blocker is an actionable accessible dialog", () => {
   // characters on to another setPaused(true) (audit 2026-09-29).
   assert.match(game, /\$\("rotate-controls"\)\.onclick = \(\) => \{[^}]*setPaused\(true, "rotate-help"\)/,
     "Controls must pause before yielding the blocker to help");
-  assert.match(game, /\$\("rotate-exit"\)\.onclick\s*=\s*\(\)\s*=>\s*quitToMenu\(\)/,
-    "Exit Race must use the real session cleanup path");
+  assert.match(game, /\$\("rotate-exit"\)\.onclick\s*=\s*\(\)\s*=>\s*quitToMenu\(true\)/,
+    "Exit Race must use session cleanup with immediate finish settlement");
 
   // RACE IN PORTRAIT is the opt-in. The blocker stays the DEFAULT — it is the
   // recovery path for a phone rotation-locked mid-race — so the CSS must gate

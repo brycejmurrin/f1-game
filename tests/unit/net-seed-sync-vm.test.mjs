@@ -118,6 +118,22 @@ test("a host that has raced before builds the guest's field once both rewind to 
   } finally { if (h) h.lobby.cancel(); host.close(); guest.close(); }
 });
 
+test("a guest without a qualifying classification grids in the order sent by the host", async () => {
+  const guest = await createGame({ track: "monza" });
+  try {
+    const { G } = guest;
+    guest.apex.headless(true);
+    G.raceGrid = "quali";
+    G.lastOut = true;
+    const order = Array.from(G.cars, (c) => c.driverId).reverse();
+    assert.ok(order.length > 1);
+    await G.startRace({ friend: true, grid: order });
+    assert.equal(G.state, "count");
+    assert.equal(guest.sandbox.LastOut.run, null, "a solo Last Out preference never arms in a friend lobby");
+    assert.deepEqual(Array.from(G.cars).sort((a, b) => a.gridPos - b.gridPos).map((c) => c.driverId), order);
+  } finally { guest.close(); }
+});
+
 test("without the host rewind the second race diverges (the premise of the fix)", async () => {
   const host = await createGame({}), guest = await createGame({});
   try {
