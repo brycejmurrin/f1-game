@@ -107,21 +107,28 @@ const RenderRate = (function () {
   /** A live preview must draw now: flush skipped time and mark this rAF as drawn. */
   function force(dt, ms) { targetBudgetMs = 0; sCredit = 1; return (last = draw(dt, ms)); }
 
-  /** Paused SETTINGS over the frozen race (#5049): only the sky moves, so draw at SETTINGS_HZ on the
-   *  wall clock (js/ui/home-world.js's credit idiom), carrying the skipped dt into the drawn frame.
-   *  The first frame after any other draw path draws at once; "off" and an XR session never skip. */
+  function resetSettle() { sCredit = 1; accDt = 0; accMs = 0; }
+
+  /** Draw the frozen race behind SETTINGS at 20 Hz, preserving fractional credit and elapsed sky time.
+   *  The first frame draws immediately. A tab resume starts a new window with at most one sky step. */
   function settle(dt, ms, presenting) {
     targetBudgetMs = 0;
-    if (presenting || mode === "off" || !(ms > 0) || ms > MAX_SANE_MS) { sCredit = 1; return (last = draw(Number.isFinite(dt) && dt > 0 ? dt : 0, ms > 0 && ms <= MAX_SANE_MS ? ms : 16.7)); }
-    sCredit = Math.min(1, sCredit + ms / 1000 * SETTINGS_HZ);
+    if (!(ms > 0) || ms > MAX_SANE_MS) {
+      resetSettle();
+      return (last = draw(dt > 0 ? Math.min(dt, MAX_GAP_S) : 0, 16.7));
+    }
+    if (presenting || mode === "off") return force(Math.min(dt, MAX_GAP_S), ms);
+    if (sCredit === 1) { sCredit = 0; return (last = draw(dt, ms)); }
+    sCredit += ms / 1000 * SETTINGS_HZ;
     if (sCredit < 1 - 1e-6) { accDt += dt; accMs += ms; skipped++; return (last = false); }
-    sCredit -= 1; return (last = draw(dt, ms));
+    sCredit = Math.max(0, sCredit - Math.floor(sCredit + 1e-6));
+    return (last = draw(dt, ms));
   }
 
   /** True when this rAF should draw. After a true, dt() / ms() hold the time to render
    *  and update the HUD with (this frame's plus any skipped frame's). `presenting` is
    *  XrBoot.comfort(): an immersive session is never gated. */
-  function gate(dt, ms, presenting, racing) { return (last = gateOnce(dt, ms, presenting, racing)); }
+  function gate(dt, ms, presenting, racing) { sCredit = 1; return (last = gateOnce(dt, ms, presenting, racing)); }
   function gateOnce(dt, ms, presenting, racing) {
     // Same window as observe(): a backwards stamp or a tab-resume gap is not a
     // frame. Banking it paid the whole gap into the HUD. dt is the caller's
@@ -163,7 +170,7 @@ const RenderRate = (function () {
   }
 
   return {
-    init, observe, gate, force, settle, setMode, setDesktopTarget,
+    init, observe, gate, force, settle, resetSettle, setMode, setDesktopTarget,
     desktopTarget: () => desktopTarget, targetBudgetMs: () => targetBudgetMs, displayMs: () => vsyncMs,
     dt: () => outDt,
     drew: () => last,
