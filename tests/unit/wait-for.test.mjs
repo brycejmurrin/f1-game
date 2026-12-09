@@ -201,7 +201,7 @@ test("the minutes-unit refusal pins its text and the exact --background resend (
     "wait-for: --timeout is in minutes; the foreground cap is 9 (--timeout 300 = 18000 s > 590 s) — refused, nothing waited.\n" +
     "resend as a Bash run_in_background task:\n" +
     "  node tools/ci/wait-for.mjs --background --log-matches artifacts/logs/floor-x.log '^= ' --timeout 300");
-  assert.match(capForeground(45, false).error, /--background --timeout 45 <condition>\.\.\./, "without argv the resend is a template");
+  assert.equal(capForeground(45, false).error.split("\n").at(-1), "  node tools/ci/wait-for.mjs --background --timeout 45 <condition>...", "without argv the resend is a template");
 });
 
 const FLOOR_LOG = [
