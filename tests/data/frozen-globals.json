@@ -178,6 +178,7 @@
     "RendererBoot",
     "RenderRate",
     "SaveMigrate",
+    "SceneryBakedModels",
     "SceneryCellGrid",
     "SceneryCity",
     "SceneryIdentity",

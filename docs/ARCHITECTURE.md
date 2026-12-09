@@ -384,6 +384,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `cell-grid.js` | `SceneryCellGrid` | LAZY_TRACK_BUILD | SceneryCellGrid: the XZ spatial hash of TrackBuildProps' mass and barrier indexes. create(cell) buckets an id in every `cell`-metre cell its rect touches;… |
 | `lamps.js` | `SceneryLamps` | LAZY_TRACK_BUILD | SceneryLamps: TrackBuildProps' lamp registries and density mast fill. create(env) holds the three registries (custom / mast / pit, one record shape that… |
 | `water.js` | `SceneryWater` | LAZY_TRACK_BUILD | SceneryWater: the water block of TrackBuildProps buildSteps — waterSurface (one grounded slab), waterField (a basin round one station) and waterBand (a lap… |
+| `baked-models.js` | `SceneryBakedModels` | LAZY_TRACK_BUILD | SceneryBakedModels: the baked-models block of TrackBuildProps buildSteps — bakedModel (one pack model stamped at a trackside anchor, road-guarded) and… |
 | `build-props.js` | `TrackBuildProps` | LAZY_TRACK_BUILD | TrackBuildProps: buildProps orchestration (guards + theme dress + scenery API + lamps + pits). |
 
 **`js/track/`**

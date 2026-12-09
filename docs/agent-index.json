@@ -5486,6 +5486,11 @@
       "roster": "LAZY_TRACK_BUILD"
     },
     {
+      "path": "js/track/scenery/baked-models.js",
+      "global": "SceneryBakedModels",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/track/scenery/build-props.js",
       "global": "TrackBuildProps",
       "roster": "LAZY_TRACK_BUILD"

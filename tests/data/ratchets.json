@@ -55,6 +55,9 @@
     "js/render/three/tsl-lit.js": {
       "lines": 3634
     },
+    "js/track/scenery/build-props.js": {
+      "lines": 2129
+    },
     "js/track/tracks.js": {
       "lines": 567
     },
