@@ -15,8 +15,28 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
-import { ROOT, host, scriptIn, line, transportReplay, watchEnvironment } from "../helpers/real-replay-fixtures.mjs";
+import { ROOT, FIXTURE, host, scriptIn, line, transportReplay, watchEnvironment } from "../helpers/real-replay-fixtures.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+
+test("an unplayable WATCH never starts a human race", async () => {
+  const g = await createGame({ track: "baku", carMeshes: false });
+  try {
+    const { G } = g, RR = vm.runInContext("RealRace", g.ctx);
+    const { script } = scriptIn(g);
+    const winner = script.drivers.find((d) => d.code === "RUS");
+    winner.lapStart = [0, 115, 4000, 4120];
+    script.fastest = null;
+    const raw = Float32Array.from(FIXTURE.locationExcerpt.rows.flatMap((r) => [r[0] / 1000, r[1] / 10, r[2] / 10]));
+    const traces = { cars: { [winner.num]: raw } };
+    const previousField = G.cars;
+    assert.equal(RR.launch(script, { seat: winner.code, watch: true, camera: "heli", traces })?.watch, true);
+    await g.settle(() => G.cars !== previousField && G.state === "count", 8000);
+    g.step(2);
+    assert.equal(G.state, "menu", "arming aborts WATCH instead of leaving a playable countdown");
+    assert.equal(RR.status().active, false, "the staged real race was cleared");
+    assert.equal(g.sandbox.document.getElementById("announce-text").textContent, "REPLAY UNAVAILABLE — TRY ANOTHER RACE IN DATA HUB");
+  } finally { g.close(); }
+});
 
 test("WATCH camera keeps sampled pace across pause, seek and resume", async () => {
   const g = await createGame({ track: "baku", carMeshes: false });

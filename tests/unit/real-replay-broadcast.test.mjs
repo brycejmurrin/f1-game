@@ -104,16 +104,59 @@ test("WATCH identifies the angle and hides speed across an unrecorded position g
   assert.equal(plate.children[2].textContent, "180 KPH");
 });
 
+test("WATCH retains a classified finisher through a missing position tail; a timed retirement still says OUT", () => {
+  const { document } = makeDom();
+  const { replay, G, cars, drivers, options } = transportReplay({ document });
+  Object.assign(drivers[0], { grid: 1, laps: [10, 15] });
+  Object.assign(drivers[1], { grid: 2, lapStart: [0, 11], laps: [11, 16], dnf: false });
+  const retired = { code: "CCC", num: 3, grid: 3, dnf: true, outT: 16, lapStart: [0], laps: [] };
+  const retiredCar = { code: retired.code };
+  drivers.push(retired);
+  cars.push(retiredCar);
+  options.seats.set(retiredCar, retired);
+  options.traces.cars[3] = line(-30, 40, 0, 0, 20);
+  options.follow = "BBB";
+  options.camera = "heli";
+  const tower = document.getElementById("bc-tower");
+  replay.stop();
+  tower.replaceChildren();   // Mini DOM does not clear children on textContent assignment.
+  replay.start(options);
+  replay.setPaused(true);
+
+  const row = (code) => tower.querySelectorAll("button").find((b) => b.dataset.code === code);
+  const label = (code) => row(code).getAttribute("aria-label");
+  const plate = document.getElementById("bc-viewer");
+
+  replay.seek(12);
+  assert.equal(label("BBB"), "P2 BBB +1.00, on camera");
+  replay.seek(14);
+  assert.equal(label("BBB"), "P2 BBB NO FEED, on camera");
+  assert.equal(row("BBB").parentNode.classList.contains("out"), false);
+  assert.equal(plate.children[2].textContent, "NO FEED");
+  assert.equal(G.player, cars[1], "the manually chosen camera stays on its subject");
+  assert.equal(cars[1].retired, true, "the expired puppet is still parked");
+  assert.equal(replay.follow("BBB"), null, "expired footage is unavailable for camera selection");
+  assert.equal(row("CCC").parentNode.classList.contains("out"), false);
+  replay.seek(16);
+  assert.equal(row("CCC").parentNode.classList.contains("out"), true);
+  assert.equal(retiredCar.retired, false, "sporting retirement does not wait for the position tail to expire");
+
+  replay.seek(12);
+  assert.equal(label("BBB"), "P2 BBB +1.00, on camera");
+  assert.equal(row("CCC").parentNode.classList.contains("out"), false);
+  assert.equal(cars[1].retired, false);
+});
+
 test("clicking a timing row without current footage leaves AUTO in control", () => {
   const { document } = makeDom();
   const { replay } = transportReplay({ document });
   const tower = document.getElementById("bc-tower");
   replay.seek(15);
   const buttons = tower.querySelectorAll("button");
-  const out = buttons.find(button => button.dataset.code === "BBB");
-  assert.ok(out, "the classification still includes the retired driver");
-  out.setAttribute("data-code", out.dataset.code); // Mini DOM does not reflect dataset into selector attributes.
-  tower.dispatchEvent({ type: "click", target: out });
+  const unavailable = buttons.find(button => button.dataset.code === "BBB");
+  assert.ok(unavailable, "the classification still includes the driver without footage");
+  unavailable.setAttribute("data-code", unavailable.dataset.code); // Mini DOM does not reflect dataset into selector attributes.
+  tower.dispatchEvent({ type: "click", target: unavailable });
   assert.equal(replay.status().follow, "AAA");
   assert.equal(replay.autoOn(), true);
 });
@@ -258,7 +301,7 @@ test("BROADCAST holds an event through its aftermath and keeps the wall-clock mi
     const eventAt = 5 * speed + 6 * Math.max(1, speed);
     const st = { script: { drivers: [] }, T: 0, speed, reel: false, follow: cars[0],
       list: [{ t: eventAt, kind: "pass", num: 1 }, { t: eventAt + 3, kind: "pit", num: 2 }],
-      isOut: () => false, carOf: (n) => cars[n - 1], running: () => [] };
+      missingFootage: () => false, carOf: (n) => cars[n - 1], running: () => [] };
     const advance = (dt) => { st.T += dt * speed; bc.tick(dt, st); };
     bc.start({ auto: true, tower: false });
     advance(5);
@@ -629,7 +672,7 @@ test('WATCH probes only at eligible cuts and uses the incoming driver', () => {
   const B=loadReplayBroadcast(ctx),a={code:'AAA',px:0,pz:0,s:0},b={code:'BBB',px:100,pz:0,s:100};
   const G={track:{},player:a,camMode:0,setCamMode:m=>{G.camMode=m;},camVantage:(shot,s,x,spd,now,e)=>{probed.push(e.att);probeSpeeds.push(spd);return {eye:[s,5,-10],tgt:[s,1,0],fov:55};}};
   const bc=B.create(G,{setFollow:c=>{G.player=c;},cameraSpeed:c=>c === b ? 50 : 0});
-  const st={script:{drivers:[]},T:0,speed:1,reel:false,follow:a,list:[{t:10,kind:'pass',num:2}],isOut:()=>false,carOf:()=>b,running:()=>[]};
+  const st={script:{drivers:[]},T:0,speed:1,reel:false,follow:a,list:[{t:10,kind:'pass',num:2}],missingFootage:()=>false,carOf:()=>b,running:()=>[]};
   bc.start({auto:true,tower:false});assert.deepEqual(probeSpeeds,[0]);probed.length=0;
   st.T=1;bc.tick(1,st);assert.equal(probed.length,0);
   let pipSets = 0; const Set0 = Set; ctx.Set = (...a) => (pipSets++, new Set0(...a));
@@ -690,7 +733,7 @@ test("BROADCAST PiP leaves a car that falls into a data gap (#6889 C5)", () => {
   const bc = B.create(G, { setFollow() {} });
   let live = cars.slice();
   const st = { script: { drivers: [] }, T: 0, speed: 1, reel: false, follow: cars[0], list: [],
-    isOut: () => false, carOf: (n) => cars[n - 1],
+    missingFootage: () => false, carOf: (n) => cars[n - 1],
     running: () => live.map((c, i) => ({ key: c, prog: 3000 - i * 400, speed: 60 })) };
   bc.start({ auto: true, tower: false });
   bc.tick(0.3, st);

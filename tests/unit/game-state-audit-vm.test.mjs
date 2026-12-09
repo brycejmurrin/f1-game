@@ -113,7 +113,7 @@ test("#6 aquaplaning reads the surface under the car at its x, as grip does", ()
   // One car-local sample, carWet(c) (#7068), feeds grip, aquaplaning, spray and the squeal (its body: wet-grip-ladder). Tread: the lap mean.
   assert.match(src, /surfaceWet = carWet\(c\)/);
   assert.match(src, /TyreModel\.aquaInto\(c, [^;]+, surfaceWet, meanWet\)/);   // depth: surface; tread: the mean (#6611 RW6)
-  assert.match(src, /TyreModel\.carGrip\(c, raceWeather, meanWet, surfaceWet\)/);
+  assert.match(src, /const gmC = aq\.grip\b/);   // brake and axle grip use the combined weather/aquaplaning result
 });
 
 test("#10 a tyre-wear level changed after boot survives a quit to the menu", async () => {

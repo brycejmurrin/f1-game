@@ -33,7 +33,7 @@ const ReplayBroadcast = (function () {
     let r = _rows[i];
     if (!r) {
       r = { pos: 0, num: 0, code: null, lap: 0, gap: null, interval: null, down: 0,
-            tyre: null, pit: false, out: false, fastest: false, grid: null };
+            tyre: null, pit: false, out: false, missingFootage: false, fastest: false, grid: null };
       _rows[i] = r;
     }
     return r;
@@ -77,20 +77,21 @@ const ReplayBroadcast = (function () {
     const d = (script.drivers || []).find((x) => x.num === num);
     return d && d.code ? String(d.code) : null;
   }
-  /** The tower rows at race time T. `out(num)` says a car is parked (its data ended). Ordered as the timing
-   *  shows it: most laps first, then who crossed the last line first; the stopped cars last, the latest out first.
+  /** The tower rows at race time T. Footage availability is a display cue.
+   *  Timing orders the running field by laps and crossings, with published retirements last.
    *  Returns a module-owned pooled array (mutated on the next differing sample). */
-  function towerAt(script, T, out) {
+  function towerAt(script, T, missingFootage) {
     let nLead = 0, nStop = 0, h = 2166136261 >>> 0;
     const drivers = script.drivers || [];
     for (let i = 0; i < drivers.length; i++) {
       const d = drivers[i];
       if (d.dns) continue;
-      const gone = out ? out(d.num) : !!(d.dnf && d.outT != null && T >= d.outT);
+      const gone = !!(d.dnf && !d.dsq && d.outT != null && T >= d.outT);
       const dest = gone ? _stopped : _lead;
       const si = gone ? nStop++ : nLead++;
       const s = _slot(dest, si);
       s.d = d;
+      s.missingFootage = !gone && !!missingFootage?.(d.num);
       doneByInto(d, T, s);
       const pit = inPit(d, T);
       const tyre = compoundAt(d, Math.max(1, s.k + 1));
@@ -98,7 +99,7 @@ const ReplayBroadcast = (function () {
       h = _mix(h, d.num);
       h = _mix(h, s.k);
       h = _mix(h, s.at == null ? -1 : (s.at * 1000) | 0);
-      h = _mix(h, gone ? 1 : 0);
+      h = _mix(h, gone ? 1 : s.missingFootage ? 2 : 0);
       h = _mix(h, pit ? 1 : 0);
       h = _mix(h, tyre ? tyre.charCodeAt(0) : 0);
     }
@@ -129,6 +130,7 @@ const ReplayBroadcast = (function () {
       row.pos = i + 1; row.num = r.d.num; row.code = r.d.code; row.lap = r.k;
       row.gap = gap; row.interval = interval; row.down = down;
       row.tyre = r._tyre; row.pit = !!r._pit; row.out = false; row.fastest = fast === r.d.num;
+      row.missingFootage = r.missingFootage;
       row.grid = r.d.grid || null;
     }
     for (let i = 0; i < nStop; i++) {
@@ -137,6 +139,7 @@ const ReplayBroadcast = (function () {
       row.pos = nLead + i + 1; row.num = r.d.num; row.code = r.d.code; row.lap = r.k;
       row.gap = null; row.interval = null; row.down = 0;
       row.tyre = null; row.pit = false; row.out = true; row.fastest = fast === r.d.num;
+      row.missingFootage = false;
       row.grid = r.d.grid || null;
     }
     _rows.length = n;
@@ -145,6 +148,7 @@ const ReplayBroadcast = (function () {
   }
   function fmtGap(r, mode, profile) {
     if (r.out) return "OUT";
+    if (r.missingFootage) return "NO FEED";
     if (r.finished) return "FIN";
     if (r.pit) return "PIT";
     if (r.pos === 1) return mode === "interval" ? "INTERVAL" : "LEADER";
@@ -180,7 +184,8 @@ const ReplayBroadcast = (function () {
         write(mode, label.mode + flag);
         write(name, (row ? "P" + row.pos + "  ·  " : "") + label.name);
         const plate = typeof HudReadouts !== "undefined" && Number.isFinite(kph) ? HudReadouts.spdPlate(Math.max(0, kph)) : null;
-        write(speed, car.retired ? "OUT" : car.finished ? "FINISHED" : plate ? plate.n + " " + plate.unit : "");
+        const out = live ? car.retired : row?.out;
+        write(speed, out ? "OUT" : row?.missingFootage ? "NO FEED" : car.finished ? "FINISHED" : plate ? plate.n + " " + plate.unit : "");
         speed.hidden = !speed.textContent;
       },
       stop() { el.remove(); delete doc.body.dataset.spectator; },
@@ -358,7 +363,7 @@ const ReplayBroadcast = (function () {
       return (rowsEl[i] = e);
     }
     function paintTower(st) {
-      const rows = towerAt(st.script, st.T, st.isOut);
+      const rows = towerAt(st.script, st.T, st.missingFootage);
       paintTowerRows(rows, st.script.laps | 0, st.followNum, st.colourOf);
       if (viewer) {
         const car = st.follow, row = rows.find(r => r.num === st.followNum);
@@ -429,7 +434,7 @@ const ReplayBroadcast = (function () {
       const age = wall - lastCut;
       if (age < SHOT_MIN_S) return;
       if (st.T < eventUntil) return;   // do not leave a pass before it happens, including at slow replay rates
-      const ev = nextEvent(st.list, st.T, shown, EVENT_LEAD_S * Math.max(1, st.speed), st.canFeature || (num => !st.isOut(num)));
+      const ev = nextEvent(st.list, st.T, shown, EVENT_LEAD_S * Math.max(1, st.speed), st.canFeature || (num => !st.missingFootage(num)));
       if (ev) { shown.add(ev.i); eventUntil = ev.h.t + EVENT_HOLD_S; cut(st.carOf(ev.h.num), ev.h.kind, st.T); return; }
       if (age < SHOT_MAX_S) return;
       const running = st.running();
@@ -459,7 +464,7 @@ const ReplayBroadcast = (function () {
     }
 
     /** Every frame from RealReplay.tick: dt wall seconds; st = {script, T, speed, list, reel, followNum,
-     *  isOut(num), carOf(num), colourOf(num), running() -> [{key, prog, speed}] by progress}. */
+     *  missingFootage(num), carOf(num), colourOf(num), running() -> [{key, prog, speed}] by progress}. */
     function pipLabelEl() {
       const e = typeof document !== "undefined" ? document.getElementById("bc-pip") : null;
       return e && e.querySelector ? e.querySelector(".bc-pip-label") : null;
@@ -475,7 +480,7 @@ const ReplayBroadcast = (function () {
       const follow = st.follow;
       const running = st.running();
       pipEventShown.clear();
-      const ev = nextEvent(st.list, st.T, pipEventShown, EVENT_LEAD_S * Math.max(1, st.speed), st.canFeature || (num => !st.isOut(num)));
+      const ev = nextEvent(st.list, st.T, pipEventShown, EVENT_LEAD_S * Math.max(1, st.speed), st.canFeature || (num => !st.missingFootage(num)));
       let evCar = ev ? st.carOf(ev.h.num) : null;
       // The director is already on the event's car: the inset takes the other one
       // (the car being passed).
