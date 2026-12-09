@@ -940,7 +940,7 @@ const NEUTRAL_INPUT = Object.freeze({ steer: 0, throttle: false, brake: false })
 // their call sites because Input.consume*() may only be read once per frame.
 // A FRIEND RACE KEEPS RUNNING UNDER THE PAUSE MENU (the rival cannot be
 // frozen), and the local car kept reading live input: on TOUCH auto-throttle it
-// drove itself into the next wall behind the pause card. Paused, it brakes.
+// drove itself into the next wall behind the pause card. Paused, it brakes to rest.
 const PAUSED_NET_INPUT = Object.freeze({ steer: 0, throttle: false, throttleLevel: 0, brake: true });
 function inputOf(c) {
   // A present _tapeIn (null included) is one re-sim step. Absent: _testInput, where null is live Input.
@@ -4976,7 +4976,7 @@ function updateCar(c, dt, ranked) {
   const speedStd = vStd(Math.abs(c.speed));
   const aq = TyreModel.aquaInto(c, speedStd, raceWeather, surfaceWet, meanWet);
   const vT = vTop(), tyreGrip = tyres.gripMul(c), trMul = 1 - (1 - tyreGrip) * TyreModel.LONG_SHARE;
-  const gmC = TyreModel.carGrip(c, raceWeather, meanWet, surfaceWet) * aq.mul, gm0 = TyreModel.weatherGrip(0, meanWet);
+  const gmC = aq.grip, gm0 = TyreModel.weatherGrip(0, meanWet);
   const perfMul = trMul * tyres.fuelAccelMul(c);
   // This car's control source (human cars only — see inputOf). Live: Input.sample once, it calls steer(dt).
   const inp = inputOf(c); S.drive = inp; if (c.human && !inp) S.drive = Input.sample(dt);
@@ -5606,6 +5606,9 @@ function updateCarLongitudinal(c, dt, ranked, S) {
       // Tread pays braking back in the wet — the ratio is exactly 1 on slicks and in the dry (docs/PHYSICS.md). The AI earns it too: its
       // `tread: null` resolves to the right compound for braking as well as cornering.
       c.speed = Math.max(0, c.speed - brakeDecel * dt);
+    } else if (inp === PAUSED_NET_INPUT) {
+      // The pause brake also stops a car already in reverse.
+      c.speed = Math.min(0, c.speed + brakeDecel * dt);
     } else if (c.human && state === "race" && (pitV < 0 || !c.pitArmed)) {   // a called stop braked short of its box reversed away from it (#8345 F1)
       // Stopped and still braking: crawl backwards so the player can ease off a
       // wall or re-aim after a spin. Capped slow; throttle drives forward again.
@@ -6180,7 +6183,8 @@ function updateCarBicycle(c, dt, ranked, S) {
     // transfer) for an acceleration that isn't actually happening.
     // The SURFACE brakes you too — surfMu below scaled LATERAL grip alone, so a tyre on grass retarded the car as hard as one on tarmac. Same lerp, same depth.
     // Brake held at a standstill IS reverse (REVERSE_ACCEL above), not a 30+ m/s^2 stop: charging the pedal locked the fronts and grew a flat spot backing off a wall.
-    const axEstTarget = braking ? (c.speed > 0 ? -brakeDecel : (c.speed > REVERSE_MAX ? -REVERSE_ACCEL * surfaceMu : 0))
+    const axEstTarget = braking && S.inp === PAUSED_NET_INPUT ? -Math.sign(c.speed) * brakeDecel
+      : braking ? (c.speed > 0 ? -brakeDecel : (c.speed > REVERSE_MAX ? -REVERSE_ACCEL * surfaceMu : 0))
       : (onThrottle
           ? (ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : 1) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult + deploy) * surfaceMu
           : -COAST_DRAG * (1 - xCoastCut(c) * (c.aeroX || 0)));
@@ -8612,7 +8616,14 @@ function tickBody(now) {
     // Nothing downstream reads the pad's edge latches while we are parked here,
     // so drop them rather than let a pause-menu button-mash queue up and fire
     // in one burst on the first frame after RESUME (see Input.clearEdges). Kept through the countdown: RECOVER CAR's request waits it out.
-    if (paused) Input.clearEdges();
+    if (paused) {
+      Input.clearEdges();
+      // A guest can become solo while this pause card is already open.
+      if (els.pausemenu?.hidden === false) {
+        const restart = $("pm-restart");
+        if (restart.disabled && !qualiNet.hasArmed()) restart.disabled = false;
+      }
+    }
     // LIGHTING / CAMERA / FLYBY tuner live preview: keep RENDERING (physics
     // stays paused) while any of the three panels is open so every slider
     // change shows on the held frame — a camera angle is unjudgeable on a

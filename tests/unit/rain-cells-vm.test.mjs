@@ -69,3 +69,57 @@ test("with no cell every position reads the one global wetness (the default is u
   g.apex.step(1 / 60, 1);
   assert.equal(G.weatherArc ? G.weatherArc.where : undefined, undefined, "no cell: no sector picture");
 });
+
+test("wear-off automatic tread change keeps deep-water braking continuous across the moving shower threshold", async () => {
+  const game = await createGame({ track: "monza", seat: "shipped", carMeshes: false, storage: { wind: "off", tyreWear: "off" } });
+  try {
+    const { apex, G, sandbox } = game;
+    apex.seed(81);
+    G.raceChangeable = true;
+    G.wxArcPlan = { to: "rain", dur: 343 };
+    await game.race("monza", "day", "dry", { laps: 10 });
+    apex.headless(true);
+    const arc = G.weatherArc, car = G.player;
+    assert.ok(arc.cell?.v, "the real weather plan generates a moving shower");
+
+    const run = (speedFraction, { fixed = false, wear = "off" } = {}) => {
+      G.raceTyreWear = wear;
+      G.tyres.fit(car, sandbox.TyreModel.optionRecord(car.tyreOpt));
+      assert.equal(car.tyre.tread, 0, "start on the garage slick");
+      assert.equal(car.wxFollow, wear === "off");
+      if (fixed) car.wxFollow = false;   // control: the same slick never auto-changes
+      apex.jump(0.5625, speedFraction * G.vTop(), -4);
+      apex.setInput({ brake: true, brakeLevel: 0.3, steer: 0 });
+      // Put the car inside the shower just before the lap mean reaches the auto-tread crossover.
+      arc.t = 291.3029237061739;
+      return Array.from({ length: 12 }, () => {
+        const speed = car.speed;
+        game.step(1);
+        assert.equal(car.offroad, false);
+        return {
+          tread: car.tyre.tread, mix: car.wxMix, mean: G.trackWetness(),
+          grip: car._cueConditionGrip, brakeLoss: speed - car.speed,
+        };
+      });
+    };
+
+    const fast = run(0.82), slow = run(0.32), slick = run(0.82, { fixed: true });
+    const wearOn = run(0.82, { wear: "real" });
+    const change = fast.findIndex((r) => r.tread === 1);
+    assert.ok(change > 0, "the lap-mean wetness crosses from slick to intermediate");
+    assert.ok(fast[change - 1].mean < 0.205 && fast[change].mean >= 0.205);
+    assert.equal(fast[change].mix, 0, "the first inter frame starts a new blend");
+    assert.ok(slick[change].grip < 0.65, "the slick is aquaplaning in deep water at the crossover");
+    assert.ok(Math.abs(fast[change].grip - slick[change].grip) < 0.001, "the first inter frame has the same grip as the slick");
+    assert.ok(Math.abs(fast[change].brakeLoss - fast[change - 1].brakeLoss) < 0.002, "the same pedal command keeps braking smooth");
+    assert.ok(fast.at(-1).mix > 0 && fast.at(-1).grip > slick.at(-1).grip + 0.004, "inter grip starts to come in");
+
+    assert.equal(slow[change].tread, 1);
+    for (const rows of [slow, slick, wearOn]) {
+      assert.ok(Math.abs(rows[change].brakeLoss - rows[change - 1].brakeLoss) < 0.002);
+    }
+    for (const rows of [slick, wearOn]) assert.ok(rows.every((r) => r.tread === 0 && r.mix === 1));
+  } finally {
+    game.close();
+  }
+});
