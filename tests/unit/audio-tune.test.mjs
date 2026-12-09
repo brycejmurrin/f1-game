@@ -3208,3 +3208,23 @@ test("a context rebuild drops the cached IRs: the new graph builds its own", asy
   assert.equal(vReverb(c2).conv.buffer, c2.irBuilds[0]);
   assert.equal(A.venue().name, "street");
 });
+
+// #9575 m2: the probe getters live under GameAudio.probe.*, and __apex.audio()
+// reads them there. Its answer is pinned to the bytes it gave BEFORE the move
+// (captured on 393a9e08), so the hook's names and values cannot drift.
+const APEX_AUDIO_PIN = "{\"ok\":true,\"profile\":\"team\",\"profiles\":[\"team\",\"broadcast\",\"trackside\",\"cockpit\",\"v10\"],\"voice\":\"default\",\"voices\":[\"default\",\"Mercedes\",\"Ferrari\",\"Red Bull Ford\",\"Honda\",\"Audi\"],\"tune\":{\"pitch\":0.85,\"idle\":1,\"revRange\":1.3,\"curve\":1,\"detune\":0,\"brightness\":1,\"gravel\":1,\"sub\":0.25,\"limiter\":2.25,\"limRate\":0.8,\"limPitch\":0,\"boost\":1.12,\"boostPitch\":1,\"whine\":0.62,\"harvest\":1,\"wind\":1,\"screech\":1,\"brakes\":1,\"shift\":1,\"rivals\":1,\"reverb\":1,\"overrun\":1},\"range\":{\"pitch\":[0.6,1.8],\"idle\":[0.5,1.6],\"revRange\":[0.2,4],\"curve\":[0.4,2.5],\"detune\":[0,4],\"brightness\":[0.3,2.5],\"gravel\":[0,4],\"sub\":[0,4],\"limiter\":[0,3],\"limRate\":[0.4,3],\"limPitch\":[0,4],\"boost\":[0,4],\"boostPitch\":[0,4],\"whine\":[0,4],\"harvest\":[0,4],\"wind\":[0,4],\"screech\":[0,4],\"brakes\":[0,4],\"shift\":[0,3],\"rivals\":[0,4],\"reverb\":[0,4],\"overrun\":[0,4]},\"defaults\":{\"pitch\":0.85,\"idle\":1,\"revRange\":1.3,\"curve\":1,\"detune\":0,\"brightness\":1,\"gravel\":1,\"sub\":0.25,\"limiter\":2.25,\"limRate\":0.8,\"limPitch\":0,\"boost\":1.12,\"boostPitch\":1,\"whine\":0.62,\"harvest\":1,\"wind\":1,\"screech\":1,\"brakes\":1,\"shift\":1,\"rivals\":1,\"reverb\":1,\"overrun\":1},\"layers\":{\"whine\":true,\"harvest\":true,\"ers\":true,\"wind\":true,\"limiter\":true,\"screech\":true,\"sub\":true,\"gravel\":true,\"brakes\":true,\"rivals\":true,\"reverb\":true,\"overrun\":true},\"rate\":0.6205326400000001,\"limiterDepth\":0,\"windLevel\":0.028890625000000003,\"gravelDepth\":0.015707999999999993,\"brakeLevel\":0,\"wastegate\":{\"fired\":0,\"pullT\":0},\"debug\":{\"contextState\":\"running\",\"samplesReady\":true,\"usingSamples\":true,\"engineOn\":true,\"voice\":\"default\",\"limSwing\":0,\"surfSched\":0,\"loop\":{\"s\":0,\"e\":2,\"win\":[0,2]}}}";
+function apexOn(vctx) {
+  vctx.CamModes = { CAM_MODES: [{ id: "chase" }, { id: "cockpit" }] };
+  vctx.LightTune = { TUNE_DEFS: [], LT: {} };
+  vctx.AgentView = { create: () => ({}) };
+  for (const f of ["js/physics/consts.js", "js/agent/apex-net.js", "js/agent/agent-race.js", "js/agent/apex-cam.js",
+    "js/agent/apex-track.js", "js/agent/apex-lobby.js", "js/agent/apex.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), vctx, { filename: absSrc(f) });
+  return vm.runInContext("ApexApi", vctx).create({ track: {} });
+}
+test("__apex.audio() reads the same readout through GameAudio.probe as it did top-level (#9575)", async () => {
+  const { GameAudio: A, release, vctx } = boot();
+  A.init(); await release(); A.startEngine();
+  A.setEngine(0.8, 1, false, 0.9, 6); A.setSkid(0.5);
+  assert.equal(JSON.stringify(apexOn(vctx).audio()), APEX_AUDIO_PIN);
+});
