@@ -269,7 +269,7 @@ const DataTelemetryReplay = (function () {
     zoom.addEventListener("change", () => { if (zoom.value !== "custom") magnification = 140 / +zoom.value; draw(true); });
     [mode, focus].forEach((s) => s.addEventListener("change", resetView));
     [trail, overlay].forEach((s) => s.addEventListener("change", () => draw(true)));
-    gestures.addEventListener("click", () => { moving = !moving; clearPointers(); gestures.setAttribute("aria-pressed", String(moving)); gestures.classList.toggle("alt", !moving); canvas.setAttribute("data-map-gestures", String(moving)); });
+    gestures.addEventListener("click", () => { moving = !moving; clearPointers(); Dom.paintPressed(gestures, moving); gestures.classList.toggle("alt", !moving); canvas.setAttribute("data-map-gestures", String(moving)); });
     canvas.addEventListener("wheel", (e) => { if (!moving && document.activeElement !== canvas) return; e.preventDefault(); zoomBy(Math.exp(-clamp(e.deltaY, -100, 100) * .005)); }, { passive: false });
     canvas.addEventListener("keydown", (e) => {
       if (["+", "=", "-", "0", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {

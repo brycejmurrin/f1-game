@@ -10,10 +10,12 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 function panel() {
   const { document } = makeDom();
   const ctx = vm.createContext({ document, TrackShape: { spanIndices: (a, b, n) => (b < 0 ? [a] : Array.from({ length: ((b - a + n) % n) + 1 }, (_, i) => (a + i) % n)) } });
+  loadDom(ctx);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(fs.readFileSync(absSrc("js/editor/selection-panel.js"), "utf8"), ctx, { filename: absSrc("js/editor/selection-panel.js") });
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
   const btn = (text, cls, fn) => { const b = el("button", cls, text); b.addEventListener("click", fn); return b; };

@@ -7,10 +7,12 @@ import { withM4 } from '../helpers/mat4-vm.mjs';
 import { fnSource } from '../helpers/fn-source.mjs';
 import { makeDom } from '../helpers/mini-dom.mjs';
 import { gameSource } from '../helpers/game-source.mjs';
+import { loadDom } from '../helpers/dom-vm.mjs';
 const context = withM4(vm.createContext({}));
 vm.runInContext(readFileSync(new URL('../../js/garage/experience.js', import.meta.url), 'utf8'), context, { filename: absSrc('js/garage/experience.js') });
 const Experience = vm.runInContext('GarageExperience', context);
 vm.runInContext(readFileSync(new URL('../../js/garage/crew-draw.js', import.meta.url), 'utf8'), context, { filename: absSrc('js/garage/crew-draw.js') });
+loadDom(context);   // Dom.paintPressed (#9662): dom.js loads long before this module
 vm.runInContext(readFileSync(new URL('../../js/garage/arrival.js', import.meta.url), 'utf8'), context, { filename: absSrc('js/garage/arrival.js') });
 // The Blender rigs' samples (LAZY_RACE): loaded as the game's idle prefetch / garage entry would.
 vm.runInContext(readFileSync(new URL('../../js/garage/garage-data.js', import.meta.url), 'utf8'), context, { filename: absSrc('js/garage/garage-data.js') });
@@ -321,6 +323,7 @@ function previewHarness({ saved = null, carsetupOpen = false, was = false } = {}
   const c = vm.createContext({ $, G, GarageArrival: Arrival, driveOut: null, endHome() {}, sequenceLook() {}, reducedMotion: () => false, Log: { info() {} },
     requestAnimationFrame: (fn) => frames.push(fn), render: (dt) => frames.push('render:' + dt),
     window: { addEventListener: (t, fn) => { if (t === 'keydown') keys.push(fn); } } });
+  loadDom(c);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(src, c);
   const fn = (n) => vm.runInContext(n, c);
   return { $, G, c, frames, keys, fn, start: fn('startArrivalPreview'), step: fn('stepPreview'), playing: () => fn('preview') };
@@ -1199,6 +1202,7 @@ function arrivalTickHarness({ paused = false, preview = false, garage = true, ra
   vm.runInContext(`RenderRate.init({ isMobile: true }); RenderRate.setMode(${JSON.stringify(rate)});`, c);
   const previewStart = camera.indexOf('// THE ARRIVAL PREVIEW'), previewEnd = camera.indexOf('const arrivalCar', previewStart);
   assert.ok(previewStart >= 0 && previewEnd > previewStart);
+  loadDom(c);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(camera.slice(previewStart, previewEnd), c);
   const dispatchStart = camera.indexOf('function renderSetupPreview(dt,'), dispatchEnd = camera.indexOf('\n  if (!home.active &&', dispatchStart);
   assert.ok(dispatchStart >= 0 && dispatchEnd > dispatchStart);
@@ -1578,7 +1582,7 @@ test('the tuner binds the camera, shot-length and after-race controls; CUSTOM re
 test('the extra tuner rows are built from tables, once, after GARAGE ANGLE and FIELD OF VIEW', () => {
   const dom = makeDom(), doc = dom.document;
   const ctx = vm.createContext({ document: doc, GarageScene: { MOODS: { shipped: {}, goldenhour: {}, night: {} } } });
-  withM4(ctx); for (const f of ['js/garage/crew-draw.js', 'js/garage/arrival.js', 'js/garage/arrival-rows.js']) vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), ctx, { filename: absSrc(f) });
+  withM4(ctx); loadDom(ctx); for (const f of ['js/garage/crew-draw.js', 'js/garage/arrival.js', 'js/garage/arrival-rows.js']) vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), ctx, { filename: absSrc(f) });
   const A = vm.runInContext('GarageArrival', ctx), rows = doc.getElementById('ga-rows');
   const add = (parent, tag, id) => { const e = doc.createElement(tag); if (id) e.id = id; parent.appendChild(e); return e; };
   const row = (id, tag) => { const r = add(rows, 'div'); r.className = 'set-row'; const cell = add(r, 'div'); return add(cell, tag, id); };
@@ -1989,7 +1993,7 @@ test('STYLE quick-picks lay a whole look over the saved settings and leave crews
 test('STYLE: the quick-picks head the tuner rows, 44px each, and a tap saves the look and presses its button', () => {
   const dom = makeDom(), doc = dom.document;
   const ctx = vm.createContext({ document: doc, GarageScene: { MOODS: { shipped: {}, showroom: {}, broadcast: {}, rain: {}, goldenhour: {}, night: {}, endurance: {} }, CUES: ['lightsup', 'spotsweep'] } });
-  withM4(ctx); for (const f of ['js/garage/crew-draw.js', 'js/garage/arrival.js', 'js/garage/arrival-rows.js']) vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), ctx, { filename: absSrc(f) });
+  withM4(ctx); loadDom(ctx); for (const f of ['js/garage/crew-draw.js', 'js/garage/arrival.js', 'js/garage/arrival-rows.js']) vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), ctx, { filename: absSrc(f) });
   const A = vm.runInContext('GarageArrival', ctx), rows = doc.getElementById('ga-rows');
   const add = (parent, tag, id) => { const e = doc.createElement(tag); if (id) e.id = id; parent.appendChild(e); return e; };
   const row = (id, tag) => { const r = add(rows, 'div'); r.className = 'set-row'; const cell = add(r, 'div'); return add(cell, tag, id); };
@@ -2020,6 +2024,7 @@ test('STYLE: the quick-picks head the tuner rows, 44px each, and a tap saves the
 test('AFTER THE RACE reads the race: place, driver and FASTEST LAP in the held title; wet → RAIN DAY, night → NEON NIGHT', () => {
   const ctx = vm.createContext({ GarageScene: { MOODS: { rain: {}, neon: {}, showroom: {}, broadcast: {}, inspection: {} }, CUES: [] } });
   withM4(ctx); vm.runInContext(readFileSync(new URL('../../js/garage/crew-draw.js', import.meta.url), 'utf8'), ctx);
+  loadDom(ctx);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(readFileSync(new URL('../../js/garage/arrival.js', import.meta.url), 'utf8'), ctx);
   const A = vm.runInContext('GarageArrival', ctx);
   const held = (extra) => { const c = Object.assign(A.settings({ result: 'podium' }), extra); return A.poseFor('home')(A.duration(c, 'home') - 0.01, c, false).label; };
@@ -2141,7 +2146,7 @@ test('#5660: the tuner rows are lazy (arrival-rows.js): absent at bind, the open
   const dom = makeDom(), doc = dom.document;
   const ctx = vm.createContext({ document: doc, GarageScene: { MOODS: { shipped: {} } } });
   // Own script origins: a compiled arrival.js shared with this file's other contexts kept its earlier global lookup.
-  withM4(ctx); for (const f of ['js/garage/crew-draw.js', 'js/garage/arrival.js']) vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), ctx, { filename: absSrc(f + '#lazy-rows') });
+  withM4(ctx); loadDom(ctx); for (const f of ['js/garage/crew-draw.js', 'js/garage/arrival.js']) vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), ctx, { filename: absSrc(f + '#lazy-rows') });
   let loads = 0;
   ctx.LazyBundles = { live: () => ({ ensureGarageData: () => { loads++; vm.runInContext(readFileSync(new URL('../../js/garage/arrival-rows.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/garage/arrival-rows.js#late') }); return Promise.resolve(true); } }) };
   const A = vm.runInContext('GarageArrival', ctx), rows = doc.getElementById('ga-rows');

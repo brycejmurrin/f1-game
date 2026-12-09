@@ -451,7 +451,7 @@ test("the worker seeds the page's authored and EXTREME tree models and fetches n
   page.GfxQuality = { detail: () => 2, feature: (name) => name === "treesHi" };
   const source = vm.runInContext("TrackDef", page).scenerySource(def, page.TrackScenery, true);
   await page.Assets.modelsReady(0, source);
-  const want = [...circuitIds(page, id), "pine_lod0", "tree_lod0", "palm_lod0"];
+  const want = [...circuitIds(page, id), "pine_lod0", "tree_lod0", "palm_lod0", "pine_lod1"];
   const isModel = (u) => Object.values(man.models).some((r) => bare(u).endsWith("/" + r.file));
   assert.equal(pageFetched.filter(isModel).length, want.length, "premise: the page fetched each of the circuit's models once");
   const sent = [];

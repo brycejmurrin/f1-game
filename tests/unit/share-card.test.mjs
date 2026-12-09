@@ -9,6 +9,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 
 function load(extra = {}) {
@@ -274,6 +275,7 @@ function loadChips(card, dom = fakeDom()) {
   const ctx = vm.createContext({ Object, Array, String, Promise, Math, setTimeout,
     document: dom.document, URL: { createObjectURL: () => "blob:x", revokeObjectURL() {} },
     ShareCardData: {}, ShareCard: card, Log: { warn: (...a) => warned.push(a) } });
+  loadDom(ctx);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/share/share-card-chips.js"), "utf8"), ctx, { filename: absSrc("js/share/share-card-chips.js") });
   return { chips: vm.runInContext("ShareCardChips", ctx), warned, dom };
 }
@@ -381,6 +383,7 @@ test("ShareCardChips: a failed draw says UNAVAILABLE and logs; a cancel restores
   next = "cancelled"; await again.onclick();
   assert.equal(again.textContent, "SHARE CARD", "a cancel after UNAVAILABLE restores SHARE CARD");
   const missing = vm.createContext({ Object, Array, String, Promise });
+  loadDom(missing);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/share/share-card-chips.js"), "utf8"), missing, { filename: absSrc("js/share/share-card-chips.js") });
   assert.equal(vm.runInContext("ShareCardChips.append({ appendChild() { throw new Error('drawn'); } }, 'z', () => ({}), 'n')", missing), null,
     "no chip when the card modules are absent");

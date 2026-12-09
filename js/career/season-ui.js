@@ -262,7 +262,7 @@ function create(G) {
     for (const button of nav.children) {
       const selected = button.dataset.section === section;
       button.classList.toggle("active", selected);
-      button.setAttribute("aria-pressed", String(selected));
+      Dom.paintPressed(button, selected);
     }
     const marked = draft.sprint === "rounds" ? draft.trackIds.filter((id) => sprintIds().includes(id)).length
       : draft.sprint ? draft.trackIds.length : 0;

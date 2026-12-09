@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 const root = new URL('../../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), 'utf8');
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -28,6 +29,7 @@ function boot() {
     Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
     RTCPeerConnection: class { constructor() { this.connectionState = 'new'; } close() {} },
   });
+  loadDom(ctx);   // Dom.paintPressed (#9662): dom.js loads long before this module
   for (const f of ['js/net/bytes.js', 'js/net/ice.js', 'js/net/transport.js', 'js/net/transport-rtc.js', 'js/net/transport-loopback.js', 'js/input/tilt-roll.js', 'js/input/pedal-travel.js', 'js/input/touch-button-actions.js', 'js/input/phone-pad-codec.js', 'js/input/haptics.js', 'js/input/phone-pad-page.js', 'js/input/phone-pad.js']) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const { P, C, HELD, T } = vm.runInContext('({P:PhonePad,C:PhonePadCodec,HELD:PhonePadPage.HELD,T:NetTransport})', ctx);
   return { ctx, P, C, HELD, T, clock, document, window, beat: () => { for (const fn of intervals.values()) fn(); } };

@@ -533,7 +533,7 @@ function buildLookRows(optsEl) {
           for (const peer of row.children) {
             const active = peer === b;
             peer.classList.toggle("active", active);
-            peer.setAttribute("aria-pressed", String(active));
+            Dom.paintPressed(peer, active);
           }
           b.focus({ preventScroll: true });
           return;
@@ -1409,7 +1409,7 @@ function buildLiveryCreator(container, team) {
         chip.title = "Use " + cols[c];
         chip.setAttribute("aria-label", "Use colour " + cols[c] + " for " + pr.label);
         if ((d[pr.key] || "").toLowerCase() === cols[c]) chip.classList.add("active");
-        chip.setAttribute("aria-pressed", String((d[pr.key] || "").toLowerCase() === cols[c]));
+        Dom.paintPressed(chip, (d[pr.key] || "").toLowerCase() === cols[c]);
         chip.onclick = () => { pr.set(cols[c]); };
         pr.el.appendChild(chip);
         if (ownedFocus && (cols[c] === focusColour || (!cols.includes(focusColour) && cols[c] === (d[pr.key] || "").toLowerCase()))) replacement = chip;
@@ -1568,13 +1568,13 @@ function buildLiveryCreator(container, team) {
       b.className = "cs-liv-ed-none" + ((d[key] || dflt) === f ? " active" : "");
       if (key === "finish") b.dataset.csFinish = f; else b.dataset.csPill = key + ":" + f;
       b.textContent = (typeof GarageLiveryDesignEditor !== "undefined" ? GarageLiveryDesignEditor.label(f) : f).toUpperCase();
-      b.setAttribute("aria-pressed", String((d[key] || dflt) === f));
+      Dom.paintPressed(b, (d[key] || dflt) === f);
       b.onclick = () => {
         d[key] = f;
         for (const other of btns) {
           const on = other === b;
           other.classList.toggle("active", on);
-          other.setAttribute("aria-pressed", String(on));
+          Dom.paintPressed(other, on);
         }
         applyPreview();
       };

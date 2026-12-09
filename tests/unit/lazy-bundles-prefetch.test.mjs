@@ -432,7 +432,7 @@ test("ensureScenery asks for baked models while the track-build toolkit is still
 });
 
 test("cold and warm scenery request the same authored and EXTREME tree models", async () => {
-  const treeIds = ["pine_lod0", "tree_lod0", "palm_lod0"];
+  const treeIds = ["pine_lod0", "tree_lod0", "palm_lod0", "pine_lod1"];
   const authoredId = "k_pylon";
   for (const [tier, expected] of [["extreme", [authoredId, ...treeIds]], ["high", [authoredId, "pine_lod0"]]]) {
     let releaseBuild;

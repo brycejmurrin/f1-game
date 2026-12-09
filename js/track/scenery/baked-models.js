@@ -121,8 +121,13 @@ const SceneryBakedModels = (function () {
         const census = region ? { verts: m.mesh.pos.length / 3, tris: m.mesh.idx.length / 3 } : graph.meshCensus(m.mesh);
         const inst = INST_MODELS && n >= 2 && (n - 1) * census.verts >= MODEL_INST_MIN_SAVED;
         const g = inst ? graph.meshModel(key, m.mesh, m.mat) : census;
+        // THE LOD TWIN (#9565 m2): an instanced pine_lod0 at detail >= 1 gets pine_lod1 at the same placements; the
+        // backend bands the pair (LodSelect tree kind, opts.lod.twin/coarse from TrackDetail's inst). Detail 0: none.
+        const lo = inst && m.id === "pine_lod0" && track._detail >= 1 && Assets.modelSync("pine_lod1"), k1 = lo && key.replace("pine_lod0", "pine_lod1");
+        if (lo) graph.meshModel(k1, lo, m.mat);
         for (let i = 0; INST_MODELS && i < n; i++) {   // off: the copies were emitted at call time
           const b = i * 5, t = m.anyTint ? [m.tint[i * 3], m.tint[i * 3 + 1], m.tint[i * 3 + 2]] : null;
+          if (lo) graph.meshPlace(k1, m.xf[b], m.xf[b + 1], m.xf[b + 2], m.xf[b + 3], m.xf[b + 4], t);
           if (inst) graph.meshPlace(key, m.xf[b], m.xf[b + 1], m.xf[b + 2], m.xf[b + 3], m.xf[b + 4], t);
           else addMesh(out, m.mesh, { x: m.xf[b], y: m.xf[b + 1], z: m.xf[b + 2], rotY: m.xf[b + 3], scale: m.xf[b + 4], tint: t, mat: m.mat });
         }
