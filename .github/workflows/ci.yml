@@ -1364,13 +1364,16 @@ jobs:
             ""|0000000000000000000000000000000000000000) run_all "no comparison base (new branch, first push, or caller omitted input)" ;;
           esac
           git cat-file -e "${BEFORE}^{commit}" 2>/dev/null || run_all "base $BEFORE unreachable (force push?)"
-          CHANGED=$(git diff --name-only "$BEFORE" "$GITHUB_SHA") || run_all "git diff failed"
-          echo "--- changed files ---"; echo "$CHANGED"; echo "---------------------"
+          # Routing needs both endpoints of a move and literal paths. Treat
+          # moves as delete/add and keep Git's NUL records through matching.
+          CHANGED_FILE="${RUNNER_TEMP:-.}/changed-parts-paths.zlist"
+          git diff --no-renames --name-only -z "$BEFORE" "$GITHUB_SHA" -- > "$CHANGED_FILE" || run_all "git diff failed"
+          echo "--- changed files ---"; xargs -0 -r printf '  %q\n' < "$CHANGED_FILE"; echo "---------------------"
           PARTS_ERE="$(node tools/ci/geometry-paths.mjs --parts-ere)" \
             || run_all "could not read the parts path pattern out of tools/ci/geometry-paths.mjs"
           [ -n "$PARTS_ERE" ] || run_all "tools/ci/geometry-paths.mjs printed an EMPTY parts pattern"
           echo "--- parts paths --- $PARTS_ERE"
-          if printf '%s\n' "$CHANGED" | grep -qE "$PARTS_ERE"; then
+          if grep -zqE "$PARTS_ERE" "$CHANGED_FILE"; then
             echo "parts=true" >> "$GITHUB_OUTPUT"
             echo "RUNNING THE PARTS CENSUS: the diff touches a module tools/car/parts-sweep.mjs loads"
           else
@@ -2423,8 +2426,9 @@ jobs:
             ""|0000000000000000000000000000000000000000) run_all "no before-sha (new branch, first push, or caller omitted input)" ;;
           esac
           git cat-file -e "${BEFORE}^{commit}" 2>/dev/null || run_all "before-sha $BEFORE unreachable (force push?)"
-          CHANGED=$(git diff --name-only "$BEFORE" "$GITHUB_SHA") || run_all "git diff failed"
-          echo "--- changed files ---"; echo "$CHANGED"; echo "---------------------"
+          CHANGED_FILE="${RUNNER_TEMP:-.}/changed-geometry-paths.zlist"
+          git diff --no-renames --name-only -z "$BEFORE" "$GITHUB_SHA" -- > "$CHANGED_FILE" || run_all "git diff failed"
+          echo "--- changed files ---"; xargs -0 -r printf '  %q\n' < "$CHANGED_FILE"; echo "---------------------"
           # The suite half of the filter is DERIVED from tests/groups.json's
           # test:sweeps, not retyped here. The hand-written alternation had
           # already drifted: scenery-grounding is one of the five suites this
@@ -2449,8 +2453,8 @@ jobs:
             || run_all "could not read the geometry path pattern out of tools/ci/geometry-paths.mjs"
           [ -n "$GEO_ERE" ] || run_all "tools/ci/geometry-paths.mjs printed an EMPTY pattern"
           echo "--- geometry paths --- $GEO_ERE"
-          if printf '%s\n' "$CHANGED" | grep -qE "$GEO_ERE" \
-            || printf '%s\n' "$CHANGED" | grep -qxF -f "$SUITES_FILE"; then
+          if grep -zqE "$GEO_ERE" "$CHANGED_FILE" \
+            || grep -zqxF -f "$SUITES_FILE" "$CHANGED_FILE"; then
             echo "geometry=true" >> "$GITHUB_OUTPUT"
             echo "RUNNING SWEEPS: the diff touches the fleet build's inputs (track engine, circuit data, tools/track|lib, a TRACK_VM module) or a sweep suite"
             # THE CIRCUIT LANE (2026-09-30): when every changed path is one
@@ -2465,9 +2469,7 @@ jobs:
             SCOPE_OK=false
             if [ "$CALLED" = true ] || [ "$EVENT" = pull_request ]; then SCOPE_OK=true; fi
             if [ "$SCOPE_OK" = true ]; then
-              SCOPE_FILE="${RUNNER_TEMP:-.}/changed-files.txt"
-              printf '%s\n' "$CHANGED" > "$SCOPE_FILE"
-              IDS="$(node -e 'import("./tools/ci/select-specs.mjs").then((m) => { const fs = require("fs"); const ch = fs.readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean); const c = m.circuitsTouched(ch, process.argv[2]); process.stdout.write(c.scoped ? c.ids.join(",") : ""); }).catch(() => process.stdout.write(""));' "$SCOPE_FILE" "$BEFORE")" || IDS=""
+              IDS="$(node -e 'import("./tools/ci/select-specs.mjs").then((m) => { const fs = require("fs"); const ch = fs.readFileSync(process.argv[1], "utf8").split("\0").filter(Boolean); const c = m.circuitsTouched(ch, process.argv[2]); process.stdout.write(c.scoped ? c.ids.join(",") : ""); }).catch(() => process.stdout.write(""));' "$CHANGED_FILE" "$BEFORE")" || IDS=""
               echo "circuits=$IDS" >> "$GITHUB_OUTPUT"
               if [ -n "$IDS" ]; then echo "CIRCUIT-SCOPED SWEEPS: APEX_CIRCUITS=$IDS"; else echo "the whole fleet: this diff is not circuit-only"; fi
             fi
@@ -2479,9 +2481,7 @@ jobs:
             # geometry-paths.mjs TARGETED, read here, never retyped. Computed
             # BEFORE geometry=false is written so a table that cannot be read
             # fail-safes into the fleet (run_all writes geometry=true).
-            CHANGED_FILE="${RUNNER_TEMP:-.}/changed-files.txt"
-            printf '%s\n' "$CHANGED" > "$CHANGED_FILE"
-            TARGETED="$(node tools/ci/geometry-paths.mjs --targeted "$CHANGED_FILE")" \
+            TARGETED="$(node tools/ci/geometry-paths.mjs --targeted "$CHANGED_FILE" --null)" \
               || run_all "could not read the targeted sweep table out of tools/ci/geometry-paths.mjs"
             echo "geometry=false" >> "$GITHUB_OUTPUT"
             echo "targeted=$TARGETED" >> "$GITHUB_OUTPUT"
@@ -2694,29 +2694,34 @@ jobs:
             exit 1
           fi
           echo "--- staged paths ($(wc -l < "$PATHS_FILE") entries) ---"; cat "$PATHS_FILE"; echo "--------------------"
-          # shipped_hit <changed-list>: prints the first staged entry the list
+          # shipped_hit <NUL-delimited changes>: prints a staged entry the diff
           # touches. A staged entry is either a file (index.html) or a
           # directory (js) — match the whole name or anything under it,
           # anchored so `jsfoo/x` cannot pass as `js`.
           shipped_hit() {
-            while IFS= read -r p; do
-              [ -n "$p" ] || continue
-              if printf '%s\n' "$1" | grep -qE "^${p}(/|$)"; then printf '%s' "$p"; return 0; fi
-            done < "$PATHS_FILE"
+            local changed p
+            local -a staged
+            mapfile -t staged < "$PATHS_FILE"
+            while IFS= read -r -d '' changed; do
+              for p in "${staged[@]}"; do
+                if [[ "$changed" == "$p" || "$changed" == "$p/"* ]]; then printf '%s' "$p"; return 0; fi
+              done
+            done < "$1"
             return 1
           }
+          CHANGED_FILE="${RUNNER_TEMP:-.}/changed-shipped-paths.zlist"
           if [ "$IS_PR" = true ]; then
             PR_FROM="$(bash tools/ci/ci-pr-base.sh "${PR_BASE:-}")"
             case "${PR_FROM:-}" in
               ""|0000000000000000000000000000000000000000) run_all "pull request with no comparison base" ;;
             esac
             git cat-file -e "${PR_FROM}^{commit}" 2>/dev/null || run_all "PR base $PR_FROM unreachable in this checkout"
-            PR_CHANGED=$(git diff --name-only "$PR_FROM" "$GITHUB_SHA") || run_all "git diff against the PR base $PR_FROM failed"
-            echo "--- this PR's own diff (against $PR_FROM) ---"; echo "$PR_CHANGED"; echo "---------------------------------------------"
-            if printf '%s\n' "$PR_CHANGED" | grep -qx 'tests/specs/smoke.spec.js'; then
+            git diff --no-renames --name-only -z "$PR_FROM" "$GITHUB_SHA" -- > "$CHANGED_FILE" || run_all "git diff against the PR base $PR_FROM failed"
+            echo "--- this PR's own diff (against $PR_FROM) ---"; xargs -0 -r printf '  %q\n' < "$CHANGED_FILE"; echo "---------------------------------------------"
+            if grep -zqxF 'tests/specs/smoke.spec.js' "$CHANGED_FILE"; then
               run_all "the PR edits the fixed smoke spec itself"
             fi
-            if HIT="$(shipped_hit "$PR_CHANGED")"; then run_all "the PR touches a shipped path ($HIT)"; fi
+            if HIT="$(shipped_hit "$CHANGED_FILE")"; then run_all "the PR touches a shipped path ($HIT)"; fi
             echo "the PR's own diff ships nothing; checking that its base ships what is live before skipping"
           fi
           API="${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY}/deployments?environment=github-pages&per_page=20"
@@ -2756,8 +2761,8 @@ jobs:
           done < "$DEPLOYMENTS_FILE"
           case "${LIVE:-}" in "") run_all "no successful active github-pages deployment found" ;; esac
           git cat-file -e "${LIVE}^{commit}" 2>/dev/null || run_all "live SHA $LIVE unreachable in this checkout"
-          CHANGED=$(git diff --name-only "$LIVE" "$GITHUB_SHA") || run_all "git diff against $LIVE failed"
-          echo "--- changed since live ($LIVE) ---"; echo "$CHANGED"; echo "----------------------------------"
+          git diff --no-renames --name-only -z "$LIVE" "$GITHUB_SHA" -- > "$CHANGED_FILE" || run_all "git diff against $LIVE failed"
+          echo "--- changed since live ($LIVE) ---"; xargs -0 -r printf '  %q\n' < "$CHANGED_FILE"; echo "----------------------------------"
           # Content hashes cover only index.html tags. Deferred renderer code
           # uses ?v=<build>, and mutable assets/manifest/icons/vendor are served
           # cache-first at stable paths, so those bytes require a strictly newer
@@ -2769,10 +2774,10 @@ jobs:
           # job, whose 120 s cap is too short for its measured render probes.
           # A test-only edit does not change _site, but must still exercise the
           # fixed 420 s smoke shards that own this spec's blocking coverage.
-          if printf '%s\n' "$CHANGED" | grep -qx 'tests/specs/smoke.spec.js'; then
+          if grep -zqxF 'tests/specs/smoke.spec.js' "$CHANGED_FILE"; then
             run_all "the fixed smoke spec itself changed"
           fi
-          if HIT="$(shipped_hit "$CHANGED")"; then run_all "the diff touches a shipped path ($HIT)"; fi
+          if HIT="$(shipped_hit "$CHANGED_FILE")"; then run_all "the diff touches a shipped path ($HIT)"; fi
           echo "ships=false" >> "$GITHUB_OUTPUT"
           echo "SKIPPING SMOKE: nothing in this diff reaches _site/ — the deployed bytes are unchanged since $LIVE"
       # Same shape as the sweeps filter, same rule: FAIL SAFE, NEVER FAIL OPEN.
@@ -2805,8 +2810,9 @@ jobs:
             ""|0000000000000000000000000000000000000000) run_all "no before-sha (new branch, first push)" ;;
           esac
           git cat-file -e "${BEFORE}^{commit}" 2>/dev/null || run_all "before-sha $BEFORE unreachable (force push?)"
-          CHANGED=$(git diff --name-only "$BEFORE" "$GITHUB_SHA") || run_all "git diff failed"
-          echo "--- changed files ---"; echo "$CHANGED"; echo "---------------------"
+          CHANGED_FILE="${RUNNER_TEMP:-.}/changed-renderer-paths.zlist"
+          git diff --no-renames --name-only -z "$BEFORE" "$GITHUB_SHA" -- > "$CHANGED_FILE" || run_all "git diff failed"
+          echo "--- changed files ---"; xargs -0 -r printf '  %q\n' < "$CHANGED_FILE"; echo "---------------------"
           # The spec half is DERIVED from tests/groups.json's test:gfx, as the sweeps
           # filter derives its suite list — a retyped list drifts.
           SPECS_FILE="${RUNNER_TEMP:-.}/gfx-specs.txt"
@@ -2824,8 +2830,8 @@ jobs:
           # five such slots) to re-prove six gfx specs its diff could not touch. A
           # change to THIS job's steps is tested by `renderer_macos: true` on
           # a dispatch, or by the nightly.
-          if printf '%s\n' "$CHANGED" | grep -qE '^(js/render/|js/lighting/|playwright(\.gpu)?\.config\.js$|tests/helpers/)' \
-            || printf '%s\n' "$CHANGED" | grep -qxF -f "$SPECS_FILE"; then
+          if grep -zqE '^(js/render/|js/lighting/|playwright(\.gpu)?\.config\.js$|tests/helpers/)' "$CHANGED_FILE" \
+            || grep -zqxF -f "$SPECS_FILE" "$CHANGED_FILE"; then
             echo "renderer=true" >> "$GITHUB_OUTPUT"
             echo "RUNNING RENDERER SPECS: the diff touches the renderer, its lighting modules, a gfx spec or the launch config"
           else
@@ -2855,12 +2861,13 @@ jobs:
             ""|0000000000000000000000000000000000000000) run_all "no before-sha (new branch, first push)" ;;
           esac
           git cat-file -e "${BEFORE}^{commit}" 2>/dev/null || run_all "before-sha $BEFORE unreachable"
-          CHANGED=$(git diff --name-only "$BEFORE" "$GITHUB_SHA") || run_all "git diff failed"
-          echo "--- changed files ---"; echo "$CHANGED"; echo "---------------------"
+          CHANGED_FILE="${RUNNER_TEMP:-.}/changed-xr-paths.zlist"
+          git diff --no-renames --name-only -z "$BEFORE" "$GITHUB_SHA" -- > "$CHANGED_FILE" || run_all "git diff failed"
+          echo "--- changed files ---"; xargs -0 -r printf '  %q\n' < "$CHANGED_FILE"; echo "---------------------"
           # These renderer entry points own XR boot, context compatibility and
           # stereo layer attach/present/detach; flat-renderer checks cannot prove
           # those paths. The manifest owns the lazy XR load order.
-          if printf '%s\n' "$CHANGED" | grep -qE '^(js/xr/|js/render/renderer-boot\.js$|js/render/glx/glx\.js$|js/render/three/tlx\.js$|tools/manifest\.cjs$|tests/specs/(vr-emulated|xr-plan)\.spec\.js$|tests/helpers/iwer-install\.mjs$|tests/vendor/iwer-2\.5\.0\.min\.js$|playwright\.config\.js$|\.github/workflows/ci\.yml$)'; then
+          if grep -zqE '^(js/xr/|js/render/renderer-boot\.js$|js/render/glx/glx\.js$|js/render/three/tlx\.js$|tools/manifest\.cjs$|tests/specs/(vr-emulated|xr-plan)\.spec\.js$|tests/helpers/iwer-install\.mjs$|tests/vendor/iwer-2\.5\.0\.min\.js$|playwright\.config\.js$|\.github/workflows/ci\.yml$)' "$CHANGED_FILE"; then
             echo "xr=true" >> "$GITHUB_OUTPUT"
             echo "RUNNING test:xr: the diff touches WebXR, its renderer boundaries, lazy roster, IWER, or the xr-emulated project"
           else
