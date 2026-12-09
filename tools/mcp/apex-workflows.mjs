@@ -34,7 +34,8 @@ const captureFields = [
   "track", "tracks", "frac", "fracs", "cam", "profile", "backend", "gl", "gpu",
   "screen", "cells", "requestId", "dryRun", "async", "reports",
 ];
-const durableFrameFields = ["track", "frac", "view", "backend", "gpu", "width", "height", "tod", "timeoutS", "requestId", "dryRun"];
+
+export const CAPTURE_SHOT_FIELDS = ["track", "frac", "view", "backend", "gpu", "width", "height", "tod", "timeoutS", "requestId"];
 
 const workflows = {
   apex_capture: {
@@ -96,7 +97,7 @@ export function resolveWorkflow(name, args) {
     }
     const captureArgs = { ...extra, ...fields };
     if (choice === "durable_frame") {
-      if (Object.keys(captureArgs).some(key => !durableFrameFields.includes(key))) {
+      if (Object.keys(captureArgs).some(key => key !== "dryRun" && !CAPTURE_SHOT_FIELDS.includes(key))) {
         return { error: "The durable frame accepts only capture_shot settings. See apex_help." };
       }
       captureArgs.kind = "capture_shot";
@@ -134,16 +135,13 @@ function mergeShapes([first, ...rest]) {
   return { anyOf: shapes };
 }
 
-export function workflowCatalog(schemaFor) {
+export function workflowCatalog(schemaFor, captureShotSchema) {
   return Object.entries(workflows).map(([name, { selector, leaves, ...entry }]) => {
     const modes = Object.entries(leaves).map(([mode, leaf]) => {
       if (leaf === "output_read") return [mode, savedOutputInput];
-      const schema = schemaFor(leaf);
-      if (mode !== "durable_frame") return [mode, schema];
-      return [mode, {
-        type: "object", additionalProperties: false, required: ["track"],
-        properties: Object.fromEntries(durableFrameFields.map(key => [key, schema.properties[key]])),
-      }];
+      if (mode !== "durable_frame") return [mode, schemaFor(leaf)];
+      const { kind: _kind, ...properties } = captureShotSchema.properties;
+      return [mode, { ...captureShotSchema, properties, required: captureShotSchema.required.filter(key => key !== "kind") }];
     });
     const properties = mergedProperties(modes.map(([, schema]) => schema));
     return {
