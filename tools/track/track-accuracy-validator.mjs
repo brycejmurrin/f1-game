@@ -1,15 +1,11 @@
 // @doc Shape-error maths (`MAX_SHAPE_ERROR`, `signedArea`, …) shared by the circuit-accuracy tests.
 // @skill new-track
+import geoTrace from "../lib/geo-trace.cjs";
+
 export const MAX_SHAPE_ERROR = 0.31;
 
 export function signedArea(points) {
-  let area = 0;
-  for (let i = 0; i < points.length; i++) {
-    const a = points[i];
-    const b = points[(i + 1) % points.length];
-    area += a[0] * b[1] - b[0] * a[1];
-  }
-  return area / 2;
+  return geoTrace.shoelaceSum(points) / 2;
 }
 
 function resampleClosed(points, count = 128) {
