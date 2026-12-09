@@ -157,7 +157,7 @@ const LoadingScreen = (function () {
     function showSkip() {
       const r = root(), on = phase === "run" || (phase === "garage" && skipOk && !!skipCb);
       if (!skipBtn && on && r && typeof document !== "undefined" && document.createElement) {
-        skipBtn = document.createElement("button"); skipBtn.id = "ld-skip"; skipBtn.type = "button";
+        skipBtn = Dom.skipButton({ id: "ld-skip" });
         skipBtn.onclick = () => onSkip();   // a screen reader's activation; a tap or key already skipped on pointerdown/keydown
         r.appendChild(skipBtn);
       }

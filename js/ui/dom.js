@@ -1,6 +1,6 @@
 /* Apex 26 — Dom: the DOM/format helpers every DOM-built screen shares
    (el / h / writer / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop / safeInsets / FOCUSABLE). Pure functions over `document` — no game state,
-   no G. armConfirm / armSlot are the one arm-to-confirm home (#9576 m1). oneOf is the shared [[id, label]] guard (#7923 m15). Loads before its first consumer (js/audio/panel.js in tools/manifest.cjs);
+   no G. armConfirm / armSlot are the one arm-to-confirm home (#9576 m1); skipButton the one SKIP builder (m2). oneOf is the shared [[id, label]] guard (#7923 m15). Loads before its first consumer (js/audio/panel.js in tools/manifest.cjs);
    career-ui and season-ui destructure it at eval. LazyEditorDoor shares this script
    slot (#7927 m4b): eagerScripts is exact, and this file already loads before the
    camera, lighting and flyby doors. It is a separate global, not a Dom method,
@@ -291,6 +291,20 @@ const Dom = (function () {
     return { arm, disarm, take, armed: () => cur, is: (btn) => cur?.btn === btn };
   }
 
-  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop, safeInsets, FOCUSABLE, oneOf, paintPressed, rovingStep, armConfirm, armSlot };
+  // SKIP, one builder (#9576 m2, #6454 row 9): a type=button with its id, optional
+  // class, label, hidden flag and click listener. Callers keep their own ids and
+  // labels (specs read them) and append the button where they need it.
+  /** @param {{ id: string, label?: string, cls?: string, hidden?: boolean, onClick?: ((e: any) => void) | null }} o */
+  function skipButton({ id, label = "", cls = "", hidden = false, onClick = null }) {
+    const b = document.createElement("button");
+    b.id = id; b.type = "button";
+    if (cls) b.className = cls;
+    if (label) b.textContent = label;
+    if (hidden) b.hidden = true;
+    if (onClick) b.addEventListener("click", onClick);
+    return b;
+  }
+
+  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop, safeInsets, FOCUSABLE, oneOf, paintPressed, rovingStep, armConfirm, armSlot, skipButton };
 })();
 Object.freeze(Dom);

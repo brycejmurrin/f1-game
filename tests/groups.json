@@ -1500,6 +1500,8 @@
     "tests/unit/skill-progressive.test.mjs",
     "// skill-routing-eval.py against a fake `claude` on PATH (no model calls), ~1.5 s.",
     "tests/unit/skill-routing-eval.test.mjs",
+    "// #9576 m2: the five runtime SKIP buttons (ld-skip, cs-arrival-alt, retired-skip, ceremony cooldown/parc) keep id, class, label, type through Dom.skipButton. ~0.1 s.",
+    "tests/unit/skip-button-sites.test.mjs",
     "// SoakRun (AUTO SOAK): idle until start, input-only driver, soak-gated, ends and hands the input back. VM, < 0.5 s.",
     "tests/unit/soak-run.test.mjs",
     "tests/unit/soft-waiters.test.mjs",
