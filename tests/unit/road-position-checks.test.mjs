@@ -10,6 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import vm from "node:vm";
 
 const require = createRequire(import.meta.url);
 const { buildContext } = require("../../tools/lib/track-build-vm.cjs");
@@ -34,6 +35,52 @@ test("an unmodified circuit passes, with fleet-like margins", () => {
 
 test("a fold-clamped street circuit with coincident rails passes", () => {
   assert.deepEqual(checkRoadPositions(build("monaco")), []);
+});
+
+test("Both procedural stripes have geometric coverage at clamped nodes", () => {
+  const mesh = vm.runInContext("TrackMesh", env.sandbox);
+  const centre = (id) => env.Tracks.buildCenterline(env.Tracks.LIST.find((t) => t.id === id), { line: false });
+  const fuji = centre("fuji");
+  const road = mesh.buildRoad(fuji);
+  const control = centre("dijon");
+  const dijon = mesh.buildRoad(control);
+  const painted = mesh.buildRoad({ ...fuji, pit: { painted: true, side: 1, keep: new Float32Array(fuji.n) } });
+  const z = (geo, node, col) => geo.trk[(node * V + col) * 3 + 2];
+  const strip = (geo, node) => geo.idx.slice(node * (V - 1) * 6, (node + 1) * (V - 1) * 6);
+  const hasStripe = (geo, node, side) => {
+    const indices = strip(geo, node);
+    for (let i = 0; i < indices.length; i += 3) {
+      const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
+      const P = geo.pos;
+      const area = (P[b] - P[a]) * (P[c + 2] - P[a + 2]) - (P[c] - P[a]) * (P[b + 2] - P[a + 2]);
+      if (Math.abs(area) <= 1e-8 || [a, b, c].some((j) => side * geo.trk[j + 1] <= 0 || geo.trk[j + 2] <= 0)) continue;
+      // The shader's signed edge distance before abs(). A sign change means
+      // the stripe centre crosses a triangle that can actually rasterize.
+      const d = [a, b, c].map((j) => side * geo.trk[j + 1] - geo.trk[j + 2] + 0.10);
+      if (Math.min(...d) < 0 && Math.max(...d) > 0) return true;
+    }
+    return false;
+  };
+  for (const k of [799, 1016]) {
+    assert.ok(!hasStripe(painted, k, 1), `nominal width misses the right stripe at Fuji node ${k}`);
+    for (const side of [-1, 1]) {
+      assert.ok(hasStripe(road, k, side), `Fuji node ${k}, side ${side}`);
+      for (const [t, geo] of [[control, dijon], [monza, monza.roadGeo]]) {
+        const node = Math.round(k / fuji.n * t.n);
+        assert.equal(z(geo, node, side < 0 ? 2 : 11), t.hw[node], "unclamped marking width stays nominal");
+        assert.ok(hasStripe(geo, node, side), `${t.def.id} unclamped stripe at node ${node}`);
+      }
+    }
+  }
+  const ribbonIndexCount = fuji.n * (V - 1) * 6;
+  assert.ok(road.idx.slice(0, ribbonIndexCount).every((v) => road.trk[v * 3 + 2] > 0), "road triangles have positive widths");
+  assert.ok(road.idx.slice(ribbonIndexCount).every((v) => road.trk[v * 3 + 2] === 0), "skirts and kerbs keep the zero sentinel");
+  const seam = fuji.n * V;
+  for (let v = 0; v < V; v++) {
+    const i = (seam + v) * 3;
+    assert.equal(road.trk[i], fuji.total);
+    assert.deepEqual(road.trk.slice(i + 1, i + 3), road.trk.slice(v * 3 + 1, v * 3 + 3));
+  }
 });
 
 test("a running-surface section collapsed to zero width is rejected", () => {
