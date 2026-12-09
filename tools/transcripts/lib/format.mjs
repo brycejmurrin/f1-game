@@ -22,7 +22,3 @@ export function formatSearchHit(hit, opts = {}) {
   const role = hit.record.role || "?";
   return `${hit.file}:${hit.line}\t${role}\t${type}\t${snippet}`;
 }
-
-export function formatContextBanner(file, line, kind) {
-  return `--- ${kind} ${file}:${line} ---`;
-}
