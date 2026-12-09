@@ -1,6 +1,7 @@
 // survey-runner.mjs — one survey loop for the CLI and the synchronous MCP adapter.
 // @doc Shared shot-survey runner: identical plans, failure state and gallery rows for CLI and MCP.
 // @skill survey-track
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { buildSurveyGallery, writeSurveyPanel } from "../shot-gallery.cjs";
@@ -80,6 +81,8 @@ export function canonicalSurveyOutput(outDir) {
     srcs: [...html.matchAll(/src="([^"]+)"/g)].map((m) => m[1]),
   };
 }
+
+const imageDigest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function resumeImageProblem(file, format) {
   const { default: sharp } = await import("sharp");
@@ -194,6 +197,8 @@ export async function runSurvey(spec, host) {
               if (reply.png) {
                 fs.writeFileSync(reply.png + ".capture.json", JSON.stringify({
                   identity: identityContext.identities[s.name], source, profile, backend, seed,
+                  imageSha256: imageDigest(await fs.promises.readFile(reply.png)),
+                  spread: reply.spread, kb: reply.kb,
                   job: { ...s, track }, timings: reply.timings, frame: reply.frame,
                   state: { plugin: { renderer: session.boot && session.boot.diagnostics } },
                 }, null, 2));

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -208,6 +209,37 @@ test("#1982: a failed shot is a failed manifest for both real transports", async
     assert.equal(a.failed, 1);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("shot capture receipts bind quality measurements to the image bytes", async (t) => {
+  const outRoot = fs.mkdtempSync(path.join(TMP_BASE, "apex-survey-quality-"));
+  t.after(() => fs.rmSync(outRoot, { recursive: true, force: true }));
+  const track = "monza";
+  const spec = { ...normalizeSurveyRequest({ track, ...SPEC }), outRoot,
+    source: { revision: "fixture" }, gpu: "swiftshader" };
+  const [dim] = spec.plans.get(track).shots;
+  const original = await sharp({ create: { width: 16, height: 16, channels: 3, background: "#111111" } }).png().toBuffer();
+  const host = { async sessionFor() {
+    return { async send({ shot }) {
+      const png = path.join(outRoot, `${shot}.png`);
+      fs.writeFileSync(png, original);
+      return { ok: true, png, spread: shot === dim.name ? 1 : 20, kb: shot === dim.name ? 50 : 120, timings: { ms: 3 } };
+    } };
+  } };
+  const readFindings = () => JSON.parse(fs.readFileSync(path.join(outRoot, "findings.json"), "utf8"));
+  const readMeasurements = ({ spread, kb, timings }) => ({ spread, kb, timings });
+  assert.equal((await runSurvey(spec, host)).hardFail, false);
+  const fresh = readFindings();
+  assert.equal(fresh.flagged, 1);
+  assert.deepEqual(fresh.shots[0].flags, ["low_spread", "near_blank", "tiny_png"]);
+  assert.deepEqual(fresh.shots[1].flags, []);
+  for (const shot of fresh.shots) {
+    const receipt = JSON.parse(fs.readFileSync(shot.png + ".capture.json", "utf8"));
+    const bytes = fs.readFileSync(shot.png);
+    assert.deepEqual(bytes, original);
+    assert.equal(receipt.imageSha256, createHash("sha256").update(bytes).digest("hex"));
+    assert.deepEqual(readMeasurements(receipt), readMeasurements(shot));
   }
 });
 
