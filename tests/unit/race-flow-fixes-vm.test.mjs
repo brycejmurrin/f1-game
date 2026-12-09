@@ -545,18 +545,37 @@ test("QUIT from the pit WORK garage closes it at the title without starting the 
   const g = await createGame({ track: "monza", carMeshes: false });   // own boot: it wraps GameAudio.startEngine and turns sound on
   try {
     const sb = g.sandbox, G = g.G, $ = (id) => sb.document.getElementById(id);
-    g.step(30);
-    const p = G.player; p.pitState = "box"; p.pitT = 8; p.local = true;
-    G.els.workBtn.onclick();   // WORK ON CAR from the box
-    assert.ok(!$("carsetup").hidden && G.setupPreviewOn, "precondition: the pit garage is up");
+    const ledgerPath = "js/render/three/tlx-mem.js";
+    vm.runInContext(readFileSync(absSrc(ledgerPath), "utf8"), g.ctx, { filename: absSrc(ledgerPath) });
+    const scope = sb.TLXShaders.memScope;
+    scope.set("race");
+    function openPitGarage() {
+      g.step(30);
+      const p = G.player; p.pitState = "box"; p.pitT = 8; p.local = true;
+      G.els.workBtn.onclick();
+      assert.ok(!$("carsetup").hidden && G.setupPreviewOn, "precondition: the pit garage is up");
+      assert.equal(scope.current(), "garage");
+      return p;
+    }
+    openPitGarage();
+    $("cs-done").onclick();
+    if (!$("carsetup").hidden) $("cs-done").onclick();   // skip the pit-out sequence if it started
+    assert.equal(scope.current(), "race", "RETURN TO RACE restores the parent scope");
     let starts = 0; const orig = sb.GameAudio.startEngine.bind(sb.GameAudio);
     sb.GameAudio.startEngine = (...a) => { starts++; return orig(...a); };
     G.soundOn = true;
-    G.quitToMenu();   // the pause card's QUIT TO MENU (stacked by a hidden tab) and the rotate blocker's EXIT RACE
-    assert.equal(G.state, "menu");
-    assert.equal($("carsetup").hidden, true, "the garage must not stay over the title with RETURN TO RACE live");
-    assert.equal(G.setupPreviewOn, false, "the turntable stops drawing (and the Home world is eligible again)");
-    assert.equal(starts, 0, "no engine loop at the title");
+    for (let cycle = 0; cycle < 3; cycle++) {
+      if (cycle) await g.race("monza");
+      const player = openPitGarage(), pitTime = player.pitT, startsBeforeQuit = starts;
+      G.quitToMenu();
+      assert.equal(G.state, "menu");
+      assert.equal($("carsetup").hidden, true, "the garage must not stay over the title");
+      assert.equal(G.setupPreviewOn, false, "the turntable stops drawing");
+      assert.equal(starts, startsBeforeQuit, "no engine loop at the title");
+      assert.equal(player.pitT, pitTime, "quitting does not charge pit work");
+      assert.equal(scope.current(), "home");
+    }
+    assert.equal(scope.pop(), "boot", "no stale scope token survives the three quits");
   } finally { g.close(); }
 });
 
