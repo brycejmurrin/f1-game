@@ -52,9 +52,9 @@ updates:
         patterns: ["@capacitor/*"]
     labels: ["area:tooling"]
 
-  # GRADLE WRAPPER: MINOR AND PATCH ONLY (2026-11-24, Bryce `decision: b` on #6349). No workflow
-  # builds mobile/android (no gradlew, no setup-java), so a wrapper major (8.x -> 9.x, #6349) would
-  # land untested against AGP 8.13.0 (mobile/android/build.gradle:10). A major moves with AGP, by hand.
+  # GRADLE WRAPPER: MINOR AND PATCH ONLY (2026-11-24, Bryce `decision: b` on #6349). A wrapper major
+  # moves with AGP, by hand: #9418 took both to 9.x together (AGP 9.4.1, wrapper 9.8.2) with the
+  # Capacitor 9 bump. android-build.yml now assembles mobile/android on every PR that touches it.
   # https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference#ignore--
   - package-ecosystem: gradle
     directory: /mobile/android
