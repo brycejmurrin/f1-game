@@ -7,7 +7,7 @@
  *   node tools/ci/leg-early-exit.mjs            # in a `selected` leg: exit 1 with a ::error:: when the run is already red
  *   node tools/ci/leg-early-exit.mjs --dry-run  # print the verdict, always exit 0
  *   node tools/ci/leg-early-exit.mjs --watch <train pr>   # train-red-watch.yml: kick the train build on the first red of the
- *                                                         # train's ci.yml run (HEAD_SHA finds it; watchVerdict)
+ *                                                         # train's ci.yml run for the triggering PR, head and event
  *
  * WHY (CI review 2026-12-03 row 8, PR #8353). Failed PR runs spent about 520 runner-hours a week, 44% of it after the
  * first red, and in 16 of 21 sampled failed runs every browser leg was green: the legs ran to the end of a run whose
@@ -25,7 +25,7 @@
  * it. Only failure / timed_out stop a leg (lib/conclusions.mjs FAILED_JOB): a cancelled or still-running job never
  * does. Every lookup problem is "carry on" (the cost of a wrong carry-on is today's behaviour: the leg runs).
  * Needs `gh` with GH_TOKEN (actions:read), GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT; --watch needs
- * GITHUB_REPOSITORY and HEAD_SHA (the train PR's head) instead of the run ids.
+ * GITHUB_REPOSITORY, HEAD_SHA, HEAD_REF, PR_ACTION and PR_EVENT_AT instead of the run ids.
  */
 import { ghSpawn } from "../lib/gh-cli.mjs";
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
@@ -52,9 +52,9 @@ export function upstreamRed(jobs) {
   return null;
 }
 
-/** WATCH (row G, #9340): train-red-watch.yml on a merge train's PR polls that PR's ci.yml run (found by HEAD_SHA:
+/** WATCH (row G, #9340): train-red-watch.yml on a merge train's PR polls that PR's ci.yml run:
  *  the watch is its own workflow since 2026-12-08, out of ci.yml, whose actions: write made pages.yml's call fail to
- *  start) with `--watch <train pr>` and, on the first failed STOP_ON job, dispatches land.yml's red-train kick, so the build
+ *  start. On the first failed STOP_ON job, it dispatches land.yml's red-train kick, so the build
  *  fails the train fast (it waited for the cron or the 30-min sweep: #9295's guard failed at 05:49:24, its train
  *  closed at 06:05:02). The verdict on one read of the run's jobs. Pure. `kick`: a STOP_ON job failed; `done`: the
  *  `Structural guards` aggregate and every STOP_ON job completed with none failed; else `wait`. Quarantine stays the
@@ -74,24 +74,102 @@ export function kickArgs(repo, pr) {
     "-f", `ref=${DEPLOY_BRANCH}`, "-f", "inputs[stale]=true", "-f", `inputs[red]=${pr}`];
 }
 
-/** Poll until watchVerdict says kick or done, or `maxMs` passes. `read(env)` answers `{ id, jobs }` for the train's
- *  CI run (ciRunJobs), or null. Every read failure, and a run not created yet, waits (a missed kick costs the old
- *  behaviour: the cron or sweep closes the train). Returns the last verdict; `kicked` is the dispatch's success. */
+const WORKFLOW_PATH = ".github/workflows/ci.yml";
+const ACTIVE_RUN = new Set(["queued", "pending", "requested", "waiting", "in_progress"]);
+
+function watchIdentity(env, pr) {
+  const { GITHUB_REPOSITORY: repo, HEAD_SHA: sha, HEAD_REF: headRef, PR_ACTION: action, PR_EVENT_AT: eventAt } = env;
+  const at = Date.parse(eventAt);
+  if (!repo || !/^[0-9a-f]{40}$/.test(sha || "") || !headRef?.startsWith("train/") || !/^[1-9]\d*$/.test(String(pr))
+      || !["opened", "synchronize", "reopened"].includes(action) || !Number.isFinite(at)) return null;
+  return { repo, pr: Number(pr), sha, headRef, action, at };
+}
+
+function getJson(gh, path) {
+  const response = gh(["api", path]);
+  if (response.status !== 0) return null;
+  try { return JSON.parse(response.stdout); } catch { return null; }
+}
+
+// GitHub lists issue events oldest first. An unread page or cap hit cannot prove the newest reopen.
+function lastReopen({ repo, pr }, gh) {
+  let latest = null;
+  let ambiguous = false;
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const events = getJson(gh, `repos/${repo}/issues/${pr}/events?per_page=${PER_PAGE}&page=${page}`);
+    if (!Array.isArray(events)) return null;
+    for (const event of events) {
+      if (event?.event !== "reopened") continue;
+      ambiguous = latest?.created_at === event.created_at;
+      latest = event;
+    }
+    if (events.length < PER_PAGE) {
+      if (!latest) return { at: -Infinity, id: null };
+      const at = Date.parse(latest.created_at);
+      return !ambiguous && Number.isFinite(at) && Number.isSafeInteger(latest.id) ? { at, id: latest.id } : null;
+    }
+  }
+  return null;
+}
+
+function sameTrigger(watch, gh) {
+  const reopen = lastReopen(watch, gh);
+  if (!reopen) return false;
+  return watch.action === "reopened" ? reopen.id === watch.reopenId : reopen.at < watch.at;
+}
+
+function currentPull(watch, gh) {
+  const pr = getJson(gh, `repos/${watch.repo}/pulls/${watch.pr}`);
+  return pr?.number === watch.pr && pr.head?.sha === watch.sha && pr.head.ref === watch.headRef
+    && pr.head.repo?.full_name === watch.repo && pr.base?.ref === DEPLOY_BRANCH ? pr : null;
+}
+
+function matchesCiSource(run, watch) {
+  const createdAt = Date.parse(run?.created_at);
+  // A run queued in the reopen second is indistinguishable from one queued just before it.
+  const fresh = watch.action === "reopened" ? createdAt > watch.at : createdAt >= watch.at;
+  return run?.event === "pull_request" && typeof run.path === "string" && run.path.split("@")[0] === WORKFLOW_PATH
+    && run.head_sha === watch.sha && run.head_branch === watch.headRef && run.head_repository?.full_name === watch.repo
+    && fresh;
+}
+
+function associatedPull(run, watch) {
+  return Array.isArray(run.pull_requests) && run.pull_requests.some((pr) => pr?.number === watch.pr && pr.base?.ref === DEPLOY_BRANCH);
+}
+
+function currentCiRun(watch, observed, gh, closed = false) {
+  const run = getJson(gh, `repos/${watch.repo}/actions/runs/${observed.id}`);
+  if (!matchesCiSource(run, watch) || run.id !== observed.id || run.run_attempt !== observed.attempt || run.created_at !== observed.createdAt) return null;
+  // GitHub can clear a run's PR associations after closure. The original list proved this run belonged to the PR.
+  if (!associatedPull(run, watch) && !(closed && Array.isArray(run.pull_requests) && !run.pull_requests.length)) return null;
+  return run;
+}
+
+/** Poll for the triggering PR event's CI attempt. Read failures and indexing delays wait within the existing bound. */
 export function watchRun({ env = process.env, pr, read = ciRunJobs, run = spawnSync, sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
   everyMs = 20_000, maxMs = 25 * 60_000, closeMs = 10 * 60_000, now = Date.now, log = (s) => console.log(s) }) {
+  const identity = watchIdentity(env, pr);
+  if (!identity) { log("::warning::train-red-watch: PR event identity unavailable; nothing kicked or cancelled"); return { act: "wait" }; }
+  const gh = (args, opts) => ghSpawn(args, opts, run);
+  let watch = identity.action === "reopened" ? null : identity;
   const end = now() + maxMs;
   for (;;) {
-    const got = read(env);
+    if (!watch) {
+      const reopen = lastReopen(identity, gh);
+      // An old watch replay must not switch to a later reopen's CI.
+      if (reopen?.at === identity.at) watch = { ...identity, reopenId: reopen.id };
+    }
+    const got = watch ? read(watch, gh) : null;
     const v = got ? watchVerdict(got.jobs) : { act: "wait" };
-    if (v.act === "kick") {
-      const r = run("gh", kickArgs(env.GITHUB_REPOSITORY, pr), { encoding: "utf8" });
+    if (v.act === "kick" && currentPull(watch, gh)?.state === "open" && sameTrigger(watch, gh) && currentCiRun(watch, got, gh)) {
+      const r = gh(kickArgs(watch.repo, pr));
       const kicked = r.status === 0;
       log(kicked ? `train-red-watch: ${v.red.name} concluded ${v.red.conclusion}; the train build is kicked (red=${pr}) and closes train #${pr}`
         : `::warning::train-red-watch: ${v.red.name} failed but the kick dispatch failed (${String(r.stderr || r.status).trim().split("\n")[0]}); the next cron or sweep build closes this train`);
-      return { ...v, kicked, cancelled: kicked && cancelWhenClosed({ env, pr, runId: got.id, run, sleep, everyMs, end: now() + closeMs, now, log }) };
+      return { ...v, kicked, cancelled: kicked && cancelWhenClosed({ watch, observed: got, gh, sleep, everyMs, end: now() + closeMs, now, log }) };
     }
     if (v.act === "done") { log("train-red-watch: every guard, node-suite, sweep and lint job passed; nothing to kick"); return v; }
-    if (now() + everyMs > end) { log("train-red-watch: out of time with jobs still running; the cron or sweep build reads this train"); return v; }
+    if (now() + everyMs > end) { log("train-red-watch: out of time without a current verified failure; the cron or sweep build reads this train"); return { act: "wait" }; }
     sleep(everyMs);
   }
 }
@@ -100,42 +178,47 @@ export function watchRun({ env = process.env, pr, read = ciRunJobs, run = spawnS
  *  CI run `runId`, so its queued browser legs never start (they did on #9295 after its guard red). Only on the close: a failure
  *  the build excuses as a quarantined flake leaves the train open, and then nothing is cancelled. Returns whether the
  *  cancel was sent. Every read failure waits; out of time cancels nothing. */
-export function cancelWhenClosed({ env, pr, runId: id, run = spawnSync, sleep, everyMs = 20_000, end, now = Date.now, log = (s) => console.log(s) }) {
-  const { GITHUB_REPOSITORY: repo } = env;
-  if (!repo || !/^\d+$/.test(String(id || ""))) return false;
+function cancelWhenClosed({ watch, observed, gh, sleep, everyMs, end, now, log }) {
+  const { repo, pr } = watch;
+  const { id } = observed;
   for (;;) {
-    const r = run("gh", ["api", `repos/${repo}/pulls/${pr}`, "--jq", ".state"], { encoding: "utf8" });
-    if (r.status === 0 && String(r.stdout).trim() === "closed") {
+    const pull = currentPull(watch, gh);
+    if (pull?.state === "closed") {
+      const run = pull.merged === false && sameTrigger(watch, gh) ? currentCiRun(watch, observed, gh, true) : null;
+      if (!ACTIVE_RUN.has(run?.status)) {
+        log(`train-red-watch: train #${pr} is closed but the watched CI run/attempt is no longer active and verified; nothing cancelled`);
+        return false;
+      }
       log(`train-red-watch: train #${pr} is closed; cancelling its CI run (${id}) so its remaining legs never start`);
-      const c = run("gh", ["api", "--method", "POST", `repos/${repo}/actions/runs/${id}/cancel`], { encoding: "utf8" });
+      const c = gh(["api", "--method", "POST", `repos/${repo}/actions/runs/${id}/cancel`]);
       if (c.status !== 0) log(`::warning::train-red-watch: the cancel failed (${String(c.stderr || c.status).trim().split("\n")[0]}); the legs' own early exit stops them`);
       return c.status === 0;
     }
-    if (now() + everyMs > end) { log(`train-red-watch: train #${pr} still open (the build waits, e.g. on a quarantined flake); nothing cancelled`); return false; }
+    if (now() + everyMs > end) { log(`train-red-watch: closure of train #${pr} on the watched head was not verified; nothing cancelled`); return false; }
     sleep(everyMs);
   }
 }
 
-/** The newest ci.yml pull_request run on `sha` as `{ id, attempt }`, from one listing's JSON text; null when none. Pure. */
-export function newestCiRun(listing, sha) {
+/** Newest exact-source run covering the PR's trigger. Unindexed or ambiguous evidence waits. */
+export function newestCiRun(listing, watch) {
   let runs;
   try { runs = JSON.parse(listing).workflow_runs || []; } catch { return null; }
-  const r = runs.filter((x) => x && x.head_sha === sha && x.event === "pull_request")
+  if (!Array.isArray(runs)) return null;
+  const r = runs.filter((x) => matchesCiSource(x, watch))
     .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")) || b.id - a.id)[0];
-  return r ? { id: r.id, attempt: r.run_attempt || 1 } : null;
+  return r && associatedPull(r, watch) && Number.isSafeInteger(r.id) && r.id > 0 && Number.isSafeInteger(r.run_attempt) && r.run_attempt > 0
+    ? { id: r.id, attempt: r.run_attempt, createdAt: r.created_at } : null;
 }
 
-/** The train PR's ci.yml run on HEAD_SHA and its latest attempt's jobs as `{ id, jobs }`, or null (no run yet, or a
- *  read failed). */
-export function ciRunJobs(env, gh = ghSpawn) {
-  const { GITHUB_REPOSITORY: repo, HEAD_SHA: sha } = env;
-  if (!repo || !/^[0-9a-f]{40}$/.test(String(sha || ""))) return null;
+/** The current CI run's identity and latest attempt's jobs, or null for missing or incomplete evidence. */
+export function ciRunJobs(watch, gh = ghSpawn) {
+  const { repo, sha } = watch;
   const r = gh(["api", `repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=pull_request&per_page=20`]);
   if (r.status !== 0) return null;
-  const ci = newestCiRun(r.stdout, sha);
+  const ci = newestCiRun(r.stdout, watch);
   if (!ci) return null;
   const jobs = jobsOfAttempt({ GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: String(ci.id), GITHUB_RUN_ATTEMPT: String(ci.attempt) }, gh);
-  return jobs ? { id: ci.id, jobs } : null;
+  return jobs ? { ...ci, jobs } : null;
 }
 
 /** One run attempt's jobs, or null when a page could not be read. */
@@ -148,7 +231,8 @@ function jobsOfAttempt(env, gh = ghSpawn) {
       { maxBuffer: 32 << 20 });
     if (r.status !== 0) return null;
     let jobs;
-    try { jobs = JSON.parse(r.stdout).jobs || []; } catch { return null; }
+    try { jobs = JSON.parse(r.stdout).jobs; } catch { return null; }
+    if (!Array.isArray(jobs)) return null;
     out.push(...jobs);
     if (jobs.length < PER_PAGE) break;
   }
