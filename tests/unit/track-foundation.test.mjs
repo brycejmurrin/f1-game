@@ -115,7 +115,7 @@ test("full-lap ranges preserve coverage in every coordinate frame", () => {
   for (const reverse of [false, true]) for (const sceneryLapMirror of [false, true]) {
     for (const sceneryCoordinates of ["source", "racing"]) {
       const def = { startFrac: 0.25, reverse, sceneryLapMirror, sceneryCoordinates, _sceneryShift: 0.37 };
-      for (const [s0, s1] of [[0, 1], [0.2, 1.2], [1, 0], [-0.5, 1.5]]) {
+      for (const [s0, s1] of [[0, 1], [0.2, 1.2], [1, 0], [-0.5, 1.5], [0, 1 - 1e-9], [1 - 1e-9, 0]]) {
         for (const space of ["source", "racing"]) {
           assert.deepEqual({ ...S.range(def, s0, s1, space) }, { s0: 0, s1: 1 });
         }
@@ -132,6 +132,16 @@ test("full-lap ranges preserve coverage in every coordinate frame", () => {
       }
     }
   }
+});
+
+test("full-lap guards skip coordinate reads only at or above the inclusive threshold", () => {
+  const S = loadGlobal(P.TRACK_SPACE, "TrackSpace");
+  const unreadable = new Proxy({}, { get() { throw new Error("coordinate read"); } });
+  const full = 1 - 1e-9, partial = 1 - 2e-9;
+  assert.deepEqual({ ...S.sceneryRange(unreadable, 0, full) }, { s0: 0, s1: 1 });
+  assert.deepEqual({ ...S.range(unreadable, full, 0, "source") }, { s0: 0, s1: 1 });
+  assert.throws(() => S.sceneryRange(unreadable, 0, partial), { message: "coordinate read" });
+  assert.throws(() => S.range(unreadable, partial, 0, "source"), { message: "coordinate read" });
 });
 
 test("Miami declares explicit racing scenery and source-mapped Turnpike elevation", () => {
