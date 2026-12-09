@@ -862,6 +862,8 @@ Use `apex_job_status {jobId,detail:"evidence_index"}` to list the recorded cells
 
 Use `apex_job_status {jobId,detail:"capture_progress"}` to read the latest capture checkpoint while the job runs or after an interruption. Completed cells include version-pinned `read` arguments. Each selected PNG is checked against its recorded hash and dimensions. Use the job's terminal status and cleanup evidence to decide whether to retry.
 
+When a cancelled job retains terminal output that agrees with its canonical report, its retry plan's preserved cells include an exact version for tool reads and a `pinnedUri` for resource reads. Retry arguments still require cleanup confirmation. When terminal output is missing, use `capture_progress` and its version-pinned checkpoint reads.
+
 For a native MCP client, pass `pinnedUri` from an evidence index or pack row to `resources/read`. The server checks the SHA-256 before returning the whole resource. Use versioned tool pages when the client lacks resource support or the file exceeds its response limit.
 
 Add `exportBundle:true` to the `apex_evidence` pack request with an exact version for every source. If every source verifies, Apex writes a portable directory under `artifacts/evidence-bundles/` with up to 24 MiB of originals and a digest manifest. Its returned `bundle.path` is relative to the serving checkout. Copy the directory and run `node tools/mcp/apex-evidence-pack.mjs --verify <bundle-directory> <bundle.version>` to check it independently of the server and job history. Repeating an export with the same manifest reuses the verified bundle.

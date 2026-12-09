@@ -1579,6 +1579,110 @@ test("capture-set partial durable job exposes exact native report and verified c
   ]);
 });
 
+test("cancelled capture sets retain canonical evidence independently of retry cleanup", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { splitOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const { planCaptureSet } = await import("../../tools/mcp/capture-set-plan.mjs");
+  const { runCaptureSet } = await import("../../tools/shot/capture-set.mjs");
+  const { default: sharp } = await import("sharp");
+  const root = mkTmpDir("capture-cancelled-evidence-");
+  const pid = 2147483647;
+  const child = Object.assign(new EventEmitter(), { pid, unref() {} });
+  const { ctx } = extrasCtx({ ROOT: root, splitOut, spawnJob: () => child });
+  const { handlers } = createExtras(ctx);
+  const body = (response) => JSON.parse(response.content[0].text);
+  const start = body(handlers.apex_capture_set({ cells: mixedCaptureCells.slice(0, 2) }));
+  const plan = planCaptureSet(JSON.parse(start.argv[3]));
+  const png = await sharp({ create: { width: 1280, height: 720, channels: 3, background: "#137704" } }).png().toBuffer();
+  const sha256 = createHash("sha256").update(png).digest("hex");
+  const result = await runCaptureSet(root, start.argv[2], plan, {
+    async runCell(_, dir) {
+      if (path.basename(dir) === "settings") return { error: "cell_timeout", cleanupComplete: true };
+      fs.writeFileSync(path.join(dir, "shot.png"), png);
+      return {};
+    },
+    async verify(base, dir) {
+      return { path: path.relative(base, path.join(dir, "shot.png")), width: 1280, height: 720, bytes: png.length, sha256 };
+    },
+  });
+  assert.equal(result.state, "partial");
+  const log = path.join(root, start.log);
+  const savedOutput = JSON.stringify(result) + "\n";
+  fs.writeFileSync(log, savedOutput);
+  child.emit("exit", 1);
+
+  const manifestPath = log.replace(/\.log$/, ".json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath));
+  const birth = "proc:12345678-1234-1234-1234-123456789012:1";
+  fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, birth }));
+  const cancelPath = log.replace(/\.log$/, ".cancelled");
+  const markCancelled = (cleanup) => fs.writeFileSync(cancelPath, JSON.stringify({
+    state: "cancelled", ended: Date.now(), exit: 1, cleanup,
+  }));
+  const provenCleanup = { complete: true, pids: [pid], identities: [{ pid, birth }] };
+  markCancelled(provenCleanup);
+
+  const { handlers: reopened, readJobEvidence } = createExtras(ctx);
+  const request = (args) => reopened.apex_job_status({ jobId: start.jobId, ...args });
+  const read = (evidence) => body(request({ evidence }));
+  const retryPlan = () => body(request({ detail: "retry" })).retryPlan;
+  const progress = () => body(request({ detail: "capture_progress" })).captureProgress;
+  assert.equal(body(request()).state, "cancelled");
+  const { retry, preserved } = retryPlan();
+  assert.equal(retry.args.cells[0].id, "settings");
+  const [saved] = preserved;
+  const version = `sha256:${sha256}`;
+  const { role, cellId } = saved.evidence;
+  const terminalRead = { role, cellId, version: saved.evidence.version, limit: 16384 };
+  const terminalPage = read(terminalRead);
+  assert.equal(terminalPage.ok, true, JSON.stringify(terminalPage));
+  const page = terminalPage.evidence;
+  const resource = readJobEvidence(saved.evidence.pinnedUri);
+  const checkpointRead = progress().cells[0].read.evidence;
+  const checkpoint = read({ ...checkpointRead, limit: 16384 }).evidence;
+  const index = body(request({ detail: "evidence_index" })).evidenceIndex;
+  assert.deepEqual(index.cells[0].read.evidence, { role: "capture", cellId: "title", version });
+  assert.equal(page.version, version);
+  assert.equal(checkpoint.version, version);
+  assert.equal(checkpoint.checkpoint, true);
+  assert.equal(createHash("sha256").update(Buffer.from(page.data, "base64")).digest("hex"), sha256);
+  assert.equal(resource.blob, page.data);
+  assert.equal(checkpoint.data, page.data);
+  assert.equal(read({ ...checkpointRead, version: undefined }).error, "bad_args");
+  assert.deepEqual(request().content.filter(({ type }) => type === "resource_link").map(({ uri }) => uri),
+    [`apex://job-evidence/${start.jobId}/report`, saved.evidence.uri]);
+
+  markCancelled({ complete: false, pids: [pid, process.pid], identities: [{ pid, birth }] });
+  const blocked = retryPlan();
+  assert.deepEqual([blocked.retry, blocked.reason], [null, "cleanup-pending"]);
+  assert.equal(blocked.preserved[0].evidence.pinnedUri, saved.evidence.pinnedUri);
+  assert.equal(read(terminalRead).evidence.version, version);
+  markCancelled(provenCleanup);
+
+  const reportPath = path.join(root, start.report);
+  const report = fs.readFileSync(reportPath, "utf8");
+  fs.rmSync(reportPath);
+  assert.equal(readJobEvidence(saved.evidence.uri), null);
+  assert.deepEqual(retryPlan(), { retry: null, preserved: [], reason: "report-inconsistent" });
+  const wrongRecipe = { ...result.recipe, digest: `sha256:${"f".repeat(64)}` };
+  fs.writeFileSync(reportPath, JSON.stringify({ ...JSON.parse(report), recipe: wrongRecipe }));
+  fs.writeFileSync(log, JSON.stringify({ ...result, recipe: wrongRecipe }) + "\n");
+  assert.equal(readJobEvidence(saved.evidence.uri), null, "the retained recipe must match the original job");
+  fs.writeFileSync(reportPath, report);
+  fs.writeFileSync(log, "");
+  assert.equal(retryPlan().reason, "report-not-terminal");
+  assert.equal(readJobEvidence(saved.evidence.uri), null);
+  assert.equal(read(checkpointRead).evidence.version, version);
+  fs.writeFileSync(log, savedOutput);
+
+  const image = path.join(root, result.cells[0].evidence.path);
+  fs.writeFileSync(image, await sharp(png).resize(16, 9).png().toBuffer());
+  assert.equal(read(terminalRead).error, "job_evidence_changed");
+  assert.equal(read(checkpointRead).error, "job_evidence_changed");
+  assert.equal(readJobEvidence(saved.evidence.uri), null);
+  assert.deepEqual(retryPlan().preserved, [{ id: "title", evidenceUnavailable: true }]);
+});
+
 test("capture checkpoints retain versioned cell reads after a worker exits before terminal stdout", async (t) => {
   const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
   const { planCaptureSet } = await import("../../tools/mcp/capture-set-plan.mjs");
