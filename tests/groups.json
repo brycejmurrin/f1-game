@@ -1747,6 +1747,8 @@
     "tests/unit/tlx-xr.test.mjs",
     "// #6552 item 1: tests/unit temp dirs go through mkTmpDir(), not the OS temp dir; offender ratchet in tests/data/tmpdir-offenders.json.",
     "tests/unit/tmpdir-ratchet.test.mjs",
+    "// #9713: token-burn.mjs parses Land's core.used lines into hourly peaks and per-event steps; stubbed reads, no network; < 0.1 s.",
+    "tests/unit/token-burn.test.mjs",
     "// tools/check/tolerance-diff.mjs: a widened test tolerance next to production changes fails unless excepted (#1685).",
     "tests/unit/tolerance-diff-retry.test.mjs",
     "tests/unit/tolerance-diff.test.mjs",
