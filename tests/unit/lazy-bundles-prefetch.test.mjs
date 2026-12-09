@@ -22,6 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -454,7 +455,7 @@ test("cold and warm scenery request the same authored and EXTREME tree models", 
       },
       deps: {
         loadBackendScripts: (files, _edges, opts) => buildHeld.then(() => {
-          vm.runInContext(read(detailFile), w.ctx, { filename: absSrc(detailFile) });
+          loadJs(w.ctx, detailFile);
           w.ctx.TrackBuildProps = {};
           for (const f of files) opts.loaded.add(f);
           return true;
