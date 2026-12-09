@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { parseArgs, check, waitFor, capForeground, UsageError, FOREGROUND_CAP_SEC, DEFAULT_TIMEOUT_MIN, resolveCondPaths, mergedOnDeploy } from "../../tools/ci/wait-for.mjs";
+import { parseArgs, check, waitFor, capForeground, floorVerdictLines, heldReport, UsageError, FOREGROUND_CAP_SEC, DEFAULT_TIMEOUT_MIN, resolveCondPaths, mergedOnDeploy } from "../../tools/ci/wait-for.mjs";
 import { readStatus, waitStatus, stamp } from "../../tools/lib/deploy-status.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
@@ -187,12 +187,67 @@ test("capForeground: a foreground --timeout over 590 s is REFUSED (exit 2), neve
   assert.equal(FOREGROUND_CAP_SEC, 590);
   assert.deepEqual(capForeground(5, false), { timeoutMin: 5, note: "" });
   const c = capForeground(30, false);
-  assert.ok(["run_in_background", "--background", "refused"].every((t) => c.error.includes(t)));
+  assert.ok(["run_in_background", "--background", "refused", "--timeout is in minutes; the foreground cap is 9"].every((t) => c.error.includes(t)));
   assert.deepEqual(capForeground(45, true), { timeoutMin: 45, note: "" }, "--background lifts the cap");
   assert.equal(parseArgs(["--pid-gone", "1", "--background"]).background, true);
   assert.equal(parseArgs(["--pid-gone", "1"]).background, false);
   const r = spawnSync(process.execPath, ["tools/ci/wait-for.mjs", "--file-nonempty", "package.json", "--timeout", "30"], { encoding: "utf8", env: { ...cleanEnv(), APEX_WAIT_BACKGROUND: "" } });
-  assert.deepEqual([r.status, r.stderr.includes("use --background / run_in_background")], [2, true], "a satisfied condition still exits non-zero: the flag, not the wait, is wrong");
+  assert.deepEqual([r.status, r.stderr.includes("resend as a Bash run_in_background task")], [2, true], "a satisfied condition still exits non-zero: the flag, not the wait, is wrong");
+});
+
+test("the minutes-unit refusal pins its text and the exact --background resend (#9587)", () => {
+  const c = capForeground(300, false, ["--log-matches", "artifacts/logs/floor-x.log", "^= ", "--timeout", "300"]);
+  assert.equal(c.error,
+    "wait-for: --timeout is in minutes; the foreground cap is 9 (--timeout 300 = 18000 s > 590 s) — refused, nothing waited.\n" +
+    "resend as a Bash run_in_background task:\n" +
+    "  node tools/ci/wait-for.mjs --background --log-matches artifacts/logs/floor-x.log '^= ' --timeout 300");
+  assert.equal(capForeground(45, false).error.split("\n").at(-1), "  node tools/ci/wait-for.mjs --background --timeout 45 <condition>...", "without argv the resend is a template");
+});
+
+const FLOOR_LOG = [
+  "[tooling-fast] --changed: 3 files (diff vs origin/deploy)",
+  "[tooling-fast] START 1/3 fixture/a.test.mjs",
+  "[tooling-fast] PASS  1/3 fixture/a.test.mjs duration=1.2s",
+  "[tooling-fast] FAIL  2/3 fixture/b.test.mjs duration=0.8s",
+  "[tooling-fast]   | AssertionError: expected 1 to equal 2",
+  "[tooling-fast] PASS  3/3 fixture/c.test.mjs duration=0.4s",
+  "[tooling-fast] failing files: fixture/b.test.mjs",
+  "= tooling-fast failed (3 files, 1 failed)",
+  "= bg exit 1",
+  "",
+].join("\n");
+
+test("a held floor log prints its verdict lines after `= wait held`: FAIL, failing files, the closing line (#9587)", () => {
+  assert.deepEqual(floorVerdictLines(FLOOR_LOG), [
+    "[tooling-fast] FAIL  2/3 fixture/b.test.mjs duration=0.8s",
+    "[tooling-fast] failing files: fixture/b.test.mjs",
+    "= tooling-fast failed (3 files, 1 failed)",
+    "= bg exit 1",
+  ]);
+  assert.equal(floorVerdictLines("= run done\nsomething else\n"), null, "a non-floor log prints nothing extra");
+  const conds = [{ kind: "log", path: "/l/floor.log", re: /^= /m }, { kind: "pid", pid: 1 }];
+  assert.deepEqual(heldReport(conds, { read: () => FLOOR_LOG }).slice(0, 2), ["-- /l/floor.log (floor verdict)", "[tooling-fast] FAIL  2/3 fixture/b.test.mjs duration=0.8s"]);
+  assert.deepEqual(heldReport(conds, { read: () => "x\n= bg exit 0\n" }), []);
+  assert.deepEqual(heldReport(conds, { printTail: 2, read: () => "a\nb\nc\n" }), ["-- /l/floor.log (last 2 lines)", "b", "c"]);
+  assert.equal(parseArgs(["--log-matches", "x.log", "^= ", "--print-tail", "5"]).printTail, 5);
+  assert.throws(() => parseArgs(["--pid-gone", "1", "--print-tail", "5"]), UsageError);
+  assert.throws(() => parseArgs(["--log-matches", "x.log", "^= ", "--print-tail", "1.5"]), UsageError);
+});
+
+test("CLI: a held wait on a fixture floor log prints `= wait held` then the verdict lines", () => {
+  const dir = tmp();
+  const log = path.join(dir, "floor.log");
+  fs.writeFileSync(log, FLOOR_LOG);
+  const r = spawnSync(process.execPath, ["tools/ci/wait-for.mjs", "--log-matches", log, "^= tooling-fast ", "--timeout", "1"], { cwd: REPO_ROOT, encoding: "utf8", env: cleanEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.trim().split("\n"), [
+    "= wait held",
+    `-- ${log} (floor verdict)`,
+    "[tooling-fast] FAIL  2/3 fixture/b.test.mjs duration=0.8s",
+    "[tooling-fast] failing files: fixture/b.test.mjs",
+    "= tooling-fast failed (3 files, 1 failed)",
+    "= bg exit 1",
+  ]);
 });
 
 test("--merged <sha>: parsed, polled no faster than 30 s, judged through the deps.merged probe (the sanctioned merge watch)", () => {
