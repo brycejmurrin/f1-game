@@ -12,6 +12,11 @@ const WHERE_SET = new Set(["page", "worker", "both"]);
 const GROUP_TIER = { LAZY_AGENT: "tool", LAZY_DEV: "tool", LAZY_PERF: "tool", LAZY_CAREER_UI: "career", LAZY_CAREER: "career",
   LAZY_GARAGE_EXTERIOR: "garage", LAZY_RACE: "race", LAZY_RACE_SESSION: "race", LAZY_TRACK_BUILD: "race", LAZY_REAL_RACE: "race" };
 const WORKER_GROUPS = new Set(["LAZY_WORKER", "TRACK_WORKER_EXTRA"]);
+// The ONE explicit exemption from "a file is in one group": a backend-shared file both GLX (DEFERRED.webgl2) and TLX
+// (DEFERRED.three) call, kept deferred at 0 boot bytes. It is a `var`, so a TLX tab that later loads GLX re-evaluates
+// it safely (pinned by lod-select.test.mjs's twice-inject test). Keep it one entry (#9580, orchestrator pick A).
+export const SHARED_DEFERRED = new Set(["js/render/shared/lod-select.js"]);
+const SHARED_PAIR = "DEFERRED.webgl2+DEFERRED.three";
 
 /** name -> files for every group the page roster loads (FULL, DEFERRED.*, LAZY_* arrays, OVERLAY_PAGE, TRACK_WORKER_EXTRA). */
 function groupsOf(M) {
@@ -66,7 +71,7 @@ export function checkTiers(M) {
   const seen = new Map();
   for (const [g, files] of [["FULL", M.FULL], ...[...groups].filter(([k]) => k !== "OVERLAY_PAGE" && k !== "TRACK_WORKER_EXTRA")]) {
     for (const f of files) {
-      if (seen.has(f)) errs.push(`${f} is in both ${seen.get(f)} and ${g}`);
+      if (seen.has(f) && !(SHARED_DEFERRED.has(f) && `${seen.get(f)}+${g}` === SHARED_PAIR)) errs.push(`${f} is in both ${seen.get(f)} and ${g}`);
       else seen.set(f, g);
     }
   }
@@ -108,6 +113,22 @@ test("a worker-loaded file tagged page-only fails", () => {
   const D = clone(MANIFEST);
   delete D.TIERS.GROUP_TIERS["DEFERRED.three"].files;
   assert.equal(has(checkTiers(D), "tlx-chunked.js"), true);
+});
+
+test("SHARED_DEFERRED is the one listed file, and only in webgl2 + three", () => {
+  assert.deepEqual([...SHARED_DEFERRED], ["js/render/shared/lod-select.js"], "keep the exemption one entry long");
+  const f = [...SHARED_DEFERRED][0];
+  assert.deepEqual([...groupsOf(MANIFEST)].filter(([, files]) => files.includes(f)).map(([g]) => g),
+    ["DEFERRED.webgl2", "DEFERRED.three"]);
+});
+
+test("an unlisted file in two groups fails, and a listed one outside webgl2 + three fails", () => {
+  const M = clone(MANIFEST);
+  M.DEFERRED = { ...M.DEFERRED, three: [...M.DEFERRED.three, "js/render/glx/glx.js"] };
+  assert.equal(has(checkTiers(M), "js/render/glx/glx.js is in both DEFERRED.webgl2 and DEFERRED.three"), true);
+  const W = clone(MANIFEST);
+  W.DEFERRED = { ...W.DEFERRED, webgpu: [...W.DEFERRED.webgpu, "js/render/shared/lod-select.js"] };
+  assert.equal(has(checkTiers(W), "js/render/shared/lod-select.js is in both"), true);
 });
 
 test("no LAZY_* key of the manifest is TIERS", () => {

@@ -91,9 +91,12 @@ export function verdict(needs, opts = {}) {
       bad.push("selected: skipped, but the plan has browser legs (select.outputs.any=true) — the selected specs did not run");
     if (sel.result === "success" && "selected-verdict" in needs && res("selected-verdict") === "skipped")
       bad.push("selected-verdict: skipped after a successful selection — nothing judged the selected specs");
-    if (opts.fullTier && out.any_node === "true" && "node-suites" in needs && res("node-suites") === "skipped")
-      bad.push("node-suites: skipped on a full-tier run whose plan has node slices (select.outputs.any_node=true) — the VM twins and unit slices did not run");
   }
+  // The node-slice plan is its own job since #9559 (node-slices, beside select); an older needs shape carried it on select.
+  const planJob = needs["node-slices"] && typeof needs["node-slices"] === "object" ? needs["node-slices"] : sel;
+  const plan = planJob && planJob.outputs && typeof planJob.outputs === "object" ? planJob.outputs : {};
+  if (opts.fullTier && plan.any_node === "true" && "node-suites" in needs && res("node-suites") === "skipped")
+    bad.push("node-suites: skipped on a full-tier run whose plan has node slices (node-slices.outputs.any_node=true) — the VM twins and unit slices did not run");
   // Skipped-only is not green either: when every needed job was skipped (a
   // workflow whose gates all hung off one input) nothing was actually checked.
   // (A named core set is deliberately NOT required: a called run may skip

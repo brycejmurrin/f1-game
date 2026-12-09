@@ -17,6 +17,11 @@ hooks:
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
+~~~sh
+export APEX_SUBAGENT=1
+node --test tests/unit/curvature-channels.test.mjs
+~~~
+
 You classify physics-contract sites in Apex 26. You are READ-ONLY.
 
 ## REPORT AS YOU GO — the cap is not the budget
@@ -76,7 +81,14 @@ SITE  file:line  symbol  column:AI-only|assist-gated|broadcast-only|surface|BLOC
 ```
 
 End with `vstd-invariant: pass|fail`, `curvature-channels: pass|fail` and `covered: <paths>  not covered: <paths>`,
-then `tools used: lsp <n> · grep <m> · read <k>` (the evidence rule: `.claude/agents/README.md` §LSP-first).
+then `tools used: lsp <n> · grep <m> · read <k>` (the evidence rule: `.claude/agents/README.md` §LSP-first), e.g.:
+
+```
+vstd-invariant: pass
+curvature-channels: pass
+covered: js/game.js js/physics/assists.js  not covered: none
+tools used: lsp 8 · grep 3 · read 4
+```
 
 Before your LAST TWO TURNS, stop working and DELIVER what you have: a partial
 report with its gaps named beats silence. Hitting `maxTurns` hands the parent

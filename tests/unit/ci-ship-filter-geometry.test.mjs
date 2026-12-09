@@ -160,8 +160,9 @@ test("a draft push runs the fast tier with a selection plan and defers browser j
     // The plan routes everything, so only the tier gates decide what runs; the renderer and xr path
     // questions are steps that sit out a draft (ci-gate-selection pins their `if`), so their outputs are
     // empty there, and empty reads as "do not run" in both jobs.
-    needs: { select: { result: "success", outputs: { any: "true", any_node: "true", driving: "true", renderer: draft ? "" : "true",
-      xr: draft ? "" : "true", geometry: "true", geometry_targeted: "" } }, "guards-a": { result: "success" } },
+    needs: { select: { result: "success", outputs: { any: "true", renderer: draft ? "" : "true",
+      xr: draft ? "" : "true", geometry: "true", geometry_targeted: "" } }, "guards-a": { result: "success" },
+    "node-slices": { result: "success", outputs: { any_node: "true", driving: "true" } } },
   });
   const budgetEnv = wf.jobs.select.steps.find((st) => st.id === "sel").env.BUDGET_MIN;
   const view = (c) => {
@@ -177,7 +178,7 @@ test("a draft push runs the fast tier with a selection plan and defers browser j
   // DRAFT PAIRS (#6557 P9): a draft's guard shards 2/4 and 4/4 run in tooling A and C (ci-gate-selection pins the copies).
   // #8013 m2: a draft runs node-suites when its plan keeps a vm row (any_node=true here); none kept → skipped.
   assert.ok(draft.jobs["node-suites"], "a draft whose plan keeps a vm row runs node-suites");
-  const ctxNoVm = ctx(); ctxNoVm.needs.select.outputs.any_node = "false";
+  const ctxNoVm = ctx(); ctxNoVm.needs["node-slices"].outputs.any_node = "false";
   assert.ok(!evalTemplate(String(wf.jobs["node-suites"].if), ctxNoVm), "a draft with no vm row skips node-suites");
   for (const id of ["guards-b", "guards-d", "selected", "driving-model", "smoke", "staged-boot", "sweeps", "renderer-macos", "xr", "train-twins", "baseline-trial"])
     assert.ok(!draft.jobs[id], `a draft push does not run ${id} (ready_for_review does)`);
@@ -212,8 +213,8 @@ test("only ordinary ready PRs can exempt fixed browser jobs", () => {
   }
   const ready = context("pull_request", false, "codex/report");
   for (const browser_exempt of ["true", "false", ""]) {
-    ready.needs = { select: { result: "success", outputs: { browser_exempt, driving: "true", renderer: "true", xr: "true" } },
-      "guards-a": { result: "success" } };
+    ready.needs = { select: { result: "success", outputs: { browser_exempt, renderer: "true", xr: "true" } },
+      "node-slices": { result: "success", outputs: { driving: "true" } }, "guards-a": { result: "success" } };
     for (const job of ["smoke", "staged-boot", "driving-model", "renderer-macos", "xr"]) {
       assert.equal(Boolean(evalTemplate(jobs[job].if, ready)), browser_exempt !== "true", job);
     }

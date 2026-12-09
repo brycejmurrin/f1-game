@@ -2459,7 +2459,9 @@ const TLX = (function () {
         const cs = batch.cells;
         const useKey = !shadow && InstCells.enabled();
         const ks = useKey ? InstCells.scratchKeys(batch, cs.length) : null;
-        const kN = useKey ? InstCells.collectVisible(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, true) : -1;
+        // THE CELL PICK is LodSelect's (#6547 step 7, js/render/shared/lod-select.js), as GLX: frustum + radial budget in
+        // source order, plus a declared kind's px band (batch.lod; none declared yet, so the set is collectVisible's).
+        const kN = useKey ? LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, batch.lod) : -1;
         // NOT writing _cullPlanes on a hit is load-bearing: it must keep
         // describing the frustum that physically wrote imesh.
         if (useKey && InstCells.sameKey(batch, ks, kN)) { batch.visible = batch._cullN; return batch._cullN; }

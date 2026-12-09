@@ -110,7 +110,7 @@ test("module reads through direct, destructured and aliased G.els are emitted ag
 
 test("the usage extractor finds the G reference sites it is supposed to check", () => {
   const shadow = emitShadow();
-  assert.ok(shadow.sites >= 5700, `only ${shadow.sites} G reference sites extracted — the scope walk broke`);   // 5979 at 2026-12-08 HEAD; #9281 m2 + #9284 m3 move reads off G by design
+  assert.ok(shadow.sites >= 5650, `only ${shadow.sites} G reference sites extracted — the scope walk broke`);   // 5709 on f1d469e6, 5697 after #9562 m1 (12 G.flow/G.session writes moved into GameModes); #9281 m2 + #9284 m3 move reads off G by design
   assert.ok(shadow.files > 115, `only ${shadow.files} files in the shadow — the entry scan broke`);   // actual 121 (98 factories + 23 entry-only)
   const writes = (shadow.text.match(/= __never;/g) || []).length;
   const destructures = (shadow.text.match(/^ {2}\{ const \{/gm) || []).length;

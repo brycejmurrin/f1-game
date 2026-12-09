@@ -277,7 +277,7 @@ test("--wait judges the latest PR snapshot and keeps its original head pin", () 
 
 test("nextAction: the flip and the land label are gh api REST lines, never the retired GitHub MCP (#8056 P4)", async () => {
   const { nextAction } = await import("../../tools/ci/ready-gate.mjs");
-  const land = "next: gh api -X POST repos/brycejmurrin/f1-game/issues/7/labels -f 'labels[]=land'   (one label per call, skill steward references/labels.md)";
+  const land = "next: gh api -X POST repos/brycejmurrin/f1-game/issues/7/labels -f 'labels[]=land'   (one POST per issue, several labels[] allowed; skill steward references/labels.md)";
   assert.deepEqual(nextAction("passed", 7), ["next: gh api -X POST repos/brycejmurrin/f1-game/pulls/7/ccr/ready_for_review", land]);
   assert.deepEqual(nextAction("not-draft", 7), [`${land}   (already ready: flip nothing; add land only)`]);
   assert.equal(nextAction("refused", 7), null);

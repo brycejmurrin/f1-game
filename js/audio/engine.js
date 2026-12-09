@@ -318,19 +318,6 @@ var GameAudio = (function () {
   let dbgAnalyser = null;          // taps the engine output so tests can measure pitch
   const SFX_ENGINE = "assets/sfx/f1_engine.mp3";   // sustained F1 drone (primary)
 
-  let listenersAttached = false;
-  let rebuildTries = 0;
-  let lastFailedResume = 0;
-  let deviceRebuildTimer = null;
-  let deviceRebuildPending = "";    // why a request waits (hidden tab / no gesture yet); "" = none
-  let deviceRebuildBusy = false;
-  let deviceRebuildStamps = [];     // Date.now() of recent device-driven rebuilds (the cap below)
-  let ctxSampleRate = 0;
-  const DEVICE_REBUILD_DEBOUNCE_MS = 280;
-  // A context that will not unlock (iOS refusing outside a gesture) comes back
-  // "suspended" and every rebuild re-arms the next one: unbounded, that loop
-  // closes and recreates a context every ~280 ms for as long as the page is up.
-  const DEVICE_REBUILD_MAX = 3, DEVICE_REBUILD_WINDOW_MS = 30000;
   let resumeMusic = null;   // owner generations, not just a remembered playing flag
   let resumeEngine = null;
   let resumeRain = false;
@@ -391,11 +378,55 @@ var GameAudio = (function () {
     return v;
   }
 
+  // The AudioContext lifecycle (create, interruption, resume, device rebuild, rebuild): js/audio/engine-ctx.js.
+  // The engine keeps `ctx` and its graph; each hook below is the engine's side of one step.
+  const lc = GameAudioCtx.create({
+    ctx: () => ctx, setCtx: (c) => { ctx = c; }, primer: gesturePrimer,
+    applySessionType, resetSignal: () => signal.resetContext(), wire: wireMasterBuses,
+    afterCreate() { loadEngineSamples(); syncMuteSuspend(); },
+    mutedSuspended: () => mutedSuspended, clearMutedSuspended() { mutedSuspended = false; }, enabled: () => isEnabled,
+    interrupted() {
+      if (_onInterrupted) { try { _onInterrupted(); } catch (_) { /* a listener must not stop the resume below */ } }
+      applySfxDuck(false);
+    },
+    running() { applyMusicDuck(); refreshFocus(); },
+    gestureSeen: () => soundtrack.retryStreamUnlock(),
+    attachLayers() { attachRivalPassBy(); attachErsLayer(); },
+    restartEngine() {
+      if (engineWanted && !engineOn) {
+        try { startEngineGraph(); } catch (e) { Log.warn("audio", "engine restart on init failed: " + ((e && e.message) || e)); }
+      }
+    },
+    onVisibility,
+    stopEngine: () => stopEngine(),
+    offlineReset() {
+      samplesReady = false; usingSamples = false;
+      engBuf = null; engLoop = null; engWin = null; enginePeriod = 0; lastRate = 0;
+      isEnabled = true; sfxEnabled = true;
+    },
+    beginRebuild() {
+      const snap = { wasMusic: soundtrack.isPlaying(), wasTrack: soundtrack.lastTrack(), wasEngine: engineOn };
+      if (snap.wasMusic) soundtrack.suspendMusic();
+      engineOn = false;               // old nodes died with the old context
+      return snap;
+    },
+    dropGraph,
+    rebuildFailed(snap) { if (snap.wasEngine) engineWanted = true; },
+    restoreGraph(snap) {
+      reapplyContextState();
+      attachCrowd();
+      if (snap.wasMusic) soundtrack.resumeMusic(snap.wasTrack);
+      if (snap.wasEngine) startEngineGraph();
+      if (rainWanted) startRain();
+    },
+  });
+  const { init, initOffline, resumeIfNeeded, resumeRejected } = lc;
+
   // AudioHost (#7407 item 1): one record for every factory; each reads its own keys. Thunks, so a
   // rebuild never leaves a module holding the old context; mix/soundtrack members forward (built below).
   const host = {
     context: () => ctx, master: () => master, sfxBus: () => sfxBus, bus: () => sfxBus, focusBus: () => focusBus,
-    ctxGen: () => ctxGen, now, sfxOk, oneShotOk, enabled, lowTier: lowPower, clamp01, resumeRejected,
+    ctxGen: lc.ctxGen, now, sfxOk, oneShotOk, enabled, lowTier: lowPower, clamp01, resumeRejected,
     engineRunning: () => engineOn, sfxEnabled: () => sfxEnabled, sfxVol: () => sfxVol,
     soundtrackRadioDuck: (on) => soundtrackRadioDuck(on),
     setSpotterDuck: (on) => setSpotterDuck(on),
@@ -450,11 +481,6 @@ var GameAudio = (function () {
   const { setVenue, apply: applyVenue } = venueFx;
   const radio = GameAudioRadioFx.create(host, signal);
   const { decodeClip, radioVoice, radioSting, radioStingStop, setRadioFx } = radio;
-  let ctxGen = 0;
-  // Offline render (#2966): when set, createCtx builds an OfflineAudioContext
-  // instead of a live one (synth-only; no sample fetch). Cleared after create.
-  let offlinePending = null;
-
   function wireMasterBuses() {
     master = ctx.createGain();
     master.gain.value = isEnabled ? 0.8 : 0;
@@ -475,128 +501,6 @@ var GameAudio = (function () {
     attachErsLayer();
   }
 
-  function createCtx() {
-    if (offlinePending && typeof OfflineAudioContext !== "undefined") {
-      const o = offlinePending;
-      const sr = o.sampleRate || 44100;
-      const sec = o.seconds || 1;
-      const ch = o.channels || 1;
-      const len = Math.max(1, Math.floor(sr * sec));
-      applySessionType();
-      try {
-        ctx = new OfflineAudioContext(ch, len, sr);
-      } catch (e) {
-        ctx = null;
-        Log.warn("audio", "OfflineAudioContext unavailable: " + ((e && e.message) || e));
-        return false;
-      }
-      signal.resetContext();
-      ctxGen++;
-      ctxSampleRate = ctx.sampleRate;
-      wireMasterBuses();
-      // Synth path only: sample decode is async and races startRendering.
-      return true;
-    }
-
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return false;
-
-    applySessionType();
-
-    // Hardware / policy refusals (Safari private mode, exhausted contexts) throw
-    // from the constructor — an uncaught throw on the gesture that unlocks sound
-    // paints the boot overlay and leaves G.soundOn true over silence.
-      try {
-        if (gesturePrimer && gesturePrimer.state !== "closed") {
-          ctx = gesturePrimer;
-          gesturePrimer = null;
-        } else ctx = new AC();
-      } catch (e) {
-      ctx = null;
-      Log.warn("audio", "AudioContext unavailable: " + ((e && e.message) || e));
-      return false;
-    }
-    signal.resetContext();
-    ctxGen++;   // buffers decoded on the old context are stale (js/audio/voice-pack.js)
-    // iOS drops a VISIBLE page to "interrupted" for an alarm or Siri; a gamepad
-    // player never makes the gesture the listeners below wait for. Our own
-    // suspend() only runs while hidden, so a visible stop is never ours.
-    ctxSampleRate = ctx.sampleRate;
-    ctx.onstatechange = () => {
-      if (deviceRebuildBusy || !ctx) return;
-      // "interrupted" is iOS taking the audio session — a call answered from the
-      // compact banner keeps Safari VISIBLE, so nothing else tells the game
-      // (support.apple.com/guide/iphone/answer-or-decline-incoming-calls-iph3c9947bf/ios).
-      if (ctx.state === "closed") return;
-      if (ctx.state === "running") mutedSuspended = false;
-      if (mutedSuspended && !isEnabled) return;   // our own mute suspend: not a fault, nothing to rebuild
-      if (ctx.state === "interrupted" && _onInterrupted) { try { _onInterrupted(); } catch (_) { /* a listener must not stop the resume below */ } }
-      if (ctx.state === "interrupted") {
-        // Session taken: release the SFX dip so a recovered graph is not stuck
-        // under a ghost line. Holds stay; `running` re-latches via applyMusicDuck.
-        applySfxDuck(false);
-      }
-      if (ctx.state === "running" && ctxSampleRate && ctx.sampleRate !== ctxSampleRate) {
-        scheduleOutputDeviceRebuild("sampleRate");
-      }
-      if (ctx.state === "running") {
-        ctxSampleRate = ctx.sampleRate;
-        applyMusicDuck(); refreshFocus();
-      }
-      // A STATE CHANGE NEVER REBUILDS THE CONTEXT. "interrupted" is iOS holding
-      // the audio session (a call, Siri, an alarm) and it hands it back with a
-      // statechange to "running" when the interruption ends; a close-and-recreate
-      // armed on a timer here ran mid-interruption, gated only on sticky
-      // activation, and threw away the decoded engine, music and voice buffers
-      // for a context that was about to come back by itself. So: ask for a
-      // resume (below; a no-op until the session is free), and let the next
-      // activation gesture retry it. resumeIfNeeded rebuilds only once a resume
-      // made inside a gesture has visibly FAILED (lastFailedResume).
-      if (ctx.state !== "running" && ctx.state !== "closed" && !document.hidden) resumeIfNeeded();
-    };
-    wireMasterBuses();
-
-    // iOS Safari starts contexts suspended; resume inside the gesture.
-    // Guard the promise: resume() rejects (NotAllowed/InvalidState) on mobile at
-    // the edge of a gesture — an unhandled rejection would surface as a crash.
-    if (ctx.state !== "running" && !document.hidden) { const p = ctx.resume(); if (p && p.catch) p.catch(resumeRejected("create")); }
-    loadEngineSamples();
-    syncMuteSuspend();   // created while muted (saved SOUND OFF): don't keep rendering
-    return true;
-  }
-
-  /** Test hook (#2966): tear any live context and open an OfflineAudioContext. */
-  function initOffline(opts) {
-    if (ctx) {
-      try { stopEngine(); } catch (_) { /* half-graph */ }
-      const dying = ctx;
-      ctx = null;
-      if (dying && typeof dying.close === "function") {
-        try { const p = dying.close(); if (p && p.catch) p.catch(() => {}); } catch (_) { /* already closed */ }
-      }
-    }
-    // Synth-only: buffers decoded on a prior live context are stale on a new
-    // OfflineAudioContext, and a mid-suite sample upgrade would change the
-    // pitch curve under the rpm sweep.
-    samplesReady = false;
-    usingSamples = false;
-    engBuf = null;
-    engLoop = null;
-    engWin = null;
-    enginePeriod = 0;
-    lastRate = 0;
-    offlinePending = {
-      channels: (opts && opts.channels) || 1,
-      sampleRate: (opts && opts.sampleRate) || 44100,
-      seconds: (opts && opts.seconds) || 1,
-    };
-    isEnabled = true;
-    sfxEnabled = true;
-    const ok = createCtx();
-    offlinePending = null;
-    return ok;
-  }
-
   /** Render the scheduled offline graph; returns an AudioBuffer. One-shot. */
   function renderOffline() {
     if (!ctx || typeof ctx.startRendering !== "function") {
@@ -608,18 +512,6 @@ var GameAudio = (function () {
       if (ctx === offline) ctx = null;
       return buf;
     });
-  }
-
-  // "No sound" is the case a player reports, so the first rejected resume() is a
-  // warn with its reason; every gesture retries, so repeats drop to debug.
-  let resumeWarned = false;
-  function resumeRejected(where) {
-    return (err) => {
-      const why = "AudioContext resume rejected at " + where + " (state=" + (ctx && ctx.state) + "): " + ((err && err.message) || err);
-      if (resumeWarned) { Log.debug("audio", why); return; }
-      resumeWarned = true;
-      Log.warn("audio", why + " — silent until a later gesture resumes it");
-    };
   }
 
   function loadEngineSamples() {
@@ -670,69 +562,6 @@ var GameAudio = (function () {
     return { buf: out, loop: { start: 0, end: (b - a) / sr }, win: { start: a / sr, end: b / sr } };
   }
 
-  function stickyUserActivation() {
-    try {
-      const ua = typeof navigator !== "undefined" && navigator.userActivation;
-      return !!(ua && (ua.isActive || ua.hasBeenActive));
-    } catch (e) { return false; }
-  }
-
-  function scheduleOutputDeviceRebuild(why) {
-    if (!ctx || deviceRebuildBusy) return;
-    // HIDDEN: remember it. The rebuild must wait for the tab (a hidden tab cannot
-    // be unlocked), but dropping the request lost a headset swap made while
-    // backgrounded for good — onVisibility's show branch picks this up.
-    if (document.hidden) { deviceRebuildPending = why; return; }
-    if (deviceRebuildTimer) clearTimeout(deviceRebuildTimer);
-    deviceRebuildTimer = setTimeout(() => {
-      deviceRebuildTimer = null;
-      requestOutputDeviceRebuild(why);
-    }, DEVICE_REBUILD_DEBOUNCE_MS);
-  }
-
-  function requestOutputDeviceRebuild(why) {
-    if (!ctx || deviceRebuildBusy) return;
-    if (document.hidden) { deviceRebuildPending = why; return; }
-    if (!stickyUserActivation()) {
-      deviceRebuildPending = why;
-      Log.debug("audio", "output-device rebuild deferred (" + why + ") until the next gesture");
-      return;
-    }
-    performOutputDeviceRebuild(why);
-  }
-
-  function performOutputDeviceRebuild(why) {
-    if (!ctx || document.hidden || deviceRebuildBusy) return;
-    deviceRebuildPending = "";
-    const t = Date.now();
-    deviceRebuildStamps = deviceRebuildStamps.filter((s) => t - s < DEVICE_REBUILD_WINDOW_MS);
-    if (deviceRebuildStamps.length >= DEVICE_REBUILD_MAX) {
-      // Capped, not dropped (#3561): a context still running on a dead output
-      // never fails a resume, so nothing else would ask again. The next gesture
-      // or show past the window serves it.
-      deviceRebuildPending = why;
-      Log.warn("audio", "output-device rebuild after " + why + " deferred: " + DEVICE_REBUILD_MAX + " rebuilds in " + (DEVICE_REBUILD_WINDOW_MS / 1000) + " s already");
-      return false;
-    }
-    deviceRebuildStamps.push(t);
-    deviceRebuildBusy = true;
-    Log.info("audio", "rebuilding AudioContext after " + why);
-    try { rebuildCtx(); } finally { deviceRebuildBusy = false; }
-    return true;
-  }
-
-  function onMediaDeviceChange() {
-    scheduleOutputDeviceRebuild("devicechange");
-  }
-
-  function attachOutputDeviceListeners() {
-    try {
-      const md = typeof navigator !== "undefined" && navigator.mediaDevices;
-      if (!md || typeof md.addEventListener !== "function") return;
-      md.addEventListener("devicechange", onMediaDeviceChange);
-    } catch (e) { /* absent in game-vm and some WebViews */ }
-  }
-
   function reapplyContextState() {
     if (!ctx) return;
     applyTuneNodes();
@@ -773,125 +602,13 @@ var GameAudio = (function () {
     } catch (e) { /* stub / mid-teardown */ }
   }
 
-  function init() {
-    // init is only ever called from a user gesture
-    if (ctx) {
-      resumeIfNeeded(true);
-      attachRivalPassBy();
-      attachErsLayer();
-      Log.info("audio", "GameAudio.init state=" + (ctx && ctx.state));
-      return;
-    }
-    if (!createCtx()) return;
-    Log.info("audio", "GameAudio.init state=" + (ctx && ctx.state));
-    if (engineWanted && !engineOn) {   // a rebuild whose createCtx failed (#8567 m1)
-      try { startEngineGraph(); } catch (e) { Log.warn("audio", "engine restart on init failed: " + ((e && e.message) || e)); }
-    }
-
-    if (!listenersAttached) {
-      listenersAttached = true;
-      // iOS suspends the context on lock/app-switch and never resumes it
-      // by itself; recover on the next gesture or on returning to the tab.
-      window.addEventListener("touchend", resumeIfNeeded, true);
-      window.addEventListener("pointerdown", resumeIfNeeded, true);
-      window.addEventListener("keydown", resumeIfNeeded, true);
-      document.addEventListener("visibilitychange", onVisibility);
-      attachOutputDeviceListeners();
-    }
-  }
-
-  // ONLY AN ACTIVATION-TRIGGERING EVENT IS A GESTURE (HTML: keydown other than
-  // Escape, mousedown / a mouse's pointerdown, a non-mouse pointerup, touchend —
-  // https://html.spec.whatwg.org/multipage/interaction.html#activation-triggering-input-event).
-  // A finger's pointerdown is not one: WebKit will not resume a context inside
-  // it, so counting it armed lastFailedResume on a touch held past 700 ms and the
-  // touchend that followed REBUILT a context it could simply have resumed. The
-  // table is PlatformSession.isActivation (shared with radio-voice.js's prime).
-  // `true` (init(), called from game.js's own activation handler) passes; an
-  // untrusted (scripted) event never does.
-  function isActivationGesture(e) {
-    if (!e) return false;
-    if (e === true) return true;
-    if (e.isTrusted === false) return false;
-    if (PlatformSession.isActivation(e)) return true;
-    if (e.type === "pointerdown" && e.pointerType !== "mouse") {
-      // An engine that granted activation anyway (#5248, #5029).
-      try { return !!(navigator.userActivation && navigator.userActivation.isActive); } catch (_) { return false; }
-    }
-    return false;
-  }
-
-  /*
-   * Resume the context if it isn't running. ctx.resume() is async and
-   * slow on iOS, so never tear the context down on a timer — a context
-   * that's about to start would be destroyed. Instead: if a PREVIOUS gesture
-   * tried to resume and the context still isn't running by the time a
-   * later gesture arrives, rebuild inside that gesture. A context created
-   * outside a gesture stays suspended until a later gesture resumes it
-   * (lazy-bundles.js audioGestureUnlock relies on that), so a rebuild outside
-   * activation is not fatal, but it is wasted: a throw-away context and a
-   * DEVICE_REBUILD_MAX slot.
-   */
-  function resumeIfNeeded(gestureEv) {
-    if (!ctx || document.hidden || !isEnabled) return;
-    const isGesture = isActivationGesture(gestureEv);
-    if (isGesture) soundtrack.retryStreamUnlock();
-    if (isGesture && deviceRebuildPending) {
-      if (performOutputDeviceRebuild("deferred-gesture")) return;
-    }
-    if (ctx.state === "running") {
-      rebuildTries = 0;
-      lastFailedResume = 0;
-      return;
-    }
-    if (isGesture && lastFailedResume &&
-        Date.now() - lastFailedResume > 700 && rebuildTries < 3) {
-      rebuildTries++;
-      lastFailedResume = 0;
-      rebuildCtx();
-      return;
-    }
-    if (isGesture) lastFailedResume = Date.now();
-    const p = ctx.resume();
-    if (p && p.then) {
-      p.then(() => {
-        // RESOLVED IS NOT RUNNING. WebKit resolves resume() on a context still
-        // "interrupted" (a call, Siri, an alarm — webkit LayoutTests
-        // audiocontext-state-interrupted.html; web-audio-api#2585): clearing
-        // lastFailedResume here meant the next tap never reached rebuildCtx and
-        // the game stayed silent until a reload.
-        if (!ctx || ctx.state !== "running") return;
-        rebuildTries = 0;
-        lastFailedResume = 0;
-        Log.info("audio", "GameAudio.resume state=" + (ctx && ctx.state));
-      }).catch(resumeRejected("gesture"));
-    }
-  }
-
-  function rebuildCtx() {
-    const wasMusic = soundtrack.isPlaying();
-    const wasTrack = soundtrack.lastTrack();
-    const wasEngine = engineOn;
-    if (wasMusic) soundtrack.suspendMusic();
-    engineOn = false;               // old nodes died with the old context
-    // A TRY/CATCH CANNOT SWALLOW A REJECTION, and close() returns a Promise.
-    // The "already closed" this catch was written for is exactly the case the
-    // spec makes REJECT (InvalidStateError), not throw — and index.html's
-    // `unhandledrejection` handler paints a full-screen overlay over the race
-    // on any rejection that reaches it. Worse, this is the one path where it is
-    // LIKELY: rebuildCtx() is only ever reached after a resume already failed,
-    // i.e. with the context in exactly the state close() refuses. Same shape as
-    // the resume() sites below, which chain .catch.
-    try {
-      const dying = ctx;
-      if (dying) dying.onstatechange = null;
-      const p = dying && dying.close();
-      if (p && p.catch) p.catch((e) => { Log.debug("audio", "old context close rejected on rebuild:", e && e.message); });
-    } catch (e) { /* already closed */ }
+  // The engine half of a context rebuild (js/audio/engine-ctx.js rebuildCtx): every
+  // ctx-bound layer detaches, and the context and each node it owned are dropped.
+  function dropGraph() {
     if (typeof ErsLayer !== "undefined" && ErsLayer.detach) ErsLayer.detach();
-    // Crowd bed + cheer pool are ctx-bound; startEngineGraph() below bypasses
-    // GameAudio.startEngine's crowd wrapper, so detach here and re-attach after
-    // the new buses exist (#3289).
+    // Crowd bed + cheer pool are ctx-bound; startEngineGraph() in restoreGraph
+    // bypasses GameAudio.startEngine's crowd wrapper, so detach here and re-attach
+    // after the new buses exist (#3289).
     if (typeof CrowdAudio !== "undefined" && CrowdAudio.detach) {
       try { CrowdAudio.detach(); } catch (e) { /* stub / mid-teardown */ }
     }
@@ -928,13 +645,6 @@ var GameAudio = (function () {
     // stopEngineGraph is inlined above, so clear its per-graph state here (#8567 m1).
     lastGearSeen = NaN; kerbLive = false;
     { const p = ev(); if (p) p.setFieldArmed(false); }
-    // No new context: keep the race's intent so the next successful init() rebuilds the engine.
-    if (!createCtx()) { if (wasEngine) engineWanted = true; return; }
-    reapplyContextState();
-    attachCrowd();
-    if (wasMusic) soundtrack.resumeMusic(wasTrack);
-    if (wasEngine) startEngineGraph();
-    if (rainWanted) startRain();
   }
 
   function onVisibility() {
@@ -973,7 +683,7 @@ var GameAudio = (function () {
       // A devicechange / sampleRate request that arrived while hidden (see
       // scheduleOutputDeviceRebuild): the tab is back, so serve it now, before
       // the music / engine restarts below land on the context it would replace.
-      if (deviceRebuildPending) requestOutputDeviceRebuild(deviceRebuildPending);
+      lc.servePendingDeviceRebuild();
       resumeIfNeeded();
       if (resumeMusic !== null && resumeMusic === soundtrack.musicPlaybackGeneration()) soundtrack.resumeMusic(soundtrack.lastTrack());
       if (resumeEngine !== null && resumeEngine === engineActionGeneration) startEngineGraph();
@@ -2215,7 +1925,7 @@ var GameAudio = (function () {
     if (!rainSrc) { if (!keepWant) rainPending = null; return; }
     rainPending = null;   // a newer stop cancels a queued restart, wet or dry
     rainStopping = true;
-    const s = rainSrc, g = rainGain, h = rainHp, l = rainLp, gen = ctxGen;
+    const s = rainSrc, g = rainGain, h = rainHp, l = rainLp, gen = lc.ctxGen();
     rainSrc = null; rainGain = null; rainHp = null; rainLp = null;
     try {
       g.gain.setTargetAtTime(0, now(), 0.4);
@@ -2224,7 +1934,7 @@ var GameAudio = (function () {
         try { s.disconnect(); g.disconnect(); h.disconnect(); l.disconnect(); } catch (e) { /* already disconnected */ }
         // A rebuild since this teardown began already reset rainStopping/rainPending
         // for the new context: leave them (#6886 row 10).
-        if (gen !== ctxGen) return;
+        if (gen !== lc.ctxGen()) return;
         rainStopping = false;
         if (rainPending != null) { const pg = rainPending; rainPending = null; startRain(pg); }
       }, 1200);
@@ -2679,6 +2389,7 @@ var GameAudio = (function () {
   }
   function volumes() { return { sfx: sfxVol, music: soundtrack.volume() }; }
 
+  /** @type {null | (() => void)} */
   let _onInterrupted = null;
   /** fn() when the platform interrupts the audio session (an iOS call, Siri). */
   function onInterrupted(fn) { _onInterrupted = typeof fn === "function" ? fn : null; }
@@ -2712,7 +2423,7 @@ var GameAudio = (function () {
     radioVoice,
     radioVoicesLive: radio.radioVoicesLive,
     voiceChainsLive: radio.voiceChainsLive,
-    ctxGen: () => ctxGen,
+    ctxGen: lc.ctxGen,
     radioSting,
     radioStingStop,
     setRadioFx,

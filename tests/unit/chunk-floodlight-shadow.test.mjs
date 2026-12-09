@@ -72,6 +72,13 @@ test("updateFrame uploads the mapped lamp's track id from the fixed position mat
   lit.updateFrame({ sunDir: [0, 1, 0], sunColor: [1, 1, 1], lights, allLights: all, tune: null });
   assert.equal(lit.uniforms.lampShadowIdx.value, 2);
   assert.equal(lit.uniforms.lampShadowTrack.value, 4, "desktop upload: frame slot 2 is track lamp 4");
+  // #9568 m2: the hoisted _trackOf(frame, idx) reads each call's frame, never a stale one.
+  const all2 = new Float32Array(10 * 15);
+  all2[7 * 15] = 30; all2[7 * 15 + 1] = 8; all2[7 * 15 + 2] = -4;
+  lit.updateFrame({ sunDir: [0, 1, 0], sunColor: [1, 1, 1], lights, allLights: all2, tune: null });
+  assert.equal(lit.uniforms.lampShadowTrack.value, 7, "a second frame maps against its own track set");
+  lit.updateFrame({ sunDir: [0, 1, 0], sunColor: [1, 1, 1], lights, allLights: all, tune: null });
+  assert.equal(lit.uniforms.lampShadowTrack.value, 4, "and back");
 });
 
 // Normalized fragment-code hash of the phone chunked lit program (sun map, no lamp map,

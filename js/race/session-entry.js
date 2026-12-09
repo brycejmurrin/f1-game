@@ -58,3 +58,26 @@ const SessionEntry = (function () {
   return { create };
 })();
 Object.freeze(SessionEntry);
+
+/* GameModes (#9562 m1, #6545 P7): the one writer of G.flow / G.session. It shares this eager slot
+ * (eagerScripts is exact; SessionKind in js/race/session-kind.js is LAZY_RACE_SESSION, and the
+ * title doors fire before that bundle). enter(G, id, {practice, duel}) writes flow first — game.js's
+ * setter engages Career and SeasonCal — then session; practice/duel only when passed.
+ * tests/unit/game-modes.test.mjs pins each title door's writes and the direct-write count. */
+var GameModes;
+GameModes = Object.freeze((function () {
+  const mode = (flow, session) => Object.freeze({ flow, session });
+  const MODES = Object.freeze({
+    race: mode("gp", "race"), tt: mode("gp", "tt"), season: mode("season", "race"), career: mode("career", "race"),
+  });
+  function enter(G, id, opts) {
+    const m = MODES[id];
+    if (!m) throw new Error("GameModes.enter: unknown mode " + id);
+    G.flow = m.flow;
+    G.session = m.session;
+    if (opts && opts.practice !== undefined) G.practice = !!opts.practice;
+    if (opts && opts.duel !== undefined) G.duel = !!opts.duel;
+    return m;
+  }
+  return { MODES, enter };
+})());

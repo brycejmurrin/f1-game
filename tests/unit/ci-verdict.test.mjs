@@ -238,6 +238,21 @@ test("#5241 G5: a plan that said run and a job that skipped is not green", () =>
   const empty = { ...ok, select: { result: "success", outputs: { any: "false", any_node: "false" } }, selected: { result: "skipped" }, "node-suites": { result: "skipped" } };
   assert.equal(verdict(empty, { fullTier: true }).ok, true, "an empty plan still skips legitimately; selected-verdict judges it");
 });
+
+test("#9559: the node-slice plan is read from the node-slices job, beside select", () => {
+  const base = { guards: { result: "success" }, select: { result: "success", outputs: { any: "true" } },
+    selected: { result: "success" }, "selected-verdict": { result: "success" } };
+  const planned = (anyNode, node) => ({ ...base, "node-slices": { result: "success", outputs: { any_node: anyNode } }, "node-suites": { result: node } });
+  assert.equal(verdict(planned("true", "success"), { fullTier: true }).ok, true);
+  const v = verdict(planned("true", "skipped"), { fullTier: true });
+  assert.equal(v.ok, false, "node-slices planned rows and node-suites skipped");
+  assert.ok(v.bad.some((b) => /node-suites: skipped on a full-tier run whose plan has node slices/.test(b)));
+  assert.equal(verdict(planned("false", "skipped"), { fullTier: true }).ok, true, "no needed slice skips legitimately");
+  assert.equal(verdict(planned("true", "skipped")).ok, true, "a draft / the train skips node-suites by design");
+  // node-slices wins over a stale select copy.
+  const stale = { ...planned("true", "skipped"), select: { result: "success", outputs: { any: "true", any_node: "false" } } };
+  assert.equal(verdict(stale, { fullTier: true }).ok, false);
+});
 test("#5241 G5: a CI green that needed a re-run is not ok until the PR names it (#5190, run 42730286157 attempt 2)", () => {
   assert.equal(rerunVerdict({ attempt: 1 }).ok, true);
   const r = rerunVerdict({ attempt: 2, previous: "failure", body: "## Plan\n- [x] done" });
