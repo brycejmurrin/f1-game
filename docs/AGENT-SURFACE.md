@@ -529,7 +529,12 @@ read-only.
   for a registered session. Open a conversation using the Claude CLI's interactive
   `--teleport` command.
 - `apex_harness_inbox` reads the orchestrator bus on F1 issue #8679.
-  Specify `recipient` to see messages for that harness and for `all`.
+  Specify `recipient` to see harness-wide messages and broadcasts. Pass a
+  qualified `successor` such as `claude:session_ID` to include messages to that
+  exact address. For Claude, `cse_ID` and `session_ID` match the same session.
+  When both fields are present, `recipient` must name the successor's harness.
+  A read with neither filter lists all valid destinations. These filters
+  route messages. Issue claims and PR leases still record ownership.
   Follow `nextCursor` even when a page contains no matching messages. The
   cursor advances across scanned comments. Save `lastCommentId` when you
   finish reading so the next cycle can resume. A compact result with

@@ -2866,8 +2866,9 @@ jobs:
           echo "--- changed files ---"; xargs -0 -r printf '  %q\n' < "$CHANGED_FILE"; echo "---------------------"
           # These renderer entry points own XR boot, context compatibility and
           # stereo layer attach/present/detach; flat-renderer checks cannot prove
-          # those paths. The manifest owns the lazy XR load order.
-          if grep -zqE '^(js/xr/|js/render/renderer-boot\.js$|js/render/glx/glx\.js$|js/render/three/tlx\.js$|tools/manifest\.cjs$|tests/specs/(vr-emulated|xr-plan)\.spec\.js$|tests/helpers/iwer-install\.mjs$|tests/vendor/iwer-2\.5\.0\.min\.js$|playwright\.config\.js$|\.github/workflows/ci\.yml$)' "$CHANGED_FILE"; then
+          # those paths. The manifest and roster generators own the lazy XR
+          # load order.
+          if grep -zqE '^(js/xr/|js/render/renderer-boot\.js$|js/render/glx/glx\.js$|js/render/three/tlx\.js$|tools/manifest\.cjs$|tools/gen/(gen-roster|ensure-built)\.mjs$|tests/specs/(vr-emulated|xr-plan)\.spec\.js$|tests/helpers/iwer-install\.mjs$|tests/vendor/iwer-2\.5\.0\.min\.js$|playwright\.config\.js$|\.github/workflows/ci\.yml$)' "$CHANGED_FILE"; then
             echo "xr=true" >> "$GITHUB_OUTPUT"
             echo "RUNNING test:xr: the diff touches WebXR, its renderer boundaries, lazy roster, IWER, or the xr-emulated project"
           else

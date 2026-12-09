@@ -2283,6 +2283,18 @@ test("files plans a hypothetical change and names rule 3's floor spec only when 
     for (const s of ["perf-sw-cache-hit", "stall-reload-sw", "offline-precache"]) assert.ok(got.has(`tests/specs/${s}.spec.js`), s);
   });
 
+  test("#9706: either standalone controller source routes the title-fit browser spec", () => {
+    const titleFit = "tests/specs/title-fit.spec.js";
+    for (const readyPr of [true, false]) {
+      for (const file of ["controller.html", "js/input/phone-pad-page.js", "css/components.css"]) {
+        const plan = W31.select(null, DEFAULT_BUDGET_MIN, { files: [file], readyPr });
+        assert.ok(planned(plan).includes(titleFit), file);
+      }
+      const unrelated = W31.select(null, DEFAULT_BUDGET_MIN, { files: ["js/input/phone-pad-codec.js"], readyPr });
+      assert.ok(!planned(unrelated).includes(titleFit), "the controller pin is limited to its standalone page");
+    }
+  });
+
   test("W31 row 2: vendor/ and the standalone pages route to real groups; some-unmatched is partial + floor", () => {
     const all = sel(["vendor/three-0.187.0/three.core.min.js", "overlay.html", "controller.html", "bench.html"]);
     assert.equal(all.reason, "matched");
