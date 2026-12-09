@@ -4,11 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
 import {screenshotReview,localImage,tokenHTML} from '../../tools/ui/design-evidence.mjs';
 import {checkCatalog,checkHostedCanary,normalizeHostName} from '../../tools/mcp/check-chat-contract.mjs';
 import {createEvidenceCompare} from '../../tools/mcp/apex-evidence-compare.mjs';
 import {BROWSER_STATUS,CONTRACT,createGateway,GATEWAY_TOOLS,UPSTREAMS,RELEASE,TIMING_META,OUTCOME_META} from '../../tools/mcp/chat-gateway.mjs';
 import {inputSchemaDigest,verifyNativeGatewayReceipt} from '../../tools/mcp/doctor-catalog.mjs';
+import {presentMcpResult,readSavedMcpOutput} from '../../tools/agent/output.mjs';
 import {nodeRun} from '../helpers/node-run.mjs';
 import {GAME_REL} from '../helpers/game-source.mjs';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
@@ -291,12 +293,144 @@ test('gateway coalesces family catalog changes, fences stale pages, and lets dis
     assert.deepEqual(familyNames(await caller.listTools()),['apex_lsp__revision_3']);
     finishAction.resolve();
     assert.deepEqual(await action,probeResult);
-    await assert.rejects(caller.callTool({name:'apex_lsp__revision_2'}),/Unknown tool/);
+    await assert.rejects(caller.callTool({name:'apex_lsp__revision_2'}),{code:-32602});
     assert.deepEqual(calls,['revision_2'],'a notification never replays a dispatched call');
     assert.equal(otherReads,UPSTREAMS.length-1);
   } finally {
     heldPage.resolve();
     finishAction.resolve();
+    await caller.close();
+    await gateway.close();
+    await leaf.server.close();
+    await gateway.server.close();
+  }
+});
+
+test('gateway notifies after first catalog failure and types discovery failures before dispatch', {timeout:5000}, async () => {
+  const firstNotice = Promise.withResolvers(), closeNotice = Promise.withResolvers();
+  const peers = [], calls = [];
+  let notices = 0, reads = 0, available = false, staleNotification;
+  const gateway = await createGateway({connect: async family => {
+    if (family !== 'apex-lsp') return mockUpstream();
+    const peer = await memoryUpstream([], async request => {
+      calls.push(request.params.name);
+      return probeResult;
+    }, true);
+    peer.server.setRequestHandler(ListToolsRequestSchema, async () => {
+      reads++;
+      if (!available) throw new Error('private fixture failure');
+      return {tools: [{...probeTool, name:'recovered'}]};
+    });
+    if (!peers.length) {
+      const register = peer.client.setNotificationHandler.bind(peer.client);
+      peer.client.setNotificationHandler = (schema, handler) => {
+        staleNotification = handler;
+        return register(schema, handler);
+      };
+    }
+    peers.push(peer);
+    return peer.client;
+  }});
+  const caller = new Client({name:'discovery-recovery-caller',version:'1'});
+  const [callerTransport,gatewayTransport] = InMemoryTransport.createLinkedPair();
+  caller.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+    notices++;
+    if (notices === 1) firstNotice.resolve();
+    if (notices === 2) closeNotice.resolve();
+  });
+  const route = 'apex_lsp__recovered';
+  try {
+    await gateway.server.connect(gatewayTransport);
+    await caller.connect(callerTransport);
+    await assert.rejects(caller.callTool({name:route}), error => {
+      assert.equal(error.code, -32603);
+      assert.equal(error.message.split(': ').at(-1), 'Upstream catalog unavailable');
+      assert.deepEqual(error.data, {
+        reason:'catalog_unavailable', [OUTCOME_META]:{stage:'discovery',dispatch:'not_dispatched'}, upstream:'apex-lsp',
+      });
+      return true;
+    });
+    assert.deepEqual(calls, []);
+    assert.equal(reads, 1);
+
+    available = true;
+    await Promise.all([peers[0].server.sendToolListChanged(), peers[0].server.sendToolListChanged()]);
+    await firstNotice.promise;
+    const list = await caller.listTools();
+    assert.deepEqual(list.tools.filter(tool => tool.name.startsWith('apex_lsp__')).map(tool => tool.name), [route]);
+    await assert.rejects(caller.callTool({name:'apex_lsp__missing'}), {code:-32602});
+    assert.deepEqual(calls, []);
+    assert.deepEqual(await caller.callTool({name:route}), probeResult);
+    assert.equal(reads, 2);
+    assert.equal(notices, 1);
+
+    await peers[0].server.close();
+    await closeNotice.promise;
+    await caller.listTools();
+    assert.equal(peers.length, 2);
+    assert.equal(reads, 3);
+    await staleNotification();
+    await caller.listTools();
+    await delay(60);
+    assert.equal(reads, 3);
+    assert.equal(notices, 2);
+    assert.deepEqual(calls, ['recovered']);
+  } finally {
+    await caller.close();
+    await gateway.close();
+    for (const peer of peers) await peer.server.close();
+    await gateway.server.close();
+  }
+});
+
+test('gateway lists and fully describes overlay properties while preserving native help variants', async t => {
+  const fixtureRoot = fixture(t);
+  const leafHelp = new Map(['apex_debug_chrome','apex_doctor'].map(tool => [tool,{
+    ok:true, tool, description:'Full help for '+tool,
+    inputSchema:{type:'object',properties:{action:{type:'string',description:'Full action help'}}},
+    variants:{legacy:{type:'object',properties:{legacy:{type:'boolean'}}}},
+  }]));
+  const calls = [];
+  const leaf = await memoryUpstream([probeTool, ...[...leafHelp.keys()].map(name => ({
+    name, description:'List summary',
+    inputSchema:{type:'object',properties:{action:{type:'string',description:'Summary'}}},
+  })), {...probeTool,name:'apex_help'}], async ({params}) => {
+    calls.push(params.name);
+    const {tool,variant} = params.arguments;
+    const body = leafHelp.get(tool);
+    const response = mcpBody(variant ? {ok:true,tool,variant,inputSchema:body.variants[variant]} : body);
+    return presentMcpResult(response,{root:fixtureRoot,tool:'apex-tools/apex_help',level:'full'});
+  });
+  const gateway = await createGateway({root:fixtureRoot,connect:async family => family === 'apex-tools' ? leaf.client : mockUpstream()});
+  const caller = new Client({name:'help-parity-caller',version:'1'});
+  const [callerTransport,gatewayTransport] = InMemoryTransport.createLinkedPair();
+  const help = (tool, extra = {}) => caller.callTool({
+    name:'apex_tools__apex_help', arguments:{tool,outputLevel:'full',...extra},
+  });
+  try {
+    await gateway.server.connect(gatewayTransport);
+    await caller.connect(callerTransport);
+    const list = new Map((await caller.listTools()).tools.map(tool => [tool.name,tool]));
+    for (const [tool, property] of [['apex_debug_chrome','ifOwner'],['apex_doctor','hostToolNames']]) {
+      const native = leafHelp.get(tool);
+      const listed = list.get('apex_tools__'+tool).inputSchema.properties[property];
+      assert.equal(listed.type, property === 'ifOwner' ? 'string' : 'array');
+      const expected = {...native,inputSchema:{...native.inputSchema,properties:{...native.inputSchema.properties,[property]:listed}}};
+      const full = await help(tool);
+      assert.deepEqual(full.structuredContent, expected);
+      assert.deepEqual(JSON.parse(full.content[0].text), expected);
+      const artifact = full._meta['apex/agent-output'].artifact.path;
+      assert.deepEqual(readSavedMcpOutput({artifact,format:'original',outputLevel:'full'},fixtureRoot).structuredContent, expected);
+      const variant = await help(tool,{variant:'legacy'});
+      assert.deepEqual(variant.structuredContent,{ok:true,tool,variant:'legacy',inputSchema:native.variants.legacy});
+      assert.deepEqual((await leaf.client.callTool({name:'apex_help',arguments:{tool}})).structuredContent, native);
+    }
+    for (const tool of [RELEASE,CONTRACT]) {
+      const {description,inputSchema} = list.get(tool);
+      assert.deepEqual((await help(tool)).structuredContent,{ok:true,tool,description,inputSchema});
+    }
+    assert.deepEqual(calls, Array(6).fill('apex_help'));
+  } finally {
     await caller.close();
     await gateway.close();
     await leaf.server.close();
