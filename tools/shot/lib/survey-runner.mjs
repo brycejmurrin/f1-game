@@ -84,15 +84,24 @@ export function canonicalSurveyOutput(outDir) {
 
 const imageDigest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-async function resumeImageProblem(file, format) {
+async function inspectResumeImage(file, format, receipt) {
   const { default: sharp } = await import("sharp");
   try {
-    const image = sharp(file, { failOn: "warning" });
-    if ((await image.metadata()).format !== format) return `not a ${format.toUpperCase()}`;
+    const bytes = await fs.promises.readFile(file);
+    const image = sharp(bytes, { failOn: "warning" });
+    if ((await image.metadata()).format !== format) return { problem: `not a ${format.toUpperCase()}` };
     await image.stats();
-    return null;
+    if (receipt?.imageSha256 === undefined) return { measurements: {}, qualityKnown: false };
+    if (imageDigest(bytes) !== receipt.imageSha256) return { problem: "image digest differs from its capture receipt" };
+    const { spread, kb, timings } = receipt;
+    const measurements = {
+      ...(Number.isFinite(spread) && { spread }),
+      ...(Number.isFinite(kb) && { kb }),
+      ...(timings && { timings }),
+    };
+    return { measurements, qualityKnown: Number.isFinite(spread) && (format !== "png" || Number.isFinite(kb)) };
   } catch (error) {
-    return error.message;
+    return { problem: error.message };
   }
 }
 
@@ -138,15 +147,20 @@ export async function runSurvey(spec, host) {
       const planOrder = new Map(plan.shots.map((shot, index) => [shot.name, index]));
       const comparePlanOrder = (a, b) => planOrder.get(a.name) - planOrder.get(b.name);
       const captured = [];
-      for (const shot of resumed) {
-        const problem = await resumeImageProblem(shot.png, profile === "preview" ? "jpeg" : "png");
+      for (const { captureReceipt, ...shot } of resumed) {
+        const { problem, measurements, qualityKnown } = await inspectResumeImage(shot.png, profile === "preview" ? "jpeg" : "png", captureReceipt);
         if (problem) {
           invalid.push({ name: shot.name, reason: problem });
           pending.push(plan.shots[planOrder.get(shot.name)]);
-        } else captured.push({ ...shot, track, flags: scoreShotFindings(shot) });
+        } else {
+          const row = { ...shot, track, ...measurements };
+          row.flags = scoreShotFindings(row);
+          if (!qualityKnown) row.flags.push("quality_unverified");
+          captured.push(row);
+        }
       }
       pending.sort(comparePlanOrder);
-      for (const bad of invalid) log(`shot-survey: ${track}/${bad.name}.${identityContext.extension} is not a valid image (${bad.reason}); recapturing\n`);
+      for (const bad of invalid) log(`shot-survey: cannot reuse ${track}/${bad.name}.${identityContext.extension} (${bad.reason}); recapturing\n`);
       const invalidNames = new Set(invalid.map((b) => b.name));
       for (const s of pending) {
         if (!documentLost && !cleanupError && !invalidNames.has(s.name) && fs.existsSync(path.join(outDir, `${s.name}.${identityContext.extension}`))) {

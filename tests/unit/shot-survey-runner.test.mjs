@@ -212,35 +212,50 @@ test("#1982: a failed shot is a failed manifest for both real transports", async
   }
 });
 
-test("shot capture receipts bind quality measurements to the image bytes", async (t) => {
+test("resume preserves quality only for the image bound to its capture receipt", async (t) => {
   const outRoot = fs.mkdtempSync(path.join(TMP_BASE, "apex-survey-quality-"));
   t.after(() => fs.rmSync(outRoot, { recursive: true, force: true }));
   const track = "monza";
   const spec = { ...normalizeSurveyRequest({ track, ...SPEC }), outRoot,
     source: { revision: "fixture" }, gpu: "swiftshader" };
-  const [dim] = spec.plans.get(track).shots;
-  const original = await sharp({ create: { width: 16, height: 16, channels: 3, background: "#111111" } }).png().toBuffer();
+  const [dim, healthy] = spec.plans.get(track).shots;
+  const image = (background) => sharp({ create: { width: 16, height: 16, channels: 3, background } }).png().toBuffer();
+  const original = await image("#111111");
+  const replacement = await image("#55aa00");
+  const requests = [];
   const host = { async sessionFor() {
     return { async send({ shot }) {
+      requests.push(shot);
       const png = path.join(outRoot, `${shot}.png`);
       fs.writeFileSync(png, original);
       return { ok: true, png, spread: shot === dim.name ? 1 : 20, kb: shot === dim.name ? 50 : 120, timings: { ms: 3 } };
     } };
   } };
   const readFindings = () => JSON.parse(fs.readFileSync(path.join(outRoot, "findings.json"), "utf8"));
-  const readMeasurements = ({ spread, kb, timings }) => ({ spread, kb, timings });
+  const readQuality = ({ spread, kb, timings, flags }) => ({ spread, kb, timings, flags });
   assert.equal((await runSurvey(spec, host)).hardFail, false);
   const fresh = readFindings();
   assert.equal(fresh.flagged, 1);
   assert.deepEqual(fresh.shots[0].flags, ["low_spread", "near_blank", "tiny_png"]);
   assert.deepEqual(fresh.shots[1].flags, []);
-  for (const shot of fresh.shots) {
-    const receipt = JSON.parse(fs.readFileSync(shot.png + ".capture.json", "utf8"));
-    const bytes = fs.readFileSync(shot.png);
-    assert.deepEqual(bytes, original);
-    assert.equal(receipt.imageSha256, createHash("sha256").update(bytes).digest("hex"));
-    assert.deepEqual(readMeasurements(receipt), readMeasurements(shot));
-  }
+  const dimPath = fresh.shots[0].png;
+  const digest = createHash("sha256").update(original).digest("hex");
+  assert.equal(JSON.parse(fs.readFileSync(dimPath + ".capture.json", "utf8")).imageSha256, digest);
+
+  const noSession = { sessionFor() { assert.fail("matching images should resume without starting a session"); } };
+  assert.equal((await runSurvey({ ...spec, resume: true }, noSession)).hardFail, false);
+  const resumed = readFindings();
+  assert.equal(resumed.flagged, fresh.flagged);
+  assert.deepEqual(resumed.shots.map(readQuality), fresh.shots.map(readQuality));
+  assert.ok(resumed.shots.every(({ resumed }) => resumed));
+  assert.deepEqual(fs.readFileSync(dimPath), original);
+
+  fs.writeFileSync(dimPath, replacement);
+  requests.length = 0;
+  assert.equal((await runSurvey({ ...spec, resume: true }, host)).hardFail, false);
+  assert.deepEqual(requests, [dim.name]);
+  assert.deepEqual(readFindings().shots.map(({ name, resumed }) => [name, Boolean(resumed)]), [[dim.name, false], [healthy.name, true]]);
+  assert.deepEqual(fs.readFileSync(dimPath), original);
 });
 
 test("preview resume repairs corrupt JPEGs and builds a panel with every captured cell", async (t) => {
@@ -276,7 +291,7 @@ test("preview resume repairs corrupt JPEGs and builds a panel with every capture
   assert.equal(hardFail, false);
   assert.deepEqual(requested, [first.name]);
   assert.deepEqual(record.shots.map((s) => [s.name, Boolean(s.resumed)]), [[first.name, false], [second.name, true]]);
-  assert.deepEqual(record.shots.map((s) => s.flags), [[], []]);
+  assert.deepEqual(record.shots.map((s) => s.flags), [[], ["quality_unverified"]], "legacy receipts do not imply clean quality");
   assert.equal((await sharp(record.panel).metadata()).width, 750);
   assert.deepEqual(fs.readFileSync(path.join(outRoot, first.name + ".jpg")), jpeg);
 
