@@ -16,7 +16,7 @@ time and does not necessarily update with the picker.
 | E | Navy plate, cyan/navy checkered flag, yellow frame |
 | F | Yellow plate, yellow/navy checkered flag, red frame |
 
-Manifest shortcuts (Quick race / Daily / Next GP / Controller / Garage) share
-the root `icons/shortcut-96.png`. Per-door and maskable candidates that lived
+All six [manifest shortcuts](../../manifest.json), including Thumb trainer,
+share the root `icons/shortcut-96.png`. Per-door and maskable candidates that lived
 under these sets were never referenced by the manifest, the shell, or the
 picker, and were pruned.

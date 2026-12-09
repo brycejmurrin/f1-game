@@ -244,6 +244,8 @@ const TrackDef = (function () {
       // member of the family the comment above describes, and it would fail the
       // same silent way, since "no shift" is a legitimate value.
       sceneryStartFrac: d.sceneryStartFrac != null ? d.sceneryStartFrac : null,
+      // OvertakeMode resolves this authored scenery-frame station after the centreline is built.
+      ...(Number.isFinite(d.otDetectFrac) ? { otDetectFrac: d.otDetectFrac } : {}),
       // The def's curated FIA markings (RACING-LAP fractions, never fmap'd; no
       // sectors → thirds), real centreline and dressing rows (formerly the js/track/scenery/data.js
       // id tables) — all READ OFF THE BUILT DEF: the same trap as the seven above.

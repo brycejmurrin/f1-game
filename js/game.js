@@ -2619,10 +2619,15 @@ async function startRaceBody() {
   // self-heals because #quali is a <dialog> in the top layer, which draws over
   // the scrim. Lower it anyway rather than rely on that.
   // Awaited so startRace's latch spans the sheet's build; openQuali lands its own failure on the menu.
-  if (!isQuali() && gridFromQuali() && !quali.order(cars)) { loadingScreen.stop(); await openQuali(); return false; }
-  if (typeof LastOut !== "undefined") cars = LastOut.start(G, (gridFromQuali() && quali.order(cars)) || cars, player);   // LAST OUT (#9563): the top 10 of the grid and the clock (js/race/last-out.js); after the quali check, which reads the full field
+  const room = arguments[1], friendGrid = room?.grid;
+  const byId = friendGrid && new Map(cars.map((c) => [c.driverId, c]));
+  const order = friendGrid ? friendGrid.map((id) => byId.get(id)) : gridFromQuali() ? quali.order(cars) : null;
+  if (friendGrid && (!gridFromQuali() || order.length !== cars.length || order.some((c) => !c) ||
+      new Set(order).size !== cars.length)) throw new Error("Friend race grid does not match the field");
+  if (!isQuali() && gridFromQuali() && !order) { loadingScreen.stop(); await openQuali(); return false; }
+  if (typeof LastOut !== "undefined") cars = LastOut.start(G, friendGrid ? cars : order || cars, player, !!room);
   RaceEntryProfile.mark("gridCountdown:start");
-  gridUp(aeroDrill ? cars : gridOrderFor(gridFromQuali() ? quali.order(cars) : null));
+  gridUp(aeroDrill ? cars : friendGrid ? order : gridOrderFor(gridFromQuali() ? quali.order(cars) : null));
   rlap("gridUp");
   wxArc.startChangeable(0);
   recomputePlayerMods();
@@ -2767,6 +2772,7 @@ const _customTrackStarts = new WeakSet();
 // LAZY_AUDIO only from the RACE tap: #1135 keeps its eval off the title, which the menu prep also serves.
 function kickRaceBundles(audio) { setupCam?.prewarmExterior(); for (const p of [ensureRaceSession(), ensureLightPresets(), ensureGarageData(), lazyBundles.ensureResultsSheet(), audio && ensureAudio()]) p?.catch?.(() => 0); }
 function startRace() {
+  const room = arguments[0]?.friend === true ? { grid: arguments[0].grid?.slice() } : null;
   pendingFinishQuit = false; titleVisit++; ttGarageDoor(false);
   if (setupTrialSession && !setupTrialSession.pending()) { setupTrialSession.cancel(); SetupTrials.invalidate("Session restarted"); }
   // TopModal mirrors hidden→close via MutationObserver (next task). Sync-close
@@ -2794,7 +2800,7 @@ function startRace() {
   clearTimeout(flybyBuildTimer); _menuGate.generation++;
   _menuGate.join = join ? mp.step : (prior ? prior.catch(() => false) : null);
   const request = RaceEntryProfile.runSession(sessionEntry, key, () => Promise.all([ensureScenery(idx), DebrisWorld.ready()]),
-    (current) => startRaceBody(current), () => key === entrySettings(),
+    (current) => startRaceBody(current, room), () => key === entrySettings(),
     (e) => { if (e) Log.error("game", "startRace failed", e); quitToMenu(); if (e) announce("COULD NOT LOAD CIRCUIT — CHECK CONNECTION", 3, "info"); });
   // Menu buttons fire and forget. Observe rejection on a separate branch so
   // those callers do not raise an unhandledrejection overlay; an awaiting agent
@@ -2945,11 +2951,14 @@ const endSheets = {
       quali.clearDeletedLap(player, qualiNet.hasArmed());
       qualiNet.reportQuali(player.driverId, myLap);
     }
-    // Infinity = drove, but every lap was deleted: NO TIME, the back of the grid.
-    quali.simulate(qualiNet.driven(myLap > 0 ? myLap : quali.hasDeletedLap(player, qualiNet.hasArmed()) ? Infinity : 0));
+    // A driven session without a valid lap records NO TIME. The SIMULATE
+    // button has its own path for a player who chooses a modelled time.
+    const settled = myLap > 0 ? myLap : Infinity;
+    qualiNet.markDone(settled);
+    quali.simulate(qualiNet.driven(settled));
     if (!(myLap > 0)) reportModelQuali();   // no valid lap: the rival still needs OUR time, or their sheet waits forever
     $("quali").classList.add("q-done");   // the session is run: only TO THE GRID now
-    qualiNet.markDone(); $("q-back").textContent = "MENU";
+    $("q-back").textContent = "MENU";
     qualiSheet.open(quali.rows(), qualifyingStartPosition());
     qualiNet.refreshQualiGate();
   },
@@ -4377,7 +4386,8 @@ if (typeof GfxEscalation !== "undefined" && GfxEscalation.registerMenuRecover) {
 // A quit from under the pit garage (WORK ON CAR, then any path to quitToMenu) takes the garage down
 // with the race: left open, the title showed RETURN TO RACE, whose closePitWork charged a dead race.
 function quitToMenu() {
-  if (!frozen && !gfxContextLost() && soloPlayerDone() && !postFinishWait()) {
+  const settleNow = arguments[0] === true && soloPlayerDone();   // explicit portrait EXIT settles this frame
+  if (!settleNow && !frozen && !gfxContextLost() && soloPlayerDone() && !postFinishWait()) {
     if (!pendingFinishQuit) announce("SETTLING FINISH — RETURNING TO MENU", 4, "info");
     pendingFinishQuit = true;
     setPaused(false, "restart");   // normal physics gives runners their corrected-time opportunity ("restart": no 3-2-1)
@@ -4419,7 +4429,7 @@ function quitToMenu() {
   // left the flyby active() for the session — capture listeners attached, and
   // menuBlank and the per-car draw break both gate on !active(). Idempotent.
   loadingScreen.stop();
-  if (skipToResults(true)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop && announcer.stop(); }   // a finished player's result is settled before the session is dropped
+  if (skipToResults(true, settleNow)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop && announcer.stop(); }   // a finished player's result is settled before the session is dropped
   setState("menu", "quit"); paused = false; releaseFieldScratch(true); Scopes.exit("race", { why: "quit" }); wxArc.endSession(); daily.stop(); flyingStart.stop();   // no SC/VSC (or a half-run weather arc) left flying for the next race
   drills?.end("quit");
   // A netplay lights-out instant is consumed by the countdown (the
@@ -5012,7 +5022,7 @@ function updateCar(c, dt, ranked) {
     // SC: the field QUEUES — RaceControl.scQueueFrac lets a car > 1 s off
     // the one ahead close up at a higher cap; the leader runs the SC pace.
     if (rule.queue || rule.cap > 0) cautionV = vmax = Math.min(vmax, vTop() * (rule.queue
-      ? RaceControl.scQueueFrac(c, cars, track.total, ranked[0], vTop(), pits.inLane) : rule.cap));
+      ? RaceControl.scQueueFrac(c, cars, track.total, ranked[0], vTop(), pits.outsideQueue) : rule.cap));
     // …and an AI car holds its place behind the car ahead (RaceControl.holdCap):
     // the cap alone let cars on different lines drive past each other.
     if (rule.hold && !c.human && !(c.pitState && c.pitState !== "none")) {
@@ -8821,7 +8831,7 @@ $("rotate-controls").onclick = () => {
   syncRotateBlocker(false); els.howtoplay.hidden = false;
   const close = $("htp-close"); if (close) close.focus();
 };
-$("rotate-exit").onclick = () => quitToMenu();
+$("rotate-exit").onclick = () => quitToMenu(true);
 // RACE IN PORTRAIT — opt in from the blocker. The blocker stays the default: it is
 // the rotation-locked recovery path (docs/PERF-FINDINGS.md 5a). SETTINGS › DISPLAY ›
 // RACE IN PORTRAIT is the undo (#2157); the body class is the truth in private mode.
@@ -9396,7 +9406,7 @@ els.pausebtn.onclick = () => setPaused(true);
 // SKIP TO RESULTS: the player is home and the solo field is still finishing (RaceControl.finishDelay waits for it).
 function soloPlayerDone() { return state === "race" && session === "race" && !netPlay.active() && !realRace.isWatch() && player && (player.finished || player.retired); }
 function postFinishWait() { return soloPlayerDone() && !RaceControl.finishPending(cars, raceT, lapsTarget, realRace.raceT0()); }
-function skipToResults(quitting) { if (!postFinishWait()) return false; resultT = 0; G.endRace(undefined, quitting); return true; }   // G.endRace: RealRace's wrap
+function skipToResults(quitting, settleNow = false) { if (!settleNow && !postFinishWait()) return false; resultT = 0; G.endRace(undefined, quitting); return true; }   // G.endRace: RealRace's wrap
 $("pm-skip-results").onclick = () => skipToResults();
 addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.repeat && !paused && postFinishWait() && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test((e.target && e.target.tagName) || "")) skipToResults(); });
 // Finish the run after the pit drive-in and keep the garage open until the driver asks for the lap sheet.

@@ -23,12 +23,12 @@ const slab = (y) => ({
 
 // A straight reference line along +x: M samples `step` m apart, rising by `grade` per m,
 // the sample at index M/2 sitting at the origin.
-function line({ M = 60, step = 4, grade = 0, frac = (i) => i / M } = {}) {
+function line({ M = 60, step = 4, grade = 0, datum = 0, frac = (i) => i / M } = {}) {
   const px = new Float64Array(M), pz = new Float64Array(M), tps = [];
   for (let i = 0; i < M; i++) {
     const x = (i - M / 2) * step;
     px[i] = x; pz[i] = 0;
-    tps.push({ x, z: 0, y: grade * x, frac: frac(i), i, si: 0 });
+    tps.push({ x, z: 0, y: datum + grade * x, frac: frac(i), i, si: 0 });
   }
   return { px, pz, tps, M };
 }
@@ -39,6 +39,21 @@ test("a 0.5 m intrusion reads the same over a flat road and a 5 % grade (#1942)"
   assert.equal(scan(slab(0.5), line()).max, 0.5);
   const grade = scan(slab(0.5), line({ grade: 0.05 }));
   assert.equal(grade.max, 0.5, "the neighbour at 12 m is outside the triangle, so it cannot clear it");
+});
+
+test("negative-datum road clearance reports the same intrusion after vertical translation", () => {
+  for (const datum of [-13, 87]) {
+    const road = line({ datum });
+    assert.equal(scan(slab(datum + 1), road).max, 1, `1 m intrusion over road at Y=${datum}`);
+    assert.equal(scan(slab(datum - 1), road).max, 0, `1 m clearance above a face at Y=${datum - 1}`);
+  }
+});
+
+test("the height prefilter preserves allowed footprint extrapolation", () => {
+  // At (0, 0), both low corners have weight -0.015. The high corner gains
+  // 0.30 m from extrapolation even though all three vertices are below the road.
+  const face = { pos: [0.03, -13.05, 0.03, 2.03, -23.05, 0.03, 0.03, -23.05, 2.03], idx: [0, 1, 2] };
+  assert.equal(scan(face, line({ datum: -13 })).max, 0.25);
 });
 
 test("a smooth climb aliased into a triangle's footprint is still cleared (#1942)", () => {
