@@ -54,11 +54,6 @@ const TrackDetail = (function () {
     }
   }
 
-  // treesHi stamps the pack's tree LOD0s (nature.js bakedTree): a model wait that reads a scenery closure's source
-  // for the ids it names (Assets.modelsReady(ms, src)) is handed these too, so the models are resident in time.
-  const TREE_MODELS = Object.freeze(["pine_lod0", "tree_lod0", "palm_lod0", "pine_lod1"]);   // pine_lod1: pine_lod0's LOD twin (baked-models.js)
-  const modelHint = (features) => (features && features.treesHi ? TREE_MODELS.map((id) => ` "${id}"`).join("") : "");
-
   // ---- crowd3d: a seated spectator in the crowd-body envelope ---------------------------------------------------
   // Canonical space as nature.js crowdBank's box ([0.55, 1, 0.5] about the origin): x = r (across, `face` = the
   // direction of the track), y = u, z = t (along the row). The instance scale and colour are crowdBank's own, so
@@ -407,7 +402,7 @@ const TrackDetail = (function () {
     };
   }
 
-  return { NAMES, normalize, page, resolve, config, attach, crowdFigure, crowdMat, TREE_MODELS, modelHint, CROWD_NEAR_M, POSES,
+  return { NAMES, normalize, page, resolve, config, attach, crowdFigure, crowdMat, CROWD_NEAR_M, POSES,
            farTerrain, FAR, kerbRibbon };
 })();
 Object.freeze(TrackDetail);

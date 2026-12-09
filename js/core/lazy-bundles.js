@@ -337,10 +337,9 @@ const _sceneryLoads = new Map();
 // Boot used to prefetch all 77 models (~2 MB) for the 29 five circuits use.
 function sceneryModels(def) {
   if (typeof Assets === "undefined" || !Assets.modelsReady) return Promise.resolve();
-  const fn = def && (def.scenery || (window.TrackScenery && window.TrackScenery[def.id]));
-  let hint = "";   // treesHi's tree models (EXTREME page builds; "" below it)
-  try { if (typeof TrackDetail !== "undefined") hint = TrackDetail.modelHint(TrackDetail.page().features); } catch (_) { /* none */ }
-  return Assets.modelsReady(0, (typeof TrackDef !== "undefined" ? TrackDef.scenerySource(def, window.TrackScenery) : fn ? String(fn) : "") + hint);
+  let treesHi = false;
+  try { treesHi = GfxQuality.feature("treesHi"); } catch (_) { /* no quality settings in the preview harness */ }
+  return Assets.modelsReady(0, typeof TrackDef === "undefined" ? "" : TrackDef.scenerySource(def, window.TrackScenery, treesHi));
 }
 // One fetch of the closure, shared by every caller in flight. The loader RESOLVES
 // false on an error (offline, a CDN 404, a refused stale-build request), so the
