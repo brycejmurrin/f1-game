@@ -89,8 +89,12 @@ SAME function of `merge-train.mjs` or `merge-gate.mjs` as an open `land` PR wait
 For protected paths, `brief.mjs render --attended` produces a handoff for the attended session and omits cloud
 launch metadata. Use the normal render path for a read-only investigation with protected paths outside OWNED.
 
-Generate it, never hand-write it: `node tools/ci/brief.mjs render --spec <spec.json> --sessions <list_sessions.json>`
-is the one home of the template, its spec fields (the tool's header) and its refusals (a missing STOP AT or tip
+Generate it from the issue, never hand-write it: `node tools/ci/brief.mjs launch --issue <n> [--batch-member mK]
+[--ask "<Bryce's words>"] --admit <N> --sessions <list_sessions.json>` derives the spec from the body (title, member
+row or Done-when, `Files (OWNED):`, `Skill`, `Collides:`; the live tip), runs render's checks and prints the brief and
+a `CREATE_SESSION: {…}` line to pass to `create_session` as is (`brief.mjs spec --issue <n> --out <file>` writes the
+spec alone). A body with no OWNED line is refused: write that spec by hand and run
+`node tools/ci/brief.mjs render --spec <spec.json> --sessions <list_sessions.json>`, the one home of the template, its spec fields (the tool's header) and its refusals (a missing STOP AT or tip
 state, a future `askAt`, `allow-protected`, "merged" in a worker's report, a literal `session_…`, a duplicate launch,
 `AGENTS.md` owned without `agentsHeadroom`, a carve adding a js/ file under a bare "No ratchet raise"). It reads the
 tip live (pages.yml) and warns when the spec's `tip` differs; a carve's OWNED gains its ratchet fragment and the tests
