@@ -548,6 +548,23 @@ test("nested spans report selfMs: gridCountdown minus the car warm it encloses (
   assert.equal(sum, 3936 + 22, "selfMs sums to the covered time, counted once");
 });
 
+test("selfMs subtracts the union of crossing siblings, nested children and touching ranges", () => {
+  const P = load({ performance: { now: () => 0 } });
+  const marks = [
+    [0, "introPrepare:start"], [10, "introPlan:start"], [10, "planSlice:start"],
+    [30, "planSlice:end"], [50, "lampBake:start"], [80, "introPlan:end"],
+    [120, "lampBake:end"], [120, "upload:start"], [140, "upload:end"],
+    [160, "open:start"], [200, "introPrepare:end"],
+  ].map(([t, n]) => ({ n, t }));
+  const rows = P.stagesFromSnapshot({ marks });
+  const row = (n) => rows.find((r) => r.n === n);
+  assert.equal(row("introPrepare").ms, 200);
+  assert.equal(row("introPrepare").selfMs, 70, "inside ranges cover 10 to 140 once");
+  assert.equal(row("introPlan").selfMs, 50, "same-start contained step covers 20 ms");
+  assert.equal(row("lampBake").selfMs, 70, "its overlap with introPlan is still part of the lamp span");
+  assert.equal(row("open").selfMs, undefined);
+});
+
 test("software GL reports span starts to the progress sink", () => {
   let t = 0;
   const labels = [];
