@@ -18,7 +18,7 @@ const ROOT_FILES = /^(?:AGENTS\.md|CLAUDE\.md|index\.html|sw\.js|package\.json|R
 const MEMBER_RE = /^\s*[-*] \[[ xX]\] \*\*(m\d+)\b\s*(?:—|-|:)?\s*([\s\S]*?)\*\*\s*(.*)$/;
 const OWNED_RE = /^.*?\b(?:Files \(OWNED\)|OWNED):\s*(.*)$/m;
 
-/** A backticked token as a repo path, else null: `a/b.js:12-14` → `a/b.js`; prose, symbols and bare names → null. Pure. */
+/** A backticked token as a repo path, else null: a trailing line suffix (colon, digits) is dropped; prose, symbols and bare names → null. Pure. */
 export function asPath(tok) {
   const t = String(tok).trim().replace(/:\d[\d,/-]*$/, "");
   if (/\s/.test(t) || /^[a-z]+:\/\//i.test(t) || /[()=<>{}]/.test(t)) return null;
