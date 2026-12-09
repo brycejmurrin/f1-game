@@ -24,7 +24,9 @@
 // `decision:` (lib/write-guard.mjs, bash-guard.py parity), and a body under half the current one's length unless
 // --allow-shrink (#9173 F1: a hand-rolled groom PATCH read `cur.body` off api()'s `{ json }` and wiped 7 issue bodies
 // to one line; every body edit goes through this tool). An --append of an open `- [ ]` item while no `**now:**` item
-// is open warns (#9173 F14: ready-gate's plan-open row then refuses ship-pr). Exit: 0 written / dry-run, 1 refused /
+// is open warns (#9173 F14: ready-gate's plan-open row then refuses ship-pr). A Cursor body whose
+// `<!-- CURSOR_AGENT_PR_BODY_BEGIN/END -->` slice carries the live Plan: the Plan ops (--tick --now --append --drop
+// --replace) edit only that slice, the one ready-gate's planBodySource reads (#8584 m3). Exit: 0 written / dry-run, 1 refused /
 // usage, 3 API error.
 import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
@@ -32,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { api, githubBody } from "./github-api.mjs";
 import { bodyRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
 import { handoffLease, leaseOwnerKey, leaseState } from "./lib/lease.mjs";
+import { planBodySource } from "./ready-gate.mjs";
 
 const USAGE = `EXAMPLES (ops repeat and apply in argv order; one PATCH, all or nothing):
   node tools/ci/gh-body.mjs --pr 7 --tick "unit tests" --evidence "1a2b3c4d: 12 pass"     tick with its evidence
@@ -77,7 +80,7 @@ export function shrinkRefusal(cur, next, min = SHRINK_MIN) {
 export function appendWarning(body, ops) {
   const opened = (ops || []).filter((o) => o.op === "append").map((o) => String(o.value || "").trim())
     .filter((t) => t && !/^([-*][ \t]+)?\[[xX~]\]/.test(t) && !LAND.test(t.replace(/^([-*][ \t]+)?\[ \][ \t]*/, "")));
-  if (!opened.length || openItems(body).some((x) => NOW.test(x.text))) return null;
+  if (!opened.length || openItems(planText(body)).some((x) => NOW.test(x.text))) return null;
   return `warning: appended ${opened.length} open item(s) while no **now:** item is open (${opened.map((t) => JSON.stringify(t.slice(0, 50))).join(", ")}); ready-gate's plan-open row refuses ship-pr until each is ticked (--tick "<prefix>" --evidence "<sha: verdict>") or appended as "[x] …"`;
 }
 
@@ -152,8 +155,34 @@ function insertAt(lines, tags) {
   return last >= 0 ? last + 1 : lastPlan >= 0 && lines.some((l) => /^##[ \t]+Plan\b/i.test(l)) ? lastPlan + 1 : lines.length;
 }
 
-/** Apply one op to a body: { body, change: {was, now} } or { error, candidates? }. Pure. */
+const WRAP = /(<!--\s*CURSOR_AGENT_PR_BODY_BEGIN\s*-->)([\s\S]*?)<!--\s*CURSOR_AGENT_PR_BODY_END\s*-->/i;
+/** The ops that read or write the Plan, scoped to planSlice (#8584 m3). */
+export const PLAN_OPS = ["tick", "drop", "now", "append", "replace"];
+
+/** Where the Plan ready-gate reads lives: { start, end } offsets of the wrapped Cursor slice when ready-gate's
+ *  planBodySource picks it (the slice has a `## Plan` with checklist items), else null (the whole body). Pure. */
+export function planSlice(body) {
+  const raw = String(body ?? "");
+  const m = WRAP.exec(raw);
+  if (!m || planBodySource(raw) !== m[2]) return null;
+  const start = m.index + m[1].length;
+  return { start, end: start + m[2].length };
+}
+
+/** The Plan text the ops see: the wrapped slice when planSlice finds one, else the body. Pure. */
+export function planText(body) {
+  const s = planSlice(body);
+  return s ? String(body).slice(s.start, s.end) : String(body ?? "");
+}
+
+/** Apply one op to a body: { body, change: {was, now} } or { error, candidates? }. Plan ops on a wrapped Cursor body
+ *  edit only the slice ready-gate reads (planSlice), the stale outer copy untouched. Pure. */
 export function applyOp(body, op, value, extra = {}) {
+  const slice = PLAN_OPS.includes(op) ? planSlice(body) : null;
+  if (slice) {
+    const res = applyOp(String(body).slice(slice.start, slice.end), op, value, extra);
+    return res.error ? res : { ...res, body: String(body).slice(0, slice.start) + res.body + String(body).slice(slice.end) };
+  }
   const { lines, tags } = scan(body);
   const done = (i, line, insert = false) => {
     const was = insert ? null : lines[i].replace(/\r$/, "");
