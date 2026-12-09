@@ -163,9 +163,9 @@ export function draftProblem(pull) {
 export function nextAction(state, pr, repo = "brycejmurrin/f1-game") {
   const n = Number(pr);
   if (!Number.isInteger(n) || n < 1) return null;
-  // The gh api REST recipe (the GitHub MCP write route retired 2026-11-30, bash-guard.py): one label per call, never a
+  // The gh api REST recipe (the GitHub MCP write route retired 2026-11-30, bash-guard.py): one POST per issue (several labels[] may share it), never a
   // whole-list replace, and the flip is the ccr ready_for_review endpoint (#8056 P4).
-  const land = `next: gh api -X POST repos/${repo}/issues/${n}/labels -f 'labels[]=land'   (one label per call, skill steward references/labels.md)`;
+  const land = `next: gh api -X POST repos/${repo}/issues/${n}/labels -f 'labels[]=land'   (one POST per issue, several labels[] allowed; skill steward references/labels.md)`;
   if (state === "passed") {
     return [
       `next: gh api -X POST repos/${repo}/pulls/${n}/ccr/ready_for_review`,
