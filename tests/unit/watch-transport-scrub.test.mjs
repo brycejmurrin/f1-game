@@ -51,7 +51,7 @@ function setup({ raf, events = [], startT, duration = 100 }) {
     seek: (v) => { seeks.push(v); state.T = v; } };
   const ui = W.create({ camMode: 0 }, api); ui.start();
   const find = (key, p = body) => p.dataset.wt === key ? p : p.children.map((n) => find(key, n)).find(Boolean);
-  return { ui, seeks, actions, state, frames, cancelled, find, flush: () => frames.splice(0).forEach((f) => { if (f) f(); }) };
+  return { ui, seeks, actions, state, frames, cancelled, find, document: sandbox.document, flush: () => frames.splice(0).forEach((f) => { if (f) f(); }) };
 }
 
 test("WATCH director buttons include their visible labels in their accessible names across ownership changes", () => {
@@ -235,6 +235,41 @@ test("WATCH scrubs reach both fractional recording endpoints exactly once", () =
     assert.equal(seek.value, seek[bound], `pausing at ${bound} keeps the thumb at the endpoint`);
   }
   assert.deepEqual(t.seeks, [startT, duration]);
+  t.ui.stop();
+});
+
+test("WATCH endpoint hold keeps the slider, elapsed and spoken clock at duration", () => {
+  const t = setup({ raf: false, duration: 30.4 });
+  const seek = t.find("seek");
+  seek.value = seek.max;
+  seek.dispatch("change");
+  assert.deepEqual(t.seeks, [30.4]);
+
+  t.state.paused = false;
+  t.state.T = 33.1;
+  t.ui.tick(0.1);
+  assert.equal(seek.value, seek.max);
+  assert.equal(t.find("time").textContent, "0:30");
+  assert.equal(seek.getAttribute("aria-valuetext"), "0:30 of 0:30");
+  assert.equal(t.state.T, 33.1, "the results hold keeps its own clock");
+  assert.deepEqual(t.seeks, [30.4], "painting the endpoint does not seek the replay");
+  t.ui.stop();
+});
+
+test("WATCH announces the endpoint when the timeline stays focused during playback", () => {
+  const t = setup({ raf: false, duration: 30.001 });
+  const seek = t.find("seek");
+  t.state.T = 28;
+  t.ui.tick(0.1);
+  t.document.activeElement = seek;
+  t.state.paused = false;
+  t.state.T = 29;
+  t.ui.tick(0.1);
+  assert.equal(seek.getAttribute("aria-valuetext"), "0:28 of 0:30", "in-range playback stays quiet");
+  t.state.T = t.state.duration;
+  t.ui.tick(0.1);
+  assert.equal(seek.value, seek.max);
+  assert.equal(seek.getAttribute("aria-valuetext"), "0:30 of 0:30", "the endpoint updates even with focus");
   t.ui.stop();
 });
 

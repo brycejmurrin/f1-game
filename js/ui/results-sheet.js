@@ -419,6 +419,7 @@ function buildResults(order, race) {
     data.penaltyWhy = typeof e.w === "string" && e.w ? e.w : null;
     data.lap = typeof e.lap === "number" && isFinite(e.lap) ? e.lap : null;
     data.retired = !!e.r;
+    data.finished = !data.retired && data.finishT > 0;   // RESULT can arrive before the finishing pose
     return data;
   };
   const timing = guest && !hasCanonicalHost ? null : timingSummary(G, order, dnfOf, sourceOf);

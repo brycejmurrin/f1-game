@@ -78,6 +78,97 @@ test("VM: a neutral plan is byte-identical; DEPLOY in every sector turns BOOST o
   assert.ok(deploy.energy < base.energy, `and it spent charge (${deploy.energy} < ${base.energy})`);
 });
 
+test("VM: the manual rev limiter bills neither BOOST nor earned OVERTAKE until there is acceleration headroom", async (t) => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza", carMeshes: false, storage: { manual: true, wind: "off", tyreWear: "off" } });
+  const { apex, G, sandbox } = g;
+  const key = (type, code, key) => sandbox.dispatchEvent({
+    type, code, key, target: sandbox.document.body, preventDefault() {}, stopImmediatePropagation() {},
+  });
+  const tap = (code, value) => { key("keydown", code, value); key("keyup", code, value); };
+  const run = async ({ power, roadFollow, gap = 0 }) => {
+    apex.seed(81);
+    await g.race("monza", "day", "dry");
+    apex.headless(true);
+    apex.setPhysics({ roadFollow });
+    const c = G.player;
+    assert.equal(G.recordControls().gearsManual, true);
+    const cap = 0.36 * G.vTop() + 1.5;   // fourth gear
+    apex.jump(0.495, cap, 0);
+    c.gear = 4;
+    // Stage an earned detection. The real timing-line logic grants the allowance
+    // on the first tick, when the leader's second lap enables OVERTAKE.
+    c.lap = 2;
+    c.prog = G.track.total + c.s;
+    c._otLap = 1;
+    c._otS = c.s;
+    c.otEarned = true;
+    const read = () => ({
+      speed: c.speed, s: c.s, energy: c.energy, allowance: c.otE,
+      deploying: c.deploying, rearDemand: c.axFracR, boost: c.boostOn, overtake: c.otOn, remaining: c.otT, offroad: c.offroad,
+    });
+    key("keydown", "KeyW", "w");
+    try {
+      g.step(3);
+      assert.equal(c.otArmed, true, "the live game granted and armed OVERTAKE");
+      assert.equal(c.otE, 0.125);
+      if (gap) apex.jump(0.495, cap - gap, 0);
+      if (power === "boost") tap("Space", " ");
+      if (power === "overtake") tap("KeyX", "x");
+      g.step(gap ? 1 : 60);
+      const limited = read();
+      if (gap) return limited;
+      tap("KeyE", "e");
+      g.step(15);
+      assert.equal(c.gear, 5);
+      const shifted = read();
+      key("keyup", "KeyW", "w");
+      g.step(1);
+      return { limited, shifted, lifted: read() };
+    } finally {
+      key("keyup", "KeyW", "w");
+    }
+  };
+
+  try {
+    for (const roadFollow of [0, 0.25]) {
+      for (const power of ["boost", "overtake"]) {
+        await t.test(`${power}, Driving Help ${roadFollow}`, async () => {
+          const control = await run({ roadFollow });
+          const { limited, shifted, lifted } = await run({ power, roadFollow });
+          assert.equal(limited.offroad, false);
+          for (const field of ["speed", "s", "rearDemand"]) {
+            assert.ok(Math.abs(limited[field] - control.limited[field]) < 1e-7, `no extra ${field} while capped`);
+          }
+          assert.equal(limited.energy, 1);
+          assert.equal(limited.allowance, 0.125);
+          assert.equal(limited.remaining, 0);
+          assert.equal(limited.deploying, false);
+          assert.equal(limited[power], true, "the request remains active");
+          assert.equal(shifted.deploying, true);
+          assert.ok(shifted.speed > control.shifted.speed + 0.1, "upshift restores additional thrust");
+          const meter = power === "boost" ? "energy" : "allowance";
+          assert.ok(shifted[meter] < limited[meter], "the usable thrust after upshift is billed");
+          assert.equal(lifted.deploying, false);
+          assert.equal(lifted.remaining, 0);
+          assert.equal(lifted.allowance, shifted.allowance);
+        });
+      }
+    }
+    for (const [power, meter, initial] of [["boost", "energy", 1], ["overtake", "allowance", 0.125]]) {
+      await t.test(`partially clipped ${power} bills only the thrust that fits`, async () => {
+        const full = await run({ power, roadFollow: 0, gap: 0.1 });
+        const clipped = await run({ power, roadFollow: 0, gap: 0.02 });
+        assert.equal(full.deploying && clipped.deploying, true);
+        assert.ok(initial - clipped[meter] < (initial - full[meter]) * 0.75, "the clipped thrust buys only part of the tick");
+        assert.ok(clipped[meter] < initial, "the usable part was billed");
+      });
+    }
+  } finally {
+    g.close();
+  }
+});
+
 test("W26 6b: a DEPLOY wish a flat battery blocks at entry is retried in that sector, and fires once", () => {
   const P = load();
   P.setPlan(["deploy", "save", "manual"]);
