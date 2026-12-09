@@ -20,14 +20,12 @@ import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const require = createRequire(import.meta.url);
-const { createGame } = require("../../tools/lib/game-vm.cjs");
+const { createGame, loadJs } = require("../../tools/lib/game-vm.cjs");
 
 test("cold and warm pit pins preserve live store order, casting and exceptions", () => {
   const ctx = vm.createContext({ M4: {}, PitGeom: {}, SaveMigrate: {} });
-  const load = (file) => vm.runInContext(readFileSync(new URL("../../" + file, import.meta.url), "utf8"),
-    ctx, { filename: absSrc(file) });
-  load("js/race/session-stub.js");
-  load("js/race/pit-strategy.js");
+  loadJs(ctx, "js/race/session-stub.js");
+  loadJs(ctx, "js/race/pit-strategy.js");
   const cold = vm.runInContext("PitLane", ctx).create;
   const warm = vm.runInContext("PitStrategy", ctx).create;
   const bare = cold({ get track() { assert.fail("an absent store must skip the key"); } });
@@ -40,7 +38,7 @@ test("cold and warm pit pins preserve live store order, casting and exceptions",
     get track() { events.push("track"); return track(); } };
   const models = [cold(G), warm(G, {})];
   assert.deepEqual(events, [], "creating either model must not evaluate the pin store or track");
-  load("js/core/store.js");
+  loadJs(ctx, "js/core/store.js");
 
   const fault = new Error("injected getter or cast failure");
   const logOrder = (op) => ["store", "store", "probe:" + op, "store", "method:" + op, "track", "def"];
