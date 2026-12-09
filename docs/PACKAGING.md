@@ -2,9 +2,12 @@
 
 Native wrappers around the site GitHub Pages publishes, staged by the same
 `tools/desktop/stage.mjs` (`stageSiteMinified`) the Pages deploy runs. There is
-no second gameplay codebase and no build step for the game itself. Neither
-wrapper has ever been released: no Windows, macOS, Android or iOS package has
-been built or run by CI (desktop CI: Ubuntu pull-request pack-smoke plus a weekly Wednesday pack-smoke on Ubuntu, Windows and macOS; tag and `workflow_dispatch` runs use the three OSes too — `.github/workflows/desktop.yml`; nothing in CI builds `mobile/`).
+no second gameplay codebase and no build step for the game itself.
+[Desktop CI](../.github/workflows/desktop.yml) runs unpacked pack-smoke on Ubuntu
+for ready packaging PRs and on Ubuntu, Windows and macOS on a weekly schedule.
+[Android CI](../.github/workflows/android-build.yml) builds a debug APK with
+placeholder web content. See the platform sections for installer publication,
+signing, and device verification.
 
 The staged `js/` is byte-identical to Pages only when terser is installed at the
 repo root (`npm ci`). A missing terser fails a release build (`APEX_RELEASE_BUILD=1`,
