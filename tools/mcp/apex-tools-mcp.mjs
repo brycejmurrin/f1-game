@@ -59,7 +59,7 @@ import {
 } from "../lib/hud-survey-matrix.mjs";
 import { BRYCE_DPR } from "../lib/bryce-phone.mjs";
 import { shotTimeoutMs } from "../shot/probe-page.mjs";
-import { pathToFileURL } from "node:url";
+import { createHudResourceRegistry } from "./hud-resource-evidence.mjs";
 import { handleStdioRpc, rpcError } from "./mcp-stdio-host.mjs";
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 import { extendHarnessSessions, preferredWorkflow, resolveWorkflow, selectHarnessRead, unlistedRoutes, workflowCatalog } from "./apex-workflows.mjs";
@@ -1665,6 +1665,18 @@ function hudSurveyArgv(args) {
   return argv;
 }
 const HUD_MOCK_TOOL = "shot/hud-mock.mjs";
+const hudResources = createHudResourceRegistry(ROOT);
+function hudEvidenceLinks(body, summary, artifacts) {
+  if (!body.ok || !summary.ok || !Array.isArray(body.argv) || typeof summary.out !== "string") return [];
+  const outAt = body.argv.indexOf("--out");
+  const out = body.argv[outAt + 1];
+  if (outAt < 0 || typeof out !== "string" || path.resolve(ROOT, out) !== path.resolve(ROOT, summary.out)) return [];
+  return hudResources.register(out, artifacts);
+}
+function addHudInlineImage(content, link) {
+  const image = link && hudResources.read(link.uri);
+  if (image?.blob) content.push({ type: "image", data: image.blob, mimeType: image.mimeType });
+}
 function hudMockArgv(args) {
   const argv = [...nodeTool(HUD_MOCK_TOOL), "--json"];
   const csv = (k, fl) => { if (Array.isArray(args[k]) && args[k].length) argv.push(fl, [...new Set(args[k].map(String))].join(",")); };
@@ -1684,33 +1696,28 @@ function hudMockResult(result, args = {}) {
   try { body = JSON.parse(result.content[0].text); } catch { return result; }
   const sum = body.out;
   if (!sum || typeof sum !== "object" || !Array.isArray(sum.cells)) return result;
-  const link = (rel, mimeType, description) => rel ? {
-    type: "resource_link", uri: pathToFileURL(path.join(ROOT, rel)).href, name: path.basename(rel), mimeType, description,
-  } : null;
   const structured = { ok: !!sum.ok && body.ok !== false, tool: "apex_hud_mock", mock: body.mock || undefined, argv: body.argv,
     durationMs: sum.durationMs ?? body.durationMs, out: sum.out, sheet: sum.sheet || null, report: sum.report, index: sum.index, cells: sum.cells };
   const text = `HUD mock: ${sum.cells.length} shots in ${Math.round((structured.durationMs || 0) / 1000)} s → ${sum.out}\n` +
     sum.cells.map((c) => `- ${c.id}: ${c.overlaps.length ? c.overlaps.map((o) => `${o.pair} ${o.px2}px²`).join(", ") : "no overlaps"}`
       + (c.smallTaps && c.smallTaps.length ? `; taps < 44px ${c.smallTaps.map((t) => t[0]).join(", ")}` : "")).join("\n");
-  const links = [link(sum.sheet, "image/jpeg", "contact sheet"), link(sum.index, "text/markdown", "per-cell table"),
-    link(sum.report, "application/json", "report.json"), ...sum.cells.slice(0, 24).map((c) => link(c.shot, "image/png", `HUD layout ${c.id}`))];
-  const content = [{ type: "text", text: JSON.stringify(structured) }, { type: "text", text }, ...links.filter(Boolean)];
-  const img = args.inlineImage ? (sum.sheet || (sum.cells.length === 1 ? sum.cells[0].shot : null)) : null;
-  if (img) {
-    try {
-      const buf = fs.readFileSync(path.join(ROOT, img));
-      if (buf.length <= 1.5 * 1024 * 1024) content.push({ type: "image", data: buf.toString("base64"), mimeType: img.endsWith(".jpg") ? "image/jpeg" : "image/png" });
-    } catch { /* the link still stands */ }
+  const links = hudEvidenceLinks(body, sum, [[sum.sheet, "image/jpeg", "contact sheet"],
+    [sum.index, "text/markdown", "per-cell table"], [sum.report, "application/json", "report.json"],
+    ...sum.cells.slice(0, 24).map((c) => [c.shot, "image/png", `HUD layout ${c.id}`])]);
+  const content = [{ type: "text", text: JSON.stringify(structured) }, { type: "text", text }, ...links];
+  if (args.inlineImage) {
+    const mimeType = sum.sheet ? "image/jpeg" : sum.cells.length === 1 ? "image/png" : null;
+    addHudInlineImage(content, links.find((link) => link.mimeType === mimeType));
   }
   const out = { content, structuredContent: structured };
   if (!structured.ok) out.isError = true;
   return out;
 }
-function hudMockMock(argv) {
+function hudMockMock(argv, args) {
   const rel = path.relative(ROOT, argv[argv.indexOf("--out") + 1]);
   const summary = { ok: true, out: rel, report: path.join(rel, "report.json"), index: path.join(rel, "index.md"), sheet: path.join(rel, "sheet.jpg"),
     durationMs: 0, cells: [{ id: "mock-cell", shot: path.join(rel, "mock-cell.png"), overlaps: [{ pair: "damage+inputs", px2: 120 }], unsafe: [], minFont: [["tower", 12]], smallTaps: [], errors: [] }] };
-  return hudMockResult(toolResult({ ok: true, mock: true, exit: 0, argv, stdout: "", stderr: "", out: summary, durationMs: 0 }));
+  return hudMockResult(toolResult({ ok: true, mock: true, exit: 0, argv, stdout: "", stderr: "", out: summary, durationMs: 0 }), args);
 }
 
 function hudCellDeadlineMs(device) {
@@ -1780,19 +1787,16 @@ const HUD_TIMEOUT_MS = (name, args) => {
 
 /** The CLI's --json summary → an MCP result: structuredContent, its serialized
  *  copy as the FIRST text block (cmdCall and older clients read content[0]),
- *  a human summary, and resource_links to the files on disk. */
+ *  a human summary, and resource links scoped to the run's verified files. */
 function hudResult(name, result, args = {}) {
   let body;
   try { body = JSON.parse(result.content[0].text); } catch { return result; }
   const sum = body.out;
   if (!sum || typeof sum !== "object" || !Array.isArray(sum.cells)) return result;
-  const link = (rel, mimeType, description) => rel ? {
-    type: "resource_link", uri: pathToFileURL(path.join(ROOT, rel)).href, name: path.basename(rel), mimeType, description,
-  } : null;
   const line = (f) => `- [${f.severity}] ${f.kind} ${f.cell}: ${f.detail}`;
   const base = { ok: !!sum.ok && body.ok !== false, tool: name, mock: body.mock || undefined, argv: body.argv,
     durationMs: body.durationMs, counts: sum.counts, report: sum.report, findingsMd: sum.findingsMd, indexHtml: sum.indexHtml };
-  let structured, text, links;
+  let structured, text, artifacts;
   if (name === "apex_hud_shot") {
     const c = sum.cells[0] || {};
     // `error` is typed string in HUD_RESULT_SCHEMA: omit it when the cell has none. A literal `error: null` fails
@@ -1801,23 +1805,19 @@ function hudResult(name, result, args = {}) {
       findings: c.findings || [], measurements: c.measurements || [] };
     const fs1 = structured.findings;
     text = `${c.id}: ${fs1.length} finding(s)${c.error ? ` — cell error: ${c.error}` : ""}${c.shot ? ` — shot ${c.shot}` : ""}\n` + fs1.slice(0, 20).map(line).join("\n");
-    links = [link(c.shot, "image/png", `HUD screenshot of ${c.id}`), link(sum.report, "application/json", "report.json (every box)")];
+    artifacts = [[c.shot, "image/png", `HUD screenshot of ${c.id}`], [sum.report, "application/json", "report.json (every box)"]];
   } else {
     const all = sum.cells.flatMap((c) => c.findings || []);
     const top = all.slice().sort((a, b) => ({ high: 3, medium: 2, low: 1, info: 0 }[b.severity] - { high: 3, medium: 2, low: 1, info: 0 }[a.severity])).slice(0, 25);
     structured = { ...base, out: sum.out, sheets: sum.sheets || [],
       cells: sum.cells.map((c) => ({ id: c.id, shot: c.shot || null, findings: (c.findings || []).length, error: c.error || null })), top };
     text = `HUD survey (${sum.meta || args.matrix || "quick"}): ${sum.cells.length} cells, ${JSON.stringify(sum.counts)}\n` + top.map(line).join("\n");
-    links = [link(sum.findingsMd, "text/markdown", "ranked findings"), link(sum.indexHtml, "text/html", "static gallery"),
-      link(sum.report, "application/json", "report.json")];
+    artifacts = [[sum.findingsMd, "text/markdown", "ranked findings"], [sum.indexHtml, "text/html", "static gallery"],
+      [sum.report, "application/json", "report.json"]];
   }
-  const content = [{ type: "text", text: JSON.stringify(structured) }, { type: "text", text }, ...links.filter(Boolean)];
-  if (name === "apex_hud_shot" && args.inlineImage && structured.shot) {
-    try {
-      const buf = fs.readFileSync(path.join(ROOT, structured.shot));
-      if (buf.length <= 1.5 * 1024 * 1024) content.push({ type: "image", data: buf.toString("base64"), mimeType: "image/png" });
-    } catch { /* the link still stands */ }
-  }
+  const links = hudEvidenceLinks(body, sum, artifacts);
+  const content = [{ type: "text", text: JSON.stringify(structured) }, { type: "text", text }, ...links];
+  if (name === "apex_hud_shot" && args.inlineImage) addHudInlineImage(content, links.find((link) => link.mimeType === "image/png"));
   const out = { content, structuredContent: structured };
   if (!structured.ok) out.isError = true;
   return out;
@@ -3015,7 +3015,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   const hud = name === "apex_hud_shot" || name === "apex_hud_survey" || name === "apex_hud_mock";
   if (mockMode()) {
     if (agent) return agentReceipt(mockSuccess(name, argv, env), vm);
-    return name === "apex_hud_mock" ? hudMockMock(argv) : hud ? hudMock(name, argv, args) : mockSuccess(name, argv, env);
+    return name === "apex_hud_mock" ? hudMockMock(argv, args) : hud ? hudMock(name, argv, args) : mockSuccess(name, argv, env);
   }
 
   if (launchesBrowser) {
@@ -3525,11 +3525,13 @@ const RESOURCE_TEMPLATES = [
   { uriTemplate: "apex://debug-hooks/{section}", name: "debug-hooks-section", title: "__apex reference: one section", description: "One `## ` section of docs/DEBUG-HOOKS.md by slug (index: apex://debug-hooks), e.g. apex://debug-hooks/cameras.", mimeType: "text/markdown" },
   { uriTemplate: "apex://job-evidence/{jobId}/{role}", name: "job-evidence", title: "Completed job evidence", description: "Use an evidence URI returned by apex_job_status to read a verified screenshot, HUD report, findings or index." },
   { uriTemplate: "apex://job-evidence/{jobId}/capture/{cellId}", name: "capture-set-png", title: "Capture set cell PNG", description: "Read the original PNG for a verified capture set cell.", mimeType: "image/png" },
+  { uriTemplate: "apex://hud-evidence/{run}/{artifact}", name: "hud-evidence", title: "Synchronous HUD evidence", description: "Read the exact link returned by a synchronous HUD call before it expires." },
 ];
 function readResource(uri) {
   const fixed = RESOURCES.find((r) => r.uri === uri);
   if (fixed) return { uri, mimeType: fixed.mimeType, text: fixed.read() };
   if (typeof uri === "string" && uri.startsWith("apex://job-evidence/")) return extras().readJobEvidence(uri);
+  if (typeof uri === "string" && uri.startsWith("apex://hud-evidence/")) return hudResources.read(uri);
   const m = /^apex:\/\/debug-hooks\/([a-z0-9-]+)$/.exec(uri || "");
   const section = m && hookSections().find((x) => x.slug === m[1]);
   return section ? { uri, mimeType: "text/markdown", text: section.text } : null;
@@ -3588,9 +3590,13 @@ export async function handleRpc(msg) {
       if (method === "resources/list") return result({ resources: RESOURCES.map(({ read, ...r }) => r) });
       if (method === "resources/templates/list") return result({ resourceTemplates: RESOURCE_TEMPLATES });
       if (method === "resources/read") {
-        const content = readResource(msg.params && msg.params.uri);
+        const uri = msg.params && msg.params.uri;
+        const content = readResource(uri);
         // -32002 is 2025-06-18's resource-not-found code (2026-07-28 moves it to -32602).
-        if (!content) return error(-32002, `Resource not found: ${msg.params && msg.params.uri}. Index: apex://debug-hooks; all: resources/list.`);
+        if (!content && typeof uri === "string" && uri.startsWith("apex://hud-evidence/")) {
+          return error(-32002, "HUD evidence is unavailable, expired or changed. Run the synchronous HUD capture again.");
+        }
+        if (!content) return error(-32002, `Resource not found: ${uri}. Index: apex://debug-hooks; all: resources/list.`);
         return result({ contents: [content] });
       }
       if (method === "ping") return result({});

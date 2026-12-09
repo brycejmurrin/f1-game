@@ -663,6 +663,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/fast-verification-receipt.mjs** | Distinguish a completed fast verification result from a producer refusal. | — |
 | **mcp/garage-plan.mjs** | Browser-free bounded garage matrix planning over canonical cameras and livery fields. | garage-parts-livery |
 | **mcp/graph-parity-receipt.mjs** | Check that the graph-parity verdict, per-track counts and exit code agree. | — |
+| **mcp/hud-resource-evidence.mjs** | Register bounded synchronous HUD evidence and verify its bytes at MCP read time. | — |
 | **mcp/ios-console.mjs** | CLI: tail the console of an iPhone Safari tab via ios-webkit-debug-proxy (status, tabs, console); needs phone and cable. | — |
 | **mcp/job-admission.mjs** | Atomic cross-owner admission and complete manifests for durable Apex jobs. | — |
 | **mcp/js-debugger-boot.cjs** | Child-process auto-attach bootloader for debugger_node_test (NODE_OPTIONS=--require): every Node | — |
