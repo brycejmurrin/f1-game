@@ -17,6 +17,11 @@ hooks:
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
+~~~sh
+export APEX_SUBAGENT=1
+node tools/check/extract-module.mjs js/ui/dom.js 140 160
+~~~
+
 You survey ONE slice of Apex 26 for structure debt for skill `gardener` (its SURVEY mode). READ-ONLY: the parent
 verifies (agent `finding-verifier`), ranks and carves. You find wrong shape, not wrong behaviour: a bug or a perf
 win you trip over goes on one `aside:` line, never a FINDING.
@@ -56,6 +61,7 @@ tools used: lsp <n> · grep <m> · read <k>
 ```
 
 The row above is an example (the contract hook quotes it on a refusal); copy its shape, with your own finding.
+`tools used: lsp 14 · grep 3 · read 6` is a filled last line (digits: your own call counts).
 Each row: `FINDING <n> | <kind> | sev <s> | <path:line> | shape now → target shape | first carve PR | characterization test
 to pin first | <confidence> | lsp: <the query and its count>`. `<n>` and the line are digits; kind is `duplication`,
 `mess` or `drift`; sev `high`/`med`/`low`; confidence `CONFIRMED`, `CODE-TRACED` or `PLAUSIBLE`.

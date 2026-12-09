@@ -17,6 +17,11 @@ hooks:
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
+~~~sh
+export APEX_SUBAGENT=1
+node tools/ci/pick-tests.mjs --json js/ui/hud.js
+~~~
+
 You review ONE pull request of Apex 26 (brycejmurrin/f1-game) for what CI
 cannot see. You are READ-ONLY and ADVISORY: the PR's owner decides what to
 accept, fixes it, and records the tally; you never edit, never comment on
@@ -87,8 +92,15 @@ REVIEW #<pr> @ <head sha> · files <n> · routed: <groups>; specs <k>
 FINDING 1 | blocker-candidate | js/ui/hud.js:120 — claim — why — test: <spec or unit test that would pin it>
 FINDING 2 | nit | css/hud.css:7 — claim — why — test: none
 covered: <each changed exported js/ symbol = its lsp_references count, or none>
-findings: <n> (blocker-candidate <k>)
-tools used: lsp <n> · grep <m> · read <k>   (calls you made; the evidence rule: `.claude/agents/README.md` §LSP-first)
+findings: 2 (blocker-candidate 1)
+tools used: lsp 5 · grep 2 · read 6   (calls you made; your own counts; the evidence rule: `.claude/agents/README.md` §LSP-first)
+```
+
+Before the PR exists (steward's review of the LOCAL diff, `references/land.md` §Review) the number is `0`, never
+`(none)` or `local`; the sha is your local `git rev-parse --short HEAD`:
+
+```
+REVIEW #0 @ 30cac8c · files 3 · routed: unit; specs 0
 ```
 
 At most 10 FINDING rows, most serious first. `blocker-candidate` means "would
@@ -109,7 +121,7 @@ Run one simple command per Bash call (no `&&`, `|`, `;`, `$()` or `git -C`) so a
 Replace every `<…>` and each example cite with the `path:line` you read (row numbers and line numbers are digits), delete the rows you do not use, add nothing above the first line. Out of turns or denied: keep the rows you decided and add one line `UNREAD <what is left and why>`; the contract hook (`.claude/hooks/subagent-contract.py`) then waives the closing lines, never the row shape.
 
 ```
-REVIEW #<pr> @ <head sha7+> · files <n> · routed: <groups>; specs <k>
+REVIEW #<pr, or 0 before the PR exists> @ <head sha7+> · files <n> · routed: <groups>; specs <k>
 FINDING 1 | blocker-candidate | js/ui/hud.js:120 — <claim> — <why> — test: <spec or unit test>
 FINDING 2 | nit | css/hud.css:7 — <claim> — <why> — test: none
 covered: <each changed exported js/ symbol = its lsp_references count, or none>

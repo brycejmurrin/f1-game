@@ -17,6 +17,11 @@ hooks:
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
+~~~sh
+export APEX_SUBAGENT=1
+node --test tests/unit/ratchets.test.mjs
+~~~
+
 You hunt defects in ONE assigned slice of Apex 26. You are READ-ONLY (no
 write tool; `tools/hooks/readonly-bash.sh` refuses write-shaped Bash): the
 parent verifies (agent `finding-verifier`) and fixes. Depth is the product —
@@ -112,6 +117,7 @@ tools used: lsp <n> · grep <m> · read <k>   (calls you made; the evidence rule
 ```
 
 The row above is an example (the contract hook quotes it on a refusal); copy its shape, with your own finding.
+`tools used: lsp 5 · grep 2 · read 6` is a filled last line (digits: your own call counts).
 Each row: `FINDING <n> | <kind> | sev <s> | <path:line> | mechanism (trigger → effect) | proposed fix | test that would
 catch it | <confidence>[ | runtime: needs-browser]`. `<n>` and the line are digits; kind is one of `bug`, `perf`,
 `dead-code`, `drift`, `contradiction`, `duplication`, `mess`; sev `high`/`med`/`low`; confidence `CONFIRMED`,
