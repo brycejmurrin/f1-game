@@ -432,6 +432,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `damage.js` | `Damage` | LAZY_RACE_SESSION | DAMAGE: a per-car damage READOUT derived from the impacts the game already resolves (car-to-car contact through game.js collideFx, barrier strikes through… |
 | `damage-handling.js` | `DamageHandling` | LAZY_RACE_SESSION | DAMAGE → HANDLING (#1578): the ONE setting-gated read of the Damage readout (js/race/damage.js) that reaches the driving model. |
 | `duel.js` | `Duel` | LAZY_RACE_SESSION | DUEL: a practice race against ONE rival with his rating lifted. |
+| `last-out.js` | `LastOut` | LAZY_RACE_SESSION | LAST OUT: an elimination race (#9563 m1, #6884 LO1, decision D-048). |
 | `session-records.js` | `SessionRecords` | LAZY_RACE_SESSION | Comparable time-trial classes and lap configuration continuity. |
 | `pit-geom.js` | `PitGeom` | LAZY_RACE_SESSION | PIT GEOMETRY (PitGeom): the lane window, box row and widths the state machine reads, including the surface curvature channel entryRunM. |
 | `session-kind.js` | `SessionKind` | LAZY_RACE_SESSION | SESSION KIND (#7930 member 2, #7506 phase 2, decision D1 A): one pure answer to "what kind of session is this, and which session-level rules apply", derived… |
@@ -756,6 +757,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `soft.js` | `GLXSoft` | DEFERRED:webgl2 | GLX soft-present overlay (split out of js/render/glx/glx.js). |
 | `materials.js` | `GLXMaterials` | DEFERRED:webgl2 | GLX baked material arrays (split out of js/render/glx/glx.js). setMaterialMaps adopts the pack; bindMaterialMaps binds it on units 10 and 11. |
 | `gpu-timer.js` | `GLXGpuTimer` | DEFERRED:webgl2 | GLX GPU frame timer (split out of js/render/glx/glx.js). |
+| `texledger.js` | `GLXTexLedger` | DEFERRED:webgl2 | GLX texture ledger (split out of js/render/glx/glx.js, #9726 m2). |
 | `glx.js` | `GLXBackend` | DEFERRED:webgl2 | WebGL2 renderer core: the PBR GGX lit pass (sun + 48 spot lamps, shadow maps, procedural materials, wet road, fog), the procedural sky and the FX passes — ~13… |
 
 **`js/render/webgpu/`**
@@ -780,6 +782,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tsl-viewport.js` | `TLXShaders` | DEFERRED:three | TLXShaders.viewport: the ONE place TLX maps a screen position to a texture position when a render target is drawn into a SUB-VIEWPORT of a fixed, larger… |
 | `tsl-carsurf.js` | `TLXCarSurf` | DEFERRED:three | TLXCarSurf: EXTREME car-surface shading detail for the TLX lit program (GfxQuality feature `carSurf`). tsl-lit.js reads GfxQuality.feature("carSurf") ONCE at… |
 | `tsl-lamp-grid.js` | `TLXShaders` | DEFERRED:three | TLXShaders.lampGrid: the CPU side of TLX's PER-CHUNK LAMPS, carved out of tsl-lit.js (#9282 m1, #7142). tsl-lit.js owns the three fixed textures' NODES and… |
+| `tsl-road-marks.js` | `TLXShaders` | DEFERRED:three | TLXShaders.roadMarkings: TLX's painted road markings, carved out of tsl-lit.js (#9724 m1, #7151). roadMarkings({ TSL, U }) builds the TSL Fn ONCE per lit… |
 | `tsl-lit.js` | `TLXShaders` | DEFERRED:three | TLXShaders.lit: the TSL lit-shader core for the TLX backend (M3). |
 | `tsl-mat-detail-math.js` | `TLXShaders` | DEFERRED:three | TLXShaders.matDetailMath: the plain-JS twin of the EXTREME matDetail weight maths in tsl-lit.js (mdHexGrid / mdBiW / mdVarScale), carved out of tsl-lit.js… |
 | `tsl-sky.js` | `TLXShaders` | DEFERRED:three | TLXShaders.sky: the procedural sky for the TLX backend (M5). |
@@ -794,7 +797,9 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tlx-post-discard.js` | `TLXShaders` | DEFERRED:three | TLXShaders.postDiscard: the scene target's store DISCARDS, carved verbatim out of tlx-post.js (#7926 m4): the depth (A-P1), the ssrTag (A-P2) and the velocity… |
 | `tlx-post.js` | `TLXShaders` | DEFERRED:three | TLXShaders.postChain: the post-processing ORCHESTRATION for the TLX backend (M8). |
 | `tlx-mem.js` | `TLXShaders` | DEFERRED:three | TLXShaders.memCensus: the texture / render-target / buffer byte census for the TLX backend, the three-path answer to GLX.texCensus() (glx.js). |
+| `tlx-mirror-release.js` | `TLXMirrorRelease` | DEFERRED:three | tlx-mirror-release.js — TLX's static-geometry CPU-mirror release (releaseGeoMirrors), carved out of tlx.js (#9718 m2, #7151). |
 | `tlx-texpool.js` | `TLXTexPool` | DEFERRED:three | TLXTexPool: the retired-texture pool carved out of tlx.js (#6821, #6479 row 10). |
+| `tlx-texhandle.js` | `TLXTexHandle` | DEFERRED:three | TLXTexHandle: the backend's texture-handle methods (createTexture, uploadTexture, refillTexture), carved verbatim out of tlx.js (#9718 m1, #7151). |
 | `tlx-mirror.js` | `TLXMirror` | DEFERRED:three | TLXMirror: the rear-view mirror TARGET carved out of tlx.js (#7875 PR B, #7335 P3): the render target's shape (A·W14: the scene pass's attachment list, so the… |
 | `tlx-matpack.js` | `TLXMatPack` | DEFERRED:three | TLXMatPack: the baked PBR material pack carved out of tlx.js (#7875 PR B2, #7335 P3): the 1×1×17 placeholder arrays tsl-lit binds at factory time, the layer… |
 | `tlx-xr.js` | `TLXXr` | DEFERRED:three | TLXXr: the WebXR Phase 0 binding carved out of tlx.js (#7875 PR B3, #7335 P3): the XRWebGLLayer attach / detach with its generation guard, the IWER… |
@@ -1792,8 +1797,10 @@ from the battery and fires on a flat one; the allowance is the only limiter. Gra
 Walls sit at the per-node barrier limit from `Tracks.wallAt`: a hard per-tick lateral clamp (`WallClamp`, `js/physics/wall-clamp.js`) with slide-along and a speed scrub; `Collide` keeps a soft post-contact barrier clamp after car-to-car resolution.
 Cars collide as ~4.8 × 2.0 m oriented boxes: lateral push + small speed loss.
 AI: follow racing-line offset = -curvatureAhead * k, brake by curvature, tier
-speed + rubber-band by difficulty (EASY/NORMAL/HARD). Start: the full grid (`gridUp()`; default grid rule
-`random` via `raceGrid` — `tier` is one rule and what a networked race forces), five red lights (1 s apart) then out. Race =
+speed + rubber-band by difficulty (EASY/NORMAL/HARD). Start: the full grid (`gridUp()`), five red lights
+(1 s apart) then out. A one-off race defaults to `raceGrid = "quali"`. A scripted start without a qualifying
+result can use `tier` for that start and restore the saved rule. Network play substitutes `tier` specifically
+for the `random` rule so peers agree on the grid. Race =
 `GAME_LAPS` (3). HUD (DOM): pos/lap/laptime/best, speed km/h, energy bar, OT
 indicator, gaps, minimap canvas 2D. Penalty: a repeating ladder — three
 warnings, +5 s on the 4th cut (announced in-race), then the warning count

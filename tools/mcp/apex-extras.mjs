@@ -48,6 +48,7 @@ import { CAPTURE_CELL_ID_SCHEMA, captureSetCellPath, captureSetCellProvenance, c
 import { createEvidencePack, evidenceVersion, pinnedEvidenceUri } from "./apex-evidence-pack.mjs";
 import { describeJobDiagnosis } from "./apex-job-diagnosis.mjs";
 import { completedGraphParity } from "./graph-parity-receipt.mjs";
+import { completedFastVerification } from "./fast-verification-receipt.mjs";
 import { apexJobNeedsCleanupDetail, apexJobUsesBrowser } from "./apex-job-browser-policy.mjs";
 import { jobOwnerGone, publishJobFileOnce, publishJobManifest, takeJobAdmission, processBirth, compareJobBirth,
   readJobExitReceipt, readJobCancellation, jobCleanupProcesses, jobCleanupStatus, prepareCaptureBrowserLease,
@@ -98,10 +99,17 @@ export function createExtras(ctx) {
   const bindCaptureLease = ctx.bindCaptureLease || bindCaptureBrowserLease;   // tests inject a failed lease transfer
   const logLine = log;   // jobStart's local `log` is the job's log PATH; logging from there goes through this
   const isGraphParityRun = (job) => job.kind === "graph_parity_all" && job.argv?.includes("--json");
-  /** verify-change --fast exits 2 for a "partial" verdict (the browser groups are not run by design): a result, not a failure — the sync tool allowed 0 and 2 too. */
-  const jobExitOk = (job, code) => isGraphParityRun(job)
-    ? completedGraphParity(readJobEvidenceOutput(job), code)
-    : code === 0 || (job.kind === "verify_change_fast" && code === 2);
+  const isFastVerification = (job) => job.kind === "verify_change_fast";
+  const jobExitOk = (job, code) => {
+    if (isGraphParityRun(job)) return completedGraphParity(readJobEvidenceOutput(job), code);
+    if (isFastVerification(job)) return (code === 0 || code === 2)
+      && completedFastVerification(readJobEvidenceOutput(job), code);
+    return code === 0;
+  };
+  const recordJobVerdict = (job, code) => {
+    job.state = jobExitOk(job, code) ? "done" : "failed";
+    if (isFastVerification(job) && job.state === "done") job.fastVerificationValidated = true;
+  };
   const nodeArgv = (rel, ...a) => [process.execPath, path.join(ROOT, "tools", rel), ...a];
   const bodyOf = (r) => JSON.parse(r.content[0].text);
   const rewrap = (r, patch) => { const b = { ...bodyOf(r), ...patch }; r.content[0].text = JSON.stringify(b); r.isError = b.ok === false ? true : undefined; if (!r.isError) delete r.isError; return r; };
@@ -649,6 +657,7 @@ export function createExtras(ctx) {
       publishManifest(j.id, {
         id: j.id, kind: j.kind, state: j.state, exit: j.exit, pid: j.child?.pid || j.pid || null,
         birth: j.birth || null, exitReceipt: j.exitReceipt, browser: j.browser, started: j.started, ended: j.ended, argv: j.argv,
+        ...(j.fastVerificationValidated && { fastVerificationValidated: true }),
         ...(j.captureLeaseToken && { captureLeaseToken: j.captureLeaseToken }),
         ...(j.durableBrowserLock && { durableBrowserLock: true }),
         log: path.relative(ROOT, j.log), stderr: path.relative(ROOT, j.err),
@@ -733,6 +742,12 @@ export function createExtras(ctx) {
       Object.assign(meta, { state: "failed", exit: "job owner exited before launch", ended: Date.now() });
       publishManifest(meta.id, meta);
     }
+    // Older fast-verification manifests treated exit 2 alone as completion.
+    if (meta?.state === "done" && isFastVerification(meta) && !meta.fastVerificationValidated) {
+      if (summary) return { ...meta, [STATUS_NEEDS_DETAIL]: true };
+      recordJobVerdict(meta, meta.exit);
+      try { publishManifest(meta.id, meta); } catch { /* evidence is still usable for this read */ }
+    }
     if (!meta || meta.state !== "running") return meta;
     // The one-shot caller may die before its exit handler runs. The wrapper's
     // .exit is authoritative even when its orphaned shell remains a zombie:
@@ -741,8 +756,8 @@ export function createExtras(ctx) {
     let exit = receipt ?? meta.exit;
     // A live PID whose start differs from the launch record is a reused PID: the job is gone.
     if (receipt == null && alive(meta.pid) && compareJobBirth(meta.birth, processBirth(meta.pid)) !== "different") return meta;
-    // The graph parity exit code also needs its structured verdict to distinguish differences from failure.
-    if (summary && isGraphParityRun(meta)) return { ...meta, [STATUS_NEEDS_DETAIL]: true };
+    // These jobs need their structured verdict in addition to the exit code.
+    if (summary && (isGraphParityRun(meta) || isFastVerification(meta))) return { ...meta, [STATUS_NEEDS_DETAIL]: true };
     // Only pre-receipt manifests can fall back to the log; a modern wrapper can
     // die after its child printed a success line but before the child's verdict exists.
     if (exit == null && !meta.exitReceipt && receipt === undefined) {
@@ -755,7 +770,7 @@ export function createExtras(ctx) {
         else if (/"ok"\s*:\s*false/.test(last) || last) exit = exit ?? 1;
       } catch { /* empty log */ }
     }
-    meta.state = jobExitOk(meta, exit) ? "done" : "failed";
+    recordJobVerdict(meta, exit);
     meta.exit = exit ?? 1;
     meta.ended = meta.ended || Date.now();
     try { publishManifest(meta.id, meta); } catch { /* */ }
@@ -888,32 +903,45 @@ export function createExtras(ctx) {
       return { ...meta, bytes, text };
     } catch { return null; }
   }
-  function captureSetCells(job, out, reportEvidence = jobEvidence(job.kind, out, "report"), includeUnverified = false) {
-    if (!out || !reportEvidence || job.kind !== "capture_set") return [];
-    const validState = job.state === "done" ? out.ok === true && out.state === "verified" :
-      out.ok === false && (out.state === "partial" || (includeUnverified && out.state === "failed"));
-    if (!validState) return [];
+  const hasJobEvidence = (job) => Object.hasOwn(JOB_EVIDENCE, job.kind) &&
+    (job.state === "done" || (job.kind === "capture_set" && ["failed", "cancelled"].includes(job.state)));
+  function captureSetTerminalEvidence(job, out) {
+    if (job.kind !== "capture_set" || !hasJobEvidence(job)) return null;
+    out ??= readJobEvidenceOutput(job);
+    if (!out) return null;
+    const verified = out.ok === true && out.state === "verified";
+    const partialOrFailed = out.ok === false && ["partial", "failed"].includes(out.state);
+    if (!(verified && job.state !== "failed" || partialOrFailed && job.state !== "done")) return null;
     try {
       const reportPath = captureSetReportPath(job.argv?.[2]);
       if (out.report !== reportPath || out.out !== path.dirname(reportPath) ||
-          evidencePath(reportPath) !== path.resolve(fs.realpathSync(ROOT), reportPath)) return [];
-      return captureSetEvidenceCells(out, JSON.parse(reportEvidence.text), { includeUnverified });
-    } catch { return []; }
+          evidencePath(reportPath) !== path.resolve(fs.realpathSync(ROOT), reportPath)) return null;
+      const evidence = jobEvidence(job.kind, out, "report");
+      if (!evidence) return null;
+      const report = JSON.parse(evidence.text);
+      const cells = captureSetEvidenceCells(out, report, { includeUnverified: true });
+      if (!cells.length) return null;
+      // Browser cleanup and retry authority are verified independently.
+      if (job.state === "cancelled") {
+        const plan = planCaptureSet(JSON.parse(job.argv[3]));
+        if (!captureSetCheckpointCells(report, reportPath, plan, EVIDENCE_TYPES.capture.limit).length) return null;
+      }
+      return { out, report: evidence, cells };
+    } catch { return null; }
   }
   function captureSetEvidenceIndex(job) {
     if (job.kind !== "capture_set") {
       return refuse("bad_args", "The evidence index requires a capture-set job.", "Pass the jobId from apex_capture_set.");
     }
-    const out = hasJobEvidence(job) ? readJobEvidenceOutput(job) : null;
-    const cells = captureSetCells(job, out, undefined, true);
-    if (!cells.length) {
+    const terminal = captureSetTerminalEvidence(job);
+    if (!terminal) {
       return refuse("job_evidence_unavailable", "No consistent terminal capture-set receipt.",
         "Check the job status or wait for the capture set to finish.");
     }
-    const entries = cells.map((cell) => {
+    const entries = terminal.cells.map((cell) => {
       const { id: cellId, status } = cell;
       const row = { cellId, status };
-      if (status !== "verified" || !captureSetCellPath(out.out, cell, EVIDENCE_TYPES.capture.limit)) return row;
+      if (status !== "verified" || !captureSetCellPath(terminal.out.out, cell, EVIDENCE_TYPES.capture.limit)) return row;
       const { width, height, bytes, sha256 } = cell.evidence;
       const version = `sha256:${sha256}`;
       const uri = jobEvidenceUri(job.id, "capture", cellId);
@@ -1036,8 +1064,6 @@ export function createExtras(ctx) {
       ...(apexJobNeedsCleanupDetail(job) && !cleanup.verified ? { cleanupNeedsDetail: true } : {}),
     };
   };
-  const hasJobEvidence = (j) => Object.hasOwn(JOB_EVIDENCE, j.kind) &&
-    (j.state === "done" || (j.kind === "capture_set" && j.state === "failed"));
   function jobDetail(j, image, detail) {
     const v = jobView(j);
     const logAbs = confined(v.log);
@@ -1050,14 +1076,16 @@ export function createExtras(ctx) {
           ? readJobEvidenceOutput(j) : ctx.splitOut(fs.readFileSync(logAbs, "utf8")).out);
         if (out != null) v.out = capJobOut(out, v.log);
         if (evidenceOut) {
+          const terminal = j.kind === "capture_set" ? captureSetTerminalEvidence(j, evidenceOut) : null;
           for (const role of Object.keys(JOB_EVIDENCE[j.kind])) {
-            const evidence = jobEvidence(j.kind, evidenceOut, role);
+            const evidence = j.kind === "capture_set" ? terminal?.report : jobEvidence(j.kind, evidenceOut, role);
             if (!evidence) continue;
             const { name, mimeType, description, size } = evidence;
             links.push({ type: "resource_link", uri: jobEvidenceUri(j.id, role), name, mimeType, description, size });
             if (role === "capture") capture = evidence;
-            if (j.kind === "capture_set" && role === "report") {
-              for (const cell of captureSetCells(j, evidenceOut, evidence)) {
+            if (terminal) {
+              for (const cell of terminal.cells) {
+                if (cell.status !== "verified") continue;
                 const image = captureSetPng(j, evidenceOut, cell);
                 if (!image || image.changed) continue;
                 const { uri, name, mimeType, description, size } = image;
@@ -1092,13 +1120,15 @@ export function createExtras(ctx) {
   }
   function lookupJobEvidence(j, role, cellId) {
     if (!j || !hasJobEvidence(j)) return null;
-    if (cellId !== undefined) {
-      if (j.kind !== "capture_set" || role !== "capture" || !validCaptureCellId(cellId)) return null;
-      const out = readJobEvidenceOutput(j);
-      const cell = captureSetCells(j, out).find((candidate) => candidate.id === cellId);
-      return cell ? captureSetPng(j, out, cell) : null;
+    if (j.kind === "capture_set") {
+      if (cellId === undefined ? role !== "report" : role !== "capture" || !validCaptureCellId(cellId)) return null;
+      const terminal = captureSetTerminalEvidence(j);
+      if (!terminal) return null;
+      if (role === "report") return { ...terminal.report, uri: jobEvidenceUri(j.id, role) };
+      const cell = terminal.cells.find((candidate) => candidate.id === cellId && candidate.status === "verified");
+      return cell ? captureSetPng(j, terminal.out, cell) : null;
     }
-    if (!Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
+    if (cellId !== undefined || !Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
     const evidence = jobEvidence(j.kind, readJobEvidenceOutput(j), role);
     return evidence ? { ...evidence, uri: jobEvidenceUri(j.id, role) } : null;
   }
@@ -1128,18 +1158,20 @@ export function createExtras(ctx) {
         }
       } catch { /* An older or incomplete job may have no usable recipe. */ }
     }
-    const cells = captureSetCells(job, out, undefined, true);
+    const terminal = out ? captureSetTerminalEvidence(job, out) : null;
     // Modern receipts must agree with the canonical file before a retry uses
     // their failed or preserved cells. Older stdout-only jobs use legacy checks.
-    const retryPlan = out?.version === 1 && !pending && !cells.length
+    const retryPlan = out?.version === 1 && !pending && !terminal
       ? { retry: null, preserved: [], reason: "report-inconsistent" }
       : planCaptureSetRetry(out, { jobState: state, cleanupPending: pending, cleanupComplete: cleanupComplete || undefined, originalArgs });
     if (retryPlan.preserved.length) {
       retryPlan.preserved = retryPlan.preserved.map(({ id }) => {
-        const cell = cells.find(candidate => candidate.id === id);
-        const image = cell && captureSetPng(job, out, cell);
+        const cell = terminal?.cells.find(candidate => candidate.id === id && candidate.status === "verified");
+        const image = cell && captureSetPng(job, terminal.out, cell);
         if (!image || image.changed) return { id, evidenceUnavailable: true };
-        return { id, evidence: { jobId: job.id, role: "capture", cellId: id, uri: image.uri, version: `sha256:${image.sha256}` } };
+        const version = `sha256:${image.sha256}`;
+        return { id, evidence: { jobId: job.id, role: "capture", cellId: id, uri: image.uri,
+          pinnedUri: pinnedEvidenceUri(image.uri, version), version } };
       });
     }
     return toolResult({ ok: true, jobId: job.id, kind: job.kind, state, ...(pending && { cleanupPending: true }), retryPlan });
@@ -1434,7 +1466,7 @@ export function createExtras(ctx) {
       j.ended = Date.now();
       j.exit = code ?? sig;
       reconcileCancellation(j);
-      if (j.state === "running") j.state = jobExitOk(j, code) ? "done" : "failed";
+      if (j.state === "running") recordJobVerdict(j, code);
       writeJobManifest(j);
       // Cross-owner cancellation releases only after durable cleanup completes.
       releaseJobLock(j);
@@ -1526,9 +1558,9 @@ export function createExtras(ctx) {
     const image = args.image ?? (args.detail === "diagnosis" ? false : undefined);
     return args.evidence === undefined ? jobDetail(j, image, args.detail) : jobEvidencePage(j, args.evidence);
   }
-  /** `wait` (seconds, 1-300): hold the call until the job leaves "running" or the time is up, instead of the caller polling
-   *  apex_job_status in a loop. Returns the same body as without it, plus waitedS / stillRunning. A host may move a long MCP
-   *  call to the background on its own (it did at ~120 s for garage shots), so keep waits modest. */
+  /** `wait` (seconds, 1-300): hold the call until the job and its cleanup settle or the wait expires.
+   *  Returns the same body as without it, plus waitedS / stillRunning. Keep waits modest because
+   *  a host may move a long MCP call to the background. */
   function jobStatusWait(args, signal) {
     if (args.requestId !== undefined) return captureRequestStatus(args);
     if (args.jobIds !== undefined) return jobStatusBatch(args);
@@ -1550,6 +1582,7 @@ export function createExtras(ctx) {
   }
   const jobStatusWatchers = new Map();
   let jobStatusWaiterCount = 0;
+  const jobWaitPending = (state, hasPendingCleanup) => state === "starting" || state === "running" || hasPendingCleanup();
   function pollJobStatusWaits(id) {
     const watcher = jobStatusWatchers.get(id);
     if (!watcher) return;
@@ -1565,7 +1598,7 @@ export function createExtras(ctx) {
       // Advisory summary states already mean an owner is gone. Full callers
       // recover the old verdict when formatting their final status reply.
       if (!job || job[STATUS_NEEDS_DETAIL] ||
-          (job.state !== "starting" && job.state !== "running" && !jobCleanupView(job).pending)) {
+          !jobWaitPending(job.state, () => jobCleanupView(job).pending)) {
         for (const waiter of watcher.waiters) waiter.finish();
       }
     } catch (error) {
@@ -1615,7 +1648,7 @@ export function createExtras(ctx) {
     try {
       const b = { ...(r.structuredContent ?? bodyOf(r)) };
       b.waitedS = Math.round((performance.now() - t0) / 1000);
-      if (b.state === "running" || b.cleanupPending) b.stillRunning = true;
+      if (jobWaitPending(b.state, () => b.cleanupPending)) b.stillRunning = true;
       r.content[0].text = JSON.stringify(b);
       if (r.structuredContent) r.structuredContent = b;
     } catch { /* leave the reply as it is */ }

@@ -294,7 +294,7 @@ const fleet = (() => {
       const r = auditProps(t);
       // The solid-in-the-road audit reads the PRIMITIVE records, so it runs on
       // this build before trim(0) drops them (tools/lib/solid-in-road.cjs).
-      r.solids = solidsInRoad(t, shipped(ctx.prims, ctx.liveBufs));
+      r.solids = solidsInRoad(t, shipped(ctx.prims, ctx.liveBufs), ctx.TrackMesh);
       out.set(def.id, r);
       ctx.trim(0);
     }
@@ -405,7 +405,7 @@ test("the solid-in-road audit still measures: a planted pillar is found, a lifte
   // box at half-lap, 0.3 hw right of the centreline, as the only primitive of
   // a real built track's props buffer. The same box lifted clear of the band
   // (an overhead gantry) must NOT be found, or the grounded rule has gone.
-  const T = ctxOnce().Tracks, t = T.build(T.LIST.find((d) => d.id === "shanghai"));
+  const { Tracks: T, TrackMesh } = ctxOnce(), t = T.build(T.LIST.find((d) => d.id === "shanghai"));
   ctxOnce().trim(0);
   const k = Math.round(0.5 * t.n), lat = 0.3 * t.hw[k];
   const cx = t.px[k] + t.rx[k] * lat, cz = t.pz[k] + t.rz[k] * lat;
@@ -417,7 +417,7 @@ test("the solid-in-road audit still measures: a planted pillar is found, a lifte
     const prim = { name: "planted", mat: 0, s: 0, e: pos.length, buf: geo,
       minX: Math.min(...xs), maxX: Math.max(...xs), minY: y0, maxY: y0 + 9,
       minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-    return solidsInRoad({ ...t, propsGeo: geo, glassGeo: null }, [prim]);
+    return solidsInRoad({ ...t, propsGeo: geo, glassGeo: null }, [prim], TrackMesh);
   };
   const hit = box(t.py[k] - 0.3);
   assert.equal(hit.length, 1, `the planted pillar should be found once; got ${JSON.stringify(hit)}`);
@@ -425,6 +425,55 @@ test("the solid-in-road audit still measures: a planted pillar is found, a lifte
     `the hit should sit at half-lap, 0.3 hw right; got ${JSON.stringify(hit[0])}`);
   const lifted = box(t.py[k] + 6);
   assert.deepEqual(lifted, [], `a pillar 6 m up is overhead, not in the road; got ${JSON.stringify(lifted)}`);
+});
+
+test("banked tarmac scan detects a near-surface solid on either side", () => {
+  const { Tracks, TrackMesh } = ctxOnce();
+  for (const [id, frac, progressive] of [
+    ["zandvoort", 0.9105, false],
+    ["zandvoort", 0.2084, true],
+    ["madrid", 0.456, false],
+    ["baku", 0.529, false],
+  ]) {
+    const t = Tracks.buildCenterline(Tracks.LIST.find((d) => d.id === id), { line: false });
+    const { trk, pos } = TrackMesh.buildRoad(t);
+    const k = Math.round(frac * t.n);
+    if (progressive) assert.ok(t.bankP.varying[k], "Hugenholtz must exercise progressive crossfall");
+
+    // Measure the fixture against the rendered road's ten asphalt columns,
+    // independently of the audit's bank sampler. Place it between lap nodes.
+    const sectionPoint = (node, lateral) => {
+      const start = node * 14;
+      for (let c = 2; c < 11; c++) {
+        const a = (start + c) * 3, b = a + 3;
+        const lo = trk[a + 1], hi = trk[b + 1];
+        if (lateral < lo || lateral > hi || hi <= lo) continue;
+        const ratio = (lateral - lo) / (hi - lo);
+        return [0, 1, 2].map((i) => pos[a + i] + (pos[b + i] - pos[a + i]) * ratio);
+      }
+      throw new Error(`${id} node ${node} lateral ${lateral} lies outside the asphalt`);
+    };
+    const sub = Math.ceil(t.total / t.n);
+    const along = Math.floor(sub / 2) / sub;
+    for (const side of [-0.7, 0.7]) {
+      const a = sectionPoint(k, side * t.hw[k]), b = sectionPoint(k + 1, side * t.hw[k + 1]);
+      const [x, y, z] = a.map((v, i) => v + (b[i] - v) * along);
+      const box = (bottom) => {
+        const minX = x - 0.35, maxX = x + 0.35, minZ = z - 0.35, maxZ = z + 0.35;
+        const minY = y + bottom, maxY = minY + 0.55;
+        const pos = [];
+        for (const X of [minX, maxX]) for (const Z of [minZ, maxZ]) for (const Y of [minY, maxY]) pos.push(X, Y, Z);
+        const buf = { pos };
+        const prim = { name: "planted", minX, maxX, minY, maxY, minZ, maxZ, s: 0, e: pos.length, buf };
+        return solidsInRoad({ ...t, propsGeo: buf, glassGeo: null }, [prim], TrackMesh);
+      };
+      const label = `${id} at ${frac}, lateral ${side} hw`;
+      const hit = box(-0.05);
+      assert.equal(hit.length, 1, `${label}: the planted solid must be detected`);
+      assert.equal(hit[0].lat, side, `${label}: the hit must use the planted side`);
+      assert.deepEqual(box(1), [], `${label}: the lifted solid must stay clear`);
+    }
+  }
 });
 
 // The browser spec used to accept a null gap (the carved road under the

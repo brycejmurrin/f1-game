@@ -10,6 +10,7 @@ import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { loadAtlas } from "../../tools/car/livery-contrast.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const source = (path) => fs.readFileSync(new URL("../../" + path, import.meta.url), "utf8");
 // lumArr reads LiveryTex.lum at call time (#9201): hand the standalone file the real one.
@@ -187,6 +188,7 @@ function editorFixture() {
   const changed = (drag) => { editor?.changed(drag); previews.push(plain(draft)); };
   Object.assign(ctx, { d: draft, wrap: root, LIV_ROW_HINT: {}, applyPreview: changed });
   const sheet = source("js/garage/setup-sheet.js");
+  loadDom(ctx);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(sheet.slice(sheet.indexOf("  const pillRow ="), sheet.indexOf('  pillRow("FINISH"')), ctx);
   const pillRow = vm.runInContext("pillRow", ctx);
   // mini-dom omits sibling accessors and insertBefore's move semantics.
@@ -476,6 +478,7 @@ test("optional colour inheritance and palette selection stay accessible through 
     palRows: [], deps: [{ ctl: [1] }], surfaceControls: null, flushLivPreview() {} });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/garage/livery-design-editor.js"), "utf8"), ctx, { filename: absSrc("js/garage/livery-design-editor.js") });
   const sheet = source("js/garage/setup-sheet.js");
+  loadDom(ctx);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext('const { attrIf, propIf } = GarageLiveryDesignEditor;\n'
     + 'let paletteKey = null; const paletteColours = () => ["#ff0000", "#00ff00"];'
     + fnSource(sheet, "const refreshPalettes = (drag) => {")

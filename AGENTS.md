@@ -44,10 +44,10 @@ do instead).
     `node tools/gen/ensure-built.mjs`.
 12. Hand off through git: commit and push at every verified checkpoint and before any wait over ~10 min.
     Push with `git push -u origin <branch>`, no output pipe (loop steps 4-6). A DRAFT PR opens at the first commit; its body is the session log (skill `steward`).
-13. Watch CI only while you own the head: `subscribe_pr_activity`, then end the turn (skill `steward`). No timed
-    check-ins while it works but ONE `send_later` of at most 50 minutes per push (#9167) and per awaited
-    `workflow_dispatch` run (it wakes no subscriber), re-armed only after a state change. No sleep or shell-poll loops. Never claim
-    done on a red: a red on your head is work now. A session ends when it adds `land`.
+13. Watch CI only while you own the head. Claude calls `subscribe_pr_activity` and ends the turn.
+    No timed check-ins while it works. Set one `send_later` (≤50 min) per push or awaited `workflow_dispatch`
+    (no PR wake), re-armed only after a state change. No sleep or shell-poll loops. A red head blocks completion.
+    End at `land`. See [host-watch](.claude/skills/steward/references/host-watch.md) for Codex and Cursor.
 
 ## Seeing the game (cheapest first)
 1. `__apex` (`world`/`field`/`scene`; browser `info`/`probe`); `docs/DEBUG-HOOKS.md`,

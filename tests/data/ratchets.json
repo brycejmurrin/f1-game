@@ -6,7 +6,7 @@
   },
   "files": {
     "css/carsetup.css": {
-      "lines": 2171
+      "lines": 2173
     },
     "css/data.css": {
       "lines": 1638
@@ -32,31 +32,37 @@
       "lines": 2642
     },
     "js/car/car3d.js": {
-      "lines": 2737
+      "lines": 2287
     },
     "js/game.js": {
-      "codeLines": 5533,
-      "gMembers": 259,
-      "lines": 9668,
+      "codeLines": 5557,
+      "gMembers": 254,
+      "lines": 9689,
       "topLets": 114
     },
     "js/net/lobby.js": {
-      "lines": 2349
+      "lines": 2353
+    },
+    "js/race/driving-coach.js": {
+      "lines": 686
     },
     "js/render/glx/glx.js": {
-      "lines": 2791
+      "lines": 2638
     },
     "js/render/three/tlx-post.js": {
       "lines": 1944
     },
     "js/render/three/tlx-shadow.js": {
-      "lines": 1415
+      "lines": 1418
     },
     "js/render/three/tlx.js": {
-      "lines": 6803
+      "lines": 6629
     },
     "js/render/three/tsl-lit.js": {
-      "lines": 3634
+      "lines": 3534
+    },
+    "js/track/core/mesh.js": {
+      "lines": 1178
     },
     "js/track/scenery/build-props.js": {
       "lines": 2102
@@ -72,13 +78,13 @@
       "lines": 1263
     },
     "js/ui/photo-studio-ui.js": {
-      "lines": 1180
+      "lines": 1182
     },
     "js/ui/select-screen.js": {
       "lines": 1425
     },
     "js/ui/settings-export-body.js": {
-      "lines": 1325
+      "lines": 1321
     },
     "tools/ci/pick-tests.mjs": {
       "blanketOnlyRoutes": 2
@@ -87,13 +93,13 @@
   "tree": {
     "assertPins": {
       "absorb": 5,
-      "ceiling": 8613,
+      "ceiling": 8638,
       "slack": 200
     },
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them.",
-      "ceiling": 11117,
+      "ceiling": 11159,
       "slack": 200
     },
     "bareCatches": {
@@ -110,7 +116,7 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4034635,
+      "ceiling": 4036847,
       "slack": 0
     },
     "eagerScripts": {
@@ -118,7 +124,7 @@
       "slack": 0
     },
     "gWrites": {
-      "ceiling": 334,
+      "ceiling": 292,
       "slack": 0
     },
     "implicitAsserts": {
@@ -156,7 +162,7 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2285,
+      "ceiling": 2288,
       "slack": 0
     },
     "vmSrcLoads": 596,

@@ -1,6 +1,5 @@
 /* mobile-sync-web.test.mjs — sync-web refuses unstamped shells unless --dev,
- * and (with desktop/lib/site.cjs) reuses an earlier stage only when it was
- * stamped from HEAD (R3-ARCHITECTURE-11).
+ * and (with desktop/lib/site.cjs) reuses a stage only with clean HEAD provenance.
  *
  * Run: node --test tests/unit/mobile-sync-web.test.mjs
  */
@@ -11,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { prepareSrc, resolveSrc, copyTree } from "../../mobile/scripts/sync-web.mjs";
+import { prepareSrc, resolveSrc, copyIsolated, copyTree } from "../../mobile/scripts/sync-web.mjs";
 import { ROOT } from "../helpers/root.mjs";
 const SCRIPT = path.join(ROOT, "mobile/scripts/sync-web.mjs");
 
@@ -22,6 +21,8 @@ function run(args, extra = {}) {
     ...extra,
   });
 }
+
+const { resolveSiteDir, stagedSha } = createRequire(import.meta.url)("../../desktop/lib/site.cjs");
 
 function fixture(t) {
   const tmp = path.join(ROOT, "artifacts", "tmp");
@@ -58,13 +59,16 @@ test("sync-web --dev copies an unstamped tree into an isolated destination witho
 
 test("sync-web copies a stamped (no ?v=dev) tree", (t) => {
   const { dir, www, args } = fixture(t);
-  fs.writeFileSync(path.join(dir, "index.html"), '<script src="js/game.js?v=abc123def456"></script>\n');
+  fs.writeFileSync(path.join(dir, "index.html"), '<script src="js/core/log.js?v=abc123def456"></script>\n');
+  fs.mkdirSync(path.join(dir, "js", "core"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "js", "core", "log.js"), "nested script");
   const out = JSON.parse(run(args));
   assert.equal(out.ok, true);
   assert.equal(out.stamped, true);
   assert.equal(out.www, www);
   const html = fs.readFileSync(path.join(www, "index.html"), "utf8");
   assert.doesNotMatch(html, /\?v=dev/);
+  assert.equal(fs.readFileSync(path.join(www, "js", "core", "log.js"), "utf8"), "nested script");
 });
 
 test("sync-web refuses a custom destination before staging unless sync is skipped", (t) => {
@@ -91,6 +95,21 @@ test("custom destinations cannot erase existing data or overlap the source", (t)
   }
 });
 
+test("failed isolated copy removes its partial output and can be retried", (t) => {
+  const { dir, www } = fixture(t);
+  fs.writeFileSync(path.join(dir, "index.html"), "current build");
+  const cp = fs.cpSync;
+  fs.cpSync = (_src, dest) => {
+    fs.writeFileSync(dest, "partial copy");
+    throw new Error("copy failed: EIO");
+  };
+  try { assert.throws(() => copyIsolated(dir, www), /EIO/); }
+  finally { fs.cpSync = cp; }
+  assert.equal(fs.existsSync(www), false);
+  copyIsolated(dir, www);
+  assert.equal(fs.readFileSync(path.join(www, "index.html"), "utf8"), "current build");
+});
+
 test("sync-web.mjs imports the shared desktop stager, not a second allow-list", () => {
   const src = fs.readFileSync(SCRIPT, "utf8");
   assert.match(src, /tools\/desktop\/stage\.mjs/);
@@ -104,7 +123,7 @@ test("sync-web.mjs imports the shared desktop stager, not a second allow-list", 
 /* R3-ARCHITECTURE-11 (2026-10-10). Without --src, sync-web used ANY index.html
  * in artifacts/site or _site, and the desktop resolver ANY artifacts/site — so
  * an APK or installer built from commit X could package an earlier stage.
- * A reused tree must carry <meta name="apex-sha"> == HEAD; otherwise stage fresh. */
+ * A reused tree must carry the current apex-sha and a clean producer receipt. */
 const HEAD = "1111111111111111111111111111111111111111";
 const OLD = "2222222222222222222222222222222222222222";
 function stagedTree(dir, sha) {
@@ -126,10 +145,10 @@ test("sync-web restages instead of reusing a stale artifacts/site or _site", asy
   const artifacts = path.join(root, "artifacts", "site");
   stagedTree(artifacts, OLD);
   stagedTree(path.join(root, "_site"), null);   // an unstamped Pages stage: no provenance at all
-  assert.equal(resolveSrc({ root, explicit: null, head: HEAD }), null, "neither tree is HEAD's");
+  assert.equal(resolveSrc({ root, explicit: null, head: HEAD, clean: true }), null, "neither tree is HEAD's");
   const calls = [];
   const src = await prepareSrc({
-    root, explicit: null, head: HEAD, dev: false,
+    root, explicit: null, head: HEAD, clean: true, dev: false,
     stage: (dest, o) => { calls.push(["stage", dest, o.root]); fs.rmSync(dest, { recursive: true, force: true }); stagedTree(dest, null); },
     stamp: (dest, o) => { calls.push(["stamp", dest, o.root]); stagedTree(dest, HEAD); },
   });
@@ -138,22 +157,28 @@ test("sync-web restages instead of reusing a stale artifacts/site or _site", asy
   assert.match(fs.readFileSync(path.join(src, "index.html"), "utf8"), new RegExp(HEAD));
 });
 
-test("sync-web reuses a stage stamped from HEAD without restaging", async (t) => {
+test("sync-web reuses a clean-produced stage at HEAD without restaging", async (t) => {
   const root = fakeRoot(t);
-  stagedTree(path.join(root, "artifacts", "site"), OLD);
-  stagedTree(path.join(root, "_site"), HEAD);
+  const opts = { root, explicit: null, head: HEAD, clean: true, dev: false };
+  const src = await prepareSrc({
+    ...opts, stage: (dest) => stagedTree(dest, null), stamp: (dest) => stagedTree(dest, HEAD),
+  });
   const boom = () => { throw new Error("must not restage a current tree"); };
-  assert.equal(await prepareSrc({ root, explicit: null, head: HEAD, clean: true, dev: false, stage: boom, stamp: boom }), path.join(root, "_site"));
-  assert.equal(resolveSrc({ root, explicit: null, head: null }), null, "no HEAD (git failed): nothing is provably current");
+  assert.equal(await prepareSrc({ ...opts, stage: boom, stamp: boom }), src);
+  assert.equal(resolveSrc({ ...opts, head: null }), null, "no HEAD (git failed): nothing is provably current");
+  assert.equal(resolveSrc({ ...opts, head: OLD }), null, "the clean receipt cannot authorize a different SHA");
+  fs.unlinkSync(path.join(src, "index.html"));
+  stagedTree(src, HEAD);
+  assert.equal(resolveSrc(opts), null, "replacing the stamped shell invalidates the earlier receipt");
 });
 
-test("desktop resolveSiteDir ignores a stale artifacts/site fallback", (t) => {
-  const { resolveSiteDir, stagedSha } = createRequire(import.meta.url)("../../desktop/lib/site.cjs");
+test("desktop resolveSiteDir only reuses the clean-produced HEAD fallback", async (t) => {
   const root = fakeRoot(t);
   const desktop = path.join(root, "desktop");
   fs.mkdirSync(desktop);
   const artifacts = path.join(root, "artifacts", "site");
-  stagedTree(artifacts, OLD);
+  const opts = { root, explicit: null, head: OLD, clean: true, dev: false };
+  await prepareSrc({ ...opts, stage: (dest) => stagedTree(dest, null), stamp: (dest) => stagedTree(dest, OLD) });
   const saved = process.env.APEX_SITE_DIR;
   delete process.env.APEX_SITE_DIR;
   t.after(() => { if (saved !== undefined) process.env.APEX_SITE_DIR = saved; });
@@ -161,6 +186,30 @@ test("desktop resolveSiteDir ignores a stale artifacts/site fallback", (t) => {
   assert.equal(resolveSiteDir(desktop, { head: HEAD }), path.join(desktop, "dist-site"),
     "a stale fallback resolves to dist-site, which prebuild then refuses as missing (run npm run stage)");
   assert.equal(resolveSiteDir(desktop, { head: OLD }), artifacts, "the fallback stays when it IS this commit's stage");
+});
+
+test("dirty preview is never reused by a subsequent clean same-HEAD package", async (t) => {
+  const root = fakeRoot(t);
+  const desktop = path.join(root, "desktop");
+  fs.mkdirSync(desktop);
+  const opts = { root, explicit: null, head: HEAD, dev: false, stamp: (dest) => stagedTree(dest, HEAD) };
+  const stage = (bytes) => (dest) => {
+    stagedTree(dest, null);
+    fs.writeFileSync(path.join(dest, "runtime-fixture.js"), bytes);
+  };
+
+  const src = await prepareSrc({ ...opts, clean: true, stage: stage("clean initial") });
+  assert.equal(resolveSiteDir(desktop, { head: HEAD }), src);
+  assert.equal(await prepareSrc({ ...opts, clean: false, stage: stage("dirty preview") }), src);
+  assert.equal(stagedSha(src), HEAD);
+  assert.equal(fs.readFileSync(path.join(src, "runtime-fixture.js"), "utf8"), "dirty preview");
+  assert.equal(resolveSrc({ ...opts, clean: true }), null);
+  assert.equal(resolveSiteDir(desktop, { head: HEAD }), path.join(desktop, "dist-site"));
+  assert.equal(resolveSrc({ ...opts, clean: true, explicit: src }), src, "explicit previews are still allowed");
+
+  assert.equal(await prepareSrc({ ...opts, clean: true, stage: stage("clean rebuilt") }), src);
+  assert.equal(fs.readFileSync(path.join(src, "runtime-fixture.js"), "utf8"), "clean rebuilt");
+  assert.equal(resolveSiteDir(desktop, { head: HEAD }), src);
 });
 
 

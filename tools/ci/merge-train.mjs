@@ -2334,7 +2334,7 @@ async function readStackState({ request, git, x, running, carGate = null }) {
 }
 
 /** How long a due rebase may wait for its screen before the build logs `= merge-train error` (#6652 review nit 3):
- *  three land.yml sweeps at its :17/:47 cron. A screen of the fold normally lands at the first sweep after N closes. */
+ *  three land.yml sweeps at its :07/:37 cron. A screen of the fold normally lands at the first sweep after N closes. */
 export const REBASE_WAIT_MAX_MIN = 90;
 
 /** When the due rebase started waiting: N's close (the closed train PR whose head is the stack's base, read with

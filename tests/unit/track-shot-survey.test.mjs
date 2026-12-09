@@ -430,6 +430,28 @@ test('every circuit exposes authored turn locations usable by named shot plans',
  assert.throws(()=>listSurveyLocations('unknown'),/Unknown track/);
  assert.throws(()=>buildTrackShotSurveyPlan({track:'monaco',location:'spa/turn-1'}),/Unknown or ambiguous/);
 });
+test('Zolder observatory and Spa brook camera stations match their authored anchors', async () => {
+ const { createRequire } = await import('node:module');
+ const require = createRequire(import.meta.url);
+ const { generate } = require('../../tools/shot/gen-scenery-locations.cjs');
+ const { buildContext } = require('../../tools/lib/track-build-vm.cjs');
+ const { locations } = generate({ tracks: ['zolder', 'spa', 'portimao'] });
+ const { Tracks, sandbox } = buildContext({ instrument: false });
+ const zolder = Tracks.LIST.find(def => def.id === 'zolder');
+ Tracks.buildCenterline(zolder, { line: false });
+ const observatoryFrac = sandbox.TrackSpace.sceneryFrac(zolder, .4338);
+
+ for (const [id, frac] of [
+   ['zolder/sterrenwacht', +observatoryFrac.toFixed(6)],
+   ['spa/eau-rouge-brook-crossing', .1336], // sl() makes this a racing-lap fraction.
+   ['portimao/moinho', .415], // The source station is intentional despite a nearer leg.
+ ]) {
+   const row = locations.find(location => location.id === id);
+   assert.ok(row, `${id} emitted a named target`);
+   assert.equal(row.stationMethod, 'source-viewpoint', id);
+   assert.equal(row.frac, frac, id);
+ }
+});
 test('named scenery catalog accounts for every registered hero and targets emitted geometry', async () => {
  const { listSurveyLocations } = await import('../../tools/lib/survey-scenarios.mjs');
  // Built on demand, never committed (ON_DEMAND_PATHS, issue #5427): ensure-built rebuilds a missing, stale or

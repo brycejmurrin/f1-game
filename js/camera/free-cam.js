@@ -214,7 +214,7 @@ function paint() {
   set("fc-dof-blur", Math.round(st.dofBlur * 100), Math.round(st.dofBlur * 100) + pv);
   for (const [id, on] of [["fc-lens-race", st.lens === "race"], ["fc-lens-flyby", st.lens === "flyby"]]) {
     const b = E[id]; if (!b) continue;
-    b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.classList.toggle("on", on); Dom.paintPressed(b, on);
   }
   const gb = E["fc-grid"];
   if (gb) gb.textContent = "GRID: " + (st.grid === "off" ? "OFF" : st.grid === "thirds" ? "THIRDS" : "GOLDEN");
@@ -349,7 +349,8 @@ function setOverlaysVisible(on) {
 }
 
 function isOpen() { return st.open; }
-function open() {
+/** @param {number} [initialFov] Vertical degrees from the source view. */
+function open(initialFov) {
   paintMarks();
   if (st.open) return true;
   if (!G.track || !root) return false;
@@ -369,7 +370,7 @@ function open() {
   // Nested under DISPLAY -> ADVANCED VISUALS: hide that page too, or its own
   // .hidden survives underneath and reappears the moment pmsettings does.
   const dp = $("pm-panel-display"); if (dp) dp.hidden = true;
-  if (photo && photo.enter) photo.enter();   // starts from the game camera (initPhotoCam)
+  if (photo && photo.enter) photo.enter(null, initialFov);
   if (typeof window !== "undefined" && window.addEventListener) {
     window.addEventListener("wheel", onWheel, { passive: true });
     window.addEventListener("blur", releaseKeys);
@@ -409,7 +410,7 @@ function close(showPauseMenu, keepPhotoMode) {
  *  run(flybyPose) -> message or falsy). */
 function enterFrom(opts) {
   opts = opts || {};
-  if (!cmd(opts)) return false;
+  if (!cmd(opts, opts.initialFov)) return false;
   st.back = typeof opts.back === "function" ? opts.back : null;
   st.actions = Array.isArray(opts.actions) ? opts.actions : null;
   paintActions();
@@ -453,10 +454,11 @@ function state() {
     grid: st.grid, dofFocus: r2(st.dofFocus), dofBlur: r2(st.dofBlur), pov: st.pov,
   };
 }
-function cmd(opts) {
+/** @param {number} [initialFov] Internal seed used by the Photo Studio door. */
+function cmd(opts, initialFov) {
   if (opts === undefined) return state();
   if (opts === false) { close(!!G.paused); return state(); }
-  if (!open()) return false;
+  if (!open(initialFov)) return false;
   if (opts === true || typeof opts !== "object" || !opts) return state();
   if (opts.speed != null) st.speed = clampSpeed(opts.speed);
   if (opts.roll != null) st.roll = clampRoll(opts.roll);

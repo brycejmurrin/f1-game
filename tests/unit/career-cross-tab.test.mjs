@@ -11,6 +11,9 @@ import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
+// The real Dom.paintPressed for the hand-built Dom stubs below (#9662).
+const paintPressed = vm.runInContext("Dom.paintPressed", loadDom(vm.createContext({})));
 
 // The REAL predicate from js/data/teams.js (not a hand copy that can drift from it).
 const realIsReal = (() => {
@@ -446,7 +449,7 @@ function pressHubBack(standalone, startHidden) {
   const dom = makeDom();
   ctx.document = dom.document;
   ctx.Screens = screensStub(dom.byId);   // #7924 m8a
-  ctx.Dom = { el: (tag, cls = "", text = "") => {
+  ctx.Dom = { paintPressed, el: (tag, cls = "", text = "") => {
     const n = dom.document.createElement(tag); n.className = cls; n.textContent = text; return n;
   } };
   ctx.ScrollFade = { refresh() {} };
@@ -814,7 +817,7 @@ function planningUiFixture({ protectedSave = false, conflict = false, locked = f
     sponsor: () => ({ possible: false, start: 0 }), objectiveLocked: () => locked, round: () => 0, facilityCost: () => 3000,
     freeMoney: () => free, OBJ_BONUS: 150 };
   const CareerPlanning = { STAKE: 50 };
-  const ctx = vm.createContext({ Career, CareerPlanning, Dom: { el }, Blob,
+  const ctx = vm.createContext({ Career, CareerPlanning, Dom: { el, paintPressed }, Blob,
     document: { body: new Node("body"), createElement: (tag) => new Node(tag) },
     URL: { createObjectURL: (blob) => { const id = "blob:" + blobs.size; blobs.set(id, blob); return id; }, revokeObjectURL: (id) => revoked.push(id) },
     setTimeout: (fn) => { fn(); return 0; },
@@ -897,7 +900,7 @@ test("real CareerScreen creates and opens hub and slots with planning helper pre
   for (const id of ["cg-body", "ch-body"]) dom.document.body.appendChild(dom.byId(id));
   ctx.document = dom.document;
   ctx.Screens = screensStub(dom.byId);   // #7924 m8a
-  ctx.Dom = { el: (tag, cls = "", text = "") => {
+  ctx.Dom = { paintPressed, el: (tag, cls = "", text = "") => {
     const n = dom.document.createElement(tag); n.className = cls; n.textContent = text; return n;
   } };
   ctx.ScrollFade = { refresh() {} };

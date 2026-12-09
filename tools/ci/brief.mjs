@@ -118,7 +118,7 @@ import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow } from "./pr-line.mjs";
-import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, blockTexts } from "./lib/roles.mjs";
+import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, lineageOrchestrators, blockTexts } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
@@ -682,21 +682,52 @@ export function readSessionsText(text) {
   return Array.isArray(j) ? j : j.data || j.sessions || [];
 }
 
-/** #1780's comment bodies, oldest first, over the API. `newestOnly`: walk back from the last page and stop at the
- *  first page holding a block (enough for `orchestrator`). @returns {{ texts: string[] } | { error: string }} */
-export function fetchBoardTexts({ api = ghApi, newestOnly = false } = {}) {
-  const issue = api(`issues/${ORCH_ISSUE}`);
+const BOARD_PAGE_SIZE = 100;
+const BOARD_MAX_PAGES = 20;
+
+/** Complete #1780 comment bodies in GitHub's ascending comment-ID order.
+ * An older page can contain a newer declared rotation, so none can be skipped. */
+export function fetchBoardTexts({ api = ghApi } = {}) {
+  const issuePath = `issues/${ORCH_ISSUE}`;
+  const issue = api(issuePath);
   if (issue.error) return { error: issue.error };
-  const pages = Math.max(1, Math.ceil((issue.json?.comments || 0) / 100));
-  const byPage = [];
-  for (let p = pages; p >= 1; p--) {
-    const r = api(`issues/${ORCH_ISSUE}/comments?per_page=100&page=${p}`);
+  const count = issue.json?.comments;
+  if (!Number.isSafeInteger(count) || count < 0) return { error: "invalid Board comment count" };
+  const pages = Math.ceil(count / BOARD_PAGE_SIZE);
+  if (pages > BOARD_MAX_PAGES) return { error: `Board comment history exceeds ${BOARD_MAX_PAGES} pages` };
+  const texts = [];
+  let lastId = 0;
+  for (let page = 1; page <= pages; page++) {
+    const r = api(`${issuePath}/comments?per_page=${BOARD_PAGE_SIZE}&page=${page}`);
     if (r.error) return { error: r.error };
-    const bodies = (r.json || []).map((c) => c.body || "");
-    byPage.unshift(bodies);
-    if (newestOnly && parseOrchestratorBlocks(bodies).blocks.length) break;
+    if (!Array.isArray(r.json) || r.json.length !== Math.min(BOARD_PAGE_SIZE, count - texts.length))
+      return { error: `incomplete Board comment page ${page}` };
+    for (const c of r.json) {
+      if (!Number.isSafeInteger(c?.id) || c.id <= lastId || typeof c.body !== "string")
+        return { error: `invalid or unordered Board comment on page ${page}` };
+      lastId = c.id;
+      texts.push(c.body);
+    }
   }
-  return { texts: byPage.flat() };
+  const after = api(issuePath);
+  if (after.error) return { error: after.error };
+  if (after.json?.comments !== count) return { error: "Board comment count changed while reading" };
+  return { texts };
+}
+
+/** Both routing and authority use declared at-time, then Board order for a tie.
+ * A malformed older record with a known time does not invalidate a valid winner. */
+function rotationVerdict(texts) {
+  const normalized = texts.map((text) => text.replace(/\r\n/g, "\n"));
+  const { blocks, problems } = parseOrchestratorBlocks(normalized);
+  const newest = newestBlock(blocks);
+  const fences = normalized.reduce((n, text) => n + [...text.matchAll(/^[ \t]*```orchestrator[ \t]*$/gm)].length, 0);
+  if (fences !== blocks.length || blocks.some((b) => !Number.isFinite(Date.parse(b.at))))
+    return { blocks, newest, error: `unresolved rotation record on #${ORCH_ISSUE}` };
+  if (newest && (!newest.session || !newest.account || newest.envRole !== "orchestrator" ||
+      problems.some((p) => p.startsWith(`block ${newest.index}:`))))
+    return { blocks, newest, error: `invalid latest rotation record on #${ORCH_ISSUE}` };
+  return { blocks, newest };
 }
 
 // Space form only; the next token is the value even when it is a flag, and a flag at the end reads undefined.
@@ -752,7 +783,7 @@ export function resolveRecipient(to, blocks) {
     return { session: newest.session, why: `the newest orchestrator (${where})` };
   }
   if (!/^(?:session|cse)_[A-Za-z0-9]{6,}$/.test(to)) return { error: `recipient must be \`orchestrator\` or a session id, got ${to}`, code: "usage" };
-  if (newest?.session && to !== newest.session && (blocks || []).some((b) => b.session === to))
+  if (newest?.session && to !== newest.session && lineageOrchestrators(blocks).has(to))
     return { session: newest.session, why: `${to} is a retired orchestrator; its successor (${where})` };
   return { session: to, why: to === newest?.session ? `the newest orchestrator (${where})` : "not an orchestrator in the block chain: sent as given" };
 }
@@ -867,11 +898,13 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     let texts;
     try { if (bf) texts = blockTexts(read(bf)); } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
     if (!texts) {
-      const r = fetchBoardTexts({ api, newestOnly: to === "orchestrator" });
+      const r = fetchBoardTexts({ api });
       if (r.error) { log(`= brief cannot-judge — #${ORCH_ISSUE} comments: ${r.error}`); return 3; }
       texts = r.texts;
     }
-    const res = resolveRecipient(to, parseOrchestratorBlocks(texts).blocks);
+    const { blocks, error } = rotationVerdict(texts);
+    if (error) { log(`= brief cannot-judge — ${error}`); return 3; }
+    const res = resolveRecipient(to, blocks);
     if (res.error) { log(`= brief ${res.code} — ${res.error}`); return res.code === "usage" ? 2 : 1; }
     if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); return 0; }
     log(res.session);
@@ -901,18 +934,14 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
       if (sf) sessions = readSessionsText(read(sf));
     } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
     if (!texts) {
-      const r = fetchBoardTexts({ api, newestOnly: cmd === "orchestrator" && !assertCurrent });
+      const r = fetchBoardTexts({ api });
       if (r.error) { log(`= brief cannot-judge — #${ORCH_ISSUE} comments: ${r.error}`); return 3; }
       texts = r.texts;
     }
-    const { blocks, problems } = parseOrchestratorBlocks(texts);
-    const newest = newestBlock(blocks);
+    const { blocks, newest, error } = rotationVerdict(texts);
+    if (error) { log(`= brief cannot-judge — ${error}`); return 3; }
     if (!newest?.session) { log(`= brief no-orchestrator — no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`); return 1; }
     if (assertCurrent) {
-      if (problems.some((p) => p.startsWith(`block ${newest.index}:`)) || newest.envRole !== "orchestrator") {
-        log(`= brief cannot-judge — invalid latest rotation record on #${ORCH_ISSUE}`);
-        return 3;
-      }
       if (newest.session !== self) {
         log(`= brief stand-down — #${ORCH_ISSUE} names ${newest.session}`);
         return 1;

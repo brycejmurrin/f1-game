@@ -296,3 +296,33 @@ test("open-pr --dry-run --body-init prints the filled body and writes nothing; a
   assert.equal(runOpen(["--issue", "42", "--title", "T"], g, { call: (p, o) => (p === "pulls" && (opened = o.body.body), g.call(p, o)) }).code, 0);
   assert.equal(opened, want);
 });
+
+test("open-pr defaults member PRs to Refs and preserves an explicit final-member Closes", () => {
+  const argv = ["--issue", "42", "--title", "T", "--member", "m1"];
+  const dry = fixture();
+  const { code, out } = runOpen([...argv, "--dry-run"], dry);
+  assert.equal(code, 0);
+  assert.match(out[0], /^## Goal\nRefs #42$/m);
+  assert.doesNotMatch(out[0], /^Closes #42$/m);
+  assert.ok(dry.calls.every((call) => call.startsWith("GET")));
+
+  for (const [bodyArgs, issueLine] of [[[], "Refs #42"], [["--body-file", "final.md"], "Closes #42"]]) {
+    const f = fixture(), posts = [];
+    assert.equal(runOpen([...argv, ...bodyArgs], f, { call: (path, opts) => {
+      if (opts?.method === "POST") posts.push({ path, body: opts.body.body });
+      return f.call(path, opts);
+    } }).code, 0);
+    const body = posts.find((post) => post.path === "pulls").body;
+    assert.deepEqual(body.match(/^(?:Refs|Closes) #42$/gm), [issueLine]);
+    assert.match(posts.find((post) => post.path === "issues/42/comments").body, /^Scope: m1 only$/m);
+  }
+
+  const writes = [];
+  assert.equal(runOpen(argv, { call(path, opts) {
+    if (opts?.method) writes.push(opts.method);
+    if (path.startsWith("pulls?")) return { json: [{ number: 99, html_url: "u/99", labels: ["lane:claude"], body: "Closes #42" }] };
+    if (path === "issues/42") return { json: { labels: ["claimed"] } };
+    return { json: [c("claims #42 — cloud:session_A\n\nScope: m1 only")] };
+  } }).code, 0);
+  assert.deepEqual(writes, [], "reopening never rewrites the existing PR body");
+});

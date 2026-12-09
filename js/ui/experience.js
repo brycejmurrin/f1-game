@@ -446,7 +446,7 @@ const UiExperience = (function () {
         toggle.hidden = !["garage", "night", "studio", "track", "pitlane"].includes(s.mode);
         const reduce = TitleFx.mode() === "reduce";
         toggle.textContent = reduce ? "BACKGROUND STILL · REDUCED MOTION" : s.motion === "ambient" ? "PAUSE BACKGROUND" : "ANIMATE BACKGROUND";
-        toggle.setAttribute("aria-pressed", String(s.motion === "ambient" && !reduce));
+        Dom.paintPressed(toggle, s.motion === "ambient" && !reduce);
         toggle.disabled = reduce;
       }
     }

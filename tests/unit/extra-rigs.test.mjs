@@ -136,24 +136,48 @@ test("ExtraRigs.solve rival with a subject stays finite across many frames (carS
   }
 });
 
-test("ExtraRigs.tickPitAuto cuts to pitwall on entry and restores on exit", () => {
-  const { ExtraRigs } = loadExtraRigs();
-  let mode = 0;
-  const G = {
-    player: { pitState: "none" },
-    get camMode() { return mode; },
-    set camMode(v) { mode = v; },
-    setCamMode(i) { mode = i; return "x"; },
-    store: { get: () => true, set() {} },
-  };
-  // Enter the pits from chase (index 0) → ephemeral cut to pitwall (its real CAM_MODES index).
-  G.player.pitState = "lane";
-  assert.equal(ExtraRigs.tickPitAuto(G), "pitwall");
-  assert.equal(mode, CAM_MODE_IDS.indexOf("pitwall"), "cut lands on the real pitwall index");
-  // Leave the pits → restore chase.
+test("pit auto restores the driving view on lane exit and when it is disabled", () => {
+  for (const exit of ["lane", "disable"]) {
+    const { G, tick, saved } = pitEntryWithRealSwitch({ auto: true, mode: 4 });
+    if (exit === "lane") G.player.pitState = "none";
+    else G.store.set("pitCamAuto", false);
+    tick(100);
+    assert.equal(G.camMode, 4, exit + " returns to HOOD");
+    assert.equal(saved.get("camMode"), 4);
+  }
+});
+
+test("pit auto releases for manual picks, even selecting PIT WALL itself", () => {
+  for (const mode of [PITWALL, 0]) {
+    const { G, cams, tick, saved } = pitEntryWithRealSwitch({ auto: true, mode: 4 });
+    cams.setCamMode(mode);
+    G.player.pitState = "none";
+    tick(100);
+    assert.equal(G.camMode, mode);
+    assert.equal(saved.get("camMode"), mode === PITWALL ? mode + 1 : mode);
+  }
+});
+
+test("pit auto defers to higher owners and keeps normal CAM cycling", () => {
+  const { G, cams, tick, saved } = pitEntryWithRealSwitch({ auto: true, mode: 4 });
+  const xr = {};
+  cams.setCamMode(3, { owner: xr, priority: 100 });
+  assert.equal(G.camMode, 3);
+  G.store.set("pitCamAuto", false);
+  tick(100);
+  assert.equal(G.camMode, 3, "disabled pit auto does not move XR");
+  cams.setCamMode(3, { owner: xr, release: true });
+  assert.equal(G.camMode, 4, "the ended pit view does not return from XR");
+
   G.player.pitState = "none";
-  assert.equal(ExtraRigs.tickPitAuto(G), "chase");
-  assert.equal(mode, 0);
+  tick(200);
+  G.store.set("pitCamAuto", true);
+  G.player.pitState = "lane";
+  tick(300);
+  assert.equal(G.camMode, PITWALL);
+  cams.cycleCam();
+  assert.equal(G.camMode, 0, "CAM still cycles from PIT WALL to CHASE");
+  assert.equal(saved.get("camMode"), 0);
 });
 
 test("ExtraRigs.tickPitAuto leaves the camera alone by default (opt-in only)", () => {
@@ -283,9 +307,9 @@ test("pit-entry shot: a hard brake or a steer ends it early (the lane is driven)
 
 // #5585 — the shot is temporary: nothing the player does during it may write the shot's camera as their saved choice.
 // The REAL switch (js/camera/mode-switch.js) under the REAL shot, driven the way game.js and the CAM button drive them.
-function pitEntryWithRealSwitch() {
+function pitEntryWithRealSwitch({ auto = false, mode = 0 } = {}) {
   const r = pitEntryRig();
-  const saved = new Map([["camMode", 0]]);
+  const saved = new Map([["camMode", mode], ["pitCamAuto", auto]]);
   const ctx = vm.createContext({ console, Math, Map, Number, document: { body: { classList: { toggle() {} }, toggleAttribute() {} }, getElementById: () => null } });
   ctx.window = ctx;
   ctx.Log = { info() {}, debug() {}, warn() {} };
@@ -294,16 +318,18 @@ function pitEntryWithRealSwitch() {
   const load = (f) => vm.runInContext(fs.readFileSync(path.join(root, f), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
   load("js/camera/cam-picker.js"); load("js/camera/mode-switch.js");
   const G = {
-    $: () => null, camMode: 0, camCutT: 0, state: "race", paused: false,
+    $: () => null, camMode: mode, camCutT: 0, state: "race", paused: false,
     track: r.G.track, player: r.G.player,
     store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set(k, v) { saved.set(k, v); } },
   };
   const cams = ctx.CamModes.create(G);
   G.setCamMode = cams.setCamMode;
   const tick = (t) => { r.now.t = t; r.ExtraRigs.tickPitAuto(G); };
-  G.player.s = 110; tick(0);
+  G.player.s = 110;
+  if (auto) G.player.pitState = "lane";
+  tick(0);
   assert.equal(G.camMode, PITWALL, "the shot is on air");
-  assert.equal(saved.get("camMode"), 0, "and was never saved");
+  assert.equal(saved.get("camMode"), mode, "and was never saved");
   return { G, cams, saved, tick, ExtraRigs: r.ExtraRigs };
 }
 const DRONE = CAM_MODE_IDS.indexOf("drone");

@@ -2,7 +2,7 @@
    The first leaf of DrivingCoachBody's create() closure (js/race/driving-coach.js, which loads after it and calls in at
    call time). Pure over the car and the façade reads it is handed (g.vTop(), g.LAT_MAX, g.track, g.cars): it writes
    nothing, and nothing here reaches a car, an assist or a force path. Pinned by
-   tests/unit/coach-tips-characterization.test.mjs. */
+   tests/unit/coach-tips-characterization.test.mjs. drillGuide (#9661 m1) is the practice drill guide's text, pure too. */
 "use strict";
 const CoachTips = (function () {
   // Braking effort against the brake ceiling, the same scalar the engine's own
@@ -44,6 +44,43 @@ const CoachTips = (function () {
         && Math.abs(c.steerAngle || 0) < 0.025 && !following(c, g)) return "coasting";
     return "";
   }
-  return { brakeUse, loaded, following, tipFor };
+  // The practice drill guide (#9661 m1): the drill's instructions, the last attempt, this session's tally and the saved
+  // best, each score in its drill's own unit. Pure text: paint() owns the #pm-drill-status write. Pinned by
+  // tests/unit/coach-drill-guide-characterization.test.mjs.
+  const GUIDE = { free: "Repeat any section at your own pace.", sector: "Finish the next sector without contact or leaving the track.",
+    corner: "Drive through the next corner and out the other side. The result shows your time, minimum speed and exit speed.",
+    lap: "Cross the start line to begin timing, then complete one full lap without contact or leaving the track. Practice laps are not saved, so this is how to time one.",
+    braking: "Build speed before saving, then brake firmly and keep braking until the car stops. Coasting to a stop does not count.",
+    trail: "Build speed before saving. Brake firmly, keep some brake on as the car turns in, then release it while the car is still turning.",
+    grip: "Build speed before saving. Brake firmly for the next turn and turn in while you bleed the brake off; the run ends 150 m past the turn.",
+    taper: "Save on a straight, then stay flat out for 400 m. Press BOOST once and see where the push lands: it is strongest at low speed.",
+    harvest: "Brake firmly to a stop on the marker. The motor harvests until the store is full; then the discs do it all.",
+    torque: "Save on a straight, then stay flat out from a slow exit. Press BOOST as you pick up the throttle: the timer stops where the taper begins.",
+    cooling: "Tyre wear must be enabled. Save, then complete one clean lap from the line on the same set in stable weather. Shows measured grain and grip changes, without a recovery promise.",
+    groove: "Drive the sector on the drier groove: on a part-wet road the rubbered-in line grips best. Stay on the track.",
+    charge: "LEARN's Charge-Sustaining Lap: set a DEPLOY, SAVE or MANUAL plan per sector, then drive one lap that ends with at least the store it started with.",
+    thermal: "LEARN's Tyre Thermal Lab: drive to the line keeping the tyre surface inside its working window. Load and speed heat it; a slide on a cold tyre grains it.",
+    slalom: "Make six direction changes while moving: the car must change direction, not just the stick. Stay on the track and avoid contact.",
+    launch: "Stop the car before saving, then launch to racing speed. Timed from your first throttle.",
+    start: "Set this on the grid before the lights. The run ends at the first corner and scores the places you gained off the line.",
+    slipstream: "Save behind the car ahead, then close the gap in its wake without contact or leaving the track.",
+    overtake: "Save behind a similarly paced car, then pass it and hold clear without contact or leaving the track.",
+    defend: "Save with a rival close behind, then hold your place under pressure without contact or leaving the track.",
+    backmarkers: "Save before slower traffic, then clear three slower cars without contact or leaving the track.",
+    apex: "Save on the straight before a turn, then drive it and carry on down the straight. The result shows your time, minimum speed and exit speed." };
+  /** @param {string} mode @param {{last?: any, tries: any[], saved?: any, brakingRef: () => string, fmtTime: (t: number) => string}} info */
+  function drillGuide(mode, { last, tries, saved, brakingRef, fmtTime }) {
+    // start / slipstream / defend are stored NEGATED (mastery keeps the MINIMUM): undo the sign here, once, in each drill's own unit.
+    const fmt = (m, s) => m === "braking" ? s.toFixed(0) + " m from " + brakingRef() : m === "lap" ? fmtTime(s) : m === "launch" ? s.toFixed(2) + "s"
+      : m === "start" ? (-s >= 0 ? "+" : "") + (-s) + (Math.abs(s) === 1 ? " place" : " places")
+      : m === "slipstream" ? Math.max(0, -s).toFixed(0) + " m closed" : m === "defend" ? Math.max(0, -s).toFixed(1) + "s held" : s.toFixed(1) + "s";
+    const clean = tries.filter(a => a.clean);
+    return GUIDE[mode]
+      + (last && last.mode === mode ? " Last attempt: " + (last.clean ? "completed · " + last.text : "retry suggested · " + last.reason) + "." : "")
+      + (tries.length ? " This session: " + tries.length + " attempt" + (tries.length === 1 ? "" : "s") + ", " + clean.length + " clean"
+        + (clean.length && mode !== "cooling" ? ", best " + fmt(mode, Math.min(...clean.map(a => a.score))) : "") + "." : "")
+      + (saved ? " Saved best: " + fmt(mode, saved.best) + " over " + saved.completed + " clean run" + (saved.completed === 1 ? "" : "s") + "." : "");
+  }
+  return { brakeUse, loaded, following, tipFor, drillGuide };
 })();
 Object.freeze(CoachTips);

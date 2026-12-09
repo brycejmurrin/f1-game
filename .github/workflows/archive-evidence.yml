@@ -11,7 +11,11 @@ on:
         required: false
         type: string
       artifact_name:
-        description: "Exact artifact name to preserve"
+        description: "Exact artifact name to preserve, if unique within the run"
+        required: false
+        type: string
+      artifact_id:
+        description: "Exact artifact ID to preserve (use for duplicate names)"
         required: false
         type: string
       source_commit:
@@ -52,12 +56,13 @@ jobs:
         with:
           node-version: 22
 
-      - name: Identify the workflow-run head
+      - name: Resolve the source commit and artifact identity
         id: capture
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.run_id }}
           ARTIFACT_NAME: ${{ inputs.artifact_name }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
           SOURCE_COMMIT: ${{ inputs.source_commit }}
           SOURCE_PATHS: ${{ inputs.source_paths }}
         run: |
@@ -65,23 +70,38 @@ jobs:
             node --input-type=module <<'JS'
           import fs from 'node:fs';
           import { validateHistorySelection } from './publisher/tools/shot/export-history-evidence.mjs';
-          if (process.env.RUN_ID || process.env.ARTIFACT_NAME) throw new Error('Choose historical Git evidence OR a CI artifact');
+          if (process.env.RUN_ID || process.env.ARTIFACT_NAME || process.env.ARTIFACT_ID) throw new Error('Choose historical Git evidence OR a CI artifact');
           const paths = validateHistorySelection(process.env.SOURCE_COMMIT, JSON.parse(process.env.SOURCE_PATHS || '[]'));
           fs.writeFileSync(`${process.env.RUNNER_TEMP}/evidence-history.json`, JSON.stringify({ sha: process.env.SOURCE_COMMIT, paths }));
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `sha=${process.env.SOURCE_COMMIT}\nmode=history\n`);
           JS
             exit 0
           fi
-          [ -n "$ARTIFACT_NAME" ] || { echo 'artifact_name is required for a CI capture'; exit 1; }
           [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo 'run_id must be numeric'; exit 1; }
+          if [ -z "$ARTIFACT_ID" ]; then
+            [ -n "$ARTIFACT_NAME" ] || { echo 'artifact_id or artifact_name is required for a CI capture'; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" --paginate --slurp > "$RUNNER_TEMP/evidence-artifacts.json"
+            ARTIFACT_ID="$(node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import { selectEvidenceArtifactId } from './publisher/tools/shot/publish-evidence.mjs';
+          const pages = JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/evidence-artifacts.json`));
+          console.log(selectEvidenceArtifactId(pages, process.env.ARTIFACT_NAME));
+          JS
+          )"
+          fi
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || { echo 'artifact_id must be numeric'; exit 1; }
+          export ARTIFACT_ID
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/evidence-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" > "$RUNNER_TEMP/evidence-artifact.json"
           node --input-type=module <<'JS'
           import fs from 'node:fs';
-          const run = JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/evidence-run.json`));
-          if (run.repository?.full_name !== process.env.GITHUB_REPOSITORY || run.status !== 'completed' || !/^[a-f0-9]{40}$/.test(run.head_sha)) {
-            throw new Error('Select a completed run from this repository with a valid source SHA');
-          }
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `sha=${run.head_sha}\nmode=artifact\n`);
+          import { artifactEvidenceReceipt } from './publisher/tools/shot/publish-evidence.mjs';
+          const { RUNNER_TEMP: temp, GITHUB_REPOSITORY: repository, RUN_ID: runId, ARTIFACT_ID: artifactId, ARTIFACT_NAME: artifactName } = process.env;
+          const run = JSON.parse(fs.readFileSync(`${temp}/evidence-run.json`));
+          const artifact = JSON.parse(fs.readFileSync(`${temp}/evidence-artifact.json`));
+          const receipt = artifactEvidenceReceipt({ run, artifact, repository, runId, artifactId, artifactName });
+          fs.writeFileSync(`${temp}/evidence-receipt.json`, JSON.stringify(receipt));
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `sha=${receipt.workflowRunHeadSha}\nmode=artifact\nartifact_id=${receipt.artifactId}\n`);
           JS
 
       # The run head is packaging provenance, not proof of the captured source:
@@ -94,14 +114,38 @@ jobs:
           path: capture
           persist-credentials: false
 
-      - name: Download the selected artifact
+      - name: Download and verify the selected artifact
         if: steps.capture.outputs.mode == 'artifact'
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id }}
-          ARTIFACT_NAME: ${{ inputs.artifact_name }}
+          ARTIFACT_ID: ${{ steps.capture.outputs.artifact_id }}
         run: |
-          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name="$ARTIFACT_NAME" --dir "$RUNNER_TEMP/evidence-download"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/evidence.zip"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import { verifyEvidenceArtifactZip } from './publisher/tools/shot/publish-evidence.mjs';
+          const temp = process.env.RUNNER_TEMP;
+          const receipt = JSON.parse(fs.readFileSync(`${temp}/evidence-receipt.json`));
+          fs.writeFileSync(`${temp}/evidence-receipt.json`, JSON.stringify(verifyEvidenceArtifactZip(receipt, `${temp}/evidence.zip`)));
+          JS
+          python3 - <<'PY'
+          import os
+          import stat
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+
+          temp = Path(os.environ['RUNNER_TEMP'])
+          with ZipFile(temp / 'evidence.zip') as archive:
+              paths = set()
+              for entry in archive.infolist():
+                  name = PurePosixPath(entry.filename)
+                  kind = stat.S_IFMT(entry.external_attr >> 16)
+                  if (not name.parts or name.is_absolute() or '..' in name.parts or '\\' in entry.filename
+                          or name in paths or kind not in (0, stat.S_IFREG, stat.S_IFDIR)):
+                      raise ValueError('Artifact archive contains an unsafe or duplicate path')
+                  paths.add(name)
+              archive.extractall(temp / 'evidence-download')
+          PY
 
       - name: Publish and verify the evidence bundle
         env:
@@ -109,7 +153,6 @@ jobs:
           LABEL: ${{ inputs.label }}
           SOURCE_MODE: ${{ steps.capture.outputs.mode }}
           DIRECT_IMAGES: ${{ inputs.direct_images }}
-          ARTIFACT_NAME: ${{ inputs.artifact_name }}
         run: |
           node --input-type=module <<'JS'
           import fs from 'node:fs';
@@ -117,7 +160,7 @@ jobs:
           import { prepareEvidence, publishEvidence } from './publisher/tools/shot/publish-evidence.mjs';
           import { exportHistoryEvidence } from './publisher/tools/shot/export-history-evidence.mjs';
           const historical = process.env.SOURCE_MODE === 'history';
-          const run = historical ? null : JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/evidence-run.json`));
+          const receipt = historical ? null : JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/evidence-receipt.json`));
           const root = path.resolve('capture');
           const artifactRoot = path.join(root, 'artifacts');
           const dir = path.join(root, 'artifacts/promoted-evidence');
@@ -132,7 +175,7 @@ jobs:
           } else {
             fs.cpSync(`${process.env.RUNNER_TEMP}/evidence-download`, dir, { recursive: true, dereference: false, errorOnExist: true, force: false });
             const origin = path.join(dir, '_evidence-promotion.json');
-            fs.writeFileSync(origin, JSON.stringify({ workflowRunUrl: run.html_url, runId: run.id, runAttempt: run.run_attempt, event: run.event, workflowHeadRepository: run.head_repository?.full_name, workflowRunHeadSha: run.head_sha, captureSourceSha: null, captureSourceVerification: 'unverified; consult producer metadata or checkout logs', artifactName: process.env.ARTIFACT_NAME }, null, 2), { flag: 'wx' });
+            fs.writeFileSync(origin, JSON.stringify(receipt, null, 2), { flag: 'wx' });
           }
           if (!historical && process.env.DIRECT_IMAGES === 'true') throw new Error('direct_images applies only to selected historical Git evidence');
           const linkableFiles = historical && process.env.DIRECT_IMAGES === 'true' ? exported.origin.files.filter((f) => /\.(png|jpe?g|webp|gif|avif)$/i.test(f.path)).map((f) => f.path) : undefined;
@@ -144,7 +187,11 @@ jobs:
             ...result.assets.map((a) => `- [${a.name}](${a.url})`), '',
             `Packaging checkout (workflow-run head): ${result.sourceSha}`,
             'Captured revision: **unverified**; consult the original producer metadata or checkout logs.',
-            historical ? `Original Git evidence commit: ${result.sourceSha}` : `[Original capture run](${run.html_url})`, '',
+            ...(historical ? [`Original Git evidence commit: ${result.sourceSha}`] : [
+              `[Original capture run](${receipt.workflowRunUrl})`,
+              `Artifact ID: ${receipt.artifactId} · ZIP digest: ${receipt.downloadedZipDigest}`,
+              `Latest run attempt at lookup: ${receipt.observedRunAttempt} · artifact producer attempt: unknown`,
+            ]),
           ].join('\n'));
           console.log(JSON.stringify(result, null, 2));
           JS

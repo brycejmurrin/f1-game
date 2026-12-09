@@ -54,7 +54,7 @@ var AudioPanel = (() => {
       // The note before SOUND is a CSS mask on #soundbtn::before (css/menus.css),
       // not a text glyph: U+266A is in no bundled font.
       els.soundbtn.textContent = b ? "SOUND ON" : "SOUND OFF";
-      els.soundbtn.setAttribute("aria-pressed", b ? "true" : "false");
+      Dom.paintPressed(els.soundbtn, b);
       if (!b) { GameAudio.stopMusic(); GameAudio.stopEngine(); GameAudio.stopRain(); }
       else if (G.state === "menu") GameAudio.startMusic(-1);
       // Mid-race SOUND ON (countdown is the race's first seconds). A race that

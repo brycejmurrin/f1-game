@@ -51,7 +51,7 @@ const DesignerSelection = (function () {
       state = s;
       const n = s.design.pts.length, count = s.sel < 0 ? 0 : TrackShape.spanIndices(s.sel, s.span, n).length;
       root.hidden = s.mode !== "edit" && s.mode !== "elevation";
-      for (const b of modes.children) { const on = b.dataset.selectionMode === s.selectionMode; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); }
+      for (const b of modes.children) { const on = b.dataset.selectionMode === s.selectionMode; b.classList.toggle("active", on); Dom.paintPressed(b, on); }
       summary.textContent = count ? count + (count === 1 ? " point selected · #" + (s.sel + 1) : " points selected · #" + (s.sel + 1) + " → #" + (s.span + 1)) : "Choose a point on either view, or enter its number.";
       point.max = end.max = String(n);
       if (document.activeElement !== point) point.value = s.sel < 0 ? "" : String(s.sel + 1);

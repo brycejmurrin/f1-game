@@ -643,7 +643,7 @@ const float PIT_MIN_RACING = 7.0;
 float pitLaneWidth(float hw) { return min(PIT_LANE_W, max(PIT_LANE_MIN, 2.0 * hw - PIT_MIN_RACING)); }
 void roadMarkings(inout vec3 albedo, inout float rough) {
   float hw = vTrk.z;
-  if (hw <= 0.5) return;                     // not road surface (or no trk attribute)
+  if (hw <= 0.0) return;                     // kerbs, skirts and meshes without road coords
   float s = vTrk.x, x = vTrk.y;
   const vec3 paint = vec3(0.95, 0.95, 0.97);
   // THE PIT LANE IS NOT A TRACK MARKING, so it must not be painted like one.

@@ -4,7 +4,7 @@
   (window.TrackDefs = window.TrackDefs || []).push(
   {
     id: "bahrain",
-    revision: 3,
+    revision: 4,
     // The pit complex (TrackPit) sits on the start straight, on its RIGHT (east):
     // OSM pit-lane way 187123422 measures 9.5-11.8 m right of the built
     // centreline, the main grandstand (way 187123419) 39 m left.
@@ -17,7 +17,7 @@
     // 0.2250 put the line on a 370 m diagonal whose first apex was a LEFT.
     startFrac: 0.0000,
     // The scenery (js/circuits/scenery/bahrain.js), dressingExclusions,
-    // elevations and bankZones were authored against 0.2250: keep them in place.
+    // elevations and fractional bankZones keep their authored 0.2250 frame.
     sceneryStartFrac: 0.2250,
     name: "BAHRAIN",
     gp: "Bahrain GP",
@@ -48,14 +48,14 @@
       7.81, 6.32, 5.55, 6.17, 5.12, 2.69, 2.15, 2.84, 1.84, 0.24, -0.13, -0.04]
       .map((rise, i) => ({ s: (i / 48 + 1 - 0.035949) % 1, halfM: 224.46, rise })),
     bankZones: [
-      { frac: 0.0475, angleDeg: 3.0, widthM: 120 },   // T1
-      { frac: 0.1166, angleDeg: 3.0, widthM: 100 },   // T4
-      { frac: 0.3373, angleDeg: 4.0, widthM: 220 },   // T5-T7 sweep
+      { turn: 1, angleDeg: 3.0, widthM: 120 },
+      { turn: 4, angleDeg: 3.0, widthM: 100 },
+      { turn: 6, angleDeg: 4.0, widthM: 360 },   // T5-T7 sweep: one taper across the three apexes
       { frac: 0.4064, angleDeg: 3.5, widthM: 190 },
       // F1 describes this left-hander as off-camber. Keep the authored
       // nominal magnitude, anchored to the numbered turn with adverse roll.
       { turn: 10, angleDeg: -3.0, widthM: 130 },
-      { frac: 0.9799, angleDeg: 3.0, widthM: 100 },   // final right
+      { turn: 15, angleDeg: 3.0, widthM: 100 },
     ],
 
     // ── Per-circuit data (this def is its single home; the engine reads it off the built def) ──

@@ -54,11 +54,6 @@ const TrackDetail = (function () {
     }
   }
 
-  // treesHi stamps the pack's tree LOD0s (nature.js bakedTree): a model wait that reads a scenery closure's source
-  // for the ids it names (Assets.modelsReady(ms, src)) is handed these too, so the models are resident in time.
-  const TREE_MODELS = Object.freeze(["pine_lod0", "tree_lod0", "palm_lod0"]);
-  const modelHint = (features) => (features && features.treesHi ? TREE_MODELS.map((id) => ` "${id}"`).join("") : "");
-
   // ---- crowd3d: a seated spectator in the crowd-body envelope ---------------------------------------------------
   // Canonical space as nature.js crowdBank's box ([0.55, 1, 0.5] about the origin): x = r (across, `face` = the
   // direction of the track), y = u, z = t (along the row). The instance scale and colour are crowdBank's own, so
@@ -340,6 +335,7 @@ const TrackDetail = (function () {
     const f = d.features, far = !!f.farTerrain && !track.def.street, mask = [];
     // A road drawn unchunked may be re-chunked later (game.js quality recovery): it chunks track.roadDrawGeo.
     const chunkRibbons = !!(opts && opts.chunkRibbons && G.createChunkedMesh);
+    let hasOf, has;   // inst(): the batch list's model#count set, built once per list
     let kerb = null;   // { idx: the road's index array, i0, i1: its flat-kerb triangle range, prof: the profiled buffer }
     if (f.kerbProfile) track._kerb = (out) => {
       // core/mesh.js buildKerbs' constants: KW / KH0 from TrackMesh.kerbDims, the one home (#7611 A4).
@@ -383,9 +379,16 @@ const TrackDetail = (function () {
       },
       // An instanced batch's options (crowd: the seated figures draw with TLX's CROWD LIFE vertex stage; other
       // backends ignore it); its placements join the mask (their triangles never reach propsGeo).
-      inst(b) {
+      inst(b, all) {
         if (far) mask.push(batchXZ([b]));
-        return String(b.model).startsWith("crowd-fig|") ? { cellSize: 72, crowd: true } : { cellSize: 72 };
+        // opts.lod: the plain spec the backend's LodSelect.attachOpts reads (it is not in the worker, #9565 m2). twin:
+        // this _lod0 batch has its _lod1 twin (same placements); coarse: this is that twin (WGX, which bands nothing,
+        // draws it empty so the _lod0 batch alone draws every tree).
+        if (hasOf !== all) { hasOf = all; has = new Set(all.map((x) => x.model + "#" + x.count)); }
+        const m = String(b.model);
+        const tw = (a, z) => m.includes(a) && has.has(m.replace(a, z) + "#" + b.count);
+        const lod = { model: m, count: b.count, level: d.level, twin: tw("_lod0", "_lod1"), coarse: tw("_lod1", "_lod0") };
+        return m.startsWith("crowd-fig|") ? { cellSize: 72, crowd: true, lod } : { cellSize: 72, lod };
       },
       // The deferred floor upload: the heightfield ring, or the flat floor when it fails or validates false.
       floor(floorGeo) {
@@ -399,7 +402,7 @@ const TrackDetail = (function () {
     };
   }
 
-  return { NAMES, normalize, page, resolve, config, attach, crowdFigure, crowdMat, TREE_MODELS, modelHint, CROWD_NEAR_M, POSES,
+  return { NAMES, normalize, page, resolve, config, attach, crowdFigure, crowdMat, CROWD_NEAR_M, POSES,
            farTerrain, FAR, kerbRibbon };
 })();
 Object.freeze(TrackDetail);

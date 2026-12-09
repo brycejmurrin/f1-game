@@ -33,6 +33,19 @@ before(async () => {
 });
 after(() => { if (g) g.close(); });
 
+test("SC leader holds queue pace while a serviced car is on the Bahrain exit ribbon", async () => {
+  const { G } = g;
+  const rc = g.sandbox.RaceControl;
+  const pitting = { s: 115, x: 11, prog: G.track.total + 115, pitState: "out" };
+  const leader = { s: 10, x: 0, prog: G.track.total + 10 };
+  const cap = () => rc.scQueueFrac(leader, [pitting, leader], G.track.total, pitting, G.vTop(), G.pits.outsideQueue);
+  assert.equal(G.pits.inLane(pitting), false, "past the painted exit line");
+  assert.equal(G.pits.held(pitting), true, "still on the exit segment");
+  assert.equal(cap(), 0.45);
+  pitting.x = 0;
+  assert.equal(cap(), 0.60, "an already merged car at the same station belongs to the queue");
+});
+
 test("a tyre fitted after the actual flag cannot erase compound DSQ at natural results", async () => {
   const game = await createGame({ track: ID, carMeshes: false, storage: { tyreWear: "real", team: 4 } });
   try {

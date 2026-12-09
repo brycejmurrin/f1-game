@@ -18,6 +18,7 @@ import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { DOM_SRC } from "../helpers/dom-vm.mjs";
 const SRC = readFileSync(join(ROOT, "js/perf/metrics-overlay.js"), "utf8");
 // The painter + snapshot() are LAZY_PERF (#4978 row 3); a harness that wants them loads both.
 const PANEL = readFileSync(join(ROOT, "js/perf/metrics-panel.js"), "utf8");
@@ -43,6 +44,9 @@ function load(opts) {
     __apex: opts.apex,
   };
   const ctx = vm.createContext(sandbox);
+  // Dom.paintPressed (#9652): dom.js alone, not loadDom — its SettingsDefaults would turn the pinned
+  // "auto"/fallback rows below into the page's table defaults (metricsPos is "left" there).
+  vm.runInContext(DOM_SRC, ctx, { filename: absSrc("js/ui/dom.js") });
   seedLog(ctx);
   seedStore(ctx);   // metrics.js persists through GameStore.store's raw lane, over the fake localStorage above
   vm.runInContext(SRC, ctx, { filename: absSrc("js/perf/metrics-overlay.js") });
@@ -137,6 +141,48 @@ test("snapshot keeps frame EMA off the governor budget", () => {
   assert.equal(s.budget, 22.2);
   assert.equal(s.fps, 59.9);
   assert.equal(s.tier, 2);
+});
+
+test("GOV paints work milliseconds in both layouts regardless of the desktop draw target", () => {
+  const pressure = ["js/perf/render-rate.js", "js/perf/governor.js"].map((path) =>
+    ({ path, source: readFileSync(absSrc(path), "utf8") }));
+  const el = () => ({
+    dataset: {}, children: [], style: { getPropertyValue: () => "" },
+    setAttribute() {}, addEventListener() {}, appendChild(child) { this.children.push(child); },
+  });
+  for (const [target, size, draws] of [["60", "s", 600], ["60", "l", 600], ["display", "l", 1440]]) {
+    const body = el();
+    let stopped = false;
+    const { M, ctx } = load({ window: { innerWidth: 1440 },
+      document: { body, documentElement: el(), createElement: el },
+      LoopHealth: { state: () => ({ stopped, frames: 1440 }) } });
+    for (const { path, source } of pressure) vm.runInContext(source, ctx, { filename: absSrc(path) });
+    const [rate, governor] = vm.runInContext("[RenderRate, PerfGov]", ctx);
+    rate.init({ isMobile: false });
+    rate.setDesktopTarget(target);
+    governor.init({ getRenderScale: () => 1 });
+    governor.sentinelArm(true);
+    governor.setAutoRes(false);
+    governor.setTierHold(true);
+    const ms = 1000 / 144;
+    for (let i = 0; i < 1440; i++) {
+      governor.tick(ms, rate.drew());
+      rate.observe(ms);
+      rate.gate(ms / 1000, ms, false, true);
+    }
+    assert.equal(rate.drawCount(), draws, "the target changes draws even when callback intervals match");
+    M.setSize(size);
+    M.set(true);
+    const rows = () => body.children[0].children[1].textContent.split("\n");
+    const work = () => rows().find((line) => line.startsWith("work"))
+      .replace(":", "").split(" ").filter(Boolean).join(" ");
+    assert.equal(work(), "work 6.9 ms");
+    assert.equal(rows().some((line) => line.startsWith("fps")), false);
+    assert.equal(M.snapshot().fps, 144, "the compatibility estimate stays available to callers");
+    stopped = true;
+    M.set(true);
+    assert.equal(work(), "work STOPPED");
+  }
 });
 
 test("snapshot uses probe(), never obs()", () => {

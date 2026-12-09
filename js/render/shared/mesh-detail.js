@@ -682,7 +682,7 @@ const MeshDetail = (function () {
     // corner fans where ≥3 creases meet
     for (const [v, list] of arcs) {
       const used = new Uint8Array(list.length), loop = [];
-      let cur = 0, wNext = list[0].w1;
+      let wNext = list[0].w1;
       used[0] = 1; loop.push(...list[0].row);
       let ok = true;
       for (let n = 1; n < list.length; n++) {
@@ -693,7 +693,7 @@ const MeshDetail = (function () {
           if (list[q].w1 === wNext) { j = q; rev = true; break; }
         }
         if (j < 0) { ok = false; break; }
-        used[j] = 1; cur = j;
+        used[j] = 1;
         const r = rev ? list[j].row.slice().reverse() : list[j].row;
         loop.push(...r);
         wNext = rev ? list[j].w0 : list[j].w1;

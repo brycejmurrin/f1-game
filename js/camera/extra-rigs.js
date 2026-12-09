@@ -27,7 +27,7 @@ const ExtraRigs = (function () {
   const byScoreAsc = (x, y) => x.score - y.score;
   let _droneSideSign = 0;
   let _droneFlipHold = 0;        // seconds of fast catch-up left after a bend-side flip
-  let _autoPrev = -1;            // camMode restored after a pit auto-cut (-1 = idle)
+  const PIT_AUTO_OWNER = {};
   let _autoOn = false;           // we currently hold an ephemeral pitwall cut
   let _wasInPit = false;
   let _vScale = 1;               // vTop()/VMAX, latched by tickPitAuto(G) for pickRival's crawl floor
@@ -265,8 +265,15 @@ const ExtraRigs = (function () {
     if (!mode || mode === "drone") { _droneLive = false; _droneSideSign = 0; _droneFlipHold = 0; }
   }
 
-  /** A new session: drop the pit auto-cut bookkeeping (quitting mid auto-cut left it armed). */
-  function resetAuto() { _autoOn = false; _autoPrev = -1; _wasInPit = false; peEnd(_peG); _peDone = false; }
+  function releasePitAuto(G) {
+    if (!_autoOn) return null;
+    _autoOn = false;
+    const previous = G.camMode;
+    G.setCamMode(_pitIdx, { owner: PIT_AUTO_OWNER, release: true, persist: false });
+    return G.camMode !== previous ? CamModes.CAM_MODES[G.camMode]?.id || null : null;
+  }
+
+  function resetAuto(G) { releasePitAuto(G); _wasInPit = false; peEnd(_peG); _peDone = false; }
 
   function inPit(c) {
     return !!(c && c.pitState && c.pitState !== "none");
@@ -295,43 +302,22 @@ const ExtraRigs = (function () {
     const nowIn = inPit(G.player);
     const modes = CamModes.CAM_MODES;
     if (modes !== _pitModes) { _pitModes = modes; _pitIdx = modes.findIndex(_isPitwall); }
-    const pitIdx = _pitIdx;
-    if (!enabled) tickPitEntry(G, store);
-    else peEnd(G);   // PIT WALL auto on mid-shot owns the lane (#7350)
-    if (pitIdx < 0) { _wasInPit = nowIn; return null; }
-    if (!enabled) {
-      if (_autoOn) { _autoOn = false; _autoPrev = -1; }
-      _wasInPit = nowIn;
-      return null;
-    }
-    if (nowIn && !_wasInPit) {
-      // Entering the pits — ephemeral cut to pitwall unless already there.
-      if (G.camMode !== pitIdx) {
-        _autoPrev = G.camMode;
-        if (typeof G.setCamMode === "function") G.setCamMode(pitIdx, { persist: false });
-        else G.camMode = pitIdx;
-        _autoOn = true;
-        _wasInPit = nowIn;
-        return "pitwall";
-      }
-      _autoOn = false; _autoPrev = -1;
-    } else if (!nowIn && _wasInPit && _autoOn && _autoPrev >= 0) {
-      const restore = _autoPrev;
-      _autoPrev = -1; _autoOn = false;
-      if (G.camMode === pitIdx) {
-        if (typeof G.setCamMode === "function") G.setCamMode(restore, { persist: false });
-        else G.camMode = restore;
-        _wasInPit = nowIn;
-        return (modes[restore] || {}).id || null;
-      }
-    } else if (!nowIn) {
-      _autoOn = false; _autoPrev = -1;
-    } else if (_autoOn && G.camMode !== pitIdx) {
-      // Player manually left pitwall while still in the pits — release the hold.
-      _autoOn = false; _autoPrev = -1;
-    }
+    const entered = nowIn && !_wasInPit;
     _wasInPit = nowIn;
-    return null;
+    if (!enabled) {
+      if (_autoOn && nowIn) _peDone = true;   // disabling an active lane view must not start the shorter entry shot
+      const restored = releasePitAuto(G);
+      tickPitEntry(G, store);
+      return restored;
+    }
+    peEnd(G);   // PIT WALL auto on mid-shot owns the lane (#7350)
+    if (!nowIn) return releasePitAuto(G);
+    if (!entered || _pitIdx < 0 || G.camMode === _pitIdx || typeof G.setCamMode !== "function") return null;
+    // The temporary view yields to phone, WATCH and XR owners and ends on an explicit camera pick.
+    _autoOn = true;
+    const previous = G.camMode;
+    G.setCamMode(_pitIdx, { owner: PIT_AUTO_OWNER, priority: -1, transient: true, consumeCycle: false, persist: false });
+    return G.camMode !== previous ? "pitwall" : null;
   }
 
   /* PIT-ENTRY SHOT (#4745 D): on a called stop's entry road (sA→sIn), up to PE_S from a fixed eye at the entry line

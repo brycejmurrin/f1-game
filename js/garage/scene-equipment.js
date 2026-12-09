@@ -123,10 +123,24 @@ function tyreTrolley(out, x, z, comps, c1) {
   block(out, x + 0.30, 0.42, z + 1.50, 0.10, 0.14, 0.06, STEEL_DIM);                // blanket controller
   for (let l = 0; l < 4; l++) block(out, x + 0.30 + (l % 2 ? 0.04 : -0.04), 0.50 + (l < 2 ? 0.04 : -0.02), z + 1.565, 0.012, 0.012, 0.005, l % 3 ? [0.2, 0.9, 0.3] : [0.9, 0.5, 0.1]);   // status LEDs
 }
-function toolChest(out, x, z, c1) {
-  const s = x > 0 ? -1 : 1;
+function toolChestBody(out, x, z, c1) {
   block(out, x, 0.62, z, 0.36, 0.52, 0.80, scale(c1, 0.55));
   block(out, x, 1.16, z, 0.38, 0.03, 0.82, STEEL);
+}
+// Keep the trackside drawers and wheels within the baked pit bay budget.
+function toolChestLite(out, x, z, c1) {
+  const s = x > 0 ? -1 : 1;
+  toolChestBody(out, x, z, c1);
+  for (let d = 0; d < 4; d++) {
+    block(out, x + s * 0.37, 0.26 + d * 0.24, z, 0.012, 0.09, 0.72, scale(STEEL, 0.8));
+    block(out, x + s * 0.39, 0.26 + d * 0.24, z, 0.010, 0.02, 0.20, scale(STEEL, 1.15));   // drawer pull
+  }
+  for (let w = 0; w < 4; w++)
+    cyl(out, x + (w % 2 ? 0.26 : -0.26), 0, z + (w < 2 ? 0.6 : -0.6), 0.05, 0.10, DARK, 6);
+}
+function toolChest(out, x, z, c1) {
+  const s = x > 0 ? -1 : 1;
+  toolChestBody(out, x, z, c1);
   for (let d = 0; d < 4; d++) {
     block(out, x + s * 0.37, 0.26 + d * 0.24, z, 0.012, 0.09, 0.72, scale(c1, 0.32));
     ex("pull", out, x, z, s, d) || block(out, x + s * 0.39, 0.28 + d * 0.24, z, 0.010, 0.015, 0.24, STEEL, MAT.METAL);   // EXTREME: a round pull
@@ -400,6 +414,6 @@ function buildEquipment(g, liv, ctx) {
 
 
   // COMPOUND, starterCart, tyreTrolley and rearJack are exported for the garage-mesh tests.
-  return { RUBBER, FAN, SCREEN, COMPOUND, trophyCabinet, noseTrolley, wheelGunDock, radioRack, starterCart, tyreTrolley, toolChest, rearJack, wheelGun, hoseReel, wingRack, extinguisher, rollingStool, floorFan, serviceRig, monitorGantry, wheelDolly, build: buildEquipment };
+  return { RUBBER, FAN, SCREEN, COMPOUND, trophyCabinet, noseTrolley, wheelGunDock, radioRack, starterCart, tyreTrolley, toolChest, toolChestLite, rearJack, wheelGun, hoseReel, wingRack, extinguisher, rollingStool, floorFan, serviceRig, monitorGantry, wheelDolly, build: buildEquipment };
 })();
 if (typeof window !== "undefined") window.GarageEquipment = GarageEquipment;

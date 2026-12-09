@@ -346,13 +346,18 @@ test("serve-http /healthz and /mcp stay on loopback", async () => {
   }
 });
 
-test("apex_verify_change_fast classifies --fast partial (exit 2) as ok", () => {
-  const src = fs.readFileSync(MCP, "utf8");
-  assert.match(
-    src,
-    /name === "apex_verify_change_fast" \? new Set\(\[0, 2\]\)/,
-    "partial is the success outcome of --fast when browser groups remain",
-  );
+test("apex_verify_change_fast preserves a producer refusal instead of accepting exit 2", () => {
+  const result = callCli("apex_verify", { operation: "fast", sync: true }, {
+    APEX_MCP_MOCK: "0", GIT_DIR: path.join(ROOT, "scratch", "absent-verification-fixture.git"),
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1, result.stdout);
+  const body = JSON.parse(result.stdout);
+  assert.equal(body.ok, false);
+  assert.equal(body.exit, 2);
+  assert.equal(body.out.verdict, "no-deploy-base");
+  assert.equal(typeof body.error, "string");
+  assert.equal(body.error, body.out.error);
 });
 
 test("browser tool loopback url → url_not_supported in v1", () => {

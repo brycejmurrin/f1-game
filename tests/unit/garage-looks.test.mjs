@@ -12,6 +12,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 
@@ -207,6 +208,7 @@ function pickerHarness(soundOn = false) {
     GarageCrew: { LOOKS: ["classic", "pitstop"], look: () => "classic", setLook: (id) => calls.push(["crew", id]) },
     GarageScene: { MOODS: { shipped: {}, night: {} }, mood: () => "shipped", setMood: (id) => calls.push(["mood", id]) },
   });
+  loadDom(ctx);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(src.slice(start, end), ctx);
   vm.runInContext("buildLookRows", ctx)(opts);
   return { opts, calls, focused, rebuilds: () => rebuilds, ticks: () => ticks };

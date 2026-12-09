@@ -36,7 +36,7 @@ const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/t
 const TSL = THREE.TSL;
 seedTlxUtil();
 for (const f of ["js/render/three/tlx-util.js", "js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js",
-  "js/render/three/tsl-viewport.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-lit.js",
+  "js/render/three/tsl-viewport.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-lit.js",
   "js/render/three/tsl-aa.js", "js/render/three/tsl-gi.js", "js/render/three/tsl-post.js", "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js",
   "js/render/three/tlx-shadow-math.js", "js/render/three/tlx-shadow.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
@@ -523,6 +523,7 @@ test("a WebGPU garage photo draws once into a readable target after a race", asy
     const draws = []; let target, blits = 0;
     const sandbox = {
       _captureSource: "post", _captureDraw: false, _softBlit: soft, _blitRT: garage, post: { captureTarget: () => race },
+      _displayCanvas: soft ? { width: 1, height: 1 } : null,
       ownGL: null, renderer: { backend: {}, setRenderTarget(rt) { target = rt; }, readRenderTargetPixelsAsync() {} },
       _xr: { paint: () => false },   // no eyes latched: the flat path (tlx-xr.js, #7875 PR B3)
       _readLdr: async rt => { assert.equal(rt, garage); return {w: 1, h: 1, data: [41, 52, 63, 255]}; },

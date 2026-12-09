@@ -2375,6 +2375,471 @@ const CarBodyGeom = (function () {
     };
   }
 
+  // POD INLETS AND FLOOR EDGE (#9660 m1, pure move from car3d.js buildOne): per side, the sidepod inlet mouth
+  // (engine style), the floor fences, edge lip, gurney, scroll and skids.
+  function buildPodInlets(out, { podGeom, anchors, engStyle, engTier, c1, floorStyle, rideDY, railTop, railAt, floorEdgeAt, zone, accentC }) {
+    const CF = SURFACES.carbon;   // an alias keeps the move inside the eager byte wall
+    const engInlet = engStyle && engStyle.inlet != null ? engStyle.inlet
+                   : (engTier === 2 ? 2 : engTier === 0 ? 0 : 1);
+    for (const s of [-1, 1]) {
+      const inlet = podGeom.inlet;
+      if (!podGeom.conceptInlet && !anchors.podSculpt) {
+        if (engInlet === 0) {
+          // Letterbox: the shallowest duct on the grid, and no lip at all.
+          addInletMouth(out, s * inlet.x, inlet.y, inlet.z,
+                        inlet.width * 0.75, inlet.height * 0.38, c1, 0.034, 0);
+        } else if (engInlet === 2) {
+          addInletMouth(out, s * inlet.x, inlet.y, inlet.z,
+                        inlet.width * 0.92, inlet.height * 0.82, c1, 0.075, 0.016);
+          // Splitter bar across the throat — a wide mouth needs one or it reads
+          // as a missing panel rather than a radiator.
+          addBox(out, s * inlet.x, inlet.y, inlet.z - 0.030,
+                 inlet.width * 0.86, 0.012, 0.014, CARBON, CF);
+        } else if (engInlet === 3) {
+          for (const dx of [-1, 1])
+            addInletMouth(out, s * (inlet.x + dx * inlet.width * 0.22), inlet.y, inlet.z,
+                          inlet.width * 0.34, inlet.height * 0.88, c1, 0.060, 0.010);
+        } else {
+          // Reverse-P (2026 field majority): tall inboard stem, not a square scoop.
+          addInletMouth(out, s * (inlet.x - inlet.width * 0.12),
+                        inlet.y + inlet.height * 0.08, inlet.z,
+                        inlet.width * 0.48, inlet.height * 0.88, c1, 0.055, 0.012);
+        }
+      }
+      const fenceN = Math.max(0, Math.min(10, Math.round(floorStyle.fences)));
+      const fenceH = Math.max(0.6, Math.min(2.25, floorStyle.fenceH));
+      const fenceStep = fenceN > 1 ? 1.08 / (fenceN - 1) : 0;
+      // Floor fences sit outboard of the pod and stay under the sponsor board
+      // (yFrac 0.32..0.80) so a side ray hits the board first (body-split);
+      // tall STYLE fences climbed to 0.58, into the board (#3111 F14).
+      const fenceCap = (z) => {
+        const pod = anchors.podAt(z);
+        const frac = 0.28 + 0.02 * Math.max(0, Math.min(1, (fenceH - 1.0) / 1.25));
+        return pod.bottom + frac * (pod.top - pod.bottom);
+      };
+      // One capped top line for the row (each fence capped itself off the stepped pod bottom: a
+      // 99-210 mm staircase), straight nose-to-tail and dropped under every cap. The ends stay
+      // upright plates (Bryce 2026-10-20: crisp fence edges; only the rail is smoothed).
+      const fz0 = 0.515, fz1 = 0.325 - (fenceN - 1) * fenceStep;
+      const capLine = (z) => fenceCap(fz0) + (fenceCap(fz1) - fenceCap(fz0)) * (fz0 - z) / (fz0 - fz1);
+      let capDrop = 0;
+      for (let i = 0; i < fenceN; i++) for (const dz of [0.095, 0, -0.095]) capDrop = Math.max(capDrop, capLine(0.42 - i * fenceStep + dz) - fenceCap(0.42 - i * fenceStep + dz));
+      const fenceTop = (z) => Math.max(railTop(z) + 0.018, Math.min(0.160 + rideDY + 0.132 * fenceH, capLine(z) - capDrop));
+      zone("floor", () => { for (let i = 0; i < fenceN; i++) {
+        const fz = 0.42 - i * fenceStep;
+        addStationLoft(out, [0.095, -0.095].map((dz) => {   // seated on the rail, overhanging its face by 8 mm
+          const z = fz + dz, u = (0.095 - dz) / 0.19;
+          const r = railAt(z), w = 0.028 - 0.006 * u, x = s * (r.x + r.w / 2 + w / 2 - 0.008);
+          const yb = railTop(z) + 0.0006, yt = fenceTop(z);
+          return [[x - w / 2, yb, z], [x + w / 2, yb, z], [x + w / 2, yt, z], [x - w / 2, yt, z]];
+        }), CARBON);
+      } });
+      const edgeLip = Math.max(0, Math.min(2, floorStyle.edgeLip || 0));
+      if (edgeLip > 0) {
+        const ef = floorEdgeAt(0.50), er = floorEdgeAt(-1.10);
+        addSpan(out,
+          { z: 0.50, x: s * (ef + 0.006), y: 0.080 + rideDY,
+            w: 0.014, h: 0.038 + 0.028 * edgeLip },
+          { z: -1.10, x: s * (er + 0.006), y: 0.094 + rideDY,
+            w: 0.012, h: 0.034 + 0.026 * edgeLip },
+          CARBON, null, CF);
+        addBeveledSpan(out,
+          { z: 0.50, x: s * (ef + 0.030 + 0.055 * edgeLip), y: 0.118 + rideDY,
+            w: 0.038 + 0.065 * edgeLip, h: 0.012 + 0.006 * Math.max(0, edgeLip - 1) },
+          { z: -1.10, x: s * (er + 0.028 + 0.050 * edgeLip), y: 0.138 + rideDY,
+            w: 0.032 + 0.058 * edgeLip, h: 0.010 + 0.005 * Math.max(0, edgeLip - 1) },
+          0.004, accentC, null, SURFACES.paint);
+      }
+      if (Math.round(floorStyle.gurney || 0) > 0) {
+        const er = railAt(-1.12).x;   // sits on the rail top, wherever the tyre tuck put it
+        addBox(out, s * (er + 0.012), railTop(-1.12) + 0.011, -1.12,
+               0.026, 0.024, 0.014, CARBON, CF);
+      }
+      if (Math.round(floorStyle.scroll || 0) > 0) {
+        const es = floorEdgeAt(-1.12), et = floorEdgeAt(-1.38);
+        addSpan(out,
+          { z: -1.08, x: s * (es + 0.010), y: 0.128 + rideDY, w: 0.022, h: 0.028 },
+          { z: -1.38, x: s * (et + 0.016), y: 0.172 + rideDY, w: 0.018, h: 0.050 },
+          CARBON, null, CF);
+      }
+      const TI = [0.62, 0.60, 0.56];
+      const skids = Math.max(0, Math.min(2, Math.round(floorStyle.skid || 0)));
+      for (let i = 0; i < skids; i++) {
+        const sz = 0.30 - i * 1.10;
+        const z0 = sz + 0.16, z1 = sz - 0.16;
+        addSpan(out,
+          { z: z0, x: s * (floorEdgeAt(z0) - 0.09), y: 0.062 + rideDY, w: 0.20, h: 0.010 },
+          { z: z1, x: s * (floorEdgeAt(z1) - 0.09), y: 0.062 + rideDY, w: 0.20, h: 0.010 },
+          CARBON, null, CF);
+        addBox(out, s * (floorEdgeAt(sz) - 0.09), 0.050 + rideDY, sz, 0.145, 0.014, 0.22,
+               TI, SURFACES.metal);
+        for (const bz of [sz + 0.09, sz - 0.09]) {
+          addBox(out, s * (floorEdgeAt(bz) - 0.012), 0.070 + rideDY, bz, 0.014, 0.008, 0.014,
+                 [0.50, 0.48, 0.44], SURFACES.metal);
+        }
+      }
+    }
+  }
+
+  // REAR ASSEMBLY (#9660 m2, pure move from car3d.js buildOne): endplates, rear wing and tip fins, the fin sail,
+  // swan neck / pylons, T-vane, beam wings, monkey seat, DRS pod and rail, rain light, diffuser and gearbox.
+  // It reads buildExhaust's three tip numbers. Not built for the cockpit (the caller skips it).
+  function buildRearAssembly(out, { aLvl, aeroStyle, aDrs, aBeam, teamStyle, c1, c2, accentC, rearC, endplateC, wingSurf, wingCarbon, finTail, bodyDetails, floorStyle, gbStyle, gbTier, exhTipRForLamp, exhTipLowY, exhSleeveTopY }) {
+    const CF = SURFACES.carbon, PT = SURFACES.paint;   // aliases keep the move inside the eager byte wall
+    const rwLift = (aLvl - 2) * 0.045;        // gentler vertical shift (beam-wing ref)
+    const _ep    = endplateGeom(aLvl, aeroStyle);
+    const epSY   = _ep.sy;   // grows with lvl + rearSweep + fin (side silhouette)
+    const epCY   = _ep.cy;
+    for (const s of [-1, 1]) {   // rounded build: a shaped plate with its crown (CarShade.endplate)
+      if (shadeFlags.round) CarShade.endplate(out, _ep, s, endplateC || DARK, rearC, wingSurf, addTri); else addBeveledSpan(out,
+        { z: _ep.front.z, x: s*0.50, y: _ep.front.cy, w: 0.040, h: _ep.front.sy, t: 0.58 },
+        { z: _ep.rear.z, x: s*0.50, y: _ep.rear.cy, w: 0.040, h: _ep.rear.sy, t: 0.72 },
+        0.012, endplateC || DARK);
+      // Endplate WINDOWS + louvres. The old 18 mm flush slots sat inside the
+      // plate thickness and read as a blank black slab from wingRear. Proud
+      // raked cuts catch the bay light; two larger recesses read as DRS
+      // cut-outs (void, not painted lines).
+      // epChord (B·D3c concept plates): plain, short plates with no cut-outs.
+      if (!aeroStyle.epChord) for (let i = 0; i < (teamStyle.wingStyle.clean ? 0 : 2); i++) {
+        const wy = epCY + epSY * 0.12 - i * 0.11;
+        addSpan(out, { z: -2.18, x: s * 0.538, y: wy + 0.028, w: 0.028, h: 0.055, t: 0.78 },
+                     { z: -2.46, x: s * 0.522, y: wy - 0.012, w: 0.022, h: 0.042, t: 0.62 },
+                INTAKE, null, CF);
+      }
+      if (!aeroStyle.epChord) for (let i = 0; i < (teamStyle.wingStyle.clean ? 0 : 5); i++) {
+        const ly = epCY + epSY * 0.42 - i * 0.048;
+        addSpan(out, { z: -2.20, x: s * 0.536, y: ly + 0.014, w: 0.022, h: 0.022, t: 0.82 },
+                     { z: -2.42, x: s * 0.524, y: ly - 0.012, w: 0.018, h: 0.018, t: 0.64 },
+                INTAKE, null, CF);
+      }
+      if (!shadeFlags.round) addBeveledSpan(out,
+        { z: _ep.front.z, x: s*0.50, y: _ep.front.top, w: 0.046, h: 0.018, t: 0.70 },
+        { z: _ep.rear.z, x: s*0.50, y: _ep.rear.top, w: 0.046, h: 0.018, t: 0.85 },
+        0.006, rearC, null, wingSurf);
+    }
+    const rearSweep = Math.max(-0.06, Math.min(0.20, aeroStyle.rearSweep));
+    const rearTaper = Math.max(0.72, Math.min(1.08, aeroStyle.rearTaper));
+    const crownY = _ep.rear.top - 0.018;
+    const upperTrailY = crownY - (aLvl >= 4 || aDrs ? 0.075 : 0);
+    const rm = rearMainOf(upperTrailY, aeroStyle, _ep);   // the main plane section (rwGap moves it)
+    const rearWing = (zLead, yLead, zTrail, yTrail, half, thick, col, scale, lift) =>
+      addWingFoil(out, {
+        zLead, yLead, zTrail, yTrail, half, thick,
+        taper: rearTaper, sweep: rearSweep * (scale == null ? 1 : scale), rise: 0,
+        attachHalf: 0.50, bowl: aeroStyle.rwBowl || 0, ...lift,
+      }, teamStyle.wingStyle.clean && wingCarbon ? CARBON : col, wingSurf);
+    // B·D3c rear tip lift (rwRise + rwCurve): the main plane takes the same
+    // lift as the flown RW Flap (solveFlapsGeom), and each endplate grows a
+    // tip fin over the wing's chord to meet the raised tips.
+    const rLift = shapeLift(aeroStyle, "rear"), rTip = (rLift.rise || 0) + (rLift.rise2 || 0);
+    // rwSpoon (opt-in, 0 = shipped): the 2022 SPOON main plane (Ferrari
+    // F1-75, Red Bull RB18 low-drag): deep chord at the centre, scooped-down
+    // narrow tips. Absent keeps the shipped call exactly.
+    const aSpoon = Math.max(0, Math.min(1, +(aeroStyle && aeroStyle.rwSpoon) || 0));
+    if (aSpoon) addWingFoil(out, {
+      zLead: -2.30 + 0.04 * aSpoon, yLead: upperTrailY - 0.270, zTrail: -2.52 - 0.03 * aSpoon,
+      yTrail: upperTrailY - 0.225, half: 0.51, thick: 0.026, taper: rearTaper,
+      sweep: rearSweep * 0.8, rise: -0.070 * aSpoon, chordTaper: 0.55 * aSpoon,
+      teCurve: 0.05 * aSpoon, attachHalf: 0.50,
+    }, c1, wingSurf);
+    else rearWing(rm[0], rm[1], rm[2], rm[3],
+      0.51, 0.024, c1, 0.8, rLift);
+    if (rTip > 0) for (const s of [-1, 1]) {
+      const zM = Math.min(-2.22, _ep.front.z - 0.03), f = (zM - _ep.front.z) / (_ep.rear.z - _ep.front.z);
+      const topM = _ep.front.top + (_ep.rear.top - _ep.front.top) * f, ov = 0.012;
+      const fin = (z, top, h) => ({ z, x: s * 0.50, y: top - ov + (h + ov) / 2, w: 0.036, h: h + ov });
+      // Starts on the plate crown 12 cm ahead of the wing, and stands 8 mm
+      // proud of the plate's trailing face so a swept tip never overhangs it.
+      const z0 = Math.min(zM + 0.12, _ep.front.z - 0.005), top0 = _ep.front.top + (_ep.rear.top - _ep.front.top) * (z0 - _ep.front.z) / (_ep.rear.z - _ep.front.z);
+      addSpan(out, fin(z0, top0, 0.004), fin(zM, topM, rTip * 0.80), endplateC || DARK);
+      addSpan(out, fin(zM, topM, rTip * 0.80), fin(_ep.rear.z - 0.008, _ep.rear.top, rTip + 0.012), endplateC || DARK);
+      if ((aeroStyle.epTip || 0) >= 2) addSpan(out,
+        { z: -2.50, x: s * 0.50, y: _ep.rear.top + rTip - 0.012, w: 0.042, h: 0.064 },
+        { z: _ep.rear.z - 0.012, x: s * 0.50, y: _ep.rear.top + rTip - 0.012, w: 0.042, h: 0.064 }, accentC);
+    }
+    // A flat wing (KEEL) has no tip fin: as the sheet draws it, each plate's
+    // trailing edge carries a tall accent stripe instead.
+    else if ((aeroStyle.epTip || 0) >= 2) for (const s of [-1, 1]) {
+      const h = _ep.rear.sy * 0.62, y = _ep.rear.top - 0.006 - h * 0.5;
+      addSpan(out, { z: _ep.rear.z + 0.07, x: s * 0.50, y, w: 0.054, h },
+                   { z: _ep.rear.z - 0.016, x: s * 0.50, y, w: 0.054, h }, accentC);
+    }
+    // Preview sharkfin (2017 style): the fin runs on as a sail whose foot ends
+    // 8 mm into the main plane, instead of a 30 cm cut face 0.45 m short of the
+    // wing. foilAt is the main plane's own section (same spec as rearWing above),
+    // 30 % back along the centreline chord, so low-downforce wings are met too.
+    if (finTail) {
+      const m = foilAt({ zLead: rm[0], yLead: rm[1], zTrail: rm[2], yTrail: rm[3],
+        half: 0.51, thick: 0.024, taper: rearTaper, sweep: rearSweep * 0.8, rise: 0, attachHalf: 0.50 }, 0, 0.30);
+      const sailR = { z: m.z, y: m.y + m.h + 0.046, w: 0.010, h: 0.108 }, sz = m.z;
+      const crestS = { z: sz, y: sailR.y + sailR.h * 0.5 + 0.004, w: 0.012, h: 0.010 };
+      if (shadeFlags.round && shadeFlags.coverHi) {
+        CarShade.loft(out, finTail.blade, sailR, c1, addTri, { n: 10 });
+        CarShade.loft(out, finTail.crest, crestS, accentC, addTri, { n: 8 });
+      } else {
+        addSpan(out, finTail.blade, sailR, c1);
+        addSpan(out, finTail.crest, crestS, accentC);
+      }
+    }
+    const aSwan = aeroStyle && aeroStyle.swan ? 1 : 0;
+    if (aSwan) {
+      const mainTopY = rm[3] + 0.016;
+      // rwPlanes 1 (B·D3c): the neck ends 8 mm into the main plane's own top skin
+      // there (foilAt, lift included); the shipped constant left it 2.5 cm above.
+      const seat = (aeroStyle.rwPlanes | 0) === 1 ? foilAt({ zLead: rm[0], yLead: rm[1], zTrail: rm[2], yTrail: rm[3],
+        half: 0.51, thick: 0.024, taper: rearTaper, sweep: rearSweep * 0.8, rise: 0, attachHalf: 0.50, ...rLift }, 0.16, 0.64) : null;
+      for (const s of [-1, 1]) {
+        // ...and its foot starts as low as the spine mount's, on the engine cover.
+        addSpan(out, seat ? { z: -1.98, x: s*0.16, y: 0.435, w: 0.048, h: 0.16 } : { z: -1.98, x: s*0.16, y: 0.46, w: 0.048, h: 0.13 },
+                     { z: -2.26, x: s*0.16, y: mainTopY + 0.075, w: 0.036, h: 0.095 }, DARK);
+        addSpan(out, { z: -2.26, x: s*0.16, y: mainTopY + 0.075, w: 0.036, h: 0.060 },
+                     seat ? { z: seat.z, x: s*0.16, y: seat.y + seat.h + 0.016, w: 0.030, h: 0.048 }
+                          : { z: -2.44, x: s*0.16, y: mainTopY + 0.012, w: 0.030, h: 0.048 }, DARK);
+      }
+    } else if (!shadeFlags.round) {   // rounded build: ONE central pylon (below) carries the wing
+      for (const s of [-1, 1]) {
+        // rwPlanes 1: no mid element at epCY, so the pylon climbs to the single flap's underside.
+        // rwPlanes 1: no mid element at epCY, and the single flap's rest pose varies by
+        // recipe, so the pylon ends inside the static main plane instead.
+        const pyTop = (aeroStyle.rwPlanes | 0) === 1 ? rm[1] + (rm[3] - rm[1]) * (0.04 / 0.22) - 0.045 : epCY + 0.01;
+        addSpan(out, { z: -1.98, x: s*0.14, y: 0.46, w: 0.05, h: 0.13 },
+                     { z: -2.34, x: s*0.14, y: pyTop, w: 0.042, h: 0.10 }, DARK);
+      }
+    }
+    if (shadeFlags.round) CarShade.strut(out, [0, 0.44, -1.96], [0, (aeroStyle.rwGap ? (rm[1] + rm[3]) * 0.5 - 0.0075 : upperTrailY - 0.255) - (aeroStyle.rwBowl || 0), -2.40], 0.14, 0.06, DARK, addTri, null, { taper: 0.75, n: 10 }); else addSpan(out, { z: -1.96, x: 0, y: 0.44, w: 0.09, h: 0.14 },
+                 { z: -2.36, x: 0, y: epCY, w: 0.07, h: 0.10 }, DARK);   // central spine mount (rounded: a lens pylon ending in the main plane)
+    const aTvane = aeroStyle && aeroStyle.tvane != null
+      ? (aeroStyle.tvane ? 1 : 0) : (aLvl >= 4 && !aDrs ? 1 : 0);
+    if (aTvane) {
+      const vane = { zLead: -1.935, yLead: epCY + 0.188, zTrail: -2.025, yTrail: epCY + 0.212,
+        half: 0.17, thick: 0.014, taper: 0.90, sweep: 0.018, rise: 0.006 };
+      const mount = bodyDetails ? bodyDetails.tVane(vane) : null;
+      addWingFoil(out, vane, rearC, wingSurf);
+      addBox(out, 0, mount ? (mount.foot + mount.head) / 2 : (0.56 + epCY + 0.19) / 2, -1.98, 0.03, mount ? mount.head - mount.foot : epCY + 0.19 - 0.56, 0.025, DARK);
+    }
+    if (aBeam) {
+      // Prominent beam wing slung low under the main plane, spanning the crash structure.
+      rearWing(-2.36, 0.64 + rwLift * 0.4, -2.58, 0.68 + rwLift * 0.4,
+        0.46, 0.022, c1, 0.65);
+    }
+    // beam2 (opt-in): the 2022-25 TWIN-ELEMENT beam wing (RB19, SF-23):
+    // two stacked planes slung between the diffuser and the main plane,
+    // clear of the rain light (y 0.465-0.625 at z -2.47..-2.60).
+    if (aeroStyle && aeroStyle.beam2) {
+      // The rear endplate stops near y 0.50, above the lower beam, so the
+      // lower beam ends in a small plate hung flush off the endplate's inner
+      // face (x 0.481); the upper beam runs into the endplate itself.
+      addWingFoil(out, { zLead: -2.28, yLead: 0.455, zTrail: -2.44, yTrail: 0.480, half: 0.44,
+        thick: 0.020, taper: rearTaper, sweep: rearSweep * 0.6, rise: 0, attachHalf: 0.47 }, c1, wingSurf);
+      rearWing(-2.42, 0.655, -2.60, 0.690, 0.42, 0.018, CARBON, 0.6);
+      for (const s of [-1, 1]) addBox(out, s * 0.4715, (0.43 + 0.60) / 2, -2.38, 0.022, 0.17, 0.22, endplateC || DARK);
+    }
+    // monkey (opt-in): the 2014-16 MONKEY SEAT (Mercedes W07): a small
+    // twin-plane winglet over the crash structure on a single pylon.
+    if (aeroStyle && aeroStyle.monkey) {
+      // Both planes end mid-endplate (half 0.255); the pylon rises out of
+      // the crash structure (top y 0.58-0.62 at z -2.08..-2.16).
+      addWingFoil(out, { zLead: -2.00, yLead: 0.775, zTrail: -2.17, yTrail: 0.820,
+        half: 0.255, thick: 0.018, taper: 0.92, sweep: 0, rise: 0 }, rearC, wingSurf);
+      addWingFoil(out, { zLead: -2.15, yLead: 0.845, zTrail: -2.28, yTrail: 0.895,
+        half: 0.255, thick: 0.014, taper: 0.92, sweep: 0, rise: 0 }, c1, wingSurf);
+      addBox(out, 0, (0.56 + 0.79) / 2, -2.10, 0.030, 0.23, 0.10, DARK);
+      for (const s of [-1, 1]) addBox(out, s * 0.255, 0.835, -2.14, 0.014, 0.16, 0.31, endplateC || DARK);
+    }
+    // aDrs (active-aero DRS slot flap) is not baked: rearFlap() (car-body-geom.js) flies it as "rearDrs" in rearC.
+    const drsSX = aLvl >= 3 ? 0.16 : 0.13;
+    // DRS pod + slot-gap rail (#3413): pod ABOVE the closed top-flap TE at
+    // crownY, rail IN the rear↔rearDrs slot under the TE half only. Shipping
+    // put both through the flap (rail crownY+3 mm, pod floor on crownY) →
+    // horizontal banding on the wing-preset behind camera. Still crownY-anchored
+    // (not epCY) so a low wing carries them. Heat-sleeve trim at z -2.50
+    // (Cadillac Trumpet) unchanged: pod stops at z -2.49 when the sleeve is high.
+    const podF = (2.49 - 2.40) / 0.22, f50 = 0.10 / 0.22;
+    const flapTop = crownY + 0.022, podCy = flapTop + 0.035, podH = 0.070;
+    const railY = crownY - 0.048, railZ = -2.56, railDepth = 0.08;
+    // rwPlanes 1 (B·D3c): no DRS plane to sit on, so no pod or rail.
+    if ((aeroStyle.rwPlanes | 0) !== 1) {
+    addSpan(out, { z: -2.40, x: 0, y: podCy, w: drsSX, h: podH, t: 0.70 },
+               exhSleeveTopY > podCy + 0.024 * f50 - (podH - 0.022 * f50) / 2
+                 ? { z: -2.49, x: 0, y: podCy + 0.024 * podF, w: drsSX * (1 - 0.28 * podF), h: podH - 0.022 * podF, t: 0.70 - 0.20 * podF }
+                 : { z: -2.62, x: 0, y: flapTop + 0.059, w: drsSX * 0.72, h: 0.048, t: 0.50 },
+          DARK);
+    addBox(out, 0, railY, railZ, 0.42, 0.010, railDepth, CARBON, CF);
+    }
+
+    // Lamp above tip centreline so stock/megaphone mouth rim stays visible.
+    const tipR = exhTipRForLamp, lampY = 0.545;
+    const lampW = Math.min(0.042, tipR * 0.70), lampH = Math.min(0.052, tipR * 0.85);
+    addSpan(out, { z: -2.47, x: 0, y: lampY, w: 0.14, h: 0.16, t: 0.78 },
+                 { z: -2.57, x: 0, y: lampY, w: 0.115, h: 0.13, t: 0.62 }, DARK);
+    addBox(out, 0, lampY, -2.579, lampW * 1.15, lampH * 1.10, 0.018, DARK);   // #3412: dark body, only a 4 mm lens glows (clears tip -2.582, megaphone -2.588)
+    addBox(out, 0, lampY, -2.590, lampW * 1.15, lampH * 1.10, 0.004, [1.55, 0.16, 0.11], SURFACES.emissive);
+    addBox(out, 0, lampY, -2.5935, lampW * 0.38, lampH * 0.36, 0.003,
+           [1.85, 0.18, 0.10], SURFACES.emissive);   // rain-light core (bloom-capped)
+
+    const diffW  = (0.72 + aLvl * 0.145) * Math.max(0.78, Math.min(1.3, aeroStyle.floorEdge));
+    const diffH1 = (0.40 + aLvl * 0.325) *
+      Math.max(0.72, Math.min(1.4, aeroStyle.diffuserRise));
+    // THE DIFFUSER. This was one closed loft, and from directly behind — the
+    // view a chase camera holds for most of a lap — it read as a featureless
+    // grey slab the full width of the car with the brake light floating on it.
+    // The diffuser is the most
+    // recognisable thing about the back of an F1 car and none of it was there.
+    // Built as two tunnels either side of the crash structure: a ramped
+    // ceiling, an outer wall, strakes, and a gurney across the trailing edge.
+    // Every piece is a thin CLOSED solid rather than an open quad, so the
+    // winding cannot come out inside-out on a surface you only ever see from
+    // one side. Both knobs still drive it — floorEdge the width, diffuserRise
+    // the ceiling — so the sweep's amplitude for them goes up, not down.
+    const dHalf = Math.min(CAR_HALF - 0.04, 0.56 * diffW);   // half-width at the exit
+    const dThr  = 0.46 * diffW;                    // half-width at the throat
+    const dKeel = 0.12;                            // crash structure half-width
+    const dFloor = 0.105;
+    // diffShape (floor, B·D3c, opt-in; 0/absent = the shipped tunnels): lower,
+    // lighter diffusers after the concept sheet. rise scales the exit ceiling, n thin
+    // fences of width w at h of the tunnel height, fan spreads them outward at the exit.
+    const DS = [null,
+      { rise: 0.55, n: 4, w: 0.012, h: 0.80, fan: 0 },      // 1 Shallow Tray
+      { rise: 0.55, n: 2, w: 0.012, h: 0.85, fan: 0 },      // 2 Open Tray
+      { rise: 0.80, n: 6, w: 0.010, h: 0.92, fan: 0.25 },   // 3 Fence Fan
+      { rise: 0.65, n: 3, w: 0.014, h: 0.85, fan: 0.12 },   // 4 Swept Tray
+    ][floorStyle && floorStyle.diffShape ? Math.max(1, Math.min(4, Math.round(floorStyle.diffShape))) : 0];
+    const dRise = 0.30 * Math.max(0.72, Math.min(1.4, aeroStyle.diffuserRise)) * (DS ? DS.rise : 1);
+    const yCE = dFloor + dRise, yCT = dFloor + 0.055 * diffH1 / 0.4;
+    const DIFF_IN = [0.045, 0.045, 0.055];
+    for (const s of [-1, 1]) {
+      const cxE = s * (dKeel + dHalf) / 2, cxT = s * (dKeel + dThr) / 2;
+      const wE = dHalf - dKeel, wT = dThr - dKeel;
+      if (shadeFlags.round) CarShade.tunnel(out, s, dKeel, dThr, dHalf, dFloor, yCT, yCE, DIFF_IN, CARBON, addTri, CF); else addLoft(out, -2.52, cxE, yCE, wE, 0.035, -1.95, cxT, yCT, wT, 0.035,
+              DIFF_IN, CF);                              // ramped ceiling (rounded: ceiling + wall as one curved shell)
+      if (!shadeFlags.round) addLoft(out, -2.52, s * dHalf, (dFloor + yCE) / 2, 0.030, yCE - dFloor,
+                   -1.95, s * dThr,  (dFloor + yCT) / 2, 0.030, yCT - dFloor,
+              CARBON, CF);                               // outer wall
+      addBox(out, cxE, dFloor, -2.235, wE, 0.028, 0.57, CARBON, CF);
+      if (DS) for (let k = 0; k < DS.n; k++) {
+        const f = (k + 1) / (DS.n + 1), fE = Math.min(0.94, f * (1 + DS.fan * f));
+        addLoft(out, -2.50, s * (dKeel + wE * fE), (dFloor + yCE) / 2, DS.w, (yCE - dFloor) * DS.h,
+                     -2.02, s * (dKeel + wT * f), (dFloor + yCT) / 2, DS.w * 0.8, (yCT - dFloor) * DS.h,
+                DIFF_IN, CF);                            // thin fence
+      }
+      else for (let k = 0; k < 3; k++) {
+        const f = 0.22 + k * 0.28;
+        addLoft(out, -2.50, s * (dKeel + wE * f), (dFloor + yCE) / 2, 0.028, (yCE - dFloor) * 0.90,
+                     -2.02, s * (dKeel + wT * f), (dFloor + yCT) / 2, 0.022, (yCT - dFloor) * 0.90,
+                DIFF_IN, CF);                            // strake
+      }
+    }
+    // ddiff (floor, opt-in): the 2009 DOUBLE DIFFUSER (Brawn BGP001): an
+    // upper deck stacked over the legal tunnels, fed through a slot in the
+    // step, with its own outer walls and a raised exit lip.
+    if (floorStyle && floorStyle.ddiff) {
+      const yU0 = yCE + 0.035, yU1 = yU0 + 0.15;
+      for (const s of [-1, 1]) {
+        addLoft(out, -2.56, s * (dKeel + dHalf * 0.82) / 2, yU1, dHalf * 0.82 - dKeel, 0.030,
+                     -1.98, s * (dKeel + dThr * 0.80) / 2, yU0 + 0.02, dThr * 0.80 - dKeel, 0.030,
+                CARBON, CF);                               // upper ceiling
+        addLoft(out, -2.56, s * dHalf * 0.82, (yU0 + yU1) / 2, 0.026, yU1 - yU0,
+                     -1.98, s * dThr * 0.80, yU0 + 0.01, 0.024, 0.03,
+                CARBON, CF);                               // upper outer wall
+        addBox(out, s * (dKeel + dThr * 0.80) / 2, yCT + 0.022, -1.98, dThr * 0.80 - dKeel, 0.014, 0.05,
+               INTAKE, CF);                                // feed slot
+      }
+      addBox(out, 0, yU1 + 0.022, -2.565, 2 * dHalf * 0.82, 0.024, 0.018, rearC, wingSurf);
+    }
+    addLoft(out, -2.58, 0, 0.195, 2 * dKeel * 0.82, 0.15,
+                 -1.95, 0, 0.170, 2 * dKeel * 1.10, 0.13, DARK, CF);
+    addBox(out, 0, yCE + 0.030, -2.525, 2 * dHalf, 0.030, 0.020, rearC, wingSurf);
+
+    const gbStrakes = gbStyle ? gbStyle.strakes : (gbTier === 2 ? 5 : 0);
+    const gbFin = gbStyle ? gbStyle.fin : (gbTier === 2 ? 1 : 0);
+    const gbStrakeH = gbStyle && gbStyle.strakeH ? gbStyle.strakeH : 0.13;
+    const gbCasing  = gbStyle ? (gbStyle.casing  || 0) : (gbTier === 2 ? 3 : 0);
+    const gbLouvres = gbStyle ? (gbStyle.louvres || 0) : 0;
+    const gbHeat    = gbStyle ? (gbStyle.heat    || 0) : 0;
+    const gbFinSY   = gbStyle && gbStyle.finSY ? gbStyle.finSY : 0.14;
+    const gbFinSZ   = gbStyle && gbStyle.finSZ ? gbStyle.finSZ : 0.28;
+    const gbHeatFins = gbStyle ? Math.max(0, Math.min(5, Math.round(gbStyle.heatFins || 0))) : 0;
+    const gbRibs     = gbStyle ? Math.max(0, Math.min(3, Math.round(gbStyle.ribs || 0))) : 0;
+    const gbCaseWmul = Math.max(0.55, Math.min(1.45, (gbStyle && gbStyle.caseWidth) || 1));
+    // STYLE cases: paint strakes / casing so they leave the under-wing shadow.
+    // STYLE-only markers: heatFins rides factory/sig boxes too, which keep carbon strakes (#3111 F9).
+    const gbPaint = !!(gbStyle && (gbStyle.rearFins || (gbStyle.caseWidth && gbStyle.caseWidth < 0.85)));
+    const gbStrakeC = gbPaint ? accentC : CARBON;
+    if (gbStrakes > 0) {
+      const half = (gbStrakes - 1) / 2;
+      for (let i = 0; i < gbStrakes; i++) {
+        if (gbPaint) addBox(out, (i - half) * 0.24, 0.18 + gbStrakeH / 2, -2.28, 0.022, gbStrakeH, 0.55, gbStrakeC, PT);
+        else addBox(out, (i - half) * 0.24, 0.13 + gbStrakeH / 2, -2.20, 0.015, gbStrakeH, 0.42, CARBON);
+      }
+    }
+    let gbCw = 0, gbCh = 0;
+    if (gbCasing > 0) {
+      gbCw = (0.15 + gbCasing * 0.05) * gbCaseWmul;
+      gbCh = 0.13 + gbCasing * 0.03;
+      const caseC = gbPaint && gbCaseWmul < 0.85 ? c2 : CARBON;
+      const caseS = gbPaint && gbCaseWmul < 0.85 ? PT : CF;
+      addBox(out, 0, 0.44, -1.92, gbCw * 1.08, gbCh * 1.12, 0.04, caseC, caseS);
+      addSpan(out,
+        { z: -1.94, y: 0.44, w: gbCw * 1.02, h: gbCh, t: 0.90 },
+        { z: -2.12, y: 0.435, w: gbCw, h: gbCh * 0.96, t: 0.88 },
+        caseC, null, caseS);
+      if (gbCasing >= 2) {
+        addSpan(out,
+          { z: -2.12, y: 0.42, w: gbCw * 0.92, h: gbCh * 0.82, t: 0.88 },
+          { z: -2.26, y: 0.40, w: gbCw * 0.58, h: gbCh * 0.62, t: 0.85 },
+          DARK, null, CF);
+      }
+      if (gbCasing >= 3) {
+        for (const s of [-1, 1]) {
+          addBox(out, s * (gbCw * 0.5 + 0.012), 0.44, -2.04, 0.02, gbCh * 0.9, 0.22,
+                 [0.09, 0.09, 0.10], CF);
+          addBox(out, s * (gbCw * 0.42), 0.32, -2.00, 0.04, 0.05, 0.10, DARK);
+        }
+      }
+      // Smooth Case tell: a wide painted belly plate under the crash structure
+      // that long_ratio never gets — readable from the rear camera.
+      if (gbPaint && gbCaseWmul < 0.85 && gbStrakes === 0) {
+        addBox(out, 0, 0.26, -2.32, 0.72, 0.12, 0.55, c2, PT);
+        // A single tip whose bell dips under its top (Cadillac's rim sat 28 mm in it) gets a notch:
+        // two plates either side of the bell's chord at y 0.38, 4 mm clear of the rim.
+        const bellR = 0.50 - exhTipLowY, notch = exhTipLowY < 0.384 ? Math.sqrt(Math.max(0, bellR * bellR - 0.12 * 0.12)) + 0.004 : 0;
+        if (!notch) addBox(out, 0, 0.34, -2.55, 0.58, 0.08, 0.18, accentC, PT);
+        else for (const s of [-1, 1]) addBox(out, s * (notch + 0.29) / 2, 0.34, -2.55, 0.29 - notch, 0.08, 0.18, accentC, PT);
+        addBox(out, 0, 0.48, -2.40, 0.50, 0.06, 0.30, c2, PT);
+      }
+    }
+    if (gbRibs > 0) {
+      const ribW = gbCasing > 0 ? gbCw * 0.48 : 0.16;
+      const ribH = gbCasing > 0 ? gbCh * 0.72 : 0.10;
+      for (const s of [-1, 1]) for (let i = 0; i < gbRibs; i++) {
+        addBox(out, s * ribW, 0.44, -1.96 - i * 0.07,
+               0.012, ribH, 0.04, CARBON, CF);
+      }
+    }
+    if (gbLouvres > 0) {
+      const hx = gbCasing > 0 ? (gbCw * 0.5 + 0.018) : 0.135;
+      for (const s of [-1, 1]) for (let i = 0; i < gbLouvres; i++) {
+        const y = 0.52 - i * 0.038;
+        addBox(out, s * hx, y, -2.02, 0.028, 0.012, 0.18, INTAKE);
+        addBox(out, s * (hx + 0.012), y + 0.008, -2.00, 0.012, 0.008, 0.16, CARBON);
+      }
+    }
+    if (gbHeat) {
+      const hw = gbCasing > 0 ? Math.max(0.16, gbCw * 0.88) : 0.19;
+      addBox(out, 0, 0.55, -2.06, hw, 0.014, 0.28, [0.30, 0.30, 0.34], SURFACES.metal);
+    }
+    if (gbHeatFins > 0) {
+      const half = (gbHeatFins - 1) / 2;
+      const span = gbCasing > 0 ? Math.max(0.12, gbCw * 0.70) : 0.14;
+      const step = gbHeatFins > 1 ? span / (gbHeatFins - 1) : 0;
+      for (let i = 0; i < gbHeatFins; i++) {
+        addBox(out, (i - half) * step, 0.575, -2.06, 0.010, 0.045, 0.22,
+               [0.30, 0.30, 0.34], SURFACES.metal);
+      }
+    }
+    if (gbFin) addBox(out, 0, 0.27 + gbFinSY / 2, -2.30, 0.02, gbFinSY, gbFinSZ, CARBON);
+  }
+
     return {
       styledNoseStations, noseFlankX, bodySpan, haloHoopPath,
       endplateGeom, wingOf, wingFoilOf, frontCascade, frontBakedCount, frontHalf, frontPlateGeom,
@@ -2385,7 +2850,7 @@ const CarBodyGeom = (function () {
       mirrorLightAnchors, cockpitMirrorGlass,
       buildPartRecipes, aeroLevelOf, aeroStyleOf,
       buildSharedChassis, bodyAnchors, fitBodyDetails, addInletMouth,
-      buildSidepodBodywork, buildEngineCoverBodywork, addNoseSDuct, CAR_HALF, COVER_CROWN, buildExhaust,
+      buildSidepodBodywork, buildEngineCoverBodywork, addNoseSDuct, CAR_HALF, COVER_CROWN, buildExhaust, buildPodInlets, buildRearAssembly,
     };
   }
   return { create, chineCut };

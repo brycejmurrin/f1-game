@@ -542,6 +542,32 @@ test("flake-tally.yml: a 2-hourly base-red mode beside the daily tally, same lea
   assert.ok(l && l.description.length <= 100, "labels.json is the label source; GitHub caps a description at 100 chars");
 });
 
+test("flake-tally.yml yields the last 150 calls of the shared token in both modes, before the tool runs (#9633, #9715)", async () => {
+  const { parse } = await import("yaml");
+  const wf = parse(fs.readFileSync(path.join(ROOT, ".github/workflows/flake-tally.yml"), "utf8"));
+  const step = wf.jobs.tally.steps.find((st) => /flake-tally\.mjs/.test(st.run || ""));
+  assert.ok(step.run.indexOf("gh api rate_limit") >= 0, "the step reads the budget");
+  assert.ok(step.run.indexOf("gh api rate_limit") < step.run.indexOf("node tools/ci/flake-tally.mjs"), "the read comes first");
+  const { spawnSync } = await import("node:child_process");
+  const dir = mkTmpDir("tally-reserve-");
+  try {
+    const ran = (left, mode) => {
+      fs.writeFileSync(path.join(dir, "gh"), `#!/bin/sh\necho ${left}\n`, { mode: 0o755 });
+      fs.writeFileSync(path.join(dir, "node"), "#!/bin/sh\necho TALLIED \"$@\"\n", { mode: 0o755 });
+      const r = spawnSync("bash", ["-eo", "pipefail", "-c", step.run], { encoding: "utf8",
+        env: { PATH: `${dir}:/usr/bin:/bin`, MODE: mode, DAYS: "2", RUNNER_TEMP: dir } });
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stdout, new RegExp(`github token: core\\.remaining=${left}`));
+      return r.stdout.includes("TALLIED");
+    };
+    for (const mode of ["base-red", "daily"]) {
+      assert.equal(ran(149, mode), false, `${mode}: under the 150-call reserve the tally waits`);
+      assert.equal(ran(150, mode), true, `${mode}: at the reserve it runs`);
+      assert.equal(ran("unknown", mode), true, `${mode}: an unreadable budget fails open`);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("flake-tally.yml runs the daily tally with least privilege, and the flaky label exists", () => {
   const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/flake-tally.yml"), "utf8");
   assert.match(wf, /^\s+- cron: "19 6 \* \* \*"$/m, "daily");
