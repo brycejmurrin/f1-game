@@ -1612,7 +1612,7 @@ test("#6652 review 3: a rebase that has waited past REBASE_WAIT_MAX_MIN since N 
     assert.deepEqual(r.logs, [`= merge-train error — #3,#4 (${ref.slice(0, STACK_PREFIX.length + 12)}…) has waited ${REBASE_WAIT_MAX_MIN + 1} min (over ${REBASE_WAIT_MAX_MIN}) to rebase onto the tip ${f.base.slice(0, 8)}: the screen measured a fold stacked on #100, not ${ref}; is the train-screen job failing?`]);
     fs.rmSync(f.screenFile);
     assert.equal((await f.build(at)).logs.at(-1).split(": ").slice(1, 2)[0], `no valid screen verdict at ${f.screenFile}; is the train-screen job failing?`);
-    assert.equal(REBASE_WAIT_MAX_MIN, 90, "three land.yml sweeps at the :17/:47 cron");
+    assert.equal(REBASE_WAIT_MAX_MIN, 90, "three land.yml sweeps at the :07/:37 cron");
   } finally { f.rm(); }
 });
 
