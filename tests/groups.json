@@ -1708,6 +1708,7 @@
     "// TLXShaders.memCensus: texture / render-target / buffer bytes on the three path (the GLX.texCensus twin); arithmetic and shape, no GPU.",
     "tests/unit/tlx-mem.test.mjs",
     "tests/unit/tlx-mirror-inset.test.mjs",
+    "tests/unit/tlx-mirror-release.test.mjs",
     "tests/unit/tlx-mirror.test.mjs",
     "// #7460 (hunt #7459): tlx.js createTextureArray frees the decoded strip once every layer is copied (the real method body, WeakRef + GC); tsl-fx keeps 30 decal texture|glow keys without eviction (DECAL_CACHE_CAP 64, the real fx factory).",
     "tests/unit/tlx-pack-decal-7460.test.mjs",
