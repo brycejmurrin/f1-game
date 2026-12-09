@@ -30,7 +30,8 @@ import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, githubBody } from "./github-api.mjs";
-import { bodyRefusal, ownerKey, parseArgs } from "./lib/write-guard.mjs";
+import { bodyRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
+import { handoffLease, leaseOwnerKey, leaseState } from "./lib/lease.mjs";
 
 const USAGE = `EXAMPLES (ops repeat and apply in argv order; one PATCH, all or nothing):
   node tools/ci/gh-body.mjs --pr 7 --tick "unit tests" --evidence "1a2b3c4d: 12 pass"     tick with its evidence
@@ -49,7 +50,9 @@ usage: node tools/ci/gh-body.mjs (--pr <n> | --issue <n>) [--tick <prefix> [--ev
 READS (one GET per issue, nothing written):
   node tools/ci/gh-body.mjs --issues 7,8,9 [--fields title,labels,state]   one tab-separated row per issue
   node tools/ci/gh-body.mjs --issue 7 --section "Members"                  one heading's section (--pr or --issues too)
-  --fields: number,title,state,labels,assignees,author,comments,updated,created,closed,pr,milestone,url`;
+  --fields: number,title,state,labels,assignees,author,comments,updated,created,closed,pr,milestone,url
+ADOPT (a lapsed, released or ownerless lease, or a Codex owner's; refuses a live one):
+  node tools/ci/gh-body.mjs --adopt --pr 7 [--owner <host:id>] [--lease 4h]   new owner: lease, then the adopts PR comment`;
 
 const ITEM = /^([ \t]*[-*][ \t]+)\[([ xX~])\][ \t]*(.*)$/;
 const NOW = /^(\*\*)?now:(\*\*)?\s*/i;
@@ -320,6 +323,62 @@ export function readMain(v, ops, { get, log }) {
   return rc;
 }
 
+/** Lease states an adopt may take over: a lapsed or handed-back lease, or no owner (skill steward references/lease.md). */
+export const ADOPTABLE = ["lapsed", "released", "none"];
+/** A Codex owner's lease may also be taken while live or open: the primary's takeover after its notice (vendors.md §Codex). */
+export const ADOPTABLE_CODEX = ["live", "open"];
+
+/** Whether `self` may adopt PR `number`: { ok, state, owner, until, mine? } or { error }. Pure. */
+export function adoptCheck({ body, labels = [], comments = [], number, self }, now = Date.now()) {
+  const { owner, until } = handoffLease(body);
+  const state = leaseState({ owner, until, labels, comments, number }, now);
+  const key = leaseOwnerKey(owner);
+  const base = { state, owner, until };
+  if (owner !== "-" && sameOwner(key, self)) return { ...base, ok: true, mine: true };
+  if (ADOPTABLE.includes(state) || (/^codex:/i.test(key) && ADOPTABLE_CODEX.includes(state))) return { ...base, ok: true };
+  const why = state === "parked" ? "a park label (needs-decision / blocked) still stands"
+    : state === "landing" ? "it carries `land`: re-own only on a red check, a refused gate or a conflict (steward §After land)"
+    : state === "open" ? "no until-time: a commit or comment under 2 h old means the owner is alive (lease.md)"
+    : `the lease runs until ${until}`;
+  return { ...base, error: `refused: PR #${number} lease is ${state} (owner: ${owner}${until ? ` until ${until}` : ""}); ${why}. Nothing written.` };
+}
+
+/** `--adopt --pr <n> [--owner <host:id>] [--lease 4h]` (#9591 m3): read the PR and its comments, refuse a live lease
+ *  (a Codex owner's excepted), then write the new `owner: … until …` (one PATCH, checked against the read body) and
+ *  post `adopts PR #<n> — <owner> head <sha7>`. Exit: 0 adopted or already yours, 1 refused / usage, 3 API error. */
+export function adoptMain(v, seq, { get, patch, comments, post, log, now, self }) {
+  if (!("--pr" in v) || "--issue" in v || !/^\d{1,7}$/.test(v["--pr"] || "")) return log("gh-body: --adopt takes --pr <n>"), 1;
+  const extra = seq.filter((s) => !["--adopt", "--owner", "--lease"].includes(s.name));
+  if (extra.length) return log(`gh-body: --adopt takes only --owner and --lease (drop ${extra.map((s) => s.name).join(" ")})`), 1;
+  const n = v["--pr"], dur = seq.findLast((s) => s.name === "--lease")?.value || "4h";
+  const owner = ownerKey(seq.findLast((s) => s.name === "--owner")?.value || self() || "");
+  if (!/^[a-z][a-z-]*:\S+$/i.test(owner)) return log(`gh-body: --adopt needs an owner like cloud:session_…; pass --owner <host:id> (got ${JSON.stringify(owner)})`), 1;
+  const r = get("pulls", n);
+  if (r.error) return log(`gh-body: reading #${n} failed: ${r.error}`), 3;
+  const cur = githubBody(r.json);
+  if (cur === undefined) return log(`gh-body: missing or malformed body on #${n}; nothing written`), 3;
+  if (r.json.state !== "open") return log(`gh-body: refused: PR #${n} is ${r.json.merged_at ? "merged" : r.json.state}; nothing written`), 1;
+  const c = comments(n);
+  if (c.error || !Array.isArray(c.json)) return log(`gh-body: reading #${n} comments failed: ${c.error || "not a list"}`), 3;
+  const labels = (r.json.labels || []).map((l) => l?.name || l);
+  const chk = adoptCheck({ body: cur, labels, comments: c.json, number: n, self: owner }, now());
+  if (chk.error) return log(`gh-body ${chk.error}`), 1;
+  if (chk.mine) return log(`gh-body: PR #${n} is already yours (${chk.state}); renew with --pr ${n} --lease 4h --head`), 0;
+  const res = applyOp(cur, "lease", dur, { owner, now: now() });
+  if (res.error) return log(`gh-body refused (#${n}, nothing written): ${res.error}`), 1;
+  const w = patch("pulls", n, res.body, false, cur);
+  if (w.bodyConflict) return log(`gh-body: PATCH #${n} refused: ${w.error} (the body moved since the read: re-read and re-check the lease)`), 3;
+  const saved = get("pulls", n);
+  if (saved.error || githubBody(saved.json) !== res.body) return log(`gh-body: #${n} lease write unverified; ${w.error || saved.error || "saved body differs"}. No adopt comment posted.`), 3;
+  log(`- ${res.change.was}`); log(`+ ${res.change.now}`);
+  const line = `adopts PR #${n} — ${owner} head ${String(r.json.head?.sha || "").slice(0, 7) || "?"}`;
+  const p = post(n, withFooter(`${line} (lease was ${chk.state}: ${chk.owner}${chk.until ? ` until ${chk.until}` : ""})`));
+  if (p.error) return log(`gh-body: lease written, but the adopt comment failed (${p.error}); post it: node tools/ci/gh-post.mjs --pr ${n} with "${line}"`), 3;
+  log(`gh-body: PR #${n} adopted: ${line}`);
+  if (labels.includes("needs-owner")) log(`gh-body: next: gh api -X DELETE repos/brycejmurrin/f1-game/issues/${n}/labels/needs-owner`);
+  return 0;
+}
+
 const OPS = ["--set", "--tick", "--drop", "--now", "--append", "--replace", "--lease", "--head", "--prepend"];
 const ONCE = ["--now", "--lease", "--head"];
 const MODS = { "--evidence": ["--tick", "evidence"], "--why": ["--drop", "why"], "--with": ["--replace", "with"], "--owner": ["--lease", "owner"] };
@@ -362,12 +421,17 @@ export function applyOps(body, ops, ctx = {}) {
 /* --allow-shrink lifts the length check, while the prepared body must still match the fresh read in api(). */
 export function main(argv, { request = api, get = (kind, n) => request(`${kind}/${n}`),
   patch = (kind, n, body, allowShrink, expectedBody) => request(`${kind}/${n}`, { method: "PATCH", body: { body }, expectedBody, ...(allowShrink ? { allowShrink: true } : {}) }), log = console.log,
-  now = () => Date.now(), head = gitHead } = {}) {
+  now = () => Date.now(), head = gitHead, comments = (n) => request(`issues/${n}/comments?per_page=100`),
+  post = (n, body) => request(`issues/${n}/comments`, { method: "POST", body: { body } }), self = () => sessionOwner() } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const mods = Object.keys(MODS);
-  const a = parseArgs(argv, { values: ["--pr", "--issue", "--issues", "--fields", "--section", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink"], multi: [...OPS, ...mods] });
+  const a = parseArgs(argv, { values: ["--pr", "--issue", "--issues", "--fields", "--section", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink", "--adopt"], multi: [...OPS, ...mods, "--adopt"] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
   const v = a.values;
+  if (a.flags.has("--adopt")) {
+    if (a.flags.has("--dry-run")) { log("gh-body: --adopt has no --dry-run; it refuses a live lease before any write"); return 1; }
+    return adoptMain(v, a.seq, { get, patch, comments, post, log, now, self });
+  }
   const plan = planOps(a.seq);
   if (plan.error) { log(`gh-body: ${plan.error}`); return 1; }
   const ops = plan.ops;
