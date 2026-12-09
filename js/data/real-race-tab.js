@@ -474,7 +474,7 @@ const DataRealRace = (function () {
         const n = Math.max(1, Math.round(script.laps * f));
         const b = el("button", "dh-pill" + (f === distance ? " active" : ""), f === 1 ? n + " LAPS (FULL)" : n + " LAPS");
         b.type = "button";
-        Dom.paintPressed(b, f === distance);
+        b.setAttribute("aria-pressed", f === distance ? "true" : "false");
         b.addEventListener("click", () => { if (f !== distance) { distance = f; clear(slot); paint(script, slot); } });
         pills.appendChild(b);
       });

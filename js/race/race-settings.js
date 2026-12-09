@@ -677,7 +677,7 @@ const RaceSettings = (function () {
         const id = b.getAttribute("data-rs-preset");
         const on = matched === id;
         b.classList.toggle("active", !!on);
-        Dom.paintPressed(b, on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
       }
       // CUSTOM fills the empty highlight: 3 laps / mixed weather / any draft
       // that is not exactly quick, weekend or endurance.
@@ -685,7 +685,7 @@ const RaceSettings = (function () {
         const custom = ensureCustomPreset(row);
         const on = !matched;
         custom.classList.toggle("active", on);
-        Dom.paintPressed(custom, on);
+        custom.setAttribute("aria-pressed", on ? "true" : "false");
         row.setAttribute("data-rs-match", matched || "custom");
       }
       presetDisclosure(row, matched);
@@ -713,7 +713,7 @@ const RaceSettings = (function () {
       if (b.hidden) return;
       const on = isPocket(SeasonCal.config(), SeasonCal.DEFAULT_LAPS);
       b.classList.toggle("active", on);
-      Dom.paintPressed(b, on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
     }
 
     function applyPreset(id) {

@@ -647,7 +647,7 @@ function create(G) {
           const b = el("button", `cr-obj-pick${i === picked ? " on" : ""}`,
             Career.objectiveLabel(choices[i]));
           b.type = "button";
-          Dom.paintPressed(b, i === picked);
+          b.setAttribute("aria-pressed", i === picked ? "true" : "false");
           b.onclick = () => {
             if (!Career.chooseObjective(i)) { saveRefused(); return; }
             if (G.soundOn) GameAudio.uiTick();
@@ -831,7 +831,7 @@ function create(G) {
     const freeBtn = el("button", "sel-chip" + (unlimited ? " active" : ""),
       unlimited ? "UNLIMITED · ON" : "UNLIMITED · OFF");
     freeBtn.id = "cr-freemoney";
-    Dom.paintPressed(freeBtn, unlimited);
+    freeBtn.setAttribute("aria-pressed", unlimited ? "true" : "false");
     freeBtn.onclick = () => {
       Career.freeMoney(!Career.freeMoney());
       if (G.soundOn) GameAudio.uiTick();
