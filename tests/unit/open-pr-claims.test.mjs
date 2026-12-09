@@ -1,8 +1,11 @@
 // @doc open-pr scoped-claim shapes (#8471): the three real claim bodies that refused workers on 2026-12-03 read as
 // scoped, a bare claim still blocks, releases are unchanged, and a claim whose named PR merged stops blocking.
+// #9589: --body-init keeps the PR template's pinned headings and fills head/owner/Closes; the call sequence with and
+// without an issue (--no-issue).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main as openPr, claimState, claimPrs, claimTags, isScoped, releaseRe, scopedMembers, titleTag } from "../../tools/ci/open-pr.mjs";
+import fs from "node:fs";
+import { main as openPr, TEMPLATE, TEMPLATE_HEADINGS, fillBody, headings, initBody, claimState, claimPrs, claimTags, isScoped, releaseRe, scopedMembers, titleTag } from "../../tools/ci/open-pr.mjs";
 
 const c = (body, url = "") => ({ body, html_url: url });
 const owners = (s) => [s.blocking?.owner ?? null, s.scoped.map((x) => x.owner), s.released.map((x) => x.owner)];
@@ -200,4 +203,94 @@ test("a claim-line `(item k: …)` scopes like `(member k: …)` (#8977 c7477802
   assert.deepEqual([s.blocking, s.live[0].members], [null, ["1"]]);
   assert.equal(claimState([c(body)], 8977, { member: "1" }).blocking.owner, "cursor:bc-1");
   assert.equal(claimState([c("claims #8977 — cursor:bc-1 (items 1–4 and the rest)")], 8977).blocking.owner, "cursor:bc-1", "a range still blocks");
+});
+
+// #9589 m1/m2: --body-init and --no-issue. Lines are compared whole (behaviour), not by pattern.
+const TPL = fs.readFileSync(TEMPLATE, "utf8");
+const NOW = Date.parse("2026-12-09T01:00:00Z");
+const BCTX = { issue: "42", head: "0123456789abcdef", owner: "cloud:session_A", now: NOW };
+const LEASE = "owner: cloud:session_A until 2026-12-09T05:00Z";
+/** The body's first line starting with `key`, or null. */
+const lineOf = (body, key) => String(body).split("\n").find((l) => l.startsWith(key)) ?? null;
+/** Lines the body has that the template lacks, in order. */
+const addedTo = (base, body) => { const had = new Set(base.split("\n")); return body.split("\n").filter((l) => !had.has(l)); };
+
+test("the PR template's headings are the ones open-pr pins (edit TEMPLATE_HEADINGS with the template)", () => {
+  assert.deepEqual(headings(TPL), TEMPLATE_HEADINGS);
+  assert.deepEqual(TEMPLATE_HEADINGS, ["Goal", "Plan", "Verified / Not run", "Hand-off", "Locale checklist"]);
+});
+
+test("--body-init body: the template's headings plus exactly Closes under Goal, head:, owner: … until now+4h", () => {
+  const { body, error } = initBody(TPL, BCTX);
+  assert.equal(error, undefined);
+  assert.deepEqual(headings(body), TEMPLATE_HEADINGS);
+  assert.deepEqual(addedTo(TPL, body), ["Closes #42", "head: 01234567", LEASE]);
+  const ls = body.split("\n");
+  assert.equal(ls[ls.indexOf("## Goal") + 1], "Closes #42");
+  assert.equal(lineOf(body, "- [ ] land:"), "- [ ] land: add the `land` label once ready-gate exits 0");
+  assert.deepEqual(addedTo(TPL, initBody(TPL, { ...BCTX, issue: null }).body), ["head: 01234567", LEASE], "no issue: no Closes");
+});
+
+test("initBody refuses a template whose headings or Hand-off placeholders changed", () => {
+  const err = (t) => String(initBody(t, BCTX).error || "").split(":")[0];
+  assert.equal(err(TPL.replace("## Verified / Not run", "## Evidence")), `${TEMPLATE} headings [Goal, Plan, Evidence, Hand-off, Locale checklist] differ from open-pr's TEMPLATE_HEADINGS [Goal, Plan, Verified / Not run, Hand-off, Locale checklist]`);
+  assert.equal(err(TPL.slice(0, TPL.indexOf("## Locale checklist"))).endsWith("differ from open-pr's TEMPLATE_HEADINGS [Goal, Plan, Verified / Not run, Hand-off, Locale checklist]"), true);
+  assert.equal(initBody(TPL.replace("head: <sha>", "head:"), BCTX).error, `${TEMPLATE} has no Hand-off \`head: <sha>\` / \`owner: <…>\` placeholder to fill`);
+});
+
+test("fillBody fills only the placeholders a body still has", () => {
+  const own = "## Goal\nRefs #42\n```handoff\nhead: deadbeef\nowner: <host>:<id> until <t>\nnext: x\n```\n";
+  assert.equal(fillBody(own, BCTX), own.replace("owner: <host>:<id> until <t>", LEASE), "head: kept, owner filled, no Closes added");
+  assert.equal(fillBody(own, {}), own, "no values: unchanged");
+});
+
+const fixture = () => {
+  const calls = [];
+  const call = (p, o = {}) => {
+    calls.push(`${o.method || "GET"} ${p.split("?")[0]}`);
+    if (p === "pulls") return { json: { number: 99, html_url: "u/99", labels: [] } };
+    if (p === "issues/42") return { json: { labels: [] } };
+    return { json: [] };
+  };
+  return { calls, call };
+};
+const runOpen = (argv, f, extra = {}) => {
+  const out = [];
+  const code = openPr(argv, { call: f.call, branchOf: () => "claude/x", headOf: () => "0123456789abcdef", readTemplate: () => TPL,
+    readFile: () => "Closes #42", now: NOW, env: { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_A" }, log: (l) => out.push(l), ...extra });
+  return { code, out };
+};
+
+test("call sequence with an issue: read the claim, find no PR, open, lane label, claim comment, claimed label", () => {
+  const f = fixture();
+  assert.equal(runOpen(["--issue", "42", "--title", "T"], f).code, 0);
+  assert.deepEqual(f.calls, ["GET issues/42", "GET issues/42/comments", "GET pulls", "POST pulls", "POST issues/99/labels", "POST issues/42/comments", "POST issues/42/labels"]);
+});
+
+test("call sequence with no issue (--no-issue, or no --issue): find no PR, open, lane label; no claim", () => {
+  for (const argv of [["--no-issue", "--title", "T"], ["--title", "T"], ["--no-issue", "--title", "T", "--body-file", "b"]]) {
+    const f = fixture();
+    const { code, out } = runOpen(argv, f);
+    assert.equal(code, 0, out.join("\n"));
+    assert.deepEqual(f.calls, ["GET pulls", "POST pulls", "POST issues/99/labels"], argv.join(" "));
+    assert.equal(out[0], "open-pr: no issue: the draft PR and its lane label only; no claim (#9589 m2)");
+  }
+  const f = fixture();
+  assert.equal(runOpen(["--no-issue", "--issue", "42", "--title", "T"], f).code, 1);
+  assert.equal(runOpen(["--no-issue", "--member", "3", "--title", "T"], f).code, 1);
+  assert.equal(runOpen(["--issue", "42", "--body-init", "--body-file", "b", "--title", "T"], f).code, 1);
+  assert.deepEqual(f.calls, [], "usage refusals reach no API");
+});
+
+test("open-pr --dry-run --body-init prints the filled body and writes nothing; a real run opens that body", () => {
+  const f = fixture();
+  const { code, out } = runOpen(["--issue", "42", "--title", "T", "--body-init", "--dry-run"], f);
+  assert.equal(code, 0);
+  assert.deepEqual(f.calls.filter((c) => !c.startsWith("GET")), []);
+  const want = initBody(TPL, BCTX).body;
+  assert.equal(out[0], `open-pr --dry-run: body from ${TEMPLATE}:\n${want}`);
+  let opened;
+  const g = fixture();
+  assert.equal(runOpen(["--issue", "42", "--title", "T"], g, { call: (p, o) => (p === "pulls" && (opened = o.body.body), g.call(p, o)) }).code, 0);
+  assert.equal(opened, want);
 });
