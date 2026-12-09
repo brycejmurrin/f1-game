@@ -893,7 +893,7 @@
     // #7813: the fold's inset takes the composite's FULL grade (mirrorTone) in a rect-sized pass ahead of FXAA, then
     // the fold samples it 1:1 (still ONE canvas pass). Inlined in the FXAA program it lost CI llvmpipe's device.
     let _mirGradeRT = null;   // made once (1x1 until a graded frame sizes it); dispose() frees it (ownRT)
-    const mirGradeTarget = () => _mirGradeRT || (_mirGradeRT = makeRT(1, 1, THREE.UnsignedByteType));
+    const mirGradeTarget = () => _mirGradeRT || (_mirGradeRT = makeRT(1, 1, ldrRT.texture.type));
     function gradeMirror() {
       const G = P.mirror && P.mirror.grade, rt = G && mirGradeTarget();
       if (!G) return null;
