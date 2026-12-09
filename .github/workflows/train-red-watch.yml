@@ -3,7 +3,7 @@ name: Red train watch
 # RED TRAIN WATCH (row G, #9340): a merge train's build closes a train red as soon as a job of its still-running CI
 # has failed (merge-train.mjs failFastJob), but nothing started a build when a job failed: the train waited for the
 # cron or the 30-min sweep (#9295: tooling D red 05:49:24, closed 06:05:02; #9316 7.0 min, #9181 24.2 min). This job
-# starts with the train PR's CI, finds that ci.yml run by the PR's head sha, polls its jobs every 20 s, and on the
+# starts with the train PR's CI, finds the ci.yml run for this PR, head and trigger, polls its jobs every 20 s, and on the
 # FIRST failed guard, node-suite, sweep, census or lint job dispatches land.yml's red-train kick (`red` input: it
 # never defers), so the build fails the train within a minute. Once the build has CLOSED the train it cancels that
 # CI run, so its queued browser legs never start (#9345 row E). Quarantine is the build's to judge: a failure it
@@ -38,7 +38,7 @@ jobs:
     permissions:
       contents: read
       actions: write   # reads the CI run's jobs; the one land.yml dispatch; that run's cancel once the train is closed
-      pull-requests: read   # the train PR's state
+      pull-requests: read   # the train PR's state and reopen events
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,4 +53,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_ACTION: ${{ github.event.action }}
+          PR_EVENT_AT: ${{ github.event.action == 'opened' && github.event.pull_request.created_at || github.event.pull_request.updated_at }}
         run: node tools/ci/leg-early-exit.mjs --watch "$PR"
