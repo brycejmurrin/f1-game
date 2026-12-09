@@ -3119,7 +3119,7 @@ const G = {
   get records() { return records; },
   get coach() { return coach; },
   get realRace() { return realRace; },
-  setupTrialRestart: (options) => setupTrialSession.restart(options),
+  get setupTrialSession() { return setupTrialSession; },
   setupTrialContext: () => setupTrialSession.context(),
   setupTrialCancel: () => { if (setupTrialSession && (setupTrialSession.pending() || setupTrialSession.active())) quitToMenu(); },
   openCoachDetails: () => { openSettings(); settingsNav.show("driving", true); },
