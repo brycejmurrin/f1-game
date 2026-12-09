@@ -122,7 +122,7 @@ test("CAREER MODES records slotsOrigin; title Esc never climbs to the hub", () =
   };
   const origin = cut("  let slotsOrigin = ", "\n");
   const open = cut("  function openSlots(origin) {", "  // close() is the one exit");
-  const close = cut("  function close() {", "  // NEW CAREER field gate");
+  const close = cut("  function close() {", '  $("cr-back").onclick');
   const back = cut('  $("cr-back").onclick = () => {', '  $("cr-garage").onclick');
   const els = { career: { hidden: true }, "cr-back": {}, overlay: { hidden: true } };
   const ctx = {
@@ -156,22 +156,53 @@ test("CAREER MODES records slotsOrigin; title Esc never climbs to the hub", () =
 
 test("NEW CAREER START is gated on name / 3-letter code / number 1–99", () => {
   const js = read("js/career/career-ui.js");
-  assert.match(js, /function draftErrors\(d\)/);
-  assert.match(js, /Enter a name/);
-  assert.match(js, /Code must be 3 letters/);
-  assert.match(js, /Number must be 1–99/);
-  assert.match(js, /\/\^\[A-Z\]\{3\}\$\//);
-  assert.match(js, /draftFieldErr = errs/);
+  const setup = read("js/career/career-setup-ui.js");
+  const start = js.indexOf('  $("cr-go").onclick');
+  const handler = js.slice(start, js.indexOf("\n  };", start) + "\n  };".length);
+  const calls = [], button = {};
+  const invalid = {
+    focus(opts) { calls.push(["focus", opts.preventScroll]); },
+    parentElement: { parentElement: {
+      scrollIntoView(opts) { calls.push(["scroll", opts.block, opts.inline, opts.behavior]); },
+    } },
+  };
+  const pane = {
+    querySelector(selector) {
+      calls.push(["field", selector]);
+      return invalid;
+    },
+  };
+  const ctx = {
+    $: id => id === "cr-go" ? button : pane,
+    draft: { name: " ", code: "a1", num: 100 }, draftFieldErr: null,
+    writerRefused: () => false,
+    Career: { active: () => false, hirePending: () => false, start: () => calls.push(["save"]) },
+    G: { soundOn: false },
+    buildSetupPanes() { calls.push(["rebuild", ...Object.entries(ctx.draftFieldErr)]); },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(setup, ctx, { filename: absSrc("js/career/career-setup-ui.js") });
+  const gate = js.slice(js.indexOf("  function draftErrors(d)"), js.indexOf('  $("cr-back").onclick'));
+  vm.runInContext(gate + "\n" + handler, ctx, { filename: absSrc("js/career/career-ui.js") });
+  button.onclick();
+  assert.deepEqual(calls, [
+    ["rebuild", ["name", "Enter a name"], ["code", "Code must be 3 letters"], ["num", "Number must be 1–99"]],
+    ["field", "input[aria-invalid='true']"],
+    ["focus", true],
+    ["scroll", "center", "nearest", "instant"],
+  ]);
 });
 
 test("NEW CAREER NUMBER validates the complete input value before starting", () => {
-  const source = read("js/career/career-ui.js"), setup = read("js/career/career-setup-ui.js");
+  const setup = read("js/career/career-setup-ui.js");
   // Execute the form's actual number input callback and its START gate together.
   const field = setup.slice(setup.indexOf('    const numIn = addField("NUMBER"'), setup.indexOf('    numIn.min ='));
-  const gate = source.slice(source.indexOf("  function draftErrors(d)"), source.indexOf('  $("cr-back").onclick'));
   const ctx = { draft: { name: "Test Driver", code: "TST", num: 99 }, onInput: null,
     addField(_label, _value, _max, onInput) { ctx.onInput = onInput; return {}; } };
-  vm.runInNewContext(field + gate + ";globalThis.errors = draftErrors;", ctx);
+  const source = read("js/career/career-ui.js");
+  const gate = source.slice(source.indexOf("  function draftErrors(d)"), source.indexOf('  $("cr-back").onclick'));
+  vm.runInNewContext(field + gate + ";globalThis.errors = draftErrors;", ctx,
+    { filename: absSrc("js/career/career-setup-ui.js") });
   for (const value of ["1e2", "1.5", "100", "0", "-1", "", " ", "1e309", "not a number"]) {
     ctx.onInput(value);
     assert.equal(ctx.errors(ctx.draft).num, "Number must be 1–99", `reject ${JSON.stringify(value)}`);
@@ -184,9 +215,11 @@ test("NEW CAREER NUMBER validates the complete input value before starting", () 
 });
 
 test("NEW CAREER CODE refuses a grid or hire code (ratings are keyed by code)", () => {
+  const setup = read("js/career/career-setup-ui.js");
   const source = read("js/career/career-ui.js");
   const gate = source.slice(source.indexOf("  function draftErrors(d)"), source.indexOf('  $("cr-back").onclick'));
-  const make = (extra) => { const ctx = { ...extra }; vm.runInNewContext(gate + ";globalThis.errors = draftErrors;", ctx, { filename: absSrc("js/career/career-ui.js") }); return ctx.errors; };
+  const make = (extra) => vm.runInNewContext(gate + "\ndraftErrors", { ...extra },
+    { filename: absSrc("js/career/career-setup-ui.js") });
   const errors = make({ DriverRatings: { BASE: { VER: [] }, HIRES: { OKO: [] } } });
   const d = (code) => ({ name: "Test Driver", code, num: 7 });
   for (const code of ["ver", "OKO"]) assert.equal(errors(d(code)).code, "Code already on the grid", code);
