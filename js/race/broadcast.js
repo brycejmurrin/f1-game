@@ -52,7 +52,7 @@ const Broadcast = (function () {
 
   /** Cut-time geometry only; no DOM reads, per-frame rays or simulation writes.
    * The subject is explicit: WATCH has not transferred follow ownership yet. */
-  function chooseShot(G, car, kind, onAir, n, shots, now = typeof performance !== "undefined" ? performance.now() : 0, watch = false) {
+  function chooseShot(G, car, kind, onAir, n, shots, now = typeof performance !== "undefined" ? performance.now() : 0, watch = false, speed = car?.speed || 0) {
     if (!car || !G.track || !G.camVantage || typeof FlybySight === "undefined") return shotFor(kind, onAir, n, null, shots);
     const pose = G.camPoseOf ? G.camPoseOf(car) : null;
     const s = pose ? pose.s : car.s || 0, x = pose ? pose.x : car.x || 0;
@@ -68,7 +68,7 @@ const Broadcast = (function () {
     const rendererAspect = watch ? G.gfx?.aspect : null;
     const aspect = rendererAspect > 0 && Number.isFinite(rendererAspect) ? rendererAspect : viewportAspect;
     const accept = shot => {
-      const solve = () => G.camVantage(shot, s, x, car.speed || 0, now, extra);
+      const solve = () => G.camVantage(shot, s, x, speed, now, extra);
       // Probe springs must never overwrite the player's or the on-air rig's history.
       const v = typeof CamFeel !== "undefined" && CamFeel.scoped ? CamFeel.scoped("broadcast-probe:", solve) : solve();
       if (!v?.eye || !v.tgt || !v.eye.every(Number.isFinite) || !v.tgt.every(Number.isFinite) || !Number.isFinite(v.fov)) return false;
@@ -90,8 +90,8 @@ const Broadcast = (function () {
     };
     return shotFor(kind, onAir, n, accept, shots);
   }
-  function chooseWatchShot(G, car, kind, onAir, n) {
-    return chooseShot(G, car, kind, onAir, n, undefined, undefined, true);
+  function chooseWatchShot(G, car, kind, onAir, n, speed = car?.speed || 0) {
+    return chooseShot(G, car, kind, onAir, n, undefined, undefined, true, speed);
   }
 
   return { battles, shotFor, chooseShot, chooseWatchShot, SHOTS, SHOT_MIN_S, SHOT_MAX_S };

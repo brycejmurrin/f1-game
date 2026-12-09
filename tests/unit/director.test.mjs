@@ -606,7 +606,7 @@ test("WATCH cuts and held frames use subject framing and clear it when normal dr
     watching = watch;
     vm.runInContext("snapGameCam()", ctx);
     assert.equal(extra.frameSubject, watch, "a follow/seek cut selects the WATCH framing policy");
-    vm.runInContext(render.slice(start, end), ctx);
+    vm.runInContext("{\n" + render.slice(start, end) + "\n}", ctx);
     assert.equal(vm.runInContext("_vantExtra.frameSubject", ctx), watch, "held frames match the cut and release the pooled flag after WATCH");
     assert.equal(extra.bankDy, 2, "WATCH still follows the banked road");
   }

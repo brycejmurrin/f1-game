@@ -2392,7 +2392,9 @@ function snapGameCam(paint) {
   const cp = camPoseOf(player), bankCam = Tracks.banking(track, cp.s, cp.x, _bankScratch, true);  // the DRAWN pose render() frames, not the raw step (a paused tuner snap sat 0.7 m off the car, #7680); smooth lift: match render()
   const mode = CAM_MODES[camMode].id;
   if (typeof Scopes !== "undefined") Scopes.exit("camera-mode", { why: "cut", mode, snap: true, track });   // a snap is a CUT: no hang, speed-FOV kick, glance or latched look-back carries over
-  const v = camVantage(mode, cp.s, cp.x, player.speed || 0, 0, {
+  const watch = realRace.isWatch();
+  const cameraSpeed = (watch ? realRace.replay?.cameraSpeed(player) : undefined) ?? (player.speed || 0);
+  const v = camVantage(mode, cp.s, cp.x, cameraSpeed, 0, {
     bankDy: bankCam ? bankCam.dy : 0, deploy: player.deploying, slipLat: player.vLat || 0, att: player,
     // Same car pose the live rig uses. Without it snapCam() silently fell back to
     // the road-frame framing, so the snapped view disagreed with the live one —
@@ -2400,7 +2402,7 @@ function snapGameCam(paint) {
     carPos: cp.carPos && cp.carPos.slice(), carHead: cp.carHead,
     rival: (typeof ExtraRigs !== "undefined") ? ExtraRigs.pickRival(cars, player) : null,
     playerProg: player.prog || 0,
-    snap: true, reduceMotion: camComfort(), frameSubject: realRace.isWatch(),
+    snap: true, reduceMotion: camComfort(), frameSubject: watch,
   });
   camEye[0] = v.eye[0]; camEye[1] = v.eye[1]; camEye[2] = v.eye[2];
   camTgt[0] = v.tgt[0]; camTgt[1] = v.tgt[1]; camTgt[2] = v.tgt[2];
@@ -7450,18 +7452,19 @@ function render(dt) {
     // the car's real world pose, so the chase rig can follow the CAR
     _vantExtra.carPos = rpCam.world ? (_vantCarPos[0] = rpCam.x, _vantCarPos[1] = rpCam.z, _vantCarPos) : null;
     _vantExtra.carHead = headInterp(player); _vantExtra.dt = dt; _vantExtra.frameSubject = realRace.isWatch();
+    const cameraSpeed = (_vantExtra.frameSubject ? realRace.replay?.cameraSpeed(player) : undefined) ?? player.speed;
     // CamFeel (free-look / look-back latch / speed vignette) ticks BEFORE the
     // vantage solve so this frame's offsets land in the same eye/tgt.
     if (typeof CamFeel !== "undefined") {
       CamFeel.tickRace(mode, dt, comfort, state === "race" || state === "count",
-        clamp(player.speed / vTop(), 0, 1));
+        clamp(cameraSpeed / vTop(), 0, 1));
     }
     if (typeof ExtraRigs !== "undefined") {
       _vantExtra.rival = (mode === "rival") ? ExtraRigs.pickRival(cars, player) : null;
       _vantExtra.playerProg = player.prog || 0;
       _vantExtra.snap = false;
     }
-    const vant = mode === "tv" && dbgCam ? tvHold() : camVantage(mode, pS, px, player.speed, performance.now(), _vantExtra);
+    const vant = mode === "tv" && dbgCam ? tvHold() : camVantage(mode, pS, px, cameraSpeed, performance.now(), _vantExtra);
     eyeT = vant.eye; tgtT = vant.tgt; fovT = vant.fov; fovBoostT = vant.fovBoost || 0; if (vant.cut) camSnapNext = true;
     if (feel.shake > 0) {
       feel.shake = Math.max(0, feel.shake - dt * 1.6);
