@@ -156,7 +156,7 @@ jobs:
           ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
           ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
         run: |
-          printf '### Artifact upload\n\n- Archive: `%s`\n- Run attempt: %s\n- Artifact ID: %s\n- SHA-256 digest: `%s`\n' \
+          printf "### Artifact upload\n\n- Archive: \`%s\`\n- Run attempt: %s\n- Artifact ID: %s\n- SHA-256 digest: \`%s\`\n" \
             "$ARTIFACT_NAME" "$GITHUB_RUN_ATTEMPT" "$ARTIFACT_ID" "$ARTIFACT_DIGEST" >> "$GITHUB_STEP_SUMMARY"
 
   # ----- Tags / dispatch: full installers (3 OS) -----
@@ -232,7 +232,7 @@ jobs:
           ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
           ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
         run: |
-          printf '### Artifact upload\n\n- Archive: `%s`\n- Run attempt: %s\n- Artifact ID: %s\n- SHA-256 digest: `%s`\n' \
+          printf "### Artifact upload\n\n- Archive: \`%s\`\n- Run attempt: %s\n- Artifact ID: %s\n- SHA-256 digest: \`%s\`\n" \
             "$ARTIFACT_NAME" "$GITHUB_RUN_ATTEMPT" "$ARTIFACT_ID" "$ARTIFACT_DIGEST" >> "$GITHUB_STEP_SUMMARY"
 
       # Signed verification — skip cleanly when secrets are absent (forks / spike).
