@@ -451,6 +451,8 @@ interface GameCtx {
   /** DUEL format: trim the grid to the player and one bumped rival
    *  (js/race/duel.js). A race SETTING, so it persists between sessions. */
   duel: boolean;
+  /** LAST OUT (#9563, D-048): the sticky race setting; LastOut.on(G) is the gate. */
+  lastOut: boolean;
   /** Which legend the duel rival is (`js/data/legends.js` id), or "" for the
    *  ordinary duel against the grid's fastest car. Read only when `duel` is on. */
   duelLegend: string;
@@ -814,7 +816,7 @@ interface GameCtx {
   /** The host's arc plan ({ to, dur }) or, solo, the seed-derived one; null when not changeable. */
   wxArcPlan: { to: Weather; dur: number } | null;
   readonly openGarageFrom: (from?: string) => void;
-  readonly startRace: () => void;
+  readonly startRace: (room?: { friend: true; grid?: readonly string[] }) => void;
   /** The pre-race screen (card, flyby, announcer) before `go` — js/race/real-race.js routes the Data Hub's JUMP IN through it. */
   readonly raceIntro: (go: () => void) => void;
   readonly startWeatherArc: (from: Weather, to: Weather, dur?: number) => void;

@@ -334,7 +334,7 @@ const CarFields = (function () {
     // THE REPLAY POSE (#7397 D3 A): the fields a pause scrub (js/camera/replay-buf.js) overwrites on a live car and
     // puts back on resume — placement, its render-interpolation anchors, the pit-box flag and the 0..1 render cues
     // the ring stores as bytes. One schema: replay-buf's snapLive/restoreLive read this list, nothing else.
-    POSE: Object.freeze(["pitState", "s", "x", "head", "speed", "px", "py", "pz", "steer", "yawVis",
+    POSE: Object.freeze(["pitState", "s", "x", "head", "speed", "px", "py", "pz", "steer", "yawVis", "steerVis", "_whlVis",
       "rPrevS", "rPrevX", "rPrevPx", "rPrevPz", "rPrevHead", "rPrevYawVis",
       "aeroX", "brakeHeat", "throttleDemand", "brakeDemand"]),
   });

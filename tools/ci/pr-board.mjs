@@ -43,10 +43,6 @@
  * deleted in #3013. STATE reads `ready+land` for a PR labelled `land`. The
  * PLAN column is ready-gate.mjs's planVerdict of the PR body: done/items, or "-"
  * for a body with no ## Plan checklist (AGENTS.md rule 12).
- * FLEET reads the retired (2026-10-27) worker report on PRs opened before the
- * redesign: the body's `fleet-status: <state> | <reason> | <utc>` line,
- * or the newest PR comment starting `fleet-status:` or `@orchestrator
- * NEEDS-DECISION:` when it is newer than the body line; state, age, reason.
  * LANE is the PR's `lane:<host>` label and OWNER the `owner:` line of the body's ```handoff block (skill `steward` §Open).
  * LEASE reads that line's `until <ISO>` (skill `steward` §Lane 3, the owner lease, #5847): `live` until then, `lapsed`
  * after, `parked` while the PR carries `needs-decision` or `blocked` (up to PARK_GRACE_HOURS past the until-time),
@@ -775,7 +771,7 @@ auto-merge (method), ci.yml state on the head, failing jobs, the ready-gate verd
 the merge-gate verdict (MERGE: land.yml's \`gate\` commit status, the required check: state, age, measured tip; flags
 STALE > 45 min or a moved tip, REFUSED <rows>, ARM-RACE passed but unarmed > 5 min, CLEAN-UNARMED passed, clean,
 unarmed > 30 min or on a moved tip),
-the legacy fleet-status report on pre-2026-10-27 PRs, the lane:<host> label (LANE)
+the lane:<host> label (LANE)
 and the Hand-off block's owner (OWNER), its lease (LEASE: live|parked|lapsed|open|landing|released, from \`owner: <id> until <ISO>\`),
 the distinct adopting sessions (ADOPTED; \`churn\` at ${CHURN_ADOPTIONS}+), and a SUGGESTION (LAND READY SYNC FIX FOREIGN-ARM RETRIGGER WAIT NONE); STATE shows +land, SUGGEST (HOLD) for the hold label.
 Each SYNC/FIX row also prints needs-sync.mjs's verdict (= sync needed: conflict|union-conflict|stale-red|retest-refused|gate-refused|tip-crossed|tip-red|no; git fetch, no writes; no local merge, so tip-crossed needs needs-sync.mjs itself).

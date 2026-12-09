@@ -25,8 +25,8 @@ runs low through the infield / Reta Oposta, then climbs back from Junção.
 ## 4. Landmarks & surroundings by lap position
 | s | Side | Dist | Landmark — box-modelling note |
 |------|------|------|-------------------------------|
-| 0.00 | R | close | Pit/control tower — tall concrete slab with stacked dark window bands + mast; pit garages beside |
-| 0.02 | L | mid | Main grandstand — yellow/green Brazilian crowd terraces (Arquibancada Curva 1) |
+| 0.00 | L | close | Pit garages and control tower on the inside of the anticlockwise lap. The tower is a concrete slab with dark window bands and a mast. |
+| 0.01–0.02 | R | mid | Main grandstand and crowd banks facing the pits, with yellow/green terraces |
 | 0.05 | both | close | Senna S hero corridor — thick red/white kerbs each apex, tropical forest frame, packed yellow/green stands |
 | 0.15 | L | far | Favela hillside — fewer taller colourful house rows climbing a green slope (clear SP silhouette) |
 | 0.25 | R | mid | Reta Oposta straight — open green banks, low advert-board boxes |
@@ -34,8 +34,8 @@ runs low through the infield / Reta Oposta, then climbs back from Junção.
 | 0.45 | both | mid | Descida do Lago — downhill left-handers, grass run-off boxes, gravel tan trap |
 | 0.60 | R | far | São Paulo high-rise skyline — row of tall haze-grey slab boxes on horizon |
 | 0.70 | L | mid | Ferradura / infield esses — green banks, tyre-wall boxes (dark grey stacks) |
-| 0.82 | L | close | Junção — tight uphill left, kerb boxes, start of the climb |
-| 0.92 | both | mid | Subida dos Boxes — stepped banked grey retaining slabs + pit wall climbing to the control tower |
+| 0.7414 | L | close | Junção (T12) — tight uphill left with kerbs at the start of the climb |
+| 0.82–0.92 | both | mid | Later climb toward the line via Subida dos Boxes, with banked retaining slabs and the pit wall |
 
 ## 5. Track features
 - Anti-clockwise direction — most corners turn left.

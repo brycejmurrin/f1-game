@@ -64,6 +64,17 @@ test("outside the bracket, each call reads live weather and both caution sites",
   assert.deepEqual(s.counts, { caution: 6, wetness: 3, flag: 4 });
 });
 
+test("a weather-only stop must pay with the remaining distance after service", () => {
+  const { pits, G, T, car } = session({ weather: "wet", wetness: 0.5 });
+  const freshWets = (lap) => car({
+    lap, s: 0.94 * G.track.total, tyre: T.classRecord("wet"), pitStops: 1,
+  });
+  assert.equal(pits.think(freshWets(19)), "weather");
+  const late = freshWets(20);
+  assert.equal(pits.think(late), "");
+  assert.equal(late.pitArmed, undefined);
+});
+
 test("each new step invalidates cached zeroes, wet weather and the fallback caution reader", () => {
   const s = session({ fallback: true });
   s.pits.stepBegin(); assert.equal(s.pits.think(s.car()), ""); s.pits.stepEnd();

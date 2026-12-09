@@ -101,3 +101,57 @@ test("vegas day Strip: Paris Montgolfier is a plaza sign, not a sky balloon (#33
   assert.equal(has(chunk, "center: vadd(a.c, a.u, 9)"), true, "low plaza mounting (was u+21)");
   assert.equal(has(SRC, "PLAZA SIGN"), true, "comment pins the #3363 relocate intent");
 });
+
+test("Vegas cobra heads extend inward on both sides of the Strip at .4910 and .5019", () => {
+  const env = buildContext({ instrument: false });
+  const draw = env.sandbox.TrackScenery.vegas;
+  const poles = [], arms = [], heads = [];
+  const dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0);
+  const delta = (a, b) => a.map((v, i) => v - b[i]);
+  env.sandbox.TrackScenery.vegas = function (api) {
+    const { addBox, addCyl } = api;
+    api.addCyl = (out, pos, radius, height, color, sides, basis) => {
+      const before = out.pos.length;
+      const result = addCyl(out, pos, radius, height, color, sides, basis);
+      if (out === api.out && radius === 0.22 && height === 12 && out.pos.length > before) poles.push({ pos, basis });
+      return result;
+    };
+    api.addBox = (out, pos, size, color, basis) => {
+      const before = out.pos.length;
+      const result = addBox(out, pos, size, color, basis);
+      if (out !== api.out || out.pos.length === before) return result;
+      const [width, height, depth] = size;
+      if (height === 0.2 && Math.max(width, depth) === 3 && Math.min(width, depth) === 0.2) arms.push({ pos, width });
+      if (width === 2.8 && height === 0.5 && depth === 1.8) heads.push({ pos });
+      return result;
+    };
+    return draw(api);
+  };
+
+  const track = env.Tracks.build(env.Tracks.LIST.find((d) => d.id === "vegas"), { night: false });
+  for (const [frac, side] of [[0.4910, 1], [0.5019, -1]]) {
+    const k = Math.round(frac * track.n);
+    const offset = side * (track.hw[k] + 16);
+    const x = track.px[k] + track.rx[k] * offset, z = track.pz[k] + track.rz[k] * offset;
+    const pole = poles.find(({ pos }) => Math.hypot(pos[0] - x, pos[2] - z) < 0.05);
+    assert.ok(pole, `cobra pole emitted at ${frac}`);
+    const [right, up, tangent] = pole.basis;
+    for (const [parts, reach, height] of [[arms, 1.5, 12], [heads, 3, 11.7]]) {
+      const part = parts.find(({ pos }) => {
+        const offset = delta(pos, pole.pos);
+        return Math.hypot(...offset) < 13 && Math.abs(dot(offset, up) - height) < 0.01;
+      });
+      assert.ok(part, `cobra fixture part emitted at ${frac}, height ${height}`);
+      const offset = delta(part.pos, pole.pos);
+      assert.ok(Math.abs(dot(offset, right) + side * reach) < 0.01, `part near ${frac} reaches ${reach} m inward`);
+      assert.ok(Math.abs(dot(offset, tangent)) < 0.01, `part near ${frac} stays at the pole's lap station`);
+      if (parts === arms) assert.equal(part.width, 3, "the arm spans the lateral axis");
+    }
+  }
+  const generic = track.lampPosts.find((p) => p.dist != null && p.k / track.n > 0.48 && p.k / track.n < 0.53);
+  assert.ok(generic, "the Strip still has a nearby registered generic fixture");
+  const { k, side, dist, x, z } = generic;
+  const lampOffset = (x - track.px[k]) * track.rx[k] + (z - track.pz[k]) * track.rz[k];
+  assert.ok(track.hw[k] + dist - side * lampOffset > 1, "the generic head remains inward of its pole");
+  env.release(track);
+});

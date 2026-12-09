@@ -2420,7 +2420,7 @@ const TLX = (function () {
         };
         if (opts && opts.cellSize > 0 && n) {
           const cell = opts.cellSize;
-          batch.cells = Frustum.bucketInstances(matrices, n, data.pos, cell, opts.radius);   // shared with GLX / WGX
+          batch.cells = Frustum.bucketInstances(matrices, n, data.pos, cell, opts.radius); LodSelect.attachOpts(batch, opts);   // cells shared with GLX / WGX; a declared kind's bands (opts.lod)
         }
         imesh.userData.tlxBatch = batch;   // the mirror warm finds the batch from its mesh (A1)
         return batch;
@@ -2460,8 +2460,8 @@ const TLX = (function () {
         const useKey = !shadow && InstCells.enabled();
         const ks = useKey ? InstCells.scratchKeys(batch, cs.length) : null;
         // THE CELL PICK is LodSelect's (#6547 step 7, js/render/shared/lod-select.js), as GLX: frustum + radial budget in
-        // source order, plus a declared kind's px band (batch.lod; none declared yet, so the set is collectVisible's).
-        const kN = useKey ? LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, batch.lod) : -1;
+        // source order, plus a declared kind's px band (batch.lod, attachOpts) at this frame's view (_lodView).
+        const kN = useKey ? LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, batch.lod, _mirActive ? null : _lodView) : -1;
         // NOT writing _cullPlanes on a hit is load-bearing: it must keep
         // describing the frustum that physically wrote imesh.
         if (useKey && InstCells.sameKey(batch, ks, kN)) { batch.visible = batch._cullN; return batch._cullN; }
@@ -3172,7 +3172,7 @@ const TLX = (function () {
       ];
       // GLX _glowCorners with the GLOW_VS y*2-1 remap pre-baked (y 0..1 -> ±1).
       const _glowCorners = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
-      let frameEye = null;          // frame.eye — the glow near-field fade origin
+      let frameEye = null; const _lodView = { hPx: 0, tanHalf: 0 };   // frame.eye (glow fade origin); LodSelect's view (begin)
       const _frameVP = new Float32Array(16);
       let frameCullDist = 0;        // frame.cullDist — the radial draw cap (0 = off)
       let frameCullFog = null;      // frame.cullFog — the fog-wall pair (Frustum.radialCulled)
@@ -3231,7 +3231,8 @@ const TLX = (function () {
       // WebGL2 context, which is never init'd when TLX is active).
       const _meshMade = { mesh: 0, chunked: 0, tex: 0 };
       const _texPoolM = TLXTexPool.create({ fx: () => fx, texStandIn });
-      const { take: takePooledTexture, retire: retireTexture, age: ageTexPool, flush: flushTexPool, stat: _texStat, isBitmap: _isBitmap } = _texPoolM;
+      const { retire: retireTexture, age: ageTexPool, flush: flushTexPool, stat: _texStat } = _texPoolM;
+      const _texHandle = TLXTexHandle.create({ THREE, renderer: () => renderer, pool: _texPoolM, releaseTexSource, mobileTier, isMobile });
       let envCubeCam = null;
       let envFacesMask = 0, envReady = false, _envActive = false;
       // Software / soft-GPU faces clear black and skip the world. envReady
@@ -4503,102 +4504,14 @@ const TLX = (function () {
         }
         _geoReg.length = w;
       }
-      // STATIC-GEOMETRY MIRROR RELEASE
-      // The non-chunked half of the lever chunkedSys.releaseMirrors() already
-      // pulls. A post-GC heap snapshot says why it is worth pulling: on the
-      // iPhone profile in race, JSArrayBufferData is 49.43 MB of TLX's 99.41
-      // against GLX's 17.82 of 48.89 — 31.6 MB of the 50.5 MB gap — while
-      // every named three object class TOGETHER is +3.75 MB. The node graphs
-      // and RenderObjects are not the cost; the CPU mirrors are, exactly as
-      // 2m said before 2n mis-attributed them. Evidence: PERF-FINDINGS 2r.
-      //
-      // Safe for reasons that DO NOT generalise — check them before widening:
-      //  - every pooled mesh (acquireMesh) and every InstancedMesh sets
-      //    frustumCulled = false, so three never calls computeBoundingSphere()
-      //    and so never reads position.array to cull. A geometry that IS
-      //    frustum-culled would be culled to nothing by this.
-      //  - the array is set to NULL (see drop() below and tlx-chunked.js
-      //    releaseMirrors for the A/B); the INDEX is never touched, and .count
-      //    is a plain property set once in the BufferAttribute constructor
-      //    (`this.count = t.length / e`), so it is untouched.
-      //  - only AFTER a completed render: __tlxDrawnBatch is stamped when the
-      //    mesh is acquired and must be strictly older than the current batch,
-      //    so the upload has happened. Releasing before first draw uploads
-      //    nothing and the mesh vanishes.
-      //  - instanced, DynamicDrawUsage and StreamDrawUsage attributes are
-      //    skipped: those ARE version-bumped (_instUsage puts plain-mesh
-      //    instance buffers on Stream), and updateAttribute() would then read
-      //    a null array instead of the new data.
-      function releaseGeoMirrors(g) {
-        if (!g || g.__tlxFreed) return 0;
-        // Not on the WebGPU backend: r187 rebuilds a pipeline's vertex-layout key from attribute.array
-        // (BYTES_PER_ELEMENT, constructor) for every new RenderObject — an acquireMesh wrapper, a shadow-pool
-        // mesh taking this geometry — so a nulled array throws there (tlx-chunked.js releaseMirrors). Kept.
-        if (isWebGPU()) { g.__tlxFreed = true; g.__tlxKept = true; return 0; }
-        // THE BOUNDS ARE READ FROM THE POSITIONS THIS IS ABOUT TO EMPTY.
-        // frustumCulled=false covers the cull, but it is not the only reader:
-        // three's render walk does `sortObjects && (geometry.boundingSphere ===
-        // null && geometry.computeBoundingSphere())` for EVERY drawn object
-        // (vendored r185, WebGPURenderer projectObject), culled or not. Against
-        // a zero-length array with a non-zero count that computes a NaN centre
-        // and radius, which poisons the sort key and any later reader. Cache
-        // the bounds while the data is still here; non-null is what stops
-        // three from ever looking again. Refuse to free anything whose bounds
-        // will not compute — an unmeasurable geometry is one this cannot make
-        // safe.
-        try {
-          if (!g.boundingSphere) g.computeBoundingSphere();
-          if (!g.boundingBox) g.computeBoundingBox();
-        } catch (_) { return 0; }
-        const _bs = g.boundingSphere;
-        if (!_bs || !(_bs.radius >= 0) || !_bs.center
-            || !(Math.abs(_bs.center.x) >= 0) || !(Math.abs(_bs.center.y) >= 0)
-            || !(Math.abs(_bs.center.z) >= 0)) return 0;
-        let freed = 0, kept = 0;
-        // three reads attribute.array only while it creates the attribute's GPU
-        // buffer (XB.createAttribute: `r.array` when `get(attr).buffer` is still
-        // undefined). A depth-only first draw (the car shadow casters) uploads
-        // POSITION alone, so freeing every array after it left normal / colour /
-        // MAT without a buffer, and the first lit RenderObject of that geometry
-        // threw "Cannot read properties of null (reading 'constructor')" in
-        // present. Free only what already has its GPU buffer.
-        const _be = renderer && renderer.backend;
-        const uploaded = (a) => {
-          try {
-            const d = _be && _be.get(a);
-            return !!d && (d.buffer !== undefined || d.bufferGPU !== undefined);
-          } catch (_) { return false; }
-        };
-        const drop = (a) => {
-          if (!a || !a.array || !a.array.length) return;
-          if (a.isInstancedBufferAttribute || a.usage === THREE.DynamicDrawUsage || a.usage === THREE.StreamDrawUsage) return;
-          if (!uploaded(a)) { kept++; return; }
-          freed += a.array.byteLength;
-          // NULL, not zero-length — see tlx-chunked.js releaseMirrors() for the
-          // evidence (a real-hardware A/B, gpu-census 26 vs 27) and for the
-          // mechanism I asserted and could NOT substantiate.
-          _mirrorLedger.note(a);   // LP-01: the class is kept so a null-mirror throw can be repaired
-          a.array = null;
-        };
-        const atts = g.attributes;
-        for (const k in atts) drop(atts[k]);
-        // NEVER the index. three's WebGPU backend sizes the index buffer from
-        // the array's byte length, so a zero-length array yields a ZERO-BYTE
-        // index buffer and every indexed draw fails validation. Measured on
-        // real hardware (gpu-census run 26, macos-latest/Metal): "Index range
-        // (first: 0, count: 15, format: IndexFormat::Uint32) does not fit in
-        // index buffer size (0)", 8 uncaptured GPU errors on the WebGPU leg
-        // while the WebGL2 control leg reported 0 — WebGL2 tolerates it and
-        // WebGPU does not, which is why a tlxForceGL=1 measurement here looked
-        // clean. Vertex attributes are sized from count/itemSize and are fine.
-        if (!kept) g.__tlxFreed = true;   // a kept array retries on the next sweep
-        return freed;
-      }
+      // STATIC-GEOMETRY MIRROR RELEASE: releaseGeoMirrors lives in tlx-mirror-release.js (#9718 m2); created
+      // after _mirrorLedger below, and called only by the two sweeps, at runtime.
       const _chunkRelOptIn = (function () {
         return TLXUtil.latchUnless1("apex26.tlxChunkRelease");
       })();
       let _mirrorSweepAt = 0, _carMirrorAt = 0;
       const _mirrorLedger = mirrorLedger();   // every attribute a mirror release nulled (LP-01 repair)
+      const releaseGeoMirrors = TLXMirrorRelease.create({ THREE, isWebGPU, renderer: () => renderer, ledger: _mirrorLedger }).release;
       const _mirrorStat = { sweeps: 0, geos: 0, freedMB: 0, drains: 0, chunks: 0, carSh: 0, gate: "?", gateBits: -1, repaired: 0 };
       // Throttled on performance.now(), never a frame counter: a frame counter
       // is not a clock, and the first attempt at this lever shipped
@@ -4991,7 +4904,8 @@ const TLX = (function () {
           return;
         }
         if (_softBlit || _captureDraw) {
-          const rt = _ensureBlitRT(W, H);
+          const display = _softBlit && _displayCanvas;   // Post can fail before the present-sized canvas is resized.
+          const rt = display ? _ensureBlitRT(display.width, display.height) : _ensureBlitRT(W, H);
           renderer.setRenderTarget(rt);
           try { _renderTimed(scene, camera); }
           finally { if (!_softBlit) renderer.setRenderTarget(null); }
@@ -5272,99 +5186,10 @@ const TLX = (function () {
           }
           return { __tlx: true, geo: buildGeometry(data), chunked: true, count: (data.idx && data.idx.length) || 0 };
         },
-        createTexture(src, opts) {
-          // A same-size pooled texture already has the settings below.
-          const canvasSource = typeof src?.getContext === "function";
-          let t = takePooledTexture(src);
-          if (t) {
-            t.image = src; _texStat.reused++;
-            if (!t.matrixAutoUpdate && !canvasSource) t.matrixAutoUpdate = true;   // pool kinds distinguish bitmaps, not canvases from images
-          } else {
-            t = new THREE.Texture(src); _texStat.made++;
-            // Canvas atlas UVs belong to geometry/shaders. Source changes leave this matrix intact.
-            if (canvasSource) { t.updateMatrix(); t.matrixAutoUpdate = false; }
-          }
-          t.__tlxScope = (typeof TLXShaders !== "undefined" && TLXShaders.memScope ? TLXShaders.memScope.current() : "boot");   // a pooled texture takes the NEW scope
-          // Borrow sources by default. A caller-created bitmap must stay open
-          // for three's flipY checks/reuploads, then close when its texture dies
-          // (or is retired to the pool: retireTexture calls the same release).
-          t.__tlxRelease = null;
-          if (opts && typeof opts.disposeSource === "function") {
-            const disposeSource = opts.disposeSource;
-            const release = () => {
-              t.removeEventListener("dispose", release);
-              if (t.__tlxRelease === release) t.__tlxRelease = null;
-              try { disposeSource(src); } catch (_) { /* keep GPU disposal running */ }
-            };
-            t.addEventListener("dispose", release);
-            t.__tlxRelease = release;
-          }
-          // The size its GPU copy is allocated at (.image becomes a 1x1 stand-in
-          // after upload) and the source kind: what a later source must match.
-          if (src && src.width > 0 && src.height > 0) { t.__tlxPoolW = src.width; t.__tlxPoolH = src.height; t.__tlxPoolBmp = _isBitmap(src); }
-          t.flipY = true;                       // GLX uploads UNPACK_FLIP_Y
-          // Final sampler before eager upload releases the canvas: a later
-          // needsUpdate would otherwise re-upload the 1x1 source stand-in.
-          // Never lower a reused player's sampler when an AI borrows it.
-          const anisotropy = opts && Number.isFinite(opts.anisotropy) ? Math.max(4, Math.min(16, opts.anisotropy)) : 4;
-          if (!(t.anisotropy >= anisotropy)) t.anisotropy = anisotropy;
-          t.colorSpace = THREE.NoColorSpace;    // no-sRGB calibration invariant
-          t.premultiplyAlpha = true;            // decal atlas: premultiplied, ONE/ONE_MINUS_SRC_ALPHA (GLX parity)
-          // Drop the CPU source once three has copied it to the GPU (see
-          // releaseTexSource). onUpdate fires inside three's updateTexture after
-          // the upload and mip generation, on both the WebGPU and WebGL backends,
-          // whether the upload came from uploadTexture() or the first draw.
-          t.onUpdate = releaseTexSource;
-          t.needsUpdate = true;
-          // Phones: LiveryTex paints AI atlases on ONE scratch canvas even at
-          // GRAPHICS HIGH (the player's atlas alone follows mobileTier).
-          // (liverytex.js scratchAtlas) and GLX/WGX copy it inside createTexture.
-          // three defers, so two atlas misses in one frame both uploaded the
-          // second car's paint. Upload now, as GLX does, so the reuse is safe.
-          if (mobileTier || isMobile) { try { renderer.initTexture(t); } catch (_) { /* first draw uploads it */ } }
-          return { __tlx: true, tex: t };
-        },
-        // Upload a createTexture() handle NOW instead of at the first frame that
-        // samples it. three defers every canvas, so the menu's first warm frame
-        // pushed all ~22 livery atlases (+ mips) in one task (3.3 s on
-        // SwiftShader, 2026-09-24); prepareMenuCarAssets calls this per car, 32 ms
-        // apart. Feature-detected: GLX and WGX already upload in createTexture.
-        uploadTexture(h) {
-          try { if (h && h.tex) renderer.initTexture(h.tex); } catch (_) { /* first draw uploads it */ }
-        },
-        // Re-fill a live handle's GPU texture from a repainted source of the SAME size and kind: the pool's
-        // reuse (three re-uploads into the existing GPU texture when .version moves), without the create.
-        // The garage's 1.5 s trace tick created one per tick: a fresh texture whenever its pool entry was gone.
-        // false = the caller creates instead. Feature-detected: GLX has one too (#7550); WGX has none.
-        // `at` {x, y}: src is a SUBRECT at that top-left pixel (#7945 m1, the garage's 256×128 trace): it uploads into its own
-        // small texture that copyTextureToTexture copies in (three regenerates the mips); false = the caller refills in full.
-        refillTexture(h, src, at) {
-          const t = h && h.tex;
-          if (at) {
-            const x = at.x | 0, y = at.y | 0, w = src ? src.width : 0, hh = src ? src.height : 0;
-            if (!t || !t.__tlxUp || !(w > 0 && hh > 0) || _isBitmap(src) || t.__tlxPoolBmp || typeof renderer.copyTextureToTexture !== "function"
-                || x < 0 || y < 0 || x + w > t.__tlxPoolW || y + hh > t.__tlxPoolH) return false;
-            let sub = t.__tlxSub;
-            if (!sub || sub.image !== src) {
-              if (sub) sub.dispose();
-              sub = t.__tlxSub = Object.assign(new THREE.Texture(src), { flipY: true, premultiplyAlpha: true, colorSpace: THREE.NoColorSpace,
-                generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });   // the atlas's flags; a copy source only
-            }
-            sub.needsUpdate = true;
-            // flipY: GPU rows run bottom-up on both backends, so the region's top-left pixel lands at H - y - h.
-            renderer.copyTextureToTexture(sub, t, null, (t.__tlxSubAt || (t.__tlxSubAt = new THREE.Vector2())).set(x, t.__tlxPoolH - y - hh));
-            return true;
-          }
-          if (!t || !src || src.width !== t.__tlxPoolW || src.height !== t.__tlxPoolH || _isBitmap(src) !== !!t.__tlxPoolBmp) return false;
-          t.image = src;
-          if (!t.matrixAutoUpdate && typeof src.getContext !== "function") t.matrixAutoUpdate = true;
-          t.onUpdate = releaseTexSource;
-          t.needsUpdate = true;
-          // A spare re-filled before its first draw (draft spares park and refill unseen) would otherwise mint its GPU
-          // texture on whatever later edit first draws it: garage-livery-churn's one late 1024x1280 (v 11, r187).
-          if (mobileTier || isMobile || !t.__tlxUp) { try { renderer.initTexture(t); } catch (_) { /* first draw uploads it */ } }
-          return true;
-        },
+        // TLXTexHandle (tlx-texhandle.js, #9718 m1): createTexture, uploadTexture (eager upload) and refillTexture (same size/kind, or a subrect).
+        createTexture: _texHandle.createTexture,
+        uploadTexture: _texHandle.uploadTexture,
+        refillTexture: _texHandle.refillTexture,
         freeMesh(m) { if (m && m.geo) { disposeGeometry(m.geo); m.geo = null; } },
         // Exempt a small, intermittently drawn mesh from the idle prune (feature-detected; freeMesh still frees it).
         pinMesh(m) { if (m && m.geo) m.geo.__tlxPin = true; },
@@ -6087,7 +5912,7 @@ const TLX = (function () {
             }
           }
           if (fx && frame) fx.updateFrame(frame);
-          frameEye = (frame && frame.eye) || null;
+          frameEye = (frame && frame.eye) || null; LodSelect.viewOf(_lodView, frame && frame.proj, renderer.domElement ? renderer.domElement.height : 0);
           // M7: latch the cull frustum + radial cap for present()'s chunk cull.
           if (frame && frame.viewProj) _frameVP.set(frame.viewProj);
           frameCullDist = (frame && frame.cullDist) || 0;
@@ -6548,8 +6373,7 @@ const TLX = (function () {
             if (!nullMirrorSkip(e)) persistFail(e);
             else painted = true;
           }
-          // Post-only death: same materials, canvas (the 1269 intent). The chain is
-          // rebuilt at the next render-target realloc (<= 3 times a session).
+          // Post-only death: retry the same frame directly, before any resize.
           if (!painted && post) {
             if (opts && opts.visorFolded) opts.visorFolded = false;
             const deadPost = post;

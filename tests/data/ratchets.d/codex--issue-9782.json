@@ -1,0 +1,14 @@
+{
+  "files": {
+    "js/game.js": {
+      "codeLines": 16,
+      "lines": 18
+    },
+    "js/ui/photo-studio-ui.js": {
+      "lines": 2
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 848
+  }
+}

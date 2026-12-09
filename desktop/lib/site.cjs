@@ -26,12 +26,33 @@ function isCurrentStage(dir, head) {
   return !!head && stagedSha(dir) === head;
 }
 
+// Record beside the cache so the receipt never ships. The index identity binds
+// it to this staging run: replacing or restamping the tree changes the index.
+function stageReceipt(dir, head) {
+  const { dev, ino, ctimeNs } = fs.statSync(path.join(dir, "index.html"), { bigint: true });
+  return `${head} ${dev} ${ino} ${ctimeNs}\n`;
+}
+
+function recordCleanStage(dir, head) {
+  if (isCurrentStage(dir, head)) {
+    fs.writeFileSync(`${dir}.clean-stage`, stageReceipt(dir, head));
+  }
+}
+
+function isReusableStage(dir, head) {
+  if (!isCurrentStage(dir, head)) return false;
+  try {
+    return fs.readFileSync(`${dir}.clean-stage`, "utf8") === stageReceipt(dir, head);
+  } catch (_) {
+    return false;
+  }
+}
+
 /**
  * Staged site for extraResources → resources/site.
  * Default is desktop/dist-site (npm run stage). Override with APEX_SITE_DIR.
  * Default dist-site must be stamped from HEAD; restage stale trees.
- * If dist-site is missing, artifacts/site is used only when it was stamped
- * from HEAD (`isCurrentStage`); a stale one is ignored.
+ * If dist-site is missing, artifacts/site needs a clean staging receipt at HEAD.
  */
 function resolveSiteDir(desktopRoot, opts = {}) {
   if (process.env.APEX_SITE_DIR) {
@@ -45,7 +66,7 @@ function resolveSiteDir(desktopRoot, opts = {}) {
     return distSite;
   }
   if (fs.existsSync(path.join(artifacts, "version.json"))) {
-    if (isCurrentStage(artifacts, head)) return artifacts;
+    if (isReusableStage(artifacts, head)) return artifacts;
   }
   return distSite;
 }
@@ -76,5 +97,7 @@ function assertStagedSite(dir) {
   return ver;
 }
 
-// isCurrentStage is also imported by mobile/scripts/sync-web.mjs (same HEAD stamp rule).
-module.exports = { resolveSiteDir, extraResourcesSiteFrom, assertStagedSite, stagedSha, repoHead, isCurrentStage };
+module.exports = {
+  resolveSiteDir, extraResourcesSiteFrom, assertStagedSite, stagedSha, repoHead,
+  isCurrentStage, isReusableStage, recordCleanStage,
+};

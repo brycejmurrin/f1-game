@@ -593,8 +593,9 @@ const RealReplay = (function () {
       if (ctl ? (e.code === "Space" || e.code === "Enter" || e.code === "NumpadEnter")
           : (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON")) return;
       let used = true;
-      if (e.code === KEY_NEXT) { follow(-1); if (bc) bc.manual(); }   // up the order: the viewer has the picture
-      else if (e.code === KEY_PREV) { follow(+1); if (bc) bc.manual(); }   // down the order
+      if (e.code === KEY_NEXT || e.code === KEY_PREV) {
+        if (follow(e.code === KEY_NEXT ? -1 : 1) !== null && bc) bc.manual();
+      }
       else if (e.code === KEY_SPEED_UP) stepSpeed(+1);
       else if (e.code === KEY_SPEED_DOWN) stepSpeed(-1);
       else if (e.code === KEY_SKIP && run.reel) skip();

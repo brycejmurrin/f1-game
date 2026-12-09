@@ -8,7 +8,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { runProbe } from "../../tools/ci/preflip-probe.mjs";
 import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
-import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, syncRefusal, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT, preCureGroupsJson, GROUPS_PRE_SUBJECT } from "../../tools/ci/sync-pr.mjs";
+import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, syncRefusal, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT } from "../../tools/ci/sync-pr.mjs";
 import { capForeground, FOREGROUND_CAP_SEC, parseArgs } from "../../tools/ci/wait-for.mjs";
 import { parseToolingFastArgv } from "../../tools/ci/tooling-fast.mjs";
 import { gitRun, gitMust } from "../../tools/lib/git-run.mjs";
@@ -278,38 +278,4 @@ test("preCureTipPaths leaves a conflict it does not own to the merge's cures and
   const map = { "merge-tree": { code: 1, out: "abc123\njs/car/parts.js", err: "" }, "show": { code: 0, out: 'export const BUILT_PATHS = Object.freeze(["js/roster.js"]);', err: "" } };
   assert.equal(preCureTipPaths("tip", git(map), {}), null, "an authored conflict is not a tip cure");
   assert.equal(preCureTipPaths("tip", git({ "merge-tree": { code: 0, out: "abc123", err: "" } }), {}), null, "a clean merge takes nothing");
-});
-
-test("preCureGroupsJson: a tests/groups.json conflict merges by key; the tip's copy first, then the union (#9590)", () => {
-  const root = mkTmpDir("sync-pr-groups-");
-  try {
-    const read = (a) => gitRun(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: root });
-    const g = (...a) => gitMust(read(a), a.join(" "));
-    const doc = (groups) => JSON.stringify({ groups }, null, 2) + "\n";
-    const put = (o) => { fs.mkdirSync(path.join(root, "tests"), { recursive: true }); fs.writeFileSync(path.join(root, "tests/groups.json"), doc(o)); };
-    g("init", "-q", "-b", "tip");
-    put({ "test:a": { files: ["a1", "a3"] } }); g("add", "-A"); g("commit", "-qm", "base");
-    g("checkout", "-qb", "work");
-    put({ "test:a": { files: ["a1", "a2", "a3"] } }); g("commit", "-qam", "branch adds a2");
-    g("checkout", "-q", "tip");
-    put({ "test:a": { files: ["a1", "a3", "a4"] }, "test:c": { files: ["c"] } }); g("commit", "-qam", "tip adds a4 and test:c");
-    g("checkout", "-q", "work");
-    assert.equal(read(["merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", "tip"]).code, 1, "fixture: git conflicts on it");
-    const r = preCureGroupsJson("tip", read);
-    assert.equal(r.stop, undefined);
-    assert.equal(r.union, doc({ "test:a": { files: ["a1", "a2", "a3", "a4"] }, "test:c": { files: ["c"] } }));
-    assert.equal(g("log", "-1", "--format=%s").trim(), GROUPS_PRE_SUBJECT);
-    g("merge", "-q", "--no-edit", "tip");   // throws on a conflict
-    assert.equal(preCureGroupsJson("tip", read), null, "caught up: nothing to cure");
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
-
-test("preCureGroupsJson leaves a malformed or clashing side, and any other conflict, to the merge", () => {
-  const mt = { code: 1, out: "abc123\ntests/groups.json", err: "" };
-  const reader = (sides) => (a) => a[0] === "merge-tree" ? mt : a[0] === "merge-base" ? { code: 0, out: "B", err: "" }
-    : a[0] === "show" ? { code: 0, out: sides[a[1].split(":")[0]], err: "" } : assert.fail(`no write expected: ${a.join(" ")}`);
-  const ok = JSON.stringify({ groups: { "test:a": { kind: "node" } } });
-  assert.equal(preCureGroupsJson("tip", reader({ B: ok, HEAD: ok.replace("node", "vm"), tip: "{ not json" })).side, "theirs");
-  assert.deepEqual(preCureGroupsJson("tip", reader({ B: ok, HEAD: ok.replace("node", "vm"), tip: ok.replace("node", "browser") })).conflicts, ["groups.test:a.kind"]);
-  assert.equal(preCureGroupsJson("tip", (a) => a[0] === "merge-tree" ? { code: 1, out: "abc\njs/car/parts.js", err: "" } : assert.fail()), null);
 });

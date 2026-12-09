@@ -31,6 +31,7 @@ const QualiNet = (function () {
     let qualiLiveAt = 0;
     let qualiNetDone = null;
     let qualiHadRivals = false;
+    let settledLap = null;
     let gateSince = null;     // when the gate first held after arm (rival outstanding)
     let gateTimedOut = false;
     let gateTimer = null;
@@ -188,8 +189,8 @@ const QualiNet = (function () {
       const player = getPlayer();
       // Every lap deleted is NO TIME (Infinity), as endRace and q-sim read it:
       // a 0 here handed the player back a MODEL lap — a deleted lap on pole.
-      const mine = player && player.lastLap > 0 ? player.lastLap
-        : (player && player.best < Infinity ? player.best : (player && player.qualiCut ? Infinity : 0));
+      const mine = settledLap ?? (player && player.lastLap > 0 ? player.lastLap
+        : (player && player.best < Infinity ? player.best : (player && player.qualiCut ? Infinity : 0)));
       applyPeerQuali(mine);
       refreshQualiGate();
     }
@@ -205,15 +206,14 @@ const QualiNet = (function () {
     /** Called from openQuali after quali.clear — arms the lobby go-callback. */
     function arm(netDone) {
       qualiNetDone = netDone || null;
+      settledLap = null;
       qualiLive.clear();
       qualiHadRivals = false;
       gateReset();
     }
 
-    /** The player's own session is run (q-done): MENU is the second door off the sheet. */
-    // The player's own session is on the sheet (Flow B, MENU path). Kept as a
-    // no-op seam for game.js: canLeave() reads the gate and its timeout only.
-    function markDone() {}
+    // A late peer can update the sheet, but a driven result has already settled.
+    function markDone(time = null) { settledLap = time; }
     const timedOut = () => gateTimedOut;
     /** BACK/Escape may leave once the gate gave up on a silent rival. */
     const canLeave = () => gateTimedOut;
@@ -222,6 +222,7 @@ const QualiNet = (function () {
 
     function resetSoft() {
       qualiNetDone = null;
+      settledLap = null;
       qualiLive.clear();
       qualiPeers.clear();
       qualiHadRivals = false;
@@ -243,6 +244,7 @@ const QualiNet = (function () {
         reportQuali(player.driverId, Infinity);
       }
       qualiNetDone = null;
+      settledLap = null;
       qualiHadRivals = false;
       qualiLive.clear();
       gateReset();
@@ -256,6 +258,7 @@ const QualiNet = (function () {
       const player = getPlayer();
       if (qualiNetDone && player && player.driverId != null) reportQuali(player.driverId, Infinity);
       qualiNetDone = null;
+      settledLap = null;
       qualiHadRivals = false;
       qualiPeers.clear();
       qualiLive.clear();

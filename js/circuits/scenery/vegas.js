@@ -249,11 +249,10 @@
         // Slim mast
         // A culled mast (pit keep-out / on-road guard) takes its arm and head with it.
         if (addCyl(out, a.c, 0.22, 12, [0.28, 0.28, 0.32], 5, b) === false) return;
-        // Cobra-arm angled box reaching over the track
+        // Cobra arm reaches inward across the verge.
         const armPt = vadd(a.c, a.u, 12);
-        addBox(out, vadd(armPt, b[2], -side * 1.5), [0.2, 0.2, 3.0], [0.30, 0.30, 0.34], b);
-        // Bright LED luminaire head — slightly warm white, large to cast a visual pool
-        const headPt = vadd(vadd(armPt, b[2], -side * 3.0), a.u, -0.3);
+        addBox(out, vadd(armPt, a.r, -side * 1.5), [3.0, 0.2, 0.2], [0.30, 0.30, 0.34], b);
+        const headPt = vadd(vadd(armPt, a.r, -side * 3.0), a.u, -0.3);
         addBox(out, headPt, [2.8, 0.5, 1.8], [0.98, 0.95, 0.82], b);
       };
 

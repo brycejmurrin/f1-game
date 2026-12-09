@@ -68,12 +68,14 @@ test("carWarmed: a superseded warm's finally leaves the newer warm's busy flag s
 // M2b — row 6: menuPrep().done must not outlive the world menuFinish ran for.
 test("dropTrackWorld and loadTrack clear _menuGate.done beside ready", () => {
   const gate = { track: {}, ready: "k1", warm: 2, done: "k1" };
+  const photoRaceLens = { visit: 1 };
   const ctx = vm.createContext({ _menuGate: gate, _menuFly: {}, shadowPass: { reset() {} }, freeTrackMeshes() {},
-    track: {}, builtTrackId: "x", gfx: null });
+    track: {}, builtTrackId: "x", gfx: null, photoRaceLens });
   vm.runInContext(symbolSource("function dropTrackWorld() {") + "\nthis.run = dropTrackWorld;", ctx, GAME);
   ctx.run();
   assert.equal(gate.done, "", "dropTrackWorld: menuPrep().done is false until menuFinish re-runs");
   assert.equal(gate.ready, "");
+  assert.equal(photoRaceLens.visit, -1, "dropTrackWorld invalidates the recorded race lens");
 
   const g2 = { track: {}, ready: "k1", warm: 2, done: "k1" };
   const ctx2 = vm.createContext({ _menuGate: g2, globalThis: {}, Tracks: { LIST: [{ id: "a", custom: true }] },

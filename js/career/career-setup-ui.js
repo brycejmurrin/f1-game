@@ -32,6 +32,19 @@ const CareerSetupUI = (function () {
     return wrap;
   }
 
+  // NEW CAREER validates the draft before Career.start can fill defaults.
+  function draftErrors(d) {
+    const out = {};
+    if (!d || !String(d.name || "").trim()) out.name = "Enter a name";
+    const code = String(d && d.code || "").trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code)) out.code = "Code must be 3 letters";
+    // Ratings are keyed by code: a grid or hire code would race on that driver's ratings.
+    else if (typeof DriverRatings !== "undefined" && (Object.hasOwn(DriverRatings.BASE, code) || Object.hasOwn(DriverRatings.HIRES, code))) out.code = "Code already on the grid";
+    const n = d && d.num;
+    if (!Number.isInteger(n) || n < 1 || n > 99) out.num = "Number must be 1–99";
+    return out;
+  }
+
   /** ctx: { G, left, right, head, draft, fieldErr: () => the inline errors or null, rebuild, freshTeamId, starterTeams,
    *  teamById, openGuide }. CareerScreen owns the #career DOM: it hands in the two cleared columns and writes the header. */
   function build(ctx) {
@@ -219,5 +232,5 @@ const CareerSetupUI = (function () {
     right.appendChild(learn);
   }
 
-  return Object.freeze({ ambitionPicker, build });
+  return Object.freeze({ ambitionPicker, build, draftErrors });
 })();

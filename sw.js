@@ -736,8 +736,8 @@ async function precacheAssetLists() {
     "icons/icon-192.png",
     "icons/icon-512.png",
     "icons/icon-maskable-512.png",
-    // Manifest shortcuts (Quick race / Daily / Next GP / Controller / Garage)
-    // all share this 96px icon. OS usually fetches it at install, but an
+    // The shortcuts in manifest.json share this 96px icon, including Thumb
+    // trainer. The OS usually fetches it at install, but an
     // offline re-open of the installed app still asks the SW for it (audit4 L7).
     "icons/shortcut-96.png",
     // In-game APP ICON picker sets (appearance-opts.js).
@@ -782,6 +782,7 @@ async function precacheAssetLists() {
     "js/render/glx/soft.js",
     "js/render/glx/materials.js",
     "js/render/glx/gpu-timer.js",
+    "js/render/glx/texledger.js",
     "js/render/shared/lod-select.js",
     "js/render/glx/glx.js",
     "js/render/webgpu/wgsl-chunks.js",
@@ -798,6 +799,7 @@ async function precacheAssetLists() {
     "js/render/three/tsl-viewport.js",
     "js/render/three/tsl-carsurf.js",
     "js/render/three/tsl-lamp-grid.js",
+    "js/render/three/tsl-road-marks.js",
     "js/render/three/tsl-lit.js",
     "js/render/three/tsl-mat-detail-math.js",
     "js/render/three/tsl-sky.js",
@@ -812,7 +814,9 @@ async function precacheAssetLists() {
     "js/render/three/tlx-post-discard.js",
     "js/render/three/tlx-post.js",
     "js/render/three/tlx-mem.js",
+    "js/render/three/tlx-mirror-release.js",
     "js/render/three/tlx-texpool.js",
+    "js/render/three/tlx-texhandle.js",
     "js/render/three/tlx-mirror.js",
     "js/render/three/tlx-matpack.js",
     "js/render/three/tlx-xr.js",
@@ -840,6 +844,7 @@ async function precacheAssetLists() {
     "js/race/damage.js",
     "js/race/damage-handling.js",
     "js/race/duel.js",
+    "js/race/last-out.js",
     "js/race/session-records.js",
     "js/race/pit-geom.js",
     "js/race/session-kind.js",

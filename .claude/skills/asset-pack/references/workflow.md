@@ -59,16 +59,15 @@ vertex-displaced; FLAT is the no-material id.
    Blend is **multiplicative** — per-track tarmac tint and racing-line wear
    survive.
 
-4. **Slice a generated 4×4 atlas** onto scenery MAT slots (Bryce runs it; `bake-atlas`
-   leaves ASPHALT unmapped and stamps `generated:<file>#col,row`; the committed
-   pack is `bake-synthetic` output — `materials.layers` in
-   `assets/pack/manifest.json` is the live list):
-   ```sh
-   node tools/gen/assets.mjs bake-atlas --preset generated
-   node tools/gen/assets.mjs verify
-   ```
-   Sources live in `assets/atlases/`. `--map BRICK=1,0` patches one tile;
-   `ATLAS_PRESETS.generated` in `tools/gen/assets.mjs` is the committed mapping.
+4. **Review generated 4×4 atlas material** in an owner-only experiment. Bryce runs
+   `node tools/gen/assets.mjs bake-atlas --preset generated` with `APEX_PACK_DIR`
+   set to an isolated copy of the pack. The preset leaves ASPHALT unmapped and
+   records each layer's `generated:<file>#col,row` source. The current shipping
+   allow-list makes `verify` reject the preset's `LicenseRef-AI-Generated-OpenAI`
+   layers even in the isolated pack. See the [atlas source and licence policy](../../../../assets/atlases/README.md).
+   For a custom tile map, pair `--map BRICK=1,0` with `--albedo <png>` to supply
+   the albedo sheet. The shipped material sources are listed in
+   `assets/pack/manifest.json` under `materials.layers`.
 
 5. **Add a real CC0 layer** — copy an existing layer entry in
    `assets/pack/manifest.json` (field list: `docs/research/ASSET-API-RESEARCH.md`); run `verify`; confirm MAT id and
