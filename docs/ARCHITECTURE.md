@@ -355,6 +355,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `terrain-query.js` | `TrackTerrainQuery` | LAZY_TRACK_BUILD | terrain height queries over a built track: terrainY, the 8 m cell grid behind it, and the tallest-prop measures (propTop / instTop) the shadow anchor reads. |
 | `build-run.js` | `TrackBuildRun` | LAZY_TRACK_BUILD | the paced-build lifecycle: run Tracks.buildSteps straight through (build) or a few ms per frame (buildPaced), the generation counter by which a newer build… |
 | `start-line.js` | `TrackStartLine` | LAZY_TRACK_BUILD | the start gantry (gate) and the start-line decal: the chequered line, then the pit lane, the pit boxes and the grid boxes painted onto the same buffer (the… |
+| `pit-mesh.js` | `TrackPitMesh` | LAZY_TRACK_BUILD | the grid and pit paint the start-line decal carries after the line itself: the grid boxes (buildGridBoxes), the pit lane ribbon and its marks (buildPitLane /… |
 
 **`js/track/scenery/`**
 
@@ -384,6 +385,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `cell-grid.js` | `SceneryCellGrid` | LAZY_TRACK_BUILD | SceneryCellGrid: the XZ spatial hash of TrackBuildProps' mass and barrier indexes. create(cell) buckets an id in every `cell`-metre cell its rect touches;… |
 | `lamps.js` | `SceneryLamps` | LAZY_TRACK_BUILD | SceneryLamps: TrackBuildProps' lamp registries and density mast fill. create(env) holds the three registries (custom / mast / pit, one record shape that… |
 | `water.js` | `SceneryWater` | LAZY_TRACK_BUILD | SceneryWater: the water block of TrackBuildProps buildSteps — waterSurface (one grounded slab), waterField (a basin round one station) and waterBand (a lap… |
+| `baked-models.js` | `SceneryBakedModels` | LAZY_TRACK_BUILD | SceneryBakedModels: the baked-models block of TrackBuildProps buildSteps — bakedModel (one pack model stamped at a trackside anchor, road-guarded) and… |
 | `build-props.js` | `TrackBuildProps` | LAZY_TRACK_BUILD | TrackBuildProps: buildProps orchestration (guards + theme dress + scenery API + lamps + pits). |
 
 **`js/track/`**

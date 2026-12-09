@@ -35,8 +35,8 @@ const { buildContext } = require(path.join(ROOT, "tools", "lib", "track-build-vm
 const ID = "monza";
 // Read the shipped threshold from the build code instead of copying 1024 (review M1-19).
 const MIN_SAVED = (() => {
-  const m = /const MODEL_INST_MIN_SAVED = (\d+);/.exec(fs.readFileSync(path.join(ROOT, "js/track/scenery/build-props.js"), "utf8"));
-  assert.ok(m, "MODEL_INST_MIN_SAVED not found in build-props.js: update this test's reader");
+  const m = /const MODEL_INST_MIN_SAVED = (\d+);/.exec(fs.readFileSync(path.join(ROOT, "js/track/scenery/baked-models.js"), "utf8"));
+  assert.ok(m, "MODEL_INST_MIN_SAVED not found in baked-models.js: update this test's reader");
   return +m[1];
 })();
 const ctx = buildContext();

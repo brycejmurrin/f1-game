@@ -25,6 +25,7 @@ const TRACK_BUILD = [
   "js/track/core/terrain-query.js",
   "js/track/core/build-run.js",
   "js/track/core/start-line.js",
+  "js/track/core/pit-mesh.js",
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
   "js/track/scenery/stands.js",
@@ -42,6 +43,7 @@ const TRACK_BUILD = [
   "js/track/scenery/cell-grid.js",
   "js/track/scenery/lamps.js",
   "js/track/scenery/water.js",
+  "js/track/scenery/baked-models.js",
   "js/track/scenery/build-props.js",
   // The shot table and the menu flyby ride this fetch (#7965, #7927 m4a). Neither is a
   // build-harness file, so TRACK_VM does not eval them. The table is immediately before

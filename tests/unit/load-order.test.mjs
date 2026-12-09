@@ -748,13 +748,13 @@ test("LAZY_RACE_SESSION is tagless; FULL keeps the session stub", () => {
 test("LAZY_TRACK_BUILD is tagless; TRACK_VM keeps the build files", () => {
   const tagged = new Set(scriptSrcs.map(stripV));
   const want = [
-    "js/track/scenery/build-props.js", "js/track/scenery/cell-grid.js", "js/track/scenery/lamps.js", "js/track/scenery/water.js", "js/track/scenery/api-wrap.js",
+    "js/track/scenery/build-props.js", "js/track/scenery/cell-grid.js", "js/track/scenery/lamps.js", "js/track/scenery/water.js", "js/track/scenery/baked-models.js", "js/track/scenery/api-wrap.js",
     "js/track/scenery/nature.js", "js/track/scenery/landforms.js",
     "js/track/scenery/city.js", "js/track/scenery/facade.js",
     "js/track/scenery/structures.js", "js/track/scenery/stands.js",
     "js/track/scenery/identity.js", "js/track/scenery/pit-bays.js", "js/track/scenery/pits.js",
     "js/track/scenery/venue.js", "js/track/scenery/circuit-kit.js", "js/track/scenery/landmark-kit.js",
-    "js/track/scenery/models.js", "js/track/scenery/geo-buffers.js", "js/track/scenery/graph.js", "js/track/core/hidden-faces.js", "js/track/core/terrain-query.js", "js/track/core/build-run.js", "js/track/core/start-line.js", "js/track/scenery/themes.js",
+    "js/track/scenery/models.js", "js/track/scenery/geo-buffers.js", "js/track/scenery/graph.js", "js/track/core/hidden-faces.js", "js/track/core/terrain-query.js", "js/track/core/build-run.js", "js/track/core/start-line.js", "js/track/core/pit-mesh.js", "js/track/scenery/themes.js",
     "js/track/scenery/guards.js",
     "js/track/scenery/region.js",
     "js/track/scenery/detail.js", "js/render/shared/mesh-detail-subdivide.js", "js/render/shared/mesh-detail.js",   // the detail tiers above ULTRA (#5951)

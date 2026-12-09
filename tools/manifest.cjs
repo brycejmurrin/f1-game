@@ -629,6 +629,7 @@ const TRACK_VM = [
   "js/track/core/terrain-query.js", // TrackTerrainQuery: terrainY + propTop/instTop, called by Tracks.build (#7927)
   "js/track/core/build-run.js", // TrackBuildRun: build / buildPaced / building, created by Tracks on the first build (#7927)
   "js/track/core/start-line.js", // TrackStartLine: the gate + start-line decal, called by Tracks.buildSteps (#7927)
+  "js/track/core/pit-mesh.js", // TrackPitMesh: grid + pit paint, called through TrackMesh's forwarders (#9574)
   "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw) and circuitRegistry; tracks.js reads it at eval
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
@@ -647,6 +648,7 @@ const TRACK_VM = [
   "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
   "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
   "js/track/scenery/water.js", // SceneryWater: the water block build-props reads at call time (#9285 m2)
+  "js/track/scenery/baked-models.js", // SceneryBakedModels: bakedModel / flushModels build-props creates per build (#9573 m1)
   "js/track/scenery/build-props.js",
   // The garages ARE the setup screen's bay (GarageScene.buildStatic), placed by
   // js/track/scenery/pits.js at build time; the row is Teams.LIST's. Both load
@@ -1610,6 +1612,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/core/terrain-query.js", // TrackTerrainQuery: call time only (Tracks.terrainY forwards; a built track needs this bundle)
   "js/track/core/build-run.js", // TrackBuildRun: call time only (Tracks.build/buildPaced create it; building() is false until then)
   "js/track/core/start-line.js", // TrackStartLine: call time only (Tracks.buildSteps' trim lap)
+  "js/track/core/pit-mesh.js", // TrackPitMesh: call time only (TrackMesh forwards; destructures eager TrackMesh/TrackGeom at eval). the garage exterior's entry awaits ensureScenery for it (#9574)
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
   "js/track/scenery/stands.js",
@@ -1627,6 +1630,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
   "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
   "js/track/scenery/water.js", // SceneryWater: the water block build-props reads at call time (#9285 m2)
+  "js/track/scenery/baked-models.js", // SceneryBakedModels: bakedModel / flushModels build-props creates per build (#9573 m1)
   "js/track/scenery/build-props.js",
   "js/camera/flyby-shots-data.js", // FlybyShotsData: the shipped DEFAULT shot table. Eval-time input of flyby-seq, so it stays before it
   "js/camera/flyby-marks.js", // FlybyMarks: landmarks, bounds, corners (#9278 m1). Eval-time input of flyby-seq, so it stays immediately before it

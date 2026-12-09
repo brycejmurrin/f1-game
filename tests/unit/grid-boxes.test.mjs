@@ -451,3 +451,17 @@ for (const id of ["indianapolis", "okayama", "miami"]) {
     assert.ok(hi <= GRID_LIFT + 0.001, `${id}: paint ${(hi * 1000).toFixed(1)} mm above the tarmac, want ≤ ${GRID_LIFT * 1000 + 1}`);
   });
 }
+
+// #9574: the grid and pit paint builders live in the LAZY js/track/core/pit-mesh.js (TrackPitMesh), reached
+// through TrackMesh's call-time forwarders (the hashes above run through them). The title never evaluates the
+// file (not FULL); a track build carries it (LAZY_TRACK_BUILD, TRACK_VM). The garage exterior paints through the
+// same forwarders: its one entry (game.js prepareExterior) awaits ensureScenery beside ensureGarageExterior.
+test("pit-mesh.js is lazy, rides the track build, and its builders load in the track VM", () => {
+  const manifest = require(path.join(ROOT, "tools", "manifest.cjs")), F = "js/track/core/pit-mesh.js";
+  const where = ["FULL", "LAZY_TRACK_BUILD", "TRACK_VM"].map((k) => manifest[k].indexOf(F) >= 0);
+  assert.deepEqual(where, [false, true, true], "pit-mesh.js: off the eager shell, on the track build and the track VM");
+  const TrackPitMesh = vm.runInContext("TrackPitMesh", ctxOnce().sandbox);
+  for (const k of ["buildGridBoxes", "buildPitLane", "buildPitLaneSteps", "buildPitMarks", "buildPitBoxes"]) {
+    assert.equal(typeof TrackPitMesh[k], "function", `TrackPitMesh.${k}`);
+  }
+});
