@@ -347,6 +347,68 @@ test("hot-unplug stops the actuator instead of letting the last effect run out (
   assert.equal(calls.length, n, "no further playEffect after the pad is gone");
 });
 
+function attachPadPair(sb, fire, firstOptions) {
+  const first = attachPad(sb, fire, firstOptions);
+  const spare = attachPad(sb, fire);
+  first.pad.index = 0;
+  spare.pad.index = 1;
+  sb.navigator.getGamepads = () => [first.pad, spare.pad];
+  return { first, spare };
+}
+
+test("disconnecting the rumbling pad discards its queued effects while a spare remains", async () => {
+  const { Input, sb, fire, clock } = boot();
+  let rejectEffect;
+  const { first, spare } = attachPadPair(sb, fire, {
+    result: () => new Promise((_, reject) => { rejectEffect = reject; }),
+  });
+  let resets = 0;
+  first.pad.vibrationActuator.reset = () => { resets++; return Promise.resolve(); };
+  Input.poll();
+  Input.rumble(.8, 400, "brake");
+  Input.rumble(.7, 400, "handles");
+  assert.equal(first.calls.length, 1, "only the active pad has started an effect");
+
+  first.pad.connected = false;
+  sb.navigator.getGamepads = () => [null, spare.pad];
+  fire("gamepaddisconnected", { gamepad: first.pad });
+  clock.t = 16;
+  Input.poll();
+  assert.equal(spare.calls.length, 0, "the spare must not inherit the former pad's pulses");
+  assert.equal(resets, 1, "stop the former pad's actuator even while a spare is connected");
+
+  Input.rumble(.5, 70);
+  assert.equal(spare.calls.length, 1, "a new pulse reaches the replacement pad");
+  assert.equal(spare.calls[0].type, "dual-rumble");
+  assert.equal(spare.calls[0].params.duration, 70);
+
+  rejectEffect(Object.assign(new Error("no trigger"), { name: "NotSupportedError" }));
+  await tick();
+  clock.t = 32;
+  Input.poll();
+  assert.equal(spare.calls.length, 1, "a late rejection from the old pad cannot re-emit the spare's effect");
+});
+
+test("disconnecting an idle spare preserves the active pad's live rumble", () => {
+  const { Input, sb, fire, clock } = boot();
+  const { first, spare } = attachPadPair(sb, fire);
+  let resets = 0;
+  first.pad.vibrationActuator.reset = () => { resets++; return Promise.resolve(); };
+  Input.poll();
+  Input.rumble(.7, 400, "handles");
+  Input.rumble(.8, 400, "brake");
+
+  spare.pad.connected = false;
+  sb.navigator.getGamepads = () => [first.pad, null];
+  fire("gamepaddisconnected", { gamepad: spare.pad });
+  clock.t = 16;
+  Input.poll();
+  assert.equal(resets, 0, "the remaining pad must not be stopped");
+  assert.equal(first.calls.length, 2, "the remaining pad receives its queued mix");
+  assert.equal(first.calls[1].type, "trigger-rumble");
+  assert.equal(first.calls[1].params.duration, 384);
+});
+
 // Hunt #7320 C4: with a phone steering, the buzz goes to the phone only; the host stays still.
 function hapticsUnit(remoteOn) {
   const local = [], remote = [];
