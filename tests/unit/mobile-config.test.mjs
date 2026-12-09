@@ -15,6 +15,8 @@ const rootPkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 const manifest = readFileSync(join(ROOT, "mobile/android/app/src/main/AndroidManifest.xml"), "utf8");
 const gradle = readFileSync(join(ROOT, "mobile/android/app/build.gradle"), "utf8");
 const vars = readFileSync(join(ROOT, "mobile/android/variables.gradle"), "utf8");
+const rootGradle = readFileSync(join(ROOT, "mobile/android/build.gradle"), "utf8");
+const wrapper = readFileSync(join(ROOT, "mobile/android/gradle/wrapper/gradle-wrapper.properties"), "utf8");
 const gitignore = readFileSync(join(ROOT, "mobile/.gitignore"), "utf8")
   + readFileSync(join(ROOT, "mobile/android/.gitignore"), "utf8");
 const html = readFileSync(join(ROOT, "index.html"), "utf8");
@@ -44,11 +46,15 @@ test("capacitor.config.json is a sideload-safe Capacitor 8 shape", () => {
   assert.equal(JSON.stringify(cap).includes('"url"'), false);
 });
 
-test("mobile/ is not a root npm workspace and pins Capacitor 8.x", () => {
+// Capacitor 9 moved deliberately (#9418): it needs AGP 9.x, Java 21 and minSdk 26 (minSdk picked by
+// the orchestrator under Bryce's grant on #9418), so a Capacitor major moves with the Android toolchain,
+// by hand, never as a Dependabot bump (#9411 was closed for that reason).
+test("mobile/ is not a root npm workspace and pins Capacitor 9.x", () => {
   assert.equal(rootPkg.workspaces, undefined);
-  assert.match(pkg.dependencies["@capacitor/core"], /^8\./);
-  assert.match(pkg.dependencies["@capacitor/android"], /^8\./);
-  assert.match(pkg.devDependencies["@capacitor/cli"], /^8\./);
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  const majors = Object.keys(deps).filter((k) => k.startsWith("@capacitor/")).sort()
+    .map((k) => [k, deps[k].split(".")[0]]);
+  assert.deepEqual(majors, ["android", "cli", "core", "filesystem", "share"].map((p) => [`@capacitor/${p}`, "9"]));
   assert.equal(pkg.dependencies["@capacitor/core"], pkg.dependencies["@capacitor/android"]);
   assert.ok(existsSync(join(ROOT, "mobile/package-lock.json")));
 });
@@ -76,7 +82,14 @@ test("Gradle wires APEX_VERSION_* env and optional APEX_KEYSTORE_* signing", () 
   assert.match(gradle, /minifyEnabled false/);
   assert.match(vars, /compileSdkVersion = 36/);
   assert.match(vars, /targetSdkVersion = 36/);
-  assert.match(vars, /minSdkVersion = 24/);
+  assert.match(vars, /minSdkVersion = 26/);
+});
+
+test("Android toolchain matches Capacitor 9: AGP 9.x on a Gradle 9.x wrapper (#9418)", () => {
+  // Was an AGP 8.13 pin; Capacitor 9's plugins compile against AGP 9.4.1, which needs Gradle 9.
+  const agp = rootGradle.match(/com\.android\.tools\.build:gradle:(\d+)\./);
+  const dist = wrapper.match(/gradle-(\d+)\.[\d.]+-all\.zip/);
+  assert.deepEqual([agp && agp[1], dist && dist[1]], ["9", "9"]);
 });
 
 test("gitignore covers www, Gradle build, local.properties, public assets", () => {

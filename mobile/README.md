@@ -8,8 +8,10 @@ true today:
 - `js/` matches the Pages bytes only when terser is installed at the repo root
   (`npm ci`); otherwise a local sync stages it unminified and logs a warning
   (`tools/desktop/minify.mjs` `unminifiedPolicy`).
-- Nothing in CI builds `mobile/`: no workflow syncs, assembles or tests an APK,
-  and no APK has been built or run on a device by this repo's automation.
+- `.github/workflows/android-build.yml` runs `cap sync` and an unsigned
+  `assembleDebug` (Java 21, Capacitor 9, AGP 9) on every PR that touches
+  `mobile/`, against a placeholder `www/`. No APK is tested or run on a device
+  by this repo's automation. There is no iOS project.
 - Store listing, signed AAB and CI are later tasks.
 
 ## Identity (frozen)
@@ -24,7 +26,8 @@ Never set `server.url` (live-reload) in the committed config.
 
 ## Dev loop
 
-From the repo root:
+Capacitor 9's CLI (`cap sync`, run by `sync-web.mjs`) needs Node 24 or newer;
+the rest of the repo runs on Node 22. Gradle needs Java 21. From the repo root:
 
 ```sh
 node tools/desktop/stage.mjs --out artifacts/site --stamp
