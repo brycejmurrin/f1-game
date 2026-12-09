@@ -1061,10 +1061,8 @@ const GLXBackend = (function () {
       if ((changed || first) && PST) PST.createTargets();
       return;
     }
-    // Mobile: cap DPR at 1.5 (was 2) — every full-screen target scales with the
-    // square of this; 1.5 is 56% of the pixels of 2 with little visible loss on
-    // a ~6" screen, and it multiplies with every other saving.
-    // RESOLUTION MAX's _dprBoost and GRAPHICS HIGH's _dprPreset only RAISE that cap, never above the device's own DPR.
+    // Mobile caps DPR at 1.5 to limit target area. RESOLUTION MAX and GRAPHICS HIGH
+    // can raise that cap up to the device's own DPR.
     const dpr = Math.min(window.devicePixelRatio || 1, Math.max(IS_MOBILE ? 1.5 : 2, _dprBoost, _dprPreset));
     const css = cssSize();
     const lastPW = presentW, lastPH = presentH;
@@ -1082,8 +1080,7 @@ const GLXBackend = (function () {
       presentW = Math.max(1, Math.floor(presentW * k));
       presentH = Math.max(1, Math.floor(presentH * k));
     }
-    // 1px CSS/DPR jitter (mobile URL bar, fractional zoom) must not rebuild
-    // every post target — snap a ±1 px change back to the applied size, as WGX does.
+    // Snap ±1 px CSS/DPR jitter to the applied size to avoid rebuilding targets.
     if (lastPW > 1 && lastPH > 1 && Math.abs(presentW - lastPW) <= 1 && Math.abs(presentH - lastPH) <= 1) {
       presentW = lastPW; presentH = lastPH;
     }
@@ -1092,22 +1089,25 @@ const GLXBackend = (function () {
     if (width > 1 && height > 1 && Math.abs(rw - width) <= 1 && Math.abs(rh - height) <= 1) {
       rw = width; rh = height;
     }
-    // Upscale path: canvas = present (full), scene FBOs = render (scaled).
-    // Off or scale≈1: canvas = render (legacy browser bilinear stretch).
-    const up = wantSpatialUpscale();
+    // SGSR uses a present-size canvas. Otherwise the browser stretches the scaled canvas.
+    let up = wantSpatialUpscale();
+    const changed = width !== rw || height !== rh ||
+      canvas.width !== (up ? presentW : rw) || canvas.height !== (up ? presentH : rh);
+    width = rw;
+    height = rh;
+    aspect = rw / rh;
+    if (changed && PST) {
+      PST.createTargets();
+      // Allocation can disable or restore post, and with it the upscale path.
+      up = wantSpatialUpscale();
+    }
     const cw = up ? presentW : rw;
     const ch = up ? presentH : rh;
-    const changed = canvas.width !== cw || canvas.height !== ch || width !== rw || height !== rh;
     if (canvas.width !== cw || canvas.height !== ch) {
       canvas.width = cw;
       canvas.height = ch;
     }
     gl.viewport(0, 0, rw, rh);
-    const first = width === 0;
-    width = rw;
-    height = rh;
-    aspect = rw / rh;
-    if ((changed || first) && PST) PST.createTargets();   // (re)allocate HDR + bloom targets
   }
   function setRenderScale(s) {
     s = Math.max(0.5, Math.min(1, s));
