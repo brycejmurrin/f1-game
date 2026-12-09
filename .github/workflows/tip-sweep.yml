@@ -2,8 +2,8 @@ name: Tip sweep
 
 # Every 2 h, when the deploy tip moved: run each browser group that no merge since its own last sweep routed, on the
 # deploy branch, outside the PR lanes (#7907; #7517 §3 row 6, decision D4 A). tools/ci/tip-sweep.mjs plans (pure,
-# tests/unit/tip-sweep.test.mjs); each planned group is one `sweep <group>` job, a whole group on one runner. The
-# verdict goes to the Board through tip-alarm.yml, which watches this workflow and reads the `sweep <group>` jobs.
+# tests/unit/tip-sweep.test.mjs); circuits runs in time-packed shards and other groups run whole. The verdict goes
+# to the Board through tip-alarm.yml, which reads the `sweep <group>` and `sweep <group> <shard>/<total>` jobs.
 #
 # Not a gate: nothing requires it. Optional browser work: when queue-depth.mjs says the Linux pool is busy, the plan
 # is empty and every group keeps its base, so the next sweep picks it up. The sweep jobs join browser-group.yml's
@@ -48,17 +48,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/ci/queue-depth.mjs --admit-optional
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.admit.outcome == 'success'
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install shard planner dependencies
+        if: steps.admit.outcome == 'success'
+        run: npm ci --ignore-scripts
       - name: Plan
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           ADMIT: ${{ steps.admit.outcome == 'success' && '1' || '0' }}
           DEPLOY_BRANCH: claude/f1-game-project-26h3ng
-        run: node tools/ci/tip-sweep.mjs --github
+        run: node tools/ci/tip-sweep.mjs --github --shards
   sweep:
     needs: plan
     if: needs.plan.outputs.count != '' && needs.plan.outputs.count != '0'
-    name: "sweep ${{ matrix.group }}"
+    name: "sweep ${{ matrix.name }}"
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -78,8 +86,7 @@ jobs:
         uses: ./.github/actions/playwright-chromium
       - name: Mesa llvmpipe + Xvfb
         uses: ./.github/actions/mesa-xvfb
-      # browser-group.yml's shard step on a one-shard count plan; remote-group.mjs validates the group against
-      # package.json before anything runs.
+      # remote-group.mjs validates the group and packed shard against package.json before anything runs.
       - name: Run the group
         env:
           APEX_FAIL_ON_FLAKY: 1
@@ -88,15 +95,15 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: 1
           GL: llvmpipe
           GROUP: ${{ matrix.group }}
-          PLAN: '{"matrix":[{"shard":1,"total":1}]}'
-          SHARD: 1
-          TOTAL: 1
+          PLAN: ${{ matrix.plan }}
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ matrix.total }}
         run: node tools/ci/remote-group.mjs --run-shard
       - name: Failure artifacts
         if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tip-sweep-artifacts-${{ matrix.group }}
+          name: tip-sweep-artifacts-${{ matrix.group }}-${{ matrix.shard }}-of-${{ matrix.total }}
           path: |
             artifacts/test-results-*/
             artifacts/report-*/
