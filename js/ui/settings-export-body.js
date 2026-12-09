@@ -805,8 +805,8 @@ let _ui = null;
 function create(G) {
   const tick = () => { const au = dep.GameAudio; if (G.soundOn && au && au.uiTick) au.uiTick(); };
   let picker = null;
-  let armed = null;
-  let armT = 0;
+  let _slot = null;   // one armed loader at a time (Dom.armSlot, #9576 m1), made at first use
+  const slot = () => _slot || (_slot = Dom.armSlot({ ms: ARM_MS }));
   let leaveSubscribed = false;
   let pickVersion = 0;
   let reloading = false;
@@ -866,7 +866,7 @@ function create(G) {
   const flashT = new Map();
   const unflash = (b) => { clearTimeout(flashT.get(b)); flashT.delete(b); };
   const flash = (b, label, msg, ms) => { unflash(b); b.textContent = `${label} — ${msg}`; flashT.set(b, setTimeout(() => { flashT.delete(b); b.textContent = label; }, ms || 1800)); };
-  const disarm = () => { if (armed) { armed.el.textContent = armed.label; armed = null; } clearTimeout(armT); };
+  const disarm = () => { if (_slot) _slot.disarm(); };
 
   const saveFail = (e) => e instanceof RangeError && e.message === RESTORE_LIMIT_MSG ? "TOO LARGE TO RESTORE" : dep.NativeDownload && dep.NativeDownload.isCancelled(e) ? "CANCELLED" : "FAILED";
   const saveBtn = (id, label, title, make, name) => {
@@ -924,16 +924,14 @@ function create(G) {
         return;
       }
       clearReview();
-      if (!settingsFile && (!armed || armed.el !== b)) {
+      if (!settingsFile && !slot().is(b)) {
         ++pickVersion;
         disarm(); unflash(b);
-        armed = { el: b, label, snapshot: snapshot ? snapshot() : null };
-        b.textContent = `${label} — OVERWRITE ${what}?`;
-        armT = setTimeout(disarm, ARM_MS);
+        slot().arm(b, `${label} — OVERWRITE ${what}?`, { label, data: { snapshot: snapshot ? snapshot() : null } });
         tick();
         return;
       }
-      const revisions = armed && armed.snapshot;
+      const revisions = _slot && _slot.armed() && _slot.armed().snapshot;
       disarm(); unflash(b);
       const loaded = (r) => {
         if (!r || !r.ok) { flash(b, label, String((r && r.reason) || "REFUSED").toUpperCase(), 2600); return; }
@@ -1213,11 +1211,9 @@ function create(G) {
     resetBtn.title = "Clear parts, liveries, setups (career setup sheets included) and team/driver back to the shipped garage. Career saves and settings are never touched.";
     resetBtn.onclick = async () => {
       if (reloading || transfer.applying) return;
-      if (!armed || armed.el !== resetBtn) {
+      if (!slot().is(resetBtn)) {
         disarm(); unflash(resetBtn);
-        armed = { el: resetBtn, label: resetLabel, snapshot: null };
-        resetBtn.textContent = `${resetLabel} — OVERWRITE THE GARAGE WITH DEFAULTS?`;
-        armT = setTimeout(disarm, ARM_MS);
+        slot().arm(resetBtn, `${resetLabel} — OVERWRITE THE GARAGE WITH DEFAULTS?`, { label: resetLabel });
         tick();
         return;
       }

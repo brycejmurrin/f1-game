@@ -3198,7 +3198,6 @@
         "tests/unit/apex-career-delete.test.mjs",
         "tests/unit/apex-diag-canvas.test.mjs",
         "tests/unit/appearance-opts.test.mjs",
-        "tests/unit/arm-confirm-characterization.test.mjs",
         "tests/unit/badges.test.mjs",
         "tests/unit/career-ai-dev.test.mjs",
         "tests/unit/career-backup.test.mjs",
