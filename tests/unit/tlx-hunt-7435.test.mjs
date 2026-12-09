@@ -13,7 +13,7 @@ const read = rel => fs.readFileSync(new URL("../../" + rel, import.meta.url), "u
 const code = (s) => s.replace(/^[ \t]*\/\/.*$/gm, "");
 installThreeGlobals();
 globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {} };
-for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-lit.js"])
+for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-lit.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 
 test("R17a: the clearcoat mirror samples the probe cube only inside `probe strength > 0`", async () => {

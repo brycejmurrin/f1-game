@@ -552,6 +552,56 @@ function smallClient(extra = {}) {
   return ctx.TrackBuildClient;
 }
 
+test("single-chunk replay release preserves ownership and errors", async () => {
+  const client = smallClient();
+  const uploadError = new Error("plain upload failed");
+  const releaseError = new Error("chunk release failed");
+  for (const row of [
+    { name: "empty chunk replacement", expected: ["chunk", "plain", "free chunk", "flush"] },
+    { name: "replacement without flush", noFlush: true, expected: ["chunk", "plain", "free chunk"] },
+    { name: "replacement release throws", releaseThrows: true, error: releaseError,
+      expected: ["chunk", "plain", "free chunk", "free plain"] },
+    { name: "failed upload", uploadThrows: true, error: uploadError,
+      expected: ["chunk", "plain", "free chunk", "flush"] },
+    { name: "failed upload without chunk release", uploadThrows: true, noChunkFree: true, error: uploadError,
+      expected: ["chunk", "plain", "free as mesh"] },
+    { name: "cleanup release throws", uploadThrows: true, releaseThrows: true, error: uploadError,
+      expected: ["chunk", "plain", "free chunk"] },
+  ]) {
+    const events = [], releaseReceivers = [];
+    const chunk = { chunks: row.uploadThrows ? [1] : [] };
+    const plain = {};
+    const gfx = {
+      createChunkedMesh() { events.push("chunk"); return chunk; },
+      createMesh() {
+        events.push("plain");
+        if (row.uploadThrows) throw uploadError;
+        return plain;
+      },
+      freeMesh(handle) {
+        events.push(handle === plain ? "free plain" : handle === chunk ? "free as mesh" : "free unknown");
+      },
+    };
+    if (!row.noChunkFree) gfx.freeChunkedMesh = function (handle) {
+      events.push(handle === chunk ? "free chunk" : "free unknown chunk");
+      releaseReceivers.push(this);
+      if (row.releaseThrows) throw releaseError;
+    };
+    if (!row.noFlush) gfx.flushChunkedOwnership = function () {
+      events.push("flush");
+      releaseReceivers.push(this);
+    };
+    const track = { meshes: { props: { __rec: 0 } } };
+    const recs = [{ op: "chunked", args: [{}, 6] }];
+    if (row.uploadThrows) recs.push({ op: "mesh", args: [{}] });
+    const replay = client.replay({ track, recs }, { id: "fixture" }, gfx);
+    if (row.error) await assert.rejects(replay, (err) => err === row.error, row.name);
+    else assert.equal((await replay).meshes.props, plain, row.name);
+    assert.deepEqual(events, row.expected, row.name);
+    assert.ok(releaseReceivers.every((receiver) => receiver === gfx), row.name);
+  }
+});
+
 test("caught worker import failure settles the build, drops the worker and allows a retry", async () => {
   const workers = [];
   class Bridge {

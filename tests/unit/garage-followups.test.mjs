@@ -451,6 +451,7 @@ function measuredFixture() {
     set(k,v) { return this.write(k,v).durable; }, keyRevision: k => revisions.get(k) || 0,
     write(k,v) { saved.set(k, structuredClone(v)); revisions.set(k,(revisions.get(k)||0)+1); return {ok:true,durable:true}; } };
   const ctx = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), GameStore:{store}, PhysicsConsts:{BB_REF:.56} });
+  vm.runInContext(read('js/race/session-phys.js'), ctx, { filename: absSrc('js/race/session-phys.js') });
   vm.runInContext(read('js/perf/spans.js'),ctx,{filename:absSrc('js/perf/spans.js')});   // PerfSpans.medianMean (#9200)
   for (const file of ['setup-tune','setup-presets','setup-trials']) vm.runInContext(read('js/garage/'+file+'.js'),ctx);
   const S=vm.runInContext('SetupTune',ctx), P=vm.runInContext('SetupPresets',ctx), T=vm.runInContext('SetupTrials',ctx);
@@ -459,6 +460,29 @@ function measuredFixture() {
   const begin=(launch=async()=>({ok:true,context:context()}))=>T.create({teamId:'haas',store,baseline,candidate,launch});
   return {dom,store,ctx,S,P,T,context,baseline,candidate,begin};
 }
+test('setup snapshots compare by sorted JSON and preserve serialization order', () => {
+  const { T, context } = measuredFixture();
+  const issues = (left, right) => Array.from(T.contextIssues(
+    { ...context(), parts: left }, { ...context(), parts: right }, ['parts']));
+  const trace = [];
+  const observed = side => ({ toJSON() {
+    trace.push(side + ':toJSON');
+    return {
+      get b() { trace.push(side + ':b'); return 2; },
+      get a() { trace.push(side + ':a'); return 1; },
+    };
+  } });
+  assert.deepEqual([
+    issues({ b: 2, a: [{ d: 4, c: 3 }] }, { a: [{ c: 3, d: 4 }], b: 2 }),
+    issues({ a: [1, 2] }, { a: [2, 1] }),
+    issues({ absent: undefined, a: [undefined, NaN, -0] }, { a: [null, null, 0] }),
+    issues({ a: null }, {}),
+    issues(observed('left'), observed('right')),
+  ], [[], ['parts changed'], [], ['parts changed'], []]);
+  assert.deepEqual(trace, ['left:toJSON', 'left:a', 'left:b', 'right:toJSON', 'right:a', 'right:b']);
+  const error = new Error('cannot serialize comparison part');
+  assert.throws(() => issues({ toJSON() { throw error; } }, {}), e => e === error);
+});
 test('preset contexts normalize bounded provenance, preserve old libraries and preview precise part differences',()=>{
   const h=measuredFixture();const row=h.P.save(h.store,'haas','Dry',h.baseline,'monza',{v:1,physics:'rev1',track:'monza',parts:{engine:'a'},note:'x'.repeat(300)}).row;
   assert.equal(row.context.note.length,160);
@@ -708,6 +732,7 @@ function reloadable(saved, opts = {}) {
   };
   const ctx = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), localStorage, Career: opts.career, PhysicsConsts:{BB_REF:.56}, setTimeout: fn => timers.push(fn) });
   seedStore(ctx);
+  vm.runInContext(read('js/race/session-phys.js'), ctx, { filename: absSrc('js/race/session-phys.js') });
   vm.runInContext(read('js/perf/spans.js'),ctx,{filename:absSrc('js/perf/spans.js')});   // PerfSpans.medianMean (#9200)
   for (const file of ['setup-tune','setup-presets','setup-trials']) vm.runInContext(read('js/garage/'+file+'.js'),ctx,{filename:absSrc('js/garage/'+file+'.js')});
   timers.splice(0).forEach(fn => fn());
