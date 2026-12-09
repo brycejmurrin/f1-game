@@ -931,6 +931,37 @@ test("a flagged finisher below the distance floor reads NC with zero points and 
   }
 });
 
+test("host RESULT determines guest lap-down display before its finishing pose", () => {
+  const team = { id: "red", name: "RED", color: [1, 0, 0] };
+  const cars = [
+    { driverId: "b", code: "BBB", name: "Bravo", team, lap: 11, finished: false, finishT: 0 },
+    { driverId: "a", code: "AAA", name: "Alpha", team, lap: 11, finished: true, finishT: 103, isPlayer: true },
+    { driverId: "l", code: "LAP", name: "Lapped", team, lap: 10, finished: false, finishT: 0 },
+    { driverId: "r", code: "RUN", name: "Running", team, lap: 10, finished: true, finishT: 130 },
+    { driverId: "d", code: "DNF", name: "Retired", team, lap: 8, finished: false, finishT: 0 },
+  ];
+  const host = [
+    { d: "b", t: 100, p: 0, lap: 11, classified: true, r: 0 },
+    { d: "a", t: 103, p: 0, lap: 11, classified: true, r: 0 },
+    { d: "l", t: 135, p: 0, lap: 10, classified: true, r: 0 },
+    { d: "r", t: 0, p: 0, lap: 10, classified: true, r: 0 },
+    { d: "d", t: 0, p: 0, lap: 8, classified: false, r: "engine" },
+  ];
+  const netPlay = { active: () => true, ownsClassification: () => false, peerResult: () => host };
+  for (const winnerPoseFinished of [false, true]) {
+    cars[0].finished = winnerPoseFinished;
+    const h = bootResults({ season: null, cars, netPlay, seasonMode: false });
+    h.api.buildResults(cars.slice());
+    const rows = rowsOf(h.els.resultsTable);
+    assert.deepEqual(rows.map(nameOf), [
+      "BBB  Bravo", "AAA  Alpha", "LAP  Lapped  (+1 LAP)", "RUN  Running", "DNF  Retired  (engine)",
+    ]);
+    const gap = rows[1].children.flatMap((c) => c.children).find((c) => c.classList.contains("q-time"));
+    assert.equal(gap.textContent, "+3.000s");
+    assert.equal(cars[0].finished, winnerPoseFinished, "painting the verdict leaves the car's pose state alone");
+  }
+});
+
 test("an UNFINISHED car on the lead lap reads no \"+1 LAP\"; a genuinely lapped car still does", () => {
   // Bug hunt 2026-09-26 (16217f3c1): the results sheet read "+1 LAP" on every
   // lead-lap car still running. `lap` counts line crossings and a running car

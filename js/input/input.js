@@ -1663,7 +1663,8 @@ const Input = (function () {
 
   // Physics does not unwind the ramps under Pause or its Resume countdown.
   // Centre released steering at hand-back while keeping any live contact.
-  function clearReleasedTouchSteering() {
+  function clearReleasedSteering() {
+    if (keySteerVal === 0 || (keySteerVal < 0 ? !keyLeft : !keyRight)) { keySteerVal = 0; keySteerT = 0; }
     if (!activeTouch) { touchSteerVal = 0; touchSteerT = 0; }
     if (!btnSteerLeft && !btnSteerRight) { btnSteerVal = 0; btnSteerT = 0; }
   }
@@ -2332,7 +2333,7 @@ const Input = (function () {
     if (_wasInRace && !inRace) clearDriveToggles();
     _wasInRace = inRace;
     if (pollGamepad()) _navLatch = window.UiLayers?.anyOpen()?1:0;
-    if ((wasMenu || menu) && !_navLatch) clearReleasedTouchSteering();
+    if ((wasMenu || menu) && !_navLatch) clearReleasedSteering();
     // An empty snapshot can be transient. Use the existing fast re-probe
     // window before relaying polling-only loss to the UI.
     if (physicalPadAvailable && !padConnected && nowMs() - _padLostAt >= PAD_PROBE_FAST_MS) {
@@ -3012,7 +3013,7 @@ const Input = (function () {
     padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad, padsAreDefault, padLabel, padCapture, padPresent,
     debugState,
     poll,
-    clearReleasedTouchSteering,
+    clearReleasedSteering,
     rumble,
     requestGyro,
     gyroRequestId: () => gyroRequestGeneration,

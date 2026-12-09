@@ -8,7 +8,7 @@ import * as THREE from "../../vendor/three-0.187.0/three.webgpu.min.js";
 const read = rel => fs.readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
 installThreeGlobals();
 globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {} };
-for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-lit.js"])
+for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 async function litShader(language) {
   const fg = makeFakeGL();
@@ -36,7 +36,7 @@ async function litShader(language) {
 }
 
 test("lamp Smith visibility caches preserve f32 arithmetic and defer roots until accepted", () => {
-  const src = read("js/render/three/tsl-lit.js");
+  const src = read("js/render/three/tsl-pbr.js");
   const body = src.match(/const V_SmithGGX = Fn\(\(\[NoV, NoL, a, viewRoot\]\) => \{([\s\S]*?)\n    \}\)/)[1];
   const rootBody = src.match(/const smithViewRoot = \(NoV, a\) => \{([\s\S]*?)\n    \};/)[1];
   let roots = 0;
@@ -69,7 +69,8 @@ test("lamp Smith visibility caches preserve f32 arithmetic and defer roots until
     }
   }
   // Execute the production initialization statements; first use may be any lamp.
-  const blocks = [...src.matchAll(/If\((lamp(?:Coat)?ViewRoot)\.lessThan\(0\.0\), \(\) => \{([\s\S]*?)\n\s*\}\);/g)];
+  const lit = read("js/render/three/tsl-lit.js");
+  const blocks = [...lit.matchAll(/If\((lamp(?:Coat)?ViewRoot)\.lessThan\(0\.0\), \(\) => \{([\s\S]*?)\n\s*\}\);/g)];
   assert.equal(blocks.length, 2);
   for (const count of [0, 1, 4, 16, 48]) for (const coat of [false, true]) for (const allRejected of [false, true]) {
     roots = 0;

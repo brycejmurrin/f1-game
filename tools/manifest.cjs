@@ -1040,6 +1040,7 @@ const DEFERRED = {
     "js/render/three/tsl-carsurf.js",   // TLX car surface detail (EXTREME carSurf): read by tsl-lit at factory time
     "js/render/three/tsl-lamp-grid.js",   // TLXShaders.lampGrid: the per-chunk lamp uploads, read by tsl-lit at factory time
     "js/render/three/tsl-road-marks.js",   // TLXShaders.roadMarkings: the painted road lines + pit lane Fn, read by tsl-lit at factory time
+    "js/render/three/tsl-pbr.js",          // TLXShaders.pbr: BRDF and cloud nodes built by the lit factory
     "js/render/three/tsl-lit.js",
     "js/render/three/tsl-mat-detail-math.js",   // TLXShaders.matDetailMath: the JS twin of the matDetail weights, node tests only
     "js/render/three/tsl-sky.js",

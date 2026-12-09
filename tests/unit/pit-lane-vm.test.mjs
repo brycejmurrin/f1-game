@@ -96,6 +96,56 @@ test("a tyre fitted after the actual flag cannot erase compound DSQ at natural r
     assert.equal(p.compoundShortAtFinish, null, "re-grid drops the old race's immutable verdict");
   } finally { game.close(); }
 });
+
+test("a car flagged at crawl drives away after post-flag service", async () => {
+  const game = await createGame({ track: ID, carMeshes: false, storage: { tyreWear: "real", team: 4 } });
+  try {
+    const { apex: a, G } = game;
+    a.seed(17);
+    await game.race(ID, "day", "dry", { laps: 10 });
+    a.go();
+    const p = G.player, L = G.track.total;
+    assert.equal(p.team.id, "alpine", "Alpine's box is just past the line");
+    const teammate = G.cars.find((c) => c !== p && c.team.id === p.team.id);
+    assert.ok(teammate, "another car keeps the race running after the player takes the flag");
+    for (const c of G.cars) {
+      c.dnfAt = null;
+      if (c !== p && c !== teammate) c.retired = true;
+    }
+    p.tyreLog = [];
+    p.lap = 1;
+    for (const cls of ["soft", "medium"]) G.tyres.fit(p, G.tyres.classRecord(cls));
+    p.lap = 10;
+    const approach = (L - 0.01) / L, crawl = G.vTop() * 0.06 + 0.01;
+    a.jump(approach, crawl, 0);
+    a.jump(approach, crawl, a.pit().laneX); a.aim(0);
+    p.pitState = "lane"; p.pitArmed = true; p.pitNext = G.tyres.classRecord("soft");
+    assert.equal(p.finished, false);
+    game.step(1);
+    assert.equal(p.finished, true, "the flag comes from crossing the line in the live step");
+    game.step(1);
+    assert.equal(p.pitState, "box");
+    const atBox = p.prog, limit = G.pits.limit();
+    for (let tick = 0; tick < 240 && p.pitState === "box"; tick++) {
+      assert.equal(p.speed, 0, "the car stays stationary during service");
+      assert.equal(p.prog, atBox);
+      game.step(1);
+    }
+    assert.equal(p.pitState, "out");
+    assert.equal(p.tyre.code, "S", "the crew fitted the requested set");
+    assert.ok(p.prog > atBox, "the car must start moving when the crew releases it");
+    for (let tick = 0; tick < 2400 && G.pits.held(p) && G.state === "race"; tick++) {
+      assert.ok(p.speed > 0 && p.speed <= limit, "the car leaves at bounded pit speed");
+      game.step(1);
+    }
+    assert.equal(G.pits.held(p), false, "the car has cleared the exit road");
+    game.step(1);   // The next pit update sees the new position and clears the state.
+    assert.equal(p.pitState, "none");
+    assert.equal(G.state, "race");
+    assert.equal(teammate.finished, false);
+  } finally { game.close(); }
+});
+
 // Drive toward a lateral by AIMING the car (re-aim along the track cannot
 // move it sideways; a steer alone drifts in bends).
 function aimTo(a, x, seconds, throttle) {

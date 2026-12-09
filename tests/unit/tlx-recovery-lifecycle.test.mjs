@@ -114,7 +114,7 @@ for (const initialFailure of [true, false]) {
       shadowSys: null, envRT: null, matMaps: null, lampGrid: null, _sharedUniforms: true, _tier: { lite: true, mobile: false }, _feat: () => false, isMobile: false, isWebGPU: () => false, ENV_SIZE: 64,
       _warmPending: null, W: 640, H: 360, presentW: 640, presentH: 360, performance: { now: () => 100 },
       buildPost() { builds++; return target(); } }));
-    load(ctx, ["js/render/shared/light-budget.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-lit.js"]);
+    load(ctx, ["js/render/shared/light-budget.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js"]);
     vm.runInContext("globalThis.TLXShaders = window.TLXShaders; globalThis.chunks = TLXShaders.chunks(THREE, TSL);", ctx);
     vm.runInContext(slice(tlx, "          const litCtx = {", "\n        }"), ctx, { filename: "vm-snippet:tlx-lit-recovery" });
     const existing = ctx.lit.makeMaterial({ carPaint: 1 });

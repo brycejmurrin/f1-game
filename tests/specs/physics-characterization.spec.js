@@ -119,6 +119,10 @@ test("the driving model produces the same numbers it did before", async ({ page,
   await pinFactorySeat(page);
   // The committed traces were measured at these settings.
   await page.addInitScript(() => {
+    // Match game-vm's ?seed=1 for the grid built before the scenario resets.
+    const url = new URL(location.href);
+    url.searchParams.set("seed", "1");
+    history.replaceState(null, "", url);
     localStorage.setItem("apex26.pace", "11");
     localStorage.setItem("apex26.adaptiveButtons", "5");
   });

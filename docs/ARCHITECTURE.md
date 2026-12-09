@@ -782,6 +782,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tsl-carsurf.js` | `TLXCarSurf` | DEFERRED:three | TLXCarSurf: EXTREME car-surface shading detail for the TLX lit program (GfxQuality feature `carSurf`). tsl-lit.js reads GfxQuality.feature("carSurf") ONCE at… |
 | `tsl-lamp-grid.js` | `TLXShaders` | DEFERRED:three | TLXShaders.lampGrid: the CPU side of TLX's PER-CHUNK LAMPS, carved out of tsl-lit.js (#9282 m1, #7142). tsl-lit.js owns the three fixed textures' NODES and… |
 | `tsl-road-marks.js` | `TLXShaders` | DEFERRED:three | TLXShaders.roadMarkings: TLX's painted road markings, carved out of tsl-lit.js (#9724 m1, #7151). roadMarkings({ TSL, U }) builds the TSL Fn ONCE per lit… |
+| `tsl-pbr.js` | `TLXShaders` | DEFERRED:three | BRDF and cloud-shadow leaves for the TLX lit factory. |
 | `tsl-lit.js` | `TLXShaders` | DEFERRED:three | TLXShaders.lit: the TSL lit-shader core for the TLX backend (M3). |
 | `tsl-mat-detail-math.js` | `TLXShaders` | DEFERRED:three | TLXShaders.matDetailMath: the plain-JS twin of the EXTREME matDetail weight maths in tsl-lit.js (mdHexGrid / mdBiW / mdVarScale), carved out of tsl-lit.js… |
 | `tsl-sky.js` | `TLXShaders` | DEFERRED:three | TLXShaders.sky: the procedural sky for the TLX backend (M5). |

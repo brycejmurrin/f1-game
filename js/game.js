@@ -4884,7 +4884,7 @@ function collideFx(a, b, impact) {
 }
 
 // updateCar's per-step scratch: the locals its parts (below it) read and hand back; rewritten before every read.
-const _ucS = CarFields.warmDoubles({ recordInput: null, tyreGrip: 0.5, vT: 0, inp: 0, roomL: 0, roomR: 0, unstuckActive: 0, queued: 0, aiT: 0, braking: 0, hw: 0, slopeSin: 0, k: 0, mods: 0, gmC: 0, perfMul: 0, vmax: 0, alongO: 0, alongDx: 0, deploy: 0, throttleLvl: 0, gearMult: 0, surfaceMu: 0, brakeDecel: 0, onThrottle: 0, steer: 0, gripScale: 0, latFac: 0, kerbGrip: 0, bankMu: 0, dd: 0, blocker: 0, blockerGap: 0, letPass: 0, aiFreeSpeed: 0, squeezed: 0, roadL: 0, roadR: 0, alongDprog: 0, chaser: 0, chaserGap: 0, nearbyN: 0, sep: 0, slopeNose: 0, lateralGrade: 0, trMul: 0, gm0: 0, pitV: 0, cautionV: 0, otFree: 0, brakeLvl: 0, accelCeil: 0, towCar: 0, towGap: 0, pvA: 0, pvB: 0, bicycleStartS: 0 }, ["bicycleStartS", "alongDx", "alongDprog", "sep", "surfaceMu", "pitV", "aiFreeSpeed", "brakeLvl", "pvA", "pvB"]);
+const _ucS = CarFields.warmDoubles({ recordInput: null, tyreGrip: 0.5, vT: 0, inp: 0, roomL: 0, roomR: 0, unstuckActive: 0, queued: 0, aiT: 0, braking: 0, hw: 0, slopeSin: 0, k: 0, mods: 0, gmC: 0, perfMul: 0, vmax: 0, alongO: 0, alongDx: 0, deploy: 0, throttleLvl: 0, gearMult: 0, surfaceMu: 0, brakeDecel: 0, onThrottle: 0, steer: 0, gripScale: 0, latFac: 0, kerbGrip: 0, bankMu: 0, dd: 0, blocker: 0, blockerGap: 0, letPass: 0, aiFreeSpeed: 0, squeezed: 0, roadL: 0, roadR: 0, alongDprog: 0, chaser: 0, chaserGap: 0, nearbyN: 0, sep: 0, slopeNose: 0, lateralGrade: 0, trMul: 0, gm0: 0, pitV: 0, cautionV: 0, otFree: 0, brakeLvl: 0, accelCeil: 0, revLimited: false, towCar: 0, towGap: 0, pvA: 0, pvB: 0, bicycleStartS: 0 }, ["bicycleStartS", "alongDx", "alongDprog", "sep", "surfaceMu", "pitV", "aiFreeSpeed", "brakeLvl", "pvA", "pvB"]);
 // The step's Wind.sync() answer: every car of a step synced with the same (seed, weather, track, raceT), so the
 // first car to reach it pays and the rest share its object — the same one sync's own cache returned (#3109 row 9).
 const _windStep = { st: null };
@@ -5192,8 +5192,10 @@ function updateCar(c, dt, ranked) {
   if (S.recordInput) S.recordInput.overtake = !!fire;
   if (OvertakeMode.prepare(c, fire, otGate, otFast, otTimeFor(c)) && c.isPlayer && soundOn) GameAudio.deployBoost();
   otFree = c.otT > 0;
+  // Give the electric motor the same lights-out reaction as the AI engine.
+  const reactingToLights = !c.human && c.launchOn && AiStart.launchMul(raceT - launchT0, c.launch) === 0;
   // driveTune.PACE-scaled like every other accel term (docs/PHYSICS.md): unscaled it was 2.56x a pace-0.44 car's build-up but 1.54x a 1.34 one's.
-  if (otFree || (wantBoost && c.energy > 0)) deploy = DEPLOY_A * pace.k * deployTaper(c);
+  if (!reactingToLights && (otFree || (wantBoost && c.energy > 0))) deploy = DEPLOY_A * pace.k * deployTaper(c);
   if (c.isPlayer && c.otArmed && !c.wasArmed && soundOn) GameAudio.overtakeReady();
   c.wasArmed = c.otArmed;
 
@@ -5267,6 +5269,7 @@ function updateCar(c, dt, ranked) {
   // the one below it accelerates up to — vmax plus the ERS overspeed margin, a
   // speed, so it rides the pace scale.
   let gearMult = 1, accelCeil = vmax + 14 * pace.k;
+  S.revLimited = false;
   if (!c.human && aq.safeV < Infinity) accelCeil = Math.min(accelCeil, aq.safeV * vT / VMAX);   // …past tow and ERS too: it lifts
   if (c.human) {
     c.shiftT = Math.max(0, c.shiftT - dt);
@@ -5278,8 +5281,12 @@ function updateCar(c, dt, ranked) {
       if (down && c.gear > 1 && c.shiftT <= 0) { c.gear--; c.shiftT = 0.1; if (soundOn && c.local) GameAudio.shift(false); }
       const hi = gearHi(c.gear), lo = gearLo(c.gear);
       const frac = (c.speed - lo) / Math.max(hi - lo, 1);
-      if (c.speed >= hi && c.gear < GEARS) { gearMult = 0.08; accelCeil = Math.min(accelCeil, hi + 1.5); }  // limiter: upshift to go faster (8th has none: gearHi(8) IS vTop, so it pinned manual at vTop+1.5, short of X-mode / ERS overspeed)
-      else if (frac < 0.25) gearMult = clamp(0.7 + frac * 1.2, 0, 1);   // mild bog at low revs: downshift for best punch
+      if (c.speed >= hi && c.gear < GEARS) {   // upshift to go faster; 8th allows X-mode / ERS overspeed
+        gearMult = 0.08;
+        const gearCeil = hi + 1.5;
+        S.revLimited = gearCeil <= accelCeil;
+        accelCeil = Math.min(accelCeil, gearCeil);
+      } else if (frac < 0.25) gearMult = clamp(0.7 + frac * 1.2, 0, 1);   // mild bog at low revs: downshift for best punch
       // Brake-to-reverse sits below every forward gear band, so the bog above
       // reads negative speed as "infinitely low revs" and clamps gearMult to 0.
       // Throttle then cannot leave REVERSE_MAX until rescue (~1 s) jerks the
@@ -5595,12 +5602,11 @@ function updateCarLongitudinal(c, dt, ranked, S) {
   // doesn't immediately re-pin itself: the player has to steer clear first.
   const wallPinned = c.human && (c.wallT || 0) > 0;
   const onThrottle = !c.human || !!S.drive.throttle || (!inp && autoThrottle() && !wallPinned);
-  if (otFree) deploy *= OvertakeMode.consume(c, dt, onThrottle && !braking && deploy > 0, otTimeFor(c));
-  // The drain and `c.deploying` follow `onThrottle`: the push only enters `a` on the throttle branch.
-  if (!onThrottle || braking) deploy = 0;   // no thrust, so no drain and no "deploying" (BOOST held through a brake drained for nothing)
-  // BOOST alone still pays: deploy always produces thrust while held (see deployTaper), so it always costs energy — a BOOST that drains nothing does nothing.
-  if (deploy > 0 && !otFree) { c.energy = Math.max(0, c.energy - drainFor(c) * dt); if (c.energy <= 0) c.boostOn = false; }   // auto-release the toggle when drained
-  c.deploying = deploy > 0;   // deploy is 0 or >= DEPLOY_A * TAPER_FLOOR * driveTune.PACE
+  if (!onThrottle || braking) {
+    deploy = 0;   // a lift or brake suspends both requests without charging them
+    if (otFree) OvertakeMode.consume(c, dt, false, otTimeFor(c));
+    c.deploying = false;
+  }
   if (braking) {
     if (c.speed > 0) {
       // Tread pays braking back in the wet — the ratio is exactly 1 on slicks and in the dry (docs/PHYSICS.md). The AI earns it too: its
@@ -5626,7 +5632,20 @@ function updateCarLongitudinal(c, dt, ranked, S) {
     // 8 m pitch to T1 — see the start test in ai-racecraft-vm.
     const launch = c.launchOn ? AiStart.launchMul(raceT - launchT0, c.launch) : 1;
     if (c.launchOn && AiStart.launchDone(raceT - launchT0, c.launch)) { c.launchOn = false; c.calmUntil = launchT0 + AiStart.startCalmS(); }
-    const a = (ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : launch) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult + deploy) * surfaceMu * (state === "race" ? 1 : 0);
+    const engine = ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : launch) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult;
+    let deployDt = dt;
+    if (S.revLimited && deploy > 0) {
+      // The gearbox clips powered speed before grade and surface drag. Fill the headroom
+      // with the engine first, then bill and deliver only the electric thrust that fits.
+      const thrustStep = deploy * surfaceMu * dt;
+      const share = state === "race" && thrustStep > 0 ? clamp((accelCeil - (c.speed + engine * surfaceMu * dt)) / thrustStep, 0, 1) : 0;
+      deploy *= share;
+      deployDt *= share;
+    }
+    if (otFree) deploy *= OvertakeMode.consume(c, deployDt, deploy > 0, otTimeFor(c));
+    if (deploy > 0 && !otFree) { c.energy = Math.max(0, c.energy - drainFor(c) * deployDt); if (c.energy <= 0) c.boostOn = false; }   // auto-release the toggle when drained
+    c.deploying = deploy > 0;
+    const a = (engine + deploy) * surfaceMu * (state === "race" ? 1 : 0);
     if (!c.human) c.accSm = dampS(c.accSm ?? 0, a, 6, dt);   // what this car is pulling — AiDrive.otWant reads it on the blocker
     // A ceiling that drops under the car (VSC vmax cut, limiter downshift) bleeds
     // at coast drag rather than scrubbing up to 25 m/s in one step.
@@ -6711,13 +6730,11 @@ function coast(c, dt) {
   const next = c.speed - 20 * dt;
   if (c.speed > floor) { c.speed = Math.max(floor, next); if (c.speed === floor) c._coastHeld = true; }
   else c.speed = c._coastHeld ? floor : Math.max(0, next);
-  // A car the flag found in the pit lane finishes its stop and coasts out
-  // down the LANE at the limit (pits.update still runs for it): held in the
-  // box, on the lane's line to the exit road's end — the inside line runs it
-  // straight through the wall and into the others.
-  const onLane = pits.held(c);   // the lane plus the exit road — PitLane.held
+  // Service holds the finisher at zero. On release, use the coast floor
+  // until it clears the exit road, subject to the pit limiter.
+  const onLane = pits.held(c);
   if (c.pitState === "box") c.speed = 0;
-  else if (onLane) c.speed = Math.min(c.speed, pits.limit());
+  else if (onLane) c.speed = Math.min(pits.limit(), Math.max(c.speed, c.pitState === "out" ? floor : 0));
   c.s = wrapS(c.s + c.speed * dt);
   c.prog += c.speed * dt;
   Tracks.sample(track, c.s, smp);

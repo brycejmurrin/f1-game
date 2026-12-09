@@ -5350,6 +5350,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tsl-pbr.js",
+      "global": "TLXShaders",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tsl-post.js",
       "global": "TLXShaders",
       "roster": "DEFERRED:three"

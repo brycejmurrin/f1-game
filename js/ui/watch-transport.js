@@ -200,20 +200,22 @@ const WatchTransport = (function () {
       // and painted the button in the pressed red while paused.
       setText(refs.play, s.paused ? "▶︎" : "❚❚");
       setAttr(refs.play, "aria-label", s.paused ? "Play replay" : "Pause replay");
+      const atEnd = s.T >= +s.duration.toFixed(2);
       if (!scrubbing) {
         const start = Math.min(0, desc.startT || 0);
         // Replay status rounds T to centiseconds. Use the same precision when
         // showing an endpoint, then compare a value the range can store.
         const value = s.T <= +start.toFixed(2) ? refs.seek.min
-          : s.T >= +s.duration.toFixed(2) ? refs.seek.max : String(Math.round(s.T * 10) / 10);
+          : atEnd ? refs.seek.max : String(Math.round(s.T * 10) / 10);
         setVal(refs.seek, value);
       }
       // The timeline's spoken value follows the clock only while a reader is not
       // sitting on it during playback: a focused range whose valuetext changes
-      // every second is read every second. Paused, scrubbing or elsewhere: live.
+      // every second is read every second. Publish the endpoint once even with focus.
       const focused = typeof document !== "undefined" && document.activeElement === refs.seek;
-      if (!(focused && !s.paused && !scrubbing)) setAttr(refs.seek, "aria-valuetext", clock(s.T) + " of " + clock(s.duration));
-      setText(refs.time, clock(s.T)); setVal(refs.speed, String(s.speed));
+      const elapsed = clock(atEnd ? s.duration : s.T);
+      if (atEnd || !focused || s.paused || scrubbing) setAttr(refs.seek, "aria-valuetext", elapsed + " of " + clock(s.duration));
+      setText(refs.time, elapsed); setVal(refs.speed, String(s.speed));
       // These availability getters follow the posed cars, including after a
       // rewind. Never let a refused selection lock the previous subject.
       desc.drivers.forEach((d, i) => {
