@@ -7791,7 +7791,7 @@ test("decal shaders: sun-map PCF + lamp pools in GLSL, TSL and WGSL; TLX premult
   assert.match(fx, /const sh = DL && DL\.shadow \? DL\.shadow\(wp, N\) : float\(1\.0\);/);
   assert.match(fx, /const pool = DL && DL\.pool \? DL\.pool\(wp, N\) : vec3\(0\.0\);/);
   assert.match(fx, /m\.blendSrc = THREE\.OneFactor;\s*\/\/ premultiplied atlas/);
-  const tlx = read("js/render/three/tlx.js");
+  const tlx = read("js/render/three/tlx-texhandle.js");   // createTexture moved out of tlx.js (#9718 m1)
   assert.match(tlx, /t\.premultiplyAlpha = true;/, "TLX createTexture uploads premultiplied");
 });
 

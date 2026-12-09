@@ -5269,6 +5269,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tlx-texhandle.js",
+      "global": "TLXTexHandle",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tlx-texpool.js",
       "global": "TLXTexPool",
       "roster": "DEFERRED:three"
