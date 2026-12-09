@@ -817,6 +817,7 @@ async function precacheAssetLists() {
     "js/render/three/tlx-matpack.js",
     "js/render/three/tlx-xr.js",
     "js/render/three/tlx-debug.js",
+    "js/render/three/tlx-warmprobe.js",
     "js/render/three/tlx-softblit.js",
     "js/render/shared/lod-select.js",
     "js/render/three/tlx.js",

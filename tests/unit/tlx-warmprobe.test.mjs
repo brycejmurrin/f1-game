@@ -4,7 +4,8 @@
  * awaits and a rejected compile, a dispose during a compile releasing only after it settles, the listeners removed once;
  * lineIndex's (i, i+1, i+2) triples, Uint16 up to cap 65535 and Uint32 above, the no-op when the index already covers
  * the cap; _layoutKey's sorted attribute key with no index term. rig()'s loader is the only part that knows where the
- * helpers live; every test body is unchanged across the move. */
+ * helpers live (since the move: TLXWarmProbe.create, given the getter TLX.create passes); the move re-pointed the loader
+ * alone, and every test body is unchanged across it. */
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
@@ -45,16 +46,10 @@ function rig() {
       },
     };
   };
-  const rel = "js/render/three/tlx.js", TLX = read(rel);
-  const slice = (from, to) => { const a = TLX.indexOf(from), b = TLX.indexOf(to, a); assert.ok(a > 0 && b > a, from); return TLX.slice(a, b); };
-  const src = `(function (THREE, rendererOf, camera, scene) {
-    const renderer = { compileAsync: (m, c, s) => rendererOf().compileAsync(m, c, s) };
-    ${slice("      const _warmProbes = new WeakMap();", "      async function warmFxPrograms() {")}
-    ${slice("      function _layoutKey(g) {", "      // Minted BEFORE startProgramWarm")}
-    return { compileWarmProbe, lineIndex, _layoutKey };
-  })`;
-  const h = vm.runInContext(src, vm.createContext({ TLXUtil, Math, Object, Map, WeakMap, Uint16Array, Uint32Array }),
-    { filename: absSrc(rel) })(THREE, () => renderer, camera, scene);
+  const rel = "js/render/three/tlx-warmprobe.js";
+  const ctx = vm.createContext({ TLXUtil, Math, Object, Map, WeakMap, Uint16Array, Uint32Array });
+  vm.runInContext(read(rel) + "\nglobalThis.TLXWarmProbe = TLXWarmProbe;", ctx, { filename: absSrc(rel) });
+  const h = ctx.TLXWarmProbe.create({ THREE, renderer: () => renderer, camera, scene });
   setRenderer();
   return { ...h, compiles, dropped, camera, scene, hold: (p) => { gate = p; }, reject: (on) => { reject = on; } };
 }

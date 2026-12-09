@@ -394,8 +394,9 @@ async function warmProbeRig(t) {
     if (reject) throw new Error("injected rejected compile");
   };
   // The empty baseline span lets these behavioral regressions run against the old warm function too.
-  const at = TLX.indexOf("      const _warmProbes = new WeakMap();");
-  const helper = at < 0 ? "" : TLX.slice(at, TLX.indexOf("      async function warmFxPrograms() {", at));
+  const WARMPROBE = read("js/render/three/tlx-warmprobe.js");   // compileWarmProbe / lineIndex since #9718 m3
+  const at = WARMPROBE.indexOf("    const _warmProbes = new WeakMap();");
+  const helper = at < 0 ? "" : WARMPROBE.slice(at, WARMPROBE.indexOf("    // The vertex-layout half", at));
   const rig = new Function("THREE", "renderer", "scene", "camera", "geos", "materials", `
     const _warmFx = true, fx = { skidMat: materials[0], particleMats: [materials[1], materials[2]], glowMat: materials[3], lineMat: materials[4] };
     const [skidStream, a, b, glowStream, lineStream] = geos.map(geo => ({ geo })), partStreams = [a, b];

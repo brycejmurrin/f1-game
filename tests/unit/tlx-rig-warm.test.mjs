@@ -21,6 +21,7 @@ import { ROOT, read } from "../helpers/root.mjs";
 
 
 const TLX = read("js/render/three/tlx.js");
+const WARMPROBE = read("js/render/three/tlx-warmprobe.js");   // compileWarmProbe / lineIndex since #9718 m3
 const CAR_DRAW = read("js/car/car-draw.js");
 const GAME = read("js/game.js");
 
@@ -32,10 +33,10 @@ const TSL = THREE.TSL;
 for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-lit.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 
-const tslice = (from, to) => {
-  const a = TLX.indexOf(from), b = TLX.indexOf(to, a);
+const tslice = (from, to, src = TLX) => {
+  const a = src.indexOf(from), b = src.indexOf(to, a);
   assert.ok(a > 0 && b > a, `tlx.js block "${from.trim()}" moved — check this test, not the code`);
-  return TLX.slice(a, b);
+  return src.slice(a, b);
 };
 
 // The real capture + warm over a real renderer. Stand-ins: materialFor (one lit material per opts object, as the
@@ -63,7 +64,7 @@ async function rig(t, { soft = false } = {}) {
     const materialFor = (o) => { let m = mats.get(o); if (!m) mats.set(o, m = lit.makeMaterial({ roughness: o.roughness })); return m; };
     const _gpuSettled = async () => {}, _ssrMrtNode = () => null, softOutRT = () => null;
     const drawList = []; drawList.n = 0;
-    ${tslice("      const _warmProbes = new WeakMap();", "      async function warmFxPrograms() {")}
+    ${tslice("    const _warmProbes = new WeakMap();", "    // The vertex-layout half", WARMPROBE)}
     ${tslice("      // THE DRAWS NO WARM FRAME HELD", "      const ENV_PROBE_TRIES")}
     function draw(mesh, model, opts) {
       if (_capture) { _captureRec(mesh, model, opts); return; }   // as tlx.js, after its coalesce line (off while capturing)
