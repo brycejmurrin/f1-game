@@ -27,17 +27,14 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { wearArg } from "../lib/cli-args.mjs";
+import { LEGACY_ARGV, makeFlags, wearArg } from "../lib/cli-args.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { createGame } = require(path.join(ROOT, "tools/lib/game-vm.cjs"));
 
 const argv = process.argv.slice(2);
-const flag = (n, d) => {
-  const i = argv.indexOf("--" + n);
-  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : d;
-};
+const { flag } = makeFlags(argv, null, LEGACY_ARGV.dash2);
 if (argv.includes("--help") || argv.includes("-h")) {
   console.log(`ai-band — rubber-band profile with a human on track
 

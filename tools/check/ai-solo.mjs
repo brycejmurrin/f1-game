@@ -31,7 +31,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { wearArg } from "../lib/cli-args.mjs";
+import { LEGACY_ARGV, makeFlags, wearArg } from "../lib/cli-args.mjs";
 import { isMain } from "../lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
@@ -138,10 +138,7 @@ scripted tierV x skill order, and whether tier means are in order.
 Owned by ai-racecraft.`);
     return 0;
   }
-  const flag = (name, def) => {
-    const i = argv.indexOf("--" + name);
-    return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : def;
-  };
+  const { flag } = makeFlags(argv, null, LEGACY_ARGV.dash2);
   const WEAR = wearArg(argv);
   const LAPS = Math.max(1, +flag("laps", 2));
   const SEED = +flag("seed", 1) || 1;

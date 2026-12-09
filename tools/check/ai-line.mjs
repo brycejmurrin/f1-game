@@ -49,7 +49,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { wearArg } from "../lib/cli-args.mjs";
+import { LEGACY_ARGV, makeFlags, wearArg } from "../lib/cli-args.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -65,7 +65,7 @@ if (argv.includes("--help") || argv.includes("-h")) {
 Owned by ai-racecraft.`);
   process.exit(0);
 }
-const flag = (n, d) => { const i = argv.indexOf("--" + n); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : d; };
+const { flag } = makeFlags(argv, null, LEGACY_ARGV.dash2);
 const TRACK = flag("track", "monza"), DIFF = flag("diff", "normal");
 // Default OFF, the harness pin — a baked-line measurement wants fresh tyres.
 // --wear light|real shows where a worn car puts the car instead.

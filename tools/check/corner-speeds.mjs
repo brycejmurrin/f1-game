@@ -36,6 +36,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../lib/is-main.mjs";
+import { LEGACY_ARGV, makeFlags } from "../lib/cli-args.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -189,10 +190,7 @@ Changes nothing. Owned by tune-physics (#6563 R1a).`;
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.includes("--help") || argv.includes("-h")) { console.log(HELP); return 0; }
-  const flag = (name, def) => {
-    const i = argv.indexOf("--" + name);
-    return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : def;
-  };
+  const { flag } = makeFlags(argv, null, LEGACY_ARGV.dash2);
   const refs = loadRefs();
   const errs = validateRefs(refs);
   if (errs.length) { console.error(errs.join("\n")); return 2; }
