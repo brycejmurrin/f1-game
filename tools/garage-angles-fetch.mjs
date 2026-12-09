@@ -30,6 +30,7 @@ import {
   resolveCommitSha,
 } from "./shot/garage-before.mjs";
 import { isMain } from "./lib/is-main.mjs";
+import { argReader } from "./lib/cli-args.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -42,13 +43,8 @@ If that SHA has no pack, the nearest ancestor pack is used and a compare call
 prints commits / watched files (js/car|garage|render, teams.js, capture tools)
 since then. Exit 2 when no pack exists.`;
 
-function flag(argv, name, dflt) {
-  const eq = argv.find((a) => a.startsWith(name + "="));
-  if (eq) return eq.slice(name.length + 1);
-  const i = argv.indexOf(name);
-  if (i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("-")) return argv[i + 1];
-  return dflt;
-}
+// `--n=v` or `--n v`; an empty `--n=` is "" and a next token starting with "-" is not a value.
+const argVal = (argv, name, dflt) => argReader(argv, { emptyEq: "empty", blank: false })(name, dflt);
 
 function git(args) {
   const r = spawnSync("git", args, { cwd: ROOT, encoding: "utf8" });
@@ -62,7 +58,7 @@ export function defaultSha({ ship = SHIP_BRANCH } = {}) {
 }
 
 export function loadArtifactsOverride(argv) {
-  const raw = flag(argv, "--artifacts", "");
+  const raw = argVal(argv, "--artifacts", "");
   if (!raw) return null;
   const text = raw.startsWith("@") ? fs.readFileSync(raw.slice(1), "utf8") : raw;
   return JSON.parse(text);
@@ -198,9 +194,9 @@ function main(argv = process.argv.slice(2)) {
     console.log(USAGE);
     return 0;
   }
-  const sha = flag(argv, "--sha", "");
-  const out = flag(argv, "--out", path.join(ROOT, "artifacts", "garage-before"));
-  const ship = flag(argv, "--ship", SHIP_BRANCH);
+  const sha = argVal(argv, "--sha", "");
+  const out = argVal(argv, "--out", path.join(ROOT, "artifacts", "garage-before"));
+  const ship = argVal(argv, "--ship", SHIP_BRANCH);
   const dryRun = argv.includes("--dry-run");
   const asJson = argv.includes("--json");
   const artifacts = loadArtifactsOverride(argv);
