@@ -547,7 +547,7 @@ const BenchRun = (function () {
       body.appendChild(row);
     }
     const pick = el("div", "balanced-row"); pick.setAttribute("role", "group"); pick.setAttribute("aria-label", "Test");
-    TESTS.forEach((t) => { const on = t.id === _pick; const b = btn(t.label, "sel-chip" + (on ? " active" : ""), () => { _pick = t.id; paint(); }); Dom.paintPressed(b, on); pick.appendChild(b); });
+    TESTS.forEach((t) => { const on = t.id === _pick; const b = btn(t.label, "sel-chip" + (on ? " active" : ""), () => { _pick = t.id; paint(); }); b.setAttribute("aria-pressed", on ? "true" : "false"); pick.appendChild(b); });
     body.appendChild(pick);
     body.appendChild(el("p", "adv-help", (TESTS.find((t) => t.id === _pick) || TESTS[0]).help));
     body.appendChild(btn("RUN " + (TESTS.find((t) => t.id === _pick) || TESTS[0]).label, "bigbtn", () => { if (run(_pick)) say("starting…"); }));

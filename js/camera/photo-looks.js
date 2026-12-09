@@ -51,7 +51,7 @@ const PhotoLooks = (function () {
       button.setAttribute("aria-pressed", "false");
       button.addEventListener("click", () => {
         if (!session.apply(look.name)) return;
-        for (const other of buttons) Dom.paintPressed(other, other === button);
+        for (const other of buttons) other.setAttribute("aria-pressed", other === button ? "true" : "false");
       });
       buttons.push(button);
       group.appendChild(button);

@@ -214,7 +214,7 @@ function paint() {
   set("fc-dof-blur", Math.round(st.dofBlur * 100), Math.round(st.dofBlur * 100) + pv);
   for (const [id, on] of [["fc-lens-race", st.lens === "race"], ["fc-lens-flyby", st.lens === "flyby"]]) {
     const b = E[id]; if (!b) continue;
-    b.classList.toggle("on", on); Dom.paintPressed(b, on);
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
   }
   const gb = E["fc-grid"];
   if (gb) gb.textContent = "GRID: " + (st.grid === "off" ? "OFF" : st.grid === "thirds" ? "THIRDS" : "GOLDEN");

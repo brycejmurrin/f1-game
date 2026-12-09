@@ -1186,7 +1186,7 @@ const NetLobby = (function () {
       }
       if (e.ready) {
         e.ready.textContent = selfReady ? "NOT READY" : "READY";
-        Dom.paintPressed(e.ready, selfReady);
+        e.ready.setAttribute("aria-pressed", selfReady ? "true" : "false");
       }
       if (e.start) {
         e.start.hidden = !host;

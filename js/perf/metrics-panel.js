@@ -436,7 +436,7 @@ function paintOverlay() {
         continue;
       }
       const onPage = !!(b.dataset && b.dataset.page === s.page);
-      if (b.setAttribute) Dom.paintPressed(b, onPage);
+      if (b.setAttribute) b.setAttribute("aria-pressed", onPage ? "true" : "false");
     }
   }
   const narrow = size() === "s" || !fitsWide();
