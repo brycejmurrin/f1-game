@@ -386,16 +386,16 @@ test("a muted layer goes silent and then costs nothing per frame", async () => {
   // sliding, at speed, over a kerb.
   const loud = () => A.setEngine(0.99, 1, false, 0.9, 6, { slip: 0.4, ax: 8, deploy: 1, energy: 1, onKerb: true });
   loud();
-  assert.ok(A.windLevel() > 0, "precondition: the wind layer is audible on this frame");
+  assert.ok(A.probe.windLevel() > 0, "precondition: the wind layer is audible on this frame");
   A.setLayer("wind", false);
   loud();
-  assert.equal(A.windLevel(), 0, "switching the layer off silences it");
+  assert.equal(A.probe.windLevel(), 0, "switching the layer off silences it");
   // The guard: a second identical frame must not re-schedule the same 0.
   loud();
-  assert.equal(A.windLevel(), 0, "and it stays silent");
+  assert.equal(A.probe.windLevel(), 0, "and it stays silent");
   A.setLayer("wind", true);
   loud();
-  assert.ok(A.windLevel() > 0, "switching it back on restores it");
+  assert.ok(A.probe.windLevel() > 0, "switching it back on restores it");
 });
 
 test("moving muted layers retain fade-tail pitch, then stop scheduling and re-aim before gain on re-enable", async () => {
@@ -454,18 +454,18 @@ test("the rev-limiter chop is switchable and its depth is a knob", async () => {
   // Above 98.5% revs at speed is the only place the limiter gate opens.
   const atLimiter = () => A.setEngine(0.99, 0, false, 0.9, 7, {});
   atLimiter();
-  const on = A.limiterDepth();
+  const on = A.probe.limiterDepth();
   assert.ok(on > 0, "precondition: the ignition cut is active above 98.5%");
   A.setTune({ limiter: 2 });
   atLimiter();
-  assert.ok(A.limiterDepth() > on, "a higher depth chops harder");
+  assert.ok(A.probe.limiterDepth() > on, "a higher depth chops harder");
   A.setTune({ limiter: 1 });
   A.setLayer("limiter", false);
   atLimiter();
-  assert.equal(A.limiterDepth(), 0, "switched off, the chop is gone entirely");
+  assert.equal(A.probe.limiterDepth(), 0, "switched off, the chop is gone entirely");
   A.setLayer("limiter", true);
   atLimiter();
-  assert.ok(A.limiterDepth() > 0, "and comes back");
+  assert.ok(A.probe.limiterDepth() > 0, "and comes back");
 });
 
 test("in top gear the rev-limiter chop is a burst, not a wall", async () => {
@@ -477,26 +477,26 @@ test("in top gear the rev-limiter chop is a burst, not a wall", async () => {
   A.init(); await release(); A.startEngine();
   const at = (gear, rev = 0.99) => A.setEngine(rev, 0, false, 0.95, gear, {});
   at(8);
-  const full = A.limiterDepth();
+  const full = A.probe.limiterDepth();
   assert.ok(full > 0, "the cut still opens in top gear");
-  assert.equal(A.limiterHeld(), 0, "the hold clock starts when the top-gear cut begins");
+  assert.equal(A.probe.limiterHeld(), 0, "the hold clock starts when the top-gear cut begins");
   ctxTime(0.3); at(8);
-  assert.ok(A.limiterDepth() >= full * 0.99, "first half second: full depth — you hear that you are at the limit");
+  assert.ok(A.probe.limiterDepth() >= full * 0.99, "first half second: full depth — you hear that you are at the limit");
   ctxTime(0.45); at(8);
-  const mid = A.limiterDepth();
+  const mid = A.probe.limiterDepth();
   assert.ok(mid > 0 && mid < full * 0.8, `then it fades (${mid} of ${full})`);
   ctxTime(0.5); at(8);
-  assert.equal(A.limiterDepth(), 0, "a second in, the note holds steady at the limiter with no chop");
-  assert.equal(A.limiterCents(), 0, "and the pitch sag fades with it");
+  assert.equal(A.probe.limiterDepth(), 0, "a second in, the note holds steady at the limiter with no chop");
+  assert.equal(A.probe.limiterCents(), 0, "and the pitch sag fades with it");
   at(8, 0.9);
-  assert.equal(A.limiterHeld(), null, "dipping under the gate re-arms it");
+  assert.equal(A.probe.limiterHeld(), null, "dipping under the gate re-arms it");
   at(8);
-  assert.ok(A.limiterDepth() > 0, "the next straight gets its burst again");
+  assert.ok(A.probe.limiterDepth() > 0, "the next straight gets its burst again");
   // Gear 7 at the limiter for two seconds: the shift cue is never taken away.
   at(7);
   for (let i = 0; i < 20; i++) { ctxTime(0.1); at(7); }
-  assert.ok(A.limiterDepth() >= full * 0.99, "below top gear the chop holds full depth indefinitely");
-  assert.equal(A.limiterHeld(), null);
+  assert.ok(A.probe.limiterDepth() >= full * 0.99, "below top gear the chop holds full depth indefinitely");
+  assert.equal(A.probe.limiterHeld(), null);
 });
 
 // The ENGINE TONE tables are split (#9274 m2): js/audio/panel-tone.js holds the
@@ -590,21 +590,21 @@ test("DETUNE lands on the sample core's own detune param", async () => {
   // remaining path so the trim cannot go quietly inert again.
   const A = await neutralEngine();
   A.setTune(TUNE_IDENTITY);   // a KNOB is measured from neutral, not from the shipped voice
-  const neutral = A.detuneCents();
+  const neutral = A.probe.detuneCents();
   A.setTune({ detune: 3 });          // +60 cents on the "default" voice
-  assert.ok(Math.abs(A.detuneCents() - (neutral + 60)) < 1e-6,
-    `detune 3 should sit 60 cents above neutral, got ${A.detuneCents()} vs ${neutral}`);
+  assert.ok(Math.abs(A.probe.detuneCents() - (neutral + 60)) < 1e-6,
+    `detune 3 should sit 60 cents above neutral, got ${A.probe.detuneCents()} vs ${neutral}`);
   // 0 is "chorus off" (the shipped value). On the one-source sample core it
   // was a 30-cent-flat transposition of every TEAM voice; now 0..1 is no
   // offset at all.
   A.setTune({ detune: 0 });
-  assert.ok(Math.abs(A.detuneCents() - neutral) < 1e-6,
-    `detune 0 must not transpose the sample core, got ${A.detuneCents()} vs ${neutral}`);
+  assert.ok(Math.abs(A.probe.detuneCents() - neutral) < 1e-6,
+    `detune 0 must not transpose the sample core, got ${A.probe.detuneCents()} vs ${neutral}`);
   A.setTune({ detune: 0.5 });
-  assert.ok(Math.abs(A.detuneCents() - neutral) < 1e-6, "anywhere in 0..1 is no offset on the sample core");
+  assert.ok(Math.abs(A.probe.detuneCents() - neutral) < 1e-6, "anywhere in 0..1 is no offset on the sample core");
   // A FINE trim: an order of magnitude under what PITCH spans.
   A.setTune({ detune: 3 });
-  assert.ok(Math.abs(Math.pow(2, (A.detuneCents() - neutral) / 1200) - 1) < 0.05,
+  assert.ok(Math.abs(Math.pow(2, (A.probe.detuneCents() - neutral) / 1200) - 1) < 0.05,
     "detune must stay a fine trim, not a second pitch control");
 });
 
@@ -617,22 +617,22 @@ test("SUB is audible on the shipped core, not just the oscillator fallback", asy
   const loud = () => A.setEngine(0.8, 0, false, 0.7, 5, {});
   A.setTune(TUNE_IDENTITY);   // a KNOB is measured from neutral, not from the shipped voice
   loud();
-  const base = A.subLevel();
+  const base = A.probe.subLevel();
   assert.ok(base > 0, "the sub layer must be audible on the core that actually ships");
   A.setTune({ sub: 2.5 });
   loud();
-  assert.ok(A.subLevel() > base * 2, "the SUB trim must scale it");
+  assert.ok(A.probe.subLevel() > base * 2, "the SUB trim must scale it");
   A.setTune({ sub: 0 });
   loud();
-  assert.equal(A.subLevel(), 0, "and zero must be silent, not merely quiet");
+  assert.equal(A.probe.subLevel(), 0, "and zero must be silent, not merely quiet");
   // The switch is the hard off, independent of the trim.
   A.setTune({ sub: 1 });
   A.setLayer("sub", false);
   loud();
-  assert.equal(A.subLevel(), 0, "switching the layer off silences it whatever the trim says");
+  assert.equal(A.probe.subLevel(), 0, "switching the layer off silences it whatever the trim says");
   A.setLayer("sub", true);
   loud();
-  assert.ok(A.subLevel() > 0, "and back on restores it");
+  assert.ok(A.probe.subLevel() > 0, "and back on restores it");
   // It tracks the NOTE, and keeps tracking it at the top. The first cut clamped
   // at 160 Hz and pinned from about rev 0.8 up — measured live — so the layer
   // stopped following exactly where the engine is loudest and turned into the
@@ -640,9 +640,9 @@ test("SUB is audible on the shipped core, not just the oscillator fallback", asy
   // wherever the ceiling sits: sub is an octave under the fundamental, so
   // subHz/rate must hold across the range.
   A.setEngine(0.2, 0, false, 0.7, 5, {});
-  const lowF = A.subHz(), lowR = A.rate();
+  const lowF = A.probe.subHz(), lowR = A.rate();
   A.setEngine(0.95, 0, false, 0.7, 5, {});
-  const hiF = A.subHz(), hiR = A.rate();
+  const hiF = A.probe.subHz(), hiR = A.rate();
   assert.ok(hiF > lowF, `sub should rise with the engine: ${lowF} -> ${hiF}`);
   const drift = Math.abs((hiF / hiR) / (lowF / lowR) - 1);
   assert.ok(drift < 0.02,
@@ -766,7 +766,7 @@ test("every slider spans its trim's FULL range and can land exactly on 1.0", () 
 
 test("BRIGHTNESS keeps moving the corner across its whole range, and stops below Nyquist", async () => {
   const A = await sampleEngine();
-  const at = (b) => { A.setTune({ brightness: b }); A.setEngine(0.8, 0, false, 0.6, 6, {}); return A.engineCut(); };
+  const at = (b) => { A.setTune({ brightness: b }); A.setEngine(0.8, 0, false, 0.6, 6, {}); return A.probe.engineCut(); };
   const [lo, hi] = A.tuneRange().brightness;
   const NY = 44100 * 0.5;
   let last = -1;
@@ -788,37 +788,37 @@ test("the LIMITER is three knobs: depth that never inverts the gate, a rate, and
     atLimiter();
     // engGain's base is (lvl - depth) and the square swings +-depth on top, so
     // the trough is lvl - 2*depth. Negative there is a phase flip, not a cut.
-    const depth = A.limiterDepth(), lvl = A.engineLevel() + depth;
+    const depth = A.probe.limiterDepth(), lvl = A.probe.engineLevel() + depth;
     assert.ok(depth <= lvl * 0.5 + 1e-9,
       `DEPTH ${k}: depth ${depth} exceeds half of level ${lvl} — the gate inverts`);
-    assert.ok(Math.abs(A.limiterHz() - 13) < 0.01, "DEPTH must not move the chop rate — that is RATE's knob now");
+    assert.ok(Math.abs(A.probe.limiterHz() - 13) < 0.01, "DEPTH must not move the chop rate — that is RATE's knob now");
   }
   A.setTune({ limiter: 1 });
   let lastHz = -1;
   for (const k of [r.limRate[0], 0.7, 1, 2, r.limRate[1]]) {
     A.setTune({ limRate: k });
-    const hz = A.limiterHz();
+    const hz = A.probe.limiterHz();
     assert.ok(hz > lastHz, `RATE ${k}: the chop rate stopped rising (${lastHz} -> ${hz})`);
     lastHz = hz;
   }
   A.setTune({ limRate: 1 });
-  assert.ok(Math.abs(A.limiterHz() - 13) < 0.01, "1.0 is still the stock 13 Hz cut");
+  assert.ok(Math.abs(A.probe.limiterHz() - 13) < 0.01, "1.0 is still the stock 13 Hz cut");
   // PITCH SAG: cents of swing in step with the cut, only while the cut is on.
   atLimiter();
-  const sag = A.limiterCents();
+  const sag = A.probe.limiterCents();
   assert.ok(sag > 0, "the stock tune sags on each cut");
   A.setTune({ limPitch: 3 });
   atLimiter();
-  assert.ok(Math.abs(A.limiterCents() - sag * 3) < 1e-6, "PITCH SAG is a multiplier on the cents");
+  assert.ok(Math.abs(A.probe.limiterCents() - sag * 3) < 1e-6, "PITCH SAG is a multiplier on the cents");
   A.setTune({ limPitch: 0 });
   atLimiter();
-  assert.equal(A.limiterCents(), 0, "zero is a steady note under the cut");
+  assert.equal(A.probe.limiterCents(), 0, "zero is a steady note under the cut");
   A.setTune({ limPitch: 1 });
   A.setEngine(0.8, 0, false, 0.9, 7, {});
-  assert.equal(A.limiterCents(), 0, "and below the limiter the note never sags");
+  assert.equal(A.probe.limiterCents(), 0, "and below the limiter the note never sags");
   A.setLayer("limiter", false);
   atLimiter();
-  assert.equal(A.limiterCents(), 0, "the switch is the hard off for the sag too");
+  assert.equal(A.probe.limiterCents(), 0, "the switch is the hard off for the sag too");
 });
 
 test("BOOST is the ERS layers' level and the rev lift under deploy", async () => {
@@ -832,7 +832,7 @@ test("BOOST is the ERS layers' level and the rev lift under deploy", async () =>
   deploying();
   const lift = A.rate() / flat;
   assert.ok(lift > 1.03 && lift < 1.05, `the stock deploy lift is 4%, got ${lift}`);
-  const whine = A.ersLevel();
+  const whine = A.probe.ersLevel();
   assert.ok(whine > 0, "the stock tune whines while deploying");
   A.setTune({ boostPitch: 3 });
   deploying();
@@ -842,18 +842,18 @@ test("BOOST is the ERS layers' level and the rev lift under deploy", async () =>
   assert.ok(Math.abs(A.rate() - flat) < 1e-9, "zero lift leaves the note where coasting has it");
   A.setTune({ boostPitch: 1, boost: 2.5 });
   deploying();
-  assert.ok(A.ersLevel() > whine * 2, "LEVEL scales the deploy whine");
+  assert.ok(A.probe.ersLevel() > whine * 2, "LEVEL scales the deploy whine");
   A.setTune({ boost: 0 });
   deploying();
-  assert.equal(A.ersLevel(), 0, "zero is a silent hybrid");
+  assert.equal(A.probe.ersLevel(), 0, "zero is a silent hybrid");
   // The deploy whoosh is a one-shot; its level is what the trim gave it.
   A.setTune({ boost: 1 });
   A.deployBoost();
-  const stock = A.boostState().peak;
-  assert.ok(stock > 0 && A.boostState().fired === 1, "a deploy fires one whoosh at the stock level");
+  const stock = A.probe.boostState().peak;
+  assert.ok(stock > 0 && A.probe.boostState().fired === 1, "a deploy fires one whoosh at the stock level");
   A.setTune({ boost: 2 });
   A.deployBoost();
-  assert.ok(Math.abs(A.boostState().peak - stock * 2) < 1e-9, "the trim scales the whoosh");
+  assert.ok(Math.abs(A.probe.boostState().peak - stock * 2) < 1e-9, "the trim scales the whoosh");
 });
 
 test("the layers that only had a switch now have a level", async () => {
@@ -870,9 +870,9 @@ test("the layers that only had a switch now have a level", async () => {
   const sliding = () => A.setSkid(0.8, false);
   const rival = () => { A.setRivals([{ lat: 3, arc: 1, rev: 0.8, approach: 0 }]); return A.rivalState()[0].gain; };
   const cases = [
-    ["wind",    windy,      () => A.windLevel()],
-    ["harvest", harvesting, () => A.harvestLevel()],
-    ["screech", sliding,    () => A.skidLevel()],
+    ["wind",    windy,      () => A.probe.windLevel()],
+    ["harvest", harvesting, () => A.probe.harvestLevel()],
+    ["screech", sliding,    () => A.probe.skidLevel()],
     ["rivals",  () => {},   rival],
   ];
   for (const [k, drive, read] of cases) {
@@ -946,7 +946,7 @@ test("the field is audible on the oscillator fallback too, and not louder than y
   // fallback runs at about a fifth of the sample core's level. A rival that
   // ignored that discount would be louder than the car you are sitting in.
   A.setEngine(0.9, 0, false, 0.9, 6, {});
-  const mine = A.engineLevel() + A.limiterDepth();
+  const mine = A.probe.engineLevel() + A.probe.limiterDepth();
   assert.ok(near.gain < mine, `a rival at ${near.gain} is over your own engine at ${mine}`);
 
   const gone = one(200);
@@ -1066,7 +1066,7 @@ test("the same rpm is the same note in every gear, and upshift drops shrink up t
 test("the shipped detune 0 leaves the sample core at the voice's own cents", async () => {
   const A = await sampleEngine();
   assert.equal(A.tune().detune, 0, "precondition: the shipped voice has detune off");
-  assert.equal(A.detuneCents(), 0, "the default voice is 0 cents, not 30 flat");
+  assert.equal(A.probe.detuneCents(), 0, "the default voice is 0 cents, not 30 flat");
 });
 
 test("mute, the SFX bus and the music level glide instead of stepping", async () => {
@@ -1207,13 +1207,13 @@ test("the skid layer glides its gain and filter, and still lands an exact 0", as
   }
   A.init(); await release(); A.startEngine();
   A.setSkid(0.7, false);
-  const gain = nodes.find((n) => n.kind === "gain" && n.gain.value > 0 && Math.abs(n.gain.value - A.skidLevel()) < 1e-12);
+  const gain = nodes.find((n) => n.kind === "gain" && n.gain.value > 0 && Math.abs(n.gain.value - A.probe.skidLevel()) < 1e-12);
   assert.ok(gain, "precondition: the skid gain is found");
   assert.equal(gain.gain.lastMethod, "target", "the slide level is a glide, not a stepped .value");
   const filt = nodes.find((n) => n.kind === "biquad" && n.frequency.lastMethod === "target" && n.frequency.value > 700 && n.frequency.value < 1200);
   assert.ok(filt, "the screech filter centre is a glide too");
   A.setSkid(0, false);
-  assert.equal(A.skidLevel(), 0, "releasing the slide still aims at an exact 0");
+  assert.equal(A.probe.skidLevel(), 0, "releasing the slide still aims at an exact 0");
   assert.equal(gain.gain.lastMethod, "target");
 });
 
@@ -1398,34 +1398,34 @@ test("GRAVEL is roughness at idle that is gone by redline, and never inverts the
   const frame = (rev) => A.setEngine(rev, 0, false, 0.5, 5, {});
   A.setTune(TUNE_IDENTITY);   // a KNOB is measured from neutral, not from the shipped voice
   frame(0);
-  const idle = A.gravelDepth();
+  const idle = A.probe.gravelDepth();
   assert.ok(idle > 0, "the shipped tune must carry some roughness at idle");
-  assert.ok(A.gravelHz() >= 18 && A.gravelHz() <= 140, `crank rate ${A.gravelHz()} Hz is outside the roughness band`);
-  const lowHz = A.gravelHz();
+  assert.ok(A.probe.gravelHz() >= 18 && A.probe.gravelHz() <= 140, `crank rate ${A.probe.gravelHz()} Hz is outside the roughness band`);
+  const lowHz = A.probe.gravelHz();
   frame(0.5);
-  assert.ok(A.gravelDepth() < idle * 0.5, "half revs should carry well under half the roughness");
-  assert.ok(A.gravelHz() > lowHz, "the crank rate must rise with the engine");
+  assert.ok(A.probe.gravelDepth() < idle * 0.5, "half revs should carry well under half the roughness");
+  assert.ok(A.probe.gravelHz() > lowHz, "the crank rate must rise with the engine");
   frame(1);
-  assert.ok(A.gravelDepth() < 1e-6, `redline should be smooth, got ${A.gravelDepth()}`);
+  assert.ok(A.probe.gravelDepth() < 1e-6, `redline should be smooth, got ${A.probe.gravelDepth()}`);
   // The trim scales it, zero is silent, and the switch is the hard off.
   frame(0);
   A.setTune({ gravel: 3 });
   frame(0);
-  assert.ok(A.gravelDepth() > idle, "the GRAVEL trim must deepen it");
+  assert.ok(A.probe.gravelDepth() > idle, "the GRAVEL trim must deepen it");
   // ...but a swing deeper than the engine's own level would take the gain
   // through zero, which is a phase flip rather than more grit.
-  assert.ok(A.gravelDepth() <= A.engineLevel() + 1e-9,
-    `depth ${A.gravelDepth()} exceeds the engine level ${A.engineLevel()} — the modulation inverts`);
+  assert.ok(A.probe.gravelDepth() <= A.probe.engineLevel() + 1e-9,
+    `depth ${A.probe.gravelDepth()} exceeds the engine level ${A.probe.engineLevel()} — the modulation inverts`);
   A.setTune({ gravel: 0 });
   frame(0);
-  assert.equal(A.gravelDepth(), 0, "zero must be smooth, not merely smoother");
+  assert.equal(A.probe.gravelDepth(), 0, "zero must be smooth, not merely smoother");
   A.setTune({ gravel: 1 });
   A.setLayer("gravel", false);
   frame(0);
-  assert.equal(A.gravelDepth(), 0, "switched off is silent whatever the trim says");
+  assert.equal(A.probe.gravelDepth(), 0, "switched off is silent whatever the trim says");
   A.setLayer("gravel", true);
   frame(0);
-  assert.ok(A.gravelDepth() > 0, "and back on restores it");
+  assert.ok(A.probe.gravelDepth() > 0, "and back on restores it");
 });
 
 test("BRAKES roar under deceleration at speed and are silent on the throttle", async () => {
@@ -1433,35 +1433,35 @@ test("BRAKES roar under deceleration at speed and are silent on the throttle", a
   const frame = (ax, s) => A.setEngine(0.6, 0, false, s, 5, { ax });
   A.setTune(TUNE_IDENTITY);   // a KNOB is measured from neutral, not from the shipped voice
   frame(0, 0.8);
-  assert.equal(A.brakeLevel(), 0, "coasting is silent");
+  assert.equal(A.probe.brakeLevel(), 0, "coasting is silent");
   frame(10, 0.8);
-  assert.equal(A.brakeLevel(), 0, "and so is accelerating");
+  assert.equal(A.probe.brakeLevel(), 0, "and so is accelerating");
   frame(-12, 0.8);
-  const fast = A.brakeLevel();
+  const fast = A.probe.brakeLevel();
   assert.ok(fast > 0, "a hard stop from speed must be audible");
   frame(-12, 0.15);
-  assert.ok(A.brakeLevel() < fast, "the same stop from a crawl is quieter");
+  assert.ok(A.probe.brakeLevel() < fast, "the same stop from a crawl is quieter");
   frame(-20, 0.8);
-  assert.ok(A.brakeLevel() > fast, "and a harder pedal is louder");
+  assert.ok(A.probe.brakeLevel() > fast, "and a harder pedal is louder");
   A.setTune({ brakes: 3 });
   frame(-30, 0.8);
-  assert.ok(A.brakeLevel() > fast * 2, "the BRAKES trim must scale it");
+  assert.ok(A.probe.brakeLevel() > fast * 2, "the BRAKES trim must scale it");
   A.setTune({ brakes: 0 });
   frame(-30, 0.8);
-  assert.equal(A.brakeLevel(), 0, "zero is silent");
+  assert.equal(A.probe.brakeLevel(), 0, "zero is silent");
   A.setTune({ brakes: 1 });
   A.setLayer("brakes", false);
   frame(-30, 0.8);
-  assert.equal(A.brakeLevel(), 0, "the switch is the hard off");
+  assert.equal(A.probe.brakeLevel(), 0, "the switch is the hard off");
   A.setLayer("brakes", true);
   frame(-30, 0.8);
-  assert.ok(A.brakeLevel() > 0, "and back on restores it");
+  assert.ok(A.probe.brakeLevel() > 0, "and back on restores it");
 });
 
 test("brakeFrac spans the model's own brake: a full pedal (-21.7 m/s²) is a full brake layer, a lift is none (4-F1)", async () => {
   const A = await sampleEngine();
   A.setTune(TUNE_IDENTITY);
-  const lvl = (ph) => { A.setEngine(0.6, 0, false, 0.8, 5, ph); return A.brakeLevel(); };
+  const lvl = (ph) => { A.setEngine(0.6, 0, false, 0.8, 5, ph); return A.probe.brakeLevel(); };
   const full = lvl({ ax: -21.7, brake: 1 });
   const top = lvl({ ax: -22, brake: 1 });
   // brk = brakeFrac x min(1, 0.25 + s) = brakeFrac at s 0.8; the level is brk x (0.020 + 0.050 s).
@@ -1480,8 +1480,8 @@ test("the wastegate and the engine LOAD read the pull on the standard scale, wha
   const run = (frames, ph) => { for (let i = 0; i < frames; i++) { ctxTime(0.05); A.setEngine(0.8, 0, false, 0.7, 5, ph); } };
   run(20, { ax: 7 * 0.6, axStd: 7 });
   run(2, { ax: -3, axStd: -3 / 0.6 });
-  assert.equal(A.wastegateState().fired, 1, "a second of full pull at pace 0.6 dumps on the lift");
-  const lvl = (ph) => { A.setEngine(0.8, 0, false, 0.7, 5, ph); return A.engineLevel(); };
+  assert.equal(A.probe.wastegateState().fired, 1, "a second of full pull at pace 0.6 dumps on the lift");
+  const lvl = (ph) => { A.setEngine(0.8, 0, false, 0.7, 5, ph); return A.probe.engineLevel(); };
   const std = lvl({ ax: 6, axStd: 6 });
   const slow = lvl({ ax: 6 * 0.6, axStd: 6 });
   assert.ok(Math.abs(slow - std) < 1e-9, `the same pull is the same load at pace 0.6 (${slow}) and 1 (${std})`);
@@ -1496,7 +1496,7 @@ test("the wastegate dumps once per lift, and only after a real pull", async () =
   const run = (frames, ax, rev = 0.8) => {
     for (let i = 0; i < frames; i++) { ctxTime(0.05); A.setEngine(rev, 0, false, 0.7, 5, { ax }); }
   };
-  const fired = () => A.wastegateState().fired;
+  const fired = () => A.probe.wastegateState().fired;
   run(4, 0);
   assert.equal(fired(), 0, "nothing on a cold start");
   run(20, 10);                     // a second under load
@@ -1524,21 +1524,21 @@ test("the SHIFT trim scales the gear-change crack", async () => {
   const A = await sampleEngine();
   A.setTune(TUNE_IDENTITY);   // a KNOB is measured from neutral, not from the shipped voice
   A.shift(true);
-  const stock = A.shiftState().peak;
-  assert.ok(stock > 0 && A.shiftState().fired === 1, "a shift fires one crack at the stock level");
+  const stock = A.probe.shiftState().peak;
+  assert.ok(stock > 0 && A.probe.shiftState().fired === 1, "a shift fires one crack at the stock level");
   A.setTune({ shift: 2.5 });
   A.shift(true);
-  assert.ok(Math.abs(A.shiftState().peak - stock * 2.5) < 1e-9, "the trim is a multiplier on the crack");
+  assert.ok(Math.abs(A.probe.shiftState().peak - stock * 2.5) < 1e-9, "the trim is a multiplier on the crack");
   A.setTune({ shift: 0 });
   A.shift(false);
-  assert.equal(A.shiftState().peak, 0, "zero is a silent gearbox");
+  assert.equal(A.probe.shiftState().peak, 0, "zero is a silent gearbox");
   // The rev-cut is the ENGINE's behaviour and must survive a silent gearbox:
   // the next frame still dips.
   A.setEngine(0.7, 0, false, 0.6, 5, {});
-  const ducked = A.engineLevel();
+  const ducked = A.probe.engineLevel();
   A.setTune({ shift: 1 });
   for (let i = 0; i < 40; i++) A.setEngine(0.7, 0, false, 0.6, 5, {});
-  assert.ok(ducked <= A.engineLevel() + 1e-9, "the shift duck stays with the engine, not the trim");
+  assert.ok(ducked <= A.probe.engineLevel() + 1e-9, "the shift duck stays with the engine, not the trim");
 });
 
 /* THE BRAKE CUE (GameAudio.brakeCue, driven by DrivingLine.cue).
@@ -1563,13 +1563,13 @@ test("the braking cue is silent on the pace, tightens with urgency, and banks no
   GameAudio.init();
   await release();
   GameAudio.startEngine();
-  const fired = () => GameAudio.brakeCueState().fired;
+  const fired = () => GameAudio.probe.brakeCueState().fired;
 
   // Silence is silent, however long it is left running.
   const before = fired();
   for (let i = 0; i < 200; i++) { GameAudio.brakeCue(0); ctxTime(0.016); }
   assert.equal(fired(), before, "u=0 emits nothing at all");
-  assert.equal(GameAudio.brakeCueState().urgency, 0);
+  assert.equal(GameAudio.probe.brakeCueState().urgency, 0);
 
   // A LOW urgency beeps; a HIGH urgency beeps more often over the same window.
   const count = (u, seconds) => {
@@ -1607,16 +1607,16 @@ test("assist brake cues stay silent during a real-race WATCH", async () => {
   GameAudio.init();
   await release();
   GameAudio.startEngine();
-  const fired = () => GameAudio.brakeCueState().fired;
+  const fired = () => GameAudio.probe.brakeCueState().fired;
   const before = fired();
   for (let i = 0; i < 120; i++) { GameAudio.brakeCue(1); ctxTime(0.016); }
   assert.equal(fired(), before, "brake cue does not fire while watching a replay");
-  const d0 = GameAudio.driveCueState().brakeFired;
+  const d0 = GameAudio.probe.driveCueState().brakeFired;
   for (let i = 0; i < 80; i++) { GameAudio.driveBrakeTone(1); ctxTime(0.016); }
-  assert.equal(GameAudio.driveCueState().brakeFired, d0, "audio driving-cue tone stays off in WATCH");
-  const c0 = GameAudio.driveCueState().callFired;
+  assert.equal(GameAudio.probe.driveCueState().brakeFired, d0, "audio driving-cue tone stays off in WATCH");
+  const c0 = GameAudio.probe.driveCueState().callFired;
   GameAudio.cornerCall("L");
-  assert.equal(GameAudio.driveCueState().callFired, c0, "corner call stays off in WATCH");
+  assert.equal(GameAudio.probe.driveCueState().callFired, c0, "corner call stays off in WATCH");
 });
 
 /* ── TEAM RADIO FX ──────────────────────────────────────────────────────────
@@ -1758,7 +1758,7 @@ test("the hiss bed outlasts the figure, however short the card", () => {
 
 test("the camera mix: chase is neutral, TV sits your car back and opens the venue, onboard dries it", async () => {
   const A = await sampleEngine();
-  const drive = () => { for (let i = 0; i < 4; i++) A.setEngine(0.7, 0, false, 0.6, 5, {}); return A.engineLevel(); };
+  const drive = () => { for (let i = 0; i < 4; i++) A.setEngine(0.7, 0, false, 0.6, 5, {}); return A.probe.engineLevel(); };
   assert.equal(A.setCameraMix("chase"), "chase");
   const chase = drive(), chaseRev = A.venue().level;
   assert.equal(A.setCameraMix("heli"), "tv");
@@ -2038,7 +2038,7 @@ test("M8: radio voice chains prune on preset switch and never outgrow the live s
 
 test("the pit limiter only ever CUTS the engine: base down by the depth, never louder, never negative", async () => {
   const A = await sampleEngine();
-  const run = () => { for (let i = 0; i < 4; i++) A.setEngine(0.4, 0, false, 0.15, 2, {}); return A.engineLevel(); };
+  const run = () => { for (let i = 0; i < 4; i++) A.setEngine(0.4, 0, false, 0.15, 2, {}); return A.probe.engineLevel(); };
   const free = run();
   A.setCarSfx({ pitLim: 1 });
   const base = run();
@@ -2129,9 +2129,9 @@ test("a steady setEngine and a quiet setSkid schedule nothing after the first fr
     assert.equal(sets(), s0, core + ": 30 identical frames re-scheduled " + (sets() - s0) + " param events");
     frame(0.5);
     assert.ok(sets() > s0, core + ": a slide must still reach the skid gain");
-    assert.ok(GameAudio.skidLevel() > 0, core + ": the slide is audible");
+    assert.ok(GameAudio.probe.skidLevel() > 0, core + ": the slide is audible");
     frame(0);
-    assert.equal(GameAudio.skidLevel(), 0, core + ": releasing the slide lands an exact 0");
+    assert.equal(GameAudio.probe.skidLevel(), 0, core + ": releasing the slide lands an exact 0");
   }
 });
 
@@ -2195,7 +2195,7 @@ test("on a TV camera the rev limiter's swing scales with the engine: the gain ne
   for (const cam of ["chase", "heli", "cockpit"]) {
     A.setCameraMix(cam);
     for (let i = 0; i < 6; i++) A.setEngine(1, 0, false, 0.9, 5, {});
-    const base = A.engineLevel(), swing = A.debug().limSwing;
+    const base = A.probe.engineLevel(), swing = A.debug().limSwing;
     assert.ok(swing != null, "limSwing is reported");
     assert.ok(base - swing >= -1e-9, `${cam}: trough ${base - swing} (base ${base}, swing ${swing})`);
   }
@@ -2371,7 +2371,7 @@ test("synth→sample upgrade seeds playbackRate from lastRate, not 1.0", async (
   assert.ok(src);
   assert.ok(src.playbackRate.value < 0.95, "upgraded source must not start at the 1.0 default, got " + src.playbackRate.value);
   assert.ok(A.rate() > 0.3 && A.rate() < 0.95, "live rate after upgrade, got " + A.rate());
-  assert.ok(A.engineLevel() > 0, "mid-race upgrade keeps the voice open instead of fading from silence");
+  assert.ok(A.probe.engineLevel() > 0, "mid-race upgrade keeps the voice open instead of fading from silence");
 });
 
 // THE GRID IDLES. startRaceBody calls startEngine with engGain at 0, and only
@@ -2391,17 +2391,17 @@ test("the countdown drives the player's engine at idle, not silence until lights
   const { GameAudio: A } = boot();
   A.init();
   A.startEngine();
-  assert.equal(A.engineLevel(), 0, "precondition: startEngine alone leaves the engine silent");
+  assert.equal(A.probe.engineLevel(), 0, "precondition: startEngine alone leaves the engine silent");
   const car = { rpm: 5000, gear: 1, energy: 1, ersDeploy: 0.5 };
   A.setGridIdle(null, { soundOn: true, step: true });
-  assert.equal(A.engineLevel(), 0, "no player: stay silent");
+  assert.equal(A.probe.engineLevel(), 0, "no player: stay silent");
   A.setGridIdle(car, { soundOn: false, step: true });
-  assert.equal(A.engineLevel(), 0, "SOUND off: stay silent");
+  assert.equal(A.probe.engineLevel(), 0, "SOUND off: stay silent");
   A.setGridIdle(car, { soundOn: true, step: false });
-  assert.equal(A.engineLevel(), 0, "non-last physics step: stay silent");
+  assert.equal(A.probe.engineLevel(), 0, "non-last physics step: stay silent");
   A.setGridIdle(car, { soundOn: true, wet: false, step: true });
-  assert.ok(A.engineLevel() > 0, "a stationary idle setGridIdle opens the note");
-  assert.equal(A.windLevel(), 0, "and keeps the wind gated on the grid");
+  assert.ok(A.probe.engineLevel() > 0, "a stationary idle setGridIdle opens the note");
+  assert.equal(A.probe.windLevel(), 0, "and keeps the wind gated on the grid");
 });
 
 // INSTANT REPLAY (#1262). tickBody's paused branch returns before the race
@@ -2435,7 +2435,7 @@ test("feedReplayScrub: replay scrub drives engine + rivals from replayed speed, 
   assert.equal(A.debug().engineOn, false, "paused, not scrubbing: stays silent");
   feed(player, true);
   assert.equal(A.debug().engineOn, true, "scrubbing starts the engine voice");
-  assert.ok(A.engineLevel() > 0, "and opens the note");
+  assert.ok(A.probe.engineLevel() > 0, "and opens the note");
   assert.equal(player.rpm, rpmFor(2, 20), "player rpm = rpmFor(naturalGear(v), v)");
   assert.equal(cars[1].rpm, rpmFor(6, 60), "every car re-revs from its replayed speed");
   assert.ok(A.rivalState().some((v) => v.gain > 0), "the field is fed to the rival voices");
@@ -2586,11 +2586,11 @@ test("SFX off silences kerb rumble and wet spray (and unmutes the one-shot gate)
 test("boost activation is quiet when ERS is muted or its trim is zero", async () => {
   const A = await neutralEngine();
   A.setLayer("ers", false); A.deployBoost();
-  assert.equal(A.boostState().peak, 0);
+  assert.equal(A.probe.boostState().peak, 0);
   A.setLayer("ers", true); A.setTune({ boost: 0 }); A.deployBoost();
-  assert.equal(A.boostState().peak, 0);
+  assert.equal(A.probe.boostState().peak, 0);
   A.setTune({ boost: 1 }); A.deployBoost();
-  assert.ok(A.boostState().peak > 0 && A.boostState().peak <= 0.15, "stock whoosh is below the old 0.3 peak");
+  assert.ok(A.probe.boostState().peak > 0 && A.probe.boostState().peak <= 0.15, "stock whoosh is below the old 0.3 peak");
 });
 
 test("setEngine hands ErsLayer one record rewritten each frame, not a fresh 12-field literal (perf hunt 6)", () => {
@@ -2906,11 +2906,11 @@ test("the engine graph builds no legacy ERS whine; ersLevel() is ErsLayer's depl
   B.setEngine(0.7, 1, false, 0.7, 6, { deploy: 1, energy: 1 });
   const legacy = [...live].filter((n) => n.kind === "osc" && n.type === "sine" && n.frequency.value >= 700 && n.frequency.value <= 1400 && n.stopAt == null);
   assert.equal(legacy.length, 0, "no legacy ERS sine in the engine graph");
-  assert.equal(B.ersLevel(), 0, "no ErsLayer: a 0, never a throw");
+  assert.equal(B.probe.ersLevel(), 0, "no ErsLayer: a 0, never a throw");
   const { GameAudio: A, release } = boot({ realErs: true });
   A.init(); await release(); A.startEngine();
   A.setEngine(0.7, 1, false, 0.7, 6, { deploy: 1, energy: 1 });
-  assert.ok(A.ersLevel() > 0, "deploying reads the ErsLayer whine");
+  assert.ok(A.probe.ersLevel() > 0, "deploying reads the ErsLayer whine");
 });
 
 // #5052: a rival voice's level drifts with distance and revs, and aimGain's absolute 1e-4 floor
@@ -2954,10 +2954,10 @@ test("GRAVEL at full strength under a cylinder cut never takes the engine gain b
   A.setTune({ gravel: 3 });
   // Part throttle off the deploy: the ignition-cut texture is on (thr 0.1..0.72, deploy < 0.05).
   A.setEngine(0, 0, false, 0.5, 5, { throttle: 0.4, deploy: 0, energy: 1 });
-  assert.ok(A.cylCutDepth() > 0, "precondition: the cylinder cut is active");
-  assert.ok(A.gravelDepth() > 0, "precondition: gravel is audible");
-  assert.ok(A.gravelDepth() + A.cylCutDepth() <= A.engineLevel() + 1e-9,
-    `gravel ${A.gravelDepth()} + cut ${A.cylCutDepth()} exceeds the engine level ${A.engineLevel()} — engGain goes negative`);
+  assert.ok(A.probe.cylCutDepth() > 0, "precondition: the cylinder cut is active");
+  assert.ok(A.probe.gravelDepth() > 0, "precondition: gravel is audible");
+  assert.ok(A.probe.gravelDepth() + A.probe.cylCutDepth() <= A.probe.engineLevel() + 1e-9,
+    `gravel ${A.probe.gravelDepth()} + cut ${A.probe.cylCutDepth()} exceeds the engine level ${A.probe.engineLevel()} — engGain goes negative`);
 });
 
 test("a pause at the redline does not carry the limiter hold clock across the resume (#6886 row 9)", async () => {
@@ -2966,13 +2966,13 @@ test("a pause at the redline does not carry the limiter hold clock across the re
   const at = () => A.setEngine(0.99, 0, false, 0.95, 8, {});
   at();
   ctxTime(0.3); at();
-  assert.ok(A.limiterHeld() > 0, "precondition: the top-gear cut is being held");
+  assert.ok(A.probe.limiterHeld() > 0, "precondition: the top-gear cut is being held");
   A.stopEngine();
   ctxTime(30);                 // a long pause on the same ctx clock
   A.startEngine();
   at();
-  assert.ok(A.limiterDepth() > 0, "resuming at the redline gets the limiter chop again");
-  assert.equal(A.limiterHeld(), 0, "the hold clock restarts at resume");
+  assert.ok(A.probe.limiterDepth() > 0, "resuming at the redline gets the limiter chop again");
+  assert.equal(A.probe.limiterHeld(), 0, "the hold clock restarts at resume");
 });
 
 // ── #7717: engine voice — auto limiter, synth blip, synth rivals on the tune ──
@@ -2984,19 +2984,19 @@ test("auto box: no limiter chop in the 0.1-0.2 s before an upshift; manual and t
   for (let v = 0.99; v <= 1.0001; v += 0.0025) {
     const rev = (v * 15000 - 5000) / 10000;   // rpmFor at v·gearHi(7), as game.js's revFrac reads it
     A.setEngine(Math.max(rev, 0.986), 0, false, 0.9, 7, { manual: false });
-    assert.equal(A.limiterDepth(), 0, `auto 7th at ${v.toFixed(4)}·gearHi(7) chops`);
+    assert.equal(A.probe.limiterDepth(), 0, `auto 7th at ${v.toFixed(4)}·gearHi(7) chops`);
   }
   A.setEngine(0.99, 0, false, 0.9, 7, { manual: true });
-  assert.ok(A.limiterDepth() > 0, "manual 7th at the redline is the shift cue: it chops");
+  assert.ok(A.probe.limiterDepth() > 0, "manual 7th at the redline is the shift cue: it chops");
   A.setEngine(0.99, 0, false, 0.9, 7, {});
-  assert.ok(A.limiterDepth() > 0, "a feed with no gearbox flag (replay, grid) keeps the cut");
+  assert.ok(A.probe.limiterDepth() > 0, "a feed with no gearbox flag (replay, grid) keeps the cut");
   A.setEngine(0.99, 0, false, 0.95, 8, { manual: false });
-  assert.ok(A.limiterDepth() > 0, "auto top gear still gets its burst");
+  assert.ok(A.probe.limiterDepth() > 0, "auto top gear still gets its burst");
 });
 
 test("synth fallback: a downshift blips the note like the sample core does (#7717)", () => {
   const A = synthEngine();
-  const frame = () => { A.setEngine(0.6, 0, false, 0.5, 4, {}); return A.fundamentalHz(); };
+  const frame = () => { A.setEngine(0.6, 0, false, 0.5, 4, {}); return A.probe.fundamentalHz(); };
   frame();
   const steady = frame();
   A.shift(false);
@@ -3227,4 +3227,14 @@ test("__apex.audio() reads the same readout through GameAudio.probe as it did to
   A.init(); await release(); A.startEngine();
   A.setEngine(0.8, 1, false, 0.9, 6); A.setSkid(0.5);
   assert.equal(JSON.stringify(apexOn(vctx).audio()), APEX_AUDIO_PIN);
+});
+test("the documented trio debug/rate/centroidHz are thin aliases that read through probe (#9575)", () => {
+  const A = boot().GameAudio;
+  for (const k of ["debug", "rate", "centroidHz"]) {
+    const real = A.probe[k], mark = { k };
+    A.probe[k] = () => mark;
+    try { assert.equal(A[k](), mark, k + " reads GameAudio.probe." + k); } finally { A.probe[k] = real; }
+  }
+  const moved = Object.keys(A.probe).filter((k) => !["debug", "rate", "centroidHz"].includes(k) && k in A);
+  assert.deepEqual(moved, [], "no other probe getter is left top-level");
 });

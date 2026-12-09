@@ -135,7 +135,7 @@ test("setRadioDuck engages the SFX bus at −8 dB via setTargetAtTime (~80 ms)",
   const { GameAudio: A, gains } = boot();
   A.init();
   const bus = sfxBusOf(gains);
-  const duck = A.mixDuck();
+  const duck = A.probe.mixDuck();
   near(duck.lin, DUCK_LIN, "mixDuck.lin");
   near(duck.attackTau, ATTACK_TAU, "mixDuck.attackTau");
   near(duck.releaseTau, RELEASE_TAU, "mixDuck.releaseTau");
@@ -146,7 +146,7 @@ test("setRadioDuck engages the SFX bus at −8 dB via setTargetAtTime (~80 ms)",
   assert.equal(bus.gain.snaps, 0, "no setValueAtTime on engage");
   near(bus.gain.lastTau, ATTACK_TAU, "attack tau");
   near(bus.gain.value, DUCK_LIN, "SFX bus dipped");
-  assert.equal(A.mixDuck().on, true);
+  assert.equal(A.probe.mixDuck().on, true);
   assert.ok(bus.gain.sets > sets0, "one attack schedule");
   assert.ok(bus.gain.cancels > 0, "in-flight values cancelled first");
 });
@@ -161,7 +161,7 @@ test("setRadioDuck(false) releases the SFX bus via setTargetAtTime (~400 ms)", a
   assert.equal(bus.gain.snaps, 0, "no setValueAtTime on release");
   near(bus.gain.lastTau, RELEASE_TAU, "release tau");
   near(bus.gain.value, 1, "SFX bus restored");
-  assert.equal(A.mixDuck().on, false);
+  assert.equal(A.probe.mixDuck().on, false);
 });
 
 test("overlapping lines hold the duck without a second attack (no pump)", async () => {
@@ -178,11 +178,11 @@ test("overlapping lines hold the duck without a second attack (no pump)", async 
   A.setRadioDuck(false, "radio");
   assert.equal(bus.gain.sets, afterFirst, "dropping one hold must not release");
   near(bus.gain.value, DUCK_LIN, "held by the remaining line");
-  assert.equal(A.mixDuck().on, true);
+  assert.equal(A.probe.mixDuck().on, true);
   A.setRadioDuck(false, "watch:1");
   near(bus.gain.lastTau, RELEASE_TAU, "last holder releases");
   near(bus.gain.value, 1, "restored once every hold is clear");
-  assert.equal(A.mixDuck().on, false);
+  assert.equal(A.probe.mixDuck().on, false);
 });
 
 test("a volume slider mid-line stays ducked (composed sfxVol × lin)", async () => {
@@ -218,11 +218,11 @@ test("an interrupted session releases the SFX duck; running re-latches if the li
   ctx.onstatechange();
   near(bus.gain.value, 1, "interrupt restores the SFX bus");
   near(bus.gain.lastTau, RELEASE_TAU, "interrupt uses the release ramp");
-  assert.equal(A.mixDuck().on, false, "latch dropped for the dead session");
+  assert.equal(A.probe.mixDuck().on, false, "latch dropped for the dead session");
   ctx.state = "running";
   ctx.onstatechange();
   near(bus.gain.value, DUCK_LIN, "running re-latches while the hold is still live");
-  assert.equal(A.mixDuck().on, true);
+  assert.equal(A.probe.mixDuck().on, true);
 });
 
 test("a context rebuild drops ghost holds and boots the new SFX bus unducked", async () => {
@@ -236,9 +236,9 @@ test("a context rebuild drops ghost holds and boots the new SFX bus unducked", a
   assert.ok(contexts.length > n0, "precondition: rebuilt");
   const rebuilt = gains.filter((g) => g.gain);
   const newSfx = rebuilt[rebuilt.length - 1] === gains[1] ? gains[1] : gains.find((g, i) => i > 0 && g.gain.value === 1) || gains[gains.length - 1];
-  assert.equal(A.mixDuck().on, false, "rebuild cleared the latch");
-  assert.equal(A.mixDuck().holds, 0, "rebuild dropped ghost radio holds");
-  near(A.mixDuck().sfx, 1, "new SFX bus is unducked");
+  assert.equal(A.probe.mixDuck().on, false, "rebuild cleared the latch");
+  assert.equal(A.probe.mixDuck().holds, 0, "rebuild dropped ghost radio holds");
+  near(A.probe.mixDuck().sfx, 1, "new SFX bus is unducked");
   assert.ok(newSfx, "new graph has an SFX bus");
 });
 
@@ -261,13 +261,13 @@ test("the engine stays audible while the SFX bus is ducked", async () => {
   await release();
   A.startEngine();
   A.setEngine(0.55, 0, false, 0.6, 4, {});
-  const eng0 = A.engineLevel();
+  const eng0 = A.probe.engineLevel();
   assert.ok(eng0 > 0, "precondition: engine core has gain");
   A.setRadioDuck(true);
-  const duck = A.mixDuck();
+  const duck = A.probe.mixDuck();
   assert.ok(duck.sfx > 0.3 && duck.sfx < 0.5, `SFX bus in the −6…−10 dB band, got ${duck.sfx}`);
-  assert.ok(A.engineLevel() > 0, "engine core is not muted");
-  assert.ok(Math.abs(A.engineLevel() - eng0) < 1e-9, "engineLevel is upstream of the bus duck");
+  assert.ok(A.probe.engineLevel() > 0, "engine core is not muted");
+  assert.ok(Math.abs(A.probe.engineLevel() - eng0) < 1e-9, "engineLevel is upstream of the bus duck");
 });
 
 test("music still ducks through the existing soundtrack subscriber", async () => {
@@ -323,14 +323,14 @@ test("audio-clock spans preserve future union across mode changes, cancellation 
   const ctx = contexts[0], focus = gains[2];
   const a = A.radioVoice([sampleBuf(2, SR)], 5, { channel: "radio", volume: 0.8 });
   const b = A.radioVoice([sampleBuf(2, SR)], 8, { channel: "radio", volume: 0.8 });
-  assert.ok(a && b); near(A.mixDuck().focusValue, 1, "future accepted speech is not audible yet");
+  assert.ok(a && b); near(A.probe.mixDuck().focusValue, 1, "future accepted speech is not audible yet");
   ctx.state = "suspended"; A.setRadioFocusDb(0); A.setRadioFocusDb(4);
-  near(A.mixDuck().focusValue, 1, "mode changes do not start a suspended future span now");
+  near(A.probe.mixDuck().focusValue, 1, "mode changes do not start a suspended future span now");
   a.stop();
-  assert.deepEqual(A.mixDuck().focusEvents.filter((e) => e.at > 0).map((e) => e.at).join(","), "8,10",
+  assert.deepEqual(A.probe.mixDuck().focusEvents.filter((e) => e.at > 0).map((e) => e.at).join(","), "8,10",
     "canceling first owner preserves later owner boundaries");
   ctx.state = "running"; ctx.currentTime = 8.08;
-  near(A.mixDuck().focusValue, 10 ** (-4 / 20) + (1 - 10 ** (-4 / 20)) / Math.E,
+  near(A.probe.mixDuck().focusValue, 10 ** (-4 / 20) + (1 - 10 ** (-4 / 20)) / Math.E,
     "attack follows exact audio-time exponential");
   b.stop(); near(focus.gain.events.at(-1).value, 1, "last owner releases");
 });
@@ -340,15 +340,15 @@ test("analytic cancel-and-hold fallback keeps interrupted release and overlappin
   const ctx = contexts[0], focus = gains[2]; delete focus.gain.cancelAndHoldAtTime;
   const a = {}, b = {}; A.setVoiceFocusHold(true, a); ctx.currentTime = 0.08;
   const attack = DUCK_LIN + (1 - DUCK_LIN) / Math.E;
-  near(A.mixDuck().focusValue, attack, "one attack tau");
+  near(A.probe.mixDuck().focusValue, attack, "one attack tau");
   A.setVoiceFocusHold(true, b); A.setVoiceFocusHold(false, a);
-  near(A.mixDuck().focusValue, attack, "overlap preserves exact attack value");
+  near(A.probe.mixDuck().focusValue, attack, "overlap preserves exact attack value");
   A.setVoiceFocusHold(false, b); ctx.currentTime = 0.28;
   const release = 1 + (attack - 1) * Math.exp(-0.2 / 0.4);
-  near(A.mixDuck().focusValue, release, "release evaluated from interrupted attack");
-  A.setVoiceFocusHold(true, a); near(A.mixDuck().focusValue, release, "new attack anchored without jump");
+  near(A.probe.mixDuck().focusValue, release, "release evaluated from interrupted attack");
+  A.setVoiceFocusHold(true, a); near(A.probe.mixDuck().focusValue, release, "new attack anchored without jump");
   ctx.currentTime = 0.36;
-  near(A.mixDuck().focusValue, DUCK_LIN + (release - DUCK_LIN) / Math.E, "interrupted release->attack exact");
+  near(A.probe.mixDuck().focusValue, DUCK_LIN + (release - DUCK_LIN) / Math.E, "interrupted release->attack exact");
   assert.ok(focus.gain.snaps > 0, "fallback anchors analytic value explicitly when hold API absent");
   A.setVoiceFocusHold(false, a);
 });
@@ -357,9 +357,9 @@ test("repeating STANDARD restore is inert during an active legacy attack", () =>
   const { GameAudio: A, gains, contexts } = boot(); A.init(); A.setRadioDuck(true);
   const [_, critical, focus] = gains, before = critical.gain.sets;
   contexts[0].currentTime = 0.04;
-  const value = A.mixDuck().focusValue; A.setRadioFocusDb(0);
+  const value = A.probe.mixDuck().focusValue; A.setRadioFocusDb(0);
   assert.equal(critical.gain.sets, before, "idempotent restore does not replace .08 attack with .4 release");
-  near(A.mixDuck().focusValue, value, "engine envelope unchanged");
+  near(A.probe.mixDuck().focusValue, value, "engine envelope unchanged");
   near(critical.gain.lastTau, focus.gain.lastTau, "STANDARD sibling envelopes agree");
 });
 
@@ -367,13 +367,13 @@ test("context rebuild retains focus preference and user level while dropping old
   const { GameAudio: A, contexts, fireDeviceChange } = boot();
   A.init(); A.setSfxVolume(0.5); A.setRadioFocusDb(8);
   const old = A.radioVoice([sampleBuf(2, SR)], 5, { channel: "radio", volume: 0.8 });
-  assert.equal(A.mixDuck().focusHolds, 1);
+  assert.equal(A.probe.mixDuck().focusHolds, 1);
   const previous = contexts[0]; fireDeviceChange();
   await new Promise((resolve) => setTimeout(resolve, 400));   // same device-change debounce fixture as above
   assert.ok(contexts.length > 1); assert.equal(previous.state, "closed");
-  assert.equal(A.getRadioFocusDb(), 8); assert.equal(A.mixDuck().focusHolds, 0);
-  near(A.mixDuck().focusValue, 0.5, "new graph composes saved SFX volume without ghost focus");
+  assert.equal(A.getRadioFocusDb(), 8); assert.equal(A.probe.mixDuck().focusHolds, 0);
+  near(A.probe.mixDuck().focusValue, 0.5, "new graph composes saved SFX volume without ghost focus");
   const current = {}; A.setVoiceFocusHold(true, current); old.stop();
-  assert.equal(A.mixDuck().focusHolds, 1, "old source teardown cannot release new context owner");
+  assert.equal(A.probe.mixDuck().focusHolds, 1, "old source teardown cannot release new context owner");
   A.setVoiceFocusHold(false, current);
 });
