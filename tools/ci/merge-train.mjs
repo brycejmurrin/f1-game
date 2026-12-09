@@ -1026,7 +1026,8 @@ export function screenAccept(screen) {
  * commit dates do not move it) and the fold's tree. A base with other content, a changed earlier car, a different
  * screener or a different merge result misses. Only GREEN verdicts are kept: a red is re-measured (a timeout never
  * sticks), and a memo can only skip work for a car the train's own gate still measures, like the verdict file itself.
- * The retest cap still runs on a hit. land.yml hands the newest screen artifact's memo to the next screen (--memo).
+ * A hit also skips the retest cap (MEMO RETEST, screenFold). land.yml hands the newest screen artifact's memo to the
+ * next screen (--memo).
  *
  * TIP MOVES (#9446 row 1, 2026-12-08). The first key held the checkout's COMMIT as the salt and the base's COMMIT.
  * land.yml checks out the deploy tip, so every merge to deploy changed the salt and dropped every key, and a train's
@@ -1125,7 +1126,10 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
     const hit = Boolean(key && MEMO_KEY.test(key) && memo.has(key));
     if (!hit && now() - started > budgetMs) return { ok: false, why: "not screened (screen time budget spent)" };
     // The car cap by retest seconds (retestBudget), before the ratchets: a car it refuses costs no screen time.
-    const rb = retest ? retest({ tree, kept, lead }) : null;
+    // MEMO RETEST (#9451 P3): a hit skips it. A key is kept only after the retest passed on that fold (kept > 0, or a
+    // first car that is not the lead), so the verdict is the memo's own. The one exception is a first car the key may
+    // hold from a LEAD fold, whose retest is skipped (retestBudget): it is measured again unless it leads now too.
+    const rb = retest && !(hit && (kept || lead)) ? retest({ tree, kept, lead }) : null;
     if (rb && !rb.ok) { record(false, rb.why); return rb; }
     if (hit) return record(true, "");
     const keep = (v) => { if (v.ok && key && MEMO_KEY.test(key)) memo.add(key); return v; };
