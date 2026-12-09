@@ -12,6 +12,7 @@
  * tests/data/learn-drill-refs.json "tyre-heat" (tiers derived by deriveThermalTiers below). */
 import vm from "node:vm";
 import { REFS, bootDrill, writeRefs } from "./drill-boot.mjs";
+import { createPursuitInput } from "./drill-pursuit.mjs";
 import { isMain } from "../../tools/lib/is-main.mjs";
 
 export { REFS };
@@ -35,27 +36,7 @@ export async function thermalDrill(opts = {}) {
     prep: ({ G }) => { wearBefore = G.raceTyreWear; } });
   const host = G.drills(), Tracks = vm.runInContext("Tracks", g.ctx);
   const reopened = [];
-  const a = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 }, b = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
-  const wrap = (e) => { while (e > Math.PI) e -= 2 * Math.PI; while (e < -Math.PI) e += 2 * Math.PI; return e; };
-  function turnAhead(s) {
-    const L = G.track.total;
-    Tracks.sample(G.track, s % L, a);
-    const h0 = Math.atan2(a.t[0], a.t[2]);
-    let m = 0;
-    for (let d = 20; d <= 160; d += 20) {
-      Tracks.sample(G.track, (s + d) % L, b);
-      m = Math.max(m, Math.abs(wrap(Math.atan2(b.t[0], b.t[2]) - h0)) / (1 + d / 80));
-    }
-    return m;
-  }
-  function input(pace, weave, t) {
-    const p = G.player, look = Math.max(15, p.speed * 0.9);
-    Tracks.sample(G.track, (p.s + look) % G.track.total, a);
-    const err = wrap(Math.atan2(a.p[0] - p.px, a.p[2] - p.pz) - p.head);
-    const vt = G.vTop() * pace / (1 + turnAhead(p.s));
-    const steer = -err * 2.5 + (weave && t < weave.s ? weave.amp * Math.sin(t * 2 * Math.PI * weave.hz) : 0);
-    return { steer: Math.max(-1, Math.min(1, steer)), throttle: p.speed < vt, brake: p.speed > vt * 1.05 };
-  }
+  const input = createPursuitInput(G, Tracks);
   /** One run at a pace; weave {amp, hz, s} adds a steering weave for its first s seconds. Returns the result. */
   function drive(pace, weave = null, maxS = 240) {
     const attempt = host.state().attempt;

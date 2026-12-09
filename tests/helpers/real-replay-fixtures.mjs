@@ -65,29 +65,6 @@ export function transportReplay(extra = {}, { completeSubject = false } = {}) {
   return { replay, G, cars, snaps, drivers, options, ctx };
 }
 
-export function directRadioReplay() {
-  const clips = [], holds = new Set(), focus = [], ducks = [];
-  let generation = 1;
-  class Audio {
-    constructor() { this.paused = true; this.ended = false; this.muted = false; this.listeners = new Map(); clips.push(this); }
-    addEventListener(event, fn) { this.listeners.set(event, fn); }
-    removeEventListener(event, fn) { if (this.listeners.get(event) === fn) this.listeners.delete(event); }
-    emit(event) { this.listeners.get(event)?.(); }
-    play() { this.paused = false; return new Promise((_resolve, reject) => { this.reject = reject; }); }
-    pause() { this.paused = true; this.emit("pause"); }
-  }
-  const fixture = transportReplay({ Audio, GameAudioRadioFx: { playWatchMedia: () => null }, GameAudio: {
-    ctxGen: () => generation,
-    setVoiceFocusHold(on, owner) { focus.push({ on, owner }); if (on) holds.add(owner); else holds.delete(owner); },
-    setRadioDuck: (on) => ducks.push(on),
-  } });
-  fixture.options.script.radio = [3, 6, 9].map((t) => ({ t, num: 1, url: "https://example.test/" + t + ".mp3" }));
-  fixture.G.soundOn = true;
-  fixture.G.radio = { volume: () => 0.8 };
-  fixture.replay.start(fixture.options);
-  return { ...fixture, clips, holds, focus, ducks, rebuild() { generation++; holds.clear(); } };
-}
-
 // The replay puppets' engines are voiced from c.speed x c.replayRate -> c.rpm (game.js updateCar: realRace.owns -> rpmFor(naturalGear(v), v);
 // a retired car returns before that line and keeps whatever c.rpm it last had).
 export function audioHarness() {
