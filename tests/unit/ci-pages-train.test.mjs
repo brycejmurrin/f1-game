@@ -217,6 +217,31 @@ test("a Pages run publishes EXACTLY the commit it tested, and never moves the si
     "once the environment job starts, unpublishable must fail rather than report success");
 });
 
+// #9633: run the backoff step with a fake gh and sleep. A fast first failure on a spent budget waits for the reset
+// (capped at 600 s, under the 30-minute job cap); a slow failure or a healthy budget waits nothing.
+test("Pages waits out a spent API budget only after a fast first failure", () => {
+  const step = parseYAML(pagesWorkflow).jobs.deploy.steps.find((st) => st.name === "Wait out a spent API budget before the retry");
+  assert.equal(step?.if, "${{ steps.deployment.outcome == 'failure' }}");
+  const dir = mkTmpDir("pages-backoff-");
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    const run = ({ left, resetIn, elapsedS }) => {
+      const slept = path.join(dir, "slept");
+      fs.rmSync(slept, { force: true });
+      fs.writeFileSync(path.join(dir, "gh"), `#!/bin/sh\necho "${left} ${now + resetIn}"\n`, { mode: 0o755 });
+      fs.writeFileSync(path.join(dir, "sleep"), `#!/bin/sh\necho "$1" > "${slept}"\n`, { mode: 0o755 });
+      cp.execFileSync("bash", ["-eo", "pipefail", "-c", step.run], {
+        env: { ...cleanEnv(), PATH: `${dir}:${process.env.PATH}`, PUBLISH_T0: String(now - elapsedS) }, stdio: "pipe" });
+      return fs.existsSync(slept) ? Number(fs.readFileSync(slept, "utf8")) : 0;
+    };
+    const fast = run({ left: 3, resetIn: 120, elapsedS: 20 });
+    assert.ok(fast >= 120 && fast <= 130, `a fast 403 on a spent budget waits for the reset (${fast}s)`);
+    assert.equal(run({ left: 3, resetIn: 3000, elapsedS: 20 }), 600, "the wait is capped at 10 minutes");
+    assert.equal(run({ left: 3, resetIn: 120, elapsedS: 900 }), 0, "a slow Pages failure retries at once");
+    assert.equal(run({ left: 900, resetIn: 120, elapsedS: 20 }), 0, "a healthy budget retries at once");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("Pages publishes the staged artifact directly after the in-lock recheck", () => {
   const { steps } = parseYAML(pagesWorkflow).jobs.deploy;
   const recheck = steps.findIndex(step => step.id === "recheck");

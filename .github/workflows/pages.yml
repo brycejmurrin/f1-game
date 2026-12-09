@@ -425,6 +425,11 @@ jobs:
         with:
           persist-credentials: false   # no git write or authenticated fetch after checkout; Pages deploys with its own OIDC token
           fetch-depth: 0               # pages-publishable.sh asks merge-base questions
+      # RATE-LIMIT BACKOFF (#9633): run 48215560379 retried 1 s after a "API rate limit exceeded" 403 and failed the
+      # same way. The stamp lets the step after the first attempt tell a fast refusal from a slow Pages failure; it
+      # sits before the seconds-long recheck, so publish still follows the recheck directly.
+      - name: Stamp the publish start
+        run: echo "PUBLISH_T0=$(date +%s)" >> "$GITHUB_ENV"
       # Rule 2, repeated inside the lock: a newer commit may have published
       # while this run waited. Failure is deliberate and absolute — once an
       # environment job exists it must not report success unless deploy-pages
@@ -461,6 +466,21 @@ jobs:
         with:
           artifact_name: ${{ needs.stage.outputs.artifact_name }}
           timeout: 1020000
+      # Before the retry: when the first attempt failed fast (under 3 min) and the shared GITHUB_TOKEN budget is spent
+      # (`rate_limit` is free), wait for its reset, at most 10 min. A slow failure waits nothing, so the retry's 10 min
+      # plus 3 + 10 here stays under this job's 30-minute cap.
+      - name: Wait out a spent API budget before the retry
+        if: ${{ steps.deployment.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          elapsed=$(( $(date +%s) - ${PUBLISH_T0:-0} ))
+          read -r left reset < <(gh api rate_limit --jq '"\(.resources.core.remaining) \(.resources.core.reset)"' 2>/dev/null || echo "unknown 0")
+          echo "first publish failed after ${elapsed}s; github token core.remaining=$left"
+          if [ "$elapsed" -lt 180 ] && [ "$left" != unknown ] && [ "$left" -lt 50 ]; then
+            wait=$(( reset - $(date +%s) + 5 )); [ "$wait" -gt 600 ] && wait=600
+            if [ "$wait" -gt 0 ]; then echo "::notice::API budget spent ($left left): waiting ${wait}s for the reset before the retry"; sleep "$wait"; fi
+          fi
       - name: Publish to Pages (retry)
         id: deployment-retry
         if: ${{ steps.deployment.outcome == 'failure' }}

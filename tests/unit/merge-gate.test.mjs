@@ -1046,7 +1046,8 @@ test("land.yml triggers: pull_request_target (never pull_request), workflow_run 
   // #6536 R3 (48 h, 2026-11-23..25): every type above is a gate input, and GitHub cannot filter this event by label, so
   // thinning happens in resolve's if: and its screens, never by dropping a type. The cron is the sweep's and train's
   // backstop (4 fires in 48 h; Pages workflow_run drives the train): changing it needs new data, not a test edit.
-  assert.deepEqual(on.schedule, [{ cron: "17,47 * * * *" }]);
+  // Minutes 7,37 (#9633): the 2026-12-09 rate-limit audit moved it off :17/:47, clear of the relay sweep's :29.
+  assert.deepEqual(on.schedule, [{ cron: "7,37 * * * *" }]);
   assert.deepEqual(on.push, { branches: [DEPLOY_BRANCH] }, "a deploy-branch push sweeps (docs-only merges start no Pages train)");
   assert.deepEqual(Object.keys(on.workflow_dispatch.inputs), ["pr", "head", "attempt", "stale", "red"], "the immediate re-gate: one PR, the head its budget counts against, the attempt; or the stale-gate sweep, `red` naming a red train (row G, #9340) (no AUTO-SYNC input since 2026-11-03)");
   assert.equal(on.repository_dispatch, undefined);
@@ -2623,7 +2624,7 @@ test("land.yml sweep: no workflow_run path; push is SWEEP_GAP_MIN-capped; unread
   assert.deepEqual([ghExpr(job.if, wr("success")), ghExpr(job.if, wr("failure")), ghExpr(job.if, wr("cancelled"))], [false, false, false],
     "a CI/Pages workflow_run never starts the sweep (cron + stale dispatch + rate-capped push remain)");
   assert.equal(ghExpr(job.if, push), true, "a deploy-branch push still runs the sweep job");
-  assert.equal(ghExpr(job.if, { event_name: "schedule" }), true, "the :17/:47 cron stays");
+  assert.equal(ghExpr(job.if, { event_name: "schedule" }), true, "the :07/:37 cron stays");
   assert.equal(ghExpr(job.if, { event_name: "workflow_dispatch", ref: `refs/heads/${DEPLOY_BRANCH}`, event: { inputs: { stale: "true" } } }), true,
     "manual stale=true dispatch stays");
   assert.deepEqual(LAND.on.workflow_run.workflows, ["CI", "Deploy to GitHub Pages"], "workflow_run stays for resolve/retry, not for sweep");
