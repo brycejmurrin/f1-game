@@ -387,7 +387,7 @@ export const USAGE = `usage: node tools/ci/ci-watch.mjs [--sha <sha|ref> | --pr 
   one [ci-watch] line per job, a red\'s failing step,
   then one \`= ci <verdict>\` line (passed | failed | cancelled | superseded | none). --pages adds the Pages train.
   --failures-only: only red/cancelled jobs and the final line. --wait: long poll (12 h default timeout). --jobs: list waiting legs and exit.
-  --pr <n>: watch the PR's head and print one PR line (head, draft|ready|merged, mergeable_state, labels) first.
+  --pr <n>: on an open PR, only its ci.yml run and current tier determine the verdict. Prints the PR state first.
   --expected-head <full-sha>: refuse before checking CI if the PR head differs from the relayed head.
   --tests: per red job, the failing test titles and the last --tail <n> (default 20) lines of its log up to the error.
   --state <file|none>: reported-job keys across re-arms. --once polls one time and exits. --since: runs created earlier never count (default: the open PR's last
@@ -480,7 +480,7 @@ export function triggerFloor(pr, request = api) {
   return { floor: null };
 }
 
-/** What a watch is about: { sha, since, tier, lines } | { error, lines }. `pr` (a number) reads the pull once and
+/** What a watch is about: { sha, since, tier, openPull, useTriggerFloor, lines } | { error, lines }. `pr` (a number) reads the pull once and
  *  makes it the lookup (#8052 R2: no `pulls/N --jq head.sha` chained in front); else `ref` resolves to a full sha
  *  (actions/runs?head_sha= matches a FULL sha only: a short one read as "no run", 2026-09-27, and as `associated PR
  *  lookup: HTTP 422`, 2026-10-10). `since`: an ISO time, "none", or null = the open PR's trigger floor (#2259). */
@@ -515,13 +515,28 @@ export function resolveTarget({ pr = null, ref = "HEAD", expectedHead = null, si
     if (f.error) return { error: `trigger floor unavailable (${f.error}); re-arm or use --since none for historical runs`, lines };
     since = f.floor;
   }
-  return { sha, since, tier, lines };
+  const openPull = prKnown?.state === "open" ? prKnown : null;
+  if (openPull) tier = openPull.draft ? "draft/fast tier" : "ready/full tier";
+  return { sha, since, tier, openPull, useTriggerFloor: sinceArg == null, lines };
+}
+
+/** An explicit association proves PR identity. GitHub can omit it for fork runs: ci.yml
+ * runs PR events only for the deploy base, so the exact source repository, ref and head
+ * can identify that open PR when the run was created during its lifetime. */
+function prWatchRun(run, pull, sha) {
+  if (run.path?.split("@")[0] !== ".github/workflows/ci.yml" || run.head_sha !== sha) return false;
+  if (run.event !== "pull_request") return false;
+  const associated = run.pull_requests;
+  if (associated?.length) return associated.some((p) => p?.number === pull.number && p.base?.ref === pull.base?.ref);
+  const sameSource = run.head_branch === pull.head.ref && run.head_repository?.full_name === pull.head.repo?.full_name;
+  return Boolean(sameSource && pull.head.repo?.full_name && pull.base?.ref === DEPLOY && pull.base?.repo?.full_name === REPO
+    && Date.parse(run.created_at) >= Date.parse(pull.created_at));
 }
 
 export async function watchSha(sha, { interval, deadline, once, since = null, grace = FLOOR_GRACE_MIN * 60_000, request = api, now = Date.now, wait = sleep, report: out = say,
-  failuresOnly = false, state = null, checkSuperseded = false, tier = "", tests = false, tail = 20, fetchLog = jobLog }) {
+  failuresOnly = false, state = null, checkSuperseded = false, tier = "", openPull = null, useTriggerFloor = true, tests = false, tail = 20, fetchLog = jobLog }) {
   const seen = new Set(), announced = new Set();
-  const start = now();
+  let start = now(), firstPoll = true;
   let lastSuperseded = -Infinity;
   // --failures-only: a Monitor wakes the model only for a red job and the final line.
   const report = out;
@@ -530,9 +545,43 @@ export async function watchSha(sha, { interval, deadline, once, since = null, gr
   const via = (rs) => rs.length ? ` run=${rs.map((x) => `#${x.id} ${x.event}`).join(", ")}${tier ? ` ${tier}` : ""}` : "";
   const unknown = (message) => { report(`= ci unknown — API: ${message}`); return 3; };
   for (;;) {
+    if (openPull && !firstPoll) {
+      const { pr, error } = fetchPr(openPull.number, request);
+      if (error) return unknown(error);
+      if (pr.number !== openPull.number || !["open", "closed"].includes(pr.state) || typeof pr.draft !== "boolean") {
+        return unknown(`PR #${openPull.number} lookup returned malformed metadata`);
+      }
+      if (pr.state === "closed") {
+        const status = pr.merged_at ? "merged" : "closed";
+        report(`= ci superseded (${status}) — PR #${pr.number} ${status}; this watch is moot sha=${sha}`);
+        return 4;
+      }
+      if (pr.head.sha !== sha) {
+        report(`= ci superseded (new head ${pr.head.sha.slice(0, 7)}) — PR #${pr.number} moved on; watch it: --pr ${pr.number} sha=${sha}`);
+        return 4;
+      }
+      // A tier flip can start a new CI run on the same head. The first poll
+      // uses resolveTarget's snapshot; later polls follow the current pull.
+      const changedTier = pr.draft !== openPull.draft;
+      const previousFloor = since;
+      if (useTriggerFloor && (changedTier || pr.updated_at !== openPull.updated_at)) {
+        const latest = triggerFloor(pr, request);
+        if (latest.error) return unknown(`trigger floor unavailable (${latest.error})`);
+        since = latest.floor;
+      }
+      if (changedTier || since !== previousFloor) {
+        tier = pr.draft ? "draft/fast tier" : "ready/full tier";
+        start = now();
+        announced.delete("floor");
+        announced.delete("indexing");
+        note(prLine(pr));
+      }
+      openPull = pr;
+    }
+    firstPoll = false;
     const r = runsForSha(request, sha);
     if (r?.error || !Array.isArray(r?.json?.workflow_runs)) return unknown(r?.error || "workflow runs lookup returned no run array");
-    const listed = r.json.workflow_runs;
+    const listed = openPull ? r.json.workflow_runs.filter((run) => prWatchRun(run, openPull, sha)) : r.json.workflow_runs;
     // #2259: a run from before the trigger floor does not cover it.
     const fresh = since == null ? listed : listed.filter((x) => Date.parse(x.created_at) >= since);
     if (since != null && !fresh.length && listed.length) {
@@ -545,13 +594,33 @@ export async function watchSha(sha, { interval, deadline, once, since = null, gr
       await wait(interval);
       continue;
     }
-    const runs = latestPerWorkflow(fresh);
+    const runs = [];
     const jobsByRun = {};
-    for (const run of runs) {
-      if (!announced.has(run.id)) { announced.add(run.id); note(`${run.name} #${run.id} (${run.event}${tier ? `, ${tier}` : ""}) ${run.status} ${run.html_url}`); }
+    const expected = openPull?.draft ? "CI (draft fast tier)" : "CI";
+    const other = openPull?.draft ? "CI" : "CI (draft fast tier)";
+    for (const run of latestPerWorkflow(fresh)) {
       const j = request(`actions/runs/${run.id}/jobs?per_page=100`);
       if (j?.error || !Array.isArray(j?.json?.jobs)) return unknown(j?.error || `run #${run.id} jobs lookup returned no job array`);
-      jobsByRun[run.id] = j.json.jobs;
+      const jobs = [...j.json.jobs];
+      if (openPull) {
+        // A queued CI run may not have allocated its verdict job yet. To report
+        // success, require the named aggregator for this tier in this run.
+        const provesTier = (job) => job.name === expected && job.status === "completed" && job.conclusion === "success";
+        const success = run.status === "completed" && run.conclusion === "success";
+        // Wide runs can allocate the terminal aggregator beyond the first page.
+        // Most ticks need the original single jobs request.
+        for (let page = 2; success && jobs.length < (j.json.total_count ?? 0)
+          && !jobs.some((job) => job.name === other || provesTier(job)) && page <= 5; page++) {
+          const rest = request(`actions/runs/${run.id}/jobs?per_page=100&page=${page}`);
+          if (rest?.error || !Array.isArray(rest?.json?.jobs)) return unknown(rest?.error || `run #${run.id} jobs page ${page} returned no job array`);
+          if (!rest.json.jobs.length) break;
+          jobs.push(...rest.json.jobs);
+        }
+        if (jobs.some((job) => job.name === other) || (success && !jobs.some(provesTier))) continue;
+      }
+      runs.push(run);
+      if (!announced.has(run.id)) { announced.add(run.id); note(`${run.name} #${run.id} (${run.event}${tier ? `, ${tier}` : ""}) ${run.status} ${run.html_url}`); }
+      jobsByRun[run.id] = jobs;
       for (const e of newJobEvents(jobsByRun[run.id], seen, run.name)) {
         // A re-armed watch is a new process: the file state remembers what the last one said.
         const key = `${run.id}.${run.run_attempt || 1}:${e.job.id}`;
@@ -572,6 +641,7 @@ export async function watchSha(sha, { interval, deadline, once, since = null, gr
       }
     }
     const v = verdict(runs, jobsByRun);
+    if (openPull && v.state === "none") v.line = `none — no matching ${tier} CI run yet for PR #${openPull.number}`;
     // A cancelled run replaced while pending (pages.yml's `pages-train-*` group) is
     // superseded, not a timeout: say so, and name the run that has the tree.
     if (v.state === "cancelled") {
@@ -595,7 +665,7 @@ export async function watchSha(sha, { interval, deadline, once, since = null, gr
       }
     }
     // The commit's PR merged or moved on while this verdict was still open: waiting is pointless.
-    if (checkSuperseded && ["none", "running", "cancelled"].includes(v.state) && (once || now() - lastSuperseded >= 300_000)) {
+    if ((!openPull || once) && checkSuperseded && ["none", "running", "cancelled"].includes(v.state) && (once || now() - lastSuperseded >= 300_000)) {
       lastSuperseded = now();
       const by = supersededByPr(sha, request);
       if (by) {
@@ -608,7 +678,7 @@ export async function watchSha(sha, { interval, deadline, once, since = null, gr
     // A sha no open PR carries starts no run at all (ci.yml has no push
     // trigger); after 3 min of nothing that is the answer, not "queued".
     if (v.state === "none" && now() - start > 180_000) {
-      const lookup = openPrFor(sha, request);
+      const lookup = openPull ? { pr: openPull } : openPrFor(sha, request);
       if (lookup.state === "unknown") return unknown(lookup.error);
       const pr = lookup.pr;
       const checked = request(`commits/${sha}/check-runs?per_page=1`);
@@ -685,7 +755,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const target = resolveTarget({ pr: opt("--pr", null), ref: opt("--sha", "HEAD"), expectedHead, since: opt("--since", null) });
   for (const l of target.lines || []) say(l);
   if (target.error) { say(`= ci unknown — ${target.error}`); process.exit(3); }
-  const { sha, since, tier } = target;
+  const { sha, since, tier, openPull, useTriggerFloor } = target;
   const interval = Math.max(10, +opt("--interval", DEFAULT_INTERVAL_S) || DEFAULT_INTERVAL_S) * 1000;
   // No --timeout = DEFAULT_TIMEOUT_MIN, not forever: a `--pages` watch whose
   // train never contains the SHA (or a CI that never reports) used to poll
@@ -696,7 +766,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const once = argv.includes("--once");
   const stateArg = opt("--state", null);
   const state = once || stateArg === "none" ? null : fileState(path.resolve(ROOT, stateArg || `artifacts/ci-watch/${sha.slice(0, 7)}.json`), fs);
-  let code = await watchSha(sha, { interval, deadline, once, since, state, tier, checkSuperseded: true, failuresOnly: argv.includes("--failures-only"),
+  let code = await watchSha(sha, { interval, deadline, once, since, state, tier, openPull, useTriggerFloor, checkSuperseded: true, failuresOnly: argv.includes("--failures-only"),
     tests: argv.includes("--tests"), tail: +opt("--tail", 20) || 20 });
   if (code === 0 && argv.includes("--pages") && !argv.includes("--once")) code = await watchPages(sha, { interval, deadline });
   process.exit(code);

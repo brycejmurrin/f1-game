@@ -317,13 +317,16 @@ export function filterResumeShots(outDir, shots, resume = false, context = null)
   const invalid = [];
   for (const s of shots) {
     const png = context?.extension ? path.join(outDir, `${s.name}.${context.extension}`) : shotPngPath(outDir, s.name);
-    let matches = !context;
-    if (context) { try { matches = JSON.parse(fs.readFileSync(png + ".capture.json", "utf8")).identity === context.identities[s.name]; } catch {} }
+    let captureReceipt;
+    if (context) {
+      try { captureReceipt = JSON.parse(fs.readFileSync(png + ".capture.json", "utf8")); } catch { /* no reusable receipt */ }
+    }
+    const matches = !context || (captureReceipt && captureReceipt.identity === context.identities[s.name]);
     if (!fs.existsSync(png)) { pending.push(s); continue; }
     // An unsound PNG is recaptured whatever its receipt says (#1982); other formats (preview JPEG) are judged by identity alone.
     const why = png.endsWith(".png") ? pngProblem(png) : null;
     if (why) { invalid.push({ name: s.name, reason: why }); pending.push(s); }
-    else if (matches) resumed.push({ ...s, png, resumed: true });
+    else if (matches) resumed.push({ ...s, png, resumed: true, ...(captureReceipt && { captureReceipt }) });
     else pending.push(s);
   }
   return { pending, resumed, invalid };
