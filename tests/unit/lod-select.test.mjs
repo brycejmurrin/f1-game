@@ -207,7 +207,7 @@ test("GLX cullInstances routes its cell pick through LodSelect", () => {
 function tlxRig(ls = {}) {
   const ctx = vm.createContext({ Math, Object, Array, Number, Float32Array, Float64Array, Int8Array, Int32Array, WeakMap, Map,
     URLSearchParams, localStorage: { getItem: (k) => (k in ls ? ls[k] : null) }, location: { search: "" },
-    frameEye: null, frameCullDist: 0, frameCullFog: null, _mirActive: false, _mirEye: null, _mirCull: 0, _mirFog: null,
+    frameEye: null, _lodView: { hPx: 0, tanHalf: 0 }, frameCullDist: 0, frameCullFog: null, _mirActive: false, _mirEye: null, _mirCull: 0, _mirFog: null,
     _writeInstanceMatrices() {} });
   for (const f of ["js/render/shared/frustum.js", "js/render/shared/inst-cells.js", "js/render/shared/lod-select.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
@@ -340,4 +340,54 @@ test("tree twins over the camera path: lod0 and lod1 never share a cell, and tog
   }
   assert.ok(seen0 > 0 && seen1 > 0, `both twins draw somewhere on the path (lod0 ${seen0}, lod1 ${seen1} cells)`);
   assert.ok(cut > 0, "the path reaches past the cull band");
+});
+
+// ---- #9565 m2 wiring: the backend seam (opts.lod from TrackDetail's inst, LodSelect.attachOpts) and the view ---------
+test("attachOpts: the backend attaches from a plain opts.lod spec; a twin-less lod0 draws every band but the cull", () => {
+  const { Frustum, LodSelect } = loadPure();
+  const m = instances(), mk = () => ({ cells: Frustum.bucketInstances(m, N, BOX.pos, 72, 4), srcMatrices: m });
+  const spec = (model, extra) => ({ cellSize: 72, lod: { model, count: N, level: 1, twin: false, coarse: false, ...extra } });
+  assert.equal(LodSelect.attachOpts(mk(), { cellSize: 72 }), null, "no spec: draws as today");
+  assert.equal(LodSelect.attachOpts({ cells: null }, spec("mesh:pine_lod0")), null, "no cells: nothing to band");
+  assert.equal(LodSelect.attachOpts(mk(), spec("mesh:pine_lod0", { level: 0 })), null, "detail 0");
+  const solo = mk();
+  assert.equal(LodSelect.attachOpts(solo, spec("mesh:pine_lod0|m5")), "tree");
+  assert.deepEqual([solo.lod.band, solo.lod.bandTo], [0, 2], "no pine_lod1 twin: lod0 also covers the lod1 band");
+  // A structured clone of the spec (the worker replay) attaches the same way; twins share one band record.
+  const a = mk(), b = mk();
+  LodSelect.attachOpts(a, structuredClone(spec("mesh:pine_lod0", { twin: true })));
+  LodSelect.attachOpts(b, structuredClone(spec("mesh:pine_lod1", { coarse: true })));
+  assert.deepEqual([a.lod.band, a.lod.bandTo, b.lod.band, b.lod.bandTo], [0, 1, 2, 2]);
+  assert.equal(a.lod.share, b.lod.share, "the page registry pairs the replayed twins");
+  const crowd = mk();
+  assert.equal(LodSelect.attachOpts(crowd, spec("crowd-fig|0|0", { level: 2 })), "crowd");
+  assert.deepEqual([crowd.lod.band, crowd.lod.bandTo], [0, 0], "the crowd's figure band is not widened over its cull");
+});
+
+test("viewOf: a projection's tan(fovY/2) and the buffer height; unknown parts fall back to the reference view", () => {
+  const { LodSelect } = loadPure();
+  const proj = new Float32Array(16); proj[5] = 1 / Math.tan(Math.PI / 6);
+  const v = LodSelect.viewOf({ hPx: 0, tanHalf: 0 }, proj, 1179);
+  assert.ok(Math.abs(v.tanHalf - LodSelect.REF.tanHalf) < 1e-6 && v.hPx === 1179);
+  // At the reference view a band cut is its metre cut: a cell 160 m off picks the same band with and without the view.
+  const bands = LodSelect.KINDS.tree.bands, k = (v.hPx / (2 * v.tanHalf)) * LodSelect.KINDS.tree.r;
+  assert.equal(LodSelect.bandIndex(bands, k / 159), LodSelect.bandIndex(bands, LodSelect.pxAt(LodSelect.KINDS.tree.r, 159)));
+  assert.deepEqual(LodSelect.viewOf({}, null, 0), { hPx: 0, tanHalf: 0 }, "no proj: select() uses the reference view");
+});
+
+test("TrackDetail's inst hands each batch its opts.lod spec; twin and coarse pair a model's _lod0 and _lod1 batches", () => {
+  const sb = { Math, Number, Array, Object, Float32Array, Float64Array, Uint8Array, String, Set, Map, Infinity, Log: { info() {}, warn() {} } };
+  vm.createContext(sb);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/track/scenery/detail.js"), "utf8") + "\nthis.TrackDetail = TrackDetail;", sb, { filename: absSrc("js/track/scenery/detail.js") });
+  const mkTrack = () => ({ def: { id: "t", street: true, palette: {} }, _gfx: {} });
+  assert.equal(sb.TrackDetail.attach(mkTrack(), { detail: 0 }), null, "detail 0: no hooks, so no opts.lod");
+  const X = sb.TrackDetail.attach(mkTrack(), { detail: 2 });
+  const all = [{ model: "mesh:pine_lod0|m5", count: 9 }, { model: "mesh:pine_lod1|m5", count: 9 },
+    { model: "mesh:tree_lod0", count: 4 }, { model: "crowd-fig|0|0", count: 30 }];
+  const lods = all.map((b) => X.inst(b, all).lod);
+  assert.deepEqual(lods.map((l) => [l.model, l.count, l.level, l.twin, l.coarse]), [
+    ["mesh:pine_lod0|m5", 9, 2, true, false], ["mesh:pine_lod1|m5", 9, 2, false, true],
+    ["mesh:tree_lod0", 4, 2, false, false], ["crowd-fig|0|0", 30, 2, false, false]]);
+  assert.equal(X.inst(all[3], all).crowd, true, "the crowd figures keep CROWD LIFE");
+  assert.equal(JSON.stringify(structuredClone(lods[0])), JSON.stringify(lods[0]), "the spec survives the worker's structured clone");
 });

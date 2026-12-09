@@ -131,11 +131,31 @@ var LodSelect = (function () {
         share = { at: new Int32Array(n), prev: new Int8Array(n).fill(-1), ex: NaN, ey: NaN, ez: NaN, k: NaN, stamp: 0 };
         if (sig && reg) reg.set(sig, share);
       }
-      batch.lod = { r: kind.r, bands: kind.bands, band: range[0], bandTo: range[1], prev: share.prev, share, kind: name };
+      // A finest batch built WITHOUT its coarse twin (rec.twin === false) draws every band but the cull itself.
+      const to = range[0] === 0 && rec.twin === false ? Math.max(range[1], kind.bands.length - 2) : range[1];
+      batch.lod = { r: kind.r, bands: kind.bands, band: range[0], bandTo: to, prev: share.prev, share, kind: name };
       return name;
     }
     return null;
   }
 
-  return Object.freeze({ REF, pxAt, fromMetres, metresAt, bandIndex, select, KINDS, attach });
+  // THE BACKEND SEAM. tracks.js cannot attach where the batch is made: a worker build records createInstancedBatch and
+  // the page replays it (build-client.js), and LodSelect is not in the worker. So tracks.js puts a plain spec in the
+  // batch's opts (`opts.lod = { model, count, level, twin, coarse }`, structured-clone safe) and the backend that made
+  // the real batch calls attachOpts once its cells exist. One registry for the page: twins of a build are made back
+  // to back, and a stale entry of an older build only shares a band decision with a batch of identical placements.
+  const _reg = new Map();
+  function attachOpts(batch, opts) {
+    const s = opts && opts.lod;
+    if (!s || !batch || !batch.cells) return null;
+    if (_reg.size > 256) _reg.clear();
+    return attach(batch, { model: s.model, count: s.count, twin: s.twin, matrices: batch.srcMatrices }, s.level, _reg);
+  }
+  /** Fill view { hPx, tanHalf } from a projection matrix (column-major, proj[5] = 1/tan(fovY/2)) and a buffer height. */
+  function viewOf(view, proj, hPx) {
+    view.hPx = hPx > 0 ? hPx : 0; view.tanHalf = proj && proj[5] > 0 ? 1 / proj[5] : 0;
+    return view;
+  }
+
+  return Object.freeze({ REF, pxAt, fromMetres, metresAt, bandIndex, select, KINDS, attach, attachOpts, viewOf });
 })();

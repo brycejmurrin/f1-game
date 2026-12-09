@@ -2070,7 +2070,7 @@ const GLXBackend = (function () {
       const cell = opts.cellSize;
       mesh.cells = Frustum.bucketInstances(matrices, mesh.instances, data.pos, cell, opts.radius);
       mesh.srcMatrices = matrices;      // CPU copies the repack reads from
-      mesh.srcColors = colors && colors.length ? colors : null;
+      mesh.srcColors = colors && colors.length ? colors : null; LodSelect.attachOpts(mesh, opts);   // a declared kind's px bands (opts.lod, #9565 m2)
       mesh.packMatrices = new Float32Array(matrices.length);
       mesh.packColors = mesh.srcColors ? new Float32Array(mesh.srcColors.length) : null;
     }
