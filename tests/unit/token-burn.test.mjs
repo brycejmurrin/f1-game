@@ -56,19 +56,19 @@ const RUNS = [
   { id: 2, event: "pull_request_target", created_at: "2026-12-09T06:10:00Z" },
   { id: 3, event: "schedule", created_at: "2026-12-09T06:20:00Z" },
 ];
-const run = (argv, { logs } = {}) => {
+const run = (argv, { logs, conclusion = "success" } = {}) => {
   const out = [], asked = [];
   const code = main(argv, { log: (l) => out.push(l), now: () => new Date("2026-12-09T07:00:00Z"),
     logs: logs || ((id) => (id === 102 ? WITHOUT : `2026-12-09T06:0${id - 100}:00Z github token: core.used=${id} core.remaining=${1000 - id}`)),
     request: (p) => { asked.push(p); if (p.startsWith("actions/workflows/land.yml/runs")) return { json: { workflow_runs: RUNS } };
-      const m = /^actions\/runs\/(\d+)\/jobs/.exec(p); return m ? { json: { jobs: [{ id: 900, name: "post" }, { id: 100 + Number(m[1]), name: "resolve", conclusion: "success" }] } } : { error: "HTTP 404" }; } });
+      const m = /^actions\/runs\/(\d+)\/jobs/.exec(p); return m ? { json: { jobs: [{ id: 900, name: "post" }, { id: 100 + Number(m[1]), name: "resolve", conclusion }] } } : { error: "HTTP 404" }; } });
   return { code, out, asked };
 };
 
 test("main lists the window, reads the resolve logs and counts a run without the line", () => {
   const { code, out, asked } = run(["--since", "2026-12-09T05:43:42Z", "--json"]);
   assert.equal(code, 0);
-  assert.match(asked[0], /created=%3E%3D2026-12-09T05%3A43%3A42Z/);
+  assert.equal(asked[0], "actions/workflows/land.yml/runs?created=%3E%3D2026-12-09T05%3A43%3A42Z&per_page=100&page=1");
   const r = JSON.parse(out[0]);
   assert.deepEqual([r.runs, r.read, r.skipped, r.noLine], [3, 3, 0, 1]);
   assert.equal(r.hourly[0].samples, 2);
@@ -76,11 +76,14 @@ test("main lists the window, reads the resolve logs and counts a run without the
 });
 
 test("main: --max caps the reads and says so; an unreadable log is exit 3; bad flags are exit 2", () => {
-  const capped = run(["--hours", "2", "--max", "2"]);
+  const capped = run(["--hours", "2", "--max", "2", "--json"]);
   assert.equal(capped.code, 0);
-  assert.match(capped.out[0], /3 runs, 2 logs read, 1 skipped/);
+  const c = JSON.parse(capped.out[0]);
+  assert.deepEqual([c.runs, c.read, c.skipped], [3, 2, 1], "a capped pass says how many it skipped");
   assert.equal(run(["--hours", "2"], { logs: () => null }).code, 3);
-  assert.match(run(["--hours", "2", "--max", "2"]).out[0], /\(cap, running or unreadable\)/);
+  const cancelled = run(["--hours", "2", "--json"], { logs: () => null, conclusion: "cancelled" });
+  assert.equal(cancelled.code, 0, "a resolve job cancelled before it logged is no line, not a read failure");
+  assert.equal(JSON.parse(cancelled.out[0]).noLine, 3);
   assert.equal(run(["--hours", "x"]).code, 2);
   assert.equal(run(["--hours", "2", "--since", "2026-12-09T00:00:00Z"]).code, 2);
   assert.equal(run(["--bogus"]).code, 2);

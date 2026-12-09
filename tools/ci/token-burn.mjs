@@ -144,6 +144,7 @@ export function main(argv, { log = console.log, request = api, logs = jobLog, no
     if (!job || job.conclusion === "skipped") { noLine++; continue; }
     if (job.status && job.status !== "completed") { unreadable++; continue; } // still running: skipped, not a failure
     const text = logs(job.id);
+    if (text == null && job.conclusion === "cancelled") { noLine++; continue; } // cancelled before it logged: no line, not a failure
     if (text == null) { unreadable++; errors.push(`run ${run.id}: resolve log unavailable (running or expired)`); continue; }
     const s = sampleFromLog(text);
     if (!s) { noLine++; continue; }
