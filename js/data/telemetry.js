@@ -101,7 +101,7 @@ const DataTelemetry = (function () {
           drivers.forEach(function (d) {
             const selected = trayHas(d.num, meta.sessionKey);
             chipByNum[d.num].classList.toggle("active", selected);
-            chipByNum[d.num].setAttribute("aria-pressed", selected ? "true" : "false");
+            Dom.paintPressed(chipByNum[d.num], selected);
           });
           clear(detail);
           if (tray.length === 0) {
