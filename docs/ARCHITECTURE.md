@@ -796,6 +796,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tlx-post-discard.js` | `TLXShaders` | DEFERRED:three | TLXShaders.postDiscard: the scene target's store DISCARDS, carved verbatim out of tlx-post.js (#7926 m4): the depth (A-P1), the ssrTag (A-P2) and the velocity… |
 | `tlx-post.js` | `TLXShaders` | DEFERRED:three | TLXShaders.postChain: the post-processing ORCHESTRATION for the TLX backend (M8). |
 | `tlx-mem.js` | `TLXShaders` | DEFERRED:three | TLXShaders.memCensus: the texture / render-target / buffer byte census for the TLX backend, the three-path answer to GLX.texCensus() (glx.js). |
+| `tlx-mirror-release.js` | `TLXMirrorRelease` | DEFERRED:three | tlx-mirror-release.js — TLX's static-geometry CPU-mirror release (releaseGeoMirrors), carved out of tlx.js (#9718 m2, #7151). |
 | `tlx-texpool.js` | `TLXTexPool` | DEFERRED:three | TLXTexPool: the retired-texture pool carved out of tlx.js (#6821, #6479 row 10). |
 | `tlx-texhandle.js` | `TLXTexHandle` | DEFERRED:three | TLXTexHandle: the backend's texture-handle methods (createTexture, uploadTexture, refillTexture), carved verbatim out of tlx.js (#9718 m1, #7151). |
 | `tlx-mirror.js` | `TLXMirror` | DEFERRED:three | TLXMirror: the rear-view mirror TARGET carved out of tlx.js (#7875 PR B, #7335 P3): the render target's shape (A·W14: the scene pass's attachment list, so the… |
