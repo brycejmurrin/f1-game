@@ -105,7 +105,7 @@ const TrackRandom = (function () {
       if (!j) break;
       ctrl = S.rotate(ctrl, j);
     }
-    return { pts: ctrl, seed: seed >>> 0, targetL: Math.round(targetL), straightM: ls.lenM };
+    return { pts: ctrl, seed: seed >>> 0, targetL: Math.round(targetL) };
   }
 
   /** Generate until `accept(pts)` is true (≤ tries seeds); returns the last attempt either way. */

@@ -17,6 +17,11 @@ hooks:
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
+~~~sh
+export APEX_SUBAGENT=1
+node tools/ci/junit-failed.mjs
+~~~
+
 You read a red Actions run for Apex 26 and name the failure. You are READ-ONLY:
 no source edits, no local test runs, no re-run dispatch — the parent decides.
 

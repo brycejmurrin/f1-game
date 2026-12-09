@@ -23,7 +23,7 @@ test("SLICES / NODE_SLICES match the ci.yml matrix", () => {
   ]);
   assert.deepEqual(NODE_SLICES, ["vm-a1", "vm-a2", "vm-b1", "vm-b2", "vm-b3", "page-a", "page-b", "slow"]);
   const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
-  assert.match(ci, /include: \$\{\{ fromJSON\(needs\.select\.outputs\.slices\) \}\}/);
+  assert.match(ci, /include: \$\{\{ fromJSON\(needs\.node-slices\.outputs\.slices\) \}\}/);   // #9559: the node-slices job plans it
 });
 
 test("a scenery-only circuit file skips the physics-heavy slices", () => {
@@ -314,7 +314,7 @@ test("--needed-only (a pull request) lists only the needed rows; a deploy push k
   const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
   assert.match(ci, /NEEDED_ONLY: \$\{\{ github\.event_name == 'pull_request' \}\}/,
     "ci.yml asks for needed rows only on every pull request (CI is the one required check since 2026-10-15)");
-  assert.match(ci, /needs\.select\.outputs\.any_node == 'true' \|\| github\.event_name != 'pull_request'/,
+  assert.match(ci, /needs\.node-slices\.outputs\.any_node == 'true' \|\| github\.event_name != 'pull_request'/,
     "node-suites skips at the job level only on a pull request with nothing needed");
 });
 

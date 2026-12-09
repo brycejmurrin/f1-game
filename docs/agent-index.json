@@ -556,6 +556,7 @@
         "tests/unit/announcer.test.mjs",
         "tests/unit/asset-credits.test.mjs",
         "tests/unit/audio-aim.test.mjs",
+        "tests/unit/audio-ctx-lifecycle.test.mjs",
         "tests/unit/audio-low-tier.test.mjs",
         "tests/unit/audio-mix-improvements.test.mjs",
         "tests/unit/audio-panel-boot.test.mjs",
@@ -2553,6 +2554,11 @@
     {
       "path": "js/audio/driving-cues.js",
       "global": "DrivingCues",
+      "roster": "LAZY_AUDIO"
+    },
+    {
+      "path": "js/audio/engine-ctx.js",
+      "global": "GameAudioCtx",
       "roster": "LAZY_AUDIO"
     },
     {

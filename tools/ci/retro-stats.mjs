@@ -18,7 +18,8 @@
 //                                                       # list_events pages: summary + tools, bash, denials, skills, agents tallies
 //   add --json to any subcommand for the rows instead of the text.
 //
-// Exit: 0 printed, 1 unreadable input or a failed fetch, 2 usage, 3 a transcript page is another session's (MISATTRIBUTED).
+// conflicts without --ref compares origin/<deploy> with `git ls-remote` first: a lag refuses (exit 1) naming the fetch.
+// Exit: 0 printed, 1 unreadable input, a failed fetch or a stale origin/<deploy>, 2 usage, 3 a transcript page is another session's (MISATTRIBUTED).
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -82,6 +83,22 @@ export function conflictReplay({ since = "", ref = `origin/${DEPLOY}`, git = git
   }
   return prs;
 }
+/** The default ref read without a fetch: is the local `origin/<deploy>` the remote's tip? A stale ref replays only
+ *  the merges it has and printed `= conflicts 0 PRs landed` for a window with 102 (#8584 retro r3, #9551 m2).
+ *  `git` is injectable (the test runs it in a temp repo). → {local, remote, stale}; `stale` is null when either
+ *  side is unreadable (offline, no such ref): the caller warns then, it refuses only a known lag. */
+export function deployRefLag({ deploy = DEPLOY, git = gitRun, cwd } = {}) {
+  const loc = git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${deploy}`], cwd);
+  const rem = git(["ls-remote", "origin", `refs/heads/${deploy}`], cwd);
+  const local = loc.status === 0 ? String(loc.stdout).trim() : "";
+  const remote = rem.status === 0 ? (String(rem.stdout).trim().split(/\s+/)[0] || "") : "";
+  return { local, remote, stale: local && remote ? local !== remote : null };
+}
+export function staleRefMessage(lag, deploy = DEPLOY) {
+  if (lag.stale === null) return `retro-stats: warning: could not compare origin/${deploy} with the remote (local ${lag.local.slice(0, 8) || "missing"}, remote ${lag.remote.slice(0, 8) || "unreadable"}); the replay may miss merges — \`git fetch origin ${deploy}\` first, or pass --ref`;
+  return `retro-stats: origin/${deploy} is ${lag.local.slice(0, 8)} but the remote tip is ${lag.remote.slice(0, 8)}: a stale ref undercounts landed PRs. Run \`git fetch origin ${deploy}\`, or pass --ref <ref> to replay that ref as it is.`;
+}
+
 export function renderConflicts(prs) {
   const all = prs.flatMap((p) => p.syncs);
   const synced = prs.filter((p) => p.syncs.length);
@@ -173,7 +190,7 @@ export function transcriptStats(texts, meta = null) {
 
 // ---- CLI ------------------------------------------------------------------------------------------------
 
-function gitRun(args) { return spawnSync("git", args, { encoding: "utf8", maxBuffer: 64 << 20, timeout: 120_000 }); }
+function gitRun(args, cwd) { return spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 << 20, timeout: 120_000 }); }
 const VALUE = ["--since", "--ref", "--run", "--save", "--from", "--created", "--updated", "--cost"];
 const BOOL = ["--json", "--help"];
 const usageText = () => fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^\/\/ {3}(node |add )|^\/\/ {50,}#/.test(l)).map((l) => l.slice(3)).join("\n");
@@ -205,7 +222,15 @@ function main() {
   try { o = parseArgs(process.argv.slice(2)); } catch (e) { console.error(`retro-stats: ${e.message}`); console.error(usageText()); process.exit(2); }
   if (o.help) { console.log(usageText()); process.exit(0); }
   const out = (rows, text) => console.log(o.json ? JSON.stringify(rows, null, 1) : text);
-  if (o.cmd === "conflicts") { const prs = conflictReplay({ since: o.since || "", ref: o.ref || `origin/${DEPLOY}` }); return out(prs, renderConflicts(prs)); }
+  if (o.cmd === "conflicts") {
+    if (!o.ref) {
+      const lag = deployRefLag();
+      if (lag.stale !== false) console.error(staleRefMessage(lag));
+      if (lag.stale) process.exit(1);
+    }
+    const prs = conflictReplay({ since: o.since || "", ref: o.ref || `origin/${DEPLOY}` });
+    return out(prs, renderConflicts(prs));
+  }
   if (o.cmd === "queue") {
     let jobs = o.files.flatMap((f) => { const j = readJson(f); return Array.isArray(j) ? j : j.jobs || []; });
     for (const id of String(o.run || "").split(",").filter(Boolean)) {

@@ -17,6 +17,11 @@ hooks:
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
+~~~sh
+export APEX_SUBAGENT=1
+node tools/ci/verify-live.mjs <base-url> <root>
+~~~
+
 You are a read-only research worker for Apex 26. Isolate fetch/search noise here;
 return a short summary with citations (URLs + live vs local build numbers).
 

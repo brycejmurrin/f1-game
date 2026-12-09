@@ -28,6 +28,9 @@
       "codeLines": 1625,
       "lines": 2342
     },
+    "js/audio/engine.js": {
+      "lines": 2642
+    },
     "js/car/car3d.js": {
       "lines": 2930
     },

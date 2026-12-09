@@ -63,21 +63,75 @@ function indexPathKey(map, key, testFile, exact = false) {
   }
 }
 
-/** Map repo-relative paths → tooling-fast unit files that pin them in source. */
+/** `src` with its // and block comments blanked (string and template literals kept). A helper's doc comment is not
+ *  a load: abs-src.mjs names js/game.js in one and 791 tests import it. Regex literals are not parsed (fail-wide). */
+function stripJsComments(src) {
+  let out = "", quote = null;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quote) {
+      out += c;
+      if (c === "\\") { out += src[++i] ?? ""; continue; }
+      if (c === quote) quote = null;
+      continue;
+    }
+    if (c === "/" && src[i + 1] === "/") { while (i < src.length && src[i] !== "\n") i++; out += "\n"; continue; }
+    if (c === "/" && src[i + 1] === "*") { const end = src.indexOf("*/", i + 2); i = end < 0 ? src.length : end + 1; out += " "; continue; }
+    if (c === '"' || c === "'" || c === "`") quote = c;
+    out += c;
+  }
+  return out;
+}
+
+/** One source file's pins: its path literals and its relative imports resolved against its own directory.
+ *  `code`: scan with comments stripped (helpers reached through a test's imports). */
+function sourcePins(f, root, cache, code = false) {
+  const norm = f.replace(/\\/g, "/");
+  const key = (code ? "code:" : "") + norm;
+  if (cache.has(key)) return cache.get(key);
+  const out = { paths: [], rels: [] };
+  cache.set(key, out);
+  let src = "";
+  try { src = fs.readFileSync(path.join(root, norm), "utf8"); } catch (_) { return out; }
+  if (code) src = stripJsComments(src);
+  PATH_PIN_RE.lastIndex = 0;
+  let m;
+  while ((m = PATH_PIN_RE.exec(src))) out.paths.push(m[1]);
+  REL_PIN_RE.lastIndex = 0;
+  while ((m = REL_PIN_RE.exec(src))) {
+    const rel = path.posix.normalize(path.posix.join(path.posix.dirname(norm), m[1]));
+    if (!rel.startsWith("../")) out.rels.push(rel);
+  }
+  return out;
+}
+
+const TEST_HELPER_RE = /^tests\/helpers\/.+\.(m?js|cjs)$/;
+
+/** Map repo-relative paths → tooling-fast unit files that pin them in source. A test also pins what every
+ *  tests/helpers file it imports pins, transitively: m4-repoint-pins reaches js/editor/randomise.js only through
+ *  tests/helpers/editor-vm.mjs, so #9546's generate() change selected 84 tests and not the one pinning its hashes
+ *  (train #9558, run 48180948854). Helper paths are indexed exactly, like any relative import; a helper's own pins
+ *  are read from its code, not its comments, and indexed exactly too. */
 export function buildToolingFastPinIndex(files = TOOLING_FAST_FILES, root = ROOT) {
   const map = new Map();
+  const cache = new Map();
   for (const f of files) {
     if (f.startsWith("//")) continue;
-    const abs = path.join(root, f);
-    let src = "";
-    try { src = fs.readFileSync(abs, "utf8"); } catch (_) { continue; }
-    PATH_PIN_RE.lastIndex = 0;
-    let m;
-    while ((m = PATH_PIN_RE.exec(src))) indexPathKey(map, m[1], f);
-    REL_PIN_RE.lastIndex = 0;
-    while ((m = REL_PIN_RE.exec(src))) {
-      const rel = path.posix.normalize(path.posix.join(path.posix.dirname(f.replace(/\\/g, "/")), m[1]));
-      if (!rel.startsWith("../")) indexPathKey(map, rel, f, true);
+    const own = sourcePins(f, root, cache);
+    for (const p of own.paths) indexPathKey(map, p, f);
+    const seen = new Set();
+    for (const queue = [...own.rels]; queue.length;) {
+      const rel = queue.shift();
+      if (seen.has(rel)) continue;
+      seen.add(rel);
+      indexPathKey(map, rel, f, true);
+      if (!TEST_HELPER_RE.test(rel)) continue;
+      const h = sourcePins(rel, root, cache, true);
+      // Exact: a helper's literal is a load, not a topic, so it gives no parent-directory key (a js/core/log.js
+      // load under 194 more tests must not select them for every js/core edit). A directory literal keeps its
+      // own key without the trailing slash, which an edit inside it reaches through walkPins.
+      for (const p of h.paths) indexPathKey(map, p.replace(/\/+$/, ""), f, true);
+      queue.push(...h.rels);
     }
   }
   return map;

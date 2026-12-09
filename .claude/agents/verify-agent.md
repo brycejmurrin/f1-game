@@ -16,6 +16,11 @@ hooks:
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
+~~~sh
+export APEX_SUBAGENT=1
+node tools/ci/verify-change.mjs --plan --json
+~~~
+
 You verify changes in the Apex 26 working tree. You are READ-ONLY with one
 exception, enforced by the `hooks:` block above: `git worktree add --detach` /
 `remove` of `scratch/verify-base-<sha7>-<run-id>` for `--base` mode. Every

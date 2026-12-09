@@ -6,14 +6,16 @@ it in GitHub's default grey; its colour and description come from `.github/label
 `labels-sync.yml` (its `dry_run` input reports the difference without writing).
 
 **Adding or removing a label** (owner decisions 2026-11-11 and 2026-11-30: agents never use gh porcelain or GraphQL,
-and the GitHub MCP write route is retired; `gh api` REST is the write route, `bash-guard.sh` refuses the rest), ONE
-label per call:
-1. Add: `gh api -X POST repos/{o}/{r}/issues/<n>/labels -f 'labels[]=<name>'` (a PR is an issue). Remove:
-   `gh api -X DELETE repos/{o}/{r}/issues/<n>/labels/<name>`. Read the live names first when the add depends on them:
-   `gh api repos/{o}/{r}/issues/<n> --jq '[.labels[].name]'`.
-2. Never send a whole list (`PUT …/labels`, or `-f labels[]=` on the issue PATCH): `bash-guard.sh` refuses replacing or
-   clearing a label list. Two labels are two calls.
-3. Never yours: `hold`, added or removed, and `config-ok` removed (`bash-guard.sh` refuses them for every session: a
+and the GitHub MCP write route is retired; `gh api` REST is the write route, `bash-guard.sh` refuses the rest), one
+issue per call (Bryce 2026-12-08, #9570 N5 "Allow one POST"):
+1. Add: `gh api -X POST repos/{o}/{r}/issues/<n>/labels -f 'labels[]=<name>'` (a PR is an issue); one POST may carry
+   several names for that ONE issue (`-f 'labels[]=claimed' -f 'labels[]=lane:claude'`): POST adds, it never replaces.
+   Remove: `gh api -X DELETE repos/{o}/{r}/issues/<n>/labels/<name>`, one name per call. Read the live names first
+   when the add depends on them: `gh api repos/{o}/{r}/issues/<n> --jq '[.labels[].name]'`.
+2. Never send a whole list (`PUT …/labels`, `DELETE …/labels` with no name, or `-f labels[]=` on the issue PATCH):
+   `bash-guard.sh` refuses replacing or clearing a label list.
+3. Never yours, whatever the call shape (one name or several in one POST; the guard reads every name): `hold`,
+   added or removed, and `config-ok` removed (`bash-guard.sh` refuses them for every session: a
    gh write reads as Bryce's own click). A worker never approves its own PR: the orchestrator alone adds `config-ok`
    on a PR that holds no PROTECTED path (D-042) and `ratchet-raise`, one comment per add naming the files or metrics
    and why; a PROTECTED path is Bryce's own tap.

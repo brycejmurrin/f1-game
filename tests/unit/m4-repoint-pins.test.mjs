@@ -35,7 +35,9 @@ test("TrackShape.rng streams and generate() designs are the base's, seed 0 still
   assert.deepEqual(take(1), ONE);
   assert.deepEqual(take(42), [0.6011037519201636, 0.44829055899754167, 0.8524657934904099, 0.6697340414393693, 0.17481389874592423, 0.5265925421845168]);
   assert.deepEqual(take(4294967295), [0.8964226141106337, 0.189478256739676, 0.7156526781618595, 0.9440599093213677, 0.8452364315744489, 0.5391399988438934]);
-  const GEN = { 7: "62cca2a", 1234: "f67f5b2", 99991: "b814cde7" };
+  // #9517 dropped the unread straightM key from generate()'s result; these are the base's hashes of the same designs
+  // without it (base f1d469e6: 62cca2a / f67f5b2 / b814cde7 with the key, the values below with it deleted).
+  const GEN = { 7: "18f5f8f5", 1234: "a3168ff9", 99991: "18acc9d" };
   for (const [seed, want] of Object.entries(GEN)) assert.equal(fnv(JSON.stringify(TR.generate(+seed))), want, `TrackRandom.generate(${seed})`);
 });
 

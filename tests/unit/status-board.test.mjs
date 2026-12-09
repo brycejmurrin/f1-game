@@ -3,7 +3,9 @@
 // renderBoard takes a hand-built model.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { GH_MAX_BUFFER, admitOf, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { GH_MAX_BUFFER, admitOf, boardSnapshot, changedRows, main, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -296,4 +298,50 @@ test("collect: a --dir without state.json still builds the board; admit floors a
   assert.equal(typeof renderBoard(model), "string");
   assert.equal(admitOf({ board: [], merged: [], now: NOW }).admit, 1);
   assert.equal(admitOf({ board: [{ land: true }], merged: [], now: NOW }).admit, 0);
+});
+
+test("--since <file> prints only rows whose state changed, plus admit; the plain call is unchanged (#9551 m3)", async () => {
+  const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
+  const dir = mkTmpDir("sb-since-");
+  const offline = () => ({ error: "offline" });
+  const board = (rows) => fs.writeFileSync(path.join(dir, "pr-board.json"), JSON.stringify({ rows }));
+  const pr = (number, extra = {}) => ({ number, title: `pr ${number}`, draft: true, ci: "running", ...extra });
+  fs.writeFileSync(path.join(dir, "state.json"), "{}");
+  fs.writeFileSync(path.join(dir, "sessions.json"), JSON.stringify([{ id: "session_a", title: "worker a", status_bucket: "working" }]));
+  const out = path.join(dir, "board.html"), snap = path.join(dir, "rows.json");
+  const run = (argv) => { const lines = []; assert.equal(main(argv, { gh: offline, now: NOW, log: (l) => lines.push(l) }), 0); return lines; };
+  // The admit and archive lines main prints, derived from the same offline model it builds.
+  const expected = () => {
+    const m = collect(dir, { gh: offline, now: NOW }), a = admitOf(m);
+    return { admit: `admit ${a.admit} (${a.rate} merges/h over 6 h, ${a.landQ} landing, ${a.activeDrafts} active drafts)`,
+      archive: archiveLine(archiveRows(m)) };
+  };
+
+  // Plain call: the same three lines as before the flag existed, and no snapshot written.
+  board([pr(1), pr(2)]);
+  const plain = run(["--dir", dir, "--out", out]);
+  const e1 = expected();
+  assert.deepEqual(plain, [`${out}: 2 PRs, 0 batches, 0 merged 24h, tip unknown`, e1.admit, e1.archive]);
+  assert.equal(fs.existsSync(snap), false);
+
+  // First --since: no file, every row is new; the file is written (both flag spellings parse).
+  const first = run([`--dir=${dir}`, "--out", out, "--since", snap]);
+  assert.deepEqual(first, [`${out}: 3 changed rows since ${snap}, tip unknown`,
+    "+ #1 draft ci=running · pr 1", "+ #2 draft ci=running · pr 2", "+ session session_a working · worker a", e1.admit]);
+
+  // Second snapshot: #1 went green and ready, #2 closed, #3 opened; the session did not move.
+  board([pr(1, { draft: false, ci: "success" }), pr(3)]);
+  const second = run(["--dir", dir, "--out", out, `--since=${snap}`]);
+  const e2 = expected();
+  assert.deepEqual(second, [`${out}: 3 changed rows since ${snap}, tip unknown`,
+    "~ #1 draft ci=running · pr 1 -> ready ci=success · pr 1",
+    "+ #3 draft ci=running · pr 3",
+    "- #2 draft ci=running · pr 2",
+    e2.admit,
+  ]);
+  // Nothing moved: only the header and admit.
+  assert.deepEqual(run(["--dir", dir, "--out", out, "--since", snap]), [`${out}: 0 changed rows since ${snap}, tip unknown`, e2.admit]);
+  assert.deepEqual(changedRows(boardSnapshot({ board: [pr(9)] }), boardSnapshot({ board: [pr(9)] })), []);
+  // A typo is a usage error, not a silent full board.
+  assert.throws(() => main(["--sinse", snap], { gh: offline, now: NOW, log: () => {} }), (e) => e.exitCode === 2);
 });

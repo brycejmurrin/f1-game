@@ -86,6 +86,7 @@
     "FrameLights",
     "Frustum",
     "GameAudioMix",
+    "GameAudioCtx",
     "GameAudioCues",
     "GameAudioRadioFx",
     "GameAudioSignal",

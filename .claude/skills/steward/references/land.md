@@ -13,8 +13,13 @@ Read when you need the detail behind SKILL.md §Land (the steps themselves are t
   Removing and re-adding `land` re-gates a stale `gate` by hand; `land.yml` also re-gates on a `config-ok` click (on a
   `land` PR), on a schedule, and on a PR-body edit that changes a Plan checklist line, a heading or the train manifest.
   A Hand-off or prose edit re-gates nothing, and no edit cancels a gate already running (#6536 R3).
-- Route: `node tools/ci/ship-pr.mjs --pr <n>` (runs ready-gate; prints the next two calls), then
-  `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` alone ([`labels.md`](labels.md)).
+- Route: ONE call after `unsubscribe_pr_activity`: `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff`
+  (#9585). It runs ready-gate, flips ready, adds `land` alone ([`labels.md`](labels.md)), then ONE body PATCH ticks the
+  `land:` item and writes `head:` and `owner: landing <you> until +4h`, and prints the `UNOWNED #<n> <head7>` line to
+  send and any `trig_…` check-in to `delete_trigger`; a re-run writes nothing. It replaces the hand chain
+  (`ci-watch` → `gh-body --tick` → `ship-pr --apply` → `gh-body --set owner/head` → send → delete). Without `--apply`
+  (Cursor, Codex, Grok) it prints the two `gh api` calls. Read the result back with `node tools/ci/pr-line.mjs <n>`
+  (head, draft/ready, labels, `merged_at`); a lapsed lease is renewed with `gh-body --pr <n> --lease 4h`.
 - PR body: name another PR without a closing keyword (`fix`/`close`/`resolve` and their -s/-d forms, colon or not, before
   `#N`): merging closes that PR too. Write "fixed by #N" or "see #N"; ship-pr refuses the rest (`closing-refs.mjs`, #5929).
 - Arming: one PR per run, skipped when the deploy tip moved since its `gate` evaluation; the `retry` job dispatches a
@@ -34,7 +39,8 @@ Read when you need the detail behind SKILL.md §Land (the steps themselves are t
 ## Review
 
 A diff touching `js/`, `css/`, `index.html` or `sw.js`: while the FIRST floor runs, run agent `pr-reviewer` on the
-local diff (`git diff origin/claude/f1-game-project-26h3ng...`), so accepted findings join the first push (retro r2 row 9: a
+local diff (`git diff origin/claude/f1-game-project-26h3ng...`; with no PR yet its header is `REVIEW #0 @ <local sha7>`,
+`.claude/agents/pr-reviewer.md` §Return format), so accepted findings join the first push (retro r2 row 9: a
 review after the push cost a second floor and CI round); tick `- [x] review: <n> findings, <k> accepted (<reviewed sha>)`; accepted findings go in ONE
 push, whose draft run then gates the flip (steward §Land 1). Advisory: no gate row, no label (Bryce's `decision: A1`, PR #6377;
 blocking is re-decided after 2 weeks). Bryce's own `land` skips it: when the PR timeline has a `labeled land` event

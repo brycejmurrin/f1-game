@@ -64,6 +64,14 @@
   // every lit surface draws nothing — while textured/emissive ones still draw.
   // 16 lamps = 64 rows (LightBudget.LITE). Same _liteGpu gate as antialias/outputType in tlx.js.
 
+  // A frame slot's track-lamp index (tlx-shadow.js lampTrackIndex, cached once found), -1 without it. Not a
+  // closure in updateView: that runs per pass, and a fresh closure each is GC churn (#3115 F8, #9568 m2).
+  let _lampTrackFn = null;
+  function _trackOf(frame, idx) {
+    const fn = _lampTrackFn || (_lampTrackFn = (window.TLXShaders && window.TLXShaders.lampTrackIndex) || null);
+    return fn ? fn(frame.allLights, frame.lights, idx, frame.tailStart | 0) : -1;
+  }
+
   function lit(THREE, TSL, ctx) {
     // Read from ctx so the cap is decided at factory time, BEFORE the TSL graph
     // is built: the Loop bounds and the CPU-side arrays must agree, and both
@@ -542,11 +550,7 @@
           if (_lampOn) U.lampShadowVP.value.fromArray(SHD.S.lampLightVP);
           U.lampShadowOn.value = _lampOn ? 1 : 0;
           U.lampShadowIdx.value = SHD.S.lampIdx;
-          const _trackOf = (idx) => {
-            const fn = window.TLXShaders && window.TLXShaders.lampTrackIndex;
-            return fn ? fn(frame.allLights, frame.lights, idx, frame.tailStart | 0) : -1;
-          };
-          if (U.lampShadowTrack) U.lampShadowTrack.value = _trackOf(SHD.S.lampIdx);
+          if (U.lampShadowTrack) U.lampShadowTrack.value = _trackOf(frame, SHD.S.lampIdx);
           const _sc = typeof LampBake !== "undefined" ? LampBake.shadowCol(frame, _lampOn ? SHD.S.lampIdx : -1, _bakeShScr) : _bakeShScr;
           U.bakeShCol.value.set(_sc[0], _sc[1], _sc[2]);
           if (LAMPXX) {
@@ -555,7 +559,7 @@
             if (on0) U.lampXVP0.value.fromArray(a.lightVP);
             if (on1) U.lampXVP1.value.fromArray(b.lightVP);
             U.lampXP.value.set(a.idx, b.idx, on0 ? 1 : 0, on1 ? 1 : 0);
-            if (U.lampXTrack) U.lampXTrack.value.set(_trackOf(a.idx), _trackOf(b.idx));
+            if (U.lampXTrack) U.lampXTrack.value.set(_trackOf(frame, a.idx), _trackOf(frame, b.idx));
             const hasLB = typeof LampBake !== "undefined";
             let c = hasLB ? LampBake.shadowCol(frame, on0 ? a.idx : -1, _bakeShScr) : _bakeShScr;
             U.bakeShColX0.value.set(c[0], c[1], c[2]);

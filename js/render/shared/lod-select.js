@@ -1,5 +1,7 @@
 /* Apex 26 — LodSelect (#6547 step 6): THE per-frame cell pick for instanced batches. Pure: no renderer, no GL, no
- * allocation per call. GLX cullInstances calls select(); TLX and WGX adopt it in step 7.
+ * allocation per call. GLX and TLX cullInstances call select() (TLX since step 7); WGX keeps
+ * InstCells.collectVisible (D-049 freezes WGX). In BOTH the webgl2 and three DEFERRED groups, so a TLX tab that later
+ * loads GLX (fallback, the WebGL2 VR path) injects it twice: a `var`, as the other twice-injected globals.
  *
  * A cell survives when its AABB passes the frustum (the caller's aabbInFrustum) and the radial budget
  * (Frustum.radialCulled: draw-distance cap + fog wall), in SOURCE ORDER (the resident pack, prefix and cell-set
@@ -16,7 +18,7 @@
  */
 "use strict";
 
-const LodSelect = (function () {
+var LodSelect = (function () {
   const REF = Object.freeze({ hPx: 393 * 3, fovY: Math.PI / 3, tanHalf: Math.tan(Math.PI / 6) });
   const HYST_IN = 1 / 0.9, HYST_OUT = 1 / 1.1;   // finer only inside -10 % of the distance, coarser only past +10 %
 

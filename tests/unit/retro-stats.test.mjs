@@ -1,14 +1,19 @@
 // retro-stats (#8584 R2) — the four retro measurements on fixtures: a faked git for the sync merge-tree replay, a saved
 // Actions jobs page for queue waits, a saved boarding file (the `--save` shape) for train boarding gaps, and a hand-built
 // list_events page for the transcript tallies. Pure functions plus one CLI run on the offline fixture; under a second.
+import "../helpers/git-fixture-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pct, dur, landingMerge, isSync, replay, conflictReplay, renderConflicts, queueWaits, renderQueue, boardingGaps, renderBoarding,
-  fetchBoarding, transcriptStats, parseArgs } from "../../tools/ci/retro-stats.mjs";
+  fetchBoarding, transcriptStats, parseArgs, deployRefLag, staleRefMessage } from "../../tools/ci/retro-stats.mjs";
+import { DEPLOY } from "../../tools/ci/github-api.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
 
 const FIX = path.join(ROOT, "tests/unit/fixtures/retro-stats");
 const json = (f) => JSON.parse(fs.readFileSync(path.join(FIX, f), "utf8"));
@@ -122,4 +127,40 @@ test("CLI: usage errors exit 2; boarding --from reads the fixture offline", () =
   assert.equal(r.stdout.split("\n").filter((l) => l.startsWith("#9314 ")).join("|"), "#9314 land 06:32Z → train #9381 10:58Z: 4.4h");
   const bad = spawnSync(process.execPath, ["tools/ci/retro-stats.mjs", "queue"], { cwd: ROOT, encoding: "utf8" });
   assert.equal(bad.status, 2);
+});
+
+test("conflicts: a local origin/<deploy> that lags its remote is refused naming the fetch, never a silent 0 (#9551 m2)", () => {
+  const tmp = mkTmpDir("retro-stats-lag-");
+  const bare = path.join(tmp, "remote.git"), work = path.join(tmp, "work");
+  fs.mkdirSync(bare); fs.mkdirSync(work);
+  gitIn(bare)("init", "-q", "--bare");
+  const g = initRepo(work, { branch: DEPLOY });
+  g("remote", "add", "origin", bare);
+  fs.writeFileSync(path.join(work, "f.txt"), "1"); commitAll(work, "one");
+  g("push", "-q", "origin", DEPLOY);
+  g("fetch", "-q", "origin", DEPLOY);
+  assert.equal(deployRefLag({ cwd: work }).stale, false);
+  // The remote moves on; the local origin/<deploy> is not fetched.
+  fs.writeFileSync(path.join(work, "f.txt"), "2"); commitAll(work, "two");
+  g("push", "-q", "origin", `HEAD:refs/heads/${DEPLOY}`);
+  g("update-ref", `refs/remotes/origin/${DEPLOY}`, "HEAD~1");
+  const lag = deployRefLag({ cwd: work });
+  const sha = (rev) => g("rev-parse", rev).trim();
+  assert.deepEqual(lag, { local: sha("HEAD~1"), remote: sha("HEAD"), stale: true });
+  // The message names both shas and the exact fetch (the first backticked command), then the --ref way out.
+  const msg = staleRefMessage(lag);
+  assert.equal(msg.split("`")[1], `git fetch origin ${DEPLOY}`);
+  assert.equal(msg.split(" ").filter((w) => w === lag.local.slice(0, 8) || w === "--ref").length, 2, msg);
+  const cli = (...args) => nodeRun(path.join(ROOT, "tools/ci/retro-stats.mjs"), ["conflicts", ...args], {}, { cwd: work });
+  const refused = cli();
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.equal(refused.stderr, `${msg}\n`);
+  assert.equal(refused.stdout, "", "a refused replay prints no = conflicts line");
+  // An explicit --ref is the caller's choice: no check, the replay runs (two plain commits: no PR landed).
+  const pinned = cli("--ref", "HEAD");
+  assert.equal(pinned.status, 0, pinned.stderr);
+  assert.equal(pinned.stdout, `${renderConflicts([])}\n`);
+  // An unreadable remote: unknown, so the caller warns instead of refusing.
+  g("remote", "set-url", "origin", path.join(tmp, "missing.git"));
+  assert.equal(deployRefLag({ cwd: work }).stale, null);
 });

@@ -26,10 +26,14 @@ function minSampleSpan() {
 
 const titleSource = fs.readFileSync(path.join(ROOT, "js/ui/title-flow.js"), "utf8");
 const deepLinkSource = fs.readFileSync(path.join(ROOT, "js/ui/deep-link.js"), "utf8");
+const sessionEntrySource = fs.readFileSync(path.join(ROOT, "js/race/session-entry.js"), "utf8");
+// GameModes (#9562): the title doors' flow/session writer, eager beside SessionEntry.
+const ensureGameModes = (ctx) => { if (vm.runInContext("typeof GameModes", ctx) === "undefined") vm.runInContext(sessionEntrySource, ctx, { filename: absSrc("js/race/session-entry.js") }); };
 function titleConsume(ctx) {
   ctx.titleTransition = 0;   // standalone consumption has no queued title navigation
   // consumeGhostHash stages through the real DeepLink.stageChallenge (#6884 A3).
   if (vm.runInContext("typeof DeepLink", ctx) === "undefined") vm.runInContext(deepLinkSource, ctx, { filename: absSrc("js/ui/deep-link.js") });
+  ensureGameModes(ctx);
   return vm.runInContext(fnSource(titleSource, "function titleIsLive(") + "\n(" +
     fnSource(titleSource, "async function consumeGhostHash()") + ")", ctx);
 }
@@ -462,6 +466,7 @@ async function queuedTitleLinkHarness() {
   h.ctx.DeepLink = { create() {} };
   h.ctx.deps = { vt: (fn) => transitions.push(() => h.ctx.vt(fn)),
     restoreFreePlaySelection() {}, careerUi: {}, refreshTitle() {}, ensureNet() {} };
+  ensureGameModes(h.ctx);
   vm.runInContext(titleSource, h.ctx);
   const api = vm.runInContext("TitleFlow.create(G, deps)", h.ctx);
   await Promise.resolve();   // settle create's initial no-link read before setting a test link

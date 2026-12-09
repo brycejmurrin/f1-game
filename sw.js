@@ -817,6 +817,7 @@ async function precacheAssetLists() {
     "js/render/three/tlx-xr.js",
     "js/render/three/tlx-debug.js",
     "js/render/three/tlx-softblit.js",
+    "js/render/shared/lod-select.js",
     "js/render/three/tlx.js",
     // LAZY_RACE — race payload every race needs
     "js/data/garage-entrance-motion.js",
@@ -915,6 +916,7 @@ async function precacheAssetLists() {
     "js/audio/mix-duck.js",
     "js/audio/cues.js",
     "js/audio/venue.js",
+    "js/audio/engine-ctx.js",
     "js/audio/engine.js",
     "js/audio/music-db.js",
     "js/audio/music-lib.js",
