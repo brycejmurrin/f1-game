@@ -1,6 +1,6 @@
 # pr-reviewer calibration replay (2026-11-24)
 
-Kind: measurement · Re-measure-by: 2026-12-08
+Kind: measurement · Re-measure-by: 2026-12-23 (re-measured 2026-12-09, below; the A2/A0 call is pending with Bryce)
 
 Bryce's `decision: A1` (PR #6377, comment 7145323212) adds the advisory `.claude/agents/pr-reviewer.md`, with a
 two-week pilot. Before it ran on a live PR, the card was replayed read-only on the reds the proposal names
@@ -37,3 +37,14 @@ row pointed at a real red or at a real behaviour change.
 - The verdicts are judgement calls by the replaying agents and were not re-verified. The pilot's live
   `review: <n> findings, <k> accepted` Plan lines are the real measure. At Re-measure-by, count catches that CI
   missed and the acceptance rate (the A2 threshold is 50% or more), then decide A2 or A0 (`PROCESS-REVIEW-2026-11-24.md` §4a).
+
+## Re-measure 2026-12-09
+
+Counted with `gh api` REST `search/issues` (`repo:brycejmurrin/f1-game is:pr is:merged "findings" "accepted" in:body
+merged:>=2026-11-24`, 767 hits, 8 pages), keeping the last `review: <n> findings, <k> accepted` line in each body.
+
+- 633 merged PRs (#6403 to #9296) carry the line; 557 of them report at least one finding.
+- 2558 findings, 517 accepted: an acceptance rate of about 20%, below the 50% A2 threshold.
+- Catches CI missed are not counted: the Plan line does not say whether CI would have caught a finding, so that half
+  of the A2 test needs a per-PR read (measure pending).
+- The A2-or-A0 call is Bryce's (`PROCESS-REVIEW-2026-11-24.md` §4a); this note decides nothing.
