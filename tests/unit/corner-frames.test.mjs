@@ -22,6 +22,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 
 const require = createRequire(import.meta.url);
 const CF = require("../../tools/track/corner-frames.cjs");
@@ -81,6 +82,37 @@ test("corner-frames: label parsing names the corners a comment means", () => {
   assert.equal(lab[6].head, null);
 });
 
+test("corner-frames finds the actual bankZones property after prose and other arrays", () => {
+  const source = `
+    // The bankZones stay separate from the dressing.
+    const def = {
+      dressingExclusions: [
+        { s0: 0, s1: 1 },
+      ],
+      /*
+      bankZones: [
+        { frac: .1 }, // T1 in the example
+      ],
+      */
+      bankZones: [
+        // Older station was { frac: .2 } at T2.
+        { frac: .3, angleDeg: 3, widthM: 120 }, // T3
+        { turn: 4, angleDeg: 3, widthM: 120 },
+      ],
+      anotherArray: [
+        { frac: .5 }, // T5 belongs to another array
+      ],
+    };`;
+  assert.deepEqual(CF.bankZoneComments(source), ["T3", ""]);
+
+  const tracks = CF.context();
+  const comments = (id) => CF.bankZoneComments(readFileSync(new URL(`../../js/circuits/${id}.js`, import.meta.url), "utf8"));
+  const bahrain = tracks.LIST.find((def) => def.id === "bahrain");
+  assert.equal(comments(bahrain.id).length, bahrain.bankZones.length);
+  assert.equal(comments("silverstone")[0], "Loop");
+  assert.equal(comments("monza")[1], "T6 Lesmo 1, between both curvature peaks");
+});
+
 // Sub-PEAK_K kinks (#5287): a numbered corner gentler than PEAK_K passes only on
 // its OWN local curvature extremum within TURN_M — never by being near nothing.
 test("corner-frames: the four real sub-threshold kinks count as on their corner", () => {
@@ -136,6 +168,34 @@ test("broad turn-anchored banks measure their own peak beside taller neighbours"
     const row = rows.find(r => r.stable === `spa|bank:turn${turn}`);
     assert.ok(row && row.offsetM <= 2, `T${turn}: ${row?.detail}`);
   }
+});
+
+test("a named fraction bank measures its own peak beside a taller neighbour", () => {
+  const banks = CF.audit(["cota", "sepang", "mexico"]).filter(row => row.kind === "bank");
+  for (const [key, turn, maxOffset] of [
+    ["cota|bank:frac0.23206", 6, 5],
+    ["cota|bank:frac0.25896", 7, 2],
+    ["sepang|bank:frac0.66", 11, CF.BANK_M],
+  ]) {
+    const row = banks.find(bank => bank.stable === key);
+    assert.ok(row && !row.bad && row.offsetM <= maxOffset, `${key}: ${row?.detail}`);
+    assert.match(row.detail, new RegExp(`claims T${turn} builds`));
+  }
+  const link = banks.find(bank => bank.stable === "mexico|bank:frac0.7311");
+  assert.ok(link && !link.bad && link.offsetM === 0, link?.detail);
+  assert.match(link.detail, /claims T11-T12 link, builds at 0\.7313/);
+});
+
+test("an explicitly named adjacent-turn link measures the forward interval including wrap", () => {
+  const turns = [.04, .20, .60, .95];
+  assert.equal(CF.bankLinkGap("T2-T3 link", turns, .35), 0);
+  assert.ok(Math.abs(CF.bankLinkGap("T2-T3 link", turns, .65) - .05) < 1e-9);
+  assert.equal(CF.bankLinkGap("T4-T1 link", turns, .99), 0);
+  assert.equal(CF.bankLinkGap("T4-T1 link", turns, .01), 0);
+  assert.ok(Math.abs(CF.bankLinkGap("T4-T1 link", turns, .94) - .01) < 1e-9);
+  assert.ok(Math.abs(CF.bankLinkGap("T4-T1 link", turns, .05) - .01) < 1e-9);
+  assert.equal(CF.bankLinkGap("T2-T3 sweep", turns, .35), null);
+  assert.equal(CF.bankLinkGap("T1-T3 link", turns, .35), null);
 });
 
 // #5652 close-out (Bryce: "Allow-list all 3"): every baselined offender carries a reason, and the
