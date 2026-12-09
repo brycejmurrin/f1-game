@@ -213,6 +213,7 @@ function bootLit({ lampIdx = 2, extras = false } = {}) {
   const ctx = vm.createContext(withTlxUtil({ window: {}, Log: { warn() {} }, Float32Array, Math, Array, Object, Number }));
   for (const f of ["js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/shared/assets.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   vm.runInContext(read("js/render/three/tsl-road-marks.js"), ctx, { filename: absSrc("js/render/three/tsl-road-marks.js") });
+  vm.runInContext(read("js/render/three/tsl-pbr.js"), ctx, { filename: absSrc("js/render/three/tsl-pbr.js") });
   vm.runInContext(read("js/render/three/tsl-lit.js"), ctx, { filename: absSrc("js/render/three/tsl-lit.js") });
   const holder = (value) => ({ value, setGroup() { return this; } });
   const TSL = new Proxy({}, { get: (t, k) => (k === "uniform" || k === "uniformArray" ? holder : mk()) });

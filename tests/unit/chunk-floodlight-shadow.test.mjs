@@ -17,7 +17,7 @@ import { ROOT, read } from "../helpers/root.mjs";
 
 function loadShaders(ctx) {
   for (const f of ["js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/shared/light-budget.js",
-    "js/render/three/tlx-shadow.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-lit.js"])
+    "js/render/three/tlx-shadow.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   return ctx;
 }
@@ -95,6 +95,7 @@ vm.runInThisContext(read("js/lighting/knobs.js"), { filename: absSrc("js/lightin
 vm.runInThisContext(read("js/render/shared/post-common.js"), { filename: absSrc("js/render/shared/post-common.js") });
 vm.runInThisContext(read("js/render/three/tsl-chunks.js"), { filename: absSrc("js/render/three/tsl-chunks.js") });
 vm.runInThisContext(read("js/render/three/tsl-road-marks.js"), { filename: absSrc("js/render/three/tsl-road-marks.js") });
+vm.runInThisContext(read("js/render/three/tsl-pbr.js"), { filename: absSrc("js/render/three/tsl-pbr.js") });
 vm.runInThisContext(read("js/render/three/tsl-lit.js"), { filename: absSrc("js/render/three/tsl-lit.js") });
 
 function depthTex(size) {

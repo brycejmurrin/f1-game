@@ -112,7 +112,7 @@ globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {
 const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.webgpu.min.js")).href);
 for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js",
   "js/render/three/tsl-chunks.js", "js/render/three/tsl-gi.js", "js/render/three/tsl-post.js", "js/render/three/tsl-aa.js",
-  "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-lit.js",
+  "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js",
   "js/render/three/tsl-sky.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 
@@ -427,7 +427,7 @@ test("cloudShadowHi is an APEX key with a Graphics details row; the map is on on
   assert.equal(phone.feature("cloudShadowHi"), false);
   assert.equal(phone.supportsOption("cloudShadowHi"), false);
   assert.equal(phone.presetRule("cloudShadowHi"), null);
-  assert.match(read("js/render/three/tsl-lit.js"), /GfxQuality\.feature\("cloudShadowHi"\)/);
+  assert.match(read("js/render/three/tsl-pbr.js"), /GfxQuality\.feature\("cloudShadowHi"\)/);
 });
 
 async function litCloudWgsl(t, mode, feat = "cloudShadowHi") {

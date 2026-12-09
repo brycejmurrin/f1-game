@@ -22,8 +22,8 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const read = (rel) => fs.readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
 const GLSL = { chunks: read("js/render/glx/shaders/glsl-chunks.js"), lit: read("js/render/glx/shaders/glsl-lit.js"), post: read("js/render/glx/shaders/glsl-post.js") };
 const WGSL = { chunks: read("js/render/webgpu/wgsl-chunks.js"), post: read("js/render/webgpu/wgsl-post.js") };
-const TSL = { lit: read("js/render/three/tsl-lit.js"), post: read("js/render/three/tsl-post.js") };
-const tslFile = (src) => ({ filename: absSrc(src === TSL.lit ? "js/render/three/tsl-lit.js" : "js/render/three/tsl-post.js") });
+const TSL = { pbr: read("js/render/three/tsl-pbr.js"), post: read("js/render/three/tsl-post.js") };
+const tslFile = (src) => ({ filename: absSrc(src === TSL.pbr ? "js/render/three/tsl-pbr.js" : "js/render/three/tsl-post.js") });
 
 // ---- the reference: plain JS, written from the maths, not from any copy ----
 const ACES = { a: 2.51, b: 0.03, c: 2.43, d: 0.59, e: 0.14 };   // the shipped coefficients (knobs / wgx.js)
@@ -97,7 +97,7 @@ const tslAces = () => {
   const { acesTonemap } = tsl(TSL.post, "const acesTonemap = (x0) => {", ".add(C.acesE)), 0.0, 1.0);\n    };", ["acesTonemap"], { C });
   return (x) => val(acesTonemap(new N(x)));
 };
-const tslBrdf = () => tsl(TSL.lit, "const D_GGX = Fn(", "{ name: \"a\", type: \"float\" }, { name: \"viewRoot\", type: \"float\" }] });", ["D_GGX", "smithViewRoot", "V_SmithGGX"]);
+const tslBrdf = () => tsl(TSL.pbr, "const D_GGX = Fn(", "{ name: \"a\", type: \"float\" }, { name: \"viewRoot\", type: \"float\" }] });", ["D_GGX", "smithViewRoot", "V_SmithGGX"]);
 
 // ---- comparison ----
 const close = (got, want) => Math.abs(got - want) <= 1e-9 * Math.max(1, Math.abs(want));
@@ -136,7 +136,7 @@ test("V_SmithGGX: three copies agree (TSL takes its view root from smithViewRoot
 });
 
 test("F_Schlick: three copies agree, one channel at a time", () => {
-  const { F_Schlick } = tsl(TSL.lit, "const F_Schlick = Fn(", "{ name: \"f0\", type: \"vec3\" }, { name: \"f90\", type: \"float\" }] });", ["F_Schlick"]);
+  const { F_Schlick } = tsl(TSL.pbr, "const F_Schlick = Fn(", "{ name: \"f0\", type: \"vec3\" }, { name: \"f90\", type: \"float\" }] });", ["F_Schlick"]);
   agree("F_Schlick", grid(UNIT, [0.02, 0.04, 0.56, 1], [0, 0.45, 1]), REF.schlick, {
     glsl: leaf(GLSL.lit, "F_Schlick"), wgsl: leaf(WGSL.chunks, "F_Schlick"), tsl: (v, f0, f90) => val(F_Schlick(v, f0, f90)),
   });

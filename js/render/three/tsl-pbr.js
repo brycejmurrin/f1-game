@@ -1,0 +1,99 @@
+/* Apex 26 — BRDF and cloud-shadow leaves for the TLX lit factory.
+ * Build these nodes at the same point as the former inline definitions. */
+(function () {
+  "use strict";
+
+  function pbr({ TSL, U, PI, vnoise }) {
+    const { Fn, max, sqrt, float, vec2, vec3, If, fract, dot, floor, mix, cameraPosition, smoothstep } = TSL;
+    /* BRDF leaves (js/render/glx/shaders/glsl-lit.js) — plain node composition, inlined */
+    // LAYOUT, not style. Each lobe (lamp, lamp clearcoat, sun, sun clearcoat)
+    // and both env Fresnels inlined its own copy, and the fx program inlined
+    // the set again. Pure arguments only — the same rule as apexMatBumpHeight.
+    // GGX_A_MIN (#7604, #7437 row 3, D2 A): the 1e-6 floor below engages under a = 0.02375
+    // (roughness 0.154) and there made smoother surfaces DIMMER (a puddle at 0.02 peaked at
+    // 0.16, not 2e6). Floor a just above it: bit-identical for every a >= 0.024, and the
+    // peak never falls as a surface gets smoother. Same constant in GLX and WGX.
+    const D_GGX = Fn(([NoH, aIn]) => {
+      const a = max(aIn, 0.024);
+      const a2 = a.mul(a);
+      const d = NoH.mul(NoH).mul(a2.sub(1.0)).add(1.0);
+      return a2.div(max(d.mul(d).mul(PI), 1e-6));
+    }).setLayout({ name: "apexGgx", type: "float", inputs: [
+      { name: "NoH", type: "float" }, { name: "a", type: "float" }] });
+    // Height-correlated Smith visibility (folds in 1/(4 NoL NoV)).
+    // The view root stays a JS arrow: the lamp loop caches it in a sentinel
+    // and passes it in, so a layout here would compile the sqrt twice.
+    const smithViewRoot = (NoV, a) => {
+      const a2 = a.mul(a);
+      return sqrt(NoV.mul(NoV).mul(a2.oneMinus()).add(a2));
+    };
+    const V_SmithGGX = Fn(([NoV, NoL, a, viewRoot]) => {
+      const a2 = a.mul(a);
+      const gv = NoL.mul(viewRoot);
+      const gl = NoV.mul(sqrt(NoL.mul(NoL).mul(a2.oneMinus()).add(a2)));
+      return float(0.5).div(max(gv.add(gl), 1e-5));
+    }).setLayout({ name: "apexSmithGGX", type: "float", inputs: [
+      { name: "NoV", type: "float" }, { name: "NoL", type: "float" },
+      { name: "a", type: "float" }, { name: "viewRoot", type: "float" }] });
+    // Roughness-aware Schlick (f90 capped by the caller — Frostbite trick).
+    const F_Schlick = Fn(([VoH, f0, f90]) => {
+      const v = VoH.oneMinus();
+      const v2 = v.mul(v);
+      return f0.add(vec3(f90).sub(f0).mul(v2.mul(v2).mul(v)));
+    }).setLayout({ name: "apexSchlick", type: "vec3", inputs: [
+      { name: "VoH", type: "float" }, { name: "f0", type: "vec3" }, { name: "f90", type: "float" }] });
+
+    /* cloud shadows (js/render/glx/shaders/glsl-lit.js) */
+    // 2-octave FBM (per-pass tuning — matches LIT's cloudFBM, unrolled).
+    // edge0 = the smoothstep's lower edge at the call site. Octave 2 adds at
+    // most 0.25, so when s1 + 0.2501 <= edge0 the smoothstep is 0 whatever it
+    // adds: return s1 (also <= edge0) and skip that vnoise. Exact — the same
+    // 0 out, and the same s1 + s2 sum otherwise. Skips 50/24/9/0 % of samples
+    // at cloud cover 0.1/0.3/0.5/>=0.7, 10 % of mist samples (no derivatives).
+    const cloudFBM = (pIn, edge0) => {
+      const c = vnoise(pIn).mul(0.5).toVar();
+      If(c.add(0.2501).greaterThan(edge0), () => {
+        c.addAssign(vnoise(pIn.mul(2.03).add(1.7)).mul(0.25));
+      });
+      return c;
+    };
+    // APEX cloudShadowHi (#7919 m3): sky-family fbm (127.1/311.7, tsl-sky.js). Off, this branch is not built.
+    const CLOUD_HI = (() => { try { return GfxQuality.feature("cloudShadowHi") === true; } catch (_) { return false; } })();
+    const skyHash2 = !CLOUD_HI ? null : Fn(([pIn]) => {
+      const p = fract(vec2(pIn).mul(vec2(127.1, 311.7))).toVar(); p.addAssign(dot(p, p.add(34.5))); return fract(p.x.mul(p.y));
+    }).setLayout({ name: "apexLitSkyHash2", type: "float", inputs: [{ name: "pIn", type: "vec2" }] });
+    const skyVn = !CLOUD_HI ? null : Fn(([pIn]) => {
+      const i = floor(pIn), f = fract(pIn).toVar(); f.assign(f.mul(f).mul(f.mul(-2.0).add(3.0)));
+      const a = skyHash2(i), b = skyHash2(i.add(vec2(1, 0))), c = skyHash2(i.add(vec2(0, 1))), d = skyHash2(i.add(vec2(1, 1)));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }).setLayout({ name: "apexLitSkyVn", type: "float", inputs: [{ name: "pIn", type: "vec2" }] });
+    const skyFbm = !CLOUD_HI ? null : Fn(([pIn]) => {
+      const p = vec2(pIn).toVar(), s = skyVn(p).mul(0.5).toVar();
+      p.mulAssign(2.02); s.addAssign(skyVn(p).mul(0.25)); p.mulAssign(2.02); s.addAssign(skyVn(p).mul(0.125)); p.mulAssign(2.02); s.addAssign(skyVn(p).mul(0.0625)); return s;
+    }).setLayout({ name: "apexLitSkyFbm", type: "float", inputs: [{ name: "pIn", type: "vec2" }] });
+    const cloudShadow = Fn(([wpIn]) => {
+      const wp = vec3(wpIn).toVar();
+      const res = float(0.0).toVar();
+      If(U.cloudCover.greaterThan(0.001).and(U.sunDir.y.greaterThan(0.06)), () => {
+        // divisor floored at 0.15 (grazing-sun stripe fix — see js/render/glx/shaders/glsl-lit.js)
+        const t = float(360.0).sub(wp.y).div(max(U.sunDir.y, 0.15));
+        if (CLOUD_HI) { // sun-ray hit on y=360, in the sky's cp: dir.xz/up*0.42 + drift1 (glsl-sky.js)
+          const hit = wp.xz.add(U.sunDir.xz.mul(t)), cT = U.time.mul(U.cloudSpeed);
+          const cp = hit.sub(vec2(cameraPosition.x, cameraPosition.z)).div(max(float(360.0).sub(cameraPosition.y), float(1.0))).mul(0.42).add(vec2(cT.mul(0.0028), cT.mul(0.0011)));
+          res.assign(smoothstep(float(0.50).sub(U.cloudCover.mul(0.42)), 0.84, skyFbm(cp)));
+        } else {
+          const cT = U.time.mul(U.cloudSpeed);
+          const cp = wp.xz.add(U.sunDir.xz.mul(t)).mul(0.0052)
+            .add(vec2(cT.mul(0.012), cT.mul(0.005)));
+          const lo = float(0.54).sub(U.cloudCover.mul(0.40)).toVar();
+          const c = cloudFBM(cp, lo);
+          res.assign(smoothstep(lo, 0.92, c).mul(U.cloudCover));
+        }
+      });
+      return res;
+    });
+    return { D_GGX, smithViewRoot, V_SmithGGX, F_Schlick, CLOUD_HI, cloudFBM, cloudShadow };
+  }
+
+  window.TLXShaders = Object.assign(window.TLXShaders || {}, { pbr });
+})();
