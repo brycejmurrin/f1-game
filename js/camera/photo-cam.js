@@ -44,14 +44,14 @@ const freeCam = typeof FreeCam !== "undefined"
   ? FreeCam.create(G, { photoState, enter: enterPhotoMode, exit: exitPhotoMode, publish: () => updatePhotoCam(0), releaseKeys: releasePhotoInput })
   : null;
 
-function initPhotoCam() {
+function initPhotoCam(initialFov) {
   photoCam.pos[0] = G.camEye[0]; photoCam.pos[1] = G.camEye[1]; photoCam.pos[2] = G.camEye[2];
   let dx = G.camTgt[0] - G.camEye[0], dy = G.camTgt[1] - G.camEye[1], dz = G.camTgt[2] - G.camEye[2];
   const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
   photoCam.pitch = Math.asin(Math.max(-1, Math.min(1, dy)));
   photoCam.yaw = Math.atan2(dx, -dz);
-  photoCam.fov = G.camFov;
-  const fv = $("pc-fov"); if (fv) fv.value = Math.round(G.camFov);
+  photoCam.fov = Number.isFinite(initialFov) && initialFov > 0 && initialFov < 180 ? initialFov : G.camFov;
+  const fv = $("pc-fov"); if (fv) fv.value = Math.round(photoCam.fov);
   releasePhotoInput();
 }
 // EVERY HELD CONTROL, RELEASED — and nothing about where the camera IS.
@@ -150,7 +150,8 @@ function updatePhotoCam(dt) {
   G.dbgCam = c;
   if (freeCam) freeCam.decorate(G.dbgCam, dt);   // roll, lens, status line — inert unless its panel is open
 }
-function enterPhotoMode(opener = null) {
+/** @param {number} [initialFov] Vertical degrees from an already drawn view. */
+function enterPhotoMode(opener = null, initialFov) {
   if (photoState.mode) return;
   Log.info("game", "Photomode.enter");
   lightingOpener = opener;
@@ -161,7 +162,7 @@ function enterPhotoMode(opener = null) {
   prevScale = gfx.getRenderScale ? gfx.getRenderScale() : 1;
   // Full scale while framing (PerfGov may sit at 0.7); exit restores it (#4648).
   if (gfx.setRenderScale && prevScale < 1) gfx.setRenderScale(1);
-  initPhotoCam();
+  initPhotoCam(initialFov);
   document.body.classList.add("photo-mode");
   $("photo-controls").hidden = false;
   paintPhotoLine();

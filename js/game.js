@@ -657,6 +657,7 @@ function dirtyAirMul(wake, speed) {
 let state = "menu", titleVisit = 0;
 function setState(next, why) { if (next !== state) Log.info("game", "State " + state + "->" + next + " why=" + why + " raceT=" + (+raceT || 0).toFixed(1)); if (next !== state) titleVisit++; state = next; }   // THE one writer: every transition is logged
 let track = null, builtTrackId = null, builtTrackNight = null;
+const photoRaceLens = { visit: -1, aspect: 0, viewport: 0, mode: -1, fovY: 0 };
 let gridPreOrdered = false;   // set by gridUp(); read by js/net/netplay.js — see there
 // The field size the painted grid was built for. In the rebuild guard with
 // id and night because the box paint is baked into the start-line decal:
@@ -1926,6 +1927,7 @@ const trackBuildOpts = (night, gridSlots) => ({ night, gfx, chunkRibbons: PerfGo
 function dropTrackWorld() {
   _menuGate.track = null; _menuGate.ready = _menuGate.done = ""; _menuGate.warm = 0; _menuFly = null;
   shadowPass.reset(); freeTrackMeshes(track);
+  photoRaceLens.visit = -1;
   track = null; builtTrackId = null; if (gfx && gfx.flushTexPool) gfx.flushTexPool();   // retired atlases go with the world (TLX)
   if (typeof LampBake !== "undefined") LampBake.reset();
 }
@@ -2067,6 +2069,7 @@ function _loadTrackBody(idx, def, built, builtPrevId, captured) {
     // resident at once. loadTrack is synchronous, so nothing can observe the
     // null between here and the assignment below.
     const prevTrackId = built ? builtPrevId : builtTrackId;   // read before the reset below: sameCircuit compares against it
+    photoRaceLens.visit = -1;
     track = null; builtTrackId = null;   // a build that throws must not leave the old id claiming a freed world
     if (typeof LampBake !== "undefined") LampBake.reset();   // its cache holds the old track + atlas too
     // Pass the active backend so tracks.js builds its meshes through the façade
@@ -8483,6 +8486,16 @@ function render(dt) {
   po.visorFolded = false;
   PerfSpans.begin("present"); armBackendProbe();
   if (!XrBoot.present(gfx, _xrEyes, po)) gfx.present(po);
+  // Photo Studio borrows this race projection once. Track rebuilds, view changes and
+  // aspect changes cannot supply the starting lens for a different view.
+  photoRaceLens.visit = !vis && (state === "race" || state === "count") && !photoState.mode && !replayBuf.isScrubbing() &&
+    !_xrEyes && !(gfx.warming && gfx.warming()) ? titleVisit : -1;
+  if (photoRaceLens.visit !== -1) {
+    photoRaceLens.aspect = gfx.aspect;
+    photoRaceLens.viewport = innerWidth / innerHeight;
+    photoRaceLens.mode = camMode;
+    photoRaceLens.fovY = fovY;
+  }
   PerfSpans.end("present"); if (typeof VisorOptics !== "undefined") VisorOptics.folded(po.visorFolded);
   if (homeTrack && !(gfx.warming && gfx.warming())) uiExperience.didRenderTrack();
   RaceEntryProfile.afterPresent(loadingScreen, gfx, mirrorPass.preparing());
@@ -8889,6 +8902,11 @@ HudElements.configure({ context: () => ({ state, hasPlayer: !!player, profile: h
     else { settingsNav.show(page, true); revealHudRequirement(target); } },
 });
 photoStudio = PhotoStudio.create(G, { photoState, freeCam: photomode.freeCam, ltStore, renderFrame: () => render(0),
+  raceFov: () => {
+    const projected = photoRaceLens.visit === titleVisit && photoRaceLens.mode === camMode &&
+      photoRaceLens.aspect === gfx.aspect && photoRaceLens.viewport === innerWidth / innerHeight;
+    return projected ? photoRaceLens.fovY * 180 / Math.PI : undefined;
+  },
   borrowCar: () => {
     // A fresh photo subject, never the last race's live car or seeded stream.
     const before = { cars, player }, rng = _simRngState;
