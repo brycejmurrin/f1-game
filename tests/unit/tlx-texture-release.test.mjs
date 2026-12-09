@@ -28,6 +28,7 @@ seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334): new 
 
 const TEXPOOL_SRC = fs.readFileSync(path.join(ROOT, "js/render/three/tlx-texpool.js"), "utf8");
 const TLX = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
+const TEXHANDLE_SRC = fs.readFileSync(path.join(ROOT, "js/render/three/tlx-texhandle.js"), "utf8");   // createTexture / refillTexture (#9718 m1)
 const FX = fs.readFileSync(path.join(ROOT, "js/render/three/tsl-fx.js"), "utf8");
 const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.core.min.js")).href);
 
@@ -55,8 +56,6 @@ class Bitmap {
 }
 
 function liftTextures({ mobileTier = false, isMobile = false, initTexture = () => {}, fx = null, copy = null } = {}) {
-  const create = slice(TLX, "        createTexture(", "        // Upload a createTexture() handle NOW", "createTexture");
-  const refill = slice(TLX, "        refillTexture(h, src, at) {", "        freeMesh(m)", "refillTexture");
   const free = slice(TLX, "        freeTexture(t) {", "        texCensus:", "freeTexture");
   const { releaseTexSource, texStandIn } = liftRelease(fakeDoc(), Bitmap);
   // The real backend methods and retired-texture pool, real vendored Texture/dispose dispatcher;
@@ -64,11 +63,13 @@ function liftTextures({ mobileTier = false, isMobile = false, initTexture = () =
   // The pool is TLXTexPool (tlx-texpool.js, carved out of tlx.js in #6821), created exactly as TLX.create does.
   const texPool = new Function("ImageBitmap", `${TEXPOOL_SRC}; return TLXTexPool;`)(Bitmap);
   const poolM = texPool.create({ fx: () => fx, texStandIn });
-  return new Function("THREE", "releaseTexSource", "texStandIn", "mobileTier", "isMobile", "renderer", "fx", "ImageBitmap",
-    "retireTexture", "takePooledTexture", "_texStat", "_isBitmap", "flushTexPool", "ageTexPool", "POOLM",
-    `return ({${create}${refill}${free} pool: POOLM.entries(), stat: POOLM.stat, age: POOLM.age, flush: POOLM.flush });`)(
-    THREE, releaseTexSource, texStandIn, mobileTier, isMobile, copy ? { initTexture, copyTextureToTexture: copy } : { initTexture }, fx, Bitmap,
-    poolM.retire, poolM.take, poolM.stat, poolM.isBitmap, poolM.flush, poolM.age, poolM);
+  const renderer = copy ? { initTexture, copyTextureToTexture: copy } : { initTexture };
+  // createTexture / refillTexture are TLXTexHandle (tlx-texhandle.js, #9718 m1), created exactly as TLX.create does.
+  const handle = new Function("THREE", `${TEXHANDLE_SRC}; return TLXTexHandle;`)(THREE)
+    .create({ THREE, renderer: () => renderer, pool: poolM, releaseTexSource, mobileTier, isMobile });
+  return new Function("THREE", "renderer", "fx", "ImageBitmap", "retireTexture", "_texStat", "flushTexPool", "ageTexPool", "POOLM", "H",
+    `return ({ createTexture: H.createTexture, refillTexture: H.refillTexture, ${free} pool: POOLM.entries(), stat: POOLM.stat, age: POOLM.age, flush: POOLM.flush });`)(
+    THREE, renderer, fx, Bitmap, poolM.retire, poolM.stat, poolM.flush, poolM.age, poolM, handle);
 }
 
 test("TLX canvas UV matrices are seeded once and stay static through repaint and reuse", async (t) => {
@@ -286,7 +287,7 @@ test("no document (worker / harness): the source is kept rather than nulled", ()
 });
 
 test("createTexture wires the release hook, and uploads at creation on every phone", () => {
-  const body = slice(TLX, "        createTexture(src, opts) {", "        // Upload a createTexture() handle NOW", "createTexture");
+  const body = slice(TEXHANDLE_SRC, "      createTexture(src, opts) {", "      // Upload a createTexture() handle NOW", "createTexture");
   assert.match(body, /t\.onUpdate = releaseTexSource;/);
   assert.ok(body.indexOf("t.onUpdate = releaseTexSource") < body.indexOf("t.needsUpdate = true"),
     "the hook must be set before the upload can run");

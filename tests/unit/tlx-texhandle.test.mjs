@@ -2,8 +2,8 @@
  * refillTexture), written BEFORE they moved out of tlx.js into their own TLXTexHandle module (#9718 m1, #7151). Stub THREE.Texture
  * and stub renderer: the pooled vs fresh path, the disposeSource listener, the anisotropy clamp (4..16, never lowered),
  * the flags, initTexture only on mobileTier/isMobile, the refillTexture false returns and the subrect y flip H - y - h.
- * rig()'s loader is the only part that knows where the methods live (here: the slice of tlx.js's backend literal);
- * the move re-points the loader alone, and every test body below must not change across it. */
+ * rig()'s loader is the only part that knows where the methods live (since the move: TLXTexHandle.create, given the
+ * getters TLX.create passes); the move re-pointed the loader alone, and every test body below is unchanged across it. */
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -42,11 +42,9 @@ function rig({ mobileTier = false, isMobile = false, copy = true, initThrows = f
   };
   const TLXShaders = scope ? { memScope: { current: () => scope } } : undefined;
   const ctx = vm.createContext({ THREE, TLXShaders, Math, Number, Object });
-  const src = read("js/render/three/tlx.js");
-  const a = src.indexOf("        createTexture(src, opts) {"), b = src.indexOf("        freeMesh(m)", a);
-  assert.ok(a > 0 && b > a, "createTexture..refillTexture slice");
-  Object.assign(ctx, { takePooledTexture: pool.take, _texStat: stat, _isBitmap: pool.isBitmap, releaseTexSource, mobileTier, isMobile, renderer });
-  const gfx = vm.runInContext("({" + src.slice(a, b) + "})", ctx, { filename: absSrc("js/render/three/tlx.js") });
+  const rel = "js/render/three/tlx-texhandle.js";
+  vm.runInContext(read(rel) + "\nglobalThis.TLXTexHandle = TLXTexHandle;", ctx, { filename: absSrc(rel) });
+  const gfx = ctx.TLXTexHandle.create({ THREE, renderer: () => renderer, pool, releaseTexSource, mobileTier, isMobile });
   return { gfx, inits, copies, pooled, stat, renderer };
 }
 const canvas = (w = 64, h = 32) => ({ width: w, height: h, getContext() {} });

@@ -1051,6 +1051,7 @@ const DEFERRED = {
     "js/render/three/tlx-post.js",
     "js/render/three/tlx-mem.js",
     "js/render/three/tlx-texpool.js",
+    "js/render/three/tlx-texhandle.js",   // TLXTexHandle: createTexture / uploadTexture / refillTexture (before tlx.js, #9718 m1)
     "js/render/three/tlx-mirror.js",
     "js/render/three/tlx-matpack.js",
     "js/render/three/tlx-xr.js",
@@ -1820,6 +1821,7 @@ const DEFERRED_EDGES = [
   ["js/render/three/tlx-util.js", "js/render/three/tlx-mirror.js"],   // mirror reads its latches through TLXUtil
   ["js/render/three/tlx-util.js", "js/render/three/tlx.js"],     // tlx.js destructures TLXUtil at eval
   ["js/render/three/tlx-texpool.js", "js/render/three/tlx.js"],  // tlx.js calls TLXTexPool.create at TLX.create
+  ["js/render/three/tlx-texhandle.js", "js/render/three/tlx.js"],  // tlx.js calls TLXTexHandle.create at TLX.create
   ["js/render/three/tlx-debug.js", "js/render/three/tlx.js"],     // TLX.create calls TLXDebug.create for __tlx
   ["js/render/shared/soft-waiters.js", "js/render/three/tlx-softblit.js"], // notify / await at call time
   ["js/render/three/tlx-softblit.js", "js/render/three/tlx.js"], // TLX.create calls TLXSoftBlit.create
