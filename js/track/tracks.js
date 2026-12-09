@@ -29,7 +29,7 @@ const Tracks = (function () {
     if (!def?.id) return null;
     const n = def.path?.pts?.length || def.points?.length || 0;
     let zones = "";
-    if (def.hwZones?.length) try { zones = JSON.stringify(def.hwZones); } catch (_) { zones = "hz"; }
+    if (def.hwZones?.length) try { zones = JSON.stringify(def.hwZones); } catch { zones = "hz"; }
     return [def.id, def.reverse ? 1 : 0, n, def.baseHW ?? "", zones].join("\0");
   }
   function forgetPreviewCenterline(id) {
@@ -400,8 +400,8 @@ const Tracks = (function () {
       // farTerrain's flat-under-props mask (props, glass, water), sampled before an upload may drop the positions.
       X && X.xz(propsGeo, _props);
       let _unchunked = false;
-      try { _unchunked = localStorage.getItem("apex26.propsUnchunked") === "1"; } catch (_) { /* no storage */ }
-      track.meshes.props = (G.createChunkedMesh && !_unchunked)
+      try { _unchunked = localStorage.getItem("apex26.propsUnchunked") === "1"; } catch { /* no storage */ }
+      track.meshes.props = G.createChunkedMesh && !_unchunked
         ? chunkedOrPlain(propsGeo) : G.createMesh(propsGeo);
       lap("props", "up"); yield track; _t = _now();
       track.meshes.propBatches = null;
@@ -415,8 +415,8 @@ const Tracks = (function () {
           // Pushed as each one lands, not assigned after the map: a throw or an
           // abandon part-way can then free the batches already on the GPU.
           const pb = track.meshes.propBatches = [];
-          // X.inst: the crowd3d figures' options (TLX's CROWD LIFE vertex stage) and farTerrain's mask.
-          for (const b of batches) pb.push(G.createInstancedBatch(b.geo, b.matrices, b.colors, X ? X.inst(b) : { cellSize: 72 }));
+          // X.inst: the crowd3d figures' options (TLX's CROWD LIFE vertex stage), farTerrain's mask and the LOD spec (opts.lod).
+          for (const b of batches) pb.push(G.createInstancedBatch(b.geo, b.matrices, b.colors, X ? X.inst(b, batches) : { cellSize: 72 }));
         }
       }
       lap("batches", "up"); yield track; _t = _now();

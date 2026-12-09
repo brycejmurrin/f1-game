@@ -2420,7 +2420,7 @@ const TLX = (function () {
         };
         if (opts && opts.cellSize > 0 && n) {
           const cell = opts.cellSize;
-          batch.cells = Frustum.bucketInstances(matrices, n, data.pos, cell, opts.radius);   // shared with GLX / WGX
+          batch.cells = Frustum.bucketInstances(matrices, n, data.pos, cell, opts.radius); LodSelect.attachOpts(batch, opts);   // cells shared with GLX / WGX; a declared kind's bands (opts.lod)
         }
         imesh.userData.tlxBatch = batch;   // the mirror warm finds the batch from its mesh (A1)
         return batch;
@@ -2460,8 +2460,8 @@ const TLX = (function () {
         const useKey = !shadow && InstCells.enabled();
         const ks = useKey ? InstCells.scratchKeys(batch, cs.length) : null;
         // THE CELL PICK is LodSelect's (#6547 step 7, js/render/shared/lod-select.js), as GLX: frustum + radial budget in
-        // source order, plus a declared kind's px band (batch.lod; none declared yet, so the set is collectVisible's).
-        const kN = useKey ? LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, batch.lod) : -1;
+        // source order, plus a declared kind's px band (batch.lod, attachOpts) at this frame's view (_lodView).
+        const kN = useKey ? LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, batch.lod, _mirActive ? null : _lodView) : -1;
         // NOT writing _cullPlanes on a hit is load-bearing: it must keep
         // describing the frustum that physically wrote imesh.
         if (useKey && InstCells.sameKey(batch, ks, kN)) { batch.visible = batch._cullN; return batch._cullN; }
@@ -3172,7 +3172,7 @@ const TLX = (function () {
       ];
       // GLX _glowCorners with the GLOW_VS y*2-1 remap pre-baked (y 0..1 -> ±1).
       const _glowCorners = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
-      let frameEye = null;          // frame.eye — the glow near-field fade origin
+      let frameEye = null; const _lodView = { hPx: 0, tanHalf: 0 };   // frame.eye (glow fade origin); LodSelect's view (begin)
       const _frameVP = new Float32Array(16);
       let frameCullDist = 0;        // frame.cullDist — the radial draw cap (0 = off)
       let frameCullFog = null;      // frame.cullFog — the fog-wall pair (Frustum.radialCulled)
@@ -6087,7 +6087,7 @@ const TLX = (function () {
             }
           }
           if (fx && frame) fx.updateFrame(frame);
-          frameEye = (frame && frame.eye) || null;
+          frameEye = (frame && frame.eye) || null; LodSelect.viewOf(_lodView, frame && frame.proj, renderer.domElement ? renderer.domElement.height : 0);
           // M7: latch the cull frustum + radial cap for present()'s chunk cull.
           if (frame && frame.viewProj) _frameVP.set(frame.viewProj);
           frameCullDist = (frame && frame.cullDist) || 0;
