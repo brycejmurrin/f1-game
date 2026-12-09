@@ -420,7 +420,8 @@ test("apex_job_status {} prunes manifests older than 7 days and re-judges a pre-
     const dir = path.join(fake, rel);
     fs.mkdirSync(dir, { recursive: true });
     const now = Date.now();
-    const ids = { "old-done": jid("float_all", 1), "old-failed": jid("float_all", 2), "stale-failed": jid("float_all", 3), "real-failed": jid("float_all", 4), "exit-failed": jid("float_all", 5) };
+    const ids = { "old-done": jid("float_all", 1), "old-failed": jid("float_all", 2), "stale-failed": jid("float_all", 3),
+      "real-failed": jid("float_all", 4), "exit-failed": jid("float_all", 5), "old-cancelled": jid("float_all", 6) };
     const names = Object.fromEntries(Object.entries(ids).map(([k, v]) => [v, k]));
     const mk = (name, state, ended, logText, exitText) => {
       const id = ids[name];
@@ -432,6 +433,10 @@ test("apex_job_status {} prunes manifests older than 7 days and re-judges a pre-
     const old = now - 8 * 86400000;
     mk("old-done", "done", old, "{}", "0");
     mk("old-failed", "failed", old, "{}", "1");
+    mk("old-cancelled", "cancelled", old, "{}", "1");
+    fs.writeFileSync(path.join(dir, `${ids["old-cancelled"]}.cancelled`), JSON.stringify({
+      state: "cancelled", ended: old, cleanup: { complete: true, pids: [] },
+    }));
     mk("stale-failed", "failed", now - 1000, 'noise\n{"ok": true, "n": 3}\n');   // no .exit, log says ok:true
     mk("real-failed", "failed", now - 2000, '{"ok": false}\n');                   // no .exit, log says ok:false
     mk("exit-failed", "failed", now - 3000, '{"ok": true}\n', "1");               // has .exit: trust it
@@ -442,7 +447,15 @@ test("apex_job_status {} prunes manifests older than 7 days and re-judges a pre-
     const state = Object.fromEntries(res.jobs.map((j) => [names[j.jobId], j.state]));
     assert.deepEqual(state, { "stale-failed": "done", "real-failed": "failed", "exit-failed": "failed" });
     assert.equal(res.total, 3);
-    assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith(ids["old-done"]) || f.startsWith(ids["old-failed"])), [], "json, log, err and exit of an expired job are all gone");
+    const retired = ["done", "failed", "cancelled"].map((state) => ({ id: ids[`old-${state}`], state, ended: old }));
+    const expiredFiles = fs.readdirSync(dir).filter((file) => retired.some(({ id }) => file.startsWith(`${id}.`)));
+    assert.deepEqual(expiredFiles.sort(), retired.map(({ id }) => `${id}.retired`).sort(),
+      "expired manifests, logs, stderr, exit receipts and cancellation markers are gone");
+    for (const receipt of retired) {
+      const bytes = fs.readFileSync(path.join(dir, `${receipt.id}.retired`));
+      assert.ok(bytes.length <= 256, "retirement receipts stay within the reader's bound");
+      assert.deepEqual(JSON.parse(bytes), receipt);
+    }
     assert.ok(fs.existsSync(path.join(dir, `${ids["real-failed"]}.log`)), "recent jobs keep their files");
   } finally { fs.rmSync(fake, { recursive: true, force: true }); }
 });

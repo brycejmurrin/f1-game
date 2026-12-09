@@ -766,6 +766,136 @@ test("job status wait limits reserve slots for other jobs and local exit wakes w
   await observed;
 });
 
+test("expired cancellations retire across owners without reoccupying job slots", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const root = mkTmpDir("apex-job-retirement-");
+  const dir = path.join(root, "artifacts/logs/apex-jobs");
+  const exitListeners = new Set(process.listeners("exit"));
+  t.after(() => {
+    for (const listener of process.listeners("exit")) if (!exitListeners.has(listener)) process.off("exit", listener);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const children = [];
+  const { ctx, released } = extrasCtx({ ROOT: root, spawnJob: () => {
+    const child = Object.assign(new EventEmitter(), { pid: process.pid, unref() {}, stdin: { on() {}, end() {} } });
+    children.push(child);
+    return child;
+  }, killJobTree: () => assert.fail("retirement never signals a process") });
+  const local = createExtras(ctx).handlers, peer = createExtras(ctx).handlers;
+  const body = (result) => JSON.parse(result.content[0].text);
+  const start = () => body(local.apex_job_start({ kind: "float_all" }));
+  const ids = [start().jobId, start().jobId];
+  const json = (id) => path.join(dir, `${id}.json`);
+  const marker = (id) => path.join(dir, `${id}.cancelled`);
+  const recordCancellation = (id, ended, cleanup) => {
+    const manifest = JSON.parse(fs.readFileSync(json(id), "utf8"));
+    fs.writeFileSync(json(id), JSON.stringify({ ...manifest, state: "cancelled", ended }));
+    fs.writeFileSync(marker(id), JSON.stringify({ state: "cancelled", ended, cleanup }));
+  };
+  const complete = { complete: true, pids: [], identities: [], survivors: [] };
+  for (const id of ids) recordCancellation(id, now, complete);
+  const summary = (owner, jobId) => body(owner.apex_job_status({ jobId, detail: "summary" }));
+  const history = (owner) => body(owner.apex_job_status({})).jobs.map((job) => job.jobId).sort();
+  assert.deepEqual(history(peer), [...ids].sort());
+  assert.equal(summary(peer, ids[0]).cleanupPending, false);
+  // This owner has never observed the completed cancellation marker for either job.
+  now += 8 * 86400000;
+  const [blocked] = ids;
+  const receipt = path.join(dir, `${blocked}.retired`);
+  const rm = fs.rmSync;
+  const deny = t.mock.method(fs, "rmSync", (file, options) => {
+    if (file === path.join(dir, `${blocked}.log`)) throw Object.assign(new Error("blocked removal"), { code: "EACCES" });
+    return rm(file, options);
+  });
+  assert.deepEqual(history(peer), [blocked]);
+  assert.equal(summary(local, blocked).state, "cancelled");
+  assert.equal(fs.existsSync(marker(blocked)), true);
+  assert.equal(fs.existsSync(receipt), false);
+  deny.mock.restore();
+  for (const [fileToDeny, markerRemains] of [[marker(blocked), true], [json(blocked), false]]) {
+    const denyUnlink = t.mock.method(fs, "rmSync", (file, options) => {
+      if (file === fileToDeny) throw Object.assign(new Error("blocked retirement unlink"), { code: "EACCES" });
+      return rm(file, options);
+    });
+    assert.deepEqual([peer, local].map((owner) => summary(owner, blocked).state), ["cancelled", "cancelled"]);
+    assert.deepEqual([history(peer), history(local)], [[blocked], [blocked]]);
+    assert.deepEqual([fs.existsSync(receipt), fs.existsSync(json(blocked)), fs.existsSync(marker(blocked))],
+      [true, true, markerRemains], "the manifest remains public until the final unlink succeeds");
+    denyUnlink.mock.restore();
+  }
+  assert.equal(summary(peer, blocked).error, "unknown_job", "direct lookup retires a clean expired cancellation too");
+  assert.equal(summary(local, blocked).error, "unknown_job", "the persistent owner reconciles the completed retry");
+  assert.deepEqual(history(local), []);
+  assert.deepEqual(body(local.apex_job_status({ jobIds: ids, detail: "summary" })).jobs.map((job) => job.error),
+    ["unknown_job", "unknown_job"]);
+  assert.deepEqual(body(await local.apex_job_cancel({ jobId: ids[0] })).error, "unknown_job");
+  for (const child of children) child.emit("exit", 0);
+  assert.deepEqual(ids.map((id) => [fs.existsSync(json(id)), fs.existsSync(marker(id))]), [[false, false], [false, false]]);
+
+  const pending = jid("float_all", 812), recent = jid("float_all", 813);
+  for (const id of [pending, recent]) {
+    fs.writeFileSync(json(id), JSON.stringify({ id, kind: "float_all", started: now - 8 * 86400000,
+      log: `artifacts/logs/apex-jobs/${id}.log` }));
+  }
+  recordCancellation(pending, now - 8 * 86400000, undefined);
+  recordCancellation(recent, now, complete);
+  assert.deepEqual(history(peer), [pending, recent].sort());
+  assert.equal(summary(local, pending).cleanupPending, true);
+  assert.equal(summary(local, recent).cleanupPending, false);
+  assert.equal(start().ok, true, "verified retired jobs no longer occupy slots");
+  assert.equal(start().error, "jobs_busy", "expired unresolved cleanup still occupies a slot");
+  children.at(-1).emit("exit", 0);
+  assert.equal(released.n, 0);
+});
+
+test("expired browser job reconciliation leaves lock reaping to history", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { readLock } = await import("../../tools/mcp/job-admission.mjs");
+  const root = mkTmpDir("apex-job-retirement-lock-");
+  const dir = path.join(root, "artifacts/logs/apex-jobs");
+  const lock = path.join(root, "browser.lock");
+  const exitListeners = new Set(process.listeners("exit"));
+  t.after(() => {
+    for (const listener of process.listeners("exit")) if (!exitListeners.has(listener)) process.off("exit", listener);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  fs.mkdirSync(dir, { recursive: true });
+  const kind = "shot_survey", id = jid(kind, 814);
+  const ended = Date.now() - 8 * 86400000;
+  const exitFile = path.join(dir, `${id}.exit`), cancelFile = path.join(dir, `${id}.cancelled`);
+  const log = `artifacts/logs/apex-jobs/${id}.log`;
+  fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({
+    id, kind, state: "done", started: ended - 1, ended, log, exit: 0, browser: true, durableBrowserLock: true,
+  }));
+  fs.writeFileSync(exitFile, "0");
+  const lockRecord = JSON.stringify({
+    pid: 2147480000, birth: "proc:00000000-0000-0000-0000-000000000000:1", tool: `apex_job:${kind}`,
+    token: randomUUID(), durableJob: { id, kind, exitFile, cancelFile },
+  });
+  fs.writeFileSync(lock, lockRecord);
+  assert.deepEqual([readLock(lock).jobId, readLock(lock).stale], [id, true]);
+  const child = Object.assign(new EventEmitter(), { pid: process.pid, unref() {}, stdin: { on() {}, end() {} } });
+  const { ctx, released } = extrasCtx({ ROOT: root, captureLockPath: () => lock,
+    spawnJob: () => child, killJobTree: () => assert.fail("retirement never signals a process") });
+  const extras = createExtras(ctx);
+  const { handlers } = extras;
+  const body = (result) => JSON.parse(result.content[0].text);
+  const status = () => body(handlers.apex_job_status({ jobId: id, detail: "summary" }));
+  assert.equal(status().state, "done");
+  assert.equal(extras.runningBrowserJob(), null);
+  assert.equal(body(handlers.apex_job_start({ kind: "float_all" })).ok, true);
+  child.emit("exit", 0);
+  assert.equal(fs.readFileSync(lock, "utf8"), lockRecord);
+  assert.equal(fs.existsSync(exitFile), true);
+  assert.equal(released.n, 0);
+  assert.deepEqual(body(handlers.apex_job_status({})).jobs.map((job) => job.kind), ["float_all"]);
+  assert.equal(fs.existsSync(lock), false, "history retains its existing stale lock cleanup");
+  assert.equal(status().error, "unknown_job");
+  assert.equal(released.n, 0);
+});
+
 // 2026-10-09: a one-shot `call` parent dies before a job's exit handler runs, so a later apex_job_status (another
 // process, disk manifest only) used to read the verdict off the log's last line: a plain-text CLI that exited 0 was
 // "failed". The sh wrapper now leaves the real exit code beside the log. And a finished result over the cap

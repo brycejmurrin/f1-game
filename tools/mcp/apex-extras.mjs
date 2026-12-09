@@ -650,11 +650,47 @@ export function createExtras(ctx) {
   const jobManifestPath = (id) => path.join(JOB_DIR, `${id}.json`);
   const jobCancelPath = (id) => path.join(JOB_DIR, `${id}.cancelled`);
   const jobExitPath = (id) => path.join(JOB_DIR, `${id}.exit`);
-  const publishManifest = (id, meta) => publishJobManifest(jobManifestPath(id), meta);
+  const jobRetirementPath = (id) => path.join(JOB_DIR, `${id}.retired`);
+  const JOB_TTL_MS = 7 * 86400000;
+  const terminalJob = (job) => ["done", "failed", "cancelled"].includes(job.state);
+  const expiredJob = (job) => terminalJob(job) && Number.isFinite(job.ended) && Date.now() - job.ended > JOB_TTL_MS;
+  // Missing manifests and cancellation markers alone cannot prove a peer
+  // retired a job. Keep only a small receipt, with no TTL because an owner
+  // can remain idle without ever seeing the original cleanup evidence.
+  const hasJobRetirement = (id) => {
+    try {
+      const file = jobRetirementPath(id);
+      if (!fs.lstatSync(file).isFile() || confined(file) !== path.resolve(fs.realpathSync(ROOT), path.relative(ROOT, file))) return false;
+      const receipt = JSON.parse(readEvidenceBytes(file, 256));
+      return receipt?.id === id && terminalJob(receipt) && Number.isFinite(receipt.ended);
+    } catch { return false; }
+  };
+  const finishJobRetirement = (id) => {
+    if (!hasJobRetirement(id)) return false;
+    try {
+      // Keep the job discoverable until every required unlink succeeds.
+      fs.rmSync(jobCancelPath(id), { force: true });
+      fs.rmSync(jobManifestPath(id), { force: true });
+    } catch { return false; }
+    const local = jobs.get(id);
+    if (local?.cleanupWatcher) clearInterval(local.cleanupWatcher);
+    jobs.delete(id);
+    return true;
+  };
+  const publishManifest = (id, meta) => {
+    if (hasJobRetirement(id)) return false;
+    publishJobManifest(jobManifestPath(id), meta);
+    // A peer can commit retirement between our check and the manifest rename.
+    if (hasJobRetirement(id)) {
+      finishJobRetirement(id);
+      return false;
+    }
+    return true;
+  };
   const writeJobManifest = (j) => {
     reconcileCancellation(j);
     try {
-      publishManifest(j.id, {
+      return publishManifest(j.id, {
         id: j.id, kind: j.kind, state: j.state, exit: j.exit, pid: j.child?.pid || j.pid || null,
         birth: j.birth || null, exitReceipt: j.exitReceipt, browser: j.browser, started: j.started, ended: j.ended, argv: j.argv,
         ...(j.fastVerificationValidated && { fastVerificationValidated: true }),
@@ -662,7 +698,6 @@ export function createExtras(ctx) {
         ...(j.durableBrowserLock && { durableBrowserLock: true }),
         log: path.relative(ROOT, j.log), stderr: path.relative(ROOT, j.err),
       });
-      return true;
     } catch (e) { log(`job manifest write failed: ${e.message}`); return false; }
   };
   const readJobManifest = (id) => {
@@ -697,7 +732,7 @@ export function createExtras(ctx) {
   };
   const jobActive = (j) => j.state === "starting" || j.state === "running" || cleanupPending(j);
   const releaseJobLock = (j) => {
-    if (!j.browser || j.lockReleased) return;
+    if (!j.browser || j.lockReleased || finishJobRetirement(j.id)) return;
     if (j.durableBrowserLock && captureLockPath) {
       try { reapStaleLock(captureLockPath(), { jobId: j.id }); }
       catch (error) { log(`durable browser lock reconciliation failed: ${error.message}`); }
@@ -719,7 +754,7 @@ export function createExtras(ctx) {
     // original owner observes durable completion even after its root exited.
     if (!j.cleanupWatcher) {
       j.cleanupWatcher = setInterval(() => {
-        if (cleanupPending(j)) return;
+        if (finishJobRetirement(j.id) || cleanupPending(j)) return;
         releaseJobLock(j);
       }, 150);
       j.cleanupWatcher.unref();
@@ -776,48 +811,78 @@ export function createExtras(ctx) {
     try { publishManifest(meta.id, meta); } catch { /* */ }
     return meta;
   };
-  const loadDiskJob = (id, summary = false) => {
-    if (!validJobId(id)) return null;
+  const loadDiskJob = (id, summary = false, history = false) => {
+    if (!validJobId(id) || finishJobRetirement(id)) return null;
     try {
       const file = jobManifestPath(id);
       const raw = JSON.parse(summary ? readEvidenceBytes(file, JOB_SUMMARY_MANIFEST_BYTES) : fs.readFileSync(file, "utf8"));
       if (!raw || raw.id !== id) return null;
-      return refreshDiskJob(raw, summary);
+      const job = refreshDiskJob(raw, summary);
+      if (expiredJob(job) && retireExpiredJob(readJobManifest(id), { reapExpiredLock: history })) return null;
+      // Preserve history's repair of failures saved before exit receipts.
+      if (history && job.state === "failed" && !job.exitReceipt && !cleanupPending(job) && diskExitReceipt(job) === undefined) {
+        const logAbs = confined(job.log);
+        if (logAbs) {
+          try {
+            const result = ctx.splitOut(fs.readFileSync(logAbs, "utf8")).out;
+            if (result?.ok === true) {
+              job.state = "done"; job.exit = 0; publishManifest(id, job);
+            }
+          } catch { /* unread log: keep its recorded state */ }
+        }
+      }
+      return job;
     } catch { return null; }
   };
-  /** apex_job_status {}: drop finished manifests (+ .log/.err/.exit) ended over 7 days ago; re-judge a `failed` one with no
-   *  .exit file whose log's parsed result says ok:true (written before the .exit fix) as done. */
-  const JOB_TTL_MS = 7 * 86400000;
-  const pruneJobs = () => {
-    let files = [];
-    try { files = fs.readdirSync(JOB_DIR).filter((f) => f.endsWith(".json") && validJobId(f.slice(0, -5))); } catch { return; }
-    for (const f of files) {
-      try {
-        const mf = path.join(JOB_DIR, f);
-        const m = JSON.parse(fs.readFileSync(mf, "utf8"));
-        if (m.id !== f.slice(0, -5) || !["done", "failed", "cancelled"].includes(m.state) || cleanupPending(m)) continue;
-        // Only files under artifacts/ or scratch/ are ever removed or read.
-        const logAbs = confined(m.log) || "";
-        const exitAbs = confined(jobExitPath(m.id));
-        if (m.ended && Date.now() - m.ended > JOB_TTL_MS) {
-          if (m.durableBrowserLock && captureLockPath) {
-            const { info, reaped } = reapStaleLock(captureLockPath(), { jobId: m.id });
-            if (info.jobId === m.id && !reaped) continue;
-          }
-          if (m.captureLeaseToken && captureLockPath) forgetCaptureBrowserCleanup(captureLockPath(), m.id, m.captureLeaseToken);
-          for (const x of [mf, logAbs, confined(m.stderr), exitAbs, jobCancelPath(m.id)]) if (x) fs.rmSync(x, { force: true });
-          continue;
-        }
-        if (m.state === "failed" && !m.exitReceipt && logAbs && diskExitReceipt(m) === undefined) {
-          const o = ctx.splitOut(fs.readFileSync(logAbs, "utf8")).out;
-          if (o && o.ok === true) { m.state = "done"; m.exit = 0; publishJobManifest(mf, m); }
-        }
-      } catch { /* unreadable manifest: leave it */ }
-    }
-  };
-  const listDiskJobs = () => {
+  const retireExpiredJob = (job, { reapExpiredLock = false } = {}) => {
+    if (!job || !expiredJob(job)) return false;
+    if (finishJobRetirement(job.id)) return true;
+    if (cleanupPending(job)) return false;
     try {
-      return fs.readdirSync(JOB_DIR).filter((f) => f.endsWith(".json") && validJobId(f.slice(0, -5))).map((f) => loadDiskJob(f.slice(0, -5))).filter(Boolean);
+      if ((job.browser || job.durableBrowserLock) && captureLockPath) {
+        const lockPath = captureLockPath();
+        const lock = readLock(lockPath);
+        if (lock.jobId === job.id) {
+          // Only history's existing cleanup may reap this lock. Other reads
+          // leave the lock and its teardown evidence for its existing owner.
+          if (!reapExpiredLock) return false;
+          const { info, reaped } = reapStaleLock(lockPath, { jobId: job.id });
+          if (info.jobId === job.id && !reaped) return false;
+        } else if (lock.held && (lock.error || lock.captureId === job.id || lock.tool === `apex_job:${job.kind}`)) {
+          // Older job locks cannot identify the job, so match the tool.
+          return false;
+        }
+      }
+      // Preserve cleanup evidence if an artifact removal fails. Publish the
+      // receipt before unlinking the manifest or cancellation marker.
+      for (const name of [job.log, job.stderr, jobExitPath(job.id)]) {
+        if (!name) continue;
+        const file = confined(name, { mayBeMissing: true });
+        if (!file) return false;
+        fs.rmSync(file, { force: true });
+      }
+      publishJobFileOnce(jobRetirementPath(job.id), { id: job.id, state: job.state, ended: job.ended });
+      if (!finishJobRetirement(job.id)) return false;
+    } catch { return false; }
+    if (job.captureLeaseToken && captureLockPath) {
+      try { forgetCaptureBrowserCleanup(captureLockPath(), job.id, job.captureLeaseToken); }
+      catch (error) { log(`retired capture cleanup bookkeeping: ${error.message}`); }
+    }
+    return true;
+  };
+  const findMemoryJob = (id) => {
+    const local = jobs.get(id);
+    if (!local || finishJobRetirement(id)) return null;
+    const job = reconcileCancellation(local);
+    // Only a durable terminal row can authorize retirement.
+    if (expiredJob(job) && retireExpiredJob(readJobManifest(id))) return null;
+    return job;
+  };
+  const listMemoryJobs = () => [...jobs.keys()].map(findMemoryJob).filter(Boolean);
+  const listDiskJobs = (history = false) => {
+    try {
+      return fs.readdirSync(JOB_DIR).filter((f) => f.endsWith(".json") && validJobId(f.slice(0, -5)))
+        .map((f) => loadDiskJob(f.slice(0, -5), false, history)).filter(Boolean);
     } catch { return []; }
   };
   /** A finished survey's parsed result can run past 100 KB (hud_survey: every cell); a client then drops the whole reply.
@@ -1051,7 +1116,7 @@ export function createExtras(ctx) {
     return { ...jobMetadata(j), log: logRel, stderr: errRel, argv: j.argv, ...(cleanup.pending && { cleanupPending: true }),
       ...(cleanup.verified && { cleanupVerified: true }) };
   };
-  const findJob = (id, summary = false) => reconcileCancellation(jobs.get(id)) || loadDiskJob(id, summary);
+  const findJob = (id, summary = false) => findMemoryJob(id) || loadDiskJob(id, summary);
   const jobSummary = (job) => {
     const cleanup = jobCleanupView(job);
     return {
@@ -1365,8 +1430,8 @@ export function createExtras(ctx) {
         const recovered = recoverCaptureRequest(requestFiles, requestPlan);
         if (recovered) return recovered;
       }
-      const memRunning = [...jobs.values()].map(reconcileCancellation).filter(jobActive);
       const diskRunning = listDiskJobs().filter((j) => jobActive(j) && !jobs.has(j.id));
+      const memRunning = listMemoryJobs().filter(jobActive);
       if (memRunning.length + diskRunning.length >= 2) {
         // Name them: "2 jobs already running" sent the caller to a second tool call just to learn which, and for how long.
         const who = [...memRunning, ...diskRunning].map((j) => `${j.id} (${j.kind}, ${Math.round((Date.now() - (j.started || Date.now())) / 1000)}s)`).join(", ");
@@ -1463,6 +1528,7 @@ export function createExtras(ctx) {
       return startFailed("could not publish running job", "Check the job artifact directory, then retry.");
     }
     child.on("exit", (code, sig) => {
+      if (finishJobRetirement(id)) return;
       j.ended = Date.now();
       j.exit = code ?? sig;
       reconcileCancellation(j);
@@ -1473,6 +1539,7 @@ export function createExtras(ctx) {
       pollJobStatusWaits(id);
     });
     child.on("error", (e) => {
+      if (finishJobRetirement(id)) return;
       j.state = "failed"; j.exit = String(e.message); j.ended = Date.now();
       reconcileCancellation(j);
       writeJobManifest(j);
@@ -1527,10 +1594,9 @@ export function createExtras(ctx) {
       const cursor = args.cursor === undefined ? undefined : decodeJobCursor(args.cursor, args);
       if (cursor === null) return refuse("bad_args", "Invalid job history cursor or filters.", "Pass nextCursor from the previous page with the same state and kind.");
       if (cursor && args.offset !== undefined) return refuse("bad_args", "Choose cursor or offset for job history.", "Pass cursor to continue a page or offset to jump to a position.");
-      pruneJobs();
-      const merged = new Map(listDiskJobs().map((j) => [j.id, j]));
-      for (const j of jobs.values()) merged.set(j.id, j);
-      const all = [...merged.values()].map(reconcileCancellation)
+      const merged = new Map(listDiskJobs(true).map((j) => [j.id, j]));
+      for (const j of listMemoryJobs()) merged.set(j.id, j);
+      const all = [...merged.values()]
         .filter((j) => (!args.state || j.state === args.state) && (!args.kind || j.kind === args.kind))
         .sort(compareJobHistory);
       const limit = args.limit ?? 20;
@@ -1658,10 +1724,10 @@ export function createExtras(ctx) {
     signal?.throwIfAborted();
     const id = String(args.jobId || "");
     if (!validJobId(id)) return badJobId(id);
-    let j = jobs.get(id);
+    let j = findMemoryJob(id);
     if (!j) {
-      const disk = refreshDiskJob(readJobManifest(id));
-      if (!disk) return refuse("unknown_job", `no job ${id}`, "apex_job_status {} lists them.");
+      const disk = finishJobRetirement(id) ? null : refreshDiskJob(readJobManifest(id));
+      if (!disk || retireExpiredJob(disk)) return refuse("unknown_job", `no job ${id}`, "apex_job_status {} lists them.");
       j = { ...disk, child: { pid: disk.pid }, log: path.join(ROOT, String(disk.log)),
         err: path.join(ROOT, String(disk.stderr || String(disk.log).replace(/\.log$/, ".err"))) };
     }
@@ -1687,6 +1753,7 @@ export function createExtras(ctx) {
   }
   async function cancelJob(j) {
     let survivors;
+    if (finishJobRetirement(j.id)) return refuse("unknown_job", `no job ${j.id}`, "The job has expired.");
     reconcileCancellation(j);
     if (jobActive(j)) {
       // Snapshot before signalling: descendants can be reparented as soon as
@@ -1741,6 +1808,7 @@ export function createExtras(ctx) {
       if (cleanup.complete === true) survivors = 0;
       else {
         const left = owned.length ? await killJobTree(owned) : { survivors: [] };
+        if (finishJobRetirement(j.id)) return refuse("unknown_job", `no job ${j.id}`, "The job has expired.");
         survivors = new Set([...left.survivors, ...unknown]).size;
         // Incomplete attempts leave the original snapshot intact. In particular,
         // a delayed canceller cannot undo another owner's durable completion.
@@ -1758,7 +1826,8 @@ export function createExtras(ctx) {
   process.on("exit", () => {
     // Durable jobs outlive one-shot `call`; only the long-lived serve process reaps them.
     if (!callCli) {
-      for (const j of jobs.values()) if (jobActive(j)) {
+      for (const j of jobs.values()) {
+        if (hasJobRetirement(j.id) || !jobActive(reconcileCancellation(j))) continue;
         const cancelled = readCancellation(j.id);
         if (cancelled !== null || j.state === "cancelled") {
           for (const pid of jobCleanupProcesses(cancelled?.cleanup)?.owned || []) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
@@ -1864,7 +1933,7 @@ export function createExtras(ctx) {
     /** The running browser job, in memory or on disk. A one-shot `call` records its own short-lived pid as the lock
      *  owner, so the lock reads stale while the job's browser runs; occupancyRefuse asks this too. */
     runningBrowserJob() {
-      for (const j of jobs.values()) if (j.browser && jobActive(reconcileCancellation(j))) return { id: j.id, kind: j.kind, pid: j.pid };
+      for (const j of listMemoryJobs()) if (j.browser && jobActive(j)) return { id: j.id, kind: j.kind, pid: j.pid };
       const d = listDiskJobs().find((j) => j.browser && jobActive(j) && !jobs.has(j.id));
       return d ? { id: d.id, kind: d.kind, pid: d.pid } : null;
     },
