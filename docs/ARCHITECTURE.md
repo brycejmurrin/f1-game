@@ -456,6 +456,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `retired-card.js` | `RetiredCard` | LAZY_RACE_SESSION | Solo post-finish shortcut. |
 | `race-insights.js` | `RaceInsights` | LAZY_RACE_SESSION | Measured stint/energy advice, unscored drills and ordered race explanations. |
 | `coach-tips.js` | `CoachTips` | LAZY_RACE_SESSION | The coach's tip classifier (CoachTips, LAZY_RACE_SESSION, #9577 m3): which tip a car state earns, read-only. |
+| `coach-lap-tracker.js` | `CoachLapTracker` | LAZY_RACE_SESSION | The coach's lap-loss tracker (CoachLapTracker, LAZY_RACE_SESSION, #9661 m2): where a lap lost time, corner by corner. |
 | `driving-coach.js` | `DrivingCoachBody` | LAZY_RACE_SESSION | Read-only driving feedback and explicitly unscored solo practice: the BODY (DrivingCoachBody, LAZY_RACE_SESSION, #4748). |
 | `tv-graphics.js` | `TvGraphics` | LAZY_REAL_RACE | broadcast-profile lower thirds, battle bar and fastest-lap banner. |
 | `replay-broadcast.js` | `ReplayBroadcast` | LAZY_REAL_RACE | REPLAY BROADCAST (ReplayBroadcast.create(G, replay)) The TV view of a REAL RACE WATCH / HIGHLIGHTS run: a timing tower down the left (position, team colour,… |
