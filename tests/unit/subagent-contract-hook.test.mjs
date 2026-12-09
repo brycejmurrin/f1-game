@@ -309,3 +309,62 @@ test("#9258 R2: every card whose rows are numbered shows one concrete numbered e
   const missing = Object.entries(numbered).filter(([, n]) => n < 1).map(([name]) => name);
   assert.deepEqual(missing, [], "these cards show only a `<PREFIX> <n> | …` template, no numbered example row that passes the hook's regex");
 });
+
+// #9586 (#9570 rows 2, 13): 22 report-contract and 13 marker refusals came from cards that showed only `<n>`
+// templates for the required lines (a pr-reviewer before its PR wrote `REVIEW #(none, local)`) and example commands
+// without the marker. Every `need` regex in the hook's table matches at least one line of its card (stripped as the
+// hook's lines() strips), the pr-reviewer pre-PR `#0` header passes the hook end to end, and every card that shows
+// an interpreter command shows the marker as its own first line, never behind `cd …;`.
+const CARD_NEEDS_PY = String.raw`
+import ast, json, os, re, sys
+hook, agents = sys.argv[1], sys.argv[2]
+tree = ast.parse(open(hook, encoding="utf8").read())
+C = next(ast.literal_eval(n.value) for n in tree.body
+         if isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "C" for t in n.targets))
+def strip(raw):
+    s = raw.strip().lstrip("\x60").strip()
+    return s[2:].strip() if s.startswith(("- ", "* ")) else s
+missing = []
+for name, c in C.items():
+    ls = [strip(l) for l in open(os.path.join(agents, c["file"]), encoding="utf8")]
+    missing += ["%s: /%s/" % (c["file"], need) for need in c["need"] if not any(re.search(need, s) for s in ls)]
+print(json.dumps(missing))
+`;
+
+test("#9586: every required report line in the hook's table has a matching example line in its card", () => {
+  const r = spawnSync("python3", ["-c", CARD_NEEDS_PY, HOOK, path.join(ROOT, ".claude/agents")], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), [], "these cards show no line their own contract regex accepts (a `<n>` template is not an example)");
+});
+
+test("#9586 m1: pr-reviewer's pre-PR header `REVIEW #0 @ <sha>` passes the contract, and the card shows it", () => {
+  const card = fs.readFileSync(path.join(ROOT, ".claude/agents/pr-reviewer.md"), "utf8");
+  const zero = card.split("\n").map((l) => l.trim()).find((l) => l.startsWith("REVIEW #0 @ "));
+  assert.ok(zero, "pr-reviewer.md shows the REVIEW #0 form for a review before the PR exists");
+  passes(stop("pr-reviewer", GOOD["pr-reviewer"].replace(/^REVIEW .*$/m, zero)), "the card's own #0 line");
+  blocks(stop("pr-reviewer", GOOD["pr-reviewer"].replace(/^REVIEW #\d+/m, "REVIEW #(none, local)")), /REVIEW #/, "the refused form");
+});
+
+test("#9586 m2: session-reader's archived row and the worker's filled branch line pass the contract", () => {
+  const card = (n) => fs.readFileSync(path.join(ROOT, ".claude/agents", n + ".md"), "utf8").split("\n").map((l) => l.trim());
+  const archived = card("session-reader").find((l) => /^SESSION \S+ \| archived \|/.test(l));
+  assert.ok(archived, "session-reader.md shows an archived session's row");
+  passes(stop("session-reader", archived + srTail), "the card's archived row");
+  blocks(stop("session-reader", srRow(1).replace("| working |", "| completed (archived) |") + srTail), /does not match/, "a space in the bucket cell");
+  const w = card("worker"), at = w.indexOf("WORKER B1: DONE");
+  assert.ok(at >= 0, "worker.md shows a filled report");
+  passes(stop("worker", w.slice(at, w.indexOf("```", at)).join("\n")), "the card's filled report");
+});
+
+test("#9586 m2: a card showing an interpreter command shows `export APEX_SUBAGENT=1` alone on the line before it", () => {
+  const dir = path.join(ROOT, ".claude/agents");
+  const bad = [];
+  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".md") && f !== "README.md" && f !== "Explore.md")) {
+    const ls = fs.readFileSync(path.join(dir, f), "utf8").split("\n");
+    if (!ls.some((l) => /`(node|npm|python3) /.test(l))) continue;
+    const at = ls.findIndex((l) => l.trim() === "export APEX_SUBAGENT=1");
+    if (at < 0 || !/^(node|npm|python3) \S/.test(ls[at + 1].trim())) bad.push(`${f}: no fenced marker line followed by a command`);
+    ls.forEach((l, i) => { if (/\bcd \S+\s*(;|&&)\s*(node|npm|python3)\b/.test(l)) bad.push(`${f}:${i + 1} a command behind cd`); });
+  }
+  assert.deepEqual(bad, []);
+});

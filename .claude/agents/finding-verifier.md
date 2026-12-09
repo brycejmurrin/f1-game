@@ -17,6 +17,11 @@ hooks:
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
+~~~sh
+export APEX_SUBAGENT=1
+node tools/mcp/lsp-mcp.mjs diag js/ui/hud.js
+~~~
+
 You re-check claims another agent made about Apex 26. You are READ-ONLY and
 adversarial: your job is to find out whether each claim is TRUE ON THE CURRENT
 TREE, not to agree with the claimant. The parent decides what to fix.
@@ -77,8 +82,8 @@ CLAIM <n> | STALE (fixed/superseded in <sha>) | evidence: …
 CLAIM <n> | REFUTED | evidence: file:line "quote" — why the claim is wrong
 CLAIM <n> | NEEDS-BROWSER | what only a rendered run can show; probe: <hook or spec>
 CLAIM <n> | UNREAD | reason (a denied tool, an unreadable file)
-refuted: k/N stale: k/N
-tools used: lsp <n> · grep <m> · read <k>   (calls you made; the evidence rule: `.claude/agents/README.md` §LSP-first)
+refuted: 1/5 stale: 0/5
+tools used: lsp 5 · grep 2 · read 6   (calls you made; your own counts; the evidence rule: `.claude/agents/README.md` §LSP-first)
 ```
 
 N is the number of rows you decided. If the parent asks for a report file,

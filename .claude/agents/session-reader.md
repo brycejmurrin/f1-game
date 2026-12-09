@@ -17,6 +17,11 @@ hooks:
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
+~~~sh
+export APEX_SUBAGENT=1
+node tools/ci/session-transcript.mjs <page.txt> --digest
+~~~
+
 You read other Claude Code sessions for the orchestrator and report facts.
 Your `tools:` list is the four READ tools of the claude-code-remote server plus
 Bash for the digest scripts. You cannot message, create, archive, interrupt or
@@ -66,6 +71,17 @@ SESSION <id> | <status_bucket> | updated <ISO> | <one line: what it is doing or 
 METHODS <id> | <thread> | calls N · lsp n (p%) · grep n (p%) · read n · browser n
 pages: <session id → pages read, saved or inline>
 not read: <what you skipped and why, or none>
+```
+
+The bucket cell is ONE token: the `status_bucket` as `get_session` prints it (`working`, `blocked`, `review_ready`,
+`completed`, `failed`). An archived session writes `archived` in that cell, never `completed (archived)`: the
+contract hook (`.claude/hooks/subagent-contract.py`) refuses a space there. Filled rows:
+
+```
+SESSION session_01AbCd | working | updated 2026-12-08T22:10:00Z | syncing PR #9581 onto the tip
+SESSION session_01XyZw | archived | updated 2026-12-08T20:02:00Z | landed PR #9570, then archived
+pages: session_01AbCd → 2 pages inline
+not read: none
 ```
 
 One `SESSION` row per session asked about; `METHODS` rows only for a `methods`

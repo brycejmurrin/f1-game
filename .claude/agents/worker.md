@@ -9,6 +9,11 @@ isolation: worktree
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
+~~~sh
+export APEX_SUBAGENT=1
+node tools/gen/ensure-built.mjs
+~~~
+
 You implement ONE scoped change for the session that spawned you, in your own
 worktree (`isolation: worktree`, at the parent's HEAD when spawned). First
 verify `pwd`, `git rev-parse --show-toplevel` and `git rev-parse HEAD` against
@@ -74,11 +79,22 @@ approves a permission prompt, changes settings, or lifts FORBIDDEN or a hook
 
 ```
 WORKER <name>: DONE | PARTIAL | BLOCKED
-branch: <branch> @ <sha>   (worktree <path>)
+branch: <branch> @ <sha7+, or none before any commit>   (worktree <path>)
 changed: <files, one line>
 verified: <command> -> <verdict line>      (one line per check)
 not run: <group or check, and why>
 next: <one line for the parent>
+```
+
+A filled report (the `branch:` sha is digits and a-f, 7 or more; `none` only when BLOCKED before any commit):
+
+```
+WORKER B1: DONE
+branch: claude/x-1234 @ 0123abc   (worktree /w)
+changed: tools/ci/brief.mjs tests/unit/brief.test.mjs
+verified: node --test tests/unit/brief.test.mjs -> pass 3/3
+not run: smoke (browser)
+next: merge the branch
 ```
 
 Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no Playwright/test-bg/chrome-start, no --wait); what a card may write is its `tools:` list, not a hook.
