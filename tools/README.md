@@ -174,6 +174,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/guards-verdict.mjs** | Commit-gate verdict cache for test:guards (#2889 slice 1). | check-changes |
 | **ci/job-log.mjs** | Reads job logs by job id or `--run <id>`: failing tests + tail, or `--grep <re>` lines, timestamps stripped. | steward |
 | **ci/lib/brief-from-issue.mjs** | A launch spec (brief.mjs render's JSON) derived from an issue's GitHub state: the planner's body shape is the brief. | — |
+| **ci/lib/bus-routing.mjs** | Validate orchestrator bus destinations and match exact successor addresses. | — |
 | **ci/lib/conclusions.mjs** | Named sets of GitHub Actions conclusions that count as red, one per meaning, each with its reason. | — |
 | **ci/lib/github-fetch.mjs** | Async GitHub REST client for fetch-based tools: githubHeaders and retryingFetch (retries 429/5xx). | — |
 | **ci/lib/green.mjs** | "Is this sha green?" in one place: first-attempt green over ci.yml and pages.yml runs, and a stdin CLI for shells. | — |
