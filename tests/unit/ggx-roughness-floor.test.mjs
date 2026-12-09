@@ -11,7 +11,7 @@ const src = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
 
 // The D_GGX body of each backend, up to its closing brace / setLayout.
 const BODIES = {
-  tlx: src("js/render/three/tsl-lit.js").match(/const D_GGX = Fn\(\(\[NoH, (\w+)\]\) => \{([\s\S]*?)\}\)\.setLayout/),
+  tlx: src("js/render/three/tsl-pbr.js").match(/const D_GGX = Fn\(\(\[NoH, (\w+)\]\) => \{([\s\S]*?)\}\)\.setLayout/),
   glx: src("js/render/glx/shaders/glsl-lit.js").match(/float D_GGX\(float NoH, float (\w+)\) \{([\s\S]*?)\n\}/),
   wgx: src("js/render/webgpu/wgsl-chunks.js").match(/fn D_GGX\(NoH: f32, (\w+): f32\) -> f32 \{([\s\S]*?)\n\}/),
 };

@@ -8,6 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import vm from "node:vm";
 import { pathToFileURL } from "node:url";
@@ -111,7 +112,7 @@ globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {
 const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.webgpu.min.js")).href);
 for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js",
   "js/render/three/tsl-chunks.js", "js/render/three/tsl-gi.js", "js/render/three/tsl-post.js", "js/render/three/tsl-aa.js",
-  "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-lit.js",
+  "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js",
   "js/render/three/tsl-sky.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 
@@ -426,7 +427,7 @@ test("cloudShadowHi is an APEX key with a Graphics details row; the map is on on
   assert.equal(phone.feature("cloudShadowHi"), false);
   assert.equal(phone.supportsOption("cloudShadowHi"), false);
   assert.equal(phone.presetRule("cloudShadowHi"), null);
-  assert.match(read("js/render/three/tsl-lit.js"), /GfxQuality\.feature\("cloudShadowHi"\)/);
+  assert.match(read("js/render/three/tsl-pbr.js"), /GfxQuality\.feature\("cloudShadowHi"\)/);
 });
 
 async function litCloudWgsl(t, mode, feat = "cloudShadowHi") {
@@ -464,6 +465,10 @@ test("cloudShadowHi off builds today's lit shader under today's key; on samples 
   assert.equal(code(off.wgsl), code(absent.wgsl), "the executable section matches the first build too");
   assert.equal(off.key, "tlx-lit");
   assert.match(off.wgsl, /vec2(?:<f32>)?\( 0\.0052 \)/, "today's deck scale is still the off path");
+  // Pin the normalized executable shader text before moving the PBR and cloud leaves.
+  const digest = (w) => createHash("sha256").update(code(w)).digest("hex");
+  assert.equal(digest(off.wgsl), "a5abf9bcfb0d17b8713505679ef8644aecda396ceb9ba763806b9af869f2cb95");
+  assert.equal(digest(on.wgsl), "8ce7a41ee9985aee0166501ae906910fa6232c30b6df6e98539bf4d991109aa8");
   assert.equal(on.key, "tlx-lit+cloud", "a different program never shares a cache key");
   assert.match(on.wgsl, /127\.1/, "the sky hash family");
   assert.match(on.wgsl, /0\.0028/, "the sky's drift1");
