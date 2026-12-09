@@ -2289,6 +2289,41 @@ test("#9340 row G: a prefixed tooling-fast red reads as a unit failure and fails
   assert.equal(seen.length, 2);
 });
 
+// #9628: the runner's gh refused every job log ("pass --allow-escape-sequences"), so redCauseOf read no text. The flag
+// rides only a retry after that refusal (gh 2.89 has no such flag), and the text comes back without ANSI escapes.
+test("#9628 ghJobLog retries with --allow-escape-sequences only after gh's refusal names it, and strips ANSI", async () => {
+  const { ghJobLog, stripAnsi, toolingFails } = await import("../../tools/ci/merge-train.mjs");
+  const id = 147966099237, route = `repos/${REPO}/actions/jobs/${id}/logs`;
+  const raw = `2026-12-09T02:00:00.0000000Z \x1b[31mFAIL  55/295 ${UT("a")} duration=1s\x1b[0m\n2026-12-09T02:00:00.0000000Z \x1b]8;;http://x\x07  | not ok 1 - b\n`;
+  const calls = [], said = [];
+  const spawn = (cmd, args, o) => {
+    calls.push([cmd, args, o.encoding, o.maxBuffer]);
+    return args.includes("--allow-escape-sequences") ? { status: 0, stdout: raw }
+      : { status: 1, stderr: "the output contains terminal escape sequences; pass --allow-escape-sequences\n" };
+  };
+  const got = ghJobLog(id, { spawn, env: {}, log: (s) => said.push(s) });
+  assert.deepEqual(calls.map((c) => [c[0], c[1]]), [["gh", ["api", route]], ["gh", ["api", "--allow-escape-sequences", route]]]);
+  assert.equal(calls[1][2], "utf8");
+  assert.equal(calls[1][3], 64 << 20);
+  assert.equal(got, `2026-12-09T02:00:00.0000000Z FAIL  55/295 ${UT("a")} duration=1s\n2026-12-09T02:00:00.0000000Z   | not ok 1 - b\n`, "no escape byte survives");
+  assert.deepEqual([...toolingFails(got).keys()], [UT("a")], "the stripped text parses");
+  assert.deepEqual(said, []);
+  // A plain success never retries; another error is not retried and is said.
+  calls.length = 0;
+  assert.equal(ghJobLog(id, { spawn: (c, a, o) => (calls.push(a), { status: 0, stdout: "plain\n" }), env: {} }), "plain\n");
+  assert.equal(calls.length, 1);
+  calls.length = 0;
+  assert.equal(ghJobLog(id, { spawn: (c, a) => (calls.push(a), { status: 1, stderr: "HTTP 404\n" }), env: {}, log: (s) => said.push(s) }), "");
+  assert.equal(calls.length, 1);
+  assert.deepEqual(said, [`  (job ${id} log unread: HTTP 404)`]);
+  // The retry's own failure is the one logged.
+  said.length = 0;
+  const twice = (c, a) => a.includes("--allow-escape-sequences") ? { status: 1, stderr: "HTTP 403\n" } : { status: 1, stderr: "pass --allow-escape-sequences\n" };
+  assert.equal(ghJobLog(id, { spawn: twice, env: {}, log: (s) => said.push(s) }), "");
+  assert.deepEqual(said, [`  (job ${id} log unread: HTTP 403)`]);
+  assert.equal(stripAnsi("\x1b[1;32mok\x1b[0m \x1b]0;t\x1b\\x"), "ok x");
+});
+
 test("trainDisposition fail-fast: a failed job in a run still in progress closes red now; a completed or missing run does not use it", () => {
   const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b"), ref: "r" }] };
   const cars = new Map([[5, { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] }]]);

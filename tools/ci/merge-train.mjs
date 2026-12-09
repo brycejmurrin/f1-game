@@ -2558,10 +2558,24 @@ function redRunFailed({ request, sha, ciRun, runFailed, log }) {
 export function ghJobLog(id, { spawn = spawnSync, env = process.env, log = (s) => console.log(s) } = {}) {
   if (!/^\d+$/.test(String(id))) return "";
   const childEnv = env.APEX_LOG_TOKEN ? { ...env, GH_TOKEN: env.APEX_LOG_TOKEN } : env;
-  const r = spawn("gh", ["api", `repos/${REPO}/actions/jobs/${id}/logs`], { encoding: "utf8", timeout: 120_000, maxBuffer: 64 << 20, env: childEnv });
-  if (r.status === 0) return String(r.stdout || "");
+  const route = `repos/${REPO}/actions/jobs/${id}/logs`;
+  // ESCAPES (#9628): the runner's gh refuses output holding terminal escape sequences ("pass
+  // --allow-escape-sequences"), and job logs carry ANSI colour. An older gh (2.89) has no such flag and would fail on
+  // an unknown one, so the flag rides only a retry after this gh's own refusal named it.
+  let r;
+  for (const args of [["api", route], ["api", "--allow-escape-sequences", route]]) {
+    r = spawn("gh", args, { encoding: "utf8", timeout: 120_000, maxBuffer: 64 << 20, env: childEnv });
+    if (r.status === 0 || !/--allow-escape-sequences/.test(String(r.stderr || ""))) break;
+  }
+  if (r.status === 0) return stripAnsi(String(r.stdout || ""));
   log(`  (job ${id} log unread: ${String(r.stderr || r.error?.code || `exit ${r.status}`).trim().split("\n")[0]})`);
   return "";
+}
+
+/** A log's text without terminal escapes (CSI colour/cursor codes and OSC sequences), so the line-anchored parsers
+ *  (toolingFails, failFastJob) see `FAIL  …` at the start of a coloured line. */
+export function stripAnsi(s) {
+  return String(s || "").replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
 }
 
 /** NOT THE CARS' RED, the reads behind classifyRed: the red run's failed jobs (at most 6) and their tooling blocks, the
