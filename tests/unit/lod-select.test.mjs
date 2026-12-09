@@ -204,9 +204,9 @@ test("GLX cullInstances routes its cell pick through LodSelect", () => {
 });
 
 // ---- TLX (#6547 step 7): the real cullInstances lifted from js/render/three/tlx.js over the same path ----
-function tlxRig(ls = {}) {
+function tlxRig(ls = {}, { search = "", m = instances(), cellSize = 72 } = {}) {
   const ctx = vm.createContext({ Math, Object, Array, Number, Float32Array, Float64Array, Int8Array, Int32Array, WeakMap, Map,
-    URLSearchParams, localStorage: { getItem: (k) => (k in ls ? ls[k] : null) }, location: { search: "" },
+    URLSearchParams, localStorage: { getItem: (k) => (k in ls ? ls[k] : null) }, location: { search },
     frameEye: null, _lodView: { hPx: 0, tanHalf: 0 }, frameCullDist: 0, frameCullFog: null, _mirActive: false, _mirEye: null, _mirCull: 0, _mirFog: null,
     _writeInstanceMatrices() {} });
   for (const f of ["js/render/shared/frustum.js", "js/render/shared/inst-cells.js", "js/render/shared/lod-select.js"])
@@ -216,9 +216,9 @@ function tlxRig(ls = {}) {
   vm.runInContext(fnSource(tlx, "function cellDroppedHead(batch, ks, kN) {") + "\n"
     + fnSource(tlx, "function cullInstances(batch, planes, opts) {") + "\nthis.cull = cullInstances;", ctx,
   { filename: absSrc("js/render/three/tlx.js") });
-  const m = instances();
-  const batch = { instances: N, visible: N, imesh: {}, srcMatrices: m, srcColors: null,
-    packMatrices: new Float32Array(m.length), packColors: null, cells: ctx.Frustum.bucketInstances(m, N, BOX.pos, 72, 4) };
+  const n = m.length / 16;
+  const batch = { instances: n, visible: n, imesh: {}, srcMatrices: m, srcColors: null,
+    packMatrices: new Float32Array(m.length), packColors: null, cells: ctx.Frustum.bucketInstances(m, n, BOX.pos, cellSize, 4) };
   return { ctx, batch };
 }
 function tlxWalk(ls) {
@@ -242,7 +242,7 @@ test("TLX visible set over the recorded camera path equals the collectVisible se
   assert.deepEqual(tlxWalk({ "apex26.instCellCache": "0" }).rows, EXPECTED, "cell-set cache off: same set");
 });
 
-test("TLX cullInstances routes its camera pick through LodSelect, not collectVisible", () => {
+test("TLX cullInstances routes its default camera pick through LodSelect", () => {
   const { ctx, batch } = tlxRig();
   let ls = 0, cv = 0;
   const L = ctx.LodSelect, I = ctx.InstCells;
@@ -252,6 +252,35 @@ test("TLX cullInstances routes its camera pick through LodSelect, not collectVis
   ctx.frameEye = f.eye; ctx.frameCullDist = f.cullDist; ctx.frameCullFog = f.cullFog;
   ctx.cull(batch, ctx.Frustum.makeFrustumPlanes(f.viewProj));
   assert.deepEqual([ls, cv], [1, 0]);
+});
+
+test("TLX instCellGroups only groups unbanded camera cells and preserves their packed order", () => {
+  const n = 64, m = new Float32Array(n * 16);
+  for (let i = 0; i < n; i++) {
+    const o = i * 16;
+    m[o] = m[o + 5] = m[o + 10] = m[o + 15] = 1;
+    m[o + 3] = i;
+    m[o + 12] = i * 30;
+  }
+  const planes = [[1, 0, 0, -50], [-1, 0, 0, 225], [0, 1, 0, 100], [0, -1, 0, 100], [0, 0, 1, 100], [0, 0, -1, 100]];
+  const cull = (search, model, opts) => {
+    const { ctx, batch } = tlxRig({}, { search, m, cellSize: 30 });
+    if (model) ctx.LodSelect.attachOpts(batch, { lod: { model, count: n, level: 1, twin: true } });
+    ctx.frameEye = [0, 0, 0];
+    let checks = 0;
+    ctx.TLXShaders = { ...ctx.Frustum, aabbInFrustum: (...args) => {
+      checks++;
+      return ctx.Frustum.aabbInFrustum(...args);
+    } };
+    const count = ctx.cull(batch, planes, opts);
+    return { ids: idsOf(opts ? batch._shadowPack : batch.packMatrices, count), checks };
+  };
+  const lab = "?lab=instCellGroups", ids = [2, 3, 4, 5, 6, 7];
+  assert.deepEqual(cull(""), { ids, checks: 64 });
+  assert.deepEqual(cull(lab), { ids, checks: 16 });
+  assert.deepEqual(cull(lab, "mesh:pine_lod0"), { ids: [2, 3, 4, 5], checks: 64 });
+  assert.deepEqual(cull(lab, "mesh:pine_lod1"), { ids: [6, 7], checks: 64 });
+  assert.deepEqual(cull(lab, null, { upload: false }), { ids, checks: 64 });
 });
 
 test("lod-select.js evaluates twice in one realm (webgl2 + three groups: a TLX tab that later loads GLX)", () => {

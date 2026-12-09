@@ -7041,11 +7041,11 @@ function armBackendProbe() {
 // Lighting-prep phase of render() — sky knobs, wetness/rain, lightning, lamps,
 // lamp spot-shadow, lamp fog + frame.tune. PURE MOVE (zero behavior change);
 // Lighting owns this domain. Returns `wet` for the draw path below.
-function renderLightingPrep(dt, hasLivePlayerShadow) {
+function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
   // ── Sky animation & weather FX ──────────────────────────────────────────
   // Advance the render clock regardless of physics freeze so the sky always
   // animates (cloud drift, star twinkle) — unless a capture holds it.
-  if (!_skyHold) _skyT += dt;
+  if (!_skyHold) _skyT += skyDt;
   frameSky.time = _skyT;
   // STAR BRIGHTNESS / CLOUD SPEED tuner knobs ride on the sky object.
   frameSky.starBright = LT.starBright;
@@ -7385,6 +7385,8 @@ function render(dt) {
   // scheduleFlybyTrack): DRAW NOTHING. alpha:false composites an undrawn canvas
   // as opaque BLACK, which the blessed menu baselines encode (corners 4-9/255).
   if (!track) return;
+  const skyDt = dt;
+  if (!setupPreviewOn) dt = Math.min(dt, 1 / 20);
   _frameNo++;
   // camera
   let eyeT, tgtT, fovT, fovBoostT = 0, roadCamRoll = 0;
@@ -7747,7 +7749,7 @@ function render(dt) {
   // Sun / car shadow maps: js/render/shared/shadow-pass.js (snap-cached static map,
   // per-frame car map). The live player matrix was resolved above.
   if (!XrBoot.comfort()) shadowPass.sunPass(frame, _frameNo, _hasLivePlayerShadow);   // XR: skip maps
-  const wet = renderLightingPrep(dt, _hasLivePlayerShadow);
+  const wet = renderLightingPrep(dt, _hasLivePlayerShadow, skyDt);
 
 
   const night = raceTimeOfDay === "night" || (raceTimeOfDay === "default" && track.def.night);
@@ -8637,7 +8639,7 @@ function tickBody(now) {
       // carried for the sky. Tuners/photo/scrub/garage stay live.
       if (settingsOnly) RenderRate.observe(_dtMs);
       if (settingsOnly ? RenderRate.settle(dt, _dtMs, XrBoot.comfort()) : RenderRate.force(dt, _dtMs))
-        render(Math.min(RenderRate.dt(), setupPreviewOn ? 0.1 : 1 / 20));   // garage's 100 ms stall limit preserves motion below 20 fps
+        render(settingsOnly ? RenderRate.dt() : Math.min(RenderRate.dt(), setupPreviewOn ? 0.1 : 1 / 20));
     }
     GameAudio.feedReplayScrub(soundOn && player, replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop); return;   // instant-replay engine/rivals while scrubbing; silence on scrub exit
   }
@@ -8970,6 +8972,7 @@ function openSettings() {
   // ~449 KB bundle before #pmsettings unhides broke ui-scale (probe ~400ms
   // after mb-settings click). MUSIC & SOUND waits in settings-tabs.js.
   ensureAudio(); ensureGarageData(); paintHudDetailsSummary(); // pm-settings click is not a pointerdown; GARAGE ENTER & LEAVE previews the Blender rigs
+  if (paused && !netPlay.active()) RenderRate.resetSettle();
   syncSettingsAvailability(); settingsNav.showCurrent();
   Screens.go("pmsettings", { hide: ["pausemenu"], hideAfter: true });
   // showModal() runs after the hidden flip; defer so hub focus beats the dialog's

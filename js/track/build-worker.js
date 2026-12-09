@@ -137,8 +137,8 @@ function adoptTeam(team) {
 
 // The scenery closure's source text: the model ids it names are this
 // circuit's set (Assets.modelIds), exactly as js/core/lazy-bundles.js derives it.
-function scenerySrc(def) {
-  if (typeof TrackDef !== "undefined") return TrackDef.scenerySource(def, self.TrackScenery);
+function scenerySrc(def, treesHi) {
+  if (typeof TrackDef !== "undefined") return TrackDef.scenerySource(def, self.TrackScenery, treesHi);
   const fn = def.scenery || (self.TrackScenery && self.TrackScenery[def.id]);   // no TrackDef loaded (a harness): the closure text alone
   return fn ? String(fn) : "";
 }
@@ -218,8 +218,7 @@ async function build(m, job) {
   if (!def || def.id !== m.id) throw new Error("worker track list differs at " + m.idx + " (" + (def && def.id) + " != " + m.id + ")");
   if (def._metaOnly) throw new Error("worker holds only the picker stub for " + m.id + " (no circuit file posted)");
   adoptTeam(m.team);
-  // treesHi's tree models ride the same wait (TrackDetail.modelHint; "" below EXTREME).
-  const src = scenerySrc(def) + (typeof TrackDetail !== "undefined" ? TrackDetail.modelHint(m.detailFeatures) : "");
+  const src = scenerySrc(def, m.detailFeatures?.treesHi);
   if (typeof Assets !== "undefined" && Assets.modelsReady) {
     // The page's decoded copies first (TrackBuildClient.pageModels): one fetch per circuit, not two.
     if (m.models) Assets.seedModels(m.models);
