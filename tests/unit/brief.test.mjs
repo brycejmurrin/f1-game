@@ -538,10 +538,10 @@ test("reaper: a bare reap reads the board, derives triggers from older blocks an
   assert.deepEqual(blockTriggers(blocks).map((t) => [t.id, t.persistent_session_id]), [["trig_o1", "session_old"]], "the newest block's ids and blocks over 24 h old are left out");
   assert.deepEqual(blockTriggers([]), []);
   const calls = [], out = [];
-  const api = (p) => { calls.push(p); return p === `issues/${ORCH_ISSUE}` ? { json: { comments: 2 } } : { json: [{ body: block("session_old", "2026-11-26T20:00:00Z", "trig_o1") }, { body: block("session_new", "2026-11-27T01:00:00Z", "trig_n1") }] }; };
+  const api = (p) => { calls.push(p); return p === `issues/${ORCH_ISSUE}` ? { json: { comments: 2 } } : { json: [{ id: 1, body: block("session_old", "2026-11-26T20:00:00Z", "trig_o1") }, { id: 2, body: block("session_new", "2026-11-27T01:00:00Z", "trig_n1") }] }; };
   const files = { [REAP_SESSIONS]: JSON.stringify({ data: [{ id: "session_old", status_bucket: "completed" }] }) };
   assert.equal(main(["reap"], { log: (l) => out.push(l), read: (f) => files[f], api }), 0);
-  assert.deepEqual(calls, [`issues/${ORCH_ISSUE}`, `issues/${ORCH_ISSUE}/comments?per_page=100&page=1`]);
+  assert.deepEqual(calls, [`issues/${ORCH_ISSUE}`, `issues/${ORCH_ISSUE}/comments?per_page=100&page=1`, `issues/${ORCH_ISSUE}`]);
   assert.ok(out.some((l) => /^note: no --triggers file: 1 trigger id/.test(l)), out.join("\n"));
   assert.ok(out.some((l) => l.startsWith(`note: sessions from ${REAP_SESSIONS}`)));
   // Block-derived ids carry no enabled state: a bare reap prints candidates, never `disable` acts (2026-12-08: 8 repeats).
@@ -566,7 +566,7 @@ test("lint refuses a literal orchestrator session on the address or MESSAGE ME l
   assert.deepEqual(lintBrief(b.replace("STATE:", "STATE: owner session_017Yzwxabcdef1 holds #12;").replace(/^STOP AT/m, "STATE: x\nSTOP AT")), [], "an id in STATE is evidence, not an address");
 });
 
-test("orchestrator: the newest block's session, from a saved file or #1780 over the API (walking back from the last page)", () => {
+test("orchestrator: the newest block's session, from a saved file or the complete Board read", () => {
   const texts = [fullBlock("session_old", "2026-12-01T10:22:30Z", "lineage: 5/8\n"), "chat", fullBlock("session_new", "2026-12-01T16:41Z", "lineage: 6/8\nwatch: #7971, #7958\npredecessor: session_old (trig_x disabled)\n")];
   const out = [];
   assert.equal(main(["orchestrator", "--blocks", "b"], { log: (l) => out.push(l), read: () => JSON.stringify(texts.map((body) => ({ body }))) }), 0);
@@ -574,12 +574,71 @@ test("orchestrator: the newest block's session, from a saved file or #1780 over 
   assert.equal(out[1], "= brief orchestrator session_new — block at 2026-12-01T16:41Z; lineage 6/8 — fresh root due (skill handoff, Orchestrator ending)");
   assert.equal(out[2], "needs: start a fresh orchestrator from claude.ai: lineage 6/8 (at 8 the platform refuses create_session, create_trigger and send_later); its prompt links the newest hand-off on #1780");
   const calls = [];
-  const api = (p) => { calls.push(p); return p === `issues/${ORCH_ISSUE}` ? { json: { comments: 250 } } : { json: p.endsWith("page=3") ? [{ body: "no block" }] : [{ body: texts[2] }] }; };
-  assert.deepEqual(fetchBoardTexts({ api, newestOnly: true }).texts, [texts[2], "no block"]);
-  assert.deepEqual(calls, [`issues/${ORCH_ISSUE}`, `issues/${ORCH_ISSUE}/comments?per_page=100&page=3`, `issues/${ORCH_ISSUE}/comments?per_page=100&page=2`], "stops at the first page holding a block");
+  const api = (p) => { calls.push(p); return p === `issues/${ORCH_ISSUE}` ? { json: { comments: texts.length } }
+    : { json: texts.map((body, i) => ({ id: i + 1, body })) }; };
+  assert.deepEqual(fetchBoardTexts({ api }).texts, texts);
+  assert.deepEqual(calls, [`issues/${ORCH_ISSUE}`, `issues/${ORCH_ISSUE}/comments?per_page=100&page=1`, `issues/${ORCH_ISSUE}`]);
   const out2 = [];
   assert.equal(main(["orchestrator"], { log: (l) => out2.push(l), api: () => ({ error: "no token" }) }), 3);
   assert.equal(main(["orchestrator", "--blocks", "b"], { log: () => {}, read: () => "no blocks here" }), 1);
+});
+
+test("#9864: Board routing and authority agree across pages and ties", () => {
+  const older = "session_first111", later = "session_second222", worker = "session_independent999";
+  const early = "2026-12-09T10:00:00Z", late = "2026-12-09T11:00:00Z";
+  const lead = (session, at) => fullBlock(session, at).replace("triggers: trig_a", "triggers: none — routines next");
+  const first = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, body: "other Board comment" }));
+  first[99].body = lead(older, late);
+  let second = { id: 101, body: lead(later, early) };
+  let broken = null;
+  const api = (endpoint) => {
+    if (endpoint.endsWith("page=1")) return broken ?? { json: first };
+    if (endpoint.endsWith("page=2")) return { json: [second] };
+    return { json: { comments: 101 } };
+  };
+  const run = (argv, self = older) => {
+    const out = [];
+    const code = main(argv, { api, env: { CLAUDE_CODE_REMOTE_SESSION_ID: self }, log: (line) => out.push(line) });
+    return { code, out };
+  };
+  const check = (winner) => {
+    const send = run(["send", "orchestrator", "fixture", "--json"]);
+    assert.deepEqual({ code: send.code, session: JSON.parse(send.out[0]).session_id }, { code: 0, session: winner });
+    assert.equal(run(["orchestrator"]).out[0], winner);
+    assert.equal(run(["orchestrator", "--assert-current"], winner).code, 0);
+    assert.equal(run(["orchestrator", "--assert-current"], winner === older ? later : older).code, 1);
+  };
+  check(older);
+  second.body = lead(later, late);
+  check(later);
+  first[99].body = lead(older, early);
+  second.body = lead(later, late).replace("at:", `predecessor: session_starter999\nat:`);
+  check(later);
+  const explicit = run(["send", worker, "fixture", "--json"]);
+  assert.equal(JSON.parse(explicit.out[0]).session_id, worker);
+  const predecessor = run(["send", "session_starter999", "fixture", "--json"]);
+  assert.equal(JSON.parse(predecessor.out[0]).session_id, later);
+
+  function cannotJudge() {
+    for (const argv of [["send", "orchestrator", "fixture", "--json"], ["orchestrator"], ["orchestrator", "--assert-current"]]) {
+      const { code, out } = run(argv, later);
+      assert.equal(code, 3, out.join("\n"));
+      assert.equal(out[0].split(" — ")[0], "= brief cannot-judge");
+    }
+  }
+  broken = { error: "HTTP 503" };
+  cannotJudge();
+  broken = { json: first.slice(1) };
+  cannotJudge();
+  broken = { json: { items: first } };
+  cannotJudge();
+  broken = null;
+  second.body = lead(later, late).replace("env-role: orchestrator", "env-role: worker");
+  cannotJudge();
+  second.body = lead(later, "unknown");
+  cannotJudge();
+  second.body = lead(later, late).trimEnd().slice(0, -3);
+  cannotJudge();
 });
 
 test("rotation block: lineage and watch parse; a real 2026-12-01 block with notes keeps its trigger ids; depth 6 renders the fresh-root Needs line", () => {

@@ -838,7 +838,7 @@ Use `apex_agent {vm:true}` for structured local game data such as track corners,
 
 Use `apex_sim_trace {op:"record",track,seed,ticks,input}` to save up to 300 fixed VM ticks with checkout and runtime provenance. Pass two returned `receipt` objects as `before` and `after` to `apex_sim_trace {op:"compare",before,after}`. The offline comparison checks the SHA-256 pins and reports the first differing tick and fields for matching recipes. The trace keeps timer cadence and omits deadlines tied to host wall-clock time.
 
-For fresh job history, `apex_job_status` combines `state` and `kind` filters. Use `nextCursor` as `cursor` with the same filters to continue despite new arrivals, or use `nextOffset` to jump by position. Use `jobId` for one job and `wait` of at most 100 seconds on the hosted connection. HUD job `estimateMs` scales by boot groups and cells. `killAfterMs` gives the job's termination deadline.
+For fresh job history, `apex_job_status` combines `state` and `kind` filters. The local tool accepts exact `starting` and `running` filters. Use `nextCursor` as `cursor` with the same filters to continue despite new arrivals, or use `nextOffset` to jump by position. Use `jobId` for one job and `wait` of at most 100 seconds on the hosted connection. When the wait expires with a job still starting, running, or cleaning up, `stillRunning: true` tells you to keep observing the same job ID. Cancelling the wait leaves the job in place. HUD job `estimateMs` scales by boot groups and cells. `killAfterMs` gives the job's termination deadline.
 
 Concurrent status waits for the same job share backend polling. Each request retains its own deadline and cancellation.
 
@@ -861,6 +861,8 @@ For a verified capture-set cell, use its PNG resource link or pass `evidence:{ro
 Use `apex_job_status {jobId,detail:"evidence_index"}` to list the recorded cells of a terminal capture set without reading PNGs. A selected cell's `read` arguments retrieve its original bytes through the existing versioned evidence check.
 
 Use `apex_job_status {jobId,detail:"capture_progress"}` to read the latest capture checkpoint while the job runs or after an interruption. Completed cells include version-pinned `read` arguments. Each selected PNG is checked against its recorded hash and dimensions. Use the job's terminal status and cleanup evidence to decide whether to retry.
+
+When a cancelled job retains terminal output that agrees with its canonical report, its retry plan's preserved cells include an exact version for tool reads and a `pinnedUri` for resource reads. Retry arguments still require cleanup confirmation. When terminal output is missing, use `capture_progress` and its version-pinned checkpoint reads.
 
 For a native MCP client, pass `pinnedUri` from an evidence index or pack row to `resources/read`. The server checks the SHA-256 before returning the whole resource. Use versioned tool pages when the client lacks resource support or the file exceeds its response limit.
 
