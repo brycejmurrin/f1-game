@@ -18,7 +18,8 @@
 //   1. the run is a pages.yml tip run (deploy-tip.mjs tipRun) on the deploy branch and red on CODE (tipState
 //      "code-red"; a Pages-side publish failure is not the merge's fault);
 //   2. Bryce's `dispatch:merge-pause` is not set (his own click on the open `Dispatch` issue, as land.yml reads it);
-//   3. the red sha is still the deploy tip (a newer push has its own run to judge);
+//   3. the red sha is still the deploy tip, the callback still names the current attempt, and no later run
+//      verified a publication on that exact sha;
 //   4. no revert/* PR is open (one revert in flight; a red revert waits for a person);
 //   5. the red sha is the merge commit of a PR into the deploy branch, and that PR is not itself a revert/ PR;
 //   6. the first parent's own pages.yml verdict was not code-red (red on red: the merge did not turn it red).
@@ -48,10 +49,15 @@ export const REVERT_MARK = /<!-- revert-red (\{[^\n]*\}) -->/;
 
 const USAGE = `revert-red.mjs — revert-first on a red deploy tip (revert-red.yml)
   --plan     print the decision for RUN_ID (writes nothing; the default)
-  --apply    and commit + push revert/<sha12>, writing GITHUB_OUTPUT for open-bot-pr
+  --apply    commit + push revert/<sha12> from the completed Pages event in GITHUB_EVENT_PATH
   --notify   comment on every PR an open revert/ PR reverted
 Env: GITHUB_REPOSITORY, RUN_ID, DEPLOY_BRANCH, GH_TOKEN`;
 const SHA = /^[0-9a-f]{40}$/;
+const PAGES_PATH = ".github/workflows/pages.yml";
+const PUBLISH_JOB = "deploy";
+const VERIFY_JOB = "Live shell matches the published commit and build";
+const VERIFY_STEP = "Verify published runtime bytes and lazy assets";
+const none = (code, reason) => ({ act: "none", code, reason });
 const sha8 = (s) => String(s || "").slice(0, 8);
 export const revertBranch = (sha) => `${REVERT_PREFIX}${String(sha || "").toLowerCase().slice(0, 12)}`;
 
@@ -84,11 +90,12 @@ export function mergePaused(issues, events, owner) {
  * The decision, pure. `run`: the finished pages.yml run (REST); `jobs`: its jobs; `tipSha`: the deploy branch head now;
  * `commit`: the red sha's commit (REST: parents[].sha); `pull`: mergedPullOf(...); `parentTip`: tipState of the first
  * parent's newest completed pages.yml run (null: none found); `paused`; `openReverts`: open PRs with a revert/ head.
+ * `standDown` carries any superseded or unresolved callback/receipt from the REST reads.
  * @returns {{ act: "revert"|"none", code?: string, reason: string, plan?: object }}  (code: the stand-down, for tests and logs)
  */
-export function decide({ run, jobs = [], deployBranch, repo, tipSha, commit, pull, parentTip = null, paused = false, openReverts = [] }) {
-  const none = (code, reason) => ({ act: "none", code, reason });
-  if (!run || !String(run.path || "").endsWith("pages.yml")) return none("not-pages", `not a pages.yml run (${run?.path || "?"})`);
+export function decide({ run, jobs = [], deployBranch, repo, tipSha, commit, pull, parentTip = null, paused = false, openReverts = [], standDown = null }) {
+  if (standDown) return standDown;
+  if (run?.path !== PAGES_PATH) return none("not-pages", `not a pages.yml run (${run?.path || "?"})`);
   if (run.head_branch !== deployBranch || !tipRun(run, repo)) return none("not-tip-run", `run ${run.id} is not a tip run of ${repo}:${deployBranch} (${run.event} on ${run.head_branch})`);
   const tip = tipState(run, jobs);
   if (tip.state !== "code-red") return none("not-code-red", `run ${run.id}: ${tip.evidence} — not a code red`);
@@ -148,13 +155,94 @@ export function ownerComment(p, revertPr, target) {
 
 const read = (p) => { const r = api(p); if (r.error) throw new Error(`${p}: ${r.error}`); return r.json; };
 
+/** Validate the REST record against the original completion, or the first read on a local plan. */
+function attemptStanding(expected, current) {
+  if (!Number.isSafeInteger(expected?.id) || !Number.isSafeInteger(expected.run_attempt) || expected.run_attempt < 1
+      || expected.status !== "completed" || !expected.conclusion || !SHA.test(expected.head_sha || "")
+      || !Number.isFinite(Date.parse(expected.updated_at))
+      || current?.id !== expected.id || current.head_sha !== expected.head_sha || current.path !== expected.path
+      || current.head_branch !== expected.head_branch || current.head_repository?.full_name !== expected.head_repository?.full_name
+      || current.event !== expected.event) {
+    return none("publication-unreadable", "the Pages completion and its run identity could not be matched");
+  }
+  if (Number.isSafeInteger(current.run_attempt) && current.run_attempt > expected.run_attempt) {
+    return none("attempt-superseded", `Pages run ${expected.id} attempt ${expected.run_attempt} was replaced by attempt ${current.run_attempt} (${current.status}/${current.conclusion || "pending"})`);
+  }
+  if (current.run_attempt !== expected.run_attempt || current.status !== "completed" || current.conclusion !== expected.conclusion) {
+    return none("publication-unreadable", `Pages run ${expected.id} attempt ${expected.run_attempt} no longer has a matching completed verdict`);
+  }
+  return null;
+}
+
+function attemptJobs(run, get) {
+  const result = get(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
+  return Array.isArray(result?.jobs) && result.total_count === result.jobs.length ? result.jobs : null;
+}
+
+/** A complete same-SHA read is required before a callback can authorize a rollback. */
+export function publicationStanding({ run, deployBranch, repo, get = read }) {
+  const red = run.head_sha;
+  const branch = encodeURIComponent(deployBranch);
+  const history = get(`actions/workflows/pages.yml/runs?branch=${branch}&head_sha=${red}&status=completed&per_page=100`);
+  const unresolved = (reason) => none("publication-unreadable", reason);
+  if (!Array.isArray(history?.workflow_runs) || history.total_count !== history.workflow_runs.length) {
+    return unresolved(`completed Pages run history for ${sha8(red)} is unreadable or truncated`);
+  }
+  if (history.workflow_runs.some((r) => !r?.path || !r.event || !r.head_branch || !r.head_repository?.full_name
+      || !SHA.test(r.head_sha || "") || !r.status)) {
+    return unresolved(`completed Pages run history for ${sha8(red)} contains an unidentified run`);
+  }
+  const sameTip = history.workflow_runs.filter((r) => r?.path === PAGES_PATH && r.head_sha === red && r.head_branch === deployBranch && tipRun(r, repo));
+  const current = attemptStanding(run, sameTip.find((r) => r.id === run.id));
+  if (current) return current;
+  const ended = Date.parse(run.updated_at);
+  let uncertain = null;
+  for (const candidate of sameTip) {
+    if (candidate.id === run.id || candidate.status !== "completed" || candidate.conclusion !== "success") continue;
+    const candidateEnd = Date.parse(candidate.updated_at);
+    if (candidateEnd < ended) continue;
+    if (!Number.isFinite(candidateEnd) || !Number.isSafeInteger(candidate.id)
+        || !Number.isSafeInteger(candidate.run_attempt) || candidate.run_attempt < 1) {
+      uncertain ??= `cannot order or identify successful Pages run ${candidate.id} on ${sha8(red)}`;
+      continue;
+    }
+    const jobs = attemptJobs(candidate, get);
+    const publish = jobs?.find((job) => job.name === PUBLISH_JOB);
+    const verify = jobs?.find((job) => job.name === VERIFY_JOB);
+    if (publish?.conclusion === "skipped" && verify?.conclusion === "skipped") continue; // a no-op tick
+    // A rerun can report a retained successful job. Its original verification time must still be newer.
+    // The live job can also pass when superseded, with the exact-build byte check skipped.
+    const verifiedAt = Date.parse(verify?.completed_at);
+    const checkedBytes = verify?.steps?.some((step) => step.name === VERIFY_STEP && step.conclusion === "success");
+    if (publish?.conclusion !== "success" || verify?.conclusion !== "success" || !checkedBytes
+        || !Number.isFinite(verifiedAt) || verifiedAt === ended || verifiedAt > candidateEnd) {
+      uncertain ??= `cannot prove whether Pages run ${candidate.id} attempt ${candidate.run_attempt} published and verified ${sha8(red)} after run ${run.id}`;
+      continue;
+    }
+    if (verifiedAt < ended) continue;
+    return none("publication-recovered", `Pages run ${candidate.id} attempt ${candidate.run_attempt} published and verified ${sha8(red)} after run ${run.id} attempt ${run.run_attempt}`);
+  }
+  if (uncertain) return unresolved(uncertain);
+  const tip = get(`branches/${branch}`)?.commit?.sha;
+  if (!SHA.test(tip || "")) return unresolved("the current deploy tip could not be read");
+  if (tip !== red) return none("tip-moved", `the red sha ${sha8(red)} is no longer the deploy tip (${sha8(tip)}): the newer push's run judges`);
+  return null;
+}
+
 /** Gather every input decide() needs over REST. Throws on a failed read. */
-export function gather({ runId, deployBranch, repo, owner, get = read }) {
+export function gather({ runId, deployBranch, repo, owner, callback = null, get = read }) {
   const run = get(`actions/runs/${runId}`);
-  const base = { run, deployBranch, repo };
-  if (!String(run?.path || "").endsWith("pages.yml") || run.conclusion === "success") return base;
-  const jobs = get(`actions/runs/${runId}/jobs?filter=latest&per_page=100`)?.jobs || [];
-  const tipSha = get(`branches/${encodeURIComponent(deployBranch)}`)?.commit?.sha || "";
+  const base = { run: callback || run, deployBranch, repo };
+  if (!callback && (run?.path !== PAGES_PATH || run.conclusion === "success")) return base;
+  const standing = attemptStanding(base.run, run);
+  if (standing) return { ...base, standDown: standing };
+  if (run.path !== PAGES_PATH || run.head_branch !== deployBranch || !tipRun(run, repo)) return base;
+  const jobs = attemptJobs(run, get);
+  if (!jobs) return { ...base, standDown: none("publication-unreadable", `jobs for Pages run ${run.id} attempt ${run.run_attempt} were unreadable or truncated`) };
+  if (tipState(run, jobs).state !== "code-red") return { ...base, jobs };
+  const standDown = publicationStanding({ run: base.run, deployBranch, repo, get });
+  if (standDown) return { ...base, standDown };
+  const tipSha = run.head_sha;
   const pauseIssues = get(`issues?state=open&labels=${encodeURIComponent(PAUSE_LABEL)}&per_page=50`) || [];
   const dispatch = pauseIssues.find((i) => i?.title === "Dispatch" && !i.pull_request);
   const paused = dispatch ? mergePaused(pauseIssues, get(`issues/${dispatch.number}/events?per_page=100`) || [], owner) : false;
@@ -224,7 +312,26 @@ function main(argv) {
   }
   if (!repo || !/^\d+$/.test(runId) || !deployBranch) { out("::warning::revert-red: GITHUB_REPOSITORY, RUN_ID and DEPLOY_BRANCH are required; nothing done"); return 0; }
   let v;
-  try { v = decide(gather({ runId, deployBranch, repo, owner })); } catch (e) { out(`::warning::revert-red: a read failed, nothing done: ${e.message}`); return 0; }
+  try {
+    let callback = null;
+    if (process.env.GITHUB_EVENT_NAME === "workflow_run" || argv.includes("--apply")) {
+      const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+      if (event.action !== "completed" || String(event.workflow_run?.id) !== runId) {
+        throw new Error("the triggering Pages workflow_run completion could not be matched to RUN_ID");
+      }
+      callback = event.workflow_run;
+    }
+    const inputs = gather({ runId, deployBranch, repo, owner, callback });
+    v = decide(inputs);
+    if (v.act === "revert" && argv.includes("--apply")) {
+      // Read again after gathering the parent/PR evidence, immediately before creating a revert branch.
+      // The completed-runs index can lag a just-started rerun of this particular run.
+      v = publicationStanding(inputs) || attemptStanding(inputs.run, read(`actions/runs/${runId}`)) || v;
+    }
+  } catch (e) {
+    out(`::warning::revert-red: a read failed, nothing done: ${e.message}`);
+    return 0;
+  }
   out(`= revert-red ${v.act}: ${v.reason}`);
   if (v.act !== "revert" || !argv.includes("--apply")) return 0;
   try { applyPlan(v.plan); } catch (e) { out(`::error::revert-red: ${e.message}`); return 1; }
