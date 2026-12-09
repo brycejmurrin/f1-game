@@ -193,6 +193,54 @@ test("a standing start is a launch, not a procession — the grid pitch breaks i
   assert.ok(changes >= 6, `a procession: ${seen}`);
 });
 
+test("standing-start AI produces no ERS thrust or drain before its reaction", async () => {
+  const game = await createGame({ track: "bahrain", carMeshes: false });
+  try {
+    const { apex: A, G } = game;
+    A.seed(42);
+    A.headless(true);
+    await A.race("bahrain", "day", "dry", { laps: 3 });
+    const car = G.cars.find((c) => c.code === "RUS");
+
+    function checkLaunch(label) {
+      assert.equal(G.state, "count", label);
+      for (let tick = 0; tick < 8 * 60 && G.state === "count"; tick++) A.step(DT, 1);
+      assert.equal(G.state, "race", `${label}: lights out`);
+      const green = G.raceT, reaction = car.launch.react, charge = car.energy;
+      assert.ok(car.launchOn && reaction > DT, `${label}: a standing reaction spans at least one tick`);
+      assert.equal(charge, 1, `${label}: deployment available at green`);
+      for (let tick = 0; tick < 60; tick++) {
+        A.step(DT, 1);
+        if (G.raceT - green >= reaction) break;
+        assert.equal(car.deploying, false, `${label}: ERS lit before the reaction`);
+        assert.equal(car.energy, charge, `${label}: ERS drained before the reaction`);
+        assert.equal(car.accSm, 0, `${label}: electric thrust bypassed the launch multiplier`);
+      }
+      assert.ok(G.raceT - green >= reaction, `${label}: reached the release tick`);
+      assert.equal(car.deploying, true, `${label}: ERS available at reaction release`);
+      assert.ok(car.energy < charge && car.accSm > 0, `${label}: deployment spends charge and produces thrust`);
+    }
+
+    checkLaunch("opening start");
+    A.step(DT, 240);
+    const restartClock = G.raceT;
+    assert.ok(restartClock > 4, "a restart uses a nonzero race clock");
+    assert.equal(A.redFlag().state, "count");
+    car.energy = 1;   // a red flag keeps the remaining charge, so set up a charged restart
+    checkLaunch("standing restart");
+    assert.ok(G.raceT > restartClock, "the restart kept the race clock");
+
+    A.seed(42);
+    await A.race("bahrain", "day", "dry", { laps: 3 });
+    const rolling = G.cars.find((c) => c.code === "RUS");
+    assert.equal(G.goRolling(), true);
+    assert.equal(rolling.launchOn, false);
+    A.step(DT, 1);
+    assert.equal(rolling.deploying, true, "rolling entry has no standing reaction hold");
+    assert.ok(rolling.energy < 1, "rolling deployment still spends charge");
+  } finally { game.close(); }
+});
+
 test("the AI drives a racing line: outside on the approach, inside at the apex, on monza's big corners", async () => {
   const A = g.apex;
   await g.race("monza");
