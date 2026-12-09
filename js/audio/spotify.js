@@ -1179,12 +1179,6 @@ window.SpotifyMusic = (function () {
       (d.is_active ? " • active" : "") + (d.is_restricted ? " • restricted" : ""), d.id]);
   }
 
-  function fmt(ms) {
-    if (!ms || ms < 0) return "0:00";
-    const t = Math.floor(ms / 1000);
-    return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
-  }
-
   function transportLabel() {
     if (!devName) return "";
     return paused ? "Paused on " + devName : "Playing on " + devName;

@@ -31,7 +31,7 @@ const DataRealRace = (function () {
     let traces = null;     // the real positions for the painted script, once loaded
     let loading = null;    // {done, total} while the positions load
     let refreshing = null;
-    let bodyFetch = false; // raceSession/scriptFor in flight (the ~11 OpenF1 bodies before paint)
+    let bodyFetch = 0;
     let requestGen = 0, replayUi = null, traceError = "", partialTraces = null, traceWork = Promise.resolve();
     let driveAction = null;
     let queuedGo = null;   // latest playback request for this session, kept through a failed download
@@ -40,13 +40,17 @@ const DataRealRace = (function () {
     // 10–60 s 429 backoffs); drop them (showTab cancels this tab BEFORE it starts
     // the next tab's load). Idle cancel must not abort another tab's work.
     function cancel() {
-      if (loading || bodyFetch || refreshing) F1API.cancelAll();
+      if (loading || bodyFetch) F1API.cancelAll();
+      bodyFetch = 0;
       refreshing = null;
-      bodyFetch = false;
       ++bodyGen; ++requestGen; loading = null; queuedGo = null; replayUi = null; driveAction = null; traceError = "";
       releaseIncomplete();
     }
     function releaseIncomplete() { partialTraces = null; if (traces && !traces.complete) traces = null; }
+    function beginBodyFetch(generation) {
+      bodyFetch++;
+      return () => { if (generation === bodyGen) bodyFetch--; };
+    }
 
     function tracks() { return typeof Tracks !== "undefined" && Tracks.LIST ? Tracks.LIST : []; }
 
@@ -55,7 +59,9 @@ const DataRealRace = (function () {
       const hit = !fresh && cached(sessionKey);
       if (hit) return Promise.resolve(Object.assign({}, hit, { provenance: "cached" }));
       const stale = !fresh && provisional(sessionKey);   // past its 30 min: refetch the stewards' bodies (#6603)
-      return fetchRaw(sessionKey, !!fresh, { revalidate: !!stale }).then((raw) => {
+      return fetchRaw(sessionKey, !!fresh, {
+        revalidate: !!stale, trackRequests: (drained) => drained.then(beginBodyFetch(bodyGen)),
+      }).then((raw) => {
         if (current && !current()) throw new Error("cancelled");
         const script = build(raw, findTeam, tracks());
         // Forget an incomplete race BEFORE the no-drivers throw: an empty pre-race
@@ -98,9 +104,9 @@ const DataRealRace = (function () {
     function renderBody(meta, body) {
       // A picker change abandons the old session's download: drop its queued
       // OpenF1 requests, or the new session's bodies wait behind them (#7315).
-      if (loading || bodyFetch || refreshing) F1API.cancelAll();
+      if (loading || bodyFetch) F1API.cancelAll();
+      bodyFetch = 0;
       refreshing = null;
-      bodyFetch = false;
       ++requestGen;
       releaseIncomplete();
       loading = null; queuedGo = null; replayUi = null; driveAction = null; traceError = "";
@@ -110,8 +116,7 @@ const DataRealRace = (function () {
       const slot = el("div");
       slot.appendChild(spinner());
       body.appendChild(slot);
-      bodyFetch = true;
-      const doneFetch = () => { if (myGen === bodyGen) bodyFetch = false; };
+      const doneFetch = beginBodyFetch(myGen);
       raceSession(meta).then((race) => {
         if (myGen !== bodyGen) return;
         if (!race) { clear(slot); slot.appendChild(emptyMsg(NO_RACE_MSG)); return; }
@@ -545,7 +550,8 @@ const DataRealRace = (function () {
           if (!current()) return;
           refreshing = null;
           ++bodyGen; ++requestGen;
-          if (loading) F1API.cancelAll();
+          if (loading || bodyFetch) F1API.cancelAll();
+          bodyFetch = 0;
           loading = queuedGo = traces = replayUi = driveAction = null;
           releaseIncomplete(); traceError = "";
           slot.textContent = ""; paint(next, slot);

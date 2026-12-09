@@ -2,6 +2,7 @@
 // + TrackValidate / TrackInsight report. Round-trips a green ellipse (exit 0,
 // JSON shape), refuses a corrupted code (exit 1), and flags a figure-8
 // (invalid geometry) with a listed RED issue (exit 1).
+// Native circuit files must validate the same payload the editor imports.
 //
 // Run: node --test tests/unit/designer-code-cli.test.mjs
 import test from "node:test";
@@ -18,6 +19,7 @@ import {
   run,
 } from "../../tools/track/designer-code.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { fixture } from "../helpers/validation-cli.mjs";
 
 const CLI = path.join(ROOT, "tools/track/designer-code.mjs");
 
@@ -136,6 +138,50 @@ test("invalid-geometry track (figure-8): exit 1 and lists a RED issue", async ()
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("native circuit file reports red issues in its design despite a green fallback code", async (t) => {
+  const { CD, C } = bootEditor();
+  const fallback = await CD.encode(design({ name: "OVAL FALLBACK" }));
+  const crossing = design({ name: "EIGHT IN FILE", pts: figureEightPts() });
+  const file = path.join(fixture(t), "circuit.apextrack.json");
+  fs.writeFileSync(file, JSON.stringify(CD.fileEnvelope(crossing, fallback)));
+
+  const result = cli(["--file", file, "--json"]);
+  assert.equal(result.status, 1, result.stderr + result.stdout);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.stage, "validate");
+  assert.equal(report.name, crossing.name);
+  assert.equal(report.id, C.sanitize(crossing).id);
+  assert.ok(report.issues.some((issue) => issue.level === "red" && issue.code === "crossing"));
+});
+
+test("usable design-only and matching envelopes validate, and unusable designs fall back to code", async () => {
+  const editor = bootEditor();
+  const oval = design({ name: "OVAL IN FILE" });
+  const code = await editor.CD.encode(oval);
+  const url = editor.CD.shareUrl(code, "https://example.test/");
+  const scenarios = [
+    { envelope: editor.CD.fileEnvelope(oval, null) },
+    { envelope: editor.CD.fileEnvelope(oval, code) },
+    { envelope: editor.CD.fileEnvelope({ pts: [] }, code), expectedCode: code },
+    { envelope: editor.CD.fileEnvelope(null, code), expectedCode: code },
+    { envelope: { code }, expectedCode: code },
+    { envelope: { code: url }, expectedCode: code },
+    { envelope: editor.CD.fileEnvelope(null, url), expectedCode: code },
+  ];
+  for (const { envelope, expectedCode } of scenarios) {
+    const result = await run(["--json"], { editor, stdin: () => JSON.stringify(envelope) });
+    assert.equal(result.exitCode, 0, result.stderr + result.stdout);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.name, oval.name);
+    assert.equal(report.red, 0);
+    assert.equal(report.code, expectedCode);
+  }
+
+  const link = await run(["--json", url], { editor });
+  assert.equal(link.exitCode, 0, link.stderr + link.stdout);
+  assert.equal(JSON.parse(link.stdout).code, code);
 });
 
 test("--help exits 0; missing input exits 1", async () => {

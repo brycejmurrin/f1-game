@@ -9,8 +9,8 @@
 
    SaveFile.read(textOrObject) turns any save file the game has ever written into ONE shape: the new
      `apex26-save` v1 envelope, and the five legacy formats (settings-v1, garage-v1, career-v1, career-backup-v1,
-     recovery-v1) adapted into the same `sections`. PURE: no storage, no DOM; nothing calls it yet (SaveFile.apply,
-     #7933 m3, will). The legacy readers are permanent (D-051 D1): every file Bryce has ever saved stays loadable.
+     recovery-v1) adapted into the same `sections`. PURE: no storage and no DOM. The save-file UI and
+     phone-seeding tools use it. D-051 D1 keeps all five legacy readers so previously saved files stay loadable.
    → { ok: false, reason }                         a FILE-level refusal (not JSON, unknown format, too big)
    → { ok: true, format, legacy, kind, exportedAt, build, device, sections, skipped }
      sections: { settings?: {v, mode, data, markers}, garage?: {v, data}, career?: {v, data, recovery?},

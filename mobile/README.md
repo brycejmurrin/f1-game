@@ -8,11 +8,12 @@ true today:
 - `js/` matches the Pages bytes only when terser is installed at the repo root
   (`npm ci`); otherwise a local sync stages it unminified and logs a warning
   (`tools/desktop/minify.mjs` `unminifiedPolicy`).
-- `.github/workflows/android-build.yml` runs `cap sync` and an unsigned
-  `assembleDebug` (Java 21, Capacitor 9, AGP 9) on every PR that touches
-  `mobile/`, against a placeholder `www/`. No APK is tested or run on a device
-  by this repo's automation. There is no iOS project.
-- Store listing, signed AAB and CI are later tasks.
+- [Android CI](../.github/workflows/android-build.yml) runs `cap sync` and
+  `assembleDebug` (Node 24, Java 21, Capacitor 9, AGP 9) with a placeholder
+  `www/`. It runs on dispatch and on PRs that touch `mobile/**`, the root
+  `package.json` or `package-lock.json`, or the workflow. The build verifies
+  the native toolchain. Device testing and staging the game are separate.
+- Store listing and signed AAB are later tasks. There is no iOS project.
 
 ## Identity (frozen)
 
@@ -26,15 +27,20 @@ Never set `server.url` (live-reload) in the committed config.
 
 ## Dev loop
 
-Capacitor 9's CLI (`cap sync`, run by `sync-web.mjs`) needs Node 24 or newer;
-the rest of the repo runs on Node 22. Gradle needs Java 21. From the repo root:
+Capacitor 9's CLI needs Node 24 or newer. Gradle needs Java 21 and the
+Android SDK. From the repo root:
 
 ```sh
-node tools/desktop/stage.mjs --out artifacts/site --stamp
-node mobile/scripts/sync-web.mjs          # copies into mobile/www + cap sync
-# or, unstamped local tags:
-node mobile/scripts/sync-web.mjs --dev
+npm ci                    # root dependencies, including terser for the stage
+npm --prefix mobile ci    # Capacitor dependencies
+node mobile/scripts/sync-web.mjs
 ```
+
+Sync reuses a staged tree stamped from HEAD when the checkout is clean.
+Otherwise it stages and stamps a fresh copy. It then copies into `mobile/www`
+and runs `cap sync android`. Pass `--src <dir>` to select a staged tree explicitly.
+`--dev` accepts unstamped `?v=dev` tags and skips stamping a fresh stage.
+It can still reuse an existing stamped tree.
 
 Then open `mobile/android` in Android Studio, or:
 

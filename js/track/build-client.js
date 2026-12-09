@@ -198,7 +198,7 @@ const TrackBuildClient = (function () {
           answer = m;
         } else {
           if (m.type === "built" && Array.isArray(m.models) && worker === _w) for (const id of m.models) _workerModels.add(id);
-          const lack = m.type === "built" ? missingModels(p.def, m.models) : [];
+          const lack = m.type === "built" ? missingModels(p.def, p.treesHi, m.models) : [];
           if (lack.length) Log.warn("track", `build worker: ${m.id} built without ${lack.length} of its baked models the page holds (${lack.join(", ")}) — building in steps instead`);
           else if (m.type === "built") { if (isLive(p.live)) answer = m; }   // not live: the caller moved on, silently
           else Log.warn("track", "build worker failed: " + m.message);
@@ -309,7 +309,8 @@ const TrackBuildClient = (function () {
     // { detail, detailFeatures } (js/track/scenery/detail.js, lazy); none = the worker's level 0 (no GfxQuality there).
     let det;
     try { det = TrackDetail.config(); } catch (_) { /* detail 0 */ }
-    return post(worker, "build", seq, { def, live }, ANSWER_MS,
+    const treesHi = det?.detailFeatures?.treesHi;
+    return post(worker, "build", seq, { def, live, treesHi }, ANSWER_MS,
       () => { if (_w === worker) drop("no answer for " + def.id + " in " + ANSWER_MS / 1000 + " s"); }, () => ({
         type: "build", seq, idx, id: def.id, checkLive: !!live,
         opts: { night: opts.night, gridSlots: opts.gridSlots, chunkRibbons: !!opts.chunkRibbons, retainGraph: false,
@@ -320,7 +321,7 @@ const TrackBuildClient = (function () {
         prepare: gfx.trackPrepareConfig ? gfx.trackPrepareConfig() : null,
         scenery: sceneryFile ? url(sceneryFile) : null, circuit: circuitUrl(def),
         team: myTeam(),
-        models: pageModels(def),
+        models: pageModels(def, treesHi),
       }));
   }
   // The MY TEAM entry of the PAGE's Teams.LIST (custom-team.js splices the
@@ -335,27 +336,26 @@ const TrackBuildClient = (function () {
       return t ? JSON.parse(JSON.stringify(t)) : null;
     } catch (_) { return null; }
   }
-  // This circuit's baked models (the ids its scenery closure names) resident on
+  // This circuit's authored and tier-selected models resident on
   // the page — what a main-thread build would stamp — that the worker's answer
   // (`have`, the ids it held) lacks. Read when the answer lands, not at post: a
   // model the page gained meanwhile is one a stepped build would still stamp.
-  function pageHeld(def) {
+  function pageHeld(def, treesHi) {
     if (typeof Assets === "undefined" || !Assets.modelIds || !Assets.modelSync) return [];
-    const S = typeof TrackScenery !== "undefined" ? TrackScenery : null;
-    const fn = def && (def.scenery || (S && S[def.id]));
-    return Assets.modelIds(typeof TrackDef !== "undefined" ? TrackDef.scenerySource(def, S) : fn ? String(fn) : "").filter((id) => Assets.modelSync(id));
+    const src = typeof TrackDef === "undefined" ? "" : TrackDef.scenerySource(def, window.TrackScenery, treesHi);
+    return Assets.modelIds(src).filter((id) => Assets.modelSync(id));
   }
-  function missingModels(def, have) {
+  function missingModels(def, treesHi, have) {
     const got = new Set(Array.isArray(have) ? have : []);
-    return pageHeld(def).filter((id) => !got.has(id));
+    return pageHeld(def, treesHi).filter((id) => !got.has(id));
   }
   // The decoded models of this circuit the page holds and the worker has not reported
   // (#7885 member 4): posted with the build, so the worker seeds them (Assets.seedModels)
   // instead of fetching and parsing the same files again. null = nothing to send; an
   // unreadable model table sends nothing too (the worker fetches its own, as before).
-  function pageModels(def) {
+  function pageModels(def, treesHi) {
     let out = null;
-    try { for (const id of pageHeld(def)) if (!_workerModels.has(id)) (out || (out = {}))[id] = Assets.modelSync(id); }
+    try { for (const id of pageHeld(def, treesHi)) if (!_workerModels.has(id)) (out || (out = {}))[id] = Assets.modelSync(id); }
     catch (_) { return null; }
     return out;
   }
@@ -380,6 +380,12 @@ const TrackBuildClient = (function () {
       return args;
     };
   }
+
+  function releaseChunk(gfx, h) {
+    gfx.freeChunkedMesh(h);
+    if (gfx.flushChunkedOwnership) gfx.flushChunkedOwnership();
+  }
+
   // Each token in track.meshes becomes its uploaded handle (`real`, by record index); a chunked
   // record the backend did not chunk is re-seated under its plain key, an empty one re-uploaded
   // unchunked (into `fallback`, which the caller owns until the replay succeeds).
@@ -405,7 +411,10 @@ const TrackBuildClient = (function () {
         fallback.push(m[base]);
         // The empty chunk handle is replaced, so the adopted track cannot
         // free it later. Remove it from our ledger before releasing it.
-        if (gfx.freeChunkedMesh) { real[tok.__rec] = null; gfx.freeChunkedMesh(h); if (gfx.flushChunkedOwnership) gfx.flushChunkedOwnership(); }
+        if (gfx.freeChunkedMesh) {
+          real[tok.__rec] = null;
+          releaseChunk(gfx, h);
+        }
       }
       if (ribbon) m[k] = null;
     }
@@ -419,7 +428,7 @@ const TrackBuildClient = (function () {
       if (!h) continue;
       try {
         if (r.op !== "mesh" && r.op !== "chunked") { if (gfx.freeInstancedBatch) gfx.freeInstancedBatch(h); }
-        else if (r.op === "chunked" && gfx.freeChunkedMesh) { gfx.freeChunkedMesh(h); if (gfx.flushChunkedOwnership) gfx.flushChunkedOwnership(); }
+        else if (r.op === "chunked" && gfx.freeChunkedMesh) releaseChunk(gfx, h);
         else gfx.freeMesh(h);
       } catch (_) { /* the replay's error is the one to surface */ }
     }

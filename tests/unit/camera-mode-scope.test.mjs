@@ -40,7 +40,7 @@ test("the camera-mode scope lists its registrants in order, all on the 'cut' why
   const S = g.sandbox.Scopes;
   assert.deepEqual(plain(S.ids("camera-mode")), ["cam-feel", "game-cams", "extra-rigs", "trackside", "cam-fx"]);
   for (const r of plain(S.describe("camera-mode"))) assert.deepEqual([r.on, r.phase], [["cut"], null], r.id);
-  assert.deepEqual(plain(S.ids("race")).filter((id) => ["results-cam", "quit-cams"].includes(id)), ["results-cam", "quit-cams"]);
+  assert.deepEqual(plain(S.ids("race")).filter((id) => ["results-cam", "race-cams"].includes(id)), ["results-cam", "race-cams"]);
 });
 
 test("the per-path camera reset golden: setCamMode, snapGameCam, startRace and quitToMenu", async () => {
@@ -61,8 +61,41 @@ test("the per-path camera reset golden: setCamMode, snapGameCam, startRace and q
   assert.deepEqual(seen, {
     setCamModeSame: [],   // an unchanged mode is not a cut
     setCamModeChange: ["CamFeel.resetFollow", "GameCams.resetSmoothing", "ExtraRigs.reset:chase"],   // no free-look, latch or trackside on a switch
-    startRace: full,      // startRaceBody's snapGameCam (its old second free-look/latch pair was the same clear)
+    startRace: ["ExtraRigs.resetAuto", ...full],   // release the prior race's transient pit cameras before snapping
     snapGameCam: full,
-    quit: ["ExtraRigs.resetAuto"],   // quit-cams: the auto-cut state is the race's
+    quit: ["ExtraRigs.resetAuto"],   // race-cams: the auto-cut state is the race's
   });
+});
+
+test("pit auto hands the driving camera back on a race restart or quit and re-entry", async () => {
+  const g = await createGame({ track: "bahrain" });
+  try {
+    const { G, apex } = g;
+    const start = async () => {
+      await G.startRace();
+      assert.ok((await g.stepUntil(() => ["count", "race"].includes(apex.info().state), { maxSteps: 100 })).ok);
+      apex.go();
+    };
+    await start();
+    apex.camera("hood");
+    apex.pitCamAuto(true);
+    const rigs = vm.runInContext("ExtraRigs", g.ctx);
+    const enterPit = () => {
+      G.player.pitState = "lane";
+      rigs.tickPitAuto(G);
+      assert.equal(apex.camera().mode, "pitwall");
+      assert.equal(G.store.get("camMode"), 4);
+    };
+    enterPit();
+    await start();
+    assert.equal(apex.camera().mode, "hood", "restart restores the driving view");
+    enterPit();
+    await G.quitToMenu();
+    assert.equal(apex.camera().mode, "hood", "quit restores the driving view before re-entry");
+    await start();
+    assert.equal(apex.camera().mode, "hood");
+    assert.equal(G.store.get("camMode"), 4, "the automatic session did not change the preference");
+  } finally {
+    g.close();
+  }
 });

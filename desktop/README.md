@@ -11,15 +11,15 @@ terser from the REPO ROOT's `node_modules`. Without a root `npm ci` a pull
 request or local stage ships `js/` unminified and logs a `::warning::`; a
 release build (`APEX_RELEASE_BUILD=1`, a tag, or any non-PR GitHub Actions
 event) fails instead (`tools/desktop/minify.mjs` `unminifiedPolicy`). The
-version stamp is this checkout's commit count, as on Pages.
+version stamp uses the same formula as Pages (`2000 + git rev-list --count HEAD`).
+Use a full checkout for that count.
 
-**Never released.** No Windows or macOS pack, installer or release build has
-ever run (every desktop CI run to date was an Ubuntu pull-request pack-smoke).
+[The December 3, 2026 scheduled pack-smoke](https://github.com/brycejmurrin/f1-game/actions/runs/47101288211)
+passed on Linux, Windows and macOS. It tested unpacked apps. Installer builds
+upload artifacts on their workflow run.
 
-**Pinned runtime:** Electron **44.10.2** (Chromium 152.0.7977.169, Node
-24.22.2; released 2026-11-03). It clears GHSA-x562-297c-g43g (fixed in 44.5.0)
-and GHSA-jr5w-w6x2-84p9 (fixed in 44.9.1). Re-run `npm audit` in `desktop/`
-before any release; stay on the newest patch of the pinned major.
+The exact Electron and electron-builder versions are in [desktop/package.json](package.json).
+Run `npm audit` in `desktop/` before a release.
 
 ## Why electron-builder (not Electron Forge)
 
@@ -32,13 +32,11 @@ game build step. Signing, notarization, and auto-update stay out of
 scope (`identity: null`, `signAndEditExecutable: false`).
 
 Verified locally: Linux `--dir` pack + xvfb / Playwright `_electron` smoke.
-Forge config and the full Actions OS matrix are exercised by CI when the PR
-touches `desktop/` — treat Win/mac installer shapes as CI-verified when green,
-not as a local claim on this box.
+See [CI](#ci) for the platforms and artifacts each event checks.
 
 ## Prerequisites
 
-- Node ≥ 22 (same as the repo root; Electron 44 ships Node 24.x)
+- Node ≥ 22 (same as the repo root)
 - From `desktop/`: `npm install` (Electron + electron-builder only live here)
 
 ## Local run
@@ -61,8 +59,8 @@ npm run fuses:read
 
 `npm start` / `npm run smoke` both:
 
-1. Sync `package.json` version from `version.json` → `1.0.<build>` (`apexVersion`)
-2. Stage via `node tools/desktop/stage.mjs --out desktop/dist-site --stamp`
+1. Stage via `node tools/desktop/stage.mjs --out desktop/dist-site --stamp`
+2. Sync the package version from the staged build number and `apexVersion`
 3. Launch Electron with `app://apex/` → staged `index.html`
 
 Builder config lives in `desktop/electron-builder.config.cjs` (appId/productName
@@ -157,11 +155,17 @@ not protected).
 
 ## CI
 
-`.github/workflows/desktop.yml` — PR **pack-smoke** (path-filtered to
-`desktop/**`, `tools/desktop/**`, and the workflow file) plus
-**workflow_dispatch** / tags matching `desktop-v*` for full installers. It does
-**not** run on ordinary `js/` / `css/` PRs, on push to the ship branch, or on
-the Pages release train.
+[`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml) selects jobs
+by event.
+
+- Ready PRs touching `desktop/**`, `tools/desktop/**` or the workflow run
+  pack-smoke on Ubuntu.
+- The weekly schedule runs pack-smoke on Ubuntu, Windows and macOS.
+- A manual dispatch runs both three-OS pack-smoke and installer builds.
+- Tags matching `desktop-v*` run the three-OS installer builds.
+
+Ordinary game-only PRs and pushes to the ship branch use the game and Pages
+workflows.
 
 ## Native flag
 

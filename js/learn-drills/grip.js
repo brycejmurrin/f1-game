@@ -184,7 +184,7 @@ const GripDrill = (function () {
       task.textContent = (VARIANTS.find(v => v.id === vid) || VARIANTS[0]).task;
       readout.textContent = Math.max(0, -ps.axEstSm).toFixed(0) + " m/s² · " + Math.round(100 * c.r) + " % of the circle"
         + (ps.brakeStab < 0.98 ? " · rear brake share eased" : "");
-      for (const b of buttons) b.setAttribute("aria-pressed", String(b.id === "learn-grip-" + vid));
+      for (const b of buttons) Dom.paintPressed(b, b.id === "learn-grip-" + vid);
       return false;   // no road markings: the replay ghost keeps the road
     }
     return { draw, car: () => null, hide() { root.hidden = true; }, remove() { root.remove(); } };

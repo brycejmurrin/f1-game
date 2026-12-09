@@ -216,11 +216,6 @@ const Captions = (function () {
     return speakerInk;
   }
 
-  function restore() {
-    readStore();
-    applyDom();
-  }
-
   function initAppearanceRows() {
     if (typeof SettingRow === "undefined" || typeof SettingRow.build !== "function") return;
     const anchor = byId("pm-cvd-help") || byId("pm-cvd");
@@ -266,7 +261,7 @@ const Captions = (function () {
     } else initAppearanceRows();
   }
 
-  // Store keys, option tables, WHO, restore/applyDom, and mode getters stay
+  // Store keys, option tables, WHO, applyDom, and mode getters stay
   // module-local — only the live/test surface is public.
   return {
     RING_MAX, TEXT_CH_MAX,

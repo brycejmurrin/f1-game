@@ -103,7 +103,7 @@ var StartLights = (function () {
                    face: best.face > 0 ? best.face : FACE };
         }
       }
-      const g = track.startGate;   // the engine gate 15 m before the line (tracks.js buildGate)
+      const g = track.startGate;   // the fallback beam ahead of pole (TrackStartLine.buildGate)
       if (g && g.c && g.t) return { c: g.c, tx: g.t[0], tz: g.t[2], face: g.face > 0 ? g.face : FACE };
       return null;
     }

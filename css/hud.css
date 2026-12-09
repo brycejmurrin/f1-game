@@ -578,7 +578,7 @@ body.hud-met-compact #hud-box-best { display: none; }
   position: relative; overflow: hidden;
   margin-bottom: calc(var(--gap) * 2 / 3);
 }
-#hud-energy-fill, #hud-tyre-fill { height: 100%; width: 100%; background: linear-gradient(90deg in oklab, #00c853, #aeea00); }
+#hud-energy-fill, #hud-tyre-fill { height: 100%; width: 100%; }
 /* ENERGY IS NOT TYRES. The two bars sat side by side in the same green, so a
    glance could not tell "battery" from "rubber". The store takes the ERS blue
    (the palette's cool info pair), the tyre bar keeps the wear greens. While the
@@ -682,7 +682,7 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
   border-radius: var(--r-sm);
   position: relative; overflow: hidden;
 }
-#hud-tyre-fill { transition: width 0.2s linear; }
+#hud-tyre-fill { transition: width 0.2s linear; background: linear-gradient(90deg in oklab, #00c853, #aeea00); }
 #hud-tyre[data-wear="warn"] #hud-tyre-fill {
   background: linear-gradient(90deg in oklab,
     color-mix(in oklab, var(--faster) 40%, var(--slower)),

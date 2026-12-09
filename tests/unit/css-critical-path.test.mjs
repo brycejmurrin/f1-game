@@ -4,7 +4,7 @@
  * Survey-A (2026-10-06) findings 3–4: CSS_PRELOAD still listed dialogs.css,
  * settings.css, settings-controls.css and dialog-platform.css (~79 KB) that
  * do not paint #overlay / #title / #menu-buttons, while tokens.css declared
- * Barlow + unused Titillium weights the title never preloads.
+ * Barlow and upright Titillium weights the title never preloads.
  *
  * Run: node --test tests/unit/css-critical-path.test.mjs
  */
@@ -66,7 +66,7 @@ test("title font preloads and the density stamp stay in the shell", () => {
   assert.doesNotMatch(html, /barlow-condensed[^"]+" as="font"/);
 });
 
-test("Barlow and unused Titillium faces live in deferred fonts-hud.css", () => {
+test("Barlow and upright Titillium 400 and 700 live in deferred fonts-hud.css", () => {
   const tokens = fs.readFileSync(path.join(ROOT, "css/tokens.css"), "utf8");
   const hud = fs.readFileSync(path.join(ROOT, "css/fonts-hud.css"), "utf8");
   assert.doesNotMatch(tokens, /font-family:\s*"Barlow Condensed"/);

@@ -278,7 +278,7 @@ const LITERAL_OK = {
   "css/hud.css": [
     [/^(:root \{ )?\s*--(tyre|flag)-/, "#ff3b3b #ffd12e #f2f2f2 #3ccf4e #3a8dff #ffd600 #ffb300 #f4f6ff #ff1a1a", "the HUD hue tokens' own off values"],
     [/^#hud-rpm-fill|linear-gradient\(90deg in oklab, #2ad1ff/, "#2ad1ff #aeea00 #ffd600", "tach ramp stops: chosen against each other, not palette states (tokens.css --you note)"],
-    [/^#hud-energy-fill, #hud-tyre-fill/, "#00c853 #aeea00", "level-bar ramp: meaning is the bar's length"],
+    [/^#hud-tyre-fill \{/, "#00c853 #aeea00", "tyre wear ramp: meaning is the bar's length"],
     [/^#hud-ot \{ --ot-hue: #ffd21a; \}/, "#ffd21a", "the OT button's yellow, already one token (--ot-hue) declared once; a real-world signal labelled OT"],
     [/^#hud-ot\.ot-(armed|active)/, "#2b2400 #ffeeae #7e5c00", "OT ink and its dark active plate: shades of --ot-yellow, not a state of their own"],
     [/^#hud-aero\.ax-(armed|open)/, "#04202e #d6efff #083e78", "aero ink, hatch and open plate: shades of --zone, which the palette remaps"],

@@ -470,7 +470,7 @@ function create(G) {
       const button = el("button", "sel-chip" + (mode === pickerMode ? " active" : ""), label);
       button.type = "button";
       button.dataset.mode = mode;
-      button.setAttribute("aria-pressed", String(mode === pickerMode));
+      Dom.paintPressed(button, mode === pickerMode);
       button.setAttribute("aria-controls", mode === "driver" ? "cr-left" : "cr-right");
       button.onclick = () => {
         if (mode !== pickerMode) {
@@ -1319,20 +1319,6 @@ function create(G) {
     slotsOrigin = "title";
   }
 
-  // NEW CAREER field gate — empty name, non-3-letter code, number outside 1–99
-  // must not write a save. Career.start() would otherwise fill defaults.
-  function draftErrors(d) {
-    const out = {};
-    if (!d || !String(d.name || "").trim()) out.name = "Enter a name";
-    const code = String(d && d.code || "").trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(code)) out.code = "Code must be 3 letters";
-    // Ratings are keyed by code: a grid or hire code would race on that driver's ratings.
-    else if (typeof DriverRatings !== "undefined" && (Object.hasOwn(DriverRatings.BASE, code) || Object.hasOwn(DriverRatings.HIRES, code))) out.code = "Code already on the grid";
-    const n = d && d.num;
-    if (!Number.isInteger(n) || n < 1 || n > 99) out.num = "Number must be 1–99";
-    return out;
-  }
-
   $("cr-back").onclick = () => {
     // Hub-opened picker only: climb back to the hub through openCareer(). If the
     // live career was just DELETED, Career.load() re-homed to another save, and
@@ -1372,7 +1358,7 @@ function create(G) {
     if (!draft && Career.hirePending()) { $("cr-hire-heading")?.focus(); return; }
     if (G.soundOn) GameAudio.uiSelect();
     if (draft) {
-      const errs = draftErrors(draft);
+      const errs = CareerSetupUI.draftErrors(draft);
       if (Object.keys(errs).length) {
         draftFieldErr = errs;
         buildSetupPanes();

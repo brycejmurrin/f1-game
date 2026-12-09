@@ -37,10 +37,10 @@ function track(gantries, startGate) {
   return { n, px, py, pz, startGate,
     props: { list: gantries.map((g) => Object.assign({ kind: "gantry", side: 0, w: 16, h: 9, d: 1, x: 0, y: 4.5, z: g.k * 4, k: g.k }, g)) } };
 }
-// The engine's start gate as js/track/tracks.js buildGate records it: the beam's
-// centre 15 m before the line (z = -15 on this straight), the direction of
+// The fallback as TrackStartLine.buildGate records it: the beam's
+// centre 12 m after the line on this straight, the direction of
 // travel, and how far toward the grid its face stands.
-const GATE = { c: [0, 6.2, -15], t: [0, 0, 1], face: 0.65 };
+const GATE = { c: [0, 6.2, 12], t: [0, 0, 1], face: 0.65 };
 const stub = () => { const calls = []; return { calls, flare: (...a) => calls.push(a) }; };
 
 test("each lit lamp is one additive flare on the start gantry, under the beam, proud of the grid-facing face", () => {
@@ -101,7 +101,7 @@ test("no gantry at the line: the lamps hang on the engine start gate's beam, whi
   assert.equal(P.calls.length, 5, "all five lamps light on the gate");
   for (const c of P.calls) {
     assert.ok(Math.abs(c[1] - 6.2) < 1e-6, `lamp height ${c[1]} is the gate beam's centre`);
-    assert.ok(Math.abs(c[2] - (-15 - 0.65)) < 1e-6, `lamp z ${c[2]} sits proud of the beam's grid-facing face`);
+    assert.ok(Math.abs(c[2] - (GATE.c[2] - GATE.face)) < 1e-6, `lamp z ${c[2]} sits proud of the beam's grid-facing face`);
   }
   const xs = P.calls.map((c) => c[0]).sort((a, b) => a - b);
   assert.ok(Math.abs(xs[4] - xs[0] - 3.6) < 1e-6 && Math.abs(xs[2]) < 1e-6, "a 0.9 m pitch, centred on the beam");
@@ -123,6 +123,54 @@ test("a record that names its lamp row (a startLights span) places the lamps the
     assert.ok(Math.abs(c[1] - 8.1) < 1e-6, `lamp height ${c[1]} is the span's named row`);
     assert.ok(Math.abs(c[2] - (4 - 0.85)) < 1e-6, `lamp z ${c[2]} stands \`face\` toward the grid`);
   }
+});
+
+test("actual fallback lamp row stands in front of grid slot zero and in the countdown cockpit frame", async () => {
+  const require = createRequire(import.meta.url);
+  const { createGame } = require("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ storage: { trackId: "silverstone" } });
+  const { G, apex } = g;
+  let wall = g.sandbox.performance.now();
+  try {
+    for (const id of ["silverstone", "dijon", "monza"]) {
+      await apex.race(id, "day", "dry", { grid: "tier" });
+      G.gridUp([G.player, ...G.cars.filter((car) => car !== G.player)]);
+      apex.camera("cockpit");
+      apex.snapCam();
+      let fourth = 0;
+      for (let frame = 0; frame < 180 && fourth < 8; frame++) {
+        g.pumpFrame(wall += 50);
+        if (G.lightsLit === 4) fourth++;
+      }
+      assert.equal(G.state, "count");
+      assert.equal(fourth, 8, `${id}: measured the fourth light after the flyby cut`);
+      const camera = apex.camState();
+      assert.equal(camera.lens.cine, false);
+      assert.equal(G.player.gridPos, 1);
+      assert.equal(G.track.total - G.player.s, 14);
+      assert.ok(Math.hypot(camera.eye[0] - G.player.px, camera.eye[2] - G.player.pz) < 1,
+        `${id}: the active camera is on the pole car`);
+
+      const gate = G.track.startGate;
+      const lamps = g.sandbox.StartLights.create({}).lampsFor(G.track);
+      const center = lamps[2];
+      const fromBeam = Math.hypot(center[0] - gate.c[0], center[2] - gate.c[2]);
+      if (id === "monza") {
+        assert.ok(fromBeam > 10, "Monza still selects the separate authored gantry");
+        continue;
+      }
+      assert.ok(Math.abs(fromBeam - gate.face) < 1e-6, `${id}: lamps are attached to the fallback beam`);
+      assert.equal(center[1], gate.c[1]);
+      const vp = G.frame.viewProj;
+      for (const lamp of lamps) {
+        const clip = (i) => vp[i] * lamp[0] + vp[i + 4] * lamp[1] + vp[i + 8] * lamp[2] + vp[i + 12];
+        const depth = clip(3);
+        assert.ok(depth > camera.lens.near, `${id}: lamp is behind the cockpit near plane (${depth} m)`);
+        assert.ok(Math.abs(clip(0) / depth) < 1 && Math.abs(clip(1) / depth) < 1,
+          `${id}: lamp falls inside the actual cockpit frustum`);
+      }
+    }
+  } finally { g.close(); }
 });
 
 test("game.js wires StartLights and the particle pool exposes the lamp flare", () => {

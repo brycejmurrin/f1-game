@@ -47,7 +47,7 @@ const GarageSurfaceInspection = (function () {
     const paint = () => {
       const field = live && live.field();
       done.disabled = !field;
-      for (const entry of buttons) { entry.button.setAttribute("aria-pressed", String(field === entry.key)); entry.button.textContent = field === entry.key ? "DONE INSPECTING" : "INSPECT " + entry.label; }
+      for (const entry of buttons) { Dom.paintPressed(entry.button, field === entry.key); entry.button.textContent = field === entry.key ? "DONE INSPECTING" : "INSPECT " + entry.label; }
     };
     const onChange = () => {
       paint();

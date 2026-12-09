@@ -99,6 +99,24 @@ test('parts, tune, physics and settings changes while awaiting restart never arm
   }
 });
 
+test('fresh trial accepts reordered part keys and rejects reordered part arrays', async () => {
+  const outcomes = [];
+  for (const order of [['soft', 'hard'], ['hard', 'soft']]) {
+    const h = fixture();
+    h.state.parts = { engine: 'works', tyres: { mounted: 'soft', order: ['soft', 'hard'] } };
+    h.G.startRace = async () => {
+      h.state.parts = { tyres: { order, mounted: 'soft' }, engine: 'works' };
+      h.fresh();
+    };
+    const result = await h.runtime.restart(h.options());
+    outcomes.push({ ok: result.ok, begins: h.state.begins, practice: h.G.practice });
+  }
+  assert.deepEqual(outcomes, [
+    { ok: true, begins: 1, practice: true },
+    { ok: false, begins: 0, practice: true },
+  ]);
+});
+
 test('cancel and caller ownership release prevent late arming', async () => {
   for (const cancel of [h => h.runtime.cancel(), h => { h.owned = false; }]) {
     const h = fixture(), pending = defer(); h.owned = true;

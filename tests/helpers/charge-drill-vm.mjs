@@ -11,6 +11,7 @@
  * tests/data/learn-drill-refs.json "charge" (tiers by deriveChargeTiers below). */
 import vm from "node:vm";
 import { REFS, bootDrill, writeRefs } from "./drill-boot.mjs";
+import { createPursuitInput } from "./drill-pursuit.mjs";
 import { isMain } from "../../tools/lib/is-main.mjs";
 
 export { REFS };
@@ -33,32 +34,13 @@ export async function chargeDrill(opts = {}) {
     // the player's own plan, restored by end()
     prep: (g) => { if (opts.planBefore) vm.runInContext("EnergyPlan", g.ctx).setPlan(opts.planBefore); } });
   const host = G.drills(), Tracks = vm.runInContext("Tracks", g.ctx), EnergyPlan = vm.runInContext("EnergyPlan", g.ctx);
-  const a = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 }, b = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
-  const wrap = (e) => { while (e > Math.PI) e -= 2 * Math.PI; while (e < -Math.PI) e += 2 * Math.PI; return e; };
-  function turnAhead(s) {
-    const L = G.track.total;
-    Tracks.sample(G.track, s % L, a);
-    const h0 = Math.atan2(a.t[0], a.t[2]);
-    let m = 0;
-    for (let d = 20; d <= 160; d += 20) {
-      Tracks.sample(G.track, (s + d) % L, b);
-      m = Math.max(m, Math.abs(wrap(Math.atan2(b.t[0], b.t[2]) - h0)) / (1 + d / 80));
-    }
-    return m;
-  }
-  function input() {
-    const p = G.player, look = Math.max(15, p.speed * 0.9);
-    Tracks.sample(G.track, (p.s + look) % G.track.total, a);
-    const err = wrap(Math.atan2(a.p[0] - p.px, a.p[2] - p.pz) - p.head);
-    const vt = G.vTop() * PACE_K / (1 + turnAhead(p.s));
-    return { steer: Math.max(-1, Math.min(1, -err * 2.5)), throttle: p.speed < vt, brake: p.speed > vt * 1.05 };
-  }
+  const input = createPursuitInput(G, Tracks);
   /** One lap on a plan (null keeps the current one). Returns the host's result, or null. */
   function drive(plan = null, maxS = 200) {
     if (plan && !EnergyPlan.setPlan(plan)) throw new Error("bad plan " + plan);
     const attempt = host.state().attempt;
     for (let i = 0; i < 60 * maxS; i++) {
-      g.apex.act(input(), 1 / 60, 1);
+      g.apex.act(input(PACE_K), 1 / 60, 1);
       if (host.state() && host.state().attempt > attempt) return host.lastResult();   // game.js's tick() scored the run
     }
     return null;

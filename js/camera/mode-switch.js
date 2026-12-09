@@ -56,12 +56,15 @@ window.CamModes = (function () {
       for (const entry of cameraOwners.values()) if (!top || entry.priority >= top.priority) top = entry;
       return top;
     }
-    // A SHOT (opts.transient: the pit-entry cut) is a few seconds the game chose, not a view the player is in.
-    // The player's own camera control ends it and never steps from it: its index must not reach the saved choice.
+    // A temporary pit view yields to an explicit choice. The short pit-entry shot
+    // spends a CAM press on dismissal, while the opt-in lane view lets CAM cycle normally.
     function endShots() {
-      let n = 0;
-      for (const [key, entry] of cameraOwners) if (entry.transient) { cameraOwners.delete(key); n++; }
-      return n;
+      let consumeCycle = false;
+      for (const [key, entry] of cameraOwners) if (entry.transient) {
+        cameraOwners.delete(key);
+        consumeCycle ||= entry.consumeCycle;
+      }
+      return consumeCycle;
     }
 
     // A REAL RACE WATCH (js/race/real-replay.js): its TV director is one more
@@ -128,7 +131,7 @@ window.CamModes = (function () {
           }
           const entry = cameraOwners.get(owner);
           if (entry) entry.idx = idx;
-          else cameraOwners.set(owner, { idx, priority: Number(opts.priority) || 0, transient: !!opts.transient });
+          else cameraOwners.set(owner, { idx, priority: Number(opts.priority) || 0, transient: !!opts.transient, consumeCycle: opts.consumeCycle !== false });
         }
         const top = pictureOwner();
         idx = top ? top.idx : baseCamera;

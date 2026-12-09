@@ -5521,7 +5521,7 @@ test("TLX SSAO does not flip N.z; SSR self-hit still does", () => {
 
 test("road-marking mip uses unclamped fwX on all three backends", () => {
   const glx = read("js/render/glx/shaders/glsl-lit.js").replace(/^[ \t]*\/\/.*$/gm, "");
-  const tsl = read("js/render/three/tsl-lit.js").replace(/^[ \t]*\/\/.*$/gm, "");
+  const tsl = read("js/render/three/tsl-road-marks.js").replace(/^[ \t]*\/\/.*$/gm, "");
   const chunks = read("js/render/webgpu/wgsl-chunks.js").replace(/^[ \t]*\/\/.*$/gm, "");
   assert.match(glx, /float fwX = max\(fwidth\(x\), 1e-4\)/,
     "GLX mip must read raw fwidth, not the clamped aaX (0.30 ceiling → mip 0)");
@@ -5641,7 +5641,7 @@ test("the hand-made WebGL2 context still matches three's own attribute set", () 
 
 test("GLX and TLX road-marking mip use the raw footprint, like WGX", () => {
   const glx = read("js/render/glx/shaders/glsl-lit.js").replace(/^[ \t]*\/\/.*$/gm, "");
-  const tsl = read("js/render/three/tsl-lit.js").replace(/^[ \t]*\/\/.*$/gm, "");
+  const tsl = read("js/render/three/tsl-road-marks.js").replace(/^[ \t]*\/\/.*$/gm, "");
   assert.match(glx, /float fwX = max\(fwidth\(x\), 1e-4\);/,
     "GLX must keep the unclamped lateral footprint for mip");
   assert.match(glx, /float mip = clamp\(1\.0 - \(fwX - 0\.10\) \/ 0\.55, 0\.0, 1\.0\);/,
@@ -6085,12 +6085,13 @@ test("TLX builds its SSR MRT node once, not once per frame", () => {
 // (lavapipe draws the road at every tier). Two rules keep it shut.
 test("the geometry mirror sweep caches bounds before it frees, and never runs on a phone", () => {
   const tlx = read("js/render/three/tlx.js");
+  const mirrorRel = read("js/render/three/tlx-mirror-release.js");   // releaseGeoMirrors since #9718 m2
 
   // 1. Bounds are computed BEFORE any array is emptied. three's render walk
   //    computes a bounding sphere for every drawn object when sortObjects is
   //    on, culled or not, and it reads position.array to do it.
-  const rel = tlx.slice(tlx.indexOf("function releaseGeoMirrors("));
-  const body = rel.slice(0, rel.indexOf("\n      }"));
+  const rel = mirrorRel.slice(mirrorRel.indexOf("function releaseGeoMirrors("));
+  const body = rel.slice(0, rel.indexOf("\n    }"));
   const boundsAt = body.indexOf("computeBoundingSphere()");
   // The free is `a.array = null`, and it MUST be null rather than a zero-length
   // typed array — the same rule releaseMirrors carries above, for the same
@@ -6102,7 +6103,7 @@ test("the geometry mirror sweep caches bounds before it frees, and never runs on
   // accounting, not allocation — so this guard stands on the hardware A/B alone.
   // COMMENTS STRIPPED, for the reason recorded above: the first version of the
   // sibling check matched the prose explaining the rule and failed a good file.
-  const bodyCode = fnBody(code("js/render/three/tlx.js"), "releaseGeoMirrors");
+  const bodyCode = fnBody(code("js/render/three/tlx-mirror-release.js"), "releaseGeoMirrors");
   const dropAt = bodyCode.indexOf("a.array = null");
   assert.ok(boundsAt > 0, "releaseGeoMirrors no longer caches the bounding sphere");
   assert.ok(dropAt > 0, "releaseGeoMirrors no longer frees anything — check this test, not the code");
@@ -6982,6 +6983,7 @@ test("selector preparation rejects stale requests, reuses the world, and waits f
 
 test("selector retains a different circuit during compilation, then releases it and starts the stepped build without an idle wait", async () => {
   const src = read("js/game.js"), previous = { id: "a", meshes: {} }, freed = [], builds = [];
+  const photoRaceLens = { visit: 1 };
   let track = previous, builtTrackId = "a", builtTrackNight = false, builtGridSlots = 22, compiling = true, _menuFly = {};
   const _menuGate = { generation: 0, warm: 0, track, ready: "0|default|dry|22" };
   const state = "menu", setupPreviewOn = false, trackIdx = 1, raceTimeOfDay = "default", raceWeather = "dry";
@@ -7019,6 +7021,7 @@ test("selector retains a different circuit during compilation, then releases it 
   assert.equal([...timers.values()][0].ms, 100, "only the compile retry is queued");
   compiling = false; await fire();
   assert.deepEqual(freed, [previous], "the real stepped loader releases the previous world once");
+  assert.equal(photoRaceLens.visit, -1, "the released world cannot supply the starting photo lens");
   assert.deepEqual(builds, ["b"], "the next compile retry starts the stepped build directly");
   assert.equal(_menuGate.ready, menuKey(1)); assert.strictEqual(_menuGate.track, track);
   assert.equal(track.id, "b"); assert.equal(_menuFly, null, "old flyby plans retire with their circuit");
@@ -7791,7 +7794,7 @@ test("decal shaders: sun-map PCF + lamp pools in GLSL, TSL and WGSL; TLX premult
   assert.match(fx, /const sh = DL && DL\.shadow \? DL\.shadow\(wp, N\) : float\(1\.0\);/);
   assert.match(fx, /const pool = DL && DL\.pool \? DL\.pool\(wp, N\) : vec3\(0\.0\);/);
   assert.match(fx, /m\.blendSrc = THREE\.OneFactor;\s*\/\/ premultiplied atlas/);
-  const tlx = read("js/render/three/tlx.js");
+  const tlx = read("js/render/three/tlx-texhandle.js");   // createTexture moved out of tlx.js (#9718 m1)
   assert.match(tlx, /t\.premultiplyAlpha = true;/, "TLX createTexture uploads premultiplied");
 });
 

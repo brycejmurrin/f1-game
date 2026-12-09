@@ -695,7 +695,9 @@ function create(G, deps) {
       const prior = fc && (fc.state ? fc.state() : fc.cmd ? fc.cmd() : null);
       st.borrowed = { open: prior && prior.open, state: prior, photo: !!photoState.mode,
         pose: photoState.cam ? { pos: photoState.cam.pos.slice(), yaw: photoState.cam.yaw, pitch: photoState.cam.pitch, fov: photoState.cam.fov } : null };
-      if (!fc || !fc.enterFrom || !fc.enterFrom({})) return false;
+      const borrowRaceLens = !opts.view && !prior?.open && !photoState.mode &&
+        (st.source === "race" || st.source === "watch");
+      if (!fc || !fc.enterFrom || !fc.enterFrom({ initialFov: borrowRaceLens ? deps.raceFov?.() : undefined })) return false;
       if (opts.view && fc.cmd) fc.cmd({ eye: opts.view.eye, target: opts.view.tgt, fov: opts.view.fov });
       const p = fc.panel ? fc.panel() : G.$("freecam-inner"); if (p) p.hidden = true;
       if (fc.setOverlaysVisible) fc.setOverlaysVisible(false);

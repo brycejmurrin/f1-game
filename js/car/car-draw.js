@@ -229,8 +229,7 @@ const CarDraw = (function () {
       _teamMeshKeyCache.set(kid(team), c);
       return c;
     }
-    function teamMeshKey(team) { return teamMeshEntry(team).val; }
-    // teamMeshKey(team) + ":" + suffix, memoised with it (suffix: a seat number or "sh").
+    // Memoise the team key with its suffix (a seat number or "sh").
     function teamMeshKeyFor(team, suffix) {
       const c = teamMeshEntry(team);
       let k = c.full.get(suffix);
@@ -671,7 +670,7 @@ const CarDraw = (function () {
       }
       return getCarDecalTexture(team, num, false);
     }
-    // The livery half of the atlas key, memoised on G.store.rev like teamMeshKey:
+    // The livery half of the atlas key, memoised on G.store.rev like the team mesh key:
     // G.getLiveryId() is a store read (two string concats + a JSON decode) and this
     // ran once per drawn car per FRAME — ~22 times — for a value that only moves
     // when something is written to the store.

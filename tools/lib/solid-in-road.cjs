@@ -1,7 +1,7 @@
 "use strict";
 // solid-in-road.cjs — find GROUNDED solids standing on the tarmac a car races on.
-// @doc Solid-in-road audit: `solidsInRoad(track, prims)` lists shipped prop/glass prims whose XZ hull stands on tarmac.
-// Full description: Solid-in-the-road audit: `solidsInRoad(track, prims)` lists shipped prop/glass primitives whose XZ hull stands on the tarmac.
+// @doc Solid-in-road audit: `solidsInRoad(track, prims, mesh)` finds shipped prop/glass primitives that stand on the tarmac.
+// Full description: `solidsInRoad(track, prims, mesh)` checks shipped prop/glass footprints against banked tarmac using the build's TrackMesh.
 // @skill scenery-dress
 //
 // The sibling of tests/unit/props-over-road.test.mjs's surface audit, for the
@@ -18,9 +18,8 @@
 //     an AABB — a diagonal wall's bbox covers the road it runs beside);
 //   - sample the tarmac at lateral -0.9..+0.9 * track.hw in 0.1 steps, every
 //     <= 1 m along the arc (linear between centreline nodes);
-//   - road height = centreline py, raised by |s| * lift / 2 on banked nodes —
-//     conservative: it can only put the road HIGHER, so a grounded test
-//     against it never misses a footing on the low side of a bank;
+//   - interpolate the road's signed banked positions between adjacent nodes,
+//     using the same local up frame and progressive crossfall as the road mesh;
 //   - a HIT is a sample inside the hull by >= INSET, with the primitive
 //     GROUNDED (minY <= road + TOL) and its y-span reaching into
 //     [road + TOL, road + CEIL] — a solid a car would hit. Overhead gantries
@@ -58,32 +57,47 @@ function inHull(h, x, z, inset) {
 }
 
 /** Tarmac samples in a uniform XZ grid: {x, z, y, k, s}. */
-function tarmacGrid(t) {
-  const n = t.n, lift = t.bankP && t.bankP.lift, g = new Map();
+function tarmacGrid(t, mesh) {
+  const n = t.n, g = new Map();
   const SUB = Math.max(1, Math.ceil(t.total / n / STEP_M));
+  const railsAt = (k) => {
+    const [ux, uy, uz] = mesh.upOf(t, k);
+    return LAD.map((s) => {
+      const lateral = s * t.hw[k], bank = mesh.bankOffsetAt(t, k, lateral);
+      return [
+        t.px[k] + t.rx[k] * lateral + ux * bank,
+        t.py[k] + t.ry[k] * lateral + uy * bank + 0.02,
+        t.pz[k] + t.rz[k] * lateral + uz * bank,
+      ];
+    });
+  };
+  const first = railsAt(0);
+  let from = first;
   for (let k = 0; k < n; k++) {
-    const k1 = (k + 1) % n;
+    const to = k + 1 < n ? railsAt(k + 1) : first;
     for (let j = 0; j < SUB; j++) {
-      const f = j / SUB, L = (a) => a[k] + (a[k1] - a[k]) * f;
-      const cx = L(t.px), cz = L(t.pz), rx = L(t.rx), rz = L(t.rz), hw = L(t.hw), py = L(t.py);
-      const bank = lift && lift[k] > 0 ? lift[k] / 2 : 0;
-      for (const s of LAD) {
-        const x = cx + rx * s * hw, z = cz + rz * s * hw;
+      const f = j / SUB;
+      for (let i = 0; i < LAD.length; i++) {
+        const a = from[i], b = to[i];
+        const x = a[0] + (b[0] - a[0]) * f;
+        const y = a[1] + (b[1] - a[1]) * f;
+        const z = a[2] + (b[2] - a[2]) * f;
         const key = Math.floor(x / CELL) * 1e6 + Math.floor(z / CELL);
-        let a = g.get(key); if (!a) g.set(key, a = []);
-        a.push({ x, z, k, s, y: py + Math.abs(s) * bank });
+        let bucket = g.get(key); if (!bucket) g.set(key, bucket = []);
+        bucket.push({ x, z, y, k, s: LAD[i] });
       }
     }
+    from = to;
   }
   return g;
 }
 
 /** Every shipped props/glass primitive of `track` standing on its tarmac.
- *  `prims` = shipped(ctx.prims, ctx.liveBufs) for that build (others are skipped). */
-function solidsInRoad(track, prims) {
-  const t = track, g = tarmacGrid(t), hits = [];
+ *  `prims` = shipped(ctx.prims, ctx.liveBufs) and `mesh` = ctx.TrackMesh for that build. */
+function solidsInRoad(track, prims, mesh) {
+  const g = tarmacGrid(track, mesh), hits = [];
   for (const p of prims) {
-    if (!p.buf || (p.buf !== t.propsGeo && p.buf !== t.glassGeo)) continue;
+    if (!p.buf || (p.buf !== track.propsGeo && p.buf !== track.glassGeo)) continue;
     const cand = [];
     for (let ix = Math.floor(p.minX / CELL); ix <= Math.floor(p.maxX / CELL); ix++)
       for (let iz = Math.floor(p.minZ / CELL); iz <= Math.floor(p.maxZ / CELL); iz++) {
@@ -102,7 +116,7 @@ function solidsInRoad(track, prims) {
     if (!inside.length) continue;
     const w = inside.reduce((a, b) => (Math.abs(a.s) < Math.abs(b.s) ? a : b));
     hits.push({
-      name: p.name, frac: +(w.k / t.n).toFixed(3), lat: w.s, samples: inside.length,
+      name: p.name, frac: +(w.k / track.n).toFixed(3), lat: w.s, samples: inside.length,
       yspan: [+(p.minY - w.y).toFixed(2), +(p.maxY - w.y).toFixed(2)],
       xz: [+(p.maxX - p.minX).toFixed(1), +(p.maxZ - p.minZ).toFixed(1)], mat: p.mat,
     });

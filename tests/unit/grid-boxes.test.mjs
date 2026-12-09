@@ -399,13 +399,13 @@ function measurePaint(id) {
   };
 }
 
-// Recorded on the pre-carve tree (mesh.js owns every builder).
+// Recorded on the pre-carve tree. #9717 re-recorded pitLane and pitMarks after fitting limiter lines and chevrons to the lane.
 const PAINT_PINNED = {
   monza: { gridSlots: 22, gridSlot: "4cfd87ddc29068c6", gridBoxes: "1a8968e658146723", gridBoxes24: "66620107bfe789f6",
-    pitLane: "8952200a08ccceeb", pitMarks: "8a24b39de1498bf2", pitHatch: "a430f4dd8fa16c31", pitHatchMesh: "002c5e4930b7c1e1",
+    pitLane: "37145ad6e86587c0", pitMarks: "fb0d7e5dc555f9d5", pitHatch: "a430f4dd8fa16c31", pitHatchMesh: "002c5e4930b7c1e1",
     pitBoxes: "0a2ca76fbec5b26c", painted: "700e3c9071936f20" },
   jeddah: { gridSlots: 22, gridSlot: "f5a33cefc0fbae76", gridBoxes: "d39ba989ba127cf6", gridBoxes24: "a9e97075bc9e9978",
-    pitLane: "0cb7486bda99fce5", pitMarks: "b58dd1199995990b", pitHatch: "7308a74babb3380d", pitHatchMesh: "91c3489a10a1a2bd",
+    pitLane: "45e7fc476e75e330", pitMarks: "73631f5b483d9c73", pitHatch: "7308a74babb3380d", pitHatchMesh: "91c3489a10a1a2bd",
     pitBoxes: "b606252171fc919b", painted: "1dfae9ceb60397ef" },
 };
 

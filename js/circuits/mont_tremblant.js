@@ -39,6 +39,7 @@
     night: false,
     theme: "green",
     lengthKm: 4.243,
+    gpLaps: 90,  // Both Canadian GPs on the 15-turn layout (1968 and 1970).
     tyreSeverity: 1,  // Historic Canadian permanent; calendar-neutral
     baseHW: 7,
     sceneryCoordinates: "racing",

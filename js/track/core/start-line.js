@@ -9,9 +9,15 @@ const TrackStartLine = (function () {
   function buildGate(track) {
     const { cross, norm, addBox } = TrackGeom;
     const out = { pos: [], nrm: [], col: [], idx: [] };
-    const backDist = 15;
+    // Match the scenery-gantry eligibility in StartLights.anchorFor. Track
+    // geometry is also built before the race-session bundle has loaded.
+    const authored = track.props?.list?.some((prop) => prop.kind === "gantry" && prop.side === 0 &&
+      prop.k >= 0 && Math.min(prop.k, track.n - prop.k) <= track.n * 0.03);
+    // Leave the separate decorative gate alone when scenery has the lamps.
+    // The fallback needs enough forward distance from pole to frame the beam in the cockpit.
+    const station = authored ? track.total - 15 : 12;
     const tmp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 0 };
-    TrackSpline.sample(track, track.total - backDist, tmp);
+    TrackSpline.sample(track, station, tmp);
     const r = norm(tmp.r), t = norm(tmp.t), u = norm(cross(r, t));
     const w = tmp.hw;
     const gateX = tmp.p[0], gateY = tmp.p[1], gateZ = tmp.p[2];

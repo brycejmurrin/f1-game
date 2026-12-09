@@ -63,7 +63,7 @@ import { localMergeGenCheck } from "./merge-gate.mjs";
 import { syncMergeScope } from "./tooling-fast.mjs";
 import { makeFlags, strictFlags } from "../lib/cli-args.mjs";
 import { gitRun, gitMust } from "../lib/git-run.mjs";
-import { pathListsFromSource, planTipCures, mergeGroupsJson } from "../lib/conflict-cure.mjs";
+import { pathListsFromSource, planTipCures } from "../lib/conflict-cure.mjs";
 import * as localGenerated from "../lib/generated-paths.mjs";
 import { register, release, stop as stopRun } from "../lib/run-pid.mjs";
 import { capForeground, FOREGROUND_CAP_SEC } from "./wait-for.mjs";
@@ -294,47 +294,6 @@ export function preCureTipPaths(tip, readGit = git, local = localGenerated) {
   return { remove, takeTip, commit: must(readGit(["rev-parse", "HEAD"]), "read the cure commit") };
 }
 
-export const GROUPS_JSON = "tests/groups.json";
-export const GROUPS_PRE_SUBJECT = "sync: take the tip's tests/groups.json (the union follows the merge)";
-export const GROUPS_UNION_SUBJECT = "sync: tests/groups.json is the union of both sides' groups and members";
-
-/** A CONFLICT IN tests/groups.json, CURED BY KEY (#9590; tools/lib/conflict-cure.mjs mergeGroupsJson). The file is
- *  authored, so mergeDeployTip stops on it; but two PRs each adding a member or a group is a set edit, cured by hand
- *  5 times (#9570 row 8). Before the merge: if `git merge-tree` names tests/groups.json, merge base/branch/tip by key.
- *  A clean merge commits the TIP's copy on the sync branch (so the merge itself sees no conflict there, and its
- *  package.json cure regenerates from a sound file) and returns the union for applyGroupsUnion after the merge. A
- *  malformed side or a field edited differently on both sides returns { stop } and leaves the branch untouched:
- *  the merge then stops on it as before. Any other conflicted path is left to mergeDeployTip's cures and refusals.
- *  `readGit` is injectable for tests. → null | { stop, side | conflicts } | { union, commit } */
-export function preCureGroupsJson(tip, readGit = git) {
-  const mt = readGit(["merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", tip]);
-  if (mt.code !== 1) return null;
-  if (!mt.out.split("\n").map((l) => l.trim()).filter(Boolean).slice(1).includes(GROUPS_JSON)) return null;
-  const mb = readGit(["merge-base", "HEAD", tip]);
-  const show = (rev) => { const r = readGit(["show", `${rev}:${GROUPS_JSON}`]); return r.code === 0 ? r.out : ""; };
-  const m = mergeGroupsJson(mb.code === 0 ? show(mb.out.trim()) : "", show("HEAD"), show(tip));
-  if (m.error) return { stop: m.error, side: m.side };
-  if (m.conflicts.length) return { stop: `${GROUPS_JSON} fields edited differently on both sides: ${m.conflicts.join(", ")}`, conflicts: m.conflicts };
-  must(readGit(["checkout", tip, "--", GROUPS_JSON]), "take the tip's tests/groups.json");
-  must(readGit(["commit", "-q", "-m", GROUPS_PRE_SUBJECT]), "commit the tip's tests/groups.json");
-  return { union: m.text, commit: must(readGit(["rev-parse", "HEAD"]), "read the groups pre-cure commit") };
-}
-
-/** After the merge: write the union, regenerate package.json's test scripts from it, validate (`--check`) and commit.
- *  → the commit sha, or null when the merged file already equals the union. */
-async function applyGroupsUnion(union) {
-  const file = path.join(ROOT, GROUPS_JSON);
-  if (fs.readFileSync(file, "utf8") === union) return null;
-  fs.writeFileSync(file, union);
-  for (const args of [["tools/gen/gen-test-groups.mjs"], ["tools/gen/gen-test-groups.mjs", "--check"]]) {
-    const r = spawnSync(process.execPath, args, { cwd: ROOT, encoding: "utf8" });
-    if (r.status !== 0) throw new Error(`${args.join(" ")} failed on the ${GROUPS_JSON} union (exit ${r.status}): ${(r.stderr || r.stdout || "").trim().split("\n").slice(-3).join(" | ")}`);
-  }
-  must(git(["add", "-u"]), "stage the groups union");
-  must(git(["commit", "-q", "-m", GROUPS_UNION_SUBJECT]), "commit the groups union");
-  return must(git(["rev-parse", "HEAD"]), "read the groups union commit");
-}
-
 /** Put the working tree back on `startedOn` and SAY WHERE IT IS (2026-10-04).
  *  The failure path logged "tree left on <sync branch>" and then ran an
  *  unchecked `git checkout startedOn`: when that checkout worked the log was
@@ -428,12 +387,7 @@ export async function main() {
       const fastForward = p.fastForward;
       const pre = fastForward ? null : preCureTipPaths(tip);
       if (pre) log(`pre-merge: took the tip's cure on the branch (${[...pre.remove.map((f) => `${f} deleted`), ...pre.takeTip.map((f) => `${f} from the tip`)].join(", ")}) in ${pre.commit.slice(0, 8)}`);
-      const groups = fastForward ? null : preCureGroupsJson(tip);
-      if (groups?.stop) log(`pre-merge: ${GROUPS_JSON} not cured by key (${groups.stop}); the merge decides`);
-      else if (groups) log(`pre-merge: ${GROUPS_JSON} merges by key; took the tip's copy in ${groups.commit.slice(0, 8)}, the union follows the merge`);
       const merged = fastForward ? "already caught up" : await mergeDeployTip();
-      const unionAt = groups?.union ? await applyGroupsUnion(groups.union) : null;
-      if (unionAt) log(`post-merge: ${GROUPS_JSON} union of both sides (test scripts regenerated, --check clean) in ${unionAt.slice(0, 8)}`);
       log(fastForward ? "already caught up with the deploy tip — nothing to merge" : `merge: ${merged}`);
       if (verify === "none" && !(fastForward || merged === "merged")) {
         log(`--verify=none needs a clean merge that regenerated nothing (got: ${merged}) — verifying fast instead`);

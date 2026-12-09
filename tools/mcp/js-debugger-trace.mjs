@@ -13,15 +13,17 @@ const RING = "__apexDbgLog";
 const CLEAR_SNAPSHOT_CHARS = 2 * 1024 * 1024; // Leave room below the CDP message limit.
 const CLEAR_STATUS_BYTES = 2048; // Enough for the escaped, clipped CDP diagnostic and flags.
 
-function retainClearSnapshot(body, root) {
+function retainClearSnapshot(body, root, durable) {
   const serialized = JSON.stringify(body);
-  if (Buffer.byteLength(serialized, "utf8") + CLEAR_STATUS_BYTES <= DEBUGGER_RESULT_BYTES) return body;
+  const inline = Buffer.byteLength(serialized, "utf8") + CLEAR_STATUS_BYTES <= DEBUGGER_RESULT_BYTES;
+  if (inline && !durable) return body;
   let artifact;
   try {
     artifact = saveOutputArtifact(serialized, { root, tool: "debugger-logpoint-clear" });
   } catch (e) {
     throw Error(`Could not retain logpoint snapshot (${clip(e.message, 300)}). No logpoint hits were cleared.`);
   }
+  if (inline) return { ...body, artifact };
   const receipt = { cleared: false, truncated: true, artifact, logpointCount: body.logpoints.length,
     note: 'Read the pre-clear snapshot with output_read {artifact: artifact.path, format:"page"}.' };
   const summary = { ...receipt, logpoints: body.logpoints.map(({ items, ...row }) => ({ ...row, items: [], itemsInArtifact: items.length })) };
@@ -122,12 +124,13 @@ export function traceMethods() {
       })) throw Error("CDP did not return a complete logpoint snapshot");
       const body = { logpoints: ids.map(k => ({ ...this.logpoints.get(k), ...snapshot[k] })), cleared: false };
       if (!clear) return body;
-      const retained = retainClearSnapshot(body, this.evidenceRoot);
+      const watermarks = ringKeys.filter(([id]) => snapshot[id].hits).map(([id, key]) => [key, snapshot[id].hits]);
+      // A keyed clear that discards hits needs a restart receipt even when the selected items fit inline.
+      const retained = retainClearSnapshot(body, this.evidenceRoot, recoveryDigest && watermarks.length > 0);
       const evidence = retained.artifact && this.registerLogpointClearEvidence(cdp, generation, retained.artifact, {
         id, logpointCount: body.logpoints.length, recoveryDigest,
       });
       if (evidence) retained.receiptId = evidence.receiptId;
-      const watermarks = ringKeys.filter(([id]) => snapshot[id].hits).map(([id, key]) => [key, snapshot[id].hits]);
       if (!watermarks.length) {
         evidence?.finish("cleared");
         return { ...retained, cleared: true };

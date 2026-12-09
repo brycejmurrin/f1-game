@@ -3,12 +3,8 @@ const SetupTrialSession = (() => {
   "use strict";
   // SessionPhys.PHYS is the comparable-session physics list. The records module
   // is lazy, so a title-time trial reads it from the boot module.
-  const PHYS = SessionPhys.PHYS;
-  const STATIC = ["physics", "car", "parts", "track", "weather", "assists"];
+  const { PHYS, setupTrial: { STATIC, same } } = SessionPhys;
   const copy = value => JSON.parse(JSON.stringify(value));
-  const key = value => JSON.stringify(value, (_k, v) => v && typeof v === "object" && !Array.isArray(v)
-    ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
-  const same = (a, b) => key(a) === key(b);
   function create(G) {
     let generation = 0, operation = null, initial = null;
     const current = op => operation === op && op.generation === generation && op.isCurrent();

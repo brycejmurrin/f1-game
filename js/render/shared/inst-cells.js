@@ -12,8 +12,7 @@ const InstCells = (function () {
   try { if (localStorage.getItem("apex26.instCellCache") === "0") _enabled = false; } catch (_) { /* no storage */ }
   let groupCache = null;
   try {
-    const labs = new URLSearchParams(location.search).get("lab");
-    if (labs && labs.split(",").includes("instCellGroups")) groupCache = new WeakMap();
+    if (new URLSearchParams(location.search).get("lab")?.split(",").includes("instCellGroups")) groupCache = new WeakMap();
   } catch (_) { /* no URL in the VM runners */ }
   const GROUP_SIZE = 8;
 
@@ -148,6 +147,6 @@ const InstCells = (function () {
     return freeze && previous === pass - 1 && !!batch._cullPlanes;
   }
 
-  return { enabled, collectVisible, sameRadial, recordRadial, samePlanes, ENV_CULL_M, scratchKeys, sameKey, recordKey, invalidate, holdMirror };
+  return { enabled, groupsEnabled: !!groupCache, collectVisible, sameRadial, recordRadial, samePlanes, ENV_CULL_M, scratchKeys, sameKey, recordKey, invalidate, holdMirror };
 })();
 Object.freeze(InstCells);

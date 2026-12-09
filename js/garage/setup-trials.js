@@ -2,14 +2,12 @@
 const SetupTrials = (() => {
   "use strict";
   const REQUIRED = ["physics", "car", "parts", "track", "point", "weather", "tyres", "fuel", "energy", "assists"];
-  const STATIC = ["physics", "car", "parts", "track", "weather", "assists"];
-  const json = value => JSON.stringify(value, (_k, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+  const { STATIC, same } = SessionPhys.setupTrial;
   const copy = value => JSON.parse(JSON.stringify(value));
   let run = null, sequence = 0;
   const pauseMounts = new WeakMap();
   const listeners = new Set();
   function notify() { for (const fn of listeners) fn(); }
-  function same(a, b) { return json(a) === json(b); }
   function contextIssues(a, b, keys = REQUIRED) {
     const issues = [];
     if (!b || b.unscored !== true) issues.push("Unscored session not verified");

@@ -59,6 +59,22 @@ test("budget stays under 0.7 MB for 22 cars / 20 s", () => {
   assert.ok(R.capacityFor(22) >= R.HZ * 10, "at least 10 s at 22 cars");
 });
 
+test("Instant Replay restores recorded steering direction and preserves paused live steering on exit", () => {
+  const R = boot(), field = cars(1), api = R.create({ cars: field });
+  Object.assign(field[0], { steerVis: -0.75, _whlVis: -0.5 });
+  api.sample(0, field);
+  Object.assign(field[0], { steerVis: 0.75, _whlVis: 0.5 });
+  api.sample(1, field);
+  assert.equal(api.beginScrub(false), true);
+  assert.equal(field[0].steerVis, -0.75);
+  assert.equal(field[0]._whlVis, -0.75, "seek anchors the cockpit wheel to the recorded pose");
+  api.apply(0.5);
+  assert.equal(field[0].steerVis, 0);
+  api.endScrub();
+  assert.equal(field[0].steerVis, 0.75);
+  assert.equal(field[0]._whlVis, 0.5);
+});
+
 test("recorded heading and mesh yaw cross the ±π boundary without facing backwards", () => {
   const R = boot(), field = cars(1), api = R.create({ cars: field, netPlay: { active: () => false } });
   for (const direction of [-1, 1]) {
@@ -872,12 +888,12 @@ test("ring byte accounting includes Float64 timestamps and separates fixed typed
   allocations.length = 0;   // mat4.js allocates pooled buffers at eval — not part of the ring
   const G = { cars: cars(24), raceTime: 0 };
   const r = R.create(G); r.reset(G.cars);
-  assert.equal(R.frameBytes(24), 8 + 24 * (9 * 4 + 5 + 1) + 1, "timestamp + 9 floats + 4 cue bytes + the stop byte + status per car + break");
+  assert.equal(R.frameBytes(24), 8 + 24 * (10 * 4 + 5 + 1) + 1, "timestamp + 10 floats + 4 cue bytes + the stop byte + status per car + break");
   assert.ok(R.capacityFor(24) === R.MAX_FRAMES, "the cue lane must not shorten the 24-car window (#5030)");
   const info = r.window();
   const capacity = R.capacityFor(24);
   assert.equal(info.allocatedBytes, R.frameBytes(24) * capacity);
-  assert.equal(info.fixedBytes, 3 * 9 * 4 + 24);
+  assert.equal(info.fixedBytes, 3 * 10 * 4 + 24);
   assert.equal(info.allocatedBytes + info.fixedBytes, allocations.reduce((n, a) => n + a.byteLength, 0));
   assert.equal(info.bytes, 0, "empty ring reports no populated frames but still reserves capacity");
   assert.ok(info.allocatedBytes <= R.MAX_BYTES);
@@ -891,7 +907,7 @@ test("ring byte accounting includes Float64 timestamps and separates fixed typed
   G.netPlay = { active: () => true };
   r.onRaceStart(G.cars);
   assert.equal(r.window().allocatedBytes, 0);
-  assert.equal(r.window().fixedBytes, 108);
+  assert.equal(r.window().fixedBytes, 120);
   assert.equal(r.sample(1, G.cars), false);
   assert.equal(allocations.length, initialAllocations);
   G.netPlay = null;

@@ -138,7 +138,7 @@ const SetupExperiments = (function () {
         const pending = !!experiment;
         const patch = symptom && SetupTune.experiment(symptom.id, t);
         apply.disabled = !patch || pending; undo.disabled = !pending;
-        for (let i = 0; i < chips.length; i++) { chips[i].disabled = pending; chips[i].setAttribute("aria-pressed", String(symptom === symptoms[i])); }
+        for (let i = 0; i < chips.length; i++) { chips[i].disabled = pending; Dom.paintPressed(chips[i], symptom === symptoms[i]); }
         advice.textContent = "Model-based starting points; test the feel on track. " + (symptom
           ? symptom.trade + " " + (pending ? SetupTune.changed(experiment.before, experiment.after).map((r) => r.label + ": " + r.before + " → " + r.after).join(" · ")
             : patch ? Object.keys(patch).map((k) => SetupTune.RANGE[k].label + ": " + t[k] + " → " + patch[k]).join(" · ")
@@ -178,7 +178,7 @@ const SetupExperiments = (function () {
       let straight = false;
       const modes = [];
       benchRefresh = (baseLoad, effective) => {
-        for (let i = 0; i < modes.length; i++) modes[i].setAttribute("aria-pressed", String(!!i === straight));
+        for (let i = 0; i < modes.length; i++) Dom.paintPressed(modes[i], !!i === straight);
         bench.textContent = "Wing load " + (baseLoad * 100).toFixed(1) + " · effective with rake " + (effective * 100).toFixed(1)
           + " · change from works " + ((effective - baseLoad) * 100).toFixed(1) + " pts. "
           + (effective === 1 && SetupTune.rake(team.id) > 0 ? "Capped — extra rake adds no further trade. " : "")

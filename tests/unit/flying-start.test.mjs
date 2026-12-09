@@ -150,6 +150,19 @@ test("the run-up is clamped: never closer than the floor, never most of a short 
   assert.equal(short.player.prog, -(1000 * MAX_RUN_FRAC), "live place uses the lap frac cap");
 });
 
+test("a short lap hands back early if the AI reaches the timing line before the countdown ends", () => {
+  const r = rig({ total: 1000, dropV: 90 });
+  r.G.state = "count";
+  r.fs.update(1 / 60);
+  r.player.s = 994;
+  r.player.prog = -6;
+  r.fs.update(1 / 60);
+  assert.equal(r.player.human, true);
+  assert.equal(r.player.lap, 0);
+  assert.equal(r.player.s, 994, "the ownership handoff leaves the car on the run-up");
+  assert.deepEqual(r.plate, [3, "GO"]);
+});
+
 test("the qualifying model is a flying lap too: no standing start charged", () => {
   const src = read("js/race/quali-model.js");
   assert.doesNotMatch(src, /standingLoss\(/, "both sides are flying laps now");

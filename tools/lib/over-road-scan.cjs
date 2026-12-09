@@ -14,6 +14,8 @@ function scanOverRoad(cap, ctx) {
   var name = ctx.name, tps = ctx.tps, px = ctx.px, pz = ctx.pz, M = ctx.M, ladder = ctx.ladder;
   var trackNodeCount = ctx.trackNodeCount, knownCrossover = ctx.knownCrossover;
   if (!cap.pos || !cap.idx) return { max: 0, fr: [], worst: null };
+  var minRoadY = Infinity;
+  for (var sample = 0; sample < tps.length; sample++) minRoadY = Math.min(minRoadY, tps[sample].y);
 
   var near = function (x, z) {
     var bd = 1e9, bk = 0;
@@ -21,13 +23,14 @@ function scanOverRoad(cap, ctx) {
     return bk;
   };
   // Barycentric point-in-triangle, with the footprint slack the scan has always had.
+  var footprintSlack = 0.02;
   var pit = function (X, Z, ax, az, bx, bz, cx, cz) {
     var v0x = cx - ax, v0z = cz - az, v1x = bx - ax, v1z = bz - az, v2x = X - ax, v2z = Z - az;
     var d00 = v0x * v0x + v0z * v0z, d01 = v0x * v1x + v0z * v1z, d11 = v1x * v1x + v1z * v1z;
     var d20 = v2x * v0x + v2z * v0z, d21 = v2x * v1x + v2z * v1z;
     var dn = d00 * d11 - d01 * d01; if (Math.abs(dn) < 1e-9) return null;
     var u = (d11 * d20 - d01 * d21) / dn, vv = (d00 * d21 - d01 * d20) / dn;
-    return (u >= -0.02 && vv >= -0.02 && u + vv <= 1.02) ? { u: u, vv: vv } : null;
+    return (u >= -footprintSlack && vv >= -footprintSlack && u + vv <= 1 + footprintSlack) ? { u: u, vv: vv } : null;
   };
 
   var pos = cap.pos, idx = cap.idx, byF = {};
@@ -37,7 +40,10 @@ function scanOverRoad(cap, ctx) {
     var ax = pos[a], ay = pos[a + 1], az = pos[a + 2];
     var bx = pos[b], by = pos[b + 1], bz = pos[b + 2];
     var cx = pos[c], cy = pos[c + 1], cz = pos[c + 2];
-    if (Math.max(ay, by, cy) < -0.5) continue;
+    // A face below every road sample cannot intrude. With footprint slack,
+    // two barycentric weights can be negative, extending the face's height range.
+    var maxY = Math.max(ay, by, cy), minY = Math.min(ay, by, cy);
+    if (maxY + 2 * footprintSlack * (maxY - minY) < minRoadY) continue;
     var centerX = (ax + bx + cx) / 3, centerZ = (az + bz + cz) / 3;
     var sourceFrac = near(centerX, centerZ) / M;
     var firstVertex = Math.min(idx[t], idx[t + 1], idx[t + 2]);

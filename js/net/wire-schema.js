@@ -288,7 +288,14 @@ const NetWire = (function () {
       wire: fin(d.wire), why: typeof d.why === "string" && d.why ? d.why.slice(0, 32) : undefined,
       from: peerId(d.from), evicted: d.evicted === true ? true : undefined }) },
     [LOBBY_EV.QABORT]: { from: "guest", maxBytes: 128, rate: "qabort", decode: () => EMPTY },
-    [LOBBY_EV.QGO]: { from: "host", maxBytes: 128, rate: null, decode: () => EMPTY },
+    [LOBBY_EV.QGO]: { from: "host", maxBytes: 4096, rate: null, decode(d) {
+      if (d == null || (isObj(d) && d.grid == null && d.revision == null)) return EMPTY;
+      if (!isObj(d) || !Number.isSafeInteger(d.revision) || d.revision < 0 ||
+          !Array.isArray(d.grid) || !d.grid.length || d.grid.length > 24 ||
+          Array.from(d.grid).some((id) => typeof id !== "string" || !id || id.length > 64) ||
+          new Set(d.grid).size !== d.grid.length) return null;
+      return frozen({ revision: d.revision, grid: Object.freeze(d.grid.slice()) });
+    } },
   };
   for (const k of Object.keys(ROWS)) Object.freeze(ROWS[k]);
   Object.freeze(ROWS);

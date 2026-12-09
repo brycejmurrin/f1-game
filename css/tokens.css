@@ -17,7 +17,7 @@
    `npm pack @fontsource/{titillium-web,barlow-condensed}`; latin woff2 subsets
    only. THIS SHEET DECLARES THE THREE TITLE FACES the shell preloads
    (Titillium 600, Titillium 700 italic, Saira wordmark subset). Barlow and the
-   unused Titillium 400/700-normal weights live in css/fonts-hud.css (print→all)
+   upright Titillium 400 and 700 faces are deferred in css/fonts-hud.css (print→all)
    so the CSS parser does not discover those woff2 files during the title style
    phase. `font-display: swap` so the system-font fallback paints instantly.
    @font-face is layer-insensitive, so these sit outside the layer blocks.

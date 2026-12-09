@@ -91,7 +91,7 @@ function snapshot() {
   try {
     if (typeof PerfGov !== "undefined") {
       const ema = PerfGov.fpsEMA && PerfGov.fpsEMA();
-      if (ema > 0) { out.fps = +(1000 / ema).toFixed(1); out.ms = +ema.toFixed(1); }
+      if (ema > 0) { out.fps = +(1000 / ema).toFixed(1); out.ms = +ema.toFixed(1); }   // fps is the inverse work interval, kept for snapshot callers
       if (PerfGov.floorMs) out.budget = +PerfGov.floorMs().toFixed(1);
       if (PerfGov.tier) out.tier = PerfGov.tier();
     }
@@ -522,11 +522,12 @@ function paintOverlay() {
     ].concat(s.logs.length ? s.logs.map(trimLog) : ["(empty — raise level with ;",
                                                      " or cycle ns with =)"]);
   } else {
-    // GOV — most critical: fps + frame time front, then context
+    // GOV — the governor samples work intervals, which can be shorter than the time between draws.
+    const work = s.loopStopped ? "STOPPED" : fmt(s.ms) + " ms";
     if (narrow) {
       lines = [
         hdr,
-        pair("fps", s.loopStopped ? "STOPPED" : fmt(s.fps), "ms", fmt(s.ms)),
+        "work " + work,
         pair("loop", s.loopStopped ? "STOPPED" : "frames", "n", fmt(s.loopFrames)),
         stallRow(s, true),
         pair("tier", fmt(s.tier), "auto", fmt(s.auto)),
@@ -537,8 +538,7 @@ function paintOverlay() {
       lines = [
         hdr,
         sep(),
-        row("fps",    (s.loopStopped ? "STOPPED" : fmt(s.fps)) + "   frame " + fmt(s.ms) + " ms" +
-                      (s.gpuMs != null ? "   gpu " + s.gpuMs + " ms" : "")),
+        row("work", work + (s.gpuMs != null ? "   gpu " + s.gpuMs + " ms" : "")),
         row("loop", (s.loopStopped ? "STOPPED" : "frames") + " " + fmt(s.loopFrames)),
         stallRow(s, false),
         row("budget", fmt(s.budget) + " ms   tier " + fmt(s.tier) +

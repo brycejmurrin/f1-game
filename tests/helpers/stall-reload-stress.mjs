@@ -75,15 +75,6 @@ export function stallReloadSnap() {
   };
 }
 
-export function armStallReloadStress(opts) {
-  const spinFrames = opts && opts.spinFrames != null ? opts.spinFrames : 12;
-  const spinMs = opts && opts.spinMs != null ? opts.spinMs : 1300;
-  const s = window.__stallReloadStress;
-  s.armed = true;
-  s.left = spinFrames;
-  s.spinMs = spinMs;
-}
-
 /** Playwright driver: cold Bahrain wet, stress after #loading hidden on grid. */
 export async function runStressedStallProbe(page, { bootMs = 120000, gridMs = 240000, stressMs = 180000, spinFrames = 45, spinMs = 1500 } = {}) {
   await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: bootMs });

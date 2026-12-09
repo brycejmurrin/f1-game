@@ -657,6 +657,7 @@ function dirtyAirMul(wake, speed) {
 let state = "menu", titleVisit = 0;
 function setState(next, why) { if (next !== state) Log.info("game", "State " + state + "->" + next + " why=" + why + " raceT=" + (+raceT || 0).toFixed(1)); if (next !== state) titleVisit++; state = next; }   // THE one writer: every transition is logged
 let track = null, builtTrackId = null, builtTrackNight = null;
+const photoRaceLens = { visit: -1, aspect: 0, viewport: 0, mode: -1, fovY: 0 };
 let gridPreOrdered = false;   // set by gridUp(); read by js/net/netplay.js — see there
 // The field size the painted grid was built for. In the rebuild guard with
 // id and night because the box paint is baked into the start-line decal:
@@ -832,6 +833,7 @@ const duelSetting = () => duelMode;   // sticky race SETTING for session keys; g
 // WHICH legend the duel rival is, or "" for the ordinary fastest-car duel. A
 // race SETTING like duelMode itself, so it survives a restart the same way.
 let duelLegend = "";
+let lastOutMode = false;   // LAST OUT (#9563, D-048): js/race/last-out.js decides when it applies (LastOut.on)
 // The full field as it was before startRace() narrowed `cars` to the lone
 // qualifying car — Quali.simulate() needs every car to build a classification.
 let qualiField = null;
@@ -1926,6 +1928,7 @@ const trackBuildOpts = (night, gridSlots) => ({ night, gfx, chunkRibbons: PerfGo
 function dropTrackWorld() {
   _menuGate.track = null; _menuGate.ready = _menuGate.done = ""; _menuGate.warm = 0; _menuFly = null;
   shadowPass.reset(); freeTrackMeshes(track);
+  photoRaceLens.visit = -1;
   track = null; builtTrackId = null; if (gfx && gfx.flushTexPool) gfx.flushTexPool();   // retired atlases go with the world (TLX)
   if (typeof LampBake !== "undefined") LampBake.reset();
 }
@@ -2067,6 +2070,7 @@ function _loadTrackBody(idx, def, built, builtPrevId, captured) {
     // resident at once. loadTrack is synchronous, so nothing can observe the
     // null between here and the assignment below.
     const prevTrackId = built ? builtPrevId : builtTrackId;   // read before the reset below: sameCircuit compares against it
+    photoRaceLens.visit = -1;
     track = null; builtTrackId = null;   // a build that throws must not leave the old id claiming a freed world
     if (typeof LampBake !== "undefined") LampBake.reset();   // its cache holds the old track + atlas too
     // Pass the active backend so tracks.js builds its meshes through the façade
@@ -2388,7 +2392,9 @@ function snapGameCam(paint) {
   const cp = camPoseOf(player), bankCam = Tracks.banking(track, cp.s, cp.x, _bankScratch, true);  // the DRAWN pose render() frames, not the raw step (a paused tuner snap sat 0.7 m off the car, #7680); smooth lift: match render()
   const mode = CAM_MODES[camMode].id;
   if (typeof Scopes !== "undefined") Scopes.exit("camera-mode", { why: "cut", mode, snap: true, track });   // a snap is a CUT: no hang, speed-FOV kick, glance or latched look-back carries over
-  const v = camVantage(mode, cp.s, cp.x, player.speed || 0, 0, {
+  const watch = realRace.isWatch();
+  const cameraSpeed = (watch ? realRace.replay?.cameraSpeed(player) : undefined) ?? (player.speed || 0);
+  const v = camVantage(mode, cp.s, cp.x, cameraSpeed, 0, {
     bankDy: bankCam ? bankCam.dy : 0, deploy: player.deploying, slipLat: player.vLat || 0, att: player,
     // Same car pose the live rig uses. Without it snapCam() silently fell back to
     // the road-frame framing, so the snapped view disagreed with the live one —
@@ -2396,7 +2402,7 @@ function snapGameCam(paint) {
     carPos: cp.carPos && cp.carPos.slice(), carHead: cp.carHead,
     rival: (typeof ExtraRigs !== "undefined") ? ExtraRigs.pickRival(cars, player) : null,
     playerProg: player.prog || 0,
-    snap: true, reduceMotion: camComfort(), frameSubject: realRace.isWatch(),
+    snap: true, reduceMotion: camComfort(), frameSubject: watch,
   });
   camEye[0] = v.eye[0]; camEye[1] = v.eye[1]; camEye[2] = v.eye[2];
   camTgt[0] = v.tgt[0]; camTgt[1] = v.tgt[1]; camTgt[2] = v.tgt[2];
@@ -2615,9 +2621,15 @@ async function startRaceBody() {
   // self-heals because #quali is a <dialog> in the top layer, which draws over
   // the scrim. Lower it anyway rather than rely on that.
   // Awaited so startRace's latch spans the sheet's build; openQuali lands its own failure on the menu.
-  if (!isQuali() && gridFromQuali() && !quali.order(cars)) { loadingScreen.stop(); await openQuali(); return false; }
+  const room = arguments[1], friendGrid = room?.grid;
+  const byId = friendGrid && new Map(cars.map((c) => [c.driverId, c]));
+  const order = friendGrid ? friendGrid.map((id) => byId.get(id)) : gridFromQuali() ? quali.order(cars) : null;
+  if (friendGrid && (!gridFromQuali() || order.length !== cars.length || order.some((c) => !c) ||
+      new Set(order).size !== cars.length)) throw new Error("Friend race grid does not match the field");
+  if (!isQuali() && gridFromQuali() && !order) { loadingScreen.stop(); await openQuali(); return false; }
+  if (typeof LastOut !== "undefined") cars = LastOut.start(G, friendGrid ? cars : order || cars, player, !!room);
   RaceEntryProfile.mark("gridCountdown:start");
-  gridUp(aeroDrill ? cars : gridOrderFor(gridFromQuali() ? quali.order(cars) : null));
+  gridUp(aeroDrill ? cars : friendGrid ? order : gridOrderFor(gridFromQuali() ? quali.order(cars) : null));
   rlap("gridUp");
   wxArc.startChangeable(0);
   recomputePlayerMods();
@@ -2753,7 +2765,7 @@ function entrySettings() {
     raceGrid, champGrid, duelSetting(), duelLegend, raceTyreWear,
     raceReliability, raceDirtyAir, DamageHandling.isEnabled(), raceAeroMode, simSeed(),   // not raceIndex: the body bumps it, and a repeat start would read as a new request
     wxArc.changeable, pl && true, pl && pl.to, pl && pl.dur, netPlay.active(), raceSettings && raceSettings.netRoom,
-    season ? _seasonEntryIds.get(season) : null, season && season.round, season && season.stage, SeasonCal.quali());
+    season ? _seasonEntryIds.get(season) : null, season && season.round, season && season.stage, SeasonCal.quali(), lastOutMode);
   if (!_esB.length || a.some(_esDiff)) { _esJson = JSON.stringify([...a.slice(0, 20), a[20] === true ? [a[21], a[22]] : a[20], ...a.slice(23)]); _esB.length = 0; _esB.push(...a); } return _esJson;
 }
 const _customTrackStarts = new WeakSet();
@@ -2762,6 +2774,7 @@ const _customTrackStarts = new WeakSet();
 // LAZY_AUDIO only from the RACE tap: #1135 keeps its eval off the title, which the menu prep also serves.
 function kickRaceBundles(audio) { setupCam?.prewarmExterior(); for (const p of [ensureRaceSession(), ensureLightPresets(), ensureGarageData(), lazyBundles.ensureResultsSheet(), audio && ensureAudio()]) p?.catch?.(() => 0); }
 function startRace() {
+  const room = arguments[0]?.friend === true ? { grid: arguments[0].grid?.slice() } : null;
   pendingFinishQuit = false; titleVisit++; ttGarageDoor(false);
   if (setupTrialSession && !setupTrialSession.pending()) { setupTrialSession.cancel(); SetupTrials.invalidate("Session restarted"); }
   // TopModal mirrors hidden→close via MutationObserver (next task). Sync-close
@@ -2789,7 +2802,7 @@ function startRace() {
   clearTimeout(flybyBuildTimer); _menuGate.generation++;
   _menuGate.join = join ? mp.step : (prior ? prior.catch(() => false) : null);
   const request = RaceEntryProfile.runSession(sessionEntry, key, () => Promise.all([ensureScenery(idx), DebrisWorld.ready()]),
-    (current) => startRaceBody(current), () => key === entrySettings(),
+    (current) => startRaceBody(current, room), () => key === entrySettings(),
     (e) => { if (e) Log.error("game", "startRace failed", e); quitToMenu(); if (e) announce("COULD NOT LOAD CIRCUIT — CHECK CONNECTION", 3, "info"); });
   // Menu buttons fire and forget. Observe rejection on a separate branch so
   // those callers do not raise an unhandledrejection overlay; an awaiting agent
@@ -2940,11 +2953,14 @@ const endSheets = {
       quali.clearDeletedLap(player, qualiNet.hasArmed());
       qualiNet.reportQuali(player.driverId, myLap);
     }
-    // Infinity = drove, but every lap was deleted: NO TIME, the back of the grid.
-    quali.simulate(qualiNet.driven(myLap > 0 ? myLap : quali.hasDeletedLap(player, qualiNet.hasArmed()) ? Infinity : 0));
+    // A driven session without a valid lap records NO TIME. The SIMULATE
+    // button has its own path for a player who chooses a modelled time.
+    const settled = myLap > 0 ? myLap : Infinity;
+    qualiNet.markDone(settled);
+    quali.simulate(qualiNet.driven(settled));
     if (!(myLap > 0)) reportModelQuali();   // no valid lap: the rival still needs OUR time, or their sheet waits forever
     $("quali").classList.add("q-done");   // the session is run: only TO THE GRID now
-    qualiNet.markDone(); $("q-back").textContent = "MENU";
+    $("q-back").textContent = "MENU";
     qualiSheet.open(quali.rows(), qualifyingStartPosition());
     qualiNet.refreshQualiGate();
   },
@@ -3120,6 +3136,7 @@ const G = {
   get practice() { return isPractice(); },
   set practice(v) { practiceMode = !!v; },
   get duel() { return duelMode; }, set duel(v) { duelMode = !!v; },
+  get lastOut() { return lastOutMode; }, set lastOut(v) { lastOutMode = !!v; },   // the LAST OUT race SETTING, sticky like duel
   get duelLegend() { return duelLegend; }, set duelLegend(v) { duelLegend = v || ""; },
   get lapsTarget() { return lapsTarget; },
   // RELIABILITY: the race setting, the shared arming path (so a simulated career
@@ -3657,7 +3674,7 @@ function flybyGridOrder() {
     const lg = r && duelLegend && typeof Legends !== "undefined" ? Legends.byId(duelLegend) : null;
     if (lg) Duel.asLegend(r, { id: lg.id, name: lg.name, code: lg.code, ratings: Legends.ratings(lg.id), team: Legends.raceTeam(lg.id) }, DriverRatings);
     cars = r ? [player, r] : [player];
-  }
+  } else if (typeof LastOut !== "undefined" && LastOut.on(G)) cars = LastOut.trim(cars, player);
   const base = gridFromQuali() ? quali.order(cars) : null;
   if (gridRule() === "random" && !base) return null;
   const pre = gridOrderFor(base);
@@ -4211,7 +4228,10 @@ Scopes.register("race", { id: "debris", after: ["incident-sim"], on: ["start", "
   enterOn: ["restart-red", "restart-declined"], touches: ["takeovers"],
   exit: () => DebrisWorld.reset(), enter: () => DebrisWorld.prime(),
   snapshot: () => { const s = DebrisWorld.status(); return { live: s.live, queued: s.queued, marbles: s.marbles }; } });
-Scopes.register("race", { id: "quit-cams", on: ["quit"], exit: () => { if (typeof ExtraRigs !== "undefined" && ExtraRigs.resetAuto) ExtraRigs.resetAuto(); realRace.stop(); } });   // the auto-cut state is the race's, not the menu's; a WATCH ends with the race
+Scopes.register("race", { id: "race-cams", on: ["start", "quit"], exit: (c) => {
+  if (typeof ExtraRigs !== "undefined" && ExtraRigs.resetAuto) ExtraRigs.resetAuto(G);
+  if (c.why === "quit") realRace.stop();
+} });
 Scopes.register("race", { id: "pass-watch", on: ["start", "restart-red"], phase: "grid", touches: ["passes"],
   exit: () => { scWatch.reset(); blueWatch.reset(); }, snapshot: () => ({ sc: scWatch.info(), blue: blueWatch.info() }) });
 Scopes.register("race", { id: "sim-state", on: ["episode"], exit: () => { if (typeof SimState !== "undefined") SimState.clear(G); } });   // LAZY_RACE_SESSION: unloaded = no race ran
@@ -4371,7 +4391,8 @@ if (typeof GfxEscalation !== "undefined" && GfxEscalation.registerMenuRecover) {
 // A quit from under the pit garage (WORK ON CAR, then any path to quitToMenu) takes the garage down
 // with the race: left open, the title showed RETURN TO RACE, whose closePitWork charged a dead race.
 function quitToMenu() {
-  if (!frozen && !gfxContextLost() && soloPlayerDone() && !postFinishWait()) {
+  const settleNow = arguments[0] === true && soloPlayerDone();   // explicit portrait EXIT settles this frame
+  if (!settleNow && !frozen && !gfxContextLost() && soloPlayerDone() && !postFinishWait()) {
     if (!pendingFinishQuit) announce("SETTLING FINISH — RETURNING TO MENU", 4, "info");
     pendingFinishQuit = true;
     setPaused(false, "restart");   // normal physics gives runners their corrected-time opportunity ("restart": no 3-2-1)
@@ -4396,7 +4417,8 @@ function quitToMenu() {
   PerfGov.sentinelArm(false); netPlay.stop("local"); hideCamPicker();   // inactive: forgets a stale disconnect reason
   if (setupTrialSession) setupTrialSession.cancel();
   if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Session ended before attempt completed");
-  if (garageReturn === "pit") { setupCam.cancelArrival(); $("carsetup").hidden = true; setupPreviewOn = false; pitWorkSpec = null; garageReturn = "select"; }   // the pit garage goes down with the race (comment above)
+  // Release the pit garage scope before the race exit switches it to Home.
+  if (garageReturn === "pit") { globalThis.TLXShaders?.memScope?.pop("garage"); setupCam.cancelArrival(); $("carsetup").hidden = true; setupPreviewOn = false; pitWorkSpec = null; garageReturn = "select"; }
   // A mid-quali quit: the 1-car trim is not the menu's field. A takeover is keyed by the TRIM's index, so it is
   // handed back before the swap; after it, index 0 named the full field's first car (perf-debug-e5b2).
   if (qualiField) { try { IncidentSim.reset(); } catch (_) { /* module absent */ } cars = qualiField; qualiField = null; }
@@ -4412,7 +4434,7 @@ function quitToMenu() {
   // left the flyby active() for the session — capture listeners attached, and
   // menuBlank and the per-car draw break both gate on !active(). Idempotent.
   loadingScreen.stop();
-  if (skipToResults(true)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop && announcer.stop(); }   // a finished player's result is settled before the session is dropped
+  if (skipToResults(true, settleNow)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop && announcer.stop(); }   // a finished player's result is settled before the session is dropped
   setState("menu", "quit"); paused = false; releaseFieldScratch(true); Scopes.exit("race", { why: "quit" }); wxArc.endSession(); daily.stop(); flyingStart.stop();   // no SC/VSC (or a half-run weather arc) left flying for the next race
   drills?.end("quit");
   // A netplay lights-out instant is consumed by the countdown (the
@@ -4426,10 +4448,6 @@ function quitToMenu() {
   setHudUserHidden(false);   // clear clean-screen mode on exit
   els.hud.hidden = true; els.lights.hidden = true; els.pausebtn.hidden = true;
   if (els.btnCam) els.btnCam.hidden = true;
-  // Pit WORK garage: leaveGarage BEFORE closeRaceSheets resets garageReturn to
-  // "select" (and the VM harness's .screen query is incomplete without withScreens —
-  // leaveGarage is the real close; #1378 / 2-F2).
-  if (garageReturn === "pit" && !$("carsetup").hidden) { leaveGarage(); pitWorkSpec = null; garageReturn = "select"; }   // closes without closePitWork's engine start
   closeRaceSheets(); banner.clear();   // the announce drain has no state gate: a queued race message re-showed itself over the title screen
   // ...and the RADIO around that card. Its bed was stopped only by RadioVoice's
   // #announce observer, which is the VOICE's teardown and does not exist at all
@@ -4626,6 +4644,7 @@ function update(dt) {
   wxArc.tick(dt);   // dynamic weather progression (no-op unless an arc is armed)
   _atmo.tick(dt);   // the lighting cross-fade a weather-arc step started (no-op otherwise)
   checkRetirements(dt);
+  if (typeof LastOut !== "undefined" && LastOut.tick(dt)) { G.endRace(); return; }   // LAST OUT (#9563): one car left ends the race, as the flag's endRace below does
   // ranks by progress (reuse module-scope buffer, no per-step allocation).
   // RETIREMENTS ARE NOT IN THE FIELD. Dropping them here is one exclusion that
   // does four jobs: the HUD position stops counting a parked car, the AI stops
@@ -5008,7 +5027,7 @@ function updateCar(c, dt, ranked) {
     // SC: the field QUEUES — RaceControl.scQueueFrac lets a car > 1 s off
     // the one ahead close up at a higher cap; the leader runs the SC pace.
     if (rule.queue || rule.cap > 0) cautionV = vmax = Math.min(vmax, vTop() * (rule.queue
-      ? RaceControl.scQueueFrac(c, cars, track.total, ranked[0], vTop(), pits.inLane) : rule.cap));
+      ? RaceControl.scQueueFrac(c, cars, track.total, ranked[0], vTop(), pits.outsideQueue) : rule.cap));
     // …and an AI car holds its place behind the car ahead (RaceControl.holdCap):
     // the cap alone let cars on different lines drive past each other.
     if (rule.hold && !c.human && !(c.pitState && c.pitState !== "none")) {
@@ -7022,11 +7041,11 @@ function armBackendProbe() {
 // Lighting-prep phase of render() — sky knobs, wetness/rain, lightning, lamps,
 // lamp spot-shadow, lamp fog + frame.tune. PURE MOVE (zero behavior change);
 // Lighting owns this domain. Returns `wet` for the draw path below.
-function renderLightingPrep(dt, hasLivePlayerShadow) {
+function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
   // ── Sky animation & weather FX ──────────────────────────────────────────
   // Advance the render clock regardless of physics freeze so the sky always
   // animates (cloud drift, star twinkle) — unless a capture holds it.
-  if (!_skyHold) _skyT += dt;
+  if (!_skyHold) _skyT += skyDt;
   frameSky.time = _skyT;
   // STAR BRIGHTNESS / CLOUD SPEED tuner knobs ride on the sky object.
   frameSky.starBright = LT.starBright;
@@ -7366,6 +7385,8 @@ function render(dt) {
   // scheduleFlybyTrack): DRAW NOTHING. alpha:false composites an undrawn canvas
   // as opaque BLACK, which the blessed menu baselines encode (corners 4-9/255).
   if (!track) return;
+  const skyDt = dt;
+  if (!setupPreviewOn) dt = Math.min(dt, 1 / 20);
   _frameNo++;
   // camera
   let eyeT, tgtT, fovT, fovBoostT = 0, roadCamRoll = 0;
@@ -7433,18 +7454,19 @@ function render(dt) {
     // the car's real world pose, so the chase rig can follow the CAR
     _vantExtra.carPos = rpCam.world ? (_vantCarPos[0] = rpCam.x, _vantCarPos[1] = rpCam.z, _vantCarPos) : null;
     _vantExtra.carHead = headInterp(player); _vantExtra.dt = dt; _vantExtra.frameSubject = realRace.isWatch();
+    const cameraSpeed = (_vantExtra.frameSubject ? realRace.replay?.cameraSpeed(player) : undefined) ?? player.speed;
     // CamFeel (free-look / look-back latch / speed vignette) ticks BEFORE the
     // vantage solve so this frame's offsets land in the same eye/tgt.
     if (typeof CamFeel !== "undefined") {
       CamFeel.tickRace(mode, dt, comfort, state === "race" || state === "count",
-        clamp(player.speed / vTop(), 0, 1));
+        clamp(cameraSpeed / vTop(), 0, 1));
     }
     if (typeof ExtraRigs !== "undefined") {
       _vantExtra.rival = (mode === "rival") ? ExtraRigs.pickRival(cars, player) : null;
       _vantExtra.playerProg = player.prog || 0;
       _vantExtra.snap = false;
     }
-    const vant = mode === "tv" && dbgCam ? tvHold() : camVantage(mode, pS, px, player.speed, performance.now(), _vantExtra);
+    const vant = mode === "tv" && dbgCam ? tvHold() : camVantage(mode, pS, px, cameraSpeed, performance.now(), _vantExtra);
     eyeT = vant.eye; tgtT = vant.tgt; fovT = vant.fov; fovBoostT = vant.fovBoost || 0; if (vant.cut) camSnapNext = true;
     if (feel.shake > 0) {
       feel.shake = Math.max(0, feel.shake - dt * 1.6);
@@ -7727,7 +7749,7 @@ function render(dt) {
   // Sun / car shadow maps: js/render/shared/shadow-pass.js (snap-cached static map,
   // per-frame car map). The live player matrix was resolved above.
   if (!XrBoot.comfort()) shadowPass.sunPass(frame, _frameNo, _hasLivePlayerShadow);   // XR: skip maps
-  const wet = renderLightingPrep(dt, _hasLivePlayerShadow);
+  const wet = renderLightingPrep(dt, _hasLivePlayerShadow, skyDt);
 
 
   const night = raceTimeOfDay === "night" || (raceTimeOfDay === "default" && track.def.night);
@@ -8495,6 +8517,16 @@ function render(dt) {
     if (_probeArmed) { _probeArmed = false; try { localStorage.removeItem("apex26.gfxBackendProbe"); } catch (_) { /* nothing was armed if storage is blocked */ } }
     rendererBoot.proved();   // clears an older crash strike — only when the PICK ran, not its GLX fallback
   }
+  // Photo Studio borrows this race projection once. Track rebuilds, view changes and
+  // aspect changes cannot supply the starting lens for a different view.
+  photoRaceLens.visit = !vis && (state === "race" || state === "count") && !photoState.mode && !replayBuf.isScrubbing() &&
+    !_xrEyes && !(gfx.warming && gfx.warming()) ? titleVisit : -1;
+  if (photoRaceLens.visit !== -1) {
+    photoRaceLens.aspect = gfx.aspect;
+    photoRaceLens.viewport = innerWidth / innerHeight;
+    photoRaceLens.mode = camMode;
+    photoRaceLens.fovY = fovY;
+  }
 }
 
 // ---------- HUD ----------
@@ -8607,7 +8639,7 @@ function tickBody(now) {
       // carried for the sky. Tuners/photo/scrub/garage stay live.
       if (settingsOnly) RenderRate.observe(_dtMs);
       if (settingsOnly ? RenderRate.settle(dt, _dtMs, XrBoot.comfort()) : RenderRate.force(dt, _dtMs))
-        render(Math.min(RenderRate.dt(), setupPreviewOn ? 0.1 : 1 / 20));   // garage's 100 ms stall limit preserves motion below 20 fps
+        render(settingsOnly ? RenderRate.dt() : Math.min(RenderRate.dt(), setupPreviewOn ? 0.1 : 1 / 20));
     }
     GameAudio.feedReplayScrub(soundOn && player, replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop); return;   // instant-replay engine/rivals while scrubbing; silence on scrub exit
   }
@@ -8809,7 +8841,7 @@ $("rotate-controls").onclick = () => {
   syncRotateBlocker(false); els.howtoplay.hidden = false;
   const close = $("htp-close"); if (close) close.focus();
 };
-$("rotate-exit").onclick = () => quitToMenu();
+$("rotate-exit").onclick = () => quitToMenu(true);
 // RACE IN PORTRAIT — opt in from the blocker. The blocker stays the default: it is
 // the rotation-locked recovery path (docs/PERF-FINDINGS.md 5a). SETTINGS › DISPLAY ›
 // RACE IN PORTRAIT is the undo (#2157); the body class is the truth in private mode.
@@ -8891,6 +8923,11 @@ HudElements.configure({ context: () => ({ state, hasPlayer: !!player, profile: h
     else { settingsNav.show(page, true); revealHudRequirement(target); } },
 });
 photoStudio = PhotoStudio.create(G, { photoState, freeCam: photomode.freeCam, ltStore, renderFrame: () => render(0),
+  raceFov: () => {
+    const projected = photoRaceLens.visit === titleVisit && photoRaceLens.mode === camMode &&
+      photoRaceLens.aspect === gfx.aspect && photoRaceLens.viewport === innerWidth / innerHeight;
+    return projected ? photoRaceLens.fovY * 180 / Math.PI : undefined;
+  },
   borrowCar: () => {
     // A fresh photo subject, never the last race's live car or seeded stream.
     const before = { cars, player }, rng = _simRngState;
@@ -8937,6 +8974,7 @@ function openSettings() {
   // ~449 KB bundle before #pmsettings unhides broke ui-scale (probe ~400ms
   // after mb-settings click). MUSIC & SOUND waits in settings-tabs.js.
   ensureAudio(); ensureGarageData(); paintHudDetailsSummary(); // pm-settings click is not a pointerdown; GARAGE ENTER & LEAVE previews the Blender rigs
+  if (paused && !netPlay.active()) RenderRate.resetSettle();
   syncSettingsAvailability(); settingsNav.showCurrent();
   Screens.go("pmsettings", { hide: ["pausemenu"], hideAfter: true });
   // showModal() runs after the hidden flip; defer so hub focus beats the dialog's
@@ -9379,7 +9417,7 @@ els.pausebtn.onclick = () => setPaused(true);
 // SKIP TO RESULTS: the player is home and the solo field is still finishing (RaceControl.finishDelay waits for it).
 function soloPlayerDone() { return state === "race" && session === "race" && !netPlay.active() && !realRace.isWatch() && player && (player.finished || player.retired); }
 function postFinishWait() { return soloPlayerDone() && !RaceControl.finishPending(cars, raceT, lapsTarget, realRace.raceT0()); }
-function skipToResults(quitting) { if (!postFinishWait()) return false; resultT = 0; G.endRace(undefined, quitting); return true; }   // G.endRace: RealRace's wrap
+function skipToResults(quitting, settleNow = false) { if (!settleNow && !postFinishWait()) return false; resultT = 0; G.endRace(undefined, quitting); return true; }   // G.endRace: RealRace's wrap
 $("pm-skip-results").onclick = () => skipToResults();
 addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.repeat && !paused && postFinishWait() && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test((e.target && e.target.tagName) || "")) skipToResults(); });
 // Finish the run after the pit drive-in and keep the garage open until the driver asks for the lap sheet.

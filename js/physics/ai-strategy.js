@@ -363,9 +363,10 @@ const AiStrategy = (function () {
   }
   // A WRONG-TREAD stop must pay back too (#7671): treadGain = laps/lap gained (pit-lane.js).
   function treadPays(ctx) {
-    if (ctx.lapsLeft == null || ctx.treadGain == null) return true;
+    const lapsLeft = ctx.treadLapsLeft ?? ctx.lapsLeft;
+    if (lapsLeft == null || ctx.treadGain == null) return true;
     const loss = ctx.pitLossLaps > 0 ? ctx.pitLossLaps : PIT_LOSS_FALLBACK;
-    return ctx.treadGain > 0 && ctx.lapsLeft * ctx.treadGain >= loss;
+    return ctx.treadGain > 0 && lapsLeft * ctx.treadGain >= loss;
   }
   // THE REACH RULES, ONE COPY EACH (#7896 member 3). pitNow fires a caution or a
   // rival stop; js/race/pit-lane.js asks the SAME question first, to decide

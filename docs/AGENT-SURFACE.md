@@ -698,9 +698,11 @@ read-only.
   read retained runs by `runId`. CLI profiles read session transcripts and
   use `GROK_HOME` for sign-in. Omitting `account` uses the existing Grok CLI login.
 
-  Use `apex_claude_agents {"verb":"capabilities"}` to discover Claude Code
-  profile aliases, and `{"verb":"auth","account":"work"}` to check the
-  selected login. Each profile must be owned by the MCP user with mode `0700`.
+  Use `apex_harness_sessions {"source":"claude-cli","operation":"capabilities"}`
+  to discover Claude Code profile aliases. Use
+  `apex_harness_sessions {"source":"claude-cli","operation":"auth","account":"work"}`
+  to check the selected login, substituting a listed alias for `work`. Each profile must be
+  owned by the MCP user with mode `0700`.
   In a private terminal on that host, run the login command for the alias.
   Claude Code prints the approval link and accepts the one-time code at its
   terminal prompt. The same helper checks the saved identity and opens the
@@ -836,7 +838,7 @@ Use `apex_agent {vm:true}` for structured local game data such as track corners,
 
 Use `apex_sim_trace {op:"record",track,seed,ticks,input}` to save up to 300 fixed VM ticks with checkout and runtime provenance. Pass two returned `receipt` objects as `before` and `after` to `apex_sim_trace {op:"compare",before,after}`. The offline comparison checks the SHA-256 pins and reports the first differing tick and fields for matching recipes. The trace keeps timer cadence and omits deadlines tied to host wall-clock time.
 
-For fresh job history, `apex_job_status` combines `state` and `kind` filters. Use `nextCursor` as `cursor` with the same filters to continue despite new arrivals, or use `nextOffset` to jump by position. Use `jobId` for one job and `wait` of at most 100 seconds on the hosted connection. HUD job `estimateMs` scales by boot groups and cells. `killAfterMs` gives the job's termination deadline.
+For fresh job history, `apex_job_status` combines `state` and `kind` filters. The local tool accepts exact `starting` and `running` filters. Use `nextCursor` as `cursor` with the same filters to continue despite new arrivals, or use `nextOffset` to jump by position. Use `jobId` for one job and `wait` of at most 100 seconds on the hosted connection. When the wait expires with a job still starting, running, or cleaning up, `stillRunning: true` tells you to keep observing the same job ID. Cancelling the wait leaves the job in place. HUD job `estimateMs` scales by boot groups and cells. `killAfterMs` gives the job's termination deadline.
 
 Concurrent status waits for the same job share backend polling. Each request retains its own deadline and cancellation.
 
@@ -852,17 +854,19 @@ Use `apex_capture_set` to plan and run an ordered set of title, settings, garage
 
 The plan and report contain `recipe.args` for replay and a versioned digest of the ordered recipe. The race `seed` defaults to 1 and is checked against observed scene state. Capture comparison uses the observed seed when available.
 
-Use `apex_job_status` with `detail:"diagnosis"` to see the observed phase, failure, cleanup and available render settings for one job. `apex_evidence_pack` gathers existing evidence roles into an ordered manifest with version-pinned original reads. Use `outputLevel:"full"` for the optional inline JPEG contact sheet.
+Use `apex_job_status` with `detail:"diagnosis"` to see the observed phase, failure, cleanup and available render settings for one job. `apex_evidence {operation:"pack",sources}` gathers existing evidence roles into an ordered manifest with version-pinned original reads. Use `outputLevel:"full"` for the optional inline JPEG contact sheet.
 
-For a verified capture-set cell, use its PNG resource link or pass `evidence:{role:"capture",cellId}` to `apex_job_status`. Keep the returned version when paging, packing or comparing the PNG. `apex_evidence_compare` takes two pinned PNG references. It reports pixel differences and capture-setting compatibility and can attach a heatmap at `outputLevel:"full"`.
+For a verified capture-set cell, use its PNG resource link or pass `evidence:{role:"capture",cellId}` to `apex_job_status`. Keep the returned version when paging, packing or comparing the PNG. `apex_evidence {operation:"compare",before,after}` takes two pinned PNG references. It reports pixel differences and capture-setting compatibility and can attach a heatmap at `outputLevel:"full"`.
 
 Use `apex_job_status {jobId,detail:"evidence_index"}` to list the recorded cells of a terminal capture set without reading PNGs. A selected cell's `read` arguments retrieve its original bytes through the existing versioned evidence check.
 
 Use `apex_job_status {jobId,detail:"capture_progress"}` to read the latest capture checkpoint while the job runs or after an interruption. Completed cells include version-pinned `read` arguments. Each selected PNG is checked against its recorded hash and dimensions. Use the job's terminal status and cleanup evidence to decide whether to retry.
 
+When a cancelled job retains terminal output that agrees with its canonical report, its retry plan's preserved cells include an exact version for tool reads and a `pinnedUri` for resource reads. Retry arguments still require cleanup confirmation. When terminal output is missing, use `capture_progress` and its version-pinned checkpoint reads.
+
 For a native MCP client, pass `pinnedUri` from an evidence index or pack row to `resources/read`. The server checks the SHA-256 before returning the whole resource. Use versioned tool pages when the client lacks resource support or the file exceeds its response limit.
 
-Add `exportBundle:true` to `apex_evidence_pack` with an exact version for every source. If every source verifies, Apex writes a portable directory under `artifacts/evidence-bundles/` with up to 24 MiB of originals and a digest manifest. Its returned `bundle.path` is relative to the serving checkout. Copy the directory and run `node tools/mcp/apex-evidence-pack.mjs --verify <bundle-directory> <bundle.version>` to check it independently of the server and job history. Repeating an export with the same manifest reuses the verified bundle.
+Add `exportBundle:true` to the `apex_evidence` pack request with an exact version for every source. If every source verifies, Apex writes a portable directory under `artifacts/evidence-bundles/` with up to 24 MiB of originals and a digest manifest. Its returned `bundle.path` is relative to the serving checkout. Copy the directory and run `node tools/mcp/apex-evidence-pack.mjs --verify <bundle-directory> <bundle.version>` to check it independently of the server and job history. Repeating an export with the same manifest reuses the verified bundle.
 
 Use `apex_job_status {jobId,detail:"retry"}` to plan a fresh job from retryable cells after a terminal capture-set failure. It keeps the completed cells' original references and offers retry arguments once cleanup is confirmed. `apex_track_model_usage` runs one circuit build in the Node VM and reports model lookups, placements and declared pack metadata.
 
@@ -1012,7 +1016,7 @@ Host catalog loaded:
 
 ```
 apex_status
-apex_pick_tests  { "since": "HEAD~1" }
+apex_verify  { "operation": "pick_tests", "since": "HEAD~1" }
 ```
 
 Host catalog empty (this Cloud dashboard often is):

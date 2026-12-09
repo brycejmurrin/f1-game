@@ -910,6 +910,28 @@ test("the 2026 REAL calendar names its rounds as raced: Bahrain GP at Sepang, Ba
   assert.equal(S.gpName(byId("sepang")), byId("sepang").gp || "");
 });
 
+test("#9720: Season picker shows the active round name and standalone GP keeps the circuit name", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const edited = REAL_ORDER.with(0, REAL_ORDER[1]).with(1, REAL_ORDER[0]);
+  for (const [door, trackIds, trackId, expected] of [
+    ["mb-season", REAL_ORDER, "sepang", "Bahrain GP"],
+    ["mb-season", REAL_ORDER, "catalunya", "Barcelona-Catalunya GP"],
+    ["mb-season", REAL_ORDER, "monza", "Italian GP"],
+    ["mb-season", edited, "sepang", "Malaysian GP"],
+    ["mb-race", REAL_ORDER, "sepang", "Malaysian GP"],
+  ]) {
+    const season = { round: trackIds.indexOf(trackId), pts: {}, teamPts: {}, config: { trackIds } };
+    const g = await createGame({ carMeshes: false, storage: { trackId, season } });
+    try {
+      const { G, sandbox: S } = g;
+      S.document.createElement("div").appendChild(G.els.selTracks);   // the picker toolbar is a sibling of the circuit strip
+      S.document.getElementById(door).click();
+      assert.equal(S.Tracks.LIST[G.trackIdx]?.id, trackId);
+      assert.equal(G.els.selPreviewGp.textContent, expected, `${door}: ${trackId}`);
+    } finally { g.close(); }
+  }
+});
+
 // Clean-room fix 43: a CAREER on the real-2026 calendar listed two "Spanish GP"
 // rounds and a "Malaysian GP" at Sepang, because the 2026 names were applied in
 // season mode only. A career races Career.calendar(), so the test is that list.
