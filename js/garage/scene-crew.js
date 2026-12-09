@@ -102,28 +102,29 @@ const GarageCrew = (function () {
     tube(out, [0, sy - 0.06, 1.46], [0, 0.07, 1.36], 0.03, JACK, 6);                 // its leg to the axle
     for (const s of [-1, 1]) tube(out, [s * 0.17, 0.07, 1.36], [s * 0.23, 0.07, 1.36], 0.07, RUBBER, 10);
   }
-  // THE DRAWN NOSE for the car in the bay: Car3D's tip station moved by the
-  // body style (styledNoseStations' tip rule), so the front jack's saddle is
-  // seated under THIS chassis' nose. y is the station centre, h its full height.
-  // Memoised on the two tables it reads (Car3D's style entry and nose stations,
-  // both static): draw() asks every frame of an arrival (#4974).
+  // Sample the same fitted stations as the rendered chassis. Draw asks every
+  // frame, so resolve the stations only when the chassis or body style changes.
   const NOSE_DEFAULT = [{ z: 2.60, y: 0.245, h: 0.072 }, { z: 2.00, y: 0.315, h: 0.235 }], NO_STYLE = {};
+  const SADDLE_REAR = 0.10, SADDLE_FRONT = 0.015;
   let _noseN = null, _noseSt = null, _nose = null;
   function noseTip(teamId, liv) {
     const C = typeof Car3D !== "undefined" ? Car3D : null;
     const N = C && C.CHASSIS ? C.CHASSIS.nose : NOSE_DEFAULT;
     const st = C && C.teamStyleOf ? C.teamStyleOf(C.bodyStyleKey ? C.bodyStyleKey(teamId, liv && liv.bodyStyle) : teamId) : NO_STYLE;
     if (_nose && N === _noseN && st === _noseSt) return _nose;
+    const stations = C && C.styledNoseStations ? C.styledNoseStations(st) : N;
+    const bottom = (p) => p.y - p.h * 0.5;
+    const tip = stations[0], under = bottom(tip);
+    const at = (z) => {
+      if (z >= tip.z) return under;
+      for (let i = 1; i < stations.length; i++) {
+        const a = stations[i - 1], b = stations[i];
+        if (z >= b.z) return bottom(a) + (bottom(b) - bottom(a)) * (a.z - z) / (a.z - b.z);
+      }
+      return bottom(stations[stations.length - 1]);
+    };
     _noseN = N; _noseSt = st;
-    const tz = st.noseTipZ || 0, dr = st.noseDroop || 0, sl = st.noseSlim || 1, sil = Math.abs(st.coverLift || 0) > 1e-6;
-    // Tip and mid stations as styledNoseStations builds them; the cone between
-    // them is a straight loft, so its underside is a line.
-    const tip = { z: N[0].z + tz, under: N[0].y + dr - N[0].h * sl / 2 };
-    const mSl = 1 + (sl - 1) * (sil ? 0.85 : 0.55);
-    const mY = N[1].y + dr * (sil ? 0.85 : 0.45) + (sil ? (sl < 0.7 ? -0.04 : 0) + (sl > 1.2 ? 0.03 : 0) : 0);
-    const mid = { z: N[1].z + tz * (sil ? 0.72 : 0.45), under: mY - N[1].h * mSl / 2 };
-    const at = (z) => tip.under + (mid.under - tip.under) * (tip.z - z) / (tip.z - mid.z);
-    return (_nose = Object.freeze({ z: tip.z, under: tip.under, at }));
+    return (_nose = Object.freeze({ z: tip.z, under, at, rearY: at(tip.z - SADDLE_REAR), frontY: at(tip.z - SADDLE_FRONT) }));
   }
   // A manual front jack in bay metres: its frame stands on two wheels just
   // ahead of the front wing's leading edge (z 2.72, every chassis) or of the
@@ -133,11 +134,12 @@ const GarageCrew = (function () {
   const WING_LE = 2.72;
   function frontJack(out, nose, handle = true) {
     const pz = Math.max(WING_LE, nose.z) + 0.14, py = nose.under - 0.03;
-    const sz0 = nose.z - 0.10, sz1 = nose.z - 0.015;                          // saddle, under the tip
-    // A round cradle laid along the cone's own slope: its top line IS the
-    // nose's underside over the whole saddle, so no wedge of light under it.
-    const R = 0.024;
-    tube(out, [0, nose.at(sz0) - R, sz0], [0, nose.at(sz1) - R, sz1], R, JACK, 12);
+    const sz0 = nose.z - SADDLE_REAR, sz1 = nose.z - SADDLE_FRONT;
+    // Offset the tube axis normal to the contact line so the top of each
+    // rounded end sits on its station sample, even on a steep cone.
+    const slope = (nose.frontY - nose.rearY) / (sz1 - sz0);
+    const dy = 0.024 / Math.hypot(1, slope), dz = dy * slope;
+    tube(out, [0, nose.rearY - dy, sz0 + dz], [0, nose.frontY - dy, sz1 + dz], 0.024, JACK, 12);
     tube(out, [0, py, sz1], [0, py, pz], 0.022, ALLOY, 8);                     // the arm, above the wing
     tube(out, [0, py, pz], [0, 0.07, pz + 0.06], 0.026, JACK, 6);              // the frame to the axle
     for (const s of [-1, 1]) tube(out, [s * 0.10, 0.07, pz + 0.06], [s * 0.16, 0.07, pz + 0.06], 0.07, RUBBER, 10);
@@ -219,11 +221,12 @@ const GarageCrew = (function () {
   function build(liv, teamId, style = look) {
     const c1 = rgb(liv && liv.c1, C1_DEFAULT);
     const c2 = rgb(liv && (liv.c2 || liv.accent || liv.stripe), C2_DEFAULT);
-    const nose = noseTip(teamId, liv), noseY = nose.at(nose.z - 0.1);
+    const nose = noseTip(teamId, liv);
     // Snapshot components rather than a weighted sum: distinct palettes can
     // share a numeric hash, and the editor can mutate a colour array in place.
     if (mechMesh && key && key[0] === style && key[1] === c1[0] && key[2] === c1[1] && key[3] === c1[2] &&
-        key[4] === c2[0] && key[5] === c2[1] && key[6] === c2[2] && key[7] === nose.z && key[8] === noseY) return;
+        key[4] === c2[0] && key[5] === c2[1] && key[6] === c2[2] &&
+        key[7] === nose.z && key[8] === nose.under && key[9] === nose.rearY && key[10] === nose.frontY) return;
     free();
     // EXTREME (crewHi): GaragePrims.run builds dense in GarageHiPrims' scope (its landing frees this crew
     // so it rebuilds); a throw there frees the half-made meshes and builds today's crew.
@@ -248,7 +251,7 @@ const GarageCrew = (function () {
       if (style === "service" && typeof GarageCrewService !== "undefined") serviceRig = GarageCrewService.create(gfx, nose, frontJack, c2);
       if (style === "choreo" && typeof GarageCrewChoreo !== "undefined") choreoProps = GarageCrewChoreo.createProps(gfx, c2);
     }, free);
-    key = [style, ...c1, ...c2, nose.z, noseY];
+    key = [style, ...c1, ...c2, nose.z, nose.under, nose.rearY, nose.frontY];
   }
   function free() {
     if (!gfx || !gfx.freeMesh) return 0;

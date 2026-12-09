@@ -19,15 +19,18 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
-function load() {
+function load(withCar = false) {
   const draws = [], meshes = [], freed = [];
   const gfx = { createMesh: (d) => { const mesh = { n: d.pos.length, d }; meshes.push(mesh); return mesh; }, freeMesh: (mesh) => freed.push(mesh), draw: (mesh, m) => draws.push({ mesh, m: Array.from(m) }) };
   const ctx = vm.createContext({ Math, Object, Array, Number, Float32Array, Log: { info() {}, warn() {} } });
   for (const f of ["js/core/mat4.js", "js/track/core/geom.js", "js/track/core/pit.js", "js/garage/scene-prims.js", "js/garage/crew-draw.js", "js/garage/crew-motion.js", "js/garage/crew-service.js", "js/garage/scene-crew.js", "js/garage/arrival.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  if (withCar) for (const f of ["js/data/teams.js", "js/car/parts.js", "js/car/helmets.js", "js/car/car-geometry.js",
+    "js/car/car-wheels.js", "js/car/car-material-shade.js", "js/car/car-materials.js", "js/car/car-shade.js",
+    "js/car/car-body-geom.js", "js/car/car3d.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const Crew = vm.runInContext("GarageCrew", ctx), Arrival = vm.runInContext("GarageArrival", ctx);
   Crew.init(gfx);
-  return { Crew, Arrival, draws, meshes, freed, Service: vm.runInContext("GarageCrewService", ctx), Motion: vm.runInContext("GarageCrewMotion", ctx) };
+  return { Crew, Arrival, draws, meshes, freed, Car3D: withCar ? vm.runInContext("Car3D", ctx) : null, Service: vm.runInContext("GarageCrewService", ctx), Motion: vm.runInContext("GarageCrewMotion", ctx) };
 }
 const LIV = { c1: [1, 0.5, 0], c2: [0.1, 0.1, 0.1] };
 
@@ -115,36 +118,58 @@ test("design-preview crew looks: each builds valid, distinct geometry; pitstop i
   assert.equal(Crew.setLook("nope"), "welcome", "an unknown id keeps the look");
 });
 
-test("pit-stop front jack: saddle seated on each chassis' nose underside, clear of the front wing", () => {
-  const meshes = [];
-  const gfx = { createMesh: (d) => { meshes.push(d); return { d }; }, freeMesh() {}, draw() {} };
-  const STYLES = { base: {}, droop: { noseDroop: -0.03, noseSlim: 0.84 }, long: { noseTipZ: 0.55 }, short: { noseTipZ: -0.32, noseDroop: 0.04 } };
-  const Car3D = { CHASSIS: { nose: [{ z: 2.60, y: 0.245, h: 0.072 }, { z: 2.00, y: 0.315, h: 0.235 }] }, teamStyleOf: (id) => STYLES[id] || {}, bodyStyleKey: (t, b) => b || t };
-  const ctx = vm.createContext({ Math, Object, Array, Number, Float32Array, Car3D, Log: { info() {}, warn() {} } });
-  for (const f of ["js/core/mat4.js", "js/track/core/geom.js", "js/track/core/pit.js", "js/garage/scene-prims.js", "js/garage/crew-draw.js", "js/garage/crew-motion.js", "js/garage/crew-service.js", "js/garage/scene-crew.js", "js/garage/arrival.js"])
-    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
-  const Crew = vm.runInContext("GarageCrew", ctx), Arrival = vm.runInContext("GarageArrival", ctx);
-  Crew.init(gfx); Crew.setLook("pitstop");
-  for (const id of Object.keys(STYLES)) {
-    meshes.length = 0;
-    Crew.draw(LIV, [-3, 2, -4], Arrival.poseOut(2.5, Arrival.settings({}), true), null, id);
-    const nose = Crew.noseTip(id, LIV), d = meshes.find((m) => m.pos.length > 30000);
-    // The cradle's top line follows the nose underside: at every z along it, the highest jack vertex at x≈0 IS the nose.
-    let worst = -Infinity, n = 0, inWing = 0;
-    for (let i = 0; i < d.pos.length; i += 3) {
-      const x = d.pos[i], y = d.pos[i + 1], z = d.pos[i + 2];
-      if (Math.abs(x) < 1e-6 && z >= nose.z - 0.1 - 1e-6 && z <= nose.z - 0.015 + 1e-6 && y > 0.12) {
-        worst = Math.max(worst, y - nose.at(z)); n++;                                    // > 0 = inside the nose, < 0 = a gap
+test("static and service front jacks meet both styled nose contacts above the wing (#9772)", async (t) => {
+  const { Crew, Arrival, Car3D, draws, meshes } = load(true);
+  Crew.setLook("pitstop");
+  const cases = [
+    ["Hammerhead", { ...LIV, bodyStyle: "hammerhead" }],
+    ["Caldra", { ...LIV, bodyStyle: "caldra" }],
+    ["Needle", { ...LIV, bodyStyle: "needle" }],
+    ["Swan", { ...LIV, bodyStyle: "swan" }],
+    ["stock Ferrari", LIV],
+  ];
+  const staticPose = Arrival.poseOut(2.5, Arrival.DEFAULT, true);
+  const servicePose = Arrival.pose(12.35, Arrival.settings({ enterCrew: "service" }), true);
+  for (const [look, pose, jackDraw] of [["pitstop", staticPose, 0], ["service", servicePose, 88]]) {
+    for (const [label, liv] of cases) await t.test(`${look}, ${label}`, () => {
+      const count = meshes.length;
+      draws.length = 0;
+      Crew.draw(liv, [-3, 2, -4], pose, null, "ferrari");
+      const { mesh, m } = draws[jackDraw];
+      const built = meshes.length;
+      assert.ok(built > count, "a paint-identical body style change rebuilds the jack");
+      draws.length = 0;
+      Crew.draw(liv, [-3, 2, -4], pose, null, "ferrari");
+      assert.equal(meshes.length, built, "an unchanged body style reuses the jack");
+      assert.equal(draws[jackDraw].mesh, mesh);
+
+      const style = Car3D.bodyStyleKey("ferrari", liv.bodyStyle);
+      const anchors = Car3D.bodyAnchors(null, style);
+      const tipZ = Car3D.styledNoseStations(Car3D.teamStyleOf(style))[0].z;
+      const contacts = [tipZ - .10, tipZ - .015];
+      const top = [null, null];
+      let inWing = 0;
+      const { pos, col } = mesh.d;
+      for (let i = 0; i < pos.length; i += 3) {
+        const x = m[0] * pos[i] + m[4] * pos[i + 1] + m[8] * pos[i + 2] + m[12];
+        const y = m[1] * pos[i] + m[5] * pos[i + 1] + m[9] * pos[i + 2] + m[13];
+        const z = m[2] * pos[i] + m[6] * pos[i + 1] + m[10] * pos[i + 2] + m[14];
+        if (Math.abs(x) < .9 && z > 2.40 && z < 2.72 && y < .10) inWing++;
+        if (Math.abs(x) > 1e-6 || col[i] !== .72 || col[i + 1] !== .12 || col[i + 2] !== .08) continue;
+        for (const [end, target] of contacts.entries()) {
+          if (Math.abs(z - target) < .012 && (!top[end] || y > top[end].y)) top[end] = { y, z };
+        }
       }
-      if (Math.abs(x) < 0.9 && z > 2.40 && z < 2.72 && y < 0.10) inWing++;              // the main plane's box
-    }
-    assert.ok(n > 0, id + ": the cradle's top line was sampled");
-    assert.ok(worst < 1e-4, `${id}: the cradle never rises into the nose (worst ${worst.toFixed(4)} m)`);
-    assert.ok(worst > -1e-3, `${id}: and touches it, no gap (closest ${(-worst * 1000).toFixed(2)} mm below)`);
-    assert.equal(inWing, 0, id + ": nothing of the jack (or crew) inside the front wing's main plane");
+      assert.equal(inWing, 0, "no jack geometry enters the main plane");
+      for (const [end, point] of top.entries()) {
+        assert.ok(point, `cradle endpoint ${end + 1} was sampled`);
+        const delta = point.y - anchors.noseAt(point.z).bottom;
+        assert.ok(delta >= -.001 && delta <= .0001,
+          `cradle endpoint ${end + 1} differs from the real nose underside by ${(delta * 1000).toFixed(2)} mm`);
+      }
+    });
   }
 });
-
 
 test("every crew style wears primary/secondary livery helmets, including former cap roles", () => {
   const { Crew, Arrival, meshes } = load();
