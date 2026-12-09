@@ -131,7 +131,13 @@ export function sectionsOf(mesh) {
 }
 
 // ── triangles, pieces, edges ───────────────────────────────────────────────
-function find(p, i) { while (p[i] !== i) { p[i] = p[p[i]]; i = p[i]; } return i; }
+export function findRoot(parents, index) {
+  while (parents[index] !== index) {
+    parents[index] = parents[parents[index]];
+    index = parents[index];
+  }
+  return index;
+}
 
 export function analyse(mesh) {
   const S = sectionsOf(mesh);
@@ -163,12 +169,12 @@ export function analyse(mesh) {
   for (let i = 0; i < nw; i++) par[i] = i;
   const live = (t) => area[t] > 1e-10;   // a zero-area sliver joins nothing and bounds nothing
   for (let t = 0; t < nt; t++) if (live(t)) {
-    const a = find(par, wid[mesh.idx[t * 3]]);
-    for (let k = 1; k < 3; k++) { const b = find(par, wid[mesh.idx[t * 3 + k]]); if (a !== b) par[b] = a; }
+    const a = findRoot(par, wid[mesh.idx[t * 3]]);
+    for (let k = 1; k < 3; k++) { const b = findRoot(par, wid[mesh.idx[t * 3 + k]]); if (a !== b) par[b] = a; }
   }
   const pieceOfRoot = new Map(), piece = new Int32Array(nt).fill(-1), pieces = [];
   for (let t = 0; t < nt; t++) if (live(t)) {
-    const r = find(par, wid[mesh.idx[t * 3]]);
+    const r = findRoot(par, wid[mesh.idx[t * 3]]);
     let p = pieceOfRoot.get(r);
     if (p === undefined) { p = pieces.length; pieceOfRoot.set(r, p); pieces.push({ id: p, sec: sec[t], tris: [], area: 0, matVotes: new Map() }); }
     piece[t] = p; pieces[p].tris.push(t); pieces[p].area += area[t];
