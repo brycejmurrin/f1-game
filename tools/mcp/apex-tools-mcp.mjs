@@ -51,7 +51,7 @@ import { completedGraphParity } from "./graph-parity-receipt.mjs";
 import { fastVerificationCallResult } from "./fast-verification-receipt.mjs";
 import { planSimulationTrace, SIM_TRACE_SCHEMA } from "./apex-sim-trace.mjs";
 // The apex_diagnostics wrap left on 2026-11-03; its typed job properties still feed apex_job_start's schema.
-import { DIAGNOSTICS_TOOL } from "./diagnostics-tools.mjs";
+import { DIAGNOSTIC_JOB_FIELDS, DIAGNOSTICS_TOOL } from "./diagnostics-tools.mjs";
 import {
   CellError, ELEMENT_TOGGLES as HUD_TOGGLES, ENUMS as HUD_ENUMS, PRESETS as HUD_PRESETS, SCALES as HUD_SCALES,
   DEVICES, expandMatrix, parseShard, shardCells, estimateMinutes, validateOffsets, filterOnly, bootGroups,
@@ -62,7 +62,7 @@ import { shotTimeoutMs } from "../shot/probe-page.mjs";
 import { createHudResourceRegistry } from "./hud-resource-evidence.mjs";
 import { handleStdioRpc, rpcError } from "./mcp-stdio-host.mjs";
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
-import { extendHarnessSessions, preferredWorkflow, resolveWorkflow, selectHarnessRead, unlistedRoutes, workflowCatalog } from "./apex-workflows.mjs";
+import { CAPTURE_SHOT_FIELDS, extendHarnessSessions, preferredWorkflow, resolveWorkflow, selectHarnessRead, unlistedRoutes, workflowCatalog } from "./apex-workflows.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -589,7 +589,7 @@ const CATALOG = [
     description: "Tree — full description and full input schema (every nested property and its prose) of one apex_* tool; tools/list carries only a short form. Without tool: every tool name plus the question → tool map. Read-only, no browser.",
     inputSchema: { type: "object", properties: {
       tool: { type: "string", description: "Tool name, e.g. apex_capture. Omit for the list." },
-      variant: { type: "string", description: "One provider, source, mode or operation, e.g. track_survey." },
+      variant: { type: "string", description: "One provider, source, mode, operation or job kind, e.g. track_survey or capture_shot." },
     } },
   },
   {
@@ -1327,16 +1327,6 @@ for (const tool of CATALOG) {
 }
 const schemaFor = (name) => CATALOG.find((t) => t.name === name).inputSchema;
 Object.assign(schemaFor('apex_catalog').properties, DISCOVERY_SCHEMA);
-Object.assign(schemaFor('apex_job_start').properties, CAR_FILTER_SCHEMA);
-// Diagnostic-specific constraints remain enforced by diagnosticPlan; retain
-// broader existing shot/profile job properties and admit their new typed keys.
-for (const key of ['visits', 'backend', 'mode', 'cycles', 'settle', 'warm', 'maxGrowthMb', 'seed', 'cam', 'mobile', 'realLink', 'lite', 'iphone']) {
-  const props = schemaFor('apex_job_start').properties;
-  const spec = DIAGNOSTICS_TOOL.inputSchema.properties[key];
-  if (!props[key]) props[key] = spec;
-  else if (props[key].type !== spec.type) props[key] = { anyOf: [props[key], spec] };
-  else if (props[key].enum && spec.enum) props[key].enum = [...new Set([...props[key].enum, ...spec.enum])];
-}
 const bound = (name, key, extra) => Object.assign(schemaFor(name).properties[key], extra);
 schemaFor("apex_graph_parity").required = ["base"];
 schemaFor("apex_frame_report").required = ["track"];
@@ -1361,7 +1351,6 @@ bound("apex_shot_survey", "track", { pattern: "^(?:[a-z0-9_]{2,40}|custom-[a-f0-
 bound('apex_job_start', 'track', { pattern: '^(?:[a-z0-9_]{2,40}|custom-[a-f0-9]{8})$' });
 bound('apex_shot_survey', 'locations', { maxItems: 32 });
 bound('apex_shot_survey', 'select', { maxItems: 32 });
-bound('apex_job_start', 'select', { maxItems: 32 });
 bound("apex_shot_survey", "count", { type: "integer", minimum: 1, maximum: 32 });
 bound("apex_shot_survey", "fracs", { maxItems: 32 });
 bound("apex_shot_survey", "shots", { maxItems: 32 });
@@ -1399,7 +1388,60 @@ for (const k of ["devices", "cams"]) bound("apex_hud_mock", k, { maxItems: 24 })
 const harnessSessions = CATALOG.find((tool) => tool.name === "apex_harness_sessions");
 const harnessReads = extendHarnessSessions(harnessSessions.inputSchema, schemaFor, Object.keys(CURSOR_OPTIONS));
 harnessSessions.variants = harnessReads.variants;
-CATALOG.push(...workflowCatalog(schemaFor));
+// List the public arguments each planner consumes. Typed HUD and capture-set
+// workflows supply their recipes privately, outside public dispatch.
+const diagnosticFields = Object.fromEntries(Object.entries(DIAGNOSTIC_JOB_FIELDS)
+  .map(([kind, fields]) => [kind, ["out", ...fields]]));
+const jobFields = {
+  ...diagnosticFields,
+  survey_track: ["track", "oblique"],
+  shot_survey: ["track", "tracks", "preset", "label", "designs", "select", "profile", "seed", "out",
+    "resume", "panel", "index", "gl", "backend", "tod", "count", "fracs", "cam"],
+  capture_shot: CAPTURE_SHOT_FIELDS,
+  capture_set: ["requestId"],
+  hud_shot: [],
+  hud_survey: [],
+  hud_mock: [],
+  profile: ["track", "mode", "frames", "repeat", "base"],
+  ui_gallery: ["screens", "viewports"],
+  ui_matrix: ["screens", "viewports", "scale"],
+  flicker_gate: ["site"],
+  frame_fleet: [],
+  parts_sweep: Object.keys(CAR_FILTER_SCHEMA),
+  livery_contrast: ["team"],
+  verify_all: [],
+  float_all: [],
+  graph_parity_all: ["base"],
+  verify_change_fast: ["since", "staged"],
+};
+const jobRequired = { survey_track: ["track"], capture_shot: ["track"], graph_parity_all: ["base"] };
+const jobSchema = schemaFor("apex_job_start");
+const diagnosticProperties = DIAGNOSTICS_TOOL.inputSchema.properties;
+const jobProperties = { ...diagnosticProperties, ...jobSchema.properties, ...CAR_FILTER_SCHEMA };
+const jobFieldOverrides = {
+  memory_census: {
+    backend: { ...jobProperties.backend, enum: ["three", "webgl2"] },
+    mode: diagnosticProperties.mode,
+    tracks: diagnosticProperties.tracks,
+    cycles: { ...diagnosticProperties.cycles, minimum: 3, maximum: 5 },
+  },
+  renderer_probe: { backend: { ...jobProperties.backend, enum: ["three", "webgpu"] } },
+  shot_survey: { backend: schemaFor("apex_shot_survey").properties.backend },
+};
+const jobVariants = Object.fromEntries(JOB_KINDS.map(kind => {
+  const properties = { kind: { type: "string", enum: [kind] } };
+  for (const key of [...jobFields[kind], "dryRun"]) {
+    properties[key] = jobFieldOverrides[kind]?.[key] ?? jobProperties[key];
+  }
+  return [kind, { ...jobSchema, required: ["kind", ...(jobRequired[kind] ?? [])], properties }];
+}));
+// Keep discovery flat for connector clients. The field definitions form its
+// broad shapes, while each selected kind enforces its own precise schema.
+const admittedJobKeys = new Set(Object.values(jobVariants).flatMap(({ properties }) => Object.keys(properties)));
+jobSchema.properties = Object.fromEntries(Object.entries(jobProperties).filter(([key]) => admittedJobKeys.has(key)));
+jobSchema.properties.mode = { ...jobProperties.mode,
+  enum: [...new Set(["profile", "memory_census"].flatMap(kind => jobVariants[kind].properties.mode.enum))] };
+CATALOG.push(...workflowCatalog(schemaFor, jobVariants.capture_shot));
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const jsType = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
@@ -1516,7 +1558,9 @@ function validateValue(value, schema, label) {
 }
 
 function validateArgs(tool, args) {
-  validateValue(args, tool.inputSchema, "arguments");
+  const selectedJob = tool.name === "apex_job_start" && typeof args?.kind === "string" &&
+    Object.hasOwn(jobVariants, args.kind) ? jobVariants[args.kind] : null;
+  validateValue(args, selectedJob ?? tool.inputSchema, "arguments");
   // Keep cross-field checks here: hosted clients project root anyOf branches as
   // separate argument objects and discard the selectors defined on their parent.
   if (tool.name === "apex_graph_parity" && Boolean(args.id) === (args.all === true)) {
@@ -1524,9 +1568,6 @@ function validateArgs(tool, args) {
   }
   if (tool.name === "apex_shot_survey" && ["track", "tracks", "reports"].filter(key => Object.hasOwn(args, key)).length !== 1) {
     badArgs("apex_shot_survey needs exactly one of track, tracks or reports", 'Pass {"track":"spa"}, {"tracks":["spa","monza"]} or {"reports":["artifacts/track-survey/spa/findings.json"]}.');
-  }
-  if (tool.name === "apex_job_start" && args.kind === "memory_census" && args.tracks !== undefined) {
-    validateValue(args.tracks, DIAGNOSTICS_TOOL.inputSchema.properties.tracks, "tracks");
   }
   if (args.staged === true && args.since !== undefined &&
       (tool.name === "apex_pick_tests" || tool.name === "apex_verify_change_fast" ||
@@ -2316,7 +2357,7 @@ function handleHelp(args = {}) {
   }
   const t = CATALOG.find((c) => c.name === args.tool);
   if (t && args.variant !== undefined) {
-    const variants = t.variants ?? {};
+    const variants = t.name === "apex_job_start" ? jobVariants : t.variants ?? {};
     if (!Object.hasOwn(variants, args.variant)) {
       return refuse("bad_args", "Unknown help variant.", Object.keys(variants).join(", ") || "This tool has one schema.");
     }
