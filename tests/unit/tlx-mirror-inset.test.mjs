@@ -9,8 +9,11 @@ import * as THREE from "../../vendor/three-0.187.0/three.webgpu.min.js";
 import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
 
 installThreeGlobals();
-for (const file of ["tsl-chunks.js", "tsl-post.js", "tsl-aa.js"]) {
-  vm.runInThisContext(fs.readFileSync(new URL(`../../js/render/three/${file}`, import.meta.url), "utf8"), { filename: absSrc(`js/render/three/${file}`) });
+for (const file of [
+  "js/render/three/tsl-chunks.js", "js/render/three/tsl-post.js", "js/render/three/tsl-aa.js",
+  "js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js",
+]) {
+  vm.runInThisContext(fs.readFileSync(new URL(`../../${file}`, import.meta.url), "utf8"), { filename: absSrc(file) });
 }
 
 for (const language of ["WGSL", "GLSL"]) test(`folded mirror: ${language} samples only the exact inset with explicit gradients`, async () => {
@@ -76,9 +79,6 @@ for (const language of ["WGSL", "GLSL"]) test(`folded mirror: ${language} sample
 });
 
 test("production mirror fallback declares its gradient sampler through cold/off/on/off transitions", async () => {
-  for (const file of ["js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js"]) {
-    vm.runInThisContext(fs.readFileSync(new URL(`../../${file}`, import.meta.url), "utf8"), { filename: absSrc(file) });
-  }
   const fake = makeFakeGL(192, 96);
   const renderer = new THREE.WebGPURenderer({ canvas: fake.canvas, context: fake.gl, forceWebGL: true });
   const original = window.TLXShaders.post;
@@ -145,5 +145,68 @@ test("production mirror fallback declares its gradient sampler through cold/off/
     window.TLXShaders.post = original;
     if (chain) chain.dispose();
     mirror.dispose(); renderer.dispose();
+  }
+});
+
+for (const { hdrPeak, traa, fold, upscale, resolve, type } of [
+  { hdrPeak: 2.5, traa: false, fold: true, upscale: false, resolve: "fxaa", type: THREE.HalfFloatType },
+  { hdrPeak: 2.5, traa: true, fold: true, upscale: false, resolve: "traa-out", type: THREE.HalfFloatType },
+  { hdrPeak: 1, traa: false, fold: true, upscale: false, resolve: "fxaa", type: THREE.UnsignedByteType },
+  { hdrPeak: 2.5, traa: true, fold: false, upscale: false, resolve: "traa-out", type: THREE.HalfFloatType },
+  { hdrPeak: 2.5, traa: true, fold: true, upscale: true, resolve: "sgsr", type: THREE.HalfFloatType },
+]) test(`mirror grade format: peak ${hdrPeak}, ${resolve}, fold ${fold}`, async (t) => {
+  const fake = makeFakeGL(192, 96);
+  const renderer = new THREE.WebGPURenderer({ canvas: fake.canvas, context: fake.gl, forceWebGL: true });
+  const mirror = new THREE.RenderTarget(128, 64, { type: THREE.HalfFloatType });
+  const mirrorGrade = "tlx-post-mirror-grade", mirrorOverlay = "tlx-post-mirror";
+  const draws = [], compiles = [];
+  const record = (quad) => ({ pass: quad.material.name || quad.material.customProgramCacheKey(), target: renderer.getRenderTarget() });
+  t.mock.method(renderer, "render", (quad) => draws.push(record(quad)));
+  t.mock.method(renderer, "compileAsync", async (quad) => { compiles.push(record(quad)); });
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (key) => key === "apex26.tlxMirFold" ? (fold ? "1" : "0") : null } });
+  let chain;
+  try {
+    await renderer.init();
+    // Exercise the production WebGPU post decisions and record target types with no GPU submissions.
+    chain = window.TLXShaders.postChain(THREE, THREE.TSL, {
+      renderer, isWebGPU: () => true, isMobile: false, chunks: window.TLXShaders.chunks(THREE, THREE.TSL),
+      hdrPeak, traa, wantSpatialUpscale: () => upscale,
+    });
+    chain.resize(192, 96);
+    const I = new THREE.Matrix4().toArray();
+    const frame = { proj: I, invProj: I, invVP: I, viewProj: I, eye: [0, 0, 0], time: 0,
+      sunVS: [0, 0, -1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], upVS: [0, 1, 0] };
+    const opts = { bloom: 0, ssao: 0, godray: 0, reflect: 0 };
+    chain.present(opts, frame);
+    assert.ok(!draws.some(({ pass }) => pass === mirrorGrade || pass === mirrorOverlay), "no mirror pass without an inset");
+    draws.length = 0;
+
+    await chain.warmMirror(mirror.texture);
+    const warmedGrade = compiles.find(({ pass }) => pass === mirrorGrade);
+    assert.equal(warmedGrade?.target?.texture.type, fold ? type : undefined, "warmup uses the output format when it compiles the fold");
+    chain.setMirror(mirror.texture, [17, 13, 63, 29], true, true);
+    chain.present(opts, frame);
+    assert.equal(draws.find(({ pass }) => pass === "tlx-post-comp")?.target?.texture.type, type);
+    const resolveIndex = draws.findIndex(({ pass }) => pass === `tlx-post-${resolve}`);
+    assert.ok(resolveIndex >= 0, "the expected resolve ran");
+    const graded = draws.find(({ pass }) => pass === mirrorGrade);
+    const direct = draws.find(({ pass }) => pass === mirrorOverlay);
+    if (fold && !upscale) {
+      assert.equal(graded?.target?.texture.type, type, "folded mirror preserves the composite's dynamic range");
+      assert.equal(graded.target, warmedGrade.target, "the live fold reuses the target warmed for this format");
+      assert.ok(draws.indexOf(graded) < resolveIndex);
+      assert.equal(direct, undefined);
+    } else {
+      assert.equal(graded, undefined, "direct mirror skips the grade intermediate");
+      assert.equal(direct?.target, null);
+      assert.ok(draws.indexOf(direct) > resolveIndex);
+    }
+  } finally {
+    if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
+    else delete globalThis.localStorage;
+    if (chain) chain.dispose();
+    mirror.dispose();
+    renderer.dispose();
   }
 });
