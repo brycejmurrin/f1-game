@@ -19,6 +19,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { profileOptionProblem } from "../perf/lib.mjs";
 import { captureIdentity, sourceIdentity, surveyGlEnvironment } from "../lib/survey-scenarios.mjs";
 import { loadSurveyDesigns } from "../lib/custom-survey-locations.mjs";
+import { scaleTag } from "../ui/ui-scale-axis.mjs";
 import {
   SURVEY_PRESET_KEYS,
   estimateSurveyMs,
@@ -1812,25 +1813,31 @@ export function createExtras(ctx) {
     try {
       const r = await runSpawn(argv, { timeoutMs: 180000, signal });
       const b = bodyOf(r);
-      if (b.error) return r;
-      const vpKey = u.viewport + (scale != null ? `@${scale}` : "");
-      const matchRow = (rows) => (rows || []).find((x) => x.screen === u.screen
-        && (x.viewport === vpKey || x.viewport === u.viewport)) || null;
-      let row = null;
-      if (b.out && Array.isArray(b.out.rows)) row = matchRow(b.out.rows);
-      if (!row) {
-        try {
-          row = matchRow(JSON.parse(fs.readFileSync(path.join(ROOT, "artifacts", "layout-audit", "audit.json"), "utf8")).rows);
-        } catch { /* report text only */ }
-      }
-      if (!row) {
-        return refuse("no_result", `layout-audit wrote no row for ${u.screen} x ${vpKey}`,
-          "The audit ran but produced nothing for this cell (a screen that is skipped at this viewport, or an audit error): see stderr, or apex_ui_shot for the raw capture.");
+      if (b.error || b.ok === false) return r;
+      const vpKey = u.viewport + scaleTag(scale);
+      const rows = Array.isArray(b.out?.rows) ? b.out.rows : [];
+      // The tag records the request. The slider readback snaps to quarter points
+      // and the HUD floors at 70% (js/ui/scale.js).
+      const snapped = Math.round(scale * 4) / 4;
+      const scaleMatches = (x) => scale == null
+        || (x.scaleApplied?.ui === snapped && x.scaleApplied?.hud === Math.max(70, snapped));
+      const row = rows.find((x) => x?.screen === u.screen && x.viewport === vpKey)
+        // Device defaults are not always 100%. An untagged 100% alias must
+        // positively identify the applied scales in this run's measurement.
+        ?? (scale === 100 ? rows.find((x) => x?.screen === u.screen && x.viewport === u.viewport
+          && scaleMatches(x)) : undefined);
+      if (row?.skipped) return rewrap(r, { ok: false, error: "measurement_skipped",
+        message: `layout-audit skipped ${u.screen} x ${vpKey}: ${row.skipped}`, out: { ...row, clean: false } });
+      if (!row || b.out.ok !== true || !scaleMatches(row)
+        || typeof row.rootPresent !== "boolean" || typeof row.docOverflowX !== "boolean") {
+        return rewrap(r, { ok: false, error: "no_result", message: `layout-audit produced no measured row for ${u.screen} x ${vpKey}`,
+          fix: "Inspect the audit diagnostics or use apex_ui_shot for a raw capture.", out: null });
       }
       const problems = ["clipped", "offscreen", "smallTaps", "tinyTaps", "truncated", "underHardware", "starved", "deepScroll", "errors"]
         .filter((k) => Array.isArray(row[k]) && row[k].length).map((k) => ({ kind: k, n: row[k].length }));
-      const line = (b.stdout || "").split("\n").filter((l) => l.startsWith(u.screen)).join("\n");
-      return rewrap(r, { stdout: line, out: { ...row, problems, clean: problems.length === 0 } });
+      if (row.docOverflowX) problems.push({ kind: "docOverflowX", n: 1 });
+      if (!row.rootPresent) problems.push({ kind: "missingRoot", n: 1 });
+      return rewrap(r, { out: { ...row, problems, clean: problems.length === 0 } });
     } finally { releaseLock(); }
   }
   async function uiShot(args, { signal }) {

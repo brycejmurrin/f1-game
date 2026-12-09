@@ -66,6 +66,61 @@ test("2026-10-03 tools: track session, jobs and UI pin their argv and refuse bad
   for (const n of ["apex_job_start", "apex_job_status", "apex_job_cancel"]) assert.match(src, new RegExp(`name: "${n}",\\s*week: 7,\\s*kind: "tree"`), `${n} is a tree tool`);
 });
 
+test("UI fit requires fresh measured layout evidence for its screen, viewport and scale", async () => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { splitOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const fake = mkTmpDir("apex-ui-fit-");
+  const report = path.join(fake, "artifacts", "layout-audit", "audit.json");
+  const viewport = "ios-iphone-landscape";
+  const screen = "settings";
+  const row = { screen, viewport, rootPresent: true, docOverflowX: false, clipped: [] };
+  const history = JSON.stringify({ rows: [row, { ...row, viewport: `${viewport}@130` }] });
+  fs.mkdirSync(path.dirname(report), { recursive: true });
+  fs.writeFileSync(report, history);
+  let response;
+  const calls = [];
+  const { ctx, released } = extrasCtx({ ROOT: fake, runSpawn: async (argv) => {
+    calls.push(argv);
+    const { out, rest } = splitOut(response);
+    return { content: [{ type: "text", text: JSON.stringify({ ok: true, exit: 0, stdout: rest, stderr: "producer diagnostic", out }) }] };
+  } });
+  const { handlers } = createExtras(ctx);
+  const doc = (rows, ok = true) => JSON.stringify({ ok, outDir: "artifacts/layout-audit", rows });
+  const fit = async (stdout, scale) => {
+    response = stdout;
+    const result = await handlers.apex_ui_fit({ screen, viewport, scale }, {});
+    return JSON.parse(result.content[0].text);
+  };
+  const skip = doc([{ screen, viewport, skipped: "boot failed" }], false);
+  const skipped = await fit(`BOOT FAILED\n  a skip is NOT a pass\n${skip}`);
+  assert.deepEqual([skipped.ok, skipped.error, skipped.out.skipped, skipped.out.clean], [false, "measurement_skipped", "boot failed", false]);
+  assert.equal(skipped.stderr, "producer diagnostic");
+  assert.equal(skipped.stdout, "BOOT FAILED\n  a skip is NOT a pass");
+  assert.equal((await fit(doc([{ screen, viewport: `${viewport}@130`, skipped: "boot failed" }], false), 130)).error, "measurement_skipped");
+  assert.equal((await fit(`${skip}\n  a skip is NOT a pass`)).error, "no_result", "trailing text cannot revive historical evidence");
+  assert.equal((await fit(doc([]))).error, "no_result");
+  assert.equal((await fit(doc([row]), 130)).error, "no_result");
+  assert.equal((await fit(doc([{ ...row, viewport: `${viewport}@130`, screen: "garage" }]), 130)).error, "no_result");
+  assert.equal((await fit(doc([{ ...row, viewport: `${viewport}@130` }]), 130)).error, "no_result", "a requested tag does not prove both sliders applied");
+  assert.equal((await fit(doc([{ ...row, viewport: `${viewport}@130`, scaleApplied: { ui: 130, hud: 100 } }]), 130)).error, "no_result");
+  assert.equal((await fit(doc([{ screen, viewport }]))).error, "no_result", "an identity-only row was not measured");
+  assert.equal((await fit(doc([row]), 100)).error, "no_result", "an untagged device default need not be 100%");
+  assert.equal((await fit(doc([{ ...row, viewport: `${viewport}@100`, scaleApplied: { ui: 100, hud: 100 } }]), 100)).out.clean, true);
+  assert.equal((await fit(doc([{ ...row, scaleApplied: { ui: 100, hud: 100 } }]), 100)).out.clean, true);
+  assert.equal((await fit(doc([{ ...row, viewport: `${viewport}@51`, scaleApplied: { ui: 51, hud: 70 } }]), 51)).out.clean, true);
+  assert.equal((await fit(doc([{ ...row, viewport: `${viewport}@51.13`, scaleApplied: { ui: 51.25, hud: 70 } }]), 51.13)).out.clean, true);
+  assert.equal((await fit(doc([row]))).out.clean, true);
+  const problems = await fit(doc([{ ...row, viewport: `${viewport}@130`, scaleApplied: { ui: 130, hud: 130 },
+    clipped: [{ el: "#menu" }], docOverflowX: true }]), 130);
+  assert.deepEqual([problems.out.clean, problems.out.problems], [false, [{ kind: "clipped", n: 1 }, { kind: "docOverflowX", n: 1 }]]);
+  assert.deepEqual((await fit(doc([{ ...row, rootPresent: false }]))).out.problems, [{ kind: "missingRoot", n: 1 }]);
+  assert.equal(released.n, calls.length);
+  assert.deepEqual(calls.find((argv) => argv.includes("--scale=130")).slice(2),
+    [`--screens=${screen}`, `--viewports=${viewport}`, "--jobs=1", "--json", "--scale=130"]);
+  assert.deepEqual(fs.readdirSync(path.join(fake, "artifacts"), { recursive: true }).sort(), ["layout-audit", "layout-audit/audit.json"]);
+  assert.equal(fs.readFileSync(report, "utf8"), history);
+});
+
 test("apex_unit_test reports real pass/fail counts and preserves full TAP output", (t) => {
   const file = "tests/unit/visual-oracle.test.mjs";
   const dir = fs.mkdtempSync(path.join(ROOT, "artifacts", "unit-reporter-"));
