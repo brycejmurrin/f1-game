@@ -179,9 +179,6 @@ export const claimState = (comments, n, { merged, mergedTags, member = null } = 
   const blocks = (x) => !x.scoped || (k !== null && x.members.includes(k));
   return { blocking: live.find(blocks) || null, scoped: live.filter((x) => x.scoped), released, live };
 };
-/** The blocking claim's owner ("?" when it names none), or null when nothing blocks. Pure. */
-export const firstClaim = (comments, n) => claimState(comments, n).blocking;
-
 const currentBranch = () => gitTry(["branch", "--show-current"], { cwd: process.cwd() });
 const currentHead = () => gitTry(["rev-parse", "HEAD"], { cwd: process.cwd() });
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");

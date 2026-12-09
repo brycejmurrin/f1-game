@@ -449,6 +449,7 @@ async function stitch(id) {
   candidates.sort((a, b) => Math.abs(a.len - target) - Math.abs(b.len - target));
   const win = candidates[0];
   const errFrac = (win.len - target) / target;
+  const within = Math.abs(errFrac) <= tolerance;
 
   /* Shape it into the importer's contract. */
   let pts = win.pts;
@@ -460,28 +461,29 @@ async function stitch(id) {
   pts.push({ lat: pts[0].lat, lon: pts[0].lon });
 
   const coords = pts.map((p) => [Number(p.lon.toFixed(7)), Number(p.lat.toFixed(7))]);
-  const feature = {
-    type: "Feature",
-    properties: {
-      id,
-      Name: pick("--name", row.name || id),
-      Location: pick("--location", row.location || ""),
-      length: Math.round(win.len),
-      source: "OpenStreetMap (ODbL-1.0) via tools/track/stitch-osm-ring.mjs",
-    },
-    geometry: { type: "LineString", coordinates: coords },
-  };
+  if (within) {
+    const feature = {
+      type: "Feature",
+      properties: {
+        id,
+        Name: pick("--name", row.name || id),
+        Location: pick("--location", row.location || ""),
+        length: Math.round(win.len),
+        source: "OpenStreetMap (ODbL-1.0) via tools/track/stitch-osm-ring.mjs",
+      },
+      geometry: { type: "LineString", coordinates: coords },
+    };
 
-  /* Merge into the output collection so a run per circuit accumulates one file. */
-  let out = { type: "FeatureCollection", features: [] };
-  try { out = JSON.parse(await fs.readFile(outFile, "utf8")); } catch { /* first run */ }
-  out.features = out.features.filter((f) => f.properties.id !== id).concat(feature);
-  out.features.sort((a, b) => a.properties.id.localeCompare(b.properties.id));
-  await fs.mkdir(path.dirname(outFile), { recursive: true });
-  await fs.writeFile(outFile, JSON.stringify(out, null, 1) + "\n");
-
-  const within = Math.abs(errFrac) <= tolerance;
-  if (!within) failures++;
+    /* Merge accepted features so a run per circuit accumulates one file. */
+    let out = { type: "FeatureCollection", features: [] };
+    try { out = JSON.parse(await fs.readFile(outFile, "utf8")); } catch { /* first run */ }
+    out.features = out.features.filter((f) => f.properties.id !== id).concat(feature);
+    out.features.sort((a, b) => a.properties.id.localeCompare(b.properties.id));
+    await fs.mkdir(path.dirname(outFile), { recursive: true });
+    await fs.writeFile(outFile, JSON.stringify(out, null, 1) + "\n");
+  } else {
+    failures++;
+  }
   if (flags.has("--json")) {
     console.log(JSON.stringify({ id, len: Math.round(win.len), target, errFrac, pts: coords.length - 1, how: win.how, ok: within }));
     return;
