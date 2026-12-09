@@ -1867,6 +1867,8 @@
     "tests/unit/tsl-lamp-grid.test.mjs",
     "// ?lab=fxaaSubNN (phone sharpness arm a): the FXAA sub-pixel blend reader; no lab is the shipped 0.75.",
     "tests/unit/tsl-post-fxaa-lab.test.mjs",
+    "// #9724 m1: the TLX non-chunked road fragment (WGSL + GLSL) hashed across the roadMarkings carve out of tsl-lit.js.",
+    "tests/unit/tsl-road-marks.test.mjs",
     "tests/unit/tsl-webgpu-hygiene-7232.test.mjs",
     "tests/unit/tt-challenge-link.test.mjs",
     "// TUMFTM racetrack-database CSV → designer envelope (tools/track/tumftm-import.mjs).",
