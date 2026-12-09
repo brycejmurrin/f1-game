@@ -386,6 +386,11 @@
       "presentation": "native",
       "preserve": "@c1"
     },
+    "tools/check/lod-kinds.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c1"
+    },
     "tools/check/merge-hygiene.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -1455,6 +1460,11 @@
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "@c4"
+    },
+    "tools/gen/new-kind.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c1"
     },
     "tools/gen/settings-defaults.mjs": {
       "action": "targeted-summary",

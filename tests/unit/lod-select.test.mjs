@@ -14,6 +14,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -419,4 +420,44 @@ test("TrackDetail's inst hands each batch its opts.lod spec; twin and coarse pai
     ["mesh:tree_lod0", 4, 2, false, false], ["crowd-fig|0|0", 30, 2, false, false]]);
   assert.equal(X.inst(all[3], all).crowd, true, "the crowd figures keep CROWD LIFE");
   assert.equal(JSON.stringify(structuredClone(lods[0])), JSON.stringify(lods[0]), "the spec survives the worker's structured clone");
+});
+
+test("lod-kinds lint accepts deploy and names bad band and model rows", (t) => {
+  const parent = path.join(ROOT, "artifacts", "tmp");
+  fs.mkdirSync(parent, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(parent, "lod-kinds-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const lint = (args) => spawnSync(process.execPath, [path.join(ROOT, "tools/check/lod-kinds.mjs"), ...args], { encoding: "utf8" });
+  const valid = lint([]);
+  assert.equal(valid.status, 0, valid.stderr);
+  for (const [name, px, model, message] of [
+    ["unsorted", [1, 3, 0], "pine_lod0", "unsorted: px thresholds must be strictly decreasing"],
+    ["nonzero", [3, 2, 1], "pine_lod0", "nonzero: bands must end at 0 px and include a visible band"],
+    ["unknown", [3, 2, 0], "missing_model", "unknown: unknown asset-pack model missing_model"],
+  ]) {
+    const bands = px.map((threshold, i) => ({ band: String(i), px: threshold }));
+    const fixture = path.join(dir, name + ".js");
+    fs.writeFileSync(fixture, 'const LodSelect = { KINDS: { ' + name + ': { name: "' + name +
+      '", r: 1, bands: ' + JSON.stringify(bands) + ', match: (rec) => /^mesh:' + model +
+      '$/.test(rec.model) } } };');
+    const result = lint(["--source", fixture]);
+    assert.equal(result.status, 1, result.stdout);
+    assert.equal(result.stderr.trim(), message);
+  }
+});
+
+test("new-kind dry run validates and prints a registry entry without writing", () => {
+  const source = path.join(ROOT, "js/render/shared/lod-select.js");
+  const before = fs.readFileSync(source, "utf8");
+  const result = spawnSync(process.execPath, [
+    path.join(ROOT, "tools/gen/new-kind.mjs"), "--name", "banner", "--radius", "1", "--min-detail", "1",
+    "--bands", JSON.stringify([{ band: "near", px: 32, model: "k_bannertowergreen" }, { band: "cull", px: 0 }]),
+    "--dry-run",
+  ], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  const [entry] = result.stdout.split("\nRegistry entry: ");
+  const kind = vm.runInNewContext(entry + "\nKIND_BANNER", {});
+  assert.deepEqual(Array.from(kind.match({ model: "mesh:k_bannertowergreen|material" })), [0, 0]);
+  assert.equal(kind.match({ model: "mesh:k_bannertowergreen_extra" }), null);
+  assert.equal(fs.readFileSync(source, "utf8"), before);
 });
