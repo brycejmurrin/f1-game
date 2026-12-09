@@ -222,6 +222,7 @@ test("completed HUD job links resolve through MCP to the verified, bounded evide
   assert.deepEqual(publishedDetail.enum, ["summary", "diagnosis", "retry", "evidence_index", "capture_progress"]);
   assert.deepEqual(published.required, ["role"]);
   assert.deepEqual(Object.keys(published.properties), ["role", "cellId", "offset", "limit", "version", "checkpoint"]);
+  assert.ok(published.properties.role.enum.includes("stdout"));
   assert.equal(published.properties.cellId.type, "string");
 
   const [middle, eof, ...invalid] = ask(evidence(shot, "report", { offset: firstPage.nextOffset, version: firstVersion, limit: 16384 }),
@@ -326,6 +327,84 @@ test("verbose completed job logs preserve evidence when the final JSON fits a re
   assert.deepEqual(detail.content.map(({ type }) => type), ["text"]);
   assert.equal(readJobEvidence(uri), null);
   assert.equal(body(status({ evidence: { role: "report" } })).error, "job_evidence_unavailable");
+});
+
+test("terminal stdout paging recovers all capped graph parity rows and rejects unrelated evidence", async () => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { splitOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const root = mkTmpDir("job-stdout-");
+  const { ctx } = extrasCtx({ ROOT: root, splitOut });
+  const { handlers, readJobEvidence } = createExtras(ctx);
+  const jobId = jid("graph_parity_all", 7402);
+  const base = `artifacts/logs/apex-jobs/${jobId}`;
+  const stdout = path.join(root, `${base}.log`);
+  const sibling = path.join(path.dirname(stdout), `${jid("graph_parity_all", 7403)}.log`);
+  fs.mkdirSync(path.dirname(stdout), { recursive: true });
+  const now = Date.now();
+  const manifest = { id: jobId, kind: "graph_parity_all", state: "done", exit: 0, exitReceipt: true,
+    pid: process.pid, started: now, ended: now, argv: ["--all", "--json"], log: `${base}.log`, stderr: `${base}.err` };
+  const writeManifest = (patch = {}) => fs.writeFileSync(path.join(root, `${base}.json`), JSON.stringify({ ...manifest, ...patch }));
+  writeManifest();
+  fs.writeFileSync(path.join(root, manifest.stderr), "stderr must never be returned as stdout");
+  const tracks = Array.from({ length: 52 }, (_, i) => ({ id: `track-${i}`, verdict: "equal", problems: [],
+    buffers: ["propsGeo", "glassGeo", "waterGeo", "roadGeo", "terrainGeo"].map(name => ({
+      name, baselineVertices: 1000, currentVertices: 1000, deltaVertices: 0, maxPositionDelta: 0, changes: [],
+    })) }));
+  const parity = { kind: "graph_parity", schemaVersion: 1, ok: true, verdict: "equal", tracks,
+    summary: { total: tracks.length, equal: tracks.length, different: 0, failed: 0 } };
+  const bytes = Buffer.from(`🏁 parity progress\r\n${JSON.stringify(parity)}\n`);
+  fs.writeFileSync(stdout, bytes);
+  const status = (args = { jobId }) => JSON.parse(handlers.apex_job_status(args).content[0].text);
+  const read = (opts = {}) => status({ jobId, evidence: { role: "stdout", ...opts } });
+
+  const detail = status();
+  assert.equal(detail.out.truncated, true);
+  assert.equal(detail.out.verdict, "equal");
+  assert.equal(Object.hasOwn(detail.out, "tracks"), false);
+  assert.deepEqual(detail.stdoutRead, { jobId, evidence: { role: "stdout" } });
+  assert.equal(readJobEvidence(`apex://job-evidence/${jobId}/stdout`), null, "stdout is available only through bounded paging");
+  let page = status(detail.stdoutRead).evidence;
+  const { version } = page;
+  const continuation = { version, offset: page.nextOffset };
+  assert.equal(version, `sha256:${createHash("sha256").update(bytes).digest("hex")}`);
+  const pages = [Buffer.from(page.data, "base64")];
+  while (page.nextOffset !== null) {
+    page = read({ version, offset: page.nextOffset }).evidence;
+    pages.push(Buffer.from(page.data, "base64"));
+  }
+  assert.deepEqual(Buffer.concat(pages), bytes);
+  assert.deepEqual(JSON.parse(Buffer.concat(pages).toString("utf8").split("\n")[1]).tracks, tracks);
+  const eof = read({ version, offset: bytes.length }).evidence;
+  assert.deepEqual([eof.bytes, eof.nextOffset, eof.data], [0, null, ""]);
+  assert.equal(read({ offset: 1 }).error, "bad_args");
+  assert.equal(read({ offset: bytes.length + 1, version }).error, "bad_args");
+  assert.equal(read({ cellId: "bay" }).error, "bad_args");
+  fs.writeFileSync(stdout, bytes.toString().replace("progress", "complete"));
+  assert.equal(read(continuation).error, "job_evidence_changed");
+
+  const small = JSON.stringify({ ...parity, tracks: tracks.slice(0, 1), summary: { ...parity.summary, total: 1, equal: 1 } });
+  fs.writeFileSync(stdout, small);
+  assert.equal(status().stdoutRead, undefined);
+  assert.equal(Buffer.from(read().evidence.data, "base64").toString(), small);
+  writeManifest({ state: "running", exit: null });
+  assert.equal(read().error, "job_evidence_unavailable");
+  writeManifest({ state: "failed", exit: 1 });
+  assert.equal(Buffer.from(read().evidence.data, "base64").toString(), small);
+
+  fs.truncateSync(stdout, 512 * 1024 + 1);
+  assert.equal(read().error, "job_evidence_too_large");
+  fs.rmSync(stdout);
+  assert.equal(read().error, "job_evidence_unavailable");
+  fs.writeFileSync(sibling, small);
+  fs.symlinkSync(sibling, stdout);
+  assert.equal(read().error, "job_evidence_unavailable");
+  fs.unlinkSync(stdout);
+  fs.writeFileSync(stdout, small);
+  for (const log of [sibling, manifest.stderr]) {
+    writeManifest({ log });
+    assert.equal(read().error, "job_evidence_unavailable");
+  }
+  assert.equal(status({ jobId: jid("graph_parity_all", 7403), evidence: { role: "stdout" } }).error, "unknown_job");
 });
 
 test("server instructions name every tool they route to, and only real ones", () => {

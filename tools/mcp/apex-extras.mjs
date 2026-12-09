@@ -74,6 +74,8 @@ const EVIDENCE_TYPES = {
 };
 const EVIDENCE_PAGE_DEFAULT = 4096;
 const EVIDENCE_PAGE_MAX = 16384;
+const STDOUT_EVIDENCE_LIMIT = 512 * 1024;
+const STDOUT_EVIDENCE_TOO_LARGE = Symbol("stdout evidence too large");
 const EVIDENCE_VERSION = /^sha256:[0-9a-f]{64}$/;
 const JOB_STATUS_POLL_MS = 1000;
 const JOB_STATUS_MAX_WAITERS_PER_JOB = 16;
@@ -82,7 +84,7 @@ export const JOB_EVIDENCE_INPUT_SCHEMA = {
   type: "object", additionalProperties: false, required: ["role"],
   description: "With jobId: read a verified evidence file as an exact base64 byte page. Incompatible with wait and list options.",
   properties: {
-    role: { type: "string", enum: Object.keys(EVIDENCE_TYPES), description: "Evidence role from a terminal resource link, evidence index or capture checkpoint." },
+    role: { type: "string", enum: [...Object.keys(EVIDENCE_TYPES), "stdout"], description: "Evidence role from a terminal resource link, evidence index or capture checkpoint. Use stdout to page a terminal job's recorded producer output up to 512 KiB." },
     cellId: CAPTURE_CELL_ID_SCHEMA,
     offset: { type: "integer", minimum: 0, maximum: EVIDENCE_TYPES.capture.limit, description: "Byte offset, default 0. Pass nextOffset and version from the previous page." },
     limit: { type: "integer", minimum: 1, maximum: EVIDENCE_PAGE_MAX, description: "Maximum raw bytes, default 4096. Use outputLevel full with the output gateway for larger unabridged pages." },
@@ -851,17 +853,26 @@ export function createExtras(ctx) {
     } catch { return null; }
     finally { if (fd !== undefined) fs.closeSync(fd); }
   };
-  const readEvidenceBytes = (file, limit) => readRegularEvidenceFile(file, (fd, size) => {
-    if (size > limit) return null;
+  const readEvidenceBytes = (file, limit, tooLarge = null) => readRegularEvidenceFile(file, (fd, size) => {
+    if (size > limit) return tooLarge;
     const bytes = Buffer.allocUnsafe(size + 1);
     const n = fs.readSync(fd, bytes);
     return n === size ? bytes.subarray(0, n) : null;
   });
   const jobEvidenceUri = (id, role, cellId) => `apex://job-evidence/${id}/${role}${cellId === undefined ? "" : "/" + cellId}`;
   const evidenceLogPath = (j) => {
-    const log = evidencePath(path.join(JOB_DIR, `${j.id}.log`));
-    return log === evidencePath(j.log) ? log : null;
+    const expected = path.join(JOB_DIR, `${j.id}.log`);
+    if (typeof j.log !== "string" || path.resolve(ROOT, j.log) !== expected) return null;
+    const log = evidencePath(expected);
+    // Reject aliases to another job's file, even within the evidence directory.
+    return log === path.join(fs.realpathSync(ROOT), path.relative(ROOT, expected)) ? log : null;
   };
+  function readStdoutEvidence(job) {
+    if (!["done", "failed", "cancelled"].includes(job.state)) return null;
+    const bytes = readEvidenceBytes(evidenceLogPath(job), STDOUT_EVIDENCE_LIMIT, STDOUT_EVIDENCE_TOO_LARGE);
+    if (!Buffer.isBuffer(bytes)) return bytes;
+    return { bytes, name: `${job.id}.log`, uri: jobEvidenceUri(job.id, "stdout"), mimeType: "application/octet-stream" };
+  }
   function readResultWindow(fd, size, limit) {
     const start = Math.max(0, size - limit);
     // Include the preceding byte so a result starting exactly at the window boundary survives.
@@ -1031,7 +1042,7 @@ export function createExtras(ctx) {
     // A survey names its report.json; its findings are what the caller wants first. Surface the worst few so nobody has to jq the log.
     const top = topFindings(o.report);
     return { truncated: true, bytes, keys: Object.keys(o), ...small, ...(top ? { topFindings: top.rows, findingsTotal: top.total } : {}),
-      hint: `full result: ${logRel} (jq on the log); per-cell data is in the report named above` };
+      hint: `full result: ${logRel}; use stdoutRead if present to retrieve versioned producer bytes` };
   };
   const jobMetadata = (j) => ({ jobId: j.id, kind: j.kind, state: j.state, exit: j.exit,
     elapsedMs: (j.ended || Date.now()) - j.started, durable: true });
@@ -1074,7 +1085,12 @@ export function createExtras(ctx) {
         const evidenceOut = hasJobEvidence(j) ? readJobEvidenceOutput(j) : null;
         const out = evidenceOut ?? (detail === "diagnosis" || isGraphParityRun(j)
           ? readJobEvidenceOutput(j) : ctx.splitOut(fs.readFileSync(logAbs, "utf8")).out);
-        if (out != null) v.out = capJobOut(out, v.log);
+        if (out != null) {
+          v.out = capJobOut(out, v.log);
+          if (v.out !== out && ["done", "failed", "cancelled"].includes(v.state) && evidenceLogPath(j)) {
+            v.stdoutRead = { jobId: j.id, evidence: { role: "stdout" } };
+          }
+        }
         if (evidenceOut) {
           const terminal = j.kind === "capture_set" ? captureSetTerminalEvidence(j, evidenceOut) : null;
           for (const role of Object.keys(JOB_EVIDENCE[j.kind])) {
@@ -1202,7 +1218,10 @@ export function createExtras(ctx) {
     if (offset > 0 && version === undefined) {
       return refuse("bad_args", "Evidence offsets above zero need a version.", "Start at offset 0, then pass nextOffset and version.");
     }
-    const evidence = checkpoint ? readCheckpointCapture(j, cellId) : lookupJobEvidence(j, role, cellId);
+    const evidence = checkpoint ? readCheckpointCapture(j, cellId)
+      : role === "stdout" ? readStdoutEvidence(j) : lookupJobEvidence(j, role, cellId);
+    if (evidence === STDOUT_EVIDENCE_TOO_LARGE) return refuse("job_evidence_too_large", "Job stdout exceeds the 512 KiB evidence limit.",
+      "Use the existing local job log to read larger producer output.");
     if (!evidence) return refuse("job_evidence_unavailable", "No verified evidence for this job and role.",
       "Check apex_job_status with just the jobId for completed evidence links.");
     if (evidence.changed) return refuse("job_evidence_changed", "Capture PNG no longer matches its verified receipt.",
