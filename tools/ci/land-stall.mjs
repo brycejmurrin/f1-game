@@ -63,7 +63,7 @@ export const UNMOVED_MIN = 60;
 export const TRAIN_IDLE_MIN = 45;
 export const MIN_CARS = 2;
 export const QUEUE_MIN = 10;
-/** Minutes with no train open after which a parked gate is a STALE-GATE: land.yml's sweep (cron :17/:47) re-gates a
+/** Minutes with no train open after which a parked gate is a STALE-GATE: land.yml's sweep (cron :07/:37) re-gates a
  *  pending older than 15 min once no train rides, so a healthy park is rewritten well inside this. */
 export const PARK_IDLE_MIN = 45;
 /** Minutes a land PR may sit in the newest train's dropped list before land-stall prints EXCLUDED. */

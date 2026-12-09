@@ -173,14 +173,16 @@ on:
   # A push to the deploy branch sweeps too: pages.yml ignores docs-only pushes (paths-ignore), so after a docs merge no
   # Pages workflow_run re-gates the land PRs a moved tip just made stale (audit 2026-11-21, finding 2).
   # It also runs the merge train (`train-screen` + `train`, #6584 follow-up): a merged train N moves the deploy branch,
-  # so the stacked N+1 is promoted at that push, not at the next Pages success or :17/:47 cron. Deploy branch ONLY: a
+  # so the stacked N+1 is promoted at that push, not at the next Pages success or :07/:37 cron. Deploy branch ONLY: a
   # push to `train/**` or `train-next/**` would run THAT ref's land.yml (the fold of PR code) with LAND_TOKEN.
   push:
     branches: [claude/f1-game-project-26h3ng]
   # Kept as is (#6536 R3): it fired 4 times in 48 h (2026-11-23..25), so it is a backstop; the train screen rides the
   # Pages `workflow_run` below (~42 a day). Thin it only with data showing another trigger fires the screen as often.
+  # MINUTES 7,37, not 17,47 (#9633, docs/notes/actions-api-burn-2026-12-09.md): with the PR CI relay's old :14/:44 sweep it
+  # stacked REST calls at :45, where GITHUB_TOKEN's 1,000/h ran out twice on 2026-12-09.
   schedule:
-    - cron: "17,47 * * * *"
+    - cron: "7,37 * * * *"
   workflow_run:   # zizmor: ignore[dangerous-triggers] same as pull_request_target above
     workflows: ["CI", "Deploy to GitHub Pages"]
     types: [completed]
@@ -342,6 +344,9 @@ jobs:
               exit 0
             fi
           fi
+          # MEASURE (#9633): resolve runs on GITHUB_TOKEN for every gated event; log the shared budget (`rate_limit` is free)
+          # so the 2026-12-23 re-measure of docs/notes/actions-api-burn-2026-12-09.md reads real counts.
+          gh api rate_limit --jq '"github token: core.used=\(.resources.core.used) core.remaining=\(.resources.core.remaining)"' 2>/dev/null || true
           # merge_paused (finding 7, 2026-11-21): true only while the open `Dispatch` issue carries dispatch:merge-pause AND
           # that label's newest `labeled` event is the repository owner's own click (no app), as dispatch.mjs counts it; an
           # agent's pause is ignored. Prints true|false; fails, printing nothing, when a read fails.
@@ -568,7 +573,7 @@ jobs:
           # open train's manifest lists makes that train stale (merge-train trainDisposition: head moved or lost land).
           # Kick the train build now (retry dispatches the stale sweep: train-screen + train), whose EARLY SCREEN closes
           # the train stale and refolds the rest without that car, instead of waiting for the train's CI to finish.
-          # An unreadable pulls read kicks nothing (the train's own close and the :17/:47 cron still catch it).
+          # An unreadable pulls read kicks nothing (the train's own close and the :07/:37 cron still catch it).
           kick=false
           if [ "$EVENT" = pull_request_target ] && [[ "${PR_NUMBER:-}" =~ ^[0-9]+$ ]]; then
             car=$(jq -c --argjson n "$PR_NUMBER" 'first(.[] | select(.number == $n and ((.head.ref // "") | startswith("train/") | not))) // empty' <<<"$fetched")
@@ -1768,7 +1773,7 @@ jobs:
           list=$(jq -c -n --arg p "${POST_RETRY:-}" --arg a "${ARM_RETRY:-}" \
             '((if $p == "" then [] else ($p | fromjson) end) + (if $a == "" then [] else [$a | fromjson] end)) | unique_by(.number)')
           # TRAIN FIRST (#7047, #6913 phase 3): post parked a green PR because no train is open, so build one now instead
-          # of waiting for the :17/:47 cron or the next Pages run. The stale sweep's dispatch runs train-screen + train
+          # of waiting for the :07/:37 cron or the next Pages run. The stale sweep's dispatch runs train-screen + train
           # (and the sweep); its `land-stale-sweep` group keeps one pending run, so a burst of kicks collapses into one.
           # Its title "Land stale sweep" spends no PR's retry budget.
           # sweep_pending: prints 1 when a stale sweep (title "Land stale sweep") is queued and not started: one GET.
@@ -1785,7 +1790,7 @@ jobs:
             elif gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/dispatches" -f ref="$DEPLOY_BRANCH" -f "inputs[stale]=true" "${red[@]}" >/dev/null; then
               echo "merge train build dispatched (stale sweep): no train open, or a car moved aboard the open one" | tee -a "$GITHUB_STEP_SUMMARY"
             else
-              echo "::warning::could not dispatch the merge train build; the :17/:47 cron builds it"
+              echo "::warning::could not dispatch the merge train build; the :07/:37 cron builds it"
             fi
           fi
           [ "$list" != "[]" ] || exit 0
@@ -2138,7 +2143,7 @@ jobs:
           elif gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/dispatches" -f ref="$DEPLOY_BRANCH" -f "inputs[stale]=true" >/dev/null; then
             echo "a train opened: the next stack's screen is dispatched (stale sweep)" | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            echo "::warning::could not dispatch the next stack's screen; the :17/:47 cron screens it"
+            echo "::warning::could not dispatch the next stack's screen; the :07/:37 cron screens it"
           fi
 
   train-screen:
