@@ -25,6 +25,7 @@ const TRACK_BUILD = [
   "js/track/core/terrain-query.js",
   "js/track/core/build-run.js",
   "js/track/core/start-line.js",
+  "js/track/core/pit-mesh.js",
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
   "js/track/scenery/stands.js",
