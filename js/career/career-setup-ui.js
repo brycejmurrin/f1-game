@@ -94,7 +94,13 @@ const CareerSetupUI = (function () {
         b.append(sw, el("span", "cr-teamtile-name", t.name),
           el("span", "cr-teamtile-meta",
             `${t.engine} · CAR ${car} · ${Career.salaryFor(t, 30)} cr / round`));
-        b.onclick = () => { draft.teamId = t.id; rebuild(); if (G.soundOn) GameAudio.uiTick(); };
+        b.onclick = () => {
+          // Keep the pressed tile and its focus in place when the choice is unchanged.
+          if (draft.teamId === t.id) return;
+          draft.teamId = t.id;
+          rebuild();
+          if (G.soundOn) GameAudio.uiTick();
+        };
         grid.appendChild(b);
       }
       left.appendChild(grid);

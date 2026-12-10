@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 
@@ -22,11 +23,45 @@ function boot({ ensure, stub = true, onSelect = () => {}, prepare = () => {} }) 
   const ctx = vm.createContext({ document: dom.document, window: {}, Log: { info() {}, warn() {} }, GameAudio,
     LiveRegion: { say: (text, kind) => said.push([text, kind]) },
     AudioPanel: { _ensure: () => { calls.ensure++; return ensure(GameAudio); } } });
+  loadDom(ctx);
   vm.runInContext(source, ctx);
   prepare(dom);
   const nav = ctx.SettingsNav.create(null, onSelect);
   return { nav, dom, audio, calls, ctx, said };
 }
+
+test("page focus follows document order and skips unavailable controls", () => {
+  const { nav, dom } = boot({ stub: false });
+  const page = dom.byId("pm-panel-display");
+  const disabled = dom.document.createElement("button");
+  disabled.setAttribute("disabled", "");
+  disabled.setAttribute("tabindex", "0");
+  disabled.disabled = true;
+  const closedFold = dom.document.createElement("details");
+  const concealed = dom.document.createElement("input");
+  const summary = dom.document.createElement("summary");
+  summary.setAttribute("tabindex", "0");
+  const link = dom.document.createElement("a");
+  link.setAttribute("href", "#other");
+  closedFold.appendChild(concealed);
+  closedFold.appendChild(summary);
+  for (const candidate of [disabled, closedFold, link]) page.appendChild(candidate);
+  // The mini DOM groups comma-list results by selector. Browsers return tree order.
+  const query = page.querySelectorAll;
+  page.querySelectorAll = (selector) => {
+    const matches = new Set(query(selector));
+    return [disabled, closedFold, concealed, summary, link].filter(node => matches.has(node));
+  };
+
+  nav.show("display", true);
+  assert.equal(dom.document.activeElement, summary);
+  nav.show("home", false);
+  closedFold.hidden = true;
+  link.hidden = true;
+  dom.byId("dlg-settings").focus();
+  nav.show("display", true);
+  assert.equal(dom.document.activeElement, dom.byId("dlg-settings"), "no visible candidate leaves focus unchanged");
+});
 
 test("Controls loads only its touch form, mounts before search focuses it, and retries after an offline visit", async () => {
   const { nav, dom, ctx } = boot({ ensure: () => true });
@@ -404,6 +439,7 @@ function lazyWorld(readyState) {
   };
   const ctx = vm.createContext({ document, window: {}, Log: { info() {}, warn() {} },
     requestIdleCallback: (fn) => idle.push(fn), setTimeout });
+  loadDom(ctx);
   vm.runInContext(source, ctx);
   return { Nav: ctx.SettingsNav, listeners, idle };
 }
@@ -495,6 +531,7 @@ test("a cold menu restores saved placement separately and loads the picker only 
       }
       return true;
     } }) };
+    loadDom(context);
     vm.runInContext(source, context, { filename: absSrc("js/ui/settings-tabs.js") });
     await tick();
     for (const type of ["pointerdown", "keydown", "click"]) dom.document.dispatchEvent({ type, target: dom.body });
