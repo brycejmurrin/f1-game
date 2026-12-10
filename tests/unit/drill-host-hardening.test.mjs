@@ -249,3 +249,46 @@ test("#10640 L1: a throwing setPracticeGoal in restore still runs the stage undo
   assert.equal(G.raceTyreWear, "off");
   assert.equal(host.active(), null);
 });
+
+test("#10640 L2: a branch step that throws ends on the drill's failure card, the queue empty and reusable", async () => {
+  const jobs = [];
+  let throwing = true;
+  const DrillFork = { create: () => ({ fork: () => ({}), cancel: (j) => { j.cancelled = true; },
+    branch: () => { const j = { state: "running" }; jobs.push(j); return j; },
+    step: () => { if (throwing) throw new Error("HudStrategy broke"); return false; },
+    run: () => { throw new Error("run broke"); } }) };
+  const { ctx, probe, G } = simHost({ DrillFork });
+  const d = ctx.DrillRegistry.get("pit-duel");
+  const undo = d.stage(G);
+  assert.equal(d.begin(G, {}), true);
+  await new Promise((r) => setImmediate(r));   // ready(): DrillFork is there, so the drill measures the field
+  assert.equal(ctx.UndercutDrill.state().phase, "measuring");
+  const sim = probe.sims[0];
+  assert.equal(sim.busy(), true, "the pace branch is queued");
+  probe.frames.shift()();   // the pump: its step throws
+  assert.equal(probe.frames.length, 0, "no reschedule after the throw");
+  assert.equal(sim.busy(), false);
+  assert.equal(jobs[0].cancelled, true, "the throwing job was cancelled, not left at queue[0]");
+  assert.equal(ctx.UndercutDrill.state().phase, "failed");
+  assert.deepEqual(ctx.SimDrill.shown().split("\n"), ["THE PIT DUEL COULD NOT RUN", "A branch threw: HudStrategy broke", "RETRY", "QUIT"]);
+  assert.ok(probe.warns.some((w) => /sim drill branch threw/.test(w)));
+  throwing = false;
+  const done = [];
+  assert.doesNotThrow(() => sim.run(sim.fork(), [{ key: "x", decisions: [], until: { seconds: 1 } }], (o) => done.push(o)));
+  assert.equal(sim.busy(), true);
+  probe.frames.shift()();
+  assert.equal(sim.busy(), true, "a fresh branch steps normally");
+  // drain() is guarded the same way (a run that throws).
+  assert.doesNotThrow(() => sim.drain());
+  assert.equal(sim.busy(), false);
+  assert.deepEqual(done, []);
+  // A failure card that itself throws stays inside the pump (the rAF callback).
+  throwing = true;
+  sim.run(sim.fork(), [{ key: "y", decisions: [], until: { seconds: 1 } }], () => {});
+  probe.boom = "cancel";   // undercut's failed() calls r.sim.cancel() unguarded
+  assert.doesNotThrow(() => probe.frames.shift()());
+  assert.equal(sim.busy(), false);
+  assert.ok(probe.warns.some((w) => /onFail threw: cancel broke/.test(w)));
+  probe.boom = null;
+  withWheelProbe(ctx, undo);
+});

@@ -67,7 +67,8 @@ var UndercutDrill = (function () {
     if (G.state !== "count" || !G.track || G.cars.length < 4 || !G.tyres.on() || !G.coach.captureWorld) return false;
     if (!G.goRolling()) return false;
     G.agentCtl.freeze(true);
-    const sim = SimDrill.create(G);
+    // A branch that throws ends on the failure card (RETRY / QUIT), never on RUNNING (#10640 L2).
+    const sim = SimDrill.create(G, { onFail: (e) => { if (run && run.sim === sim) failed(run, "A branch threw: " + (e && e.message || e)); } });
     const r = run = { G, port, sim, scenario, me: G.cars.findIndex((c) => c !== G.player), rival: -1,
       phase: "loading", result: null, base: sim.capture() };
     sim.ready().then((ok) => {
