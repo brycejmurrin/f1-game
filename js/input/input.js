@@ -2667,6 +2667,7 @@ const Input = (function () {
   // not a getter) so a bare `Input.ready` truthiness check cannot pass on the
   // unbound method before init — same contract as the concurrent touch-pedals fix.
   let ready = false;
+  let wired = false;
 
   function init(canvas, opts) {
     Log.info("input", "Input.init");
@@ -2678,7 +2679,9 @@ const Input = (function () {
     // boots twice, a future re-entry) must not stack keydown/blur/gamepad
     // listeners: a toggle GAS key would flip twice per press, and blur would
     // reset twice. Callbacks above still refresh so a re-init can rebind them.
-    if (ready) return;
+    // `wired`, not `ready`: ready flips at the END, so a throw mid-wire let a re-init stack keydown.
+    if (wired) return;
+    wired = true;
 
     loadLayoutMap();
     window.addEventListener("keydown", function (e) { onKey(e, true); });
@@ -2703,7 +2706,7 @@ const Input = (function () {
         lookMouseDy += e.movementY || 0;
       });
       const lookUp = function (e) {
-        if (e.button === 2 || e.type !== "pointerup") {
+        if (e.button === 2) {
           lookMouseDown = false;
           lookMouseDx = 0; lookMouseDy = 0;
         }
@@ -2812,7 +2815,8 @@ const Input = (function () {
           "font:11px/1.4 ui-monospace,Menlo,Consolas,monospace;pointer-events:none;" +
           "white-space:pre";
         document.body.appendChild(d);
-        setInterval(function () {
+        const debugTimer = setInterval(function () {
+          if (d.isConnected === false) { clearInterval(debugTimer); return; }  // overlay removed: stop
           const s = debugState();
           d.textContent =
             `THR ${s.throttle ? "ON " : "off"}` +
