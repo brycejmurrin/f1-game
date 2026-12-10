@@ -8,13 +8,14 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   the repo, so autocompact fires near 224–257k (`get_session` prints the threshold). A threshold above that never
   runs: the 700k rotation of D-060 never fired (#9173 F2), and `context-cap.py` reads `start+<N>k` as the first
   turn's context (~100k for an orchestrator) plus N.
-- **Orchestrator and PR sentinel: compact in place.** `compact-resume.mjs` re-injects the restore (`orch-restore.mjs`,
-  the newest ```orchestrator block). Rotate (below) only on a lineage need: depth at 6+ (step 3), a failed restore
-  after a compaction, or Bryce's ask. No `STOP AT` line in an orchestrator brief.
+- **Orchestrator: compact in place.** `compact-resume.mjs` re-injects the restore (`orch-restore.mjs`, the newest
+  ```orchestrator block). Rotate (below) only on a lineage need: depth at 6+ (step 3), a failed restore after a
+  compaction, or Bryce's ask. No `STOP AT` line in an orchestrator brief.
 - **Worker:** `STOP AT: start+150k` (pass `stopAt: "start+150k"` to `brief.mjs render`) and $10 soft cost. A role that needs
   another budget says so in its own brief.
-- **PR sentinel:** `STOP AT: start+200k` on `model: sonnet` (#9173 F3; Sentinel 2 ran there on 2026-12-10, #10211);
-  at it, rotate as [`pr-sentinel.md`](pr-sentinel.md) §Rotation says.
+- **PR sentinel:** compact in place (`compact-resume.mjs`, as the orchestrator) up to its cap, `STOP AT: start+200k`
+  on `model: sonnet` (#9173 F3; Sentinel 2 ran there on 2026-12-10, #10211); at the cap, rotate as
+  [`pr-sentinel.md`](pr-sentinel.md) §Rotation says.
 - **PR reviewer:** `STOP AT: start+160k` on the inherited model; at it, rotate as [`pr-reviewer.md`](pr-reviewer.md)
   §Launch says.
 

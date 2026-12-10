@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { boardRed, classifyChild, reportedCause, withReportedCauses, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines, roleLiveness, roleLivenessLines, IDLE_MIN } from "../../tools/ci/child-health.mjs";
+import { fleetRole, REVIEWER_RE } from "../../tools/ci/lib/roles.mjs";
 
 const QUOTA_TEXT = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage_limit_reached"}} · You\'ve hit your Fable limit · resets 5am (UTC)';
 const envelope = (obj) => `<other-session nonce="x" untrusted="true">\nDATA\n    ${JSON.stringify({ ccr: obj })}\n</other-session nonce="x">`;
@@ -431,7 +432,7 @@ test("roleLiveness: SENTINEL-IDLE, SENTINEL-NONE and REVIEWER-IDLE (#10211)", ()
   assert.deepEqual(kinds([sent({ session_status: "SESSION_STATUS_ARCHIVED" })]), ["SENTINEL-NONE - 1 open land PR"], "an archived sentinel is none");
   assert.deepEqual(kinds([sent({ status_bucket: "SESSION_STATUS_BUCKET_FAILED" })]), ["SENTINEL-NONE - 1 open land PR"], "a failed sentinel is none");
   assert.deepEqual(kinds([], { prs: [] }), [], "no land PR, no sentinel needed");
-  assert.deepEqual(kinds([], { prs: [{ ...land[0], draft: true }] }), [], "a draft is its worker's");
+  assert.deepEqual(kinds([sent(), rev()], { prs: [{ ...land[0], draft: true }] }), [], "a draft needs no sentinel");
   assert.deepEqual(kinds([], { recorded: new Set(["session_recRRRR"]) }), ["SENTINEL-NONE session_recRRRR 1 open land PR"]);
   assert.deepEqual(roleLivenessLines(roleLiveness([rev({ updated_at: ago(90) })], { prs: land, now, triggers: [] })), [
     "REVIEWER-IDLE session_judgeBBBB (quiet 90 min, no pending send_later or routine) → send_message session_judgeBBBB `REVIEWER cycle` (wakes it); no turn within 10 min → relaunch from dispatcher pr-reviewer.md §Launch",
@@ -439,8 +440,35 @@ test("roleLiveness: SENTINEL-IDLE, SENTINEL-NONE and REVIEWER-IDLE (#10211)", ()
   ]);
 });
 
+// #10478: roleLiveness named SENTINEL-NONE but never REVIEWER-NONE, so a fleet with no standing reviewer read healthy.
+test("roleLiveness: REVIEWER-NONE while a draft is open and no reviewer lives (#10478)", () => {
+  const now = Date.parse("2026-12-10T08:00:00Z");
+  const fresh = new Date(now - 5 * 60000).toISOString();
+  const sent = { id: "session_sent2AAAA", tags: ["apex:task-pr-sentinel-2"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: fresh };
+  const draft = [{ ...pr(10478, "claude:session_wrkDDDD"), draft: true }];
+  const kinds = (rows, prs = draft) => roleLivenessLines(roleLiveness(rows, { prs, now, triggers: [] }));
+  assert.deepEqual(kinds([sent]), ["REVIEWER-NONE (1 open draft) → launch a PR reviewer (dispatcher pr-reviewer.md §Launch)"]);
+  assert.deepEqual(kinds([sent, { id: "session_oneOffEEEE", tags: ["apex:task-pr-reviewer"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: fresh }]).map((l) => l.split(" ")[0]),
+    ["REVIEWER-NONE"], "a one-off pr-reviewer task is not the standing reviewer");
+  assert.deepEqual(kinds([sent, { id: "session_judgeBBBB", tags: ["apex:task-pr-review-ship"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: fresh }]), []);
+  assert.deepEqual(kinds([sent], []), [], "no draft, no reviewer needed");
+});
+
 test("isSentinel matches the tag by prefix: apex:task-pr-sentinel and apex:task-pr-sentinel-2 (#10211 A4)", () => {
   const tags = ["apex:task-pr-sentinel", "apex:task-pr-sentinel-2", "apex:task-pr-sentinel-17"];
   assert.deepEqual(tags.map((tag) => isSentinel({ id: "s", tags: [tag] })), [true, true, true]);
   assert.ok(!isSentinel({ id: "s", tags: ["apex:task-pr-review-ship"] }), "the reviewer is not a sentinel");
+});
+
+// #10478: REVIEWER_RE was a bare prefix, so the one-off `apex:task-pr-reviewer` task read as the standing reviewer.
+test("fleetRole: the standing reviewer's tags, not the one-off apex:task-pr-reviewer (#10478)", () => {
+  const role = (tags, title = "") => fleetRole({ tags, title });
+  assert.equal(role(["apex:task-pr-reviewer"]), null, "the one-off review task is not the standing reviewer");
+  assert.equal(role(["apex:task-pr-reviewer"], "TASK pr-reviewer"), null, "an apex: tag wins over the title");
+  assert.equal(role(["apex:task-pr-review-ship"]), "Reviewer");
+  assert.equal(role(["apex:task-pr-review-ship-2"]), "Reviewer", "a successor's numbered slug counts");
+  assert.equal(role(["apex:task-pr-reviewer-2"]), "Reviewer");
+  assert.equal(role([], "TASK pr-reviewer for the orchestrator"), "Reviewer", "a title is the fallback without tags");
+  assert.equal(role(["apex:task-pr-sentinel-2"]), "Sentinel");
+  assert.ok(!REVIEWER_RE.test("apex:task-pr-reviewer"));
 });
