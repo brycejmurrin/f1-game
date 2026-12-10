@@ -31,6 +31,8 @@
    runtime inside the static #hud-strat (index.html). Reads only. */
 const HudStrategy = (function () {
   "use strict";
+  /** HudReadouts.inPit (loads first, tools/manifest.cjs); false in a bare unit load without it. */
+  const inPit = (c) => typeof HudReadouts !== "undefined" && HudReadouts.inPit(c);
 
   const UNDERCUT_WEAR = 0.05;   // the rival's set must be this much more worn (share of life)
   const THREAT_REACH = 3;     // engineer.js THREAT_REACH — own stop must be this near
@@ -159,7 +161,7 @@ const HudStrategy = (function () {
       const dist = (a.prog || 0) - (player.prog || 0);
       ctx.gapS = gc ? gc.gapOr(a, player, dist / vFloor) : dist / vFloor;
       ctx.rivalLapped = total > 0 && dist >= total;   // a lap or more up the road: not a fight for this place
-      ctx.rivalInPit = (typeof HudReadouts !== "undefined" ? HudReadouts.inPit : (c) => !!(c && c.pitState && c.pitState !== "none"))(a);
+      ctx.rivalInPit = inPit(a);
       ctx.rivalWear = tyres.spent(a);
     }
     ctx.myWear = spent;
@@ -179,7 +181,7 @@ const HudStrategy = (function () {
     if (bctx.hasBehind) {
       const backDist = (player.prog || 0) - (behind.prog || 0);
       bctx.gapS = gc ? gc.gapOr(player, behind, backDist / vFloor) : backDist / vFloor;
-      bctx.behindInPit = (typeof HudReadouts !== "undefined" ? HudReadouts.inPit : (c) => !!(c && c.pitState && c.pitState !== "none"))(behind);
+      bctx.behindInPit = inPit(behind);
       bctx.behindWear = tyres.spent(behind);
       bctx.behindLap = behind.lap || 0;
       bctx.behindWindow = pit && pit.windowOf ? pit.windowOf(behind) : "";
