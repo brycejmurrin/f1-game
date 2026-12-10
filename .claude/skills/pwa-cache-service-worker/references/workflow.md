@@ -55,9 +55,9 @@ Playwright hang after a mid-run `version.json` bump.
    serve from `apex26-{build}`.
 
 6. **Pre-push.** `node tools/ci/pick-tests.mjs` routes `sw.js`, `manifest.json` and
-   `index.html` to `service-worker`; a generated-roster-only edit (`js/roster.js`)
-   that touches precache discovery is not routed there, so run
-   `npm run test:service-worker` yourself.
+   `index.html` to `service-worker`. A roster source edit (`tools/manifest.cjs`)
+   changes precache discovery through the built `js/roster.js` but is not routed
+   there, so run `npm run test:service-worker` yourself.
 
 ## Common mistakes
 
