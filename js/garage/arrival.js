@@ -42,8 +42,8 @@ const GarageArrival = (function () {
   function shotsFor(config, dir) {
     const a = config && config.angle;
     if (a === "custom") return config.shots && config.shots.length === 3 ? config.shots : DEFAULT.shots;
-    if (CAMS[a]) return CAM_SHOTS[a];
-    return (PRESETS[a] || PRESETS.cut)[dir === "out" ? "out" : "in"];
+    if (Object.hasOwn(CAMS, a)) return CAM_SHOTS[a];
+    return (Object.hasOwn(PRESETS, a) ? PRESETS[a] : PRESETS.cut)[dir === "out" ? "out" : "in"];
   }
   /* AFTER THE RACE (the "home" sequence): the arrival's shape, flavoured by how
    * the race ended. lane / back scale the drive (a winner idles up the lane, a
@@ -224,6 +224,7 @@ const GarageArrival = (function () {
     if (!memo[key]) memo[key] = GarageCrewChoreo.pick(dir === "out" ? "out" : "in", nextVisit());
     return playable(memo[key]);
   }
+  const HOLD_STEPS = [0, 0.5, 1, 2, 3];
   const SWITCHES = ["enabled", "raceStart", "pitIn", "pitOut", "afterRace"];
   const EDIT_MOMENT = Object.freeze({ out: "raceStart", in: "pitIn", pitExit: "pitOut", home: "afterRace" });
   function settings(value, moment) {
@@ -236,17 +237,17 @@ const GarageArrival = (function () {
     const number = (key, lo, hi) => typeof v[key] === "number" && Number.isFinite(v[key])
       ? Math.max(lo, Math.min(hi, v[key])) : DEFAULT[key];
     const crew = (key) => crewIds(key === "leaveCrew" ? "out" : "in").includes(v[key]) ? v[key] : DEFAULT[key];
-    const shots = Array.isArray(v.shots) && v.shots.length === 3 ? v.shots.map((c, i) => CAMS[c] ? c : DEFAULT.shots[i]) : DEFAULT.shots.slice();
+    const shots = Array.isArray(v.shots) && v.shots.length === 3 ? v.shots.map((c, i) => Object.hasOwn(CAMS, c) ? c : DEFAULT.shots[i]) : DEFAULT.shots.slice();
     return { enabled: v.enabled !== false, speed: number("speed", 0.5, 2),
       angle: ALL_ANGLES.includes(v.angle) ? v.angle : "cut", fov: number("fov", 40, 75),
       enterCrew: crew("enterCrew"), leaveCrew: crew("leaveCrew"),
       shots, height: number("height", -1, 1.5), door: number("door", 0.6, 4),
-      // HOLD BEAT: null keeps each sequence's own (0.4 s in, 1.1 s out).
-      hold: typeof v.hold === "number" && Number.isFinite(v.hold) ? Math.max(0, Math.min(3, v.hold)) : null,
+      // HOLD BEAT: null keeps each sequence's own (0.4 s in, 1.1 s out); a number snaps to a ga-hold option.
+      hold: typeof v.hold === "number" && Number.isFinite(v.hold) ? HOLD_STEPS.reduce((a, b) => Math.abs(b - v.hold) < Math.abs(a - v.hold) ? b : a) : null,
       carSpeed: number("carSpeed", 0.5, 2), endBeat: number("endBeat", 0, 3),
       raceStart: v.raceStart !== false, pitIn: v.pitIn !== false, pitOut: v.pitOut !== false, afterRace: v.afterRace !== false,
       homeCrew: v.homeCrew === "auto" || crewIds("in", true).includes(v.homeCrew) ? v.homeCrew : DEFAULT.homeCrew,
-      result: RESULTS[v.result] ? v.result : DEFAULT.result,
+      result: Object.hasOwn(RESULTS, v.result) ? v.result : DEFAULT.result,
       move: MOVES.includes(v.move) ? v.move : DEFAULT.move, sway: number("sway", 0, 2), zoom: number("zoom", 0, 20),
       light: v.light === "asset" || moodIds().includes(v.light) ? v.light : DEFAULT.light,
       homeLight: v.homeLight === "auto" || v.homeLight === "asset" || moodIds().includes(v.homeLight) ? v.homeLight : DEFAULT.homeLight,
@@ -838,7 +839,7 @@ const GarageArrival = (function () {
       if (opts && opts.rate > 0) config.speed = Math.min(4, config.speed * opts.rate);
       // Freeze source ownership for this run: an idle fetch must never swap paths mid-doorway.
       config._entranceAuthored = (!opts || opts.authored !== false) && typeof GarageEntranceMotion !== "undefined" && GarageEntranceMotion.available();
-      if (home) Object.assign(config, { result: RESULTS[home.result] ? home.result : "finish", pos: home.pos,
+      if (home) Object.assign(config, { result: Object.hasOwn(RESULTS, home.result) ? home.result : "finish", pos: home.pos,
         driver: typeof home.driver === "string" ? home.driver : "", fastest: !!home.fastest, race: home.wet ? "wet" : home.night ? "night" : "dry",
         grid: Number.isFinite(home.grid) && home.grid > 0 ? home.grid | 0 : null, sprint: !!home.sprint });
       time = 0; last = 0; state = posed(0, config, false, into());   // seeded at the first step: the entry frame's own cost is not show time
