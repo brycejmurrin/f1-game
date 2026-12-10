@@ -780,7 +780,7 @@ test("B·H26-R1: PostCommon.flareTapsDepth is the composite's flare-tap guard; G
   assert.match(glx, /gl\.uniform1f\(compU\.uFlareStr, flareStr \* flareMul\)/, "the uniform uses the same flareMul");
   // The predicate is exact only while the GLSL tap keeps these terms (glsl-post.js composite).
   assert.match(read("js/render/glx/shaders/glsl-post.js"),
-    /float sunVis = \(uFlareStr > 0\.0 && uSunUV\.x >= 0\.0 && uSunUV\.x <= 1\.0 && uSunUV\.y >= 0\.0 && uSunUV\.y <= 1\.0\)\s*\? smoothstep\(0\.9990, 0\.9999, texture\(uDepth, uSunUV\)\.r\) : 0\.0;/);
+    /float sunVis = \(uFlareStr > 0\.0 && uSunUV\.x >= 0\.0 && uSunUV\.x <= 1\.0 && uSunUV\.y >= 0\.0 && uSunUV\.y <= 1\.0\)\s*\? smoothstep\(0\.9990, 0\.9999, texture\(uDepth, uSunUV \* uUVScale\)\.r\) : 0\.0;/);
 });
 
 test("A-P1: WebGL2 invalidates the scene FBO's depth after the scene pass only on frames that read none of it", async (t) => {

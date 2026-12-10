@@ -4,6 +4,8 @@
  */
 "use strict";
 const CarBodyGeom = (function () {
+  // Front tyre outer face: addWheel(s*0.79, …, width 0.32); 1.90 m across, the 2026 max.
+  const FRONT_TYRE_OUTER = 0.79 + 0.32 / 2;
   // chine (B·D1e concept bodies, opt-in per pod station via podShape.chine, metres): the outer-top
   // corner becomes a sloped band with a crisp crease at the top, one that reads in the mesh itself. Shared with
   // CarShade.podRing, so the flat and rounded builds cut the same facet. 4 mm floor keeps the
@@ -307,10 +309,6 @@ const CarBodyGeom = (function () {
   // dropped as the wing's span budget; CAR_HALF stays, because it also bounds
   // the endplate kick, the floor edge rails and the diffuser exit, which the
   // span constant alone does not reach.
-  // The front tyre's outer face — addWheel(s*0.79, …, width 0.32) below, so
-  // 0.79 + 0.16. It is also the car's widest point, 1.90 m across, which is
-  // EXACTLY the 2026 maximum: the track is already regulation-correct.
-  const FRONT_TYRE_OUTER = 0.79 + 0.32 / 2;
   // A front wing is NARROWER than the car it is bolted to. The rules cap it
   // ~100 mm inboard of the tyre face on each side (1800 mm against a 2000 mm
   // car in 2022-25; ~1700 against 1900 for 2026), and that gap is the whole
@@ -1112,7 +1110,9 @@ const CarBodyGeom = (function () {
     const mW = mSty === 1 ? 0.235 : 0.215;
     const y = 0.735 + (mSty === 2 ? -0.032 : 0);
     a = Object.freeze([{ x: -(mx + mW / 2 + 0.004), y, z: 0.26 }, { x: mx + mW / 2 + 0.004, y, z: 0.26 }]);
-    _mirrorAnchorCache.set(k, a); _mirrorAnchorLast.set(teamId, [mirrorScale, a]); return a;
+    _mirrorAnchorCache.set(k, a); _mirrorAnchorLast.set(teamId, [mirrorScale, a]);
+    if (_mirrorAnchorCache.size > 64) _mirrorAnchorCache.delete(_mirrorAnchorCache.keys().next().value);
+    return a;
   }
   // The COCKPIT build's mirror GLASS faces (the driver-facing side of the
   // face(0.012, mz-0.038) block in build()'s ckpt branch), 1 mm toward the eye:
@@ -2853,6 +2853,6 @@ const CarBodyGeom = (function () {
       buildSidepodBodywork, buildEngineCoverBodywork, addNoseSDuct, CAR_HALF, COVER_CROWN, buildExhaust, buildPodInlets, buildRearAssembly,
     };
   }
-  return { create, chineCut };
+  return { create, chineCut, FRONT_TYRE_OUTER };
 })();
 Object.freeze(CarBodyGeom);

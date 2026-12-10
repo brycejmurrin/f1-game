@@ -1249,7 +1249,10 @@ const GLXPost = (function () {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, src);
         gl.uniform1i(sgsrU.uTex, 0);
-        gl.uniform4f(sgsrU.uViewport, 1 / width, 1 / height, width, height);
+        // SOURCE size is the ALLOC size, like FXAA's uTexel: vUV is physical on
+        // the mobile square cover (usePost without exactSize), so imgCoord =
+        // vUV * uViewport.zw must scale by the texture's own size (#10173).
+        gl.uniform4f(sgsrU.uViewport, 1 / allocW, 1 / allocH, allocW, allocH);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
 

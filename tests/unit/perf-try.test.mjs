@@ -467,9 +467,9 @@ test("composite skips dummy SSAO / bloom / godray fetches", () => {
 test("SSAO reconstructs the centre from one depth sample", () => {
   const post = shader("js/render/glx/shaders/glsl-post.js");
   assert.match(post, /vec3\s+viewPosD\s*\(\s*vec2\s+uv\s*,\s*float\s+d\s*\)/);
-  assert.match(post, /vec3\s+P\s*=\s*viewPosD\(\s*vUV\s*,\s*d\s*\);/);
+  assert.match(post, /vec3\s+P\s*=\s*viewPosD\(\s*vLogUV\s*,\s*d\s*\);/);
   // The 1-arg wrapper stays for contact-shadow sample sites (no overload in ES 3.00).
-  assert.match(post, /vec3\s+viewPos\s*\(\s*vec2\s+uv\s*\)\s*\{\s*return\s+viewPosD\(\s*uv\s*,\s*texture\(\s*uDepth\s*,\s*uv\s*\)\.r\s*\);\s*\}/);
+  assert.match(post, /vec3\s+viewPos\s*\(\s*vec2\s+uv\s*\)\s*\{\s*return\s+viewPosD\(\s*uv\s*,\s*texture\(\s*uDepth\s*,\s*uv\s*\*\s*uUVScale\s*\)\.r\s*\);\s*\}/);
   const wgsl = shader("js/render/webgpu/wgsl-post.js");
   assert.match(wgsl, /dCentre\s*=\s*ssaoDepth\(\s*in\.uv\s*\);\s*let\s+P\s*=\s*ssaoViewPosFromD\(\s*in\.uv\s*,\s*dCentre\s*\)/);
   const tsl = shader("js/render/three/tsl-post.js");

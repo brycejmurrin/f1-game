@@ -26,8 +26,8 @@ var LastOut = (function () {
 
   /** @param {{cars: () => any[], neutral: () => boolean, retire: (c: any, why: string) => void, end: (survivor: any) => void}} port */
   function core(port) {
-    let clock = ELIM_S, out = [], done = false;
-    function reset() { clock = ELIM_S; out = []; done = false; }
+    let clock = ELIM_S, out = [], done = false, winner = null;
+    function reset() { clock = ELIM_S; out = []; done = false; winner = null; }
     function alive() { let n = 0; for (const c of port.cars()) if (running(c)) n++; return n; }
     // The chequered flag outran the eliminations (a short race): the flag decides it, not this clock.
     function flagFell() { for (const c of port.cars()) if (c && c.finished) return true; return false; }
@@ -36,6 +36,7 @@ var LastOut = (function () {
       done = true;
       let s = null;
       for (const c of port.cars()) if (running(c)) { s = c; break; }
+      winner = s;
       port.end(s);
       return true;
     }
@@ -56,6 +57,7 @@ var LastOut = (function () {
       tick, reset,
       timeLeft: () => Math.max(0, clock),
       eliminated: () => out.slice(),
+      survivor: () => winner,   // kept: endRace may still retire it (a reliability DNF due at the finish)
       alive, get done() { return done; },
       isLast: (c) => running(c) && lastPlaced(port.cars()) === c,
     };
@@ -63,11 +65,26 @@ var LastOut = (function () {
 
   /* The classification LAST OUT scores: the survivor first, then the cars in
    * REVERSE elimination order (the last one out is second), then anyone who left
-   * another way (a DNF), as the race classification already ranks them. */
-  function order(cars, eliminated) {
-    const out = new Set(eliminated), rest = cars.filter((c) => !out.has(c));
-    const alive = rest.filter(running), other = rest.filter((c) => !running(c));
-    return alive.concat(eliminated.slice().reverse(), other);
+   * another way (a DNF, a DSQ), as the race classification already ranks them.
+   * A short race the flag decided has several cars still in it: finished or
+   * running, they all lead, in the classification order they arrive in (m2). */
+  const inRace = (c) => !!c && !c.retired && !c.dsq;
+  function order(cars, eliminated, survivor) {
+    const out = new Set(eliminated), won = survivor && cars.includes(survivor) && !out.has(survivor) ? [survivor] : [];
+    const rest = cars.filter((c) => !out.has(c) && c !== survivor);
+    const alive = rest.filter(inRace), other = rest.filter((c) => !inRace(c));
+    return won.concat(alive, eliminated.filter((c) => cars.includes(c)).reverse(), other);
+  }
+  /* The results hook's `order` slot (m2): the sheet hands it endRace's classification
+   * and it is reordered IN PLACE, finPos re-stamped, before the ceremony, the
+   * announcer and the garage read the same array. An eliminated car is classified:
+   * its place is the result it earned. No run (a stale gate) leaves the order alone. */
+  function rank(list) {
+    if (!current || !Array.isArray(list)) return list;
+    const out = current.eliminated(), next = order(list, out, current.survivor()), gone = new Set(out);
+    list.splice(0, list.length, ...next);
+    list.forEach((c, i) => { c.finPos = i + 1; if (gone.has(c)) c.classified = true; });
+    return list;
   }
 
   /** @param {GameCtx} G */
@@ -114,9 +131,10 @@ var LastOut = (function () {
     mode: "lastout",
     match: (G) => on(G),
     sheet: () => false,
+    order: (G, list) => rank(list),   // js/ui/results-sheet.js buildResults asks GameModes.resultsHook(G, "order")
     next: (G, n) => n.again(),
   });
 
-  return { ELIM_S, FIELD, core, create, order, lastPlaced, on, trim, start, tick, get run() { return current; } };
+  return { ELIM_S, FIELD, core, create, order, rank, lastPlaced, on, trim, start, tick, get run() { return current; } };
 })();
 Object.freeze(LastOut);

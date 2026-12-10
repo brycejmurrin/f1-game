@@ -13,15 +13,22 @@
 
 (function () {
   // ---- Post-processing (HDR scene target -> bloom -> tonemap + vignette) ----
-  // Fullscreen triangle via gl_VertexID; vUV in 0..1 over the LOGICAL image.
-  // uUVScale = logical/physical (#3311 phone orientation cover): when the GPU
-  // target is a square max(w,h) cover, scale so sampling stays in the top-left
-  // logical rect. Identity (1,1) when targets match the drawable size.
+  // Fullscreen triangle via gl_VertexID. TWO varyings (#10173):
+  //  - vLogUV in 0..1 over the LOGICAL image: screen-space math (unprojection,
+  //    sun flare/shafts, vignette, CA radius, haze plume) reads this one.
+  //  - vUV in 0..uUVScale, PHYSICAL texture UV: every texture fetch reads it.
+  // uUVScale = logical/alloc (#3311 phone orientation cover): when the GPU
+  // target is a square max(w,h) cover, scale so sampling stays in the bottom-left
+  // logical rect. Identity (1,1) when targets match the drawable size, so the
+  // two varyings are then equal. A pass that turns a logical UV into a texture
+  // fetch multiplies by uUVScale (declared highp in both stages: one uniform).
   const POST_VS = `#version 300 es
 out vec2 vUV;
-uniform vec2 uUVScale;
+out vec2 vLogUV;
+uniform highp vec2 uUVScale;
 void main() {
   vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  vLogUV = p;
   vUV = p * uUVScale;
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
@@ -170,6 +177,8 @@ vec4 projP(vec3 q) {
   const SSAO_FS = `#version 300 es
 precision highp float;
 in vec2 vUV;
+in vec2 vLogUV;
+uniform highp vec2 uUVScale;
 uniform sampler2D uDepth;
 uniform mat4 uInvProj;
 uniform mat4 uProj;
@@ -180,8 +189,9 @@ uniform float uContact;  // contact-shadow strength (0 = off)
 uniform float uRadius;   // AO world-space sample reach (def 0.6)
 out vec4 outColor;
 ${PERSP_FNS}
+// uv is LOGICAL (vLogUV space); the depth fetch scales it to the physical texel.
 vec3 viewPosD(vec2 uv, float d) { return invProjP(uv * 2.0 - 1.0, d * 2.0 - 1.0); }
-vec3 viewPos(vec2 uv) { return viewPosD(uv, texture(uDepth, uv).r); }
+vec3 viewPos(vec2 uv) { return viewPosD(uv, texture(uDepth, uv * uUVScale).r); }
 const vec2 K[12] = vec2[12](
   vec2(0.0,1.0), vec2(0.5,0.866), vec2(0.866,0.5),
   vec2(1.0,0.0), vec2(0.866,-0.5), vec2(0.5,-0.866),
@@ -190,7 +200,7 @@ const vec2 K[12] = vec2[12](
 void main() {
   float d = texture(uDepth, vUV).r;
   if (d >= 0.99999) { outColor = vec4(1.0); return; }   // sky
-  vec3 P = viewPosD(vUV, d);
+  vec3 P = viewPosD(vLogUV, d);
   // Guarded: at depth silhouettes the derivatives can be parallel/zero and
   // normalize(0) is NaN — a speckled AO pixel. Fall back to eye-facing.
   vec3 crN = cross(dFdx(P), dFdy(P));
@@ -222,7 +232,7 @@ void main() {
     float ca = cos(a), sa = sin(a);
     for (int i = 0; i < 8; i++) {   // 12→8 taps (half-res + blurred)
       vec2 k = vec2(K[i].x * ca - K[i].y * sa, K[i].x * sa + K[i].y * ca);
-      vec2 suv = clamp(vUV + k * scr, vec2(0.001), vec2(0.999));
+      vec2 suv = clamp(vLogUV + k * scr, vec2(0.001), vec2(0.999));
       vec3 S = viewPos(suv);
       vec3 V = S - P;
       float len = length(V);
@@ -287,6 +297,7 @@ void main() {
 precision highp float;
 precision highp sampler2DShadow;
 in vec2 vUV;
+in vec2 vLogUV;   // logical screen UV: worldPos() unprojects it (#10173)
 uniform sampler2D uDepth;
 uniform sampler2DShadow uShadowMap;
 uniform mat4 uInvVP;
@@ -349,8 +360,8 @@ float gCloud(vec3 wp){
 void main() {
   float d = texture(uDepth, vUV).r;
   // End point: scene hit, or (for sky) a far point along the view ray.
-  vec3 viewDir = normalize(worldPos(vUV, 0.5) - uEye);
-  vec3 endP = (d >= 0.99999) ? uEye + viewDir * 400.0 : worldPos(vUV, d);
+  vec3 viewDir = normalize(worldPos(vLogUV, 0.5) - uEye);
+  vec3 endP = (d >= 0.99999) ? uEye + viewDir * 400.0 : worldPos(vLogUV, d);
   vec3 ro = uEye;
   vec3 rd = endP - ro;
   float dist = length(rd);
@@ -592,6 +603,8 @@ vec3 colourGrade(vec3 c) {
   const SSR_FS = `#version 300 es
 precision highp float;
 in vec2 vUV;
+in vec2 vLogUV;
+uniform highp vec2 uUVScale;
 uniform sampler2D uScene;
 uniform sampler2D uDepth;
 uniform mat4 uInvProj;
@@ -611,23 +624,26 @@ uniform float uSsrNear;
 out vec4 outColor;
 
 ${PERSP_FNS}
+// uv is LOGICAL (vLogUV space, like every projP() hit below); fetches scale it
+// to the physical cover texel (#10173).
 vec3 ssrViewPos(vec2 uv) {
-  float d = texture(uDepth, uv).r * 2.0 - 1.0;
+  float d = texture(uDepth, uv * uUVScale).r * 2.0 - 1.0;
   return invProjP(uv * 2.0 - 1.0, d);
 }
+vec3 ssrScene(vec2 uv) { return texture(uScene, uv * uUVScale).rgb; }
 ${GLXChunks.ignoise}
 void main() {
   outColor = vec4(0.0);
   // Upper-screen pixels always keep the clear result. Test the seam before
   // reading either single-level scene target; explicit LOD needs no derivatives.
-  if (uSsrOk <= 0.5 || vUV.y >= uSsrTopUV) return;
+  if (uSsrOk <= 0.5 || vLogUV.y >= uSsrTopUV) return;
   float tag = textureLod(uScene, vUV, 0.0).a;
   float carPx = 1.0 - smoothstep(0.42, 0.55, tag);
   float roadPx = smoothstep(0.85, 0.95, tag);
     if (roadPx * uReflect > 0.001 || (carPx > 0.3 && uCarReflect > 0.001)) {
       float d = textureLod(uDepth, vUV, 0.0).r;
       if (d >= 0.9999) return;
-      vec3 P = invProjP(vUV * 2.0 - 1.0, d * 2.0 - 1.0);
+      vec3 P = invProjP(vLogUV * 2.0 - 1.0, d * 2.0 - 1.0);
       vec2 roadFar = uSsrQuality > 1.5 ? vec2(-12.0, -42.0) : (uSsrQuality > 0.5 ? vec2(-18.0, -60.0) : vec2(-22.0, -78.0));
       // Both masks below are zero outside these ranges: skip their normal depth taps.
       if ((uReflect > 0.001 && P.z > roadFar.y) || (uCarReflect > 0.001 && P.z > -55.0)) {
@@ -644,9 +660,9 @@ void main() {
       // 1-texel step did at the low res where this demonstrably worked. The normal
       // is only a coarse road-vs-wall classifier (the road's reflection RAY uses
       // the flattened plane below), so the slight extra blur is free.
-      vec2 nT = uReflTexel * 3.0;
-      vec3 dpx = ssrViewPos(vUV + vec2(nT.x, 0.0)) - P;
-      vec3 dpy = ssrViewPos(vUV + vec2(0.0, nT.y)) - P;
+      vec2 nT = uReflTexel * 3.0 / uUVScale;   // 3 physical texels, in logical UV
+      vec3 dpx = ssrViewPos(vLogUV + vec2(nT.x, 0.0)) - P;
+      vec3 dpy = ssrViewPos(vLogUV + vec2(0.0, nT.y)) - P;
       // Guarded like the SSAO normal: parallel/zero derivatives at silhouettes
       // NaN the normalize and sparkle the far field.
       vec3 crv = cross(dpx, dpy);
@@ -831,27 +847,27 @@ void main() {
           float carSoft = clamp((1.4 - uCarGloss) * 0.5, 0.0, 1.0);
           float streak = (carTerm > roadTerm)
             ? uCarReflect * (0.006 + 0.030 * carSoft)
-            : uReflect * (0.010 + 0.022 * clamp((uSsrTopUV - vUV.y) / uSsrTopUV, 0.0, 1.0));
+            : uReflect * (0.010 + 0.022 * clamp((uSsrTopUV - vLogUV.y) / uSsrTopUV, 0.0, 1.0));
           // CONTACT HARDENING: real rough reflections blur with distance from the
           // reflector — the reflection of an object touching the wet road is
           // near-crisp, a distant tower smears. Scale the streak by the march's
           // actual hit distance: sharp at contact (x0.3), softer far out (x1.6).
           streak *= mix(0.3, 1.6, clamp(hitDist / 25.0, 0.0, 1.0));
           if (ssrQ > 1.5) {
-            hitCol = texture(uScene, hitUV).rgb;
+            hitCol = ssrScene(hitUV);
           } else if (ssrQ > 0.5) {
-            hitCol = (texture(uScene, hitUV).rgb * 0.30
-              + texture(uScene, hitUV + vec2(0.0, -streak * 0.5)).rgb * 0.24
-              + texture(uScene, hitUV + vec2(0.0,  streak * 0.5)).rgb * 0.24) / 0.78;
+            hitCol = (ssrScene(hitUV) * 0.30
+              + ssrScene(hitUV + vec2(0.0, -streak * 0.5)) * 0.24
+              + ssrScene(hitUV + vec2(0.0,  streak * 0.5)) * 0.24) / 0.78;
           } else {
             float w0 = 0.30, w1 = 0.24, w2 = 0.15, w3 = 0.08, w4 = 0.04;
-            hitCol  = texture(uScene, hitUV).rgb * w0;
-            hitCol += texture(uScene, hitUV + vec2(0.0, -streak * 0.5)).rgb * w1;
-            hitCol += texture(uScene, hitUV + vec2(0.0, -streak * 1.0)).rgb * w2;
-            hitCol += texture(uScene, hitUV + vec2(0.0, -streak * 1.6)).rgb * w3;
-            hitCol += texture(uScene, hitUV + vec2(0.0, -streak * 2.3)).rgb * w4;
-            hitCol += texture(uScene, hitUV + vec2(0.0,  streak * 0.5)).rgb * w1;
-            hitCol += texture(uScene, hitUV + vec2(0.0,  streak * 1.0)).rgb * w2;
+            hitCol  = ssrScene(hitUV) * w0;
+            hitCol += ssrScene(hitUV + vec2(0.0, -streak * 0.5)) * w1;
+            hitCol += ssrScene(hitUV + vec2(0.0, -streak * 1.0)) * w2;
+            hitCol += ssrScene(hitUV + vec2(0.0, -streak * 1.6)) * w3;
+            hitCol += ssrScene(hitUV + vec2(0.0, -streak * 2.3)) * w4;
+            hitCol += ssrScene(hitUV + vec2(0.0,  streak * 0.5)) * w1;
+            hitCol += ssrScene(hitUV + vec2(0.0,  streak * 1.0)) * w2;
             hitCol /= (w0 + 2.0 * w1 + 2.0 * w2 + w3 + w4);
           }
         }
@@ -931,7 +947,7 @@ void main() {
         // dry session silently crushes car reflections regardless of carReflect.
         float gateSrc = carDom ? uCarReflect : uReflect;
         strength *= min(gateSrc / 0.20, 1.0);
-        // The whole SSR branch above is gated by a HARD "vUV.y < uSsrTopUV" cutoff
+        // The whole SSR branch above is gated by a HARD "vLogUV.y < uSsrTopUV" cutoff
         // (a cheap early-out — for a high chase eye the upper screen is sky, never
         // wet road/car paint; a low onboard eye raises uSsrTopUV since the road
         // climbs higher up the frame). That boolean gate is a step function:
@@ -939,7 +955,7 @@ void main() {
         // get none, so any noticeable difference between the mirrored colour and the
         // base scene shows as a visible seam slicing across the frame. Fade the last
         // few percent out instead of cutting it off.
-        strength *= 1.0 - smoothstep(uSsrTopUV - 0.06, uSsrTopUV, vUV.y);
+        strength *= 1.0 - smoothstep(uSsrTopUV - 0.06, uSsrTopUV, vLogUV.y);
         float mixAmt = clamp(strength * cover, 0.0, carDom ? 0.85 : 0.80);   // road cap 0.94→0.80: keep more of the reflective lit base under a HIT so hit vs miss regions share the same wet look (less patchy), car unchanged
         // F3: reflection buffer; COMPOSITE bilinear-upsamples and mixes.
         outColor = vec4(reflCol, mixAmt);
@@ -952,7 +968,9 @@ void main() {
 
   const COMPOSITE_FS = `#version 300 es
 precision highp float;
-in vec2 vUV;
+in vec2 vUV;      // PHYSICAL texture UV: every full-screen texture fetch
+in vec2 vLogUV;   // LOGICAL screen UV: haze plume, CA/blur radius, shafts, flare, vignette (#10173)
+uniform highp vec2 uUVScale;
 uniform sampler2D uScene;
 uniform sampler2D uBloom;
 uniform sampler2D uSSAO;     // ambient occlusion (1 = unoccluded)
@@ -1034,11 +1052,14 @@ out vec4 outColor;
 // SPEED BLUR and SHARPEN passes sample in the SAME domain as CA instead of the
 // raw scene — otherwise stacking CA with speed blur / sharpen re-mixed
 // un-aberrated taps and largely cancelled the fringe. uChromAb = 0 → identity.
+// uv is a PHYSICAL fetch coordinate; the radius is measured from the LOGICAL
+// frame centre and the split offset scaled back to physical (#10173).
 vec3 caScene(vec2 uv) {
   if (uChromAb <= 0.001) return texture(uScene, uv).rgb;
-  vec2 d = uv - 0.5;
+  vec2 d = uv / uUVScale - 0.5;
   float a = uChromAb * 0.004 * dot(d, d);
-  return vec3(texture(uScene, uv + d * a).r, texture(uScene, uv).g, texture(uScene, uv - d * a).b);
+  vec2 o = d * a * uUVScale;
+  return vec3(texture(uScene, uv + o).r, texture(uScene, uv).g, texture(uScene, uv - o).b);
 }
 
 ${HDR_GRADE}
@@ -1065,28 +1086,29 @@ void main() {
     // dot(hd,hd) < ln(333)/70 = 0.083, an ellipse of UV semi-axes 0.09 x 0.288,
     // about 8% of the frame. So 92% of pixels were paying a dependent fetch to
     // learn they are nowhere near the exhaust. exp + dot is far cheaper.
-    // Bit-identical by construction, and verbatim the vUV.y < uSsrTopUV reorder
+    // Bit-identical by construction, and verbatim the vLogUV.y < uSsrTopUV reorder
     // already taken one gate over in this same file — never copied across.
-    vec2 hd = (vUV - uHazeUV - vec2(0.0, 0.08)) * vec2(3.2, 1.0);   // tall plume, centred above the pipe
+    vec2 hd = (vLogUV - uHazeUV - vec2(0.0, 0.08)) * vec2(3.2, 1.0);   // tall plume, centred above the pipe
     float hm = exp(-dot(hd, hd) * 70.0) * uHazeStr;
     if (hm > 0.003) {
       float carHere = 1.0 - smoothstep(0.42, 0.55, texture(uScene, vUV).a);
       if (carHere < 0.25) {
-        float hp = vUV.y * 90.0 - uHazeTime * 11.0;
-        hazeUV += vec2(sin(hp + vUV.x * 70.0), cos(hp * 0.63)) * (0.0075 * hm);
+        float hp = vLogUV.y * 90.0 - uHazeTime * 11.0;
+        hazeUV += vec2(sin(hp + vLogUV.x * 70.0), cos(hp * 0.63)) * (0.0075 * hm) * uUVScale;
       }
     }
   }
   vec4 scn = texture(uScene, hazeUV);   // one fetch: .rgb colour + .a SSR car tag
   vec3 c = scn.rgb;
-  vec2 caDir = vUV - 0.5;
+  vec2 caDir = vLogUV - 0.5;          // radius from the LOGICAL frame centre
+  vec2 caDirP = caDir * uUVScale;     // the same vector as a physical fetch offset
 
   // CHROMATIC ABERRATION: split the R/B channels radially — the fringe grows
   // quadratically toward the frame corners (real lens dispersion). 0 = off.
   if (uChromAb > 0.001) {
     float caAmt = uChromAb * 0.004 * dot(caDir, caDir);
-    c.r = texture(uScene, hazeUV + caDir * caAmt).r;
-    c.b = texture(uScene, hazeUV - caDir * caAmt).b;
+    c.r = texture(uScene, hazeUV + caDirP * caAmt).r;
+    c.b = texture(uScene, hazeUV - caDirP * caAmt).b;
   }
 
   // SPEED BLUR: radial smear from the frame centre outward, growing with the
@@ -1095,7 +1117,7 @@ void main() {
     vec3 acc = c; float wsum = 1.0;
     for (int i = 1; i <= 4; i++) {
       float t = float(i) / 4.0 * uSpeedBlur * 0.05;
-      acc += caScene(vUV - caDir * t);   // caScene carries CA so the two don't cancel
+      acc += caScene(vUV - caDirP * t);   // caScene carries CA so the two don't cancel
       wsum += 1.0;
     }
     c = acc / wsum;
@@ -1201,7 +1223,7 @@ void main() {
   float dirt = 0.0;
   if (uLensDirt > 0.001 && (uBloomAmt > 0.001 || (uFlareStr > 0.0 && uSunUV.x >= 0.0 && uSunUV.x <= 1.0
       && uSunUV.y >= 0.0 && uSunUV.y <= 1.0))) {
-    dirt = texture(uDirt, vUV).r;
+    dirt = texture(uDirt, vLogUV).r;   // own-size texture over the screen: logical
     c += bloomSample * uExposure * dirt * uLensDirt * 2.2;
   }
 
@@ -1211,7 +1233,7 @@ void main() {
   // Also requires bloom: every tap is texture(uBloom), and a shed chain is
   // bound as 1×1 black (or stale on WGX) so the 8 fetches were * 0.
   if (uSunShaft > 0.0 && uBloomAmt > 0.001) {
-    vec2 toSun = uSunUV - vUV;
+    vec2 toSun = uSunUV - vLogUV;   // uSunUV is LOGICAL (post.js _sunUV)
     float dist = length(toSun);
     // Only cast rays when we're not right on top of the sun (avoid div-zero),
     // and not past the radius where the result is discarded anyway. The radial
@@ -1231,7 +1253,7 @@ void main() {
       // Interleaved-gradient-noise start jitter: hides the 8-tap quantisation
       // (without it, a small bright spot smears into a dotted comet dash).
       float ign = ignoise(gl_FragCoord.xy);
-      vec2 uv = vUV + step * ign;
+      vec2 uv = vLogUV + step * ign;
       float decay = 1.0;
       for (int i = 0; i < 8; i++) {
         uv += step;
@@ -1252,7 +1274,7 @@ void main() {
         // the shipped value keeps the shipped radius.
         float reach = 0.32 * uShaftSpread;
         float sw = 1.0 - clamp(length(suv - uSunUV) / reach, 0.0, 1.0);
-        shaft += texture(uBloom, suv).rgb * (decay * sw * sw);
+        shaft += texture(uBloom, suv * uUVScale).rgb * (decay * sw * sw);
         decay *= uShaftDecay;   // SUN-SHAFT REACH knob (def 0.82 = as-shipped)
       }
       shaft /= 8.0;
@@ -1289,7 +1311,7 @@ void main() {
   // composite pixel. Testing the uniform and the bounds FIRST is exactly
   // equivalent — sunVis > 0.0 still guards the body.
   float sunVis = (uFlareStr > 0.0 && uSunUV.x >= 0.0 && uSunUV.x <= 1.0 && uSunUV.y >= 0.0 && uSunUV.y <= 1.0)
-               ? smoothstep(0.9990, 0.9999, texture(uDepth, uSunUV).r) : 0.0;
+               ? smoothstep(0.9990, 0.9999, texture(uDepth, uSunUV * uUVScale).r) : 0.0;
   if (uFlareStr > 0.0 && sunVis > 0.0 && uSunUV.x >= 0.0 && uSunUV.x <= 1.0 &&
       uSunUV.y >= 0.0 && uSunUV.y <= 1.0) {
     // Anamorphic horizontal streak — warm and wide, the iconic "sun bleeding
@@ -1301,20 +1323,20 @@ void main() {
     // exposure/bloom/reflection dampening upstream touched it. Tightened so
     // the streak stays a contained, elongated highlight near the sun instead
     // of a screen-wide wash.
-    float streakY = exp(-abs(vUV.y - uSunUV.y) * 110.0);
-    float streakX = exp(-abs(vUV.x - uSunUV.x) * uFlareStreak);   // FLARE STREAK knob (def 7.0)
+    float streakY = exp(-abs(vLogUV.y - uSunUV.y) * 110.0);
+    float streakX = exp(-abs(vLogUV.x - uSunUV.x) * uFlareStreak);   // FLARE STREAK knob (def 7.0)
     flare += vec3(1.0, 0.80, 0.52) * streakY * streakX * 0.75;
     // A second thinner hot core streak (FLARE CORE STREAK knob, def 0.5).
-    float streakX2 = exp(-abs(vUV.x - uSunUV.x) * 10.0);
-    flare += vec3(1.0, 0.92, 0.78) * exp(-abs(vUV.y - uSunUV.y) * 320.0) * streakX2 * uFlareStreak2;
+    float streakX2 = exp(-abs(vLogUV.x - uSunUV.x) * 10.0);
+    flare += vec3(1.0, 0.92, 0.78) * exp(-abs(vLogUV.y - uSunUV.y) * 320.0) * streakX2 * uFlareStreak2;
 
     // Lens ghost circles along sun-to-center axis
     vec2 toCenter = vec2(0.5) - uSunUV;
-    float d0 = length(vUV - (uSunUV + toCenter * 0.5));
+    float d0 = length(vLogUV - (uSunUV + toCenter * 0.5));
     flare += vec3(1.0, 0.88, 0.65) * smoothstep(0.055, 0.020, d0) * 0.35;
-    float d1 = length(vUV - (uSunUV + toCenter * 1.3));
+    float d1 = length(vLogUV - (uSunUV + toCenter * 1.3));
     flare += vec3(0.70, 0.60, 1.00) * smoothstep(0.038, 0.012, d1) * 0.25;
-    float d2 = length(vUV - (uSunUV + toCenter * 1.8));
+    float d2 = length(vLogUV - (uSunUV + toCenter * 1.8));
     flare += vec3(0.50, 1.00, 0.70) * smoothstep(0.028, 0.008, d2) * 0.18;
 
     // Soft-clip (was a hard clamp to 1.2 — a flat ceiling still let a wide,
@@ -1334,7 +1356,7 @@ void main() {
   // top/bottom into horizontal bands. Scale x by aspect (from uReflTexel =
   // 1/width,1/height) then renormalise so the frame CORNER still maps to the
   // same 0.707 radius the tuned thresholds expect (identity at 1:1).
-  vec2 q = vUV - 0.5;
+  vec2 q = vLogUV - 0.5;
   float vAspect = uReflTexel.x > 0.0 ? uReflTexel.y / uReflTexel.x : 1.0;   // width/height
   q.x *= vAspect;
   float vr = length(q) * 0.70710678 / length(vec2(0.5 * vAspect, 0.5));
