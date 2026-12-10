@@ -144,9 +144,26 @@ function RaceSettingsPure() {
 // A RaceSettings instance of its own on a mini DOM, so rs-go can be pressed
 // without starting a race: startRace/raceIntro are counters. What is asserted is
 // the store and G, which is what the next open reads.
-function sheet(o = {}) {
+function sheet(o = {}, stepperCapabilities = null) {
   const dom = makeDom();
   const ctx = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), Log: { info() {}, warn() {} }, queueMicrotask });
+  const dynamicRows = ["rs-aipace", "rs-damage", "rs-wind"];
+  if (stepperCapabilities) {
+    ctx.window = ctx;
+    const files = ["js/ui/setting-row.js"];
+    if (stepperCapabilities.damage) files.push("js/core/mat4.js", "js/race/damage-handling.js");
+    if (stepperCapabilities.wind) files.push("js/race/wind.js");
+    for (const file of files) {
+      vm.runInContext(readFileSync(new URL("../../" + file, import.meta.url), "utf8"), ctx, { filename: absSrc(file) });
+    }
+    const body = dom.byId("rs-body");
+    for (const id of ["rs-diff", "rs-reliab", "rs-dirty", "rs-line"]) {
+      const anchor = dom.document.createElement("div");
+      anchor.id = id;
+      Object.defineProperty(anchor, "nextSibling", { get: () => body.children[body.children.indexOf(anchor) + 1] || null });
+      body.appendChild(anchor);
+    }
+  }
   vm.runInContext(readFileSync(new URL("../../js/race/weather-arc.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/race/weather-arc.js") });   // WeatherArc.IDS (#7883 R5)
   vm.runInContext(readFileSync(new URL("../../js/race/race-settings.js", import.meta.url), "utf8").replace(/^const RaceSettings\b/m, "var RaceSettings"), ctx);
   const disk = new Map();
@@ -159,13 +176,14 @@ function sheet(o = {}) {
     difficulty: "hard", raceGrid: "tier", champGrid: "champ", raceReliability: "off", raceTyreWear: "off",
     raceQuali: false, duel: false, duelLegend: "", soundOn: false, teamIdx: 0, pits: null,
     cautionInfo: () => ({ enabled: false }),
-    $: (id) => dom.byId(id), store, GAME_LAPS: 3, TT_LAPS: 4,
+    $: (id) => stepperCapabilities && dynamicRows.includes(id) && !dom.has(id) ? null : dom.byId(id),
+    store, GAME_LAPS: 3, TT_LAPS: 4,
     scheduleFlybyTrack() {}, setCautionEnabled() {}, startRace() { starts++; }, buildSelect() {},
     els: { selGo: dom.byId("sel-go") }, openGarage() {},
   };
   Object.assign(G, o);
   const rs = ctx.RaceSettings.create(G, {
-    GameAudio: {}, Tracks: { LIST }, SettingRow: { paint() {}, disable() {}, wire() {} },
+    GameAudio: {}, Tracks: { LIST }, SettingRow: ctx.SettingRow || { paint() {}, disable() {}, wire() {} },
     DrivingLine: { mode: () => "off" }, SeasonCal: { formatLaps: (n) => n, quali: () => false },
     qualiResults: () => null, openQuali() { qualis++; }, enableTilt() {}, getSteerMode: () => "buttons", buildStandings() {},
     raceIntro: (go) => go(),
@@ -175,8 +193,65 @@ function sheet(o = {}) {
   rs.wireButtons();
   const at = (id) => { G.trackIdx = LIST.findIndex((t) => t.id === id); rs.openRaceSettings("select"); return G.raceLaps; };
   const start = () => dom.byId("rs-go").onclick();
-  return { G, rs, disk, at, start, starts: () => starts, qualis: () => qualis };
+  return { G, rs, dom, disk, at, start, starts: () => starts, qualis: () => qualis };
 }
+
+test("AI PACE, DAMAGE and WIND keep their race-sheet positions, names and writes", () => {
+  const h = sheet({}, { damage: true, wind: true });
+  h.at("spa");
+  const rows = h.dom.byId("rs-body").children;
+  assert.deepEqual(rows.map(row => row.id), [
+    "rs-diff", "rs-aipace", "rs-reliab", "rs-damage", "rs-dirty", "rs-wind", "rs-line",
+  ]);
+  const cases = [
+    ["rs-aipace", "AI PACE", "AI pace mode",
+      "SCRIPTED keeps each rival on a fixed target pace from car and driver ratings. CATCH-UP is the old rubber band: cars behind you speed up toward your gap.",
+      ["scripted", "catchup"]],
+    ["rs-damage", "DAMAGE", "damage mode",
+      "DISPLAY shows damage on the HUD only. HANDLING: a broken wing or floor costs your car grip in fast corners, until a pit stop repairs it.",
+      ["off", "on"]],
+    ["rs-wind", "WIND", "wind",
+      "Head and tail wind move top speed by a few km/h and gusts nudge the car sideways. OFF is still air.",
+      ["off", "real"]],
+  ];
+  for (const [id, title, stepLabel, explanation, values] of cases) {
+    const row = h.dom.byId(id);
+    const [label, controls] = row.children;
+    const [prev, select, next] = controls.children;
+    const help = row.querySelector(".adv-help");
+    assert.equal(row.getAttribute("role"), "group");
+    assert.equal(label.textContent, title);
+    assert.equal(row.getAttribute("aria-labelledby"), label.id);
+    assert.equal(select.getAttribute("aria-labelledby"), label.id);
+    assert.equal(select.getAttribute("aria-describedby"), help.id);
+    assert.equal(help.textContent, explanation);
+    assert.equal(prev.getAttribute("aria-label"), "Previous " + stepLabel);
+    assert.equal(next.getAttribute("aria-label"), "Next " + stepLabel);
+    assert.deepEqual(select.children.map(option => option.value), values);
+    assert.equal(row.hidden, false);
+  }
+  h.dom.byId("rs-aipace-next").click();
+  h.dom.byId("rs-damage-next").click();
+  const wind = h.dom.byId("rs-wind-sel");
+  wind.value = "off";
+  h.dom.dispatch(wind, { type: "change" });
+  assert.equal(h.G.aiPace, "catchup");
+  assert.equal(h.G.store.get("damageHandling"), true);
+  assert.equal(h.G.store.get("wind"), "off");
+  h.G.session = "tt";
+  h.at("spa");
+  assert.equal(rows.length, 7, "reopening does not reinsert the controls");
+  assert.equal(h.dom.byId("rs-aipace").hidden, true);
+  assert.equal(h.dom.byId("rs-damage").hidden, true);
+  assert.equal(h.dom.byId("rs-wind").hidden, false, "wind remains configurable in time trials");
+});
+
+test("race settings still gate DAMAGE and WIND when their modules are missing", () => {
+  const h = sheet({}, {});
+  h.at("spa");
+  assert.equal(h.dom.has("rs-damage"), false);
+  assert.equal(h.dom.byId("rs-wind").hidden, true);
+});
 
 // ── #6545 D1: GO reads game.js's grid rule, the one startRace() reads ────────
 // A Data Hub JUMP IN (a real race) has its own grid and never opens #quali in
