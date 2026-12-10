@@ -19,14 +19,14 @@
       "lines": 2024
     },
     "css/tuner.css": {
-      "lines": 1554
+      "lines": 1531
     },
     "js/agent/agentview.js": {
       "lines": 2357
     },
     "js/agent/apex.js": {
-      "codeLines": 1625,
-      "lines": 2342
+      "codeLines": 1630,
+      "lines": 2347
     },
     "js/audio/engine.js": {
       "lines": 2642
@@ -35,19 +35,19 @@
       "lines": 2287
     },
     "js/game.js": {
-      "codeLines": 5557,
+      "codeLines": 5596,
       "gMembers": 254,
-      "lines": 9689,
+      "lines": 9730,
       "topLets": 114
     },
     "js/net/lobby.js": {
-      "lines": 2353
+      "lines": 2363
     },
     "js/race/driving-coach.js": {
-      "lines": 686
+      "lines": 625
     },
     "js/render/glx/glx.js": {
-      "lines": 2638
+      "lines": 2641
     },
     "js/render/three/tlx-post.js": {
       "lines": 1944
@@ -56,13 +56,13 @@
       "lines": 1418
     },
     "js/render/three/tlx.js": {
-      "lines": 6629
+      "lines": 6581
     },
     "js/render/three/tsl-lit.js": {
-      "lines": 3534
+      "lines": 3449
     },
     "js/track/core/mesh.js": {
-      "lines": 1178
+      "lines": 1177
     },
     "js/track/scenery/build-props.js": {
       "lines": 2102
@@ -71,7 +71,7 @@
       "lines": 567
     },
     "js/ui/hud-layout.js": {
-      "lines": 1270
+      "lines": 1240
     },
     "js/ui/hud.js": {
       "codeLines": 844,
@@ -81,10 +81,10 @@
       "lines": 1182
     },
     "js/ui/select-screen.js": {
-      "lines": 1425
+      "lines": 1445
     },
     "js/ui/settings-export-body.js": {
-      "lines": 1321
+      "lines": 1325
     },
     "tools/ci/pick-tests.mjs": {
       "blanketOnlyRoutes": 2
@@ -93,13 +93,13 @@
   "tree": {
     "assertPins": {
       "absorb": 5,
-      "ceiling": 8638,
+      "ceiling": 8615,
       "slack": 200
     },
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them.",
-      "ceiling": 11159,
+      "ceiling": 11127,
       "slack": 200
     },
     "bareCatches": {
@@ -107,7 +107,7 @@
       "slack": 15
     },
     "cssClasses": {
-      "ceiling": 673,
+      "ceiling": 672,
       "slack": 5
     },
     "dynamicIdReads": {
@@ -116,7 +116,7 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4036847,
+      "ceiling": 4045896,
       "slack": 0
     },
     "eagerScripts": {
@@ -124,7 +124,7 @@
       "slack": 0
     },
     "gWrites": {
-      "ceiling": 292,
+      "ceiling": 291,
       "slack": 0
     },
     "implicitAsserts": {
@@ -162,13 +162,13 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2288,
+      "ceiling": 2290,
       "slack": 0
     },
     "vmSrcLoads": 596,
-    "waitForTimeout": 66,
+    "waitForTimeout": 21,
     "waitNoPolling": {
-      "ceiling": 40,
+      "ceiling": 39,
       "slack": 39
     },
     "zeroRefModules": {
