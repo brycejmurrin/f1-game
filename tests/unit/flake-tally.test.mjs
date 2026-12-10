@@ -812,7 +812,7 @@ test("#9848: flake-tally.yml gates the receipt step on the tool's complete outpu
   assert.equal(tally.id, "tally");
   assert.ok(receipt, "the step name is the one the lookup reads");
   assert.equal(receipt.if, "steps.tally.outputs.complete == 'true'");
-  assert.ok(steps.indexOf(receipt) > steps.indexOf(tally));
+  assert.deepEqual(steps.slice(-2), [tally, receipt], "the receipt step runs right after the tally");
   const { spawnSync } = await import("node:child_process");
   const dir = mkTmpDir("tally-receipt-");
   try {
