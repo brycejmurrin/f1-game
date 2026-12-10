@@ -271,8 +271,11 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
     const post = posts ? posts[i] : null;
     const k = posts ? posts[i].k : Math.min(n - 1, i * stride);
     const side = posts ? posts[i].side : ((i % 2 === 0) ? 1 : -1);
-    const bri  = 0.70 + lh(i + 97) * 0.62;      // 0.70 … 1.32 brightness (wide)
-    const hard = lh(i + 53);                    // 0 = soft wide rim, 1 = hard crisp rim
+    const hw = track.hw[k] || 7;   // a missing hw[k] put the washer at NaN (#10660)
+    // Hash the lamp, not the loop index: density re-sorts posts (#10660). Fills salted.
+    const hk = post ? post.k * 2 + (post.side > 0 ? 1 : 0) + (post.synth ? n * 2 : 0) : i;
+    const bri  = 0.70 + lh(hk + 97) * 0.62;     // 0.70 … 1.32 brightness (wide)
+    const hard = lh(hk + 53);                   // 0 = soft wide rim, 1 = hard crisp rim
     // ── LAMP TYPOLOGY ─────────────────────────────────────────────────────────
     // Not one kind of lamp: the pit straight runs dense cool-white broadcast
     // flood banks; city circuits mix sodium street posts with saturated NEON
@@ -281,7 +284,7 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
     // own colour, cone and energy.
     const frac = k / n;
     const pitStraight = frac < 0.045 || frac > 0.985;   // start/finish zone
-    const kindRoll = lh(i + 71);
+    const kindRoll = lh(hk + 71);
     // Custom fixtures are exempt: a circuit-placed luminaire is a specific,
     // modelled thing, and hanging a random magenta signage washer off it would
     // invent a light source that has no fixture.
@@ -291,10 +294,10 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
       // the barrier/building side in colour while the road stays neutral. It is
       // ADDITIONAL to the mast light below — the mast lens above it still glows,
       // and a glowing lens with no pool reads as broken.
-      const nc = NEON_SPILL[Math.floor(lh(i + 5) * NEON_SPILL.length) % NEON_SPILL.length];
-      const wx0 = track.px[k] + track.rx[k] * (track.hw[k] + 2.5) * side;
+      const nc = NEON_SPILL[Math.floor(lh(hk + 5) * NEON_SPILL.length) % NEON_SPILL.length];
+      const wx0 = track.px[k] + track.rx[k] * (hw + 2.5) * side;
       const wy0 = track.py[k] + 4.5;
-      const wz0 = track.pz[k] + track.rz[k] * (track.hw[k] + 2.5) * side;
+      const wz0 = track.pz[k] + track.rz[k] * (hw + 2.5) * side;
       let wdx = track.rx[k] * side * 0.55, wdy = -0.83, wdz = track.rz[k] * side * 0.55;
       const wdl = Math.hypot(wdx, wdy, wdz) || 1; wdx /= wdl; wdy /= wdl; wdz /= wdl;
       const we = intensity * 0.30 * (4.5 * 4.5) * poolEnergy;
@@ -319,7 +322,7 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
       pr = KP.col[0]; pg = KP.col[1]; pb = KP.col[2];
       eMul = KP.eMul; coneIn = KP.cIn; coneOut = KP.cOut;
       tintMix = KP.tintMix; volW = KP.volW; glareW = KP.glareW;
-      bleed = KP.blB + lh(i + 31) * KP.blV;
+      bleed = KP.blB + lh(hk + 31) * KP.blV;
     } else if (pitStraight) {
       // Legacy fallback (no lampPosts / unknown kind string): broadcast bank.
       eMul = 1.3; volW = 1.0;
@@ -333,7 +336,7 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
     } else {
       // Standard street post / flood mast: sodium-orange ↔ warm-yellow ↔ cool-white
       // temperature mix so a row of lamps reads like real aged street lighting.
-      const ct = lh(i + 17);
+      const ct = lh(hk + 17);
       if (ct < 0.34)      { pr = 1.34; pg = 0.70; pb = 0.32; }   // orange sodium
       else if (ct < 0.68) { pr = 1.16; pg = 1.00; pb = 0.55; }   // warm yellow
       else                { pr = 0.93; pg = 0.99; pb = 1.15; }   // cool white
@@ -358,15 +361,15 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
       // Legacy bleed: street/city circuits bleed more between pools.
       const bleedBase = street ? 0.30 : 0.14;
       const bleedVar  = street ? 0.18 : 0.12;
-      bleed = bleedBase + lh(i + 31) * bleedVar;
+      bleed = bleedBase + lh(hk + 31) * bleedVar;
     }
     // Beam aim: from the mast lens at the CENTRE OF THE NEAR LANE (side·hw/2) —
     // the pool spans centreline→near edge and sits under/near the fixture, so
     // the lamp visibly throws its light DOWN onto the road it stands over.
-    const lx = posts ? posts[i].x : track.px[k] + track.rx[k] * (track.hw[k] + 6) * side;
+    const lx = posts ? posts[i].x : track.px[k] + track.rx[k] * (hw + 6) * side;
     const ly = posts ? posts[i].y : track.py[k] + height;
-    const lz = posts ? posts[i].z : track.pz[k] + track.rz[k] * (track.hw[k] + 6) * side;
-    const nlOff = track.hw[k] * 0.5 * side;
+    const lz = posts ? posts[i].z : track.pz[k] + track.rz[k] * (hw + 6) * side;
+    const nlOff = hw * 0.5 * side;
     let ax = track.px[k] + track.rx[k] * nlOff - lx;
     let ay = track.py[k] - ly;
     let az = track.pz[k] + track.rz[k] * nlOff - lz;
