@@ -1411,7 +1411,7 @@ const NetLobby = (function () {
           cancel(); if (G.quitToMenu) G.quitToMenu();
           // say() wrote into the hidden lobby: tell the player on the menu they land on (H30).
           if (G.announce) G.announce("COULD NOT START THE RACE — BACK TO MENU", 4, "info");
-        }
+        } else renderRoom();   // room still up: un-grey START (#10474)
         return;
       }
       const started = G.netPlay.start({
