@@ -87,9 +87,12 @@ export function optionKind(value) {
   return "condition";
 }
 
-const ASSERTS = /\b(?:assert|expect|t\.(?:assert|plan|skip|todo))\b|\bthrow\b/;
+// `return noListing(t)`: a returned call handed the test context skips or fails through it (sim-bytecode-budget).
+const ASSERTS = /\b(?:assert|expect|t\.(?:assert|plan|skip|todo))\b|\bthrow\b|\breturn\s+[\w$.]+\(\s*t\s*[,)]/;
+// `if (…) return`, `if (…) return v`, `if (…) { return; }` / `{ return v; }` — a returned assert or t.skip is ASSERTS'.
+const EARLY = /^\s*if\s*\(.*\)\s*(?:return\b[^;{}]*|\{\s*return\b[^;{}]*;?\s*\})\s*$/;
 /**
- * The first top-level `if (…) return;` (a BARE return: no value) in the body of the test that starts at
+ * The first top-level `if (…) return;` (bare, valued or braced: `return v;`, `{ return; }`, #10310 P5) in the body of the test that starts at
  * lines[i][col], when it comes before any assertion; `{line}` (0-based) or null. Only the body's own top level
  * counts (a `return` inside a nested callback returns from that callback), strings and comments are skipped, and
  * the scan stops at the first assert / expect / t.skip / throw or after 60 lines.
@@ -102,6 +105,7 @@ export function earlyReturn(lines, i, col) {
       const c = L[k];
       if (q) { if (c === "\\") k++; else if (c === q) q = null; if (depth === body) stmt += " "; continue; }
       if (c === "/" && L[k + 1] === "/") break;
+      if (c === "\\") { k++; continue; }   // outside a string only a regex literal escapes: `\[` must not open a bracket
       if (c === '"' || c === "'" || c === "`") { q = c; continue; }
       if (c === "{" || c === "(" || c === "[") {
         depth++;
@@ -109,11 +113,18 @@ export function earlyReturn(lines, i, col) {
       } else if (c === "}" || c === ")" || c === "]") {
         depth--;
         if (body >= 0 && depth < body) return null;
+        // a block closing back at body depth ends its statement: `if (c) { return; }` has no `;` of its own
+        if (c === "}" && body >= 0 && depth === body) {
+          stmt += c;
+          if (EARLY.test(stmt)) return { line: stmtLine };
+          if (ASSERTS.test(stmt)) return null;
+          stmt = ""; stmtLine = li; continue;
+        }
       }
       if (body < 0) continue;
       if (depth === body && c === ";") {
-        if (/^\s*if\s*\(.*\)\s*return\s*$/.test(stmt)) return { line: stmtLine };
         if (ASSERTS.test(stmt)) return null;
+        if (EARLY.test(stmt)) return { line: stmtLine };
         stmt = ""; stmtLine = li; continue;
       }
       if (depth >= body) { if (!stmt.trim()) stmtLine = li; stmt += c; }
@@ -127,11 +138,14 @@ export function earlyReturn(lines, i, col) {
 }
 
 const files = [];
+const SPECS = path.join(SCAN_ROOT, "tests", "specs") + path.sep;
 (function walk(dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) walk(p);
     else if (/\.(spec|test)\.(js|mjs|cjs)$/.test(e.name)) files.push(p);
+    // a plain module under tests/specs that declares tests (tests/specs/foundation/*.js, #10310 P3)
+    else if (/\.(js|mjs|cjs)$/.test(e.name) && p.startsWith(SPECS) && /^\s*(test|it|describe)(\.\w+)*\s*\(/m.test(fs.readFileSync(p, "utf8"))) files.push(p);
   }
 })(path.join(SCAN_ROOT, "tests"));
 
