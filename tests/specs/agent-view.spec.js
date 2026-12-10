@@ -815,6 +815,27 @@ test.describe("world() nextCorner", () => {
     expect(nc.note).toContain("hint");
   });
 
+  test("nextCorner stays in a corner past its first 20 m", async ({ page }) => {
+    await load(page);
+    const r = await page.evaluate(() => {
+      const c = window.__apex.trackInfo({ what: "corners" }).corners[0];
+      const total = window.__apex.trackInfo({ what: "corners" }).track.total;
+      let span = c.exitS - c.entryS; if (span < 0) span += total;
+      const mid = (c.entryS + span / 2) % total;
+      window.__apex.jump(mid / total, 30, 0);
+      const nc = window.__apex.world().nextCorner;
+      return { turn: c.turn, nc: nc.turn, status: nc.status };
+    });
+    expect(r.nc).toBe(r.turn);
+    expect(r.status.slice(0, 3)).toBe("in ");
+  });
+
+  test("no corner row overlaps its neighbour across s=0", async ({ page }) => {
+    await load(page);
+    const rows = await page.evaluate(() => window.__apex.trackInfo({ what: "corners" }).corners.map((c) => c.turn));
+    expect(new Set(rows).size).toBe(rows.length);
+  });
+
   test("the braking hint grows with speed", async ({ page }) => {
     await load(page);
     // frac 0.001 puts the Rettifilo chicane (a genuine hairpin) next. Picking a
