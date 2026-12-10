@@ -1,0 +1,1 @@
+Fixed: trackside sign boards whose face could not be placed no longer leave a bare post standing (COTA, Interlagos, Madrid, Montreal, Korea, Donington), and city towers and houses that could not be placed no longer block the buildings around them (#10152).
