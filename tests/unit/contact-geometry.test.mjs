@@ -257,7 +257,7 @@ test("pair extents share trig while preserving nonfinite yaw semantics",()=>{
   assert.ok(contact);assert.equal(contact.penLong,4.8-1);assert.equal(contact.penLat,2-.5);
   // D·DP7: unyawed pairs take the LCAR/WCAR closed form — zero trig, same pens.
   assert.equal(calls,0,`unyawed pair still paid extent trigonometry: ${calls}`);
-  // extentAngle shares bodyAngle's Number.isFinite gate: Infinity is not a
+  // bodyAngle's Number.isFinite gate sizes the extents too: Infinity is not a
   // yaw, so the pair stays on the unyawed closed form (finite pens). The old
   // `yawVis || 0` kept Infinity and wrote NaN into penLong/penLat.
   a.yawVis=Infinity;
@@ -266,7 +266,7 @@ test("pair extents share trig while preserving nonfinite yaw semantics",()=>{
   assert.equal(nonfinite.oriented,false);
 });
 
-// Infinity yawVis used to NaN both cars' prog/s through extentAngle → pairContact
+// Infinity yawVis used to NaN both cars' prog/s through bodyAngle → pairContact
 // → rear-end correction (cos/sin(Infinity)). Fixed dt, seeded poses.
 test("Infinity yawVis does not NaN car positions",()=>{
   const {collision}=setup(),a=car(0,30),b=car(4,0,.5);
