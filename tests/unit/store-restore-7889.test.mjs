@@ -214,7 +214,8 @@ test("quota notice: a refused career write the mirror committed reads as kept, n
   assert.equal(commits, 1, "the banner hears the commit");
   assert.equal(h.store.refusedMirrored(), true);
   const text = saveWarningText("QuotaExceededError", h.store.refusedMirrored());
-  assert.equal(text, "Storage is full, but this device's backup copy has your progress; it comes back the next time the game opens (QuotaExceededError).");
+  assert.equal(text, "Storage is full, but your latest progress was copied to this device's backup; the game tries to restore it the next time it opens (QuotaExceededError).",
+    "#10468 M3: the restore can skip a row, so the copy is promised, not the restore");
   // A later refused key that the mirror does not cover turns it back to lost.
   h.store.write("career.driver.0", { money: 78 });
   assert.equal(h.store.refusedMirrored(), false, "a newer refused value is not committed yet");

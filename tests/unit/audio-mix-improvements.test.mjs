@@ -229,3 +229,16 @@ test('MY TRACKS IndexedDB: a lost connection reopens once and the write lands; v
   assert.equal(idb.disk.opens.length, 3);
   assert.equal(L.available(), true);
 });
+test('one non-Blob record skips only that track; the rest of the library stays usable (#10166 F-M6)', async () => {
+  const added = [], made = [];
+  const ctx = vm.createContext({ Log: { info() {}, warn() {} }, GameAudio: { addTracks: (e) => added.push(...e), tracks: () => [] }, document: { readyState: 'loading', getElementById: () => null, addEventListener() {} }, setTimeout, clearTimeout,
+    URL: { createObjectURL: (b) => { if (!(b instanceof Blob)) throw new TypeError('Overload resolution failed.'); const u = 'blob:' + made.length; made.push(u); return u; }, revokeObjectURL() {} },
+    indexedDB: { open() { const request = {}; queueMicrotask(() => { request.result = { close() {}, transaction: () => ({ objectStore: () => ({ getAll() { const r = {}; queueMicrotask(() => { r.result = [{ id: 1, name: 'one', blob: new Blob(['a']), size: 1, added: 1 }, { id: 2, name: 'bad', blob: { not: 'a blob' }, size: 1, added: 2 }, { id: 3, name: 'three', blob: new Blob(['c']), size: 1, added: 3 }]; r.onsuccess(); }); return r; } }) }) }; request.onsuccess(); }); return request; } } });
+  ctx.window = ctx;
+  seedGameAudioSignalBridge(ctx);
+  vm.runInContext(read('js/audio/music-db.js'), ctx, { filename: absSrc('js/audio/music-db.js') }); vm.runInContext(read('js/audio/music-lib.js'), ctx, { filename: absSrc("js/audio/music-lib.js") }); const L = ctx.MusicLib; await L.init();
+  assert.equal(L.available(), true, 'the library stays usable');
+  assert.equal(L.count(), 2);
+  assert.deepEqual(copy((await L.list()).map((t) => t.id)), [1, 3]);
+  assert.deepEqual([...new Set(added.map((e) => e.id))], ['user:1', 'user:3'], 'only the good records reach the playlist');
+});

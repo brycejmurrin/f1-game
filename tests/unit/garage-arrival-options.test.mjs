@@ -69,3 +69,19 @@ test('each named select shows its saved off-grid value (#10206 m6)', () => {
   assert.equal($('ga-zoom').children.filter((o) => o.dataset.offGrid).length, 0, 'back on a step: the SAVED option goes');
   assert.equal($('ga-zoom').value, '6');
 });
+
+test('a saved Blender crew pick survives read→save while GarageCrewChoreo is absent (#10170)', () => {
+  const { A } = load();
+  const once = A.settings({ enterCrew: 'blender-x', leaveCrew: 'blender-y', homeCrew: 'blender-z' });
+  assert.deepEqual([once.enterCrew, once.leaveCrew, once.homeCrew], ['blender-x', 'blender-y', 'blender-z']);
+  const twice = A.settings(once);
+  assert.equal(twice.enterCrew, 'blender-x', 'read→save keeps the stored crew id');
+  assert.equal(A.settings({ enterCrew: '__proto__', leaveCrew: 'bad id!' }).enterCrew, A.DEFAULT.enterCrew);
+  assert.equal(A.settings({ leaveCrew: 'bad id!' }).leaveCrew, A.DEFAULT.leaveCrew);
+});
+
+test('applyStyle ignores prototype keys (#10170 re-review)', () => {
+  const { A } = load();
+  const base = A.settings({ angle: 'left' });
+  for (const id of ['toString', 'constructor', '__proto__']) assert.deepEqual(A.applyStyle(base, id), base, id);
+});

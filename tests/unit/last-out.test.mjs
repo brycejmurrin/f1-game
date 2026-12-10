@@ -120,7 +120,13 @@ test("the gate: a one-off race only, and start() trims to 10 (player kept) or cl
     assert.ok(!LastOut.on({ ...G, [k]: v }), `${k}=${v} is not LAST OUT`);
   }
   assert.ok(!LastOut.on({ ...G, netPlay: { active: () => true } }), "a VS FRIEND room is not LAST OUT");
+  const jumpIn = { ...G, realRace: { status: () => ({ active: true }), isWatch: () => false } };
+  assert.ok(!LastOut.on(jumpIn), "a Data Hub JUMP IN real race is not LAST OUT");
+  assert.ok(!LastOut.on({ ...G, realRace: { status: () => ({ active: true }), isWatch: () => true } }), "a watched real race is not LAST OUT");
+  assert.ok(LastOut.on({ ...G, realRace: { status: () => ({ active: false }), isWatch: () => false } }), "an idle real race stub leaves LAST OUT on");
   const player = { code: "YOU" }, cars = [...Array.from({ length: 8 }, (_, i) => ({ code: "A" + i })), player, ...Array.from({ length: 5 }, (_, i) => ({ code: "B" + i }))];
+  assert.equal(LastOut.start(jumpIn, cars, player), cars, "JUMP IN: no trim");
+  assert.equal(LastOut.run, null, "JUMP IN: no clock");
   const t = LastOut.start(G, cars, player);
   assert.equal(t.length, 10); assert.equal(t[0], player); assert.ok(LastOut.run, "the clock is armed");
   assert.equal(LastOut.start(G, cars, player, true), cars, "a lobby-owned build keeps the entire field before NetPlay starts");

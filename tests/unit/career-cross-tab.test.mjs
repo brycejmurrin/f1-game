@@ -1101,7 +1101,7 @@ test("#10317: a Home Screen app busy at boot acquires the lock on the next visib
   assert.equal(JSON.parse(a.disk.get("apex26.career.driver.0")).money, 5151);
 });
 
-test("#10317: a Home Screen app whose lock is still held on return stays busy and asks only once", async () => {
+test("#10468: a Home Screen app whose lock is still held on return retries on the next return", async () => {
   const locks = writerLocks(), aLocks = locks.client(), clock = writerClock();
   const a = load({ navigator: { locks: aLocks } }); await a.store.mirror.ready;
   const doc = appDocument();
@@ -1109,10 +1109,59 @@ test("#10317: a Home Screen app whose lock is still held on return stays busy an
     window: { addEventListener() {}, matchMedia: (q) => ({ matches: q === "(display-mode: standalone)" }) } });
   await settle(); clock.deadline(); await b.store.mirror.ready;
   assert.equal(b.store.careerWriter.standalone, true, "display-mode: standalone counts as the app");
-  doc.fire("visible"); await settle();
+  doc.fire("visible"); doc.fire("visible"); doc.fire("visible"); await settle();
   assert.equal(b.store.careerWriter.state, "busy");
+  assert.equal(b.store.careerWriter.retries, 4, "a burst of visible events spends one of the five retries");
   aLocks.close(); doc.fire("visible"); await settle();
-  assert.equal(b.store.careerWriter.state, "busy", "the one retry is spent");
+  assert.equal(b.store.careerWriter.state, "owned", "a second return retries and owns (#10468 M1)");
+  assert.equal(b.store.careerWriter.retries, 0, "owned: no retry left armed");
+});
+
+test("#10468: the app's retries are capped; once spent the notice says close and reopen", async () => {
+  const locks = writerLocks(), clock = writerClock();
+  locks.client().request("apex26-career-writer", { mode: "exclusive", ifAvailable: true }, () => new Promise(() => {}));
+  const doc = appDocument();
+  const h = load({ navigator: { locks: locks.client(), standalone: true }, document: doc, AbortController, ...clock });
+  const before = doc.fns.size;
+  await settle(); clock.deadline(); await h.store.mirror.ready;
+  h.Career.load();
+  const { screen, dom } = careerScreen(h);
+  screen.openHub();
+  const held = "Career saves are still held by the app's previous launch. ";
+  const tail = " You can still read and export your saves here.";
+  assert.equal(dom.byId("cr-writer-status").textContent, held + "Switch away from the app and back to try again, or close and reopen it." + tail);
+  for (let i = 0; i < 5; i++) { doc.fire("hidden"); doc.fire("visible"); await settle(); }
+  assert.equal(h.store.careerWriter.state, "busy");
+  assert.equal(h.store.careerWriter.retries, 0);
+  assert.equal(doc.fns.size, before, "the spent retry listener is gone");
+  assert.equal(dom.byId("cr-writer-status").textContent, held + "Close the app fully and reopen it to try again." + tail,
+    "the notice no longer promises a retry that cannot happen");
+});
+
+test("#10468: controls disabled by a busy start come back when the app regains the lock", async () => {
+  const locks = writerLocks(), aLocks = locks.client(), clock = writerClock();
+  const a = load({ navigator: { locks: aLocks } }); await a.store.mirror.ready;
+  const doc = appDocument();
+  const h = load({ disk: a.disk, navigator: { locks: locks.client(), standalone: true }, document: doc, AbortController, ...clock });
+  await settle(); clock.deadline(); await h.store.mirror.ready;
+  h.Career.load();
+  const { screen, dom } = careerScreen(h);
+  // A real element's textContent = "" drops its children; mini-dom keeps them.
+  for (const id of ["cr-left", "cr-right"]) {
+    const n = dom.byId(id);
+    Object.defineProperty(n, "textContent", { configurable: true, get: () => "", set: (v) => { if (v === "") n.children.length = 0; } });
+  }
+  screen.openSlots("title");
+  const buttons = () => dom.byId("cr-left").querySelectorAll("button").concat(dom.byId("cr-right").querySelectorAll("button"))
+    .filter((n) => n.getAttribute("data-cr-act") !== "export");
+  assert.ok(buttons().length > 0 && buttons().every((n) => n.disabled), "busy: every slot control is disabled");
+  assert.equal(dom.byId("cr-garage").disabled, true);
+  doc.fire("hidden"); aLocks.close(); await settle();
+  doc.fire("visible"); await settle(); await h.store.mirror.ready; await settle();
+  assert.equal(h.store.careerWriter.state, "owned");
+  assert.equal(dom.byId("cr-left").querySelectorAll("#cr-writer-status").length, 0, "the busy notice is gone");
+  assert.ok(buttons().length > 0 && buttons().every((n) => !n.disabled), "slot controls are enabled again");
+  assert.equal(dom.byId("cr-garage").disabled, false);
 });
 
 test("#10317: a browser tab never arms the visible retry", async () => {

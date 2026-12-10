@@ -3,7 +3,6 @@
   "jobs": 4,
   "ms": {
     "tests/unit/a11y-label-in-name.test.mjs": 80,
-    "tests/unit/a11y-loading-hint.test.mjs": 160,
     "tests/unit/a11y-pwa-pass.test.mjs": 15400,
     "tests/unit/aero-defaults-2026.test.mjs": 1200,
     "tests/unit/aero-flap-travel.test.mjs": 1100,
