@@ -67,13 +67,14 @@ test("G1: a trace tick whose refillTexture throws leaves liveTex null, frees the
   assert.equal(log.once(prev), 1);
 });
 
-test("G1: a trace tick whose fresh upload fails frees the old handle once and leaves the slot for uploadLive", () => {
+test("G1: a trace tick whose fresh upload fails keeps the last working handle", () => {
   const prev = { id: "prev" }, log = freeLog();
   const c = traceCtx(prev, log, { refillTexture: () => false, createTexture: () => null });
   vm.runInContext(sceneSlice(), c, { filename: absSrc(SCENE) });
   c.tickTrace({}, 2000);
-  assert.equal(c.liveTex, null);
-  assert.equal(log.once(prev), 1);
+  assert.equal(c.liveTex, prev);
+  assert.equal(c.traceFail, 1);
+  assert.equal(log.freed.length, 0);
 });
 
 test("G1: a trace tick that refills in place keeps the handle and resets traceFail", () => {

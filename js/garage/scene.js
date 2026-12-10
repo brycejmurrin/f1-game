@@ -1256,20 +1256,23 @@ function uploadLive(team, liv, ctx, now) {
     liveFail++; liveRetryAt = now + 1000; liveTex = null; Log.warn("game", `GarageScene live atlas failed: ${e && e.message}`); }
 }
 // Trace tick: refill in place (subrect #7945 m1, then whole atlas), else upload. A throwing refill frees the
-// handle (#7339), so the slot is null until it succeeds; on a failure uploadLive rebuilds it (#10171).
+// handle (#7339): the slot is null across it and uploadLive rebuilds it (#10171). Other failures keep the last handle.
 function tickTrace(liv, now) {
   const p = liveTex;
-  lastTrace = now; liveTex = null;
+  let r = 0;
+  lastTrace = now;
   try {
     paintTrace(liveCanvas, liv, now);
-    const t = _gfx.refillTexture && (_gfx.refillTexture(p, traceRegion(), TRACE) || _gfx.refillTexture(p, liveCanvas))
-      ? p : _gfx.createTexture(liveCanvas);
+    liveTex = null; r = 1;
+    const f = _gfx.refillTexture && (_gfx.refillTexture(p, traceRegion(), TRACE) || _gfx.refillTexture(p, liveCanvas));
+    r = 0;
+    const t = f ? p : _gfx.createTexture(liveCanvas);
     if (!t || t._phase === 4) throw new Error("trace upload: no handle");
     if (t !== p && _gfx.freeTexture) _gfx.freeTexture(p);
     liveTex = t;
     traceFail = 0;
   } catch (e) {
-    if (_gfx.freeTexture) _gfx.freeTexture(p);
+    if (!r) liveTex = p; else if (_gfx.freeTexture) _gfx.freeTexture(p);
     traceFail++;
     Log.warn("game", `GarageScene live trace failed: ${e && e.message}`);
   }
