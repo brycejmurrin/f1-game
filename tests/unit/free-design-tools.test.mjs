@@ -9,6 +9,7 @@ import {screenshotReview,localImage,tokenHTML} from '../../tools/ui/design-evide
 import {checkCatalog,checkHostedCanary,normalizeHostName} from '../../tools/mcp/check-chat-contract.mjs';
 import {createEvidenceCompare} from '../../tools/mcp/apex-evidence-compare.mjs';
 import {BROWSER_STATUS,CONTRACT,createGateway,GATEWAY_TOOLS,UPSTREAMS,RELEASE,TIMING_META,OUTCOME_META} from '../../tools/mcp/chat-gateway.mjs';
+import {BROWSER_LEASE_META, BROWSER_WRAPPER_META} from '../../tools/mcp/apex-job-browser-policy.mjs';
 import {DebugSession} from '../../tools/mcp/js-debugger-session.mjs';
 import {callTool as callDebugger} from '../../tools/mcp/js-debugger-mcp.mjs';
 import {FakeCdp} from '../helpers/js-debugger-rig.mjs';
@@ -1567,6 +1568,138 @@ test('independent browser wrappers atomically reserve one Apex slot until actual
     assert(!(await call(playwright)).isError, 'the other wrapper reserves once the lock is free');
     assert.equal(JSON.parse(fs.readFileSync(lock, 'utf8')).tool, 'playwright-official');
   } finally { await Promise.allSettled(peers.map(peer => peer.close())); }
+});
+
+for (const [family, other, listing, listArgs] of [
+  ['playwright-official', 'chrome-devtools', 'browser_tabs', {action: 'list'}],
+  ['chrome-devtools', 'playwright-official', 'list_pages', {}],
+]) {
+  test(`gateway reconciles managed ${family} ownership through the exact wrapper lease (#9856)`, {timeout: 45000}, async t => {
+    const {readLock, lockPayload} = await import('../../tools/mcp/job-admission.mjs');
+    const dir = fixture(t), lock = path.join(dir, 'browser.lock');
+    const script = path.join(root, 'tools/mcp/output-level-mcp.mjs');
+    const mockBrowser = browserPeer.replace(
+      "['open', 'browser_close']", "['open', 'browser_close', 'browser_tabs', 'list_pages', 'release_browser']",
+    ).replace("params.name + ' dispatched ' + ++calls",
+      "params.name + ' dispatched ' + ++calls + (params.name === 'open' ? 'x'.repeat(32000) : '')");
+    const peers = [];
+    async function openPeer(server, env = {}) {
+      const client = new Client({name: 'browser-receipt-fixture', version: '1'});
+      peers.push(client);
+      await client.connect(new StdioClientTransport({command: process.execPath,
+        args: [script, '--server', server, '--', process.execPath, '-e', mockBrowser], cwd: dir, stderr: 'pipe',
+        env: {APEX_BROWSER_LOCK: lock, APEX_BROWSER_IDLE_MS: '0', APEX_PW_CDP: '', APEX_CDT_BROWSER_URL: '', ...env}}));
+      return client;
+    }
+    const gateway = await createGateway({connect: async name => {
+      if ([family, other].includes(name)) return openPeer(name);
+      return {...mockUpstream(),
+        listTools: async () => ({tools: [{...probeTool, name: 'apex_status'}]}),
+        callTool: async () => mcpBody({...idleApex, lock: readLock(lock, {includeLeaseId: true})}),
+      };
+    }});
+    const call = (tool, args = {}, mode = family) =>
+      gateway.call({name: mode.replaceAll('-', '_') + '__' + tool, arguments: args});
+    const status = () => gateway.call({name: BROWSER_STATUS,
+      arguments: {target: family === 'playwright-official' ? 'playwright' : 'devtools'}})
+      .then(result => result.structuredContent);
+    try {
+      const foreign = await openPeer(family);
+      await foreign.listTools();
+      assert.equal((await call(listing, listArgs)).isError, undefined);
+      assert.equal((await status()).owner, null, 'unowned managed listing claims nothing');
+      assert.equal(fs.existsSync(lock), false);
+      await foreign.callTool({name: 'open'});
+      const original = fs.readFileSync(lock, 'utf8');
+      assert.equal((await call('open')).isError, true);
+      assert.equal((await status()).owner, null, 'foreign refusal proves no dispatch');
+      assert.equal((await status()).blocker, 'host_browser_lock');
+      assert.equal((await call('_release_browser')).structuredContent.lock.held, true);
+      assert.equal(fs.readFileSync(lock, 'utf8'), original, 'unowned releases cannot touch another wrapper');
+      await foreign.close();
+
+      const acquired = await call('open');
+      assert.equal(acquired.structuredContent.outputLevel, 'compact');
+      const current = await status();
+      assert.equal(current.readiness, 'ready', 'compaction retains the matching lease');
+      assert.equal((await call(listing, listArgs)).isError, undefined);
+      assert.equal((await status()).ownerReceipt, current.ownerReceipt, 'current owner listing preserves the receipt');
+      assert.equal((await call('release_browser')).isError, undefined, 'upstream collision is an ordinary tool');
+      assert.equal((await status()).ownerReceipt, current.ownerReceipt);
+      assert.equal((await call('_release_browser')).structuredContent.lock.held, false);
+      assert.equal((await status()).owner, null);
+      assert.equal((await call('open', {}, other)).isError, undefined, 'the other mode can acquire');
+      await gateway.call({name: RELEASE});
+
+      await call('open');
+      const replacement = lockPayload(family);
+      fs.writeFileSync(lock, JSON.stringify(replacement));
+      assert.equal((await status()).blocker, 'host_browser_lock', 'same family is not same lease');
+      const staleRelease = await call('_release_browser');
+      assert.equal(staleRelease.structuredContent.lock.held, true);
+      assert.equal(JSON.parse(fs.readFileSync(lock)).token, replacement.token);
+      assert.equal((await call('open', {}, other)).isError, true);
+    } finally { await gateway.close(); await Promise.allSettled(peers.map(peer => peer.close())); }
+  });
+}
+
+test('gateway requires positive managed release proof and preserves external CDP admission (#9856)', async () => {
+  const leaseId = 'a'.repeat(64), calls = [];
+  let lock = idleApex.lock, openingLost = true, releasingLost = false, releaseReceipt, releaseBody;
+  const managed = (name, kind) => ({...probeTool, name, _meta: {[BROWSER_WRAPPER_META]: kind}});
+  const gateway = await createGateway({connect: async family => ({
+    ...mockUpstream(),
+    listTools: async () => ({tools: family === 'apex-tools' ? [{...probeTool, name: 'apex_status'}]
+      : family === 'chrome-devtools' ? [managed('open', 'managed'), managed('_release_browser', 'release')]
+      : [{...probeTool, name: 'browser_tabs'}]}),
+    callTool: async ({name}) => {
+      calls.push(name);
+      if (name === 'apex_status') return mcpBody({...idleApex, lock});
+      if (name === 'open') {
+        if (openingLost) throw new Error('transport lost');
+        lock = {held: true, tool: 'chrome-devtools', leaseId};
+        return {...probeResult, _meta: {[BROWSER_LEASE_META]: {state: 'reserved', leaseId}}};
+      }
+      if (name === '_release_browser') {
+        if (releasingLost) throw new Error('release transport lost');
+        return {...mcpBody(releaseBody), _meta: {[BROWSER_LEASE_META]: releaseReceipt}};
+      }
+      return probeResult;
+    },
+  })});
+  const open = () => gateway.call({name: 'chrome_devtools__open'});
+  const release = () => gateway.call({name: 'chrome_devtools___release_browser'});
+  const externalList = () => gateway.call({name: 'playwright_official__browser_tabs', arguments: {action: 'list'}});
+  const status = () => gateway.call({name: BROWSER_STATUS, arguments: {target: 'devtools'}}).then(result => result.structuredContent);
+  try {
+    await assert.rejects(open(), /transport lost/);
+    assert.equal((await status()).blocker, 'gateway_browser_outcome_unknown');
+    assert.equal((await status()).owner.family, 'chrome-devtools');
+    assert.equal((await externalList()).isError, true, 'an external CDP listing still needs admission');
+    assert.ok(!calls.includes('browser_tabs'));
+    await gateway.call({name: RELEASE});
+    assert.equal((await externalList()).isError, undefined);
+    await gateway.call({name: RELEASE});
+
+    openingLost = false;
+    await open();
+    const current = await status();
+    releaseReceipt = {state: 'released', leaseId};
+    releaseBody = {ok: false, lock: {held: true}, survivors: [1234]};
+    await release();
+    releasingLost = true;
+    await assert.rejects(release(), /release transport lost/);
+    releasingLost = false;
+    releaseReceipt = {state: 'released', leaseId: 'b'.repeat(64)};
+    releaseBody = {ok: true, lock: {held: false}};
+    await release();
+    assert.equal((await status()).ownerReceipt, current.ownerReceipt);
+    assert.equal((await externalList()).isError, true);
+    releaseReceipt = {state: 'released', leaseId};
+    lock = idleApex.lock;
+    await release();
+    assert.equal((await status()).owner, null, 'only the matching free receipt clears the owner');
+  } finally { await gateway.close(); }
 });
 
 test('a second browser wrapper waits for a managed capture survivor and refuses unknown cleanup', {timeout:15000}, async t => {
