@@ -62,7 +62,8 @@ concurrency:
 jobs:
   specs:
     name: Failed specs on the train's base
-    runs-on: ubuntu-latest
+    # ubuntu-24.04, not -latest: 26.04 lacks the --with-deps font packages (#10605). Re-measure-by: 2027-03-10.
+    runs-on: ubuntu-24.04
     # merge-train waits BASE_RUN_MAX_MIN (45) for a verdict; a run past it is read by nobody.
     timeout-minutes: 40
     steps:

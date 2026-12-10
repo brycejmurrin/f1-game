@@ -10,6 +10,7 @@
 //   node tools/ci/sync-pr.mjs <branch> --force-clean-behind     # sync although needs-sync.mjs says `no`
 //   node tools/ci/sync-pr.mjs <branch> --onto-red-tip           # sync although needs-sync says `tip-red` (the deploy:red fixer only, #5425)
 //   node tools/ci/sync-pr.mjs <branch> --resume --from=<stage>   # re-verify the kept sync-pr-<branch>
+//   node tools/ci/sync-pr.mjs <branch> --leave-conflict          # on real conflicts: hand back the merge in progress on <branch>
 //   node tools/ci/sync-pr.mjs <branch> --stop                    # stop that branch's running sync (whole process tree; no pkill -f)
 //   --wait-load=<min>  wait up to N min (default 9, max 590 s) for loadavg < 2.8 (0 = refuse at once)
 //
@@ -189,7 +190,7 @@ export function runStages(stages, { from = null, run = runStage } = {}) {
   return { ok: true };
 }
 
-export const KNOWN_FLAGS = ["--plan", "--push", "--resume", "--force-clean-behind", "--onto-red-tip", "--stop", "--verify", "--from", "--wait-load"];
+export const KNOWN_FLAGS = ["--plan", "--push", "--resume", "--force-clean-behind", "--onto-red-tip", "--leave-conflict", "--stop", "--verify", "--from", "--wait-load"];
 function usage() { console.log(USAGE); }
 export const USAGE = [
     "usage: node tools/ci/sync-pr.mjs <branch> [--plan] [--push] [--verify=none|fast|full] [--resume [--from=<stage>]]",
@@ -204,6 +205,8 @@ export const USAGE = [
     "  --force-clean-behind  sync although needs-sync.mjs says `no` (clean-behind is not a reason; exit 4 without it;",
     "            when overriding `no`, prints a loud WARNING — sync only for conflict|union-conflict|github-dirty|stale-red|retest-refused|gate-refused|tip-crossed)",
     "  --onto-red-tip  sync although needs-sync.mjs says `tip-red` (the deploy tip is red on code): the fixer's own branch only (exit 5 without it)",
+    "  --leave-conflict  on real (hand-written) conflicts, check out <branch> itself with the merge IN PROGRESS and print",
+    "            the unmerged files and the commit command, instead of aborting back to where you started (#10557)",
     "  --resume  re-verify the kept sync-pr-<branch> (no fetch, no merge); --from=<stage> starts at that stage",
     "  --stop    stop a live sync of <branch> (its registered run); --wait-load=<min> waits up to <min> (default 9, max 590 s) for loadavg < 2.8, 0 refuses at once",
     "  An unknown --flag prints this usage and exits 2, before any fetch.",
@@ -330,10 +333,37 @@ export function keepBranchFragment(prBranch, localBranch, ref, { readGit = git, 
   return done;
 }
 
+/** The lines --leave-conflict prints after handing back a conflicted merge on `prBranch`. Pure. */
+export function conflictHandback(prBranch, files) {
+  return [
+    `merge LEFT IN PROGRESS on ${prBranch} (MERGE_HEAD kept, the deploy tip merged in); unmerged files (${files.length}):`,
+    ...files.map((f) => `  ${f}`),
+    "resolve: keep BOTH sides' intent in each hand-written file; a generated file: fix its source, then npm run gen (AGENTS.md rule 11)",
+    "commit:  git add -A && git commit --no-edit   (timeout 300000; the pre-commit hook runs test:guards)",
+    `then:    node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg (and its wait: line), then git push -u ${REMOTE} ${prBranch}`,
+  ];
+}
+
+/** --leave-conflict (#10557): after mergeDeployTip refused real conflicts (and aborted), re-run the merge where the owner
+ *  resolves it: `prBranch` itself, reset to the sync attempt `fromBranch` (the PR head plus any pre-merge tip cure; a
+ *  local `prBranch` with commits origin lacks was already refused, exit 6), with MERGE_HEAD kept. `fromBranch` is
+ *  deleted. → { conflicted, merged, lines }. Throws when the merge refuses to start. `readGit`, `tipRef` injectable. */
+export function leaveConflict(prBranch, fromBranch, readGit = git, tipRef = `${REMOTE}/${DEPLOY_BRANCH}`) {
+  must(readGit(["checkout", "-q", "-B", prBranch, fromBranch]), `check out ${prBranch}`);
+  readGit(["branch", "-q", "--set-upstream-to", `${REMOTE}/${prBranch}`]);   // best effort: the fixture has no remote
+  if (fromBranch !== prBranch) readGit(["branch", "-q", "-D", fromBranch]);
+  const r = readGit(["merge", "--no-edit", tipRef]);
+  if (r.code === 0) return { conflicted: [], merged: true, lines: [`merged ${tipRef} into ${prBranch} cleanly this time — verify, then git push -u ${REMOTE} ${prBranch}`] };
+  if (readGit(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).code !== 0)
+    throw new Error(`git merge refused to start on ${prBranch} (exit ${r.code}): ${(r.err || r.out || "no output").split("\n")[0]}`);
+  const conflicted = readGit(["diff", "--name-only", "--diff-filter=U"]).out.split("\n").filter(Boolean);
+  return { conflicted, merged: false, lines: conflictHandback(prBranch, conflicted) };
+}
+
 export async function main() {
   if (flag("--help") || flag("-h")) { usage(); return 0; }
   if (!branch) { usage(); return 1; }
-  const unknown = argv.find((a) => a.startsWith("-") && !["--plan", "--push", "--resume", "--force-clean-behind", "--onto-red-tip", "--stop"].includes(a) && !/^--(verify|from|wait-load)=/.test(a));
+  const unknown = argv.find((a) => a.startsWith("-") && !["--plan", "--push", "--resume", "--force-clean-behind", "--onto-red-tip", "--leave-conflict", "--stop"].includes(a) && !/^--(verify|from|wait-load)=/.test(a));
   if (unknown || argv.filter((a) => !a.startsWith("-")).length !== 1) throw new Error(`Invalid arguments${unknown ? ": " + unknown : ""}`);
   if (flag("--plan") && flag("--push")) throw new Error("--plan cannot be combined with --push");
   let verify = opt("--verify") ?? "fast";
@@ -434,6 +464,13 @@ export async function main() {
     if (e.keepMerge) {
       const kept = keepBranchFragment(branch, localBranch, headAtStart);
       if (kept.length) log(`ratchet fragment as the branch had it: ${kept.join(", ")}; finish the merge with APEX_RATCHET_BRANCH=${branch} so the hook books into it`);
+    }
+    if (flag("--leave-conflict") && !resume && /real conflicts/.test(e.message)) {
+      try {
+        const h = leaveConflict(branch, localBranch);
+        for (const line of h.lines) log(line);
+        return h.merged ? 0 : 1;
+      } catch (e2) { log(`--leave-conflict could not hand the merge back: ${e2.message}`); }
     }
     log(returnTo(startedOn, localBranch, git, { keepMerge: !!e.keepMerge }).line + (e.keepMerge ? "" : " — fix, then either re-run or push it yourself."));
     if (e.resume) log(`resume from the stopped stage: ${e.resume}`);

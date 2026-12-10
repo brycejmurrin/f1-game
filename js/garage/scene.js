@@ -1239,7 +1239,9 @@ function uploadLive(team, liv, ctx, now) {
     // same 512² atlas again immediately, including synchronous phone mipmaps.
     if ((!ctx || ctx.ambient !== false) && !(ctx && ctx.studio) && traceFail < 3) {
       lastTrace = ctx && Number.isFinite(ctx.sceneNow) ? ctx.sceneNow : now;
-      try { paintTrace(liveCanvas, liv, lastTrace); traceFail = 0; }
+      // No traceFail reset here: only a trace tick that uploads clears it, so a refill that always throws
+      // stops at three strikes instead of a full re-upload every tick (#10500).
+      try { paintTrace(liveCanvas, liv, lastTrace); }
       catch (e) { traceFail++; Log.warn("game", `GarageScene live trace failed: ${e && e.message}`); }
     }
     const prev = liveTex;

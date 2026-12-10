@@ -27,12 +27,12 @@ dance entirely when you already intend to publish.
 
 ## Hand-written conflicts (prose, a help sheet, a ratchet's FORM)
 
-`sync-pr` runs `merge --abort`, prints `real conflicts … resolve by hand` (a
-`(moved to <path>)` tag = re-apply their edit there) and returns you to the
-branch you started on; `sync-pr-<branch>` is left as an unmerged copy of the
-PR head, so inspect it before removing or renaming it. Then, in order:
-`pr-board.mjs` if the base file is not yours → `git checkout <branch> &&
-git merge origin/claude/f1-game-project-26h3ng` → keep BOTH sides' intent in
-each hand-written file → generated leftovers at the source + `npm run gen`
-(AGENTS.md rule 11) → `git add` / commit → `tooling-fast --changed` → plain
-`git push` (never force).
+Re-run with `--leave-conflict`: on real conflicts `sync-pr` checks out
+`<branch>` itself with the merge IN PROGRESS (MERGE_HEAD kept, the temp
+branch deleted) and prints the unmerged files (a `(moved to <path>)` tag in
+the STOPPED line = re-apply their edit there) and the exact commit, floor and
+push commands; never hand-run `git merge`. Keep BOTH sides' intent in each
+hand-written file, cure generated leftovers at the source + `npm run gen`
+(AGENTS.md rule 11), then run the printed lines (plain push, never force).
+Without the flag it aborts back to where you started and keeps
+`sync-pr-<branch>` as an unmerged copy of the PR head.

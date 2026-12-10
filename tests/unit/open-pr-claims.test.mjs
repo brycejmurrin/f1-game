@@ -326,3 +326,17 @@ test("open-pr defaults member PRs to Refs and preserves an explicit final-member
   } }).code, 0);
   assert.deepEqual(writes, [], "reopening never rewrites the existing PR body");
 });
+
+test("--goal and --plan fill Goal and Plan in the opened body, and the lane label goes on in the same call (#10571)", () => {
+  const { body } = initBody(TPL, { ...BCTX, goal: "Ship the thing.", plan: "first step; second step" });
+  const ls = body.split("\n");
+  assert.deepEqual(ls.slice(ls.indexOf("## Goal") + 1, ls.indexOf("## Goal") + 3), ["Closes #42", "Ship the thing."]);
+  assert.deepEqual(ls.filter((l) => /^- \[ \] (\*\*now:\*\*|second|land:)/.test(l)).map((l) => l.slice(0, 26)), ["- [ ] **now:** first step", "- [ ] second step", "- [ ] land: add the `land`"]);
+  const f = fixture();
+  let opened;
+  const g = { calls: f.calls, call: (p, o) => (p === "pulls" && (opened = o.body.body), f.call(p, o)) };
+  assert.equal(runOpen(["--issue", "42", "--title", "T", "--goal", "Ship the thing.", "--plan", "first step;second step"], g).code, 0);
+  assert.equal(opened, body);
+  assert.deepEqual(f.calls, ["GET issues/42", "GET issues/42/comments", "GET pulls", "POST pulls", "POST issues/99/labels", "POST issues/42/comments", "POST issues/42/labels"]);
+  assert.equal(runOpen(["--issue", "42", "--title", "T", "--body-file", "b", "--goal", "x"], fixture()).code, 1, "--goal needs the default body");
+});
