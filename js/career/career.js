@@ -2002,6 +2002,7 @@ function state() {
     sponsor: sponsor(),
     offers: career.offers.length, moves: (career.moves || []).length,
     seasons: tallyOf(career).seasons,
+    ended: ended(), seasonsLeft: seasonsLeft(),
     // No other-slot count here: it read and migrated every save slot per call
     // for a field nobody read (#9462). Career.slots(flavour) when one is needed.
     slot: slotIdx, slotFlavour,

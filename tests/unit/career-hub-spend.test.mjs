@@ -80,7 +80,7 @@ function careerStub(career, state) {
     calls: [], free: false,
     slots: () => [{ flavour: "driver", i: 0, used: true, live: true }], slot: () => ({ flavour: "driver", i: 0 }),
     active: () => true, data: () => career, load: () => career, state: () => state,
-    conflicted: () => false, seasonDone: () => false, ended: () => null, seasonsLeft: () => 3,
+    conflicted: () => false, seasonDone: () => false,
     grant: (n) => { C.calls.push(["grant", n]); },
     freeMoney: (v) => { if (v !== undefined) { C.free = v; C.calls.push(["freeMoney", v]); } return C.free; },
     upgradeFacility: () => { C.calls.push(["upgradeFacility"]); return true; },

@@ -86,6 +86,7 @@ function create(G) {
   let backupReadGeneration = 0; // only the latest picker/read in this screen visit may update its review
 
   function announce(msg) { if (G.announce) G.announce(msg); }
+  const endOf = () => Career.state()?.ended || null;   // {reason, year} once the career is over (#10581)
   function saveRefused() {   // a decision Career put back (#5657)
     const st = Career.saveStatus ? Career.saveStatus() : {};
     if (st.ok !== false && st.durable !== false) return false;
@@ -643,7 +644,7 @@ function create(G) {
 
     const meters = $("cr-meters");
     meters.textContent = "";
-    if (Career.ended()) { buildEndedHub(left); return; }
+    if (endOf()) { buildEndedHub(left); return; }
     meters.append(
       meter("BALANCE", Career.freeMoney() ? "UNLIMITED" : `${I18n.n(st.money)} cr`),
       meter("REPUTATION", `${Math.round(st.rep)} / 100`),
@@ -1029,7 +1030,7 @@ function create(G) {
   function retireButton() {
     const b = el("button", "cr-card cr-record" + (armedRetire ? " armed" : ""));
     b.id = "cr-retire";
-    const left = Career.seasonsLeft();
+    const left = Career.state().seasonsLeft;
     b.append(
       el("span", "cr-record-line", left > 1 ? `${left} seasons left before the career ends`
         : "This is the final season of the career"),
@@ -1047,7 +1048,7 @@ function create(G) {
   }
   function buildEndedHub(left) {
     armedRetire = false;
-    const end = Career.ended();
+    const end = endOf();
     const card = el("div", "cr-card");
     card.id = "cr-ended";
     card.append(el("div", "cr-obj-line", end.reason === "retired"
@@ -1254,7 +1255,7 @@ function create(G) {
     const me = c ? GameStore.seasonDriverId(c.team, c.seat) : "";
     // migrateCareer / start() always give a loaded career its tally.
     const tally = (c && c.tally) || { seasons: 0, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 };
-    const end = Career.ended();
+    const end = endOf();
     const t = {
       // The year in progress counts: you are living a season, not waiting for one.
       // A finished career has none, unless it retired with races run (#10581).
@@ -1286,7 +1287,7 @@ function create(G) {
     body.textContent = "";
     if (!c) return;
     const t = careerTotals();
-    const end = Career.ended();
+    const end = endOf();
 
     // THE CAREER SUMMARY (#10581): the same record, headed by how it ended.
     if (end) {
@@ -1454,7 +1455,7 @@ function create(G) {
   $("cr-go").onclick = () => {
     if (writerRefused()) return;
     if (picking) return;
-    if (!draft && Career.active() && Career.ended()) { if (G.soundOn) GameAudio.uiSelect(); openHistory(); return; }
+    if (!draft && Career.active() && endOf()) { if (G.soundOn) GameAudio.uiSelect(); openHistory(); return; }
     if (!draft && Career.hirePending()) { $("cr-hire-heading")?.focus(); return; }
     if (G.soundOn) GameAudio.uiSelect();
     if (draft) {
@@ -1502,7 +1503,7 @@ function create(G) {
     // It bites every MY TEAM season (makeOffers returns [] for myteam) and any
     // driver season entered on a multi-year deal; a driver who must accept an
     // offer is rescued by acceptOffer's openCareer().
-    if (Career.seasonDone()) { if (!Career.rollover()) { saveRefused(); build(); return; } G.trackIdx = Career.trackIndex(); build(); if (Career.ended()) openHistory(); else openOffers(); return; }
+    if (Career.seasonDone()) { if (!Career.rollover()) { saveRefused(); build(); return; } G.trackIdx = Career.trackIndex(); build(); if (endOf()) openHistory(); else openOffers(); return; }
     G.openRaceSettings("career");
   };
   $("co-back").onclick = () => {
