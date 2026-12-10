@@ -42,11 +42,12 @@ test("1. kills by name are refused in every shell spelling; listing processes an
   for (const cmd of ["kill -9 $(pgrep -f chrome)", "pgrep -f chrome | xargs kill -9", "pgrep chrome | xargs kill", "kill $(pidof chrome)",
     "kill -9 `pgrep chrome`", "pidof chrome | xargs -r kill",
     "pgrep -f chrome | while read p; do kill $p; done", "pids=$(pgrep -f chrome); kill $pids",   // #10263 1
-    "for p in $(pidof chrome); do kill -9 \"$p\"; done"])
+    "for p in $(pidof chrome); do kill -9 \"$p\"; done", "while read p; do kill $p; done < <(pgrep chrome)",
+    "pgrep -f chrome > pids.txt; xargs kill < pids.txt"])
     refused(cmd, /pgrep|pidof/);
   for (const cmd of ["git status", "ps -eo pid,comm", 'echo "pkill -f chrome"', "pgrep -u root bash", "pgrep -fa chrome", "kill 999999",
     "grep -n pkill .claude/hooks/bash-guard.sh", "git commit -m 'stop: never pkill -f'", "cat > notes.md <<'EOF'\npkill -f chrome\nkillall node\nEOF",
-    "ps aux | grep Chrome", "kill %1"])
+    "ps aux | grep Chrome", "kill %1", "node x.js & pid=$!; pgrep -fa node; kill $pid", "pgrep -fa node 2>/dev/null; kill $!"])
     allowed(cmd);
 });
 
@@ -511,6 +512,10 @@ test("5e. the REST route rules match the normalised endpoint: a query, a fragmen
   for (const cmd of ["gh api -X POST 'repos/a/b/issues/7/labels?x=1' -f 'labels[]=lane:claude'", "gh api -X DELETE 'repos/a/b/issues/7/labels/x#y'",
     "gh api 'repos/a/b/issues/7/comments?x=1' -f body='CI note: green'", "gh api 'repos/a/b/pulls/7?x=1'"])
     allowed(cmd);
+  for (const ep of ["/graphql", "graphql/", "GRAPHQL", "'graphql?x=1'", "https://api.github.com/graphql"]) {
+    refused(`gh api ${ep} -f query='mutation { addLabelsToLabelable(input:{}) { clientMutationId } }'`, /GraphQL mutation/);
+    refused(`gh api ${ep} -f query='mutation { mergePullRequest(input:{}) { clientMutationId } }'`);
+  }
 });
 
 test("3c. force and --no-verify pushes are refused past git's global options; a plain push and reads pass", () => {
@@ -529,6 +534,9 @@ test("2e. a subagent's write through git checkout / restore / update-index or ch
     `git -C . restore --staged --worktree ${f}`, `git update-index --chmod=-x ${f}`, `chmod -x ${f}`, `chmod 644 ${f}`, `chmod a-x ${f}`];
   for (const f of [".githooks/pre-commit", ".claude/hooks/bash-guard.py", ".claude/settings.json"])
     for (const cmd of forms(f)) refused(cmd, /cannot write/, SUB);
-  for (const cmd of [...forms("js/core/log.js"), "git checkout -b claude/x", "git restore --help"]) allowed(cmd, SUB);
+  for (const cmd of ["git checkout HEAD -- .claude", "git checkout .", "git restore .", "git restore --source=HEAD~1 -- tools",
+    "git checkout HEAD~1 -- ./", "git restore :/"]) refused(cmd, /cannot write/, SUB);
+  for (const cmd of [...forms("js/core/log.js"), "git checkout -b claude/x", "git restore --help", "git checkout main",
+    "git restore js", "git checkout HEAD -- tools/ci"]) allowed(cmd, SUB);
   allowed("chmod -x .githooks/pre-commit");                                                  // the main session's own call
 });

@@ -58,6 +58,8 @@ SUB_HOW = ("a subagent never starts a browser run (AGENTS.md §Verification 10):
 CHROME = re.compile(r"^(chrome|chromium|chromium-browser|google-chrome(-\w+)?|headless_shell|chrome-headless-shell|chrome-linux\d*)$")
 GUARD_FILES = re.compile(r"(^|/)(\.claude/(hooks/|settings(\.local)?\.json$|allow-[\w-]+$)|\.githooks/|tools/hooks/|"
                          r"\.mcp\.json$|\.cursor/hooks|\.codex/hooks)")
+GUARD_ROOTS = [".claude/hooks/", ".claude/settings.json", ".githooks/", "tools/hooks/", ".mcp.json", ".cursor/hooks",
+               ".codex/hooks"]
 
 
 def refuse(msg):
@@ -127,7 +129,17 @@ def write_targets(c):
         if sub in ("checkout", "restore", "update-index"):
             # their path arguments are rewritten from a rev or the index (or have their mode changed); a rev or
             # branch name is never a guarded path, so every positional word counts
-            out += [x for x in gargs if not x.startswith("-")]
+            for x in gargs:
+                if x.startswith("-"):
+                    continue
+                out.append(x)
+                if sub != "update-index":
+                    # a pathspec that is the tree root or an ancestor directory of a guard root restores that root too
+                    d = re.sub(r"^(\./)+|/+$", "", x.replace("\\", "/"))
+                    if d in ("", ".", "*", ":", ":(top)"):
+                        out += GUARD_ROOTS
+                    else:
+                        out += [r for r in GUARD_ROOTS if r.startswith(d + "/")]
     return out
 
 
@@ -148,10 +160,17 @@ def rule_kill(cmds):
             refuse("pgrep / pidof piped into kill kills by name exactly as pkill does. " + KILL_HOW)
     # #10263 1: a pgrep / pidof anywhere in the call feeding a kill through a variable (`pids=$(pgrep x); kill $pids`,
     # `pgrep x | while read p; do kill $p; done`): a kill whose target is an expansion, not a literal pid or job spec.
-    if any(c.prog in ("pgrep", "pidof") for c in cmds):
+    # A pgrep / pidof feeds something when it is in a substitution, a pipeline or redirected; a bare `pgrep -fa x`
+    # printing to the terminal beside an unrelated `kill $pid` does not.
+    def feeds(c):
+        return c.nested or len(by_pipe[(c.nested, c.pipe)]) > 1 or any(op in (">", ">>", ">|", "&>", "&>>") and not t.startswith("/dev/") for op, t in c.redirs)
+    if any(c.prog in ("pgrep", "pidof") and feeds(c) for c in cmds):
         for c in cmds:
             if c.prog == "kill" and any(re.search(r"[$`]", x) for x in c.argv[1:]):
                 refuse("pgrep / pidof feeding kill through a variable kills by name exactly as pkill does. " + KILL_HOW)
+            if c.prog == "kill" and not [x for x in c.argv[1:] if not x.startswith("-")]:
+                # `xargs kill` (shellparse unwraps xargs): its pids come from stdin, here a pgrep's output
+                refuse("pgrep / pidof feeding xargs kill kills by name exactly as pkill does. " + KILL_HOW)
     for c in cmds:
         if c.prog != "kill":
             continue
@@ -348,7 +367,7 @@ def rule_commit(cmds):
         sub, args, overrides = git_split(c.argv)
         if sub == "commit" and not has_help(args) and commit_skips_hook(args):
             refuse("git commit --no-verify / -n skips .githooks/pre-commit, the one commit gate (test:guards, docs-integrity, "
-                   "the ratchet auto-raise; AGENTS.md rule 12). Commit without it; a red guard is work, not a flag.")
+                   "the ratchet auto-raise; AGENTS.md §The loop step 5). Commit without it; a red guard is work, not a flag.")
         if hookspath_write(sub, args, overrides):
             refuse("core.hooksPath is set once by the SessionStart hook / npm run prepare (.githooks); an agent never moves "
                    "or overrides it (a read is 'git config --get core.hooksPath'). Run 'npm run prepare' if commits say no hook would run.")
@@ -479,7 +498,7 @@ def rule_gh(cmds):
                            "orchestrator's explicit `-X POST` only, never force-cancel. " + ORCH_CI)
                 if method == "PUT" and any(re.search(r"pulls/\d+/merge\b", p) for p in paths):
                     refuse("no session merges (AGENTS.md §Coordination): the REST merge is the same act as gh pr merge; add the 'land' label.")
-                if "graphql" in paths[:1]:
+                if paths[:1] and normalise_endpoint(paths[0]) == "graphql":
                     if re.search(r"\b(mergePullRequest|enablePullRequestAutoMerge)\b", text):
                         refuse("no session merges or arms (AGENTS.md §Coordination): the GraphQL merge is the same act as gh pr merge; add the 'land' label.")
                     if re.search(r"\bmarkPullRequestReadyForReview\b", text):
@@ -758,9 +777,10 @@ def rest_write(path, method, fields, inp):
         wf = re.search(r"/actions/workflows/([^/]+)/dispatches$", p)
         refs = field_values(fields, inp, "ref") or []
         ref = re.sub(r"^refs/heads/", "", refs[0]) if refs else ""
-        # the same dispatch rule as github-mcp-guard.sh: ci.yml and browser-group.yml on any ref (browser-group is the bless
-        # route, which runs on the PR's own branch, skill steward §CI; Bryce 2026-12-02 ~05:00Z "Change hook"), any named
-        # workflow on the deploy branch
+        # the orchestrator's shell dispatches: ci.yml and browser-group.yml on any ref (browser-group is the bless route,
+        # which runs on the PR's own branch, skill steward §CI; Bryce 2026-12-02 ~05:00Z "Change hook"), and any named
+        # workflow on the deploy branch. github-mcp-guard.sh is narrower (ci.yml on any ref, a named workflow on the
+        # deploy branch); `gh workflow run` and the MCP trigger stay behind settings.json `ask`.
         if wf and not wf.group(1).isdigit() and (wf.group(1).lower() in ("ci.yml", "ci.yaml", "browser-group.yml", "browser-group.yaml")
                                                  or ref == "claude/f1-game-project-26h3ng"):
             return
@@ -812,7 +832,7 @@ def gh_write(c):
     group = w[0]
     if group == "api":
         endpoint, method, fields, inp = gh_api_parse(c.argv[c.argv.index("api") + 1:])
-        if endpoint == "graphql":
+        if normalise_endpoint(endpoint or "") == "graphql":
             text = graphql_text(fields, inp)
             if text is None:
                 gh_refuse("gh api graphql with a query this guard cannot read (a missing file or stdin)", "pr")
