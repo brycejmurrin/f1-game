@@ -144,8 +144,9 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // DIGEST_REDFLAG re-recorded for #7930 m11r3 (a pull-aside waits for a corridor plan scored for the current blocker):
 // the 90 s Monza field reaches the flag in a different state (APEX_PRINT_DIGEST=1). DIGEST_GRID, DIGEST_RESCUE and DIGEST_EPISODE unchanged.
 // DIGEST_REDFLAG and DIGEST_EPISODE re-recorded for #10446 F5 (see DIGEST_GRID): the three green-lap keys, and
-// their stamped values once a car has crossed the line.
-const DIGEST_REDFLAG = "75ac646aa3dccd2a76698352f7af6eb7292cf3d1d2a7c88fd14b47ddcb0ef5d9";
+// their stamped values once a car has crossed the line. DIGEST_REDFLAG again after reset() set neutralSeq = 0
+// instead of ++ (replay determinism): the stamped _glSeq values change; DIGEST_EPISODE unchanged.
+const DIGEST_REDFLAG = "bcc0d044e99be02654f3c0c7b412ec93e0d544a260a3a2ff86c56032bacd0e80";
 const DIGEST_EPISODE = "8b3ac309fac230ff7f579664fdcd9f6c3ecb96e182e5dba1caebb71c7db27a37";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),
