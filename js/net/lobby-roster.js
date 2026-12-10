@@ -258,6 +258,7 @@ const LobbyRoster = (function () {
   }
 
   return { TEAM_OF, css, span, replace, summaryRow, rosterDriverName, rosterTeamShort, rosterSeatRow,
-    cleanHello, cleanCodeProfile, heldSeat, peerSeats, heldBy, firstFreeSeat, seatMove, cleanLivery, packLivery, withLivery, peerPaint, paintField, verifyButton };
+    cleanHello, cleanCodeProfile, heldSeat, peerSeats, firstFreeSeat, seatMove, withLivery, paintField, verifyButton,
+    _test: Object.freeze({ packLivery, peerPaint }) };
 })();
 Object.freeze(LobbyRoster);

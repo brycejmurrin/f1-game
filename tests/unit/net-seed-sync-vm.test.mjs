@@ -60,6 +60,7 @@ async function hostLobby(game) {
   vm.runInContext(src("net/lobby-settings.js").replace(/^const\b/gm, "var"), context, { filename: absSrc("js/net/lobby-settings.js") });
   ensureM4(context);
   vm.runInContext(src("net/wire-schema.js") + ";globalThis.NetWire = NetWire;", context, { filename: absSrc("js/net/wire-schema.js") });
+  vm.runInContext(src("net/spectate.js") + ";globalThis.NetSpectate = NetSpectate;", context, { filename: absSrc("js/net/spectate.js") });
   vm.runInContext(src("net/quali-wire.js"), context, { filename: absSrc("js/net/quali-wire.js") });
   vm.runInContext(src("net/strategy-wire.js"), context, { filename: absSrc("js/net/strategy-wire.js") });
   context.NetPlay = vm.runInContext(src("net/netplay.js") + ";NetPlay", context, { filename: absSrc("js/net/netplay.js") });

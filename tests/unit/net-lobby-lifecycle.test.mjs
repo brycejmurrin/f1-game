@@ -19,6 +19,7 @@ const LOBBY_SETTINGS = await readFile(new URL("../../js/net/lobby-settings.js", 
 const NETPLAY = await readFile(new URL("../../js/net/netplay.js", import.meta.url), "utf8");
 const BYTES = await readFile(new URL("../../js/net/bytes.js", import.meta.url), "utf8");   // NetBytes.ERR: lobby/netplay typed failures (#7929 m4)
 const WIRE_SCHEMA = await readFile(new URL("../../js/net/wire-schema.js", import.meta.url), "utf8");
+const SPECTATE = await readFile(new URL("../../js/net/spectate.js", import.meta.url), "utf8");   // NetPlay reads the spectator policy
 const QUALI_WIRE = await readFile(new URL("../../js/net/quali-wire.js", import.meta.url), "utf8");
 const STRATEGY_WIRE = await readFile(new URL("../../js/net/strategy-wire.js", import.meta.url), "utf8");
 const CAR_FIELDS = await readFile(new URL("../../js/race/car-fields.js", import.meta.url), "utf8");   // hand-back goes through CarFields (#7930 m8b)
@@ -172,6 +173,7 @@ function harness({ wakeLock, prefetchIce, scanFactory, teams, netSession, transp
   vm.runInContext(LOBBY_SETTINGS.replace(/^const\b/gm, "var"), context, { filename: absSrc("js/net/lobby-settings.js") });
   ensureM4(context);
   vm.runInContext(WIRE_SCHEMA + ";globalThis.NetWire = NetWire;", context, { filename: absSrc("js/net/wire-schema.js") });
+  vm.runInContext(SPECTATE + ";globalThis.NetSpectate = NetSpectate;", context, { filename: absSrc("js/net/spectate.js") });
   vm.runInContext(QUALI_WIRE, context, { filename: absSrc("js/net/quali-wire.js") });
   vm.runInContext(STRATEGY_WIRE, context, { filename: absSrc("js/net/strategy-wire.js") });
   vm.runInContext(CAR_FIELDS + ";globalThis.CarFields = CarFields;", context, { filename: absSrc("js/race/car-fields.js") });
