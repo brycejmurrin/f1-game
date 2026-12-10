@@ -123,10 +123,15 @@ test("train screen (#8353 row 9): a boardable car, a stacked ref or any unreadab
 
 test("land.yml (#8353 row 9): the five full-history checkouts are blobless", () => {
   const checkouts = Object.entries(LAND.jobs).flatMap(([job, j]) => (j.steps || []).filter((s) => String(s.uses || "").startsWith("actions/checkout@")).map((s) => [job, s.with || {}]));
-  assert.deepEqual(checkouts.map(([job]) => job), ["resolve", "land-gate", "land-prewarm", "train-screen", "train"]);
-  for (const [job, w] of checkouts) {
+  const fullHistory = checkouts.filter(([job]) => job !== "post");
+  assert.deepEqual(fullHistory.map(([job]) => job), ["resolve", "land-gate", "land-prewarm", "train-screen", "train"]);
+  for (const [job, w] of fullHistory) {
     assert.equal(w["fetch-depth"], 0, job);
     assert.equal(w.filter, "blob:none", `${job}: blobless`);
     assert.equal(w["persist-credentials"], false, job);
   }
+  assert.deepEqual(checkouts.filter(([job]) => job === "post"), [["post", {
+    ref: "${{ github.workflow_sha }}", path: ".land-ci", "sparse-checkout": "tools/ci/lib/land-ci-evidence.mjs",
+    "sparse-checkout-cone-mode": false, "persist-credentials": false,
+  }]]);
 });

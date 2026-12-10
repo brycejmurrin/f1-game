@@ -102,6 +102,7 @@ import { exitIfHelp } from "../lib/cli-args.mjs";
 import { AGENT_APP_SLUG, OWNER, byAgent, byOwner, describeActor, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
+import { ciEvidenceKey, landCiEvidence } from "./lib/land-ci-evidence.mjs";
 import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD } from "./merge-train.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -148,7 +149,7 @@ export const isConfigPath = (p) => CONFIG_PATH.test(String(p || "").replace(/^\.
  *  preflip-probe are ROUTINE now, still config paths, so they still need a `config-ok`, but an agent's counts. */
 export const PROTECTED_CONFIG_PATH = new RegExp("^(" + [
   "tools/ci/merge-gate\\.mjs$", "tools/ci/lib/provenance\\.mjs$", "tools/ci/lib/deploy-tip\\.mjs$", "tools/ci/lib/tip-gate\\.mjs$", "tools/ci/ready-gate\\.mjs$",
-  "tools/ci/github-api\\.mjs$", "tools/ci/merge-train\\.mjs$", "tools/ci/github-token\\.mjs$",
+  "tools/ci/github-api\\.mjs$", "tools/ci/merge-train\\.mjs$", "tools/ci/github-token\\.mjs$", "tools/ci/lib/land-ci-evidence\\.mjs$",
   "\\.github/workflows/land\\.yml$", "\\.claude/hooks/", "\\.claude/settings[^/]*\\.json$", "tools/hooks/", "\\.githooks/",
   "\\.cursor/hooks", "\\.codex/hooks", ...GATE_MODULE_OUTSIDE_CI,
 ].join("|") + ")");
@@ -641,7 +642,7 @@ export function planRow(body, author = "") {
 
 /**
  * ci: the required check-run on the head from `app` (CI_APP), newest attempt (highest id), success only. `suites`
- * (a Set of check-suite ids of the ci.yml workflow runs on the head, ciSuitesFor) pins it to ci.yml: a check-run of
+ * (a Set of check-suite ids of the ci.yml workflow runs on the head) pins it to ci.yml: a check-run of
  * that name in another workflow's suite is ignored. `null` skips the pin (pure callers only). Pure.
  */
 export function ciVerdict(checkRuns, name = REQUIRED_CHECK, app = CI_APP, suites = null) {
@@ -927,7 +928,7 @@ export function creditPriorCi({ cwd, head, base, ciOf, gitRun = git, max = CREDI
     cur = s.parent;
     const c = ciOf(cur);
     if (c.error) return { error: c.error };
-    if (c.verdict.ok) return { credit: { sha: cur, run: c.run, hops, evidence: c.verdict.evidence } };
+    if (c.verdict.ok) return { credit: { sha: cur, run: c.run, hops, evidence: c.verdict.evidence, proof: c.proof } };
     if (!c.verdict.pending) return { kind: "red", none: `prior head ${cur.slice(0, 8)}'s CI is not green (${c.verdict.evidence})` };
   }
   return { kind: "cap", none: `no green CI within ${max} clean tip-syncs of the head` };
@@ -1371,45 +1372,14 @@ export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLO
 
 // ---- evaluator and CLI --------------------------------------------------------------------------------------
 
-function checkRunsFor(sha, request) {
-  const list = [];
-  let page = 1;
-  for (;;) {
-    const r = request(`commits/${encodeURIComponent(sha)}/check-runs?per_page=100${page > 1 ? `&page=${page}` : ""}`);
-    if (r.error) return { error: r.error };
-    const batch = r.json?.check_runs || [];
-    list.push(...batch);
-    if (!batch.length || (r.json?.total_count != null ? list.length >= r.json.total_count : batch.length < 100)) break;
-    page++;
-  }
-  return { list };
-}
-
-/**
- * Which ci.yml run is the PR's own CI: a `pull_request` run, or, for the fold bots' `bot/*` PRs (no LAND_TOKEN, so
- * they dispatch ci.yml on their branch), a `workflow_dispatch` run on that same head ref. Any other event is refused:
- * ci.yml names a dispatched run's verdict job `CI` too, and REQUIRE_SUCCESS is empty there. Pure.
- */
-export function prCiRun(w, headRef = "") {
-  if (w?.event === "pull_request") return true;
-  return w?.event === "workflow_dispatch" && String(headRef).startsWith("bot/") && w.head_branch === headRef;
-}
-
-/**
- * The check-suite ids of the ci.yml workflow runs on `sha` (the workflow-file endpoint, path re-checked) that are the
- * PR's own CI (prCiRun), so the ci row reads only ci.yml's own `CI` check-run. Returns { suites: Set } or { error }.
- */
-export function ciSuitesFor(sha, request, headRef = "") {
-  const suites = new Set(), runs = new Map();
-  const want = `.github/workflows/${CI_WORKFLOW}`;
-  for (let page = 1; page <= 5; page++) {
-    const r = request(`actions/workflows/${CI_WORKFLOW}/runs?head_sha=${encodeURIComponent(sha)}&per_page=100${page > 1 ? `&page=${page}` : ""}`);
-    if (r.error) return { error: r.error };
-    const batch = r.json?.workflow_runs || [];
-    for (const w of batch) if (String(w?.path || "").replace(/@.*$/, "") === want && w.check_suite_id != null && prCiRun(w, headRef)) { suites.add(w.check_suite_id); runs.set(w.check_suite_id, w); }
-    if (batch.length < 100) break;
-  }
-  return { suites, runs };
+function scopedCi(pull, sha, request) {
+  const { run, check, error } = landCiEvidence(pull, sha, request);
+  if (error) return { error: `${CI_WORKFLOW} evidence on ${sha.slice(0, 8)}: ${error}` };
+  const verdict = ciVerdict([check], REQUIRED_CHECK, CI_APP, new Set([run?.check_suite_id]));
+  if (!verdict.ok) return { verdict };
+  const retry = ciRetryVerdict(run, request);
+  if (retry.error) return { error: retry.error };
+  return { verdict: retry.ok ? verdict : retry, run, proof: ciEvidenceKey(run, check) };
 }
 
 /** Every page of a list endpoint through `request` → { rows } | { error }. A full last allowed page is an error
@@ -1451,16 +1421,9 @@ export function ciCredit({ pr, pull, head, base, request, root = ROOT }) {
   const fetched = fetchForGate({ pr, head, headRef: pull.head?.ref || "", cwd: root, base });
   if (fetched.error) return { error: `ci credit: ${fetched.error}` };
   const ciOf = (sha) => {
-    const checks = checkRunsFor(sha, request);
-    if (checks.error) return { error: `check-runs on ${sha.slice(0, 8)}: ${checks.error}` };
-    const ci = ciSuitesFor(sha, request, pull.head?.ref || "");
-    if (ci.error) return { error: `${CI_WORKFLOW} runs on ${sha.slice(0, 8)}: ${ci.error}` };
-    const verdict = ciVerdict(checks.list, REQUIRED_CHECK, CI_APP, ci.suites);
-    if (!verdict.ok) return { verdict };
-    const run = ci.runs?.get(verdict.suite);
-    const retry = ciRetryVerdict(run, request);
-    if (retry.error) return { error: retry.error };
-    return retry.ok && (Number(run?.run_attempt) || 1) <= 1 ? { verdict, run } : { verdict: row(false, retry.ok ? `${REQUIRED_CHECK} green only on attempt ${run.run_attempt}` : retry.evidence) };
+    const ci = scopedCi(pull, sha, request);
+    if (ci.verdict?.ok && ci.run.run_attempt > 1) return { verdict: row(false, `${REQUIRED_CHECK} green only on attempt ${ci.run.run_attempt}`) };
+    return ci;
   };
   return creditPriorCi({ cwd: root, head, base, ciOf });
 }
@@ -1504,17 +1467,10 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   rows.plan = plan;
   if (trusted && queueCandidate && !rows.hold.ok) return { skip: rows.hold.evidence };
   if (!head) return { error: `PR #${pr}: no head sha` };
-  const checks = checkRunsFor(head, request);
-  if (checks.error) return { error: `check-runs on ${head.slice(0, 8)}: ${checks.error}` };
-  const ci = ciSuitesFor(head, request, pull.head?.ref || "");
-  if (ci.error) return { error: `${CI_WORKFLOW} runs on ${head.slice(0, 8)}: ${ci.error}` };
-  rows.ci = ciVerdict(checks.list, REQUIRED_CHECK, CI_APP, ci.suites);
-  let ciRun = rows.ci.ok ? ci.runs?.get(rows.ci.suite) : undefined;
-  if (rows.ci.ok) {
-    const retry = ciRetryVerdict(ci.runs?.get(rows.ci.suite), request);
-    if (retry.error) return { error: retry.error };
-    rows.ci = retry.ok ? row(true, rows.ci.evidence) : retry;
-  }
+  const ci = scopedCi(pull, head, request);
+  if (ci.error) return ci;
+  rows.ci = ci.verdict.ok ? row(true, ci.verdict.evidence) : ci.verdict;
+  let ciRun = ci.run;
   // D-045: the head's own CI missing or still running → a clean tip-sync chain may carry a prior head's green CI.
   let credited = null;
   if (!rows.ci.ok && rows.ci.pending && rows.open.ok && !String(pull.head?.ref || "").startsWith(TRAIN_PREFIX)) {
@@ -1633,7 +1589,8 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   const ok = order.every((k) => ordered[k].ok);
   // Waiting: every row that is not ok is a pending one (`ci` running, `base` on a red tip), so the verdict is not known yet.
   const waiting = !ok && order.every((k) => ordered[k].ok || ordered[k].pending);
-  return { ok, waiting, rows: ordered, pr, head, base, tip, trusted: !!trusted, train: isTrain, ...(local ? { local } : {}) };
+  const ciProof = rows.ci.ok ? (credited ? credited.proof : ci.proof) : "";
+  return { ok, waiting, rows: ordered, pr, head, base, tip, ciProof, trusted: !!trusted, train: isTrain, ...(local ? { local } : {}) };
 }
 
 /** The printed rows: one `= gate <row>: ok|FAIL <reason>` line each, then the summary line. Pure. */
@@ -1642,8 +1599,9 @@ export function rowLines(v) {
   const mark = (r) => (r.ok ? "ok" : r.deferred ? "TRAIN" : r.pending ? "WAIT" : "FAIL");
   const lines = ROWS.filter((k) => v.rows?.[k]).map((k) => `= gate ${k}: ${mark(v.rows[k])} ${v.rows[k].evidence}`);
   const credit = v.rows?.ci?.credited ? ` credited=${v.rows.ci.credited}` : "";
+  const proof = v.trusted && v.ok && v.ciProof ? ` ci-proof=${v.ciProof}` : "";
   const broad = v.rows?.retest?.broad && !v.rows.retest.ok ? ` ${RETEST_BROAD}` : "";
-  lines.push(`= merge-gate ${v.ok ? "passed" : v.waiting ? "waiting" : "refused"} — ${ROWS.filter((k) => v.rows?.[k]).map((k) => `${k}=${mark(v.rows[k])}`).join(" ")}${broad}${credit} pr=#${v.pr} sha=${v.head || ""} tip=${v.tip || ""}`);
+  lines.push(`= merge-gate ${v.ok ? "passed" : v.waiting ? "waiting" : "refused"} — ${ROWS.filter((k) => v.rows?.[k]).map((k) => `${k}=${mark(v.rows[k])}`).join(" ")}${broad}${credit}${proof} pr=#${v.pr} sha=${v.head || ""} tip=${v.tip || ""}`);
   return lines;
 }
 
