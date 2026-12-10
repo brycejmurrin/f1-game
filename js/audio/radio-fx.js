@@ -313,12 +313,18 @@ var GameAudioRadioFx = (function () {
       if (!ent || !ent.nodes) return;
       for (const n of ent.nodes) { try { n.disconnect(); } catch (e) { /* closed or already gone */ } }
     }
+    /** Leave the Map; a chain a line still plays through is dropped by that
+     *  line's teardown, never under it (#10648: a preset change cut a line off). */
+    function retireVoiceChain(ent) {
+      if (ent && ent.users > 0) ent.orphan = true;
+      else dropVoiceChain(ent);
+    }
     /** Drop radio/spotter chains that belong to a preset other than `id`. */
     function pruneForeignVoiceChains(id) {
       for (const [k, ent] of [..._voiceChains]) {
         if (!(k.startsWith("radio:") || k.startsWith("spotter:"))) continue;
         if (k === "radio:" + id || k === "spotter:" + id) continue;
-        dropVoiceChain(ent);
+        retireVoiceChain(ent);
         _voiceChains.delete(k);
       }
     }
@@ -328,22 +334,23 @@ var GameAudioRadioFx = (function () {
         // Touch for LRU: Map insertion order is the eviction order.
         _voiceChains.delete(fx);
         _voiceChains.set(fx, have);
-        return have.input;
+        return have;
       }
-      if (have) { dropVoiceChain(have); _voiceChains.delete(fx); }
+      if (have) { retireVoiceChain(have); _voiceChains.delete(fx); }
       const hp = host.context().createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = ch.lo;
       const lp = host.context().createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = ch.hi;
       const ws = host.context().createWaveShaper(); ws.curve = softClip(ch.drive);
       const comp = host.context().createDynamicsCompressor();
       comp.threshold.value = -26; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.12;
       hp.connect(lp).connect(ws).connect(comp).connect(host.master());
-      _voiceChains.set(fx, { ctx: host.context(), input: hp, nodes: [hp, lp, ws, comp] });
+      const ent = { ctx: host.context(), input: hp, nodes: [hp, lp, ws, comp], users: 0, orphan: false };
+      _voiceChains.set(fx, ent);
       while (_voiceChains.size > VOICE_CHAIN_MAX) {
         const oldest = _voiceChains.keys().next().value;
-        dropVoiceChain(_voiceChains.get(oldest));
+        retireVoiceChain(_voiceChains.get(oldest));
         _voiceChains.delete(oldest);
       }
-      return hp;
+      return ent;
     }
     const _shapes = new Map();
     function softClip(k) {
@@ -380,7 +387,8 @@ var GameAudioRadioFx = (function () {
       if (!(vol > 0)) return null;
       const t0 = Math.max(host.now(), +at || 0);
       const g = host.context().createGain(); g.gain.value = ch.level * vol;
-      g.connect(voiceChain(isRadio ? fx + ":" + radioPreset : fx, ch));
+      const chain = voiceChain(isRadio ? fx + ":" + radioPreset : fx, ch);
+      g.connect(chain.input);
       const srcs = [];
       let t = t0, joined = false;
       for (const p of parts) {
@@ -419,9 +427,11 @@ var GameAudioRadioFx = (function () {
         releaseSpotterDuck();
         for (const s of srcs) { try { s.disconnect(); } catch (e) { /* gone */ } }
         for (const n of nodes) { try { n.disconnect(); } catch (e) { /* gone */ } }
+        chain.users--;
+        if (chain.orphan && chain.users <= 0) dropVoiceChain(chain);
       };
       if (!srcs.length) { dead = true; for (const n of nodes) { try { n.disconnect(); } catch (e) { /* gone */ } } return null; }
-      voicesLive++; _liveTeardowns.add(teardown);
+      voicesLive++; chain.users++; _liveTeardowns.add(teardown);
       // Audio-clock automation shares the BufferSource schedule, including
       // suspended contexts. No wall timer can promote a future voice early.
       if ((!o || o.channel !== "coach") && host.setVoiceFocusSpan) host.setVoiceFocusSpan(focusOwner, t0, t, focusContext);
