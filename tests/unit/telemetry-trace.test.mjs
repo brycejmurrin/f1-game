@@ -14,6 +14,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { seedDom } from "../helpers/seed-dom.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 const ctx = vm.createContext({});
 seedLog(ctx);
@@ -1212,7 +1213,6 @@ test("DataTelemetryModel.bracket / lapStartMs / dateAtLapT and replay's lower() 
 // not repaint them every frame there; the toggle back repaints them once.
 // T6: locAt's dA/dB distances depend only on the GPS segment, and lane 0 is
 // located once per frame instead of once for the onboard view and again for its dot.
-const loadInto = (c, file) => vm.runInContext(readFileSync(file, "utf8"), c, { filename: absSrc(file) });
 // a circular lap: GPS every 0.27 s, car samples every 0.1 s
 function lap10392(dur = 80, r = 1600, speedKmh = 200) {
   const t0 = 1e12, loc = [], car = [];
@@ -1277,12 +1277,12 @@ test("one map frame locates lane 0 once at the cursor", () => {
   const counted = vm.createContext({});
   seedLog(counted);
   seedDom(counted);
-  loadInto(counted, "js/core/mat4.js");
-  loadInto(counted, "js/ui/track-maps.js");
+  loadJs(counted, "js/core/mat4.js");
+  loadJs(counted, "js/ui/track-maps.js");
   const real = M;
   const calls = [];
   counted.DataTelemetryModel = { ...real, locAt: (view, tel, t) => { calls.push([tel, t]); return real.locAt(view, tel, t); } };
-  loadInto(counted, "js/data/telemetry-render.js");
+  loadJs(counted, "js/data/telemetry-render.js");
   const renderer = vm.runInContext("DataTelemetryRender", counted).create({ cssColor: () => "lane" });
   for (const onboard of [false, true]) {
     const laps = [lap10392(80), lap10392(82), lap10392(84)];
