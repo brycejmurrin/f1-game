@@ -349,14 +349,23 @@ const GarageArrival = (function () {
       }
     };
     bindFields();
+    // A saved number between a select's steps (an older save, an import) gets its own
+    // "SAVED" option so the select never shows blank; it goes once the value is back on a step (#10206 m6).
+    const offGrid = (el, s) => {
+      for (const o of Array.from(el.children)) if (o.dataset.offGrid && o.value !== s) el.removeChild(o);
+      if (Array.from(el.children).some((o) => o.value === s)) return;
+      const o = document.createElement("option"); o.value = s; o.textContent = "SAVED · " + s; o.dataset.offGrid = "1"; el.appendChild(o);
+    };
     function refresh() {
       if (scope) scope.value = moment;
       const value = read();
       for (const key of Object.keys(fields)) {
         const el = fields[key];
         if (!el) continue;
-        if (CHECK.includes(key)) el.checked = value[key];
-        else el.value = key === "hold" && value.hold === null ? "auto" : String(value[key]);
+        if (CHECK.includes(key)) { el.checked = value[key]; continue; }
+        const s = key === "hold" && value.hold === null ? "auto" : String(value[key]);
+        if (el.tagName === "SELECT" && (NUM.includes(key) || key === "hold")) offGrid(el, s);
+        el.value = s;
       }
       shotEls.forEach((el, i) => { if (el) el.value = value.shots[i]; });
       const style = styleOf(value);

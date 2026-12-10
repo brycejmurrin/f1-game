@@ -6,6 +6,7 @@ import path from "node:path";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { netStubG } from "../helpers/fake-g.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { gameSource } from "../helpers/game-source.mjs";
 
 seedLogGlobal();
 const src = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -260,4 +261,35 @@ test("#10162 m3: two NetPlay instances keep separate lap targets", () => {
   assert.equal(car.finished, true, "finish lap is THIS instance's lapsTarget + 1 (3), not the other's (51)");
   assert.equal(car._nFinLap ?? null, null);
   net.stop();
+});
+
+// #10206 m7: netGreen (game.js's shared-green anchor, made from netStart.at as the
+// race goes green) is on the same tick clock, so a backwards step moves it too.
+// The real G.netNow setter runs against a real NetPlay tick.
+test("#10206 m7: a backwards tick-clock step moves netGreen.base with netStart.at", () => {
+  const body = gameSource().match(/set netNow\(v\) (\{.*?netNow = v; \})/);
+  assert.ok(body, "game.js's G.netNow setter");
+  const scope = { netGreen: null, netNow: null };
+  const setNow = (0, eval)("(function (s, v) { with (s) " + body[1] + " })");   // sloppy: `with` binds the scope
+  const G = stubG(3, 0); G.lapsTarget = 5;
+  Object.defineProperty(G, "netNow", { get: () => scope.netNow, set: (v) => setNow(scope, v), configurable: true });
+  const net = NetPlay.create(G), a = fakeSession(), b = fakeSession();
+  assert.equal(net.start({ role: "host", session: a,
+    sessions: [{ id: "a", session: a, kind: "driver" }, { id: "b", session: b, kind: "driver" }],
+    peers: [{ id: "a", kind: "driver" }, { id: "b", kind: "driver" }] }).ok, true);
+  net.tick(100_000);
+  G.netStart = { at: 104_000, hold: 0, now: () => scope.netNow };
+  scope.netGreen = { base: 104_000, now: () => scope.netNow };   // green at 104 s, raceT 0
+  net.tick(110_000);
+  const wallBefore = (scope.netGreen.now() - scope.netGreen.base) / 1000;
+  assert.equal(wallBefore, 6, "precondition: 6 s since green");
+  net.tick(10_000);   // the tick clock steps back 100 s
+  assert.equal(G.netStart.at, 4_000, "NetPlay rebased netStart.at by the step");
+  assert.equal(scope.netGreen.base, 4_000, "netGreen.base moved by the same step");
+  assert.equal((scope.netGreen.now() - scope.netGreen.base) / 1000, 6, "the race clock lost no time");
+  net.tick(11_000);
+  assert.equal(scope.netGreen.base, 4_000, "a forward tick leaves the base alone");
+  net.stop();
+  assert.equal(scope.netNow, null, "precondition: stop nulls the session clock");
+  assert.equal(scope.netGreen.base, 4_000, "a stop's null write is not a backwards step");
 });
