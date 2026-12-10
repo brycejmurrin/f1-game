@@ -55,8 +55,8 @@ const CarFields = (function () {
       ["passPlan", "passSide", "passBest"]],
     ["player under-/over-slip dwell timer (player-forces.js)",
       ["uslipDwell"]],
-    ["lap-line bookkeeping (race-control crossing, invalid lap, last lap time)",
-      ["_recross", "_lapTimeAtLine", "incidentInvalidLap", "lastLap"]],
+    ["lap-line bookkeeping (race-control crossing and its green-lap stamp, #10446; invalid lap, last lap time)",
+      ["_recross", "_glGot", "greenLaps", "_glSeq", "_lapTimeAtLine", "incidentInvalidLap", "lastLap"]],
     ["player feedback timers (player-forces haptics)",
       ["fxSparkI", "oslipHapT", "kerbSndT", "kerbHapT", "uslipHapT", "lockHapT"]],
     ["pit work time accrued in the box (pit-lane.js) and the player's brake-bias setup (startRace)",
@@ -103,7 +103,7 @@ const CarFields = (function () {
       ["rank", "_snapProg", "_snapX", "_snapSpeed", "kCur", "_tyreLoad", "_bandNow", "_alPrevDp", "_vmaxNow", "kTurn",
       "wheelLock", "steerSm", "aiHeadV", "brakeDemand", "throttleDemand", "steerCommand", "brakeHeat", "exhaustPop", "_pushD",
       "_secIdx", "_secT0", "_prevS", "_preColS", "_preColX", "_preColSpd", "_puntGot", "skidIntensity", "passSide", "passBest",
-      "_lapTimeAtLine", "fxSparkI", "kerbSndT", "kerbHapT", "pitWorked", "_otS", "_otLap", "aiBias", "holdOff",
+      "_lapTimeAtLine", "greenLaps", "_glSeq", "fxSparkI", "kerbSndT", "kerbHapT", "pitWorked", "_otS", "_otLap", "aiBias", "holdOff",
       "_planLap", "_recutLap", "_stuckFrom", "vertLoad", "axFrac", "axFracF", "axFracR", "_dirtyAirMul", "_aeroGrip", "slipFactor",
       "lateralAccel", "slipFront", "slipRear", "steerAngle", "gripFront", "gripRear", "forceFront", "forceRear",
       "frontUtil", "rearUtil", "uslipDwell", "brakeStab", "oslipHapT", "lastLap", "uslipHapT", "lockHapT",
@@ -184,6 +184,10 @@ const CarFields = (function () {
       ["_progGift", 0, NO, NO, NO]]],
     ["a new race starts an untimed lap 0 with no best", "lap", [
       ["lapTime", 0, NO, NO, NO], ["best", Infinity, NO, NO, NO], ["totalT", 0, NO, NO, NO]]],
+    // RaceControl.lineTransition's green-lap stamp (#10446): unstamped (undefined) at the grid, so a car seeded
+    // mid-race never carries a numeric _glSeq or a count from the last race. A red flag keeps them (same race).
+    ["a new race starts with no green-lap stamp", "lap", [
+      ["_glGot", U, NO, NO, NO], ["greenLaps", U, NO, NO, NO], ["_glSeq", U, NO, NO, NO]]],
     ["flaps shut on the grid; a rescue drops back to Z-mode", "incident", [
       ["xOn", false, false, false, false], ["aeroX", 0, 0, 0, 0], ["xArmed", false, false, false, false]]],
     // makeCars' values; a race re-arms via armReliability. CarFields declares _coastHeld: a delete would make the car
@@ -426,6 +430,9 @@ const CarFields = (function () {
     if (!("passBest" in c)) c.passBest = undefined;
     if (!("uslipDwell" in c)) c.uslipDwell = undefined;
     if (!("_recross" in c)) c._recross = undefined;
+    if (!("_glGot" in c)) c._glGot = undefined;
+    if (!("greenLaps" in c)) c.greenLaps = undefined;
+    if (!("_glSeq" in c)) c._glSeq = undefined;
     if (!("_lapTimeAtLine" in c)) c._lapTimeAtLine = undefined;
     if (!("incidentInvalidLap" in c)) c.incidentInvalidLap = undefined;
     if (!("lastLap" in c)) c.lastLap = undefined;
