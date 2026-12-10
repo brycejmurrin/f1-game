@@ -1387,7 +1387,8 @@ track = { def, total,                       // total = length of loop in meters
           // parallel typed arrays, length n (closed loop, sample i at s = i*total/n):
           px,py,pz, tx,ty,tz, rx,ry,rz,     // position, tangent, right (banked)
           hw,                               // half width
-          meshes: { road, terrain, props, gate },  // renderer mesh handles (created by build)
+          meshes: { floor, road, roadChunked, terrain, terrainChunked, props, propBatches,
+                    glass, water, gate, startline },  // renderer mesh handles (created by build; a *Chunked twin is null unless that ribbon chunked)
           map: [ [x,z], ... ] }             // ~200 pts for the DOM minimap, normalized 0..1
 
 Tracks.sample(track, s, out)   // s wraps; out = {p:[3], t:[3], r:[3], hw:number}
