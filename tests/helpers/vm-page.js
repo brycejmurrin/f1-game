@@ -108,11 +108,26 @@ function runInit(ctx, entry) {
   runner(src, entry.arg !== undefined, entry.arg === undefined ? "" : JSON.stringify(entry.arg));
 }
 
+/** Raw [key, value] entries of a sandbox's local/session storage, or null. */
+function snapshotStorage(sandbox) {
+  if (!sandbox) return null;
+  const out = {};
+  for (const name of ["localStorage", "sessionStorage"]) {
+    const store = sandbox[name];
+    if (!store) continue;
+    const entries = [];
+    for (let i = 0; i < store.length; i++) { const k = store.key(i); entries.push([k, store.getItem(k)]); }
+    out[name] = entries;
+  }
+  return out;
+}
+
 export class VmPage {
   constructor(opts = {}) {
     this._handle = null;
     this._init = [];
     this._storage = Object.assign({}, opts.storage);
+    this._carry = null;   // storage snapshot reload() hands the next boot
     this._listeners = { pageerror: [], console: [] };
     this._seen = { console: 0, rejections: 0, scripts: 0 };
     this._viewport = opts.viewport || null;
@@ -138,9 +153,21 @@ export class VmPage {
   async _boot() {
     const { createGame } = require_(path.join(ROOT, "tools/lib/game-vm.cjs"));
     const init = this._init;
+    const carry = this._carry;
+    this._carry = null;
     this._handle = await createGame({
       storage: this._storage,
-      onSandbox: (sandbox, ctx) => { for (const e of init) runInit(ctx, e); },
+      onSandbox: (sandbox, ctx) => {
+        // A reload keeps the origin's storage: replay the previous realm's raw
+        // entries over the seed, BEFORE the init scripts (which a browser also
+        // re-runs on reload, so they still win).
+        if (carry) for (const [name, entries] of Object.entries(carry)) {
+          const store = sandbox[name];
+          store.clear();
+          for (const [k, v] of entries) store.setItem(k, v);
+        }
+        for (const e of init) runInit(ctx, e);
+      },
     });
     this._drain();
     return this._handle;
@@ -217,8 +244,13 @@ export class VmPage {
     return null;
   }
 
-  /** A real second boot — a fresh sandbox, init scripts replayed. */
+  /**
+   * A real second boot — a fresh sandbox, init scripts replayed, and the
+   * storage the page wrote carried across, as a browser reload keeps it
+   * (#10307: dropping it made every "survives a reload" spec vacuous).
+   */
   async reload() {
+    this._carry = snapshotStorage(this._handle && this._handle.sandbox);
     if (this._handle) { try { this._handle.close(); } catch (_) {} }
     this._handle = null;
     this._runner = null;   // compiled functions belong to exactly one vm.Context
@@ -340,6 +372,9 @@ export class VmPage {
 
 /* ───────────────────────────── the test runner ───────────────────────────── */
 
+/** Thrown by an in-body test.skip(cond) / test.fixme(cond) to end the test as skipped. */
+class SkipSignal extends Error {}
+
 /** Playwright decides which fixtures to build by reading the destructuring
  *  pattern of the test body. So does this. */
 export function requestedFixtures(fn) {
@@ -451,6 +486,10 @@ export function makeVmTest(cfg = {}) {
     if (errors.length > 1) throw new AggregateError(errors, "VM test and cleanup failed");
   }
 
+  // True while a test body runs (false at declaration time), so a conditional
+  // test.skip(cond) can tell "skip me" from "skip this describe".
+  let running = false;
+
   const declare = (mode) => (name, fnOrOpts, maybeFn) => {
     const fn = typeof fnOrOpts === "function" ? fnOrOpts : maybeFn;
     const timeout = top().timeout;
@@ -458,17 +497,50 @@ export function makeVmTest(cfg = {}) {
     if (mode === "skip") opts.skip = true;
     if (mode === "fixme") opts.skip = true;
     if (mode === "only") opts.only = true;
-    if (mode === "fail") opts.todo = true;
     // describe() has popped by execution time: capture hooks and settings now.
     const refs = suites.slice();
-    nodeIt(name, opts, () => runOne(fn, timeout, scopeOf(refs)));
+    nodeIt(name, opts, async (t) => {
+      if (refs.some((s) => s.skip)) { t.skip(refs.find((s) => s.skip).skip); return; }
+      running = true;
+      let threw = null;
+      try { await runOne(fn, timeout, scopeOf(refs)); }
+      catch (error) {
+        if (error instanceof SkipSignal) { t.skip(error.message); return; }
+        threw = error;
+      } finally { running = false; }
+      // test.fail: Playwright's contract is "passes only if the body fails".
+      // node:test's todo is green either way, so invert by hand (#10307 M6).
+      if (mode === "fail") {
+        if (!threw) throw new Error(`test.fail("${name}") passed — it is declared to fail`);
+        return;
+      }
+      if (threw) throw threw;
+    });
+  };
+
+  // test.skip(cond, why) / test.fixme(cond, why): inside a body it skips that
+  // test; at declaration it skips the enclosing describe. The callback form
+  // (fixtures => cond) is refused by name rather than ignored (#10307 M6).
+  const conditional = (kind) => (...a) => {
+    if (typeof a[0] === "string") return declare(kind)(...a);
+    if (typeof a[0] === "function") throw new Error(`vm-page: test.${kind}(callback) is unsupported under VM page`);
+    const cond = a.length === 0 ? true : a[0];
+    if (!cond) return undefined;
+    const why = typeof a[1] === "string" ? a[1] : `test.${kind}()`;
+    if (running) throw new SkipSignal(why);
+    top().skip = why;
+    return undefined;
   };
 
   const test = declare(null);
-  test.skip = (...a) => (typeof a[0] === "string" ? declare("skip")(...a) : undefined);
-  test.fixme = (...a) => (typeof a[0] === "string" ? declare("fixme")(...a) : undefined);
+  test.skip = conditional("skip");
+  test.fixme = conditional("fixme");
   test.only = declare("only");
-  test.fail = declare("fail");
+  const declareFail = declare("fail");
+  test.fail = (...a) => {
+    if (typeof a[0] === "string") return declareFail(...a);
+    throw new Error("vm-page: conditional test.fail(...) is unsupported under VM page");
+  };
   test.slow = () => {};
   test.setTimeout = (ms) => { top().timeout = ms; };
   test.step = async (_name, body) => body();
