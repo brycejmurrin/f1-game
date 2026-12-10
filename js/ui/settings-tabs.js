@@ -265,7 +265,7 @@ const SettingsNav = (function () {
     function firstIn(page) {
       if (!page) return null;
       const candidates = page.querySelectorAll
-        ? page.querySelectorAll("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, a[href], [tabindex]:not([tabindex='-1'])")
+        ? page.querySelectorAll(Dom.FOCUSABLE)
         : [];
       for (const target of candidates) if (visible(target)) return target;
       return null;

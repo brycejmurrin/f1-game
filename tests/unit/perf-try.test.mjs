@@ -34,6 +34,7 @@ import { createRequire } from "node:module";
 import { bootGlx } from "../helpers/glx-mock.mjs";
 import { cssRules, ruleFor } from "../helpers/css-rules.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 // Shader files are GLSL/WGSL/TSL-as-data; strip JS and shader comments so a
@@ -372,6 +373,7 @@ test("SETTINGS still has GRAPHICS: HIGH and a door-index stack", () => {
   // shared entry function, which also serves contextual Settings cross-links.
   const dom = makeDom(), selected = [];
   const sb = { document: dom.document, window: {}, Log: { info() {}, warn() {} } };
+  loadDom(sb);
   vm.runInNewContext(nav.replace(/^const SettingsNav/m, "var SettingsNav"), sb, { filename: absSrc("js/ui/settings-tabs.js") });
   const navigation = sb.SettingsNav.create(null, id => selected.push(id));
   const door = dom.byId("pm-open-controls");
