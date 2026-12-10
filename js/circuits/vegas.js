@@ -67,6 +67,7 @@
     // terrain material, so SAND laid desert between the kerb and the wall.
     terrainMat: "CONCRETE",
     pal: { horizon: [0.28, 0.12, 0.32], zenith: [0.08, 0.04, 0.14], sunColor: [0.65, 0.50, 0.88], ambientSky: [0.42, 0.28, 0.50], ambientGround: [0.50, 0.25, 0.38], fogColor: [0.22, 0.10, 0.26], fogDensity: 0.0030, sunDir: [0.75, 0.20, 0.12], runoff: [0.30, 0.29, 0.28], grass: [0.38, 0.33, 0.26] },
+    // hwZones frame: SOURCE index, remapped about startFrac (not sceneryStartFrac); hw-zones.test.mjs pins T7/T8-T10/T13/T15-T16.
     hwZones: [   // s0/s1 are CONTROL-INDEX fractions (def.js applyHwZones); "racing arc" = where the narrowed nodes really sit
       { s0: 0.2547, s1: 0.2647, hw: 6.2, ease: 0.0064 },
       { s0: 0.3207, s1: 0.3705, hw: 6.1, ease: 0.0064 },

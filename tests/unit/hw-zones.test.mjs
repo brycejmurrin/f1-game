@@ -131,3 +131,61 @@ test("every hwZone narrows within 150 m of a curated turn, or is a reviewed exce
   // The allow-list must not rot: an entry whose zone now has a turn nearby is stale.
   assert.deepEqual([...listed], [], "stale NO_TURN_NEARBY entries (the zone now sits on a corner)");
 });
+
+// FRAME (#10634). `materializeListPoints` remaps elevations and bridges about
+// the AUTHORING origin (`sceneryStartFrac`, else `startFrac`) but hwZones via
+// `TrackSpace.range(def, s0, s1, "source")`, about the def's own `startFrac`.
+// The frames differ only where a def carries both hwZones and a
+// sceneryStartFrac: vegas, monaco, singapore. Their zones were authored in the
+// startFrac frame and are right; this pins each to the corners its def comment
+// names, so remapping them "like elevations" moves the pinch and fails here.
+const FRAME_MAX_M = 80;   // a named apex lies within this of a narrowed node
+
+// circuit -> per hwZones entry (in def order), the 1-based `turns` it narrows.
+const FRAME_NAMED = {
+  vegas: [[7], [8, 9, 10], [13], [15, 16]],                // T14 is the entry, 108 m before the pinch
+  monaco: [[3, 4], [6], [8], [12], [13, 14], [18]],        // Massenet/Casino, Loews, Portier, Tabac, pool, Rascasse
+  singapore: [[8, 9], [16, 17], [14], [12, 13]],            // T8-T9, bridge link, Esplanade, final corners
+};
+
+// Narrowed runs of the BUILT road (hw below baseHW), as node index lists.
+function narrowRuns(tr, base) {
+  const n = tr.n, runs = [];
+  let cur = null;
+  for (let k = 0; k < n; k++) {
+    if (tr.hw[k] < base - 0.2) (cur ||= []).push(k);
+    else if (cur) { runs.push(cur); cur = null; }
+  }
+  if (cur) {
+    if (runs.length && runs[0][0] === 0) runs[0] = cur.concat(runs[0]); else runs.push(cur);
+  }
+  return runs;
+}
+
+for (const [id, zones] of Object.entries(FRAME_NAMED)) {
+  test(`${id}: hwZones narrow the corners their comments name (startFrac frame)`, () => {
+    const def = Tracks.LIST.find((t) => t.id === id);
+    const base = RAW.find((d) => d.id === id).baseHW;
+    assert.ok(def.sceneryStartFrac != null && def.sceneryStartFrac !== def.startFrac,
+      `${id} no longer has a distinct sceneryStartFrac: drop it from this test`);
+    assert.equal(def.hwZones.length, zones.length, `${id}: zone count changed; update FRAME_NAMED`);
+    const tr = Tracks.buildCenterline(def, { line: false });
+    const n = tr.n, step = tr.total / n;
+    const runs = narrowRuns(tr, base);
+    assert.equal(runs.length, zones.length, `${id}: expected one narrowed run per zone`);
+    const bad = [];
+    zones.forEach((turns, zi) => {
+      for (const t of turns) {
+        const k = Math.round(def.turns[t - 1] * n) % n;
+        // Nearest narrowed node of ANY run: each named apex must be pinched.
+        let best = Infinity;
+        for (const run of runs) for (const j of run) {
+          const d = Math.abs(j - k);
+          best = Math.min(best, Math.min(d, n - d) * step);
+        }
+        if (best > FRAME_MAX_M) bad.push(`z${zi} T${t} @${def.turns[t - 1]}: nearest narrowed node ${best.toFixed(0)} m`);
+      }
+    });
+    assert.deepEqual(bad, [], `${id}: hwZones are SOURCE control-index fractions remapped about startFrac`);
+  });
+}
