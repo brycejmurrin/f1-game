@@ -190,10 +190,9 @@ const TrackInsight = (function () {
     extra = extra || {};
     const n = tr.n, L = tr.total, ds = L / n, T = THRESH;
     const add = (code, msg, s) => out.push({ code, level: "amber", msg, s: Number.isFinite(s) ? M4.wrapMod(s, L) : 0 });
-    const km = (m) => (m / 1000).toFixed(2) + " km";
     // 1. No straight over 2 km.
     const ls = longestStraight(tr);
-    if (ls.lenM > T.straightM) add("fia-straight", "FIA: a " + km(ls.lenM) + " straight — Grade 1 circuits keep straights under 2 km", ls.s0 + ls.lenM / 2);
+    if (ls.lenM > T.straightM) add("fia-straight", "FIA: a " + DesignerProfile.fmtKm(ls.lenM) + " straight — Grade 1 circuits keep straights under 2 km", ls.s0 + ls.lenM / 2);
     // 2. Turn 1 — the first corner that turns ≥ 45° at R < 300 m (the FIA's
     // own test of a first turn; a flat-out kink before it, Magny-Cours' Grande
     // Courbe, does not sort the field) — begins 250 m or more after the line.
