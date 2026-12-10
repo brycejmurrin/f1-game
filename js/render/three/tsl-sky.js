@@ -738,6 +738,7 @@
       const fade = smoothstep(0.013, 0.05, up);
       const acc = float(0.0).toVar(), col = vec3(0.0).toVar();
       const sl = pow(sd, 2.0);
+      const silver = pow(sd, 6.0).toVar();   // loop-invariant: hoisted out of the step loop (#10301 m3)
       const cloudTop = mix(vec3(0.58, 0.62, 0.70), vec3(1.0, 0.97, 0.91), sl).mul(D.topK).toVar();
       cloudTop.assign(mix(cloudTop, cloudTop.mul(D.topTint), sl.mul(D.topWarm)));
       cloudTop.assign(mix(cloudTop, vec3(0.62, 0.63, 0.65), D.overcast.mul(0.65)));
@@ -777,7 +778,7 @@
         const sh = exp(smoothstep(D.covLo, 0.84, fS).mul(-2.2)).mul(0.6).add(0.4);
         const capf = clamp(thick.oneMinus().mul(0.75).add(0.18), 0.0, 1.0);
         const stepLit = mix(D.cloudBot, cloudTop, capf).mul(mix(0.78, 1.12, t)).mul(sh).toVar();
-        stepLit.addAssign(D.silverCol.mul(pow(sd, 6.0).mul(thick.oneMinus()).mul(D.silverK)));
+        stepLit.addAssign(D.silverCol.mul(silver.mul(thick.oneMinus()).mul(D.silverK)));
         stepLit.mulAssign(mix(D.daytime.mul(0.65).add(0.35), float(1.0), D.nightSky));
         col.addAssign(stepLit.mul(dens));
         acc.addAssign(dens);
