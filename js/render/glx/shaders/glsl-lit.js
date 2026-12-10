@@ -21,20 +21,20 @@ layout(location=0) in vec3 aPos;
 //   loc 1  SHORT x4  normalized  xyz = unit normal (1/32767), w = pad
 //   loc 2  USHORT x4 normalized  rgb = colour / COL_SCALE, a = material / MAT_SCALE
 //
-// The two scales are 65535/4369 and 65535/771 — EXACT divisors of the
+// The two scales are 65535/4369 and 65535/257 — EXACT divisors of the
 // normalized-integer denominator, so an integer material id decodes to itself
 // bit-for-bit. That matters: the FLAG branch below keys on aMat == 15 and reads
 // its fractional part, so an id that drifted to 15.99998 would make ASPHALT (16)
 // ripple like cloth, and every surfaceId == N test in the FS below is the same
 // kind of comparison. Measured headroom: colour 15.0 against a fleet maximum of
-// 3.4 (nose running lights); material 85.0 against a maximum id of 85 (the top
-// livery finish), so there is NO material headroom: CarMaterials.checkMatIds guards it.
+// 3.4 (nose running lights); material 255.0 against a maximum id of 85 (the top
+// livery finish; headroom test: car-materials.test.mjs, #10499).
 // Full rationale: js/render/shared/vertex-pack.js.
 layout(location=1) in vec4 aNrmP;
 layout(location=2) in vec4 aColMat;
 layout(location=4) in vec3 aTrk;    // road only: (arc-length s, signed lateral x, half-width). (0,0,0) elsewhere.
 #define COL_SCALE 15.0
-#define MAT_SCALE 85.0
+#define MAT_SCALE 255.0
 #define aNrm (aNrmP.xyz)
 #define aCol (aColMat.rgb * COL_SCALE)
 #define aMat (aColMat.a * MAT_SCALE)
