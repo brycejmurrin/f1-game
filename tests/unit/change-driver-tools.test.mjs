@@ -383,6 +383,9 @@ test("test-honesty --strict: a test NAME is not a reason; bare and reasonless sk
     site("ok-option-reason", 'test("n", { skip: !hasPack && "no pack installed" }, () => {});\n');
     site("ok-option-computed", 'test("n", { skip: probe.skip }, () => {});\n');
     site("ok-option-off", 'test("n", { skip: false }, () => {});\n');
+    // a bare identifier is a reason only when its declaration is one (deep-test-truth P6, #10409)
+    site("bad-option-bool-ident", 'const FLAG = process.env.X === "1";\ntest("n", { skip: FLAG }, () => {});\n');
+    site("ok-option-reason-ident", 'const WHY = !hasPack && "no pack installed";\ntest("n", { skip: WHY }, () => {});\n');
     site("ok-in-string", 'const src = `test.skip("not now", async () => {});`;\n');
     site("baselined", 'test("old one", { skip: true }, () => {});\n');
     const baseline = path.join(dir, "baseline.json");
@@ -392,7 +395,7 @@ test("test-honesty --strict: a test NAME is not a reason; bare and reasonless sk
     assert.equal(r.status, 1, r.out);
     const v = JSON.parse(r.out);
     const bad = [...new Set(v.detail.map((f) => path.basename(f.file, ".test.mjs")))].sort();
-    assert.deepEqual(bad, ["bad-cond-no-reason", "bad-decl-skip", "bad-describe-skip", "bad-option-cond", "bad-option-next-line",
+    assert.deepEqual(bad, ["bad-cond-no-reason", "bad-decl-skip", "bad-describe-skip", "bad-option-bool-ident", "bad-option-cond", "bad-option-next-line",
       "bad-option-todo", "bad-option-true", "bad-todo"]);
     assert.equal(v.baselined, 1);
     assert.deepEqual(v.stale, []);
