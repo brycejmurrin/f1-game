@@ -175,8 +175,10 @@ const RaceSettings = (function () {
   function create(G, deps) {
     const {
       $, store, GAME_LAPS, TT_LAPS, scheduleFlybyTrack: flybyTrack, setCautionEnabled,
-      startRace, buildSelect, els, openGarage,
+      buildSelect, els, openGarage,
     } = G;
+    // Call-time lookup: Menus wraps G.startRace (hides the ctx-lost card) in either build order (#10320).
+    const startRace = (...a) => G.startRace(...a);
     // Every move of the circuit, weather or hour also keys the RACE! drive-out's garage exterior (#5660):
     // it was built for the menu's dry/default and rebuilt under the drive-out, which then showed none.
     const scheduleFlybyTrack = (settle) => {

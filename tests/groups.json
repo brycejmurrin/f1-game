@@ -1568,6 +1568,8 @@
     "tests/unit/start-lights.test.mjs",
     "// #7927 m1d: gate + start-line decal + track.startGate hashed on monza/monaco/spa VM builds, ~3 s.",
     "tests/unit/start-line-geometry.test.mjs",
+    "// #10320: a career start quit mid-LAZY_CAREER enters no race scope; a cancelled RESTART leaves the title unfrozen. VM, ~2 s.",
+    "tests/unit/start-path-cancel-vm.test.mjs",
     "tests/unit/start-race-dock-fit.test.mjs",
     "tests/unit/start-race-latch.test.mjs",
     "tests/unit/status-board.test.mjs",
