@@ -3023,8 +3023,8 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // rule covers (PitLane.twoCompoundApplies — the AI planner's own test; its session
   // half is SessionKind.compoundRule). Not in a room: a remote car's compound is not replicated.
   const cmpOn = !netPlay.active() && (suspended || cars.some((c) => c.finished && !c.retired)) && cmpApplies;
-  // WATCH uses the published classification, not the simulated tyre log.
-  const dsq = realRace.status().watch ? cars.filter((c) => c.dsq) : SportingRegs.applyCompoundRule(cars, { applies: cmpOn, suspended });
+  // A real race classifies its own field (RealRace classify: the published markers, the rule on a driven human car).
+  const dsq = (realRace.status().classify || SportingRegs.applyCompoundRule)(cars, { applies: cmpOn, suspended });
   for (const c of dsq) Log.info("game", "DSQ car=" + c.code + " why=" + c.dsq);   // B6.3.6: a suspended race pays +30 s instead, carried in c.penalty
   const fin = cars.filter((c) => c.finished && !c.retired && !c.dsq).sort(RaceControl.finishOrder);   // laps, then the clock
   // A running car's time penalty is served on the road: its seconds, at the

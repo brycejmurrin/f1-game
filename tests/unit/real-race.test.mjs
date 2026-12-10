@@ -13,6 +13,8 @@
  *     real gap is told to go faster next lap, one ahead to ease off — clamped.
  *  3. THE FLAGS FLY ON THE LEADER'S LAP and hand back at the window's end.
  *  4. stage() takes the seat and restores every setting it touched on stop().
+ *  5. A DRIVEN race (#10268): the seat's reliability draw is its own and re-based at a JUMP IN; a
+ *     script DSQ never lands on the player; the two-compound rule still judges the human car.
  *
  * Run: node --test tests/unit/real-race.test.mjs   (npm run test:tooling-fast)
  */
@@ -1184,4 +1186,90 @@ test("cancelling a fulfilled WATCH request before packing rejects without cachin
 test("fetchTraces preserves its rejected-promise contract when already cancelled", async () => {
   const { ctx } = load(), D = vm.runInContext("DataRealRace", ctx);
   await assert.rejects(D.fetchTraces({ t0: 1, drivers: [] }, null, null, { current: () => false }), { name: "AbortError" });
+});
+
+// #10268: a DRIVEN real race (JUMP IN) in the real game — the seat keeps its own reliability draw, re-based onto the
+// race still to run; a driver the script disqualified never disqualifies the player; the two-compound rule judges the
+// human car while the AI puppets keep the published classification.
+/** Boots Baku, builds the real script (edit: a hook on it), launches a driven race; stops before the director arms. */
+async function drivenRace(opts, edit) {
+  const g = await createGame({ track: "baku", carMeshes: false, storage: { tyreWear: "real" } });
+  const { G } = g;
+  G.daily.stop(); G.timeTrial = false; G.practice = false;
+  evalRealRace(g.ctx);
+  const Data = vm.runInContext("DataRealRace", g.ctx), Teams = vm.runInContext("Teams", g.ctx);
+  const Tracks = vm.runInContext("Tracks", g.ctx), Real = vm.runInContext("RealRace", g.ctx);
+  const script = Data.build(host(FIXTURE), (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
+  if (edit) edit(script);
+  assert.ok(Real.launch(script, opts), "staged");
+  // startRace is async: the boot race (another seat) is still on until the launched grid is up.
+  await g.settle(() => G.player?.code === opts.seat && G.state === "count", 20000);
+  return { g, G, Real };
+}
+const seatOf = (G) => G.cars.find((c) => c.code === "LEC");
+const leadFrac = (G) => Math.max(...G.cars.map((c) => c.prog - (c._progGift || 0))) / (G.lapsTarget * G.track.total);
+/** The player across the line with the given stint log; the rest still running. */
+function finishPlayer(G, P, codes) {
+  P.lap = G.lapsTarget; P.tyreLog = codes.map((code, i) => ({ code, colour: [1, 1, 1], lap0: i, lap1: null }));
+  P.finished = true; P.finishT = 100; P.compoundShortAtFinish = new Set(codes).size < 2;
+}
+
+test("JUMP IN at lap 40 with reliability on: a seat draw short of the join is re-based, not a first-frame retirement", async () => {
+  const { g, G, Real } = await drivenRace({ seat: "LEC", startLap: 40 });
+  try {
+    const P = seatOf(G);
+    assert.equal(Real.status().armed, false, "the director has not armed yet");
+    P.dnfAt = 0.2; P.dnfWhy = "engine";   // a 'real' reliability draw at 20 % of the race
+    g.step(2);   // the countdown frame arms and drops the field in; the race goes green at once
+    assert.equal(G.state, "race");
+    const lead = leadFrac(G);
+    assert.ok(lead > 0.7, `the dropped-in leader is near lap 40 of ${G.lapsTarget}: ${lead.toFixed(3)}`);
+    assert.ok(P.dnfAt > lead && P.dnfAt < 1, `the draw is re-based past the join: dnfAt ${P.dnfAt.toFixed(3)} vs lead ${lead.toFixed(3)}`);
+    assert.ok(Math.abs(P.dnfAt - (lead + 0.2 * (1 - lead))) < 0.01, "…keeping its 20 % share of the race still to run");
+    g.step(1);
+    assert.equal(P.retired, false, "the first green frame does not retire the player");
+    // Past the re-based point the draw still bites.
+    const leader = G.cars.reduce((a, c) => (c.prog - (c._progGift || 0) > a.prog - (a._progGift || 0) ? c : a));
+    leader.prog += (P.dnfAt - leadFrac(G)) * G.lapsTarget * G.track.total + 5;
+    g.step(1);
+    assert.equal(P.retired, true, "the leader passing the re-based point retires the player");
+  } finally { g.close(); }
+});
+
+test("JUMP IN as a driver the script disqualified: the player is not DSQ at the flag and is classified", async () => {
+  const { g, G } = await drivenRace({ seat: "LEC", laps: 10 }, (script) => {
+    const lec = script.drivers.find((d) => d.code === "LEC");
+    lec.dnf = true; lec.dsq = true; lec.dns = false; lec.pos = null; lec.lapsDone = script.laps;
+  });
+  try {
+    g.step(2); g.apex.go(); g.step(30);
+    const P = seatOf(G);
+    assert.ok(P.human, "LEC is the player's car");
+    assert.equal(P.dsq ?? null, null, "arm gave the seat no scripted DSQ");
+    finishPlayer(G, P, ["M", "H"]);
+    G.endRace();
+    assert.equal(G.state, "results");
+    assert.equal(P.dsq ?? null, null, "not disqualified at the flag");
+    assert.equal(P.finPos, 1, "classified: the only finisher wins");
+  } finally { g.close(); }
+});
+
+test("a driven real race judges the human car on the two-compound rule; an AI car keeps its scripted result", async () => {
+  const { g, G } = await drivenRace({ seat: "LEC", laps: 10 }, (script) => {
+    const rus = script.drivers.find((d) => d.num === 63);
+    rus.dnf = true; rus.dsq = true; rus.dns = false; rus.pos = null; rus.lapsDone = script.laps;
+  });
+  try {
+    g.step(2); g.apex.go(); g.step(30);
+    const P = seatOf(G), rus = G.cars.find((c) => c.code === "RUS");
+    assert.equal(G.raceWeather, "dry", "a dry real race");
+    assert.equal(G.pits.twoCompoundApplies(), true, "the rule covers this race");
+    const aiClean = G.cars.filter((c) => !c.human && !c.dsq && !c.retired).map((c) => c.code);
+    finishPlayer(G, P, ["M"]);
+    G.endRace();
+    assert.equal(P.dsq, "one dry compound", "the no-stop drive is a DSQ, as in a normal Grand Prix");
+    assert.equal(rus.dsq, "real race classification", "the AI's scripted DSQ is kept");
+    assert.equal(rus.finPos, G.cars.length - 1, "classified behind every runner, ahead of the player's DSQ");
+    assert.ok(aiClean.every((code) => !G.cars.find((c) => c.code === code).dsq), "no AI puppet is judged on its simulated tyre log");
+  } finally { g.close(); }
 });
