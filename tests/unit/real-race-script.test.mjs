@@ -897,15 +897,17 @@ test("a superseded positions load stops issuing per-car requests (#10176)", asyn
   const requested = [];
   let live = true;
   const t0 = Date.parse("2026-09-20T11:00:00Z");
+  let answered = 0;
   const F1API = { locationData: async (_session, num) => {
     requested.push(num);
-    if (requested.length === 2) live = false;
+    await new Promise((resolve) => setImmediate(resolve));
+    if (++answered === 2) live = false;   // supersession arrives after 2 cars' responses, not mid-issue
     return Array.from({ length: 102 }, (_, i) => ({ date: t0 + i * 1000, x: 100 + i, y: 200 + i }));
   } };
   const { D } = load({ F1API });
   const drivers = Array.from({ length: 20 }, (_, i) => ({ num: i + 1, lapStart: [0], laps: [30] }));
   await assert.rejects(D.fetchTraces({ sessionKey: 9, t0, drivers }, null, null, { current: () => live }), { name: "AbortError" });
-  assert.ok(requested.length <= 4, "superseded after 2 cars: at most the in-flight requests, not all 20 (got " + requested.length + ")");
+  assert.ok(requested.length <= 5, "superseded after 2 cars: only requests already in flight, not all 20 (got " + requested.length + ")");
 });
 
 test("real position retries retain successful cars, report partial failures, and never mix race sessions", async () => {

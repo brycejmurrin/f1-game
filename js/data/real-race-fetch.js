@@ -184,9 +184,9 @@ const DataRealRaceFetch = (function () {
     // race is not full coverage. Retirements use their own last timed lap.
     return car[0] <= start + 5 && car[car.length - 3] >= end - 5;
   }
+  const TRACE_CONCURRENCY = 3;
   /** The field's positions for a script: cached, else fetched car by car (onProgress(done, total)).
    *  options.refresh skips IndexedDB and the in-memory recording and downloads every car again. */
-  const TRACE_CONCURRENCY = 3;
   function fetchTraces(script, onProgress, previous, options) {
     const refresh = !!(options && options.refresh);
     const checkCurrent = () => {
