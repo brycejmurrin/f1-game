@@ -189,6 +189,9 @@ function paintDress(team, liv, info) {
   ctx.fillStyle = "#0a0b0d"; ctx.fillRect(D_BOARD.x, D_BOARD.y, D_BOARD.w, D_BOARD.h);
   ctx.fillStyle = css(c1); ctx.fillRect(D_BOARD.x, D_BOARD.y, D_BOARD.w, 56);
   ctx.fillStyle = "#f4f5f7"; ctx.font = "700 34px system-ui, sans-serif";
+  // Every board line is placed at the board's centre x: the wordmark above
+  // left textAlign "left", which ran each line off the board's right half.
+  ctx.textAlign = "center";
   ctx.fillText(String(team.short || ""), D_BOARD.x + D_BOARD.w / 2, D_BOARD.y + 29);
   const drv = [seatDriverAt(team, 0), seatDriverAt(team, 1)];
   for (let i = 0; i < 2; i++) {
