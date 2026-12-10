@@ -2421,6 +2421,19 @@ test("#10158 m1: a double START tap sends one GO and disables the button while t
   } finally { h.lobby.cancel(); }
 });
 
+test("#10158 m1: a start whose build throws in an open room clears the latch, so START works again", async () => {
+  const h = await readyHostRoom();
+  h.G.startRace = async () => { throw new Error("build failed"); };
+  h.G.netPlay = { start: () => ({ ok: true }), hostStart() {} };
+  try {
+    h.elements.get("vsfriend").hidden = false;   // the room stays up: the catch keeps it and its message
+    assert.equal(h.lobby.startFromRoom(), true);
+    await settle(h);
+    assert.equal(h.lobby.startFromRoom(), true, "the latch cleared");
+    assert.equal(h.fixtureSession.sent.filter((m) => m.t === "go").length, 2);
+  } finally { h.lobby.cancel(); }
+});
+
 test("the host rewinds its sim stream before the race builds, as the guest's applySettings does", async () => {
   // Re-assigning the seed resets the LCG state and nothing else (simSeed). The
   // host used to keep wherever earlier races left the stream, so its AI skills,
