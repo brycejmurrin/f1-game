@@ -2629,6 +2629,9 @@ const Input = (function () {
         pause: () => { const p = document.getElementById("pausebtn"); if (!p) return false; p.click(); return true; },
       });
       if (tookDown) { tookAt = now(); e.preventDefault(); e.stopPropagation(); }
+      // The title's Back must LEAVE: stop deep-link.js's keydown re-arm (registered after Input.init, game.js order),
+      // else each press would pop a freshly pushed sentinel and never exit the app.
+      else e.stopImmediatePropagation();
     }, true);
     window.addEventListener("keyup", (e) => { if (TV.isBackKey(e) && tookDown) { tookDown = false; e.preventDefault(); e.stopPropagation(); } }, true);
     window.addEventListener("popstate", (e) => { if (now() - tookAt < 800) { tookAt = -1e9; e.stopImmediatePropagation(); } }, true);

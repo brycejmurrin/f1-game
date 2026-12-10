@@ -191,6 +191,7 @@ test("TV remote Back: closes the top layer, pauses a race, and is left to the pl
   state.race = false;
   const t = send("keydown", { key: "GoBack" });
   assert.equal(t.prevented, false, "on the title nothing takes Back: the platform's back runs and leaves the app");
+  assert.equal(t.immediate, true, "and deep-link.js's later keydown listener never re-arms its sentinel for it");
   assert.equal(send("popstate", {}).immediate, undefined, "and its popstate reaches deep-link.js");
 });
 
