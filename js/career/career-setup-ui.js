@@ -61,18 +61,13 @@ const CareerSetupUI = (function () {
       Dom.paintPressed(b, draft.flavour === id);
       b.append(el("span", "cr-flavour-name", label), el("span", "cr-flavour-blurb", blurb));
       b.onclick = () => {
+        if (draft.flavour === id) return;
         draft.flavour = id;
         if (id === "myteam") draft.teamId = "custom";
         else if (draft.teamId === "custom") draft.teamId = ctx.freshTeamId();
-        // The slot belongs to the MODE's set, so changing mode here has to move
-        // the target with it — slot 3 of the driver set is not slot 3 of MY TEAM.
-        // When the set is FULL (-1) do NOT touch the slot pointer: useSlot(id, 0)
-        // here loaded slot 0's EXISTING save, so Career.active() went true and
-        // START CAREER silently continued someone's old career instead of the
-        // one being configured. Career.start() then REFUSES a full set it was
-        // given no slot for, and cr-go opens the picker — it does not pick.
+        // A different mode owns a different set of slots.
         const free = Career.firstFree(id);
-        if (free >= 0) { draft.slot = free; Career.useSlot(id, free); }
+        if (free >= 0) draft.slot = free;
         else delete draft.slot;
         rebuild();
         if (G.soundOn) GameAudio.uiTick();

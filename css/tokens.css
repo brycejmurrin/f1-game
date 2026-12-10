@@ -85,7 +85,8 @@
      rotate-device hint). Don't remove animation — make it instant and non-
      repeating, so one-shot transitions still complete but nothing throbs.
      WCAG 2.3.3 / vestibular safety. */
-  *, *::before, *::after {
+  :where(*):not(:where(:root[data-title-motion="full"] #overlay[data-intro] :is(#menu-brand, #title-car g[data-stage], #menu-buttons .bigbtn))),
+  *::before, *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     animation-delay: 0s !important; /* a staggered row (.res-row) must not wait its delay either */

@@ -175,3 +175,13 @@ test("circuit-only restore counts the registry's duplicate-write retry by durabi
   durable = true;
   assert.deepEqual(b.P.apply({ circuits: collection }), { applied: 1, skipped: 0, rejected: 0, failed: 0 });
 });
+
+test("LEARN medals survive Progress transfer and merge without inflating attempts", () => {
+  const key = "learnMedals.v1";
+  const source = device({ [key]: { "aero|classic": { best: 17, medal: "gold", n: 1 }, "grip|dry": { best: 5, medal: null, n: 2 } } });
+  const target = device({ [key]: { "aero|classic": { best: 22, medal: "silver", n: 4 } } });
+  const progress = viaFile(source.P.collect());
+  assert.equal(target.P.apply(progress).applied, 1);
+  assert.deepEqual(target.disk(key), { "aero|classic": { best: 22, medal: "gold", n: 4 }, "grip|dry": { best: 5, medal: null, n: 2 } });
+  assert.equal(target.P.apply(progress).applied, 0);
+});

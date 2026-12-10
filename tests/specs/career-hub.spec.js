@@ -96,7 +96,9 @@ test.describe.parallel("Career — the modes screen", () => {
     await expect(page.locator("#cr-title")).toHaveText("NEW MY TEAM");
     await expect(page.locator("#cr-go")).toHaveText("START MY TEAM");
     // The form opens on MY TEAM rather than asking which mode again.
-    await expect(page.locator(".cr-flavour").nth(1)).toHaveAttribute("aria-pressed", "true");
+    const selectedType = page.locator(".cr-flavour").nth(1);
+    await expect(selectedType).toHaveAttribute("aria-pressed", "true");
+    await selectedType.click();
     await page.locator("#cr-go").click();
     const st = await page.evaluate(() => window.__apex.careerState());
     expect(st.flavour).toBe("myteam");

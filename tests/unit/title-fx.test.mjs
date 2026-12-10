@@ -189,6 +189,10 @@ test("AUTO follows OS; OFF overrides OS; legacy ON reads as AUTO", () => {
   const off = load({ osReduce: true, stored: { motion: "off" } });
   assert.equal(off.M.mode(), "on");
   assert.equal(off.html.dataset.motion, undefined);
+  assert.equal(off.html.dataset.titleMotion, "full");
+  off.M.setChoice("auto");
+  assert.equal(off.html.dataset.titleMotion, undefined);
+  assert.equal(off.html.dataset.motion, "reduce");
 });
 
 test("a stored REDUCE (ON) lands on a normal OS, and garbage reads as AUTO", () => {

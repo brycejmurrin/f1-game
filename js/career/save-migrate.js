@@ -443,6 +443,27 @@ const SaveMigrate = (function () {
     return season;
   }
   const cloneJson=(v)=>JSON.parse(JSON.stringify(v));
+
+  function sameSeasonValue(a, b) {
+    const pending = [[a, b]];
+    while (pending.length) {
+      const [left, right] = pending.pop();
+      if (left === right) continue;
+      if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+      const keys = Object.keys(left);
+      if (keys.length !== Object.keys(right).length) return false;
+      for (const key of keys) {
+        if (!Object.hasOwn(right, key)) return false;
+        pending.push([left[key], right[key]]);
+      }
+    }
+    return true;
+  }
+
+  // Older recovery files sometimes copied the career's season into the standalone field.
+  function recoverySeasonAlias(career, season) {
+    return M4.isObj(career?.season) && sameSeasonValue(career.season, season);
+  }
   // SaveSchemaRegistry career validator: clone before migrateCareer because the
   // ladder mutates in place and a validation pass must not touch live cache data.
   function validateCareerSave(v) {
@@ -498,7 +519,7 @@ const SaveMigrate = (function () {
   // tallyOf is migration-only (cleanTally); Career.tallyOf owns the live save.
   return { migrateCareer, migrateSeasonPoints, remapPoints, roundMap, finishMap, CAREER_V,
            careerVersion,cloneJson,SEASON_FIELDS, SEASON_BACKUP_KEYS, SEASON_CONFIG, SEASON_ID_RE,
-           validateCareerSave,
+           validateCareerSave, sameSeasonValue, recoverySeasonAlias,
            LIMITS: Object.freeze({ TDEV_MAX: TDEV_LIMIT, DEV_MAX: DEV_LIMIT, EXP_MAX: EXP_LIMIT, MONEY_MAX, SALARY_MAX, FACILITY_MAX: FACILITY_LIMIT, BONUS_MAX, YEARS_MAX, BUDGET_LVL_MAX, PAID_SPONSORS_MAX, YEAR_MIN, YEAR_MAX }) };
 })();
 Object.freeze(SaveMigrate);
