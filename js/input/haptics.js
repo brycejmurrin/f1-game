@@ -115,6 +115,7 @@ const InputHaptics = (function () {
     let noTrigActuator = null;     // the actuator that refused trigger-rumble
     const clockMs = typeof now === "function" ? now : () => 0;
     let lastActuator = null, padIndex = null, kerbPhase = false;
+    let gapSince = null;   // a null pad snapshot holds the mix 250 ms (#10473)
     // Trigger motors are felt weakly below ~0.2: lift the floor so the onset of a lock-up or wheelspin registers.
     const trigFeel = (m) => (m > 0 ? Math.min(1, 0.2 + 0.8 * m) : 0);
     function clearMix() {
@@ -122,6 +123,7 @@ const InputHaptics = (function () {
       mixDirty = false;
       nextChange = 0;
       padIndex = null;
+      gapSince = null;
       ++mixSeq; // an older effect resolving "preempted" cannot resurrect it
       const a = lastActuator;
       lastActuator = null;
@@ -174,12 +176,9 @@ const InputHaptics = (function () {
       frameEmitted = false;
       const t = clockMs();
       prune(t);
-      // Hot-unplug: padConnected is the decided latch (updated in pollGamepad after
-      // this flush). Only sample activePad() for a changed mix, so a one-frame
-      // getGamepads() hole does not stop an effect that's already running.
-      if (!padConnected()) {
-        if (pulses.length || lastActuator) clearMix();
-      } else if (mixDirty || (nextChange && t >= nextChange)) emit(t, activePad());
+      // An unplug clears in disconnect(); a snapshot hole goes through emit's grace.
+      const gone = !padConnected();
+      if (gone || mixDirty || (nextChange && t >= nextChange)) emit(t, gone ? null : activePad());
     }
     function prune(t) {
       for (let i = pulses.length - 1; i >= 0; i--) if (pulses[i].until <= t) pulses.splice(i, 1);
@@ -187,9 +186,15 @@ const InputHaptics = (function () {
     function emit(t, pad) {
       mixDirty = false; nextChange = 0;
       prune(t);
-      if (!hapticScale || !pulses.length) return;     // the last effect simply runs out
+      if (!hapticScale || !pulses.length) { gapSince = null; return; }     // the last effect simply runs out
+      if (!pad) {
+        gapSince ??= t;
+        if (t - gapSince < 250) mixDirty = true; else clearMix();
+        return;
+      }
       // The active snapshot can switch before its disconnect event arrives.
-      if (!pad || pad.index !== padIndex) { clearMix(); return; }
+      if (pad.index !== padIndex) { clearMix(); return; }
+      gapSince = null;
       frameEmitted = true;
       const m = { strong: 0, weak: 0, left: 0, right: 0 };
       let first = Infinity, last = 0;

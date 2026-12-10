@@ -82,3 +82,34 @@ test("every slider read in applySteerTuning goes through numStore, not a raw sto
   const body = SRC.slice(at, SRC.indexOf("\n}\n", at));
   assert.doesNotMatch(body, /clamp\(store\.get\(/, "a raw store.get inside clamp lets a string through");
 });
+
+// #10473: a numeric-string steerSchema stamp ("5") is that schema, not v1, so it keeps the player's values.
+// Any other non-integer stamp still runs the ladder from v1 (the #10226 pin in steer-presets.test.mjs).
+/** The REAL migrateSteerStore, cut out of the source and run over a fake store and a spy ladder. */
+function migrateWith(stamp) {
+  const at = SRC.indexOf("function migrateSteerStore(");
+  assert.ok(at >= 0, "migrateSteerStore not found in steer-tuning.js");
+  let depth = 0, i = SRC.indexOf("{", at);
+  for (; i < SRC.length; i++) {
+    if (SRC[i] === "{") depth++;
+    else if (SRC[i] === "}" && --depth === 0) break;
+  }
+  const STEER_SCHEMA = Number(SRC.match(/const STEER_SCHEMA = (\d+);/)[1]);
+  const disk = { steerSchema: stamp };
+  const store = { get: (k, d) => (k in disk ? disk[k] : d), set: (k, v) => { disk[k] = v; } };
+  const ran = [];
+  const ladder = Array.from({ length: STEER_SCHEMA - 1 }, (_, n) => ({ to: n + 2, apply: () => ran.push(n + 2) }));
+  new Function("store", "STEER_SCHEMA", "STEER_MIGRATIONS", `${SRC.slice(at, i + 1)}; migrateSteerStore();`)(store, STEER_SCHEMA, ladder);
+  return { ran, stamp: disk.steerSchema, STEER_SCHEMA };
+}
+
+test("a numeric-string steerSchema stamp runs only the steps past it and restamps (#10473)", () => {
+  const cur = migrateWith(5).STEER_SCHEMA;
+  const asStr = migrateWith(String(cur));
+  assert.deepEqual(asStr.ran, [], `"${cur}" is current: no step runs, values kept`);
+  assert.equal(asStr.stamp, String(cur), "a current stamp is left as it is");
+  const older = migrateWith(" " + (cur - 1) + " ");
+  assert.deepEqual(older.ran, [cur], "an older numeric string runs only the steps past it");
+  assert.equal(older.stamp, cur);
+  for (const bad of ["x", "5.5", NaN, 2.5]) assert.equal(migrateWith(bad).ran[0], 2, `${String(bad)} still runs from v1 (#10226)`);
+});

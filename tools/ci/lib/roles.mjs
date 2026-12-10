@@ -83,10 +83,11 @@ export function resolveRole(nameOrRole, roles = loadRoles()) {
 }
 
 /** #10211: the standing fleet roles a launch tag names, matched by PREFIX so a successor's numbered slug counts too
- *  (`apex:task-pr-sentinel`, `apex:task-pr-sentinel-2`; `apex:task-pr-review-ship`, `apex:task-pr-reviewer`). A title
- *  is the fallback for a row saved without tags. Readers: child-health (isSentinel, roleLiveness), status-board roleOf. */
+ *  (`apex:task-pr-sentinel`, `apex:task-pr-sentinel-2`; `apex:task-pr-review-ship`, `apex:task-pr-review-ship-2`,
+ *  `apex:task-pr-reviewer-2`). The bare `apex:task-pr-reviewer` is a ONE-OFF review task, not the standing reviewer
+ *  (#10478). A title is the fallback for a row saved without tags. Readers: child-health (isSentinel, roleLiveness), status-board roleOf. */
 export const SENTINEL_RE = /\bapex:task-pr-sentinel|\bpr[- ]sentinel\b/i;
-export const REVIEWER_RE = /\bapex:task-pr-review|\bpr[- ]reviewer\b/i;
+export const REVIEWER_RE = /\bapex:task-pr-review(?:-ship|er-\d+)\b|(?<![-:])\bpr[- ]reviewer\b/i;
 /** "Sentinel", "Reviewer" or null for a list_sessions row: its launch tags when it has an `apex:` tag (a worker on an
  *  issue ABOUT the sentinel, titled so, is no sentinel), else its title. Pure. */
 export function fleetRole(row) {
