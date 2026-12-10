@@ -54,7 +54,7 @@ test("pit-lane.js and pit-strategy.js only get shorter", () => {
   const n = (f) => readFileSync(join(ROOT, f), "utf8").split("\n").length;
   // #9280 carve: the tyre own/pick half (110 lines) moved pit-lane.js → pit-strategy.js; shrink-only from here.
   assert.equal(n("js/race/pit-lane.js"), 1290);
-  assert.equal(n("js/race/pit-strategy.js"), 408);   // #9440: one scratch world record in think() (415 -> 408)
+  assert.equal(n("js/race/pit-strategy.js"), 404);   // #9771: store owns the pit-plan key and codec
 });
 
 test("think from a hand-written world record boxes on the plan's lap", () => {
