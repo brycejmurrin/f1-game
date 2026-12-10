@@ -137,7 +137,13 @@ const DrillRegistry = (function () {
       };
       // The quit tail runs after restore(): it gets the player's flow (#6713).
       const quitFlow = { flow: G.flow, session: G.session };
-      const guide = d.guide ? d.guide(G, port) : null;
+      let guide = null;
+      try { guide = d.guide ? d.guide(G, port) : null; }
+      catch (e) {   // #10220 L2: nothing is staged yet, so there is nothing to roll back
+        failure = "ERROR: " + String(e && e.message || e).slice(0, 80);
+        Log.warn("ui", "drill " + id + " guide threw: " + (e && e.stack || e));
+        return false;
+      }
       /** @type {null | (() => void)} */
       let undo = null;   // stage(G)'s own undo: a drill-scoped knob outside `setup` (the Thermal Lab's tyre wear)
       lastResult = null;
@@ -209,9 +215,11 @@ const DrillRegistry = (function () {
       if (!current) return false;
       const { d, failed } = current, result = lastResult;
       if (typeof DrillCard !== "undefined") DrillCard.hide();
-      current.restore();
-      current = null;
-      lastResult = null;
+      try { current.restore(); }
+      finally {   // #10220 L1: a throwing restore left `current` set, and launch() refused every later drill
+        current = null;
+        lastResult = null;
+      }
       if (!failed && reason !== "place-failed" && reason !== "stale") {   // "stale": the LEARN door clears a leftover, then launches (#9174)
         const reopen = hooks.reopenLesson || ((lesson, r) => typeof LearnDoor !== "undefined" && LearnDoor.reopen(lesson, r));
         reopen(d.lesson, result ? { id: d.id, result } : null);
