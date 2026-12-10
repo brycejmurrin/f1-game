@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { boardRed, classifyChild, reportedCause, withReportedCauses, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines } from "../../tools/ci/child-health.mjs";
+import { boardRed, classifyChild, reportedCause, withReportedCauses, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines, roleLiveness, roleLivenessLines, IDLE_MIN } from "../../tools/ci/child-health.mjs";
 
 const QUOTA_TEXT = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage_limit_reached"}} · You\'ve hit your Fable limit · resets 5am (UTC)';
 const envelope = (obj) => `<other-session nonce="x" untrusted="true">\nDATA\n    ${JSON.stringify({ ccr: obj })}\n</other-session nonce="x">`;
@@ -210,7 +210,9 @@ test("CLI: --board feeds LAND-RED offline and its rows set exit 1", () => {
   fs.writeFileSync(path.join(dir, "kids2.txt"), SESSIONS);
   fs.writeFileSync(path.join(dir, "prs2.json"), JSON.stringify([pr(9, `landing claude:session_aliveCCCC until ${past}`, ["land"])]));
   fs.writeFileSync(path.join(dir, "board.json"), JSON.stringify({ rows: [{ number: 9, ci: "failure", failing: [], merge: { state: "none" } }] }));
-  const args = ["tools/ci/child-health.mjs", "--sessions", path.join(dir, "kids2.txt"), "--prs", path.join(dir, "prs2.json"), "--watching", "#9"];
+  // A live sentinel on a second page: without one, a land PR is also a SENTINEL-NONE line (#10211 A4).
+  fs.writeFileSync(path.join(dir, "sentinel2.json"), JSON.stringify([{ id: "session_sentFFFF", title: "TASK pr-sentinel-2", tags: ["apex:task-pr-sentinel-2"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: new Date().toISOString() }]));
+  const args = ["tools/ci/child-health.mjs", "--sessions", path.join(dir, "kids2.txt"), "--sessions", path.join(dir, "sentinel2.json"), "--prs", path.join(dir, "prs2.json"), "--watching", "#9"];
   const withBoard = spawnSync(process.execPath, [...args, "--board", path.join(dir, "board.json")], { encoding: "utf8" });
   assert.equal(withBoard.status, 1, withBoard.stderr);
   assert.equal(withBoard.stdout.trim().split("\n").pop(), `LAND-RED #9 owner landing claude:session_aliveCCCC lapsed (until ${past}) · ci failure → NUDGE: send_message session_aliveCCCC: its land PR #9 is red past its until-time`);
@@ -253,8 +255,11 @@ test("CLI: UNOWNED-UNWATCHED sets exit 1 and --watching clears it", () => {
   const args = ["tools/ci/child-health.mjs", "--sessions", path.join(dir, "kids3.txt"), "--prs", path.join(dir, "prs3.json")];
   const r = spawnSync(process.execPath, args, { encoding: "utf8" });
   assert.equal(r.status, 1, r.stderr);
-  assert.equal(r.stdout.trim().split("\n").pop(), "UNOWNED-UNWATCHED #8431 owner landing claude:session_aliveCCCC (owner landing) → launch a PR sentinel (none live), SCOPE #8431");
-  assert.equal(spawnSync(process.execPath, [...args, "--watching", "8431"], { encoding: "utf8" }).status, 0);
+  const line = "UNOWNED-UNWATCHED #8431 owner landing claude:session_aliveCCCC (owner landing) → launch a PR sentinel (none live), SCOPE #8431";
+  assert.deepEqual(r.stdout.split("\n").filter((l) => l === line), [line], r.stdout);
+  const watched = spawnSync(process.execPath, [...args, "--watching", "8431"], { encoding: "utf8" });
+  assert.deepEqual(watched.stdout.split("\n").filter((l) => l.startsWith("UNOWNED-UNWATCHED")), [], "--watching clears the PR line");
+  assert.equal(watched.stdout.split("\n").filter((l) => l.startsWith("SENTINEL-NONE (1 open land PR)")).length, 1, "a watch list with no sentinel row on the pages is still no sentinel (#10211 A4)");
 });
 
 // UNOWNED-DEAD (#1780 c7405520684 rank 4; retro #8584 D1): the sentinel's liveness test is the DEAD test, archived too.
@@ -402,4 +407,40 @@ test("#8584 m1 CLI: --reports feeds the saved PR comments offline", () => {
   assert.deepEqual(j.prs.map((x) => [x.pr, x.cause]), [[123, "rate_limit"]], "the PR row carries the reported cause");
   const none = JSON.parse(spawnSync(process.execPath, [...args, "--json"], { encoding: "utf8" }).stdout);
   assert.equal(none.children[0].cause, "unknown");
+});
+
+// #10211 A4/B3: #10198 went red at 07:22Z with nobody watching; the old sentinel had been idle and disconnected since
+// 07:05Z, and the reviewer had no liveness check at all. Both numbered tags count by prefix.
+test("roleLiveness: SENTINEL-IDLE, SENTINEL-NONE and REVIEWER-IDLE (#10211)", () => {
+  const now = Date.parse("2026-12-10T08:00:00Z");
+  const ago = (min) => new Date(now - min * 60000).toISOString();
+  const sent = (o = {}) => ({ id: "session_sent2AAAA", title: "TASK pr-sentinel-2", tags: ["apex:task-pr-sentinel-2"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: ago(5), ...o });
+  const rev = (o = {}) => ({ id: "session_judgeBBBB", title: "TASK pr-review-ship", tags: ["apex:task-pr-review-ship"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: ago(5), ...o });
+  const land = [pr(10198, "landing claude:session_goneCCCC", ["land"])];
+  const kinds = (rows, o = {}) => roleLiveness(rows, { prs: land, now, triggers: [], ...o }).map((r) => `${r.kind} ${r.id || "-"} ${r.why}`);
+  assert.deepEqual(kinds([sent(), rev()]), [], "fresh rows are live");
+  assert.deepEqual(kinds([sent({ connection_status: "disconnected" })]), ["SENTINEL-IDLE session_sent2AAAA disconnected"]);
+  assert.deepEqual(kinds([sent({ updated_at: ago(IDLE_MIN + 15) })]), ["SENTINEL-IDLE session_sent2AAAA quiet 75 min, no pending send_later or routine"]);
+  const net = { id: "trig_net", enabled: true, persistent_session_id: "session_sent2AAAA", run_once_at: ago(-20) };
+  assert.deepEqual(kinds([sent({ updated_at: ago(75) })], { triggers: [net] }), [], "a pending send_later safety net keeps a quiet sentinel live");
+  assert.deepEqual(kinds([sent({ updated_at: ago(75) })], { triggers: [{ ...net, run_once_at: ago(30) }] }).length, 1, "a send_later already past is not pending");
+  assert.deepEqual(kinds([sent({ updated_at: ago(75) })], { triggers: null }), ["SENTINEL-IDLE session_sent2AAAA quiet 75 min, pending send_later unknown (pass --triggers)"]);
+  assert.deepEqual(kinds([rev({ updated_at: ago(90) })]), ["REVIEWER-IDLE session_judgeBBBB quiet 90 min, no pending send_later or routine", "SENTINEL-NONE - 1 open land PR"]);
+  const hourly = { id: "trig_hourly", enabled: true, persistent_session_id: "session_judgeBBBB", cron_expression: "7 * * * *" };
+  assert.deepEqual(kinds([sent(), rev({ updated_at: ago(90) })], { triggers: [hourly] }), [], "the reviewer's hourly backstop routine counts as pending");
+  assert.deepEqual(kinds([sent({ session_status: "SESSION_STATUS_ARCHIVED" })]), ["SENTINEL-NONE - 1 open land PR"], "an archived sentinel is none");
+  assert.deepEqual(kinds([sent({ status_bucket: "SESSION_STATUS_BUCKET_FAILED" })]), ["SENTINEL-NONE - 1 open land PR"], "a failed sentinel is none");
+  assert.deepEqual(kinds([], { prs: [] }), [], "no land PR, no sentinel needed");
+  assert.deepEqual(kinds([], { prs: [{ ...land[0], draft: true }] }), [], "a draft is its worker's");
+  assert.deepEqual(kinds([], { recorded: new Set(["session_recRRRR"]) }), ["SENTINEL-NONE session_recRRRR 1 open land PR"]);
+  assert.deepEqual(roleLivenessLines(roleLiveness([rev({ updated_at: ago(90) })], { prs: land, now, triggers: [] })), [
+    "REVIEWER-IDLE session_judgeBBBB (quiet 90 min, no pending send_later or routine) → send_message session_judgeBBBB `REVIEWER cycle` (wakes it); no turn within 10 min → relaunch from dispatcher pr-reviewer.md §Launch",
+    "SENTINEL-NONE (1 open land PR) → launch a PR sentinel (dispatcher pr-sentinel.md §Launch), SCOPE #10198",
+  ]);
+});
+
+test("isSentinel matches the tag by prefix: apex:task-pr-sentinel and apex:task-pr-sentinel-2 (#10211 A4)", () => {
+  const tags = ["apex:task-pr-sentinel", "apex:task-pr-sentinel-2", "apex:task-pr-sentinel-17"];
+  assert.deepEqual(tags.map((tag) => isSentinel({ id: "s", tags: [tag] })), [true, true, true]);
+  assert.ok(!isSentinel({ id: "s", tags: ["apex:task-pr-review-ship"] }), "the reviewer is not a sentinel");
 });
