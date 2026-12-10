@@ -17,7 +17,7 @@ function makeRig(state) {
   const nodes = [], timers = [];
   const node = (kind) => {
     const n = { kind, connected: false, gain: param(), frequency: param(), Q: param(), detune: param(),
-      connect(to) { n.connected = true; return to; }, disconnect() { n.connected = false; }, start() {}, stop() {} };
+      connect(to) { n.connected = true; n.output = to; return to; }, disconnect() { n.connected = false; }, start() {}, stop() {} };
     nodes.push(n); return n;
   };
   const ctx = { state, currentTime: 0, createBufferSource: () => node("src"), createBiquadFilter: () => node("biquad"),
@@ -52,4 +52,39 @@ test("suspended or closed context: the bed disconnects at once (onended may neve
     rig.fx.radioStingStop();
     assert.deepEqual(before.filter((n) => n.connected).map((n) => n.kind), [], state + ": nothing left wired");
   }
+});
+
+test("a naturally ended click or bed disconnects only its own chain in order", () => {
+  const rig = makeRig("running");
+  assert.equal(rig.fx.radioSting("radio", 2), true);
+  const [click, bed, tail] = rig.nodes.filter((n) => n.kind === "src");
+  for (const src of [click, bed]) {
+    const hp = src.output, lp = hp.output, gain = lp.output;
+    const failure = new Error("filter disconnect failed");
+    const disconnect = hp.disconnect;
+    hp.disconnect = () => { throw failure; };
+    assert.throws(() => src.onended(), (error) => error === failure);
+    assert.equal(src.connected, false, "the source disconnects before the filter");
+    assert.equal(lp.connected, true, "natural cleanup stops at a thrown disconnect");
+    hp.disconnect = disconnect;
+    src.onended();
+    assert.ok([src, hp, lp, gain].every((n) => !n.connected));
+    assert.equal(tail.connected, true, "another scheduled transient keeps its chain");
+  }
+});
+
+test("preempting a running sting disconnects only the old bed after its fade", () => {
+  const rig = makeRig("running");
+  assert.equal(rig.fx.radioSting("radio", 2), true);
+  const before = rig.nodes.filter((n) => n.connected);
+  const count = rig.nodes.length;
+  const oldBed = before.find((n) => n.loop);
+  assert.equal(rig.fx.radioSting("control", 1), true);
+  const replacing = rig.nodes.slice(count).filter((n) => n.connected);
+  assert.equal(oldBed.connected, true);
+  assert.equal(before.filter((n) => n.kind === "src" && n.connected).length, 1);
+  assert.equal(rig.timers.length, 1);
+  rig.timers[0].fn();
+  assert.ok(before.every((n) => !n.connected));
+  assert.ok(replacing.length > 0 && replacing.every((n) => n.connected));
 });
