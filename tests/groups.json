@@ -3359,6 +3359,7 @@
         "tests/unit/season-fields.test.mjs",
         "tests/unit/season-setting-row.test.mjs",
         "tests/unit/session-records-assists.test.mjs",
+        "tests/unit/session-records-input-meta.test.mjs",
         "tests/unit/session-records-medal-keep.test.mjs",
         "tests/unit/setup-screens-state.test.mjs",
         "tests/unit/share-card-chips.test.mjs",
