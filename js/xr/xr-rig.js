@@ -53,10 +53,7 @@ const XrRig = (function () {
     else { fx /= fl; fy /= fl; fz /= fl; }
     let ux = up[0], uy = up[1], uz = up[2];
     let ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
-    // right = fwd × up? No — right = up × (−fwd wait): OpenGL −Z is look dir,
-    // so camera forward in world is +fwd for the driver, which is −Z in view.
-    // right = normalize(cross(fwd, up))? Standard lookAt: right = cross(up, z)
-    // where z = normalize(eye-target) = −fwd.
+    // lookAt basis: z = −fwd (OpenGL −Z is the look dir), right = up × z.
     let zx = -fx, zy = -fy, zz = -fz;
     let rx = uy * zz - uz * zy, ry = uz * zx - ux * zz, rz = ux * zy - uy * zx;
     let rl = Math.hypot(rx, ry, rz);

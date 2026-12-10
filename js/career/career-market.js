@@ -90,6 +90,6 @@ function create(ctx) {
   return { rolloverMarket, marketValue, makeOffers };
 }
 
-return { create, offerBar, TOP_TIER, MID_TIER };
+return { create, offerBar };
 })();
 Object.freeze(CareerMarket);

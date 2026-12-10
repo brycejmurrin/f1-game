@@ -261,12 +261,6 @@ var GameAudioSignal = (function () {
       },
     };
   }
-  // THE low-tier device test for js/audio (#7111): a phone, or the memory-safe tier.
-  // crowd, engine, radio-voice and rivals each carried this copy. `glx` is a seam
-  // for tests; callers pass nothing and read the live GLX facade lazily
-  // (`mobileTier` is decided at glx init, after this file evaluates).
-  // soundtrack.js and voice-pack.js size DECODED-PCM budgets and follow `isMobile`
-  // alone on purpose: a phone has the memory ceiling whatever GRAPHICS says.
   // White noise on ctx: the one filler crowd.js, rivals.js and the SFX pool share.
   function noiseBuffer(ctx, seconds = 1) {
     const sr = ctx.sampleRate || 44100;
@@ -276,6 +270,12 @@ var GameAudioSignal = (function () {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     return buf;
   }
+  // THE low-tier device test for js/audio (#7111): a phone, or the memory-safe tier.
+  // crowd, engine, radio-voice and rivals each carried this copy. `glx` is a seam
+  // for tests; callers pass nothing and read the live GLX facade lazily
+  // (`mobileTier` is decided at glx init, after this file evaluates).
+  // soundtrack.js and voice-pack.js size DECODED-PCM budgets and follow `isMobile`
+  // alone on purpose: a phone has the memory ceiling whatever GRAPHICS says.
   function lowTier(glx) {
     try {
       if (glx === undefined) glx = typeof GLX !== "undefined" ? GLX : null;

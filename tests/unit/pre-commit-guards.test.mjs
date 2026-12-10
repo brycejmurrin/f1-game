@@ -22,6 +22,9 @@ import {
   isFreshHit,
   okPath,
   unstagedTracked,
+  verdictTree,
+  emptyGuards,
+  emptyLines,
 } from "../../tools/ci/guards-verdict.mjs";
 import { parseFailures, report as guardsReport } from "../../tools/ci/guards-report.mjs";
 import { DOCS_FAST_TEST_FILES } from "../../tools/ci/docs-fast-tests.mjs";
@@ -247,6 +250,60 @@ test("run writes the cache only when green and the worktree matches the index", 
   }
 });
 
+test("an untracked file change under tests/ turns a cached hit into a miss; a clean tree still hits (#10441 H5)", (t) => {
+  const repo = scratchRepo("guards-untracked-");
+  t.after(repo.rm);
+  const pass = writeTinyPass(repo.dir);
+  guardRoster(repo.dir, [pass]);
+  repo.g("add", "-A");
+  repo.g("commit", "-qm", "init");
+  assert.equal(verdictTree(repo.dir), writeTree(repo.dir), "no untracked files: the key is the index tree");
+  assert.equal(runGuards({ root: repo.dir, spawn: spawnTests }).wrote, true);
+  assert.equal(checkVerdict({ root: repo.dir }).hit, true, "a clean tree still hits");
+
+  // An untracked helper a tracked guard could import: adding it misses, and so does editing it after a fresh pass.
+  const helperRel = ["tests", "helpers", "untracked-fixture.mjs"].join("/");
+  const helper = path.join(repo.dir, helperRel);
+  fs.mkdirSync(path.dirname(helper), { recursive: true });
+  fs.writeFileSync(helper, "export const v = 1;\n");
+  assert.equal(checkVerdict({ root: repo.dir }).hit, false, "a new untracked file misses");
+  const green = runGuards({ root: repo.dir, spawn: spawnTests });
+  assert.equal(green.wrote, true, green.reason);
+  assert.notEqual(green.tree, writeTree(repo.dir), "the key folds the untracked file in");
+  assert.equal(checkVerdict({ root: repo.dir }).hit, true);
+  fs.writeFileSync(helper, "export const v = 2;\n");
+  assert.equal(checkVerdict({ root: repo.dir }).hit, false, "an untracked file change must miss");
+  assert.equal(repo.g("diff", "--cached", "--name-only"), "", "the real index is untouched");
+
+  // Staging the same bytes the run saw keeps the verdict: the tree content is identical.
+  fs.writeFileSync(helper, "export const v = 1;\n");
+  repo.g("add", helperRel);
+  assert.equal(checkVerdict({ root: repo.dir }).hit, true, "staging the tested untracked file keeps the key");
+});
+
+test("a guard file that runs no tests goes red, and the report names it (#10441 L3)", (t) => {
+  const repo = scratchRepo("guards-empty-");
+  t.after(repo.rm);
+  const pass = writeTinyPass(repo.dir);
+  const empty = writeTinyPass(repo.dir, "empty.test.mjs");
+  fs.writeFileSync(path.join(repo.dir, empty), "// registers no tests\n");
+  const skipped = writeTinyPass(repo.dir, "skipped.test.mjs");
+  fs.writeFileSync(path.join(repo.dir, skipped), 'import { test } from "node:test"; test("off", { skip: true }, () => {}); test.todo("later");\n');
+  guardRoster(repo.dir, [pass, empty, skipped]);
+  repo.g("add", "-A");
+  const red = runGuards({ root: repo.dir, spawn: spawnTests });
+  assert.equal(red.status, 1, "exit 0 with an empty guard is not green");
+  assert.equal(red.reason, "empty-guard");
+  assert.deepEqual(red.empty, [empty, skipped]);
+  assert.equal(red.wrote, false);
+  assert.equal(checkVerdict({ root: repo.dir }).hit, false);
+  const failures = parseFailures(emptyLines(red.empty).join("\n"));
+  assert.equal(failures.length, 2, "the hook's guards-report names each empty file");
+  assert.deepEqual(failures.map((f) => f.name.split(" ")[1]), [empty, skipped]);
+  assert.deepEqual(emptyGuards([pass], null), [pass], "a missing tally certifies nothing");
+
+});
+
 test("CLI check message shape on the real checkout", () => {
   const r = spawnSync(process.execPath, [HELPER, "check"], {
     cwd: ROOT,
@@ -419,10 +476,10 @@ test("guards cannot cache a different tree staged during execution", (t) => {
   guardRoster(repo.dir, [pass]);
   fs.writeFileSync(path.join(repo.dir, "code.js"), "original");
   repo.g("add", "-A");
-  const result = runGuards({ root: repo.dir, spawn: () => {
+  const result = runGuards({ root: repo.dir, spawn: (args, cwd) => {
     fs.writeFileSync(path.join(repo.dir, "code.js"), "untested");
     repo.g("add", "code.js");
-    return { status: 0 };
+    return spawnTests(args, cwd);
   } });
   assert.equal(result.status, 0);
   assert.equal(result.wrote, false);
@@ -451,10 +508,10 @@ test("unavailable Git observations never establish a clean cacheable tree", (t) 
   const pass = writeTinyPass(repo.dir);
   guardRoster(repo.dir, [pass]);
   repo.g("add", "-A");
-  const result = runGuards({ root: repo.dir, spawn: () => {
+  const result = runGuards({ root: repo.dir, spawn: (args, cwd) => {
     fs.renameSync(path.join(repo.dir, ".git"), path.join(repo.dir, "git-unavailable"));
     fs.writeFileSync(path.join(repo.dir, ".git"), "unreadable Git metadata");
-    return { status: 0 };
+    return spawnTests(args, cwd);
   } });
   assert.equal(result.wrote, false);
   assert.equal(result.reason, "git-inspection");

@@ -105,8 +105,8 @@ test("X5: tap, cancel, re-tap while the first request hangs: no error flash, the
   await tick();
   assert.equal(late.ended, true, "the cancelled request's session is ended");
   assert.equal(ctx.XrSession.getSession(), live, "the third tap's session is the live one");
-  assert.ok(!ctx.XrUi.ensureButton().disabled, "no error flash disabled the button");
-  assert.equal(ctx.XrUi.ensureButton().textContent, "ENTER VR");
+  assert.ok(!ctx.XrUi._test.ensureButton().disabled, "no error flash disabled the button");
+  assert.equal(ctx.XrUi._test.ensureButton().textContent, "ENTER VR");
 });
 
 test("X1: pollInput passes the same options object to XrInput.mapFrame every frame", async () => {

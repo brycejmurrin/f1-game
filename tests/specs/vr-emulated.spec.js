@@ -148,9 +148,9 @@ test("head pose stays seated, preserves physical movement, and repeated recenter
         stable = stable && first.every((v, i) => Math.abs(v - second[i]) < 1e-5);
       }
       const eyes = XrSession.eyeFrames(null, frame);
-      const pose = frame.getViewerPose(XrSession.getRefSpace());
+      const pose = frame.getViewerPose(XrSession._test.getRefSpace());
       if (!eyes || !pose) return resolve(null);
-      const anchor = XrSession.getAnchor();
+      const anchor = XrSession._test.getAnchor();
       const delta = eyes[0].eye.map((v, i) => (v + eyes[1].eye[i]) / 2 - anchor.eye[i]);
       resolve({ stable, delta, position: Array.from(pose.transform.matrix).slice(12, 15),
         gaze: [-pose.transform.matrix[8], -pose.transform.matrix[9], -pose.transform.matrix[10]] });
@@ -362,8 +362,8 @@ test("VR RENDERER WEBGPU still runs the WebGL2 session (the feature is not reque
   const granted = await page.evaluate(() => {
     const fake = { enabledFeatures: ["local-floor"] };
     return {
-      without: XrSession.featureGranted(fake, "webgpu"),
-      withIt: XrSession.featureGranted({ enabledFeatures: ["local-floor", "webgpu"] }, "webgpu"),
+      without: XrSession._test.featureGranted(fake, "webgpu"),
+      withIt: XrSession._test.featureGranted({ enabledFeatures: ["local-floor", "webgpu"] }, "webgpu"),
       // The attach is WebGL-only (XRWebGLLayer): the feature is never requested.
       init: XrSession.sessionInit(true).optionalFeatures.includes("webgpu"),
     };

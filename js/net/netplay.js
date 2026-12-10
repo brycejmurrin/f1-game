@@ -19,15 +19,7 @@ const NetPlay = (function () {
   // advancing) made every guest's predict() run a parked car at full speed.
   const RELAY_FRESH_MS = 500;
   const RACE_GRACE_MS = 25000;
-  // Direct Node harnesses historically evaluate netplay.js alone. Production
-  // loads the dedicated policy first (manifest edge); this identical fallback
-  // keeps those harnesses testing NetPlay rather than its script loader.
-  const SpectatePolicy = typeof NetSpectate !== "undefined" ? NetSpectate : Object.freeze({
-    SPECTATOR: "spectator",
-    kind: (peer) => ((typeof peer === "string" ? peer : peer && (peer.kind || peer.role)) === "spectator" ? "spectator" : "driver"),
-    isSpectator(peer) { return this.kind(peer) === this.SPECTATOR; },
-    canPublish: (role) => role !== "spectator",
-  });
+  const SpectatePolicy = NetSpectate;
 
   // The event names and every row's size, decode, sender role and rate are
   // NetWire's (js/net/wire-schema.js, #6859): one table, loaded first.
