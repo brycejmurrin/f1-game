@@ -17,6 +17,7 @@ const XrUi = (function () {
   let _unsub = null;
   let _msgTimer = 0;
   let _enterPrompt = false;
+  let _tap = 0; // bumped by every enter/cancel tap: a superseded start never flashes
 
   function ensureButton() {
     if (_btn) return _btn;
@@ -60,8 +61,13 @@ const XrUi = (function () {
     if (typeof XrSession === "undefined") return;
     if (_btn && _btn.disabled) return;
     if (_status) _status.textContent = "";
-    if (inSession()) {
+    // A tap while requestSession is still pending cancels it: end() bumps the
+    // generation, so startSession ends the late session (#10161 X5).
+    const starting = typeof XrSession.isStarting === "function" && XrSession.isStarting();
+    if (inSession() || starting) {
+      if (starting) ++_tap;
       await XrSession.end();
+      syncLabel();
       return;
     }
     // Both armed and spontaneous entry use the proven, reversible TLX pin.
@@ -72,9 +78,11 @@ const XrUi = (function () {
       if (!gate.ok) { flashMessage(gate.message || "VR UNAVAILABLE"); return; }
     }
     _enterPrompt = false;
+    const tap = ++_tap;
     syncLabel();
     try {
       const s = await XrSession.start();
+      if (!s && tap !== _tap) return; // cancelled or superseded by a later tap: no error flash
       if (!s) {
         const err = XrSession.lastError && XrSession.lastError();
         flashMessage((err && (err.message || String(err))) || "VR FAILED");

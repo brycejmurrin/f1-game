@@ -35,6 +35,7 @@ const XrSession = (function () {
   let _baseRefSpace = null;
   let _xrFrame = null;
   let _xrFrameCount = 0;
+  const _mapOpts = { driving: false, menuOpen: false, overlay: false }; // pollInput scratch
   let _running = false;
   let _visible = true;
   let _backend = "webgl2";          // active session backend after feature negotiation
@@ -182,6 +183,9 @@ const XrSession = (function () {
       try { sessionStorage.setItem("apex26.xrFallback", "webgl2"); } catch (_) { /* */ }
     }
   }
+
+  /** A start() is in flight (requestSession / attach not settled). */
+  function isStarting() { return !!_startPromise; }
 
   function start() {
     if (_startPromise) return _startPromise;
@@ -363,10 +367,11 @@ const XrSession = (function () {
     if (!_session || typeof XrInput === "undefined") return;
     const sources = _session.inputSources;
     const menuOpen = typeof UiLayers !== "undefined" && UiLayers.navOpen && UiLayers.navOpen();
-    const mapped = XrInput.mapFrame(sources, _inputLatch, {
-      driving: xrDriving(),
-      menuOpen: !!menuOpen, overlay: !!_session.domOverlayState && !_resetPending,
-    });
+    const o = _mapOpts; // reused per frame: no garbage at 72-120 Hz (#10161 X1)
+    o.driving = xrDriving();
+    o.menuOpen = !!menuOpen;
+    o.overlay = !!_session.domOverlayState && !_resetPending;
+    const mapped = XrInput.mapFrame(sources, _inputLatch, o);
     _inputLatch = mapped.latch;
     if (mapped.recenter) recenter();
     const input = (typeof Input !== "undefined") ? Input : null;
@@ -393,8 +398,9 @@ const XrSession = (function () {
       _recenterPending = true;
       return true;
     }
-    const off = XrRig.recenterOffsetFromPose(pose.transform.matrix);
     try {
+      // Inside the try: a throw here ran before scheduleFrame and killed the loop (#10161 X2).
+      const off = XrRig.recenterOffsetFromPose(pose.transform.matrix);
       const t = new XRRigidTransform(off.position, off.orientation);
       _refSpace = _baseRefSpace.getOffsetReferenceSpace(t);
       _centered = true;
@@ -526,7 +532,7 @@ const XrSession = (function () {
 
   return {
     probe, seed, isSupported, isProbed, isPresenting, isVisible,
-    start, end, bind, on, recenter, setAnchor, getAnchor, eyeFrames,
+    start, isStarting, end, bind, on, recenter, setAnchor, getAnchor, eyeFrames,
     getFrame, getSession, getRefSpace, backend, lastError,
     frameCount, enabledFeatures, featureGranted, sessionInit,
   };
