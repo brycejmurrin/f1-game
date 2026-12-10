@@ -760,10 +760,10 @@ const NetPlay = (function () {
       }
       // A TIME PENALTY is the owner's ledger too (#10267): the host never charges a remote car
       // (updateCar returns before track limits; the SC and blue-flag watches tick the player only),
-      // so the owner reports its total (`pen`, lapRecord-bounded) and netOrder republishes it.
-      // Max-merge: a penalty only grows, and a jump-start fine the host also saw is in the owner's sum.
-      if (role === "host" && fr && Number.isFinite(d.pen) && d.pen > (fr.car.penalty || 0)) {
-        fr.car.penalty = d.pen; fr.car.penaltyWhy = d.pw || fr.car.penaltyWhy || null;
+      // so the owner reports its total (`pen`, lapRecord-bounded). Kept here; endRace adopts it
+      // (ownerPenalty) before classify, and netOrder republishes it. A penalty only grows.
+      if (role === "host" && fr && Number.isFinite(d.pen) && !(d.pen <= (fr.car._nPen || 0))) {
+        fr.car._nPen = d.pen; fr.car._nPenWhy = d.pw || null;
       }
       // STAR RELAY: guests only hear the host, so without this guest B
       // never saw guest A's lap times (3+ players). Mirrors
@@ -943,7 +943,7 @@ const NetPlay = (function () {
         peerCar.set(j.id != null ? j.id : PEER_ONE, deps.wireId(car));
         deps.setCarRole(car, true, false);
         car._nHuman = true; car._nFallback = false;   // connected membership survives temporary AI motion
-        car._nFin = null; car._nFinLap = null; car._nMid = false; car._nRiseT = null;   // gateLap / pending-fin state, per race
+        car._nFin = null; car._nFinLap = null; car._nMid = false; car._nRiseT = null; car._nPen = null; car._nPenWhy = null;   // gateLap / pending-fin / owner-penalty state, per race
         car._nGapLaps = 0; car._nGapUntil = null;   // goWire's resync allowance: a reused car must not carry it in (#10162 m2)
         car.mods = j.mods || car.mods || null;
         remotes.set(deps.wireId(car), makeRemote(car, opts, { profile: j.profile || null }));
@@ -1216,6 +1216,10 @@ const NetPlay = (function () {
         return sent;
       }
       return sessions.size ? broadcast(EV.LAP, data) : false;
+    }
+    // The owner's reported penalty for a remote car on the host (#10267), or null.
+    function ownerPenalty(c) {
+      return role === "host" && c && !c.local && Number.isFinite(c._nPen) ? { pen: c._nPen, why: c._nPenWhy || null } : null;
     }
     function reportCaution(data) {
       return (sessions.size && role === "host") ? broadcast(EV.CAUTION, data) : false;
@@ -1533,7 +1537,7 @@ const NetPlay = (function () {
     return {
       start, stop, tick, setOnStop,
       ownsRaceControl, ownsClassification,
-      hostStart: startSync.arm, reportLap, reportResult, reportCaution, awaitingResult, reportQuali, reportQualiLive,
+      hostStart: startSync.arm, reportLap, ownerPenalty, reportResult, reportCaution, awaitingResult, reportQuali, reportQualiLive,
       awaitingStart: startSync.awaiting,
       peerLaps: () => peerLaps.slice(),
       peerResult: () => peerResult,

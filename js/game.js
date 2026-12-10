@@ -2891,6 +2891,9 @@ function layoutDocks(steerBtns, manual) {
   }
 }
 
+// A guest's own penalty ledger, before the host classifies: the host never charges a remote car (#10267).
+function adoptOwnerPenalties() { for (const c of cars) { const o = netPlay.active() && netPlay.ownerPenalty(c); if (o && o.pen > (c.penalty || 0)) Object.assign(c, { penalty: o.pen, penaltyWhy: o.why || c.penaltyWhy }); } }
+
 // THE CLASSIFICATION IS THE HOST'S. Both peers can see both human cars, but
 // only the host sees every AI finish first-hand, and two independently-sorted
 // orders disagree exactly when it matters — a close finish. Early returns so
@@ -3027,6 +3030,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // WATCH uses the published classification, not the simulated tyre log.
   const dsq = realRace.status().watch ? cars.filter((c) => c.dsq) : SportingRegs.applyCompoundRule(cars, { applies: cmpOn, suspended });
   for (const c of dsq) Log.info("game", "DSQ car=" + c.code + " why=" + c.dsq);   // B6.3.6: a suspended race pays +30 s instead, carried in c.penalty
+  adoptOwnerPenalties();
   const fin = cars.filter((c) => c.finished && !c.retired && !c.dsq).sort(RaceControl.finishOrder);   // laps, then the clock
   // A running car's time penalty is served on the road: its seconds, at the
   // race's average speed, come off its progress (RaceControl.runOrder).
@@ -4261,7 +4265,7 @@ let netPlay = {
   predict: () => null, status: () => ({ active: false, role: null }),
   tick: () => {}, stop: () => {}, hostStart: () => {},
   start: () => ({ ok: false, error: "no_net", message: "Multiplayer is not loaded." }),
-  reportLap: () => {}, reportResult: () => {}, reportCaution: () => {},
+  reportLap: () => {}, ownerPenalty: () => null, reportResult: () => {}, reportCaution: () => {},
   reportQuali: () => {}, reportQualiLive: () => {},
   sendEvent: () => false, onEvent: () => false,
 };

@@ -2404,20 +2404,25 @@ test("a GO behind a burst of unchanged settings starts the approved race once", 
 // applies the host's verdict, and both sides must agree.
 test("a guest's +5 s rides its LAP to the host, survives classify + netOrder, and both sheets agree", () => {
   const RaceControl = vm.runInNewContext(src("js/race/race-control.js") + ";RaceControl", {}, { filename: absSrc("js/race/race-control.js") });
-  const { G, s } = started("host");
+  const { G, net, s } = started("host");
   G.lapsTarget = 3; G.raceT = 200;
   const [hostCar, guestCar] = G.cars;
   Object.assign(hostCar, { finished: true, finishT: 198, lap: 4, penalty: 0 });
   guestCar.lap = 4; guestCar.penalty = 0;
   s.deliver("lap", { lap: 4, time: 90, best: 90, code: guestCar.code, fin: 197, pen: 5, pw: "track limits" });
   assert.equal(guestCar.finished, true);
-  assert.deepEqual([guestCar.penalty, guestCar.penaltyWhy], [5, "track limits"], "the host stores the owner's ledger");
+  const adopt = vm.createContext({ cars: G.cars, netPlay: net });
+  vm.runInContext(symbolSource("function adoptOwnerPenalties()"), adopt, { filename: absSrc(GAME_REL) });
+  const adopted = () => { vm.runInContext("adoptOwnerPenalties()", adopt); return [guestCar.penalty, guestCar.penaltyWhy]; };
+  assert.equal(guestCar.penalty, 0, "the owner's word waits for endRace, never edits the live car");
+  assert.deepEqual(net.ownerPenalty(hostCar), null, "the host's own car is its own ledger");
+  assert.deepEqual(adopted(), [5, "track limits"], "endRace adopts the owner's ledger before classify");
   s.deliver("lap", { lap: 4, time: null, best: null, code: guestCar.code, pen: -1, invalid: true });   // the host takes 4 LAPs a window; net-wire-schema pins the other bounds
   s.deliver("lap", { lap: 4, time: null, best: null, code: guestCar.code, pen: 0, invalid: true });
-  assert.equal(guestCar.penalty, 5, "an invalid or smaller report never lowers it (the rest of pen's bounds: net-wire-schema)");
+  assert.deepEqual(adopted(), [5, "track limits"], "an invalid or smaller report never lowers it (the rest of pen's bounds: net-wire-schema)");
   s.deliver("lap", { lap: 4, time: null, best: null, code: guestCar.code, invalid: true, pen: 15, pw: "track limits; overtaking under caution" });
   assert.equal(guestCar.finishT, 197, "a post-flag ledger resend (scPassCall) changes no finish");
-  assert.deepEqual([guestCar.penalty, guestCar.penaltyWhy], [15, "track limits; overtaking under caution"], "a give-back charged at the flag still reaches the host");
+  assert.deepEqual(adopted(), [15, "track limits; overtaking under caution"], "a give-back charged at the flag still reaches the host");
   Object.assign(guestCar, { penalty: 5, penaltyWhy: "track limits" });
 
   const netOrderSource = symbolSource("function netOrder(order)");
