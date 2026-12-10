@@ -376,11 +376,14 @@ window.SpotifyMusic = (function () {
       s.async = true;
       s.onerror = () => {
         if (settled) return;
-        settled = true; cleanup(); rej(new Error("blocked"));
+        settled = true; cleanup(); dropScript(); rej(new Error("blocked"));
       };
+      // A failed load removes its dead <script>: each bootPlayer retry appends
+      // a fresh one, so a kept tag would pile up one per attempt (#10646 R2).
+      const dropScript = function () { try { if (s.parentNode) s.parentNode.removeChild(s); } catch (e) { /* already detached */ } };
       timer = setTimeout(() => {
         if (settled) return;
-        settled = true; cleanup(); rej(new Error("timeout"));
+        settled = true; cleanup(); dropScript(); rej(new Error("timeout"));
       }, 20000);
       document.head.appendChild(s);
     }).catch((err) => {
@@ -491,6 +494,7 @@ window.SpotifyMusic = (function () {
     playedForUs = false;
     stopPolling();
     pollBusy = false;
+    pollHoldUntil = 0; // a 429 hold belongs to the old session (#10646 R3)
     if (volTimer !== null) { clearTimeout(volTimer); volTimer = null; }
     volPend.clear();
     if (searchT !== null) { clearTimeout(searchT); searchT = null; }
