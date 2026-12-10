@@ -45,3 +45,26 @@ test("tourShots is capped at 500; cinematic/tourShots accept null opts", async (
     assert.doesNotThrow(() => A.cinematic(0, null));
   } finally { g.close(); }
 });
+
+test("tyres({fit}) / pit({car}) / reliability / drivingLine refuse bad arguments (#10524)", async () => {
+  const g = await createGame({ track: "monza" });
+  try {
+    await g.race("monza");
+    const A = g.apex, G = g.G;
+    const id0 = G.player.tyre && G.player.tyre.id;
+    assert.equal(A.tyres({ fit: "banana" }).ok, false);
+    assert.equal(G.player.tyre && G.player.tyre.id, id0, "bogus compound fitted");
+    assert.equal(A.pit({ car: 99 }), null);
+    let armed = 0; const arm = G.pits.arm;
+    G.pits.arm = (...a) => { armed++; return arm.apply(G.pits, a); };
+    assert.equal(A.pit({ car: 99, arm: true }), null);
+    G.pits.arm = arm;
+    assert.equal(armed, 0, "pit({car:99,arm}) armed something");
+    const rel = A.reliability();
+    assert.equal(A.reliability("bogus").ok, false);
+    assert.equal(A.reliability(), rel);
+    const mode = A.drivingLine().mode;
+    assert.equal(A.drivingLine("bogus").ok, false);
+    assert.equal(A.drivingLine().mode, mode);
+  } finally { g.close(); }
+});
