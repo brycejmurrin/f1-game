@@ -133,7 +133,8 @@ jobs:
     # back (docs/TESTING.md §CI runners). Only a `workflow_dispatch` may read it, and only this repo's code runs on
     # it: a `pr` input whose head is a fork stops at "Fork code never runs on a trial runner" below, before checkout.
     # tests/unit/ci-runner-variable.test.mjs pins both.
-    runs-on: ${{ github.event_name == 'workflow_dispatch' && vars.APEX_BROWSER_RUNNER || 'ubuntu-latest' }}
+    # ubuntu-24.04, not -latest: 26.04 lacks the --with-deps font packages (#10605). Re-measure-by: 2027-03-10.
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && vars.APEX_BROWSER_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
