@@ -41,7 +41,7 @@ function ctxFor(TG, over = {}) {
     addCyl: TG.addCyl, addCone: TG.addCone, addFrustum: TG.addFrustum,
     addPrism: TG.addPrism, addPyramid: TG.addPyramid, RAW: TG,
     post() {}, recordBarrier() {}, indexBarrier() {},
-    groundYAt: () => 0, terrainYAt: () => 0, onTrack: () => false, overheadSpan: () => true, rejBox: () => false,
+    groundYAt: () => 0, terrainYAt: () => 0, onTrack: () => false, overheadSpan: () => true, rejBox: () => false, rejRad: () => false,
     massBlocked: () => false, treeInFootprint: () => false,
     hash: () => 0.5, cross: TG.cross, norm: TG.norm, vadd: TG.vadd,
     anchor: (k, side, gap) => ({ c: [side * (6 + gap), 0, k * 4], r: [1, 0, 0], u: [0, 1, 0], t: [0, 0, 1] }),
@@ -132,15 +132,19 @@ test("#10152 m2: a house whose wall is refused ships no roof and gives its note 
 test("#10152 m3: a signBoard whose face is refused leaves no note and no post", () => {
   const sb = sandbox(["js/track/scenery/data.js", "js/track/scenery/stands.js", "js/track/scenery/structures.js"]);
   for (const kind of ["speed", "braking", "corner"]) {
-    const cyls = [];
+    // The face is refused by the guard its addBox/addCyl applies, asked BEFORE the
+    // post so the post keeps its slot ahead of the face in the stream.
+    const cyls = [], asked = [];
     const { ctx, rec } = ctxFor(sb.TrackGeom, {
       addBox: () => false, addCyl: (...a) => { cyls.push(a); return false; },
+      rejBox: (c, sz) => { asked.push(sz); return true; }, rejRad: (c, r) => { asked.push(r); return true; },
     });
     const S = sb.SceneryStructures.create(ctx);
     S.signBoard(10, 1, 3, kind, 2);
     const live = rec.notes.filter((n) => n.kind === "signBoard" && !rec.unnoted.includes(n));
     assert.equal(live.length, 0, `${kind}: the notes list has no signBoard`);
-    assert.equal(cyls.length, kind === "speed" ? 1 : 0, `${kind}: only the refused face was tried, no post`);
+    assert.equal(asked.length, 1, `${kind}: the guard is asked once, for the face`);
+    assert.equal(cyls.length, 0, `${kind}: nothing is emitted, no post`);
   }
   for (const kind of ["speed", "braking", "corner"]) {
     const cyls = [];
@@ -149,11 +153,11 @@ test("#10152 m3: a signBoard whose face is refused leaves no note and no post", 
     assert.equal(rec.notes.filter((n) => n.kind === "signBoard").length, 1, `${kind}: a standing board keeps its note`);
     assert.equal(rec.unnoted.length, 0);
     assert.equal(cyls.filter((r) => r === 0.06).length, 1, `${kind}: a standing face gets its post`);
+    assert.equal(cyls[0], 0.06, `${kind}: the post keeps its slot ahead of the face`);
   }
   // Speed board whose rim stands but white face is refused: rim, post and note stay.
-  let n = 0;
   const cyls = [];
-  const { ctx, rec } = ctxFor(sb.TrackGeom, { addCyl: (o, c, r) => { cyls.push(r); return n++ === 0 ? true : r === 0.06; } });
+  const { ctx, rec } = ctxFor(sb.TrackGeom, { addCyl: (o, c, r) => { cyls.push(r); return r === 0.06 || r === 0.52; } });
   sb.SceneryStructures.create(ctx).signBoard(10, 1, 3, "speed", 80);
   assert.equal(rec.unnoted.length, 0, "the standing rim keeps the note");
   assert.ok(cyls.includes(0.06), "and its post");
