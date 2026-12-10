@@ -113,6 +113,8 @@ const UiScale = (() => {
       const n = Math.max(minFor(k), Math.min(maxFor(k), +v));
       return Math.round(n / SCALE_STEP) * SCALE_STEP;
     };
+    // Fire TV (#10261): the ten-foot UI SIZE has no CSS first-paint twin, so scale.js paints it even while unset.
+    const tvUi = () => typeof InputBindings !== "undefined" && !!InputBindings.tv?.on;
     // Button size is an independent preference, including when unset.
     function scaleDefaultFor(k) {
       if (k === "hudBtnScale") {
@@ -120,6 +122,7 @@ const UiScale = (() => {
         return coarseUi() ? 100 * BTN_DEFAULT : 100;
       }
       if (k === "uiScale") {
+        if (tvUi()) return InputBindings.tv.uiScale(window.innerHeight);   // Fire TV ten-foot size (#10261)
         if (coarseUi()) return phoneUi() ? PHONE_UI_DEFAULT : 109;
         return roomyDesktop?.matches ? 115 : 100;
       }
@@ -156,7 +159,7 @@ const UiScale = (() => {
       // window can paint, and the stored wish stays until the player moves it.
       let r = rowFor(key);
       // --hud-scale keeps the stored wish: a widget placed in ARRANGE paints it raw and must not follow the cap.
-      const root = document.documentElement, want = typeof stored === "number" ? String((key === "hudScale" ? scalePct(key) : r.value) / 100) : "";
+      const root = document.documentElement, want = typeof stored === "number" || (key === "uiScale" && tvUi()) ? String((key === "hudScale" ? scalePct(key) : r.value) / 100) : "";
       const wrote = cssWas[prop] !== want;
       if (wrote) { cssWas[prop] = want; if (want) root.style.setProperty(prop, want); else root.style.removeProperty(prop); }
       if (key === "uiScale") r = rowFor(key);

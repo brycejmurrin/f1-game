@@ -1029,10 +1029,18 @@ const SceneryStructures = (function () {
       if (SceneryGuards.refuseOnRoad(ctx, "signBoard", p.c[0], p.c[2], 1.5, () => `signBoard SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
         return;
       }
-      ctx.note("signBoard", [p.c[0], p.c[1] + 1, p.c[2]], [2.5, 2, 0.3], { k, side, board: kind, value });
+      const signRec = ctx.note("signBoard", [p.c[0], p.c[1] + 1, p.c[2]], [2.5, 2, 0.3], { k, side, board: kind, value });
       const postH = 1.35;
       const proud = -side * 0.05;   // segment relief toward the viewer
-      addCyl(out, vadd(p.c, p.u, -0.3), 0.06, postH + 0.3, [0.55, 0.55, 0.58], 4, b);   // base sunk
+      // The post goes up only under a face that stands: a refused face hands
+      // the record back and leaves no bare post (#10152 m3, as billboard()).
+      // The face is tested with the guard its addBox/addCyl applies, so the post
+      // keeps its place in the stream, ahead of the face it carries.
+      const post = (refused) => {
+        if (refused) { if (ctx.unnote) ctx.unnote(signRec); return false; }
+        addCyl(out, vadd(p.c, p.u, -0.3), 0.06, postH + 0.3, [0.55, 0.55, 0.58], 4, b);   // base sunk
+        return true;
+      };
       if (kind === "speed") {
         const R = 0.52, cc = vadd(p.c, p.u, postH + R);
         const fwd = [-side * p.r[0], -side * p.r[1], -side * p.r[2]];
@@ -1040,6 +1048,7 @@ const SceneryStructures = (function () {
         // The digits hang on the face: where the road guard culls the disc
         // (a pit or road footprint under it), they are skipped with it — 26
         // digits floated 1.1-1.8 m up on a bare post (indianapolis, qatar).
+        if (!post(ctx.rejRad(cc, R, 0.05, db))) return;   // the rim stands: so do its post and record, whatever the face does
         if (addCyl(out, cc, R, 0.05, [0.85, 0.16, 0.14], 12, db) === false) return;       // red rim disc
         if (addCyl(out, vadd(cc, fwd, 0.02), R * 0.80, 0.05, [0.95, 0.95, 0.93], 12, db) === false) return;   // white face
         const digs = String(Math.max(10, Math.min(99, value || 80))).split("").map(Number);
@@ -1049,6 +1058,7 @@ const SceneryStructures = (function () {
         });
       } else if (kind === "braking") {
         const w2 = 1.3, h2 = 0.9, cc = vadd(p.c, p.u, postH + h2 / 2);
+        if (!post(rejBox(cc, [0.05, h2, w2], b))) return;
         if (addBox(out, cc, [0.05, h2, w2], [0.92, 0.92, 0.90], b) === false) return;   // white panel face
         const nStripes = Math.max(1, Math.min(3, value || 2));
         const diagU = norm([p.u[0] + p.t[0], p.u[1] + p.t[1], p.u[2] + p.t[2]]);
@@ -1059,6 +1069,7 @@ const SceneryStructures = (function () {
         }
       } else {   // "corner" number board
         const w2 = 1.0, h2 = 0.85, cc = vadd(p.c, p.u, postH + h2 / 2);
+        if (!post(rejBox(cc, [0.05, h2, w2], b))) return;
         if (addBox(out, cc, [0.05, h2, w2], [0.92, 0.92, 0.90], b) === false) return;
         const digs = String(Math.max(1, Math.min(99, value || 1))).split("").map(Number);
         digs.forEach((d, i) => {
