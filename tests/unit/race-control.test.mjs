@@ -1115,6 +1115,20 @@ test("classify(): flag-taker later disqualified still leaves the chequered out f
   assert.ok(RC.flagOut(cars));
 });
 
+test("#10304 L2: a DSQ'd sole flag-taker does not make the 90 % cut a lap lenient", () => {
+  const RC = load(null);
+  const L = 10;   // laps; the flag-taker is ON lap L + 1
+  const dsq = { id: "D", lap: L + 1, prog: 11000, finished: true, finishT: 40, dsq: "stewards" };
+  const lead = { id: "R1", lap: L, prog: 9900 };             // completes L at its flag
+  const short = { id: "RS", lap: Math.ceil(0.9 * L) - 1, prog: 7900 };   // completes ceil(0.9 L) - 1 = 8
+  const cars = [dsq, lead, short];
+  assert.ok(RC.flagOut(cars), "the DSQ'd flag-taker still leaves the chequered out");
+  RC.classify(cars, [], [lead, short], []);
+  assert.equal(lead.classified, true);
+  assert.equal(short.classified, false, "8 of 10 laps is below 90 %");
+  assert.equal(dsq.classified, false);
+});
+
 test("classify(): zero-distance short run keeps the shortened scale at 0 of scheduled laps", () => {
   const RC = load(null);
   const a = { id: "A", lap: 0, prog: 0 };
@@ -1575,9 +1589,11 @@ test("#8171: storm easing announces the safety car in only when the aggregate fl
   clear.G.raceWeather = "dry";
   clear.G.raceT += 1 / 60;
   clear.rc.update(1 / 60);
-  assert.equal(clear.rc.level, 0, "clear weather and zero hazards go green on the ease tick");
+  assert.equal(clear.rc.level, 3, "#10304: the SC is still out on the ease tick: the cue precedes the drop");
   assert.equal(stormIns(clear.notes), 1, "that path still gets the release cue");
   assert.equal(clear.notes.length, notesBeforeEase + 1, "the cue lands on the ease tick, with nothing else");
+  clear.adv(1);
+  assert.equal(clear.rc.level, 0, "clear weather and zero hazards go green after the cue's lead");
   clear.adv(2);
   assert.equal(stormIns(clear.notes), 1, "the clear-track cue is not repeated");
 
@@ -1589,6 +1605,52 @@ test("#8171: storm easing announces the safety car in only when the aggregate fl
   assert.equal(stormIns(debris.notes), 1, "exactly one release cue, when the level actually drops");
   debris.adv(3);
   assert.equal(stormIns(debris.notes), 1, "that later release is not announced twice");
+});
+
+// #10304 C3: "SAFETY CAR IN THIS LAP" goes out while the storm SC is still out, once per exit path.
+function stormCueRace(weather) {
+  const { RaceControl, Storm } = loadStormControl({ active: () => true, hazards: () => hazards(0, 0) });
+  const saved = new Map([["caution", true]]);
+  const cues = [];   // the level at the moment each release cue was announced
+  let rc = null;
+  const G = {
+    state: "race", ranked: [{ lap: 3 }], raceT: 30, raceWeather: weather,
+    announce: (text) => { if (text === STORM_IN) cues.push(rc.level); return true; },
+    netPlay: { active: () => false, ownsRaceControl: () => true, reportCaution() {} },
+    store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) },
+  };
+  rc = RaceControl.create(G);
+  const adv = (secs) => {
+    const n = Math.round(secs * 60);
+    for (let i = 0; i < n; i++) { G.raceT += 1 / 60; rc.update(1 / 60); }
+  };
+  return { rc, G, adv, cues, Storm };
+}
+
+test("#10304 C3: storm easing cues the SC in while it is still out, exactly once", () => {
+  const r = stormCueRace("storm");
+  r.adv(5);
+  assert.equal(r.rc.level, 3, "storm SC out");
+  r.G.raceWeather = "rain";
+  r.adv(1 / 60);
+  assert.deepEqual(r.cues, [3], "the cue lands while level >= SC");
+  r.adv(2);
+  assert.equal(r.rc.level, 0, "then the SC comes in");
+  r.adv(5);
+  assert.deepEqual(r.cues, [3], "one cue for the ease exit");
+});
+
+test("#10304 C3: the visibility-window exit cues ahead of the known release, exactly once", () => {
+  const r = stormCueRace("storm");
+  r.adv(1);
+  assert.equal(r.rc.level, 3);
+  let guard = 0;
+  while (r.rc.level === 3 && guard++ < 60 * (r.Storm.SC_ROLL_S + r.Storm.SC_START_S + 5)) r.adv(1 / 60);
+  assert.equal(r.rc.level, 0, "the window ends and the SC comes in with the storm still on");
+  assert.deepEqual(r.cues, [3], "that exit gets the cue too, emitted while level >= SC");
+  r.G.raceWeather = "rain";
+  r.adv(5);
+  assert.deepEqual(r.cues, [3], "a later ease does not cue a released SC again");
 });
 
 // THE PER-CAR CAUTION RULE (#7930 m5, #7506 phase 6): RaceControl.carRule gives, at every level, the cap and hold
@@ -1653,8 +1715,7 @@ test("#8342 row 1: a CAUTION hand-off keeps the storm window and the cap hold", 
   assert.equal(midRc.level, 3, "ten seconds into a carried window the safety car stays out");
   assert.deepEqual(midNotes, [], "taking over does not announce a second deployment");
   mid.raceWeather = "dry";
-  mid.raceT += 1 / 60;
-  midRc.update(1 / 60);
+  adv(midRc, mid, 1);
   assert.equal(midRc.level, 0, "the carried storm hold drops when the storm eases");
 
   adv(host, G, Storm.SC_ROLL_S + 2);
@@ -1755,7 +1816,7 @@ test("#8342 row 1: a storm under an existing safety car is on the snapshot the p
   const end = stormMsg.stormSince + Storm.SC_ROLL_S + 1;
   while (peerG.raceT < end) adv(peerG, peer, 1);
   assert.equal(peer.level, 0, "the window ends on the host's stormSince, not a fresh clock");
-  assert.deepEqual(notes, [], "the elapsed window does not deploy again");
+  assert.deepEqual(notes, [STORM_IN], "the elapsed window does not deploy again; its release is cued once (#10304)");
 });
 
 test("#8342 row 1: a guest ages capHoldT, so a late hand-off keeps the host's remainder", () => {
