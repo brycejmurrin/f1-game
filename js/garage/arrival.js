@@ -59,8 +59,6 @@ const GarageArrival = (function () {
     finish: { lane: 1, back: 1, pause: 0, end: 0, crew: "console", crewAlt: "current", arrive: "RACE COMPLETE · COMING HOME", park: "BRINGING CAR IN", title: "RACE COMPLETE" },
     dnf: { lane: 2.2, back: 1.4, pause: 0.3, end: 0.5, crew: "recover", crewAlt: "guides", light: "inspection", cue: "beacon", pushed: true, arrive: "RETIRED · CREW RECOVERING CAR", park: "PUSHING CAR IN", title: "RETIRED" },
   });
-  /** The player's race, as a RESULTS key: retired or disqualified, P1, P2-3, a
-   *  points place (top 10; a sprint's top 8), else finished. */
   /* THE LOOK: CAMERA MOVE (each shot pushes in, pulls out or drifts across, up
    * to MOVE_M metres; STILL is the shipped framing), HANDHELD (the sway's size),
    * FINAL SHOT ZOOM (degrees the last shot's lens closes by), SEQUENCE LIGHTING
@@ -96,6 +94,8 @@ const GarageArrival = (function () {
     if (dir === "home" && (!v || v === "auto")) v = raced && hasMood(raced) ? raced : (RESULTS[c.result] || RESULTS.finish).light || "asset";
     return v && v !== "asset" && v !== "auto" ? v : null;
   }
+  /** The player's race, as a RESULTS key: retired or disqualified, P1, P2-3, a
+   *  points place (top 10; a sprint's top 8), else finished. */
   function resultKind(pos, out, sprint) {
     if (out) return "dnf";
     const p = Number(pos) | 0;
