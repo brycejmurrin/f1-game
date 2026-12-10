@@ -13,8 +13,10 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   after a compaction, or Bryce's ask. No `STOP AT` line in an orchestrator brief.
 - **Worker:** `STOP AT: start+150k` (pass `stopAt: "start+150k"` to `brief.mjs render`) and $10 soft cost. A role that needs
   another budget says so in its own brief.
-- **PR sentinel:** `STOP AT: start+120k` on `model: sonnet` (#9173 F3); at it, rotate as [`pr-sentinel.md`](pr-sentinel.md)
-  §Rotation says.
+- **PR sentinel:** `STOP AT: start+200k` on `model: sonnet` (#9173 F3; Sentinel 2 ran there on 2026-12-10, #10211);
+  at it, rotate as [`pr-sentinel.md`](pr-sentinel.md) §Rotation says.
+- **PR reviewer:** `STOP AT: start+160k` on the inherited model; at it, rotate as [`pr-reviewer.md`](pr-reviewer.md)
+  §Launch says.
 
 A worker reads its own brief's `STOP AT` line; it never opens this page for the number.
 
