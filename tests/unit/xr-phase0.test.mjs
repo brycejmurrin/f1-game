@@ -190,9 +190,9 @@ test("XrSession.sessionInit never lists webgpu while the attach is WebGL-only; f
   const ctx = bootXr();
   vm.runInContext(read("js/xr/xr-session.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-session.js") });
   for (const prefer of [false, true]) assert.ok(!ctx.XrSession.sessionInit(prefer).optionalFeatures.includes("webgpu"), "prefer " + prefer);
-  assert.equal(ctx.XrSession.featureGranted({ enabledFeatures: ["local-floor"] }, "webgpu"), false);
-  assert.equal(ctx.XrSession.featureGranted({ enabledFeatures: ["local-floor", "webgpu"] }, "webgpu"), true);
-  assert.equal(ctx.XrSession.featureGranted({ enabledFeatures: new Set(["webgpu"]) }, "webgpu"), true);
+  assert.equal(ctx.XrSession._test.featureGranted({ enabledFeatures: ["local-floor"] }, "webgpu"), false);
+  assert.equal(ctx.XrSession._test.featureGranted({ enabledFeatures: ["local-floor", "webgpu"] }, "webgpu"), true);
+  assert.equal(ctx.XrSession._test.featureGranted({ enabledFeatures: new Set(["webgpu"]) }, "webgpu"), true);
 });
 
 // The three webxr addons (XRButton / VRButton / WebGLXRFallback) had no importer: js/xr/ builds its own
@@ -487,7 +487,7 @@ test("XrUi.mount creates hidden #xr-enter until capability probe says yes", () =
   ctx.XrUi.flashMessage("Headset unavailable");
   assert.equal(kids[1].textContent, "Headset unavailable");
   assert.equal(btnStore.attrs["aria-label"], "Headset unavailable");
-  ctx.XrUi.unmount();
+  ctx.XrUi._test.unmount();
   assert.notEqual(ctx.XrUi.mount(body), btn, "a transient failure cannot disable the remounted entry");
 });
 
@@ -606,7 +606,7 @@ test('XR seated origin removes floor height and yaw, preserving stereo, pitch/ro
     midpoint(eyes).forEach((v, i) => near(v, [10, .82, 20][i], 'seated midpoint'));
     near(Math.hypot(...eyes[0].eye.map((v, i) => v - eyes[1].eye[i])), .064, 'IPD');
     // Centering cancels yaw only: the remaining pose is physical pitch and roll.
-    const seated = h.frame().getViewerPose(xr.getRefSpace()).transform.matrix;
+    const seated = h.frame().getViewerPose(xr._test.getRefSpace()).transform.matrix;
     const expected = h.pose(0, 0, 0, 0, .2, .1);
     Array.from(seated).forEach((v, i) => near(v, expected[i], `pose[${i}]`));
     const before = Array.from(eyes[0].view);
@@ -617,7 +617,7 @@ test('XR seated origin removes floor height and yaw, preserving stereo, pitch/ro
     const moved = midpoint(xr.eyeFrames(null, h.frame()));
     near(moved[1], 1.02, 'physical vertical movement retained');
     near(Math.hypot(moved[0] - 10, moved[2] - 20), Math.hypot(.1, .3), 'physical lean retained');
-    const turned = h.frame().getViewerPose(xr.getRefSpace()).transform.matrix;
+    const turned = h.frame().getViewerPose(xr._test.getRefSpace()).transform.matrix;
     assert.ok(Math.abs(turned[8] - seated[8]) > .1, 'physical head turn remains visible');
     await xr.end();
   }
@@ -635,7 +635,7 @@ test('XR identity gaze remains car-forward across repeated recenter; unavailable
     const world = XrRig.invertRigidTo(M4.ident(), eye.view);
     near(-world[10], 1, 'world gaze +Z'); near(eye.eye[1], .82, 'seat height');
   }
-  assert.equal(xr.getFrame(), null, 'do not expose expired XRFrame after callback');
+  assert.equal(xr._test.getFrame(), null, 'do not expose expired XRFrame after callback');
   await xr.end();
 });
 
@@ -695,7 +695,7 @@ test('XR ended during pending reference or renderer attachment cannot resume pre
     pending.resolve(base);
     assert.equal(await started, null);
     assert.equal(h.ctx.XrBoot.loopByXr(), false);
-    assert.equal(h.ctx.XrSession.getRefSpace(), null);
+    assert.equal(h.ctx.XrSession._test.getRefSpace(), null);
     assert.equal(h.sessions[0].frames.size, 0);
     assert.equal(h.stats().cam, 0);
     assert.equal(h.windowQueue.size, 1);
@@ -796,7 +796,7 @@ test('XR reference, attachment and frame-request failures release ownership and 
     assert.equal(await h.ctx.XrSession.start(), null);
     assert.equal(h.ctx.XrSession.isPresenting(), false);
     assert.equal(h.ctx.XrSession.getSession(), null);
-    assert.equal(h.ctx.XrSession.getRefSpace(), null);
+    assert.equal(h.ctx.XrSession._test.getRefSpace(), null);
     assert.equal(h.ctx.XrBoot.loopByXr(), false);
     assert.equal(h.windowQueue.size, 1);
     assert.equal(h.stats().detachments, 1);
@@ -831,7 +831,7 @@ test('XR input injection failure releases controls and keeps rendering on one XR
   h.fire(); h.fire();
   assert.equal(lost, 2); assert.equal(h.stats().xrTicks, 2);
   assert.equal(h.sessions[0].frames.size, 1);
-  assert.equal(h.ctx.XrSession.getFrame(), null);
+  assert.equal(h.ctx.XrSession._test.getFrame(), null);
   assert.equal(h.ctx.XrBoot.loopByXr(), true);
   await h.ctx.XrSession.end();
 });
@@ -842,23 +842,23 @@ test('XR public recenter queues outside a frame, survives tracking loss, and app
   assert.equal(xr.recenter(), false);
   await xr.start(); h.fire();
   h.physical(h.pose(.4, 1.85, -.3, .7));
-  assert.equal(xr.getFrame(), null);
-  const before = xr.getRefSpace();
+  assert.equal(xr._test.getFrame(), null);
+  const before = xr._test.getRefSpace();
   assert.equal(xr.recenter(), true);
-  assert.equal(xr.getRefSpace(), before, 'request cannot consume an expired frame');
+  assert.equal(xr._test.getRefSpace(), before, 'request cannot consume an expired frame');
   h.tracking(false); h.fire();
-  assert.equal(xr.getRefSpace(), before, 'pending until tracking resumes');
+  assert.equal(xr._test.getRefSpace(), before, 'pending until tracking resumes');
   h.tracking(true); h.fire();
-  const centered = h.frame().getViewerPose(xr.getRefSpace()).transform.matrix;
+  const centered = h.frame().getViewerPose(xr._test.getRefSpace()).transform.matrix;
   near(centered[12], 0); near(centered[13], 0); near(centered[14], 0);
   near(centered[8], 0); near(centered[10], 1);
   h.physical(h.pose(.4, 1.95, -.3, .7)); h.fire();
-  near(h.frame().getViewerPose(xr.getRefSpace()).transform.matrix[13], .1, 'request consumed once');
+  near(h.frame().getViewerPose(xr._test.getRefSpace()).transform.matrix[13], .1, 'request consumed once');
   assert.equal(xr.recenter(), true);
   await xr.end();
   h.physical(h.pose(0, 1.65, 0)); await xr.start(); h.fire();
   h.physical(h.pose(0, 1.85, 0)); h.fire();
-  near(h.frame().getViewerPose(xr.getRefSpace()).transform.matrix[13], .2, 'pending request cleared at end');
+  near(h.frame().getViewerPose(xr._test.getRefSpace()).transform.matrix[13], .2, 'pending request cleared at end');
   await xr.end();
 });
 
@@ -866,12 +866,12 @@ test('in-frame recenter with a null pose stays pending and applies on the next v
   const h = xrHarness(), xr = h.ctx.XrSession;
   h.physical(h.pose(.5, 1.7, -.2));
   await xr.start(); h.fire();
-  const before = xr.getRefSpace();
+  const before = xr._test.getRefSpace();
   h.tracking(false);
   assert.equal(xr.recenter(h.frame()), true, 'null pose queues rather than swallowing the edge');
-  assert.equal(xr.getRefSpace(), before);
+  assert.equal(xr._test.getRefSpace(), before);
   h.tracking(true); h.fire();
-  const after = h.frame().getViewerPose(xr.getRefSpace()).transform.matrix;
+  const after = h.frame().getViewerPose(xr._test.getRefSpace()).transform.matrix;
   near(after[12], 0); near(after[13], 0); near(after[14], 0);
   await xr.end();
 });
@@ -1063,7 +1063,7 @@ test("fresh lazy XR boot publishes capability to settings and the next boot", as
   ctx.XrBoot.mountUi();
   for (let i = 0; i < 12; i++) await Promise.resolve();
   assert.equal(ctx.XrSession.isSupported(), true);
-  assert.equal(ctx.XrUi.ensureButton().hidden, false);
+  assert.equal(ctx.XrUi._test.ensureButton().hidden, false);
   assert.equal(ctx.XROpts.capsVr(), true, "VR settings see the fresh headset capability");
   assert.equal(values.get("apex26.xrCaps"), "1", "next boot receives the positive capability");
 });
@@ -1130,7 +1130,7 @@ test("a later boot with a stored positive answer shows ENTER VR with zero isSess
   ctx.XrBoot.mountUi();
   await settle();
   assert.equal(ctx.XrSession.isSupported(), true);
-  assert.equal(ctx.XrUi.ensureButton().hidden, false, "ENTER VR still appears");
+  assert.equal(ctx.XrUi._test.ensureButton().hidden, false, "ENTER VR still appears");
   assert.equal(ctx.XROpts.capsVr(), true);
   assert.equal(probed, 0, "boot never asks navigator.xr once the answer is stored");
 });
@@ -1145,7 +1145,7 @@ test("a stored yes without navigator.xr is dropped to a stored no and the button
   assert.equal((await ctx.ApexXR.detect()).vr, false, "a second detect does not re-adopt the yes");
   assert.equal(await ctx.XrBoot.recheck(), false);
   assert.equal(ctx.XrSession.isSupported(), false);
-  assert.equal(ctx.XrUi.ensureButton().hidden, true);
+  assert.equal(ctx.XrUi._test.ensureButton().hidden, true);
 });
 
 test("a stored yes with a navigator.xr object is still adopted with zero asks", async () => {
@@ -1170,13 +1170,13 @@ test("XrBoot.recheck (SETTINGS) re-asks the headset and rewrites the stored answ
   assert.equal(probed, 1);
   assert.equal(values.get("apex26.xrCaps"), "1");
   assert.equal(ctx.XrSession.isSupported(), true);
-  assert.equal(ctx.XrUi.ensureButton().hidden, false);
+  assert.equal(ctx.XrUi._test.ensureButton().hidden, false);
   assert.equal(ctx.XROpts.capsVr(), true);
   answer = false;
   assert.equal(await ctx.XrBoot.recheck(), false);
   assert.equal(values.get("apex26.xrCaps"), "0");
   assert.equal(ctx.XrSession.isSupported(), false);
-  assert.equal(ctx.XrUi.ensureButton().hidden, true, "the button hides again");
+  assert.equal(ctx.XrUi._test.ensureButton().hidden, true, "the button hides again");
   assert.equal(ctx.XROpts.capsVr(), false);
 });
 
@@ -1189,7 +1189,7 @@ test("a first visit asks navigator.xr exactly once (boot probe, ApexXR, ENTER VR
   assert.equal(probed, 1, "one isSessionSupported per first visit, none after");
   assert.equal(values.get("apex26.xrCaps"), "1");
   assert.equal(ctx.XrSession.isSupported(), true);
-  assert.equal(ctx.XrUi.ensureButton().hidden, false);
+  assert.equal(ctx.XrUi._test.ensureButton().hidden, false);
 });
 
 test("XrInput prefers only a usable left stick and otherwise accepts the right controller", () => {

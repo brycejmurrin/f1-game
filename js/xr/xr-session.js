@@ -532,9 +532,11 @@ const XrSession = (function () {
 
   return {
     probe, seed, isSupported, isProbed, isPresenting, isVisible,
-    start, isStarting, end, bind, on, recenter, setAnchor, getAnchor, eyeFrames,
-    getFrame, getSession, getRefSpace, backend, lastError,
-    frameCount, enabledFeatures, featureGranted, sessionInit,
+    start, isStarting, end, bind, on, recenter, setAnchor, eyeFrames,
+    getSession, backend, lastError,
+    frameCount, enabledFeatures, sessionInit,
+    // Test-only readers (unit tests, vr-emulated.spec.js); no runtime caller.
+    _test: Object.freeze({ getAnchor, getFrame, getRefSpace, featureGranted }),
   };
 })();
 Object.freeze(XrSession);
