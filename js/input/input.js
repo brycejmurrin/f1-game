@@ -25,8 +25,9 @@ const Input = (function () {
   // (setSteerTuneSource, the setSpeedProvider pattern). This local pair is the
   // source until then, and in VM tests: the shipped LINEARITY 5 and SPEED STEER v5.
   let steerTune = { expo: 2.3889, speedRef: 41.7 };
-  function steerSpeedRef() { const r = steerTune.speedRef; return r > 1 ? r : 41.7; }
-  function steerExpo() { const e = steerTune.expo; return typeof e === "number" && isFinite(e) && e > 0.05 ? e : 2.3889; }
+  let pinExpo = null, pinRef = null;   // harness pins, read first
+  function steerSpeedRef() { const r = pinRef ?? steerTune.speedRef; return r > 1 ? r : 41.7; }
+  function steerExpo() { const e = pinExpo ?? steerTune.expo; return Number.isFinite(e) && e > 0.05 ? e : 2.3889; }
   let speedStdOverride = null;
   let speedProvider = null;
 
@@ -258,7 +259,7 @@ const Input = (function () {
   // tracking the real hand at real speed however slowly the world is moving.
   let timeScale = 1;
   function setTimeScale(s) {
-    timeScale = (typeof s === "number" && isFinite(s) && s > 0) ? Math.min(s, 1) : 1;
+    timeScale = (Number.isFinite(s) && s > 0) ? Math.min(s, 1) : 1;
   }
 
   function nowMs() {
@@ -628,7 +629,7 @@ const Input = (function () {
     if (speedStdOverride != null) return speedStdOverride;
     if (typeof speedProvider === "function") {
       const v = speedProvider();
-      if (typeof v === "number" && isFinite(v)) return Math.max(0, v);
+      if (Number.isFinite(v)) return Math.max(0, v);
     }
     return 0;
   }
@@ -1115,7 +1116,7 @@ const Input = (function () {
   function readPadAxis(axes, i) {
     if (i == null) return 0;
     const v = axes[i];
-    return (typeof v === "number" && isFinite(v)) ? v : 0;
+    return (Number.isFinite(v)) ? v : 0;
   }
   function padStick(axes, rest = padRestOffset, wheel = padIsWheel) {
     const raw = axes[padAxisMap.steer];
@@ -2186,7 +2187,8 @@ const Input = (function () {
      rotation, and ACC's own recommended range is 70-80 %.
      The floor is the guard the same sources warn about: taken too far, speed
      sensitivity develops a large on-centre dead zone and almost no lock at
-     speed. At full mix this keeps 40 % of static lock, never less.
+     speed. At full mix this keeps 40 % of road-wheel lock: game.js raises the
+     command to STEER_EXPO, so the gain goes in as gain^(1/expo) (#10160 J1).
      Ships OFF (mix 0). It changes how the car answers, so it is the player's
      to turn on — a new default that silently re-steers an existing save is the
      act this file's migration ladder exists to prevent. */
@@ -2202,7 +2204,8 @@ const Input = (function () {
     // "wheel": the pad trim on a LINEAR base (cancel STEER_EXPO), so a set-up wheel is 1:1 by default.
     const t = (analogTrim[src === "wheel" ? "pad" : src] || 1) / (src === "wheel" ? steerExpo() : 1);
     const shaped = t === 1 ? v : Math.sign(v) * Math.pow(Math.abs(v), t);
-    return clamp(shaped * analogSpeedGain(), -1, 1);
+    const g = analogSpeedGain();   // g 1 (mix 0) skips the pow: idle steer runs none (digital-steer)
+    return clamp(g === 1 ? shaped : shaped * Math.pow(g, 1 / steerExpo()), -1, 1);
   }
 
   function steer(stepDt) {
@@ -2381,7 +2384,7 @@ const Input = (function () {
   function sample(stepDt) {
     const thr = Input.throttleLevel();
     _sample.steer = Input.steer(stepDt); _sample.throttle = Input.throttle(); _sample.brake = Input.braking();
-    _sample.throttleLevel = Math.max(0, thr); _sample.brakeLevel = Input.brakeLevel();
+    _sample.throttleLevel = clamp(thr, 0, 1); _sample.brakeLevel = clamp(Input.brakeLevel(), 0, 1);
     return _sample;
   }
 
@@ -2502,27 +2505,27 @@ const Input = (function () {
   // 6 % of the long edge is a flick, 24 % is a deliberate sweep; 12 % is the
   // default.
   function setTouchRange(frac) {
-    if (typeof frac === "number" && isFinite(frac)) touchRangeFrac = clamp(frac, 0.06, 0.24);
+    if (Number.isFinite(frac)) touchRangeFrac = clamp(frac, 0.06, 0.24);
   }
   function setTouchSpeedMix(v) {
-    if (typeof v === "number" && isFinite(v)) touchSpeedMix = clamp(v, 0, 1);
+    if (Number.isFinite(v)) touchSpeedMix = clamp(v, 0, 1);
   }
   function setAnalogTrim(src, t) {
     if (!Object.hasOwn(analogTrim, src)) return;   // own keys only: "toString" is not a trim (#7322 A3)
-    if (typeof t === "number" && isFinite(t)) analogTrim[src] = clamp(t, 0.4, 2.2);
+    if (Number.isFinite(t)) analogTrim[src] = clamp(t, 0.4, 2.2);
   }
   function setAnalogSpeedMix(v) {
-    if (typeof v === "number" && isFinite(v)) analogSpeedMix = clamp(v, 0, 1);
+    if (Number.isFinite(v)) analogSpeedMix = clamp(v, 0, 1);
   }
   function setPadDeadzone(v) {
     if (v === null) padDeadzone = null;
-    else if (typeof v === "number" && isFinite(v)) padDeadzone = clamp(v, 0, 0.30);
+    else if (Number.isFinite(v)) padDeadzone = clamp(v, 0, 0.30);
   }
   function setPadPedalDeadzone(pedal, v) {
     if ((pedal === "throttle" || pedal === "brake") && Number.isFinite(v)) padPedalDeadzone[pedal] = clamp(v, 0, 0.30);
   }
   function setPadSaturation(v) {
-    if (typeof v === "number" && isFinite(v)) padSaturation = clamp(v, 0, 0.30);
+    if (Number.isFinite(v)) padSaturation = clamp(v, 0, 0.30);
   }
   // The digital ramp rate — the knob every comparable racer exposes and we did
   // not. Unity's legacy default is 333 ms to full lock; ours is 250 ms, and the
@@ -2536,7 +2539,7 @@ const Input = (function () {
   }
   function setKeyRampOut(rate) {
     if (rate === null) digitalRampOut = null;
-    else if (typeof rate === "number" && isFinite(rate)) digitalRampOut = clamp(rate, 2.5, 14);
+    else if (Number.isFinite(rate)) digitalRampOut = clamp(rate, 2.5, 14);
   }
   function setAdaptiveButtons(v) {
     if (typeof v === "boolean") v = Number(v);
@@ -2565,20 +2568,18 @@ const Input = (function () {
   const toShaped = (v) => (v < 0 ? -1 : 1) * Math.pow(Math.abs(v), steerExpo());
   const fromShaped = (v) => (v < 0 ? -1 : 1) * Math.pow(Math.abs(v), 1 / steerExpo());
 
-  // src: { expo, speedRef } read live (getters onto G in the game). Once a source
-  // is wired the two setters below write the LOCAL pair only, which nothing reads:
-  // write G instead. They stay for VM tests and harnesses that run without G.
+  // src: { expo, speedRef } read live (getters onto G). The setters below pin a
+  // value read ahead of it (VM tests, harnesses; js/ tunes G); null unpins (#10160 J2).
   function setSteerTuneSource(src) { if (src && typeof src === "object") steerTune = src; }
-  const localTune = steerTune;
   function setSteerExpo(e) {
-    if (typeof e === "number" && isFinite(e) && e > 0.05) localTune.expo = e;
+    if (e === null || Number.isFinite(e) && e > 0.05) pinExpo = e;
   }
   function setSteerSpeedRef(ref) {
-    if (typeof ref === "number" && isFinite(ref) && ref > 1) localTune.speedRef = ref;
+    if (ref === null || Number.isFinite(ref) && ref > 1) pinRef = ref;
   }
   function setSpeedStd(v) {
     if (v == null) { speedStdOverride = null; return; }
-    if (typeof v === "number" && isFinite(v)) speedStdOverride = Math.max(0, v);
+    if (Number.isFinite(v)) speedStdOverride = Math.max(0, v);
   }
   function setSpeedProvider(fn) { speedProvider = typeof fn === "function" ? fn : null; }
 
@@ -2589,14 +2590,14 @@ const Input = (function () {
   // WAY at full lock. Both setters go through one clamp.
   function clampDeadzone() { DEADZONE = Math.max(0, Math.min(Math.min(15, MAX_TILT - 1), DEADZONE)); }
   function setTiltSensitivity(deg) {
-    if (typeof deg === "number" && isFinite(deg)) { MAX_TILT = Math.max(8, Math.min(60, deg)); clampDeadzone(); }
+    if (Number.isFinite(deg)) { MAX_TILT = Math.max(8, Math.min(60, deg)); clampDeadzone(); }
   }
   function setTiltSmoothing(cutoff) {
-    if (typeof cutoff === "number" && isFinite(cutoff)) OE_MIN_CUTOFF = Math.max(0.3, Math.min(4, cutoff));
+    if (Number.isFinite(cutoff)) OE_MIN_CUTOFF = Math.max(0.3, Math.min(4, cutoff));
   }
   function setTiltDeadzone(deg) {
     // Clamp DEADZONE strictly below MAX_TILT so the steering formula d/(MAX_TILT-DEADZONE) never divides by zero or inverts.
-    if (typeof deg === "number" && isFinite(deg)) { DEADZONE = deg; clampDeadzone(); }
+    if (Number.isFinite(deg)) { DEADZONE = deg; clampDeadzone(); }
   }
 
   let _coarseMql = null;
