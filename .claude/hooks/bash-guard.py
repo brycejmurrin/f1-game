@@ -120,6 +120,14 @@ def write_targets(c):
         out += args[1:]
     elif p == "dd":
         out += [x[3:] for x in a[1:] if x.startswith("of=")]
+    elif p == "chmod":
+        out += args                          # the mode word is never a guarded path
+    elif p == "git":
+        sub, gargs, _ = git_split(a)
+        if sub in ("checkout", "restore", "update-index"):
+            # their path arguments are rewritten from a rev or the index (or have their mode changed); a rev or
+            # branch name is never a guarded path, so every positional word counts
+            out += [x for x in gargs if not x.startswith("-")]
     return out
 
 
@@ -138,6 +146,12 @@ def rule_kill(cmds):
         progs = [c.prog for c in group]
         if any(p in ("pgrep", "pidof") for p in progs) and "kill" in progs[progs.index(next(p for p in progs if p in ("pgrep", "pidof"))):]:
             refuse("pgrep / pidof piped into kill kills by name exactly as pkill does. " + KILL_HOW)
+    # #10263 1: a pgrep / pidof anywhere in the call feeding a kill through a variable (`pids=$(pgrep x); kill $pids`,
+    # `pgrep x | while read p; do kill $p; done`): a kill whose target is an expansion, not a literal pid or job spec.
+    if any(c.prog in ("pgrep", "pidof") for c in cmds):
+        for c in cmds:
+            if c.prog == "kill" and any(re.search(r"[$`]", x) for x in c.argv[1:]):
+                refuse("pgrep / pidof feeding kill through a variable kills by name exactly as pkill does. " + KILL_HOW)
     for c in cmds:
         if c.prog != "kill":
             continue
@@ -203,15 +217,16 @@ def is_browser(c, groups):
         return True
     if p == "playwright":
         return playwright_launch(a[1:])
-    if p in ("npx", "pnpx", "bunx") or (p in ("npm", "pnpm", "yarn") and a[1:2] in (["exec"], ["dlx"])):
-        k = next((j for j, x in enumerate(a[1:], 1) if not x.startswith("-") and x not in ("exec", "dlx")), None)
+    if p in ("npx", "pnpx", "bunx") or (p in ("npm", "pnpm", "yarn") and a[1:2] in (["exec"], ["x"], ["dlx"])):
+        k = next((j for j, x in enumerate(a[1:], 1) if not x.startswith("-") and x not in ("exec", "x", "dlx")), None)
         if k is not None and a[k].split("@")[0] in ("playwright", "") and "playwright" in a[k]:
             return playwright_launch(a[k + 1:])
     if p in ("npm", "pnpm", "yarn"):
         words = [x for x in a[1:] if not x.startswith("-")]
         if not words or has_help(a[1:]):
             return False
-        if words[0] in ("test", "t", "tst"):
+        # install-test / install-ci-test (it, cit) install and then run the `test` script
+        if words[0] in ("test", "t", "tst", "it", "install-test", "cit", "install-ci-test"):
             return True
         if words[0] in ("run", "run-script", "rum", "urn") and len(words) > 1:
             name = words[1]
@@ -342,6 +357,47 @@ def rule_commit(cmds):
         if sub == "push" and not has_help(args) and push_hits_deploy(args):
             refuse("git push to the deploy branch (%s): it lands by PR through the gate ruleset (AGENTS.md §Git branch & deploy). "
                    "Push your own branch with 'git push -u origin <branch>' and add 'land'." % DEPLOY_BRANCH)
+        if sub == "push" and not has_help(args):
+            why = push_unsafe(args)
+            if why:
+                refuse("git push %s: never (AGENTS.md §Gotchas: never force-push or --no-verify; .githooks/pre-push is the "
+                       "push gate). Push your own branch plainly with 'git push -u origin <branch>'; a conflict is cured by "
+                       "'node tools/ci/sync-pr.mjs <branch>', a merge commit, never a rewrite." % why)
+
+
+def push_unsafe(args):
+    """'--force' / '--no-verify' when a `git push` argument list forces (any spelling, a +refspec included) or skips the
+    pre-push hook; None otherwise. git_split has already stepped past git's global options (-C, -c, --git-dir …)."""
+    pos, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            pos += args[i + 1:]
+            break
+        if a.startswith("--"):
+            name = a.split("=", 1)[0]
+            if len(name) >= 6 and "--no-verify".startswith(name):
+                return "--no-verify"
+            if name in ("--force", "--force-with-lease") or (len(name) >= 5 and "--force".startswith(name)) or \
+                    name.startswith("--force-with"):
+                return "--force"
+            i += 2 if (a in PUSH_ARG_LONG) else 1
+            continue
+        if a.startswith("-") and len(a) > 1:
+            for j, ch in enumerate(a[1:], 1):
+                if ch == "f":
+                    return "--force"
+                if ch == "o":
+                    if j == len(a) - 1:
+                        i += 1               # -o <option>: the value is the next word
+                    break                    # -o<option>: the rest of the word is the value
+            i += 1
+            continue
+        pos.append(a)
+        i += 1
+    if any(s.startswith("+") for s in pos[1:]):   # pos[0] is the remote
+        return "--force"
+    return None
 
 
 # #8021 m12 (#8087 K5): the REST refs write is refused in rest_write; this is the same refusal for a git refspec.
@@ -681,9 +737,19 @@ def field_values(fields, inp, key):
     return [str(x) for x in out]
 
 
+def normalise_endpoint(path):
+    """The route every rest_write rule matches: no scheme and host, no query or fragment, no empty or trailing
+    segments, lower case (GitHub's route words and owner/repo match case-insensitively; label names are compared
+    lower-cased anyway). The `$`-anchored route rules then see what GitHub will route."""
+    p = re.sub(r"^[a-z][a-z0-9+.-]*://[^/]*", "", path.strip(), flags=re.I)
+    p = re.split(r"[?#]", p, maxsplit=1)[0]
+    p = re.sub(r"/{2,}", "/", p).strip("/")
+    return p.lower()
+
+
 def rest_write(path, method, fields, inp):
     """Refuse a gh api REST write that impersonates the owner, merges, arms, rewrites refs or changes settings."""
-    p = path.lstrip("/")
+    p = normalise_endpoint(path)
     if re.search(r"/actions/", p):
         if not is_orchestrator():
             gh_refuse("gh api %s %s" % (method, p), "run")
