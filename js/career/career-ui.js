@@ -5,6 +5,12 @@ const CareerScreen = (function () {
 const STARTER_TIER_MIN = 3;
 const SAVES_DATA_FORMATS = Object.freeze(["apex26-save", "apex26-settings-v1", "apex26-garage-v1", "apex26-career-v1"]);   // LOAD FILE's, not RESTORE's
 const teamById = (id) => Teams.byId(id);
+// SAVE CAREER FILE's note: the slot count comes from Career (SLOTS per flavour × FLAVOURS), never a literal (#10294 C15).
+const COUNT_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+function allSlotsNote(career) {
+  const n = career.SLOTS * career.FLAVOURS.length;
+  return "Includes all " + (COUNT_WORDS[n] || String(n)) + " Driver Career and My Team slots.";
+}
 
 function create(G) {
   Log.info("ui", "CareerScreen.create");
@@ -491,7 +497,7 @@ function create(G) {
 
     if (used && typeof CareerBackup !== "undefined") {
       backup.appendChild(exportAllButton());
-      backup.appendChild(el("div", "cr-note", "Includes all six Driver Career and My Team slots."));
+      backup.appendChild(el("div", "cr-note", allSlotsNote(Career)));
     }
     // CAREER FILE: inject from SettingsExport so shellNodes does not grow.
     // buildSlotPanes clears both panes every open, so a fresh row each time.
@@ -783,7 +789,7 @@ function create(G) {
       fac.append(
         el("span", "cr-record-line", "Upgrade the factory · " + I18n.n(st.facilityCost) + " cr"),
         el("span", "cr-record-cta", "COST " + I18n.n(st.facilityCost) + " cr  ·  LEVEL " + st.facility + " → " + (st.facility + 1)
-          + "  ·  −" + Math.round((st.facilityDiscount + 0.05) * 100) + "% RESEARCH" + shortNote(fShort)));
+          + "  ·  −" + Math.round((st.facilityDiscount + Career.FACILITY_DISCOUNT) * 100) + "% RESEARCH" + shortNote(fShort)));
       fac.onclick = () => {
         if (!Career.upgradeFacility()) { saveRefused(); return; }
         if (G.soundOn) GameAudio.uiSelect();
@@ -1268,7 +1274,7 @@ function create(G) {
       $("cr-mode-switch")?.remove();
       delete $("cr-inner").dataset.pickerMode;
       if (picking) { draft = null; buildSlotPanes(); }
-      else if (draft) buildSetupPanes();
+      else if (draft) buildSetupPanesNow();   // already inside keep(): no nested keepFocus (#10294 C16)
       else if (Career.active()) buildHubPanes();
       else buildSlotPanes();
       $("cr-garage").disabled = false;
@@ -1427,6 +1433,6 @@ function create(G) {
 }
 
 // STARTER_TIER_MIN stays module-local (starterTeams filter only).
-return { create };
+return { create, allSlotsNote };
 })();
 Object.freeze(CareerScreen);
