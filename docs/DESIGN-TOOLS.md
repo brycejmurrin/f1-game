@@ -157,8 +157,8 @@ The default creates `garage-in` and `garage-out`. The all-sequences export adds
 `garage-home`, and the home-only export creates just `garage-home`.
 The scenes share the `TrackPit.BAY` room and include the shutter, car proxy
 with a red nose, camera keyed from eye / aim / vertical fov, and captions as
-timeline markers. With `--render`, Blender renders 844x390 Workbench frames by
-default. With ffmpeg on PATH, it also writes an MP4 and a contact sheet per scene
+timeline markers. With `--render`, Blender renders Workbench frames at the iPhone 15
+standalone landscape preset (852x393 by default). With ffmpeg on PATH, it also writes an MP4 and a contact sheet per scene
 (about 100 seconds for the default pair at step 2).
 Edit there, then port an analytic change into `arrival.js` (an entrance
 change goes through `garage-entrance.py` and its runtime export); the
