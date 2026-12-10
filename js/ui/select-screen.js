@@ -544,7 +544,9 @@ const ttChrome = () => G.timeTrial && !practicePick();
 // snapping off it moved the selection under the CIRCUIT DETAIL sheet still
 // describing the old one, and NEXT then raced the new one.
 let keepActiveId = null;
-const pinnedActive = (t) => !!t && t.id === keepActiveId && Tracks.LIST[G.trackIdx] === t;
+// A shared session may stage a circuit outside the saved free-play filter.
+let stagedTrackId = null;
+const pinnedActive = (t) => !!t && Tracks.LIST[G.trackIdx] === t && (t.id === keepActiveId || t.id === stagedTrackId);
 const visibleTrackFilter = () => {
   const dailyClass = ttChrome() ? G.daily?.current()?.class : null;
   if ((trackFilter === "daily-open" && dailyClass !== "open") || (trackFilter === "fav" && !favList().length) || (trackFilter === "custom" && !hasCustom())) return "all";
@@ -647,6 +649,7 @@ function trackInFilter(t, filter, favs, ids) {
 // Apply the chip and search together. Keep the current selection when the
 // intersection is empty, so clearing the search can recover the player's pick.
 function snapTrackToFilter(filter, favs, ids) {
+  if (stagedTrackId) return;        // passive rebuilds must not change or persist the linked pick
   const query = normalTrackQuery();
   const matches = (t) => (trackInFilter(t, filter, favs, ids) || pinnedActive(t))
     && (!query || trackSearchText(t, calendarGroup(t, ids)).includes(query));
@@ -668,6 +671,7 @@ function setTrackFilter(id, focus, keepDaily = false) {
   trackFilter = id;
   filterExplicit = true;
   keepActiveId = null;
+  stagedTrackId = null;
   if (id !== "daily-open") store.set("trackFilter", id);
   if (!keepDaily && G.daily && G.daily.isActive()) G.daily.stop();
   if (G.soundOn) dep.GameAudio?.uiSelect();
@@ -830,11 +834,14 @@ function buildSelect(opts) {
   const inPlace = !!(opts && opts.inPlace);
   // A menu door (the title is still up) opens a fresh picker: last visit's
   // search must not reopen it pre-filtered. Returns and in-place rebuilds keep it.
-  if (!inPlace && els.overlay && !els.overlay.hidden) {
+  if (opts?.stagedTrackId !== undefined || (!inPlace && els.overlay && !els.overlay.hidden)) {
     trackQuery = "";
     filterExplicit = false;
+    stagedTrackId = opts?.stagedTrackId ?? null;
   }
-  if (!pinnedActive(Tracks.LIST[G.trackIdx])) keepActiveId = null;
+  const activeId = Tracks.LIST[G.trackIdx]?.id;
+  if (activeId !== keepActiveId) keepActiveId = null;
+  if (activeId !== stagedTrackId) stagedTrackId = null;
   // ONE QUESTION: WHERE. WHO and WHAT are chosen in the garage via YOUR CAR.
   // NEXT opens race settings. The only thing that differs between modes here
   // is what the screen is called and what the foot button promises next.
@@ -945,6 +952,7 @@ function buildSelect(opts) {
       }
       row.onclick = () => {
         if (row.hidden || Tracks.LIST[i]?.id !== t.id) return;
+        stagedTrackId = null;
         // The headline choice of this screen was the one silent control on it
         // (the filter chips beside it click) — a soundless tap reads as a miss.
         if (G.soundOn) dep.GameAudio?.uiSelect();

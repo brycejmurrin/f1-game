@@ -658,8 +658,8 @@ interface GameCtx {
   readonly openRaceSettings: (from?: string) => void;
   /** Open #season-setup (the calendar + weekend format editor). */
   readonly openSeasonSetup: () => void;
-  /** Rebuild #select — season-ui.js calls it after APPLY changes the calendar. */
-  readonly buildSelect: () => void;
+  /** Rebuild #select. A staged ID starts a fresh picker and pins that circuit until the player chooses. */
+  readonly buildSelect: (opts?: { inPlace?: boolean; refreshToolbar?: boolean; stagedTrackId?: string | null }) => void;
   /** The read-only qualifying model for the CURRENT track (__apex.qualiSim). */
   readonly qualiSim: (playerTime?: number) => QualiRow[] | null;
   /** Drop the in-memory qualifying classification (the persist stays), for a
