@@ -816,3 +816,24 @@ test("building the driving buttons (watchButtonProfile) forks before any import 
   disk.set("touchButtonProfiles", { v: 1, buttons: { gas: { travel: 140 } } });   // a settings import writes Touch only
   assert.equal(disk.get("phoneButtonProfiles").buttons.gas.travel, 80);
 });
+
+test("desktop, no watcher: applying a Screen touch buttons profile forks the phone map before it writes (#10226)", () => {
+  const disk = new Map([["touchButtonProfiles", structuredClone(FORK_SHARED)]]), order = [];
+  const store = { get: (k, d) => disk.has(k) ? JSON.parse(JSON.stringify(disk.get(k))) : d, getStored: k => disk.get(k), subscribe: () => () => {},
+    set: (k, v) => { order.push(k); if (v === undefined) disk.delete(k); else disk.set(k, v); return true; } };
+  const Input = { getPadMap: () => ({}), setPadMap() {}, padPresent: () => false, getKeyMap: () => ({}), setKeyMap() {} };
+  const window = { addEventListener() {}, dispatchEvent() { return true; } };
+  const { dom, editor, model } = boot({ GameStore: { store }, Input, window, Event: class {}, setTimeout, SettingRow: { paint() {} } });
+  const panel = dom.document.createElement("div"); panel.id = "pm-panel-controls"; dom.body.appendChild(panel);
+  disk.set("controlButtonPresets", { v: 1, modes: { touch: [{ id: "profile-1", name: "Long", values: { v: 1, buttons: { gas: { travel: 140 } } } }] } });
+  editor.mountControls(store);
+  const fold = dom.byId("pm-button-profiles");
+  const profileSelect = fold.querySelectorAll("select").at(-1);
+  profileSelect.value = "profile-1"; profileSelect.onchange();
+  fold.querySelectorAll("button").find(b => b.textContent === "Apply").onclick();
+  assert.deepEqual(order.filter(k => k !== "controlButtonPresets").slice(0, 2), ["phoneButtonProfiles", "touchButtonProfiles"], "fork first");
+  assert.equal(disk.get("touchButtonProfiles").buttons.gas.travel, 140);
+  const phoneRead = model.normalizeProfiles(store.get("phoneButtonProfiles", null));   // responseMode("phone").read
+  assert.notEqual(phoneRead, null);
+  assert.equal(phoneRead.buttons.gas.travel, 80, "the phone keeps the pre-apply map");
+});
