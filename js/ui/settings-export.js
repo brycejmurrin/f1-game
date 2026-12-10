@@ -32,7 +32,8 @@
    values went through store.set (JSON), `raw` values are the bare strings the
    settings panels keep with store.rawSet ("1"/"0", ids).
    THE SPLIT (#4748). This file is the FULL half: FORMAT, SPEC (SaveSchemaRegistry ingests it at
-   eval and js/core/store.js validates every write against it), the garage key and value gates
+   eval; js/core/store.js asks the registry only for a key's family and notes each write, it
+   does not validate values), the garage key and value gates
    (garageValue / isGarageKey, read synchronously by js/career/team-identity.js and
    js/career/career-backup.js) and a façade with the module's whole public API. Collect, apply,
    ttlb, the career file and the UI (create's mount, garageRow, careerRow) are the BODY,
