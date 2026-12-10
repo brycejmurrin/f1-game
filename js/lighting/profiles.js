@@ -288,7 +288,7 @@ const LightStore = (() => {
       const [srcId, tod, weather] = src.split("|");
       mode = mode === "look" ? "look" : "edits";
       // Driven off TUNE_DEFS in both modes, so a stored id the registry no longer
-      // has is left behind rather than copied onto 39 more profiles.
+      // has is left behind rather than copied onto every other circuit's profile.
       const from = [];
       for (const d of TUNE_DEFS) {
         const k = keyFor(d.id, src);

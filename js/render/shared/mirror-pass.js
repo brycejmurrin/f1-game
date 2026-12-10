@@ -23,7 +23,7 @@ const MirrorPass = (function () {
   //         apex26.mirrorInstEvery=1 restores a full re-cull every frame.
   //   lite  a phone (gfx.mobileTier) or governor tier 1: every frame, but no
   //         instanced prop batches (a second frustum re-culls and re-uploads
-  //         every pack each frame), a 180 m radius, rivals within 140 m, a target
+  //         every pack each frame), a LITE_CULL (120 m) radius, rivals within it, a target
   //         at 60% of the frame's pixels (the composite filters it up).
   //   low   tier 2-3: lite at half rate and half resolution.
   //   min   tier 4+ (GRAPHICS: LOW pins 4): a third of the frame rate, 40%.
