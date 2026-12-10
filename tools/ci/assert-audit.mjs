@@ -94,26 +94,50 @@ function collectHelpers(ast) {
   return helpers;
 }
 
-// What a single node contains, WITHOUT following calls.
+// A try whose catch neither rethrows nor fails turns every assertion in its block into a pass: `try { assert…
+// } catch {}` asserts nothing (#10310 P4). The handler's own asserts still count.
+function swallowingTry(n) {
+  if (n.type !== "TryStatement" || !n.handler) return false;
+  let rethrows = false;
+  each(n.handler.body, (m) => { if (m.type === "ThrowStatement") rethrows = true; });
+  return !rethrows;
+}
+const isConst = (a) => a.type === "Literal" || (a.type === "TemplateLiteral" && a.expressions.length === 0);
+// `assert.ok(true)` / `expect(1)`: every argument a literal, so it checks nothing. `assert.fail("why")` is the
+// exception: a constant failure IS the check (an unreachable branch).
+const constantAssert = (n, r) => n.arguments.length > 0 && !r.mods.includes("fail") && n.arguments.every(isConst);
+
+// What a single node contains, WITHOUT following calls. `inert` marks a subtree under a swallowing try.
 function scanNode(node) {
   const out = { direct: 0, implicit: 0, calls: new Set(), swallow: 0 };
-  each(node, (n) => {
-    if (n.type !== "CallExpression") return;
-    const r = resolveCallee(n.callee);
-    if (r && ASSERT_BASES.has(r.base)) out.direct++;
-    if (n.callee.type === "MemberExpression" && n.callee.property?.type === "Identifier") {
-      const m = n.callee.property.name;
-      if (IMPLICIT_METHODS.has(m)) out.implicit++;
-      // `.catch(() => {})` with an empty body turns a rejection into a pass.
-      if (m === "catch") {
-        const a = n.arguments[0];
-        if (a && (a.type === "ArrowFunctionExpression" || a.type === "FunctionExpression") &&
-            a.body.type === "BlockStatement" && a.body.body.length === 0) out.swallow++;
-      }
+  const visit = (n, inert) => {
+    if (!n || typeof n !== "object") return;
+    if (Array.isArray(n)) { for (const c of n) visit(c, inert); return; }
+    if (swallowingTry(n)) {
+      visit(n.block, true); visit(n.handler, inert); visit(n.finalizer, inert);
+      return;
     }
-    if (r && !r.mods.length) out.calls.add(r.base);
-  });
+    if (n.type === "CallExpression") scanCall(n, inert, out);
+    for (const k of Object.keys(n)) if (!SKIP_KEYS.has(k)) visit(n[k], inert);
+  };
+  visit(node, false);
   return out;
+}
+
+function scanCall(n, inert, out) {
+  const r = resolveCallee(n.callee);
+  if (r && ASSERT_BASES.has(r.base) && !inert && !constantAssert(n, r)) out.direct++;
+  if (n.callee.type === "MemberExpression" && n.callee.property?.type === "Identifier") {
+    const m = n.callee.property.name;
+    if (IMPLICIT_METHODS.has(m)) out.implicit++;
+    // `.catch(() => {})` with an empty body turns a rejection into a pass.
+    if (m === "catch") {
+      const a = n.arguments[0];
+      if (a && (a.type === "ArrowFunctionExpression" || a.type === "FunctionExpression") &&
+          a.body.type === "BlockStatement" && a.body.body.length === 0) out.swallow++;
+    }
+  }
+  if (r && !r.mods.length) out.calls.add(r.base);
 }
 
 // Test body + every helper it reaches, to a fixpoint. Without this, the eight
@@ -201,13 +225,23 @@ export function scanSourceUncached(src, file = "<src>") {
   return { file, tests };
 }
 
-export function audit(dir = path.join(TESTS, "specs")) {
+// A test-declaring file: a `*.spec.js`, or any .js/.mjs/.cjs that calls test( — tests/specs/foundation/*.js
+// register their cases from a plain module (#10310 P3), and a top-level-only `*.spec.js` listing never saw them.
+const DECLARES = /^\s*(?:test|it|sharedTest)(?:\.\w+)*\s*\(/m;
+export function testFiles(dir) {
   const out = [];
-  for (const name of fs.readdirSync(dir).filter((n) => n.endsWith(".spec.js")).sort()) {
-    const label = path.relative(ROOT, path.join(dir, name)).split(path.sep).join("/");
-    out.push(scanSource(fs.readFileSync(path.join(dir, name), "utf8"), label));
-  }
+  (function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".spec.js") || (/\.(?:js|mjs|cjs)$/.test(e.name) && DECLARES.test(fs.readFileSync(p, "utf8")))) out.push(p);
+    }
+  })(dir);
   return out;
+}
+
+export function audit(dir = path.join(TESTS, "specs")) {
+  return testFiles(dir).map((p) => scanSource(fs.readFileSync(p, "utf8"), path.relative(ROOT, p).split(path.sep).join("/")));
 }
 
 // Files whose product is an image gallery, not an assertion. Listed rather than

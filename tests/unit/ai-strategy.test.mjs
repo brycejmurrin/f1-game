@@ -53,7 +53,7 @@ const { A, D, T, RC } = load();
 
 // Pit loss as a fraction of a lap: the 23.6 s measured at Monza over a ~160 s lap.
 const PIT_LOSS_LAPS = 23.6 / 160;
-const lifeFor = (laps) => (cls) => T.lifeLaps(T.AI_CLASS[cls].life, laps);
+const lifeFor = (laps) => (cls) => T._t.lifeLaps(T.AI_CLASS[cls].life, laps);
 const plan = (laps, roll) => A.stintPlan({ laps, lifeLaps: lifeFor(laps), pitLossLaps: PIT_LOSS_LAPS, roll });
 /** A whole 20-car field's worth of plans at one distance. */
 const field = (laps) => Array.from({ length: 20 }, (_, i) => plan(laps, (i + 0.5) / 20));
@@ -175,7 +175,7 @@ test("the field's plans spread: several strategies at 25 laps, two-stops at a fu
   // The roll's taste moved the plan so little that a race split into two plans
   // (TASTE_BIAS 0.66, TASTE_SOFTEN 0.006: at 25 laps HM or MS, nothing else).
   // 21 evenly spread rolls stand in for a grid.
-  const lives = (laps) => (cls) => T.lifeLaps(T.AI_CLASS[cls].life, laps);
+  const lives = (laps) => (cls) => T._t.lifeLaps(T.AI_CLASS[cls].life, laps);
   const spread = (laps) => {
     const out = new Map();
     for (let i = 0; i <= 20; i++) {
@@ -554,6 +554,20 @@ test("twoCompound: a re-cut counts the compounds already run, and a pinned NO ST
   const reCut = A.stintPlan({ laps: 8, lifeLaps: lifeFor(8), pitLossLaps: PIT_LOSS_LAPS, roll: 0.5, stops: 0, twoCompound: true,
                               start: "hard", used: ["medium"] });
   assert.equal(reCut.stops, 0, "a re-cut that has already run two compounds keeps NO STOP");
+});
+
+test("#10269 m1 NO STOP under the two-compound rule keeps the set on the car as stint 1", () => {
+  // The start pin was dropped BEFORE the stop count rose, so a medium start got
+  // an unpinned soft>medium plan while stint 1 was still priced on its life.
+  for (const start of ["medium", "hard"]) {
+    const base = { laps: 25, lifeLaps: lifeFor(25), pitLossLaps: PIT_LOSS_LAPS, roll: 0.5, start, twoCompound: true };
+    const noStop = A.stintPlan({ ...base, stops: 0 });
+    const oneStop = A.stintPlan({ ...base, stops: 1 });
+    assert.equal(noStop.stops, 1, `${start}: NO STOP rises to one stop`);
+    assert.equal(noStop.seq[0], start, `${start}: stint 1 is the set on the car (${noStop.seq.join(">")})`);
+    assert.deepEqual(Array.from(noStop.seq), Array.from(oneStop.seq), `${start}: the same plan as the pinned one-stop`);
+    assert.deepEqual(Array.from(noStop.lapsAt), Array.from(oneStop.lapsAt), `${start}: and the same stop lap`);
+  }
 });
 
 test("#7671 a wrong-tread weather stop must pay back in the laps left, as a worn one does", () => {

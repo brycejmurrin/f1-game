@@ -1,0 +1,195 @@
+/* f1-dev-tools-codex.test.mjs — the Codex account package of F1 Dev Tools is an overlay on the shared base
+ * (plugins/f1-dev-tools/variants/codex/), built by tools/agent/build-f1-dev-tools.mjs. This proves the build
+ * cannot drift: shared files ship byte-identical, only the allowlisted paths are replaced, the derived
+ * .codex-plugin manifest matches the root one, no email ships, every link resolves, and the manual-only skills
+ * stay manual only. --pull takes an edit made in an installed copy (Codex bumps the version per edit) back to
+ * its source, three-way against the build stamp. It also proves parity for the repository's own skills: a `.claude/skills` skill with
+ * `disable-model-invocation: true` (Claude Code) carries `agents/openai.yaml` with
+ * `policy.allow_implicit_invocation: false` (Codex), and the reverse.
+ * The package's own tests run here too (imported below): bridge.test.mjs builds its fixture checkout outside the
+ * repository on purpose, to prove the bridge resolves the checkout from its env var and never from its cwd.
+ * Run: node --test tests/unit/f1-dev-tools-codex.test.mjs */
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import {
+  build, check, plan, pull, hook, resolveInstall, compareVersions, codexManifest, BASE, OVERLAY, REPLACEABLE, MANUAL_ONLY, STAMP,
+} from "../../tools/agent/build-f1-dev-tools.mjs";
+import "../../plugins/f1-dev-tools/variants/codex/tests/agent-setup.test.mjs";
+import "../../plugins/f1-dev-tools/variants/codex/tests/bridge.test.mjs";
+import "../../plugins/f1-dev-tools/variants/codex/tests/readiness.test.mjs";
+
+const out = path.join(mkTmpDir("f1-codex-"), "pkg");
+const built = build({ out });
+
+test("the Codex package builds with no issue", () => {
+  assert.deepEqual(built.issues, []);
+  assert.ok(fs.existsSync(path.join(out, ".codex-plugin/plugin.json")));
+});
+
+test("shared base files ship byte-identical; the overlay replaces only allowlisted paths", () => {
+  for (const { rel, from } of built.files) {
+    assert.ok(fs.readFileSync(path.join(out, rel)).equals(fs.readFileSync(path.join(ROOT, from))), rel);
+    if (from.startsWith(`${OVERLAY}/`) && fs.existsSync(path.join(ROOT, BASE, rel))) assert.ok(REPLACEABLE.has(rel), `${rel} forks a shared file`);
+  }
+  for (const rel of ["skills/f1-dev-tools/scripts/browser.js", "skills/f1-dev-tools/references/workflows.md"]) {
+    assert.equal(built.files.find((f) => f.rel === rel)?.from, `${BASE}/${rel}`, rel);
+  }
+});
+
+test("a collision outside the allowlist and a drifted manifest are both caught", () => {
+  const fake = mkTmpDir("f1-codex-fake-");
+  fs.cpSync(path.join(ROOT, BASE), path.join(fake, BASE), { recursive: true });
+  fs.writeFileSync(path.join(fake, OVERLAY, "skills/f1-dev-tools/references/workflows.md"), "# fork\n");
+  assert.deepEqual(plan(fake).issues, ["overlay skills/f1-dev-tools/references/workflows.md collides with a shared base file; edit the base instead"]);
+  const pkg = path.join(fake, "pkg");
+  build({ out: pkg });
+  fs.writeFileSync(path.join(pkg, ".codex-plugin/plugin.json"), JSON.stringify({ name: "f1-dev-tools", version: "0.0.0" }));
+  fs.writeFileSync(path.join(pkg, "README.md"), "[gone](missing.md)\n");
+  const yaml = `skills/${MANUAL_ONLY[0]}/agents/openai.yaml`;
+  fs.writeFileSync(path.join(pkg, yaml), "policy:\n  allow_implicit_invocation: true\n");
+  assert.deepEqual(check(pkg).sort(), [
+    ".codex-plugin/plugin.json drifted from plugin.json",
+    "README.md: link missing.md does not resolve",
+    `${yaml} must set policy.allow_implicit_invocation: false`,
+  ].sort());
+});
+
+test("the derived manifest carries the app and interface; no email ships", () => {
+  const root = JSON.parse(fs.readFileSync(path.join(out, "plugin.json"), "utf8"));
+  const derived = JSON.parse(fs.readFileSync(path.join(out, ".codex-plugin/plugin.json"), "utf8"));
+  assert.deepEqual(derived, codexManifest(root));
+  assert.equal(derived.apps, "./.app.json");
+  assert.equal(derived.skills, "./skills");
+  assert.equal(root.author.email, undefined);
+  const pkg = mkTmpDir("f1-codex-email-");
+  build({ out: pkg });
+  fs.writeFileSync(path.join(pkg, "plugin.json"), JSON.stringify({ ...root, author: { ...root.author, email: "someone@example.com" } }));
+  assert.deepEqual(check(pkg).filter((i) => i.includes("email")), ["plugin.json carries an email address"]);
+});
+
+test("no plugin manifest folder sits above the shared skills", () => {
+  for (const d of [BASE, OVERLAY]) {
+    for (const m of [".claude-plugin", ".codex-plugin", ".cursor-plugin"]) assert.ok(!fs.existsSync(path.join(ROOT, d, m)), `${d}/${m}`);
+  }
+});
+
+test("a .claude/skills skill is manual only on Claude Code exactly when it is on Codex", () => {
+  const dir = path.join(ROOT, ".claude/skills");
+  const mismatched = [];
+  for (const s of fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)) {
+    const md = path.join(dir, s, "SKILL.md");
+    if (!fs.existsSync(md)) continue;
+    const head = fs.readFileSync(md, "utf8").split(/^---$/m)[1] || "";
+    const claude = /^disable-model-invocation:\s*true\s*$/m.test(head);
+    const y = path.join(dir, s, "agents/openai.yaml");
+    const codex = fs.existsSync(y) && /^\s+allow_implicit_invocation:\s*false\s*$/m.test(fs.readFileSync(y, "utf8"));
+    if (claude !== codex) mismatched.push(`${s}: disable-model-invocation ${claude}, openai.yaml manual ${codex}`);
+  }
+  assert.deepEqual(mismatched, []);
+});
+
+/** A fake repository holding only the plugin, so --pull can write into it. */
+function fakeRepo(tag) {
+  const root = mkTmpDir(`f1-codex-${tag}-`);
+  fs.cpSync(path.join(ROOT, BASE), path.join(root, BASE), { recursive: true });
+  return root;
+}
+const rd = (...p) => fs.readFileSync(path.join(...p), "utf8");
+
+test("--pull finds the newest version folder Codex wrote, by version not by name", () => {
+  const home = mkTmpDir("f1-codex-home-");
+  for (const v of ["0.3.9", "0.3.10", "0.2.99"]) fs.mkdirSync(path.join(home, "plugins/cache/f1-local/f1-dev-tools", v), { recursive: true });
+  assert.equal(path.basename(resolveInstall(null, { codexHome: home })), "0.3.10");
+  assert.equal(path.basename(resolveInstall(path.join(home, "plugins/cache/f1-local/f1-dev-tools"))), "0.3.10");
+  assert.equal(resolveInstall(null, { codexHome: mkTmpDir("f1-codex-empty-") }), null);
+  assert.deepEqual([compareVersions("0.3.10", "0.3.9") > 0, compareVersions("1.0.0", "1.0.0"), compareVersions("0.3.26", "0.4.0") < 0], [true, 0, true]);
+});
+
+test("--pull takes an install's edits back to their sources, with Codex's version bump", () => {
+  const root = fakeRepo("pull");
+  const ins = path.join(root, "install/0.3.27");
+  build({ root, out: ins });
+  const steward = "skills/f1-pr-steward/SKILL.md", shared = "skills/f1-dev-tools/references/workflows.md";
+  fs.appendFileSync(path.join(ins, steward), "\nEdited in Codex.\n");
+  fs.appendFileSync(path.join(ins, shared), "\nShared edit.\n");
+  fs.mkdirSync(path.join(ins, "skills/f1-new"), { recursive: true });
+  fs.writeFileSync(path.join(ins, "skills/f1-new/SKILL.md"), "---\nname: f1-new\ndescription: New.\n---\n# New\n");
+  const cm = JSON.parse(rd(ins, ".codex-plugin/plugin.json"));
+  fs.writeFileSync(path.join(ins, ".codex-plugin/plugin.json"), JSON.stringify({ ...cm, version: "0.3.27", author: { name: "X", email: "x@example.com" }, keywords: [] }));
+  const dry = pull({ root, from: ins, dryRun: true });
+  assert.equal(rd(root, OVERLAY, steward).endsWith("Edited in Codex.\n"), false, "a dry run writes nothing");
+  const r = pull({ root, from: ins });
+  assert.deepEqual(r.writes.map((w) => `${w.kind} ${w.to}`).sort(), dry.writes.map((w) => `${w.kind} ${w.to}`).sort());
+  assert.deepEqual(r.writes.map((w) => `${w.kind} ${w.to}`).sort(), [
+    `edit ${OVERLAY}/plugin.json`,
+    `edit ${OVERLAY}/${steward}`,
+    `new ${OVERLAY}/skills/f1-new/SKILL.md`,
+    `shared ${BASE}/${shared}`,
+  ]);
+  assert.deepEqual([r.conflicts, r.issues], [[], []], "the pulled tree builds clean");
+  assert.equal(rd(root, OVERLAY, steward), rd(ins, steward));
+  assert.equal(rd(root, BASE, shared), rd(ins, shared));
+  const manifest = JSON.parse(rd(root, OVERLAY, "plugin.json"));
+  assert.deepEqual([manifest.version, manifest.author.email, manifest.keywords], ["0.3.27", undefined, undefined]);
+  assert.deepEqual(pull({ root, from: ins }).writes, [], "a second pull finds nothing new");
+});
+
+test("--pull deletes what the install deleted, and leaves a two-sided change as a conflict", () => {
+  const root = fakeRepo("conflict");
+  const ins = path.join(root, "install");
+  build({ root, out: ins });
+  const both = "skills/f1-automations/SKILL.md", gone = "skills/f1-automations/references/gone.md";
+  fs.mkdirSync(path.join(root, OVERLAY, path.dirname(gone)), { recursive: true });
+  fs.writeFileSync(path.join(root, OVERLAY, gone), "# gone\n");
+  build({ root, out: ins });
+  fs.rmSync(path.join(ins, gone));
+  fs.appendFileSync(path.join(ins, both), "\ninstall side\n");
+  fs.appendFileSync(path.join(root, OVERLAY, both), "\nrepo side\n");
+  const before = rd(root, OVERLAY, both);
+  const r = pull({ root, from: ins });
+  assert.deepEqual(r.writes.map((w) => `${w.kind} ${w.to}`), [`delete ${OVERLAY}/${gone}`]);
+  assert.deepEqual(r.conflicts, [`${both}: changed in the install and in ${OVERLAY}/${both} since the build`]);
+  assert.equal(rd(root, OVERLAY, both), before);
+  assert.equal(fs.existsSync(path.join(root, OVERLAY, gone)), false);
+});
+
+test("--pull refuses a copy with no build stamp (an older zip build)", () => {
+  const root = fakeRepo("stale");
+  const ins = path.join(root, "install");
+  build({ root, out: ins });
+  const stamped = pull({ root, from: ins });
+  assert.deepEqual([stamped.writes, stamped.issues], [[], []]);
+  fs.rmSync(path.join(ins, STAMP));
+  const r = pull({ root, from: ins });
+  assert.deepEqual([r.writes.length, r.issues.length, r.issues[0].startsWith(`${ins} has no ${STAMP}`)], [0, 1, true]);
+});
+
+test("Codex's PostToolUse hook pulls an edit in the plugin cache at once, and stays silent otherwise", () => {
+  const root = fakeRepo("hook"), home = mkTmpDir("f1-codex-hookhome-");
+  const ins = path.join(home, "plugins/cache/f1-local/f1-dev-tools/0.3.26");
+  build({ root, out: ins });
+  const rel = "skills/f1-goals/SKILL.md";
+  const patch = { tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n*** Update File: ${path.join(ins, rel)}\n*** End Patch` } };
+  assert.equal(hook({ tool_name: "Bash", tool_input: { command: "ls" } }, { root, codexHome: home }), null, "an unrelated call");
+  assert.equal(hook(patch, { root, codexHome: home }), null, "the cache matches its build: nothing to say");
+  fs.appendFileSync(path.join(ins, rel), "\nEdited in Codex.\n");
+  const out = hook(patch, { root, codexHome: home });
+  assert.deepEqual(out.hookSpecificOutput.additionalContext.split("\n").slice(0, 2), [
+    `F1 Dev Tools --pull from ${ins} (Codex's installed copy):`, `- edit ${OVERLAY}/${rel}`,
+  ]);
+  assert.equal(out.hookSpecificOutput.hookEventName, "PostToolUse");
+  assert.equal(rd(root, OVERLAY, rel), rd(ins, rel));
+  const reinstall = { tool_name: "Bash", tool_input: { command: "codex plugin add f1-dev-tools@f1-local" } };
+  assert.equal(hook(reinstall, { root, codexHome: home }), null, "already pulled");
+});
+
+test(".codex/hooks.json runs the plugin pull after apply_patch and shell calls", () => {
+  const post = JSON.parse(rd(ROOT, ".codex/hooks.json")).hooks.PostToolUse;
+  const entry = post.find((m) => m.hooks.some((h) => h.command === 'bash "$(git rev-parse --show-toplevel)/.codex/hooks/plugin-pull.sh"'));
+  assert.deepEqual([entry?.matcher, new RegExp(entry.matcher).test("apply_patch"), new RegExp(entry.matcher).test("Bash")], ["^(apply_patch|Bash)$", true, true]);
+  assert.equal(Boolean(fs.statSync(path.join(ROOT, ".codex/hooks/plugin-pull.sh")).mode & 0o111), true, "the wrapper is executable");
+});

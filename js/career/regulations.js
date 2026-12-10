@@ -92,35 +92,49 @@ const Regulations = (function () {
     const ids = opts.filter((o) => !o.equivalent).map((o) => o.id).sort();
     return ids.length ? ids[0] : opts.map((o) => o.id).sort()[0];
   }
+  // READ-ONLY, NOT A COPY (#10291): the cached Set is shared by every caller, so
+  // add/delete/clear throw and the instance is frozen. Reads (has, size,
+  // iteration, spread) stay plain Set reads with no per-call allocation.
+  function readOnly(set) {
+    const deny = () => { throw new TypeError("Regulations.bannedIds() is read-only"); };
+    set.add = deny; set.delete = deny; set.clear = deny;
+    return Object.freeze(set);
+  }
+  // One shared empty result: the open era (no cats) and unknown ids.
+  const NONE = readOnly(new Set());
   function bannedIds(eraId) {
     let set = _banCache.get(eraId);
     if (set) return set;
-    set = new Set();
     const era = ERAS.find((e) => e.id === eraId);
-    if (era && era.cats.length && typeof Parts !== "undefined") {
-      for (const cat of Parts.CATALOG) {
-        if (!era.cats.includes(cat.id)) continue;
-        // Dearest first, take BAN_TOP. A cost-0 option is never banned: the
-        // DEFAULTS are all cost-0 and _resolve() falls back to them, so banning
-        // one would leave a category with nothing legal in it.
-        // Costs tie at the top of every ladder (six engines at 200, three wings at
-        // 190), so the cut is broken by a hash of era + id, not by authoring order:
-        // reordering the catalog never changes WHICH teams an era hits.
-        // BY STAT CLASS (#5038): a STYLE/SIGNATURE twin of a banned id goes too.
-        const classes = new Map();
-        for (const o of cat.options) {
-          if ((o.cost || 0) <= 0) continue;
-          const k = classKey(o);
-          if (!classes.has(k)) classes.set(k, []);
-          classes.get(k).push(o);
-        }
-        const ranked = [...classes.values()].map((opts) => ({ opts, cost: opts[0].cost || 0, rep: classRep(opts) }))
-          .sort((a, b) => b.cost - a.cost
-            || tieHash(eraId, a.rep) - tieHash(eraId, b.rep) || (a.rep < b.rep ? -1 : a.rep > b.rep ? 1 : 0));
-        for (const c of ranked.slice(0, BAN_TOP)) for (const o of c.opts) set.add(o.id);
+    if (!era) return NONE;
+    if (!era.cats.length) { _banCache.set(eraId, NONE); return NONE; }
+    // Parts not loaded yet: answer empty but do not cache, or the era would
+    // stay ban-free once Parts arrives.
+    if (typeof Parts === "undefined") return NONE;
+    set = new Set();
+    for (const cat of Parts.CATALOG) {
+      if (!era.cats.includes(cat.id)) continue;
+      // Dearest first, take BAN_TOP. A cost-0 option is never banned: the
+      // DEFAULTS are all cost-0 and _resolve() falls back to them, so banning
+      // one would leave a category with nothing legal in it.
+      // Costs tie at the top of every ladder (six engines at 200, three wings at
+      // 190), so the cut is broken by a hash of era + id, not by authoring order:
+      // reordering the catalog never changes WHICH teams an era hits.
+      // BY STAT CLASS (#5038): a STYLE/SIGNATURE twin of a banned id goes too.
+      const classes = new Map();
+      for (const o of cat.options) {
+        if ((o.cost || 0) <= 0) continue;
+        const k = classKey(o);
+        if (!classes.has(k)) classes.set(k, []);
+        classes.get(k).push(o);
       }
-      _banCache.set(eraId, set);
+      const ranked = [...classes.values()].map((opts) => ({ opts, cost: opts[0].cost || 0, rep: classRep(opts) }))
+        .sort((a, b) => b.cost - a.cost
+          || tieHash(eraId, a.rep) - tieHash(eraId, b.rep) || (a.rep < b.rep ? -1 : a.rep > b.rep ? 1 : 0));
+      for (const c of ranked.slice(0, BAN_TOP)) for (const o of c.opts) set.add(o.id);
     }
+    set = readOnly(set);
+    _banCache.set(eraId, set);
     return set;
   }
   function isLegal(optId, eraId) { return !bannedIds(eraId).has(optId); }

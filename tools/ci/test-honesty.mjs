@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // test-honesty.mjs — find tests that pass by not testing.
-// @doc Finds tests that pass by not testing: unexplained skip/fixme/todo, empty bodies, an early bare return before any assert.
+// @doc Finds tests that pass by not testing: unexplained skip/todo, a focused .only, empty bodies, an early bare return.
 // @section runner
 //
 // A skipped suite that reports green is worse than a red one
@@ -28,6 +28,10 @@
 // rules. Shrink-only: a row that matches no site is STALE and fails --strict.
 // The tool is advisory by default — a baseline-free hard gate would go red on
 // day one and teach everyone to ignore it; --strict is for CI once clean.
+// FOCUS (#10270): `test.only(` / `describe.only(` / `{ only: true }` is never
+// explained (no SKIP-OK, no baseline): under --experimental-test-isolation=none
+// (the floor and the PR shards) node honours `.only` without --test-only and
+// silently drops every other test in the file, so a red file reads green.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -87,9 +91,12 @@ export function optionKind(value) {
   return "condition";
 }
 
-const ASSERTS = /\b(?:assert|expect|t\.(?:assert|plan|skip|todo))\b|\bthrow\b/;
+// `return noListing(t)`: a returned call handed the test context skips or fails through it (sim-bytecode-budget).
+const ASSERTS = /\b(?:assert|expect|t\.(?:assert|plan|skip|todo))\b|\bthrow\b|\breturn\s+[\w$.]+\(\s*t\s*[,)]/;
+// `if (…) return`, `if (…) return v`, `if (…) { return; }` / `{ return v; }` — a returned assert or t.skip is ASSERTS'.
+const EARLY = /^\s*if\s*\(.*\)\s*(?:return\b[^;{}]*|\{\s*return\b[^;{}]*;?\s*\})\s*$/;
 /**
- * The first top-level `if (…) return;` (a BARE return: no value) in the body of the test that starts at
+ * The first top-level `if (…) return;` (bare, valued or braced: `return v;`, `{ return; }`, #10310 P5) in the body of the test that starts at
  * lines[i][col], when it comes before any assertion; `{line}` (0-based) or null. Only the body's own top level
  * counts (a `return` inside a nested callback returns from that callback), strings and comments are skipped, and
  * the scan stops at the first assert / expect / t.skip / throw or after 60 lines.
@@ -102,6 +109,7 @@ export function earlyReturn(lines, i, col) {
       const c = L[k];
       if (q) { if (c === "\\") k++; else if (c === q) q = null; if (depth === body) stmt += " "; continue; }
       if (c === "/" && L[k + 1] === "/") break;
+      if (c === "\\") { k++; continue; }   // outside a string only a regex literal escapes: `\[` must not open a bracket
       if (c === '"' || c === "'" || c === "`") { q = c; continue; }
       if (c === "{" || c === "(" || c === "[") {
         depth++;
@@ -109,11 +117,18 @@ export function earlyReturn(lines, i, col) {
       } else if (c === "}" || c === ")" || c === "]") {
         depth--;
         if (body >= 0 && depth < body) return null;
+        // a block closing back at body depth ends its statement: `if (c) { return; }` has no `;` of its own
+        if (c === "}" && body >= 0 && depth === body) {
+          stmt += c;
+          if (EARLY.test(stmt)) return { line: stmtLine };
+          if (ASSERTS.test(stmt)) return null;
+          stmt = ""; stmtLine = li; continue;
+        }
       }
       if (body < 0) continue;
       if (depth === body && c === ";") {
-        if (/^\s*if\s*\(.*\)\s*return\s*$/.test(stmt)) return { line: stmtLine };
         if (ASSERTS.test(stmt)) return null;
+        if (EARLY.test(stmt)) return { line: stmtLine };
         stmt = ""; stmtLine = li; continue;
       }
       if (depth >= body) { if (!stmt.trim()) stmtLine = li; stmt += c; }
@@ -127,11 +142,14 @@ export function earlyReturn(lines, i, col) {
 }
 
 const files = [];
+const SPECS = path.join(SCAN_ROOT, "tests", "specs") + path.sep;
 (function walk(dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) walk(p);
     else if (/\.(spec|test)\.(js|mjs|cjs)$/.test(e.name)) files.push(p);
+    // a plain module under tests/specs that declares tests (tests/specs/foundation/*.js, #10310 P3)
+    else if (/\.(js|mjs|cjs)$/.test(e.name) && p.startsWith(SPECS) && /^\s*(test|it|describe)(\.\w+)*\s*\(/m.test(fs.readFileSync(p, "utf8"))) files.push(p);
   }
 })(path.join(SCAN_ROOT, "tests"));
 
@@ -165,16 +183,23 @@ for (const file of files) {
         text: line.trim().slice(0, 120),
       });
     };
+    const focus = () => {
+      // Focused tests (#10270): `.only(` drops its siblings under isolation=none; never explainable.
+      const m = line.match(/\b(test|it|describe|suite)\.only\s*\(/);
+      if (!m || line.slice(0, m.index).includes("//") || inString(i, m.index, line)) return;
+      findings.push({ file: rel, line: i + 1, kind: "only", explained: false, text: line.trim().slice(0, 120) });
+    };
     const option = () => {
       // node:test options: test("name", { skip: true }, fn) — the option may sit on the line after `test(`.
       const near = line + "\n" + (lines[i - 1] || "");
       if (!/\b(?:test|it|describe|suite)\s*\(/.test(near)) return;
-      for (const o of line.matchAll(/([{,]\s*)(skip|todo)\s*:\s*/g)) {
+      for (const o of line.matchAll(/([{,]\s*)(skip|todo|only)\s*:\s*/g)) {
         const col = o.index + o[1].length;
         if (line.slice(0, col).includes("//") || inString(i, col, line)) continue;
         const value = callArgs([`(${line.slice(o.index + o[0].length)}`], 0, 0)[0] || "";
         const kind = optionKind(value.replace(/\}\s*$/, ""));
         if (kind === "off") continue;
+        if (o[2] === "only") { if (kind === "bare") findings.push({ file: rel, line: i + 1, kind: "only-option", explained: false, text: line.trim().slice(0, 120) }); continue; }
         const skipOk = lines.slice(Math.max(0, i - 3), i + 1).some((l) => /SKIP-OK:/.test(l));
         findings.push({ file: rel, line: i + 1, kind: `${o[2]}-option`, explained: skipOk || kind === "reason", text: line.trim().slice(0, 120) });
       }
@@ -196,7 +221,7 @@ for (const file of files) {
       const skipOk = lines.slice(Math.max(0, site.line - 3), site.line + 1).some((l) => /SKIP-OK:/.test(l));
       findings.push({ file: rel, line: site.line + 1, kind: "early-return", explained: skipOk, text: lines[site.line].trim().slice(0, 120) });
     };
-    check(); option(); empty(); early();
+    check(); focus(); option(); empty(); early();
     ticks += (line.match(/`/g) || []).length;
   });
 }
@@ -204,7 +229,7 @@ for (const file of files) {
 // The shrink-only baseline: each row excuses unexplained sites in its file whose line holds `text`.
 const usedRows = new Set();
 for (const f of findings) {
-  if (f.explained) continue;
+  if (f.explained || f.kind.startsWith("only")) continue;
   const k = baseline.findIndex((b) => b.file === f.file && b.reason && b.text && f.text.includes(b.text));
   if (k >= 0) { usedRows.add(k); f.explained = "baseline"; }
 }
@@ -220,7 +245,7 @@ const out = {
 };
 if (argv.includes("--json")) console.log(JSON.stringify(out, null, 2));
 else {
-  console.log(`scanned ${out.scanned} test files: ${out.findings} skip/fixme/todo/empty/early-return site(s), ${out.unexplained} unexplained, ${out.baselined} baselined, ${stale.length} stale baseline row(s)`);
+  console.log(`scanned ${out.scanned} test files: ${out.findings} skip/fixme/todo/only/empty/early-return site(s), ${out.unexplained} unexplained, ${out.baselined} baselined, ${stale.length} stale baseline row(s)`);
   for (const f of unexplained.slice(0, 30)) console.log(`  ${f.file}:${f.line}  [${f.kind}]  ${f.text}`);
   if (unexplained.length > 30) console.log(`  … and ${unexplained.length - 30} more`);
   for (const b of stale) console.log(`  STALE baseline row ${b.file} ${JSON.stringify(b.text)}: matches no site (delete it; the baseline only shrinks)`);

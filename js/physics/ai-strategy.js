@@ -236,14 +236,16 @@ const AiStrategy = (function () {
       for (const cls of CLASSES) rec(seq.concat(cls));
     };
     for (const cls of CLASSES) rec([cls]);
-    // A start pinned to a compound the planner does not enumerate (a wet on a
-    // drying track) matches no sequence: plan from the classes instead.
-    if (!best && pinStart) { pinStart = null; for (const cls of CLASSES) rec([cls]); }
     // A pinned NO STOP cannot satisfy the rule, and a plan that drops it is a
     // DSQ at the flag (endRace, SportingRegs.applyCompoundRule): the rule wins
     // and the pin rises to the one stop it needs. Only a race too short to
-    // hold a stop at all plans on one set.
+    // hold a stop at all plans on one set. This runs BEFORE the start pin is
+    // dropped: the set on the car stays stint 1 (#10269 m1 — dropped first, a
+    // medium start was handed soft>medium while stint 1 was priced on its life).
     if (!best && twoCompound && pinStops === 0 && laps > 1) { pinStops = 1; for (const cls of CLASSES) rec([cls]); }
+    // A start pinned to a compound the planner does not enumerate (a wet on a
+    // drying track) matches no sequence: plan from the classes instead.
+    if (!best && pinStart) { pinStart = null; for (const cls of CLASSES) rec([cls]); }
     if (!best && twoCompound) { twoCompound = false; for (const cls of CLASSES) rec([cls]); }
     // Stop laps are the running totals of the stint lengths — STAGGERED by the
     // roll, a lap either way in thirds of the field. Without it a field on one

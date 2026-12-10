@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
+  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, REVIEWER_LINE, SHIP_LINE, isSurvey, isReviewer, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
@@ -468,7 +468,7 @@ test("brief.mjs: a spec or a brief holding a literal id is refused (exit 1); `ro
   const literal = `a literal environment id (${FAKE_ID}): name the role (env: "worker"); brief.mjs role <role> prints the id`;
   assert.deepEqual(specProblems({ ...RSPEC, env: FAKE_ID }), [literal]);
   assert.deepEqual(specProblems({ ...RSPEC, task: `launch into ${FAKE_ID}` }), [literal]);
-  assert.deepEqual(specProblems({ ...RSPEC, env: "Z" }), ['env "Z" is not a role in tests/data/fleet-roles.json (worker | orchestrator | sync)']);
+  assert.deepEqual(specProblems({ ...RSPEC, env: "Z" }), ['env "Z" is not a role in tests/data/fleet-roles.json (worker | orchestrator | sync | planner)']);
   const files = { "spec.json": JSON.stringify({ ...RSPEC, env: FAKE_ID }), "b.txt": `${renderBrief(RSPEC)}\nENV note: ${FAKE_ID}` };
   const run = (argv) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read: (f) => files[f], listOpen: () => ({ json: [] }), readHold: () => null }); return [rc, out.join("\n")]; };
   let [rc, out] = run(["render", "--spec", "spec.json", "--no-dup"]);
@@ -1196,4 +1196,54 @@ test("watch <pr> reads one pull; an unreadable PR is exit 3", () => {
   assert.equal(main(["watch", "9600"], { log: (l) => bad.push(l), api: () => ({ error: "HTTP 404" }) }), 3);
   assert.equal(bad[0].split(" ")[3], "cannot-judge");
   assert.equal(main(["watch", "x"], { log: () => {}, api }), 3);
+});
+
+// #10211 A6/B1/B2: the sentinel and reviewer launch specs live as JSON in their one reference each; both render and lint
+// clean. The reviewer gets its own protocol line (it ships, so it is no survey; it owns no PR, so no SHIP: line) and
+// keeps the inherited model; the sentinel launches on sonnet.
+const launchSpec = (file) => {
+  const text = fs.readFileSync(path.join(ROOT, ".claude/skills/dispatcher/references", file), "utf8");
+  const m = /^## Launch\n[\s\S]*?```json\n([\s\S]*?)\n```/m.exec(text);
+  assert.ok(m, `${file}: a \`\`\`json spec under ## Launch`);
+  return JSON.parse(m[1]);
+};
+
+test("#10211: pr-sentinel.md and pr-reviewer.md §Launch specs render and lint clean", () => {
+  const now = Date.parse("2026-12-10T09:00:00Z");
+  for (const [file, tag, model] of [["pr-sentinel.md", "apex:task-pr-sentinel", "sonnet (create_session model)"], ["pr-reviewer.md", "apex:task-pr-review-ship", "inherited (omit create_session model)"]]) {
+    const spec = launchSpec(file);
+    assert.deepEqual(specProblems(spec, loadRoles(), { now }), [], file);
+    const { brief, launch } = splitLaunch(renderBrief(spec));
+    assert.deepEqual(lintBrief(brief, { now }), [], file);
+    assert.equal(sessionTag(spec.kind, spec.slug), tag, file);
+    assert.equal(lineOf(launch, "  model:"), `  model: ${model}`, file);
+    assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${spec.stopAt}`, file);
+  }
+});
+
+test("#10211 B2: the reviewer role gets REVIEWER_LINE, no SHIP: line, no count-first step; the sentinel stays a survey", () => {
+  const reviewer = launchSpec("pr-reviewer.md"), sentinel = launchSpec("pr-sentinel.md");
+  assert.equal(isReviewer(reviewer), true);
+  assert.equal(isSurvey(reviewer), false, "it ships, so it is no survey");
+  const lines = renderBrief(reviewer).split("\n");
+  assert.equal(lines[1], `TASK pr-review-ship for the orchestrator (${ORCH_ADDRESS}). ${REVIEWER_LINE}`);
+  assert.deepEqual(lines.filter((l) => l === SHIP_LINE), [], "it owns no PR of its own");
+  assert.equal(lines.some((l) => l.startsWith("FIRST STEP:")), false, "its subagents count");
+  assert.equal(isReviewer({ role: "pr-review-ship" }), true, "the 2026-12-10 Judge's role");
+  for (const role of ["pr-reviewer", "reviewer", "hunter", "pr-sentinel"]) assert.equal(isReviewer({ role }), false, `${role}: a one-off review brief stays count-first`);
+  assert.equal(isSurvey(sentinel), true);
+  assert.ok(renderBrief(sentinel).split("\n")[1].endsWith(SURVEY_LINE));
+});
+
+test("#10211 A1: `send sentinel` resolves the newest block's sentinel: line; none is code no-sentinel naming the fallback", () => {
+  const withSentinel = block("session_new222", "2026-12-10T08:00:00Z").replace("at: ", "sentinel: session_sent2222 (Sentinel 2)\nreviewer: session_judge333\nat: ");
+  const { blocks } = parseOrchestratorBlocks([block("session_old111", "2026-12-10T07:00:00Z").replace("at: ", "sentinel: session_sent1111\nat: "), withSentinel]);
+  assert.deepEqual([newestBlock(blocks).sentinel, newestBlock(blocks).reviewer], ["session_sent2222", "session_judge333"]);
+  const r = resolveRecipient("sentinel", blocks);
+  assert.equal(r.session, "session_sent2222");
+  assert.equal(r.why, "the live PR sentinel (block at 2026-12-10T08:00:00Z)");
+  const none = resolveRecipient("sentinel", parseOrchestratorBlocks([block("session_new222", "2026-12-10T08:00:00Z")]).blocks);
+  assert.equal(none.code, "no-sentinel");
+  assert.equal(none.error, "the newest ```orchestrator block on #1780 names no `sentinel:`: no PR sentinel is live, so keep (or re-take) subscribe_pr_activity on your PR and stay until its ready run concludes (a red is yours, skill `steward` §Red; green → unsubscribe and end)");
+  assert.equal(resolveRecipient("sentinel", []).code, "no-sentinel");
 });

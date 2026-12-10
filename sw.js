@@ -16,7 +16,9 @@
 // Cache name embeds version.json's build number. There is no manual cache
 // bump: the deploy (pages.yml) stamps the build and content-hashes every `?v=`
 // tag while staging, so each release automatically starts a fresh cache
-// generation and the old one is swept on activate.
+// generation. Activate (and the fetch-path sweep, sweepStaleCaches) deletes
+// older generations, except the newest prior SETTLED one while a window client
+// remains (#2194), and deletes an orphaned NEWER one (#6633 L6).
 const CACHE_PREFIX = "apex26-";
 // RECORDED VOICES LIVE OUTSIDE THE GENERATIONS (audit4 B8). A voice pack is 2-7 MB
 // and unversioned; filed into apex26-<build> it was re-written into every new
@@ -161,6 +163,7 @@ const STAMPED_LAZY = [
   "js/ui/layout-presets.js",
   "js/ui/learn-door.js",
   "js/ui/look-avail.js",
+  "js/ui/photo-frame-editor.js",
   "js/ui/photo-library.js",
   "js/ui/photo-studio-ui.js",
   "js/ui/podium-beat.js",
@@ -191,6 +194,7 @@ const isStampedLazy = (u) => STAMPED_LAZY.some((p) => (p.endsWith("/") ? u.start
 // install — explicit opt-in; fetch handler runtime-caches on use.
 // @gen-shell:sw-required-lazy
 const REQUIRED_LAZY = ["js/career/career-backup-merge.js","js/career/career-backup.js","js/career/career-guide.js","js/career/career-planning-ui.js","js/career/career-setup-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js","js/career/career-objectives.js"];
+const REQUIRED_RENDER = ["js/render/glx/shaders/glsl-chunks.js","js/render/glx/shaders/glsl-lit.js","js/render/glx/shaders/glsl-sky.js","js/render/glx/shaders/glsl-fx.js","js/render/glx/shaders/glsl-post.js","js/render/glx/post.js","js/render/glx/shadow.js","js/render/glx/chunked.js","js/render/glx/soft.js","js/render/glx/materials.js","js/render/glx/gpu-timer.js","js/render/glx/texledger.js","js/render/shared/lod-select.js","js/render/glx/glx.js","js/render/shared/soft-waiters.js"];
 const ASSET_HASH = {
   "assets/sfx/f1_engine.mp3": "8ac47d82f673",
   "assets/stills/abudhabi-1600.webp": "c016ac9fe64b",
@@ -1165,6 +1169,7 @@ async function precacheAssetLists() {
     "js/ui/appearance-studio-ui.js",
     "js/ui/photo-library.js",
     "js/ui/photo-studio-ui.js",
+    "js/ui/photo-frame-editor.js",
     // LAZY_SAVES_DATA — SAVES & DATA body (collect / apply / files UI) behind the SettingsExport façade
     "js/ui/save-health.js",
     "js/ui/progress-backup.js",
@@ -1671,8 +1676,10 @@ async function precacheGeneration(onName) {
   // cached (or fail), an offline boot without it is "graphics unavailable".
   // Career UI is also required: an update must not replace working offline
   // career access with a shell whose strict lazy group was not fully cached.
-  // Stamp these files exactly as ScriptLoader requests them.
-  const isRequiredLazy = (u) => /^js\/render\/glx\//.test(u) || REQUIRED_LAZY.includes(u);
+  // Stamp these files exactly as ScriptLoader requests them. REQUIRED_RENDER (generated from the
+  // manifest's DEFERRED groups, #10266) is GLX plus the shared helpers TLX/GLX load (lod-select,
+  // soft-waiters): a miss there used to ride the tolerant background pool and still write SETTLED.
+  const isRequiredLazy = (u) => REQUIRED_RENDER.includes(u) || REQUIRED_LAZY.includes(u);
   const isShell = (u) => u === "./" || u === "index.html";
   // A lazy file's key: its content hash from the shell's map, else the build.
   const lazyV = urls.lazyV || new Map();
@@ -1877,20 +1884,22 @@ self.addEventListener("activate", (event) => {
 // every lazy load() (update-check.js prepareLazyLoad), and answering it with a
 // NETWORK version.json read made every load wait out the page's 1.5 s timer on
 // lie-fi (requests that hang while navigator.onLine is true) or a slow link —
-// four one-file loads at a cold RACE! took 6 s. So: the name this worker
-// already knows, else the newest SETTLED apex26-* generation (the one
-// matchPreferCurrent serves first while the name is unknown), and only with
-// nothing local does the network read get GENERATION_NET_MS before the answer
-// is "unknown" (0: the page falls back to the registration URL's build).
+// four one-file loads at a cold RACE! took 6 s. So: the first SETTLED
+// apex26-* generation in cacheOrder(), the one matchPreferCurrent serves from,
+// and only with nothing local does the network read get GENERATION_NET_MS
+// before the answer is "unknown" (0: the page falls back to the registration
+// URL's build). NOT the learned name (#10318 M2): an online navigation that
+// read version.json N+1 before N+1 installed made an offline worker report a
+// generation it was not serving, and the page refused its lazy loads.
 const GENERATION_NET_MS = 300;
 async function localGeneration() {
-  if (_cacheNameKnown) return cacheBuild(_cacheNameKnown);
-  let best = 0;
-  for (const n of await caches.keys()) {
+  let ordered;
+  try { ordered = await cacheOrder(); } catch (_) { ordered = await caches.keys(); }
+  for (const n of ordered) {
     const b = cacheBuild(n);
-    if (b > best && await caches.match(INSTALL_SETTLED_URL, { cacheName: n })) best = b;
+    if (b > 0 && await caches.match(INSTALL_SETTLED_URL, { cacheName: n })) return b;
   }
-  return best;
+  return 0;
 }
 async function servedGeneration() {
   try { const local = await localGeneration(); if (local > 0) return local; } catch (_) { /* unreadable: ask the network */ }
@@ -2221,8 +2230,10 @@ self.addEventListener("fetch", (event) => {
           // stored as this generation's index.html.
           const m = /<meta name="apex-build" content="(\d+)"/.exec(await copy.clone().text());
           if (m && CACHE_PREFIX + m[1] === name) {
-            const cache = await openCache(name);
-            await cache.put(req, copy);
+            // runtimeCache(), not openCache(name) (#10318 M3): a learned name newer than this
+            // worker's build must not create apex26-<N+1> outside its install.
+            const cache = await runtimeCache();
+            if (cache) await cache.put(req, copy);
           }
         })().catch(noteCacheWriteFail);
       }
@@ -2376,20 +2387,22 @@ self.addEventListener("fetch", (event) => {
     // On a miss there is nothing to fall back to, so a timeout race could only
     // FAIL a slow-but-alive request (and drop its late response uncached) — a
     // no-SW page would have loaded it. Ride the network; error only on reject.
-    try {
-      const res = await fetch(req);
-      if (res && res.ok) {
-        // A still or sfx is shown whatever its digest (a CDN edge can lag the deploy's
-        // sw.js); remember() verifies it and files only the bytes the key names.
-        if (assetKey) remember(res);
-        else {
-          await verifyHashedResponse(req, res);
-          remember(res, true);
+    let res;
+    try { res = await fetch(req); } catch (_) { return Response.error(); }   // the network rejected
+    if (res && res.ok) {
+      // A still or sfx is shown whatever its digest (a CDN edge can lag the deploy's
+      // sw.js); remember() verifies it and files only the bytes the key names.
+      if (assetKey) remember(res);
+      else {
+        try { await verifyHashedResponse(req, res); } catch (_) {
+          // A REFUSED HASH IS PERMANENT (#10319): the lazy loader's SRI probe (`&probe=1`)
+          // gets a 409, not the error a dropped connection gives, so it stops retrying.
+          return url.searchParams.has("probe") ? new Response(null, { status: 409, statusText: "Content hash mismatch" }) : Response.error();
         }
+        remember(res, true);
       }
-      return res;
-    } catch (_) { /* network rejected or content hash mismatched */ }
-    return Response.error();
+    }
+    return res;
   })();
   // Keep the write alive without delaying a good response on version.json or
   // CacheStorage. Register synchronously while the fetch event is dispatching.

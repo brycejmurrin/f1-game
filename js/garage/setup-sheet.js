@@ -74,7 +74,7 @@ let csActiveCat = null;   // id of the tab currently open in the GARAGE
 const livSaveIds = new WeakMap();   // one candidate per draft, including retries after a refused fit
 let csLivCreating = false; // livery creator panel open?
 let csLivDraft = null;     // { name, c1, c2, stripe } while editing a new paint job
-let csLivDirty = null;     // () => unsaved design edits? (set with the editor, cleared with the draft)
+/** @type {(() => boolean) | null} */ let csLivDirty = null;     // () => unsaved design edits? (set with the editor, cleared with the draft)
 let csLivEditId = null;    // id of the custom livery being edited in-place (null = creating new)
 let csLivTeamId = null;    // the team the draft belongs to: a team change discards it
 
@@ -1663,7 +1663,8 @@ function buildLiveryCreator(container, team) {
     (fitted || container.querySelector(".cs-liv-create"))?.focus();
   };
   const cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "cs-liv-ed-cancel"; cancel.textContent = "CANCEL";
-  const discard = () => { csLivCreating = false; csLivDraft = null; csLivEditId = null; endLivPreview(team); if (G.soundOn) GameAudio.uiTick(); buildSetup(); focusFitted(); };
+  // Both exits end through discardLivDraft: it alone cleared csLivDirty and csLivTeamId (#10168 G3).
+  const discard = () => { discardLivDraft(); if (G.soundOn) GameAudio.uiTick(); buildSetup(); focusFitted(); };
   // An edited design is never one press from gone: CANCEL (and Escape, below) arms first.
   cancel.onclick = () => { if (designTools && designTools.dirty()) G.armConfirm(cancel, "DISCARD EDITS?", discard); else discard(); };
   const save = document.createElement("button"); save.type = "button"; save.className = "cs-liv-ed-save"; save.textContent = "SAVE & FIT";
@@ -1692,7 +1693,7 @@ function buildLiveryCreator(container, team) {
     Object.assign(liv, livDraftTo(d, false));
     const result = customLiv.saveAndFitLivery(team.id, csLivEditId, liv);
     if (!result.ok) { retrySave(); return; }
-    csLivCreating = false; csLivDraft = null; csLivEditId = null; endLivPreview(team);
+    discardLivDraft();
     if (G.soundOn) GameAudio.uiSelect();
     buildSetup();
     if (result.keptCopy) paintStatus("New paint fitted. The previous copy was kept. Open it with ✎ and press DELETE to remove it.");
@@ -1857,11 +1858,10 @@ function openSetup() {
 // or tears down without returning, in which case the hidden Garage is an exit.
 function discardLivDraft() {
   if (!csLivCreating) return;
-  csLivCreating = false; csLivDraft = null; csLivEditId = null; csLivDirty = null;
   // The DRAFT's team, not the current one: after a team pick the current one
   // is the new team, and the old team's draft atlas stayed cached (car-draw).
   const team = Teams.LIST.find((t) => t.id === csLivTeamId) || Teams.LIST[G.teamIdx];
-  csLivTeamId = null;
+  csLivCreating = false; csLivDraft = null; csLivEditId = null; csLivDirty = null; csLivTeamId = null;
   if (team) endLivPreview(team);
 }
 if (typeof MutationObserver === "function") {
@@ -1915,7 +1915,8 @@ window.addEventListener("keydown", (e) => {
   }
 }
 // lookRowSpecs: Photo Studio's garage visit offers the same rows (js/ui/photo-studio.js deps.garage.looks).
-return { buildSetup, openSetup, lookRowSpecs };
+// livDraft: [editor open, unsaved edits, draft team] for the garage-followups test.
+return { buildSetup, openSetup, lookRowSpecs, livDraft: () => [csLivCreating, !!csLivDirty?.(), csLivTeamId] };
 }
 
 return { create };

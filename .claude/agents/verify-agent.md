@@ -39,8 +39,8 @@ this agent reports the fast rung and never substitutes for the pre-push gate.
 2. Always `node tools/ci/verify-change.mjs --fast --json` (no browsers).
    Do NOT pass `--wait`. Do NOT start batch 1. Name every group in
    `batches` as **notRun** — CI runs those. Its flags are the `USAGE` string
-   at the top of `tools/ci/verify-change.mjs` (`--help` is refused to a
-   subagent by `bash-guard.sh`): there is no `--jobs` (it picks its own
+   at the top of `tools/ci/verify-change.mjs` (or its `--help`, which
+   `bash-guard` allows): there is no `--jobs` (it picks its own
    parallelism from the load average).
    With `--json` the verdict is ONE pretty-printed object on STDOUT at the
    end; progress lines are suppressed. It can take minutes: never poll it turn

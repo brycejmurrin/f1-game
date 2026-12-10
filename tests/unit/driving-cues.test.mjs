@@ -456,3 +456,48 @@ test("the corner call and brake tone obey GameAudio.enabled(), not the stored so
   assert.equal(run(false), 0, "mixer off, soundOn true: no cue");
   assert.ok(run(true) > 0, "mixer on: the cue fires");
 });
+
+test("#10222 inside the post-call gap a tick reads at most nS curvatures (cornerSide skipped)", () => {
+  const ctx = load();
+  const G = {
+    paused: false, state: "race", soundOn: true,
+    player: { s: 5, speed: 55, axEstSm: 0, finished: false, retired: false },
+    track: { total: 200 },
+    vTop: () => 72,
+  };
+  ctx.DrivingCues.create(G);
+  ctx.DrivingCues.setLevel(7);
+  let i = 0;
+  for (; i < 40 && ctx._calls.length === 0; i++) { ctx._t = i * 50; G.player.s = 5 + i * 0.5; ctx.DrivingCues.tick(); }
+  assert.equal(ctx._calls.length, 1, "precondition: a call fired");
+  // Next tick 50 ms later: the 0.7 s / 12 m gap rules any call out.
+  ctx.curvatureCalls.length = 0;
+  ctx._t = i * 50; G.player.s += 0.5; ctx.DrivingCues.tick();
+  const look = Math.min(Math.max(55 * ctx.DrivingCues.debug().lookSec, 28), 72 * 72 / 44);
+  const nS = Math.min(16, Math.max(4, Math.round(look / 30)));
+  assert.ok(ctx.curvatureCalls.length <= nS, `read ${ctx.curvatureCalls.length} curvatures, nS=${nS}`);
+  assert.equal(ctx._calls.length, 1);
+});
+
+test("#10222 the brake-tone and corner-call sequence over a fixture lap is unchanged", () => {
+  const ctx = load();
+  const G = {
+    paused: false, state: "race", soundOn: true,
+    player: { s: 0, speed: 45, axEstSm: 0, finished: false, retired: false },
+    track: { total: 200 },
+    vTop: () => 72,
+  };
+  ctx.DrivingCues.create(G);
+  ctx.DrivingCues.setLevel(7);
+  const seq = [];
+  for (let i = 0; i < 400; i++) {
+    ctx._t = i * 50; G.player.s = (i * 2.25) % 200;
+    const b = ctx._brakeN, c = ctx._calls.length;
+    ctx.DrivingCues.tick();
+    if (ctx._brakeN > b) seq.push("B" + i);
+    if (ctx._calls.length > c) seq.push(ctx._calls[ctx._calls.length - 1] + i);
+  }
+  assert.ok(seq.some((e) => e[0] === "L") && seq.some((e) => e[0] === "R"), JSON.stringify(seq));
+  // Golden: recorded on the pre-#10222 source (b9640aee), where cornerSide ran every tick.
+  assert.equal(seq.join(","), "B0,L0,B4,B7,B10,B13,B16,B22,R27,B29,B36,B42,B46,B49,B52,B55,B71,L76,B78,B85,B91,B94,B97,B100,B103,B111,R116,B118,B125,B131,B135,B138,B141,B144,B160,L165,B167,B174,B180,B183,B186,B189,B192,B200,R205,B207,B214,B220,B224,B227,B230,B233,B249,L254,B256,B263,B269,B272,B275,B278,B281,B289,R294,B296,B303,B309,B313,B316,B319,B322,B338,L342,B345,B352,B358,B361,B364,B367,B370,B378,R382,B385,B392,B398");
+});

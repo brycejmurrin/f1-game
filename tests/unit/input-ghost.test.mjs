@@ -93,17 +93,17 @@ test("pagehide saves a completed input ghost before the idle write runs", () => 
   const { InputGhost } = createHarness({ store: session.disk });
   InputGhost.setTrack("monza");
   assert.equal(InputGhost.bestTime(), 42);
-  assert.equal(InputGhost.steps(), 60);
+  assert.equal(InputGhost._t.steps(), 60);
 });
 
 test("InputGhost records fixed-timestep inputs with seed and version", () => {
   const { InputGhost: IG } = createHarness();
   IG.setTrack("monza");
-  assert.equal(IG.hasGhost(), false);
+  assert.equal(IG._t.hasGhost(), false);
   assert.equal(driveLap(IG, 60, 12.345), true);
-  assert.equal(IG.hasGhost(), true);
+  assert.equal(IG._t.hasGhost(), true);
   assert.equal(IG.bestTime(), 12.345);
-  assert.equal(IG.steps(), 60);
+  assert.equal(IG._t.steps(), 60);
   const env = IG.envelope();
   assert.equal(env.kind, "input-ghost");
   assert.equal(env.seed, 7);
@@ -119,12 +119,12 @@ test("InputGhost records fixed-timestep inputs with seed and version", () => {
 test("InputGhost drops a lap left open past MAX_LAP_S; a lap under it still records", () => {
   const { InputGhost: IG } = createHarness();
   IG.setTrack("monza");
-  const cap = IG.MAX_LAP_S * 60;
-  assert.equal(IG.MAX_LAP_S, 600);
-  assert.equal(driveLap(IG, cap + 1, IG.MAX_LAP_S + 1 / 60), false, "one step past the cap: no ghost");
-  assert.equal(IG.hasGhost(), false);
-  assert.equal(driveLap(IG, cap, IG.MAX_LAP_S), true, "exactly at the cap still records");
-  assert.equal(IG.steps(), cap);
+  const cap = IG._t.MAX_LAP_S * 60;
+  assert.equal(IG._t.MAX_LAP_S, 600);
+  assert.equal(driveLap(IG, cap + 1, IG._t.MAX_LAP_S + 1 / 60), false, "one step past the cap: no ghost");
+  assert.equal(IG._t.hasGhost(), false);
+  assert.equal(driveLap(IG, cap, IG._t.MAX_LAP_S), true, "exactly at the cap still records");
+  assert.equal(IG._t.steps(), cap);
   assert.equal(driveLap(IG, 60, 12.3), true, "the next lap records as usual");
 });
 
@@ -170,8 +170,8 @@ const UA = {
 test("currentEngine names the JS engine family from the user agent", () => {
   const want = { iphone: "jsc", iphoneChrome: "jsc", mac: "jsc", chrome: "v8", firefox: "spidermonkey", node: "v8" };
   for (const [k, engine] of Object.entries(want))
-    assert.equal(createHarness({ ua: UA[k] }).InputGhost.currentEngine(), engine, k);
-  assert.equal(createHarness().InputGhost.currentEngine(), "v8", "no navigator (Node VM) is V8");
+    assert.equal(createHarness({ ua: UA[k] }).InputGhost._t.currentEngine(), engine, k);
+  assert.equal(createHarness().InputGhost._t.currentEngine(), "v8", "no navigator (Node VM) is V8");
 });
 
 test("a tape replays only on the engine family that recorded it", () => {
@@ -179,7 +179,7 @@ test("a tape replays only on the engine family that recorded it", () => {
   IG.setTrack("monza");
   assert.equal(driveLap(IG, 60, 30), true);
   assert.equal(IG.envelope().engine, "jsc");
-  assert.equal(IG.snapshot().engine, "jsc");
+  assert.equal(IG._t.snapshot().engine, "jsc");
   assert.equal(IG.compatible(IG.envelope()), true);
   sandbox.navigator.userAgent = UA.chrome;
   assert.equal(IG.compatible(IG.envelope()), false, "a JSC tape on V8");
@@ -233,7 +233,7 @@ test("an incompatible stored ghost does not block the record test (REVISION flip
   IG.flush();
   sandbox.PhysicsConsts.REVISION = "rev-2";
   IG.setTrack("monza");
-  assert.equal(IG.hasGhost(), true, "the stale entry is still there");
+  assert.equal(IG._t.hasGhost(), true, "the stale entry is still there");
   assert.equal(IG.compatible(IG.envelope()), false);
   assert.equal(stepAt(IG, 0), null, "an incompatible tape decodes to nothing");
   IG.startLap({ seed: 7, physRev: "rev-2", build: 42, dt: 1 / 60 });
@@ -273,7 +273,7 @@ test("a foreign tab's input ghost survives this tab's save (two harnesses, one d
   B.InputGhost.setTrack("spa");
   assert.equal(B.InputGhost.bestTime(), 15, "the other tab's spa PB is read, not B's stale cache");
   B.GameStore.store.onForeignWrite({ key: null });
-  assert.equal(B.InputGhost.hasGhost(), false, "a foreign storage.clear() drops the cached ghost");
+  assert.equal(B.InputGhost._t.hasGhost(), false, "a foreign storage.clear() drops the cached ghost");
 });
 
 test("flush preserves a faster foreign PB over a pending local lap through reload", () => {
@@ -290,7 +290,7 @@ test("flush preserves a faster foreign PB over a pending local lap through reloa
   const reloaded = createHarness({ store: disk });
   reloaded.InputGhost.setTrack("monza", "dummy-class");
   assert.equal(reloaded.InputGhost.bestTime(), 19);
-  assert.equal(reloaded.InputGhost.steps(), 1140);
+  assert.equal(reloaded.InputGhost._t.steps(), 1140);
 });
 
 test("flush keeps a foreign save even before its storage event reaches this tab", () => {
@@ -315,7 +315,7 @@ test("clearing a track before a storage event preserves the other tab's new tape
   B.InputGhost.setTrack("spa");
   driveLap(B.InputGhost, 40, 21);
   A.InputGhost.clear("monza");
-  assert.equal(A.InputGhost.hasGhost(), false);
+  assert.equal(A.InputGhost._t.hasGhost(), false);
   assert.deepEqual(Object.keys(JSON.parse(disk.get("apex26.inputGhost.v1"))), ["spa"]);
 });
 
@@ -328,11 +328,11 @@ test("a refused clear stays cleared after a foreign save and retries without los
   driveLap(A.InputGhost, 40, 20);
   refuse = true;
   A.InputGhost.clear("monza");
-  assert.equal(A.InputGhost.hasGhost(), false);
+  assert.equal(A.InputGhost._t.hasGhost(), false);
   B.InputGhost.setTrack("spa");
   driveLap(B.InputGhost, 40, 21);
   A.storageEvent("apex26.inputGhost.v1");
-  assert.equal(A.InputGhost.hasGhost(), false);
+  assert.equal(A.InputGhost._t.hasGhost(), false);
   refuse = false;
   A.InputGhost.flush();
   assert.deepEqual(Object.keys(JSON.parse(disk.get("apex26.inputGhost.v1"))), ["spa"]);
@@ -384,7 +384,7 @@ test("clear(track) removes all contexts and their pending writes but preserves o
   save("custom-a-long", "ctx1", 19);
 
   h.InputGhost.clear("custom-a");
-  assert.equal(h.InputGhost.hasGhost(), true, "the selected prefix-collision track stays active");
+  assert.equal(h.InputGhost._t.hasGhost(), true, "the selected prefix-collision track stays active");
   h.InputGhost.flush();
 
   const saved = JSON.parse(h.disk.get("apex26.inputGhost.v1"));
@@ -404,7 +404,7 @@ test("clear supports exact context keys and drops a cleared active ghost", () =>
   h.InputGhost.flush();
 
   h.InputGhost.clear("v2:monza:dry");
-  assert.equal(h.InputGhost.hasGhost(), false);
+  assert.equal(h.InputGhost._t.hasGhost(), false);
 
   const saved = JSON.parse(h.disk.get("apex26.inputGhost.v1"));
   assert.equal(saved["v2:monza:dry"], undefined);
@@ -418,18 +418,18 @@ test("clear() removes every pending input ghost", () => {
 
   h.InputGhost.clear(null);
   h.InputGhost.flush();
-  assert.equal(h.InputGhost.hasGhost(), false);
+  assert.equal(h.InputGhost._t.hasGhost(), false);
   assert.deepEqual(JSON.parse(h.disk.get("apex26.inputGhost.v1")), {});
 });
 
 test("quantizeSteer / packFlags are stable helpers", () => {
   const { InputGhost: IG } = createHarness();
-  assert.equal(IG.quantizeSteer(1), 127);
-  assert.equal(IG.quantizeSteer(-1), -127);
-  assert.equal(IG.quantizeSteer(0), 0);
-  assert.equal(IG.packFlags({ throttle: true, brake: false }), 1);
-  assert.equal(IG.packFlags({ throttle: false, brake: true }), 2);
-  assert.equal(IG.packFlags({ throttle: true, brake: true }), 3);
+  assert.equal(IG._t.quantizeSteer(1), 127);
+  assert.equal(IG._t.quantizeSteer(-1), -127);
+  assert.equal(IG._t.quantizeSteer(0), 0);
+  assert.equal(IG._t.packFlags({ throttle: true, brake: false }), 1);
+  assert.equal(IG._t.packFlags({ throttle: false, brake: true }), 2);
+  assert.equal(IG._t.packFlags({ throttle: true, brake: true }), 3);
   const d = IG.decodeStep(64, 3);
   assert.ok(Math.abs(d.steer - 64 / 127) < 1e-12);
   assert.equal(d.throttle, true);
@@ -457,14 +457,14 @@ test("game.js and session-records wire InputGhost beside pose Ghost", () => {
   assert.equal(env.v, 2);
   assert.equal(stepAt(IG, 0).throttleLevel, 64 / 255);
   assert.equal(stepAt(IG, 0).brakeLevel, 51 / 255);
-  assert.equal(IG.valid(JSON.parse(JSON.stringify(IG.snapshot()))), true);
+  assert.equal(IG.valid(JSON.parse(JSON.stringify(IG._t.snapshot()))), true);
   env.v = 1;
   env.throttle = { 0: NaN }; env.brake = ["invalid"];
   assert.equal(IG.compatible(env), true);
   assert.equal(stepAt(IG, 0).throttleLevel, 1);
   assert.equal(stepAt(IG, 0).brakeLevel, 1);
-  assert.equal(IG.snapshot().throttle, undefined, "legacy extra fields are ignored on export");
-  assert.equal(IG.snapshot().brake, undefined);
+  assert.equal(IG._t.snapshot().throttle, undefined, "legacy extra fields are ignored on export");
+  assert.equal(IG._t.snapshot().brake, undefined);
 });
 
 
@@ -481,16 +481,16 @@ function nativeTape(IG, n, seconds, varyingPedals = false) {
 test("150-second native v3 tape persists losslessly inside unchanged 256KiB budget", (t) => {
   const { InputGhost: IG, disk } = createHarness(); IG.setTrack("monza", "native-persistence");
   assert.equal(nativeTape(IG, 9000, 150), true);
-  assert.equal(IG.persistence().durable, true);
+  assert.equal(IG._t.persistence().durable, true);
   const saved = disk.get("apex26.inputGhost.v1");
-  t.diagnostic(`native9000 snapshot=${Buffer.byteLength(JSON.stringify(IG.snapshot()))} bytes; durableStore=${Buffer.byteLength(saved)} bytes; budget=${256 * 1024}`);
+  t.diagnostic(`native9000 snapshot=${Buffer.byteLength(JSON.stringify(IG._t.snapshot()))} bytes; durableStore=${Buffer.byteLength(saved)} bytes; budget=${256 * 1024}`);
   assert.ok(Buffer.byteLength(saved) < 256 * 1024, `compact storage bytes ${Buffer.byteLength(saved)}`);
   const loaded = createHarness({ store: disk }).InputGhost; loaded.setTrack("monza", "native-persistence");
-  assert.equal(loaded.hasGhost(), true); assert.equal(loaded.steps(), 9000);
-  const roundTrip = loaded.snapshot();
-  assert.deepEqual(Array.from(roundTrip.rawSteer), Array.from(IG.snapshot().rawSteer));
-  assert.deepEqual(Array.from(roundTrip.rawThrottle), Array.from(IG.snapshot().rawThrottle));
-  assert.deepEqual(Array.from(roundTrip.rawBrake), Array.from(IG.snapshot().rawBrake));
+  assert.equal(loaded._t.hasGhost(), true); assert.equal(loaded._t.steps(), 9000);
+  const roundTrip = loaded._t.snapshot();
+  assert.deepEqual(Array.from(roundTrip.rawSteer), Array.from(IG._t.snapshot().rawSteer));
+  assert.deepEqual(Array.from(roundTrip.rawThrottle), Array.from(IG._t.snapshot().rawThrottle));
+  assert.deepEqual(Array.from(roundTrip.rawBrake), Array.from(IG._t.snapshot().rawBrake));
   for (const i of [0, 4512, 8999]) {
     assert.equal(stepAt(loaded, i).steer, Math.sin(i / 17) * 0.017321);
     assert.equal(stepAt(loaded, i).throttleLevel, 0.37123456); assert.equal(stepAt(loaded, i).brakeLevel, 0);
@@ -498,7 +498,7 @@ test("150-second native v3 tape persists losslessly inside unchanged 256KiB budg
   const corrupt = JSON.parse(saved); Object.values(corrupt)[0].packedV3.steer = "AAAA";
   const brokenDisk = new Map([["apex26.inputGhost.v1", JSON.stringify(corrupt)]]);
   const bad = createHarness({ store: brokenDisk }).InputGhost; bad.setTrack("monza", "native-persistence");
-  assert.equal(bad.hasGhost(), false, "malformed packed channel rejected");
+  assert.equal(bad._t.hasGhost(), false, "malformed packed channel rejected");
 });
 
 test("oversize native tape is refused before evicting a persisted best; quota is explicitly session-only", () => {
@@ -506,15 +506,15 @@ test("oversize native tape is refused before evicting a persisted best; quota is
   assert.equal(nativeTape(IG, 60, 2), true); const previous = disk.get("apex26.inputGhost.v1");
   assert.equal(nativeTape(IG, 18000, 1, true), false, "encoded single entry exceeds supported disk budget");
   assert.equal(IG.bestTime(), 2); assert.equal(disk.get("apex26.inputGhost.v1"), previous);
-  assert.equal(IG.persistence().reason, "recording exceeds storage budget");
+  assert.equal(IG._t.persistence().reason, "recording exceeds storage budget");
   const quotaDisk = new Map();
   const set = quotaDisk.set.bind(quotaDisk);
   quotaDisk.set = (key, value) => { if (key === "apex26.inputGhost.v1") throw new Error("quota"); return set(key, value); };
   const q = createHarness({ store: quotaDisk }).InputGhost; q.setTrack("monza", "quota-native");
-  assert.equal(nativeTape(q, 60, 1), true); assert.equal(q.hasGhost(), true);
-  assert.equal(q.persistence().durable, false); assert.match(q.persistence().reason, /quota|unavailable/);
+  assert.equal(nativeTape(q, 60, 1), true); assert.equal(q._t.hasGhost(), true);
+  assert.equal(q._t.persistence().durable, false); assert.match(q._t.persistence().reason, /quota|unavailable/);
   const reload = createHarness({ store: quotaDisk }).InputGhost; reload.setTrack("monza", "quota-native");
-  assert.equal(reload.hasGhost(), false);
+  assert.equal(reload._t.hasGhost(), false);
 });
 
 
@@ -531,12 +531,12 @@ test("150-second mixed analog lap keeps all channels exact with sparse braking/c
     IG.record({ native: true, steer, throttle: throttle > 0, brake: brake > 0, throttleLevel: throttle, brakeLevel: brake,
       ...(i === 0 ? { initialState: { car: { s: 10, x: 0, speed: 55 }, seed: 7, rngState: 7, raceT: 0 } } : {}) });
   }
-  assert.equal(IG.finishLap(150), true); assert.equal(IG.persistence().durable, true);
+  assert.equal(IG.finishLap(150), true); assert.equal(IG._t.persistence().durable, true);
   const saved = disk.get("apex26.inputGhost.v1"), bytes = Buffer.byteLength(saved);
   t.diagnostic(`mixedNative9000 durableStore=${bytes} bytes; budget=${256 * 1024}`);
   assert.ok(bytes < 256 * 1024);
   const loaded = createHarness({ store: disk }).InputGhost; loaded.setTrack("monza", "mixed-native");
-  assert.equal(loaded.hasGhost(), true); const tape = loaded.snapshot();
+  assert.equal(loaded._t.hasGhost(), true); const tape = loaded._t.snapshot();
   assert.deepEqual(Array.from(tape.rawSteer), expected.steer);
   assert.deepEqual(Array.from(tape.rawThrottle), expected.throttle);
   assert.deepEqual(Array.from(tape.rawBrake), expected.brake);
@@ -558,21 +558,21 @@ test("a PB write waits for a long idle slot, and the cap still writes it (#3109)
   const IG = h.InputGhost;
   IG.setTrack("monza");
   assert.equal(driveLap(IG, 60, 12.5), true);
-  const key = "apex26." + IG.STORE_KEY;
+  const key = "apex26." + IG._t.STORE_KEY;
   assert.equal(queued.length, 1);
   queued.shift()({ timeRemaining: () => 4 });
   assert.equal(h.disk.has(key), false, "a short idle tail must not take the write");
   assert.equal(queued.length, 1, "the write re-queues for the next idle slot");
   queued.shift()({ timeRemaining: () => 40 });
   assert.equal(h.disk.has(key), true);
-  assert.equal(IG.persistence().reason, "saved");
+  assert.equal(IG._t.persistence().reason, "saved");
 });
 
 test("the trimmed store on disk is byte-identical to a fresh whole-store pack (#3109)", () => {
   const h = createHarness();
   const IG = h.InputGhost;
   for (let k = 0; k < 4; k++) { IG.setTrack("t" + k); assert.equal(driveLap(IG, 600, 30 - k), true); }
-  const key = "apex26." + IG.STORE_KEY;
+  const key = "apex26." + IG._t.STORE_KEY;
   const onDisk = h.disk.get(key);
   // A second harness decodes the disk copy and re-packs it from scratch: the
   // cached packing must have produced exactly those bytes.
@@ -620,7 +620,7 @@ test("twenty unselected 36000-step compact tapes stay packed on load, foreign re
   const h = createHarness({ disk: { [key]: JSON.stringify(tapes) } });
   const lengths = observeLongChannels(h);
   h.InputGhost.setTrack("missing");
-  assert.equal(h.InputGhost.hasGhost(), false);
+  assert.equal(h.InputGhost._t.hasGhost(), false);
   assert.deepEqual(lengths, [], "unrelated constant channels never expand at initial load");
   h.disk.set(key, JSON.stringify(tapes)); h.storageEvent(key);
   assert.deepEqual(lengths, [], "foreign refresh also leaves unrelated tapes compact");
@@ -629,7 +629,7 @@ test("twenty unselected 36000-step compact tapes stay packed on load, foreign re
   assert.deepEqual(lengths, [], "persistence never decodes unrelated tapes");
 
   h.InputGhost.setTrack("tape0");
-  assert.equal(h.InputGhost.steps(), 36000);
+  assert.equal(h.InputGhost._t.steps(), 36000);
   assert.equal(stepAt(h.InputGhost, 35999).steer, -1 / 127);
   assert.equal(stepAt(h.InputGhost, 35999).throttleLevel, 123 / 255);
   assert.equal(lengths.length, 4, "only the selected v2 tape expands its four packed channels");
@@ -672,7 +672,7 @@ test("foreign compact merges preserve compatible winners, stamps and pending ret
     let refuse = true;
     const h = createHarness({ deferWrites: true, failWrites: () => refuse });
     h.InputGhost.setTrack("monza"); assert.equal(driveLap(h.InputGhost, 40, 20), true);
-    const local = JSON.stringify(h.InputGhost.snapshot());
+    const local = JSON.stringify(h.InputGhost._t.snapshot());
     h.InputGhost.flush();
     const foreign = { ...compactTape(), time: 19, _used: Date.now() + 100000,
       physRev: foreignWins ? "test-rev-1" : "incompatible" };
@@ -687,6 +687,6 @@ test("foreign compact merges preserve compatible winners, stamps and pending ret
     loaded.setTrack("monza");
     assert.equal(loaded.bestTime(), foreignWins ? 19 : 20);
     if (foreignWins) assert.equal(stepAt(loaded, 35999).throttleLevel, 123 / 255);
-    else assert.deepEqual(JSON.parse(JSON.stringify(loaded.snapshot())), JSON.parse(local));
+    else assert.deepEqual(JSON.parse(JSON.stringify(loaded._t.snapshot())), JSON.parse(local));
   }
 });

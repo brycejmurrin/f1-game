@@ -1632,7 +1632,6 @@ var GameAudio = (function () {
     // target is 0 and the filter still chased speed on every frame for nobody.
     if (layerMoving(harvGain, layers.harvest && harvLevel > 1e-3, t, 0.06)) {
       aimParam(harvFilter.frequency, 680 + s * 1500 + coastMix * 420, t, 0.08, 1e-4);
-      if (harvFilter._apexQ == null) harvFilter._apexQ = harvFilter.Q.value;
       const harvQ = 6 - coastMix * 2.4;
       if (Math.abs((harvFilter._apexHarvQ ?? -1) - harvQ) > 0.08) {
         aimParam(harvFilter.Q, harvQ, t, 0.12, 0.05);

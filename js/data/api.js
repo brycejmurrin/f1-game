@@ -19,6 +19,13 @@ const F1API = (function () {
   // calendar may not be published yet: /2027.json answered `total: "0"` on
   // 2026-11-10 (js/data/schedule.js falls back to last season too).
   const season = () => String(new Date().getFullYear());
+  // A caller's `year` as the URL segment. NaN/undefined/"" used to become "0"
+  // through `year | 0` and /0.json was cached as a historic season (#10223 D3):
+  // anything that is not a finite championship year (>= 1950) asks the clock.
+  const seasonOf = (year) => {
+    const n = year == null || year === "" ? NaN : Number(year);
+    return Number.isFinite(n) && n >= 1950 ? String(Math.trunc(n)) : season();
+  };
   const MINUTE = 60 * 1000;
   const HOUR = 60 * MINUTE;
   const TTL_SCHEDULE = 24 * HOUR;
@@ -97,7 +104,7 @@ const F1API = (function () {
   // kept for TTL_SCHEDULE (24 h): it is the one answer that changes the day
   // the calendar is published, so it is dropped from the cache and asked again.
   function schedule(year) {
-    const y = year != null ? String(year | 0) : season();
+    const y = seasonOf(year);
     const path = "/" + y + ".json";
     return jolpicaRows(path, y < season() ? TTL_HISTORIC : TTL_SCHEDULE, jRaces).then(function (page) {
       if (!page.rows.length) forget(JOLPICA + path + "?limit=" + JOLPICA_LIMIT);
@@ -125,7 +132,7 @@ const F1API = (function () {
   // FINAL table of last season while the current one has no results yet
   // (js/data/standings.js). A finished season never changes: TTL_HISTORIC.
   function standingsUrl(year, what) {
-    const y = year != null ? String(year | 0) : season();
+    const y = seasonOf(year);
     return { path: "/" + y + "/" + what + ".json", ttl: y < season() ? TTL_HISTORIC : TTL_STANDINGS };
   }
 
@@ -134,7 +141,7 @@ const F1API = (function () {
   // silently (no LAST SEASON tag). Refuse the mismatch so loadStandings can
   // fall back / show empty instead of the wrong championship.
   function standingsSeasonOk(sl, year) {
-    const want = year != null ? String(year | 0) : season();
+    const want = seasonOf(year);
     const got = sl && str(sl.season);
     if (got && got !== want) {
       Log.warn("data", "standings season mismatch: asked " + want + " got " + got);

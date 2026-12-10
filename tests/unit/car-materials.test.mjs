@@ -629,3 +629,45 @@ test("holographic transfers existing light across hue channels without increasin
     TLX: ["const hoPeak = max(max(max(color.r, color.g), color.b), 0.0).toVar();", "color.assign(mix(color, hoS.mul(0.75).add(0.25).mul(hoPeak)"],
   });
 });
+
+// #10215: NaN guards in the lit shaders. pow(0, x) NaNs on some mobile GPUs (tsl-lit.js "mul not pow" note) and
+// normalize(L + V) NaNs when V == -L: the car-finish lobes clamp every pow base, every half-vector carries +1e-5.
+function carFinishBlock(src) {
+  const lines = src.split("\n");
+  const i = lines.findIndex((l) => l.includes("matU.carFinish.greaterThan(0.5).and(finishId.greaterThanEqual(60.0))"));
+  assert.ok(i >= 0, "carFinish lobe gate not found in tsl-lit.js");
+  const indent = lines[i].match(/^\s*/)[0];
+  const j = lines.findIndex((l, k) => k > i && l === `${indent}});`);
+  assert.ok(j > i, "end of carFinish block not found");
+  return lines.slice(i, j + 1).join("\n");
+}
+function powBase(src, open) {   // the call's first argument: text up to its top-level comma
+  let depth = 0;
+  for (let k = open; k < src.length; k++) {
+    const c = src[k];
+    if (c === "(") depth++;
+    else if (c === ")") depth--;
+    else if (c === "," && depth === 1) return src.slice(open + 1, k).trim();
+  }
+  throw new Error("unbalanced pow( call");
+}
+
+test("every pow( base in the TLX car-finish lobes is clamped to >= 1e-4 (#10215)", () => {
+  const block = carFinishBlock(read("js/render/three/tsl-lit.js"));
+  const bad = [];
+  let n = 0;
+  for (const m of block.matchAll(/\bpow\(/g)) {
+    n++;
+    const arg = powBase(block, m.index + 3);
+    if (!/^max\(.*,\s*(1e-4|vec3\(1e-4\))\)$/s.test(arg) && !/^\d*\.?\d+$/.test(arg)) bad.push(arg);
+  }
+  assert.ok(n >= 10, `expected the car-finish pow family (>= 10 calls), found ${n}`);
+  assert.deepEqual(bad, [], "unguarded pow( bases");
+});
+
+test("no half-vector normalize(L… + V) lacks the V==-L epsilon in tsl-lit.js or glsl-lit.js (#10215)", () => {
+  const tsl = [...read("js/render/three/tsl-lit.js").matchAll(/normalize\(L\w*\.add\(V\)(?!\.add\(vec3\(1e-5\)\))/g)].map((m) => m[0]);
+  const glsl = [...read("js/render/glx/shaders/glsl-lit.js").matchAll(/normalize\(L\w*\s*\+\s*V(?!\s*\+\s*vec3\(1e-5\))/g)].map((m) => m[0]);
+  assert.deepEqual(tsl, [], "TSL half-vectors missing +1e-5");
+  assert.deepEqual(glsl, [], "GLSL half-vectors missing +1e-5");
+});

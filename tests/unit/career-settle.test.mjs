@@ -356,8 +356,14 @@ test("MY TEAM completing a sponsor window through settleRound cannot pay twice",
   const player = { team: { id: "custom" }, retired: false, cuts: 0, penalty: 0, gridPos: 1 };
   const mate = { ...player };
   const order = [player, mate, { team: { id: "haas" }, retired: false }];
+  const before = career.money;
   const first = Career.settleRound(order, player);
   assert.equal(first.sponsorPay, sp.pay, "settleRound reaches the real sponsor ledger");
+  assert.ok(sp.pay > 0, "the window pays something");
+  // The payout lands in money, not just in the return value (#10302 S2): the
+  // round's delta is its other lines plus exactly sponsorPay.
+  const others = first.prize + first.matePrize + first.salary + first.bonus + (first.obj.done ? Career.OBJ_BONUS + first.stake * 2 : 0) - first.wages;
+  assert.equal(career.money, Math.max(0, before + others) + sp.pay, "the sponsor payout is credited to money");
   const cash = career.money, ledger = JSON.stringify(career.paidSponsors), results = career.results.length;
   assert.equal(Career.settleRound(order, player), null);
   assert.equal(career.money, cash, "round retry preserves the entire MY TEAM balance");
@@ -643,8 +649,8 @@ test("offers ARE drawn the winter the contract runs out", () => {
 });
 
 test("the budget ladder raises the fitted cap, three rungs then stops", () => {
-  // BUDGET_MULT is [1.0, 1.15, 1.35, 1.6]; upgradeBudget() was complete but had
-  // no caller, so budgetLvl sat at 0 for the life of every career.
+  // BUDGET_MULT is [1.0, 1.15, 1.35, 1.6]; the hub's RAISE THE CAP control
+  // (#cr-budget, career-ui.js) is the live caller of upgradeBudget().
   const Career = loadDriver();
   Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed: 7 });
   Career.engage(true);
@@ -652,14 +658,39 @@ test("the budget ladder raises the fitted cap, three rungs then stops", () => {
   career.money = 1_000_000;                           // affordable, not the subject
   const cap0 = Career.state().budget;
   assert.equal(career.budgetLvl, 0, "a fresh career starts at cap level 0");
-  assert.equal(Career.upgradeBudget(), true, "the first rung is affordable and taken");
+  // Every rung is CHARGED: money falls by exactly the quoted rung price (#10302 S1).
+  const buy = (rung) => {
+    const before = career.money, cost = Career.state().budgetCost;
+    assert.ok(cost > 0, `rung ${rung} has a price`);
+    assert.equal(Career.upgradeBudget(), true, `rung ${rung} is affordable and taken`);
+    assert.equal(career.money, before - cost, `rung ${rung} charges its price`);
+  };
+  buy(1);
   assert.equal(career.budgetLvl, 1, "budgetLvl advances");
   assert.ok(Career.state().budget > cap0, "the fitted cap actually rises");
-  assert.equal(Career.upgradeBudget(), true);
-  assert.equal(Career.upgradeBudget(), true);
+  buy(2);
+  buy(3);
   assert.equal(career.budgetLvl, 3, "three rungs reach the top of BUDGET_MULT");
   assert.equal(Career.state().budgetCost, null, "at the ceiling there is nothing left to buy");
+  const atTop = career.money;
   assert.equal(Career.upgradeBudget(), false, "and the fourth rung is refused");
+  assert.equal(career.money, atTop, "a refused rung charges nothing");
+});
+
+test("RAISE THE CAP short of money is refused and charges nothing", () => {
+  const Career = loadDriver();
+  Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed: 7 });
+  Career.engage(true);
+  const career = Career.data();
+  const cost = Career.state().budgetCost;
+  assert.ok(cost > 0, "rung 1 has a price");
+  career.money = cost - 1;
+  assert.equal(Career.upgradeBudget(), false, "one credit short is refused");
+  assert.equal(career.money, cost - 1, "the balance is untouched");
+  assert.equal(career.budgetLvl, 0, "no rung is granted");
+  career.money = cost;
+  assert.equal(Career.upgradeBudget(), true, "the exact price is enough");
+  assert.equal(career.money, 0, "and spends it all");
 });
 
 test("RAISE THE CAP is not for sale at a rung the derived ceiling already binds", () => {

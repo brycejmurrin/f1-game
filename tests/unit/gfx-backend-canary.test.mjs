@@ -5166,10 +5166,10 @@ test("GLX present reuses scratch vectors and skip-equals grade", () => {
   h.GLX.begin(h.frame()); h.GLX.present(opts);
   h.reset();
   h.GLX.begin(h.frame()); h.GLX.present(opts);
-  assert.equal(h.count("uniform3f", (a) => a[0].name === "uGradeShadow"), 0, "an unchanged split-tone grade is not re-uploaded");
+  assert.equal(h.count("uniform3fv", (a) => a[0].name === "uGradeShadow"), 0, "an unchanged split-tone grade is not re-uploaded");
   h.reset();
   h.GLX.begin(h.frame()); h.GLX.present({ grade: { shadow: [0.8, 0.95, 1.0], hi: [1, 1, 1], str: 0.3 } });
-  assert.equal(h.count("uniform3f", (a) => a[0].name === "uGradeShadow"), 1, "a changed grade uploads once");
+  assert.equal(h.count("uniform3fv", (a) => a[0].name === "uGradeShadow"), 1, "a changed grade uploads once");
   const post = code("js/render/glx/post.js");
   assert.match(post, /\b_ONE3\s*=\s*\[\s*1\s*,\s*1\s*,\s*1\s*\]/, "neutral grade / sunColor fallback must not allocate [1,1,1] per frame");
   assert.match(post, /\b_NEGZ\s*=\s*\[\s*0\s*,\s*0\s*,\s*-1\s*\]/, "sunVS fallback must not allocate [0,0,-1] per frame");
@@ -6294,7 +6294,7 @@ test("TLX cube readback selects all six faces of attachment zero", async () => {
   const THREE = await import("../../vendor/three-0.187.0/three.webgpu.min.js");
   const renderer = new THREE.WebGPURenderer({ canvas: { width: 1, height: 1, style: {} } });
   const envRT = new THREE.CubeRenderTarget(1), ENV_SIZE = 1;
-  let _envCubeRead = false, _envCube = null;
+  let _envCubeRead = false, _envCube = null, _envCubeGen = 0;
   const post = { hdrOk: () => false }, seen = [];
   renderer.backend.copyTextureToBuffer = async (texture, x, y, w, h, face) => {
     assert.equal(texture, envRT.texture);

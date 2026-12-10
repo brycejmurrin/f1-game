@@ -25,7 +25,7 @@ and never sits here, `js/input/phone-pad.js`) > on-screen buttons (`steerMode
 | `steer-tuning.js` | `applySteerTuning`, `STEER_SCHEMA` migrations; pad dead zone / saturation / curve |
 | `pad-menu.js` | Menu stick → arrow keys (`PAD_NAV_DEADZONE`) |
 | `tilt-roll.js` | `TiltRoll.rollDeg` / `screenAngle`: the roll-from-orientation math only, shared with `controller.html` |
-| `phone-pad.js` | PHONE AS CONTROLLER: phone samples → `remoteSample`; the send path caps at `MIN_SAMPLE_GAP_MS` and forces a send only on edges; pins `phone-pad.test.mjs`, `phone-touch-surface.test.mjs`, `phone-pad-netplay-vm.test.mjs` |
+| `phone-pad.js` | PHONE AS CONTROLLER: phone samples → `remoteSample`; the send path (`phone-pad-page.js`) caps at `MIN_SAMPLE_GAP_MS` and forces a send only on edges; pins `phone-pad.test.mjs`, `phone-touch-surface.test.mjs`, `phone-pad-netplay-vm.test.mjs` |
 | `controller.html` (repo root) | the phone's own page: tilt via `tilt-roll.js`, steering strip, CONNECT tap (gyro permission) |
 | `controller-profiles.js` | `ControllerProfiles`: per-device pad maps (`padProfiles`, bounded); pin `controller-profiles.test.mjs` |
 | `hold-buttons.js` | Hold-button FACTORY (hold sets, `lostCaptureShouldRelease`, `reset()`); the steer buttons and window release nets are wired in `input.js` init |

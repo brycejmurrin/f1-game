@@ -22,6 +22,12 @@ const NetTransport = (function () {
       onMessage(fn) { handlers.message.push(fn); return this; },
       onOpen(fn) { handlers.open.push(fn); return this; },
       onClose(fn) { handlers.close.push(fn); return this; },
+      // The removers a one-shot waiter (NetHandshake.awaitOpen) needs, so a
+      // re-offer loop on one endpoint does not grow these lists (#10297 m2).
+      // They REPLACE the list, never splice it: the remover usually runs inside
+      // _emit's walk of that list, and a splice there skips the next handler.
+      offOpen(fn) { handlers.open = handlers.open.filter((h) => h !== fn); return this; },
+      offClose(fn) { handlers.close = handlers.close.filter((h) => h !== fn); return this; },
       // How long a transient "disconnected" may last before the wire closes.
       // Only rtc has one; loopback never disconnects.
       setDisconnectGrace(ms) { return ms; },

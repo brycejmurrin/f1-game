@@ -1123,6 +1123,13 @@ button:disabled:active { background: var(--plate); }
   outline: max(2px, calc(2px / var(--ui-scale, 1))) solid var(--focus);
   outline-offset: calc(-1 * max(2px, calc(2px / var(--ui-scale, 1))));
 }
+/* FIRE TV (#10261, html[data-tv] from js/input/bindings.js): no pointer, so the ring shows on every focus, not only
+   :focus-visible, at the HIGH width read from ten feet; the gutter grows to a 2.5 % overscan-safe margin. */
+:root[data-tv] { --gut: 2.5vw; }
+:root[data-tv] :focus {
+  outline: max(3px, calc(3px / var(--ui-scale, 1))) solid var(--focus);
+  outline-offset: calc(-1 * max(3px, calc(3px / var(--ui-scale, 1))));
+}
 /* SETTINGS › ACCESSIBILITY › KEYBOARD FOCUS: HIGH — thicker inset ring so
    Tab / arrows stay obvious on every menu and settings control. */
 :root[data-focus="high"] :focus-visible {

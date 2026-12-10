@@ -1,0 +1,1 @@
+New: Photo backgrounds: ADJUST BACKGROUND (Appearance › My photo, and Photo Studio) moves and zooms your home photo by drag, pinch, scroll, arrows or the zoom slider, with a separate framing for landscape and portrait (#10272).

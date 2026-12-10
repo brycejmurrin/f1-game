@@ -159,6 +159,8 @@ const TyreModel = (function () {
   // 4 (1.13-1.26 at the flag, measured); at 5 the softest set ends a 5-lap race
   // at ~0.95 — used up, not off the cliff.
   const MIN_LIFE_LAPS = 5;
+  // Circuits without an authored tyreSeverity (create's severityAt) use this.
+  const SEVERITY_DEFAULT = 1.0;
   function lifeLaps(life, lapsTarget) {
     return Math.max(MIN_LIFE_LAPS, (life || LIFE_MID) * Math.max(1, lapsTarget || 1));
   }
@@ -351,12 +353,7 @@ const TyreModel = (function () {
     if (c.human) return ((c.axEstSm || 0) < 0 ? -1 : 1) * clamp(fin(c.axFrac, 0), 0, 1);
     return clamp(fin(aiLong(c) / Math.max(1, aTop), 0), -1, 1);
   }
-  /** [frontShare, rearShare] for this tick. Averages to exactly 1, by construction. */
-  function axleShare(c, aTop) {
-    const d = axleTilt(c, aTop);
-    return [1 + d, 1 - d];
-  }
-  /** The tilt d itself (front 1 + d, rear 1 - d): update()'s per-car-per-step read, no array. */
+  /** The tilt d (front share 1 + d, rear 1 - d: averages to exactly 1): update()'s per-car-per-step read, no array. */
   function axleTilt(c, aTop) {
     const lng = longSigned(c, aTop);
     const bb = c.brakeBias != null && isFinite(c.brakeBias) ? c.brakeBias : BB_REF;
@@ -488,13 +485,9 @@ const TyreModel = (function () {
     return HEAT_K * warmRate(life) * HEAT_ROLL * T_REF_LOAD * T_REF_V / ((1 + COOL_V * T_REF_V) * rise);
   }
 
-  /** One tick of the two-state thermal model. Returns [surface, bulk] in C.
+  /** One tick of the two-state thermal model, writing [surface, bulk] °C into `out`.
    *  `slide` is body-slip intensity 0..1 (human only); `track` is asphalt °C; `tread` 1 inter, 2 wet. */
-  function stepTemp(ts, tb, { load, vFrac, amb, track, life, slide, dt, tread }) {
-    return tempInto([0, 0], ts, tb, load, vFrac, amb, track, life, slide, dt, tread);
-  }
-  // stepTemp's body, writing [surface, bulk] into `out` (update() passes one
-  // scratch pair per instance: 22 cars x 60 Hz of fresh arrays otherwise).
+  // update() passes one scratch pair per instance: 22 cars x 60 Hz of fresh arrays otherwise.
   // Both are computed from the OLD ts/tb before either is written, so passing
   // the car's own state in and assigning out[] after cannot alias.
   function tempInto(out, ts, tb, load, vFrac, amb, track, life, slide, dt, tread) {
@@ -534,9 +527,6 @@ const TyreModel = (function () {
   // BLISTERING accumulates when the BULK is over its limit and never heals.
   const GRAIN_RATE = 0.055, GRAIN_HEAL = 0.02, GRAIN_GRIP = 0.05;
   const BLIST_OVER = 35, BLIST_RATE = 0.0012, BLIST_GRIP = 0.14;
-  // Destructuring fronts over positional bodies: update() calls the bodies, no literal per car per step.
-  function stepGrain(grain, { ts, life, slide, dt, tread }) { return grainStep(grain, ts, life, slide, dt, tread); }
-  function stepBlister(blister, { tb, life, dt, tread }) { return blisterStep(blister, tb, life, dt, tread); }
   function grainStep(grain, ts, life, slide, dt, tread) {
     const opt = optTemp(life, tread);
     const cold = clamp(((opt - T_WINDOW) - ts) / TEMP_SPAN, 0, 1);
@@ -882,11 +872,13 @@ const TyreModel = (function () {
       // set entirely (nobody pits for it) and gets the lap numbers off by one
       // whenever a stop straddles the line. `lap1` stays null on the set the
       // car is on; closeStints() at the flag fills the last one in.
+      // A pre-line box (tyreLapAdj 1) counts from the NEXT crossing, as lapsOn does, so the strip and the live
+      // age clock agree and that part lap stays on the old set (#10306).
       const log = c.tyreLog || (c.tyreLog = []);
-      const last = log[log.length - 1];
-      if (last && last.lap1 == null) last.lap1 = c.lap || 0;
+      const last = log[log.length - 1], lap0 = (c.lap || 0) + c.tyreLapAdj;
+      if (last && last.lap1 == null) last.lap1 = lap0;
       log.push({ code: c.tyre.code, id: c.tyre.id, colour: c.tyre.colour,
-                 lap0: c.lap || 0, lap1: null });
+                 lap0, lap1: null });
     }
     /** Close the open stint at the flag, so the results strip has an end lap. */
     function closeStints(c) {
@@ -915,8 +907,7 @@ const TyreModel = (function () {
     // Circuits without an authored value use SEVERITY_DEFAULT (1.0) — the
     // calendar-neutral placeholder, NOT a guessed surface class. Authoring
     // more circuits is docs/notes/TYRE-SEVERITY-AUTHORING-2026-09-30.md; do not
-    // invent per-track numbers here.
-    const SEVERITY_DEFAULT = 1.0;
+    // invent per-track numbers here. SEVERITY_DEFAULT is module-scope (one copy).
     // The *At forms take env values as arguments: update() reads each getter once per car (PERF-HUNT-2 S4/S7).
     function ambient() { return ambientAt(env.weatherArc, env.raceWeather); }
     /** Asphalt temperature (°C): ambient plus a weather-keyed surface delta. */
@@ -1113,7 +1104,8 @@ const TyreModel = (function () {
         compound: t ? t.id : null,
         code: t ? t.code : null,
         life: t ? t.life : null,
-        lifeLaps: t ? +lifeLaps(t.life, env.lapsTarget).toFixed(2) : null,
+        // The laps this set lasts here: planLaps (level, severity, floor), as STRATEGY plans it (#10142).
+        lifeLaps: t ? +planLaps(t.life, env.lapsTarget).toFixed(2) : null,
         wear: +spent(c).toFixed(4),
         wearF: c.tyreWearF != null ? +c.tyreWearF.toFixed(4) : null,
         wearR: c.tyreWearR != null ? +c.tyreWearR.toFixed(4) : null,
@@ -1173,18 +1165,22 @@ const TyreModel = (function () {
     return 1 + PhysicsConsts.BRAKE_STAB_SHIFT * (1 / (loadF + beta * loadR) - 1);
   }
 
+  // Every top-level export has a js/ reader, save three: treadOf (docs/PHYSICS.md §Deliberate AI / player
+  // differences names it; rule-numbers-traits resolves it) and classRecord / optionRecord (js/ reads the
+  // create() instance's; pit-think-cache, pit-pick-memo and rain-cells-vm read these). `_t` is test-only (#10142).
   return {
-    LEVELS, isLevel, lateralCurve, CURVE_PEAK_X, CURVE_PEAK_X_F, CURVE_FLOOR, CURVE_FALL_W, CURVE_FLOOR_R, CURVE_FALL_W_R, CURVE_HOLD_R, lifeLaps, MIN_LIFE_LAPS,
-    gripFor, humanLoad, aiLoad, fuelFrac, freeze, thaw, frozen: (c) => frozenOf(c),
-    optTemp, warmRate, stepTemp, tempGrip, stepGrain, stepBlister,
-    axleShare, AXLE_LONG, AXLE_REST, BB_REF, brakeBeta, brakeFront,
-    T_AMBIENT, T_TRACK_DELTA, arcTemps, T_BLANKET, T_OPT_MID, T_WINDOW,
-    HEAT_K, HEAT_ROLL, HEAT_SLIP, SINK_TRACK, SEVERITY_DEFAULT: 1.0,
-    GRAIN_GRIP, BLIST_GRIP, BLIST_OVER,
-    classRecord, optionRecord, applyCompound, startRecord, AI_CLASS, codeForLife, treadFor, treadOf, carGrip, classForTread, wetness, weatherGrip, WET_ROAD, RAIN,
-    aquaplane, aquaplaneSafeV, aquaInto, AQUA_WET, AQUA_ONSET, AQUA_RAMP, asRain,
-    DROP_LIN, DROP_CLIFF, GRIP_FLOOR, LONG_SHARE, LIFE_MIN, LIFE_MAX, FUEL_LOAD,
+    isLevel, lateralCurve, CURVE_PEAK_X, CURVE_PEAK_X_F, CURVE_FLOOR_R, CURVE_FALL_W_R, CURVE_HOLD_R, MIN_LIFE_LAPS,
+    freeze, thaw, optTemp, brakeBeta, brakeFront, arcTemps, T_WINDOW, BLIST_OVER,
+    classRecord, optionRecord, startRecord, AI_CLASS, treadFor, treadOf, carGrip, classForTread, wetness, weatherGrip, RAIN,
+    aquaInto, DROP_LIN, DROP_CLIFF, LONG_SHARE, FUEL_LOAD,
     create,
+    _t: Object.freeze({
+      LEVELS, CURVE_FLOOR, CURVE_FALL_W, lifeLaps, gripFor, humanLoad, aiLoad, fuelFrac, frozen: (c) => frozenOf(c),
+      warmRate, tempInto, tempGrip, grainStep, blisterStep, axleTilt, AXLE_LONG, AXLE_REST, BB_REF,
+      T_AMBIENT, T_TRACK_DELTA, T_BLANKET, T_OPT_MID, HEAT_K, HEAT_ROLL, HEAT_SLIP, SINK_TRACK, SEVERITY_DEFAULT,
+      GRAIN_GRIP, BLIST_GRIP, applyCompound, codeForLife, WET_ROAD,
+      aquaplane, aquaplaneSafeV, AQUA_WET, AQUA_ONSET, AQUA_RAMP, asRain, GRIP_FLOOR, LIFE_MIN, LIFE_MAX,
+    }),
   };
 })();
 Object.freeze(TyreModel);

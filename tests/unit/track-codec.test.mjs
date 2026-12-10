@@ -459,3 +459,39 @@ test("b64url round-trips the named lengths; malformed decode keeps the recorded 
     assert.equal(r.reason, reason, code);
   }
 });
+
+// #10225: validate refuses a malformed point with a verdict instead of throwing;
+// decode refuses a code whose leftover pad bits are not zero.
+test("validate: a null, short or non-numeric point is {ok:false}, not a throw", () => {
+  const { V } = bootEditor();
+  for (const bad of [null, undefined, [5], "x", [NaN, 0]]) {
+    const d = design();
+    d.pts = d.pts.slice();
+    d.pts[3] = bad;
+    let r;
+    assert.doesNotThrow(() => { r = V.check(d); }, String(bad));
+    assert.equal(r.ok, false, String(bad));
+    assert.ok(r.issues.some((i) => i.code === "points" && i.level === "red" && i.ctrl === 3), String(bad));
+  }
+  assert.equal(V.check(design()).ok, true, "the well-formed loop still passes");
+});
+
+test("codec: a flipped last pad bit fails to decode", async () => {
+  const { CD } = bootEditor();
+  // A body whose length is not a multiple of 4 ends in 2 or 4 pad bits; the
+  // name changes the byte count, so step it until one does.
+  let code = "";
+  for (const name of ["A", "AB", "ABC", "ABCD"]) {
+    code = await CD.encode(design({ name }));
+    if (code.split(".")[2].length % 4) break;
+  }
+  const body = code.split(".")[2];
+  assert.ok(body.length % 4, "a code with pad bits to flip");
+  const back = await CD.decode(code);
+  assert.equal(back.ok, true, back.reason);
+  const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const flipped = code.slice(0, -1) + B64[B64.indexOf(body.at(-1)) ^ 1];   // bit 0 is always a pad bit
+  const r = await CD.decode(flipped);
+  assert.equal(r.ok, false, "a flipped pad bit is not the same track");
+  assert.equal(r.reason, "check");
+});

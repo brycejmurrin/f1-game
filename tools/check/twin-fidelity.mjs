@@ -70,6 +70,9 @@ export function parseTap(out) {
 // Everything else at the root is copied except SKIP.
 export const SHADOW_LINK = new Set(["node_modules", "assets", "examples", "docs"]);
 const SHADOW_SKIP = new Set([".git", "artifacts", "scratch"]);
+// Nested paths (root-relative, "/"-separated) the copy skips: subagent
+// worktrees create and delete temp git repos mid-copy (#10206 m1).
+export const SHADOW_SKIP_PATHS = new Set([".claude/worktrees"]);
 const SHADOW_HOME = "artifacts/twin-fidelity";
 
 const sha = (abs) => crypto.createHash("sha256").update(fs.readFileSync(abs)).digest("hex");
@@ -105,7 +108,10 @@ export function makeShadowTree(root = ROOT, { home = path.join(root, SHADOW_HOME
     const src = path.join(root, e.name);
     const dst = path.join(dir, e.name);
     if (SHADOW_LINK.has(e.name)) fs.symlinkSync(src, dst);
-    else fs.cpSync(src, dst, { recursive: true, verbatimSymlinks: true });
+    else fs.cpSync(src, dst, {
+      recursive: true, verbatimSymlinks: true,
+      filter: (from) => !SHADOW_SKIP_PATHS.has(path.relative(root, from).split(path.sep).join("/")),
+    });
   }
   fs.mkdirSync(path.join(dir, "artifacts"), { recursive: true });
   return { dir, dispose: () => fs.rmSync(dir, { recursive: true, force: true }) };

@@ -171,9 +171,13 @@ var AiPitWall = (function () {
   }
 
   const _pitCtx = { stopsLeft: 0, lapsToStop: 0, rivalBehindBoxed: false, stuckBehind: false, rivalUsed: false, fits: true,
-    react: 0, attack: 0, cautionLevel: 0, wear: 0, wrongTread: false, lapsLeft: 0, pitLossLaps: 0, scripted: false };
+    react: 0, attack: 0, cautionLevel: 0, wear: 0, wrongTread: false, treadGain: null, lapsLeft: 0, treadLapsLeft: null,
+    pitLossLaps: 0, scripted: false };
   // Born Double, values kept: the 0s are Smi fields, and the first fractional temper / wear split the map (PERF-HUNT-5).
   _pitCtx.react = _pitCtx.attack = _pitCtx.wear = 0.5; _pitCtx.react = _pitCtx.attack = _pitCtx.wear = 0;
+  // treadGain / treadLapsLeft hold a number or null: seeded here so the first think() adds no fields, the 0.5 then
+  // null generalises their representation once at load, not on a tick (#10145).
+  _pitCtx.treadGain = _pitCtx.treadLapsLeft = 0.5; _pitCtx.treadGain = _pitCtx.treadLapsLeft = null;
 
   function treadGainPerLap(from, to, wetness) {
     if (!Number.isFinite(wetness) || !TyreModel.weatherGrip) return null;
@@ -231,6 +235,8 @@ var AiPitWall = (function () {
     return AiStrategy.pitNow(q) || "";
   }
 
-  return Object.freeze({ rivalsOf, wetLapsToStop, replan, think, alignPlan });
+  return Object.freeze({ rivalsOf, wetLapsToStop, replan, think, alignPlan,
+    // test-only pin, not API
+    _t: Object.freeze({ pitCtx: _pitCtx }) });
 })();
 Object.freeze(AiPitWall);

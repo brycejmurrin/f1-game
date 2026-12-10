@@ -85,7 +85,8 @@ const TLXTexHandle = (function () {
         const t = h && h.tex;
         if (at) {
           const x = at.x | 0, y = at.y | 0, w = src ? src.width : 0, hh = src ? src.height : 0;
-          if (!t || !t.__tlxUp || !(w > 0 && hh > 0) || _isBitmap(src) || t.__tlxPoolBmp || typeof renderer.copyTextureToTexture !== "function"
+          // __tlxPend: a full refill's upload is still queued, and it would land over this copy: refill in full.
+          if (!t || !t.__tlxUp || t.__tlxPend || !(w > 0 && hh > 0) || _isBitmap(src) || t.__tlxPoolBmp || typeof renderer.copyTextureToTexture !== "function"
               || x < 0 || y < 0 || x + w > t.__tlxPoolW || y + hh > t.__tlxPoolH) return false;
           let sub = t.__tlxSub;
           if (!sub || sub.image !== src) {
@@ -103,6 +104,7 @@ const TLXTexHandle = (function () {
         if (!t.matrixAutoUpdate && typeof src.getContext !== "function") t.matrixAutoUpdate = true;
         t.onUpdate = releaseTexSource;
         t.needsUpdate = true;
+        t.__tlxPend = true;   // releaseTexSource clears it once three uploads (#10301 m1)
         // A spare re-filled before its first draw (draft spares park and refill unseen) would otherwise mint its GPU
         // texture on whatever later edit first draws it: garage-livery-churn's one late 1024x1280 (v 11, r187).
         if (mobileTier || isMobile || !t.__tlxUp) { try { renderer.initTexture(t); } catch (_) { /* first draw uploads it */ } }

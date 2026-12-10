@@ -8,14 +8,29 @@ name: Tip alarm
 #
 # Trust: `workflow_run` runs the default branch's copy of this file; the checkout pins the deploy branch's copy of
 # the tool and its shard receipt helper (sparse, no credentials, no npm install, no PR code). No field of the finished run is interpolated
-# into a script: its id reaches the tool as an env value and every other field is read back over REST. Never red:
-# a failed lookup or write is a warning.
+# into a script: its id reaches the tool as an env value and every other field is read back over REST.
+#
+# NEVER A SILENT GREEN (#10273 1): on 2026-12-09 all six responder runs to Pages run 48215560379 hit "API rate limit
+# exceeded for installation" on GITHUB_TOKEN, warned and concluded success. The reads now ride the apex26-ci app
+# token (its own quota; minted fail-soft in the `land` environment, which holds its key; GITHUB_TOKEN when it does not
+# mint); a failed read or write waits once and retries; a verdict still unread or unposted turns this run red. The
+# writes stay on GITHUB_TOKEN: bulletins are read back by their author, github-actions[bot].
+#
+# THE SCHEDULE (#10273 2): GitHub fires no workflow_run for a run that fails at startup (pages.yml 48098914892 and
+# 48102138715, 2026-12-08: no responder ran, Pages down 93 min), so every 30 min the tool reads the tip's newest Pages
+# run itself and posts `tip-red:` for a red one (startup_failure included) or for a tip no Pages run judged in 26 h.
+#
+# SCHEDULED HOUSEKEEPING (#10273 3): Browser group, Changelog fold, Knowledge GC and Ratchets fold scheduled reds get
+# one bulletin each (no `deploy:red`); a dispatched run of theirs is someone's own and says nothing.
 
 on:
   workflow_run:   # zizmor: ignore[dangerous-triggers] the default branch's file, deploy-only code, no field of the run is interpolated or run
-    workflows: ["CI", "Deploy to GitHub Pages", "Tip sweep"]
+    workflows: ["CI", "Deploy to GitHub Pages", "Browser group", "Changelog fold", "Knowledge GC", "Ratchets fold", "Tip sweep"]
     types: [completed]
     branches: [claude/f1-game-project-26h3ng]
+  schedule:
+    - cron: "11 * * * *"   # the startup_failure sweep, every 30 min; one minute per line (workflow-schedule-stagger)
+    - cron: "44 * * * *"
 
 permissions: {}
 
@@ -30,19 +45,44 @@ jobs:
     # This repository's own branch only, and a Pages run only from pages.yml's own triggers (tip-alarm.mjs decides
     # the same again from the run it reads back).
     if: >-
-      github.event.workflow_run.head_branch == 'claude/f1-game-project-26h3ng'
+      github.event_name == 'schedule'
+      || github.event.workflow_run.head_branch == 'claude/f1-game-project-26h3ng'
       && github.event.workflow_run.head_repository.full_name == github.repository
       && ((github.event.workflow_run.name == 'Deploy to GitHub Pages'
            && contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event))
           || github.event.workflow_run.event == 'schedule'
           || (github.event.workflow_run.name == 'Tip sweep' && github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12   # two capped waits (tip-alarm.mjs WAIT_CAP_MS) and the work
+    # The apex26-ci app key is a `land` environment secret (workflow-lint.test.mjs, app token).
+    environment:
+      name: land
+      deployment: false
     permissions:
       contents: read
       issues: write
       actions: read
     steps:
+      - name: Mint the apex26-ci app token (fail-soft)
+        id: app
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APEX_APP_ID }}
+          private-key: ${{ secrets.APEX_APP_KEY }}
+          permission-contents: read
+          permission-actions: read
+          permission-issues: read
+      - name: App token rate limit, or the fallback warning
+        id: app_limit
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          if [ -n "$APP_TOKEN" ]; then
+            GH_TOKEN="$APP_TOKEN" gh api rate_limit --jq '"app token: core.limit=\(.resources.core.limit) core.remaining=\(.resources.core.remaining)"' || echo "::warning::app token minted; its rate_limit read failed"
+          else
+            echo "::warning::apex26-ci app token NOT minted (APEX_APP_ID/APEX_APP_KEY missing from the land environment, or the app uninstalled): the reads use GITHUB_TOKEN" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: claude/f1-game-project-26h3ng
@@ -51,9 +91,10 @@ jobs:
             tools/ci/tip-alarm.mjs
             tools/ci/lib/tip-sweep-jobs.mjs
           sparse-checkout-cone-mode: false
-      - name: Post tip-red / tip-green on the Board
+      - name: Post tip-red / tip-green on the Board (red when the verdict cannot be read or posted)
         env:
           GH_TOKEN: ${{ github.token }}
+          READ_TOKEN: ${{ steps.app.outputs.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           DEPLOY_BRANCH: claude/f1-game-project-26h3ng
           BOARD_ISSUE: "1780"
