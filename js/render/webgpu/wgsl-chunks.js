@@ -899,7 +899,7 @@ fn vs_main(
   // fight and then buried cars, AI, and fence feet in the tarmac.
   o.trk = pulled.yzw;           // s, x, hw — vec3 at location 3
   let worldMatId = select(pulled.x, packedWorldCode - 1.0, hasWorldMat);
-  o.matId = select(worldMatId, packedCarId, packedCarId >= 20.0 && packedCarId <= 85.0);
+  o.matId = select(worldMatId, packedCarId, packedCarId >= 20.0 && packedCarId <= 85.0);   // VertexPack.WGX_CAR_ID_MIN..MAX
   o.worldMatPresent = select(0u, 1u, hasWorldMat);
   o.nrm  = nm * aNrm.xyz;
   o.col  = col;

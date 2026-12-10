@@ -499,7 +499,7 @@ test("a mid-race jump-in drops every car where it was, on its set, with the cloc
   assert.equal(at.by[16].lap, 30);
   assert.ok(by("LEC").tyre.cls === "soft");
   // Stroll (out on lap 8) and Alonso (out on lap 21) are parked at the wall, quietly.
-  assert.equal(by("STR").retired, true); assert.equal(by("STR").speed, 0); assert.equal(by("STR").dnf, "accident");
+  assert.equal(by("STR").retired, true); assert.equal(by("STR").speed, 0); assert.equal(by("STR").dnf, "mechanical", "the script's neutral cause (#10507)");
   assert.equal(by("ALO").retired, true);
   assert.ok(!calls.some((c) => c[0] === "announce" && /RETIREMENT/.test(c[1])), "no retirement broadcast for cars that were already out");
   assert.ok(calls.some((c) => c[0] === "announce" && /LAP 31/.test(c[1])), "the banner names the lap");
@@ -645,6 +645,37 @@ test("the review's fixes: a filled cum row, a DSQ that saw the flag, the kept st
   // A window the race has left is done: a red-flag rewind of the lap counter never re-raises it.
   const wins = R.cautionsFor(script, 51);
   assert.equal(wins[0].done, false);
+});
+
+// #10507: the script carries no retirement cause, so one scripted DNF gets ONE cause whether it is
+// driven (arm's dnfWhy → retireCar, parkCar on a jump) or WATCHED (real-replay retires it as "dnf"
+// with no dnfWhy; race-radio's "out" line reads RaceRadio.outWhy). Both read "mechanical".
+function loadRadio() {
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite, Map, Set, String, RegExp, Float64Array, Int32Array });
+  seedLog(ctx);
+  ctx.window = ctx;
+  for (const f of ["js/race/sporting-regs.js", "js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/race-radio.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  }
+  return { RL: vm.runInContext("RadioLines", ctx), RR: vm.runInContext("RaceRadio", ctx) };
+}
+test("#10507: a scripted DNF has the same cause driven and in WATCH", () => {
+  const { R, script, Teams } = load();
+  const odd = host(script);
+  const rus = odd.drivers.find((d) => d.num === 63);
+  rus.dnf = true; rus.dsq = false; rus.dns = false; rus.pos = null; rus.lapsDone = Math.floor(odd.laps / 2);
+  const cars = makeCars(Teams, "ferrari:0");
+  const { G } = makeG(Teams, cars);
+  const rr = R.create(G);
+  rr.stage(odd, { seat: "LEC" });
+  G.state = "count"; rr.update(1 / 60);
+  const driven = cars.find((c) => c.code === "RUS");
+  assert.ok(driven.dnfAt > 0 && driven.dnfAt < 1, "a mid-race retirement is planned: " + driven.dnfAt);
+  assert.equal(driven.dnfWhy, "mechanical");
+  const { RL, RR } = loadRadio();
+  const watched = { code: "RUS", retired: true, dnf: "dnf", dnfWhy: null };   // real-replay.js: CarFields.retire(c, "dnf")
+  assert.equal(RR.outWhy(driven), RR.outWhy(watched), "one cause in both modes");
+  assert.equal(RL.why(RR.outWhy(driven)), RL.why(driven.dnfWhy), "the WATCH line says what the driven race said");
 });
 
 // #3287: a script DSQ that saw the flag must get c.dsq (like watch mode), and

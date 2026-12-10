@@ -10,13 +10,21 @@ check at :19/:49 always read `screening`, never the outcome (retimed 2026-12-08)
 instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds only what a tracked tool writes,
 `orch-restore.mjs --list`; `node tools/ci/brief.mjs lint --routine <file>` checks a prompt).
 
+## Contents
+
+- Both cycles start
+- FULL `34 * * * *`
+- LIGHT `4 * * * *`, no subagent
+- Launch, archive and notifications
+- Cross-host requests
+
 ## Both cycles start
 
 1. Define the session's scope. In a fresh container run `node tools/ci/orch-restore.mjs --sessions
    <each saved list_sessions {mine:true} page>`. Board #1780 records fleet state and message routing.
-2. Drain notifications. Before dispatch or shared writes, re-read the affected issue claim, PR lease, queue
-   reservation or exact run/head. If it overlaps another live assignment, coordinate that item and keep
-   independent work moving.
+2. Drain notifications through §Launch, archive and notifications, never a bare `ReadNotifications`. Before
+   dispatch or shared writes, re-read the affected issue claim, PR lease, queue reservation or exact run/head. If it
+   overlaps another live assignment, coordinate that item and keep independent work moving.
 3. **Orchestrator bus ([#8679](https://github.com/brycejmurrin/f1-game/issues/8679)):** refresh
    `scratch/orch/bus.json` with `node tools/ci/orch-restore.mjs --bus-only`. Review each unmatched request
    by its link before replying, including whether earlier correspondence already resolved a legacy item. Post one
@@ -40,7 +48,8 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    (a failed child's `list_events kinds:["result"]` page per `--results`); act on every PARK / RELAUNCH / WAITING row
    (orchestrator-brief §While workers run), and on `SENTINEL-NONE`, `SENTINEL-IDLE` and `REVIEWER-IDLE` as the line's
    `→` says ([pr-sentinel.md](pr-sentinel.md), [pr-reviewer.md](pr-reviewer.md)). Read each live worker; archive a
-   shipped one as LIGHT step 3 says, nudge one whose blocker cleared, relaunch one at its cap.
+   shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
+   relaunch one at its cap.
 3. ONE subagent surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `artifacts/tmp/orch/`; act
    reversibly and log it: a `CONTINUE PR` per ownerless red or conflict, nudge idle owners, `rerun_failed_jobs` only
    for infra or a designed cancel ([ci-run-acts.md](ci-run-acts.md)), diff read before `config-ok` (after the PR's
@@ -49,7 +58,8 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    taps from `node tools/ci/pr-board.mjs --taps` into one message per wave.
 4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan
    session while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; one Claude Link window per
-   wave; launch per orchestrator-brief §Launch precedence; update the task list.
+   wave; launch per orchestrator-brief §Launch precedence, every launch through §Launch, archive and notifications;
+   update the task list.
 5. Context: compact in place; rotate only on a lineage need ([rotation.md](rotation.md) §Threshold).
 6. Rebuild the status page (orchestrator-brief §Status page) and PATCH the playbook mirror.
 
@@ -74,6 +84,9 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    `UNOWNED` arrived, a sentinel is live (the newest block names one and the last FULL step 2 printed no `SENTINEL-NONE`/`SENTINEL-IDLE` row) and no `SENTINEL-BLOCKED #n` came
    back; else send `WATCH #n` yourself, or launch a sentinel, first. With no sentinel live the worker stays subscribed
    until the ready run concludes and sends `UNOWNED` only then;
+   **`UNOWNED #<n> <head7>` hand-back, one route** (15 of 38 messages, review 2026-12-10 #13): `node tools/ci/pr-line.mjs <n>`
+   once; ready, `land`, head `<head7>`, no `hold` → `archive_session` the sender, nothing else (no re-read, comment or
+   reply); any other line is a `HANDBACK`: do not archive, reconcile the owner.
    `OWNER-UNKNOWN` and `LAND-RED → RECONCILE` require the current owner, head, and lease before taking over.
    `REFUSED <rows>` or `ARM-RACE` on a `→ NONE` row is a stall, not "land.yml has it" (#7837 F1); a `STALE` flag on a
    car of an open train is not (land-stall decides). Each `NEEDS-ORCH … pending|STALE` line gets its
@@ -81,7 +94,38 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 4. At most 3 orchestrator-requested syncs at once while the CI queue is deep; red or conflict → the owner, else one
    `CONTINUE PR`; green draft 30+ min with an idle owner → nudge to land; fixable gate row or voided `config-ok` → the
    owner; a merge → one line on the task list.
+   After a train merges: `node tools/ci/needs-sync.mjs --all-land`; each `tip-crossed` or `conflict` line → `SYNC #<n>`
+   (`node tools/ci/brief.mjs sync <n> --head <sha> --verdict <v>`) to the live sync worker, else launch one
+   (orchestrator-brief §Sync); a hand-written conflict's `HANDBACK #<n>` → owner `sync-pr.mjs --leave-conflict`.
 5. Rebuild the status page.
+
+## Launch, archive and notifications
+
+The one route for `create_session`, `archive_session`, `ReadNotifications` and a `list_sessions` page (#10548: in 53
+minutes those four put ~300k characters in one orchestrator's context and it compacted every 16 to 23 minutes; an
+archive returns the whole session record, a notification read a fixed preamble plus each body verbatim, a launch
+the brief read back and then sent). Their results land in the caller's context and a script cannot call an MCP tool,
+so the orchestrator never calls them itself; ONE subagent (`general-purpose`, `model: sonnet`) per batch does, and
+the orchestrator sees one line per session:
+
+1. **Launch:** `node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <page>` runs
+   `brief.mjs launch` per issue, writes `artifacts/tmp/orch/launch/issue-<n>.json` (the create_session args, as is)
+   and prints one `PREP #<n>` or `REFUSED #<n>` line each; never read the file or print the brief.
+2. **The subagent's brief** names the files or ids and nothing else to do: for each `issue-<n>.json`, create_session
+   with its args unchanged; for each session id, archive_session (only an id the routine already cleared: §LIGHT
+   step 3, orchestrator-brief §While workers run); ReadNotifications until it reports 0 remaining; `list_sessions
+   {mine:true}` pages. It saves every raw result with Write, one file each, under `artifacts/tmp/orch/launch/`
+   (`issue-<n>.result.txt`, `archive-<id>.txt`, `notif-<k>.txt`, `sessions-<k>.json`), runs
+   `node tools/ci/orch-launch.mjs digest <those files>` and returns that output verbatim plus the saved page paths,
+   nothing else. A notification it digests is delivered: the `NOTIF <source> <ref> <kind> — <text>` line is the
+   orchestrator's whole copy; read one body in full only by opening its `notif-<k>.txt` for a line you act on.
+3. **The orchestrator** acts on the lines: a `LAUNCHED #<n> <session>` goes on the task list, a `REFUSED` or
+   `*-UNREAD` line is a failed act (re-read the issue or session before any retry), `<k> remaining` above 0 is one
+   more drain. Pass the saved `sessions-<k>.json` paths to `pr-board`, `child-health` and `orch-restore` as
+   `--sessions`.
+
+A wake that carries one notification inline (a PR event, a child-session event) is already in context: act on it and
+leave the queue to the next drain.
 
 ## Cross-host requests
 

@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)
+
+`(tree) typeofGuards` 2290 → **2291** (+1). `js/race/ceremony.js` `podiumCount` now reads `Career.scored`; Career is the lazy career bundle (no boot stub, every consumer typeof-guarded), so a quick race can reach the podium fallback before it lands, and no existing guard in ceremony.js covers Career.
+`(tree) assertPinsAll` 11132 → **11133** (+1). `tests/unit/career-dsq.test.mjs` pins `podiumCount` with and without the career bundle (a classified DSQ car drops off, a classified DNF stays on).
+Lowers in the same fragment: `(tree) eagerCodeBytes` −8. Fragment: `ratchets.d/claude--career-dsq-predicate-10580.json`.
+
 ## 2026-12-07 — PR #9002 (cursor/tuner-g-latches-7a7b): G envProbeOff/perChunkOff getters for lighting tuner (#7927 m4b)
 
 `js/game.js codeLines` 5580 → **5581** (+1). Deliberate raise past the absorb: read-only `envProbeOff` / `perChunkOff` getters on `G` for tuner `gateNote`.

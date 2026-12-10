@@ -94,7 +94,7 @@ var LodSelect = (function () {
           if (prev) prev[ci] = b;
           if (sh) sh.at[ci] = sh.stamp;
         }
-        if (lod.band === 0 && lod.kind) {
+        if (lod.band === 0 && lod.kind && !lod.view) {   // a forView pass (the mirror) is not the main view's sample (#10470)
           const key = lod.bands[b].band;
           counts[key] = (counts[key] || 0) + 1;
         }
@@ -186,7 +186,7 @@ var LodSelect = (function () {
       share = sv[key] || (sv[key] = freshShare(lod.share.at.length));
     }
     const prev = share ? share.prev : lod.prev ? new Int8Array(lod.prev.length).fill(-1) : null;
-    const v = { r: lod.r, bands: lod.bands, band: lod.band, bandTo: lod.bandTo, prev, share, kind: lod.kind };
+    const v = { r: lod.r, bands: lod.bands, band: lod.band, bandTo: lod.bandTo, prev, share, kind: lod.kind, view: key };
     return (views[key] = v);
   }
   /** Fill view { hPx, tanHalf } from a projection matrix (column-major, proj[5] = 1/tan(fovY/2)) and a buffer height. */

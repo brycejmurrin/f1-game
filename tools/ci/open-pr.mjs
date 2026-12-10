@@ -4,7 +4,7 @@
 // @section runner
 // @skill steward
 //
-//   node tools/ci/open-pr.mjs --issue <n> --title "<title>" [--body-file <file> | --body-init] [--branch <b>] [--lane claude] [--owner cloud:session_…] [--member <k>] [--dry-run]
+//   node tools/ci/open-pr.mjs --issue <n> --title "<title>" [--body-file <file> | --body-init] [--branch <b>] [--lane claude] [--owner cloud:session_…] [--member <k>] [--goal "<text>"] [--plan "a;b"] [--dry-run]
 //   node tools/ci/open-pr.mjs --no-issue --title "<title>" [--body-file <file> | --body-init] …   a PR with no issue: PR + lane label, no claim
 //
 // Body (#9589 m1): with no --body-file (or --body-init) the body is built from .github/pull_request_template.md, its
@@ -12,6 +12,9 @@
 // `Closes #<n>` (or `Refs #<n>` for --member) under `## Goal`, its blank `- [ ]` Plan item dropped; --dry-run prints it. A --body-file keeps its
 // text and fills only the Hand-off placeholders it still has. The template's headings are pinned (TEMPLATE_HEADINGS,
 // unit-tested against the file).
+//
+// --goal "<text>" and --plan "a;b" (#10571) fill `## Goal` (after the issue line) and the Plan in the same call: the
+// first plan item becomes the `**now:**` item, the rest open items before the `land:` item (default body only).
 //
 // Skill steward §Open as one command. The body must carry `Closes #<n>` or `Refs #<n>` for the issue. If an open PR
 // already has this branch as its head it is reported (its URL), never duplicated; the label and claim steps still
@@ -35,10 +38,11 @@ import { bodyRefusal, labelRefusal, ownerKey, parseArgs, sameOwner, sessionOwner
 
 /** The PR template --body-init fills (#9589 m1). */
 export const TEMPLATE = ".github/pull_request_template.md";
-const USAGE = `usage: node tools/ci/open-pr.mjs (--issue <n> | --no-issue) --title <title> [--body-file <file> | --body-init] [--branch <b>] [--lane claude|cursor|codex] [--owner <host>:<id>] [--member <k>] [--dry-run]
+const USAGE = `usage: node tools/ci/open-pr.mjs (--issue <n> | --no-issue) --title <title> [--body-file <file> | --body-init] [--branch <b>] [--lane claude|cursor|codex] [--owner <host>:<id>] [--member <k>] [--goal <text>] [--plan "a;b"] [--dry-run]
   Opens a DRAFT PR from the branch into ${DEPLOY}, adds lane:<lane>, claims the issue; an open PR for the branch is reported, not duplicated.
   --body-init (the default with no --body-file): the body is ${TEMPLATE} with head:, owner: … until and the issue link filled; --dry-run prints it.
   --body-file <file>: that body; only the Hand-off head:/owner: placeholders it still has are filled.
+  --goal <text> / --plan "a;b" (default body only): fill ## Goal and the Plan (first item = **now:**) in the same call.
   --no-issue (or no --issue): a PR for no issue: the draft PR and the lane label, no claim and no Closes line.
   --member <k>: claim only member k and insert Refs #<n> in the default body. To close the umbrella on the final member, supply Closes #<n> in --body-file.`;
 
@@ -67,12 +71,17 @@ export function fillBody(body, { issue = null, member = null, head = "", owner =
 /** The --body-init body: the template, filled. {body} or {error} when the template lost a pinned heading or a
  *  Hand-off placeholder (update TEMPLATE_HEADINGS and its test with the template). Pure. */
 export function initBody(template, ctx = {}) {
+  const { goal = "", plan = [] } = ctx;
   const got = headings(template);
   if (got.join("|") !== TEMPLATE_HEADINGS.join("|")) return { error: `${TEMPLATE} headings [${got.join(", ")}] differ from open-pr's TEMPLATE_HEADINGS [${TEMPLATE_HEADINGS.join(", ")}]: update both together` };
   if (!HEAD_PH.test(template) || !OWNER_PH.test(template)) return { error: `${TEMPLATE} has no Hand-off \`head: <sha>\` / \`owner: <…>\` placeholder to fill` };
   // The template's blank `- [ ]` Plan item goes: gh-body cannot address it (every Plan line starts `- [ ]`), and the
   // `**now:**` item plus `--append` cover what it stood for.
-  return { body: fillBody(template.replace(/^- \[ \][ \t]*\r?\n/m, ""), ctx) };
+  let body = fillBody(template.replace(/^- \[ \][ \t]*\r?\n/m, ""), ctx);
+  const items = (Array.isArray(plan) ? plan : String(plan).split(";")).map((x) => x.trim()).filter(Boolean);
+  if (items.length) body = body.replace(/^- \[ \] \*\*now:\*\*[ \t]*$/m, () => items.map((x, i) => (i ? `- [ ] ${x}` : `- [ ] **now:** ${x}`)).join("\n"));
+  if (String(goal).trim()) body = body.replace(/^## Goal[ \t]*\r?\n(?:(?:Closes|Refs) #\d+\n)?/m, (h) => `${h}${String(goal).trim()}\n`);
+  return { body };
 }
 
 /** The body names the issue in a `Closes #n` / `Fixes #n` / `Resolves #n` / `Refs #n` line. Pure. */
@@ -186,7 +195,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 export function main(argv, { call = api, branchOf = currentBranch, headOf = currentHead, readFile = (f) => fs.readFileSync(f, "utf8"),
   readTemplate = () => fs.readFileSync(path.join(REPO_ROOT, TEMPLATE), "utf8"), now = Date.now(), env = process.env, log = console.log } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
-  const a = parseArgs(argv, { values: ["--issue", "--title", "--body-file", "--branch", "--lane", "--owner", "--member"], bools: ["--dry-run", "--body-init", "--no-issue"] });
+  const a = parseArgs(argv, { values: ["--issue", "--title", "--body-file", "--branch", "--lane", "--owner", "--member", "--goal", "--plan"], bools: ["--dry-run", "--body-init", "--no-issue"] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
   const v = a.values, dry = a.flags.has("--dry-run"), init = a.flags.has("--body-init") || !v["--body-file"];
   // #9589 m2: --no-issue, or no --issue at all, opens the PR and its lane label and skips the claim.
@@ -195,6 +204,7 @@ export function main(argv, { call = api, branchOf = currentBranch, headOf = curr
   if (a.flags.has("--body-init") && v["--body-file"]) { log(`open-pr: --body-init and --body-file together\n${USAGE}`); return 1; }
   if (noIssue && "--member" in v) { log(`open-pr: --member needs --issue\n${USAGE}`); return 1; }
   if ((!noIssue && !/^\d{1,7}$/.test(n || "")) || !String(v["--title"] || "").trim()) { log(USAGE); return 1; }
+  if (("--goal" in v || "--plan" in v) && v["--body-file"]) { log(`open-pr: --goal/--plan fill the default body, not a --body-file\n${USAGE}`); return 1; }
   const member = "--member" in v ? memberKey(v["--member"]) : null;
   if ("--member" in v && member === null) { log(`open-pr refused: --member ${v["--member"]} names no member number (e.g. 3 or m3)`); return 1; }
   const branch = v["--branch"] || branchOf();
@@ -206,7 +216,7 @@ export function main(argv, { call = api, branchOf = currentBranch, headOf = curr
   if (init) {
     let tpl;
     try { tpl = readTemplate(); } catch (e) { log(`open-pr: cannot read ${TEMPLATE}: ${e.message}`); return 1; }
-    const r = initBody(tpl, { issue: n, member, head: headOf() || "", owner: owner || "", now });
+    const r = initBody(tpl, { issue: n, member, head: headOf() || "", owner: owner || "", now, goal: v["--goal"] || "", plan: v["--plan"] || "" });
     if (r.error) { log(`open-pr refused: ${r.error}`); return 1; }
     body = r.body;
   } else {

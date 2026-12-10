@@ -774,3 +774,47 @@ test("view transform: square-loop world to screen to world round trip and insert
     assert.equal(row.backing[0], Math.round(640 * row.dpr));
   }
 });
+
+test("a drag coalesces its pointermoves into one render per frame (#10174)", () => {
+  const h = boot();
+  const queue = new Map();
+  let rid = 1;
+  h.ctx.requestAnimationFrame = (fn) => { const id = rid++; queue.set(id, fn); return id; };
+  h.ctx.cancelAnimationFrame = (id) => { queue.delete(id); };
+  const flush = () => { const due = [...queue.values()]; queue.clear(); for (const fn of due) fn(); return due.length; };
+  // Renders are counted by the strokes the recording 2D context sees.
+  const a = h.scr(h.pts[5]);
+  h.fire("pointerdown", a, 1, { pointerType: "mouse" });
+  flush();
+  h.fire("pointermove", h.off(a, 14, 7), 1, { pointerType: "mouse" });   // arms the drag (one immediate paint)
+  flush();
+  const afterDown = h.rec.strokes.length;
+  for (let k = 1; k <= 10; k++) h.fire("pointermove", h.off(a, 14 + 5 * k, 7 + 3 * k), 1, { pointerType: "mouse" });
+  assert.equal(h.rec.strokes.length, afterDown, "zero synchronous renders during the moves");
+  assert.equal(queue.size, 1, "one frame pending, not ten");
+  assert.equal(flush(), 1);
+  assert.ok(h.rec.strokes.length > afterDown, "the flushed frame rendered");
+  const oneFrame = h.rec.strokes.length - afterDown;
+  for (let k = 11; k <= 20; k++) h.fire("pointermove", h.off(a, 14 + 5 * k, 7 + 3 * k), 1, { pointerType: "mouse" });
+  assert.equal(h.rec.strokes.length, afterDown + oneFrame, "still nothing drawn between frames");
+  h.fire("pointerup", h.off(a, 100, 60), 1, { pointerType: "mouse" });
+  assert.equal(h.ev.changes.length, 1, "single onChange on release");
+  assert.equal(h.ev.changes[0].kind, "move");
+  assert.equal(queue.size, 0, "release renders now and drops the pending frame");
+});
+
+test("destroy() cancels a pending drag frame", () => {
+  const h = boot();
+  const queue = new Map();
+  let rid = 1;
+  h.ctx.requestAnimationFrame = (fn) => { const id = rid++; queue.set(id, fn); return id; };
+  h.ctx.cancelAnimationFrame = (id) => { queue.delete(id); };
+  const a = h.scr(h.pts[5]);
+  h.fire("pointerdown", a, 1, { pointerType: "mouse" });
+  h.fire("pointermove", h.off(a, 14, 7), 1, { pointerType: "mouse" });   // arms the drag
+  queue.clear();
+  h.fire("pointermove", h.off(a, 40, 20), 1, { pointerType: "mouse" });
+  assert.equal(queue.size, 1);
+  h.cv.destroy();
+  assert.equal(queue.size, 0, "pending frame cancelled");
+});

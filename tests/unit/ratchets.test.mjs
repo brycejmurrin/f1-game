@@ -641,7 +641,7 @@ function snapFixture(t) {
   put(`${SNAP_UNIT}/base-pins.test.mjs`, SNAP_PIN + SNAP_PIN);
   commit("base");
   git("tag", "base");
-  return { put, commit, run, git };
+  return { put, commit, run, git, dir };
 }
 
 test("pinIndexOnly: GITHUB_ACTIONS or CI means the index (committed + staged); nothing set means the working tree", () => {
@@ -689,4 +689,38 @@ test("#8473: under CI a STAGED pin counts (merge-gate judges a `merge --no-commi
   const ci = run(true);
   assert.deepEqual([ci.indexOnly, ci.value, ci.growth, ci.base], [true, 4, 2, 2], JSON.stringify(ci));
   assert.deepEqual(ci.deltaFiles, [[`${SNAP_UNIT}/staged.test.mjs`, 2]]);
+});
+
+// #10431: during a sync merge (`merge --no-commit`, as the pre-commit hook sees it) HEAD is still the branch's OLD
+// head, so a base of `merge-base <deploy> HEAD` charged the tip's own pin growth to the branch. ratchetMode takes
+// the base the merge commit will have (HEAD + MERGE_HEAD), as mergeBase() does; the branch's own growth still counts.
+function syncFixture(t, ownPins) {
+  const { put, commit, git, dir } = snapFixture(t);
+  const deploy = "claude/f1-game-project-26h3ng";
+  git("branch", deploy);
+  put(`${SNAP_UNIT}/own.test.mjs`, SNAP_PIN.repeat(ownPins) || "// no pins\n");
+  commit("the branch's own change");
+  git("checkout", "-q", deploy);
+  put(`${SNAP_UNIT}/tip.test.mjs`, SNAP_PIN.repeat(3));
+  const tip = commit("the tip grows three pins");
+  git("checkout", "-q", "main");
+  git("merge", "--no-commit", "--no-ff", "-q", deploy);
+  const runner = `import { ratchetMode, pinVerdict } from "./tools/check/ratchets.mjs";
+const v = await pinVerdict("assertPins");
+console.log(JSON.stringify({ base: ratchetMode().base, ok: v.ok, growth: v.growth, deltaFiles: v.deltaFiles }));`;
+  put("mode.mjs", runner);
+  const env = { ...cleanEnv(), APEX_RATCHET_BASE_REF: "", APEX_RATCHET_ABSOLUTE: "", GITHUB_EVENT_NAME: "", GITHUB_ACTIONS: "", CI: "" };
+  return { tip, out: JSON.parse(cp.execFileSync("node", ["mode.mjs"], { cwd: dir, encoding: "utf8", env })) };
+}
+
+test("#10431: a sync merge's tip-only pin growth is not charged to the branch (no env override)", (t) => {
+  const { tip, out } = syncFixture(t, 0);
+  assert.equal(out.base, tip, `the base is the merge commit's own (the tip), not the old base: ${JSON.stringify(out)}`);
+  assert.deepEqual([out.ok, out.growth, out.deltaFiles], [true, 0, []], JSON.stringify(out));
+});
+
+test("#10431: the branch's own pin growth during a sync is still caught", (t) => {
+  const { out } = syncFixture(t, 2);
+  assert.deepEqual([out.ok, out.growth], [false, 2], JSON.stringify(out));
+  assert.deepEqual(out.deltaFiles, [[`${SNAP_UNIT}/own.test.mjs`, 2]]);
 });

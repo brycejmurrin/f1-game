@@ -1195,11 +1195,11 @@ const AiDrive = (function () {
   // "bad driving zones" by Composure, AMS2 separates general errors from
   // pressure-forced ones, F1 Manager feeds pressure into a confidence state.
   // Here: once per braking zone a chance of a missed braking point —
-  //   base 0.4 % x (1 + 2 x pressure) x (1.3 - consistency)
+  //   MISTAKE_BASE (≈ 2.27 %) x err x (1 + 2 x pressure) x (1.3 - consistency)
   // pressure being the fraction of the last six seconds spent with a car
-  // within 0.6 s behind. A metronome (consistency 1) unpressured: 0.12 % a
-  // zone, one every ~80 laps; a rookie (0.5) under sustained pressure: ~1 % a
-  // zone, one every ~10 laps. The error is a LATE phase (brakes 5 % later,
+  // within 0.6 s behind. At HARD (err 1) a metronome (consistency 1)
+  // unpressured: ≈ 0.68 % a zone, one every ~15 laps; a rookie (0.5) under
+  // sustained pressure: ≈ 5.4 % a zone, one every ~2 laps. The error is a LATE phase (brakes 5 % later,
   // runs wide, fronts locked for the render) then a GATHER phase (85 % pace
   // while the car is collected) — half a second to a second and a half lost,
   // and never while alongside another car.

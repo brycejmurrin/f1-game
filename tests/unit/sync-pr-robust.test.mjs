@@ -8,7 +8,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { runProbe } from "../../tools/ci/preflip-probe.mjs";
 import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
-import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, syncRefusal, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT } from "../../tools/ci/sync-pr.mjs";
+import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, syncRefusal, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT, leaveConflict, conflictHandback } from "../../tools/ci/sync-pr.mjs";
 import { capForeground, FOREGROUND_CAP_SEC, parseArgs } from "../../tools/ci/wait-for.mjs";
 import { parseToolingFastArgv } from "../../tools/ci/tooling-fast.mjs";
 import { gitRun, gitMust } from "../../tools/lib/git-run.mjs";
@@ -278,4 +278,36 @@ test("preCureTipPaths leaves a conflict it does not own to the merge's cures and
   const map = { "merge-tree": { code: 1, out: "abc123\njs/car/parts.js", err: "" }, "show": { code: 0, out: 'export const BUILT_PATHS = Object.freeze(["js/roster.js"]);', err: "" } };
   assert.equal(preCureTipPaths("tip", git(map), {}), null, "an authored conflict is not a tip cure");
   assert.equal(preCureTipPaths("tip", git({ "merge-tree": { code: 0, out: "abc123", err: "" } }), {}), null, "a clean merge takes nothing");
+});
+
+test("--leave-conflict hands back the conflicted merge in place: PR branch checked out, MERGE_HEAD kept, files and commit command printed (#10557)", () => {
+  const root = mkTmpDir("sync-pr-leave-");
+  try {
+    const read = (a) => gitRun(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: root });
+    const g = (...a) => gitMust(read(a), a.join(" "));
+    const put = (f, t) => fs.writeFileSync(path.join(root, f), t);
+    g("init", "-q", "-b", "tip");
+    put("help.md", "line\n"); put("other.txt", "o\n"); g("add", "-A"); g("commit", "-qm", "base");
+    g("checkout", "-qb", "topic");
+    put("help.md", "mine\n"); put("mine.txt", "m\n"); g("add", "-A"); g("commit", "-qm", "the PR's prose");
+    const prHead = g("rev-parse", "HEAD");
+    g("checkout", "-q", "tip");
+    put("help.md", "theirs\n"); g("add", "-A"); g("commit", "-qm", "the tip's prose");
+    g("checkout", "-qb", "sync-pr-topic", prHead);        // the aborted sync attempt, as sync-pr leaves it
+    const h = leaveConflict("topic", "sync-pr-topic", read, "tip");
+    assert.equal(h.merged, false);
+    assert.deepEqual(h.conflicted, ["help.md"]);
+    assert.equal(g("branch", "--show-current"), "topic", "the PR branch itself is checked out");
+    assert.equal(read(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).code, 0, "the merge is still in progress");
+    assert.equal(g("rev-parse", "MERGE_HEAD"), g("rev-parse", "tip"));
+    assert.equal(read(["show-ref", "--verify", "--quiet", "refs/heads/sync-pr-topic"]).code, 1, "the temp branch is gone");
+    assert.equal(g("ls-files", "-u", "--", "help.md").split("\n").length, 3, "base, ours and theirs all staged for the hand resolution");
+    assert.ok(h.lines.some((l) => l.trim() === "help.md"), "names the unmerged file");
+    assert.ok(h.lines.some((l) => l.includes("git add -A && git commit --no-edit")), "prints the commit command");
+    assert.ok(h.lines.some((l) => l.includes("git push -u origin topic")), "and the push");
+    // The printed command finishes it: a real merge commit with both parents on the PR branch.
+    put("help.md", "mine + theirs\n"); g("add", "-A"); g("commit", "-q", "--no-edit");
+    assert.equal(g("rev-list", "--parents", "-n1", "HEAD").split(" ").length, 3);
+    assert.deepEqual(conflictHandback("x", []).slice(0, 1), ["merge LEFT IN PROGRESS on x (MERGE_HEAD kept, the deploy tip merged in); unmerged files (0):"]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
