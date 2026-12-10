@@ -149,6 +149,20 @@ var GameAudioRadioFx = (function () {
       return t - at;
     }
 
+    // The envelope is set before connecting, and each caller schedules its own
+    // source before installing natural cleanup.
+    function makeNoiseBranch(src, lo, hi) {
+      const hp = host.context().createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = lo;
+      const lp = host.context().createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = hi;
+      const gain = host.context().createGain();
+      const nodes = [src, hp, lp, gain];
+      return {
+        gain, nodes,
+        connect() { src.connect(hp).connect(lp).connect(gain).connect(host.bus()); },
+        disconnect() { for (const node of nodes) node.disconnect(); },
+      };
+    }
+
     /** One band-limited noise transient — the key click and the squelch tail.
      *  Both ends of the band, unlike the plain noise() one-shots above: a click
      *  with its bottom left in reads as a thud off the car, not a mic. */
@@ -156,15 +170,13 @@ var GameAudioRadioFx = (function () {
       if (!(peak > 0)) return null;
       const src = host.context().createBufferSource();
       const off = signal.bindNoise(src, decay + 0.15);
-      const hp = host.context().createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = RADIO_LO;
-      const lp = host.context().createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = hi;
-      const g = host.context().createGain();
-      signal.env(g, at, peak, 0.004, decay);
-      src.connect(hp).connect(lp).connect(g).connect(host.bus());
+      const branch = makeNoiseBranch(src, RADIO_LO, hi);
+      signal.env(branch.gain, at, peak, 0.004, decay);
+      branch.connect();
       src.start(at, off);
       src.stop(at + decay + 0.1);
-      src.onended = () => { src.disconnect(); hp.disconnect(); lp.disconnect(); g.disconnect(); };
-      src._apexChain = [src, hp, lp, g];
+      src.onended = branch.disconnect;
+      src._apexChain = branch.nodes;
       return src;
     }
 
@@ -233,21 +245,20 @@ var GameAudioRadioFx = (function () {
       const src = host.context().createBufferSource();
       src.loop = true;
       src.buffer = signal.noisePool();
-      const hp = host.context().createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = ch.lo || RADIO_LO;
-      const lp = host.context().createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = ch.hi;
-      const g = host.context().createGain();
+      const branch = makeNoiseBranch(src, ch.lo || RADIO_LO, ch.hi);
+      const g = branch.gain;
       const peak = ch.hiss * radioFx;
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.linearRampToValueAtTime(peak, t0 + 0.03);
       g.gain.setValueAtTime(peak, t0 + hold);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + hold + 0.12);
-      src.connect(hp).connect(lp).connect(g).connect(host.bus());
+      branch.connect();
       src.start(t0, Math.random() * (signal.noisePoolSeconds - 0.5));
       src.stop(t0 + hold + 0.2);
-      src.onended = () => { src.disconnect(); hp.disconnect(); lp.disconnect(); g.disconnect(); };
+      src.onended = branch.disconnect;
       // `nodes` so radioStingStop can disconnect without waiting on onended
       // (closed / suspended contexts never fire it).
-      radioBed = { src, gain: g, extra, nodes: [src, hp, lp, g] };
+      radioBed = { src, gain: g, extra, nodes: branch.nodes };
       // The tail is the single most recognisable part of a two-way radio: the
       // burst you hear AFTER the talking stops, when the mic un-keys.
       if (ch.tail > 0) { const tail = radioBurst(ch.tail * radioFx, 0.07, ch.hi, t0 + hold); if (tail) extra.push(tail); }
