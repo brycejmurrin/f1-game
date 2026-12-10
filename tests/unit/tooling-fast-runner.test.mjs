@@ -1597,3 +1597,62 @@ test("no import cycle through tooling-fast, node-plan, needs-sync or pr-board (#
   }
   assert.deepEqual(edges("tools/ci/lib/node-floor.mjs"), ["tools/gen/gen-test-groups.mjs"], "node-floor is a leaf over groups.json");
 });
+
+// --await (#10554): one background call starts the floor (or attaches), blocks, prints the verdict; exit = verdict.
+function awaitStub({ logs, pids = [null], startedAt = 0 }) {
+  const calls = { start: [] };
+  let i = 0, p = 0, t = startedAt;
+  return {
+    calls,
+    deps: {
+      log: "artifacts/logs/floor-x.log",
+      read: () => logs[Math.min(i++, logs.length - 1)],
+      livePid: () => pids[Math.min(p++, pids.length - 1)],
+      mtime: () => 0,
+      start: (argv) => { calls.start.push(argv); return { pid: 77 }; },
+      sleep: async () => { t += 1000; },
+      now: () => t,
+      timeoutMs: 10_000,
+    },
+  };
+}
+
+test("--await starts the floor once, blocks until the verdict, and its code matches the verdict", async () => {
+  const { awaitFloor, parseToolingFastArgv } = await import("../../tools/ci/tooling-fast.mjs");
+  assert.equal(parseToolingFastArgv(["--changed", "--await"]).await, true);
+  const head = "[tooling-fast] --bg start at=x progress=00000000-0000-0000-0000-000000000000 argv=--changed\n";
+  const red = `${head}[tooling-fast] FAIL tests/unit/agent-config.test.mjs\n[tooling-fast] failing files: tests/unit/agent-config.test.mjs\n= tooling-fast failed (3 files, 1 failed)\n= bg exit 1\n`;
+  const s = awaitStub({ logs: [null, head, head, red], startedAt: 1e9 });
+  const r = await awaitFloor(["--changed", "--quiet", "--await"], s.deps);
+  assert.deepEqual(s.calls.start, [["--changed", "--quiet"]], "started exactly once, --await stripped");
+  assert.equal(r.code, 1);
+  assert.equal(r.attached, false);
+  assert.deepEqual(r.lines.filter((l) => l.startsWith("[tooling-fast] failing files:") || l.startsWith("= tooling-fast")),
+    ["[tooling-fast] failing files: tests/unit/agent-config.test.mjs", "= tooling-fast failed (3 files, 1 failed)"], "the verdict names the failing files");
+  const green = awaitStub({ logs: [null, `${head}= tooling-fast passed (3 files, 0 failed)\n`] });
+  assert.equal((await awaitFloor(["--await"], green.deps)).code, 0);
+  const died = awaitStub({ logs: [null, `${head}= bg exit 137\n`] });
+  assert.equal((await awaitFloor(["--await"], died.deps)).code, 1, "a run that died before its verdict is red");
+  const slow = awaitStub({ logs: [null, head] });
+  assert.equal((await awaitFloor(["--await"], slow.deps)).code, 124, "the timeout is not a verdict");
+});
+
+test("a second --await while a run is live attaches to it and never starts another", async () => {
+  const { awaitFloor } = await import("../../tools/ci/tooling-fast.mjs");
+  const head = "[tooling-fast] --bg start at=x progress=00000000-0000-0000-0000-000000000000 argv=--changed\n";
+  const live = awaitStub({ logs: [head, head, `${head}= tooling-fast passed (2 files, 0 failed)\n`], pids: [55] });
+  const r = await awaitFloor(["--changed", "--await"], live.deps);
+  assert.deepEqual(live.calls.start, [], "no second run");
+  assert.equal(r.attached, true);
+  assert.equal(r.code, 0);
+  // Just started: the log is fresh but the runner has not registered its pid yet.
+  const fresh = awaitStub({ logs: [head, `${head}= tooling-fast passed (2 files, 0 failed)\n`], startedAt: 5000 });
+  fresh.deps.mtime = () => 4000;
+  assert.equal((await awaitFloor(["--await"], fresh.deps)).attached, true);
+  assert.deepEqual(fresh.calls.start, []);
+  // A live foreground run that logs elsewhere: wait it out, start nothing, exit 2.
+  const fg = awaitStub({ logs: [`${head}= tooling-fast passed (1 files, 0 failed)\n`], pids: [66, 66, null] });
+  const f = await awaitFloor(["--await"], fg.deps);
+  assert.deepEqual(fg.calls.start, []);
+  assert.equal(f.code, 2);
+});
