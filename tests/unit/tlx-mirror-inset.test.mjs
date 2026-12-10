@@ -210,3 +210,75 @@ for (const { hdrPeak, traa, fold, upscale, resolve, type } of [
     renderer.dispose();
   }
 });
+
+// #10218: TLX post target bookkeeping on the real chain (fake WebGL2, no GPU claim): the mirror-grade target
+// resizes through the rtResizes ledger and is shed when idle; bloom levels that fall out of the chain on a shrink
+// drop their old allocation.
+const I10218 = new THREE.Matrix4().toArray();
+const FRAME = { proj: I10218, invProj: I10218, invVP: I10218, viewProj: I10218, time: 0,
+  sunVS: [0, 0, -1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], upVS: [0, 1, 0] };
+
+async function rig(t) {
+  const fake = makeFakeGL(512, 256);
+  const renderer = new THREE.WebGPURenderer({ canvas: fake.canvas, context: fake.gl, forceWebGL: true });
+  await renderer.init();
+  renderer.render = () => {};
+  const original = window.TLXShaders.post;
+  let graph, context;
+  window.TLXShaders.post = (T, tsl, ctx) => { context = ctx; return graph = original(T, tsl, ctx); };
+  let chain;
+  try {
+    chain = window.TLXShaders.postChain(THREE, THREE.TSL, {
+      renderer, isWebGPU: () => false, isMobile: true, chunks: window.TLXShaders.chunks(THREE, THREE.TSL), shadow: null,
+      softDest: () => null, wantSpatialUpscale: () => false, getPresentSize: () => [512, 256], sceneSamples: 0,
+    });
+  } finally {
+    window.TLXShaders.post = original;
+  }
+  const mirror = new THREE.RenderTarget(128, 64, { type: THREE.HalfFloatType });
+  t.after(() => { chain.dispose(); mirror.dispose(); renderer.dispose(); });
+  return { chain, graph, context, mirror };
+}
+
+test("the mirror-grade target resizes through the ledger and is shed after the idle window", async (t) => {
+  const { chain, graph, context, mirror } = await rig(t);
+  chain.resize(512, 256);
+  const off = { bloom: 0, ssao: 0, godray: 0, reflect: 0 };
+  chain.setMirror(mirror.texture, [10, 10, 64, 32], true, true);
+  chain.present(off, FRAME);
+  assert.equal(chain.state().held.mirGrade, true, "a graded frame makes the target");
+  const before = chain.state().rtResizes;
+  chain.setMirror(mirror.texture, [10, 10, 96, 40], true, true);
+  chain.present(off, FRAME);
+  assert.equal(chain.state().rtResizes, before + 1, "a mirror-size change is a ledgered reallocation");
+  chain.present(off, FRAME);
+  assert.equal(chain.state().rtResizes, before + 1, "same size: no reallocation");
+  chain.setMirror(null, [10, 10, 96, 40], true, true);
+  for (let i = 0; i < 7; i++) chain.present(off, FRAME);
+  assert.equal(chain.state().held.mirGrade, true, "held through the idle grace window");
+  chain.present(off, FRAME);
+  assert.equal(chain.state().held.mirGrade, false, "the eighth ungraded frame sheds it");
+  assert.equal(graph.fxaa.mirTex.value, context.blackTex, "no texture node names the freed target");
+  chain.setMirror(mirror.texture, [10, 10, 96, 40], true, true);
+  chain.present(off, FRAME);
+  assert.equal(chain.state().held.mirGrade, true, "the next graded frame rebuilds it");
+  assert.equal(graph.fxaa.mirTex.value.name, "TLXPostMirrorGrade");
+});
+
+test("bloom levels that drop out of the chain on a shrink hold no large allocation", async (t) => {
+  const { chain } = await rig(t);
+  const on = { bloom: 0.5, ssao: 0, godray: 0, reflect: 0 };
+  chain.resize(512, 256);
+  chain.present(on, FRAME);
+  const big = chain.state().bloomAlloc;
+  assert.ok(big && big.length > 1, "bloom levels exist");
+  const liveBig = big.filter(([w, h]) => w >= 8 && h >= 8).length;
+  chain.resize(48, 24);
+  chain.present(on, FRAME);
+  const small = chain.state().bloomAlloc;
+  const live = small.filter(([w, h]) => w >= 8 && h >= 8).length;
+  assert.ok(live < liveBig, `the shrink drops levels from the chain (${liveBig} -> ${live})`);
+  for (let i = live; i < small.length; i++) {
+    assert.deepEqual(small[i], [1, 1], `level ${i} (out of the chain) keeps no stale allocation (was ${big[i]})`);
+  }
+});
