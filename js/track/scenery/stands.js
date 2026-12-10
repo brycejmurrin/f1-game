@@ -21,9 +21,9 @@ const SceneryStands = (function () {
 
   /** @param {SceneryCtx} ctx */
   function create(ctx, along) {
-    const { out, track, def, n, ds, hw, px, pz, NIGHT, MAT,
-            addBox, addCyl, addPrism, recordBarrier,
-            groundYAt, terrainYAt, hash, cross, norm, vadd,
+    const { out, track, n, ds, hw, NIGHT, MAT,
+            addBox, addCyl, addPrism,
+            terrainYAt, hash, cross, vadd,
             anchor, rejBox } = ctx;
     const { CROWD_DAY } = TrackSceneryData;
     // crowdBand(): the ONE crowd primitive these stands share. A crowd is a
@@ -562,7 +562,8 @@ const SceneryStands = (function () {
     // a whole stand (grandstandEx) use this to refuse a hollow shell: when every
     // riser lands on the fold of a neighbouring leg, seating is gone and the
     // roof/shell alone read as a backwards/empty box (bahrain T1, 2026-09).
-    const crowdBank = (k, side, gap, len, rise, depth, riserCol, lift) => {
+    // `dry` counts the risers that would clear and emits nothing (an upper tier asks before it builds).
+    const crowdBank = (k, side, gap, len, rise, depth, riserCol, lift, dry) => {
       const a = anchor(k, side, gap), b = [a.r, a.u, a.t];
       const rows = Math.max(3, Math.round(rise / 1.4));
       const perRow = Math.max(6, Math.round(len / 1.15));
@@ -582,6 +583,7 @@ const SceneryStands = (function () {
         const riserC = vadd(vadd(a.c, a.u, up), a.r, side * back);
         if (rejBox(riserC, [1.3, 1.5, len], b)) continue;
         placed++;
+        if (dry) continue;
         ctx.instance("crowd-riser",
           { o: riserC, r: a.r, u: a.u, t: a.t, s: [1, 1, len], col: riser },
           (rec) => { rec.mat(MAT.CONCRETE); rec.box([0, 0, 0], [1.3, 1.5, 1], TrackGraph.NODE_COLOR); },
@@ -816,7 +818,10 @@ const SceneryStands = (function () {
         const bandA = prevBack + SEP, bandO = side * (hw[k] + gap + bandA + 0.25);
         const bandBase = [px[k] + r[0] * bandO, 0, pz[k] + r[2] * bandO];
         const bandC = vadd(bandBase, u, capU - 0.05 - 0.9 - dotU(bandBase));
-        if (!rejBox(bandC, [0.5, 1.8, tl], cb)) {
+        // A tier whose every riser is rejected builds nothing: no fascia, no
+        // shell section, no roof lift over an empty deck (#10153 m1).
+        if (!rejBox(bandC, [0.5, 1.8, tl], cb) &&
+            crowdBank(k, side, gap + BANK_AT + back, tl, BANK_RISE, BANK_DEPTH, riserTint, lift, true) > 0) {
           addBox(out, bandC, [0.5, 1.8, tl], fasciaCol, cb);
           crowdBank(k, side, gap + BANK_AT + back, tl, BANK_RISE, BANK_DEPTH, riserTint, lift);
           // The shell under this rake, capped below its floor, 1.5 SEP behind
