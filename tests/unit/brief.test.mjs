@@ -217,7 +217,7 @@ test("the documented brief template is the tool's output: its fence lints clean 
   assert.notEqual(text, fence, "the fence's address placeholder");
   assert.deepEqual(lintBrief(text), []);
   const order = (t) => t.split("\n").map((l) => (/^([A-Z][A-Z ]+?)(?: \(|:)/.exec(l) || [])[1]).filter(Boolean);
-  const full = { ...KIND_SPECS.TASK, ask: "a", askAt: "t", evidence: "e", profile: "p", skills: ["s"] };
+  const full = { ...KIND_SPECS.TASK, ask: "a", askAt: "t", evidence: "e", profile: "p", skills: ["s"], model: "sonnet", modelWhy: "w" };
   assert.equal(text.split("\n")[0], BRIEF_HEADER, "the fence opens with the tool's line 1");
   assert.deepEqual(order(splitLaunch(text).brief), order(splitLaunch(renderBrief(full)).brief), "the fence is in the tool's line order");
   assert.equal(splitLaunch(text).launch.split("\n")[0], "LAUNCH: (create_session metadata; not part of the sent text)", "the fence shows the LAUNCH: block the tool prints");
@@ -897,9 +897,10 @@ test("render SYNC: steward line, ADOPT, STANDING and ESCALATE lines; sync-worker
   assert.equal(lineOf(renderBrief({ ...SYNC_SPEC, kind: "ISSUE" }), "STANDING:"), undefined, "only a SYNC launch is standing");
 });
 
-test("SYNC spec refusals: a merged report moment, a cheaper model on a non-sync role", () => {
+test("SYNC spec refusals: a merged report moment, a cheaper model on a non-sync role without a modelWhy", () => {
   assert.deepEqual(missing(specProblems({ ...SYNC_SPEC, report: ["merged"] }).join(), ["merged"]), []);
-  assert.deepEqual(missing(specProblems({ ...SYNC_SPEC, env: "worker", role: "worker", model: "sonnet" }).join(), ["only a sentinel, doc or triage role"]), []);
+  assert.deepEqual(missing(specProblems({ ...SYNC_SPEC, env: "worker", role: "worker", model: "sonnet" }).join(), ['model "sonnet" needs modelWhy']), []);
+  assert.deepEqual(specProblems({ ...SYNC_SPEC, env: "worker", role: "worker", model: "sonnet", modelWhy: "a sync on the worker role" }), [], "any role on sonnet with a why (#10182)");
   assert.deepEqual(specProblems({ ...SYNC_SPEC, env: "worker" }), [], "role sync may run sonnet named explicitly");
 });
 

@@ -30,8 +30,11 @@ const CustomLiveries = (function () {
     // Import path too: null / non-object rows must not reach `liv.id` (#4651).
     const liveries = (Array.isArray(rows) ? rows : []).filter((liv) => liv && typeof liv === "object").map((liv) => {
       const original = liv.id;
-      if (!catalogIds.has(original) && !claimed.has(original)) { claimed.add(original); return liv; }
-      const stem = ((original || "custom") + "_imported").slice(0, 64);
+      // A missing, empty or non-string id is no identity at all: repair it like a
+      // collision, or the first idless row keeps `id: undefined` (#10147 m1).
+      const sound = typeof original === "string" && original !== "";
+      if (sound && !catalogIds.has(original) && !claimed.has(original)) { claimed.add(original); return liv; }
+      const stem = ((sound ? original : "custom") + "_imported").slice(0, 64);
       let id = stem, n = nextSuffix.get(stem) || 2;
       while (used.has(id)) {
         const suffix = "_" + n++;
@@ -39,7 +42,7 @@ const CustomLiveries = (function () {
       }
       nextSuffix.set(stem, n);
       used.add(id);
-      if (!remap.has(original)) remap.set(original, id);
+      if (sound && !remap.has(original)) remap.set(original, id);
       repaired++;
       return Object.assign({}, liv, { id });
     });

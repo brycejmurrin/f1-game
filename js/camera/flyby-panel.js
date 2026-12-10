@@ -226,22 +226,6 @@ function validateShots(list) {
   return bad;
 }
 
-/** The copyable blob. NAMED `FlybyShots` ON PURPOSE: bake-flyby.mjs refuses any
- *  other name, so a half-list pasted from somewhere else cannot silently
- *  replace the shipped DEFAULT (the interlock the lighting tuner learned). */
-function toBlob(list) {
-  const body = (list || []).map((s) => {
-    const pose = (p) => JSON.stringify(p);
-    return "  {\n" +
-      "    id: " + JSON.stringify(s.id) + ", dur: " + s.dur + ", ease: " + JSON.stringify(s.ease) + ",\n" +
-      "    eye: [" + pose(s.eye[0]) + ",\n          " + pose(s.eye[1]) + "],\n" +
-      "    look: [" + pose(s.look[0]) + ",\n           " + pose(s.look[1]) + "],\n" +
-      "    fov: [" + s.fov[0] + ", " + s.fov[1] + "],\n" +
-      "  }";
-  }).join(",\n");
-  return "window.FlybyShots = [\n" + body + "\n];";
-}
-
 /* THE SAVED LIST CARRIES THE MEANING IT WAS AUTHORED IN. apex26.flybyShots was
  * first written as a bare array while a `centre`/`landmark` bear was a WORLD
  * bearing and a corner's +x was its right. Both became relative (bear 0 = the
@@ -265,10 +249,22 @@ function fromSaved(saved) {
     ? Object.assign({}, s, { fov: s.fov.map((n) => clamp(n, FOV.min, FOV.max)) }) : s);
 }
 
+/** The saved list in `store`, or null: the one loader for FlybyPanel and FlybyEditor (#10151 m3). */
+function readSaved(store) {
+  let saved = null;
+  try { saved = store.get("flybyShots", null); } catch (_) { return null; }
+  if (!saved) return null;
+  const list = fromSaved(saved);
+  if (!list) { Log.warn("game", "saved flyby shots predate the current pose meaning — playing the shipped sequence"); return null; }
+  const bad = shotErrors(list);
+  if (bad.length) { Log.warn("game", "saved flyby shots unusable: " + bad[0]); return null; }
+  return clone(list);
+}
+
 const ops = {
   EASES, AT_KINDS, POSE_FIELDS, FIELD, FIELD_IDS, FOV, SLOTS, CORNER_NS, RANKS, SHOTS_VERSION, DUR,
-  clone, poseFields, fieldLabel, metricValue, switchPoseAt, uniqueId, blankShot, savedForm, fromSaved,
-  addShot, duplicateShot, deleteShot, moveShot, normaliseDurs, shotErrors, validateShots, toBlob,
+  clone, poseFields, fieldLabel, metricValue, switchPoseAt, uniqueId, blankShot, savedForm, fromSaved, readSaved,
+  addShot, duplicateShot, deleteShot, moveShot, normaliseDurs, shotErrors, validateShots,
 };
 
 let _camEdLoad = null;
@@ -302,16 +298,7 @@ function create(G) {
   Log.info("game", "FlybyPanel.create");
   const { store } = G;
   let /** @type {ReturnType<typeof FlybyEditor.create> | null} */ real = null, _apiLoader = null;
-  function loadSaved() {
-    let saved = null;
-    try { saved = store.get("flybyShots", null); } catch (_) { return null; }
-    if (!saved) return null;
-    const list = fromSaved(saved);
-    if (!list) { Log.warn("game", "saved flyby shots predate the current pose meaning — playing the shipped sequence"); return null; }
-    const bad = shotErrors(list);
-    if (bad.length) { Log.warn("game", "saved flyby shots unusable: " + bad[0]); return null; }
-    return clone(list);
-  }
+  function loadSaved() { return readSaved(store); }
   function ensure() {
     if (real) return Promise.resolve(real);
     return ensureCamEditor().then((ok) => {

@@ -4,13 +4,32 @@
 const FlybyEditor = (function () {
 "use strict";
 const {
-  clone, fromSaved, shotErrors, toBlob, savedForm, EASES, AT_KINDS, FIELD,
+  clone, readSaved, shotErrors, savedForm, EASES, AT_KINDS, FIELD,
   FIELD_IDS, FOV, SLOTS, CORNER_NS, RANKS, DUR, addShot, duplicateShot, deleteShot, moveShot,
   normaliseDurs, validateShots, switchPoseAt, poseFields, fieldLabel,
 } = FlybyPanel;
+// Optional keys the solver reads; bake-flyby.mjs render() emits the same (#10151 m2).
+const EXTRA_KEYS = ["roll", "sway", "when"];
+const extras = (s) => EXTRA_KEYS.filter((k) => s[k] !== undefined).map((k) => ", " + k + ": " + JSON.stringify(s[k])).join("");
+/** The copyable blob. NAMED `FlybyShots` ON PURPOSE: bake-flyby.mjs refuses any
+ *  other name, so a half-list pasted from somewhere else cannot silently
+ *  replace the shipped DEFAULT (the interlock the lighting tuner learned). */
+function toBlob(list) {
+  const body = (list || []).map((s) => {
+    const pose = (p) => JSON.stringify(p);
+    return "  {\n" +
+      "    id: " + JSON.stringify(s.id) + ", dur: " + s.dur + ", ease: " + JSON.stringify(s.ease) + extras(s) + ",\n" +
+      "    eye: [" + pose(s.eye[0]) + ",\n          " + pose(s.eye[1]) + "],\n" +
+      "    look: [" + pose(s.look[0]) + ",\n           " + pose(s.look[1]) + "],\n" +
+      "    fov: [" + s.fov[0] + ", " + s.fov[1] + "],\n" +
+      "  }";
+  }).join(",\n");
+  return "window.FlybyShots = [\n" + body + "\n];";
+}
+
 // ---- the panel ------------------------------------------------------------
 
-let _refresh = null;
+let /** @type {(() => void) | null} */ _refresh = null;
 
 function create(G) {
 Log.info("game", "FlybyEditor.create");
@@ -52,21 +71,9 @@ function persist() {
   catch (e) { Log.warn("game", "flyby shots did not save", e); }
 }
 
-/** The saved list, or null. Held to shotErrors() and not validateShots(): the
- *  solver normalises by the durations' own total, so a list nobody pressed
- *  NORMALISE on plays exactly as previewed and must not be thrown away.
- *  A COPY: store.get() hands out its cache object, and the panel edits its list
- *  in place — sharing it made game.js's flybyShots move under every slider. */
-function loadSaved() {
-  let saved = null;
-  try { saved = store.get("flybyShots", null); } catch (_) { return null; }
-  if (!saved) return null;
-  const list = fromSaved(saved);
-  if (!list) { Log.warn("game", "saved flyby shots predate the current pose meaning — playing the shipped sequence"); return null; }
-  const bad = shotErrors(list);
-  if (bad.length) { Log.warn("game", "saved flyby shots unusable: " + bad[0]); return null; }
-  return clone(list);
-}
+/** The saved list, or null — FlybyPanel.readSaved, the one loader game.js's
+ *  boot read uses too, so both hold a saved edit to the same rules. */
+function loadSaved() { return readSaved(store); }
 
 function ensure() { if (!shots) shots = loadSaved() || defaults(); return shots; }
 
@@ -608,6 +615,11 @@ function flash(btn, msg) {
 function setPose(end, r) {
   const s = ensure()[sel];
   if (!s || !r || !r.shot) return "";
+  // A view no pose inside the sliders can name (mid-straight, far from every
+  // corner) is refused here: saved, it made loadSaved() drop the whole edit (#10151 m1).
+  const held = (p) => [p, p];
+  const bad = shotErrors([{ id: "view", dur: 1, ease: "inOut", eye: held(r.shot.eye[0]), look: held(r.shot.look[0]), fov: [FOV.min, FOV.min] }]);
+  if (bad.length) return "This view cannot be held as a shot (" + bad[0].replace(/^shot 0 \(view\) /, "") + "). Fly nearer a corner or the start line.";
   s.eye[end] = r.shot.eye[0]; s.look[end] = r.shot.look[0];
   s.fov[end] = Math.min(FOV.max, Math.max(FOV.min, r.shot.fov[0]));   // the free camera flies 20-110°
   edited();
@@ -669,6 +681,6 @@ _refresh = () => { if (isOpen()) { refreshChips(); refreshRows(); } };
 return { openFlyby, closeFlyby, isOpen, setApiLoader, loadSaved, list: () => clone(ensure()) };
 }
 
-return { create, refresh: () => { if (_refresh) _refresh(); } };
+return { create, toBlob, EXTRA_KEYS, refresh: () => { if (_refresh) _refresh(); } };
 })();
 Object.freeze(FlybyEditor);
