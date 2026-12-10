@@ -2834,7 +2834,7 @@ const TLX = (function () {
       let fxQuadGeo = null;
       function getFxQuad() {
         if (!fxQuadGeo) {
-          fxQuadGeo = new THREE.BufferGeometry();
+          fxQuadGeo = new THREE.BufferGeometry(); _createUndo.push(fxQuadGeo.dispose.bind(fxQuadGeo));   // #10305
           fxQuadGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([
             -0.5, 0.02, -0.5, -0.5, 0.02, 0.5, 0.5, 0.02, 0.5, 0.5, 0.02, -0.5]), 3));
           fxQuadGeo.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1));
@@ -3629,7 +3629,7 @@ const TLX = (function () {
         if (fx && fx.mirrorGlassMaterial) {
           renderer.setRenderTarget(usePost ? post.sceneTarget() : softOutRT());
           if (!_glassProbeGeo) {
-            _glassProbeGeo = new THREE.BufferGeometry();
+            _glassProbeGeo = new THREE.BufferGeometry(); _createUndo.push(_glassProbeGeo.dispose.bind(_glassProbeGeo));   // #10305
             _glassProbeGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
             _glassProbeGeo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array([0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1]), 3));
             _glassProbeGeo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
