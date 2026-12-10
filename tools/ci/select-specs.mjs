@@ -1738,7 +1738,7 @@ export const CSS_LAYOUT_SPECS = [
   [/^css\/(tokens|responsive|components)\.css$/, [...HUD_LAYOUT, ...SHEET_LAYOUT, ...TITLE_LAYOUT, ...GARAGE_LAYOUT]],
 ];
 /** Sheets whose surface no phone-shape layout spec measures yet: the smoke (and menu-baseline where listed) only. */
-export const CSS_SMOKE_ONLY = /^css\/(a11y-loading|appearance-studio|career-experience|career|cockpit-preview|data|editor|experience|loading|photo-studio|player-tools|race-setup|save-health|select|track-detail|tuner|watch-transport)\.css$/;
+export const CSS_SMOKE_ONLY = /^css\/(appearance-studio|career-experience|career|cockpit-preview|data|editor|experience|loading|photo-studio|player-tools|race-setup|save-health|select|track-detail|tuner|watch-transport)\.css$/;
 
 function routesFor({ files: changed, before, after }, { scripts, impactPins, readyPr }) {
   // `routing` is what the group map, the source pins and the extras see. A css
