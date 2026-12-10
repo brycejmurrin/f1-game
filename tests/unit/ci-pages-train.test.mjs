@@ -436,7 +436,8 @@ test("pages-reuse-verdict.sh: same tree + a successful gate run, nothing else", 
   fs.writeFileSync(path.join(bin, "gh"),
     '#!/usr/bin/env bash\n[ "${FAKE_GH:-}" = fail ] && exit 1\nurl="$2"\n' +
     'case "$url" in */annotations*) id="${url%/annotations*}"; id="${id##*/}"; node -e \'const m=JSON.parse(process.env.FAKE_ANN||"{}");const v=m[process.argv[1]];console.log(JSON.stringify(v===undefined?[{title:"apex-guards",message:"mode=full base=none"}]:v))\' "$id"; exit "${FAKE_ANN_EXIT:-0}";;\n' +
-    '  */jobs*) id="${url%/jobs*}"; id="${id##*/}"; node -e \'const m=JSON.parse(process.env.FAKE_JOBS||"{}");console.log(JSON.stringify({jobs:m[process.argv[1]]||[]}))\' "$id"; exit "${FAKE_JOBS_EXIT:-0}";; esac\n' +
+    '  */attempts/1/jobs*) id="${url%/attempts/1/jobs*}"; id="${id##*/}"; node -e \'const m=JSON.parse(process.env.FAKE_JOBS||"{}");console.log(JSON.stringify({jobs:m[process.argv[1]]||[]}))\' "$id"; exit "${FAKE_JOBS_EXIT:-0}";;\n' +
+    '  */jobs*) exit 64;; esac\n' +
     'sha="${url#*head_sha=}"; sha="${sha%%&*}"\n' +
     'node -e \'const m=JSON.parse(process.env.FAKE_RUNS||"{}");console.log(JSON.stringify({workflow_runs:(m[process.argv[1]]||[]).map((r)=>({head_sha:process.argv[1],...r}))}))\' "$sha"\n');
   fs.chmodSync(path.join(bin, "gh"), 0o755);
@@ -445,13 +446,16 @@ test("pages-reuse-verdict.sh: same tree + a successful gate run, nothing else", 
   // smoke all ran and passed (a draft's sweeps and smoke are skipped).
   // The tree-only rows (guards halves + aggregator, unit plan, node suites,
   // driving model) are what a fast tier must show before it is fast_run.
-  const gateJobs = (prefix = "", over = {}) => [
+  const gateJobs = (prefix = "", over = {}, deferral = "skipped") => [
     ["CI", "success"], ["Per-circuit geometry sweeps", "success"], ["Selected specs (verdict)", "success"],
     ["Smoke (page boots, __apex responds) (1)", "success"], ["Structural guards", "success"],
     ["Structural guards (tooling A)", "success"], ["Structural guards (tooling B)", "success"],
     ["Pure-node unit suites (vm-a1)", "success"], ["Pure-node unit suites (page-a)", "success"], ["Pure-node unit suites (page-b)", "success"], ["Driving model (characterization traces)", "skipped"],
   ].map(([name, conclusion]) => ({ name: prefix + name, status: "completed", conclusion: name in over ? over[name] : conclusion,
-    ...(name === "Structural guards (tooling A)" ? { id: 500 } : {}) }));
+    ...(name === "Structural guards (tooling A)" ? { id: 500 } : {}),
+    ...(name === "Selected specs (verdict)" && deferral !== null
+      ? { steps: [{ name: "Selected legs deferred to the merge train", conclusion: deferral }] } : {}),
+  }));
   const fullJobs = {
     7: gateJobs(),
     // Pages run 3112 (37689226760): smoke-only, sweeps/selection/guards skipped.
@@ -471,6 +475,9 @@ test("pages-reuse-verdict.sh: same tree + a successful gate run, nothing else", 
     21: gateJobs("", { "Pure-node unit suites (page-a)": null, "Pure-node unit suites (page-b)": null }).map((j) => (j.conclusion === null ? { ...j, status: "in_progress" } : j)),
     // A fast tier whose aggregator has not been created yet (its halves still run).
     22: gateJobs("").filter((j) => j.name !== "Structural guards"),
+    // A green pre-board says nothing about the selected legs left for the train.
+    23: gateJobs("", {}, "success"),
+    24: gateJobs("", {}, null),
   };
   const run = (over) => ({ id: 7, run_attempt: 1, status: "completed", conclusion: "success", path: ".github/workflows/ci.yml", event: "pull_request", head_branch: "feature", html_url: "https://example.test/run/7", ...over });
   const verdict = (sha, runs, env = {}) => Object.fromEntries(cp.execFileSync("bash", [script, sha], {
@@ -480,6 +487,10 @@ test("pages-reuse-verdict.sh: same tree + a successful gate run, nothing else", 
 
   assert.deepEqual(verdict(M2, { [D]: [run()] }), { reuse: "true", source: D, run: "https://example.test/run/7" },
     "merge with a parent's exact tree + that parent's green PR run: reuse");
+  assert.equal(verdict(M2, { [M2]: [run({ id: 23 })] }).reuse, "false",
+    "even an exact-tree green run must rerun the gate if it deferred selected legs after pre-board");
+  assert.equal(verdict(M2, { [D]: [run({ id: 24 })] }).reuse, "false",
+    "unreadable selected verdict steps cannot prove that the attempt ran the complete selected gate");
   assert.equal(verdict(M3, { [D]: [run()] }).reuse, "false",
     "a tree-identical merge after a workflow/selection change and revert must rerun the gate");
   assert.equal(verdict(M2, { [D]: [run({ event: "push" })] }).reuse, "true", "a branch push run counts too");
@@ -554,6 +565,8 @@ test("pages-reuse-verdict.sh: same tree + a successful gate run, nothing else", 
     message: `mode=${mode} base=${base}${tree === null ? "" : ` tree=${tree}`}` }] }) });
   assert.deepEqual(verdict(M1, { [B]: [run()] }, onBase(C)), { reuse: "true", source: B, run: "https://example.test/run/7" },
     "a behind PR whose green full run recorded base M1^1 and M1's tree: the merge ref was these bytes, reuse");
+  assert.equal(verdict(M1, { [B]: [run({ id: 23 })] }, onBase(C)).reuse, "false",
+    "an exact merge-ref tree and full guards cannot make a deferred selected verdict reusable");
   assert.equal(verdict(M1, { [B]: [run()] }, onBase(C, "full", git("rev-parse", `${B}^{tree}`))).reuse, "false",
     "the right base with another recorded tree is another tree: the gate runs");
   assert.equal(verdict(M1, { [B]: [run()] }, onBase(C, "full", null)).reuse, "false",

@@ -896,7 +896,8 @@ export function createExtras(ctx) {
   const JOB_RESULT_CAP = 5 * 1024 * 1024;
   const JOB_EVIDENCE = {
     capture_set: { report: out => /^artifacts\/capture-sets\/[0-9a-f-]{36}\/capture-set\.json$/.test(out.report ?? "") ? out.report : null },
-    capture_shot: { capture: out => /^artifacts\/shot-jobs\/[a-z0-9_-]+\.png$/.test(out.artifact ?? "") ? out.artifact : null },
+    capture_shot: { capture: out => typeof out.artifact === "string" &&
+      /^artifacts\/shot-jobs\/[a-z0-9_-]+\.png$/.test(out.artifact) ? out.artifact : null },
     hud_shot: { shot: (out) => out.cells?.[0]?.shot, report: (out) => out.report },
     hud_survey: { findings: (out) => out.findingsMd, report: (out) => out.report },
     hud_mock: { index: (out) => out.index, report: (out) => out.report },
@@ -951,7 +952,7 @@ export function createExtras(ctx) {
     const select = JOB_EVIDENCE[kind]?.[role];
     const type = EVIDENCE_TYPES[role];
     if (!select || !type) return null;
-    const dir = evidencePath(role === "capture" ? "artifacts/shot-jobs" : out.out);
+    const dir = evidencePath(out.out);
     const file = evidencePath(select(out));
     if (!dir || !file || path.extname(file).toLowerCase() !== type.ext) return null;
     const rel = path.relative(dir, file);
@@ -968,6 +969,27 @@ export function createExtras(ctx) {
       } else if (!text.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) return null;
       return { ...meta, bytes, text };
     } catch { return null; }
+  }
+  const matchesCaptureFingerprint = (bytes, receipt) => bytes.length === receipt?.bytes &&
+    createHash("sha256").update(bytes).digest("hex") === receipt.sha256;
+  function singleFrameEvidence(job, out) {
+    if (out?.ok !== true) return null;
+    const pinned = Object.hasOwn(out, "evidence");
+    const artifact = JOB_EVIDENCE.capture_shot.capture(out);
+    const registered = job.argv?.[6];
+    if (!artifact || typeof registered !== "string" || path.resolve(ROOT, registered) !== path.resolve(ROOT, artifact)) return null;
+    const file = evidencePath(artifact);
+    if (!file || file !== path.resolve(fs.realpathSync(ROOT), artifact)) return null;
+    const type = EVIDENCE_TYPES.capture;
+    const bytes = readEvidenceBytes(file, type.limit);
+    if (!bytes) return null;
+    if (pngBytesProblem(bytes)) return pinned ? { changed: true } : null;
+    if (pinned && (!matchesCaptureFingerprint(bytes, out.evidence) ||
+        bytes.readUInt32BE(16) !== out.width || bytes.readUInt32BE(20) !== out.height)) return { changed: true };
+    return {
+      name: path.basename(file), mimeType: type.mimeType, description: type.description, size: bytes.length, bytes, file,
+      ...(pinned ? { sha256: out.evidence.sha256, provenance: "producer-verified" } : { provenance: "legacy-unpinned" }),
+    };
   }
   const hasJobEvidence = (job) => Object.hasOwn(JOB_EVIDENCE, job.kind) &&
     (job.state === "done" || (job.kind === "capture_set" && ["failed", "cancelled"].includes(job.state)));
@@ -1144,8 +1166,11 @@ export function createExtras(ctx) {
         if (evidenceOut) {
           const terminal = j.kind === "capture_set" ? captureSetTerminalEvidence(j, evidenceOut) : null;
           for (const role of Object.keys(JOB_EVIDENCE[j.kind])) {
-            const evidence = j.kind === "capture_set" ? terminal?.report : jobEvidence(j.kind, evidenceOut, role);
+            const evidence = j.kind === "capture_set" ? terminal?.report : role === "capture"
+              ? singleFrameEvidence(j, evidenceOut) : jobEvidence(j.kind, evidenceOut, role);
             if (!evidence) continue;
+            if (role === "capture") v.captureEvidence = evidence.changed ? "changed" : evidence.provenance;
+            if (evidence.changed) continue;
             const { name, mimeType, description, size } = evidence;
             links.push({ type: "resource_link", uri: jobEvidenceUri(j.id, role), name, mimeType, description, size });
             if (role === "capture") capture = evidence;
@@ -1175,9 +1200,11 @@ export function createExtras(ctx) {
       if (image === true || capture.size <= previewLimit) {
         result.content.push({ type: "image", data: capture.bytes.toString("base64"), mimeType: "image/png" });
       } else {
-        const preview = evidencePath(`${v.out.artifact}.preview.jpg`);
-        const bytes = preview && path.dirname(preview) === path.dirname(capture.file) ? readEvidenceBytes(preview, previewLimit) : null;
-        if (bytes?.[0] === 0xff && bytes?.[1] === 0xd8) {
+        const expected = `${capture.file}.preview.jpg`;
+        const preview = evidencePath(expected);
+        const bytes = preview === expected ? readEvidenceBytes(preview, previewLimit) : null;
+        if (bytes?.[0] === 0xff && bytes?.[1] === 0xd8 &&
+            (!capture.sha256 || matchesCaptureFingerprint(bytes, v.out.evidence?.preview))) {
           result.content.push({ type: "image", data: bytes.toString("base64"), mimeType: "image/jpeg" });
         }
       }
@@ -1195,7 +1222,8 @@ export function createExtras(ctx) {
       return cell ? captureSetPng(j, terminal.out, cell) : null;
     }
     if (cellId !== undefined || !Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
-    const evidence = jobEvidence(j.kind, readJobEvidenceOutput(j), role);
+    const out = readJobEvidenceOutput(j);
+    const evidence = role === "capture" ? singleFrameEvidence(j, out) : jobEvidence(j.kind, out, role);
     return evidence ? { ...evidence, uri: jobEvidenceUri(j.id, role) } : null;
   }
   function resolveJobEvidence(jobId, role, cellId) {
@@ -1272,7 +1300,7 @@ export function createExtras(ctx) {
     if (!evidence) return refuse("job_evidence_unavailable", "No verified evidence for this job and role.",
       "Check apex_job_status with just the jobId for completed evidence links.");
     if (evidence.changed) return refuse("job_evidence_changed", "Capture PNG no longer matches its verified receipt.",
-      "Re-capture the cell to obtain new verified evidence.");
+      cellId === undefined ? "Capture another frame to obtain new verified evidence." : "Re-capture the cell to obtain new verified evidence.");
     const currentVersion = evidence.sha256 ? `sha256:${evidence.sha256}` : evidenceVersion(evidence.bytes);
     if (version !== undefined && version !== currentVersion) {
       return refuse("job_evidence_changed", "Job evidence changed since the previous page.", "Restart at offset 0 without the previous version.");
@@ -1283,6 +1311,7 @@ export function createExtras(ctx) {
     const end = offset + page.length;
     return toolResult({ ok: true, jobId: j.id, evidence: { role, ...(checkpoint ? { checkpoint } : { uri: evidence.uri }), name: evidence.name,
       ...(cellId === undefined ? {} : { cellId, width: evidence.width, height: evidence.height }),
+      ...(j.kind === "capture_shot" && { provenance: evidence.provenance }),
       mimeType: evidence.mimeType, encoding: "base64", version: currentVersion, offset, bytes: page.length, totalBytes,
       nextOffset: end < totalBytes ? end : null, data: page.toString("base64") } });
   }
@@ -1820,7 +1849,8 @@ export function createExtras(ctx) {
       if (survivors === 0) releaseJobLock(j);
     } else if (j.state === "cancelled") survivors = 0;
     const view = jobView(j);
-    const cleanupUnverified = managedCaptureSet(j) && view.cleanupPending;
+    // Zero tracked survivors does not verify a managed browser lease.
+    const cleanupUnverified = apexJobUsesBrowser(j.kind) && view.cleanupPending;
     return toolResult({ ok: !cleanupUnverified && (survivors == null || survivors === 0), ...view, survivors,
       ...(cleanupUnverified && { error: "job_cleanup_unverified" }) });
   }

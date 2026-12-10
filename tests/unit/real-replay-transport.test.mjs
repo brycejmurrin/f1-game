@@ -866,7 +866,7 @@ for (const entry of ["watch-first", "vr-first"]) {
   }
 }
 
-test("WATCH AUTO and highlight cuts retain XR cockpit, then resume the WATCH owner", () => {
+test("WATCH AUTO tick retains XR cockpit, then resumes the WATCH owner", () => {
   const h = cameraOwnersFixture();
   h.watch(); h.enter();
   assert.equal(vm.runInContext("XrBoot.comfort()", h.ctx), true, "actual XR binding is presenting");
@@ -884,6 +884,49 @@ test("WATCH AUTO and highlight cuts retain XR cockpit, then resume the WATCH own
   h.replay.stop();
   assert.equal(h.current(), "far");
 });
+
+for (const entry of ["WATCH tick", "HIGHLIGHTS seek"]) {
+  test(`${entry} checks AUTO, XR suspension, and manual takeover in order`, () => {
+    const trace = [];
+    let presenting = false;
+    const { replay, G, options } = transportReplay({ XrBoot: { comfort: () => { trace.push("XR"); return presenting; } } });
+    const reel = entry === "HIGHLIGHTS seek";
+    options.script.passes = reel ? [{ t: 10, by: 2, over: 1 }] : [];
+    options.traces.cars = { 1: line(0, 50, 0, 0, 30), 2: line(0, 45, 0, 0, 30) };
+    replay.start({ ...options, reel, tower: false });
+    let mode = G.camMode;
+    Object.defineProperty(G, "camMode", { get: () => { trace.push("camera"); return mode; }, set: (value) => { mode = value; } });
+    const initial = replay.status().broadcast;
+    const visit = (sameItem = false) => {
+      trace.length = 0;
+      if (!reel) replay.tick(0.25);
+      else if (sameItem) replay.seek(4);
+      else replay.seekEvent(0);
+      const { cuts, manual, shot } = replay.status().broadcast;
+      return { reads: [...trace], cuts: cuts - initial.cuts, manual, shot };
+    };
+
+    replay.setLocked(true);
+    presenting = true;
+    mode = 0;   // XR's cockpit differs from the director's last selected mode.
+    const locked = visit();
+    replay.setLocked(false);
+    const suspended = visit();
+    presenting = false;
+    mode = 1;   // The restored owner can differ from the camera last selected by AUTO.
+    const released = visit(true);
+    mode = 2;   // A subsequent viewer change is manual, even inside the minimum shot time.
+    const manual = visit();
+
+    assert.deepEqual({ locked, suspended, released, manual }, {
+      locked: { reads: [], cuts: 0, manual: false, shot: initial.shot },
+      suspended: { reads: ["XR"], cuts: 0, manual: false, shot: initial.shot },
+      released: { reads: ["XR", "camera", "camera"], cuts: 0, manual: false, shot: "side" },
+      manual: { reads: ["XR", "camera", "camera"], cuts: 0, manual: true, shot: "heli" },
+    });
+    replay.stop();
+  });
+}
 
 test("WATCH restart under XR replaces only its own token and preserves manual WATCH controls", () => {
   const h = cameraOwnersFixture();

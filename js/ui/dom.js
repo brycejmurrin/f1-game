@@ -171,6 +171,9 @@ const Dom = (function () {
   // leader ("—"), a non-number null. HUD form: HudReadouts.fmtGap.
   const fmtGap = (v) => typeof v === "string" ? v : typeof v !== "number" || !isFinite(v) ? null : v > 0 ? "+" + v.toFixed(3) : "—";
 
+  // Signed overlap on one axis: zero for touching edges, negative for a gap.
+  const overlapLength = (aStart, aEnd, bStart, bEnd) => Math.min(aEnd, bEnd) - Math.max(aStart, bStart);
+
   // The desktop tier: body.desktop, the one class every HUD and settings branch keys on.
   // `d` defaults to the page document (a module that was handed its own document passes it).
   // Null-guarded: no document, no body or no classList reads as not desktop.
@@ -318,6 +321,6 @@ const Dom = (function () {
     return b;
   }
 
-  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop, safeInsets, FOCUSABLE, oneOf, paintPressed, rovingStep, nextEnabledIndex, armConfirm, armSlot, skipButton };
+  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, overlapLength, isDesktop, safeInsets, FOCUSABLE, oneOf, paintPressed, rovingStep, nextEnabledIndex, armConfirm, armSlot, skipButton };
 })();
 Object.freeze(Dom);

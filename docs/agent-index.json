@@ -5305,6 +5305,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tlx-warmprobe.js",
+      "global": "TLXWarmProbe",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tlx-xr.js",
       "global": "TLXXr",
       "roster": "DEFERRED:three"

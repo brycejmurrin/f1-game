@@ -26,6 +26,7 @@
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { completeSweepGroup, JOB_PREFIX, sweepJobsByGroup } from "./lib/tip-sweep-jobs.mjs";
 
 export const LABEL = "deploy:red";
 /** The workflows the alarm judges, by file name, and the run events that judge the tip. */
@@ -34,7 +35,7 @@ export const WATCHED = Object.freeze({
   "ci.yml": { events: ["schedule"], label: false },
   // The tip sweep (#7907): its verdict is its `sweep <group>` jobs, not the run's conclusion (a sweep that planned
   // nothing ran no group and says nothing; a failed plan job is the sweep's own fault, not the tip's).
-  "tip-sweep.yml": { events: ["schedule", "workflow_dispatch"], label: false, sweepJobs: "sweep " },
+  "tip-sweep.yml": { events: ["schedule", "workflow_dispatch"], label: false, sweepJobs: JOB_PREFIX },
 });
 /** The bot login this job posts as; with the repository owner, the only authors whose bulletins count. */
 export const BULLETIN_BOT = "github-actions[bot]";
@@ -100,7 +101,8 @@ export function decide({ run, deployBranch, repo, comments = [], labels = [], jo
       return { action: "inconclusive", label: null, workflow: wf,
         reason: `INCONCLUSIVE: ${wf} run ${run.id} on ${sha8(run.head_sha)}: ${red.map((j) => j.name).join(", ")} timed out with 0 failed (not a tip verdict)` };
     }
-    conclusion = red.length ? "failure" : swept.length === named.length ? "success" : "cancelled";
+    const complete = [...sweepJobsByGroup(named)].every(([group, rows]) => completeSweepGroup(group, rows));
+    conclusion = red.length ? "failure" : complete && swept.length === named.length ? "success" : "cancelled";
   }
   const hasLabel = (labels || []).includes(LABEL);
   if (RED.has(conclusion)) {

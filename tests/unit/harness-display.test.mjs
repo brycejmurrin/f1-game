@@ -380,6 +380,24 @@ test("graceful Browser close closes the supported process owner too", async () =
   assert.deepEqual(calls, ["finished", "owner"]);
 });
 
+test("tools/serve.mjs: a following flag does not provide a missing option value", async () => {
+  const { parseServeArgs } = await import("../../tools/serve.mjs");
+  assert.deepEqual(parseServeArgs(["--host", "--help"]), { error: "--host needs a value" });
+  assert.deepEqual(parseServeArgs(["--host", "-h"]), { error: "--host needs a value" });
+  assert.deepEqual(parseServeArgs(["--host", "--port=3000"]), { error: "--host needs a value" });
+  assert.deepEqual(parseServeArgs(["--port", "--host", "localhost"]), { error: "--port needs a value" });
+  assert.deepEqual(parseServeArgs(["--port", "-1"]), { error: "--port must be 0-65535, got -1" });
+  assert.deepEqual(parseServeArgs(["--host=::1", "--port", "0"]), { port: 0, host: "::1", help: false });
+  assert.deepEqual(parseServeArgs(["--host", "localhost", "--port=3000"]), { port: 3000, host: "localhost", help: false });
+  assert.throws(() => execFileSync(process.execPath, ["tools/serve.mjs", "--host", "--port=3000"], {
+    encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+  }), {
+    status: 2,
+    stdout: "",
+    stderr: "serve: --host needs a value\nusage: node tools/serve.mjs [--port 3456] [--host 127.0.0.1]\n",
+  });
+});
+
 // tools/serve.mjs replaces `npx serve -l 3456 .`, which leaked one open file per 304 and died
 // with EMFILE after ~20k conditional requests in a long browser session (2026-11 live-play audit).
 test("tools/serve.mjs: 500 conditional GETs leave the open-file count flat; argv is strict", async () => {

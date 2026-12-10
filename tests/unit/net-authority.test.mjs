@@ -38,6 +38,7 @@ import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
 import { fakeG, netStubG } from "../helpers/fake-g.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { gameModesGlobal } from "../helpers/game-modes-vm.mjs";
 
 seedLogGlobal();
@@ -826,6 +827,120 @@ test("QualiNet: a peer entry never replaces the local player's time; NO TIME is 
   assert.equal(m.get("alpha:0"), 80, "our own lap, never the peer's");
   assert.equal(m.get("bravo:1"), Infinity, "NO TIME reaches quali-model as Infinity");
   assert.equal(m.get("chase:0"), 70);
+});
+
+function qualiReportHarness(netPlay, netLobby, trace) {
+  let time = 400;
+  const QualiNet = vm.runInNewContext(src("js/race/quali-net.js") + ";QualiNet", {
+    performance: { now() { trace.push("performance.now"); return time; } },
+  }, { filename: absSrc("js/race/quali-net.js") });
+  const q = QualiNet.create({
+    getNetPlay() { trace.push("getNetPlay"); return netPlay; },
+    getNetLobby() { trace.push("getNetLobby"); return netLobby; },
+    now() { throw new Error("the gate clock is only for start gating"); },
+  });
+  return { q, setTime(value) { time = value; } };
+}
+
+for (const [report, method, args, result] of [
+  ["reportQuali", "reportQuali", ["alpha:0", Infinity], false],
+  ["reportLive", "reportQualiLive", ["alpha:0", 15, 0.25], undefined],
+]) {
+  const reads = report === "reportLive"
+    ? ["getNetPlay", "getNetLobby", "performance.now"] : ["getNetPlay", "getNetLobby"];
+
+  test(`QualiNet ${report}: the active transport keeps its receiver, arity and return value`, () => {
+    const trace = [];
+    let calls = 0;
+    const netPlay = {
+      get active() {
+        trace.push("active:get");
+        return function () {
+          trace.push("active:call");
+          assert.equal(this, netPlay);
+          assert.equal(arguments.length, 0);
+          return true;
+        };
+      },
+      get [method]() {
+        trace.push("transport:get");
+        return function (...sent) {
+          trace.push("transport:call");
+          calls++;
+          assert.equal(this, netPlay);
+          assert.deepEqual(sent, args);
+          return result;
+        };
+      },
+    };
+    const netLobby = { get [method]() { throw new Error("the lobby must not be consulted"); } };
+    const { q } = qualiReportHarness(netPlay, netLobby, trace);
+    assert.equal(q[report](...args), result);
+    assert.equal(calls, 1);
+    assert.deepEqual(trace, [...reads, "active:get", "active:get", "active:call",
+      "transport:get", "transport:get", "transport:call"]);
+  });
+
+  test(`QualiNet ${report}: an inactive or missing transport method can use the lobby`, () => {
+    const trace = [];
+    const netPlay = {
+      active() { trace.push("active"); return true; },
+      get [method]() { trace.push("transport:get"); return undefined; },
+    };
+    const netLobby = {
+      get [method]() {
+        trace.push("lobby:get");
+        return function (...sent) {
+          assert.equal(this, netLobby);
+          assert.deepEqual(sent, args);
+          trace.push("lobby:call");
+          return result;
+        };
+      },
+    };
+    let harness = qualiReportHarness(netPlay, netLobby, trace);
+    assert.equal(harness.q[report](...args), result);
+    assert.deepEqual(trace.splice(0), [...reads, "active", "transport:get", "lobby:get", "lobby:get", "lobby:call"]);
+    netPlay.active = () => { trace.push("inactive"); return false; };
+    harness = qualiReportHarness(netPlay, netLobby, trace);
+    assert.equal(harness.q[report](...args), result);
+    assert.deepEqual(trace.splice(0), [...reads, "inactive", "lobby:get", "lobby:get", "lobby:call"]);
+    harness = qualiReportHarness(null, null, trace);
+    assert.equal(harness.q[report](...args), false);
+    assert.deepEqual(trace, reads);
+  });
+}
+
+test("QualiNet reportLive: the 400 ms throttle advances before a throwing sender can re-enter", () => {
+  const trace = [];
+  const senderError = new Error("send failed");
+  const args = ["alpha:0", 15, 0.25];
+  let sent = 0;
+  const netPlay = {
+    active() { trace.push("active"); return true; },
+    reportQualiLive() {
+      trace.push("send");
+      if (++sent > 1) return true;
+      assert.equal(q.reportLive(...args), false);
+      throw senderError;
+    },
+  };
+  const netLobby = { get reportQualiLive() { throw new Error("must not fall back after a throw"); } };
+  const { q, setTime } = qualiReportHarness(netPlay, netLobby, trace);
+  const reads = ["getNetPlay", "getNetLobby", "performance.now"];
+  setTime(399);
+  assert.equal(q.reportLive(...args), false);
+  assert.deepEqual(trace.splice(0), reads);
+  setTime(400);
+  assert.throws(() => q.reportLive(...args), (error) => error === senderError);
+  assert.deepEqual(trace.splice(0), [...reads, "active", "send", ...reads]);
+  assert.equal(q.reportLive(...args), false);
+  setTime(799);
+  assert.equal(q.reportLive(...args), false);
+  assert.deepEqual(trace.splice(0), [...reads, ...reads]);
+  setTime(800);
+  assert.equal(q.reportLive(...args), true);
+  assert.deepEqual(trace, [...reads, "active", "send"]);
 });
 
 function qualiGateHarness({ role = "host", rivals = ["beta:0"] } = {}) {

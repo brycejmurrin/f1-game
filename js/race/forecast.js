@@ -128,7 +128,7 @@ const Forecast = (function () {
    *    arc     the live WeatherArc arc ({from,to,dur,t,w0?,wetIn?}), or null;
    *    plan    the MIXED plan {to, dur} before the green (with `from`, the chip's weather) when no arc is armed;
    *    raceT   the shared race clock (s) — `at` is stated on it; defaults to the arc's own elapsed time;
-   *    lapS    an expected lap time (s); lap / lapPos the car's lap and fraction through it, to place events;
+   *    lapS    an expected lap time (s); lap / lapPos the car's lap and fraction through it (lap 1 at the start for a preview);
    *    seed    the sim seed solo, 0 in a friend race; rainAt  an override for the rain onset (arc seconds);
    *    where   the sectors a local shower is over now (1-based), when the arc carries a rain cell;
    *    wetNow  the live lap-mean wetness, used in place of the global mirror for such an arc }.
@@ -142,7 +142,7 @@ const Forecast = (function () {
     else return null;
     const raceT = Number.isFinite(o.raceT) ? o.raceT : elapsed;
     const lapS = o.lapS > 0 ? o.lapS : 0;
-    const lap = (o.lap | 0) || 0, lapPos = Math.min(1, Math.max(0, +o.lapPos || 0));
+    const lap = (o.lap ?? 1) | 0, lapPos = Math.min(1, Math.max(0, +o.lapPos || 0));
     const w0 = typeof a.w0 === "number" ? a.w0 : wetOf(a.from);
     const base = [o.seed >>> 0 || 0, a.from, a.to, Math.round(a.dur || 0), Math.round(w0 * 1000)].join("|");
     const events = [];

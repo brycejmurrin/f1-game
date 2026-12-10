@@ -24,6 +24,34 @@ test("importer imports without fetching, and help/invalid options are validated 
   assert.throws(() => project([[1, 2], [NaN, 3], [4, 5]]), /coordinates/);
 });
 
+test("importer preserves a valid triangle and removes its closing duplicate", () => {
+  const triangle = [[0, 0], [0.001, 0], [0.001, 0.001], [0, 0]];
+  assert.deepEqual(project(triangle), { len: 380, pts: [[55.7, -55.7], [-55.7, -55.7], [-55.7, 55.7]] });
+});
+
+test("importer rejects paths that collapse after projecting or rounding the length", () => {
+  const twoPoints = [[0, 0], [0.001, 0], [0, 0]];
+  const roundedDuplicate = [[0, 0], [0.001, 0], [0.00100001, 0], [0, 0]];
+  const roundsToZeroLength = [[0, 0], [0.0000009, 0], [0.0000018, 0], [0, 0]];
+  for (const ring of [twoPoints, roundedDuplicate, roundsToZeroLength]) {
+    assert.throws(() => project(ring), /projected circuit path/i, JSON.stringify(ring));
+  }
+});
+
+test("importer CLI exits unsuccessfully without emitting a collapsed path", (t) => {
+  const source = path.join(fixture(t), "collapsed.geojson");
+  fs.writeFileSync(source, JSON.stringify({ type: "FeatureCollection", features: [{
+    type: "Feature",
+    properties: { id: "collapsed" },
+    geometry: { type: "LineString", coordinates: [[0, 0], [0.001, 0], [0, 0]] },
+  }] }));
+  const result = cli("tools/track/import-circuit-path.mjs", ["--source", source, "--json", "bad:collapsed"]);
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stdout, "");
+  assert.equal(result.stderr.trim(),
+    "import-circuit-path: Projected circuit path needs at least three distinct vertices and a positive finite length");
+});
+
 test("self-check error ignores a constant shift and a differing vertex count", () => {
   const ring = [[0, 0], [100, 0], [200, 50], [200, 150], [100, 200], [0, 150]];
   const shifted = ring.map(([x, z]) => [x, z - 3.5]);
