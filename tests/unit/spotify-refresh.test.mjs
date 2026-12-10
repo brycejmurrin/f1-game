@@ -559,6 +559,66 @@ test("a second 401 after the forced refresh is returned, not retried forever", a
   assert.equal(got.httpStatus, 401);
 });
 
+test("Spotify deadlines preserve the poll signal across 401 retry and hand each timer to its owner", async () => {
+  const timers = new Map();
+  let timerId = 0;
+  const globals = {
+    AbortController,
+    setTimeout(fn, ms) { timers.set(++timerId, { fn, ms }); return timerId; },
+    clearTimeout(id) { timers.delete(id); },
+  };
+  const polls = [];
+  let exchange;
+  const { SpotifyMusic } = load((url, opts) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/me/player")) return new Promise((reply) => { polls.push({ opts, reply }); });
+    if (path === "/api/token") return new Promise((reply) => { exchange = { opts, reply }; });
+    return Promise.resolve(jsonResponse({ devices: [], items: [] }));
+  }, { disk: [[TOKEN_KEY, liveToken("revoked")]], globals });
+
+  await SpotifyMusic.connect();
+  const [first] = polls;
+  const [firstHeader] = timers.keys();
+  assert.equal(polls.length, 1);
+  assert.deepEqual([...timers.values()].map(({ ms }) => ms), [15000]);
+  assert.equal(bearer(first.opts), "Bearer revoked");
+  first.reply(jsonResponse({}, 401));
+  await settle();
+  const [tokenDeadline] = timers.keys();
+  assert.notEqual(tokenDeadline, firstHeader);
+  assert.equal(timers.size, 1, "clear the first header timer before refreshing");
+  assert.notEqual(exchange.opts.signal, first.opts.signal, "refresh owns a separate signal");
+
+  let finishToken;
+  const tokenBody = new Promise((resolve) => { finishToken = resolve; });
+  exchange.reply({ status: 200, json: () => tokenBody });
+  await settle();
+  assert.equal(timers.size, 2, "the token request deadline survives headers and overlaps its body deadline");
+  assert.ok(timers.has(tokenDeadline));
+  finishToken({ access_token: "fresh", expires_in: 3600 });
+  await settle();
+  const retry = polls[1];
+  const [retryHeader] = timers.keys();
+  assert.equal(polls.length, 2);
+  assert.equal(timers.size, 1, "both token deadlines clear by the time retry headers are pending");
+  assert.ok(retryHeader > tokenDeadline);
+  assert.equal(bearer(retry.opts), "Bearer fresh");
+  assert.equal(retry.opts.signal, first.opts.signal, "the poll's exact signal reaches the retry");
+
+  const stalledBody = new Promise(() => {});
+  retry.reply({ status: 200, ok: true, json: () => stalledBody });
+  await settle();
+  assert.equal(timers.has(retryHeader), false);
+  const [bodyDeadline] = timers.values();
+  assert.equal(timers.size, 1, "only the poll body deadline remains after retry headers");
+  assert.equal(bodyDeadline.ms, 15000);
+  bodyDeadline.fn();
+  await settle();
+  assert.equal(first.opts.signal.aborted, true, "the body deadline aborts the poll's original controller");
+  assert.equal(exchange.opts.signal.aborted, false);
+  assert.equal(timers.size, 0);
+});
+
 test("the now-playing poll waits out a 429's Retry-After", async () => {
   const intervals = [];
   let polls = 0, limited = true;

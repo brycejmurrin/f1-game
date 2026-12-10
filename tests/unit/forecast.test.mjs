@@ -297,7 +297,7 @@ test("source: the engineer reads Forecast through a typeof guard, and the lap-co
 });
 
 
-test("the real derived local-shower preview equals the green forecast without arming race state", () => {
+test("the real derived local-shower preview counts from lap 1 without arming race state", () => {
   const local = load();
   for (const file of ["js/core/hash32.js", "js/race/rain-cells.js"])
     vm.runInContext(read(file).replace(/^const\b/gm, "var"), local, { filename: absSrc(file) });
@@ -310,10 +310,18 @@ test("the real derived local-shower preview equals the green forecast without ar
   const preview = wa.previewArc();
   assert.ok(preview.cell, "real Hash32 seed derives a local shower");
   assert.equal(wa.arc, null, "preview does not arm weather");
-  const before = local.Forecast.compute({ arc: preview, seed: 20, lapS: 7004 / 45 });
+  const lapS = G.track.total / 45;
+  const before = local.Forecast.compute({ arc: preview, seed: 20, lapS });
   const armed = wa.startChangeable(0);
-  const green = local.Forecast.compute({ arc: armed, seed: 20, lapS: 7004 / 45 });
-  assert.deepEqual(plain(before.events), plain(green.events));
-  assert.ok(before.events.some(e => e.kind === "rain"));
-  assert.ok(!before.events.some(e => e.kind === "heavy"), "local shower never promises global full wets");
+  const openingLap = local.Forecast.compute({ arc: armed, seed: 20, lapS, lap: 1 });
+  const grid = local.Forecast.compute({ arc: armed, seed: 20, lapS, lap: 0 });
+  assert.deepEqual(plain(before.events), plain(openingLap.events));
+  assert.equal(before.text, openingLap.text);
+  assert.equal(before.events.length, 1, "local shower never promises global full wets");
+  const [rain] = before.events;
+  assert.equal(rain.kind, "rain");
+  assert.equal(rain.in, 216, "the rain ETA falls in the second lap");
+  assert.equal(rain.lap, 2);
+  assert.equal(grid.events[0].in, rain.in);
+  assert.equal(grid.events[0].lap, 1, "an explicit grid lap retains the live lap offset");
 });

@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { createHash } from "node:crypto";
+import { load as loadGarageHi } from "../helpers/garage-hi-harness.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -576,4 +577,25 @@ test("a throw on the 3rd crew-service upload frees the first two", () => {
   const rig = Service.create(gfx, nose, frontJack, [1, 0, 0]);
   assert.equal(made.length, 6); assert.equal(freed.length, 0);
   assert.equal(Service.free(rig, gfx), 6);
+});
+
+test("workshop crew uploads ordered geometry with independent arrays in High and Extreme (#9767)", () => {
+  const expected = [
+    ["High", false, "b1ec5b9994d3211d973d4d8380d27ca0b31eb084f2969af7a5fe52cc3f869e83"],
+    ["Extreme", true, "4c12e8a38fa5258cc6a893f0d1f5f9443b3efa1ad64af321b1a19035661284ac"],
+  ];
+  for (const [quality, dense, hash] of expected) {
+    const { get, gfx, meshes, warns } = loadGarageHi(read, { features: { crewHi: dense }, hi: true });
+    const Crew = get("GarageCrew"), Arrival = get("GarageArrival");
+    Crew.init(gfx);
+    Crew.setLook("workshop");
+    Crew.draw(LIV, [-3, 2, -4], Arrival.poseOut(2.5, Arrival.DEFAULT, true));
+    assert.deepEqual(warns, [], quality + " builds without fallback");
+    assert.equal(meshes.length, 11, quality + " upload count");
+    const columns = meshes.map(({ pos, nrm, col, mat, idx }) => [pos, nrm, col, mat, idx]);
+    const arrays = columns.flat();
+    assert.ok(arrays.every(Array.isArray), quality + " buffer columns are arrays");
+    assert.equal(new Set(arrays).size, arrays.length, quality + " buffer columns never alias");
+    assert.equal(createHash("sha256").update(JSON.stringify(columns)).digest("hex"), hash, quality + " ordered mesh columns");
+  }
 });

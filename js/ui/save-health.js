@@ -146,10 +146,13 @@ const SaveHealth = (function () {
       if (revision !== historyRevision) return;
       list.replaceChildren();
       if (!result.ok || !result.items.length) { list.appendChild(node(doc, "p", result.ok ? "No restore points for this slot yet." : "Restore history could not be read.")); return; }
+      let previewRevision = 0;
       for (const item of result.items) {
         const b = node(doc, "button", stamp(item.at) + " · " + item.reason + " · " + item.summary.year + " round " + (item.summary.round + 1)); b.type = "button"; b.className = "sel-chip";
         b.onclick = async () => {
-          const token = await api.preview(f, i, item.id); if (revision !== historyRevision || !list.contains(b)) return;
+          const selected = ++previewRevision;
+          const token = await api.preview(f, i, item.id);
+          if (selected !== previewRevision || revision !== historyRevision || !list.contains(b)) return;
           if (!token.ok) { status.textContent = "Cannot preview restore: " + token.reason + "."; return; }
           const points = Array.from(list.children);
           const confirmation = node(doc, "div");

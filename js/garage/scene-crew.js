@@ -9,7 +9,6 @@ const GarageCrew = (function () {
   "use strict";
   const { block, tube, rgb } = GaragePrims;
 
-  const acc = () => ({ pos: [], nrm: [], col: [], mat: [], idx: [] });
   const OPTS = { roughness: 0.9, metalness: 0.02, specular: 0.12, clearcoat: 0 };
   const VISOR = [0.05, 0.06, 0.08];
   // WHERE THEY STAND (bay metres: x right, z toward the door at 6.4).
@@ -181,7 +180,7 @@ const GarageCrew = (function () {
     for (const v of src.idx) dst.idx.push(base + v);
   }
   function person(dst, c1, c2, poseName, x, z, yaw, prop) {
-    const f = acc(), J = joints(poseName);
+    const f = GarageCrewDraw.acc(), J = joints(poseName);
     rig(f, J, c1, c2, false);
     if (prop) prop(f, J);
     place(dst, f, x, 0, z, yaw);
@@ -192,7 +191,7 @@ const GarageCrew = (function () {
   const heldTyre = (blanket) => (o) => tyre(o, [0, 0.88, 0.5], 0.17, blanket, SOFT_MARK, true);
   // THE LOOKS: who stands where, holding what (bay metres, car parked at 0,0).
   function buildLook(id, c1, c2, nose) {
-    const m = acc();
+    const m = GarageCrewDraw.acc();
     if (id === "pitstop") {
       for (const [wx, wz] of WHEELS) {
         const s = Math.sign(wx);
@@ -230,7 +229,7 @@ const GarageCrew = (function () {
     // EXTREME (crewHi): GaragePrims.run builds dense in GarageHiPrims' scope (its landing frees this crew
     // so it rebuilds); a throw there frees the half-made meshes and builds today's crew.
     GaragePrims.run("crew", () => {
-      const J = joints("stand");
+      const { acc } = GarageCrewDraw, J = joints("stand");
       const m = acc(); rig(m, J, c1, c2, false);
       mechMesh = gfx.createMesh(m);
       const b = acc(); rig(b, J, c1, c2, true);
