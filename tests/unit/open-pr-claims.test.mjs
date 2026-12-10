@@ -263,10 +263,10 @@ const runOpen = (argv, f, extra = {}) => {
   return { code, out };
 };
 
-test("call sequence with an issue: read the claim, find no PR, open, lane label, claim comment, claimed label", () => {
+test("call sequence with an issue: read the claim, find no PR, no other PR closing the issue (#10649), open, lane label, claim comment, claimed label", () => {
   const f = fixture();
   assert.equal(runOpen(["--issue", "42", "--title", "T"], f).code, 0);
-  assert.deepEqual(f.calls, ["GET issues/42", "GET issues/42/comments", "GET pulls", "POST pulls", "POST issues/99/labels", "POST issues/42/comments", "POST issues/42/labels"]);
+  assert.deepEqual(f.calls, ["GET issues/42", "GET issues/42/comments", "GET pulls", "GET pulls", "POST pulls", "POST issues/99/labels", "POST issues/42/comments", "POST issues/42/labels"]);
 });
 
 test("call sequence with no issue (--no-issue, or no --issue): find no PR, open, lane label; no claim", () => {
@@ -337,6 +337,6 @@ test("--goal and --plan fill Goal and Plan in the opened body, and the lane labe
   const g = { calls: f.calls, call: (p, o) => (p === "pulls" && (opened = o.body.body), f.call(p, o)) };
   assert.equal(runOpen(["--issue", "42", "--title", "T", "--goal", "Ship the thing.", "--plan", "first step;second step"], g).code, 0);
   assert.equal(opened, body);
-  assert.deepEqual(f.calls, ["GET issues/42", "GET issues/42/comments", "GET pulls", "POST pulls", "POST issues/99/labels", "POST issues/42/comments", "POST issues/42/labels"]);
+  assert.deepEqual(f.calls, ["GET issues/42", "GET issues/42/comments", "GET pulls", "GET pulls", "POST pulls", "POST issues/99/labels", "POST issues/42/comments", "POST issues/42/labels"]);
   assert.equal(runOpen(["--issue", "42", "--title", "T", "--body-file", "b", "--goal", "x"], fixture()).code, 1, "--goal needs the default body");
 });
