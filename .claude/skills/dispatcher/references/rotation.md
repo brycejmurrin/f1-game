@@ -15,7 +15,9 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   another budget says so in its own brief.
 - **PR sentinel:** compact in place (`compact-resume.mjs`, as the orchestrator) up to its cap, `STOP AT: start+200k`
   on `model: sonnet` (#9173 F3; Sentinel 2 ran there on 2026-12-10, #10211); at the cap, rotate as
-  [`pr-sentinel.md`](pr-sentinel.md) §Rotation says.
+  [`pr-sentinel.md`](pr-sentinel.md) §Rotation says. A sentinel is not archived (by itself, the orchestrator or a reaper) before its
+  successor has reported (`SENTINEL handover` to it, then `SENTINEL-ON` to the orchestrator): a 29-minute gap with no
+  sentinel left #10198 red and unwatched (#10549).
 - **PR reviewer:** `STOP AT: start+160k` on the inherited model; at it, rotate as [`pr-reviewer.md`](pr-reviewer.md)
   §Launch says.
 
