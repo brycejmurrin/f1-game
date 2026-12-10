@@ -13,6 +13,9 @@
 // track.lampPosts concat): a `lamps` hash (track.lampPosts plus hasAlwaysLamps) on every key, and singapore
 // (a night circuit) built at night and by day, so both lens tables are pinned.
 //
+// Re-pinned 2026-12-10 #10152 m3 (PR #10198): cota verts only: one signBoard whose face the road guard refuses
+// no longer leaves its bare 4-seg post (12 tris, nothing added; inst, models, lamps unchanged).
+//
 // Run: node --test tests/unit/scenery-baked-models-pin.test.mjs   (~9 s: six builds)
 
 import { test } from "node:test";
@@ -28,8 +31,8 @@ const { buildContext } = require(path.join(ROOT, "tools", "lib", "track-build-vm
 const PINS = {
   "monza|inst": { verts: "3ecc354df9e2c403", inst: "b8d3d4fe9035f9e0", models: "79ebff65b5af97f6", lamps: "d8da1f66a7daf57b" },
   "monza|copy": { verts: "5afb826b5ade8716", inst: "d1a8464274c6afe4", models: "1fe5e77bbd1481a5", lamps: "d8da1f66a7daf57b" },
-  "cota|inst": { verts: "1155e1ea1dea8833", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5", lamps: "19531eed7326e25e" },
-  "cota|copy": { verts: "66bfd0682da967c8", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5", lamps: "19531eed7326e25e" },
+  "cota|inst": { verts: "8695a84321dc79c0", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5", lamps: "19531eed7326e25e" },
+  "cota|copy": { verts: "a6c8fe3bb3b48631", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5", lamps: "19531eed7326e25e" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
   "singapore|inst|night": { verts: "2f56862b3a96ae90", inst: "ae98e8748cd530eb", models: "2b7353749eb47fbc", lamps: "3abdd2648860e169" },
   "singapore|inst|day": { verts: "85335931cbf8519f", inst: "8344236be2d03869", models: "01aa735bcece7581", lamps: "3abdd2648860e169" },

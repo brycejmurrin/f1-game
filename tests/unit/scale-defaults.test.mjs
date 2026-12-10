@@ -164,7 +164,7 @@ function bootScale(stored = {}, opts = {}) {
     raw: () => null, rawSet: () => {},
   };
   const ctx = vm.createContext({
-    Math, Number, String, JSON, isFinite, Object, Array,
+    Math, Number, String, JSON, isFinite, Object, Array, ...opts.globals,
     Log: { info() {} },
     SettingRow: { saveDelta, wire() {}, paint() {}, labels: (v) => v.map((x) => [x, x]) },
     PerfGov: { setAutoRes() {} },
@@ -205,6 +205,21 @@ test("roomy desktop menus follow the viewport until UI SIZE is set and resume on
   assert.equal(stored.uiScale, undefined);
   assert.equal(rootStyle.has("--ui-scale"), false);
   assert.equal(label(), "100%");
+});
+
+test("Fire TV (#10261): UI SIZE defaults to the ten-foot size and paints it; iPhone 15 and MacBook keep theirs", () => {
+  const tvIB = (on) => ({ InputBindings: { tv: { on, uiScale: (h) => Math.max(100, Math.min(200, Math.round(h / 540 * 4) * 25)) } } });
+  const tv = bootScale({}, { viewport: { innerWidth: 1920, innerHeight: 1080, matchMedia: () => ({ matches: false }) }, globals: tvIB(true) });
+  assert.equal(tv.el("pm-uiscale").value, "200", "a 1920x1080 TV web view starts at 200 %");
+  assert.equal(tv.rootStyle.get("--ui-scale"), "2", "and the TV default is painted while unset (CSS has no TV token)");
+  assert.equal(tv.stored.uiScale, undefined, "nothing is written to the save");
+  const phone = bootScale({}, { viewport: { innerWidth: 852, innerHeight: 393, matchMedia: (q) => ({ matches: q === "(pointer: coarse)" }) }, globals: tvIB(false) });
+  assert.equal(phone.el("pm-uiscale").value, "70", "iPhone 15 852x393 touch: unchanged");
+  assert.equal(phone.rootStyle.has("--ui-scale"), false);
+  const roomy = "(pointer: fine) and (min-width: 1600px) and (min-height: 900px)";
+  const mac = bootScale({}, { viewport: { innerWidth: 1728, innerHeight: 1117, matchMedia: (q) => ({ matches: q === roomy, addEventListener() {} }) }, globals: tvIB(false) });
+  assert.equal(mac.el("pm-uiscale").value, "115", "MacBook 1728x1117: unchanged");
+  assert.equal(mac.rootStyle.has("--ui-scale"), false, "the CSS token still owns the Mac's first paint");
 });
 
 test("device-relative labels preserve physical values, keyboard increments, and reset", () => {

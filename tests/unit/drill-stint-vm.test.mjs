@@ -25,7 +25,7 @@ let d = null, res = null;
 before(async () => { d = await stintDrill(); });
 after(() => { if (d) d.close(); });
 
-const anyFrozen = () => d.G.cars.some((c) => vm.runInContext("TyreModel", d.g.ctx).frozen(c));
+const anyFrozen = () => d.G.cars.some((c) => vm.runInContext("TyreModel", d.g.ctx)._t.frozen(c));
 const panel = () => d.g.ctx.document.getElementById("sim-drill");
 const children = (el) => el.children.flatMap((child) => [child, ...children(child)]);
 const named = (el, name) => children(el).find((child) => child.getAttribute("aria-label") === name);

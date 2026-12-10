@@ -4375,3 +4375,34 @@ test("a suspending phone releases the controls on the same tick; plain silence s
   assert.ok(st.gapMaxMs >= 750, "the longest gap is reported: " + st.gapMaxMs);
   assert.equal(st.gapsOver100, 1); assert.equal(st.gapsOver300, 1);
 });
+
+test("paintHud (#10227 m2): the same packet painted twice writes no style the second time", () => {
+  const el = lcd(), writes = [];
+  const spy = (node, name) => {
+    const style = node.style;
+    node.style = new Proxy(style, {
+      set(t, k, v) { writes.push(name + "." + String(k)); t[k] = v; return true; },
+      get(t, k) { return k === "setProperty" ? (p, v) => { writes.push(name + "." + p); t[p] = v; } : t[k]; },
+    });
+  };
+  spy(el.ers, "ers"); spy(el.team, "team");
+  const toggles = [];
+  for (const led of el.leds.children) {
+    const toggle = led.classList.toggle;
+    led.classList.toggle = function (c, on) { toggles.push(c); return toggle.call(this, c, on); };
+  }
+  const packet = { gear: 5, kmh: 250, rpm: 0.6, ers: 0.42, state: "race", flags: 0, team: "#ff8000", laps: 10, lap: 2, pos: 3, cars: 20 };
+  PhonePad.paintHud(el, packet);
+  assert.ok(writes.length >= 2 && toggles.length === 15, "the first paint writes the bar, the team and every LED");
+  assert.equal(el.ers.style.width, "42%");
+  assert.equal(el.leds.children.filter(n => n.classes.has("on")).length, 9);
+  writes.length = 0; toggles.length = 0;
+  PhonePad.paintHud(el, { ...packet });
+  assert.deepEqual(writes, [], "no style write on a repeat packet");
+  assert.equal(toggles.length, 0, "no LED toggles on a repeat packet");
+  PhonePad.paintHud(el, { ...packet, ers: 0.5, rpm: 0.2 });
+  assert.deepEqual(writes, ["ers.width"]);
+  assert.equal(el.leds.children.filter(n => n.classes.has("on")).length, 3);
+  PhonePad.paintHud(el, { ...packet, state: "menu" });
+  assert.equal(el.leds.children.filter(n => n.classes.has("on")).length, 0, "out of the race the LEDs go dark");
+});

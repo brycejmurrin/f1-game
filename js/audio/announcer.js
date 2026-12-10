@@ -16,6 +16,8 @@ var Announcer = (function () {
   // picker in js/audio/panel.js needs no special case — an announcer row is a
   // VOICE_CHANNELS entry like any other.
   const CHANNEL = "announcer";
+  // Plan targets the script reads as "Rain is on the way" (and a storm): their ETA is the road's wetIn.
+  const RAIN_TO = { rain: 1, wet: 1, storm: 1 };
 
   // DANIEL, by name, and the chain behind him: the ladder is
   // RadioVoice.VOICE_LADDER.announcer, the fourth channel of the one voice
@@ -223,7 +225,19 @@ var Announcer = (function () {
         st.goal = Career.goalLabel(g, rival ? surnameOf(rival.name) : undefined);
       }
       const plan = G.raceChangeable && G.wxArcPlan;
-      if (plan && plan.to && race) st.forecast = { to: plan.to, inS: plan.dur };
+      if (plan && plan.to && race) {
+        // RAIN counts to the second the road turns inter-wet — the arc's own
+        // `wetIn`, what the engineer and the HUD forecast count to — not the
+        // arc's whole length (#10269 m2: 5 minutes said, wet at 83 s). The
+        // preview is the same draw as the cached plan unless a host set it; a
+        // mismatch, or a shower that never wets the road (null), says nothing.
+        let inS = plan.dur;
+        if (RAIN_TO[plan.to]) {
+          const wx = G.wxArc, a = wx && wx.previewArc ? wx.previewArc() : null;
+          inS = a && a.to === plan.to && a.dur === plan.dur && Number.isFinite(a.wetIn) ? a.wetIn : null;
+        }
+        if (inS != null) st.forecast = { to: plan.to, inS };
+      }
       if (info.session === "tt" && typeof GameStore !== "undefined" && GameStore.ttBoard && info.track) {
         // This session's class only (car, weather, pace…), as the HUD's target
         // is: another class's best can be unbeatable here. No class, no line.

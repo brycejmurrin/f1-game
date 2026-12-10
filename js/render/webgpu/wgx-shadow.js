@@ -243,6 +243,12 @@ const WGXShadow = (function () {
     // submitted pass's slots are never rewritten by a later one.
     let _smPass = null, _smSlot = -1;   // _shadowSetModel's same-model memo
     function _shadowEncoderBegin() {
+      // A Begin whose End never ran (a throw between them) left its pass open; replacing
+      // the encoder under it errors the encoder. Close it and drop that half-recorded map.
+      if (shadowPass) {
+        try { shadowPass.end(); } catch (_) { /* already ended or invalid */ }
+        shadowPass = null; shadowEncoder = null;
+      }
       if (_pendingShadowEnc) {
         try { core.device.queue.submit([_pendingShadowEnc.finish()]); } catch (_) { /* core.device error surfaces later */ }
         _pendingShadowEnc = null;

@@ -33,7 +33,12 @@ const WGXDebugLabels = (function () {
     encoder[beginName] = function (desc) {
       const d = ensureLabel(desc || {}, kind);
       try { if (typeof encoder.pushDebugGroup === "function") encoder.pushDebugGroup(d.label); } catch (_) { /* stub devices */ }
-      const pass = orig.call(encoder, d);
+      let pass;
+      try { pass = orig.call(encoder, d); } catch (e) {
+        // Keep push/pop balanced when the begin itself throws.
+        try { if (typeof encoder.popDebugGroup === "function") encoder.popDebugGroup(); } catch (_) { /* stub */ }
+        throw e;
+      }
       if (pass && typeof pass.end === "function") {
         const end = pass.end.bind(pass);
         pass.end = function () {

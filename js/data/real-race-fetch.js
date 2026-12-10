@@ -144,8 +144,8 @@ const DataRealRaceFetch = (function () {
     const gap = 1000 / TRACE_HZ - 50;
     for (const r of arr(rows).filter((r) => r && r.date != null && isFinite(+r.date) &&
       typeof r.x === "number" && typeof r.y === "number" && isFinite(r.x) && isFinite(r.y)).sort((a, b) => a.date - b.date)) {
-      const t = r && r.date != null ? +r.date : NaN;
-      if (!isFinite(t) || t - last < gap || !(isFinite(r.x) && isFinite(r.y))) continue;
+      const t = +r.date;   // the filter above kept only finite date/x/y rows
+      if (t - last < gap) continue;
       last = t;
       out.push((t - t0) / 1000, r.x / 10, r.y / 10);
     }
@@ -265,7 +265,8 @@ const DataRealRaceFetch = (function () {
   function cached(sessionKey) {
     const s = stored(sessionKey);
     const ok = s && settled(s, Date.now()) ? s : null;
-    if (ok) lruWrite(lruFront(sessionKey));
+    // A hit on the key already at the front changes nothing: skip the setItem (#10223 D2).
+    if (ok && lruRead()[0] !== String(sessionKey)) lruWrite(lruFront(sessionKey));
     return ok;
   }
   /** The stored script whose provisional window lapsed (cached() returns null for
