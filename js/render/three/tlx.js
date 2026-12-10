@@ -2447,10 +2447,10 @@ const TLX = (function () {
         const eye = shadow ? null : (_mirActive ? _mirEye : frameEye);
         const cd = shadow ? 0 : (_mirActive ? _mirCull : frameCullDist);
         const fog = shadow ? null : (_mirActive ? _mirFog : frameCullFog);
-        const banded = !shadow && !!batch.lod, reachScale = banded ? LodSelect.reach() : 1;
+        const banded = !shadow && !!batch.lod, reachScale = banded ? LodSelect.reach() : 1, lodV = _mirActive ? LodSelect.REF : _lodView, lodKey = banded ? reachScale * (lodV.hPx || 1) / (lodV.tanHalf || 1) : 1;   // #10469 lodKey: an hPx change (render scale, DPR) re-picks
         const sameView = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog)
           && InstCells.samePlanes(batch, planes);
-        if (sameView && (!banded || batch._lodReach === reachScale)) { batch.visible = batch._cullN; return batch._cullN; }
+        if (sameView && (!banded || batch._lodKey === lodKey)) { batch.visible = batch._cullN; return batch._cullN; }
         // CELL-SET KEY (GLX/WGX parity; apex26.instCellCache=0 disables —
         // docs/notes/PERF-FINDINGS 2c). A moving camera never repeats its
         // planes, but the pack is a function of the surviving cell set: an
@@ -2467,7 +2467,7 @@ const TLX = (function () {
           : LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, _mirActive ? LodSelect.forView(batch.lod, "mirror") : batch.lod, _mirActive ? null : _lodView, reachScale);   // #10259: the mirror keeps its own band history (GLX's rule)
         // NOT writing _cullPlanes on a hit is load-bearing: it must keep
         // describing the frustum that physically wrote imesh.
-        if (useKey && InstCells.sameKey(batch, ks, kN)) { if (banded && sameView) batch._lodReach = reachScale; batch.visible = batch._cullN; return batch._cullN; }
+        if (useKey && InstCells.sameKey(batch, ks, kN)) { if (banded && sameView) batch._lodKey = lodKey; batch.visible = batch._cullN; return batch._cullN; }
         // The cell order fixes the packed order. A shared prefix already has
         // the right matrix/tint bytes, even when cells at the tail changed.
         let firstCell = 0, firstDirty = 0;
@@ -2561,7 +2561,7 @@ const TLX = (function () {
           for (let k = 0; k < 4; k++, po++) snap[po] = p[k];
         }
         InstCells.recordRadial(batch, eye, cd, fog);
-        if (banded) batch._lodReach = reachScale;
+        if (banded) batch._lodKey = lodKey;
         batch._cullN = n;
         if (useKey) InstCells.recordKey(batch, ks, kN);
         return n;
