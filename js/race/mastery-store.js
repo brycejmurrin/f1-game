@@ -34,7 +34,7 @@ const MasteryStore = (function () {
     // whoever it was.
     backmarkers: "Clear three slower cars without contact" });
   const needsRivals = mode => ["start", "slipstream", "overtake", "defend", "backmarkers"].includes(mode);
-  const KEEP = 63;   // entries kept on disk (js/ui/progress-backup.js MASTERY_MAX mirrors it)
+  const KEEP = 63;   // entries kept on disk by native mastery and Progress Backup
   const classOf = (circuit, team) => "c2|" + circuit + "|" + team;
   // #5888: circuit + team in EVERY session (G.records.key() is the TT class: null or stale in a race).
   // Braking scores are speed-scaled (`:v2`); a raw-metre legacy best stays stored, never compared.
@@ -73,8 +73,8 @@ const MasteryStore = (function () {
     const all = entries(store), found = all.find(e => e.key === key);
     const improved = !!(found && Number.isFinite(found.best) && score < found.best);
     const best = found && Number.isFinite(found.best) ? Math.min(found.best, score) : score;
-    store.set("circuitMastery", { version: 1, entries: all.filter(e => e.key !== key).concat({ key, best, completed: Math.min(9999, (found && Number.isFinite(found.completed) ? Math.max(0, Math.floor(found.completed)) : 0) + 1) }).slice(-KEEP) });
+    store.set("circuitMastery", { version: 1, entries: all.filter(e => e.key !== key).concat({ key, best, completed: Math.min(9999, (Number.isFinite(found?.completed) ? Math.max(0, Math.floor(found.completed)) : 0) + 1) }).slice(-KEEP) });
     return improved;
   }
-  return Object.freeze({ DRILLS, needsRivals, keyOf, normalizeMasteryEntries, entries, read, bank });
+  return Object.freeze({ DRILLS, needsRivals, keyOf, normalizeMasteryEntries, entries, read, bank, KEEP });
 })();
