@@ -168,10 +168,18 @@ const NetWire = (function () {
   // A peer's LAP keeps only these scalar fields: nothing else of a hostile
   // peer's payload is pinned for the rest of the race (#6624).
   const LAP_KEYS = ["lap", "time", "best", "code", "driverId", "fin", "retired", "invalid", "epoch"];
+  // `pen`/`pw`: the owner's own time-penalty total and reason (#10267) — the host never charges
+  // a remote car, so the owner's ledger reaches the classification only this way. Kept only
+  // finite and in 0..PEN_MAX_S; the reason bounded like a RESULT row's `w`.
+  const PEN_MAX_S = 600;
   function lapRecord(d) {
     if (!isObj(d)) return null;
     const out = {};
     for (const k of LAP_KEYS) { const v = scalar(d[k]); if (v !== undefined) out[k] = v; }
+    if (typeof d.pen === "number" && Number.isFinite(d.pen) && d.pen >= 0 && d.pen <= PEN_MAX_S) {
+      out.pen = d.pen;
+      if (typeof d.pw === "string" && d.pw) out.pw = d.pw.slice(0, 128);
+    }
     return Object.freeze(out);
   }
   const RESULT_KEYS = ["d", "t", "p", "w", "lap", "classified", "r"];

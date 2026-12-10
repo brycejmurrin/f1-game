@@ -35,7 +35,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
-import { symbolSource } from "../helpers/game-source.mjs";
+import { symbolSource, GAME_REL } from "../helpers/game-source.mjs";
 import { fakeG, netStubG } from "../helpers/fake-g.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -2395,4 +2395,55 @@ test("a GO behind a burst of unchanged settings starts the approved race once", 
     await sleep(1050);
     assert.equal(starts, 1);
   } finally { lobby.cancel(); }
+});
+
+// ---- a guest's time penalty reaches the host's classification (#10267) ----
+// The host never charges a remote car (updateCar returns before track limits; the
+// SC and blue-flag watches tick the player only), so the owner's `pen` on its LAP
+// is the only way its ledger reaches the sheet. netOrder republishes it; the guest
+// applies the host's verdict, and both sides must agree.
+test("a guest's +5 s rides its LAP to the host, survives classify + netOrder, and both sheets agree", () => {
+  const RaceControl = vm.runInNewContext(src("js/race/race-control.js") + ";RaceControl", {}, { filename: absSrc("js/race/race-control.js") });
+  const { G, net, s } = started("host");
+  G.lapsTarget = 3; G.raceT = 200;
+  const [hostCar, guestCar] = G.cars;
+  Object.assign(hostCar, { finished: true, finishT: 198, lap: 4, penalty: 0 });
+  guestCar.lap = 4; guestCar.penalty = 0;
+  s.deliver("lap", { lap: 4, time: 90, best: 90, code: guestCar.code, fin: 197, pen: 5, pw: "track limits" });
+  assert.equal(guestCar.finished, true);
+  const adopted = () => { net.adoptOwnerPenalties(G.cars); return [guestCar.penalty, guestCar.penaltyWhy]; };
+  assert.equal(guestCar.penalty, 0, "the owner's word waits for endRace, never edits the live car");
+  assert.deepEqual(net.ownerPenalty(hostCar), null, "the host's own car is its own ledger");
+  assert.deepEqual(adopted(), [5, "track limits"], "endRace adopts the owner's ledger before classify");
+  s.deliver("lap", { lap: 4, time: null, best: null, code: guestCar.code, pen: -1, invalid: true });   // the host takes 4 LAPs a window; net-wire-schema pins the other bounds
+  s.deliver("lap", { lap: 4, time: null, best: null, code: guestCar.code, pen: 0, invalid: true });
+  assert.deepEqual(adopted(), [5, "track limits"], "an invalid or smaller report never lowers it (the rest of pen's bounds: net-wire-schema)");
+  s.deliver("lap", { lap: 4, time: null, best: null, code: guestCar.code, invalid: true, pen: 15, pw: "track limits; overtaking under caution" });
+  assert.equal(guestCar.finishT, 197, "a post-flag ledger resend (scPassCall) changes no finish");
+  assert.deepEqual(adopted(), [15, "track limits; overtaking under caution"], "a give-back charged at the flag still reaches the host");
+  Object.assign(guestCar, { penalty: 5, penaltyWhy: "track limits" });
+
+  const netOrderSource = symbolSource("function netOrder(order)");
+  const classifyOn = (cars) => {
+    const fin = cars.filter((c) => c.finished && !c.retired).sort(RaceControl.finishOrder);
+    return RaceControl.classify(cars, fin, cars.filter((c) => !c.finished && !c.retired), cars.filter((c) => c.retired));
+  };
+  let rows = null;
+  const hostCtx = vm.createContext({ cars: G.cars, netPlay: { active: () => true, ownsClassification: () => true, reportResult: (r) => { rows = r; } } });
+  vm.runInContext(netOrderSource, hostCtx, { filename: absSrc(GAME_REL) });
+  hostCtx.order = classifyOn(G.cars);
+  const hostOrder = Array.from(vm.runInContext("netOrder(order)", hostCtx), (c) => c.driverId);
+  assert.equal(hostOrder.indexOf(hostCar.driverId) < hostOrder.indexOf(guestCar.driverId), true, "197 + 5 s ranks behind 198");
+  assert.equal(rows.find((e) => e.d === guestCar.driverId).p, 5, "netOrder publishes the guest's penalty");
+
+  // The guest's own screen: its car carries the +5 s it saw on track; the host's verdict rules.
+  const guestCars = G.cars.map((c) => ({ driverId: c.driverId, code: c.code, lap: c.lap, finished: c.finished, finishT: c.finishT, penalty: 0 }));
+  guestCars[1].penalty = 5;
+  const guestCtx = vm.createContext({ cars: guestCars, netPlay: { active: () => true, ownsClassification: () => false, peerResult: () => rows }, Map, Set, Number, Array });
+  vm.runInContext(netOrderSource, guestCtx, { filename: absSrc(GAME_REL) });
+  guestCtx.order = guestCars.slice();
+  const guestOrder = Array.from(vm.runInContext("netOrder(order)", guestCtx), (c) => c.driverId);
+  assert.equal(guestCars[1].penalty, 5, "the sheet keeps the +5 s instead of wiping it to 0");
+  assert.equal(guestCar.penalty, 5);
+  assert.deepEqual(guestOrder, hostOrder, "both peers show the same order");
 });
