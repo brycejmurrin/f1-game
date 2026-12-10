@@ -203,6 +203,34 @@ test('a refused sheet write records no experiment and says so (#9143 R8)', () =>
   assert.equal(f.button('UNDO EXPERIMENT').disabled, false, 'an accepted write still records the experiment');
 });
 
+test('a refused works reset keeps the tune and a usable undo; a retry resets both', () => {
+  const f = tuneFixture(), { S, team } = f;
+  f.build();
+  const button = f.button, store = f.context.GameStore.store;
+  const works = plain(S.get(team.id));
+  let ticks = 0;
+  f.context.G.soundOn = true;
+  f.context.GameAudio.uiTick = () => { ticks++; };
+  button('Unstable braking entry').onclick();
+  button('APPLY EXPERIMENT').onclick();
+  store.write = () => ({ ok: false, durable: false, reason: 'career-writer-closed' });
+  button('RESET TO WORKS').onclick();
+  assert.equal(S.get(team.id).brakeBias, works.brakeBias + .5);
+  assert.equal(Number(f.input('brakeBias').value), works.brakeBias + .5);
+  assert.equal(button('UNDO EXPERIMENT').disabled, false);
+  assert.equal(ticks, 0);
+  const status = f.container.querySelectorAll('p').find(p => p.getAttribute('role') === 'status');
+  assert.match(status.textContent, /could not be saved/);
+  delete store.write;
+  button('UNDO EXPERIMENT').onclick();
+  assert.deepEqual(plain(S.get(team.id)), works);
+  button('APPLY EXPERIMENT').onclick();
+  button('RESET TO WORKS').onclick();
+  assert.equal(ticks, 1);
+  assert.deepEqual(plain(S.get(team.id)), works);
+  assert.equal(button('UNDO EXPERIMENT').disabled, true);
+});
+
 test('ARB split balance scales ~0.025 per click', () => {
   const f = tuneFixture(), { S, team } = f;
   const d = S.defaults(team.id);

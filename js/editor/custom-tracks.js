@@ -348,6 +348,7 @@ const CustomTracks = (function () {
   }
 
   const _verdicts = new Map();
+  const _badgeRequests = new Map();
 
   /** Rebuild the custom tail of Tracks.LIST from storage. Never mid-race: the
    *  race holds its def by reference and an index shift would re-point trackIdx. */
@@ -363,7 +364,9 @@ const CustomTracks = (function () {
       try { Tracks.LIST.push(TrackDef.fromRaw(toRaw(it))); n++; }
       catch (e) { Log.warn("track", "customTracks: skipped " + it.id + ": " + (e && e.message || e)); }
     }
-    for (const id of _verdicts.keys()) if (!items.some((it) => it.id === id)) _verdicts.delete(id);
+    for (const cache of [_verdicts, _badgeRequests]) {
+      for (const id of cache.keys()) if (!items.some((it) => it.id === id)) cache.delete(id);
+    }
     return n;
   }
 
@@ -599,12 +602,19 @@ const CustomTracks = (function () {
     _staleTold.add(id);
     return true;
   }
-  const _asked = new Set();
   function badge(id, again) {
     const why = stale(id);
-    if (why || _verdicts.has(id) || _asked.has(id) || racing()) return why;
-    _asked.add(id);
-    judgeStored().then(n=>{n<0?unjudged().forEach(x=>_asked.delete(x.id)):stale(id)&&tellStale(id)&&again&&again();});
+    if (why || _verdicts.has(id) || _badgeRequests.has(id) || racing()) return why;
+    const request = {};
+    _badgeRequests.set(id, request);
+    judgeStored().then(() => {
+      if (_badgeRequests.get(id) !== request) return; // removed or restored during validation
+      _badgeRequests.delete(id);
+      if (stale(id) && !racing()) {
+        tellStale(id);
+        if (again) again();
+      }
+    });
     return null;
   }
   function staleSweep() {

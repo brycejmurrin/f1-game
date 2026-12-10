@@ -108,7 +108,13 @@ const SetupExperiments = (function () {
       wrap.appendChild(note);
       const reset = document.createElement("button"); reset.type = "button"; reset.className = "cs-liv-ed-cancel";
       reset.textContent = "RESET TO WORKS";
-      reset.onclick = () => { flushTune(); csTuneExperiments.delete(team.id); SetupTune.reset(team.id); if (G.soundOn) GameAudio.uiTick(); refresh(); };
+      reset.onclick = () => {
+        flushTune();
+        if (!SetupTune.reset(team.id)) { advice.textContent = REFUSED; return; }
+        csTuneExperiments.delete(team.id);
+        if (G.soundOn) GameAudio.uiTick();
+        refresh();
+      };
       wrap.appendChild(reset);
       restore = document.createElement("button"); restore.type = "button"; restore.className = "cs-liv-ed-cancel";
       restore.textContent = "RESTORE PREVIOUS SETUP";

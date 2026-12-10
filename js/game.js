@@ -3515,7 +3515,7 @@ const _atmo = Atmosphere.create(G), applyRaceSettings = _atmo.applyRaceSettings;
 // CAR SETUP panel UI (js/garage/setup-sheet.js).
 // Deferred arrows: Menus and CustomTeam are created below (#9199 moved these off G).
 const { buildSetup, openSetup, lookRowSpecs } = SetupUI.create(G, customLiv, {
-  teamSwatch: (t) => teamSwatch(t), setTeamPicker: (open) => setTeamPicker(open),
+  teamSwatch: (t) => teamSwatch(t), setTeamPicker: (open, dirty) => setTeamPicker(open, dirty),
   openCustomize: () => customTeam.openCustomize() });
 raceMessageHistory = typeof RaceMessageHistory !== "undefined" ? RaceMessageHistory.create(G) : null;
 // Select-screen UI (js/ui/select-screen.js).

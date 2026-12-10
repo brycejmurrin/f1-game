@@ -576,7 +576,7 @@ function buildTeamOptions(optsEl, team) {
   const chev = document.createElement("span");
   chev.className = "tm-chev"; chev.textContent = "▾"; chev.setAttribute("aria-hidden", "true");
   card.append(teamSwatch(team), body, chev);
-  card.onclick = () => { if (identityLocked()) return; if (G.soundOn) GameAudio.uiSelect(); setTeamPicker(true); };
+  card.onclick = () => { if (identityLocked()) return; if (G.soundOn) GameAudio.uiSelect(); setTeamPicker(true, () => csLivCreating && csLivDirty?.()); };
   optsEl.appendChild(card);
 
   optsEl.appendChild(csLabel("DRIVER"));
