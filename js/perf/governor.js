@@ -487,7 +487,7 @@ function tick(dtMs, drawn) {
   // Thermal windows age on every active interval, but skipped rAFs are not cost evidence.
   const driftDue = _drift && _drift.feed(drawn !== false && dtMs < SPIKE_MS ? dtMs : 0, dtMs);
   if (drawn === false) { _ageClocks(stepMs); return; }   // see _ageClocks
-  if (driftDue && dtMs < SPIKE_MS && (driftRenderRate() || driftStep())) _drift.stepped();
+  if (driftDue && dtMs < SPIKE_MS && (_drift.cap() || driftStep())) _drift.stepped();
   // Before any smoothing: the opening window wants the raw frame, spikes and
   // all, because a spike in the first seconds IS the thing being reported.
   if (_openN < OPEN_FRAMES) {
@@ -698,17 +698,10 @@ function tick(dtMs, drawn) {
 let _drift = null, _driftWant = false;
 function setThermalDrift(on) {
   _driftWant = !!on;
-  _drift = on && typeof ThermalDrift !== "undefined" ? ThermalDrift.drift() : null;
+  _drift = on && typeof ThermalDrift !== "undefined" ? ThermalDrift.drift(typeof RenderRate === "undefined" ? null : RenderRate) : null;
 }
 /** LAZY_PERF landed: arm a drift gate asked for before ThermalDrift existed. */
 function resyncDrift() { if (_driftWant && !_drift) setThermalDrift(true); }
-// Why: docs/GOVERNOR-RATIONALE.md §gov-34.
-function driftRenderRate() {
-  if (typeof RenderRate === "undefined") return false;
-  const st = RenderRate.state();
-  if (!st.mobile || st.mode !== "auto") return false;
-  return RenderRate.setMode("45");
-}
 // Why: docs/GOVERNOR-RATIONALE.md §gov-39.
 function _shedDprBoost() {
   if (!_gfx || typeof _gfx.getDprBoost !== "function" || !(_gfx.getDprBoost() > 0)) return false;

@@ -781,7 +781,7 @@ ages out on unbroken headroom exactly as for a measured miss.
 
 ### gov-34
 
-Above `function driftRenderRate() {` (was line 1035).
+Above `function driftRenderRate() {` (was line 1035); since #10535 the `cap()` of `ThermalDrift.drift(rr)` in `js/perf/thermal-drift.js`.
 
 ```text
 Thermal drift, first resort on a phone: cap the PRESENTED rate before
@@ -799,6 +799,15 @@ facility (state().mobile). Once this engages, the mode is no longer
 "auto", so a later drift step in the same session falls through to
 driftStep — the response still escalates, one mechanism per step.
 ```
+
+The cap lifts once the phone cools (#10535, Bryce 2026-12-10): it is set with
+`RenderRate.setMode("45", "drift")` (now `ThermalDrift`'s `cap()`), so `RenderRate.state().drift` tells the drift's 45 from the player's.
+The detector's `lift()` returns a drift-set 45 to `"auto"` when `ThermalDrift`'s `recovered()` says the post-step EMA sits
+clearly (12 %, ≥ 1 ms) under the hot post-step baseline, and at the latest at the next race start
+(`resetFrameStats` → `reset()`; the frametime bench reset lifts too, harmlessly). A 45 the player picked, stored or at run time, is never lifted. The lift acks with
+`lifted()`: the step keeps its rung of MAX_STEPS (so heat/cool flapping is finite), the detector re-baselines on the uncapped frames and runs the same
+cooldown minute, so a re-heat steps down again no sooner than one minute later. A post-step baseline that is
+already at the vsync floor cannot show recovery; that cap waits for the race start.
 
 ### gov-35
 

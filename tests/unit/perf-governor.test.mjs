@@ -1807,6 +1807,78 @@ test("an explicit render-rate choice is never overridden by thermal drift", () =
   delete globalThis.RenderRate; delete globalThis.ThermalDrift;
 });
 
+// The lift (#10535): a drift-set 45 returns to "auto" once the phone cools
+// (the post-step EMA falls clearly under the hot post-step baseline) or at the
+// next race start (resetFrameStats); a player's 45 is never lifted, and a
+// re-heat after the lift steps down again no sooner than the cooldown minute.
+const COOL_TICKS = Math.ceil(60000 / 16.7);
+function heatAndCool(PerfGov, RenderRate) {
+  feedUntilDriftStep(PerfGov, 20, 6000);
+  assert.equal(RenderRate.state().mode, "45", "the drift step set 45");
+  feed(PerfGov, () => 20, 3600);   // still hot: the post-step baseline locks on the hot frames
+  assert.equal(RenderRate.state().mode, "45", "no lift while the phone is still hot");
+  let i = 0;
+  while (i < 12000 && RenderRate.state().mode === "45") { PerfGov.tick(16.7); i++; }
+  return i;
+}
+
+test("thermal drift: a drift-set 45 lifts back to auto once the phone cools", () => {
+  const { PerfGov, RenderRate } = makeThermalGov(null);
+  const used = heatAndCool(PerfGov, RenderRate);
+  assert.equal(RenderRate.state().mode, "auto", `cooled windows lift the cap (ticks: ${used})`);
+  assert.equal(PerfGov.thermalDrift().steps, 1, "the lifted step still counts toward MAX_STEPS (bounded flapping)");
+  delete globalThis.RenderRate; delete globalThis.ThermalDrift;
+});
+
+test("thermal drift: a race start lifts a drift-set 45", () => {
+  const { PerfGov, RenderRate } = makeThermalGov(null);
+  feedUntilDriftStep(PerfGov, 20, 6000);
+  assert.equal(RenderRate.state().mode, "45");
+  PerfGov.resetFrameStats();
+  assert.equal(RenderRate.state().mode, "auto", "the next race starts uncapped");
+  delete globalThis.RenderRate; delete globalThis.ThermalDrift;
+});
+
+test("thermal drift: a player-set 45 is never lifted", () => {
+  const stored = makeThermalGov("45");
+  feedUntilDriftStep(stored.PerfGov, 20, 6000);
+  feed(stored.PerfGov, () => 20, 3600); feed(stored.PerfGov, () => 16.7, 12000);
+  assert.equal(stored.PerfGov.thermalDrift().recovered, true, "the phone did cool: a lift was on offer and refused");
+  stored.PerfGov.resetFrameStats();
+  assert.equal(stored.RenderRate.state().mode, "45", "the stored 45 is the player's word");
+  // A player picking 45 at run time, even over a drift-set 45, owns it from then on.
+  const { PerfGov, RenderRate } = makeThermalGov(null);
+  feedUntilDriftStep(PerfGov, 20, 6000);
+  assert.equal(RenderRate.state().drift, true);
+  RenderRate.setMode("45");
+  feed(PerfGov, () => 20, 3600); feed(PerfGov, () => 16.7, 12000);
+  assert.equal(PerfGov.thermalDrift().recovered, true);
+  PerfGov.resetFrameStats();
+  assert.equal(RenderRate.state().mode, "45", "the run-time choice is the player's too");
+  delete globalThis.RenderRate; delete globalThis.ThermalDrift;
+});
+
+test("thermal drift: a re-heat after the lift steps down again, no sooner than the cooldown", () => {
+  const { PerfGov, RenderRate } = makeThermalGov(null);
+  heatAndCool(PerfGov, RenderRate);
+  assert.equal(RenderRate.state().mode, "auto");
+  assert.equal(PerfGov.thermalDrift().cooling, true, "the lift starts the cooldown");
+  // Hot again at once: nothing steps inside the cooldown minute.
+  const quick = makeThermalGov(null);
+  heatAndCool(quick.PerfGov, quick.RenderRate);
+  for (let k = 0; k < COOL_TICKS; k++) {
+    quick.PerfGov.tick(24);
+    assert.equal(quick.RenderRate.state().mode, "auto", `no re-step inside the cooldown (tick ${k})`);
+  }
+  // A real re-heat after the cool re-baseline steps down again.
+  let n = 0;
+  while (n < 4300 && RenderRate.state().mode === "auto") { PerfGov.tick(16.7); n++; }   // re-baseline on the cool frames
+  while (n < 12000 && RenderRate.state().mode === "auto") { PerfGov.tick(20); n++; }    // re-heat
+  assert.equal(RenderRate.state().mode, "45", `the re-heat steps down again (ticks: ${n})`);
+  assert.ok(n >= COOL_TICKS, `not sooner than the cooldown minute (ticks: ${n} >= ${COOL_TICKS})`);
+  delete globalThis.RenderRate; delete globalThis.ThermalDrift;
+});
+
 test("without RenderRate the drift response is the governor rung, unchanged", () => {
   const { PerfGov, scale } = makeThermalGov(null, { withRate: false });
   const used = feedUntilDriftStep(PerfGov, 20, 6000);
