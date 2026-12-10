@@ -18,7 +18,7 @@ const CustomTeam = (function () {
 
   function create(hooks) {
     const {
-      $, store, Teams, DEFAULT_CUSTOM, hexToRgb, rgbToHex, clamp,
+      $, store, Teams, DEFAULT_CUSTOM, hexToRgb, rgbToHex,
       invalidateDecalTextures, invalidateCustomMeshCaches, spMeshBust,
       getLivDraftOverride, setLivDraftOverride, getSoundOn, GameAudio,
       getEls, getTeamIdx, setTeamIdx, getDriverIdx, setDriverIdx, buildSelect, buildSetup,
@@ -323,29 +323,24 @@ const CustomTeam = (function () {
       }
       $("cz-cancel").onclick = () => { czClearPreview(); getEls().customize.hidden = true; };
       $("cz-save").onclick = () => {
-        // Uppercase BEFORE the cut ("ß" grows to "SS") and cut by code point, so a
-        // CODE stays 3 wide and an emoji is never halved into a lone surrogate (#5046).
-        const clean = (v, fb, n, upper) => {
-          v = (v || "").trim(); if (upper) v = v.toUpperCase();
-          return Array.from(v).slice(0, n).join("").trim() || fb;
-        };
         // SAVE edits the dialog's fields only: an imported team keeps its tier,
-        // engine and second driver (#5046).
+        // engine and second driver (#5046). It stores what the loader would keep:
+        // Teams.sanitizeCustom uppercases before the code-point cut (#5046),
+        // strips control and bidi characters (#10290 C3) and clamps #0-99.
         const prev = loadCustomTeam();
-        const ct = {
-          ...prev, id: "custom", custom: true,
-          name: clean($("cz-name").value, "My Team", 22),
-          short: clean($("cz-short").value, "YOU", 4, true),
+        const ct = Teams.sanitizeCustom({
+          ...prev,
+          name: $("cz-name").value,
+          short: $("cz-short").value,
           color: hexToRgb($("cz-color").value),
           color2: hexToRgb($("cz-color2").value),
-          stats: prev.stats || DEFAULT_CUSTOM.stats,
+          livery: czLivFromDialog(),
           drivers: [{
-            name: clean($("cz-driver").value, "Your Name", 22),
-            code: clean($("cz-code").value, "YOU", 3, true),
-            num: clamp(Number.isFinite(parseInt($("cz-num").value, 10)) ? parseInt($("cz-num").value, 10) : 99, 0, 99),   // #0 is a number, not "blank"
-          }, ...(Array.isArray(prev.drivers) ? prev.drivers.slice(1) : [])],
-        };
-        ct.livery = czLivFromDialog();
+            name: $("cz-driver").value,
+            code: $("cz-code").value,
+            num: parseInt($("cz-num").value, 10),   // #0 is a number, not "blank"
+          }, ...prev.drivers.slice(1)],
+        });
         if (!keptIdentity("customTeam", ct)) return;
         if (!viaCareer) syncCustomTeam();   // the career path synced already (#9463)
         // Inside a career the CONTRACT picks the car: saving the design must
@@ -373,7 +368,9 @@ const CustomTeam = (function () {
         const generation = ++logoGeneration;
         const current = () => generation === logoGeneration;
         readLogoFile(f, (dataUrl) => {
-          if (!current() || !dataUrl) return;
+          if (!current()) return;
+          // An unreadable or undecodable file says so (#10290 C4).
+          if (!dataUrl) return announce && announce("LOGO NOT LOADED", 3, "info");
           if (!keptIdentity(CUSTOM_LOGO_KEY, dataUrl)) return;
           applyCustomLogo(dataUrl);
           refreshCustomLogoUi(dataUrl);
