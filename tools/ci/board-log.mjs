@@ -1,0 +1,169 @@
+#!/usr/bin/env node
+// board-log.mjs — append ONE launch row to the live Board block in one idempotent call (#10556).
+// @doc Appends one launch row (`#n model — why (session_…)`) to the live Board block's models: line on #1780; idempotent.
+// @section runner
+// @skill dispatcher
+//
+//   node tools/ci/board-log.mjs --launch <n|slug> --model <m> --session <session_…> [--why "<text>"] [--dry-run]
+//
+// The live Board block is the newest ```orchestrator block on #1780 (latest `at:`, ties to the later one, the rule
+// brief.mjs and child-health read it by). A launch row is one `; `-separated entry on its `models:` line
+// (skill dispatcher §Model choice): `#<n> <model> — <why> (<session>)`; `--launch` takes an issue/PR number (`#` is
+// added) or a slug (`plan-10241`, `CONTINUE #10420`). A block with no `models:` line gets one, placed before
+// `predecessor:` (else `at:`). The row is already there when an entry starts with the same launch label and names the
+// same session: then nothing is written (`= board-log unchanged`), so a retried call changes nothing. Otherwise the
+// comment is re-read just before ONE PATCH of that comment's body (refused if it moved since the read), then read
+// back. Replaces the hand loop of block-file edits and comment PATCHes (fleet transcript review 2026-12-10 finding 9).
+// Exit: 0 written, unchanged or --dry-run; 1 usage or refused; 3 API error or a failed readback.
+import { pathToFileURL } from "node:url";
+import { api as githubApi } from "./github-api.mjs";
+import { BOARD } from "./prepush-live-run.mjs";
+import { parseOrchestratorBlocks, newestBlock } from "./lib/roles.mjs";
+
+const USAGE = `usage: node tools/ci/board-log.mjs --launch <n|slug> --model <m> --session <session_…> [--why "<text>"] [--dry-run]
+  Appends "#<n> <model> — <why> (<session>)" to the models: line of the newest \`\`\`orchestrator block on #${BOARD}
+  and PATCHes that comment. The same launch and session already there: nothing is written.`;
+
+const PAGE = 100;
+const MAX_PAGES = 20;
+const FENCE_RE = /^[ \t]*```orchestrator[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/gm;
+const SESSION_RE = /^session_[A-Za-z0-9]+$/;
+const MODEL_RE = /^[a-z][a-z0-9.-]*$/i;
+
+/** Parse argv (space or `=` form). Returns { launch, model, session, why, dryRun } or { error }. Pure. */
+export function parseArgs(argv) {
+  const o = { dryRun: false };
+  const keys = { "--launch": "launch", "--model": "model", "--session": "session", "--why": "why" };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--dry-run") { o.dryRun = true; continue; }
+    if (a === "-h" || a === "--help") return { help: true };
+    const eq = a.indexOf("=");
+    const name = eq > 0 ? a.slice(0, eq) : a;
+    if (!(name in keys)) return { error: `unknown argument ${a}` };
+    const v = eq > 0 ? a.slice(eq + 1) : argv[++i];
+    if (v === undefined || (eq < 0 && v.startsWith("--"))) return { error: `${name} takes a value` };
+    o[keys[name]] = v.trim();
+  }
+  for (const k of ["launch", "model", "session"]) if (!o[k]) return { error: `--${k} is required` };
+  if (!SESSION_RE.test(o.session)) return { error: `--session "${o.session}" is not a session_… id` };
+  if (!MODEL_RE.test(o.model)) return { error: `--model "${o.model}" is not one word (inherited, sonnet, haiku, fable)` };
+  for (const k of ["launch", "why"]) {
+    if (o[k] !== undefined && /[;\n\r()`]/.test(o[k])) return { error: `--${k} may not hold ; ( ) \` or a newline (row separators)` };
+  }
+  return o;
+}
+
+/** The launch label: a bare number or #n → `#n`; anything else as written. Pure. */
+export const launchLabel = (launch) => (/^#?\d+$/.test(launch) ? `#${launch.replace(/^#/, "")}` : launch);
+
+/** The row text for one launch. Pure. */
+export const launchRow = ({ launch, model, session, why }) =>
+  `${launchLabel(launch)} ${model}${why ? ` — ${why}` : ""} (${session})`;
+
+/** True when a models: entry already records this launch for this session. Pure. */
+export function hasRow(entries, { launch, session }) {
+  const label = launchLabel(launch);
+  return entries.some((e) => (e === label || e.startsWith(`${label} `)) && e.includes(`(${session})`));
+}
+
+/** The block's text with the row appended to its models: line (or a new line before predecessor:/at:).
+ *  Returns { text, changed }. Pure. */
+export function appendToBlock(blockText, args) {
+  const lines = blockText.split("\n");
+  const row = launchRow(args);
+  const i = lines.findIndex((l) => /^\s*models\s*:/.test(l));
+  if (i >= 0) {
+    const m = /^(\s*models\s*:\s*)(.*?)\s*$/.exec(lines[i]);
+    const entries = m[2] ? m[2].split(/\s*;\s*/).filter(Boolean) : [];
+    if (hasRow(entries, args)) return { text: blockText, changed: false };
+    lines[i] = `${m[1]}${[...entries, row].join("; ")}`;
+    return { text: lines.join("\n"), changed: true };
+  }
+  let at = lines.findIndex((l) => /^\s*predecessor\s*:/.test(l));
+  if (at < 0) at = lines.findIndex((l) => /^\s*at\s*:/.test(l));
+  if (at < 0) at = lines.length - (lines.at(-1) === "" ? 1 : 0);
+  lines.splice(at, 0, `models: ${row}`);
+  return { text: lines.join("\n"), changed: true };
+}
+
+/** Every #1780 comment as { id, body }, ascending id; { error } on a short or unordered page. */
+export function fetchBoard({ api = githubApi } = {}) {
+  const issue = api(`issues/${BOARD}`);
+  if (issue.error) return { error: `issues/${BOARD}: ${issue.error}` };
+  const count = issue.json?.comments;
+  if (!Number.isSafeInteger(count) || count < 0) return { error: "invalid Board comment count" };
+  const pages = Math.ceil(count / PAGE);
+  if (pages > MAX_PAGES) return { error: `Board comment history exceeds ${MAX_PAGES} pages` };
+  const comments = [];
+  for (let p = 1; p <= pages; p++) {
+    const r = api(`issues/${BOARD}/comments?per_page=${PAGE}&page=${p}`);
+    if (r.error) return { error: `Board page ${p}: ${r.error}` };
+    if (!Array.isArray(r.json)) return { error: `Board page ${p}: not a list` };
+    for (const c of r.json) {
+      if (!Number.isSafeInteger(c?.id) || typeof c.body !== "string" || (comments.length && c.id <= comments.at(-1).id))
+        return { error: `invalid or unordered Board comment on page ${p}` };
+      comments.push({ id: c.id, body: c.body });
+    }
+  }
+  if (comments.length !== count) return { error: `incomplete Board read (${comments.length} of ${count})` };
+  return { comments };
+}
+
+/** The live block: the newest ```orchestrator block across the comments, with the comment that holds it and the
+ *  fence's span in that body. { comment, start, end, inner, block } or { error }. Pure. */
+export function liveBlock(comments) {
+  const found = [];
+  for (const c of comments) {
+    const body = c.body.replace(/\r\n/g, "\n");
+    for (const m of body.matchAll(FENCE_RE)) {
+      const { blocks } = parseOrchestratorBlocks([m[0]]);
+      if (!blocks[0]) continue;
+      const innerStart = m.index + m[0].indexOf("\n") + 1;
+      found.push({ comment: { id: c.id, body }, start: innerStart, end: innerStart + m[1].length, inner: m[1], block: blocks[0] });
+    }
+  }
+  const newest = newestBlock(found.map((f) => f.block));
+  if (!newest) return { error: `no \`\`\`orchestrator block on #${BOARD}` };
+  if (!Number.isFinite(Date.parse(newest.at))) return { error: `the newest block's at: "${newest.at}" is not a timestamp` };
+  return found.find((f) => f.block === newest);
+}
+
+/** The comment body with the row added to the live block. { body, changed, commentId } or { error }. Pure. */
+export function plan(comments, args) {
+  const live = liveBlock(comments);
+  if (live.error) return live;
+  const { text, changed } = appendToBlock(live.inner, args);
+  const body = live.comment.body.slice(0, live.start) + text + live.comment.body.slice(live.end);
+  return { body, changed, commentId: live.comment.id, original: live.comment.body, session: live.block.session };
+}
+
+export function main(argv, { api = githubApi, log = console.log } = {}) {
+  const args = parseArgs(argv);
+  if (args.help) { log(USAGE); return 0; }
+  if (args.error) { log(`board-log: ${args.error}\n${USAGE}`); return 1; }
+  const board = fetchBoard({ api });
+  if (board.error) { log(`board-log: ${board.error}`); return 3; }
+  const p = plan(board.comments, args);
+  if (p.error) { log(`board-log: ${p.error}`); return 1; }
+  const row = launchRow(args);
+  if (!p.changed) { log(`= board-log unchanged — ${launchLabel(args.launch)} (${args.session}) already on the block of ${p.session}`); return 0; }
+  if (args.dryRun) { log(`= board-log dry-run — would append to comment ${p.commentId}: ${row}`); return 0; }
+  const cur = api(`issues/comments/${p.commentId}`);
+  if (cur.error) { log(`board-log: re-reading comment ${p.commentId}: ${cur.error}`); return 3; }
+  if (String(cur.json?.body ?? "").replace(/\r\n/g, "\n") !== p.original) {
+    log(`board-log: comment ${p.commentId} changed since the read; nothing written (run again)`);
+    return 3;
+  }
+  const w = api(`issues/comments/${p.commentId}`, { method: "PATCH", body: { body: p.body } });
+  if (w.error) log(`board-log: PATCH comment ${p.commentId}: ${w.error}${w.message ? `: ${w.message}` : ""}; reading back`);
+  const back = api(`issues/comments/${p.commentId}`);
+  if (back.error || String(back.json?.body ?? "").replace(/\r\n/g, "\n") !== p.body) {
+    log(`board-log: readback of comment ${p.commentId} does not show the row; nothing confirmed`);
+    return 3;
+  }
+  log(`= board-log appended — ${row} (comment ${p.commentId})`);
+  return 0;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || "").href) process.exitCode = main(process.argv.slice(2));

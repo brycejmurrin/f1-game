@@ -551,6 +551,11 @@
       "presentation": "native",
       "preserve": "One line per staged/merged baseline with its shard; ::error:: and exit 1 on a merge refusal"
     },
+    "tools/ci/board-log.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the one `= board-log appended|unchanged|dry-run` line and any refusal; exit 0 written, unchanged or dry-run, 1 usage or refused, 3 API error"
+    },
     "tools/ci/bot-pr-body.mjs": {
       "action": "protocol-only",
       "presentation": "native",
