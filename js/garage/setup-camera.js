@@ -396,7 +396,7 @@ function previewPause(on) {
 function previewSeek(t) {
   if (!preview) return;
   preview.paused = true;
-  preview.t = Math.max(0, Math.min(previewLen(preview), Number.isFinite(t) ? t : 0));
+  preview.t = Math.max(0, Math.min(previewLen(preview), finiteDt(t)));
   // Absolute CUT distance reseeds itself; travel accumulators must not keep a scrub jump.
   if (typeof GarageDepartureWheels !== "undefined" && GarageDepartureWheels.resetTravel) GarageDepartureWheels.resetTravel(preview);
   else if (preview.travel) preview.travel.primed = false;
@@ -443,9 +443,9 @@ function startArrivalPreview(dir, btn) {
   previewSync();
   return true;
 }
-function stepPreview(dt) {
+function stepPreview(dt) {   // dt: renderSetupPreview's, already finite (#10168 G5)
   const p = preview;
-  if (!p.paused) p.t += Math.min(0.1, Math.max(0, Number.isFinite(dt) ? dt : 0)) * p.cfg.speed * GarageArrival.rate(p.cfg, p.dir, p.t);
+  if (!p.paused) p.t += Math.min(0.1, Math.max(0, dt)) * p.cfg.speed * GarageArrival.rate(p.cfg, p.dir, p.t);
   if (p.loop && !p.paused && p.t >= previewLen(p)) {
     p.t = 0;
     if (typeof GarageDepartureWheels !== "undefined" && GarageDepartureWheels.resetTravel) GarageDepartureWheels.resetTravel(p);
@@ -758,8 +758,11 @@ function nudgeSetupCam(dAz, dEl, zoom) {
 // too, where a fixed timer would instead have moved in visible jumps.
 let spHeld = null;   // {az, el, zoom, strafe, dolly} — per second
 const SP_RATE = { az: 1.8, el: 1.0, zoom: 2.4, pan: 1.5 };
+// A NaN dt would stick in setupPreviewAz: steppers read it as 0 (#10168 G5).
+function finiteDt(dt) { return Number.isFinite(dt) ? dt : 0; }
 function applyHeldSetupCam(dt) {
   if (!spHeld) return;
+  dt = finiteDt(dt);
   if (spHeld.az) { setupPreviewAz += spHeld.az * dt; setSetupSpin(false); }
   if (spHeld.el) {
     setupPreviewEl = clamp(setupPreviewEl + spHeld.el * dt, spElMin(), SP_EL_MAX);
@@ -1111,6 +1114,7 @@ function drawDepartureReflection(matrix, material) {
   if (departureWheels) departureWheels.draw(matrix, _spWheelDistance, _spWheelSteer, material);
 }
 function renderSetupPreview(dt, holdDriveOut = false) {
+  dt = finiteDt(dt);
   exteriorDrawn = false; refusal = "";
   // SETUP bay only (not title Home): wait out an in-flight material-pack upload
   // before the first garage present. Measured on tip a52e9108 at 4× CPU: tapping
@@ -1178,7 +1182,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
       driveOut.motion.yaw = arriving.yaw;
     }
   }
-  _spWheelDistance = arriving && Number.isFinite(arriving.distance) ? arriving.distance : 0;
+  _spWheelDistance = finiteDt(arriving?.distance);
   _spWheelSteer = arriving ? -.45 * Math.sin(2 * (arriving.yaw || 0)) : 0;
   sequenceLook(arriving);
   // This frame's ctx was made before the moment set (or restored) its mood: re-read the hour so the
@@ -1478,7 +1482,7 @@ window.addEventListener("keydown", (e) => {
   // …but only when the GARAGE is the top layer: keyboard-opened EDIT MY TEAM
   // (a <dialog> over the garage) left the panel open behind it, and Escape shut
   // the hidden panel instead of the dialog the player was looking at.
-  if (e.key === "Escape" && G.setupPreviewOn && setupCamPanelOpen()
+  if (e.key === "Escape" && !e.defaultPrevented /* the preview took it, #10168 */ && G.setupPreviewOn && setupCamPanelOpen()
       && !document.querySelector("dialog[open], dialog.screen:not([hidden])")) {
     setSetupCamPanel(false);
     e.preventDefault();

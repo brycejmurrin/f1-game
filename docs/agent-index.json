@@ -1332,6 +1332,7 @@
         "tests/unit/garage-frame-allocs.test.mjs",
         "tests/unit/garage-mesh.test.mjs",
         "tests/unit/garage-panel-side.test.mjs",
+        "tests/unit/garage-setup-camera-10168.test.mjs",
         "tests/unit/garage-sign-occlusion.test.mjs",
         "tests/unit/helmet-memo.test.mjs",
         "tests/unit/helmets.test.mjs",
