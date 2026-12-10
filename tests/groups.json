@@ -171,6 +171,8 @@
     "tests/unit/bridge-overlay.test.mjs",
     "// tools/bridge/watch.mjs (#6582 unit 10): session-side bridge watcher. OWNER apex-result/hello only, GETs + ETag, token never logged, rate-limit backoff. Stubbed fetch, ~0.1 s.",
     "tests/unit/bridge-watch.test.mjs",
+    "// brief.mjs spec --planner (#10219): a hunt staging issue as a read-only planner TASK spec; the planner role; the test-readers OWNED rule. Stubbed API, ~0.1 s.",
+    "tests/unit/brief-planner.test.mjs",
     "tests/unit/brief-quota.test.mjs",
     "tests/unit/brief-r2.test.mjs",
     "tests/unit/brief.test.mjs",
