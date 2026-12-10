@@ -6,6 +6,16 @@ starve each other into 120 s timeouts that read exactly like test failures.
 Measured 2026-08-17: the same three smoke specs "failed" in three separate
 loaded runs and passed solo in 8.1 s / 69 s / 25.6 s — zero code delta.
 
+## Contents
+
+- A test throws `X is not defined` after you edited a js/ file
+- Step 0 — "it timed out": which timeout? (read-only, seconds)
+- The decision tree
+- Stale generated indexes (not load, not a rerun)
+- One red shard outside the diff — flake or base red?
+- Rules that prevent the class
+- Job, observation and result: keep them apart (every host)
+
 ## A test throws `X is not defined` after you edited a js/ file
 
 Many unit tests load production files through a VM sandbox with a hand-written stub list (`tests/helpers/*-load*.mjs`, or a `vm` context inside the test). A new global,
@@ -95,3 +105,20 @@ base result is UNKNOWN, not green. A pass that needed the retry is still a red
 - Verdicts come from a log's closing line: `remote-group.mjs` ends `= group <verdict>`,
   `ci-watch.mjs` ends `= ci <verdict>`, a `tooling-fast` log ends
   `= tooling-fast passed|failed (<n> files, <m> failed)`. Match with `grep -E '^= '` — never the process table.
+
+## Job, observation and result: keep them apart (every host)
+
+These rules hold for a background run, a native or launched child, a CI run, or an MCP job.
+
+- **Start once, observe that run.** Keep its ID. When a wait ends, check whether the run is still alive before
+  starting another. A wait deadline or a waiter's exit code (124) ends the wait, not the run.
+- **Five states.** Running or pending is not failed. Finished is not accepted. Interrupted, partial, unread or stale
+  evidence never inherits an earlier pass. A search that matches nothing is not a failed test.
+- **The producer's verdict.** Take the verdict from the run's own closing line, not from a wrapper's exit, an empty
+  output or a "ready" status. A verdict counts only for the head, checkout and inputs it ran on. A new head needs a
+  new verdict.
+- **Retrieve, don't rerun.** For clipped output, read the saved log or range. Rerun only after a changed
+  prerequisite, a new input or a documented transient failure, and say which.
+- **Accept against the brief.** A child's hand-back is its report, not proof. The parent checks the revision, the
+  owned paths and the checks that ran, then names the checks that did not run. Child done, PR green, land requested,
+  merged and live are five separate milestones.

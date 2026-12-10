@@ -5,7 +5,9 @@ description: "Use when asked how workers get launched, why an issue was not pick
 
 # Dispatch — the orchestrator session launches workers
 
-The orchestrator is the session Bryce steers in his own chat (skill `steward` §CI): it reads GitHub state, launches each worker with
+An orchestrator is any authorized session that coordinates a scope of work: issues, PRs, a queue wave or a shared
+operation ([Scoped orchestration](../../../docs/DECISIONS.md#scoped-orchestration)); no session holds exclusive dispatch
+authority. The Claude one is usually the session Bryce steers in his own chat (skill `steward` §CI): it reads GitHub state, launches each worker with
 `create_session` and a one-line address (`ISSUE n` / `CONTINUE PR n` / `DEPLOY-RED <run id>` / `TASK <slug>`) plus a brief, and
 re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loads skill `steward` §Lane.
 
