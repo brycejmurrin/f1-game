@@ -1283,6 +1283,32 @@ test("the wrap-up credits the fastest lap among cars that took the flag, never a
   assert.match(text, /fastest lap to you/i, text);
 });
 
+// #10159 V2: speak()'s budget timer outlived a read that ended on its own; its stale stop() at +16 s retired a
+// later wrap-up that was still waiting for the radio, so that line was never said.
+test("a finished read's budget timer does not stop a later wrap-up waiting on the radio", () => {
+  const clock = fakeClock();
+  const { A: An, G, synth } = load({ clock });
+  G.state = "results";
+  const a = An.create(G);
+  const ver = { name: "Max Verstappen", finished: true, finishT: 100, lap: 13, finPos: 1, best: 81 };
+  const you = { name: "You", isPlayer: true, finished: true, finishT: 104, lap: 13, gridPos: 3, finPos: 2, best: 80.5 };
+  const t0 = clock.now();
+  assert.equal(a.wrapUp([ver, you], info()), true);
+  readThrough(synth, clock, 50, 2000);   // the first read ends on its own, well inside its 16 s budget
+  assert.equal(a.speaking(), false, "the first read finished naturally");
+  const first = spoken(synth).length;
+  assert.ok(first > 0);
+  let busy = true;
+  G.radio = Object.assign({}, G.radio, { busy: () => busy });
+  clock.tick(t0 + 12000 - clock.now());
+  assert.equal(a.wrapUp([ver, you], info()), true, "the second wrap-up waits for the radio (go() polls up to 6 s)");
+  clock.tick(t0 + 16500 - clock.now());   // past the first read's budget
+  busy = false;
+  clock.tick(500);
+  assert.ok(spoken(synth).length > first, "the waiting wrap-up still speaks once the radio is quiet");
+  a.stop();
+});
+
 test("the wrap-up credits a fastest lap set by a car still running at the flag", async () => {
   const { A: An, G, synth } = load();
   G.state = "results";

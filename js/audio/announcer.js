@@ -126,7 +126,10 @@ var Announcer = (function () {
     }
 
     function captionDone() { if (typeof Captions !== "undefined" && Captions.announcerDone) Captions.announcerDone(); }
+    // #10159 V2: speak()'s budget timer. A read that ended on its own must not leave it to stop() a later one.
+    let budget = null;
     function stop() {
+      clearTimeout(budget); budget = null;
       if (recorded) recorded.stop();
       wrapGen++;               // a wrap-up still waiting for the radio is retired too
       generation++;            // before cancel(): a queued onend must already see itself as stale
@@ -373,7 +376,7 @@ var Announcer = (function () {
       let i = 0, held = false;
       const next = () => {
         if (gen !== generation || held) return;      // a newer read, or stop(), owns the synth now
-        if (i >= parts.length) { speaking = null; return; }
+        if (i >= parts.length) { speaking = null; clearTimeout(budget); budget = null; return; }
         const wait = i === parts.length - 1 && landAt ? landAt - Date.now() : 0;
         // `held` also swallows a second onend/onerror for the line before —
         // one hold, one cue, however noisy the engine's events are.
@@ -415,7 +418,7 @@ var Announcer = (function () {
       next();
       // The loading screen's window still cuts the WHOLE read, not just the line
       // in progress — the flyby ending is what ends the announcer.
-      if (budgetMs > 0) setTimeout(() => { if (gen === generation) stop(); }, budgetMs);
+      if (budgetMs > 0) budget = setTimeout(() => { budget = null; if (gen === generation) stop(); }, budgetMs);
       return true;
     }
 
