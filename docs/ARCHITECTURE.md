@@ -786,7 +786,6 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tsl-road-marks.js` | `TLXShaders` | DEFERRED:three | TLXShaders.roadMarkings: TLX's painted road markings, carved out of tsl-lit.js (#9724 m1, #7151). roadMarkings({ TSL, U }) builds the TSL Fn ONCE per lit… |
 | `tsl-pbr.js` | `TLXShaders` | DEFERRED:three | BRDF and cloud-shadow leaves for the TLX lit factory. |
 | `tsl-lit.js` | `TLXShaders` | DEFERRED:three | TLXShaders.lit: the TSL lit-shader core for the TLX backend (M3). |
-| `tsl-mat-detail-math.js` | `TLXShaders` | DEFERRED:three | TLXShaders.matDetailMath: the plain-JS twin of the EXTREME matDetail weight maths in tsl-lit.js (mdHexGrid / mdBiW / mdVarScale), carved out of tsl-lit.js… |
 | `tsl-sky.js` | `TLXShaders` | DEFERRED:three | TLXShaders.sky: the procedural sky for the TLX backend (M5). |
 | `tsl-fx.js` | `TLXShaders` | DEFERRED:three | TLXShaders.fx: the FX materials for the TLX backend (M6). |
 | `tsl-gi.js` | `TLXShaders` | DEFERRED:three | TLXShaders.gi: the desktop-tier screen-space passes of the TLX backend (GTAO, SSGI, DoF, motion blur) and their tier plan. |
@@ -809,6 +808,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tlx-warmprobe.js` | `TLXWarmProbe` | DEFERRED:three | tlx-warmprobe.js — TLX's warm-probe helpers, carved out of tlx.js (#9718 m3, #7151): compileWarmProbe (a cached probe mesh per geometry, material and winding… |
 | `tlx-softblit.js` | `TLXSoftBlit` | DEFERRED:three | TLXSoftBlit: the soft-present readback and #game-soft overlay, carved verbatim out of tlx.js (#7926 m4c). |
 | `tlx.js` | `TLX` | DEFERRED:three | TLX: default three.js/TSL renderer behind js/render/gfx.js. |
+| `tsl-mat-detail-math.js` | `TLXShaders` | LAZY_AGENT | TLXShaders.matDetailMath: the plain-JS twin of the EXTREME matDetail weight maths in tsl-lit.js (mdHexGrid / mdBiW / mdVarScale), carved out of tsl-lit.js… |
 | `tsl-surface.js` | `TLXSurface` | LAZY_GFX_HI | TLXSurface: close-up road surfaces for the TLX lit program (#6509 items 1 + 2; GfxQuality features `closeLayers` and `wearMask`, FEATURES level 2: desktop… |
 
 **`js/agent/`**
