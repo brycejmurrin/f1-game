@@ -124,7 +124,7 @@ do not do: record it in the PR body and add `needs-decision`.
    so push a fresh commit instead. Only a run cancelled with zero failed jobs is re-run once (§CI, `ci-rerun.mjs`).
    The orchestrator's infra re-run (§CI) gives a verdict only; the PR still lands on a fresh commit.
 5. **Sync only through `node tools/ci/sync-pr.mjs <branch>`** (background, `timeout: 7200000`), never a hand merge,
-   and only when `needs-sync` says so (`conflict | union-conflict | stale-red | retest-refused | gate-refused | tip-crossed`; `tip-red` waits for the fix to land);
+   and only when `needs-sync` says so (`conflict | union-conflict | github-dirty | stale-red | retest-refused | gate-refused | tip-crossed`; `tip-red` waits for the fix to land);
    never to "refresh" a cancelled run and never for clean-behind. `retest-refused` is the gate's `retest` row
    refusing this head: the sync is that row's cure, no force flag. Modes and conflict cures: [`references/cancelled-and-sync.md`](references/cancelled-and-sync.md).
 
