@@ -18,6 +18,7 @@ test('a NaN dt leaves the setup preview azimuth, elevation and zoom finite (#101
   vm.runInContext(`let setupPreviewAz = 0.5, setupPreviewEl = 0.2, setupPreviewDist = 5;
     const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v)), spElMin = () => 0, SP_EL_MAX = 1;
     function setSetupSpin() {} function setupZoom(m) { setupPreviewDist *= m; } function setupPan() {}
+    ${slice('function finiteDt(', 'function previewSeek(')}
     ${slice('let spHeld = null;', 'function resetSetupCam()')}
     globalThis.probe = { hold(r) { spHeld = r; }, applyHeldSetupCam,
       get state() { return [setupPreviewAz, setupPreviewEl, setupPreviewDist]; } };`, ctx, { filename: absSrc(REL) });

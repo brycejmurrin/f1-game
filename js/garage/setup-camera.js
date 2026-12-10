@@ -393,6 +393,9 @@ function previewPause(on) {
   if (!on) { if (preview.t >= previewLen(preview)) preview.t = 0; if (preview.editing) previewEdit(false); }
   previewSync();
 }
+// A NaN dt would stick in setupPreviewAz: steppers read it as 0 (#10168 G5). Here, inside the
+// ARRIVAL PREVIEW slice garage-arrival.test.mjs loads.
+function finiteDt(dt) { return Number.isFinite(dt) ? dt : 0; }
 function previewSeek(t) {
   if (!preview) return;
   preview.paused = true;
@@ -758,8 +761,6 @@ function nudgeSetupCam(dAz, dEl, zoom) {
 // too, where a fixed timer would instead have moved in visible jumps.
 let spHeld = null;   // {az, el, zoom, strafe, dolly} — per second
 const SP_RATE = { az: 1.8, el: 1.0, zoom: 2.4, pan: 1.5 };
-// A NaN dt would stick in setupPreviewAz: steppers read it as 0 (#10168 G5).
-function finiteDt(dt) { return Number.isFinite(dt) ? dt : 0; }
 function applyHeldSetupCam(dt) {
   if (!spHeld) return;
   dt = finiteDt(dt);
