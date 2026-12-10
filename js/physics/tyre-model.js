@@ -872,11 +872,13 @@ const TyreModel = (function () {
       // set entirely (nobody pits for it) and gets the lap numbers off by one
       // whenever a stop straddles the line. `lap1` stays null on the set the
       // car is on; closeStints() at the flag fills the last one in.
+      // A pre-line box (tyreLapAdj 1) counts from the NEXT crossing, as lapsOn does, so the strip and the live
+      // age clock agree and that part lap stays on the old set (#10306).
       const log = c.tyreLog || (c.tyreLog = []);
-      const last = log[log.length - 1];
-      if (last && last.lap1 == null) last.lap1 = c.lap || 0;
+      const last = log[log.length - 1], lap0 = (c.lap || 0) + c.tyreLapAdj;
+      if (last && last.lap1 == null) last.lap1 = lap0;
       log.push({ code: c.tyre.code, id: c.tyre.id, colour: c.tyre.colour,
-                 lap0: c.lap || 0, lap1: null });
+                 lap0, lap1: null });
     }
     /** Close the open stint at the flag, so the results strip has an end lap. */
     function closeStints(c) {

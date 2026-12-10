@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { seedLog } from "../helpers/seed-log.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-tyres.js"), "utf8");
 
@@ -22,7 +23,33 @@ test("band: cold below window, hot above, ok inside", () => {
   const H = load();
   assert.equal(H.band(70, 90, 15), "cold");
   assert.equal(H.band(90, 90, 15), "ok");
-  assert.equal(H.band(105, 90, 15), "hot");
+  assert.equal(H.band(106, 90, 15), "hot");
+});
+
+// #10306 T2: tempGrip holds exactly 1.0 out to ±T_WINDOW, so the HUD must not paint a full-grip set
+// cold or hot. The band edge is the same constant (TyreModel.T_WINDOW, carried as info().tempWindow).
+test("band edges are the grip window: in-window at ±17 C, cold/hot past ±18 C, from TyreModel.T_WINDOW", () => {
+  const H = load();
+  const tctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
+  seedLog(tctx); tctx.window = tctx;
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/physics/tyre-model.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), tctx, { filename: absSrc(f) });
+  const T = vm.runInContext("TyreModel", tctx), W = T.T_WINDOW, opt = T.optTemp(0.88);
+  assert.equal(W, 18, "the window this test pins");
+  for (const d of [-17, 0, 17, -W, W]) {
+    assert.equal(T.tempGrip(opt + d, 0.88), 1, "full grip at " + d);
+    assert.equal(H.state({ tempS: opt + d, tempOpt: opt, tempWindow: W }), "ok", "HUD ok at " + d);
+  }
+  for (const d of [-18.5, -25]) {
+    assert.ok(T.tempGrip(opt + d, 0.88) < 1);
+    assert.equal(H.state({ tempS: opt + d, tempOpt: opt, tempWindow: W }), "cold", "HUD cold at " + d);
+  }
+  for (const d of [18.5, 25]) {
+    assert.ok(T.tempGrip(opt + d, 0.88) < 1);
+    assert.equal(H.state({ tempS: opt + d, tempOpt: opt, tempWindow: W }), "hot", "HUD hot at " + d);
+  }
+  assert.equal(H.state({ tempS: opt + 17, tempOpt: opt }), "ok", "no tempWindow: the fallback is the same 18 C");
+  assert.equal(H.state({ tempS: opt + 19, tempOpt: opt }), "hot");
 });
 
 test("state: reads TyreModel.info; missing temp reads ok", () => {
