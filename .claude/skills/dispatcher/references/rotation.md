@@ -44,7 +44,11 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
    `create_trigger` and `send_later`).
 4. **Successor.** Otherwise launch it with `create_session` into the `orchestrator` role's environment
    (`node tools/ci/brief.mjs role orchestrator` prints its id; permission_mode `auto`); its prompt links the comment.
-   Then stop.
+   Then step 5.
+
+5. **One pointer.** Once the successor is launched, tell Bryce its title ONCE (one message, no id), then act on no
+   further message from him and relay none (the 2026-12-10 rotation relayed his asks 3 times in 4 minutes while the
+   successor also held them): a late ask is answered by the successor, which reads the same Board.
 
 No chat prompt. The successor's FIRST act is its rotation record: ONE fenced block on the same issue, the role and
 never an id, which the FULL routine's reaper and `brief.mjs orchestrator` read (`tools/ci/lib/roles.mjs`); until it
@@ -65,7 +69,7 @@ at: 2026-11-27T07:00:00Z
 ```
 
 **The predecessor ends within 10 minutes of that block's `at:`** (#8019 D3; predecessors stayed 6–86 min forwarding
-stray SHIP/OPEN lines): it forwards to the successor only what arrives in that window, each message verbatim as
+stray SHIP/OPEN lines): it forwards to the successor only worker lines that arrive in that window (never Bryce's: step 5), each message verbatim as
 `FWD <sender>: <text>` to the session `node tools/ci/brief.mjs send orchestrator "<text>"` resolves (the successor, not it,
 disables its routines), then archives itself (`archive_session` on its own id); a predecessor still live at the successor's first FULL cycle is
 archived by the successor, its unread messages forwarded first.
