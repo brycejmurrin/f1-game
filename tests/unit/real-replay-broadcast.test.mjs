@@ -743,3 +743,77 @@ test("BROADCAST PiP leaves a car that falls into a data gap (#6889 C5)", () => {
   assert.notEqual(pips.at(-1), "BBB", "the inset left the gap car");
   bc.stop();
 });
+
+test("WATCH driver lookup preserves first-match identity, raw IDs, and guarded event subjects", () => {
+  let state;
+  const ctx = vm.createContext({
+    M4: { clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)) }, PaceMath: { V_FALLBACK: 80 },
+    Log: { info() {} },
+    Tracks: { sample: (_track, s, out) => { out.p = [s, 0, 0]; out.t = [1, 0, 0]; out.r = [0, 0, 1]; out.hw = 7; } },
+    ReplayBroadcast: { create: () => ({ start() {}, stop() {}, tick() {}, resetTiming() {}, autoOn: () => false,
+      refresh: (next) => { state = next; } }) },
+  });
+  for (const file of ["js/race/car-fields.js", "js/race/real-replay.js"]) {
+    vm.runInContext(fs.readFileSync(absSrc(file), "utf8"), ctx, { filename: absSrc(file) });
+  }
+  const first = { code: "AAA", team: { color: false } };
+  const second = { code: "AAB", team: { color: "red" } };
+  const string = { code: "STR" }, vacant = { code: "VAC", team: { color: "gray" } };
+  const malformed = { code: "BAD", team: { color: "gold" } };
+  const live = { code: "BBB", team: { color: "blue" } }, noTrace = { code: "NON" };
+  const cars = [first, second, string, vacant, malformed, live, noTrace];
+  const seats = new Map([[first, 7], [second, 7], [string, "7"], [malformed, undefined], [live, 8], [noTrace, 9]]
+    .map(([car, num]) => [car, { code: car.code, num }]));
+  const commentary = [];
+  const G = { cars, state: "race", track: { total: 1000 }, cssCol: (color) => color,
+    raceRadio: { commentates: () => true, replayEvent: (event, car, other) => { commentary.push([event.num, car, other]); return true; } } };
+  const replay = vm.runInContext("RealReplay", ctx).create(G, { photoState: { mode: false } });
+  const options = { seats, script: { drivers: [...seats.values()], passes: [
+    { t: 1, lap: 1, by: null, over: undefined }, { t: 1, lap: 1, by: undefined, over: null },
+    { t: 1, lap: 1, by: 7, over: 8 },
+  ] }, traces: { frame: "track", cars: { 7: line(0, 50, 0, 0, 8), 8: line(0, 40, 0, 0, 30) } } };
+  assert.equal(replay.start(options), true);
+  assert.equal(state.carOf(7), first);
+  assert.equal(state.colourOf(7), false, "the first match's falsy colour survives");
+  assert.equal(state.missingFootage(7), false);
+  assert.equal(state.canFeature(7), true);
+  assert.equal(state.carOf("7"), string);
+  assert.equal(state.colourOf("7"), "");
+  assert.equal(state.missingFootage("7"), true, "string ID keeps its own missing trace");
+  assert.equal(state.carOf("8"), null);
+  assert.equal(state.colourOf("8"), "");
+  assert.equal(state.missingFootage("8"), true);
+  assert.equal(state.carOf(9), noTrace);
+  assert.equal(state.missingFootage(9), true);
+  assert.equal(state.canFeature(9), false);
+  assert.equal(state.colourOf(8), "blue");
+  const cssCol = G.cssCol;
+  delete G.cssCol;
+  assert.equal(state.colourOf(8), "");
+  G.cssCol = cssCol;
+  for (const [num, car, color] of [[null, vacant, "gray"], [undefined, malformed, "gold"]]) {
+    assert.equal(state.carOf(num), car, "raw callbacks match the exact nullish seat number");
+    assert.equal(state.colourOf(num), color);
+    assert.equal(state.missingFootage(num), true);
+    assert.equal(state.canFeature(num), false);
+  }
+
+  replay.tick(1);
+  assert.deepEqual(commentary, [[null, null, null], [undefined, null, null], [7, first, live]]);
+  first.retired = true;
+  assert.equal(state.missingFootage(7), false, "a retired flag does not remove footage while the trace still covers the puppet");
+  assert.equal(state.canFeature(7), false, "camera eligibility still rejects the first matched retired puppet");
+  replay.seek(12);
+  assert.equal(state.missingFootage(7), true);
+  first.retired = false;
+  assert.equal(state.missingFootage(7), true, "parked footage stays unavailable after the retired flag clears");
+  assert.equal(state.missingFootage(8), false, "a covered driver still has footage");
+  replay.seek(2);
+  assert.equal(state.missingFootage(7), false, "seeking back restores the parked driver's footage");
+
+  G.cars = [second, ...cars.filter((car) => car !== second)];
+  assert.equal(replay.start(options), true);
+  assert.equal(state.carOf(7), second, "restart reads the new insertion order");
+  assert.equal(state.colourOf(7), "red");
+  replay.stop();
+});
