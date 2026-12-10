@@ -195,10 +195,15 @@ window.MusicLib = (function () {
       usable = true;
       recs.sort((a, b) => (a.added || 0) - (b.added || 0));
       const entries = [];
+      // One bad record (a non-Blob, a revoked handle) skips that track only;
+      // letting it reach the catch below would hide the whole library.
       cache = recs.map((rec) => {
-        entries.push(entryFor(rec));
+        try { entries.push(entryFor(rec)); } catch (e) {
+          Log.warn("audio", "MusicLib.init skipped record " + (rec && rec.id) + ": " + ((e && e.message) || e));
+          return null;
+        }
         return { id: rec.id, name: rec.name, size: rec.size, added: rec.added };
-      });
+      }).filter(Boolean);
       if (entries.length) call("addTracks", entries);
       syncPlaylist();
       render();
@@ -338,7 +343,8 @@ window.MusicLib = (function () {
 
   // render stays module-local: every caller is inside this IIFE. Outside code
   // uses MusicLib.refresh / init / list / clear / add / remove / retry /
-  // playbackStatus / health.
+  // playbackStatus. health is a TEST SEAM (no game caller): unit tests read a
+  // row's failure state through it; the UI reads the same map in render.
   return {
     init, list, add, remove, clear, refresh, playbackStatus, retry,
     health: (id) => health.has(id) ? Object.assign({}, health.get(id)) : null,
