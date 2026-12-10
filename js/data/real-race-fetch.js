@@ -186,6 +186,7 @@ const DataRealRaceFetch = (function () {
   }
   /** The field's positions for a script: cached, else fetched car by car (onProgress(done, total)).
    *  options.refresh skips IndexedDB and the in-memory recording and downloads every car again. */
+  const TRACE_CONCURRENCY = 3;
   function fetchTraces(script, onProgress, previous, options) {
     const refresh = !!(options && options.refresh);
     const checkCurrent = () => {
@@ -209,7 +210,11 @@ const DataRealRaceFetch = (function () {
       for (const d of script.drivers) if (traces.cars[d.num] && !usableTrace(traces.cars[d.num], d)) delete traces.cars[d.num];
       let done = 0;
       const total = script.drivers.length;
-      return Promise.all(script.drivers.map((d) => {
+      // A small worker pool, not one request per car up front: a superseded load (checkCurrent throws)
+      // stops issuing requests instead of leaving ~20 queued behind OpenF1's pacing (#10176).
+      const queue = script.drivers.slice();
+      let abort = null;
+      const one = (d) => {
         checkCurrent();
         const work = d.dns
           ? Promise.resolve().then(() => { checkCurrent(); traces.cars[d.num] = new Float32Array(0); })
@@ -224,7 +229,14 @@ const DataRealRaceFetch = (function () {
               checkCurrent(); traces.failed.push(d.num); traces.cars[d.num] = new Float32Array(0);
             });
         return work.then(() => { checkCurrent(); done++; if (onProgress) onProgress(done, total, traces); });
-      }))
+      };
+      const worker = async () => {
+        while (queue.length && !abort) {
+          try { await one(queue.shift()); } catch (error) { abort = abort || error; }
+        }
+      };
+      return Promise.all(Array.from({ length: Math.min(TRACE_CONCURRENCY, queue.length) }, worker))
+        .then(() => { if (abort) throw abort; })
         // A failed request is not "no positions": a hub closed mid-load (F1API.cancelAll) or a dropped
         // connection. Such a set is NEVER cached (it would read as loaded, and every WATCH replay nothing).
         .then(() => {

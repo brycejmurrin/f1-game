@@ -893,6 +893,21 @@ test("the passes, the lap board and the race book read straight off the real tim
   assert.deepEqual([...store.keys()], ["apex26.api.https://api.openf1.org/v1/weather?session_key=11373"]);
 });
 
+test("a superseded positions load stops issuing per-car requests (#10176)", async () => {
+  const requested = [];
+  let live = true;
+  const t0 = Date.parse("2026-09-20T11:00:00Z");
+  const F1API = { locationData: async (_session, num) => {
+    requested.push(num);
+    if (requested.length === 2) live = false;
+    return Array.from({ length: 102 }, (_, i) => ({ date: t0 + i * 1000, x: 100 + i, y: 200 + i }));
+  } };
+  const { D } = load({ F1API });
+  const drivers = Array.from({ length: 20 }, (_, i) => ({ num: i + 1, lapStart: [0], laps: [30] }));
+  await assert.rejects(D.fetchTraces({ sessionKey: 9, t0, drivers }, null, null, { current: () => live }), { name: "AbortError" });
+  assert.ok(requested.length <= 4, "superseded after 2 cars: at most the in-flight requests, not all 20 (got " + requested.length + ")");
+});
+
 test("real position retries retain successful cars, report partial failures, and never mix race sessions", async () => {
   const requested = [], progress = [];
   let rejectSecond = true;
