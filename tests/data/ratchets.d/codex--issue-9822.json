@@ -1,10 +1,10 @@
 {
   "files": {
     "js/ui/select-screen.js": {
-      "lines": 8
+      "lines": 9
     }
   },
   "tree": {
-    "eagerCodeBytes": 500
+    "eagerCodeBytes": 528
   }
 }

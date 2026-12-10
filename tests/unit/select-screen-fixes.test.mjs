@@ -333,8 +333,17 @@ test("#9822: shared OPEN Daily uses the actual plan until a player picks a new c
     h.assertStaged("qatar");
     menus.buildSelect();
     h.assertStaged("qatar");
-    if (explicit === "track") h.tiles().find(r => Number(r.dataset.trackIdx) === h.saved.track).onclick();
-    else h.dom.body.querySelector('[data-filter="classic"]').onclick({ stopPropagation() {} });
+    const tile = id => h.tiles().find(r => h.roster[Number(r.dataset.trackIdx)].id === id);
+    const warmCount = h.reads.length;
+    tile("qatar").click();
+    assert.equal(h.reads.length, warmCount + 1, "reselecting still warms the circuit");
+    menus.buildSelect({ inPlace: true });
+    assert.equal(G.daily.current()?.trackId, "qatar", "the plan survives a reselect and rebuild");
+    h.assertStaged("qatar");
+    if (explicit === "track") {
+      tile("brands-hatch").click();
+      assert.equal(G.store.get("trackId"), "brands-hatch", "choosing a different circuit writes free-play preferences");
+    } else h.dom.body.querySelector('[data-filter="classic"]').onclick({ stopPropagation() {} });
     assert.equal(G.daily.current(), null, "ordinary cancellation still applies");
     menus.buildSelect();
     assert.notEqual(h.roster[G.trackIdx].id, "qatar", "an explicit action clears the staged pick");

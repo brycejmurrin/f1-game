@@ -952,7 +952,6 @@ function buildSelect(opts) {
       }
       row.onclick = () => {
         if (row.hidden || Tracks.LIST[i]?.id !== t.id) return;
-        stagedTrackId = null;
         // The headline choice of this screen was the one silent control on it
         // (the filter chips beside it click) — a soundless tap reads as a miss.
         if (G.soundOn) dep.GameAudio?.uiSelect();
@@ -963,10 +962,12 @@ function buildSelect(opts) {
           dailyPicker()?.clearSelection(mountedToolbar(), G.daily);
         }
         G.trackIdx = i;
-        store.set("trackId", t.id);
-        // Keep the legacy index warm for an older cached build opened after this
-        // one; new builds resolve trackId first and survive list reordering.
-        store.set("track", i);
+        // Reselecting the staged circuit keeps it pinned and leaves free-play preferences alone.
+        if (t.id !== stagedTrackId) {
+          stagedTrackId = null;
+          store.set("trackId", t.id);
+          store.set("track", i);   // legacy index for older cached builds
+        }
         // In-place highlight — full buildSelect() was O(all tracks) + ScrollFade
         // + View Transition on every click.
         els.selTracks.querySelectorAll(".track-row").forEach((r) => {
