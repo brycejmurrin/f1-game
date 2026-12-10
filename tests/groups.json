@@ -3345,6 +3345,7 @@
     },
     "test:steering-unit": {
       "files": [
+        "tests/unit/analog-steer-floor.test.mjs",
         "tests/unit/brake-cue.test.mjs",
         "tests/unit/controller-profiles.test.mjs",
         "tests/unit/css-zoom.test.mjs",
