@@ -3381,7 +3381,9 @@ const G = {
   // would make an Object.seal(G) throw rather than no-op, since every writer is
   // a strict-mode IIFE. A session's clock, not the page's: netplay nulls it
   // between sessions so a stale value cannot date a fresh session's deadlines.
-  get netNow() { return netNow; }, set netNow(v) { netNow = v; },
+  // A backwards tick-clock step (NetPlay's rebaseTickClock, the write right after it) moves the shared-green
+  // anchor with netStart.at and every other stamp: a fixed base lost the gap from the wall-clock catch-up (#10206 m7).
+  get netNow() { return netNow; }, set netNow(v) { if (netGreen && v != null && netNow != null && v < netNow) netGreen.base += v - netNow; netNow = v; },
   // The countdown clock and how many lamps are lit. netStartArm has always
   // written G.countT and, with no accessor here, it has always gone nowhere —
   // an expando on the façade that nothing reads. Invisible until now only
