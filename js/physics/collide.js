@@ -55,18 +55,17 @@ const Collide = (() => {
     const t = (a - YAW_LO) / (YAW_HI - YAW_LO);
     return M4.smoothstep(t);                   // C1 Hermite ease (mat4.js); early returns bound a
   }
-  // Support half-widths of one car along the tangent / across it.
-  // Deploy tip added k===0 early returns on extLong/extLat; this PR replaced
-  // those AABB helpers with oriented extentAngle — yawMix==0 still yields
-  // ea=0 → cos=1/sin=0 → HL/WL pair extents (same bit-identical unyawed field).
-  // Same Number.isFinite gate as bodyAngle: `yawVis || 0` keeps Infinity
-  // (truthy), cos/sin(Infinity) is NaN, and pair extents / corrections then
-  // write NaN into prog/s (hunt-physics, fixed dt + yawVis=Infinity).
-  function extentAngle(c) {
+  // One car's yaw for contact: the blended heading that orients its body in the
+  // narrowphase SAT and sizes its support half-widths along the tangent / across
+  // it in pairContact's extents. yawMix==0 yields 0 → cos=1/sin=0 → the HL/WL
+  // pair extents (bit-identical unyawed field). Only a human car is yawed (AI
+  // yawVis is a cosmetic lean). The Number.isFinite gate matters: `yawVis || 0`
+  // keeps Infinity (truthy), cos/sin(Infinity) is NaN, and pair extents /
+  // corrections then write NaN into prog/s (hunt-physics, fixed dt + yawVis=Infinity).
+  function bodyAngle(c) {
     const psi = c.human && Number.isFinite(c.yawVis) ? c.yawVis : 0;
     return psi * yawMix(psi);
   }
-  function bodyAngle(c) { const psi = c.human && Number.isFinite(c.yawVis) ? c.yawVis : 0; return psi * yawMix(psi); }
   function yawVisAngle(c) { return c.human && Number.isFinite(c.yawVis) ? c.yawVis : 0; }
   // Both cars can be human and rotated: each support is bounded by its
   // half-diagonal. Use the pair bound for rejection AND arc buckets.
@@ -283,7 +282,6 @@ const Collide = (() => {
   const _lim = { r: 0, l: 0, laneMin: 0, side: 0 }, _postLim = { r: 0, l: 0, minOut: 0, side: 0 };
   const _prevPos = { s: 0, x: 0 };
   const _faceLim = { r: 0, l: 0, laneMin: 0, side: 0 };
-  const FACE_DROP = 1.5;   // m: WallEndFace's threshold — a limit that tightens more in one step is an end face
   _lim.laneMin = 0.5; _lim.laneMin = 0;   // born Double, like _traf
 
   function create(G, collideFx, ownsPose = () => false) {
@@ -623,7 +621,7 @@ const Collide = (() => {
       // AI–AI pair, and a player under YAW_LO) is ea=eb=0 → cos0=1/sin0=0 in
       // IEEE754, so the closed form is bit-identical and skips four trig calls
       // on the common path (D·DP7 iPhone physics step).
-      const ea = extentAngle(a), eb = extentAngle(b);
+      const ea = bodyAngle(a), eb = bodyAngle(b);   // also the narrowphase angles below
       let eLong, eLat;
       if (ea === 0 && eb === 0) { eLong = LCAR; eLat = WCAR; }
       else {
@@ -635,7 +633,7 @@ const Collide = (() => {
       const penLong = eLong - Math.abs(dProg);
       const penLat = eLat - Math.abs(dX);
       if (!(penLong > 0) || !(penLat > 0)) return null;   // NaN-safe: nonfinite pens are not a contact
-      const angleA = bodyAngle(a), angleB = bodyAngle(b);
+      const angleA = ea, angleB = eb;
       const oriented = angleA !== 0 || angleB !== 0;
       const exact = oriented ? ContactGeometry.overlap(dProg, dX, angleA, angleB, geom) : null;
       if (oriented && !exact) return null;
@@ -934,7 +932,7 @@ const Collide = (() => {
           const right = c.x > lim.r;
           CG.wallLimits(track, prev.s, c.x, _faceLim, _postLim, prev);
           const oldLim = right ? _faceLim.r : _faceLim.l;
-          if (oldLim - (right ? lim.r : lim.l) > FACE_DROP && Math.abs(c.x) <= oldLim) {
+          if (oldLim - (right ? lim.r : lim.l) > WallEndFace.FACE_DROP && Math.abs(c.x) <= oldLim) {
             const d = wrapDelta(prev.s - c.s, track.total);
             c.s = prev.s; c.prog += d; c._pushD = (c._pushD || 0) + d;
             lim = CG.wallLimits(track, c.s, c.x, _lim, _postLim, prev);
