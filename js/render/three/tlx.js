@@ -6574,7 +6574,7 @@ const TLX = (function () {
     return s < 2 ? 0 : s;
   }
 
-  return { create, liteTier, liteOpts, dprCapFor, tierFacts };
+  return { create, lastFailure: () => _lastFailure, liteTier, liteOpts, dprCapFor, tierFacts };
 })();
 
 if (typeof window !== "undefined") window.TLX = TLX;

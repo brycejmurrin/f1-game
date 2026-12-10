@@ -473,6 +473,20 @@ test("band histogram counts finest-batch observations including coarse and culle
   assert.deepEqual({ ...LodSelect.histogram() }, { lod0: 0, lod1: 0, cull: 0 });
 });
 
+test("band histogram leaves a mirror (forView) select out of the counts (#10470)", () => {
+  const { LodSelect } = loadPure();
+  const cells = [20, 180, 900].map(d => ({ mn: [d, 0, 0], mx: [d + 1, 1, 1] }));
+  const tree = LodSelect.KINDS.tree;
+  const lod = { kind: tree.name, r: tree.r, bands: tree.bands, band: 0, bandTo: 1, prev: new Int8Array(3).fill(-1) };
+  LodSelect.histogram(true);
+  const before = { ...LodSelect.histogram() };
+  const n = LodSelect.select(null, cells, new Int32Array(3), () => true, [0, 0, 0], 0, null, LodSelect.forView(lod, "mirror"), null);
+  assert.ok(n > 0, "the mirror still draws cells");
+  assert.deepEqual({ ...LodSelect.histogram() }, before, "a mirror select leaves the counts unchanged");
+  LodSelect.select(null, cells, new Int32Array(3), () => true, [0, 0, 0], 0, null, lod, null);
+  assert.equal(LodSelect.histogram().lod0, (before.lod0 || 0) + 1, "the main view still counts");
+});
+
 for (const backend of ["GLX", "TLX"]) for (const cache of ["0", "1"]) {
   test(`${backend} stationary banded packs follow a reach trial and rollback (cache ${cache})`, () => {
     const ls = { "apex26.instCellCache": cache }, f = framePath(0);
