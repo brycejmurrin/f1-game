@@ -383,7 +383,10 @@ export const pinDeltaText = (files = []) => files.length
  *  is APEX_RATCHET_BASE_REF (merge-gate's merge worktree names the tip), else the
  *  merge ref's first parent on a pull_request run (GitHub's refs/pull/N/merge), else
  *  the merge-base with the deploy branch (a local branch; a sync merge's HEAD^1 is
- *  NOT the base there), else absolute when no base is reachable. */
+ *  NOT the base there), else absolute when no base is reachable. During a merge
+ *  (a sync's pre-commit hook) that base is the one the merge commit will have,
+ *  `merge-base <ref> HEAD MERGE_HEAD` as in mergeBase(): against the OLD base the
+ *  merged tip's own pin growth read as the branch's (#10431). */
 export function ratchetMode(env = process.env) {
   if (env.APEX_RATCHET_ABSOLUTE === "1") return { mode: "absolute", why: "APEX_RATCHET_ABSOLUTE=1" };
   const git = (...a) => cp.execFileSync("git", a, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -397,9 +400,11 @@ export function ratchetMode(env = process.env) {
     const sha = ok("HEAD^1");
     if (sha) return { mode: "relative", base: sha, why: "the merge ref's first parent (the base tip GitHub merged onto)" };
   }
+  const merging = ok("MERGE_HEAD");
+  const heads = merging ? ["HEAD", merging] : ["HEAD"];
   for (const ref of [`origin/${DEPLOY_BRANCH}`, DEPLOY_BRANCH]) {
     if (!ok(ref)) continue;
-    try { return { mode: "relative", base: git("merge-base", ref, "HEAD"), why: `merge-base with ${ref}` }; } catch { /* next */ }
+    try { return { mode: "relative", base: git("merge-base", ref, ...heads), why: `merge-base with ${ref}${merging ? " (HEAD + MERGE_HEAD)" : ""}` }; } catch { /* next */ }
   }
   return { mode: "absolute", why: "no base reachable" };
 }
