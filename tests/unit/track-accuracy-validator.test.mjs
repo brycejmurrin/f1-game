@@ -3,6 +3,9 @@ import test from "node:test";
 import {
   compareCircuit,
   MAX_SHAPE_ERROR,
+  SHAPE_ERROR,
+  SHAPE_MARGIN,
+  shapeBound,
   signedArea,
   validateMappings,
 } from "../../tools/track/track-accuracy-validator.mjs";
@@ -53,4 +56,12 @@ test("mapping validation reports every missing game and reference circuit", () =
     'missing reference "ref-a" for game circuit "alpha"',
     'missing game circuit "beta" for reference "ref-b"',
   ]);
+});
+
+test("shapeBound: a measured row plus the margin, the global bound as fallback and ceiling", () => {
+  assert.equal(shapeBound("jeddah"), Math.round((SHAPE_ERROR.jeddah + SHAPE_MARGIN) * 100) / 100);
+  assert.ok(shapeBound("jeddah") < MAX_SHAPE_ERROR, "a tight circuit gets a tight bound");
+  assert.equal(shapeBound("no-such-circuit"), MAX_SHAPE_ERROR);
+  assert.equal(shapeBound("toString"), MAX_SHAPE_ERROR, "prototype keys are not rows");
+  for (const id of Object.keys(SHAPE_ERROR)) assert.ok(shapeBound(id) <= MAX_SHAPE_ERROR, id);
 });
