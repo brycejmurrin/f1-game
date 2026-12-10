@@ -4,9 +4,11 @@ const AeroZones = (function () {
 
 // The real system does NOT ask "is the road ahead straight enough right now".
 // The FIA approves fixed ACTIVATION ZONES per circuit, and the standard ECU
-// refuses to rotate the wings unless the car is inside one. A zone only exists
-// if it is longer than three seconds at racing speed — the rule that leaves
-// MONACO with no zones at all, and therefore no active aero.
+// refuses to rotate the wings unless the car is inside one. In the game a zone
+// only exists if it is longer than three seconds at racing speed — a GAME rule
+// (Section B, Issue 09 sets no length; the FIA names each circuit's zones) that
+// reproduces the real outcome at MONACO, whose event notes read "STRAIGHT MODE
+// N/A": no zones at all, and therefore no active aero.
 //
 // That distinction is the whole feel of the mechanic. A rolling look-ahead has
 // no start and no end: the window opens and closes under
@@ -18,14 +20,14 @@ const AeroZones = (function () {
 // Zones are measured against a fixed reference speed, not the car's own: they
 // are a property of the CIRCUIT, and the OVERALL SPEED slider must not silently
 // add or remove them (PACE scales real m/s — see vTop()/vStd() in js/race/pace-math.js).
-const X_STRAIGHT_T = 3.0;                       // s of clear road (the FIA's rule)
+const X_STRAIGHT_T = 3.0;                       // s of clear road (the game rule, not the FIA's)
 const X_ZONE_VREF = 70;                         // m/s — "racing speed" for the 3 s test
-const X_ZONE_MIN = X_STRAIGHT_T * X_ZONE_VREF;  // 210 m — the FIA's three seconds
+const X_ZONE_MIN = X_STRAIGHT_T * X_ZONE_VREF;  // 210 m — the game rule's three seconds
 const X_ZONE_STEP = 8;                          // m between curvature samples
 
 // Curvature that counts as straight FOR A ZONE. A kink of ~220 m radius must NOT
 // qualify — approving zones at that threshold gave MONACO four of them, which is
-// exactly the circuit the real rule exists to exclude. A sampled run is a proper
+// exactly the circuit the game rule exists to exclude. A sampled run is a proper
 // straight (r >= ~700 m), and the length test then does the rest. That bound is
 // on each RUN only: a turn-pair zone (spanForTurnPair, below) merges every run
 // between its two apexes and so spans whatever lies between them — at Albert
