@@ -170,3 +170,93 @@ test('VM page close failure fails the test', () => {
   assert.equal(r.status, 1, r.out);
   assert.match(r.out, /page-close-failure/);
 });
+
+// #10307 M2: reload() used to boot from the constructor's seed and drop every
+// write the page made, so a "survives a reload" spec under the VM was vacuous.
+test('VM reload keeps localStorage and sessionStorage like a browser reload', async () => {
+  const page = new VmPage();
+  try {
+    await page.goto('/');
+    await page.evaluate(() => {
+      localStorage.setItem('apex26.caution', 'true');
+      localStorage.setItem('raw-key', 'raw value');
+      sessionStorage.setItem('tab-key', '7');
+    });
+    await page.reload();
+    assert.deepEqual(await page.evaluate(() => [
+      localStorage.getItem('apex26.caution'), window.__apex.caution().enabled,
+      localStorage.getItem('raw-key'), sessionStorage.getItem('tab-key'),
+    ]), ['true', true, 'raw value', '7']);
+  } finally { await page.close(); }
+});
+
+test('VM reload replays init scripts after the carried storage, as a browser does', async () => {
+  const page = new VmPage();
+  try {
+    await page.addInitScript(() => { localStorage.setItem('apex26.init-wins', '"init"'); });
+    await page.goto('/');
+    await page.evaluate(() => localStorage.setItem('apex26.init-wins', '"page"'));
+    await page.reload();
+    assert.equal(await page.evaluate(() => localStorage.getItem('apex26.init-wins')), '"init"');
+  } finally { await page.close(); }
+});
+
+// #10307 M6: test.fail mapped to node's todo (green either way) and the
+// conditional test.skip/fixme forms were silently ignored. Asserted on each
+// child test's TAP outcome, not on its output text.
+function outcomes(out) {
+  const map = {};
+  for (const m of out.matchAll(/^\s*(not ok|ok) \d+ - (.+?)(?: # (SKIP|TODO)\b.*)?$/gm))
+    map[m[2]] = m[3] ? m[3].toLowerCase() : m[1] === 'ok' ? 'pass' : 'fail';
+  return map;
+}
+
+test('VM test.fail passes only when its body fails', () => {
+  const r = child(`
+    test.fail('expected failure', async () => { throw new Error('boom'); });
+    test.fail('unexpected pass', async () => {});
+  `);
+  assert.equal(r.status, 1, r.out);
+  assert.deepEqual(outcomes(r.out), { 'expected failure': 'pass', 'unexpected pass': 'fail' }, r.out);
+});
+
+test('VM test.skip(cond) and test.fixme(cond) skip the running test only when cond is truthy', () => {
+  const r = child(`
+    test('skipped in body', async () => { test.skip(true, 'not here'); throw new Error('ran past skip'); });
+    test('fixme in body', async () => { test.fixme(1 === 1); throw new Error('ran past fixme'); });
+    test('falsy skip runs', async () => { test.skip(false); });
+  `);
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(outcomes(r.out),
+    { 'skipped in body': 'skip', 'fixme in body': 'skip', 'falsy skip runs': 'pass' }, r.out);
+});
+
+test('VM test.skip(cond) at declaration skips its describe only', () => {
+  const r = child(`
+    test.describe('gated', () => {
+      test.skip(true, 'gated off');
+      test('inside', async () => { throw new Error('gated test ran'); });
+    });
+    test('outside', async () => {});
+  `);
+  assert.equal(r.status, 0, r.out);
+  const o = outcomes(r.out);
+  assert.equal(o.inside, 'skip', r.out);
+  assert.equal(o.outside, 'pass', r.out);
+});
+
+test('VM refuses the callback and conditional forms it cannot honour', () => {
+  // Each child test passes only if the form throws the named refusal.
+  const r = child(`
+    const refused = (fn) => {
+      try { fn(); } catch (e) { if (/unsupported under VM page/.test(e.message)) return; throw e; }
+      throw new Error('accepted silently');
+    };
+    test('skip callback', async () => { refused(() => test.skip(({ browserName }) => browserName === 'vm')); });
+    test('fixme callback', async () => { refused(() => test.fixme(() => true)); });
+    test('conditional fail', async () => { refused(() => test.fail(true)); });
+  `);
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(outcomes(r.out),
+    { 'skip callback': 'pass', 'fixme callback': 'pass', 'conditional fail': 'pass' }, r.out);
+});
