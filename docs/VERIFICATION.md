@@ -15,6 +15,7 @@ PR's tiers run the groups `pick-tests` names; a whole group (`remote-group.mjs <
 | change touches | verify with |
 |---|---|
 | docs or skills only | the docs-only fast path (AGENTS.md §The loop) |
+| the shell: `index.html`, `sw.js`, `version.json`, `manifest.json` | the floor (`tooling-fast --changed`) plus `npm run test:service-worker` and the read-only cache check `node tools/ci/bump-cache.mjs --check --json`; the PR runs the browser groups `pick-tests` names (`sw.js`: `offline-precache`, `stall-reload-sw`; `index.html`: `tiny`, `ui`, `baseline`; `version.json` and `manifest.json` route to `service-worker` only); skill `pwa-cache-service-worker` |
 | tools, tests | `tooling-fast --changed` plus the touched test file; the full suite runs on the PR as `Structural guards` |
 | one circuit (`js/circuits/<id>.js`) | `node tools/track/verify-track.cjs <id>`; that circuit's foundation cases run on the PR (`tests/specs/circuit-foundation.spec.js` under APEX_CIRCUITS=<id>, or its ADAPTED spec) |
 | one subsystem with its own spec | the floor (`tooling-fast --changed`); the spec `select-specs` names runs on the PR |
