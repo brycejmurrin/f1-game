@@ -51,7 +51,7 @@
       { turn: 1, angleDeg: 3.0, widthM: 120 },
       { turn: 4, angleDeg: 3.0, widthM: 100 },
       { turn: 6, angleDeg: 4.0, widthM: 360 },   // T5-T7 sweep: one taper across the three apexes
-      { frac: 0.4064, angleDeg: 3.5, widthM: 190 },
+      { frac: 0.4064, angleDeg: 3.5, widthM: 190 },   // T12, outside-high: + _sceneryShift builds 12 m past its apex (#10483)
       // F1 describes this left-hander as off-camber. Keep the authored
       // nominal magnitude, anchored to the numbered turn with adverse roll.
       { turn: 10, angleDeg: -3.0, widthM: 130 },
