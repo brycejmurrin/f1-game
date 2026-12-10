@@ -30,6 +30,9 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { seedHash32 } from "../helpers/seed-hash32.mjs";
 
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 
@@ -53,7 +56,7 @@ function boot(disk = {}, o = {}) {
     set: (k, v) => { if (v === undefined) data.delete(k); else data.set(k, JSON.stringify(v)); store.rev++; return true; },
     rawDel: (k) => { data.delete(k); return true; },
   };
-  const LIST = [
+  const LIST = o.roster || [
     { id: "monza", name: "Monza", country: "Italy" },
     { id: "spa", name: "Spa", country: "Belgium" },
     { id: "imola", name: "Imola", country: "Italy", classic: true },
@@ -236,6 +239,116 @@ function dailyStub(G) {
     stop() { cur = null; },
   };
 }
+
+async function sharedPicker(filter, savedId) {
+  const roster = [
+    { id: "monza", name: "Monza", country: "Italy" },
+    { id: "bahrain", name: "Bahrain", country: "Bahrain", classic: true },
+    { id: "brands-hatch", name: "Brands Hatch", country: "UK", classic: true },
+    { id: "madrid", name: "Madrid", country: "Spain" },
+    { id: "qatar", name: "Qatar", country: "Qatar" },
+  ];
+  const saved = { trackFilter: filter, trackId: savedId, track: roster.findIndex(t => t.id === savedId) };
+  const h = boot(saved, { roster, trackIdx: saved.track });
+  const { G, sb, menus, dom } = h;
+  const reads = [];
+  G.els.overlay = dom.byId("overlay");
+  G.els.overlay.hidden = false;
+  G.els.select.hidden = true;
+  Object.defineProperty(G, "timeTrial", { get: () => G.session === "tt", set(v) { G.session = v ? "tt" : "race"; } });
+  G.buildSelect = menus.buildSelect;
+  G.scheduleFlybyTrack = () => reads.push(roster[G.trackIdx].id);
+  // Keep the real plan generator deterministic on this fixture's one-event season.
+  sb.Tracks.SEASON = [roster[4]];
+  Object.assign(sb, {
+    TextEncoder, TextDecoder, btoa, atob, URL, URLSearchParams,
+    location: { origin: "https://example.test", pathname: "/", search: "", hash: "", href: "https://example.test/" },
+    UiLayers: { inRace: () => false, top: () => null },
+    Screens: { go(id, { hide }) { hide.forEach(name => { G.els[name].hidden = true; }); G.els[id].hidden = false; } },
+  });
+  const ctx = ensureGameModes(sb);
+  ensureM4(ctx); seedHash32(ctx);
+  for (const file of ["js/race/daily-challenge.js", "js/ui/share-code.js", "js/car/ghost-share.js", "js/ui/deep-link.js", "js/ui/title-flow.js"]) {
+    vm.runInContext(src(file), ctx, { filename: absSrc(file) });
+  }
+  G.records = { restoreDaily() {}, prepareDaily() {} };
+  G.daily = sb.DailyChallenge.create(G, { ttDistance: 3 });
+  const restoreFreePlaySelection = () => { G.trackIdx = roster.findIndex(t => t.id === G.store.get("trackId")); };
+  const title = sb.TitleFlow.create(G, { vt: fn => fn(), restoreFreePlaySelection });
+  await Promise.resolve();      // settle the initial empty-hash consumer
+  return {
+    ...h, title, reads, roster, saved,
+    async consume(hash) {
+      sb.location.hash = hash;
+      sb.location.href = "https://example.test/" + hash;
+      await title.consumeGhostHash();
+    },
+    assertStaged(id) {
+      assert.equal(roster[G.trackIdx].id, id);
+      assert.equal(G.els.selGo.disabled, false);
+      const active = h.tiles().find(r => !r.hidden && r.classList.contains("active"));
+      assert.equal(roster[Number(active?.dataset.trackIdx)]?.id, id);
+      assert.equal(reads.at(-1), id, "the picker warms the staged circuit");
+      for (const [key, value] of Object.entries(saved)) assert.equal(G.store.get(key), value, key);
+    },
+  };
+}
+
+test("#9822: a linked ghost stays staged through incompatible filters and passive picker rebuilds", async () => {
+  const lap = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/ghost-monza-short.json"), "utf8"));
+  for (const [filter, savedId, linked] of [
+    ["season", "monza", "brands-hatch"], ["classic", "bahrain", "madrid"], ["all", "monza", "brands-hatch"],
+  ]) {
+    const h = await sharedPicker(filter, savedId);
+    const { sb, G, menus } = h;
+    const encoded = await sb.GhostShare.encode(lap, { track: linked, cond: { weather: "fog", tod: "dusk" } });
+    assert.equal(encoded.ok, true);
+    await h.consume("#ghost=" + encoded.code);
+    assert.equal(sb.GhostShare.guest()?.track, linked);
+    h.assertStaged(linked);
+    menus.buildSelect({ inPlace: true, refreshToolbar: true });
+    menus.buildSelect();        // return from Race Settings or the garage
+    h.assertStaged(linked);
+    G.els.overlay.hidden = false;
+    G.$("mb-tt").onclick();
+    assert.equal(h.roster[G.trackIdx].id, savedId, "a fresh trial uses the saved free-play pick");
+    assert.equal(h.tiles().some(r => Number(r.dataset.trackIdx) === h.roster.findIndex(t => t.id === linked)),
+      filter === "all", "the out-of-filter pin was cleared");
+  }
+});
+
+test("#9822: shared OPEN Daily uses the actual plan until a player picks a new circuit or filter", async () => {
+  for (const [filter, savedId, mode, explicit] of [
+    ["classic", "bahrain", "open", "track"], ["classic", "bahrain", "open", "filter"],
+    ["all", "monza", "open", "track"], ["classic", "bahrain", "standard", "filter"],
+  ]) {
+    const h = await sharedPicker(filter, savedId);
+    const { sb, G, menus } = h;
+    const day = sb.DailyChallenge.dayKey();
+    const encoded = sb.ShareCode.encode("daily", { day, track: "monza", trackName: "Monza", class: mode });
+    assert.equal(encoded.ok, true);
+    await h.consume("#share=" + encoded.code);
+    assert.equal(G.daily.current().trackId, "qatar", "the local plan owns the circuit");
+    assert.equal(G.daily.current().class, mode);
+    h.assertStaged("qatar");
+    menus.buildSelect();
+    h.assertStaged("qatar");
+    const tile = id => h.tiles().find(r => h.roster[Number(r.dataset.trackIdx)].id === id);
+    const warmCount = h.reads.length;
+    tile("qatar").click();
+    assert.equal(h.reads.length, warmCount + 1, "reselecting still warms the circuit");
+    menus.buildSelect({ inPlace: true });
+    assert.equal(G.daily.current()?.trackId, "qatar", "the plan survives a reselect and rebuild");
+    h.assertStaged("qatar");
+    if (explicit === "track") {
+      tile("brands-hatch").click();
+      assert.equal(G.store.get("trackId"), "brands-hatch", "choosing a different circuit writes free-play preferences");
+    } else h.dom.body.querySelector('[data-filter="classic"]').onclick({ stopPropagation() {} });
+    assert.equal(G.daily.current(), null, "ordinary cancellation still applies");
+    menus.buildSelect();
+    assert.notEqual(h.roster[G.trackIdx].id, "qatar", "an explicit action clears the staged pick");
+  }
+});
 
 test("the circuit picker accepts only its saved filter IDs without rewriting storage", () => {
   const allTracks = ["Monza", "Spa", "Imola", "Test Loop"];
