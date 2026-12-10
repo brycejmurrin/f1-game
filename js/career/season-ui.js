@@ -134,7 +134,7 @@ function create(G) {
       const b = el("button", "sel-chip", p.label);
       b.type = "button";
       b.onclick = withDraft(() => {
-        const next = SeasonCal.preset ? SeasonCal.preset(p.id) : { trackIds: SeasonCal.presetIds(p.id) };
+        const next = SeasonCal.preset(p.id);
         Object.assign(draft, next);
         if (next.sprintIds) draft.sprintIds = next.sprintIds.slice();
         tick(); build();
