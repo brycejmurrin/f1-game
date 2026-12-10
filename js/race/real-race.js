@@ -42,7 +42,7 @@ const RealRaceBody = (function () {
     let goHold = 0, plateUp = false;   // the hand-over's on-screen count: GO's remaining seconds, and whether the plate is up at all
     // Driven real race: endRace's compound-rule path deletes every c.dsq. Flip
     // status().watch for that call only so classification uses the published
-    // markers arm() set (same path as WATCH) for the AI cars; game.js still runs the rule on the human
+    // markers arm() set (same path as WATCH) for the AI cars; classify() still runs the rule on the human
     // car, which drove its own tyres (#10268). SportingRegs is frozen — cannot wrap it.
     let endRaceWrap = null, classifyPublished = false;
     const replay = typeof RealReplay !== "undefined" ? RealReplay.create(G, deps) : null;   // WATCH / HIGHLIGHTS: the field posed from real positions
@@ -154,6 +154,14 @@ const RealRaceBody = (function () {
         endRaceWrap = null;
       }
       classifyPublished = false;
+    }
+
+    // endRace's classification while a real race ends (status().classify): the AI puppets keep the published DSQ
+    // markers (#3287); a DRIVEN race's human cars ran their own tyres, so the two-compound rule judges them (#10268).
+    // WATCH judges nobody. Returns the disqualified cars, as SportingRegs.applyCompoundRule does.
+    function classify(cars, o) {
+      const judged = active.watch ? [] : cars.filter((c) => c.human);
+      return cars.filter((c) => c.dsq && !judged.includes(c)).concat(SportingRegs.applyCompoundRule(judged, o));
     }
 
     // A driven real race needs its published DSQ markers during classification (#3287).
@@ -616,7 +624,7 @@ const RealRaceBody = (function () {
         start: c.pitPlan ? c.pitPlan.start : null, tyre: c.tyre ? c.tyre.cls || c.tyre.code || null : null, wear: c.tyreWear != null ? +c.tyreWear.toFixed(3) : null, pitStops: c.pitStops | 0 });
       return { active: true, armed, placed, name: active.script.name, trackId: active.script.trackId, laps: active.laps, realLaps: active.script.laps,
                startLap: active.startLap, seat: active.seatCode, K: +K.toFixed(4), caution: heldLevel, weather: rainWant, cars,
-               watch: !!(active.watch || classifyPublished), reel: !!active.reel, replay: replay ? replay.status() : null, handover: handover ? +handover.t.toFixed(2) : 0 };
+               watch: !!(active.watch || classifyPublished), classify: active.watch || classifyPublished ? classify : undefined, reel: !!active.reel, replay: replay ? replay.status() : null, handover: handover ? +handover.t.toFixed(2) : 0 };
     }
 
     return { stage, launch, stop, update, status, intro, raceT0: () => raceT0, isActive: () => !!active, isWatch: () => !!active && !!active.watch, current: () => active && active.script,
