@@ -3,13 +3,19 @@
 //
 // A millisecond measured under SwiftShader or llvmpipe is a property of the
 // box, not of a phone GPU (docs/notes/PERFTEST-HUNT-2026-10-24.md). The blessed
-// software-GL sample in tests/data/perf-frametime-baseline.json is p50 5783 ms
-// and max 16366 ms, six frames in 20 s. Each metric therefore has two numbers:
+// software-GL sample in tests/data/perf-frametime-baseline.json is p50 533.3 ms
+// and max 4716.4 ms, 33 frames in 20 s (Xeon runner class; an EPYC 7763 leg read
+// p50 933.3 / max 7399.7 on 2026-12-09, #10405). tests/unit/perf-session-budgets.test.mjs
+// pins these figures to the file. Each metric therefore has two numbers:
 //
-//   gate    — a hang ceiling the spec fails. Sized above that sample so a
-//             loaded software-GL runner still passes.
+//   gate    — a HANG CEILING the spec fails, BY DESIGN: it catches a stall,
+//             not a slowdown. Sized far above that sample so a loaded
+//             software-GL runner still passes. Tighten one only with a
+//             measured number cited in the PR; never widen one.
 //   record  — the phone-class line. Always written on the report. It fails
-//             the run only when APEX_PERF_SESSION_STRICT=1 (or APEX_PERF_STRICT=1).
+//             the run only when APEX_PERF_SESSION_STRICT=1 (or APEX_PERF_STRICT=1),
+//             which NO CI lane sets: software GL cannot meet a phone line, so
+//             strict is a local/real-GPU switch (pinned by the unit test).
 //
 // A null gate is record-only (worst/steady). A missing sample is recorded and
 // does not fail: performance.memory is quantized (Playwright #36844) and a

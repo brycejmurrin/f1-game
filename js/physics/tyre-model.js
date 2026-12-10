@@ -19,7 +19,7 @@
  * against a ~21 s pit loss: at real-world rates a stop is never worth making at
  * any distance this game offers. So a compound's LIFE IS A FRACTION OF THE
  * SCHEDULED RACE DISTANCE, not a lap count — a soft is spent at ~67% of
- * whatever you selected and a hyper-soft at ~38%. That makes a 3-lap blast tyre-free (correct — it
+ * whatever you selected and a hyper-soft at ~30% (each row's `life` in js/car/parts.js). That makes a 3-lap blast tyre-free (correct — it
  * should not be a strategy game), a 10-lap race a marginal one-stop, and
  * 25/FULL the classic shape. Research and the numbers behind every constant:
  * docs/research/TYRE-STRATEGY-DESIGN.md.
@@ -135,9 +135,10 @@ const TyreModel = (function () {
   //
   // Every row in js/car/parts.js carries its own `life` (authored from this
   // curve, so the ladder guard and the tool can both read it as plain data).
-  // Exactly one row overrides it: `endurance_tyre` is sold as "holds its shape
-  // lap after lap", and the derived value would make it an ordinary mid-life
-  // tyre, erasing the only thing it is.
+  // A row may override the curve: `endurance_tyre`, sold as "holds its shape
+  // lap after lap", is the deliberate case (the derived value would make it an
+  // ordinary mid-life tyre). tests/unit/tyre-model.test.mjs holds the catalog to
+  // the trend and to "no grippier tyre also lasts longer".
   const LIFE_MID = 0.88;
   const LIFE_K = 2.31;
   const LIFE_MIN = 0.30, LIFE_MAX = 1.20;
@@ -606,7 +607,7 @@ const TyreModel = (function () {
   // C5 0.52, P Zero Red 0.56) read "M" on the strip while an AI on a longer-
   // lived compound read "S". Only the two one-lap specials fell under 0.40.
   // The boundaries sit in the catalog's own gaps (parts.js): softs run
-  // 0.30-0.67, mediums 0.76-0.92, hards 1.00 up.
+  // 0.30-0.67, mediums 0.76-0.88, hards 1.00 up.
   function codeForLife(life, tread) {
     if (tread === 2) return "W";
     if (tread === 1) return "I";
@@ -639,6 +640,10 @@ const TyreModel = (function () {
   // row, so a fixed STORM race read as DRY: wetness 0, slicks, 30 °C air.
   function asRain(w) { return w === "storm" ? "rain" : w; }
   function wetValue(w) { return w === "rain" || w === "storm" ? 1 : w === "wet" ? 0.5 : 0; }
+  // The `arc` lerp is not a production path: game.js always hands create() a
+  // trackWetness (weather-arc.js's lagged road state) and every other caller
+  // passes null. It serves create()'s followWeather fallback for an env with no
+  // trackWetness (the unit harnesses) and the frozen arcs() rows in tyre-model.test.mjs.
   function wetness(weather, arc) {
     if (!arc) return wetValue(weather);
     const f = clamp(arc.t / Math.max(1, arc.dur), 0, 1);

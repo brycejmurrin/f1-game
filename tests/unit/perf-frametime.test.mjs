@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareToBaseline, envOf, readPageEnv, runnerCpu, summariseFrameMs, REGRESSION, ENV_KEYS } from "../helpers/perf-frametime.mjs";
+import { compareToBaseline, envOf, readPageEnv, runnerCpu, summariseFrameMs, REGRESSION, ENV_KEYS, BENIGN_MISMATCH_KEYS } from "../helpers/perf-frametime.mjs";
 
 const ENV = envOf({ renderer: "webgl2", api: "webgl2", adapter: "SwiftShader", browser: "chromium", browserVersion: "140.0.7339.16", viewport: { width: 844, height: 390, dpr: 1 }, cpu: "AMD EPYC 7763 64-Core Processor x4" });
 
@@ -42,6 +42,30 @@ test("a run on another renderer, adapter, browser, viewport or runner CPU is not
   assert.deepEqual(Object.keys(ENV), ENV_KEYS);
   assert.equal(ENV.browser, "chromium 140", "browser compares by name and major version");
   assert.equal(ENV.viewport, "844x390@1");
+});
+
+// #10405: STRICT read any env mismatch as not-comparable and returned green, so a lane whose env never matched never gated.
+test("under STRICT, drift outside the benign set is a failing env-drift; a recorded cpu class change stays not-comparable", () => {
+  const baseline = { env: ENV, metrics: { p50: 20, p95: 28, p99: 35, longTasks: 2, heapUsedMB: 100 } };
+  const slow = { p50: 60, p95: 80, p99: 90, longTasks: 30, heapUsedMB: 200 };
+  assert.deepEqual(BENIGN_MISMATCH_KEYS, ["cpu"], "widening the benign set needs a measured reason in the PR");
+  const cpu = compareToBaseline(slow, baseline, { ...ENV, cpu: "AMD EPYC 9V74 80-Core Processor x4" }, { strict: true });
+  assert.equal(cpu.outcome, "not-comparable");
+  assert.deepEqual(cpu.mismatchKeys, ["cpu"]);
+  assert.deepEqual(cpu.regressions, []);
+  for (const [k, v] of [["renderer", "three"], ["api", "webgpu"], ["adapter", "Apple M2"], ["browser", "chromium 154"], ["viewport", "1280x720@2"]]) {
+    const r = compareToBaseline(slow, baseline, { ...ENV, [k]: v }, { strict: true });
+    assert.equal(r.outcome, "env-drift", k);
+    assert.deepEqual(r.mismatchKeys, [k]);
+    // Soft lanes keep the old verdict.
+    assert.equal(compareToBaseline(slow, baseline, { ...ENV, [k]: v }).outcome, "not-comparable", k);
+  }
+  // cpu drift plus any other key is not benign; an unrecorded cpu is a blind read, not a class change.
+  assert.equal(compareToBaseline(slow, baseline, { ...ENV, cpu: "other x4", adapter: "Apple M2" }, { strict: true }).outcome, "env-drift");
+  assert.equal(compareToBaseline(slow, baseline, { ...ENV, cpu: null }, { strict: true }).outcome, "env-drift");
+  assert.equal(compareToBaseline(slow, { env: { ...ENV, cpu: undefined }, metrics: baseline.metrics }, ENV, { strict: true }).outcome, "env-drift");
+  // A matching env under STRICT still reaches the ratio verdict.
+  assert.equal(compareToBaseline(slow, baseline, ENV, { strict: true }).outcome, "regressed");
 });
 
 // #5903: the same sha read p50 1.84x in one runner VM and green in another; llvmpipe's frame cost is the CPU's.

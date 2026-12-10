@@ -594,14 +594,9 @@ function gripMult(c) { return TyreModel.carGrip(c, raceWeather, trackWetness(), 
 // dead pose recorder (or the reverse).
 function restartTTRecorders() {
   Ghost.startLap();
-  if (typeof InputGhost !== "undefined") {
-    InputGhost.startLap({
-      seed: simSeed(),
-      physRev: PhysicsConsts.REVISION,
-      build: (typeof window !== "undefined" && window.__APEX_BUILD) || 0,
-      dt: PhysicsConsts.FIXED_DT,
-    });
-  }
+  // One meta builder (#10404): session-records' inputMeta reads G.seed, i.e. simSeed(). The stub has none:
+  // a TT lap only arms after ensureRaceSession landed the real module.
+  if (typeof InputGhost !== "undefined" && records.inputMeta) InputGhost.startLap(records.inputMeta());
 }
 
 // FINAL LAP is the leader's, once per race (#10303 L1): no recall on a recross; never a 1-lap session's start.
