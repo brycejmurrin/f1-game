@@ -28,8 +28,8 @@ const ALLOWED = {
 
 const EXPR = {
   "ci.yml:node-suites": "${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}",
-  "browser-group.yml:group": "${{ github.event_name == 'workflow_dispatch' && vars.APEX_BROWSER_RUNNER || 'ubuntu-latest' }}",
-  "ci.yml:selected": "${{ inputs.concurrency_key == '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.APEX_CI_BROWSER_RUNNER || 'ubuntu-latest' }}",
+  "browser-group.yml:group": "${{ github.event_name == 'workflow_dispatch' && vars.APEX_BROWSER_RUNNER || 'ubuntu-24.04' }}",
+  "ci.yml:selected": "${{ inputs.concurrency_key == '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.APEX_CI_BROWSER_RUNNER || 'ubuntu-24.04' }}",
 };
 
 // The guard shards read node-suites' exact expression, so its own test below covers their events and fallbacks.
@@ -88,12 +88,13 @@ test("land, gate, Pages, deploy, the guards roll-up and the lints stay on litera
   for (const key of must) assert.equal(jobs().find((j) => j.key === key)?.job["runs-on"], "ubuntu-latest", key);
 });
 
-test("unset browser variables use ubuntu-latest for every event", () => {
+// The two browser jobs fall back to ubuntu-24.04, not -latest: 26.04 lacks the --with-deps fonts (#10605).
+test("unset browser variables use ubuntu-24.04 for every event", () => {
   const events = ["pull_request", "pull_request_target", "push", "schedule", "workflow_dispatch", "workflow_call"];
   for (const expr of [EXPR["browser-group.yml:group"], EXPR["ci.yml:selected"]]) for (const event of events) {
     for (const headRepo of ["brycejmurrin/f1-game", "someone/fork"]) {
-      assert.equal(resolve(expr, { event, headRepo, vars: {} }), "ubuntu-latest", `${event} ${headRepo}`);
-      assert.equal(resolve(expr, { event, headRepo, vars: { APEX_BROWSER_RUNNER: "", APEX_CI_BROWSER_RUNNER: "" } }), "ubuntu-latest");
+      assert.equal(resolve(expr, { event, headRepo, vars: {} }), "ubuntu-24.04", `${event} ${headRepo}`);
+      assert.equal(resolve(expr, { event, headRepo, vars: { APEX_BROWSER_RUNNER: "", APEX_CI_BROWSER_RUNNER: "" } }), "ubuntu-24.04");
     }
   }
 });
@@ -131,15 +132,15 @@ test("set variable: own code gets the label, fork code falls back", () => {
   const vars = { APEX_BROWSER_RUNNER: "trial-2vcpu", APEX_CI_BROWSER_RUNNER: "trial-ci-2vcpu" };
   const ci = EXPR["ci.yml:selected"];
   assert.equal(resolve(ci, { event: "pull_request", headRepo: "brycejmurrin/f1-game", vars }), "trial-ci-2vcpu");
-  assert.equal(resolve(ci, { event: "pull_request", headRepo: "someone/fork", vars }), "ubuntu-latest", "a fork PR never reaches the trial runner");
-  assert.equal(resolve(ci, { event: "pull_request_target", headRepo: "brycejmurrin/f1-game", vars }), "ubuntu-latest", "pull_request_target never reads it");
+  assert.equal(resolve(ci, { event: "pull_request", headRepo: "someone/fork", vars }), "ubuntu-24.04", "a fork PR never reaches the trial runner");
+  assert.equal(resolve(ci, { event: "pull_request_target", headRepo: "brycejmurrin/f1-game", vars }), "ubuntu-24.04", "pull_request_target never reads it");
   assert.equal(resolve(ci, { event: "workflow_dispatch", vars }), "trial-ci-2vcpu", "ci.yml's own dispatch reads it");
-  assert.equal(resolve(ci, { event: "schedule", vars }), "ubuntu-latest", "the nightly stays GitHub-hosted");
-  assert.equal(resolve(ci, { event: "push", vars }), "ubuntu-latest", "push never reads it");
+  assert.equal(resolve(ci, { event: "schedule", vars }), "ubuntu-24.04", "the nightly stays GitHub-hosted");
+  assert.equal(resolve(ci, { event: "push", vars }), "ubuntu-24.04", "push never reads it");
   const bg = EXPR["browser-group.yml:group"];
   assert.equal(resolve(bg, { event: "workflow_dispatch", vars }), "trial-2vcpu");
-  assert.equal(resolve(bg, { event: "workflow_dispatch", vars: { APEX_CI_BROWSER_RUNNER: "x" } }), "ubuntu-latest", "the two variables are separate");
-  assert.equal(resolve(ci, { event: "push", vars: { APEX_BROWSER_RUNNER: "x" } }), "ubuntu-latest", "the two variables are separate");
+  assert.equal(resolve(bg, { event: "workflow_dispatch", vars: { APEX_CI_BROWSER_RUNNER: "x" } }), "ubuntu-24.04", "the two variables are separate");
+  assert.equal(resolve(ci, { event: "push", vars: { APEX_BROWSER_RUNNER: "x" } }), "ubuntu-24.04", "the two variables are separate");
 });
 
 test("browser-group: a fork `pr` is refused before checkout on a trial runner", () => {
@@ -148,7 +149,7 @@ test("browser-group: a fork `pr` is refused before checkout on a trial runner", 
   // APEX_BROWSER_RUNNER solely for workflow_dispatch, so a fork never reaches
   // the trial runner from this trigger. A further trigger needs that re-read.
   assert.deepEqual(Object.keys(wf.on).sort(), ["schedule", "workflow_dispatch"], "schedule is the weekly webkit group; dispatch remains");
-  assert.equal(resolve(wf.jobs.group["runs-on"], { event: "schedule", vars: { APEX_BROWSER_RUNNER: "trial-2vcpu" } }), "ubuntu-latest", "the weekly run stays on ubuntu-latest");
+  assert.equal(resolve(wf.jobs.group["runs-on"], { event: "schedule", vars: { APEX_BROWSER_RUNNER: "trial-2vcpu" } }), "ubuntu-24.04", "the weekly run stays GitHub-hosted");
   assert.equal(wf.permissions["pull-requests"], "read", "the fork check reads the PR's head repository");
   const steps = wf.jobs.group.steps;
   const fork = steps.findIndex((s) => s.name === "Fork code never runs on a trial runner");
@@ -186,7 +187,7 @@ test("APEX_CI_LANES reaches the planner only on the variable runner; fork, pull_
   for (const event of ["pull_request", "workflow_dispatch"]) {
     const ctx = { event, headRepo: own, vars: both };
     assert.equal(lanes(ctx), 64, event);
-    assert.notEqual(resolve(EXPR["ci.yml:selected"], ctx), "ubuntu-latest", `${event}: raised lanes only where the legs leave ubuntu-latest`);
+    assert.notEqual(resolve(EXPR["ci.yml:selected"], ctx), "ubuntu-24.04", `${event}: raised lanes only where the legs leave ubuntu-24.04`);
   }
   const hosted = [
     { event: "pull_request", headRepo: "someone/fork", vars: both },
@@ -200,7 +201,7 @@ test("APEX_CI_LANES reaches the planner only on the variable runner; fork, pull_
     { event: "pull_request", headRepo: own, vars: {} },
   ];
   for (const ctx of hosted) {
-    assert.equal(resolve(EXPR["ci.yml:selected"], ctx), "ubuntu-latest", `${ctx.event} ${ctx.headRepo} runs GitHub-hosted`);
+    assert.equal(resolve(EXPR["ci.yml:selected"], ctx), "ubuntu-24.04", `${ctx.event} ${ctx.headRepo} runs GitHub-hosted`);
     assert.equal(lanes(ctx), LANES, `${ctx.event} ${ctx.headRepo}: a GitHub-hosted run keeps LANES lanes`);
   }
   assert.equal(lanes({ event: "push", vars: { APEX_CI_BROWSER_RUNNER: "x" } }), LANES, "runner set, lanes unset: LANES");
@@ -210,7 +211,7 @@ test("APEX_CI_LANES reaches the planner only on the variable runner; fork, pull_
 // were unreachable and the train redded before any test ran). pages.yml reaches ci.yml as a workflow_call, which
 // carries the CALLER's event_name (push, schedule or workflow_dispatch), so the train is told apart by the
 // concurrency_key input pages.yml always passes.
-test("the Pages train calls ci.yml with a concurrency_key, and every train event resolves to ubuntu-latest", () => {
+test("the Pages train calls ci.yml with a concurrency_key, and every train event resolves to ubuntu-24.04", () => {
   const pages = workflows.find((w) => w.file === "pages.yml").doc;
   assert.deepEqual(Object.keys(pages.on).sort(), ["push", "schedule", "workflow_dispatch"], "a new train trigger needs this test reviewed");
   const call = Object.values(pages.jobs).filter((j) => j.uses === "./.github/workflows/ci.yml");
@@ -221,7 +222,7 @@ test("the Pages train calls ci.yml with a concurrency_key, and every train event
   const sel = jobs().find((j) => j.key === "ci.yml:select").job.steps.find((st) => st.name === "Select specs for this change");
   for (const event of Object.keys(pages.on)) {
     const ctx = { event, headRepo: "brycejmurrin/f1-game", vars, inputs: { concurrency_key: "pages-44835564654" } };
-    assert.equal(resolve(EXPR["ci.yml:selected"], ctx), "ubuntu-latest", `pages.yml ${event}: selected legs stay GitHub-hosted`);
+    assert.equal(resolve(EXPR["ci.yml:selected"], ctx), "ubuntu-24.04", `pages.yml ${event}: selected legs stay GitHub-hosted`);
     assert.equal(resolve(sel.env.APEX_CI_LANES, ctx), "", `pages.yml ${event}: no raised lane count`);
   }
 });
