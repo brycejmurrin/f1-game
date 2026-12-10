@@ -7,8 +7,8 @@ at a representative lap fraction, chase camera, HUD off.
 ## How to shoot
 
 ```sh
-# Serve the game (Chrome MCP needs a live URL — not file://)
-python3 -m http.server -b 127.0.0.1 3456
+# Serve the game in the background (Chrome MCP needs a live URL — not file://)
+node tools/serve.mjs
 
 # Single circuit — all 20 tod×weather combos
 python3 tools/mcp/cdmcp-cli.py look-survey monaco --frac 0.45

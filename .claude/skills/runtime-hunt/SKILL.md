@@ -62,7 +62,7 @@ from two places the hunter does not drive itself:
   cycles) in the note's **Hand-off** section.
 - Bryce's iPhone through skill `phone-bridge` (the orchestrator sends): emit the exact ` ```apex-cmd ` bodies, e.g.
   `{"cmd":"frames","args":{"seconds":20}}`, `{"cmd":"path"}`, `{"cmd":"call","args":{"method":"raceEntryStages","args":[]}}`
-  (only methods in the bridge's `CALL_OK`; heap and long tasks read 0 or null on iOS: phone-bridge §Cannot measure).
+  (any `__apex` method the bridge's `CALL_DENY` / `CALL_DENY_PREFIX` lists do not refuse; heap and long tasks read 0 or null on iOS: phone-bridge §Cannot measure).
 
 ## Worked examples
 

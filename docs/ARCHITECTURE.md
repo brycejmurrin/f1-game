@@ -2374,7 +2374,7 @@ like success.
 `about:blank`:
 
 ```sh
-python3 -m http.server -b 127.0.0.1 3456
+node tools/serve.mjs &                   # 127.0.0.1:3456, no-store, builds BUILT_PATHS
 node tools/mcp/mcp-cli.mjs probe --backend webgpu --wait 12000 --console 'WGX|error'
 ```
 
