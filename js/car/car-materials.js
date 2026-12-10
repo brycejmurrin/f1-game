@@ -40,11 +40,12 @@ const CarMaterials = (function () {
     metalflop: 70, truematte: 71, pearlwhite: 72, jpsgold: 74, ghostpearl: 81, xirallic: 82, mystichrome: 83,
     midnightpurple: 84, ultrablack: 85 });
   // Ids ride the vertex material channel; past VertexPack.MAT_SCALE (85, the top finish) qm() clamps silently. checkMatIds
-  // throws for tests only; load never does. car-materials.test.mjs guards headroom.
+  // throws for a bad table; load only warns (degrade and log), car-materials.test.mjs guards headroom.
   function checkMatIds(table, ceil) {
     for (const k in table) if (!(Number.isInteger(table[k]) && table[k] >= 0 && table[k] <= ceil)) throw new RangeError("CarMaterials: id " + k + "=" + table[k] + " outside 0.." + ceil);
     return Math.max(0, ...Object.values(table));
   }
+  if (typeof VertexPack !== "undefined") try { checkMatIds(Object.assign({}, SURFACES, FINISH_SURFACE), VertexPack.MAT_SCALE); } catch (e) { Log.warn("car", e.message); }
   const DARK   = [0.05, 0.05, 0.05];
   // Deeper resin base so the shader weave (CarMaterialShade.CARBON) reads at
   // garage and near-track distance instead of flat charcoal paint.

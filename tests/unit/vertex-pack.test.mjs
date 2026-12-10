@@ -340,7 +340,7 @@ test("CarMaterials: every id is under MAT_SCALE; checkMatIds throws for a bad ta
   const { loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
   const CAR_REL = "js/car/car-materials.js";
   const withPack = () => {
-    const c = vm.createContext({ console });
+    const c = vm.createContext({ console, Log: { warn() {}, info() {} } });
     loadJs(c, "js/render/shared/vertex-pack.js", { tail: "\n;globalThis.VertexPack = VertexPack;" });
     return c;
   };

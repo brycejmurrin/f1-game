@@ -736,7 +736,11 @@ test("an id over VertexPack.MAT_SCALE does not throw at load (checkMatIds stays 
   cx.globalThis = cx;
   vm.createContext(cx);
   vm.runInContext(read("js/car/car-material-shade.js"), cx, { filename: absSrc("js/car/car-material-shade.js") });
+  const warns = [];
+  cx.Log = { warn: (ns, m) => warns.push(m) };
   assert.doesNotThrow(() => vm.runInContext(read("js/car/car-materials.js"), cx, { filename: absSrc("js/car/car-materials.js") }));
+  assert.equal(warns.length, 1, "the over-ceiling table is logged, not thrown");
+  assert.equal(warns[0].endsWith("0..50"), true, "names the ceiling");
   const CM = vm.runInContext("CarMaterials", cx);
   assert.throws(() => CM.checkMatIds(Object.assign({}, CM.SURFACES, CM.FINISH_SURFACE), 50), /outside 0\.\.50/);
 });
@@ -747,7 +751,7 @@ test("any finish id within one of MAT_SCALE is flagged until MAT_SCALE is raised
   const nearCeiling = (table, ceil) => Object.keys(table).filter((k) => table[k] >= ceil - 1);
   assert.deepEqual(nearCeiling({ a: 83, b: 84 }, 86), []);
   assert.deepEqual(nearCeiling({ a: 84, b: 85 }, 86), ["b"], "id = MAT_SCALE-1 is flagged");
-  assert.deepEqual(nearCeiling({ a: 85, b: 86 }, 86), ["a", "b"].slice(0, 2), "ids at or past the scale are flagged");
+  assert.deepEqual(nearCeiling({ a: 85, b: 86 }, 86), ["a", "b"], "ids at or past the scale are flagged");
   const all = Object.assign({}, CM.SURFACES, CM.FINISH_SURFACE, CM.FINISH_RESERVED);
   const P = vm.runInContext(read("js/render/shared/vertex-pack.js") + ";VertexPack", vm.createContext({ Math, Float32Array, Uint16Array: globalThis.Uint16Array, Uint8Array, Uint32Array, Int32Array, Object }), { filename: absSrc("js/render/shared/vertex-pack.js") });
   assert.ok(Math.max(...Object.values(all)) <= P.MAT_SCALE, "every id fits the current MAT_SCALE");
