@@ -3,6 +3,7 @@
 //
 //   node tools/ci/tip-alarm.mjs            # print the decision for RUN_ID (writes nothing)
 //   node tools/ci/tip-alarm.mjs --apply    # and post the bulletin / set or clear the label (tip-alarm.yml)
+//   node tools/ci/tip-alarm.mjs --sweep    # the scheduled read of the tip's newest Pages run (GITHUB_EVENT_NAME=schedule)
 //
 // WHY (retro 2026-11-25, item 3). The deploy tip went red at 01:00Z (scheduled CI run 45521203604, the
 // perf-idle-pipeline-churn spec) and nobody saw it until 02:01Z: the dispatcher that labels the Board is off while an
@@ -22,8 +23,14 @@
 // run failed on the tip" (.github/labels.json) and merge-gate's fixer escape reads it that way; a scheduled-CI red
 // gets the comment alone.
 //
-// Exit 0 always: a lookup or write failure is a `::warning::` (an alarm job must never be a second red to triage).
-// Env: GITHUB_REPOSITORY, RUN_ID (the finished run), DEPLOY_BRANCH, BOARD_ISSUE, GH_TOKEN (issues: write, actions: read).
+// THE SCHEDULED SWEEP (#10273 2): GitHub fires no workflow_run for a run that fails at startup, so tip-alarm.yml's cron
+// reads the deploy tip's newest pages.yml run itself (sweepDecide) and judges a red, startup_failure included.
+//
+// NEVER A SILENT GREEN (#10273 1): reads ride READ_TOKEN (the apex26-ci app token) when set; a failed read or write
+// waits once (a rate limit until its reset, at most WAIT_CAP_MS) and retries; what still fails exits 1, so the run is
+// red. A missing job log or test list still only thins the bulletin.
+// Env: GITHUB_REPOSITORY, RUN_ID (the finished run; none on the schedule), DEPLOY_BRANCH, BOARD_ISSUE, GH_TOKEN
+// (issues: write, actions: read; the writes), READ_TOKEN (optional; the reads), GITHUB_EVENT_NAME.
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -39,6 +46,14 @@ export const WATCHED = Object.freeze({
   // The tip sweep (#7907): its verdict is its `sweep <group>` jobs, not the run's conclusion (a sweep that planned
   // nothing ran no group and says nothing; a failed plan job is the sweep's own fault, not the tip's).
   "tip-sweep.yml": { events: ["schedule", "workflow_dispatch"], label: false, sweepJobs: JOB_PREFIX },
+  // Scheduled housekeeping (#10273 3): nothing else reads their reds (flake-tally filters ci|pages). The weekly WebKit
+  // leg went red on its first scheduled run 48050453177 unseen; changelog-fold was red on 11-02 and 11-09. A
+  // scheduled red gets one bulletin, never `deploy:red` (the tip's code is not what failed); a dispatch is someone's
+  // own run and says nothing.
+  "browser-group.yml": { events: ["schedule"], label: false },
+  "changelog-fold.yml": { events: ["schedule"], label: false },
+  "knowledge-gc.yml": { events: ["schedule"], label: false },
+  "ratchets-fold.yml": { events: ["schedule"], label: false },
 });
 /** The bot login this job posts as; with the repository owner, the only authors whose bulletins count. */
 export const BULLETIN_BOT = "github-actions[bot]";
@@ -170,65 +185,175 @@ export function redBody({ run, workflow, jobs = [] }) {
 export const greenBody = ({ run, workflow, redRunId }) =>
   `tip-green: ${workflow} run ${run.id} on ${sha8(run.head_sha)} passed (closes the tip-red bulletin of run ${redRunId})\n\n- sha: \`${run.head_sha}\`\n- run: ${run.html_url}\n\nPosted by tip-alarm.yml (tools/ci/tip-alarm.mjs).`;
 
-const gh = (args, input) => execFileSync("gh", ["api", ...args], { encoding: "utf8", input, maxBuffer: 64 << 20, stdio: [input == null ? "ignore" : "pipe", "pipe", "pipe"] });
-const first = (e) => String(e.stderr || e.message).trim().split("\n")[0];
+/** The Pages events that speak for the tip (deploy-tip.mjs TIP_EVENTS, inlined: sparse checkout; the test pins it). */
+export const TIP_EVENTS = Object.freeze(["push", "schedule", "workflow_dispatch"]);
+/** Run conclusions that say nothing about the tip (deploy-tip.mjs SILENT_RUN, inlined). */
+const SILENT = new Set(["cancelled", "skipped", "neutral", "stale"]);
+/** A tip with no Pages run at all is alarmed only past this age: pages.yml ignores prose-only pushes and its cron is
+ *  daily (10:53 UTC), so a tip younger than a day and a bit can lawfully have no run. */
+export const MISSING_GRACE_MS = 26 * 3600_000;
 
-function main(argv) {
-  const apply = argv.includes("--apply");
-  const { GITHUB_REPOSITORY: repo = "", RUN_ID: runId = "", DEPLOY_BRANCH: branch = "", BOARD_ISSUE: board = "" } = process.env;
-  const out = (line) => {
-    console.log(line);
-    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
-  };
-  if (!repo || !/^\d+$/.test(runId) || !branch || !/^\d+$/.test(board)) { console.log("::warning::tip-alarm: GITHUB_REPOSITORY, RUN_ID, DEPLOY_BRANCH and BOARD_ISSUE are required; nothing done"); return; }
-  let run, comments, labels, verdict, allJobs = null;
-  try {
-    run = JSON.parse(gh([`repos/${repo}/actions/runs/${runId}`]));
-    const { sweepJobs, byteProof } = WATCHED[workflowFile(run.path)] || {};
-    if (byteProof && run.conclusion === "success") {
-      // Bound to the attempt that concluded: a re-run can change the latest jobs between two reads.
-      allJobs = JSON.parse(gh(["--paginate", "--slurp", `repos/${repo}/actions/runs/${run.id}/attempts/${run.run_attempt || 1}/jobs?per_page=100`])).flatMap((p) => p.jobs || []);
-    }
-    if (sweepJobs) {
-      allJobs = JSON.parse(gh([`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`])).jobs || [];
-      for (const j of allJobs) {
-        if (!String(j.name || "").startsWith(sweepJobs) || !RED.has(j.conclusion)) continue;
-        try { j.log = gh([`repos/${repo}/actions/jobs/${j.id}/logs`]); j.timedOutClean = timedOutClean(j.log); } catch { /* unreadable log: judged red */ }
-      }
-    }
-    comments = JSON.parse(gh(["--paginate", "--slurp", `repos/${repo}/issues/${board}/comments?per_page=100`])).flat();
-    labels = JSON.parse(gh([`repos/${repo}/issues/${board}`])).labels.map((l) => l.name);
-    verdict = decide({ run, deployBranch: branch, repo, comments, labels, jobs: allJobs || [] });
-  } catch (e) {
-    console.log(`::warning::tip-alarm: lookup failed (${first(e)}); no bulletin posted`);
-    return;
+/**
+ * THE SCHEDULED SWEEP (#10273 2), pure. GitHub fires no `workflow_run` for a run that failed at startup (2026-12-08:
+ * pages.yml runs 48098914892 and 48102138715 were `startup_failure` on c9c7924f, Revert-red had 0 runs, Pages was
+ * down 93 min), so the tip-alarm cron reads the tip's newest Pages run itself. `tipSha`/`tipAt` the deploy tip and
+ * its commit time, `runs` pages.yml's newest runs on the branch (any status). A red (startup_failure included) is
+ * judged by decide() like a workflow_run callback (one bulletin per incident, `deploy:red`); no run at all on a tip
+ * older than MISSING_GRACE_MS is `missing` (a comment, no label: no run failed). Greens close nothing here: a green
+ * closes its red through its own workflow_run callback, with the byte proof decide() asks for.
+ * @returns {{ action: "red"|"missing"|"none"|"inconclusive"|"green", reason: string, label: "add"|"remove"|null, workflow: string, run?: object }}
+ */
+export function sweepDecide({ tipSha, tipAt, runs = [], nowMs, deployBranch, repo, comments = [], labels = [] }) {
+  const wf = "pages.yml";
+  const none = (reason) => ({ action: "none", reason, label: null, workflow: wf });
+  if (!/^[0-9a-f]{40}$/i.test(String(tipSha || ""))) return none("the deploy tip sha could not be read");
+  const own = (runs || []).filter((r) => String(r?.head_sha || "").toLowerCase() === tipSha.toLowerCase() && TIP_EVENTS.includes(r.event)
+    && r.head_repository?.full_name === repo && workflowFile(r.path) === wf).sort((a, b) => Number(b.id) - Number(a.id));
+  if (own.some((r) => r.status !== "completed")) return none(`a pages.yml run on ${sha8(tipSha)} is still running`);
+  const done = own.find((r) => !SILENT.has(r.conclusion));
+  if (done) {
+    if (!RED.has(done.conclusion)) return none(`pages.yml run ${done.id} on ${sha8(tipSha)} concluded ${done.conclusion}`);
+    const v = decide({ run: done, deployBranch, repo, comments, labels });
+    return v.action === "green" ? none(v.reason) : { ...v, run: done };
   }
-  out(`**Tip alarm**: ${verdict.action}${verdict.label ? ` (label ${verdict.label} ${LABEL})` : ""}: ${verdict.reason}`);
+  if (own.length) return none(`only cancelled or skipped pages.yml runs on ${sha8(tipSha)}: no verdict yet`);
+  const age = nowMs - Date.parse(tipAt || "");
+  if (!(age >= MISSING_GRACE_MS)) return none(`no pages.yml run on ${sha8(tipSha)} yet (tip ${Number.isFinite(age) ? `${Math.round(age / 60_000)} min` : "of unknown age"}, grace ${MISSING_GRACE_MS / 3600_000} h)`);
+  if (openBulletins(comments, bulletinAuthors(repo))[wf]?.kind === "tip-red") return none(`no pages.yml run on ${sha8(tipSha)}, and a tip-red bulletin is already open`);
+  return { action: "missing", label: null, workflow: wf, reason: `no pages.yml run on the tip ${sha8(tipSha)} after ${Math.round(age / 3600_000)} h` };
+}
+/** The bulletin for a tip no Pages run ever judged. `run 0`: any later Pages green (with byte proof) closes it. Pure. */
+export const missingBody = ({ tipSha, branch, repo }) => [`tip-red: pages.yml run 0 on ${sha8(tipSha)} missing`, "",
+  `- sha: \`${tipSha}\``, "- job: (no pages.yml run on this sha: a push whose run never started, or a lost event)",
+  `- runs: https://github.com/${repo}/actions/workflows/pages.yml?query=branch%3A${encodeURIComponent(branch)}`, "",
+  "Posted by tip-alarm.yml's scheduled sweep (tools/ci/tip-alarm.mjs). Dispatch pages.yml on the deploy branch; its next green run posts `tip-green:`."].join("\n");
+
+/** RATE LIMITS (#10273 1). 2026-12-09 02:45Z: Pages run 48215560379 went red, and all six responder runs read with an
+ *  exhausted GITHUB_TOKEN ("API rate limit exceeded for installation", HTTP 403), printed a warning and concluded
+ *  success; train #9631 merged onto the red tip. Now the reads ride the apex26-ci app token (READ_TOKEN), a failed
+ *  read or write waits once and retries, and what still fails turns the run red. */
+export const RATE_LIMIT_RE = /rate limit|HTTP 429/i;
+/** The longest single wait for a quota reset (the job's timeout-minutes leaves room for two). */
+export const WAIT_CAP_MS = 4 * 60_000;
+/** A secondary limit with no reset to wait for: GitHub says wait at least a minute. */
+export const SECONDARY_WAIT_MS = 60_000;
+/** Any other failed read (5xx, network) gets one short retry. */
+export const TRANSIENT_WAIT_MS = 5_000;
+/** Milliseconds to wait before the one retry, or null for none. `core` is `rate_limit`'s resources.core (or null),
+ *  `write` a write (retried only on a rate limit: a lost POST may have landed). Pure. */
+export function retryDelayMs({ message, core = null, nowMs, write = false, capMs = WAIT_CAP_MS }) {
+  let d;
+  if (RATE_LIMIT_RE.test(String(message || ""))) {
+    d = core?.remaining === 0 && core.reset > 0 ? Math.max(0, core.reset * 1000 - nowMs) + 1000 : SECONDARY_WAIT_MS;
+  } else if (write) return null;
+  else d = TRANSIENT_WAIT_MS;
+  return d <= capMs ? d : null;
+}
+
+const first = (e) => String(e?.stderr || e?.message || e).trim().split("\n")[0];
+const ghCli = (args, { input, token } = {}) => execFileSync("gh", ["api", ...args], { encoding: "utf8", input, maxBuffer: 64 << 20,
+  env: token ? { ...process.env, GH_TOKEN: token } : process.env, stdio: [input == null ? "ignore" : "pipe", "pipe", "pipe"] });
+const napSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * The job. argv `--apply` writes; GITHUB_EVENT_NAME `schedule` runs the sweep (no RUN_ID). Reads use READ_TOKEN (the
+ * app token) when set, else GH_TOKEN; writes use GH_TOKEN (github-actions[bot], the author bulletins are read from).
+ * Returns the exit code: 0 when the verdict was read (and, with --apply, written), 1 when it could not be after one
+ * retry: an alarm that cannot read the tip must be red, never a green no-op (#10273 1).
+ * `gh(args, { input, token })` returns stdout or throws; `sleep`/`now` are the clock (fakes in tests).
+ */
+export function runAlarm(argv, { env = process.env, gh = ghCli, sleep = napSync, now = Date.now, log = console.log } = {}) {
+  const apply = argv.includes("--apply");
+  const sweep = env.GITHUB_EVENT_NAME === "schedule" || argv.includes("--sweep");
+  const { GITHUB_REPOSITORY: repo = "", RUN_ID: runId = "", DEPLOY_BRANCH: branch = "", BOARD_ISSUE: board = "" } = env;
+  const readToken = env.READ_TOKEN || env.GH_TOKEN || undefined;
+  const writeToken = env.GH_TOKEN || undefined;
+  const out = (line) => {
+    log(line);
+    if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${line}\n`);
+  };
+  if (!repo || (!sweep && !/^\d+$/.test(runId)) || !branch || !/^\d+$/.test(board)) {
+    log("::error::tip-alarm: GITHUB_REPOSITORY, RUN_ID (not on the schedule), DEPLOY_BRANCH and BOARD_ISSUE are required; nothing done");
+    return 1;
+  }
+  const read = (args) => JSON.parse(gh(args, { token: readToken }));
+  /** Run `fn`; on a failure wait once (rate_limit says how long; it costs no quota) and run it again. */
+  const twice = (what, fn, write = false) => {
+    try { return fn(); } catch (e) {
+      if (e?.code === "ENOENT") throw e;   // no gh at all: nothing a wait cures
+      const message = first(e);
+      let core = null;
+      if (RATE_LIMIT_RE.test(message)) { try { core = read(["rate_limit"]).resources?.core || null; } catch { /* the secondary wait */ } }
+      const d = retryDelayMs({ message, core, nowMs: now(), write });
+      if (d === null) throw e;
+      log(`tip-alarm: ${what} failed (${message}); waiting ${Math.ceil(d / 1000)} s, then one retry`);
+      sleep(d);
+      return fn();
+    }
+  };
+  let run, comments, verdict, allJobs = null, missing = null;
+  try {
+    ({ run, comments, verdict, allJobs, missing } = twice("the lookup", () => {
+      const comments = read(["--paginate", "--slurp", `repos/${repo}/issues/${board}/comments?per_page=100`]).flat();
+      const labels = read([`repos/${repo}/issues/${board}`]).labels.map((l) => l.name);
+      if (sweep) {
+        const tip = read([`repos/${repo}/branches/${encodeURIComponent(branch)}`]).commit;
+        const runs = read([`repos/${repo}/actions/workflows/pages.yml/runs?branch=${encodeURIComponent(branch)}&per_page=30`]).workflow_runs;
+        if (!Array.isArray(runs)) throw new Error("pages.yml runs: no workflow_runs array in the response");
+        const v = sweepDecide({ tipSha: tip?.sha, tipAt: tip?.commit?.committer?.date, runs, nowMs: now(), deployBranch: branch, repo, comments, labels });
+        return { run: v.run || null, comments, verdict: v, allJobs: null, missing: v.action === "missing" ? tip.sha : null };
+      }
+      const run = read([`repos/${repo}/actions/runs/${runId}`]);
+      const { sweepJobs, byteProof } = WATCHED[workflowFile(run.path)] || {};
+      let allJobs = null;
+      if (byteProof && run.conclusion === "success") {
+        // Bound to the attempt that concluded: a re-run can change the latest jobs between two reads.
+        allJobs = read(["--paginate", "--slurp", `repos/${repo}/actions/runs/${run.id}/attempts/${run.run_attempt || 1}/jobs?per_page=100`]).flatMap((p) => p.jobs || []);
+      }
+      if (sweepJobs) {
+        allJobs = read([`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`]).jobs || [];
+        for (const j of allJobs) {
+          if (!String(j.name || "").startsWith(sweepJobs) || !RED.has(j.conclusion)) continue;
+          try { j.log = gh([`repos/${repo}/actions/jobs/${j.id}/logs`], { token: readToken }); j.timedOutClean = timedOutClean(j.log); } catch { /* unreadable log: judged red */ }
+        }
+      }
+      return { run, comments, verdict: decide({ run, deployBranch: branch, repo, comments, labels, jobs: allJobs || [] }), allJobs, missing: null };
+    }));
+  } catch (e) {
+    log(`::error::tip-alarm: lookup failed after one retry (${first(e)}); no verdict read, so this run is red (#10273)`);
+    return 1;
+  }
+  out(`**Tip alarm${sweep ? " (scheduled sweep)" : ""}**: ${verdict.action}${verdict.label ? ` (label ${verdict.label} ${LABEL})` : ""}: ${verdict.reason}`);
   let body = null;
   if (verdict.action === "red") {
     let jobs = [];
     try {
-      const all = allJobs || JSON.parse(gh([`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`])).jobs || [];
+      const all = allJobs || twice("the job lookup", () => read([`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`]).jobs || []);
       jobs = all.filter((j) => RED.has(j.conclusion) && !j.timedOutClean).map((j) => {
         let tests = [];
-        try { tests = failingTests(j.log ?? gh([`repos/${repo}/actions/jobs/${j.id}/logs`])); } catch { /* log expired or unreadable: the bulletin says so */ }
+        try { tests = failingTests(j.log ?? gh([`repos/${repo}/actions/jobs/${j.id}/logs`], { token: readToken })); } catch { /* log expired or unreadable: the bulletin says so */ }
         return { name: j.name, step: (j.steps || []).find((s) => RED.has(s.conclusion))?.name || "", tests };
       });
-    } catch (e) { console.log(`::warning::tip-alarm: job lookup failed (${first(e)}); the bulletin names the run only`); }
+    } catch (e) { log(`::warning::tip-alarm: job lookup failed (${first(e)}); the bulletin names the run only`); }
     body = redBody({ run, workflow: verdict.workflow, jobs });
   } else if (verdict.action === "green") {
     body = greenBody({ run, workflow: verdict.workflow, redRunId: openBulletins(comments, bulletinAuthors(repo))[verdict.workflow].runId });
+  } else if (verdict.action === "missing") {
+    body = missingBody({ tipSha: missing, branch, repo });
   }
   if (body) out(`\n${body}\n`);
-  if (!apply) return;
+  if (!apply) return 0;
+  const write = (args, input) => twice(`write ${args.at(-1)}`, () => gh(args, { input, token: writeToken }), true);
   try {
-    if (body) gh(["-X", "POST", `repos/${repo}/issues/${board}/comments`, "--input", "-"], JSON.stringify({ body }));
-    if (verdict.label === "add") gh(["-X", "POST", `repos/${repo}/issues/${board}/labels`, "--input", "-"], JSON.stringify({ labels: [LABEL] }));
-    if (verdict.label === "remove") gh(["-X", "DELETE", `repos/${repo}/issues/${board}/labels/${encodeURIComponent(LABEL)}`]);
+    if (body) write(["-X", "POST", `repos/${repo}/issues/${board}/comments`, "--input", "-"], JSON.stringify({ body }));
+    if (verdict.label === "add") write(["-X", "POST", `repos/${repo}/issues/${board}/labels`, "--input", "-"], JSON.stringify({ labels: [LABEL] }));
+    if (verdict.label === "remove") write(["-X", "DELETE", `repos/${repo}/issues/${board}/labels/${encodeURIComponent(LABEL)}`]);
     out(`applied on #${board}`);
   } catch (e) {
-    console.log(`::warning::tip-alarm: write failed (${first(e)}); the next run retries`);
+    log(`::error::tip-alarm: write failed (${first(e)}); the verdict above was not posted, so this run is red (#10273)`);
+    return 1;
   }
+  return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) main(process.argv.slice(2));
+if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) process.exitCode = runAlarm(process.argv.slice(2));
