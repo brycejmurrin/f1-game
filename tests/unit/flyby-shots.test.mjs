@@ -960,6 +960,27 @@ test("a digit-string corner (\"3\", as CORNER_NS writes it) is numbered: never m
   });
 });
 
+test("a shot whose poses name DIFFERENT corner roles binds every one (#10662 C1)", async () => {
+  await withTrack("monza", (track, g) => {
+    const F = g.sandbox.FlybySeq;
+    const c = (n) => ({ at: "corner", n, off: -30, x: 15, y: 8 });
+    const mixed = { id: "m", dur: 0.25, ease: "inOut", eye: [c("first"), c("first")], look: [c("mid"), c("mid")], fov: [40, 40] };
+    const solo = (id, n) => ({ id, dur: 0.25, ease: "inOut", eye: [c(n), c(n)], look: [c(n), c(n)], fov: [40, 40] });
+    const list = [mixed, solo("x", "mid"), solo("y", "first")];
+    const b = F.bindCorners(track, list);
+    const poses = b.flatMap((s) => [...s.eye, ...s.look]);
+    assert.deepEqual(poses.filter((p) => typeof p.n === "string"), [], "no pose keeps a role string");
+    // Monza has 11 corners: free ones remain, so no two shots share a bound corner (by place).
+    const per = b.map((s) => [...new Set([...s.eye, ...s.look].map((p) => F.cornerS(track, p.n)))]);
+    for (let i = 0; i < per.length; i++) for (let j = i + 1; j < per.length; j++) for (const a of per[i]) for (const z of per[j]) {
+      const d = Math.abs(a - z);
+      assert.ok(Math.min(d, track.total - d) >= 120, `shots ${i} and ${j} share a corner at s=${a.toFixed(0)}`);
+    }
+    assert.strictEqual(F.bindCorners(track, list.slice())[0], b[0], "the bound copy is memoised per (shot, corners)");
+    return null;
+  });
+});
+
 test("the clearance grid index finds exactly what a full scan finds", async () => {
   // insideProp/clearTrees query a grid instead of scanning every box (Monza's
   // turn-first took 1.35 s to plan). Same answer, same first hit, everywhere.
