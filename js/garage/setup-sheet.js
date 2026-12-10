@@ -576,7 +576,7 @@ function buildTeamOptions(optsEl, team) {
   const chev = document.createElement("span");
   chev.className = "tm-chev"; chev.textContent = "▾"; chev.setAttribute("aria-hidden", "true");
   card.append(teamSwatch(team), body, chev);
-  card.onclick = () => { if (identityLocked()) return; if (G.soundOn) GameAudio.uiSelect(); setTeamPicker(true); };
+  card.onclick = () => { if (identityLocked()) return; if (G.soundOn) GameAudio.uiSelect(); setTeamPicker(true, () => csLivCreating && csLivDirty?.()); };
   optsEl.appendChild(card);
 
   optsEl.appendChild(csLabel("DRIVER"));
@@ -1367,15 +1367,18 @@ function buildLiveryCreator(container, team) {
                       .map((f) => f.key)),   // design fills, from the painters' own list
                     "fin", "finArt", "logo", "logo2", "logo3", "halo", "patternTint", "patternSecond"];
   const paletteColours = () => {
-    const seen = [];
-    const add = (v) => {
+    const sources = new Map();
+    const add = (v, label) => {
       if (!/^#[0-9a-fA-F]{6}$/.test(v || "")) return;
       const u = v.toLowerCase();
-      if (seen.indexOf(u) < 0) seen.push(u);
+      if (!sources.has(u)) sources.set(u, label);
     };
-    for (let i = 0; i < PAL_KEYS.length; i++) add(d[PAL_KEYS[i]]);
-    add(rgbToHex(team.color)); add(rgbToHex(team.color2));
-    return seen;
+    for (const key of PAL_KEYS) {
+      const row = palRows.find(pr => pr.key === key);
+      add(d[key], row ? row.label : key.replace(/([A-Z])/g, " $1").toLowerCase());
+    }
+    add(rgbToHex(team.color), "team primary"); add(rgbToHex(team.color2), "team secondary");
+    return sources;
   };
   const palRows = [];   // the palette IS the other slots
   let paletteKey = null;
@@ -1384,11 +1387,15 @@ function buildLiveryCreator(container, team) {
   // event (applyPreview without defer3d) rebuilds once.
   const refreshPalettes = (drag) => {
     for (const pr of palRows) pr.sync();
-    const cols = paletteColours();
+    const sources = paletteColours();
+    const cols = [...sources.keys()];
+    const chipLabel = (hex, destination) => "Use " + sources.get(hex) + " colour " + hex + " for " + destination;
     const key = cols.slice().sort().join(",");
     if (key === paletteKey || (drag && paletteKey !== null)) {
       for (const pr of palRows) for (const chip of pr.el.children) {
-        const on = (d[pr.key] || "").toLowerCase() === chip.dataset.csColour;
+        const hex = chip.dataset.csColour;
+        const on = (d[pr.key] || "").toLowerCase() === hex;
+        if (!drag) attrIf(chip, "aria-label", chipLabel(hex, pr.label));
         chip.classList.toggle("active", on); attrIf(chip, "aria-pressed", String(on));
       }
       return null;   // unchanged chips keep their handlers and keyboard focus
@@ -1407,7 +1414,7 @@ function buildLiveryCreator(container, team) {
         chip.style.background = cols[c];
         chip.dataset.csColour = cols[c];
         chip.title = "Use " + cols[c];
-        chip.setAttribute("aria-label", "Use colour " + cols[c] + " for " + pr.label);
+        chip.setAttribute("aria-label", chipLabel(cols[c], pr.label));
         if ((d[pr.key] || "").toLowerCase() === cols[c]) chip.classList.add("active");
         Dom.paintPressed(chip, (d[pr.key] || "").toLowerCase() === cols[c]);
         chip.onclick = () => { pr.set(cols[c]); };

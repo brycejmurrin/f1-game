@@ -19,9 +19,9 @@ function boot({ lazy = false } = {}) {
   const el = (tag, id, parent = dom.body) => { const n = dom.makeElement(tag, id); parent.appendChild(n); return n; };
   const settings = el("section", "pmsettings"), body = el("div", "pm-settings-body", settings), index = el("nav", "pm-settings-index", body);
   el("h2", "dlg-settings", settings);
-  for (const page of ["controls", "display", "driving", "appearance", "a11y", "files"]) el("section", "pm-panel-" + page, body);
+  for (const page of ["controls", "display", "driving", "appearance", "a11y", "files", "graphics"]) el("section", "pm-panel-" + page, body);
   el("section", "advanced", body); el("section", "audioset", body);
-  for (const id of ["pm-open-controls", "pm-open-display", "pm-open-driving", "pm-open-appearance", "pm-open-a11y", "pm-open-files", "pm-advanced", "pm-audio"]) el("button", id, index);
+  for (const id of ["pm-open-controls", "pm-open-display", "pm-open-driving", "pm-open-appearance", "pm-open-a11y", "pm-open-files", "pm-open-graphics", "pm-advanced", "pm-audio"]) el("button", id, index);
   let complete;
   const ctx = vm.createContext({ document: dom.document, window: {}, Log: { info() {}, warn() {} }, SaveSchemaRegistry: { settingsSpec: SPEC }, GameAudio: { _stub: lazy }, AudioPanel: { _ensure: () => new Promise((r) => { complete = r; }) } });
   vm.runInContext(read("js/ui/settings-search.js") + ";this.Search=SettingsSearch;", ctx, { filename: absSrc("js/ui/settings-search.js") });
@@ -44,6 +44,28 @@ test("search ownership survives a cross-link until BACK unwinds to the original 
     h.nav.back(); assert.equal(h.nav.current(), "appearance"); assert.equal(h.dom.document.activeElement, jump); assert.equal(h.body.scrollTop, 220);
     h.nav.back(); assert.equal(h.nav.current(), "home"); assert.equal(h.dom.document.activeElement, result); assert.equal(h.search.value, "caption size");
     assert.equal(caption.value, "large"); assert.equal(motion.value, "AUTO");
+  }
+});
+test("phone layout, visor and portrait queries reveal and focus the owning control without activating it", () => {
+  for (const [query, page, target, tag] of [
+    ["dock layout", "controls", "pm-dock-reposition", "button"],
+    ["helmet visor", "display", "pm-helmet-visor-sel", "select"],
+    ["portrait", "graphics", "pm-portrait-sel", "select"],
+  ]) {
+    const h = boot(), panel = h.dom.document.querySelector("#pm-panel-" + page);
+    const fold = h.el("details", "", panel);
+    fold.open = false;
+    const control = h.el(tag, target, fold);
+    control.onclick = control.onchange = () => assert.fail("search activated " + target);
+    const result = h.result(query);
+    assert.ok(result, query);
+    result.onclick();
+    assert.equal(h.nav.current(), page);
+    assert.equal(fold.open, true);
+    assert.equal(h.dom.document.activeElement, control);
+    h.nav.back();
+    assert.equal(h.dom.document.activeElement, result);
+    assert.equal(h.search.value, query);
   }
 });
 test("search uses the cycle row's option labels and focuses its visible control", () => {

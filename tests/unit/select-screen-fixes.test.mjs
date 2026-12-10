@@ -155,6 +155,55 @@ test("G3: picking ANOTHER team still takes the first free seat", () => {
   assert.equal(h.built(), 1);
 });
 
+test("dirty livery requires a fresh confirmation when the team picker reopens", () => {
+  const h = boot({ team: 0, driver: 0 });
+  const open = () => {
+    h.menus.setTeamPicker(true, () => true);
+    return h.selTeams.querySelectorAll(".team-tile")[1];
+  };
+  open().onclick();
+  assert.equal(h.built(), 0);
+  assert.equal(h.teamPicker().hidden, false);
+  h.menus.setTeamPicker(false);
+  const tile = open();
+  tile.onclick();
+  assert.equal(JSON.parse(h.data.get("team")), 0);
+  assert.equal(h.built(), 0);
+  assert.equal(h.appearanceApplied(), 0);
+  h.G.peerSeats = () => [{ team: "legends", driver: 0 }];
+  tile.onclick();
+  assert.equal(h.G.teamIdx, 1);
+  assert.equal(h.G.driverIdx, 1, "seat availability is checked again at commit");
+  assert.equal(h.built(), 1);
+  assert.equal(h.teamPicker().hidden, true);
+});
+
+test("a newly full team cannot discard the draft by confirming", () => {
+  const h = boot();
+  h.menus.setTeamPicker(true, () => true);
+  const tile = h.selTeams.querySelectorAll(".team-tile")[1];
+  tile.onclick();
+  h.G.peerSeats = () => [0, 1].map(driver => ({ team: "legends", driver }));
+  tile.onclick();
+  assert.equal(h.teamPicker().hidden, false);
+  assert.equal(h.G.teamIdx, 0);
+  assert.equal(h.built(), 0);
+  h.G.peerSeats = () => [];
+  tile.onclick();
+  assert.equal(h.built(), 0, "freeing the seat requires fresh confirmation");
+});
+
+test("a reverted livery draft and the current team need no discard confirmation", () => {
+  const h = boot();
+  h.menus.setTeamPicker(true, () => true);
+  h.selTeams.querySelectorAll(".team-tile")[0].onclick();
+  assert.equal(h.teamPicker().hidden, true);
+  assert.equal(h.built(), 0);
+  h.menus.setTeamPicker(true, () => false);
+  h.selTeams.querySelectorAll(".team-tile")[1].onclick();
+  assert.equal(h.built(), 1);
+});
+
 test("team selection reapplies TEAM appearance accents immediately", () => {
   const h = boot({}, { teamIdx: 1, driverIdx: 1 });
   h.menus.setTeamPicker(true);

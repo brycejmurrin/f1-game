@@ -373,7 +373,7 @@ it("the garage overlay buttons are one fixed height, whatever BUTTON SIZE, UI SI
   const KNOBS = /--tap|--chip-h|--ui-scale|--hud-|--look-|--fs-|\bem\b|rem\b|v[wh]\b|%/;
   const stack = /#cs-stack \{([^}]*)\}/.exec(css)[1];
   const h = /--cs-chrome-h:\s*([^;]+);/.exec(stack), chip = /--cs-chip-h:\s*([^;]+);/.exec(stack);
-  assert.equal(h && h[1].trim(), "44px", "a constant 44 px: the touch floor, painted (the stack is outside the zoomed sheet)");
+  assert.equal(h && h[1].trim(), "max(44px, calc(44px / var(--cs-placement-scale, 1)))", "the shared height compensates for a shrinking placement scale, and can still grow with the stack");
   assert.equal(chip && chip[1].trim(), "40px", "the camera panel's chips are a constant too");
   assert.equal((css.match(/--cs-chrome-h:/g) || []).length, 1, "no context re-declares the height");
   assert.equal((css.match(/--cs-chip-h:/g) || []).length, 1, "no context re-declares the chip height");

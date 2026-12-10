@@ -1943,7 +1943,7 @@
               <button id="pm-units-next" type="button" data-step="1" aria-label="Next speed unit">&rsaquo;</button>
             </div>
           </div>
-          <p class="adv-help">KM/H or MPH for the speedometer and every other speed shown in the game.</p>
+          <p class="adv-help">Choose KM/H or MPH for speed readouts. Compact race instruments abbreviate KM/H as KPH.</p>
           <!-- HELP TEXT: HIDE drops the grey explanation lines under settings
                rows (html[data-menu-help="off"], css/components.css). Live
                readouts, warnings and status lines stay: [role=status],
@@ -2684,7 +2684,7 @@
     <div id="menu-retention" class="balanced-row">
       <button id="mb-continue" class="bigbtn" hidden><svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12A10 10 0 1 0 2 12A10 10 0 1 0 22 12Z M10 8L16 12L10 16L10 8Z"/></svg><span>CONTINUE <span id="mb-continue-sub" class="mb-sub"></span></span></button>
       <button id="mb-daily" class="bigbtn" aria-label="Daily time trial — Today's challenge"><svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4 M16 2v4 M3 10h18"/><rect width="18" height="18" x="3" y="4" rx="2"/></svg><span>DAILY TIME TRIAL <span id="mb-daily-sub" class="mb-sub">TODAY'S CHALLENGE</span></span></button>
-      <button id="mb-evening" class="bigbtn" aria-label="Evening run — After dark · 3 laps"><svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><span>EVENING RUN <span class="mb-sub">AFTER DARK · 3 LAPS</span></span></button>
+      <button id="mb-evening" class="bigbtn" aria-label="Evening run — 3 laps"><svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><span>EVENING RUN <span class="mb-sub">3 LAPS</span></span></button>
       <button id="mb-weekly" class="bigbtn" aria-label="Weekly cup — This week's challenge"><svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6 M18 9h1.5a2.5 2.5 0 0 0 0-5H18 M4 22h16 M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg><span>WEEKLY CUP <span class="mb-sub">THIS WEEK</span></span></button>
     </div>
     </div>
@@ -3607,7 +3607,7 @@
             <summary class="adv-more-btn">TOUCH / MOBILE</summary>
             <p>Choose SETTINGS › CONTROLS › STEERING INPUT. Rotate to landscape to drive. Stuck or facing the wrong way? Tap PAUSE, then RECOVER CAR.</p>
             <p><b>TILT:</b> roll the phone to steer; use GAS and BRAKE (partial GAS under BRAKE skips coast drag). It calibrates at the lights. If motion permission is denied, the game switches to BUTTONS.</p>
-            <p><b>BUTTONS:</b> tap an arrow to steer, or hold it and slide toward the other arrow to ease off. In SETTINGS › CONTROLS › TOUCH BUTTON RESPONSE, choose Left, Right, Gas or Brake. PROGRESSIVE starts light and builds as you drag away from where you touched.</p>
+            <p><b>BUTTONS:</b> hold an arrow to steer. Sliding changes steering strength according to that arrow’s touch response. A flat 100% response keeps full steering throughout the slide. In SETTINGS › CONTROLS › TOUCH BUTTON RESPONSE, choose Left, Right, Gas or Brake. PROGRESSIVE starts light and builds as you drag away from where you touched.</p>
             <p><b>TOUCH:</b> drag from where your finger lands on the track. Gas is automatic; use BRAKE to slow down. A tap alone does not steer.</p>
             <p>CONTROLS also has pedal layout and handedness. APPEARANCE lets you size menus. HUD &amp; CAMERA lets you size race readouts.</p>
           </details>
@@ -3618,7 +3618,7 @@
         <dd>Toggle electric power on or off. It drains the energy bar, which recharges when you lift or brake. Power tapers at very high speed.</dd>
         <dt>ACTIVE AERO</dt>
         <dd>In MANUAL, press your active aero control (keyboard <span data-help-keys="aero">Z</span>, controller <span data-help-pad="aero">D-pad ↑</span>, or AERO on screen) inside an activation zone. STRAIGHT MODE (the flaps open) reduces drag and grip; braking or leaving the zone closes the wings.
-          <br>SETTINGS › DRIVING AIDS › ACTIVE AERO: AUTO handles the wings for you. The HUD shows the automatic mode and zone status. Zones are available on every lap with no proximity rule; some circuits have none.</dd>
+          <br>SETTINGS › DRIVING AIDS › ACTIVE AERO: AUTO handles the wings for you. Enable the aero readout on the HUD to see the automatic mode and zone status. Zones are available on every lap with no proximity rule; some circuits have none.</dd>
         <dt>OVERTAKE</dt>
         <dd>Follow within one second at the detection line to arm it, then activate for about 3–5 seconds of electric power, depending on the car&rsquo;s electric system. The HUD explains when it is unavailable: the opening lap, the Safety Car or red flag, or low grip in the wet. An allowance you do not use by the next lap is lost. When ready, it shows OVERTAKE READY. Overtake becomes available when the leader starts lap two.</dd>
         <dt id="htp-2026rules">2026 RULES &mdash; ENERGY &amp; OVERTAKE</dt>
@@ -3671,11 +3671,11 @@
       <dt>SESSION REVIEW</dt>
       <dd>Review coaching tip counts, recent incidents and penalties after a run. Tips are listed most-repeated first and grouped by the turn they happened at, so one corner earning most of them is easy to see; when the same mistake comes up three times the review names the practice goal that drills it. Circuits without curated turn numbers simply show no location. <b>TECHNICAL DATA</b> contains the optional <b>DOWNLOAD SESSION DATA</b> JSON file and AI passing decisions. You do not need these tools to use the coach.</dd>
       <dt>LICENCE BADGES</dt>
-      <dd>Achievements kept on this device, listed in SETTINGS &rarr; PROGRESS &rarr; LICENCE BADGES: FIRST WIN, PODIUM, POLE POSITION (with a driven qualifying lap), FASTEST LAP, CLEAN SHEET (a race with no track-limits strike or penalty), DAILY DEVOTION (a 7-day daily challenge streak) and 2026 WORLD TOUR (a win at every venue of the real 2026 calendar; the page counts the venues won so far). New badges appear on the results screen. Race badges are not given in a time trial, a practice session, a DUEL or a race with fewer than three cars.</dd>
+      <dd>Achievements kept on this device, listed in SETTINGS &rarr; PROGRESS &rarr; LICENCE BADGES: FIRST WIN, PODIUM, POLE POSITION (with a driven qualifying lap), FASTEST LAP (set the fastest lap in a race you finish), CLEAN SHEET (a race with no track-limits strike or penalty), DAILY DEVOTION (a 7-day daily challenge streak) and 2026 WORLD TOUR (a win at every venue of the real 2026 calendar; the page counts the venues won so far). New badges appear on the results screen. Race badges are not given in a time trial, a practice session, a DUEL or a race with fewer than three cars.</dd>
         <dt>TRACK LIMITS</dt>
         <dd>Every counted cut deletes that lap's time. In a race the first two are warnings, the third brings the black-and-white flag, and the fourth and every one after it add +5 s. The HUD shows the count in every driving camera.</dd>
         <dt id="htp-setup">CAMERA</dt>
-        <dd>Tap the camera button or press your camera binding (keyboard <span data-help-keys="camera">C</span>, controller <span data-help-pad="camera">View</span>) to cycle CHASE, COCKPIT, HELMET, T-CAM, HOOD and OVERHEAD. Hold the on-screen button briefly, or right-click it, for Driving, Chase Presets, Aerial and Broadcast groups. Chase remembers Near, Far, Action or Low (advanced). Cockpit and Helmet offer a steering-wheel selector, including Hidden. Your choices are saved. WATCH retains its full camera cycle and AUTO director. Pairing a phone controller starts with HELMET.</dd>
+        <dd data-help-camera>Use the on-screen control or your camera binding (keyboard <span data-help-keys="camera">C</span>, controller <span data-help-pad="camera">View</span>) to cycle CHASE, COCKPIT, HELMET, T-CAM, HOOD and OVERHEAD. Hold the on-screen button briefly, or right-click it, for Driving, Chase Presets, Aerial and Broadcast groups. Chase remembers Near, Far, Action or Low (advanced). Cockpit and Helmet offer a steering-wheel selector, including Hidden. Your choices are saved. WATCH retains its full camera cycle and AUTO director. Pairing a phone controller starts with HELMET.</dd>
         <dt>RACE SETTINGS</dt>
         <dd>Shown before each race: LAPS, WEATHER, CONDITIONS (MIXED lets the weather change), TIME OF DAY, DIFFICULTY, GRID, DUEL, CAUTIONS, RELIABILITY, DRIVING LINE and TYRE WEAR. QUICK RACE, FULL WEEKEND and ENDURANCE set several at once.</dd>
         <dt>SETTINGS</dt>

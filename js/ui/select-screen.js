@@ -414,11 +414,11 @@ function teamSwatch(t) {
 }
 
 /* Open/close the team picker (the garage's TEAM tab is its one caller). */
-function setTeamPicker(open) {
+function setTeamPicker(open, hasDirtyDraft) {
   // Build on open, not in buildSelect(): opened from the garage straight off
   // the title screen, buildSelect has never run and the sheet would be empty.
   Log.info("ui", "Menus.setTeamPicker " + (open ? "open" : "close"));
-  if (open) buildTeamPicker();
+  if (open) buildTeamPicker(hasDirtyDraft);
   teamPicker().hidden = !open;
   if (open) {
     ScrollFadeRefresh();
@@ -433,7 +433,8 @@ function setTeamPicker(open) {
   }
 }
 
-function buildTeamPicker() {
+function buildTeamPicker(hasDirtyDraft) {
+  const discard = hasDirtyDraft && Dom.armSlot();
   els.selTeams.textContent = "";
   Teams.LIST.forEach((t, i) => {
     const b = document.createElement("button");
@@ -452,7 +453,7 @@ function buildTeamPicker() {
     // than only on the driver chips one screen later. Empty off-line, which is
     // what keeps every solo mode exactly as it was.
     const taken = G.peerSeats ? G.peerSeats() : [];
-    const isTaken = (si) => taken.some((s) => s.team === t.id && s.driver === si);
+    const isTaken = (si, seats = taken) => seats.some((s) => s.team === t.id && s.driver === si);
     // ONE LINE, and a team with a long roster must not be allowed to write a
     // paragraph into it. LEGENDS carries all twelve drivers so the driver picker
     // can offer them, and joining all twelve here overflowed the tile and pushed
@@ -483,8 +484,18 @@ function buildTeamPicker() {
       // The old team's driver index means nothing here, and a flat seat 0 may
       // be the other player's seat in a friend race. Take the first seat nobody holds; the
       // seat-clash rule in js/net/lobby.js catches the simultaneous case.
-      let seat = 0;
-      while (seat < t.drivers.length - 1 && isTaken(seat)) seat++;
+      if (hasDirtyDraft?.() && !discard.is(sub)) {
+        discard.arm(sub, "DISCARD EDITS?");
+        G.announce?.("Discard livery edits? Choose " + t.name + " again to confirm.");
+        return;
+      }
+      const seats = G.peerSeats ? G.peerSeats() : [];
+      const seat = t.drivers.findIndex((_, si) => !isTaken(si, seats));
+      if (seat < 0) {
+        discard?.disarm();
+        G.announce?.("No free seat on " + t.name);
+        return;
+      }
       G.teamIdx = i; G.driverIdx = seat; store.set("team", i);
       // The team-accent skin (--accent) was only ever written by the HUD's
       // first race tick, so the garage kept the LAST race's colours.

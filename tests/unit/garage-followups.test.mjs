@@ -152,6 +152,20 @@ test('a tune slider drag writes the store once: inputs debounce, change commits 
   inp.value = 62; inp.oninput(); f.runTimers();
   assert.equal(S.get(team.id).rideR, 62, 'a drag with no change event still commits after the debounce');
 });
+test('tune sliders announce current values and units on drag, experiment, reset and restore', () => {
+  const f = tuneFixture();
+  f.S.set(f.team.id, { rideF: 22, brakeBias: 58, arbF: 4 }); f.build();
+  const spoken = field => f.input(field).getAttribute('aria-valuetext');
+  assert.equal(spoken('arbF'), '4'); assert.equal(spoken('rideF'), '22 millimetres');
+  f.input('rideF').value = 28; f.input('rideF').oninput();
+  assert.equal(spoken('rideF'), '28 millimetres');
+  f.button('Unstable braking entry').onclick(); f.button('APPLY EXPERIMENT').onclick();
+  assert.equal(spoken('brakeBias'), '58.5 percent front');
+  f.button('RESET TO WORKS').onclick();
+  assert.equal(spoken('brakeBias'), '56 percent front');
+  f.button('RESTORE PREVIOUS SETUP').onclick();
+  assert.equal(spoken('rideF'), '22 millimetres'); assert.equal(spoken('brakeBias'), '58 percent front');
+});
 test('visit restore survives tune rebuilds, restores all fields and remains team scoped', () => {
   const f = tuneFixture(), { S, team } = f;
   S.set(team.id, { arbF: 9, arbR: 8, rideF: 30, rideR: 70, brakeBias: 59 });
@@ -201,6 +215,34 @@ test('a refused sheet write records no experiment and says so (#9143 R8)', () =>
   delete store.write; f.build();
   f.button('Poor exit traction').onclick(); f.button('APPLY EXPERIMENT').onclick();
   assert.equal(f.button('UNDO EXPERIMENT').disabled, false, 'an accepted write still records the experiment');
+});
+
+test('a refused works reset keeps the tune and a usable undo; a retry resets both', () => {
+  const f = tuneFixture(), { S, team } = f;
+  f.build();
+  const button = f.button, store = f.context.GameStore.store;
+  const works = plain(S.get(team.id));
+  let ticks = 0;
+  f.context.G.soundOn = true;
+  f.context.GameAudio.uiTick = () => { ticks++; };
+  button('Unstable braking entry').onclick();
+  button('APPLY EXPERIMENT').onclick();
+  store.write = () => ({ ok: false, durable: false, reason: 'career-writer-closed' });
+  button('RESET TO WORKS').onclick();
+  assert.equal(S.get(team.id).brakeBias, works.brakeBias + .5);
+  assert.equal(Number(f.input('brakeBias').value), works.brakeBias + .5);
+  assert.equal(button('UNDO EXPERIMENT').disabled, false);
+  assert.equal(ticks, 0);
+  const status = f.container.querySelectorAll('p').find(p => p.getAttribute('role') === 'status');
+  assert.match(status.textContent, /could not be saved/);
+  delete store.write;
+  button('UNDO EXPERIMENT').onclick();
+  assert.deepEqual(plain(S.get(team.id)), works);
+  button('APPLY EXPERIMENT').onclick();
+  button('RESET TO WORKS').onclick();
+  assert.equal(ticks, 1);
+  assert.deepEqual(plain(S.get(team.id)), works);
+  assert.equal(button('UNDO EXPERIMENT').disabled, true);
 });
 
 test('ARB split balance scales ~0.025 per click', () => {
@@ -350,12 +392,17 @@ test('palette rebuild preserves only palette-owned focus, including repeated mat
   assert.ok(editor.querySelector('.cs-liv-ed-inspect'), 'actual inserted surface helper participates in the full editor');
   const row = editor.querySelectorAll('.cs-liv-ed-row').find(r => r.querySelector('.cs-liv-ed-lbl')?.textContent === 'PRIMARY');
   const palette = row.querySelector('.cs-liv-pal');
+  const swatch = hex => [...palette.children].find(b => b.dataset.csColour === hex);
+  const spoken = hex => swatch(hex).getAttribute('aria-label');
+  assert.equal(spoken('#ff0000'), 'Use PRIMARY colour #ff0000 for PRIMARY');
   const initialChips = [...palette.children], initialHandlers = initialChips.map(b => b.onclick);
   const afterBuild = buttonsMade;
   editor.querySelectorAll('button').find(b => b.dataset.csPill === 'spineLogo:contours').onclick();
   let chip = palette.children[0]; chip.focus(); chip.onclick();
   assert.ok(document.activeElement === chip, 'an unchanged palette retains the focused chip itself'); assert.equal(chip.isConnected, true);
   chip = palette.children[1]; chip.focus(); chip.onclick(); assert.equal(document.activeElement.dataset.csColour, '#0000ff');
+  assert.equal(spoken('#0000ff'), 'Use PRIMARY colour #0000ff for PRIMARY', 'the reused chip announces its updated source');
+  assert.equal(spoken('#ff0000'), 'Use team primary colour #ff0000 for PRIMARY');
   assert.equal(palette.children[1].classList.contains('active'), true, 'matching an existing colour updates selection in place');
   assert.equal(palette.children[0].classList.contains('active'), false);
   for (const [field, value] of [['patternWidth', '80'], ['patternRotation', '25'], ['patternRepeat', '8']]) {
@@ -374,6 +421,8 @@ test('palette rebuild preserves only palette-owned focus, including repeated mat
   colour.onchange();
   assert.equal(document.activeElement.dataset.csColour, '#0000ff', 'the same matching colour retains focus when another colour appears');
   assert.ok(palette.children.some(b => b.dataset.csColour === '#00ff00'), 'the newly edited colour becomes matchable');
+  assert.equal(spoken('#00ff00'), 'Use PRIMARY colour #00ff00 for PRIMARY');
+  assert.equal(swatch('#00ff00').getAttribute('aria-pressed'), 'true');
   assert.ok(buttonsMade > afterBuild, 'a changed colour palette rebuilds its choices');
   const native = document.createElement('input'); document.body.appendChild(native); native.focus();
   colour.value = '#ff00ff'; colour.oninput(); colour.onchange(); assert.equal(document.activeElement, native);

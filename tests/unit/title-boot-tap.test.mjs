@@ -114,6 +114,29 @@ test("an early door acts pre-boot and hands the queue back to the engine door", 
   assert.equal(sheet.hidden, true, "CLOSE works before boot");
 });
 
+test("first title Help uses the saved race gesture before race scripts load and refreshes on edits", () => {
+  const door = el("mb-help"), camera = { prepend(node) { this.hint = node; } };
+  const sheet = { hidden: true, addEventListener() {}, querySelector: () => camera };
+  const doc = { createTextNode: data => ({ data }), getElementById: id => id === door.id ? door : null };
+  const subscribers = new Set(), profiles = activation => ({ v: 1, buttons: { camera: { activation } } });
+  const values = new Map([["touchButtonProfiles", profiles("double")], ["phoneButtonProfiles", profiles("long")]]);
+  const store = {
+    getStored: key => values.get(key), get: (key, fallback) => values.get(key) ?? fallback,
+    subscribe: fn => subscribers.add(fn),
+    set(key, value) { values.set(key, value); for (const fn of subscribers) fn({ key }); return true; },
+  };
+  const ctx = vm.createContext({ GameStore: { store } });
+  for (const path of ["js/input/pedal-travel.js", "js/ui/title-menu.js"]) vm.runInContext(read(path), ctx, { filename: absSrc(path) });
+  vm.runInContext("TitleMenu", ctx).wireEarly(doc, sheet, null);
+  door.onclick();
+  assert.equal(sheet.hidden, false);
+  assert.equal(camera.hint.data.trim(), "Double-tap the camera button within 350 ms.");
+  vm.runInContext("PedalTravel", ctx).setButtonProfile("camera", { activation: "hold", holdMs: 690 });
+  assert.equal(camera.hint.data.trim(), "Hold the camera button for 690 ms, then release.");
+  vm.runInContext("PedalTravel", ctx).resetButtonProfile("camera");
+  assert.equal(camera.hint.data.trim(), "Tap the camera button.");
+});
+
 test("the boot stripe is monotonic while script tags keep parsing", () => {
   const m = html.match(/\n(\s*try \{\n\s*var bn = 0, bp = 0[\s\S]*?\} catch \(e\) \{ \/\* the rule just stays short \*\/ \})/);
   assert.ok(m, "index.html carries the boot progress observer");
