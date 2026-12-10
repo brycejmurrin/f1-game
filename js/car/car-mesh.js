@@ -1066,8 +1066,8 @@ function flushTailGlows() {
 // the yz plane — the rear lights face -z and would read edge-on here.
 // One quad per side, baked at the anchors into one mesh per anchors RESULT:
 // Car3D.mirrorLightAnchors hands back a frozen array cached per (team, scale),
-// so its identity is the key (one draw per car, was two).
-const _mirrorLightSets = new WeakMap();
+// so its identity is the key (one draw per car, was two). Capped (#10148).
+const _mirrorLightSets = new Map();
 function getMirrorLightSet(anchors) {
   let m = _mirrorLightSets.get(anchors);
   if (m) return m;
@@ -1080,6 +1080,7 @@ function getMirrorLightSet(anchors) {
   for (let i = 0; i < anchors.length; i++) _appendAt(out, q, anchors[i].x, anchors[i].y, anchors[i].z);
   m = _gfx.createMesh(out);
   _mirrorLightSets.set(anchors, m);
+  _capCache(_mirrorLightSets, 32);
   return m;
 }
 // `anchors` is Car3D.mirrorLightAnchors(teamId, scale): one {x,y,z} per side.
