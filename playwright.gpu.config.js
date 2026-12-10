@@ -40,6 +40,8 @@ function hardwareLaunch(launch) {
 
 export default {
   ...base,
+  // #10270: restated, not only inherited, so a refactor of the spread cannot drop it.
+  forbidOnly: !!process.env.CI,
   projects: (base.projects || []).map((p) => ({
     ...p,
     use: { ...(p.use || {}), launchOptions: hardwareLaunch(p.use && p.use.launchOptions) },
