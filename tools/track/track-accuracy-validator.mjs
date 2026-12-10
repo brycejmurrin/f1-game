@@ -1,8 +1,34 @@
-// @doc Shape-error maths (`MAX_SHAPE_ERROR`, `signedArea`, …) shared by the circuit-accuracy tests.
+// @doc Shape-error maths (per-circuit `shapeBound`, global fallback, `signedArea`, …) for the circuit-accuracy tests.
 // @skill new-track
 import geoTrace from "../lib/geo-trace.cjs";
 
+// The fallback bound, for a circuit with no SHAPE_ERROR row. On its own it was too loose to tell circuits apart:
+// 105 of 2652 ordered pairs passed each other's reference at 0.31 (#10407 T2, measured 2026-12-10 on 13b8d5fa).
 export const MAX_SHAPE_ERROR = 0.31;
+
+// Headroom over a circuit's measured error: a re-survey may wobble the shape this much before it fails.
+// At 0.05 no circuit's authored path passes another circuit's reference (track-accuracy-circuits.test.mjs).
+export const SHAPE_MARGIN = 0.05;
+
+// Measured shape error per circuit, rounded UP to 0.01: the worse of the authored path.pts and the built centreline
+// (track-accuracy-circuits.test.mjs measures both), 2026-12-10 on 13b8d5fa. A re-survey that improves a circuit may
+// lower its row; a row is never raised to make a regression pass. Keyed by game circuit id.
+export const SHAPE_ERROR = Object.freeze({
+  abudhabi: 0.06, albert_park: 0.07, anderstorp: 0.18, bahrain: 0.07, baku: 0.06, brands_hatch: 0.18, buddh: 0.07,
+  buenos_aires: 0.11, catalunya: 0.10, cota: 0.06, dijon: 0.11, donington: 0.15, estoril: 0.11, fuji: 0.06,
+  hockenheim: 0.17, hungaroring: 0.21, imola: 0.09, indianapolis: 0.10, interlagos: 0.05, istanbul: 0.09,
+  jacarepagua: 0.07, jeddah: 0.02, jerez: 0.12, korea: 0.10, kyalami: 0.04, madrid: 0.09, magny_cours: 0.26,
+  mexico: 0.04, miami: 0.05, monaco: 0.07, mont_tremblant: 0.20, montreal: 0.11, monza: 0.10, mosport: 0.15,
+  mugello: 0.10, nurburgring: 0.13, okayama: 0.07, paul_ricard: 0.05, portimao: 0.10, qatar: 0.07, redbull: 0.15,
+  sepang: 0.05, shanghai: 0.10, silverstone: 0.22, singapore: 0.02, sochi: 0.08, spa: 0.21, suzuka: 0.05,
+  vegas: 0.10, watkins_glen: 0.13, zandvoort: 0.26, zolder: 0.11,
+});
+
+/** The shape-error bound for one game circuit: its measured row plus SHAPE_MARGIN, never above MAX_SHAPE_ERROR. */
+export function shapeBound(gameId) {
+  const row = Object.prototype.hasOwnProperty.call(SHAPE_ERROR, gameId) ? SHAPE_ERROR[gameId] : null;
+  return row == null ? MAX_SHAPE_ERROR : Math.min(MAX_SHAPE_ERROR, Math.round((row + SHAPE_MARGIN) * 100) / 100);
+}
 
 export function signedArea(points) {
   return geoTrace.shoelaceSum(points) / 2;

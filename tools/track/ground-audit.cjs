@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ground-audit.cjs — the SMALL-SCALE vertical checks float-audit is too coarse for.
-// @doc Buried/unsupported/coplanar gates plus advisory partial-footprint warnings; `--why --json`, `--shots jobs.json`.
+// @doc Buried/unsupported/coplanar gates by count and named prop id, advisory footprint warnings; `--why --json`, `--shots`.
 // @skill scenery-dress
 //
 // Three checks, one track build each, all ratcheted per circuit:
@@ -29,8 +29,14 @@
 //   node tools/track/ground-audit.cjs <id>... [--why] [--json]
 //   node tools/track/ground-audit.cjs --all [--gate] [--update] [--why] [--json]
 //   --gate    exit 1 when any count exceeds tests/data/scenery-audit-baseline.json
-//   --update  LOWER the baseline to the measured counts (never raises; a raise is
-//             a hand edit with a reason, as for every other ratchet here)
+//   --update  LOWER the baseline to the measured counts and drop stale named rows
+//             (never raises or adds a name; that is a hand edit with a reason,
+//             as for every other ratchet here). --seed names a circuit's rows
+//             when it has a cap but no `named` list yet.
+//
+// The baseline also NAMES the rows it allows (`named.<check>.<circuit>`: prop
+// ids, see propId/spotId): a flagged id outside the list fails --gate even at
+// an unchanged count.
 //   --why     second deterministic pass naming each flagged prim's scenery line
 //   --shots FILE  write nearby review screenshot jobs (three views of the three
 //                 worst footprint warnings per circuit); run with shot.mjs --batch FILE
@@ -227,7 +233,29 @@ function analyse(env, track, prims, opt) {
     buried, unsupported, unknownSupport, flat, partial,
     counts: { buried: buried.length, unsupported: unsupported.length,
               flatCoplanar: flat ? flat.spots : 0 },
+    ids: { buried: uniqueIds(buried.map((b) => propId(b.p))),
+           unsupported: uniqueIds(unsupported.map((u) => propId(u.p))),
+           flatCoplanar: uniqueIds(flat ? flat.spotList.map(spotId) : []) },
   };
+}
+
+// Stable names for flagged rows, so the baseline says WHICH rows it allows, not only how many (#10407 T4): fixing
+// one flagged prop and adding another kept the count, and the gate stayed green. A prim is its emitter (the kind:
+// addBox, addCyl, ...) plus its AABB min corner at 0.1 m, as primKey; a flatCoplanar spot is its 40 m cell, as
+// coplanar-audit clusters it. A geometry edit that moves a flagged prim renames it: the gate then names the new id
+// and the stale one, and the edit re-pins the row (`--update` drops the stale id; the new one is a hand edit).
+const r1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
+const propId = (p) => `${p.name}@${r1(p.minX)},${r1(p.minY)},${r1(p.minZ)}`;
+const SPOT = 40;   // coplanar-audit.cjs SPOT (not exported): the 40 m cell its spots cluster on
+const spotId = (s) => `spot@${Math.floor(s.x / SPOT)},${Math.floor(s.z / SPOT)}`;
+/** Sorted ids, a repeat suffixed #2, #3 ... so two identical prims at one place stay two rows. */
+function uniqueIds(ids) {
+  const seen = new Map();
+  return ids.sort().map((id) => {
+    const n = (seen.get(id) || 0) + 1;
+    seen.set(id, n);
+    return n === 1 ? id : `${id}#${n}`;
+  });
 }
 
 function run(env, id, opt, sink) {
@@ -266,12 +294,31 @@ function readBaseline() {
   return fs.existsSync(BASELINE) ? JSON.parse(fs.readFileSync(BASELINE, "utf8")) : {};
 }
 
-// Checks each measured count against the baseline. Absent circuit => cap 0.
+// The baseline's named rows for one check and circuit (absent = none allowed).
+const namedOf = (base, c, id) => ((base.named || {})[c] || {})[id] || [];
+
+// Checks each measured count against the baseline (absent circuit => cap 0), then each measured id against the
+// named rows: a new id fails even when the count did not rise (one fixed, another added).
 function overBaseline(results, base) {
   const out = [];
   for (const r of results)
-    for (const c of CHECKS)
+    for (const c of CHECKS) {
       for (const o of overCaps({ [r.id]: r.counts[c] }, base[c])) out.push(`${r.id} ${c}: ${o.n} > baseline ${o.cap}`);
+      if (!r.ids) continue;
+      const known = new Set(namedOf(base, c, r.id));
+      for (const pid of r.ids[c]) if (!known.has(pid)) out.push(`${r.id} ${c}: new ${pid} (not a named baseline row)`);
+    }
+  return out;
+}
+
+/** Named baseline rows no longer measured: "<circuit> <check>: <id>". Stale like a cap above its count. */
+function staleNamed(results, base) {
+  const out = [];
+  for (const r of results)
+    for (const c of CHECKS) {
+      const now = new Set(r.ids[c]);
+      for (const pid of namedOf(base, c, r.id)) if (!now.has(pid)) out.push(`${r.id} ${c}: ${pid}`);
+    }
   return out;
 }
 
@@ -341,7 +388,7 @@ function main() {
     const jobs = results.flatMap((r) => r.partial.findings.slice(0, 3).flatMap((f) => f.report.shots));
     fs.writeFileSync(shotsPath, JSON.stringify({ jobs }, null, 2) + "\n");
   }
-  if (asJson) fs.writeSync(1, JSON.stringify(results.map((r) => ({ id: r.id, props: r.props, counts: r.counts,
+  if (asJson) fs.writeSync(1, JSON.stringify(results.map((r) => ({ id: r.id, props: r.props, counts: r.counts, ids: r.ids,
     advisory: { unknownSupport: r.unknownSupport.length, candidates: r.partial.candidates, unknownSamples: r.partial.unknownSamples,
       footprintSupport: r.partial.findings.map((f) => f.report) } })), null, 1) + "\n");
   else console.log(`\n${results.length} circuit(s) in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
@@ -350,22 +397,35 @@ function main() {
     // LOWER only. A circuit not measured this run keeps its cap.
     const base = readBaseline();
     let lowered = 0;
+    const seed = argv.includes("--seed"), named = base.named || {};
+    let dropped = 0;
     for (const c of CHECKS) {
       base[c] = base[c] || {};
-      if (argv.includes("--seed")) for (const r of results) if (!Object.prototype.hasOwnProperty.call(base[c], r.id)) base[c][r.id] = r.counts[c];
+      if (seed) for (const r of results) if (!Object.prototype.hasOwnProperty.call(base[c], r.id)) base[c][r.id] = r.counts[c];
       lowered += lowerCaps(base[c], Object.fromEntries(results.map((r) => [r.id, r.counts[c]]))).length;
       base[c] = Object.fromEntries(Object.entries(base[c]).filter(([, v]) => v > 0).sort((a, b) => a[0] < b[0] ? -1 : 1));
+      // Named rows: drop the stale ones; --seed names a circuit that has a cap but no list yet. Never adds an id
+      // to an existing list (a new id is a regression until a hand edit says otherwise).
+      const rows = named[c] = named[c] || {};
+      for (const r of results) {
+        const now = new Set(r.ids[c]);
+        if (seed && !rows[r.id] && r.counts[c] <= (base[c][r.id] || 0)) rows[r.id] = r.ids[c].slice();
+        else if (rows[r.id]) { const kept = rows[r.id].filter((pid) => now.has(pid)); dropped += rows[r.id].length - kept.length; rows[r.id] = kept; }
+      }
+      named[c] = Object.fromEntries(Object.entries(rows).filter(([, v]) => v.length).sort((a, b) => a[0] < b[0] ? -1 : 1));
     }
+    base.named = named;
     fs.writeFileSync(BASELINE, JSON.stringify(base, null, 2) + "\n");
-    (asJson ? console.error : console.log)(`baseline: ${lowered} cap(s) lowered -> ${path.relative(ROOT, BASELINE)}`);
+    (asJson ? console.error : console.log)(`baseline: ${lowered} cap(s) lowered, ${dropped} stale named row(s) dropped -> ${path.relative(ROOT, BASELINE)}`);
   }
   if (gate) {
-    const over = overBaseline(results, readBaseline());
+    const b = readBaseline(), over = overBaseline(results, b), stale = staleNamed(results, b);
+    if (stale.length) console.error("\nstale named rows (run --update):\n  " + stale.join("\n  "));
     if (over.length) { console.error("\nscenery audits grew:\n  " + over.join("\n  ")); process.exit(1); }
     (asJson ? console.error : console.log)(`✓ ${results.length} circuit(s) within ${path.relative(ROOT, BASELINE)}`);
   }
 }
 
 if (require.main === module) main();
-module.exports = { run, analyse, overBaseline, readBaseline, lineOf, CHECKS, BASELINE,
+module.exports = { run, analyse, overBaseline, staleNamed, readBaseline, lineOf, propId, CHECKS, BASELINE,
   BURY_EPS, GAP, TOUCH };
