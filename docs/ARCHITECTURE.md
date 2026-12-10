@@ -1192,7 +1192,9 @@ strings live in `js/render/glx/shaders/` (globals `GLXChunks`/`GLXShaders`).
 ```
 GLX.init(canvasEl) -> boolean         // false if no WebGL2
 GLX.resize()                          // canvas.clientWidth*dpr, dpr capped at 2
-                                      // (1.5 on the mobile tier);
+                                      // (1.5 on the mobile tier) unless RESOLUTION
+                                      // MAX (setDprBoost) or GRAPHICS HIGH
+                                      // (setDprPreset) raises it to device DPR;
                                       // sets GLX.width, GLX.height, GLX.aspect
 GLX.createMesh(data) -> mesh          // data = {pos:Float32Array(3n), nrm:Float32Array(3n),
                                       //         col:Float32Array(3n), idx:Uint16Array|Uint32Array}
@@ -2305,8 +2307,9 @@ or TLX fix is not "unfinished" for lacking a WGX twin.
 #### Backend gap table
 
 TLX ships; GLX and WGX gaps live here and only here (D-058). Source: the
-object-literal scan in `tests/unit/backend-surface-parity.test.mjs` on 2026-11-26
-(GLX 84 names = BACKEND_SURFACE, TLX 137, WGX 100); a gap is not a bug.
+object-literal scan in `tests/unit/backend-surface-parity.test.mjs` on 2026-12-10,
+after it learned to read several keys on one line (#10321): GLX 96 names =
+BACKEND_SURFACE, TLX 142, WGX 105; a gap is not a bug.
 
 | feature (names) | TLX | GLX | WGX |
 |---|---|---|---|
@@ -2314,7 +2317,8 @@ object-literal scan in `tests/unit/backend-surface-parity.test.mjs` on 2026-11-2
 | Shader/pipeline warm-up (`warm`, `warming`, `warmSettled`, `warmQueued`, `warmDraws`, `primeChunkMerge`) | yes | gap | gap |
 | Frame capture (`renderCaptureFrame`, `capturePixels`) | yes | gap | `capturePixels`, `cancelCapture` |
 | Static/car lamp-shadow split (`lampStaticBegin/End`, `lampCarsBegin`, `lampGridState`) | yes | gap | gap |
-| Texture pool and ownership (`flushTexPool`, `freeTexture`, `refillTexture`, `uploadTexture`, `pinMesh`, `flushChunkedOwnership`) | yes | `flushTexPool` only | `flushTexPool`, `freeTexture` |
+| Texture pool and ownership (`flushTexPool`, `freeTexture`, `refillTexture`, `uploadTexture`, `pinMesh`, `flushChunkedOwnership`) | yes | `flushTexPool` (no-op), `freeTexture`, `refillTexture` | `flushTexPool` (no-op), `freeTexture` |
+| DPR boost and preset (`setDprBoost`, `getDprBoost`, `setDprPreset`: RESOLUTION MAX, GRAPHICS HIGH's DPR floor) | yes | yes | gap (`undefined`; scale.js and PerfGov feature-test) |
 | Track wear, env readback, decal runs (`setTrackWear`, `readEnvCube`, `decalRuns`, `trackPrepareConfig`) | yes | gap | gap |
 | HDR output, post retry, inspector (`hdrOutputActive`, `retryPost`, `inspectorHost`, `photoFocusAvailable`) | yes | gap | gap |
 | Soft-present hold, road LUT, pipeline stats (`holdSoftPresent`, `roadLutReady`, `litPipelineStats`) | gap | gap | yes (WGX-only) |
@@ -2472,13 +2476,13 @@ projected `w` of the rig, not against a screenshot — see
 
 #### What actually works: per-camera near planes
 
-Only the onboard eyes (`cockpit`, `hood`, `visor`, `helmet`) have geometry within a
+Only the onboard eyes (`cockpit`, `hood`, `helmet`) have geometry within a
 metre of the eye. Every other view — chase, TV, heli, overhead, drift, reverse — has
 nothing closer than several metres, so it can afford a much larger near plane
 (`_nearM` in game.js's `render()`):
 
 ```js
-const _nearM = (_projMode === "cockpit" || _projMode === "hood" || _projMode === "visor" || _projMode === "helmet") ? 0.3 : 0.9;
+const _nearM = (_projMode === "cockpit" || _projMode === "hood" || _projMode === "helmet") ? 0.3 : 0.9;
 ```
 
 `0.3 → 0.9` is a **3× reduction in depth error** everywhere it is applied, for
@@ -2516,7 +2520,7 @@ temporal or view-dependent.
 | Z-fighting / shimmer | Only visible in motion. Use the **playwright-probe** skill (`references/motion-capture.md`, `tools/shot/motion-capture.mjs`) to record a driven lap headless; a still frame will not show it. |
 | Decal dropout at range | Park at increasing distances from the start line (`__apex.eyeAt`) and compare — dropout is a function of distance, so one framing proves nothing. |
 | Camera inside geometry | Observed repeatedly this session: `orbit`/`trackside` framings landed *inside* tree canopies, producing a full-screen green wash. Worth an `__apex` guard that reports when the eye is inside a prop's bounds. |
-| Near-plane slicing | The onboard eyes only (cockpit, hood, visor, helmet). Check the wheel/fascia edges after ANY near-plane change — and after any change that moves near geometry, which is the direction that fails silently. A clipped mesh looks washed-out, not clipped: read the projected `w`, per [notes/OCCLUSION-PROBE.md](notes/OCCLUSION-PROBE.md). |
+| Near-plane slicing | The onboard eyes only (cockpit, hood, helmet). Check the wheel/fascia edges after ANY near-plane change — and after any change that moves near geometry, which is the direction that fails silently. A clipped mesh looks washed-out, not clipped: read the projected `w`, per [notes/OCCLUSION-PROBE.md](notes/OCCLUSION-PROBE.md). |
 | One mesh hiding another | Not answerable from a screenshot, and the intuitive suspect is usually innocent (measured: the cockpit tub walls, named twice, contributed 0 of 2722 occluding pixels). Rasterise both into a JS depth buffer off the renderer's own `viewProj` and attribute the loss to a `part()` name — [notes/OCCLUSION-PROBE.md](notes/OCCLUSION-PROBE.md). |
 | Overdraw / depth complexity | Not currently instrumented. A debug shader colouring fragments by depth-test-fail count would localise z-fighting to the exact surfaces, rather than hunting frames. |
 
