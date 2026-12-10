@@ -885,6 +885,8 @@ const GarageArrival = (function () {
    * by rate(); wallSeconds() is the playback's length at speed 1, for RACE!. */
   const SLOW_S = 1.2;
   const T_WIN = { in: {}, out: {} }, WIN = [0, 0, 0];
+  // k at the door, ease(k) = 1 - 6.4 / OUT_PATH: no config or dir, so bisect once, not per frame.
+  let doorK = -1;
   function slowWindow(config, dir, o = null) {
     const f = config && config.slowmo;
     if (!(f > 0 && f < 1)) return null;
@@ -895,8 +897,9 @@ const GarageArrival = (function () {
     } else {
       const T = scratchT(T_WIN, config, dir), target = 1 - 6.4 / OUT_PATH;
       let lo = 0, hi = 1;
-      for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (ease(m) < target) lo = m; else hi = m; }
-      mid = T.door + T.lane + T.pause + lo * T.back;
+      for (let i = 0; doorK < 0 && i < 30; i++) { const m = (lo + hi) / 2; if (ease(m) < target) lo = m; else hi = m; }
+      if (doorK < 0) doorK = lo;
+      mid = T.door + T.lane + T.pause + doorK * T.back;
     }
     return set3(o || [0, 0, 0], mid - SLOW_S / 2, mid + SLOW_S / 2, f);
   }
