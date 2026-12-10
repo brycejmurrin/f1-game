@@ -556,8 +556,15 @@ const HudLayout = (function () {
     schedulePackFollowUp(); // strat/rel/tyres paint after fitHud, so the first pack misses them
   }
 
+  function visitPackReadouts(visit) {
+    for (const id of ["hud-strat", "hud-rel", "hud-tyre", "hud-inputs", "hud-limits", "hud-flag"]) {
+      const el = doc.getElementById(id);
+      if (el) visit(el);
+    }
+  }
+
   const { PACK_AIR, packPhoneRects, packPhone, clearPackMarks, schedulePackFollowUp, watchPackUnhide } = HudLayoutPack.create({
-    doc, store, vp, screenBounds, ELEMENTS, manuallyPlaced, resetClearance, clearReadouts, clampAxis,
+    doc, store, vp, screenBounds, ELEMENTS, manuallyPlaced, resetClearance, clearReadouts, clampAxis, visitPackReadouts,
   });
 
   const CLEAR_CTRL = Object.freeze(Object.fromEntries(byFlag("clearCtrl").map((w) => [w.id, 1])));

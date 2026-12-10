@@ -217,12 +217,9 @@ const HudLayoutPack = (function () {
       _packMo = new MutationObserver(() => {
         packNow();
       });
-      const watch = (id) => {
-        const el = doc.getElementById(id);
-        if (el) _packMo.observe(el, { attributes: true, attributeFilter: ["hidden"] });
-      };
-      watch("hud-strat"); watch("hud-rel"); watch("hud-tyre"); watch("hud-inputs");
-      watch("hud-limits"); watch("hud-flag");
+      deps.visitPackReadouts((el) => {
+        _packMo.observe(el, { attributes: true, attributeFilter: ["hidden"] });
+      });
     } catch (_) { _packMo = null; }
   }
     return { PACK_AIR, packPhoneRects, packPhone, clearPackMarks, schedulePackFollowUp, watchPackUnhide };
