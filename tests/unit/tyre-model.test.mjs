@@ -789,6 +789,29 @@ test("closeStints is idempotent, and a car that never ran has an empty strip", (
   assert.deepEqual([...s.stints({})], [], "a car with no log must not throw");
 });
 
+// #10306 T6: fit() rounds a box BEFORE the line into tyreLapAdj and lapsOn honours it; the strip must too.
+test("stints() honours tyreLapAdj: the strip and the live age clock agree after a pre-line box", () => {
+  const s = ctxFor({ laps: 20 }); s.setLevel("real");
+  const c = freshCar(s, 0.5);
+  c.lap = 0;
+  const set = (code, life) => s.fit(c, { id: code, code, life, off: 0, tread: 0, colour: [1, 1, 1] });
+  c.lap = 9; c.s = 5386 - 100; delete c.prog; set("M", 0.88);   // boxed at the END of lap 9, before the line
+  assert.equal(c.tyreLapAdj, 1);
+  for (const lap of [10, 11, 14]) {
+    c.lap = lap;
+    const st = s.stints(c);
+    assert.equal(st[st.length - 1].laps, s.lapsOn(c), "open stint vs live age on lap " + lap);
+  }
+  c.lap = 16; c.s = 40; set("H", 1.05);                         // a post-line box: no adjustment
+  assert.equal(c.tyreLapAdj, 0);
+  c.lap = 19;
+  assert.equal(s.stints(c)[2].laps, s.lapsOn(c));
+  c.lap = 21; s.closeStints(c);
+  const st = s.stints(c);
+  assert.deepEqual([...st.map((e) => e.laps)], [9, 6, 5], "the pre-line box's part lap stays on the grid set");
+  assert.equal(st.reduce((n, e) => n + e.laps, 0), 20, "the strip still adds up to the race");
+});
+
 // ── 4. Load ────────────────────────────────────────────────────────────────
 
 test("a tidy lap is materially cheaper than a scrappy one", () => {
