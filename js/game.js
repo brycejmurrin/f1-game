@@ -2035,9 +2035,7 @@ function loadTrack(idx) {
   const def = Tracks.LIST[idx];
   // Sync build: caller must have awaited ensureCircuit (or game-vm hydrated).
   // A title meta stub has no path — refuse rather than throw deep in realPoints.
-  if (def && !def.custom && !(Tracks.circuitPayloadResident
-      ? Tracks.circuitPayloadResident(def)
-      : (def.path && def.path.pts && def.path.pts.length && !def._metaOnly))) {
+  if (def && !def.custom && !Tracks.circuitPayloadResident(def)) {
     throw new Error("loadTrack: circuit \"" + (def && def.id) + "\" still meta-only — await ensureCircuit(idx) first");
   }
   // Menu/flyby reaches here too; only a live race/count session arms the sentinel.

@@ -32,6 +32,24 @@ test("LIST and SEASON keep their order, and seasonIndex maps each round onto LIS
   assert.equal(Tracks.circuitPayloadResident({ path: { pts: [] } }), false);
 });
 
+// #10626 R1: the page and the agent call Tracks.circuitPayloadResident with no guard, so the VM load must export it.
+test("Tracks exports circuitPayloadResident and fullRaw after the tracks VM load", () => {
+  assert.equal(typeof Tracks.circuitPayloadResident, "function");
+  assert.equal(typeof Tracks.fullRaw, "function");
+});
+
+// #10626 R2: one lookup for ensureCircuit (page) and circuitOnce (worker): the LAST push with a path wins.
+test("fullRaw skips a meta stub and returns the full push for the same id", () => {
+  const stub = { id: "monza", _metaOnly: true };
+  const full = { id: "monza", path: { pts: [[0, 0, 0]] } };
+  const other = { id: "spa", path: { pts: [[1, 0, 0]] } };
+  assert.equal(Tracks.fullRaw("monza", [stub, full, other]), full);
+  assert.equal(Tracks.fullRaw("monza", [full, stub]), full, "a stub pushed after the full def does not hide it");
+  assert.equal(Tracks.fullRaw("monza", [stub, { id: "monza", path: { pts: [] } }]), null, "an empty path is not full");
+  assert.equal(Tracks.fullRaw("monza", null), null);
+  assert.equal(Tracks.fullRaw("nope", [stub, full]), null);
+});
+
 test("hydrate refuses junk, is a no-op on a resident def, and fills a meta stub in place", () => {
   assert.equal(Tracks.hydrate(null), false);
   assert.equal(Tracks.hydrate({}), false);
