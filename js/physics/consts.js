@@ -65,9 +65,9 @@ window.PhysicsConsts = {
   // factor is 1 at each axle's static load).
   LOAD_SENS: 0.10,
 
-  // AERODYNAMIC DOWNFORCE rises with v² (~2.3 g slow, ~4.6 g at 230 km/h). Lateral
-  // grip is 1 + DOWNFORCE·aeroDf·min(1,(v/vTop())²) — keyed on SPEED only, never on
-  // curvature (docs/PHYSICS.md §Curvature channels) — for the player
+  // AERODYNAMIC DOWNFORCE rises with v² (~2.3 g slow, ~5.2 g at vTop(): LAT_MAX 22
+  // × 2.3 = 50.6 m/s²). Grip is 1 + DOWNFORCE·aeroDf·min(1,(v/vTop())²), keyed on
+  // SPEED only, never on curvature (docs/PHYSICS.md §Curvature channels): for the player
   // (js/physics/player-forces.js) and the AI (AiDrive.lateralScale reads this same
   // number). 0.65 -> 1.3 (#7922, #6563 fix 1): Suzuka Spoon 157 -> 176 km/h against a
   // real 186, Stowe 196 -> 233 against 239 (tools/check/corner-speeds.mjs, PACE 1).

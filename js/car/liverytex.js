@@ -625,16 +625,6 @@ const LiveryTex = (function () {
     return slot;
   }
 
-  // Which marks paint their `alt` INSIDE the mark rather than beside it.
-  // Empty today: every mark's alt scores against the field it stands on AND
-  // the mark itself — even Cadillac's eight detail layers, whose 99.4% of
-  // area sits on its crest (measured over a 900x900 sample of the traced
-  // paths), still score against the field: nothing in the pool cleared 2.4
-  // there either, so the grey ramp answers regardless. Haas's ring and the
-  // generic monogram's box stand on the field beside their letters, same
-  // scoring, same reason. An entry here would switch a team to mark-only.
-  const ALT_INSIDE = {};
-
   // What actually LANDS on the surface behind a crest. A backlit sign picks its
   // field for contrast, and the honest question is not "what colour is the
   // mark" but "what touches the wall": Ferrari's horse stands on a yellow
@@ -2694,13 +2684,15 @@ const LiveryTex = (function () {
   // CREST_DISC stays internal: crestKeepsPlate / markPalette / crestExtent and
   // LiveryCrests.create consume it; nothing outside this file reads LiveryTex.CREST_DISC.
   return { SIZE, SIZE_H, atlasDiv, liveryHi, liveryHiUsed: () => _livHi, playerHiResDeferred, IS_MOBILE, IS_PHONE, atlasMobile, REGIONS, SPONSORS, SPONSOR_PACKS, buildAtlas, releaseAtlas, drawCrest, markBase, markPalette,
-           MARK_FLOOR, numCrestBox, paintTeamMark, paintSwatch, swatchCanvas, swatchStats,
+           MARK_FLOOR, paintTeamMark, paintSwatch, swatchCanvas, swatchStats,
            drawLogoImage, lum, contrast, inkOn, onMarkChange, markSlots, setTeamLogo, LOGOS,
-           markOnField, ALT_INSIDE, sunColour, FLANK, FLANK_H, FLANK_MARK, flankMarkStation, FLANK_SEEN,
+           markOnField, sunColour, FLANK, FLANK_SEEN,
            CRESTS, crestKeepsPlate, CREST_MARGIN, STROKE_MIN, TEXT_MIN,
            NUM_FONT_IDS, SPONSOR_PACK_IDS, TAIL_STYLE_IDS, tailStyleOf, CREST_STYLE_IDS: EMBLEM_IDS, CREST_TONE_IDS, CREST_FRAME_IDS, FIN_BADGE_IDS, SPINE_LOGO_IDS, SPINE_SIDE_IDS,
            FILL_SURFACES, fillInert,
            airboxMeshColour, resolveFinPaint, driverCode,
-           hasFlankBull: (teamId) => !!bullPath(teamId) };
+           // Test-only seams (#10147): no js/ reader outside this file.
+           _t: Object.freeze({ numCrestBox, FLANK_H, FLANK_MARK, flankMarkStation,
+                               hasFlankBull: (teamId) => !!bullPath(teamId) }) };
 })();
 if (typeof window !== "undefined") window.LiveryTex = LiveryTex;

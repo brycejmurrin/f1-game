@@ -14,8 +14,9 @@
 // One bulletin per incident, per workflow: the newest `tip-red:` / `tip-green:` comment on the Board that names the
 // workflow is its open state. A red while that workflow's bulletin is already `tip-red:` posts nothing (the label is
 // still re-asserted); a green posts `tip-green:` only over an open `tip-red:` from an OLDER run (run ids grow), so a
-// late green of an earlier commit never closes a newer red. A bulletin counts only from the authors that post them:
-// this job (github-actions[bot]) and the repository owner (an orchestrator's hand-posted `tip-red:` is not
+// late green of an earlier commit never closes a newer red. A pages.yml green closes its red only when that attempt's
+// live job verified the published bytes (#9710): a "Nothing new" tick is green with every publish and live job
+// skipped. A bulletin counts only from the authors that post them: this job (github-actions[bot]) and the repository owner (an orchestrator's hand-posted `tip-red:` is not
 // duplicated); a line in the same form from anyone else is chatter. Only runs of this repository's own branch count
 // (head_repository), and a pages.yml run only from its own triggers (push, schedule, workflow_dispatch). `deploy:red` follows pages.yml only: the label means "pages.yml's latest
 // run failed on the tip" (.github/labels.json) and merge-gate's fixer escape reads it that way; a scheduled-CI red
@@ -31,7 +32,9 @@ import { completeSweepGroup, JOB_PREFIX, sweepJobsByGroup } from "./lib/tip-swee
 export const LABEL = "deploy:red";
 /** The workflows the alarm judges, by file name, and the run events that judge the tip. */
 export const WATCHED = Object.freeze({
-  "pages.yml": { events: ["push", "schedule", "workflow_dispatch"], label: true },
+  // A Pages green closes a red only with byte proof in that attempt (#9710 D1): a "Nothing new" tick or a
+  // superseded live check succeeds with the byte step skipped, which proves nothing about the bytes players get.
+  "pages.yml": { events: ["push", "schedule", "workflow_dispatch"], label: true, byteProof: true },
   "ci.yml": { events: ["schedule"], label: false },
   // The tip sweep (#7907): its verdict is its `sweep <group>` jobs, not the run's conclusion (a sweep that planned
   // nothing ran no group and says nothing; a failed plan job is the sweep's own fault, not the tip's).
@@ -45,6 +48,12 @@ export const bulletinAuthors = (repo) => [BULLETIN_BOT, String(repo || "").split
 export const BULLETIN_RE = /^(tip-red|tip-green):\s*(\S+\.ya?ml)\s+run\s+(\d+)/;
 // lib/conclusions.mjs RED, inlined: this job checks out only this file (tests/unit/ci-conclusions.test.mjs pins the copy).
 const RED = new Set(["failure", "timed_out", "startup_failure"]);
+/** pages.yml's live job and its byte step (the names tools/ci/pages-verified-base.mjs reads, inlined: sparse checkout). */
+export const PAGES_LIVE_JOB = "Live shell matches the published commit and build";
+export const PAGES_BYTES_STEP = "Verify published runtime bytes and lazy assets";
+/** Did this attempt's jobs verify the live bytes? Pure: the live job and its byte step both concluded success. */
+export const hasByteProof = (jobs) => (jobs || []).some((j) => j?.name === PAGES_LIVE_JOB && j.conclusion === "success"
+  && (j.steps || []).some((s) => s?.name === PAGES_BYTES_STEP && s.conclusion === "success"));
 
 /** run-playwright's closing line when the run hit Playwright's globalTimeout with nothing failed (#9366: the circuits
  *  sweep, job 147188342729, `= run timedout  (121/225 done, 0 failed, 0 skipped)`). */
@@ -76,7 +85,8 @@ export function openBulletins(comments, authors = [BULLETIN_BOT]) {
 /**
  * The decision, pure. `run` is the finished run (REST: id, path, event, head_branch, head_repository, head_sha,
  * conclusion, html_url); `repo` this repository ("owner/name"); `comments` the Board's comments; `labels` the Board's
- * label names; `jobs` the run's jobs (a sweep job marked `timedOutClean: true` timed out with 0 failed).
+ * label names; `jobs` the run attempt's jobs (a sweep job marked `timedOutClean: true` timed out with 0 failed; for
+ * pages.yml, `steps` carry the byte proof a green needs to close a red).
  * @returns {{ action: "red"|"green"|"inconclusive"|"none", reason: string, label: "add"|"remove"|null, workflow: string }}
  */
 export function decide({ run, deployBranch, repo, comments = [], labels = [], jobs = [] }) {
@@ -113,6 +123,7 @@ export function decide({ run, deployBranch, repo, comments = [], labels = [], jo
   if (conclusion !== "success") return none(`${wf} run ${run.id} concluded ${conclusion || run.status || "?"}: not a verdict`);
   if (mine?.kind !== "tip-red") return none(`${wf} run ${run.id} is green and no tip-red bulletin is open`);
   if (Number(run.id) <= mine.runId) return none(`${wf} run ${run.id} is green but older than the red run ${mine.runId}: the red stands`);
+  if (spec.byteProof && !hasByteProof(jobs)) return none(`${wf} run ${run.id} is green but verified no live bytes (no-op, superseded or byte check skipped): the red of run ${mine.runId} stands`);
   const otherRed = Object.entries(open).some(([w, b]) => w !== wf && b.kind === "tip-red" && WATCHED[w]?.label);
   const label = spec.label && hasLabel && !otherRed ? "remove" : null;
   return { action: "green", reason: `${wf} run ${run.id} on ${sha8(run.head_sha)} passed after red run ${mine.runId}`, label, workflow: wf };
@@ -173,7 +184,11 @@ function main(argv) {
   let run, comments, labels, verdict, allJobs = null;
   try {
     run = JSON.parse(gh([`repos/${repo}/actions/runs/${runId}`]));
-    const sweepJobs = WATCHED[workflowFile(run.path)]?.sweepJobs;
+    const { sweepJobs, byteProof } = WATCHED[workflowFile(run.path)] || {};
+    if (byteProof && run.conclusion === "success") {
+      // Bound to the attempt that concluded: a re-run can change the latest jobs between two reads.
+      allJobs = JSON.parse(gh(["--paginate", "--slurp", `repos/${repo}/actions/runs/${run.id}/attempts/${run.run_attempt || 1}/jobs?per_page=100`])).flatMap((p) => p.jobs || []);
+    }
     if (sweepJobs) {
       allJobs = JSON.parse(gh([`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`])).jobs || [];
       for (const j of allJobs) {

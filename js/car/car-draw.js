@@ -1732,9 +1732,10 @@ const CarDraw = (function () {
     }
     function mirrorBodyContext() {
       const mp = typeof MirrorPass !== "undefined" && MirrorPass.instance ? MirrorPass.instance() : null;
-      if (!mp || !mp.drawing || !mp.drawing() || !mp.state || document.body.classList.contains("bc-on")) return null;
+      if (!mp || !mp.drawing || !mp.drawing() || !mp.state) return null;
       if (_mirrorViewRead) return _mirrorViewContext;
       _mirrorViewRead = true;
+      if (document.body.classList.contains("bc-on")) return null;
       // G.frame is the live record MirrorPass borrows and restores around its
       // pass. Missing metadata is a detailed fallback, never a main-camera guess.
       const frame = G.frame;

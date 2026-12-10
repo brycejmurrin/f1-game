@@ -28,13 +28,22 @@ function rawStore(initial) {
   };
 }
 
-test("detectTouch / detectXr read navigator capabilities", () => {
+test("detectTouch reads navigator capabilities", () => {
   const CC = load();
   assert.equal(CC.detectTouch({ maxTouchPoints: 2 }, {}), true);
   assert.equal(CC.detectTouch({ maxTouchPoints: 0 }, {}), false);
   assert.equal(CC.detectTouch({ maxTouchPoints: 0 }, { ontouchstart: null }), true);
-  assert.equal(CC.detectXr({ xr: {} }), true);
-  assert.equal(CC.detectXr({}), false);
+});
+
+test("no UI writes the key: the test-only set/choice/detectXr are gone and a non-touch boot drops the auto \"on\" (#10155)", () => {
+  const CC = load();
+  for (const k of ["set", "choice", "detectXr"]) assert.ok(!(k in CC), k + " is not exported");
+  const s = Object.assign(rawStore({ [CC.KEY]: "on" }), { rawDel(k) { this._disk.delete(k); return true; } });
+  assert.equal(CC.boot(s, { maxTouchPoints: 0 }, {}), null);
+  assert.equal(s.raw(CC.KEY), null, "a stored \"on\" is the touch auto pick, dropped off a non-touch boot");
+  const off = Object.assign(rawStore({ [CC.KEY]: "off" }), { rawDel(k) { this._disk.delete(k); return true; } });
+  CC.boot(off, { maxTouchPoints: 0 }, {});
+  assert.equal(off.raw(CC.KEY), "off", "a stored \"off\" always wins");
 });
 
 test("boot writes on when touch and key unset; never overwrites a choice", () => {
@@ -85,7 +94,7 @@ test("active follows the stored preference", () => {
 test("camera comfort resolves the current global store and preserves explicit-store precedence", () => {
   const globals = {};
   const CC = load(globals);
-  assert.equal(CC.choice(), null, "global store is optional");
+  assert.equal(CC.active(), false, "global store is optional");
 
   const on = Object.assign(rawStore({ [CC.KEY]: "on", blurNotch: 5 }), { rev: 0, rawRev: 0 });
   const off = Object.assign(rawStore({ [CC.KEY]: "off", blurNotch: 1 }), { rev: 0, rawRev: 0 });
@@ -99,8 +108,8 @@ test("camera comfort resolves the current global store and preserves explicit-st
   assert.equal(CC.blurAmount(), 0);
   assert.equal(reads, 2, "each call resolves the global store once");
 
-  assert.equal(CC.choice(on), "on");
-  assert.equal(CC.choice({}), null, "an incomplete explicit store still takes precedence");
+  assert.equal(CC.active(on), true);
+  assert.equal(CC.active({}), false, "an incomplete explicit store still takes precedence");
   assert.equal(reads, 2, "explicit stores skip the global accessor");
 });
 
@@ -156,10 +165,10 @@ test("active() is memoised on the store's rev / rawRev: no raw read per frame, e
   assert.equal(CC.active(s), true);
   for (let i = 0; i < 100; i++) assert.equal(CC.active(s), true);
   assert.equal(reads, 1, "one raw read for 101 frames");
-  CC.set(s, false);
-  assert.equal(CC.active(s), false, "set() bumps rawRev");
+  s.rawSet(CC.KEY, "off");
+  assert.equal(CC.active(s), false, "rawSet() bumps rawRev");
   assert.equal(reads, 2);
-  CC.set(s, true); motion = "off"; s.rev++;   // SETTINGS > REDUCE MOTION: OFF is a JSON-lane set(): rev
+  s.rawSet(CC.KEY, "on"); motion = "off"; s.rev++;   // SETTINGS > REDUCE MOTION: OFF is a JSON-lane set(): rev
   assert.equal(CC.active(s), false, "an explicit REDUCE MOTION: OFF still wins");
   motion = null; s.rev++;
   assert.equal(CC.active(s), true);

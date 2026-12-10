@@ -69,6 +69,7 @@ export const RUNTIME_IDS = {
   "rs-aipace": "RaceSettings builds the AI PACE row after DIFFICULTY with SettingRow.build (#10052). Its lookups are null-guarded.",
   "rs-damage": "RaceSettings builds the DAMAGE row after RELIABILITY with SettingRow.build when DamageHandling is available (#10052). Its lookups are null-guarded.",
   "rs-wind": "RaceSettings builds the WIND row after DIRTY AIR with SettingRow.build (#10052). Its lookups are null-guarded.",
+  "rs-format": "RaceSettings builds the LAST OUT FORMAT row after DUEL with SettingRow.build (#9563). Its lookups are null-guarded.",
   "ga-shots-row": "GarageArrival buildRows() makes the GARAGE ENTER & LEAVE camera / shot-length / after-race rows from its tables (the shell's node count is a shrink-only ratchet); every read in bindSettings is null-guarded",
   "ga-slowmo": "GarageArrival buildRows(), same table and the same null-guarded reads",
   "ga-sound": "GarageArrival buildRows(), same table and the same null-guarded reads",

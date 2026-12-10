@@ -224,8 +224,7 @@ test("a mark's COLOUR is never substituted; its LEGIBILITY is always asserted", 
               bad.push(`${team.id}/${liv.id}/${where} mark+halo ${best.toFixed(2)} on ${f.join()}`);
           }
         }
-        const altOnField = !LT.ALT_INSIDE[team.id];
-        if ((altOnField && LT.contrast(P.alt, under[0]) < 2.0) ||
+        if (LT.contrast(P.alt, under[0]) < 2.0 ||
             LT.contrast(P.alt, P.mark) < 2.0)
           bad.push(`${team.id}/${liv.id}/${where} alt ${LT.contrast(P.alt, under[0]).toFixed(2)}` +
                    `/${LT.contrast(P.alt, P.mark).toFixed(2)}`);
@@ -544,8 +543,6 @@ test("the garage lightbox shows the brand lockup, not a re-fitted one", () => {
   // with a brand backing shows THAT backing, and a mark with a second colour
   // shows a real one rather than a grey-ramp fallback.
   const scale = (c, k) => c.map((v) => v * k);
-  const isGrey = (c) => Math.abs(c[0] - c[1]) < 0.01 && Math.abs(c[1] - c[2]) < 0.01 &&
-                        c[0] > 0.08 && c[0] < 0.92;
   const bad = [];
   for (const team of Teams.LIST) {
     const liv = Liveries.forTeam(team)[0];          // the team's own livery
@@ -560,12 +557,8 @@ test("the garage lightbox shows the brand lockup, not a re-fitted one", () => {
     // disc just because the wall picks a different field than the car.
     if (B.plate && (!P.plate || P.plate.join() !== B.plate.join()))
       bad.push(`${team.id} wall plate ${P.plate ? P.plate.join() : "none"} vs car ${B.plate.join()}`);
-    // And the second colour is a colour, not the grey the ramp reaches for when
-    // nothing in the pool clears. Only asserted where a crest actually PAINTS
-    // alt — Mercedes' ring and Audi's rings are `part`, so their alt is
-    // computed and never drawn, and greying it harms nothing.
-    if (LT.ALT_INSIDE[team.id] && isGrey(P.alt))
-      bad.push(`${team.id} wall inner detail is grey ${P.alt.map((v) => v.toFixed(2)).join()}`);
+    // (The grey-inner-detail check keyed on LiveryTex.ALT_INSIDE, an always-empty
+    // table, so it never ran; the table was deleted in #10147 m3.)
   }
   assert.deepEqual(bad, [], "the garage wall drifted from the brand lockup");
 });
@@ -625,13 +618,13 @@ test("the number board carries the same lockup as the cover", () => {
   // REGIONS.num maps to the nose AND both rear endplates. Those used to be
   // driver-number only; the lockup now sits in the top of the board so the
   // same mark is on every surface the car shows a team identity.
-  assert.equal(typeof LT.numCrestBox, "function", "numCrestBox is not exported");
+  assert.equal(typeof LT._t.numCrestBox, "function", "numCrestBox is not exported");
   const bad = [];
   for (const team of Teams.LIST) {
     const liv = Liveries.forTeam(team)[0];
     const lockup = LT.markPalette(team.id, liv, [liv.c1, liv.c2], false);
     const cover = replay(LT, team.id, LT.REGIONS.crest, lockup, false);
-    const board = replay(LT, team.id, LT.numCrestBox(), lockup, true);
+    const board = replay(LT, team.id, LT._t.numCrestBox(), lockup, true);
     const cols = (m) => [...m.colours].filter(Boolean).sort().join("|");
     if (cols(cover) !== cols(board))
       bad.push(`${team.id} number-board [${cols(board)}] vs cover [${cols(cover)}]`);
@@ -643,7 +636,7 @@ test("the number board carries the same lockup as the cover", () => {
     const ctxCover = new RecCtx();
     const ctxNum = new RecCtx();
     LT.drawCrest(ctxCover, team.id, LT.REGIONS.crest, { palette: P, bare: false });
-    LT.drawCrest(ctxNum, team.id, LT.numCrestBox(), { palette: P, bare: true });
+    LT.drawCrest(ctxNum, team.id, LT._t.numCrestBox(), { palette: P, bare: true });
     const want = cssOf(pick);
     const hits = (ctx) => ctx.ops.some((o) => o.style === want || o.shadow === want);
     if (hits(ctxCover) && !hits(ctxNum))

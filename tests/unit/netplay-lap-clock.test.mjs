@@ -207,3 +207,57 @@ test("#7711 row 1: setOnStop arms the local-stop hook while NetPlay is inactive"
   net.stop("local");
   assert.equal(ran, 1, "the hook runs once, on the local stop");
 });
+
+// #10162 m1: EVERY tick-clock stamp rebases on a backwards step, not just the
+// last-sent trio. A stamp left in the future kept `now - stamp` negative.
+test("#10162 m1: a backwards tick clock leaves no stuck timer (stale, ARMED re-send, start hold)", () => {
+  const { net, a } = hostWith2();
+  const w = net.status().remotes[0].wire;
+  a.feed(100_000, w, pose(100), 100_000);
+  net.tick(100_000);
+  assert.deepEqual(net.status().stale, [], "precondition: the rival was heard");
+  for (let t = 1_000; t <= 4_000; t += 100) net.tick(t);
+  assert.ok(net.status().stale.includes(w), "a silent rival still goes stale after the clock steps back");
+  net.stop();
+
+  const Gg = stubG(3, 1), ng = NetPlay.create(Gg), s = fakeSession();
+  assert.equal(ng.start({ role: "guest", session: s }).ok, true);
+  ng.tick(100_000);
+  assert.equal(ng.awaitingStart(), true, "precondition: the guest holds its lights");
+  const armed = () => s.sent.filter((m) => m.type === "armed").length;
+  const before = armed();
+  for (let t = 1_000; t <= 3_500; t += 50) ng.tick(t);
+  assert.ok(armed() > before, "ARMED is re-sent after the step, got " + (armed() - before));
+  for (let t = 3_500; t <= 120_000; t += 1_000) ng.tick(t);
+  assert.equal(ng.awaitingStart(), false, "the start hold runs out on the stepped clock");
+  assert.equal(ng.awaitingResult(120_000), true, "precondition: the results wait starts");
+  ng.tick(10_000);
+  assert.equal(ng.awaitingResult(14_000), false, "the results wait runs out on the stepped clock");
+  ng.stop();
+});
+
+test("#10162 m2: a second race on the same car starts with clear gap fields", () => {
+  const { G, net, car } = silentThen([[3300, pose(200, 1)]]);
+  assert.ok(car._nGapLaps > 0, "precondition: the first race left a resync allowance, got " + car._nGapLaps);
+  net.stop();
+  const s1 = fakeSession(), s2 = fakeSession();
+  assert.equal(net.start({ role: "host", session: s1,
+    sessions: [{ id: "a", session: s1, kind: "driver" }, { id: "b", session: s2, kind: "driver" }],
+    peers: [{ id: "a", kind: "driver" }, { id: "b", kind: "driver" }] }).ok, true);
+  assert.equal(car._nGapLaps, 0, "gap laps cleared");
+  assert.equal(car._nGapUntil, null, "gap window cleared");
+  net.stop();
+});
+
+test("#10162 m3: two NetPlay instances keep separate lap targets", () => {
+  const { G, net, a } = hostWith2();
+  G.lapsTarget = 2; G.raceT = 300;
+  const other = stubG(3, 0); other.lapsTarget = 50;
+  NetPlay.create(other);   // a second instance must not re-point the first's target
+  const w = net.status().remotes[0].wire, car = G.cars[w];
+  car.lap = 3;
+  a.deliver("lap", { time: 90, fin: 300, code: car.code, driverId: car.driverId });
+  assert.equal(car.finished, true, "finish lap is THIS instance's lapsTarget + 1 (3), not the other's (51)");
+  assert.equal(car._nFinLap ?? null, null);
+  net.stop();
+});

@@ -1,7 +1,7 @@
-// @doc brief.mjs quota gate and model (#8502 item 10): the opt-in --quota / APEX_QUOTA gate refuses at allowed_warning without Bryce's quoted override; the LAUNCH block prints the model, default inherited.
+// @doc brief.mjs quota gate and model (#8502 item 10, #10182): the opt-in --quota / APEX_QUOTA gate refuses at allowed_warning without Bryce's quoted override; the LAUNCH block prints the model, default inherited; any role may take any listed model with a one-line modelWhy, which the sent brief carries as MODEL (plus ESCALATE below Opus).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main, renderBrief, splitLaunch, specProblems, quotaState, quotaRefusal, modelOf, QUOTA_ENV } from "../../tools/ci/brief.mjs";
+import { main, renderBrief, splitLaunch, specProblems, quotaState, quotaRefusal, modelOf, QUOTA_ENV, MODELS, MODEL_ESCALATE, needsModelWhy, isBelowOpus } from "../../tools/ci/brief.mjs";
 
 const SPEC = {
   kind: "ISSUE", number: 6400, role: "worker", ask: "fix all of those", askAt: "2026-11-25 02:47Z",
@@ -43,14 +43,48 @@ test("the quota gate is opt-in; at allowed_warning render exits 2 unless the spe
   assert.deepEqual(specProblems({ ...SPEC, quotaOverride: "go" }), ['quotaOverride must quote Bryce: { "words": "<his words>", "at": "<time>" }']);
 });
 
-test("the model prints in the LAUNCH block; default inherited; only sentinel, doc and triage roles may go cheaper", () => {
+test("the model prints in the LAUNCH block; default inherited; Opus-tier and the role row's model need no modelWhy", () => {
   assert.equal(modelOf(SPEC), "inherited");
   assert.equal(lineOf(splitLaunch(renderBrief(SPEC)).launch, "  model:"), "  model: inherited (omit create_session model)");
-  const sentinel = { ...SPEC, kind: "TASK", slug: "pr-sentinel", owned: [], readOnly: true, role: "pr-sentinel", model: "sonnet" };
-  assert.deepEqual(specProblems(sentinel), []);
-  assert.equal(lineOf(splitLaunch(renderBrief(sentinel)).launch, "  model:"), "  model: sonnet (create_session model)");
-  for (const role of ["doc-writer", "ci-red-triage"]) assert.deepEqual(specProblems({ ...SPEC, role, model: "sonnet" }), [], role);
-  assert.deepEqual(specProblems({ ...SPEC, model: "sonnet" }), ['model "sonnet": only a sentinel, doc or triage role may launch on a cheaper model (the default stays inherited)']);
-  assert.deepEqual(specProblems({ ...SPEC, model: "opus" }), []);
-  assert.deepEqual(specProblems({ ...SPEC, model: "gpt-5" }), ["model must be one of inherited | opus | sonnet | haiku or a claude-… id"]);
+  assert.equal(lineOf(renderBrief(SPEC), "MODEL:"), undefined, "an inherited launch sends no MODEL line");
+  assert.equal(lineOf(renderBrief(SPEC), "ESCALATE:"), undefined);
+  for (const model of ["opus", "claude-opus-5-5"]) assert.deepEqual(specProblems({ ...SPEC, model }), [], model);
+  assert.equal(lineOf(splitLaunch(renderBrief({ ...SPEC, model: "opus" })).brief, "ESCALATE:"), undefined, "opus is not below Opus");
+  assert.deepEqual(specProblems({ ...SPEC, model: "gpt-5" }), ["model must be one of inherited | opus | sonnet | haiku | fable or a claude-… id"]);
+});
+
+test("#10182: any role on any listed model with a modelWhy; refused without it; MODEL and ESCALATE lines; fable accepted", () => {
+  assert.deepEqual([...MODELS], ["inherited", "opus", "sonnet", "haiku", "fable"]);
+  const why = "single-module bug batch with a unit-test Done-when";
+  for (const role of ["worker", "pr-sentinel", "doc-writer", "ci-red-triage", "hunter"]) {
+    for (const model of ["sonnet", "haiku", "fable", "claude-sonnet-5-5"]) {
+      assert.deepEqual(specProblems({ ...SPEC, role, model, modelWhy: why }), [], `${role} on ${model}`);
+      assert.deepEqual(specProblems({ ...SPEC, role, model }), [`model "${model}" needs modelWhy: one line on why this task fits ${model} (skill dispatcher §Model choice; the default stays inherited)`], `${role} on ${model} without a why`);
+    }
+  }
+  const { brief, launch } = splitLaunch(renderBrief({ ...SPEC, model: "sonnet", modelWhy: why }));
+  assert.equal(lineOf(brief, "MODEL:"), `MODEL: sonnet — ${why}`, "the worker knows its tier");
+  assert.equal(lineOf(brief, "ESCALATE:"), `ESCALATE: ${MODEL_ESCALATE}`);
+  assert.deepEqual(["a STOP", "a second red on the same test", "a hook or classifier denial", "relaunch on the inherited model"].filter((x) => !MODEL_ESCALATE.includes(x)), []);
+  assert.equal(lineOf(launch, "  model:"), "  model: sonnet (create_session model)");
+  assert.equal(lineOf(launch, "  model why:"), `  model why: ${why}`);
+  const fable = splitLaunch(renderBrief({ ...SPEC, model: "fable", modelWhy: "Bryce's word" }));
+  assert.equal(lineOf(fable.brief, "MODEL:"), "MODEL: fable — Bryce's word");
+  assert.equal(lineOf(fable.brief, "ESCALATE:"), undefined, "fable is unmeasured, not ranked below Opus");
+  assert.equal(lineOf(splitLaunch(renderBrief({ ...SPEC, model: "haiku", modelWhy: "read-only GitHub reads" })).brief, "ESCALATE:"), `ESCALATE: ${MODEL_ESCALATE}`);
+  assert.deepEqual([isBelowOpus("sonnet"), isBelowOpus("claude-haiku-5-5"), isBelowOpus("inherited"), isBelowOpus("fable")], [true, true, false, false]);
+  assert.equal(needsModelWhy({ model: "sonnet" }, { model: "sonnet", role: "sync" }), false, "the role row's own model needs no why");
+  assert.deepEqual(specProblems({ ...SPEC, model: "sonnet", modelWhy: "two\nlines" }), ["modelWhy must be one line of text"]);
+  assert.deepEqual(specProblems({ ...SPEC, model: "sonnet", modelWhy: "   " }).length, 1, "a blank why is no why");
+});
+
+test("#10182 Done-when: render on a worker sonnet spec with a modelWhy passes and prints `sonnet (create_session model)`; without it, refused", () => {
+  const spec = { ...SPEC, model: "sonnet", modelWhy: "single-module tooling change" };
+  const [rc, out] = run(spec, ["--no-dup", "--no-tip"]);
+  assert.equal(rc, 0, out);
+  assert.equal(lineOf(out, "  model:"), "  model: sonnet (create_session model)", out);
+  const { modelWhy, ...bare } = spec;
+  const [rc2, out2] = run(bare, ["--no-dup", "--no-tip"]);
+  assert.notEqual(rc2, 0, out2);
+  assert.equal(out2.split("\n").filter((l) => l.startsWith('spec: model "sonnet" needs modelWhy')).length, 1, out2);
 });

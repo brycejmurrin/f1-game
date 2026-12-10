@@ -87,6 +87,9 @@ const IncidentSim = (function () {
              setFlags, reset, forceLaunch, release };
   }
 
+  // Guarded G.pace.k (#10144 m3): no pace → un-scaled.
+  function paceK() { return G && G.pace ? G.pace.k : 1; }
+
   function active() {
     return (_r2 || _r3 || _c1) && typeof DebrisWorld !== "undefined" &&
            DebrisWorld.active() && DebrisWorld.rapierReady();
@@ -150,7 +153,7 @@ const IncidentSim = (function () {
   function notifyCar(a, b, relV) {
     if (!a || !b) return;
     if (!active()) { _rejected.inactive++; return; }
-    if (!fin(relV) || relV < R3_CAR_V * G.pace.k) { _rejected.belowThreshold++; return; }
+    if (!fin(relV) || relV < R3_CAR_V * paceK()) { _rejected.belowThreshold++; return; }
     const cars = G.cars; if (!cars) return;
     const ia = cars.indexOf(a), ib = cars.indexOf(b);
     if (ia < 0 || ib < 0) return;
@@ -205,7 +208,7 @@ const IncidentSim = (function () {
       const relV = maxRelV.get(root) || 0;
       let kind;
       if (idxs.length >= C1_MIN_CARS) { if (!_c1) { _rejected.disabledKind++; continue; } kind = "c1"; }
-      else if (relV >= R2_CAR_V * G.pace.k) { if (!_r2) { _rejected.disabledKind++; continue; } kind = "r2"; }
+      else if (relV >= R2_CAR_V * paceK()) { if (!_r2) { _rejected.disabledKind++; continue; } kind = "r2"; }
       else { if (!_r3) { _rejected.disabledKind++; continue; } kind = "r3"; }
       startIncident(kind, idxs, relV, dt);
     }
@@ -519,7 +522,7 @@ const IncidentSim = (function () {
       // Pace-scaled restore floor, capped at vTop() — the exact sibling of the
       // rescue floors in game.js; a bare 14 was 39% of top speed at pace 0.5
       // and effectively top speed at pace 0.2.
-      c.speed = Math.min(G.vTop(), Math.max(fin(c.speed) ? c.speed : 0, 14 * G.pace.k));
+      c.speed = Math.min(G.vTop(), Math.max(fin(c.speed) ? c.speed : 0, 14 * paceK()));
       c.head = Math.atan2(_smp.t[0], _smp.t[2]);
       if (G.worldFromTrack) {
         const w = G.worldFromTrack(c.s, c.x);

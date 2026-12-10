@@ -448,11 +448,17 @@ const NetRendezvous = (function () {
 
   // PRIVATE_CODE_LEN / DEFAULT_URL / ENVELOPE_TAG stay module-local.
   return {
-    ALPHABET, CODE_LEN, POLL_TIMEOUT_MS, HOST_POLL_TIMEOUT_MS, PROTOCOL, topic, privateRoomId, STORE_KEY,
-    configured, usingPrivateRelay, setUrl, setSessionUrl, baseUrl, swap, hostRoom,
-    seal, open, sealPrivate, openPrivate, verifyCode, verifyFor, VERIFY_LEN,
+    // Read by js/ (lobby, nostr, transport-rtc, phone-pad, phone-pad-page).
+    PROTOCOL, topic, usingPrivateRelay, setSessionUrl, baseUrl, swap, hostRoom,
+    seal, open, verifyFor,
     makeCode, normalise, valid,
-    put, get: httpGet, waitFor,
+    // TEST SEAM (#10164 m3): no js/ reader; tests/unit/net-rendezvous.test.mjs
+    // (and rendezvous-worker's sealPrivate) drive these directly. configured() is
+    // `() => true` by design (lobby.js codeJoin's note: the public relay pool
+    // is always there); the rest are the private-relay internals swap/hostRoom
+    // compose. Not an API for new js/ callers.
+    ALPHABET, CODE_LEN, VERIFY_LEN, STORE_KEY, POLL_TIMEOUT_MS, HOST_POLL_TIMEOUT_MS,
+    configured, setUrl, privateRoomId, verifyCode, sealPrivate, openPrivate, put, get: httpGet, waitFor,
   };
 })();
 Object.freeze(NetRendezvous);

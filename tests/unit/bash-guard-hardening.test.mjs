@@ -431,7 +431,9 @@ test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", ()
     "for i in 1 2; do gh api repos/a/b/actions/runs/1; sleep 5; done",
     "for i in 1 2; do gh run watch 1; done",
     "for i in 1 2; do gh run view 1 --watch; done",
-    "for i in 1 2; do node tools/ci/ci-watch.mjs --once; done",
+    "for i in 1 2; do node tools/ci/ci-watch.mjs --pr $i; done",
+    "for i in 1 2; do node tools/ci/ci-watch.mjs --pr $i --once; sleep 5; done",
+    "for i in 1 2; do node tools/ci/wait-for.mjs --once; done",
     "for i in 1 2; do while true; do gh api x; done; done",
     "while true; do node tools/ci/wait-for.mjs; done",
     "bash -c 'while true; do sleep 1; done'",
@@ -454,6 +456,9 @@ test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", ()
     "for l in source:hunt source:gardener; do gh api repos/a/b/issues -f labels=$l; done",
     "for n in 9184 8584; do gh api repos/a/b/issues/$n --jq .title; done",
     "for p in 9541 9545; do gh api repos/a/b/pulls/$p; done",
+    // A word list of one-shot ci-watch reads is finite too (Bryce, 2026-12-10: the reviewer lane checks several PRs).
+    "for i in 1 2; do node tools/ci/ci-watch.mjs --once; done",
+    "for n in 10196 10198; do node tools/ci/ci-watch.mjs --pr $n --once 2>&1 | head -3; done",
   ]) allowed(cmd);
   refused("if true; then sleep 25; fi", POLL);
 });

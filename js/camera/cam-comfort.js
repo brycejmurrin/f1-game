@@ -1,7 +1,8 @@
 /* Apex 26 — AUTO COMFORT camera preset. On first boot, when a touch screen
- * is detected and the player has never chosen a comfort
- * preference, turn comfort ON (shake / kerb shiver / onboard buzz off via the
- * existing camComfort() path). A stored choice always wins. */
+ * is detected and nothing is stored, turn comfort ON (shake / kerb shiver /
+ * onboard buzz off via the existing camComfort() path). No UI writes the key:
+ * a stored "off" always wins, and a stored "on" is the auto pick, so a
+ * non-touch boot drops it (#10155). */
 const CamComfort = (function () {
   "use strict";
 
@@ -31,12 +32,7 @@ const CamComfort = (function () {
     return !!(w && "ontouchstart" in w);
   }
 
-  function detectXr(nav) {
-    const n = nav || (typeof navigator !== "undefined" ? navigator : null);
-    return !!(n && n.xr);
-  }
-
-  /** True when comfort should silence shake / buzz (after boot / user choice).
+  /** True when comfort should silence shake / buzz (after the boot auto pick).
    *  An explicit SETTINGS › ACCESSIBILITY › REDUCE MOTION: OFF (apex26.motion
    *  = "off") is the player asking for full motion, and wins over the touch
    *  auto-pick. Legacy MOTION: ON stored as "on" is treated as AUTO (not OFF). */
@@ -51,12 +47,6 @@ const CamComfort = (function () {
     const v = !(typeof s.get === "function" && s.get("motion", null) === "off") && s.raw(KEY) === "on";
     if (memo) { _mS = s; _mRev = s.rev; _mRaw = s.rawRev; _mVal = v; }
     return v;
-  }
-
-  function choice(store) {
-    const s = resolveStore(store);
-    if (!s || typeof s.raw !== "function") return null;
-    return s.raw(KEY);
   }
 
   function reducedMotion(win) {
@@ -103,7 +93,7 @@ const CamComfort = (function () {
   }
 
   /**
-   * First-run auto pick. No-op when the key is already set (player chose, or a
+   * First-run auto pick. No-op when the key is already set (a stored "off", or a
    * previous auto write). Returns the applied value, or null when untouched.
    */
   function boot(store, nav, win) {
@@ -125,15 +115,8 @@ const CamComfort = (function () {
     return null;
   }
 
-  function set(store, on) {
-    const s = resolveStore(store);
-    if (!s || typeof s.rawSet !== "function") return false;
-    s.rawSet(KEY, on ? "on" : "off");
-    return true;
-  }
-
   return Object.freeze({
-    KEY, FX_DEFS, detectTouch, detectXr, reducedMotion, active, choice, boot, set,
+    KEY, FX_DEFS, detectTouch, reducedMotion, active, boot,
     fxGet, fxSet, fxValues, applyFx, blurAmount,
   });
 })();

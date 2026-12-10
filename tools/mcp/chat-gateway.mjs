@@ -16,6 +16,7 @@ import {compareGatewayCatalog, contractInputSchema, doctorWithCatalog, hostToolN
 import {apexBrowserRunnerCanCancel, apexJobNeedsCleanupDetail, apexJobUsesBrowser, BROWSER_LEASE_ID,
   BROWSER_LEASE_META, BROWSER_WRAPPER_META, EXTERNAL_BROWSER_ENDPOINTS, isBrowserListing} from './apex-job-browser-policy.mjs';
 import {createCapturePilot} from './capture-pilot.mjs';
+import {validCaptureRequestId} from './job-admission.mjs';
 import {resolveWorkflow} from './apex-workflows.mjs';
 import {presentMcpResult} from '../agent/output.mjs';
 import { isMain } from "../lib/is-main.mjs";
@@ -139,10 +140,13 @@ function preflightRefusal(response, body) {
     'lock_held', 'debug_chrome_up', 'chrome_daemon_up', 'playwright_live'].includes(body?.error);
 }
 
-function captureStartDidNotLaunch(route, args, body) {
-  const captureStart = route.original === 'apex_capture_set' ||
+function isCaptureStart(route, args) {
+  return route.original === 'apex_capture_set' ||
     (route.original === 'apex_job_start' && args.kind === 'capture_shot');
-  return captureStart && typeof args.requestId === 'string' &&
+}
+
+function captureStartDidNotLaunch(route, args, body) {
+  return isCaptureStart(route, args) && typeof args.requestId === 'string' &&
     (body?.reused === true || body?.requestState === 'not_started');
 }
 
@@ -737,7 +741,14 @@ export async function createGateway({
     const policyArgs = capture?.args ?? args;
     const effect = route.original === 'apex_capture' && !capture?.name ? null : browserEffect(policyRoute, policyArgs);
     const admission = await measure(timing, 'admissionMs', () => browserAdmission(route, effect));
-    if (!admission.allowed) return textResult('Another browser mode owns this session. Close/release it first.', true);
+    if (!admission.allowed) {
+      if (isCaptureStart(policyRoute, policyArgs) && validCaptureRequestId(policyArgs.requestId)) {
+        return {...structuredResult({ok: false, error: 'browser_busy', requestId: policyArgs.requestId,
+          message: 'The browser is occupied. This attempt was not dispatched.',
+          fix: 'Check apex_job_status {requestId} with the original ID. A returned jobId identifies the reserved capture.'}), isError: true};
+      }
+      return textResult('Another browser mode owns this session. Close/release it first.', true);
+    }
     // Acquire the client before changing ownership. A cold connect failure cannot have launched a tool.
     signal?.throwIfAborted();
     const client = routeClient(route);

@@ -63,6 +63,7 @@ function* walk(dir) {
 // PROTECTED files (isProtectedConfigPath), which this carve may not edit:
 const PROTECTED_RAW = {
   "tools/ci/github-token.mjs": 1,   // `gh auth token`: github-api.mjs's own token source
+  "tools/ci/lib/land-ci-evidence.mjs": 1, // read-only API transport for Post's one-file immutable checkout
   "tools/ci/merge-train.mjs": 2,    // `gh run download`, job logs
 };
 // Scripts a workflow runs ALONE, so they may import nothing: pages-rearm and tip-alarm from a one-file sparse checkout

@@ -28,7 +28,8 @@ A quoted string or a heredoc fed to anything but a shell is data: mentioning a r
      not a known read (an alias or extension too), a GraphQL mutation, a curl / wget write to api.github.com, and an
      agent setting APEX_GH_OWNER_WRITE.
   6. a poll loop: a simple `sleep N` with N ≥ 20, and any for/while/until whose body runs sleep, ci-watch.mjs,
-     `gh api`, `gh run` or wait-for.mjs. `wait <pid>` and `tail --pid` stay allowed. The wait is
+     `gh api`, `gh run` or wait-for.mjs; a `for` over a word list of `gh api` or `ci-watch.mjs --once` reads with no
+     sleep is finite and passes. `wait <pid>` and `tail --pid` stay allowed. The wait is
      subscribe_github_ci, then the turn ends (steward host-watch.md step 3).
 
 A command the tokeniser cannot parse is refused (fail closed). These rules catch accidents; they are not a security
@@ -868,7 +869,10 @@ def _poll_body_tool(argv, polling=True):
     if b == "sleep":
         return True
     if b == "node" and any(a == t or a.endswith("/" + t) for t in _POLL_TOOLS for a in argv[1:]):
-        return True
+        # A `for` over a word list of one-shot `ci-watch --once` reads is finite, like `gh api` (#9190 F10a).
+        is_ci_watch = any(a == "ci-watch.mjs" or a.endswith("/ci-watch.mjs") for a in argv[1:])
+        watching = any(a == "--watch" or a.startswith("--watch=") for a in argv[1:])
+        return polling or not (is_ci_watch and "--once" in argv[1:] and not watching)
     if b == "gh":
         rest = [a for a in argv[1:] if not a.startswith("-")]
         if any(a == "--watch" or a.startswith("--watch=") for a in argv[1:]) or "watch" in rest[1:2]:
