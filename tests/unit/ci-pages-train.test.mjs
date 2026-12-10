@@ -811,7 +811,7 @@ test("pages-red-tip.yml runs on exactly the paths pages.yml ignores, holds the o
   assert.deepEqual(wf.on.push.branches, pages.on.push.branches, "the deploy branch only");
   assert.deepEqual(Object.keys(wf.on), ["push"]);
   for (const f of ["docs/PHYSICS.md", "README.md", "js/circuits/AGENTS.md", ".claude/skills/steward/SKILL.md", ".cursor/rules/ci-tools.mdc", ".codex/config.toml"]) assert.equal(isProse(f), true, f);
-  for (const f of ["js/core/log.js", "tests/unit/a11y-label-in-name.test.mjs", "index.html", "css/a11y-loading.css"]) assert.equal(isProse(f), false, f);
+  for (const f of ["js/core/log.js", "tests/unit/a11y-label-in-name.test.mjs", "index.html", "css/loading.css"]) assert.equal(isProse(f), false, f);
   assert.deepEqual(wf.permissions, { contents: "read" });
   const job = wf.jobs.rearm;
   assert.deepEqual(job.permissions, { contents: "read", actions: "write" });
