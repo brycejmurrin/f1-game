@@ -188,6 +188,22 @@ for (const id of ["suzuka", "monaco", "spa"]) {
   });
 }
 
+test("the segment grid packs signed IDs in ascending order within row-major cells", () => {
+  const n = 64;
+  const px = new Float64Array(n).fill(-32), pz = new Float64Array(n);
+  px.set([-32, 0, 0, 32]);
+  pz.set([0, 0, 32, 32]);
+  const tr = { n, total: n, px, pz, rx: new Float64Array(n).fill(1), rz: new Float64Array(n),
+    tx: new Float64Array(n), tz: new Float64Array(n).fill(1) };
+  T.project(tr, 0, 0);
+  const { start, list } = tr._segGrid;
+  assert.equal(start.constructor.name, "Int32Array");
+  assert.equal(list.constructor.name, "Int32Array");
+  const tail = Array.from({ length: 60 }, (_, i) => i + 4);
+  assert.deepEqual(Buffer.from(start.buffer), Buffer.from(Int32Array.of(0, 62, 65, 66, 67, 70, 72).buffer));
+  assert.deepEqual(Buffer.from(list.buffer), Buffer.from(Int32Array.of(0, 3, ...tail, 0, 1, 3, 3, 3, 1, 2, 3, 2, 3).buffer));
+});
+
 test("a hinted query is the windowed search, untouched by the grid", () => {
   const tr = trackOf("spa");
   const ds = tr.total / tr.n;

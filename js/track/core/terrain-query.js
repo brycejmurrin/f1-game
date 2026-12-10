@@ -38,11 +38,7 @@ const TrackTerrainQuery = (function () {
       const tl = _triLo(pos, a, b, c);
       for (let j = j0; j <= j1; j++) for (let k = j * nx + i0, e = j * nx + i1; k <= e; k++) { start[k + 1]++; if (tl < lo[k]) lo[k] = tl; }
     }
-    for (let k = 0; k < nc; k++) start[k + 1] += start[k];
-    const list = new Uint32Array(start[nc]), fill = start.slice(0, nc);
-    for (let t = 0, r = 0; t < idx.length; t += 3, r += 4) {
-      for (let j = rng[r + 2]; j <= rng[r + 3]; j++) for (let k = j * nx + rng[r], e = j * nx + rng[r + 1]; k <= e; k++) list[fill[k]++] = t;
-    }
+    const list = TrackSpline.packRectBuckets(nx, start, rng, Uint32Array, 3);
     track._terrGrid = { geo: g, mnx, mnz, mxx, mxz, nx, nz, cell: CELL, start, list, lo };
     return track._terrGrid;
   }
