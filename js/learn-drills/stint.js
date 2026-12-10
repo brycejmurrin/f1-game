@@ -54,17 +54,10 @@ const StintDrill = (function () {
   function stage(G) {
     const unwear = SimDrill.stageRealWear(G);
     return () => {
-      teardown(G);
-      unwear();
+      const r = run;
+      run = null;
+      SimDrill.teardown(G, r, { tag: "stint drill", unwear });
     };
-  }
-  function teardown(G) {
-    const r = run;
-    run = null;
-    const safe = (f) => { try { f(); } catch (e) { Log.warn("ui", "stint drill teardown: " + (e && e.message || e)); } };
-    safe(() => SimDrill.hide());
-    if (r && r.sim) safe(() => r.sim.cancel());
-    safe(() => { if (G.agentCtl) G.agentCtl.freeze(false); });
   }
 
   function failed(r, why) {

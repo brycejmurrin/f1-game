@@ -162,5 +162,23 @@ const SimDrill = (function () {
     return () => { if (G.raceTyreWear !== previous) keepWear(G, previous); };
   }
 
-  return Object.freeze({ create, place, panel, hide, PARK, stageRealWear, shown: () => (el ? shownText : null), sync: (on) => { syncMode = !!on; return syncMode; } });
+  /** The sim drills' one teardown (#10640 L6: vsc, stint, undercut). Every step runs on its own, so a throw in one
+   *  never leaves the card, the queued branches, the caution hold, the freeze or the staged wear behind.
+   *  o: {tag, caution: release holdCaution("DRILL"), release(r): the drill's own step after cancel, unwear()}. */
+  function teardown(G, r, o) {
+    o = o || {};
+    const steps = [
+      () => hide(),
+      () => { if (r && r.sim) r.sim.cancel(); },
+      () => { if (r && o.release) o.release(r); },
+      () => { if (o.caution && G.holdCaution) G.holdCaution(0, "DRILL"); },
+      () => { if (G.agentCtl) G.agentCtl.freeze(false); },
+      () => { if (o.unwear) o.unwear(); },
+    ];
+    for (const f of steps) {
+      try { f(); } catch (e) { Log.warn("ui", (o.tag || "sim drill") + " teardown: " + (e && e.message || e)); }
+    }
+  }
+
+  return Object.freeze({ create, place, panel, hide, teardown, PARK, stageRealWear, shown: () => (el ? shownText : null), sync: (on) => { syncMode = !!on; return syncMode; } });
 })();

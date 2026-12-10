@@ -39,21 +39,13 @@ const VscDrill = (function () {
   /** Tyre wear real, live only, never saved (SimDrill.stageRealWear); the undo also tears the drill down. */
   function stage(G) {
     const unwear = SimDrill.stageRealWear(G);
-    return () => {
-      teardown(G);
-      unwear();
-    };
-  }
-  function teardown(G) {
-    const r = run;
-    run = null;
     // Every step runs even when one throws (a quit mid-branch restores the world onto a torn-down session): the hold
     // and the freeze must always be released, and the registry's own restore runs after this.
-    const safe = (f) => { try { f(); } catch (e) { Log.warn("ui", "vsc drill teardown: " + (e && e.message || e)); } };
-    safe(() => SimDrill.hide());
-    if (r && r.sim) safe(() => r.sim.cancel());
-    safe(() => { if (G.holdCaution) G.holdCaution(0, "DRILL"); });
-    safe(() => { if (G.agentCtl) G.agentCtl.freeze(false); });
+    return () => {
+      const r = run;
+      run = null;
+      SimDrill.teardown(G, r, { tag: "vsc drill", caution: true, unwear });
+    };
   }
 
   /** A round that cannot go on (the what-if service did not load, a branch failed or missed the flag): never a held
