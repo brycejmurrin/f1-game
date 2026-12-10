@@ -94,7 +94,8 @@
     :root:not([data-motion="reduce"]) #title-car { transition: opacity var(--dur-4) var(--ease-out); }
   }
   /* Match the live-scene wash's specificity so the selected image paints behind the menu. */
-  #overlay[data-home-scene="photo"][style*="data:image"] { background-image: var(--home-scene-image); background-size: cover; background-position: center; }
+  /* ADJUST BACKGROUND (#10272): experience.js paints the saved frame; unset or default is cover / center. */
+  #overlay[data-home-scene="photo"][style*="data:image"] { background-image: var(--home-scene-image); background-size: var(--home-scene-size, cover); background-position: var(--home-scene-pos, center); }
   #overlay[data-home-scene="photo"]:not([style*="data:image"]) #title-car,
   #overlay[data-home-scene]:not([data-home-scene="static"]):not([data-home-ready="1"]):not([data-home-scene="photo"]) #title-car { opacity: 1; }
   #overlay[data-home-scene]:not([data-home-scene="static"]) #menu-brand :is(#soundbtn, #disclaimer) {
@@ -136,7 +137,7 @@
      their own ink, and the bottom stays dark enough for the sound and disclaimer row. */
   :where(body[data-shape="tall"]) #overlay[data-home-scene="photo"][style*="data:image"] {
     --home-tall-photo-wash: linear-gradient(0deg, color-mix(in oklab, var(--carbon) 78%, transparent) 0%, color-mix(in oklab, var(--carbon) 42%, transparent) 55%, color-mix(in oklab, var(--scrim) 70%, transparent));
-    background: var(--home-tall-photo-wash), var(--home-scene-image) center / cover no-repeat;
+    background: var(--home-tall-photo-wash), var(--home-scene-image) var(--home-scene-pos, center) / var(--home-scene-size, cover) no-repeat;
   }
   /* PORTRAIT PHONE, LIVE SCENE. The scene hides the side-on drawing (opacity 0
      above), but menus.css still places it in grid row 3, an implicit ~235 px
@@ -204,6 +205,35 @@
      line-art backdrop only, and points at Share in the bottom toolbar. */
   body[data-shape="wide"][data-density="compact"]:has(> #overlay:not([hidden])) #ios-install { bottom: var(--safe-b); }
   @keyframes screen-in { from { opacity: 0; } }
+  /* ADJUST BACKGROUND (#10272): a full-screen top-layer dialog painting the photo with the same frame maths as the
+     home background (PhotoStudio.frameCss), so what you frame is what the title shows. Not `.screen`: the shell
+     dims #overlay under a `.screen` dialog. No transitions: drag and pinch paint every move. */
+  #photo-frame-editor {
+    position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+    margin: 0; padding: 0; border: 0; color: var(--text); overflow: hidden;
+    background: var(--pfe-image, none) var(--pfe-pos, center) / var(--pfe-size, cover) no-repeat, var(--carbon);
+  }
+  #photo-frame-editor::backdrop { background: var(--carbon); }
+  #pfe-stage { position: absolute; inset: 0; touch-action: none; cursor: grab; outline: none; }
+  #pfe-stage:active { cursor: grabbing; }
+  #pfe-stage:focus-visible { box-shadow: inset 0 0 0 var(--r-xs) var(--red); }
+  #pfe-bar {
+    position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: min(100%, 44rem);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: calc(var(--gap) / 2) var(--gap);
+    padding: calc(var(--gap) / 2) var(--safe-r) var(--safe-b) var(--safe-l);
+    background: var(--plate); border-top: 1px solid var(--plate-line); border-radius: var(--r-md) var(--r-md) 0 0;
+  }
+  #pfe-head, #pfe-actions, #photo-frame-editor label { display: flex; align-items: center; gap: var(--gap); }
+  #pfe-title { margin: 0; font-size: var(--fs-5); letter-spacing: 0.06em; }
+  #pfe-slot, #pfe-help, #photo-frame-editor label { margin: 0; font-size: var(--fs-micro); color: var(--dim); }
+  #pfe-help { flex-basis: 100%; text-align: center; }
+  #pfe-zoom { width: min(40vw, 14rem); min-height: var(--tap); accent-color: var(--red); }
+  #pfe-actions button {
+    min-height: var(--tap); min-width: var(--tap); padding: 0 var(--gap); border-radius: var(--r-md); font: inherit; font-weight: 700;
+    letter-spacing: 0.05em; color: var(--text); background: var(--plate-hover); border: 1px solid var(--plate-line);
+  }
+  #pfe-actions #pfe-done { background: var(--red); border-color: var(--red); }
+  #pfe-actions button:focus-visible { outline: var(--r-xs) solid var(--text); outline-offset: var(--r-xs); }
 }
 /* 12 PAINTED px DISCLAIMER FLOOR (#6434 row 5). At UI SIZE 70 it painted 8.9 px. The brand zooms by TITLE SIZE x fit
    (css/menu-destinations.css #soundbtn), so the floor divides by that, not --ui-scale. Here, not in the blocking sheet:

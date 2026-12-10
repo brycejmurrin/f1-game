@@ -13,6 +13,20 @@ const NetLoopback = (function () {
     return () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return s / 0x100000000; };
   }
 
+  // EVENT types the rtc wire still queues under backpressure; the rest it sheds.
+  // A copy of transport-rtc.js EVENT_CRITICAL (that one is per-create and
+  // private); net-transport.test.mjs pins the two key sets equal.
+  const EVENT_CRITICAL = Object.freeze({
+    go: 1, qgo: 1, start: 1, result: 1, bye: 1,
+    armed: 1, left: 1, caution: 1, model: 1,
+    quali: 1, qabort: 1, lap: 1, settings: 1, hello: 1, ready: 1,
+  });
+  function isCritical(data) {
+    if (typeof data !== "string") return false;
+    try { const o = JSON.parse(data); return !!(o && typeof o.t === "string" && EVENT_CRITICAL[o.t]); }
+    catch (e) { return false; }
+  }
+
   // `kit` is NetTransport's own { STATE, EVENT, STATUS, makeEndpoint }, so a
   // loopback endpoint is the same object an rtc() one is.
   function create(opts, kit) {
@@ -22,6 +36,17 @@ const NetLoopback = (function () {
     const jitter  = opts.jitterMs  != null ? opts.jitterMs  : 0;
     const loss    = opts.loss      || 0;
     const rnd     = opts.rnd       || Math.random;
+    // CONGESTION, opt-in (#10297 m1). The rtc send refuses a STATE frame while
+    // its channel is backed up and sheds non-critical EVENTs; without this a
+    // spec on loopback never sees either. `bufferCap` is a count of one
+    // endpoint's undelivered messages per channel, standing in for rtc's
+    // bufferedAmount bytes. Unset (the default): no cap, today's behaviour.
+    const bufferCap = opts.bufferCap > 0 ? opts.bufferCap : 0;
+    const backed = (from, channel) => {
+      let n = 0;
+      for (const m of queue) if (m.from === from && m.channel === channel) n++;
+      return n >= bufferCap;
+    };
 
     const a = makeEndpoint("a"), b = makeEndpoint("b");
     let queue = [];          // { at, to, channel, data, seq } — `at` is WIRE time
@@ -55,7 +80,7 @@ const NetLoopback = (function () {
       // ordered): jitter must not reorder it here, or a test passes or fails
       // on an order production never produces.
       if (channel === EVENT) { at = Math.max(at, to._lastEventAt || 0); to._lastEventAt = at; }
-      queue.push({ at, to, channel, data, seq: seq++ });
+      queue.push({ at, from, to, channel, data, seq: seq++ });
     }
 
     function deliverTo(self, localNow) {
@@ -84,6 +109,10 @@ const NetLoopback = (function () {
     function wire(self, peer) {
       self.send = function (channel, data) {
         if (self.status !== STATUS.OPEN) return false;
+        if (bufferCap && backed(self, channel)) {
+          if (channel === STATE) return false;               // drop this frame, as rtc does
+          if (channel === EVENT && !isCritical(data)) return false;   // shed; criticals still queue
+        }
         enqueue(self, peer, channel, data);
         return true;
       };
@@ -110,6 +139,6 @@ const NetLoopback = (function () {
     return [a, b];
   }
 
-  return { create, seededRnd };
+  return { create, seededRnd, EVENT_CRITICAL };
 })();
 Object.freeze(NetLoopback);

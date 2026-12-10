@@ -580,14 +580,16 @@ const InputGhost = (function () {
   if (typeof window !== "undefined") window.addEventListener?.("pagehide", flush);
 
   return {
-    STORE_KEY, MAX_LAP_S,
     setTrack, startLap, record, finishLap,
-    hasGhost, bestTime, snapshot, envelope, steps,
+    bestTime, envelope, compatible,
     needsState: () => !!rec && rec.n === 0,
-    persistence: () => Object.assign({}, lastSave),
-    compatible, valid, quantizeSteer, packFlags, decodeStep,
     clear, flush,
-    currentBuild, currentPhysRev, currentDt, currentEngine,
+    valid, decodeStep, currentPhysRev, currentDt,   // tools/check/physics-oracle.mjs replays
+    _t: {   // test-only (#10150); a replay consumer promotes a name back
+      STORE_KEY, MAX_LAP_S, hasGhost, snapshot, steps,
+      persistence: () => ({ ...lastSave }),
+      quantizeSteer, packFlags, currentBuild, currentEngine,
+    },
   };
 })();
 

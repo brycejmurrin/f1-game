@@ -53,7 +53,7 @@ function synthStub({ voices = [] } = {}) {
     set onvoiceschanged(fn) { this._vc = fn; },
   };
 }
-function load({ api = true, voices = [], stored = {} } = {}) {
+function load({ api = true, voices = [], stored = {}, fx = true } = {}) {
   const saved = new Map(Object.entries(stored));
   const ctx = vm.createContext({ Math, JSON, Object, Array, Number, String, Set, console, setTimeout: unrefTimeout, clearTimeout });
   seedLog(ctx);
@@ -61,7 +61,7 @@ function load({ api = true, voices = [], stored = {} } = {}) {
   ctx.window = api ? { speechSynthesis: synth, SpeechSynthesisUtterance: function (t) { this.text = t; } } : {};
   ctx.GameAudio = { setRadioDuck() {} };
   withM4(ctx);
-  vm.runInContext(read("js/audio/radio-fx.js"), ctx, { filename: absSrc("js/audio/radio-fx.js") });
+  if (fx) vm.runInContext(read("js/audio/radio-fx.js"), ctx, { filename: absSrc("js/audio/radio-fx.js") });
   vm.runInContext(read("js/audio/radio-squelch.js"), ctx, { filename: absSrc("js/audio/radio-squelch.js") });
   vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
   const RV = vm.runInContext("RadioVoice", ctx);
@@ -741,16 +741,8 @@ test("waiting for the courtesy figure costs no shipped line its voice", () => {
    *
    * A NEW entry here means the cue just took a line off the air, and the
    * trade has to be made deliberately rather than discovered by a player. */
-  const src = read("js/audio/radio-fx.js");
-  const table = src.match(/const RADIO_CH = Object\.freeze\(\{([\s\S]*?)\n    \}\);/);
-  assert.ok(table, "could not find RADIO_CH");
-  const leadOf = (speaker) => {
-    // up to the figure's closing "]]" — the notes are themselves arrays, so a
-    // lazy [^\]] scan stops inside the first note instead of after the last.
-    const row = table[1].match(new RegExp(speaker + ":[\\s\\S]*?tune: \\[([\\s\\S]*?\\]\\])"));
-    if (!row) return 0;
-    return 0.03 + [...row[1].matchAll(/\[\s*[\d.]+\s*,\s*([\d.]+)/g)].reduce((a, m) => a + +m[1], 0);
-  };
+  const { ctx } = load();
+  const leadOf = vm.runInContext("GameAudioRadioFx", ctx).leadS;
   const leads = { control: leadOf("control"), radio: leadOf("radio"), coach: 0 };
   assert.ok(leads.radio > 0.3, "the engineer's figure should be four notes: " + leads.radio);
   assert.ok(leads.control > 0.1 && leads.control < leads.radio, "race control's is shorter: " + leads.control);
@@ -1028,8 +1020,8 @@ test("squelchPlan puts a 40–80 ms burst at the start and end of an engineer li
   const p = RV.squelchPlan({ enabled: true, soundOn: true, speaker: "radio", state: "race",
     text: "box box box", secs: 1.2, seed: 7, volume: 0.8 });
   assert.equal(p.play, true);
-  assert.ok(p.openMs >= RV.SQUELCH_MS_MIN && p.openMs <= RV.SQUELCH_MS_MAX, `open ${p.openMs}`);
-  assert.ok(p.closeMs >= RV.SQUELCH_MS_MIN && p.closeMs <= RV.SQUELCH_MS_MAX, `close ${p.closeMs}`);
+  assert.ok(p.openMs >= 40 && p.openMs <= 80, `open ${p.openMs}`);
+  assert.ok(p.closeMs >= 40 && p.closeMs <= 80, `close ${p.closeMs}`);
   assert.equal(p.atOpen, 0);
   assert.equal(p.atClose, 1.2);
   assert.deepEqual(RV.squelchPlan({ enabled: true, soundOn: true, speaker: "radio", state: "race",
@@ -1051,21 +1043,37 @@ test("squelchPlan is absent with TEAM RADIO off, vol 0, a pause, results, or a n
   assert.equal(lite.lite, true);
 });
 
-test("RADIO_LO/HI match GameAudioRadioFx home (#7151 twin 2a)", () => {
+test("RADIO_LO/HI live in GameAudioRadioFx alone; RadioVoice does not re-export them (#7151 twin 2a, #10298 m2)", () => {
   const { RV: R, ctx } = load();
   const Fx = vm.runInContext("GameAudioRadioFx", ctx);
-  assert.equal(R.RADIO_LO, Fx.RADIO_LO);
-  assert.equal(R.RADIO_HI, Fx.RADIO_HI);
-  assert.equal(R.RADIO_LO, 300);
-  assert.equal(R.RADIO_HI, 3400);
+  assert.equal(Fx.RADIO_LO, 300);
+  assert.equal(Fx.RADIO_HI, 3400);
+  for (const k of ["RADIO_LO", "RADIO_HI", "SQUELCH_MS_MIN", "SQUELCH_MS_MAX", "WORDS_PER_S"]) assert.equal(k in R, false, k);
+});
+
+test("each RadioVoice lead equals the radio-fx lead for its channel, for every channel (#10298 m1)", () => {
+  const { RV: R, ctx } = load();
+  const Fx = vm.runInContext("GameAudioRadioFx", ctx);
+  const leadOf = { radio: R.RADIO_LEAD_S, control: R.CONTROL_LEAD_S };
+  // Every channel a speaker maps to that has a courtesy figure must have a voice lead, and vice versa.
+  const withFigure = [...new Set(Object.values(R.SPEAKERS))].filter((ch) => Fx.leadS(ch) > 0).sort();
+  assert.deepEqual(withFigure, Object.keys(leadOf).sort());
+  for (const ch of withFigure) assert.equal(leadOf[ch], Fx.leadS(ch), ch);
+  assert.equal(Fx.leadS("coach"), 0);
+  // Loaded without radio-fx (several VM tests do), the solo fallback must still be the same figure.
+  const { RV: solo } = load({ fx: false });
+  for (const ch of withFigure) {
+    const got = ch === "control" ? solo.CONTROL_LEAD_S : solo.RADIO_LEAD_S;
+    assert.ok(Math.abs(got - Fx.leadS(ch)) < 1e-9, `${ch}: solo fallback ${got} != radio-fx ${Fx.leadS(ch)} — retuned RADIO_CH? update the literal in radio-voice.js`);
+  }
 });
 
 test("radioBand is a light 300–3400 Hz pair and is deterministic for a seed", () => {
   const a = RV.radioBand(42), b = RV.radioBand(42), c = RV.radioBand(43);
   assert.deepEqual(a, b);
   assert.notDeepEqual(a.lo + "," + a.hi + "," + a.q, c.lo + "," + c.hi + "," + c.q);
-  assert.ok(a.lo >= RV.RADIO_LO - 20 && a.lo <= RV.RADIO_LO + 20, `lo ${a.lo}`);
-  assert.ok(a.hi >= RV.RADIO_HI - 40 && a.hi <= RV.RADIO_HI + 40, `hi ${a.hi}`);
+  assert.ok(a.lo >= 300 - 20 && a.lo <= 300 + 20, `lo ${a.lo}`);
+  assert.ok(a.hi >= 3400 - 40 && a.hi <= 3400 + 40, `hi ${a.hi}`);
   assert.equal(a.freq, Math.round(Math.sqrt(a.lo * a.hi)));
   assert.ok(a.q >= 0.32 && a.q <= 0.40, `q ${a.q}`);
 });

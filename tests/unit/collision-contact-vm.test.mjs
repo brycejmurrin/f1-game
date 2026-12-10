@@ -332,16 +332,14 @@ test("only a car with a REAL heading is ever yawed", () => {
   // is Rapier-owned and skipped by pairContact's callers entirely.
   const src = readFileSync(join(ROOT_C, "js/physics/collide.js"), "utf8");
   const helpers = src.slice(src.indexOf("  const YAW_LO ="), src.indexOf("  // Both cars can be human"));
-  const { extentAngle, bodyAngle } = vm.runInNewContext(
-    helpers + "\n({ extentAngle, bodyAngle });", {}, { filename: absSrc("js/physics/collide.js") });
+  const { bodyAngle } = vm.runInNewContext(
+    helpers + "\n({ bodyAngle });", {}, { filename: absSrc("js/physics/collide.js") });
   for (const yawVis of [-Math.PI, -Math.PI / 2, 0, Math.PI / 2, Math.PI, NaN, Infinity]) {
-    assert.equal(extentAngle({ human: false, yawVis }), 0, "AI cosmetic yaw must not widen broadphase extents");
-    assert.equal(bodyAngle({ human: false, yawVis }), 0, "AI cosmetic yaw must not rotate narrowphase bodies");
+    assert.equal(bodyAngle({ human: false, yawVis }), 0, "AI cosmetic yaw must not widen extents or rotate bodies");
   }
-  assert.equal(extentAngle({ human: true, yawVis: Math.PI / 2 }), Math.PI / 2);
   assert.equal(bodyAngle({ human: true, yawVis: Math.PI / 2 }), Math.PI / 2);
-  assert.match(src, /const ea = extentAngle\(a\), eb = extentAngle\(b\);/,
-    "both cars must use the gated extent angle");
+  assert.match(src, /const ea = bodyAngle\(a\), eb = bodyAngle\(b\);/,
+    "both cars must use the gated yaw angle for extents");
 });
 
 // ---------------------------------------------------------------------------
@@ -437,7 +435,8 @@ function replayContactFixture(count = 2) {
     },
   });
   // pose() now retires through CarFields (#7930 m8b); the fixture has to load the leaf.
-  for (const file of ["js/core/mat4.js", "js/race/pace-math.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js", "js/race/car-fields.js", "js/race/real-replay.js"]) {
+  // The shove-hold reads WallEndFace.FACE_DROP at call time (#10143 m2: one home).
+  for (const file of ["js/core/mat4.js", "js/race/pace-math.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js", "js/physics/wall-end-face.js", "js/race/car-fields.js", "js/race/real-replay.js"]) {
     vm.runInContext(readFileSync(join(ROOT_C, file), "utf8"), ctx, { filename: absSrc(file) });
   }
   const cars = Array.from({ length: count }, (_, i) => ({ code: "C" + i, human: false }));

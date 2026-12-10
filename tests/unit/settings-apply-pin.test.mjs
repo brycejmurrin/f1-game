@@ -50,7 +50,9 @@ function runProfile(p) {
 
 test("the settings-apply pin matches tests/data/settings-apply-baseline.json at both viewports", () => {
   const got = Object.fromEntries(Object.entries(PROFILES).map(([k, p]) => [k, runProfile(p)]));
-  if (process.env.APEX_PIN_UPDATE === "1" || !fs.existsSync(BASELINE)) { fs.writeFileSync(BASELINE, JSON.stringify(got, null, 2) + "\n"); return; }
+  // A missing baseline is a red, never a self-written pass (#10310 U3): only APEX_PIN_UPDATE=1 records one.
+  if (process.env.APEX_PIN_UPDATE === "1") fs.writeFileSync(BASELINE, JSON.stringify(got, null, 2) + "\n");
+  assert.ok(fs.existsSync(BASELINE), "tests/data/settings-apply-baseline.json is missing: record it with APEX_PIN_UPDATE=1 and say why in the PR");
   assert.deepEqual(got, JSON.parse(fs.readFileSync(BASELINE, "utf8")), "the settings-apply result moved: if intended, re-record with APEX_PIN_UPDATE=1 and say why in the PR");
 });
 

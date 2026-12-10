@@ -97,7 +97,7 @@ const CamFx = (function () {
   function reset() { holdT = 0; holdHave = false; for (const k in _surge) delete _surge[k]; }
   function state() { return { on: holdOn(), t: holdT, held: holdHave }; }
 
-  return Object.freeze({ K_HOLD, SURGE_LAMBDA, surge, surgeN, surgeScale, chase, impact, holdEye, hold, holdOn, reset, state });
+  return Object.freeze({ K_HOLD, surge, surgeN, surgeScale, chase, impact, holdEye, hold, holdOn, reset, state });
 })();
 // A cut (setCamMode, snapGameCam, a restart's snap): no hold or surge carries into the new vantage (#7350).
 if (typeof Scopes !== "undefined") Scopes.register("camera-mode", { id: "cam-fx", on: ["cut"], touches: ["impact-hold"], exit: () => CamFx.reset() });
