@@ -62,6 +62,8 @@ Bryce's private ChatGPT/Codex account package is built from this base plus the o
 overlay. The overlay may replace only `plugin.json`, `README.md` and `skills/f1-dev-tools/SKILL.md`; it adds the Codex-only
 references, role skills, bridge and readiness scripts. A shared reference or helper changes here, once, for both packages.
 `tests/unit/f1-dev-tools-codex.test.mjs` fails on a fork, a drifted manifest, a dead link or an email in a manifest.
+An edit made in Codex's installed copy (Codex bumps the version per edit) comes back with `--pull`; see the
+[overlay README](variants/codex/README.md#editing-the-installed-plugin-in-codex).
 
 What differs on Codex (0.175):
 

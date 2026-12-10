@@ -2,7 +2,8 @@
  * (plugins/f1-dev-tools/variants/codex/), built by tools/agent/build-f1-dev-tools.mjs. This proves the build
  * cannot drift: shared files ship byte-identical, only the allowlisted paths are replaced, the derived
  * .codex-plugin manifest matches the root one, no email ships, every link resolves, and the manual-only skills
- * stay manual only. It also proves parity for the repository's own skills: a `.claude/skills` skill with
+ * stay manual only. --pull takes an edit made in an installed copy (Codex bumps the version per edit) back to
+ * its source, three-way against the build stamp. It also proves parity for the repository's own skills: a `.claude/skills` skill with
  * `disable-model-invocation: true` (Claude Code) carries `agents/openai.yaml` with
  * `policy.allow_implicit_invocation: false` (Codex), and the reverse.
  * The package's own tests run here too (imported below): bridge.test.mjs builds its fixture checkout outside the
@@ -14,7 +15,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-import { build, check, plan, codexManifest, BASE, OVERLAY, REPLACEABLE, MANUAL_ONLY } from "../../tools/agent/build-f1-dev-tools.mjs";
+import {
+  build, check, plan, pull, resolveInstall, compareVersions, codexManifest, BASE, OVERLAY, REPLACEABLE, MANUAL_ONLY, STAMP,
+} from "../../tools/agent/build-f1-dev-tools.mjs";
 import "../../plugins/f1-dev-tools/variants/codex/tests/agent-setup.test.mjs";
 import "../../plugins/f1-dev-tools/variants/codex/tests/bridge.test.mjs";
 import "../../plugins/f1-dev-tools/variants/codex/tests/readiness.test.mjs";
@@ -87,4 +90,80 @@ test("a .claude/skills skill is manual only on Claude Code exactly when it is on
     if (claude !== codex) mismatched.push(`${s}: disable-model-invocation ${claude}, openai.yaml manual ${codex}`);
   }
   assert.deepEqual(mismatched, []);
+});
+
+/** A fake repository holding only the plugin, so --pull can write into it. */
+function fakeRepo(tag) {
+  const root = mkTmpDir(`f1-codex-${tag}-`);
+  fs.cpSync(path.join(ROOT, BASE), path.join(root, BASE), { recursive: true });
+  return root;
+}
+const rd = (...p) => fs.readFileSync(path.join(...p), "utf8");
+
+test("--pull finds the newest version folder Codex wrote, by version not by name", () => {
+  const home = mkTmpDir("f1-codex-home-");
+  for (const v of ["0.3.9", "0.3.10", "0.2.99"]) fs.mkdirSync(path.join(home, "plugins/cache/f1-local/f1-dev-tools", v), { recursive: true });
+  assert.equal(path.basename(resolveInstall(null, { codexHome: home })), "0.3.10");
+  assert.equal(path.basename(resolveInstall(path.join(home, "plugins/cache/f1-local/f1-dev-tools"))), "0.3.10");
+  assert.equal(resolveInstall(null, { codexHome: mkTmpDir("f1-codex-empty-") }), null);
+  assert.deepEqual([compareVersions("0.3.10", "0.3.9") > 0, compareVersions("1.0.0", "1.0.0"), compareVersions("0.3.26", "0.4.0") < 0], [true, 0, true]);
+});
+
+test("--pull takes an install's edits back to their sources, with Codex's version bump", () => {
+  const root = fakeRepo("pull");
+  const ins = path.join(root, "install/0.3.27");
+  build({ root, out: ins });
+  const steward = "skills/f1-pr-steward/SKILL.md", shared = "skills/f1-dev-tools/references/workflows.md";
+  fs.appendFileSync(path.join(ins, steward), "\nEdited in Codex.\n");
+  fs.appendFileSync(path.join(ins, shared), "\nShared edit.\n");
+  fs.mkdirSync(path.join(ins, "skills/f1-new"), { recursive: true });
+  fs.writeFileSync(path.join(ins, "skills/f1-new/SKILL.md"), "---\nname: f1-new\ndescription: New.\n---\n# New\n");
+  const cm = JSON.parse(rd(ins, ".codex-plugin/plugin.json"));
+  fs.writeFileSync(path.join(ins, ".codex-plugin/plugin.json"), JSON.stringify({ ...cm, version: "0.3.27", author: { name: "X", email: "x@example.com" }, keywords: [] }));
+  const dry = pull({ root, from: ins, dryRun: true });
+  assert.equal(rd(root, OVERLAY, steward).endsWith("Edited in Codex.\n"), false, "a dry run writes nothing");
+  const r = pull({ root, from: ins });
+  assert.deepEqual(r.writes.map((w) => `${w.kind} ${w.to}`).sort(), dry.writes.map((w) => `${w.kind} ${w.to}`).sort());
+  assert.deepEqual(r.writes.map((w) => `${w.kind} ${w.to}`).sort(), [
+    `edit ${OVERLAY}/plugin.json`,
+    `edit ${OVERLAY}/${steward}`,
+    `new ${OVERLAY}/skills/f1-new/SKILL.md`,
+    `shared ${BASE}/${shared}`,
+  ]);
+  assert.deepEqual([r.conflicts, r.issues], [[], []], "the pulled tree builds clean");
+  assert.equal(rd(root, OVERLAY, steward), rd(ins, steward));
+  assert.equal(rd(root, BASE, shared), rd(ins, shared));
+  const manifest = JSON.parse(rd(root, OVERLAY, "plugin.json"));
+  assert.deepEqual([manifest.version, manifest.author.email, manifest.keywords], ["0.3.27", undefined, undefined]);
+  assert.deepEqual(pull({ root, from: ins }).writes, [], "a second pull finds nothing new");
+});
+
+test("--pull deletes what the install deleted, and leaves a two-sided change as a conflict", () => {
+  const root = fakeRepo("conflict");
+  const ins = path.join(root, "install");
+  build({ root, out: ins });
+  const both = "skills/f1-automations/SKILL.md", gone = "skills/f1-automations/references/gone.md";
+  fs.mkdirSync(path.join(root, OVERLAY, path.dirname(gone)), { recursive: true });
+  fs.writeFileSync(path.join(root, OVERLAY, gone), "# gone\n");
+  build({ root, out: ins });
+  fs.rmSync(path.join(ins, gone));
+  fs.appendFileSync(path.join(ins, both), "\ninstall side\n");
+  fs.appendFileSync(path.join(root, OVERLAY, both), "\nrepo side\n");
+  const before = rd(root, OVERLAY, both);
+  const r = pull({ root, from: ins });
+  assert.deepEqual(r.writes.map((w) => `${w.kind} ${w.to}`), [`delete ${OVERLAY}/${gone}`]);
+  assert.deepEqual(r.conflicts, [`${both}: changed in the install and in ${OVERLAY}/${both} since the build`]);
+  assert.equal(rd(root, OVERLAY, both), before);
+  assert.equal(fs.existsSync(path.join(root, OVERLAY, gone)), false);
+});
+
+test("--pull refuses a copy with no build stamp (an older zip build)", () => {
+  const root = fakeRepo("stale");
+  const ins = path.join(root, "install");
+  build({ root, out: ins });
+  const stamped = pull({ root, from: ins });
+  assert.deepEqual([stamped.writes, stamped.issues], [[], []]);
+  fs.rmSync(path.join(ins, STAMP));
+  const r = pull({ root, from: ins });
+  assert.deepEqual([r.writes.length, r.issues.length, r.issues[0].startsWith(`${ins} has no ${STAMP}`)], [0, 1, true]);
 });

@@ -5,6 +5,23 @@ base `plugins/f1-dev-tools/` or this overlay, `plugins/f1-dev-tools/variants/cod
 `node tools/agent/build-f1-dev-tools.mjs`. The build copies the base and then this overlay. It writes
 `.codex-plugin/plugin.json` from `plugin.json` and checks every link.
 
+## Editing the installed plugin in Codex
+
+Codex can edit an installed plugin in place, and it bumps the version on each edit, so the edited copy lands in a new
+`~/.codex/plugins/cache/<marketplace>/f1-dev-tools/<version>/` folder. Bring that edit back to the repository at once:
+
+```sh
+node tools/agent/build-f1-dev-tools.mjs --pull --dry-run   # what would change; the newest version folder by default
+node tools/agent/build-f1-dev-tools.mjs --pull             # write it; or --pull <dir> for another copy
+```
+
+Every build writes `.f1-build.json`, each shipped file's hash and source. The pull merges against it: a file changed
+only in the install goes back to the overlay or, flagged `SHARED`, to the base that the Claude and Cursor package also
+reads; an added file goes to the overlay; a deleted one is deleted at its source; a file changed on both sides is a
+`CONFLICT` it leaves alone. The new version and any description, interface or app change go into this `plugin.json`,
+never an author email. A copy with no stamp, such as the original zip install, is refused. Then commit and open a PR as
+for any edit, and rebuild and reinstall so the next Codex edit starts from the stamped build.
+
 ## Apex pull request and orchestration roles
 
 - [F1 PR review](skills/f1-pr-review/SKILL.md) for exact-head advisory review.
@@ -41,3 +58,4 @@ Use the coordination skill's [Codex workflow](skills/f1-agent-coordination/refer
 - The role skills follow the repository's current rules: scoped orchestration, the lease and adoption rules, D-065 and
   D-067.
 - The manifest no longer carries a contact email.
+- `--pull` takes an edit made in Codex's installed copy back to the repository.

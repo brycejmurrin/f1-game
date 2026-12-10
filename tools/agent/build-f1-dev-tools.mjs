@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @doc Build the Codex F1 Dev Tools package from the shared base plus its overlay; --check verifies links, manifests, policy.
+// @doc Build the Codex F1 Dev Tools package from base + overlay; --check verifies it, --pull takes Codex edits back.
 /* The repository keeps ONE copy of each shared file. plugins/f1-dev-tools/ is the
  * base (the skills-only repository package); plugins/f1-dev-tools/variants/codex/
  * is the overlay that turns it into Bryce's private ChatGPT/Codex account package.
@@ -13,10 +13,24 @@
  *   node tools/agent/build-f1-dev-tools.mjs                 # build to artifacts/plugins/f1-dev-tools-codex
  *   node tools/agent/build-f1-dev-tools.mjs --out <dir>     # build elsewhere (the directory is replaced)
  *   node tools/agent/build-f1-dev-tools.mjs --check         # build to a temp dir under artifacts/, print issues, exit 1 on any
+ *   node tools/agent/build-f1-dev-tools.mjs --pull [dir] [--dry-run]   # take edits made in an installed copy back
  *
- * Exit 0: built (or checked) with no issue. Exit 1: an issue (listed). Exit 2: usage.
+ * PULL. Codex can edit an installed plugin in place and bumps its version on each edit, so the install lands in a
+ * new ~/.codex/plugins/cache/<marketplace>/f1-dev-tools/<version>/ directory. With no dir, --pull reads the newest
+ * version there (a dir that holds only version folders also resolves to its newest). Every build writes STAMP, the
+ * sha256 and source path of each file it shipped, so --pull is a three-way merge against that build: a file changed
+ * only in the install is written to its source (base or overlay; a base write is flagged shared, because the Claude
+ * and Cursor package read it too), a file the install added goes to the overlay, a file it deleted is deleted at its
+ * source, and a file changed on both sides is a conflict left for a person. The manifests map back into the
+ * overlay's plugin.json (version, description, interface, apps; never an author email); .mcp.json maps back to
+ * mcp.json. An install with no stamp (an older zip build) is refused: it cannot tell an edit from a stale copy.
+ * Then commit the result like any edit; the account release is still Bryce's upload.
+ *
+ * Exit 0: built, checked or pulled with no issue. Exit 1: an issue or conflict (listed). Exit 2: usage.
  * Publishing the account release stays Bryce's: upload the built directory. */
+import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,6 +45,12 @@ export const MANUAL_ONLY = ["f1-orchestrator", "f1-pr-steward"];
 /** Manifest folders that would namespace skills when found above them (Codex 0.175). */
 const FOREIGN_MANIFESTS = [".claude-plugin", ".cursor-plugin"];
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/;
+/** The build record --pull merges against; written at the package root. */
+export const STAMP = ".f1-build.json";
+/** Files the build derives; --pull maps them back instead of copying them. */
+const DERIVED = new Set([STAMP, "plugin.json", ".codex-plugin/plugin.json", ".mcp.json", "mcp.json"]);
+const JUNK = (r) => r.split("/").some((seg) => seg === ".DS_Store" || seg === "node_modules" || seg === ".git");
+const sha = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 
 function listFiles(dir, skip = () => false, rel = "") {
   const out = [];
@@ -124,21 +144,153 @@ export function build({ root = ROOT, out = path.join(ROOT, DEFAULT_OUT) } = {}) 
     const { $schema, ...mcp } = JSON.parse(fs.readFileSync(path.join(out, "mcp.json"), "utf8"));
     fs.writeFileSync(path.join(out, ".mcp.json"), JSON.stringify(mcp, null, 2) + "\n");
   }
+  const files = Object.fromEntries(p.files.map(({ rel, from }) => [rel, { from, sha256: sha(path.join(out, rel)) }]));
+  const stamp = { name: manifest.name, version: manifest.version, manifest: codexManifest(manifest), files };
+  fs.writeFileSync(path.join(out, STAMP), JSON.stringify(stamp, null, 2) + "\n");
   return { out, files: p.files, issues: [...p.issues, ...check(out)] };
 }
 
+const semver = (v) => String(v || "").split(/[.+-]/).slice(0, 3).map((n) => Number.parseInt(n, 10) || 0);
+/** Compare two versions as major.minor.patch: <0, 0 or >0. */
+export function compareVersions(a, b) {
+  const x = semver(a), y = semver(b);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
+  return 0;
+}
+
+/** The installed copy to pull: a package dir, a dir of version folders (newest wins), or Codex's plugin cache. */
+export function resolveInstall(dir, { codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex") } = {}) {
+  const newest = (parent) => {
+    if (!fs.existsSync(parent)) return [];
+    return fs.readdirSync(parent, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && /^\d+\.\d+\.\d+/.test(e.name)).map((e) => path.join(parent, e.name));
+  };
+  let candidates;
+  if (dir) {
+    const abs = path.resolve(dir);
+    if (fs.existsSync(path.join(abs, "plugin.json")) || fs.existsSync(path.join(abs, ".codex-plugin/plugin.json"))) return abs;
+    candidates = newest(abs);
+  } else {
+    const cache = path.join(codexHome, "plugins/cache");
+    candidates = (fs.existsSync(cache) ? fs.readdirSync(cache) : []).flatMap((m) => newest(path.join(cache, m, "f1-dev-tools")));
+  }
+  candidates.sort((a, b) => compareVersions(path.basename(b), path.basename(a)) || fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+  return candidates[0] || null;
+}
+
+/**
+ * Take the edits made in an installed copy back into the repository (three-way, against the copy's STAMP).
+ * Returns {from, version, writes:[{rel, to, kind}], conflicts:[], issues:[]}; dryRun writes nothing.
+ */
+export function pull({ root = ROOT, from, dryRun = false } = {}) {
+  const r = { from, version: null, writes: [], conflicts: [], issues: [] };
+  if (!from || !fs.existsSync(from)) { r.issues.push(`no installed copy found${from ? ` at ${from}` : ""}`); return r; }
+  const stampFile = path.join(from, STAMP);
+  if (!fs.existsSync(stampFile)) {
+    r.issues.push(`${from} has no ${STAMP}: it was not built from this repository (an older zip build?), so an edit cannot be told from a stale copy. Install a fresh build, then edit.`);
+    return r;
+  }
+  const stamp = JSON.parse(fs.readFileSync(stampFile, "utf8"));
+  const installed = listFiles(from, JUNK);
+  const write = (to, data, rel, kind) => {
+    if (typeof data === "string" && EMAIL.test(data) && kind !== "delete") { r.issues.push(`${rel}: carries an email address; not taken`); return; }
+    r.writes.push({ rel, to, kind });
+    if (dryRun) return;
+    if (kind === "delete") { fs.rmSync(path.join(root, to), { force: true }); return; }
+    fs.mkdirSync(path.dirname(path.join(root, to)), { recursive: true });
+    fs.writeFileSync(path.join(root, to), data);
+  };
+  const repoSha = (to) => (fs.existsSync(path.join(root, to)) ? sha(path.join(root, to)) : null);
+  for (const rel of installed) {
+    if (DERIVED.has(rel)) continue;
+    const rec = stamp.files[rel];
+    if (!rec) {
+      const to = `${OVERLAY}/${rel}`;
+      if (fs.existsSync(path.join(root, BASE, rel))) r.conflicts.push(`${rel}: added in the install, but the base now has it`);
+      else if (fs.existsSync(path.join(root, to)) && repoSha(to) !== sha(path.join(from, rel))) r.conflicts.push(`${rel}: added in the install and in the overlay`);
+      else if (!fs.existsSync(path.join(root, to))) write(to, fs.readFileSync(path.join(from, rel), "utf8"), rel, "new");
+      continue;
+    }
+    const now = sha(path.join(from, rel));
+    if (now === rec.sha256) continue;
+    const at = repoSha(rec.from);
+    if (at === now) continue;
+    if (at !== rec.sha256) { r.conflicts.push(`${rel}: changed in the install and in ${rec.from} since the build`); continue; }
+    write(rec.from, fs.readFileSync(path.join(from, rel), "utf8"), rel, rec.from.startsWith(`${OVERLAY}/`) ? "edit" : "shared");
+  }
+  for (const [rel, rec] of Object.entries(stamp.files)) {
+    if (DERIVED.has(rel) || installed.includes(rel)) continue;
+    const at = repoSha(rec.from);
+    if (at === null) continue;
+    if (at !== rec.sha256) r.conflicts.push(`${rel}: deleted in the install, changed in ${rec.from} since the build`);
+    else write(rec.from, null, rel, "delete");
+  }
+  // Manifests: the fields Codex edits map back into the overlay's plugin.json.
+  const readJson = (rel) => (fs.existsSync(path.join(from, rel)) ? JSON.parse(fs.readFileSync(path.join(from, rel), "utf8")) : null);
+  const codex = readJson(".codex-plugin/plugin.json") || {}, agent = readJson("plugin.json") || {};
+  const agentExt = (agent.extensions && agent.extensions["com.openai"]) || {};
+  const was = stamp.manifest, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const pick = (key, agentVal) => [codex[key], agentVal].find((v) => v !== undefined && !same(v, was[key]));
+  const overlayRel = `${OVERLAY}/plugin.json`;
+  const mine = JSON.parse(fs.readFileSync(path.join(root, overlayRel), "utf8"));
+  const next = structuredClone(mine);
+  const versions = [codex.version, agent.version].filter(Boolean).sort((a, b) => compareVersions(b, a));
+  const taken = versions[0] && compareVersions(versions[0], was.version) > 0 ? versions[0] : null;
+  r.version = { built: was.version, installed: versions[0] || null, repo: mine.version };
+  if (taken) {
+    if (compareVersions(taken, mine.version) > 0) next.version = taken;
+    else if (compareVersions(taken, mine.version) < 0) r.issues.push(`version: the install says ${taken}, the repository already says ${mine.version}; kept ${mine.version}`);
+  }
+  for (const [key, agentVal, set] of [
+    ["description", agent.description, (v) => { next.description = v; }],
+    ["interface", agentExt.interface, (v) => { ((next.extensions ??= {})["com.openai"] ??= {}).interface = v; }],
+    ["apps", agentExt.apps, (v) => { ((next.extensions ??= {})["com.openai"] ??= {}).apps = v; }],
+  ]) {
+    const v = pick(key, agentVal);
+    if (v === undefined) continue;
+    const cur = key === "description" ? mine.description : ((mine.extensions || {})["com.openai"] || {})[key];
+    if (!same(cur, was[key]) && !same(cur, v)) r.conflicts.push(`plugin.json ${key}: changed in the install and in the overlay since the build`);
+    else set(v);
+  }
+  if (!same(next, mine)) write(overlayRel, JSON.stringify(next, null, 2) + "\n", "plugin.json", "edit");
+  const mcp = readJson(".mcp.json"), mcpRel = `${OVERLAY}/mcp.json`;
+  if (mcp && fs.existsSync(path.join(root, mcpRel))) {
+    const { $schema, ...cur } = JSON.parse(fs.readFileSync(path.join(root, mcpRel), "utf8"));
+    if (!same(cur, mcp)) write(mcpRel, JSON.stringify({ ...($schema ? { $schema } : {}), ...mcp }, null, 2) + "\n", ".mcp.json", "edit");
+  }
+  if (!dryRun && r.writes.length) {
+    const tmp = path.join(root, "artifacts/tmp", `f1-dev-tools-pull-${process.pid}`);
+    try { r.issues.push(...build({ root, out: tmp }).issues); } catch (e) { r.issues.push(String(e.message || e)); }
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  return r;
+}
+
 function main(argv) {
-  let out = path.join(ROOT, DEFAULT_OUT), checkOnly = false;
+  let out = path.join(ROOT, DEFAULT_OUT), checkOnly = false, pullFrom = null, pulling = false, dryRun = false;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--check") checkOnly = true;
     else if (argv[i] === "--out" && argv[i + 1]) out = path.resolve(argv[++i]);
-    else { console.error("usage: node tools/agent/build-f1-dev-tools.mjs [--out <dir>] [--check]"); return 2; }
+    else if (argv[i] === "--pull") { pulling = true; if (argv[i + 1] && !argv[i + 1].startsWith("--")) pullFrom = argv[++i]; }
+    else if (argv[i] === "--dry-run") dryRun = true;
+    else { console.error("usage: node tools/agent/build-f1-dev-tools.mjs [--out <dir>] [--check] | --pull [dir] [--dry-run]"); return 2; }
+  }
+  if (pulling) {
+    const from = resolveInstall(pullFrom);
+    const r = pull({ from, dryRun });
+    if (r.version) console.log(`version: built ${r.version.built}, installed ${r.version.installed}, repository ${r.version.repo}`);
+    for (const w of r.writes) console.log(`${dryRun ? "WOULD " : ""}${w.kind.toUpperCase()} ${w.to}${w.kind === "shared" ? " (shared base: the Claude/Cursor package reads it too)" : ""}`);
+    for (const c of r.conflicts) console.log(`CONFLICT ${c}`);
+    for (const i of r.issues) console.log(`ISSUE ${i}`);
+    const bad = r.conflicts.length + r.issues.length;
+    console.log(`${bad ? "FAIL" : "OK"} pull from ${from || "(none)"}: ${r.writes.length} ${dryRun ? "pending" : "written"}, ${r.conflicts.length} conflict(s)`);
+    return bad ? 1 : 0;
   }
   if (checkOnly) out = path.join(ROOT, "artifacts/tmp", `f1-dev-tools-check-${process.pid}`);
   const r = build({ out });
   if (checkOnly) fs.rmSync(out, { recursive: true, force: true });
   for (const i of r.issues) console.log(`ISSUE ${i}`);
-  console.log(`${r.issues.length ? "FAIL" : "OK"} f1-dev-tools codex package: ${r.files.length + 2} files${checkOnly ? " (checked, not kept)" : ` -> ${path.relative(ROOT, out) || out}`}`);
+  console.log(`${r.issues.length ? "FAIL" : "OK"} f1-dev-tools codex package: ${r.files.length + 3} files${checkOnly ? " (checked, not kept)" : ` -> ${path.relative(ROOT, out) || out}`}`);
   return r.issues.length ? 1 : 0;
 }
 
