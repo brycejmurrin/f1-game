@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "author": {
+    "name": "Bryce Murrin"
+  },
+  "description": "Inspect, diagnose, profile and validate Apex 26 UI, garage, camera and replay workflows using the existing game checkout tools.",
+  "extensions": {
+    "com.openai": {
+      "apps": "./.app.json",
+      "interface": {
+        "capabilities": [],
+        "category": "Developer Tools",
+        "defaultPrompt": "Use F1 Dev Tools to inspect and diagnose f1-game through its existing checkout tools. Discover current tool schemas, use one browser at a time, and validate camera or replay changes with matching rendered evidence.",
+        "developerName": "Bryce Murrin",
+        "displayName": "F1 Dev Tools",
+        "longDescription": "Project-specific UI inspection, CPU/memory/graphics diagnostics, garage parts, scene reproduction, camera comparison, WATCH replay and preset workflows. Preserves the private checkout bridge for Apex Tools, LSP and JavaScript debugging.",
+        "shortDescription": "Apex inspection & diagnostics"
+      }
+    }
+  },
+  "name": "f1-dev-tools",
+  "version": "0.3.26"
+}

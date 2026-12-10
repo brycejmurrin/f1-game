@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { check, loosenings, parseDiff, loadExceptions } from "../../tools/check/tolerance-diff.mjs";
+import { check, loosenings, parseDiff, loadExceptions, dataKeyBound, normLine } from "../../tools/check/tolerance-diff.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 
@@ -55,25 +55,95 @@ test("a test-only PR passes unless --always; production files are js/ css/ index
 
 test("an excepted row passes; a stale (rotten) or reasonless row FAILS; an idle row is only listed", () => {
   const d = diff("tests/specs/physics-fixes.spec.js", "expect(x).toBeCloseTo(1.5, 3);", "expect(x).toBeCloseTo(1.5, 1);");
-  const ok = check(d, { exceptions: [{ file: "tests/specs/physics-fixes.spec.js", line: "toBeCloseTo(1.5, 1)", reason: "sensor quantised to 0.1 by #1234" }] });
+  const ok = check(d, { exceptions: [{ file: "tests/specs/physics-fixes.spec.js", line: "expect(x).toBeCloseTo(1.5, 1);", to: 1, reason: "sensor quantised to 0.1 by #1234" }] });
   assert.equal(ok.fail, false);
   assert.equal(ok.excepted.length, 1);
   assert.equal(ok.staleExceptions.length, 0);
-  const noReason = check(d, { exceptions: [{ file: "tests/specs/physics-fixes.spec.js", line: "toBeCloseTo(1.5, 1)" }] });
+  const noReason = check(d, { exceptions: [{ file: "tests/specs/physics-fixes.spec.js", line: "expect(x).toBeCloseTo(1.5, 1);", to: 1 }] });
   assert.equal(noReason.fail, true, "a row without a reason excuses nothing");
   assert.equal(noReason.staleExceptions.length, 1);
-  const stale = check(d, { exceptions: [{ file: "tests/specs/steering.spec.js", line: "x", reason: "r" }], readSource: () => null });
+  const stale = check(d, { exceptions: [{ file: "tests/specs/steering.spec.js", line: "x", to: 1, reason: "r" }], readSource: () => null });
   assert.equal(stale.fail, true);
   assert.equal(stale.staleExceptions.length, 1);
   // a clean diff: a rotten row (file gone / text gone) still fails on its own; an idle row that is true of the tree passes
   const clean = diff("tests/unit/ratchets.test.mjs", "a", "b");
-  const rotten = check(clean, { exceptions: [{ file: "tests/unit/ratchets.test.mjs", line: "x < 9", reason: "r" }], readSource: () => "x < 3" });
+  const rotten = check(clean, { exceptions: [{ file: "tests/unit/ratchets.test.mjs", line: "ok(x < 9);", to: 9, reason: "r" }], readSource: () => "ok(x < 3);" });
   assert.equal(rotten.fail, true, "a row whose text left the file is stale and fails");
   assert.equal(rotten.staleExceptions.length, 1);
-  assert.equal(check(clean, { exceptions: [{ file: ["tests/unit", "gone.test.mjs"].join("/"), line: "x", reason: "r" }], readSource: () => null }).fail, true);
-  const idle = check(clean, { exceptions: [{ file: "tests/unit/ratchets.test.mjs", line: "x < 9", reason: "r" }], readSource: () => "ok(x < 9)" });
+  assert.equal(check(clean, { exceptions: [{ file: ["tests/unit", "gone.test.mjs"].join("/"), line: "x", to: 1, reason: "r" }], readSource: () => null }).fail, true);
+  const idle = check(clean, { exceptions: [{ file: "tests/unit/ratchets.test.mjs", line: "ok(x < 9);", to: 9, reason: "r" }], readSource: () => "  ok(x < 9); // a note\n" });
   assert.equal(idle.fail, false);
   assert.deepEqual([idle.staleExceptions.length, idle.idleExceptions.length], [0, 1]);
+});
+
+// #10271 member 1: a row is the WHOLE line plus the excused value, never a substring of a later widening.
+test("a row excuses only its whole line and value: a later digit-append widening is a new finding, the old row stale", () => {
+  const F = "tests/unit/ai-teammate-gap-pool-vm.test.mjs";
+  const row = { file: F, line: "assert.ok(mean <= 1.5, `gap ${mean} % over 1.5`);", to: 1.5, reason: "Bryce decision A" };
+  const widen = diff(F, "assert.ok(mean <= 1.5, `gap ${mean} % over 1.5`);", "assert.ok(mean <= 1.59, `gap ${mean} % over 1.5`);");
+  const r = check(widen, { exceptions: [row], readSource: () => "assert.ok(mean <= 1.59, `gap ${mean} % over 1.5`);\n" });
+  assert.equal(r.fail, true, "1.5 -> 1.59 is not excused by the 1.5 row");
+  assert.deepEqual(r.findings.map((f) => [f.rule, f.from, f.to]), [["upper bound", 1.5, 1.59]]);
+  assert.deepEqual(r.staleExceptions, [row], "the file holds only the widened line: the old row is rotten");
+  // the shipped rows' own repros (#10271): each widening of an excused line stays a finding
+  for (const [rem, add, to] of [["assert.ok(ref.wet < ref.dry * 1.03 && x,", "assert.ok(ref.wet < ref.dry * 1.039 && x,", 1.03],
+    ["assert.ok(blocking < 239000, `b`);", "assert.ok(blocking < 2390000, `b`);", 239000]]) {
+    assert.equal(check(diff(F, rem, add), { exceptions: [{ file: F, line: rem, to, reason: "r" }], readSource: () => add }).fail, true, add);
+  }
+  // the row still excuses its own edit; `to` must match, and a trailing note or `;` does not matter
+  const ok = check(diff(F, "assert.ok(mean <= 1.4);", "assert.ok(mean <= 1.5); // decision A"),
+    { exceptions: [{ file: F, line: "assert.ok(mean <= 1.5)", to: 1.5, reason: "r" }], readSource: () => "  assert.ok(mean <= 1.5); // decision A\n" });
+  assert.deepEqual([ok.fail, ok.excepted.length, ok.staleExceptions.length], [false, 1, 0]);
+  assert.equal(normLine("  assert.ok(a < 1); // note 2"), "assert.ok(a < 1)");
+  const noTo = check("", { exceptions: [{ file: F, line: "assert.ok(mean <= 1.5)", reason: "r" }], readSource: () => "assert.ok(mean <= 1.5);" });
+  assert.equal(noTo.staleExceptions.length, 1, "a row without `to` names no excused value: stale");
+});
+
+// #10271 member 2: shapes the same-mask number pairing never saw. Each loosening is red; its tightening control green.
+const TF = ["tests/unit", "x.test.mjs"].join("/"); // a fixture name, not a real file
+const multi = (file, rem, add, extra = []) => [`diff --git a/${file} b/${file}`, ...extra, `--- a/${file}`, `+++ b/${file}`, "@@ -1 +1 @@",
+  ...rem.map((l) => `-${l}`), ...add.map((l) => `+${l}`), ...PROD_HUNK].join("\n");
+const SHAPES = [
+  ["(a) toBeLessThan -> toBeLessThanOrEqual, bound raised", TF, ["expect(x).toBeLessThan(5);"], ["expect(x).toBeLessThanOrEqual(50);"],
+    ["expect(x).toBeLessThanOrEqual(50);"], ["expect(x).toBeLessThan(5);"]],
+  ["(a) < -> <=, bound raised", TF, ["assert.ok(x < 5);"], ["assert.ok(x <= 50);"], ["assert.ok(x <= 50);"], ["assert.ok(x < 5);"]],
+  ["(a) > -> >= alone", TF, ["assert.ok(v > 3, \"v\");"], ["assert.ok(v >= 3, \"v\");"], ["assert.ok(v >= 3, \"v\");"], ["assert.ok(v > 3, \"v\");"]],
+  ["(b) an assertion deleted outright", TF, ["  run();", "  assert.ok(err < 0.01);"], ["  run();"], ["  run();"], ["  run();", "  assert.ok(err < 0.01);"]],
+  ["(c) a tests/data budget raised", "tests/data/load-budget.json", ['  "maxMs": 16,'], ['  "maxMs": 60,'], ['  "maxMs": 60,'], ['  "maxMs": 16,']],
+  ["(c) a tests/data floor lowered", ["tests/data", "x-budget.json"].join("/"), ['  "minFps": 50'], ['  "minFps": 30'], ['  "minFps": 30'], ['  "minFps": 50']],
+];
+for (const [name, file, rem, add, tRem, tAdd] of SHAPES) {
+  test(`#10271 shape is red: ${name}; its tightening control is green`, () => {
+    const loose = check(multi(file, rem, add), { readSource: () => add.join("\n") });
+    assert.equal(loose.fail, true, JSON.stringify(loose.findings));
+    assert.ok(loose.findings.length >= 1);
+    const tight = check(multi(file, tRem, tAdd), { readSource: () => tAdd.join("\n") });
+    assert.deepEqual(tight.findings, [], "tightening must stay green");
+    assert.equal(tight.fail, false);
+  });
+}
+
+test("#10271 removal is a NET drop: a moved assertion, a rewrite, a deleted test file and a comment are not findings", () => {
+  const none = (d) => check(d, { readSource: () => "" }).findings;
+  const twoHunks = [`diff --git a/${TF} b/${TF}`, `--- a/${TF}`, `+++ b/${TF}`, "@@ -3 +2,0 @@", "-  assert.ok(err < 0.01);",
+    "@@ -20,0 +20 @@", "+  assert.ok(err < 0.01);", ...PROD_HUNK].join("\n");
+  assert.deepEqual(none(twoHunks), [], "moved to another hunk");
+  assert.deepEqual(none(multi(TF, ["assert.equal(a, 1);", "assert.equal(b, 2);"], ["assert.deepEqual([a, b], [1, 2]);", "assert.ok(c);"])), [], "rewritten, none fewer");
+  assert.deepEqual(none(multi(TF, ["  // assert.ok(old);", " * expect(x).toBe(1)"], [])), [], "a comment is not an assertion");
+  assert.deepEqual(none(multi(TF, ["assert.ok(x);"], [], ["deleted file mode 100644"])), [], "a deleted test file is not scanned");
+  const drop = check(multi(TF, ["assert.equal(a, 1);", "assert.equal(b, 2);"], ["assert.deepEqual(a, 1);"]), { readSource: () => "" });
+  assert.deepEqual(drop.findings.map((f) => [f.rule, f.line]), [["assertion removed", "assert.equal(b, 2);"]], "two became one");
+  const okRow = check(multi(TF, ["  assert.ok(gone());"], []), { exceptions: [{ file: TF, line: "assert.ok(gone());", removed: true, reason: "feature deleted" }], readSource: () => "" });
+  assert.deepEqual([okRow.fail, okRow.excepted.length], [false, 1], "a removed:true row excuses the deletion");
+});
+
+test("#10271 data keys: budget words by whole word; golden, recorded and ratchet files are skipped", () => {
+  assert.deepEqual(["maxMs", "longTaskMaxMs", "minKph", "floor", "tol", "budget_bytes", "vmax", "limiter", ["tests/unit", "a.test.mjs"].join("/"), "minMax"].map(dataKeyBound),
+    ["up", "up", "down", "down", "abs", "up", null, null, null, null]);
+  for (const f of ["tests/data/brake-target-golden.json", "tests/data/ratchets.json", "tests/data/tooling-fast-timings.json", "tests/data/corner-speed-refs.json"]) {
+    assert.deepEqual(check(multi(f, ['  "maxMs": 16,'], ['  "maxMs": 60,'])).findings, [], f);
+  }
+  assert.deepEqual(check(multi("tests/data/load-budget.json", ['  "note": 16,'], ['  "note": 60,'])).findings, [], "not a budget key");
 });
 
 test("the shipped exception rows are not stale against the tree", () => {

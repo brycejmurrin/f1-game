@@ -28,13 +28,14 @@
 // Token: the push uses the job's GITHUB_TOKEN (contents: write on revert/*, never the deploy branch). The PR opens
 // through .github/actions/open-bot-pr with LAND_TOKEN, so its pull_request CI starts; without LAND_TOKEN that action
 // dispatches ci.yml on the branch ("workflow_dispatch ... always create[s] workflow runs":
-// https://docs.github.com/en/actions/concepts/security/github_token). Exit 0 always: a failed read or write is a
-// `::warning::` (an act job must never be a second red to triage), except --apply's git failure, which is a red.
-// Env: GITHUB_REPOSITORY, RUN_ID, DEPLOY_BRANCH, GH_TOKEN (contents: write, pull-requests/issues: write, actions: read).
+// https://docs.github.com/en/actions/concepts/security/github_token). The reads ride GH_TOKEN, which revert-red.yml
+// sets to the apex26-ci app token when it mints (#10273 1). A quota 403/429 is waited out once (reader); a verdict
+// that still cannot be read exits 1, and so does --apply's git failure. --notify only warns (the revert is open).
+// Env: GITHUB_REPOSITORY, RUN_ID, DEPLOY_BRANCH, GH_TOKEN (contents: read, pull-requests/issues: write, actions: read).
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { api } from "./github-api.mjs";
+import { api, quotaWaiter } from "./github-api.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { tipRun, tipState } from "./lib/deploy-tip.mjs";
 
@@ -176,7 +177,21 @@ export function ownerComment(p, rollback, target, { merged = false } = {}) {
 
 // ---- I/O ------------------------------------------------------------------------------------------------
 
-const read = (p) => { const r = api(p); if (r.error) throw new Error(`${p}: ${r.error}`); return r.json; };
+/** READ WAIT (#10273 1): on 2026-12-09 revert-red runs 48216019059, 48216288460 and 48217028620 each read with an
+ *  exhausted GITHUB_TOKEN, warned and concluded success. A quota 403/429 is now slept out (up to READ_WAIT_CAP_MS,
+ *  once per process) and retried; what still fails throws, and main() turns that into a red run. */
+export const READ_WAIT_CAP_MS = 4 * 60_000;
+/** A GET that throws on any failure. `request(path, opts)` → { json } | { error, message }; `opts` reach it (a fake
+ *  curl in tests). Pure apart from `request`. */
+export function reader({ request = api, quotaWait = quotaWaiter({ capMs: READ_WAIT_CAP_MS, log: (s) => out(`revert-red: ${s}`) }), opts = {} } = {}) {
+  return (p) => {
+    const r = request(p, { ...opts, deferRateLimit: true, quotaWait });
+    if (r.error) throw new Error(`${p}: ${r.error}${r.message ? ` (${r.message})` : ""}`);
+    return r.json;
+  };
+}
+let defaultRead = null;
+const read = (p) => (defaultRead ||= reader())(p);
 
 /** Validate the REST record against the original completion, or the first read on a local plan. */
 function attemptStanding(expected, current) {
@@ -376,10 +391,12 @@ function notify(deployBranch, repo, selectedPr) {
   }
 }
 
-function main(argv) {
+/** The CLI. Returns the exit code: a verdict that cannot be read is 1 (#10273 1: a red responder that cannot read
+ *  the tip is red, never a green no-op). `get` is the reader, `env` the environment (fakes in tests). */
+export function main(argv, { env = process.env, get = read } = {}) {
   exitIfHelp(argv, USAGE);
-  const { GITHUB_REPOSITORY: repo = "", RUN_ID: runId = "", DEPLOY_BRANCH: deployBranch = "" } = process.env;
-  const owner = process.env.GITHUB_REPOSITORY_OWNER || repo.split("/")[0];
+  const { GITHUB_REPOSITORY: repo = "", RUN_ID: runId = "", DEPLOY_BRANCH: deployBranch = "" } = env;
+  const owner = env.GITHUB_REPOSITORY_OWNER || repo.split("/")[0];
   if (argv.includes("--notify")) {
     const option = argv.indexOf("--rollback-pr");
     try {
@@ -388,27 +405,27 @@ function main(argv) {
     } catch (e) { out(`::warning::revert-red --notify: ${e.message}`); }
     return 0;
   }
-  if (!repo || !/^\d+$/.test(runId) || !deployBranch) { out("::warning::revert-red: GITHUB_REPOSITORY, RUN_ID and DEPLOY_BRANCH are required; nothing done"); return 0; }
+  if (!repo || !/^\d+$/.test(runId) || !deployBranch) { out("::error::revert-red: GITHUB_REPOSITORY, RUN_ID and DEPLOY_BRANCH are required; nothing done"); return 1; }
   let v;
   try {
     let callback = null;
-    if (process.env.GITHUB_EVENT_NAME === "workflow_run" || argv.includes("--apply")) {
-      const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+    if (env.GITHUB_EVENT_NAME === "workflow_run" || argv.includes("--apply")) {
+      const event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
       if (event.action !== "completed" || String(event.workflow_run?.id) !== runId) {
         throw new Error("the triggering Pages workflow_run completion could not be matched to RUN_ID");
       }
       callback = event.workflow_run;
     }
-    const inputs = gather({ runId, deployBranch, repo, owner, callback });
+    const inputs = gather({ runId, deployBranch, repo, owner, callback, get });
     v = decide(inputs);
     if (v.act === "revert" && argv.includes("--apply")) {
       // Read again after gathering the parent/PR evidence, immediately before creating a revert branch.
       // The completed-runs index can lag a just-started rerun of this particular run.
-      v = publicationStanding(inputs) || attemptStanding(inputs.run, read(`actions/runs/${runId}`)) || v;
+      v = publicationStanding(inputs) || attemptStanding(inputs.run, get(`actions/runs/${runId}`)) || v;
     }
   } catch (e) {
-    out(`::warning::revert-red: a read failed, nothing done: ${e.message}`);
-    return 0;
+    out(`::error::revert-red: a read failed after the quota wait, nothing done; no verdict, so this run is red (#10273): ${e.message}`);
+    return 1;
   }
   out(`= revert-red ${v.act}: ${v.reason}`);
   if (v.act !== "revert" || !argv.includes("--apply")) return 0;

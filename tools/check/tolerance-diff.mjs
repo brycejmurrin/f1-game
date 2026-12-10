@@ -13,8 +13,9 @@
 //
 // WHAT COUNTS. In a changed test file (tests/**/*.{js,mjs,cjs}) a removed line and an added line that are
 // IDENTICAL once their numbers, string literals and trailing `//` comment are masked (so a reworded assertion
-// message still pairs), with a number moved the loosening way. Lines pair by that masked form inside a hunk, not
-// by index, so a comment inserted above an edited assertion does not shift the pairing.
+// message still pairs) and their comparators folded (`<=` pairs `<`, toBeLessThanOrEqual pairs toBeLessThan), with a
+// number or a comparator moved the loosening way. Lines pair by that masked form inside a hunk, not by index, so a
+// comment inserted above an edited assertion does not shift the pairing.
 //   toBeCloseTo(x, D)                         D lowered   (fewer digits of agreement)
 //   x <= N, x < N, N > x, N >= x, toBeLessThan[OrEqual](N)        N raised
 //   x >= N, x > N, N < x, N <= x, toBeGreaterThan[OrEqual](N)     N lowered
@@ -22,12 +23,20 @@
 //   tol/tolerance/eps/epsilon/delta/slack/within = N   |N| raised
 //   const ANY_NAME = N, when the file compares against ANY_NAME (`< NAME`, `NAME >`, toBeLessThan(NAME) …)
 //                                             moved the way that comparison loosens
+//   `<` -> `<=`, `>` -> `>=`, toBeLessThan -> toBeLessThanOrEqual …   a strict comparison made inclusive
+//   expect(…)/assert…(…) lines removed as a NET drop: one with a masked twin added anywhere in the file moved,
+//   each other added assertion in the file partners one (a rewrite), and the excess is "assertion removed" (a deleted
+//   test file is not scanned)
+// In tests/data/*.json (not golden/recorded data, DATA_SKIP) a `"key": N` line whose key has a budget word
+// (max, min, budget, tol, eps, limit, ceiling, floor) moved the loosening way: min/floor lowered, the rest raised.
 // Numbers: 1, 1.5, .5, 1e-6, 1E-6, 1_000. Only lines that assert (expect/assert/toBe…) or name a tolerance are
 // looked at for the inline rules, so a loop bound is not a finding.
 // WHEN IT FAILS. Only if the same diff also touches production code (js/, css/, index.html, sw.js), because a
 // pure test-tightening or test-only PR cannot be hiding a regression; `--always` removes that condition.
-// EXCEPTIONS. tests/data/tolerance-exceptions.json rows {file, line, reason}: `line` is a substring of the ADDED
-// line. A row with no reason, or a ROTTEN one (its file is gone or no longer contains `line`), FAILS the run
+// EXCEPTIONS. tests/data/tolerance-exceptions.json rows {file, line, to, reason}: `line` is the WHOLE added line
+// (trimmed; a trailing `//` note and `,`/`;` ignored) and `to` the excused new value, so a later edit of the same line
+// is a new finding (#10271). An "assertion removed" row has `removed: true` and the removed line instead of `to`. A row
+// with no reason, no `to`, or a ROTTEN one (its file is gone, or no longer holds `line` with `to` in it) FAILS the run
 // whatever else changed: delete it. A row that is merely idle in this diff (it excused an earlier PR) is listed.
 import fs from "node:fs";
 import path from "node:path";
@@ -45,6 +54,10 @@ const TOLNAME = String.raw`\b(?:tol(?:erance)?|eps(?:ilon)?|delta|slack|within)\
 const toNum = (s) => Number(String(s).replace(/_/g, ""));
 
 const isTestFile = (f) => /^tests\/.+\.(?:js|mjs|cjs)$/.test(f);
+// Golden and recorded data move with the code by design (a regen, a timing census, a settings export); budgets do not.
+// ratchets.json is its own gate (tools/check/ratchets.mjs names every raise).
+const DATA_SKIP = /golden|refs?\b|export|registry|timings|baseline|ratchets|tolerance-exceptions/;
+const isDataFile = (f) => /^tests\/data\/[^/]+\.json$/.test(f) && !DATA_SKIP.test(path.basename(f));
 const isProduction = (f) => /^(?:js\/|css\/|index\.html$|sw\.js$)/.test(f);
 
 /** Each rule: a global regex whose capture group 1 is the number, and which direction is looser. */
@@ -69,6 +82,17 @@ const ASSERTISH = /\b(?:expect|assert|toBe\w*|within|tol\w*|eps\w*|delta|slack)\
 const STRINGS = /(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g;
 const code = (line) => String(line).replace(STRINGS, '""').replace(/\/\/.*$/, "");
 const mask = (line) => code(line).replace(new RegExp(NUM, "g"), "#").replace(/\s+/g, " ").trim();
+/** A comparison operator; `=>` and `<<`/`>>` are not one. */
+const CMP = /toBe(?:Less|Greater)Than(?:OrEqual)?\(|(?<![<=>!-])[<>]=?(?![<>=])/g;
+/** mask() with comparators folded to their strict form, so `x < #` pairs `x <= #`. */
+const cmpMask = (line) => mask(line).replace(CMP, (t) => t.replace("OrEqual", "").replace("=", ""));
+const comparators = (line) => code(line).match(CMP) || [];
+const isStrict = (t) => !/=|OrEqual/.test(t);
+/** An asserting call whose removal drops a check (a comment or JSDoc line is not one). */
+const ASSERT_CALL = /\b(?:expect|assert)(?:\s*\.\s*\w+)?\s*\(/;
+const isAssertion = (line) => !/^\s*(?:\*|\/\*)/.test(line) && ASSERT_CALL.test(code(line));
+/** Exception-row line form: trimmed, a trailing `//` note (no quotes in it) and a trailing `,`/`;` dropped. */
+export const normLine = (line) => String(line).trim().replace(/\s*\/\/[^"'`]*$/, "").replace(/[,;]\s*$/, "").trim();
 const numbers = (re, line) => [...code(line).matchAll(re)].map((m) => toNum(m[1]));
 
 /** `const NAME = N` (also let/var, a NAME: N object field): the declared name and number. */
@@ -87,7 +111,7 @@ export function boundUse(source, name) {
 
 /** Compare one removed line to one added line; every loosened number is one finding. */
 export function loosenings(oldLine, newLine, { source = "" } = {}) {
-  if (mask(oldLine) !== mask(newLine)) return [];
+  if (cmpMask(oldLine) !== cmpMask(newLine)) return [];
   const out = [];
   const d = DECL.exec(code(newLine)), od = DECL.exec(code(oldLine));
   if (d && od && !TOLNAME_RE.test(d[1])) {
@@ -95,6 +119,8 @@ export function loosenings(oldLine, newLine, { source = "" } = {}) {
     if (use && o !== v && (use === "up" ? up : down)(o, v)) out.push({ rule: `bound constant ${d[1]}`, from: o, to: v });
   }
   if (!ASSERTISH.test(newLine)) return out;
+  const co = comparators(oldLine), cn = comparators(newLine);
+  if (co.length === cn.length) co.forEach((t, i) => { if (isStrict(t) && !isStrict(cn[i])) out.push({ rule: "comparator made inclusive", from: t, to: cn[i] }); });
   for (const rule of RULES) {
     const a = numbers(rule.re, oldLine), b = numbers(rule.re, newLine);
     if (!a.length || a.length !== b.length) continue;
@@ -104,14 +130,36 @@ export function loosenings(oldLine, newLine, { source = "" } = {}) {
   return out.filter((f, i) => out.findIndex((g) => g.from === f.from && g.to === f.to) === i);
 }
 
+/** A `"key": N` line of a tests/data JSON file. */
+const DATA_LINE = new RegExp(String.raw`^\s*"([^"]+)"\s*:\s*(${NUM})\s*,?\s*$`);
+const BUDGET_WORD = /^(?:max|min|budget|tol|tolerance|eps|epsilon|limit|ceiling|floor)$/;
+/** The budget direction a JSON key implies: "down" (min/floor), "abs" (tol/eps), "up" (the rest), or null. */
+export function dataKeyBound(key) {
+  if (/[/.]/.test(key)) return null; // a path or file name, not a field
+  const words = key.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])/).map((w) => w.toLowerCase());
+  const hit = words.filter((w) => BUDGET_WORD.test(w));
+  if (!hit.length) return null;
+  if (hit.some((w) => w === "min" || w === "floor")) return hit.every((w) => w === "min" || w === "floor") ? "down" : null;
+  return hit.some((w) => /^(?:tol|tolerance|eps|epsilon)$/.test(w)) ? "abs" : "up";
+}
+/** A data line pair with the same budget key: the loosening, or null. */
+export function dataLoosening(oldLine, newLine) {
+  const o = DATA_LINE.exec(oldLine), n = DATA_LINE.exec(newLine);
+  if (!o || !n || o[1] !== n[1]) return null;
+  const dir = dataKeyBound(n[1]), a = toNum(o[2]), b = toNum(n[2]);
+  const loose = dir === "up" ? b > a : dir === "down" ? b < a : dir === "abs" ? Math.abs(b) > Math.abs(a) : false;
+  return loose ? { rule: `data budget ${n[1]}`, from: a, to: b } : null;
+}
+
 /** Parse `git diff -U0` text: per file, the hunks' removed / added lines. */
 export function parseDiff(text) {
   const files = [];
   let cur = null, hunk = null;
   for (const raw of String(text).split("\n")) {
     const f = /^diff --git a\/(.+?) b\/(.+)$/.exec(raw);
-    if (f) { cur = { file: f[2], hunks: [] }; files.push(cur); hunk = null; continue; }
+    if (f) { cur = { file: f[2], hunks: [], deleted: false }; files.push(cur); hunk = null; continue; }
     if (!cur) continue;
+    if (!hunk && raw.startsWith("deleted file mode")) { cur.deleted = true; continue; }
     if (raw.startsWith("@@")) { hunk = { removed: [], added: [] }; cur.hunks.push(hunk); continue; }
     if (!hunk || raw.startsWith("---") || raw.startsWith("+++")) continue;
     if (raw.startsWith("-")) hunk.removed.push(raw.slice(1));
@@ -130,6 +178,26 @@ export function diskSource(file) {
   try { return fs.readFileSync(path.join(ROOT, file), "utf8"); } catch { return null; }
 }
 
+/** Does exception row `e` excuse finding `r`? The whole line and the excused value, never a substring (#10271). */
+export function rowMatches(e, r) {
+  if (!e || e.file !== r.file || !e.reason || typeof e.line !== "string") return false;
+  if (normLine(e.line) !== normLine(r.line)) return false;
+  return r.removed ? e.removed === true : e.removed !== true && e.to === r.to;
+}
+
+/** A row FAILS the run when it has no reason, names no excused value, or the tree no longer holds what it excused:
+ *  the whole line with `to` among its numbers (a `removed` row only needs its file). */
+export function rowRotten(e, text) {
+  if (!e?.reason || typeof e.line !== "string" || !e.line.trim() || text == null) return true;
+  if (e.removed === true) return false;
+  if (e.to === undefined || e.to === null) return true;
+  const want = normLine(e.line);
+  const line = String(text).split("\n").find((l) => normLine(l) === want);
+  if (line == null) return true;
+  if (typeof e.to !== "number") return !comparators(line).includes(String(e.to));
+  return ![...code(line).matchAll(new RegExp(NUM, "g"))].map((m) => toNum(m[0])).includes(e.to);
+}
+
 /** -> { findings, excepted, staleExceptions, idleExceptions, production, fail }
  *  `readSource(file)` -> text or null; the unit test passes fixtures, the CLI reads the checkout. */
 export function check(diffText, { exceptions = [], always = false, readSource = diskSource } = {}) {
@@ -139,23 +207,56 @@ export function check(diffText, { exceptions = [], always = false, readSource = 
   const cache = new Map();
   const src = (file) => { if (!cache.has(file)) cache.set(file, readSource(file)); return cache.get(file); };
   for (const f of files) {
+    if (isDataFile(f.file)) {
+      for (const h of f.hunks) {
+        const used = new Set();
+        for (const add of h.added) {
+          const key = DATA_LINE.exec(add)?.[1];
+          const j = key == null ? -1 : h.removed.findIndex((r, i) => !used.has(i) && DATA_LINE.exec(r)?.[1] === key);
+          if (j < 0) continue;
+          used.add(j);
+          const l = dataLoosening(h.removed[j], add);
+          if (l) raw.push({ file: f.file, line: add.trim(), ...l });
+        }
+      }
+      continue;
+    }
     if (!isTestFile(f.file)) continue;
+    const orphans = [], spare = [];
     for (const h of f.hunks) {
       // Pair by masked form, not index: an inserted comment or line above the edit must not shift the pairing.
-      const used = new Set();
-      for (const add of h.added) {
-        const k = mask(add);
-        const j = h.removed.findIndex((r, i) => !used.has(i) && mask(r) === k);
-        if (j < 0) continue;
-        used.add(j);
-        for (const l of loosenings(h.removed[j], add, { source: src(f.file) })) raw.push({ file: f.file, line: add.trim(), ...l });
+      // Exact masks pair first, then comparator-folded ones (`<` edited to `<=`).
+      const used = new Set(), paired = new Set();
+      for (const form of [mask, cmpMask]) {
+        h.added.forEach((add, a) => {
+          if (paired.has(a)) return;
+          const k = form(add);
+          const j = h.removed.findIndex((r, i) => !used.has(i) && form(r) === k);
+          if (j < 0) return;
+          used.add(j); paired.add(a);
+          for (const l of loosenings(h.removed[j], add, { source: src(f.file) })) raw.push({ file: f.file, line: add.trim(), ...l });
+        });
       }
+      h.removed.forEach((r, i) => { if (!used.has(i) && isAssertion(r) && !f.deleted) orphans.push(r); });
+      spare.push(...h.added.filter((a, i) => !paired.has(i)));
+    }
+    // An orphan whose masked twin was added elsewhere in the file moved. The rest count only as a NET drop: each
+    // unpaired added assertion in the file partners one (a rewrite, a merge into one deepEqual), so a file that
+    // ends with fewer assertions than it had reports that many removed lines, the last ones in diff order.
+    const left = orphans.filter((r) => {
+      const j = spare.findIndex((a) => a != null && mask(a) === mask(r));
+      if (j >= 0) spare[j] = null;
+      return j < 0;
+    });
+    const drop = left.length - spare.filter((a) => a != null && isAssertion(a)).length;
+    for (const r of drop > 0 ? left.slice(-drop) : []) {
+      raw.push({ file: f.file, line: r.trim(), rule: "assertion removed", from: null, to: null, removed: true });
     }
   }
   const used = new Set();
   const findings = [], excepted = [];
   for (const r of raw) {
-    const hit = exceptions.findIndex((e) => e.file === r.file && e.reason && r.line.includes(e.line));
+    const hit = exceptions.findIndex((e) => rowMatches(e, r));
     if (hit >= 0) { used.add(hit); excepted.push({ ...r, reason: exceptions[hit].reason }); } else findings.push(r);
   }
   // STALE fails: no reason, or rotten (the file is gone or no longer holds the excused text). An idle row that is
@@ -163,8 +264,7 @@ export function check(diffText, { exceptions = [], always = false, readSource = 
   const staleExceptions = [], idleExceptions = [];
   exceptions.forEach((e, i) => {
     if (used.has(i) && e.reason) return;
-    const text = e.file ? src(e.file) : null;
-    if (!e.reason || !e.line || text == null || !text.includes(e.line)) staleExceptions.push(e);
+    if (rowRotten(e, e.file ? src(e.file) : null)) staleExceptions.push(e);
     else idleExceptions.push(e);
   });
   const fail = (findings.length > 0 && (always || production.length > 0)) || staleExceptions.length > 0;
@@ -217,14 +317,15 @@ function main() {
   try { text = cli.has("--diff-file") ? fs.readFileSync(cli.flag("--diff-file"), "utf8") : gitDiff(cli.flag("--base")); }
   catch (e) { console.error(`tolerance-diff: cannot read the diff (${String(e.message).split("\n")[0]}); a shallow clone needs the base fetched`); process.exit(2); }
   const r = check(text, { exceptions: loadExceptions(), always: cli.has("--always") });
-  for (const f of r.findings) console.log(`LOOSENED ${f.file}: ${f.rule} ${f.from} -> ${f.to}   ${f.line}`);
+  for (const f of r.findings) console.log(f.removed ? `REMOVED ${f.file}: assertion removed   ${f.line}` : `LOOSENED ${f.file}: ${f.rule} ${f.from} -> ${f.to}   ${f.line}`);
   for (const e of r.excepted) console.log(`excepted ${e.file}: ${e.rule} ${e.from} -> ${e.to} (${e.reason})`);
-  for (const e of r.staleExceptions) console.log(`STALE exception ${e.file} ${JSON.stringify(e.line)}: no reason, or its file no longer holds that text (delete the row)`);
+  for (const e of r.staleExceptions) console.log(`STALE exception ${e.file} ${JSON.stringify(e.line)}: no reason or \`to\`, or its file no longer holds that whole line with that value (fix or delete the row)`);
   console.log(`tolerance-diff: ${r.findings.length} loosened, ${r.excepted.length} excepted, ${r.staleExceptions.length} stale, `
     + `${r.idleExceptions.length} idle exception row(s), ${r.production.length} production file(s) changed`);
   if (r.fail && !cli.has("--advisory")) {
     if (r.staleExceptions.length) console.log("Delete the stale rows from tests/data/tolerance-exceptions.json.");
-    console.log("Fix the code, not the assertion. If the looser bound is the right new truth, add a row with a reason to tests/data/tolerance-exceptions.json.");
+    console.log("Fix the code, not the assertion. If the looser bound is the right new truth, add a row {file, line (the whole line), to, reason}"
+      + " (an assertion removed on purpose: {file, line, removed: true, reason}) to tests/data/tolerance-exceptions.json.");
     process.exit(1);
   }
 }

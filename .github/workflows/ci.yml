@@ -1480,7 +1480,9 @@ jobs:
           console.log(`--- suite shard ${shard}of${shards}: ${slice.length}/${all.length} suites (~${plan.seconds}s measured) ---`);
           for (const s of slice) console.log(s);
           console.log("--------------------");
-          pkg.scripts["test:sweeps"] = "node --test --test-timeout=900000 --test-concurrency=1" + (slice.length ? ` ${slice.join(" ")}` : "");
+          // #10270: through run-group's per-file verdict, never a bare `node --test` (it passes a file that
+          // process.exit(0)s mid-run); an empty slice is SKIPPED there, never whole-repo discovery.
+          pkg.scripts["test:sweeps"] = `node tools/ci/run-group.mjs test:sweeps --test-timeout=900000 --files=${slice.join(",")}`;
           fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `count=${slice.length}\n`);
           NODE
@@ -1511,7 +1513,8 @@ jobs:
           MINE="${MINE# }"
           echo "targeted shard ${SHARD}of4: ${MINE:-"(none on this shard)"}"
           [ -z "$MINE" ] && exit 0
-          node --test --test-timeout=900000 --test-concurrency=1 $MINE
+          # #10270: the per-file verdict (run-group), not a bare node --test; the group adds --test-concurrency=1.
+          node tools/ci/run-group.mjs test:sweeps --test-timeout=900000 "--files=${MINE// /,}"
       # Once per matrix, not once per shard — shard 3 only (same work as the
       # old single job's trailing step). Shard 3 is the lightest (#3117 F2:
       # sweeps 276 s vs 374 s on shard 1), so the +77 s lands off the critical path.
