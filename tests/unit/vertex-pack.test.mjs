@@ -20,6 +20,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { createRequire } from "node:module";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const PACK_SRC = new URL("../../js/render/shared/vertex-pack.js", import.meta.url);
 const LIT_SRC = new URL("../../js/render/glx/shaders/glsl-lit.js", import.meta.url);
@@ -78,11 +80,12 @@ function roundTrip(pos, nrm, col, mat, trk) {
   };
 }
 
-test("every material id in use decodes bit-exactly", () => {
-  // 0-16 are the procedural track materials (Assets.MAT_LAYERS = 17) and 20-33
-  // the car surfaces LIT_FS classifies. Both halves are compared with `==` in
-  // the shader, so "close enough" is not enough here.
-  for (let id = 0; id <= 40; id++) {
+test("every material id up to MAT_SCALE decodes bit-exactly", () => {
+  // 0-16 are the procedural track materials (Assets.MAT_LAYERS = 17); 20-44
+  // and 60-85 the car surfaces and livery finishes LIT_FS classifies, and 85
+  // is MAT_SCALE itself. Both halves are compared with `==` in the shader, so
+  // "close enough" is not enough here.
+  for (let id = 0; id <= P.MAT_SCALE; id++) {
     const r = roundTrip([0, 0, 0], [0, 1, 0], [1, 1, 1], id);
     assert.equal(r.mat, id, `material ${id} did not decode to itself`);
     // int(aMat + 0.5) in the shader must land on the same integer, which is the
@@ -331,4 +334,28 @@ test("the packed format is materially smaller than the float32 layout it replace
   assert.ok(P.STRIDE <= 28, "a regression here silently gives the bytes back");
   assert.ok(P.STRIDE_TRK <= 40);
   assert.ok(P.STRIDE / 40 <= 0.7, "the world VBO saving must stay at 30 % or better");
+});
+
+test("CarMaterials: every id is under MAT_SCALE, and an id past it throws at build", () => {
+  const { loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const CAR_REL = "js/car/car-materials.js";
+  const withPack = () => {
+    const c = vm.createContext({ console });
+    loadJs(c, "js/render/shared/vertex-pack.js", { tail: "\n;globalThis.VertexPack = VertexPack;" });
+    return c;
+  };
+  const ctx = withPack();
+  loadJs(ctx, CAR_REL, { tail: "\n;globalThis.__C = CarMaterials;" });
+  const C = ctx.__C;
+  const max = C.checkMatIds(Object.assign({}, C.SURFACES, C.FINISH_SURFACE), P.MAT_SCALE);
+  assert.ok(max <= P.MAT_SCALE, `top car id ${max} exceeds MAT_SCALE`);
+  assert.equal(C.checkMatIds({ a: 0, top: P.MAT_SCALE }, P.MAT_SCALE), P.MAT_SCALE);
+  assert.throws(() => C.checkMatIds({ over: P.MAT_SCALE + 1 }, P.MAT_SCALE), /id over=86 outside 0\.\.85/);
+  assert.throws(() => C.checkMatIds({ frac: 15.5 }, P.MAT_SCALE), /frac=15\.5 outside/, "a table id must be whole");
+  assert.throws(() => C.checkMatIds({ neg: -1 }, P.MAT_SCALE), /neg=-1 outside/);
+  // The same source with one synthetic finish past the ceiling must refuse to build.
+  const src = fs.readFileSync(absSrc(CAR_REL), "utf8");
+  const bad = src.replace("ultrablack: 85,", `ultrablack: 85, overflow: ${P.MAT_SCALE + 1},`);
+  assert.notEqual(bad, src, "fixture anchor 'ultrablack: 85,' moved");
+  assert.throws(() => { const c = withPack(); vm.runInContext(bad, c, { filename: absSrc(CAR_REL) }); }, /CarMaterials: id overflow=86/);
 });
