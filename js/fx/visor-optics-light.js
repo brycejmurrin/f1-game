@@ -380,12 +380,13 @@ const VisorLight = (function () {
    *  sunColor, exposure, ambientSky, lights (stride-15 or null), tailStart, floodEmit. `level` scales everything
    *  (VISOR REFLECTIONS); `fringe` is the chromatic rim amount (VISOR REFRACTION); `smoke` marks the tinted lens
    *  (its inner reflections read stronger against the darker transmitted scene). Every intensity is 0..~1.5 and
-   *  proportional to light actually reaching the shield: a dark scene returns zeros. */
-  function lightMap(scene, w, h, { level = 1, fringe = 0, smoke = false, tint = null, bloom = 1, glare = 0.12, beams = 1, glintLimit = MAX_GLINTS, style = "classic", visibilitySamples = 1, smoothVisibility = false, visibilityDt = 0 } = {}) {
+   *  proportional to light actually reaching the shield: a dark scene returns zeros. The live tick reads the result
+   *  synchronously, so it is the POOLED map, overwritten by the next call; `detach` returns a fresh copy (#10661 F3). */
+  function lightMap(scene, w, h, { level = 1, fringe = 0, smoke = false, tint = null, bloom = 1, glare = 0.12, beams = 1, glintLimit = MAX_GLINTS, style = "classic", visibilitySamples = 1, smoothVisibility = false, visibilityDt = 0, detach = false } = {}) {
     resetMapOut();
     const out = _mapOut;
     out.bloom = clampTo(bloom, 0, 2.5);
-    if (!scene || !scene.eye || !scene.tgt || !(level > 0)) return exportLightMap(out);
+    if (!scene || !scene.eye || !scene.tgt || !(level > 0)) return detach ? exportLightMap(out) : out;
     // VISOR BEAMS: one scale for every streak — the lamps' beams, the sun's rays, the star flares; 0 keeps the glints alone.
     const bm = Number.isFinite(beams) ? clampTo(beams, 0, 2) : 1;
     if (smoothVisibility) _coverageEpoch++;
@@ -564,7 +565,7 @@ const VisorLight = (function () {
         } else g.star = null;
       }
     }
-    return exportLightMap(out);
+    return detach ? exportLightMap(out) : out;
   }
 
   function peekGlintPool(i) { return _glintOutPool[i | 0]; }

@@ -63,7 +63,10 @@ function load({ helmet = true, visor = "clear", reflections = "light", refractio
   // The light model and port geometry load first (the LAZY_RACE_SESSION order, #9278 m2).
   for (const f of ["js/fx/visor-optics-light.js", "js/fx/visor-optics-port.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const V = vm.runInContext(read("js/fx/visor-optics.js") + ";VisorOptics", ctx, { filename: absSrc("js/fx/visor-optics.js") });
-  return { V, calls, listeners, live, ctx, win: ctx.window };
+  // lightMap returns its POOLED map (the live tick reads it synchronously, #10661 F3); these tests keep several maps
+  // at once, so the harness asks for a detached copy. `rawV` is the module as the live tick sees it.
+  const detached = { ...V, lightMap: (scene, w, h, opts) => V.lightMap(scene, w, h, { detach: true, ...opts }) };
+  return { V: detached, rawV: V, calls, listeners, live, ctx, win: ctx.window };
 }
 
 const DAY = { eye: [0, 1, 0], tgt: [0, 1, -10], fov: 62, sunDir: [0.3, 0.7, -0.65], sunColor: [1.1, 1.0, 0.9], exposure: 1, ambientSky: [0.5, 0.6, 0.8], lights: null, tailStart: 0, floodEmit: 0 };
@@ -1516,4 +1519,25 @@ test("#10661 F1: a blocker over the lower half of a 45° sun gives a partial ecl
   V.lightMap(visorScene(V, { ...DAY, eye: [0, 0, 0], tgt: [0, 0, -10], sunDir: dir }), 852, 393, { visibilitySamples: 9, smoothVisibility: true });
   const vis = V.peekCoverage(Infinity, 0, 0);
   assert.ok(vis > 0 && vis < 1, `half-covered sun is partially visible (got ${vis})`);
+});
+
+// #10661 F3: the live tick reads lightMap synchronously, so it gets the pooled map; photo capture still detaches.
+test("#10661 F3: live lightMap reuses its pooled map; captureLight returns a detached copy", () => {
+  const { rawV, calls } = load({ helmet: false });
+  const frame = { ...NIGHT, lights: lamp(0, -25) };
+  const scene = visorScene(rawV, frame);
+  const a = rawV.lightMap(scene, 852, 393), g0 = a.glints[0];
+  assert.ok(g0, "the lamp lights a glint");
+  const b = rawV.lightMap(scene, 852, 393);
+  assert.equal(b, a); assert.equal(b.glints[0], g0, "consecutive live calls reuse the pooled glint");
+  const k = g0.k;
+  const g = ctx2d(calls), canvas = { width: 852, height: 393, getContext: () => g };
+  const shot = rawV.captureLight(canvas, { camEye: frame.eye, camTgt: frame.tgt, camFov: frame.fov, camRoll: 0, frame }, { level: "light" });
+  assert.ok(shot.glints.length > 0);
+  assert.notEqual(shot.glints[0], rawV.lightMap(scene, 852, 393).glints[0], "the photo map is not the pool");
+  shot.glints[0].k = 999; shot.glints[0].rgb[0] = 999;
+  const next = rawV.lightMap(scene, 852, 393);
+  assert.equal(next.glints[0].k, k); assert.notEqual(next.glints[0].rgb[0], 999, "mutating the photo copy leaves the next map unchanged");
+  const det = rawV.lightMap(scene, 852, 393, { detach: true });
+  assert.notEqual(det.glints[0], next.glints[0], "detach returns a fresh map");
 });
