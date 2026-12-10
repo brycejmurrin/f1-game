@@ -30,7 +30,8 @@ records **desktop packaging + icons** and the **Android sideload APK** path.
 changing them orphans localStorage / IndexedDB / `userData` (career, garage,
 music). Single source: `desktop/lib/identity.cjs`. Before changing wrappers,
 export career slots through **CAREER BACKUP** on the slot cards
-(`apex26-career-backup-v1`). In **SAVES & DATA**, **SAVE GARAGE FILE** exports
+(an `apex26-save` v1 file with a career section; old `apex26-career-backup-v1`
+files still import). In **SAVES & DATA**, **SAVE GARAGE FILE** exports
 parts, setups, liveries and your team. **LOAD GARAGE FILE** replaces garage data
 and preserves settings and career saves. Local music has no equivalent export.
 
@@ -178,9 +179,12 @@ SystemBars `insetsHandling: "css"` is bundled with `@capacitor/core` 8
 
 ### Blob downloads and camera
 
-Export buttons use `URL.createObjectURL` + `<a download>` (`settings-export.js`,
-`results-sheet.js`, `driving-coach.js`, `data/export.js`, `select-screen.js`,
-`agent/apex.js`, `career/career-backup.js`). Android WebView commonly ignores that. `NativeDownload`
+Export buttons use `URL.createObjectURL` + `<a download>` (`career/save-file.js`
+— the shared `SaveFile.download` —, `agent/apex.js`, `career/career-planning-ui.js`,
+`data/tab-utils.js`, `editor/designer.js`, `input/phone-pad-page.js`,
+`perf/phone-recorder.js`, `race/driving-coach.js`, `share/share-card.js`,
+`ui/photo-library.js`, `ui/results-sheet.js`; `audio/music-lib.js` and
+`share/share-card-chips.js` make in-page URLs, not downloads). Android WebView commonly ignores that. `NativeDownload`
 intercepts those clicks when `Native.platform()` is `android`/`ios` **and**
 `window.Capacitor.Plugins.Filesystem` + `Share` exist (no bundler — Capacitor
 injects the Plugins proxy). Writes `Directory.CACHE` (`"CACHE"`) under
@@ -207,7 +211,7 @@ Do not treat a Node unit test as device evidence.
 | Wake Lock API | `js/game.js` requests a screen wake lock; WebView support is uneven | **Not verified.** Native fallback: `FLAG_KEEP_SCREEN_ON` in `MainActivity` (always on while resumed). |
 | Gamepad API | Bluetooth pads via `js/input/input.js` | **Not verified.** |
 | Blob `<a download>` | Settings/coach/data export | **Not verified** in WebView. Shim `NativeDownload` is unit-tested against a fake `Capacitor.Plugins` proxy only. |
-| CORS from `https://localhost` | Jolpica, OpenF1, Metered TURN (`js/net/transport.js`) | **Not verified.** CapacitorHttp is **not** enabled globally. |
+| CORS from `https://localhost` | Jolpica, OpenF1, an operator-set TURN credentials API (`js/net/ice.js`; default is STUN-only) | **Not verified.** CapacitorHttp is **not** enabled globally. |
 | Camera / `getUserMedia` QR | `js/net/scan.js` | **Not verified.** `CAMERA` is optional in the manifest; code join remains. |
 | `screen.orientation` lock | Race overlay vs menus | **Not verified.** Manifest uses `fullSensor` because portrait menus exist. |
 | Fullscreen / system bars / insets | `#pm-fullscreen`, safe-area CSS | **Not verified.** SystemBars `insetsHandling: css`; MainActivity hides bars with transient swipe. |
