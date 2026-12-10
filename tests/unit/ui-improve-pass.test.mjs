@@ -2192,7 +2192,7 @@ test("title settings, pause standings, and career modes stay reachable", () => {
   assert.equal(decl(comp, ".set-row", "flex-wrap"), "wrap", "the ‹ select › cluster drops to its own line, never squeezes");
   assert.equal(decl(css("css/settings.css"), /#pm-panel-driving \.set-row > div/, "flex-wrap"), "wrap",
     "Driving ‹ select › cluster wraps at small-phone 200% instead of overflowing the pane");
-  assert.equal(decl(comp, ".set-row > div > select", "appearance"), "none", "the chevrons are the arrows");
+  assert.equal(decl(comp, ".set-row > div > :is(select, input:where([data-setting-cycle]))", "appearance"), "none", "the chevrons are the arrows");
   assert.equal(decl(comp, ".set-row > div > button", "width"), "var(--chip-h)", "each chevron is a full tap square");
   assert.equal(decl(comp, "#pmsettings-inner .pm-groups .set-row > div > button", "width"), "var(--chip-h)",
     "row chevrons are restated above the broad settings-button rules, not guarded with :not() (that outranked the preset cards)");

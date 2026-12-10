@@ -516,6 +516,7 @@ window.MenuNav = (function () {
     // off the vertical keys.
     if (t === "SELECT") return key === "ArrowLeft" || key === "ArrowRight" || key === "Home" || key === "End";
     if (t === "INPUT") {
+      if (el.hasAttribute?.("data-setting-cycle")) return key === "ArrowLeft" || key === "ArrowRight";
       const ty = (el.type || "text").toLowerCase();
       if (ty === "checkbox" || ty === "radio" || ty === "button" ||
           ty === "submit" || ty === "reset") return false;
