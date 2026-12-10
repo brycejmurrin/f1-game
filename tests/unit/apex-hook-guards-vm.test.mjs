@@ -52,7 +52,7 @@ test("tyres({fit}) / pit({car}) / reliability / drivingLine refuse bad arguments
     await g.race("monza");
     const A = g.apex, G = g.G;
     const id0 = G.player.tyre && G.player.tyre.id;
-    assert.equal(A.tyres({ fit: "banana" }).ok, false);
+    assert.equal(A.tyres({ fit: "banana" }).error, "bad_mode");
     assert.equal(G.player.tyre && G.player.tyre.id, id0, "bogus compound fitted");
     assert.equal(A.pit({ car: 99 }), null);
     let armed = 0; const arm = G.pits.arm;
@@ -66,5 +66,10 @@ test("tyres({fit}) / pit({car}) / reliability / drivingLine refuse bad arguments
     const mode = A.drivingLine().mode;
     assert.equal(A.drivingLine("bogus").ok, false);
     assert.equal(A.drivingLine().mode, mode);
+    // valid calls keep working
+    assert.ok(A.pit({ car: 0 }), "pit({car:0}) lost its record");
+    assert.notEqual(A.tyres({ fit: "hard" }).ok, false);
+    assert.equal(A.reliability("low"), "low");
+    assert.equal(A.drivingLine("corner").mode, "corner");
   } finally { g.close(); }
 });
