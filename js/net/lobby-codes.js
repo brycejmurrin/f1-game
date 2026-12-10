@@ -294,8 +294,8 @@ const LobbyCodes = (function () {
     }
 
     return {
-      codeFrom, resolveCode, deliver, scan, stopScan, pasteInto, copy, handOff, resetSteps,
-      paintQr, drawQr, drawAnswerQr, shareInvite, shareAnswer, canShare,
+      resolveCode, deliver, scan, stopScan, pasteInto, copy, handOff, resetSteps,
+      drawQr, drawAnswerQr, shareInvite, shareAnswer, canShare,
     };
   }
 

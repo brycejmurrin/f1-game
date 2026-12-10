@@ -76,7 +76,6 @@ deploy-tip read, prints one `= sync needed: <verdict> (<why>) pr=#<n> branch=<b>
 PR could not be decided) and a `= sweep:` tally; it always fetches, and exits 1 when any PR needs a sync, else 3 when
 one could not be decided, else 0. The local merge runs only on a green, behind head that read `no`,
 never on a train car (the fold screen runs `gen`, `ratchets` and the guards on it), and is cached by (head, tip).
-Exit 0 when any PR needs a sync, else 3 when one could not be decided, else 1.
 
 The `retest` row re-runs only the unit
 files BOTH the newer tip merges and the PR select, plus the touched `tests/unit` files (#5597), so "too broad to re-test

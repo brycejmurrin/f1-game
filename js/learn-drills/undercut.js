@@ -40,8 +40,12 @@ var UndercutDrill = (function () {
       const r = run;
       run = null;
       SimDrill.hide();
-      try { if (r) { releaseWheel(r); r.sim.cancel(); } }
-      finally {
+      try {
+        if (r) {
+          try { r.sim.cancel(); }   // first, on its own: a throwing releaseWheel left the queued fork jobs alive (#10220 L6)
+          finally { releaseWheel(r); }
+        }
+      } finally {
         G.agentCtl.freeze(false);
         unwear();
       }

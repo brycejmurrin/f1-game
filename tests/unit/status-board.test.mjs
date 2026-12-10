@@ -10,6 +10,11 @@ import { GH_MAX_BUFFER, admitOf, boardSnapshot, changedRows, main, archiveLine, 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
     [{ tags: ["apex:task-pr-sentinel"] }, "Sentinel"],
+    [{ tags: ["apex:task-pr-sentinel-2"] }, "Sentinel"],
+    [{ tags: ["apex:task-pr-review-ship"], title: "TASK pr-review-ship" }, "Reviewer"],
+    [{ tags: ["apex:task-pr-reviewer-2"] }, "Reviewer"],
+    [{ tags: [], title: "TASK pr-reviewer for the orchestrator" }, "Reviewer"],
+    [{ tags: ["apex:issue-10211"], title: "ISSUE 10211: fix the PR sentinel and add the PR reviewer" }, "Worker"],
     [{ tags: ["apex:task-ui-survey"] }, "Surveyor"],
     [{ tags: ["apex:task-hunt-physics"] }, "Hunter"],
     [{ tags: [], title: "planner: batch the hunts" }, "Planner"],
@@ -268,7 +273,7 @@ test("renderBoard prints the spend section with the quota state", () => {
 });
 
 // #9173 F15: the status board prints an `archive:` row — finished workers the orchestrator archives each cycle.
-test("archiveRows: a merged PR's owner and an owner gone to land are listed; working, orchestrator, sentinel are not", () => {
+test("archiveRows: a merged PR's owner and an owner gone to land are listed; working, orchestrator, sentinel, reviewer are not", () => {
   const W = (id, title, bucket = "SESSION_STATUS_BUCKET_IDLE", extra = {}) => ({ id, title, status_bucket: bucket, ...extra });
   const sessions = [
     W("session_mergedTitle", "CONTINUE PR #9001"),
@@ -277,6 +282,7 @@ test("archiveRows: a merged PR's owner and an owner gone to land are listed; wor
     W("session_working", "PR #9001", "SESSION_STATUS_BUCKET_WORKING"),
     W("session_orch2", "orchestrator"),
     W("session_sent", "TASK pr-sentinel", "SESSION_STATUS_BUCKET_IDLE", { tags: ["apex:task-pr-sentinel"] }),
+    W("session_judge", "TASK pr-review-ship (shipped PR #9001)", "SESSION_STATUS_BUCKET_IDLE", { tags: ["apex:task-pr-review-ship"] }),
     W("session_gone", "PR #9001", "SESSION_STATUS_BUCKET_IDLE", { session_status: "SESSION_STATUS_ARCHIVED" }),
     W("session_busy", "ISSUE 814"),
   ];

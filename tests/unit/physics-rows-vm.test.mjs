@@ -564,7 +564,7 @@ test("past the peak the tyre lets go: a full-lock slide settles under the limit 
   const want = rear(xR);
   assert.ok(Math.abs(util - want) < 0.02, `rear |F|/mu ${util.toFixed(3)} should follow the rear's curve (${want.toFixed(3)})`);
   assert.ok(rear(9) <= TM.CURVE_FLOOR_R + 0.01 && TM.CURVE_FLOOR_R <= 0.85, `far past the peak the rear must sit at its floor (${TM.CURVE_FLOOR_R}), under the limit`);
-  assert.ok(Math.abs(TM.lateralCurve(5)) <= TM.CURVE_FLOOR + 0.01 && TM.CURVE_FLOOR < TM.CURVE_FLOOR_R, `the front falls further than the rear (${TM.CURVE_FLOOR} vs ${TM.CURVE_FLOOR_R})`);
+  assert.ok(Math.abs(TM.lateralCurve(5)) <= TM._t.CURVE_FLOOR + 0.01 && TM._t.CURVE_FLOOR < TM.CURVE_FLOOR_R, `the front falls further than the rear (${TM._t.CURVE_FLOOR} vs ${TM.CURVE_FLOOR_R})`);
   assert.ok(rearUtil > 1, `rearUtil is x / peak and must read past 1 here (${rearUtil.toFixed(3)})`);
 });
 

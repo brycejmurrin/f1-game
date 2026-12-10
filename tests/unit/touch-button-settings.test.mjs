@@ -763,3 +763,77 @@ test("SLIDE DEAD ZONE ignores the first pixels of an explicit slide and is OFF u
     "a non-string colour id is dropped");
   assert.equal(model.normalizeProfiles({ v: 1, buttons: { gas: { idleColor: "red" } } }).buttons.gas.idleColor, "red", "a valid id is kept");
 });
+
+// #10226 m3: PedalTravel reads are pure; migrate() writes the phone fork once, at init or before the first edit.
+const FORK_SHARED = { v: 1, buttons: { gas: { travel: 80 } } };
+
+function bootFork(phone) {
+  const disk = new Map([["touchButtonProfiles", structuredClone(FORK_SHARED)]]), sets = [];
+  const store = {
+    get: (k, d) => (disk.has(k) ? structuredClone(disk.get(k)) : d),
+    getStored: (k) => disk.get(k),
+    set: (k, v, opts) => { sets.push([k, structuredClone(v), opts]); if (v === undefined) disk.delete(k); else disk.set(k, v); return true; },
+  };
+  const document = { documentElement: { hasAttribute: (a) => phone && a === "data-phone-controller" } };
+  const ctx = vm.createContext({ GameStore: { store }, document, Math, Object, Number, Set, Array, JSON });
+  const PT = vm.runInContext(fs.readFileSync(absSrc("js/input/pedal-travel.js"), "utf8") + "\nPedalTravel", ctx, { filename: absSrc("js/input/pedal-travel.js") });
+  return { PT, disk, sets };
+}
+
+for (const phone of [false, true]) {
+  const surface = phone ? "phone" : "touch";
+  test(`${surface}: reads make no set call; the fork happens once, before the first edit`, () => {
+    const { PT, disk, sets } = bootFork(phone);
+    // Unforked, the phone surface reads the shared map as its own; the touch surface reads its own key.
+    assert.equal(PT.buttonOverrides("gas").travel, 80);
+    PT.buttonProfile("gas"); PT.buttonProfile("brake");
+    assert.deepEqual(sets, [], "saved() wrote the store");
+    assert.equal(disk.has("phoneButtonProfiles"), false);
+
+    PT.setButtonProfile("gas", { travel: 120 });
+    assert.deepEqual(JSON.parse(JSON.stringify(sets[0])), ["phoneButtonProfiles", { ...FORK_SHARED, inherited: true }, { migration: true }], "fork first, from the pre-edit map");
+    assert.equal(sets[1][0], phone ? "phoneButtonProfiles" : "touchButtonProfiles", "then the edit");
+    PT.setButtonProfile("brake", { travel: 60 });
+    assert.equal(sets.filter(([k, , o]) => k === "phoneButtonProfiles" && o?.migration).length, 1, "the fork runs once");
+    assert.equal(PT.buttonOverrides("gas").travel, 120);
+    // The other surface keeps the pre-edit map.
+    const other = phone ? disk.get("touchButtonProfiles") : disk.get("phoneButtonProfiles");
+    assert.equal(other.buttons.gas.travel, 80);
+  });
+}
+
+test("migrate() is idempotent and leaves an already-forked phone map alone", () => {
+  const { PT, sets } = bootFork(true);
+  PT.migrate(); PT.migrate();
+  assert.equal(sets.length, 1);
+});
+
+test("building the driving buttons (watchButtonProfile) forks before any import can edit the shared map", () => {
+  const { PT, disk, sets } = bootFork(false);
+  PT.watchButtonProfile("gas", () => {});
+  assert.equal(sets.length, 1);
+  assert.equal(sets[0][0], "phoneButtonProfiles");
+  disk.set("touchButtonProfiles", { v: 1, buttons: { gas: { travel: 140 } } });   // a settings import writes Touch only
+  assert.equal(disk.get("phoneButtonProfiles").buttons.gas.travel, 80);
+});
+
+test("desktop, no watcher: applying a Screen touch buttons profile forks the phone map before it writes (#10226)", () => {
+  const disk = new Map([["touchButtonProfiles", structuredClone(FORK_SHARED)]]), order = [];
+  const store = { get: (k, d) => disk.has(k) ? JSON.parse(JSON.stringify(disk.get(k))) : d, getStored: k => disk.get(k), subscribe: () => () => {},
+    set: (k, v) => { order.push(k); if (v === undefined) disk.delete(k); else disk.set(k, v); return true; } };
+  const Input = { getPadMap: () => ({}), setPadMap() {}, padPresent: () => false, getKeyMap: () => ({}), setKeyMap() {} };
+  const window = { addEventListener() {}, dispatchEvent() { return true; } };
+  const { dom, editor, model } = boot({ GameStore: { store }, Input, window, Event: class {}, setTimeout, SettingRow: { paint() {} } });
+  const panel = dom.document.createElement("div"); panel.id = "pm-panel-controls"; dom.body.appendChild(panel);
+  disk.set("controlButtonPresets", { v: 1, modes: { touch: [{ id: "profile-1", name: "Long", values: { v: 1, buttons: { gas: { travel: 140 } } } }] } });
+  editor.mountControls(store);
+  const fold = dom.byId("pm-button-profiles");
+  const profileSelect = fold.querySelectorAll("select").at(-1);
+  profileSelect.value = "profile-1"; profileSelect.onchange();
+  fold.querySelectorAll("button").find(b => b.textContent === "Apply").onclick();
+  assert.deepEqual(order.filter(k => k !== "controlButtonPresets").slice(0, 2), ["phoneButtonProfiles", "touchButtonProfiles"], "fork first");
+  assert.equal(disk.get("touchButtonProfiles").buttons.gas.travel, 140);
+  const phoneRead = model.normalizeProfiles(store.get("phoneButtonProfiles", null));   // responseMode("phone").read
+  assert.notEqual(phoneRead, null);
+  assert.equal(phoneRead.buttons.gas.travel, 80, "the phone keeps the pre-apply map");
+});

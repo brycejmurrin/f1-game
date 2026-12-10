@@ -1011,7 +1011,7 @@ const WGX = (function () {
     let /** @type {ReturnType<typeof WGXPost.init> | null} */ PST = null;   // WGXPost.init — post pipeline build
 
     // Shadow-pass objects.
-    let envCubeView = null, ssrView = null;   // env-probe cube + SSR placeholders until their passes run
+    let envCubeView = null, ssrView = null, _ssrPlaceView = null;   // env-probe cube + SSR placeholders until their passes run
     let _ssrReady = false;   // SSR flips true once its pass runs (env reflection is analytic-sky — no probe gate needed)
     //   so lacquered car paint mirrors the actual surroundings when the CAR ENV
     //   REFLECTION tuner is on. Off by default (carEnvCube=0 ⇒ analytic sky only). ──
@@ -1273,7 +1273,7 @@ const WGX = (function () {
       envCubeView = _envPlaceView;
       const _ssrPlace = device.createTexture({ size: [1, 1], format: SCENE_FORMAT,
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
-      ssrView = _ssrPlace.createView();
+      ssrView = _ssrPlaceView = _ssrPlace.createView();
 
       _dirtView = _makeDirtView();
 
@@ -2403,7 +2403,10 @@ const WGX = (function () {
         ssaoTex = null; godrayTex = null; ssaoBlurTex = null; godrayBlurTex = null;
         ldrTex = null; ssrTex = null;
         ssaoView = null; godrayView = null; ssaoBlurView = null; godrayBlurView = null;
-        ldrView = null;
+        // ssrView may be the old ssrTex's view: back to the 1×1 placeholder, and
+        // drop the frame groups built on it, so a failed follow-up alloc binds nothing destroyed.
+        ldrView = null; ssrView = _ssrPlaceView;
+        frameBindGroup = null; _envFrameBG = null; _activeFrameBG = null;
         bloomLv = []; bloomDownUBO = []; bloomUpUBO = [];
         bloomDownBG = []; bloomUpBG = [];
         ssaoBG = null; ssaoBlurSrcBG = null; ssaoBlurDstBG = null;
@@ -3995,6 +3998,9 @@ const WGX = (function () {
       // face view to beginRenderPass, and the throw escaped past envFaceEnd —
       // leaving frame.viewProj/eye/cullDist on the probe camera for good.
       if (!envFaceViews) return null;
+      // A shrink that freed the targets and failed to realloc dropped the frame groups
+      // (they named the freed SSR view): refuse; game.js retries the face.
+      if (!_envFrameBG) return null;
       _passSamples = 1;
       const F = ENV_FACES[face];
       _envTgt[0] = eye[0] + F[0][0]; _envTgt[1] = eye[1] + F[0][1]; _envTgt[2] = eye[2] + F[0][2];
@@ -4125,6 +4131,7 @@ const WGX = (function () {
       // litPass/encoder set = begin() already ran this frame (or a probe face
       // is open): refuse rather than steal the pass.
       if (_lost || WGX_MINIMAL || _mirDead || !skyPipeline || litPass || encoder) return false;
+      if (!frameBindGroup) return false;   // a shrink freed the targets and the realloc failed
       w = Math.max(16, Math.min(1024, w | 0)); h = Math.max(8, Math.min(512, h | 0));
       const lv = _mirLevels(w, h);
       if (!mirTex || w !== mirW || h !== mirH || lv > mirTex.mipLevelCount) {

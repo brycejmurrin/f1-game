@@ -448,8 +448,10 @@ const SaveMigrate = (function () {
     const pending = [[a, b]];
     while (pending.length) {
       const [left, right] = pending.pop();
-      if (left === right) continue;
+      if (Object.is(left, right) || left === right) continue;
       if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+      // {} and [] have the same key count; an array only matches an array (#10224 C18).
+      if (Array.isArray(left) !== Array.isArray(right)) return false;
       const keys = Object.keys(left);
       if (keys.length !== Object.keys(right).length) return false;
       for (const key of keys) {
@@ -516,8 +518,8 @@ const SaveMigrate = (function () {
     drop: Object.freeze({ opts: Object.freeze([0, 2, 3]) }),
   });
 
-  // tallyOf is migration-only (cleanTally); Career.tallyOf owns the live save.
-  return { migrateCareer, migrateSeasonPoints, remapPoints, roundMap, finishMap, CAREER_V,
+  // tallyOf derives a tally from history (cleanTally, and Career.tallyOf's fallback for a career without one, #10224 C17).
+  return { migrateCareer, tallyOf, migrateSeasonPoints, remapPoints, roundMap, finishMap, CAREER_V,
            careerVersion,cloneJson,SEASON_FIELDS, SEASON_BACKUP_KEYS, SEASON_CONFIG, SEASON_ID_RE,
            validateCareerSave, sameSeasonValue, recoverySeasonAlias,
            LIMITS: Object.freeze({ TDEV_MAX: TDEV_LIMIT, DEV_MAX: DEV_LIMIT, EXP_MAX: EXP_LIMIT, MONEY_MAX, SALARY_MAX, FACILITY_MAX: FACILITY_LIMIT, BONUS_MAX, YEARS_MAX, BUDGET_LVL_MAX, PAID_SPONSORS_MAX, YEAR_MIN, YEAR_MAX }) };

@@ -120,10 +120,11 @@ const LampChunks = (function () {
     let total = 0;
     for (let c = 0; c < nc; c++) {
       const src = full.lists[c], m = Math.min(cap, src.length);
-      // slice(), not subarray(): a view would share the full bake's buffer, so
-      // any consumer writing through it would corrupt the master copy. m <= cap
+      // slice(), not subarray() and not src itself (even at full length, #10216): a
+      // view or the master would share the full bake's buffer, so any consumer
+      // writing through it would corrupt the master copy. m <= cap
       // (CAP 24, or HI_CHUNK 48 under an EXTREME `lightsHi` TLX boot; #9145 row 6).
-      lists[c] = m === src.length ? src : src.slice(0, m);
+      lists[c] = src.slice(0, m);
       total += m;
     }
     const concat = new Uint32Array(total);

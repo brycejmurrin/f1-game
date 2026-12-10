@@ -191,17 +191,21 @@ const PedalTravel = (function () {
   const memoryListeners = new Set();
   const store = () => typeof GameStore !== "undefined" ? GameStore.store : null;
   const profileKey = () => typeof document !== "undefined" && document.documentElement?.hasAttribute?.("data-phone-controller") ? PHONE_KEY : KEY;
+  // Unforked, the phone reads the old shared map; migrate() forks it once, at init or before the first edit (#10226).
+  const unforked = s => s.getStored && s.getStored(PHONE_KEY) === undefined;
+  const inheritedPhone = s => ({ ...(normalizeProfiles(s.get(KEY, null)) ?? EMPTY_PHONE), inherited: true });
+  function migrate() {
+    const s = store();
+    if (s && unforked(s)) s.set(PHONE_KEY, inheritedPhone(s), { migration: true });
+  }
   function saved() {
     const s = store();
     if (!s) return memory;
-    // Fork the old shared responses before the first edit on either surface.
-    if (s.getStored && s.getStored(PHONE_KEY) === undefined) {
-      const shared = normalizeProfiles(s.get(KEY, null)) ?? EMPTY_PHONE;
-      s.set(PHONE_KEY, { ...shared, inherited: true }, { migration: true });
-    }
-    return s.get(profileKey(), null);
+    const key = profileKey();
+    return key === PHONE_KEY && unforked(s) ? inheritedPhone(s) : s.get(key, null);
   }
   function writeProfiles(value) {
+    migrate();
     const key = profileKey(), s = store();
     const durable = s ? s.set(key, key === KEY ? value ?? undefined : value ?? EMPTY_PHONE) : false;
     if (!s) memory = value;
@@ -261,6 +265,7 @@ const PedalTravel = (function () {
     return (start * (1 - fraction) + end * fraction) / 100;
   }
   function watchButtonProfile(id, callback) {
+    migrate();
     const refresh = () => callback(buttonProfile(id));
     refresh();
     if (store()?.subscribe) return store().subscribe(change => {
@@ -279,7 +284,7 @@ const PedalTravel = (function () {
     return buttonProfile(id);
   }
 
-  return { raceButtons, phoneButtons, colors, directions, DEAD_PX, DEAD_ZONES, TRAVEL_PX, MIN, RAMP_PX, ease, arrive, level, advance, startPercent, buildOnHold, normalizeProfiles, buttonOverrides, buttonProfile, contactProfile, sliderLevel, sliderEntry,
+  return { migrate, raceButtons, phoneButtons, colors, directions, DEAD_PX, DEAD_ZONES, TRAVEL_PX, MIN, RAMP_PX, ease, arrive, level, advance, startPercent, buildOnHold, normalizeProfiles, buttonOverrides, buttonProfile, contactProfile, sliderLevel, sliderEntry,
     watchButtonProfile, setButtonProfile, resetButtonProfile: id => setButtonProfile(id, null) };
 })();
 Object.freeze(PedalTravel);
