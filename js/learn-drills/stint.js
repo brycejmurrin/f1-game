@@ -51,18 +51,11 @@ const StintDrill = (function () {
     return num / den;
   }
 
-  function keepSaved(G, apply) {
-    const st = G.store, had = st && st.get ? st.get("tyreWear", undefined) : undefined;
-    apply();
-    if (!st) return;
-    if (had === undefined) { if (st.rawDel) st.rawDel("tyreWear"); } else if (st.set) st.set("tyreWear", had);
-  }
   function stage(G) {
-    const previous = G.raceTyreWear;
-    if (previous !== "real") keepSaved(G, () => { G.raceTyreWear = "real"; });
+    const unwear = SimDrill.stageRealWear(G);
     return () => {
       teardown(G);
-      if (G.raceTyreWear !== previous) keepSaved(G, () => { G.raceTyreWear = previous; });
+      unwear();
     };
   }
   function teardown(G) {
