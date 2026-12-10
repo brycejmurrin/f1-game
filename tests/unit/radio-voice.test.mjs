@@ -61,6 +61,7 @@ function load({ api = true, voices = [], stored = {}, fx = true } = {}) {
   ctx.window = api ? { speechSynthesis: synth, SpeechSynthesisUtterance: function (t) { this.text = t; } } : {};
   ctx.GameAudio = { setRadioDuck() {} };
   withM4(ctx);
+  vm.runInContext(read("js/audio/signal.js"), ctx, { filename: absSrc("js/audio/signal.js") });
   if (fx) vm.runInContext(read("js/audio/radio-fx.js"), ctx, { filename: absSrc("js/audio/radio-fx.js") });
   vm.runInContext(read("js/audio/radio-squelch.js"), ctx, { filename: absSrc("js/audio/radio-squelch.js") });
   vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
