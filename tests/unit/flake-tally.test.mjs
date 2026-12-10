@@ -369,7 +369,7 @@ test("upsertIssue rewrites the open marker issue, else creates one with the flak
   } finally { setFlakeTallyTestHooks(); }
 });
 
-const row = (spec, branches, fails = 1) => ({ test: "t", spec, fails, flakyPasses: 0, runsSeen: fails, lastSeenRunId: 9, branches });
+const row = (spec, branches, fails = 1) => ({ test: "t", spec, fails, flakyPasses: 0, runsSeen: fails, lastSeenRunId: 9, branches, failBranches: fails ? branches : [] });
 
 test("baseRedRows: 3 unrelated branches, or 2 with a train, is a red on the base; one branch's red and a retry-pass are not", () => {
   const rows = [
@@ -766,9 +766,9 @@ test("#9848: a quota-deferred or incomplete success does not replace the last co
     { run: run(7, 2, 6), jobs: [receiptJob("success")] },                   // complete in attempt 2
   ] });
   const { r } = await runBaseRed(f);
-  const urls = f.calls.map((c) => c[1]);
-  assert.ok(urls.some((u) => /runs\/9\/attempts\/1\/jobs/.test(u)) && urls.some((u) => /runs\/8\/attempts\/2\/jobs/.test(u)));
-  assert.ok(urls.some((u) => /runs\/7\/attempts\/2\/jobs/.test(u)), "the receipt is read from the run's own attempt");
+  const attempts = f.calls.map((c) => new URL(c[1]).pathname.split("/actions/")[1] ?? "").filter((u) => u.endsWith("/jobs") && u.includes("/attempts/"));
+  assert.deepEqual(attempts, ["runs/9/attempts/1/jobs", "runs/8/attempts/2/jobs", "runs/7/attempts/2/jobs"],
+    "newest first, each receipt read from the run's own attempt, stopping at the first complete one");
   assert.ok(r.hours >= 7 && r.hours < 7.1, `6 h since run 7 + 1 h overlap, not 2 h since the no-op run 9 (got ${r.hours})`);
   // no receipt anywhere (runs from before the receipt step): the fallback window
   const g = baseRedFixture({ receiptRuns: [{ run: run(5, 1, 1), jobs: [{ name: "tally", steps: [{ name: "Tally the failed runs", conclusion: "success" }] }] }] });
@@ -823,4 +823,28 @@ test("#9848: flake-tally.yml gates the receipt step on the tool's complete outpu
     assert.equal(r.status, 0, r.stderr);
     assert.equal(fs.readFileSync(path.join(dir, "out"), "utf8"), "", "a quota-deferred run leaves the receipt step skipped");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ── #9848 m2: first-try thresholds count fail branches only ───────────────
+test("#9848: a PR failure plus a deploy retry-pass is not a base-red suspect; a PR failure plus a deploy failure is", () => {
+  const ev = (kind, branch, runId) => ({ spec: "tests/specs/menu-keyboard.spec.js", title: "esc", kind, runId, branch });
+  const mixed = tallyEvents([ev("fail", "cursor/a", 1), ev("flaky", DEPLOY_BRANCH, 2)]);
+  assert.deepEqual([mixed[0].fails, mixed[0].flakyPasses, mixed[0].branches.length, mixed[0].failBranches], [1, 1, 2, ["cursor/a"]],
+    "both branches stay attributed for display; only the red one counts as a fail branch");
+  assert.deepEqual(baseRedRows(mixed), []);
+  const hard = baseRedRows(tallyEvents([ev("fail", "cursor/a", 1), ev("fail", DEPLOY_BRANCH, 2)]));
+  assert.equal(hard.length, 1);
+  assert.equal(hard[0].reason, `failed first-try on 2 branches including a train (${[DEPLOY_BRANCH, "cursor/a"].sort().join(", ")})`);
+});
+
+test("#9848: one fail plus two retry-only branches is no three-fail-branch proposal; two retry-passes still meet their own threshold", () => {
+  const ev = (kind, branch, runId) => ({ spec: "tests/specs/hud-layout.spec.js", title: "u", kind, runId, branch });
+  const rows = tallyEvents([ev("fail", "p", 1), ev("flaky", "q", 2), ev("flaky", "r", 3)]);
+  assert.equal(rows[0].branches.length, 3);
+  assert.deepEqual(proposeRows(rows, { flakyRuns: 3 }), [], "three branches, but only one stayed red");
+  const p = proposeRows(rows);
+  assert.equal(p.length, 1);
+  assert.equal(p[0].reason, "passed only on retry in 2 run(s)", "the retry rule proposes it on its own evidence");
+  assert.equal(formatBaseRedBody(baseRedRows([{ ...rows[0], failBranches: ["p", "q", "r"] }]), { now: new Date(0) }).split("\n").find((l) => l.startsWith("| u |")),
+    "| u | tests/specs/hud-layout.spec.js | 1 | 3 | 3 |", "the base-red table counts fail branches");
 });

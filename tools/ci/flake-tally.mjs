@@ -89,7 +89,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const API = API_ROOT;
 
 /** @typedef {{ spec: string, title: string, kind: "fail"|"flaky", runId: number|string, branch?: string }} FlakeEvent */
-/** @typedef {{ test: string, spec: string, fails: number, flakyPasses: number, runsSeen: number, lastSeenRunId: number|string, branches: string[] }} TallyRow */
+/** `branches`: every branch the test failed first-try or passed only on retry on (display); `failBranches`: only the
+ *  branches where it stayed red (#9848 m2: the first-try failure thresholds count these, never a retry-pass). */
+/** @typedef {{ test: string, spec: string, fails: number, flakyPasses: number, runsSeen: number, lastSeenRunId: number|string, branches: string[], failBranches: string[] }} TallyRow */
 
 // ── pure parsers (unit-tested) ─────────────────────────────────────────────
 
@@ -288,7 +290,7 @@ export function tallyEvents(events) {
     const key = JSON.stringify([e.spec, e.title]);
     let row = map.get(key);
     if (!row) {
-      row = { spec: e.spec, title: e.title, fails: 0, flakyPasses: 0, runs: new Set(), branches: new Set(), last: e.runId };
+      row = { spec: e.spec, title: e.title, fails: 0, flakyPasses: 0, runs: new Set(), branches: new Set(), failBranches: new Set(), last: e.runId };
       map.set(key, row);
     }
     if (e.kind === "flaky") row.flakyPasses++;
@@ -296,6 +298,7 @@ export function tallyEvents(events) {
     else continue;
     row.runs.add(String(e.runId));
     if (e.branch) row.branches.add(String(e.branch));
+    if (e.branch && e.kind === "fail") row.failBranches.add(String(e.branch));
     // Prefer the numerically newer run id when both are numbers.
     const a = Number(row.last);
     const b = Number(e.runId);
@@ -314,6 +317,7 @@ export function tallyEvents(events) {
     runsSeen: r.runs.size,
     lastSeenRunId: r.last,
     branches: [...r.branches].sort(),
+    failBranches: [...r.failBranches].sort(),
   }));
   rows.sort((a, b) =>
     (b.fails + b.flakyPasses) - (a.fails + a.flakyPasses)
@@ -333,10 +337,10 @@ export function tallyEvents(events) {
  * @param {TallyRow[]} rows
  */
 export function proposeRows(rows, { flakyRuns = PROPOSE_FLAKY_RUNS, failBranches = PROPOSE_FAIL_BRANCHES } = {}) {
-  return (rows || []).filter((r) => r.flakyPasses >= flakyRuns || (r.branches || []).length >= failBranches)
+  return (rows || []).filter((r) => r.flakyPasses >= flakyRuns || (r.failBranches || []).length >= failBranches)
     .map((r) => ({ ...r, reason: r.flakyPasses >= flakyRuns
       ? `passed only on retry in ${r.flakyPasses} run(s)`
-      : `failed first-try on ${r.branches.length} branches (${r.branches.slice(0, 4).join(", ")})` }));
+      : `failed first-try on ${r.failBranches.length} branches (${r.failBranches.slice(0, 4).join(", ")})` }));
 }
 
 /**
@@ -350,18 +354,18 @@ export function proposeRows(rows, { flakyRuns = PROPOSE_FLAKY_RUNS, failBranches
  */
 export function baseRedRows(rows, { deployBranch = DEPLOY_BRANCH, branches = BASE_RED_BRANCHES } = {}) {
   return (rows || []).filter((r) => {
-    const b = r.branches || [];
+    const b = r.failBranches || [];
     return r.fails > 0 && (b.length >= branches || (b.length >= 2 && b.includes(deployBranch)));
-  }).map((r) => ({ ...r, reason: `failed first-try on ${r.branches.length} branches${r.branches.includes(deployBranch) ? " including a train" : ""} (${r.branches.slice(0, 4).join(", ")})` }));
+  }).map((r) => ({ ...r, reason: `failed first-try on ${r.failBranches.length} branches${r.failBranches.includes(deployBranch) ? " including a train" : ""} (${r.failBranches.slice(0, 4).join(", ")})` }));
 }
 
 export function formatBaseRedBody(suspects, { runsExamined = 0, hours = BASE_RED_HOURS, now = new Date() } = {}) {
   const lines = [BASE_RED_MARKER, "",
     `Specs that failed first-try on unrelated branches in the last ${hours} h, read ${now.toISOString().slice(0, 16)}Z (${runsExamined} failed ci.yml / pages.yml runs). ` +
     "Two or more branches including a train, or three or more branches, is a red on the base, not on any one diff: look at the deploy branch before fixing a PR.",
-    "", "| test | spec | fails | branches | last seen run id |", "|---|---|---|---|---|"];
+    "", "| test | spec | fails | fail branches | last seen run id |", "|---|---|---|---|---|"];
   for (const r of suspects.slice(0, 30)) {
-    lines.push(`| ${r.test.replace(/\|/g, "\\|")} | ${r.spec} | ${r.fails} | ${(r.branches || []).length} | ${r.lastSeenRunId} |`);
+    lines.push(`| ${r.test.replace(/\|/g, "\\|")} | ${r.spec} | ${r.fails} | ${(r.failBranches || []).length} | ${r.lastSeenRunId} |`);
   }
   lines.push("", "Advisory only: this issue and its `base-red` label block nothing. It is rewritten every 2 h and closed when no spec qualifies. Daily detail: the `Flaky tests (daily tally)` issue.");
   return lines.join("\n");
@@ -506,12 +510,12 @@ export function formatIssueBody(rows, { runsExamined = 0, days = DEFAULT_DAYS, p
   const lines = [ISSUE_MARKER, "",
     `Every FAILED \`ci.yml\` and \`pages.yml\` run of the last ${days} day(s), read ${now.toISOString().slice(0, 16)}Z: **${runsExamined}** runs (a green run holds no unquarantined flake under APEX_FAIL_ON_FLAKY=1; cancelled runs skipped; at most ${MAX_ALL_RUNS}).`,
     ...(unread ? [`**Partial read:** ${unread} run(s) or run-list page(s) were not read in full (notes in the workflow log), so this table is not an exhaustive scan of the window.`] : []),
-    "A row is a test that failed first-try or passed only on retry; `branches` says on how many PR branches it failed, so a red that follows the test shows up and a branch's own regression does not.",
+    "A row is a test that failed first-try or passed only on retry; `fail branches` says on how many branches it stayed red (a retry-pass is not counted there), so a red that follows the test shows up and a branch's own regression does not.",
     "",
-    "| test | spec | fails | flaky-passes | runs seen | branches | last seen run id |",
+    "| test | spec | fails | flaky-passes | runs seen | fail branches | last seen run id |",
     "|---|---|---|---|---|---|---|"];
   for (const r of rows.slice(0, 60)) {
-    lines.push(`| ${r.test.replace(/\|/g, "\\|")} | ${r.spec} | ${r.fails} | ${r.flakyPasses} | ${r.runsSeen} | ${(r.branches || []).length} | ${r.lastSeenRunId} |`);
+    lines.push(`| ${r.test.replace(/\|/g, "\\|")} | ${r.spec} | ${r.fails} | ${r.flakyPasses} | ${r.runsSeen} | ${(r.failBranches || []).length} | ${r.lastSeenRunId} |`);
   }
   if (!rows.length) lines.push("| (no failures or retries in the window) | | | | | | |");
   lines.push("", `## Proposed quarantine rows (${proposals.length})`, "");
