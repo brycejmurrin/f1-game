@@ -214,14 +214,14 @@ const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/t
 const TSL = THREE.TSL;
 for (const f of ["js/render/three/tsl-chunks.js", "js/render/three/tsl-sky.js"]) vm.runInThisContext(read(f), { filename: absSrc(f) });
 
-async function skyShader(lang, { atmo }) {
+async function skyShader(lang, { atmo, vol = false }) {
   const fg = makeFakeGL();
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   const had = globalThis.GfxQuality;
   try {
     await renderer.init();
     renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });   // the WGSL builder asks; fake GL lacks it
-    if (atmo) globalThis.GfxQuality = { feature: (n) => n === "skyAtmo" };
+    if (atmo || vol) globalThis.GfxQuality = { feature: (n) => (atmo && n === "skyAtmo") || (vol && n === "cloudsVol") };
     const sky = globalThis.TLXShaders.sky(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL), cache: true });
     const mat = new THREE.MeshBasicNodeMaterial();
     mat.colorNode = sky.node;
@@ -257,4 +257,20 @@ for (const lang of ["WGSL", "GLSL"]) test(`skyAtmo: the sky node builds in ${lan
     } finally { delete globalThis.GfxQuality; }
   })();
   assert.equal(forcedOff, false, "ctx.atmo === false wins over the feature");
+});
+
+// #10301 m3: the cloudsVol march's silver lining raised the loop-invariant sun dot to the 6th power on every one of the
+// VOL_N steps. Built through three's real GLSL builder, the layouted apexSkyCloudVol body now takes that pow before its
+// step loop and none inside it.
+test("cloudsVol: apexSkyCloudVol computes pow(sd, 6.0) once, before its step loop", async () => {
+  const { src } = await skyShader("GLSL", { atmo: false, vol: true });
+  const at = src.search(/vec4 apexSkyCloudVol\s*\(/);
+  assert.ok(at >= 0, "the layouted cloud-volume function is emitted");
+  const loop = src.indexOf("for (", at);
+  let i = src.indexOf("{", loop), depth = 0, end = -1;
+  for (; i < src.length; i++) { if (src[i] === "{") depth++; else if (src[i] === "}" && --depth === 0) { end = i; break; } }
+  assert.ok(loop > at && end > loop, "a step loop with a closed body");
+  const pow6 = (s) => (s.match(/pow\( [^,()]+, 6\.0 \)/g) || []).length;
+  assert.equal(pow6(src.slice(loop, end)), 0, "no 6th power inside the step loop");
+  assert.equal(pow6(src.slice(at, loop)), 1, "the 6th power is taken once, before the loop");
 });

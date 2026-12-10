@@ -91,13 +91,13 @@ test("WET_ON is tied to the tyre model: puddles show before standing water bites
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/physics/tyre-model.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const T = vm.runInContext("TyreModel", ctx);
-  assert.equal(T.AQUA_WET, T.RAIN, "standing water starts on the full-wet line");
-  assert.ok(K.WET_ON > T.WET_ROAD, `WET_ON ${K.WET_ON} sits above the wet-road line ${T.WET_ROAD}`);
-  assert.ok(K.WET_ON < T.AQUA_WET, `WET_ON ${K.WET_ON} leads the aquaplaning line ${T.AQUA_WET}`);
+  assert.equal(T._t.AQUA_WET, T.RAIN, "standing water starts on the full-wet line");
+  assert.ok(K.WET_ON > T._t.WET_ROAD, `WET_ON ${K.WET_ON} sits above the wet-road line ${T._t.WET_ROAD}`);
+  assert.ok(K.WET_ON < T._t.AQUA_WET, `WET_ON ${K.WET_ON} leads the aquaplaning line ${T._t.AQUA_WET}`);
   assert.equal(K.WET_FULL, 1, "puddles fully grown where aquaDepth reaches 1");
   // At the aquaplaning onset the pools are already visible somewhere on the ribbon edge.
   let seen = 0;
-  for (let i = 0; i < 400; i++) seen = Math.max(seen, P.mask(i * 3.7 - 600, i * -2.3 + 140, { wetness: T.AQUA_WET, lat: 1, downhill: 0.2 }));
+  for (let i = 0; i < 400; i++) seen = Math.max(seen, P.mask(i * 3.7 - 600, i * -2.3 + 140, { wetness: T._t.AQUA_WET, lat: 1, downhill: 0.2 }));
   assert.ok(seen > 0, "puddles are visible at AQUA_WET");
 });
 

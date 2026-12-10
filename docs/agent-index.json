@@ -1926,6 +1926,7 @@
         "tests/unit/driving-cues.test.mjs",
         "tests/unit/dualsense-polish.test.mjs",
         "tests/unit/editor-workspace.test.mjs",
+        "tests/unit/fire-tv.test.mjs",
         "tests/unit/garage-defaults.test.mjs",
         "tests/unit/grip-steer.test.mjs",
         "tests/unit/hud-arrange-create.test.mjs",
@@ -5931,6 +5932,11 @@
       "path": "js/ui/pause-opts.js",
       "global": "PauseOpts",
       "roster": "tag"
+    },
+    {
+      "path": "js/ui/photo-frame-editor.js",
+      "global": "PhotoFrameEditor",
+      "roster": "LAZY_UI_PRESETS"
     },
     {
       "path": "js/ui/photo-library.js",

@@ -3,6 +3,19 @@
 
 var GameAudioRadioFx = (function () {
   const RADIO_LO = 300, RADIO_HI = 3400;
+  // Courtesy-figure notes per channel: [hz, seconds, level], played back to back.
+  // RADIO_CH below plays them; leadS() is their one length, which the voice waits out
+  // (js/audio/radio-voice.js RADIO_LEAD_S / CONTROL_LEAD_S read it, #10298 m1).
+  const TUNES = Object.freeze({
+    control: Object.freeze([[991, 0.10, 1], [1184, 0.12, 0.9]]),
+    radio: Object.freeze([[1055, 0.105, 0.75], [775, 0.09, 1], [1184, 0.09, 0.85], [991, 0.11, 0.95]]),
+  });
+  /** Seconds `channel`'s courtesy figure runs at full level (0.03 s attack + its notes); 0 for no tune. */
+  function leadS(channel) {
+    const tune = TUNES[channel];
+    if (!Array.isArray(tune)) return 0;
+    return 0.03 + tune.reduce((a, n) => a + (n && n[1] > 0 ? n[1] : 0), 0);
+  }
   function create(host, signal) {
     /* ── TEAM RADIO FX: THE FRAME AROUND THE VOICE ──────────────────────────
      *
@@ -43,10 +56,8 @@ var GameAudioRadioFx = (function () {
     const RADIO_CH = Object.freeze({
       // `tune` is [hz, seconds, level] per note, played back to back. See the
       // COURTESY TONE block above for where the engineer's four notes come from.
-      control: { click: 0.05, hiss: 0.012, tail: 0,    hi: 4200,    toneAmp: 0.030,
-        tune: [[991, 0.10, 1], [1184, 0.12, 0.9]] },
-      radio:   { click: 0.09, hiss: 0.030, tail: 0.13, hi: RADIO_HI, toneAmp: 0.038,
-        tune: [[1055, 0.105, 0.75], [775, 0.09, 1], [1184, 0.09, 0.85], [991, 0.11, 0.95]] },
+      control: { click: 0.05, hiss: 0.012, tail: 0,    hi: 4200,    toneAmp: 0.030, tune: TUNES.control },
+      radio:   { click: 0.09, hiss: 0.030, tail: 0.13, hi: RADIO_HI, toneAmp: 0.038, tune: TUNES.radio },
     });
     const RADIO_FX_MAX = 1.5;
     let radioFx = 1;        // the player's level; 0 is off
@@ -462,8 +473,8 @@ var GameAudioRadioFx = (function () {
         const ch = RADIO_CH[channel];
         if (channel === "radio" && !RADIO_PRESETS[radioPreset].cue) return 0;
         // No sting without SOUND EFFECTS: radioSting returns false there, so no lead-in is budgeted (#6903 row 5).
-        if (!ch || radioFx <= 0 || !host.sfxOk() || !Array.isArray(ch.tune)) return 0;
-        return 0.03 + ch.tune.reduce((a, n) => a + (n && n[1] > 0 ? n[1] : 0), 0);
+        if (!ch || radioFx <= 0 || !host.sfxOk()) return 0;
+        return leadS(channel);
       },
       radioFxMax: () => RADIO_FX_MAX,
       resetContext() {
@@ -477,6 +488,6 @@ var GameAudioRadioFx = (function () {
   }
   // No WATCH media player: real team radio in WATCH is caption-only (docs/DECISIONS.md
   // D-032); the broadcast recordings are never fetched or played.
-  return { create, RADIO_LO, RADIO_HI };
+  return { create, leadS, RADIO_LO, RADIO_HI };
 })();
 Object.freeze(GameAudioRadioFx);

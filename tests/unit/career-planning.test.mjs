@@ -115,3 +115,13 @@ test("factory() skips the next era's banned ids while the open era is live", () 
   assert.equal(CareerPlanning.STAKE, 50);
   assert.ok(quote.count < naive);
 });
+
+test("#10290 C7: a string or junk proposedWages gives a finite cash projection", () => {
+  const { planning } = bootPlanning({ flavour: "myteam", money: 1000 });
+  for (const w of ["abc", "250", {}, NaN]) {
+    const cash = planning.cash(0, w);
+    for (const [k, v] of Object.entries(cash)) if (typeof v === "number") assert.ok(Number.isFinite(v), `${k} for ${String(w)}`);
+  }
+  assert.deepEqual(planning.cash(0, "250"), planning.cash(0, 250), "a numeric string is its number");
+  assert.deepEqual(planning.cash(0, "abc"), planning.cash(0, 0), "junk is no wages");
+});

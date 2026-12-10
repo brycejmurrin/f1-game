@@ -137,3 +137,39 @@ test("#6835 timed practice with a TBC race time still emits the all-day Race (ti
   assert.deepEqual(props(out, "SUMMARY").sort(), ["SUMMARY:X · Practice 1", "SUMMARY:X · Race (time TBC)"]);
   assert.deepEqual(props(out, "DTSTART").sort(), ["DTSTART:20260313T013000Z", "DTSTART;VALUE=DATE:20260315"]);
 });
+
+// #10221 D5: the tab falls back to LAST season until the new calendar is published, so the whole-season
+// calendar is named from the exported races, never today's year.
+test("#10221 a 2026 schedule exported in 2027 names the calendar 2026", () => {
+  const RealDate = vm.runInContext("Date", ctx);
+  const clock = vm.runInContext(`(function (now) {
+    const D = Date;
+    function Fake(...a) { return a.length ? new D(...a) : new D(now); }
+    Fake.now = () => now; Fake.UTC = D.UTC; Fake.parse = D.parse; Fake.prototype = D.prototype;
+    return Fake;
+  })`, ctx)(Date.parse("2027-01-01T08:00:00Z"));
+  vm.runInContext("(D) => { globalThis.Date = D; }", ctx)(clock);
+  try {
+    assert.equal(vm.runInContext("new Date().getFullYear()", ctx), 2027, "the fake clock reads 2027");
+    const name = I.calName([CONVENTIONAL, SPRINT, DATE_ONLY], true);
+    assert.equal(name, "F1 2026 · Apex 26");
+    assert.deepEqual(props(I.build([CONVENTIONAL, SPRINT], { name }), "X-WR-CALNAME"), ["X-WR-CALNAME:F1 2026 · Apex 26"]);
+    assert.equal(I.calName([SPRINT], false), "São Paulo Grand Prix", "a weekend export is named for its race");
+  } finally {
+    vm.runInContext("(D) => { globalThis.Date = D; }", ctx)(RealDate);
+  }
+});
+
+// #10221 D6: 2020 ran two rounds each at Red Bull Ring, Silverstone and Bahrain; a year+circuit UID
+// made a calendar app merge each pair into one event.
+test("#10221 two rounds at one circuit in a season get distinct UIDs", () => {
+  const a = { round: 1, circuitId: "red_bull_ring", name: "Austrian Grand Prix", date: "2020-07-05" };
+  const b = { round: 2, circuitId: "red_bull_ring", name: "Styrian Grand Prix", date: "2020-07-12" };
+  const season = props(I.build([b, a], { now: NOW }), "UID");
+  assert.equal(new Set(season).size, season.length, season.join(" "));
+  assert.deepEqual(season.sort(), ["UID:2020-c-red_bull_ring-2-r@apex26", "UID:2020-c-red_bull_ring-r@apex26"]);
+  // A one-weekend export of the second race keys it as the season export does.
+  assert.deepEqual(props(I.build([b], { now: NOW, season: [a, b] }), "UID"), ["UID:2020-c-red_bull_ring-2-r@apex26"]);
+  // A single race at its circuit keeps the plain UID (already-imported calendars still update).
+  assert.deepEqual(props(I.build([a], { now: NOW, season: [a, b] }), "UID"), ["UID:2020-c-red_bull_ring-r@apex26"]);
+});

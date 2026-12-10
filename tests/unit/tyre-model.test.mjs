@@ -45,7 +45,17 @@ function load() {
   }
   return { T: vm.runInContext("TyreModel", ctx), Parts: vm.runInContext("Parts", ctx) };
 }
+// The step chain in the old keyword form, over the positional helpers (TyreModel._t, #10142).
+function fronts(T) {
+  return {
+    stepTemp: (ts, tb, { load, vFrac, amb, track, life, slide, dt, tread }) => T._t.tempInto([0, 0], ts, tb, load, vFrac, amb, track, life, slide, dt, tread),
+    stepGrain: (grain, { ts, life, slide, dt, tread }) => T._t.grainStep(grain, ts, life, slide, dt, tread),
+    stepBlister: (blister, { tb, life, dt, tread }) => T._t.blisterStep(blister, tb, life, dt, tread),
+    axleShare: (c, aTop) => { const d = T._t.axleTilt(c, aTop); return [1 + d, 1 - d]; },
+  };
+}
 const { T, Parts } = load();
+const { stepTemp, stepGrain, stepBlister, axleShare } = fronts(T);
 const TYRES = Parts.CATALOG.find((c) => c.id === "tyres").options;
 
 test("fitting a set owns explicit tread and rebuilds modifiers without accumulation", () => {
@@ -319,7 +329,7 @@ test("a very short race cannot demand a stop: MIN_LIFE_LAPS floors the stint", (
   // arcade end of the lap ladder becomes a strategy game nobody asked for.
   const s = ctxFor({ laps: 3 }); s.setLevel("real");
   const softest = Math.min(...TYRES.map((o) => o.life));
-  assert.ok(T.lifeLaps(softest, 3) >= T.MIN_LIFE_LAPS,
+  assert.ok(T._t.lifeLaps(softest, 3) >= T.MIN_LIFE_LAPS,
     "the shortest-lived compound over the shortest race is under the stint floor");
   // Driven cleanly — a player who spends the whole blast sideways can still cook
   // a set, and should. The claim is that the DISTANCE alone never demands a stop.
@@ -347,10 +357,10 @@ test("circuit severity scales wear, and is clamped either side", () => {
 test("a set that is GONE costs real grip: the cliff bites, and the floor is a car you nurse home", () => {
   // Reported: "if my tyres give out nothing happens". At a 0.25 cliff and a
   // 0.70 floor, a whole life past the end still gripped at 70 %.
-  assert.ok(T.gripFor(1.5) <= 0.72, `half a life over must cost a quarter of the grip: ${T.gripFor(1.5)}`);
-  assert.equal(T.gripFor(2), T.GRIP_FLOOR);
-  assert.ok(T.GRIP_FLOOR <= 0.6, "a destroyed set is a crawl, not a mild handicap");
-  assert.ok(T.gripFor(1.05) > 0.9, "…while a lap or so over is still survivable");
+  assert.ok(T._t.gripFor(1.5) <= 0.72, `half a life over must cost a quarter of the grip: ${T._t.gripFor(1.5)}`);
+  assert.equal(T._t.gripFor(2), T._t.GRIP_FLOOR);
+  assert.ok(T._t.GRIP_FLOOR <= 0.6, "a destroyed set is a crawl, not a mild handicap");
+  assert.ok(T._t.gripFor(1.05) > 0.9, "…while a lap or so over is still survivable");
 });
 
 test("qualifying runs light, on a set its out-lap has warmed", () => {
@@ -366,7 +376,7 @@ test("qualifying runs light, on a set its out-lap has warmed", () => {
   const race = ctxFor({ laps: 1 }); race.setLevel("real");
   const r = freshCar(race, 0.74, { lap: 1 });
   assert.ok(race.fuelAccelMul(r) < 1, "a 1-lap RACE still starts on its fuel");
-  assert.equal(r.tyreTs, T.T_BLANKET, "…and off the blankets");
+  assert.equal(r.tyreTs, T._t.T_BLANKET, "…and off the blankets");
 });
 
 test("updateCar's shared trMul is the model's tractionMul exactly", () => {
@@ -382,7 +392,7 @@ test("updateCar's shared trMul is the model's tractionMul exactly", () => {
   const model = ctxFor(), car = freshCar(model, 0.74);
   for (const level of ["off", "real"]) {
     model.setLevel(level);
-    for (const wear of [0, 0.15, 0.6, 1, 1.5]) for (const temp of [20, T.T_BLANKET, T.optTemp(0.74), 150])
+    for (const wear of [0, 0.15, 0.6, 1, 1.5]) for (const temp of [20, T._t.T_BLANKET, T.optTemp(0.74), 150])
       for (const grain of [0, 0.4]) for (const blister of [0, 0.7]) {
         Object.assign(car, { tyreWear: wear, tyreTs: temp, tyreGrain: grain, tyreBlister: blister });
         assert.equal(traction(model, T, car), model.tractionMul(car), `${level}: wear ${wear}, temperature ${temp}, grain ${grain}, blister ${blister}`);
@@ -397,14 +407,14 @@ test("ambient temperature follows a weather arc, not the flip of raceWeather", (
               raceWeather: "rain", weatherArc: { from: "dry", to: "rain", t: 0, dur: 300 } };
   const s = T.create(G); s.setLevel("real");
   const c = freshCar(s, 0.74);
-  assert.equal(s.info(c).ambient, T.T_AMBIENT.dry, "the arc has not started: still the dry track");
+  assert.equal(s.info(c).ambient, T._t.T_AMBIENT.dry, "the arc has not started: still the dry track");
   G.weatherArc.t = 150;
   const mid = s.info(c).ambient;
-  assert.ok(Math.abs(mid - (T.T_AMBIENT.dry + T.T_AMBIENT.rain) / 2) < 1e-9, `half way: ${mid}`);
+  assert.ok(Math.abs(mid - (T._t.T_AMBIENT.dry + T._t.T_AMBIENT.rain) / 2) < 1e-9, `half way: ${mid}`);
   G.weatherArc.t = 300;
-  assert.equal(s.info(c).ambient, T.T_AMBIENT.rain);
+  assert.equal(s.info(c).ambient, T._t.T_AMBIENT.rain);
   G.weatherArc = null;
-  assert.equal(s.info(c).ambient, T.T_AMBIENT.rain, "no arc: the race's weather");
+  assert.equal(s.info(c).ambient, T._t.T_AMBIENT.rain, "no arc: the race's weather");
 });
 
 test("lapsLeft: the laps a set has left, at the rate this car has been wearing it", () => {
@@ -435,6 +445,23 @@ test("planLaps plans against the circuit's severity, as the wear does", () => {
   assert.ok(Math.abs(a / n - 1) < 0.05, `planned life must mean the same wear: austria ${a.toFixed(3)} vs neutral ${n.toFixed(3)}`);
 });
 
+test("info().lifeLaps is the planner's life (planLaps), severity and level included (#10142)", () => {
+  // info() reported the nominal lifeLaps(), blind to severity and level: ~2x the plan at Austria (1.97).
+  for (const level of ["real", "light"]) {
+    const s = ctxFor({ laps: 20, severity: 1.97 }); s.setLevel(level);
+    const c = freshCar(s, 0.74);
+    assert.equal(s.info(c).lifeLaps, +s.planLaps(0.74, 20).toFixed(2), `${level}: info ${s.info(c).lifeLaps}`);
+    const nominal = T._t.lifeLaps(0.74, 20) / T._t.LEVELS[level];
+    assert.ok(Math.abs(s.info(c).lifeLaps - nominal / 1.97) < 0.01, `${level}: severity shortens it (${s.info(c).lifeLaps} vs ${nominal})`);
+  }
+  // Wear off: the set lasts the whole race.
+  const off = ctxFor({ laps: 20, severity: 1.97 });
+  assert.equal(off.info(freshCar(off, 0.74)).lifeLaps, 20);
+  // A 5-lap Austria race: the floor comes after severity.
+  const short = ctxFor({ laps: 5, severity: 1.97 }); short.setLevel("real");
+  assert.equal(short.info(freshCar(short, 0.48)).lifeLaps, T.MIN_LIFE_LAPS);
+});
+
 test("the minimum life holds AFTER severity: a 5-lap race at Austria is one set", () => {
   // planLaps and update divided a floored lifeLaps by severity, so at 1.97 a
   // 5-lap race's soft lasted ~1.2 laps — the race MIN_LIFE_LAPS exists to cover.
@@ -460,7 +487,7 @@ test("a 5-lap race on the softest set ends on usable tyres, fuel and all", () =>
 // ── 3. The grip curve ───────────────────────────────────────────────────────
 
 test("grip falls linearly across the stint, then falls off a cliff", () => {
-  const g = T.gripFor;
+  const g = T._t.gripFor;
   assert.equal(g(0), 1, "a fresh set is exactly neutral");
   // Monotone down, and the second half of the life costs the same as the first.
   assert.ok(g(0.5) < g(0) && g(1) < g(0.5));
@@ -468,7 +495,7 @@ test("grip falls linearly across the stint, then falls off a cliff", () => {
   // Past life the knee is much steeper than the line that reached it.
   const inLife = g(0.9) - g(1.0), past = g(1.0) - g(1.1);
   assert.ok(past > inLife * 4, `the cliff (${past.toFixed(4)}) must dwarf the linear slope (${inLife.toFixed(4)})`);
-  assert.ok(g(9) >= T.GRIP_FLOOR, "grip must never fall through the floor");
+  assert.ok(g(9) >= T._t.GRIP_FLOOR, "grip must never fall through the floor");
 });
 
 test("traction loses a smaller share of the same drop than cornering", () => {
@@ -477,7 +504,7 @@ test("traction loses a smaller share of the same drop than cornering", () => {
   // The live path is tractionMul (1 - drop x LONG_SHARE); the test-only longFor
   // twin was removed (#3109 row 15).
   assert.ok(T.LONG_SHARE > 0 && T.LONG_SHARE < 1, `LONG_SHARE ${T.LONG_SHARE} must be a share`);
-  for (const w of [0.5, 1.0, 1.5]) assert.ok(1 - T.gripFor(w) > 0, `wear ${w} costs grip`);
+  for (const w of [0.5, 1.0, 1.5]) assert.ok(1 - T._t.gripFor(w) > 0, `wear ${w} costs grip`);
 });
 
 test("a full tank wears the tyre faster than an empty one", () => {
@@ -496,15 +523,15 @@ test("a full tank wears the tyre faster than an empty one", () => {
 test("fuel runs from a full tank at the start to empty at the flag", () => {
   const s = ctxFor({ laps: 20 }); s.setLevel("real");
   const c = freshCar(s, 0.6);
-  assert.equal(T.fuelFrac(c, 20), 1, "a car on the grid carries a full load");
+  assert.equal(T._t.fuelFrac(c, 20), 1, "a car on the grid carries a full load");
   // `c.lap` counts crossings: 1 through the first lap, 21 at a 20-lap flag.
   // Reading it as laps DONE burned a lap at the start and ran lap 20 empty.
   c.lap = 1;
-  assert.equal(T.fuelFrac(c, 20), 1, "the first lap starts on a full load, not 1/n down");
+  assert.equal(T._t.fuelFrac(c, 20), 1, "the first lap starts on a full load, not 1/n down");
   c.lap = 20;
-  assert.ok(Math.abs(T.fuelFrac(c, 20) - 1 / 20) < 1e-12, "the last lap starts with one lap of fuel, not an empty tank");
+  assert.ok(Math.abs(T._t.fuelFrac(c, 20) - 1 / 20) < 1e-12, "the last lap starts with one lap of fuel, not an empty tank");
   c.lap = 21;
-  assert.equal(T.fuelFrac(c, 20), 0, "a car taking the flag carries none");
+  assert.equal(T._t.fuelFrac(c, 20), 0, "a car taking the flag carries none");
   c.lap = 0;
   const full = s.fuelAccelMul(c);
   c.lap = 21;
@@ -519,9 +546,9 @@ test("a fresh set comes out of blankets BELOW its window — that is the out-lap
   // trade in it (docs/research/TYRE-STRATEGY-DESIGN.md §2.8).
   const s = ctxFor({ laps: 20 }); s.setLevel("real");
   const c = freshCar(s, 0.74);
-  assert.equal(c.tyreTs, T.T_BLANKET, "a fresh set starts at blanket temperature");
+  assert.equal(c.tyreTs, T._t.T_BLANKET, "a fresh set starts at blanket temperature");
   const opt = T.optTemp(0.74);
-  assert.ok(T.T_BLANKET < opt - T.T_WINDOW, "and blanket temperature must be BELOW the window, or there is no out-lap");
+  assert.ok(T._t.T_BLANKET < opt - T.T_WINDOW, "and blanket temperature must be BELOW the window, or there is no out-lap");
   const cold = s.gripMul(c);
   assert.ok(cold < 1, "so a fresh set is down on grip");
   // ...and the size of it is the ~0.4-0.6 s the real thing measures, which at
@@ -536,7 +563,7 @@ test("driving brings a cold set INTO its window, and it then holds there", () =>
   for (let i = 0; i < 120; i++) s.update(c, 1);          // ~2 minutes of racing
   assert.ok(Math.abs(c.tyreTs - opt) < T.T_WINDOW,
     `a raced set must settle inside its window (${c.tyreTs.toFixed(1)} vs ${opt.toFixed(1)} +/- ${T.T_WINDOW})`);
-  assert.ok(s.gripMul(c) > 0.99 * T.gripFor(c.tyreWear), "and pay no temperature penalty there");
+  assert.ok(s.gripMul(c) > 0.99 * T._t.gripFor(c.tyreWear), "and pay no temperature penalty there");
   // Holds: another two minutes must not run away.
   const was = c.tyreTs;
   for (let i = 0; i < 120; i++) s.update(c, 1);
@@ -561,7 +588,7 @@ test("a softer compound switches on faster than a harder one", () => {
   const soft = secsToWindow(0.48), hard = secsToWindow(1.05);
   assert.ok(soft < hard, `a soft must reach its window sooner (${soft}s vs ${hard}s)`);
   assert.ok(Number.isFinite(hard), "and a hard must reach its window at all");
-  assert.ok(T.warmRate(0.48) > T.warmRate(1.05), "the rate itself must run the right way");
+  assert.ok(T._t.warmRate(0.48) > T._t.warmRate(1.05), "the rate itself must run the right way");
 });
 
 test("the bulk lags the surface — which is what tells graining from blistering", () => {
@@ -585,7 +612,7 @@ test("a cold, sliding tyre GRAINS, and graining heals once it is warm again", ()
   for (let i = 0; i < 30; i++) { c.tyreTs = 40; s.update(c, 1); }   // hold it cold
   assert.ok(c.tyreGrain > 0, "cold rubber that is sliding must grain");
   const grained = c.tyreGrain;
-  assert.ok(s.gripMul(c) < T.gripFor(c.tyreWear), "and graining must cost grip");
+  assert.ok(s.gripMul(c) < T._t.gripFor(c.tyreWear), "and graining must cost grip");
   // Warm and settled: it drives itself clean. This is the whole reason graining
   // is a SURFACE state and blistering is not.
   c.skidIntensity = 0;
@@ -600,7 +627,7 @@ test("a cooked CORE blisters, and blistering never heals", () => {
   for (let i = 0; i < 30; i++) { c.tyreTb = T.optTemp(0.74) + T.T_WINDOW + T.BLIST_OVER + 60; s.update(c, 1); }
   const blistered = c.tyreBlister;
   assert.ok(blistered > 0, "a core well past its limit must blister");
-  assert.ok(T.BLIST_GRIP > T.GRAIN_GRIP, "and blistering must cost more than graining — 1 s/lap against 0.1-0.3");
+  assert.ok(T._t.BLIST_GRIP > T._t.GRAIN_GRIP, "and blistering must cost more than graining — 1 s/lap against 0.1-0.3");
   // Cool it right down and run: the damage stays.
   c.tyreTb = 20; c.tyreTs = 20;
   for (let i = 0; i < 120; i++) s.update(c, 1);
@@ -614,8 +641,8 @@ test("a stop resets temperature and BOTH defects, because it is a new tyre", () 
   s.fit(c, T.classRecord("soft"));
   assert.equal(c.tyreGrain, 0);
   assert.equal(c.tyreBlister, 0);
-  assert.equal(c.tyreTs, T.T_BLANKET);
-  assert.equal(c.tyreTb, T.T_BLANKET);
+  assert.equal(c.tyreTs, T._t.T_BLANKET);
+  assert.equal(c.tyreTb, T._t.T_BLANKET);
 });
 
 test("colder weather means a colder tyre", () => {
@@ -628,7 +655,7 @@ test("colder weather means a colder tyre", () => {
     return c.tyreTs;
   };
   assert.ok(run("rain") < run("dry"), "a wet track must not run the same tyre temperature as a dry one");
-  assert.ok(T.T_AMBIENT.rain < T.T_AMBIENT.dry);
+  assert.ok(T._t.T_AMBIENT.rain < T._t.T_AMBIENT.dry);
 });
 
 test("OFF: temperature never costs grip", () => {
@@ -648,14 +675,14 @@ test("the two axle shares always average to exactly 1", () => {
   for (const c of [{ human: true, axEstSm: -5, axFrac: 1 }, { human: true, axEstSm: 3, axFrac: 1 },
                    { human: true, axEstSm: 0, axFrac: 0 }, { human: true, axEstSm: -5, axFrac: 1, brakeBias: 0.62 },
                    { human: false, accSm: -7 }, { human: false, accSm: 7 }, { human: false, accSm: 0 }]) {
-    const [f, r] = T.axleShare(c, 7);
+    const [f, r] = axleShare(c, 7);
     assert.ok(Math.abs((f + r) / 2 - 1) < 1e-12, `shares do not average to 1: ${f} / ${r}`);
   }
 });
 
 test("braking wears the FRONT, traction wears the REAR", () => {
-  const brake = T.axleShare({ human: true, axEstSm: -5, axFrac: 1 }, 7);
-  const drive = T.axleShare({ human: true, axEstSm: 4, axFrac: 1 }, 7);
+  const brake = axleShare({ human: true, axEstSm: -5, axFrac: 1 }, 7);
+  const drive = axleShare({ human: true, axEstSm: 4, axFrac: 1 }, 7);
   assert.ok(brake[0] > brake[1] + 0.5, `braking did not load the front: ${brake}`);
   assert.ok(drive[1] > drive[0] + 0.5, `traction did not load the rear: ${drive}`);
 });
@@ -666,19 +693,19 @@ test("braking wears the FRONT, traction wears the REAR", () => {
 // The observed corridorAccel carries the braking.
 test("an AI car braking (corridorAccel < 0) loads its FRONT, and its load sees the stop", () => {
   const stale = { human: false, accSm: 2, corridorAccel: -20, consistency: 0.75 };
-  const [f, r] = T.axleShare(stale, 7);
+  const [f, r] = axleShare(stale, 7);
   assert.ok(f > r + 0.5, `AI braking did not load the front: ${f} / ${r}`);
-  assert.ok(T.aiLoad(stale, 7) > T.aiLoad({ ...stale, corridorAccel: 2 }, 7), "a full stop scores more load than a part-throttle run");
+  assert.ok(T._t.aiLoad(stale, 7) > T._t.aiLoad({ ...stale, corridorAccel: 2 }, 7), "a full stop scores more load than a part-throttle run");
   // No corridorAccel (a bare stub): accSm is still read, unchanged.
-  assert.equal(T.axleShare({ human: false, accSm: 7 }, 7)[0], T.axleShare({ human: false, accSm: 7, corridorAccel: undefined }, 7)[0]);
+  assert.equal(axleShare({ human: false, accSm: 7 }, 7)[0], axleShare({ human: false, accSm: 7, corridorAccel: undefined }, 7)[0]);
 });
 
 test("a forward brake bias moves wear onto the front, a rearward one off it", () => {
-  const at = (bb) => T.axleShare({ human: true, axEstSm: -5, axFrac: 1, brakeBias: bb }, 7)[0];
-  assert.ok(at(0.62) > at(T.BB_REF), "more front bias did not wear the fronts harder");
-  assert.ok(at(0.50) < at(T.BB_REF), "less front bias did not spare the fronts");
+  const at = (bb) => axleShare({ human: true, axEstSm: -5, axFrac: 1, brakeBias: bb }, 7)[0];
+  assert.ok(at(0.62) > at(T._t.BB_REF), "more front bias did not wear the fronts harder");
+  assert.ok(at(0.50) < at(T._t.BB_REF), "less front bias did not spare the fronts");
   // …and only under braking. A bias setting must not reach a traction event.
-  const drive = (bb) => T.axleShare({ human: true, axEstSm: 4, axFrac: 1, brakeBias: bb }, 7)[0];
+  const drive = (bb) => axleShare({ human: true, axEstSm: 4, axFrac: 1, brakeBias: bb }, 7)[0];
   assert.equal(drive(0.62), drive(0.50), "brake bias reached a traction event");
 });
 
@@ -708,7 +735,7 @@ test("worn fronts cost front grip and leave the rear alone — that is the point
 
 // update() runs the thermal / defect / axle steps through positional bodies and
 // one scratch pair (no literal or array per car per step). Bit-for-bit, one tick
-// must equal the public stepTemp / stepGrain / stepBlister / axleShare chain.
+// must equal the _t tempInto / grainStep / blisterStep / axleTilt chain (fronts()).
 test("update() is exactly the public step chain — the scratch refactor moved no bit", () => {
   const s = ctxFor({ laps: 10 }); s.setLevel("real");
   const c = freshCar(s, 0.5, { human: true, speed: 50, axEstSm: -3, axFrac: 0.6, skidIntensity: 0.4, lap: 1 });
@@ -716,12 +743,12 @@ test("update() is exactly the public step chain — the scratch refactor moved n
   c.tyreWear = 0; c.tyreWearF = 0; c.tyreWearR = 0;
   const ax = s.axleSplit(c), ax0 = { f: ax.f, r: ax.r };
   s.update(c, 1 / 60);
-  const amb = T.T_AMBIENT.dry, track = amb + T.T_TRACK_DELTA.dry, life = c.tyre.life, dt = 1 / 60;
-  const t = T.stepTemp(70, 75, { load: c._tyreLoad, vFrac: 50 / 60, amb, track, life, slide: 0.4, dt });
+  const amb = T._t.T_AMBIENT.dry, track = amb + T._t.T_TRACK_DELTA.dry, life = c.tyre.life, dt = 1 / 60;
+  const t = stepTemp(70, 75, { load: c._tyreLoad, vFrac: 50 / 60, amb, track, life, slide: 0.4, dt });
   assert.equal(c.tyreTs, t[0]); assert.equal(c.tyreTb, t[1]);
-  assert.equal(c.tyreGrain, T.stepGrain(0.1, { ts: t[0], life, slide: 0.4, dt }));
-  assert.equal(c.tyreBlister, T.stepBlister(0.05, { tb: t[1], life, dt }));
-  const sh = T.axleShare(c, 7);
+  assert.equal(c.tyreGrain, stepGrain(0.1, { ts: t[0], life, slide: 0.4, dt }));
+  assert.equal(c.tyreBlister, stepBlister(0.05, { tb: t[1], life, dt }));
+  const sh = axleShare(c, 7);
   assert.ok(c.tyreWear > 0);
   assert.equal(c.tyreWearF, c.tyreWear * sh[0]); assert.equal(c.tyreWearR, c.tyreWear * sh[1]);
   // axleSplit hands back one reused answer: read it, do not keep it.
@@ -817,10 +844,10 @@ test("stints() honours tyreLapAdj: the strip and the live age clock agree after 
 test("a tidy lap is materially cheaper than a scrappy one", () => {
   // The reward the whole system exists for. Squared utilisation is what makes
   // the difference material rather than marginal.
-  const tidy = T.humanLoad({ speed: 60, yawRateCur: 0.15, axFrac: 0.3, skidIntensity: 0 }, 22);
-  const scrappy = T.humanLoad({ speed: 60, yawRateCur: 0.35, axFrac: 0.9, skidIntensity: 0.6 }, 22);
+  const tidy = T._t.humanLoad({ speed: 60, yawRateCur: 0.15, axFrac: 0.3, skidIntensity: 0 }, 22);
+  const scrappy = T._t.humanLoad({ speed: 60, yawRateCur: 0.35, axFrac: 0.9, skidIntensity: 0.6 }, 22);
   assert.ok(scrappy > tidy * 1.5, `a scrappy lap (${scrappy.toFixed(2)}) must cost far more than a tidy one (${tidy.toFixed(2)})`);
-  const off = T.humanLoad({ speed: 60, yawRateCur: 0.15, axFrac: 0.3, skidIntensity: 0, offroad: true }, 22);
+  const off = T._t.humanLoad({ speed: 60, yawRateCur: 0.15, axFrac: 0.3, skidIntensity: 0, offroad: true }, 22);
   assert.ok(off > tidy, "running off the road must cost tyre life");
 });
 
@@ -834,10 +861,10 @@ test("a mid-rated AI driver scores ~1.0 — the scale everything else is read ag
   // DISTANCE-WEIGHTED LAP AVERAGE (monza 0.80, monaco 1.22 once normalised) and
   // no instantaneous sample stands in for it. The driven measurement lives in
   // the module's LOAD_REF comment, which is the right place for evidence.
-  const mid = T.aiLoad({ consistency: 0.75, accSm: 2 }, 7);
+  const mid = T._t.aiLoad({ consistency: 0.75, accSm: 2 }, 7);
   assert.ok(mid > 0.85 && mid < 1.25, `a mid AI driver must sit near the 1.0 reference, got ${mid.toFixed(3)}`);
   // ...and a ragged driver must wear more than a metronome.
-  assert.ok(T.aiLoad({ consistency: 0.4, accSm: 2 }, 7) > T.aiLoad({ consistency: 1, accSm: 2 }, 7));
+  assert.ok(T._t.aiLoad({ consistency: 0.4, accSm: 2 }, 7) > T._t.aiLoad({ consistency: 1, accSm: 2 }, 7));
 });
 
 // ── 5. The catalog's life ladder ───────────────────────────────────────────
@@ -846,7 +873,7 @@ test("every tyre row carries a life inside the model's clamp", () => {
   // Spread into a HOST array: TYRES comes out of the vm context, so a .map() on
   // it carries the vm realm's Array.prototype and deepStrictEqual fails on the
   // prototype before it ever compares contents.
-  const bad = [...TYRES.filter((o) => !(o.life >= T.LIFE_MIN && o.life <= T.LIFE_MAX)).map((o) => `${o.id}=${o.life}`)];
+  const bad = [...TYRES.filter((o) => !(o.life >= T._t.LIFE_MIN && o.life <= T._t.LIFE_MAX)).map((o) => `${o.id}=${o.life}`)];
   assert.deepEqual(bad, [],
     "a tyre row's life is missing or outside [LIFE_MIN, LIFE_MAX]");
 });
@@ -872,7 +899,7 @@ test("the life spread is a real strategy range at a real race distance", () => {
   // lap ladder offers below FULL.
   const dry = TYRES.filter((o) => !o.wetTread);
   const laps = 25;
-  const stints = dry.map((o) => T.lifeLaps(o.life, laps));
+  const stints = dry.map((o) => T._t.lifeLaps(o.life, laps));
   const longest = Math.max(...stints), shortest = Math.min(...stints);
   assert.ok(longest >= laps, "no compound can go the distance — every race would be a forced stop");
   assert.ok(shortest < laps / 2, "even the softest compound goes over half distance — nothing is a two-stopper");
@@ -939,15 +966,15 @@ test("a mid-grid AI on a clean lap scores about one, like the player's path", ()
   // A mid driver, driving cleanly: the consistency default, no off-track, and
   // the longitudinal load a lap of braking and traction actually averages.
   const mid = { consistency: 0.75, accSm: aTop * 0.5, offroad: false };
-  const load = T.aiLoad(mid, aTop);
+  const load = T._t.aiLoad(mid, aTop);
   // Before the divisor this read ~1.11 BEFORE fuel, and fuel took it past 1.23.
   assert.ok(load > 0.85 && load < 1.05, `a clean AI lap is about one lap of life: ${load.toFixed(3)}`);
   // The axis still means something: a ragged driver wears more than a tidy one.
-  const ragged = T.aiLoad({ consistency: 0.2, accSm: aTop * 0.5 }, aTop);
-  const tidy = T.aiLoad({ consistency: 1.0, accSm: aTop * 0.5 }, aTop);
+  const ragged = T._t.aiLoad({ consistency: 0.2, accSm: aTop * 0.5 }, aTop);
+  const tidy = T._t.aiLoad({ consistency: 1.0, accSm: aTop * 0.5 }, aTop);
   assert.ok(ragged > load && load > tidy, `consistency still spreads the field (${tidy.toFixed(3)} < ${load.toFixed(3)} < ${ragged.toFixed(3)})`);
   // …and going off is still the most expensive thing a car can do.
-  assert.ok(T.aiLoad({ consistency: 0.75, accSm: 0, offroad: true }, aTop) > ragged, "off-track outweighs a ragged lap");
+  assert.ok(T._t.aiLoad({ consistency: 0.75, accSm: 0, offroad: true }, aTop) > ragged, "off-track outweighs a ragged lap");
 });
 
 // #4936: W_OFF sat inside each path's clamp, before its own divisor, so a metre of
@@ -955,13 +982,13 @@ test("a mid-grid AI on a clean lap scores about one, like the player's path", ()
 // = 0.98, about 2.5x apart. One price on the shared normalised scale; the player's
 // own number is unchanged (it is the price kept).
 test("running off the road costs the player and the AI the same tyre load", () => {
-  const humanOff = T.humanLoad({ speed: 40, offroad: true }, 30) - T.humanLoad({ speed: 40 }, 30);
-  const aiOff = T.aiLoad({ consistency: 0.75, accSm: 0, offroad: true }, 10) - T.aiLoad({ consistency: 0.75, accSm: 0 }, 10);
+  const humanOff = T._t.humanLoad({ speed: 40, offroad: true }, 30) - T._t.humanLoad({ speed: 40 }, 30);
+  const aiOff = T._t.aiLoad({ consistency: 0.75, accSm: 0, offroad: true }, 10) - T._t.aiLoad({ consistency: 0.75, accSm: 0 }, 10);
   assert.ok(Math.abs(humanOff - aiOff) < 1e-9, `one off-road price: player ${humanOff.toFixed(4)} vs AI ${aiOff.toFixed(4)}`);
   assert.ok(Math.abs(humanOff - 1.20 / 0.49) < 1e-9, `the player's price is kept (${humanOff.toFixed(4)})`);
   // the player's whole load is unchanged, including at the ceiling: a sliding, kerbing car off the road
   const hard = { speed: 80, yawRateCur: 0.6, axFrac: 1, skidIntensity: 1, onKerb: true, offroad: true };
-  assert.ok(Math.abs(T.humanLoad(hard, 22) - 3.0 / 0.49) < 1e-9, "the player's ceiling is unchanged");
+  assert.ok(Math.abs(T._t.humanLoad(hard, 22) - 3.0 / 0.49) < 1e-9, "the player's ceiling is unchanged");
 });
 
 // ── The HUD letter, over the whole catalog ──────────────────────────────────
@@ -995,7 +1022,7 @@ test("every catalog compound prints the letter its life says", () => {
 test("the AI's compound classes agree with the same classifier", () => {
   // Two ladders is the defect; this is the assertion that keeps it one.
   for (const [name, cls] of Object.entries(T.AI_CLASS))
-    assert.equal(T.codeForLife(cls.life, cls.tread), cls.code,
+    assert.equal(T._t.codeForLife(cls.life, cls.tread), cls.code,
       `AI_CLASS.${name} codes "${cls.code}" at life ${cls.life}`);
 });
 
@@ -1064,18 +1091,18 @@ test("every circuit def declares tyreSeverity in [0.4, 2.0] and the seven P5 anc
 
 test("severity default is 1.0 for circuits without authored data", () => {
   assert.equal(ctxFor({ severity: null }).severity(), 1.0);
-  assert.equal(T.SEVERITY_DEFAULT ?? 1.0, 1.0);
+  assert.equal(T._t.SEVERITY_DEFAULT ?? 1.0, 1.0);
 });
 
 test("sliding heats the surface faster than a clean rolling load (slip × force)", () => {
   // oxiphysics: Q_gen = slip_force · slip_speed. HEAT_SLIP fires only when
   // slide > 0; a clean lap (slide 0) must still use the HEAT_ROLL equilibrium.
   const life = 0.74;
-  const amb = T.T_AMBIENT.dry;
-  const track = amb + T.T_TRACK_DELTA.dry;
+  const amb = T._t.T_AMBIENT.dry;
+  const track = amb + T._t.T_TRACK_DELTA.dry;
   const base = { load: 1.1, vFrac: 0.95, amb, track, life, dt: 1 };
-  const clean = T.stepTemp(100, 100, { ...base, slide: 0 });
-  const scrub = T.stepTemp(100, 100, { ...base, slide: 0.8 });
+  const clean = stepTemp(100, 100, { ...base, slide: 0 });
+  const scrub = stepTemp(100, 100, { ...base, slide: 0.8 });
   assert.ok(scrub[0] > clean[0], `slide must heat more: scrub ${scrub[0]} vs clean ${clean[0]}`);
 });
 
@@ -1084,9 +1111,9 @@ test("pathological NaN dt must not poison tyre temps (clamp alone is not enough)
   // false guard. A NaN dt (or heat term) must fall closed to the prior finite
   // state so grip stays driveable.
   const life = 0.74;
-  const amb = T.T_AMBIENT.dry;
-  const track = amb + T.T_TRACK_DELTA.dry;
-  const t = T.stepTemp(95, 90, { load: 1, vFrac: 0.5, amb, track, life, slide: 0.2, dt: NaN });
+  const amb = T._t.T_AMBIENT.dry;
+  const track = amb + T._t.T_TRACK_DELTA.dry;
+  const t = stepTemp(95, 90, { load: 1, vFrac: 0.5, amb, track, life, slide: 0.2, dt: NaN });
   assert.ok(Number.isFinite(t[0]) && Number.isFinite(t[1]), `got ${t}`);
   assert.equal(t[0], 95, "surface keeps prior finite ts");
   assert.equal(t[1], 90, "bulk keeps prior finite tb");
@@ -1100,7 +1127,7 @@ test("cooling sinks toward ambient and a warmer track surface", () => {
   const coolToward = (track) => {
     let ts = 120, tb = 110;
     for (let i = 0; i < 40; i++) {
-      const t = T.stepTemp(ts, tb, { load: 0, vFrac: 0, amb, track, life, slide: 0, dt: 1 });
+      const t = stepTemp(ts, tb, { load: 0, vFrac: 0, amb, track, life, slide: 0, dt: 1 });
       ts = t[0]; tb = t[1];
     }
     return ts;
@@ -1123,9 +1150,9 @@ test("wear rises with slip speed at the same load (load × slip)", () => {
 test("tempGrip peaks near optTemp and falls either side", () => {
   const life = 0.88;
   const opt = T.optTemp(life);
-  assert.equal(T.tempGrip(opt, life), 1);
-  assert.ok(T.tempGrip(opt - 50, life) < 1);
-  assert.ok(T.tempGrip(opt + 50, life) < 1);
+  assert.equal(T._t.tempGrip(opt, life), 1);
+  assert.ok(T._t.tempGrip(opt - 50, life) < 1);
+  assert.ok(T._t.tempGrip(opt + 50, life) < 1);
 });
 
 test("info() reports trackTemp above ambient in the dry", () => {
@@ -1239,16 +1266,16 @@ test("STORM reads rain's ambient and track temperature, fixed or under an arc", 
   }
   assert.equal(T.wetness("storm", null), T.wetness("rain", null), "storm wetness = rain");
   assert.equal(T.treadFor("storm"), T.treadFor("rain"), "storm tread = rain (full wets)");
-  assert.equal(T.asRain("storm"), "rain");
+  assert.equal(T._t.asRain("storm"), "rain");
 });
 
 // ── AQUAPLANING ──────────────────────────────────────────────────────────────
 test("AQUAPLANING: exactly 1 below standing water, and the onset orders slick < inter < full wet", () => {
   for (const w of [0, 0.25, 0.5, 0.72]) for (const tr of [0, 1, 2]) for (const v of [0, 40, 80, 120]) {
-    assert.equal(T.aquaplane(v, w, tr), 1, `wetness ${w} tread ${tr} at ${v} m/s`);
+    assert.equal(T._t.aquaplane(v, w, tr), 1, `wetness ${w} tread ${tr} at ${v} m/s`);
   }
   // The first speed the multiplier leaves 1, per tread, in full rain.
-  const onset = (tr) => { for (let v = 0; v < 150; v += 0.25) if (T.aquaplane(v, 1, tr) < 1) return v; return Infinity; };
+  const onset = (tr) => { for (let v = 0; v < 150; v += 0.25) if (T._t.aquaplane(v, 1, tr) < 1) return v; return Infinity; };
   const [s, i, f] = [onset(0), onset(1), onset(2)];
   assert.ok(s < i && i < f, `onset slick ${s * 3.6} < inter ${i * 3.6} < full wet ${f * 3.6} km/h`);
   assert.ok(s * 3.6 > 83, "a slick still holds past Horne's flooded-runway Vc (a race track's film is thinner)");
@@ -1256,43 +1283,43 @@ test("AQUAPLANING: exactly 1 below standing water, and the onset orders slick < 
   // In (0, 1], monotone in speed, ramps rather than cliffs (no step bigger than 2 % per 1 m/s).
   let prev = 1;
   for (let v = 0; v < 120; v += 1) {
-    const m = T.aquaplane(v, 1, 0);
+    const m = T._t.aquaplane(v, 1, 0);
     assert.ok(m > 0 && m <= 1 && m <= prev, `in (0,1] and non-increasing at ${v}`);
     assert.ok(prev - m < 0.06, `no cliff at ${v} m/s (${prev} → ${m})`);
     prev = m;
   }
-  assert.ok(T.aquaplane(60, 1, 0) < T.aquaplane(60, 0.85, 0), "deeper water costs more");
-  assert.equal(T.aquaplane(-60, 1, 0), T.aquaplane(60, 1, 0), "speed is a magnitude");
-  assert.equal(T.aquaplane(NaN, 1, 0), 1, "a NaN speed costs nothing rather than poisoning grip");
+  assert.ok(T._t.aquaplane(60, 1, 0) < T._t.aquaplane(60, 0.85, 0), "deeper water costs more");
+  assert.equal(T._t.aquaplane(-60, 1, 0), T._t.aquaplane(60, 1, 0), "speed is a magnitude");
+  assert.equal(T._t.aquaplane(NaN, 1, 0), 1, "a NaN speed costs nothing rather than poisoning grip");
 });
 
 test("AQUAPLANING: the AI's lift speed sits just past onset, ordered by tread, and never binds on a damp road", () => {
-  const sv = [0, 1, 2].map((tr) => T.aquaplaneSafeV(1, tr));
+  const sv = [0, 1, 2].map((tr) => T._t.aquaplaneSafeV(1, tr));
   assert.ok(sv[0] < sv[1] && sv[1] < sv[2], sv.join(" < "));
   for (let tr = 0; tr <= 2; tr++) {
-    assert.ok(sv[tr] > T.AQUA_ONSET[tr], "above the onset");
-    assert.ok(Math.abs(T.aquaplane(sv[tr], 1, tr) - 0.9) < 1e-9, "where the loss reaches 10 %");
+    assert.ok(sv[tr] > T._t.AQUA_ONSET[tr], "above the onset");
+    assert.ok(Math.abs(T._t.aquaplane(sv[tr], 1, tr) - 0.9) < 1e-9, "where the loss reaches 10 %");
   }
-  assert.equal(T.aquaplaneSafeV(0.6, 0), Infinity, "inter-wet: no standing water, no lift");
+  assert.equal(T._t.aquaplaneSafeV(0.6, 0), Infinity, "inter-wet: no standing water, no lift");
   const a = T.aquaInto({ tread: null }, 70, "rain", 1).mul;
-  assert.equal(a, T.aquaplane(70, 1, T.treadFor("rain", 1)), "an unfitted car reads the tread the conditions call for");
-  assert.equal(T.aquaInto({ tread: 0 }, 70, "rain", 1).mul, T.aquaplane(70, 1, 0), "a fitted set reads its own");
+  assert.equal(a, T._t.aquaplane(70, 1, T.treadFor("rain", 1)), "an unfitted car reads the tread the conditions call for");
+  assert.equal(T.aquaInto({ tread: 0 }, 70, "rain", 1).mul, T._t.aquaplane(70, 1, 0), "a fitted set reads its own");
 });
 
 test("AQUAPLANING (#6611 RW6): an unfitted car's tread comes from the lap mean, as carGrip; the surface sets only the depth", () => {
   // A local shower: the surface under the car is soaked (0.95), the lap mean is barely damp (0.2) — the slick tread.
   const c = { tread: null }, v = 70, surf = 0.95, mean = 0.2, tr = T.treadFor("dry", mean);
   assert.equal(tr, 0, "the mean calls for slicks");
-  assert.notEqual(T.aquaplane(v, surf, 0), T.aquaplane(v, surf, T.treadFor("dry", surf)), "the probe separates the two treads");
+  assert.notEqual(T._t.aquaplane(v, surf, 0), T._t.aquaplane(v, surf, T.treadFor("dry", surf)), "the probe separates the two treads");
   const aq = T.aquaInto(c, v, "dry", surf, mean);
-  assert.equal(aq.mul, T.aquaplane(v, surf, tr), "slick onset in deep water, not the full-wet onset the surface would pick");
-  assert.equal(aq.safeV, T.aquaplaneSafeV(surf, tr));
+  assert.equal(aq.mul, T._t.aquaplane(v, surf, tr), "slick onset in deep water, not the full-wet onset the surface would pick");
+  assert.equal(aq.safeV, T._t.aquaplaneSafeV(surf, tr));
   // The mirror case: a soaked lap mean over a dry patch keeps the wet tread (and the dry patch has no standing water).
-  assert.equal(T.aquaInto(c, v, "dry", 1, 0.9).mul, T.aquaplane(v, 1, T.treadFor("dry", 0.9)));
+  assert.equal(T.aquaInto(c, v, "dry", 1, 0.9).mul, T._t.aquaplane(v, 1, T.treadFor("dry", 0.9)));
   // A uniform road (mean === surface, every dry lap) is unchanged, and the 4-argument form still reads the surface.
   for (const w of [0, 0.3, 0.8, 1]) {
     assert.equal(T.aquaInto(c, v, "dry", w, w).mul, T.aquaInto(c, v, "dry", w).mul, "uniform " + w);
-    assert.equal(T.aquaInto(c, v, "dry", w).mul, T.aquaplane(v, w, T.treadFor("dry", w)));
+    assert.equal(T.aquaInto(c, v, "dry", w).mul, T._t.aquaplane(v, w, T.treadFor("dry", w)));
   }
 });
 
@@ -1439,19 +1466,19 @@ test("lapsLeft counts the exact distance from the fit point, not the rounded par
 
 test("tyre care (#1566): an AI's style scales its tyre load symmetrically; the human load ignores it", () => {
   const base = { consistency: 0.75, accSm: 2 };
-  const mid = T.aiLoad(base, 7), kind = T.aiLoad({ ...base, tyreCare: 1 }, 7), hard = T.aiLoad({ ...base, tyreCare: -1 }, 7);
+  const mid = T._t.aiLoad(base, 7), kind = T._t.aiLoad({ ...base, tyreCare: 1 }, 7), hard = T._t.aiLoad({ ...base, tyreCare: -1 }, 7);
   assert.ok(kind < mid && mid < hard, `${kind} < ${mid} < ${hard}`);
   assert.ok(Math.abs((mid - kind) - (hard - mid)) < 1e-9, "zero-mean column, zero-mean wear");
-  assert.equal(T.aiLoad({ ...base, tyreCare: NaN }, 7), mid, "a bad value is neutral");
+  assert.equal(T._t.aiLoad({ ...base, tyreCare: NaN }, 7), mid, "a bad value is neutral");
   const h = { human: true, speed: 50, yawRateCur: 0.3, axFrac: 0.2 };
-  assert.equal(T.humanLoad({ ...h, tyreCare: 1 }, 40), T.humanLoad(h, 40), "never the player");
+  assert.equal(T._t.humanLoad({ ...h, tyreCare: 1 }, 40), T._t.humanLoad(h, 40), "never the player");
 });
 
 // #7434 (#7147 row 8): one home for the wet ladder. The values are the hand-typed copies' on the base.
 test("wet ladder: TyreModel exports WET_ROAD 0.25 and RAIN 0.72; treadFor and AQUA_WET read them", () => {
-  assert.equal(T.WET_ROAD, 0.25);
+  assert.equal(T._t.WET_ROAD, 0.25);
   assert.equal(T.RAIN, 0.72);
-  assert.equal(T.AQUA_WET, T.RAIN, "standing water starts on the full-wet line");
+  assert.equal(T._t.AQUA_WET, T.RAIN, "standing water starts on the full-wet line");
   const cases = [[0, 0], [0.2499, 0], [0.25, 1], [0.5, 1], [0.7199, 1], [0.72, 2], [1, 2]];
   for (const [w, tread] of cases) assert.equal(T.treadFor(null, w), tread, `treadFor(${w})`);
   assert.equal(T.treadFor("rain"), 2); assert.equal(T.treadFor("wet"), 1); assert.equal(T.treadFor("dry"), 0);
@@ -1468,13 +1495,13 @@ test("wet ladder: js/game.js types no 0.25 / 0.72 threshold by hand", () => {
 
 // #7741 (#7613 row 6 = A): per-compound thermal equilibrium. A clean 900 s run at the coolFor reference load
 // (1.10, vFrac 0.95) from 70 C; `amb`/`track` as the live model reads them (T_AMBIENT + T_TRACK_DELTA).
-const WX = Object.fromEntries(["dry", "wet", "rain"].map((w) => [w, [T.T_AMBIENT[w], T.T_AMBIENT[w] + T.T_TRACK_DELTA[w]]]));
+const WX = Object.fromEntries(["dry", "wet", "rain"].map((w) => [w, [T._t.T_AMBIENT[w], T._t.T_AMBIENT[w] + T._t.T_TRACK_DELTA[w]]]));
 const COMPOUND = { soft: [0.48, 0], medium: [0.74, 0], hard: [1.05, 0], inter: [1.00, 1], wet: [1.10, 2] };
 function settle(compound, wx) {
   const [life, tread] = COMPOUND[compound], [amb, track] = WX[wx];
   let ts = 70, tb = 70;
-  for (let i = 0; i < 900 * 60; i++) [ts, tb] = T.stepTemp(ts, tb, { load: 1.10, vFrac: 0.95, amb, track, life, tread, slide: 0, dt: 1 / 60 });
-  return { ts, tb, grip: T.tempGrip(ts, life, tread), opt: T.optTemp(life, tread) };
+  for (let i = 0; i < 900 * 60; i++) [ts, tb] = stepTemp(ts, tb, { load: 1.10, vFrac: 0.95, amb, track, life, tread, slide: 0, dt: 1 / 60 });
+  return { ts, tb, grip: T._t.tempGrip(ts, life, tread), opt: T.optTemp(life, tread) };
 }
 
 test("dry slick equilibria are pinned: 2-5 C under the optimum (the coolFor solve omits EXCH), full temp-grip", () => {
@@ -1537,7 +1564,7 @@ test("freeze: a held tank holds the pace, a frozen set stops the wear, and thaw 
   const s = ctxFor({ laps: 10 }); s.setLevel("real");
   const a = freshCar(s, 0.74, { lap: 1, fuelLap: 1 }), b = freshCar(s, 0.74, { lap: 1, fuelLap: 1 });
   const full = s.fuelAccelMul(a);
-  assert.equal(T.frozen(a), null, "nothing is frozen until a branch says so");
+  assert.equal(T._t.frozen(a), null, "nothing is frozen until a branch says so");
   assert.equal(T.freeze(a, { fuel: true }), true);
   a.lap = b.lap = a.fuelLap = b.fuelLap = 6;
   assert.equal(s.fuelAccelMul(a), full, "the held tank's pace stays at the start load");
@@ -1546,7 +1573,7 @@ test("freeze: a held tank holds the pace, a frozen set stops the wear, and thaw 
   assert.equal(a.tyreWear, b.tyreWear, "the held tank's wear reads the real tank (wear only)");
   assert.equal(info(s, a).fuel, info(s, b).fuel, "info() shows the real tank");
   T.thaw(a);
-  assert.equal(T.frozen(a), null);
+  assert.equal(T._t.frozen(a), null);
   assert.equal(s.fuelAccelMul(a), s.fuelAccelMul(b), "thawed: bit-identical to the never-frozen twin");
   T.freeze(a, { wear: true });
   const w = a.tyreWear, ts = a.tyreTs;
@@ -1555,9 +1582,9 @@ test("freeze: a held tank holds the pace, a frozen set stops the wear, and thaw 
   assert.ok(b.tyreWear > w, "its twin does");
   assert.notEqual(a.tyreTs, ts, "temperature still runs on a frozen set");
   assert.equal(T.freeze(a, {}), false, "an empty spec thaws");
-  assert.equal(T.frozen(a), null);
+  assert.equal(T._t.frozen(a), null);
   T.thaw(a); T.thaw(b);   // idempotent
-  assert.equal(T.frozen(b), null);
+  assert.equal(T._t.frozen(b), null);
 });
 function info(s, c) { return s.info(c); }
 
@@ -1588,6 +1615,7 @@ function info(s, c) { return s.info(c); }
     return vm.runInContext("TyreModel", ctx);
   }
   const T = load();
+  const { stepTemp, stepGrain, stepBlister } = fronts(T);
 
   // Exact: 17 significant digits round-trip every double; -0, NaN and ±Infinity spelled out.
   const num = (v) => (typeof v !== "number" ? v : Object.is(v, -0) ? "-0" : Number.isFinite(v) ? v.toPrecision(17) : String(v));
@@ -1600,25 +1628,25 @@ function info(s, c) { return s.info(c); }
   function thermal() {
     const out = [];
     for (const life of LIVES) for (const tread of TREADS) {
-      let ts = T.T_BLANKET, tb = T.T_BLANKET, grain = 0, blister = 0;
+      let ts = T._t.T_BLANKET, tb = T._t.T_BLANKET, grain = 0, blister = 0;
       const trace = [];
       for (let i = 0; i < 600; i++) {
         const ph = i / 600;
         const p = { load: 0.4 + 0.9 * Math.abs(Math.sin(i * 0.05)), vFrac: 0.3 + 0.7 * ph, amb: 13 + 17 * ph,
           track: i % 97 === 0 ? NaN : 20 + 30 * ph, life, slide: (i % 41) / 40, dt: 1 / 60, tread };
-        [ts, tb] = T.stepTemp(ts, tb, p);
-        grain = T.stepGrain(grain, { ts, life, slide: p.slide, dt: 0.25, tread });
-        blister = T.stepBlister(blister, { tb: tb + 60, life, dt: 0.25, tread });
-        if (i % 25 === 0 || i === 599) trace.push([ts, tb, grain, blister, T.tempGrip(ts, life, tread)]);
+        [ts, tb] = stepTemp(ts, tb, p);
+        grain = stepGrain(grain, { ts, life, slide: p.slide, dt: 0.25, tread });
+        blister = stepBlister(blister, { tb: tb + 60, life, dt: 0.25, tread });
+        if (i % 25 === 0 || i === 599) trace.push([ts, tb, grain, blister, T._t.tempGrip(ts, life, tread)]);
       }
-      out.push([life, tread, T.optTemp(life, tread), T.warmRate(life), trace]);
+      out.push([life, tread, T.optTemp(life, tread), T._t.warmRate(life), trace]);
     }
     // Pathological ticks: NaN heat and a huge dt fall closed.
-    out.push(T.stepTemp(90, 90, { load: NaN, vFrac: 1, amb: 20, track: 30, life: 0.88, slide: 0, dt: 1 / 60, tread: 0 }));
-    out.push(T.stepTemp(90, 90, { load: 1, vFrac: 1, amb: 20, track: 30, life: 0.88, slide: 1, dt: 1e6, tread: 0 }));
+    out.push(stepTemp(90, 90, { load: NaN, vFrac: 1, amb: 20, track: 30, life: 0.88, slide: 0, dt: 1 / 60, tread: 0 }));
+    out.push(stepTemp(90, 90, { load: 1, vFrac: 1, amb: 20, track: 30, life: 0.88, slide: 1, dt: 1e6, tread: 0 }));
     const grip = [];
-    for (let t = -20; t <= 220; t += 7.5) for (const life of LIVES) for (const tread of TREADS) grip.push(T.tempGrip(t, life, tread));
-    grip.push(T.tempGrip(null, 0.88, 0), T.tempGrip(undefined, 0.88, 0));
+    for (let t = -20; t <= 220; t += 7.5) for (const life of LIVES) for (const tread of TREADS) grip.push(T._t.tempGrip(t, life, tread));
+    grip.push(T._t.tempGrip(null, 0.88, 0), T._t.tempGrip(undefined, 0.88, 0));
     return { out, grip };
   }
 
@@ -1632,7 +1660,7 @@ function info(s, c) { return s.info(c); }
       rows.push(T.arcTemps(cell));
       rows.push(T.arcTemps({ from, to, t, dur: 60, amb0: 25, trk0: 41 }, 25));
     }
-    for (const w of ws) rows.push([T.asRain(w), T.wetness(w), T.treadFor(w), T.treadFor(w, NaN), T.T_AMBIENT[w], T.T_TRACK_DELTA[w]]);
+    for (const w of ws) rows.push([T._t.asRain(w), T.wetness(w), T.treadFor(w), T.treadFor(w, NaN), T._t.T_AMBIENT[w], T._t.T_TRACK_DELTA[w]]);
     return rows;
   }
 
@@ -1643,8 +1671,8 @@ function info(s, c) { return s.info(c); }
       rows.push([w, T.treadFor("dry", w), T.treadFor("rain", w)]);
       for (const tread of [0, 1, 2, 3, -1, 1.5, undefined]) {
         rows.push(T.weatherGrip(tread, w));
-        for (const v of [0, 30, 40, 55, 60, 70, 80, 95, 110, -70, NaN]) rows.push(T.aquaplane(v, w, tread));
-        rows.push(T.aquaplaneSafeV(w, tread));
+        for (const v of [0, 30, 40, 55, 60, 70, 80, 95, 110, -70, NaN]) rows.push(T._t.aquaplane(v, w, tread));
+        rows.push(T._t.aquaplaneSafeV(w, tread));
       }
     }
     const cars = [null, {}, { tread: 1 }, { tread: 0 }, { wxFollow: true, tyre: { tread: 2 } },
@@ -1662,29 +1690,32 @@ function info(s, c) { return s.info(c); }
     return rows;
   }
 
-  const KEYS = ["LEVELS", "isLevel", "lateralCurve", "CURVE_PEAK_X", "CURVE_PEAK_X_F", "CURVE_FLOOR", "CURVE_FALL_W", "CURVE_FLOOR_R",
-    "CURVE_FALL_W_R", "CURVE_HOLD_R", "lifeLaps", "MIN_LIFE_LAPS", "gripFor", "humanLoad", "aiLoad", "fuelFrac", "freeze", "thaw",
-    "frozen", "optTemp", "warmRate", "stepTemp", "tempGrip", "stepGrain", "stepBlister", "axleShare", "AXLE_LONG", "AXLE_REST",
-    "BB_REF", "brakeBeta", "brakeFront", "T_AMBIENT", "T_TRACK_DELTA", "arcTemps", "T_BLANKET", "T_OPT_MID", "T_WINDOW", "HEAT_K",
-    "HEAT_ROLL", "HEAT_SLIP", "SINK_TRACK", "SEVERITY_DEFAULT", "GRAIN_GRIP", "BLIST_GRIP", "BLIST_OVER", "classRecord",
-    "optionRecord", "applyCompound", "startRecord", "AI_CLASS", "codeForLife", "treadFor", "treadOf", "carGrip", "classForTread",
-    "wetness", "weatherGrip", "WET_ROAD", "RAIN", "aquaplane", "aquaplaneSafeV", "aquaInto", "AQUA_WET", "AQUA_ONSET",
-    "AQUA_RAMP", "asRain", "DROP_LIN", "DROP_CLIFF", "GRIP_FLOOR", "LONG_SHARE", "LIFE_MIN", "LIFE_MAX", "FUEL_LOAD", "create"];
+  // Top level: each name has a js/ reader. `_t`: test-only (#10142).
+  const KEYS = ["isLevel", "lateralCurve", "CURVE_PEAK_X", "CURVE_PEAK_X_F", "CURVE_FLOOR_R", "CURVE_FALL_W_R", "CURVE_HOLD_R",
+    "MIN_LIFE_LAPS", "freeze", "thaw", "optTemp", "brakeBeta", "brakeFront", "arcTemps", "T_WINDOW", "BLIST_OVER", "classRecord",
+    "optionRecord", "startRecord", "AI_CLASS", "treadFor", "treadOf", "carGrip", "classForTread", "wetness", "weatherGrip", "RAIN", "aquaInto",
+    "DROP_LIN", "DROP_CLIFF", "LONG_SHARE", "FUEL_LOAD", "create", "_t"];
+  const T_KEYS = ["LEVELS", "CURVE_FLOOR", "CURVE_FALL_W", "lifeLaps", "gripFor", "humanLoad", "aiLoad", "fuelFrac", "frozen",
+    "warmRate", "tempInto", "tempGrip", "grainStep", "blisterStep", "axleTilt", "AXLE_LONG", "AXLE_REST", "BB_REF", "T_AMBIENT",
+    "T_TRACK_DELTA", "T_BLANKET", "T_OPT_MID", "HEAT_K", "HEAT_ROLL", "HEAT_SLIP", "SINK_TRACK", "SEVERITY_DEFAULT", "GRAIN_GRIP",
+    "BLIST_GRIP", "applyCompound", "codeForLife", "WET_ROAD", "aquaplane", "aquaplaneSafeV", "AQUA_WET", "AQUA_ONSET",
+    "AQUA_RAMP", "asRain", "GRIP_FLOOR", "LIFE_MIN", "LIFE_MAX"];
 
   test("TyreModel keeps every export name, in order", () => {
     assert.deepEqual(Object.keys(T), KEYS);
-    assert.ok(Object.isFrozen(T));
+    assert.deepEqual(Object.keys(T._t), T_KEYS);
+    assert.ok(Object.isFrozen(T) && Object.isFrozen(T._t));
   });
 
   test("the thermal constants keep their values", () => {
-    assert.equal(enc([T.T_AMBIENT, T.T_TRACK_DELTA, T.T_BLANKET, T.T_OPT_MID, T.T_WINDOW, T.HEAT_K, T.HEAT_ROLL, T.HEAT_SLIP,
-      T.SINK_TRACK, T.GRAIN_GRIP, T.BLIST_GRIP, T.BLIST_OVER]),
+    assert.equal(enc([T._t.T_AMBIENT, T._t.T_TRACK_DELTA, T._t.T_BLANKET, T._t.T_OPT_MID, T.T_WINDOW, T._t.HEAT_K, T._t.HEAT_ROLL, T._t.HEAT_SLIP,
+      T._t.SINK_TRACK, T._t.GRAIN_GRIP, T._t.BLIST_GRIP, T.BLIST_OVER]),
     enc([{ dry: 30, overcast: 22, fog: 18, wet: 16, rain: 13 }, { dry: 18, overcast: 10, fog: 5, wet: 3, rain: 1 }, 70, 105, 18,
       7.8, 1.0, 0.55, 0.45, 0.05, 0.14, 35]));
   });
 
   test("the wet ladder constants keep their values", () => {
-    assert.equal(enc([T.WET_ROAD, T.RAIN, T.AQUA_WET, [...T.AQUA_ONSET], T.AQUA_RAMP, Object.isFrozen(T.AQUA_ONSET)]),
+    assert.equal(enc([T._t.WET_ROAD, T.RAIN, T._t.AQUA_WET, [...T._t.AQUA_ONSET], T._t.AQUA_RAMP, Object.isFrozen(T._t.AQUA_ONSET)]),
       enc([0.25, 0.72, 0.72, [140 / 3.6, 215 / 3.6, 290 / 3.6], 70 / 3.6, true]));
   });
 

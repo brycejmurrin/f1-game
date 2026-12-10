@@ -439,7 +439,13 @@ const SceneryCity = (function () {
       // are planted before the city pass, and massBlocked never saw them, so a
       // tower went up through a crown (sochi 0.497, mexico 0.429).
       if (treeInFootprint(vadd(a.c, a.u, h / 2), footW, h, footD, b)) { blockAt(k, side, dist - reach / 2, reach / 2); return; }
-      massAdd(a.c, footW, footD, b);
+      // Claim the ground only once something stands: a refused first section
+      // returns early, and a claim made up front had no way back, so later
+      // masses yielded to empty ground (#10152 m1). sec() claims on its first
+      // success; the kinds with no sec() body never refuse, so claim up front.
+      let claimed = false;
+      const claim = () => { if (!claimed) { claimed = true; massAdd(a.c, footW, footD, b); } };
+      if (kind === "cylinder" || kind === "spire" || kind === "pyramid" || kind === "drum") claim();
       const bodyCol = NIGHT ? (tone && tone.n || [0.14, 0.14, 0.17]) : (tone && tone.d || [0.40, 0.41, 0.44]);
       const cap = NIGHT ? [0.09, 0.09, 0.12] : [0.31, 0.32, 0.35];
       const na = neonAmt == null ? (theme === "street_night" ? 1 : 0) : neonAmt;  // 0=general … 1=neon
@@ -485,6 +491,7 @@ const SceneryCity = (function () {
         const okB = addBox(out, cen, [sw, sh, sd], bodyCol, b);
         out._mat = prevMat;
         if (okB === false) return false;
+        claim();
         if (NIGHT) neonFacade(cen, b, side, sw, sh, sd, neon, seed, na);
         else dayGridAt(cen, sw, sh, sd);
         return okB;
@@ -744,14 +751,15 @@ const SceneryCity = (function () {
         ctx.noteSuppressed("house", `house SUPPRESSED at k=${k} side=${side}: gap=${gap} w=${w}`);
         return;
       }
-      ctx.note("house", [p.c[0], p.c[1] + h / 2, p.c[2]], [w, h, d], { k, side });
+      const houseRec = ctx.note("house", [p.c[0], p.c[1] + h / 2, p.c[2]], [w, h, d], { k, side });
       const hh = hash(k * 6.7 + side * 3.9 + gap);
       const wall = opts.wall || HOUSE_WALLS[Math.floor(hh * HOUSE_WALLS.length) % HOUSE_WALLS.length];
       const roofCol = opts.roof || HOUSE_ROOFS[Math.floor(hash(k * 9.1 + side) * HOUSE_ROOFS.length) % HOUSE_ROOFS.length];
       const roofType = opts.roofType || (hh > 0.5 ? "hip" : "gable");
       const nightLit = NIGHT && opts.lit !== false;
-      // Main box mass.
-      addBox(out, vadd(p.c, p.u, h / 2), [w, h, d], wall, b);
+      // Main box mass: refused, nothing stands, so no roof, chimney or windows
+      // and the record goes back (as building() and motorhome(), #10152 m2).
+      if (addBox(out, vadd(p.c, p.u, h / 2), [w, h, d], wall, b) === false) { if (ctx.unnote) ctx.unnote(houseRec); return; }
       const roofH = h * (0.42 + hash(k * 13.3 + side) * 0.20);
       const roofSz = [w * 1.10, roofH, d * 1.10];
       if (roofType === "hip") addPyramid(out, vadd(p.c, p.u, h), roofSz, roofCol, b);

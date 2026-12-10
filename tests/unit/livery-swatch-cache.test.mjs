@@ -136,3 +136,38 @@ test("a lockup face still loading keeps the cards uncached", () => {
   assert.notEqual(LT.swatchCanvas("ferrari", liv, 112, 80, 2), a, "a card painted in a fallback face is not kept");
   assert.equal(LT.swatchStats().reused - s0.reused, 0);
 });
+
+// #10146 m1: swatchCanvas painted its card through paintSwatch, which kept a second w×h canvas per look in
+// _swatchCache; the card's own kept canvas is the cache.
+test("swatchCanvas makes one canvas per look and leaves the swatch cache empty", () => {
+  const { LT, made } = loadLiveryTex();
+  const before = made.canvases;
+  for (let i = 0; i < 3; i++) LT.swatchCanvas("ferrari", { ...liv, c1: [i / 4, 0, 0] }, 112, 80, 1);
+  assert.equal(made.canvases - before, 3, "one canvas per look");
+  assert.equal(LT.swatchStats().cached, 0, "no offscreen copy in _swatchCache");
+  assert.equal(LT.swatchStats().cards, 3);
+  const p = LT.swatchStats().paints;
+  const twin = LT.swatchCanvas("ferrari", { ...liv, c1: [0, 0, 0] }, 112, 80, 1);
+  assert.equal(LT.swatchStats().paints, p, "the twin blits the kept card, no repaint");
+  assert.equal(made.canvases - before, 4, "a same-build twin gets its own canvas");
+  assert.equal(LT.swatchStats().cached, 0);
+  assert.ok(twin, "and it is handed back");
+});
+
+// #10146 m2: a paintSwatch hit refreshed no recency, so the 160-entry trim was FIFO and a hot look was evicted
+// (and repainted) while colder ones stayed.
+test("a hot swatch survives two cycles through 161 looks without a repaint", () => {
+  const { LT } = loadLiveryTex();
+  const hot = { ...liv, c1: [0.5, 0.5, 0.5] };
+  const sink = { drawImage() {} };
+  LT.paintSwatch(sink, "ferrari", hot, 112, 80);
+  for (let round = 0; round < 2; round++) {
+    for (let i = 0; i < 161; i++) {
+      LT.paintSwatch(sink, "mclaren", { ...liv, c1: [i / 200, 0, 1] }, 112, 80);
+      const p = LT.swatchStats().paints;
+      LT.paintSwatch(sink, "ferrari", hot, 112, 80);
+      assert.equal(LT.swatchStats().paints, p, `round ${round}, look ${i}: the hot entry was repainted`);
+    }
+  }
+  assert.equal(LT.swatchStats().cached, 160, "the cache stays at its cap");
+});

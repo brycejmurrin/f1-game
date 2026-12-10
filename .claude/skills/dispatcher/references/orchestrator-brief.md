@@ -4,7 +4,7 @@ Read when you launch workers (`create_session`); the orchestrator session is the
 facts: the rules live in AGENTS.md and skill `steward`, so cite them, never restate them (restated rules drifted into
 three wordings, one contradicting the skill). Evidence: `docs/notes/ORCHESTRATION-REVIEW-2026-11-11.md`, #8019, #8502,
 #8584, #9173. Elsewhere: context numbers and rotation [`rotation.md`](rotation.md); the FULL and LIGHT routines
-[`routines.md`](routines.md); the PR sentinel [`pr-sentinel.md`](pr-sentinel.md); run acts [`ci-run-acts.md`](ci-run-acts.md).
+[`routines.md`](routines.md); the PR sentinel [`pr-sentinel.md`](pr-sentinel.md); the PR reviewer [`pr-reviewer.md`](pr-reviewer.md); run acts [`ci-run-acts.md`](ci-run-acts.md).
 
 ## Contents
 
@@ -18,7 +18,7 @@ three wordings, one contradicting the skill). Evidence: `docs/notes/ORCHESTRATIO
 - Status page
 - Durable state
 - Cross-host requests
-- PR sentinel
+- PR sentinel and PR reviewer
 
 ## Before launching
 
@@ -159,7 +159,8 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   on another model or after the reset) and WAITING row (answer it, or park and relaunch). Archive a worker only after its
   `UNOWNED #n` or `DONE` line, or its turn's `result` event (`list_events` kinds `["result"]`), never mid-turn: a
   session archived with a turn open reads `failed`, the same as a death, and `child-health` can no longer tell them
-  apart (#8584 D3); never wait for the merge.
+  apart (#8584 D3); never wait for the merge. A shipped worker also waits until the sentinel holds its PR
+  ([`routines.md`](routines.md) §LIGHT step 3, the one home).
 - Big reads go through a subagent that writes a file under `scratch/` and hands back at most 20 lines: child
   transcripts agent `session-reader`, job logs agent `ci-red-triage`; never raw `list_events` or a `cat` of briefs
   inline (7 compactions in 2 h 15 min lost findings, retro r2 row 10).
@@ -218,7 +219,10 @@ GitHub is the record; scratch/ is a cache of it (retro #8019 drops 6, 7).
 
 `needs-orchestrator` acks, `FOREIGN-LAPSED` lines and the bus: [`routines.md`](routines.md) §Cross-host requests.
 
-## PR sentinel
+## PR sentinel and PR reviewer
 
-Ownerless and non-Claude-leased PRs are watched by one read-only sentinel session; its rules, rotation, launch spec
-and HOW 0-6 (incl. the HOW 4b reconcile): [`pr-sentinel.md`](pr-sentinel.md). Act on a `SENTINEL` line as read.
+Shipped, ownerless and non-Claude-leased PRs are watched by one read-only sentinel session; its report lines, rotation,
+launch spec and HOW (incl. the HOW 4b reconcile): [`pr-sentinel.md`](pr-sentinel.md). Act on a `RED` or `SENTINEL`
+line as read: a `RED` line is a `CONTINUE PR` brief's EVIDENCE, with no re-read. Green drafts are reviewed and shipped
+by one PR reviewer session: [`pr-reviewer.md`](pr-reviewer.md); send it `REVIEW #n` for a draft you want judged.
+Record both ids in your ```orchestrator block (`sentinel:`, `reviewer:`).

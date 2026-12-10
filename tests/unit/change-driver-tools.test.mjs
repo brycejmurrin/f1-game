@@ -404,7 +404,7 @@ test("test-honesty --strict: a test NAME is not a reason; bare and reasonless sk
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("test-honesty --strict (#5014): an early bare return before any assert is unexplained; nested, valued and late returns are not", () => {
+test("test-honesty --strict (#5014, #10310): an early bare, valued or braced return before any assert is unexplained; nested, delegated and late returns are not", () => {
   const dir = mkTmpDir("tmp-test-honesty-");
   try {
     fs.mkdirSync(path.join(dir, "tests"), { recursive: true });
@@ -415,12 +415,35 @@ test("test-honesty --strict (#5014): an early bare return before any assert is u
     site("ok-nested-callback", 'test("x", async () => {\n  const out = await run((url) => {\n    if (!url) return;\n    return 1;\n  });\n  assert.ok(out);\n});\n');
     site("ok-t-skip", 'test("x", (t) => {\n  if (!row) return t.skip("nothing to triage");\n  assert.ok(row);\n});\n');
     site("ok-skip-ok", 'test("x", () => {\n  // SKIP-OK: absent store is the passing state\n  if (!fs.existsSync(dir)) return;\n  assert.ok(1);\n});\n');
+    site("bad-early-braced", 'test("x", () => {\n  if (!ready) { return; }\n  assert.ok(1);\n});\n');
+    site("bad-early-valued", 'test("x", () => {\n  if (!ready) return got;\n  assert.ok(1);\n});\n');
+    site("bad-early-braced-valued", 'test("x", () => {\n  if (!ready) {\n    return null;\n  }\n  assert.ok(1);\n});\n');
+    site("ok-delegated-skip", 'test("x", (t) => {\n  if (!sizes.size) return noListing(t);\n  assert.ok(1);\n});\n');
+    site("ok-regex-brackets", 'test("x", () => {\n  const f = (b) => {\n    const m = b.match(/^ \\[([^\\]]*)\\]$/m);\n    if (m) return m[1];\n    return "";\n  };\n  assert.ok(f);\n});\n');
     const baseline = path.join(dir, "baseline.json");
     fs.writeFileSync(baseline, JSON.stringify({ baseline: [] }));
     const r = run(["tools/ci/test-honesty.mjs", "--json", "--strict", "--root", dir, "--baseline", baseline]);
     assert.equal(r.status, 1, r.out);
     const v = JSON.parse(r.out);
-    assert.deepEqual(v.detail.map((f) => [path.basename(f.file, ".test.mjs"), f.line, f.kind]).sort(), [["bad-early-after-const", 3, "early-return"], ["bad-early-one-line", 1, "early-return"]]);
+    assert.deepEqual(v.detail.map((f) => [path.basename(f.file, ".test.mjs"), f.line, f.kind]).sort(), [["bad-early-after-const", 3, "early-return"],
+      ["bad-early-braced", 2, "early-return"], ["bad-early-braced-valued", 2, "early-return"], ["bad-early-one-line", 1, "early-return"], ["bad-early-valued", 2, "early-return"]]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("test-honesty (#10310 P3): a plain module under tests/specs that declares tests is scanned (tests/specs/foundation/*.js)", () => {
+  const dir = mkTmpDir("tmp-test-honesty-");
+  try {
+    fs.mkdirSync(path.join(dir, "tests", "specs", "foundation"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "tests", "specs", "foundation", "planted.js"),
+      'export default function register() {\n  test.skip("later", async () => {});\n  test("x", async () => {});\n}\n');
+    fs.writeFileSync(path.join(dir, "tests", "specs", "foundation", "helper.js"), "export const BOOT = 1;\n");
+    const baseline = path.join(dir, "baseline.json");
+    fs.writeFileSync(baseline, JSON.stringify({ baseline: [] }));
+    const r = run(["tools/ci/test-honesty.mjs", "--json", "--strict", "--root", dir, "--baseline", baseline]);
+    assert.equal(r.status, 1, r.out);
+    const v = JSON.parse(r.out);
+    assert.equal(v.scanned, 1, "the helper module declares no test and is not scanned");
+    assert.deepEqual(v.detail.map((f) => [f.line, f.kind]), [[2, "skip"], [3, "empty-body"]]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

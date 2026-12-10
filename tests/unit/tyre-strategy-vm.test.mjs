@@ -32,7 +32,7 @@ test("the plan prices the circuit: Austria's sets last half what a neutral circu
   assert.ok(sev > 1.9, `Austria's severity reaches the model: ${sev}`);
   // The hard: a 10-lap medium (3.8) sits under the MIN_LIFE_LAPS floor here.
   const planned = G.tyres.planLaps(T.AI_CLASS.hard.life, 10);
-  assert.ok(Math.abs(planned - T.lifeLaps(T.AI_CLASS.hard.life, 10) / sev) < 1e-9,
+  assert.ok(Math.abs(planned - T._t.lifeLaps(T.AI_CLASS.hard.life, 10) / sev) < 1e-9,
     `planLaps is the life the wear actually allows: ${planned}`);
   // …and the player's reference plan starts on the set the player is on.
   const p = G.player;

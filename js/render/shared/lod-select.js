@@ -26,6 +26,8 @@
 var LodSelect = (function () {
   const REF = Object.freeze({ hPx: 393 * 3, fovY: Math.PI / 3, tanHalf: Math.tan(Math.PI / 6) });
   const HYST_IN = 1 / 0.9, HYST_OUT = 1 / 1.1;   // finer only inside -10 % of the distance, coarser only past +10 %
+  // One per-cell band decision for a kind's twin batches (attach) or for one view of them (forView).
+  const freshShare = (n) => ({ at: new Int32Array(n), prev: new Int8Array(n).fill(-1), ex: NaN, ey: NaN, ez: NaN, k: NaN, stamp: 0 });
 
   /** Projected size in px of radius r at distance d, for a view hPx tall with tan(fovY/2) = tanHalf. */
   function pxAt(r, d, hPx = REF.hPx, tanHalf = REF.tanHalf) {
@@ -146,7 +148,7 @@ var LodSelect = (function () {
       const sig = m && m.length >= 16 ? `${name}|${rec.count}|${n}|${m[12]},${m[13]},${m[14]}` : null;
       let share = sig && reg ? reg.get(sig) : null;
       if (!share) {
-        share = { at: new Int32Array(n), prev: new Int8Array(n).fill(-1), ex: NaN, ey: NaN, ez: NaN, k: NaN, stamp: 0 };
+        share = freshShare(n);
         if (sig && reg) reg.set(sig, share);
       }
       // A finest batch built WITHOUT its coarse twin (rec.twin === false) draws every band but the cull itself.
@@ -169,11 +171,29 @@ var LodSelect = (function () {
     if (_reg.size > 256) _reg.clear();
     return attach(batch, { model: s.model, count: s.count, twin: s.twin, matrices: batch.srcMatrices }, s.level, _reg);
   }
+  // PER-VIEW HISTORY (#10216 member 2). A batch's lod carries the hysteresis (prev, share) of ONE view. A second view
+  // that culls the same batch in the same frame (GLX's rear-view mirror) would otherwise seed the main view's prev
+  // and stamp its share with the mirror eye. forView(lod, key) is that lod with its own prev and share, made once per
+  // (lod, key) and kept on the lod; twins that share a decision in the main view share the keyed one too (the keyed
+  // share hangs on the main share). No key (the main view) returns lod itself.
+  function forView(lod, key) {
+    if (!lod || !key) return lod;
+    const views = lod.views || (lod.views = Object.create(null));
+    if (views[key]) return views[key];
+    let share = null;
+    if (lod.share) {
+      const sv = lod.share.views || (lod.share.views = Object.create(null));
+      share = sv[key] || (sv[key] = freshShare(lod.share.at.length));
+    }
+    const prev = share ? share.prev : lod.prev ? new Int8Array(lod.prev.length).fill(-1) : null;
+    const v = { r: lod.r, bands: lod.bands, band: lod.band, bandTo: lod.bandTo, prev, share, kind: lod.kind };
+    return (views[key] = v);
+  }
   /** Fill view { hPx, tanHalf } from a projection matrix (column-major, proj[5] = 1/tan(fovY/2)) and a buffer height. */
   function viewOf(view, proj, hPx) {
     view.hPx = hPx > 0 ? hPx : 0; view.tanHalf = proj && proj[5] > 0 ? 1 / proj[5] : 0;
     return view;
   }
 
-  return Object.freeze({ REF, pxAt, fromMetres, metresAt, bandIndex, select, reach, histogram, KINDS, attach, attachOpts, viewOf });
+  return Object.freeze({ REF, pxAt, fromMetres, metresAt, bandIndex, select, reach, histogram, KINDS, attach, attachOpts, viewOf, forView });
 })();

@@ -29,7 +29,7 @@ const PhonePad = (function () {
     teamHex, padUrl, EDGE_MAX_AGE_MS, NAV_MAX_AGE_MS, pairFailReason,
   } = PhonePadCodec;
   // The phone half (pad, padSession) is the page's; this file re-exports it so no caller changes name.
-  const { HELD, DASH, paintHud, pad, padSession, HEARTBEAT_MS } = PhonePadPage;
+  const { DASH, paintHud, pad, padSession, HEARTBEAT_MS } = PhonePadPage;
   const HUD_MS = 66;               // the dash refreshes ~15 Hz, like the game's own HUD tick
   const FRESH_PAIR_MS = 5 * 60000; // a code this screen minted admits its first phone without ALLOW this long
   const ASK_MS = 20000;            // an unanswered ALLOW card is a REJECT after this long (#6621)

@@ -363,12 +363,13 @@ const SceneryNature = (function () {
     const refuseNote = (rec) => { out._mat = 0; if (ctx.unnote) ctx.unnote(rec); };
     // Authored woodland may interlock. Relocations claim complete tree parts
     // so a later row cannot move its matching facet planes into that tree.
-    const TREE_CELL = 24, placedTrees = new Map();
+    // Numeric cell key (as cellKey above, #9055): a string key cost ~3x per Map.get.
+    const TREE_CELL = 24, placedTrees = new Map(), treeKey = (x, z) => x * 100003 + z;
     const treeOccupied = (f, relocated) => {
       _treeOcc.clear();
       for (let x = Math.floor((f.c[0] - f.ex) / TREE_CELL); x <= Math.floor((f.c[0] + f.ex) / TREE_CELL); x++)
         for (let z = Math.floor((f.c[2] - f.ez) / TREE_CELL); z <= Math.floor((f.c[2] + f.ez) / TREE_CELL); z++)
-          for (const site of placedTrees.get(`${x}|${z}`) || []) {
+          for (const site of placedTrees.get(treeKey(x, z)) || []) {
             if (_treeOcc.has(site) || (!relocated && !site.relocated)) continue;
             _treeOcc.add(site);
             if (palmBoundsOverlap(f, site) && site.parts.some((p) => palmOverlaps(f, p))) return true;
@@ -432,7 +433,7 @@ const SceneryNature = (function () {
         ex: (maxX - minX) / 2, ez: (maxZ - minZ) / 2, minY, maxY };
       for (let x = Math.floor(minX / TREE_CELL); x <= Math.floor(maxX / TREE_CELL); x++)
         for (let z = Math.floor(minZ / TREE_CELL); z <= Math.floor(maxZ / TREE_CELL); z++) {
-          const key = `${x}|${z}`;
+          const key = treeKey(x, z);
           if (!placedTrees.has(key)) placedTrees.set(key, []);
           placedTrees.get(key).push(site);
         }
@@ -447,7 +448,7 @@ const SceneryNature = (function () {
       const f = palmFootprint({ type: "box", c, size: [w, h, d], b }), seen = new Set();
       for (let x = Math.floor((f.c[0] - f.ex) / TREE_CELL); x <= Math.floor((f.c[0] + f.ex) / TREE_CELL); x++)
         for (let z = Math.floor((f.c[2] - f.ez) / TREE_CELL); z <= Math.floor((f.c[2] + f.ez) / TREE_CELL); z++)
-          for (const site of placedTrees.get(`${x}|${z}`) || []) {
+          for (const site of placedTrees.get(treeKey(x, z)) || []) {
             if (seen.has(site)) continue;
             seen.add(site);
             if (palmBoundsOverlap(f, site) && site.parts.some((p) => palmOverlaps(f, p))) return true;
@@ -535,7 +536,7 @@ const SceneryNature = (function () {
           minY: Math.min(...parts.map((f) => f.minY)), maxY: Math.max(...parts.map((f) => f.maxY)) };
         for (let x = Math.floor(minX / TREE_CELL); x <= Math.floor(maxX / TREE_CELL); x++)
           for (let z = Math.floor(minZ / TREE_CELL); z <= Math.floor(maxZ / TREE_CELL); z++) {
-            const key = `${x}|${z}`;
+            const key = treeKey(x, z);
             if (!placedTrees.has(key)) placedTrees.set(key, []);
             placedTrees.get(key).push(site);
           }
