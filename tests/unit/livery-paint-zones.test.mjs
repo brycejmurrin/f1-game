@@ -381,6 +381,22 @@ test("normalizeImported still remaps a catalog id collision after filtering hole
   assert.equal(out.repaired, 1);
 });
 
+// #10147 m1: catalogIds holds strings only, so the FIRST idless row used to pass unrepaired
+// and keep `id: undefined`; only the second got the "custom" stem.
+test("normalizeImported gives every idless row a unique non-empty string id", () => {
+  const sb = { console };
+  vm.createContext(sb);
+  vm.runInContext(read("js/car/custom-liveries.js") + "\n;globalThis.CustomLiveries = CustomLiveries;", sb, { filename: absSrc("js/car/custom-liveries.js") });
+  const rows = [{ c1: [1, 0, 0], c2: [0, 0, 1] }, { c1: [0, 1, 0], c2: [0, 0, 1] }, { id: "", c1: [0, 0, 1] }, { id: 7 }, { id: "mine" }];
+  const out = sb.CustomLiveries.normalizeImported("x", rows, null);
+  const ids = out.liveries.map((l) => l.id);
+  for (const id of ids) assert.ok(typeof id === "string" && id.length > 0, `bad id ${String(id)}`);
+  assert.equal(new Set(ids).size, ids.length, `ids not unique: ${ids.join()}`);
+  assert.equal(ids[4], "mine", "a sound id is left alone");
+  assert.equal(out.repaired, 4);
+  assert.equal(out.selectedId, null, "an unset selection is not moved onto a repaired paint");
+});
+
 // THE ONE COLOUR PARSER (#9201 row 8, Gardener #9195). CarMaterials.zoneColour reads an [r,g,b]
 // array or a 6-digit hex into 0..1 floats; car-wheels' tint reader (rimTint / caliperTint /
 // sidewallInk, seen through CarWheels.tints) answers the same table, plus null for an unset value.
