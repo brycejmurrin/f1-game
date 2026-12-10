@@ -66,6 +66,7 @@ const CRAFT_REP = 6;         // reputation per unit of craft either side of BASE
 const CRAFT_REP_MIN = -0.75, CRAFT_REP_MAX = 1.5;
 
 const HISTORY_MAX = 10;
+const CAREER_SEASONS = 5;   // then read-only (#10581)
 const DEV_MAX = 12;
 const EXP_MAX = 40;
 
@@ -304,6 +305,8 @@ function holdPointer(wanted) {
   return true;
 }
 let lastSave = { ok: true, durable: true, reason: null };
+let sealing = false;
+const isEnded = () => !!(career && career.ended);
 function writeResult(key, value, options) {
   if (typeof store.write === "function") return store.write(key, value, options);
   const durable = store.set(key, value, options) !== false;
@@ -315,6 +318,10 @@ function save(options) {
   if (calendarProtection) { lastSave = { ok: false, durable: false, reason: "calendar-unavailable" }; return career; }
   if (unsupportedSlot(slotFlavour, slotIdx)) {
     lastSave = { ok: false, durable: false, reason: blockedReason(slotFlavour, slotIdx) };
+    return career;
+  }
+  if (isEnded() && !sealing) {
+    if (!options?.migration) lastSave = { ok: false, durable: false, reason: "ended" };
     return career;
   }
   if (career) {
@@ -391,7 +398,8 @@ function slotInfo(c, f, i) {
     team: c.team, teamName: c.myTeamIdentity && c.myTeamIdentity.customTeam ? c.myTeamIdentity.customTeam.name : team ? team.name : (c.team == null ? "" : String(c.team)),
     code: c.driver ? c.driver.code : "", name: c.driver ? c.driver.name : "",
     money: c.money, rep: c.rep,
-    seasons: tally.seasons + 1,
+    ended: c.ended?.reason,
+    seasons: tally.seasons + (c.ended && !c.results?.length ? 0 : 1),
     titles: tally.titles,
     wins: tally.wins + (c.results || []).filter((r) => r.p === 1).length,
   };
@@ -428,7 +436,7 @@ function selectSlot(flavour, i) {
     // row 6). A read-only career (revision conflict, calendar protection,
     // newer-build slot) holds nothing newer than disk, so it may leave with a
     // warning; any other refusal (the writer lock) keeps the switch from happening.
-    if (!saveKept() && !careerConflict && !calendarProtection && !unsupportedSlot(slotFlavour, slotIdx)) return { ...saveStatus(), ok: false };
+    if (!saveKept() && !careerConflict && !calendarProtection && !isEnded() && !unsupportedSlot(slotFlavour, slotIdx)) return { ...saveStatus(), ok: false };
   }
   slotFlavour = f;
   slotIdx = n;
@@ -1641,7 +1649,7 @@ function tallyOf(c) {
 // Guarded like scoreRound: a refused save restores in place (season alias kept) (#4825).
 function rollover() {
   // A partial season is never archived (__apex.careerRollover reaches here unguarded).
-  if (!career || blocked() || stale() || !seasonDone()) {
+  if (!career || isEnded() || blocked() || stale() || !seasonDone()) {
     if (career && stale()) {
       careerConflict = true;
       lastSave = { ok: false, durable: false, reason: "conflict" };
@@ -1672,6 +1680,17 @@ function rollover() {
   applyRegs();
   return null;
 }
+
+function retire() {
+  if (!career || isEnded()) return false;
+  const before = snap();
+  career.ended = { reason: "retired", year: career.year };
+  career.offers = [];
+  sealing = true;
+  try { return keep(before); } finally { sealing = false; }
+}
+const ended = () => (isEnded() ? { ...career.ended } : null);
+const seasonsLeft = () => Math.max(0, CAREER_SEASONS - tallyOf(career).seasons);
 
 function rolloverApply() {
   const dStand = driverStandings();
@@ -1812,10 +1831,15 @@ function rolloverApply() {
   career.obj = null;
   career.objPick = null;
   career.paidSponsors = [];
+  if (tally.seasons >= CAREER_SEASONS) {
+    career.ended = { reason: "cap", year: devYear };
+    career.offers = [];
+  }
   // Season boundary is one-way: a quota-refused session-only write must not
   // leave year++ / winter transfers that vanish on reload (adoption uses the
   // same requireDurable gate).
-  save({ requireDurable: true });
+  sealing = isEnded();
+  try { save({ requireDurable: true }); } finally { sealing = false; }
   return { year: career.year, champion: entry.champion, summary: entry,
            offers: career.offers, history: career.history, moves: career.moves };
 }
@@ -1988,7 +2012,7 @@ function state() {
 return {
   PRIZE, RESEARCH_MULT, TDEV_MAX, TDEV_REACH, TDEV_TO_PACE, START_MONEY, tdevStep,
   planning,
-  OBJ_BONUS, OBJ_REP, HISTORY_MAX, craftScore, seasonCraft,
+  OBJ_BONUS, OBJ_REP, HISTORY_MAX, CAREER_SEASONS, retire, ended, seasonsLeft, craftScore, seasonCraft,
   SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, selectSlot, useSlot, deleteSlot, slotRevision, armedRevision, firstFree,
   data, active, inCareer, conflicted, engage, load, persistMigrations, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
   GRANT, freeMoney, grant,
