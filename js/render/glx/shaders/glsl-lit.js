@@ -2055,7 +2055,7 @@ void main() {
       float frF = clamp(0.5 / (90.0 * fnPx) - 0.5, 0.0, 1.0);
       color = min((mix(color, vec3(pvL), 0.6) * vec3(0.80, 0.82, 0.86) + vec3(0.02))
         * (1.0 + (hash21(frC.xy + frC.z * 19.7) - 0.5) * 0.35 * frF), vec3(0.26)) * vec3(0.90, 0.94, 1.0);
-      color += uSunColor * mix(pvHue, vec3(1.0), 0.6) * (pvA * 0.25 + 0.03) * pow(pvNH, 2.0) * pvSun;
+      color += uSunColor * mix(pvHue, vec3(1.0), 0.6) * (pvA * 0.25 + 0.03) * pow(max(pvNH, 1e-4), 2.0) * pvSun;
       color += (uAmbSky + uSunColor * 0.25) * vec3(0.78, 0.80, 0.86) * smoothstep(0.15, 0.8, pvG) * 0.40 * pvEdge;
     } else if (finishId == 62) {   // fluoro: re-emits absorbed light -> glows in its hue, in shade too (an emissive floor); a
       // near-neutral livery cannot fluoresce in its own hue, so it takes safety yellow-green
@@ -2082,7 +2082,7 @@ void main() {
     } else if (finishId == 66) {   // rawcarbon: unlacquered weave (Koenigsegg KNC) -- graphite grey lifted off black so the weave
       // reads at distance, with a broad satin sheen
       color = (vec3(pvL) * 1.7 + vec3(0.030)) * vec3(0.66, 0.68, 0.74)
-        + uSunColor * vec3(0.80, 0.84, 0.92) * 0.22 * pow(pvNH, 4.0) * pvSun;
+        + uSunColor * vec3(0.80, 0.84, 0.92) * 0.22 * pow(max(pvNH, 1e-4), 4.0) * pvSun;
     } else if (finishId == 67) {   // flovis: aero-paint streaks running nose to tail along each panel, gone at the nose; yellow-green
       // glow on a dark livery, a darker oily green on a light one so it still reads on white
       vec3 fvN = abs(Ngeo);
@@ -2101,7 +2101,7 @@ void main() {
         + sin(vObjPos.z * 61.0 + vObjPos.x * 29.0) * 0.35 + (hash21(floor(vObjPos.zx * 40.0)) - 0.5) * 0.6;
       float cfM = smoothstep(0.585, 0.615, vObjPos.y + cfN * 0.08);
       vec3 cfC = vec3(min(pvLit, 3.0) * 0.11) * (0.62 + 0.76 * cfWv) * vec3(0.95, 0.97, 1.05)
-        + uSunColor * 0.30 * pow(pvNH, 6.0) * pvSun * (0.5 + cfWv);
+        + uSunColor * 0.30 * pow(max(pvNH, 1e-4), 6.0) * pvSun * (0.5 + cfWv);
       color = mix(cfC, color, cfM);
     } else if (finishId == 69) {   // silverfade (W17): silver nose -> a wide band of large halftone dots -> black tail
       float sfT = clamp(0.5 - vObjPos.z * 0.28, 0.0, 1.0);
@@ -2177,7 +2177,7 @@ void main() {
         float jgH = hash21(jgC.xy + jgC.z * 19.7);
         float jg = smoothstep(0.975, 1.0, jgH) * smoothstep(0.55, 1.0, fract(jgH * 37.0 + pvNH * 3.0));
         color += vec3(1.0, 0.78, 0.32) * (uSunColor * pvSun + uAmbSky) * mix(0.010, jg * 6.0, clamp(0.5 / (180.0 * fnPx) - 0.5, 0.0, 1.0))
-          + uSunColor * 0.30 * pow(pvNH, 40.0) * pvSun;
+          + uSunColor * 0.30 * pow(max(pvNH, 1e-4), 40.0) * pvSun;
       }
     }
   }
