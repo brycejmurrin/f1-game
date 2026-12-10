@@ -113,9 +113,6 @@ test("AI PACE row is injected — no static shell id in index.html", () => {
   const html = readFileSync(join(ROOT, "index.html"), "utf8");
   assert.equal(/id="rs-aipace"/.test(html), false,
     "AI PACE controls are injected — they must not add shellNodes");
-  const src = readFileSync(join(ROOT, "js/race/race-settings.js"), "utf8");
-  assert.match(src, /ensureAiPaceRow/);
-  assert.match(src, /rs-aipace/);
 });
 
 // #7883 R6: the ONE difficulty-row lookup. An imported settings file can carry any string; it reads NORMAL.

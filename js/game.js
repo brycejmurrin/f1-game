@@ -280,7 +280,7 @@ function paintHudDetailsSummary() {
     ["val", hudProfile.toUpperCase()], ["val", hudMetricsLayout.toUpperCase()],
     [hudMapVis === "off" ? "off" : "on", hudMapVis === "off" ? "NO MAP" : "MAP"],
     [hudGapsVis === "off" ? "off" : "on", hudGapsVis === "off" ? "NO GAPS" : "GAPS"],
-    [hudMirror === "off" ? "off" : "on", hudMirror === "off" ? "NO MIRROR" : "MIRROR"]];
+    [hudMirror === "off" ? "off" : "on", hudMirror === "off" ? "NO MIRROR" : "MIRROR " + hudMirror.toUpperCase()]];
   sum.innerHTML = bits.map((p, i) => (i ? '<span data-fold="sep"> · </span>' : "") +
     '<span data-fold="' + p[0] + '">' + p[1] + "</span>").join("");
 }
@@ -3515,7 +3515,7 @@ const _atmo = Atmosphere.create(G), applyRaceSettings = _atmo.applyRaceSettings;
 // CAR SETUP panel UI (js/garage/setup-sheet.js).
 // Deferred arrows: Menus and CustomTeam are created below (#9199 moved these off G).
 const { buildSetup, openSetup, lookRowSpecs } = SetupUI.create(G, customLiv, {
-  teamSwatch: (t) => teamSwatch(t), setTeamPicker: (open) => setTeamPicker(open),
+  teamSwatch: (t) => teamSwatch(t), setTeamPicker: (open, dirty) => setTeamPicker(open, dirty),
   openCustomize: () => customTeam.openCustomize() });
 raceMessageHistory = typeof RaceMessageHistory !== "undefined" ? RaceMessageHistory.create(G) : null;
 // Select-screen UI (js/ui/select-screen.js).
@@ -3596,7 +3596,7 @@ const seasonUi = SeasonUI.create(G);
 // seasonRound: the bare championship round in a season/career, else the per-session race counter.
 // NOT armReliability()'s draw round — that is SeasonCal.drawRound(), which splits a sprint weekend
 // in two; quali-model calls drawRound itself and reads this only as the fallback when SeasonCal is absent.
-const quali = Quali.create(G, { seasonRound: () => (isChampionship() && season ? season.round : raceIndex) });
+const quali = Quali.create(G, { seasonRound: () => (isChampionship() && season ? season.round : raceIndex), aeroZoneAllowed: (zone) => aeroZ.allowed(zone) });
 qualiNet = QualiNet.create({
   $, fmtTime, isQuali,
   getPlayer: () => player,
@@ -4163,7 +4163,7 @@ function loadingInfo() {
   return out;
 }
 // ACTIVE AERO activation zones (js/physics/aero-zones.js) — pure circuit geometry.
-aeroZ = AeroZones.create(G);
+aeroZ = AeroZones.create(G, () => raceCtl.lowGrip());
 // Tyre marks (js/fx/skidmarks.js) — self-contained ring buffer + batched draw.
 skids = SkidMarks.create();
 const carFx = CarFx.create(G, { skids });   // plank sparks + AI lock-up marks (js/fx/car-fx.js)

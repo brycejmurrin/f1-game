@@ -35,7 +35,7 @@ test("static server builds missing and stale metadata from an alternate source c
 
     execFileSync("git", ["init", "-q"], { cwd: dir });
     writeFileSync(join(dir, "tools/manifest.cjs"), 'module.exports = { CIRCUITS: ["other"], circuitPath: id => "js/circuits/" + id + ".js" };\n');
-    writeFileSync(join(dir, "js/circuits", "other.js"), 'window.TrackDefs.push({ id: "other", name: "Alternate source", country: "ZZ", path: [[0, 0], [1, 1]] });\n');
+    writeFileSync(join(dir, "js/circuits", "other.js"), 'window.TrackDefs.push({ id: "other", name: "Alternate source", country: "ZZ", lengthKm: 5, path: [[0, 0], [1, 1]] });\n');
     for (const before of ["missing", "stale"]) {
       if (before === "missing") rmSync(target);
       else writeFileSync(target, "stale bytes");
@@ -44,7 +44,7 @@ test("static server builds missing and stale metadata from an alternate source c
       const sandbox = { window: { TrackDefs: [] } };
       vm.runInNewContext(bytes, sandbox, { filename: join(dir, "js/track/circuit-meta.js") });
       assert.deepEqual(Array.from(sandbox.window.TrackDefs, (entry) => ({ ...entry })), [
-        { id: "other", name: "Alternate source", country: "ZZ", _metaOnly: true },
+        { id: "other", name: "Alternate source", country: "ZZ", lengthKm: 5, _metaOnly: true },
       ], `${before}: only metadata from the selected source is served`);
       assert.equal(readFileSync(target, "utf8"), bytes);
       await server.close(); server = null;

@@ -19,27 +19,6 @@ const RaceSettings = (function () {
   const RS_AIPACE = [["scripted", "SCRIPTED"], ["catchup", "CATCH-UP"]];
   const RS_ONOFF = [["off", "OFF"], ["on", "ON"]];
 
-  /** Inject AI PACE after DIFFICULTY — keeps shellNodes flat (same idea as
-   *  SettingsExport.careerRow). Idempotent. */
-  function ensureAiPaceRow($) {
-    if ($("rs-aipace")) return;
-    const diff = $("rs-diff");
-    if (!diff || !diff.parentNode) return;
-    const row = document.createElement("div");
-    row.id = "rs-aipace";
-    row.className = "set-row";
-    row.setAttribute("role", "group");
-    row.setAttribute("aria-labelledby", "rs-aipace-label");
-    row.innerHTML =
-      '<span class="tune-label" id="rs-aipace-label">AI PACE</span>' +
-      "<div>" +
-      '<button id="rs-aipace-prev" type="button" data-step="-1" aria-label="Previous AI pace mode">&lsaquo;</button>' +
-      '<select id="rs-aipace-sel" aria-labelledby="rs-aipace-label" aria-describedby="rs-aipace-help"></select>' +
-      '<button id="rs-aipace-next" type="button" data-step="1" aria-label="Next AI pace mode">&rsaquo;</button>' +
-      "</div>" +
-      '<p id="rs-aipace-help" class="adv-help">SCRIPTED keeps each rival on a fixed target pace from car and driver ratings. CATCH-UP is the old rubber band: cars behind you speed up toward your gap.</p>';
-    diff.parentNode.insertBefore(row, diff.nextSibling);
-  }
   // ERS PLAN (#1580, js/race/energy-plan.js): one policy per timing sector, injected
   // after TYRE WEAR like AI PACE. MANUAL ×3 is today's game.
   const RS_ERS = [["manual", "MANUAL"], ["deploy", "DEPLOY"], ["save", "SAVE"]];
@@ -73,47 +52,6 @@ const RaceSettings = (function () {
       after = row;
       ersRows.push(row);
     }
-  }
-  /** DAMAGE (#1578, js/race/damage-handling.js) after RELIABILITY, injected like AI PACE. */
-  function ensureDamageRow($) {
-    if ($("rs-damage") || typeof DamageHandling === "undefined") return;
-    const reliab = $("rs-reliab");
-    if (!reliab || !reliab.parentNode) return;
-    const row = document.createElement("div");
-    row.id = "rs-damage";
-    row.className = "set-row";
-    row.setAttribute("role", "group");
-    row.setAttribute("aria-labelledby", "rs-damage-label");
-    row.innerHTML =
-      '<span class="tune-label" id="rs-damage-label">DAMAGE</span>' +
-      "<div>" +
-      '<button id="rs-damage-prev" type="button" data-step="-1" aria-label="Previous damage mode">&lsaquo;</button>' +
-      '<select id="rs-damage-sel" aria-labelledby="rs-damage-label" aria-describedby="rs-damage-help"></select>' +
-      '<button id="rs-damage-next" type="button" data-step="1" aria-label="Next damage mode">&rsaquo;</button>' +
-      "</div>" +
-      '<p id="rs-damage-help" class="adv-help">DISPLAY shows damage on the HUD only. HANDLING: a broken wing or floor costs your car grip in fast corners, until a pit stop repairs it.</p>';
-    reliab.parentNode.insertBefore(row, reliab.nextSibling);
-  }
-  /** WIND (js/race/wind.js, off/real) after DIRTY AIR, injected like AI PACE:
-   *  wind moves top speed ±4 km/h and a phone player has no other way off. */
-  function ensureWindRow($) {
-    if ($("rs-wind")) return;
-    const dirty = $("rs-dirty");
-    if (!dirty || !dirty.parentNode) return;
-    const row = document.createElement("div");
-    row.id = "rs-wind";
-    row.className = "set-row";
-    row.setAttribute("role", "group");
-    row.setAttribute("aria-labelledby", "rs-wind-label");
-    row.innerHTML =
-      '<span class="tune-label" id="rs-wind-label">WIND</span>' +
-      "<div>" +
-      '<button id="rs-wind-prev" type="button" data-step="-1" aria-label="Previous wind">&lsaquo;</button>' +
-      '<select id="rs-wind-sel" aria-labelledby="rs-wind-label" aria-describedby="rs-wind-help"></select>' +
-      '<button id="rs-wind-next" type="button" data-step="1" aria-label="Next wind">&rsaquo;</button>' +
-      "</div>" +
-      '<p id="rs-wind-help" class="adv-help">Head and tail wind move top speed by a few km/h and gusts nudge the car sideways. OFF is still air.</p>';
-    dirty.parentNode.insertBefore(row, dirty.nextSibling);
   }
   const RS_WIND = [["off", "OFF"], ["real", "REAL"]];
   const hasWind = () => typeof Wind !== "undefined";
@@ -265,11 +203,36 @@ const RaceSettings = (function () {
 
     function setDrivingLine(v) { store.set("drivingLine", DrivingLine.setMode(v)); }
 
+    function ensureStepperRow(id, anchorId, label, helpText, stepLabel) {
+      if ($(id)) return;
+      const anchor = $(anchorId);
+      if (!anchor || !anchor.parentNode) return;
+      const { row, sel, prev, next } = SettingRow.build(id, label);
+      if (stepLabel) {
+        prev.setAttribute("aria-label", "Previous " + stepLabel);
+        next.setAttribute("aria-label", "Next " + stepLabel);
+      }
+      const help = document.createElement("p");
+      help.id = id + "-help";
+      help.className = "adv-help";
+      help.textContent = helpText;
+      sel.setAttribute("aria-describedby", help.id);
+      row.appendChild(help);
+      anchor.parentNode.insertBefore(row, anchor.nextSibling);
+    }
+
     function buildRaceSettings() {
-      ensureAiPaceRow($);
-      ensureWindRow($);
+      ensureStepperRow("rs-aipace", "rs-diff", "AI PACE",
+        "SCRIPTED keeps each rival on a fixed target pace from car and driver ratings. CATCH-UP is the old rubber band: cars behind you speed up toward your gap.",
+        "AI pace mode");
+      ensureStepperRow("rs-wind", "rs-dirty", "WIND",
+        "Head and tail wind move top speed by a few km/h and gusts nudge the car sideways. OFF is still air.");
       ensureErsRows($);
-      ensureDamageRow($);
+      if (typeof DamageHandling !== "undefined") {
+        ensureStepperRow("rs-damage", "rs-reliab", "DAMAGE",
+          "DISPLAY shows damage on the HUD only. HANDLING: a broken wing or floor costs your car grip in fast corners, until a pit stop repairs it.",
+          "damage mode");
+      }
       const qualifies = !isTimeTrial() && !qualiResults() &&
         (isChampionship() ? SeasonCal.quali(G.season) : gridFromQuali());
       const qName = isChampionship() && SeasonCal.qualiLabel ? SeasonCal.qualiLabel(G.season) : "QUALIFYING";

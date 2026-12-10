@@ -671,7 +671,7 @@ test("#7748: preferences that landed beside a refused leaderboard say they apply
     ttlb: { monza: [{ t: 80, teamId: "mclaren", code: "NOR", name: "Test" }] } })));
   await Promise.resolve();
   assert.equal(b.disk.get("apex26.volMusic"), "0.3", "the preference landed");
-  assert.equal(b.button.textContent, "LOAD SETTINGS FILE — STORAGE FULL — 1 NOT SAVED; PREFERENCES SAVED, RELOAD TO APPLY");
+  assert.equal(b.button.textContent, "LOAD SETTINGS FILE — COULD NOT SAVE — 1 NOT SAVED; PREFERENCES SAVED, RELOAD TO APPLY");
   assert.ok(/preferences \(1 applied\).*leaderboards \(1 failed\).*apply after a reload/.test(b.dom.byId("pm-restore-result").textContent));
   b.flushReloads();
   assert.equal(b.reloads(), 0, "no reload while the rest can still be retried (the mixed-backup retry test)");
@@ -1333,13 +1333,48 @@ test("#5005: on the real store one refused write undoes the import in memory and
   assert.equal(s.getStored("volMusic"), undefined, "the refused value does not live on in memory either");
 });
 
+test("the failed preference and rollback are identified without exposing their values", () => {
+  const b = boot({ realStore: true, disk: { "apex26.sound": "true" } });
+  const ls = b.sb.localStorage, set = ls.setItem;
+  ls.setItem = (k, v) => {
+    if (k === "apex26.volMusic" || (k === "apex26.sound" && v === "true")) throw Error("refused");
+    set(k, v);
+  };
+  const r = b.loadSettings({ format: "apex26-settings-v1", settings: { audio: { sound: false, volMusic: 0.2 } } });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "Some preferences could not be restored.");
+  assert.deepEqual(r.rows, [
+    { section: "settings", key: "volMusic", status: "failed", reason: "write refused" },
+    { section: "settings", key: "sound", status: "failed", reason: "rollback refused" },
+  ]);
+  assert.equal(b.disk.get("apex26.sound"), "false");
+});
+
+test("rollback restores the absence of a raw override when its shipped default exists", () => {
+  const target = boot({ realStore: true, globals: {
+    SettingsDefaults: { has: k => k === "gfxBackend", get: () => "three" }
+  } });
+  const ls = target.sb.localStorage, set = ls.setItem;
+  ls.setItem = (k, v) => { if (k === "apex26.volMusic") throw Error("refused"); set(k, v); };
+  const r = target.loadSettings({ format: "apex26-settings-v1", device: { desktop: true },
+    settings: { display: { gfxBackend: "webgl2" }, audio: { volMusic: 0.3 } } });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "Preferences were not changed.");
+  assert.equal(target.disk.has("apex26.gfxBackend"), false);
+});
+
 test("throwing storage is reported as failed for settings and garage imports", () => {
   const fail = () => { throw new Error("storage unavailable"); };
   const target = boot({ store: { set: fail, rawSet: fail, rawDel: fail } });
   const settings = target.loadSettings({ format: "apex26-settings-v1", device: { desktop: true }, settings: {
     audio: { volMusic: 0.4 }, camera: { cockpitHalo: "0" }, display: { gfxBackend: null },
   } });
-  assert.deepEqual(settings, { ok: true, applied: 0, skipped: 0, failed: 3, rejectedTtlb: 0, reason: null });
+  assert.equal(settings.ok, false);
+  assert.equal(settings.failed, 3);
+  assert.equal(settings.applied, 0);
+  assert.equal(settings.reason, "Some preferences could not be restored.");
+  assert.deepEqual(settings.rows.filter(r => r.reason === "write refused").map(r => r.key).sort(),
+    ["cockpitHalo", "gfxBackend", "volMusic"]);
   const garage = target.loadGarage({ format: "apex26-garage-v1", garage: { "parts.mercedes": { wing: 3 } } });
   assert.deepEqual(garage, { ok: true, applied: 0, skipped: 0, failed: 1, reason: null });
 });
@@ -3089,13 +3124,67 @@ async function loadFileReview(b, file) {
   for (let i = 0; i < 4; i++) await Promise.resolve();
   return button;
 }
+for (const door of ["settings", "general"]) test(`${door} restore names a refused preference, stays open and can retry`, async () => {
+  const b = bootImportUI({ realStore: true });
+  const file = { format: "apex26-settings-v1", settings: { audio: { volMusic: 0.4 } } };
+  const ls = b.sb.localStorage, set = ls.setItem;
+  ls.setItem = (k, v) => { if (k === "apex26.volMusic") throw Error("refused"); set(k, v); };
+  async function restore() {
+    if (door === "general") (await loadFileReview(b, file)).click();
+    else { b.choose(Promise.resolve(JSON.stringify(file))); await Promise.resolve(); }
+  }
+  await restore();
+  assert.match(b.dom.byId("pm-restore-result").textContent, /volMusic/);
+  assert.match(b.dom.byId("pm-restore-result").textContent, /Preferences were not changed/);
+  b.flushReloads();
+  assert.equal(b.reloads(), 0);
+  ls.setItem = set;
+  await restore();
+  assert.equal(b.disk.get("apex26.volMusic"), "0.4");
+  b.flushReloads();
+  assert.equal(b.reloads(), 1);
+});
+
+for (const door of ["settings", "general"]) test(`${door} restore reloads after importing progress with no preferences`, async () => {
+  const b = bootImportUI({ realStore: true });
+  loadProgressBackup(b.sb);
+  const file = { format: "apex26-settings-v1", progress: { onboarded: 15, onboardRaces: 4 } };
+  if (door === "general") (await loadFileReview(b, file)).click();
+  else { b.choose(Promise.resolve(JSON.stringify(file))); await Promise.resolve(); }
+  assert.equal(b.disk.get("apex26.onboarded"), "15");
+  assert.equal(b.disk.get("apex26.onboardRaces"), "4");
+  b.flushReloads();
+  assert.equal(b.reloads(), 1);
+});
+
+for (const door of ["settings", "general"]) test(`${door} partial progress restore offers a reload and allows retry`, async () => {
+  const b = bootImportUI({ realStore: true });
+  loadProgressBackup(b.sb);
+  const ls = b.sb.localStorage, set = ls.setItem;
+  ls.setItem = (k, v) => { if (k === "apex26.onboardRaces") throw Error("refused"); set(k, v); };
+  const file = { format: "apex26-settings-v1", progress: { onboarded: 15, onboardRaces: 4 } };
+  if (door === "general") (await loadFileReview(b, file)).click();
+  else { b.choose(Promise.resolve(JSON.stringify(file))); await Promise.resolve(); }
+  assert.equal(b.disk.get("apex26.onboarded"), "15");
+  assert.equal(b.disk.has("apex26.onboardRaces"), false);
+  assert.equal(b.dom.byId("pm-restore-reload").hidden, false);
+  b.flushReloads();
+  assert.equal(b.reloads(), 0);
+  ls.setItem = set;
+  if (door === "general") (await loadFileReview(b, file)).click();
+  else { b.choose(Promise.resolve(JSON.stringify(file))); await Promise.resolve(); }
+  assert.equal(b.disk.get("apex26.onboardRaces"), "4");
+  b.flushReloads();
+  assert.equal(b.reloads(), 1);
+});
+
 test("LOAD FILE: a settings file previews, then APPLY FILE writes it and reloads", async () => {
   const b = bootImportUI();
   const button = await loadFileReview(b, { format: "apex26-settings-v1", mode: "changes", settings: { audio: { volMusic: 0.2 } } });
   assert.equal(button.textContent, "APPLY FILE");
   assert.equal(b.dom.byId("pm-file-preview").hidden, false);
   assert.ok(b.dom.byId("pm-file-settings").checked);
-  assert.equal(b.dom.byId("pm-restore-result").textContent, "Review this file: Settings — 1 preference (changed only).");
+  assert.equal(b.dom.byId("pm-restore-result").textContent, "Review this file: Settings — 1 settings entry in file (changed only).");
   assert.equal(b.disk.has("apex26.volMusic"), false, "nothing is written before APPLY FILE");
   button.click();
   assert.equal(b.disk.get("apex26.volMusic"), "0.2");

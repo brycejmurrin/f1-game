@@ -340,7 +340,7 @@ so it inherits DRS's safety restrictions; active aero inherits none of them.
 | where | inside an ACTIVATION ZONE only | anywhere on the lap after it was earned |
 | opening lap | **available** | disabled until the LEADER completes lap 1 |
 | under the Safety Car / red | available | disabled (and not earned) |
-| LOW GRIP (wet: treaded tyres) | **partial** — half the trade | disabled |
+| LOW GRIP (wet: treaded tyres) | disabled in normal-grip-only zones, half the trade elsewhere | disabled |
 | circuit with no zones | unavailable (Monaco) | available |
 
 **THE 2026 OVERTAKE RULE** (FIA 2026 F1 Sporting Regulations Section B Iss. 07,
@@ -379,8 +379,10 @@ and "switched off" are different messages; `OT · NEXT LAP` is earned-not-grante
 **LOW GRIP** (B7.1.2(b), B7.2.2(d)): when `TyreModel.treadFor(raceWeather,
 roadWetness())` asks for treaded tyres, `aeroWetK()` halves `xVmaxGain`,
 `xDfLoss` and `xCoastCut` (partial active aero: half the top-speed gain for half
-the downforce and drag change), Overtake is off, and race control shows
-`LOW GRIP — OVERTAKE OFF` once a race. On slicks the factor is exactly 1.
+the downforce and drag change in eligible zones). The six zones marked
+normal-grip-only in the FIA circuit notes are unavailable in low grip.
+Overtake is off, and race control shows `LOW GRIP — OVERTAKE OFF` once a race.
+When conditions call for slicks, the factor is exactly 1.
 No spec drives a wet race: `tests/specs/aero-zones.spec.js` pins the
 opening-lap gate instead (Overtake off until the LEADER starts lap 2, active
 aero not gated on lap 1), driving a REAL opening lap — `setLap()` moves only

@@ -394,7 +394,7 @@ body[data-density="compact"] .dh-error { padding: 14px var(--gap); }
    state, i.e. the one control on screen when the hub has nothing else to offer,
    so it is the worst one to under-size. .dh-card now carries UI SIZE zoom, so
    --tap grows with the setting the same way sheet controls do. */
-.dh-retry { padding: calc(var(--gap) * 2 / 3) var(--pad); min-height: var(--tap); }
+.dh-retry { padding: calc(var(--gap) * 2 / 3) var(--pad); min-height: var(--tap); font-size: max(1em, var(--dh-text-floor)); }
 .dh-empty { padding: 30px var(--gap); text-align: center; color: var(--dim); font-size: var(--fs-4); }
 /* Meta ink: #6a6a75 / #7a7a85 were WCAG AA fails on the hub panel (~3.7:1 and
    ~4.1–4.4:1 on --panel composites). --dim clears 4.5:1 — same
@@ -1493,7 +1493,7 @@ body[data-density="compact"] [data-xscroll] :is(th:first-child, .dh-td-pos) {
    with empty scrim on either side. The 920px pin on the unscoped desktop
    rule stays for the layout test. */
 @media (min-width: 1600px) {
-  body[data-width="wide"][data-density="normal"] #datahub .dh-card {
+  :root:not([data-look-datahub-w]) [data-width="wide"][data-density="normal"] #datahub .dh-card {
     width: min(1080px, 100%);
   }
 }

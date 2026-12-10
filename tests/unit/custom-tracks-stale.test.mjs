@@ -187,6 +187,42 @@ test("badge(): the picker's read judges an unjudged circuit once, then repaints 
   assert.equal(b.loads.length, 1);
 });
 
+test("restoring the same content repaints its warning without repeating the session banner", async () => {
+  const { C, said } = boot([SHORT]);
+  const id = C.list()[0].id;
+  let paints = 0;
+  C.badge(id, () => paints++);
+  await settle();
+  assert.equal(paints, 1);
+  C.remove(id);
+  assert.equal(C.upsert(SHORT).id, id);
+  assert.equal(C.badge(id, () => paints++), null);
+  await settle();
+  assert.equal(C.badge(id), "Lap is 1.03 km — at least 2.5 km");
+  assert.equal(paints, 2);
+  assert.equal(said.length, 1);
+});
+
+test("a pending badge owns only its original circuit registration", async () => {
+  const { C } = boot([SHORT]);
+  const id = C.list()[0].id;
+  const paints = [];
+  C.badge(id, () => paints.push("deleted"));
+  C.remove(id);
+  C.upsert(SHORT);
+  C.badge(id, () => paints.push("restored"));
+  await settle();
+  assert.deepEqual(paints, ["restored"]);
+
+  C.remove(id);
+  C.upsert(SHORT);
+  C.badge(id, () => paints.push("deleted again"));
+  C.remove(id);
+  await settle();
+  assert.equal(C.stale(id), null);
+  assert.deepEqual(paints, ["restored"]);
+});
+
 test("judgeStored() keeps sweeping while new designs land and clears _asked after a -1 (#7317 row 4)", async () => {
   const b = boot([design()]);
   const good = b.Tracks.LIST.find((t) => t.custom).id;
