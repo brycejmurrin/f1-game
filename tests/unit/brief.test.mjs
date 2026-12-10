@@ -7,9 +7,9 @@ import path from "node:path";
 import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, REVIEWER_LINE, SHIP_LINE, isSurvey, isReviewer, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
-import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
+import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
@@ -631,12 +631,55 @@ test("#9864: Board message routing stays stable across pages and ties", () => {
   broken = { json: { items: first } };
   cannotJudge();
   broken = null;
-  second.body = lead(later, late).replace("env-role: orchestrator", "env-role: worker");
-  cannotJudge();
-  second.body = lead(later, "unknown");
-  cannotJudge();
-  second.body = lead(later, late).trimEnd().slice(0, -3);
-  cannotJudge();
+  // #10511 H5-1: a malformed or unparsable newest block is skipped (a `skipped:` line), never a stall for every worker.
+  for (const body of [lead(later, late).replace("env-role: orchestrator", "env-role: worker"), lead(later, "unknown"), lead(later, late).trimEnd().slice(0, -3)]) {
+    second.body = body;
+    const { code, out } = run(["orchestrator"], later);
+    assert.equal(code, 0, out.join("\n"));
+    assert.equal(out[0], older, "the newest VALID block routes");
+    assert.equal(out.filter((l) => l.startsWith("skipped: comment 100:")).length, 1, out.join("\n"));
+    assert.equal(JSON.parse(run(["send", "orchestrator", "fixture", "--json"]).out[0]).session_id, older);
+  }
+});
+
+test("#10511 H5-1: a newer block from a non-Board login, and a malformed newest block, are ignored", () => {
+  const owner = "session_owner111", forged = "session_forged999", early = "2026-12-10T10:00:00Z", late = "2026-12-10T11:00:00Z";
+  const comments = [{ id: 1, body: fullBlock(owner, early), user: { login: "brycejmurrin" } }, { id: 2, body: fullBlock(forged, late), user: { login: "drive-by" } }];
+  const api = (p) => (p === `issues/${ORCH_ISSUE}` ? { json: { comments: comments.length } } : { json: comments });
+  const run = (argv) => { const out = []; return { code: main(argv, { api, log: (l) => out.push(l) }), out }; };
+  assert.deepEqual(fetchBoardTexts({ api }).authors, ["brycejmurrin", "drive-by"], "the read keeps each author");
+  let r = run(["orchestrator"]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.equal(r.out[0], owner);
+  assert.equal(r.out.at(-1), "skipped: comment 1: 1 block(s) by @drive-by, not a Board login (brycejmurrin)");
+  assert.equal(JSON.parse(run(["send", "orchestrator", "m", "--json"]).out[0]).session_id, owner);
+  assert.equal(run(["send", forged, "m", "--json"]).code, 0, "a forged session is no orchestrator: sent as given");
+  comments[1] = { id: 2, body: fullBlock(forged, late).replace("account: acct\n", ""), user: { login: "brycejmurrin" } };
+  r = run(["orchestrator"]);
+  assert.deepEqual([r.code, r.out[0]], [0, owner], "a malformed newest block from the owner is skipped too");
+  assert.equal(r.out.at(-1), `skipped: comment 1: block ${forged} skipped: missing account:; not a complete orchestrator record (session, account, env-role: orchestrator)`);
+  comments[1] = { id: 2, body: fullBlock(forged, late), user: { login: "brycejmurrin" } };
+  assert.equal(run(["orchestrator"]).out[0], forged, "the owner's valid newer block routes");
+  const rb = routableBlocks([fullBlock(owner, early), fullBlock(forged, late)], { authors: ["", "x"] });
+  assert.deepEqual(rb.blocks.map((b) => b.session), [owner], "an unknown author (a saved file) is the caller's own input");
+  const noted = routableBlocks([fullBlock(owner, early).replace("triggers: trig_a", "triggers: FULL :34, LIGHT :04")]);
+  assert.deepEqual([noted.blocks.length, noted.skipped], [1, []], "a trigger note is no routing problem: the block stays in the chain");
+});
+
+test("#10511 H5-7: a Board over the page cap reads its newest pages and warns, never a silent cut", () => {
+  const count = 2150, pages = [];
+  for (let p = 1; p <= 22; p++) pages[p] = Array.from({ length: Math.min(100, count - (p - 1) * 100) }, (_, i) => ({ id: (p - 1) * 100 + i + 1, body: "chat", user: { login: "brycejmurrin" } }));
+  pages[22].at(-1).body = fullBlock("session_newest1", "2026-12-10T12:00:00Z");
+  const calls = [];
+  const api = (p) => { calls.push(p); const m = /page=(\d+)$/.exec(p); return m ? { json: pages[Number(m[1])] } : { json: { comments: count } }; };
+  const r = fetchBoardTexts({ api });
+  assert.equal(r.error, undefined);
+  assert.equal(r.texts.length, 1950);
+  assert.equal(calls[1], `issues/${ORCH_ISSUE}/comments?per_page=100&page=3`, "pages 1-2 (the oldest) are left");
+  assert.equal(r.warning, `#${ORCH_ISSUE} has 2150 comments, over the 20-page read: read the newest 1950, the oldest 200 left unread (a rotation block there is not seen)`);
+  const out = [];
+  assert.equal(main(["orchestrator"], { api, log: (l) => out.push(l) }), 0);
+  assert.deepEqual([out[0], out.at(-1)], ["session_newest1", `warning: ${r.warning}`]);
 });
 
 test("rotation block: lineage and watch parse; a real 2026-12-01 block with notes keeps its trigger ids; depth 6 renders the fresh-root Needs line", () => {
@@ -842,7 +885,7 @@ test("F5: admit 0 refuses an ISSUE or a non-red CONTINUE (exit 2, the reason), a
   assert.equal(lineOf(out, "  admit override"), `  admit override (Bryce's words, ${over.at}): "${over.words}"`);
   assert.equal(lineOf(out, "warning: status-board"), `warning: status-board reads admit 0; launching on Bryce's override (${over.at})`);
   assert.equal(run(KIND_SPECS["DEPLOY-RED"], ["--admit", "0"])[0], 0, "DEPLOY-RED is never refused");
-  assert.equal(run(KIND_SPECS.TASK, ["--admit", "0"])[0], 0, "a read-only TASK is not a worker");
+  assert.equal(run({ ...KIND_SPECS.TASK, slug: "triage-ci", role: "triage" }, ["--admit", "0"])[0], 0, "a read-only TASK is not a worker (an intake TASK: #10511 H8-2)");
   assert.equal(run({ ...KIND_SPECS["CONTINUE PR"], redFix: true }, ["--admit", "0"])[0], 0, "a red-fix CONTINUE goes");
   assert.equal(run(SPEC, ["--admit", "admit 2 (5.1 merges/h over 6 h, 3 landing, 4 active drafts)"])[0], 0, "status-board's pasted line");
   assert.equal(run(SPEC, [], { APEX_ADMIT: "0" })[0], 2, "APEX_ADMIT");
@@ -852,6 +895,31 @@ test("F5: admit 0 refuses an ISSUE or a non-red CONTINUE (exit 2, the reason), a
   assert.equal(admitRefusal(SPEC, 1), null);
   assert.deepEqual(specProblems({ ...SPEC, redFix: true }), ["redFix must be true or false, and true only on a CONTINUE PR that fixes a red"]);
   assert.deepEqual(specProblems({ ...SPEC, admitOverride: { words: "go" } }), ['admitOverride must quote Bryce: { "words": "<his words>", "at": "<time>" }']);
+});
+
+test("#10511 H8-2: at 30 open batches the gate refuses a planner TASK and admits it with the override", () => {
+  const files = {};
+  const read = (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; };
+  let open = 30;
+  const api = (p) => (p.startsWith("issues?labels=batch") ? { json: Array.from({ length: open }, (_, i) => ({ number: i })) } : { error: `unexpected ${p}` });
+  const run = (spec, argv) => { files["s.json"] = JSON.stringify(spec); const out = []; const rc = main(["render", "--spec", "s.json", "--no-dup", "--no-hold", ...argv], { log: (l) => out.push(l), read, api, env: {} }); return [rc, out.join("\n")]; };
+  const planner = { ...KIND_SPECS.TASK, slug: "plan-tooling-10241", role: "planner" };
+  let [rc, out] = run(planner, ["--admit", "2"]);
+  assert.equal(rc, 2, out);
+  assert.equal(out.split("\n").at(-1), admitRefusal(planner, 2, { openBatches: 30 }));
+  assert.equal(out.split("\n").at(-1).split(" (D-059")[0], "= brief intake-paused — 30 open `batch` issues");
+  const over = { words: "plan it anyway", at: "2026-12-10T20:00:00Z" };
+  [rc, out] = run({ ...planner, admitOverride: over }, ["--admit", "2"]);
+  assert.equal(rc, 0, out);
+  assert.equal(lineOf(out, "warning: 30 open batches"), `warning: 30 open batches (D-059 intake pause); launching on Bryce's override (${over.at})`);
+  assert.equal(run(KIND_SPECS.TASK, ["--admit", "2"])[0], 2, "a hunter waits too");
+  assert.equal(run({ ...KIND_SPECS.TASK, slug: "triage-ci", role: "triage" }, ["--admit", "2"])[0], 0, "a non-intake TASK never waits");
+  assert.equal(run(planner, [])[0], 0, "no admit given: nothing is read, nothing blocks");
+  open = 29;
+  assert.equal(run(planner, ["--admit", "2"])[0], 0, "under 30 the planner goes");
+  assert.equal(admitRefusal(planner, 1, { openBatches: null }), null, "an unread count does not refuse");
+  assert.equal(isIntakeTask({ kind: "TASK", role: "code-hunter" }), true);
+  assert.equal(isIntakeTask({ kind: "ISSUE", role: "planner" }), false);
 });
 
 // ── #8584 B1 (orchestrator pick 2026-12-08 00:55Z): the wave's one standing sync worker: a `sync` fleet role on sonnet in the worker environment, a SYNC launch brief, and the `SYNC #<n>` message ──
