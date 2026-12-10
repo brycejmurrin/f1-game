@@ -376,4 +376,6 @@ test("#10224 C19: CareerBackup.validate builds one Blob per call", () => {
   assert.equal(B.validate("{bad").reason, "bad-json");
   assert.equal(B.validate("null").reason, "empty");
   assert.equal(B.validate("5").reason, "not-object");
+  assert.equal(B.validate(JSON.stringify(text)).ok, true, "a double-encoded envelope still validates");
+  assert.equal(B.validate('"abc"').reason, "bad-json", "a JSON string that is not JSON stays bad-json");
 });

@@ -285,6 +285,7 @@ const CareerBackup = (function () {
       if (tooBig(raw)) return { ok: false, reason: "too-large" };
       try { raw = JSON.parse(raw); } catch (e) { return { ok: false, reason: "bad-json" }; }
       if (raw == null) return { ok: false, reason: "empty" };
+      if (typeof raw === "string") return validate(raw);   // a double-encoded file parses as before
       measured = true;
     }
     if (!isObj(raw)) return { ok: false, reason: "not-object" };
