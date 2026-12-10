@@ -30,7 +30,8 @@ const DataRealRace = (function () {
     let seatCode = null;   // the DRIVE AS pick, a driver code (null: the first seated driver)
     let traces = null;     // the real positions for the painted script, once loaded
     let loading = null;    // {done, total} while the positions load
-    let bodyFetch = 0, refreshGen = 0;
+    let refreshing = null;
+    let bodyFetch = 0;
     let requestGen = 0, replayUi = null, traceError = "", partialTraces = null, traceWork = Promise.resolve();
     let driveAction = null;
     let queuedGo = null;   // latest playback request for this session, kept through a failed download
@@ -41,6 +42,7 @@ const DataRealRace = (function () {
     function cancel() {
       if (loading || bodyFetch) F1API.cancelAll();
       bodyFetch = 0;
+      refreshing = null;
       ++bodyGen; ++requestGen; loading = null; queuedGo = null; replayUi = null; driveAction = null; traceError = "";
       releaseIncomplete();
     }
@@ -104,6 +106,7 @@ const DataRealRace = (function () {
       // OpenF1 requests, or the new session's bodies wait behind them (#7315).
       if (loading || bodyFetch) F1API.cancelAll();
       bodyFetch = 0;
+      refreshing = null;
       ++requestGen;
       releaseIncomplete();
       loading = null; queuedGo = null; replayUi = null; driveAction = null; traceError = "";
@@ -528,19 +531,35 @@ const DataRealRace = (function () {
       const licence = el("a", null, "CC BY-NC-SA 4.0 licence"); licence.href = "https://creativecommons.org/licenses/by-nc-sa/4.0/"; licence.target = "_blank"; licence.rel = "noopener noreferrer"; source.appendChild(licence);
       const refresh = el("button", "dh-pill", "REFRESH THIS SESSION"); refresh.type = "button";
       const status = el("p", null, ""); status.setAttribute("role", "status");
+      const showRefresh = busy => {
+        refresh.disabled = busy;
+        status.textContent = busy ? "Refreshing timing…" : "Refresh failed. The previous replay is still available.";
+      };
+      if (refreshing) { refreshing.show = showRefresh; showRefresh(true); }
       refresh.onclick = () => {
+        if (refreshing) return;
         // A positions download in flight belongs to the script being replaced:
         // drop its ~20 queued /location requests as CANCEL DOWNLOAD does (hunt #5694 B7).
         queuedGo = null;
         if (loading) { requestGen++; loading = null; F1API.cancelAll(); }
         updateReplayRow();
-        const generation = bodyGen, attempt = ++refreshGen;
-        const current = () => generation === bodyGen && attempt === refreshGen && slot.isConnected !== false && (!isOpen || isOpen());
-        refresh.disabled = true; status.textContent = "Refreshing timing…";
+        const token = refreshing = { show: showRefresh };
+        const current = () => refreshing === token && slot.isConnected !== false && (!isOpen || isOpen());
+        token.show(true);
         scriptFor(script.sessionKey, true, current).then((next) => {
           if (!current()) return;
-          traces = null; slot.textContent = ""; paint(next, slot);
-        }, () => { if (current()) { refresh.disabled = false; status.textContent = "Refresh failed. The previous replay is still available."; } });
+          refreshing = null;
+          ++bodyGen; ++requestGen;
+          if (loading || bodyFetch) F1API.cancelAll();
+          bodyFetch = 0;
+          loading = queuedGo = traces = replayUi = driveAction = null;
+          releaseIncomplete(); traceError = "";
+          slot.textContent = ""; paint(next, slot);
+        }, () => {
+          if (!current()) return;
+          refreshing = null;
+          token.show(false);
+        });
       };
       source.appendChild(refresh); source.appendChild(status); slot.appendChild(source);
     }

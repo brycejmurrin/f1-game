@@ -391,7 +391,7 @@ const CareerBackup = (function () {
     // Older recovery exporters included G.season even during career play,
     // where it aliases career.season. Keep that snapshot only in its career
     // slot; restoring it as a standalone championship would mix the two modes.
-    const careerAlias = isObj(careerSeason) && merge().sameSeasonValue(careerSeason, clone.season);
+    const careerAlias = SaveMigrate.recoverySeasonAlias(clone.career, clone.season);
     if (clone.season != null && !careerAlias) {
       // The allowlist is SaveMigrate.SEASON_FIELDS' standalone backup rows (#7337).
       if (Object.keys(clone.season).some((k) => !SaveMigrate.SEASON_BACKUP_KEYS.includes(k))) return { ok: false, reason: "unsupported-season" };
@@ -699,7 +699,7 @@ const CareerBackup = (function () {
   // career-backup-merge.js (#7879); it reads the cleaners above through deps.
   let merger = null;
   function merge() {
-    return merger || (merger = CareerBackupMerge.create({ cleanExtra: cleanExtra, own: own, DAY_RE: DAY_RE }));
+    return merger || (merger = CareerBackupMerge.create({ cleanExtra: cleanExtra, DAY_RE: DAY_RE }));
   }
 
   // Read-only summary of the same writes apply() will attempt. Empty backup

@@ -122,7 +122,7 @@ test("CAREER MODES records slotsOrigin; title Esc never climbs to the hub", () =
     return js.slice(a, b);
   };
   const origin = cut("  let slotsOrigin = ", "\n");
-  const open = cut("  function openSlots(origin) {", "  // close() is the one exit");
+  const open = cut("  function openSlots(origin) {", "  // Clear the draft");
   const close = cut("  function close() {", '  $("cr-back").onclick');
   const back = cut('  $("cr-back").onclick = () => {', '  $("cr-garage").onclick');
   const els = { career: { hidden: true }, "cr-back": {}, overlay: { hidden: true } };
@@ -135,7 +135,7 @@ test("CAREER MODES records slotsOrigin; title Esc never climbs to the hub", () =
   };
   ensureGameModes(ctx);
   vm.runInNewContext(
-    "var picking = false, pickerMode = 'driver', armedDelete = '', armedImport = '', pendingImport = null, draft = null, draftFrom = null, backupReadGeneration = 0;\n" +
+    "var picking = false, pickerMode = 'driver', armedDelete = '', armedImport = '', pendingImport = null, draft = null, backupReadGeneration = 0;\n" +
     origin + "\nfunction build() {}\n" + open + close + back +
     "\nglobalThis.ui = { openSlots, close, back: () => $('cr-back').onclick(), origin: () => slotsOrigin };", ctx,
     { filename: absSrc("js/career/career-ui.js") });
@@ -175,9 +175,10 @@ test("NEW CAREER START is gated on name / 3-letter code / number 1–99", () => 
   };
   const ctx = {
     $: id => id === "cr-go" ? button : pane,
+    picking: false,
     draft: { name: " ", code: "a1", num: 100 }, draftFieldErr: null,
     writerRefused: () => false,
-    Career: { active: () => false, hirePending: () => false, start: () => calls.push(["save"]) },
+    Career: { active: () => true, hirePending: () => false, start: () => calls.push(["save"]) },
     G: { soundOn: false },
     buildSetupPanes() { calls.push(["rebuild", ...Object.entries(ctx.draftFieldErr)]); },
   };

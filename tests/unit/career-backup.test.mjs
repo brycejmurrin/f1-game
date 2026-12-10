@@ -2332,7 +2332,7 @@ test("a foreign write to the live slot during the before-import capture still re
 
 // UI hunt 2026-10-29 #7: BACK / Esc (#cr-back is the data-esc-close door) from
 // the NEW CAREER wizard skipped the slot picker it came from and left to the title.
-test("NEW CAREER BACK steps back to the slot picker and restores the borrowed live slot", () => {
+test("NEW CAREER BACK steps back to the slot picker without changing the live slot", () => {
   const h = loadHarness();
   h.Career.start({ teamId: "haas", seed: 1 });
   const ui = bootBackupUi({ Career: h.Career, CareerBackup: h.CareerBackup, store: h.store });
@@ -2343,8 +2343,10 @@ test("NEW CAREER BACK steps back to the slot picker and restores the borrowed li
   const card = empty();
   assert.ok(card, "an empty driver slot card");
   ui.G.$("cr-left").replaceChildren(); ui.G.$("cr-right").replaceChildren();
+  const livePointer = h.store.get("careerSlot");
   card.onclick();
-  assert.equal(h.Career.active(), false, "the wizard borrows the empty slot");
+  assert.equal(h.Career.active(), true, "the wizard keeps the previous career loaded");
+  assert.equal(h.store.get("careerSlot"), livePointer, "reload during the draft will keep Continue");
   ui.G.$("cr-left").replaceChildren(); ui.G.$("cr-right").replaceChildren();
   ui.G.$("cr-back").onclick();
   assert.equal(toTitle, 0, "BACK from the wizard does not leave to the title");

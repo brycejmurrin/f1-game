@@ -486,3 +486,22 @@ test("the settings breadcrumb root and the title CAREER door keep their data-i18
   assert.equal(h.dom.document.querySelector("#dlg-settings").textContent, "AJUSTES");
   assert.match(read("js/ui/title-menu.js"), /setText\(label, [^;]*I18n\.t\("title\.career"/, "refresh() writes title.career through the catalog");
 });
+
+test("clearing search with Escape cancels its pending appearance navigation", async () => {
+  const h = boot();
+  let finish;
+  h.ctx.AppearanceStudio = {
+    loaded: () => false,
+    ensureLoaded: () => new Promise(resolve => { finish = resolve; }),
+    initUI() {},
+  };
+  h.result("caption size").onclick();
+  h.search.focus();
+  const event = { key: "Escape", target: h.search, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+  assert.equal(h.ctx.Search.onEscape(event), true);
+  finish(true);
+  await tick();
+  assert.equal(h.nav.current(), "home");
+  assert.equal(h.search.value, "");
+  assert.equal(h.dom.document.activeElement, h.search);
+});

@@ -499,12 +499,16 @@ function start(opts) {
   const target = o.slot != null ? slotIn(o.slot) : free;
   if (target < 0 || unsupportedSlot(flavour, target)) return null;
   const targetSave = readSlot(flavour, target);
+  if (o.newSlotOnly && targetSave) return null;
   if ((calendarProtection && flavour === slotFlavour && target === slotIdx) ||
       (typeof CareerPlanning !== "undefined" && CareerPlanning.protect(targetSave, Tracks.LIST || []))) {
     lastSave = { ok: false, durable: false, reason: "calendar-unavailable" }; return null;
   }
   // Save ordinary departing careers; protected originals must remain untouched.
-  if (career && !calendarProtection && (flavour !== slotFlavour || target !== slotIdx)) save();
+  if (career && !calendarProtection && (flavour !== slotFlavour || target !== slotIdx)) {
+    save(o.newSlotOnly ? { requireDurable: true } : undefined);
+    if (o.newSlotOnly && !saveKept() && !careerConflict && !unsupportedSlot(slotFlavour, slotIdx)) return null;
+  }
   const left = { career, flavour: slotFlavour, idx: slotIdx, protection: calendarProtection, revision: careerRevision, conflict: careerConflict };
   calendarProtection = null;
   slotFlavour = flavour;
