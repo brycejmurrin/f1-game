@@ -111,37 +111,6 @@
 @starting-style {
   #loading[data-phase] #ld-card { opacity: 0; transform: translateY(var(--gap)); }
 }
-/* THE SKIP HINT. The flyby has always been skippable and nothing said so. A
-   pseudo-element, not a node: the shell is at its node ceiling, and the hint
-   is decoration of the card, not content of its own. Pinned just above the
-   card's top-right corner, so it follows the player's authored placement, and
-   faded in after ~3 s: long enough that it does not compete with the card
-   arriving, soon enough that a player who wants to skip learns how. Run phase
-   only — the no-world card is gone in 700 ms and the editor's hold is not
-   skippable. Under reduced motion both backstops (tokens.css for the OS,
-   responsive.css for MOTION: REDUCED) make the fade instant and zero every
-   delay; this one delay is a wait, not motion, so it is pinned !important
-   here. A layered !important outranks the unlayered tokens.css one and the
-   later `layout` layer, so the hint still waits its turn under both gates. */
-#loading[data-phase="run"] #ld-card::after {
-  content: "PRESS ANY KEY TO RACE";
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 0.5 * var(--gap));
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  letter-spacing: var(--ls-4);
-  /* Ink + scrim for the sky sit in css/a11y-loading.css (WCAG over bright flyby). */
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  animation: ld-hint var(--dur-4) var(--ease-out) both;
-  animation-delay: 3s !important;
-}
-@media (hover: none) and (pointer: coarse) {
-  #loading[data-phase="run"] #ld-card::after { content: "TAP TO RACE"; }
-}
-@keyframes ld-hint { to { opacity: 0.85; } }
 /* HOLD is the flyby editor's live preview of the card, shown under the docked
    panel while its size and position sliders move. It is not a loading screen:
    the scrim would hide the scene the card is being framed against, and the
@@ -258,7 +227,7 @@
 #ld-wordmark { flex: 0 0 auto; }
 /* The giving child of the capped card (gap 22): min-height 0 lets it shrink
    under the wordmark, overflow hidden keeps the facts inside the plate. NOT on
-   #ld-card: its ::after is the skip hint, placed ABOVE the card. */
+   #ld-card: only the body gives, the card itself never clips. */
 #ld-body { display: flex; align-items: center; gap: var(--pad); flex-wrap: wrap; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 #ld-map {
   flex: 0 0 auto;
