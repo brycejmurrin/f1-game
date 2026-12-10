@@ -210,16 +210,18 @@ const FlybyMarks = (function () {
     // A corner the author NUMBERED is theirs: it is never moved (the editor's
     // CORNER field must film what it says), but it is claimed first, so the
     // roles steer around it.
-    const numbered = (n) => typeof n !== "string";
+    // A digit string ("3", as FlybyPanel.CORNER_NS and a pasted list write it)
+    // is a number too: it never moves, and binds to the number 3 (#10662 C3).
+    const numbered = (n) => typeof n !== "string" || /^\d+$/.test(n);
     for (let i = 0; i < list.length; i++) {
       const role = shotCorner(list[i]);
       if (role !== null && cs.length && numbered(role)) used.push(Math.min(cornerIndex(track, cs, role), cs.length - 1));
     }
     out = list.map((shot) => {
       const role = shotCorner(shot);
-      if (role === null || !cs.length || numbered(role)) return shot;
+      if (role === null || !cs.length || typeof role !== "string") return shot;
       let k = Math.min(cornerIndex(track, cs, role), cs.length - 1);
-      if (taken(k)) {
+      if (!numbered(role) && taken(k)) {
         const alt = roleRank(track, cs, role, k).filter((j) => !taken(j));
         if (alt.length) k = alt[0];
       }

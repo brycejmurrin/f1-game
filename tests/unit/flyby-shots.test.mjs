@@ -945,6 +945,21 @@ test("a NUMBERED corner is the author's: bindCorners never moves it, roles steer
   });
 });
 
+test("a digit-string corner (\"3\", as CORNER_NS writes it) is numbered: never moved, claimed first (#10662 C3)", async () => {
+  await withTrack("monaco", (track, g) => {
+    const F = g.sandbox.FlybySeq;
+    const c = (n) => ({ at: "corner", n, off: -30, x: 15, y: 8 });
+    const sh = (id, n) => ({ id, dur: 0.25, ease: "inOut", eye: [c(n), c(n)], look: [c(n), c(n)], fov: [40, 40] });
+    // Monaco's "fastest" resolves to T3 (Massenet). Listed FIRST, it took T3 and the "3" shot, read as a role, moved.
+    const s3 = F.cornerS(track, 3), gap = (a, b) => { const d = Math.abs(a - b); return Math.min(d, track.total - d); };
+    assert.ok(gap(F.cornerS(track, "fastest"), s3) < 120, "precondition: the role clashes with corner 3");
+    const b = F.bindCorners(track, [sh("r", "fastest"), sh("n", "3")]);
+    assert.strictEqual(b[1].eye[0].n - 1, 2, "the \"3\" shot keeps corner index 2, bound as the NUMBER 3 (flyby-seq's airCorner reads a number)");
+    assert.ok(gap(F.cornerS(track, b[0].eye[0].n), s3) >= 120, "the clashing role steered around corner 3");
+    return null;
+  });
+});
+
 test("the clearance grid index finds exactly what a full scan finds", async () => {
   // insideProp/clearTrees query a grid instead of scanning every box (Monza's
   // turn-first took 1.35 s to plan). Same answer, same first hit, everywhere.
