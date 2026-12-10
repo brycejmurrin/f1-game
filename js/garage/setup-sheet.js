@@ -17,11 +17,8 @@ const { teamSwatch, setTeamPicker, openCustomize } = menus;
 // The one hex <-> 0..1 RGB pair (core/store.js; bad hex reads black, #9199).
 const { hexToRgb, rgbToHex } = GameStore;
 
-// The stat list and the display curve now live in Parts, because the in-world
-// stats board on the garage wall reads the same numbers and a second copy of
-// the curve would let the two disagree.
+// The panel uses the same stat list and projection as the garage wall.
 const CS_STATS = Parts.STAT_KEYS;
-const displayStat = Parts.displayStat;
 function renderStatBars(container, team) {
   const stats = (typeof GarageExperience !== "undefined" ? GarageExperience.statsOf(team) : team.stats) || { speed: 85, accel: 85, cornering: 85, braking: 85 };
   const tune = typeof SetupTune !== "undefined" ? SetupTune.mods(team.id) : null;
@@ -29,7 +26,7 @@ function renderStatBars(container, team) {
   container.textContent = "";
   for (const { key, label } of CS_STATS) {
     const base = stats[key] || 75;
-    const effective = Math.round(displayStat(base * mods[key]));
+    const effective = Parts.roundedStat(base * mods[key]);
     const delta = effective - base;
 
     const row = document.createElement("div");
