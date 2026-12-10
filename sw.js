@@ -16,7 +16,9 @@
 // Cache name embeds version.json's build number. There is no manual cache
 // bump: the deploy (pages.yml) stamps the build and content-hashes every `?v=`
 // tag while staging, so each release automatically starts a fresh cache
-// generation and the old one is swept on activate.
+// generation. Activate (and the fetch-path sweep, sweepStaleCaches) deletes
+// older generations, except the newest prior SETTLED one while a window client
+// remains (#2194), and deletes an orphaned NEWER one (#6633 L6).
 const CACHE_PREFIX = "apex26-";
 // RECORDED VOICES LIVE OUTSIDE THE GENERATIONS (audit4 B8). A voice pack is 2-7 MB
 // and unversioned; filed into apex26-<build> it was re-written into every new
@@ -1882,20 +1884,22 @@ self.addEventListener("activate", (event) => {
 // every lazy load() (update-check.js prepareLazyLoad), and answering it with a
 // NETWORK version.json read made every load wait out the page's 1.5 s timer on
 // lie-fi (requests that hang while navigator.onLine is true) or a slow link —
-// four one-file loads at a cold RACE! took 6 s. So: the name this worker
-// already knows, else the newest SETTLED apex26-* generation (the one
-// matchPreferCurrent serves first while the name is unknown), and only with
-// nothing local does the network read get GENERATION_NET_MS before the answer
-// is "unknown" (0: the page falls back to the registration URL's build).
+// four one-file loads at a cold RACE! took 6 s. So: the first SETTLED
+// apex26-* generation in cacheOrder(), the one matchPreferCurrent serves from,
+// and only with nothing local does the network read get GENERATION_NET_MS
+// before the answer is "unknown" (0: the page falls back to the registration
+// URL's build). NOT the learned name (#10318 M2): an online navigation that
+// read version.json N+1 before N+1 installed made an offline worker report a
+// generation it was not serving, and the page refused its lazy loads.
 const GENERATION_NET_MS = 300;
 async function localGeneration() {
-  if (_cacheNameKnown) return cacheBuild(_cacheNameKnown);
-  let best = 0;
-  for (const n of await caches.keys()) {
+  let ordered;
+  try { ordered = await cacheOrder(); } catch (_) { ordered = await caches.keys(); }
+  for (const n of ordered) {
     const b = cacheBuild(n);
-    if (b > best && await caches.match(INSTALL_SETTLED_URL, { cacheName: n })) best = b;
+    if (b > 0 && await caches.match(INSTALL_SETTLED_URL, { cacheName: n })) return b;
   }
-  return best;
+  return 0;
 }
 async function servedGeneration() {
   try { const local = await localGeneration(); if (local > 0) return local; } catch (_) { /* unreadable: ask the network */ }
@@ -2226,8 +2230,10 @@ self.addEventListener("fetch", (event) => {
           // stored as this generation's index.html.
           const m = /<meta name="apex-build" content="(\d+)"/.exec(await copy.clone().text());
           if (m && CACHE_PREFIX + m[1] === name) {
-            const cache = await openCache(name);
-            await cache.put(req, copy);
+            // runtimeCache(), not openCache(name) (#10318 M3): a learned name newer than this
+            // worker's build must not create apex26-<N+1> outside its install.
+            const cache = await runtimeCache();
+            if (cache) await cache.put(req, copy);
           }
         })().catch(noteCacheWriteFail);
       }

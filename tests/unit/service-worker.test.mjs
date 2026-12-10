@@ -3330,3 +3330,45 @@ test("a rejecting per-generation match in matchPreferCurrent falls through to th
   assert.equal(await res.text(), "network body");
   await Promise.allSettled(ev.lifetimes);
 });
+
+// #10318 M2 + M3: a worker on N whose online /index.html navigation learns N+1 before N+1 installs.
+// M3: that navigation's shell write goes through runtimeCache(), so no apex26-<N+1> is created
+// outside an install. M2: offline afterwards, the generation query answers N (what is served), not
+// the learned name.
+function learnsNewerHarness() {
+  let online = true;
+  const shell = '<!doctype html><meta name="apex-build" content="321"><title>Apex 26</title>';
+  const h = createHarness({
+    workerURL: `${ORIGIN}/sw.js?v=320`,
+    navigator: { get onLine() { return online; } },
+    fetchImpl: (request) => {
+      if (!online) return Promise.reject(new TypeError("offline"));
+      const url = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+      if (url.pathname.endsWith("/version.json")) return Promise.resolve(new Response('{"build":321}', { status: 200 }));
+      return Promise.resolve(new Response(shell, { status: 200, headers: { "Content-Type": "text/html" } }));
+    },
+  });
+  h.stores.set("apex26-320", new Map([
+    [`${ORIGIN}/index.html`, new Response('<meta name="apex-build" content="320">', { status: 200 })],
+    [`${ORIGIN}/__apex_install_complete__`, new Response("c")],
+    [`${ORIGIN}/__apex_install_settled__`, new Response("s")],
+  ]));
+  return { h, offline() { online = false; } };
+}
+
+test("an /index.html navigation that learns a newer build creates no apex26-<N+1> cache (#10318 M3)", async () => {
+  const { h } = learnsNewerHarness();
+  const nav = h.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/index.html` });
+  assert.equal((await nav.responsePromise).status, 200);
+  await Promise.all(nav.lifetimes);
+  assert.deepEqual([...h.stores.keys()], ["apex26-320"], "the navigation write created no newer generation");
+});
+
+test("offline after learning N+1, the generation query answers the served N (#10318 M2)", async () => {
+  const { h, offline } = learnsNewerHarness();
+  const nav = h.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/index.html` });
+  await nav.responsePromise;
+  await Promise.all(nav.lifetimes);
+  offline();
+  assert.equal((await askGeneration(h)).build, 320, "generation N, not the learned N+1");
+});
