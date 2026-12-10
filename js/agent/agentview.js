@@ -1694,10 +1694,9 @@ const AgentView = (function () {
           for (const l of els.lights.children) l.classList.remove("on");
         }
       }
-      // savedInput is captured BEFORE the o.input write so the restore covers the
-      // delta baseline and the test input (the countdown promotion above stays):
-      // neither a POLICY's per-tick decision nor an open-loop
-      // `input` may stay latched after it returns, so the restore is unconditional.
+      // savedInput is captured BEFORE the o.input write: the rollout restores only the
+      // delta baseline and the test input, so neither a POLICY's per-tick decision nor
+      // an open-loop `input` stays latched after it returns (the restore is unconditional).
       const savedPayload = lastPayload, savedSeq = lastSeq, savedCounter = seq, savedInput = G._testInput;
       try {
       if (o.input !== undefined) G._testInput = o.input || null;
