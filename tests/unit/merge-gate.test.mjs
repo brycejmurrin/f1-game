@@ -52,7 +52,7 @@ test("#6055: evaluate refuses a car boarded on an open train (cannot arm or merg
   const base = "b".repeat(40);
   const trainBody = `<!-- merge-train ${JSON.stringify({ base, cars: [{ pr: 7, head: HEAD, ref: "cursor/x" }] })} -->`;
   const openPulls = [
-    { number: 90, state: "open", head: { ref: "train/20261120T1200-7", sha: "c".repeat(40) }, body: trainBody, labels: [{ name: "land" }, { name: "train" }] },
+    { number: 90, state: "open", base: { ref: "claude/f1-game-project-26h3ng", repo: { full_name: "brycejmurrin/f1-game" } }, head: { ref: "train/20261120T1200-7", sha: "c".repeat(40) }, body: trainBody, labels: [{ name: "land" }, { name: "train" }] },
     { number: 7, state: "open", head: { ref: "cursor/x", sha: HEAD }, body: f.pull.body, labels: [{ name: "land" }] },
   ];
   const v = evaluate({ pr: 7, ...f.deps, openPulls });
@@ -1283,9 +1283,10 @@ function runStep(script, env, files = {}) {
     `    *"/runs?"*) if [ -n "\${GH_CI_READ_ERR:-}" ]; then echo "$GH_CI_READ_ERR" >&2; return 1; fi; data=\${FAKE_RUNS:-'{"workflow_runs":[]}'} ;;`,
     `    *"/actions/runs/"*) if [ -n "\${GH_RUN_READ_ERR:-}" ]; then echo "$GH_RUN_READ_ERR" >&2; return 1; fi; data=\${FAKE_RUN:-'{}'}`,
     `      if [ -n "\${FAKE_RUNS_BY_ID:-}" ]; then data=$(jq -c --arg i "$(sed -n 's#.*/actions/runs/\\([0-9]*\\).*#\\1#p' <<<"\${args[*]}")" '.[$i] // {}' <<<"$FAKE_RUNS_BY_ID"); fi ;;`,
+    `    *"/pulls/"*" --jq .base "*) data=\${FAKE_PR:-'{}'}; bc=$(grep -c '/pulls/.* --jq .base' "$GH_LOG"); if [ "$bc" -gt 1 ]; then data=\${FAKE_DESTINATION_AFTER-\${FAKE_DESTINATION-$data}}; else data=\${FAKE_DESTINATION-$data}; fi ;;`,
     `    *"/pulls/"*" --jq .head.sha "*) [ -z "\${GH_HEAD_READ_FAIL:-}" ] || return 1; data=\${FAKE_PR:-'{}'} ;;`,
     `    *) data=\${FAKE_PR:-'{}'}`,
-    `       if [[ " \${args[*]} " == *"/pulls/"* ]] && [ "$(grep -c '/pulls/' "$GH_LOG")" -gt 1 ]; then [ "\${GH_ARM_RECHECK_FAIL:-}" != pr ] || return 31; data=\${FAKE_PR_AFTER-$data}; fi`,
+    `       if [[ " \${args[*]} " == *"/pulls/"* ]] && [ "$(grep '/pulls/' "$GH_LOG" | grep -vc ' --jq .base' || true)" -gt 1 ]; then [ "\${GH_ARM_RECHECK_FAIL:-}" != pr ] || return 31; data=\${FAKE_PR_AFTER-$data}; fi`,
     `       if [ -n "\${FAKE_PRS:-}" ]; then data=$(jq -c --arg n "$(sed -n 's#.*/pulls/\\([0-9]*\\).*#\\1#p' <<<"\${args[*]}")" '.[$n] // {}' <<<"$FAKE_PRS"); fi ;;`,
     `  esac`,
     `  if [ -n "$q" ]; then jq -r "$q" <<<"$data"; else echo "$data"; fi; }`,
@@ -1311,7 +1312,7 @@ fs.mkdirSync(path.join(ROOT, "artifacts"), { recursive: true });
 const HEAD7 = "a".repeat(40), TIP_A = "b".repeat(40), TIP_B = "c".repeat(40);
 // The `gate` arm requires on the head: the success this run (GITHUB_RUN_ID 1) posted, as the Actions bot.
 const OWN_GATE = JSON.stringify([{ context: "gate", state: "success", creator: { login: "github-actions[bot]" }, target_url: "https://github.com/o/r/actions/runs/1" }]);
-const pr7 = (o = {}) => JSON.stringify({ number: 7, state: "open", draft: false, base: { ref: DEPLOY_BRANCH }, head: { sha: HEAD7 }, auto_merge: null, created_at: "2026-10-27T10:00:00Z", labels: [{ name: "land" }], ...o });
+const pr7 = (o = {}) => JSON.stringify({ number: 7, state: "open", draft: false, base: { ref: DEPLOY_BRANCH, repo: { full_name: "o/r" } }, head: { sha: HEAD7 }, auto_merge: null, created_at: "2026-10-27T10:00:00Z", labels: [{ name: "land" }], ...o });
 
 test("land.yml retry: workflow_dispatch on the deploy branch only, in the PR's own group, never cancelling", () => {
   const disp = (ref, pr = "7") => ({ event_name: "workflow_dispatch", ref, run_id: 9, event: { inputs: { pr, head: HEAD7, attempt: "1" } } });
@@ -1391,7 +1392,7 @@ test("land.yml arm (finding 3): another armed, unmerged PR into the deploy branc
 test("#6055: the production arm rechecks whether this exact head is boarded before merging it alone", () => {
   const run = LAND.jobs.arm.steps.find(s => s.id === "arm").run;
   const entry = (number, sha, ref) => ({ number, head: { sha, ref, repo: { full_name: "o/r" } },
-    state: "open", base: { ref: DEPLOY_BRANCH }, draft: false, labels: [{ name: "land" }], auto_merge: null });
+    state: "open", base: { ref: DEPLOY_BRANCH, repo: { full_name: "o/r" } }, draft: false, labels: [{ name: "land" }], auto_merge: null });
   const car = entry(7, HEAD7, "fix/car"), sibling = entry(8, "d".repeat(40), "fix/sibling");
   const wrapper = { ...entry(99, TIP_B, "train/fold"), labels: [{ name: "land" }, { name: "train" }],
     body: `<!-- merge-train ${JSON.stringify({ base: TIP_A, cars: [car, sibling].map(p => ({
@@ -1708,6 +1709,51 @@ test("land.yml combined outputs: retries survive a skipped or failed arm and sta
     "the retry still reaches the API despite failed arm");
 });
 
+test("#9833: live destination checks block gate success and both arm paths", () => {
+  const { env, files } = postFixture();
+  const arm = { NOW_TIP: TIP_A, FAKE_PR: pr7() };
+  const wrongRef = pr7({ base: { ref: "other", repo: { full_name: "o/r" } } });
+  const wrongRepo = pr7({ base: { ref: DEPLOY_BRANCH, repo: { full_name: "else/r" } } });
+  const merges = (result) => result.calls.filter((c) => c.startsWith("gh pr merge "));
+  for (const off of [wrongRef, wrongRepo, pr7({ base: { ref: DEPLOY_BRANCH } })]) {
+    const beforePost = postThenArm({ ...env, FAKE_DESTINATION: off }, arm, files);
+    assert.equal(beforePost.arm, null);
+    assert.match(beforePost.post.stdout, /deploy destination changed or unreadable/);
+    assert.equal(beforePost.post.calls.some((c) => c.includes(" --method POST ") && c.includes("/statuses/")), false);
+    assert.deepEqual(merges(postThenArm(env, { ...arm, FAKE_PR: off }, files).arm), []);
+    const afterQueue = postThenArm(env, { ...arm, FAKE_DESTINATION: off }, files);
+    assert.deepEqual(merges(afterQueue.arm), []);
+    assert.match(afterQueue.arm.stdout, /deploy destination changed or unreadable/);
+  }
+  const clean = postThenArm(env, { ...arm, GH_CLEAN_PATH: "true", GH_MERGE_RC: "1",
+    GH_MERGE_STDERR: "Pull request is in clean status (enablePullRequestAutoMerge)", FAKE_DESTINATION_AFTER: wrongRef }, files);
+  assert.deepEqual(merges(clean.arm), [`gh pr merge 7 --repo o/r --auto --merge --match-head-commit ${HEAD7}`]);
+  assert.match(clean.arm.stdout, /deploy destination changed or unreadable/);
+});
+
+test("#9833: arm rechecks the wrapper's cars with the live queue", () => {
+  const run = LAND.jobs.arm.steps.find((s) => s.id === "arm").run;
+  const valid = JSON.parse(pr7());
+  const sibling = { ...valid, number: 8, head: { sha: TIP_B, ref: "fix/sibling" } };
+  const body = `<!-- merge-train ${JSON.stringify({ base: TIP_A, cars: [{ pr: 8, head: TIP_B }] })} -->`;
+  const wrapper = { ...valid, head: { ...valid.head, ref: "train/fold" }, labels: [{ name: "land" }, { name: "train" }], body };
+  const go = (car, inventory) => runStep(run, { ARM: JSON.stringify({ number: 7, head: HEAD7, tip: TIP_A }),
+    NOW_TIP: TIP_A, FAKE_STATUSES: OWN_GATE, FAKE_PR: JSON.stringify(wrapper), FAKE_PRS: JSON.stringify({ 7: wrapper, 8: car }),
+    FAKE_ARM_BOARD: JSON.stringify(inventory) });
+  const off = { ...sibling, base: { ...sibling.base, ref: "other" } };
+  for (const car of [off, { ...off, state: "closed", merged_at: "2026-12-10T00:00:00Z" }]) {
+    const r = go(car, [wrapper]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /car #8 no longer matches this train/);
+    assert.equal(r.calls.some((c) => c.startsWith("gh pr merge ")), false);
+  }
+  for (const [car, inventory] of [[sibling, [wrapper, sibling]], [{ ...sibling, state: "closed", merged_at: "2026-12-10T00:00:00Z" }, [wrapper]]]) {
+    const r = go(car, inventory);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.calls.filter((c) => c.startsWith("gh pr merge ")).length, 1);
+  }
+});
+
 test("land.yml arm: a tip that moved is the ONLY skip handed to retry; any other veto is not", () => {
   const run = LAND.jobs.arm.steps.find((s) => s.id === "arm").run;
   const ARM = JSON.stringify({ number: 7, head: HEAD7, tip: TIP_A });
@@ -1809,7 +1855,8 @@ test("land.yml arm: clean-status auto-merge refusal re-checks vetoes and tip, th
   assert.equal(merges[0], `gh pr merge 7 --repo o/r --auto --merge --match-head-commit ${HEAD7}`);
   assert.equal(merges[1], `gh pr merge 7 --repo o/r --merge --match-head-commit ${HEAD7}`);
   assert.equal(r.calls.filter((c) => c.includes("/branches/")).length, 2, "re-reads deploy tip");
-  assert.equal(r.calls.filter((c) => c.includes("/pulls/7")).length, 2, "re-reads PR vetoes");
+  assert.equal(r.calls.filter((c) => c.includes("/pulls/7") && !c.includes(" --jq .base")).length, 2, "re-reads PR vetoes");
+  assert.equal(r.calls.filter((c) => c.includes("/pulls/7 --jq .base")).length, 2, "checks deployment destination before each merge attempt");
   assert.equal(r.summary, `merged #7 @ ${HEAD7.slice(0, 12)} onto ${TIP_A.slice(0, 12)} with LAND_TOKEN (PR was already CLEAN; auto-merge refused)\n`);
   r = go({ NOW_TIP_CLEAN: TIP_B });
   assert.equal(r.status, 0, r.stderr);
@@ -2440,6 +2487,8 @@ test("land.yml edited: only a BODY edit on a `land` PR re-gates; a title edit ru
   const prt = (action, changes, labels = ["land"]) => ({ event_name: "pull_request_target", run_id: 99,
     event: { action, changes, pull_request: { number: 7, labels: labels.map((name) => ({ name })) } } });
   assert.ok(ghExpr(LAND.jobs.resolve.if, prt("edited", { body: { from: "x" } })), "a body edit re-gates");
+  const retarget = prt("edited", { base: { ref: { from: "old" } } });
+  assert.ok(ghExpr(LAND.jobs.resolve.if, retarget), "a base edit re-gates independently of the body");
   assert.ok(!ghExpr(LAND.jobs.resolve.if, prt("edited", { title: { from: "x" } })), "a title edit does not");
   assert.ok(!ghExpr(LAND.jobs.resolve.if, prt("edited", { body: { from: "x" } }, [])), "a PR without `land` is not re-gated by an edit");
   const group = (github) => ghExpr(LAND.concurrency.group, github);
@@ -2447,6 +2496,7 @@ test("land.yml edited: only a BODY edit on a `land` PR re-gates; a title edit ru
   assert.equal(group(prt("edited", { title: { from: "x" } })), "land-edit-99", "a title edit never cancels the PR's evaluation");
   assert.equal(group(prt("edited", { body: { from: "x" } })), "land-edit-99", "a body edit neither cancels nor replaces the PR's land-<n> run");
   assert.equal(group(prt("synchronize", undefined)), "land-7", "a push still cancels the PR's in-flight evaluation");
+  assert.equal(group(retarget), "land-7", "a destination edit invalidates the in-flight evaluation");
   assert.equal(ghExpr(LAND.concurrency.group, { event_name: "schedule", run_id: 4, event: {} }), "land-train-run", "#9184 row 5: the cron shares the push's train-run group");
 });
 
@@ -3685,10 +3735,19 @@ test("land.yml arm (#6711, train #6702): an empty 2xx body on a first read is re
   }
 });
 
+function retryTrainFixture() {
+  const member = { ...JSON.parse(pr7()), number: 6690, head: { sha: TIP_B, ref: "fix/member" } };
+  const body = `<!-- merge-train ${JSON.stringify({ base: TIP_A, cars: [{ pr: member.number, head: member.head.sha }] })} -->`;
+  return {
+    FAKE_PR: pr7({ head: { sha: HEAD7, ref: "train/20261125T2140-6690" }, labels: [{ name: "land" }, { name: "train" }], body }),
+    FAKE_ARM_BOARD: JSON.stringify([member]),
+  };
+}
+
 test("land.yml arm (#6711): a train whose arm fails is handed to retry, and the re-gated pass arms it; a non-train failure is not", () => {
   const run = LAND.jobs.arm.steps.find((s) => s.id === "arm").run;
-  const train = pr7({ head: { sha: HEAD7, ref: "train/20261125T2140-6690-6695" }, labels: [{ name: "land" }, { name: "train" }] });
-  const go = (extra = {}) => runStep(run, { ARM: JSON.stringify({ number: 7, head: HEAD7, tip: TIP_A }), FAKE_PR: train, NOW_TIP: TIP_A, LAND_TOKEN: "lt", GITHUB_TOKEN: "t", FAKE_STATUSES: OWN_GATE, ...extra });
+  const train = retryTrainFixture();
+  const go = (extra = {}) => runStep(run, { ARM: JSON.stringify({ number: 7, head: HEAD7, tip: TIP_A }), ...train, NOW_TIP: TIP_A, LAND_TOKEN: "lt", GITHUB_TOKEN: "t", FAKE_STATUSES: OWN_GATE, ...extra });
   const armed = (r) => r.calls.some((c) => c.includes(`pr merge 7 --repo o/r --auto --merge --match-head-commit ${HEAD7}`));
   // #6797 row 1: an infra failure (a 5xx merge answer); a deterministic refusal is final (the row-1 test).
   const failed = go({ GH_MERGE_RC: "17", GH_MERGE_STDERR: "GraphQL: Something went wrong (HTTP 502)" });
@@ -3724,9 +3783,9 @@ test("land.yml arm (#6711): a train whose arm fails is handed to retry, and the 
 
 test("land.yml arm (#6797 row 1): a train's failed arm is re-gated only on a read or infra failure; a refusal or a pause is final", () => {
   const run = LAND.jobs.arm.steps.find((s) => s.id === "arm").run;
-  const train = pr7({ head: { sha: HEAD7, ref: "train/20261125T2140-6690-6695" }, labels: [{ name: "land" }, { name: "train" }] });
+  const train = retryTrainFixture();
   const baseModified = "GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)";
-  const go = (extra = {}) => runStep(run, { ARM: JSON.stringify({ number: 7, head: HEAD7, tip: TIP_A }), FAKE_PR: train, NOW_TIP: TIP_A,
+  const go = (extra = {}) => runStep(run, { ARM: JSON.stringify({ number: 7, head: HEAD7, tip: TIP_A }), ...train, NOW_TIP: TIP_A,
     LAND_TOKEN: "lt", GITHUB_TOKEN: "t", FAKE_STATUSES: OWN_GATE, ATTEMPT: "0", GH_MERGE_RC: "17", ...extra });
   const merges = (r) => r.calls.filter((c) => c.includes(" pr merge ")).length;
   // Final: the merge-pause set after the refusal (the owner's own pause), a deterministic merge refusal, a veto that
