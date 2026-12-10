@@ -31,7 +31,7 @@ const TLX = (function () {
   function releaseTexSource(t) {
     if (!t) return false;
     t.onUpdate = null;
-    t.__tlxUp = true;   // has a GPU copy: refillTexture() need not upload early
+    t.__tlxUp = true; t.__tlxPend = false;   // has a GPU copy (any queued full refill landed): refillTexture() need not upload early
     const img = t.image;
     if (!img || (typeof ImageBitmap !== "undefined" && img instanceof ImageBitmap)) return false;
     const stand = texStandIn();
@@ -3972,7 +3972,7 @@ const TLX = (function () {
               }
               let s = _rigDone.get(r.geo);
               if (!s) _rigDone.set(r.geo, s = new Set());
-              s.add(key);
+              s.add(key); if (both) s.add(key - (r.sx < 0 ? 0.5 : -0.5));   // DoubleSide: both windings compiled (#10301 m2)
             }
             sp.pairs = performance.now() - t0;
             if (job.mirror) {
