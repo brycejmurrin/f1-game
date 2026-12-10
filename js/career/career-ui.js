@@ -87,11 +87,16 @@ function create(G) {
     return true;
   }
 
+  const gameStore = () => typeof GameStore !== "undefined" && GameStore.store;
   function writerMessage() {
-    const s = typeof GameStore !== "undefined" && GameStore.store;
+    const s = gameStore();
     const status = s && s.careerWriteStatus ? s.careerWriteStatus() : { ok: true };
     if (status.ok) return "";
-    return status.reason === "writer-busy"
+    // Home Screen app (#10317 M1): no other tab exists; the holder is the app's own closing copy.
+    const app = !!(s.careerWriter && s.careerWriter.standalone);
+    return status.reason === "writer-busy" && app
+      ? "Career saves are still held by the app's previous launch. Switch away from the app and back to try again, or close and reopen it. You can still read and export your saves here."
+      : status.reason === "writer-busy"
       ? "Career is open in another tab. Close it, then reload this tab to play or change saves. You can still read and export your saves here."
       : status.reason === "writer-pending" ? "Checking career save access…"
       : "This browser cannot safely coordinate career saves. Career is read-only; use a current browser over HTTPS to play. You can still export your saves.";
@@ -100,6 +105,14 @@ function create(G) {
     const message = writerMessage();
     if (message) announce(message);
     return !!message;
+  }
+  // #10317 M2: the boot restore skips a slot written before it finishes, so a new
+  // career or an import must not write one while the backup copy is still loading.
+  function recoveryRefused() {
+    const s = gameStore();
+    if (!s || typeof s.recoveryStatus !== "function" || !s.recoveryStatus().pending) return false;
+    announce("Restoring your career saves from this device's backup — try again in a moment.");
+    return true;
   }
   function showWriterStatus() {
     const message = writerMessage();
@@ -170,7 +183,7 @@ function create(G) {
   // while they are saving must not start a second import.
   let importing = false;
   async function runImport(pending, otherConfirmed) {
-    if (importing) return null;
+    if (importing || recoveryRefused()) return null;
     const generation = ++backupReadGeneration;
     const { envelope, focusFlavour, rawText, revisions } = pending;
     importing = true;
@@ -1371,6 +1384,7 @@ function create(G) {
         return;
       }
       draftFieldErr = null;
+      if (recoveryRefused()) return;
       if (draft.slot != null && Career.slots(draft.flavour).some(s => s.i === draft.slot && s.used)) {
         openSlots(slotsOrigin);
         announce("THAT SLOT IS NOW IN USE — CHOOSE AN EMPTY SLOT");
