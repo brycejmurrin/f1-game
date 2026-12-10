@@ -490,7 +490,7 @@ function tick(dtMs, drawn) {
   // A refused drift step is latched for one drift window: RenderRate.state() allocates, and `due` holds until stepped().
   if (driftDue && dtMs < SPIKE_MS) {
     if (_driftRetryMs > 0) _driftRetryMs -= stepMs;
-    else if (driftRenderRate() || driftStep()) { _driftRetryMs = 0; _drift.stepped(); }
+    else if (_drift.cap() || driftStep()) { _driftRetryMs = 0; _drift.stepped(); }
     else _driftRetryMs = ThermalDrift.WINDOW_MS;
   }
   // Before any smoothing: the opening window wants the raw frame, spikes and
@@ -703,17 +703,10 @@ function tick(dtMs, drawn) {
 let _drift = null, _driftWant = false, _driftRetryMs = 0;
 function setThermalDrift(on) {
   _driftWant = !!on; _driftRetryMs = 0;
-  _drift = on && typeof ThermalDrift !== "undefined" ? ThermalDrift.drift() : null;
+  _drift = on && typeof ThermalDrift !== "undefined" ? ThermalDrift.drift(typeof RenderRate === "undefined" ? null : RenderRate) : null;
 }
 /** LAZY_PERF landed: arm a drift gate asked for before ThermalDrift existed. */
 function resyncDrift() { if (_driftWant && !_drift) setThermalDrift(true); }
-// Why: docs/GOVERNOR-RATIONALE.md §gov-34.
-function driftRenderRate() {
-  if (typeof RenderRate === "undefined") return false;
-  const st = RenderRate.state();
-  if (!st.mobile || st.mode !== "auto") return false;
-  return RenderRate.setMode("45");
-}
 // Why: docs/GOVERNOR-RATIONALE.md §gov-39.
 function _shedDprBoost() {
   if (!_gfx || typeof _gfx.getDprBoost !== "function" || !(_gfx.getDprBoost() > 0)) return false;
