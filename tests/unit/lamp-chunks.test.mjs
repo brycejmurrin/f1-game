@@ -780,3 +780,20 @@ test("resolve tok: a new lights array, a new knob or a new token inside the cach
   assert.equal(t3, LampChunks.resolve(L2, chunks, 1), "a new lights array is resolved, not served from the cache");
   assert.equal(LampChunks.resolve(L2, chunks, 0.05, undefined, 7), LampChunks.resolve(L2, chunks, 0.05), "a new knob re-caps");
 });
+
+// #10216 member 3: a re-capped list that keeps every lamp of a chunk (fewer lamps than the cap) must still be its
+// own copy. Before the fix _reCap returned the master list itself in that case, so a consumer writing through the
+// narrow table corrupted the full bake that every later resolve() hands out.
+test("a re-capped full-length list is a copy: writing through it leaves the master bake intact", () => {
+  const lights = lampSet([[2, 0, 0, 50], [4, 0, 0, 50], [6, 0, 0, 50]]);
+  const chunks = [chunk([0, -1, -1], [1, 1, 1])];
+  const full = LampChunks.resolve(lights, chunks, 1);
+  const before = Array.from(full.lists[0]);
+  const narrow = LampChunks.resolve(lights, chunks, 0.5);   // cap 12 > 3 lamps: the full-length case
+  assert.notEqual(narrow, full, "a narrower cap is its own table");
+  assert.equal(narrow.lists[0].length, before.length);
+  assert.notEqual(narrow.lists[0], full.lists[0], "not the master's list object");
+  narrow.lists[0].fill(99);
+  assert.deepEqual(Array.from(full.lists[0]), before, "the master list is unchanged");
+  assert.deepEqual(Array.from(LampChunks.resolve(lights, chunks, 1).lists[0]), before, "and so is the next full resolve");
+});

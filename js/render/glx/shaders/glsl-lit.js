@@ -27,7 +27,8 @@ layout(location=0) in vec3 aPos;
 // its fractional part, so an id that drifted to 15.99998 would make ASPHALT (16)
 // ripple like cloth, and every surfaceId == N test in the FS below is the same
 // kind of comparison. Measured headroom: colour 15.0 against a fleet maximum of
-// 3.4 (nose running lights), material 85.0 against a maximum id of 32.
+// 3.4 (nose running lights); material 85.0 against a maximum id of 85 (the top
+// livery finish), so there is NO material headroom: CarMaterials.checkMatIds guards it.
 // Full rationale: js/render/shared/vertex-pack.js.
 layout(location=1) in vec4 aNrmP;
 layout(location=2) in vec4 aColMat;
@@ -1713,7 +1714,7 @@ void main() {
     // or road pixel) contributed exactly 0 while still paying the full GGX +
     // clearcoat cost — the dominant per-fragment waste on 28-32-lamp nights.
     if (NoLl > 0.0) {
-      vec3 Hl = normalize(Ld + V);
+      vec3 Hl = normalize(Ld + V + vec3(1e-5));
       float NoHl = max(dot(N, Hl), 0.0);
       float VoHl = max(dot(V, Hl), 0.0);
       float Dl = D_GGX(NoHl, a);
@@ -1780,7 +1781,7 @@ void main() {
     // the bloom threshold, so the highlight GLOWS — the actual "shiny" cue.
     // Uses the GEOMETRIC normal (Ngeo): the lacquer shell is smooth, so the sun
     // streak stays crisp — the flake micro-normal only roughens the base coat.
-    vec3 Hg = normalize(L + V);
+    vec3 Hg = normalize(L + V + vec3(1e-5));
     float NoHg = max(dot(Ngeo, Hg), 0.0);
     float NoVg = max(dot(Ngeo, V), 1e-4);
     float NoLg = max(dot(Ngeo, L), 0.0);

@@ -1,15 +1,18 @@
-/* Apex 26 — OVERTAKE MODE (FIA 2026 Sporting Regs B7.2.3(c)): one Detection Line per circuit, the 1 s check there, and the 0.5 MJ allowance granted at the Activation Line and spent at will over the following lap. Pure per-car rules; game.js supplies the gap and the gates. */
+/* Apex 26 — OVERTAKE MODE (FIA 2026 Sporting Regs B7.2.3(c)): one Detection Line per circuit, the 1 s check there, and the 0.5 MJ allowance granted at the Activation Line (here, the game's timing line) and spent at will over the following lap. Pure per-car rules; game.js supplies the gap and the gates. */
 const OvertakeMode = (function () {
   "use strict";
 
-  // THE RULE (FIA 2026 F1 Sporting Regulations Section B, Iss. 07, B7.2.3(c);
+  // THE RULE (FIA 2026 F1 Sporting Regulations Section B, Issue 09, B7.2.3(c);
   // explainers: formula1.com "All you need to know about F1's new power units",
   // the-race.com "Boost, overtake mode, active aero — key 2026 F1 terms"):
   // a car LESS THAN ONE SECOND behind the car ahead AT THE DETECTION LINE (one
   // per circuit, nominally out of the final corner) is given Overtake at the
-  // Activation Line (the timing line), and may then deploy an extra 0.5 MJ at
-  // will during that following lap — not "arm anywhere within 1 s, a fixed
-  // 3–5 s push, then a 9–14 s lockout".
+  // Activation Line, and may then deploy an extra 0.5 MJ at will during that
+  // following lap — not "arm anywhere within 1 s, a fixed 3–5 s push, then a
+  // 9–14 s lockout". The FIA sets the Activation Line per circuit
+  // (B7.2.1(b)(ix); the event notes put it at e.g. Monza T11, Spa 130 m after
+  // T19). THE GAME'S SIMPLIFICATION: it grants on the timing line, the lap
+  // counter ticking — not the regulation's line.
   //
   // ENERGY UNITS. `c.energy` is the battery as 0..1 of the Energy Store's 4 MJ
   // deployable window. That unit is a label, not a power model: BOOST drains
@@ -96,7 +99,7 @@ const OvertakeMode = (function () {
       else if (!open && gapOk) note(c, "denied detection-closed");
     }
     c._otS = c.s;
-    // The Activation Line. Highest lap seen, so a car shoved back over the line
+    // The Activation Line (the game's: the timing line). Highest lap seen, so a car shoved back over the line
     // and re-crossing (RaceControl.lineTransition's recross) is not re-granted
     // — nor stripped of what it was given the first time.
     //

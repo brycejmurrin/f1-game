@@ -16,8 +16,9 @@ Refs: [update()](https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerR
 
 **Cache name.** `apex26-{build}` from `version.json`. `INSTALL_COMPLETE` records required success; `INSTALL_SETTLED` records
 completion of optional work. Activate retains older generations until settled,
-then deletes only numerically older `apex26-*` generations; newer caches are
-preserved. Essential failures abort install; this includes deferred GLX and career UI,
+then deletes numerically older `apex26-*` generations, keeping the newest prior
+SETTLED one while a window client remains (#2194); a NEWER cache is deleted only
+when orphaned (no install owns it, #6633 L6). Essential failures abort install; this includes deferred GLX and career UI,
 whose absence would remove offline rendering or career access. Other optional
 failures are recorded and may degrade their features.
 

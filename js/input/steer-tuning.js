@@ -466,7 +466,7 @@ const STEER_LEVELS = {
 };
 const STEER_LEVEL_ORDER = ["easy", "assist", "normal", "sim"];
 const STEER_LEVEL_LABEL = { easy: "SUPER EASY", assist: "ASSISTED", normal: "NORMAL", sim: "SIM" };
-// Same four as the store fallbacks above — this is the detection half.
+// The FEEL fallbacks applySteerTuning reads and matchSteerLevel detects against.
 const STEER_DEFAULTS = { steerRate: 2, steerExpo: 6, steerLock: 7, steerSpeed: 7 };
 const HELP_LEVELS = { low: 1, med: 5, high: 9 };   // low = OFF (see helpFromSlider)
 // OFF, not LOW: the fold summary and the DRIVING HELP row must name the same
@@ -595,7 +595,9 @@ function refreshMacros() {
 }
 
 function migrateSteerStore() {
-  const from = store.get("steerSchema", 1);
+  // A non-integer stamp fails every comparison: run the ladder from v1 (#10226).
+  const raw = store.get("steerSchema", 1);
+  const from = Number.isInteger(raw) ? raw : 1;
   if (from >= STEER_SCHEMA) return;
   for (const step of STEER_MIGRATIONS) if (from < step.to) step.apply(store);
   store.set("steerSchema", STEER_SCHEMA);
@@ -612,12 +614,12 @@ function applySteerTuning() {
   // computes a negative wheelbase, not an error. Live slider handlers
   // clamp their own range values and never take this path;
   // this is the one that runs on every boot, reading whatever localStorage holds.
-  const rate    = clamp(numStore.get("steerRate",  2), SLIDER_MIN, SLIDER_MAX);
-  const expo    = clamp(numStore.get("steerExpo",  6), SLIDER_MIN, SLIDER_MAX);
+  const rate    = clamp(numStore.get("steerRate", STEER_DEFAULTS.steerRate), SLIDER_MIN, SLIDER_MAX);
+  const expo    = clamp(numStore.get("steerExpo", STEER_DEFAULTS.steerExpo), SLIDER_MIN, SLIDER_MAX);
   const smooth  = clamp(numStore.get("steerSmooth", 3), SLIDER_MIN, SLIDER_MAX);
   const tiltdeg = storedTiltDeg();   // 8→25° for full lock (tiltDegFromRange: 56.5 - 4.5*(v-1))
-  const lock    = clamp(numStore.get("steerLock",  7), SLIDER_MIN, SLIDER_MAX);
-  const spdsteer = clamp(numStore.get("steerSpeed", 7), SLIDER_MIN, SLIDER_MAX);
+  const lock    = clamp(numStore.get("steerLock", STEER_DEFAULTS.steerLock), SLIDER_MIN, SLIDER_MAX);
+  const spdsteer = clamp(numStore.get("steerSpeed", STEER_DEFAULTS.steerSpeed), SLIDER_MIN, SLIDER_MAX);
   const help    = clamp(numStore.get("drivingHelp", 1), SLIDER_MIN, SLIDER_MAX);   // default: assist OFF
   const pace    = clamp(numStore.get("pace", PACE_DEF), PACE_MIN, PACE_MAX);   // 11 -> 0.840 (14 is the 1.0 reference)
   const line    = clamp(numStore.get("raceLine",   0), LINE_MIN, LINE_MAX);

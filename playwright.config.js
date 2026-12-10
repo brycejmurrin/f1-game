@@ -196,6 +196,9 @@ export const GLOBAL_TIMEOUT_MS = (Number.isFinite(GLOBAL_TIMEOUT_MIN) && GLOBAL_
 
 export default defineConfig({
   globalTimeout: GLOBAL_TIMEOUT_MS,
+  // #10270: a committed test.only / describe.only fails a CI run instead of silently dropping its sibling tests
+  // (tools/ci/test-honesty.mjs refuses the token statically; this is the runner's own net). Locally a focus still works.
+  forbidOnly: !!process.env.CI,
   testDir: "./tests",
   testMatch: TEST_MATCH,
   testIgnore: MANUAL_IGNORE,

@@ -271,23 +271,29 @@ const CareerBackup = (function () {
     return Object.assign({ envelope: envelope, file: w.file, skipped: skipped }, r);
   }
 
+  // Each payload is measured once (#10224 C19): a string is sized before the parse, and the object parsed
+  // from it is that same text, so it is not stringified and sized again.
+  const tooBig = (text) => new Blob([text]).size > MAX_BYTES;
   function validate(raw, rawText) {
-    if (rawText != null) {
-      const n = typeof rawText === "string" ? new Blob([rawText]).size
-        : (rawText && rawText.byteLength) || 0;
-      if (n > MAX_BYTES) return { ok: false, reason: "too-large" };
+    if (rawText != null && rawText !== raw) {
+      const big = typeof rawText === "string" ? tooBig(rawText) : ((rawText && rawText.byteLength) || 0) > MAX_BYTES;
+      if (big) return { ok: false, reason: "too-large" };
     }
     if (raw == null) return { ok: false, reason: "empty" };
+    let measured = false;
     if (typeof raw === "string") {
-      if (new Blob([raw]).size > MAX_BYTES) return { ok: false, reason: "too-large" };
-      let parsed = null;
-      try { parsed = JSON.parse(raw); } catch (e) { return { ok: false, reason: "bad-json" }; }
-      return validate(parsed, raw);
+      if (tooBig(raw)) return { ok: false, reason: "too-large" };
+      try { raw = JSON.parse(raw); } catch (e) { return { ok: false, reason: "bad-json" }; }
+      if (raw == null) return { ok: false, reason: "empty" };
+      if (typeof raw === "string") return validate(raw);   // a double-encoded file parses as before
+      measured = true;
     }
     if (!isObj(raw)) return { ok: false, reason: "not-object" };
-    try {
-      if (new Blob([JSON.stringify(raw)]).size > MAX_BYTES) return { ok: false, reason: "too-large" };
-    } catch (_) { return { ok: false, reason: "bad-json" }; }
+    if (!measured) {
+      try {
+        if (tooBig(JSON.stringify(raw))) return { ok: false, reason: "too-large" };
+      } catch (_) { return { ok: false, reason: "bad-json" }; }
+    }
     if (raw.format !== FORMAT) return { ok: false, reason: "wrong-format" };
     if (!Array.isArray(raw.slots)) return { ok: false, reason: "slots-not-array" };
     if (raw.slots.length > 12) return { ok: false, reason: "too-many-slots" };

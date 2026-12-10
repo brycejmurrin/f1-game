@@ -78,7 +78,7 @@ test("AI on inters in standing water lifts at the aquaplane speed and keeps it o
     g.apex.step(1 / 60, 1);
     for (const c of cars) top = Math.max(top, c.speed / pace);   // vStd = v / PACE
   }
-  const safe = T.aquaplaneSafeV(g.G.trackWetness(), 1);
+  const safe = T._t.aquaplaneSafeV(g.G.trackWetness(), 1);
   t.diagnostic(`fastest AI ${(top * 3.6).toFixed(1)} km/h std; lift speed ${(safe * 3.6).toFixed(1)}`);
   assert.ok(Number.isFinite(safe), "full rain is standing water");
   assert.ok(top <= safe + 1e-6, `fastest AI ${(top * 3.6).toFixed(1)} ≤ lift speed ${(safe * 3.6).toFixed(1)} km/h (std)`);

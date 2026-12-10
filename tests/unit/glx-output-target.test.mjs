@@ -239,7 +239,7 @@ test("tap texels are one PHYSICAL texel: square on a phone cover, logical on des
   const phone = presentCalls(IPHONE_UA);
   const W = phone.GLX.width, H = phone.GLX.height;
   assert.notEqual(W, H, "need a non-square logical size");
-  const pDir = steps(phone, "uDir"), pAO = steps(phone, "uAOTexel"), pTex = steps(phone, "uTexel").slice(1);   // [0] is SSAO's (unused)
+  const pDir = steps(phone, "uDir"), pAO = steps(phone, "uAOTexel"), pTex = steps(phone, "uTexel");   // bloom + FXAA (SSAO no longer uploads one, #10308)
   assert.ok(pDir.length >= 2 && pTex.length >= 8, "blur + bloom + FXAA steps recorded");
   assert.equal(pDir[0][0], pDir[1][1], "SSAO blur: H step == V step on the square half-res cover");
   assert.equal(pAO[0][0], pAO[0][1], "AO grid texel is square on the cover");
@@ -250,7 +250,7 @@ test("tap texels are one PHYSICAL texel: square on a phone cover, logical on des
   const dDir = steps(desk, "uDir"), dTex = steps(desk, "uTexel");
   assert.deepEqual([dDir[0][0], dDir[1][1]], [1 / half(dW), 1 / half(dH)], "desktop SSAO blur: logical half-res texel");
   assert.deepEqual(steps(desk, "uAOTexel")[0], [1 / half(dW), 1 / half(dH)], "desktop AO grid: logical half-res texel");
-  assert.deepEqual(dTex[1], [1 / half(dW), 1 / half(dH)], "desktop first bloom downsample: 1/level-0 size");
+  assert.deepEqual(dTex[0], [1 / half(dW), 1 / half(dH)], "desktop first bloom downsample: 1/level-0 size");
   assert.deepEqual(dTex[dTex.length - 1], [1 / dW, 1 / dH], "desktop FXAA: 1/render size");
 });
 

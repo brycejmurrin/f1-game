@@ -1,4 +1,10 @@
 {
   "why": "Monaco scenery bytes (merged props + glass + every instanced batch, tests/unit/facade-surface.test.mjs hashAll) recorded on the pre-facade-surface tree 0364f3b5 (#7875 m4): phone tier (GLX.mobileTier) and detail 0 must never move with the facade surface. Re-pin only for an unrelated, reasoned Monaco scenery change.",
-  "monaco": { "phone": "2e666dbaf0cc6cec", "d0": "437821c923d30c45" }
+  "monaco": {
+    "phone": "287b30e30cffed9d",
+    "d0": "4b31134fe47910cd"
+  },
+  "repins": [
+    "2026-12-10 #10152 m1 (city.js neonTowerBody claims its footprint only once a section stands): a Monaco tower whose first section the road guard refuses no longer leaves a ghost mass claim at (184.3, 48.2), so one lamp mast it pushed to its wall-clearance fallback stands at its preferred spot; nothing else moves (m2, m3 byte-identical)."
+  ]
 }

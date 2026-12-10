@@ -99,12 +99,14 @@ const TouchButtonSettings = (() => {
       id, name,
       read: () => PedalTravel.normalizeProfiles(store.get(key, null)) ?? null,
       apply(value) {
+        PedalTravel.migrate();   // fork the phone map before this write (#10226)
         const clean = PedalTravel.normalizeProfiles(value, phone);
         return (phone ? store.set("phoneButtonProfiles", clean) : store.set("touchButtonProfiles", clean ?? undefined)) !== false;
       },
     };
   }
   function mount(host, ids = Object.keys(PedalTravel.raceButtons), { standalone = false } = {}) {
+    PedalTravel.migrate();
     if (displays.has(host)) { displays.get(host)(); return; }
     const node = (tag, text) => {
       const el = document.createElement(tag);

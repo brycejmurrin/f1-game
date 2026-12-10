@@ -1631,13 +1631,8 @@ function codeOf(id) {
 // without it (a test harness whose migrateCareer is the identity).
 function tallyOf(c) {
   if (c.tally && typeof c.tally === "object") return c.tally;
-  const t = { seasons: 0, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 };
-  for (const h of c.history || []) {
-    t.seasons++; t.wins += h.wins || 0; t.podiums += h.podiums || 0; t.pts += h.pts || 0;
-    if (h.pos === 1) t.titles++;
-    if (h.cPos === 1) t.cTitles++;
-  }
-  return t;
+  // The guarded sum (object rows only, capped adds) is SaveMigrate's: one copy (#10224 C17).
+  return SaveMigrate.tallyOf(c.history);
 }
 
 // Guarded like scoreRound: a refused save restores in place (season alias kept) (#4825).

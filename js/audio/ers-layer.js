@@ -264,8 +264,9 @@ var ErsLayer = (function () {
   publishAudioLayer("ers", layerHooks);
   const api = {
     attach, detach, silence, update, cueBoost, inspect, attached, idle,
-    deployLevel, harvestLevel, sustainLevel, cueCount, builds,
-    deployHz, harvestHz, isLive,
+    deployLevel, harvestLevel, sustainLevel, cueCount,
+    // Test seams only (tests/unit/ers-audio-layer.test.mjs); no js/ or tools/ reader (#10299 m2).
+    _test: Object.freeze({ builds, deployHz, harvestHz, isLive }),
   };
   if (AUDIO_LAYER_KEY) Object.defineProperty(api, AUDIO_LAYER_KEY, { value: layerHooks });
   return api;

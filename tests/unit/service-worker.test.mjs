@@ -310,6 +310,43 @@ test("GLX fallback is required and deferred scripts use the runtime build pin", 
   assert.equal(broken.skipped, 0, "missing offline fallback must not activate a new worker");
 });
 
+// #10266: the required renderer set comes from the manifest, whatever directory a member lives in. Every
+// DEFERRED.webgl2 member and every DEFERRED.three member outside TLX's own js/render/three/ (lod-select,
+// soft-waiters) is cached under its loader pin, and a miss on any ONE of them fails the install: no SETTLED,
+// no offline-status claiming a complete core.
+test("every GLX and shared renderer DEFERRED member is required: one miss leaves the generation unsettled", async () => {
+  const { DEFERRED } = createRequire(import.meta.url)("../../tools/manifest.cjs");
+  const expected = [...new Set([...DEFERRED.webgl2, ...DEFERRED.three.filter((f) => !f.startsWith("js/render/three/"))])];
+  const shared = expected.filter((f) => !/^js\/render\/(glx|three)\//.test(f));
+  assert.deepEqual(["js/render/shared/lod-select.js", "js/render/shared/soft-waiters.js"].filter((f) => !shared.includes(f)), [],
+    "the manifest still routes the shared helpers through DEFERRED");
+  const ordinary = installFetch(), paths = [];
+  const h = createHarness({ fetchImpl: async (request) => {
+    const u = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+    paths.push(u.pathname + u.search);
+    return ordinary(request);
+  } });
+  await h.lifecycleEvent("install").done();
+  const current = h.stores.get("apex26-321");
+  const status = await current.get(`${ORIGIN}/__apex_offline_status__`).clone().json();
+  for (const f of expected) {
+    const hit = paths.find((p) => p.startsWith(`/${f}?`));
+    assert.ok(hit && hit.endsWith("?v=321"), `${f} fetched under the loadBackendScripts pin`);
+    assert.ok(current.has(ORIGIN + hit), `${f} cached under ${hit}`);
+  }
+  assert.deepEqual(expected.filter((f) => !status.required.includes(f + "?v=321")), [], "each is in the install's required set");
+  for (const f of shared) {
+    const broken = createHarness({ fetchImpl: (request) => {
+      const u = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+      return u.pathname === `/${f}` ? Promise.resolve(new Response("missing", { status: 404 })) : ordinary(request);
+    } });
+    await assert.rejects(broken.lifecycleEvent("install").done(), undefined, `a ${f} miss must fail the install`);
+    assert.equal(broken.skipped, 0, `a ${f} miss must not activate the new worker`);
+    const gen = broken.stores.get("apex26-321");
+    assert.ok(!gen || !gen.has(`${ORIGIN}/__apex_install_settled__`), `a ${f} miss must not write SETTLED`);
+  }
+});
+
 test("the background install pool fetches race-entry bundles before circuits + scenery, at low priority (#4219 A)", async () => {
   const ordinary = installFetch(), calls = [];
   const h = createHarness({ fetchImpl: async (request, init) => {
@@ -3292,4 +3329,46 @@ test("a rejecting per-generation match in matchPreferCurrent falls through to th
   assert.equal(res.status, 200, "the cache-first asset resolves from the network, not a rejected respondWith");
   assert.equal(await res.text(), "network body");
   await Promise.allSettled(ev.lifetimes);
+});
+
+// #10318 M2 + M3: a worker on N whose online /index.html navigation learns N+1 before N+1 installs.
+// M3: that navigation's shell write goes through runtimeCache(), so no apex26-<N+1> is created
+// outside an install. M2: offline afterwards, the generation query answers N (what is served), not
+// the learned name.
+function learnsNewerHarness() {
+  let online = true;
+  const shell = '<!doctype html><meta name="apex-build" content="321"><title>Apex 26</title>';
+  const h = createHarness({
+    workerURL: `${ORIGIN}/sw.js?v=320`,
+    navigator: { get onLine() { return online; } },
+    fetchImpl: (request) => {
+      if (!online) return Promise.reject(new TypeError("offline"));
+      const url = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+      if (url.pathname.endsWith("/version.json")) return Promise.resolve(new Response('{"build":321}', { status: 200 }));
+      return Promise.resolve(new Response(shell, { status: 200, headers: { "Content-Type": "text/html" } }));
+    },
+  });
+  h.stores.set("apex26-320", new Map([
+    [`${ORIGIN}/index.html`, new Response('<meta name="apex-build" content="320">', { status: 200 })],
+    [`${ORIGIN}/__apex_install_complete__`, new Response("c")],
+    [`${ORIGIN}/__apex_install_settled__`, new Response("s")],
+  ]));
+  return { h, offline() { online = false; } };
+}
+
+test("an /index.html navigation that learns a newer build creates no apex26-<N+1> cache (#10318 M3)", async () => {
+  const { h } = learnsNewerHarness();
+  const nav = h.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/index.html` });
+  assert.equal((await nav.responsePromise).status, 200);
+  await Promise.all(nav.lifetimes);
+  assert.deepEqual([...h.stores.keys()], ["apex26-320"], "the navigation write created no newer generation");
+});
+
+test("offline after learning N+1, the generation query answers the served N (#10318 M2)", async () => {
+  const { h, offline } = learnsNewerHarness();
+  const nav = h.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/index.html` });
+  await nav.responsePromise;
+  await Promise.all(nav.lifetimes);
+  offline();
+  assert.equal((await askGeneration(h)).build, 320, "generation N, not the learned N+1");
 });

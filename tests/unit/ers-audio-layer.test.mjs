@@ -105,19 +105,19 @@ test("muted ERS preserves pitch through its fade, sleeps while inputs move, and 
     p.setTargetAtTime = (...args) => { order.push(key); return set(...args); };
   }
   frame(0.8, 0.3, { boostTune: 1 });
-  assert.equal(E.inspect().deployHz, E.deployHz(0.8, 1));
+  assert.equal(E.inspect().deployHz, E._test.deployHz(0.8, 1));
   // #5052: deploying at 0.8 harvests nothing, so the harvest pitch is not re-aimed for a silent layer…
   assert.ok(order.indexOf("frequency") < order.lastIndexOf("gain"), "new pitch arrives before continuous gain opens");
   frame(0, 0.3);
   // …and it is aimed again the first frame the harvest is audible (before its gain, same frame).
-  assert.equal(E.inspect().harvestHz, E.harvestHz(0.3));
+  assert.equal(E.inspect().harvestHz, E._test.harvestHz(0.3));
   assert.equal(created(), nodes, "no oscillator restart or graph allocation");
   frame(0.4, 0.7, { layerOn: false });
   const rapid = freqs.map((p) => p.sets);
   ctx.currentTime += 0.2; frame(0.5, 0.8, { layerOn: false });
   assert.ok(freqs.some((p, i) => p.sets > rapid[i]), "re-mute restarts the tail window");
   E.detach(); E.attach(ctx, dest); frame(0.3, 0.2, { layerOn: false });
-  assert.equal(E.inspect().deployHz, E.deployHz(0.3, 1), "fresh muted graph does not inherit the expired deadline");
+  assert.equal(E.inspect().deployHz, E._test.deployHz(0.3, 1), "fresh muted graph does not inherit the expired deadline");
 });
 
 test("harvest tone is a distinct lower, braking-linked register", () => {
@@ -133,8 +133,8 @@ test("harvest tone is a distinct lower, braking-linked register", () => {
   assert.equal(har.deploy, 0, "harvest is not the deploy layer");
   assert.ok(har.harvestHz < 900 && dep.deployHz > 1000,
     `harvest ${har.harvestHz} Hz must sit well below deploy ${dep.deployHz} Hz`);
-  const pureH = ErsLayer.harvestHz(1);
-  const pureD = ErsLayer.deployHz(1, 1);
+  const pureH = ErsLayer._test.harvestHz(1);
+  const pureD = ErsLayer._test.deployHz(1, 1);
   assert.ok(pureH < 800 && pureD > 1000 && pureD <= 1400, "pure targets keep the registers apart");
 });
 
@@ -154,8 +154,8 @@ test("layer is silent at an empty battery or with ERS off", () => {
   ctx.currentTime += 0.02;
   ErsLayer.update({ ...loud, t: ctx.currentTime, energy: 1, ersOn: false });
   assert.equal(ErsLayer.deployLevel(), 0, "ERS off silences deploy");
-  assert.ok(!ErsLayer.isLive(0, true, true), "isLive rejects an empty pack");
-  assert.ok(!ErsLayer.isLive(1, false, true), "isLive rejects a muted layer");
+  assert.ok(!ErsLayer._test.isLive(0, true, true), "isLive rejects an empty pack");
+  assert.ok(!ErsLayer._test.isLive(1, false, true), "isLive rejects a muted layer");
 });
 
 test("boost cue fires once per activation", () => {
@@ -187,13 +187,13 @@ test("ramps use setTargetAtTime and a steady update creates zero nodes", () => {
   const snap = ErsLayer.inspect();
   assert.equal(snap.deployMethod, "target", "deploy gain is a glide");
   resetCreated();
-  const builds0 = ErsLayer.builds();
+  const builds0 = ErsLayer._test.builds();
   for (let i = 0; i < 40; i++) {
     ctx.currentTime += 1 / 60;
     ErsLayer.update({ t: ctx.currentTime, deploy: 0.6, energy: 1, brake: 0, speed: 0.7 });
   }
   assert.equal(created(), 0, `steady update allocated ${created()} nodes`);
-  assert.equal(ErsLayer.builds(), builds0, "attach is not rebuilt per frame");
+  assert.equal(ErsLayer._test.builds(), builds0, "attach is not rebuilt per frame");
 });
 
 test("GameAudio.setEngine drives the layer through the init/update hook", async () => {

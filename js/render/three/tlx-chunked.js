@@ -370,6 +370,11 @@
     packStats.pad4++; packStats.pad4MB += h.length * 2 / 1048576;
     return new THREE.BufferAttribute(f, itemSize);
   }
+  // Drop the raw source arrays a built mesh no longer reads, honouring the record's keep flags.
+  function releaseSourceArrays(data) {
+    if (data._keepFullGeometry === false) data.nrm = data.col = data.mat = data.trk = null;
+    if (!data._keepPositions) data.pos = data.idx = null;
+  }
   function* prepareChunksSteps(data, cellSize, config, releaseSource) {
     if (!validPrepareConfig(config)) throw new Error("unsupported TLX preparation config");
     const cell = ChunkBins.cellSize(cellSize), srcIdx = data.idx, vCount = data.pos.length / 3;
@@ -382,6 +387,8 @@
     if (srcIdx.length / 3 < 2000) {
       const idx = new IndexArray(srcIdx.length);
       for (let i = 0; i < idx.length; i++) { if ((i & 8191) === 0) yield; idx[i] = srcIdx[i]; }
+      // The small path releases its source too (#10305), as GLX/WGX do in every path.
+      if (releaseSource) releaseSourceArrays(data);
       return { version: 1, config, attributes, idx, chunks: null, count: srcIdx.length, cellSize: cell };
     }
     // Only the synchronous cold/menu build may release its source at the
@@ -596,13 +603,16 @@
         return geo;
       };
       try {
-        if (!prepared.chunks) return { __tlx: true, chunked: true, geo: makeGeo(prepared.idx), chunks: null, count: prepared.count };
+        if (!prepared.chunks) {
+          const geo = makeGeo(prepared.idx);
+          releaseSourceArrays(data);   // the small path released nothing before #10305
+          return { __tlx: true, chunked: true, geo, chunks: null, count: prepared.count };
+        }
         const chunks = prepared.chunks.map(c => {
           const geo = makeGeo(c.idx, c.min, c.max);
           return { geo, count: c.idx.length, min: c.min, max: c.max, gx: c.gx, gz: c.gz, cells: c.cells || null, wrap: { __tlx: true, geo } };
         });
-        if (data._keepFullGeometry === false) data.nrm = data.col = data.mat = data.trk = null;
-        if (!data._keepPositions) data.pos = data.idx = null;
+        releaseSourceArrays(data);
         return { __tlx: true, chunked: true, geo: chunks.length ? chunks[0].geo : null,
           chunks, lampCells: prepared.lampCells, cellSize: prepared.cellSize, count: prepared.count };
       } catch (err) {
@@ -630,6 +640,13 @@
     // indices. The chunks already share vertex attributes, so concatenating
     // indices draws the same triangles. A repeated visible set returns the
     // cached geometry and does not touch the index buffer.
+    function pushRange(s, ur, start, count) {
+      const up = s.up || (s.up = []), k = ur.length;
+      let r = up[k];
+      if (!r || ur.includes(r)) r = up[k] = { start: 0, count: 0 };   // a foreign push shifted the list: mint
+      r.start = start; r.count = count;
+      ur.push(r);
+    }
     function mergeVisible(mesh, n, slot) {
       const vis = _visList;
       // A lone chunk draws on its own geometry; a lone CELL (fineCells: mesh.attrs) has no geometry to draw on.
@@ -738,12 +755,14 @@
       // A new attribute queues none: three's create uploads the whole array and leaves the ranges for the NEXT
       // update to re-send.
       const attr = g.index, ur = attr.updateRanges || (attr.updateRanges = []);
-      if (attr !== made && (pre > 0 || fresh)) ur.push({ start, count: fresh ? cnt : pre });
-      if (post > 0 && !fresh) ur.push({ start: end - post, count: post });
+      // Pooled range objects (#10305), as setRange0 does: slot k of s.up only ever sits at list index k, so
+      // three's clear (length = 0) frees every one and the next push never aliases one still queued.
+      if (attr !== made && (pre > 0 || fresh)) pushRange(s, ur, start, fresh ? cnt : pre);
+      if (post > 0 && !fresh) pushRange(s, ur, end - post, post);
       if (ur.length > 4) {   // many owed ranges: one span covers them
         let a = Infinity, b = 0;
         for (const r of ur) { if (r.start < a) a = r.start; if (r.start + r.count > b) b = r.start + r.count; }
-        ur.length = 0; ur.push({ start: a, count: b - a });
+        ur.length = 0; pushRange(s, ur, a, b - a);
       }
       if (ur.length) attr.needsUpdate = true;   // a set inside what the buffer holds moves the draw range alone
       const bs = g.boundingSphere, cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5, cz = (z0 + z1) * 0.5;

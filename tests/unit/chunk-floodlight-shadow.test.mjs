@@ -84,7 +84,8 @@ test("updateFrame uploads the mapped lamp's track id from the fixed position mat
 // Normalized fragment-code hash of the phone chunked lit program (sun map, no lamp map,
 // lamp grid on), taken at 5f486952 before this change. nodeVar / nodeUniform ids stripped.
 // Re-pinned for #5777 R24 (the wet env base is gated on porous columns in tsl-lit.js; lamp path untouched).
-const PHONE_CHUNK_HASH = "f348187a4ab2bd42171c9ee52404fa50997b2e283f4bb6c3126f202b8f3d9300";
+// #10215: +1e-5 half-vector / pow clamp moved this pin (f348187a → 7f69aedb).
+const PHONE_CHUNK_HASH = "7f69aedb41b63490d7e6de985b2b51e66fd47d4aa1df662dae29b052550a4723";
 const OLD_DESK_CHUNK_HASH = "0c66571f5b4cd386009aa9b95f73258049d4cec96e03d640fa31156d49da24b5";
 
 installThreeGlobals();

@@ -493,9 +493,8 @@
           place(bloomLv[i].rt, bw, bh, pbw, pbh);
           bloomLv[i].w = bw; bloomLv[i].h = bh;
           nLv++;
-        } else if (phys && pbw >= 8 && pbh >= 8) {
-          place(bloomLv[i].rt, 1, 1, pbw, pbh);   // allocated, unused at this scale
-          bloomLv[i].w = 1; bloomLv[i].h = 1;
+        } else {   // phys: allocated, unused at this scale; else out of the chain: drop its old, larger allocation (#10218)
+          const k = phys && pbw >= 8 && pbh >= 8; place(bloomLv[i].rt, 1, 1, k ? pbw : 1, k ? pbh : 1); bloomLv[i].w = bloomLv[i].h = 1;
         }
         bw = Math.max(1, bw >> 1); bh = Math.max(1, bh >> 1);
         pbw = Math.max(1, pbw >> 1); pbh = Math.max(1, pbh >> 1);
@@ -892,13 +891,14 @@
     }
     // #7813: the fold's inset takes the composite's FULL grade (mirrorTone) in a rect-sized pass ahead of FXAA, then
     // the fold samples it 1:1 (still ONE canvas pass). Inlined in the FXAA program it lost CI llvmpipe's device.
-    let _mirGradeRT = null;   // made once (1x1 until a graded frame sizes it); dispose() frees it (ownRT)
+    let _mirGradeRT = null, _mirGraded = false, mirGradeIdle = 0;   // made by a graded frame; shed after SHED_FRAMES without (#10218)
     const mirGradeTarget = () => _mirGradeRT || (_mirGradeRT = makeRT(1, 1, ldrRT.texture.type));
+    function releaseMirGrade() { unbind(P.fxaa && P.fxaa.mirTex, blackTex); if (AA && AA.mirror) AA.mirror(null); dropRT(_mirGradeRT); _mirGradeRT = null; }
     function gradeMirror() {
       const G = P.mirror && P.mirror.grade, rt = G && mirGradeTarget();
       if (!G) return null;
       const w = Math.max(1, Math.round(_mirRect[2])), h = Math.max(1, Math.round(_mirRect[3]));
-      if (rt.width !== w || rt.height !== h) rt.setSize(w, h);
+      rtSetSize(rt, w, h); _mirGraded = true;   // the ledgered resize (state().rtResizes); a live frame for the shed
       rt.texture.name = "TLXPostMirrorGrade"; G.tex.value = _mirTex;
       runPass(G.mat, rt);
       return rt.texture;
@@ -1685,6 +1685,7 @@
         if (HI || photoGi) cineIdle = shedIdle(!!(_last.dof || _last.mblur), cineIdle, releaseCine);
         // TAA history: held while the TAA presents; a spell of spatial upscale, photo sampling or viz frees it.
         if (AA) aaIdle = shedIdle(!!_last.taa, aaIdle, AA.release);
+        mirGradeIdle = _mirGradeRT ? shedIdle(_mirGraded, mirGradeIdle, releaseMirGrade) : 0; _mirGraded = false;
         // Capture RTs: a one-off screenshot must not pin a full-size RGBA8 target. The soft present asks
         // every frame (cap8 resets the count), so it keeps cap8RT.
         if (cap8RT) { cap8Idle++; if (capShed(cap8Idle, cap8T)) { dropRT(cap8RT); cap8RT = null; cap8Idle = 0; } }
@@ -1862,7 +1863,6 @@
       presentedTarget: () => (viz ? _vizDest : cap8(_lastPresentRT || ldrRT)),
       // TRAA: this frame's NDC jitter for the main camera (tlx.js begin), or null while the TAA would not run.
       taaJitter: (w, h) => (taaLive() ? AA.jitter(w, h) : null),
-      taaReset: () => { if (AA) AA.reset(); giPrevOk = false; },
       // tlx.js: write the per-object velocity MRT output (the scene target has its attachment) this chain.
       velocityOn: () => !!velTex,
       // AgX opt-in writer (the TLX debug surface: __tlx.post.setAgx(true), then reload). Returns this chain's state.
@@ -1915,9 +1915,9 @@
         // Post working size (PHONE_POST_SCALE of scene on phones). Aux passes half of this.
         postTargets: [pW, pH],
         phonePost,
-        // Lazy targets still alive. A shed that stuck must drop these; the
-        // leak test counts them after N closed presents.
-        held: { ssao: !!ssaoRT, bloom: !!bloomLv, shafts: !!godrayRT },
+        // Lazy targets still alive. A shed that stuck must drop these; the leak test counts them after N closed presents.
+        held: { ssao: !!ssaoRT, bloom: !!bloomLv, shafts: !!godrayRT, mirGrade: !!_mirGradeRT },
+        bloomAlloc: bloomLv ? bloomLv.map((l) => [l.rt.width, l.rt.height]) : null,   // #10218: per-level allocation
         // Desktop tiers (tsl-gi.js): what this chain built, what is live, and what the last present ran.
         hi: HI ? { built: Object.assign({}, HI), live: _hiLive ? Object.assign({}, _hiLive) : null, aoFull: _aoFull,
           ran: { aoHi: _last.aoHi, rays: _last.rays, gi: _last.gi, ssrHi: _last.ssrHi, dof: _last.dof, mblur: _last.mblur },

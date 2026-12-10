@@ -105,6 +105,9 @@ const TrackCodec = (function () {
     const out = [];
     let bits = 0, acc = 0;
     for (const ch of s) { acc = (acc << 6) | B64.indexOf(ch); bits += 6; if (bits >= 8) { bits -= 8; out.push((acc >> bits) & 0xff); } }
+    // Leftover pad bits must be zero (b64url writes them so): otherwise two
+    // strings decode to one track and a corrupted last char goes unnoticed.
+    if (acc & ((1 << bits) - 1)) return null;
     return Uint8Array.from(out);
   }
   // Lap fractions on the storage lattice (k / 65535). CustomTracks' frac()
@@ -327,7 +330,7 @@ const TrackCodec = (function () {
       const outer = +m[1];
       if (outer !== VERSION && outer !== VERSION_PROPS) return { ok: false, reason: "version" };
       let bytes = unb64url(m[3]);
-      if (!bytes) return { ok: false, reason: "corrupt" };
+      if (!bytes) return { ok: false, reason: "check" };   // the alphabet passed the regex: only non-zero pad bits (a truncated or altered tail) land here
       if (m[2] === "z") { const z = await inflate(bytes); if (!z.ok) return z; bytes = z.bytes; }
       if (bytes[0] !== outer) return { ok: false, reason: "version" };
       const d = decodeBytes(bytes);

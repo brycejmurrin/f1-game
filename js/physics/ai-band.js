@@ -21,7 +21,6 @@ const AiBand = (function () {
 
   const START_GUARD_S = 8;
   const GAP_REF_M = 700;
-  const MODES = Object.freeze(["scripted", "catchup"]);
   let _mode = "scripted";
 
   function isMode(v) { return v === "scripted" || v === "catchup"; }
@@ -163,7 +162,6 @@ const AiBand = (function () {
 
   try { Log.info("game", "AiBand ready"); } catch (_) { /* Log absent in isolated VM */ }
   return Object.freeze({
-    MODES, START_GUARD_S, GAP_REF_M,
     isMode, normalize, mode, setMode, factor, applyVmax,
     TRAIL_WIN_S, TRAIL_NEAR_S, TRAIL_FAR_S,
     scriptPaceOf, trailStep, trailN, trailYieldStep, trailYieldEase, trailYieldCorner,

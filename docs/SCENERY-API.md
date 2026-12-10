@@ -639,13 +639,13 @@ circuit and rusted metal on another.
 circuits without the opt-in retain their existing geometry.
 
 **It returns `false` and emits nothing when the pack has no such model** — which
-is the case for any id not in `assets/pack/models/` (28 ship there; a missing pack or
+is the case for any id not in `assets/pack/models/` (24 ship there; a missing pack or
 a renamed id falls back). Treat it as an enhancement and always keep the
 procedural fallback:
 
 ```js
 if (!bakedModel("grandstand_tifosi", K(0.12), -1, 14, { scale: 1.2 }))
-  grandstand(K(0.12), -1, 14, 40);          // procedural fallback
+  grandstand(0.12, -1, 14, 40);             // procedural fallback: a lap fraction, not K()
 ```
 
 (`Assets.models()` lists the ids the installed pack actually has; the old

@@ -906,6 +906,7 @@
         "tests/unit/race-flow-fixes-vm.test.mjs",
         "tests/unit/race-flow-vm.test.mjs",
         "tests/unit/race-leave-guard-vm.test.mjs",
+        "tests/unit/race-lifecycle-teardown.test.mjs",
         "tests/unit/race-retain-vm.test.mjs",
         "tests/unit/race-settings-pitplan-key.test.mjs",
         "tests/unit/race-settings-vm.test.mjs",
@@ -1083,6 +1084,7 @@
         "tests/unit/race-flow-fixes-vm.test.mjs",
         "tests/unit/race-flow-vm.test.mjs",
         "tests/unit/race-leave-guard-vm.test.mjs",
+        "tests/unit/race-lifecycle-teardown.test.mjs",
         "tests/unit/race-retain-vm.test.mjs",
         "tests/unit/race-settings-pitplan-key.test.mjs",
         "tests/unit/race-settings-vm.test.mjs",
@@ -1242,6 +1244,7 @@
         "tests/unit/physics-oracle.test.mjs",
         "tests/unit/pit-replan-in-stop-vm.test.mjs",
         "tests/unit/quali-absolute-parity-vm.test.mjs",
+        "tests/unit/race-lifecycle-teardown.test.mjs",
         "tests/unit/race-retain-vm.test.mjs",
         "tests/unit/race-settings-vm.test.mjs",
         "tests/unit/rain-cells-vm.test.mjs",
@@ -1333,6 +1336,7 @@
         "tests/unit/garage-mesh.test.mjs",
         "tests/unit/garage-panel-side.test.mjs",
         "tests/unit/garage-pit-board-align.test.mjs",
+        "tests/unit/garage-setup-camera-10168.test.mjs",
         "tests/unit/garage-sign-occlusion.test.mjs",
         "tests/unit/helmet-memo.test.mjs",
         "tests/unit/helmets.test.mjs",
@@ -1926,6 +1930,7 @@
         "tests/unit/driving-cues.test.mjs",
         "tests/unit/dualsense-polish.test.mjs",
         "tests/unit/editor-workspace.test.mjs",
+        "tests/unit/fire-tv.test.mjs",
         "tests/unit/garage-defaults.test.mjs",
         "tests/unit/grip-steer.test.mjs",
         "tests/unit/hud-arrange-create.test.mjs",
@@ -5931,6 +5936,11 @@
       "path": "js/ui/pause-opts.js",
       "global": "PauseOpts",
       "roster": "tag"
+    },
+    {
+      "path": "js/ui/photo-frame-editor.js",
+      "global": "PhotoFrameEditor",
+      "roster": "LAZY_UI_PRESETS"
     },
     {
       "path": "js/ui/photo-library.js",

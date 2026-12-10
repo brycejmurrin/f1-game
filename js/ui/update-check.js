@@ -79,7 +79,8 @@ const UpdateCheck = (function () {
     }
     let generationRequest = null, generationController = null, generation = 0;
     // The boot guard swallows its own failure (offline, a 3 s fail-fast), so it
-    // reports success as window.__apexGuardOk. Until it does, the first check is
+    // reports a read that MATCHED its build as window.__apexGuardOk (#10318 M1: a newer build it
+    // did not reload into reports nothing). Until it does, the first check is
     // the failed-read backoff, not the throttle; read lazily: it may land late.
     const guardOk = o.guardOk || (() => typeof window !== "undefined" && !!window.__apexGuardOk);
     const bootAt = now();

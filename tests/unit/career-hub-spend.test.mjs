@@ -403,3 +403,28 @@ test("#10294 C14: the factory card's research step reads Career.FACILITY_DISCOUN
   assert.equal($("cr-facility").querySelector(".cr-record-cta").textContent,
     "COST 1,200 cr  ·  LEVEL 0 → 1  ·  −14% RESEARCH");
 });
+
+/* ── #10290: SAVE strips controls; an unreadable logo file is announced ── */
+
+test("#10290 C3 MY TEAM SAVE stores a name without a control character", () => {
+  const { ct, $, saved } = customTeamDialog(null);
+  ct.openCustomize();
+  $("cz-name").value = "Bell\u0007 Racing"; $("cz-driver").value = "‮Ace\u0000"; $("cz-code").value = "a\u0007b";
+  $("cz-save").onclick();
+  assert.equal(saved().name, "Bell Racing");
+  assert.equal(saved().drivers[0].name, "Ace");
+  assert.equal(saved().drivers[0].code, "AB");
+});
+
+test("#10290 C4 a logo file the FileReader cannot read is announced, not dropped silently", () => {
+  const said = [], logos = [];
+  class FailingReader { readAsDataURL() { this.onerror(); } }
+  const { ct, $ } = customTeamDialog(null, {
+    sandbox: { FileReader: FailingReader, LiveryTex: { setTeamLogo: (...a) => logos.push(a) } },
+    announce: (m) => said.push(m) });
+  ct.openCustomize();
+  logos.length = 0;
+  $("cz-logofile").dispatchEvent({ type: "change", target: { files: [{ name: "x.png" }], value: "x" } });
+  assert.deepEqual(said, ["LOGO NOT LOADED"]);
+  assert.deepEqual(logos, [], "nothing is applied to the car");
+});
