@@ -1,6 +1,6 @@
 # Keep rename sources in Land crossing re-tests
 
-Planning draft for [#9838](https://github.com/brycejmurrin/f1-game/issues/9838), checked against deploy commit `817ec64dc437ec12e884333d748ffef9331a14a1`.
+Plan for [#9838](https://github.com/brycejmurrin/f1-game/issues/9838), checked against deploy commit `817ec64dc437ec12e884333d748ffef9331a14a1`.
 
 ## Current behavior
 
@@ -73,4 +73,4 @@ from the former. The counts describe the fixture's selection on this base.
 The implementation touches protected gate and train files. Recheck source and
 active ownership of those paths, then take an attended editing window without
 overlapping the other Land slices. Bryce's `config-ok` applies to the final
-implementation head. This draft tracks the plan and leaves #9838 open.
+implementation head. PR #10117 implements this plan and closes #9838 when it merges.
