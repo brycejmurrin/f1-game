@@ -400,10 +400,10 @@ var PitLane = (function () {
           if (togo > BOX_TOL) {
             return { phase: "near-box", text: "PULL IN · " + Math.round(togo) + "m", dist: togo, frac };
           }
-          // AT THE BOX. A stop needs the car SQUARE in it, so when it is not,
-          // say THAT rather than "STOP HERE" — a driver stopped on the right
-          // arc, crooked or half a lane wide, would otherwise be told they had
-          // arrived and then get no stop and no reason.
+          // AT THE BOX. A stop needs the car SQUARE in it, and the box free (#10309), so when it is not,
+          // say THAT rather than "STOP HERE" — a driver stopped crooked, half a lane wide or behind
+          // the team-mate would otherwise be told they had arrived and then get no stop and no reason.
+          if (boxBusy(c)) return { phase: "square", text: "BOX OCCUPIED · WAIT", dist: 0, frac: 1 };
           return boxSquare(c, _smp, zz.side)
             ? { phase: "stop", text: "STOP HERE", dist: 0, frac: 1 }
             : { phase: "square", text: "SQUARE IT UP", dist: 0, frac: 1 };
