@@ -180,8 +180,8 @@ test("a Pages run publishes EXACTLY the commit it tested, and never moves the si
     "a run that cannot publish must skip the environment job entirely; a reused gate must not");
   assert.match(stageJob, /if: \$\{\{ !cancelled\(\) && needs\.publishable\.result == 'success' && needs\.publishable\.outputs\.deploy == 'true' \}\}/);
   const verifyLive = pagesWorkflow.split("\n  verify-live:")[1];
-  assert.match(verifyLive, /if: \$\{\{ !cancelled\(\) && needs\.deploy\.result == 'success' \}\}/,
-    "verify-live must run exactly when deploy succeeded, whatever was skipped upstream");
+  assert.match(verifyLive, /if: \$\{\{ !cancelled\(\) && \(needs\.deploy\.result == 'success' \|\| \(needs\.verdict\.result == 'success' && needs\.verdict\.outputs\.reverify == 'true'\)\) \}\}/,
+    "verify-live runs when deploy succeeded, whatever was skipped upstream, or verify-only on a same-SHA recovery");
   assert.match(deploy, /environment:\s*\n\s+name: github-pages/);
   assert.match(deploy, /tools\/ci\/pages-publishable\.sh "\$GITHUB_SHA"[\s\S]*?REFUSING DEPLOY:[\s\S]*?exit 1/,
     "the in-lock recheck must fail the run, never become a successful no-op deployment");
@@ -215,6 +215,54 @@ test("a Pages run publishes EXACTLY the commit it tested, and never moves the si
     "apex-sha must name the commit actually published");
   assert.doesNotMatch(deploy, /echo "deploy=false"/,
     "once the environment job starts, unpublishable must fail rather than report success");
+});
+
+test("#9710 D1 ci-pages-train: same SHA without byte proof can reverify, without publishing again", (t) => {
+  const wf = parseYAML(pagesWorkflow);
+  const dir = mkTmpDir("pages-reverify-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const put = (file, body) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), body); };
+  // Stubs for the scripts the two steps call; each records its arguments.
+  put("tools/ci/pages-live-sha.sh", 'echo "$FAKE_LIVE"\n');
+  put("tools/ci/pages-verified-base.mjs", 'import fs from "node:fs"; fs.writeFileSync("base-args", process.argv.slice(2).join(" ")); process.stdout.write(process.env.FAKE_PROOF || "");\n');
+  put("tools/desktop/stage.mjs", `import fs from "node:fs"; const a = process.argv.slice(2); fs.writeFileSync("stage-args", a.join(" "));
+const at = a.indexOf("--at"); fs.mkdirSync("_site", { recursive: true });
+fs.writeFileSync("_site/version.json", JSON.stringify({ build: at >= 0 ? Number(a[at + 1]) : 5555 }));\n`);
+  const SHA = "a".repeat(40);
+  const runStep = (step, env) => {
+    const out = path.join(dir, "out");
+    fs.writeFileSync(out, "");
+    cp.execFileSync("bash", ["-c", step.run], { cwd: dir, stdio: "pipe", env: { ...cleanEnv(), GITHUB_OUTPUT: out, GITHUB_SHA: SHA,
+      GITHUB_REPOSITORY_OWNER: "o", GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: "deploy", ...env } });
+    return Object.fromEntries(fs.readFileSync(out, "utf8").trim().split("\n").map((l) => l.split(/=(.*)/s).slice(0, 2)));
+  };
+  const liveStep = wf.jobs.verdict.steps.find((st) => st.id === "live");
+  const verdict = (live, proof) => runStep(liveStep, { FAKE_LIVE: live, FAKE_PROOF: proof });
+  assert.deepEqual(verdict(SHA, SHA), { nothing_new: "true", since: SHA, reverify: "false" }, "a byte-verified live sha is a plain no-op");
+  assert.equal(fs.readFileSync(path.join(dir, "base-args"), "utf8"), `${SHA} ${SHA} deploy`, "the proof asked for is THIS sha's");
+  assert.deepEqual(verdict(SHA, ""), { nothing_new: "true", since: SHA, reverify: "true" }, "no proof (or an unreadable history): re-verify");
+  assert.deepEqual(verdict(SHA, "b".repeat(40)), { nothing_new: "true", since: SHA, reverify: "true" }, "an older verified sha is not this one's proof");
+  assert.equal(verdict("c".repeat(40), "c".repeat(40)).reverify, undefined, "a new tip publishes; it never takes the recovery path");
+  assert.equal(wf.jobs.verdict.outputs.reverify, "${{ steps.live.outputs.reverify }}");
+
+  // The recovery publishes nothing: every publishing job still stops on nothing_new, and verify-live alone opts in.
+  assert.equal(wf.jobs.ci.if, "needs.verdict.outputs.nothing_new != 'true' && needs.verdict.outputs.reuse != 'true'");
+  assert.equal(wf.jobs.stage.if, "${{ !cancelled() && needs.publishable.result == 'success' && needs.publishable.outputs.deploy == 'true' }}");
+  const live = wf.jobs["verify-live"];
+  assert.deepEqual(live.needs, ["verdict", "stage", "deploy"]);
+  assert.equal(live.if, "${{ !cancelled() && (needs.deploy.result == 'success' || (needs.verdict.result == 'success' && needs.verdict.outputs.reverify == 'true')) }}");
+
+  // Without a deploy output the tree is stamped at stage.mjs's own default build (the stage job's formula at this
+  // commit) and checked against the site URL; after a deploy, its build and page URL.
+  const tree = live.steps.find((st) => st.id === "tree");
+  assert.deepEqual(runStep(tree, { BUILD: "", DEPLOYED_URL: "" }), { build: "5555", page_url: "https://o.github.io/r/" });
+  assert.equal(fs.readFileSync(path.join(dir, "stage-args"), "utf8"), `--out _site --stamp --sha ${SHA}`);
+  assert.deepEqual(runStep(tree, { BUILD: "77", DEPLOYED_URL: "https://x.test/" }), { build: "77", page_url: "https://x.test/" });
+  const steps = Object.fromEntries(live.steps.map((st) => [st.id || st.name, st]));
+  assert.deepEqual(steps["poll-live"].env, { PAGE_URL: "${{ steps.tree.outputs.page_url }}", BUILD: "${{ steps.tree.outputs.build }}" });
+  const bytes = steps["Verify published runtime bytes and lazy assets"];
+  assert.equal(bytes.if, "${{ steps.poll-live.outputs.outcome == 'match' }}", "bytes are checked only on the exact pair");
+  assert.deepEqual(bytes.env, { PAGE_URL: "${{ steps.tree.outputs.page_url }}" });
 });
 
 // #9633: run the backoff step with a fake gh and sleep. A fast first failure on a spent budget waits for the reset

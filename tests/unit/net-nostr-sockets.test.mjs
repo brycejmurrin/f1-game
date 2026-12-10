@@ -621,3 +621,45 @@ test("#7928: sockets still connecting at the relay check do not fail the room; a
   assert.ok(res2 && res2.error === "no_relay", "the cap ends a socket that never connects");
   assert.ok(Date.now() - t0 >= 350, "not before the cap");
 });
+
+test("#10164 m1: a relay that reopens after the guest's answer reposts still receives the answer", async () => {
+  const h = boot();
+  const token = { cancelled: false };
+  const p = h.NetNostr.directExchange({ code: "ABCDEF", token, reply: async () => "ANSWER" });
+  await h.untilSockets(2);
+  const [a, b] = h.sockets;
+  a.open(); b.open();
+  await h.tick();
+  b.drop();                                            // relay b goes away before the offer
+  const sealed = await h.NetRendezvous.seal("ABCDEF", "OFFER", "offer");
+  a.onmessage({ data: JSON.stringify(["EVENT", "s1", { content: h.NetBytes.bytesToB64(sealed), created_at: Math.floor(Date.now() / 1000) }]) });
+  await new Promise((r) => setTimeout(r, 4300));       // the answer and its 3 reposts (1.2 s apart) are done
+  const back = h.sockets.filter((s) => s.url === "wss://b.test" && s !== b);
+  assert.equal(back.length, 1, "precondition: relay b was redialled on the backoff");
+  back[0].open();                                      // b comes back only now
+  for (let i = 0; i < 10; i++) await h.tick();
+  const events = back[0].sent.map((f) => JSON.parse(f)).filter((m) => m[0] === "EVENT");
+  assert.equal(events.length, 1, "the reopened relay is sent the answer on open");
+  const text = await h.NetRendezvous.open("ABCDEF", h.NetBytes.b64ToBytes(events[0][1].content), "answer");
+  assert.equal(text, "ANSWER");
+  token.cancelled = true;
+  await p;
+});
+
+test("#10164 m2: a relay we closed for a bad frame is not redialled; a dropped one still is", async () => {
+  const h = boot();
+  const room = await h.NetNostr.directExchange({ code: "ABCDEF", send: "OFFER", onJoiner: () => {} });
+  await h.untilSockets(2);
+  const [a, b] = h.sockets;
+  a.open(); b.open();
+  await h.tick();
+  a.onmessage({ data: "x".repeat(h.NetNostr.MAX_FRAME_CHARS + 1) });   // readRelayFrame says close
+  assert.equal(a.readyState, 3, "the poisoning relay was closed");
+  b.drop();                                            // an ordinary drop, for contrast
+  h.fire("visibilitychange");                          // a foreground return redials missing relays
+  await new Promise((r) => setTimeout(r, 1100));       // and past the first backoff step
+  const count = (url) => h.sockets.filter((s) => s.url === url).length;
+  assert.equal(count("wss://a.test"), 1, "the closed-by-frame relay is never redialled");
+  assert.ok(count("wss://b.test") >= 2, "a relay the network dropped is still redialled");
+  room.stop();
+});

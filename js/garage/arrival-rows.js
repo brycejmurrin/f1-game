@@ -26,7 +26,7 @@ const GarageArrivalRows = (function () {
       ["ga-height", "CAMERA HEIGHT", [["-1", "LOWER · −1 M"], ["-0.5", "LOWER · −0.5 M"], ["0", "AS SET"], ["0.5", "HIGHER · +0.5 M"], ["1", "HIGHER · +1 M"], ["1.5", "HIGHER · +1.5 M"]]],
       ["ga-move", "CAMERA MOVE", [["still", "STILL"], ["push", "PUSH IN"], ["pull", "PULL OUT"], ["drift", "DRIFT ACROSS"]]],
       ["ga-sway", "HANDHELD", [["0", "OFF · LOCKED OFF"], ["0.5", "LIGHT"], ["1", "NORMAL"], ["2", "HEAVY"]]],
-      ["ga-zoom", "FINAL SHOT ZOOM", [["0", "NONE"], ["6", "SLIGHT · 6°"], ["12", "TIGHT · 12°"], ["20", "CLOSE · 20°"]]],
+      ["ga-zoom", "FINAL SHOT ZOOM", [["0", "NONE"], ["4", "HINT · 4°"], ["6", "SLIGHT · 6°"], ["8", "GENTLE · 8°"], ["12", "TIGHT · 12°"], ["20", "CLOSE · 20°"]]],
     ];
     const AFTER_ON = [
       "EACH MOMENT: switch one show off and keep the others. PLAY ANIMATIONS off stops all four.",

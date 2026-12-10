@@ -1,4 +1,4 @@
-// poll-live-shell: match, superseded (ancestor + build≥), timeout with last live values, incoherent wait.
+// poll-live-shell: match, superseded (distinct descendant + build>), timeout with last live values, incoherent wait.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -65,6 +65,34 @@ test("evaluateLiveSnapshot passes when a newer build superseded this sha", () =>
   });
   assert.equal(result.ok, true);
   assert.equal(result.status, "superseded");
+});
+
+test("#9710 D3: same SHA with a higher wrong build stays waiting", () => {
+  const snap = (build) => evaluateLiveSnapshot({
+    expectedBuild: 34976,
+    expectedSha: SHA_A,
+    version: { build, sha: SHA_A },
+    metas: { build, sha: SHA_A, builds: [String(build)], shas: [SHA_A] },
+    isAncestor: (a, d) => a === d || (a === SHA_A && d === SHA_B),
+  });
+  for (const build of [34977, 34975]) {
+    const result = snap(build);
+    assert.equal(result.ok, false, `build ${build}`);
+    assert.equal(result.status, "waiting", `build ${build}`);
+  }
+  assert.equal(snap(34976).status, "match", "the exact pair still matches");
+});
+
+test("#9710 D3: a distinct descendant needs a strictly higher build to supersede", () => {
+  const snap = (build) => evaluateLiveSnapshot({
+    expectedBuild: 100,
+    expectedSha: SHA_A,
+    version: { build, sha: SHA_B },
+    metas: { build, sha: SHA_B, builds: [String(build)], shas: [SHA_B] },
+    isAncestor: (a, d) => a === SHA_A && d === SHA_B,
+  });
+  assert.equal(snap(101).status, "superseded");
+  assert.equal(snap(100).status, "waiting", "a descendant at the same build is not coherent supersession");
 });
 
 test("evaluateLiveSnapshot does not pass a divergent newer live sha", () => {

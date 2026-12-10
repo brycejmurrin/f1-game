@@ -1332,6 +1332,7 @@
         "tests/unit/garage-frame-allocs.test.mjs",
         "tests/unit/garage-mesh.test.mjs",
         "tests/unit/garage-panel-side.test.mjs",
+        "tests/unit/garage-pit-board-align.test.mjs",
         "tests/unit/garage-sign-occlusion.test.mjs",
         "tests/unit/helmet-memo.test.mjs",
         "tests/unit/helmets.test.mjs",
@@ -1915,6 +1916,7 @@
       "script": "test:steering-unit",
       "kind": "node",
       "files": [
+        "tests/unit/analog-steer-floor.test.mjs",
         "tests/unit/brake-cue.test.mjs",
         "tests/unit/controller-profiles.test.mjs",
         "tests/unit/css-zoom.test.mjs",
