@@ -1042,7 +1042,6 @@ const DEFERRED = {
     "js/render/three/tsl-road-marks.js",   // TLXShaders.roadMarkings: the painted road lines + pit lane Fn, read by tsl-lit at factory time
     "js/render/three/tsl-pbr.js",          // TLXShaders.pbr: BRDF and cloud nodes built by the lit factory
     "js/render/three/tsl-lit.js",
-    "js/render/three/tsl-mat-detail-math.js",   // TLXShaders.matDetailMath: the JS twin of the matDetail weights, node tests only
     "js/render/three/tsl-sky.js",
     "js/render/three/tsl-fx.js",
     "js/render/three/tsl-gi.js",   // TLXShaders.gi: desktop-tier post passes + plan (read inside post(), not at eval)
@@ -1082,6 +1081,8 @@ const LAZY_AGENT = [
   // Puddles: the ONE reference for the standing-water mask the three lit shaders hand-mirror
   // (tests/unit/puddles.test.mjs). No runtime reader, so off the boot wall (#5900); M4 is FULL.
   "js/render/shared/puddles.js",
+  // TLXShaders.matDetailMath: the JS twin of tsl-lit's matDetail weights; only tlx-mat-detail.test.mjs reads it (#10311 m1).
+  "js/render/three/tsl-mat-detail-math.js",
   "js/agent/agent-race.js", // AgentRace.raceOrCount(G): race or countdown state (#7932 m10)
   "js/agent/agentview-raster.js",
   "js/agent/agentview-corners.js",

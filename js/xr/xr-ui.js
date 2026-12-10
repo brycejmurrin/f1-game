@@ -170,6 +170,10 @@ const XrUi = (function () {
     _enterPrompt = false;
   }
 
-  return { mount, unmount, show, syncLabel, ensureButton, onClick, flashMessage, allowed };
+  return {
+    mount, show, syncLabel, onClick, flashMessage,
+    // Test-only readers (unit tests); no runtime caller.
+    _test: Object.freeze({ unmount, ensureButton }),
+  };
 })();
 Object.freeze(XrUi);

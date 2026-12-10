@@ -796,11 +796,11 @@ var AudioPanel = (() => {
       const key = JSON.stringify([G.radio && G.radio.voiceList ? G.radio.voiceList() : [], packNow(),
         VOICE_CHANNELS.map(([ch]) => G.radio && G.radio.recordedVoice ? G.radio.recordedVoice(ch) : "")]);
       if (voiceRowsFor === key && host.children.length > 1) return;   // already right for this list
-      const restoreFocus = rememberVoiceFocus(host);
+      const restoreVoiceFocus = rememberVoiceFocus(host);
       voiceRowsFor = key;
       while (host.children.length > 1) host.removeChild(host.lastChild);
       for (const [ch, label, blurb] of VOICE_CHANNELS) host.appendChild(voiceRow(ch, label, blurb));
-      restoreFocus();
+      restoreVoiceFocus();
       const note = $("as-voices-note");
       if (note) {
         note.textContent = packNow() === "rec" ? "Recorded voices are generated speech. Common calls play as complete recordings. Choose SYSTEM under Race voice source to adjust pitch and rate."
@@ -825,11 +825,11 @@ var AudioPanel = (() => {
       const key = JSON.stringify([G.radio && G.radio.voiceList ? G.radio.voiceList(ANN_CHANNEL[0]) : [], recordedFor("announcer"),
         G.radio && G.radio.recordedVoice ? G.radio.recordedVoice("announcer") : ""]);
       if (annRowFor === key && host.children.length > 1) return;
-      const restoreFocus = rememberVoiceFocus(host);
+      const restoreVoiceFocus = rememberVoiceFocus(host);
       annRowFor = key;
       while (host.children.length > 1) host.removeChild(host.lastChild);
       host.appendChild(voiceRow.apply(null, ANN_CHANNEL));
-      restoreFocus();
+      restoreVoiceFocus();
     }
 
     // Sliders speak in TENTHS here, so 10 is the shipped 1.0 and the top of

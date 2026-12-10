@@ -594,14 +594,9 @@ function gripMult(c) { return TyreModel.carGrip(c, raceWeather, trackWetness(), 
 // dead pose recorder (or the reverse).
 function restartTTRecorders() {
   Ghost.startLap();
-  if (typeof InputGhost !== "undefined") {
-    InputGhost.startLap({
-      seed: simSeed(),
-      physRev: PhysicsConsts.REVISION,
-      build: (typeof window !== "undefined" && window.__APEX_BUILD) || 0,
-      dt: PhysicsConsts.FIXED_DT,
-    });
-  }
+  // One meta builder (#10404): session-records' inputMeta reads G.seed, i.e. simSeed(). The stub has none:
+  // a TT lap only arms after ensureRaceSession landed the real module.
+  if (typeof InputGhost !== "undefined" && records.inputMeta) InputGhost.startLap(records.inputMeta());
 }
 
 // FINAL LAP is the leader's, once per race (#10303 L1): no recall on a recross; never a 1-lap session's start.
@@ -3216,7 +3211,7 @@ const G = {
   get WHEELBASE() { return driveTune.WHEELBASE; }, set WHEELBASE(v) { driveTune.WHEELBASE = v; },
   get YAW_DAMP() { return driveTune.YAW_DAMP; }, set YAW_DAMP(v) { driveTune.YAW_DAMP = v; },
   get YAW_INERTIA() { return driveTune.YAW_INERTIA; }, set YAW_INERTIA(v) { driveTune.YAW_INERTIA = v; },
-  get raceLineAssist() { return raceLineAssist; }, set raceLineAssist(v) { raceLineAssist = v; },
+  get raceLineAssist() { return raceLineAssist; }, set raceLineAssist(v) { if (Number.isFinite(v)) raceLineAssist = v; },   // negative is PUSH; NaN would switch the assist on (#10444)
   get _lastFloodEmit() { return _lastFloodEmit; }, set _lastFloodEmit(v) { _lastFloodEmit = v; },
   get _studioRig() { return _studioRig; }, set _studioRig(v) { _studioRig = v; },
   get _s8Stamp() { return _s8Stamp; },
@@ -3381,7 +3376,9 @@ const G = {
   // would make an Object.seal(G) throw rather than no-op, since every writer is
   // a strict-mode IIFE. A session's clock, not the page's: netplay nulls it
   // between sessions so a stale value cannot date a fresh session's deadlines.
-  get netNow() { return netNow; }, set netNow(v) { netNow = v; },
+  // A backwards tick-clock step (NetPlay's rebaseTickClock, the write right after it) moves the shared-green
+  // anchor with netStart.at and every other stamp: a fixed base lost the gap from the wall-clock catch-up (#10206 m7).
+  get netNow() { return netNow; }, set netNow(v) { if (netGreen && v != null && netNow != null && v < netNow) netGreen.base += v - netNow; netNow = v; },
   // The countdown clock and how many lamps are lit. netStartArm has always
   // written G.countT and, with no accessor here, it has always gone nowhere —
   // an expando on the façade that nothing reads. Invisible until now only
@@ -6633,8 +6630,8 @@ function updateCarAdvance(c, dt, ranked, S) {
   c._prevS = c.s;
 }
 
-// Put the player back on the racing line at its CURRENT progress, facing forward at a modest speed — for a spin, a
-// beach or a wall. Progress is kept; lateral position, heading and slip reset. In TT/QUALI the lap is DELETED (no free re-centre).
+// Put the player back to the track centre (Collide.rescueX, clear of other cars) at its CURRENT progress, facing
+// forward at a modest speed — for a spin, a beach or a wall. Progress is kept; lateral position, heading and slip reset. In TT/QUALI the lap is DELETED (no free re-centre).
 function rescuePlayer(c) {
   if (c.human && (isTimeTrial() || isQuali())) { c.incidentInvalidLap = true; if (c.isPlayer && isQuali() && c.lap >= 1) quali.markDeletedLap(c, qualiNet.hasArmed()); }   // lap 0 is untimed
   // A live incident takeover would re-impose the Rapier pose over this rescue

@@ -29,8 +29,9 @@ const NetRtc = (function () {
       pc = build(false);
     } catch (e) {
       // A MALFORMED ICE ENTRY IS NOT "NO WEBRTC". The credentials endpoint is
-      // third-party, and prefetchIce() only checks that each entry HAS a
-      // `urls` — one reading `urls: "garbage"` makes the constructor throw.
+      // third-party, and prefetchIce() only checks the SHAPE of `urls` (a
+      // non-empty string or array of strings, ice.js validEntry) — one
+      // reading `urls: "garbage"` passes that and makes the constructor throw.
       // Returning null here made the lobby say "This browser cannot do
       // WebRTC", and fetchedIce stayed cached for 55 minutes, so every retry
       // said it again. So: forget the fetched list (the next prefetch gets a

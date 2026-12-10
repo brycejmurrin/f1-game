@@ -457,6 +457,23 @@ test("steering edits update the readout without rewriting the slider's value", (
   assert.equal(line.value, "-5");
 });
 
+test("the raceLineAssist setter keeps its value on a non-finite write; PUSH (negative) stays legal (#10444 X3)", () => {
+  // bootTuning's G is a stub, so run game.js's own accessor pair, extracted from the façade.
+  const GAME = gameSource();
+  const at = GAME.indexOf("get raceLineAssist() {");
+  assert.notEqual(at, -1, "the raceLineAssist accessor moved");
+  const pair = GAME.slice(at, GAME.indexOf("\n", at)).replace(/,\s*(\/\/.*)?$/, "");
+  // eslint-disable-next-line no-new-func
+  const G = Function(`let raceLineAssist = 0; return { ${pair} };`)();
+  G.raceLineAssist = 0.5;
+  for (const bad of [NaN, Infinity, -Infinity, undefined, "0.7"]) {
+    G.raceLineAssist = bad;
+    assert.equal(G.raceLineAssist, 0.5, `${String(bad)} is refused`);
+  }
+  G.raceLineAssist = -1;
+  assert.equal(G.raceLineAssist, -1, "a negative value is the shipped PUSH setting");
+});
+
 test("a preset-owned row still clears the chip", () => {
   const { $, disk, move } = bootTuning();
   for (const [id, key] of [["pm-rate", "steerRate"], ["pm-adaptbtn", "adaptiveButtons"], ["pm-help", "drivingHelp"]]) {

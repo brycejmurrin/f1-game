@@ -274,7 +274,7 @@ Static guards over the source — a red exit here is a defect, not a report.
 | **check/track-oracle.mjs** | Golden track-query grid (VM): Tracks.sample/banking/onKerb/wallAt/inPitLane as raw doubles for the apex-26 port gate. | agent-view |
 | **check/tree-counts.mjs** | Counts behind the `tree` ratchets: CSS classes/spacing/colour, shell nodes, bare catches, waits, sleeps. `--offenders`. | — |
 | **check/trim-comments.mjs** | Strips dividers, closed banners and loc pointers; `--headers` shortens headers; `--narrative` needs explicit paths. | slim-bloat |
-| **check/twin-fidelity.mjs** | Prove a VM twin catches what the browser copy catches — by breaking the | — |
+| **check/twin-fidelity.mjs** | Mutation gate: each tests/data/mutants.json row must redden its declared tests (weekly: twin-fidelity-weekly.yml). | — |
 | **check/vm-portable.mjs** | Which specs `tests/helpers/vm-page.js` could run under `node --test`: per-spec blocking calls + a portable count. | — |
 | **check/vstd-lint.mjs** | REPORT, not a gate: lists every `.speed`-vs-literal comparison, always exits 0. The gate is tests/unit/vstd-invariant. | tune-physics |
 | **check/workflow-lint.mjs** | actionlint + zizmor over .github/workflows, offline; skips LOUDLY (fails under --require) without the binary. | check-changes |
@@ -487,7 +487,7 @@ Circuit geometry and scenery: the build guard, the baseline-gated audits, the su
 | **track/footprint-rejected.cjs** | Shrink-only ratchet on modelGroups whose emitted footprint is rejected every build (non-pit "footprint rejected"). | scenery-dress |
 | **track/footprint-support.cjs** | Library, no CLI: full-footprint support checks for box masses (exact vertical contacts, review shot jobs). | scenery-dress |
 | **track/graph-parity.cjs** | Scene-graph migration gate: builds every circuit twice (baseline ref vs tree) and diffs prop geometry vertex for vertex. | scenery-dress |
-| **track/ground-audit.cjs** | Buried/unsupported/coplanar gates plus advisory partial-footprint warnings; `--why --json`, `--shots jobs.json`. | scenery-dress |
+| **track/ground-audit.cjs** | Buried/unsupported/coplanar gates by count and named prop id, advisory footprint warnings; `--why --json`, `--shots`. | scenery-dress |
 | **track/import-circuit-path.mjs** | Projects a `bacinger/f1-circuits` GeoJSON feature into a circuit def's `path`; `--self-check` diffs committed traces. | new-track |
 | **track/kerb-inventory.cjs** | Every red/white kerb-looking element per circuit: drawn where, onKerb or grass, walled or not (#7703). | scenery-dress |
 | **track/line-audit.mjs** | Audits the baked racing line on real circuits: slope, clamp time, corner-time / lap-time gains, tighter corners. | agent-view |
@@ -504,7 +504,7 @@ Circuit geometry and scenery: the build guard, the baseline-gated audits, the su
 | **track/survey-gallery-page.cjs** | Offline circuit gallery: pre-rendered captures, native circuit navigation and recipe downloads. | — |
 | **track/survey-track.mjs** | One-command circuit survey: aerial/orbit/driver-eye shots per spot plus a flagged ground-profile probe; `--oblique`. | survey-track |
 | **track/surveyor-scope.mjs** | Hand-back scope check: lists files a track-surveyor branch changed outside its circuit pair (exit 1 if any). | survey-track |
-| **track/track-accuracy-validator.mjs** | Shape-error maths (`MAX_SHAPE_ERROR`, `signedArea`, …) shared by the circuit-accuracy tests. | new-track |
+| **track/track-accuracy-validator.mjs** | Shape-error maths (per-circuit `shapeBound`, global fallback, `signedArea`, …) for the circuit-accuracy tests. | new-track |
 | **track/track-model-usage.cjs** | Browser-free track VM report of packed model lookups, recorded placements, and declared asset metadata. | scenery-dress |
 | **track/track-verts.cjs** | Per-circuit vertex + model-diagnostics dump for exact before/after diffing (`--diff before.json`). | agent-view |
 | **track/tumftm-import.mjs** | Converts TUMFTM racetrack-database CSV centrelines into track-designer apex26.track envelopes (LGPL-attributed). | new-track |

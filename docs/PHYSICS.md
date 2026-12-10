@@ -1055,8 +1055,12 @@ while the AI always did.
 Raising the classic loss past ~0.35 to fix AI churn was measured and reverted
 (0.35 → 0.60); the next lever for field behaviour is AI-side, not this model.
 
-Under a caution (`raceCtl.level >= 2`) a car above the delta pace is braked
-at `CAUTION_BRAKE · BRAKE` (game.js) toward it, on descents too; the cut vmax
+Under a caution (`raceCtl.level >= 2`) a car above its cap (`RaceControl.carRule`:
+the VSC's flat `0.6·vTop()`, the SC queue's `scQueueFrac`, the red flag's walking
+pace) is braked at `CAUTION_BRAKE · BRAKE` (game.js) toward it, on descents too.
+The VSC is NOT a real per-sector delta time: a flat cap leaves slow corners at full
+pace, and a true delta needs a per-station reference speed, which taken from the
+racing line would reach the player (§Curvature channels), so the flat cap stays; the cut vmax
 alone was only an acceleration ceiling, and the field was still rolling at the
 restart.
 
@@ -1360,7 +1364,7 @@ telemetry. `tests/unit/curvature-channels.test.mjs` asserts every file that
 reads curvature appears here, so a new consumer must be classified before
 it lands. That guard is bookkeeping (it counts call sites); the BEHAVIOURAL guard is
 `tests/unit/curvature-contract-vm.test.mjs`: with assists off it swaps every runtime curvature,
-racing-line and attack-zone table (`curv`, `lineRoadK`, `line*`, `attackQ`, `toTurnIn`) under the player
+racing-line and attack-zone table (`curv`, `lineRoadK`, `lineK` — what `TrackLine.pathK` reads, added #10399 —, `line`, `lineIn`, `lineOut`, `lineW`, `attackQ`, `toTurnIn`) under the player
 on a straight and the three tightest corners of three circuits and requires the trajectory to stay
 bit-identical (red on an injected steer, grip or racing-line read, 2026-11-10). The same swap runs again
 with the AI field alive, parked half a lap away so that window cannot touch the player.
@@ -1368,7 +1372,7 @@ with the AI field alive, parked half a lap away so that window cannot touch the 
 | file | sites (symbol) | channel | why it never reaches the player with assists off |
 |---|---|---|---|
 | `js/game.js` | `updateCar` k/`c.kCur` cache | **assist-gated** | every player-path use is multiplied by `ROAD_FOLLOW` (def 0) or sits inside `if (raceLineAssist !== 0)` (def 0); `c.kCur` feeds only render, and only for AI cars: BodyAttitude's AI roll and CarDraw's AI front-wheel angle (`js/car/car-wheels.js` `createRaceWheels`, the bend's Ackermann `atan(L·k)`, inside `!c.human` — `tests/unit/car-fx.test.mjs` guards that a human car's wheels read no curvature). `kPath` is `k / frenetH(c.s, c.x)` and reaches the player only as that same `ROAD_FOLLOW` term. The player's other `frenetH` is the `trackFrom` predictor stretch (a local guess the Newton foot replaces; §The player is a world-space rigid body), not a force |
-| `js/game.js` | `updateCar` ERS boost / OT fire / brake look / lane target / overtake side pick / next-corner `c.kTurn` / get-a-run | **AI-only** | each inside the `!c.human` arm. The side pick passes the SAME `kA` the lane target already sampled into `AiDrive.otSide`, which breaks an equal-room tie toward the inside of the next corner — the arc chooses which way an AI goes around another AI, and touches no player force path. `c.kTurn` (2026-10-01: pass side, the level side-by-side election, the defender's predicted side) and `runExtra`'s read of `k` are the same kind: they move only AI targets. `attackQ` (baked zone quality into `runExtra` / `otWant`), `Tracks.bankAngle` in the brake look, and the AI arc advance (`c.human ? 1 : frenetH`) sit in that same arm. `js/physics/collide.js` reads `kTurn` only for an all-AI pair, so it never picks which car a PLAYER rub scrubs |
+| `js/game.js` | `updateCar` ERS boost / OT fire / brake look / lane target / overtake side pick / next-corner `c.kTurn` / get-a-run | **AI-only** | each inside the `!c.human` arm. The side pick passes the SAME `kA` the lane target already sampled into `AiDrive.otSide`, which breaks an equal-room tie toward the inside of the next corner — the arc chooses which way an AI goes around another AI, and touches no player force path. `c.kTurn` (2026-10-01: pass side, the level side-by-side election, the defender's predicted side) and `runExtra`'s read of `k` are the same kind: they move only AI targets. `attackQ` (baked zone quality into `runExtra` / `otWant`) and `toTurnIn` (the baked distance to the next turn-in, `TrackLine.attackAt`, which places `c.kTurn`, the zone gate and the `_aiOtPull` / `_aiDefend` contexts), `TrackLine.pathK` in the brake look (read only when the AI car is `onLine`, else the centreline `k`), `Tracks.bankAngle` in the brake look, and the AI arc advance (`c.human ? 1 : frenetH`) sit in that same arm. `js/physics/collide.js` reads `kTurn` only for an all-AI pair, so it never picks which car a PLAYER rub scrubs |
 | `js/game.js` | `updateCar` AI lateral block: marble drop from the AI car's own state — body slip `atan2(vlOwn, max(4,|v|))` of its own lateral step; lock = hard braking at speed or `c.wheelLock` — for `DebrisWorld.tyreMarble` | **surface** | no curvature read (was `|k|·v²/g` until 2026-10-26; audit4 F1, DECISIONS #4); settled marbles are road state that cuts the player's grip via `DebrisWorld.marbleGrip` (≤7 %, debris on + `apex26.marbleGrip`); guard `tests/unit/debris-step-skip.test.mjs` |
 | `js/game.js` | `updateCar` AI `yawTarget` (`steerVis·0.35 + clamp(-k·v·0.14)`) → `c.yawVis` | **broadcast-only** | the `else` arm of `if (c.human && c.head != null)`; writes the DRAWN heading only, never a force or steer input (swept 2026-10-05) |
 | `js/game.js` | `updateCar` RACING LINE assist | **assist-gated** | inside `if (raceLineAssist !== 0)`; slider def 0 |
@@ -1376,24 +1380,24 @@ with the AI field alive, parked half a lap away so that window cannot touch the 
 | `js/render/shared/driving-line.js` | ribbon `build`/`speedAt`, plus `cue()` | **assist-gated** | the ribbon itself is surface; `cue()` turns the LUT's cornering speed into a brake-urgency ramp that `js/game.js` hands to `GameAudio.brakeCue` — AUDIBLE TO THE PLAYER, but gated by `DrivingLineOpts.brakeCue()` and audio-only: no force, torque or steer path. Escaped this table until 2026-09-22 because it reads an INJECTED `api.curvature(s)`, which the guard's alias test could not see |
 | `js/garage/exterior-geometry.js` | `TrackSpline.curvature(track, s)` passed to detached pit scenery | **surface** | build-time placement of static garage-exterior geometry; owned mesh slice only, never read by a car or physics |
 | `js/track/scenery/pits.js` | `ctx.curvature(box.s)` at the pit-box rows | **surface** | static dressing: each box's yaw follows the pit-lane arc, resolved once per circuit at build time and never read back by a car |
-| `js/race/real-race-boot.js` | `dropSpeed()` at a mid-race JUMP IN (the eager RealRace stub; the body reads it) | **AI-only** | the speed a car is DROPPED IN at without a real trace: the AI's own corner model and entry budget (`AiDrive.cornerSpeed`, `BRAKE`) over the next 220 m, read once at the drop for cars the AI drives — the seat car is handed to the AI (`setCarRole(me, false)`) BEFORE the drop and stays its for the 4 s hand-over, so no player-driven car ever takes the value; with the positions loaded the speed is the real car's instead. `FlyingStart.place()` (`js/race/flying-start.js`) reads the same value under the same rule: the car is the AI's for the run-up hand-over before the wheel passes |
+| `js/race/real-race-boot.js` | `dropSpeed()` (`AiDrive.cornerSpeed`) at a mid-race JUMP IN (the eager RealRace stub; the body reads it) | **AI-only** | the speed a car is DROPPED IN at without a real trace: the AI's own corner model and entry budget (`AiDrive.cornerSpeed`, `BRAKE`) over the next 220 m, read once at the drop for cars the AI drives — the seat car is handed to the AI (`setCarRole(me, false)`) BEFORE the drop and stays its for the 4 s hand-over, so no player-driven car ever takes the value; with the positions loaded the speed is the real car's instead. `FlyingStart.place()` (`js/race/flying-start.js`) reads the same value under the same rule: the car is the AI's for the run-up hand-over before the wheel passes |
 | `js/game.js` | `coast` | **broadcast-only** | runs only on `c.finished` cars — driving control is already disconnected. Any future reuse of `coast()` on a live car is a BLOCKER |
 | `js/race/pit-geom.js` | `entryRunM` (now the fallback for a track built without the engine's window; `js/track/core/pit.js` `straightRun`, same `PIT_K`, owns it) | **surface** | where the pit lane OPENS, walked back from the start/finish line once per circuit to find where the last corner lets go. The aero-zones row below is the precedent and this is the same shape: a fixed zone computed from the static arc, gating a driver-INITIATED action (calling a stop) identically for every car, no force path, nothing read per frame. Replaced a flat 320 m that landed Monza's entry inside Parabolica — where the commit gesture (hold the pit side) asks a driver to hold a line mid-corner. Threshold 0.0035 (r ~= 285 m) is deliberately looser than a DRS zone's 0.0014: an entry needs "not actively cornering", not a proper straight |
-| `js/physics/aero-zones.js` | `build` | **surface** | fixed FIA-style activation zones computed once per circuit; gates the driver-INITIATED X-mode button identically for all cars; no steer torque |
-| `js/physics/debris-world.js` | `registerFurniture` | **broadcast-only** | apex-kerb cones in the one-way cosmetic Rapier side-world |
+| `js/physics/aero-zones.js` | `build` (plus the `def.turns` turn-pair spans) | **surface** | fixed FIA-style activation zones computed once per circuit; gates the driver-INITIATED X-mode button identically for all cars; no steer torque |
+| `js/physics/debris-world.js` | `registerFurniture` (cones at the `def.turns` apexes) | **broadcast-only** | apex-kerb cones in the one-way cosmetic Rapier side-world |
 | `js/camera/vantage.js` | `vantage` | **broadcast-only** | heli/side/cinematic plus ExtraRigs drone (side sway); trackside uses corner poses (no curvature); cam-avoid uses prop boxes only; 0 in every driven mode |
 | `js/camera/extra-rigs.js` | `droneFollow` | **broadcast-only** | optional `Tracks.curvature` read for drone side sway only; never reaches the car |
-| `js/race/quali-model.js` | `lapTime` | **AI-only** | offline lap-time model for the simulated field; a player-driven lap always overrides it. Its corner samples read the road opened by half of the AI's `TrackLine.pathK` gain through linked fast esses (#8470), the same AI-only channel |
+| `js/race/quali-model.js` | `lapTime` | **AI-only** | offline lap-time model for the simulated field, its corner speeds from the AI's own `AiDrive.cornerSpeed`; a player-driven lap always overrides it. Its corner samples read the road opened by half of the AI's `TrackLine.pathK` gain through linked fast esses (#8470), the same AI-only channel |
 | `js/physics/brake-cue.js` | `tick` | **assist-gated** | behind the BRAKE CUE slider (notch 1 = OFF); audio/haptic pulse only, no force path. Ships OFF: the store fallback is notch 1 (`store.get("brakeCue", 1)` in `js/input/steer-tuning.js` `applySteerTuning`, matched by the STANDARD preset); only picking a preset that writes a higher notch (ROOKIE 9, RELAX 8, PRO 4) or moving the slider turns it on. Its condition-aware estimate (`conditionCues`, default ON since #2177) scales the cue's grip by weather/tread and solves the corner speed with the car's aero load; still no force path (docs/notes/BRAKE-CUE-CALIBRATION-2026-10-27.md) |
 | `js/audio/driving-cues.js` | `tick` / `cornerSide` | **assist-gated** | behind the AUDIO DRIVING CUES slider (`audioCues`, notch 1 = OFF, STANDARD/PRO stay OFF; ROOKIE/RELAX bundle mid notches); braking tone + L/R corner calls via `GameAudio.driveBrakeTone` / `cornerCall` — audio-only, no force/steer path, never `G.announce` / race radio. Early-returns before any `Tracks.curvature` read when OFF |
-| `js/agent/apex.js` | probe/scan/cinematic/tourShots/corners/obs/trackShape/trackProfile | **broadcast-only** | `__apex` dev/telemetry reads; nothing writes into the driving model |
-| `js/agent/agentview.js` | state dump, corner table | **broadcast-only** | agent telemetry output |
+| `js/agent/apex.js` | probe/scan/cinematic/tourShots/corners/obs/trackShape/trackProfile, the `def.turns` count in `info` | **broadcast-only** | `__apex` dev/telemetry reads; nothing writes into the driving model |
+| `js/agent/agentview.js` | state dump, corner table (its `def.turns` source label) | **broadcast-only** | agent telemetry output |
 | `js/perf/soak-run.js` | `probe` + the `control` look-ahead loop (AUTO SOAK) | **assist-gated** | a soak-only INPUT SYNTHESISER, the same law as `tests/specs/autopilot.spec.js`: it writes `G._testInput` (the seam `inputOf()` reads for the local car) and nothing else on the car. It exists only between `SoakRun.start()` and `finish()`; `start()` is called only by perf harnesses a person starts (PhoneRecorder's AUTO SOAK button, `js/perf/bench-run.js` BENCHMARK legs, `js/perf/gpu-test-run.js`), and it is not a setting, persists nothing, and clears `_testInput` on completion, quit, or a hidden page. `drive()` / `policy()` (#6397) lend the same law, bent onto the pit lane by PitLane's own `laneX` / `laneDrive` / `entryV` / `approachV`, to an AGENT: the phone bridge's `drive` command and `__apex.rollout({policy:"autopilot"\|"box"})`; same seam, started only by that command, released on stop, pause, quit, a hidden page or a trusted touch/key. A normal race never reaches it, with assists on or off |
-| `js/ui/track-maps.js` | measureApex/detectDRS/detectCorners | **broadcast-only** | 2D picker/popup/minimap outlines (menus + HUD drawing only) |
-| `js/editor/validate.js` | `straightRun` (TrackPit's `PIT_K` walk from the start line) + the built `curv` LUT in `judge` | **broadcast-only** | the track designer's validator: judges a design's BUILT centreline for the editor's issue list (radius, kink, fold, start straights, lap estimate) and the picker's baked turns, read once per edit in a menu — the race that follows builds its own LUT and no car reads these numbers |
-| `js/track/core/surface.js` | findCorners, bankingProfile, `bankAngle`, banked-corner pick (moved from core/mesh.js, #9330; mesh.js's `buildRoad` racing-line wear band reads `track.line`, the line LUT TrackLine.bake derived from curv, and no curvature itself) | **surface** | build-time road-geometry decisions baked into the mesh — road shape itself; `bankAngle` is the accessor the AI look and the agent corner report call; the wear band is vertex COLOUR along the baked line, a picture on the asphalt no car reads |
-| `js/track/tracks.js` | build LUT bake; re-exports `bankAngle` | **surface** | the producer itself (centreline curv[] bake); `bankAngle` is TrackMesh's accessor, re-exported here |
-| `js/track/scenery/build-props.js` | signboard side pick, pit-pass curvature | **surface** | static scenery placement (`TrackBuildProps.build`) |
+| `js/ui/track-maps.js` | measureApex/detectDRS/detectCorners, `def.turns` corner labels, `cornerSpeed` (the AI model's speed, km/h, for the corner readouts) | **broadcast-only** | 2D picker/popup/minimap outlines and their corner-speed text (menus + HUD drawing only) |
+| `js/editor/validate.js` | `straightRun` (TrackPit's `PIT_K` walk from the start line) + the built `curv` LUT in `judge` (aliased `curv = tr.curv`) | **broadcast-only** | the track designer's validator: judges a design's BUILT centreline for the editor's issue list (radius, kink, fold, start straights, lap estimate) and the picker's baked turns, read once per edit in a menu — the race that follows builds its own LUT and no car reads these numbers |
+| `js/track/core/surface.js` | findCorners, bankingProfile, `bankAngle`, banked-corner pick and `bankZones`' `def.turns` anchors (moved from core/mesh.js, #9330; mesh.js's `buildRoad` racing-line wear band reads `track.line`, the line LUT TrackLine.bake derived from curv, and no curvature itself) | **surface** | build-time road-geometry decisions baked into the mesh — road shape itself; `bankAngle` is the accessor the AI look and the agent corner report call; the wear band is vertex COLOUR along the baked line, a picture on the asphalt no car reads |
+| `js/track/tracks.js` | build LUT bake (`track.curv`); re-exports `bankAngle` | **surface** | the producer itself (centreline curv[] bake); `bankAngle` is TrackMesh's accessor, re-exported here |
+| `js/track/scenery/build-props.js` | signboard side pick, pit-pass curvature, `def.turns` fence gaps / run-offs / lane corners | **surface** | static scenery placement (`TrackBuildProps.build`) |
 | `js/track/scenery/lamps.js` | braking-zone lamp placement (the custom-lamp cap's priority, `selectCustomLamps`) | **surface** | static scenery placement (`SceneryLamps`, called by `TrackBuildProps.build`) |
 
 ### Token ledger — curvature by any route
@@ -1402,40 +1406,76 @@ The table above counts `.curvature(` CALLS; a player-path read can also arrive a
 `c.kCur`, a racing-line read (`TrackLine.at` / `attackAt` / `pathK`), a direct LUT index (`track.curv[i]`,
 `lineRoadK`, `lineK`, `kPath`), a bound alias (`const f = Tracks.curvature; f(s)`), the banking angle
 (`bankAngle`), the Frenet stretch (`frenetH`), the next-corner curvature (`kTurn`) or the baked attack-zone
-quality (`attackQ`). So `tests/unit/curvature-channels.test.mjs` also pins, per file, the count of the bare tokens
-`kCur kPath lineRoadK lineK TrackLine. .curv[ curvature bankAngle frenetH kTurn attackQ` on comment-stripped source (`TOKENS`). A file
+quality (`attackQ`), and since #10399 a destructured `pathK`, an aliased LUT (`const cv = track.curv; cv[i]`), the baked
+distance to the next turn-in (`toTurnIn`), the TLX line corners (`lineCorners`), the AI corner-speed model
+(`cornerSpeed`) or the curated apex fractions (`def.turns`). So `tests/unit/curvature-channels.test.mjs` also pins, per
+file, the count of the bare tokens `kCur kPath pathK lineRoadK lineK TrackLine. .curv curvature bankAngle frenetH kTurn
+attackQ toTurnIn lineCorners cornerSpeed def.turns` on comment-stripped source (`TOKENS`). A file
 with hits must be a row of the table above or a bullet here; raising a count means editing `TOKENS` and
 the row or bullet that classifies the new hit. The player-force path — `js/physics/player-forces.js`,
 `js/physics/grip-steer.js`, `js/physics/wheel-state.js` — must carry ZERO hits (fixtures inject each route
 into a copy of `player-forces.js` and require red). Files with hits that are not table rows:
 
-- `js/agent/agentview-corners.js` — **broadcast-only** — the corner report calls `Tracks.bankAngle` for the agent help table; nothing writes the driving model. The other hit is the word in that help string.
+- `js/agent/agentview-corners.js` — **broadcast-only** — the corner report calls `Tracks.bankAngle` and names its corners from `def.turns` for the agent help table; nothing writes the driving model. The other hit is the word in that help string.
 - `js/camera/flyby-seq.js` — **broadcast-only** — the Flyby hero car exception (`TrackLine.at`), below.
 - `js/car/car-wheels.js` — **broadcast-only** — AI front-wheel angle (the race drawer `createRaceWheels`) from `c.kCur`, inside `!c.human` (the `js/game.js` `kCur` row).
-- `js/physics/ai-drive.js` — **AI-only** — racecraft rules (`otWant`'s `attackQ`, `sideYieldsA` / `otSide` / `passSideBonus` / cover on `kTurn`). Callers pass the numbers; this file reads no track table.
+- `js/physics/ai-drive.js` — **AI-only** — racecraft rules (`otWant`'s `attackQ`, `sideYieldsA` / `otSide` / `passSideBonus` / cover on `kTurn` and `ctx.toTurnIn`) and the AI corner-speed model `cornerSpeed` it defines and exports. Callers pass the numbers; this file reads no track table.
 - `js/physics/body-attitude.js` — **broadcast-only** — AI body roll from `c.kCur`; drawn only, the human branch reads its own `speed·yawRateCur` (the `js/game.js` `kCur` row).
 - `js/physics/collide.js` — **AI-only** — `sideYieldsA` gets `cornerK(a.kTurn, b.kTurn)` only when both cars are AI, else 0, so a curvature read never picks a player's scrub (the `js/game.js` `kTurn` row).
 - `js/race/car-fields.js` — **surface** — the car-field schema names `kCur` and `kTurn` as fields (reset to `undefined`); no read of either value.
 - `js/circuits/scenery/indianapolis.js` — **surface** — `lineK` is a local index into the scenery spline's knots, not the line LUT.
 - `js/render/glx/glx.js` — **surface** — `lineK` is the DRIVING LINE ribbon's uniform cache, a name collision.
-- `js/editor/insight.js` — **broadcast-only** — the track designer's insight panel reads the built `curv` LUT to draw corner bands in a menu.
-- `js/editor/randomise.js` — **broadcast-only** — DESIGNED RANDOMISE's `features` reads the built `curv` LUT to score a candidate circuit's corner-radius variety in the editor (moved from insight.js, #8338 m6); no car reads it.
-- `js/editor/scenery-preview.js` — **surface** — hands `Tracks.curvature` to `TrackPit.build` for an editor preview.
-- `js/track/core/line.js` — **surface** — the racing-line producer (`TrackLine` bakes `line`, `lineK`, `lineRoadK`, `attackQ` and `toTurnIn` from `curv`).
+- `js/editor/insight.js` — **broadcast-only** — the track designer's insight panel reads the built `curv` LUT (aliased `curv = tr.curv`) to draw corner bands in a menu.
+- `js/editor/randomise.js` — **broadcast-only** — DESIGNED RANDOMISE's `features` reads the built `curv` LUT to score a candidate circuit's corner-radius variety in the editor (moved from insight.js, #8338 m6; it guards on `tr.curv`); no car reads it.
+- `js/editor/scenery-preview.js` — **surface** — hands `Tracks.curvature` and the built `curv` LUT to `TrackPit.build` / the scenery api for an editor preview.
+- `js/track/core/line.js` — **surface** — the racing-line producer (`TrackLine` bakes `line`, `lineK`, `lineRoadK`, `attackQ`, `toTurnIn` and `lineCorners` from `curv` and the `def.turns` apexes, and defines `pathK`).
 - `js/track/core/pit.js` — **surface** — `straightRun` walks an injected `curvature` once per circuit to open the pit lane (the `js/race/pit-geom.js` row).
-- `js/track/core/spline.js` — **surface** — defines and exports `curvature` itself.
-- `js/learn-drills/aero.js` — **surface** — `TrackLine.at` seats the drill cars at `begin()` and places the braking-zone road strip; no per-frame read.
+- `js/track/core/spline.js` — **surface** — defines and exports `curvature` itself (it reads its own `track.curv` LUT).
+- `js/learn-drills/aero.js` — **surface** — `TrackLine.at` seats the drill cars at `begin()` and places the braking-zone road strip before the first `def.turns` apex; no force read.
 - `js/learn-drills/charge.js` — **surface** — `TrackLine.at` seats the car once at `begin()` (placement, #6559 §1e rule 2); never read while driving.
 - `js/learn-drills/dive.js` — **surface** — the same one-shot `begin()` placement.
-- `js/learn-drills/grip.js` — **surface** — the same one-shot `begin()` placement.
+- `js/learn-drills/grip.js` — **surface** — the same one-shot `begin()` placement, a lead before the last `def.turns` apex.
 - `js/learn-drills/harvest.js` — **surface** — the same one-shot `begin()` placement.
-- `js/learn-drills/lines.js` — **surface** — the same one-shot `begin()` placement.
+- `js/learn-drills/lines.js` — **surface** — the same one-shot `begin()` placement before the last `def.turns` apex; `sample()` (read-only accumulator) and the widget place the drill marks and readout from that apex.
 - `js/learn-drills/sim-drill.js` — **surface** — the same one-shot placement of the strategy drills' AI car (`place()`, run by `begin()` and each round's restaging); the player's car is parked, no steer.
 - `js/learn-drills/taper.js` — **surface** — the same one-shot `begin()` placement.
 - `js/learn-drills/telemetry.js` — **surface** — the same one-shot `begin()` placement.
 - `js/learn-drills/torque.js` — **surface** — the same one-shot `begin()` placement.
 - `js/learn-drills/tyre-heat.js` — **surface** — the same one-shot `begin()` placement.
-- `js/learn-drills/wake.js` — **surface** — the same one-shot `begin()` placement.
+- `js/learn-drills/wake.js` — **surface** — the same one-shot `begin()` placement, both cars before a `def.turns` apex.
+- `js/learn-drills/thumb-drill.js` — **broadcast-only** — goal metres for the thumb drill's corner list from `def.turns`; drill text, no input to the car.
+- `js/race/coach-lap-tracker.js` — **broadcast-only** — corner bounds from `def.turns` for the coach's per-corner split; telemetry only.
+- `js/race/driving-coach.js` — **broadcast-only** — coaching text ("TURN n IS EATING THE FRONTS") keyed by `def.turns`; writes no input.
+- `js/race/race-insights.js` — **broadcast-only** — HUD insight lines placed by the `def.turns` apexes.
+- `js/data/telemetry-view.js` — **broadcast-only** — Data Hub corner-speed readout via `TrackMaps.cornerSpeed` (text only).
+- `js/ui/circuit-details-panel.js` — **broadcast-only** — the circuit details panel's corner speeds via `TrackMaps.cornerSpeed` (menu text).
+- `js/ui/loading-screen.js` — **broadcast-only** — the loading screen's corner speeds via `TrackMaps.cornerSpeed` (text).
+- `js/editor/designer.js` — **broadcast-only** — the designer card's corner count, `def.turns.length` (menu text).
+- `js/editor/followup-tools.js` — **broadcast-only** — the designer's memory cards from `def.turns` (menu panel).
+- `js/editor/track-themes.js` — **surface** — the editor theme's scenery builder takes the built `curv` LUT from its api; static placement.
+- `js/track/build-worker.js` — **surface** — posts the built `curv` LUT back from the track-build worker; the producer's transport.
+- `js/track/core/mesh.js` — **surface** — kerb rows anchored at the `def.turns` apexes, baked into the road mesh once per circuit.
+- `js/track/scenery/structures.js` — **surface** — wall-height rows anchored at a `def.turns` apex; static scenery.
+- `js/render/three/tlx.js` — **surface** — sets the DRIVING LINE's `lineCorners` uniform (fade the straights); a picture on the road.
+- `js/render/three/tsl-fx.js` — **surface** — declares that `lineCorners` uniform for the line shader; a picture on the road.
+- `js/render/three/tsl-surface.js` — **surface** — reads `track.lineCorners` to shade the line's corner zones; a picture on the road.
+- `js/circuits/scenery/abudhabi.js` — **surface** — static scenery anchored at `def.turns` apexes (build time).
+- `js/circuits/scenery/bahrain.js` — **surface** — static scenery anchored at `def.turns` apexes (build time).
+- `js/circuits/scenery/baku.js` — **surface** — static scenery anchored at `def.turns` apexes (build time).
+- `js/circuits/scenery/catalunya.js` — **surface** — static scenery anchored at `def.turns` apexes (build time).
+- `js/circuits/scenery/hungaroring.js` — **surface** — static scenery anchored at `def.turns` apexes (build time).
+- `js/circuits/scenery/jacarepagua.js` — **surface** — static scenery anchored at `def.turns` apexes (build time).
+- `js/circuits/scenery/jeddah.js` — **surface** — static scenery anchored at `def.turns` apexes (build time).
+- `js/circuits/scenery/jerez.js` — **surface** — static scenery anchored at `def.turns` apexes (build time).
+- `js/circuits/scenery/kyalami.js` — **surface** — static scenery anchored at `def.turns` apexes (build time).
+- `js/circuits/scenery/qatar.js` — **surface** — static scenery anchored at `def.turns` apexes (build time).
+- `js/circuits/scenery/singapore.js` — **surface** — static scenery anchored at `def.turns` apexes (build time).
+- `js/circuits/scenery/suzuka.js` — **surface** — static scenery anchored at `def.turns` apexes (build time).
+- `js/circuits/scenery/vegas.js` — **surface** — static scenery anchored at `def.turns` apexes (build time).
+
+The `def.turns` readers (#10399 X5) read no curvature, so they are bullets here, not table rows (the no-ghosts check
+rejects a row that does not call `curvature`); the issue's list (race-insights, driving-coach, coach-lap-tracker, the
+Lines and thumb drills, track-maps) is a subset of the files the widened regex found.
 
 The learn-door `TrackLine.at` reads #7251 named (drill grid placement, Aero road marking) moved with the drills
 into `js/learn-drills/`; `js/ui/learn-door.js` carries no token today. The drills' placement is the same kind

@@ -18,11 +18,28 @@ function body(src, startMarker, endMarker) {
   return src.slice(a, b);
 }
 
+// #10403 G3: every way a slice of JS source can mint a closure per call — an arrow, a `function` literal (named or
+// not; the slice starts AFTER its own `function cinemaPost(` header), a `.bind(` — plus the `next(` continuation.
+const CLOSURE_SOURCES = [[/=>/, "arrow literal"], [/\bfunction\b\s*\*?\s*\w*\s*\(/, "function literal"], [/\.bind\s*\(/, ".bind() call"], [/\bnext\s*\(/, "next() continuation"]];
+const closuresIn = (src) => CLOSURE_SOURCES.filter(([re]) => re.test(src)).map(([, what]) => what);
+
 test("R6: cinemaPost's live path allocates no closure", () => {
   const fn = body(post, "function cinemaPost(", "// have* is this frame's gate");
-  assert.doesNotMatch(fn, /=>/, "no arrow literal in cinemaPost");
-  assert.doesNotMatch(fn, /\bnext\s*\(/);
+  const inner = fn.slice("function cinemaPost(".length);
+  assert.deepEqual(closuresIn(inner), [], "no closure source in cinemaPost");
   assert.equal((fn.match(/cur === cineA \? cineB : cineA/g) || []).length, 2);
+});
+
+test("#10403 G3: the closure predicate rejects each closure source, not only arrows", () => {
+  for (const [frag, what] of [
+    ["runPass(m, rt, function () { return cur; });", "function literal"],
+    ["const f = function step(x) { return x; };", "function literal"],
+    ["list.forEach(function* () {});", "function literal"],
+    ["const g = draw.bind(null, cur);", ".bind() call"],
+    ["const h = (rt) => rt;", "arrow literal"],
+  ]) assert.ok(closuresIn(frag).includes(what), `${what} caught in: ${frag}`);
+  assert.deepEqual(closuresIn("runPass(m, cur === cineA ? cineB : cineA); const functional = binder; next = 1;"), [],
+    "identifiers that merely contain function/bind are not closures");
 });
 
 test("R5: capture RTs are shed after SHED_FRAMES presents AND CAP_HOLD_MS since the last request", () => {

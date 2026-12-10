@@ -2,7 +2,8 @@
  * verdict in tests/specs/f1-track-accuracy.spec.js (#3039 TK2-10). Every
  * shipped circuit, built in the headless track VM (tools/track/verify-track.cjs),
  * against its pinned bacinger/f1-circuits reference
- * (tests/data/f1-circuit-reference.geojson) under the same MAX_SHAPE_ERROR.
+ * (tests/data/f1-circuit-reference.geojson) under the same per-circuit shapeBound()
+ * (its measured SHAPE_ERROR row plus SHAPE_MARGIN; MAX_SHAPE_ERROR is the fallback).
  * The browser spec stays: it also proves the hydrate gate (ensureCircuit) and
  * renders the overview gallery. This port checks two inputs:
  *   1. the authored `path.pts` the spec reads, and
@@ -15,7 +16,7 @@ import test from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { compareCircuit, MAX_SHAPE_ERROR, signedArea, validateMappings }
+import { compareCircuit, MAX_SHAPE_ERROR, SHAPE_ERROR, shapeBound, signedArea, validateMappings }
   from "../../tools/track/track-accuracy-validator.mjs";
 import { refreshReferences } from "../../tools/track/refresh-f1-circuit-reference.mjs";
 import { CIRCUIT_MAP, RACE_DIRECTION_OVERRIDES } from "../helpers/track-accuracy-map.mjs";
@@ -52,7 +53,8 @@ function verdicts(shapeOf) {
     const def = shipped.find((d) => d.id === gameId);
     const r = compareCircuit(referenceCoords(referenceId), shapeOf(def));
     if (!r.directionMatch) bad.push(`${gameId}: direction ${r.gameDirection} vs ${r.referenceDirection}`);
-    if (!(r.shapeError <= MAX_SHAPE_ERROR)) bad.push(`${gameId}: shape ${r.shapeError.toFixed(3)} > ${MAX_SHAPE_ERROR}`);
+    const bound = shapeBound(gameId);
+    if (!(r.shapeError <= bound)) bad.push(`${gameId}: shape ${r.shapeError.toFixed(3)} > ${bound}`);
   }
   return bad;
 }
@@ -110,12 +112,42 @@ test("reference refresh rejects missing and ambiguous requested features without
 });
 
 test("every authored path matches its reference in direction and shape (the spec's verdict)", () => {
-  assert.deepEqual(verdicts((def) => {
-    const en = def.path.pts.map(([x, z]) => [x, -z]);
-    return def.reverse ? [...en].reverse() : en;
-  }), []);
+  assert.deepEqual(verdicts(authoredEastNorth), []);
 });
 
 test("every BUILT centreline (trackShape sampling) matches its reference in direction and shape", () => {
   assert.deepEqual(verdicts((def) => builtEastNorth(def)), []);
+});
+
+const authoredEastNorth = (def) => {
+  const en = def.path.pts.map(([x, z]) => [x, -z]);
+  return def.reverse ? [...en].reverse() : en;
+};
+
+test("every shipped circuit has its own SHAPE_ERROR row, inside the global fallback", () => {
+  assert.deepEqual(Object.keys(SHAPE_ERROR).sort(), Object.keys(CIRCUIT_MAP).sort());
+  for (const id of Object.keys(CIRCUIT_MAP)) assert.ok(shapeBound(id) <= MAX_SHAPE_ERROR, `${id}: ${shapeBound(id)}`);
+});
+
+// #10407 T2: under the one global bound 105 of 2652 ordered pairs passed each other's reference, so a def swapped
+// for another circuit's stayed green. Every pair (A's authored path against B's reference, judged by B's bound)
+// must now fail; the full matrix runs in well under a second.
+test("no circuit's authored path passes another circuit's reference under that circuit's bound", () => {
+  const ids = Object.keys(CIRCUIT_MAP);
+  const shape = new Map(ids.map((id) => [id, authoredEastNorth(shipped.find((d) => d.id === id))]));
+  const passes = [];
+  let pairs = 0, globalPasses = 0;
+  for (const b of ids) {
+    const ref = referenceCoords(CIRCUIT_MAP[b]);
+    for (const a of ids) {
+      if (a === b) continue;
+      pairs++;
+      const { shapeError } = compareCircuit(ref, shape.get(a));
+      if (shapeError <= MAX_SHAPE_ERROR) globalPasses++;
+      if (shapeError <= shapeBound(b)) passes.push(`${a} passes ${b}: ${shapeError.toFixed(3)} <= ${shapeBound(b)}`);
+    }
+  }
+  assert.equal(pairs, ids.length * (ids.length - 1));
+  assert.ok(globalPasses > 0, "premise: the global fallback alone lets some cross pairs through (else this proves nothing)");
+  assert.deepEqual(passes, []);
 });

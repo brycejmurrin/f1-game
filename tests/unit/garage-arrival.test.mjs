@@ -2204,3 +2204,32 @@ test('custom garage shots cross every shutter and camera boundary continuously, 
     }
   }
 });
+
+// SLOW-MO AT THE DOOR (#10393 crew3): the back-in's door-crossing fraction is a
+// 30-step bisection on ease() that reads neither config nor dir, and step() calls
+// wallSeconds() and rate() every frame: the bisection runs once, not per frame.
+test('slowWindow: the door bisection runs once per load, not per frame or per (config, dir)', () => {
+  // A fresh context whose GarageCrewDraw.ease counts its calls (arrival.js binds ease at load).
+  const ctx = withM4(vm.createContext({}));
+  let eases = 0;
+  ctx.countEase = () => { eases++; };
+  vm.runInContext('var GarageCrewDraw = Object.freeze({ ease: (x) => { countEase(); return M4.smoothstep(x); } });', ctx);
+  loadDom(ctx);
+  vm.runInContext(readFileSync(new URL('../../js/garage/arrival.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/garage/arrival.js') });
+  const A = vm.runInContext('GarageArrival', ctx), BISECT = 30;   // one ease() per bisection step
+  const none = { enterCrew: 'none', leaveCrew: 'none', homeCrew: 'none' };
+  const off = A.settings(none), half = A.settings(Object.assign({ slowmo: 0.5 }, none));
+  // One frame of create().step(): the gap guard's wallSeconds, then rate.
+  const frame = (config, dir, t) => { const n = eases; A.wallSeconds(config, dir); A.rate(config, dir, t); return eases - n; };
+  let runs = 0;
+  for (const dir of ['in', 'home']) {
+    const base = frame(off, dir, 1);   // the frame's ease() calls with SLOW-MO off (no window)
+    const calls = [frame(half, dir, 1), frame(half, dir, 1.02)];
+    const dirRuns = (calls[0] + calls[1] - 2 * base) / BISECT;
+    assert.ok(Number.isInteger(dirRuns) && dirRuns <= 1, `${dir}: ${dirRuns} bisection runs over two frames (calls ${calls}, base ${base})`);
+    assert.equal(calls[1], base, `${dir}: the second frame runs no bisection`);
+    runs += dirRuns;
+  }
+  assert.equal(runs, 1, 'the fraction is computed once, then reused');
+  assert.deepEqual(Array.from(A.slowWindow(half, 'in')), Array.from(Arrival.slowWindow(half, 'in')), 'the same window as the shipped module');
+});

@@ -108,16 +108,19 @@ export async function waitNoPolling() {
  *  pushed the ceiling the wrong way. A real sleep is always `page.` or
  *  `racePage.`-qualified, so requiring the dot counts sleeps and nothing else;
  *  the ceiling came DOWN by two when this landed. */
-export function waitForTimeoutReport() {
+export function waitForTimeoutReport(root = ROOT) {
   const rows = [];
-  for (const dir of ["tests/specs", "tests/helpers"]) {
-    const abs = path.join(ROOT, dir);
-    if (!fs.existsSync(abs)) continue;
-    for (const f of fs.readdirSync(abs).filter((x) => /\.(js|mjs|cjs)$/.test(x)).sort()) {
-      const n = (fs.readFileSync(path.join(abs, f), "utf8").match(/\.waitForTimeout\(/g) || []).length;
-      if (n) rows.push({ file: `${dir}/${f}`, count: n });
+  // Recursive (deep-test-truth Q9, #10409): tests/specs/foundation/* is specs too.
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const relp = `${dir}/${e.name}`;
+      if (e.isDirectory()) { walk(relp); continue; }
+      if (!/\.(js|mjs|cjs)$/.test(e.name)) continue;
+      const n = (fs.readFileSync(path.join(root, relp), "utf8").match(/\.waitForTimeout\(/g) || []).length;
+      if (n) rows.push({ file: relp, count: n });
     }
-  }
+  };
+  for (const dir of ["tests/specs", "tests/helpers"]) if (fs.existsSync(path.join(root, dir))) walk(dir);
   return rows.sort((a, b) => b.count - a.count);
 }
 export const waitForTimeout = () => waitForTimeoutReport().reduce((n, r) => n + r.count, 0);

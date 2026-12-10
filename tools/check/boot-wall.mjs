@@ -58,11 +58,38 @@ function fillCodeBytes(shas, root) {
   }
 }
 
+const builtByCommit = new Map();
+/** The BUILT_PATHS scripts as commit `ref` renders them: `tools/` and `js/` at `ref` are extracted into a scratch
+ *  dir under artifacts/tmp (git archive; ~0.3 s) and that ref's own tools/gen/ensure-built.mjs builds them there.
+ *  Returns Map<path, text> of the BUILT_PATHS files it wrote, or null when the ref cannot build them (no generator
+ *  at that ref, or one that throws). Memoised per commit sha (a sha names its sources, so it never goes stale). */
+export function builtAt(ref, root = ROOT) {
+  const git = (...a) => cp.execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  let sha;
+  try { sha = git("rev-parse", "--verify", `${ref}^{commit}`); } catch { return null; }
+  const key = `${root}\0${sha}`;
+  if (builtByCommit.has(key)) return builtByCommit.get(key);
+  let out = null;
+  fs.mkdirSync(path.join(root, "artifacts/tmp"), { recursive: true });
+  const dir = fs.mkdtempSync(path.join(root, "artifacts/tmp", "boot-wall-built-"));
+  try {
+    const tar = cp.execFileSync("git", ["archive", sha, "--", "tools", "js"], { cwd: root, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 512 << 20 });
+    cp.execFileSync("tar", ["-x", "-C", dir], { input: tar, stdio: ["pipe", "ignore", "pipe"] });
+    cp.execFileSync(process.execPath, ["tools/gen/ensure-built.mjs", "--quiet"], { cwd: dir, stdio: ["ignore", "ignore", "pipe"] });
+    out = new Map(BUILT_PATHS.filter((f) => fs.existsSync(path.join(dir, f))).map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")]));
+  } catch { out = null; /* that ref cannot build its own outputs: the caller keeps the old rule */ }
+  finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  builtByCommit.set(key, out);
+  return out;
+}
+
 const atRef = new Map();
 /** The wall at git `ref` (blob sizes from one ls-tree read; nothing checked out). A BUILT_PATHS script
- *  (js/track/circuit-meta.js: gitignored, built by ensure-built) is in no tree, so its size is the working tree's:
- *  its change counts 0 toward a branch's own lowering (attributeTree), never toward a raise. Any other tag whose
- *  file is not in the tree at `ref` throws: a wall that cannot be measured is never a count. Memoised per ref. */
+ *  (js/roster.js, js/track/circuit-meta.js: gitignored, built by ensure-built) is in no tree, so it is rendered from
+ *  `ref`'s own sources by `ref`'s own generator (builtAt, #10374): a branch that shrinks one books its own lowering
+ *  (attributeTree's ownMin). When `ref` cannot render it, its size is the working tree's, so its change counts 0
+ *  toward a branch's own lowering, never toward a raise. Any other tag whose file is not in the tree at `ref`
+ *  throws: a wall that cannot be measured is never a count. Memoised per ref. */
 export function wallAt(ref, root = ROOT) {
   const key = `${root}\0${ref}`;
   if (atRef.has(key)) return atRef.get(key);
@@ -73,10 +100,13 @@ export function wallAt(ref, root = ROOT) {
     const m = line.match(/^\d+ blob ([0-9a-f]+)\s+(\d+)\t(.+)$/);
     if (m) { size.set(m[3], Number(m[2])); code.set(m[3], m[1]); }
   }
-  for (const f of files) {
-    if (size.has(f) || !BUILT_PATHS.includes(f) || !fs.existsSync(path.join(root, f))) continue;
-    size.set(f, fs.statSync(path.join(root, f)).size);
-    code.set(f, { built: strippedBytes(fs.readFileSync(path.join(root, f), "utf8")) });
+  const unbuilt = files.filter((f) => !size.has(f) && BUILT_PATHS.includes(f));
+  const built = unbuilt.length ? builtAt(ref, root) : null;
+  for (const f of unbuilt) {
+    const text = built?.get(f) ?? (fs.existsSync(path.join(root, f)) ? fs.readFileSync(path.join(root, f), "utf8") : null);
+    if (text === null) continue;
+    size.set(f, Buffer.byteLength(text));
+    code.set(f, { built: strippedBytes(text) });
   }
   const missing = files.filter((f) => !size.has(f));
   if (missing.length) throw new Error(`boot wall at ${ref}: ${missing.length} script(s) not in the tree: ${missing.slice(0, 3).join(", ")}`);

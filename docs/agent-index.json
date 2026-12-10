@@ -1772,9 +1772,13 @@
       "files": [
         "tests/unit/boot-script-repair-overlay.test.mjs",
         "tests/unit/boot-trail.test.mjs",
+        "tests/unit/offline-precache-check.test.mjs",
+        "tests/unit/offline-precache-nav.test.mjs",
         "tests/unit/pack-content-address.test.mjs",
         "tests/unit/service-worker.test.mjs",
-        "tests/unit/sw-build-meta.test.mjs"
+        "tests/unit/sw-build-meta.test.mjs",
+        "tests/unit/sw-kill-stamp.test.mjs",
+        "tests/unit/sw-update-machine.test.mjs"
       ],
       "twinned": false
     },
@@ -1906,6 +1910,7 @@
         "tests/unit/season-fields.test.mjs",
         "tests/unit/season-setting-row.test.mjs",
         "tests/unit/session-records-assists.test.mjs",
+        "tests/unit/session-records-input-meta.test.mjs",
         "tests/unit/session-records-medal-keep.test.mjs",
         "tests/unit/setup-screens-state.test.mjs",
         "tests/unit/share-card-chips.test.mjs",
@@ -5372,7 +5377,7 @@
     {
       "path": "js/render/three/tsl-mat-detail-math.js",
       "global": "TLXShaders",
-      "roster": "DEFERRED:three"
+      "roster": "LAZY_AGENT"
     },
     {
       "path": "js/render/three/tsl-pbr.js",

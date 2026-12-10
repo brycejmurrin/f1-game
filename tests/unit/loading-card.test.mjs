@@ -556,19 +556,19 @@ test("a store that throws never stops the flyby", () => {
   assert.equal(h.races.length, 2, "…and so does a flyby that plays out");
 });
 
-test("the skip hint is a run-phase pseudo-element that waits ~3 s — no new shell node", () => {
+test("the flyby's one skip affordance is the top-right #ld-skip — no TAP TO RACE hint beside it (#10458)", () => {
   const css = readCssSource("css/overlays.css");
-  const rule = css.match(/#loading\[data-phase="run"\] #ld-card::after\s*\{([^}]*)\}/);
-  assert.ok(rule, "the hint rule is keyed on the run phase");
-  assert.match(rule[1], /content:\s*"[^"]*RACE[^"]*"/i);
-  assert.match(rule[1], /opacity:\s*0\b/, "hidden until its fade");
-  // The delay is pinned !important: both reduced-motion backstops (tokens.css,
-  // responsive.css) zero animation-delay, and the hint must still wait its turn.
-  assert.ok(/animation-delay:\s*3s\s*!important/.test(rule[1])
-    && /:root\[data-motion="reduce"\][^{]*\{[^}]*animation-delay:\s*0s\s*!important/.test(read("css/responsive.css")),
-    "fades in after ~3 s under reduced motion too, while MOTION: REDUCED zeroes every other delay like the OS backstop");
-  assert.ok(!/data-phase="(card|hold)"\] #ld-card::after/.test(css), "no hint on the card fallback or the editor's hold");
-  assert.ok(!/id="ld-(skip|hint)"/.test(read("index.html")), "the hint must not be a DOM node — shellNodes is at its ceiling");
+  assert.ok(!/#ld-card::after/.test(css), "no hint pseudo-element on the card (TAP TO RACE / PRESS ANY KEY TO RACE)");
+  assert.ok(!/\bld-hint\b/.test(css), "the hint's fade-in keyframes are gone with it");
+  assert.ok(!/TO RACE"/.test(css), "no skip label lives in CSS");
+  const skip = ruleDecls(css, "#ld-skip");
+  assert.equal(skip.get("position"), "absolute", "#ld-skip is pinned over the flyby");
+  assert.match(skip.get("top") || "", /safe-area-inset-top/, "top edge, clear of the notch");
+  assert.match(skip.get("right") || "", /safe-area-inset-right/, "right edge, as the garage's SKIP TO RACE");
+  const src = read("js/ui/loading-screen.js");
+  assert.match(src, /function showSkip\(\) \{\s*const r = root\(\), on = phase === "run" \|\|/, "#ld-skip shows in the run phase");
+  assert.match(src, /: "SKIP TO RACE";/, "…labelled with the session it skips to");
+  assert.ok(!/id="ld-(skip|hint)"/.test(read("index.html")), "#ld-skip is built by js/, not a shell node — shellNodes is at its ceiling");
 });
 
 /* ── THE STARTING GRID GRAPHIC AND THE RADIO CHECK ─────────────────────────
@@ -1110,12 +1110,10 @@ test("launch unification: every session the player starts reaches raceIntro; the
   assert.match(read("js/race/daily-challenge.js"), /function open\(day, mode = "standard"\) \{[\s\S]*?G\.startRace\(\);/);
 });
 
-test("the card over the scene: black bars and a light hint in every theme, an undistorted map, a real fade, no bars under MENU ANIMATIONS: REDUCED", () => {
+test("the card over the scene: black bars in every theme, an undistorted map, a real fade, no bars under MENU ANIMATIONS: REDUCED", () => {
   const css = readCssSource("css/overlays.css");
   const bars = css.match(/#loading::before,\s*#loading::after\s*\{([^}]*)\}/)[1];
   assert.match(bars, /background:\s*var\(--ink-black\)/, "cinema bars — the LIGHT theme's --bg made them white");
-  assert.match(css, /#loading\[data-phase="run"\] #ld-card::after[\s\S]*?color:\s*var\(--ink-on-accent\)/, "the hint sits on the 3D scene, not a themed plate");
-  assert.match(read("css/a11y-loading.css"), /background:\s*rgba\(0,\s*0,\s*0/, "a dark plate holds contrast over bright flyby sky");
   assert.equal(ruleDecls(css, "#ld-map").get("object-fit"), "contain", "fitCanvas pins px width AND height; the 45% cap squashed the outline");
   assert.match(css, /@starting-style\s*\{\s*#loading\[data-phase\] #ld-card\s*\{[^}]*opacity:\s*0/, "a transition cannot start from display: none");
   for (const part of ["before", "after"]) assert.equal(ruleDecls(css, `:root[data-motion="reduce"] #loading::${part}`).get("content"), "none", `MENU ANIMATION: REDUCE drops the ${part} bar`);
@@ -1218,7 +1216,7 @@ test("loading weather distinguishes storm from dry in normal, grid and mid-race 
  * Measured 2026-11-06 at the owner's export with a radio caption up: the card
  * stood 374-400 px tall in 283-393 px windows and ran 68-87 px past the top
  * edge. The cap is written against the SAFE box in svh; the body is the child
- * that gives; the card itself never scrolls (its ::after is the skip hint). */
+ * that gives; the card itself never scrolls or clips. */
 test("the loading card is capped to the safe box in svh and its body is the giving child", () => {
   const css = readCssSource("css/loading.css");
   const rules = cssRules(css);
@@ -1244,7 +1242,7 @@ test("the loading card is capped to the safe box in svh and its body is the givi
   assert.equal(card.decls.get("display"), "flex");
   assert.equal(card.decls.get("flex-direction"), "column");
   assert.doesNotMatch(card.decls.get("margin-bottom") || "", /(^|[^s])vh\b/, "the margin below is svh too");
-  assert.notEqual(card.decls.get("overflow"), "hidden", "the card does not clip: its ::after is the skip hint above it");
+  assert.notEqual(card.decls.get("overflow"), "hidden", "the card does not clip: #ld-body is the one that gives");
   const body = rules.find((r) => r.selector === "#ld-body");
   assert.ok(body, "#ld-body rule");
   assert.equal(body.decls.get("min-height"), "0", "the body may shrink under the wordmark");

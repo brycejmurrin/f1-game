@@ -100,8 +100,10 @@ function create(G) {
     if (status.ok) return "";
     // Home Screen app (#10317 M1): no other tab exists; the holder is the app's own closing copy.
     const app = !!(s.careerWriter && s.careerWriter.standalone);
+    // #10468 M1: "switch away and back" only while a visible-return retry is left.
+    const retry = app && s.careerWriter.retries > 0;
     return status.reason === "writer-busy" && app
-      ? "Career saves are still held by the app's previous launch. Switch away from the app and back to try again, or close and reopen it. You can still read and export your saves here."
+      ? "Career saves are still held by the app's previous launch. " + (retry ? "Switch away from the app and back to try again, or close and reopen it." : "Close the app fully and reopen it to try again.") + " You can still read and export your saves here."
       : status.reason === "writer-busy"
       ? "Career is open in another tab. Close it, then reload this tab to play or change saves. You can still read and export your saves here."
       : status.reason === "writer-pending" ? "Checking career save access…"
@@ -120,9 +122,26 @@ function create(G) {
     announce("Restoring your career saves from this device's backup — try again in a moment.");
     return true;
   }
+  // #10468 M2: a lock regained after a busy start (the app's visible-return retry)
+  // rebuilds the screen so its controls come back, and again once the restore lands.
+  let writerWatch = null, writerShown = false, restoreBuild = false;
+  function watchWriter() {
+    const s = gameStore();
+    if (writerWatch || !s || typeof s.onCareerWriter !== "function") return;
+    writerWatch = s.onCareerWriter(() => {
+      if (!writerShown || $("career").hidden) return;   // left the screen: the next open rebuilds
+      build();
+      if (writerShown || !s.mirror || !s.mirror.ready) return;
+      restoreBuild = true;
+      s.mirror.ready.then(() => { if (restoreBuild && !$("career").hidden) build(); restoreBuild = false; },
+        (e) => Log.warn("ui", "career restore after lock regain failed: " + ((e && e.message) || e)));
+    });
+  }
   function showWriterStatus() {
     const message = writerMessage();
+    writerShown = !!message;
     if (!message) return;
+    watchWriter();
     const notice = el("p", "cr-card cr-note", message);
     notice.id = "cr-writer-status"; notice.setAttribute("role", "status");
     $("cr-left").insertBefore(notice, $("cr-left").firstChild);
@@ -948,8 +967,7 @@ function create(G) {
     // Points, then countback (SeasonCal.rank) — the same order the standings
     // sheet and Career.driverStandings() show; a points-only sort broke ties by
     // insertion order and could name a different leader here.
-    const entries = Object.entries(c.season.pts).sort((a, b) =>
-      (typeof SeasonCal !== "undefined" && SeasonCal.rank) ? SeasonCal.rank(c.season, a[0], b[0]) : b[1] - a[1]).slice(0, 5);
+    const entries = Object.entries(c.season.pts).sort((a, b) => SeasonCal.rank(c.season, a[0], b[0])).slice(0, 5);
     if (entries.length) {
       right.appendChild(head("CHAMPIONSHIP"));
       entries.forEach(([driverId, pts], i) => {
@@ -1336,6 +1354,7 @@ function create(G) {
     armedImport = ""; pendingImport = null;
     draftFieldErr = null;
     slotsOrigin = "title";
+    writerShown = restoreBuild = false;
   }
 
   $("cr-back").onclick = () => {

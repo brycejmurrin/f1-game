@@ -132,6 +132,24 @@ const RaceControl = (function () {
   // up to 16.7 ms per lap otherwise, on the leaderboard and between two cars
   // crossing in the same step. A caller that did not advance the clock this
   // step (IncidentSim's takeover) omits it and gets the step-quantised time.
+  // GREEN LAPS (FIA 2026 A2.2.1: no points unless the leader completed two laps
+  // with no SC or VSC). The live instance publishes the flag here: neutralNow,
+  // and neutralSeq, bumped on each rise into isNeutral and on its reset(). The
+  // count is stamped on the CARS, because endRace resets race control before
+  // shortRun's readers run. A lap is green when it began and ended at the same
+  // seq with no flag out; a lap begun neutralised never is (_glSeq -1).
+  let neutralNow = false, neutralSeq = 0;
+  function noteLevel(level) {
+    const n = isNeutral(level);
+    if (n && !neutralNow) neutralSeq++;
+    neutralNow = n;
+  }
+  function stampGreen(c) {
+    c._glGot = c.lap > 1 && c._glSeq === neutralSeq && !neutralNow;
+    // undefined: a lap seeded mid-race, whose earlier laps are taken as green.
+    c.greenLaps = c.lap <= 1 ? 0 : c._glSeq === undefined ? c.lap - 2 : (c.greenLaps || 0) + (c._glGot ? 1 : 0);
+    c._glSeq = neutralNow ? -1 : neutralSeq;
+  }
   function lineTransition(c, oldS, newS, ds, total, lapsTarget, cars, raceT, dt) {
     if (!c || c.finished || !(total > 0)) return null;
     if (ds > 0 && oldS > total * 0.5 && newS < total * 0.5) {
@@ -147,6 +165,7 @@ const RaceControl = (function () {
       const recross = !!c._recross;
       c._recross = false;
       c.lap = (c.lap || 0) + 1;
+      stampGreen(c);
       // A red-flag restart rewinds the classification lap but burns another
       // physical lap. Backward line crossings do not refund fuel either.
       c.fuelLap = Math.max(c.fuelLap || 0, c.lap + (c.fuelRestartLaps || 0));
@@ -162,6 +181,10 @@ const RaceControl = (function () {
     if (ds < 0 && oldS < total * 0.5 && newS > total * 0.5) {
       if (!(c.lap > 0)) return { direction: -1, changed: false, lapDone: null, flagged: false };
       c.lap--;
+      // Undo the stamp: the recross re-judges the lap (a lap that was not green stays not).
+      if (c._glGot) c.greenLaps--;
+      else if (c._glSeq !== undefined) c._glSeq = -1;
+      c._glGot = false;
       c.lapTime = c._lapTimeAtLine != null ? c._lapTimeAtLine : c.lapTime;
       c._recross = true;
       return { direction: -1, changed: true, lapDone: null, flagged: false };
@@ -228,14 +251,20 @@ const RaceControl = (function () {
   }
 
   // A RACE THAT NEVER SAW THE FLAG (the only human retired, or the time cap):
-  // `{ laps, of }` — laps the leader completed (non-DSQ if all retired) of the scheduled distance — for
+  // `{ laps, greenLaps, of }` — laps the leader completed (non-DSQ if all retired), those under green, of the scheduled distance — for
   // the shortened-race points scale (SeasonCal.payTable); null once any car
   // took the chequered flag, which is a completed race whatever came after.
   function shortRun(cars, lapsTarget) {
     if (!(lapsTarget > 0) || !cars || cars.some((c) => c.finished && !c.retired)) return null;
     const live = cars.filter((c) => !c.retired);
     const ref = live.length ? live : cars.filter((c) => !c.dsq);
-    return { laps: ref.length ? Math.max(0, Math.max(...ref.map((c) => c.lap || 0)) - 1) : 0, of: lapsTarget };
+    // The leader by laps, then progress: callers pass cars, the order or G.cars.
+    let lead = null;
+    for (const c of ref) if (!lead || (c.lap || 0) > (lead.lap || 0) ||
+      ((c.lap || 0) === (lead.lap || 0) && (c.prog || 0) > (lead.prog || 0))) lead = c;
+    const laps = lead ? Math.max(0, (lead.lap || 0) - 1) : 0;
+    // greenLaps only once the leader is stamped (lineTransition), else { laps, of } as before.
+    return lead && lead.greenLaps != null ? { laps, greenLaps: Math.min(laps, lead.greenLaps), of: lapsTarget } : { laps, of: lapsTarget };
   }
 
   // THE FLAG VOCABULARY (#7930 m5, #7506 phase 5): a level is an integer 0..4,
@@ -413,6 +442,7 @@ const RaceControl = (function () {
 
     function reset() {
       st = blankState();
+      neutralNow = false; neutralSeq = 0;   // fixed, not ++: a replay must stamp the same _glSeq (CarFields clears it on newRace)
       if (port.stoppedReset) port.stoppedReset();
     }
     // The whole race-control state, copied (#7397 P3). load() takes a copy
@@ -431,6 +461,7 @@ const RaceControl = (function () {
     // and the Overtake hold when a Safety Car (3) or red flag (4) ends.
     function flag(prev, next) {
       logFlag(prev, next);
+      noteLevel(next);
       if (prev >= LEVEL.SC && next < LEVEL.SC) {
         const lap = port.leaderLap;
         st.otHoldLap = lap === null ? null : (lap | 0);
@@ -516,9 +547,11 @@ const RaceControl = (function () {
       if ((port.state !== "race" && !(st.replayOwned && port.state === "count")) || port.timeTrial || port.session === "quali") {
         if (st.caution.level !== LEVEL.GREEN || st.capHoldT || st.replayOwned) reset();
         st.lowGripNoted = false;
+        noteLevel(LEVEL.GREEN);
         return;
       }
       if (st.replayOwned) return;   // WATCH owns the whole flag snapshot, including GREEN and RED
+      noteLevel(st.caution.level);   // every peer, before the ownership gate (a guest's applied flag)
       // The LOW GRIP note, once a race, on every peer (it is read off the
       // shared weather, not the flag): the one place the player is told why the
       // Overtake button went dead in the wet. Retried until the banner takes it.
@@ -883,7 +916,7 @@ const RaceControl = (function () {
   // of a car on track, by level. `cap` is the speed cap as a fraction of vTop
   // (0 = none); `queue` caps through scQueueFrac's SC train instead; `hold` keeps
   // an AI in its place behind the car ahead (holdCap). game.js updateCar reads it.
-  // Per level GREEN, YELLOW (local, no cap), VSC (the delta pace), SC (the queue), RED (walking pace: every fade stays finite).
+  // Per level GREEN, YELLOW (local, no cap), VSC (a flat 0.6·vTop() cap, no delta: docs/PHYSICS.md), SC (the queue), RED (walking pace: every fade stays finite).
   const rule = (cap, queue, hold) => Object.freeze({ cap, queue, hold });
   const CAR_RULE = Object.freeze([rule(0, false, false), rule(0, false, false), rule(0.6, false, true), rule(0, true, true), rule(0.02, false, false)]);
   function carRule(level) { return CAR_RULE[level] || CAR_RULE[LEVEL.GREEN]; }

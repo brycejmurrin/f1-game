@@ -39,6 +39,7 @@ globalThis.NetInterp = eval(src("js/net/interp.js") + ";NetInterp");
 const NetSnapshot = eval(src("js/net/snapshot.js") + ";NetSnapshot");
 globalThis.NetBytes = eval(src("js/net/bytes.js") + ";NetBytes");   // NetPlay's typed failures (#7929 m4)
 globalThis.NetWire = eval(src("js/net/wire-schema.js") + ";NetWire");   // NetSession / QualiWire / NetPlay read the wire table
+globalThis.NetSpectate = eval(src("js/net/spectate.js") + ";NetSpectate");   // NetPlay reads the spectator policy
 const NetSession = eval(src("js/net/session.js") + ";NetSession");
 globalThis.NetSnapshot = NetSnapshot;
 globalThis.NetSession = NetSession;
@@ -331,7 +332,7 @@ test("guest: ARMED is re-sent until a START lands, and never again once the coun
   net.stop("local");
 });
 
-// ── predict() output is clamped exactly like the posed sample (NetPlay.clampWire)
+// ── predict() output is clamped exactly like the posed sample (NetPlay._test.clampWire)
 // The contact solver reads c._nProg/_nX/_nSpd from predict(); they used to be
 // the raw interp values while poseRemote clamped its copy, so one packet was
 // refused as a pose and accepted as a collision partner.
@@ -357,12 +358,12 @@ test("predict() and the tick's _n fields are clamped through the same helper as 
   assert.ok(rival._nProg <= 6 * 5000, `_nProg follows the clamped lap/s, got ${rival._nProg}`);
   assert.equal(rival.s, p.s, "the posed s and the predicted s agree (delay 0)");
   // The helper itself, on the shapes that used to hang the tab.
-  const c = NetPlay.clampWire({ s: Infinity, x: NaN, head: 1e9, speed: -Infinity, lap: "7" }, 5000, 5);
+  const c = NetPlay._test.clampWire({ s: Infinity, x: NaN, head: 1e9, speed: -Infinity, lap: "7" }, 5000, 5);
   assert.deepEqual([c.s, c.x, c.speed, c.lap], [0, 0, 0, 6], "non-finite reads as 0, exactly as the pose always did");
-  assert.deepEqual(NetPlay.clampWire({ s: -5, x: -999, head: 0, speed: -999, lap: -3 }, 5000, 5).speed, -200);
+  assert.deepEqual(NetPlay._test.clampWire({ s: -5, x: -999, head: 0, speed: -999, lap: -3 }, 5000, 5).speed, -200);
   assert.ok(Math.abs(c.head) <= Math.PI, "head is wrapped into one turn");
   // The wire gear is a nibble (0-15); the gearbox has 8, and gearHi(g) is undefined above them.
-  const gearOf = (gear) => NetPlay.clampWire({ s: 0, x: 0, head: 0, speed: 0, lap: 1, gear }, 5000, 5).gear;
+  const gearOf = (gear) => NetPlay._test.clampWire({ s: 0, x: 0, head: 0, speed: 0, lap: 1, gear }, 5000, 5).gear;
   assert.equal(gearOf(15), 8, "a corrupt 15 cannot index past the box");
   assert.equal(gearOf(0), 1);
   assert.equal(gearOf(undefined), 1);
@@ -510,7 +511,7 @@ test("host: a lapped fin preceding the winner's interpolated pose waits, then re
 
 test("host: lap times outside what can be driven never reach the car", () => {
   // total 5000 m / 200 m/s wire ceiling = 25 s is the floor; QUALI_MAX_S the roof.
-  // One connection per value: a guest's LAPs are rate-gated (NetPlay.LAP_RATE),
+  // One connection per value: a guest's LAPs are rate-gated (NetWire.RATES.lap.host),
   // and this test is about the VALUE check, not the burst.
   for (const bad of [0.001, 10, 25, 3600, 1e9, -5, "x"]) {
     const { sA, carA, net } = hostWithGuest();
@@ -529,10 +530,10 @@ test("host: lap times outside what can be driven never reach the car", () => {
 // their EVENT inbox, and a receiver closes its link past EVENT_INBOX_CAP (256).
 test("host: a guest's LAP and STRATEGY bursts are rate-gated per connection before the relay", () => {
   const { G, net, sA, sB, carA } = hostWithGuest();
-  assert.ok(NetPlay.LAP_RATE > 0 && NetPlay.LAP_RATE < 20 && NetPlay.STRATEGY_RATE > 0 && NetPlay.STRATEGY_RATE < 20);
+  assert.ok(NetWire.RATES.lap.host > 0 && NetWire.RATES.lap.host < 20 && NetWire.RATES.strategy.host > 0 && NetWire.RATES.strategy.host < 20);
   const laps = () => sB.sent.filter((m) => m.t === "lap").length;
   for (let i = 0; i < 300; i++) sA.deliver("lap", { lap: 2, time: 88.1, best: 87.5, code: carA.code });
-  assert.equal(laps(), NetPlay.LAP_RATE, "one window's worth reaches guest B, not 300");
+  assert.equal(laps(), NetWire.RATES.lap.host, "one window's worth reaches guest B, not 300");
   // The gate is per connection: guest B's own LAP still lands while A is gated.
   const carB = G.cars.find((c) => c !== carA && c.human && !c.local);
   sB.deliver("lap", { lap: 2, time: 90.5, best: 90.5, code: carB.code });
@@ -548,11 +549,11 @@ test("host: a guest's LAP and STRATEGY bursts are rate-gated per connection befo
   const before = strategyTo(sB);
   const wire = G.wireId(carA);
   for (let i = 0; i < 300; i++) {
-    sA.deliver("strategy", Object.assign(NetPlay.strategyState(carA, wire, "monza"), { epoch: hostModel.epoch, pitState: i % 2 ? "in" : null }));
+    sA.deliver("strategy", Object.assign(NetPlay._test.strategyState(carA, wire, "monza"), { epoch: hostModel.epoch, pitState: i % 2 ? "in" : null }));
   }
   const relayed = strategyTo(sB) - before;
   assert.ok(relayed > 0, "fixture: an accepted STRATEGY is relayed");
-  assert.ok(relayed <= NetPlay.STRATEGY_RATE, `at most one window's worth relayed, got ${relayed}`);
+  assert.ok(relayed <= NetWire.RATES.strategy.host, `at most one window's worth relayed, got ${relayed}`);
   net.stop();
 });
 
@@ -699,8 +700,8 @@ const GOLD = [0.9, 0.7, 0.1], TEAL = [0.1, 0.6, 0.6];
 
 test("HELLO carries a custom livery sparse; the factory one sends nothing (#5037)", () => {
   const { ctx } = liveryVm(), R = ctx.LobbyRoster;
-  assert.equal(R.packLivery({ id: "default", c1: GOLD, c2: TEAL }), null, "factory paint is not sent");
-  const sent = wire(R.packLivery({ id: "cust-1", name: "Mine", c1: [0.123456, 0.5, 1], c2: TEAL, stripe: GOLD, halo: null, wing: undefined }));
+  assert.equal(R._test.packLivery({ id: "default", c1: GOLD, c2: TEAL }), null, "factory paint is not sent");
+  const sent = wire(R._test.packLivery({ id: "cust-1", name: "Mine", c1: [0.123456, 0.5, 1], c2: TEAL, stripe: GOLD, halo: null, wing: undefined }));
   assert.deepEqual(sent, { c1: [0.123, 0.5, 1], c2: TEAL, stripe: GOLD }, "set fields only, colours to 3 decimals, no id or name");
   const G = { teamIdx: 0, getLiveryId: () => "cust-1", getLiveries: () => [{ id: "default", c1: TEAL, c2: TEAL }, null, { id: "cust-1", c1: GOLD, c2: TEAL }] };
   assert.deepEqual(wire(R.withLivery({ team: "t" }, G)), { team: "t", liv: { c1: GOLD, c2: TEAL } });
@@ -708,7 +709,7 @@ test("HELLO carries a custom livery sparse; the factory one sends nothing (#5037
   assert.deepEqual(wire(R.withLivery({ team: "t" }, Object.assign(G, { getLiveryId: () => "gone" }))), { team: "t" }, "a dangling id sends nothing");
   const all = { id: "x", c1: GOLD, c2: TEAL };
   for (const k of ctx.Liveries.FIELDS) all[k] = [0.333, 0.666, 0.999];
-  assert.ok(JSON.stringify(R.packLivery(all)).length < 4096, "every field set still fits in 4 KB");
+  assert.ok(JSON.stringify(R._test.packLivery(all)).length < 4096, "every field set still fits in 4 KB");
 });
 
 test("a peer's livery is checked whole on receipt and refused whole on any violation (#5037)", () => {
@@ -739,19 +740,19 @@ test("a peer's livery is checked whole on receipt and refused whole on any viola
   assert.equal(hello(fat).liv, undefined, "more keys than a livery has: refused");
   assert.equal(hello(undefined).team, "ferrari", "a HELLO with no livery is still a HELLO");
   assert.equal(R.cleanCodeProfile({ team: "ferrari", driver: 0, liv: ok }).liv, undefined, "an invite code never carries paint");
-  assert.equal(R.peerPaint({ team: "ferrari", liv: { ...ok, evil: 1 } }).factory, true, "a refused livery races in factory paint");
+  assert.equal(R._test.peerPaint({ team: "ferrari", liv: { ...ok, evil: 1 } }).factory, true, "a refused livery races in factory paint");
 });
 
 test("only a friend's car is stamped: sent paint, or factory when none was sent (#5037)", () => {
   const v = liveryVm(), R = v.ctx.LobbyRoster;
   const cars = v.field((_c, i) => i * 10), me = v.G.player;
   const friend = cars.find((c) => c.team !== me.team), mate = cars.find((c) => c.team === friend.team && c !== friend);
-  const profile = R.cleanHello(wire({ team: friend.team.id, driver: 0, parts: null, liv: R.packLivery({ id: "c", c1: GOLD, c2: TEAL }) }));
+  const profile = R.cleanHello(wire({ team: friend.team.id, driver: 0, parts: null, liv: R._test.packLivery({ id: "c", c1: GOLD, c2: TEAL }) }));
   R.paintField(cars, [{ car: friend, profile }]);
   assert.deepEqual(wire(friend.netPaint.livery.c1), GOLD);
   assert.equal(friend.netPaint.livery.stripe, null, "the full shape: unset fields are null");
   assert.equal(friend.netPaint.tag.slice(0, 2), "~p", "a peer tag, never a stored livery id");
-  assert.equal(friend.netPaint.tag, R.peerPaint(profile).tag, "the tag is the paint's hash: the same paint, the same tag");
+  assert.equal(friend.netPaint.tag, R._test.peerPaint(profile).tag, "the tag is the paint's hash: the same paint, the same tag");
   assert.deepEqual(cars.filter((c) => c.netPaint), [friend], "no other car is stamped");
   R.paintField(cars, [{ car: friend, profile: R.cleanHello({ team: friend.team.id, driver: 0 }) }]);
   assert.equal(friend.netPaint.factory, true, "no livery sent = factory, not my stored paint");
@@ -767,7 +768,7 @@ test("car-draw builds the friend's car from the sent paint, and only that car (#
   v.ctx.Car3D.build = (c1, c2, o) => { seen.push({ num: o.num, team: o.teamId, c1: Array.from(c1), id: o.livery && o.livery.id }); return build(c1, c2, o); };
   const cars = v.field((_c, i) => i * 10), me = v.G.player;
   const friend = cars.find((c) => c.team !== me.team), mate = cars.find((c) => c.team === friend.team && c !== friend);
-  const profile = R.cleanHello(wire({ team: friend.team.id, driver: 0, parts: null, liv: R.packLivery({ id: "c", c1: GOLD, c2: TEAL }) }));
+  const profile = R.cleanHello(wire({ team: friend.team.id, driver: 0, parts: null, liv: R._test.packLivery({ id: "c", c1: GOLD, c2: TEAL }) }));
   R.paintField(cars, [{ car: friend, profile }]);
   // game.js's loop: the body entry takes the car; the team-only entries get paintTeam(c).
   cd.beginDecals();

@@ -1,0 +1,48 @@
+name: Twin fidelity weekly
+
+# Runs every mutant in tests/data/mutants.json against the test that must catch
+# it (tools/check/twin-fidelity.mjs) and fails when one survives. Nothing else
+# ran the mutants (deep-test-truth P7, #10409): tests/unit/twin-fidelity.test.mjs
+# injects a fake runner, and tools/ci/twinned-specs.mjs only reads the file.
+# All 15 mutants are node-runnable: 4 target node:test unit files and 11 target
+# ADAPTED specs (tools/ci/twinned-specs.mjs), which the tool runs under
+# APEX_VM_PAGE=1 against tools/lib/game-vm.cjs; no browser is started. The tool
+# mutates a shadow tree under artifacts/twin-fidelity/, never the checkout.
+# 15/15 caught locally on 13b8d5fa (2026-12-10, ~15 min).
+# Syntax: https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions
+# (on.schedule cron is UTC and runs from the default branch).
+
+on:
+  schedule:
+    - cron: "17 11 * * 3"   # Wednesdays 11:17 UTC (03:17 Pacific)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: twin-fidelity-weekly
+  cancel-in-progress: false
+
+jobs:
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: claude/f1-game-project-26h3ng
+          persist-credentials: false   # read-only job
+      - uses: ./.github/actions/setup-apex   # Node 22 + npm ci + built files
+      - name: Needles
+        run: node tools/check/twin-fidelity.mjs --dry
+      - name: Mutants
+        run: |
+          set -o pipefail
+          node tools/check/twin-fidelity.mjs | tee "$RUNNER_TEMP/twin-fidelity.txt"
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/twin-fidelity.txt" ]; then
+            { echo '```'; grep -v '^   ok' "$RUNNER_TEMP/twin-fidelity.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi

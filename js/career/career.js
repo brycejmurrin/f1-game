@@ -1340,7 +1340,8 @@ function scoreRound(order, player, fastestId, run) {   // run: RaceControl.short
   }
   // Rows are stamped with the round just RACED (season.round - 1 once award() has run), so a
   // row AT the live round exists only in a corrupt save; a re-score of the finished round is
-  // refused by settleRound's own check, and a race-stage gate in endRace keeps it unreachable.
+  // refused by settleRound's own check, and SeasonCal.award's canRace(season) stage gate keeps
+  // it unreachable (endRace itself gates only on `state`).
   if (career.results.some((row) => row.r === career.season.round)) return null;
   const original = SaveMigrate.cloneJson(career);
   const seasonRef = career.season;

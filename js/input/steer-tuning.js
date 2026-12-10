@@ -19,7 +19,7 @@ function paceFromSlider(v)   { return Math.pow(PACE_STEP, v - PACE_REF); }   // 
 // and receives V2'S RESET A SECOND TIME, silently discarding a drivingHelp or
 // raceLine the player deliberately set AFTER v2 ran. Hence the ladder — each step
 // declares the schema it brings the store UP TO, and a store at N runs only the
-// steps above N. Same shape as CAREER_MIGRATIONS in js/core/store.js.
+// steps above N. Same shape as CAREER_MIGRATIONS (save-migrate.js).
 //
 // Every key a step rewrites goes through migSet(), so the rewrite lands in the
 // Log ring buffer whether or not anyone was watching. A migration that quietly
@@ -595,8 +595,9 @@ function refreshMacros() {
 }
 
 function migrateSteerStore() {
-  // A non-integer stamp fails every comparison: run the ladder from v1 (#10226).
-  const raw = store.get("steerSchema", 1);
+  // "5" is schema 5 (#10473); another non-integer runs the ladder from v1 (#10226).
+  let raw = store.get("steerSchema", 1);
+  if (typeof raw === "string" && /^\s*\d+\s*$/.test(raw)) raw = Number(raw);
   const from = Number.isInteger(raw) ? raw : 1;
   if (from >= STEER_SCHEMA) return;
   for (const step of STEER_MIGRATIONS) if (from < step.to) step.apply(store);

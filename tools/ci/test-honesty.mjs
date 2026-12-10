@@ -80,12 +80,19 @@ const isStr = (a) => /^(["'`])[\s\S]*\1$/.test(a || "");
 const isFn = (a) => /^(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[\w$]+\s*=>|\{)/.test(a || "");
 /** A reason string inside an expression: `cond && "why"`, `c ? "why" : false` — not a comparison operand or call argument. */
 const carriesReason = (expr) => /(?:^|&&|\|\||\?|:)\s*["'`]/.test(expr) && !/^\s*["'`]\s*$/.test(expr);
-/** A skip/todo option value: "bare" (true), "reason" (a string or computed reason) or "condition" (a bare boolean test). */
-export function optionKind(value) {
+/** A skip/todo option value: "bare" (true), "reason" (a string or computed reason) or "condition" (a bare boolean test).
+ *  `src` is the file's text: a bare identifier (`{ skip: RECORD }`) is a reason only when its declaration there is
+ *  one (a string, or `cond && "why"`); a boolean or an undeclared name is a condition (deep-test-truth P6, #10409). */
+export function optionKind(value, src = "") {
   const v = value.trim();
   if (/^(?:true|1|!0|!false)$/.test(v)) return "bare";
   if (/^(?:false|0|undefined|null)$/.test(v)) return "off";
   if (isStr(v) || carriesReason(v)) return "reason";
+  if (/^[A-Za-z_$][\w$]*$/.test(v)) {
+    const decl = new RegExp(`\\b(?:const|let|var)\\s+${v.replace(/\$/g, "\\$")}\\s*=\\s*([^\\n;]+)`).exec(src);
+    const init = decl ? decl[1].trim() : "";
+    return init && (isStr(init) || carriesReason(init)) ? "reason" : "condition";
+  }
   // `probe.skip` / `need("zizmor")`: a value computed to the reason; a comparison or negation is only a condition
   if (/^[\w$.]+(?:\([^()]*\))?$/.test(v)) return "reason";
   return "condition";
@@ -156,7 +163,8 @@ const SPECS = path.join(SCAN_ROOT, "tests", "specs") + path.sep;
 const findings = [];
 for (const file of files) {
   const rel = path.relative(SCAN_ROOT, file);
-  const lines = fs.readFileSync(file, "utf8").split("\n");
+  const src = fs.readFileSync(file, "utf8");
+  const lines = src.split("\n");
   // Backtick parity: a line reached with an odd count of prior backticks sits
   // inside a template literal — fixture SOURCE for a parser test, not a test
   // (tests/unit/test-observed.test.mjs embeds whole suites as strings).
@@ -197,7 +205,7 @@ for (const file of files) {
         const col = o.index + o[1].length;
         if (line.slice(0, col).includes("//") || inString(i, col, line)) continue;
         const value = callArgs([`(${line.slice(o.index + o[0].length)}`], 0, 0)[0] || "";
-        const kind = optionKind(value.replace(/\}\s*$/, ""));
+        const kind = optionKind(value.replace(/\}\s*$/, ""), src);
         if (kind === "off") continue;
         if (o[2] === "only") { if (kind === "bare") findings.push({ file: rel, line: i + 1, kind: "only-option", explained: false, text: line.trim().slice(0, 120) }); continue; }
         const skipOk = lines.slice(Math.max(0, i - 3), i + 1).some((l) => /SKIP-OK:/.test(l));

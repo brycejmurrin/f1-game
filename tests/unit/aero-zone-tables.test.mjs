@@ -127,13 +127,14 @@ test("the built zones are the FIA ones: the right count, each starting after its
   assert.deepEqual(bad, []);
 });
 
-test("all six FIA normal-grip-only zones carry the restriction at their authored span", () => {
+test("all eight FIA normal-grip-only zones carry the restriction at their authored span", () => {
   // The fixture has FIA notes but no pairs for these two renumbered circuits.
   const renumbered = { miami: [[8, 11]], montreal: [[9, 10]] };
   let restricted = 0;
   for (const [id, row] of Object.entries(FIA)) {
     const denied = new Set((row.fia || []).map((label) =>
-      Number(label.match(/^after T(\d+) \(normal grip only\)$/)?.[1])).filter(Boolean));
+      // "after T<n>", or "built T<n>" where the FIA corner maps to another built turn (abudhabi).
+      Number(label.match(/(?:^after |built )T(\d+) \(normal grip only\)$/)?.[1])).filter(Boolean));
     if (!denied.size) continue;
     const track = centreline(Tracks.LIST.find((t) => t.id === id));
     let lowGrip = false;
@@ -163,7 +164,7 @@ test("all six FIA normal-grip-only zones carry the restriction at their authored
       lowGrip = false;
     }
   }
-  assert.equal(restricted, 6);
+  assert.equal(restricted, 8);
 });
 
 test("the discard warning is observable here (mutation: one pair that bounds nothing)", () => {

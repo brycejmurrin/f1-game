@@ -47,6 +47,13 @@ window.SpotifyMusic = (function () {
   let deviceId = null;
   let track = null;           // "Track — Artist"
   let paused = true;
+  // A play WE sent has landed on the remote device since the last release.
+  // Until it has, the music there is the user's own: a refused play must not
+  // pause it on the way back to the built-in soundtrack (#10166 F-M1).
+  let playedForUs = false;
+  // Set only around releaseToBuiltIn's synchronous swap: soundtrack.setMusicBackend
+  // calls the outgoing backend's stop() inline, which reads it.
+  let releasing = false;
   let player = null;          // Spotify.Player
   let ready = false;
   let sdkPromise = null;
@@ -481,6 +488,7 @@ window.SpotifyMusic = (function () {
 
   function teardown() {
     sessionGen++;
+    playedForUs = false;
     stopPolling();
     pollBusy = false;
     if (volTimer !== null) { clearTimeout(volTimer); volTimer = null; }
@@ -574,7 +582,9 @@ window.SpotifyMusic = (function () {
   }
 
   function releaseToBuiltIn(msg) {
-    removeBackend();
+    releasing = !playedForUs;
+    playedForUs = false;
+    try { removeBackend(); } finally { releasing = false; }
     setStatus("connected", msg + " The game's own music is playing instead — fix that and press PLAY to retry.");
   }
 
@@ -587,6 +597,7 @@ window.SpotifyMusic = (function () {
         setStatus("connected", "Playing.");
         lastPlayError = null;
         premiumSeen = "yes";              // only Premium can start playback
+        playedForUs = true;
         installBackend();                 // it works — Spotify may own the music
         return;
       }
@@ -608,7 +619,11 @@ window.SpotifyMusic = (function () {
               return;
             }
             return api("/me/player", { method: "PUT", body: JSON.stringify({ device_ids: [d], play: true }) })
-              .then(() => { if (gen === sessionGen) return sendPlay(remoteQuery(), body, true); });
+              .then((t) => {
+                if (gen !== sessionGen) return;
+                if (t && t.ok) playedForUs = true;   // play:true started that device for us
+                return sendPlay(remoteQuery(), body, true);
+              });
           });
         }
         const hint = r.status === 404
@@ -870,7 +885,7 @@ window.SpotifyMusic = (function () {
         if (track) {
           const gen = sessionGen;
           api("/me/player/play" + remoteQuery(), { method: "PUT", body: "{}" })
-            .then(() => pollAfterCommand(gen));
+            .then((r) => { if (r && r.ok && gen === sessionGen) playedForUs = true; pollAfterCommand(gen); });
           return;
         }
         playChosen();
@@ -892,8 +907,9 @@ window.SpotifyMusic = (function () {
       paused = true;
       emit();
       if (mode() === "remote") {
-        if (BACKEND.active()) {
+        if (BACKEND.active() && !releasing) {
           const gen = sessionGen;
+          playedForUs = false;               // what we started is being paused
           api("/me/player/pause" + remoteQuery(), { method: "PUT" })
             .then(() => pollAfterCommand(gen));
         }
@@ -1228,10 +1244,10 @@ window.SpotifyMusic = (function () {
       SettingRow.disable(el("sp-shuffle"), !live);
       SettingRow.disable(el("sp-repeat"), !live);
     }
-    const vol = el("sp-vol");
-    if (vol && devVol !== null && document.activeElement !== vol) vol.value = String(devVol);
+    const volEl = el("sp-vol");
+    if (volEl && devVol !== null && document.activeElement !== volEl) volEl.value = String(devVol);
     txt("sp-vol-v", devVol === null ? "—" : String(devVol));
-    if (vol) vol.disabled = !live || !devSupportsVol;
+    if (volEl) volEl.disabled = !live || !devSupportsVol;
     txt("sp-vol-note", !live ? ""
       : devSupportsVol ? "Sets the volume on " + (devName || "the device") + " itself."
       : "This device does not accept remote volume — use its own volume buttons. " +
@@ -1403,17 +1419,10 @@ window.SpotifyMusic = (function () {
 
   // activate / setShuffle / backend / contextUri / setContext stay module-local:
   // wire handlers and the music BACKEND call them by name; no outside
-  // SpotifyMusic.* site exists for those.
+  // SpotifyMusic.* site exists for those. The top level lists only what
+  // js/audio/panel.js reads; `_test` is the unit/spec surface (#10395).
   return {
-    available, configured, setClientId,
-    connect, disconnect, status, onChange, debug, check,
-    devices() {
-      return api("/me/player/devices")
-        .then((r) => (r && r.ok ? readJson(r).then((j) => { if (j === null) Log.warn("audio", "Spotify devices response unreadable"); return j; }) : { httpStatus: r && r.status }));
-    },
-    lastPlayError() { return lastPlayError; },
-    play() { return playChosen(); },
-    mode, setMode, setDevice, deviceList() { return devices.slice(); },
+    status, onChange, connected, sourceActive, useAsMusic,
     openPanel() {
       if (arrangeAfterLogin && state === "connected") {
         arrangeAfterLogin = false;
@@ -1427,8 +1436,16 @@ window.SpotifyMusic = (function () {
       render();
       if (BACKEND.active()) { pollNowPlaying(); loadDevices(); }
     },
-    setDeviceVolume, searchPlaylists,
-    useAsMusic, connected, sourceActive, inUse: sourceActive,
-    redirectUri, handleRedirect,
+    _test: {
+      available, configured, setClientId, connect, disconnect, check,
+      devices() {
+        return api("/me/player/devices")
+          .then((r) => (r && r.ok ? readJson(r).then((j) => { if (j === null) Log.warn("audio", "Spotify devices response unreadable"); return j; }) : { httpStatus: r && r.status }));
+      },
+      lastPlayError() { return lastPlayError; },
+      play() { return playChosen(); },
+      mode, setMode, setDevice, deviceList() { return devices.slice(); },
+      setDeviceVolume, searchPlaylists, redirectUri, handleRedirect,
+    },
   };
 })();

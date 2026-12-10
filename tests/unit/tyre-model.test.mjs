@@ -517,7 +517,15 @@ test("a full tank wears the tyre faster than an empty one", () => {
   for (let i = 0; i < 200; i++) { s.update(full, 1); s.update(empty, 1); }
   assert.ok(full.tyreWear > empty.tyreWear,
     `a full tank (${full.tyreWear.toFixed(4)}) must wear more than an empty one (${empty.tyreWear.toFixed(4)})`);
-  assert.ok(full.tyreWear / empty.tyreWear < 1 + T.FUEL_LOAD + 1e-6, "and by no more than the stated fraction");
+  // The stated load is a LITERAL (+22 % on a full tank, tyre-model.js header),
+  // not T.FUEL_LOAD: a bound derived from the constant it checks follows the
+  // constant wherever it drifts (#10442). The empty car is on its last lap, so
+  // it still carries 1/20 of a load: 1.22 / (1 + 0.22 / 20).
+  assert.ok(Math.abs(T._t.fuelFrac(full, 20) - 1) < 1e-12 && Math.abs(T._t.fuelFrac(empty, 20) - 1 / 20) < 1e-12,
+    "the two cars carry a full load and one lap of fuel");
+  const ratio = full.tyreWear / empty.tyreWear, want = 1.22 / (1 + 0.22 / 20);
+  assert.ok(Math.abs(ratio - want) < 0.01,
+    `a full tank wears ${ratio.toFixed(4)}x an empty one; the stated +22 % load gives ${want.toFixed(4)}x`);
 });
 
 test("fuel runs from a full tank at the start to empty at the flag", () => {
@@ -891,6 +899,26 @@ test("life trends against grip across the catalog", () => {
   }
   const slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
   assert.ok(slope < -0.5, `life must fall as grip rises (slope ${slope.toFixed(2)})`);
+});
+
+test("no dry tyre is at least as grippy on every axis AND lasts longer", () => {
+  // The trend above is a regression slope, so one row can still sit on the
+  // wrong side of it: compound_c3 once matched slick_track on speed/accel, beat
+  // it on cornering/braking AND outlasted it (0.92 vs 0.88, #10400). The ladder
+  // tool cannot see that (life is not its axis), so the free lunch is held here.
+  // `endurance_tyre` is the one deliberate override (tyre-model.js deriveLife
+  // comment: durability is the only thing it sells). Signature reskins copy
+  // their `equivalent` row and are covered by the test below.
+  const EXEMPT = new Set(["endurance_tyre"]);
+  const AXES = ["speed", "accel", "cornering", "braking"], v = (o, k) => (o[k] === undefined ? 1 : o[k]);
+  const rows = TYRES.filter((o) => !o.wetTread && !o.equivalent && !EXEMPT.has(o.id));
+  const lunch = [];
+  for (const a of rows) for (const b of rows) {
+    if (a === b || !(a.life > b.life)) continue;
+    if (AXES.every((k) => v(a, k) >= v(b, k)) && AXES.some((k) => v(a, k) > v(b, k)))
+      lunch.push(`${a.id} (life ${a.life}) >= ${b.id} (life ${b.life}) on every axis`);
+  }
+  assert.deepEqual(lunch, [], "a grippier tyre that also lasts longer is a free lunch");
 });
 
 test("the life spread is a real strategy range at a real race distance", () => {

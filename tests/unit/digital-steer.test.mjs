@@ -846,7 +846,7 @@ test("drag smoothing: the recorded drag trace is bit-identical", () => {
   pin("DRAG_GOLDEN", dragTrace(), DRAG_GOLDEN);
 });
 
-test("Input.oneEuroStep: the textbook One-Euro step, written into the caller's out object", { skip: RECORD }, () => {
+test("Input.oneEuroStep: the textbook One-Euro step, written into the caller's out object", { skip: RECORD && "APEX_RECORD=1 re-records the goldens only" }, () => {
   const { Input } = bootTouch();
   const alpha = (fc, dt) => { const r = 2 * Math.PI * fc * dt; return r / (r + 1); };
   const out = { x: 0, d: 0 };
@@ -898,7 +898,7 @@ function keyRelease({ rampOut, expo }) {
   return { held, out };
 }
 
-test("touch release: a raw linear return at KEY_RAMP_OUT that ignores setKeyRampOut and expo", { skip: RECORD }, () => {
+test("touch release: a raw linear return at KEY_RAMP_OUT that ignores setKeyRampOut and expo", { skip: RECORD && "APEX_RECORD=1 re-records the goldens only" }, () => {
   const base = touchRelease({ rampOut: null, expo: 1 });
   assert.equal(base.held, 1, "precondition: the drag reached full right lock");
   const rate = Input0().debugState().rateOut;   // KEY_RAMP_OUT while digitalRampOut is null
@@ -910,7 +910,7 @@ test("touch release: a raw linear return at KEY_RAMP_OUT that ignores setKeyRamp
   }
 });
 
-test("digitalStep release: follows setKeyRampOut and unwinds in shaped space", { skip: RECORD }, () => {
+test("digitalStep release: follows setKeyRampOut and unwinds in shaped space", { skip: RECORD && "APEX_RECORD=1 re-records the goldens only" }, () => {
   const slow = keyRelease({ rampOut: 2.5, expo: 1 });
   const fast = keyRelease({ rampOut: 14, expo: 1 });
   assert.equal(slow.held, 1, "precondition: the arrow reached full right lock");

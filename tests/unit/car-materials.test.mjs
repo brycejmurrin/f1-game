@@ -454,13 +454,71 @@ test("gold plate: chrome mirror response with a fixed gold that ignores the live
     for (const p of list) assert.match(src[name], p instanceof RegExp ? p : new RegExp(esc(p)), `${name}: gold plate drifted: ${p}`);
 });
 
+// #10403 G1: the code these finishes own, not just the lines that name them. Every line naming a finish var, plus the
+// WHOLE body of each branch whose condition is exactly one finish var (`if (gunSurface) {`, `} else if (…) {`,
+// `If(…, () => {`, `.ElseIf(…, () => {`, brace-matched), plus each ternary arm `forgedSurface ? … :` (paren-matched to
+// its `:`). Shared conditions (`if (metalSurface || gunSurface)`) are not the finish's own code: only their line counts.
+const FINISH_VAR = "(?:forgedSurface|gunSurface|goldSurface)";
+const FINISH_ALU_BAN = /\buniform\b|#define|texture\w*\(|textureSample|cubeTexture|\buForg|\buGun|\buGold/i;
+function finishCode(s) {
+  const parts = (s.match(/(?:forgedSurface|gunSurface|goldSurface|fg[ABMF]\b)[^\n]*/g) || []).slice();
+  let branches = 0;
+  for (const m of s.matchAll(new RegExp(`\\b(?:if|If|ElseIf)\\s*\\(\\s*${FINISH_VAR}\\s*[,)]`, "g"))) {
+    const head = m.index + m[0].length;
+    const opener = (m[0].endsWith(",") ? /^\s*\(\)\s*=>\s*\{/ : /^\s*\{/).exec(s.slice(head, head + 40));
+    if (!opener) { parts.push(s.slice(m.index, s.indexOf(";", head) + 1)); continue; }   // braceless one-statement if: its line is already in
+    const open = head + opener[0].length - 1;
+    let depth = 0, i = open;
+    for (; i < s.length; i++) { if (s[i] === "{") depth++; else if (s[i] === "}" && --depth === 0) break; }
+    assert.ok(depth === 0 && i < s.length, `branch at ${m.index} closes`);
+    parts.push(s.slice(open, i + 1)); branches++;
+  }
+  for (const m of s.matchAll(new RegExp(`\\b${FINISH_VAR}\\s*\\?`, "g"))) {
+    let depth = 0, i = m.index + m[0].length;
+    for (; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(" || c === "[") depth++;
+      else if (c === ")" || c === "]") { if (--depth < 0) break; }
+      else if ((c === ":" || c === ";") && depth === 0) break;
+    }
+    parts.push(s.slice(m.index, i)); branches++;
+  }
+  return { text: parts.join("\n"), branches };
+}
+
 test("forged, gunmetal and gold plate add no uniform, define, texture fetch or shader variant (surfaceId branches only)", () => {
   const src = shaderSources();
   for (const [name, s] of Object.entries(src)) {
-    const m = (s.match(/(?:forgedSurface|gunSurface|goldSurface|fg[ABMF]\b)[^\n]*/g) || []).join("\n");
-    assert.ok(m.length > 0, `${name}: no forged/gunmetal/gold code found`);
-    assert.doesNotMatch(m, /\buniform\b|#define|texture\w*\(|textureSample|cubeTexture|\buForg|\buGun|\buGold/i, `${name}: the new finishes must stay ALU-only`);
+    const { text, branches } = finishCode(s);
+    assert.ok(text.length > 0, `${name}: no forged/gunmetal/gold code found`);
+    assert.ok(branches >= 5, `${name}: only ${branches} finish branch bodies found — the scan lost its anchors`);
+    assert.doesNotMatch(text, FINISH_ALU_BAN, `${name}: the new finishes must stay ALU-only`);
   }
+});
+
+test("#10403 G1: the finish scan sees a fetch on a line inside a branch that does not name the finish", () => {
+  const { GLX, TLX, WGX } = shaderSources();
+  const cases = [
+    ["GLX if-body", GLX, "if (forgedSurface) {\n", "    vec3 envX = texture(uEnvCube, vec3(0.0)).rgb;\n"],
+    ["GLX else-if body", GLX, "} else if (gunSurface) {\n", "    albedo *= textureLod(uEnvCube, vec3(0.0), 0.0).rgb;\n"],
+    ["GLX nested forged body", GLX, "if (fgF > 0.0) {\n", "      vec3 envN = texture(uEnvCube, vec3(0.0)).rgb;\n"],
+    ["TLX If body", TLX, "If(forgedSurface, () => {\n", "          const envX = cubeTexture(envMap).toVar();\n"],
+    ["TLX ElseIf body", TLX, "}).ElseIf(goldSurface, () => {\n", "          albedo.mulAssign(texture(envMap).rgb);\n"],
+    ["WGX if-body", WGX, "if (forgedSurface) {\n", "    let envX = textureSample(envCube, envSamp, vec3<f32>(0.0));\n"],
+  ];
+  for (const [label, s, anchor, fetch] of cases) {
+    const at = s.indexOf(anchor);
+    assert.ok(at > 0, `${label}: anchor ${JSON.stringify(anchor)} found`);
+    const forged = s.slice(0, at + anchor.length) + fetch + s.slice(at + anchor.length);
+    assert.equal(new RegExp(`${FINISH_VAR}|fg[ABMF]\\b`).test(fetch), false, `${label}: the fixture line names no finish var`);
+    assert.equal(FINISH_ALU_BAN.test(finishCode(forged).text), true, `${label}: a fetch inside the branch is flagged`);
+  }
+  // A multi-line ternary arm: a fetch on the arm's continuation line is still the finish's code.
+  const tern = "float c = k\n  ? (forgedSurface ? clamp(u, 0.4,\n      texture(uEnvCube, n).r) : gunSurface ? 0.3\n    : 0.0) : u;";
+  assert.equal(FINISH_ALU_BAN.test(finishCode(tern).text), true, "ternary arm continuation flagged");
+  // and a fetch AFTER the branch closes is not the finish's code (the scan is not the whole file)
+  const after = "if (forgedSurface) {\n  a = 1.0;\n}\nvec3 e = texture(uEnvCube, n).rgb;";
+  assert.equal(FINISH_ALU_BAN.test(finishCode(after).text), false, "code past the branch's closing brace is out of scope");
 });
 
 // Four distinct BRDF families, not alternate names for existing surface identities.

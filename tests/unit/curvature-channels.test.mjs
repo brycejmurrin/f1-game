@@ -126,27 +126,39 @@ test("no table row names a file that no longer reads curvature (no ghosts)", () 
 // (`TrackLine.at/attackAt/pathK`), a direct LUT index (`track.curv[i]`, `lineRoadK`, `lineK`,
 // `kPath`), a bound alias (`const f = Tracks.curvature; f(s)`), the banking angle (`bankAngle`),
 // the Frenet stretch (`frenetH`), the next-corner curvature (`kTurn`) or the baked attack-zone
-// quality (`attackQ`). TOKENS pins the bare-token count per file on comment-stripped source; every
+// quality (`attackQ`). #10399 (X1) widened it: a destructured `pathK`, an aliased LUT (`const cv = track.curv;
+// cv[i]` — `.curv` bare, not only `.curv[`), the baked distance to the next turn-in (`toTurnIn`), the TLX line
+// corners (`lineCorners`), the AI corner-speed model (`cornerSpeed`) and the curated apex fractions (`def.turns`).
+// TOKENS pins the bare-token count per file on comment-stripped source; every
 // file with hits must be a table row or a bullet of docs/PHYSICS.md §Curvature channels "Token ledger",
 // and a raised count is a red test until the new hit is classified there and the number raised HERE.
-const TOKEN_RE = /\bkCur\b|\bkPath\b|\blineRoadK\b|\blineK\b|\bTrackLine\.|\.curv\[|\bcurvature\b|\bbankAngle\b|\bfrenetH\b|\bkTurn\b|\battackQ\b/g;
+const TOKEN_RE = /\bkCur\b|\bkPath\b|\bpathK\b|\blineRoadK\b|\blineK\b|\bTrackLine\.|\.curv\b|\bcurvature\b|\bbankAngle\b|\bfrenetH\b|\bkTurn\b|\battackQ\b|\btoTurnIn\b|\blineCorners\b|\bcornerSpeed\b|\bdef\.turns\b/g;
 const tokenHits = (src) => (codeOnly(src).match(TOKEN_RE) || []).length;
 const TOKENS = {
-  "js/agent/agentview-corners.js": 3, "js/agent/agentview.js": 3, "js/agent/apex.js": 10,
+  "js/agent/agentview-corners.js": 4, "js/agent/agentview.js": 6, "js/agent/apex.js": 12,
   "js/audio/driving-cues.js": 4, "js/camera/extra-rigs.js": 3, "js/camera/flyby-seq.js": 2,
-  "js/camera/vantage.js": 3, "js/car/car-wheels.js": 1, "js/circuits/scenery/indianapolis.js": 3,
-  "js/editor/insight.js": 5, "js/editor/randomise.js": 1, "js/editor/scenery-preview.js": 1, "js/editor/validate.js": 8, "js/game.js": 46,
-  "js/garage/exterior-geometry.js": 3, "js/learn-drills/aero.js": 2, "js/learn-drills/charge.js": 1, "js/learn-drills/dive.js": 1,
-  "js/learn-drills/grip.js": 1, "js/learn-drills/harvest.js": 1, "js/learn-drills/lines.js": 1,
+  "js/camera/vantage.js": 3, "js/car/car-wheels.js": 1,
+  "js/circuits/scenery/abudhabi.js": 4, "js/circuits/scenery/bahrain.js": 4, "js/circuits/scenery/baku.js": 1,
+  "js/circuits/scenery/catalunya.js": 1, "js/circuits/scenery/hungaroring.js": 1, "js/circuits/scenery/indianapolis.js": 3,
+  "js/circuits/scenery/jacarepagua.js": 2, "js/circuits/scenery/jeddah.js": 3, "js/circuits/scenery/jerez.js": 2,
+  "js/circuits/scenery/kyalami.js": 1, "js/circuits/scenery/qatar.js": 1, "js/circuits/scenery/singapore.js": 1,
+  "js/circuits/scenery/suzuka.js": 1, "js/circuits/scenery/vegas.js": 1, "js/data/telemetry-view.js": 1,
+  "js/editor/designer.js": 2, "js/editor/followup-tools.js": 1, "js/editor/insight.js": 8, "js/editor/randomise.js": 2,
+  "js/editor/scenery-preview.js": 2, "js/editor/track-themes.js": 1, "js/editor/validate.js": 9, "js/game.js": 63,
+  "js/garage/exterior-geometry.js": 3, "js/learn-drills/aero.js": 3, "js/learn-drills/charge.js": 1, "js/learn-drills/dive.js": 1,
+  "js/learn-drills/grip.js": 2, "js/learn-drills/harvest.js": 1, "js/learn-drills/lines.js": 8,
   "js/learn-drills/sim-drill.js": 1,
-  "js/learn-drills/taper.js": 1, "js/learn-drills/telemetry.js": 1, "js/learn-drills/torque.js": 1,
-  "js/learn-drills/tyre-heat.js": 1, "js/learn-drills/wake.js": 1, "js/perf/soak-run.js": 2,
-  "js/physics/aero-zones.js": 1, "js/physics/ai-drive.js": 8, "js/physics/body-attitude.js": 1, "js/physics/brake-cue.js": 1,
-  "js/physics/collide.js": 2, "js/physics/debris-world.js": 1, "js/race/car-fields.js": 11, "js/race/pit-geom.js": 2, "js/race/quali-model.js": 4,
-  "js/race/real-race-boot.js": 2, "js/render/glx/glx.js": 5, "js/render/shared/driving-line.js": 5,
-  "js/track/core/line.js": 13, "js/track/core/pit.js": 13, "js/track/core/spline.js": 2, "js/track/core/surface.js": 5,
-  "js/track/scenery/build-props.js": 5, "js/track/scenery/lamps.js": 2, "js/track/scenery/pits.js": 4, "js/track/tracks.js": 8,
-  "js/ui/track-maps.js": 5,
+  "js/learn-drills/taper.js": 1, "js/learn-drills/telemetry.js": 1, "js/learn-drills/thumb-drill.js": 1, "js/learn-drills/torque.js": 1,
+  "js/learn-drills/tyre-heat.js": 1, "js/learn-drills/wake.js": 4, "js/perf/soak-run.js": 2,
+  "js/physics/aero-zones.js": 4, "js/physics/ai-drive.js": 16, "js/physics/body-attitude.js": 1, "js/physics/brake-cue.js": 1,
+  "js/physics/collide.js": 2, "js/physics/debris-world.js": 4, "js/race/car-fields.js": 11, "js/race/coach-lap-tracker.js": 1,
+  "js/race/driving-coach.js": 2, "js/race/pit-geom.js": 2, "js/race/quali-model.js": 7, "js/race/race-insights.js": 2,
+  "js/race/real-race-boot.js": 3, "js/render/glx/glx.js": 5, "js/render/shared/driving-line.js": 5,
+  "js/render/three/tlx.js": 1, "js/render/three/tsl-fx.js": 3, "js/render/three/tsl-surface.js": 1, "js/track/build-worker.js": 1,
+  "js/track/core/line.js": 37, "js/track/core/mesh.js": 1, "js/track/core/pit.js": 13, "js/track/core/spline.js": 3, "js/track/core/surface.js": 9,
+  "js/track/scenery/build-props.js": 13, "js/track/scenery/lamps.js": 2, "js/track/scenery/pits.js": 4,
+  "js/track/scenery/structures.js": 3, "js/track/tracks.js": 9,
+  "js/ui/circuit-details-panel.js": 1, "js/ui/loading-screen.js": 1, "js/ui/track-maps.js": 11,
 };
 const ledgerBullets = () => {
   const section = fs.readFileSync(path.join(ROOT, "docs/PHYSICS.md"), "utf8").split("### Token ledger")[1];
@@ -165,7 +177,7 @@ test("token ledger: every file's curvature-token count is pinned and classified"
   }
   assert.ok(Object.keys(found).length >= 30, "token extraction looks broken");
   assert.deepEqual(found, TOKENS,
-    "curvature-token counts (kCur/kPath/lineRoadK/lineK/TrackLine./.curv[/curvature/bankAngle/frenetH/kTurn/attackQ) changed — classify the " +
+    "curvature-token counts (kCur/kPath/pathK/lineRoadK/lineK/TrackLine./.curv/curvature/bankAngle/frenetH/kTurn/attackQ/toTurnIn/lineCorners/cornerSpeed/def.turns) changed — classify the " +
     "new hit in docs/PHYSICS.md §Curvature channels (a table row or a Token ledger bullet), then update TOKENS");
   const classified = new Set([...tableRows(), ...ledgerBullets()]);
   const unclassified = Object.keys(found).filter((f) => !classified.has(f));
@@ -203,6 +215,13 @@ test("fixture: each curvature route injected into player-forces.js is red on bot
     frenetH: "\nconst __h = frenetH(c.s, c.x);\n",
     kTurn: "\nconst __k = c.kTurn || 0;\n",
     attackQ: "\nconst __q = track.attackQ[i];\n",
+    // #10399 X1: routes the ledger missed until the regex was widened.
+    destructuredPathK: "\nconst { pathK } = TrackLine; const __k = pathK(G.track, c.s);\n",
+    aliasedCurv: "\nconst cv = track.curv; const __k = cv[i];\n",
+    toTurnIn: "\nconst __d = G.track.toTurnIn[i];\n",
+    lineCorners: "\nconst __lc = track.lineCorners;\n",
+    cornerSpeed: "\nconst __v = AiDrive.cornerSpeed(k, 30);\n",
+    defTurns: "\nconst __t = G.track.def.turns[0];\n",
   };
   for (const [name, inj] of Object.entries(ROUTES)) {
     const src = base + inj;   // appended: always code, never inside a block comment
@@ -212,4 +231,12 @@ test("fixture: each curvature route injected into player-forces.js is red on bot
   }
   // A mention in a comment is not a read: the guard must stay green on prose.
   assert.equal(tokenHits(base + "\n// c.kCur, TrackLine.at, track.curv[i], Tracks.curvature, bankAngle, frenetH, kTurn, attackQ\n"), 0);
+});
+
+test("fixture: each of the #10399 X1 strings is a token hit (they gave 0 before the regex was widened)", () => {
+  for (const src of ["const { pathK } = TrackLine", "const cv = track.curv; cv[i]", "toTurnIn", "lineCorners", "cornerSpeed", "def.turns"]) {
+    assert.ok(tokenHits(src) > 0, `the token ledger misses ${JSON.stringify(src)}`);
+  }
+  // `.curv` must not swallow the longer names it prefixes.
+  assert.equal(tokenHits("track.curvy; x.curvatureLut"), 0);
 });

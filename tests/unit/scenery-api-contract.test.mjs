@@ -1,14 +1,16 @@
 // scenery-api-contract.test.mjs — freezes the shape of the `scenery(api)`
 // object that TrackBuildProps.build (js/track/scenery/build-props.js) hands to
-// every circuit's bespoke scenery callback (40 consumer files in js/circuits/).
+// every circuit's bespoke scenery callback (the consumer files in js/circuits/).
 //
 // The api members below are the de-facto public contract those files were
 // written against (docs/SCENERY-API.md). Any split/refactor of buildProps
 // must keep this surface intact — this test catches an accidentally dropped
 // or renamed member headlessly in seconds, without building every circuit.
 //
-// If you ADD a member intentionally, append it here (additions are safe;
-// removals/renames break circuit files and need a sweep of js/circuits/*.js).
+// If you ADD a member intentionally, insert it in sorted position and bump
+// CONTRACT_SIZE: the test asserts exact equality both ways, so an unlisted
+// addition fails too. Removals/renames break circuit files and need a sweep
+// of js/circuits/*.js.
 //
 // Run: node --test tests/unit/scenery-api-contract.test.mjs  (npm run test:tooling)
 

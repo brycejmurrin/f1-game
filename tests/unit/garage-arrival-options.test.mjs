@@ -8,7 +8,7 @@ import { withM4 } from '../helpers/mat4-vm.mjs';
 import { makeDom } from '../helpers/mini-dom.mjs';
 import { loadDom } from '../helpers/dom-vm.mjs';
 
-function load() {
+function load(saved = null) {
   const dom = makeDom(), doc = dom.document;
   const ctx = vm.createContext({ document: doc, GarageScene: { MOODS: { shipped: {} } } });
   withM4(ctx); loadDom(ctx);
@@ -19,13 +19,13 @@ function load() {
   row('ga-enabled', 'input').type = 'checkbox';
   const angle = row('ga-angle', 'select');
   for (const v of ['cut', 'left', 'right']) add(angle, 'option').value = v;
-  row('ga-crew-in', 'select'); row('ga-fov', 'input'); row('ga-crew-out', 'select');
+  row('ga-crew-in', 'select'); row('ga-fov', 'input'); add(row('ga-speed', 'select'), 'option').value = '1'; row('ga-crew-out', 'select');
   const foot = add(doc.getElementById('garrival-inner'), 'div');
   for (const id of ['ga-preview-in', 'ga-preview-out', 'ga-reset']) add(foot, 'button', id);
   const $ = (id) => doc.getElementById(id);
-  A.bindSettings($, { get: () => null, set() {} });
+  A.bindSettings($, { get: () => saved, set() {} });
   const options = (id) => $(id).children.map((o) => o.value);
-  return { A, options };
+  return { A, options, $ };
 }
 
 test('every STYLES zoom is a FINAL SHOT ZOOM option (A1: a preset blanked the select)', () => {
@@ -50,4 +50,38 @@ test('prototype keys fall back to the defaults (A2)', () => {
   assert.equal(s.result, A.DEFAULT.result);
   assert.deepEqual([...s.shots], [...A.DEFAULT.shots]);
   assert.deepEqual([...A.shotsFor({ angle: 'constructor' }, 'in')], [...A.shotsFor({ angle: 'cut' }, 'in')]);
+});
+
+test('each named select shows its saved off-grid value (#10206 m6)', () => {
+  const saved = { speed: 1.3, carSpeed: 1.2, door: 2, endBeat: 1.5, swell: 0.75, slowmo: 0.3, zoom: 10 };
+  const ids = { speed: 'ga-speed', carSpeed: 'ga-carspeed', door: 'ga-door', endBeat: 'ga-endbeat', swell: 'ga-swell', slowmo: 'ga-slowmo', zoom: 'ga-zoom' };
+  const { options, $ } = load(saved);
+  $('pm-garrival').onclick();
+  for (const [key, id] of Object.entries(ids)) {
+    const v = String(saved[key]);
+    assert.ok(options(id).includes(v), `${id} has an option for its saved ${v}`);
+    assert.equal($(id).value, v, `${id} shows ${v}`);
+  }
+  assert.equal($('ga-sway').children.filter((o) => o.dataset.offGrid).length, 0, 'an on-grid value adds no SAVED option');
+  $('pm-garrival').onclick();
+  assert.equal($('ga-zoom').children.filter((o) => o.dataset.offGrid).length, 1, 'a second refresh does not stack SAVED options');
+  saved.zoom = 6; $('pm-garrival').onclick();
+  assert.equal($('ga-zoom').children.filter((o) => o.dataset.offGrid).length, 0, 'back on a step: the SAVED option goes');
+  assert.equal($('ga-zoom').value, '6');
+});
+
+test('a saved Blender crew pick survives read→save while GarageCrewChoreo is absent (#10170)', () => {
+  const { A } = load();
+  const once = A.settings({ enterCrew: 'blender-x', leaveCrew: 'blender-y', homeCrew: 'blender-z' });
+  assert.deepEqual([once.enterCrew, once.leaveCrew, once.homeCrew], ['blender-x', 'blender-y', 'blender-z']);
+  const twice = A.settings(once);
+  assert.equal(twice.enterCrew, 'blender-x', 'read→save keeps the stored crew id');
+  assert.equal(A.settings({ enterCrew: '__proto__', leaveCrew: 'bad id!' }).enterCrew, A.DEFAULT.enterCrew);
+  assert.equal(A.settings({ leaveCrew: 'bad id!' }).leaveCrew, A.DEFAULT.leaveCrew);
+});
+
+test('applyStyle ignores prototype keys (#10170 re-review)', () => {
+  const { A } = load();
+  const base = A.settings({ angle: 'left' });
+  for (const id of ['toString', 'constructor', '__proto__']) assert.deepEqual(A.applyStyle(base, id), base, id);
 });

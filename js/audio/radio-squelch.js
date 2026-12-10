@@ -57,11 +57,7 @@ var RadioSquelch = (function () {
       }
       try {
         if (!noiseBuf || noiseBuf.sampleRate !== (ctx.sampleRate || noiseBuf.sampleRate)) {
-          const sr = ctx.sampleRate || 44100;
-          const len = Math.max(1, Math.ceil(sr * 0.12));
-          noiseBuf = ctx.createBuffer(1, len, sr);
-          const d = noiseBuf.getChannelData(0);
-          for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+          noiseBuf = GameAudioSignal.noiseBuffer(ctx, 0.12);
         }
         v.filt.frequency.value = band.freq;
         v.filt.Q.value = band.q;
