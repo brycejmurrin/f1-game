@@ -106,7 +106,7 @@ test("a retryable refresh failure preserves the long-lived Spotify session", asy
   const original = JSON.stringify(token());
   const { SpotifyMusic, disk } = load(() => Promise.reject(new Error("offline")));
 
-  const result = await SpotifyMusic.check();
+  const result = await SpotifyMusic._test.check();
   assert.equal(result.reason, "refresh-failed");
   assert.equal(disk.get(TOKEN_KEY), original,
     "offline token refresh must not turn into a permanent sign-out");
@@ -130,7 +130,7 @@ test("failed current artwork keeps the neutral swatch visible in the player DOM"
     return Promise.resolve(jsonResponse({ devices: [], items: [] }));
   }, { disk: [[TOKEN_KEY, liveToken("live-art")]], dom: "art" });
 
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   const img = element("sp-art");
   assert.equal(img.hidden, false, "loaded artwork is visible");
   const staleFailure = img.onerror;
@@ -148,11 +148,11 @@ test("a delayed account check cannot overwrite a replacement Spotify session", a
     return Promise.resolve(jsonResponse({ devices: [], items: [] }));
   }, { disk: [[TOKEN_KEY, JSON.stringify({ access_token: "first", refresh_token: "first", expires_at: Date.now() + 3600000, scope: "streaming" })]] });
 
-  const checking = SpotifyMusic.check();
+  const checking = SpotifyMusic._test.check();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  SpotifyMusic.disconnect();
+  SpotifyMusic._test.disconnect();
   disk.set(TOKEN_KEY, JSON.stringify({ access_token: "replacement", refresh_token: "replacement", expires_at: Date.now() + 3600000, scope: "streaming" }));
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   assert.equal(SpotifyMusic.status().state, "connected");
   const before = SpotifyMusic.status().message;
 
@@ -166,7 +166,7 @@ test("a delayed account check cannot overwrite a replacement Spotify session", a
 test("a malformed token response is retryable and preserves the session", async () => {
   const original = JSON.stringify(token());
   const { SpotifyMusic, disk } = load(() => Promise.resolve(jsonResponse({}, 503)));
-  const result = await SpotifyMusic.check();
+  const result = await SpotifyMusic._test.check();
   assert.equal(result.reason, "refresh-failed");
   assert.equal(disk.get(TOKEN_KEY), original);
 });
@@ -181,7 +181,7 @@ test("a token response whose body stalls settles as a retryable refresh failure"
     }
     return Promise.resolve(jsonResponse({ display_name: "Player" }));
   }, { globals: { AbortController } });
-  const checking = SpotifyMusic.check();
+  const checking = SpotifyMusic._test.check();
   await settle();
   flush();
   const result = await checking;
@@ -205,7 +205,7 @@ test("an account response whose body stalls settles as a network failure", async
     }
     return Promise.resolve(jsonResponse({ devices: [] }));
   }, { globals: { AbortController } });
-  const checking = SpotifyMusic.check();
+  const checking = SpotifyMusic._test.check();
   await settle();
   flush();
   const result = await checking;
@@ -224,7 +224,7 @@ test("a timed-out SDK load restores a pre-existing ready hook for retry", async 
   const foreign = () => {};
   window.onSpotifyWebPlaybackSDKReady = foreign;
 
-  const connecting = SpotifyMusic.setMode("browser") && SpotifyMusic.connect();
+  const connecting = SpotifyMusic._test.setMode("browser") && SpotifyMusic._test.connect();
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(scripts.length, 1, "the browser mode boot should append one SDK script");
@@ -247,7 +247,7 @@ test("concurrent callers share one rotating refresh request", async () => {
     return Promise.resolve(jsonResponse({ display_name: "Player" }));
   });
 
-  await Promise.all([SpotifyMusic.check(), SpotifyMusic.check()]);
+  await Promise.all([SpotifyMusic._test.check(), SpotifyMusic._test.check()]);
   assert.equal(refreshRequests, 1, "one expired token must produce one refresh flight");
   assert.equal(JSON.parse(disk.get(TOKEN_KEY)).refresh_token, "new-refresh");
 });
@@ -260,7 +260,7 @@ test("a stale invalid_grant cannot erase a replacement refresh token", async () 
     return Promise.resolve(jsonResponse({ display_name: "Player" }));
   });
 
-  const checking = SpotifyMusic.check();
+  const checking = SpotifyMusic._test.check();
   const replacement = token("replacement-refresh");
   replacement.access_token = "replacement-access";
   replacement.expires_at = Date.now() + 3600000;
@@ -273,7 +273,7 @@ test("a stale invalid_grant cannot erase a replacement refresh token", async () 
 
 test("invalid_grant for the current token still signs the dead session out", async () => {
   const { SpotifyMusic, disk } = load(() => Promise.resolve(jsonResponse({ error: "invalid_grant" })));
-  await SpotifyMusic.check();
+  await SpotifyMusic._test.check();
   assert.equal(disk.has(TOKEN_KEY), false);
 });
 
@@ -309,7 +309,7 @@ test("remote mode connects on a token with no streaming scope", async () => {
   // need. Remote is also the DEFAULT mode, so this was the common path.
   const seen = [];
   const { SpotifyMusic } = landing(noStreaming(seen));
-  await SpotifyMusic.handleRedirect();
+  await SpotifyMusic._test.handleRedirect();
   await settle();
   assert.ok(seen.some((u) => u.includes("/me/player")),
             "remote mode never reached the Web API: " + seen.join(" "));
@@ -318,7 +318,7 @@ test("remote mode connects on a token with no streaming scope", async () => {
 test("browser mode still refuses a token with no streaming scope", async () => {
   const seen = [];
   const { SpotifyMusic } = landing(noStreaming(seen), [["apex26.spotify.mode", "browser"]]);
-  await SpotifyMusic.handleRedirect();
+  await SpotifyMusic._test.handleRedirect();
   await settle();
   assert.equal(seen.filter((u) => u.includes("/me/player")).length, 0,
                "the SDK cannot play without `streaming`: the sign-in must stop here");
@@ -335,10 +335,10 @@ test("a volume drag sends ONE PUT, carrying the value it ended on", async () => 
                        scope: "streaming user-modify-playback-state" })
       : jsonResponse({ devices: [], items: [] }));
   });
-  await SpotifyMusic.handleRedirect();
+  await SpotifyMusic._test.handleRedirect();
   await settle();
   seen.length = 0;
-  for (const pct of [10, 25, 40, 55, 70]) SpotifyMusic.setDeviceVolume(pct);
+  for (const pct of [10, 25, 40, 55, 70]) SpotifyMusic._test.setDeviceVolume(pct);
   assert.deepEqual(seen.filter((u) => u.includes("/volume")), [],
                    "nothing goes out until the drag settles");
   flush();
@@ -357,13 +357,13 @@ test("a debounced volume PUT stays on the device selected when the drag started"
                        scope: "streaming user-modify-playback-state" })
       : jsonResponse({ devices: [], items: [] }));
   }, [["apex26.spotify.device", "old-device"]]);
-  await SpotifyMusic.handleRedirect();
+  await SpotifyMusic._test.handleRedirect();
   await settle();
   seen.length = 0;
 
-  SpotifyMusic.setDevice("old-device");
-  SpotifyMusic.setDeviceVolume(70);
-  SpotifyMusic.setDevice("new-device");
+  SpotifyMusic._test.setDevice("old-device");
+  SpotifyMusic._test.setDeviceVolume(70);
+  SpotifyMusic._test.setDevice("new-device");
   flush();
   await settle();
 
@@ -383,17 +383,17 @@ test("volume gestures coalesce independently when switching devices and returnin
                        scope: "streaming user-modify-playback-state" })
       : jsonResponse({ devices: [], items: [] }));
   });
-  await SpotifyMusic.handleRedirect();
+  await SpotifyMusic._test.handleRedirect();
   await settle();
   seen.length = 0;
 
-  SpotifyMusic.setDevice("device-a");
-  SpotifyMusic.setDeviceVolume(70);
-  SpotifyMusic.setDevice("device-b");
-  SpotifyMusic.setDeviceVolume(20);
-  SpotifyMusic.setDevice("device-a");
-  SpotifyMusic.setDeviceVolume(40);
-  SpotifyMusic.setDeviceVolume(45);
+  SpotifyMusic._test.setDevice("device-a");
+  SpotifyMusic._test.setDeviceVolume(70);
+  SpotifyMusic._test.setDevice("device-b");
+  SpotifyMusic._test.setDeviceVolume(20);
+  SpotifyMusic._test.setDevice("device-a");
+  SpotifyMusic._test.setDeviceVolume(40);
+  SpotifyMusic._test.setDeviceVolume(45);
   assert.equal(seen.filter((u) => u.includes("/volume")).length, 0);
   flush();
   await settle();
@@ -404,8 +404,8 @@ test("volume gestures coalesce independently when switching devices and returnin
     [["device-a", "45"], ["device-b", "20"]]);
 
   seen.length = 0;
-  SpotifyMusic.setDevice("device-b");
-  SpotifyMusic.setDeviceVolume(30);
+  SpotifyMusic._test.setDevice("device-b");
+  SpotifyMusic._test.setDeviceVolume(30);
   flush();
   await settle();
   const next = seen.filter((u) => u.includes("/volume"));
@@ -422,16 +422,16 @@ test("disconnect cancels queued volume and search callbacks across reconnect", a
     requests.push([String(url), opts]);
     return Promise.resolve(jsonResponse({ devices: [{ id: "new-device", is_active: true }], items: [] }));
   }, { disk: [[TOKEN_KEY, liveToken("first")]], dom: true });
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   await settle();
   requests.length = 0;
-  SpotifyMusic.setDeviceVolume(77);
-  SpotifyMusic.setDevice("other-device");
-  SpotifyMusic.setDeviceVolume(22);
+  SpotifyMusic._test.setDeviceVolume(77);
+  SpotifyMusic._test.setDevice("other-device");
+  SpotifyMusic._test.setDeviceVolume(22);
   element("sp-search").input({ target: { value: "old query" } });
-  SpotifyMusic.disconnect();
+  SpotifyMusic._test.disconnect();
   disk.set(TOKEN_KEY, liveToken("second"));
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   await settle();
   flush();
   await settle();
@@ -451,11 +451,11 @@ test("an old now-playing response cannot overwrite the new connection", async ()
     }));
     return Promise.resolve(jsonResponse({ devices: [], items: [] }));
   }, { disk: [[TOKEN_KEY, liveToken("first")]] });
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   await settle();
-  SpotifyMusic.disconnect();
+  SpotifyMusic._test.disconnect();
   disk.set(TOKEN_KEY, liveToken("second"));
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   await settle();
   assert.equal(SpotifyMusic.status().track, "New track — New artist",
     "the new poll must not be blocked by the previous session's in-flight guard");
@@ -476,23 +476,23 @@ test("stale device and playlist search responses do not alter the replacement se
       : Promise.resolve(jsonResponse({ playlists: { items: [{ name: "Current", uri: "new" }] } }));
     return Promise.resolve(jsonResponse({ items: [] }));
   }, { disk: [[TOKEN_KEY, liveToken("first")]] });
-  const firstConnect = SpotifyMusic.connect();
+  const firstConnect = SpotifyMusic._test.connect();
   await settle();
-  const firstSearch = SpotifyMusic.searchPlaylists("old");
+  const firstSearch = SpotifyMusic._test.searchPlaylists("old");
   await settle();
-  SpotifyMusic.disconnect();
+  SpotifyMusic._test.disconnect();
   disk.set(TOKEN_KEY, liveToken("second"));
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   await settle();
-  assert.deepEqual([...SpotifyMusic.deviceList()].map((d) => d.id), ["current"]);
-  const currentSearch = await SpotifyMusic.searchPlaylists("new");
+  assert.deepEqual([...SpotifyMusic._test.deviceList()].map((d) => d.id), ["current"]);
+  const currentSearch = await SpotifyMusic._test.searchPlaylists("new");
   assert.equal(currentSearch[0].uri, "new");
   resolveDevices(jsonResponse({ devices: [{ id: "obsolete", is_active: true }] }));
   resolveSearch(jsonResponse({ playlists: { items: [{ name: "Obsolete", uri: "old" }] } }));
   await Promise.all([firstConnect, firstSearch]);
-  assert.deepEqual([...SpotifyMusic.deviceList()].map((d) => d.id), ["current"]);
+  assert.deepEqual([...SpotifyMusic._test.deviceList()].map((d) => d.id), ["current"]);
   assert.equal(disk.get("apex26.spotify.device"), "current");
-  assert.equal((await SpotifyMusic.searchPlaylists("new"))[0].uri, "new");
+  assert.equal((await SpotifyMusic._test.searchPlaylists("new"))[0].uri, "new");
 });
 
 test("a pending connect and delayed command do not resurrect a disconnected session", async () => {
@@ -504,20 +504,20 @@ test("a pending connect and delayed command do not resurrect a disconnected sess
     if (String(url).includes("/api/token")) return refresh;
     return Promise.resolve(jsonResponse({ devices: [], items: [] }));
   }, { dom: true });
-  const connecting = SpotifyMusic.connect();
-  SpotifyMusic.disconnect();
+  const connecting = SpotifyMusic._test.connect();
+  SpotifyMusic._test.disconnect();
   disk.set(TOKEN_KEY, liveToken("replacement"));
   resolveRefresh(jsonResponse({ access_token: "original", refresh_token: "rotated", expires_in: 3600 }));
   await connecting;
   assert.equal(SpotifyMusic.status().state, "configured");
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   await settle();
   requests.length = 0;
   element("sp-fwd").click();
   await settle();
-  SpotifyMusic.disconnect();
+  SpotifyMusic._test.disconnect();
   disk.set(TOKEN_KEY, liveToken("third"));
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   await settle();
   requests.length = 0;
   flush();
@@ -541,7 +541,7 @@ test("a 401 from the Web API forces one refresh and retries once with the new to
     if (bearer(opts) === "Bearer revoked") return Promise.resolve(jsonResponse({ error: { status: 401 } }, 401));
     return Promise.resolve(jsonResponse({ devices: [{ id: "d1" }] }));
   }, { disk: [[TOKEN_KEY, liveToken("revoked")]] });
-  const got = await SpotifyMusic.devices();
+  const got = await SpotifyMusic._test.devices();
   assert.deepEqual(seen, [["/me/player/devices", "Bearer revoked"], ["token", undefined], ["/me/player/devices", "Bearer fresh"]],
     "refused, refreshed, retried — although the stored token was not locally expired");
   assert.equal(got.devices[0].id, "d1");
@@ -555,7 +555,7 @@ test("a second 401 after the forced refresh is returned, not retried forever", a
     calls++;
     return Promise.resolve(jsonResponse({}, 401));
   }, { disk: [[TOKEN_KEY, liveToken("revoked")]] });
-  const got = await SpotifyMusic.devices();
+  const got = await SpotifyMusic._test.devices();
   assert.equal(calls, 2, "one request, one retry");
   assert.equal(got.httpStatus, 401);
 });
@@ -577,7 +577,7 @@ test("Spotify deadlines preserve the poll signal across 401 retry and hand each 
     return Promise.resolve(jsonResponse({ devices: [], items: [] }));
   }, { disk: [[TOKEN_KEY, liveToken("revoked")]], globals });
 
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   const [first] = polls;
   const [firstHeader] = timers.keys();
   assert.equal(polls.length, 1);
@@ -632,7 +632,7 @@ test("the now-playing poll waits out a 429's Retry-After", async () => {
     }
     return Promise.resolve(jsonResponse({ devices: [], items: [] }));
   }, { disk: [[TOKEN_KEY, liveToken("live")]], intervals });
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   await settle();
   assert.equal(polls, 1, "precondition: the first poll went out and was rate limited");
   assert.equal(intervals.length, 1, "precondition: the 10 s poll interval is registered");
@@ -657,7 +657,7 @@ test("now-playing polling recovers when response headers arrive but JSON body st
     }
     return Promise.resolve(jsonResponse({ devices: [], items: [] }));
   }, { disk: [[TOKEN_KEY, liveToken("live")]], intervals, globals: { AbortController } });
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   await settle();
   assert.equal(polls, 1);
   flush(); // fire the fake 15 s watchdog
@@ -683,7 +683,7 @@ test("a stalled now-playing body can reject after cancellation without an unhand
     }
     return Promise.resolve(jsonResponse({ devices: [], items: [] }));
   }, { disk: [[TOKEN_KEY, liveToken("live")]], globals: { AbortController } });
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   await settle();
   flush();
   await settle();
@@ -706,10 +706,10 @@ for (const failure of ["stalled", "rejected"]) {
       }
       return Promise.resolve(jsonResponse({ devices: [], items: [] }));
     }, { disk: [[TOKEN_KEY, liveToken("live")]], globals: { AbortController, GameAudio: audio.GameAudio } });
-    await SpotifyMusic.connect();
+    await SpotifyMusic._test.connect();
     assert.ok(audio.backend, "Spotify initially owns the soundtrack");
     let settled = false;
-    const playing = SpotifyMusic.play().then(() => { settled = true; });
+    const playing = SpotifyMusic._test.play().then(() => { settled = true; });
     await settle();
     if (failure === "stalled") {
       assert.equal(settled, false);
@@ -720,7 +720,7 @@ for (const failure of ["stalled", "rejected"]) {
     assert.equal(settled, true, "an unreadable refusal must settle playback");
     await playing;
     assert.equal(audio.backend, null, "built-in music regains ownership");
-    assert.equal(SpotifyMusic.lastPlayError().status, 403);
+    assert.equal(SpotifyMusic._test.lastPlayError().status, 403);
     assert.equal(SpotifyMusic.status().message, "Spotify refused playback (403). Full Premium is required to play here. " +
       "The game's own music is playing instead — fix that and press PLAY to retry.");
     const message = SpotifyMusic.status().message;
@@ -756,14 +756,14 @@ test("a transient refresh failure on a connected remote session keeps it connect
     session: [["apex26.spotify.verifier", "v-1"], ["apex26.spotify.state", "st-1"]],
     globals: { GameAudio: audio.GameAudio },
   });
-  await SpotifyMusic.handleRedirect();
+  await SpotifyMusic._test.handleRedirect();
   await settle();
   assert.equal(SpotifyMusic.status().state, "connected");
   assert.ok(audio.backend, "connecting installs the music backend");
   // The access token ages out and the network blips: refresh() fails TRANSIENTLY.
   disk.set(TOKEN_KEY, JSON.stringify(token("r-1")));
   tokenFails = true;
-  await SpotifyMusic.check();
+  await SpotifyMusic._test.check();
   assert.equal(SpotifyMusic.status().state, "connected",
     "demoting to configured left the backend installed but inactive: the game's music stayed silenced");
   assert.ok(audio.backend && audio.backend.active(), "an installed backend must stay active");
@@ -786,13 +786,13 @@ test("switching play mode tears the OLD transport down before the stored mode fl
     session: [["apex26.spotify.verifier", "v-1"], ["apex26.spotify.state", "st-1"]],
     globals: { GameAudio: audio.GameAudio },
   });
-  await SpotifyMusic.handleRedirect();
+  await SpotifyMusic._test.handleRedirect();
   await settle();
   assert.equal(SpotifyMusic.status().state, "connected");
   assert.equal(seen.some((u) => u.includes("/me/player/pause")), false);
-  SpotifyMusic.setMode("browser");
+  SpotifyMusic._test.setMode("browser");
   await settle();
-  assert.equal(SpotifyMusic.mode(), "browser");
+  assert.equal(SpotifyMusic._test.mode(), "browser");
   assert.ok(seen.some((u) => u.startsWith("PUT ") && u.includes("/me/player/pause")),
     "the remote device was never paused: stop() ran against the already-flipped mode");
 });
@@ -826,7 +826,7 @@ test("the real soundtrack previous control delegates to Spotify's backend", asyn
     seen.push(String(url));
     return Promise.resolve(jsonResponse({ devices: [{ id: "fake-device", is_active: true }], items: [] }));
   }, { disk: [[TOKEN_KEY, liveToken("fake-old")]], globals: { GameAudio: audio } });
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   seen.length = 0;
   audio.prevTrack();
   await settle();
@@ -846,17 +846,17 @@ for (const action of ["disconnect", "replace-client", "clear-client"]) {
       }
       return Promise.resolve(jsonResponse({ devices: [{ id: "fake-old-device", is_active: true }], items: [] }));
     }, { disk: [[TOKEN_KEY, liveToken("fake-old")]], globals: { GameAudio: audio, AbortController } });
-    await SpotifyMusic.connect();
+    await SpotifyMusic._test.connect();
     seen.length = 0;
-    if (action === "disconnect") SpotifyMusic.disconnect();
-    else SpotifyMusic.setClientId(action === "replace-client" ? "fake-new-client" : "");
+    if (action === "disconnect") SpotifyMusic._test.disconnect();
+    else SpotifyMusic._test.setClientId(action === "replace-client" ? "fake-new-client" : "");
     assert.equal(disk.has(TOKEN_KEY), false, "credential cleanup is synchronous");
     assert.equal(audio.musicBackend(), null, "backend removal is synchronous");
     assert.deepEqual(seen, [["https://api.spotify.com/v1/me/player/pause?device_id=fake-old-device", "Bearer fake-old"]],
       "pause starts synchronously using only the outgoing token and device");
-    if (action === "clear-client") SpotifyMusic.setClientId("fake-new-client");
+    if (action === "clear-client") SpotifyMusic._test.setClientId("fake-new-client");
     disk.set(TOKEN_KEY, liveToken("fake-new"));
-    await SpotifyMusic.connect();
+    await SpotifyMusic._test.connect();
     flush();
     await settle(); // let the replacement backend's own volume setup finish
     const snapshot = seen.length;
@@ -875,11 +875,11 @@ test("disconnect does not pause Spotify when the local soundtrack already owns m
     seen.push(String(url));
     return Promise.resolve(jsonResponse({ devices: [], items: [] }));
   }, { disk: [[TOKEN_KEY, liveToken("fake")]], globals: { GameAudio: audio } });
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   SpotifyMusic.useAsMusic(false);
   await settle();
   seen.length = 0;
-  SpotifyMusic.disconnect();
+  SpotifyMusic._test.disconnect();
   await settle();
   assert.deepEqual(seen, []);
 });
@@ -892,7 +892,7 @@ const LIVE = () => JSON.stringify({ access_token: "live", refresh_token: "r-1", 
 
 test("a /me without `product` is an unknown plan, not \"not-premium\"", async () => {
   const { SpotifyMusic } = load(() => Promise.resolve(jsonResponse({ display_name: "Player", id: "p1" })), { disk: [[TOKEN_KEY, LIVE()]] });
-  const r = await SpotifyMusic.check();
+  const r = await SpotifyMusic._test.check();
   assert.equal(r.reason, "ok", "a 200 with no plan field must not fail the check");
   assert.equal(r.premium, null);
   assert.equal(SpotifyMusic.status().message, "Account OK: playback permission granted (Spotify no longer tells apps " +
@@ -902,7 +902,7 @@ test("a /me without `product` is an unknown plan, not \"not-premium\"", async ()
 test("an app that still gets `product` keeps the old verdicts", async () => {
   for (const [product, reason, premium] of [["free", "not-premium", "no"], ["premium", "ok", "yes"]]) {
     const { SpotifyMusic } = load(() => Promise.resolve(jsonResponse({ display_name: "Player", product })), { disk: [[TOKEN_KEY, LIVE()]] });
-    const r = await SpotifyMusic.check();
+    const r = await SpotifyMusic._test.check();
     assert.equal(r.reason, reason, product);
     assert.equal(r.premium, premium, product);
   }
@@ -913,10 +913,10 @@ test("a playback 403 PREMIUM_REQUIRED is what tells check() the account is not P
     if (String(url).includes("/me/player/play")) return Promise.resolve(jsonResponse({ error: { status: 403, message: "Player command failed: Premium required", reason: "PREMIUM_REQUIRED" } }, 403));
     return Promise.resolve(jsonResponse({ display_name: "Player", devices: [], items: [] }));
   }, { disk: [[TOKEN_KEY, LIVE()]] });
-  await SpotifyMusic.play();
+  await SpotifyMusic._test.play();
   await settle();
-  assert.equal(SpotifyMusic.lastPlayError().reason, "PREMIUM_REQUIRED", "precondition: the refusal was read");
-  const r = await SpotifyMusic.check();
+  assert.equal(SpotifyMusic._test.lastPlayError().reason, "PREMIUM_REQUIRED", "precondition: the refusal was read");
+  const r = await SpotifyMusic._test.check();
   assert.equal(r.reason, "not-premium");
   assert.equal(r.premium, "no");
   assert.equal(SpotifyMusic.status().message, "Signed in as Player, but this account is not Premium (Spotify refused " +
@@ -930,7 +930,7 @@ test("check() after an authentication_error does not paint a clean account over 
 
 test("an authentication_error check with a clean account reports the player refusal, not \"Account OK\"", async () => {
   const { SpotifyMusic } = load(() => Promise.resolve(jsonResponse({ display_name: "Player" })), { disk: [[TOKEN_KEY, LIVE()]] });
-  const r = await SpotifyMusic.check({ after: "authentication_error" });
+  const r = await SpotifyMusic._test.check({ after: "authentication_error" });
   assert.equal(r.ok, false);
   assert.equal(r.reason, "auth-error");
   assert.equal(SpotifyMusic.status().message, "Spotify's player rejected the session, though the account and its " +
@@ -1006,7 +1006,7 @@ const b64url = (buf) => Buffer.from(buf).toString("base64").replace(/\+/g, "-").
 
 test("CONNECT with no token starts a PKCE sign-in: one-shot keys and the exact authorize URL", async () => {
   const { SpotifyMusic, session, assigned } = loadAuth(() => Promise.reject(new Error("no fetch expected")));
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   assert.equal(assigned.length, 1, "one navigation to Spotify");
   const u = new URL(assigned[0]);
   assert.equal(u.origin + u.pathname, "https://accounts.spotify.com/authorize");
@@ -1032,7 +1032,7 @@ test("CONNECT starts sign-in only for a missing token, in either transport", asy
     const fetches = [];
     const offline = (url) => { fetches.push(new URL(url).pathname); return Promise.reject(new Error("offline")); };
     const missing = loadAuth(offline, { disk: [[MODE_KEY, mode]] });
-    const signIn = missing.SpotifyMusic.connect();
+    const signIn = missing.SpotifyMusic._test.connect();
     assert.deepEqual(missing.assigned, []);
     await signIn;
     assert.equal(missing.assigned.length, 1);
@@ -1040,7 +1040,7 @@ test("CONNECT starts sign-in only for a missing token, in either transport", asy
 
     const retained = JSON.stringify(token());
     const expired = loadAuth(offline, { disk: [[MODE_KEY, mode], [TOKEN_KEY, retained]] });
-    await expired.SpotifyMusic.connect();
+    await expired.SpotifyMusic._test.connect();
     assert.deepEqual(fetches, ["/api/token"]);
     assert.deepEqual(expired.assigned, []);
     assert.equal(expired.disk.get(TOKEN_KEY), retained);
@@ -1061,7 +1061,7 @@ test("CONNECT reads mode before the token and sees a token removed by a connecti
     if (state === "connecting") disk.delete(TOKEN_KEY);
   });
   reads.length = 0;
-  const connecting = SpotifyMusic.connect();
+  const connecting = SpotifyMusic._test.connect();
   assert.deepEqual(reads.filter((key) => key === MODE_KEY || key === TOKEN_KEY), [MODE_KEY, TOKEN_KEY]);
   assert.deepEqual(messages, []);
   disk.set(MODE_KEY, "browser");
@@ -1086,7 +1086,7 @@ test("remote CONNECT adopts device discovery and uses a token replaced by its su
     if (state === "connecting") disk.set(TOKEN_KEY, liveToken("replacement"));
   });
   let finished = false;
-  const connecting = SpotifyMusic.connect().then((value) => { finished = true; return value; });
+  const connecting = SpotifyMusic._test.connect().then((value) => { finished = true; return value; });
   await deviceStarted;
   await Promise.resolve();
   assert.equal(finished, false);
@@ -1132,7 +1132,7 @@ test("a stored token without access_token, or unreadable JSON, reads as signed o
   for (const raw of ["{\"refresh_token\":\"r\"}", "{not json"]) {
     const { SpotifyMusic, assigned } = loadAuth(() => Promise.reject(new Error("no fetch expected")),
       { disk: [[TOKEN_KEY, raw]] });
-    await SpotifyMusic.connect();
+    await SpotifyMusic._test.connect();
     assert.equal(assigned.length, 1, raw + ": CONNECT goes to sign-in, as with no token at all");
   }
 });
@@ -1173,7 +1173,7 @@ test("a 204 from the now-playing poll clears the painted track, art and bar (#94
     }
     return Promise.resolve(jsonResponse({ devices: [], items: [] }));
   }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "art", intervals });
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   await settle();
   assert.equal(element("sp-title").textContent, "Fallback Track");
   assert.equal(element("sp-bar-fill").style.width, "50%");

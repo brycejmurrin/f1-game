@@ -68,7 +68,7 @@ function loadSpotify(opts = {}) {
 
 test("Spotify available() is false under Capacitor even with a client id", () => {
   const sp = loadSpotify();
-  assert.equal(sp.available(), false);
+  assert.equal(sp._test.available(), false);
   assert.equal(sp.status().state, "off");
   assert.equal(sp.connected(), false);
   assert.equal(sp.sourceActive(), false);
@@ -123,7 +123,7 @@ test("stop() then a synchronous start() sends play before the player-state event
     },
   });
   assert.equal(SpotifyMusic.sourceActive(), false);
-  await SpotifyMusic.connect();
+  await SpotifyMusic._test.connect();
   for (let i = 0; i < 20 && !SpotifyMusic.status().track; i++) await Promise.resolve();
   assert.equal(SpotifyMusic.status().track, "Race Night — Pit", "precondition: a track is already playing");
   calls.length = 0;
