@@ -575,7 +575,8 @@ test("screenFold measures each CUMULATIVE fold on a worktree whose HEAD is the t
     sf.cleanup();
     assert.deepEqual(f.cars.map((c) => c.pr), [1]);
     assert.deepEqual(f.dropped, [{ pr: 2, why: "over a ratchet on the merge result: d.txt" }, { pr: 3, why: "conflicts in c.txt (sync-pr.mjs)" }]);
-    assert.deepEqual(out.map(({ parent, tree, ...v }) => v), [{ pr: 1, head: r.h1, ok: true, why: "" }, { pr: 2, head: r.h2, ok: false, why: "over a ratchet on the merge result: d.txt" }]);
+    assert.deepEqual(out.map(({ parent, tree, with: before, ...v }) => v), [{ pr: 1, head: r.h1, ok: true, why: "" }, { pr: 2, head: r.h2, ok: false, why: "over a ratchet on the merge result: d.txt" }]);
+    assert.deepEqual(out.map((v) => v.with), [undefined, [1]], "#9700 m2: car 2 was measured after car 1");
     // FOLD IDENTITY (#9700): each verdict names its fold by trees: car 1 on the base, car 2 on car 1's fold
     const treeOf = (c) => r.g("rev-parse", `${c}^{tree}`);
     assert.deepEqual(out.map((v) => [v.parent, v.tree === undefined]), [[treeOf(r.base), false], [treeOf(f.head), false]]);
@@ -3257,4 +3258,73 @@ test("Dec 9 combined control: a build short of verdicts names the cars it lacks 
     affix(b.logs.at(-1), "= merge-train waiting — train #100 is still running; too few cars to stack (cars=#10 cap=3 ", "; no screen verdict for this fold: #11 (the next screen measures it)");
     assert.deepEqual(f.stacks(), []);
   } finally { f.rm(); }
+});
+
+// ---- CONTEXTUAL REFUSAL (#9700 m2, T1): the excluded car hears the cumulative reason --------------------------------
+// #9663 (Land run 48238213131) added a mesh.js ceiling of 1175 — the file's count on the tip and on its own head —
+// while #9650, folded before it, grew mesh.js to 1178. The train body said "red alone on the fold".
+test("a car at its own ceiling is reported as a cumulative refusal when a predecessor grows the file", async () => {
+  const { CUMULATIVE, contextualComment } = await import("../../tools/ci/merge-train.mjs");
+  const dir = scratch("merge-train-9663-");
+  try {
+    const g = initRepo(dir, { branch: "main" });
+    const MESH = "js/track/core/mesh.js", RATCHETS = "tests/data/ratchets.json";
+    const write = (f, s) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), s); };
+    const lines = (n) => Array.from({ length: n }, (_, i) => `line ${i}`).join("\n"); // split("\n").length === n (ratchets.mjs `lines`)
+    write(MESH, lines(1175)); write(RATCHETS, "{}\n"); g("add", "."); g("commit", "-qm", "tip");
+    const base = g("rev-parse", "HEAD");
+    const branch = (name, f, s) => { g("switch", "-qc", name, base); write(f, s); g("add", "."); g("commit", "-qm", name); return g("rev-parse", "HEAD"); };
+    const grow = { pr: 9650, head: branch("grow", MESH, `${lines(1175)}\nadded 1\nadded 2\nadded 3`), ref: "grow" };
+    const cap = { pr: 9663, head: branch("cap", RATCHETS, `${JSON.stringify({ [MESH]: { lines: 1175 } })}\n`), ref: "cap" };
+    g("switch", "-q", "main");
+    // the production metric and message shape (tools/check/ratchets.mjs), measured on the fold's own files
+    const check = ({ cwd }) => {
+      const ceil = JSON.parse(fs.readFileSync(path.join(cwd, RATCHETS), "utf8"))[MESH]?.lines;
+      const n = fs.readFileSync(path.join(cwd, MESH), "utf8").split("\n").length;
+      return ceil != null && n > ceil ? { ok: false, evidence: `ratchets.mjs: OVER ${MESH} lines: ${n} ceiling ${ceil} (+${n - ceil})` } : { ok: true };
+    };
+    const r = { dir, base };
+    // control: #9663 alone on the tip is green (1175 at ceiling 1175)
+    assert.deepEqual(screenOf(r, [cap], check).out.map((v) => [v.pr, v.ok]), [[9663, true]]);
+    // the train's fold: #9650 first, #9663 on top of it
+    const s = screenOf(r, [grow, cap], check);
+    assert.deepEqual(s.out.map((v) => [v.pr, v.ok, v.with]), [[9650, true, undefined], [9663, false, [9650]]]);
+    const f = foldCars({ base, cars: [grow, cap], cwd: dir, accept: screenAccept(s.screen) });
+    assert.deepEqual(f.cars.map((c) => c.pr), [9650]);
+    assert.equal(f.dropped.length, 1);
+    const [d] = f.dropped;
+    assert.equal(d.context, CUMULATIVE, "the context rides as data");
+    affix(d.why, `red on the cumulative fold after #9650 onto the tip ${base.slice(0, 8)} (fold `, `; screened only with the cars under it, so not this PR's own failure): ratchets.mjs: OVER ${MESH} lines: 1178 ceiling 1175 (+3)`);
+    assert.equal(d.why.split("red alone").length, 1, `never "red alone": ${d.why}`);
+    assert.equal(isExcludeWhy(d.why), false, "no durable exclusion from another car's context");
+    // the train body names the fold
+    assert.equal(trainBody({ base, cars: f.cars, dropped: f.dropped }).split("\n").filter((l) => l.startsWith("- #9663: ")).length, 1);
+    // the car hears it once per head, with no gate status
+    const writes = [];
+    let comments = [];
+    const request = (p, o) => {
+      if (o?.method) { writes.push({ p, method: o.method, body: o.body }); if (p === "issues/9663/comments") comments = [...comments, { body: o.body.body }]; return { json: {} }; }
+      if (p === "pulls/9663") return { json: { head: { sha: cap.head } } };
+      if (p.startsWith("issues/9663/comments")) return { json: comments };
+      return { error: `unexpected ${p}` };
+    };
+    postExclusions({ request, train: 9669, dropped: f.dropped });
+    postExclusions({ request, train: 9670, dropped: f.dropped });
+    assert.deepEqual(writes.map((w) => `${w.method} ${w.p}`), ["POST issues/9663/comments"], "one comment, no `gate` status");
+    const body = writes[0].body.body;
+    assert.equal(body, `${contextualComment(9663, 9669, d.why)}\n\n<!-- contextual-head ${cap.head} -->\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_`);
+    affix(body, `merge-train: #9663 left out of train #9669 — ${d.why}.\n\nThis is the fold's context, not a failure of this PR alone: nothing on its head is marked failed`);
+    // stacked on a running train with nothing before it in the fold: still contextual, naming the train
+    const t = sha("a");
+    const st = screenAccept({ tip: t, stack: { pr: 100, head: t }, cars: [{ pr: 9663, head: cap.head, ok: false, why: "over", parent: sha("b"), tree: sha("c") }] });
+    const v = st({ car: { pr: 9663, head: cap.head }, parentTree: sha("b"), tree: sha("c") });
+    assert.equal(v.context, CUMULATIVE);
+    // `with` is read only as PR numbers beside the fold's trees
+    const row = { pr: 9663, head: cap.head, ok: false, why: "over" };
+    assert.deepEqual(readScreen(JSON.stringify({ tip: t, cars: [{ ...row, parent: sha("b"), tree: sha("c"), with: [9650] }] })).cars[0].with, [9650]);
+    for (const bad of [{ ...row, with: [9650] }, { ...row, parent: sha("b"), tree: sha("c"), with: ["9650"] }, { ...row, parent: sha("b"), tree: sha("c"), with: 9650 }]) {
+      assert.equal(readScreen(JSON.stringify({ tip: t, cars: [bad] })), null, JSON.stringify(bad));
+    }
+    affix(v.why, `red on the cumulative fold onto train #100's head ${t.slice(0, 8)} (fold bbbbbbbb→cccccccc;`, "): over");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -909,9 +909,10 @@ export function foldCars({ base, cars, cwd = ROOT, git = gitIn(cwd), max = TRAIN
     const tree = rs.tree;
     // The screen (screenFold on the tokenless screen job, screenAccept on the build): a car whose merge turns the fold
     // red is left out and the fold stays where it was, so the next car is measured without it.
-    const a = accept ? accept({ car: c, tree, parent: cur, parentTree: parentTree(), kept: kept.length, lead }) : { ok: true };
+    const a = accept ? accept({ car: c, tree, parent: cur, parentTree: parentTree(), kept: kept.length, lead, aboard: kept.map((k) => k.pr) }) : { ok: true };
     if (!a?.ok && a?.defer && !lead) { late.push({ car: c, why: String(a.why || "deferred by the screen") }); continue; }
-    if (!a?.ok) { dropped.push({ pr: c.pr, why: String(a?.why || "refused by the screen") }); continue; }
+    // CONTEXTUAL REFUSAL (#9700 m2): a screen red measured only with other cars aboard keeps that context as data.
+    if (!a?.ok) { dropped.push({ pr: c.pr, why: String(a?.why || "refused by the screen"), ...(a?.context ? { context: a.context } : {}) }); continue; }
     const msg = carMessage(c) + (rs.resnapped.length ? `\n\nratchets re-snapped on the fold: ${rs.resnapped.map(resnapLine).join(", ")}` : "")
       + (rs.regenerated.length ? `\n\nbaselines re-derived on the fold: ${rs.regenerated.join(", ")}` : "")
       + (rs.cured?.length ? `\n\nthe tip's deletion taken on the fold: ${rs.cured.join(", ")}` : "");
@@ -1027,7 +1028,10 @@ export function readScreen(text) {
     // neither: it parses, and screenAccept never takes it).
     const parent = String(c.parent ?? "").toLowerCase(), tree = String(c.tree ?? "").toLowerCase();
     if ((c.parent != null || c.tree != null) && !(SHA.test(parent) && SHA.test(tree))) return null;
-    cars.push({ pr, head, ok: c.ok, why: plainWhy(c.why), ...(c.tree != null ? { parent, tree } : {}) });
+    // `with` (#9700 m2): the PRs folded before it, a list of PR numbers, only beside the fold's trees.
+    const before = c.with == null ? null : Array.isArray(c.with) && c.with.length <= TRAIN_MAX * 2 && c.with.every((n) => Number.isInteger(n) && n > 0) ? c.with : undefined;
+    if (before === undefined || (before && c.tree == null)) return null;
+    cars.push({ pr, head, ok: c.ok, why: plainWhy(c.why), ...(c.tree != null ? { parent, tree } : {}), ...(before?.length ? { with: before } : {}) });
   }
   // #9184 row 1: the broad-car lane the screen picked (planTrain `lane`); the build follows it. Anything else: none.
   const lane = Number.isInteger(j.lane) && j.lane > 0 && cars.some((c) => c.pr === j.lane) ? j.lane : 0;
@@ -1056,9 +1060,24 @@ export function screenAccept(screen) {
     if (!at.length) return { ok: false, why: `${UNSCREENED_HEAD} (the next train run screens it)` };
     const v = SHA.test(String(tree)) && SHA.test(String(parentTree)) ? at.find((c) => c.tree === tree && c.parent === parentTree) : null;
     if (!v) return { ok: false, why: `${UNSCREENED_FOLD} (screened at this head on ${at.some((c) => c.tree) ? "another fold" : "a fold it did not record"}; the next train run screens this one)` };
-    return v.ok ? { ok: true } : { ok: false, why: `red alone on the fold (screen on ${screen.tip.slice(0, 8)}): ${v.why || "over a ratchet"}` };
+    if (v.ok) return { ok: true };
+    const why = v.why || "over a ratchet", tip = screen.tip.slice(0, 8);
+    // CONTEXTUAL REFUSAL (#9700 m2): only a car measured with nothing under it but the deploy tip is red alone.
+    if (!v.with?.length && !screen.stack && !screen.onto) return { ok: false, why: `red alone on the fold (screen on ${tip}): ${why}` };
+    const after = v.with?.length ? ` after ${v.with.map((n) => `#${n}`).join(",")}` : "";
+    const on = screen.stack ? `train #${screen.stack.pr}'s head ${tip}` : screen.onto ? `the train stacked on #${screen.onto.pr} (${tip})` : `the tip ${tip}`;
+    return { ok: false, context: CUMULATIVE, why: `${CUMULATIVE_RED}${after} onto ${on} (fold ${v.parent.slice(0, 8)}→${v.tree.slice(0, 8)}; screened only with the cars under it, so not this PR's own failure): ${why}` };
   };
 }
+/* CONTEXTUAL REFUSAL (#9700 m2, T1: #9663, Land run 48238213131). A screen verdict is measured on the CUMULATIVE fold,
+ * but every refusal read "red alone on the fold". #9663 added a mesh.js ceiling of 1175, the file's line count on the
+ * tip and on its own head; #9650, folded before it, grew mesh.js to 1178, so the fold was 3 over a ceiling #9663 meets
+ * alone. The train body blamed #9663 "red alone", and the car heard nothing. Now each screen row names the cars folded
+ * before it (`with`), a refusal measured with any car (or a running train) under it says so, names that fold, and
+ * carries `context: "cumulative"` as data; postExclusions tells the car once per head, with no gate status: the
+ * context is another car's, so it never becomes a durable failure of this head (no `exclude`, no pending gate). */
+export const CUMULATIVE = "cumulative";
+export const CUMULATIVE_RED = "red on the cumulative fold";
 /** The cars a build's fold left out only for want of a verdict on that fold, as `#a,#b`, or "". Pure. */
 export function missingVerdicts(dropped = []) {
   const prs = [...new Set((dropped || []).filter((d) => String(d?.why || "").startsWith(UNSCREENED_HEAD) || String(d?.why || "").startsWith(UNSCREENED_FOLD)).map((d) => d.pr))];
@@ -1163,14 +1182,16 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
     try { fsx.symlinkSync(path.join(cwd, "node_modules"), path.join(wt, "node_modules")); } catch { /* exists */ }
     return "";
   };
-  const accept = ({ car, tree, kept = 0, parent = "", parentTree = "", lead = false }) => {
+  const accept = ({ car, tree, kept = 0, parent = "", parentTree = "", lead = false, aboard = [] }) => {
     // One verdict per car head AND fold (FOLD IDENTITY): a deferred car later tried as the lead on the same fold
     // replaces its first verdict; the same car measured on another fold (a planTrain fallback) is a row of its own.
     // VOID SCREEN (#9503 rec 1): a screen whose verdict is already dead measures nothing more (and records nothing).
     const dead = stop ? stop(tip) : "";
     if (dead) return { ok: false, why: `not screened (screen void: ${dead})` };
     const ptree = SHA.test(String(parentTree)) ? parentTree : parent ? treeOf(parent) : "";
-    const ids = SHA.test(ptree) && SHA.test(String(tree)) ? { parent: ptree, tree } : {};
+    // `with`: the cars folded before this one (CONTEXTUAL REFUSAL, #9700 m2); none: measured alone on the screen's base.
+    const before = (aboard || []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    const ids = SHA.test(ptree) && SHA.test(String(tree)) ? { parent: ptree, tree, ...(before.length ? { with: before } : {}) } : {};
     const record = (ok, why) => {
       const i = out.findIndex((v) => v.pr === car.pr && v.head === car.head && v.parent === ids.parent && v.tree === ids.tree);
       if (i >= 0) out.splice(i, 1);
@@ -2212,6 +2233,7 @@ export const excludeComment = (pr, train, why) => `merge-train: #${pr} left out 
  *  body already names this head is not posted again. Statuses are newest-wins, so they are posted every time. */
 export function postExclusions({ request, train, dropped = [], log = () => {} }) {
   for (const d of dropped || []) {
+    if (d.context === CUMULATIVE) { postContextual({ request, train, d, log }); continue; }
     if (!isExcludeWhy(d.why)) continue;
     let head = String(d.head || "");
     if (!head) {
@@ -2231,6 +2253,19 @@ export function postExclusions({ request, train, dropped = [], log = () => {} })
     const c = request(`issues/${d.pr}/comments`, { method: "POST", body: { body: `${note}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
     if (c?.error) log(`  (excluded comment on #${d.pr} not posted: ${c.error})`);
   }
+}
+/** The one comment a car refused only on the cumulative fold hears (CONTEXTUAL REFUSAL). Pure. */
+export const contextualComment = (pr, train, why) => `merge-train: #${pr} left out of train #${train} — ${why}.\n\nThis is the fold's context, not a failure of this PR alone: nothing on its head is marked failed, and the next train screens it again on the fold it then meets. If the cars before it land first and it stays red on the tip, that is the fix to make.`;
+/** One contextual comment per head (marker `contextual-head`), and NO gate status: another car's context never
+ *  becomes this head's failure. */
+function postContextual({ request, train, d, log }) {
+  const head = String(d.head || request(`pulls/${d.pr}`)?.json?.head?.sha || "");
+  const marker = head ? `<!-- contextual-head ${head} -->` : "";
+  const prev = request(`issues/${d.pr}/comments?per_page=100`);
+  if (marker && (Array.isArray(prev?.json) ? prev.json : []).some((c) => String(c?.body || "").includes(marker))) return;
+  const note = contextualComment(d.pr, train, d.why);
+  const c = request(`issues/${d.pr}/comments`, { method: "POST", body: { body: `${marker ? `${note}\n\n${marker}` : note}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
+  if (c?.error) log(`  (contextual comment on #${d.pr} not posted: ${c.error})`);
 }
 
 /** Push `head` as train/<stamp>-<cars> and open its PR with `land` + `train`; with `onto`, the SPECULATIVE stacked PR
