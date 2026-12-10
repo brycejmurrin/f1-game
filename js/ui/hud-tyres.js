@@ -9,24 +9,20 @@
 const HudTyres = (function () {
   "use strict";
 
-  // Band edges as fractions of T_WINDOW around optTemp (tyre-model.js).
-  // Inside ±0.55·window = working; below = cold; above = hot.
-  const BAND_FRAC = 0.55;
-
+  // Edges = tempGrip's full-grip ±T_WINDOW (#10306).
   /** cold | ok | hot from surface temp vs the compound's window. */
   function band(ts, opt, window) {
     if (!(ts > 0) || !(opt > 0) || !(window > 0)) return "ok";
     const d = ts - opt;
-    const half = window * BAND_FRAC;
-    if (d < -half) return "cold";
-    if (d > half) return "hot";
+    if (d < -window) return "cold";
+    if (d > window) return "hot";
     return "ok";
   }
 
   /** Band for TyreModel.info(player) — tempS/tempOpt/tempWindow. */
   function state(info) {
     if (!info || info.tempS == null || info.tempOpt == null) return "ok";
-    const win = info.tempWindow != null ? +info.tempWindow : 15;
+    const win = info.tempWindow != null ? +info.tempWindow : 18;
     return band(+info.tempS, +info.tempOpt, win);
   }
 
@@ -108,7 +104,7 @@ const HudTyres = (function () {
     return true;
   }
 
-  // BAND_FRAC / NAMES stay module-local — paint/label/band cover the chip API.
+  // NAMES stay module-local — paint/label/band cover the chip API.
   return { band, state, label, compoundChip, compactPlan, paint };
 })();
 Object.freeze(HudTyres);

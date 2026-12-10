@@ -602,3 +602,80 @@ test("forView: twins share one keyed decision per view, apart from the main view
   assert.equal(va.prev, va.share.prev);
   assert.deepEqual([va.band, va.bandTo, vb.band, vb.bandTo], [a.lod.band, a.lod.bandTo, b.lod.band, b.lod.bandTo]);
 });
+
+// ---- #10259: #10216 member 2 on TLX ----------------------------------------------------------------------------
+// The real cullPassInstances → _passBatch → _mirOf → cullInstances (lifted from tlx.js, three.js stubbed). On desktop
+// (_instPerPass) the mirror culls its own view batch: it must carry the batch's lod (banded like GLX's view, so the
+// tree twins do not both draw) and cull with LodSelect.forView's "mirror" history, never the main view's prev/share.
+function tlxMirRig({ perPass = true } = {}) {
+  const { ctx, batch } = tlxRig({}, { m: mirRow(), cellSize: 8 });
+  const tlx = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
+  const attr = (n) => ({ array: new Float32Array(n * 16), count: n, setUsage() {} });
+  Object.assign(ctx, {
+    _instPerPass: perPass, _softAdapter: false, isWebGPU: () => false, skipBatches: () => false,
+    _mirRenders: 0, _mirFreeze: false, _AI_ATTR: /^$/, unlitMat: {}, _instRegistry: [], _instAdd() {}, _instUsageOf: () => 0,
+    _instColorAttr: () => null, _aiMesh: null,
+    THREE: {
+      BufferGeometry: class { constructor() { this.attributes = {}; this.drawRange = {}; } setIndex() {} setAttribute() {} addGroup() {} },
+      InstancedMesh: class { constructor(g, m, n) { this.isInstancedMesh = true; this.instanceMatrix = attr(n); this.userData = {}; } },
+    },
+  });
+  vm.runInContext([fnSource(tlx, "function _mirOf(batch) {"), fnSource(tlx, "function _passBatch(batch) {"),
+    fnSource(tlx, "function cullPassInstances(batch, planes, opts) {"), "this.cullPass = cullPassInstances;"].join("\n"), ctx,
+  { filename: absSrc("js/render/three/tlx.js") });
+  const n = MIR_N;
+  batch.geo = { index: null, attributes: {}, drawRange: { start: 0, count: 36 }, groups: [] };
+  batch.imesh = { isInstancedMesh: true, userData: { tlxInstCap: n }, instanceMatrix: attr(n) };
+  const LS = ctx.LodSelect;
+  assert.equal(LS.attachOpts(batch, { lod: { model: "mesh:pine_lod0", count: n, level: 1, twin: true } }), "tree");
+  const calls = [];
+  ctx.LodSelect = { ...LS, select: (planes, cells, ks, aabb, eye, cd, fog, lod, v, reach) => {
+    const k = LS.select(planes, cells, ks, aabb, eye, cd, fog, lod, v, reach);
+    calls.push({ lod, view: v, ids: Array.from(ks.subarray(0, k)) });
+    return k;
+  } };
+  const main = (f) => {
+    ctx.frameEye = f.eye; ctx.frameCullDist = f.cullDist; ctx.frameCullFog = f.cullFog;
+    LS.viewOf(ctx._lodView, f.proj, 360);
+    ctx.cullPass(batch, ctx.Frustum.makeFrustumPlanes(f.viewProj));
+    return calls.at(-1);
+  };
+  const mirror = (f) => {
+    ctx._mirActive = true; ctx._mirEye = f.eye; ctx._mirCull = f.cullDist; ctx._mirFog = f.cullFog; ctx._mirRenders++;
+    try { ctx.cullPass(batch, ctx.Frustum.makeFrustumPlanes(f.viewProj)); } finally { ctx._mirActive = false; }
+    return calls.at(-1);
+  };
+  return { batch, main, mirror };
+}
+
+for (const perPass of [true, false]) {
+  const where = perPass ? "desktop (the mirror's own view batch)" : "mobile (the main batch)";
+  test(`TLX mirror pass, ${where}: banded, with its own band history`, () => {
+    const { batch, main, mirror } = tlxMirRig({ perPass });
+    const m = main(MAIN_A);
+    assert.equal(m.lod, batch.lod, "the main pass culls with the batch's own lod");
+    assert.ok(m.view && m.view.hPx > 0);
+    const r = mirror(MIRROR);
+    assert.equal(!!batch._mir, perPass, "desktop culls the mirror's view batch");
+    if (perPass) assert.equal(batch._mir.lod, batch.lod, "the view batch carries the batch's lod");
+    assert.equal(r.view, null, "the mirror passes no main-view px");
+    assert.equal(r.lod, batch.lod.views.mirror, "the mirror culls with forView's keyed history");
+    assert.ok(r.ids.length > 0, "the mirror still draws trees");
+    assert.equal(main(MAIN_B).lod, batch.lod, "the main view is restored after the mirror");
+  });
+
+  test(`TLX, ${where}: an interleaved mirror pass leaves the main band history and next pick unchanged`, () => {
+    const solo = tlxMirRig({ perPass });
+    solo.main(MAIN_A);
+    const want = solo.main(MAIN_B).ids;
+    const wantPrev = Array.from(solo.batch.lod.prev);
+    const mixed = tlxMirRig({ perPass });
+    mixed.main(MAIN_A);
+    const prevA = Array.from(mixed.batch.lod.prev), stamp = mixed.batch.lod.share.stamp;
+    mixed.mirror(MIRROR);
+    assert.deepEqual(Array.from(mixed.batch.lod.prev), prevA, "the mirror wrote none of the main view's prev");
+    assert.equal(mixed.batch.lod.share.stamp, stamp, "nor re-stamped the main view's share");
+    assert.deepEqual(mixed.main(MAIN_B).ids, want, "the main pick matches a run with no mirror");
+    assert.deepEqual(Array.from(mixed.batch.lod.prev), wantPrev);
+  });
+}

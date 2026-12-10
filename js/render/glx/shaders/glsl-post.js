@@ -183,7 +183,6 @@ uniform sampler2D uDepth;
 uniform mat4 uInvProj;
 uniform mat4 uProj;
 uniform vec3 uSunVS;     // sun direction in view space
-uniform vec2 uTexel;
 uniform float uStrength;
 uniform float uContact;  // contact-shadow strength (0 = off)
 uniform float uRadius;   // AO world-space sample reach (def 0.6)

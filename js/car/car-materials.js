@@ -39,6 +39,12 @@ const CarMaterials = (function () {
     oilslick: 60, frozen: 61, fluoro: 62, burnt: 63, alubare: 65, rawcarbon: 66, flovis: 67, carbonfade: 68, silverfade: 69,
     metalflop: 70, truematte: 71, pearlwhite: 72, jpsgold: 74, ghostpearl: 81, xirallic: 82, mystichrome: 83,
     midnightpurple: 84, ultrablack: 85 });
+  // Ids ride the vertex material channel; past VertexPack.MAT_SCALE (85, the top finish) qm() clamps silently. Throw.
+  function checkMatIds(table, ceil) {
+    for (const k in table) if (!(Number.isInteger(table[k]) && table[k] >= 0 && table[k] <= ceil)) throw new RangeError("CarMaterials: id " + k + "=" + table[k] + " outside 0.." + ceil);
+    return Math.max(0, ...Object.values(table));
+  }
+  if (typeof VertexPack !== "undefined") checkMatIds(Object.assign({}, SURFACES, FINISH_SURFACE), VertexPack.MAT_SCALE);
   const DARK   = [0.05, 0.05, 0.05];
   // Deeper resin base so the shader weave (CarMaterialShade.CARBON) reads at
   // garage and near-track distance instead of flat charcoal paint.
@@ -239,7 +245,7 @@ const CarMaterials = (function () {
   // Module-local only (finishPass / applyFinish / applyZones readers): applyZones,
   // PAINT_ZONES, ZONE_FINISH. No external js/ or test readers of the public names.
   return {
-    SURFACES, FINISH_SURFACE, FINISH_RESERVED, SHADE, finishOf,
+    SURFACES, FINISH_SURFACE, FINISH_RESERVED, SHADE, finishOf, checkMatIds,
     DARK, CARBON, VISOR, PANEL, TYRE, RIM, HUB, INTAKE, HALO, EXHAUST,
     TYRE_BAND, BRAKE_CALIPER,
     TCAM_IDS, tcamColour,

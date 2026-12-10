@@ -396,9 +396,12 @@ const Quali = (function () {
       let slow = 0;
       for (const r of rows) if (Number.isFinite(r.t) && r.t > slow) slow = r.t;
       for (const r of rows) if (!Number.isFinite(r.t)) { slow += 1; r.t = slow; r.noTime = true; }
-      rows.sort((a, b) => a.t - b.t);
+      // Round, then sort; a tie goes to the car number (#10309).
+      for (const r of rows) r.t = +r.t.toFixed(3);
+      const num = (r) => (r.car && r.car.num) || 0;
+      rows.sort((a, b) => a.t - b.t || num(a) - num(b) || (a.driverId < b.driverId ? -1 : a.driverId > b.driverId ? 1 : 0));
       const pole = rows[0].t;
-      rows.forEach((r, i) => { r.pos = i + 1; r.gap = +(r.t - pole).toFixed(3); r.t = +r.t.toFixed(3); });
+      rows.forEach((r, i) => { r.pos = i + 1; r.gap = +(r.t - pole).toFixed(3); });
       return rows;
     }
 

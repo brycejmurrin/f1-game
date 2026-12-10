@@ -2084,7 +2084,7 @@ const TrackDesigner = (function () {
     return true;
   }
   // BANK: the selected TURNS row (its span is the selection) banked at its
-  // apex — frac on the BUILT lap, the frame mesh.js bankingProfile paints in,
+  // apex — frac on the BUILT lap, the frame surface.js bankingProfile paints in,
   // widthM the corner's own length. The engine's re-seat snaps a loose zone to
   // the nearest apex; this one already sits on it.
   const lapDist = (a, b, L) => { const d = Math.abs(a - b) % L; return Math.min(d, L - d); };

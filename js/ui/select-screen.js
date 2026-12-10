@@ -70,14 +70,21 @@ const mountWarningHealth = () => {
     if (ok && !saveWarning.hidden && typeof SaveHealth !== "undefined") SaveHealth.mount(saveWarning, { store });
   });
 };
+// #10317 M3: a refused write the IndexedDB mirror committed comes back next launch.
+const saveWarningText = (reason, mirrored) => (mirrored
+  ? "Storage is full, but this device's backup copy has your progress; it comes back the next time the game opens"
+  : "Progress will be lost when this page closes or reloads") + (reason ? " (" + reason + ")." : ".");
+let warnReason = null;
 const showSaveWarning = (reason) => {
   if (!saveWarning) return;
-  saveWarning.hidden = false;
-  saveWarningDetail.textContent = "Progress will be lost when this page closes or reloads"
-    + (reason ? " (" + reason + ")." : ".");
-  sayOnce("Saving unavailable. Progress will be lost when this page closes or reloads.");
+  saveWarning.hidden = false; warnReason = reason;
+  const mirrored = !!(store.refusedMirrored && store.refusedMirrored());
+  saveWarningDetail.textContent = saveWarningText(reason, mirrored);
+  sayOnce(mirrored ? "Storage full. This device's backup copy has your progress." : "Saving unavailable. Progress will be lost when this page closes or reloads.");
   mountWarningHealth();
 };
+// The mirror commits after the warning shows: reword it then.
+if (store.onMirrorCommit) store.onMirrorCommit(() => { if (saveWarning && !saveWarning.hidden) showSaveWarning(warnReason); });
 const hideSaveWarning = () => {
   if (!saveWarning) return;
   saveWarning.hidden = true;

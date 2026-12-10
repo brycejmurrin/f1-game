@@ -175,8 +175,10 @@ const RaceSettings = (function () {
   function create(G, deps) {
     const {
       $, store, GAME_LAPS, TT_LAPS, scheduleFlybyTrack: flybyTrack, setCautionEnabled,
-      startRace, buildSelect, els, openGarage,
+      buildSelect, els, openGarage,
     } = G;
+    // Call-time lookup: Menus wraps G.startRace (hides the ctx-lost card) in either build order (#10320).
+    const startRace = (...a) => G.startRace(...a);
     // Every move of the circuit, weather or hour also keys the RACE! drive-out's garage exterior (#5660):
     // it was built for the menu's dry/default and rebuilt under the drive-out, which then showed none.
     const scheduleFlybyTrack = (settle) => {
@@ -193,7 +195,7 @@ const RaceSettings = (function () {
     if (typeof DamageHandling !== "undefined") DamageHandling.fromStore(store);   // #1578: the stored DAMAGE choice, default DISPLAY
     const isTimeTrial = () => G.session === "tt";
     const isChampionship = () => G.flow === "season" || G.flow === "career";
-    const sessionLaps = (n) => SeasonCal.lapsFor(n, G.season);   // what the green runs: a sprint divides (#6341)
+    const sessionLaps = (n) => (SeasonCal.lapsFor ? SeasonCal.lapsFor(n, G.season) : n);   // what the green runs: a sprint divides (#6341)
     // gridFromQuali is game.js's own predicate (deps), the one startRace() reads: a copy here dropped the
     // real-race check, so GO on a Data Hub JUMP IN opened #quali when startRace() would not (#6545 D1).
     // The one flow whose setup is remembered: a solo one-off GP. Time trial
@@ -340,7 +342,7 @@ const RaceSettings = (function () {
         const team = typeof Teams !== "undefined" && Teams.LIST[fixed ? SessionPhys.standardTeamIndex() : G.teamIdx];
         const car = team && (fixed ? team.name + " works car" : team.name);
         summary.textContent = [daily && daily.day, track && track.name, car,
-          G.raceLaps + " LAPS", String(G.raceWeather).toUpperCase(), daily && daily.tod.toUpperCase()].filter(Boolean).join(" · ");
+          sessionLaps(G.raceLaps) + " LAPS", String(G.raceWeather).toUpperCase(), daily && daily.tod.toUpperCase()].filter(Boolean).join(" · ");
       }
     }
 

@@ -77,7 +77,8 @@ top-down and stops at the first row the counts refuse; the status page prints th
    pace", wins; quote the admit line back once).
 4. **Hunters**: fewer than 20 open batches, on a slice no recent hunt covered; at most 2 a cycle.
 5. **Gardener**: one survey a night, under 20 batches and nothing red (§Roles).
-6. **Planner**: hunt staging issues pile up un-batched, or fewer than 10 batches are left; one.
+6. **Planner**: hunt staging issues pile up un-batched, or fewer than 10 batches are left; one. Its spec is
+   `brief.mjs spec --planner --issue <staging n>` (role `planner`, read-only, intake cap from the open `batch` count).
 7. **Surveyor**: a UI PR merged since the last screenshot gallery; one.
 8. **Architect**: only on request, for a systemic problem seen in more than one bug; read-only, ending in batch rows.
 9. **Nothing new** at 30+ open batches (the D-059 intake pause).

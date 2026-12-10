@@ -551,9 +551,9 @@ test("pace calls: manage a set short of the flag, push one with laps to spare an
   const planned = { planned: true };
   assert.match(line({ ...planned, setLaps: 4, stintLeft: 7, lapsToStop: null }), /^MANAGE THE TYRES — 7 LAPS TO THE FLAG/);
   assert.equal(line({ ...planned, setLaps: 7, stintLeft: 7, lapsToStop: null }), "", "a set that reaches the flag needs no managing");
-  assert.match(line({ ...planned, setLaps: 12, stintLeft: 5, lapsToStop: 5, ahead: "PIA", aheadGap: 0.8 }), /^TYRES ARE GOOD — PUSH, PIA IS 0\.8s AHEAD$/);
-  assert.equal(line({ ...planned, setLaps: 12, stintLeft: 5, lapsToStop: 5 }), "", "nobody to push for: silence");
-  assert.equal(line({ ...planned, setLaps: 6, stintLeft: 5, lapsToStop: 5, ahead: "PIA", aheadGap: 0.8 }), "", "not enough spare to push");
+  assert.match(line({ ...planned, setLaps: 12, stintLeft: 6, lapsToStop: 5, ahead: "PIA", aheadGap: 0.8 }), /^TYRES ARE GOOD — PUSH, PIA IS 0\.8s AHEAD$/);
+  assert.equal(line({ ...planned, setLaps: 12, stintLeft: 6, lapsToStop: 5 }), "", "nobody to push for: silence");
+  assert.equal(line({ ...planned, setLaps: 6, stintLeft: 6, lapsToStop: 5, ahead: "PIA", aheadGap: 0.8 }), "", "not enough spare to push");
   // No plan, no pace call: the plan is what says a stop is still coming.
   assert.equal(line({ setLaps: 4, stintLeft: 7, lapsToStop: null }), "");
 });
@@ -765,6 +765,30 @@ test("laps to the flag on the grid side of the line count the race, not one more
     c.lap = lap;
     assert.equal(eng.senseOf(c).stintLeft, 5, "lap " + lap + " of a 5-lap race");
   }
+});
+
+// #10306 S2: the stop is at the END of lap nextAt (BOX BOX BOX at lapsToStop 0), so the laps still to run on
+// the set count this lap too, exactly as the no-plan branch's lapsTarget - lap + 1 does.
+test("stintLeft with a plan counts the stop lap: a stop at the end of lap 10, on lap 8, is 3 laps", () => {
+  const P = sessionFor({ laps: 25 });
+  const c = carOn(P.tyres, { life: 0.7, lap: 5 });   // carOn: lap 8
+  c.pitPlan = { stops: 1, seq: ["medium", "hard"], stints: [10, 15], lapsAt: [10] };
+  c.pitStops = 0;
+  P.G.cars = [c];
+  const sp = P.eng.senseOf(c);
+  assert.equal(sp.lapsToStop, 2, "10 - 8");
+  assert.equal(sp.stintLeft, 3, "laps 8, 9 and 10 are still run on this set");
+  const N = sessionFor({ laps: 10 });
+  const d = carOn(N.tyres, { life: 0.7, lap: 5 });
+  N.G.cars = [d];
+  const sn = N.eng.senseOf(d);
+  assert.equal(sn.stintLeft, 3, "no plan: lapsTarget 10 - lap 8 + 1");
+  // Equal laps left, equal pace calls: PUSH fires at the same set life on both branches.
+  for (let setLaps = 0; setLaps <= 10; setLaps++) {
+    const push = (st) => /PUSH/.test(line({ planned: true, setLaps, stintLeft: st, lapsToStop: 2, ahead: "PIA", aheadGap: 0.8 }));
+    assert.equal(push(sp.stintLeft), push(sn.stintLeft), "push at setLaps " + setLaps);
+  }
+  assert.equal(line({ planned: true, setLaps: 1, stintLeft: sn.stintLeft, lapsToStop: null }).startsWith("MANAGE THE TYRES — 3 LAPS"), true);
 });
 
 test("the threat gap floors our speed at 0.26 x vTop, not 1 m/s (#6611 RW5)", () => {
