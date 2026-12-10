@@ -349,6 +349,7 @@ const StintDrill = (function () {
     r.sim.cancel();
     r.picks = [];
     r.results = [];
+    r.why = null;   // a failure's reason belongs to that attempt; state().why must not outlive it (#10372)
     try { startRound(0); } catch (e) { failed(r, "Could not restart: " + (e && e.message || e)); }
     return true;
   }
