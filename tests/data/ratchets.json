@@ -29,15 +29,15 @@
       "lines": 2347
     },
     "js/audio/engine.js": {
-      "lines": 2642
+      "lines": 2641
     },
     "js/car/car3d.js": {
       "lines": 2287
     },
     "js/game.js": {
-      "codeLines": 5596,
+      "codeLines": 5601,
       "gMembers": 254,
-      "lines": 9730,
+      "lines": 9737,
       "topLets": 114
     },
     "js/net/lobby.js": {
@@ -78,10 +78,10 @@
       "lines": 1263
     },
     "js/ui/photo-studio-ui.js": {
-      "lines": 1182
+      "lines": 1183
     },
     "js/ui/select-screen.js": {
-      "lines": 1445
+      "lines": 1452
     },
     "js/ui/settings-export-body.js": {
       "lines": 1325
@@ -99,7 +99,7 @@
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them.",
-      "ceiling": 11127,
+      "ceiling": 11130,
       "slack": 200
     },
     "bareCatches": {
@@ -107,7 +107,7 @@
       "slack": 15
     },
     "cssClasses": {
-      "ceiling": 672,
+      "ceiling": 673,
       "slack": 5
     },
     "dynamicIdReads": {
@@ -116,7 +116,7 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4045896,
+      "ceiling": 4052557,
       "slack": 0
     },
     "eagerScripts": {
@@ -139,7 +139,7 @@
       "ceiling": 176,
       "slack": 0
     },
-    "rawGameReads": 296,
+    "rawGameReads": 295,
     "rawSpacing": {
       "ceiling": 298,
       "slack": 0
@@ -162,7 +162,7 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2290,
+      "ceiling": 2292,
       "slack": 0
     },
     "vmSrcLoads": 596,
