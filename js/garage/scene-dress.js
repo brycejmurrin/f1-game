@@ -54,7 +54,7 @@ function boardInfo(team, getParts, driverIdx, ctx) {
     const base = GarageExperience.statsOf(team) || { speed: 85, accel: 85, cornering: 85, braking: 85 };
     const stats = Parts.STAT_KEYS.map((k) => {
       const b = base[k.key] || 75;
-      const value = Math.round(Parts.displayStat(b * pm[k.key]));
+      const value = Parts.roundedStat(b * pm[k.key]);
       return { value, delta: value - b };
     });
     const spec = Parts.CATALOG.map((cat) => {
@@ -289,8 +289,7 @@ function paintBoards(cv, team, liv, info) {
     ctx.fillText(title, R.x + 18, R.y + 23);
     ctx.textAlign = "center";
   };
-  // STATS — the same four numbers the panel quotes, from the same curve
-  // (Parts.displayStat), so the wall and the panel can never disagree.
+  // STATS — the same four figures the panel projects with Parts.roundedStat.
   panel(D_STATS, "CAR PERFORMANCE");
   const keys = Parts.STAT_KEYS;
   for (let i = 0; i < keys.length; i++) {

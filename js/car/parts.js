@@ -1011,6 +1011,8 @@ const Parts = (function () {
     return STAT_KNEE + (STAT_CAP - STAT_KNEE) * (1 - Math.exp(-(raw - STAT_KNEE) / STAT_KNEE_SCALE));
   }
 
+  function roundedStat(raw) { return Math.round(displayStat(raw)); }
+
   // The { lo, hi } range one stat multiplier spans across a category's options
   // (an absent multiplier is 1), and where a value sits in it, 0..1.
   function statSpan(catId, key) {
@@ -1082,7 +1084,7 @@ const Parts = (function () {
     CATALOG, DEFAULTS, FACTORY_PRESETS, VISUAL_FIELD_REGISTRY, BUDGET, LOD,
     resolveSetup, isOptionAvailable, ownId, ownIdOf,
     getFactorySetup, factoryKey,
-    getMods, playerMods, worksMods, RESERVE, freeBudget, getCost, getVisualTiers, statMult, displayStat, STAT_KEYS, aeroLoad, ersProfile, tread, RH_GAIN,
+    getMods, playerMods, worksMods, RESERVE, freeBudget, getCost, getVisualTiers, statMult, displayStat, roundedStat, STAT_KEYS, aeroLoad, ersProfile, tread, RH_GAIN,
     setLegality, legalityKey, legality,
   };
 })();
