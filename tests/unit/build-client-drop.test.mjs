@@ -281,6 +281,7 @@ function readyPage({ adopt = () => true } = {}) {
     ApexRoster: { TRACK_VM: ["fixture-track-a.js"], TRACK_WORKER_EXTRA: [] },
     Log: { warn: (_ns, m) => warns.push(m), info() {} },
     Tracks: { LIST: [{ id: "spa" }, def], adoptPreviewCenterline: (d, t) => { adopted.push([d.id, t]); return adopt(d, t); } },
+    performance: { now: () => 0 },   // frozen: the whole ANSWER_MS budget is left after init
     // Manual clock: every cap is fired by the test, not waited for.
     setTimeout: (fn, ms) => { timers.push({ fn, ms, live: true }); return timers.length; },
     clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].live = false; },
@@ -449,4 +450,64 @@ test("an UpdateCheck without blocksLazyLoad leaves the worker path as it was", (
   const { client, workers } = page({ UpdateCheck: {} });
   assert.ok(client.spawn());
   assert.equal(workers.length, 1);
+});
+
+// ---- session failure memory (#10717 R1) -------------------------------------
+// A deterministic init failure (a TRACK_VM syntax error, CSP refusing the worker) must not be
+// paid again on every build: after 2 worker faults spawn() answers null until set(true).
+function failingPage() {
+  let made = 0;
+  class InitFails {
+    constructor() { made++; }
+    postMessage(m) { if (m.type === "init") queueMicrotask(() => this.onmessage({ data: { type: "error", message: "SyntaxError" } })); }
+    terminate() {}
+  }
+  const p = page({ Worker: InitFails, queueMicrotask });
+  return { ...p, made: () => made };
+}
+
+test("two init failures switch the worker off for the session: the third build spawns nothing", async () => {
+  const { client, made, warns } = failingPage();
+  assert.equal(await client.build(0, def, opts, gfx, null), null);
+  assert.equal(await client.build(0, def, opts, gfx, null), null);
+  assert.equal(made(), 2);
+  assert.equal(client.spawn(), null, "spawn() refuses once the cap is reached");
+  const third = client.build(0, def, opts, gfx, null);
+  assert.equal(client.busy(), true, "build() is out until its microtask resolves");
+  assert.equal(await third, null, "the caller builds in steps");
+  assert.equal(made(), 2, "no third Worker: init is not awaited again");
+  assert.equal(warns.filter((m) => /off for this session/.test(m)).length, 1, "said once");
+});
+
+test("set(true) clears the failure memory; turned-off and superseded drops never count", async () => {
+  const { client, made } = failingPage();
+  await client.build(0, def, opts, gfx, null);
+  await client.build(0, def, opts, gfx, null);
+  assert.equal(client.spawn(), null);
+  client.set(true);
+  assert.equal(made(), 3, "BUILD IN BACKGROUND switched on again spawns afresh");
+  // A healthy worker turned off and on many times never trips the cap.
+  const ok = page();
+  for (let i = 0; i < 4; i++) { ok.client.set(true); ok.client.set(false); }
+  ok.client.set(true);
+  assert.ok(ok.client.spawn(), "voluntary drops do not count as failures");
+});
+
+test("a worker that comes up resets the count: only faults in a row trip the cap", async () => {
+  const made = [];
+  let failInit = true;
+  class Flaky {
+    constructor() { this.fail = failInit; made.push(this); }
+    postMessage(m) {
+      if (m.type === "init") queueMicrotask(() => this.onmessage({ data: this.fail ? { type: "error", message: "flaky" } : { type: "ready" } }));
+    }
+    terminate() {}
+  }
+  const { client } = page({ Worker: Flaky, queueMicrotask });
+  assert.equal(await client.build(0, def, opts, gfx, null), null, "fault 1: init error");
+  failInit = false;
+  assert.equal(await client.spawn(), true, "a healthy worker comes up");
+  made.at(-1).onerror({ message: "crash" });   // fault 2 overall, but the first since the good init
+  assert.ok(client.spawn(), "the ready cleared the count: the worker may spawn again");
+  assert.equal(made.length, 3);
 });
