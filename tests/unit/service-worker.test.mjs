@@ -310,6 +310,43 @@ test("GLX fallback is required and deferred scripts use the runtime build pin", 
   assert.equal(broken.skipped, 0, "missing offline fallback must not activate a new worker");
 });
 
+// #10266: the required renderer set comes from the manifest, whatever directory a member lives in. Every
+// DEFERRED.webgl2 member and every DEFERRED.three member outside TLX's own js/render/three/ (lod-select,
+// soft-waiters) is cached under its loader pin, and a miss on any ONE of them fails the install: no SETTLED,
+// no offline-status claiming a complete core.
+test("every GLX and shared renderer DEFERRED member is required: one miss leaves the generation unsettled", async () => {
+  const { DEFERRED } = createRequire(import.meta.url)("../../tools/manifest.cjs");
+  const expected = [...new Set([...DEFERRED.webgl2, ...DEFERRED.three.filter((f) => !f.startsWith("js/render/three/"))])];
+  const shared = expected.filter((f) => !/^js\/render\/(glx|three)\//.test(f));
+  assert.deepEqual(["js/render/shared/lod-select.js", "js/render/shared/soft-waiters.js"].filter((f) => !shared.includes(f)), [],
+    "the manifest still routes the shared helpers through DEFERRED");
+  const ordinary = installFetch(), paths = [];
+  const h = createHarness({ fetchImpl: async (request) => {
+    const u = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+    paths.push(u.pathname + u.search);
+    return ordinary(request);
+  } });
+  await h.lifecycleEvent("install").done();
+  const current = h.stores.get("apex26-321");
+  const status = await current.get(`${ORIGIN}/__apex_offline_status__`).clone().json();
+  for (const f of expected) {
+    const hit = paths.find((p) => p.startsWith(`/${f}?`));
+    assert.ok(hit && hit.endsWith("?v=321"), `${f} fetched under the loadBackendScripts pin`);
+    assert.ok(current.has(ORIGIN + hit), `${f} cached under ${hit}`);
+  }
+  assert.deepEqual(expected.filter((f) => !status.required.includes(f + "?v=321")), [], "each is in the install's required set");
+  for (const f of shared) {
+    const broken = createHarness({ fetchImpl: (request) => {
+      const u = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+      return u.pathname === `/${f}` ? Promise.resolve(new Response("missing", { status: 404 })) : ordinary(request);
+    } });
+    await assert.rejects(broken.lifecycleEvent("install").done(), undefined, `a ${f} miss must fail the install`);
+    assert.equal(broken.skipped, 0, `a ${f} miss must not activate the new worker`);
+    const gen = broken.stores.get("apex26-321");
+    assert.ok(!gen || !gen.has(`${ORIGIN}/__apex_install_settled__`), `a ${f} miss must not write SETTLED`);
+  }
+});
+
 test("the background install pool fetches race-entry bundles before circuits + scenery, at low priority (#4219 A)", async () => {
   const ordinary = installFetch(), calls = [];
   const h = createHarness({ fetchImpl: async (request, init) => {

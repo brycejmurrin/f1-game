@@ -15,6 +15,7 @@ import { loadGroups } from "../gen/gen-test-groups.mjs";
 import { DEPLOY_BRANCH, selectionReceipt, G_CONTRACT, ROSTER_MANIFEST, coupledTests } from "./pick-tests.mjs";
 import { TRACKED, circuitsOf, circuitsTouched, isDocsOnly } from "./select-specs.mjs";
 import { DOCS_FAST_TEST_FILES } from "./docs-fast-tests.mjs";
+import { readImpactPins, pinKeyMatches } from "../lib/impact-map.mjs";
 import { TOOLING_FAST_FILES, TIMINGS_FILE, loadTimings, shardsCoveringFiles, topicalPool, RATCHET_FRAGMENT, isPlanNeutralData }
   from "./lib/node-floor.mjs";
 
@@ -135,6 +136,25 @@ export function buildToolingFastPinIndex(files = TOOLING_FAST_FILES, root = ROOT
     }
   }
   return map;
+}
+
+/** A unit-test target in tests/data/impact-map.d (any row of a key: `narrow`, `build`, a symbol name …). */
+const IMPACT_UNIT_PIN_RE = /^tests\/unit\/[^/]+\.test\.[cm]?js$/;
+let _impactFragments = null;
+
+/** The unit tests the authored impact-map pins name for the changed paths (deep-test-truth R1: the browser selector
+ *  read these pins, the unit floor never did, so editing a pinned source skipped its pinned unit test).
+ *  `fragments` (readImpactPins' shape) is injectable for tests. */
+function impactUnitPins(changed, fragments) {
+  const frags = fragments || (_impactFragments ||= readImpactPins());
+  const hit = new Set();
+  for (const pins of frags) {
+    for (const [key, row] of Object.entries(pins)) {
+      if (!changed.some((f) => pinKeyMatches(key, String(f).replace(/\\/g, "/")))) continue;
+      for (const t of Object.values(row).flat()) if (IMPACT_UNIT_PIN_RE.test(t)) hit.add(t);
+    }
+  }
+  return [...hit].sort();
 }
 
 function pinIndex() {
@@ -930,6 +950,7 @@ function selectFloorChanged(changed, opts = {}) {
       if (poolSet.has(norm)) keep.add(norm);
       walkPins(norm, index, (t) => { if (poolSet.has(t)) keep.add(t); });
     }
+    for (const t of impactUnitPins(changed, opts.impactPins)) if (poolSet.has(t)) keep.add(t);
     return pool.filter((f) => keep.has(f));
   };
   // `changed` is the real diff size on EVERY path (it used to exist only on `empty`/`matched`, so a whole-floor
@@ -1098,6 +1119,7 @@ function selectFloorChanged(changed, opts = {}) {
     if (norm.startsWith("css/")) for (const t of [...allFiles, ...pool]) if (CSS_SCAN_TEST_RE.test(t)) selected.add(t);
     if (norm.startsWith("css/")) for (const t of opts.cssScanners || (opts.allFiles ? [] : cssTreeScanners())) selected.add(t);
     walkPins(norm, index, (t) => selected.add(t));
+    for (const t of impactUnitPins([norm], opts.impactPins)) selected.add(t);
     if (/^tools\/ci\/tooling-fast\.mjs$/.test(norm)) selected.add("tests/unit/tooling-fast-runner.test.mjs");
   }
 
