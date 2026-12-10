@@ -517,7 +517,15 @@ test("a full tank wears the tyre faster than an empty one", () => {
   for (let i = 0; i < 200; i++) { s.update(full, 1); s.update(empty, 1); }
   assert.ok(full.tyreWear > empty.tyreWear,
     `a full tank (${full.tyreWear.toFixed(4)}) must wear more than an empty one (${empty.tyreWear.toFixed(4)})`);
-  assert.ok(full.tyreWear / empty.tyreWear < 1 + T.FUEL_LOAD + 1e-6, "and by no more than the stated fraction");
+  // The stated load is a LITERAL (+22 % on a full tank, tyre-model.js header),
+  // not T.FUEL_LOAD: a bound derived from the constant it checks follows the
+  // constant wherever it drifts (#10442). The empty car is on its last lap, so
+  // it still carries 1/20 of a load: 1.22 / (1 + 0.22 / 20).
+  assert.ok(Math.abs(T._t.fuelFrac(full, 20) - 1) < 1e-12 && Math.abs(T._t.fuelFrac(empty, 20) - 1 / 20) < 1e-12,
+    "the two cars carry a full load and one lap of fuel");
+  const ratio = full.tyreWear / empty.tyreWear, want = 1.22 / (1 + 0.22 / 20);
+  assert.ok(Math.abs(ratio - want) < 0.01,
+    `a full tank wears ${ratio.toFixed(4)}x an empty one; the stated +22 % load gives ${want.toFixed(4)}x`);
 });
 
 test("fuel runs from a full tank at the start to empty at the flag", () => {
