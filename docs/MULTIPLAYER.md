@@ -97,7 +97,7 @@ the `["OK", id, false, why]` and `["CLOSED", subId, why]` frames first-hand
 and report `all_rejected` (advisory — the room keeps running) once every live
 relay has refused. Measured on hardware when `RELAYS` (nostr.js) held six: all healthy,
 wellorder answering "blocked: spam not permitted", both players on spinners. The list now
-has seven relays (`js/net/nostr.js`) and still includes wellorder.
+has five relays (`js/net/nostr.js`); wellorder and oxtr were dropped 2026-11-20 (#5989).
 Pick relays with tools/net/nostr-probe.mjs — which tests the only criterion
 that decides this, whether a relay accepts an ephemeral event from an UNKNOWN
 pubkey — never by reputation or uptime
@@ -243,7 +243,7 @@ clock sync (NTP-style; keeps the LOWEST-RTT sample, since a slow reply is a
 queued reply and queuing is pure error), packet routing, typed JSON events,
 and a heartbeat, so an abandoned car can be handed back to the AI instead of
 standing still on track. A PONG is a clock sample only if it echoes an
-outstanding ping's id AND that ping's own t0 (the last eight sent are kept,
+outstanding ping's id AND that ping's own t0 (the last 64 sent are kept,
 each answered once) — the echoed t0 is what every peer timestamp is converted
 through, and it used to be taken on trust. A gap between pumps longer than
 `stallForgiveMs` is forgiven as OUR stall — except while `document.hidden`,
