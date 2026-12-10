@@ -282,7 +282,10 @@ window.ScreenPlacement = (function () {
         }
       }
       if (fields.height) declarations.push('height:' + safeSize(fields.height, z, 'vh', fields.scale), 'overflow:auto');
-      if (fields.scale) declarations.push('scale:' + fields.scale);
+      if (fields.scale) {
+        declarations.push('scale:' + fields.scale);
+        if (id === "carsetup" && region === "camera") declarations.push('--cs-placement-scale:' + fields.scale);
+      }
       const scope = ':is(' + target + ')';
       if (fields.textSize) {
         declarations.push('--arrange-text-size:' + fields.textSize);

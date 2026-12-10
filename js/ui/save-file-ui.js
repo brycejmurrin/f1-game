@@ -65,14 +65,16 @@ function button(ui, cancel) {
     };
     const parts = Object.entries(r?.sections || {}).flatMap(([name, result]) =>
       result?.sections ? Object.entries(result.sections).map(([key, value]) => outcome(key, value)) : [outcome(name, result)]);
-    const skipped = (r?.rows || []).map(row => "Skipped " + (row.key || labels[row.section] || row.section || "file") + " (" + row.reason + ").");
-    const summary = parts.concat(skipped).filter(Boolean).join(" ");
-    const partial = !!(r?.applied && r?.failed);
+    const details = (r?.rows || []).map(row => (row.status === "failed" ? "Could not save " : "Skipped ") + (row.key || labels[row.section] || row.section || "file") + " (" + row.reason + ").");
+    const summary = parts.concat(details, r?.sections?.settings?.reason).filter(Boolean).join(" ");
+    const reloadNeeded = !!(r?.sections?.settings?.sections?.preferences?.applied || r?.sections?.garage?.applied || r?.sections?.career?.applied);
+    const partial = reloadNeeded && !!r?.failed;
     ui.reloadOffer(partial);
     receipt("Restore result: " + (summary || r?.reason || "No changes.") +
       (partial ? " Reload to use saved changes." : ""), !!r?.applied);
     if (!r?.ok || r.failed) { flash(b, label, "SEE RESTORE RESULT", 3200); return; }
     if (!r.applied) { flash(b, label, "NO CHANGES", 2200); return; }
+    if (!reloadNeeded) { flash(b, label, `${r.applied} APPLIED`, 3200); return; }
     b.textContent = "RELOADING SAVED CHANGES…";
     ui.reloading = true; b.disabled = true;
     setTimeout(() => { try { location.reload(); } catch (_) { /* file:// */ } }, 600);

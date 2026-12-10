@@ -866,6 +866,9 @@ test("dock touch labels keep an 11 CSS-px painted floor under --hud-z-dock", () 
   assert.match(String(tapFont), /var\(--touch-label-z/, "tap labels divide the floor by dock zoom");
   assert.doesNotMatch(String(tapFont), /\bwidth\b|\bheight\b/, "the font rule does not restyle hit boxes");
 
+  assert.equal(decl(ov, ".dock :is(#btn-boost, #btn-ot)", "--touch-label-floor", land),
+    "calc(12px / var(--control-scale, 1))", "Boost and OT compensate for per-button zoom before dock zoom");
+
   const holdFont = decl(ov, /body:not\(\.desktop\) \.dock \.pedal/, "font-size", land);
   assert.match(String(holdFont), /max\(/);
   assert.match(String(holdFont), /var\(--touch-label-floor\)/);

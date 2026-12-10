@@ -571,16 +571,20 @@ test("HUD prefs pin: summary text, compact overlay, coercion and storage for eve
     }
     assert.ok(metrics, "the VM shell has #game-metrics");
     assert.deepEqual(seen.map((s) => s.replace(/<span data-fold="(\w+)">([^<]*)<\/span>/g, "$1:$2")), [
-      "k:HUD|on:ON|val:BROADCAST|val:FULL|on:MAP|on:GAPS|on:MIRROR",
-      "k:HUD|on:ON|val:BROADCAST|val:COMPACT|on:MAP|on:GAPS|on:MIRROR",
-      "k:HUD|on:ON|val:BROADCAST|val:TIMING|on:MAP|on:GAPS|on:MIRROR",
-      "k:HUD|on:ON|val:MINIMAL|val:TIMING|on:MAP|on:GAPS|on:MIRROR",
-      "k:HUD|on:ON|val:MINIMAL|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR",
-      "k:HUD|on:ON|val:MINIMAL|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR",
-      "k:HUD|on:ON|val:STANDARD|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR",
-      "k:HUD|on:ON|val:STANDARD|val:FULL|off:NO MAP|on:GAPS|on:MIRROR",
-      "k:HUD|on:ON|val:STANDARD|val:FULL|on:MAP|on:GAPS|on:MIRROR",
-      "k:HUD|on:ON|val:STANDARD|val:FULL|on:MAP|off:NO GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:BROADCAST|val:FULL|on:MAP|on:GAPS|on:MIRROR AUTO",
+      "k:HUD|on:ON|val:BROADCAST|val:COMPACT|on:MAP|on:GAPS|on:MIRROR AUTO",
+      "k:HUD|on:ON|val:BROADCAST|val:TIMING|on:MAP|on:GAPS|on:MIRROR AUTO",
+      "k:HUD|on:ON|val:MINIMAL|val:TIMING|on:MAP|on:GAPS|on:MIRROR AUTO",
+      "k:HUD|on:ON|val:MINIMAL|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR AUTO",
+      "k:HUD|on:ON|val:MINIMAL|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR AUTO",
+      "k:HUD|on:ON|val:STANDARD|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR AUTO",
+      "k:HUD|on:ON|val:STANDARD|val:FULL|off:NO MAP|on:GAPS|on:MIRROR AUTO",
+      "k:HUD|on:ON|val:STANDARD|val:FULL|on:MAP|on:GAPS|on:MIRROR AUTO",
+      "k:HUD|on:ON|val:STANDARD|val:FULL|on:MAP|off:NO GAPS|on:MIRROR AUTO",
     ]);
+    for (const [mode, label] of [["on", "MIRROR ON"], ["off", "NO MIRROR"], ["auto", "MIRROR AUTO"]]) {
+      S.MirrorPass.instance().setMode(mode);
+      assert.ok(sum().endsWith(label + "</span>"), "mirror policy " + mode);
+    }
   } finally { g.close(); }
 });

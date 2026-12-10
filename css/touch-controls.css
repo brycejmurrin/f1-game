@@ -642,6 +642,9 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
      base size and grows with BUTTON SIZE. */
   body:not(.desktop) .dock .steerbtn,
   body.desktop .dock .steerbtn { font-size: max(calc(var(--hold) * 0.3), calc(var(--touch-label-floor) / var(--touch-label-z, 1))); }
+  /* The dock font rule compensates for its fit zoom. These two labels also
+     compensate for the button's own zoom to keep 12 painted px in short Safari. */
+  .dock :is(#btn-boost, #btn-ot) { --touch-label-floor: calc(12px / var(--control-scale, 1)); }
   /* HELD CONTROLS RIDE HIGHER THAN TAPPED ONES. The pedals, the shift column
      and the steering arrows are what a thumb rests on for a whole lap, so they
      sit a little up from the screen edge where the thumb actually lands; the

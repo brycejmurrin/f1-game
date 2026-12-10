@@ -151,7 +151,7 @@ const SetupPresets = (function () {
       const result = apply(o.store, o.teamId, pending); feedback(result, "Mechanical setup applied"); disarm(); if (result.ok && o.refresh) o.refresh();
     });
     const deleteButton = button("DELETE SETUP", () => {
-      if (!deleting || deleting.id !== pick.value) { pending = null; applyButton.textContent = "PREVIEW APPLY"; differences.replaceChildren(); deleting = { id: pick.value, revision: o.store.keyRevision ? o.store.keyRevision(key(o.teamId)) : null }; deleteButton.textContent = "CONFIRM DELETE"; note.textContent = "Delete this saved preset? Your fitted mechanical setup stays as it is."; return; }
+      if (!deleting || deleting.id !== pick.value) { disarm(); deleting = { id: pick.value, revision: o.store.keyRevision ? o.store.keyRevision(key(o.teamId)) : null }; deleteButton.textContent = "CONFIRM DELETE"; note.textContent = "Delete this saved preset? Your fitted mechanical setup stays as it is."; return; }
       const result = remove(o.store, o.teamId, deleting.id, deleting.revision); feedback(result, "Saved setup deleted"); disarm(); render();
     });
     pick.onchange = () => { disarm(); applyButton.disabled = deleteButton.disabled = !pick.value; };

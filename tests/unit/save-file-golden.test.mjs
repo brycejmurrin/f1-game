@@ -468,6 +468,46 @@ test("preview: every legacy format and Bryce's live export preview their section
   assert.deepEqual(bad.skipped, [{ section: "career", key: "career.driver.1", reason: "newer-version" }]);
 });
 
+test("settings preview counts the entries in the file before migration or device exclusions", async () => {
+  const h = await boot();
+  const file = { format: "apex26-settings-v1", mode: "changes", device: { desktop: false },
+    settings: { appearance: { motion: "reduce" }, steering: { steerSchema: 5 },
+      display: { resSchema: 2 }, metrics: { metrics: "0" } } };
+  const rd = h.SF.read(file);
+  const preview = h.SF.preview(rd).sections[0];
+  assert.equal(preview.count, 4);
+  assert.equal(preview.text, "4 settings entries in file (changed only)");
+  const result = h.settings(file);
+  assert.equal(result.applied, 1);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.failed, 0);
+  assert.deepEqual(result.rows, [{ section: "settings", key: "metrics", reason: "device-local" }]);
+});
+
+test("both restore doors retain failed preference rows and successfully restored independent sections", async () => {
+  const h = await boot();
+  const file = { format: "apex26-settings-v1", settings: { audio: { music: true } } };
+  const set = h.store.set.bind(h.store);
+  h.store.set = (key, value) => key === "music" ? false : set(key, value);
+  const refused = h.settings(file);
+  assert.equal(refused.ok, false);
+  assert.equal(refused.failed, 1);
+  assert.equal(refused.applied, 0);
+  assert.equal(refused.rows[0].key, "music");
+  assert.equal(refused.rows[0].status, "failed");
+  assert.ok(refused.reason);
+
+  const combined = h.SF.write({ settings: file, garage: fixture("garage-v1.json") });
+  assert.equal(combined.ok, true);
+  const partial = h.SF.apply(h.SF.read(combined.file), { G: h.G });
+  assert.equal(partial.ok, true);
+  assert.equal(partial.failed, refused.failed);
+  assert.equal(partial.applied, partial.sections.garage.applied);
+  assert.ok(partial.applied > 0);
+  assert.deepEqual(plain(partial.rows), refused.rows);
+  assert.equal(partial.reason, refused.reason);
+});
+
 test("LOAD FILE applies a career-backup-v1 file through the career writer, the same six slots", async () => {
   const file = fixture("career-backup-v1.json");
   const h = await boot();

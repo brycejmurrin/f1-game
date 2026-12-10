@@ -203,6 +203,8 @@ const SaveFile = (function () {
   const ENVELOPE_CAP = MAX_BYTES;   // one file, the settings file's cap; each section also meets its own
   const jsonBytes = (v) => { try { return byteSize(JSON.stringify(v)); } catch (_) { return Infinity; } };
 
+  const settingsEntryCount = groups => Object.values(isObj(groups) ? groups : {}).reduce(
+    (total, group) => total + (isObj(group) ? Object.keys(group).length : 0), 0);
   function read(input) {
     let f = input, bytes = null;
     if (typeof input === "string") {
@@ -225,6 +227,7 @@ const SaveFile = (function () {
     } else return { ok: false, reason: "wrong-format" };
     return { ok: true, format: f.format, legacy: f.format !== FORMAT, kind: out.kind, teamIdentity: !!out.teamIdentity,
       exportedAt: str(f.exportedAt), build: str(f.build), device: isObj(f.device) ? f.device : null,
+      settingsEntryCount: f.format === "apex26-settings-v1" ? settingsEntryCount(f.settings) : undefined,
       sections: out.sections, skipped };
   }
 
@@ -295,8 +298,11 @@ const SaveFile = (function () {
     const out = { ok: true, reason: null, applied: 0, skipped: rows.length, failed: 0, rows, sections: {} };
     const add = (name, r) => {
       out.sections[name] = r;
-      if (!r || !r.ok) { out.failed++; if (!out.reason) out.reason = (r && r.reason) || "refused"; return; }
-      out.applied += r.applied || 0; out.skipped += r.skipped || 0; out.failed += r.failed || 0;
+      if (r?.rows) out.rows.push(...r.rows);
+      out.applied += r?.applied || 0;
+      out.skipped += r?.skipped || 0;
+      out.failed += r?.failed || (r?.ok ? 0 : 1);
+      if (!out.reason && (!r?.ok || r.failed)) out.reason = r?.reason || "refused";
     };
     const S = rd.sections, B = body();
     if (!B) return Object.assign(out, { ok: false, reason: "saves body unavailable" });
@@ -310,8 +316,9 @@ const SaveFile = (function () {
     if (!S.career || !want("career")) return done();
     if (!S.career.recovery) return B.applyCareer(careerFile(S.career), o.revisions).then((r) => { add("career", r); return done(); });
     const plan = o.target ? recovery(rd, o.target, o.rawText) : { ok: false, reason: "bad-slot", skipped: [] };
-    out.rows = rows.concat(plan.skipped.filter((r) => !rows.includes(r)));
-    out.skipped += out.rows.length - rows.length;
+    const recoverySkips = plan.skipped.filter((r) => !out.rows.includes(r));
+    out.rows.push(...recoverySkips);
+    out.skipped += recoverySkips.length;
     if (!plan.ok) { add("career", plan); return Promise.resolve(done()); }
     if (!plan.envelope) return Promise.resolve(done());
     return CareerBackup.applyWithUndo(plan.envelope, Object.assign({ flavours: [o.target.flavour],
@@ -343,8 +350,8 @@ const SaveFile = (function () {
     const refused = (reason) => ({ ok: false, reason, applied: 0, skipped: 0, failed: 0 });
     const own = r.sections[door];
     if (!own) return Object.assign(refused(r.reason), { ok: r.ok, skipped: r.skipped, rows: r.rows });
-    if (!own.ok) return Object.assign({}, own, { rows: r.rows });
-    return Object.assign({}, own, { skipped: (own.skipped || 0) + mineSkipped.length, rows: r.rows });
+    return Object.assign({}, own, { ok: r.ok, reason: r.reason || own.reason,
+      skipped: (own.skipped || 0) + mineSkipped.length, rows: r.rows });
   }
 
   // ── LOAD FILE's review (#6602 P5, phase 7; #7933 m4) ────────────────────
@@ -359,9 +366,9 @@ const SaveFile = (function () {
     const out = [];
     const S = rd.sections;
     if (S.settings) {
-      const n = Object.values(S.settings.data).reduce((k, g) => k + (isObj(g) ? Object.keys(g).length : 0), 0);
+      const n = rd.settingsEntryCount ?? settingsEntryCount(S.settings.data);
       out.push({ name: "settings", label: LABEL.settings, count: n,
-        text: plural(n, "preference") + (S.settings.mode === "changes" ? " (changed only)" : "") });
+        text: n + (n === 1 ? " settings entry in file" : " settings entries in file") + (S.settings.mode === "changes" ? " (changed only)" : "") });
     }
     if (S.progress) {
       const d = S.progress.data, parts = [];
