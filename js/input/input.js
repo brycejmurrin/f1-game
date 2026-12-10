@@ -304,7 +304,8 @@ const Input = (function () {
     localTiltFresh(); // a stalled stream restarts its filter on this reading
     tiltRaw = roll;
     const n = nowMs();
-    const odt = lastOrientMs ? Math.min(0.1, (n - lastOrientMs) / 1000) : 0.016;
+    // Floored: a same-tick pair gave odt 0 and oneEuro() dropped the newer roll.
+    const odt = lastOrientMs ? Math.max(0.001, Math.min(0.1, (n - lastOrientMs) / 1000)) : 0.016;
     lastOrientMs = n;
     tiltSmoothed = oneEuro(tiltRaw, odt);
     tiltSeen = true; tiltRemote = false;
@@ -1829,11 +1830,12 @@ const Input = (function () {
   // `lastUse(pad, slot)` -> ms of its last use, 0 = never. Defaults to the
   // module's own record; the unit test passes its own. `pickPad(pads, true)`
   // still means "prefer the wheel" with the module's own use record.
+  // Hoisted: pollGamepad runs pickPad every frame (#10295).
+  function padLastUsed(p, i) { return padUse.get(padKey(p, i))?.usedAt || 0; }
   function pickPad(pads, lastUse, preferWheel) {
     if (typeof lastUse === "boolean") { preferWheel = lastUse; lastUse = null; }
     if (!pads) return null;
-    const useOf = typeof lastUse === "function" ? lastUse
-      : (p, i) => { const r = padUse.get(padKey(p, i)); return r ? r.usedAt : 0; };
+    const useOf = typeof lastUse === "function" ? lastUse : padLastUsed;
     let best = null, bestU = 0, bestStd = false, bestT = -Infinity;
     for (let i = 0; i < pads.length; i++) {
       const p = pads[i];
@@ -3155,7 +3157,6 @@ const Input = (function () {
     // Read-only tilt-tuning state (for tests / diagnostics).
     get maxTilt() { return MAX_TILT; },
     get deadzone() { return DEADZONE; },
-    get tiltSlew() { return TILT_SLEW; },
     get minCutoff() { return OE_MIN_CUTOFF; },
   };
 })();

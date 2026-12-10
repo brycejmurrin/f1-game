@@ -26,8 +26,9 @@
 // path through real deviceorientation events and pins it to the same answer the
 // harness gives.
 //
-// Numbers come from the API — Input.maxTilt / .deadzone / .tiltSlew /
-// .minCutoff are read-only getters for exactly this reason — or are asserted as
+// Numbers come from the API — Input.maxTilt / .deadzone / .minCutoff are
+// read-only getters for exactly this reason; the slew cap is read from
+// input.js's TILT_SLEW source line (no runtime reader, #10295) — or are asserted as
 // an ORDERING rather than a magnitude. The two literals that are deliberately
 // hard-coded are the ones that ARE the contract: full lock is 1, and releasing
 // is 1.6x tightening.
@@ -35,6 +36,12 @@
 // Imports from ./fixtures.js, NOT from @playwright/test, so a failure attaches
 // apex-state / apex-logs / page-console instead of a bare "expected 1, got 0".
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { readFileSync } from "node:fs";
+
+// The fixed slew cap (steer units/s). Input exports no getter for it: nothing
+// in the game reads it, so the spec reads the one source line instead.
+const TILT_SLEW = Number(/const TILT_SLEW = ([\d.]+);/.exec(
+  readFileSync(new URL("../../js/input/input.js", import.meta.url), "utf8"))?.[1]);
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
@@ -83,7 +90,7 @@ test.beforeEach(async ({ page }) => {
       get k() {
         return {
           maxTilt: Input.maxTilt, deadzone: Input.deadzone,
-          slew: Input.tiltSlew, cutoff: Input.minCutoff,
+          cutoff: Input.minCutoff,
         };
       },
     };
@@ -301,20 +308,22 @@ test.describe("slew limiter", () => {
       Input.simTiltReset(); T.settle(Input.maxTilt);
       let down = 1; while (Math.abs(Input.simTilt(0, DT)) > 1e-9 && down < 500) down++;
 
-      return { dTighten, dRelease, up, down, locked, slew: Input.tiltSlew, dt: DT };
+      return { dTighten, dRelease, up, down, locked, dt: DT };
     });
 
+    const slew = TILT_SLEW;
+    expect(slew).toBeGreaterThan(0);
     expect(r.locked).toBeCloseTo(1, 4);
     // Tightening runs at exactly the documented fixed cap.
-    expect(r.dTighten).toBeCloseTo(r.slew * r.dt, 6);
+    expect(r.dTighten).toBeCloseTo(slew * r.dt, 6);
     expect(r.dRelease / r.dTighten).toBeGreaterThan(1.5);
     expect(r.dRelease / r.dTighten).toBeLessThan(1.7);
     // Ordering, which is the part a retune must not break: letting go is
     // answered faster than asking.
     expect(r.down).toBeLessThan(r.up);
-    expect(r.up).toBe(Math.ceil(1 / (r.slew * r.dt)));
+    expect(r.up).toBe(Math.ceil(1 / (slew * r.dt)));
     // …and the release count is the rate cap plus at most a sample of filter lag.
-    expect(r.down).toBeLessThanOrEqual(Math.ceil(1 / (1.6 * r.slew * r.dt)) + 1);
+    expect(r.down).toBeLessThanOrEqual(Math.ceil(1 / (1.6 * slew * r.dt)) + 1);
   });
 
   test("the cap is a rate, so a bigger dt covers proportionally more travel", async ({ page }) => {
@@ -324,10 +333,11 @@ test.describe("slew limiter", () => {
     const r = await page.evaluate(() => {
       const far = Input.maxTilt * 3;
       const first = (dt) => { Input.simTiltReset(); Input.simTilt(0, dt); return Input.simTilt(far, dt); };
-      return { fast: first(1 / 120), slow: first(1 / 30), slew: Input.tiltSlew };
+      return { fast: first(1 / 120), slow: first(1 / 30) };
     });
-    expect(r.fast).toBeCloseTo(r.slew / 120, 6);
-    expect(r.slow).toBeCloseTo(r.slew / 30, 6);
+    expect(TILT_SLEW).toBeGreaterThan(0);
+    expect(r.fast).toBeCloseTo(TILT_SLEW / 120, 6);
+    expect(r.slow).toBeCloseTo(TILT_SLEW / 30, 6);
     expect(r.slow / r.fast).toBeCloseTo(4, 3);
   });
 });
