@@ -1664,7 +1664,7 @@ const PhonePadPage = (function () {
       for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
         const a = rs[i], b = rs[j];
         if (!a.width || !b.width) continue;
-        if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 3 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3) hitBy[i] = hitBy[j] = true;
+        if (Dom.overlapLength(a.left, a.right, b.left, b.right) > 3 && Dom.overlapLength(a.top, a.bottom, b.top, b.bottom) > 3) hitBy[i] = hitBy[j] = true;
       }
       els.forEach((el, i) => el.classList.toggle("clash", arranging() && hitBy[i]));
     }
