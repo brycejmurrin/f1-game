@@ -55,11 +55,13 @@ scale, so a ratio is its natural unit — which is also why the v2→v3 store re
 measures "nearest" in LOG space; in absolute pace the two fastest old settings
 collapse onto one new notch. See `docs/research/PHASE-C-SLIDER-DESIGN.md`.
 
-**Known absolute-speed exceptions (decided 2026-10-09, not changed).** Three
-terms still read raw numbers where the rule above would scale them; each was
-reviewed and left as tuning. (1) `DEPLOY_A` (3.0 m/s², `js/physics/consts.js`) is
-not scaled by `PACE`, so the ERS boost is stronger relative to the engine's accel
-at low OVERALL SPEED (about +86 % at pace 0.5, +43 % at 1). (2) After #1266 moved
+**Known absolute-speed exceptions (reviewed 2026-10-09).** Four terms were
+reviewed against the rule above; (1) has since been scaled, and (2) to (4) still
+read raw numbers and are left as tuning. (1) The ERS deploy accel is now
+PACE-scaled like every other accel term (sha `734e4ee1`):
+`deploy = DEPLOY_A * pace.k * deployTaper(c)` (`js/game.js`, `DEPLOY_A` 3.0 m/s²
+in `js/physics/consts.js`), so the boost keeps the same ratio to the engine's
+accel at every OVERALL SPEED; there is no low-pace bias left to compensate. (2) After #1266 moved
 the front tyre peak to `CURVE_PEAK_X_F`, `pastF` / `frontUtil`
 (`js/physics/player-forces.js`) and GripSteer's `alphaPk` (`js/physics/grip-steer.js`)
 read `CURVE_PEAK_X_F` (M42); `frontUtil` is 1.0 at the true front peak. (3) The AI
