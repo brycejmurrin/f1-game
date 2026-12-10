@@ -141,7 +141,9 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // is inside the 90 s Monza lap, so the field reaches the flag in a different state (APEX_PRINT_DIGEST=1); DIGEST_EPISODE unchanged.
 // DIGEST_REDFLAG re-recorded for #7930 m11r3 (a pull-aside waits for a corridor plan scored for the current blocker):
 // the 90 s Monza field reaches the flag in a different state (APEX_PRINT_DIGEST=1). DIGEST_GRID, DIGEST_RESCUE and DIGEST_EPISODE unchanged.
-const DIGEST_REDFLAG = "430c27be5b032b8a3300a007636ab0aebed2a3f626744c294cf53ab8bc9454c6";
+// DIGEST_REDFLAG re-recorded for #10444 TR8 (no ERS deploy below 50 km/h vStd at a standing start, every car): the 90 s
+// Monza field launches differently and reaches the flag in a different state. DIGEST_GRID, DIGEST_RESCUE and DIGEST_EPISODE unchanged.
+const DIGEST_REDFLAG = "36193f0ca20b002c1c4c17b5af22e5f309783cc946861e1a2f424597d3eaade7";
 const DIGEST_EPISODE = "4829ed46196c782e54b7d85003526a1c518bcd23203463707a572d52b9e2ac0f";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),

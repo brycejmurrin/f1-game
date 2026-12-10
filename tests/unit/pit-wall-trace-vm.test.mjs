@@ -74,9 +74,11 @@ const GOLDEN = {
   // each lap and stint. At 480 s: dry 8 cars have stopped once, wet 3, safety car 1, red flag 0.
   // #7930 m11r3 (a pull-aside waits for a corridor plan scored for the current blocker; PIT_TRACE_PRINT=1): all four
   // move. Passing traffic changes who is where at the 120-480 s checkpoints, so the pit-timing digest changes.
-  dry: "46ea8c5209edf2d4",
-  wet: "dba4b7c30f39f40b",
-  "safety car": "2e88583456667b90",
+  // #10444 TR8 (no ERS deploy below 50 km/h vStd at a standing start, every car; PIT_TRACE_PRINT=1): dry, wet and
+  // safety car move with the launch order; red flag held.
+  dry: "bbbd4cd95d84d21b",
+  wet: "ed59ea5aa4b9d625",
+  "safety car": "e139570a771c836a",
   "red flag": "36b1b0ce5922460d",
 };
 
