@@ -227,6 +227,35 @@ env:
   TRAIN_IDLE_MIN: 60
   # STALE GATE: at most 4 re-gate dispatches per sweep run; the per-head budget is RETRY_MAX (see `sweep`).
   STALE_MAX: 4
+  # LIVE PLAN (#9702 m1): `plan_ok($author)` over a PR JSON is merge-gate.mjs planRow's pass (ready-gate.mjs
+  # planVerdict, Cursor slice and HTML comments included, plus the `[bot]` author exemption) in jq, so post and arm,
+  # which run no repo code, re-read the live Plan before success and before each merge route. A body edit that
+  # reopens an item after the trusted rows read it is re-gated instead of inheriting their pass; a Hand-off-only edit
+  # changes nothing here. JS lines end at \n, \r, U+2028 and U+2029; `\b` is ASCII. merge-gate.test.mjs pins parity.
+  PLAN_JQ: |
+    def plan_lines: [splits("\r|\n| | ")];
+    def plan_heading: test("^##[ \t]+Plan(?![A-Za-z0-9_])");
+    def plan_any_item: test("^[ \t]*[-*][ \t]+\\[[ xX~]\\]");
+    def plan_trim: sub("^[\\s﻿]+"; "") | sub("[\\s﻿]+$"; "");
+    def plan_source:
+      (.body // "" | tostring) as $raw
+      | ([$raw | match("<!--\\s*CURSOR_AGENT_PR_BODY_BEGIN\\s*-->([\\s\\S]*?)<!--\\s*CURSOR_AGENT_PR_BODY_END\\s*-->"; "i")]
+         | first | .captures[0].string) as $slice
+      | if $slice != null and ($slice | plan_lines | any(.[]; plan_heading)) and ($slice | plan_lines | any(.[]; plan_any_item))
+        then $slice else $raw | gsub("<!--[\\s\\S]*?-->"; "") end;
+    def plan_ok($author):
+      ($author | tostring | test("\\[bot\\]$")) as $bot
+      | (plan_source | plan_lines) as $l
+      | ([$l | to_entries[] | select(.value | plan_heading) | .key] | first) as $h
+      | if $h == null then $bot
+        else $l[$h + 1:] as $rest
+          | (([$rest | to_entries[] | select(.value | test("^##[ \t]")) | .key] | first) // ($rest | length)) as $e
+          | [$rest[:$e][] | capture("^[ \t]*[-*][ \t]+\\[(?<m>[ xX~])\\][ \t]*(?<t>.*)$")] as $items
+          | if ($items | length) == 0 then $bot
+            else all($items[]; .m != " " or (.t | plan_trim
+              | test("^~~") or test("^(\\*\\*)?Deferred:"; "i") or test("^(\\*\\*)?(land:|READY to(?![A-Za-z0-9_]))"; "i")))
+            end
+        end;
 
 # ONE group per PR (a CI run on a PR head carries the PR number); the deploy branch's train runs share `land-tip`; a
 # TRAIN RUN GROUP (#9184 row 5, Bryce's pick 2026-12-08 00:53Z): a deploy-branch push and the cron share
@@ -1176,6 +1205,8 @@ jobs:
           ci_now() {
             node .land-ci/tools/ci/lib/land-ci-evidence.mjs "$R" "$@"
           }
+          # plan_ok, with a PR JSON on stdin: planRow passes on the live body (PLAN_JQ, workflow env). jq errors fail.
+          plan_ok() { jq -e "$PLAN_JQ"' plan_ok(.user.login // "")' >/dev/null; }
           # A PR that no longer asks to land: an existing `gate` status turns red ("not asked" is not a pass).
           while IFS= read -r row <&3; do
             [ "$backoff" = false ] || break
@@ -1272,6 +1303,13 @@ jobs:
                 echo "::warning::PR #$n: the land-gate verdict disagrees with GitHub now (head, draft, labels or CI=$ci); not posted, the next event re-gates"
                 continue
               fi
+              # #9702 m1: the trusted rows read the Plan before this run; an edit since can reopen it on the same head.
+              # Re-read it from this PR JSON with planRow's own rule (PLAN_JQ); open or missing: no success, re-gate.
+              if ! plan_ok <<<"$pr"; then
+                echo "::warning::PR #$n: the live Plan is open (edited after the trusted rows read it); success not posted, re-gating" | tee -a "$GITHUB_STEP_SUMMARY"
+                want_retry "$n" "$head"
+                continue
+              fi
             fi
             # F1c: a car the newest open train left out (alone in a red train, or a plan: drop) gets that reason
             # on its gate instead of the generic park. Reads TRAIN_PULLS from train_in_flight; no extra pulls call.
@@ -1342,7 +1380,9 @@ jobs:
                      echo "::notice::PR #$n: deploy destination changed or unreadable; gate success not posted"
                    elif write_gate "$head" completed success "$line" "$out"; then
                      # ONE arm per run, in resolve's order: the first pass wins; the merge it makes moves the tip.
-                     [ -n "$arm" ] || [ "$WROTE" != success ] || arm=$(jq -c -n --argjson n "$n" --arg h "$head" --arg t "$tip" '{number: $n, head: $h, tip: $t}')
+                     # #9702 m2: a D-045 credit rides in the receipt (`credited`: H0), so arm re-reads the head's own CI.
+                     [ -n "$arm" ] || [ "$WROTE" != success ] || arm=$(jq -c -n --argjson n "$n" --arg h "$head" --arg t "$tip" --arg c "$cisha" \
+                       '{number: $n, head: $h, tip: $t} + (if $c != "" and $c != $h then {credited: $c} else {} end)')
                    else ok=false
                    fi
                  fi ;;
@@ -1415,6 +1455,8 @@ jobs:
       pull-requests: write
       statuses: read
       issues: read
+      checks: read    # #9702 m2: a credited head's own CI (h1_finished), on the fallback token too
+      actions: read
     outputs:
       retry: ${{ steps.arm.outputs.retry }}
       backoff: ${{ steps.arm.outputs.backoff }}
@@ -1432,6 +1474,7 @@ jobs:
           permission-issues: read
           permission-statuses: read
           permission-checks: read
+          permission-actions: read
       - name: App token rate limit, or the fallback warning
         id: app_limit
         env:
@@ -1545,6 +1588,25 @@ jobs:
           on_deploy() {
             jq -e --arg repo "$GITHUB_REPOSITORY" --arg ref "$DEPLOY_BRANCH" '.repo.full_name == $repo and .ref == $ref' >/dev/null
           }
+          # #9702 m1: plan_ok, with a PR JSON on stdin: planRow passes on the live body (PLAN_JQ, workflow env).
+          plan_ok() { jq -e "$PLAN_JQ"' plan_ok(.user.login // "")' >/dev/null; }
+          # #9702 m2 (D-045): post credited H0's green to this head H1 while H1's own CI ran. Credit holds only while
+          # H1 has no terminal failure: a completed CI check or ci.yml run on H1 with any conclusion but success ends
+          # it, and the PR is re-gated on H1 instead of merged on H0 (pending or green H1 merges). Reads use read_5xx.
+          credited=$(jq -r '.credited // ""' <<<"$ARM")
+          h1_finished() {
+            local checks runs
+            checks=$(read_5xx gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?check_name=CI&per_page=100" \
+              --jq '"checks=" + ([.check_runs[]? | select(.app.slug == "github-actions" and .name == "CI" and .status == "completed") | .conclusion // "none"] | join(","))') || on_read_fail "$?"
+            runs=$(read_5xx gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$head&per_page=20" \
+              --jq '"runs=" + ([.workflow_runs[]? | select(.status == "completed") | .conclusion // "none"] | join(","))') || on_read_fail "$?"
+            [[ "$checks" == checks=* && "$runs" == runs=* ]] || { echo "unexpected CI read: $checks $runs" >"$read_error"; on_read_fail 1; }
+            [ "$checks" != "checks=" ] || [ "$runs" != "runs=" ] || return 1
+            # A green H1 only confirms the credit; any other terminal conclusion voids it.
+            ! grep -qvx success < <(tr ',' '\n' <<<"${checks#checks=},${runs#runs=}" | grep -v '^$') && return 1
+            H1_CI="CI checks [${checks#checks=}], ci.yml runs [${runs#runs=}]"
+            return 0
+          }
           paused=$(read_5xx merge_paused) || on_read_fail "$?"
           pr=$(read_5xx gh api "repos/$GITHUB_REPOSITORY/pulls/$n") || on_read_fail "$?"
           if jq -e '([.labels[]?.name] | index("train") != null) and (.head.ref // "" | startswith("train/"))' <<<"$pr" >/dev/null 2>&1; then train_pr=true; fi
@@ -1568,6 +1630,12 @@ jobs:
           # outlasts them is handed to `retry` (RETRY_MAX per head) instead of stopping, so the PR is not left green
           # and unarmed until a person dispatches it. Every other skip above stays final.
           regate=false
+          # #9702: the Plan and a credited head's CI as GitHub has them now, not as the trusted rows read them.
+          if [ -z "$skip" ] && ! plan_ok <<<"$pr"; then
+            skip="the live Plan on #$n is open (edited after the gate)"; regate=true
+          elif [ -z "$skip" ] && [ -n "$credited" ] && h1_finished; then
+            skip="${head:0:12} now has its own CI ($H1_CI): the credit from ${credited:0:12} no longer holds"; regate=true
+          fi
           if [ -z "$skip" ]; then
             for try in 1 2 3; do
               gate=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/statuses?per_page=100" \
@@ -1733,6 +1801,18 @@ jobs:
               jq -e --arg head "$head" --arg base "$DEPLOY_BRANCH" '.state == "open" and .draft == false and .head.sha == $head and .base.ref == $base
                 and ([.labels[].name] | index("land") != null and index("hold") == null)' <<<"$pr" >/dev/null \
                 || { echo "::notice::not merging #$n: state, head, \`land\` or \`hold\` changed since the gate" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
+              # #9702: the direct route re-reads the Plan and a credited head's CI too (the auto route did above).
+              regate_why=""
+              if ! plan_ok <<<"$pr"; then
+                regate_why="the live Plan is open (edited after the gate)"
+              elif [ -n "$credited" ] && GH_TOKEN="$GITHUB_TOKEN" h1_finished; then
+                regate_why="${head:0:12} now has its own CI ($H1_CI): the credit from ${credited:0:12} no longer holds"
+              fi
+              if [ -n "$regate_why" ]; then
+                echo "::notice::not merging #$n: $regate_why; re-gating within the existing retry budget" | tee -a "$GITHUB_STEP_SUMMARY"
+                echo "retry=$(jq -c -n --argjson n "$n" --arg h "$head" '{number: $n, head: $h}')" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
               if [ "$now" != "$tip" ]; then
                 echo "::notice::not merging #$n: deploy tip moved ${tip:0:12} -> ${now:0:12}; re-gating at once" | tee -a "$GITHUB_STEP_SUMMARY"
                 echo "retry=$(jq -c -n --argjson n "$n" --arg h "$head" '{number: $n, head: $h}')" >> "$GITHUB_OUTPUT"
