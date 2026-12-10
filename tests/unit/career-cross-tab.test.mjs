@@ -94,7 +94,8 @@ function load(options = {}) {
     isNaN, isFinite, parseInt, console, queueMicrotask, indexedDB,
     setTimeout: options.setTimeout || setTimeout, clearTimeout: options.clearTimeout || clearTimeout,
     AbortController: options.AbortController,
-    navigator: options.navigator,
+    navigator: options.navigator, document: options.document,
+    window: options.window || { addEventListener: (name, fn) => listeners.set(name, fn) },
     localStorage: {
       getItem: (k) => options.getItem ? options.getItem(k, disk) : disk.has(k) ? disk.get(k) : null,
       removeItem: (k) => disk.delete(k),
@@ -104,7 +105,6 @@ function load(options = {}) {
         ? options.setItem(k, String(v), disk)
         : disk.set(k, String(v)),
     },
-    window: { addEventListener: (name, fn) => listeners.set(name, fn) },
     Log: { warn() {}, info() {} },
     // the real isReal from js/data/teams.js; a beatRival goal walks the grid through it.
     Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], LIST: [team],
@@ -1063,6 +1063,127 @@ test("#5000: a genuine second tab still ends busy at the deadline and never take
   const next = load({ disk: a.disk, navigator: { locks: locks.client() }, AbortController, ...writerClock() });
   await next.store.mirror.ready;
   assert.equal(next.store.careerWriter.state, "owned", "the aborted request left nothing queued");
+});
+
+// #10317 M1: in the Home Screen app the only other holder is the app's own previous
+// document. A busy result asks once more when the app returns to visible.
+function appDocument() {
+  const fns = new Set();
+  return { visibilityState: "visible", addEventListener: (n, fn) => { if (n === "visibilitychange") fns.add(fn); },
+    removeEventListener: (n, fn) => fns.delete(fn), fire(state) { this.visibilityState = state; for (const fn of [...fns]) fn(); }, fns };
+}
+test("#10317: a Home Screen app busy at boot acquires the lock on the next visible return", async () => {
+  const locks = writerLocks(), aLocks = locks.client(), clock = writerClock();
+  const a = load({ navigator: { locks: aLocks } });
+  await a.store.mirror.ready; a.Career.load(); a.Career.engage(true);
+  a.Career.data().money = 5150; a.Career.save();
+  const doc = appDocument();
+  const b = load({ disk: a.disk, navigator: { locks: locks.client(), standalone: true }, document: doc, AbortController, ...clock });
+  b.Career.load(); await settle();
+  assert.equal(b.store.careerWriter.standalone, true);
+  const before = doc.fns.size;   // the store's own hidden-flush listener
+  clock.deadline();
+  await b.store.mirror.ready;
+  assert.equal(b.store.careerWriter.state, "busy", "the bounded wait still ends busy");
+  assert.equal(doc.fns.size, before + 1, "one visible-return retry is armed");
+  assert.equal(b.store.write("career.driver.0", save(1, 1)).ok, false);
+  doc.fire("hidden");
+  aLocks.close(); // the previous launch finally lets go while the app is in the background
+  await settle();
+  assert.equal(b.store.careerWriter.state, "busy", "no takeover while hidden");
+  doc.fire("visible"); await settle(); await b.store.mirror.ready;
+  assert.equal(b.store.careerWriter.state, "owned", "the return to visible re-requests and owns");
+  assert.equal(doc.fns.size, before, "one retry: the listener is gone");
+  b.Career.load(); b.Career.engage(true);
+  assert.equal(b.Career.data().money, 5150, "pre-lock reads are discarded for the committed save");
+  b.Career.data().money++; b.Career.save();
+  assert.equal(b.Career.saveStatus().ok, true);
+  assert.equal(JSON.parse(a.disk.get("apex26.career.driver.0")).money, 5151);
+});
+
+test("#10317: a Home Screen app whose lock is still held on return stays busy and asks only once", async () => {
+  const locks = writerLocks(), aLocks = locks.client(), clock = writerClock();
+  const a = load({ navigator: { locks: aLocks } }); await a.store.mirror.ready;
+  const doc = appDocument();
+  const b = load({ disk: a.disk, navigator: { locks: locks.client() }, document: doc, AbortController, ...clock,
+    window: { addEventListener() {}, matchMedia: (q) => ({ matches: q === "(display-mode: standalone)" }) } });
+  await settle(); clock.deadline(); await b.store.mirror.ready;
+  assert.equal(b.store.careerWriter.standalone, true, "display-mode: standalone counts as the app");
+  doc.fire("visible"); await settle();
+  assert.equal(b.store.careerWriter.state, "busy");
+  aLocks.close(); doc.fire("visible"); await settle();
+  assert.equal(b.store.careerWriter.state, "busy", "the one retry is spent");
+});
+
+test("#10317: a browser tab never arms the visible retry", async () => {
+  const locks = writerLocks(), clock = writerClock();
+  locks.client().request("apex26-career-writer", { mode: "exclusive", ifAvailable: true }, () => new Promise(() => {}));
+  const doc = appDocument();
+  const b = load({ navigator: { locks: locks.client() }, document: doc, AbortController, ...clock });
+  const before = doc.fns.size;
+  await settle(); clock.deadline(); await b.store.mirror.ready;
+  assert.equal(b.store.careerWriter.state, "busy");
+  assert.equal(b.store.careerWriter.standalone, false);
+  assert.equal(doc.fns.size, before, "no retry listener in a browser tab");
+});
+
+// The real CareerScreen over a load() harness; G.announce is recorded.
+function careerScreen(h) {
+  const dom = makeDom();
+  for (const id of ["cg-body", "ch-body"]) dom.document.body.appendChild(dom.byId(id));
+  h.ctx.document = dom.document;
+  h.ctx.Screens = screensStub(dom.byId);
+  h.ctx.Dom = { paintPressed, el: (tag, cls = "", text = "") => {
+    const n = dom.document.createElement(tag); n.className = cls; n.textContent = text; return n;
+  } };
+  h.ctx.ScrollFade = { refresh() {} };
+  vm.runInContext('Teams.LIST[0].name = "Haas"; Tracks.LIST[0].name = "Test Circuit"; Tracks.SEASON[0].name = "Test Circuit";', h.ctx);
+  const said = [];
+  const G = { $: dom.byId, els: { overlay: dom.byId("overlay") }, cssCol: () => "#fff", soundOn: false,
+    announce: (m) => said.push(m), refreshCareerButton() {}, openCareer() {} };
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning-ui.js"), "utf8"), h.ctx, { filename: absSrc("js/career/career-planning-ui.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-guide.js"), "utf8"), h.ctx, { filename: absSrc("js/career/career-guide.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-setup-ui.js"), "utf8"), h.ctx, { filename: absSrc("js/career/career-setup-ui.js") });
+  ensureGameModes(h.ctx);
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-ui.js"), "utf8"), h.ctx, { filename: absSrc("js/career/career-ui.js") });
+  return { screen: vm.runInContext("CareerScreen", h.ctx).create(G), dom, said };
+}
+
+test("#10317: the Home Screen app's busy notice names no other tab; a browser tab's still does", async () => {
+  for (const standalone of [true, false]) {
+    const locks = writerLocks(), clock = writerClock();
+    locks.client().request("apex26-career-writer", { mode: "exclusive", ifAvailable: true }, () => new Promise(() => {}));
+    const h = load({ navigator: { locks: locks.client(), standalone }, document: appDocument(), AbortController, ...clock });
+    await settle(); clock.deadline(); await h.store.mirror.ready;
+    h.Career.load();
+    const { screen, dom } = careerScreen(h);
+    screen.openHub();
+    const text = dom.byId("cr-writer-status").textContent;
+    assert.equal(text, standalone
+      ? "Career saves are still held by the app's previous launch. Switch away from the app and back to try again, or close and reopen it. You can still read and export your saves here."
+      : "Career is open in another tab. Close it, then reload this tab to play or change saves. You can still read and export your saves here.");
+    if (standalone) assert.doesNotMatch(text, /\btabs?\b/i, "no other tab exists in the Home Screen app");
+  }
+});
+
+// #10317 M2: the boot restore skips a slot written before it finishes, so creating a
+// career in that slot while the mirror is still loading would lose the restored row.
+test("#10317: a new career in a slot the mirror is still restoring is refused, and the restored row survives", async () => {
+  const mine = save(6, 606);
+  const h = load({ disk: new Map(), mirrorRows: [{ k: "apex26.career.driver.1", v: JSON.stringify(mine) }] });
+  assert.equal(h.store.recoveryStatus().pending, true, "IndexedDB is still opening");
+  const { screen, dom, said } = careerScreen(h);
+  screen.openSlots("title");
+  const empty = dom.byId("cr-right").querySelectorAll("button").concat(dom.byId("cr-left").querySelectorAll("button"))
+    .find((b) => /^SLOT 2 EMPTY .*Driver career$/.test(b.getAttribute("aria-label") || ""));
+  assert.ok(empty, "slot 2 shows empty before the restore");
+  empty.onclick();
+  dom.byId("cr-go").onclick();
+  assert.equal(said.at(-1), "Restoring your career saves from this device's backup — try again in a moment.", "the tap is refused with a message");
+  assert.equal(h.disk.has("apex26.career.driver.1"), false, "nothing was written over the pending row");
+  await h.store.mirror.ready; await settle();
+  assert.equal(h.store.recoveryStatus().pending, false);
+  assert.equal(JSON.parse(h.disk.get("apex26.career.driver.1")).money, 606, "the restored career is intact");
 });
 
 test("one lifetime writer protects saves before storage events, including a stale localStorage snapshot", async () => {
