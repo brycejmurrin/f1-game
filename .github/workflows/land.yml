@@ -232,26 +232,40 @@ env:
   # planVerdict, Cursor slice and HTML comments included, plus the `[bot]` author exemption) in jq, so post and arm,
   # which run no repo code, re-read the live Plan before success and before each merge route. A body edit that
   # reopens an item after the trusted rows read it is re-gated instead of inheriting their pass; a Hand-off-only edit
-  # changes nothing here. JS lines end at \n, \r, U+2028 and U+2029; `\b` is ASCII. merge-gate.test.mjs pins parity.
+  # changes nothing here. The Plan rule is ready-gate.mjs planMask (#10509): every `## Plan` section counts (case-
+  # insensitive heading, `\b` ASCII), ``` / ~~~ fenced blocks (marker lines included) are never Plan text, and lines
+  # split on \n with one trailing \r dropped. The Cursor-slice probe keeps JS /m (\n, \r, U+2028, U+2029 end a line),
+  # and `.` / `$` stop at \r, U+2028, U+2029 as in JS. merge-gate.test.mjs pins parity.
   PLAN_JQ: |
     def plan_lines: [splits("\r|\n|\u2028|\u2029")];
-    def plan_heading: test("^##[ \t]+Plan(?![A-Za-z0-9_])");
+    def plan_slice_heading: test("^##[ \t]+Plan(?![A-Za-z0-9_])");
+    def plan_heading: test("^##[ \t]+[Pp][Ll][Aa][Nn](?![A-Za-z0-9_])");
     def plan_any_item: test("^[ \t]*[-*][ \t]+\\[[ xX~]\\]");
     def plan_trim: sub("^[\\s\uFEFF]+"; "") | sub("[\\s\uFEFF]+$"; "");
+    def plan_fence: [capture("^ {0,3}(?<r>`{3,}|~{3,})(?<t>[^\r\n\u2028\u2029]*)$")] | first;
+    def plan_mask:
+      reduce .[] as $l ({plan: false, fence: null, m: []};
+        ($l | plan_fence) as $f
+        | if .fence != null then
+            (if $f != null and ($f.r[0:1] == .fence[0:1]) and (($f.r | length) >= (.fence | length)) and (($f.t | plan_trim) == "")
+             then .fence = null else . end) | .m += [false]
+          elif $f != null then .fence = $f.r | .m += [false]
+          else (if ($l | test("^##[ \t]")) then .plan = ($l | plan_heading) else . end) | .m += [.plan]
+          end)
+      | .m;
     def plan_source:
       (.body // "" | tostring) as $raw
       | ([$raw | match("<!--\\s*CURSOR_AGENT_PR_BODY_BEGIN\\s*-->([\\s\\S]*?)<!--\\s*CURSOR_AGENT_PR_BODY_END\\s*-->"; "i")]
          | first | .captures[0].string) as $slice
-      | if $slice != null and ($slice | plan_lines | any(.[]; plan_heading)) and ($slice | plan_lines | any(.[]; plan_any_item))
+      | if $slice != null and ($slice | plan_lines | any(.[]; plan_slice_heading)) and ($slice | plan_lines | any(.[]; plan_any_item))
         then $slice else $raw | gsub("<!--[\\s\\S]*?-->"; "") end;
     def plan_ok($author):
       ($author | tostring | test("\\[bot\\]$")) as $bot
-      | (plan_source | plan_lines) as $l
-      | ([$l | to_entries[] | select(.value | plan_heading) | .key] | first) as $h
-      | if $h == null then $bot
-        else $l[$h + 1:] as $rest
-          | (([$rest | to_entries[] | select(.value | test("^##[ \t]")) | .key] | first) // ($rest | length)) as $e
-          | [$rest[:$e][] | capture("^[ \t]*[-*][ \t]+\\[(?<m>[ xX~])\\][ \t]*(?<t>.*)$")] as $items
+      | (plan_source | split("\n") | map(sub("\r$"; ""))) as $l
+      | if ($l | any(.[]; plan_heading) | not) then $bot
+        else ($l | plan_mask) as $mask
+          | [range(0; $l | length) | select($mask[.]) | $l[.]
+             | capture("^[ \t]*[-*][ \t]+\\[(?<m>[ xX~])\\][ \t]*(?<t>[^\r\n\u2028\u2029]*)$")] as $items
           | if ($items | length) == 0 then $bot
             else all($items[]; .m != " " or (.t | plan_trim
               | test("^~~") or test("^(\\*\\*)?Deferred:"; "i") or test("^(\\*\\*)?(land:|READY to(?![A-Za-z0-9_]))"; "i")))
