@@ -8,7 +8,7 @@ function isActivation({ type: t, key: k, pointerType: p }) {
 }
 function create(G, deps) {
 const { $, els, store } = G;
-const { canvas, raceWakeLock, disarmProbeOnLeave, cancelMirrorPrep, setPaused, ensureNet, settingsBack, closeSettings, showTouchControls, refreshGearsBtn, paintSteer, openSettingsPage } = deps;
+const { canvas, raceWakeLock, disarmProbeOnLeave, cancelMirrorPrep, setPaused, postFinishWait, skipToResults, ensureNet, settingsBack, closeSettings, showTouchControls, refreshGearsBtn, paintSteer, openSettingsPage } = deps;
 function paintBuild() {
 // BUILD NUMBER in the pause menu. index.html is the one file with no ?v= of its
 // own, so a stale shell (or a service worker serving a cached generation) can run
@@ -326,6 +326,9 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) disarmProbeOnLeave();
   if (document.hidden && cancelMirrorPrep) cancelMirrorPrep();   // rAF stops; optional warm must not hold entry
   // ALREADY PAUSED: a second pause re-showed the card over the lighting tuner and ended a replay scrub (#5017).
+  // A FINISHED solo player waiting on the field (up to POST_FINISH_CAP of race time): settle and save the result now,
+  // as SKIP TO RESULTS does. Paused, iOS may kill the page in the background and the round goes unscored (#10315 M1).
+  if (document.hidden && postFinishWait()) skipToResults();
   if (document.hidden && !G.paused && (G.state === "race" || G.state === "count")) setPaused(true, "hidden-tab");
   // Sentinel: a hidden tab that never comes back was killed in the BACKGROUND —
   // normal iOS housekeeping, not our crash. Disarm while hidden, re-arm on
