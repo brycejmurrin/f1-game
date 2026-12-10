@@ -181,11 +181,11 @@ test("Ghost lap recording and playback basics", () => {
 test("Ghost drops a lap left open past MAX_LAP_S; the next lap records", () => {
   const { Ghost } = createHarness();
   Ghost.setTrack("monza");
-  assert.equal(Ghost.MAX_LAP_S, 600);
+  assert.equal(Ghost._t.MAX_LAP_S, 600);
   Ghost.startLap();
-  const dt = 1 / Ghost.HZ;
-  for (let i = 0; i <= Ghost.MAX_LAP_S * Ghost.HZ + 2; i++) Ghost.record(i * dt, 120, 0);   // parked on the grid
-  assert.equal(Ghost.finishLap(Ghost.MAX_LAP_S + 1), false, "the open lap was dropped, not saved");
+  const dt = 1 / Ghost._t.HZ;
+  for (let i = 0; i <= Ghost._t.MAX_LAP_S * Ghost._t.HZ + 2; i++) Ghost.record(i * dt, 120, 0);   // parked on the grid
+  assert.equal(Ghost.finishLap(Ghost._t.MAX_LAP_S + 1), false, "the open lap was dropped, not saved");
   assert.equal(Ghost.hasGhost(), false);
   Ghost.startLap();
   for (let i = 0; i < 10; i++) Ghost.record(i * 0.1, i * 20, 0);
