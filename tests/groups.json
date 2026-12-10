@@ -846,6 +846,8 @@
     "// #7930 m9: SportingRegs.inPit is the one in-pits predicate; pins its four states and RaceFacts reading it. ~0.05 s.",
     "tests/unit/in-pits-leaf.test.mjs",
     "tests/unit/incident-gate.test.mjs",
+    "// #10144 m3: IncidentSim reads G.pace.k through a guard; a ctx without pace never throws. ~0.1 s.",
+    "tests/unit/incident-pace-guard.test.mjs",
     "tests/unit/init-owner-resize-observer.test.mjs",
     "tests/unit/input-ghost.test.mjs",
     "tests/unit/input-no-track-reads.test.mjs",
