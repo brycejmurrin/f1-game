@@ -45,8 +45,10 @@ const CF = new Function(SRC.replace(/^const CarFields\b/m, "var CarFields") + "\
 // transient, not a RESETS row).
 // All four re-recorded for #8139/#8147: c.stintsAtFlag (the published stint count frozen at the flag, null at
 // makeCars and gridUp beside compoundShortAtFinish). With its two init writes removed the old pins still match.
-const DIGEST_GRID = "fc289cf6586b99005c846908f016865c21995e2233397b1056fe5cf9fa998c42";
-const DIGEST_RESCUE = "01962f00875c01e4a54e49a0fbafcff1c774f49d892b1269f1527b0c5e7a4fa7";
+// All four re-recorded for #10446 F5 (APEX_PRINT_DIGEST=1): CarFields predeclares c._glGot / greenLaps / _glSeq
+// (RaceControl.lineTransition's green-lap stamp) undefined, and a newRace row clears them; no value of an older field moves.
+const DIGEST_GRID = "1982361b466f60138fc1d327b1d4eef0254c9c61ea56c045e39d7c1bd466a18f";
+const DIGEST_RESCUE = "7de449ad2c113b8ae99064c6367c44a9312f8fdfc491951c5a50346aa609f6ac";
 
 /** Object.is-exact serialisation: -0, NaN and undefined kept apart; an object by its own key list; another car by
  * its index; the circuit by name. */
@@ -141,8 +143,11 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // is inside the 90 s Monza lap, so the field reaches the flag in a different state (APEX_PRINT_DIGEST=1); DIGEST_EPISODE unchanged.
 // DIGEST_REDFLAG re-recorded for #7930 m11r3 (a pull-aside waits for a corridor plan scored for the current blocker):
 // the 90 s Monza field reaches the flag in a different state (APEX_PRINT_DIGEST=1). DIGEST_GRID, DIGEST_RESCUE and DIGEST_EPISODE unchanged.
-const DIGEST_REDFLAG = "430c27be5b032b8a3300a007636ab0aebed2a3f626744c294cf53ab8bc9454c6";
-const DIGEST_EPISODE = "4829ed46196c782e54b7d85003526a1c518bcd23203463707a572d52b9e2ac0f";
+// DIGEST_REDFLAG and DIGEST_EPISODE re-recorded for #10446 F5 (see DIGEST_GRID): the three green-lap keys, and
+// their stamped values once a car has crossed the line. DIGEST_REDFLAG again after reset() set neutralSeq = 0
+// instead of ++ (replay determinism): the stamped _glSeq values change; DIGEST_EPISODE unchanged.
+const DIGEST_REDFLAG = "bcc0d044e99be02654f3c0c7b412ec93e0d544a260a3a2ff86c56032bacd0e80";
+const DIGEST_EPISODE = "8b3ac309fac230ff7f579664fdcd9f6c3ecb96e182e5dba1caebb71c7db27a37";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),
 // so the digest sees each reset and each survivor, not a coincidental match. Only existing keys: never add one.

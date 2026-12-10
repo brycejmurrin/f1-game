@@ -595,8 +595,9 @@ function refreshMacros() {
 }
 
 function migrateSteerStore() {
-  // A non-integer stamp fails every comparison: run the ladder from v1 (#10226).
-  const raw = store.get("steerSchema", 1);
+  // "5" is schema 5 (#10473); another non-integer runs the ladder from v1 (#10226).
+  let raw = store.get("steerSchema", 1);
+  if (typeof raw === "string" && /^\s*\d+\s*$/.test(raw)) raw = Number(raw);
   const from = Number.isInteger(raw) ? raw : 1;
   if (from >= STEER_SCHEMA) return;
   for (const step of STEER_MIGRATIONS) if (from < step.to) step.apply(store);

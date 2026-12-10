@@ -406,17 +406,20 @@ const pendingFor = (id, triggers, now) => (triggers || []).some((t) => t && t.en
 
 /** #10211 A4/B3: the liveness of the standing roles. `rows`: every saved list_sessions row (not lineage-filtered);
  *  `triggers`: list_triggers rows or null (unknown); `recorded`: the recorded sentinel ids. Returns
- *  [{ kind: "SENTINEL-IDLE"|"REVIEWER-IDLE"|"SENTINEL-NONE", id, why, next }]. Pure. */
+ *  [{ kind: "SENTINEL-IDLE"|"REVIEWER-IDLE"|"SENTINEL-NONE"|"REVIEWER-NONE", id, why, next }]: SENTINEL-NONE while a land PR
+ *  is open and no sentinel lives, REVIEWER-NONE while a draft (the reviewer's candidates) is open and no reviewer lives
+ *  (#10478). Pure. */
 export function roleLiveness(rows, { prs = [], triggers = null, recorded = new Set(), now = Date.now() } = {}) {
   const rec = new Set([...recorded].map(sessionKey));
   const out = [];
-  let sentinels = 0;
+  let sentinels = 0, reviewers = 0;
   for (const row of rows || []) {
     const role = rec.has(sessionKey(row?.id || "")) ? "Sentinel" : fleetRole(row);
     if (!role) continue;
     const death = sessionDeath(row);
     if (death === "archived" || death === "failed") continue;
     if (role === "Sentinel") sentinels++;
+    else reviewers++;
     const quiet = Math.floor((now - (Date.parse(row.updated_at || "") || now)) / 60000);
     let why = null;
     if (death === "disconnected") why = "disconnected";
@@ -430,6 +433,9 @@ export function roleLiveness(rows, { prs = [], triggers = null, recorded = new S
   const unlisted = unlistedSentinel(rows, recorded);
   if (!sentinels && land.length) out.push({ kind: "SENTINEL-NONE", id: unlisted, why: `${land.length} open land PR${land.length === 1 ? "" : "s"}`,
     next: unlisted ? `verify recorded sentinel ${unlisted} with get_session; gone → launch one` : `launch a PR sentinel (dispatcher pr-sentinel.md §Launch), SCOPE ${land.join(", ")}` });
+  const drafts = (prs || []).filter((p) => p.draft && p.state !== "closed").length;
+  if (!reviewers && drafts) out.push({ kind: "REVIEWER-NONE", id: null, why: `${drafts} open draft${drafts === 1 ? "" : "s"}`,
+    next: "launch a PR reviewer (dispatcher pr-reviewer.md §Launch)" });
   return out;
 }
 
