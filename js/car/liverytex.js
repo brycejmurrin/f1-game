@@ -1684,7 +1684,12 @@ const LiveryTex = (function () {
   // hiRes: desktop player full 2048 upload. Callers that must stay off the
   // boot / garage-open path pass false (or omit) and let car-draw defer true.
   // Preview / AI / mobile author the canvas at the upload size.
-  function buildAtlas(teamId, colors = {}, numberOverride, isPlayer, hiRes) {
+  // A throw hands the pooled canvas back (#10146 m3).
+  function buildAtlas(t, c, n, p, hi) {
+    const own = hi && !hiResBusy;
+    try { return paintAtlas(t, c, n, p, hi); } catch (e) { if (own && hiResBusy) releaseAtlas(hiResCanvas); throw e; }
+  }
+  function paintAtlas(teamId, colors = {}, numberOverride, isPlayer, hiRes) {
     Log.info("car", "livery " + (teamId || "?"));
     const mobile = atlasMobile(!!isPlayer, IS_MOBILE, IS_PHONE);
     const div = atlasDiv(!!isPlayer, mobile, !!hiRes, !isPlayer && !mobile && liveryHi());
@@ -2637,7 +2642,7 @@ const LiveryTex = (function () {
       paintSwatchNow(cx, teamId, liv, w, h); _swatchStats.paints++;
       if (_swatchCache.size >= SWATCH_CACHE_MAX) _swatchCache.delete(_swatchCache.keys().next().value);
       _swatchCache.set(key, c);
-    }
+    } else _swatchCache.delete(key), _swatchCache.set(key, c);   // LRU (#10146)
     ctx.drawImage(c, 0, 0); _swatchStats.blits++;
   }
   // THE CARD'S OWN CANVAS, KEPT. Even blitting, each pick made 113 new canvases, each
@@ -2656,9 +2661,11 @@ const LiveryTex = (function () {
       _cardCanvas.delete(key); _cardCanvas.set(key, c);   // most recent last: the trim below drops the oldest
       return c;
     }
+    const kept = c;   // the card is the cache; a twin blits it (#10146)
     c = document.createElement("canvas"); c.width = w; c.height = h;
     const cx = c.getContext && c.getContext("2d");
-    if (cx) paintSwatch(cx, teamId, liv, w, h);
+    if (cx && kept) { cx.drawImage(kept, 0, 0); _swatchStats.blits++; }
+    else if (cx) { paintSwatchNow(cx, teamId, liv, w, h); if (fontsIn) _swatchStats.paints++; }
     c.__swatchBuild = build;
     if (fontsIn && cx && !_cardCanvas.has(key)) {
       if (_cardCanvas.size >= SWATCH_CACHE_MAX) _cardCanvas.delete(_cardCanvas.keys().next().value);
