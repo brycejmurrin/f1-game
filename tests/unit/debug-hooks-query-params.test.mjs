@@ -10,8 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-
-const ROOT = path.resolve(import.meta.dirname, "../..");
+import { ROOT } from "../helpers/root.mjs";
 
 // `[?&]name=` regexes that read some OTHER url, not the page's query string.
 const NOT_PAGE_QUERY = new Map([
