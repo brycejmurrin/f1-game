@@ -442,7 +442,7 @@ const RaceControl = (function () {
 
     function reset() {
       st = blankState();
-      neutralNow = false; neutralSeq++;   // a lap spanning a reset is not judged green
+      neutralNow = false; neutralSeq = 0;   // fixed, not ++: a replay must stamp the same _glSeq (CarFields clears it on newRace)
       if (port.stoppedReset) port.stoppedReset();
     }
     // The whole race-control state, copied (#7397 P3). load() takes a copy
