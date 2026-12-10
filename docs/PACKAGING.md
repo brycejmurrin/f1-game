@@ -61,8 +61,16 @@ npm run dist:mac       # .dmg + .zip arm64+x64 (macOS host)
 `npm run pack:test` is the CI smoke pack: same as `pack` but with
 `EnableNodeCliInspectArguments` on so Playwright `_electron` can attach.
 
-Override the staged tree with `APEX_SITE_DIR=/abs/path` (must contain
-`version.json`). Default is `desktop/dist-site`.
+The packager defaults to `desktop/dist-site`. If it contains `version.json`,
+the packager requires the `apex-sha` stamp in `index.html` to match the
+checkout's HEAD. If the stamp is missing or stale, run `npm run stage` from
+`desktop/`. The `artifacts/site` fallback is available only when
+`desktop/dist-site/version.json` is absent and `artifacts/site` has
+`version.json`, a matching HEAD stamp, and a valid clean staging receipt.
+
+Use `APEX_SITE_DIR=/abs/path` to select a staged tree explicitly. You choose
+the intended revision. Prebuild requires an `index.html` with a full
+`apex-sha` stamp and a `version.json` with a positive integer build number.
 
 Artifacts land in `desktop/dist/` (gitignored). **Unsigned**, no update
 channel. Fuses (incl. asar integrity on macOS/Windows) and what they do not

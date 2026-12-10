@@ -15,7 +15,7 @@ import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { read } from "../helpers/root.mjs";
 
 /** One device: the real GameStore over its own localStorage, plus ProgressBackup. */
-function device(disk = {}, globals = {}) {
+function device(disk = {}, globals = {}, { loadMastery = true, acceptWrite } = {}) {
   const map = new Map(Object.entries(disk).map(([k, v]) => ["apex26." + k, JSON.stringify(v)]));
   const sb = {
     Math, Object, Array, Number, JSON, Map, Set, Date, String, setTimeout: () => 0, clearTimeout() {},
@@ -24,7 +24,10 @@ function device(disk = {}, globals = {}) {
       get length() { return map.size; },
       key(i) { return Array.from(map.keys())[i]; },
       getItem(k) { const v = map.get(k); return v === undefined ? null : v; },
-      setItem(k, v) { map.set(k, String(v)); },
+      setItem(k, v) {
+        if (acceptWrite && !acceptWrite(k)) throw new Error("storage refused the write");
+        map.set(k, String(v));
+      },
       removeItem(k) { map.delete(k); },
     },
   };
@@ -33,7 +36,7 @@ function device(disk = {}, globals = {}) {
   const ctx = vm.createContext(sb);
   seedSaveMigrate(ctx);
   vm.runInContext(read("js/core/store.js"), ctx, { filename: absSrc("js/core/store.js") });
-  vm.runInContext(read("js/race/mastery-store.js"), ctx, { filename: absSrc("js/race/mastery-store.js") });
+  if (loadMastery) vm.runInContext(read("js/race/mastery-store.js"), ctx, { filename: absSrc("js/race/mastery-store.js") });
   ensureM4(ctx);
   vm.runInContext(read("js/ui/progress-backup.js").replace(/^const\b/m, "var"), ctx, { filename: absSrc("js/ui/progress-backup.js") });
   const GameStore = vm.runInContext("GameStore", ctx);
@@ -132,6 +135,47 @@ test("import merges with the device's own progress instead of overwriting it", (
   assert.deepEqual(b.P.apply(file), { applied: 0, skipped: 6, rejected: 0, failed: 0 }, "a second import changes nothing (1 mastery, 2 ghosts, 3 marks)");
 });
 
+test("mastery export keeps legacy rows and import trims the ordered tail when it writes", () => {
+  const local = Array.from({ length: 63 }, (_, i) => ({ key: `k${i}`, best: 100 + i, completed: 3 }));
+  const updated = { key: "k2", best: 90, completed: 5 };
+  const added = { key: "k63", best: 120, completed: 2 };
+  const legacy = { version: 1, entries: [...local, added] };
+  assert.deepEqual(device({ circuitMastery: legacy }).P.collect().circuitMastery, legacy);
+
+  const stored = { version: 1, entries: local };
+  let durable = false;
+  const b = device({ circuitMastery: stored }, {}, { acceptWrite: (key) => durable || key !== "apex26.circuitMastery" });
+  const file = viaFile({ circuitMastery: { version: 1, entries: [updated, added] } });
+  const expected = { version: 1, entries: [local[1], updated, ...local.slice(3), added] };
+  assert.deepEqual(b.P.apply(file), { applied: 0, skipped: 0, rejected: 0, failed: 1 });
+  assert.deepEqual(b.disk("circuitMastery"), stored, "a refused write leaves disk unchanged");
+  assert.deepEqual(b.P.collect().circuitMastery, expected, "the session retains the trimmed merge");
+  durable = true;
+  assert.deepEqual(b.P.apply(file), { applied: 1, skipped: 0, rejected: 0, failed: 0 });
+  assert.deepEqual(b.disk("circuitMastery"), expected, "the identical retry writes the exact ordered tail");
+  assert.deepEqual(b.P.apply(file), { applied: 0, skipped: 1, rejected: 0, failed: 0 });
+});
+
+test("mastery import sums legacy aliases per device and takes the higher count across devices", () => {
+  const key = "c2|spa|mclaren:lap:all";
+  const legacy = { version: 1, entries: [
+    { key: '{"circuit":"spa","car":["mclaren"]}:lap:all', best: 80, completed: 3 },
+    { key: '{"circuit":"spa","car":["mclaren"],"tune":[1]}:lap:all', best: 78, completed: 4 },
+  ] };
+  assert.deepEqual(device({ circuitMastery: legacy }).P.collect().circuitMastery.entries, [{ key, best: 78, completed: 7 }]);
+
+  const b = device({ circuitMastery: { version: 1, entries: [{ key, best: 82, completed: 8 }] } });
+  assert.deepEqual(b.P.apply(viaFile({ circuitMastery: legacy })), { applied: 1, skipped: 0, rejected: 0, failed: 0 });
+  assert.deepEqual(b.disk("circuitMastery").entries, [{ key, best: 78, completed: 8 }]);
+});
+
+test("onboarding-only import and malformed mastery input need no MasteryStore binding", () => {
+  const b = device({}, {}, { loadMastery: false });
+  assert.deepEqual(b.P.apply({ onboarded: 1 }), { applied: 1, skipped: 0, rejected: 0, failed: 0 });
+  assert.deepEqual(b.P.apply({ circuitMastery: { version: 2, entries: [] } }), { applied: 0, skipped: 0, rejected: 1, failed: 0 });
+  assert.deepEqual(b.P.collect(), { onboarded: 1 });
+});
+
 test("hostile or broken values are refused, never written", () => {
   const b = device({ seasonCfg: SEASON });
   const r = b.P.apply({ seasonCfg: [1], circuitMastery: { version: 2, entries: [] }, ghosts: { monza: { time: -1, t: [], s: [], x: [] }, ["x".repeat(300)]: trace(80) },
@@ -174,4 +218,14 @@ test("circuit-only restore counts the registry's duplicate-write retry by durabi
   assert.deepEqual(b.P.apply({ circuits: collection }), { applied: 0, skipped: 0, rejected: 0, failed: 1 });
   durable = true;
   assert.deepEqual(b.P.apply({ circuits: collection }), { applied: 1, skipped: 0, rejected: 0, failed: 0 });
+});
+
+test("LEARN medals survive Progress transfer and merge without inflating attempts", () => {
+  const key = "learnMedals.v1";
+  const source = device({ [key]: { "aero|classic": { best: 17, medal: "gold", n: 1 }, "grip|dry": { best: 5, medal: null, n: 2 } } });
+  const target = device({ [key]: { "aero|classic": { best: 22, medal: "silver", n: 4 } } });
+  const progress = viaFile(source.P.collect());
+  assert.equal(target.P.apply(progress).applied, 1);
+  assert.deepEqual(target.disk(key), { "aero|classic": { best: 22, medal: "gold", n: 4 }, "grip|dry": { best: 5, medal: null, n: 2 } });
+  assert.equal(target.P.apply(progress).applied, 0);
 });

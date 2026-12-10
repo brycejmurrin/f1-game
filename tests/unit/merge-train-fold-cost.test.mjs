@@ -9,8 +9,8 @@ import { initRepo } from "../helpers/git-fixture-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { cachedResult, cacheRoot } from "../../tools/lib/lint-cache.mjs";
 import { carCandidates, foldCars, readMemo, screenFold, screenLintCache, screenOrder } from "../../tools/ci/merge-train.mjs";
+import { DEPLOY, REPO } from "../../tools/ci/github-api.mjs";
 
-const DEPLOY = "claude/f1-game-project-26h3ng";
 const sha = (c) => c.repeat(40);
 const scratch = (prefix) => { const d = path.join(ROOT, "artifacts", "tmp"); fs.mkdirSync(d, { recursive: true }); return fs.mkdtempSync(path.join(d, prefix)); };
 function repo() {
@@ -97,7 +97,7 @@ test("FOLD LINT CACHE: a fold whose car changes the linter misses everywhere; a 
   } finally { r.rm(); }
 });
 
-const pull = (n, head, created, o = {}) => ({ number: n, state: "open", draft: false, labels: [{ name: "land" }], head: { sha: head, ref: `claude/x-${n}`, repo: { full_name: "o/r" } }, base: { ref: DEPLOY, repo: { full_name: "o/r" } }, created_at: created, ...o });
+const pull = (n, head, created, o = {}) => ({ number: n, state: "open", draft: false, labels: [{ name: "land" }], head: { sha: head, ref: `claude/x-${n}`, repo: { full_name: REPO } }, base: { ref: DEPLOY, repo: { full_name: REPO } }, created_at: created, ...o });
 
 test("STABLE FOLD ORDER: the last screen's green cars keep their order inside a tier; priority and starved still lead", () => {
   const rows = [pull(10, sha("a"), "2026-12-08T01:00:00Z"), pull(11, sha("b"), "2026-12-08T02:00:00Z"), pull(12, sha("c"), "2026-12-08T03:00:00Z"),

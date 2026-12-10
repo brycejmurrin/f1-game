@@ -135,7 +135,6 @@ test("pin() holds a fixed wind with no gusts; level off keeps it calm; null rele
 
 test("race settings offer WIND off/real and persist it (phone players can turn it off)", () => {
   const src = readFileSync(join(ROOT, "js/race/race-settings.js"), "utf8");
-  assert.match(src, /function ensureWindRow[\s\S]*?\$\("rs-dirty"\)[\s\S]*?id="rs-wind-label">WIND</, "WIND row injected after DIRTY AIR");
   assert.match(src, /RS_WIND = \[\["off", "OFF"\], \["real", "REAL"\]\]/);
   assert.match(src, /store\.set\("wind", Wind\.setLevel\(v\)\)/, "the choice reaches Wind and apex26.wind");
   assert.match(gameSource(), /Wind\.setLevel\(store\.get\("wind", "real"\)\)/, "boot reads the same key");

@@ -86,7 +86,7 @@ async function build({ comments = [], baseRuns = [], baseFailed = [MENU], at = m
     if (o?.method) { writes.push({ p, ...o }); return p.endsWith("/dispatches") && dispatchError ? { error: dispatchError } : { json: p.endsWith("/dispatches") ? null : {} }; }
     if (p.startsWith("pulls?state=open")) return opens++ ? { error: "stop here" } : { json: [train] };
     if (p.startsWith("pulls?state=closed")) return { json: [] };
-    if (p === "pulls/5") return { json: { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] } };
+    if (p === "pulls/5") return { json: { state: "open", head: { sha: sha("b") }, base: { ref: DEPLOY, repo: { full_name: REPO } }, labels: [{ name: "land" }] } };
     if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: [{ app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }] } };
     if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${sha("e")}`)) return { json: { workflow_runs: [{ id: 77, status: "completed", conclusion: "failure" }] } };
     if (p.startsWith("actions/runs/77/jobs")) return { json: { jobs: [{ id: 2, name: "Selected specs (change-aware gate)", conclusion: "failure", steps: [{ name: "Run specs", conclusion: "failure" }] }] } };

@@ -78,6 +78,14 @@ const DataResults = (function () {
                     invalidateOther, teamChip, fmtDateTime, NO_RESULT_MSG, onOutcome }) {
     let bodyGen = 0;
 
+    function showPickerState(body, wrap, status, message) {
+      ++bodyGen;
+      clear(body);
+      body.appendChild(message ? emptyMsg(message) : spinner());
+      wrap.tabOutcome = { status, error: null, at: Date.now(), dataAt: null, offlineCopy: false, hasData: false };
+      if (onOutcome) onOutcome(wrap);
+    }
+
     function loadResults() {
       return ensureSession(false).then(function () {
         const wrap = el("div", "dh-tabbody");
@@ -85,20 +93,15 @@ const DataResults = (function () {
         wrap.appendChild(buildPicker(function (meta) {
           renderBody(meta, body, wrap);
           invalidateOther("results");
-        }, null, function () {
-          clear(body);
-          body.appendChild(emptyMsg("Couldn't load results. Check your connection and retry."));
-        }, function () {
-          clear(body);
-          const slot = el("div");
-          slot.appendChild(spinner());
-          body.appendChild(slot);
-          wrap.tabOutcome = { status: "loading", error: null, at: Date.now(), dataAt: null, offlineCopy: false, hasData: false };
-          if (onOutcome) onOutcome(wrap);
-        }));
+        }, null,
+          () => showPickerState(body, wrap, "unavailable", "Couldn't load results. Check your connection and retry."),
+          (changed) => {
+            if (changed) invalidateOther("results");
+            if (sel.sessionKey === null) showPickerState(body, wrap, "loading");
+          }));
         wrap.appendChild(body);
         if (sel.sessionKey === null) {
-          body.appendChild(emptyMsg(NO_RESULT_MSG));
+          showPickerState(body, wrap, "unavailable", "No sessions available for this selection.");
           return wrap;
         }
         renderBody(sel.meta, body, wrap);
@@ -120,8 +123,7 @@ const DataResults = (function () {
       }
       clear(body);
       if (!meta || meta.sessionKey == null) {
-        body.appendChild(emptyMsg(NO_RESULT_MSG));
-        publish("empty");
+        showPickerState(body, wrap, "unavailable", "No sessions available for this selection.");
         return;
       }
       body.appendChild(header(meta));

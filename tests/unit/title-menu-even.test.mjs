@@ -465,6 +465,7 @@ test("title refresh counts saves without cloning them and skips unchanged door t
   continueSub.previousSibling = { nodeType: 3, nodeValue: "CONTINUE " };
   el("mb-daily");
   el("mb-daily-sub");
+  const evening = el("mb-evening"); evening.sub = el("evening-sub");
   let slotsCalls = 0, loadCalls = 0, rawReads = 0;
   const careerRow = {
     flavour: "driver", team: "ferrari", year: 2026,
@@ -493,7 +494,7 @@ test("title refresh counts saves without cloning them and skips unchanged door t
         return null;
       },
     },
-    daily: { plan: () => ({ trackName: "Monza", weather: "dry" }), liveStreak: () => 3 },
+    daily: { plan: () => ({ trackName: "Monza", weather: "dry" }), liveStreak: () => 3, eveningPlan: () => ({ tod: "dusk", laps: 3 }) },
     openCareerSlots() {}, openCareer() {}, openTimeTrialPicker() {},
   });
   // Bracket call: this file must not spell that method as name-paren.
@@ -510,6 +511,8 @@ test("title refresh counts saves without cloning them and skips unchanged door t
   assert.equal(continueSub.previousSibling.nodeValue, "CONTINUE CAREER ");
   assert.equal(cont.getAttribute("aria-label"), "CONTINUE CAREER — 2026 · ROUND 3 · MONZA");
   assert.equal(nodes["mb-daily-sub"].textContent, "Monza · DRY · STREAK 3");
+  assert.equal(evening.sub.textContent, "DUSK · 3 LAPS");
+  assert.equal(evening.getAttribute("aria-label"), "Evening run — DUSK · 3 LAPS");
   const painted = writes.length;
   assert.ok(painted > 0);
   paint();

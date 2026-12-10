@@ -206,89 +206,86 @@
    path's dozens of subpaths, so every outline popped at once.
    ONLY ON FIRST SHOW: rules key on #overlay[data-intro], which the shell ships
    and js/ui/title-fx.js removes after ~2.8 s (QUICK ~1.2 s). TITLE INTRO OFF
-   and REDUCED skip it (both gates: the in-game setting can only add reduction;
-   Playwright runs reduced). Fills are BACKWARDS only, so the resting title is
+   and resolved reduced motion skip it. Fills are BACKWARDS only, so the resting title is
    the same pixels as without the intro. Paint cost is transform, opacity,
    fill-opacity and clip-path: no filter, shadow or will-change, and fills fade
    by fill-opacity so no group is flattened into an offscreen buffer. */
-@media (prefers-reduced-motion: no-preference) {
-  /* Intro timeline tokens live on the overlay so QUICK can halve them without
-     touching sheet/screen --dur-* elsewhere. FULL = shipped numbers. */
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] {
-    --intro-lead: 100ms;
-    --intro-ink-gap: 60ms;
-    --intro-fill-lead: 400ms;
-    --intro-body-gap: 40ms;
-    --intro-btn-lead: 200ms;
-    --intro-btn-gap: 50ms;
-    --intro-trail-dur: 900ms;
-    --intro-brand-dur: 0.32s;
-    --intro-draw: var(--dur-draw);
-    --intro-fill: var(--dur-4);
-    --intro-btn: var(--dur-3);
-  }
-  :root[data-title-intro="quick"]:not([data-motion="reduce"]) #overlay[data-intro] {
-    --intro-lead: 40ms;
-    --intro-ink-gap: 25ms;
-    --intro-fill-lead: 160ms;
-    --intro-body-gap: 18ms;
-    --intro-btn-lead: 80ms;
-    --intro-btn-gap: 22ms;
-    --intro-trail-dur: 420ms;
-    --intro-brand-dur: 0.16s;
-    --intro-draw: 700ms;
-    --intro-fill: 300ms;
-    --intro-btn: 160ms;
-  }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-brand {
-    animation: sheet-in var(--intro-brand-dur) var(--ease-out);
-  }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #title-car g[data-stage="ink"] {
-    animation: tc-wipe var(--intro-draw) var(--ease-out) backwards, tc-fill var(--intro-fill) var(--ease-out) backwards;
-    animation-delay: calc(var(--intro-lead) + var(--i, 0) * var(--intro-ink-gap)), calc(var(--intro-fill-lead) + var(--intro-draw) * 0.4);
-  }
-  /* detail sits late in the --i order and its lines are short */
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #title-car g[data-stage="detail"] {
-    animation: tc-wipe calc(var(--intro-draw) / 2) var(--ease-out) backwards;
-    animation-delay: calc(var(--intro-lead) + var(--i, 0) * var(--intro-ink-gap));
-  }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #title-car g:is([data-stage="body"], [data-stage="tone"], [data-stage="brush"]) {
-    animation: tc-fill var(--intro-fill) var(--ease-out) backwards;
-    animation-delay: calc(var(--intro-lead) + var(--intro-draw) * 0.4 + var(--i, 0) * var(--intro-body-gap));
-  }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #title-car g[data-stage="trail"] {
-    animation: tc-trail var(--intro-trail-dur) var(--ease-out) backwards;
-    animation-delay: calc(var(--intro-lead) + var(--intro-draw));
-  }
-  /* The doors grow into place rather than rise: #menu-buttons is a SCROLLER
-     on phones, and a row shifted down 8px is 8px of scroll extent.
-     js/ui/scroll-fade.js measures the column the moment #overlay is shown —
-     mid-entrance — and latched a red thumb and a bottom fade on a column with
-     nothing below it (measured 393x852: 331 vs 323). A scale under 1 adds
-     no extent, and the spring's 6% overshoot on 0.94 stays under its 2px
-     slack. `scale`, not `transform`: it composes with the shared :active
-     skew + scale instead of fighting it. */
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-buttons .bigbtn {
-    animation: tc-btn-in var(--intro-btn) var(--ease-spring) backwards;
-    animation-delay: calc(var(--intro-btn-lead) + var(--n, 0) * var(--intro-btn-gap));
-  }
-  /* A door focused mid-intro (keyboard, or a gamepad's first press) is never
-     held invisible by the delay. */
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-buttons .bigbtn:focus-visible { animation: none; }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-retention > .bigbtn { --n: 1; }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-primary > :nth-child(1) { --n: 2; }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-primary > :nth-child(2) { --n: 3; }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-primary > :nth-child(3) { --n: 4; }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-primary > :nth-child(4) { --n: 5; }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-explore > :nth-child(1) { --n: 6; }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-explore > :nth-child(2) { --n: 7; }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-explore > :nth-child(3) { --n: 8; }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-explore > :nth-child(4) { --n: 9; }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-secondary > * { --n: 10; }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-secondary > :nth-child(n+3) { --n: 11; }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-secondary > :nth-child(n+4) { --n: 12; }
-  :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-secondary > :nth-child(n+5) { --n: 13; }
+/* Intro timeline tokens live on the overlay so QUICK can halve them without
+   touching sheet/screen --dur-* elsewhere. FULL = shipped numbers. */
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] {
+  --intro-lead: 100ms;
+  --intro-ink-gap: 60ms;
+  --intro-fill-lead: 400ms;
+  --intro-body-gap: 40ms;
+  --intro-btn-lead: 200ms;
+  --intro-btn-gap: 50ms;
+  --intro-trail-dur: 900ms;
+  --intro-brand-dur: 0.32s;
+  --intro-draw: var(--dur-draw);
+  --intro-fill: var(--dur-4);
+  --intro-btn: var(--dur-3);
 }
+:root[data-title-intro="quick"]:not([data-motion="reduce"]) #overlay[data-intro] {
+  --intro-lead: 40ms;
+  --intro-ink-gap: 25ms;
+  --intro-fill-lead: 160ms;
+  --intro-body-gap: 18ms;
+  --intro-btn-lead: 80ms;
+  --intro-btn-gap: 22ms;
+  --intro-trail-dur: 420ms;
+  --intro-brand-dur: 0.16s;
+  --intro-draw: 700ms;
+  --intro-fill: 300ms;
+  --intro-btn: 160ms;
+}
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-brand {
+  animation: sheet-in var(--intro-brand-dur) var(--ease-out);
+}
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #title-car g[data-stage="ink"] {
+  animation: tc-wipe var(--intro-draw) var(--ease-out) backwards, tc-fill var(--intro-fill) var(--ease-out) backwards;
+  animation-delay: calc(var(--intro-lead) + var(--i, 0) * var(--intro-ink-gap)), calc(var(--intro-fill-lead) + var(--intro-draw) * 0.4);
+}
+/* detail sits late in the --i order and its lines are short */
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #title-car g[data-stage="detail"] {
+  animation: tc-wipe calc(var(--intro-draw) / 2) var(--ease-out) backwards;
+  animation-delay: calc(var(--intro-lead) + var(--i, 0) * var(--intro-ink-gap));
+}
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #title-car g:is([data-stage="body"], [data-stage="tone"], [data-stage="brush"]) {
+  animation: tc-fill var(--intro-fill) var(--ease-out) backwards;
+  animation-delay: calc(var(--intro-lead) + var(--intro-draw) * 0.4 + var(--i, 0) * var(--intro-body-gap));
+}
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #title-car g[data-stage="trail"] {
+  animation: tc-trail var(--intro-trail-dur) var(--ease-out) backwards;
+  animation-delay: calc(var(--intro-lead) + var(--intro-draw));
+}
+/* The doors grow into place rather than rise: #menu-buttons is a SCROLLER
+   on phones, and a row shifted down 8px is 8px of scroll extent.
+   js/ui/scroll-fade.js measures the column the moment #overlay is shown —
+   mid-entrance — and latched a red thumb and a bottom fade on a column with
+   nothing below it (measured 393x852: 331 vs 323). A scale under 1 adds
+   no extent, and the spring's 6% overshoot on 0.94 stays under its 2px
+   slack. `scale`, not `transform`: it composes with the shared :active
+   skew + scale instead of fighting it. */
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-buttons .bigbtn {
+  animation: tc-btn-in var(--intro-btn) var(--ease-spring) backwards;
+  animation-delay: calc(var(--intro-btn-lead) + var(--n, 0) * var(--intro-btn-gap));
+}
+/* A door focused mid-intro (keyboard, or a gamepad's first press) is never
+   held invisible by the delay. */
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-buttons .bigbtn:focus-visible { animation: none; }
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-retention > .bigbtn { --n: 1; }
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-primary > :nth-child(1) { --n: 2; }
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-primary > :nth-child(2) { --n: 3; }
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-primary > :nth-child(3) { --n: 4; }
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-primary > :nth-child(4) { --n: 5; }
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-explore > :nth-child(1) { --n: 6; }
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-explore > :nth-child(2) { --n: 7; }
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-explore > :nth-child(3) { --n: 8; }
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-explore > :nth-child(4) { --n: 9; }
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-secondary > * { --n: 10; }
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-secondary > :nth-child(n+3) { --n: 11; }
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-secondary > :nth-child(n+4) { --n: 12; }
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #menu-secondary > :nth-child(n+5) { --n: 13; }
 /* inset() on an SVG group measures its own stroke box. The end keyframes
    restate the open clip because an inset() cannot interpolate to `none`. */
 @keyframes tc-wipe {

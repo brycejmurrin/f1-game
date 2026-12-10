@@ -1,0 +1,2 @@
+Fixed: Garage asks before a team change discards custom paint and keeps Undo available if Reset to Works cannot save. Restored custom circuits regain their validation warnings.
+Improved: Settings restore identifies skipped or failed preferences. Search finds dock layout, helmet visor and portrait controls. Garage touch targets stay usable at smaller scales, and title Help describes the active camera gesture.

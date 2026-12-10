@@ -17,7 +17,6 @@ const ProgressBackup = (function () {
 const GHOST_KEY = "ghost.v1", GHOST_MAX_BYTES = 512 * 1024, GHOST_MIN_SAMPLES = 8;
 const GHOST_CLASS_ID_MAX = 4096;
 const ghostEncoder = typeof TextEncoder === "function" ? new TextEncoder() : null;
-const MASTERY_MAX = 63;   // js/race/mastery-store.js KEEP: the last 63 entries
 const ID_RE = /^[\x20-\x7E]{1,256}$/;
 const isObj = M4.isObj;
 const nonNegInt = (v) => Number.isInteger(v) && v >= 0;
@@ -75,6 +74,19 @@ function ttMedalsOf(raw) {
   return out;
 }
 
+const LEARN_MEDALS_KEY = "learnMedals.v1";
+function learnMedalsOf(raw) {
+  const out = {};
+  if (!isObj(raw)) return out;
+  for (const [id, row] of Object.entries(raw).slice(0, 256)) {
+    if (!/^[a-z0-9_-]+\|[^|]{1,160}$/i.test(id) || !isObj(row) ||
+        !Number.isFinite(row.best) || !nonNegInt(row.n) || row.n > 9999 ||
+        (row.medal !== null && !medalRank(row.medal))) continue;
+    out[id] = { best: row.best, medal: row.medal, n: row.n };
+  }
+  return out;
+}
+
 function collect() {
   const s = store();
   if (!s) return {};
@@ -91,6 +103,8 @@ function collect() {
   }
   const medals = ttMedalsOf(s.get(TT_MEDALS_KEY, null));
   if (Object.keys(medals).length) out.ttMedals = medals;
+  const learnMedals = learnMedalsOf(s.get(LEARN_MEDALS_KEY, null));
+  if (Object.keys(learnMedals).length) out.learnMedals = learnMedals;
   for (const k of ["onboarded", "onboardRaces", "pitTaught"]) {
     const v = s.get(k, null);
     if (nonNegInt(v) && v > 0) out[k] = v;
@@ -138,7 +152,7 @@ function apply(bag) {
         const best = Math.min(have.best, e.best), done = Math.min(9999, Math.max(nonNegInt(have.completed) ? have.completed : 0, completed));
         if (best !== have.best || done !== have.completed) { have.best = best; have.completed = done; moved = true; }
       }
-      if (moved || pending.has("circuitMastery")) put("circuitMastery", { version: 1, entries: Array.from(byKey.values()).slice(-MASTERY_MAX) });
+      if (moved || pending.has("circuitMastery")) put("circuitMastery", { version: 1, entries: Array.from(byKey.values()).slice(-MasteryStore.KEEP) });
       else r.skipped++;
     }
   }
@@ -180,6 +194,28 @@ function apply(bag) {
         for (const [cls, m] of Object.entries(row)) if (medalRank(m) > medalRank(have[cls])) { have[cls] = m; moved = true; }
       }
       if (moved || pending.has(TT_MEDALS_KEY)) put(TT_MEDALS_KEY, merged); else r.skipped++;
+    }
+  }
+
+  if ("learnMedals" in bag) {
+    const incoming = Object.entries(learnMedalsOf(bag.learnMedals));
+    if (!incoming.length) r.rejected++;
+    else {
+      const merged = learnMedalsOf(s.get(LEARN_MEDALS_KEY, null));
+      let count = Object.keys(merged).length, moved = false;
+      for (const [id, row] of incoming) {
+        const old = merged[id];
+        if (!old && count >= 256) { r.skipped++; continue; }
+        if (!old) count++;
+        const best = old ? Math.max(old.best, row.best) : row.best;
+        const medal = old && medalRank(old.medal) >= medalRank(row.medal) ? old.medal : row.medal;
+        const n = old ? Math.max(old.n, row.n) : row.n;
+        if (!old || old.best !== best || old.medal !== medal || old.n !== n) {
+          merged[id] = { best, medal, n };
+          moved = true;
+        }
+      }
+      if (moved || pending.has(LEARN_MEDALS_KEY)) put(LEARN_MEDALS_KEY, merged); else r.skipped++;
     }
   }
 

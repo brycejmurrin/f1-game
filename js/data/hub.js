@@ -392,7 +392,7 @@ const DataHub = (function () {
       clear(contentEl);
       if (st.lockout) contentEl.appendChild(lockoutBlock());
       contentEl.appendChild(st.node);
-      if (st.status !== "loading") footer(id, st);
+      if (st.status !== "loading" && st.status !== "unavailable") footer(id, st);
       contentEl.scrollTop = 0;
       return;
     }

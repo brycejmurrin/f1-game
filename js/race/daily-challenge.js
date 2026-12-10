@@ -90,13 +90,11 @@ const DailyChallenge = (function () {
     };
   }
 
-  // Apply one valid lap to the supplied save data. Persistence, badges and
-  // the active session belong to record(); these rules mutate only d.
-  function recordDay(d, day, lapTime, context) {
-    let newest = "";   // newest stored day before this lap (#5943)
-    for (const k of Object.keys(d.days)) if (k !== day && k > newest) newest = k;
+  // Persistence and badges belong to record(); the period's streak and
+  // retention rules belong to recordDay and recordWeek.
+  function recordLap(days, key, lapTime, context) {
     // A restored backup is only checked to be an object: any entry may be a number, a string or an array.
-    const e = isObj(d.days[day]) ? d.days[day] : (d.days[day] = { best: null, laps: 0 });
+    const e = isObj(days[key]) ? days[key] : (days[key] = { best: null, laps: 0 });
     const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
     e.laps = (num(e.laps) || 0) + 1;
     if (context != null) {
@@ -107,6 +105,13 @@ const DailyChallenge = (function () {
       e.classes[context] = cls;
     }
     if (num(e.best) == null || lapTime < e.best) e.best = +lapTime.toFixed(3);
+    return e;
+  }
+
+  function recordDay(d, day, lapTime, context) {
+    let newest = "";   // newest stored day before this lap (#5943)
+    for (const k of Object.keys(d.days)) if (k !== day && k > newest) newest = k;
+    const e = recordLap(d.days, day, lapTime, context);
     // Streak: consecutive local days with a lap. Only a NEWER day moves it (a tab left on yesterday
     // past midnight reset it to 1), or a last 2+ days past the clock: a clock once ahead froze it (#5887).
     const t = new Date(), soon = (t.setDate(t.getDate() + 1), dayKey(t));
@@ -130,17 +135,7 @@ const DailyChallenge = (function () {
   function recordWeek(d, week, lapTime, context) {
     let newest = "";
     for (const k of Object.keys(d.days)) if (k !== week && k > newest) newest = k;
-    const e = isObj(d.days[week]) ? d.days[week] : (d.days[week] = { best: null, laps: 0 });
-    const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-    e.laps = (num(e.laps) || 0) + 1;
-    if (context != null) {
-      if (!isObj(e.classes)) e.classes = {};
-      const cls = isObj(e.classes[context]) ? e.classes[context] : { best: null, laps: 0 };
-      cls.laps = (num(cls.laps) || 0) + 1;
-      if (num(cls.best) == null || lapTime < cls.best) cls.best = +lapTime.toFixed(3);
-      e.classes[context] = cls;
-    }
-    if (num(e.best) == null || lapTime < e.best) e.best = +lapTime.toFixed(3);
+    const e = recordLap(d.days, week, lapTime, context);
     const anchor = newest && newest < week ? newest : week;
     const cut = shiftWeek(anchor, -HISTORY_WEEKS);
     if (cut) for (const k of Object.keys(d.days)) if (k < cut) delete d.days[k];

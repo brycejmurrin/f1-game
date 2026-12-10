@@ -62,16 +62,22 @@ if ($("mb-vs")) $("mb-vs").onclick = () => {
 };
 function openTimeTrial(selectDaily, staged) {
   GameModes.enter(G, "tt");
-  if (selectDaily) G.daily.select(staged?.day, staged?.mode, staged?.variant);
-  else {
+  let stagedTrackId = null;
+  if (selectDaily) {
+    const plan = G.daily.select(staged?.day, staged?.mode, staged?.variant);
+    if (staged?.day) stagedTrackId = plan?.trackId ?? null;
+  } else {
     if (staged?.track) G.daily.stop();
     restoreFreePlaySelection();
     if (staged?.track) {
       const idx = Tracks.LIST.findIndex(entry => entry.id === staged.track);
-      if (idx >= 0) G.trackIdx = idx;
+      if (idx >= 0) {
+        G.trackIdx = idx;
+        stagedTrackId = staged.track;
+      }
     }
   }
-  G.buildSelect();
+  G.buildSelect({ stagedTrackId });
   vt(() => { Screens.go("select", { hide: ["overlay"] }); });
   if (G.soundOn) GameAudio.uiSelect();
   // Warm the selected circuit under the picker. Daily already pinned
@@ -110,7 +116,11 @@ async function consumeGhostHash() {
   });
   // TT challenge: circuit + conditions + ghost + target, staged by DeepLink (#6884 A3).
   if (shared && shared.ok) DeepLink.stageChallenge(G, shared, { today: DailyChallenge.dayKey(), restoreFreePlay: restoreFreePlaySelection,
-    open: () => { G.buildSelect(); vt(() => { Screens.go("select", { hide: ["overlay"] }); }); G.scheduleFlybyTrack(true); } });
+    open: () => {
+      G.buildSelect({ stagedTrackId: Tracks.LIST[G.trackIdx]?.id ?? null });
+      vt(() => { Screens.go("select", { hide: ["overlay"] }); });
+      G.scheduleFlybyTrack(true);
+    } });
   // Setup / livery / daily envelopes on #share= — stage only, never startRace.
   if (typeof ShareCode !== "undefined" && titleLive()) {
     const started = { n: 0 };
@@ -126,8 +136,8 @@ async function consumeGhostHash() {
         openGarage: (from) => { if (G.openGarage) G.openGarage(from || "share"); },
         openDaily: (_decoded, staged) => {
           GameModes.enter(G, "tt");
-          G.daily.select(staged.day, staged.mode);
-          G.buildSelect();
+          const plan = G.daily.select(staged.day, staged.mode);
+          G.buildSelect({ stagedTrackId: plan?.trackId ?? null });
           vt(() => { Screens.go("select", { hide: ["overlay"] }); });
           G.scheduleFlybyTrack(true);
         },

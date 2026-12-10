@@ -451,7 +451,7 @@ test("TEAM PICKER: opens on the current team, and a pick returns focus to the re
   let card = null;
   const h = bootMenus({}, {
     teamIdx: 1,
-    teams: [{ id: "a", name: "A", drivers: [] }, { id: "b", name: "B", drivers: [] }],
+    teams: [{ id: "a", name: "A", drivers: [{ name: "Driver A", num: 1 }] }, { id: "b", name: "B", drivers: [{ name: "Driver B", num: 2 }] }],
     // The garage rebuild replaces #cs-team-card — the sheet's opener — with a new node.
     buildSetup: () => {
       if (card) card.remove();
@@ -1756,6 +1756,7 @@ test("garage preview chips hug the sheet and season quali is a label", () => {
 function bootSettingsNav() {
   const dom = makeDom();
   const sb = uiSandbox(dom, { ResizeObserver: class { observe() {} disconnect() {} }, ScrollFade: { refresh() {} } });
+  loadDom(sb);
   vm.runInNewContext(src("js/ui/settings-tabs.js"), sb, { filename: absSrc("js/ui/settings-tabs.js") });
   const index = dom.byId("pm-settings-index");
   for (const id of ["pm-open-controls", "pm-open-driving", "pm-open-display", "pm-open-appearance", "pm-open-a11y", "pm-audio", "pm-open-files", "pm-open-graphics", "pm-open-visual", "pm-open-progress"])
@@ -1810,6 +1811,7 @@ test("Settings index Driving aids keeps its own subtitle without progress badges
     ScrollFade: { refresh() {} },
     Badges: { summary: () => ({ held: 2, total: 8 }) },
   });
+  loadDom(sb);
   vm.runInNewContext(src("js/ui/settings-tabs.js"), sb, { filename: absSrc("js/ui/settings-tabs.js") });
   const index = dom.byId("pm-settings-index");
   for (const id of ["pm-open-controls", "pm-open-driving", "pm-open-display", "pm-open-appearance", "pm-open-a11y", "pm-audio", "pm-open-files", "pm-open-graphics", "pm-open-visual", "pm-open-progress"])

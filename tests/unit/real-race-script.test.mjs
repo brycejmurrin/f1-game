@@ -1288,3 +1288,42 @@ test("a provisional rebuild refetches the stewards' bodies; the rest stay cached
   const served = host(await tab.scriptFor(11377));
   assert.deepEqual([served.provenance, served.laps], ["cached", first.laps]);
 });
+
+test("UI hunt: successful timing refresh retires WATCH queued against the old script", async () => {
+  const raw = rawBaku();
+  const slots = { sessions: [raw.session], drivers: raw.drivers, laps: raw.laps, stints: raw.stints, pit: raw.pits,
+    overtakes: raw.overtakes, race_control: raw.raceControl, weather: raw.weather,
+    session_result: raw.result, position: raw.positions, team_radio: raw.teamRadio };
+  let finishTiming, finishPositions;
+  const timing = new Promise(ok => { finishTiming = ok; });
+  const positions = new Promise(ok => { finishPositions = ok; });
+  const store = new Map(), launches = [];
+  const { D, findTeam } = load({ Tracks: { LIST: TRACKS },
+    localStorage: { getItem: k => store.get(k) || null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+    F1API: {
+      OPENF1: "https://api.openf1.org/v1",
+      request: url => timing.then(() => slots[new URL(url).pathname.split("/").at(-1)] || []),
+      meetings: async () => [],
+      locationData: () => positions,
+      cancelAll() {},
+    },
+    RealRace: { replay: () => null, launch(script) { launches.push(script); return true; } },
+  });
+  const old = D.build(raw, findTeam, TRACKS);
+  old.drivers = old.drivers.slice(0, 1);
+  D.remember(old);
+  const dom = makeDom();
+  const tab = D.create({ el: dom.el, clear: dom.clear, emptyMsg: t => dom.el("div", null, t), spinner: () => dom.el("div"),
+    sel: { meta: { sessionKey: old.sessionKey, name: "Race", type: "Race" } }, ensureSession: async () => {}, buildPicker: () => dom.el("div"),
+    teamChip: c => dom.el("span", null, c), fmtDateTime: v => v, findTeam, isOpen: () => true });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const tree = await tab.loadRealRace(); await flush();
+  const nodes = n => [n, ...n.children.flatMap(nodes)];
+  nodes(tree).find(n => n.text === "REFRESH THIS SESSION").onclick();
+  tab.watch(old, null, 1, false);
+  await flush();
+  finishTiming(); await flush();
+  assert.ok(nodes(tree).some(n => n.text?.includes("Loaded OpenF1 timing")), "the refreshed data has painted");
+  finishPositions(positionRows(old)); await flush();
+  assert.equal(launches.length, 0, "the old WATCH request cannot close the Hub or launch after repaint");
+});
