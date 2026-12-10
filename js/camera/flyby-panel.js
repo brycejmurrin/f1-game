@@ -294,10 +294,6 @@ function ensureCamEditor() {
   return _camEdLoad;
 }
 
-// The door lives on LazyEditorDoor (js/ui/dom.js). This stays until nothing calls it.
-function createEditorOpener(G, button, ensure, method) { return LazyEditorDoor.create({ G, button, ensure, method, settings: "pmsettings" }); }
-
-let _refresh = null;
 function create(G) {
   Log.info("game", "FlybyPanel.create");
   const { store } = G;
@@ -335,6 +331,6 @@ function create(G) {
   };
 }
 
-return Object.assign({ create, ensureCamEditor, createEditorOpener, refresh: () => { if (_refresh) _refresh(); } }, ops);
+return Object.assign({ create, ensureCamEditor }, ops);
 })();
 Object.freeze(FlybyPanel);
