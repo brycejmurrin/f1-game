@@ -49,6 +49,44 @@ test("G1: a refill that declines then a createTexture that throws still frees th
   assert.equal(log.once(prev), 1, "no double free");
 });
 
+function traceCtx(prev, log, gfx) {
+  return vm.createContext({
+    liveTex: prev, liveCanvas: {}, traceFail: 0, lastTrace: 0, TRACE: {}, traceRegion: () => ({}),
+    paintTrace() {}, Log: { warn() {} },
+    _gfx: { createTexture: () => ({ id: "new" }), freeTexture: (t) => log.freed.push(t), ...gfx },
+  });
+}
+
+test("G1: a trace tick whose refillTexture throws leaves liveTex null, frees the old handle once (#10171)", () => {
+  const prev = { id: "prev" }, log = freeLog();
+  const c = traceCtx(prev, log, { refillTexture() { throw Error("refill"); } });
+  vm.runInContext(sceneSlice(), c, { filename: absSrc(SCENE) });
+  c.tickTrace({}, 2000);
+  assert.equal(c.liveTex, null, "draw() must not drawDecal a handle the throw freed");
+  assert.equal(c.traceFail, 1);
+  assert.equal(log.once(prev), 1);
+});
+
+test("G1: a trace tick whose fresh upload fails frees the old handle once and leaves the slot for uploadLive", () => {
+  const prev = { id: "prev" }, log = freeLog();
+  const c = traceCtx(prev, log, { refillTexture: () => false, createTexture: () => null });
+  vm.runInContext(sceneSlice(), c, { filename: absSrc(SCENE) });
+  c.tickTrace({}, 2000);
+  assert.equal(c.liveTex, null);
+  assert.equal(log.once(prev), 1);
+});
+
+test("G1: a trace tick that refills in place keeps the handle and resets traceFail", () => {
+  const prev = { id: "prev" }, log = freeLog();
+  const c = traceCtx(prev, log, { refillTexture: () => true });
+  c.traceFail = 2;
+  vm.runInContext(sceneSlice(), c, { filename: absSrc(SCENE) });
+  c.tickTrace({}, 2000);
+  assert.equal(c.liveTex, prev);
+  assert.equal(c.traceFail, 0);
+  assert.equal(log.freed.length, 0);
+});
+
 test("G1: the dress atlas frees its previous texture once when refillTexture throws", () => {
   const prev = { id: "dress-prev" }, log = freeLog();
   const c = vm.createContext({
