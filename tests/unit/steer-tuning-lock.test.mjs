@@ -99,8 +99,24 @@ function migrateWith(stamp) {
   const store = { get: (k, d) => (k in disk ? disk[k] : d), set: (k, v) => { disk[k] = v; } };
   const ran = [];
   const ladder = Array.from({ length: STEER_SCHEMA - 1 }, (_, n) => ({ to: n + 2, apply: () => ran.push(n + 2) }));
-  new Function("store", "STEER_SCHEMA", "STEER_MIGRATIONS", `${SRC.slice(at, i + 1)}; migrateSteerStore();`)(store, STEER_SCHEMA, ladder);
+  new Function("store", "STEER_SCHEMA", "STEER_MIGRATIONS", `${stampSrc()}${SRC.slice(at, i + 1)}; migrateSteerStore();`)(store, STEER_SCHEMA, ladder);
   return { ran, stamp: disk.steerSchema, STEER_SCHEMA };
+}
+/** The stamp reader boot and migrateValues share (#10500); empty while neither has one. */
+function stampSrc() {
+  const m = SRC.match(/^const numericStamp = .*$/m);
+  return m ? m[0] + "\n" : "";
+}
+/** The REAL migrateValues over a spy ladder: which steps a FILE stamp runs. */
+function migrateFile(stamp) {
+  const at = SRC.indexOf("function migrateValues(");
+  assert.ok(at >= 0, "migrateValues not found in steer-tuning.js");
+  const end = SRC.indexOf("\n}\n", at) + 2;
+  const STEER_SCHEMA = Number(SRC.match(/const STEER_SCHEMA = (\d+);/)[1]);
+  const ran = [];
+  const ladder = Array.from({ length: STEER_SCHEMA - 1 }, (_, n) => ({ to: n + 2, apply: () => ran.push(n + 2) }));
+  new Function("STEER_SCHEMA", "STEER_MIGRATIONS", `${stampSrc()}${SRC.slice(at, end)}; migrateValues(${JSON.stringify(stamp)}, { pace: 3 });`)(STEER_SCHEMA, ladder);
+  return ran;
 }
 
 test("a numeric-string steerSchema stamp runs only the steps past it and restamps (#10473)", () => {
@@ -112,4 +128,13 @@ test("a numeric-string steerSchema stamp runs only the steps past it and restamp
   assert.deepEqual(older.ran, [cur], "an older numeric string runs only the steps past it");
   assert.equal(older.stamp, cur);
   for (const bad of ["x", "5.5", NaN, 2.5]) assert.equal(migrateWith(bad).ran[0], 2, `${String(bad)} still runs from v1 (#10226)`);
+});
+
+test("LOAD SETTINGS reads a numeric-string stamp as boot does (#10500)", () => {
+  const cur = migrateWith(5).STEER_SCHEMA;
+  for (const stamp of [cur - 2, String(cur - 2), ` ${cur - 2} `]) {
+    assert.deepEqual(migrateFile(stamp), migrateWith(stamp).ran, `file and boot agree on ${JSON.stringify(stamp)}`);
+  }
+  assert.deepEqual(migrateFile(String(cur)), [], "a current string stamp keeps the file's values");
+  assert.deepEqual(migrateFile("x"), [], "a non-numeric file stamp is still left alone");
 });
