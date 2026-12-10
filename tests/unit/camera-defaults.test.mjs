@@ -326,6 +326,15 @@ test("VISOR BEAMS is a 0..2 slider factor stored as a percent, with level words 
   assert.ok(!("visorBeams" in O2.CHOICES), "not a choice row: the cockpit panel builds it as a slider");
 });
 
+test("VISOR BEAMS of 1-2 % survive a cache reset: the stored percent never reads as a factor (#10155)", () => {
+  const disk = new Map();
+  for (const v of [0.01, 0.02, 0.6, 1, 2]) {
+    assert.equal(loadCockpitOpts(disk).setVisorBeams(v), v);
+    assert.equal(loadCockpitOpts(disk).visorBeams(), v, v + " reads back after a reload (stored " + disk.get("apex26.helmetVisorBeams") + ")");
+  }
+  assert.equal(loadCockpitOpts({ "apex26.helmetVisorBeams": "500" }).visorBeams(), 2, "a stored percent clamps to 200 %");
+});
+
 test("visor droplet size defaults, clamps stored percentages and persists/notifies factors", () => {
   const key="apex26.helmetVisorDropSize";
   for (const [stored,want] of [[undefined,1],[null,1],["",1],["  ",1],["bad",1],["Infinity",1],[true,1],["50",0.5],["100",1],["200",2],["20",0.5],["250",2]])
