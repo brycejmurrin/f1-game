@@ -210,7 +210,6 @@ test("a consumed or cancelled URL invite is removed without losing unrelated URL
   let consumed = 0;
   const handshake = {
     inviteFromUrl: () => "invite",
-    withoutInviteUrl: () => "https://x.test/play?renderer=glx#keep=1",
     consumeInviteUrl: () => { consumed++; return true; },
     acceptInvite: async () => ({ ok: true, code: "answer", peer: null }),
   };

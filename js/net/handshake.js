@@ -390,11 +390,21 @@ const NetHandshake = (function () {
     return new Promise((resolve) => {
       if (!transport) { resolve(NO_TRANSPORT()); return; }
       let done = false, timer = null;
-      const finish = (res) => { if (done) return; done = true; if (timer !== null) clock.clearTimeout(timer); resolve(res); };
+      const onOpen = () => finish({ ok: true });
+      const onClose = (why) => finish(NetBytes.ERR(NetBytes.CODE.CLOSED, undefined, { why }));
+      // Unhook on every outcome: a re-offer loop on one transport would
+      // otherwise add an open/close pair per call (#10297 m2).
+      const finish = (res) => {
+        if (done) return; done = true;
+        if (timer !== null) clock.clearTimeout(timer);
+        if (transport.offOpen) transport.offOpen(onOpen);
+        if (transport.offClose) transport.offClose(onClose);
+        resolve(res);
+      };
       if (transport.status === NetTransport.STATUS.OPEN) { finish({ ok: true }); return; }
       if (transport.status === NetTransport.STATUS.CLOSED) { finish(NetBytes.ERR(NetBytes.CODE.CLOSED)); return; }
-      transport.onOpen(() => finish({ ok: true }));
-      transport.onClose((why) => finish(NetBytes.ERR(NetBytes.CODE.CLOSED, undefined, { why })));
+      transport.onOpen(onOpen);
+      transport.onClose(onClose);
       if (opts.deadlineMs > 0) {
         timer = clock.setTimeout(() => { timer = null; finish(NetBytes.ERR(NetBytes.CODE.TIMEOUT)); }, opts.deadlineMs);
         if (timer && typeof timer.unref === "function") timer.unref();
@@ -407,9 +417,11 @@ const NetHandshake = (function () {
     awaitOpen,
     MAGIC,
     encodeCode, decodeCode, peekCode,
-    localBuild, metaBuild, checkBuild, waitForIce, offerId,
+    localBuild, checkBuild,
     createInvite, acceptInvite, acceptAnswer,
-    inviteUrl, inviteFromUrl, withoutInviteUrl, consumeInviteUrl,
+    inviteUrl, inviteFromUrl, consumeInviteUrl,
+    // Internals only the unit suite reads; no js/ caller outside this file (#10297 m3).
+    _test: Object.freeze({ metaBuild, waitForIce, offerId, withoutInviteUrl }),
   };
 })();
 Object.freeze(NetHandshake);
