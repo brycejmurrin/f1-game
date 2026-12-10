@@ -10,7 +10,6 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
-import { gameSource } from "../helpers/game-source.mjs";
 
 const GOLDEN = JSON.parse(read("tests/data/pace-math-golden.json"));
 
@@ -191,26 +190,4 @@ test("deployTaper / regenSpeedK: old game.js = new PaceMath over vStd 0..90, OVE
   assert.equal(env.PaceMath.taperAt(TAPER_LO - 1, false), 1);
   assert.equal(env.PaceMath.taperAt(TAPER_HI + 1, false), TAPER_FLOOR);
   assert.equal(env.PaceMath.regenSpeedAt(-3), 0);
-});
-
-// #10444 TR8 (TR C5.2.12): no MGU-K deploy at the race-start launch below 50 km/h, measured in vStd so OVERALL SPEED
-// does not move it. game.js holds a started car in startDeployHeld until startDeployOpen(vStd(c.speed)).
-test("start deploy floor: closed below 50 km/h vStd from a standing start, open at and above it, at every PACE", () => {
-  const env = load();
-  const { startDeployOpen, START_DEPLOY_FLOOR } = env.PaceMath;
-  assert.equal(START_DEPLOY_FLOOR, 50 / 3.6);
-  for (const pace of [0.5, 0.84, 1, 2]) {
-    env.setPACE(pace);
-    const ground = (kmh) => kmh / 3.6 * env.api.vTop() / env.PC.VMAX;   // a vStd km/h as this PACE's ground speed
-    for (const kmh of [0, 10, 30, 49.9]) assert.equal(startDeployOpen(env.api.vStd(ground(kmh))), false, `held at ${kmh} km/h pace ${pace}`);
-    for (const kmh of [50, 51, 120]) assert.equal(startDeployOpen(env.api.vStd(ground(kmh))), true, `open at ${kmh} km/h pace ${pace}`);
-  }
-});
-
-test("game.js gates the ERS deploy on the start floor for every car, and arms it only at a standing start", () => {
-  const GAME = gameSource();
-  const deploy = GAME.split("\n").find((l) => l.includes("deploy = DEPLOY_A * pace.k * deployTaper(c)"));
-  assert.match(deploy, /!startDeployHeld\.has\(c\)/, "the deploy line reads the hold");
-  assert.match(GAME, /startDeployHeld\.has\(c\) && PaceMath\.startDeployOpen\(vStd\(c\.speed\)\)\) startDeployHeld\.delete\(c\)/, "cleared at the floor");
-  assert.match(GAME, /c\.launchOn = false; startDeployHeld\.delete\(c\)/, "a rolling start holds nothing");
 });

@@ -29,10 +29,6 @@ const PaceMath = (function () {
   // not move it) down to nothing at a stop, so braking or coasting in the pit box cannot refill the battery (it took
   // ~10 s). Reversing (the brake-held crawl) recovers nothing either.
   function regenSpeedAt(vs) { return clamp(vs / REGEN_FULL_V, 0, 1); }
-  // START DEPLOY FLOOR (#10444 TR8, TR C5.2.12): no MGU-K deploy at the race-start launch until the car first reaches
-  // 50 km/h. A standard-pace speed (vStd), like the taper, so OVERALL SPEED does not move it.
-  const START_DEPLOY_FLOOR = 50 / 3.6;
-  function startDeployOpen(vs) { return vs >= START_DEPLOY_FLOOR; }
 
   // create(deps):
   //   getPACE()     live OVERALL SPEED scale (game.js `let PACE`)
@@ -138,6 +134,6 @@ const PaceMath = (function () {
 
   // The vTop() a module reads when its G has none (a bare unit VM): one value, not 80 at four sites and 90 at a
   // fifth (#7129, Bryce D3). The live façade always has vTop, so the game never reads it.
-  return { create, taperAt, regenSpeedAt, startDeployOpen, START_DEPLOY_FLOOR, V_FALLBACK: 80 };
+  return { create, taperAt, regenSpeedAt, V_FALLBACK: 80 };
 })();
 Object.freeze(PaceMath);
