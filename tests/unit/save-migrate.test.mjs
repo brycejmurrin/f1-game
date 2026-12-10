@@ -425,6 +425,13 @@ test("deal bonus / term and budgetLvl are clamped to what career.js can award", 
   assert.equal(JSON.stringify(SM.migrateCareer(JSON.parse(once))), once, "idempotent");
 });
 
+test("budgetLvl / facility at or past 2^31 clamp to the max, not wrap to 0 (#10656 C1)", () => {
+  const SM = load();
+  const out = SM.migrateCareer({ v: SM.CAREER_V, flavour: "driver", team: "haas", money: 1, budgetLvl: 3e9, facility: 3e9 });
+  assert.equal(out.budgetLvl, 3);
+  assert.equal(out.facility, 8);
+});
+
 test("BONUS_MAX / BUDGET_LVL_MAX mirror career.js bonusPtFor(tier 0) / BUDGET_UPGRADE.length", () => {
   const careerSrc = fs.readFileSync(path.join(ROOT, "js/career/career.js"), "utf8");
   const L = load().LIMITS;

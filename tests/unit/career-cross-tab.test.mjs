@@ -412,6 +412,38 @@ test("a conflicted career cannot be cleared or deleted, including from a stale s
   assert.equal(JSON.parse(disk.get(other)).money, 300);
 });
 
+test("deleting another slot keeps the live save's conflict status (#10656 K3)", () => {
+  const { Career, disk, foreign } = load();
+  Career.load(); Career.engage(true);
+  const key = "apex26.career.driver.0";
+  disk.set(key, JSON.stringify(save(9, 900))); foreign(key);
+  Career.save();
+  const before = Career.saveStatus();
+  assert.equal(before.ok, false);
+  assert.equal(before.reason, "conflict");
+  disk.set("apex26.career.driver.1", JSON.stringify(save(2, 200)));
+  const del = Career.deleteSlot("driver", 1);
+  assert.equal(del.ok, true, "the other slot's delete itself succeeds");
+  assert.equal(disk.get("apex26.career.driver.1"), "null");
+  assert.equal(Career.saveStatus().ok, false, "the live conflict still reads as not saved");
+  assert.equal(Career.saveStatus().reason, "conflict");
+  assert.equal(Career.conflicted(), true);
+});
+
+test("a stale card's refused delete of another slot leaves the live save's status alone (#10656 K3)", () => {
+  const { Career, disk, foreign } = load();
+  Career.load(); Career.engage(true);
+  Career.save();
+  assert.equal(Career.saveStatus().ok, true);
+  const other = "apex26.career.driver.1";
+  disk.set(other, JSON.stringify(save(2, 200)));
+  const seen = Career.slotRevision("driver", 1);
+  disk.set(other, JSON.stringify(save(3, 300))); foreign(other);
+  assert.equal(Career.deleteSlot("driver", 1, seen).reason, "conflict");
+  assert.equal(Career.saveStatus().ok, true, "the live save was not refused");
+  assert.equal(Career.conflicted(), false);
+});
+
 test("quota-refused clear and deletion report session-only outcomes", () => {
   const opts = { setItem(key, value, target) {
     if (key.startsWith("apex26.career.driver.") && value === "null") {
