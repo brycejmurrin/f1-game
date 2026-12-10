@@ -39,6 +39,7 @@ globalThis.NetInterp = eval(src("js/net/interp.js") + ";NetInterp");
 const NetSnapshot = eval(src("js/net/snapshot.js") + ";NetSnapshot");
 globalThis.NetBytes = eval(src("js/net/bytes.js") + ";NetBytes");   // NetPlay's typed failures (#7929 m4)
 globalThis.NetWire = eval(src("js/net/wire-schema.js") + ";NetWire");   // NetSession / QualiWire / NetPlay read the wire table
+globalThis.NetSpectate = eval(src("js/net/spectate.js") + ";NetSpectate");   // NetPlay reads the spectator policy
 const NetSession = eval(src("js/net/session.js") + ";NetSession");
 globalThis.NetSnapshot = NetSnapshot;
 globalThis.NetSession = NetSession;
@@ -699,8 +700,8 @@ const GOLD = [0.9, 0.7, 0.1], TEAL = [0.1, 0.6, 0.6];
 
 test("HELLO carries a custom livery sparse; the factory one sends nothing (#5037)", () => {
   const { ctx } = liveryVm(), R = ctx.LobbyRoster;
-  assert.equal(R.packLivery({ id: "default", c1: GOLD, c2: TEAL }), null, "factory paint is not sent");
-  const sent = wire(R.packLivery({ id: "cust-1", name: "Mine", c1: [0.123456, 0.5, 1], c2: TEAL, stripe: GOLD, halo: null, wing: undefined }));
+  assert.equal(R._test.packLivery({ id: "default", c1: GOLD, c2: TEAL }), null, "factory paint is not sent");
+  const sent = wire(R._test.packLivery({ id: "cust-1", name: "Mine", c1: [0.123456, 0.5, 1], c2: TEAL, stripe: GOLD, halo: null, wing: undefined }));
   assert.deepEqual(sent, { c1: [0.123, 0.5, 1], c2: TEAL, stripe: GOLD }, "set fields only, colours to 3 decimals, no id or name");
   const G = { teamIdx: 0, getLiveryId: () => "cust-1", getLiveries: () => [{ id: "default", c1: TEAL, c2: TEAL }, null, { id: "cust-1", c1: GOLD, c2: TEAL }] };
   assert.deepEqual(wire(R.withLivery({ team: "t" }, G)), { team: "t", liv: { c1: GOLD, c2: TEAL } });
@@ -708,7 +709,7 @@ test("HELLO carries a custom livery sparse; the factory one sends nothing (#5037
   assert.deepEqual(wire(R.withLivery({ team: "t" }, Object.assign(G, { getLiveryId: () => "gone" }))), { team: "t" }, "a dangling id sends nothing");
   const all = { id: "x", c1: GOLD, c2: TEAL };
   for (const k of ctx.Liveries.FIELDS) all[k] = [0.333, 0.666, 0.999];
-  assert.ok(JSON.stringify(R.packLivery(all)).length < 4096, "every field set still fits in 4 KB");
+  assert.ok(JSON.stringify(R._test.packLivery(all)).length < 4096, "every field set still fits in 4 KB");
 });
 
 test("a peer's livery is checked whole on receipt and refused whole on any violation (#5037)", () => {
@@ -739,19 +740,19 @@ test("a peer's livery is checked whole on receipt and refused whole on any viola
   assert.equal(hello(fat).liv, undefined, "more keys than a livery has: refused");
   assert.equal(hello(undefined).team, "ferrari", "a HELLO with no livery is still a HELLO");
   assert.equal(R.cleanCodeProfile({ team: "ferrari", driver: 0, liv: ok }).liv, undefined, "an invite code never carries paint");
-  assert.equal(R.peerPaint({ team: "ferrari", liv: { ...ok, evil: 1 } }).factory, true, "a refused livery races in factory paint");
+  assert.equal(R._test.peerPaint({ team: "ferrari", liv: { ...ok, evil: 1 } }).factory, true, "a refused livery races in factory paint");
 });
 
 test("only a friend's car is stamped: sent paint, or factory when none was sent (#5037)", () => {
   const v = liveryVm(), R = v.ctx.LobbyRoster;
   const cars = v.field((_c, i) => i * 10), me = v.G.player;
   const friend = cars.find((c) => c.team !== me.team), mate = cars.find((c) => c.team === friend.team && c !== friend);
-  const profile = R.cleanHello(wire({ team: friend.team.id, driver: 0, parts: null, liv: R.packLivery({ id: "c", c1: GOLD, c2: TEAL }) }));
+  const profile = R.cleanHello(wire({ team: friend.team.id, driver: 0, parts: null, liv: R._test.packLivery({ id: "c", c1: GOLD, c2: TEAL }) }));
   R.paintField(cars, [{ car: friend, profile }]);
   assert.deepEqual(wire(friend.netPaint.livery.c1), GOLD);
   assert.equal(friend.netPaint.livery.stripe, null, "the full shape: unset fields are null");
   assert.equal(friend.netPaint.tag.slice(0, 2), "~p", "a peer tag, never a stored livery id");
-  assert.equal(friend.netPaint.tag, R.peerPaint(profile).tag, "the tag is the paint's hash: the same paint, the same tag");
+  assert.equal(friend.netPaint.tag, R._test.peerPaint(profile).tag, "the tag is the paint's hash: the same paint, the same tag");
   assert.deepEqual(cars.filter((c) => c.netPaint), [friend], "no other car is stamped");
   R.paintField(cars, [{ car: friend, profile: R.cleanHello({ team: friend.team.id, driver: 0 }) }]);
   assert.equal(friend.netPaint.factory, true, "no livery sent = factory, not my stored paint");
@@ -767,7 +768,7 @@ test("car-draw builds the friend's car from the sent paint, and only that car (#
   v.ctx.Car3D.build = (c1, c2, o) => { seen.push({ num: o.num, team: o.teamId, c1: Array.from(c1), id: o.livery && o.livery.id }); return build(c1, c2, o); };
   const cars = v.field((_c, i) => i * 10), me = v.G.player;
   const friend = cars.find((c) => c.team !== me.team), mate = cars.find((c) => c.team === friend.team && c !== friend);
-  const profile = R.cleanHello(wire({ team: friend.team.id, driver: 0, parts: null, liv: R.packLivery({ id: "c", c1: GOLD, c2: TEAL }) }));
+  const profile = R.cleanHello(wire({ team: friend.team.id, driver: 0, parts: null, liv: R._test.packLivery({ id: "c", c1: GOLD, c2: TEAL }) }));
   R.paintField(cars, [{ car: friend, profile }]);
   // game.js's loop: the body entry takes the car; the team-only entries get paintTeam(c).
   cd.beginDecals();

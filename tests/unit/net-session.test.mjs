@@ -33,6 +33,7 @@ globalThis.NetLoopback = load("js/net/transport-loopback.js", "NetLoopback");   
 const NetInterp = load("js/net/interp.js", "NetInterp");
 const NetSnapshot = load("js/net/snapshot.js", "NetSnapshot");
 globalThis.NetWire = load("js/net/wire-schema.js", "NetWire");   // the ingress table NetSession runs
+globalThis.NetSpectate = load("js/net/spectate.js", "NetSpectate");   // NetPlay reads the spectator policy
 const NetSession = load("js/net/session.js", "NetSession");
 // netplay.js calls both create() while it evaluates. The delivery test below
 // builds NetPlay with new Function, which resolves these names on the global.
@@ -116,7 +117,7 @@ test("round-trip time is measured, and the one-way lag is half of it", () => {
   const p = pair({ latency: 50 });
   p.advance(1500);
   assert.ok(Math.abs(p.a.rtt() - 100) < 5, `100 ms round trip expected, got ${p.a.rtt()}`);
-  assert.ok(Math.abs(p.a.lagMs() - 50) < 3, `50 ms one-way expected, got ${p.a.lagMs()}`);
+  assert.ok(Math.abs(p.a._test.lagMs() - 50) < 3, `50 ms one-way expected, got ${p.a._test.lagMs()}`);
 });
 
 test("a peer timestamp converts onto our timeline and back", () => {
@@ -124,7 +125,7 @@ test("a peer timestamp converts onto our timeline and back", () => {
   p.advance(1500);
   const theirs = 1234567;
   const ours = p.a.peerToLocal(theirs);
-  assert.ok(Math.abs(p.a.localToPeer(ours) - theirs) < 0.001, "conversion must round-trip");
+  assert.ok(Math.abs(p.a._test.localToPeer(ours) - theirs) < 0.001, "conversion must round-trip");
   assert.ok(Math.abs(ours - (theirs + 7500)) < 5, "their clock is 7.5 s behind ours");
 });
 
@@ -222,7 +223,7 @@ test("real session-to-NetPlay delivery decodes each field packet once and preser
   assert.equal(decoded.length, 0, "pre-sync packets stay held");
   inbound(NetTransport.STATE, new Uint8Array([1, 2, 3, 4]), 111);
   inbound(NetTransport.STATE, new Uint8Array([99, 0, 0, 0, 0, 0]), 112);
-  assert.equal(session.lastHeard(), 110, "invalid frames neither replace held state nor refresh liveness");
+  assert.equal(session.stats().lastHeard, 110, "invalid frames neither replace held state nor refresh liveness");
   const ping = outbound.find((row) => row.channel === NetTransport.STATE && NetSnapshot.toView(row.data).getUint8(0) === NetSession.PING);
   const request = NetSnapshot.toView(ping.data), pong = new DataView(new ArrayBuffer(29));
   pong.setUint8(0, NetSession.PONG); pong.setUint32(1, request.getUint32(1));
@@ -244,7 +245,7 @@ test("real session-to-NetPlay delivery decodes each field packet once and preser
   assert.equal(decoded.length, 2);
   assert.equal(G.cars[21].s, 888);
   inbound(NetTransport.STATE, new Uint8Array([1, 2]), 160);
-  assert.equal(session.lastHeard(), 150);
+  assert.equal(session.stats().lastHeard, 150);
   assert.equal(decoded.length, 2, "invalid synchronized frames never enter the decoded API");
   assert.equal(raw.length, 3, "legacy synchronized byte subscribers retain their invalid-frame delivery contract");
   session.clearHandlers();
@@ -269,7 +270,7 @@ test("events are typed, and only their own handler sees them", () => {
 
   assert.deepEqual(laps, [{ lap: 4, time: 81.23 }]);
   assert.deepEqual(settings, [{ track: "monza", laps: 5 }]);
-  assert.equal(p.b.wireDrops().undeclared, 1, "the undeclared type is counted, not delivered");
+  assert.equal(p.b.stats().wireDrops.undeclared, 1, "the undeclared type is counted, not delivered");
 });
 
 test("events survive a lossy link because they ride the reliable channel", () => {
@@ -312,7 +313,7 @@ test("a text event frame is capped in UTF-8 bytes, not UTF-16 units (#9474)", ()
   ta.send("event", frame("€", Math.floor(NetWire.MAX_FRAME_BYTES / 2)));
   b.pump(10);
   assert.deepEqual(got, [n], "only the ASCII frame is delivered");
-  assert.equal(b.wireDrops().oversize, 2, "both 3-byte-padded frames are counted oversize");
+  assert.equal(b.stats().wireDrops.oversize, 2, "both 3-byte-padded frames are counted oversize");
 });
 
 test("an open transport that never receives a valid packet times out", () => {
@@ -331,7 +332,7 @@ test("an open transport that never receives a valid packet times out", () => {
   assert.equal(s.alive(), false);
   assert.deepEqual(reasons, ["timeout"]);
   assert.equal(closed, 1);
-  assert.equal(s.lastHeard(), null, "unhandled or malformed frames are not game liveness");
+  assert.equal(s.stats().lastHeard, null, "unhandled or malformed frames are not game liveness");
 });
 
 test("silence is detected, and reported once", () => {
@@ -512,7 +513,7 @@ test("a session talking to a BARE endpoint never syncs, and the game gets nothin
   assert.equal(got.length, 0, "the snapshot is held, not delivered");
   // The trap that makes this silent: none of the obvious health signals move.
   assert.equal(session.alive(), true, "the session still reports itself alive");
-  assert.equal(session.lastHeard(), T0 + 10, "and still reports hearing the peer");
+  assert.equal(session.stats().lastHeard, T0 + 10, "and still reports hearing the peer");
 });
 
 test("autoPong makes a bare endpoint stand in for a peer, and state flows", () => {
@@ -848,14 +849,14 @@ test("a truncated PONG after sync does not keep the session alive past timeout",
   while (t < 400) { t += 25; near.pump(t); tb.pump(t); }
   assert.equal(near.synced(), true, "pair must sync before the truncated flood");
   answerPings = false;
-  const heardAtSync = near.lastHeard();
+  const heardAtSync = near.stats().lastHeard;
   for (; t <= 1400; t += 50) {
     realSend(NetTransport.STATE, new Uint8Array([NetSession.PONG]));
     near.pump(t);
     tb.pump(t);
   }
   assert.equal(near.alive(), false, "truncated PONGs must not defeat the silence timeout");
-  assert.ok(near.lastHeard() === heardAtSync || near.lastHeard() < 400,
+  assert.ok(near.stats().lastHeard === heardAtSync || near.stats().lastHeard < 400,
     "lastHeard must not track the truncated flood");
 });
 

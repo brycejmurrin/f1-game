@@ -364,7 +364,6 @@ const NetSession = (function () {
       onSnapshot(fn) { snapshotHandlers.push(fn); return this; },
       // Handlers registered here receive NetWire-decoded values (NetWire.on reads this).
       wireDecoded: true,
-      wireDrops: () => Object.assign({}, drops),
       onEvent(type, fn) {
         if (!eventHandlers.has(type)) eventHandlers.set(type, []);
         eventHandlers.get(type).push(fn);
@@ -381,9 +380,7 @@ const NetSession = (function () {
         return this;
       },
       // -- clock --
-      rtt, offset, peerToLocal, localToPeer,
-      // Half the round trip: how stale a just-arrived snapshot already is.
-      lagMs: () => rtt() / 2,
+      rtt, offset, peerToLocal,
       synced,
       // -- liveness --
       alive: () => alive,
@@ -399,7 +396,6 @@ const NetSession = (function () {
         }
         return cfg.timeoutMs;
       },
-      lastHeard: () => lastHeardAt,
       close() {
         // Release whatever `alive` says: a path that flips `alive` first
         // (transport-close event, timeout) must not make close() a no-op, or
@@ -418,7 +414,10 @@ const NetSession = (function () {
       stats: () => ({
         rtt: rtt(), offset: offset(), synced: synced(),
         samples: samples.length, alive, lastHeard: lastHeardAt,
+        wireDrops: Object.assign({}, drops),
       }),
+      // Test-only clock reads: the inverse conversion, and half the round trip.
+      _test: Object.freeze({ localToPeer, lagMs: () => rtt() / 2 }),
     };
   }
 
