@@ -112,7 +112,7 @@ test("tip-alarm.yml: workflow_run on CI + Pages + Tip sweep, the deploy branch o
     "|| (github.event.workflow_run.name == 'Tip sweep' && github.event.workflow_run.event == 'workflow_dispatch'))"].join(" "));
   assert.deepEqual(job.permissions, { contents: "read", issues: "write", actions: "read" });
   assert.deepEqual(job.steps.map((s) => s.run || s.uses.split("@")[0]), ["actions/checkout", "node tools/ci/tip-alarm.mjs --apply"]);
-  assert.equal(job.steps[0].with["sparse-checkout"], "tools/ci/tip-alarm.mjs");
+  assert.deepEqual(job.steps[0].with["sparse-checkout"].trim().split("\n"), ["tools/ci/tip-alarm.mjs", "tools/ci/lib/tip-sweep-jobs.mjs"]);
   assert.equal(job.steps[0].with.ref, DEPLOY);
   assert.equal(job.steps[1].env.BOARD_ISSUE, "1780");
   const dead = cp.spawnSync(process.execPath, ["tools/ci/tip-alarm.mjs", "--apply"], { encoding: "utf8", cwd: new URL("../../", import.meta.url),
@@ -156,6 +156,21 @@ test("tip-sweep.yml (#7907): the verdict is the `sweep <group>` jobs, never the 
   assert.equal(decide({ run: sweep({ id: 21 }), deployBranch: DEPLOY, comments: open, jobs: [job("sweep a", "success"), job("sweep b", "cancelled")] }).action, "none",
     "a sweep with a cancelled group is not a green");
   assert.equal(decide({ run: sweep({ event: "push" }), deployBranch: DEPLOY, jobs: [job("sweep a", "failure")] }).action, "none", "schedule / dispatch only");
+});
+
+test("a tip-sweep needs every successful shard before closing a red bulletin", () => {
+  const sweep = run({ id: 20, path: ".github/workflows/tip-sweep.yml", conclusion: "success" });
+  const comments = [comment(5, "tip-red: tip-sweep.yml run 10 on dc8ebfdc failure")];
+  const shard = (n, conclusion = "success") => ({ name: `sweep circuits ${n}/4`, conclusion });
+  const full = [shard(1), shard(2), shard(3), shard(4)];
+  const verdict = (jobs) => decide({ run: sweep, deployBranch: DEPLOY, comments, jobs }).action;
+  assert.equal(verdict([shard(1)]), "none");
+  assert.equal(verdict([shard(1), shard(1), shard(3), shard(4)]), "none");
+  assert.equal(verdict([...full.slice(0, 3), shard(4, "cancelled")]), "none");
+  assert.equal(verdict(full), "green");
+  assert.equal(verdict([shard(1, "failure")]), "none", "the prior red stays open");
+  const failure = decide({ run: sweep, deployBranch: DEPLOY, jobs: [shard(1, "failure")] });
+  assert.equal(failure.action, "red", "incomplete coverage does not silence an observed failure");
 });
 
 test("#9366: a sweep job that timed out with 0 failed is INCONCLUSIVE, never RED; a real failure beside it still reds", () => {

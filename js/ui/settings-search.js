@@ -13,7 +13,7 @@ const SettingsSearch = (function () {
     ["pit", "Next pit-stop tyres", "strategy", "pm-pit-choice-sel", "compound tires strategy"],
     "hud#pm-hudprofile-sel", "hud-size#pm-hudscale",
     ["arrange-hud", "Arrange HUD", "display", "pm-hud-arrange", "move resize align panels race display"],
-    ["arrange-controls", "Arrange touch controls", "controls", "pm-dock-reposition", "reposition buttons move resize align pedals steering"],
+    ["arrange-controls", "Arrange touch controls", "controls", "pm-dock-reposition", "dock layout reposition buttons move resize align pedals steering"],
     "hud-phone-layout#pm-hl-island-sel", "map#pm-hudmap-sel", "gaps#pm-hudgaps-sel",
     ["appearance-arrange-screen", "Arrange a screen", "appearance", "appearance-arrange-screen", "menu arrangement layout screen picker move resize buttons text size"],
     "ui-size#pm-uiscale", "motion#pm-motion-sel", "focus#pm-focus-sel", "colour#pm-cbcues-sel", "colour-vision#pm-cvd-sel", "captions#pm-captions-sel", "caption-size#pm-caption-size-sel", "caption-position#pm-caption-pos-sel",
@@ -35,11 +35,11 @@ const SettingsSearch = (function () {
     ["review", "Session review", "review", "pm-session-review", "incidents coaching transcript race data download"],
     ["badges", "Driving badges", "progress", "pm-badges-panel", "licence license achievements progress"],
     ["hud-visible", "Show HUD", "display", "pm-hidehud-sel", "hide interface readouts"],
-    "hud-layout#pm-hudmetrics-sel", "mirror#pm-hudmirror-sel", "line-colour#pm-linecolor-sel", "line-opacity#pm-lineopacity-sel",
+    "hud-layout#pm-hudmetrics-sel", "mirror#pm-hudmirror-sel", "helmet-visor#pm-helmet-visor-sel", "line-colour#pm-linecolor-sel", "line-opacity#pm-lineopacity-sel",
     ["touch-response", "Touch button response", "controls", "pm-touch-response", "left right arrows steer gas throttle brake pedal slide progressive travel distance input pressure button brightness opacity feedback wheelspin lockup direction start endpoint hold target"],
     "touch-size#pm-btnscale", "touch-opacity#pm-btnopacity", "touch-shape#pm-btnshape-sel", "panel-opacity#pm-panelopacity", "resolution#pm-res-sel",
     ["fullscreen", "Fullscreen", "graphics", "pm-fullscreen-sel", "full screen window"],
-    "upscale#pm-upscale-sel", "occlusion#pm-occlusion-sel", "debris#pm-debris-sel", "ssao#pm-ssao-sel", "godrays#pm-godrays-sel", "background-build#pm-buildworker-sel", "renderer#pm-renderer",
+    "portrait#pm-portrait-sel", "upscale#pm-upscale-sel", "occlusion#pm-occlusion-sel", "debris#pm-debris-sel", "ssao#pm-ssao-sel", "godrays#pm-godrays-sel", "background-build#pm-buildworker-sel", "renderer#pm-renderer",
     ["lighting-tuner", "Lighting tuner", "visual", "pm-lighting", "sun shadows exposure visual studio"],
     ["camera-tuner", "Camera tuner", "visual", "pm-camtune", "framing field view fov visual studio"],
     ["flyby-editor", "Flyby shot editor", "visual", "pm-flyby", "cinematic cameras visual studio"],
@@ -127,7 +127,8 @@ const SettingsSearch = (function () {
     const extra = typeof row.options === "function" ? String(row.options() || "") : String(row.options || "");
     const hit = optionText.get(row.target);
     if (hit && (!hit.el || (hit.el.isConnected !== false && optionSig(hit.el) === hit.sig))) return hit.labels + " " + extra;
-    const target = typeof document !== "undefined" && document.querySelector ? document.querySelector("#" + row.target) : null;
+    const control = typeof document !== "undefined" && document.querySelector ? document.querySelector("#" + row.target) : null;
+    const target = control?.hasAttribute?.("data-setting-cycle") ? control.parentElement.querySelector("select") : control;
     if (!target || target.tagName !== "SELECT") {
       optionText.set(row.target, { el: null, labels: "" });
       return extra;
@@ -243,6 +244,7 @@ const SettingsSearch = (function () {
       slots.set(row.id, slot);
       return slot;
     }
+    let searchRequest = 0;
     function armResult(slot, row) {
       if (slot.row === row) return;
       slot.row = row;
@@ -255,8 +257,10 @@ const SettingsSearch = (function () {
           say("Pause during a session to open " + row.label + ".");
           return;
         }
-        // Own navigation only once the lazy race is won.
+        const request = ++searchRequest;
+        const isCurrent = () => request === searchRequest;
         const arrived = () => {
+          if (!isCurrent()) return false;
           last = row.id; fromSearch = true;
           if (o.onSelect) o.onSelect(row.page);
           const el = document.querySelector("#" + row.target);
@@ -267,7 +271,7 @@ const SettingsSearch = (function () {
           return placed;
         };
         if (typeof row.navigate === "function") { if (row.navigate(arrived) === false) unavailable(row); }
-        else o.show(row.page, true, arrived);
+        else o.show(row.page, true, arrived, undefined, isCurrent);
       };
     }
     function paint() {
@@ -291,6 +295,7 @@ const SettingsSearch = (function () {
     }
     let loadingGraphics = false;
     input.oninput = () => {
+      if (input.value === "") searchRequest++;
       paint();
       if (!input.value.trim()) return;
       if (typeof DesktopGraphics !== "undefined") { DesktopGraphics.indexSearch(); return; }
@@ -313,10 +318,10 @@ const SettingsSearch = (function () {
         if (target.scrollIntoView) target.scrollIntoView({ block: "nearest" });
         return document.activeElement === target;
       },
-      cancel() { fromSearch = false; clearFeedback(); },
+      cancel() { searchRequest++; fromSearch = false; clearFeedback(); },
       // Fresh sessions start unfiltered.
-      reset() { fromSearch = false; clearFeedback(); if (input.value) { input.value = ""; paint(); } },
-      dispose() { subscribers.delete(paint); clearFeedback(); box.remove(); },
+      reset() { searchRequest++; fromSearch = false; clearFeedback(); if (input.value) { input.value = ""; paint(); } },
+      dispose() { searchRequest++; subscribers.delete(paint); clearFeedback(); box.remove(); },
       input,
     });
   }

@@ -679,10 +679,15 @@ const TyreModel = (function () {
   }
   /** game.js gripMult(c): `mean` lap-mean wetness, `surface` the road under the car. */
   function carGrip(c, weather, mean, surface) {
-    const g = weatherGrip(treadOf(c, weather, mean), surface);
+    return blendedTreadGrip(c, treadOf(c, weather, mean), surface);
+  }
+  function blendedTreadGrip(c, tread, surface, speedStd = null, aquaMul = 1) {
+    const g = weatherGrip(tread, surface) * aquaMul;
     if (!c || !c.wxFollow || !(c.wxMix < 1) || c.wxPrev == null) return g;
-    const g0 = weatherGrip(c.wxPrev, surface), k = clamp(c.wxMix, 0, 1);
-    return g0 + (g - g0) * k;
+    // An automatic change blends each tread's effective grip at the same speed and surface.
+    const oldAqua = speedStd == null ? 1 : aquaplane(speedStd, surface, c.wxPrev);
+    const oldGrip = weatherGrip(c.wxPrev, surface) * oldAqua;
+    return oldGrip + (g - oldGrip) * clamp(c.wxMix, 0, 1);
   }
 
   // ── AQUAPLANING ───────────────────────────────────────────────────────────
@@ -732,12 +737,14 @@ const TyreModel = (function () {
   // game.js's per-car read, pooled (it runs for every car every step): the
   // tread resolves exactly as its gripMult(c) does (carGrip) — a fitted set's
   // own, else the tread the LAP MEAN `mean` calls for; `wetness` (the surface
-  // under the car) sets only the water depth (#6611 RW6). No `mean`: wetness.
-  const _aq = { mul: 1, safeV: Infinity };
+  // under the car) sets the water depth (#6611 RW6) and weather grip. No `mean`: wetness.
+  // `grip` includes the automatic tread blend; `safeV` still reads the fitted tread.
+  const _aq = { mul: 1, safeV: Infinity, grip: 1 };
   function aquaInto(c, speedStd, weather, wetness, mean) {
     const tread = treadOf(c, weather, mean ?? wetness);
     _aq.mul = aquaplane(speedStd, wetness, tread);
     _aq.safeV = aquaplaneSafeV(wetness, tread);
+    _aq.grip = blendedTreadGrip(c, tread, wetness, speedStd, _aq.mul);
     return _aq;
   }
   // The catalog row IS the compound (docs/research/TYRE-STRATEGY-DESIGN.md §6):

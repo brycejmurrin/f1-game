@@ -4,24 +4,29 @@
 // @skill steward
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { api, DEPLOY, REPO } from "./github-api.mjs";
+import { api, DEPLOY, quotaWaiter, REPO } from "./github-api.mjs";
 import { getAll, labelsOf } from "./lib/gh-rows.mjs";
 import { adoptedUnleased, handoffLease, leaseState } from "./lib/lease.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
 
 const INBOX = "issues/7854/comments";
-const SWEEP_HOURS = 2;
+const SWEEP_HOURS = 3;
 const SWEEP_HEAD_LIMIT = 40;
+const QUOTA_WAIT_BUDGET_MS = 2 * 60_000;
 const RUN_PAGE_SIZE = 30;
 const RED = new Set(["failure", "cancelled"]);
 const SHA = /^[a-f0-9]{40}$/;
 const id = (value) => /^\d+$/.test(String(value)) && Number.isSafeInteger(Number(value)) && Number(value) > 0;
-const usage = "usage: node tools/ci/pr-ci-relay.mjs (--run <id> [--attempt <n>] | --sweep) [--apply]\n  Dry run unless --apply is set by the repository workflow. Sweep covers the last two hours on up to 40 live non-Claude PR heads.";
+const usage = "usage: node tools/ci/pr-ci-relay.mjs (--run <id> [--attempt <n>] | --sweep) [--apply]\n  Dry run unless --apply is set by the repository workflow. Sweep covers the last three hours on up to 40 live non-Claude PR heads.";
 
-function github(path, opts) {
-  const { json, error } = api(path, opts);
-  if (error || json == null) throw new Error(`${path}: ${error || "GitHub did not return JSON"}`);
-  return json;
+// Share one wait budget for all relay reads, leaving time in the eight-minute job for delivery.
+function githubReader({ request = api, quotaWait = quotaWaiter({ capMs: QUOTA_WAIT_BUDGET_MS, log: console.error }) } = {}) {
+  return (path, opts) => {
+    const options = opts?.method === "POST" ? opts : { ...opts, deferRateLimit: true, quotaWait };
+    const { json, error } = request(path, options);
+    if (error || json == null) throw new Error(`${path}: ${error || "GitHub did not return JSON"}`);
+    return json;
+  };
 }
 
 function pages(get, path) {
@@ -116,7 +121,7 @@ function deliver({ get, runId, attempt, apply, clock, inbox = inboxReader(get) }
   return { run: runId, action: "posted", comment: comment.id, body };
 }
 
-export function relay({ runId, attempt, sweep = false, apply = false, get = github, clock = Date.now }) {
+export function relay({ runId, attempt, sweep = false, apply = false, transport, get = githubReader(transport), clock = Date.now }) {
   const inbox = inboxReader(get);
   if (!sweep) return [deliver({ get, runId, attempt, apply, clock, inbox })];
   const at = clock();

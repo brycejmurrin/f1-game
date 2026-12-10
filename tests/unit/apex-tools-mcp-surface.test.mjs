@@ -216,15 +216,22 @@ test('capture pilot stays on its worker while the local browser queue is occupie
   const requestId = 'capture-request-0123';
   const captureUri = 'apex://job-evidence/' + jobId + '/capture';
   const localCalls = [], remoteCalls = [];
-  let checkout = 'wrong';
+  let checkout = 'wrong', pid = 123, disconnectAfterProbe = false, missingRequest = true;
   const remote = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const {id, params} = JSON.parse(Buffer.concat(chunks));
     remoteCalls.push(params);
+    if (params.name === 'apex_job_start') missingRequest = false;
     const result = params.name === 'apex_status'
-      ? {content: [], structuredContent: {ok: true, server: {checkout, stale: false}}}
+      ? {content: [], structuredContent: {ok: true, server: {checkout, stale: false, pid, startedAt: '2026-12-09T10:00:00Z'}}}
+      : params.name === 'apex_job_status' && params.arguments.requestId && missingRequest
+        ? {content: [], structuredContent: {ok: true, requestState: 'not_found'}}
       : {content: [{type: 'resource_link', uri: captureUri}], structuredContent: {jobId}};
+    if (params.name === 'apex_status' && disconnectAfterProbe) {
+      res.setHeader('connection', 'close');
+      pid++;
+    }
     res.writeHead(200, {'content-type': 'application/json'});
     res.end(JSON.stringify({jsonrpc: '2.0', id, result}));
   }).listen(0, '127.0.0.1');
@@ -260,9 +267,27 @@ test('capture pilot stays on its worker while the local browser queue is occupie
     await call('status', {requestId});
     const status = await call('status', {jobId, image: true});
     assert.equal(status.content[0].uri, 'apex://pilot-job-evidence/' + jobId + '/capture');
+    assert.deepEqual(status.structuredContent.worker, {checkout, stale: false});
+    missingRequest = true;
+    assert.deepEqual((await call('status', {requestId})).structuredContent,
+      {ok: true, requestState: 'not_found', worker: {checkout, stale: false}});
     await assert.rejects(call('cancel', {jobId: 'frame_fleet-abc-123-001122334455'}), /Invalid/);
+    const unowned = 'capture_shot-abc-123-001122334456';
+    await assert.rejects(call('cancel', {jobId: unowned}), /No owned capture receipt/);
+    checkout = 'f'.repeat(40);
+    await assert.rejects(call('status', {jobId}), /checkout/);
+    await assert.rejects(call('cancel', {jobId}), /checkout/);
+    checkout = '5375bf6a6263a0717c0f0cd474df64ead173791d';
+    pid++;
+    await assert.rejects(call('status', {requestId}), /instance/);
+    await assert.rejects(call('cancel', {jobId}), /instance/);
+    assert.equal(remoteCalls.some(r => r.name === 'apex_job_cancel'), false);
+    pid--;
     await call('cancel', {jobId});
     assert.deepEqual(remoteCalls.at(-1), {name: 'apex_job_cancel', arguments: {jobId}});
+    disconnectAfterProbe = true;
+    await assert.rejects(call('cancel', {jobId}), /connection changed|socket hang up/);
+    assert.equal(remoteCalls.filter(r => r.name === 'apex_job_cancel').length, 1);
     assert.deepEqual(localCalls.map(r => r.name), ['probe']);
   } finally {
     resume.resolve();
@@ -276,12 +301,36 @@ test('capture pilot verifies an operator-pinned worker SHA', {timeout: 5000}, as
   const {createCapturePilot} = await import('../../tools/mcp/capture-pilot.mjs');
   const checkout = '9201374e22c350a3cb019547c73c0afedbf5cee6';
   let observed = {checkout: '5375bf6a6263a0717c0f0cd474df64ead173791d', stale: false};
+  const jobId = 'capture_shot-abc-123-001122334455';
+  const lostJobId = 'capture_shot-abc-124-001122334456', lostRequestId = 'capture-reply-lost-1';
+  const resourceSuffix = `${jobId}/capture?version=sha256:${'e'.repeat(64)}`;
+  const evidence = `apex://pilot-job-evidence/${resourceSuffix}`;
+  let resourceReads = 0, lostStarts = 0;
   const remote = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
-    const {id} = JSON.parse(Buffer.concat(chunks));
+    const {id, method, params} = JSON.parse(Buffer.concat(chunks));
+    let result;
+    if (method === 'resources/read') {
+      resourceReads++;
+      assert.equal(params.uri, `apex://job-evidence/${resourceSuffix}`);
+      result = {contents: [{uri: params.uri, mimeType: 'image/png', blob: 'AA=='}]};
+    } else if (params.name === 'apex_job_start') {
+      if (params.arguments.requestId === lostRequestId) {
+        lostStarts++;
+        req.socket.destroy();
+        return;
+      }
+      result = {structuredContent: {ok: true, jobId}};
+    }
+    else if (params.name === 'apex_job_status') result = {structuredContent: {ok: true,
+      ...(params.arguments.requestId === 'foreign-request-1234' ? {jobId, requestState: 'launch_committed'}
+        : params.arguments.requestId === lostRequestId && lostStarts ? {jobId: lostJobId, requestState: 'launch_committed'}
+          : {requestState: 'not_found'}),
+    }};
+    else result = {structuredContent: {ok: true, server: {pid: 321, startedAt: '2026-12-09T10:00:00Z', ...observed}}};
     res.writeHead(200, {'content-type': 'application/json'});
-    res.end(JSON.stringify({jsonrpc: '2.0', id, result: {structuredContent: {ok: true, server: observed}}}));
+    res.end(JSON.stringify({jsonrpc: '2.0', id, result}));
   }).listen(0, '127.0.0.1');
   t.after(() => remote.close());
   await once(remote, 'listening');
@@ -292,8 +341,59 @@ test('capture pilot verifies an operator-pinned worker SHA', {timeout: 5000}, as
   await assert.rejects(status(), /checkout/);
   observed = {checkout, stale: false};
   assert.equal((await status()).structuredContent.server.checkout, checkout);
+  await assert.rejects(pilot.call('f1_pilot_capture_start', {requestId: 'foreign-request-1234'}), /already belong/);
+  await assert.rejects(pilot.readResource(evidence), /No owned capture receipt/);
+  await pilot.call('f1_pilot_capture_start', {requestId: 'versioned-evidence-1'});
+  const read = await pilot.readResource(evidence);
+  assert.equal(read.contents[0].uri, evidence);
+  assert.deepEqual(read._meta.worker, {checkout, stale: false});
+  await assert.rejects(pilot.call('f1_pilot_capture_start', {requestId: lostRequestId}), /socket hang up/);
+  const recovered = await pilot.call('f1_pilot_capture_status', {requestId: lostRequestId});
+  assert.equal(recovered.structuredContent.jobId, lostJobId);
+  assert.equal(lostStarts, 1, 'receipt lookup never launches a replacement');
   observed.stale = true;
+  await assert.rejects(pilot.readResource(evidence), /freshness/);
+  assert.equal(resourceReads, 1);
   await assert.rejects(status(), /freshness/);
+});
+
+test('pilot health classifies capture worker occupancy independently of the debugger worker', {timeout: 5000}, async (t) => {
+  const {createGateway} = await import('../../tools/mcp/chat-gateway.mjs');
+  const idle = {ok: true, lock: {held: false}, browserJob: null, debugChrome: {up: false}, chromeDaemon: {up: false},
+    testBg: {browserRunning: []}, playwright: {live: true, busy: false},
+    server: {checkout: '5375bf6a6263a0717c0f0cd474df64ead173791d', stale: false, pid: 123, startedAt: '2026-12-09T10:00:00Z'}};
+  let observed = idle;
+  const remote = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const {id} = JSON.parse(Buffer.concat(chunks));
+    if (!observed) { res.writeHead(503).end(); return; }
+    res.end(JSON.stringify({jsonrpc: '2.0', id, result: {structuredContent: observed}}));
+  }).listen(0, '127.0.0.1');
+  t.after(() => remote.close());
+  await once(remote, 'listening');
+  const gateway = await createGateway({captureWorkerUrl: `http://127.0.0.1:${remote.address().port}/mcp`, connect: async () => ({
+    listTools: async () => ({tools: [{name: 'apex_status', description: 'Status', inputSchema: {type: 'object'}}]}),
+    callTool: async () => ({structuredContent: {...idle, lock: {held: true}}}), close: async () => {},
+  })});
+  t.after(() => gateway.close());
+  for (const [state, readiness, blocker] of [
+    [idle, 'ready', null],
+    [{...idle, debugChrome: {up: true}}, 'blocked', 'shared_debug_chrome'],
+    [{...idle, chromeDaemon: {up: true}}, 'blocked', 'chrome_daemon'],
+    [{...idle, testBg: {browserRunning: [{}]}}, 'blocked', 'host_browser_suite'],
+    [{...idle, playwright: {busy: true}}, 'blocked', 'host_playwright'],
+    [{...idle, playwright: {}}, 'unknown', 'host_status_unverified'],
+    [{...idle, server: {...idle.server, checkout: 'e'.repeat(40)}}, 'unknown', 'capture_worker_unverified'],
+    [null, 'unknown', 'host_status_unverified'],
+  ]) {
+    observed = state;
+    const {capture, debugger: debug} = (await gateway.call({name: 'f1_pilot_health'})).structuredContent;
+    assert.equal(capture.readiness, readiness);
+    assert.equal(capture.blocker, blocker);
+    if (state) assert.equal(capture.checkout, state.server.checkout);
+    assert.equal(debug.readiness, 'blocked');
+  }
 });
 
 test("a CLI that fails with its own {error, message, fix} has them lifted out of `out`", async () => {
@@ -524,6 +624,7 @@ test("tools/list preserves every accepted top-level input for compact discovery 
     if (spec.type === "object") return Object.fromEntries((spec.required || []).map((key) => [key, sample(spec.properties[key])]));
     return "x".repeat(spec.minLength || 1);
   }
+  const patternedSamples = { "apex_harness_inbox.successor": "claude:session_Next" };
   for (const name of names) {
     const published = listed.tools.find((tool) => tool.name === name).inputSchema;
     const full = out.find((m) => m.id === name).result.structuredContent.inputSchema;
@@ -532,7 +633,7 @@ test("tools/list preserves every accepted top-level input for compact discovery 
     assert.equal(published.additionalProperties, false, name);
     const base = sample(full);
     for (const [key, spec] of Object.entries(full.properties)) {
-      const values = spec.enum ? [...spec.enum] : [sample(spec)];
+      const values = spec.enum ? [...spec.enum] : [patternedSamples[`${name}.${key}`] ?? sample(spec)];
       if (spec.minimum != null) values.push(spec.minimum);
       if (spec.maximum != null) values.push(spec.maximum);
       for (const value of values) {

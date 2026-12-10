@@ -585,6 +585,12 @@ for (const tab of ["results", "live", "telemetry"]) for (const failed of ["meeti
     await h.flush();
     const request = h.pending.shift();
     assert.equal(request.name, failed === "meeting" ? "sessions(40)" : "meetings");
+    if (tab === "results") {
+      const results = h.content().querySelector(".dh-res-body");
+      assert.ok(results.querySelector(".dh-loading"), "the old classification is replaced by a spinner");
+      assert.equal(results.querySelector(".dh-empty"), null);
+      assert.equal(h.content().querySelector(".dh-footnote"), null);
+    }
     request.reject(new Error("offline picker")); await h.flush();
     assert.doesNotMatch(h.content().textContent, /OLD SESSION|OLD CIRCUIT/);
     const retry = h.content().querySelector(".dh-picker-retry");
@@ -593,6 +599,12 @@ for (const tab of ["results", "live", "telemetry"]) for (const failed of ["meeti
     retry.dispatch("click"); await h.flush();
     assert.equal(h.pending[0].name, failed === "meeting" ? "sessions(40)" : "meetings");
     h.pending.shift().reject(new Error("still offline")); await h.flush();
+    if (tab === "results") {
+      const results = h.content().querySelector(".dh-res-body");
+      assert.equal(results.querySelector(".dh-empty").textContent, "Couldn't load results. Check your connection and retry.");
+      assert.equal(results.querySelector(".dh-loading"), null);
+      assert.equal(h.content().querySelector(".dh-footnote"), null);
+    }
     h.tab(tab === "results" ? "live" : "results"); await h.flush();
     assert.equal(h.pending.some(p => p.name === "latestSession"), false, "failed explicit intent cannot revert to latest");
     await h.drain();

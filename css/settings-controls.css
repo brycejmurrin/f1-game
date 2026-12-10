@@ -89,7 +89,7 @@
   height: max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale)));
   min-height: max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale)));
 }
-.set-row > div > select {
+.set-row > div > :is(select, input:where([data-setting-cycle])) {
   /* A FIXED 8rem, not a flex basis: with `width: auto` the select sized to
      its longest option, so ON and ALL rows put their chevrons at different
      x (measured 852x393). 8rem holds SUPER EASY / BROADCAST at --fs-3 bold;
@@ -134,7 +134,7 @@
    "SYSTEM DEFAL…". Wider, and it shrinks back toward 8rem on a narrow phone.
    Matched by id, so the pane gains no class. */
 .set-row > div > select[id^="as-v-"] { flex: 0 1 14rem; width: 14rem; min-width: 8rem; }
-.set-row > div > select:disabled,
+.set-row > div > :is(select, input:where([data-setting-cycle])):disabled,
 .set-row > div > button:disabled { opacity: 0.45; cursor: default; }
 .set-row + .adv-help { margin-top: 0; }
 /* A single native choice owns each touch-response row. Size it to its longest
@@ -831,7 +831,7 @@ button:has(> [data-fold]) {
   min-width: 0;
   max-width: 100%;
 }
-#pmsettings-inner:not([data-density="compact"]) .pm-group .set-row > div > select {
+#pmsettings-inner:not([data-density="compact"]) .pm-group .set-row > div > :is(select, input:where([data-setting-cycle])) {
   flex: 1 1 6rem;
   width: auto;
   min-width: 3.25rem;

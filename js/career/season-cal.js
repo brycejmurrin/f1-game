@@ -735,17 +735,9 @@ function preset(id) {
 }
 function shuffled(ids, seed) {
   const a = ids.slice();
-  let s = seed != null ? (seed | 0) : null;
+  const random = seed != null ? M4.rng32(seed) : () => Math.random();
   for (let i = a.length - 1; i > 0; i--) {
-    let r;
-    if (s != null) {
-      s = (s + 0x6D2B79F5) | 0;
-      let t = Math.imul(s ^ (s >>> 15), 1 | s);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      r = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    } else {
-      r = Math.random();
-    }
+    const r = random();
     const j = Math.floor(r * (i + 1));
     const tmp = a[i];
     a[i] = a[j];

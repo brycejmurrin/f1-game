@@ -73,7 +73,7 @@ const SaveSchemaRegistry = (function () {
     { re: /^api\./, section: "cache", owner: "js/data/api-transport.js", lane: "json", v: 1, validate: validators.disposable },
     { re: /^realrace\./, section: "cache", owner: "js/data/real-race-fetch.js", lane: "json", v: 1, validate: validators.disposable },
     { re: /^ghost\./, section: "progress", owner: "js/car/ghost.js", lane: "json", v: 1, validate: validators.json },
-    { re: /^pitPlan\./, section: "device", owner: "js/race/pit-strategy.js", lane: "json", v: 1, validate: validators.json },
+    { re: /^pitPlan\./, section: "device", owner: "js/core/store.js", lane: "json", v: 1, validate: validators.json },
     { re: /^spotify\./, section: "device", owner: "js/audio/spotify.js", lane: "raw", v: 1, validate: validators.rawScalar },
     { re: /^cockpit(?:Wheel|Body|Halo)Finish$/, section: "device", owner: "js/camera/cockpit-finishes.js", lane: "raw", v: 1, validate: validators.rawScalar },
   ];
@@ -105,6 +105,7 @@ const SaveSchemaRegistry = (function () {
     "envProbeOff": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "stallLatch": entry("js/perf/loop-health.js", "raw", 1, "rawScalar"),
     "renderRate": entry("docs/DEBUG-HOOKS.md (hand-set dev / perf flag, #2652)", "raw", 1, "rawScalar"),
+    "gfxx.lodReach": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "thermalDrift": entry("docs/DEBUG-HOOKS.md (hand-set dev / perf flag, #2652)", "raw", 1, "rawScalar"),
     "incidentLog": entry("js/race/race-insights.js", "json", 1, "json"),
     "fieldLod": entry(DEV_FLAG, "raw", 1, "rawScalar"),

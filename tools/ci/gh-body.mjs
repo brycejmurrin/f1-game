@@ -356,7 +356,7 @@ export function readMain(v, ops, { get, log }) {
 
 /** Lease states an adopt may take over: a lapsed or handed-back lease, or no owner (skill steward references/lease.md). */
 export const ADOPTABLE = ["lapsed", "released", "none"];
-/** A Codex owner's lease may also be taken while live or open: the primary's takeover after its notice (vendors.md §Codex). */
+/** A Codex owner's lease may also be taken while live or open: subject to the scoped takeover authority in vendors.md §Codex. */
 export const ADOPTABLE_CODEX = ["live", "open"];
 
 /** Whether `self` may adopt PR `number`: { ok, state, owner, until, mine? } or { error }. Pure. */

@@ -318,6 +318,22 @@ test("preset preview reveals proposed differences before confirmation and retain
   pick.onchange(); delete differences.scrollIntoView;
   assert.doesNotThrow(() => apply.onclick(), "non-layout fixtures may omit the optional scroll API"); assert.deepEqual(h.changes, []);
 });
+test("arming preset deletion clears its preview without deleting the selected setup", () => {
+  const h = presets(), team = "mercedes", tune = h.tune.get(team);
+  const preset = h.api.save(h.store, team, "Wet baseline", { ...tune, brakeBias: 60 }).row;
+  const { section } = h.api.mount(h.el("section", "preset-fixture"), { teamId: team, store: h.store });
+  const pick = section.querySelector("select"), buttons = section.querySelectorAll("button");
+  const preview = buttons.find(b => b.textContent === "PREVIEW APPLY"), remove = buttons.find(b => b.textContent === "DELETE SETUP");
+  pick.value = preset.id; pick.onchange(); preview.onclick();
+  const lists = section.querySelectorAll("ul");
+  assert.ok(lists.length === 2 && lists.every(list => list.children.length > 0));
+  remove.onclick();
+  assert.ok(lists.every(list => list.children.length === 0));
+  assert.equal(preview.textContent, "PREVIEW APPLY"); assert.equal(remove.textContent, "CONFIRM DELETE");
+  assert.equal(h.api.list(h.store, team)[0].id, preset.id);
+  pick.onchange();
+  assert.equal(remove.textContent, "DELETE SETUP");
+});
 test("inspection outlines are steady, replace the previous surface and expire with exact camera restoration", () => {
   const h = host(), api = h.run("js/garage/surface-inspection.js", "GarageSurfaceInspection"), jobs = new Map(), highlights = [], restored = [], camera = { az: 2, el: .3, dist: 7, pan: [1, 2, 3], spin: false };
   let serial = 0, captures = 0, changes = 0;

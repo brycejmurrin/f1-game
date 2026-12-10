@@ -242,28 +242,34 @@ const RealReplay = (function () {
   // ── Traces for a whole field ──────────────────────────────────────────────
   /** Build every car's track trace (pure with Tracks and Log): one frame fit on the reference lap, then a projection per sample. */
   function buildTraces(track, script, traces) {
-    const out = new Map();
+    const out = new Map(), cars = traces.cars || {};
     if (traces.frame === "track") {
-      for (const k of Object.keys(traces.cars || {})) out.set(+k, fromTrack(traces.cars[k]));
+      for (const k of Object.keys(cars)) out.set(+k, fromTrack(cars[k]));
       return { fit: null, byNum: out };
     }
     let fit = traces.fit || null;
     if (!fit) {
-      // The reference lap: the winner's fastest, else the first clean minute after the start of whoever has data.
-      const ref = (script.drivers || []).slice().sort((a, b) => (a.pos || 99) - (b.pos || 99)).find((d) => traces.cars[d.num] && traces.cars[d.num].length > 300);
-      if (!ref) return null;
-      const raw = traces.cars[ref.num];
-      let from = 60, to = 180;
-      if (Array.isArray(ref.lapStart) && Array.isArray(ref.laps) && script.fastest && script.fastest.num === ref.num && ref.lapStart[script.fastest.lap - 1] != null) {
-        from = ref.lapStart[script.fastest.lap - 1]; to = from + (ref.laps[script.fastest.lap - 1] || 120);
-      } else if (Array.isArray(ref.lapStart) && ref.lapStart[2] != null && ref.lapStart[3] != null) { from = ref.lapStart[2]; to = ref.lapStart[3]; }
-      const pts = [];
-      for (let i = 0; i < raw.length; i += 3) if (raw[i] >= from && raw[i] <= to) pts.push([raw[i + 1], raw[i + 2]]);
-      fit = fitFrame(track, pts);
+      // Try the best-classified driver's reference lap first. A partial feed may
+      // miss that lap even when another driver's recording can fit the frame.
+      const candidates = (script.drivers || []).slice().sort((a, b) => (a.pos || 99) - (b.pos || 99));
+      for (const ref of candidates) {
+        const raw = cars[ref.num];
+        if (!raw || raw.length <= 300) continue;
+        let from = 60, to = 180;
+        if (Array.isArray(ref.lapStart) && Array.isArray(ref.laps) && script.fastest && script.fastest.num === ref.num && ref.lapStart[script.fastest.lap - 1] != null) {
+          from = ref.lapStart[script.fastest.lap - 1]; to = from + (ref.laps[script.fastest.lap - 1] || 120);
+        } else if (Array.isArray(ref.lapStart) && ref.lapStart[2] != null && ref.lapStart[3] != null) { from = ref.lapStart[2]; to = ref.lapStart[3]; }
+        const pts = [];
+        for (let i = 0; i < raw.length; i += 3) if (raw[i] >= from && raw[i] <= to) pts.push([raw[i + 1], raw[i + 2]]);
+        if (pts.length < 8) continue;
+        fit = fitFrame(track, pts);
+        if (!fit) continue;
+        Log.info("game", "RealReplay.fit ref=" + ref.code + " pts=" + pts.length + " rms=" + fit.rms.toFixed(2) + "m rot=" + (fit.th * 180 / Math.PI).toFixed(1) + " refl=" + fit.refl);
+        break;
+      }
       if (!fit) return null;
-      Log.info("game", "RealReplay.fit ref=" + ref.code + " pts=" + pts.length + " rms=" + fit.rms.toFixed(2) + "m rot=" + (fit.th * 180 / Math.PI).toFixed(1) + " refl=" + fit.refl);
     }
-    for (const k of Object.keys(traces.cars || {})) { const d = (script.drivers || []).find((x) => +x.num === +k); out.set(+k, trackTrace(track, fit, traces.cars[k], d && d.lapStart)); }
+    for (const k of Object.keys(cars)) { const d = (script.drivers || []).find((x) => +x.num === +k); out.set(+k, trackTrace(track, fit, cars[k], d && d.lapStart)); }
     return { fit, byNum: out };
   }
 
@@ -285,12 +291,12 @@ const RealReplay = (function () {
       nameOf: (car) => run.cars.get(car)?.d?.name,
       kphOf: (car) => run.cars.get(car)?.traceKph,
       get cameraLabel() { return typeof CamModes !== "undefined" ? CamModes.CAM_MODES[G.camMode]?.label : ""; },
-      isOut: (num) => { for (const [c, f] of run.cars) if (f.num === num) return !f.tr || !!(f.parked && c.retired); return true; },
-      carOf: (num) => { for (const [c, f] of run.cars) if (f.num === num) return c; return null; },
+      missingFootage: (num) => { const f = entryOfNum(num)?.[1]; return !f?.tr || f.parked; },
+      carOf: (num) => entryOfNum(num)?.[0] ?? null,
       canFeature: (num) => onTrack(carOfNum(num)),
       field: runningOrder,
       codeOf: (c) => { const f = run.cars.get(c); return f && f.d ? f.d.code : null; },   // the REAL driver's code (a seat car can wear another)
-      colourOf: (num) => { for (const [c, f] of run.cars) if (f.num === num) return c.team && G.cssCol ? G.cssCol(c.team.color) : ""; return ""; },
+      colourOf: (num) => { const c = entryOfNum(num)?.[0]; return c?.team && G.cssCol ? G.cssCol(c.team.color) : ""; },
       // c.speed is the trace's real m/s at every rate (pose() carries the rate apart, in c.replayRate), so battles()/PiP/director read it as is.
       running: () => runningOrder().map((c) => ({ key: c, prog: c.prog, speed: c.speed })),
     };
@@ -679,11 +685,12 @@ const RealReplay = (function () {
       const generation = captionGeneration;
       if (G.announce) G.announce(text, CAPTION_S, kind, () => !!run && !run.finished && generation === captionGeneration);
     }
-    function carOfNum(num) {
-      if (num == null) return null;
-      for (const [c, f] of run.cars) if (f.num === num) return c;
+    // Raw broadcast lookups also match vacant and malformed seat numbers.
+    function entryOfNum(num) {
+      for (const entry of run.cars) if (entry[1].num === num) return entry;
       return null;
     }
+    function carOfNum(num) { return num == null ? null : bcState.carOf(num); }
     function finish() {
       if (!run || run.finished) return;
       run.finished = true;

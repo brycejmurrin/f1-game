@@ -265,7 +265,7 @@ const SettingsNav = (function () {
     function firstIn(page) {
       if (!page) return null;
       const candidates = page.querySelectorAll
-        ? page.querySelectorAll("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, a[href], [tabindex]:not([tabindex='-1'])")
+        ? page.querySelectorAll(Dom.FOCUSABLE)
         : [];
       for (const target of candidates) if (visible(target)) return target;
       return null;
@@ -307,7 +307,8 @@ const SettingsNav = (function () {
     // answered once for this open. Never gate twice: a failed ensureAudio leaves
     // the stub resident, so re-gating would retry forever. (Ship #1320 used a
     // boolean `ensured` flag; keep the richer "failed" → offline note path.)
-    function show(want, focus, after, bundleTried) {
+    function show(want, focus, after, bundleTried, isCurrent) {
+      if (isCurrent && !isCurrent()) return;
       stopRestore();
       flushLazy();
       const request = ++generation;
@@ -337,7 +338,7 @@ const SettingsNav = (function () {
           // Closing hides this sheet; reopening calls showCurrent and owns a
           // new generation, even if the old audio request is still loading.
           const settings = document.getElementById("pmsettings");
-          if (request === generation && !(settings && settings.hidden)) show(want, focus, after, ok === false ? "failed" : "ok");
+          if (request === generation && !(settings && settings.hidden)) show(want, focus, after, ok === false ? "failed" : "ok", isCurrent);
         });
         return;
       }

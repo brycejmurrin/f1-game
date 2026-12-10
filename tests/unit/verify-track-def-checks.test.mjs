@@ -36,6 +36,14 @@ test("lengthKm: 20 % off the built centreline fails; the tolerance holds the mea
   assert.ok(VT.LENGTH_TOL <= 0.05, "a few percent, not a blanket pass");
 });
 
+test("lengthKm must be a positive finite number before distance tolerance runs", () => {
+  const noBuild = { buildCenterline: () => assert.fail("invalid length must fail before building the centreline") };
+  for (const lengthKm of [String(def("monza").lengthKm), "5.793 km", undefined, null, NaN, Infinity, 0, -1]) {
+    assert.throws(() => VT.defChecks(noBuild, withDef("monza", { lengthKm })),
+      /monza: lengthKm must be a positive finite number/, String(lengthKm));
+  }
+});
+
 // A flat figure-8 centreline on anderstorp's def: the build, the mesh checks and
 // the required-model check all pass it (measured on the pre-fix tool); only the
 // editor's road rules see the road crossing itself at grade.
@@ -44,7 +52,8 @@ const fig8 = (n = 120, a = 900, b = 420) => Array.from({ length: n }, (_, i) => 
   return [+(a * Math.sin(t)).toFixed(2), 0, +(b * Math.sin(2 * t)).toFixed(2), 7, 0];
 });
 test("road rules: a centreline crossing itself at grade fails the full verifyDef", () => {
-  const bad = withDef("anderstorp", { points: fig8(), turns: null, lengthKm: null, elevations: [], bridges: [] });
+  const bad = withDef("anderstorp", { points: fig8(), turns: null, elevations: [], bridges: [] });
+  bad.lengthKm = Tracks.buildCenterline(bad).total / 1000;
   assert.throws(() => VT.verifyDef(Tracks, bad, { quiet: true }),
     /TrackValidate\.judge\) read RED: crossing — The road crosses itself at grade/);
 });

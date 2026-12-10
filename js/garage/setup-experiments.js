@@ -56,7 +56,7 @@ const SetupExperiments = (function () {
       const rakeOut = document.createElement("p"); rakeOut.id = "cs-rake-readout"; rakeOut.className = "adv-help"; rakeOut.setAttribute("data-help", "keep");   // a live readout: HELP TEXT: HIDE keeps it
       const refresh = () => {
         const t = SetupTune.get(team.id);
-        for (const k of SetupTune.FIELDS) { rows[k].b.textContent = t[k] + SetupTune.RANGE[k].unit; rows[k].inp.value = t[k]; }
+        for (const k of SetupTune.FIELDS) { rows[k].inp.value = t[k]; rows[k].showValue(t[k]); }
         const baseLoad = Parts.aeroLoad(getTeamParts(team.id), team);
         const effective = Parts.aeroLoad(getTeamParts(team.id), team, SetupTune.aero(team.id));
         rakeOut.textContent = "RAKE " + (t.rideR - t.rideF) + " mm · effective Straight Mode load change "
@@ -79,10 +79,15 @@ const SetupExperiments = (function () {
         inp.type = "range"; inp.min = r.min; inp.max = r.max; inp.step = r.step; inp.value = cur[k];
         inp.dataset.csTune = k;
         inp.setAttribute("aria-label", r.label);
+        const spokenUnit = { " mm": " millimetres", " % F": " percent front" }[r.unit] || r.unit;
+        const showValue = (value) => {
+          b.textContent = value + r.unit;
+          inp.setAttribute("aria-valuetext", value + spokenUnit);
+        };
         const edit = (now) => {
           csTuneExperiments.delete(team.id);
           const v = parseFloat(inp.value);
-          b.textContent = v + r.unit;   // the readout follows the thumb; the store follows the debounce
+          showValue(v);   // the readout follows the thumb; the store follows the debounce
           if (coachRefresh) coachRefresh();   // a manual edit ends an applied experiment at once
           queueTune(team.id, k, v, refresh, now);
         };
@@ -90,7 +95,7 @@ const SetupExperiments = (function () {
         inp.onchange = () => edit(true);
         lab.appendChild(span); lab.appendChild(inp);
         wrap.appendChild(lab);
-        rows[k] = { b, inp };
+        rows[k] = { inp, showValue };
       }
       wrap.appendChild(rakeOut);
       if (typeof SetupPresets !== "undefined") SetupPresets.mount(wrap, {
@@ -108,7 +113,13 @@ const SetupExperiments = (function () {
       wrap.appendChild(note);
       const reset = document.createElement("button"); reset.type = "button"; reset.className = "cs-liv-ed-cancel";
       reset.textContent = "RESET TO WORKS";
-      reset.onclick = () => { flushTune(); csTuneExperiments.delete(team.id); SetupTune.reset(team.id); if (G.soundOn) GameAudio.uiTick(); refresh(); };
+      reset.onclick = () => {
+        flushTune();
+        if (!SetupTune.reset(team.id)) { advice.textContent = REFUSED; return; }
+        csTuneExperiments.delete(team.id);
+        if (G.soundOn) GameAudio.uiTick();
+        refresh();
+      };
       wrap.appendChild(reset);
       restore = document.createElement("button"); restore.type = "button"; restore.className = "cs-liv-ed-cancel";
       restore.textContent = "RESTORE PREVIOUS SETUP";
@@ -167,9 +178,11 @@ const SetupExperiments = (function () {
         csTuneExperiments.delete(team.id); refresh();
       };
       wrap.append(coach, advice, apply, undo);
-      if (typeof SetupTrials !== "undefined" && G.setupTrialRestart) trialUi = SetupTrials.mount(wrap, {
+      const session = G.setupTrialSession;
+      if (typeof SetupTrials !== "undefined" && session) trialUi = SetupTrials.mount(wrap, {
         teamId: team.id, store: G.store, baseline: previous, candidateNow: () => { flushTune(); return SetupTune.get(team.id); },
-        launch: options => G.setupTrialRestart(options), cancelRuntime: () => { if (G.setupTrialCancel) G.setupTrialCancel(); }, refresh,
+        admissionIssue: session.admissionIssue, launch: session.restart,
+        cancelRuntime: () => { if (G.setupTrialCancel) G.setupTrialCancel(); }, refresh,
       });
 
       const bench = document.createElement("p"); bench.className = "adv-help"; bench.setAttribute("data-help", "keep");

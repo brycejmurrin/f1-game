@@ -19,6 +19,10 @@ const CamComfort = (function () {
   const FX_BY_ID = {};
   for (const d of FX_DEFS) FX_BY_ID[d.id] = d;
 
+  function resolveStore(store) {
+    return store || (typeof GameStore !== "undefined" ? GameStore.store : null);
+  }
+
   function detectTouch(nav, win) {
     const n = nav || (typeof navigator !== "undefined" ? navigator : null);
     const w = win || (typeof window !== "undefined" ? window : null);
@@ -40,7 +44,7 @@ const CamComfort = (function () {
   // restore) and `rawRev` (rawSet / rawDel). A devtools edit shows on the next write.
   let _mS = null, _mRev = -1, _mRaw = -1, _mVal = false;
   function active(store) {
-    const s = store || (typeof GameStore !== "undefined" ? GameStore.store : null);
+    const s = resolveStore(store);
     if (!s || typeof s.raw !== "function") return false;
     const memo = typeof s.rev === "number" && typeof s.rawRev === "number";
     if (memo && s === _mS && s.rev === _mRev && s.rawRev === _mRaw) return _mVal;
@@ -50,7 +54,7 @@ const CamComfort = (function () {
   }
 
   function choice(store) {
-    const s = store || (typeof GameStore !== "undefined" ? GameStore.store : null);
+    const s = resolveStore(store);
     if (!s || typeof s.raw !== "function") return null;
     return s.raw(KEY);
   }
@@ -63,7 +67,7 @@ const CamComfort = (function () {
 
   function fxGet(store, id) {
     const d = FX_BY_ID[id];
-    const s = store || (typeof GameStore !== "undefined" ? GameStore.store : null);
+    const s = resolveStore(store);
     if (!d || !s || typeof s.get !== "function") return d ? d.def : 1;
     const v = s.get(id, d.def);
     return M4.isNum(v) ? M4.clamp(Math.round(v), d.min, d.max) : d.def;
@@ -71,7 +75,7 @@ const CamComfort = (function () {
 
   function fxSet(store, id, value) {
     const d = FX_BY_ID[id];
-    const s = store || (typeof GameStore !== "undefined" ? GameStore.store : null);
+    const s = resolveStore(store);
     if (!d || !s || typeof s.set !== "function" || !M4.isNum(value)) return false;
     return s.set(id, M4.clamp(Math.round(value), d.min, d.max)) !== false;
   }
@@ -85,7 +89,7 @@ const CamComfort = (function () {
   // MOTION BLUR as a SPEED BLUR amount (notch 1 → 0, 5 → 1); per frame, so memoised.
   let _bS = null, _bRev = -1, _bVal = 0;
   function blurAmount(store) {
-    const s = store || (typeof GameStore !== "undefined" ? GameStore.store : null);
+    const s = resolveStore(store);
     if (s && s === _bS && s.rev === _bRev) return _bVal;
     _bS = s; _bRev = s && typeof s.rev === "number" ? s.rev : -1;
     return (_bVal = (fxGet(s, "blurNotch") - 1) / 4);
@@ -103,7 +107,7 @@ const CamComfort = (function () {
    * previous auto write). Returns the applied value, or null when untouched.
    */
   function boot(store, nav, win) {
-    const s = store || (typeof GameStore !== "undefined" ? GameStore.store : null);
+    const s = resolveStore(store);
     if (!s || typeof s.raw !== "function") return null;
     if (reducedMotion(win) && typeof s.get === "function" && typeof s.set === "function") {
       for (const d of FX_DEFS) if (s.get(d.id, null) == null) s.set(d.id, d.min);
@@ -122,7 +126,7 @@ const CamComfort = (function () {
   }
 
   function set(store, on) {
-    const s = store || (typeof GameStore !== "undefined" ? GameStore.store : null);
+    const s = resolveStore(store);
     if (!s || typeof s.rawSet !== "function") return false;
     s.rawSet(KEY, on ? "on" : "off");
     return true;

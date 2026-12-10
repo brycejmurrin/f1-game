@@ -2447,9 +2447,10 @@ const TLX = (function () {
         const eye = shadow ? null : (_mirActive ? _mirEye : frameEye);
         const cd = shadow ? 0 : (_mirActive ? _mirCull : frameCullDist);
         const fog = shadow ? null : (_mirActive ? _mirFog : frameCullFog);
-        const samePack = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog)
+        const banded = !shadow && !!batch.lod, reachScale = banded ? LodSelect.reach() : 1;
+        const sameView = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog)
           && InstCells.samePlanes(batch, planes);
-        if (samePack) { batch.visible = batch._cullN; return batch._cullN; }
+        if (sameView && (!banded || batch._lodReach === reachScale)) { batch.visible = batch._cullN; return batch._cullN; }
         // CELL-SET KEY (GLX/WGX parity; apex26.instCellCache=0 disables —
         // docs/notes/PERF-FINDINGS 2c). A moving camera never repeats its
         // planes, but the pack is a function of the surviving cell set: an
@@ -2458,15 +2459,15 @@ const TLX = (function () {
         // pack is in imesh", and a shadow pack never is.
         const cs = batch.cells;
         const useKey = !shadow && InstCells.enabled();
-        const ks = useKey ? InstCells.scratchKeys(batch, cs.length) : null;
+        const ks = useKey || banded ? InstCells.scratchKeys(batch, cs.length) : null;
         // Keep LodSelect's px bands for declared kinds. The grouping lab only changes the unbanded traversal.
         let kN = -1;
-        if (useKey) kN = InstCells.groupsEnabled && !batch.lod
+        if (ks) kN = InstCells.groupsEnabled && !batch.lod
           ? InstCells.collectVisible(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, true)
-          : LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, batch.lod, _mirActive ? null : _lodView);
+          : LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, batch.lod, _mirActive ? null : _lodView, reachScale);
         // NOT writing _cullPlanes on a hit is load-bearing: it must keep
         // describing the frustum that physically wrote imesh.
-        if (useKey && InstCells.sameKey(batch, ks, kN)) { batch.visible = batch._cullN; return batch._cullN; }
+        if (useKey && InstCells.sameKey(batch, ks, kN)) { if (banded && sameView) batch._lodReach = reachScale; batch.visible = batch._cullN; return batch._cullN; }
         // The cell order fixes the packed order. A shared prefix already has
         // the right matrix/tint bytes, even when cells at the tail changed.
         let firstCell = 0, firstDirty = 0;
@@ -2521,10 +2522,10 @@ const TLX = (function () {
             firstCell = rN - d; n = keep;
           }
         }
-        for (let ci = firstCell, cn = useKey ? kN : cs.length; ci < cn; ci++) {
-          const c = useKey ? cs[ks[ci]] : cs[ci];
-          if (!useKey && !TLXShaders.aabbInFrustum(planes, c.mn, c.mx)) continue;
-          if (!useKey && eye && (cd > 0 || (fog && fog[0] > 0))
+        for (let ci = firstCell, cn = ks ? kN : cs.length; ci < cn; ci++) {
+          const c = ks ? cs[ks[ci]] : cs[ci];
+          if (!ks && !TLXShaders.aabbInFrustum(planes, c.mn, c.mx)) continue;
+          if (!ks && eye && (cd > 0 || (fog && fog[0] > 0))
               && Frustum.radialCulled(c.mn, c.mx, eye[0], eye[1], eye[2], cd, fog)) continue;
           if (reach && TLXShaders.aabbDist2(c.mn, c.mx, reach[0], reach[1], reach[2]) > reach2) continue;
           // Indexed for — `for…of` on c.idx minted an iterator per visible cell
@@ -2560,6 +2561,7 @@ const TLX = (function () {
           for (let k = 0; k < 4; k++, po++) snap[po] = p[k];
         }
         InstCells.recordRadial(batch, eye, cd, fog);
+        if (banded) batch._lodReach = reachScale;
         batch._cullN = n;
         if (useKey) InstCells.recordKey(batch, ks, kN);
         return n;
@@ -3326,51 +3328,8 @@ const TLX = (function () {
       // apex26.tlxWarmFx=0 is the A/B handle.
       let _warmFx = true;
       _warmFx = TLXUtil.latchOn("apex26.tlxWarmFx");
-      // Reuse warm-only render objects so their pipelines stay cached, without minting another listener per race.
-      // Their geometry/material owns the probes. A release during compile waits until that compiler is done.
-      const _warmProbes = new WeakMap();
-      async function compileWarmProbe(geo, mat, sx = 1) {
-        let mats = _warmProbes.get(geo);
-        if (!mats) _warmProbes.set(geo, mats = new Map());
-        let p = mats.get(mat);
-        if (!p) {
-          p = { meshes: new Map(), pending: 0, dead: false };
-          p.release = () => {
-            if (!p.dead) {
-              p.dead = true; mats.delete(mat);
-              geo.removeEventListener("dispose", p.release); mat.removeEventListener("dispose", p.release);
-            }
-            if (p.pending) return;
-            for (const m of p.meshes.values()) {
-              TLXUtil.dropRenderObject(m);   // no render object yet
-              m.geometry = null; m.material = null;
-            }
-            p.meshes.clear();
-          };
-          mats.set(mat, p);
-          geo.addEventListener("dispose", p.release); mat.addEventListener("dispose", p.release);
-        }
-        let m = p.meshes.get(sx);
-        if (!m) {
-          m = new THREE.Mesh(geo, mat); m.frustumCulled = false;
-          m.scale.x = sx; m.updateMatrixWorld(true); p.meshes.set(sx, m);
-        }
-        p.pending++;
-        try { await renderer.compileAsync(m, camera, scene); }
-        finally { if (!--p.pending && p.dead) p.release(); }
-      }
-      // The driving line's index is a pure function of position — (i, i+1, i+2) — so it is built ONCE per stream
-      // geometry at full capacity and the draw range trims it. A fresh BufferAttribute per re-upload orphaned the
-      // old index's GPU buffer (three frees an index only on geo dispose). Shared with the fx warm (A·W50, #3673).
-      function lineIndex(slot) {
-        const capTris = Math.max(0, slot.cap - 2);
-        if (slot.geo.index && slot.geo.index.count >= capTris * 3) return;
-        // Keep 0xffff reserved for WebGL2 fixed-index primitive restart.
-        const IndexArray = slot.cap <= 65535 ? Uint16Array : Uint32Array;
-        const idx = new IndexArray(capTris * 3);
-        for (let i = 0; i < capTris; i++) { idx[i * 3] = i; idx[i * 3 + 1] = i + 1; idx[i * 3 + 2] = i + 2; }
-        slot.geo.setIndex(new THREE.BufferAttribute(idx, 1));
-      }
+      // compileWarmProbe (+ its _warmProbes cache), lineIndex and _layoutKey live in tlx-warmprobe.js (#9718 m3).
+      const { compileWarmProbe, lineIndex, _layoutKey } = TLXWarmProbe.create({ THREE, renderer: () => renderer, camera, scene });
       async function warmFxPrograms() {
         if (!_warmFx || !fx) return;
         const jobs = [[skidStream, fx.skidMat], [partStreams[0], fx.particleMats && fx.particleMats[0]],
@@ -3443,16 +3402,7 @@ const TLX = (function () {
         { roughness: 1, specular: 0, noAlphaWrite: true, alpha: 1 }];
       let _lateFxGeo = null;   // one tiny HDR quad for every entry warm, like the mirror-glass probe
       const _lateFxOn = () => typeof FieldLod === "undefined" || FieldLod.on;
-      // The vertex-layout half of three r187's getGeometryCacheKey: attributes only, no index term (#7510), so a
-      // Uint16- and a Uint32-indexed geometry with the same attributes share one warm pipeline, as they do in three.
-      function _layoutKey(g) {
-        let k = "";
-        for (const n of Object.keys(g.attributes).sort()) {
-          const a = g.attributes[n];
-          k += "|" + n + ":" + (a.array ? a.array.constructor.name : "?") + a.itemSize + (a.normalized ? "n" : "");
-        }
-        return k;
-      }
+      // _layoutKey (three r187's vertex-layout key, no index term): tlx-warmprobe.js.
       // Minted BEFORE startProgramWarm's lit.setSsrMrt(usePost), which stamps
       // the ssrTag MRT on the materials that exist at that moment: one minted
       // after it has no MRT node, and its compile built a no-MRT program the

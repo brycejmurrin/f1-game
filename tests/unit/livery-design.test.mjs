@@ -480,7 +480,7 @@ test("optional colour inheritance and palette selection stay accessible through 
   const sheet = source("js/garage/setup-sheet.js");
   loadDom(ctx);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext('const { attrIf, propIf } = GarageLiveryDesignEditor;\n'
-    + 'let paletteKey = null; const paletteColours = () => ["#ff0000", "#00ff00"];'
+    + 'let paletteKey = null; const paletteColours = () => new Map([["#ff0000","PRIMARY"], ["#00ff00","ACCENT"]]);'
     + fnSource(sheet, "const refreshPalettes = (drag) => {")
     + ';\nfunction applyPreview(drag) { refreshPalettes(drag); }\n'
     + fnSource(sheet, "const colorRow = (label, key, allowNone) => {"), ctx);

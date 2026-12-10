@@ -14,6 +14,7 @@ import { makeStorage } from "../helpers/storage-faults.mjs";
 const SRC = readFileSync(join(ROOT, "js/audio/spotify.js"), "utf8");
 const AUTH_SRC = readFileSync(join(ROOT, "js/audio/spotify-auth.js"), "utf8");
 const TOKEN_KEY = "apex26.spotify.token";
+const MODE_KEY = "apex26.spotify.mode";
 
 function token(refresh = "old-refresh") {
   return { access_token: "expired", refresh_token: refresh, expires_at: 1, scope: "streaming" };
@@ -83,7 +84,7 @@ function load(fetchImpl, opts = {}) {
       head: { appendChild() {} },
     },
     localStorage: {
-      getItem: (key) => disk.get(key) || null,
+      getItem: (key) => { opts.reads?.push(key); return disk.get(key) || null; },
       setItem: (key, value) => disk.set(key, String(value)),
       removeItem: (key) => disk.delete(key),
     },
@@ -559,6 +560,66 @@ test("a second 401 after the forced refresh is returned, not retried forever", a
   assert.equal(got.httpStatus, 401);
 });
 
+test("Spotify deadlines preserve the poll signal across 401 retry and hand each timer to its owner", async () => {
+  const timers = new Map();
+  let timerId = 0;
+  const globals = {
+    AbortController,
+    setTimeout(fn, ms) { timers.set(++timerId, { fn, ms }); return timerId; },
+    clearTimeout(id) { timers.delete(id); },
+  };
+  const polls = [];
+  let exchange;
+  const { SpotifyMusic } = load((url, opts) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/me/player")) return new Promise((reply) => { polls.push({ opts, reply }); });
+    if (path === "/api/token") return new Promise((reply) => { exchange = { opts, reply }; });
+    return Promise.resolve(jsonResponse({ devices: [], items: [] }));
+  }, { disk: [[TOKEN_KEY, liveToken("revoked")]], globals });
+
+  await SpotifyMusic.connect();
+  const [first] = polls;
+  const [firstHeader] = timers.keys();
+  assert.equal(polls.length, 1);
+  assert.deepEqual([...timers.values()].map(({ ms }) => ms), [15000]);
+  assert.equal(bearer(first.opts), "Bearer revoked");
+  first.reply(jsonResponse({}, 401));
+  await settle();
+  const [tokenDeadline] = timers.keys();
+  assert.notEqual(tokenDeadline, firstHeader);
+  assert.equal(timers.size, 1, "clear the first header timer before refreshing");
+  assert.notEqual(exchange.opts.signal, first.opts.signal, "refresh owns a separate signal");
+
+  let finishToken;
+  const tokenBody = new Promise((resolve) => { finishToken = resolve; });
+  exchange.reply({ status: 200, json: () => tokenBody });
+  await settle();
+  assert.equal(timers.size, 2, "the token request deadline survives headers and overlaps its body deadline");
+  assert.ok(timers.has(tokenDeadline));
+  finishToken({ access_token: "fresh", expires_in: 3600 });
+  await settle();
+  const retry = polls[1];
+  const [retryHeader] = timers.keys();
+  assert.equal(polls.length, 2);
+  assert.equal(timers.size, 1, "both token deadlines clear by the time retry headers are pending");
+  assert.ok(retryHeader > tokenDeadline);
+  assert.equal(bearer(retry.opts), "Bearer fresh");
+  assert.equal(retry.opts.signal, first.opts.signal, "the poll's exact signal reaches the retry");
+
+  const stalledBody = new Promise(() => {});
+  retry.reply({ status: 200, ok: true, json: () => stalledBody });
+  await settle();
+  assert.equal(timers.has(retryHeader), false);
+  const [bodyDeadline] = timers.values();
+  assert.equal(timers.size, 1, "only the poll body deadline remains after retry headers");
+  assert.equal(bodyDeadline.ms, 15000);
+  bodyDeadline.fn();
+  await settle();
+  assert.equal(first.opts.signal.aborted, true, "the body deadline aborts the poll's original controller");
+  assert.equal(exchange.opts.signal.aborted, false);
+  assert.equal(timers.size, 0);
+});
+
 test("the now-playing poll waits out a 429's Retry-After", async () => {
   const intervals = [];
   let polls = 0, limited = true;
@@ -964,6 +1025,75 @@ test("CONNECT with no token starts a PKCE sign-in: one-shot keys and the exact a
   assert.equal(p.state, st);
   assert.equal(p.scope, "streaming user-read-playback-state user-modify-playback-state " +
     "user-read-currently-playing playlist-read-private user-library-read");
+});
+
+test("CONNECT starts sign-in only for a missing token, in either transport", async () => {
+  for (const mode of ["remote", "browser"]) {
+    const fetches = [];
+    const offline = (url) => { fetches.push(new URL(url).pathname); return Promise.reject(new Error("offline")); };
+    const missing = loadAuth(offline, { disk: [[MODE_KEY, mode]] });
+    const signIn = missing.SpotifyMusic.connect();
+    assert.deepEqual(missing.assigned, []);
+    await signIn;
+    assert.equal(missing.assigned.length, 1);
+    assert.deepEqual(fetches, []);
+
+    const retained = JSON.stringify(token());
+    const expired = loadAuth(offline, { disk: [[MODE_KEY, mode], [TOKEN_KEY, retained]] });
+    await expired.SpotifyMusic.connect();
+    assert.deepEqual(fetches, ["/api/token"]);
+    assert.deepEqual(expired.assigned, []);
+    assert.equal(expired.disk.get(TOKEN_KEY), retained);
+    assert.equal(expired.SpotifyMusic.status().state, "configured");
+    assert.equal(expired.SpotifyMusic.status().message,
+      "Could not renew the Spotify session. Check your connection and try again.");
+  }
+});
+
+test("CONNECT reads mode before the token and sees a token removed by a connecting subscriber", async () => {
+  const reads = [], calls = [], messages = [];
+  const { SpotifyMusic, disk } = load((url) => {
+    calls.push(String(url));
+    return Promise.resolve(jsonResponse({ devices: [], items: [] }));
+  }, { disk: [[MODE_KEY, "remote"], [TOKEN_KEY, liveToken("outgoing")]], reads });
+  SpotifyMusic.onChange(({ state, message }) => {
+    messages.push(message);
+    if (state === "connecting") disk.delete(TOKEN_KEY);
+  });
+  reads.length = 0;
+  const connecting = SpotifyMusic.connect();
+  assert.deepEqual(reads.filter((key) => key === MODE_KEY || key === TOKEN_KEY), [MODE_KEY, TOKEN_KEY]);
+  assert.deepEqual(messages, []);
+  disk.set(MODE_KEY, "browser");
+  await connecting;
+  assert.deepEqual(messages, ["Looking for your Spotify devices…", "No Spotify session. Press CONNECT to sign in."]);
+  assert.equal(SpotifyMusic.status().state, "configured");
+  assert.deepEqual(calls, []);
+});
+
+test("remote CONNECT adopts device discovery and uses a token replaced by its subscriber", async () => {
+  const calls = [];
+  let reply, started;
+  const deviceResponse = new Promise((resolve) => { reply = resolve; });
+  const deviceStarted = new Promise((resolve) => { started = resolve; });
+  const { SpotifyMusic, disk } = load((url, opts) => {
+    const endpoint = new URL(url).pathname;
+    calls.push(opts.headers.Authorization);
+    if (endpoint.endsWith("/devices")) { started(); return deviceResponse; }
+    return Promise.resolve(jsonResponse({ items: [] }));
+  }, { disk: [[TOKEN_KEY, liveToken("outgoing")]] });
+  SpotifyMusic.onChange(({ state }) => {
+    if (state === "connecting") disk.set(TOKEN_KEY, liveToken("replacement"));
+  });
+  let finished = false;
+  const connecting = SpotifyMusic.connect().then((value) => { finished = true; return value; });
+  await deviceStarted;
+  await Promise.resolve();
+  assert.equal(finished, false);
+  reply(jsonResponse({ devices: [{ id: "device", name: "Speaker", is_active: true }] }));
+  const [devices] = await connecting;
+  assert.equal(devices[0].id, "device");
+  assert.deepEqual([...new Set(calls)], ["Bearer replacement"]);
 });
 
 test("the sign-in landing exchanges the code and stores the token in its round-trip shape", async () => {

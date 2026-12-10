@@ -152,6 +152,20 @@ test('a tune slider drag writes the store once: inputs debounce, change commits 
   inp.value = 62; inp.oninput(); f.runTimers();
   assert.equal(S.get(team.id).rideR, 62, 'a drag with no change event still commits after the debounce');
 });
+test('tune sliders announce current values and units on drag, experiment, reset and restore', () => {
+  const f = tuneFixture();
+  f.S.set(f.team.id, { rideF: 22, brakeBias: 58, arbF: 4 }); f.build();
+  const spoken = field => f.input(field).getAttribute('aria-valuetext');
+  assert.equal(spoken('arbF'), '4'); assert.equal(spoken('rideF'), '22 millimetres');
+  f.input('rideF').value = 28; f.input('rideF').oninput();
+  assert.equal(spoken('rideF'), '28 millimetres');
+  f.button('Unstable braking entry').onclick(); f.button('APPLY EXPERIMENT').onclick();
+  assert.equal(spoken('brakeBias'), '58.5 percent front');
+  f.button('RESET TO WORKS').onclick();
+  assert.equal(spoken('brakeBias'), '56 percent front');
+  f.button('RESTORE PREVIOUS SETUP').onclick();
+  assert.equal(spoken('rideF'), '22 millimetres'); assert.equal(spoken('brakeBias'), '58 percent front');
+});
 test('visit restore survives tune rebuilds, restores all fields and remains team scoped', () => {
   const f = tuneFixture(), { S, team } = f;
   S.set(team.id, { arbF: 9, arbR: 8, rideF: 30, rideR: 70, brakeBias: 59 });
@@ -201,6 +215,34 @@ test('a refused sheet write records no experiment and says so (#9143 R8)', () =>
   delete store.write; f.build();
   f.button('Poor exit traction').onclick(); f.button('APPLY EXPERIMENT').onclick();
   assert.equal(f.button('UNDO EXPERIMENT').disabled, false, 'an accepted write still records the experiment');
+});
+
+test('a refused works reset keeps the tune and a usable undo; a retry resets both', () => {
+  const f = tuneFixture(), { S, team } = f;
+  f.build();
+  const button = f.button, store = f.context.GameStore.store;
+  const works = plain(S.get(team.id));
+  let ticks = 0;
+  f.context.G.soundOn = true;
+  f.context.GameAudio.uiTick = () => { ticks++; };
+  button('Unstable braking entry').onclick();
+  button('APPLY EXPERIMENT').onclick();
+  store.write = () => ({ ok: false, durable: false, reason: 'career-writer-closed' });
+  button('RESET TO WORKS').onclick();
+  assert.equal(S.get(team.id).brakeBias, works.brakeBias + .5);
+  assert.equal(Number(f.input('brakeBias').value), works.brakeBias + .5);
+  assert.equal(button('UNDO EXPERIMENT').disabled, false);
+  assert.equal(ticks, 0);
+  const status = f.container.querySelectorAll('p').find(p => p.getAttribute('role') === 'status');
+  assert.match(status.textContent, /could not be saved/);
+  delete store.write;
+  button('UNDO EXPERIMENT').onclick();
+  assert.deepEqual(plain(S.get(team.id)), works);
+  button('APPLY EXPERIMENT').onclick();
+  button('RESET TO WORKS').onclick();
+  assert.equal(ticks, 1);
+  assert.deepEqual(plain(S.get(team.id)), works);
+  assert.equal(button('UNDO EXPERIMENT').disabled, true);
 });
 
 test('ARB split balance scales ~0.025 per click', () => {
@@ -350,12 +392,17 @@ test('palette rebuild preserves only palette-owned focus, including repeated mat
   assert.ok(editor.querySelector('.cs-liv-ed-inspect'), 'actual inserted surface helper participates in the full editor');
   const row = editor.querySelectorAll('.cs-liv-ed-row').find(r => r.querySelector('.cs-liv-ed-lbl')?.textContent === 'PRIMARY');
   const palette = row.querySelector('.cs-liv-pal');
+  const swatch = hex => [...palette.children].find(b => b.dataset.csColour === hex);
+  const spoken = hex => swatch(hex).getAttribute('aria-label');
+  assert.equal(spoken('#ff0000'), 'Use PRIMARY colour #ff0000 for PRIMARY');
   const initialChips = [...palette.children], initialHandlers = initialChips.map(b => b.onclick);
   const afterBuild = buttonsMade;
   editor.querySelectorAll('button').find(b => b.dataset.csPill === 'spineLogo:contours').onclick();
   let chip = palette.children[0]; chip.focus(); chip.onclick();
   assert.ok(document.activeElement === chip, 'an unchanged palette retains the focused chip itself'); assert.equal(chip.isConnected, true);
   chip = palette.children[1]; chip.focus(); chip.onclick(); assert.equal(document.activeElement.dataset.csColour, '#0000ff');
+  assert.equal(spoken('#0000ff'), 'Use PRIMARY colour #0000ff for PRIMARY', 'the reused chip announces its updated source');
+  assert.equal(spoken('#ff0000'), 'Use team primary colour #ff0000 for PRIMARY');
   assert.equal(palette.children[1].classList.contains('active'), true, 'matching an existing colour updates selection in place');
   assert.equal(palette.children[0].classList.contains('active'), false);
   for (const [field, value] of [['patternWidth', '80'], ['patternRotation', '25'], ['patternRepeat', '8']]) {
@@ -374,6 +421,8 @@ test('palette rebuild preserves only palette-owned focus, including repeated mat
   colour.onchange();
   assert.equal(document.activeElement.dataset.csColour, '#0000ff', 'the same matching colour retains focus when another colour appears');
   assert.ok(palette.children.some(b => b.dataset.csColour === '#00ff00'), 'the newly edited colour becomes matchable');
+  assert.equal(spoken('#00ff00'), 'Use PRIMARY colour #00ff00 for PRIMARY');
+  assert.equal(swatch('#00ff00').getAttribute('aria-pressed'), 'true');
   assert.ok(buttonsMade > afterBuild, 'a changed colour palette rebuilds its choices');
   const native = document.createElement('input'); document.body.appendChild(native); native.focus();
   colour.value = '#ff00ff'; colour.oninput(); colour.onchange(); assert.equal(document.activeElement, native);
@@ -652,16 +701,20 @@ test("one Escape with the CAMERA panel open over the paint editor closes the pan
   const camEsc = slice(cam, 'window.addEventListener("keydown", (e) => {\n  // …but only when the GARAGE is the top layer', "}, true);") + "}, true);";
   for (const [src, f] of sheetFirst ? [[sheetEsc, SHEET], [camEsc, CAM]] : [[camEsc, CAM], [sheetEsc, SHEET]]) vm.runInContext(src, c, at(f));
   assert.equal(listeners.length, 2);
-  const press = () => {
-    const e = { key: "Escape", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+  const press = (repeat = false) => {
+    const e = { key: "Escape", repeat, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
     for (const fn of listeners) fn(e);
     return e;
   };
   assert.equal(press().defaultPrevented, true, "the key is claimed");
   assert.equal(panel.hidden, true, "the panel closes");
   assert.equal(cancel.clicks, 0, "CANCEL is not pressed by the same key");
+  assert.equal(press(true).defaultPrevented, false, "the repeat reaches the shared document guard");
+  assert.equal(cancel.clicks, 0, "holding the key after the panel closes leaves paint alone");
   press();
   assert.equal(cancel.clicks, 1, "the next Escape is the editor's");
+  press(true);
+  assert.equal(cancel.clicks, 1, "holding that key does not confirm CANCEL");
 });
 
 // ── #5039 ──
@@ -736,8 +789,34 @@ function reloadable(saved, opts = {}) {
   vm.runInContext(read('js/perf/spans.js'),ctx,{filename:absSrc('js/perf/spans.js')});   // PerfSpans.medianMean (#9200)
   for (const file of ['setup-tune','setup-presets','setup-trials']) vm.runInContext(read('js/garage/'+file+'.js'),ctx,{filename:absSrc('js/garage/'+file+'.js')});
   timers.splice(0).forEach(fn => fn());
-  return { dom, store: ctx.GameStore.store, S: vm.runInContext('SetupTune',ctx), T: vm.runInContext('SetupTrials',ctx) };
+  return { ctx, dom, store: ctx.GameStore.store, S: vm.runInContext('SetupTune',ctx), T: vm.runInContext('SetupTrials',ctx) };
 }
+
+test('Career setup trial refusal preserves the tune and journal through Garage re-entry (#9812)', async () => {
+  const saved = new Map();
+  const career = { inCareer: () => true, slot: () => ({ flavour: 'driver', i: 0 }), data: () => ({ team: 'haas', seed: 101 }) };
+  const h = reloadable(saved, { career });
+  const file = 'js/race/setup-trial-session.js';
+  vm.runInContext(read(file), h.ctx, { filename: absSrc(file) });
+  const runtime = vm.runInContext('SetupTrialSession', h.ctx).create({ flow: 'career', state: 'menu' });
+  const baseline = h.S.get('haas'), candidate = h.S.set('haas', { brakeBias: baseline.brakeBias + 0.5 });
+  const opts = { teamId: 'haas', store: h.store, baseline, candidateNow: () => candidate,
+    admissionIssue: runtime.admissionIssue, launch: runtime.restart };
+  const host = h.dom.makeElement('div');
+  const open = () => h.T.mount(host, opts);
+  const button = label => host.querySelectorAll('button').find(b => b.textContent === label);
+  const diskBefore = new Map(saved);
+  const mounted = open();
+  button('BEGIN COMPARISON').onclick();
+  assert.equal(await button('RUN BASELINE').onclick(), false);
+  assert.match(h.T.summary().reason, /solo menu/);
+  mounted.dispose();
+  open();
+  assert.deepEqual(plain(h.S.get('haas')), plain(candidate));
+  assert.equal(h.store.get('setupTrialRecover', null), null);
+  assert.deepEqual(saved, diskBefore);
+});
+
 test('a reload mid-comparison restores the tuned setup, keeps a later hand edit, and cancel clears the record',()=>{
   for (const edited of [false, true]) {
     const saved = new Map(); let h = reloadable(saved); const works = plain(h.S.get('haas'));

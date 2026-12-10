@@ -844,6 +844,7 @@ test("setting-row chevrons step from a disabled CUSTOM to its real neighbours", 
     addEventListener() {} });
   const ctx = { window: {}, document: { createElement: mk, getElementById: () => null } };
   vm.createContext(ctx);
+  loadDom(ctx);
   vm.runInContext(read("js/ui/setting-row.js"), ctx, { filename: absSrc("js/ui/setting-row.js") });
   const SR = ctx.window.SettingRow;
   const row = mk("div"), wrap = mk("div"), prev = mk("button"), sel = mk("select"), next = mk("button");

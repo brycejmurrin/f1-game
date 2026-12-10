@@ -59,7 +59,7 @@ import { defaultRemoteWorkers } from "../lib/browser-workers.mjs";
 import { CI_BUCKETS, MIN_SAMPLES, declaredTests, specSecPerTest } from "./select-budget.mjs";
 import { specsOf } from "./select-specs.mjs";
 import { expandScript } from "../gen/gen-test-groups.mjs";
-import { GROUP_RECORD_TITLE, GROUP_PLAN_TITLE, groupRecordLine, passedSpecFiles } from "./dropped-group-runs.mjs";
+import { GROUP_RECORD_TITLE, GROUP_PLAN_TITLE, QUEUE_JOB, groupRecordLine, passedSpecFiles } from "./dropped-group-runs.mjs";
 import { inBuckets, loadDb, median, TIMINGS_FILE } from "./spec-timings.mjs";
 import { FAILED_JOB } from "./lib/conclusions.mjs";
 
@@ -232,8 +232,8 @@ export function runShardArgs({ group, plan, shard, total, workers, timeoutMs = 9
     try { parsed = JSON.parse(String(plan)); } catch { return { error: "plan is not JSON" }; }
   }
   if (!parsed || !Array.isArray(parsed.shards)) {
-    // A count shard runs test i/n of the whole group: its units are every group file's i/n piece (all n cover it).
-    const all = (groupFiles(g, scripts) || []).map((f) => `${f}#${i}/${n}`);
+    // The whole group is sharded, including groups whose own Playwright flags prevent time packing.
+    const all = specsOf([`test:${g}`], scripts).filter((f) => SPEC_RE.test(f)).map((f) => `${f}#${i}/${n}`);
     return { runs: [{ cmd: "npm", args: ["run", `test:${g}`, "--", ...flags, `--shard=${i}/${n}`], units: all }], mode: "count", units: all };
   }
   const files = groupFiles(g, scripts);
@@ -291,8 +291,6 @@ export function failLines(log, max = 8) {
   }
   return out;
 }
-
-const QUEUE_JOB = "Check browser queue capacity";
 
 /** Terminal verdict with the admission job reported separately from the shards. */
 export function groupVerdict(run, jobs) {
@@ -425,14 +423,14 @@ export function testedPair(catFile, prMerge) {
 
 /** The shard's `apex-group` record (tools/ci/dropped-group-runs.mjs reads it): one annotation, written from what
  *  this checkout and this plan actually ran, never from a dispatch input. */
-function shardRecord(title, gl, units, code) {
+function shardRecord(title, gl, units, code, countShard) {
   // Plain spawnSync, not tools/lib (review N4): the record's commit pair depends on tools/ci code alone (a config path).
   const g = (a) => { const r = spawnSync("git", a, { cwd: ROOT, encoding: "utf8" }); return r.status === 0 ? r.stdout : ""; };
   let pair = testedPair(g(["cat-file", "-p", "HEAD"]), process.env.APEX_PR_MERGE === "1");
   if (!pair) pair = { base: "", head: g(["rev-parse", "HEAD"]).trim() };
   const line = groupRecordLine({
     head: pair.head, base: pair.base, gl, flaky: process.env.APEX_FAIL_ON_FLAKY === "1",
-    group: String(process.env.GROUP || "").trim(), ok: code === 0, units,
+    group: String(process.env.GROUP || "").trim(), ok: code === 0, units, countShard,
   });
   console.log(`::notice title=${title}::${line}`);
 }
@@ -455,9 +453,10 @@ async function main() {
     if (w.error) { console.error("remote-group --run-shard: " + w.error); return 3; }
     const r = runShardArgs({ group: process.env.GROUP, plan: process.env.PLAN, shard: process.env.SHARD, total: process.env.TOTAL, workers: w.workers }, allScripts);
     if (r.error) { console.error("remote-group --run-shard: " + r.error); return 3; }
+    const countShard = r.mode === "count" ? `${Number(process.env.SHARD)}/${Number(process.env.TOTAL)}` : "";
     // THE PLAN RECORD (#5480 review): what this shard WILL run, written by its own step BEFORE any spec or test
     // helper executes, so nothing a test prints can widen it. The end record below may only claim units in it.
-    if (argv.includes("--plan-record")) { shardRecord(GROUP_PLAN_TITLE, gl, r.units || [], 0); return 0; }
+    if (argv.includes("--plan-record")) { shardRecord(GROUP_PLAN_TITLE, gl, r.units || [], 0, countShard); return 0; }
     if (r.empty) {
       say(`shard ${process.env.SHARD}/${process.env.TOTAL}: the plan gave it no specs (fewer specs than shards) — nothing to run`);
       shardRecord(GROUP_RECORD_TITLE, gl, [], 0);
@@ -474,7 +473,7 @@ async function main() {
       // run-playwright leaves one junit per Playwright process (#5560), so every process of the invocation counts.
       passed.push(...claimedUnits(u.units, st, readJunits(path.join(ROOT, "artifacts"))));
     }
-    shardRecord(GROUP_RECORD_TITLE, gl, passed, code);
+    shardRecord(GROUP_RECORD_TITLE, gl, passed, code, countShard);
     return code;
   }
 

@@ -3,7 +3,7 @@ const HudLayoutPack = (function () {
   "use strict";
 
   function create(deps) {
-    const doc = deps.doc, store = deps.store, screenBounds = deps.screenBounds;
+    const doc = deps.doc, store = deps.store, vp = deps.vp, screenBounds = deps.screenBounds;
     const ELEMENTS = deps.ELEMENTS, manuallyPlaced = deps.manuallyPlaced;
     const resetClearance = deps.resetClearance, clearReadouts = deps.clearReadouts, clampAxis = deps.clampAxis;
   /* PHONE 150% PACKER. Pure: dock boxes → screen-pixel corrections.
@@ -188,7 +188,41 @@ const HudLayoutPack = (function () {
       el.setAttribute("data-hl-pack", "");
     }
   }
-    return { PACK_AIR, packPhoneRects, packPhone, clearPackMarks };
+  function packNow() {
+    if (!doc || typeof window === "undefined" || !vp()[0]) return;
+    packPhone(...vp());
+  }
+  let _packFollow = 0;
+  function schedulePackFollowUp() {
+    if (_packFollow) return;
+    _packFollow = 1;
+    const run = () => {
+      _packFollow = 0;
+      packNow();
+      // One more pack a beat later: the 10 Hz tick may unhide a readout the observer missed.
+      if (typeof setTimeout === "function") setTimeout(packNow, 120);
+    };
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => requestAnimationFrame(run));
+    } else if (typeof setTimeout === "function") {
+      setTimeout(run, 32);
+    } else {
+      _packFollow = 0;
+    }
+  }
+  let _packMo = null;
+  function watchPackUnhide() {
+    if (_packMo || !doc || typeof MutationObserver !== "function") return;
+    try {
+      _packMo = new MutationObserver(() => {
+        packNow();
+      });
+      deps.visitPackReadouts((el) => {
+        _packMo.observe(el, { attributes: true, attributeFilter: ["hidden"] });
+      });
+    } catch (_) { _packMo = null; }
+  }
+    return { PACK_AIR, packPhoneRects, packPhone, clearPackMarks, schedulePackFollowUp, watchPackUnhide };
   }
 
   return { create };

@@ -152,6 +152,48 @@ test("a paused friend race brakes the car (the real game, stepped under the paus
   } finally { g.close(); }
 });
 
+test("a paused friend car brakes to rest and stays there", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { G, apex } = g;
+    apex.headless(true);
+    apex.seed(912);
+    assert.ok((await g.stepUntil(() => G.state === "race" && G.raceT > 1, { maxSteps: 60 * 30 })).ok, "lights out");
+    G.cars.forEach((car, i) => { if (!car.isPlayer) apex.retire(i, "bench"); });
+    const active = G.netPlay.active;
+    G.netPlay.active = () => true;
+    try {
+      for (const speed of [4, -4]) {
+        apex.jump(0.01, speed, 0);
+        apex.clearInput();
+        G.els.pausebtn.onclick();
+        assert.equal(G.paused, true);
+        const t0 = G.raceT;
+        g.step(1);
+        assert.ok(Math.abs(G.player.speed) < Math.abs(speed), "Pause brakes against the direction of travel");
+        assert.equal(Math.sign(G.player.axEstSm), -Math.sign(speed), "the load estimate follows the braking force");
+        g.step(34);
+        assert.equal(G.player.speed, 0, `the pause brake stops a car at ${speed} m/s`);
+        const stoppedAt = G.player.s;
+        g.step(85);
+        assert.ok(G.raceT > t0 + 1.9, "the shared race clock keeps running");
+        assert.equal(G.player.speed, 0, "the pause brake holds zero speed");
+        assert.equal(G.player.s, stoppedAt, "the car stays where it stopped");
+        assert.ok(Math.abs(G.player.axEstSm) < 1e-4, "the load estimate returns to zero at rest");
+        G.$("pm-resume").onclick();
+        assert.equal(G.paused, false);
+      }
+      apex.jump(0.01, 0, 0);
+      g.step(30);
+      assert.equal(G.player.speed, 0, "neutral input holds rest after Resume");
+      apex.setInput({ brake: true });
+      g.step(30);
+      assert.ok(G.player.speed < -1, "a deliberate brake command can still reverse the car");
+    } finally { G.netPlay.active = active; }
+  } finally { g.close(); }
+});
+
 test("friend-race Resume waits for a fresh paired-phone driving sample", async () => {
   const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
   const game = await createGame({ track: "monza", carMeshes: false });
@@ -481,4 +523,55 @@ test("TO THE GRID after every connection closed lands on the menu with a notice,
     assert.ok(calls.some((c) => /EVERYONE LEFT/.test(c)), "and told why: " + calls.join(" | "));
     assert.equal(lobby.qualifying(), false);
   } finally { lobby.cancel(); }
+});
+
+test("an open pause menu enables Restart when the guest becomes solo", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const game = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { G, apex, sandbox } = game;
+    // The VM lacks browser CSS, so apply the desktop rotation-blocker state.
+    const style = sandbox.getComputedStyle;
+    sandbox.getComputedStyle = (el) => el.id === "rotate-device" ? { display: "none" } : style(el);
+    await game.race("monza", "day", "dry", { grid: "tier", laps: 1 });
+    apex.headless(true);
+    const { pausebtn, pausemenu } = G.els;
+    const restart = G.$("pm-restart"), resume = G.$("pm-resume");
+    let now = sandbox.performance.now();
+    const joinGuest = () => {
+      assert.equal(apex.netLoopback({ role: "guest", nowMs: now, seed: 7 }).ok, true);
+      assert.equal(apex.net().active, true);
+    };
+    const leaveHost = () => {
+      assert.equal(apex.netPeerClose(), true);
+      apex.netTick(now += 25);
+      assert.equal(apex.net().active, false);
+      assert.equal(apex.net().reason, "transport");
+      game.pumpFrame(now += 25);
+    };
+    joinGuest();
+    pausebtn.onclick();
+    assert.equal(pausemenu.hidden, false);
+    assert.equal(restart.disabled, true, "Restart is disabled while online");
+    leaveHost();
+    assert.equal(pausemenu.hidden, false, "the guest stays on the same pause menu");
+    assert.equal(restart.disabled, false, "Restart is enabled as soon as the paused guest becomes solo");
+
+    resume.onclick();
+    joinGuest();
+    pausebtn.onclick();
+    resume.onclick();
+    leaveHost();
+    assert.equal(pausemenu.hidden, true);
+    assert.equal(restart.disabled, true, "the hidden menu is not repainted");
+    pausebtn.onclick();
+    assert.equal(restart.disabled, false, "opening Pause after departure paints solo eligibility");
+
+    resume.onclick();
+    joinGuest();
+    game.made.QualiNet.arm(() => {});
+    pausebtn.onclick();
+    leaveHost();
+    assert.equal(restart.disabled, true, "an armed qualifying session still blocks Restart");
+  } finally { game.close(); }
 });

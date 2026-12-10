@@ -4,13 +4,15 @@ import path from "node:path";
 import { test } from "node:test";
 import { readHarnessInbox } from "../../tools/mcp/apex-harness-inbox.mjs";
 import { readHarnessIssue } from "../../tools/mcp/apex-harness-issue.mjs";
+import { restoreBus } from "../../tools/ci/orch-restore.mjs";
+import { rpc } from "../helpers/apex-tools-mcp.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const repo = "brycejmurrin/f1-game";
 const issueUrl = `https://github.com/${repo}/issues/8679`;
 const origin = async () => repo;
-const message = ({ to = "codex", kind = "ASK", text = "Please check the change." } = {}) =>
-  ["```bus", "FROM: claude:session-1", `TO: ${to}`, `KIND: ${kind}`, "RE: #42", "```", text].join("\n");
+const message = ({ from = "claude:session-1", to = "codex", kind = "ASK", text = "Please check the change." } = {}) =>
+  ["```bus", `FROM: ${from}`, `TO: ${to}`, `KIND: ${kind}`, "RE: #42", "```", text].join("\n");
 const comment = (id, body) => ({ id, html_url: `${issueUrl}#issuecomment-${id}`, created_at: "2026-12-07T12:00:00Z", body });
 const commentsRead = (rows) => async (page) => rows.slice((page - 1) * 50, page * 50);
 
@@ -108,11 +110,59 @@ test("inbox summary keeps exact ACK routing and the same cursor without returnin
   assert.equal(full.items[1].message, "ACK-ID: 1\nPrivate detail.");
 });
 
+test("hosted inbox and local restore route a handoff and its ACK to the exact successor", async () => {
+  const rows = [
+    comment(1, message({ to: "claude:session_Other", kind: "HANDOFF" })),
+    comment(2, message({ to: "claude:cse_Next", kind: "HANDOFF", text: "Private successor details." })),
+    comment(3, message({ from: "codex:123", to: "claude" })),
+    comment(4, message({ from: "codex:123", to: "all" })),
+    comment(5, message({ to: "claude:bad address", kind: "HANDOFF" })),
+    comment(6, message({ from: "claude:session_Other", to: "claude:session-1", kind: "ACK", text: "ACK-ID: 2" })),
+    comment(7, message({ from: "claude:session_Next", to: "claude:session-1", kind: "ACK", text: "ACK-ID: 2" })),
+  ];
+  const deps = { origin, commentsRead: commentsRead(rows) };
+  const request = { successor: "claude:session_Next", view: "summary" };
+  const filtered = await readHarnessInbox({ ...request, limit: 1 }, deps);
+  assert.deepEqual(filtered.items, []);
+  assert.deepEqual(filtered.malformed, []);
+  assert.equal(filtered.nextCursor, 1);
+  const summary = await readHarnessInbox({ ...request, cursor: filtered.nextCursor }, deps);
+  assert.deepEqual(summary.items.map(row => row.id), [2, 3, 4]);
+  assert.equal(summary.items[0].to, "claude:cse_Next", "preserve the received address in the routing receipt");
+  assert.doesNotMatch(JSON.stringify(summary), /Private successor details\./);
+  assert.deepEqual(summary.malformed.map(row => [row.id, row.reason]), [[5, "invalid_bus_headers"]]);
+  assert.equal(summary.lastCommentId, 7);
+  assert.equal(summary.nextCursor, null);
+  assert.deepEqual((await readHarnessInbox({ recipient: "claude" }, deps)).items.map(row => row.id), [3, 4]);
+  assert.deepEqual((await readHarnessInbox({}, deps)).items.map(row => row.id), [1, 2, 3, 4, 6, 7]);
+  assert.deepEqual((await readHarnessInbox({ recipient: "claude", successor: "claude:session_Other" }, deps))
+    .items.map(row => row.id), [1, 3, 4]);
+  const ack = (await readHarnessInbox({ successor: "claude:session-1", cursor: 6, view: "summary" }, deps)).items[0];
+  assert.equal(ack.replyToCommentId, 2);
+  assert.deepEqual(restoreBus(rows.slice(0, -1), "session_Next").pending.map(row => row.id), [2, 3, 4]);
+  assert.deepEqual(restoreBus(rows, "cse_Next").pending.map(row => row.id), [3, 4]);
+});
+
+test("the MCP catalog publishes the optional exact successor selector", () => {
+  const [list, call] = rpc([
+    { jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } },
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: {
+      name: "apex_harness_inbox", arguments: { recipient: "claude", successor: "claude:session_Next", dryRun: true },
+    } },
+  ]);
+  const { inputSchema } = list.result.tools.find(tool => tool.name === "apex_harness_inbox");
+  assert.equal(inputSchema.properties.successor.type, "string");
+  assert.ok(!inputSchema.required?.includes("successor"));
+  assert.equal(call.result.structuredContent.ok, true);
+  assert.equal(call.result.structuredContent.dryRun, true);
+});
+
 test("inbox enforces checkout, cursor, and provider bounds", async () => {
   const deps = { origin, commentsRead: async () => assert.fail("GitHub should not be read") };
   assert.deepEqual(await readHarnessInbox({ dryRun: true }, deps),
     { ok: true, dryRun: true, issue: { number: 8679, url: issueUrl }, limit: 20 });
-  for (const args of [{ cursor: 0 }, { cursor: "1" }, { limit: 26 }, { recipient: "all" }]) {
+  for (const args of [{ cursor: 0 }, { cursor: "1" }, { limit: 26 }, { recipient: "all" }, { successor: "claude" },
+    { successor: "claude:bad address" }, { recipient: "grok", successor: "claude:session_Next" }]) {
     assert.equal((await readHarnessInbox(args, deps)).error, "bad_args");
   }
   assert.equal((await readHarnessInbox({}, { ...deps, origin: async () => "other/repo" })).error, "scope_required");

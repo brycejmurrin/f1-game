@@ -2822,18 +2822,18 @@ jobs:
           # js/render/** is every backend (GLX, WGX, TLX, gltf, assets); the
           # js/lighting/ files are the lighting/atmosphere/tuner modules whose
           # numbers the lighting-ab / image-grade / tuner-grade specs pin.
-          # The two playwright configs carry the launch flags this job depends
-          # on, tests/helpers/ is what every spec boots through, and the
-          # workflow file is here so an edit to THIS job runs it.
+          # The two Playwright configs carry the launch flags, the Metal
+          # shard wrapper assigns and launches the two pieces, and every
+          # spec boots through tests/helpers/.
           # NOT .github/workflows/ci.yml (2026-09-30): every CI-tooling PR was
           # holding a macOS slot for 13-14 min (821 s measured on #499; one of
           # five such slots) to re-prove six gfx specs its diff could not touch. A
           # change to THIS job's steps is tested by `renderer_macos: true` on
           # a dispatch, or by the nightly.
-          if grep -zqE '^(js/render/|js/lighting/|playwright(\.gpu)?\.config\.js$|tests/helpers/)' "$CHANGED_FILE" \
+          if grep -zqE '^(js/render/|js/lighting/|playwright(\.gpu)?\.config\.js$|tests/helpers/|tools/ci/gfx-shard\.mjs$)' "$CHANGED_FILE" \
             || grep -zqxF -f "$SPECS_FILE" "$CHANGED_FILE"; then
             echo "renderer=true" >> "$GITHUB_OUTPUT"
-            echo "RUNNING RENDERER SPECS: the diff touches the renderer, its lighting modules, a gfx spec or the launch config"
+            echo "RUNNING RENDERER SPECS: the diff touches the renderer, its lighting modules, a gfx spec, the launch config or the shard wrapper"
           else
             echo "renderer=false" >> "$GITHUB_OUTPUT"
             echo "SKIPPING RENDERER SPECS: nothing in this diff reaches the renderer"
@@ -2866,8 +2866,9 @@ jobs:
           echo "--- changed files ---"; xargs -0 -r printf '  %q\n' < "$CHANGED_FILE"; echo "---------------------"
           # These renderer entry points own XR boot, context compatibility and
           # stereo layer attach/present/detach; flat-renderer checks cannot prove
-          # those paths. The manifest owns the lazy XR load order.
-          if grep -zqE '^(js/xr/|js/render/renderer-boot\.js$|js/render/glx/glx\.js$|js/render/three/tlx\.js$|tools/manifest\.cjs$|tests/specs/(vr-emulated|xr-plan)\.spec\.js$|tests/helpers/iwer-install\.mjs$|tests/vendor/iwer-2\.5\.0\.min\.js$|playwright\.config\.js$|\.github/workflows/ci\.yml$)' "$CHANGED_FILE"; then
+          # those paths. The manifest and roster generators own the lazy XR
+          # load order.
+          if grep -zqE '^(js/xr/|js/render/renderer-boot\.js$|js/render/glx/glx\.js$|js/render/three/tlx\.js$|tools/manifest\.cjs$|tools/gen/(gen-roster|ensure-built)\.mjs$|tests/specs/(vr-emulated|xr-plan)\.spec\.js$|tests/helpers/iwer-install\.mjs$|tests/vendor/iwer-2\.5\.0\.min\.js$|playwright\.config\.js$|\.github/workflows/ci\.yml$)' "$CHANGED_FILE"; then
             echo "xr=true" >> "$GITHUB_OUTPUT"
             echo "RUNNING test:xr: the diff touches WebXR, its renderer boundaries, lazy roster, IWER, or the xr-emulated project"
           else

@@ -69,6 +69,20 @@ test("a point inside a sloped triangle interpolates height", () => {
   assert.equal(at(geo, 9, 9), null);
 });
 
+test("the terrain grid packs unsigned triangle offsets and keeps empty-cell floors", () => {
+  const geo = merge(quad(0, 8, 0, 4, 2), quad(24, 32, 8, 16, 7));
+  const track = { terrainGeo: geo };
+  assert.equal(T.terrainY(track, 4, 2), 2);
+  const { start, list, lo } = track._terrGrid;
+  assert.equal(start.constructor.name, "Int32Array");
+  assert.equal(list.constructor.name, "Uint32Array");
+  assert.equal(lo.constructor.name, "Float64Array");
+  assert.deepEqual(Buffer.from(start.buffer), Buffer.from(Int32Array.of(0, 2, 4, 6, 8, 8, 8, 10, 12).buffer));
+  assert.deepEqual(Buffer.from(list.buffer), Buffer.from(Uint32Array.of(0, 3, 0, 3, 6, 9, 6, 9, 6, 9, 6, 9).buffer));
+  const low = 2 - 1e-6, high = 7 - 1e-6;
+  assert.deepEqual(Buffer.from(lo.buffer), Buffer.from(Float64Array.of(low, low, high, high, Infinity, Infinity, high, high).buffer));
+});
+
 // propTop/instTop (tracks.js) skip terrainY wherever y - lo[cell] cannot beat the
 // best so far, so lo must sit under EVERY height terrainY returns in that cell —
 // including the up-to-TRI_EPS extrapolation past a steep triangle's edge.

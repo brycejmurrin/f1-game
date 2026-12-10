@@ -147,9 +147,9 @@ const DesktopGraphics = (() => {
       const store = GameStore.store;
       const key = GfxQuality.choicesKey();
       function readChoices() { return store.get(key, {}) || {}; }
-      const presets = "LOW, MEDIUM and HIGH set how far the frame-rate governor may cut back: LOW also keeps car shadows, bloom, ambient occlusion and light shafts off; MEDIUM keeps the reflection probe, floodlight shadows and dry-road reflections off. ";
+      const presets = "The graphics preset chooses which effects are available. MEDIUM disables the reflection probe, floodlight shadows and dry-road reflections. LOW also disables car shadows, bloom, ambient occlusion and light shafts. ";
       const help = presets + (GLX.isMobile ? "On phones the effects below stay off unless you turn them on. Higher detail can reduce frame rate. Texture filtering and atmospheric sky use the three.js renderer."
-        : "ULTRA and EXTREME add the effects below. Some require three.js WebGPU or a compatible display.") + " On can still be reduced for a while when frame rate drops.";
+        : "ULTRA and EXTREME add the effects below. Some require three.js WebGPU or a compatible display.") + " If frame rate drops, the game can temporarily reduce eligible effects on any preset. Atmospheric sky and Garage reflections keep their selected settings. HIGH resolution keeps render scale at 100%.";
       const body = add(fold, "div");
       body.id = "pm-graphics-details-body";
       add(body, "p", help + " Changes take effect after reloading.").className = "adv-help";

@@ -81,12 +81,20 @@
       "target": "pm-wheelmodel-sel"
     },
     {
+      "id": "helmet-visor",
+      "target": "pm-helmet-visor-sel"
+    },
+    {
       "id": "touch-response",
       "target": "pm-touch-response"
     },
     {
       "id": "touch-shape",
       "target": "pm-btnshape-sel"
+    },
+    {
+      "id": "portrait",
+      "target": "pm-portrait-sel"
     },
     {
       "id": "button-profiles",

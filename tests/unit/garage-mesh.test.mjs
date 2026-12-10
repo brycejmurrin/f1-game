@@ -700,6 +700,42 @@ test("buildStatic still emits the roof truss for the trackside pit row", () => {
     "lite bay keeps the 7-block roof truss (252 idx) that buildShell used to carry");
 });
 
+test("live trusses and the trackside lite bay preserve their ordered geometry", () => {
+  const summarize = (mesh) => {
+    const hash = createHash("sha256");
+    for (const key of ["pos", "nrm", "col", "mat", "idx"])
+      hash.update(key + ":" + JSON.stringify(Array.from(mesh[key])) + ";");
+    return [mesh.pos.length / 3, mesh.idx.length, hash.digest("hex")];
+  };
+  const normal = {
+    stock: [408, 612, "c0f97158d9119632c81c6be51941dfcfaca76d86a91fc727497a9994253f37c7"],
+    studio: [288, 432, "659879b924b6b638c33db51e00164bcb00829303921b0965cef45fb014d27855"],
+    workshop: [1248, 2832, "82d4bb68b6d12c4c802842da790d8246711dd849d6967ea26708135b08faff1a"],
+  };
+  const dense = {
+    stock: [3872, 8424, "fce92522e1bbbbf1f8c33f0097ad089dd8fad58cb4f4af767ab5db751b01ed08"],
+    studio: [432, 624, "8da1ca6e28634c665189e83133e3e8d8e0406c9b48bd98dd3fd5783dd1c34be8"],
+    workshop: [3072, 6864, "692f7fcbd38ed7bf9ada581a4b2a53309fb0bc4afec8be8d12ca140867f7690a"],
+  };
+  const lite = [5422, 12318, "0297847cb4638133e2d3825135f2b5f2b3f3e852458d742dd2fcbe9c378c4123"];
+  for (const [mode, options, expected] of [
+    ["normal", {}, normal],
+    ["dense unavailable", { features: { garageHi: true } }, normal],
+    ["dense", { features: { garageHi: true }, hi: true }, dense],
+  ]) {
+    for (const look of Object.keys(expected)) {
+      const garage = loadGarageDetail(read, options), scene = garage.get("GarageScene");
+      garage.get("GaragePrims").setLook(look);
+      scene.init(garage.gfx);
+      scene.draw(TEAM, LIV, [0, 1.6, 0], null, 0);
+      // The normal draw uploads its shell first, then the roof as a separate mesh.
+      assert.deepEqual(summarize(garage.meshes[1]), expected[look], `${mode} ${look} truss`);
+      assert.deepEqual(summarize(scene.buildStatic(LIV, { props: "lite" })), lite, `${mode} ${look} trackside bay`);
+      assert.deepEqual(garage.warns, [], `${mode} ${look} builds without a fallback warning`);
+    }
+  }
+});
+
 test("pit kit stays off the FRONT and REAR sight lines", () => {
   const eq = read("js/garage/scene-equipment.js");
   assert.doesNotMatch(eq, /\[-0\.18, 0\.40, -2\.72\]/,

@@ -709,6 +709,18 @@ test("region preview uses viewport coordinates at UI zoom and keeps width indepe
   assert.equal(sheets.size, 0);
 });
 
+test("Garage camera placement forwards its scale to the fixed touch controls and clears it on reset", () => {
+  const { model, sheets } = bootPlacement(true, { carsetup: { root: "#carsetup", regions: { camera: { selector: "#cs-stack" } } } });
+  for (const scale of [0.5, 0.8, 1.4]) {
+    model.apply("carsetup", { camera: { scale } });
+    const css = [...sheets][0].textContent;
+    assert.ok(css.includes("#cs-stack"));
+    assert.ok(css.includes("--cs-placement-scale:" + scale + " !important"));
+  }
+  model.apply("carsetup", { camera: { scale: 1 } });
+  assert.equal(sheets.size, 0);
+});
+
 test("safe-area clamp: the shift pulls a region back inside the insets and leaves an oversize axis alone (#6596)", () => {
   const { model } = bootPlacement();
   // iPhone 15 portrait 393x852, insets T59 B34: his garage camera bar at y 3 (25.6 px) ends at 844.

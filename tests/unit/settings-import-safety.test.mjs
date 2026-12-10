@@ -168,7 +168,13 @@ test("#5005: storage refusing one write puts back every key the import touched (
   const b = boot({ disk: seed, refuseAt: 2 });
   const r = b.load({ audio: { sfx: false, volSfx: 0.9, music: false }, display: { portraitOk: "1" } });
   assert.deepEqual(Object.fromEntries(b.disk), seed);
-  assert.deepEqual(r, { ok: true, applied: 0, skipped: 0, failed: 1, rejectedTtlb: 0, reason: null });
+  assert.equal(r.ok, false);
+  assert.equal(r.applied, 0);
+  assert.equal(r.skipped, 0);
+  assert.equal(r.failed, 1);
+  assert.equal(r.rejectedTtlb, 0);
+  assert.equal(r.reason, "Preferences were not changed.");
+  assert.deepEqual(r.rows, [{ section: "settings", key: "music", status: "failed", reason: "write refused" }]);
 });
 
 // Bryce's own SAVE ALL SETTINGS from the Home Screen app (2026-11-10): the file that has to come back whole.

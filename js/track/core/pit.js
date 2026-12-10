@@ -469,6 +469,10 @@ const TrackPit = (function () {
     return o.fastOut * wk + (o.workOut - o.fastOut) * bk;
   }
 
+  // Leave 0.9 m between the car's centre and the outer pit wall.
+  const wallLimit = (track, p, k) => track.hw[k] + outerAt(p, k) - 0.9;
+  const wallBound = (track, k, lim) => lim > track.hw[k] + 1.2;
+
   /** Push the driving boundary out to the complex's far edge across the
    *  window, so the barrier clamp (Tracks.wallAt) lets a car onto the lane —
    *  never past its outer wall. */
@@ -478,18 +482,14 @@ const TrackPit = (function () {
     const bar = p.side > 0 ? track.barR : track.barL;
     for (let k = 0; k < track.n; k++) {
       if (!(p.keep[k] > 0)) continue;
-      // 0.9 m SHORT of the garage line for the car's CENTRE: its side then
-      // reaches the line, where the OUTER WALL stands wherever a bay does not
-      // (SceneryPits). It was 1.5 m past it, and a car pushed out there stood
-      // through that wall.
-      const lim = track.hw[k] + outerAt(p, k) - 0.9;
+      const lim = wallLimit(track, p, k);
       // Where the lane has width its outer wall IS the limit, in both
       // directions: the default run-off (hw+9) sat past the wall wherever the
       // entry/exit road narrows, and cars drove through it on 51 circuits.
       // Only where the lane is wider than the car: at the taper (a lane
       // centimetres wide) a wall-bound limit would close the run-off at the
       // road edge, so there it keeps only raising.
-      bar[k] = lim > track.hw[k] + 1.2 ? lim : Math.max(bar[k], lim);
+      bar[k] = wallBound(track, k, lim) ? lim : Math.max(bar[k], lim);
     }
     capTaper(track, bar, p);
   }
@@ -501,7 +501,7 @@ const TrackPit = (function () {
   // Cap each run at the wider of its two bounding nodes — lowers only.
   function capTaper(track, bar, p) {
     const n = track.n;
-    const taper = (k) => p.keep[k] > 0 && !(track.hw[k] + outerAt(p, k) - 0.9 > track.hw[k] + 1.2);
+    const taper = (k) => p.keep[k] > 0 && !wallBound(track, k, wallLimit(track, p, k));
     for (let k0 = 0; k0 < n; k0++) {
       if (!taper(k0) || taper((k0 - 1 + n) % n)) continue;
       let len = 1;

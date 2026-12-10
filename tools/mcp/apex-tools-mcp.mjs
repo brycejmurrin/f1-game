@@ -38,7 +38,7 @@ import { HARNESS_ISSUE, readHarnessIssue } from "./apex-harness-issue.mjs";
 import { HARNESS_INBOX, readHarnessInbox } from "./apex-harness-inbox.mjs";
 import { HARNESS_CATALOG, readHarnessSessions } from "./apex-harness-sessions.mjs";
 import { CURSOR_CONTROL, controlCursor } from "./apex-cursor-control.mjs";
-import { runningEndpoint } from "./debug-chrome.mjs";
+import { DEBUG_LAUNCH_ID, runningEndpoint } from "./debug-chrome.mjs";
 import { EXTERNAL_BROWSER_ENDPOINTS } from "./apex-job-browser-policy.mjs";
 import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
 import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_STATUS_BATCH_MAX, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
@@ -52,7 +52,7 @@ import { completedGraphParity } from "./graph-parity-receipt.mjs";
 import { fastVerificationCallResult } from "./fast-verification-receipt.mjs";
 import { planSimulationTrace, SIM_TRACE_SCHEMA } from "./apex-sim-trace.mjs";
 // The apex_diagnostics wrap left on 2026-11-03; its typed job properties still feed apex_job_start's schema.
-import { DIAGNOSTICS_TOOL } from "./diagnostics-tools.mjs";
+import { DIAGNOSTIC_JOB_FIELDS, DIAGNOSTICS_TOOL } from "./diagnostics-tools.mjs";
 import {
   CellError, ELEMENT_TOGGLES as HUD_TOGGLES, ENUMS as HUD_ENUMS, PRESETS as HUD_PRESETS, SCALES as HUD_SCALES,
   DEVICES, expandMatrix, parseShard, shardCells, estimateMinutes, validateOffsets, filterOnly, bootGroups,
@@ -60,10 +60,10 @@ import {
 } from "../lib/hud-survey-matrix.mjs";
 import { BRYCE_DPR } from "../lib/bryce-phone.mjs";
 import { shotTimeoutMs } from "../shot/probe-page.mjs";
-import { pathToFileURL } from "node:url";
+import { createHudResourceRegistry } from "./hud-resource-evidence.mjs";
 import { handleStdioRpc, rpcError } from "./mcp-stdio-host.mjs";
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
-import { extendHarnessSessions, preferredWorkflow, resolveWorkflow, selectHarnessRead, unlistedRoutes, workflowCatalog } from "./apex-workflows.mjs";
+import { CAPTURE_SHOT_FIELDS, extendHarnessSessions, preferredWorkflow, resolveWorkflow, selectHarnessRead, unlistedRoutes, workflowCatalog } from "./apex-workflows.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -574,6 +574,7 @@ const CATALOG = [
         device: { type: "string", enum: ["phone-landscape", "desktop"], description: "start: default phone-landscape." },
         webgpu: { type: "boolean", description: "start: enable WebGPU." },
         headlessGame: { type: "boolean", description: "start: load the game headless." },
+        expectedLaunchId: { type: "string", pattern: DEBUG_LAUNCH_ID.source, description: "stop: condition the stop on this verified launch." },
         dryRun: { type: "boolean" },
       },
     },
@@ -591,7 +592,7 @@ const CATALOG = [
     description: "Tree — full description and full input schema (every nested property and its prose) of one apex_* tool; tools/list carries only a short form. Without tool: every tool name plus the question → tool map. Read-only, no browser.",
     inputSchema: { type: "object", properties: {
       tool: { type: "string", description: "Tool name, e.g. apex_capture. Omit for the list." },
-      variant: { type: "string", description: "One provider, source, mode or operation, e.g. track_survey." },
+      variant: { type: "string", description: "One provider, source, mode, operation or job kind, e.g. track_survey or capture_shot." },
     } },
   },
   {
@@ -1119,7 +1120,7 @@ const CATALOG = [
     name: "apex_job_status",
     week: 7,
     kind: "tree",
-    description: "Tree — background job verdict, progress and logs. Use detail:evidence_index to list recorded capture-set evidence without opening PNGs. Use detail:summary with jobId or up to 16 jobIds for metadata snapshots. The host can background a wait at ~120 s; use wait ≤100 s. Completed captures and HUD jobs expose verified evidence as resource links or byte pages. Capture status includes a bounded preview by default; image:true requests the full PNG, image:false is link only. Without jobId, page through retained history (newest first) and filter by state or kind. Skill: check-changes.",
+    description: "Tree — background job verdict, progress and logs. Use detail:evidence_index to list recorded capture-set evidence without opening PNGs. Use detail:summary with jobId or up to 16 jobIds for metadata snapshots. The host can background a wait at ~120 s; use wait ≤100 s. Completed captures and HUD jobs expose verified evidence as resource links or byte pages. If a terminal job result is capped, use stdoutRead to page its recorded producer output. Capture status includes a bounded preview by default; image:true requests the full PNG, image:false is link only. Without jobId, page through retained history (newest first) and filter by state or kind. Skill: check-changes.",
     inputSchema: { type: "object", additionalProperties: false, properties: { jobId: { type: "string" },
       requestId: { ...CAPTURE_REQUEST_ID_SCHEMA, description: "Read a capture receipt by request ID. Omit jobId, waits, evidence and filters." },
       jobIds: { type: "array", minItems: 1, maxItems: JOB_STATUS_BATCH_MAX, uniqueItems: true, items: { type: "string", maxLength: 80 }, description: "Ordered summary snapshots. Requires detail:summary. Omit jobId, wait, filters, paging, image and evidence." },
@@ -1329,16 +1330,6 @@ for (const tool of CATALOG) {
 }
 const schemaFor = (name) => CATALOG.find((t) => t.name === name).inputSchema;
 Object.assign(schemaFor('apex_catalog').properties, DISCOVERY_SCHEMA);
-Object.assign(schemaFor('apex_job_start').properties, CAR_FILTER_SCHEMA);
-// Diagnostic-specific constraints remain enforced by diagnosticPlan; retain
-// broader existing shot/profile job properties and admit their new typed keys.
-for (const key of ['visits', 'backend', 'mode', 'cycles', 'settle', 'warm', 'maxGrowthMb', 'seed', 'cam', 'mobile', 'realLink', 'lite', 'iphone']) {
-  const props = schemaFor('apex_job_start').properties;
-  const spec = DIAGNOSTICS_TOOL.inputSchema.properties[key];
-  if (!props[key]) props[key] = spec;
-  else if (props[key].type !== spec.type) props[key] = { anyOf: [props[key], spec] };
-  else if (props[key].enum && spec.enum) props[key].enum = [...new Set([...props[key].enum, ...spec.enum])];
-}
 const bound = (name, key, extra) => Object.assign(schemaFor(name).properties[key], extra);
 schemaFor("apex_graph_parity").required = ["base"];
 schemaFor("apex_frame_report").required = ["track"];
@@ -1363,7 +1354,6 @@ bound("apex_shot_survey", "track", { pattern: "^(?:[a-z0-9_]{2,40}|custom-[a-f0-
 bound('apex_job_start', 'track', { pattern: '^(?:[a-z0-9_]{2,40}|custom-[a-f0-9]{8})$' });
 bound('apex_shot_survey', 'locations', { maxItems: 32 });
 bound('apex_shot_survey', 'select', { maxItems: 32 });
-bound('apex_job_start', 'select', { maxItems: 32 });
 bound("apex_shot_survey", "count", { type: "integer", minimum: 1, maximum: 32 });
 bound("apex_shot_survey", "fracs", { maxItems: 32 });
 bound("apex_shot_survey", "shots", { maxItems: 32 });
@@ -1401,7 +1391,60 @@ for (const k of ["devices", "cams"]) bound("apex_hud_mock", k, { maxItems: 24 })
 const harnessSessions = CATALOG.find((tool) => tool.name === "apex_harness_sessions");
 const harnessReads = extendHarnessSessions(harnessSessions.inputSchema, schemaFor, Object.keys(CURSOR_OPTIONS));
 harnessSessions.variants = harnessReads.variants;
-CATALOG.push(...workflowCatalog(schemaFor));
+// List the public arguments each planner consumes. Typed HUD and capture-set
+// workflows supply their recipes privately, outside public dispatch.
+const diagnosticFields = Object.fromEntries(Object.entries(DIAGNOSTIC_JOB_FIELDS)
+  .map(([kind, fields]) => [kind, ["out", ...fields]]));
+const jobFields = {
+  ...diagnosticFields,
+  survey_track: ["track", "oblique"],
+  shot_survey: ["track", "tracks", "preset", "label", "designs", "select", "profile", "seed", "out",
+    "resume", "panel", "index", "gl", "backend", "tod", "count", "fracs", "cam"],
+  capture_shot: CAPTURE_SHOT_FIELDS,
+  capture_set: ["requestId"],
+  hud_shot: [],
+  hud_survey: [],
+  hud_mock: [],
+  profile: ["track", "mode", "frames", "repeat", "base"],
+  ui_gallery: ["screens", "viewports"],
+  ui_matrix: ["screens", "viewports", "scale"],
+  flicker_gate: ["site"],
+  frame_fleet: [],
+  parts_sweep: Object.keys(CAR_FILTER_SCHEMA),
+  livery_contrast: ["team"],
+  verify_all: [],
+  float_all: [],
+  graph_parity_all: ["base"],
+  verify_change_fast: ["since", "staged"],
+};
+const jobRequired = { survey_track: ["track"], capture_shot: ["track"], graph_parity_all: ["base"] };
+const jobSchema = schemaFor("apex_job_start");
+const diagnosticProperties = DIAGNOSTICS_TOOL.inputSchema.properties;
+const jobProperties = { ...diagnosticProperties, ...jobSchema.properties, ...CAR_FILTER_SCHEMA };
+const jobFieldOverrides = {
+  memory_census: {
+    backend: { ...jobProperties.backend, enum: ["three", "webgl2"] },
+    mode: diagnosticProperties.mode,
+    tracks: diagnosticProperties.tracks,
+    cycles: { ...diagnosticProperties.cycles, minimum: 3, maximum: 5 },
+  },
+  renderer_probe: { backend: { ...jobProperties.backend, enum: ["three", "webgpu"] } },
+  shot_survey: { backend: schemaFor("apex_shot_survey").properties.backend },
+};
+const jobVariants = Object.fromEntries(JOB_KINDS.map(kind => {
+  const properties = { kind: { type: "string", enum: [kind] } };
+  for (const key of [...jobFields[kind], "dryRun"]) {
+    properties[key] = jobFieldOverrides[kind]?.[key] ?? jobProperties[key];
+  }
+  return [kind, { ...jobSchema, required: ["kind", ...(jobRequired[kind] ?? [])], properties }];
+}));
+// Keep discovery flat for connector clients. The field definitions form its
+// broad shapes, while each selected kind enforces its own precise schema.
+const admittedJobKeys = new Set(Object.values(jobVariants).flatMap(({ properties }) => Object.keys(properties)));
+jobSchema.properties = Object.fromEntries(Object.entries(jobProperties).filter(([key]) => admittedJobKeys.has(key)));
+jobSchema.properties.mode = { ...jobProperties.mode,
+  enum: [...new Set(["profile", "memory_census"].flatMap(kind => jobVariants[kind].properties.mode.enum))] };
+CATALOG.push(...workflowCatalog(schemaFor, jobVariants.capture_shot));
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const jsType = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
@@ -1518,7 +1561,9 @@ function validateValue(value, schema, label) {
 }
 
 function validateArgs(tool, args) {
-  validateValue(args, tool.inputSchema, "arguments");
+  const selectedJob = tool.name === "apex_job_start" && typeof args?.kind === "string" &&
+    Object.hasOwn(jobVariants, args.kind) ? jobVariants[args.kind] : null;
+  validateValue(args, selectedJob ?? tool.inputSchema, "arguments");
   // Keep cross-field checks here: hosted clients project root anyOf branches as
   // separate argument objects and discard the selectors defined on their parent.
   if (tool.name === "apex_graph_parity" && Boolean(args.id) === (args.all === true)) {
@@ -1526,9 +1571,6 @@ function validateArgs(tool, args) {
   }
   if (tool.name === "apex_shot_survey" && ["track", "tracks", "reports"].filter(key => Object.hasOwn(args, key)).length !== 1) {
     badArgs("apex_shot_survey needs exactly one of track, tracks or reports", 'Pass {"track":"spa"}, {"tracks":["spa","monza"]} or {"reports":["artifacts/track-survey/spa/findings.json"]}.');
-  }
-  if (tool.name === "apex_job_start" && args.kind === "memory_census" && args.tracks !== undefined) {
-    validateValue(args.tracks, DIAGNOSTICS_TOOL.inputSchema.properties.tracks, "tracks");
   }
   if (args.staged === true && args.since !== undefined &&
       (tool.name === "apex_pick_tests" || tool.name === "apex_verify_change_fast" ||
@@ -1667,6 +1709,18 @@ function hudSurveyArgv(args) {
   return argv;
 }
 const HUD_MOCK_TOOL = "shot/hud-mock.mjs";
+const hudResources = createHudResourceRegistry(ROOT);
+function hudEvidenceLinks(body, summary, artifacts) {
+  if (!body.ok || !summary.ok || !Array.isArray(body.argv) || typeof summary.out !== "string") return [];
+  const outAt = body.argv.indexOf("--out");
+  const out = body.argv[outAt + 1];
+  if (outAt < 0 || typeof out !== "string" || path.resolve(ROOT, out) !== path.resolve(ROOT, summary.out)) return [];
+  return hudResources.register(out, artifacts);
+}
+function addHudInlineImage(content, link) {
+  const image = link && hudResources.read(link.uri);
+  if (image?.blob) content.push({ type: "image", data: image.blob, mimeType: image.mimeType });
+}
 function hudMockArgv(args) {
   const argv = [...nodeTool(HUD_MOCK_TOOL), "--json"];
   const csv = (k, fl) => { if (Array.isArray(args[k]) && args[k].length) argv.push(fl, [...new Set(args[k].map(String))].join(",")); };
@@ -1686,33 +1740,28 @@ function hudMockResult(result, args = {}) {
   try { body = JSON.parse(result.content[0].text); } catch { return result; }
   const sum = body.out;
   if (!sum || typeof sum !== "object" || !Array.isArray(sum.cells)) return result;
-  const link = (rel, mimeType, description) => rel ? {
-    type: "resource_link", uri: pathToFileURL(path.join(ROOT, rel)).href, name: path.basename(rel), mimeType, description,
-  } : null;
   const structured = { ok: !!sum.ok && body.ok !== false, tool: "apex_hud_mock", mock: body.mock || undefined, argv: body.argv,
     durationMs: sum.durationMs ?? body.durationMs, out: sum.out, sheet: sum.sheet || null, report: sum.report, index: sum.index, cells: sum.cells };
   const text = `HUD mock: ${sum.cells.length} shots in ${Math.round((structured.durationMs || 0) / 1000)} s → ${sum.out}\n` +
     sum.cells.map((c) => `- ${c.id}: ${c.overlaps.length ? c.overlaps.map((o) => `${o.pair} ${o.px2}px²`).join(", ") : "no overlaps"}`
       + (c.smallTaps && c.smallTaps.length ? `; taps < 44px ${c.smallTaps.map((t) => t[0]).join(", ")}` : "")).join("\n");
-  const links = [link(sum.sheet, "image/jpeg", "contact sheet"), link(sum.index, "text/markdown", "per-cell table"),
-    link(sum.report, "application/json", "report.json"), ...sum.cells.slice(0, 24).map((c) => link(c.shot, "image/png", `HUD layout ${c.id}`))];
-  const content = [{ type: "text", text: JSON.stringify(structured) }, { type: "text", text }, ...links.filter(Boolean)];
-  const img = args.inlineImage ? (sum.sheet || (sum.cells.length === 1 ? sum.cells[0].shot : null)) : null;
-  if (img) {
-    try {
-      const buf = fs.readFileSync(path.join(ROOT, img));
-      if (buf.length <= 1.5 * 1024 * 1024) content.push({ type: "image", data: buf.toString("base64"), mimeType: img.endsWith(".jpg") ? "image/jpeg" : "image/png" });
-    } catch { /* the link still stands */ }
+  const links = hudEvidenceLinks(body, sum, [[sum.sheet, "image/jpeg", "contact sheet"],
+    [sum.index, "text/markdown", "per-cell table"], [sum.report, "application/json", "report.json"],
+    ...sum.cells.slice(0, 24).map((c) => [c.shot, "image/png", `HUD layout ${c.id}`])]);
+  const content = [{ type: "text", text: JSON.stringify(structured) }, { type: "text", text }, ...links];
+  if (args.inlineImage) {
+    const mimeType = sum.sheet ? "image/jpeg" : sum.cells.length === 1 ? "image/png" : null;
+    addHudInlineImage(content, links.find((link) => link.mimeType === mimeType));
   }
   const out = { content, structuredContent: structured };
   if (!structured.ok) out.isError = true;
   return out;
 }
-function hudMockMock(argv) {
+function hudMockMock(argv, args) {
   const rel = path.relative(ROOT, argv[argv.indexOf("--out") + 1]);
   const summary = { ok: true, out: rel, report: path.join(rel, "report.json"), index: path.join(rel, "index.md"), sheet: path.join(rel, "sheet.jpg"),
     durationMs: 0, cells: [{ id: "mock-cell", shot: path.join(rel, "mock-cell.png"), overlaps: [{ pair: "damage+inputs", px2: 120 }], unsafe: [], minFont: [["tower", 12]], smallTaps: [], errors: [] }] };
-  return hudMockResult(toolResult({ ok: true, mock: true, exit: 0, argv, stdout: "", stderr: "", out: summary, durationMs: 0 }));
+  return hudMockResult(toolResult({ ok: true, mock: true, exit: 0, argv, stdout: "", stderr: "", out: summary, durationMs: 0 }), args);
 }
 
 function hudCellDeadlineMs(device) {
@@ -1782,19 +1831,16 @@ const HUD_TIMEOUT_MS = (name, args) => {
 
 /** The CLI's --json summary → an MCP result: structuredContent, its serialized
  *  copy as the FIRST text block (cmdCall and older clients read content[0]),
- *  a human summary, and resource_links to the files on disk. */
+ *  a human summary, and resource links scoped to the run's verified files. */
 function hudResult(name, result, args = {}) {
   let body;
   try { body = JSON.parse(result.content[0].text); } catch { return result; }
   const sum = body.out;
   if (!sum || typeof sum !== "object" || !Array.isArray(sum.cells)) return result;
-  const link = (rel, mimeType, description) => rel ? {
-    type: "resource_link", uri: pathToFileURL(path.join(ROOT, rel)).href, name: path.basename(rel), mimeType, description,
-  } : null;
   const line = (f) => `- [${f.severity}] ${f.kind} ${f.cell}: ${f.detail}`;
   const base = { ok: !!sum.ok && body.ok !== false, tool: name, mock: body.mock || undefined, argv: body.argv,
     durationMs: body.durationMs, counts: sum.counts, report: sum.report, findingsMd: sum.findingsMd, indexHtml: sum.indexHtml };
-  let structured, text, links;
+  let structured, text, artifacts;
   if (name === "apex_hud_shot") {
     const c = sum.cells[0] || {};
     // `error` is typed string in HUD_RESULT_SCHEMA: omit it when the cell has none. A literal `error: null` fails
@@ -1803,23 +1849,19 @@ function hudResult(name, result, args = {}) {
       findings: c.findings || [], measurements: c.measurements || [] };
     const fs1 = structured.findings;
     text = `${c.id}: ${fs1.length} finding(s)${c.error ? ` — cell error: ${c.error}` : ""}${c.shot ? ` — shot ${c.shot}` : ""}\n` + fs1.slice(0, 20).map(line).join("\n");
-    links = [link(c.shot, "image/png", `HUD screenshot of ${c.id}`), link(sum.report, "application/json", "report.json (every box)")];
+    artifacts = [[c.shot, "image/png", `HUD screenshot of ${c.id}`], [sum.report, "application/json", "report.json (every box)"]];
   } else {
     const all = sum.cells.flatMap((c) => c.findings || []);
     const top = all.slice().sort((a, b) => ({ high: 3, medium: 2, low: 1, info: 0 }[b.severity] - { high: 3, medium: 2, low: 1, info: 0 }[a.severity])).slice(0, 25);
     structured = { ...base, out: sum.out, sheets: sum.sheets || [],
       cells: sum.cells.map((c) => ({ id: c.id, shot: c.shot || null, findings: (c.findings || []).length, error: c.error || null })), top };
     text = `HUD survey (${sum.meta || args.matrix || "quick"}): ${sum.cells.length} cells, ${JSON.stringify(sum.counts)}\n` + top.map(line).join("\n");
-    links = [link(sum.findingsMd, "text/markdown", "ranked findings"), link(sum.indexHtml, "text/html", "static gallery"),
-      link(sum.report, "application/json", "report.json")];
+    artifacts = [[sum.findingsMd, "text/markdown", "ranked findings"], [sum.indexHtml, "text/html", "static gallery"],
+      [sum.report, "application/json", "report.json"]];
   }
-  const content = [{ type: "text", text: JSON.stringify(structured) }, { type: "text", text }, ...links.filter(Boolean)];
-  if (name === "apex_hud_shot" && args.inlineImage && structured.shot) {
-    try {
-      const buf = fs.readFileSync(path.join(ROOT, structured.shot));
-      if (buf.length <= 1.5 * 1024 * 1024) content.push({ type: "image", data: buf.toString("base64"), mimeType: "image/png" });
-    } catch { /* the link still stands */ }
-  }
+  const links = hudEvidenceLinks(body, sum, artifacts);
+  const content = [{ type: "text", text: JSON.stringify(structured) }, { type: "text", text }, ...links];
+  if (name === "apex_hud_shot" && args.inlineImage) addHudInlineImage(content, links.find((link) => link.mimeType === "image/png"));
   const out = { content, structuredContent: structured };
   if (!structured.ok) out.isError = true;
   return out;
@@ -2004,6 +2046,12 @@ function buildArgv(name, args) {
     case "apex_debug_chrome": {
       if (!["start", "status", "stop"].includes(args.action)) badArgs(`action must be start, status or stop (got ${JSON.stringify(args.action)})`);
       const argv = [...nodeTool("mcp/debug-chrome.mjs"), args.action];
+      if (args.expectedLaunchId !== undefined) {
+        if (args.action !== "stop" || typeof args.expectedLaunchId !== "string" || !DEBUG_LAUNCH_ID.test(args.expectedLaunchId)) {
+          badArgs("expectedLaunchId requires stop and a launch ID");
+        }
+        argv.push("--if-launch", args.expectedLaunchId);
+      }
       if (args.action === "start") {
         if (args.device != null) {
           if (!["phone-landscape", "desktop"].includes(args.device)) badArgs("device must be phone-landscape or desktop");
@@ -2318,7 +2366,7 @@ function handleHelp(args = {}) {
   }
   const t = CATALOG.find((c) => c.name === args.tool);
   if (t && args.variant !== undefined) {
-    const variants = t.variants ?? {};
+    const variants = t.name === "apex_job_start" ? jobVariants : t.variants ?? {};
     if (!Object.hasOwn(variants, args.variant)) {
       return refuse("bad_args", "Unknown help variant.", Object.keys(variants).join(", ") || "This tool has one schema.");
     }
@@ -3017,7 +3065,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   const hud = name === "apex_hud_shot" || name === "apex_hud_survey" || name === "apex_hud_mock";
   if (mockMode()) {
     if (agent) return agentReceipt(mockSuccess(name, argv, env), vm);
-    return name === "apex_hud_mock" ? hudMockMock(argv) : hud ? hudMock(name, argv, args) : mockSuccess(name, argv, env);
+    return name === "apex_hud_mock" ? hudMockMock(argv, args) : hud ? hudMock(name, argv, args) : mockSuccess(name, argv, env);
   }
 
   if (launchesBrowser) {
@@ -3527,11 +3575,13 @@ const RESOURCE_TEMPLATES = [
   { uriTemplate: "apex://debug-hooks/{section}", name: "debug-hooks-section", title: "__apex reference: one section", description: "One `## ` section of docs/DEBUG-HOOKS.md by slug (index: apex://debug-hooks), e.g. apex://debug-hooks/cameras.", mimeType: "text/markdown" },
   { uriTemplate: "apex://job-evidence/{jobId}/{role}", name: "job-evidence", title: "Completed job evidence", description: "Use an evidence URI returned by apex_job_status to read a verified screenshot, HUD report, findings or index." },
   { uriTemplate: "apex://job-evidence/{jobId}/capture/{cellId}", name: "capture-set-png", title: "Capture set cell PNG", description: "Read the original PNG for a verified capture set cell.", mimeType: "image/png" },
+  { uriTemplate: "apex://hud-evidence/{run}/{artifact}", name: "hud-evidence", title: "Synchronous HUD evidence", description: "Read the exact link returned by a synchronous HUD call before it expires." },
 ];
 function readResource(uri) {
   const fixed = RESOURCES.find((r) => r.uri === uri);
   if (fixed) return { uri, mimeType: fixed.mimeType, text: fixed.read() };
   if (typeof uri === "string" && uri.startsWith("apex://job-evidence/")) return extras().readJobEvidence(uri);
+  if (typeof uri === "string" && uri.startsWith("apex://hud-evidence/")) return hudResources.read(uri);
   const m = /^apex:\/\/debug-hooks\/([a-z0-9-]+)$/.exec(uri || "");
   const section = m && hookSections().find((x) => x.slug === m[1]);
   return section ? { uri, mimeType: "text/markdown", text: section.text } : null;
@@ -3590,9 +3640,13 @@ export async function handleRpc(msg) {
       if (method === "resources/list") return result({ resources: RESOURCES.map(({ read, ...r }) => r) });
       if (method === "resources/templates/list") return result({ resourceTemplates: RESOURCE_TEMPLATES });
       if (method === "resources/read") {
-        const content = readResource(msg.params && msg.params.uri);
+        const uri = msg.params && msg.params.uri;
+        const content = readResource(uri);
         // -32002 is 2025-06-18's resource-not-found code (2026-07-28 moves it to -32602).
-        if (!content) return error(-32002, `Resource not found: ${msg.params && msg.params.uri}. Index: apex://debug-hooks; all: resources/list.`);
+        if (!content && typeof uri === "string" && uri.startsWith("apex://hud-evidence/")) {
+          return error(-32002, "HUD evidence is unavailable, expired or changed. Run the synchronous HUD capture again.");
+        }
+        if (!content) return error(-32002, `Resource not found: ${uri}. Index: apex://debug-hooks; all: resources/list.`);
         return result({ contents: [content] });
       }
       if (method === "ping") return result({});

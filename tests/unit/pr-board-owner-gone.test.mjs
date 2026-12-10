@@ -95,7 +95,7 @@ test("foreignLapsed: other hosts' lapsed leases and refused land gates are route
   assert.deepEqual(foreignLapsedLines(out), [
     "FOREIGN-LAPSED #1 cursor:bc-1 (lease lapsed) → DAD (Grok launcher)",
     "FOREIGN-LAPSED #2 landing grok:DAD (land, gate refused) → DAD (Grok launcher)",
-    "FOREIGN-LAPSED #3 codex:thread-7 (lease lapsed; land, gate refused) → primary orchestrator",
+    "FOREIGN-LAPSED #3 codex:thread-7 (lease lapsed; land, gate refused) → scoped takeover",
   ]);
 });
 
@@ -151,6 +151,76 @@ test("needsOrchRow keeps the oldest unmatched request after duplicate ACKs and u
   assert.equal(needsOrchRow(issue, [C(9, b.created_at, "orchestrator-ack: B"), b], NOW).state, "STALE");
 });
 
+test("#9684: only the first meaningful line can introduce a marked Board request", () => {
+  const issue = { number: 9, created_at: "2026-12-03T05:00:00Z" };
+  const ask = C(10, "2026-12-03T08:00:00Z", " \r\n\r\nrequest-id: tracked\r\nPlease route.");
+  const ack = C(13, "2026-12-03T08:20:00Z", "orchestrator-ack: tracked");
+  const examples = [
+    "Here is an example:\n```text\nrequest-id: example\n```",
+    "> request-id: example",
+    "Try `request-id: example` in a comment.",
+    "A note introducing a marker\nrequest-id: example",
+  ];
+  for (const [i, text] of examples.entries()) {
+    const example = C(i + 20, "2026-12-03T08:10:00Z", text);
+    assert.deepEqual(needsOrchRow(issue, [example], NOW).pending, []);
+    const result = needsOrchRow(issue, [ask, ack, example], NOW);
+    assert.deepEqual([result.state, result.pending], ["acked", []]);
+  }
+  const legacy = C(30, "2026-12-03T08:40:00Z", "Could someone coordinate with the owner?");
+  const wrong = C(31, "2026-12-03T08:45:00Z", "orchestrator-ack: 999");
+  const legacyAck = C(32, "2026-12-03T08:46:00Z", "orchestrator-ack: 30");
+  assert.deepEqual(needsOrchRow(issue, [legacy, wrong], NOW).pending, [{ id: "30", nonce: null, at: legacy.created_at }]);
+  assert.equal(needsOrchRow(issue, [legacy, legacyAck], NOW).state, "acked");
+
+  const same = C(11, "2026-12-03T08:01:00Z", "request-id: tracked");
+  const exact = C(14, "2026-12-03T08:21:00Z", "orchestrator-ack: 10");
+  const unrelated = C(15, "2026-12-03T08:22:00Z", "orchestrator-ack: 11-unrelated");
+  assert.deepEqual(needsOrchRow(issue, [ask, same, ack], NOW).pending.map((r) => r.id), ["10", "11"]);
+  assert.deepEqual(needsOrchRow(issue, [ask, same, ack, exact, unrelated], NOW).pending.map((r) => r.id), ["11"]);
+});
+
+test("#9684: labelled Board inventory reads every page or reports unknown", () => {
+  const first = Array.from({ length: 100 }, (_, i) => ({ number: 100 - i }));
+  const last = { number: 101, pull_request: {} };
+  const checked = (second, cap = false) => {
+    const calls = [];
+    const result = measureNeedsOrch({
+      get: (p) => {
+        const page = Number(p.split("&page=").at(-1));
+        calls.push(page);
+        if (page === 1) return { json: first };
+        return cap ? { json: first.map((it) => ({ number: (page - 1) * 100 + it.number })) } : second;
+      },
+    }, NOW);
+    return { result, calls };
+  };
+  const exact = checked({ json: [] });
+  assert.deepEqual(exact.calls, [1, 2]);
+  assert.equal(exact.result.rows.length, 100);
+  assert.equal(exact.result.rows[0].number, 1);
+  const next = checked({ json: [last] });
+  assert.deepEqual(next.calls, [1, 2]);
+  assert.equal(next.result.rows.length, 101);
+  assert.deepEqual([next.result.rows.at(-1).number, next.result.rows.at(-1).kind], [101, "PR"]);
+
+  for (const [page, error] of [
+    [{ error: "HTTP 503" }, "labelled items page 2: HTTP 503"],
+    [{ json: { items: [last] } }, "labelled items page 2: malformed list"],
+    [{ json: [{ number: "101" }] }, "labelled items page 2: invalid or duplicate item number"],
+    [{ json: [{ number: 100 }] }, "labelled items page 2: invalid or duplicate item number"],
+  ]) {
+    const { result, calls } = checked(page);
+    assert.deepEqual(calls, [1, 2]);
+    assert.deepEqual(result, { error, rows: [] });
+    assert.equal(brief({ rows: [] }, { needsOrch: result }).split("\n")[0], `NEEDS-ORCH unknown (read error: ${error})`);
+  }
+  const capped = checked(null, true);
+  assert.deepEqual(capped.calls, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(capped.result.error, "more than 10 pages of 100: truncated, refusing to judge a partial list");
+  assert.deepEqual(capped.result.rows, []);
+});
+
 test("measureNeedsOrch lists labelled items with GETs only and brief prints them before the tally", () => {
   const calls = [];
   const snap = {
@@ -158,11 +228,11 @@ test("measureNeedsOrch lists labelled items with GETs only and brief prints them
     comments: (n, count) => { calls.push(`c${n}/${count}`); return { json: [C(1, "2026-12-03T08:00:00Z", "ask"), C(2, "2026-12-03T08:19:00Z", "orchestrator-ack: 1")] }; },
   };
   const m = measureNeedsOrch(snap, NOW);
-  assert.deepEqual(calls, ["issues?labels=needs-orchestrator&state=open&per_page=100", "c7854/2"]);
+  assert.deepEqual(calls, ["issues?labels=needs-orchestrator&state=open&per_page=100&page=1", "c7854/2"]);
   assert.equal(m.rows[0].state, "acked");
   const out = brief({ rows: [] }, { needsOrch: m, now: NOW }).split("\n");
   assert.deepEqual(out, ["NEEDS-ORCH #7854 1h acked (issue) — t", "= pr-board: 0 open"]);
-  assert.deepEqual(brief({ rows: [] }, { needsOrch: measureNeedsOrch({ get: () => ({ error: "HTTP 401" }) }) }).split("\n")[0], "NEEDS-ORCH unknown (read error: HTTP 401)");
+  assert.deepEqual(brief({ rows: [] }, { needsOrch: measureNeedsOrch({ get: () => ({ error: "HTTP 401" }) }) }).split("\n")[0], "NEEDS-ORCH unknown (read error: labelled items page 1: HTTP 401)");
 });
 
 test("measureNeedsOrch keeps requests on earlier pages and degrades on an unread page", () => {

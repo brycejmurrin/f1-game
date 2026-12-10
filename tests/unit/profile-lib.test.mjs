@@ -35,6 +35,17 @@ test("fewer than 3 repeats prove nothing; raf is info; a span on one side only i
   const d = diff({}, one); assert.equal(d[0].dp50, null); assert.equal(d[0].verdict, "n/a");
 });
 
+test("unknown saved frame statistics cannot manufacture an improvement", () => {
+  const base = { frame: { runs: 3, p50: 10, p95: 16, spread50: 0, spread95: 0 } };
+  const head = { frame: { ...base.frame, p50: null, spread50: null } };
+  const [row] = diff(base, head);
+  assert.deepEqual([row.dp50, row.pct50, row.verdict], [null, null, "unproven"]);
+  assert.deepEqual([row.dp95, row.verdict95], [0, "noise"]);
+  assert.equal(verdict(base.frame, { ...base.frame, p50: 5, spread50: null }), "unproven");
+  assert.equal(verdict(base.frame, { ...base.frame, runs: undefined }), "unproven");
+  assert.equal(verdict(base.frame, { ...base.frame, p50: 0 }), "WIN");
+});
+
 test("tables render and sort by p50", () => {
   const agg = aggregate([{ spans: { a: { p50: 1, p95: 2, p99: 2, max: 3, n: 5 }, b: { p50: 4, p95: 5, p99: 5, max: 6, n: 5 } } }]);
   assert.match(formatTable(agg).split("\n")[1], /^b /);

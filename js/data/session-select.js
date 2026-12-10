@@ -111,7 +111,7 @@ const DataSessionSelect = (function () {
           ++selectionGen;
           cancelRealRace();
           sel.year = y; sel.meetingKey = null;
-          if (!emptySelection(true) && onChange) onChange();
+          if (!emptySelection(true, true) && onChange) onChange();
           for (let i = 0; i < yearRow.children.length; i++) {
             yearRow.children[i].classList.toggle("active", yearRow.children[i] === b);
           }
@@ -146,11 +146,15 @@ const DataSessionSelect = (function () {
       function ph(s, t) { setSelectOptions(s, [{ value: "", label: t }], ""); }
       // An explicit empty year/meeting is still the player's selection. Clear
       // the old session body and keep sibling tabs from reverting to latest.
-      function emptySelection(userChanged) {
+      function emptySelection(userChanged, pending) {
         if (!userChanged) return false;
         sel.meta = null; sel.sessionKey = null; sel.selAt = 0;
         sel.pinned = true;
-        if (isOpen() && box.isConnected !== false) { onPick(null); return true; }
+        if (isOpen() && box.isConnected !== false) {
+          if (pending && onPending) onPending(true);
+          else onPick(null);
+          return true;
+        }
         return false;
       }
       // A pick made here and answered after the player left this tab must not
@@ -170,7 +174,7 @@ const DataSessionSelect = (function () {
         ++selectionGen;
         cancelRealRace();
         sel.meetingKey = gpSel.value ? Number(gpSel.value) : null;
-        if (!emptySelection(true) && onChange) onChange();
+        if (!emptySelection(true, true) && onChange) onChange();
         awaitSelection(loadSessions(true));
       });
       sesSel.addEventListener("change", function () {
@@ -239,7 +243,7 @@ const DataSessionSelect = (function () {
           if (detached(userChanged)) return;
           ph(gpSel, "error");
           if (onFail && sel.sessionKey === null) onFail();   // no session body to keep: say the load failed, not "no classification"
-          retryPicker("Grand Prix", function () { loadGPs(userChanged); });
+          retryPicker("Grand Prix", function () { return loadGPs(userChanged); });
         });
       }
 
@@ -282,7 +286,8 @@ const DataSessionSelect = (function () {
           if (myGen !== pickerGen || mySelection !== selectionGen) return;
           if (detached(userChanged)) return;
           ph(sesSel, "error");
-          retryPicker("session", function () { loadSessions(userChanged); });
+          if (onFail && sel.sessionKey === null) onFail();
+          retryPicker("session", function () { return loadSessions(userChanged); });
         });
       }
 
@@ -295,7 +300,7 @@ const DataSessionSelect = (function () {
         button.setAttribute("aria-label", I18n.t("hub.retry", {list: label}, "Retry {list} list"));
         button.addEventListener("click", function () {
           if (onPending && box.isConnected !== false) onPending();
-          retry();
+          awaitSelection(retry());
         });
         pickerError.appendChild(button);
       }

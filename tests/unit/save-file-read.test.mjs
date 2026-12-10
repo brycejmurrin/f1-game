@@ -161,6 +161,8 @@ test("read: career-backup-v1 maps slots to the career file's keys; recovery-v1 k
   const rr = plain(SF.read(rec));
   assert.equal(rr.kind, "recovery");
   assert.deepEqual(rr.sections.career.recovery, { career: rec.career, season: rec.season });
+  const aliased = { ...rec, season: plain(rec.career.season) };
+  assert.deepEqual(plain(SF.read(aliased)).sections.career.recovery, { career: rec.career });
 });
 
 test("read: a newer-build or broken career slot is skipped and reported, the rest kept (D2)", () => {

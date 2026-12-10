@@ -140,7 +140,7 @@ mode, pass the same name and a JSON argument object to the wrapper's `call`.
 | `debugger_state` | Read attachment, current pause token/stack/scopes, background operations and `runCapacity`. Pass `probe:false` to skip the target health check. Pass `includeAsyncStack:true` for `pause.asyncStack` when CDP supplied async ancestry. Adds `detached: "target gone: …"` after a lost target and `pageUnresponsive` (+`pageNote`) when a run pending > 2 s blocks the page. |
 | `debugger_incident` | Save the latest exception, current `__apex` state, and a JPEG of the running local page in `scratch/debug-incidents/`. Pass `includeRepro:true` to try collecting a bounded race scene seed. A replay-ready report includes the observed build marker, exception source when available, and Explorer arguments for replaying the saved seed. The incident still records the JPEG and state when the seed is unavailable. These are post-exception observations. Replaying the seed is a separate browser run. |
 | `debugger_scripts` | Find parsed script IDs. Named URLs first; anonymous/eval scripts hidden unless `includeAnonymous:true`; `filter` is a substring (`regex:true` for a regex). Reports `total` and `truncated` (200-row cap). |
-| `debugger_source` | Read a bounded source excerpt using one-based line numbers. Needs a `scriptId` (from `debugger_scripts`, or a stack frame in `pause.frames[].scriptId`), never a URL. |
+| `debugger_source` | Read a bounded source excerpt using one-based line numbers. Pass a `scriptId` from `debugger_scripts` or a stack frame, an exact URL including its query and fragment, or a repo-relative path that matches a single distinct URL at a path segment boundary. URL lookups use the newest parse of the resolved URL. For a clipped URL, use its script ID. The excerpt includes the resolved URL and script ID, with `urlTruncated: true` when the display limit clips the URL. |
 | `debugger_breakpoint` | Set an exact-URL breakpoint with one-based line/column and optional condition. Setting the same location again removes the old CDP breakpoint by id first. `locations:[]` returns a `warning` with the exact parsed URLs to try. |
 | `debugger_remove_breakpoint` | Remove a breakpoint owned by this debugger session. |
 | `debugger_control` | Pause, resume, step over/into/out, or request `cancel` via `Runtime.terminateExecution`. An acknowledgment sets `cancelRequested` on the operations active when it was sent. Inspect `debugger_state` for the evaluation result. |
@@ -336,7 +336,7 @@ The debugger never launches Chrome. The parent can use a CLI (not an MCP tool):
 ```sh
 node tools/mcp/debug-chrome.mjs start [--port 9222] [--url http://127.0.0.1:3456/] [--webgpu] [--device phone-landscape|desktop] [--headless-game]
 node tools/mcp/debug-chrome.mjs status   # endpoint, PIDs, page targets
-node tools/mcp/debug-chrome.mjs stop     # kills exactly the PIDs it recorded
+node tools/mcp/debug-chrome.mjs stop [--if-launch <id>]
 ```
 
 `start` runs `python3 -m http.server 3456` (unless something already serves it) and
@@ -344,8 +344,16 @@ Chromium with `--headless=new --no-sandbox --remote-debugging-port=9222
 --remote-debugging-address=127.0.0.1 --user-data-dir=scratch/debug-chrome
 --use-angle=swiftshader --enable-unsafe-swiftshader --window-size=844,390`. PIDs and logs
 live in `artifacts/debug-chrome/`. It refuses to start while a `playwright test`/test-bg
-run is live or `loadavg >= 3`. `stop` checks each PID's command line still carries the
-launch marker before signalling its process group, so a reused PID is skipped.
+run is live or `loadavg >= 3`. For a current launch, `stop` checks each process's
+recorded birth and command-line marker before signalling its process group. Use
+`--if-launch` with the launch ID from a verified start or status to stop only that launch.
+
+At the gateway, use the `ifOwner` receipt from browser status for guarded attach and stop.
+The gateway only binds a launch from its startup reply. A browser that answers the
+same port later cannot inherit that ownership. A change of browser mode after the
+debug browser exits requires the original debugger connection to report that it
+has no target and is disconnected and unpaused. If detach reports cleanup errors,
+the gateway preserves them while checking whether the attachment ended.
 
 ## Limits and ownership
 

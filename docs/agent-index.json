@@ -4750,6 +4750,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/coach-lap-tracker.js",
+      "global": "CoachLapTracker",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/race/coach-tips.js",
       "global": "CoachTips",
       "roster": "LAZY_RACE_SESSION"
@@ -5297,6 +5302,11 @@
     {
       "path": "js/render/three/tlx-util.js",
       "global": "TLXUtil",
+      "roster": "DEFERRED:three"
+    },
+    {
+      "path": "js/render/three/tlx-warmprobe.js",
+      "global": "TLXWarmProbe",
       "roster": "DEFERRED:three"
     },
     {

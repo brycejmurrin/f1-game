@@ -11,7 +11,6 @@ function create(G) {
   const { $, els } = G;
 
   let draft = null;
-  let /** @type {ReturnType<typeof Career.slot> | null} */ draftFrom = null;   // the live slot before an EMPTY slot was opened; restored if the draft is abandoned
   // Where CAREER MODES was opened from. Esc/BACK must return to the title when
   // the title opened the picker (openSlots from title-flow), and only climb to
   // the CAREER hub when the hub's own CAREER MODES door opened it. Without this,
@@ -261,8 +260,7 @@ function create(G) {
     open.setAttribute("aria-label", `${parts.map((c) => c.textContent).join("")}, ${modeName}`);
     open.onclick = () => {
       if (writerRefused()) return;
-      const previous = Career.slot();
-      const selected = Career.selectSlot(s.flavour, s.i);
+      const selected = s.used ? Career.selectSlot(s.flavour, s.i) : { ok: true, career: null, reason: null };
       if (!selected.ok) {
         const message = selected.reason === "newer-version" ? "UPDATE REQUIRED"
           : selected.reason === "damaged" ? "DAMAGED SAVE"
@@ -279,7 +277,6 @@ function create(G) {
       pendingImport = null;
       picking = false;
       if (selected.career) { G.openCareer(); return; }
-      draftFrom = previous;
       draft = freshDraft();
       draft.flavour = s.flavour;
       draft.slot = s.i;
@@ -547,7 +544,14 @@ function create(G) {
     buildGuide(flavour || (c ? c.flavour : "driver"));
     Screens.go("career-guide");
   }
-  function closeGuide() { Screens.go("career-guide", true); }
+  function closeGuide() {
+    if (typeof location !== "undefined" && [...($("career-guide")?.querySelectorAll("#cg-contents a") || [])]
+      .some(link => link.getAttribute("href") === location.hash)) {
+      history.replaceState(history.state, "", location.pathname + location.search);
+      if (typeof AriaState !== "undefined") AriaState.sync();
+    }
+    Screens.go("career-guide", true);
+  }
 
   // The NEW CAREER panes and the promise picker the offers sheet shares live in career-setup-ui.js (#7879 m3).
   const ambitionPicker = (cur, onPick) => CareerSetupUI.ambitionPicker(G, cur, onPick);
@@ -1264,8 +1268,8 @@ function create(G) {
       $("cr-mode-switch")?.remove();
       delete $("cr-inner").dataset.pickerMode;
       if (picking) { draft = null; buildSlotPanes(); }
-      else if (Career.active()) { draft = null; buildHubPanes(); }
       else if (draft) buildSetupPanes();
+      else if (Career.active()) buildHubPanes();
       else buildSlotPanes();
       $("cr-garage").disabled = false;
       showWriterStatus();
@@ -1275,7 +1279,7 @@ function create(G) {
     // then opening CAREER 2026 was the lying label Esc also followed (data-esc-close).
     // The NEW CAREER wizard steps back to its slot list, so it says BACK too.
     const back = $("cr-back");
-    const stepsBack = (picking && slotsOrigin === "hub" && Career.active()) || (!picking && !!draft && !Career.active());
+    const stepsBack = (picking && slotsOrigin === "hub" && Career.active()) || (!picking && !!draft);
     if (back) back.textContent = stepsBack ? I18n.t("career.back", null, "BACK") : I18n.t("career.mainMenu", null, "MAIN MENU");
     ScrollFade.refresh();
   }
@@ -1304,22 +1308,12 @@ function create(G) {
     build();
     Screens.go("career");
   }
-  // close() is the one exit every path shares, so it is where the screen's
-  // TRANSIENT state dies: the NEW CAREER draft, the slot it was borrowed from,
-  // and an armed DELETE?. Not only draftFrom: a draft abandoned at the MAIN
-  // MENU button would come back as NEW CAREER on the next openHub() with no
-  // career live, and an armed DELETE? would come back armed, one tap from
-  // deleting a save with no warning (the hazard #ss-apply's disarm comment
-  // in season-ui.js describes).
+  // Clear the draft and any pending confirmation on exit.
   function close() {
     Log.info("ui", "CareerUI.close");
     ++backupReadGeneration;
     Screens.go("career", true);
-    // A draft abandoned on any route out (a refused START sent it to the picker,
-    // whose BACK lands here with draft already cleared) gives the borrowed EMPTY
-    // slot back: left live, the title showed no career and a reload re-homed it.
-    if (draftFrom && !Career.active()) Career.useSlot(draftFrom.flavour, draftFrom.i);
-    draft = null; draftFrom = null; armedDelete = "";
+    draft = null; armedDelete = "";
     armedImport = ""; pendingImport = null;
     draftFieldErr = null;
     slotsOrigin = "title";
@@ -1337,9 +1331,8 @@ function create(G) {
       G.openCareer(); return;
     }
     // NEW CAREER wizard: BACK (and Esc, the same door) steps back one screen to
-    // the slot list it was opened from, restoring the borrowed live slot.
-    if (draft && !Career.active()) {
-      if (draftFrom) { Career.useSlot(draftFrom.flavour, draftFrom.i); draftFrom = null; }
+    // the slot list it was opened from.
+    if (draft) {
       draft = null; draftFieldErr = null; picking = true;
       build(); return;
     }
@@ -1361,13 +1354,10 @@ function create(G) {
   $("cr-garage").onclick = () => { if (writerRefused()) return; close(); G.openGarage("career"); };
   $("cr-go").onclick = () => {
     if (writerRefused()) return;
-    if (Career.hirePending()) { $("cr-hire-heading")?.focus(); return; }
+    if (picking) return;
+    if (!draft && Career.hirePending()) { $("cr-hire-heading")?.focus(); return; }
     if (G.soundOn) GameAudio.uiSelect();
-    // The picker comes first: a career is normally LOADED while it is open (you
-    // are choosing another one), so the "no career yet" branch below would never
-    // be reached and NEW CAREER would silently go racing instead.
-    if (!Career.active()) {
-      if (!draft) return;   // #cr-go is hidden on the slot picker (no draft yet); a click by id there threw on draft.flavour (F3)
+    if (draft) {
       const errs = CareerSetupUI.draftErrors(draft);
       if (Object.keys(errs).length) {
         draftFieldErr = errs;
@@ -1381,19 +1371,23 @@ function create(G) {
         return;
       }
       draftFieldErr = null;
-      // start() REFUSES (null) on a full set with no slot named: the picker makes the
-      // replacement the player's call; draftFrom stays so BACK works.
-      if (!Career.start(draft)) {   // draft.slot, when the picker set one
+      if (draft.slot != null && Career.slots(draft.flavour).some(s => s.i === draft.slot && s.used)) {
+        openSlots(slotsOrigin);
+        announce("THAT SLOT IS NOW IN USE — CHOOSE AN EMPTY SLOT");
+        return;
+      }
+      if (!Career.start({ ...draft, newSlotOnly: true })) {
         const full = draft.slot == null && Career.firstFree(draft.flavour) < 0;
         if (!full && saveRefused()) return;
         openSlots(slotsOrigin);
         if (full) announce("ALL THREE SLOTS ARE IN USE — DELETE ONE TO START A NEW CAREER");
         return;
       }
-      draftFrom = null;             // committed: the new slot IS the live one now
-      G.openCareer();          // re-enters the hub with the save in place
+      draft = null;
+      G.openCareer();
       return;
     }
+    if (!Career.active()) return;
     const c = Career.data();
     if (c.offers && c.offers.length) { openOffers(); return; }
     // AND RE-POINT THE CIRCUIT. rollover() resets season.round to 0 but nothing

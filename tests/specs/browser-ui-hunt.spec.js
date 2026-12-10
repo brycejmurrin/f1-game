@@ -3,6 +3,7 @@
 import { test, expect } from "@playwright/test";
 import { createRequire } from "node:module";
 import { BOOT_MS } from "../helpers/fixtures.js";
+import { setupApiMocks } from "../helpers/f1-api-mock.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 
 const { LAZY_DATA } = createRequire(import.meta.url)("../../tools/manifest.cjs");
@@ -50,6 +51,19 @@ test.describe("Accessible settings discovery", () => {
     const search = page.getByRole("searchbox", { name: "Find a setting" }); await search.fill("caption size");
     const result = page.locator("[data-setting-result]").first(); await result.tap();
     await jump.tap(); await expect(motion).toBeFocused();
+    await expect(page.getByRole("button", { name: "REDUCE MOTION: AUTO", exact: true })).toBeFocused();
+    await expect(motion).not.toHaveAttribute("aria-haspopup");
+    await expect(motion).not.toHaveAttribute("aria-expanded");
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.keyboard.press("F4");
+    await expect(motion).toHaveAccessibleName("REDUCE MOTION: AUTO");
+    await page.keyboard.press("Space");
+    await expect(motion).toHaveAccessibleName("REDUCE MOTION: ON");
+    await page.keyboard.press("Enter");
+    await expect(motion).toHaveAccessibleName("REDUCE MOTION: OFF");
+    await page.keyboard.press("ArrowRight");
+    await expect(motion).toHaveAccessibleName("REDUCE MOTION: AUTO");
+    await expect(motion).toBeFocused();
     await page.keyboard.press("Escape"); await expect(jump).toBeFocused();
     await page.keyboard.press("Escape"); await expect(result).toBeFocused(); await expect(search).toHaveValue("caption size");
     await page.locator("#pm-settings-close").tap(); await expect(page.locator("#mb-settings")).toBeFocused();
@@ -88,6 +102,40 @@ test.describe("Accessible settings discovery", () => {
     await expect(page.locator("#mb-settings")).toBeFocused();
   });
 });
+
+for (const { first, latest, selected } of [
+  { first: "mb-watch", latest: "mb-data", selected: "SCHEDULE" },
+  { first: "mb-data", latest: "mb-watch", selected: "WATCH & DRIVE" },
+]) {
+  test(`the latest Home door (${latest}) selects the tab after a shared cold load`, async ({ page }) => {
+    await setupApiMocks(page);
+    let releaseHub;
+    const heldHub = new Promise((resolve) => { releaseHub = resolve; });
+    await page.route("**/js/data/hub.js*", async (route) => {
+      await heldHub;
+      await route.continue();
+    });
+    await waitReady(page);
+    try {
+      await page.locator(`#${first}`).click();
+      await page.locator(`#${latest}`).click();
+    } finally {
+      releaseHub();
+    }
+
+    const hub = page.locator("#datahub");
+    await expect(hub.getByRole("tab", { name: selected, exact: true })).toHaveAttribute("aria-selected", "true");
+    const standings = hub.getByRole("tab", { name: "STANDINGS", exact: true });
+    const close = hub.locator("#dh-close-btn");
+    await standings.click();
+    await close.click();
+    await page.locator("#mb-watch").click();
+    await expect(hub.getByRole("tab", { name: "WATCH & DRIVE", exact: true })).toHaveAttribute("aria-selected", "true");
+    await close.click();
+    await page.locator("#mb-data").click();
+    await expect(standings).toHaveAttribute("aria-selected", "true");
+  });
+}
 
 async function dataReady(page) {
   await page.goto("/version.json");

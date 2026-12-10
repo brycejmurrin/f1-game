@@ -105,7 +105,7 @@ import { sessionsFrom, ownerSession, sessionDeath, sessionKey, isSentinel, recor
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
 import { staleGate, parkedGate, lastTrainClose, openTrainCars, RECENT_PULLS } from "./land-stall.mjs";
-import { ciVerdict, REQUIRED_CHECK, CI_APP } from "./merge-gate.mjs";
+import { ciVerdict, REQUIRED_CHECK, CI_APP, listAll } from "./merge-gate.mjs";
 
 export { DEPLOY };
 /** ciState lives in needs-sync.mjs since #7935 m6 (the two modules imported each other); the board re-exports it. */
@@ -606,7 +606,7 @@ export function ownerless(row, gone = null) {
 /** A Hand-off owner on another host (cursor:, codex:, grok:), with or without the `landing` word. */
 const FOREIGN_OWNER = /^(?:landing\s+)?(cursor|codex|grok):/i;
 /** Where a FOREIGN-LAPSED line goes: the host's runner (steward/references/vendors.md; #7854). */
-export const FOREIGN_ROUTE = { cursor: "DAD (Grok launcher)", grok: "DAD (Grok launcher)", codex: "primary orchestrator" };
+export const FOREIGN_ROUTE = { cursor: "DAD (Grok launcher)", grok: "DAD (Grok launcher)", codex: "scoped takeover" };
 
 /** FOREIGN-LAPSED (#8075 row 3): rows owned on another host whose lease lapsed, or a `land` PR whose merge gate refused
  *  it. Their liveness cannot be read here (steward §Lane 3), so the orchestrator routes each to that host's runner;
@@ -663,7 +663,9 @@ export function tapLines(t, { now = Date.now() } = {}) {
  *  other-hosts.md §Cross-host requests and ownership, #8075 row 9). */
 export const ACK_DEADLINE_MIN = 30;
 const ORCH_COMMENT = /^\s*orchestrator(?:-ack)?:/i;
-const REQUEST_COMMENT = /^[ \t]*(?:request(?:[ -]id)?|nonce)(?:[ \t]*:[ \t]*|[ \t]+)([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/im;
+const REQUEST_COMMENT = /^\s*(?:request(?:[ -]id)?|nonce)(?:[ \t]*:[ \t]*|[ \t]+)([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
+// Examples are not a legacy unmarked ask, even if they're the sole comment.
+const REQUEST_EXAMPLE = /(?:^|[\s>`])(?:request(?:[ -]id)?|nonce)[ \t]*:|(?:^[ \t>]*|`)(?:request(?:[ -]id)?|nonce)[ \t]+[A-Za-z0-9]/im;
 const ACK_COMMENT = /^\s*orchestrator-ack:[ \t]+([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
 
 /** Match ACKs on the same item by exact comment ID or unambiguous request nonce. Old single-request items may
@@ -673,13 +675,18 @@ export function needsOrchRow(item, comments, now = Date.now()) {
     .sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0) || Number(a.id ?? 0) - Number(b.id ?? 0));
   const citedIds = new Set(list.map((c) => ACK_COMMENT.exec(String(c.body || ""))?.[1]).filter(Boolean));
   const candidates = list.flatMap((c, index) => {
-    if (ORCH_COMMENT.test(String(c.body || ""))) return [];
-    const id = c.id == null ? null : String(c.id);
-    const nonce = REQUEST_COMMENT.exec(String(c.body || ""))?.[1] ?? null;
-    return [{ id, nonce, at: c.created_at, index }];
+    const body = String(c.body || "");
+    if (ORCH_COMMENT.test(body)) return [];
+    const nonce = REQUEST_COMMENT.exec(body)?.[1] ?? null;
+    if (!nonce && REQUEST_EXAMPLE.test(body)) return [];
+    return [{ id: c.id == null ? null : String(c.id), nonce, at: c.created_at, index }];
   });
-  const requests = candidates.filter((c) => c.nonce || citedIds.has(c.id));
-  if (!requests.length && candidates.length === 1) requests.push(candidates[0]);
+  const requests = candidates.filter((c) => c.nonce);
+  if (!requests.length) {
+    const cited = candidates.filter((c) => citedIds.has(c.id));
+    if (cited.length === 1) requests.push(cited[0]);
+    else if (candidates.length === 1) requests.push(candidates[0]);
+  }
   const settled = new Set();
   list.forEach((c, index) => {
     const ref = ACK_COMMENT.exec(String(c.body || ""))?.[1];
@@ -709,9 +716,22 @@ export const needsOrchLines = (rows) => rows.map((r) => {
 /** Every open issue and PR carrying `needs-orchestrator`, with its complete bounded comment history. GET only.
  *  https://docs.github.com/en/rest/issues/issues#list-repository-issues */
 export function measureNeedsOrch(snap, now = Date.now()) {
-  const r = snap.get("issues?labels=needs-orchestrator&state=open&per_page=100");
-  if (r.error) return { error: r.error, rows: [] };
-  const rows = (r.json || []).map((it) => needsOrchRow(it, ownershipComments(snap, it), now));
+  const seen = new Set();
+  const read = (p) => {
+    const r = snap.get(p);
+    const page = p.split("&page=").at(-1);
+    if (r?.error) return { error: `labelled items page ${page}: ${r.error}` };
+    if (!Array.isArray(r?.json) || r.json.length > 100) return { error: `labelled items page ${page}: malformed list` };
+    for (const it of r.json) {
+      if (!Number.isSafeInteger(it?.number) || it.number < 1 || seen.has(it.number))
+        return { error: `labelled items page ${page}: invalid or duplicate item number` };
+      seen.add(it.number);
+    }
+    return r;
+  };
+  const listed = listAll("issues?labels=needs-orchestrator&state=open", read, undefined, 10);
+  if (listed.error) return { error: listed.error, rows: [] };
+  const rows = listed.rows.map((it) => needsOrchRow(it, ownershipComments(snap, it), now));
   return { rows: rows.sort((a, b) => a.number - b.number) };
 }
 
@@ -826,13 +846,14 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
   // (a red may be stale, a "dirty" may be generated-file-only): one verdict line each.
   const sync = {};
   for (const r of v.rows) if (r.suggest === "SYNC" || r.suggest === "FIX") sync[r.number] = needsSync(r.branch, { request: snapshot.get });
+  const needsOrch = args.brief && args.only == null ? measureNeedsOrch(snapshot) : null;
   snapshot.save();
   const syncLine = (n) => (sync[n].ok ? `${verdictLine(sync[n])} (${sync[n].why})` : `= sync needed: unknown (${sync[n].error})`);
   const gone = sessionRows ? ownerGone(v.rows, sessionRows) : [];
   const goneBy = new Map(gone.map((g) => [g.number, g]));
   const foreign = foreignLapsed(v.rows);
   const foreignBy = new Map(foreign.map((f) => [f.number, f]));
-  if (args.brief) console.log(brief(v, { sync, needsOrch: args.only == null ? measureNeedsOrch(snapshot) : null }));
+  if (args.brief) console.log(brief(v, { sync, needsOrch }));
   else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => ({ ...r, ...(sync[r.number] ? { sync: sync[r.number] } : {}), foreignLapsed: foreignBy.get(r.number) || null, ownerless: ownerless(r, goneBy.get(r.number) || null), ...(sessionRows ? { ownerGone: goneBy.get(r.number) || null } : {}) })) }, null, 2));
   else {
     console.log(render(v));

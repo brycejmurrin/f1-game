@@ -81,6 +81,38 @@ test("T7: targets lists worker/service_worker rows on request, attach accepts th
     } finally { await s.detach(); }
   } finally { srv.close(); }
 });
+
+test("#9855: filtered discovery and exact attachment are independent of the display cap", async t => {
+  const workers = Array.from({ length: 100 }, (_, i) => ({
+    type: "worker", id: `w${i}`, url: "blob:http://127.0.0.1/fixture",
+  }));
+  const page = { type: "page", id: "p", url: "http://127.0.0.1/fixture" };
+  let rows;
+  const server = http.createServer((q, r) => r.end(JSON.stringify(rows.map(row => ({
+    ...row, webSocketDebuggerUrl: `ws://127.0.0.1:${server.address().port}/devtools/page/${row.id}`,
+  })))));
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const endpoint = `http://127.0.0.1:${server.address().port}`;
+  const opened = [];
+  const session = new DebugSession({ open: async url => {
+    opened.push(new URL(url).pathname);
+    return new FakeCdp();
+  } });
+  for (const count of [99, 100]) {
+    rows = [...workers.slice(0, count), page];
+    const all = (await session.listTargets(endpoint, "all")).targets;
+    assert.equal(all.length, 100);
+    assert.equal(all.some(row => row.id === "p"), count === 99);
+    assert.deepEqual((await session.listTargets(endpoint, "page")).targets.map(row => row.id), ["p"]);
+    assert.equal((await session.attach(endpoint, "p")).target.id, "p");
+    await session.detach();
+  }
+  await assert.rejects(session.attach(endpoint, "missing"), /Unknown targetId/);
+  rows.push({ ...page, url: "http://127.0.0.1/another-page" });
+  await assert.rejects(session.attach(endpoint, "p"), /Duplicate targetId/);
+  assert.deepEqual(opened, ["/devtools/page/p", "/devtools/page/p"]);
+});
 test("T8: a run pending across a reload/navigation (or a lost target) fails as aborted instead of staying pending", async () => {
   const { s, c } = await attached(); c.reply = () => new Promise(() => {});
   s.run("longAsync()", true);
@@ -330,6 +362,40 @@ test("T12: attach remembers the last endpoint; common parameter aliases are acce
   const src = (await callTool(s, "debugger_source", { url: frame.url, startLine: 3, endLine: 5 })).structuredContent;
   assert.equal(src.source, "3: line3\n4: line4\n5: line5");
   assert.match((await callTool(s, "debugger_source", {})).structuredContent.error, /needs scriptId, or url/);
+});
+test("#9855: source lookup preserves exact URL identity and requires unique shorthand", async t => {
+  const { s, c } = await attached();
+  t.after(() => s.detach());
+  const parse = (scriptId, url) => c.emit("Debugger.scriptParsed", { scriptId, url, startLine: 0, endLine: 10 });
+  const build = "http://127.0.0.1/fixture/race-loop.js?v=current#bundle";
+  parse("old", "http://127.0.0.1/fixture/old-race-loop.js");
+  parse("previous", "http://127.0.0.1/fixture/race-loop.js?v=previous");
+  parse("first", build);
+  parse("newest", build);
+  parse("menu", "http://127.0.0.1/ui/menu.js?v=current");
+  parse("false-suffix", "http://127.0.0.1/otherui/menu.js");
+  c.reply = async (method, params) => ({ scriptSource: method === "Debugger.getScriptSource" ? params.scriptId : "" });
+
+  const lookup = args => callTool(s, "debugger_source", args);
+  for (const url of ["race-loop.js?v=missing", "http://127.0.0.1/fixture/race-loop.js?v=current", "fixture/oldest-race-loop.js"]) {
+    assert.equal((await lookup({ url })).structuredContent.error, `No parsed script with url ${url}; list it with debugger_scripts {filter}`);
+  }
+  for (const url of ["race-loop.js", "fixture/race-loop.js", "menu.js"]) {
+    assert.equal((await lookup({ url })).structuredContent.error, `Ambiguous script path ${url}; use an exact URL or scriptId from debugger_scripts`);
+  }
+  assert.deepEqual((await lookup({ url: build })).structuredContent, {
+    scriptId: "newest", url: build, startLine: 1, totalLines: 1, source: "1: newest",
+  });
+  assert.equal((await lookup({ url: "ui/menu.js" })).structuredContent.scriptId, "menu");
+  assert.equal((await lookup({ scriptId: "previous", url: build })).structuredContent.scriptId, "previous");
+
+  const longQuery = "a".repeat(2000);
+  parse("long", `http://127.0.0.1/ui/menu.js?v=${longQuery}`);
+  assert.equal((await lookup({ url: "ui/menu.js" })).structuredContent.error,
+    "Script path ui/menu.js matches a truncated URL; use scriptId from debugger_scripts");
+  const longResult = (await lookup({ scriptId: "long" })).structuredContent;
+  assert.deepEqual([longResult.scriptId, longResult.url.length, longResult.urlTruncated], ["long", 2000, true]);
+  assert.equal((await lookup({ url: "otherui/menu.js" })).structuredContent.scriptId, "false-suffix");
 });
 test("T13: detach always drops the local session, even when every CDP call hangs, and the daemon can attach again", async () => {
   const { s, c } = await attached(); await s.setBreakpoint(frame.url, 4); paused(c);

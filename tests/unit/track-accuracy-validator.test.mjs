@@ -3,10 +3,28 @@ import test from "node:test";
 import {
   compareCircuit,
   MAX_SHAPE_ERROR,
+  signedArea,
   validateMappings,
 } from "../../tools/track/track-accuracy-validator.mjs";
 
 const square = [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]];
+
+test("signed area preserves winding and degenerate rings", () => {
+  assert.equal(signedArea(square), 1);
+  assert.equal(signedArea([...square].reverse()), -1);
+  for (const ring of [[], [[2, 3]], [[1, 1], [2, 2]], [[0, 0], [1, 1], [2, 2]]]) {
+    assert.equal(signedArea(ring), 0);
+  }
+  assert.equal(signedArea([[0, 0], [0, 1], [Number.MIN_VALUE, 0]]), -0);
+});
+
+test("signed area keeps the existing floating-point operation order", () => {
+  const offset = 1e8;
+  const ring = [[offset, offset], [offset + 3, offset], [offset + 3, offset + 1], [offset, offset + 1]];
+  // Product rounding occurs before subtraction and summation in world coordinates.
+  assert.equal(signedArea(ring), 4);
+  assert.equal(signedArea([...ring].reverse()), -4);
+});
 
 test("validator accepts equivalent translated and scaled circuit shapes", () => {
   const result = compareCircuit(square, square.map(([x, y]) => [10 + x * 4, -3 + y * 4]));
