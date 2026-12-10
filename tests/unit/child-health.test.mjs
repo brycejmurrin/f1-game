@@ -263,6 +263,17 @@ test("CLI: UNOWNED-UNWATCHED sets exit 1 and --watching clears it", () => {
   assert.equal(watched.stdout.split("\n").filter((l) => l.startsWith("SENTINEL-NONE (1 open land PR)")).length, 1, "a watch list with no sentinel row on the pages is still no sentinel (#10211 A4)");
 });
 
+// #10510 H5-2: an archived owner is gone; its green draft reached no report (UNOWNED-* skip drafts).
+test("deadOwnedPrs: a green draft whose owner session is archived is reported with cause archived", () => {
+  const archived = classifyChild(row("session_archDraftZZ", "COMPLETED", { session_status: "SESSION_STATUS_ARCHIVED" }));
+  const live = classifyChild(row("session_aliveCCCC", "WORKING"));
+  assert.deepEqual([archived.dead, archived.archived], [false, true], "archived is not the DEAD test; deadOwnedPrs reads it apart");
+  const prs = [{ ...pr(9001, "claude:session_archDraftZZ"), draft: true }, { ...pr(9002, "claude:session_aliveCCCC"), draft: true }];
+  const out = deadOwnedPrs([archived, live], prs);
+  assert.deepEqual(out.map((r) => [r.pr, r.cause, r.act]), [[9001, "archived", "PARK"]]);
+  assert.equal(render([archived, live], out).split("\n").at(-1), "PARK     #9001 owner session_archDraftZZ (archived) → add needs-owner, then launch CONTINUE PR 9001");
+});
+
 // UNOWNED-DEAD (#1780 c7405520684 rank 4; retro #8584 D1): the sentinel's liveness test is the DEAD test, archived too.
 test("sessionDeath: archived, failed and disconnected rows; live ones are null", () => {
   assert.equal(sessionDeath({ id: "s", session_status: "SESSION_STATUS_ARCHIVED", status_bucket: "SESSION_STATUS_BUCKET_COMPLETED" }), "archived");
