@@ -467,7 +467,8 @@ test("cloudShadowHi off builds today's lit shader under today's key; on samples 
   assert.match(off.wgsl, /vec2(?:<f32>)?\( 0\.0052 \)/, "today's deck scale is still the off path");
   // Pin the normalized executable shader text before moving the PBR and cloud leaves.
   const digest = (w) => createHash("sha256").update(code(w)).digest("hex");
-  assert.equal(digest(off.wgsl), "a5abf9bcfb0d17b8713505679ef8644aecda396ceb9ba763806b9af869f2cb95");
+  // #10215: +1e-5 half-vector / pow clamp moved the off pin (a5abf9bc → 08ee4201).
+  assert.equal(digest(off.wgsl), "08ee4201b05f7179e8eab908299180d55e02c70160eb72d0091f8d39ae4738e0");
   assert.equal(digest(on.wgsl), "8ce7a41ee9985aee0166501ae906910fa6232c30b6df6e98539bf4d991109aa8");
   assert.equal(on.key, "tlx-lit+cloud", "a different program never shares a cache key");
   assert.match(on.wgsl, /127\.1/, "the sky hash family");
