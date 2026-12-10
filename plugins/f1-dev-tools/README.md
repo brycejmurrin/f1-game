@@ -54,4 +54,23 @@ The test also runs in `test:docs-guards` and `test:tooling-fast`. VM checks veri
 
 Start with the skill’s [UI inspection](skills/f1-dev-tools/references/ui-inspection.md), [profiling and debugging](skills/f1-dev-tools/references/profiling.md), and [garage/parts](skills/f1-dev-tools/references/garage-parts.md) references. Discover current `tools/list` schemas and catalog IDs before execution; package updates do not upgrade checkout capabilities. Browser-owning operations share the repository lock and session lifecycle; long operations use bounded start/status/cancel jobs. Installation and CLI tests do not prove attached host tools or hardware GPU performance.
 
-The repository source is a skills-only package and intentionally retains its own author, prompt, capabilities and newer diagnosis/asset/storage helpers. The separately exported private account package has its own bridge and release version; do not overwrite either variant’s metadata or helpers with the other. Neither source change publishes the account release.
+The repository source is a skills-only package and intentionally retains its own author, prompt, capabilities and newer diagnosis/asset/storage helpers. ## Variants: the Codex account package
+
+Bryce's private ChatGPT/Codex account package is built from this base plus the overlay in
+[`variants/codex/`](variants/codex/README.md) (D-072). It is never a fork. Run `node tools/agent/build-f1-dev-tools.mjs` to write it to
+`artifacts/plugins/f1-dev-tools-codex/`, or `--check` to verify it without keeping it. The build copies this base, then the
+overlay. The overlay may replace only `plugin.json`, `README.md` and `skills/f1-dev-tools/SKILL.md`; it adds the Codex-only
+references, role skills, bridge and readiness scripts. A shared reference or helper changes here, once, for both packages.
+`tests/unit/f1-dev-tools-codex.test.mjs` fails on a fork, a drifted manifest, a dead link or an email in a manifest.
+
+What differs on Codex (0.175):
+
+- `.codex-plugin/plugin.json` is derived from the overlay's `plugin.json`, so the two cannot drift. `.app.json` binds the
+  F1 Cloud MCP app for a marketplace or Legacy-format install; a locally installed Agent Plugin ignores it.
+- A skill is manual only through `agents/openai.yaml` (`policy.allow_implicit_invocation: false`). Codex ignores
+  `disable-model-invocation`. The overlay's `f1-orchestrator` and `f1-pr-steward` are manual only, and so are the
+  repository's `ship` and `challenge` skills; the test keeps the two hosts' settings in step.
+- Never put a `.claude-plugin/`, `.codex-plugin/` or `.cursor-plugin/` manifest above shared skills: Codex would
+  prefix every skill under it with the plugin name.
+
+Neither a source change nor a build publishes the account release; Bryce uploads the built directory.

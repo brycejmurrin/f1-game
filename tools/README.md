@@ -51,6 +51,7 @@ Bounded agent-output helpers: private artifact retention, subprocess ownership, 
 
 | Tool | Does | Suggested skill |
 |---|---|---|
+| **agent/build-f1-dev-tools.mjs** | Build the Codex F1 Dev Tools package from the shared base plus its overlay; --check verifies links, manifests, policy. | — |
 | **agent/inbox-store.mjs** | Rebuildable SQLite projection of GitHub thread comments; bounded inbox queries and atomic refreshes. | — |
 | **agent/inbox.mjs** | Read GitHub thread comments into a rebuildable SQLite inbox; bounded sync, list, get and status JSON. | steward |
 | **agent/message.mjs** | Validate and encode untrusted versioned GitHub agent-message envelopes. | — |

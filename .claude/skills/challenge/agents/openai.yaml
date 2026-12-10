@@ -1,0 +1,9 @@
+# Codex reads this file (agents/openai.yaml); Claude Code ignores it. It mirrors
+# `disable-model-invocation: true` in ../SKILL.md: Codex leaves the skill out of
+# the implicit list and an explicit `$challenge` still works. Parity test:
+# tests/unit/f1-dev-tools-codex.test.mjs.
+interface:
+  display_name: "Challenge"
+  short_description: "Adversarially review one pull request"
+policy:
+  allow_implicit_invocation: false

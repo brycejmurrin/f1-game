@@ -1,0 +1,43 @@
+# F1 Dev Tools (Codex account package)
+
+This is the private ChatGPT/Codex account build of F1 Dev Tools. Do not edit a built copy. Edit the repository's shared
+base `plugins/f1-dev-tools/` or this overlay, `plugins/f1-dev-tools/variants/codex/`, then rebuild with
+`node tools/agent/build-f1-dev-tools.mjs`. The build copies the base and then this overlay. It writes
+`.codex-plugin/plugin.json` from `plugin.json` and checks every link.
+
+## Apex pull request and orchestration roles
+
+- [F1 PR review](skills/f1-pr-review/SKILL.md) for exact-head advisory review.
+- [F1 PR steward](skills/f1-pr-steward/SKILL.md) for ownership, CI and landing of one PR. Manual only: invoke it as `$f1-dev-tools:f1-pr-steward`.
+- [F1 orchestrator](skills/f1-orchestrator/SKILL.md) for LIGHT, FULL, native worker assignments and parent Goals. Manual only: invoke it as `$f1-dev-tools:f1-orchestrator`.
+
+The two manual-only skills set `policy.allow_implicit_invocation: false` in `agents/openai.yaml`. Codex leaves them
+out of the implicit skill list, and an explicit `$` mention still works.
+
+## Cloud environment route
+
+Use the existing F1 Cloud MCP 1.19 App connection first. This account package declares no local stdio servers and does not require a desktop process launcher. The bridge scripts are optional executor helpers, not startup requirements.
+
+1. Discover actual exposed tools; names can carry the host prefix `mcp__codex_apps__f1_cloud_mcp_1_19_`. Match the suffix and inspect its input schema.
+2. Call the exposed `apex_status` before workspace/browser work. Use `apex_help` for schemas, `apex_catalog` for IDs and `apex_doctor` for prerequisites. Use hosted apex-lsp, js-debugger, and one of the hosted browser routes as needed.
+3. When a managed executor is attached, read Cloud Environment runtime guidance and check its status. In this environment the intended checkout is `/workspace/f1-game`; verify its identity and read AGENTS.md before edits. Browser localhost URLs refer to the environment hosting that browser, not the user's desktop.
+4. Prefer the connected gateway over launching duplicate MCP or tunnel processes. Use checkout CLI fallbacks only for missing capabilities, with an explicit checkout path. Bootstrap only when prerequisites are missing; do not require bootstrap before a working hosted read-only call.
+5. Browser work must follow checkout occupancy and locking rules. Close/release the active gateway browser before switching browser modes. Save evidence under checkout artifacts/ or scratch/.
+6. If tools are absent or unauthorized, report the specific missing connection. Installing skills cannot authorize or create a tunnel. A saved release, successful host calls and rendered behavior are separate checks.
+
+The app binding lives in `.app.json`. Codex reads it for this Legacy-format and marketplace install; a locally installed
+Agent Plugin ignores it. The UI, garage, profiling, camera and replay references and the `browser.js`/`compare.mjs`
+helpers come from the shared base unchanged.
+
+## Codex workflow
+
+Use the coordination skill's [Codex workflow](skills/f1-agent-coordination/references/codex-workflows.md) for native task delegation, bounded work ownership, job/observer states and evidence handoffs. Readiness detects exposed operations without certifying service authorization. Optional controls do not disable a usable core native team.
+
+## 0.3.26
+
+- Built from the repository: the shared references and helpers now come from the base, which fixes the stale
+  `browser.js` weather check.
+- F1 orchestrator and F1 PR steward are manual only.
+- The role skills follow the repository's current rules: scoped orchestration, the lease and adoption rules, D-065 and
+  D-067.
+- The manifest no longer carries a contact email.
