@@ -5,7 +5,9 @@ import fs from "node:fs";
 import cp from "node:child_process";
 import { parse as parseYAML } from "yaml";
 import { decide as decideFor, timedOutClean, failingTests, openBulletins, redBody, greenBody, bulletinAuthors, BULLETIN_BOT, WATCHED,
-  hasByteProof, PAGES_LIVE_JOB, PAGES_BYTES_STEP } from "../../tools/ci/tip-alarm.mjs";
+  hasByteProof, PAGES_LIVE_JOB, PAGES_BYTES_STEP, runAlarm, sweepDecide, retryDelayMs, TIP_EVENTS, MISSING_GRACE_MS, SECONDARY_WAIT_MS,
+  WAIT_CAP_MS, BULLETIN_RE } from "../../tools/ci/tip-alarm.mjs";
+import { TIP_EVENTS as DEPLOY_TIP_EVENTS } from "../../tools/ci/lib/deploy-tip.mjs";
 
 const DEPLOY = "claude/f1-game-project-26h3ng";
 const REPO = "o/r";
@@ -128,28 +130,178 @@ test("the bulletins carry sha, job, step, test and run link, and parse back as b
   assert.equal(openBulletins([comment(1, body, "2026-11-25T01:00:00Z"), comment(2, green, "2026-11-25T02:00:00Z")])["ci.yml"].kind, "tip-green");
 });
 
-test("tip-alarm.yml: workflow_run on CI + Pages + Tip sweep, the deploy branch only, least privilege, one tool, never red", () => {
+test("tip-alarm.yml: workflow_run on the watched workflows + a 30-min schedule, the deploy branch only, least privilege, app-token reads, red when unread", () => {
   const wf = parseYAML(fs.readFileSync(new URL("../../.github/workflows/tip-alarm.yml", import.meta.url), "utf8"));
-  assert.deepEqual(wf.on.workflow_run.workflows, ["CI", "Deploy to GitHub Pages", "Tip sweep"]);
+  assert.deepEqual(wf.on.workflow_run.workflows, ["CI", "Deploy to GitHub Pages", "Browser group", "Changelog fold", "Knowledge GC", "Ratchets fold", "Tip sweep"]);
   assert.deepEqual(wf.on.workflow_run.branches, [DEPLOY]);
+  assert.deepEqual(wf.on.schedule, [{ cron: "11 * * * *" }, { cron: "44 * * * *" }], "#10273 2: GitHub fires no workflow_run for a startup_failure");
+  // Every watched workflow's `name:` is in the trigger list, and every WATCHED file exists.
+  const watchedNames = Object.keys(WATCHED).map((file) => parseYAML(fs.readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), "utf8")).name);
+  assert.deepEqual([...watchedNames].sort(), [...wf.on.workflow_run.workflows].sort(), "the trigger list is exactly the WATCHED workflows' names");
   assert.deepEqual(wf.permissions, {});
   assert.equal(wf.concurrency["cancel-in-progress"], false);
   const job = wf.jobs.alarm;
-  assert.equal(job.if.replace(/\s+/g, " ").trim(), [`github.event.workflow_run.head_branch == '${DEPLOY}'`,
+  assert.equal(job.if.replace(/\s+/g, " ").trim(), ["github.event_name == 'schedule'",
+    `|| github.event.workflow_run.head_branch == '${DEPLOY}'`,
     "&& github.event.workflow_run.head_repository.full_name == github.repository", // this repository's branch only
     "&& ((github.event.workflow_run.name == 'Deploy to GitHub Pages'", // pages.yml's own triggers only
     `&& contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event))`,
     "|| github.event.workflow_run.event == 'schedule'",
     "|| (github.event.workflow_run.name == 'Tip sweep' && github.event.workflow_run.event == 'workflow_dispatch'))"].join(" "));
   assert.deepEqual(job.permissions, { contents: "read", issues: "write", actions: "read" });
-  assert.deepEqual(job.steps.map((s) => s.run || s.uses.split("@")[0]), ["actions/checkout", "node tools/ci/tip-alarm.mjs --apply"]);
-  assert.deepEqual(job.steps[0].with["sparse-checkout"].trim().split("\n"), ["tools/ci/tip-alarm.mjs", "tools/ci/lib/tip-sweep-jobs.mjs"]);
-  assert.equal(job.steps[0].with.ref, DEPLOY);
-  assert.equal(job.steps[1].env.BOARD_ISSUE, "1780");
+  assert.equal(job.environment.name, "land", "the app key lives in the land environment");
+  assert.deepEqual(job.steps.map((s) => s.id === "app_limit" ? "app_limit" : s.run || s.uses.split("@")[0]),
+    ["actions/create-github-app-token", "app_limit", "actions/checkout", "node tools/ci/tip-alarm.mjs --apply"]);
+  const [mint, , checkout, tool] = job.steps;
+  assert.deepEqual(Object.keys(mint.with).filter((k) => k.startsWith("permission-")).sort(), ["permission-actions", "permission-contents", "permission-issues"]);
+  assert.ok(Object.entries(mint.with).every(([k, v]) => !k.startsWith("permission-") || v === "read"), "the app token only reads");
+  assert.deepEqual(checkout.with["sparse-checkout"].trim().split("\n"), ["tools/ci/tip-alarm.mjs", "tools/ci/lib/tip-sweep-jobs.mjs"]);
+  assert.equal(checkout.with.ref, DEPLOY);
+  assert.equal(tool.env.BOARD_ISSUE, "1780");
+  assert.equal(tool.env.GH_TOKEN, "${{ github.token }}", "writes stay github-actions[bot]: bulletins are read back by author");
+  assert.equal(tool.env.READ_TOKEN, "${{ steps.app.outputs.token }}");
   const dead = cp.spawnSync(process.execPath, ["tools/ci/tip-alarm.mjs", "--apply"], { encoding: "utf8", cwd: new URL("../../", import.meta.url),
     env: { PATH: "/nonexistent", GITHUB_REPOSITORY: "o/r", RUN_ID: "1", DEPLOY_BRANCH: DEPLOY, BOARD_ISSUE: "1780" } });
-  assert.equal(dead.status, 0, "no gh at all: a warning, never a red job");
-  assert.equal(dead.stdout.slice(0, 37), "::warning::tip-alarm: lookup failed (", "and it says so");
+  assert.equal(dead.status, 1, "#10273 1: no gh at all is a red job, never a green no-op");
+  const said = "::error::tip-alarm: lookup failed after one retry (";
+  assert.equal(dead.stdout.slice(0, said.length), said, "and it says so");
+});
+
+/** A fake `gh api`: `routes` maps a path prefix (the last non-flag arg) to a value, an Error, or a function of the call. */
+function fakeGh(routes) {
+  const calls = [];
+  const gh = (args, { input, token } = {}) => {
+    const p = args.filter((a) => !a.startsWith("-") && a !== "POST" && a !== "DELETE").at(-1) || "";
+    const method = args.includes("POST") ? "POST" : args.includes("DELETE") ? "DELETE" : "GET";
+    calls.push({ method, path: p, input, token });
+    const key = Object.keys(routes).filter((k) => `${method} ${p}`.startsWith(k)).sort((a, b) => b.length - a.length)[0];
+    let v = key === undefined ? new Error(`unrouted ${method} ${p}`) : routes[key];
+    if (typeof v === "function") v = v({ method, path: p, input, calls });
+    if (v instanceof Error) throw v;
+    return typeof v === "string" ? v : JSON.stringify(v);
+  };
+  return { gh, calls };
+}
+const RATE_403 = () => Object.assign(new Error("gh: API rate limit exceeded for installation ID 1. (HTTP 403)"), { stderr: "gh: API rate limit exceeded for installation ID 1. (HTTP 403)\n" });
+const ENV = { GITHUB_REPOSITORY: REPO, RUN_ID: "45521203604", DEPLOY_BRANCH: DEPLOY, BOARD_ISSUE: "1780", GH_TOKEN: "write-tok", READ_TOKEN: "app-tok" };
+const NOW = Date.parse("2026-12-09T03:00:00Z");
+const quiet = () => {};
+
+test("#10273 1: the run read hits a rate-limit 403, waits for the reset, retries once and posts the bulletin", () => {
+  let n = 0;
+  const { gh, calls } = fakeGh({
+    "GET repos/o/r/actions/runs/45521203604/jobs": { jobs: [{ id: 9, name: "nightly", conclusion: "failure", steps: [] }] },
+    "GET repos/o/r/actions/jobs/9/logs": "not ok 1 - a test\n  Error: boom",
+    "GET repos/o/r/actions/runs/45521203604": () => (n++ ? run() : RATE_403()),
+    "GET rate_limit": { resources: { core: { remaining: 0, reset: NOW / 1000 + 90 } } },
+    "GET repos/o/r/issues/1780/comments": [[]],
+    "GET repos/o/r/issues/1780": { labels: [] },
+    "POST repos/o/r/issues/1780/comments": {},
+  });
+  const sleeps = [];
+  const code = runAlarm(["--apply"], { env: ENV, gh, sleep: (ms) => sleeps.push(ms), now: () => NOW, log: quiet });
+  assert.equal(code, 0);
+  assert.deepEqual(sleeps, [91_000], "waited for x-ratelimit-reset (+1 s), once");
+  const post = calls.filter((c) => c.method === "POST");
+  assert.equal(post.length, 1, "one bulletin");
+  assert.equal(JSON.parse(post[0].input).body.split("\n")[0], "tip-red: ci.yml run 45521203604 on dc8ebfdc failure");
+  assert.equal(post[0].token, "write-tok", "the write is github-actions[bot]");
+  assert.ok(calls.filter((c) => c.method === "GET").every((c) => c.token === "app-tok"), "every read rides the app token");
+});
+
+test("#10273 1: a run read that is still rate-limited after the one retry exits non-zero, never 0 with a warning", () => {
+  const { gh, calls } = fakeGh({
+    "GET repos/o/r/actions/runs/": RATE_403,
+    "GET rate_limit": { resources: { core: { remaining: 0, reset: NOW / 1000 + 30 } } },
+    "GET repos/o/r/issues/1780/comments": [[]],
+    "GET repos/o/r/issues/1780": { labels: [] },
+  });
+  const lines = [];
+  const sleeps = [];
+  assert.equal(runAlarm(["--apply"], { env: ENV, gh, sleep: (ms) => sleeps.push(ms), now: () => NOW, log: (l) => lines.push(l) }), 1);
+  assert.equal(sleeps.length, 1, "one wait, one retry");
+  assert.equal(calls.filter((c) => c.method === "POST").length, 0);
+  assert.ok(lines.some((l) => l.startsWith("::error::tip-alarm: lookup failed after one retry (gh: API rate limit exceeded")), lines.join("\n"));
+  assert.ok(!lines.some((l) => l.startsWith("::warning::")));
+  // A reset past the cap is not slept: the run goes red at once.
+  const far = fakeGh({ "GET repos/o/r/actions/runs/": RATE_403, "GET rate_limit": { resources: { core: { remaining: 0, reset: NOW / 1000 + 3600 } } },
+    "GET repos/o/r/issues/1780/comments": [[]], "GET repos/o/r/issues/1780": { labels: [] } });
+  const naps = [];
+  assert.equal(runAlarm([], { env: ENV, gh: far.gh, sleep: (ms) => naps.push(ms), now: () => NOW, log: quiet }), 1);
+  assert.deepEqual(naps, []);
+  // A failed bulletin POST (rate-limited twice) is red too.
+  const w = fakeGh({ "GET repos/o/r/actions/runs/45521203604/jobs": { jobs: [] }, "GET repos/o/r/actions/runs/45521203604": run(),
+    "GET rate_limit": { resources: { core: { remaining: 3, reset: 0 } } }, "GET repos/o/r/issues/1780/comments": [[]],
+    "GET repos/o/r/issues/1780": { labels: [] }, "POST repos/o/r/issues/1780/comments": RATE_403 });
+  const wn = [];
+  assert.equal(runAlarm(["--apply"], { env: ENV, gh: w.gh, sleep: (ms) => wn.push(ms), now: () => NOW, log: quiet }), 1);
+  assert.deepEqual(wn, [SECONDARY_WAIT_MS], "a secondary limit (quota left) waits a minute");
+});
+
+test("retryDelayMs: a spent quota waits for its reset, a secondary limit a minute, a transient read 5 s, a write only on a rate limit", () => {
+  assert.equal(retryDelayMs({ message: "API rate limit exceeded (HTTP 403)", core: { remaining: 0, reset: 100 }, nowMs: 40_000 }), 61_000);
+  assert.equal(retryDelayMs({ message: "HTTP 429", core: { remaining: 12, reset: 100 }, nowMs: 0 }), SECONDARY_WAIT_MS);
+  assert.equal(retryDelayMs({ message: "rate limit", core: { remaining: 0, reset: 10_000 }, nowMs: 0 }), null, "past WAIT_CAP_MS: no wait");
+  assert.equal(retryDelayMs({ message: "HTTP 502", nowMs: 0 }), 5_000);
+  assert.equal(retryDelayMs({ message: "HTTP 502", nowMs: 0, write: true }), null, "a lost POST may have landed");
+  assert.ok(WAIT_CAP_MS * 2 < 12 * 60_000, "two capped waits fit tip-alarm.yml's timeout-minutes");
+});
+
+test("#10273 2: the scheduled sweep turns a startup_failure Pages run on the tip into ONE tip-red bulletin + deploy:red", () => {
+  const tip = { sha: SHA, commit: { committer: { date: "2026-12-08T15:50:00Z" } } };
+  const startup = pages({ id: 48098914892, status: "completed", conclusion: "startup_failure", html_url: "https://github.com/o/r/actions/runs/48098914892" });
+  const older = pages({ id: 48090000000, head_sha: "f".repeat(40), status: "completed", conclusion: "success" });
+  const { gh, calls } = fakeGh({
+    "GET repos/o/r/branches/": { commit: tip },
+    "GET repos/o/r/actions/workflows/pages.yml/runs": { workflow_runs: [startup, older] },
+    "GET repos/o/r/actions/runs/48098914892/jobs": { jobs: [] },
+    "GET repos/o/r/issues/1780/comments": [[]],
+    "GET repos/o/r/issues/1780": { labels: [] },
+    "POST repos/o/r/issues/1780/comments": {},
+    "POST repos/o/r/issues/1780/labels": {},
+  });
+  const env = { ...ENV, RUN_ID: "", GITHUB_EVENT_NAME: "schedule" };
+  assert.equal(runAlarm(["--apply"], { env, gh, sleep: quiet, now: () => Date.parse("2026-12-08T16:11:00Z"), log: quiet }), 0);
+  const posts = calls.filter((c) => c.method === "POST");
+  assert.deepEqual(posts.map((c) => c.path), ["repos/o/r/issues/1780/comments", "repos/o/r/issues/1780/labels"]);
+  const body = JSON.parse(posts[0].input).body;
+  assert.equal(body.split("\n")[0], "tip-red: pages.yml run 48098914892 on dc8ebfdc startup_failure");
+  assert.equal(openBulletins([comment(1, body)])["pages.yml"].runId, 48098914892, "the alarm's own reader parses it");
+  // The next tick with that bulletin open posts nothing more.
+  const again = sweepDecide({ tipSha: SHA, tipAt: tip.commit.committer.date, runs: [startup], nowMs: NOW, deployBranch: DEPLOY, repo: REPO,
+    comments: [comment(1, body)], labels: ["deploy:red"] });
+  assert.equal(again.action, "none", again.reason);
+});
+
+test("#10273 2: sweepDecide reads only the tip's own Pages runs: running, green, cancelled-only and a young run-less tip are silent", () => {
+  const q = (runs, o = {}) => sweepDecide({ tipSha: SHA, tipAt: "2026-12-08T00:00:00Z", runs, nowMs: Date.parse("2026-12-08T06:00:00Z"), deployBranch: DEPLOY, repo: REPO, ...o });
+  const p = (o) => pages({ status: "completed", ...o });
+  assert.equal(q([p({ id: 2, status: "in_progress", conclusion: null }), p({ id: 1, conclusion: "failure" })]).action, "none", "a run still going decides");
+  assert.equal(q([p({ id: 2, conclusion: "success" }), p({ id: 1, conclusion: "failure" })]).action, "none", "the newest verdict is green");
+  assert.equal(q([p({ id: 2, conclusion: "cancelled" }), p({ id: 1, conclusion: "failure" })]).action, "red", "a cancel is looked past");
+  assert.equal(q([p({ id: 1, conclusion: "cancelled" })]).action, "none");
+  assert.equal(q([p({ id: 1, conclusion: "failure", event: "pull_request" })]).action, "none", "only pages.yml's own triggers");
+  assert.equal(q([p({ id: 1, conclusion: "failure", head_sha: "a".repeat(40) })]).action, "none", "another sha is not the tip");
+  assert.equal(q([]).action, "none", "6 h without a run: a prose-only tip waits for the daily cron");
+  const missing = q([], { nowMs: Date.parse("2026-12-08T00:00:00Z") + MISSING_GRACE_MS });
+  assert.equal(missing.action, "missing", missing.reason);
+  assert.equal(missing.label, null, "no run failed: no deploy:red");
+  assert.equal(q([], { tipSha: "" }).action, "none");
+});
+
+test("#10273 3: a scheduled Browser group red yields one bulletin (no label); a dispatched one, none", () => {
+  const bg = (o = {}) => run({ path: ".github/workflows/browser-group.yml", event: "schedule", id: 48050453177, ...o });
+  const v = decide({ run: bg(), deployBranch: DEPLOY });
+  assert.equal(v.action, "red", v.reason);
+  assert.equal(v.label, null, "a housekeeping red is not deploy:red");
+  assert.equal(decide({ run: bg(), deployBranch: DEPLOY, comments: [comment(1, redBody({ run: bg(), workflow: "browser-group.yml" }))] }).action, "none", "one bulletin per incident");
+  assert.equal(decide({ run: bg({ event: "workflow_dispatch" }), deployBranch: DEPLOY }).action, "none", "a dispatch is someone's own run");
+  for (const f of ["changelog-fold.yml", "knowledge-gc.yml", "ratchets-fold.yml"]) {
+    assert.equal(decide({ run: run({ path: `.github/workflows/${f}`, event: "schedule" }), deployBranch: DEPLOY }).action, "red", f);
+    assert.equal(decide({ run: run({ path: `.github/workflows/${f}`, event: "workflow_dispatch" }), deployBranch: DEPLOY }).action, "none", f);
+  }
+  assert.equal(BULLETIN_RE.exec("tip-red: pages.yml run 0 on dc8ebfdc missing")?.[3], "0", "the missing-run bulletin parses");
+  assert.deepEqual([...TIP_EVENTS], [...DEPLOY_TIP_EVENTS], "the inlined copy of deploy-tip.mjs TIP_EVENTS");
 });
 
 test("only this repository's runs from their own triggers, and only bulletins from the posting authors, count", () => {
