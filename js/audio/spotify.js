@@ -1228,10 +1228,10 @@ window.SpotifyMusic = (function () {
       SettingRow.disable(el("sp-shuffle"), !live);
       SettingRow.disable(el("sp-repeat"), !live);
     }
-    const vol = el("sp-vol");
-    if (vol && devVol !== null && document.activeElement !== vol) vol.value = String(devVol);
+    const volEl = el("sp-vol");
+    if (volEl && devVol !== null && document.activeElement !== volEl) volEl.value = String(devVol);
     txt("sp-vol-v", devVol === null ? "—" : String(devVol));
-    if (vol) vol.disabled = !live || !devSupportsVol;
+    if (volEl) volEl.disabled = !live || !devSupportsVol;
     txt("sp-vol-note", !live ? ""
       : devSupportsVol ? "Sets the volume on " + (devName || "the device") + " itself."
       : "This device does not accept remote volume — use its own volume buttons. " +
@@ -1403,17 +1403,10 @@ window.SpotifyMusic = (function () {
 
   // activate / setShuffle / backend / contextUri / setContext stay module-local:
   // wire handlers and the music BACKEND call them by name; no outside
-  // SpotifyMusic.* site exists for those.
+  // SpotifyMusic.* site exists for those. The top level lists only what
+  // js/audio/panel.js reads; `_test` is the unit/spec surface (#10395).
   return {
-    available, configured, setClientId,
-    connect, disconnect, status, onChange, debug, check,
-    devices() {
-      return api("/me/player/devices")
-        .then((r) => (r && r.ok ? readJson(r).then((j) => { if (j === null) Log.warn("audio", "Spotify devices response unreadable"); return j; }) : { httpStatus: r && r.status }));
-    },
-    lastPlayError() { return lastPlayError; },
-    play() { return playChosen(); },
-    mode, setMode, setDevice, deviceList() { return devices.slice(); },
+    status, onChange, connected, sourceActive, useAsMusic,
     openPanel() {
       if (arrangeAfterLogin && state === "connected") {
         arrangeAfterLogin = false;
@@ -1427,8 +1420,16 @@ window.SpotifyMusic = (function () {
       render();
       if (BACKEND.active()) { pollNowPlaying(); loadDevices(); }
     },
-    setDeviceVolume, searchPlaylists,
-    useAsMusic, connected, sourceActive, inUse: sourceActive,
-    redirectUri, handleRedirect,
+    _test: {
+      available, configured, setClientId, connect, disconnect, check,
+      devices() {
+        return api("/me/player/devices")
+          .then((r) => (r && r.ok ? readJson(r).then((j) => { if (j === null) Log.warn("audio", "Spotify devices response unreadable"); return j; }) : { httpStatus: r && r.status }));
+      },
+      lastPlayError() { return lastPlayError; },
+      play() { return playChosen(); },
+      mode, setMode, setDevice, deviceList() { return devices.slice(); },
+      setDeviceVolume, searchPlaylists, redirectUri, handleRedirect,
+    },
   };
 })();

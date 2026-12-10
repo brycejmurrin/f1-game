@@ -90,7 +90,8 @@ function boot(cars) {
     ac,
     created,
     collect: (p) => [...R.collect(p)],
-    state: () => [...R.passByState()],
+    state: () => [...RivalAudio._test.passByState()],
+    voices: () => RivalAudio._test.passByVoices(),
     RivalAudio,
   };
 }
@@ -159,9 +160,10 @@ test("the pool is a fixed size and tick creates no nodes", () => {
   assert.equal(created(), afterAttach, "thirty frames must not create a node");
   assert.equal(state().length, 4, "the pool length is frozen");
   // collect() without attach still works (existing geometry tests)
-  const bare = load().RivalAudio.create({ track: { total: LAP }, cars: [me, car({ s: 510 })] });
+  const bareMod = load().RivalAudio;
+  const bare = bareMod.create({ track: { total: LAP }, cars: [me, car({ s: 510 })] });
   assert.equal(bare.collect(me).length, 1);
-  assert.equal([...bare.passByState()].length, 0, "no graph until attach");
+  assert.equal([...bareMod._test.passByState()].length, 0, "no graph until attach");
 });
 
 test("voice stealing is by distance: a closer newcomer takes the farthest slot", () => {
@@ -184,9 +186,9 @@ test("voice stealing is by distance: a closer newcomer takes the farthest slot",
 test("aim uses setTargetAtTime with a tau, never a raw per-frame value poke", () => {
   const me = car({ s: 500 });
   const rival = car({ s: 508, x: -2, speed: 40 });
-  const { R, collect, ac } = boot([me, rival]);
+  const { voices: pool, collect, ac } = boot([me, rival]);
   collect(me);
-  const voices = R.passByVoices();
+  const voices = pool();
   assert.ok(Array.isArray(voices) && voices.length === 4);
   const live = voices.find((v) => v.gain.gain.value > 0);
   assert.ok(live, "a voiced car");
@@ -206,13 +208,13 @@ test("aim uses setTargetAtTime with a tau, never a raw per-frame value poke", ()
 test("pass-by hiss is softer alongside and follows relative motion", () => {
   const me = car({ s: 500, speed: 50 });
   const rival = car({ s: 500, x: 3, speed: 50 });
-  const { R, collect, state } = boot([me, rival]);
+  const { voices, collect, state } = boot([me, rival]);
   collect(me);
   const steady = state().find(v => v.gain > 0);
   assert.ok(steady.gain < 0.01, "holding station must not sustain a loud fly-by");
   rival.speed = 95; collect(me);
   const passing = state().find(v => v.slot === steady.slot);
   assert.ok(passing.gain > steady.gain * 5 && passing.gain <= 0.07);
-  const voice = R.passByVoices()[steady.slot];
+  const voice = voices()[steady.slot];
   assert.ok(voice.filt.frequency.value <= 2400 && voice.filt.Q.value <= 0.5, "no 12 kHz resonant hiss");
 });

@@ -119,7 +119,7 @@ test("GameAudio.init calls RivalAudio.attach exactly once with the SFX bus", () 
   assert.notEqual(dest, attachCalls[0].ctx.destination, "dest is the SFX bus, not the raw destination");
   A.init();
   assert.equal(attachCalls.length, 1, "a second init on the same context does not re-attach");
-  assert.equal(RivalAudio().passByVoices().length, 4, "the pool is the fixed four voices");
+  assert.equal(RivalAudio()._test.passByVoices().length, 4, "the pool is the fixed four voices");
 });
 
 test("the pass-by pool output connects to the GameAudio SFX bus", () => {
@@ -127,7 +127,7 @@ test("the pass-by pool output connects to the GameAudio SFX bus", () => {
   A.init();
   assert.equal(attachCalls.length, 1);
   const dest = attachCalls[0].dest;
-  const voices = RivalAudio().passByVoices();
+  const voices = RivalAudio()._test.passByVoices();
   assert.equal(voices.length, 4);
   for (const v of voices) {
     assert.ok(v.pan.connectedTo.includes(dest), "each stereo panner lands on the SFX bus");
@@ -140,7 +140,7 @@ test("context recovery replaces the pool and does not duplicate voices", async (
   const { A, RivalAudio, attachCalls } = boot({ spyAttach: true, Date: ClockDate });
   A.init();
   await flush();
-  const first = RivalAudio().passByVoices();
+  const first = RivalAudio()._test.passByVoices();
   assert.equal(first.length, 4);
   const firstSrc = first.map((v) => v.src);
   const oldCtx = attachCalls[0].ctx;
@@ -149,7 +149,7 @@ test("context recovery replaces the pool and does not duplicate voices", async (
   now += 1000;
   A.init();
   await flush();
-  const after = RivalAudio().passByVoices();
+  const after = RivalAudio()._test.passByVoices();
   assert.equal(after.length, 4, "recovery keeps a four-voice pool");
   assert.equal(attachCalls.length, 2, "the new context gets one attach (old ctx + new ctx)");
   assert.notEqual(attachCalls[1].ctx, oldCtx, "the second attach is the rebuilt context");
@@ -173,12 +173,12 @@ test("lazy first-bind: init before rivals.js still attaches once the module land
   assert.equal(sandbox.RivalAudio._pendingAttach.dest.kind, "gain");
   const RA = loadRivals();
   assert.equal(typeof RA.attach, "function");
-  assert.equal(RA.passByVoices().length, 4, "pending dest is consumed on load — no second init required");
+  assert.equal(RA._test.passByVoices().length, 4, "pending dest is consumed on load — no second init required");
   const dest = sandbox.RivalAudio._pendingAttach
     ? sandbox.RivalAudio._pendingAttach.dest
     : null;
   // The stub object is replaced; the consumed dest is the one the panners used.
-  const voices = RA.passByVoices();
+  const voices = RA._test.passByVoices();
   const landed = voices.filter((v) => v.pan.connectedTo && v.pan.connectedTo.length);
   assert.equal(landed.length, 4, "lazy bind connects every voice");
   void dest;
@@ -197,9 +197,9 @@ test("stopEngine silences every pass-by voice (#2187)", () => {
   const rival = { s: 504, x: 0, speed: 50, rpm: 5000, retired: false };
   const R = RivalAudio().create({ track: { total: 1000 }, cars: [me, rival] });
   R.collect(me);
-  assert.ok(R.passByState().some((v) => v.gain > 0), "a rival 4 m ahead opens a voice");
+  assert.ok(RivalAudio()._test.passByState().some((v) => v.gain > 0), "a rival 4 m ahead opens a voice");
   A.stopEngine();
-  assert.deepEqual([...R.passByState().map((v) => v.gain)], [0, 0, 0, 0], "every voice ramps to 0");
+  assert.deepEqual([...RivalAudio()._test.passByState().map((v) => v.gain)], [0, 0, 0, 0], "every voice ramps to 0");
 });
 
 test("RivalAudio.silence(t) zeroes the pool; the title stub has it too (#2187)", () => {
@@ -212,7 +212,7 @@ test("RivalAudio.silence(t) zeroes the pool; the title stub has it too (#2187)",
   assert.equal(typeof RA.silence, "function");
   assert.equal(typeof R.silence, "function", "the instance exposes it as well");
   RA.silence(0);
-  assert.deepEqual([...R.passByState().map((v) => v.gain)], [0, 0, 0, 0]);
+  assert.deepEqual([...RA._test.passByState().map((v) => v.gain)], [0, 0, 0, 0]);
   const stub = fs.readFileSync(path.join(ROOT, "js/audio/stub.js"), "utf8");
   const sc = vm.createContext({});
   vm.runInContext(stub, sc);
@@ -223,7 +223,7 @@ test("RivalAudio.detach disconnects every voice node from the bus", () => {
   const { A, RivalAudio, attachCalls } = boot({ spyAttach: true });
   A.init();
   const dest = attachCalls[0].dest;
-  const before = RivalAudio().passByVoices();
+  const before = RivalAudio()._test.passByVoices();
   assert.equal(before.length, 4);
   for (const v of before) {
     // Prefer identity over includes() — assert.ok(…includes(…)) is an assertPinsAll
@@ -231,7 +231,7 @@ test("RivalAudio.detach disconnects every voice node from the bus", () => {
     assert.equal(v.pan.connectedTo[0], dest, "precondition: panner on the SFX bus");
   }
   RivalAudio().detach();
-  assert.equal(RivalAudio().passByVoices().length, 0, "the pool is gone");
+  assert.equal(RivalAudio()._test.passByVoices().length, 0, "the pool is gone");
   for (const v of before) {
     assert.equal(v.pan.connectedTo.length, 0, "detach unplugs the panner (not only stop())");
     assert.equal(v.gain.connectedTo.length, 0, "…and the gain");
@@ -247,21 +247,21 @@ test("Rivals switch and zero level mute both engine and pass-by without another 
   const R = RivalAudio().create({ track: { total: 1000 }, cars: [me, { s: 504, speed: 80, rpm: 12000 }] });
   const feed = () => A.setRivals(R.collect(me));
   feed();
-  assert.ok(R.passByState().some(v => v.gain > 0));
+  assert.ok(RivalAudio()._test.passByState().some(v => v.gain > 0));
   assert.ok(A.rivalState().some(v => v.gain > 0));
   A.setLayer("rivals", false);
-  assert.ok(R.passByState().every(v => v.gain === 0), "toggle immediately fades pass-by");
+  assert.ok(RivalAudio()._test.passByState().every(v => v.gain === 0), "toggle immediately fades pass-by");
   feed();
-  assert.ok(R.passByState().every(v => v.gain === 0), "collect cannot reopen muted hiss");
+  assert.ok(RivalAudio()._test.passByState().every(v => v.gain === 0), "collect cannot reopen muted hiss");
   assert.ok(A.rivalState().every(v => v.gain === 0));
   A.setLayer("rivals", true); feed();
-  assert.ok(R.passByState().some(v => v.gain > 0));
+  assert.ok(RivalAudio()._test.passByState().some(v => v.gain > 0));
   A.setTune({ rivals: 0 });
-  assert.ok(R.passByState().every(v => v.gain === 0), "zero trim immediately fades pass-by");
+  assert.ok(RivalAudio()._test.passByState().every(v => v.gain === 0), "zero trim immediately fades pass-by");
   feed();
   assert.ok(A.rivalState().every(v => v.gain === 0));
   A.setTune({ rivals: 1 }); feed();
-  assert.ok(R.passByState().some(v => v.gain > 0), "restoring trim restores sound");
+  assert.ok(RivalAudio()._test.passByState().some(v => v.gain > 0), "restoring trim restores sound");
 });
 
 test("Rivals mute survives lazy first binding", () => {
@@ -271,5 +271,5 @@ test("Rivals mute survives lazy first binding", () => {
   const me = { s: 500, speed: 50 };
   const R = RA.create({ track: { total: 1000 }, cars: [me, { s: 504, speed: 80 }] });
   R.collect(me);
-  assert.ok(R.passByState().every(v => v.gain === 0));
+  assert.ok(RA._test.passByState().every(v => v.gain === 0));
 });

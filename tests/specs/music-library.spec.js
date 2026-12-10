@@ -415,9 +415,9 @@ test("with no Client ID stored, Spotify is completely dormant on a full page loa
   expect(spotifyRequests).toEqual([]);
 
   expect(await page.evaluate(() => localStorage.getItem("apex26.spotify.clientId"))).toBeNull();
-  expect(await page.evaluate(() => SpotifyMusic.available())).toBe(false);
+  expect(await page.evaluate(() => SpotifyMusic._test.available())).toBe(false);
   expect(await page.evaluate(() => SpotifyMusic.status().state)).toBe("off");
-  expect(await page.evaluate(() => SpotifyMusic.configured())).toBeNull();
+  expect(await page.evaluate(() => SpotifyMusic._test.configured())).toBeNull();
 
   // No SDK script injected, and the music channel is still the built-in one.
   expect(await page.evaluate(() =>
@@ -441,7 +441,7 @@ test("with no Client ID stored, Spotify is completely dormant on a full page loa
 test("redirectUri() is origin + pathname with no query or hash", async ({ page }) => {
   await boot(page);
   const got = await page.evaluate(() => ({
-    uri: SpotifyMusic.redirectUri(),
+    uri: SpotifyMusic._test.redirectUri(),
     expected: location.origin + location.pathname,
     shown: document.getElementById("as-sp-uri").textContent,
   }));
@@ -461,7 +461,7 @@ test("redirectUri() strips a query and hash the game was launched with", async (
     null, { polling: 100, timeout: BOOT_MS }
   );
   const got = await page.evaluate(() => ({
-    uri: SpotifyMusic.redirectUri(),
+    uri: SpotifyMusic._test.redirectUri(),
     href: location.href,
   }));
   expect(got.href).toContain("?track=monza");
@@ -485,11 +485,11 @@ test("storing a Client ID arms the feature; clearing it disarms it — with no n
 
   // NOTE: connect() is deliberately never called — it navigates to Spotify.
   const armed = await page.evaluate(() => {
-    SpotifyMusic.setClientId("abc123");
+    SpotifyMusic._test.setClientId("abc123");
     return {
       state: SpotifyMusic.status().state,
-      available: SpotifyMusic.available(),
-      configured: SpotifyMusic.configured(),
+      available: SpotifyMusic._test.available(),
+      configured: SpotifyMusic._test.configured(),
       stored: localStorage.getItem("apex26.spotify.clientId"),
       panel: document.getElementById("as-sp-wrap").dataset.spState,
     };
@@ -509,10 +509,10 @@ test("storing a Client ID arms the feature; clearing it disarms it — with no n
   expect(await page.evaluate(() => GameAudio.musicBackend())).toBeNull();
 
   const disarmed = await page.evaluate(() => {
-    SpotifyMusic.setClientId("");
+    SpotifyMusic._test.setClientId("");
     return {
       state: SpotifyMusic.status().state,
-      available: SpotifyMusic.available(),
+      available: SpotifyMusic._test.available(),
       stored: localStorage.getItem("apex26.spotify.clientId"),
       panel: document.getElementById("as-sp-wrap").dataset.spState,
     };
@@ -536,7 +536,7 @@ test("changing the Client ID drops the token minted by the previous app", async 
   await openAudioPanel(page);
 
   const after = await page.evaluate(() => {
-    SpotifyMusic.setClientId("app-one");
+    SpotifyMusic._test.setClientId("app-one");
     // Stand in for a completed sign-in against app-one: a live, unexpired token.
     localStorage.setItem("apex26.spotify.token", JSON.stringify({
       access_token: "tok-from-app-one",
@@ -544,7 +544,7 @@ test("changing the Client ID drops the token minted by the previous app", async 
       expires_at: Date.now() + 3600000,
     }));
     const before = localStorage.getItem("apex26.spotify.token");
-    SpotifyMusic.setClientId("app-two");
+    SpotifyMusic._test.setClientId("app-two");
     return { before, after: localStorage.getItem("apex26.spotify.token") };
   });
 
@@ -557,7 +557,7 @@ test("changing the Client ID drops the token minted by the previous app", async 
     localStorage.setItem("apex26.spotify.token", JSON.stringify({
       access_token: "tok-two", refresh_token: "ref-two", expires_at: Date.now() + 3600000,
     }));
-    SpotifyMusic.setClientId("app-two");
+    SpotifyMusic._test.setClientId("app-two");
     return localStorage.getItem("apex26.spotify.token");
   });
   expect(resaved).toContain("tok-two");
