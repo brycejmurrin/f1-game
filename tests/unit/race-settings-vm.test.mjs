@@ -22,6 +22,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 import vm from "node:vm";
 import { screensStub } from "../helpers/screens-stub.mjs";
 
@@ -150,6 +151,7 @@ function sheet(o = {}, stepperCapabilities = null) {
   const dynamicRows = ["rs-aipace", "rs-damage", "rs-wind"];
   if (stepperCapabilities) {
     ctx.window = ctx;
+    seedDom(ctx);
     const files = ["js/ui/setting-row.js"];
     if (stepperCapabilities.damage) files.push("js/core/mat4.js", "js/race/damage-handling.js");
     if (stepperCapabilities.wind) files.push("js/race/wind.js");
