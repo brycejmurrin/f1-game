@@ -492,7 +492,9 @@ const GameStore = (function () {
   // readable through __apex.persistState() rather than inferred from a reload.
   //
   // What it does NOT do: survive a "clear site data" (that clears IndexedDB
-  // too), or Safari's 7-day script-storage sweep (same). What it does: a
+  // too), or Safari's 7-day script-storage sweep in a browser tab (same; a
+  // Home Screen web app keeps its own counter and is exempt — music-lib.js's
+  // header note). What it does: a
   // quota-refused save is restored on the next boot that has room, and a
   // localStorage wiped on its own (a devtools clear, a corrupt store) comes
   // back from the mirror. Restoration lands AFTER the first read when the first
