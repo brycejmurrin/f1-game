@@ -1421,7 +1421,7 @@ function runStep(script, env, files = {}) {
     `    *" api graphql "*) [ "\${GH_QUEUE_FAILURE:-}" != checks ] || { echo "\${GH_WRAPPER_ERROR:-Bad Gateway (HTTP 502)}" >&2; return 31; }; data=\${FAKE_WRAPPER_CHECKS:-null} ;;`,
         `    *"/statuses"*) [ "\${GH_DISCOVERY_FAILURE:-}" != status ] || return 31; src=\${FAKE_STATUSES:-[]}; if [ -n "\${FAKE_STATUSES_AFTER+x}" ] && [ "$(grep -c '/statuses' "$GH_LOG")" -gt "\${FAKE_STATUSES_READS:-1}" ]; then src=$FAKE_STATUSES_AFTER; fi;`,
         `      data=$(jq -c --arg h "$(sed -n 's#.*commits/\\([0-9a-f]*\\)/statuses.*#\\1#p' <<<"\${args[*]}")" 'if type == "object" then (.[$h] // []) else . end' <<<"$src") ;;`,
-    `    *"/check-runs"*) if [ -n "\${GH_CHECKS_READ_ERR:-}" ]; then echo "$GH_CHECKS_READ_ERR" >&2; return 1; fi; data=\${FAKE_CHECKS:-'{"check_runs":[]}'} ;;`,
+    `    *"/check-runs"*) if [ -n "\${GH_CHECKS_READ_ERR:-}" ]; then echo "$GH_CHECKS_READ_ERR" >&2; return 1; fi; data=\${FAKE_CHECKS:-'{"check_runs":[]}'}; if [ -n "\${FAKE_CHECKS_AFTER+x}" ] && [ "$(grep -c '/check-runs' "$GH_LOG")" -gt 1 ]; then data=$FAKE_CHECKS_AFTER; fi ;;`,
     `    *"land.yml/runs?event=workflow_dispatch"*) [ -z "\${GH_HISTORY_ERROR:-}" ] || return 1; data=\${FAKE_DISPATCHES:-'{"total_count":0,"workflow_runs":[]}'} ;;`,
     `    *"/runs?"*) if [ -n "\${GH_CI_READ_ERR:-}" ]; then echo "$GH_CI_READ_ERR" >&2; return 1; fi; data=\${FAKE_RUNS:-'{"workflow_runs":[]}'} ;;`,
     `    *"/actions/runs/"*) if [ -n "\${GH_RUN_READ_ERR:-}" ]; then echo "$GH_RUN_READ_ERR" >&2; return 1; fi; data=\${FAKE_RUN:-'{}'}`,
@@ -1451,7 +1451,7 @@ function runStep(script, env, files = {}) {
   const r = spawnSync("bash", ["-c", `${stub}\nexport -f gh\n${script}`], { encoding: "utf8", cwd: dir,
     env: { ...cleanEnv(), PATH: `${dir}${path.delimiter}${process.env.PATH}`, GH_TOKEN: "fixture-read-token", GITHUB_TOKEN: "fixture-read-token", LAND_TOKEN: "", GITHUB_REPOSITORY: "o/r", GITHUB_REPOSITORY_OWNER: "o", GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "1", DEPLOY_BRANCH,
       GITHUB_WORKFLOW_REF: `o/r/.github/workflows/land.yml@refs/heads/${DEPLOY_BRANCH}`,
-      GATE_REREAD_S: "0", POST_DEADLINE: String(Math.floor(Date.now() / 1000) + 600), RETRY_MAX: String(LAND.env.RETRY_MAX), ...logs, ...env } });
+      GATE_REREAD_S: "0", POST_DEADLINE: String(Math.floor(Date.now() / 1000) + 600), RETRY_MAX: String(LAND.env.RETRY_MAX), PLAN_JQ: LAND.env.PLAN_JQ, ...logs, ...env } });
   const out = Object.fromEntries(fs.readFileSync(logs.GITHUB_OUTPUT, "utf8").split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
   const calls = fs.readFileSync(logs.GH_LOG, "utf8").split("\n").filter(Boolean);
   const summary = fs.readFileSync(logs.GITHUB_STEP_SUMMARY, "utf8");
@@ -1467,7 +1467,10 @@ const postRun = (o = {}, ref = "cursor/x") => workflowRun(ciSubject(DEPLOY_BRANC
 const postCheck = (o = {}) => workflowCheck(postRun(), { id: 1, ...o });
 const postRuns = (o = {}, ref) => JSON.stringify({ workflow_runs: [postRun(o, ref)] });
 const postChecks = (o = {}) => JSON.stringify({ check_runs: [postCheck(o)] });
-const pr7 = ({ head, ...o } = {}) => JSON.stringify({ ...postSubject, state: "open", draft: false,
+// post and arm re-read the live Plan (#9702 m1): a fixture PR carries a closed one unless a test opens it.
+const CLOSED_PLAN = "## Plan\n- [x] **now:** done\n- [ ] land: merge";
+const OPEN_PLAN = "## Plan\n- [x] done\n- [ ] **now:** reopened after the gate\n- [ ] land: merge";
+const pr7 = ({ head, ...o } = {}) => JSON.stringify({ ...postSubject, state: "open", draft: false, body: CLOSED_PLAN,
   head: head ? { repo: LAND_REPO, ...head } : postSubject.head, auto_merge: null, created_at: "2026-10-27T10:00:00Z", labels: [{ name: "land" }], ...o });
 
 test("land.yml retry: workflow_dispatch on the deploy branch only, in the PR's own group, never cancelling", () => {
@@ -1696,6 +1699,87 @@ test("land.yml post requires the current trusted CI proof even for a credited he
   assert.deepEqual(JSON.parse(red.out.retry), [{ number: 7, head: HEAD7 }]);
 });
 
+test("#9702 m1: the land.yml PLAN_JQ port agrees with merge-gate's planRow on fuzzed bodies", () => {
+  const parts = ["## Plan", "## Plan:", "## Planning", "##\tPlan x", "  ## Plan", "## Hand-off", "### Sub", "- [x] done", "- [ ] open",
+    "* [X] ok", "- [~] def", "- [ ] ~~gone~~ why", "- [ ] Deferred: later", "- [ ] **deferred:** x", "- [ ] land: go", "- [ ] **land:** go",
+    "- [ ] READY to land", "- [ ] READY tomorrow", "- [ ]", "  - [ ]   ", "-[ ] nospace", "<!-- - [ ] hidden -->", "<!--", "-->",
+    "<!-- CURSOR_AGENT_PR_BODY_BEGIN -->", "<!-- CURSOR_AGENT_PR_BODY_END -->", "text", "", "- [ ] **now:** step", "\t- [ ] tab", " "];
+  const seps = ["\n", "\r\n", "\r", " "];
+  let seed = 7;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const cases = [{ body: null, user: { login: "x" } }, { body: null, user: { login: "a[bot]" } }, { user: null }];
+  for (let i = 0; i < 1500; i++) {
+    let b = "";
+    for (let j = 1 + rnd(9); j > 0; j--) b += parts[rnd(parts.length)] + seps[rnd(seps.length)];
+    cases.push({ body: b, user: { login: rnd(5) ? "dev" : "fold[bot]" } });
+  }
+  const r = spawnSync("jq", ["-c", `${LAND.env.PLAN_JQ} [.[] | plan_ok(.user.login // "")]`], { input: JSON.stringify(cases), encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const got = JSON.parse(r.stdout);
+  const wrong = cases.filter((c, i) => planRow(c.body, c.user?.login || "").ok !== got[i]);
+  assert.deepEqual(wrong.slice(0, 3), [], "post and arm refuse exactly the bodies the trusted plan row refuses");
+  assert.ok(got.some((x) => !x) && got.some((x) => x), "the fuzz covers both verdicts");
+});
+
+test("land post and arm reject same-head reopened Plan before writing success or merging", () => {
+  const { env, files } = postFixture();
+  const open = pr7({ body: OPEN_PLAN });
+  const successPosts = (r) => r.calls.filter((c) => c.startsWith("body ") && JSON.parse(c.slice(5)).state === "success");
+  const merges = (r) => r?.calls.filter((c) => c.startsWith("gh pr merge ")) || [];
+  // Reopened before post: no success, no arm, a re-gate of the same head.
+  const before = postThenArm({ ...env, FAKE_PR: open }, {}, files);
+  assert.deepEqual(successPosts(before.post), [], before.post.stdout + before.post.stderr);
+  assert.equal(before.arm, null, "no arm after a refused post");
+  assert.deepEqual(JSON.parse(before.retry), [{ number: 7, head: HEAD7 }]);
+  // Reopened between post and arm: the arm route refuses and re-gates.
+  const between = postThenArm(env, { NOW_TIP: TIP_A, FAKE_PR: open }, files);
+  assert.ok(between.arm, between.post.stdout + between.post.stderr);
+  assert.deepEqual(merges(between.arm), [], between.arm.stdout);
+  assert.deepEqual(JSON.parse(between.arm_retry), { number: 7, head: HEAD7 });
+  // Reopened while auto-merge is refused for clean status: no direct merge.
+  const clean = postThenArm(env, { NOW_TIP: TIP_A, FAKE_PR: pr7(), FAKE_PR_AFTER: open, GH_CLEAN_PATH: "true",
+    GH_MERGE_RC: "1", GH_MERGE_STDERR: "Pull request is in clean status (enablePullRequestAutoMerge)" }, files);
+  assert.equal(merges(clean.arm).length, 1, clean.arm.stdout + clean.arm.stderr);
+  assert.deepEqual(JSON.parse(clean.arm_retry), { number: 7, head: HEAD7 });
+  // Controls: a Hand-off-only edit still merges; a hold still blocks.
+  const handoff = pr7({ body: `${CLOSED_PLAN}\n\n## Hand-off\n- [ ] head: moved note` });
+  assert.equal(merges(postThenArm({ ...env, FAKE_PR: handoff }, { NOW_TIP: TIP_A, FAKE_PR: handoff }, files).arm).length, 1);
+  const held = pr7({ labels: [{ name: "land" }, { name: "hold" }] });
+  assert.deepEqual(merges(postThenArm(env, { NOW_TIP: TIP_A, FAKE_PR: held }, files).arm), []);
+});
+
+test("credited clean sync accepts pending H1 and rejects H1 turning red before post", () => {
+  const { env, files } = postFixture();
+  const merges = (r) => r?.calls.filter((c) => c.startsWith("gh pr merge ")) || [];
+  const prior = workflowRun(ciSubject(DEPLOY_BRANCH, "cursor/x", TIP_B), { id: 10, check_suite_id: 1 });
+  const trusted = JSON.parse(env.TRUSTED);
+  trusted[0].line = trusted[0].line.replace(" ci-proof=", ` credited=${TIP_B} ci-proof=`);
+  const credited = { ...env, TRUSTED: JSON.stringify(trusted), FAKE_RUNS: JSON.stringify({ workflow_runs: [prior] }),
+    FAKE_CHECKS: JSON.stringify({ check_runs: [workflowCheck(prior, { id: 1 })] }) };
+  const h1 = postRun({ id: 11, check_suite_id: 2 });
+  const h1Pending = { FAKE_RUNS: JSON.stringify({ workflow_runs: [{ ...h1, status: "in_progress", conclusion: null }] }),
+    FAKE_CHECKS: JSON.stringify({ check_runs: [workflowCheck(h1, { status: "in_progress", conclusion: null })] }) };
+  const h1Red = { FAKE_RUNS: JSON.stringify({ workflow_runs: [{ ...h1, conclusion: "failure" }] }),
+    FAKE_CHECKS: JSON.stringify({ check_runs: [workflowCheck(h1, { conclusion: "failure" })] }) };
+  const h1Green = { FAKE_RUNS: JSON.stringify({ workflow_runs: [h1] }), FAKE_CHECKS: JSON.stringify({ check_runs: [workflowCheck(h1)] }) };
+  const pending = postThenArm(credited, { NOW_TIP: TIP_A, FAKE_PR: pr7(), ...h1Pending }, files);
+  assert.deepEqual(JSON.parse(pending.post.out.arm), { number: 7, head: HEAD7, tip: TIP_A, credited: TIP_B }, "the receipt names the credit");
+  assert.equal(merges(pending.arm).length, 1, pending.arm.stdout + pending.arm.stderr);
+  assert.equal(merges(postThenArm(credited, { NOW_TIP: TIP_A, FAKE_PR: pr7(), ...h1Green }, files).arm).length, 1, "a green H1 confirms the credit");
+  const red = postThenArm(credited, { NOW_TIP: TIP_A, FAKE_PR: pr7(), ...h1Red }, files);
+  assert.deepEqual(merges(red.arm), [], red.arm.stdout);
+  assert.deepEqual(JSON.parse(red.arm_retry), { number: 7, head: HEAD7 });
+  // The clean-status direct route re-reads H1 too.
+  const clean = postThenArm(credited, { NOW_TIP: TIP_A, FAKE_PR: pr7(), ...h1Pending, FAKE_CHECKS_AFTER: h1Red.FAKE_CHECKS,
+    GH_CLEAN_PATH: "true", GH_MERGE_RC: "1", GH_MERGE_STDERR: "Pull request is in clean status (enablePullRequestAutoMerge)" }, files);
+  assert.equal(merges(clean.arm).length, 1, "only the refused auto-merge call: no direct merge");
+  assert.deepEqual(JSON.parse(clean.arm_retry), { number: 7, head: HEAD7 });
+  // An uncredited receipt never reads H1's CI in arm.
+  const plain = postThenArm(env, { NOW_TIP: TIP_A, FAKE_PR: pr7(), ...h1Red }, files);
+  assert.equal(merges(plain.arm).length, 1);
+  assert.equal(plain.arm.calls.some((c) => c.includes("check-runs")), false);
+});
+
 test("land.yml post (finding 8): every `= merge-gate error, will retry` path hands the PR to retry", () => {
   const { env, files } = postFixture();
   const post = LAND.jobs.post.steps.find(s => s.id === "post");
@@ -1920,7 +2004,7 @@ test("#9833: arm rechecks the wrapper's cars with the live queue", () => {
   const valid = JSON.parse(pr7());
   const sibling = { ...valid, number: 8, head: { sha: TIP_B, ref: "fix/sibling" } };
   const body = `<!-- merge-train ${JSON.stringify({ base: TIP_A, cars: [{ pr: 8, head: TIP_B }] })} -->`;
-  const wrapper = { ...valid, head: { ...valid.head, ref: "train/fold" }, labels: [{ name: "land" }, { name: "train" }], body };
+  const wrapper = { ...valid, head: { ...valid.head, ref: "train/fold" }, labels: [{ name: "land" }, { name: "train" }], body, user: { login: "github-actions[bot]" } };
   const go = (car, inventory) => runStep(run, { ARM: JSON.stringify({ number: 7, head: HEAD7, tip: TIP_A }),
     NOW_TIP: TIP_A, FAKE_STATUSES: OWN_GATE, FAKE_PR: JSON.stringify(wrapper), FAKE_PRS: JSON.stringify({ 7: wrapper, 8: car }),
     FAKE_ARM_BOARD: JSON.stringify(inventory) });
@@ -2078,7 +2162,7 @@ test("land.yml post: the two tip moves (trusted-rows vs land-gate, verdict vs de
   assert.match(run, /elif \[ "\$now" != "\$tip" \]; then\n[^\n]*deploy tip moved since the gate measured[^\n]*\n\s*want_retry "\$n" "\$head"/,
     "a verdict whose tip is no longer the deploy tip asks for a re-gate");
   assert.match(run, /posted ci=WAIT but CI is now[^\n]*\n\s*want_retry "\$n" "\$head"/, "#6045: a ci=WAIT posted after CI finished asks for a re-gate");
-  assert.equal((run.match(/^\s*want_retry "/gm) || []).length, 8, "publication failures, tip moves, transient gate errors and late CI completion can request a re-gate");
+  assert.equal((run.match(/^\s*want_retry "/gm) || []).length, 9, "publication failures, tip moves, transient gate errors, late CI completion and a reopened live Plan can request a re-gate");
   assert.equal((run.match(/retry=\$\(jq/g) || []).length, 1, "one append, inside want_retry");
   assert.match(run, /echo "retry=\$retry"/);
 });
@@ -4169,7 +4253,7 @@ function retryTrainFixture() {
   const member = { ...JSON.parse(pr7()), number: 6690, head: { sha: TIP_B, ref: "fix/member" } };
   const body = `<!-- merge-train ${JSON.stringify({ base: TIP_A, cars: [{ pr: member.number, head: member.head.sha }] })} -->`;
   return {
-    FAKE_PR: pr7({ head: { sha: HEAD7, ref: "train/20261125T2140-6690" }, labels: [{ name: "land" }, { name: "train" }], body }),
+    FAKE_PR: pr7({ head: { sha: HEAD7, ref: "train/20261125T2140-6690" }, labels: [{ name: "land" }, { name: "train" }], body, user: { login: "github-actions[bot]" } }),
     FAKE_ARM_BOARD: JSON.stringify([member]),
   };
 }
