@@ -65,6 +65,7 @@ const Input = (function () {
   let keyLookBack = false;      // HELD or TOGGLE (apex26.holdMode): look-back mirror
   let padLookBack = false;
   let holdMode = InputBindings.holdModeDefaults();
+  const TV = InputBindings.tv;   // Fire TV profile (#10261): remote codes, Back, GAS latch; docs/notes/FIRE-TV.md
   let keyThrottleToggle = false, keyLookBackToggle = false;
   let padThrottleToggle = false, padLookBackToggle = false;
   let _menuWasOpen = false, _wasInRace = false;
@@ -1293,7 +1294,14 @@ const Input = (function () {
     keyThrottle = throttleIsToggle() ? keyThrottleToggle : heldAction("throttle");
     keyLookBack = lookBackIsToggle() ? keyLookBackToggle : heldAction("lookBack");
   }
+  // A remote press whose e.code is empty or an alias, re-presented under the code the bindings know.
+  function remoteKey(e, code) {
+    return /** @type {KeyboardEvent} */ (/** @type {unknown} */ ({ code, key: e.key, repeat: e.repeat, isTrusted: e.isTrusted,
+      target: e.target, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey,
+      get defaultPrevented() { return e.defaultPrevented; }, preventDefault() { e.preventDefault(); } }));
+  }
   function onKey(e, down) {
+    if (TV.on) { const c = TV.remoteCode(e); if (c && c !== e.code) e = remoteKey(e, c); }
     const active = document.activeElement;
     const tag = (active && active.tagName) || (e.target && e.target.tagName) || "";
     const interactive = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" ||
@@ -1426,6 +1434,8 @@ const Input = (function () {
         syncHeldKeys();
         return;
       }
+      // TV: BRAKE (D-pad down) lets go of the latched GAS, so the remote can stop and go again on UP.
+      if (down && act === "brake" && TV.on) keyThrottleToggle = false;
       if (down) {
         if (!heldKeys.has(e.code)) {
           if (act === "left") keyLeftSeq = ++keySeq;
@@ -2602,6 +2612,27 @@ const Input = (function () {
 
   let _coarseMql = null;
   const _coarseCbs = [];
+  /* REMOTE BACK (TV only, #10261). Back reaches the page as a key (GoBack / BrowserBack / keyCode 4) and/or as the
+     web view's history back, which deep-link.js already turns into the same answer. The key path answers first
+     (capture) and spends the key; a popstate the platform fires anyway for that same press is swallowed, so one
+     press never closes two layers. On the bare title nothing takes it and the platform's back leaves the app. */
+  function wireRemoteBack() {
+    let tookAt = -1e9, tookDown = false;
+    const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+    const modal = () => (typeof TopModal !== "undefined" ? TopModal : null);
+    window.addEventListener("keydown", (e) => {
+      if (!TV.isBackKey(e)) return;
+      if (e.repeat) { if (tookDown) e.preventDefault(); return; }
+      tookDown = !!TV.remoteBack({
+        escapeFirst: () => !!modal()?.escapeFirst?.(), escapeTop: () => !!modal()?.escapeTop?.(),
+        inRace: () => !!window.UiLayers?.inRace(),
+        pause: () => { const p = document.getElementById("pausebtn"); if (!p) return false; p.click(); return true; },
+      });
+      if (tookDown) { tookAt = now(); e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    window.addEventListener("keyup", (e) => { if (TV.isBackKey(e) && tookDown) { tookDown = false; e.preventDefault(); e.stopPropagation(); } }, true);
+    window.addEventListener("popstate", (e) => { if (now() - tookAt < 800) { tookAt = -1e9; e.stopImmediatePropagation(); } }, true);
+  }
   function touchControlsNeeded() {
     if (_coarseMql === null && typeof window !== "undefined" && window.matchMedia) {
       try { _coarseMql = window.matchMedia("(pointer: coarse)"); } catch (_) { _coarseMql = false; }
@@ -2619,7 +2650,7 @@ const Input = (function () {
         });
       }
     }
-    return !!(_coarseMql && _coarseMql.matches);
+    return !TV.on && !!(_coarseMql && _coarseMql.matches);   // a TV has no thumbs on the glass: no touch HUD
   }
   /* THE ANSWER CHANGES WHILE THE GAME IS RUNNING. The query stays live, but
      `body.desktop` was computed once at boot, and the dock's tap targets and
@@ -2681,6 +2712,7 @@ const Input = (function () {
     if (ready) return;
 
     loadLayoutMap();
+    if (TV.on) wireRemoteBack();
     window.addEventListener("keydown", function (e) { onKey(e, true); });
     window.addEventListener("keyup", function (e) { onKey(e, false); });
     window.addEventListener("pointerdown", function (e) {
