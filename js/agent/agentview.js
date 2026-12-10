@@ -1126,16 +1126,15 @@ const AgentView = (function () {
       const pr = Tracks.project(G.track, p.x, p.z, null, p.y);   // p.y: see js/track/core/spline.js on self-crossing circuits
       return pr ? { s: pr.s, lat: pr.lat } : { s: 0, lat: null };
     }
-    function propS(p) { return propPos(p).s; }
+    // One prop side for every hook: recorded, else the lateral sign (landforms record none, #10624).
+    const propSide = (p, pos) => sideOf(p.side != null ? p.side : pos.lat == null ? null : pos.lat > 0 ? 1 : -1);
 
     function buildModel() {
       const track = G.track, total = track.total;
       const reg = track.props;
       const pts = reg.list.map((p) => {
         const pos = propPos(p);
-        const side = p.side != null ? sideOf(p.side)
-                   : pos.lat == null ? "off-course"
-                   : pos.lat > 0 ? "right" : "left";
+        const side = propSide(p, pos);
         return { p, s: pos.s, frac: pos.s / total, side, lat: pos.lat };
       });
       pts.sort((a, b) => (a.p.kind === b.p.kind
@@ -1286,8 +1285,7 @@ const AgentView = (function () {
           sizeM: [r1(p.w), r1(p.h), r1(p.d)],
           volumeM3: r1(p.w * p.h * p.d),
           s: r1(pos.s), frac: +(pos.s / total).toFixed(4),
-          side: p.side != null ? sideOf(p.side)
-              : pos.lat == null ? "off-course" : pos.lat > 0 ? "right" : "left",
+          side: propSide(p, pos),
           lateralM: pos.lat == null ? null : r1(pos.lat),
           measured: !!p.measured, parts: p.parts != null ? p.parts : null,
           fill: p.fill != null ? r2(p.fill) : null,
@@ -1484,8 +1482,7 @@ const AgentView = (function () {
         const row = {
           id: propId(h.i), kind: h.p.kind,
           s: r1(h.pos.s),
-          side: h.p.side != null ? sideOf(h.p.side)
-              : h.pos.lat == null ? "off-course" : h.pos.lat > 0 ? "right" : "left",
+          side: propSide(h.p, h.pos),
           distM: r1(h.d), bearingDeg: h.bearingDeg,
         };
         const pr = prototypes[h.p.kind].sizeM;
@@ -1572,7 +1569,7 @@ const AgentView = (function () {
         },
         features: m.features,
         spans: vSpans.map((sp) => ({
-          kind: sp.kind, side: sp.side > 0 ? "right" : "left",
+          kind: sp.kind, side: sideOf(sp.side),
           fromFrac: sp.s0, toFrac: sp.s1,
           lengthM: r1(spanLaps(sp) * total),
           gapM: sp.gap, h: sp.h != null ? sp.h : undefined,
@@ -1612,12 +1609,11 @@ const AgentView = (function () {
       if (detail === "full") {
         const off = Math.max(0, o.offset | 0);
         const lim = clamp(o.limit | 0 || 500, 1, 5000);
-        out.objects = reg.list.slice(off, off + lim).map((p) => ({
+        out.objects = reg.list.slice(off, off + lim).map((p) => { const pos = propPos(p); return {
           kind: p.kind, at: [p.x, p.y, p.z], sizeM: [p.w, p.h, p.d],
-          side: sideOf(p.side),
-          frac: +(propS(p) / total).toFixed(4),
+          side: propSide(p, pos), frac: +(pos.s / total).toFixed(4),
           board: p.board, value: p.value,
-        }));
+        }; });
         out.objectPage = { offset: off, limit: lim, returned: out.objects.length,
                            total: reg.count,
                            more: off + out.objects.length < reg.count };
