@@ -416,6 +416,26 @@ test("a championship's 57 LAPS is clamped to a shorter FULL, never raised to a l
   }
 });
 
+test("#10309 Q3: a sprint leg's summary shows the laps the sprint runs (SeasonCal.lapsFor), not the GP distance", () => {
+  const S = g.sandbox.SeasonCal, G = g.G;
+  const flow0 = G.flow, season0 = G.season, cfg0 = JSON.parse(JSON.stringify(S.config()));
+  try {
+    G.timeTrial = false; G.seasonMode = true; G.flow = "season"; G.session = "race";
+    const ap = S.applyConfig(Object.assign(S.fresh(), { sprint: true, laps: 25 }));
+    assert.ok(ap.ok && ap.season, "the sprint season setup applies");
+    G.season = ap.season;
+    assert.equal(S.stage(G.season), "sprint", "anti-vacuity: the round opens on its sprint leg");
+    const laps = open("monza", false), sprint = S.lapsFor(laps, G.season);
+    assert.ok(sprint < laps, `anti-vacuity: the sprint is shorter (${sprint} < ${laps})`);
+    const parts = G.$("rs-summary").textContent.split(" · ");
+    assert.deepEqual(parts.filter((p) => / LAPS$/.test(p)), [sprint + " LAPS"], `summary ${parts} names the sprint's ${sprint} laps, not the GP's ${laps}`);
+  } finally {
+    G.seasonMode = false; G.flow = flow0;
+    S.setConfig(cfg0);
+    G.season = season0;
+  }
+});
+
 test("NEXT ROUND clamps the format distance to the next circuit's FULL, and restores it after a short one", async () => {
   // NEXT ROUND skips RACE SETTINGS, so the clamp above never ran: a 57-lap
   // format raced 57 at Silverstone (full 52), and a value clamped at a short
