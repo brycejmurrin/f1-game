@@ -167,9 +167,11 @@ const SetupExperiments = (function () {
         csTuneExperiments.delete(team.id); refresh();
       };
       wrap.append(coach, advice, apply, undo);
-      if (typeof SetupTrials !== "undefined" && G.setupTrialRestart) trialUi = SetupTrials.mount(wrap, {
+      const session = G.setupTrialSession;
+      if (typeof SetupTrials !== "undefined" && session) trialUi = SetupTrials.mount(wrap, {
         teamId: team.id, store: G.store, baseline: previous, candidateNow: () => { flushTune(); return SetupTune.get(team.id); },
-        launch: options => G.setupTrialRestart(options), cancelRuntime: () => { if (G.setupTrialCancel) G.setupTrialCancel(); }, refresh,
+        admissionIssue: session.admissionIssue, launch: session.restart,
+        cancelRuntime: () => { if (G.setupTrialCancel) G.setupTrialCancel(); }, refresh,
       });
 
       const bench = document.createElement("p"); bench.className = "adv-help"; bench.setAttribute("data-help", "keep");

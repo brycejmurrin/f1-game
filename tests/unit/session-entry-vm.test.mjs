@@ -21,7 +21,7 @@ test("cold-menu setup trials use the real solo standing grid; ordinary TT still 
     G.flow = "gp"; G.session = "race"; G.raceChangeable = false; G.duel = false;
     const team = h.sandbox.Teams.LIST[G.teamIdx].id;
     const tune = vm.runInContext(`SetupTune.get(${JSON.stringify(team)})`, h.ctx);
-    const result = await G.setupTrialRestart({ teamId: team, tune, mode: "launch", isCurrent: () => true });
+    const result = await G.setupTrialSession.restart({ teamId: team, tune, mode: "launch", isCurrent: () => true });
     assert.equal(result.ok, true, result.reason);
     assert.equal(G.cars.length, 1);
     assert.equal(G.player.speed, 0);
