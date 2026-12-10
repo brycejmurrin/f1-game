@@ -147,21 +147,15 @@ test("a broadcast ACK clears its request only with an exact ACK-ID line", () => 
   assert.deepEqual(restoreBus([ask, other, ...acks], "session_017BBBBBBB").pending, []);
 });
 
-test("leadership checks use live Board results and stop a predecessor after transfer", () => {
-  const run = (self, comments, readError) => {
+test("legacy routine startup never requires a global leader or Board read", () => {
+  for (const self of ["cse_017AAAAAAA", "cse_017BBBBBBB", ""]) {
     const logs = [];
     const code = briefMain(["orchestrator", "--assert-current"], {
       env: { CLAUDE_CODE_REMOTE_SESSION_ID: self },
-      api: (endpoint) => endpoint.endsWith("/comments?per_page=100&page=1")
-        ? readError ? { error: "HTTP 503" } : { json: comments }
-        : { json: { comments: comments.length } },
-      log: (x) => logs.push(x),
+      api: () => assert.fail("legacy startup must not read the Board"),
+      log: (line) => logs.push(line),
     });
-    return [code, logs.join("\n")];
-  };
-  assert.equal(run("cse_017AAAAAAA", BOARD.slice(0, 3))[0], 0);
-  assert.deepEqual(run("cse_017AAAAAAA", BOARD), [1, "= brief stand-down — #1780 names session_017BBBBBBB"]);
-  assert.equal(run("cse_017BBBBBBB", BOARD)[0], 0);
-  assert.equal(run("cse_017BBBBBBB", BOARD, true)[0], 3);
-  assert.equal(run("", BOARD)[0], 3);
+    assert.equal(code, 0);
+    assert.deepEqual(logs, ["= brief coordination is scoped to each work item"]);
+  }
 });

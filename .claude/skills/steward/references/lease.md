@@ -14,8 +14,9 @@ ownership rules skill `steward` §Lane 3 points at.
   newest comments first.
 - **When to adopt.** Only on a hand-back (`owner: released <host>:<id>`, comment `releases PR #<n>`; a split is a
   release, then an adopt) or a lapsed lease whose `cloud:` owner's `get_session` does not read `working`. Route
-  foreign leases to the orchestrator (the board prints `FOREIGN-LAPSED`). For Codex, the primary can take over under
-  the notice rule in [vendors.md](vendors.md). A PR with no until-time: a commit or comment under 2 h old means the
+  foreign leases through the [cross-host procedure](../../dispatcher/references/other-hosts.md).
+  Any authorized session may take over eligible work under that procedure. An explicit user-directed transfer
+  can supersede a live assignment subject to the host's supported adoption route. A PR with no until-time: a commit or comment under 2 h old means the
   owner is alive.
 - **Before any push** write your own lease (`ship-pr` refuses an adoption the `owner:` line does not name yet;
   `pr-board` flags it `adopted-unleased`), and re-read the head before every push: if someone else moved it, stand
