@@ -948,6 +948,16 @@ jobs:
           else
             echo "::warning::apex26-ci app token NOT minted (APEX_APP_ID/APEX_APP_KEY missing from the land environment, or the app uninstalled): falling back to LAND_TOKEN / GITHUB_TOKEN" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
+      # Post uses only the reader from the immutable workflow revision, never a PR checkout or an artifact.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: ci_reader
+        timeout-minutes: 1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .land-ci
+          sparse-checkout: tools/ci/lib/land-ci-evidence.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       # Start one shared post-phase clock before download. Runner setup is outside this
       # clock, but remains covered by the combined 13-minute job cap.
       - name: Bound artifact download and posting to one ten-minute phase
@@ -1161,16 +1171,10 @@ jobs:
               want_retry "$1" "$2"
             fi
           }
-          # ci_now <head> <ref>: the PR's newest ci.yml CI check conclusion ("" while running or unreadable).
-          # Match prCiRun: pull_request runs, plus a bot/* fold's dispatch on its own branch.
+          # ci_now <PR number> <tested SHA> [trusted proof], with the freshly-read PR JSON on stdin.
+          # An empty verdict means no terminal match. A read failure exits nonzero.
           ci_now() {
-            local suites
-            suites=$(gh api "repos/$R/actions/workflows/ci.yml/runs?head_sha=$1&per_page=100" | jq -c --arg ref "$2" \
-              '[.workflow_runs[] | select(((.path // "") | sub("@.*$"; "")) == ".github/workflows/ci.yml")
-                | select(.event == "pull_request" or (.event == "workflow_dispatch" and ($ref | startswith("bot/")) and .head_branch == $ref))
-                | .check_suite_id]') || return 1
-            gh api "repos/$R/commits/$1/check-runs?check_name=CI&per_page=100" | jq -r --argjson s "$suites" \
-              '[.check_runs[] | select(.app.slug == "github-actions" and (.check_suite.id as $id | $s | index($id) != null))] | sort_by(.id) | last | .conclusion // ""'
+            node .land-ci/tools/ci/lib/land-ci-evidence.mjs "$R" "$@"
           }
           # A PR that no longer asks to land: an existing `gate` status turns red ("not asked" is not a pass).
           while IFS= read -r row <&3; do
@@ -1256,8 +1260,13 @@ jobs:
               # D-045: a ci row the trusted rows CREDITED across a clean tip-sync names the prior head (`credited=<sha>`);
               # its CI is the one re-read. The trusted rows ran the deploy branch's own code, so the sha is believed.
               cisha=$(sed -n 's/.* credited=\([0-9a-f]\{40\}\) .*/\1/p' <<<"$tline"); cisha=${cisha:-$head}
-              ref=$(jq -r '.head.ref // ""' <<<"$pr")
-              if ! ci=$(ci_now "$cisha" "$ref" 2>"$gate_errors"); then record_write_failure "$n" "$head"; continue; fi
+              proof=$(sed -n 's/.* ci-proof=\([0-9][0-9]*:[0-9][0-9]*:[0-9][0-9]*\) .*/\1/p' <<<"$tline")
+              [ -n "$proof" ] || { record_write_failure "$n" "$head"; continue; }
+              if ! ci=$(ci_now "$n" "$cisha" "$proof" <<<"$pr" 2>"$gate_errors"); then record_write_failure "$n" "$head"; continue; fi
+              if [ "$cisha" != "$head" ]; then
+                if ! own_ci=$(ci_now "$n" "$head" <<<"$pr" 2>"$gate_errors"); then record_write_failure "$n" "$head"; continue; fi
+                [ -z "$own_ci" ] || { want_retry "$n" "$head"; continue; }
+              fi
               if [ "$(jq -r .head.sha <<<"$pr")" != "$head" ] || [ "$(jq -r .draft <<<"$pr")" != false ] || [ "$ci" != success ] \
                  || ! jq -e '[.labels[].name] | index("land") and (index("hold") | not)' <<<"$pr" >/dev/null; then
                 echo "::warning::PR #$n: the land-gate verdict disagrees with GitHub now (head, draft, labels or CI=$ci); not posted, the next event re-gates"
@@ -1334,7 +1343,7 @@ jobs:
                  # after CI already finished. The CI-completion re-gate may have run first (its newer verdict is then
                  # kept above) or still be queued; hand the PR to `retry` too so the WAIT never outlives CI.
                  if [ "$ok" = true ] && [[ " $line " == *" ci=WAIT "* ]]; then
-                   if ! pr=$(gh api "repos/$R/pulls/$n" 2>"$gate_errors") || ! cnow=$(ci_now "$head" "$(jq -r '.head.ref // ""' <<<"$pr")" 2>"$gate_errors"); then
+                   if ! pr=$(gh api "repos/$R/pulls/$n" 2>"$gate_errors") || ! cnow=$(ci_now "$n" "$head" <<<"$pr" 2>"$gate_errors"); then
                      record_write_failure "$n" "$head"
                    elif [ -n "$cnow" ]; then
                      echo "PR #$n: posted ci=WAIT but CI is now $cnow on ${head:0:12}; re-gating" | tee -a "$GITHUB_STEP_SUMMARY"

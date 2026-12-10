@@ -796,6 +796,11 @@
       "presentation": "native",
       "preserve": "Shell callers parse stdout: `<mode> <base> <tree>` (record) or one job id (job), or nothing on no match; always exit 0"
     },
+    "tools/ci/lib/land-ci-evidence.mjs": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "Land post reads one verified terminal conclusion on stdout or no output for unmatched or pending evidence; read errors remain nonzero with stderr."
+    },
     "tools/ci/lib/deploy-tip.mjs": {
       "action": "keep-native",
       "presentation": "native",
