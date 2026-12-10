@@ -328,7 +328,7 @@ document.addEventListener("visibilitychange", () => {
   // ALREADY PAUSED: a second pause re-showed the card over the lighting tuner and ended a replay scrub (#5017).
   // A FINISHED solo player waiting on the field (up to POST_FINISH_CAP of race time): settle and save the result now,
   // as SKIP TO RESULTS does. Paused, iOS may kill the page in the background and the round goes unscored (#10315 M1).
-  if (document.hidden && postFinishWait()) skipToResults();
+  if (document.hidden && G.state === "race" && postFinishWait()) skipToResults();
   if (document.hidden && !G.paused && (G.state === "race" || G.state === "count")) setPaused(true, "hidden-tab");
   // Sentinel: a hidden tab that never comes back was killed in the BACKGROUND —
   // normal iOS housekeeping, not our crash. Disarm while hidden, re-arm on
