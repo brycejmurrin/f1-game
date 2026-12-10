@@ -35,7 +35,8 @@ mentions a rule never trips it; a command they cannot tokenise is refused.
   retry). The one hatch: an untracked `.claude/allow-protected` a MAIN session creates for the assigned edit and
   removes after; it never lifts a rule for a subagent, and while it exists every guarded call and the SessionStart
   line say so.
-- `bash-guard.sh` (Bash) refuses kills by name (`pkill`, `killall`, `pgrep`/`pidof` into `kill`) and a kill of a
+- `bash-guard.sh` (Bash) refuses kills by name (`pkill`, `killall`, `pgrep`/`pidof` piped or substituted into
+  `kill`, fed to it through a variable such as `pids=$(pgrep x); kill $pids`, or into `xargs kill`) and a kill of a
   Chromium pid unless that kill carries `APEX_KILL_OK=1`; `git commit --no-verify` / `-n` and a hooks-path write or
   override; `gh run cancel` / `gh pr merge` / `gh pr ready` with any global flags, and their REST / GraphQL forms;
   a gh porcelain subcommand that is not a known read, a GraphQL mutation, a curl / wget write to api.github.com, an
@@ -45,7 +46,8 @@ mentions a rule never trips it; a command they cannot tokenise is refused.
   replacing a label list, a `decision:` body, merge / auto-merge, refs, contents,
   settings, and any `/actions/` write but the orchestrator's re-run, dispatch or `-X POST …/runs/<id>/cancel`, Bryce
   2026-12-01; never force-cancel); other `gh api` REST writes pass,
-  the agents' write route since the GitHub MCP retired (owner decision 2026-11-30); and for a subagent (payload `agent_id`) a browser run or a write to a guard file. A subagent's interpreter
+  the agents' write route since the GitHub MCP retired (owner decision 2026-11-30); and for a subagent (payload `agent_id`) a browser run or a write to a guard file (a `git checkout` / `git restore` of
+  its path, or of the root or an ancestor directory, and a `chmod` count as writes). A subagent's interpreter
   command must start with `export APEX_SUBAGENT=1` alone on its first line (the agent cards say so), else it is refused
   with the exact resend; the hook never rewrites a command (#9348). `launchChromium` (`tools/lib/harness.mjs`) refuses under it.
   `mcp-browser-guard.sh` judges an MCP call on its name and input (`apex_eval {vm:true}`, `debugger_node_test`,

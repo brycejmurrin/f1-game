@@ -157,7 +157,6 @@ const DailyChallenge = (function () {
       return { days, streak: { count: Number.isInteger(st.count) ? st.count : 0, last: typeof st.last === "string" ? st.last : null } };
     }
     function today() { const e = data().days[dayKey()]; return isObj(e) ? e : null; }
-    function eveningToday() { const e = data(EVENING_KEY).days[dayKey()]; return isObj(e) ? e : null; }
     const keyOf = (p) => (p && p.weekly ? WEEKLY_KEY : p && p.evening ? EVENING_KEY : KEY);
 
     // Stage the plan as a TIME TRIAL without starting it: the picker's DAILY follows the select →
@@ -291,7 +290,7 @@ const DailyChallenge = (function () {
       return st.count > 0 && (st.last === day || st.last === prevDay(day)) ? st.count : 0;
     }
 
-    return { plan, eveningPlan, weeklyPlan, eveningToday, dayKey, weekKey, select, open, record, shareResult, shareText, card, shareCard, stop, isActive, current, data, today, liveStreak };
+    return { plan, eveningPlan, weeklyPlan, dayKey, weekKey, select, open, record, shareResult, shareText, card, shareCard, stop, isActive, current, data, today, liveStreak };
   }
 
   return { create, plan, eveningPlan, weeklyPlan, dayKey, weekKey, prevDay, EVENING_KEY, WEEKLY_KEY };

@@ -611,6 +611,11 @@
       "presentation": "native",
       "preserve": "one line per act (opened or already-open PR, lane label, claim comment, claimed label), the stand-down refusal and the PR URL last; exit 0, 1 refused, 3 API error"
     },
+    "tools/ci/orch-launch.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One PREP or REFUSED line per issue then one = orch-launch prep tally; one LAUNCHED/ARCHIVED/NOTIF line per saved result then one = orch-launch digest tally; exit 3 on a refused issue or an unread result"
+    },
     "tools/ci/orch-restore.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -1155,6 +1160,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "train number, outcome and close reason, every car with its head, the CI tally, the gate state and description, each screen/build job's = merge-train lines; exit 3 when it cannot judge"
+    },
+    "tools/ci/sentinel-reconcile.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One PR line per number in the order asked (argv, then --watch-file): head, state, labels, ci=<verdict word>, merged=<ISO|no>; an unreadable PR keeps its line and exit 3; --json rows"
     },
     "tools/ci/pr-line.mjs": {
       "action": "keep-native",

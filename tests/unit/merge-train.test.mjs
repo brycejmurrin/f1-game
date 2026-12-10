@@ -3281,6 +3281,47 @@ test("predecessor removal invalidates cumulative screen verdict even at unchange
   } finally { r.rm(); }
 });
 
+test("RED CARS KEEP THEIR SEAT (#10533): a red car is built on the fold it was screened on, never UNSCREENED_FOLD two runs running", async () => {
+  const { screenOrder, UNSCREENED_FOLD } = await import("../../tools/ci/merge-train.mjs");
+  const r = repo();
+  try {
+    r.g("switch", "-qc", "four", r.base); fs.writeFileSync(path.join(r.dir, "e.txt"), "four\n"); r.g("add", "."); r.g("commit", "-qm", "four");
+    const h4 = r.g("rev-parse", "HEAD"); r.g("switch", "-q", "main");
+    const row = (n, head, created) => pull(n, { head: { sha: head, ref: `claude/x-${n}`, repo: { full_name: REPO } }, created_at: created });
+    // #2 (X) is the OLDEST car and red on any fold (it adds d.txt); #1 and #4 are green. #4 turns ready after run 1.
+    const X = row(2, r.h2, "2026-12-10T01:00:00Z"), A = row(1, r.h1, "2026-12-10T02:00:00Z"), C = row(4, h4, "2026-12-10T03:00:00Z");
+    const check = ({ cwd }) => (fs.existsSync(path.join(cwd, "d.txt")) ? { ok: false, evidence: "test-helper-ratchets: over" } : { ok: true });
+    // one train run: the screen (carCandidates in the last screen's order, screenFold), then the build from that file
+    const run = (pulls, last) => {
+      const out = [];
+      const sf = screenFold({ tip: r.base, cwd: r.dir, check, prepare: () => ({ ok: true }), out });
+      const screened = foldCars({ base: r.base, cars: carCandidates(pulls, { order: screenOrder(last) }).cars, cwd: r.dir, accept: sf.accept });
+      sf.cleanup();
+      const text = JSON.stringify({ tip: r.base, cars: out });
+      const build = foldCars({ base: r.base, cars: carCandidates(pulls, { order: screenOrder(text) }).cars, cwd: r.dir, accept: screenAccept(readScreen(text)) });
+      return { text, out, screened, build };
+    };
+    const one = run([X, A], null);
+    assert.deepEqual(one.out.map((v) => [v.pr, v.ok]), [[2, false], [1, true]], "run 1: X oldest, measured red on the base");
+    // run 2: #4 is new, so the screen seats X where the last screen did; the build must seat it there too
+    const two = run([X, A, C], one.text);
+    const xRow = two.out.find((v) => v.pr === 2);
+    assert.equal(xRow.ok, false);
+    assert.equal(xRow.parent, r.g("rev-parse", `${r.base}^{tree}`), "the screen measured X on the base");
+    for (const [n, res] of [[1, one], [2, two]]) {
+      assert.deepEqual(res.build.cars.map((c) => c.pr), res.screened.cars.map((c) => c.pr), `run ${n}: the build folds the screen's cars`);
+      const dx = res.build.dropped.find((d) => d.pr === 2);
+      assert.ok(dx && !dx.why.startsWith(UNSCREENED_FOLD), `run ${n}: X carries its screen verdict, not "${dx?.why}"`);
+      assert.equal(dx.why, "red alone on the fold (screen on " + r.base.slice(0, 8) + "): test-helper-ratchets: over");
+    }
+    assert.deepEqual(two.build.cars.map((c) => c.pr), [1, 4]);
+    // the seat is what matters: the old green-only order put X after #4, a fold the screen never measured
+    const greenOnly = two.out.filter((v) => v.ok).map((v) => `${v.pr}@${v.head}`);
+    const old = foldCars({ base: r.base, cars: carCandidates([X, A, C], { order: greenOnly }).cars, cwd: r.dir, accept: screenAccept(readScreen(two.text)) });
+    assert.ok(old.dropped.find((d) => d.pr === 2).why.startsWith(UNSCREENED_FOLD), "pre-#10533 seat: the starving refusal");
+  } finally { r.rm(); }
+});
+
 test("FOLD IDENTITY: a tree-equivalent base (another commit, the same tree) is the same fold; its verdicts hold", () => {
   const r = repo();
   try {

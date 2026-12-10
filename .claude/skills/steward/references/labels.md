@@ -88,10 +88,10 @@ another output, and the brief wins. Default, D-059 (2026-11-26):
    docs PR unless the brief names one (Bryce, 2026-11-25).
 2. **Hand each row off**: a `batch` issue of at most 3 members (one area or the same files), or a single typed issue;
    a row only Bryce can settle goes to the ONE rolling "Bryce decisions" issue (`needs-decision`), a device check to
-   the ONE rolling "Device checks" issue (`phone`); else drop it with a one-line reason. `Files (OWNED):` lists every
-   `tests/` file reading a name the batch changes or removes (`grep -rlw <name> tests/`) and `tools/` reader it keeps.
-3. **Close the staging issue** once every row is handed off, not when built; the closing comment is the row ledger
-   (row → PR or issue, or "dropped: reason").
+   the ONE rolling "Device checks" issue #7149 (`phone`; PAUSED: rows recorded, none acted on until Bryce's device wave);
+   else drop it. `Files (OWNED):` lists every `tests/` file reading a name the batch changes or removes
+   (`grep -rlw <name> tests/`) and `tools/` reader it keeps.
+3. **Close the staging issue** once every row is handed off, not when built; the closing comment is the row ledger (row → PR or issue, or "dropped: reason").
 4. **Intake pause:** while 30 or more `batch` issues are open, no new hunt, survey or plan session starts; a running
    one files its staging issue and parks rows in it rather than opening more batches.
 

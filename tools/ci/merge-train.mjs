@@ -243,13 +243,18 @@ export function carCandidates(pulls, { exclude = new Set(), solo = new Map(), st
  * the last screen had measured (run 48122827504: #9343 and #9350 sorted first, so all 13 folds were measured again,
  * 733 s). Of 227 green folds measured on 12-08, 38 missed the memo for this reason alone. So within one tier (priority,
  * then starved: the starvation bound is unchanged) the cars the last screen measured GREEN at their current head keep
- * that screen's order, and the other cars follow, oldest first. A red verdict is left out of the order: that car was
- * dropped from the fold, so it never was a parent of a later fold. The build takes the order from the screen file it
- * builds from, so it folds the cars in the order the screen measured them (screenAccept's verdicts are per fold). */
-/** The fold order a screen file records: its green cars' `pr@head`, in fold order ([] when unreadable). Pure. */
+ * that screen's order, and the other cars follow, oldest first. The build takes the order from the screen file it
+ * builds from, so it folds the cars in the order the screen measured them (screenAccept's verdicts are per fold).
+ * RED CARS KEEP THEIR SEAT (#10533, 2026-12-10). A red car was left out of the order (it was dropped from the fold, so
+ * it never was a parent of a later fold), so the build seated it after every green car while the screen had measured
+ * it among them: #10420 (red alone on the tip, test-helper-ratchets) was screened after #10481,#10487 (fold 29ff7ee0)
+ * and built after all 7 greens (fc2f6d57), so four trains read "not screened on this fold" and never told it its red.
+ * A red row is no parent of any fold, so its seat changes no other car's fold: every measured car keeps its seat. */
+/** The fold order a screen file records: every measured car's `pr@head`, green or red, in fold order ([] when
+ *  unreadable). Pure. */
 export function screenOrder(text) {
   const s = typeof text === "string" || text == null ? readScreen(text) : text;
-  return [...new Set((s?.cars || []).filter((c) => c.ok).map((c) => `${c.pr}@${c.head}`))]; // a car may hold rows on two folds
+  return [...new Set((s?.cars || []).map((c) => `${c.pr}@${c.head}`))]; // a car may hold rows on two folds: its first seat
 }
 
 /* EVERY CANDIDATE NAMED (#7916 m6, #7517 phase 7, Bryce D5 A). The body listed only the cars a fold dropped, so a

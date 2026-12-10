@@ -150,11 +150,14 @@ const STEER_MIGRATIONS = [
 ];
 
 
+// Boot and LOAD SETTINGS read a stamp alike: "5" is schema 5 (#10473, #10500).
+const numericStamp = (raw) => (typeof raw === "string" && /^\s*\d+\s*$/.test(raw) ? Number(raw) : raw);
 // LOAD SETTINGS (js/ui/settings-export.js) runs the same ladder over a FILE's steering values (#5004): a file saved
 // at schema 2 carries a v2 PACE notch that means 0.750 there and 0.527 on today's grid. Pure: the input is copied,
 // only keys the file carries are rewritten, and a file at (or past) STEER_SCHEMA comes back unchanged.
 function migrateValues(from, values) {
   const out = Object.assign({}, values);
+  from = numericStamp(from);
   if (!(Number.isInteger(from) && from >= 1 && from < STEER_SCHEMA)) return out;
   const has = (k) => Object.prototype.hasOwnProperty.call(out, k) && out[k] !== null && out[k] !== undefined;
   const st = { get: (k, d) => (has(k) ? out[k] : d), set: (k, v) => { if (has(k)) out[k] = v; }, has };
@@ -595,9 +598,8 @@ function refreshMacros() {
 }
 
 function migrateSteerStore() {
-  // "5" is schema 5 (#10473); another non-integer runs the ladder from v1 (#10226).
-  let raw = store.get("steerSchema", 1);
-  if (typeof raw === "string" && /^\s*\d+\s*$/.test(raw)) raw = Number(raw);
+  // Another non-integer stamp runs the ladder from v1 (#10226).
+  const raw = numericStamp(store.get("steerSchema", 1));
   const from = Number.isInteger(raw) ? raw : 1;
   if (from >= STEER_SCHEMA) return;
   for (const step of STEER_MIGRATIONS) if (from < step.to) step.apply(store);

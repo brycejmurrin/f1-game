@@ -1503,6 +1503,19 @@ test("a frozen ctx clock keeps the wastegate pullT flat (F-E6)", async () => {
   assert.deepEqual(seen, [before, before]);
 });
 
+test("an advancing ctx clock banks the wastegate pullT in seconds (#10500)", async () => {
+  const { GameAudio: A, release, ctxTime, ctx } = boot();
+  A.init();
+  await release();
+  A.startEngine();
+  ctx.state = "running";
+  ctxTime(0.05); A.setEngine(0.8, 0, false, 0.7, 5, { ax: 10 });
+  const before = A.probe.wastegateState().pullT;
+  for (let i = 0; i < 20; i++) { ctxTime(0.05); A.setEngine(0.8, 0, false, 0.7, 5, { ax: 10 }); }
+  const banked = A.probe.wastegateState().pullT - before;
+  assert.ok(Math.abs(banked - 1) < 0.01, `20 frames of 50 ms bank 1 s of pull, got ${banked}`);
+});
+
 test("the wastegate dumps once per lift, and only after a real pull", async () => {
   const { GameAudio: A, release, ctxTime } = boot();
   A.init();
@@ -2827,6 +2840,30 @@ async function idleRig(search) {
   return { ...b, ...mods, all, unplugs, plugs, pans, menu };
 }
 
+test("the init idle unplugs the pass-by and ERS layers and the first startEngine plugs each back (#10500)", async () => {
+  const b = boot();
+  const all = [];
+  for (const k of Object.keys(b.ctx)) {
+    if (!k.startsWith("create") || typeof b.ctx[k] !== "function" || k === "createBuffer") continue;
+    const make = b.ctx[k];
+    b.ctx[k] = (...a) => { const n = make(...a); all.push(n); return n; };
+  }
+  for (const file of ["js/physics/consts.js", "js/audio/ers-layer.js", "js/audio/rivals.js", "js/audio/crowd.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8").replace(/^const\b/gm, "var"), b.vctx, { filename: absSrc(file) });
+  const { RivalAudio } = vm.runInContext("({ RivalAudio })", b.vctx);
+  b.GameAudio.init();
+  await b.release();
+  const pans = RivalAudio._test.passByVoices().map((v) => v.pan);
+  assert.equal(pans.length, 4, "precondition: four pass-by voices");
+  const links = pans.map((p) => p.connections.length);
+  for (const p of pans) assert.equal(p.unplugs, 1, "the engine is off at ctx creation: each panner idles");
+  const u0 = all.reduce((s, n) => s + n.unplugs, 0);
+  assert.equal(u0, 8, "4 pass-by panners + 4 ERS gains idle at init");
+  b.GameAudio.startEngine();
+  pans.forEach((p, i) => assert.equal(p.connections.length, links[i] + 1, "startEngine plugs each panner back"));
+  assert.equal(all.reduce((s, n) => s + n.unplugs, 0), u0, "and unplugs nothing more");
+});
+
 test("?lab=noAudioIdle leaves the layer graph plugged in through a menu cycle", async () => {
   const sig = (r) => r.all.map((n) => n.kind + ":" + n.connections.length + ":" + n.unplugs).join(",");
   const runs = [];
@@ -2864,7 +2901,8 @@ test("by default (#5053) the rival, crowd and ERS outputs unplug in menus and co
   const p0off = off.plugs(), p0on = on.plugs();
   off.GameAudio.startEngine(); on.GameAudio.startEngine();
   assert.equal((on.plugs() - p0on) - (off.plugs() - p0off), 13, "race entry plugs the same 13 outputs back");
-  assert.equal(on.all.length - nOn, off.all.length - nOff, "race entry creates no extra node (nothing is rebuilt)");  const bus = on.pans()[0].connections[0];
+  assert.equal(on.all.length - nOn, off.all.length - nOff, "race entry creates no extra node (nothing is rebuilt)");
+  const bus = on.pans()[0].connections[0];
   for (const p of on.pans()) {
     assert.equal(p.connections.length, 3, "each panner is connected again (attach, first race entry after the init idle, second race entry; the fake disconnect keeps the list)");
     assert.equal(p.connections[1], bus, "…to the same bus");
@@ -2881,14 +2919,15 @@ test("by default (#5053) the rival, crowd and ERS outputs unplug in menus and co
 
 test("audio idle: a resume inside the fade window never unplugs anything", async () => {
   const on = await idleRig(null);
-  const u0 = on.unplugs();
+  // Counted from here: the init idle (F-E1) already unplugged the pool once before the first race.
+  // (A total over every node is no use: stopEngine's own voice teardown disconnects nodes too.)
+  const pan0 = on.pans().reduce((s, p) => s + p.unplugs, 0);
   on.GameAudio.stopEngine();
   on.GameAudio.startEngine();       // back in the race before the 500 ms timer
   on.ctx.currentTime += 1;
   on.flushTimers();                 // the stale idle timer fires with the engine on
-  assert.equal(on.pans().reduce((s, p) => s + p.unplugs, 0), 4, "the pass-by pool is unplugged only by the init idle, not the stale timer");
+  assert.equal(on.pans().reduce((s, p) => s + p.unplugs, 0) - pan0, 0, "the stale timer unplugs no pass-by panner");
   assert.equal(on.CrowdAudio.inspect().bedGain.unplugs, 0, "the crowd bed stays plugged in");
-  assert.ok(on.unplugs() >= u0);
 });
 
 // ── audit W19 (2026-11-09) ──────────────────────────────────────────────────

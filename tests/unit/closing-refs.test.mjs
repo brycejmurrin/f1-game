@@ -136,7 +136,7 @@ test("reviewWarning: a lane:cursor js/ diff with no review: item warns; with one
   assert.deepEqual(reviewWarning(9, prOf("lane:cursor", true), files("js/roster.js")), []);
   assert.deepEqual(reviewWarning(9, prOf("lane:claude", false), files("js/roster.js")), []);
   assert.deepEqual(reviewWarning(9, prOf("lane:codex", false), files("tools/ci/ship-pr.mjs")), []);
-  assert.equal(reviewWarning(9, prOf("lane:codex", false), files("sw.js", "index.html", "css/a11y-loading.css", "css/appearance-studio.css")).length, 1);
+  assert.equal(reviewWarning(9, prOf("lane:codex", false), files("sw.js", "index.html", "css/loading.css", "css/appearance-studio.css")).length, 1);
   assert.equal(reviewWarning(9, prOf("lane:codex", false), null).length, 1, "an unreadable list says so");
 });
 

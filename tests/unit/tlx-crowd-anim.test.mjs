@@ -121,11 +121,12 @@ test("the crowd program: its own key, the FABRIC branch, the instance axes and a
 test("crowdMat: the fraction decodes to its part and facing exactly as the vertex stage reads it", () => {
   const sb = { Math, Number, Array, Object, Float32Array, Float64Array, Uint8Array, String, Infinity, Log: { info() {}, warn() {} } };
   vm.createContext(sb);
+  vm.runInContext(read("js/render/shared/vertex-pack.js") + "\nthis.VertexPack = VertexPack;", sb, { filename: absSrc("js/render/shared/vertex-pack.js") });
   vm.runInContext(read("js/track/scenery/detail.js") + "\nthis.TrackDetail = TrackDetail;", sb);
-  const TD = sb.TrackDetail;
+  const TD = sb.TrackDetail, MS = sb.VertexPack.MAT_SCALE;
   for (const f of [1, -1]) for (let part = 0; part < 3; part++) {
-    // GLX stores the id as a USHORT over MAT_SCALE 85 (glsl-lit.js): decode the quantized value too
-    for (const v of [TD.crowdMat(7, part, f), Math.round(TD.crowdMat(7, part, f) / 85 * 65535) / 65535 * 85]) {
+    // GLX stores the id as a USHORT over VertexPack.MAT_SCALE (glsl-lit.js): decode the quantized value too
+    for (const v of [TD.crowdMat(7, part, f), Math.round(TD.crowdMat(7, part, f) / MS * 65535) / 65535 * MS]) {
       const id = Math.floor(v + 0.5), fr = Math.min(1, Math.max(0, v - id)), neg = fr > 0.18;
       assert.equal(id, 7, "every backend rounds to FABRIC");
       assert.equal(Math.floor((fr - (neg ? 0.2 : 0) - 0.02) / 0.06 + 0.5), part);

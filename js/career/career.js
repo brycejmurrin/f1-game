@@ -107,7 +107,10 @@ const FLAVOURS = ["driver", "myteam"];
 const flavourIn = (f) => (f === "myteam" ? "myteam" : "driver");
 const slotKey = (f, i) => `career.${flavourIn(f)}.${i | 0}`;
 const slotIn = (i) => clamp(i | 0, 0, SLOTS - 1);
-const scored = (c) => (c.classified != null ? !!c.classified : !c.retired);
+// THE scoring predicate (#10580): classified (or, unstamped, not retired) and
+// not disqualified. settleRound's prize/points, the objectives, the season
+// table, the experience sheet and the ceremony podium all read this one gate.
+const scored = (c) => !c.dsq && (c.classified != null ? !!c.classified : !c.retired);
 // The round brief ("clean") and the stored clean fact. A zero cut or penalty
 // is clean; a retired or DSQ car is not.
 const cleanRace = (pl) => !pl.retired && !pl.dsq && !(pl.cuts | 0) && !(pl.penalty | 0);
@@ -1260,8 +1263,8 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
   if (career.results.some((row) => row.r === raced)) return null;
   const pos = order.indexOf(player) + 1;
   const team = teamOf(career.team);
-  // Prize and points need a classified, non-DSQ car.
-  const paid = (c) => scored(c) && !c.dsq;
+  // Prize and points need a classified, non-DSQ car: scored() is that gate.
+  const paid = scored;
   const pts = paid(player) ? (table[pos - 1] || 0) : 0;
   const prize = paid(player) ? prizeFor(pos) : 0;
   // AN OWNER IS NOT ON THE PAYROLL. The guide (career-ui "how the money works")
@@ -1306,8 +1309,7 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
                  + clamp((craft - CRAFT_BASE) * CRAFT_REP, CRAFT_REP_MIN, CRAFT_REP_MAX);
   career.rep = clamp(career.rep + repDelta, 0, 100);
   const dnf = player.retired ? (player.dnf || "mechanical") : null;
-  // paid(), not scored(): a DSQ mate can still be classified, and the sponsor
-  // "double" means both cars banked points — the same gate as matePrize.
+  // The sponsor "double" means both cars banked points — the same gate as matePrize.
   const matePts = mate && paid(mate) ? (table[order.indexOf(mate)] || 0) : 0;
   const dbl = career.flavour === "myteam" && pts > 0 && matePts > 0;
   const cleanRun = cleanRace(player);
