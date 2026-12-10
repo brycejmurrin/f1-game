@@ -2384,20 +2384,22 @@ self.addEventListener("fetch", (event) => {
     // On a miss there is nothing to fall back to, so a timeout race could only
     // FAIL a slow-but-alive request (and drop its late response uncached) — a
     // no-SW page would have loaded it. Ride the network; error only on reject.
-    try {
-      const res = await fetch(req);
-      if (res && res.ok) {
-        // A still or sfx is shown whatever its digest (a CDN edge can lag the deploy's
-        // sw.js); remember() verifies it and files only the bytes the key names.
-        if (assetKey) remember(res);
-        else {
-          await verifyHashedResponse(req, res);
-          remember(res, true);
+    let res;
+    try { res = await fetch(req); } catch (_) { return Response.error(); }   // the network rejected
+    if (res && res.ok) {
+      // A still or sfx is shown whatever its digest (a CDN edge can lag the deploy's
+      // sw.js); remember() verifies it and files only the bytes the key names.
+      if (assetKey) remember(res);
+      else {
+        try { await verifyHashedResponse(req, res); } catch (_) {
+          // A REFUSED HASH IS PERMANENT (#10319): the lazy loader's SRI probe (`&probe=1`)
+          // gets a 409, not the error a dropped connection gives, so it stops retrying.
+          return url.searchParams.has("probe") ? new Response(null, { status: 409, statusText: "Content hash mismatch" }) : Response.error();
         }
+        remember(res, true);
       }
-      return res;
-    } catch (_) { /* network rejected or content hash mismatched */ }
-    return Response.error();
+    }
+    return res;
   })();
   // Keep the write alive without delaying a good response on version.json or
   // CacheStorage. Register synchronously while the fetch event is dispatching.

@@ -175,7 +175,7 @@ function browserAttempt(src, href, sri, opts, onLoad, probe) {
 // AN SRI LOAD THAT FAILED FOR GOOD IS NOT RETRIED (#7683, #7492 P4). onerror cannot
 // tell a 503 from a hash mismatch (a deploy replaced the file under an old key):
 // a retry can cure the first and never the second. Ask once: a network error, a
-// 5xx, 408 or 429 is transient; any other 4xx, or a body that still fails its pin, is permanent. With
+// 5xx, 408 or 429 is transient; any other 4xx (sw.js: 409 on a hash refusal, #10319), or a body that still fails its pin, is permanent. With
 // no fetch (or no digest to compare) a 2xx counts as the mismatch. The probe busts
 // the key as a retry would (a cache-first SW must not answer it), and a probe that
 // hangs past the deadline counts as transient: the load always settles (#2582).

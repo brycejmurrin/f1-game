@@ -233,13 +233,74 @@ test("an SRI load answered 404 is attempted exactly once", async () => {
   assert.equal(r.appended.length, 1);
 });
 
-test("an SRI load that met a 5xx or a dropped connection still runs the retry ladder", async () => {
-  for (const f of [async () => ({ ok: false, status: 503 }), async () => { throw new TypeError("network"); }]) {
-    const r = sriRig(f);
-    assert.equal(await r.ctx.ScriptLoader.create().load(["x.js"], []), false);
-    assert.deepEqual(r.appended.map((el) => el.src), ["x.js?v=t", "x.js?v=t&retry=1", "x.js?v=t&retry=2"],
-      "a transient failure keeps its two cache-busted retries");
-  }
+test("an SRI load that met a 5xx still runs the retry ladder", async () => {
+  const r = sriRig(async () => ({ ok: false, status: 503 }));
+  assert.equal(await r.ctx.ScriptLoader.create().load(["x.js"], []), false);
+  assert.deepEqual(r.appended.map((el) => el.src), ["x.js?v=t", "x.js?v=t&retry=1", "x.js?v=t&retry=2"],
+    "a transient failure keeps its two cache-busted retries");
+});
+
+// #10319 M1: UNDER THE SERVICE WORKER a probe of a hash-keyed URL is answered by sw.js, which refuses
+// bytes that miss the `?v=<12 hex>` key. It used to answer Response.error(), the same rejection a dropped
+// connection gives, so the loader read a stale file as a blip and ran the whole retry ladder. The page's
+// fetch here goes through the REAL sw.js fetch handler; only the network behind it is modelled.
+const ORIGIN = "https://apex.test";
+const swSource = readFileSync(new URL("../../sw.js", import.meta.url), "utf8");
+const sha = async (text) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+function serviceWorker(network) {
+  const listeners = new Map();
+  const caches = {
+    async open() { return { async put() {}, async match() { return undefined; }, async keys() { return []; }, async delete() { return false; } }; },
+    async match() { return undefined; }, async keys() { return []; }, async delete() { return false; }, async has() { return false; },
+  };
+  const self = {
+    location: { origin: ORIGIN, hostname: "apex.test", href: ORIGIN + "/sw.js?v=321" },
+    clients: { async claim() {} }, addEventListener: (type, fn) => listeners.set(type, fn), skipWaiting() {},
+  };
+  vm.runInContext(swSource, vm.createContext({ URL, crypto, AbortController, Request, Response, caches, self, setTimeout, clearTimeout, fetch: network }),
+    { filename: absSrc("sw.js") });
+  // A controlled page's fetch: the worker's respondWith answer, and a network error for Response.error().
+  return async (href, init) => {
+    let answer;
+    listeners.get("fetch")({ request: new Request(ORIGIN + "/" + href, init), respondWith: (p) => { answer = p; }, waitUntil() {} });
+    const res = await answer;
+    if (res.type === "error") throw new TypeError("Failed to fetch");
+    return res;
+  };
+}
+async function workerRig(network) {
+  const pinned = "the pinned build";
+  const key = Buffer.from(await sha(pinned)).toString("hex").slice(0, 12);
+  const sri = "sha256-" + Buffer.from(await sha(pinned)).toString("base64");
+  const r = sriRig(serviceWorker(network), { sri });
+  const map = { tagName: "SCRIPT", type: "application/json", textContent: JSON.stringify({ "x.js": key }) };
+  const byId = r.ctx.document.getElementById;
+  r.ctx.document.getElementById = (id) => (id === "apex-lazy-v" ? map : byId(id));
+  return { ...r, key };
+}
+
+test("under the worker, a hash-refused SRI load falls back after ONE inject and ONE probe", async () => {
+  const asked = [];
+  const r = await workerRig(async (req) => { asked.push(req.url); return new Response("a newer build under the old key", { status: 200 }); });
+  assert.equal(await r.ctx.ScriptLoader.create().load(["x.js"], []), false);
+  assert.deepEqual(r.appended.map((el) => el.src), ["x.js?v=" + r.key], "no retry ladder for bytes the worker refused");
+  assert.deepEqual(r.probes.map((p) => p.href), ["x.js?v=" + r.key + "&probe=1"], "one probe");
+  assert.deepEqual(asked, [ORIGIN + "/x.js?v=" + r.key + "&probe=1"], "the worker fetched the probe once and refused it");
+});
+
+test("the worker's 409 answers only the probe: a plain hash-refused request is still a network error", async () => {
+  const pinned = Buffer.from(await sha("the pinned build")).toString("hex").slice(0, 12);
+  const page = serviceWorker(async () => new Response("a newer build under the old key", { status: 200 }));
+  await assert.rejects(page("x.js?v=" + pinned), TypeError, "a <script>, importScripts or warm() fetch sees no new status");
+  assert.equal((await page("x.js?v=" + pinned + "&probe=1", { cache: "no-store" })).status, 409);
+});
+
+test("under the worker, a true network failure is still transient: the retry ladder runs", async () => {
+  const r = await workerRig(async () => { throw new TypeError("network"); });
+  assert.equal(await r.ctx.ScriptLoader.create().load(["x.js"], []), false);
+  assert.deepEqual(r.appended.map((el) => el.src), ["x.js?v=" + r.key, "x.js?v=" + r.key + "&retry=1", "x.js?v=" + r.key + "&retry=2"],
+    "a dropped connection keeps its two cache-busted retries");
+  assert.equal(r.probes.length, 3, "each failed attempt asks once");
 });
 
 test("an SRI load whose URL now serves the pinned bytes was a dropped transfer: it retries", async () => {
