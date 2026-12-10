@@ -366,3 +366,14 @@ test("normaliseSdp and candidateLines (moved from NetHandshake / lobby, #7929)",
   assert.deepEqual(c, ["a=candidate:1 1 udp 1 1.2.3.4 5 typ host"]);
   assert.deepEqual(NetSdp.candidateLines(undefined), []);
 });
+
+// #10163 m3: pack() caps at MAX_CANDS (8); unpack must not decode a hostile
+// count of 255 into 255 candidate lines.
+test("a candidate count of 255 decodes at most 8 candidates", () => {
+  const b = [1, 0, 255, ...new Array(32).fill(0xab), 1, 0x61, 1, 0x62];
+  for (let i = 0; i < 255; i++) b.push(1, 8, 8, i >> 8, i & 0xff, 0x13, 0x88);
+  const sdp = NetSdp.unpack(new Uint8Array(b));
+  assert.ok(sdp, "the first candidates still decode");
+  const lines = sdp.split(/\r?\n/).filter((l) => l.startsWith("a=candidate:"));
+  assert.equal(lines.length, 8);
+});

@@ -377,10 +377,10 @@ test("the flank squash table still matches the cover Car3D actually builds", () 
   // table can only check the rows that are there, and the row that is MISSING
   // is the bug — it falls back to `standard` and squishes that cover's marks by
   // the very amount this table exists to correct. `high` shipped missing.
-  assert.deepEqual(Object.keys(A.LT.FLANK_H).sort(), Array.from(M.Car3D.SPINE_HEIGHT_IDS).sort(),
+  assert.deepEqual(Object.keys(A.LT._t.FLANK_H).sort(), Array.from(M.Car3D.SPINE_HEIGHT_IDS).sort(),
                    "every spine height needs a measured flank height");
   for (const id of M.Car3D.SPINE_HEIGHT_IDS) {
-    const claimed = A.LT.FLANK_H[id];
+    const claimed = A.LT._t.FLANK_H[id];
     const anchors = M.Car3D.bodyAnchors(parts, team.id, id === "standard" ? null : id);
     const p = M.Car3D.coverProfile(anchors.coverAt(z));
     const real = p.shoulder - p.bottom;
@@ -389,7 +389,7 @@ test("the flank squash table still matches the cover Car3D actually builds", () 
   }
   // …and the squash it yields is the ratio that makes a metre square a pixel
   // square, so a region resize cannot quietly un-square the marks either.
-  const sq = (h) => (R.w / FLANK.zLen) * (A.LT.FLANK_H[h] / R.h);
+  const sq = (h) => (R.w / FLANK.zLen) * (A.LT._t.FLANK_H[h] / R.h);
   assert.ok(sq("dorsal") > sq("raised") && sq("raised") > sq("standard"),
             "a taller cover is a taller band, so its marks are drawn wider");
 });
@@ -575,35 +575,35 @@ test("spineHeight lifts the cover crown top-only and leaves the fin top alone", 
 // so a grey hatch never sits through the number — same vertex count, moved.
 test("spineSide paints the flank band on pick only, and clears the service panels from under it", () => {
   assert.deepEqual(Array.from(A.LT.SPINE_SIDE_IDS), ["none", "number", "logo", "code", "plate", "wordmark", "duo", "ribbon", "lockup", "title", "emblem", "band", "sash", "slash", "rake", "shoulder", "starfield"]);
-  assert.ok(A.LT.FLANK_MARK.v < 0.48 && A.LT.FLANK_MARK.v > 0.30,
+  assert.ok(A.LT._t.FLANK_MARK.v < 0.48 && A.LT._t.FLANK_MARK.v > 0.30,
             "flank marks sit in the upper half (0.56 sat in the sidepod; 0.42 with the old tall box clipped the crease)");
-  assert.ok(A.LT.FLANK_MARK.v - A.LT.FLANK_MARK.halfH > 0.08,
+  assert.ok(A.LT._t.FLANK_MARK.v - A.LT._t.FLANK_MARK.halfH > 0.08,
             "the mark box clears the shoulder crease");
-  assert.ok(A.LT.FLANK_MARK.v + A.LT.FLANK_MARK.halfH < 0.72,
+  assert.ok(A.LT._t.FLANK_MARK.v + A.LT._t.FLANK_MARK.halfH < 0.72,
             "the mark box stays above the sidepod line");
-  assert.ok(A.LT.FLANK_MARK.halfW > A.LT.FLANK_MARK.halfH,
+  assert.ok(A.LT._t.FLANK_MARK.halfW > A.LT._t.FLANK_MARK.halfH,
             "the box is wider than tall — flankSquash corrects the along/down anisotropy, it does not reshape the box");
-  assert.equal(typeof A.LT.flankMarkStation, "function", "flankMarkStation is exported");
+  assert.equal(typeof A.LT._t.flankMarkStation, "function", "flankMarkStation is exported");
   {
-    const saddle = A.LT.flankMarkStation("saddle", false, "logo");
-    assert.equal(saddle.u, A.LT.FLANK_MARK.uOnSaddle, "saddle+logo u centres on the white shoulder");
-    assert.equal(saddle.v, A.LT.FLANK_MARK.vOnSaddle, "saddle+logo v centres on the white shoulder");
-    const wrap = A.LT.flankMarkStation("wrap", true, "none");
-    assert.equal(wrap.u, A.LT.FLANK_MARK.uOnCrown, "wrap flank fill uses the crown u");
-    assert.equal(wrap.v, A.LT.FLANK_MARK.v, "wrap flank fill uses the default v");
-    const plain = A.LT.flankMarkStation("logo", false, "none");
-    assert.equal(plain.u, A.LT.FLANK_MARK.u, "default station u is mid-band");
-    assert.equal(plain.v, A.LT.FLANK_MARK.v, "default station v is mid-band");
+    const saddle = A.LT._t.flankMarkStation("saddle", false, "logo");
+    assert.equal(saddle.u, A.LT._t.FLANK_MARK.uOnSaddle, "saddle+logo u centres on the white shoulder");
+    assert.equal(saddle.v, A.LT._t.FLANK_MARK.vOnSaddle, "saddle+logo v centres on the white shoulder");
+    const wrap = A.LT._t.flankMarkStation("wrap", true, "none");
+    assert.equal(wrap.u, A.LT._t.FLANK_MARK.uOnCrown, "wrap flank fill uses the crown u");
+    assert.equal(wrap.v, A.LT._t.FLANK_MARK.v, "wrap flank fill uses the default v");
+    const plain = A.LT._t.flankMarkStation("logo", false, "none");
+    assert.equal(plain.u, A.LT._t.FLANK_MARK.u, "default station u is mid-band");
+    assert.equal(plain.v, A.LT._t.FLANK_MARK.v, "default station v is mid-band");
   }
-  assert.ok(A.LT.FLANK_MARK.vOnSaddle < A.LT.FLANK_MARK.v,
+  assert.ok(A.LT._t.FLANK_MARK.vOnSaddle < A.LT._t.FLANK_MARK.v,
             "saddle station sits higher (closer to crease) than the default");
   // …and the station a crown design pushes it to has to fit BETWEEN the sun and
   // the rear tyre. The box is measured in region HEIGHTS, so its half-width
   // along the flank is halfW scaled by the region's own aspect.
-  const halfU = A.LT.FLANK_MARK.halfW * R.spineSide.h / R.spineSide.w;
-  assert.ok(A.LT.FLANK_MARK.uOnCrown - halfU > 0.15,
+  const halfU = A.LT._t.FLANK_MARK.halfW * R.spineSide.h / R.spineSide.w;
+  assert.ok(A.LT._t.FLANK_MARK.uOnCrown - halfU > 0.15,
             "the mark's leading edge clears the wrap's sun (it reaches u 0.216 at the crease)");
-  assert.ok(A.LT.FLANK_MARK.uOnCrown + halfU <= A.LT.FLANK_SEEN,
+  assert.ok(A.LT._t.FLANK_MARK.uOnCrown + halfU <= A.LT.FLANK_SEEN,
             "…and its trailing edge stays in front of the rear tyre");
   assert.equal(opsIn(A.paint("ferrari", BASE), R.spineSide).length, 0, "the shipped atlas paints the flank band");
   const texts = (liv) => opsIn(A.paint("ferrari", { ...BASE, ...liv }), R.spineSide)

@@ -61,6 +61,15 @@ const NetIce = (function () {
     let fetchingIce = null;
     let activeTurnApi = null;
     let turnApiVersion = 0;
+    // An entry's `urls` is a string or an array of strings, per RTCIceServer.
+    // A truthy check let `urls:[["turn:x"]]` through, and hasRelay()'s regex
+    // coerced the nested array into a relay that does not exist (#10163 m2).
+    const isUrl = (u) => typeof u === "string" && u.length > 0;
+    function validEntry(e) {
+      if (!e || typeof e !== "object") return false;
+      const u = e.urls;
+      return isUrl(u) || (Array.isArray(u) && u.length > 0 && u.every(isUrl));
+    }
     function configuredTurnApi() {
       let url = null;
       try { url = localStorage.getItem("apex26.turnApi"); } catch (e) { /* storage blocked (private mode): stay STUN-only */ }
@@ -117,7 +126,7 @@ const NetIce = (function () {
           // without `urls` throws there, and the throw brick-walls every
           // connection attempt for as long as the fetch stays cached (55 min).
           // The two localStorage-sourced lists already validate per entry.
-          const list = Array.isArray(raw) ? raw.filter((e) => e && e.urls) : null;
+          const list = Array.isArray(raw) ? raw.filter(validEntry) : null;
           if (version === turnApiVersion && Array.isArray(list) && list.length) {
             fetchedIce = list;
             fetchedIceAt = Date.now();
@@ -251,7 +260,7 @@ const NetIce = (function () {
         const raw = localStorage.getItem("apex26.turn");
         if (!raw) return null;
         const cfg = JSON.parse(raw);
-        return cfg && cfg.urls ? cfg : null;
+        return validEntry(cfg) ? cfg : null;
       } catch (e) { return null; }
     }
 
@@ -288,9 +297,14 @@ const NetIce = (function () {
 
     // rtc() calls this when a fetched entry makes the constructor throw.
     // The next prefetch replaces the list; a retry in the same call is STUN-only.
+    // Bump the version and clear the in-flight handle: a fetch already running
+    // would otherwise pass its version guard and reinstall the dropped list
+    // (#10163 m1). Same reset syncTurnApi() does on an endpoint change.
     function dropFetched() {
+      turnApiVersion++;
       fetchedIce = null;
       fetchedIceAt = 0;
+      fetchingIce = null;
     }
 
     return { STUN, prefetchIce, iceServers, hasRelay, relayOnly, turnFromStore, dropFetched };

@@ -116,6 +116,8 @@ ROLE: <worker | hunter | reviewer | …>
 ASK (Bryce's words, <time>): "<quote>"
 TASK: <the one unit; what a player or an agent would see when it is done>
 FIRST STEP: <hunt, review, audit, verify or read-only roles only: brief.mjs prints its caller-count line here>
+MODEL: <model> — <modelWhy> (only when not inherited; SKILL.md §Model choice)
+ESCALATE: <a SYNC's role-row line, or, below Opus, brief.mjs MODEL_ESCALATE>
 EVIDENCE: <the measurement or repro, its command, the precedent PR to copy; name JS symbols as apex-lsp calls, e.g. `lsp_callers Tracks.curvature`>
 STATE: head <sha> at <time>; open PRs that touch the same paths (shared, not a blocker: D-033): <list>; decisions already made: <comment URLs>
 PROFILE: (phone UI only) newest `tests/data/settings-live-export-*.json`, dated <date>; quote it, do not trust a number in this brief over that file [16]
@@ -133,6 +135,7 @@ SUBAGENTS: <the role's row in `.claude/agents/README.md` §Roles, e.g. "prior-ar
 LAUNCH: (create_session metadata; not part of the sent text)
   env: <role> ("<environment name>") · permission_mode <mode> · tags ["apex:<kind>-<n>"]
   model: inherited (omit create_session model) | sonnet (create_session model)
+  model why: <modelWhy, when the spec carries one>
 ```
 
 ## Decisions

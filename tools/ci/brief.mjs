@@ -24,7 +24,7 @@
 //   [a-z0-9-]+ goes in `slug` or `number`), orchestrator, role, ask, askAt, skills: [names], task, evidence, state,
 //   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+150k",
 //   humanSteps: [lines], tip: { state: "green"|"red"|"paused", sha, note }, report: [moments], subagents,
-//   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, quotaOverride: { words, at },
+//   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, modelWhy (one line; required when model is below or beside Opus and not the role row's), quotaOverride: { words, at },
 //   branch (create_session source_revision), sourceUrl (default REPO_URL; never empty), redFix (CONTINUE PR: it fixes
 //   a red, so admit 0 does not refuse it), admitOverride: { words, at } }.
 // #9189 (from #9173): the LAUNCH block always carries source_url (F4: two workers launched with no repository) and
@@ -37,8 +37,10 @@
 // rate-limit status; at allowed_warning (or rejected) `render` refuses with exit 2 unless the spec carries
 // quotaOverride { words, at }: Bryce's words and time, printed in the LAUNCH block. Opt-in: without the flag or the
 // variable nothing is read and nothing blocks (Bryce, 2026-12-04 00:05Z: "Keep current pace"). `model` prints in the
-// LAUNCH block (create_session `model`): default inherited; only sentinel, doc and triage roles (MODEL_ROLE_RE) may
-// set a cheaper one (117 of 131 launches inherited Opus).
+// LAUNCH block (create_session `model`): default inherited; the orchestrator may pick any MODELS entry for any role
+// (Bryce 2026-12-10, #10182, D-row in docs/DECISIONS.md), but a pick that is not Opus-tier and not the role row's own
+// model needs a one-line `modelWhy` (needsModelWhy). The sent brief then carries `MODEL: <model> — <why>`, and a launch
+// below Opus an `ESCALATE:` line (MODEL_ESCALATE). Which model fits which task: skill `dispatcher` §Model choice.
 // `render` prints the brief (the text to send), a blank line, then a `LAUNCH:` block: the create_session metadata
 // (env, permission mode, tags, model, source_url, extra_allowed_tools), which is not part of the sent text (#7472).
 // Launches measured 2026-12-03 (131 briefs) set the rules below. LINE 1 is BRIEF_HEADER: the harness delivers a brief
@@ -178,11 +180,26 @@ export const REQUIRED = Object.freeze([
   ["MESSAGE ME ONLY WHEN:", /^MESSAGE ME ONLY WHEN:\s*\S/m],
 ]);
 
-/** Roles that may launch on a cheaper model than the inherited one (#8502 item 10; .claude/agents/README.md). */
-export const MODEL_ROLE_RE = /sentinel|\bdoc|triage|\bsync\b/i;
-export const MODELS = Object.freeze(["inherited", "opus", "sonnet", "haiku"]);
+/** The models a launch may name (or a `claude-…` id); any role may take any of them (#10182; skill `dispatcher` §Model
+ *  choice says which fits which task). */
+export const MODELS = Object.freeze(["inherited", "opus", "sonnet", "haiku", "fable"]);
 /** The model a launch passes to create_session: the spec's, else its role row's (`sync`: sonnet), else inherited. Pure. */
 export const modelOf = (s, env = null) => String(s.model || env?.model || "inherited").trim();
+/** Opus-tier: the inherited model (the orchestrator's own, Opus) or an explicit opus. Pure. */
+export const isOpusTier = (model) => model === "inherited" || /opus/.test(String(model));
+/** Below Opus: a sonnet or haiku launch (or such a claude-… id); fable is unmeasured, not ranked (#10182). Pure. */
+export const isBelowOpus = (model) => /sonnet|haiku/.test(String(model));
+/** A pick that needs a spec `modelWhy`: not Opus-tier and not the role row's own model (#10182 m1). Pure. */
+export const needsModelWhy = (s, env = null) => { const m = modelOf(s, env); return !isOpusTier(m) && m !== env?.model; };
+/** The sent brief's ESCALATE line for a launch below Opus with no role-row escalation of its own (#10182 m1). */
+export const MODEL_ESCALATE = "you run below Opus: at a STOP, a second red on the same test, or a hook or classifier denial, push nothing more; hand back to the orchestrator (send_message `HANDBACK #<n> <why>`) for a relaunch on the inherited model";
+/** The sent brief's `MODEL: <model> — <why>` line (null on inherited): the worker knows its tier. Pure. */
+export function modelLine(s, env = null) {
+  const m = modelOf(s, env);
+  if (m === "inherited") return null;
+  const why = String(s.modelWhy || "").trim() || (m === env?.model ? `the ${env.role} role's model (tests/data/fleet-roles.json)` : "");
+  return `MODEL: ${m}${why ? ` — ${why}` : ""}`;
+}
 /** A spec's environment role: `env`, else `sync` for a SYNC launch, else `worker`. */
 export const envRoleOf = (s) => s.env || (s.kind === "SYNC" ? "sync" : "worker");
 /** A role to its environment, as lib/roles.mjs resolveRole, except a row with `env` (the `sync` role, #8584 B1) runs
@@ -416,7 +433,8 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   const roleRow = roleEnv(envRoleOf(s), roles);
   const model = modelOf(s, roleRow);
   if (!MODELS.includes(model) && !/^claude-[a-z0-9.-]+$/.test(model)) p.push(`model must be one of ${MODELS.join(" | ")} or a claude-… id`);
-  else if (!["inherited", "opus"].includes(model) && !/opus/.test(model) && !MODEL_ROLE_RE.test(String(s.role || "")) && model !== roleRow?.model) p.push(`model "${model}": only a sentinel, doc or triage role may launch on a cheaper model (the default stays inherited)`);
+  else if (needsModelWhy(s, roleRow) && !String(s.modelWhy || "").trim()) p.push(`model "${model}" needs modelWhy: one line on why this task fits ${model} (skill dispatcher §Model choice; the default stays inherited)`);
+  if (s.modelWhy != null && (typeof s.modelWhy !== "string" || /\n/.test(s.modelWhy))) p.push("modelWhy must be one line of text");
   for (const k of ["quotaOverride", "admitOverride"]) if (s[k] != null && (typeof s[k] !== "object" || !String(s[k].words || "").trim() || !String(s[k].at || "").trim())) p.push(`${k} must quote Bryce: { "words": "<his words>", "at": "<time>" }`);
   if (s.redFix != null && (typeof s.redFix !== "boolean" || (s.redFix && s.kind !== "CONTINUE PR"))) p.push("redFix must be true or false, and true only on a CONTINUE PR that fixes a red");
   if ("sourceUrl" in s && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(String(s.sourceUrl ?? ""))) p.push(`sourceUrl must be a GitHub repository URL (default ${REPO_URL}); a launch without one has no checkout (#9189 F4)`);
@@ -505,7 +523,8 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(countFirst(s) ? [countFirstLine(s)] : []),
     ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [`ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, post exactly \`${adoptLine(s.number, "<host>:<your session id>", s.head || "<head sha7>")}\` (ADOPT_RE reads the owner right after the dash, the sha after the owner)`] : []),
     ...(s.kind === "SYNC" ? [STANDING_LINE] : []),
-    ...(env.escalate ? [`ESCALATE: ${env.escalate}`] : []),
+    ...(modelLine(s, env) ? [modelLine(s, env)] : []),
+    ...(env.escalate ? [`ESCALATE: ${env.escalate}`] : isBelowOpus(modelOf(s, env)) ? [`ESCALATE: ${MODEL_ESCALATE}`] : []),
     ...(s.evidence ? [`EVIDENCE: ${s.evidence}`] : []),
     ...(s.state ? [`STATE: ${s.state}`] : []),
     ...(s.profile ? [`PROFILE: ${s.profile}`] : []),
@@ -532,6 +551,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     "LAUNCH: (create_session metadata; not part of the sent text)",
     `  env: ${env.role} ("${env.name}") · permission_mode ${s.permissionMode || env.permissionMode} · tags ["${sessionTag(s.kind, specId(s))}"]`,
     `  model: ${modelOf(s, env) === "inherited" ? "inherited (omit create_session model)" : `${modelOf(s, env)} (create_session model)`}`,
+    ...(String(s.modelWhy || "").trim() ? [`  model why: ${String(s.modelWhy).trim()}`] : []),
     `  source_url: ${s.sourceUrl || REPO_URL}${s.branch ? ` · source_revision ${s.branch}` : ""}`,
     `  extra_allowed_tools: ${JSON.stringify(EXTRA_ALLOWED_TOOLS)}`,
     ...(s.quotaOverride ? [`  quota override (Bryce's words, ${s.quotaOverride.at}): "${s.quotaOverride.words}"`] : []),

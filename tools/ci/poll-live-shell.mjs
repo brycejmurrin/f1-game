@@ -67,8 +67,9 @@ export function parseVersionJson(text) {
 
 /**
  * Decide whether one live snapshot is a pass, a wait, or a hard mismatch.
- * Superseded = live build is at least this deploy's build AND this sha is an
- * ancestor of the live apex-sha (AGENTS.md: "Live?" = ancestor of live apex-sha).
+ * Superseded = the live apex-sha is a DISTINCT commit that descends from this sha
+ * (AGENTS.md: "Live?" = ancestor of live apex-sha) AND its build is strictly higher.
+ * The same sha at another build is never supersession (#9710 D3): it waits.
  *
  * @param {{
  *   expectedBuild: number,
@@ -105,7 +106,9 @@ export function evaluateLiveSnapshot({ expectedBuild, expectedSha, version, meta
     return { ok: true, status: "match", live, detail: `live shell carries build ${expectedBuild} and commit ${expectedSha}` };
   }
 
-  if (liveBuild >= expectedBuild && typeof isAncestor === "function" && isAncestor(expectedSha, liveSha)) {
+  // Only a DISTINCT descendant commit at a strictly higher build supersedes (#9710 D3): the same commit at another
+  // build is neither this deploy's bytes nor a newer train, so it waits and the window ends in a red.
+  if (liveSha !== expectedSha && liveBuild > expectedBuild && typeof isAncestor === "function" && isAncestor(expectedSha, liveSha)) {
     return {
       ok: true,
       status: "superseded",
@@ -130,7 +133,7 @@ export function evaluateLiveSnapshot({ expectedBuild, expectedSha, version, meta
     };
   }
 
-  return { ok: false, status: "waiting", live, detail: `live build ${liveBuild} does not yet equal ${expectedBuild}` };
+  return { ok: false, status: "waiting", live, detail: `live sha is this deploy's but build ${liveBuild} ≠ expected ${expectedBuild} (not a supersession)` };
 }
 
 /** Backoff delays (ms): grows from base, capped so the poll fits the job. */

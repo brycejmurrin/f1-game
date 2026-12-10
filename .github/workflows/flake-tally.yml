@@ -14,8 +14,8 @@ name: Flake tally
 # is a PR with an owner and the evidence run (AGENTS.md rule 9).
 #
 # BASE-RED DETECTOR (2026-10-16, CI jobs review): the same job runs every 2 h in
-# `base-red` mode over the failed runs since 1 h before the last SUCCESSFUL
-# base-red run (3 h at least, 24 h at most, 24 h when none is found: GitHub
+# `base-red` mode over the failed runs since 1 h before the last COMPLETE
+# base-red run (its receipt step ran, #9848; 3 h at least, 24 h at most, 24 h when none is found: GitHub
 # drops many 2-hourly cron slots, and a fixed 3 h window left their runs
 # unread) and opens, refreshes or closes ONE issue labelled `base-red` when a
 # spec failed first-try on 3+ unrelated branches (or on 2 including a train).
@@ -72,6 +72,7 @@ jobs:
       # so Pages deploys and Land's gate writes keep the rest. base-red widens its window from its last successful
       # run, and the daily tally reads 2 days, so the next slot reads what this one skipped. `rate_limit` is free.
       - name: Tally the failed runs (daily) or look for a red on the base (every 2 h)
+        id: tally
         env:
           GITHUB_TOKEN: ${{ github.token }}
           DAYS: ${{ inputs.days || '2' }}
@@ -88,3 +89,9 @@ jobs:
           else
             node tools/ci/flake-tally.mjs --events all --days "$DAYS" --propose --issue --work-dir "$RUNNER_TEMP/flake-tally"
           fi
+      # RECEIPT (#9848): the next base-red window starts from the newest run whose exact attempt ran this step. The
+      # tool writes complete=true only after reading the whole window (every run page, job page and log, no cap);
+      # a reserve no-op, an incomplete read and a daily run skip it, so none of them moves the checkpoint.
+      - name: Base-red scan complete (checkpoint receipt)
+        if: steps.tally.outputs.complete == 'true'
+        run: echo "base-red window read in full; the next base-red run measures from this run"

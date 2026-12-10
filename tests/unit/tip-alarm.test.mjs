@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import cp from "node:child_process";
 import { parse as parseYAML } from "yaml";
-import { decide as decideFor, timedOutClean, failingTests, openBulletins, redBody, greenBody, bulletinAuthors, BULLETIN_BOT, WATCHED } from "../../tools/ci/tip-alarm.mjs";
+import { decide as decideFor, timedOutClean, failingTests, openBulletins, redBody, greenBody, bulletinAuthors, BULLETIN_BOT, WATCHED,
+  hasByteProof, PAGES_LIVE_JOB, PAGES_BYTES_STEP } from "../../tools/ci/tip-alarm.mjs";
 
 const DEPLOY = "claude/f1-game-project-26h3ng";
 const REPO = "o/r";
@@ -14,6 +15,10 @@ const SHA = "dc8ebfdc17596d7c2d7fa24fba6fd0a919ae3ce6";
 const run = (o = {}) => ({ id: 45521203604, path: ".github/workflows/ci.yml", event: "schedule", head_branch: DEPLOY, head_repository: { full_name: REPO }, head_sha: SHA,
   conclusion: "failure", html_url: "https://github.com/o/r/actions/runs/45521203604", ...o });
 const pages = (o = {}) => run({ path: ".github/workflows/pages.yml", event: "push", ...o });
+/** A pages.yml attempt's live job; `bytes` is the byte step's conclusion (run 48238213314 is the success shape). */
+const liveJob = (conclusion = "success", bytes = "success") => ({ name: PAGES_LIVE_JOB, conclusion,
+  steps: [{ name: "Poll the live build and commit", conclusion: "success" }, { name: PAGES_BYTES_STEP, conclusion: bytes }] });
+const PROOF = [{ name: "Anything new, and was this exact tree already gated?", conclusion: "success" }, liveJob()];
 const comment = (id, body, at = `2026-11-25T01:0${id % 10}:00Z`, login = BULLETIN_BOT) => ({ id, body, created_at: at, html_url: `u#${id}`, user: { login } });
 
 test("the 2026-11-25 01:00Z red: the scheduled CI run posts a tip-red bulletin (no label: ci.yml)", () => {
@@ -37,7 +42,7 @@ test("a red pages.yml run posts and labels; a second red under an open bulletin 
 
 test("green closes only its own workflow's open red, only from a newer run, and clears the label when no pages red is left", () => {
   const red = comment(5, "tip-red: pages.yml run 10 on dc8ebfdc failure");
-  const g = decide({ run: pages({ id: 20, conclusion: "success" }), deployBranch: DEPLOY, comments: [red], labels: ["deploy:red"] });
+  const g = decide({ run: pages({ id: 20, conclusion: "success" }), deployBranch: DEPLOY, comments: [red], labels: ["deploy:red"], jobs: PROOF });
   assert.deepEqual([g.action, g.label], ["green", "remove"], g.reason);
   assert.equal(decide({ run: pages({ id: 9, conclusion: "success" }), deployBranch: DEPLOY, comments: [red] }).action, "none", "a late green of an older run never closes a newer red");
   assert.equal(decide({ run: pages({ id: 20, conclusion: "success" }), deployBranch: DEPLOY, comments: [red, comment(7, "tip-green: pages.yml run 15 on x passed")] }).action, "none", "already green");
@@ -46,6 +51,32 @@ test("green closes only its own workflow's open red, only from a newer run, and 
   assert.equal(decide({ run: run({ id: 20, conclusion: "success" }), deployBranch: DEPLOY, comments: [red] }).action, "none", "a green CI run never closes a Pages red");
   const ciGreen = decide({ run: run({ id: 20, conclusion: "success" }), deployBranch: DEPLOY, comments: [red, ciRed], labels: ["deploy:red"] });
   assert.deepEqual([ciGreen.action, ciGreen.label], ["green", null], "CI green: its bulletin closes, the Pages label stays");
+});
+
+test("#9710 D1: tip-alarm: a no-op does not close a Pages live verification red; exact byte proof does", () => {
+  const red = comment(5, "tip-red: pages.yml run 10 on dc8ebfdc failure");
+  const green = (jobs) => decide({ run: pages({ id: 48044805297, event: "schedule", conclusion: "success" }), deployBranch: DEPLOY,
+    comments: [red], labels: ["deploy:red"], jobs });
+  // Schedule 48044805297: "Nothing new", every CI, deploy, stage and live job skipped.
+  const noop = [{ name: "Anything new, and was this exact tree already gated?", conclusion: "success" },
+    { name: "Stage and stamp the site", conclusion: "skipped", steps: [] }, { name: PAGES_LIVE_JOB, conclusion: "skipped", steps: [] }];
+  for (const [jobs, why] of [[noop, "a no-op tick"], [[liveJob("success", "skipped")], "a superseded live check (byte step skipped)"],
+    [[liveJob("failure", "failure")], "a failed byte check"], [[], "no jobs read"], [undefined, "jobs unreadable"]]) {
+    const v = green(jobs);
+    assert.deepEqual([v.action, v.label, v.reason], ["none", null,
+      "pages.yml run 48044805297 is green but verified no live bytes (no-op, superseded or byte check skipped): the red of run 10 stands"], why);
+  }
+  const ok = green(PROOF);
+  assert.deepEqual([ok.action, ok.label], ["green", "remove"], ok.reason);
+  assert.equal(hasByteProof(PROOF), true);
+  assert.equal(hasByteProof([{ ...liveJob(), name: "another job" }]), false, "the step must sit in the live job");
+  // The inlined names are pages.yml's (the alarm job checks out this file alone).
+  const liveYml = parseYAML(fs.readFileSync(".github/workflows/pages.yml", "utf8")).jobs["verify-live"];
+  assert.equal(liveYml.name, PAGES_LIVE_JOB);
+  assert.equal(liveYml.steps.filter((st) => st.name === PAGES_BYTES_STEP).length, 1);
+  // Byte proof is a Pages rule only: a scheduled CI green still closes its own red.
+  const ciRed = comment(6, "tip-red: ci.yml run 8 on x failure");
+  assert.equal(decide({ run: run({ id: 20, conclusion: "success" }), deployBranch: DEPLOY, comments: [ciRed] }).action, "green");
 });
 
 test("only the tip's verdicts speak: other branches, dispatched CI, cancels and unknown workflows are silent", () => {
@@ -138,7 +169,7 @@ test("only this repository's runs from their own triggers, and only bulletins fr
   assert.equal(decide({ run: pages({ id: 20, conclusion: "success" }), deployBranch: DEPLOY, comments: [fakeRed], labels: ["deploy:red"] }).action, "none", "nor opens one a green would close");
   const botGreen = comment(7, "tip-green: pages.yml run 15 on x passed", "2026-11-25T02:00:00Z", "someone");
   const red = comment(5, "tip-red: pages.yml run 10 on x failure", "2026-11-25T01:00:00Z");
-  assert.equal(decide({ run: pages({ id: 20, conclusion: "success" }), deployBranch: DEPLOY, comments: [red, botGreen] }).action, "green", "nor closes the open red");
+  assert.equal(decide({ run: pages({ id: 20, conclusion: "success" }), deployBranch: DEPLOY, comments: [red, botGreen], jobs: PROOF }).action, "green", "nor closes the open red");
 });
 
 test("tip-sweep.yml (#7907): the verdict is the `sweep <group>` jobs, never the run's own conclusion", () => {

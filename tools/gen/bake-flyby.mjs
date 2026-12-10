@@ -153,6 +153,12 @@ export function parseBlob(raw) {
   return list;
 }
 
+/** The optional shot keys the solver reads (roll: pit roll-out, sway, when),
+ *  in this order; FlybyEditor.toBlob emits the same ones (#10151 m2), so a
+ *  copy-and-bake keeps them. */
+export const EXTRA_KEYS = ["roll", "sway", "when"];
+const extras = (s) => EXTRA_KEYS.filter((k) => s[k] !== undefined).map((k) => `, ${k}: ${JSON.stringify(s[k])}`).join("");
+
 /** The literal, formatted the way flyby-shots-data.js writes it by hand. */
 export function render(list, notes) {
   const pose = (p) => JSON.stringify(p);
@@ -161,7 +167,7 @@ export function render(list, notes) {
   const body = list.map((s) =>
     lines(n[s.id] && n[s.id].lead) +
     "    {\n" +
-    `      id: ${JSON.stringify(s.id)}, dur: ${s.dur}, ease: ${JSON.stringify(s.ease)},\n` +
+    `      id: ${JSON.stringify(s.id)}, dur: ${s.dur}, ease: ${JSON.stringify(s.ease)}${extras(s)},\n` +
     lines(n[s.id] && n[s.id].inner) +
     `      eye: [${pose(s.eye[0])},\n            ${pose(s.eye[1])}],\n` +
     `      look: [${pose(s.look[0])},\n             ${pose(s.look[1])}],\n` +

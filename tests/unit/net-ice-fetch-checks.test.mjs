@@ -54,3 +54,30 @@ test("an http loopback credentials endpoint (local dev) is still fetched", async
   assert.equal(h.fetched.length, 1);
   assert.ok(hasTurn(h.ice));
 });
+
+// #10163 m1: rtc() drops a fetched list that made the constructor throw. A
+// fetch already in flight must not reinstall it when it lands.
+test("dropFetched during an in-flight fetch keeps the list empty", async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const h = boot("https://relay.example/creds", () => gate);
+  const pending = h.ice.prefetchIce();
+  h.ice.dropFetched();
+  release({ ok: true, status: 200, json: async () => list });
+  await pending;
+  assert.equal(hasTurn(h.ice), false, "the dropped list must not come back from the old fetch");
+});
+
+// #10163 m2: `urls` must be a string or an array of strings.
+test("a malformed fetched entry is dropped and reports no relay", async () => {
+  const bad = [{ urls: [["turn:nested.example:3478"]], username: "u", credential: "c" },
+    { urls: 42 }, { urls: [] }, null];
+  const h = boot("https://relay.example/creds", () => ({ ok: true, status: 200, json: async () => [...bad, ...list] }));
+  await h.ice.prefetchIce();
+  const servers = h.ice.iceServers({});
+  assert.equal(servers.length, 2, "STUN plus the one well-formed entry");
+  assert.equal(servers[1].urls, "turn:relay.example:3478");
+  const h2 = boot("https://relay.example/creds", () => ({ ok: true, status: 200, json: async () => bad }));
+  await h2.ice.prefetchIce();
+  assert.equal(h2.ice.hasRelay(), false, "a nested urls array is not a relay");
+});
