@@ -99,3 +99,37 @@ test("carOrbit(0) when the player is not cars[0] still reports the player index,
   assert.equal(res.fallback, undefined);
   assert.ok(Math.abs(res.target[0] - 1) < 1e-9);
 });
+
+test("camera hooks refuse a non-finite lap fraction and leave G.dbgCam untouched (#10525 row 4)", () => {
+  const G = grid();
+  const cam = loadCam(G);
+  const kept = { eye: [1, 2, 3], target: [4, 5, 6], fov: 60, far: 6000 };
+  G.dbgCam = kept;
+  const calls = [
+    () => cam.orbit(undefined), () => cam.orbit(NaN), () => cam.orbit("x"), () => cam.orbit(Infinity), () => cam.orbit(null),
+    () => cam.eyeAt(undefined), () => cam.eyeAt(NaN),
+    () => cam.dolly(undefined), () => cam.dolly(NaN),
+    () => cam.roadside(undefined), () => cam.roadside(NaN),
+    () => cam.view({ s: NaN, side: 1 }),
+  ];
+  for (const c of calls) {
+    const r = c();
+    assert.equal(r.ok, false, String(c));
+    assert.equal(r.error, "bad_argument");
+    assert.equal(G.dbgCam, kept, "G.dbgCam must be the same object");
+  }
+  assert.equal(cam.orbit(0.25).eye.length, 3);   // a valid call still works
+});
+
+test("api hooks never use `this`: destructured viewState / setPhysics run with no receiver (#10525 row 12)", () => {
+  const ctx = vm.createContext({
+    CamModes: { CAM_MODES: [{ id: "chase" }] }, LightTune: { TUNE_DEFS: [], LT: {} }, AgentView: { create: () => ({}) }, Input: {},
+  });
+  ctx.window = ctx;
+  for (const f of ["physics/consts.js", "agent/apex-net.js", "agent/agent-race.js", "agent/apex-cam.js", "agent/apex-track.js", "agent/apex-lobby.js", "agent/apex.js"])
+    vm.runInContext(fs.readFileSync(new URL("../../js/" + f, import.meta.url), "utf8"), ctx, { filename: absSrc("js/" + f) });
+  const api = vm.runInContext("ApexApi", ctx).create(Object.assign(grid(), { camMode: 0, camEye: [0, 0, 0], camTgt: [0, 0, 1], camFov: 60, camRoll: 0, skyViewOverride: null }));
+  const { viewState, setPhysics } = api;
+  assert.doesNotThrow(() => viewState());
+  assert.doesNotThrow(() => setPhysics());
+});

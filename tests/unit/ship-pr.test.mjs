@@ -3,7 +3,7 @@
 // nobody watching); the command it names resolves the sentinel from the newest ```orchestrator block, or says none.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main as ship, watchSend } from "../../tools/ci/ship-pr.mjs";
+import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers } from "../../tools/ci/ship-pr.mjs";
 import { main as brief } from "../../tools/ci/brief.mjs";
 import { planHash } from "../../tools/ci/ready-gate.mjs";
 
@@ -51,4 +51,55 @@ test("the printed command resolves: the newest block's sentinel, else `= brief n
   const none = run(block(""));
   assert.equal(none.rc, 1);
   assert.equal(none.out[0], "= brief no-sentinel — " + "the newest ```orchestrator block on #1780 names no `sentinel:`: no PR sentinel is live, so keep (or re-take) subscribe_pr_activity on your PR and stay until its ready run concludes (a red is yours, skill `steward` §Red; green → unsubscribe and end)");
+});
+
+// #10558: one fixed REVIEW line in the Hand-off; the PR reviewer skips a same-head review with 0 blockers.
+test("--review alone writes `review: REVIEW <sha7> blockers=N nits=M agents=K` into the Hand-off on the live head", () => {
+  const f = fixture();
+  let ran = 0;
+  f.deps.run = () => { ran++; return 0; };
+  assert.equal(ship(["--pr", "7", "--review", "blockers=0 nits=2 agents=1"], f.deps), 0, f.out.join("\n"));
+  assert.equal(ran, 0, "no gate run");
+  const body = f.deps.getPr().json.body;
+  const fence = /```handoff\n([\s\S]*?)```/.exec(body)[1].split("\n");
+  assert.deepEqual(fence.filter((l) => l.startsWith("review:")), ["review: REVIEW abcdef1 blockers=0 nits=2 agents=1"], body);
+  assert.equal(f.deps.getPr().json.draft, true, "nothing flipped");
+  assert.deepEqual(handoffReview(body), { sha7: "abcdef1", blockers: 0, nits: 2, agents: 1 });
+  assert.equal(reviewCovers(body, HEAD), true);
+  assert.equal(reviewCovers(body, "1234567".padEnd(40, "0")), false, "another head is not covered");
+  // a re-run on the same head writes nothing; a new verdict replaces the one line
+  let patches = 0;
+  const patch = f.deps.patch;
+  f.deps.patch = (...a) => { patches++; return patch(...a); };
+  assert.equal(ship(["--pr", "7", "--review", "blockers=0 nits=2 agents=1"], f.deps), 0);
+  assert.equal(patches, 0, "same verdict on the same head: no PATCH");
+  assert.equal(ship(["--pr", "7", "--review", "blockers=1 nits=0 agents=2"], f.deps), 0);
+  const b2 = f.deps.getPr().json.body;
+  assert.equal(b2.match(/^review:/gm).length, 1, b2);
+  assert.equal(reviewCovers(b2, HEAD), false, "a blocker is never covered");
+});
+
+test("--review refuses a malformed spec, a non-owner, and --apply without --handoff", () => {
+  for (const bad of ["blockers=0 nits=2", "blockers=x nits=0 agents=1", ""]) {
+    const f = fixture();
+    assert.equal(ship(["--pr", "7", "--review", bad], f.deps), 1, bad);
+    assert.equal(f.deps.getPr().json.body, BODY);
+  }
+  const other = fixture();
+  other.deps.env = { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01OTHER" };
+  assert.equal(ship(["--pr", "7", "--review", "blockers=0 nits=0 agents=1"], other.deps), 1);
+  assert.equal(other.deps.getPr().json.body, BODY, "a non-owner writes nothing");
+  const mixed = fixture();
+  assert.equal(ship(["--pr", "7", "--review", "blockers=0 nits=0 agents=1", "--apply", "--unsubscribed"], mixed.deps), 1);
+});
+
+test("--review with --apply --handoff joins the one hand-off PATCH", () => {
+  const f = fixture();
+  let patches = 0;
+  const patch = f.deps.patch;
+  f.deps.patch = (...a) => { patches++; return patch(...a); };
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff", "--review", "blockers=0 nits=1 agents=1"], f.deps), 0, f.out.join("\n"));
+  assert.equal(patches, 1);
+  assert.equal(reviewLine("blockers=0 nits=1 agents=1", HEAD).line, "REVIEW abcdef1 blockers=0 nits=1 agents=1");
+  assert.ok(reviewCovers(f.deps.getPr().json.body, HEAD));
 });

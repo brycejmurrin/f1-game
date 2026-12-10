@@ -104,6 +104,11 @@ state, a future `askAt`, `allow-protected`, "merged" in a worker's report, a lit
 tip live (pages.yml) and warns when the spec's `tip` differs; a carve's OWNED gains its ratchet fragment and the tests
 naming a moved file; a worker brief adds `SHIP:`. Carry an earlier worker's finding on the same gap, and the next
 decision id (`D-NNN`, one per brief), into EVIDENCE.
+The `render` (or `launch`) output is final: send it as printed, never edit it after render (no `sed`; #10552). Set
+the lines by flag instead: `--grant "<words>" --grant-at <time|now>` writes `ASK (Bryce's grant, <time>)` for a launch
+under his standing grant (`--ask` stays his words for this task; one or the other), `--stop "<text>"` the STOP AND
+TELL ME line, `--stop-at start+<N>k` and `--report "<a> | <b>"` the MESSAGE ME moments. The MESSAGE line already names
+the send route, so it carries no session id; render lints its own text and refuses one that fails.
 Pass `stopAt` from [`rotation.md`](rotation.md) §Threshold. Send the text above the `LAUNCH:` block; the block is the
 `create_session` metadata. `render --spec <f> --prompt-out <file>` writes exactly that send text to `<file>` (no awk/sed cut of the `LAUNCH:` block); `brief.mjs watch <pr>` prints the one `WATCH #<pr> <head7> …` line to send the PR sentinel. `brief.mjs lint <file>` checks a hand-edited one. Its output, which `brief.test.mjs`
 pins to this fence:
@@ -130,7 +135,7 @@ HUMAN STEPS: <e.g. "config-ok: send me the head sha once pushed"> | none predict
 TIP: green at <sha> | red — <what to do until it is green> | paused — <what to do until it is green>
 STOP AT: start+150k (start+<N>k: a context budget above the session's measured start; `context-cap.py` reads this form) [6]
 WRITES: probe ONE sanctioned write first (your claim, label or draft PR); report a classifier or hook denial to the orchestrator at once, never re-word and retry.
-MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs orchestrator` prints) [8]
+MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` prints) [8]
 SUBAGENTS: <the role's row in `.claude/agents/README.md` §Roles, e.g. "prior-art-scout, code-hunter per slice, finding-verifier">
 
 LAUNCH: (create_session metadata; not part of the sent text)
