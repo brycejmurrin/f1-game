@@ -1220,8 +1220,8 @@ var PitLane = (function () {
         inLane: !!(car && inLane(car)),
         // The LATERAL half, and WHERE it is, both measured at this car's own
         // arc position. Two separate needs: "the state machine says lane" and
-        // "the car is actually in the strip" are different questions, and a
-        // stop that will not latch is always the second one — while `laneX` is
+        // "the car is actually in the strip" are different questions; a stop that
+        // will not latch fails `boxSquare` (its reachable half: `inBoxLat`) — `laneX` is
         // the number a driver, a test or an agent has to aim the car at, which
         // a nominal-half-width constant cannot give (the pit-window half-width
         // runs 4.93 m at Monaco to 8.0 m at Spa, so the lane centre moves by

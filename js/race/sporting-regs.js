@@ -42,8 +42,8 @@
  * Never a literal m/s — PACE is a ground-speed scale, so a raw 9 m/s gate would
  * fire at every OVERALL SPEED setting differently.
  *
- * Sources: FIA 2026 F1 Sporting Regulations, Section B, Issue 07 (2026-06-25),
- *   https://api.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_b_sporting_-_iss_07_-_2026-06-25.pdf
+ * Sources: FIA 2026 F1 Sporting Regulations, Section B, Issue 09 (2026-10-01),
+ *   https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_b_sporting_-_iss_09_-_2026-10-01.pdf
  * the 2026 Penalty Guidelines,
  *   https://www.fia.com/sites/default/files/2026_f1_penalty_guidelines.pdf
  * and the 2026 Driving Standards Guidelines §K (Blue Flags),

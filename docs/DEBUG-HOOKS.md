@@ -3046,7 +3046,8 @@ painted lane edge.
 | `side` | Which way "in" is: `+1` right (where `js/track/tracks.js` places the pit building), `-1` left. Overridable per circuit via `def.pitZone.side` |
 | `lane` | The four numbers the lit shaders paint the lane from, exactly as the frame carries them: `[entry s, window length, side, lap length]`. **`null` means no lane is armed and nothing is painted** — the first thing to check when the lane is invisible |
 | `laneEdgeX` | Where the painted boundary sits laterally at a nominal 7 m half-width. The real line is at `(hw − 3.2) × side`, so it tracks the road's actual width |
-| `inLaneLat` | This car is laterally IN the painted strip. DIFFERENT from `inLane`, and the difference is the one that bites: `inLane` is the state machine, this is the position, and **a stop that will not latch is always this one**. `false` outside the window |
+| `inLaneLat` | This car is laterally IN the painted strip. DIFFERENT from `inLane`: `inLane` is the state machine, this is the position. `false` outside the window |
+| `inBoxLat` | This car is laterally IN THE BOX: the working lane (on a painted lane, the same as `inLaneLat`). **A stop that will not latch fails `boxSquare`** (`js/race/pit-lane.js`), the service latch, which asks this first and then, for the player, square on its own box; read this one before blaming the state machine. `false` outside the window |
 | `laneX` | The lane's centre at THIS car's arc position — the number to aim at. `null` outside the window. Use it rather than a literal: the pit-window half-width runs 4.93 m (Monaco) to 8.0 m (Spa), so the lane centre moves over three metres across the calendar |
 
 **The lane is a STATE, and also a PLACE TO STOP.** Since the 2026-09 redesign
@@ -3064,7 +3065,7 @@ an unarmed car never sees a speed cap, and a car beached off the road never
 reads as pitting. The BOX additionally requires being in the lane: an AI is
 steered there, and a player is not (the lane is driven, so the car is never
 taken off you) — which means **a player who halts on the racing line is not
-serviced**, and `pit().inLaneLat` is how you see why.
+serviced**, and `pit().inBoxLat` (the reachable half of the `boxSquare` latch) is how you see why.
 
 **Pit loss is still emergent**: window length over the limit, against racing the
 same stretch, plus the stop. That is the property that made the driveable lane
@@ -3343,8 +3344,8 @@ Central bool/string toggles also live in `js/core/dev-flags.js` (`DevFlags.get(n
 | `b=<build>` | `index.html` (shell) | cache-buster the version guard appends when it reloads onto a new build; stripped from the address bar at boot |
 | `code`, `state`, `error` | `js/audio/spotify.js` | the Spotify OAuth redirect's answer, consumed once |
 
-Hand-set store flags with no UI writer: `apex26.wind` (`"real"` default | `"off"`) — WIND (`js/race/wind.js`, read once at
-boot by `js/game.js`); `"off"` is calm air and a true physics no-op, the test fixtures' pin (as `apex26.tyreWear` is).
+Store flag also written by a UI row: `apex26.wind` (`"real"` default | `"off"`) — WIND (`js/race/wind.js`, read once at
+boot by `js/game.js`); the RACE SETTINGS WIND row (`rs-wind`, `js/race/race-settings.js`) writes it when stepped, so a test that seeds the key must not step that row; `"off"` is calm air and a true physics no-op, the test fixtures' pin (as `apex26.tyreWear` is).
 `Wind.state()` reads the live wind (direction, km/h, gust).
 
 ## Misc
