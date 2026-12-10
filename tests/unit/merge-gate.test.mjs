@@ -2854,6 +2854,34 @@ test("ci retry: DERIVED_CI_JOBS names ci.yml's own jobs, steps and early-exit st
   assert.deepEqual(other.map((s) => s.name), [], "no other step shares the early-exit name");
 });
 
+const TEST_GROUPS_PATH = "tests/groups.json";
+
+function runnerGroupApi(texts, own = []) {
+  const blobs = new Map();
+  const trees = new Map([...texts.keys()].map((ref, i) => {
+    const oid = i.toString(16).padStart(40, "f");
+    blobs.set(oid, ref);
+    return [ref, { truncated: false, tree: [
+      ...own.map(({ filename }) => ({ path: filename, mode: "100644" })),
+      { path: TEST_GROUPS_PATH, type: "blob", mode: "100644", sha: oid },
+    ] }];
+  }));
+  const request = (p) => {
+    if (p.startsWith("git/trees/")) return { json: trees.get(p.split("/").at(-1).split("?")[0]) };
+    if (p.startsWith("git/blobs/")) {
+      const oid = p.split("/").at(-1);
+      const text = texts.get(blobs.get(oid));
+      return text == null ? { error: "HTTP 404" } : { json: { sha: oid, encoding: "base64", content: Buffer.from(text).toString("base64") } };
+    }
+    // GitHub Contents can return the target's JSON even when the path is a symlink.
+    if (p.startsWith(`contents/${TEST_GROUPS_PATH}?ref=`)) {
+      const text = texts.get(p.split("=")[1]);
+      return text == null ? { error: "HTTP 404" } : { json: { encoding: "base64", content: Buffer.from(text).toString("base64") } };
+    }
+  };
+  return { request, trees };
+}
+
 test("config: a package.json diff that is only the generated test file lists is not a config edit; any other package.json edit is", async () => {
   const { renderPkg } = await import("../../tools/gen/gen-test-groups.mjs");
   const groups = (files, extra = {}) => JSON.stringify({ groups: { "test:a": { kind: "node", files }, "test:c": { kind: "command", cmd: "node x.mjs" }, ...extra } });
@@ -2884,10 +2912,11 @@ test("config: a package.json diff that is only the generated test file lists is 
   const f = fakes();
   f.files.push({ filename: "package.json" }, { filename: "tests/groups.json" });
   const b64 = (t) => ({ json: { encoding: "base64", content: Buffer.from(t).toString("base64") } });
-  const at = { [`contents/package.json?ref=${"m".repeat(40)}`]: b64(basePkg), [`contents/package.json?ref=${HEAD}`]: b64(headPkg),
-    [`contents/tests/groups.json?ref=${"m".repeat(40)}`]: b64(baseGroups), [`contents/tests/groups.json?ref=${HEAD}`]: b64(headGroups) };
-  const rq = (pkgAtHead) => (p) => p.startsWith("compare/deploy-x...") ? { json: { merge_base_commit: { sha: "m".repeat(40) } } }
-    : p === `contents/package.json?ref=${HEAD}` ? b64(pkgAtHead) : at[p] || f.deps.request(p);
+  const mb = sha("e");
+  const groupsApi = runnerGroupApi(new Map([[mb, baseGroups], [HEAD, headGroups]]));
+  const rq = (pkgAtHead) => (p) => p.startsWith("compare/deploy-x...") ? { json: { merge_base_commit: { sha: mb } } }
+    : p === `contents/package.json?ref=${HEAD}` ? b64(pkgAtHead)
+      : p === `contents/package.json?ref=${mb}` ? b64(basePkg) : groupsApi.request(p) || f.deps.request(p);
   const ok = evaluate({ pr: 7, ...f.deps, request: rq(headPkg) });
   assert.equal(ok.rows.config.ok, true, ok.rows.config.evidence);
   assert.equal(ok.rows.config.evidence.endsWith("; package.json changes only generated test file lists (test:a)"), true);
@@ -2895,6 +2924,147 @@ test("config: a package.json diff that is only the generated test file lists is 
   assert.equal(bad.rows.config.evidence, "needs config-ok from brycejmurrin: the diff edits package.json; package.json counted as a config edit: package.json carries edits the test-groups generator does not reproduce");
   const noMb = evaluate({ pr: 7, ...f.deps, request: (p) => (p.startsWith("compare/") ? { error: "HTTP 404" } : rq(headPkg)(p)) });
   assert.equal(noMb.rows.config.ok, false, "an unreadable merge base fails closed");
+  f.files.pop();
+  groupsApi.trees.get(mb).tree[0].mode = "120000";
+  const unproved = evaluate({ pr: 7, ...f.deps, trusted: true, request: rq(headPkg) }).rows.config;
+  assert.deepEqual(unproved, {
+    ok: false,
+    evidence: "needs config-ok from brycejmurrin: the diff edits package.json; package.json counted as a config edit: tests/groups.json at eeeeeeee is not a unique regular blob",
+  }, "a generated wrapper does not earn the exemption from dereferenced group content");
+});
+
+function runnerPolicyFixture({ baseGroups, headGroups, oldGroups, newBaseGroups = baseGroups, own = [] }) {
+  const f = fakes();
+  const old = sha("b"), oldBase = sha("c"), currentBase = sha("d");
+  const groupRow = { filename: TEST_GROUPS_PATH, status: "modified" };
+  const beforeFiles = [...own, groupRow];
+  const currentFiles = [...own, groupRow];
+  f.files.push(...currentFiles);
+  const texts = new Map([[oldBase, baseGroups], [currentBase, newBaseGroups], [old, oldGroups], [HEAD, headGroups]]);
+  const groupsApi = runnerGroupApi(texts, own);
+  const request = (p) => {
+    if (p === `compare/deploy-x...${old}`) return { json: { files: beforeFiles, merge_base_commit: { sha: oldBase } } };
+    if (p === `compare/deploy-x...${HEAD}`) return { json: { files: currentFiles, merge_base_commit: { sha: currentBase } } };
+    return groupsApi.request(p) || f.deps.request(p);
+  };
+  const config = () => evaluate({ pr: 7, ...f.deps, trusted: true, request }).rows.config;
+  const approve = () => {
+    f.pull.labels.push({ name: "config-ok" });
+    f.events.push(ev("config-ok", "2026-11-03T10:00:00Z", { app: APP }));
+  };
+  const laterPush = () => {
+    f.prRuns[0].created_at = "2026-11-03T11:00:00Z";
+    f.prRuns.push({ head_sha: old, created_at: "2026-11-03T09:00:00Z", pull_requests: [{ number: 7 }] });
+  };
+  return { config, approve, laterPush, currentFiles, files: f.files, texts, trees: groupsApi.trees, old, oldBase, currentBase };
+}
+
+const groupText = (flags = ["--test-concurrency=1"], files = ["tests/unit/badges.test.mjs"]) =>
+  JSON.stringify({ toolingFast: files, groups: { "test:a": { kind: "node", flags, files } } });
+
+test("trusted config: groups-only flags require routine approval even with byte-identical package wrappers", async () => {
+  const { renderPkg } = await import("../../tools/gen/gen-test-groups.mjs");
+  const baseGroups = groupText();
+  const headGroups = groupText(["--test-concurrency=2"]);
+  const basePkg = renderPkg(JSON.parse(baseGroups), '{"scripts":{"test:a":""}}');
+  assert.equal(renderPkg(JSON.parse(headGroups), basePkg), basePkg);
+  const f = runnerPolicyFixture({ baseGroups, headGroups });
+  assert.deepEqual(f.config(), {
+    ok: false,
+    evidence: "needs config-ok from brycejmurrin: the diff edits tests/groups.json; runner policy changed (test:a flags)",
+  });
+  f.approve();
+  const approved = f.config();
+  assert.deepEqual([approved.ok, approved.evidence.split(" at ")[0]], [
+    true, "config-ok by agent (claude app), routine paths only (brycejmurrin via app claude)",
+  ]);
+  f.texts.set(HEAD, "{");
+  const malformed = f.config();
+  assert.deepEqual([malformed.ok, malformed.pending, malformed.evidence.split(":")[0]],
+    [false, true, "tests/groups.json runner policy unreadable"], "a fresh label cannot cover unreadable policy");
+  f.texts.set(HEAD, headGroups);
+  f.texts.delete(f.currentBase);
+  assert.equal(f.config().pending, true, "a missing merge-base blob requires evidence");
+  const registration = runnerPolicyFixture({ baseGroups, headGroups: groupText(undefined, ["tests/unit/season-cal.test.mjs"]) });
+  assert.equal(registration.config().ok, true, "ordinary file-list changes need no config label");
+});
+
+test("trusted config: runner policy approval binds to the PR's own delta at each head", () => {
+  const baseGroups = groupText();
+  const approvedFlags = ["--test-concurrency=2"];
+  const approvedGroups = groupText(approvedFlags);
+  const laterGroups = groupText(approvedFlags, ["tests/unit/badges.test.mjs", "tests/unit/season-cal.test.mjs"]);
+  const f = runnerPolicyFixture({ baseGroups, oldGroups: approvedGroups, headGroups: laterGroups });
+  f.approve();
+  f.laterPush();
+  assert.equal(f.config().ok, true, "ordinary file registration preserves the approval");
+  const oldTree = f.trees.get(f.old);
+  oldTree.tree[0].mode = "120000";
+  assert.deepEqual([f.config().ok, f.config().pending], [false, true], "approval cannot bind to dereferenced label-time policy");
+  oldTree.tree[0].mode = "100644";
+  const tipAddsIsolation = (text) => JSON.stringify({ ...JSON.parse(text), isolatedFiles: ["tests/unit/badges.test.mjs"] });
+  f.texts.set(f.currentBase, tipAddsIsolation(baseGroups));
+  f.texts.set(HEAD, tipAddsIsolation(laterGroups));
+  assert.equal(f.config().ok, true, "nonoverlapping upstream runner policy does not change the PR delta");
+  f.texts.set(HEAD, tipAddsIsolation(groupText(["--test-concurrency=3"])));
+  const stale = (verdict) => [verdict.ok, verdict.evidence.split("; ")[0]];
+  const freshRequired = [false, "needs a fresh config-ok: a push changing the PR's own config path diff (tests/groups.json"];
+  assert.deepEqual(stale(f.config()), freshRequired);
+  f.texts.delete(f.old);
+  assert.equal(f.config().pending, true, "an unreadable label-time head is not an approval");
+
+  const own = [{ filename: "tools/ci/pr-board.mjs", status: "modified", sha: "x", changes: 1, patch: "@@ -1 +1 @@\n-a\n+b" }];
+  const mixed = runnerPolicyFixture({ baseGroups, oldGroups: approvedGroups, headGroups: baseGroups, own });
+  mixed.currentFiles.pop();
+  mixed.files.pop();
+  mixed.approve();
+  mixed.laterPush();
+  assert.deepEqual(stale(mixed.config()), freshRequired, "dropping the policy from a mixed diff changes the approved config delta");
+});
+
+test("trusted config: runner policy requires a unique regular blob at the head and merge base", () => {
+  const baseGroups = groupText();
+  const headGroups = groupText(undefined, ["tests/unit/season-cal.test.mjs"]);
+  const cases = [
+    ["currentBase", (tree) => { tree.tree[0].mode = "120000"; }, "tests/groups.json at dddddddd is not a unique regular blob"],
+    ["head", (tree) => { tree.tree[0].mode = "120000"; }, "tests/groups.json at aaaaaaaa is not a unique regular blob"],
+    ["head", (tree) => { Object.assign(tree.tree[0], { mode: "160000", type: "commit" }); }, "tests/groups.json at aaaaaaaa is not a unique regular blob"],
+    ["head", (tree) => { tree.tree.push({ ...tree.tree[0] }); }, "tests/groups.json at aaaaaaaa is not a unique regular blob"],
+    ["head", (tree) => { tree.tree.pop(); }, "tests/groups.json at aaaaaaaa is not a unique regular blob"],
+    ["head", (tree) => { tree.truncated = true; }, "tree aaaaaaaa is unreadable or truncated"],
+  ];
+  for (const [side, mutate, evidence] of cases) {
+    const f = runnerPolicyFixture({ baseGroups, headGroups });
+    mutate(f.trees.get(side === "head" ? HEAD : f.currentBase));
+    assert.deepEqual(f.config(), { ok: false, pending: true, evidence });
+  }
+  const valid = runnerPolicyFixture({ baseGroups, headGroups });
+  valid.trees.get(HEAD).tree[0].mode = "100755";
+  assert.equal(valid.config().ok, true, "both regular blob modes can carry ordinary file registration");
+});
+
+test("trusted config: runner policy includes kinds, commands, unions and isolation", () => {
+  const base = { groups: {
+    "test:a": { kind: "node", files: ["tests/unit/badges.test.mjs"] },
+    "test:b": { kind: "browser", files: ["tests/specs/gamepad.spec.js"] },
+    "test:c": { kind: "command", cmd: "node tools/ci/pr-board.mjs" },
+  } };
+  const mutations = [
+    [["test:a kind"], (d) => { d.groups["test:a"].kind = "browser"; }],
+    [["test:c command"], (d) => { d.groups["test:c"].cmd = "node tools/ci/pr-line.mjs"; }],
+    [["test:a union member test:new", "test:new kind"], (d) => { d.groups["test:a"].union = ["test:new"]; d.groups["test:new"] = { kind: "node", files: ["tests/unit/season-cal.test.mjs"] }; }],
+    [["isolation of tests/unit/badges.test.mjs"], (d) => { d.isolatedFiles = ["tests/unit/badges.test.mjs"]; }],
+    [["test:b kind"], (d) => { delete d.groups["test:b"]; }],
+  ];
+  for (const [fields, mutate] of mutations) {
+    const head = structuredClone(base);
+    mutate(head);
+    const f = runnerPolicyFixture({ baseGroups: JSON.stringify(base), headGroups: JSON.stringify(head) });
+    assert.deepEqual(f.config(), {
+      ok: false,
+      evidence: `needs config-ok from brycejmurrin: the diff edits tests/groups.json; runner policy changed (${fields.join(", ")})`,
+    });
+  }
 });
 
 // ---- #5425: the `base` row — merges wait while the deploy tip is red on code --------------------------------------
