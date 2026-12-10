@@ -45,7 +45,7 @@ test('one Escape with a preview show and the camera panel both open closes one l
   // Both production listeners, registered in source order on the one window/capture target.
   const handler = marker => { const a = src.indexOf(marker); return slice(src.slice(src.lastIndexOf('window.addEventListener("keydown"', a), a), '}, true);') + '}, true);'; };
   vm.runInContext(handler('if (!preview || e.target?.closest?.("#screen-arranger")) return;'), ctx, { filename: absSrc(REL) });
-  vm.runInContext(handler('if (e.key === "Escape" && !e.defaultPrevented'), ctx, { filename: absSrc(REL) });
+  vm.runInContext(handler('&& setupCamPanelOpen() && !e.defaultPrevented'), ctx, { filename: absSrc(REL) });
   // A later window/capture listener (menu-nav, deep-link) still hears the key: the preview stops propagation only.
   const later = []; win.addEventListener('keydown', e => later.push(e.key), true);
   const key = k => { const e = new Event('keydown', { cancelable: true }); Object.defineProperty(e, 'key', { value: k }); win.dispatchEvent(e); return e; };

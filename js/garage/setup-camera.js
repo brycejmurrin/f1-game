@@ -1483,7 +1483,7 @@ window.addEventListener("keydown", (e) => {
   // …but only when the GARAGE is the top layer: keyboard-opened EDIT MY TEAM
   // (a <dialog> over the garage) left the panel open behind it, and Escape shut
   // the hidden panel instead of the dialog the player was looking at.
-  if (e.key === "Escape" && !e.defaultPrevented /* the preview took it, #10168 */ && G.setupPreviewOn && setupCamPanelOpen()
+  if (e.key === "Escape" && G.setupPreviewOn && setupCamPanelOpen() && !e.defaultPrevented /* the preview took it, #10168 */
       && !document.querySelector("dialog[open], dialog.screen:not([hidden])")) {
     setSetupCamPanel(false);
     e.preventDefault();
