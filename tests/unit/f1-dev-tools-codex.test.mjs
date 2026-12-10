@@ -16,7 +16,7 @@ import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import {
-  build, check, plan, pull, resolveInstall, compareVersions, codexManifest, BASE, OVERLAY, REPLACEABLE, MANUAL_ONLY, STAMP,
+  build, check, plan, pull, hook, resolveInstall, compareVersions, codexManifest, BASE, OVERLAY, REPLACEABLE, MANUAL_ONLY, STAMP,
 } from "../../tools/agent/build-f1-dev-tools.mjs";
 import "../../plugins/f1-dev-tools/variants/codex/tests/agent-setup.test.mjs";
 import "../../plugins/f1-dev-tools/variants/codex/tests/bridge.test.mjs";
@@ -166,4 +166,30 @@ test("--pull refuses a copy with no build stamp (an older zip build)", () => {
   fs.rmSync(path.join(ins, STAMP));
   const r = pull({ root, from: ins });
   assert.deepEqual([r.writes.length, r.issues.length, r.issues[0].startsWith(`${ins} has no ${STAMP}`)], [0, 1, true]);
+});
+
+test("Codex's PostToolUse hook pulls an edit in the plugin cache at once, and stays silent otherwise", () => {
+  const root = fakeRepo("hook"), home = mkTmpDir("f1-codex-hookhome-");
+  const ins = path.join(home, "plugins/cache/f1-local/f1-dev-tools/0.3.26");
+  build({ root, out: ins });
+  const rel = "skills/f1-goals/SKILL.md";
+  const patch = { tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n*** Update File: ${path.join(ins, rel)}\n*** End Patch` } };
+  assert.equal(hook({ tool_name: "Bash", tool_input: { command: "ls" } }, { root, codexHome: home }), null, "an unrelated call");
+  assert.equal(hook(patch, { root, codexHome: home }), null, "the cache matches its build: nothing to say");
+  fs.appendFileSync(path.join(ins, rel), "\nEdited in Codex.\n");
+  const out = hook(patch, { root, codexHome: home });
+  assert.deepEqual(out.hookSpecificOutput.additionalContext.split("\n").slice(0, 2), [
+    `F1 Dev Tools --pull from ${ins} (Codex's installed copy):`, `- edit ${OVERLAY}/${rel}`,
+  ]);
+  assert.equal(out.hookSpecificOutput.hookEventName, "PostToolUse");
+  assert.equal(rd(root, OVERLAY, rel), rd(ins, rel));
+  const reinstall = { tool_name: "Bash", tool_input: { command: "codex plugin add f1-dev-tools@f1-local" } };
+  assert.equal(hook(reinstall, { root, codexHome: home }), null, "already pulled");
+});
+
+test(".codex/hooks.json runs the plugin pull after apply_patch and shell calls", () => {
+  const post = JSON.parse(rd(ROOT, ".codex/hooks.json")).hooks.PostToolUse;
+  const entry = post.find((m) => m.hooks.some((h) => h.command === 'bash "$(git rev-parse --show-toplevel)/.codex/hooks/plugin-pull.sh"'));
+  assert.deepEqual([entry?.matcher, new RegExp(entry.matcher).test("apply_patch"), new RegExp(entry.matcher).test("Bash")], ["^(apply_patch|Bash)$", true, true]);
+  assert.equal(Boolean(fs.statSync(path.join(ROOT, ".codex/hooks/plugin-pull.sh")).mode & 0o111), true, "the wrapper is executable");
 });

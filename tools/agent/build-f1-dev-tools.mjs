@@ -26,6 +26,11 @@
  * mcp.json. An install with no stamp (an older zip build) is refused: it cannot tell an edit from a stale copy.
  * Then commit the result like any edit; the account release is still Bryce's upload.
  *
+ * HOOK. `--hook` is Codex's PostToolUse hook (.codex/hooks/plugin-pull.sh, apply_patch and Bash): it reads the hook
+ * payload on stdin and, when the call touched Codex's f1-dev-tools plugin cache or reinstalled a plugin, pulls at
+ * once and tells the model what it wrote (additionalContext) so the session commits it. It never blocks: silent
+ * when nothing changed, exit 0 always.
+ *
  * Exit 0: built, checked or pulled with no issue. Exit 1: an issue or conflict (listed). Exit 2: usage.
  * Publishing the account release stays Bryce's: upload the built directory. */
 import crypto from "node:crypto";
@@ -266,6 +271,31 @@ export function pull({ root = ROOT, from, dryRun = false } = {}) {
   return r;
 }
 
+/** A tool call that may have changed Codex's installed copy: an edit in its plugin cache, or a reinstall. */
+export const HOOK_TRIGGER = /plugins\/cache\/[^\s"']*f1-dev-tools|codex\s+plugin\s+(?:add|marketplace\s+upgrade)\b/;
+
+/** Codex PostToolUse: pull when the call touched the installed copy. Returns the hook's stdout object, or null. */
+export function hook(payload, { root = ROOT, codexHome } = {}) {
+  const input = JSON.stringify(payload && payload.tool_input !== undefined ? payload.tool_input : "");
+  if (!HOOK_TRIGGER.test(input.replace(/\\\//g, "/"))) return null;
+  let text;
+  try {
+    const from = resolveInstall(null, codexHome ? { codexHome } : undefined);
+    if (!from) return null;
+    const r = pull({ root, from });
+    if (!r.writes.length && !r.conflicts.length && !r.issues.length) return null;
+    const lines = [`F1 Dev Tools --pull from ${from} (Codex's installed copy):`];
+    for (const w of r.writes) lines.push(`- ${w.kind} ${w.to}${w.kind === "shared" ? " (shared base: the Claude/Cursor package reads it too)" : ""}`);
+    for (const c of r.conflicts) lines.push(`- CONFLICT ${c} (left alone: merge it by hand)`);
+    for (const i of r.issues) lines.push(`- ISSUE ${i}`);
+    if (r.writes.length) lines.push("Commit these repository changes through the AGENTS.md loop (floor, commit, push, PR).");
+    text = lines.join("\n");
+  } catch (e) {
+    text = `F1 Dev Tools --pull failed: ${e.message || e}. Run node tools/agent/build-f1-dev-tools.mjs --pull --dry-run.`;
+  }
+  return { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } };
+}
+
 function main(argv) {
   let out = path.join(ROOT, DEFAULT_OUT), checkOnly = false, pullFrom = null, pulling = false, dryRun = false;
   for (let i = 0; i < argv.length; i++) {
@@ -273,7 +303,14 @@ function main(argv) {
     else if (argv[i] === "--out" && argv[i + 1]) out = path.resolve(argv[++i]);
     else if (argv[i] === "--pull") { pulling = true; if (argv[i + 1] && !argv[i + 1].startsWith("--")) pullFrom = argv[++i]; }
     else if (argv[i] === "--dry-run") dryRun = true;
-    else { console.error("usage: node tools/agent/build-f1-dev-tools.mjs [--out <dir>] [--check] | --pull [dir] [--dry-run]"); return 2; }
+    else if (argv[i] === "--hook") {
+      let payload = null;
+      try { payload = JSON.parse(fs.readFileSync(0, "utf8") || "null"); } catch { return 0; }
+      const outObj = hook(payload);
+      if (outObj) process.stdout.write(JSON.stringify(outObj) + "\n");
+      return 0;
+    }
+    else { console.error("usage: node tools/agent/build-f1-dev-tools.mjs [--out <dir>] [--check] | --pull [dir] [--dry-run] | --hook"); return 2; }
   }
   if (pulling) {
     const from = resolveInstall(pullFrom);

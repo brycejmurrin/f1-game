@@ -22,6 +22,11 @@ reads; an added file goes to the overlay; a deleted one is deleted at its source
 never an author email. A copy with no stamp, such as the original zip install, is refused. Then commit and open a PR as
 for any edit, and rebuild and reinstall so the next Codex edit starts from the stamped build.
 
+In a Codex session on this checkout it is automatic: `.codex/hooks.json` runs `.codex/hooks/plugin-pull.sh`
+(`build-f1-dev-tools.mjs --hook`) after every `apply_patch` and shell call. When the call touched the f1-dev-tools
+plugin cache or ran `codex plugin add`, it pulls at once and tells the model what it wrote, so the session commits it.
+It never blocks, and Codex runs it only after `/hooks` trusts the changed hook.
+
 ## Apex pull request and orchestration roles
 
 - [F1 PR review](skills/f1-pr-review/SKILL.md) for exact-head advisory review.
