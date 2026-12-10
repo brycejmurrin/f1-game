@@ -652,16 +652,20 @@ test("one Escape with the CAMERA panel open over the paint editor closes the pan
   const camEsc = slice(cam, 'window.addEventListener("keydown", (e) => {\n  // …but only when the GARAGE is the top layer', "}, true);") + "}, true);";
   for (const [src, f] of sheetFirst ? [[sheetEsc, SHEET], [camEsc, CAM]] : [[camEsc, CAM], [sheetEsc, SHEET]]) vm.runInContext(src, c, at(f));
   assert.equal(listeners.length, 2);
-  const press = () => {
-    const e = { key: "Escape", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+  const press = (repeat = false) => {
+    const e = { key: "Escape", repeat, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
     for (const fn of listeners) fn(e);
     return e;
   };
   assert.equal(press().defaultPrevented, true, "the key is claimed");
   assert.equal(panel.hidden, true, "the panel closes");
   assert.equal(cancel.clicks, 0, "CANCEL is not pressed by the same key");
+  assert.equal(press(true).defaultPrevented, false, "the repeat reaches the shared document guard");
+  assert.equal(cancel.clicks, 0, "holding the key after the panel closes leaves paint alone");
   press();
   assert.equal(cancel.clicks, 1, "the next Escape is the editor's");
+  press(true);
+  assert.equal(cancel.clicks, 1, "holding that key does not confirm CANCEL");
 });
 
 // ── #5039 ──
