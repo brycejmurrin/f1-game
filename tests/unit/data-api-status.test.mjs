@@ -1705,3 +1705,46 @@ test("the latest session, once frozen, gets the historic TTL, not 10 min (#9044 
   await api.sessionResult(9999);
   assert.equal(fetches, 1, "a frozen latest session is served from cache, not refetched every 10 min");
 });
+
+// ── #10223 D3: a NaN/undefined/"" year became "0" through `year | 0` and /0.json
+// was cached as a historic season; anything not a finite year >= 1950 now asks
+// the clock season. D2: DataRealRaceFetch.cached() rewrote the LRU index
+// (JSON.parse + setItem) on every hit; a hit on the front key writes nothing.
+
+function bootApi() {
+  const urls = [];
+  const ctx = vm.createContext({
+    setTimeout, clearTimeout, AbortController,
+    localStorage: makeStorage(),
+    fetch: async (url) => {
+      urls.push(String(url));
+      const body = { MRData: { total: "0", limit: "100", RaceTable: { Races: [] }, StandingsTable: { StandingsLists: [] } } };
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) };
+    },
+  });
+  seedLog(ctx);
+  vm.runInContext(apiSource + ";globalThis.__api=F1API", ctx, { filename: absSrc("js/data/api.js") });
+  return { api: ctx.__api, urls };
+}
+
+const YEAR = String(new Date().getFullYear());
+// The season segment of a Jolpica URL: .../f1/<season>.json or .../f1/<season>/<what>.json.
+const seasonInUrl = (u) => (String(u).split("/f1/")[1] || "").split(/[/.]/)[0];
+
+for (const bad of [NaN, undefined, "", "abc", 0, 1949, Infinity]) {
+  test(`D3: year ${String(bad)} asks the current season, never /0.json`, async () => {
+    const { api, urls } = bootApi();
+    await api.schedule(bad);
+    await api.driverStandings(bad);
+    await api.constructorStandings(bad);
+    assert.equal(urls.length, 3, urls.join("\n"));
+    assert.deepEqual(urls.map(seasonInUrl), [YEAR, YEAR, YEAR], "current season, never /0: " + urls.join(" "));
+  });
+}
+
+test("D3: a real year (number or string) still names that season", async () => {
+  const { api, urls } = bootApi();
+  await api.schedule(2024);
+  await api.driverStandings("2023");
+  assert.deepEqual(urls.map(seasonInUrl), ["2024", "2023"], urls.join(" "));
+});
