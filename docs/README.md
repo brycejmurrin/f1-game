@@ -34,10 +34,13 @@ run once:
 node --test tests/unit/docs-integrity.test.mjs tests/unit/agent-config.test.mjs
 ```
 
-That is the AGENTS.md prose-only path. If `npm run gen` rewrote a generated doc
-you touched (for example [LIGHTING-TUNER-SLIDERS.md](LIGHTING-TUNER-SLIDERS.md)),
-include those files in the same commit. For anything beyond docs, use
-[VERIFICATION.md](VERIFICATION.md).
+These two files are the quick prose edit-loop check in `AGENTS.md`. The
+docs-only pre-commit hook and CI use the full browser-free roster from
+`node tools/ci/docs-fast-tests.mjs`, which prints the current test paths.
+
+If `npm run gen` rewrote a generated doc you touched (for example
+[LIGHTING-TUNER-SLIDERS.md](LIGHTING-TUNER-SLIDERS.md)), include those files in
+the same commit. For anything beyond docs, use [VERIFICATION.md](VERIFICATION.md).
 
 ## Area docs (load one on demand)
 
