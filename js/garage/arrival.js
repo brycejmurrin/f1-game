@@ -132,7 +132,7 @@ const GarageArrival = (function () {
   });
   /** The saved settings with style `id`'s look laid over them. */
   function applyStyle(value, id) {
-    const s = STYLES[id];
+    const s = Object.hasOwn(STYLES, id) ? STYLES[id] : null;
     return settings(s ? Object.assign({}, settings(value), s.look, s.look.shots ? { shots: s.look.shots.slice() } : null) : value);
   }
   /** The style whose look the settings carry, or null. */
@@ -236,7 +236,9 @@ const GarageArrival = (function () {
     const v = value && typeof value === "object" ? value : {};
     const number = (key, lo, hi) => typeof v[key] === "number" && Number.isFinite(v[key])
       ? Math.max(lo, Math.min(hi, v[key])) : DEFAULT[key];
-    const crew = (key) => crewIds(key === "leaveCrew" ? "out" : "in").includes(v[key]) ? v[key] : DEFAULT[key];
+    // Table not loaded yet: keep a saved Blender crew id verbatim (playable() plays the shipped crew), validate it later.
+    const pending = (id) => crewIds("in").length === SHARED.length && typeof id === "string" && /^[\w-]{1,40}$/.test(id) && !(id in {});
+    const crew = (key) => crewIds(key === "leaveCrew" ? "out" : "in").includes(v[key]) || pending(v[key]) ? v[key] : DEFAULT[key];
     const shots = Array.isArray(v.shots) && v.shots.length === 3 ? v.shots.map((c, i) => Object.hasOwn(CAMS, c) ? c : DEFAULT.shots[i]) : DEFAULT.shots.slice();
     return { enabled: v.enabled !== false, speed: number("speed", 0.5, 2),
       angle: ALL_ANGLES.includes(v.angle) ? v.angle : "cut", fov: number("fov", 40, 75),
@@ -246,7 +248,7 @@ const GarageArrival = (function () {
       hold: typeof v.hold === "number" && Number.isFinite(v.hold) ? HOLD_STEPS.reduce((a, b) => Math.abs(b - v.hold) < Math.abs(a - v.hold) ? b : a) : null,
       carSpeed: number("carSpeed", 0.5, 2), endBeat: number("endBeat", 0, 3),
       raceStart: v.raceStart !== false, pitIn: v.pitIn !== false, pitOut: v.pitOut !== false, afterRace: v.afterRace !== false,
-      homeCrew: v.homeCrew === "auto" || crewIds("in", true).includes(v.homeCrew) ? v.homeCrew : DEFAULT.homeCrew,
+      homeCrew: v.homeCrew === "auto" || crewIds("in", true).includes(v.homeCrew) || pending(v.homeCrew) ? v.homeCrew : DEFAULT.homeCrew,
       result: Object.hasOwn(RESULTS, v.result) ? v.result : DEFAULT.result,
       move: MOVES.includes(v.move) ? v.move : DEFAULT.move, sway: number("sway", 0, 2), zoom: number("zoom", 0, 20),
       light: v.light === "asset" || moodIds().includes(v.light) ? v.light : DEFAULT.light,
