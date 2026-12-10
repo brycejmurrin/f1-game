@@ -265,7 +265,8 @@ const DataRealRaceFetch = (function () {
   function cached(sessionKey) {
     const s = stored(sessionKey);
     const ok = s && settled(s, Date.now()) ? s : null;
-    if (ok) lruWrite(lruFront(sessionKey));
+    // A hit on the key already at the front changes nothing: skip the setItem (#10223 D2).
+    if (ok && lruRead()[0] !== String(sessionKey)) lruWrite(lruFront(sessionKey));
     return ok;
   }
   /** The stored script whose provisional window lapsed (cached() returns null for
