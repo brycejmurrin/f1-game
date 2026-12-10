@@ -1487,3 +1487,33 @@ test("#9278 m2: visor light model and port geometry are pinned for fixed inputs"
   if (process.env.PIN_PRINT) console.log("optics", JSON.stringify(got));
   assert.deepEqual(got, OPTICS_PIN, "the visor light/port snapshot moved");
 });
+
+// #10661 F1: the disk's "up" axis had ux/uz sign-flipped (u·dir = −sin 2·elev), so vertical samples slid along the ray.
+test("#10661 F1: occlusion disk samples stay perpendicular to the source at every elevation", () => {
+  const { ctx } = load();
+  const L = vm.runInContext("VisorLight", ctx);
+  for (const elev of [0, 20, 45, 70]) {
+    for (const az of [0, 35, 120, 250]) {
+      const e = elev * Math.PI / 180, a = az * Math.PI / 180;
+      const dir = [Math.cos(e) * Math.sin(a), Math.sin(e), -Math.cos(e) * Math.cos(a)];
+      const { rx, rz, ux, uy, uz } = L.diskBasis(dir[0] * 3, dir[1] * 3, dir[2] * 3);   // an unnormalised direction
+      assert.ok(Math.abs(ux * dir[0] + uy * dir[1] + uz * dir[2]) < 1e-9, `up ⟂ dir at ${elev}°/${az}°`);
+      assert.ok(Math.abs(rx * dir[0] + rz * dir[2]) < 1e-9, `right ⟂ dir at ${elev}°/${az}°`);
+      assert.ok(Math.abs(Math.hypot(ux, uy, uz) - 1) < 1e-9, "up is a unit vector");
+    }
+  }
+});
+
+test("#10661 F1: a blocker over the lower half of a 45° sun gives a partial eclipse", () => {
+  const { V } = load();
+  const s = Math.SQRT1_2, dir = [0, s, -s], up = [0, s, s], right = [1, 0, 0];
+  // A 10 m plane facing the sun, covering the disk below an edge just under its centre: the three lower samples.
+  const P = (a, b) => [0, 1, 2].map((k) => 10 * dir[k] + a * right[k] + b * up[k]);
+  const [p0, p1, p2, p3] = [P(-5, -5), P(5, -5), P(5, -0.01), P(-5, -0.01)];
+  const tri = [...p0, ...p1, ...p2, ...p0, ...p2, ...p3];
+  const bounds = [0, 1, 2].map((k) => Math.min(p0[k], p1[k], p2[k], p3[k])).concat([0, 1, 2].map((k) => Math.max(p0[k], p1[k], p2[k], p3[k])));
+  V.setCockpitOccluder({ triangles: new Float32Array(tri), bounds }, identityModel());
+  V.lightMap(visorScene(V, { ...DAY, eye: [0, 0, 0], tgt: [0, 0, -10], sunDir: dir }), 852, 393, { visibilitySamples: 9, smoothVisibility: true });
+  const vis = V.peekCoverage(Infinity, 0, 0);
+  assert.ok(vis > 0 && vis < 1, `half-covered sun is partially visible (got ${vis})`);
+});

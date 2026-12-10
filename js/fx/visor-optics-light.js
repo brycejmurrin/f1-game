@@ -257,16 +257,23 @@ const VisorLight = (function () {
   // Fixed disk samples: a solar half-angle of 0.266 degrees, and a nominal 0.15m lamp aperture.
   // This is bounded source-coverage sampling, not a full optical simulation. Low keeps one centre ray.
   const DISK = [[0, 0], [-0.85, 0], [0.85, 0], [0, -0.85], [0, 0.85], [-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6], [0.6, 0.6]];
+  // A perpendicular disk around the source direction, independent of camera roll: right is horizontal, and
+  // up = dir × right / |dir| = (dy·rz, dz·rx − dx·rz, −dy·rx) / d stays perpendicular at every elevation (#10661 F1).
+  const _disk = { rx: 1, rz: 0, ux: 0, uy: 1, uz: 0 };
+  function diskBasis(dx, dy, dz) {
+    const d = len3(dx, dy, dz) || 1;
+    let rx = -dz, rz = dx;
+    const rl = Math.hypot(rx, rz);
+    if (rl < 1e-6) { rx = 1; rz = 0; } else { rx /= rl; rz /= rl; }
+    _disk.rx = rx; _disk.rz = rz;
+    _disk.ux = dy * rz / d; _disk.uy = (dz * rx - dx * rz) / d; _disk.uz = -dy * rx / d;
+    return _disk;
+  }
   function sourceVisibility(scene, dx, dy, dz, maxT, radius, samples) {
     if ((!scene.occluder && !scene.track?._lightOccluders) || !possibleOcclusion(scene, dx, dy, dz, maxT, radius)) return 1;
     const started = typeof performance !== "undefined" && performance.now ? performance.now() : 0;
     const count = samples >= 9 ? 9 : samples >= 5 ? 5 : 1;
-    const d = len3(dx, dy, dz) || 1;
-    // A perpendicular disk around the source direction, independent of camera roll.
-    let rx = -dz, rz = dx;
-    const rl = Math.hypot(rx, rz);
-    if (rl < 1e-6) { rx = 1; rz = 0; } else { rx /= rl; rz /= rl; }
-    const ux = -dy * rz / d, uy = (dz * rx - dx * rz) / d, uz = dy * rx / d;
+    const { rx, rz, ux, uy, uz } = diskBasis(dx, dy, dz);
     let visible = 0;
     for (let i = 0; i < count; i++) {
       const x = DISK[i][0] * radius, y = DISK[i][1] * radius;
@@ -566,6 +573,6 @@ const VisorLight = (function () {
     return null;
   }
   return { MAX_GLINTS, clampTo, setOccluder, unblock, occluder, liveScene: _sceneLive, warmWorld, resetCoverage, lightField, clearLightField, publishLightField,
-    lightMap, copyLightMap, sunFacing, lampAdapt, counters: _stats, peekGlintPool, peekCoverage };
+    lightMap, copyLightMap, diskBasis, sunFacing, lampAdapt, counters: _stats, peekGlintPool, peekCoverage };
 })();
 Object.freeze(VisorLight);
