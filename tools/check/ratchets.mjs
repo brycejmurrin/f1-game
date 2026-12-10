@@ -40,13 +40,15 @@
 // `node tools/check/tree-counts.mjs --offenders` prints the breakdown behind it.
 //
 // ONE slack rule, with a declared exception: a ceiling more than
-// max(SLACK_MIN, SLACK_PCT of itself) above its value has stopped ratcheting;
-// lower it (`--update`). An entry may set its own `slack` when its guard is
-// TIGHTER than that — `{ "ceiling": 3, "slack": 0 }` is exact equality, which
-// is what css-token-adoption's counts have always asserted ("lower it to lock
-// the win in"). The default is never loosened by an entry: a `slack` above the
-// computed default is refused, because folding five mechanisms into one must
-// not quietly widen any of them.
+// max(min(SLACK_MIN, SLACK_SMALL_PCT of itself), SLACK_PCT of itself, 1) above
+// its value has stopped ratcheting; lower it (`--update`). A small count gets a
+// proportional slack (#10386 m3: a flat 60 was half of topLets' 114); from a
+// ceiling of 300 up the rule is today's max(60, 4%). An entry may set its own
+// `slack` when its guard is TIGHTER than max(SLACK_MIN, SLACK_PCT) — `{ "ceiling":
+// 3, "slack": 0 }` is exact equality, which is what css-token-adoption's counts
+// have always asserted ("lower it to lock the win in"). A `slack` above that
+// bound is refused, because folding five mechanisms into one must not quietly
+// widen any of them; the --base diff still names a slack added or widened.
 import fs from "node:fs";
 import cp from "node:child_process";
 import path from "node:path";
@@ -56,6 +58,18 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 export const DATA = path.join(ROOT, "tests/data/ratchets.json");
 export const SLACK_MIN = 60;
 export const SLACK_PCT = 0.04;
+export const SLACK_SMALL_PCT = 0.2;
+// Never 0: a slack of 0 means an EXACT ceiling (never auto-raised, its own cure text), which only an entry declares.
+export const SLACK_FLOOR = 1;
+
+/** The default slack a ceiling without its own `slack` is held to (#10386 m3). */
+export function defaultSlack(ceiling) {
+  return Math.max(Math.min(SLACK_MIN, Math.round(ceiling * SLACK_SMALL_PCT)), Math.round(ceiling * SLACK_PCT), SLACK_FLOOR);
+}
+/** The default rule as LOOSE prints it. */
+export function defaultSlackRule(ceiling) {
+  return `max(min(${SLACK_MIN}, ${SLACK_SMALL_PCT * 100}%), ${SLACK_PCT * 100}%, ${SLACK_FLOOR}) = ${defaultSlack(ceiling)}`;
+}
 
 const COMMENT = /^\s*(\/\/|\*|\/\*)/;
 
@@ -510,14 +524,17 @@ export function entry(raw, label) {
   if (typeof raw !== "number" && raw.slack !== undefined && !(Number.isFinite(raw.slack) && raw.slack >= 0)) {
     throw new Error(`${label}: slack ${raw.slack} is not a finite number >= 0`);
   }
-  const dflt = Math.max(SLACK_MIN, Math.round(ceiling * SLACK_PCT));
+  const dflt = defaultSlack(ceiling);
+  // An explicit slack is bounded by the pre-#10386 rule, max(SLACK_MIN, SLACK_PCT): entries reviewed under it
+  // (bareCatches 15 on 28, waitNoPolling 39 on 39) stay valid; none may exceed it.
+  const cap = Math.max(SLACK_MIN, Math.round(ceiling * SLACK_PCT));
   // slackRule names the rule this entry is held to, for the LOOSE message: an
   // explicit `slack` is its own rule, never the default it tightens.
-  const rule = `max(${SLACK_MIN}, ${SLACK_PCT * 100}%) = ${dflt}`;
+  const rule = defaultSlackRule(ceiling);
   if (typeof raw === "number") return { ceiling, slackMax: dflt, slackRule: rule, absorb: 0 };
   const absorb = absorbOf(raw, label);
   if (raw.slack === undefined) return { ceiling, slackMax: dflt, slackRule: rule, absorb };
-  if (raw.slack > dflt) throw new Error(`${label}: slack ${raw.slack} is looser than the default ${dflt} — an entry may tighten the rule, never widen it`);
+  if (raw.slack > cap) throw new Error(`${label}: slack ${raw.slack} is looser than max(${SLACK_MIN}, ${SLACK_PCT * 100}%) = ${cap} — an entry may tighten the rule, never widen it`);
   return { ceiling, slackMax: raw.slack, slackRule: `the entry's own slack ${raw.slack}${raw.slack === 0 ? " (exact)" : ""}`, absorb };
 }
 
@@ -1046,17 +1063,24 @@ export function layersAt(ref) {
   return { base, frags: names.map((f) => ({ name: path.basename(f), data: JSON.parse(show(f)) })) };
 }
 
-/** True when `docs/notes/CEILING-HISTORY.md` differs from <ref> — the written
- *  reason that lets a raise past the 40-line absorb clear on a PR (owner
- *  decision 2026-10-10: "raises with a stated reason are fine"). Without it a
- *  remesaure that cures a red deploy tip (#1437 / ship OVER after stacked HUD
- *  merges) can never go green: the message says "needs a reason in the PR" but
- *  the exit stayed 1 with no machine check for the reason. */
-export function ceilingHistoryReasoned(ref) {
+/** True when `docs/notes/CEILING-HISTORY.md` gains, since <ref>, an added line that
+ *  names BOTH this `file` and this `metric` — the written reason that lets a raise past
+ *  the 40-line absorb clear on a PR (owner decision 2026-10-10: "raises with a stated
+ *  reason are fine"). historyEntry writes that line (`<file> <metric>` base → now).
+ *  Without a machine check a remesaure that cures a red deploy tip (#1437) could never
+ *  go green; with the old "the file changed at all" check, any unrelated edit to the
+ *  history file waved every raise through (#10386 m2). Tree raises still need the
+ *  gate's ratchet-raise label; this only clears the PR run's ratchets row. */
+export function ceilingHistoryReasoned(ref, file, metric, { cwd = ROOT } = {}) {
+  if (!file || !metric) return false;
   try {
-    const out = cp.execFileSync("git", ["diff", "--name-only", `${ref}`, "--", "docs/notes/CEILING-HISTORY.md"],
-      { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-    return out.trim().length > 0;
+    const out = cp.execFileSync("git", ["diff", "-U0", `${ref}`, "--", HISTORY_REL],
+      { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const fileRe = new RegExp(`(^|[\\s\`(])${esc(file)}(?=[\\s\`:,)]|$)`);
+    const metricRe = new RegExp(`(^|[^\\w])${esc(metric)}(?![\\w])`);
+    return out.split("\n").some((l) => l.startsWith("+") && !l.startsWith("+++")
+      && fileRe.test(l.slice(1)) && metricRe.test(l.slice(1).replace(fileRe, " ")));
   } catch { return false; }
 }
 
@@ -1152,7 +1176,10 @@ export function compareToBase(ref, {
   catch (e) { print(`ratchets --base: cannot read tests/data/ratchets.json at ${ref} (${String(e.stderr || e.message).trim().split("\n")[0]}) — is the checkout deep enough (fetch-depth: 0)?`); return 2; }
   const rows = diffRatchets(base, current);
   const gh = process.env.GITHUB_ACTIONS === "true";
-  const reasoned = historyReasoned === undefined ? ceilingHistoryReasoned(ref) : !!historyReasoned;
+  // Per row (#10386 m2): the history line must name the raised file and metric. Tests inject a boolean or a (row) => bool.
+  const reasonedFor = (r) => historyReasoned === undefined ? ceilingHistoryReasoned(ref, r.file, r.metric)
+    : typeof historyReasoned === "function" ? !!historyReasoned(r) : !!historyReasoned;
+  let pastRaises = 0, reasonedRaises = 0; // past-absorb raises, and those with their own history line (summary wording)
   let blocked = 0; // named past-absorb / loosen / gone-guard rows (summary)
   let fatal = 0;   // rows that still fail the PR run
   for (const r of rows) {
@@ -1176,8 +1203,11 @@ export function compareToBase(ref, {
       // A raise past absorb with a CEILING-HISTORY reason is the remesaure
       // path: still named (and annotated), but not a red — the history file
       // carries the why. Without it (and not advisory) it stays fatal.
+      const reasoned = over && reasonedFor(r);
       if (over) {
         blocked++;
+        pastRaises++;
+        if (reasoned) reasonedRaises++;
         if (!advisory && !reasoned) fatal++;
       }
       const msg = `RAISE  ${where}: ${r.base} -> ${r.now} (+${r.delta})` + (over
@@ -1216,7 +1246,7 @@ export function compareToBase(ref, {
     }
   }
   const raises = rows.filter((r) => r.kind === "raise").length;
-  print(`ratchets --base ${ref}: ${rows.length} ceiling(s) moved (${raises} raised, ${rows.filter((r) => r.kind === "lower").length} lowered, ${rows.filter((r) => r.kind === "new").length} new, ${rows.filter((r) => r.kind === "gone").length} gone)` + (blocked ? ` — ${blocked} past the ${maxRaise}-line absorb${advisory ? " (advisory)" : reasoned ? " (history-reasoned)" : ""}` : ""));
+  print(`ratchets --base ${ref}: ${rows.length} ceiling(s) moved (${raises} raised, ${rows.filter((r) => r.kind === "lower").length} lowered, ${rows.filter((r) => r.kind === "new").length} new, ${rows.filter((r) => r.kind === "gone").length} gone)` + (blocked ? ` — ${blocked} past the ${maxRaise}-line absorb${advisory ? " (advisory)" : pastRaises && reasonedRaises === pastRaises ? " (history-reasoned)" : ""}` : ""));
   // ADVISORY ON A PUSH. A raise that is still a hard fail (real source growth
   // past absorb, no CEILING-HISTORY reason) has no PR body on a push run, so
   // failing there is a red that cannot be cleared by pushing again. Ten of the
