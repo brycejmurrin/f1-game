@@ -602,7 +602,7 @@ test("by default the pass-by epsilon re-aims a slow drift far less, and a large 
   assert.equal(garbage.drift, 26, "a malformed lab param stays on, not a throw");
   // A big jump (the lead car is suddenly 5 m away) clears every threshold.
   const { rig } = on;
-  const leadVoice = rig.RivalAudio.passByVoices().find((x) => x.key === 1);
+  const leadVoice = rig.RivalAudio._test.passByVoices().find((x) => x.key === 1);
   const gainBefore = leadVoice.gain.gain.value;
   const n0 = rig.calls.n;
   rig.lead.s = rig.me.s + 5; rig.lead.x = 0.5;
