@@ -3596,7 +3596,7 @@ const seasonUi = SeasonUI.create(G);
 // seasonRound: the bare championship round in a season/career, else the per-session race counter.
 // NOT armReliability()'s draw round — that is SeasonCal.drawRound(), which splits a sprint weekend
 // in two; quali-model calls drawRound itself and reads this only as the fallback when SeasonCal is absent.
-const quali = Quali.create(G, { seasonRound: () => (isChampionship() && season ? season.round : raceIndex) });
+const quali = Quali.create(G, { seasonRound: () => (isChampionship() && season ? season.round : raceIndex), aeroZoneAllowed: (zone) => aeroZ.allowed(zone) });
 qualiNet = QualiNet.create({
   $, fmtTime, isQuali,
   getPlayer: () => player,
@@ -4163,7 +4163,7 @@ function loadingInfo() {
   return out;
 }
 // ACTIVE AERO activation zones (js/physics/aero-zones.js) — pure circuit geometry.
-aeroZ = AeroZones.create(G);
+aeroZ = AeroZones.create(G, () => raceCtl.lowGrip());
 // Tyre marks (js/fx/skidmarks.js) — self-contained ring buffer + batched draw.
 skids = SkidMarks.create();
 const carFx = CarFx.create(G, { skids });   // plank sparks + AI lock-up marks (js/fx/car-fx.js)
