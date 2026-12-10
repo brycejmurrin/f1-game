@@ -3,8 +3,7 @@
 const MenuTeardown = (function () {
   "use strict";
 
-  const QUIT = 1;
-  const GARAGE = 2;
+  const QUIT = 1;   // the only mask bit: the dead GARAGE bit went in #10641
   const MAX_MS = 180000;
   const SYNC_WARN_MS = 50;
   let mask = 0;
@@ -24,15 +23,17 @@ const MenuTeardown = (function () {
   function clearTimer() {
     if (timer) { clearTimeout(timer); timer = 0; }
   }
-  function arm(bit) {
+  // QUIT-only (#10641 P4): one bit, so the single shared timer is that bit's 180 s safety. A second bit would
+  // need a timer of its own, or arming it would cancel the first bit's guard.
+  function arm() {
     if (!software()) return;
-    mask |= bit;
+    mask |= QUIT;
     clearTimer();
-    timer = setTimeout(() => { mask &= ~bit; if (!mask) clearTimer(); }, MAX_MS);
+    timer = setTimeout(() => { mask &= ~QUIT; timer = 0; }, MAX_MS);
   }
-  function release(bit) {
-    mask &= ~bit;
-    if (!mask) clearTimer();
+  function release() {
+    mask = 0;
+    clearTimer();
   }
   function noteSync(label, ms) {
     if (ms < SYNC_WARN_MS) return;
@@ -84,20 +85,18 @@ const MenuTeardown = (function () {
     try { if (typeof PauseOpts !== "undefined" && PauseOpts.disarm) PauseOpts.disarm(); } catch (_) { /* harness */ }
     quitInProgress = true;
     quitGen++;
-    arm(QUIT);
+    arm();
   }
   /** `gen` (optional): the quit this end belongs to; a stale one (a newer beginQuit ran) is a no-op (#10315 M3). */
   function endQuit(gen = quitGen) {
     if (gen !== quitGen) return;
     quitInProgress = false;
-    if (!software()) { release(QUIT); return; }
+    if (!software()) { release(); return; }
     clearTimer();
-    const finish = () => { if (gen === quitGen) release(QUIT); };
+    const finish = () => { if (gen === quitGen) release(); };
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(finish));
     else setTimeout(finish, 32);
   }
-  function beginGarageClose() { release(GARAGE); }   // legacy mask cleared; #carsetup hidden gates readback
-  function endGarageClose() { release(GARAGE); }
   /** `then` (optional) runs once the tail and endQuit are done: quitToMenu(then)'s continuation. */
   function deferQuitTail(fn, then) {
     if (!software()) return false;
@@ -119,7 +118,7 @@ const MenuTeardown = (function () {
   // pauseSheetUp stays module-local (cover/report call it); report remains the probe seam.
   return {
     cover, teardownActive, quitRenderHold, quitReadbackDefer, garageBusyPlate, runSync, deferUi, deferQuitTail, report,
-    beginQuit, endQuit, beginGarageClose, endGarageClose,
+    beginQuit, endQuit,
   };
 })();
 Object.freeze(MenuTeardown);

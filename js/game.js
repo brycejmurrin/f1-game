@@ -9286,17 +9286,11 @@ function closePitWork() {
 function leaveGarage() {
   globalThis.TLXShaders?.memScope?.pop("garage");
   setupCam.cancelArrival();
-  if (typeof MenuTeardown !== "undefined") MenuTeardown.beginGarageClose();
   if (garageReturn !== "pit" && !loadingScreen.phase()) loadingScreen.busy("Returning");
   if (garageReturn !== "pit" && !loadingScreen.phase() && typeof MenuTeardown !== "undefined" && !MenuTeardown.garageBusyPlate()) loadingScreen.lowerWaitPlate();
   $("carsetup").hidden = true;
   setupPreviewOn = false; _menuGate.garageCold = false;   // a garage closed before it drew leaves no veil for the next preview (#7908)
   recomputePlayerMods();
-  if (typeof MenuTeardown !== "undefined") {
-    const release = () => MenuTeardown.endGarageClose();
-    if (garageReturn === "menu" && MenuTeardown.deferUi) MenuTeardown.deferUi(release);
-    else release();
-  }
 }
 /* BACK — the door DONE cannot be, because DONE goes FORWARD. From the circuit
    picker, DONE means "I have chosen a car, now set the race up" and lands on
