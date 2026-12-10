@@ -472,3 +472,37 @@ test("band histogram counts finest-batch observations including coarse and culle
   assert.deepEqual({ ...LodSelect.histogram(true) }, { lod0: 1, lod1: 1, cull: 1 });
   assert.deepEqual({ ...LodSelect.histogram() }, { lod0: 0, lod1: 0, cull: 0 });
 });
+
+for (const backend of ["GLX", "TLX"]) for (const cache of ["0", "1"]) {
+  test(`${backend} stationary banded packs follow a reach trial and rollback (cache ${cache})`, () => {
+    const ls = { "apex26.instCellCache": cache }, f = framePath(0);
+    let ctx, batch, planes, cull;
+    if (backend === "TLX") {
+      ({ ctx, batch } = tlxRig(ls));
+      ctx.frameEye = f.eye;
+      planes = ctx.Frustum.makeFrustumPlanes(f.viewProj);
+      cull = () => ctx.cull(batch, planes);
+    } else {
+      const h = bootGlx({ ls });
+      ctx = h.sandbox;
+      batch = h.GLX.createInstancedBatch(BOX, instances(), null, { cellSize: 72, radius: 4 });
+      h.canvas.height = ctx.LodSelect.REF.hPx;
+      h.GLX.begin(h.frame(f));
+      planes = h.GLX.makeFrustumPlanes(f.viewProj);
+      cull = () => h.GLX.cullInstances(batch, planes);
+    }
+    let reach = 1;
+    ctx.PerfGov = { lodReach: () => reach };
+    const bands = [{ band: "near", px: ctx.LodSelect.fromMetres(6, 400) }, { band: "far", px: 0 }];
+    batch.lod = { r: 6, bands, band: 0, prev: new Int8Array(batch.cells.length).fill(-1) };
+    const full = cull(), ids = idsOf(batch.packMatrices, full);
+    assert.ok(full > 0);
+    reach = 0.75;
+    const short = cull();
+    assert.ok(short < full, JSON.stringify({ short, full }));
+    assert.equal(cull(), short);
+    reach = 1;
+    assert.equal(cull(), full);
+    assert.deepEqual(idsOf(batch.packMatrices, full), ids);
+  });
+}

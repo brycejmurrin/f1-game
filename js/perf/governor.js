@@ -740,6 +740,7 @@ function setUserTier(n) {
   const prev = _userTier;
   _userTier = t;
   _syncPresetDpr();
+  _lodShort = _lodFutile = false;
   _tierFutile = false; _chaseFutile = false;   // a new preset changes what a step means
   _scaleCap = Infinity; _armCapProbe();   // ...and what the frame costs, so the measured ceiling expires with it
   // Why: docs/GOVERNOR-RATIONALE.md §gov-36.

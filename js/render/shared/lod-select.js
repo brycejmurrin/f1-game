@@ -54,6 +54,7 @@ var LodSelect = (function () {
    * Fill ks[0..kN) with the indices of the cells to draw and return kN. eye null (a shadow cull) skips the radial
    * budget and the bands. lod and view are optional (see the header).
    */
+  function reach() { return typeof PerfGov !== "undefined" && PerfGov.lodReach ? PerfGov.lodReach() : 1; }
   const counts = Object.create(null);
   function histogram(reset) {
     const sample = { ...counts };
@@ -61,12 +62,18 @@ var LodSelect = (function () {
     return sample;
   }
 
-  function select(planes, cells, ks, aabbInFrustum, eye, cd, fog, lod, view) {
+  function select(planes, cells, ks, aabbInFrustum, eye, cd, fog, lod, view, reachScale = 1) {
     const radial = !!eye && (cd > 0 || !!(fog && fog[0] > 0));
     const banded = !!eye && !!lod && !!lod.bands && lod.bands.length > 1;
-    const k = banded ? viewK(view) * lod.r * (typeof PerfGov !== "undefined" && PerfGov.lodReach ? PerfGov.lodReach() : 1) : 0;
+    const k = banded ? viewK(view) * lod.r * reachScale : 0;
     const hi = banded && lod.bandTo != null ? lod.bandTo : banded ? lod.band : 0;
     const sh = banded && lod.share && lod.share.at.length === cells.length ? lod.share : null;
+    const history = sh || lod;
+    if (banded && history.reach !== reachScale) {
+      if (history.prev && history.reach !== undefined) history.prev.fill(-1);
+      history.reach = reachScale;
+      if (sh) sh.k = NaN;
+    }
     if (sh && (sh.ex !== eye[0] || sh.ey !== eye[1] || sh.ez !== eye[2] || sh.k !== k)) {
       sh.ex = eye[0]; sh.ey = eye[1]; sh.ez = eye[2]; sh.k = k; sh.stamp = (sh.stamp + 1) | 0 || 1;
     }
@@ -168,5 +175,5 @@ var LodSelect = (function () {
     return view;
   }
 
-  return Object.freeze({ REF, pxAt, fromMetres, metresAt, bandIndex, select, histogram, KINDS, attach, attachOpts, viewOf });
+  return Object.freeze({ REF, pxAt, fromMetres, metresAt, bandIndex, select, reach, histogram, KINDS, attach, attachOpts, viewOf });
 })();
