@@ -3,15 +3,16 @@
 // Usage: node tools/mcp/debug-chrome.mjs start [--port 9222] [--url <page>] [--webgpu] | status | stop
 // The debugger MCP never launches Chrome; the parent runs this, attaches, and stops it. Kills only its own PIDs.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromiumPath, executableFile } from "../lib/chromium-path.mjs";
 import { BRYCE_DPR, BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
 import { liveSpecRun } from "../ci/test-bg.mjs";
-import { readLock, reapStaleLock, processBirth, compareJobBirth, readJobExitReceipt, jobCleanupStatus } from "./job-admission.mjs";
-import { alive as processAlive } from "../lib/process-tree.mjs";
+import { readLock, reapStaleLock, processBirth, compareJobBirth, readJobExitReceipt, jobCleanupStatus, publishJobManifest, takeJobAdmission } from "./job-admission.mjs";
+import { alive as processAlive, validPid } from "../lib/process-tree.mjs";
 import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -22,6 +23,7 @@ const SERVER_PORT = 3456;
 const LOCK_PATH = path.join(ROOT, "scratch", "apex-browser.lock");
 const JOB_DIR = path.join(ROOT, "artifacts", "logs", "apex-jobs");
 const JOB_ID_RE = /^[a-z][a-z0-9_]{0,39}-[0-9a-z]{1,12}-[1-9][0-9]{0,9}-[0-9a-f]{12}$/;
+export const DEBUG_LAUNCH_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 // headless=new --window-size is the OUTER window: 844x390 gave an 844x198 viewport. The viewport is
 // therefore set by a small holder process (Emulation.setDeviceMetricsOverride lives only as long as
@@ -109,40 +111,80 @@ export function releaseLock(pid, file = BU_DISCOVERY) {
   try { if (lockPid(readlinkSync(lockOf(file))) === pid) { rmSync(lockOf(file), { force: true }); return true; } } catch {}
   return false;
 }
-async function writeDiscovery(port, chromePid, file = BU_DISCOVERY) {
-  const v = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(3000) })).json();
-  if (chromePid) claimLock(chromePid, file);
-  mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, discoveryText(port, v.webSocketDebuggerUrl));
+function writeDiscovery(port, chromePid, ws, file = BU_DISCOVERY) {
+  if (chromePid && !claimLock(chromePid, file)) throw Error("another browser owns the discovery lock");
+  mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, discoveryText(port, ws));
   return file;
 }
-export function removeDiscovery(port, file = BU_DISCOVERY, chromePid = null) {
-  if (chromePid) releaseLock(chromePid, file);
-  try { if (readFileSync(file, "utf8").split("\n")[0] === String(port)) { rmSync(file, { force: true }); return true; } } catch {}
+export function removeDiscovery(port, file = BU_DISCOVERY, chromePid = null, ws = null) {
+  if (!ws && chromePid) releaseLock(chromePid, file); // Legacy records only know the port and PID.
+  try {
+    const contents = readFileSync(file, "utf8");
+    if (ws ? contents === discoveryText(port, ws) : contents.split("\n")[0] === String(port)) {
+      if (ws && chromePid) releaseLock(chromePid, file);
+      rmSync(file, { force: true });
+      return true;
+    }
+  } catch {}
   return false;
 }
 const readPids = () => { try { return JSON.parse(readFileSync(PID_FILE, "utf8")); } catch { return null; } };
 const cmdline = pid => { try { return readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " "); } catch { return null; } };
 // A recorded PID is ours only while its command line still carries the marker we launched it with.
-export const owns = (p, read = cmdline) => (read(p.pid) || "").includes(p.marker);
+export const owns = (p, read = cmdline) => validPid(p?.pid) && !!p.marker && (read(p.pid) || "").includes(p.marker);
+const chromeProcess = manifest => manifest?.procs?.find(p => p.role === "chrome");
+const matchesProcess = (p, read, birthOf) => owns(p, read) && compareJobBirth(p.birth, birthOf(p.pid)) === "same";
+const matchesManifestProcess = (manifest, p, read, birthOf) => manifest.launchId ? matchesProcess(p, read, birthOf) : owns(p, read);
 // The endpoint other tools attach to by default (js-debugger, apex_status), or null when not running.
-export function runningEndpoint({ pids = readPids(), read = cmdline } = {}) {
-  const chrome = pids?.procs?.find(p => p.role === "chrome");
-  return chrome && owns(chrome, read) ? `http://127.0.0.1:${pids.port}` : null;
+export function runningEndpoint({ pids = readPids(), read = cmdline, birthOf = processBirth } = {}) {
+  const chrome = chromeProcess(pids);
+  return chrome && matchesManifestProcess(pids, chrome, read, birthOf) ? `http://127.0.0.1:${pids.port}` : null;
 }
-export function stop({ kill = (pid, sig) => process.kill(pid, sig), read = cmdline, pids = readPids(), wait = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
-  if (!pids) return Promise.resolve({ stopped: [], skipped: [], note: "no pid file; nothing to stop" });
+export async function stop({ kill = (pid, sig) => process.kill(pid, sig), read = cmdline, birthOf = processBirth,
+  pids = readPids(), wait = ms => new Promise(r => setTimeout(r, ms)), current = () => true } = {}) {
+  if (!pids) return { stopped: [], skipped: [], note: "no pid file; nothing to stop" };
   const stopped = [], skipped = [];
-  return (async () => {
-    for (const p of pids.procs) {
-      if (!owns(p, read)) { skipped.push({ ...p, reason: "pid gone or reused" }); continue; }
-      // detached => own process group; the negative pid reaches Chrome's renderer/GPU children.
-      try { kill(-p.pid, "SIGTERM"); } catch { try { kill(p.pid, "SIGTERM"); } catch {} }
-      stopped.push(p);
+  const canSignal = p => current() && matchesManifestProcess(pids, p, read, birthOf);
+  for (const p of pids.procs) {
+    if (!canSignal(p)) { skipped.push({ ...p, reason: "process or launch identity changed or is unavailable" }); continue; }
+    // Detached children lead their own process groups.
+    try { kill(-p.pid, "SIGTERM"); }
+    catch {
+      if (canSignal(p)) { try { kill(p.pid, "SIGTERM"); } catch {} }
     }
-    await wait(1500);
-    for (const p of stopped) if (owns(p, read)) { try { kill(-p.pid, "SIGKILL"); } catch {} }
-    return { stopped, skipped };
-  })();
+    stopped.push(p);
+  }
+  await wait(1500);
+  for (const p of stopped) if (canSignal(p)) { try { kill(-p.pid, "SIGKILL"); } catch {} }
+  return { stopped, skipped };
+}
+
+export async function stopDebugSession({ expectedLaunchId, readManifest = readPids,
+  removeManifest = () => rmSync(PID_FILE, { force: true }), discovery = BU_DISCOVERY,
+  read = cmdline, birthOf = processBirth, alive = processAlive, ...options } = {}) {
+  const pids = readManifest(), chrome = chromeProcess(pids);
+  if (expectedLaunchId !== undefined && (typeof expectedLaunchId !== "string" || !DEBUG_LAUNCH_ID.test(expectedLaunchId) ||
+      pids?.launchId !== expectedLaunchId || !matchesProcess(chrome, read, birthOf))) {
+    return { ok: false, error: "debug_chrome_identity_changed", stopped: [], skipped: [] };
+  }
+  if (!pids) return stop({ pids });
+  const current = () => {
+    const observed = readManifest();
+    return pids.launchId ? observed?.launchId === pids.launchId : JSON.stringify(observed) === JSON.stringify(pids);
+  };
+  const result = await stop({ ...options, pids, read, birthOf, current });
+  if (!current()) return { ...result, ok: false, error: "debug_chrome_identity_changed" };
+  // A surviving original PID keeps the record for an operator to observe and clean up.
+  if (pids.launchId && pids.procs.some(p => validPid(p.pid) && alive(p.pid) && compareJobBirth(p.birth, birthOf(p.pid)) !== "different")) {
+    return { ...result, ok: false, error: "debug_chrome_cleanup_unverified" };
+  }
+  if (pids.browserWs && chrome && !alive(chrome.pid)) {
+    result.discoveryRemoved = removeDiscovery(pids.port, discovery, chrome?.pid, pids.browserWs);
+  } else if (!pids.launchId && pids.port) {
+    result.discoveryRemoved = removeDiscovery(pids.port, discovery, chrome?.pid);
+  }
+  removeManifest();
+  return result;
 }
 // One-shot CDP call on the first page target (read-only use: status/verification).
 async function pageSocket(port) {
@@ -200,6 +242,35 @@ async function endpointTargets(port) {
     return (await r.json()).filter(t => t.type === "page").map(t => ({ id: t.id, url: t.url, title: t.title }));
   } catch (e) { return { error: e.cause?.code || e.name }; }
 }
+async function endpointBrowserWs(port) {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/json/version`, { redirect: "error", signal: AbortSignal.timeout(3000) });
+    return response.ok ? (await response.json()).webSocketDebuggerUrl : null;
+  } catch { return null; }
+}
+
+export function announcedBrowserWs(port, log) {
+  const ws = /(?:^|\n)DevTools listening on (ws:\/\/[^\s]+)(?:\r?\n|$)/.exec(log)?.[1];
+  const url = ws && URL.parse(ws);
+  return url?.origin === `ws://127.0.0.1:${port}` && ws.startsWith(`ws://127.0.0.1:${port}/devtools/browser/`) &&
+    !url.search && !url.hash ? ws : null;
+}
+
+function launchLogHead(log) {
+  let fd;
+  try {
+    fd = openSync(path.join(DIR, log), "r");
+    const bytes = Buffer.alloc(64 * 1024);
+    return bytes.toString("utf8", 0, readSync(fd, bytes, 0, bytes.length, 0));
+  } finally { if (fd !== undefined) closeSync(fd); }
+}
+
+export function verifiedLaunch(manifest, browserWs, { read = cmdline, birthOf = processBirth } = {}) {
+  return typeof manifest?.launchId === "string" && DEBUG_LAUNCH_ID.test(manifest.launchId) &&
+    !!manifest.browserWs && manifest.browserWs === browserWs && matchesProcess(chromeProcess(manifest), read, birthOf)
+    ? manifest.launchId : null;
+}
+
 const argOf = (args, flag, d) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : d; };
 // Real binaries, not PATH shell wrappers (Cloud's /usr/local/bin/google-chrome forces a shared
 // profile and a fixed debugging port). Same preference as playwright-mcp.sh / chrome-devtools-mcp.sh.
@@ -252,7 +323,7 @@ function refusalFrom(err) {
 export async function openDebugSession({
   env = process.env, usable = executableFile, fallback = chromiumPath,
   serverUp = false, port = 9222, url, webgpu = false, headlessGame = false, device = "phone-landscape",
-  serverPort = SERVER_PORT, launchFn = launch, stopFn = stop,
+  serverPort = SERVER_PORT, launchFn = launch, stopFn = stop, birthOf = processBirth, launchId,
 } = {}) {
   const resolved = resolveChrome({ env, usable, fallback });
   if (!resolved.chrome) throw Error(resolved.error || NO_CHROMIUM);
@@ -261,13 +332,14 @@ export async function openDebugSession({
     let row;
     try { row = await launchFn(cmd, args, marker, logName); }
     catch (e) {
-      if (procs.length) await stopFn({ pids: { procs } });
+      if (procs.length) await stopFn({ pids: { ...(launchId && { launchId }), procs } });
       throw refusalFrom(e);
     }
-    procs.push({ role, ...row });
+    procs.push({ role, ...row, ...(launchId && { birth: birthOf(row.pid) }) });
   };
   if (!serverUp) await track("server", "python3", ["-m", "http.server", String(serverPort), "--bind", "127.0.0.1"], `http.server ${serverPort}`, "server.log");
-  await track("chrome", resolved.chrome, chromeArgs({ port, url: headlessGame ? "about:blank" : url, webgpu, device }), `--remote-debugging-port=${port}`, "chrome.log");
+  await track("chrome", resolved.chrome, chromeArgs({ port, url: headlessGame ? "about:blank" : url, webgpu, device }),
+    `--remote-debugging-port=${port}`, launchId ? `chrome-${launchId}.log` : "chrome.log");
   return procs;
 }
 export async function main(args = process.argv.slice(2)) {
@@ -275,68 +347,103 @@ export async function main(args = process.argv.slice(2)) {
   if (cmd === "status") {
     const p = readPids();
     if (!p) { console.log(JSON.stringify({ running: false })); return 0; }
-    const live = p.procs.map(x => ({ ...x, alive: owns(x) }));
+    const live = p.procs.map(x => ({ ...x, alive: matchesManifestProcess(p, x, cmdline, processBirth) }));
     const chrome = live.find(x => x.role === "chrome");
+    const launchId = p.launchId ? verifiedLaunch(p, await endpointBrowserWs(p.port)) : null;
     const targets = await endpointTargets(p.port);
-    const vp = Array.isArray(targets) && targets.length ? await viewport(p.port).catch(e => `unavailable: ${e.message}`) : null;
+    const vp = (!p.launchId || launchId) && Array.isArray(targets) && targets.length
+      ? await viewport(p.port).catch(e => `unavailable: ${e.message}`) : null;
     console.log(JSON.stringify({ running: live.some(x => x.alive), chromeAlive: !!chrome?.alive, cdpResponding: Array.isArray(targets), device: p.device,
-      viewport: vp, endpoint: `http://127.0.0.1:${p.port}`, procs: live, targets }, null, 2));
+      viewport: vp, endpoint: `http://127.0.0.1:${p.port}`, launchId, procs: live, targets }, null, 2));
     return 0;
   }
   // mcp-browser-guard asks this before a browser-use call: who holds the box's one browser (lock or browser job),
   // judged with no lock-holder exemption. Prints the reason, exit 3 when occupied, 0 when free.
   if (cmd === "occupant") { const why = browserOccupant({ ppid: -1 }); if (why) console.log(why); return why ? 3 : 0; }
   if (cmd === "_hold") { await hold(Number(args[1]), args[2]); return 0; }
-  if (cmd === "stop") { const p = readPids(), port = p?.port, chromePid = p?.procs?.find(x => x.role === "chrome")?.pid; const r = await stop(); rmSync(PID_FILE, { force: true }); if (port) r.discoveryRemoved = removeDiscovery(port, BU_DISCOVERY, chromePid); console.log(JSON.stringify(r, null, 2)); return 0; }
-  if (cmd === "start") {
-    const port = Number(argOf(args, "--port", 9222)), url = argOf(args, "--url"), webgpu = args.includes("--webgpu"), headlessGame = args.includes("--headless-game"), device = argOf(args, "--device", "phone-landscape");
-    if (!DEVICES[device]) throw Error(`--device must be ${Object.keys(DEVICES).join(" or ")}`);
-    if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("--port must be 1024-65535");
-    if (url) { const u = new URL(url); if (!["127.0.0.1", "localhost"].includes(u.hostname)) throw Error("--url must be a local page"); }
-    const existing = readPids();
-    if (existing?.procs.some(p => owns(p))) throw Error("already running; use status or stop first");
-    const why = browserOccupant() || refusal();
-    if (why) {
-      console.log(JSON.stringify({ started: false, error: "debug_chrome_start_refused", message: `refusing to start: ${why}` }));
+  if (cmd === "start" || cmd === "stop") {
+    const release = takeJobAdmission(path.join(DIR, ".admission"), { pid: process.pid, birth: processBirth(process.pid) }, processBirth);
+    if (!release) {
+      const starting = cmd === "start";
+      console.log(JSON.stringify({ ok: false, ...(starting && { started: false }),
+        error: starting ? "debug_chrome_start_refused" : "debug_chrome_busy", message: "Another debug Chrome start or stop is in progress" }));
       return 1;
     }
-    if (!existsSync(".git") && !existsSync(path.join(ROOT, "index.html"))) throw Error("run from the repo checkout");
-    mkdirSync(DIR, { recursive: true }); mkdirSync(PROFILE, { recursive: true });
-    const serverUp = await fetch(`http://127.0.0.1:${SERVER_PORT}/`, { signal: AbortSignal.timeout(1500) }).then(() => true, () => false);
-    // The checkout's gitignored generated files (docs/notes/DEPLOY-TIME-GEN-2026-10-28.md): built before Chrome loads the title.
-    const { ensureBuilt } = await import("../gen/ensure-built.mjs"); ensureBuilt();
-    // openDebugSession resolves Chromium before it spawns the :3456 server.
-    // Bare `process` in this block is the local `procs` to the checker (TS2552); the global is unambiguous.
-    const nodeBin = globalThis.process.execPath;
-    const procs = await openDebugSession({ serverUp, port, url, webgpu, headlessGame, device });
-    writeFileSync(PID_FILE, JSON.stringify({ port, device, startedAt: new Date().toISOString(), procs }, null, 2) + "\n");
-    for (let i = 0; i < 60; i++) {
-      const t = await endpointTargets(port);
-      if (Array.isArray(t) && t.length) {
-        let holder;
-        try { holder = await launch(nodeBin, [fileURLToPath(import.meta.url), "_hold", String(port), device], "debug-chrome.mjs _hold", "holder.log"); }
-        catch (e) { await stop(); rmSync(PID_FILE, { force: true }); throw refusalFrom(e); }
-        procs.push({ role: "holder", ...holder });
-        writeFileSync(PID_FILE, JSON.stringify({ port, device, startedAt: new Date().toISOString(), procs }, null, 2) + "\n");
-        const discovery = await writeDiscovery(port, procs.find(x => x.role === "chrome")?.pid).then(f => f, e => `failed: ${e.message}`);
-        let headless = null;
-        if (headlessGame) { try { await runPlan(port, headlessGamePlan(url || `http://127.0.0.1:${SERVER_PORT}/`)); headless = true; } catch (e) { headless = `failed: ${e.message}`; } }
-        const want = `${DEVICES[device].width}x${DEVICES[device].height}`; let vp = null;
-        for (let j = 0; j < 20 && vp !== want; j++) { await new Promise(r => setTimeout(r, 500)); vp = await viewport(port).catch(() => null); }
-        console.log(JSON.stringify({ started: true, ...(headlessGame ? { headlessGame: headless } : {}), endpoint: `http://127.0.0.1:${port}`, device, viewport: vp, viewportOk: vp === want, browserUseDiscovery: discovery, serverReused: serverUp, targets: t, pidFile: path.relative(ROOT, PID_FILE) }, null, 2));
-        return vp === want ? 0 : 1;
-      }
-      await new Promise(r => setTimeout(r, 500));
-    }
-    await stop(); rmSync(PID_FILE, { force: true });
-    throw Error(`Chrome did not expose CDP on ${port} within 30 s (see artifacts/debug-chrome/chrome.log); stopped what it started`);
+    try {
+      if (cmd === "start") return await start(args);
+      const expectedLaunchId = args.includes("--if-launch") ? argOf(args, "--if-launch") ?? null : undefined;
+      const result = await stopDebugSession({ expectedLaunchId });
+      console.log(JSON.stringify(result, null, 2));
+      return result.ok === false ? 1 : 0;
+    } finally { release(); }
   }
+  return usage(cmd);
+}
+
+async function start(args) {
+  const port = Number(argOf(args, "--port", 9222)), url = argOf(args, "--url"), webgpu = args.includes("--webgpu"), headlessGame = args.includes("--headless-game"), device = argOf(args, "--device", "phone-landscape");
+  if (!DEVICES[device]) throw Error(`--device must be ${Object.keys(DEVICES).join(" or ")}`);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("--port must be 1024-65535");
+  if (url) { const u = new URL(url); if (!["127.0.0.1", "localhost"].includes(u.hostname)) throw Error("--url must be a local page"); }
+  const existing = readPids();
+  if (existing?.procs.some(p => owns(p))) throw Error("already running; use status or stop first");
+  const why = browserOccupant() || refusal();
+  if (why) {
+    console.log(JSON.stringify({ started: false, error: "debug_chrome_start_refused", message: `refusing to start: ${why}` }));
+    return 1;
+  }
+  if (!existsSync(".git") && !existsSync(path.join(ROOT, "index.html"))) throw Error("run from the repo checkout");
+  mkdirSync(DIR, { recursive: true }); mkdirSync(PROFILE, { recursive: true });
+  const serverUp = await fetch(`http://127.0.0.1:${SERVER_PORT}/`, { signal: AbortSignal.timeout(1500) }).then(() => true, () => false);
+  // The checkout's gitignored generated files (docs/notes/DEPLOY-TIME-GEN-2026-10-28.md): built before Chrome loads the title.
+  const { ensureBuilt } = await import("../gen/ensure-built.mjs"); ensureBuilt();
+  // openDebugSession resolves Chromium before it spawns the :3456 server.
+  // Bare `process` in this block is the local `procs` to the checker (TS2552); the global is unambiguous.
+  const nodeBin = globalThis.process.execPath;
+  const launchId = randomUUID(), startedAt = new Date().toISOString();
+  const procs = await openDebugSession({ serverUp, port, url, webgpu, headlessGame, device, launchId });
+  const manifest = { launchId, port, device, startedAt, procs };
+  const chrome = chromeProcess(manifest);
+  publishJobManifest(PID_FILE, manifest);
+  for (let i = 0; i < 60; i++) {
+    // Chrome itself announces its browser websocket. A preexisting listener may answer the same port.
+    const ws = announcedBrowserWs(port, launchLogHead(path.basename(chrome.log)));
+    const t = ws && ws === await endpointBrowserWs(port) && matchesProcess(chrome, cmdline, processBirth)
+      ? await endpointTargets(port) : null;
+    if (Array.isArray(t) && t.length) {
+      manifest.browserWs = ws;
+      publishJobManifest(PID_FILE, manifest);
+      let holder;
+      try { holder = await launch(nodeBin, [fileURLToPath(import.meta.url), "_hold", String(port), device], "debug-chrome.mjs _hold", "holder.log"); }
+      catch (e) { await stopDebugSession(); throw refusalFrom(e); }
+      procs.push({ role: "holder", ...holder, birth: processBirth(holder.pid) });
+      publishJobManifest(PID_FILE, manifest);
+      let discovery;
+      try { discovery = writeDiscovery(port, chrome.pid, ws); }
+      catch (e) { discovery = `failed: ${e.message}`; }
+      let headless = null;
+      if (headlessGame) { try { await runPlan(port, headlessGamePlan(url || `http://127.0.0.1:${SERVER_PORT}/`)); headless = true; } catch (e) { headless = `failed: ${e.message}`; } }
+      const want = `${DEVICES[device].width}x${DEVICES[device].height}`; let vp = null;
+      for (let j = 0; j < 20 && vp !== want; j++) { await new Promise(r => setTimeout(r, 500)); vp = await viewport(port).catch(() => null); }
+      const verified = verifiedLaunch(manifest, await endpointBrowserWs(port));
+      console.log(JSON.stringify({ started: true, launchId: verified, ...(headlessGame ? { headlessGame: headless } : {}),
+        endpoint: `http://127.0.0.1:${port}`, device, viewport: vp, viewportOk: vp === want,
+        browserUseDiscovery: discovery, serverReused: serverUp, targets: t, pidFile: path.relative(ROOT, PID_FILE) }, null, 2));
+      return verified && vp === want ? 0 : 1;
+    }
+    await new Promise(r => setTimeout(r, 500));
+  }
+  await stopDebugSession();
+  throw Error(`Chrome did not expose its own CDP on ${port} (see ${chrome.log})`);
+}
+
+function usage(cmd) {
   console.log(`debug-chrome — own a headless Chromium for the js-debugger (a CLI, not an MCP tool; the debugger never launches Chrome)
   start [--port 9222] [--url http://127.0.0.1:3456/] [--webgpu] [--device phone-landscape|desktop] [--headless-game]   static server (3456) + Chromium; refuses beside a test run or at loadavg >= 3
         phone-landscape = standard iPhone 15 full screen (${phone.width}x${phone.height} CSS px at ${BRYCE_DPR}x), touch + iPhone UA (mobile render tier); writes ~/.config/chromium/DevToolsActivePort (and links its SingletonLock) so browser-use attaches;
         js-debugger and apex_status pick the endpoint up from the pid file; playwright/devtools attach with APEX_PW_CDP / APEX_CDT_BROWSER_URL
   status                                                           chromeAlive, viewport (innerWidth x innerHeight), PIDs, page targets
-  stop                                                             kills exactly the PIDs in artifacts/debug-chrome/pids.json
+  stop [--if-launch <id>]                                          stops the recorded processes, optionally only for the expected launch
   occupant                                                         prints who holds the browser lock or runs a browser job; exit 3 when one does, 0 when free`);
   return cmd === "help" ? 0 : 1;
 }
