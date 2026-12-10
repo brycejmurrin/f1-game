@@ -1055,8 +1055,12 @@ while the AI always did.
 Raising the classic loss past ~0.35 to fix AI churn was measured and reverted
 (0.35 → 0.60); the next lever for field behaviour is AI-side, not this model.
 
-Under a caution (`raceCtl.level >= 2`) a car above the delta pace is braked
-at `CAUTION_BRAKE · BRAKE` (game.js) toward it, on descents too; the cut vmax
+Under a caution (`raceCtl.level >= 2`) a car above its cap (`RaceControl.carRule`:
+the VSC's flat `0.6·vTop()`, the SC queue's `scQueueFrac`, the red flag's walking
+pace) is braked at `CAUTION_BRAKE · BRAKE` (game.js) toward it, on descents too.
+The VSC is NOT a real per-sector delta time: a flat cap leaves slow corners at full
+pace, and a true delta needs a per-station reference speed, which taken from the
+racing line would reach the player (§Curvature channels), so the flat cap stays; the cut vmax
 alone was only an acceleration ceiling, and the field was still rolling at the
 restart.
 
