@@ -780,6 +780,69 @@ test("the same target size retries after the allocation cooldown", async () => {
   assert.ok(h.textureCount() > callsAfterFailure, "same dimensions must recover after cooldown");
 });
 
+// #10217 1: a shrink frees the old set first; when the smaller set then fails to allocate, the
+// frame groups (and ssrView) still named the freed textures, and the env face / mirror passes,
+// which never checked sceneView, bound them. Both must refuse like begin() does.
+test("a failed post-shrink allocation leaves the env face and mirror refusing, binding nothing destroyed", async () => {
+  const h = makeGpuHarness();
+  const gfx = await h.create();
+  gfx.resize();
+  assert.equal(gfx.begin({}), true); gfx.present({});
+  const t0 = h.textures.length;
+  const groups = [], createBindGroup = h.device.createBindGroup;
+  h.device.createBindGroup = (desc) => { groups.push(desc); return createBindGroup(desc); };
+  h.canvas.clientWidth = Math.max(16, h.canvas.clientWidth >> 1);
+  gfx.resize();
+  h.failNextTexture();
+  assert.equal(gfx.begin({}), false, "the shrink freed the old set and the new one failed");
+  assert.ok(h.textures.slice(0, t0).some((t) => t.destroyed), "the shrink destroyed the old targets");
+  assert.ok(!gfx.envFaceBegin(0, [0, 0, 0], {}), "envFaceBegin refuses without a live target set");
+  assert.equal(gfx.mirrorBegin({}, 64, 16), false, "mirrorBegin refuses without a live target set");
+  const dead = (g) => g.entries.some((e) => e.resource && e.resource.texture && e.resource.texture.destroyed);
+  assert.ok(!groups.some(dead), "no bind group built after the shrink names a destroyed texture");
+  h.clearFailures();
+  h.canvas.clientWidth += 2;
+  gfx.resize();
+  assert.equal(gfx.begin({}), true, "a later allocation recovers");
+  assert.ok(!groups.some(dead), "the recovered frame groups bind live views (ssrView back on its placeholder)");
+  gfx.present({});
+});
+
+// #10217 2: a shadow Begin whose End never ran (a throw between them) left its pass open, and the
+// next Begin replaced the encoder under it: an open pass on a dropped encoder is a validation error.
+test("a second shadow Begin ends the pass the first one left open", async () => {
+  const h = makeGpuHarness({ recordPass: true });
+  const gfx = await h.create();
+  gfx.resize();
+  const ends = () => h.passCalls.filter(([n]) => n === "end").length;
+  gfx.shadowBegin(IDENT16);
+  const e0 = ends();
+  gfx.lampShadowBegin(IDENT16, 0);   // no shadowEnd: the sun pass is still open
+  assert.equal(ends(), e0 + 1, "the open sun pass was ended before the encoder was replaced");
+  gfx.lampShadowEnd();
+  assert.equal(ends(), e0 + 2);
+  assert.equal(gfx.begin({}), true); gfx.present({});
+});
+
+// #10217 3: the debug-label wrapper pushed a group, then called beginRenderPass with no guard;
+// a throwing begin left the push unmatched.
+test("the WGX debug-label wrapper pops its group when beginRenderPass throws", async () => {
+  const sb = { window: {} };
+  vm.createContext(sb);
+  vm.runInContext(await readFile(path.join(ROOT, "js/render/webgpu/wgx-debug-labels.js"), "utf8") +
+    "\nthis.L = WGXDebugLabels;", sb, { filename: absSrc("js/render/webgpu/wgx-debug-labels.js") });
+  let depth = 0;
+  const enc = {
+    pushDebugGroup() { depth++; }, popDebugGroup() { depth--; },
+    beginRenderPass() { throw new Error("injected begin failure"); },
+  };
+  const device = { createCommandEncoder: () => enc };
+  sb.L.install(device);
+  const wrapped = device.createCommandEncoder();
+  assert.throws(() => wrapped.beginRenderPass({}), /injected begin failure/, "the error still propagates");
+  assert.equal(depth, 0, "push and pop stay balanced");
+});
+
 // TARGET REALLOCATION UNDER ERROR SCOPES (2026-10-04). createTexture never
 // throws on out-of-memory — it returns an invalid texture and reports a
 // GPUOutOfMemoryError (W3C WebGPU §22) — so the catch above never saw memory
