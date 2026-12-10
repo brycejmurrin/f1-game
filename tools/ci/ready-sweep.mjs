@@ -38,9 +38,8 @@
 //
 // DEAD CLAIMS (`--sessions <list_sessions.json>`, retro 2026-12-08 r2 row 4: "0 launchable of 6 ready" twice while no
 // worker lived on any of them, 91 min idle). A `ready` unit whose only bar is `claimed` is listed `LAUNCHABLE #n
-// dead-claim` when no open PR names it and every live claim names a Claude session that is not live in the saved page
-// (or no live claim is left). A claim naming no session (another host) is never judged dead. Without --sessions the
-// sweep cannot see sessions and prints a note instead. The launch still posts `releases #<n> — <owner>` first.
+// dead-claim` when no open PR names it and every live claim has affirmative terminal Claude evidence in the saved
+// pages (or GitHub has no live claim left). The launch still posts `releases #<n> — <owner>` for each live claim first.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,7 +48,8 @@ import { getAll, labelsOf, batchMembers, closingIssues } from "./lib/gh-rows.mjs
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { measure as measureQueue } from "./queue-depth.mjs";
 import { claimState, refsIssue } from "./open-pr.mjs";
-import { isLive, readSessionsText } from "./brief.mjs";
+import { leaseOwnerKey } from "./lib/lease.mjs";
+import { normalizeSessionBucket } from "./lib/roles.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CITE_RE = /(?<![\w/.@-])((?:\.?[A-Za-z_][\w.-]*\/)+[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,4}|[A-Za-z_][\w-]*\.(?:html|js|mjs|cjs|json|md|css))(?::(\d{1,6})(?:[-–](\d{1,6}))?)?(?![\w/])/g;
@@ -108,20 +108,59 @@ export function launchableReady(issues, prs, repo = REPO) {
     && !member.has(Number(i.number)) && !taken(i));
 }
 
-/** `claimed` + `ready` issues (each with `comments`) whose claim is dead: no open PR names it, and every live claim
- *  names a `session_…` absent from the live `sessions` (or none is live). A claim naming no session is not judged.
+function claudeSession(owner) {
+  const match = /^cloud:(session_[A-Za-z0-9]+)$/.exec(leaseOwnerKey(owner));
+  return match?.[1];
+}
+
+const terminalStatus = /^(?:SESSION_STATUS_)?(?:archived|completed|failed)$/i;
+function terminalSession(row) {
+  return row.archived === true || [row.status, row.session_status, row.status_bucket]
+    .some((status) => /^(?:SESSION_STATUS_(?:BUCKET_)?)?archived$/i.test(status || ""))
+    || terminalStatus.test(normalizeSessionBucket(row.status_bucket) || row.session_status || row.status || "");
+}
+
+/** Read explicitly supplied pages. A final continuation or an unread page leaves the inventory incomplete. Pure
+ *  given read. Bare arrays and envelopes without a paging flag can still supply positive row evidence. */
+function savedSessions(files, read) {
+  const rows = [], unread = [];
+  let lastHasMore;
+  for (const file of files) {
+    try {
+      const page = JSON.parse(read(file));
+      const data = Array.isArray(page) ? page : page?.data ?? page?.sessions;
+      if (!Array.isArray(data) || data.some((row) => !row || typeof row !== "object" || Array.isArray(row)))
+        throw new Error("expected session rows");
+      if (page.has_more !== undefined && typeof page.has_more !== "boolean") throw new Error("invalid has_more flag");
+      rows.push(...data);
+      lastHasMore = page.has_more ?? lastHasMore;
+    } catch (error) {
+      unread.push(`${file}: ${error.message}`);
+    }
+  }
+  const completeness = unread.length || lastHasMore === true ? "incomplete" : lastHasMore === false ? "complete" : "unspecified";
+  return { rows, evidence: { pages: files.length, rows: rows.length, completeness, unread } };
+}
+
+/** `claimed` + `ready` issues (each with `comments`) whose every live claim has affirmative terminal evidence.
+ *  Missing, unrecognized or conflicting rows and non-Claude claims all leave the issue held.
  *  @returns {Map<number, string>} number → why. Pure. */
 export function deadClaims({ issues, prs, sessions }) {
-  const live = new Set((sessions || []).filter(isLive).map((s) => String(s.id || s.session_id || "")));
+  const terminal = new Map();
+  for (const row of sessions || []) {
+    const ids = new Set([claudeSession(row.id), claudeSession(row.session_id)].filter(Boolean));
+    const ended = ids.size === 1 && terminalSession(row);
+    for (const id of ids) terminal.set(id, ended && terminal.get(id) !== false);
+  }
   const named = (n) => prs.some((p) => refsIssue(p.body, n));
   const out = new Map();
   for (const i of issues) {
     if (i.pull_request || !has(i, "ready") || !has(i, "claimed") || named(i.number)) continue;
     if (LAUNCH_SKIP.some((l) => l !== "claimed" && has(i, l))) continue;
     const st = claimState(i.comments || [], i.number);
-    const ids = st.live.map((c) => (/session_[A-Za-z0-9]+/.exec(String(c.owner)) || [""])[0]);
-    if (ids.some((id) => !id || live.has(id))) continue;
-    out.set(Number(i.number), ids.length ? `no live session: ${ids.join(", ")}` : "label only, no live claim");
+    const ids = st.live.map((c) => claudeSession(c.owner));
+    if (ids.some((id) => terminal.get(id) !== true)) continue;
+    out.set(Number(i.number), ids.length ? `terminal sessions: ${ids.join(", ")}` : "label only, no live claim");
   }
   return out;
 }
@@ -215,15 +254,15 @@ export function readSweepState({ api = githubApi, now = Date.now(), days = 7, re
   return { issues, prs, landed: Number(r.json?.total_count) || 0, days };
 }
 
-const USAGE = `usage: node tools/ci/ready-sweep.mjs [--json] [--days <n>] [--now <iso>] [--sessions <list_sessions.json>]
+const USAGE = `usage: node tools/ci/ready-sweep.mjs [--json] [--days <n>] [--now <iso>] [--sessions <list_sessions.json> ...]
        node tools/ci/ready-sweep.mjs --issue <n>
        node tools/ci/ready-sweep.mjs --claims [--hours <h>] [--json] [--now <iso>]
   (no flag)    reads GitHub (GETs only) and the checked-out tree; prints one STALE / DRIFTED line per issue whose
                file:line cites no longer land, one LAUNCHABLE #n line per launchable unit, the "ready over|within cap" row,
                and a "= ready-sweep:" verdict line (--json: the same, launchable as [{number, title}])
   --issue <n>  prints that issue's line-cites as agent finding-verifier input rows (file:line — claim), bad ones first
-  --sessions <f> a saved list_sessions {mine:true} page: a ready unit held only by a claim whose session is not live
-               (and no open PR) prints LAUNCHABLE #n dead-claim; without it a note says claims were not judged
+  --sessions <f> repeat for every saved list_sessions {mine:true} page; owner recovery requires terminal evidence
+               for every live claim and no open PR. Unread or truncated pages leave owner recovery unresolved.
   --days <n>   the landing window for the cap row (default 7)
   --claims     open \`claimed\` issues: STALE-CLAIM per live claim older than --hours (default 2) that no open PR names,
                LABEL-ONLY per \`claimed\` label with no live claim; releases nothing
@@ -261,24 +300,32 @@ export function main(argv, { api = githubApi, log = console.log, now = Date.now,
     return 0;
   }
   const json = argv.includes("--json");
+  const sessionFiles = argv.flatMap((arg, index) => arg === "--sessions" ? [argv[index + 1]] : []);
+  if (sessionFiles.some((file) => !file || file.startsWith("--"))) { log(USAGE); return 1; }
   let q;
   try { q = queueHold(queue()); } catch (e) { q = queueHold({ error: e.message }); }
   let state;
   try { state = readSweepState({ api, now: when, days }); } catch (e) { log(`ready-sweep: ${e.message}`); return 3; }
-  const sf = val("--sessions");
   const held = state.issues.filter((i) => has(i, "ready") && has(i, "claimed"));
   let dead = new Map(), note = held.length ? `note: ${held.length} claimed ready unit(s) not judged (pass --sessions <list_sessions page> to list dead claims)` : "";
-  if (sf) {
+  let sessionEvidence;
+  if (sessionFiles.length) {
+    const { rows, evidence } = savedSessions(sessionFiles, read);
+    sessionEvidence = evidence;
     try {
-      const sessions = readSessionsText(read(sf));
       const claimed = held.map((i) => ({ ...i, comments: getAll(api, `issues/${i.number}/comments`) }));
-      dead = deadClaims({ issues: claimed, prs: state.prs, sessions });
-      note = `claims judged against ${sessions.length} session row(s): ${dead.size} dead`;
+      dead = deadClaims({ issues: claimed, prs: state.prs, sessions: evidence.completeness === "incomplete" ? [] : rows });
+      note = `claims judged against ${evidence.rows} session row(s) across ${evidence.pages} saved page(s) (${evidence.completeness}): ${dead.size} recoverable, ${held.length - dead.size} held`;
     } catch (e) { log(`ready-sweep --sessions: ${e.message}`); return 3; }
   }
   const result = { ...sweep({ ...state, dead }, tree), hold: q.hold, queue: q };
-  if (json) log(JSON.stringify(result, null, 2));
-  else { log(q.line); if (note) log(note); for (const line of render(result)) log(line); }
+  if (json) log(JSON.stringify({ ...result, sessionEvidence }, null, 2));
+  else {
+    log(q.line);
+    if (note) log(note);
+    for (const warning of sessionEvidence?.unread || []) log(`unread session page: ${warning}`);
+    for (const line of render(result)) log(line);
+  }
   return 0;
 }
 

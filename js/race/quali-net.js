@@ -54,25 +54,25 @@ const QualiNet = (function () {
         .map((p) => p.team + ":" + (p.driver || 0));
     }
 
+    function sendReport(netPlay, netLobby, method, ...args) {
+      if (netPlay && netPlay.active && netPlay.active() && netPlay[method]) return netPlay[method](...args);
+      if (netLobby && netLobby[method]) return netLobby[method](...args);
+      return false;
+    }
+
     function reportLive(driverId, t, frac) {
       const netPlay = getNetPlay();
       const netLobby = getNetLobby();
       const now = performance.now();
       if (now - qualiLiveAt < 400) return false;
       qualiLiveAt = now;
-      if (netPlay && netPlay.active && netPlay.active() && netPlay.reportQualiLive) {
-        return netPlay.reportQualiLive(driverId, t, frac);
-      }
-      if (netLobby && netLobby.reportQualiLive) return netLobby.reportQualiLive(driverId, t, frac);
-      return false;
+      return sendReport(netPlay, netLobby, "reportQualiLive", driverId, t, frac);
     }
 
     function reportQuali(driverId, t) {
       const netPlay = getNetPlay();
       const netLobby = getNetLobby();
-      if (netPlay && netPlay.active && netPlay.active() && netPlay.reportQuali) return netPlay.reportQuali(driverId, t);
-      if (netLobby && netLobby.reportQuali) return netLobby.reportQuali(driverId, t);
-      return false;
+      return sendReport(netPlay, netLobby, "reportQuali", driverId, t);
     }
 
     function rawWaiting() {

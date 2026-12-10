@@ -16,7 +16,7 @@ const { CIRCUITS } = createRequire(import.meta.url)('../manifest.cjs');
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const DIAGNOSTIC_JOB_KINDS = ['memory_census', 'gpu_memory_census', 'renderer_probe', 'vm_lifecycle'];
 const COMMON = ['kind', 'op', 'out', 'dryRun', 'target'];
-const FIELDS = {
+export const DIAGNOSTIC_JOB_FIELDS = {
   memory_census: ['backend', 'mode', 'tracks', 'cycles', 'settle', 'maxGrowthMb'],
   gpu_memory_census: ['track', 'visits', 'warm', 'mobile', 'realLink'],
   renderer_probe: ['track', 'backend', 'cam', 'lite', 'iphone'],
@@ -53,7 +53,7 @@ const choice = (v, d, allowed, name) => { const x = v ?? d; if (!allowed.include
 const bool = (v, name) => { if (v != null && typeof v !== 'boolean') throw new Error(`${name} must be boolean`); return v === true; };
 export function diagnosticPlan(kind, a = {}, { root = ROOT, knownCircuits = () => CIRCUITS } = {}) {
   if (!DIAGNOSTIC_JOB_KINDS.includes(kind)) throw new Error('unknown diagnostic kind');
-  for (const key of Object.keys(a)) if (![...COMMON, ...FIELDS[kind]].includes(key)) throw new Error(`${key} is unsupported for ${kind}`);
+  for (const key of Object.keys(a)) if (![...COMMON, ...DIAGNOSTIC_JOB_FIELDS[kind]].includes(key)) throw new Error(`${key} is unsupported for ${kind}`);
   if (a.target != null && a.target !== 'local') throw new Error('diagnostics only support the local checkout');
   const track = (v) => { if (typeof v !== 'string' || !knownCircuits().includes(v)) throw new Error(`unknown circuit ${v}`); return v; };
   const tracks = (v, d, name) => { const xs = v ?? d; if (!Array.isArray(xs) || xs.length < 1 || xs.length > 4) throw new Error(`${name} needs 1..4 circuit ids`); return xs.map(track); };

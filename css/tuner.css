@@ -392,9 +392,8 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
 }
 /* ---------- camera tuner ----------
    Shares the docked-panel shell, tab chips and slider rows with the lighting
-   tuner above (the selectors are extended, not duplicated); only the bits that
-   are camera-specific live here. */
-#ct-profile {
+   tuner above, and the profile label with the flyby editor. */
+#ct-profile, #fb-profile {
   font-size: var(--fs-micro); letter-spacing: var(--ls-3); font-weight: 700;
   color: var(--red); margin: calc(var(--gap) / 6) 0 calc(var(--gap) / 3);
 }
@@ -405,34 +404,18 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
 #ct-modes .lt-tab.tuned.active { border-color: var(--red); }
 
 /* ---------- flyby shot editor ----------
-   Same docked shell again (the selectors above are extended, not duplicated);
-   only the two things this panel has and the others do not live here: the
-   group headings that separate a shot's four poses, and the status line. */
-#fb-profile {
-  font-size: var(--fs-micro); letter-spacing: var(--ls-3); font-weight: 700;
-  color: var(--red); margin: calc(var(--gap) / 6) 0 calc(var(--gap) / 3);
-}
-/* The verdict line. It is the only place the panel can say "this eye is inside
-   a grandstand", which is the defect the sequencer exists to prevent, so it
-   turns red rather than sitting in the same grey as the shot count. */
-#fb-status {
+   The flyby and free-camera status lines reserve two lines to avoid reflow. */
+#fb-status, #fc-status {
   font-size: var(--fs-micro); line-height: 1.35; color: var(--dim);
   margin: 0 0 calc(var(--gap) / 3);
-  min-height: 2.7em;                 /* two lines reserved: no reflow per scrub frame */
+  min-height: 2.7em;
   overflow-wrap: anywhere;
 }
+/* Highlight the verdict when a shot puts the camera inside a grandstand. */
 #fb-status.fb-inside { color: var(--red); font-weight: 700; }
 #fb-scrub { margin: calc(var(--gap) / 3) 0; }
 /* ---------- free camera (js/camera/free-cam.js) ----------
-   The same dock once more; the status line reads like the flyby editor's, and
-   the button rows share one rhythm. Everything is styled by id: the panel is
-   built in JS and adds no class of its own. */
-#fc-status {
-  font-size: var(--fs-micro); line-height: 1.35; color: var(--dim);
-  margin: 0 0 calc(var(--gap) / 3);
-  min-height: 2.7em;                 /* two lines reserved: no reflow as the camera flies */
-  overflow-wrap: anywhere;
-}
+   Everything is styled by id because the panel is built in JS. */
 #fc-snaps, #fc-lens, #fc-copies, #fc-kit { display: flex; flex-wrap: wrap; gap: calc(var(--gap) / 3); margin: calc(var(--gap) / 2) 0; }
 #fc-snaps > button, #fc-lens > button, #fc-copies > button, #fc-kit > button { flex: 1 1 0; margin: 0; min-height: var(--tap-min); }
 #fc-lens > button[aria-pressed="true"] { background: var(--plate-on); border-color: var(--red); color: var(--text); }

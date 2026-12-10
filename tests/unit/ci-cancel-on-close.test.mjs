@@ -34,17 +34,27 @@ const run = (o = {}) => ({ id: 1, status: "queued", conclusion: null, event: "pu
 
 // ---- cancel-stragglers ----
 
-const straggler = (state, closed_at, runs, close) => bash("cancel-stragglers", `
+const straggler = (state, closed_at, runs, close, { competitors = [[]], reopen = false, advance = false } = {}) => bash("cancel-stragglers", `
     gh() {
       echo "CALL $*" >&3
       case "$*" in
-        "api repos/owner/repo/pulls/7") echo "$LIVE" ;;
+        "api repos/owner/repo/pulls/7")
+          if [[ "$REOPEN" == 1 ]] && ! read -r -u 4 first; then echo '{"state":"open"}'; else echo "$LIVE"; fi ;;
+        "api --paginate --slurp -X GET repos/owner/repo/pulls -f state=open -f head=owner:topic -f per_page=100")
+          [[ -n "$COMPETITORS" ]] && echo "$COMPETITORS" ;;
+        "api repos/owner/repo/actions/runs/"*[0-9])
+          jq --argjson id "\${2##*/}" --arg advance "$ADVANCE" '
+            .workflow_runs[] | select(.id == $id)
+            | if $advance == "1" then .run_attempt += 1 else . end
+          ' <<<"$RUNS" ;;
         "api -X GET repos/owner/repo/actions/runs -f branch=topic -f event=pull_request -f per_page=100") echo "$RUNS" ;;
         "api -X POST repos/owner/repo/actions/runs/"*"/cancel") echo "$*" >&3 ;;
         *) return 1 ;;
       esac
-    }`, { BRANCH: "topic", HEAD_REPO: "owner/repo", HEAD_SHA: "aaaa1111", PR: "7", CLOSED_AT: close,
-  LIVE: JSON.stringify({ state, closed_at }), RUNS: JSON.stringify({ workflow_runs: runs }) });
+    }
+    exec 4<<<"first"`, { BRANCH: "topic", HEAD_REPO: "owner/repo", HEAD_SHA: "aaaa1111", PR: "7", CLOSED_AT: close,
+  LIVE: JSON.stringify({ state, closed_at }), RUNS: JSON.stringify({ workflow_runs: runs }),
+  COMPETITORS: competitors == null ? "" : JSON.stringify(competitors), REOPEN: reopen ? "1" : "0", ADVANCE: advance ? "1" : "0" });
 
 test("replaying a close leaves reopened CI alone and a current close cleans up older runs", () => {
   assert.deepEqual(wf.on.pull_request_target.types, ["closed"]);
@@ -70,6 +80,25 @@ test("replaying a close leaves reopened CI alone and a current close cleans up o
   assert.deepEqual(cancelled("open", null), []);
   assert.deepEqual(cancelled("closed", after), []);
   assert.deepEqual(cancelled("closed", close), [1, 7, 10, 11]);
+});
+
+test("an unlinked run stays live if another destination may own it or the inventory is unreadable", () => {
+  const close = "2026-11-21T12:00:00Z";
+  const linked = run({ created_at: "2026-11-21T11:59:59Z", head_repository: { full_name: "owner/repo" } });
+  const unlinked = { ...linked, id: 2, pull_requests: [] };
+  const other = { number: 8, base: { ref: "another-base" }, head: { repo: { full_name: "owner/repo" }, ref: "topic", sha: "aaaa1111" } };
+  const cancel = (options) => {
+    const r = straggler("closed", close, [unlinked, linked], close, options);
+    assert.equal(r.status, 0, r.err);
+    return r.lines.filter((line) => line.startsWith("api -X POST"));
+  };
+  for (const competitors of [[[], [other]], null, [[], [{}]]]) {
+    assert.deepEqual(cancel({ competitors }), ["api -X POST repos/owner/repo/actions/runs/1/cancel"]);
+  }
+  assert.deepEqual(cancel({ competitors: [[{ ...other, head: { ...other.head, sha: "different" } }]] }),
+    ["api -X POST repos/owner/repo/actions/runs/2/cancel", "api -X POST repos/owner/repo/actions/runs/1/cancel"]);
+  assert.deepEqual(cancel({ reopen: true }), []);
+  assert.deepEqual(cancel({ advance: true }), []);
 });
 
 test("a close on a PR with no live CI makes at most 2 API calls (#9382 row 10)", () => {

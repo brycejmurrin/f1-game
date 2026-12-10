@@ -69,4 +69,14 @@ function segmentNearest(p, a, b) {
   return { t, q, d: Math.hypot(p[0] - q[0], p[1] - q[1]) };
 }
 
-module.exports = { R, metresPerDeg, metres, round1, projector, segmentNearest };
+/** The shoelace sum of an ordered 2D ring: twice its signed area. */
+function shoelaceSum(points) {
+  let area = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  return area;
+}
+
+module.exports = { R, metresPerDeg, metres, round1, projector, segmentNearest, shoelaceSum };

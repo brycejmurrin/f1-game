@@ -362,6 +362,29 @@ test("wheel files round-trip per-control shape and independent dimensions, safel
   assert.throws(() => L.readWheelBackup({ ...file, layout: {} }), /Invalid wheel layout/);
 });
 
+test("the standalone controller flags only overlaps past 3 px on both axes while arranging", () => {
+  const needed = ["js/input/phone-pad-codec.js", "js/input/phone-pad-page.js", "js/ui/dom.js"];
+  const roster = [...read("controller.html").matchAll(/<script defer [^>]*src="([^"?]+)\?v=dev"/g)]
+    .map(([, file]) => file).filter(file => needed.includes(file));
+  assert.deepEqual(roster, needed, "Dom is available by the time the standalone page starts arranging");
+  const ui = makeDom(), ctx = vm.createContext({ document: ui.document });
+  for (const file of roster) vm.runInContext(read(file), ctx, { filename: absSrc(file) });
+  const L = vm.runInContext("PhonePadPage", ctx);
+  const gas = ui.byId("gas"), brake = ui.byId("brake");
+  for (const node of [gas, brake]) node.getClientRects = () => [node.getBoundingClientRect()];
+  const api = L.layout({ body: ui.body, arrange: { gas, brake } });
+  const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
+  gas._rect = rect(0, 0, 10, 10);
+  for (const [box, clash] of [[rect(10, 0, 10, 10), false], [rect(7, 6, 10, 10), false],
+    [rect(6, 7, 10, 10), false], [rect(6, 6, 0, 10), false], [rect(6, 6, 10, 10), true]]) {
+    brake._rect = box;
+    api.arrange(true);
+    assert.deepEqual([gas, brake].map(node => node.classList.contains("clash")), [clash, clash]);
+    api.arrange(false);
+    assert.deepEqual([gas, brake].map(node => node.classList.contains("clash")), [false, false]);
+  }
+});
+
 test("manual flick shifting emits once per vertical gesture and offers accessible single shifts", async () => {
   const h = boot(), strip = element(), body = element(), up = element(), down = element();
   const p = await page(h, {body, shiftFlick: strip, flickKeys: {shiftUp: up, shiftDown: down}});

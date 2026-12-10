@@ -12,12 +12,20 @@ export function localUrl(raw, websocket = false) {
 // T7: /json/list also lists service_worker and worker targets; each has its own page-style
 // WebSocket, so the same Debugger/Runtime session attaches to them directly. #2957: a Node
 // inspector (`node --inspect[-brk]=PORT`, incl. a `node --test` child) lists `type:"node"`.
-const TARGET_TYPES = { page: ["page"], service_worker: ["service_worker"], worker: ["worker"], node: ["node"], all: ["page", "service_worker", "worker", "node"] };
+const ALL_TARGET_TYPES = ["page", "service_worker", "worker", "node"];
+const TARGET_TYPES = { default: ["page", "node"], page: ["page"], service_worker: ["service_worker"], worker: ["worker"], node: ["node"], all: ALL_TARGET_TYPES };
 // The default lists pages AND node targets: Chrome never lists node rows and Node never lists
 // pages, so a bare `debugger_targets` on a Node port no longer returns [] (#2957).
+export function presentTargets(rows, kind) {
+  if (!Object.hasOwn(TARGET_TYPES, kind)) throw Error("targetType must be page, service_worker, worker, node or all");
+  return rows.filter(t => TARGET_TYPES[kind].includes(t.type)).slice(0, 100);
+}
+
 export async function targets(endpoint, kind = "default") {
-  const wanted = kind === "default" ? ["page", "node"] : TARGET_TYPES[kind];
-  if (!wanted) throw Error("targetType must be page, service_worker, worker, node or all");
+  return presentTargets(await discoverTargets(endpoint), kind);
+}
+
+export async function discoverTargets(endpoint) {
   const u = localUrl(endpoint);
   if (u.pathname !== "/") throw Error("Browser endpoint must be an origin, e.g. http://127.0.0.1:9222");
   let response;
@@ -28,8 +36,8 @@ export async function targets(endpoint, kind = "default") {
   if (raw.length > 1024 * 1024) throw Error("Target discovery response too large");
   const rows = JSON.parse(raw);
   if (!Array.isArray(rows)) throw Error("Malformed target discovery response");
-  return rows.filter(t => t && wanted.includes(t.type) && typeof t.id === "string" && typeof t.url === "string")
-    .slice(0, 100).map(t => ({ id: t.id, type: t.type, title: String(t.title || "").slice(0, 200), url: t.url,
+  return rows.filter(t => t && ALL_TARGET_TYPES.includes(t.type) && typeof t.id === "string" && typeof t.url === "string")
+    .map(t => ({ id: t.id, type: t.type, title: String(t.title || "").slice(0, 200), url: t.url,
       webSocketDebuggerUrl: t.webSocketDebuggerUrl }));
 }
 

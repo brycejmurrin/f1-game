@@ -361,6 +361,45 @@ test("cancelling a career restore keeps both rows and returns focus without appl
   await rows[0].onclick();
   assert.equal(list.children[0].children[1].textContent, "RESTORE THIS POINT");
 });
+for (const completionOrder of [["first", "latest"], ["latest", "first"]]) {
+  test(`career restore preview keeps the latest selection when ${completionOrder[0]} finishes first`, async () => {
+    const h = boot(); await h.store.mirror.ready;
+    const dom = makeDom(); h.c.document = dom.document;
+    vm.runInContext(src("js/ui/save-health.js") + ";globalThis.Health=SaveHealth", h.c, { filename: absSrc("js/ui/save-health.js") });
+    const items = [
+      { id: "first", at: 2, reason: "round", summary: { year: 2026, round: 4 } },
+      { id: "latest", at: 1, reason: "round", summary: { year: 2026, round: 2 } },
+    ];
+    const resolvePreview = new Map();
+    const api = {
+      async list() { return { ok: true, items }; },
+      preview(f, i, id) { return new Promise(resolve => resolvePreview.set(id, resolve)); },
+    };
+    const health = h.c.Health.mount(dom.byId("health-preview-order"), { store: h.store, restorePoints: api });
+    const [, slot, show, list] = health.root.children[1].children.at(-1).children;
+    slot.value = "driver.0";
+    await show.onclick();
+    const rows = Array.from(list.children);
+    const pending = { first: rows[0].onclick(), latest: rows[1].onclick() };
+    for (const id of completionOrder) {
+      resolvePreview.get(id)({ ok: true, point: items.find(item => item.id === id).summary });
+      await pending[id];
+    }
+    const confirmation = list.children[0];
+    assert.equal(confirmation.children[0].textContent, "Replace this slot's current progress (empty) with 2026, round 3?",
+      "the newer selection should own the confirmation");
+    const cancel = confirmation.children.at(-1);
+    assert.equal(dom.document.activeElement, cancel);
+    cancel.onclick();
+    assert.deepEqual(list.children, rows);
+    assert.equal(dom.document.activeElement, rows[1]);
+    const retry = rows[0].onclick();
+    resolvePreview.get("first")({ ok: true, point: items[0].summary });
+    await retry;
+    assert.equal(list.children[0].children[0].textContent, "Replace this slot's current progress (empty) with 2026, round 5?",
+      "the restored rows should still accept a new selection");
+  });
+}
 test("a durable career with unsaved setup sheets offers reload and identifies the slot", async () => {
   const h = boot(); await h.store.mirror.ready;
   const dom = makeDom(); h.c.document = dom.document;

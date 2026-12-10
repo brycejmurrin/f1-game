@@ -3,7 +3,7 @@
 // tools/lib/hud-survey-matrix.mjs (matrices, pairwise, shards, expected-visible
 // rules, findings, lead checks, merge), the CLI's argv / --self-test / --list,
 // its in-page helpers run in a node:vm fake DOM, and the apex_hud_* MCP wraps
-// (schema, dryRun argv, mock structuredContent + resource_link).
+// (schema, dryRun argv and mock structuredContent).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -736,26 +736,24 @@ test("MCP: a matrix file must be valid survey JSON under scratch/ before any loc
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("MCP: results carry structuredContent, its serialized copy first, and resource_links (tools/call, mock)", () => {
+test("MCP: a synchronous mock keeps structuredContent without linking missing files", () => {
   const lines = [
     { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } },
-    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_hud_shot", arguments: { cam: "chase" } } },
-    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "apex_hud_survey", arguments: { matrix: "leads" } } },
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_hud_shot", arguments: { cam: "chase", async: false } } },
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "apex_hud_survey", arguments: { matrix: "leads", async: false } } },
   ];
   const r = spawnSync(process.execPath, [MCP, "serve"], { cwd: ROOT, encoding: "utf8", timeout: 30000,
     input: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", env: { ...cleanEnv(), APEX_MCP_MOCK: "1" } });
   const out = r.stdout.trim().split("\n").map((l) => JSON.parse(l));
   const shot = out.find((m) => m.id === 2).result, survey = out.find((m) => m.id === 3).result;
   for (const res of [shot, survey]) {
-    assert.equal(res.content[0].type, "text");
+    assert.deepEqual(res.content.map((item) => item.type), ["text", "text"]);
     assert.deepEqual(JSON.parse(res.content[0].text), res.structuredContent, "first text block = serialized structuredContent");
-    assert.equal(res.content[1].type, "text");
-    assert.ok(res.content.some((c) => c.type === "resource_link" && c.uri.startsWith("file://") && c.name && c.mimeType));
     assert.equal(res.isError, undefined);
   }
   assert.ok(shot.structuredContent.shot && Array.isArray(shot.structuredContent.findings) && Array.isArray(shot.structuredContent.measurements));
-  assert.ok(shot.content.some((c) => c.type === "resource_link" && c.mimeType === "image/png"));
-  assert.deepEqual(survey.content.filter((c) => c.type === "resource_link").map((c) => c.mimeType), ["text/markdown", "text/html", "application/json"]);
+  assert.equal(survey.structuredContent.counts.total, 1);
+  assert.equal(survey.structuredContent.cells[0].id, "mock-cell");
 });
 
 // ── hud-live-sample: the LIVE (unfrozen) counterpart of the frozen survey cell ─────
@@ -874,7 +872,7 @@ test("hud-mock: the default plan is phone landscape × 5 cams × shipped / all-o
   assert.throws(() => plan(["--devices", "nope"]), /unknown nope/);
 });
 
-test("MCP: apex_hud_mock is a pinned browser wrap with bounded arrays, a job by default, and a mock result with links", () => {
+test("MCP: apex_hud_mock is a pinned browser wrap with bounded arrays, a job by default, and a mock layout result", () => {
   const list = JSON.parse(spawnSync(process.execPath, [MCP, "list-tools"], { cwd: ROOT, encoding: "utf8" }).stdout);
   const t = list.find((x) => x.name === "apex_hud_mock");
   assert.ok(t);

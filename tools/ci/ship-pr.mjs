@@ -22,6 +22,7 @@
 // Hand-off `owner: landing <me> until <now+4h>` lease and `head: <head8>`, and prints the exact `UNOWNED #<n> <head7>`
 // line to send the orchestrator and each `trig_…` id the body names (the `send_later` check-in to delete_trigger). A
 // re-run writes nothing (a live `landing <me>` lease is kept). Owner lines spelled `claude-code-cloud:` read as `cloud:`.
+// The authorized head, Plan and owner are checked after the label and again before printing the hand-off.
 // --apply also needs --unsubscribed (#8502 row 4: ~240 no-op wakes a day, the owner's own flip and `land` echoing
 // back as PR events): a script cannot call the host's unsubscribe_pr_activity, so the owner calls it FIRST and says
 // so with the flag; without it --apply refuses before anything runs. A gate that then refuses prints the
@@ -209,19 +210,24 @@ function checkLease(pr, p, getComments, log, { apply = false } = {}) {
 
 const patchBody = (n, body, expectedBody) => api(`pulls/${n}`, { method: "PATCH", body: { body }, expectedBody });
 
-/** --handoff after a landed apply: read the PR, write the hand-off edit in ONE PATCH, read it back, print the sends. */
-function handoff(pr, { getPr, patch, me, now, log }) {
-  const r = getPr(Number(pr));
-  const cur = r.json?.body;
-  if (r.error || typeof cur !== "string") { log(`ship --handoff: could not read #${pr} (${r.error || "missing body"}); land stands, write the Hand-off with gh-body`); return 3; }
-  const head = r.json.head?.sha;
+/** --handoff after a landed apply: confirm authorization on both sides of the one expected-body PATCH. */
+function handoff(pr, { recheck, patch, head, me, now, log }) {
+  const checked = recheck({ landing: true });
+  if (checked.code) {
+    log(`ship --handoff: #${pr} reached the land-label step, but the live PR could not be revalidated. No hand-off PATCH or send.`);
+    return checked.code;
+  }
+  const cur = checked.pr.body;
   const e = handoffEdit(cur, { me, head, now: now() });
   if (e.error) { log(`ship --handoff refused #${pr}: ${e.error}; land stands, nothing written`); return 1; }
   if (e.body === cur) log(`ship --handoff: #${pr} hand-off already written (no PATCH)`);
   else {
     const w = patch(Number(pr), e.body, cur);
-    const back = getPr(Number(pr));
-    if (back.error || back.json?.body !== e.body) { log(`ship --handoff: #${pr} PATCH unverified (${w.error || back.error || "saved body differs"}); re-run ship-pr --handoff`); return 3; }
+    const back = recheck({ landing: true, expectedPlan: planHash(e.body) });
+    if (back.code || back.pr.body !== e.body) {
+      log(`ship --handoff: #${pr} PATCH unverified (${w.error || (back.code ? "live PR could not be revalidated" : "saved body differs")}). No hand-off send. Re-run ship-pr --handoff on the current PR.`);
+      return back.code || 3;
+    }
     for (const c of e.changes) { if (c.was !== null) log(`- ${c.was}`); log(`+ ${c.now}`); }
     log(`ship --handoff: #${pr} hand-off written in one PATCH (${e.changes.length} line${e.changes.length === 1 ? "" : "s"})`);
   }
@@ -290,24 +296,30 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   const code = alreadyReady ? 0 : run(["--pr", pr]);
   if (code === 0 && doApply) {
     const receipt = alreadyReady ? null : getReceipt(Number(pr));
-    const recheck = () => {
+    const recheck = ({ landing = false, expectedPlan = plan } = {}) => {
       const got = getPr(Number(pr));
       const p = got.json;
-      if (got.error || !p || !/^[0-9a-f]{40}$/i.test(p.head?.sha || "")) {
-        log(`ship --apply could not verify the live head of #${pr} (${got.error || "missing PR head"})`);
+      if (got.error || !p || !/^[0-9a-f]{40}$/i.test(p.head?.sha || "") || typeof p.body !== "string") {
+        log(`ship --apply could not verify the live head or body of #${pr} (${got.error || "missing PR head or body"})`);
         return { code: 3 };
       }
       if (p.state !== "open" || p.merged_at || p.merged || labelsOf(p).includes("hold")) {
         log(`ship --apply refused #${pr}: the PR is closed, merged or on hold`);
         return { code: 1 };
       }
-      if (p.head.sha !== head || plan !== planHash(p.body) || (alreadyReady && p.draft !== false)) {
+      if (p.head.sha !== head || expectedPlan !== planHash(p.body) || ((alreadyReady || landing) && p.draft !== false)) {
         log(`ship --apply refused #${pr}: the head, Plan or Ready state changed; re-run ship-pr on the current PR`);
+        return { code: 1 };
+      }
+      if (landing && !labelsOf(p).includes("land")) {
+        log(`ship --handoff refused #${pr}: the PR no longer carries land`);
         return { code: 1 };
       }
       const refusal = applyOwnerRefusal(Number(pr), p.body, me);
       if (refusal.length) { refusal.forEach(log); return { code: 1 }; }
-      if (!alreadyReady) {
+      // The ready receipt covers the original Plan. Handoff readback checks the
+      // planned land tick against the edited Plan and still pins the same head.
+      if (!alreadyReady && !landing) {
         const gate = receiptVerdict(receipt, { kind: "ready", pr, head: p.head.sha, plan });
         if (!gate.ok || receipt.head !== p.head.sha || Date.parse(receipt.at) < started) {
           log(`ship --apply refused #${pr}: ${gate.why || "the gate did not record a fresh receipt for this exact head"}`);
@@ -318,7 +330,7 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
     };
     const checked = recheck();
     const landed = checked.code || apply(pr, checked.pr, { recheck, flip, label, log, handoffNext: doHandoff });
-    return landed || !doHandoff ? landed : handoff(pr, { getPr, patch, me, now, log });
+    return landed || !doHandoff ? landed : handoff(pr, { recheck, patch, head, me, now, log });
   }
   if (code !== 0 && doApply) log(`ship --apply: nothing flipped; you unsubscribed for the flip, so subscribe_pr_activity on #${pr} again before you end the turn`);
   if (code === 0) nextCalls(pr).forEach((l) => log(l));

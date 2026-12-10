@@ -43,7 +43,8 @@
 # event, now counts only when its jobs show the gate itself ran and passed:
 # `CI`, `Per-circuit geometry sweeps`, `Selected specs (verdict)` and every
 # `Smoke` shard (at least one) all concluded success — not failure,
-# cancelled or skipped. The old exact-SHA "ship fast tier => smoke only"
+# cancelled or skipped. The exact attempt's selected verdict must also show
+# the train-deferral step was skipped (#9712). The old exact-SHA "ship fast tier => smoke only"
 # shortcut (#1075) is gone for the same reason: Pages run 3112
 # (37689226760) deployed 61e0a6442 on a fast tier whose smoke, sweeps and
 # full selection never ran, right after dispatch 3110 (37687308660) FAILED
@@ -117,27 +118,37 @@ reuse_invalidated() {
   done <<< "$paths"
   return 1
 }
-# gate_ran <run-id>: prints `yes <tooling-A job id>` only when the run's jobs
+# gate_ran <run-id> <attempt>: prints `yes <tooling-A job id>` only when the attempt's jobs
 # show the full gate ran and passed (see the header). Paginated: a full gate's
 # selected matrix can push the job list past one page. Any lookup failure
 # prints nothing. Buffer only successful API responses: a failed later page
 # may leave valid JSON on stdout, which is not complete evidence.
 gate_ran() {
   local json
-  json="$(gh api "repos/$REPO/actions/runs/$1/jobs?per_page=100" --paginate 2>/dev/null)" || return 0
+  json="$(gh api "repos/$REPO/actions/runs/$1/attempts/$2/jobs?per_page=100" --paginate 2>/dev/null)" || return 0
   printf '%s' "$json" | node -e '
     let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
       let jobs = [];
       try {
-        for (const page of s.split(/(?=\{"total_count")/)) if (page.trim()) jobs.push(...(JSON.parse(page).jobs || []));
+        for (const page of s.split(/(?=\{"total_count")/)) {
+          if (!page.trim()) continue;
+          const { jobs: pageJobs } = JSON.parse(page);
+          if (!Array.isArray(pageJobs)) return;
+          jobs.push(...pageJobs);
+        }
       } catch (_) { return; }
-      const rows = jobs.map((j) => ({ name: String(j.name || "").replace(/^ci \/ /, ""), conclusion: j.conclusion }));
+      const rows = jobs.map((j) => ({ ...j, name: String(j?.name || "").replace(/^ci \/ /, "") }));
       const ok = (name) => rows.some((r) => r.name === name && r.conclusion === "success")
         && !rows.some((r) => r.name === name && r.conclusion !== "success");
+      const selected = rows.filter((r) => r.name === "Selected specs (verdict)");
+      const steps = selected.length === 1 ? selected[0].steps : null;
+      if (!Array.isArray(steps)) return;
+      const deferral = steps.filter((step) => step?.name === "Selected legs deferred to the merge train");
+      if (deferral.length !== 1 || deferral[0].conclusion !== "skipped") return;
       const smoke = rows.filter((r) => r.name.startsWith("Smoke ("));
       if (ok("CI") && ok("Per-circuit geometry sweeps") && ok("Selected specs (verdict)")
           && smoke.length > 0 && smoke.every((r) => r.conclusion === "success")) {
-        const a = jobs.filter((j) => String(j.name || "").replace(/^ci \/ /, "") === "Structural guards (tooling A)");
+        const a = rows.filter((j) => j.name === "Structural guards (tooling A)");
         if (a.length === 1 && a[0].conclusion === "success" && a[0].id) process.stdout.write(`yes ${a[0].id}`);
       }
     });' || true
@@ -216,9 +227,9 @@ for cand in $candidates; do
     fi
     # Concluded success is not enough: the gate jobs must have RUN and passed
     # (a draft PR's fast tier, a smoke-only or reused Pages run all skip them).
-    ran="$(gate_ran "$id")"
+    ran="$(gate_ran "$id" "$attempt")"
     if [ "${ran%% *}" != yes ]; then
-      say "run $id ($path $event) concluded success but its gate jobs (CI, sweeps, selected verdict, smoke) did not all run and pass — not a gate"
+      say "run $id ($path $event) did not prove a complete gate (CI, sweeps, selected without train deferral, smoke) — not a gate"
       continue
     fi
     if [ "$(guards_full "${ran#yes }" "$want_base" "${want_base:+$TREE}")" != yes ]; then
