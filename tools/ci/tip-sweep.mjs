@@ -25,6 +25,7 @@ import { gitOut } from "../lib/git-run.mjs";
 import { fileURLToPath } from "node:url";
 import { pick, DEPLOY_BRANCH } from "./pick-tests.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { completeSweepGroup, sweepJobsByGroup } from "./lib/tip-sweep-jobs.mjs";
 
 const USAGE = `usage: node tools/ci/tip-sweep.mjs [--json] [--github] [--max=<n>] [--shards]
   (no flag)  print the plan for the deploy tip (reads past tip-sweep.yml runs over REST)
@@ -37,8 +38,7 @@ const USAGE = `usage: node tools/ci/tip-sweep.mjs [--json] [--github] [--max=<n>
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const WORKFLOW = "tip-sweep.yml";
-/** A sweep job's name is `sweep <group>`; tip-alarm.mjs reads the verdict from those jobs. */
-export const JOB_PREFIX = "sweep ";
+export { JOB_PREFIX, groupOfJob } from "./lib/tip-sweep-jobs.mjs";
 export const MAX_GROUPS = 8;
 /** The fleet-wide browser lanes (browser-group.yml GROUP LANES): sweep jobs share them, never a ninth runner. */
 export const LANES = 8;
@@ -50,7 +50,6 @@ export const EXCLUDED = new Set(["webkit"]);
  *  purpose, like pick-tests: a tools/ or tests/ file may feed a spec). */
 export const IGNORABLE = /^(docs\/|\.claude\/|\.cursor\/|\.codex\/|\.agents\/)|\.md$/;
 const RED = new Set(["failure", "timed_out", "startup_failure"]);
-const VERDICT = new Set(["success", ...RED]);
 /** Playwright's CI globalTimeout (playwright.config.js GLOBAL_TIMEOUT_MS): one sweep job's whole run. */
 export const RUN_CAP_MIN = 45;
 /** Groups too long for one sweep job, with the measured run behind each count (#9366). A shard must fit in at most
@@ -61,8 +60,6 @@ export const SWEEP_SHARDS = Object.freeze({
 });
 /** Whole-group minutes at the measured pace, and minutes per shard. Pure. */
 export const shardMinutes = ({ shards, measured: { done, of, min } }) => (min * of / done) / shards;
-/** `sweep circuits 2/4` → `circuits`; `sweep ui` → `ui`. */
-export const groupOfJob = (name) => String(name || "").slice(JOB_PREFIX.length).trim().replace(/\s+\d+\/\d+$/, "");
 
 /** The sweepable browser groups (names without `test:`) of tests/groups.json `groups`, sorted. */
 export function sweepGroups(groups) {
@@ -127,16 +124,11 @@ export function planSweep({ entries = [], max = MAX_GROUPS, route = routeGroups 
 export function lastSweeps(runs = []) {
   const out = new Map();
   for (const run of runs) {
-    const byGroup = new Map();
-    for (const j of run.jobs || []) {
-      if (!String(j.name || "").startsWith(JOB_PREFIX)) continue;
-      const g = groupOfJob(j.name);
-      byGroup.set(g, [...(byGroup.get(g) || []), j.conclusion]);
-    }
-    for (const [g, cs] of byGroup) {
+    for (const [g, jobs] of sweepJobsByGroup(run.jobs || [])) {
       if (out.has(g)) continue;
-      const red = cs.some((c) => RED.has(c));
-      if (red || cs.every((c) => VERDICT.has(c))) out.set(g, { sha: run.head_sha, red, at: run.created_at || "" });
+      const red = jobs.some((job) => RED.has(job.conclusion));
+      const green = completeSweepGroup(g, jobs) && jobs.every((job) => job.conclusion === "success");
+      if (red || green) out.set(g, { sha: run.head_sha, red, at: run.created_at || "" });
     }
   }
   return out;
@@ -180,7 +172,7 @@ function readRuns(repo, branch) {
 }
 
 /** The shard planner, loaded on the --shards path only (#9393): remote-group.mjs → select-budget.mjs imports espree,
- *  and the plan job runs with no node_modules, so this module's static import graph stays npm-free
+ *  and an admission-deferred plan runs without installed dependencies, so the static import graph stays npm-free
  *  (tests/unit/tip-sweep.test.mjs). `planFor(group, n)` → remote-group.mjs shardPlan. */
 export async function loadShardPlanner(scripts = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts) {
   const { shardPlan } = await import("./remote-group.mjs");

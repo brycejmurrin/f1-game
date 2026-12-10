@@ -174,6 +174,44 @@ test("D-pad Left/Right on a focused <select> wraps past disabled options and fir
   assert.deepEqual(events, ["input", "change"]);
 });
 
+test("native select scans flattened options and emits same-realm events only for a changed index", () => {
+  const { Input, sb, fire, dispatched, navOpen } = boot();
+  const { press, release } = fakePad(sb, fire);
+  navOpen.on = true;
+  class OwnerEvent extends sb.Event {}
+  const duplicate = { value: "same", disabled: false };
+  const grouped = { value: "same", disabled: false };
+  const last = { value: "last", disabled: false };
+  const events = [];
+  const sel = {
+    tagName: "SELECT", children: [duplicate, { tagName: "OPTGROUP", children: [grouped] }, last],
+    options: { 0: duplicate, 1: grouped, 2: last, length: 3 }, selectedIndex: -1,
+    ownerDocument: { defaultView: { Event: OwnerEvent } },
+    dispatchEvent(e) { events.push([e.type, e.bubbles, e.constructor, this.selectedIndex]); return true; },
+  };
+  sb.document.activeElement = sel;
+  const move = (button) => { press(button); Input.poll(); release(button); Input.poll(); };
+  const changed = (index) => [["input", true, OwnerEvent, index], ["change", true, OwnerEvent, index]];
+
+  move(14);
+  assert.deepEqual([sel.selectedIndex, events.splice(0)], [1, changed(1)], "LEFT from -1 starts at n-2");
+  move(14);
+  assert.deepEqual([sel.selectedIndex, events.splice(0)], [0, changed(0)], "equal values still change the index");
+  move(14);
+  assert.deepEqual([sel.selectedIndex, events.splice(0)], [2, changed(2)], "LEFT wraps");
+
+  duplicate.disabled = grouped.disabled = true;
+  move(15);
+  assert.deepEqual([sel.selectedIndex, events.splice(0)], [2, []], "the lone enabled index remains selected");
+  last.disabled = true;
+  move(15);
+  assert.deepEqual([sel.selectedIndex, events.splice(0)], [2, []], "all disabled still consumes the press");
+  sel.options = { length: 0 };
+  sel.selectedIndex = -1;
+  move(15);
+  assert.deepEqual([sel.selectedIndex, events, dispatched], [-1, [], []], "empty still consumes the press");
+});
+
 test("camera mode reserves sticks and triggers, leaving D-pad, shoulders and confirm for the panel", () => {
   const h = menuRig();
   const moves = [];

@@ -2,13 +2,13 @@
    meet this device's (#7879 / #7351 C5, carved from career-backup.js). Newer
    local season progress is kept, badges and Daily days are unions, records only
    fill gaps. Pure over its inputs: CareerBackup owns the cleaners and passes
-   cleanExtra / own / DAY_RE in; SaveMigrate and Teams are read at call time. */
+   cleanExtra / DAY_RE in; SaveMigrate and Teams are read at call time. */
 const CareerBackupMerge = (function () {
   "use strict";
 
-  // deps: { cleanExtra(name, raw) -> { ok, value | reason }, own(o, k), DAY_RE }
+  // deps: { cleanExtra(name, raw) -> { ok, value | reason }, DAY_RE }
   function create(deps) {
-    const cleanExtra = deps.cleanExtra, own = deps.own, DAY_RE = deps.DAY_RE;
+    const cleanExtra = deps.cleanExtra, DAY_RE = deps.DAY_RE;
     const isObj = M4.isObj;
 
     // A standalone season further along than the backup's (a later round, or
@@ -17,12 +17,6 @@ const CareerBackupMerge = (function () {
       let n = 0;
       if (isObj(sz.pts)) for (const k of Object.keys(sz.pts)) n += Number.isFinite(sz.pts[k]) ? sz.pts[k] : 0;
       return n;
-    }
-    function sameSeasonValue(a, b) {
-      if (a === b) return true;
-      if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
-      const keys = Object.keys(a);
-      return keys.length === Object.keys(b).length && keys.every(k => own(b, k) && sameSeasonValue(a[k], b[k]));
     }
     function completeSeasonGrid(order, seat) {
       if (typeof Teams === "undefined" || !Teams.isReal || !Array.isArray(Teams.LIST)) return false;
@@ -66,7 +60,7 @@ const CareerBackupMerge = (function () {
       for (const key of [...qualiKeys(), "seed", "you"]) {
         delete mine[key]; delete theirs[key];
       }
-      return sameSeasonValue(mine, theirs);
+      return SaveMigrate.sameSeasonValue(mine, theirs);
     }
     function seasonAhead(local, incoming) {
       if (!isObj(local)) return false;
@@ -86,7 +80,7 @@ const CareerBackupMerge = (function () {
       const mine = a.value, theirs = b.value, c = mine.config;
       const id = c && c.trackIds[mine.round];
       if (!id || !(c.sprint === true || (c.sprint === "rounds" && c.sprintIds.includes(id)))
-          || !sameSeasonValue(c, theirs.config) || mine.round !== theirs.round) return false;
+          || !SaveMigrate.sameSeasonValue(c, theirs.config) || mine.round !== theirs.round) return false;
       if ((incoming.seed != null && incoming.seed !== mine.seed)
           || (local.seed != null && local.seed !== mine.seed)) return false;
       // award() adds zero-valued rows and display codes even when nobody scores.
@@ -98,14 +92,14 @@ const CareerBackupMerge = (function () {
         return (Array.isArray(value) ? value.length : value) ? [[key, value]] : [];
       }));
       for (const key of ["pts", "teamPts", "finishes", "roundPts"]) {
-        if (!sameSeasonValue(nonzero(mine[key]), nonzero(theirs[key]))) return false;
+        if (!SaveMigrate.sameSeasonValue(nonzero(mine[key]), nonzero(theirs[key]))) return false;
         delete mine[key]; delete theirs[key];
       }
       for (const id of Object.keys(theirs.driverCodes)) if (mine.driverCodes[id] !== theirs.driverCodes[id]) return false;
       for (const key of ["stage", "seed", "driverCodes", ...qualiKeys(), "you"]) {
         delete mine[key]; delete theirs[key];
       }
-      return sameSeasonValue(mine, theirs);
+      return SaveMigrate.sameSeasonValue(mine, theirs);
     }
 
     // Badges are earned once and never revoked: import is a UNION of the two
@@ -203,7 +197,7 @@ const CareerBackupMerge = (function () {
       return isObj(local) ? Object.assign({}, incoming, local) : incoming;
     }
 
-    return { seasonAhead: seasonAhead, sameSeasonValue: sameSeasonValue, mergeBadges: mergeBadges, mergeDaily: mergeDaily, mergeRecords: mergeRecords };
+    return { seasonAhead: seasonAhead, mergeBadges: mergeBadges, mergeDaily: mergeDaily, mergeRecords: mergeRecords };
   }
 
   return { create: create };

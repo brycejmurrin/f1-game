@@ -232,14 +232,14 @@ const GameStore = (function () {
     // cache: a raw read hits the disk every call, so another tab's write is
     // seen at once, and the disk form stays the legacy bare string. A failed
     // raw write is recorded and notified (the NOT SAVING banner) like a JSON one.
-    raw(k) {
+    raw(k, options) {
       // null means NEVER SET on this lane, and several call sites read that as
       // meaningful — so a shipped default is substituted only for a key
       // js/data/settings-defaults.js actually names. Everything else still
       // answers null exactly as before.
       const short = shortKey(k);
       const key = fullKey(k);
-      const def = () => (typeof SettingsDefaults !== "undefined" && SettingsDefaults.has(short))
+      const def = () => (!options?.storedOnly && typeof SettingsDefaults !== "undefined" && SettingsDefaults.has(short))
         ? SettingsDefaults.get(short) : null;
       if (_rawOverrides.has(key)) { const v = _rawOverrides.get(key); return v === null ? def() : v; }
       if (_rawReadFail.has(key)) return def();
@@ -987,11 +987,26 @@ const GameStore = (function () {
     return SaveMigrate.migrateSeasonPoints(store, season);
   }
 
+  function pitKey(G, id) {
+    const t = G.track, d = t && t.def;
+    return "pitPlan." + ((typeof id === "string" && id.trim() && id)
+      || (d && d.id) || (t && t.id) || "track");
+  }
+
   // ttRead stays module-private (ttBoard / ttBoardAdd* / ttParseBoard cover callers).
-  return { store, ttBoard, ttBoardAdd, ttBoardAddResult, ttBoardSaveResult, ttParseBoard, ttPackBoard,
-           hexToRgb, rgbToHex, seasonDriverId,
-           migrateSeasonPoints,
-           migrateCareer: SaveMigrate.migrateCareer,
-           CAREER_V: SaveMigrate.CAREER_V };
+  return {
+    store, ttBoard, ttBoardAdd, ttBoardAddResult, ttBoardSaveResult, ttParseBoard, ttPackBoard,
+    hexToRgb, rgbToHex, seasonDriverId, migrateSeasonPoints,
+    // Resolve the live store method before building the circuit key.
+    pitPlan: {
+      get(G, id) {
+        const v = G.store && G.store.get ? G.store.get(pitKey(G, id), "auto") : null;
+        return v == null || v === "auto" ? null : Math.max(0, Math.min(2, v | 0));
+      },
+      set(G, v, id) { if (G.store && G.store.set) G.store.set(pitKey(G, id), v == null ? "auto" : v | 0); },
+    },
+    migrateCareer: SaveMigrate.migrateCareer,
+    CAREER_V: SaveMigrate.CAREER_V,
+  };
 })();
 Object.freeze(GameStore);

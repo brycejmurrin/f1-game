@@ -16,17 +16,18 @@ import { ROOT } from "../helpers/root.mjs";
 
 
 const TLX = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
+const WARMPROBE = fs.readFileSync(path.join(ROOT, "js/render/three/tlx-warmprobe.js"), "utf8");   // lineIndex / _layoutKey since #9718 m3
 
 installThreeGlobals();
 const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.webgpu.min.js")).href);
 
-const tslice = (from, to) => {
-  const a = TLX.indexOf(from), b = TLX.indexOf(to, a);
+const tslice = (from, to, src = TLX) => {
+  const a = src.indexOf(from), b = src.indexOf(to, a);
   assert.ok(a > 0 && b > a, `tlx.js block "${from.trim()}" moved — check this test, not the code`);
-  return TLX.slice(a, b);
+  return src.slice(a, b);
 };
 const lineIndex = new Function("THREE", `"use strict";
-  ${tslice("      function lineIndex(slot) {", "      async function warmFxPrograms() {")}
+  ${tslice("    function lineIndex(slot) {", "    // The vertex-layout half", WARMPROBE)}
   return lineIndex;`)(THREE);
 
 async function rig(t) {
@@ -117,7 +118,7 @@ test("tlx.js wiring: drawDrivingLine and the fx warm share lineIndex; the per-re
 // #7510 (hunt #7459 row 15): warmLateLit dedupes the pool by _layoutKey, one compile per key. r187's
 // getGeometryCacheKey has no index term, so an index term in _layoutKey split one three pipeline into two warm entries.
 const layoutKey = new Function(`"use strict";
-  ${tslice("      function _layoutKey(g) {", "      // Minted BEFORE startProgramWarm")}
+  ${tslice("    function _layoutKey(g) {", "    return { compileWarmProbe", WARMPROBE)}
   return _layoutKey;`)();
 
 test("#7510: _layoutKey gives Uint16- and Uint32-indexed geometries with the same attributes one key, as three does", () => {

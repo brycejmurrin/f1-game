@@ -1389,11 +1389,22 @@ test("#5784: an on-road DNF still escalates to VSC beside a runoff one", () => {
   assert.equal(rc.level, 2, "the on-road car is unchanged: VSC at STOP_VSC");
 });
 
+test("DNF straddling the road edge escalates while a fully clear runoff DNF does not", () => {
+  for (const [x, parkedOnRoad, want] of [[6.5, true, 2], [7.1, false, 1]]) {
+    const { rc } = stopRace([{ num: 7, s: 1500, x, speed: 0, retired: true, parkedOnRoad }]);
+    run(rc, 4);
+    assert.equal(rc.level, 1, "both retirements begin with a local yellow");
+    run(rc, 12);
+    assert.equal(rc.level, want, `caution at x=${x} after STOP_VSC`);
+  }
+});
+
 test("#5784: a car stalled off the road, or a retirement past the barrier, raises nothing", () => {
   const walled = { ...TRACKS_STUB, wallAt: () => 7.5 };
   const { rc } = stopRace([
     { num: 2, s: 400, x: 7, speed: 0, finished: false, retired: false },     // off, not retired
     { num: 3, s: 700, x: 7.8, speed: 0, finished: false, retired: true },    // beyond the barrier
+    { num: 4, s: 900, x: 7.8, speed: 0, retired: true, parkedOnRoad: true }, // the barrier check still wins
     runner(6, 2000),
   ], walled);
   assert.equal(maxLevel(rc, 30), 0);
@@ -1402,6 +1413,7 @@ test("#5784: a car stalled off the road, or a retirement past the barrier, raise
 test("a stopped car in the pit lane or finished raises nothing", () => {
   const { rc } = stopRace([
     { num: 4, s: 900, x: 9, speed: 0, finished: false, retired: false },     // in the pit lane
+    { num: 7, s: 950, x: 9, speed: 0, retired: true, parkedOnRoad: true },  // the pit-lane check still wins
     { num: 5, s: 1200, x: 0, speed: 0, finished: true, retired: false },     // cool-down stop
     runner(6, 2000),
   ]);

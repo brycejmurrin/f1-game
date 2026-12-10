@@ -51,7 +51,8 @@ const RealRaceBody = (function () {
       if (!script || !Array.isArray(script.drivers) || !script.drivers.length) return null;
       const idx = Tracks.LIST.findIndex((t) => t.id === script.trackId);
       if (idx < 0) { Log.warn("game", "RealRace.stage: no circuit for " + script.trackId); return null; }
-      const watch = !!opts.watch && !!opts.traces && !!replay;
+      const watch = !!opts.watch;
+      if (watch && (!opts.traces || !replay)) return null;
       const laps = watch ? clamp(script.laps | 0, 1, 99) : clamp(opts.laps | 0 || script.laps | 0, 1, 99);   // a replay is always the full distance
       // The seat: a real driver's code -> the roster seat mapField gives it. A
       // driver with no seat is refused rather than seated in someone else's car.
@@ -260,8 +261,12 @@ const RealRaceBody = (function () {
         const seats = new Map();
         for (const [c2, f2] of field) seats.set(c2, f2.d);
         const ok = replay.start({ script, traces: active.traces, seats, startLap: active.startLap, follow: active.seatCode, camera: active.camera, reel: active.reel, onTimeline: watchTimeline });
-        if (!ok) { active.watch = false; active.reel = false; Log.warn("game", "RealRace.arm: the replay did not start — racing it instead"); }
-        else placed = true;
+        if (!ok) {
+          Log.warn("game", "RealRace.arm: the replay did not start");
+          G.quitToMenu(() => G.announce("REPLAY UNAVAILABLE — TRY ANOTHER RACE IN DATA HUB", 5, "warning"));
+          return;
+        }
+        placed = true;
       }
       if (G.announce) G.announce((active.watch ? (active.reel ? "HIGHLIGHTS · " : "REAL REPLAY · ") : "REAL RACE · ") + String(script.name || script.circuit || "").toUpperCase() + (active.startLap > 1 && !active.reel ? " · LAP " + active.startLap : ""), 2.5, "info");
       if (handover) count(HANDOVER_S);   // the count is ON SCREEN from the first frame (tickHandover)

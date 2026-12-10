@@ -12,6 +12,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 
@@ -29,6 +30,7 @@ test("SettingsNav.show marks apex:settings:show and apex:settings:shown", () => 
     Log: { info() {}, warn() {} },
     GameAudio: { _stub: false },
   });
+  loadDom(ctx);
   vm.runInContext(source, ctx, { filename: absSrc("js/ui/settings-tabs.js") });
   ctx.SettingsNav.create(null, () => {});
   assert.ok(marks.includes("apex:settings:show"), "initial home show marks start");
@@ -55,6 +57,7 @@ test("SettingsNav.show skips ScrollFade.refresh while the sheet is hidden", () =
     clearTimeout(id) { if (id) timers[id - 1] = null; },
     Log: { info() {}, warn() {} },
   });
+  loadDom(ctx);
   vm.runInContext(read("js/ui/settings-tabs.js").replace(/^const SettingsNav/m, "var SettingsNav"), ctx, { filename: absSrc("js/ui/settings-tabs.js") });
   ctx.SettingsNav.create(null, () => {});
   ctx.SettingsNav.show("controls", false);

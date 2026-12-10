@@ -312,7 +312,7 @@ test("every BUILT_PATHS file is gitignored, untracked, and rendered into the sta
     fs.mkdirSync(path.join(root, "js/circuits"), { recursive: true });
     fs.mkdirSync(path.join(root, "js/track"), { recursive: true });
     fs.writeFileSync(path.join(root, "tools/manifest.cjs"), 'module.exports = { CIRCUITS: ["chosen"], circuitPath: id => "js/circuits/" + id + ".js" };\n');
-    fs.writeFileSync(path.join(root, "js/circuits", "chosen.js"), 'window.TrackDefs.push({ id: "chosen", name: "Selected source", country: "ZZ", path: [[0, 0], [1, 1]] });\n');
+    fs.writeFileSync(path.join(root, "js/circuits", "chosen.js"), 'window.TrackDefs.push({ id: "chosen", name: "Selected source", country: "ZZ", lengthKm: 5, path: [[0, 0], [1, 1]] });\n');
     fs.writeFileSync(path.join(root, "js/track/circuit-meta.js"), "stale output from selected root\n");
     stageSite(path.join(tmp, "site"), { root });
     const sandbox = { window: { TrackDefs: [] } };

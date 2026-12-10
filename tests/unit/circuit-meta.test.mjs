@@ -74,6 +74,27 @@ test("FULL carries meta only; LAZY_CIRCUIT lists every authored def", async () =
   assert.ok(!MANIFEST.FULL.includes(MANIFEST.circuitPath("monaco")));
 });
 
+test("metadata generation rejects a missing or invalid circuit length", async () => {
+  const { generate, TARGET } = await import(join(ROOT, "tools/gen/gen-circuit-meta.mjs"));
+  const dir = mkTmpDir("apex-circuit-meta-");
+  try {
+    mkdirSync(join(dir, "tools"));
+    writeFileSync(join(dir, "tools/manifest.cjs"),
+      'module.exports = { CIRCUITS: ["monza"], circuitPath: () => "monza.js" };');
+    const circuit = join(dir, "monza.js");
+    for (const length of ["", ', lengthKm: "5.793"', ', lengthKm: "5.793 km"', ", lengthKm: null",
+      ", lengthKm: NaN", ", lengthKm: Infinity", ", lengthKm: 0", ", lengthKm: -1"]) {
+      writeFileSync(circuit, `window.TrackDefs.push({ id: "monza"${length} });`);
+      assert.throws(() => generate({ root: dir }),
+        /gen-circuit-meta: monza: lengthKm must be a positive finite number/, length);
+    }
+    writeFileSync(circuit, 'window.TrackDefs.push({ id: "monza", lengthKm: 5.793 });');
+    const sandbox = { window: { TrackDefs: [] } };
+    vm.runInNewContext(generate({ root: dir }), sandbox, { filename: join(dir, TARGET) });
+    assert.equal(sandbox.window.TrackDefs[0].lengthKm, 5.793);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 for (const mode of ["module root", "alternate root"]) {
   test(`built metadata refreshes a changed manifest in the same process (${mode})`, async () => {
     const scratch = join(ROOT, "scratch");
@@ -85,7 +106,7 @@ for (const mode of ["module root", "alternate root"]) {
     };
     const source = id => {
       put("tools/manifest.cjs", `module.exports = { CIRCUITS: [${JSON.stringify(id)}], circuitPath: id => 'js/circuits/' + id + '.js' };`);
-      put(`js/circuits/${id}.js`, `window.TrackDefs.push({ id: ${JSON.stringify(id)}, name: ${JSON.stringify(id)}, country: 'ZZ' });`);
+      put(`js/circuits/${id}.js`, `window.TrackDefs.push({ id: ${JSON.stringify(id)}, name: ${JSON.stringify(id)}, country: 'ZZ', lengthKm: 5 });`);
     };
     const ids = file => {
       const sandbox = { window: { TrackDefs: [] } };

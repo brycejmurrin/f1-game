@@ -1,8 +1,8 @@
 // @doc Typed diagnostics job schema and plan for apex_job_start (the apex_diagnostics wrap left 2026-11-03).
 // @skill renderer-debug / mcp-probe
 import { resolve } from 'node:path';
-import { DIAGNOSTIC_JOB_KINDS, diagnosticPlan, diagnosticQuery } from '../perf/diagnostics.mjs';
-export { DIAGNOSTIC_JOB_KINDS };
+import { DIAGNOSTIC_JOB_FIELDS, DIAGNOSTIC_JOB_KINDS, diagnosticPlan, diagnosticQuery } from '../perf/diagnostics.mjs';
+export { DIAGNOSTIC_JOB_FIELDS, DIAGNOSTIC_JOB_KINDS };
 export const DIAGNOSTICS_TOOL = {
   name: 'apex_diagnostics',
   description: 'Retired wrap (2026-11-03): its typed properties still feed apex_job_start kinds memory_census | gpu_memory_census | renderer_probe | vm_lifecycle; capabilities and saved-report queries are `node tools/perf/diagnostics.mjs`. Memory growth alone is not a leak; GPU census estimates requested WebGL2 allocations, not residency or hardware timings. CPU spans/copy costs use apex_profile and `node tools/perf/query.mjs`; source debugging uses debugger_* on the parent-owned page. Skill: renderer-debug / mcp-probe.',

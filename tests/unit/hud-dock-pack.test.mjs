@@ -8,10 +8,12 @@ import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 
 const CAMG = fs.readFileSync(path.join(ROOT, "js/camera/cam-groups.js"), "utf8");
 const PACK = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-pack.js"), "utf8");
-const HL_SRC = CAMG + "\n" + PACK + "\n" + fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
+const LAYOUT = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
+const HL_SRC = CAMG + "\n" + PACK + "\n" + LAYOUT;
 const DL_SRC = fs.readFileSync(path.join(ROOT, "js/ui/dock-layout.js"), "utf8");
 
 function loadHudLayout() {
@@ -107,6 +109,148 @@ test("dock packing lifts TYRES clear of BRAKE without moving the control", () =>
   assert.equal(corr[brake.id], undefined, "touch targets never move");
   assert.ok(tyre.y + corr.tyre.dy + tyre.h <= brake.y - HL.PACK_AIR);
   assert.equal(JSON.stringify(boxes), snapshot, "measurements are read-only");
+});
+
+function loadPackLifecycle({ raf = true, timeout = true, missingId, failingId } = {}) {
+  const trace = [], frames = [], timers = [], observers = [], observed = [];
+  const viewport = { width: 480, height: 240 };
+  const mark = {
+    removeAttribute() { trace.push("clear pack mark"); },
+    style: { removeProperty(key) { trace.push(key); } },
+  };
+  const root = {
+    get clientWidth() { trace.push(viewport.width); return viewport.width; },
+    get clientHeight() { trace.push(viewport.height); return viewport.height; },
+  };
+  let loaded, onPack;
+  const requestFrame = (callback) => frames.push(callback);
+  const ctx = {
+    window: { get innerWidth() { return viewport.width; }, get innerHeight() { return viewport.height; } },
+    document: {
+      readyState: "loading", documentElement: root, body: { classList: { contains: () => false } },
+      addEventListener(type, callback) { if (type === "DOMContentLoaded") loaded = callback; },
+      getElementById: (id) => id.startsWith("hud-") && id !== missingId ? { id } : null,
+      querySelector: () => null,
+      querySelectorAll: (selector) => selector === "[data-hl-pack]" ? [mark] : [],
+    },
+    GameStore: { store: {
+      get(key, fallback) {
+        if (key !== "hudScale") return fallback;
+        trace.push("pack");
+        onPack?.();
+        return 150;
+      },
+      set() { assert.fail("packing must not save"); },
+    } },
+    MutationObserver: class {
+      constructor(callback) { observers.push(callback); }
+      observe({ id }, options) {
+        trace.push("observe " + id);
+        observed.push([id, options.attributes, [...options.attributeFilter]]);
+        if (id === failingId) throw new Error("partial observer attachment");
+      }
+      disconnect() { trace.push("disconnect"); }
+    },
+    ResizeObserver: class {
+      constructor() { trace.push("resize observer"); }
+      observe() {}
+    },
+    requestAnimationFrame: raf ? requestFrame : undefined,
+    setTimeout: timeout ? (callback, ms) => timers.push({ callback, ms }) : undefined,
+  };
+  loadDom(ctx);
+  loadUiShape(ctx);
+  vm.runInContext(CAMG, ctx, { filename: absSrc("js/camera/cam-groups.js") });
+  vm.runInContext(PACK, ctx, { filename: absSrc("js/ui/hud-layout-pack.js") });
+  vm.runInContext(LAYOUT + ";this.HudLayout = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
+  return {
+    fit: ctx.HudLayout.fit, loaded, trace, frames, timers, viewport, observed, observers,
+    enableFrames() { ctx.requestAnimationFrame = requestFrame; },
+    reenterOnPack() { onPack = () => { onPack = null; ctx.HudLayout.fit(); }; },
+  };
+}
+
+const packTrace = (w, h) => [w, h, w, h, "clear pack mark", "translate", "margin-left", "margin-top", "pack"];
+
+test("phone packing coalesces two frames, then re-arms before the pack and schedules independent late retries", () => {
+  const hud = loadPackLifecycle();
+  assert.equal(hud.trace.filter((entry) => entry === "pack").length, 1, "initial fit packs synchronously");
+  hud.fit();
+  assert.equal(hud.frames.length, 1, "two fits share the first retry");
+  assert.equal(hud.timers.length, 0);
+  hud.trace.length = 0;
+  hud.frames.shift()();
+  assert.deepEqual(hud.trace, [], "first frame only schedules the second");
+  assert.equal(hud.frames.length, 1);
+  hud.viewport.width = 560;
+  hud.frames.shift()();
+  assert.deepEqual(hud.trace, packTrace(560, 240), "retry resamples the viewport before cleaning and packing");
+  hud.fit();
+  hud.frames.shift()();
+  hud.reenterOnPack();
+  hud.frames.shift()();
+  assert.equal(hud.frames.length, 1, "a fit during the retry re-arms it because the latch was cleared first");
+  assert.deepEqual(hud.timers.map(({ ms }) => ms), [120, 120], "both retries retain their own late timer");
+  hud.viewport.height = 260;
+  for (const { callback } of hud.timers) {
+    hud.trace.length = 0;
+    callback();
+    assert.deepEqual(hud.trace, packTrace(560, 260));
+  }
+  assert.equal(hud.frames.length, 1, "late retries leave the newly armed frame alone");
+});
+
+test("phone packing falls back to 32 ms and a zero viewport skips packing without dropping the late timer", () => {
+  const hud = loadPackLifecycle({ raf: false });
+  hud.fit();
+  assert.deepEqual(hud.timers.map(({ ms }) => ms), [32]);
+  hud.trace.length = 0;
+  hud.viewport.width = 0;
+  hud.timers.shift().callback();
+  assert.deepEqual(hud.trace, [0, 240], "invalid viewport is sampled once and leaves marks alone");
+  assert.deepEqual(hud.timers.map(({ ms }) => ms), [120]);
+  hud.viewport.width = 540;
+  hud.trace.length = 0;
+  hud.timers.shift().callback();
+  assert.deepEqual(hud.trace, packTrace(540, 240));
+});
+
+test("phone packing can re-arm after a fit with neither timer available", () => {
+  const hud = loadPackLifecycle({ raf: false, timeout: false });
+  hud.enableFrames();
+  hud.fit();
+  assert.equal(hud.frames.length, 1);
+  hud.frames.shift()();
+  hud.trace.length = 0;
+  hud.frames.shift()();
+  assert.deepEqual(hud.trace, packTrace(480, 240));
+  assert.deepEqual(hud.timers, []);
+});
+
+test("phone packing watches only present readouts' hidden attributes, before size observers", () => {
+  const hud = loadPackLifecycle({ missingId: "hud-inputs" });
+  hud.loaded();
+  assert.deepEqual(hud.observed, ["hud-strat", "hud-rel", "hud-tyre", "hud-limits", "hud-flag"]
+    .map((id) => [id, true, ["hidden"]]));
+  assert.ok(hud.trace.indexOf("observe hud-flag") < hud.trace.indexOf("resize observer"),
+    "hidden attributes are observed before readout sizes");
+  hud.trace.length = 0;
+  hud.observers[0]([{ type: "attributes", attributeName: "hidden", target: { hidden: true } }]);
+  assert.deepEqual(hud.trace, packTrace(480, 240), "even a delivered hide mutation repacks");
+  hud.loaded();
+  assert.equal(hud.observers.length, 1, "successful registration stays coalesced on init");
+});
+
+test("a partially attached hide observer may still deliver and the next initialization can retry attaching", () => {
+  const hud = loadPackLifecycle({ failingId: "hud-rel" });
+  hud.loaded();
+  assert.deepEqual(hud.observed.map(([id]) => id), ["hud-strat", "hud-rel"]);
+  assert.ok(!hud.trace.includes("disconnect"));
+  hud.trace.length = 0;
+  hud.observers[0]([{ type: "attributes", attributeName: "hidden" }]);
+  assert.deepEqual(hud.trace, packTrace(480, 240));
+  hud.loaded();
+  assert.equal(hud.observers.length, 2, "the failed registration clears the observer slot");
 });
 
 test("later dock pieces yield to earlier dock pieces", () => {

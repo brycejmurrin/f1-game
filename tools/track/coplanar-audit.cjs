@@ -76,6 +76,7 @@ if (require.main === module) {
 const fs = require("fs");
 const path = require("path");
 const { buildContext, shipped, primKey, ROOT, RAW_FRAME } = require("../lib/track-build-vm.cjs");
+const { shoelaceSum } = require("../lib/geo-trace.cjs");
 
 // Local site formatter — deliberately NOT track-build-vm's siteOf, which strips
 // the parenthesised location. For coplanarity the file:line IS the finding: two
@@ -253,15 +254,6 @@ function clipPoly(subject, clip) {
   return out;
 }
 
-const polyArea = (p) => {
-  let s = 0;
-  for (let i = 0; i < p.length; i++) {
-    const a = p[i], b = p[(i + 1) % p.length];
-    s += a[0] * b[1] - b[0] * a[1];
-  }
-  return Math.abs(s) / 2;
-};
-
 // Overlap area of two coplanar faces, measured in the shared plane's own axes.
 //
 // THE REAL OVERLAP, not the bounding rectangle. The extents kept by facesOf are
@@ -284,7 +276,7 @@ function overlapArea(a, b) {
   if (!a.pts || !b.pts) return o1 * o2;   // pre-hull caller (tests): old behaviour
   const ha = hullOf(a), hb = hullOf(b);
   if (ha.length < 3 || hb.length < 3) return 0;
-  return polyArea(clipPoly(ha, hb));
+  return Math.abs(shoelaceSum(clipPoly(ha, hb))) / 2;
 }
 
 // Separation of two same-facing faces, point-to-plane both ways, never

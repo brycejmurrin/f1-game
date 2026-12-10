@@ -21,6 +21,16 @@ const TMP = path.join(ROOT, "artifacts", "tmp");
 fs.mkdirSync(TMP, { recursive: true });
 const SHA = "a".repeat(40);
 const run = (name, status, conclusion, id = 1) => ({ id, name, status, conclusion, started_at: "2026-10-06T11:00:00Z" });
+const ASSOC = { number: 7, head: { sha: SHA, ref: "cursor/x", repo: { id: 10 } }, base: { ref: "deploy", repo: { id: 10 } } };
+const workflow = (id = 81, suite = 71, patch = {}) => ({
+  id, check_suite_id: suite, run_attempt: 1, event: "pull_request", path: ".github/workflows/ci.yml",
+  head_sha: SHA, head_branch: ASSOC.head.ref, head_repository: ASSOC.head.repo, repository: ASSOC.base.repo,
+  pull_requests: [ASSOC], status: "completed", conclusion: "success", ...patch,
+});
+const check = (job, w = workflow(), app = "github-actions") => ({
+  ...job, head_sha: SHA, app: { slug: app }, check_suite: { id: w.check_suite_id },
+  details_url: `https://github.com/brycejmurrin/f1-game/actions/runs/${w.id}/job/${job.id}`,
+});
 const GREEN = { state: "passed", evidence: "Structural guards success", code: 0, sha: SHA, source: "ci" };
 
 test("guardsVerdict: the aggregator decides; its shards are the fallback when it was cancelled/skipped; a red or running shard blocks", () => {
@@ -104,7 +114,7 @@ test("a tree stamp agrees with the tip once exactly the verified edits are commi
 
 test("evaluate: CI decides when it has; a pending/none CI falls back to a green local stamp; an API error with no stamp is exit 3", () => {
   const s = stamp("rg-eval-");
-  const checks = (...runs) => () => ({ json: { check_runs: runs, total_count: runs.length } });
+  const checks = (...runs) => github({ checks: runs });
   try {
     assert.equal(evaluate({ sha: SHA, request: checks(run(GUARDS_JOB, "completed", "success")), localOpts: s.opts }).source, "ci");
     const red = evaluate({ sha: SHA, request: checks(run(GUARDS_JOB, "completed", "failure")), localOpts: s.opts });
@@ -118,10 +128,51 @@ test("evaluate: CI decides when it has; a pending/none CI falls back to a green 
     assert.equal(evaluate({ sha: SHA, localOnly: true, request: () => { throw new Error("no API in --local"); }, localOpts: s.opts }).source, "local");
     // pagination: a later page's error fails closed
     let page = 0;
-    const paged = (p) => { page++; return p.includes("page=2") ? { error: "HTTP 500" } : { json: { check_runs: Array.from({ length: 100 }, (_, i) => run("x", "completed", "success", i)), total_count: 150 } }; };
+    const paged = (p) => { page++; return p.includes("page=2") ? { error: "HTTP 500" } : { json: { workflow_runs: Array.from({ length: 100 }, (_, i) => workflow(i + 1)), total_count: 150 } }; };
     assert.equal(evaluate({ sha: SHA, request: paged, localOpts: { ...s.opts, stampPath: path.join(TMP, "missing.sha") } }).code, 3);
     assert.equal(page, 2);
   } finally { fs.rmSync(s.dir, { recursive: true, force: true }); }
+});
+
+test("ready gate refuses foreign suite and cross-suite shard assembly", () => {
+  const localOpts = { exists: () => false };
+  const verify = (options, pull = ASSOC) => evaluate({ sha: SHA, pull, request: github(options), localOpts });
+  const passed = run(GUARDS_JOB, "completed", "success", 50);
+  const failed = run(GUARDS_JOB, "completed", "failure", 40);
+  const own = workflow();
+  const otherPr = workflow(82, 72, { pull_requests: [{ ...ASSOC, number: 8 }] });
+  const dispatch = workflow(83, 73, { event: "workflow_dispatch" });
+  const wrongBase = workflow(84, 74, { pull_requests: [{ ...ASSOC, base: { ...ASSOC.base, ref: "other" } }] });
+  const wrongWorkflow = workflow(85, 75, { path: ".github/workflows/other.yml" });
+  const missingPr = workflow(86, 76, { pull_requests: [] });
+  const ambiguousPr = workflow(87, 77, { pull_requests: [ASSOC, { ...ASSOC, number: 8 }] });
+  const wrongRepository = workflow(88, 78, { head_repository: { id: 99 } });
+  const foreign = [otherPr, dispatch, wrongBase, wrongWorkflow, missingPr, ambiguousPr, wrongRepository];
+  const supplied = [check(failed, own), check(passed, own, "not-actions"), ...foreign.map((w) => check(passed, w))];
+  assert.equal(verify({ workflows: [own, ...foreign], checks: supplied }).state, "failed");
+  assert.equal(verify({ workflows: [own, ...foreign], checks: supplied.slice(1) }).code, 1);
+  assert.equal(verify({ checks: [check(passed), { ...check(failed), details_url: check(failed, otherPr).details_url }] }).state, "passed");
+  const older = workflow(80, 70);
+  const shards = [GUARDS_A, GUARDS_B, GUARDS_C, GUARDS_D].map((name, i) => run(name, "completed", "success", 100 + i));
+  assert.equal(verify({ checks: shards }).state, "passed");
+  assert.equal(verify({ workflows: [own, older], checks: [...shards.slice(0, 2), ...shards.slice(2).map((j) => check(j, older))] }).state, "pending");
+  assert.equal(verify({ workflows: [own, older], checks: [run(GUARDS_JOB, "completed", "skipped"), ...shards.map((j) => check(j, older))] }).state, "passed", "a CI-ignored suite does not hide the earlier evidence");
+  assert.equal(verify({ workflows: [own, older], checks: shards.map((j) => check(j, older)) }).state, "pending", "an unreported newer suite does not reuse an older pass");
+  const unpinned = evaluate({ sha: SHA, request: github({ workflows: [own, otherPr], checks: [passed] }), localOpts });
+  assert.match(unpinned.evidence, /pass --pr/);
+});
+
+test("ready gate uses only checks from the selected suite's current attempt", () => {
+  const rerun = workflow(81, 71, { run_attempt: 2 });
+  const shards = [GUARDS_A, GUARDS_B, GUARDS_C, GUARDS_D].map((name, i) => run(name, "completed", "success", 200 + i));
+  const checks = [run(GUARDS_JOB, "completed", "success", 100), ...shards];
+  const old = { id: 100, head_sha: SHA, run_id: 81, run_attempt: 1, check_run_url: "https://api.github.com/repos/brycejmurrin/f1-game/check-runs/100" };
+  const jobs = shards.map(({ id }) => ({ ...old, id, run_attempt: 2, check_run_url: `https://api.github.com/repos/brycejmurrin/f1-game/check-runs/${id}` }));
+  const verify = (selected) => evaluate({
+    sha: SHA, pull: ASSOC, localOpts: { exists: () => false }, request: github({ workflows: [rerun], checks, jobs: selected }),
+  });
+  assert.equal(verify([old, ...jobs.slice(0, 3)]).state, "pending", "a previous attempt's green aggregator cannot clear an incomplete rerun");
+  assert.equal(verify([old, ...jobs]).state, "passed", "four guards from one suite and attempt clear the fallback");
 });
 
 const body = (plan) => `## Goal\nfix it\n\n## Plan\n${plan}\n\n## Status\n- [ ] not a plan item\n`;
@@ -179,13 +230,16 @@ test("memoryVerdict / withMemory: .claude/memory/ edits need `memory-change: <re
   assert.equal(withMemory({ ...GREEN, state: "failed", code: 1 }, [".claude/memory/x.md"]).state, "failed");
 });
 
-/** A fake GitHub for --pr runs: the PR, its files (paginated by `files`) and the head's check-runs. */
-function github({ files = [{ filename: "js/core/log.js" }], pull = {}, checks = [run(GUARDS_JOB, "completed", "success")] } = {}) {
-  const pr = { head: { sha: SHA, ref: "cursor/x" }, state: "open", draft: true, mergeable_state: "clean", body: body("- [x] done"), title: "t", labels: [], changed_files: files.length, ...pull };
+/** A fake GitHub for the PR, its files, and workflow, suite and attempt evidence. */
+function github({ files = [{ filename: "js/core/log.js" }], pull = {}, checks = [run(GUARDS_JOB, "completed", "success")], workflows = [workflow()], jobs = [] } = {}) {
+  const pr = { ...ASSOC, state: "open", draft: true, mergeable_state: "clean", body: body("- [x] done"), title: "t", labels: [], changed_files: files.length, ...pull };
   return (p) => {
     if (p === "pulls/7") return { json: pr };
     if (p.startsWith("pulls/7/files")) { const page = Number((p.match(/[?&]page=(\d+)/) || [])[1] || 1); return { json: files.slice((page - 1) * 100, page * 100) }; }
-    if (p.startsWith("commits/")) return { json: { check_runs: checks, total_count: checks.length } };
+    if (p.startsWith("actions/workflows/ci.yml/runs?")) return { json: { workflow_runs: workflows } };
+    if (p.startsWith("actions/runs/81/attempts/2/jobs?")) return { json: { jobs } };
+    const suite = Number(p.match(/^check-suites\/(\d+)\/check-runs\?/)?.[1]);
+    if (suite) return { json: { check_runs: checks.map((c) => c.check_suite ? c : check(c, workflows[0])).filter((c) => c.check_suite.id === suite) } };
     return { error: `unexpected ${p}` };
   };
 }

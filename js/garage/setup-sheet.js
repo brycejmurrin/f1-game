@@ -17,11 +17,8 @@ const { teamSwatch, setTeamPicker, openCustomize } = menus;
 // The one hex <-> 0..1 RGB pair (core/store.js; bad hex reads black, #9199).
 const { hexToRgb, rgbToHex } = GameStore;
 
-// The stat list and the display curve now live in Parts, because the in-world
-// stats board on the garage wall reads the same numbers and a second copy of
-// the curve would let the two disagree.
+// The panel uses the same stat list and projection as the garage wall.
 const CS_STATS = Parts.STAT_KEYS;
-const displayStat = Parts.displayStat;
 function renderStatBars(container, team) {
   const stats = (typeof GarageExperience !== "undefined" ? GarageExperience.statsOf(team) : team.stats) || { speed: 85, accel: 85, cornering: 85, braking: 85 };
   const tune = typeof SetupTune !== "undefined" ? SetupTune.mods(team.id) : null;
@@ -29,7 +26,7 @@ function renderStatBars(container, team) {
   container.textContent = "";
   for (const { key, label } of CS_STATS) {
     const base = stats[key] || 75;
-    const effective = Math.round(displayStat(base * mods[key]));
+    const effective = Parts.roundedStat(base * mods[key]);
     const delta = effective - base;
 
     const row = document.createElement("div");
@@ -576,7 +573,7 @@ function buildTeamOptions(optsEl, team) {
   const chev = document.createElement("span");
   chev.className = "tm-chev"; chev.textContent = "▾"; chev.setAttribute("aria-hidden", "true");
   card.append(teamSwatch(team), body, chev);
-  card.onclick = () => { if (identityLocked()) return; if (G.soundOn) GameAudio.uiSelect(); setTeamPicker(true); };
+  card.onclick = () => { if (identityLocked()) return; if (G.soundOn) GameAudio.uiSelect(); setTeamPicker(true, () => csLivCreating && csLivDirty?.()); };
   optsEl.appendChild(card);
 
   optsEl.appendChild(csLabel("DRIVER"));
@@ -1367,15 +1364,18 @@ function buildLiveryCreator(container, team) {
                       .map((f) => f.key)),   // design fills, from the painters' own list
                     "fin", "finArt", "logo", "logo2", "logo3", "halo", "patternTint", "patternSecond"];
   const paletteColours = () => {
-    const seen = [];
-    const add = (v) => {
+    const sources = new Map();
+    const add = (v, label) => {
       if (!/^#[0-9a-fA-F]{6}$/.test(v || "")) return;
       const u = v.toLowerCase();
-      if (seen.indexOf(u) < 0) seen.push(u);
+      if (!sources.has(u)) sources.set(u, label);
     };
-    for (let i = 0; i < PAL_KEYS.length; i++) add(d[PAL_KEYS[i]]);
-    add(rgbToHex(team.color)); add(rgbToHex(team.color2));
-    return seen;
+    for (const key of PAL_KEYS) {
+      const row = palRows.find(pr => pr.key === key);
+      add(d[key], row ? row.label : key.replace(/([A-Z])/g, " $1").toLowerCase());
+    }
+    add(rgbToHex(team.color), "team primary"); add(rgbToHex(team.color2), "team secondary");
+    return sources;
   };
   const palRows = [];   // the palette IS the other slots
   let paletteKey = null;
@@ -1384,11 +1384,15 @@ function buildLiveryCreator(container, team) {
   // event (applyPreview without defer3d) rebuilds once.
   const refreshPalettes = (drag) => {
     for (const pr of palRows) pr.sync();
-    const cols = paletteColours();
+    const sources = paletteColours();
+    const cols = [...sources.keys()];
+    const chipLabel = (hex, destination) => "Use " + sources.get(hex) + " colour " + hex + " for " + destination;
     const key = cols.slice().sort().join(",");
     if (key === paletteKey || (drag && paletteKey !== null)) {
       for (const pr of palRows) for (const chip of pr.el.children) {
-        const on = (d[pr.key] || "").toLowerCase() === chip.dataset.csColour;
+        const hex = chip.dataset.csColour;
+        const on = (d[pr.key] || "").toLowerCase() === hex;
+        if (!drag) attrIf(chip, "aria-label", chipLabel(hex, pr.label));
         chip.classList.toggle("active", on); attrIf(chip, "aria-pressed", String(on));
       }
       return null;   // unchanged chips keep their handlers and keyboard focus
@@ -1407,7 +1411,7 @@ function buildLiveryCreator(container, team) {
         chip.style.background = cols[c];
         chip.dataset.csColour = cols[c];
         chip.title = "Use " + cols[c];
-        chip.setAttribute("aria-label", "Use colour " + cols[c] + " for " + pr.label);
+        chip.setAttribute("aria-label", chipLabel(cols[c], pr.label));
         if ((d[pr.key] || "").toLowerCase() === cols[c]) chip.classList.add("active");
         Dom.paintPressed(chip, (d[pr.key] || "").toLowerCase() === cols[c]);
         chip.onclick = () => { pr.set(cols[c]); };
@@ -1879,15 +1883,15 @@ if (typeof MutationObserver === "function") {
 // the unsaved design away. The editor claims the key first, as the camera panel
 // does. This listener registers BEFORE setup-camera.js's (game.js creates SetupUI
 // first), so it stands down while that panel is open: one key, one layer (#5045).
-// Escape is the editor's CANCEL, which arms before discarding edits.
+// Escape is the editor's CANCEL, which arms before discarding edits. Leave repeats to TopModal's guard.
 window.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !csLivCreating || !G.setupPreviewOn || ($("cs-cam-panel") && !$("cs-cam-panel").hidden)
+  if (e.key !== "Escape" || !csLivCreating || e.repeat || !G.setupPreviewOn || $("cs-cam-panel")?.hidden === false
       || document.querySelector("dialog[open], dialog.screen:not([hidden])")) return;
-  const cancel = document.querySelector("#carsetup .cs-liv-ed-cancel");
-  if (!cancel) return;
+  const control = document.querySelector("#carsetup .cs-liv-ed-cancel");
+  if (!control) return;
   e.preventDefault();
   e.stopPropagation();
-  cancel.click();
+  control.click();
 }, true);
 // Both footer routes hide #carsetup: DONE is the visible exit for ordinary visits,
 // while RACE SETUP also offers BACK. Guard before either navigation handler runs.

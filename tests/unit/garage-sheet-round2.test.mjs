@@ -351,7 +351,7 @@ test("G7: legends' driver chips drop the placeholder #1 but keep real numbers", 
 });
 
 // ── G4 / G5: the wall board, painted by the real GarageScene onto a recording canvas ──
-function sceneBoard({ unlimited = false, owned = false, tdev = 0 } = {}) {
+function sceneBoard({ unlimited = false, owned = false, tdev = 0, tweakTeam = (t) => t, tune } = {}) {
   const texts = [];
   const g2d = new Proxy({}, {
     get: (t, k) => {
@@ -381,7 +381,8 @@ function sceneBoard({ unlimited = false, owned = false, tdev = 0 } = {}) {
                    "js/garage/scene-prims.js", "js/garage/scene-equipment.js", "js/garage/scene-live.js", "js/garage/scene-dress.js",
                    "js/garage/experience.js", "js/garage/scene.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
-  const team = vm.runInContext('Teams.LIST.find(t => t.id === "mercedes")', ctx);
+  const team = tweakTeam(vm.runInContext('Teams.LIST.find(t => t.id === "mercedes")', ctx));
+  if (tune) vm.runInContext("SetupTune", ctx).set(team.id, tune);
   const ownedSet = new Set();
   ctx.Career = {
     owned: () => owned, budget: () => 4000, data: () => ({ tdev: { mercedes: tdev } }),
@@ -444,6 +445,69 @@ test("G5: the wall stat board folds SetupTune.mods the same way the DOM bars do"
   }
   assert.notDeepEqual(tuned.stats.map((s) => s.value), works.stats.map((s) => s.value),
     "a mechanical set-up change moves the wall numbers");
+});
+
+test("G5: the tuned career panel and wall display the same developed stat figures", () => {
+  const tune = { arbF: 11, arbR: 1 };
+  const h = harness({ career: true, tab: "team", tdev: 6 });
+  h.sb.SetupTune.set(h.team.id, tune);
+  h.ui.buildSetup();
+  const values = h.dom.byId("cs-stats-inner").querySelectorAll(".cs-stat-val").map((el) => Number(el.textContent));
+  assert.deepEqual(values, [96, 60, 71, 80]);
+
+  const wall = sceneBoard({ owned: true, tdev: 6, tune });
+  for (const [label, value, delta] of [["SPEED", "96", "-6"], ["ACCEL", "60", "-37"],
+    ["CORNERING", "71", "-28"], ["BRAKING", "80", "-16"]]) {
+    const index = wall.texts.indexOf(label);
+    assert.notEqual(index, -1, label);
+    assert.deepEqual(wall.texts.slice(index + 1, index + 3), [value, delta], label);
+  }
+  const cached = vm.runInContext("GarageDress", wall.ctx);
+  const info = cached.boardInfo(wall.team, wall.getParts, 0, wall.c);
+  assert.equal(cached.boardInfo(wall.team, () => assert.fail("warm board must not resolve parts twice"), 0, wall.c), info);
+});
+
+test("G5: missing stat records and missing fields retain their separate garage defaults", () => {
+  for (const { stats, values, deltas } of [
+    { stats: undefined, values: [80, 55, 62, 69], deltas: [-5, -30, -23, -16] },
+    { stats: { speed: 0, cornering: 80, braking: 90 }, values: [70, 49, 58, 73], deltas: [-5, -26, -22, -17] },
+  ]) {
+    const tweakTeam = (t) => ({ ...t, stats });
+    const h = harness({ tab: "team", tweakTeam });
+    h.ui.buildSetup();
+    const panel = h.dom.byId("cs-stats-inner").querySelectorAll(".cs-stat-val");
+    assert.deepEqual(panel.map((el) => Number(el.textContent)), values);
+
+    const wall = sceneBoard({ tweakTeam });
+    const board = vm.runInContext("GarageDress", wall.ctx).boardInfo(wall.team, wall.getParts, 0, wall.c);
+    assert.deepEqual(Array.from(board.stats, ({ value }) => value), values);
+    assert.deepEqual(Array.from(board.stats, ({ delta }) => delta), deltas);
+  }
+});
+
+test("G5: part comparison rounds both values before subtracting and omits zero changes", () => {
+  const h = harness();
+  const E = h.sb.GarageExperience;
+  const cat = { id: "engine", label: "Engine" }, current = { id: "old", cost: 0 }, candidate = { id: "new", cost: 0 };
+  let before, after;
+  h.sb.Parts = { ...h.sb.Parts, getCost: () => 0, playerMods: ({ engine }) => ({
+    speed: engine === "new" ? after : before, accel: 1, cornering: 1, braking: 1,
+  }) };
+  for (const { speed, mods, delta, text } of [
+    { speed: undefined, mods: [1, 1.1], delta: 8, text: "SPEED +8" },
+    { speed: 0, mods: [1, 1.1], delta: 8, text: "SPEED +8" },
+    { speed: 100, mods: [0.9949, 0.9951], delta: 1, text: "SPEED +1" },
+    { speed: 100, mods: [0.9951, 1.0051], delta: 0, text: "Same displayed performance" },
+    { speed: 100, mods: [1, 1.0066], delta: 1, text: "SPEED +1" },
+  ]) {
+    const team = { ...h.team, stats: speed === undefined ? undefined : { speed } };
+    [before, after] = mods;
+    const comparison = E.compare(team, { engine: current.id }, cat, current, candidate, null, 1000);
+    assert.equal(comparison.deltas[0].value, delta);
+    const panel = h.dom.document.createElement("div");
+    E.partSummary(panel, team, { engine: current.id }, cat, current, null, 1000, () => {})(candidate);
+    assert.equal(panel.querySelector("p").textContent, `0 cr vs fitted · 1000 cr remaining · ${text}`);
+  }
 });
 
 test("the setup turntable gives the Legends slot its own helmet key and a per-legend mesh key", () => {

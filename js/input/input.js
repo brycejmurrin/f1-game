@@ -2845,6 +2845,7 @@ const Input = (function () {
       Log.info?.("input", `gamepad connected ${padLogId(e)}`);
     });
     window.addEventListener("gamepaddisconnected", function (e) {
+      haptics.disconnect(e.gamepad);
       // Another pad (a wheel + a controller, a hub re-enumerating) may still be
       // there: read the live list instead of assuming the last one just left.
       let still = false;

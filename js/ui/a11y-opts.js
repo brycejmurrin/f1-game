@@ -121,9 +121,8 @@ const A11yOpts = (function () {
     panel.setAttribute("aria-labelledby", h.id);   // the region names itself, not SETTINGS
     panel.appendChild(h);
 
-    const motion = SettingRow.build("pm-motion", tr("settings.a11y.motion", "REDUCE MOTION"), MOTION);
-    const motionSel = motion.row.querySelector("select");
-    if (motionSel) motionSel.setAttribute("aria-describedby", "pm-motion-help");
+    const motion = SettingRow.build("pm-motion", tr("settings.a11y.motion", "REDUCE MOTION"), MOTION, { cycleButton: true });
+    motion.control.setAttribute("aria-describedby", "pm-motion-help");
     panel.appendChild(motion.row);
     panel.appendChild(help("pm-motion-help",
       tr("settings.a11y.motionHelp", "AUTO follows your system. ON always reduces menu motion, camera shake and the flyby. OFF always keeps motion.")));

@@ -21,7 +21,7 @@ function paneSteppers(pane) {
   const panel = document.getElementById("pm-panel-" + pane);
   if (!panel || panel.hidden) return { hidden: true, sizes: {} };
   const sizes = {};
-  for (const b of panel.querySelectorAll(".set-row > div > button")) {
+  for (const b of panel.querySelectorAll(".set-row > div > button[data-step]")) {
     const r = b.getBoundingClientRect();
     if (!r.width) continue;
     const k = `${Math.round(r.width * 10) / 10}x${Math.round(r.height * 10) / 10}`;

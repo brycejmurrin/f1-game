@@ -53,7 +53,8 @@ export function verdict(base, head, key = "p50", name = "") {
   const sk = key === "p95" ? "spread95" : "spread50";
   if (!base || !head) return "n/a";
   if (name === "raf") return "info";
-  if (base.runs < MIN_REPEATS || head.runs < MIN_REPEATS) return "unproven";
+  if ([base, head].some(row => !Number.isInteger(row.runs) || row.runs < MIN_REPEATS
+    || !Number.isFinite(row[key]) || !Number.isFinite(row[sk]))) return "unproven";
   const d = head[key] - base[key], floor = Math.max(base[sk], head[sk]);
   if (Math.abs(d) <= floor) return "noise";
   return d < 0 ? "WIN" : "REGRESS";
@@ -95,8 +96,10 @@ export function diff(baseAgg, headAgg, { incomparable = false } = {}) {
   const names = [...new Set([...Object.keys(baseAgg), ...Object.keys(headAgg)])];
   return names.map((name) => {
     const b = baseAgg[name], h = headAgg[name];
-    const dp50 = b && h ? r2(h.p50 - b.p50) : null, dp95 = b && h ? r2(h.p95 - b.p95) : null;
-    return { name, base: b || null, head: h || null, dp50, dp95, pct50: b && h && b.p50 ? r2(((h.p50 - b.p50) / b.p50) * 100) : null, verdict: judge(b, h, "p50", name), verdict95: judge(b, h, "p95", name) };
+    const delta = key => Number.isFinite(b?.[key]) && Number.isFinite(h?.[key]) ? h[key] - b[key] : null;
+    const raw50 = delta("p50"), raw95 = delta("p95");
+    const pct50 = raw50 !== null && b.p50 !== 0 ? r2(raw50 / b.p50 * 100) : null;
+    return { name, base: b || null, head: h || null, dp50: r2(raw50), dp95: r2(raw95), pct50, verdict: judge(b, h, "p50", name), verdict95: judge(b, h, "p95", name) };
   });
 }
 

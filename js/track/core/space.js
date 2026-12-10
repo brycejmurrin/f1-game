@@ -135,6 +135,8 @@ const TrackSpace = (function () {
     return ((k % n) + n) % n;
   }
 
+  function coversFullLap(s0, s1) { return Math.abs(s1 - s0) >= 1 - 1e-9; }
+
   // The range twin of sceneryFrac. Every SCENERY call site must use this and
   // never range() directly. range() keeps its explicit space parameter because
   // `fromRaw()` in core/def.js hwZones remap is source-space by convention, and that
@@ -147,7 +149,7 @@ const TrackSpace = (function () {
     // Measured on Red Bull Ring: the full-lap guardrail (and its recordBarrier
     // tightening) built at ONE node per side — tightFrac 0.225 where the spec
     // wants > 0.99 — because 0→1 arrived here as 0.295→0.295.
-    if (Math.abs(s1 - s0) >= 1 - 1e-9) return { s0: 0, s1: 1 };
+    if (coversFullLap(s0, s1)) return { s0: 0, s1: 1 };
     // range() wraps both ends into [0, 1), so its span is always < 1 here — the
     // whole-lap case is fully handled by the short-circuit above.
     const r = range(def, s0, s1, scenerySpace(def));
@@ -160,7 +162,7 @@ const TrackSpace = (function () {
     // Width zones call this directly in SOURCE space, without sceneryRange's
     // full-lap guard. Preserve coverage before wrapping 0 and 1 to the same
     // point, or rotating/reversing a def narrows only one point of the lap.
-    if (Math.abs(s1 - s0) >= 1 - 1e-9) return { s0: 0, s1: 1 };
+    if (coversFullLap(s0, s1)) return { s0: 0, s1: 1 };
     const racing = coordinateSpace === "racing";
     const mirror = racing && lapMirror(def);
     const map = racing

@@ -41,7 +41,7 @@ test("a real Broadcast hands TvGraphics the fastest-lap holder: the banner shows
   const script = { drivers: [{ num: 16, code: "LEC" }, { num: 4, code: "NOR" }], fastest: { num: 4, t: 50 } };
   const bc = ctx.ReplayBroadcast.create(G, {});
   bc.start({ auto: false, tower: false });
-  const st = (T) => ({ script, T, speed: 1, list: [], reel: null, follow: null, isOut: () => false, carOf: () => null, running: () => [] });
+  const st = (T) => ({ script, T, speed: 1, list: [], reel: null, follow: null, missingFootage: () => false, carOf: () => null, running: () => [] });
   const banner = () => dom.document.getElementById("tvg-fastest");
   bc.tick(0.3, st(10));
   assert.ok(banner(), "TvGraphics mounted by ReplayBroadcast.start");

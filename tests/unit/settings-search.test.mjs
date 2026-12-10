@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 // SettingsSearch derives its catalog from the SPEC rows' `search:` tuples (#7923 m17): load SPEC once.
@@ -19,12 +20,13 @@ function boot({ lazy = false } = {}) {
   const el = (tag, id, parent = dom.body) => { const n = dom.makeElement(tag, id); parent.appendChild(n); return n; };
   const settings = el("section", "pmsettings"), body = el("div", "pm-settings-body", settings), index = el("nav", "pm-settings-index", body);
   el("h2", "dlg-settings", settings);
-  for (const page of ["controls", "display", "driving", "appearance", "a11y", "files"]) el("section", "pm-panel-" + page, body);
+  for (const page of ["controls", "display", "driving", "appearance", "a11y", "files", "graphics"]) el("section", "pm-panel-" + page, body);
   el("section", "advanced", body); el("section", "audioset", body);
-  for (const id of ["pm-open-controls", "pm-open-display", "pm-open-driving", "pm-open-appearance", "pm-open-a11y", "pm-open-files", "pm-advanced", "pm-audio"]) el("button", id, index);
+  for (const id of ["pm-open-controls", "pm-open-display", "pm-open-driving", "pm-open-appearance", "pm-open-a11y", "pm-open-files", "pm-open-graphics", "pm-advanced", "pm-audio"]) el("button", id, index);
   let complete;
   const ctx = vm.createContext({ document: dom.document, window: {}, Log: { info() {}, warn() {} }, SaveSchemaRegistry: { settingsSpec: SPEC }, GameAudio: { _stub: lazy }, AudioPanel: { _ensure: () => new Promise((r) => { complete = r; }) } });
   vm.runInContext(read("js/ui/settings-search.js") + ";this.Search=SettingsSearch;", ctx, { filename: absSrc("js/ui/settings-search.js") });
+  loadDom(ctx);
   vm.runInContext(read("js/ui/settings-tabs.js") + ";this.Nav=SettingsNav;", ctx, { filename: absSrc("js/ui/settings-tabs.js") });
   const nav = ctx.Nav.create(null, () => {});
   const search = index.querySelector("input"), result = (query) => { search.value = query; search.oninput(); return [...index.querySelectorAll("button")].find((b) => b.dataset.settingResult); };
@@ -34,8 +36,8 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 test("search ownership survives a cross-link until BACK unwinds to the original result", () => {
   for (const [destination, target] of [["a11y", "pm-motion-sel"], ["appearance", "pm-caption-size-sel"]]) {
     const h = boot(), appearance = h.dom.document.querySelector("#pm-panel-appearance");
-    const caption = h.el("select", "pm-caption-size-sel", appearance), motion = h.el("select", "pm-motion-sel", h.dom.document.querySelector("#pm-panel-a11y"));
-    caption.value = "large"; motion.value = "auto";
+    const caption = h.el("select", "pm-caption-size-sel", appearance), motion = h.el("input", "pm-motion-sel", h.dom.document.querySelector("#pm-panel-a11y"));
+    motion.type = "button"; caption.value = "large"; motion.value = "AUTO";
     const result = h.result("caption size"); result.focus(); result.onclick();
     const jump = h.el("button", "appearance-motion-jump", appearance);
     jump.setAttribute("data-settings-jump", destination); jump.setAttribute("data-jump-target", target);
@@ -43,8 +45,43 @@ test("search ownership survives a cross-link until BACK unwinds to the original 
     assert.equal(h.nav.current(), destination); assert.equal(h.dom.document.activeElement, h.dom.document.querySelector("#" + target));
     h.nav.back(); assert.equal(h.nav.current(), "appearance"); assert.equal(h.dom.document.activeElement, jump); assert.equal(h.body.scrollTop, 220);
     h.nav.back(); assert.equal(h.nav.current(), "home"); assert.equal(h.dom.document.activeElement, result); assert.equal(h.search.value, "caption size");
-    assert.equal(caption.value, "large"); assert.equal(motion.value, "auto");
+    assert.equal(caption.value, "large"); assert.equal(motion.value, "AUTO");
   }
+});
+test("phone layout, visor and portrait queries reveal and focus the owning control without activating it", () => {
+  for (const [query, page, target, tag] of [
+    ["dock layout", "controls", "pm-dock-reposition", "button"],
+    ["helmet visor", "display", "pm-helmet-visor-sel", "select"],
+    ["portrait", "graphics", "pm-portrait-sel", "select"],
+  ]) {
+    const h = boot(), panel = h.dom.document.querySelector("#pm-panel-" + page);
+    const fold = h.el("details", "", panel);
+    fold.open = false;
+    const control = h.el(tag, target, fold);
+    control.onclick = control.onchange = () => assert.fail("search activated " + target);
+    const result = h.result(query);
+    assert.ok(result, query);
+    result.onclick();
+    assert.equal(h.nav.current(), page);
+    assert.equal(fold.open, true);
+    assert.equal(h.dom.document.activeElement, control);
+    h.nav.back();
+    assert.equal(h.dom.document.activeElement, result);
+    assert.equal(h.search.value, query);
+  }
+});
+test("search uses the cycle row's option labels and focuses its visible control", () => {
+  const h = boot(), panel = h.dom.document.querySelector("#pm-panel-a11y");
+  const row = h.el("div", "pm-motion", panel), model = h.el("select", "pm-motion-model", row);
+  model.hidden = true;
+  h.el("option", "", model).textContent = "AUTO";
+  const cycle = h.el("input", "pm-motion-sel", row);
+  cycle.type = "button";
+  cycle.setAttribute("data-setting-cycle", "");
+  const result = h.result("reduce motion auto");
+  assert.ok(result);
+  result.onclick();
+  assert.equal(h.dom.document.activeElement, cycle);
 });
 test("accessibility searches reach the existing controls and BACK restores the query without preference writes", () => {
   const h = boot();
@@ -472,4 +509,23 @@ test("the settings breadcrumb root and the title CAREER door keep their data-i18
   h.nav.show("home");
   assert.equal(h.dom.document.querySelector("#dlg-settings").textContent, "AJUSTES");
   assert.match(read("js/ui/title-menu.js"), /setText\(label, [^;]*I18n\.t\("title\.career"/, "refresh() writes title.career through the catalog");
+});
+
+test("clearing search with Escape cancels its pending appearance navigation", async () => {
+  const h = boot();
+  let finish;
+  h.ctx.AppearanceStudio = {
+    loaded: () => false,
+    ensureLoaded: () => new Promise(resolve => { finish = resolve; }),
+    initUI() {},
+  };
+  h.result("caption size").onclick();
+  h.search.focus();
+  const event = { key: "Escape", target: h.search, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+  assert.equal(h.ctx.Search.onEscape(event), true);
+  finish(true);
+  await tick();
+  assert.equal(h.nav.current(), "home");
+  assert.equal(h.search.value, "");
+  assert.equal(h.dom.document.activeElement, h.search);
 });

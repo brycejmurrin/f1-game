@@ -280,7 +280,7 @@ function paintHudDetailsSummary() {
     ["val", hudProfile.toUpperCase()], ["val", hudMetricsLayout.toUpperCase()],
     [hudMapVis === "off" ? "off" : "on", hudMapVis === "off" ? "NO MAP" : "MAP"],
     [hudGapsVis === "off" ? "off" : "on", hudGapsVis === "off" ? "NO GAPS" : "GAPS"],
-    [hudMirror === "off" ? "off" : "on", hudMirror === "off" ? "NO MIRROR" : "MIRROR"]];
+    [hudMirror === "off" ? "off" : "on", hudMirror === "off" ? "NO MIRROR" : "MIRROR " + hudMirror.toUpperCase()]];
   sum.innerHTML = bits.map((p, i) => (i ? '<span data-fold="sep"> · </span>' : "") +
     '<span data-fold="' + p[0] + '">' + p[1] + "</span>").join("");
 }
@@ -654,7 +654,7 @@ function dirtyAirMul(wake, speed) {
 }
 
 // ---------- state ----------
-let state = "menu", titleVisit = 0;
+let state = "menu", titleVisit = 0, homeDataHubActivation = 0;
 function setState(next, why) { if (next !== state) Log.info("game", "State " + state + "->" + next + " why=" + why + " raceT=" + (+raceT || 0).toFixed(1)); if (next !== state) titleVisit++; state = next; }   // THE one writer: every transition is logged
 let track = null, builtTrackId = null, builtTrackNight = null;
 const photoRaceLens = { visit: -1, aspect: 0, viewport: 0, mode: -1, fovY: 0 };
@@ -940,7 +940,7 @@ const NEUTRAL_INPUT = Object.freeze({ steer: 0, throttle: false, brake: false })
 // their call sites because Input.consume*() may only be read once per frame.
 // A FRIEND RACE KEEPS RUNNING UNDER THE PAUSE MENU (the rival cannot be
 // frozen), and the local car kept reading live input: on TOUCH auto-throttle it
-// drove itself into the next wall behind the pause card. Paused, it brakes.
+// drove itself into the next wall behind the pause card. Paused, it brakes to rest.
 const PAUSED_NET_INPUT = Object.freeze({ steer: 0, throttle: false, throttleLevel: 0, brake: true });
 function inputOf(c) {
   // A present _tapeIn (null included) is one re-sim step. Absent: _testInput, where null is live Input.
@@ -3119,7 +3119,7 @@ const G = {
   get records() { return records; },
   get coach() { return coach; },
   get realRace() { return realRace; },
-  setupTrialRestart: (options) => setupTrialSession.restart(options),
+  get setupTrialSession() { return setupTrialSession; },
   setupTrialContext: () => setupTrialSession.context(),
   setupTrialCancel: () => { if (setupTrialSession && (setupTrialSession.pending() || setupTrialSession.active())) quitToMenu(); },
   openCoachDetails: () => { openSettings(); settingsNav.show("driving", true); },
@@ -3515,7 +3515,7 @@ const _atmo = Atmosphere.create(G), applyRaceSettings = _atmo.applyRaceSettings;
 // CAR SETUP panel UI (js/garage/setup-sheet.js).
 // Deferred arrows: Menus and CustomTeam are created below (#9199 moved these off G).
 const { buildSetup, openSetup, lookRowSpecs } = SetupUI.create(G, customLiv, {
-  teamSwatch: (t) => teamSwatch(t), setTeamPicker: (open) => setTeamPicker(open),
+  teamSwatch: (t) => teamSwatch(t), setTeamPicker: (open, dirty) => setTeamPicker(open, dirty),
   openCustomize: () => customTeam.openCustomize() });
 raceMessageHistory = typeof RaceMessageHistory !== "undefined" ? RaceMessageHistory.create(G) : null;
 // Select-screen UI (js/ui/select-screen.js).
@@ -3596,7 +3596,7 @@ const seasonUi = SeasonUI.create(G);
 // seasonRound: the bare championship round in a season/career, else the per-session race counter.
 // NOT armReliability()'s draw round — that is SeasonCal.drawRound(), which splits a sprint weekend
 // in two; quali-model calls drawRound itself and reads this only as the fallback when SeasonCal is absent.
-const quali = Quali.create(G, { seasonRound: () => (isChampionship() && season ? season.round : raceIndex) });
+const quali = Quali.create(G, { seasonRound: () => (isChampionship() && season ? season.round : raceIndex), aeroZoneAllowed: (zone) => aeroZ.allowed(zone) });
 qualiNet = QualiNet.create({
   $, fmtTime, isQuali,
   getPlayer: () => player,
@@ -4163,7 +4163,7 @@ function loadingInfo() {
   return out;
 }
 // ACTIVE AERO activation zones (js/physics/aero-zones.js) — pure circuit geometry.
-aeroZ = AeroZones.create(G);
+aeroZ = AeroZones.create(G, () => raceCtl.lowGrip());
 // Tyre marks (js/fx/skidmarks.js) — self-contained ring buffer + batched draw.
 skids = SkidMarks.create();
 const carFx = CarFx.create(G, { skids });   // plank sparks + AI lock-up marks (js/fx/car-fx.js)
@@ -4976,7 +4976,7 @@ function updateCar(c, dt, ranked) {
   const speedStd = vStd(Math.abs(c.speed));
   const aq = TyreModel.aquaInto(c, speedStd, raceWeather, surfaceWet, meanWet);
   const vT = vTop(), tyreGrip = tyres.gripMul(c), trMul = 1 - (1 - tyreGrip) * TyreModel.LONG_SHARE;
-  const gmC = TyreModel.carGrip(c, raceWeather, meanWet, surfaceWet) * aq.mul, gm0 = TyreModel.weatherGrip(0, meanWet);
+  const gmC = aq.grip, gm0 = TyreModel.weatherGrip(0, meanWet);
   const perfMul = trMul * tyres.fuelAccelMul(c);
   // This car's control source (human cars only — see inputOf). Live: Input.sample once, it calls steer(dt).
   const inp = inputOf(c); S.drive = inp; if (c.human && !inp) S.drive = Input.sample(dt);
@@ -5612,6 +5612,9 @@ function updateCarLongitudinal(c, dt, ranked, S) {
       // Tread pays braking back in the wet — the ratio is exactly 1 on slicks and in the dry (docs/PHYSICS.md). The AI earns it too: its
       // `tread: null` resolves to the right compound for braking as well as cornering.
       c.speed = Math.max(0, c.speed - brakeDecel * dt);
+    } else if (inp === PAUSED_NET_INPUT) {
+      // The pause brake also stops a car already in reverse.
+      c.speed = Math.min(0, c.speed + brakeDecel * dt);
     } else if (c.human && state === "race" && (pitV < 0 || !c.pitArmed)) {   // a called stop braked short of its box reversed away from it (#8345 F1)
       // Stopped and still braking: crawl backwards so the player can ease off a
       // wall or re-aim after a spin. Capped slow; throttle drives forward again.
@@ -6199,7 +6202,8 @@ function updateCarBicycle(c, dt, ranked, S) {
     // transfer) for an acceleration that isn't actually happening.
     // The SURFACE brakes you too — surfMu below scaled LATERAL grip alone, so a tyre on grass retarded the car as hard as one on tarmac. Same lerp, same depth.
     // Brake held at a standstill IS reverse (REVERSE_ACCEL above), not a 30+ m/s^2 stop: charging the pedal locked the fronts and grew a flat spot backing off a wall.
-    const axEstTarget = braking ? (c.speed > 0 ? -brakeDecel : (c.speed > REVERSE_MAX ? -REVERSE_ACCEL * surfaceMu : 0))
+    const axEstTarget = braking && S.inp === PAUSED_NET_INPUT ? -Math.sign(c.speed) * brakeDecel
+      : braking ? (c.speed > 0 ? -brakeDecel : (c.speed > REVERSE_MAX ? -REVERSE_ACCEL * surfaceMu : 0))
       : (onThrottle
           ? (ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : 1) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult + deploy) * surfaceMu
           : -COAST_DRAG * (1 - xCoastCut(c) * (c.aeroX || 0)));
@@ -8629,7 +8633,14 @@ function tickBody(now) {
     // Nothing downstream reads the pad's edge latches while we are parked here,
     // so drop them rather than let a pause-menu button-mash queue up and fire
     // in one burst on the first frame after RESUME (see Input.clearEdges). Kept through the countdown: RECOVER CAR's request waits it out.
-    if (paused) Input.clearEdges();
+    if (paused) {
+      Input.clearEdges();
+      // A guest can become solo while this pause card is already open.
+      if (els.pausemenu?.hidden === false) {
+        const restart = $("pm-restart");
+        if (restart.disabled && !qualiNet.hasArmed()) restart.disabled = false;
+      }
+    }
     // LIGHTING / CAMERA / FLYBY tuner live preview: keep RENDERING (physics
     // stays paused) while any of the three panels is open so every slider
     // change shows on the held frame — a camera angle is unjudgeable on a
@@ -8820,8 +8831,11 @@ $("standings-close").onclick = () => { $("standings").hidden = true; };
 // A refused or offline bundle says so: the tap sound already played, a silent door reads as broken.
 function openDataHub(tab, options) {
   const visit = titleVisit;
-  return ensureDataHub({ onSlow: () => { if (state === "menu" && visit === titleVisit) announce("STILL LOADING…", 4, "info"); } }).then((ok) => {
-    if (state !== "menu" || visit !== titleVisit || (options?.isCurrent && !options.isCurrent())) return false;
+  // WATCH and DATA HUB share the load. Only the latest Home door should open it.
+  const activation = options ? null : ++homeDataHubActivation;
+  const current = () => state === "menu" && visit === titleVisit && (activation === null || activation === homeDataHubActivation);
+  return ensureDataHub({ onSlow: () => { if (current()) announce("STILL LOADING…", 4, "info"); } }).then((ok) => {
+    if (!current() || (options?.isCurrent && !options.isCurrent())) return false;
     if (ok) return DataHub.open(tab, options);
     if (!options) announce("COULD NOT LOAD — CHECK YOUR CONNECTION OR RELOAD", 4, "warning");
     return false;

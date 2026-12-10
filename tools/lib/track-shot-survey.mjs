@@ -263,6 +263,13 @@ export function estimateSurveyMs(shotCount, trackCount = 1) {
   return t * (SURVEY_BOOT_MS + n * SURVEY_SHOT_MS);
 }
 
+/** Estimate each track from its own prepared plan, including its setup time. */
+export function estimateSurveyPlansMs(plans) {
+  let total = 0;
+  for (const plan of plans.values()) total += estimateSurveyMs(plan.shots.length);
+  return total;
+}
+
 /** Prefer async (job) when multi-track or long estimate, unless async:false. */
 export function shouldSurveyAsync(args = {}, plan, trackCount = 1) {
   if (args.async === false) return false;

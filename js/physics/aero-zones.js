@@ -101,8 +101,18 @@ const AERO_ZONE_TURNS = {
   abudhabi: [[4, 5], [16, 1]],                                    // PROVISIONAL
 };
 
+// FIA 2026 event notes mark these authored zones "normal grip only".
+// Key each restriction by its start turn, before resolving and sorting spans.
+const NORMAL_GRIP_ONLY = {
+  albert_park: [8, 10],
+  miami: [8],
+  montreal: [9],
+  silverstone: [7],
+  singapore: [5],
+};
+
 // Every straight run lying between apex `fromT` and apex `toT`, merged.
-function spanForTurnPair(runs, turns, total, entry) {
+function spanForTurnPair(runs, turns, total, entry, normalGripOnly) {
   const [fromT, toT] = entry;
   if (!(fromT >= 1 && fromT <= turns.length && toT >= 1 && toT <= turns.length) || fromT === toT) return null;
   const a = (((turns[fromT - 1] % 1) + 1) % 1) * total;
@@ -118,7 +128,7 @@ function spanForTurnPair(runs, turns, total, entry) {
   }
   if (!(s1 > s0)) return null;
   const start = s0 % total;
-  return { start, end: start + (s1 - s0), len: s1 - s0 };
+  return { start, end: start + (s1 - s0), len: s1 - s0, normalGripOnly };
 }
 
 /** THE ZONES A RACE ACTUALLY USES, as a pure function of a BUILT track.
@@ -131,7 +141,8 @@ function spanForTurnPair(runs, turns, total, entry) {
  *  on nearly every circuit — most plainly at Monaco, where ZONE_COUNT says 0
  *  and no curvature scan can know it, so the map promised six zones the car
  *  would never open. A map that names a zone the race does not have is worse
- *  than a map with none. */
+ *  than a map with none.
+ *  @returns {AeroZone[]} */
 function zonesFor(track) {
   if (!track || !track.total) return [];
   const total = track.total, n = Math.max(8, Math.round(total / X_ZONE_STEP));
@@ -156,7 +167,8 @@ function zonesFor(track) {
   const turnPairs = AERO_ZONE_TURNS[id];
   if (turnPairs && track.def.turns && track.def.turns.length) {
     const resolved = turnPairs
-      .map((entry) => spanForTurnPair(runs, track.def.turns, total, entry))
+      .map((entry) => spanForTurnPair(runs, track.def.turns, total, entry,
+        NORMAL_GRIP_ONLY[id]?.includes(entry[0]) || false))
       .filter(Boolean);
     if (resolved.length === turnPairs.length) return resolved.sort((a, b) => a.start - b.start);
     /* ALL-OR-NOTHING, AND IT USED TO BE SILENT. One unresolvable pair discards
@@ -180,9 +192,9 @@ function zonesFor(track) {
 }
 
 
-function create(G) {
+function create(G, lowGrip = () => false) {
   Log.info("game", "AeroZones.create");
-  let zones = [];                               // [{start, end, len}] in arc metres
+  let /** @type {AeroZone[]} */ zones = [];
 
   function build() {
     const track = G.track;
@@ -190,6 +202,8 @@ function create(G) {
     zones = zonesFor(track);
     return zones;
   }
+
+  function allowed(zone) { return !zone.normalGripOnly || !lowGrip(); }
 
   // Per car per physics step (game.js inAeroZone). One façade read (G is a dictionary-mode
   // object, so every G.track is a hash probe + getter call) and an indexed loop, not for…of
@@ -201,8 +215,7 @@ function create(G) {
     const L = track.total;
     for (let i = 0; i < zones.length; i++) {
       const z = zones[i];
-      if (s >= z.start && s <= z.end) return z;
-      if (z.end > L && s + L <= z.end) return z;   // wrapped
+      if ((s >= z.start && s <= z.end || z.end > L && s + L <= z.end) && allowed(z)) return z;
     }
     return null;
   }
@@ -216,13 +229,14 @@ function create(G) {
     // Indexed: same order as for…of, no iterator alloc on the hot ahead() path.
     for (let i = 0; i < zones.length; i++) {
       const z = zones[i];
+      if (!allowed(z)) continue;
       let d = ((z.start - s) % L + L) % L;
       if (d < best) best = d;
     }
     return best;
   }
 
-  return { build, at, ahead, get zones() { return zones; } };
+  return { build, at, ahead, allowed, get zones() { return zones; } };
 }
 
   // X_ZONE_* / X_STRAIGHT_T / spanForTurnPair stay file-local: zonesFor + the

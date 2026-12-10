@@ -134,7 +134,7 @@ const GarageExperience = (function () {
     const stats = statsOf(team);
     const deltas = Parts.STAT_KEYS.map(({ key, label }) => {
       const base = (stats && stats[key]) || 75;
-      return { key, label, value: Math.round(Parts.displayStat(base * after[key])) - Math.round(Parts.displayStat(base * before[key])) };
+      return { key, label, value: Parts.roundedStat(base * after[key]) - Parts.roundedStat(base * before[key]) };
     });
     return { deltas, cost: (candidate.cost || 0) - ((current && current.cost) || 0),
       remaining: cap - Parts.getCost(next, team) };

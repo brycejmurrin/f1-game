@@ -143,6 +143,18 @@ test("overlapArea is the real overlap, exact on the shapes the emitters emit", (
   near(overlapArea(rect(0, 0.45, 1, 0.55), rect(0.45, 0, 0.55, 1)), 0.01, "crossed bars");
 });
 
+test("coplanar overlap is the absolute area of the clipped polygon for either winding", () => {
+  const triangle = [[0, 0], [4, 0], [0, 4]];
+  const face = (points) => ({ u1: [0, 4], u2: [0, 4], pts: points.flat() });
+  const clip = rect(1, 1, 3, 3);
+  // The triangle's diagonal bisects the square, leaving a clipped triangle of area 2.
+  assert.equal(overlapArea(face(triangle), clip), 2);
+  assert.equal(overlapArea(clip, face([...triangle].reverse())), 2);
+  // AABBs overlap, but the clipped result is only the shared diagonal.
+  assert.equal(overlapArea(face(triangle), face([[4, 0], [4, 4], [0, 4]])), 0);
+  assert.equal(overlapArea(face(triangle), face([[1, 1], [2, 2], [3, 3]])), 0);
+});
+
 test("near-parallel panels retain their overlap when moved away from the origin", () => {
   function panel(x, z, yaw) {
     const c = Math.cos(yaw), s = Math.sin(yaw), pos = [], nrm = [];

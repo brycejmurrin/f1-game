@@ -48,10 +48,11 @@ Key implementation points (`js/input/input.js`):
   fresh snapshot each frame. `Input.poll()` runs at the top of the game loop,
   before the physics step and before the paused gate (so Start can un-pause),
   keeping input to a single frame of latency.
-- **Analog steering passes through raw.** The left stick (axis 0) gets a small
-  dead zone (`padDeadzone`, default 0.05, a player knob with a per-pad rest offset
-  and saturation), re-scaled to still reach full lock; the game's own `STEER_EXPO`
-  curve and slip model shape it from there, so there's no double-expo.
+- **Analog steering dead zone.** With `padDeadzone` unset, steering defaults
+  to a dead zone of 0.05 for gamepads and 0 for configured wheels. An explicit
+  setting, including zero, overrides either default. Per-pad rest offset and
+  saturation also apply. Steering is rescaled to reach full lock before the
+  game's `STEER_EXPO` curve and slip model shape it.
 - **Idle pad never fights other inputs.** A connected-but-centered controller
   returns 0 steering, so tilt/touch still work; the pad only "wins" steering
   when the stick is actually deflected.

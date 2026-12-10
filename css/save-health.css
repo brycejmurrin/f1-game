@@ -11,6 +11,9 @@
   display: grid;
   gap: var(--gap);
 }
+#pm-file-save-parts > :is(p, label) {
+  font-size: max(1em, var(--fs-floor));
+}
 :is(#pm-file-save-parts, #pm-file-preview) label {
   display: flex;
   align-items: center;

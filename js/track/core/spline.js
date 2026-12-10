@@ -192,6 +192,22 @@ const TrackSpline = (function () {
   // is the lowest index among equal costs — exactly what the ascending linear
   // scan picks, so every answer is bit-identical to it.
   const SEG_CELL = 32, SEG_MIN_N = 64;
+
+  // Turn cell counts stored one slot ahead into row-major offsets, then fill
+  // each cell's rectangle entries in source order. Terrain uses index offsets
+  // (stride 3) rather than segment IDs (stride 1).
+  function packRectBuckets(nx, start, span, ListType, stride) {
+    const cells = start.length - 1;
+    for (let k = 0; k < cells; k++) start[k + 1] += start[k];
+    const list = new ListType(start[cells]), fill = start.slice(0, cells);
+    for (let r = 0, id = 0; r < span.length; r += 4, id += stride) {
+      for (let j = span[r + 2]; j <= span[r + 3]; j++) {
+        for (let k = j * nx + span[r], end = j * nx + span[r + 1]; k <= end; k++) list[fill[k]++] = id;
+      }
+    }
+    return list;
+  }
+
   function segGrid(track) {
     const g = track._segGrid, n = track.n, px = track.px, pz = track.pz;
     if (g && g.px === px && g.pz === pz && g.n === n) return g;
@@ -210,12 +226,7 @@ const TrackSpline = (function () {
       const j0 = span[o + 2] = Math.floor((Math.min(pz[i], pz[j]) - z0) / C), j1 = span[o + 3] = Math.floor((Math.max(pz[i], pz[j]) - z0) / C);
       for (let b = j0; b <= j1; b++) for (let a = i0; a <= i1; a++) start[b * gnx + a + 1]++;
     }
-    for (let c = 0; c < gnx * gnz; c++) start[c + 1] += start[c];
-    const list = new Int32Array(start[gnx * gnz]), fill = start.slice(0, gnx * gnz);
-    for (let i = 0; i < n; i++) {   // ascending i, so each cell's list is ascending
-      const o = i * 4;
-      for (let b = span[o + 2]; b <= span[o + 3]; b++) for (let a = span[o]; a <= span[o + 1]; a++) list[fill[b * gnx + a]++] = i;
-    }
+    const list = packRectBuckets(gnx, start, span, Int32Array, 1);
     return (track._segGrid = { px, pz, n, x0, z0, gnx, gnz, start, list });
   }
 
@@ -393,6 +404,6 @@ const TrackSpline = (function () {
   }
 
   // SCALE stays local (centerline only); nothing outside reads the arcade scale.
-  return { centerline, cr, crc, sample, sampleXZ, curvatureRaw, curvature, project, wallAt, postLimits, surfaceFolds };
+  return { centerline, cr, crc, sample, sampleXZ, curvatureRaw, curvature, project, wallAt, postLimits, surfaceFolds, packRectBuckets };
 })();
 Object.freeze(TrackSpline);

@@ -134,6 +134,55 @@ test("does NOT arm in the tightest corner, and asking for X-mode there does noth
   assert.equal(r.mode, "Z");
 });
 
+async function assertNormalGripRestrictions() {
+  for (const [track, restricted, ordinary] of [
+    ["silverstone", 0.45144, 0.26949],
+    ["singapore", 0.26264, 0.47145],
+  ]) {
+    await load(track);
+    const A = g.apex;
+    const approach = (frac) => {
+      A.reset(frac, 60, 0);
+      A.step(1 / 60, 2);
+    };
+    const request = () => {
+      A.aero(true);
+      A.act({ throttle: true }, 1 / 60, 30);
+      return A.aero();
+    };
+    approach(restricted);
+    assert.equal(A.caution().lowGrip, false, track);
+    assert.equal(A.aero().xArmed, true, track);
+    gt(request().aeroX, 0, track + ": dry Straight Mode");
+    const dryGain = A.physState().xVmaxGain;
+    assert.ok(dryGain > 0, track);
+
+    A.weather("wet");
+    assert.equal(A.caution().lowGrip, true, track);
+    A.act({ throttle: true }, 1 / 60, 20);
+    const closed = A.aero();
+    assert.equal(closed.xArmed, false, track);
+    assert.equal(closed.aeroX, 0, track + ": closes when grip drops");
+    assert.equal(closed.xOn, false, track + ": drops the manual request");
+    approach(restricted);
+    const denied = request();
+    assert.equal(denied.aeroX, 0, track);
+    assert.equal(denied.inZone, false, track);
+    assert.ok(denied.zoneAhead > 0, track);
+
+    approach(ordinary);
+    assert.equal(A.aero().xArmed, true, track);
+    gt(request().aeroX, 0, track + ": partial Straight Mode");
+    // physState reports four decimals.
+    assert.ok(Math.abs(A.physState().xVmaxGain * 2 - dryGain) <= 0.0002, track);
+
+    A.weather("dry");
+    approach(restricted);
+    assert.equal(A.aero().xArmed, true, track + ": re-arms when conditions recover");
+    assert.equal(A.aero().aeroX, 0, track + ": waits for a new manual request");
+  }
+}
+
 test("un-arming drops the request, so the flap does not spring back open", async () => {
   await load();
   const straight = fracWhere("straight");
@@ -151,6 +200,7 @@ test("un-arming drops the request, so the flap does not spring back open", async
   gt(open.aeroX, 0.9);
   assert.equal(closed.aeroX, 0);
   assert.equal(closed.xOn, false);
+  await assertNormalGripRestrictions();
 });
 
 // ── flap travel ─────────────────────────────────────────────────────────────

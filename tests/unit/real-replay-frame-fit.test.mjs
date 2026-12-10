@@ -57,6 +57,25 @@ test("Russell's real lap lands on the game's Baku centreline: mirrored, turned, 
   } finally { g.close(); }
 });
 
+test("WATCH tries a second reference when the first lap has no samples", async () => {
+  const g = await createGame({ track: "baku", carMeshes: false });
+  try {
+    const R = vm.runInContext("RealReplay", g.ctx);
+    const raw = Float32Array.from(FIXTURE.locationExcerpt.rows.flatMap((r) => [r[0] / 1000, r[1] / 10, r[2] / 10]));
+    const winner = { num: 63, pos: 1, code: "RUS", lapStart: [0, 115, 4000, 4120] };
+    const alternate = { num: 1, pos: 2, code: "VER", lapStart: [0, 115, raw[0], raw.at(-3)] };
+    const track = g.G.track;
+    assert.equal(R.buildTraces(track, { drivers: [winner] }, { cars: { 63: raw } }), null, "the classified winner has no samples in its reference interval");
+    const alternateOnly = R.buildTraces(track, { drivers: [alternate] }, { cars: { 1: raw } });
+    assert.ok(alternateOnly && alternateOnly.fit.rms < 7);
+    const built = R.buildTraces(track, { drivers: [winner, alternate] }, { cars: { 63: raw, 1: raw } });
+    assert.ok(built, "a missed winner interval does not invalidate the alternate recording");
+    assert.deepEqual(built.fit, alternateOnly.fit);
+    assert.equal(built.byNum.get(63).n, FIXTURE.locationExcerpt.rows.length);
+    assert.equal(built.byNum.get(1).n, FIXTURE.locationExcerpt.rows.length);
+  } finally { g.close(); }
+});
+
 test("frame-fit spatial search preserves exhaustive nearest matches, ties, and the exact Baku fit", async () => {
   const source = fs.readFileSync(path.join(ROOT, "js/race/real-replay.js"), "utf8");
   const start = source.indexOf("    function index(ids, axis) {"), end = source.indexOf("    const cs = centroid(S), ct = centroid(C);");

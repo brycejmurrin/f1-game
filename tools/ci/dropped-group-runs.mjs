@@ -14,8 +14,9 @@
  * without splitting the change. This reads it, and accepts it ONLY when every one of these holds (decide() below;
  * each refusal has a unit test in tests/unit/dropped-group-runs.test.mjs):
  *   1. Every dropped spec file is named, and the names agree with the plan's dropped count.
- *   2. Some browser-group.yml run on the SAME head sha ran it: completed, success, attempt 1, and every job of that
- *      run passed and left exactly one readable `apex-group-plan` record (its own step, written BEFORE any spec or
+ *   2. Some browser-group.yml run on the SAME head sha ran it: completed, success, attempt 1, a complete inventory
+ *      of shard jobs, and only normal queue admission or skipped baseline collection alongside it. Every shard job
+ *      passed and left exactly one readable `apex-group-plan` record (its own step, written BEFORE any spec or
  *      helper runs: what the shard will run) and exactly one `apex-group` end record (remote-group.mjs --run-shard:
  *      the units whose junit shows a pass). The end record may claim only units in the plan, the plan only specs of
  *      the dispatched group; a second record of either kind (something a test printed) refuses the run.
@@ -26,11 +27,12 @@
  *      proves for the dropped specs exactly what this run's own legs prove for the rest; a tip that moves after CI
  *      is the gate's `retest` row (PR #5485), not this file's.
  *   4. Default GL (llvmpipe) and APEX_FAIL_ON_FLAKY on (a retried pass fails the shard; AGENTS.md rule 9).
- *   5. The spec is covered whole: the file as one unit, or every piece j/k of one k.
+ *   5. A packed run covers a file as one unit or every isolated piece j/k of one k. A count run covers a file
+ *      with a JUnit pass on any slice once every slice of the same group partition has run green.
  *   6. NO run on this head AND this base whose group contains the spec is anything but that: a failed, cancelled,
  *      still-running or re-run (attempt > 1) group run of it refuses it, even beside a green one (a pass after a red
  *      is a retry). The base is read from that run's plan records (written before any spec ran); a non-green run
- *      whose every job's plan names this head and ANOTHER base (or none) tested a different merge pair and does not
+ *      whose complete shard inventory names this head and the same OTHER base (or none) tested another pair and does not
  *      taint (#5871: #5491 af41faed stayed red on a `ui` red from an older base beside green same-base reruns). A run
  *      whose base cannot be read (no jobs, a missing, doubled or unreadable plan, a mixed base) still taints.
  * Anything else, including every lookup failure, is accept=false: the verdict stays the red it was.
@@ -48,8 +50,10 @@ import { fileURLToPath } from "node:url";
 export const GROUP_RECORD_TITLE = "apex-group";
 export const GROUP_PLAN_TITLE = "apex-group-plan";
 export const GROUP_WORKFLOW_PATH = ".github/workflows/browser-group.yml";
+export const QUEUE_JOB = "Check browser queue capacity";
 const SHA = /^[0-9a-f]{40}$/;
 const UNIT_RE = /^(tests\/[A-Za-z0-9_./-]+\.spec\.(?:js|mjs|ts))(?:#([1-9]\d?)\/([1-9]\d?))?$/;
+const SHARD_JOB_RE = /^([a-z0-9-]+) \(([1-9]\d?)\/([1-9]\d?)\)$/;
 
 /** The routed spec files a plan cannot run (select-specs' four drop lists), sorted, unique. */
 export function droppedSpecs(sel) {
@@ -77,22 +81,52 @@ export function passedSpecFiles(xml) {
 }
 
 /** One shard's record line. `units`: spec paths or `path#j/k` pieces it ran. */
-export function groupRecordLine({ head, base, gl, flaky, group, ok, units }) {
-  return `head=${head || "none"} base=${base || "none"} gl=${gl} flaky=${flaky ? "fail" : "off"} group=${group} ok=${ok ? 1 : 0} units=${(units || []).join(",")}`;
+export function groupRecordLine({ head, base, gl, flaky, group, ok, units, countShard }) {
+  return `head=${head || "none"} base=${base || "none"} gl=${gl} flaky=${flaky ? "fail" : "off"} group=${group} ok=${ok ? 1 : 0}${countShard ? ` count=${countShard}` : ""} units=${(units || []).join(",")}`;
 }
 export function parseGroupRecord(message) {
-  const m = /^head=([0-9a-f]{40}|none) base=([0-9a-f]{40}|none) gl=(llvmpipe|swiftshader) flaky=(fail|off) group=([a-z0-9-]+) ok=([01]) units=(\S*)$/
+  const m = /^head=([0-9a-f]{40}|none) base=([0-9a-f]{40}|none) gl=(llvmpipe|swiftshader) flaky=(fail|off) group=([a-z0-9-]+) ok=([01])(?: count=([1-9]\d?\/[1-9]\d?))? units=(\S*)$/
     .exec(String(message || "").trim());
   if (!m) return null;
-  const units = m[7] ? m[7].split(",") : [];
+  const units = m[8] ? m[8].split(",") : [];
   if (!units.every((u) => UNIT_RE.test(u))) return null;
-  return { head: m[1], base: m[2], gl: m[3], flaky: m[4], group: m[5], ok: m[6] === "1", units };
+  return { head: m[1], base: m[2], gl: m[3], flaky: m[4], group: m[5], ok: m[6] === "1", ...(m[7] ? { countShard: m[7] } : {}), units };
 }
 
 /** The group and GL a browser-group run was dispatched with, from its run-name. */
 export function parseRunTitle(title) {
   const m = /^browser group ([a-z0-9-]+) on \S+ \((llvmpipe|swiftshader)\)$/.exec(String(title || ""));
   return m ? { group: m[1], gl: m[2] } : null;
+}
+
+/** The workflow's auxiliary jobs and one complete shard matrix. Unknown jobs or inconsistent matrices refuse credit. */
+function shardInventory(jobs, group) {
+  if (!Array.isArray(jobs) || !jobs.length) return { error: "jobs unreadable" };
+  const seen = new Set(), shards = new Map(), auxiliaries = new Set();
+  let total = 0;
+  for (const job of jobs) {
+    const id = String(job?.id ?? "");
+    if (!id || seen.has(id)) return { error: `missing or duplicate job ID for ${job?.name}` };
+    seen.add(id);
+    if (job.name === QUEUE_JOB || job.name === `Blessed baselines (${group})`) {
+      if (auxiliaries.has(job.name)) return { error: `duplicate auxiliary job ${job.name}` };
+      auxiliaries.add(job.name);
+      if (job.conclusion !== "skipped" && !(job.name === QUEUE_JOB && job.conclusion === "success")) {
+        return { error: `job ${job.name} is ${job.conclusion}` };
+      }
+      continue;
+    }
+    const match = SHARD_JOB_RE.exec(job.name);
+    if (!match || match[1] !== group) return { error: `unknown job ${job.name}` };
+    const index = Number(match[2]), size = Number(match[3]);
+    if (index > size || (total && size !== total) || shards.has(index)) {
+      return { error: `inconsistent shard inventory at ${job.name}` };
+    }
+    total = size;
+    shards.set(index, { job, shard: `${index}/${total}` });
+  }
+  if (!total || shards.size !== total) return { error: `incomplete shard inventory (${shards.size}/${total})` };
+  return { shards: [...shards.values()] };
 }
 
 /** Is `spec` covered by these units: whole, or every piece 1..k of one k? */
@@ -142,15 +176,18 @@ export function decide(q) {
   const taint = new Map();   // spec -> why it is refused (a still-running run sets `live`: main() may wait for it)
   const units = new Map();   // run id -> units it proved
   const notes = [];
-  // The base a non-green run tested, from its jobs' plan records: "other" only when every job has exactly one
-  // readable plan on this head and none of them names q.base; anything unreadable is "unknown" (it taints).
-  const otherBase = (id) => {
-    const jobs = q.jobsOf(id);
-    if (!Array.isArray(jobs) || !jobs.length) return false;
-    for (const j of jobs) {
-      const plans = (q.annotationsOf(String(j.id)) || []).filter((a) => a && a.title === GROUP_PLAN_TITLE);
+  // Exclude a non-green run only when every shard has one readable plan for the same other merge pair.
+  const otherBase = (id, title) => {
+    if (!title) return false;
+    const { shards } = shardInventory(q.jobsOf(id), title.group);
+    if (!shards) return false;
+    let base;
+    for (const { job, shard } of shards) {
+      const plans = (q.annotationsOf(String(job.id)) || []).filter((a) => a && a.title === GROUP_PLAN_TITLE);
       const plan = plans.length === 1 ? parseGroupRecord(plans[0].message) : null;
-      if (!plan || plan.head !== q.head || plan.base === q.base) return false;
+      if (!plan || plan.head !== q.head || plan.group !== title.group || plan.base === q.base
+          || (base && plan.base !== base) || (plan.countShard && plan.countShard !== shard)) return false;
+      base = plan.base;
     }
     return true;
   };
@@ -160,7 +197,7 @@ export function decide(q) {
     const clean = r.status === "completed" && r.conclusion === "success" && Number(r.run_attempt) === 1;   // a missing attempt is not "first"
     const specs = t ? q.groupSpecs(t.group) : null;
     const state = `${r.status}/${r.conclusion || "-"}, attempt ${r.run_attempt ?? "?"}`;
-    if (!clean && otherBase(id)) { notes.push(`run ${id} is ${state} on another base (not this run's pair)`); continue; }
+    if (!clean && otherBase(id, t)) { notes.push(`run ${id} is ${state} on another base (not this run's pair)`); continue; }
     if (!clean && r.status !== "completed" && (!specs || dropped.some((s) => specs.includes(s)))) live = true;
     if (!clean) {
       // A red, cancelled, live or re-run group run of a dropped spec refuses it. Unknown contents refuse them all.
@@ -172,11 +209,12 @@ export function decide(q) {
       continue;
     }
     if (!t || t.gl !== "llvmpipe") { notes.push(`run ${id} is not a default-GL (llvmpipe) run`); continue; }
-    const jobs = q.jobsOf(id);
-    if (!Array.isArray(jobs) || !jobs.length) { notes.push(`run ${id}: jobs unreadable`); continue; }
+    const { shards, error } = shardInventory(q.jobsOf(id), t.group);
+    if (error) { notes.push(`run ${id}: ${error}`); continue; }
     const got = [];
+    let countMode;
     let why = "";
-    for (const j of jobs) {
+    for (const { job: j, shard } of shards) {
       if (j.conclusion !== "success") { why = `job ${j.name} is ${j.conclusion}`; break; }
       // EXACTLY ONE record per job (review S1, 2026-11-11): any process in the shard step (a spec's console.log, a
       // helper) can print a `::notice title=apex-group::` line, so a second one means the record cannot be trusted.
@@ -190,7 +228,7 @@ export function decide(q) {
       const plan = parseGroupRecord(plans[0]?.message);
       if (!rec) { why = `job ${j.name} left no readable ${GROUP_RECORD_TITLE} record`; break; }
       if (!plan) { why = `job ${j.name} left no readable ${GROUP_PLAN_TITLE} record (its plan, written before the specs ran)`; break; }
-      if (plan.head !== rec.head || plan.base !== rec.base || plan.gl !== rec.gl || plan.group !== rec.group) { why = `job ${j.name}'s plan and end records disagree`; break; }
+      if (plan.head !== rec.head || plan.base !== rec.base || plan.gl !== rec.gl || plan.group !== rec.group || plan.countShard !== rec.countShard) { why = `job ${j.name}'s plan and end records disagree`; break; }
       const outside = rec.units.find((u) => !plan.units.includes(u));
       if (outside) { why = `job ${j.name}'s end record claims ${outside}, which its plan did not contain`; break; }
       if (!rec.ok) { why = `job ${j.name}'s record says it failed`; break; }
@@ -202,7 +240,18 @@ export function decide(q) {
       const own = specs || [];
       const alien = plan.units.find((u) => !own.includes(UNIT_RE.exec(u)[1]));
       if (alien) { why = `job ${j.name}'s plan names ${alien}, which test:${t.group} does not contain`; break; }
-      got.push(...rec.units);
+      const isCount = Boolean(rec.countShard);
+      if (countMode !== undefined && isCount !== countMode) { why = "shard records mix count and packed plans"; break; }
+      countMode = isCount;
+      if (!isCount) { got.push(...rec.units); continue; }
+      const roster = new Set(plan.units);
+      if (rec.countShard !== shard || !own.length || roster.size !== own.length || !own.every((spec) => roster.has(`${spec}#${shard}`))) {
+        why = `job ${j.name}'s count plan does not match its shard and group roster`;
+        break;
+      }
+      // The whole group is partitioned by Playwright. An individual file can have tests in only some slices.
+      // Promote passing file evidence only if every shard in this run passes all checks above.
+      got.push(...rec.units.map((unit) => UNIT_RE.exec(unit)[1]));
     }
     if (why) { notes.push(`run ${id}: ${why}`); continue; }
     units.set(id, got);

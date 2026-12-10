@@ -15,6 +15,7 @@ import { cleanEnv } from "../helpers/clean-env.mjs";
 const route = (files) => new Set(files.flatMap((f) => (f.match(/^route:(.*)$/)?.[1] || "").split(",").filter(Boolean)));
 const m = (sha, ...files) => ({ sha, files });
 const entry = (group, merges, o = {}) => ({ group, merges, at: "", red: false, ...o });
+const workflow = () => parseYAML(fs.readFileSync(new URL("../../.github/workflows/tip-sweep.yml", import.meta.url), "utf8"));
 
 test("Done-when: merges routing {A, B} out of {A, B, C, D} plan {C, D}; an unmoved tip plans nothing", () => {
   // Each merge routes {A, B} (a merge routing only B after one routing A re-opens A: the next test).
@@ -67,13 +68,18 @@ test("the real groups: browser groups with a file list, webkit excluded; perf-fr
   assert.equal(routeGroups(["js/ui/hud.js"]).has("perf-frametime"), false, "the acceptance case: a HUD merge leaves perf-frametime unrouted");
 });
 
-test("tip-sweep.yml: schedule + dispatch on the deploy branch, plan → one `sweep <group>` job per group on the shared lanes; tip-alarm watches it", () => {
-  const wf = parseYAML(fs.readFileSync(new URL("../../.github/workflows/tip-sweep.yml", import.meta.url), "utf8"));
+test("tip-sweep.yml: schedule + dispatch on the deploy branch, admit before shard planner setup; tip-alarm watches it", () => {
+  const wf = workflow();
   assert.deepEqual(Object.keys(wf.on).sort(), ["schedule", "workflow_dispatch"]);
   assert.deepEqual(wf.permissions, {});
   assert.equal(wf.concurrency["cancel-in-progress"], false);
-  assert.equal(wf.jobs.plan.steps.at(-1).run, "node tools/ci/tip-sweep.mjs --github");
-  assert.equal(wf.jobs.sweep.name, `${JOB_PREFIX}\${{ matrix.group }}`);
+  const [, admit, setup, install, plan] = wf.jobs.plan.steps;
+  assert.equal(admit.id, "admit");
+  assert.equal(setup.with["node-version"], "22");
+  assert.equal(install.run, "npm ci --ignore-scripts");
+  assert.deepEqual([setup.if, install.if], Array(2).fill("steps.admit.outcome == 'success'"));
+  assert.equal(plan.run, "node tools/ci/tip-sweep.mjs --github --shards");
+  assert.equal(wf.jobs.sweep.name, `${JOB_PREFIX}\${{ matrix.name }}`);
   assert.equal(wf.jobs.sweep.concurrency.group, "browser-group-lane-${{ matrix.lane }}");
   assert.equal(wf.jobs.sweep.strategy["fail-fast"], false);
   assert.equal(WATCHED["tip-sweep.yml"].sweepJobs, JOB_PREFIX);
@@ -82,7 +88,8 @@ test("tip-sweep.yml: schedule + dispatch on the deploy branch, plan → one `swe
 });
 
 test("--github with ADMIT=0 plans nothing and exits 0 (a busy pool defers, never reds)", () => {
-  const out = execFileSync(process.execPath, ["tools/ci/tip-sweep.mjs", "--github"], { cwd: new URL("../../", import.meta.url), encoding: "utf8", env: cleanEnv({ ADMIT: "0" }) });
+  const [, ...args] = workflow().jobs.plan.steps.at(-1).run.split(" ");
+  const out = execFileSync(process.execPath, args, { cwd: new URL("../../", import.meta.url), encoding: "utf8", env: cleanEnv({ ADMIT: "0", PATH: "/nonexistent" }) });
   assert.equal(out.split("\n")[0], "= tip-sweep 0 group(s): Linux queue busy (queue-depth --admit-optional): every group keeps its base for the next sweep");
 });
 
@@ -100,10 +107,23 @@ test("#9366: circuits is planned in shards that each fit in half the run cap at 
   assert.deepEqual(circ.map((e) => e.name), ["circuits 1/4", "circuits 2/4", "circuits 3/4", "circuits 4/4"]);
   assert.deepEqual(inc[0], { group: "ui", name: "ui", shard: 1, total: 1, plan: "", lane: 1 }, "an unsharded group is one whole job");
   assert.deepEqual(inc.map((e) => e.lane), [1, 2, 3, 4, 5]);
+  const wf = workflow().jobs.sweep;
+  const resolve = (template, row) => template.replace(/\$\{\{ matrix\.(\w+) \}\}/g, (_, key) => String(row[key]));
+  const runGroup = wf.steps.find((step) => step.name === "Run the group");
+  const upload = wf.steps.find((step) => step.name === "Failure artifacts");
+  const jobNames = inc.map((row) => resolve(wf.name, row));
+  const artifacts = inc.map((row) => resolve(upload.with.name, row));
+  assert.deepEqual(jobNames, ["sweep ui", ...[1, 2, 3, 4].map((i) => `sweep circuits ${i}/4`)]);
+  assert.deepEqual(artifacts, ["tip-sweep-artifacts-ui-1-of-1", ...[1, 2, 3, 4].map((i) => `tip-sweep-artifacts-circuits-${i}-of-4`)]);
+  const invoke = (row) => {
+    const vars = Object.fromEntries(["GROUP", "PLAN", "SHARD", "TOTAL"].map((key) => [key.toLowerCase(), resolve(runGroup.env[key], row)]));
+    return runShardArgs(vars, scripts);
+  };
+  assert.equal(invoke(inc[0]).mode, "count", "the workflow runs a whole UI group at 1/1");
   // Every shard is a valid --run-shard input and the shards cover each circuits spec file exactly (pieces count once).
   const seen = [];
   for (const e of circ) {
-    const r = runShardArgs({ group: "circuits", plan: e.plan, shard: e.shard, total: e.total }, scripts);
+    const r = invoke(e);
     assert.ok(!r.error && r.mode === "time", JSON.stringify(r));
     seen.push(...r.units.map((u) => u.split("#")[0]));
   }
@@ -121,6 +141,24 @@ test("#9366: a sharded group's jobs are one sweep verdict per run", () => {
   const s = lastSweeps(runs);
   assert.deepEqual(s.get("circuits"), { sha: "b", red: true, at: "t2" }, "a cancelled shard is no verdict; a red shard reds the group");
   assert.deepEqual(s.get("ui"), { sha: "a", red: false, at: "t1" });
+});
+
+test("incomplete or inconsistent green receipts keep the last sweep base", () => {
+  const ok = (name) => ({ name, conclusion: "success" });
+  const last = { head_sha: "old", jobs: [ok("sweep circuits")] };
+  for (const names of [
+    ["sweep circuits 1/4"],
+    ["sweep circuits 1/2", "sweep circuits 1/2"],
+    ["sweep circuits 1/2", "sweep circuits 2/3"],
+    ["sweep circuits", "sweep circuits 2/2"],
+  ]) {
+    const latest = { head_sha: "new", jobs: names.map(ok) };
+    assert.equal(lastSweeps([latest, last]).get("circuits").sha, "old", names.join(", "));
+  }
+  const full = { head_sha: "new", jobs: [ok("sweep circuits 2/2"), ok("sweep circuits 1/2")] };
+  assert.equal(lastSweeps([full, last]).get("circuits").sha, "new");
+  const actualFailure = { head_sha: "new", jobs: [{ name: "sweep circuits 1/4", conclusion: "failure" }] };
+  assert.equal(lastSweeps([actualFailure, last]).get("circuits").red, true);
 });
 
 /** The repo files a module's STATIC import graph loads (import/export … from, bare `import "x"`); a dynamic import()
@@ -143,11 +181,11 @@ function staticGraph(entry) {
   return { files, bare };
 }
 
-test("#9393: the tip-sweep plan job runs with no node_modules: tip-sweep.mjs and queue-depth.mjs import no npm package", () => {
+test("#9393: admission deferral runs with no node_modules: tip-sweep.mjs and queue-depth.mjs import no npm package", () => {
   for (const entry of ["tools/ci/tip-sweep.mjs", "tools/ci/queue-depth.mjs"]) {
     const { files, bare } = staticGraph(entry);
     assert.ok(files.size > 3, `${entry}: the walker followed its relative imports (${files.size} files)`);
-    assert.deepEqual(bare, [], `${entry} statically loads an npm package (tip-sweep.yml's plan job has no npm ci): load it lazily`);
+    assert.deepEqual(bare, [], `${entry} statically loads an npm package before admission: load it lazily`);
   }
   // The walker catches the #9374 regression: remote-group.mjs reaches espree through select-budget.mjs.
   assert.ok(staticGraph("tools/ci/remote-group.mjs").bare.some((b) => b.endsWith(": espree")), "the walker sees espree");

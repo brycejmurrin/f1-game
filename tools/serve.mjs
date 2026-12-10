@@ -26,8 +26,9 @@ export function parseServeArgs(argv) {
     if (a === "--help" || a === "-h") { out.help = true; continue; }
     const m = /^--(port|host)(?:=(.*))?$/.exec(a);
     if (!m) return { error: `unknown argument ${a}` };
-    const v = m[2] !== undefined ? m[2] : argv[++i];
-    if (v === undefined || v === "") return { error: `--${m[1]} needs a value` };
+    const inline = m[2] !== undefined;
+    const v = inline ? m[2] : argv[++i];
+    if (!v || (!inline && /^-(?:-|[a-z])/i.test(v))) return { error: `--${m[1]} needs a value` };
     if (m[1] === "port") {
       const n = Number(v);
       if (!Number.isInteger(n) || n < 0 || n > 65535) return { error: `--port must be 0-65535, got ${v}` };

@@ -10,7 +10,7 @@ import { fnSource } from "../helpers/fn-source.mjs";
 
 const src = readFileSync(join(ROOT, "js/race/daily-challenge.js"), "utf8");
 const ctx = vm.createContext({ isObj: (v) => !!v && typeof v === "object" && !Array.isArray(v) });
-vm.runInContext("const HISTORY_WEEKS = 60;\n" + ["function weekKey(", "function shiftWeek(", "function recordWeek("]
+vm.runInContext("const HISTORY_WEEKS = 60;\n" + ["function weekKey(", "function shiftWeek(", "function recordLap(", "function recordWeek("]
   .map((decl) => fnSource(src, decl)).join("\n") +
   "\nthis.api = { weekKey, shiftWeek, recordWeek };", ctx,
   { filename: absSrc("js/race/daily-challenge.js") });

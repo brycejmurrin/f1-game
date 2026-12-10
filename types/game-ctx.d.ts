@@ -220,7 +220,7 @@ interface TestInput { steer: number; throttle: boolean; brake: boolean; }
 interface WeatherArc { from: string; to: string; t: number; dur: number; seq: unknown; cell?: { c0: number; h: number; v: number; life: number; total: number } | null; sectors?: Array<{ sector: number; wet: number; raining: boolean }> | null; where?: number[] | null; }
 
 /** An ACTIVE AERO activation zone, in arc metres. Owner: js/physics/aero-zones.js. */
-interface AeroZone { start: number; end: number; len: number; }
+interface AeroZone { start: number; end: number; len: number; normalGripOnly?: boolean; }
 
 /** A pooled centreline sample (position, tangent, right, half-width). */
 interface TrackSample { p: Vec3; t: Vec3; r: Vec3; hw: number; }
@@ -400,6 +400,11 @@ interface TyreSession {
   classRecord(cls: string): unknown;
   optionRecord(opt: unknown): unknown;
 }
+interface SetupTrialLaunch {
+  admissionIssue: () => string | null;
+  restart: (options: { teamId: string; tune: Record<string, number>; mode: "launch"; isCurrent: () => boolean }) => Promise<{ ok: boolean; context?: Record<string, unknown>; reason?: string }>;
+}
+
 /** "manual" | "auto" — the ACTIVE AERO race setting. */
 type AeroMode = string;
 
@@ -478,7 +483,7 @@ interface GameCtx {
   readonly trackWetness: () => number;
   readonly recordControls: () => Record<string, unknown>;
   /** Explicit solo standing-start setup comparisons; ordinary TT keeps its rolling start. */
-  readonly setupTrialRestart: (options: { teamId: string; tune: Record<string, number>; mode: "launch"; isCurrent: () => boolean }) => Promise<{ ok: boolean; context?: Record<string, unknown>; reason?: string }>;
+  readonly setupTrialSession: SetupTrialLaunch | null;
   readonly setupTrialContext: () => Record<string, unknown> | null;
   readonly setupTrialCancel: () => void;
   readonly realRace: { status(): { active: boolean; watch?: boolean }; isWatch(): boolean; isActive(): boolean; owns(car: CarState): boolean };
@@ -613,7 +618,7 @@ interface GameCtx {
   raceAeroMode: AeroMode;
   readonly aeroZones: AeroZone[];
   readonly aeroZoneAt: (s: number) => AeroZone | null;
-  /** Metres to the next zone; 0 inside one, Infinity on a circuit with none. */
+  /** Metres to the next eligible zone, 0 inside one, Infinity when none is eligible. */
   readonly aeroZoneAhead: (s: number) => number;
 
   // ── Player settings persisted through store ───────────────────────────────
@@ -653,8 +658,8 @@ interface GameCtx {
   readonly openRaceSettings: (from?: string) => void;
   /** Open #season-setup (the calendar + weekend format editor). */
   readonly openSeasonSetup: () => void;
-  /** Rebuild #select — season-ui.js calls it after APPLY changes the calendar. */
-  readonly buildSelect: () => void;
+  /** Rebuild #select. A staged ID starts a fresh picker and pins that circuit until the player chooses. */
+  readonly buildSelect: (opts?: { inPlace?: boolean; refreshToolbar?: boolean; stagedTrackId?: string | null }) => void;
   /** The read-only qualifying model for the CURRENT track (__apex.qualiSim). */
   readonly qualiSim: (playerTime?: number) => QualiRow[] | null;
   /** Drop the in-memory qualifying classification (the persist stays), for a
@@ -1007,6 +1012,7 @@ declare const SettingsExportBody: GameModuleFactory;
 declare const SessionRecords: GameModuleFactory;
 declare const DrivingCoach: GameModuleFactory;
 declare const DrivingCoachBody: GameModuleFactory;
+declare const CoachLapTracker: GameModuleFactory;
 declare const RaceInsights: GameModuleFactory;
 declare const MasteryStore: { readonly DRILLS: Readonly<Record<string, string>>; needsRivals(mode: string): boolean; keyOf(circuit: string, team: string, mode: string, sectorIdx: number, splits: number[]): string; normalizeMasteryEntries(entries: any[]): any[]; entries(store: any): any[]; read(store: any, key: string): { best: number, completed: number } | null; bank(store: any, key: string, score: number): boolean };
 

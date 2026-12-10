@@ -21,7 +21,7 @@
 // warned "suppressed backdrop=295" reported plain OK.
 // Failure: prints the error and exits 1. The report never changes the exit code.
 // A shipped circuit also fails on its DATA (defChecks): `turns` unique, in lap
-// order and in [0,1]; `lengthKm` within 4 % of the built centreline; and no RED
+// order and in [0,1]; positive finite `lengthKm` within 4 % of the built centreline; and no RED
 // from the designer's road rules (TrackValidate.judge: crossing at grade,
 // overlap, fold, …) beyond verify-track-baseline.json's shrink-only exceptions.
 // The guard builds with the baked asset pack, as tools/lib/track-build-vm.cjs does.
@@ -353,12 +353,14 @@ function defChecks(Tracks, def, baseline) {
       if (i && f < turns[i - 1]) throw new Error(`turns[${i}] = ${f} is before turns[${i - 1}] = ${turns[i - 1]} — turns run in lap order`);
     });
   }
-  const tr = Tracks.buildCenterline(def);
-  if (typeof def.lengthKm === "number") {
-    const builtKm = tr.total / 1000, off = builtKm / def.lengthKm - 1;
-    if (!(Math.abs(off) <= lengthTol()))
-      throw new Error(`lengthKm ${def.lengthKm} is ${(off * 100).toFixed(1)} % off the built centreline ${builtKm.toFixed(3)} km (tolerance ${lengthTol() * 100} %)`);
+  const lengthKm = def.lengthKm;
+  if (!Number.isFinite(lengthKm) || lengthKm <= 0) {
+    throw new Error(`${id}: lengthKm must be a positive finite number`);
   }
+  const tr = Tracks.buildCenterline(def);
+  const builtKm = tr.total / 1000, off = builtKm / lengthKm - 1;
+  if (!(Math.abs(off) <= lengthTol()))
+    throw new Error(`lengthKm ${lengthKm} is ${(off * 100).toFixed(1)} % off the built centreline ${builtKm.toFixed(3)} km (tolerance ${lengthTol() * 100} %)`);
   const V = customContext(Tracks).TrackValidate;
   const reds = V.judge(tr, def).issues.filter((i) => i.level === "red");
   const allowed = new Set(((baseline || verifyBaseline()).judgeReds || {})[id] || []);

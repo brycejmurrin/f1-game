@@ -15,19 +15,26 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { createHash } from "node:crypto";
+import { load as loadGarageHi } from "../helpers/garage-hi-harness.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
-function load() {
+function load({ realCar = false } = {}) {
   const draws = [], meshes = [], freed = [];
   const gfx = { createMesh: (d) => { const mesh = { n: d.pos.length, d }; meshes.push(mesh); return mesh; }, freeMesh: (mesh) => freed.push(mesh), draw: (mesh, m) => draws.push({ mesh, m: Array.from(m) }) };
   const ctx = vm.createContext({ Math, Object, Array, Number, Float32Array, Log: { info() {}, warn() {} } });
   for (const f of ["js/core/mat4.js", "js/track/core/geom.js", "js/track/core/pit.js", "js/garage/scene-prims.js", "js/garage/crew-draw.js", "js/garage/crew-motion.js", "js/garage/crew-service.js", "js/garage/scene-crew.js", "js/garage/arrival.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  if (realCar) {
+    ctx.window = ctx;
+    for (const f of ["js/data/teams.js", "js/car/parts.js", "js/car/liveries.js", "js/car/helmets.js", "js/car/car-geometry.js", "js/car/car-wheels.js", "js/car/car-material-shade.js", "js/car/car-materials.js", "js/car/car-shade.js", "js/car/car-body-geom.js", "js/car/car3d.js"]) {
+      vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+    }
+  }
   const Crew = vm.runInContext("GarageCrew", ctx), Arrival = vm.runInContext("GarageArrival", ctx);
   Crew.init(gfx);
-  return { Crew, Arrival, draws, meshes, freed, Service: vm.runInContext("GarageCrewService", ctx), Motion: vm.runInContext("GarageCrewMotion", ctx) };
+  return { Crew, Arrival, draws, meshes, freed, Car3D: realCar ? vm.runInContext("Car3D", ctx) : null, Service: vm.runInContext("GarageCrewService", ctx), Motion: vm.runInContext("GarageCrewMotion", ctx) };
 }
 const LIV = { c1: [1, 0.5, 0], c2: [0.1, 0.1, 0.1] };
 
@@ -115,36 +122,51 @@ test("design-preview crew looks: each builds valid, distinct geometry; pitstop i
   assert.equal(Crew.setLook("nope"), "welcome", "an unknown id keeps the look");
 });
 
-test("pit-stop front jack: saddle seated on each chassis' nose underside, clear of the front wing", () => {
-  const meshes = [];
-  const gfx = { createMesh: (d) => { meshes.push(d); return { d }; }, freeMesh() {}, draw() {} };
-  const STYLES = { base: {}, droop: { noseDroop: -0.03, noseSlim: 0.84 }, long: { noseTipZ: 0.55 }, short: { noseTipZ: -0.32, noseDroop: 0.04 } };
-  const Car3D = { CHASSIS: { nose: [{ z: 2.60, y: 0.245, h: 0.072 }, { z: 2.00, y: 0.315, h: 0.235 }] }, teamStyleOf: (id) => STYLES[id] || {}, bodyStyleKey: (t, b) => b || t };
-  const ctx = vm.createContext({ Math, Object, Array, Number, Float32Array, Car3D, Log: { info() {}, warn() {} } });
-  for (const f of ["js/core/mat4.js", "js/track/core/geom.js", "js/track/core/pit.js", "js/garage/scene-prims.js", "js/garage/crew-draw.js", "js/garage/crew-motion.js", "js/garage/crew-service.js", "js/garage/scene-crew.js", "js/garage/arrival.js"])
-    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
-  const Crew = vm.runInContext("GarageCrew", ctx), Arrival = vm.runInContext("GarageArrival", ctx);
-  Crew.init(gfx); Crew.setLook("pitstop");
-  for (const id of Object.keys(STYLES)) {
-    meshes.length = 0;
-    Crew.draw(LIV, [-3, 2, -4], Arrival.poseOut(2.5, Arrival.settings({}), true), null, id);
-    const nose = Crew.noseTip(id, LIV), d = meshes.find((m) => m.pos.length > 30000);
-    // The cradle's top line follows the nose underside: at every z along it, the highest jack vertex at x≈0 IS the nose.
-    let worst = -Infinity, n = 0, inWing = 0;
-    for (let i = 0; i < d.pos.length; i += 3) {
-      const x = d.pos[i], y = d.pos[i + 1], z = d.pos[i + 2];
-      if (Math.abs(x) < 1e-6 && z >= nose.z - 0.1 - 1e-6 && z <= nose.z - 0.015 + 1e-6 && y > 0.12) {
-        worst = Math.max(worst, y - nose.at(z)); n++;                                    // > 0 = inside the nose, < 0 = a gap
+test("both front jacks contact the real styled nose at both cradle ends", () => {
+  const { Crew, Arrival, Car3D, meshes } = load({ realCar: true });
+  Crew.setLook("pitstop");
+  const pose = Arrival.poseOut(2.5, Arrival.settings({}), true);
+  function checkMesh(mesh, stations, rootZ, label) {
+    const { pos } = mesh.d, tipZ = stations[0].z;
+    for (const z of [tipZ - 0.10, tipZ - 0.015]) {
+      const i = stations.findIndex((station) => station.z <= z);
+      const near = stations[i - 1], far = stations[i];
+      const a = near.y - near.h / 2, b = far.y - far.h / 2;
+      const underside = a + (b - a) * (near.z - z) / (near.z - far.z);
+      let highest = -Infinity;
+      for (let k = 0; k < pos.length; k += 3) {
+        const vertexZ = rootZ === null ? pos[k + 2] : rootZ - pos[k + 2];
+        if (Math.abs(pos[k]) < 1e-6 && Math.abs(vertexZ - z) < 1e-6) {
+          highest = Math.max(highest, pos[k + 1]);
+        }
       }
-      if (Math.abs(x) < 0.9 && z > 2.40 && z < 2.72 && y < 0.10) inWing++;              // the main plane's box
+      assert.ok(highest >= underside - 1e-3 && highest <= underside + 1e-4,
+        `${label} z=${z}: cradle ${highest}, real nose underside ${underside}`);
     }
-    assert.ok(n > 0, id + ": the cradle's top line was sampled");
-    assert.ok(worst < 1e-4, `${id}: the cradle never rises into the nose (worst ${worst.toFixed(4)} m)`);
-    assert.ok(worst > -1e-3, `${id}: and touches it, no gap (closest ${(-worst * 1000).toFixed(2)} mm below)`);
-    assert.equal(inWing, 0, id + ": nothing of the jack (or crew) inside the front wing's main plane");
+    for (let k = 0; k < pos.length; k += 3) {
+      const z = rootZ === null ? pos[k + 2] : rootZ - pos[k + 2];
+      assert.ok(!(Math.abs(pos[k]) < 0.9 && z > 2.40 && z < 2.72 && pos[k + 1] < 0.10),
+        label + ": clear of the front wing main plane");
+    }
+  }
+  for (const mode of ["static", "service"]) {
+    const service = mode === "service";
+    const activePose = service ? { ...pose, crew: "service" } : pose;
+    for (const bodyStyle of [undefined, "hammerhead", "caldra", "needle", "swan"]) {
+      const liv = { ...LIV, bodyStyle }, label = (bodyStyle || "ferrari") + " " + mode;
+      const stations = Car3D.styledNoseStations(Car3D.teamStyleOf(Car3D.bodyStyleKey("ferrari", bodyStyle)));
+      const before = meshes.length;
+      Crew.draw(liv, [-3, 2, -4], activePose, null, "ferrari");
+      const built = meshes.length;
+      assert.ok(built > before, label + ": changing body style rebuilds the jack");
+      const mesh = service ? meshes.at(-6) : meshes.slice(before).find((m) => m.d.pos.length > 30000);
+      const rootZ = service ? Math.max(2.72, stations[0].z) + 0.14 + 1.06 + 0.52 : null;
+      checkMesh(mesh, stations, rootZ, label);
+      Crew.draw(liv, [-3, 2, -4], activePose, null, "ferrari");
+      assert.equal(meshes.length, built, label + ": unchanged chassis reuses the jack meshes");
+    }
   }
 });
-
 
 test("every crew style wears primary/secondary livery helmets, including former cap roles", () => {
   const { Crew, Arrival, meshes } = load();
@@ -555,4 +577,25 @@ test("a throw on the 3rd crew-service upload frees the first two", () => {
   const rig = Service.create(gfx, nose, frontJack, [1, 0, 0]);
   assert.equal(made.length, 6); assert.equal(freed.length, 0);
   assert.equal(Service.free(rig, gfx), 6);
+});
+
+test("workshop crew uploads ordered geometry with independent arrays in High and Extreme (#9767)", () => {
+  const expected = [
+    ["High", false, "b1ec5b9994d3211d973d4d8380d27ca0b31eb084f2969af7a5fe52cc3f869e83"],
+    ["Extreme", true, "4c12e8a38fa5258cc6a893f0d1f5f9443b3efa1ad64af321b1a19035661284ac"],
+  ];
+  for (const [quality, dense, hash] of expected) {
+    const { get, gfx, meshes, warns } = loadGarageHi(read, { features: { crewHi: dense }, hi: true });
+    const Crew = get("GarageCrew"), Arrival = get("GarageArrival");
+    Crew.init(gfx);
+    Crew.setLook("workshop");
+    Crew.draw(LIV, [-3, 2, -4], Arrival.poseOut(2.5, Arrival.DEFAULT, true));
+    assert.deepEqual(warns, [], quality + " builds without fallback");
+    assert.equal(meshes.length, 11, quality + " upload count");
+    const columns = meshes.map(({ pos, nrm, col, mat, idx }) => [pos, nrm, col, mat, idx]);
+    const arrays = columns.flat();
+    assert.ok(arrays.every(Array.isArray), quality + " buffer columns are arrays");
+    assert.equal(new Set(arrays).size, arrays.length, quality + " buffer columns never alias");
+    assert.equal(createHash("sha256").update(JSON.stringify(columns)).digest("hex"), hash, quality + " ordered mesh columns");
+  }
 });
