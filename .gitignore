@@ -91,3 +91,5 @@ mobile/www/
 !.env.example
 *.pem
 *.key
+# Fire TV wrapper (apps/firetv/): npm deps; Gradle output is ignored by apps/firetv/android/.gitignore
+apps/firetv/node_modules/

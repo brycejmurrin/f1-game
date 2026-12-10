@@ -1,0 +1,19 @@
+{
+  "name": "apex26-firetv",
+  "private": true,
+  "description": "Capacitor Android TV (Fire TV) wrapper that loads the live Apex 26 site (sideload debug APK).",
+  "version": "0.0.0-dev",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "cap:sync": "npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.1.1",
+    "@capacitor/core": "9.1.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.1.1"
+  }
+}

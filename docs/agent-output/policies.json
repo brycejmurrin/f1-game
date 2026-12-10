@@ -61,6 +61,11 @@
       "presentation": "native",
       "preserve": "Child stdio choice and original exit/signal, timeout and cleanup outcomes."
     },
+    "tools/android/check-firetv.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c1"
+    },
     "tools/assets/gltf-check.mjs": {
       "action": "keep-native",
       "presentation": "native",

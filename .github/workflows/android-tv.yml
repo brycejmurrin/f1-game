@@ -1,0 +1,117 @@
+# Fire TV APK (Capacitor wrapper, apps/firetv/) — #10262
+#
+# Builds the debug-signed Fire TV APK and uploads it as an Actions artifact, so Bryce can sideload
+# it (docs/notes/FIRE-TV.md §APK). The wrapper loads the live site (capacitor.config.json
+# server.url), so an installed APK follows every Pages deploy without a reinstall; this job runs
+# only when the wrapper itself changes, plus on demand (Run workflow) for a fresh artifact.
+#
+# Versions (looked up 2026-12-10): Capacitor 9.1.1 (npm latest), whose CLI needs Node >= 24;
+# AGP 9.4.1 + Gradle 9.8.2 + compileSdk/targetSdk 37 from the Capacitor 9.1.1 android template;
+# Java 21 (Capacitor 9 compiles VERSION_21). The JDK is the runner image's preinstalled 21, as in
+# android-build.yml: actions/setup-java@v6 (temurin 21) would also work but adds a third-party pin
+# for nothing the image lacks.
+#
+# Signing: debug key only. No secrets are read. Release-keystore slot (unused until Bryce adds
+# secrets): APEX_TV_KEYSTORE_PATH / _PASSWORD / APEX_TV_KEY_ALIAS / APEX_TV_KEY_PASSWORD, read by
+# apps/firetv/android/app/build.gradle; see apps/firetv/README.md §Signing.
+
+name: Android TV APK
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "apps/firetv/**"
+      - "tools/android/**"
+      - ".github/workflows/android-tv.yml"
+  push:
+    branches:
+      - claude/f1-game-project-26h3ng
+    paths:
+      - "apps/firetv/**"
+      - "tools/android/**"
+      - ".github/workflows/android-tv.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: android-tv-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('ref-{0}', github.ref) }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "24"
+
+jobs:
+  firetv-apk:
+    name: Fire TV debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          # No package-manager cache: a restored cache is an input a PR run could have written.
+          package-manager-cache: false
+
+      - name: TV contract (manifest, banner, live URL)
+        run: node tools/android/check-firetv.mjs
+
+      - name: Use the runner's JDK 21
+        shell: bash
+        run: |
+          test -n "$JAVA_HOME_21_X64"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          "$JAVA_HOME_21_X64/bin/java" -version
+
+      - name: Install wrapper deps
+        working-directory: apps/firetv
+        run: npm ci
+
+      - name: cap sync
+        working-directory: apps/firetv
+        run: npx cap sync android
+
+      - name: Committed Capacitor files match cap sync
+        shell: bash
+        run: git diff --exit-code -- apps/firetv/android/capacitor.settings.gradle apps/firetv/android/app/capacitor.build.gradle
+
+      - name: assembleDebug
+        working-directory: apps/firetv/android
+        env:
+          APEX_VERSION_CODE: ${{ github.run_number }}
+          APEX_VERSION_NAME: 1.0.${{ github.run_number }}
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Name the APK and read its badging
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="${GITHUB_SHA::7}"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then sha="${{ github.event.pull_request.head.sha }}"; sha="${sha::7}"; fi
+          out="artifacts/firetv"
+          mkdir -p "$out"
+          apk="$out/apex26-firetv-debug-${sha}.apk"
+          cp apps/firetv/android/app/build/outputs/apk/debug/app-debug.apk "$apk"
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2"
+          "$aapt2" dump badging "$apk" > "$out/badging.txt"
+          grep -E "^(package|sdkVersion|targetSdkVersion|application-label|leanback-launchable-activity|uses-feature-not-required)" "$out/badging.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q "^leanback-launchable-activity:" "$out/badging.txt"
+          grep -q "uses-feature-not-required: name='android.hardware.touchscreen'" "$out/badging.txt"
+          ls -la "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "name=apex26-firetv-debug-${sha}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: |
+            artifacts/firetv/*.apk
+            artifacts/firetv/badging.txt
+          if-no-files-found: error
+          retention-days: 30
