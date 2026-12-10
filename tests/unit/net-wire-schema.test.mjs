@@ -239,9 +239,9 @@ test("wire helpers with no caller outside the module are not exported (#7312 row
 test("the one rate primitive replaced both gates: neither module exports its own any more", () => {
   assert.equal(globalThis.QualiWire.create(NetWire.EV).rateGate, undefined);
   assert.equal(NetPlay.rateGate, undefined);
-  // NetPlay's published caps are the table's own numbers.
-  assert.deepEqual([NetPlay.QUALI_RATE, NetPlay.QUALI_GUEST_RATE, NetPlay.LAP_RATE, NetPlay.STRATEGY_RATE, NetPlay.MODEL_RATE],
-    [NetWire.RATES.quali.host, NetWire.RATES.quali.guest, NetWire.RATES.lap.host, NetWire.RATES.strategy.host, NetWire.RATES.model.host]);
+  // The caps are the table's own numbers: NetPlay publishes no rate alias (#10396 m3).
+  for (const k of ["QUALI_RATE", "QUALI_GUEST_RATE", "LAP_RATE", "STRATEGY_RATE", "MODEL_RATE"]) assert.equal(NetPlay[k], undefined, k);
+  assert.deepEqual(Object.keys(NetPlay._test).sort(), ["applyStrategy", "clampWire", "strategyState"]);
 });
 
 test("bindQuali and NetWire.on decode for a session double that is not a NetSession", () => {
