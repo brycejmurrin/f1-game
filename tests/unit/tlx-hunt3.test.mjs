@@ -1603,3 +1603,110 @@ test("#7438 row 6: freeing a caster deletes only its own instance attributes, ne
 
   assert.ok(batch.index && batch.attributes.position && batch.attributes.normal, "the lit batch keeps its buffers");
 });
+
+// ── #10214 TLX env probe and LDR readback (appended here so the suite stays registered; bodies run the REAL
+// functions read out of tlx.js with fnSource against stub closure state) ──
+function unstrideHarness() {
+  const src = fnSource(TLX, "function _ensureUnstridePool(need) {") + "\n" + fnSource(TLX, "function _unstrideRgba(src, w, h) {");
+  return new Function(`let _unstridePool = null;\n${src}\nreturn _unstrideRgba;`)();
+}
+
+test("1: a short readback zero-fills instead of returning the pooled previous frame", () => {
+  const unstride = unstrideHarness();
+  const w = 3, h = 2, need = w * h * 4;
+  const full = new Uint8Array(256 * 2).fill(200);
+  const first = unstride(full, w, h);
+  assert.equal(first[0], 200, "a full strided source is copied");
+  const second = unstride(new Uint8Array(5).fill(7), w, h);   // shorter than even a tight pack
+  for (let i = 0; i < need; i++) assert.equal(second[i], i % 4 === 3 ? 255 : 0, `byte ${i} is not stale`);
+});
+
+test("1: a tight-packed source and an unpadded (bpr === row) source both copy every pixel", () => {
+  const unstride = unstrideHarness();
+  const tight = Uint8Array.from({ length: 3 * 2 * 4 }, (_, i) => i);
+  const t = unstride(tight, 3, 2);
+  for (let i = 0; i < tight.length; i++) if (i % 4 !== 3) assert.equal(t[i], tight[i]);
+  const w = 64, h = 3;   // w*4 = 256: rows are unpadded
+  const src = Uint8Array.from({ length: w * h * 4 }, (_, i) => i & 0xff);
+  const out = unstride(src, w, h);
+  for (let i = 0; i < src.length; i++) if (i % 4 !== 3) assert.equal(out[i], src[i]);
+});
+
+function envHarness(updateFrame, camThrows = false) {
+  const begin = fnSource(TLX, "envFaceBegin(face, eye, frame) {");
+  return new Function("THREE", `
+    let _envOptOut = false, raceProbeOff = false, _envGaveUp = false, _envActive = false, _envBegins = 0;
+    let _envFrame = null, _envSvVP = null, _envSvEye = null, _envSvCull = 0;
+    const ENV_CULL_M = 400, envRT = {}, eye = null;
+    const mat = () => ({ multiplyMatrices() { return this; }, copy() { return this; }, invert() { return this; }, toArray() {} });
+    const _envVP = mat(), _envInvVP = mat(), _envVPArr = new Float32Array(16), _envInvArr = new Float32Array(16);
+    const faceCam = { updateWorldMatrix() { if (${camThrows}) throw new Error('cam'); }, projectionMatrix: {}, matrixWorldInverse: {} };
+    const envCubeCam = { position: { set() {} }, children: [faceCam, faceCam, faceCam, faceCam, faceCam, faceCam] };
+    const lit = { updateFrame: ${updateFrame} };
+    function ensureEnvCam() {}
+    function leaveGarageProbe() {}
+    ${fnSource(TLX, "function _restoreEnvFrame() {")}
+    const api = { ${begin} };
+    return { api, state: () => ({ _envActive, _envFrame, _envBegins }) };
+  `)();
+}
+
+test("2: a throwing lit.updateFrame leaves _envActive false and the frame restored", () => {
+  const { api, state } = envHarness("() => { throw new Error('boom'); }");
+  const vp = new Float32Array(16).fill(1), fEye = [1, 2, 3];
+  const frame = { viewProj: vp, eye: fEye, cullDist: 900 };
+  assert.throws(() => api.envFaceBegin(0, [0, 0, 0], frame), /boom/);
+  const s = state();
+  assert.equal(s._envActive, false);
+  assert.equal(s._envFrame, null);
+  assert.equal(frame.viewProj, vp);
+  assert.equal(frame.eye, fEye);
+  assert.equal(frame.cullDist, 900);
+  assert.equal(s._envBegins, 0);
+});
+
+test("2: a throw before the frame swap (face camera update) also un-latches _envActive", () => {
+  const { api, state } = envHarness("() => {}", true);
+  const vp = new Float32Array(16), frame = { viewProj: vp, eye: [0, 0, 0], cullDist: 900 };
+  assert.throws(() => api.envFaceBegin(0, [0, 0, 0], frame), /cam/);
+  assert.equal(state()._envActive, false);
+  assert.equal(frame.viewProj, vp);
+});
+
+test("2: a normal begin still latches and swaps the frame", () => {
+  const { api, state } = envHarness("() => {}");
+  const vp = new Float32Array(16), frame = { viewProj: vp, eye: [0, 0, 0], cullDist: 900 };
+  assert.ok(api.envFaceBegin(0, [0, 0, 0], frame));
+  assert.equal(state()._envActive, true);
+  assert.notEqual(frame.viewProj, vp);
+  assert.equal(frame.cullDist, 400);
+});
+
+test("3: envProbeReset clears the diagnostic cube so readEnvCube re-reads", async () => {
+  const readSrc = fnSource(TLX, "readEnvCube() {");
+  const reset = fnSource(TLX, "envProbeReset() {");
+  const h = new Function(`
+    let _envCube = null, _envCubeRead = false, _envCubeGen = 0, garageProbeFace = 0, envFacesMask = 0, envReady = true;
+    let _envBlank = false, _envFailN = 0, _envFailMsg = "", _envFailStack = "", _envErrBase = -1, _envBadProbes = 0, _envGaveUp = false;
+    const envRT = {}, ENV_SIZE = 1, post = null;
+    let reads = 0, value = 0.5;
+    const renderer = { readRenderTargetPixelsAsync: async () => { reads++; const v = Math.round(value * 255); return new Uint8Array([v, v, v, 255]); } };
+    const api = { ${readSrc}, ${reset} };
+    return { api, cube: () => _envCube, reads: () => reads, setValue: (v) => { value = v; } };
+  `)();
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  h.api.readEnvCube(); await settle();
+  assert.equal(h.reads(), 6);
+  assert.equal(h.cube().mean, 0.502);
+  h.api.readEnvCube(); await settle();
+  assert.equal(h.reads(), 6, "a second read without a reset stays latched");
+  h.api.envProbeReset();
+  assert.equal(h.cube(), null, "reset drops the stale cube");
+  h.setValue(1); h.api.readEnvCube(); await settle();
+  assert.equal(h.reads(), 12, "the read after a reset reads again");
+  assert.equal(h.cube().mean, 1);
+  // A reset while a read is in flight drops that read's result.
+  h.api.envProbeReset(); h.api.readEnvCube(); h.api.envProbeReset();
+  await settle();
+  assert.equal(h.cube(), null);
+});

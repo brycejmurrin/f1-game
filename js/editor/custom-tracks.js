@@ -46,10 +46,11 @@ const CustomTracks = (function () {
   // Exported beside LIMITS: the designer, fixes, elevation presets and the
   // profile strip call this one function.
   const q = (v) => Math.round(v * 4) / 4;
-  const num = (v, lo, hi, dflt) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt);
+  const fin = Number.isFinite;
+  const num = (v, lo, hi, dflt) => (fin(v) ? Math.min(hi, Math.max(lo, v)) : dflt);
   // A fraction that rounds up to 1.0 wraps to 0 (the loop is closed), so a
   // stored design's id is the same after upsert() and after the next load().
-  const frac = (v) => (Number.isFinite(v) ? (Math.round((v - Math.floor(v)) * 65535) % 65535) / 65535 : null);
+  const frac = (v) => (fin(v) ? (Math.round((v - Math.floor(v)) * 65535) % 65535) / 65535 : null);
   const dm = (v) => Math.round(v * 10) / 10, mil = (v) => Math.round(v * 1000) / 1000;
 
   function sanitizeName(s) {
@@ -74,7 +75,7 @@ const CustomTracks = (function () {
     for (const p of pts) {
       if (!Array.isArray(p) || p.length < 2) return null;
       const x = +p[0], z = +p[1];
-      if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > LIMITS.coord || Math.abs(z) > LIMITS.coord) return null;
+      if (!fin(x) || !fin(z) || Math.abs(x) > LIMITS.coord || Math.abs(z) > LIMITS.coord) return null;
       out.push([q(x), q(z)]);
     }
     return out;
@@ -85,7 +86,7 @@ const CustomTracks = (function () {
     const n = pts.length, out = new Array(n);
     const src = Array.isArray(heights) ? heights : null;
     for (let i = 0; i < n; i++) {
-      const h = src && i < src.length && Number.isFinite(+src[i]) ? +src[i] : 0;
+      const h = src && i < src.length && fin(+src[i]) ? +src[i] : 0;
       out[i] = q(Math.min(LIMITS.rise, Math.max(-LIMITS.rise, h))) || 0;
     }
     return out;
@@ -123,7 +124,7 @@ const CustomTracks = (function () {
   const HWZ_FULL_END = (65535 - 0.25) / 65535;
   const HWZ = (z) => {
     const hw = num(z.hw, LIMITS.hwMin, LIMITS.hwMax, null);
-    if (hw == null || !Number.isFinite(+z.s0) || !Number.isFinite(+z.s1)) return null;
+    if (hw == null || !fin(+z.s0) || !fin(+z.s1)) return null;
     let s0 = +z.s0, s1 = +z.s1;
     // Full-lap window: applyHwZones / TrackSpace treat 0→1 as the whole road.
     // frac() maps 1→0 (closed loop), which collapsed that to a zero-width notch
@@ -179,7 +180,7 @@ const CustomTracks = (function () {
     for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; C += Math.hypot(b[0] - a[0], b[1] - a[1]); }
     return C;
   }
-  const lengthOf = (claimed, perimeter) => (Number.isFinite(claimed) && claimed >= 0.75 * perimeter && claimed <= 1.25 * perimeter ? Math.round(claimed) : Math.round(perimeter));
+  const lengthOf = (claimed, perimeter) => (fin(claimed) && claimed >= 0.75 * perimeter && claimed <= 1.25 * perimeter ? Math.round(claimed) : Math.round(perimeter));
   /** Control-polygon perimeter (the closing chord included), or -1 when two
    *  consecutive points sit closer than LIMITS.spacing. */
   function loopLength(pts) {
@@ -214,7 +215,7 @@ const CustomTracks = (function () {
     const elevations = heightsFlat(heights) ? sanitizeZones(raw.elevations, BUMP) : null;
     const it = {
       name: sanitizeName(raw.name),
-      seed: Number.isFinite(raw.seed) ? (Math.floor(raw.seed) >>> 0) : 1,
+      seed: fin(raw.seed) ? (Math.floor(raw.seed) >>> 0) : 1,
       theme: TrackThemes.has(raw.theme) ? raw.theme : TrackThemes.ORDER[0],
       baseHW: Math.round(num(raw.baseHW, LIMITS.hwMin, LIMITS.hwMax, 7) * 10) / 10,
       pts,
@@ -318,7 +319,7 @@ const CustomTracks = (function () {
     // path.pts stay [x, z]; optional [x, z, y] when any node height is non-zero
     // (TrackDef.realPoints reads p[2] as authored Y for custom circuits).
     const pathPts = it.pts.map((p, i) => {
-      const y = hs && Number.isFinite(+hs[i]) ? +hs[i] : 0;
+      const y = hs && fin(+hs[i]) ? +hs[i] : 0;
       return y ? [p[0], p[1], y] : [p[0], p[1]];
     });
     const raw = Object.assign({
@@ -452,7 +453,7 @@ const CustomTracks = (function () {
       try {
         it = sanitize(row);
         // Bound engine work before validation, even with hostile coordinates.
-        if (!it || loopLength(it.pts) > 14000 || (validate && !validate(it).ok)) return { ok: false, reason: "invalid", index };
+        if (!it || loopLength(it.pts) > LIMITS.loopMax || (validate && !validate(it).ok)) return { ok: false, reason: "invalid", index };
         TrackDef.fromRaw(toRaw(it));
       } catch (_) { return { ok: false, reason: "invalid", index }; }
       const existing = known.get(it.id);
@@ -502,7 +503,7 @@ const CustomTracks = (function () {
       let it, reason = null;
       try {
         it = sanitize(row);
-        if (!it || loopLength(it.pts) > 14000 || (validate && !validate(it).ok)) reason = "invalid";
+        if (!it || loopLength(it.pts) > LIMITS.loopMax || (validate && !validate(it).ok)) reason = "invalid";
         else TrackDef.fromRaw(toRaw(it));
       } catch (_) { reason = "invalid"; }
       const existing = it && known.get(it.id);

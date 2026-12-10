@@ -594,3 +594,29 @@ test("Menu Pad (#6291): Wheel Layout and the steering pick are on the Menu Pad t
   done.click();
   assert.equal(ui.document.activeElement, menuOpen, 'and focus returns to it');
 });
+
+test("MOVE & SIZE (#10227 m1): a resize mid-drag keeps the moved Gas; a blur still restores it", () => {
+  const h = boot(), L = vm.runInContext("PhonePadPage", h.ctx);
+  const ui = makeDom(), stage = ui.byId("ctl"), gas = ui.makeElement("div", "gas");
+  gas.textContent = "Gas"; gas.getClientRects = () => [{}];
+  gas.getBoundingClientRect = () => ({ width: 160, height: 80, x: 0, y: 0 });
+  stage.appendChild(gas);
+  const parts = Object.fromEntries(["bar","picker","adjust","edge","tools","step","undo","shape","arrangeDone","cancel","resetAll","open"].map(id => [id, ui.byId(id)]));
+  const saved = [];
+  const api = L.layout({ ...parts, doc:ui.document, body:ui.body, stage, arrange:{gas} },
+    {store:{getItem:() => null, setItem:(k,v) => saved.push(JSON.parse(v))}});
+  const send = (type, x) => ui.dispatch(stage, { type, target:gas, pointerId:1, clientX:x, clientY:50, cancelable:true });
+  api.arrange(true);
+  send("pointerdown", 100); send("pointermove", 180);
+  assert.equal(gas.style.translate, "10vw 0vh");
+  emit(h.window, "resize");
+  assert.equal(gas.style.translate, "10vw 0vh", "a resize (URL bar, keyboard) keeps the drag");
+  send("pointermove", 260); send("pointerup", 260);
+  assert.equal(gas.style.translate, "10vw 0vh", "the committed drag ignores the rest of that gesture");
+  send("pointerdown", 100); send("pointermove", 180);
+  assert.equal(gas.style.translate, "20vw 0vh");
+  emit(h.window, "blur");
+  assert.equal(gas.style.translate, "10vw 0vh", "a blur cancels back to before the drag");
+  parts.arrangeDone.click();
+  assert.equal(saved.at(-1).place.gas.x, 10);
+});

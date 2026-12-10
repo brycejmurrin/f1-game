@@ -82,6 +82,14 @@ export function handoffEdit(body, { me, head, now }) {
   return res.error ? { error: `${res.at}: ${res.error}` } : { ...res, ops };
 }
 
+/** The first send after --handoff (#10211 A1: a shipped PR went red at 07:22Z with nobody watching): `WATCH #n <sha8>`
+ *  straight to the live PR sentinel, so the PR is held before its owner lets go. No sentinel (`= brief no-sentinel`):
+ *  the owner re-subscribes and stays until the ready run concludes, then sends UNOWNED. Pure. */
+export function watchSend(pr, head) {
+  const head8 = String(head || "").slice(0, 8);
+  return `send: WATCH #${pr} ${head8}   (FIRST, to the session \`node tools/ci/brief.mjs send sentinel "WATCH #${pr} ${head8}"\` prints; \`= brief no-sentinel\` → subscribe_pr_activity on #${pr} again, stay until its ready run concludes, then send UNOWNED)`;
+}
+
 /** What the owner does by hand after --handoff: the UNOWNED line and each named `trig_…` check-in to delete. Pure. */
 export function handoffSends(pr, head, body) {
   const head7 = String(head || "").slice(0, 7);
@@ -220,7 +228,8 @@ function handoff(pr, { recheck, patch, head, me, now, log }) {
   const cur = checked.pr.body;
   const e = handoffEdit(cur, { me, head, now: now() });
   if (e.error) { log(`ship --handoff refused #${pr}: ${e.error}; land stands, nothing written`); return 1; }
-  if (e.body === cur) log(`ship --handoff: #${pr} hand-off already written (no PATCH)`);
+  // The WATCH send prints just above the verdict line, so the verdict and the UNOWNED tail keep their places.
+  if (e.body === cur) { log(watchSend(pr, head)); log(`ship --handoff: #${pr} hand-off already written (no PATCH)`); }
   else {
     const w = patch(Number(pr), e.body, cur);
     const back = recheck({ landing: true, expectedPlan: planHash(e.body) });
@@ -229,6 +238,7 @@ function handoff(pr, { recheck, patch, head, me, now, log }) {
       return back.code || 3;
     }
     for (const c of e.changes) { if (c.was !== null) log(`- ${c.was}`); log(`+ ${c.now}`); }
+    log(watchSend(pr, head));
     log(`ship --handoff: #${pr} hand-off written in one PATCH (${e.changes.length} line${e.changes.length === 1 ? "" : "s"})`);
   }
   handoffSends(pr, head, cur).forEach((l) => log(l));

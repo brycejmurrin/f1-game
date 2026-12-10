@@ -258,6 +258,9 @@ function isIPhone() {
   return typeof navigator !== "undefined" && /\biPhone\b/i.test(navigator.userAgent || "");
 }
 function defaultId(mobile, hint) {
+  // Fire TV (#10261): a phone-class GPU (Mali-G52 / PowerVR) on WebGL2 at 1080p starts on LOW, mobile or not.
+  const tv = hint && typeof hint.tv === "boolean" ? hint.tv : typeof InputBindings !== "undefined" && !!InputBindings.tv?.on;
+  if (tv) return "low";
   if (!mobile) return "high";
   const s = gstore();
   const legacy = !!s && s.raw("apex26.gfxHigh") === "1";
