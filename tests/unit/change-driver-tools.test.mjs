@@ -450,6 +450,19 @@ test("test-honesty --strict (#10270): a focused .only / { only: true } fails nam
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("#10270: both Playwright configs set forbidOnly from CI (a focused spec fails a CI run, still runs locally)", () => {
+  const read = (file, ci) => {
+    const env = cleanEnv();
+    delete env.CI;
+    if (ci) env.CI = ci;
+    const src = `const m = await import(${JSON.stringify(path.join(ROOT, file))}); console.log(JSON.stringify(m.default.forbidOnly));`;
+    return JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", src], { cwd: ROOT, encoding: "utf8", env }));
+  };
+  for (const file of ["playwright.config.js", "playwright.gpu.config.js"]) {
+    assert.deepEqual([read(file, "true"), read(file, "1"), read(file, null)], [true, true, false], file);
+  }
+});
+
 test("test-honesty: the shipped baseline is not stale (it only shrinks)", () => {
   const v = JSON.parse(run(["tools/ci/test-honesty.mjs", "--json"]).out);
   assert.deepEqual(v.stale, [], "delete stale rows from tests/data/test-honesty-baseline.json");
