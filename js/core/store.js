@@ -373,7 +373,11 @@ const GameStore = (function () {
   }
   const LEGACY_LOCK = /^apex26\.career/;
   const careerKey = (k) => { const f = keyFamily(fullKey(k)); return f ? f.writerLock : LEGACY_LOCK.test(fullKey(k)); };
-  const careerWriter = { state: typeof navigator === "undefined" ? "owned" : "pending", ready: null, standalone: false };
+  const careerWriter = { state: typeof navigator === "undefined" ? "owned" : "pending", ready: null, standalone: false, retries: 0 };
+  const WRITER_RETRIES = 5;
+  /** @type {Set<() => void>} */ const _writerListeners = new Set();
+  // #10468 M2: the career screen re-enables its controls when the lock is regained.
+  const writerChanged = () => { for (const fn of [..._writerListeners]) { try { fn(); } catch (e) { Log.warn("game", "career writer listener failed: " + ((e && e.message) || e)); } } };
   function careerWriteStatus(k) {
     const ok = (k != null && !careerKey(k)) || careerWriter.state === "owned";
     return { ok, durable: false, reason: ok ? null : "writer-" + careerWriter.state };
@@ -406,9 +410,9 @@ const GameStore = (function () {
       /** @type {null | (() => void)} */ let retryOnReturn = null;
       const finish = (state) => {
         if (done) return;
-        done = true; writerAdopt(state);
-        resolve(state === "owned");
+        done = true;   // arm the retry first: the busy notify renders its notice (#10468)
         if (state === "busy" && careerWriter.standalone && retryOnReturn) retryOnReturn();
+        writerAdopt(state); resolve(state === "owned");
       };
       try {
         if (!navigator.locks || typeof navigator.locks.request !== "function") { finish("unavailable"); return; }
@@ -417,21 +421,30 @@ const GameStore = (function () {
         // dies. pagehide must not release it while a mirror commit is live.
         const hold = () => { finish("owned"); return new Promise(() => {}); };
         // Home Screen app (#10317 M1): the other holder can only be the app's own
-        // previous document. Ask ONCE more when visible; a browser tab never retries.
+        // previous document. Ask again on each visible return, up to WRITER_RETRIES
+        // (#10468 M1: the notice promises it); a browser tab never retries.
         retryOnReturn = () => {
           if (typeof document === "undefined" || !document.addEventListener) return;
+          const doc = document;
+          careerWriter.retries = WRITER_RETRIES;
+          let asking = false;   // a burst of visible events spends one retry, not five
+          const stop = (tell) => { careerWriter.retries = 0; doc.removeEventListener("visibilitychange", onVisible); if (tell) writerChanged(); };
           const onVisible = () => {
-            if (document.visibilityState !== "visible") return;
-            document.removeEventListener("visibilitychange", onVisible);
-            if (careerWriter.state !== "busy") return;
+            if (doc.visibilityState !== "visible" || asking) return;
+            if (careerWriter.state !== "busy") { stop(false); return; }
+            asking = true;
             locks.request(name, { mode: "exclusive", ifAvailable: true }, (lock) => {
-              if (!lock || careerWriter.state !== "busy") return undefined;
+              asking = false;
+              if (careerWriter.state !== "busy") { stop(false); return undefined; }
+              if (!lock) { if (--careerWriter.retries <= 0) stop(true); return undefined; }
+              stop(false);
               writerAdopt("owned");
               // The boot restore skipped every career row while busy: run it now we own them.
               _restoreDone = mirror.settled = false;
               mirror.ready = mirrorRestore();
+              writerChanged();
               return new Promise(() => {});
-            }).catch(() => { /* stays busy: reload */ });
+            }).catch(() => { asking = false; stop(true); /* stays busy: reload */ });
           };
           document.addEventListener("visibilitychange", onVisible);
         };
@@ -454,6 +467,7 @@ const GameStore = (function () {
   }
   store.careerWriter = careerWriter;
   store.careerWriteStatus = () => careerWriteStatus();
+  store.onCareerWriter = (fn) => { _writerListeners.add(fn); return () => _writerListeners.delete(fn); };
   function schemaNoteWrite(k, lane) {
     if (typeof SaveSchemaRegistry === "undefined" || !SaveSchemaRegistry.noteWrite) return;
     SaveSchemaRegistry.noteWrite(shortKey(k), lane);
