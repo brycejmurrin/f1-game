@@ -217,12 +217,26 @@ test("codeFrom stays linear on 20k short tokens before a long fragment (#9204 N1
   const tail = "z".repeat(30);
   const crumbs = Array.from({ length: 20000 }, (_, i) => "ab" + (i % 10));
   const text = code + " " + crumbs.join(" ") + " " + tail;
-  LobbyCodes.codeFrom(code + " ab " + tail);                    // warm the JIT
-  const t0 = performance.now();
   const out = LobbyCodes.codeFrom(text);
   const outTail = LobbyCodes.codeFrom(text, true);
-  const ms = performance.now() - t0;
-  assert.ok(ms < 50, `two passes over 20k tokens took ${ms.toFixed(1)} ms`);
+  // #10206 m2: the property is the growth RATE, not a wall-clock budget (an
+  // absolute `ms < 50` went red at 56.9 ms on a busy runner). Quadrupling the
+  // crumbs costs ~4x on a linear scan and ~16x on the old per-crumb re-scan;
+  // the best of several runs at each size cancels most runner load.
+  const wall = (n) => code + " " + crumbs.slice(0, n).join(" ") + " " + tail;
+  const best = (s, reps) => {
+    let min = Infinity;
+    for (let r = 0; r < reps; r++) {
+      const t0 = performance.now();
+      LobbyCodes.codeFrom(s); LobbyCodes.codeFrom(s, true);
+      min = Math.min(min, performance.now() - t0);
+    }
+    return min;
+  };
+  const small = wall(2500), big = wall(10000);
+  best(big, 2);                                                 // warm the JIT
+  const ratio = best(big, 5) / Math.max(best(small, 9), 0.01);
+  assert.ok(ratio < 9, `4x the crumbs cost ${ratio.toFixed(1)}x the time (linear ~4x, quadratic ~16x)`);
   assert.equal(out, code + crumbs.join("") + tail, "crumbs before a long fragment still join, as before");
   assert.equal(outTail, out);
   // And with no long fragment ahead, the first short crumb still ends the code.
