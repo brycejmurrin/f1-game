@@ -1445,6 +1445,28 @@ test("the host leaving the ROOM says so, drops the room flag and shows the pick 
   } finally { h.lobby.cancel(); }
 });
 
+test("#10158 m2: the host leaving drops its changed-rules note, so a rejoin with the same settings shows none", async () => {
+  const { h, made, closers } = closableHarness();
+  const note = () => h.elements.get("vs-race-note").textContent;
+  const bind = async (n) => {
+    await h.lobby.join();
+    h.lobby.watchForOpen();
+    for (let i = 0; i < 40 && made.length < n; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(made.length, n, "session " + n + " bound");
+  };
+  try {
+    await bind(1);
+    made[0].deliver("settings", initialGuestSettings());
+    made[0].deliver("settings", initialGuestSettings({ difficulty: "hard", revision: 1 }));
+    assert.ok(note().startsWith("Host changed"), "the first room shows the change");
+    closers[0]("transport");
+    assert.equal(h.status.textContent, "The host left the room.");
+    await bind(2);
+    made[1].deliver("settings", initialGuestSettings({ difficulty: "hard", revision: 1 }));
+    assert.equal(note().startsWith("Host changed"), false, "the rejoined room starts clean");
+  } finally { h.lobby.cancel(); }
+});
+
 test("the host leaving the ROOM forgets every guest it relayed, not just the host", async () => {
   // onClose deleted only this transport's id; the relayed "g2" profile lived
   // on until open()/cancel(), so the next room's roster and seat clashes saw a
@@ -2379,6 +2401,23 @@ test("a canceled startRace still closes the room (the branch the false case shar
     await settle(h);
     assert.deepEqual(calls, []);
     assert.equal(h.elements.get("vsfriend").hidden, true);
+  } finally { h.lobby.cancel(); }
+});
+
+test("#10158 m1: a double START tap sends one GO and disables the button while the start is in flight", async () => {
+  const h = await readyHostRoom();
+  let release;
+  h.G.startRace = () => new Promise((r) => { release = r; });
+  h.G.netPlay = { start: () => ({ ok: true }), hostStart() {} };
+  h.elements.set("vs-start", { id: "vs-start", hidden: false, disabled: false });
+  try {
+    h.elements.get("vsfriend").hidden = false;
+    assert.equal(h.lobby.startFromRoom(), true);
+    assert.equal(h.lobby.startFromRoom(), false, "the second tap is swallowed");
+    assert.equal(h.fixtureSession.sent.filter((m) => m.t === "go").length, 1, "one GO on the wire");
+    assert.equal(h.elements.get("vs-start").disabled, true, "START is disabled while starting");
+    release({ ok: true });
+    await settle(h);
   } finally { h.lobby.cancel(); }
 });
 

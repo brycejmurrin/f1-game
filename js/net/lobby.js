@@ -292,7 +292,8 @@ const NetLobby = (function () {
             if (qn().refreshQualiGate) qn().refreshQualiGate();
             return;
           } else {
-            myRank = Infinity; restoreOwnRules();
+            // Drop the room's rule notes: a same-revision rejoin kept "Host changed …" (#10158 m2).
+            myRank = Infinity; restoreOwnRules(); resetRoomRules(); qualiAborted = false;
             if (rs().setNetRoom) rs().setNetRoom(false);
             // …and stop ADVERTISING it: the code onConnected reopened (and its
             // pending transport) would answer the old code and pull us back in.
@@ -370,8 +371,7 @@ const NetLobby = (function () {
       clearInterval(pumpTimer); pumpTimer = null;
       for (const timer of rosterTimers.values()) clearTimeout(timer);
       rosterTimers.clear();
-      changedRuleNames = [];
-      settingsAccepted = true; settingsNeedsReady = false; settingsRevision = 0; settingsFingerprint = null;
+      starting = false; resetRoomRules();
       clearFailReason();
       // onJoiner stamps codeReopen before waitForOpen; a failed ICE then
       // teardowns with nobody connected — leaving the string made the next
@@ -826,6 +826,7 @@ const NetLobby = (function () {
       }
     }
     let selfReady = false;
+    let starting = false;   // a START in flight: a second tap must not re-send GO (#10158 m1)
     let settingsRevision = 0, settingsFingerprint = null, settingsAccepted = true, settingsNeedsReady = false;
     const rosterTimers = new Map();
     const settingsCurrent = () => settingsAccepted && !rosterTimers.has("settings");
@@ -908,6 +909,9 @@ const NetLobby = (function () {
     let ownRules = null;
     let soloDuel = null;
     let changedRuleNames = [];
+    function resetRoomRules() {   // the room's view of the host's rules: teardown and host-left share it
+      changedRuleNames = []; settingsAccepted = true; settingsNeedsReady = false; settingsRevision = 0; settingsFingerprint = null;
+    }
     function restoreOwnRules() {
       if (G.netPlay && G.netPlay.active && G.netPlay.active()) return false;   // never mid-race
       if (soloDuel !== null) { G.duel = soloDuel; soloDuel = null; }
@@ -1191,7 +1195,7 @@ const NetLobby = (function () {
       }
       if (e.start) {
         e.start.hidden = !host;
-        e.start.disabled = !(selfReady && peersReady());
+        e.start.disabled = starting || !(selfReady && peersReady());
         e.start.title = "";
       }
     }
@@ -1252,7 +1256,7 @@ const NetLobby = (function () {
     }
 
     function startFromRoom() {
-      if (role !== "host" || !session) return false;
+      if (role !== "host" || !session || starting) return false;
       // "Everyone", not "both" — the sentence has to survive a third player.
       if (!(selfReady && peersReady())) { say("Everyone needs to be ready.", true); return false; }
       // Re-publish so a custom circuit body (or any mid-room rule change) is on
@@ -1260,6 +1264,7 @@ const NetLobby = (function () {
       // will not encode — do not start a race the guest cannot build.
       if (!publishSettings()) { renderRoom(); return false; }
       if (!(selfReady && peersReady())) { renderRoom(); say("Everyone needs to review the updated race settings.", true); return false; }
+      starting = true; if (els().start) els().start.disabled = true;   // cleared when the build settles, on quali BACK, or by teardown
       broadcast(NetPlay.EV.GO, { revision: settingsRevision });
       beginRace();
       return true;
@@ -1355,6 +1360,7 @@ const NetLobby = (function () {
         // and the rival's slot ran as AI while our own pose parked on the
         // old grid.
         const outcome = await G.startRace({ friend: true, grid: friendGrid });
+        starting = false;
         if (!current()) return; // cancel/re-entry owns a different room, including failure cleanup
         // Every failed exit ends the lobby's hold on qualifying: left true,
         // Quali.persistOrder skipped saving for the rest of the page session.
@@ -1375,6 +1381,7 @@ const NetLobby = (function () {
           broadcast(QGO, grid ? { revision: settingsRevision, grid } : null);
         }
       } catch (e) {
+        starting = false;
         if (!current()) return;
         say("Could not start the race: " + (e && e.message), true);
         friendQualifying = false;   // keep the room and its message up, but stop gating quali saves
@@ -2029,9 +2036,8 @@ const NetLobby = (function () {
       wake = null;
       releaseWake(held);
     }
-    let lobbyListenersWired = false, wakeVisibleWired = false;
-    if (!wakeVisibleWired && typeof document !== "undefined" && document.addEventListener) {
-      wakeVisibleWired = true;
+    let lobbyListenersWired = false;   // wire() runs twice (game.js, lazy-bundles); create() once, so no guard below (#10158 m3)
+    if (typeof document !== "undefined" && document.addEventListener) {
       document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && wakeWanted) holdWake(); });
     }
 
@@ -2090,7 +2096,7 @@ const NetLobby = (function () {
     // Just put the waiting room back on screen and mark netRoom so garage /
     // race-settings return here instead of starting a solo GP.
     function abortQuali() {
-      friendQualifying = false;
+      friendQualifying = false; starting = false;
       if (role === "guest") { qualiAborted = true; broadcast(QABORT, null); }   // host waits on every rival
       if (rs().setNetRoom) rs().setNetRoom(true);
       const e = els();
