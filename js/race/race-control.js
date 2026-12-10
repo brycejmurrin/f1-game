@@ -883,7 +883,7 @@ const RaceControl = (function () {
   // of a car on track, by level. `cap` is the speed cap as a fraction of vTop
   // (0 = none); `queue` caps through scQueueFrac's SC train instead; `hold` keeps
   // an AI in its place behind the car ahead (holdCap). game.js updateCar reads it.
-  // Per level GREEN, YELLOW (local, no cap), VSC (the delta pace), SC (the queue), RED (walking pace: every fade stays finite).
+  // Per level GREEN, YELLOW (local, no cap), VSC (a flat 0.6·vTop() cap, no delta: docs/PHYSICS.md), SC (the queue), RED (walking pace: every fade stays finite).
   const rule = (cap, queue, hold) => Object.freeze({ cap, queue, hold });
   const CAR_RULE = Object.freeze([rule(0, false, false), rule(0, false, false), rule(0.6, false, true), rule(0, true, true), rule(0.02, false, false)]);
   function carRule(level) { return CAR_RULE[level] || CAR_RULE[LEVEL.GREEN]; }
