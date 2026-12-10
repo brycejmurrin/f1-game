@@ -917,13 +917,6 @@ const Parts = (function () {
     return { setup: resolvedSetup, mods, cost, ids: resolvedSetup, tiers, visual, options };
   }
 
-  // The fitted compound's wet TREAD CLASS: 0 slick, 1 intermediate, 2 full wet.
-  // The one thing outside the four stat multipliers that a tyre tells the
-  // physics — game.js indexes WET_GRIP with it. Absent means slick.
-  function tread(setup, team) {
-    return resolveSetup(setup, team).options.tyres.wetTread || 0;
-  }
-
   const factoryCache = new Map();
   // A team carrying its OWN factory object is cached per that object (every
   // legend is id "legends"; custom-team swaps the team on a legend switch), so
@@ -1084,7 +1077,7 @@ const Parts = (function () {
     CATALOG, DEFAULTS, FACTORY_PRESETS, VISUAL_FIELD_REGISTRY, BUDGET, LOD,
     resolveSetup, isOptionAvailable, ownId, ownIdOf,
     getFactorySetup, factoryKey,
-    getMods, playerMods, worksMods, RESERVE, freeBudget, getCost, getVisualTiers, statMult, displayStat, roundedStat, STAT_KEYS, aeroLoad, ersProfile, tread, RH_GAIN,
+    getMods, playerMods, worksMods, RESERVE, freeBudget, getCost, getVisualTiers, statMult, displayStat, roundedStat, STAT_KEYS, aeroLoad, ersProfile, RH_GAIN,
     setLegality, legalityKey, legality,
   };
 })();

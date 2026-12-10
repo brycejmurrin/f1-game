@@ -1104,8 +1104,8 @@ function ersLightCode(c, t) {
 }
 
   // MIRROR_GLASS_V stays module-local (only getMirrorGlass reads it).
-  const { getCockpitWheel, cockpitWheelOpts, wheelFinish, WHEEL_FINISHES, WHEEL_DEFAULT, wheelFinishPass, getCockpitDash, getCockpitCabin, getCockpitGlass, COCKPIT_WHEELS, getLedStrip, LED_ROWS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits, drawClassicTelemetry, cockpitWheelRoll, WHEEL_ROLL_LAMBDA, getForearm, suitColour, forearmEnds, forearmMatrix, drawForearms, ARM_R, ARM_TAPER } = CockpitRig;
+  const { getCockpitWheel, cockpitWheelOpts, wheelFinish, WHEEL_FINISHES, WHEEL_DEFAULT, wheelFinishPass, getCockpitDash, getCockpitCabin, getCockpitGlass, COCKPIT_WHEELS, getLedStrip, LED_ROWS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits, drawClassicTelemetry, cockpitWheelRoll, WHEEL_ROLL_LAMBDA } = CockpitRig;
   return { init, releaseIdleFlaps, flapState, getMirrorFallback, getMirrorGlass, carDecalData, getCarDecalMesh, getCockpitDecalMesh, getBrakeRing, getSpinDisc, getCompoundRing, getCrewMesh, CREW_PEOPLE, getExhaustFlame, getBoostFlame, getErsLight, getAeroFlap, getAeroFlapSet, getCockpitWheel, cockpitWheelOpts, wheelFinish, WHEEL_FINISHES, WHEEL_DEFAULT, wheelFinishPass, getCockpitDash, getCockpitCabin, getCockpitGlass, COCKPIT_WHEELS, getLedStrip, LED_ROWS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits, drawClassicTelemetry, drawRearLights, REAR_LIGHTS, drawAeroEdge, drawTailGlow, flushTailGlows, drawMirrorLights, ersLightCode, gridStrobe,
-    cockpitWheelRoll, WHEEL_ROLL_LAMBDA, getForearm, suitColour, forearmEnds, forearmMatrix, drawForearms, ARM_R, ARM_TAPER };
+    cockpitWheelRoll, WHEEL_ROLL_LAMBDA };
 })();
 Object.freeze(CarMesh);

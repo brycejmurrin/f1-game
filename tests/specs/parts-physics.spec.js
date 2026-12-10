@@ -1764,7 +1764,9 @@ test.describe("Wet compounds are a trade, not a penalty", () => {
     const t = await page.evaluate(() => ({
       table: PhysicsConsts.WET_GRIP,
       tread: Object.fromEntries(["medium", "intermediate", "wet_full"].map(
-        (id) => [id, Parts.tread({ tyres: id }, Teams.LIST[0])])),
+        // The expression game.js bakes into c.tread (buildField):
+        // resolvedParts.options.tyres.wetTread || 0, resolvedParts = Parts.resolveSetup(...).
+        (id) => [id, Parts.resolveSetup({ tyres: id }, Teams.LIST[0]).options.tyres.wetTread || 0])),
     }));
 
     // The catalog's tread classes are what index the table, so they are the
