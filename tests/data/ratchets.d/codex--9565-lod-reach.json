@@ -1,12 +1,12 @@
 {
   "files": {
     "js/agent/apex.js": {
-      "codeLines": 1,
-      "lines": 1
+      "codeLines": 5,
+      "lines": 5
     }
   },
   "tree": {
-    "eagerCodeBytes": 747,
+    "eagerCodeBytes": 800,
     "typeofGuards": 3
   }
 }
