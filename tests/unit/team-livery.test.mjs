@@ -429,7 +429,9 @@ for (const missingSource of [false, true]) test(`saving a custom edit ${missingS
     container, team, livSaveIds: new WeakMap(), G: { teamIdx: 0, soundOn: false }, save: {}, csLivTeamId: team.id,
     csLivEditId: "old", csLivCreating: true, csLivDraft: draft, d: draft,
     hexToRgb: (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255),
-    livIdCounter: () => "new", endLivPreview() {}, discardLivDraft() { assert.fail("same-team edit must be saved"); },
+    livIdCounter: () => "new", endLivPreview() {},
+    // A save ends through discardLivDraft (#10168 G3); the team-changed exit also calls it, but saves nothing (asserted below).
+    discardLivDraft() { ctx.csLivCreating = false; ctx.csLivDraft = null; ctx.csLivTeamId = null; },
     buildSetup() {
       container.replaceChildren();
       const fitted = dom.document.createElement("button"); fitted.dataset.csLivery = disk.get("livery.mclaren");
@@ -447,6 +449,6 @@ for (const missingSource of [false, true]) test(`saving a custom edit ${missingS
   assert.equal(rows.find((l) => l.id === selected).finish, "chrome");
   assert.deepEqual(rows.map((l) => l.id), missingSource ? [sibling.id, selected] : [selected]);
   if (missingSource) assert.equal(rows[0].name, sibling.name, "other tab's work survives");
-  assert.equal(ctx.csLivCreating, false); assert.equal(ctx.csLivDraft, null);
+  assert.equal(ctx.csLivCreating, false); assert.equal(ctx.csLivDraft, null); assert.equal(ctx.csLivTeamId, null);
   assert.equal(dom.document.activeElement.dataset.csLivery, selected);
 });

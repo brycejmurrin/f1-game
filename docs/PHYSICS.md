@@ -55,11 +55,13 @@ scale, so a ratio is its natural unit — which is also why the v2→v3 store re
 measures "nearest" in LOG space; in absolute pace the two fastest old settings
 collapse onto one new notch. See `docs/research/PHASE-C-SLIDER-DESIGN.md`.
 
-**Known absolute-speed exceptions (decided 2026-10-09, not changed).** Three
-terms still read raw numbers where the rule above would scale them; each was
-reviewed and left as tuning. (1) `DEPLOY_A` (3.0 m/s², `js/physics/consts.js`) is
-not scaled by `PACE`, so the ERS boost is stronger relative to the engine's accel
-at low OVERALL SPEED (about +86 % at pace 0.5, +43 % at 1). (2) After #1266 moved
+**Known absolute-speed exceptions (reviewed 2026-10-09).** Four terms were
+reviewed against the rule above; (1) has since been scaled, and (2) to (4) still
+read raw numbers and are left as tuning. (1) The ERS deploy accel is now
+PACE-scaled like every other accel term (sha `734e4ee1`):
+`deploy = DEPLOY_A * pace.k * deployTaper(c)` (`js/game.js`, `DEPLOY_A` 3.0 m/s²
+in `js/physics/consts.js`), so the boost keeps the same ratio to the engine's
+accel at every OVERALL SPEED; there is no low-pace bias left to compensate. (2) After #1266 moved
 the front tyre peak to `CURVE_PEAK_X_F`, `pastF` / `frontUtil`
 (`js/physics/player-forces.js`) and GripSteer's `alphaPk` (`js/physics/grip-steer.js`)
 read `CURVE_PEAK_X_F` (M42); `frontUtil` is 1.0 at the true front peak. (3) The AI
@@ -302,7 +304,7 @@ all. Allowed means **inside an ACTIVATION ZONE**: the FIA approves fixed zones
 per circuit and the standard ECU refuses to rotate the wings outside one, so
 `AeroZones.create(G).build()` (`js/physics/aero-zones.js`, wired into game.js as
 `aeroZ`) scans each built track for contiguous runs under `X_ZONE_K`
-and keeps those longer than `X_STRAIGHT_T × X_ZONE_VREF` (210 m — the rule's
+and keeps those longer than `X_STRAIGHT_T × X_ZONE_VREF` (210 m — the game rule's
 three seconds at racing speed). On a circuit with an FIA turn-pair table
 (`AERO_ZONE_TURNS`) a zone is instead every such run between the two apexes
 MERGED into one span, so it also covers the curved gaps between them: the
@@ -343,14 +345,17 @@ so it inherits DRS's safety restrictions; active aero inherits none of them.
 | LOW GRIP (wet: treaded tyres) | disabled in normal-grip-only zones, half the trade elsewhere | disabled |
 | circuit with no zones | unavailable (Monaco) | available |
 
-**THE 2026 OVERTAKE RULE** (FIA 2026 F1 Sporting Regulations Section B Iss. 07,
+**THE 2026 OVERTAKE RULE** (FIA 2026 F1 Sporting Regulations Section B Issue 09,
 B7.2.3(c); `js/race/overtake-mode.js`). One DETECTION LINE per circuit — 90 % of
 the lap from the timing line unless the circuit def sets `otDetectFrac` (authored
 like every frac-keyed table, so it goes through `TrackSpace.sceneryFrac` and
 honours `def._sceneryShift`). A car under 1 s behind the car ahead ON THE ROAD
-when it crosses that line is EARNED (`c.otEarned`); at the Activation Line (the
-timing line, the lap counter ticking) it is GRANTED an allowance for that one
-lap (`c.otE`), which lapses unspent at the next line. Energy: `c.energy` is the
+when it crosses that line is EARNED (`c.otEarned`); at the next timing line (the
+lap counter ticking) it is GRANTED an allowance for that one
+lap (`c.otE`), which lapses unspent at the next line. Granting on the timing line
+is the GAME'S SIMPLIFICATION: the regulation's Activation Line is set per circuit
+(B7.2.1(b)(ix); the event notes put it at e.g. Monza T11, Spa 130 m after T19).
+Energy: `c.energy` is the
 battery as 0..1 of the Energy Store's 4 MJ window (`ES_MJ`), so the 0.5 MJ
 (`OT_MJ`) allowance is 0.125 of the same unit — held SEPARATELY (it is an extra
 allowance, not a battery draw) and spent at the rate that empties it over

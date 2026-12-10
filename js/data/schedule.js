@@ -256,8 +256,8 @@ const DataSchedule = (function () {
 
     // ADD TO CALENDAR: one .ics for the NEXT weekend or the whole season, built from the list already
     // on screen (no fetch). The reminder lives for the tab only; VALARM is best-effort per client.
-    function saveIcs(races, whole, alarmMin) {
-      const text = DataIcs.build(races, { alarmMin, name: whole ? "F1 " + new Date().getFullYear() + " · Apex 26" : (races[0].name || "Grand Prix") });
+    function saveIcs(races, whole, alarmMin, season) {
+      const text = DataIcs.build(races, { alarmMin, season, name: DataIcs.calName(races, whole) });
       const blob = new Blob([text], { type: "text/calendar;charset=utf-8" });
       const name = DataIcs.fileName(races, whole);
       return DataTabUtils.saveBlob(blob, name);
@@ -281,7 +281,7 @@ const DataSchedule = (function () {
         b.setAttribute("data-ics", kind);
         if (!races.length) b.disabled = true;
         b.addEventListener("click", function () {
-          Promise.resolve(saveIcs(races, whole, Number(pick.value))).catch(function (e) { Log.warn("data", "apex26: ics export failed", e); });
+          Promise.resolve(saveIcs(races, whole, Number(pick.value), items)).catch(function (e) { Log.warn("data", "apex26: ics export failed", e); });
         });
         return b;
       }

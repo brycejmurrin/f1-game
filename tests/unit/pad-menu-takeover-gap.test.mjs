@@ -251,3 +251,35 @@ test("words that only contain a keyword stay safe; the explicit opt-out still wi
   assert.equal(isDestructive(el({ id: "resetAll", dataset: { destructive: "false" } })), false);
   assert.equal(isDestructive(el({ id: "x", textContent: "RESET ALL" })), true, "visible text still matches");
 });
+
+// #10296 m1: padNavPoll with no UiLayers global. `top()` absent reads as undefined; the seed layer is stored as
+// null, so an un-normalised compare re-seeded on EVERY poll and a held D-pad direction fired an arrow per frame.
+test("#10296 m1 with no UiLayers global a held direction seeds once and waits for the repeat delay", () => {
+  const dispatched = [];
+  const sb = {
+    Math, Object, Array, Number, JSON, Map, Set, String, RegExp,
+    addEventListener() {}, removeEventListener() {},
+    document: { activeElement: null, body: {}, documentElement: { dataset: {} },
+      dispatchEvent: (e) => { dispatched.push(e); return true; }, querySelectorAll: () => [] },
+  };
+  sb.Event = class { constructor(type, init) { this.type = type; Object.assign(this, init || {}); } };
+  sb.KeyboardEvent = class extends sb.Event {};
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  vm.runInContext(read("js/input/pad-menu.js"), ctx, { filename: absSrc("js/input/pad-menu.js") });
+  assert.equal(vm.runInContext("typeof UiLayers", ctx), "undefined", "the rig has no UiLayers global");
+  let now = 0;
+  const pad = { mapping: "standard", buttons: [], axes: [0, 0, 0, 0] };
+  const menu = vm.runInContext("InputPadMenu", ctx).create({
+    btnDown: (p, i) => !!p.buttons[i], btnEdge: () => false, nowMs: () => now,
+    getPadAxisMap: () => ({ steer: 0, steerInvert: 1 }),
+  });
+  pad.buttons[13] = true;   // D-pad down, held
+  const downs = () => dispatched.filter((e) => e.key === "ArrowDown").length;
+  menu.poll(pad);
+  assert.equal(downs(), 1, "the first poll moves once");
+  for (let i = 0; i < 10; i++) { now += 16; menu.poll(pad); }
+  assert.equal(downs(), 1, "160 ms of held polls stay on the first-repeat clock: the seed did not re-fire");
+  now += 450; menu.poll(pad);
+  assert.equal(downs(), 2, "past the delay the held direction repeats");
+});

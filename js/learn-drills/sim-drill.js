@@ -145,5 +145,22 @@ const SimDrill = (function () {
     return el;
   }
 
-  return Object.freeze({ create, place, panel, hide, PARK, shown: () => (el ? shownText : null), sync: (on) => { syncMode = !!on; return syncMode; } });
+  /** Set G.raceTyreWear (its setter persists), then put the SAVED tyreWear option back, so a tab closed mid-drill
+   *  cannot leave the player's setting at "real" (LobbySettings.roomOnly's pattern). */
+  function keepWear(G, level) {
+    const st = G.store, had = st && st.get ? st.get("tyreWear", undefined) : undefined;
+    G.raceTyreWear = level;
+    if (!st) return;
+    if (had === undefined) { if (st.rawDel) st.rawDel("tyreWear"); } else if (st.set) st.set("tyreWear", had);
+  }
+
+  /** Tyre wear REAL for a drill's race (TyreModel runs temperatures only when wear is on), live only, never saved.
+   *  Returns the undo. The tyre drills' one copy (#10293: tyre-heat, stint, vsc, undercut). */
+  function stageRealWear(G) {
+    const previous = G.raceTyreWear;
+    if (previous !== "real") keepWear(G, "real");
+    return () => { if (G.raceTyreWear !== previous) keepWear(G, previous); };
+  }
+
+  return Object.freeze({ create, place, panel, hide, PARK, stageRealWear, shown: () => (el ? shownText : null), sync: (on) => { syncMode = !!on; return syncMode; } });
 })();

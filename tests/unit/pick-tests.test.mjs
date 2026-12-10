@@ -241,7 +241,7 @@ test("a source file's own unit test is in a group that editing it selects", () =
   const walk = (d, out = []) => {
     for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) {
       const p2 = `${d}/${e.name}`;
-      if (e.isDirectory()) walk(p2, out); else if (e.name.endsWith(".js")) out.push(p2);
+      if (e.isDirectory()) walk(p2, out); else if (/\.[cm]?js$/.test(e.name)) out.push(p2);
     }
     return out;
   };
@@ -254,10 +254,13 @@ test("a source file's own unit test is in a group that editing it selects", () =
   // already runs on the fast gate. A same-named file is a claim; a homonym in
   // another domain is not, and the difference has to be written down somewhere.
   const HOMONYMS = new Set(["js/lighting/presets.js"]);
+  const sources = walk("js");
+  // The walk reads every module kind under js/, not only .js (deep-test-truth R4): pack-index.mjs was skipped.
+  assert.notEqual(sources.filter((f) => /\.mjs$/.test(f)).length, 0, "the js/ walk skipped .mjs sources (js/assets/pack-index.mjs)");
   const bad = [];
-  for (const src of walk("js")) {
+  for (const src of sources) {
     if (src.includes("/vendor/") || HOMONYMS.has(src)) continue;
-    const homes = home.get(path.basename(src, ".js"));
+    const homes = home.get(path.basename(src, path.extname(src)));
     if (!homes || !homes.length) continue;
     const sel = [...pick([src]).keys()];
     if (!homes.some((h) => sel.includes(h)))

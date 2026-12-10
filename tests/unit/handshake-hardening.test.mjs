@@ -69,7 +69,7 @@ test("S6: an answer with no offer id is wrong_offer; a matching one pairs", asyn
   const none = await H.acceptAnswer(t, await mk());
   assert.equal(none.error, "wrong_offer");
   assert.equal(calls.length, 0);
-  const id = H.offerId(t.pc.localDescription.sdp);
+  const id = H._test.offerId(t.pc.localDescription.sdp);
   assert.ok(id);
   const good = await H.acceptAnswer(t, await mk(id));
   assert.equal(good.ok, true);

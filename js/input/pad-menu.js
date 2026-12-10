@@ -334,9 +334,9 @@ const InputPadMenu = (function () {
     }
 
     function padNavPoll(pad, { dpadOnly = false } = {}) {
-      const top = window.UiLayers && window.UiLayers.top();
+      const top = window.UiLayers?.top() || null;
       if (top !== padNavSeedLayer) {
-        padNavSeedLayer = top || null;
+        padNavSeedLayer = top;
         padNavSeeded = false;
         // A held direction belongs to the layer it first navigated. Re-arm it
         // when a child sheet/dialog opens so the new layer gets an immediate

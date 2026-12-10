@@ -140,7 +140,7 @@ function simCareerRound() {
 // call sites: the first __apex call pays the synchronous build, and a player
 // who never opens the dev API never pays it at all. Placement is
 // load-bearing in BOTH directions —
-// tests/unit/hooks-documented.test.mjs slices this file at the first occurrence
+// tests/unit/generated-docs.test.mjs (the hook-index test) slices this file at the first occurrence
 // of the api literal's opening text and reads every 2-space-indented name after
 // it as a hook, so the loop must sit above the literal AND this comment must
 // not quote that text (quoting it moves the slice and invents a hook called

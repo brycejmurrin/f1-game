@@ -120,8 +120,9 @@ flybyShots() {
 // camTune(mode?, obj?) — the CAMERA TUNER's per-camera-mode framing offsets
 // (js/camera/offsets.js), the camera counterpart of lightTune(). With no args
 // it reports every tuned mode plus the knob registry; with a mode id it
-// returns that mode's six resolved values; with a mode id + an object of
-// {height,dist,side,pitch,yaw,fov} it applies and persists them and re-snaps
+// returns that mode's eight resolved values (the six geometric knobs plus
+// cornerLead and cornerHang); with a mode id + an object of knob ids
+// ({height,dist,side,pitch,yaw,fov,cornerLead,cornerHang}) it applies and persists them and re-snaps
 // the live camera. Pass null as the object to reset that mode.
 //   __apex.camTune("chase", { height: 0.6, dist: 2, fov: -4 })
 camTune(mode, obj) {

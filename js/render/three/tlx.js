@@ -31,7 +31,7 @@ const TLX = (function () {
   function releaseTexSource(t) {
     if (!t) return false;
     t.onUpdate = null;
-    t.__tlxUp = true;   // has a GPU copy: refillTexture() need not upload early
+    t.__tlxUp = true; t.__tlxPend = false;   // has a GPU copy (any queued full refill landed): refillTexture() need not upload early
     const img = t.image;
     if (!img || (typeof ImageBitmap !== "undefined" && img instanceof ImageBitmap)) return false;
     const stand = texStandIn();
@@ -2464,7 +2464,7 @@ const TLX = (function () {
         let kN = -1;
         if (ks) kN = InstCells.groupsEnabled && !batch.lod
           ? InstCells.collectVisible(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, true)
-          : LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, batch.lod, _mirActive ? null : _lodView, reachScale);
+          : LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, _mirActive ? LodSelect.forView(batch.lod, "mirror") : batch.lod, _mirActive ? null : _lodView, reachScale);   // #10259: the mirror keeps its own band history (GLX's rule)
         // NOT writing _cullPlanes on a hit is load-bearing: it must keep
         // describing the frustum that physically wrote imesh.
         if (useKey && InstCells.sameKey(batch, ks, kN)) { if (banded && sameView) batch._lodReach = reachScale; batch.visible = batch._cullN; return batch._cullN; }
@@ -2675,7 +2675,7 @@ const TLX = (function () {
           srcMatrices: batch.srcMatrices, srcColors: batch.srcColors,
           packMatrices: im.instanceMatrix.array.subarray(0, batch.srcMatrices.length),
           packColors: batch.srcColors && tint ? tint.array.subarray(0, batch.srcColors.length) : null,
-          cells: batch.cells, crowd: batch.crowd,
+          cells: batch.cells, crowd: batch.crowd, lod: batch.lod,   // #10259: banded like GLX's view; its history is forView's "mirror"
         });
       }
       function _passBatch(batch) {
@@ -2834,7 +2834,7 @@ const TLX = (function () {
       let fxQuadGeo = null;
       function getFxQuad() {
         if (!fxQuadGeo) {
-          fxQuadGeo = new THREE.BufferGeometry();
+          fxQuadGeo = new THREE.BufferGeometry(); _createUndo.push(fxQuadGeo.dispose.bind(fxQuadGeo));   // #10305
           fxQuadGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([
             -0.5, 0.02, -0.5, -0.5, 0.02, 0.5, 0.5, 0.02, 0.5, 0.5, 0.02, -0.5]), 3));
           fxQuadGeo.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1));
@@ -3629,7 +3629,7 @@ const TLX = (function () {
         if (fx && fx.mirrorGlassMaterial) {
           renderer.setRenderTarget(usePost ? post.sceneTarget() : softOutRT());
           if (!_glassProbeGeo) {
-            _glassProbeGeo = new THREE.BufferGeometry();
+            _glassProbeGeo = new THREE.BufferGeometry(); _createUndo.push(_glassProbeGeo.dispose.bind(_glassProbeGeo));   // #10305
             _glassProbeGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
             _glassProbeGeo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array([0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1]), 3));
             _glassProbeGeo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
@@ -3972,7 +3972,7 @@ const TLX = (function () {
               }
               let s = _rigDone.get(r.geo);
               if (!s) _rigDone.set(r.geo, s = new Set());
-              s.add(key);
+              s.add(key); if (both) s.add(key - (r.sx < 0 ? 0.5 : -0.5));   // DoubleSide: both windings compiled (#10301 m2)
             }
             sp.pairs = performance.now() - t0;
             if (job.mirror) {
@@ -6574,7 +6574,7 @@ const TLX = (function () {
     return s < 2 ? 0 : s;
   }
 
-  return { create, lastFailure: () => _lastFailure, liteTier, liteOpts, labDprCap, dprCapFor, tierFacts };
+  return { create, liteTier, liteOpts, dprCapFor, tierFacts };
 })();
 
 if (typeof window !== "undefined") window.TLX = TLX;

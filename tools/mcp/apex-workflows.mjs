@@ -67,8 +67,8 @@ export const preferredWorkflow = Object.fromEntries([
 ]);
 
 // #9419: a tree route behind a router leaves tools/list (−13 names, ~8.8 kB) and stays callable by name
-// (tools/call, `apex-tools-mcp.sh call`, apex_help). Capture routes stay listed until the browser-guard hook
-// matcher covers apex_capture; output_read is the output gateway's page reader.
+// (tools/call, `apex-tools-mcp.sh call`, apex_help). Capture routes stay listed (the browser-guard hook matcher
+// names apex_capture and each route); output_read is the output gateway's page reader.
 export const unlistedRoutes = new Set(Object.entries(preferredWorkflow)
   .filter(([leaf, router]) => router !== "apex_capture" && leaf !== "output_read").map(([leaf]) => leaf));
 

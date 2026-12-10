@@ -12,8 +12,8 @@
 // float32: coordinates run to ~7 km and quantising cracks the road ribbon.
 // 4369 and 771 are EXACT divisors of 65535, so a whole id round-trips bit for bit (FLAG cloth-wave keys on id 15
 // and its fraction; an ASPHALT 16 decoding as 15.99998 would ripple). 4.0 or 16.0 would NOT. Headroom measured
-// over all circuits and cars: colours reach 3.4 (ceiling 15.0), material ids reach 33 (ceiling 85.0; 0-16
-// procedural track materials, 20-33 car surfaces). Both clamp rather than wrap, so overflow saturates visibly.
+// over all circuits and cars: colours reach 3.4 (ceiling 15.0); material ids reach 85 = the ceiling (0-16 track,
+// 20-44 and 60-85 car surfaces/finishes). qm() clamps, so CarMaterials throws on a table id past MAT_SCALE.
 const VertexPack = (function () {
   const COL_SCALE = 15.0, COL_Q = 4369;     // 65535 / 15
   const MAT_SCALE = 85.0, MAT_Q = 771;      // 65535 / 85

@@ -236,3 +236,27 @@ test("next-era impact preview preserves inventory and active legality with resol
     assert.equal(change.replacement, resolved.setup[cat.id]); assert.equal(change.cost, 0);
   }
 });
+
+test("bannedIds result is read-only: mutating it cannot change the next result (#10291 C2)", () => {
+  const { Regulations } = load();
+  const first = Regulations.bannedIds("powertrain");
+  const before = [...first].sort();
+  assert.ok(before.length > 0);
+  const victim = before[0];
+  assert.throws(() => first.delete(victim), { name: "TypeError" });
+  assert.throws(() => first.add("not-a-part"), { name: "TypeError" });
+  assert.throws(() => first.clear(), { name: "TypeError" });
+  assert.deepEqual([...Regulations.bannedIds("powertrain")].sort(), before);
+  assert.equal(Regulations.isLegal(victim, "powertrain"), false);
+  const open = Regulations.bannedIds("open");
+  assert.throws(() => open.add("x"), { name: "TypeError" });
+  assert.equal(Regulations.bannedIds("open").size, 0);
+});
+
+test("the open era's empty ban set is cached: two calls return the same object (#10291 C1)", () => {
+  const { Regulations } = load();
+  const a = Regulations.bannedIds("open");
+  assert.equal(a.size, 0);
+  assert.strictEqual(Regulations.bannedIds("open"), a);
+  assert.strictEqual(Regulations.bannedIds("powertrain"), Regulations.bannedIds("powertrain"));
+});

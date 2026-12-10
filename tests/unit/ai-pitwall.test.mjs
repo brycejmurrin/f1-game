@@ -75,3 +75,13 @@ test("a player replan on the wrong tread leaves the plan alone", () => {
   assert.equal(W.replan(c, world({ persona: "player", wantTread: 2 })), false);
   assert.equal(c.pitPlan.stops, before);
 });
+
+// #10145 m1: the per-tick scratch record is born with every field think() writes, so the first call adds none.
+test("the pit-call scratch keeps its key shape across the first think", () => {
+  const fresh = load();
+  const ctx = fresh._t.pitCtx;
+  const before = Object.keys(ctx).join(",");
+  fresh.think(car({ tyre: { tread: 0, code: "M" } }), world({ wantTread: 2, wetness: 0.6, treadLapsLeft: 6 }));
+  assert.equal(Object.keys(ctx).join(","), before);
+  assert.ok(Object.hasOwn(ctx, "treadGain") && Object.hasOwn(ctx, "treadLapsLeft"));
+});

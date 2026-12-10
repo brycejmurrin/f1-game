@@ -382,7 +382,7 @@ circuit **id** (`"monza"`) or its index in `Tracks.LIST`. `timeOfDay` is stored
 raw (an unknown string only becomes `"default"` when `setTimeOfDay()` later
 coerces it), and accepts any of
 `"dawn" | "day" | "dusk" | "night" | "default"` (default uses the circuit's own
-setting); `weather` is `"dry" | "wet" | "rain" | "overcast" | "fog"` (`"wet"` =
+setting); `weather` is `"dry" | "wet" | "rain" | "overcast" | "fog" | "storm"` (`"wet"` =
 damp road no rain; `"rain"` = wet road + falling rain). `opts.laps` (integer > 0)
 sets the race distance for this session instead of the game default — the
 AI draws its tyre compound from the distance at grid-up, so a strategy
@@ -407,7 +407,7 @@ Load a circuit and start a **Time Trial** session (solo, no AI, `timeTrial: true
 Same `trackRef` and `timeOfDay` semantics as `race()`. Use this instead of `race()`
 when testing TT-specific behaviour (ghost delta, TT results, sector splits).
 
-### `info() → {state, track, n, total, timeTrial, seasonMode, raceQuali, lapsTarget, sectors, turns, warming, liveTicks}`
+### `info() → {state, track, n, total, timeTrial, seasonMode, flow, session, career, practice, duel, raceQuali, raceGrid, lapsTarget, sectors, turns, warming, liveTicks}`
 Snapshot of state: `state` is the state-machine value
 (`menu｜count｜race｜results`), `track` the loaded circuit id, `n` the
 sample count, `total` the lap length (m). `timeTrial` and `seasonMode` reflect the
@@ -488,7 +488,8 @@ wrong-way / spin / rescue tests. Position and progress are unchanged.
 ### `sky(frac, lateral?) → {s, total} | false`
 Like `park()`, but tilts the camera toward the horizon so sky/clouds are clearly
 visible. Eye 3.5 m up, target 20 m ahead and 34 m higher (~58° up) so the horizon
-drops to the lower third and the frame fills with sky. The override is set through `G.agentCtl.setSkyOverride`; `snapCam` wraps `G.agentCtl.snapCam`.
+drops to the lower third and the frame fills with sky. The override is set through `G.agentCtl.setSkyOverride`, and `sky()` clears `G.dbgCam` first so a live
+`view()`/`orbit()` free-cam cannot mask it.
 
 ### `snapCam(paint?) → void`  — **call this after `jump()`/`park()`, before the screenshot**
 Instantly snap the **player camera mode** (chase, cockpit, …) to its vantage (no
@@ -506,7 +507,7 @@ current position, not the mode's framing. Waiting longer is not a reliable fix �
 the car, cockpit ≈ 0.36 m, hood ≈ 0.58 m.
 
 **Do NOT call it after `orbit()`/`view()`/`dolly()`/`eyeAt()`/`roadside()`/
-`cinematic()`/`sky()`/`previewCam()`.** Every one of those sets `G.dbgCam`, a
+`cinematic()`/`previewCam()`.** Every one of those sets `G.dbgCam`, a
 free-cam override; `snapCam()` unconditionally does `G.dbgCam = null` first, so
 calling it right after one of them **cancels the positioning you just set** and
 silently falls back to whatever the player camera mode was — read the frame back
@@ -519,7 +520,8 @@ landed at different points in the chase-cam's own spring-back after each
 `snapCam()` silently discarded the orbit. The fix is to never call `snapCam()`
 after a free-cam hook — those hooks already position instantly, no easing to
 settle. Only call `snapCam()` when you want the ordinary player camera back
-(after `camera(mode)`, or to end a debug-cam session).
+(after `camera(mode)`, or to end a debug-cam session). `sky()` is not a free-cam hook: it
+clears `G.dbgCam` and snaps the camera onto its own sky override, so it needs no `snapCam()` either.
 
 Note `park()` places the car on the centreline with heading == the road tangent —
 the one pose where every camera rig coincides. It is the right hook for a clean
@@ -696,7 +698,8 @@ whatever object happened to sit in the guessed frame.
 ### `camTune(mode?, obj?) → {…} | false`
 The **CAMERA TUNER**'s per-camera-mode framing offsets (`js/camera/offsets.js`) —
 the camera counterpart of `lightTune()`. Six geometric knobs per mode default to
-`0` = the framing `js/camera/vantage.js` ships; `cornerLead` ships at **0.54**:
+`0` = the framing `js/camera/vantage.js` ships; `cornerLead` ships at **0.54** and `cornerHang` at **1**,
+so a mode resolves eight values:
 
 | knob | unit | effect |
 |---|---|---|
@@ -706,7 +709,8 @@ the camera counterpart of `lightTune()`. Six geometric knobs per mode default to
 | `pitch` | ° | tilt the aim up (+) / down (−) |
 | `yaw` | ° | pan the aim right (+) / left (−) |
 | `fov` | ° | widen (+) / tighten (−) on top of the mode's own speed-scaled FOV |
-| `cornerLead` | 0–1 | **chase/far only** — blend the rig toward the classic road-frame chase so the camera leads/swings INTO corners. **Ships at 0.54**, which is also its registry default; 0 = locked flat behind the car; 1 = the old corner-following chase. Unlike the six geometric knobs it is an ABSOLUTE blend, not an offset, so its default is not 0. Purely visual; never touches the car |
+| `cornerLead` | 0–1 | **chase, far and drone** — blend the rig toward the classic road-frame chase so the camera leads/swings INTO corners. **Ships at 0.54** on chase/far, which is also its registry default; drone ships its own look-ahead (~0.55) while unset; 0 = locked flat behind the car; 1 = the old corner-following chase. Unlike the six geometric knobs it is an ABSOLUTE blend, not an offset, so its default is not 0. Purely visual; never touches the car |
+| `cornerHang` | 0–2 | **chase, drift, reverse, overhead, heli, side, cinematic, drone** — a scale on how far the camera steps to the outside of a bend: 1 = the shipped hang (its registry default), 0 = holds the line, 2 = twice the move. A scale, not a metre offset, so its default is not 0; `CamTune.apply()` does not read it, `vantage.js` multiplies it into that camera's hang. Purely visual |
 
 Translation knobs move the eye only, then `pitch`/`yaw` rotate the aim about it,
 so the car can't fall out of frame. Values are stored **per mode** (a tuned
@@ -729,7 +733,7 @@ __apex.camTune();                                  // → {defs:[{id,min,max,def
 // Every knob resolved, defaults filled in — so cornerLead reads the shipped
 // 0.54, not 0. Compare against each knob's `def` from defs[] to tell an
 // untouched knob from one deliberately tuned to its default's value.
-__apex.camTune("chase");                           // → {height:0, dist:0, side:0, pitch:0, yaw:0, fov:0, cornerLead:0.54}
+__apex.camTune("chase");                           // → {height:0, dist:0, side:0, pitch:0, yaw:0, fov:0, cornerLead:0.54, cornerHang:1}
 __apex.camTune("chase", { height: 0.6, dist: 2, fov: -4 });   // apply + persist + re-snap
 __apex.camTune("chase", null);                     // reset this camera to shipped framing
 ```
@@ -981,7 +985,7 @@ __apex.lightTune({ wetness: -0.05 });  // back to the weather-driven ramp
 ### `lightCopy(arg?) → {ok, mode, tracks, changed, undo, …}`
 The tuner's **COPY ALL**, headless. Takes the profile for the conditions on
 screen and writes it into **every other track at the same time-of-day and
-weather** — the 39-circuit version of what the panel's two chips do.
+weather** — the whole-calendar version of what the panel's two chips do.
 
 | call | what lands on the other tracks |
 |---|---|
@@ -996,7 +1000,7 @@ ask for `"look"`; `error:"no-track"` means no circuit is loaded.
 ```js
 await __apex.race("bahrain"); __apex.setTimeOfDay("dusk"); __apex.weather("wet");
 __apex.lightTune({ ssrWetMul: 1.4 });
-const r = __apex.lightCopy();     // → { ok:true, mode:"edits", tracks:39, changed:39, undo:{…} }
+const r = __apex.lightCopy();     // → { ok:true, mode:"edits", tracks:<every other circuit>, changed, undo:{…} }
 __apex.lightCopy({ undo: r.undo });        // …never mind
 ```
 
@@ -1519,7 +1523,7 @@ thrown, and `broken` names the exception (`"QuotaExceededError"`,
 tab of this origin has written `apex26.*` keys during this session, which is the
 one condition under which a save can be overwritten from outside. `mirror` is
 the IndexedDB write-through for career/season keys
-(`{supported, restored, flushed, failed, pending}`): `restored` counts keys
+(`{supported, restored, flushed, failed, pending, inFlight}`): `restored` counts keys
 that localStorage had lost and the mirror put back at boot.
 
 This needs a hook of its own because **the failure is otherwise invisible from
@@ -1854,8 +1858,10 @@ cannot silently fall behind the code.
 
 ### `carAt(idx?) → {id, driverId, isPlayer, team, x, speed, prog, s, lap, finished, finishT, contactT, wrongWay, rescueT, otArmed, otEnabled, xArmed, …} | null`
 Detailed telemetry for one car by index (from the `cars()` list). Called with no
-argument returns **the player** — note that `carAt(0)` is `cars[0]`, which is an
-AI car, so a probe that means "me" must pass no argument. Returns `null` for an
+argument returns **the player** — note that `carAt(0)` is `cars[0]`, the first car
+of the first team in roster order, which is an AI car unless the player drives that
+team (the default team is index 2, `js/game.js` `teamIdx`), so a probe that means
+"me" must pass no argument. Returns `null` for an
 out-of-range index. Extends `cars()` with fields not worth fetching for the whole
 field: `team`, `finished`, `finishT` (finish timestamp), `contactT` (contact
 timer), `wrongWay`, `rescueT`.
@@ -2365,7 +2371,7 @@ inherit one another's end state.
 ```
 
 The tuner independently lands on the shipped sensitivity/dead-zone defaults
-(36° / 2.4°), validating them; smoothing it judges only once **hand tremor** is
+(36° / 2.5°), validating them; smoothing it judges only once **hand tremor** is
 modelled (below).
 
 ### Emulated tilt — `__apex.tiltSim`
@@ -2943,12 +2949,14 @@ loaded.
 | `sector` | Active sector (1, 2, or 3) |
 | `sectorElapsed` | Seconds spent in the current sector so far |
 
-### `sectorState() → {idx, elapsed, bests, last} | null`
+### `sectorState() → {idx, elapsed, bests, last, fieldBest} | null`
 Live S1/S2/S3 timing. Boundaries come from the def's curated `sectors` via
 `sectorAt` (equal thirds only if a track has no `sectors` table). `idx` = current
 sector (0–2). `elapsed` = seconds into it. `bests[i]` = personal-best for sector i
 (`null` until that sector is completed with `lap ≥ 1` — formation-lap S3 is not
-recorded). `last[i]` = most recent completed time for sector i.
+recorded). `last[i]` = most recent completed time for sector i. `fieldBest[i]` =
+the whole field's best for sector i (`null` until set) — the timing screen's and
+the overlay's purple test.
 
 ```js
 const s = __apex.sectorState();
@@ -3046,7 +3054,8 @@ painted lane edge.
 | `side` | Which way "in" is: `+1` right (where `js/track/tracks.js` places the pit building), `-1` left. Overridable per circuit via `def.pitZone.side` |
 | `lane` | The four numbers the lit shaders paint the lane from, exactly as the frame carries them: `[entry s, window length, side, lap length]`. **`null` means no lane is armed and nothing is painted** — the first thing to check when the lane is invisible |
 | `laneEdgeX` | Where the painted boundary sits laterally at a nominal 7 m half-width. The real line is at `(hw − 3.2) × side`, so it tracks the road's actual width |
-| `inLaneLat` | This car is laterally IN the painted strip. DIFFERENT from `inLane`, and the difference is the one that bites: `inLane` is the state machine, this is the position, and **a stop that will not latch is always this one**. `false` outside the window |
+| `inLaneLat` | This car is laterally IN the painted strip. DIFFERENT from `inLane`: `inLane` is the state machine, this is the position. `false` outside the window |
+| `inBoxLat` | This car is laterally IN THE BOX: the working lane (on a painted lane, the same as `inLaneLat`). **A stop that will not latch fails `boxSquare`** (`js/race/pit-lane.js`), the service latch, which asks this first and then, for the player, square on its own box; read this one before blaming the state machine. `false` outside the window |
 | `laneX` | The lane's centre at THIS car's arc position — the number to aim at. `null` outside the window. Use it rather than a literal: the pit-window half-width runs 4.93 m (Monaco) to 8.0 m (Spa), so the lane centre moves over three metres across the calendar |
 
 **The lane is a STATE, and also a PLACE TO STOP.** Since the 2026-09 redesign
@@ -3064,7 +3073,7 @@ an unarmed car never sees a speed cap, and a car beached off the road never
 reads as pitting. The BOX additionally requires being in the lane: an AI is
 steered there, and a player is not (the lane is driven, so the car is never
 taken off you) — which means **a player who halts on the racing line is not
-serviced**, and `pit().inLaneLat` is how you see why.
+serviced**, and `pit().inBoxLat` (the reachable half of the `boxSquare` latch) is how you see why.
 
 **Pit loss is still emergent**: window length over the limit, against racing the
 same stretch, plus the stop. That is the property that made the driveable lane
@@ -3112,7 +3121,7 @@ held); `rect` the frame's box as canvas fractions `[x, y, w, h]`, top-left
 origin; `cars` the rivals drawn last pass; `drawn` the passes run; `cam` the
 camera id; `quality` the rung of the ladder the last pass used — `full` (a
 healthy desktop), `lite` (a phone or governor tier 1: no instanced prop
-batches, glass or water, a 180 m radius, rivals within 140 m, a 60% target,
+batches, glass or water, a 120 m radius, rivals within 120 m, a 60% target,
 every frame), `low` (tier 2-3: half rate, 50%), `min` (tier 4+, e.g.
 GRAPHICS: LOW: a third of the rate, 40%); `lite` is true for all but `full`; `backend` is `gfx.mirrorState()` — `{ready, dead, w, h, hdr,
 renders, composites, glass, rect}`, the backend's OWN count of mirror passes rendered,
@@ -3248,9 +3257,10 @@ __apex.tyres({ field: true });             // the same record for all 20 cars
 __apex.tyres({ fit: "hard" });             // change sets as a pit stop does (writes the stint log)
 ```
 
-### `fieldState() → [{pos, id, name, code, team, isPlayer, lap, frac, speed, gap, finished, finishT}, …] | null`
+### `fieldState() → [{pos, id, name, code, team, isPlayer, lap, frac, speed, gap, finished, finishT, retired, dnf}, …] | null`
 Full field snapshot sorted by race position (leader first). `gap` is the
-arc-progress distance (m) behind the leader.
+arc-progress distance (m) behind the leader. `retired` is a boolean and `dnf` the
+car's retirement record (`null` while it runs).
 
 ```js
 const field = __apex.fieldState();
@@ -3303,8 +3313,9 @@ point.
 
 ## URL parameters (registry)
 
-Every query parameter the shipped build reads at boot (`rg -n 'location\.search' js index.html`; hand-kept,
-2026-10-10, R3-ARCHITECTURE-15). Most also have an `apex26.*` localStorage twin; the URL wins for that page
+Every query parameter the shipped build reads at boot (`rg -n 'location\.search' js index.html`; R3-ARCHITECTURE-15).
+`tests/unit/debug-hooks-query-params.test.mjs` fails when a `URLSearchParams(…).get/has("…")` or `/[?&]name=/`
+reader in `js/` has no row here, so add the row with the reader. Most also have an `apex26.*` localStorage twin; the URL wins for that page
 load and is not saved. Add a row when you add a reader.
 
 <!-- GENERATED: flags-table -->
@@ -3331,6 +3342,22 @@ Central bool/string toggles also live in `js/core/dev-flags.js` (`DevFlags.get(n
 |---|---|---|
 | `log=<scope>:<level>` (repeatable) | `js/core/log.js` | per-scope log level, as `__apex.logLevel()` (§Telemetry & diagnostics) |
 | `seed=<n>` | `js/game.js` | fixed sim seed for the session (§Physics control) |
+| `go=<door>` | `js/ui/deep-link.js` | installed-icon shortcut (`manifest.json` `shortcuts`): opens a title door — `race`, `daily`, `nextgp`, `garage`, `thumbs` — then drops the param (`thumbs` keeps it) |
+| `settings=appearance` | `js/ui/platform-session.js` | opens SETTINGS on its Appearance page, then drops the param |
+| `arrange=<screen>`, `prepare=1` | `js/ui/screen-regions.js`, `js/ui/companion-return.js` | opens the appearance arranger on that screen (`broadcast` by default; `pair` with `prepare=1`) and shows the companion-return link |
+| `tv=<1\|0>` | `js/input/bindings.js` | TV-remote mode (Fire TV) on or off, over the user-agent guess; persists in `apex26.tv` |
+| `scale`, `rows`, `side`, `chroma`, `demo`, `only` | `js/overlay/render.js` | the broadcast overlay page (`overlay.html`, not the game): size 0.5–2, tower rows, `left`/`right`, a `green`/`blue`/`magenta` key colour, `demo=1`, `only=captions` |
+| `lang=<code>` | `js/core/i18n.js` | UI language for this load, over the stored choice |
+| `lab=<name>[,<name>…]` | `js/render/three/tlx.js`, `tsl-post.js`, `tsl-aa.js`, `tlx-post.js`, `js/render/shared/inst-cells.js`, `js/track/build-client.js`, `js/game.js`, `js/audio/engine.js`, `rivals.js` | comma list of opt-in experiment levers (D-027: every `?lab=` ships OFF); each reader names its own, e.g. `tlxLite`, `aiLod`, `qualiPacedBuild`, `noAudioIdle`. URL only |
+| `visorblend=<add\|over>` | `js/fx/visor-optics.js` | forces the HELMET visor's composite arm (WebGPU defaults to `add`, everything else `over`) for a device A/B |
+| `visorbeams=<level\|factor\|percent>` | `js/camera/cockpit-opts.js` | VISOR BEAMS: a level word (`off`/`light`/`medium`/`strong`), a factor up to 2, or a percent above 2 (`160`); twin `apex26.helmetVisorBeams` |
+| `helmetshake=<preset\|percent>` | `js/camera/cockpit-opts.js` | HELMET shake: `normal`/`medium`/`soft`/`off` or a percent (max 150); twin `apex26.helmetShake` |
+| `garageMood=<id>` | `js/garage/scene.js` | garage lighting mood; twin `apex26.garageMood` |
+| `garageLook=<id>` | `js/garage/scene-prims.js` | garage look (`LOOKS` id, default `flood`); twin `apex26.garageLook` |
+| `bridge=<issue>` (with `apex=1`) | `js/agent/bridge-link.js`, `js/agent/apex-bridge.js` | links the page to the phone bridge's GitHub issue (skill `phone-bridge`) |
+| `gpuCapture=<spector\|lint\|0>` | `js/agent/apex-gpu-capture.js` | GPU frame capture tool; remembered as `apex26.gpuCapture`, `0` clears |
+| `stallwatch=<1\|0>` | `js/perf/loop-health.js` | forces the loop stall watcher on or off; twin `apex26.stallWatch` |
+| `inspector=<1\|0>` | `js/perf/three-inspector.js` | three.js inspector overlay on or off (remembered as `apex26.inspector`; default on only on dev hosts) |
 | `apex`, `debug`, `report` | `js/core/lazy-bundles.js` | load the lazy agent bundle (`__apex`) on a normal page; also `apex26.devApi="1"` or `navigator.webdriver` |
 | `metricsPage`, `metricsLog`, `metricsLvl`, `metricsPos`, `metricsSize` | `js/perf/metrics-overlay.js` | METRICS overlay page / log filter / level / side / size (`metrics` on/off is in the generated table above) |
 | `carsmooth=<1\|team id\|0>` | `js/car/car-shade.js` | smoothed car body meshes: every car (`1`/`all`, the default), one team's (`mclaren`) or none (`0`/`off`); twin `apex26.carSmooth` |
@@ -3343,8 +3370,8 @@ Central bool/string toggles also live in `js/core/dev-flags.js` (`DevFlags.get(n
 | `b=<build>` | `index.html` (shell) | cache-buster the version guard appends when it reloads onto a new build; stripped from the address bar at boot |
 | `code`, `state`, `error` | `js/audio/spotify.js` | the Spotify OAuth redirect's answer, consumed once |
 
-Hand-set store flags with no UI writer: `apex26.wind` (`"real"` default | `"off"`) — WIND (`js/race/wind.js`, read once at
-boot by `js/game.js`); `"off"` is calm air and a true physics no-op, the test fixtures' pin (as `apex26.tyreWear` is).
+Store flag also written by a UI row: `apex26.wind` (`"real"` default | `"off"`) — WIND (`js/race/wind.js`, read once at
+boot by `js/game.js`); the RACE SETTINGS WIND row (`rs-wind`, `js/race/race-settings.js`) writes it when stepped, so a test that seeds the key must not step that row; `"off"` is calm air and a true physics no-op, the test fixtures' pin (as `apex26.tyreWear` is).
 `Wind.state()` reads the live wind (direction, km/h, gust).
 
 ## Misc
@@ -3476,12 +3503,14 @@ __apex.govHold();          // {tierHold:true, tier:0, autoTier:0, autoShed:0}
 ```
 
 ### `spatialUpscale(v?) → {on, active, scale, available}`
-GLX SGSR1 spatial-upscale spike (`docs/research/UPSCALING-2026-09.md` §6). Flag
+SGSR1 spatial upscale on GLX, WGX and TLX (`docs/research/UPSCALING-2026-09.md` §6-7). Flag
 **OFF by default**. No arg: report. `0`/`1`/`true`/`false` writes
 `localStorage apex26.spatialUpscale` (or use `?upscale=1` at boot). `active` is
 true only when the flag is on **and** `renderScale < ~1` **and** the SGSR
-program linked — at scale 1.0 the pass is pure waste. `available:false` on
-WGX/TLX (not in this spike). Does not change the DOM HUD; only the 3D canvas
+program linked — at scale 1.0 the pass is pure waste. `available` is true on
+all three backends (each implements `setSpatialUpscale`/`getSpatialUpscale`),
+so the A/B runs on TLX WebGPU too; it reads false only on a backend without
+them. WGX adds `gather`. Does not change the DOM HUD; only the 3D canvas
 present path.
 ```js
 __apex.spatialUpscale();     // { on, active, scale, available }
@@ -4251,7 +4280,7 @@ carries a **metric index** so nothing is measured off the characters:
 __apex.carView({ team: "ferrari" })
 // { team:{id,name,engine,tier,colors,stats,drivers},
 //   parts:{ budget, spent, remaining,
-//           chosen:[{category,option,optionLabel,cost,desc,tier,supplier}] ×8,
+//           chosen:[{category,option,optionLabel,cost,desc,tier,supplier}] ×12,
 //           mods:{speed,accel,cornering,braking} },
 //   chassis:{ style:{noseTipZ,noseSlim,noseDroop,airbox,fin,mirror,inlet},
 //             bespokeSilhouette, axles, stations },
@@ -5604,7 +5633,7 @@ WebArena <https://webarena.dev/static/paper.pdf>
 Copy-paste blocks for debugging the **real, deployed** game from a browser
 console, plus the browser gotchas that make console work fail in confusing ways.
 
-### Why bother, when there are 1,218 test files (2026-10-26: 170 Playwright specs, 1,038 unit files, 10 others)
+### Why bother, when there is a whole test suite
 
 The Playwright suite is better at regression. The console is the only thing that
 can reach four situations the suite **structurally cannot**:
@@ -5790,7 +5819,9 @@ load in `js/render/renderer-boot.js`. It can only **raise** the default 15 s
 per-step cap for XR probe / backend script / `Gfx.create` (never lower it); values
 above 60 s are clamped. Software-GL CI and specs that measure TLX boot (e.g.
 `track-switch-memory.spec.js`) set `45000` by hand when SwiftShader needs longer
-than 15 s. There is no in-game writer. Set it before reloading.
+than 15 s. There is no in-game writer. Set it before reloading. The same key also raises
+`BOOT_STEP_MAX_MS`, the hard stop on an idle-windowed step (default 60 s, raised up to
+120 s).
 
 On TLX, `window.scene`, `camera`, `renderer` and `THREE` are published on boot
 (look for the `[TLX] … exposed` console line), so the extension finds the scene
@@ -5812,7 +5843,7 @@ pass, main and mirror) is on by default. `__tlx.roadSplit(false)` draws the whol
 lap from the next frame and stores `apex26.tlxRoadSplit = "0"`, so a reload (a
 phone A/B, say) keeps it; `__tlx.roadSplit(true)` removes the key, and
 `__tlx.roadSplit()` reads the state. The picture is identical either way (0 px on one
-frozen frame, `scratch/h15/split-pix.mjs`); only the triangle count changes.
+frozen frame); only the triangle count changes.
 
 The manual TLX sharpening-limit prototype uses `apex26.tlxSharpenLimit`: set
 `localStorage.setItem("apex26.tlxSharpenLimit", "1")` and reload to enable it.
