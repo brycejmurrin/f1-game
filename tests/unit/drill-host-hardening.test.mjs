@@ -231,3 +231,21 @@ test("#10640 L6: every sim drill's teardown runs each step even when another thr
     }
   }
 });
+
+test("#10640 L1: a throwing setPracticeGoal in restore still runs the stage undo and the quit tail", () => {
+  const { ctx, probe, G } = simHost();
+  const host = ctx.DrillRegistry.create(G, { retry() {}, setDirtyAir() {}, reopenLesson() {} });
+  G.state = "menu";
+  assert.equal(host.launch("vsc"), true);
+  G.state = "count";
+  assert.equal(host.active().begin(), true);
+  ctx.SimDrill.panel({ title: "BOX OR STAY", lines: [] });
+  assert.notEqual(ctx.SimDrill.shown(), null);
+  probe.boom = "goal";
+  assert.throws(() => host.end("quit"), /goal broke/);
+  assert.deepEqual(probe.hits, ["goal", "hide", "cancel", "caution", "freeze", "unwear", "keepFlow"],
+    "the drill's undo (freeze(false), the hold, the card, the wear) and keepFlow ran after the throw");
+  assert.equal(ctx.SimDrill.shown(), null, "no card outlives the drill");
+  assert.equal(G.raceTyreWear, "off");
+  assert.equal(host.active(), null);
+});
