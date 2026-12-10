@@ -298,6 +298,9 @@
         if (derived) lightingChanged = true;
       }
     };
+    // Sky size knobs scale smoothstep edges/radii: floor at 1e-3 like WGSL and
+    // GLX (GLXPost.skySize) so 0 or a negative never makes a degenerate edge (#10308).
+    const skySize = (v) => Math.max(v !== undefined ? v : 1, 1e-3);
     const s1 = (u, v, def) => {
       const next = v !== undefined ? v : def;
       if (u.value !== next) { u.value = next; lightingChanged = true; }
@@ -665,10 +668,10 @@
       s1(U.mieScatter, sky.mieScatter, 1);
       s1(U.cloudSilver, sky.cloudSilver, 1);
       s1(U.coronaAureole, sky.coronaAureole, 1);
-      s1(U.sunDiscSize, sky.sunDiscSize, 1);
-      U.starSize.value = sky.starSize !== undefined ? sky.starSize : 1;
+      s1(U.sunDiscSize, skySize(sky.sunDiscSize), 1);
+      U.starSize.value = skySize(sky.starSize);
       U.starTwinkle.value = sky.starTwinkle !== undefined ? sky.starTwinkle : 1;
-      U.moonDiscSize.value = sky.moonDiscSize !== undefined ? sky.moonDiscSize : 1;
+      U.moonDiscSize.value = skySize(sky.moonDiscSize);
       U.moonHalo.value = sky.moonHalo !== undefined ? sky.moonHalo : 1;
       U.sunCorona.value = sky.sunCorona !== undefined ? sky.sunCorona : 1;
       s1(U.sunSquash, sky.sunSquash, 1);

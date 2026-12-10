@@ -5166,10 +5166,10 @@ test("GLX present reuses scratch vectors and skip-equals grade", () => {
   h.GLX.begin(h.frame()); h.GLX.present(opts);
   h.reset();
   h.GLX.begin(h.frame()); h.GLX.present(opts);
-  assert.equal(h.count("uniform3f", (a) => a[0].name === "uGradeShadow"), 0, "an unchanged split-tone grade is not re-uploaded");
+  assert.equal(h.count("uniform3fv", (a) => a[0].name === "uGradeShadow"), 0, "an unchanged split-tone grade is not re-uploaded");
   h.reset();
   h.GLX.begin(h.frame()); h.GLX.present({ grade: { shadow: [0.8, 0.95, 1.0], hi: [1, 1, 1], str: 0.3 } });
-  assert.equal(h.count("uniform3f", (a) => a[0].name === "uGradeShadow"), 1, "a changed grade uploads once");
+  assert.equal(h.count("uniform3fv", (a) => a[0].name === "uGradeShadow"), 1, "a changed grade uploads once");
   const post = code("js/render/glx/post.js");
   assert.match(post, /\b_ONE3\s*=\s*\[\s*1\s*,\s*1\s*,\s*1\s*\]/, "neutral grade / sunColor fallback must not allocate [1,1,1] per frame");
   assert.match(post, /\b_NEGZ\s*=\s*\[\s*0\s*,\s*0\s*,\s*-1\s*\]/, "sunVS fallback must not allocate [0,0,-1] per frame");
