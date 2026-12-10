@@ -604,14 +604,15 @@ function restartTTRecorders() {
   }
 }
 
+function penWire(c) { return { pen: c.penalty || 0, pw: c.penaltyWhy || undefined }; }   // the owner's penalty ledger rides its LAP: the host never charges a remote car (#10267)
 // Finish-dependent effects wait for all motion owners' crossing timestamps.
 // Lap clocks, bests and recorders still update immediately inside updateCar.
 function onCarLineFinish(c, cross) {
   if (RaceControl.deferLine(c, cross, c.s, onCarLineFinish)) return;
   if ((cross.lapValid || cross.flagged) && c.local && netPlay.active()) {
     netPlay.reportLap(cross.lapValid
-      ? { lap: c.lap, time: cross.lapDone, best: isFinite(c.best) ? c.best : null, code: c.code, fin: cross.flagged ? c.finishT : undefined }
-      : { lap: c.lap, time: null, best: isFinite(c.best) ? c.best : null, code: c.code, fin: c.finishT, invalid: true });
+      ? { lap: c.lap, time: cross.lapDone, best: isFinite(c.best) ? c.best : null, code: c.code, fin: cross.flagged ? c.finishT : undefined, ...penWire(c) }
+      : { lap: c.lap, time: null, best: isFinite(c.best) ? c.best : null, code: c.code, fin: c.finishT, invalid: true, ...penWire(c) });
   }
   if (cross.flagged && c.isPlayer && !raceRadio.callsResult()) announce("FINISH!", 2, "race");
 }
@@ -638,7 +639,7 @@ function onIncidentLineCross(c, cross, newS) {
     // finish stamp is still authoritative and must reach the other peer; null
     // time/best keep the invalid lap out of timing comparisons.
     if (c.local && netPlay.active()) {
-      netPlay.reportLap({ lap: c.lap, time: null, best: null, code: c.code, fin: raceT, invalid: true });
+      netPlay.reportLap({ lap: c.lap, time: null, best: null, code: c.code, fin: raceT, invalid: true, ...penWire(c) });
     }
     if (c.isPlayer && !raceRadio.callsResult()) announce("FINISH!", 2, "race");
   }
@@ -711,8 +712,8 @@ function scPassCall(ev) {
   if (!ev || !player) return; Log.info("game", "Caution pass " + ev.type + " n=" + (ev.n || 0) + (ev.sec ? " pen=+" + ev.sec + "s" : "") + " lap=" + player.lap + " level=" + raceCtl.level); if (ev.type === "cleared") { announce("POSITION RETURNED — NO PENALTY", 1.5, "penalty-warn"); return; }
   if (ev.type === "warn") { announce("GIVE THE POSITION BACK" + (ev.n > 1 ? " — " + ev.n + " PLACES" : ""), 2.5, "penalty-warn", () => scWatch.info().owed > 0); return; }
   SportingRegs.addPenalty(player, "caution-pass", ev.sec, "overtaking under caution");
-  // Restart a running results countdown: the penalty may reorder the finish.
-  resultT = 0;
+  // Restart a running results countdown: the penalty may reorder the finish. A give-back charged at the flag missed the finishing LAP: resend the ledger (#10267).
+  resultT = 0; if (player.finished && player.local && netPlay.active()) netPlay.reportLap({ lap: player.lap, time: null, best: null, code: player.code, invalid: true, ...penWire(player) });
   announce("+" + ev.sec + "s PENALTY — OVERTAKING UNDER CAUTION", 3, "penalty-hit");
   if (soundOn) GameAudio.penalty();
 }

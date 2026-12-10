@@ -758,6 +758,13 @@ const NetPlay = (function () {
         CarFields.retire(fr.car, ret);
         fr.car._nFin = null; fr.car._nFinLap = null;
       }
+      // A TIME PENALTY is the owner's ledger too (#10267): the host never charges a remote car
+      // (updateCar returns before track limits; the SC and blue-flag watches tick the player only),
+      // so the owner reports its total (`pen`, lapRecord-bounded) and netOrder republishes it.
+      // Max-merge: a penalty only grows, and a jump-start fine the host also saw is in the owner's sum.
+      if (role === "host" && fr && Number.isFinite(d.pen) && d.pen > (fr.car.penalty || 0)) {
+        fr.car.penalty = d.pen; fr.car.penaltyWhy = d.pw || fr.car.penaltyWhy || null;
+      }
       // STAR RELAY: guests only hear the host, so without this guest B
       // never saw guest A's lap times (3+ players). Mirrors
       // broadcastStrategy: the host's checked copy, to everyone but the

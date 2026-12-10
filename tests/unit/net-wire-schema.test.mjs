@@ -200,6 +200,12 @@ test("hostile numbers: Infinity, NaN-making and huge values are refused or clamp
   assert.equal(frame("go", '{"revision":-1}').length, 0);
   const lap = frame("lap", `{"lap":3,"code":"${"x".repeat(200)}","blob":{"big":[1,2,3]}}`)[0].d;
   assert.deepEqual(Object.keys(lap), ["lap"], "LAP keeps only bounded scalars of its declared keys");
+  const pen = frame("lap", `{"lap":3,"pen":5,"pw":"track limits; ${"z".repeat(200)}"}`)[0].d;
+  assert.deepEqual([pen.pen, pen.pw.length], [5, 128], "LAP carries the owner's penalty total and a bounded reason (#10267)");
+  for (const bad of ["-1", "1e999", "601", '"5"', "null"]) {
+    const d = frame("lap", `{"lap":3,"pen":${bad},"pw":"x"}`)[0].d;
+    assert.deepEqual([d.pen, d.pw], [undefined, undefined], "a non-finite, negative, oversized or non-number pen is dropped: " + bad);
+  }
   const left = frame("left", '{"wire":"2","why":{"x":1},"evicted":"yes"}')[0].d;
   assert.deepEqual({ ...left }, {}, "LEFT drops a string wire, an object why and a non-true evicted");
   assert.equal(frame("result", '[{"d":"a:0","t":1},"junk"]').length, 0, "a RESULT row that is not an object refuses the sheet");
