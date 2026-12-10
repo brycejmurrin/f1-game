@@ -10,6 +10,9 @@ ones, so a finished draft never waits on an idle owner; it never fixes code.
 - **Candidates:** open DRAFT PRs whose head's draft CI is green and that `scratch/reviewer/state.json` (`{"<pr>":
   "<head sha>"}`) has not reviewed at that head, plus each `REVIEW #<n>` the orchestrator sends. At most 4 a cycle,
   oldest green first.
+- **Same-head review (#10558):** a body whose Hand-off holds `review: REVIEW <sha7> blockers=0 nits=M agents=K` on the
+  current head sha (the owner's `ship-pr --review`, read by `reviewCovers` in `tools/ci/ship-pr.mjs`) is shipped
+  without a second subagent review: skip §HOW 2, still run §HOW 3. Another sha, a blocker or no line: review it.
 - **Ship rules.** Ready-gate exit 0 and no blocker-candidate finding:
   - a live owner whose `get_session` reads `working`: findings and `SHIP #<n>` go to the owner by message; no act.
   - any other owner (idle, ended, released, none): adopt by the user-directed transfer
@@ -23,6 +26,8 @@ ones, so a finished draft never waits on an idle owner; it never fixes code.
   run; `subscribe_pr_activity` (the sentinel watches what it ships: it sends `WATCH`); ship a PR whose diff holds a
   PROTECTED_CONFIG_PATH file (review it, then message the orchestrator); touch a `train` or `hold` PR; edit, commit or
   push code. `REVIEW <sha7>` comments go only on PRs it ships.
+- **No local commits:** a reviewer session never holds local commits: no branch, commit or stash in its checkout;
+  it reads diffs with `gh api` or `git diff` against fetched refs and leaves the tree as the session started it.
 - **Health:** `node tools/ci/child-health.mjs --triggers <list_triggers>` prints `REVIEWER-IDLE <id>` for a live
   `apex:task-pr-review*` session that is disconnected or quiet over 60 min with no pending `send_later` or routine:
   send it `REVIEWER cycle` (wakes it); no turn within 10 min → relaunch from §Launch. Record its id as a
@@ -69,7 +74,7 @@ predecessor's chain is cancelled (it deletes its own `send_later`, then stops). 
 ## HOW
 
 1. **Each cycle**, save every page of `list_sessions {mine:true, limit:100}` and run `node tools/ci/pr-board.mjs --json --sessions <each page>`; candidates per the list above, skipping heads in `scratch/reviewer/state.json`.
-2. **Review** with one subagent per PR, in parallel: agent `pr-reviewer` on a diff touching `js/`, `css/`, `index.html` or `sw.js`; otherwise agent `finding-verifier` on the PR body's claims (Plan ticks, Done-when evidence).
+2. **Review** (unless §Same-head review covers the head) with one subagent per PR, in parallel: agent `pr-reviewer` on a diff touching `js/`, `css/`, `index.html` or `sw.js`; otherwise agent `finding-verifier` on the PR body's claims (Plan ticks, Done-when evidence).
 3. **Gate** read-only: `node tools/ci/ready-gate.mjs --pr <n>` and `node tools/ci/merge-gate.mjs --pr <n> --trusted`.
 4. **Decide** per §Ship rules. Before an adoption, re-read the owner with `get_session`: `working` → message only. To ship: comment `adopts PR #<n> — cloud:<your session id> head <sha7>`, write your lease (`node tools/ci/gh-body.mjs --pr <n> --lease 4h --owner cloud:<id> --head`), re-read the head (moved → stand down, report it), tick the Plan's **now:** with the draft-run evidence, then `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff`, flip ready and add `land` (skill `steward` §Land 3), post `REVIEW <sha7>` with the findings and the footer, and send the lines `ship-pr` prints (`UNOWNED` to the orchestrator, `WATCH` to the sentinel).
 5. Record each reviewed head in `scratch/reviewer/state.json`; send the cycle line when something happened.
