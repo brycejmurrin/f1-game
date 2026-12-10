@@ -233,10 +233,10 @@ env:
   # reopens an item after the trusted rows read it is re-gated instead of inheriting their pass; a Hand-off-only edit
   # changes nothing here. JS lines end at \n, \r, U+2028 and U+2029; `\b` is ASCII. merge-gate.test.mjs pins parity.
   PLAN_JQ: |
-    def plan_lines: [splits("\r|\n| | ")];
+    def plan_lines: [splits("\r|\n|\u2028|\u2029")];
     def plan_heading: test("^##[ \t]+Plan(?![A-Za-z0-9_])");
     def plan_any_item: test("^[ \t]*[-*][ \t]+\\[[ xX~]\\]");
-    def plan_trim: sub("^[\\s﻿]+"; "") | sub("[\\s﻿]+$"; "");
+    def plan_trim: sub("^[\\s\uFEFF]+"; "") | sub("[\\s\uFEFF]+$"; "");
     def plan_source:
       (.body // "" | tostring) as $raw
       | ([$raw | match("<!--\\s*CURSOR_AGENT_PR_BODY_BEGIN\\s*-->([\\s\\S]*?)<!--\\s*CURSOR_AGENT_PR_BODY_END\\s*-->"; "i")]
