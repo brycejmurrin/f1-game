@@ -6294,7 +6294,7 @@ test("TLX cube readback selects all six faces of attachment zero", async () => {
   const THREE = await import("../../vendor/three-0.187.0/three.webgpu.min.js");
   const renderer = new THREE.WebGPURenderer({ canvas: { width: 1, height: 1, style: {} } });
   const envRT = new THREE.CubeRenderTarget(1), ENV_SIZE = 1;
-  let _envCubeRead = false, _envCube = null;
+  let _envCubeRead = false, _envCube = null, _envCubeGen = 0;
   const post = { hdrOk: () => false }, seen = [];
   renderer.backend.copyTextureToBuffer = async (texture, x, y, w, h, face) => {
     assert.equal(texture, envRT.texture);
