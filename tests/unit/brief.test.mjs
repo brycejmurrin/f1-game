@@ -662,6 +662,8 @@ test("#10511 H5-1: a newer block from a non-Board login, and a malformed newest 
   assert.equal(run(["orchestrator"]).out[0], forged, "the owner's valid newer block routes");
   const rb = routableBlocks([fullBlock(owner, early), fullBlock(forged, late)], { authors: ["", "x"] });
   assert.deepEqual(rb.blocks.map((b) => b.session), [owner], "an unknown author (a saved file) is the caller's own input");
+  const noted = routableBlocks([fullBlock(owner, early).replace("triggers: trig_a", "triggers: FULL :34, LIGHT :04")]);
+  assert.deepEqual([noted.blocks.length, noted.skipped], [1, []], "a trigger note is no routing problem: the block stays in the chain");
 });
 
 test("#10511 H5-7: a Board over the page cap reads its newest pages and warns, never a silent cut", () => {

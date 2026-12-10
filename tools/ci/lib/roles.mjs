@@ -178,7 +178,10 @@ export function routableBlocks(texts, { authors = null, roles = null, logins = B
     const { blocks, problems } = parseOrchestratorBlocks([text], roles);
     if (blocks.length < fences) skipped.push(`comment ${i}: ${fences - blocks.length} unterminated \`\`\`orchestrator fence(s)`);
     for (const b of blocks) {
-      const own = problems.filter((p) => p.startsWith(`block ${b.index}:`)).map((p) => p.slice(p.indexOf(":") + 2));
+      // Only a routing field disqualifies: a hand-written `triggers: FULL` note (#1780 has six) keeps a retired
+      // orchestrator in the lineage chain (lineageOrchestrators, the retired-session redirect).
+      const own = problems.filter((p) => p.startsWith(`block ${b.index}:`)).map((p) => p.slice(p.indexOf(":") + 2))
+        .filter((p) => !/^(?:trigger |watch |lineage |env-role "[^"]*" is not a role)/.test(p));
       if (!b.session || !b.account || b.envRole !== "orchestrator") own.push("not a complete orchestrator record (session, account, env-role: orchestrator)");
       if (!Number.isFinite(Date.parse(b.at)) && !own.some((p) => p.startsWith("at ") || p === "missing at:")) own.push(`at "${b.at}" is not a timestamp`);
       if (own.length) skipped.push(`comment ${i}: block ${b.session || "?"} skipped: ${own.join("; ")}`);
