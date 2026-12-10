@@ -17,7 +17,10 @@
     country: "USA",
     night: false,
     theme: "green",
-    lengthKm: 5.4,
+    // 3.377 mi = 5.435 km: the published length of the 1971–74 GP course with the
+    // Boot (Watkins Glen International track history; also the 1975–80 Inner Loop
+    // layout). Within 0.4 % of the 5454 m `path.len` below.
+    lengthKm: 5.435,
     gpLaps: 59,  // 1971–74 United States GPs on the Boot layout with uninterrupted Esses.
     tyreSeverity: 1.02,  // Historic US permanent; near-neutral
     baseHW: 7.5,
