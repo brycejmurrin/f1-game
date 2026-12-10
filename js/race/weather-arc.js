@@ -94,7 +94,7 @@ const WeatherArc = (function () {
 
   // ── Drying line (#1627) — a lateral field on top of the along-lap wetness ──
   // SURFACE channel (docs/PHYSICS.md): the groove is where traffic has worn the rubber in, a fixed smooth
-  // wander about the centreline hashed from the lap fraction alone — no curvature, no racing-line read — and only a live arc has one (static weather, the characterization pins, is one even wetness) —
+  // wander about the centreline hashed from the lap fraction alone — no curvature, no racing-line read —
   // so every car at the same (s, x) and every peer sees the same water. Only a live arc has a line: a static
   // weather (the characterization pins) is one even wetness. It dries first (up to DRYLINE_K of
   // the wetness) when the road is part-dry; a soaked (1) or bone-dry (0) road has no line.
