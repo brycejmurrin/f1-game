@@ -60,6 +60,9 @@ function loadRaw(id, root, manifest) {
 }
 
 function pickMeta(raw) {
+  if (!Number.isFinite(raw.lengthKm) || raw.lengthKm <= 0) {
+    throw new Error(`gen-circuit-meta: ${raw.id}: lengthKm must be a positive finite number`);
+  }
   const out = {};
   for (const k of META_KEYS) {
     if (raw[k] !== undefined) out[k] = raw[k];
