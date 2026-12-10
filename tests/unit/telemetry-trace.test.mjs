@@ -1270,3 +1270,53 @@ test("toggling back from Track View repaints the chart once", () => {
   player.toggleTrack(view);
   assert.deepEqual(paints, [false], "the way back paints once, with the charts visible");
 });
+
+test("one map frame locates lane 0 once at the cursor", () => {
+  // Wrap the model's locAt in a fresh context so the renderer binds the counter.
+  // (The model's top-level const would shadow a global property, so it stays in `ctx`.)
+  const counted = vm.createContext({});
+  seedLog(counted);
+  seedDom(counted);
+  loadInto(counted, "js/core/mat4.js");
+  loadInto(counted, "js/ui/track-maps.js");
+  const real = M;
+  const calls = [];
+  counted.DataTelemetryModel = { ...real, locAt: (view, tel, t) => { calls.push([tel, t]); return real.locAt(view, tel, t); } };
+  loadInto(counted, "js/data/telemetry-render.js");
+  const renderer = vm.runInContext("DataTelemetryRender", counted).create({ cssColor: () => "lane" });
+  for (const onboard of [false, true]) {
+    const laps = [lap10392(80), lap10392(82), lap10392(84)];
+    const view = view10392(renderer, laps, { onboard, cursorT: 12.3 });
+    calls.length = 0;
+    renderer.paintFrame(view);
+    const lane0AtCursor = calls.filter(([tel, t]) => tel === laps[0] && t === 12.3).length;
+    assert.equal(lane0AtCursor, 1, `lane 0 located once per frame (onboard ${onboard})`);
+    for (const lane of laps.slice(1))
+      assert.equal(calls.filter(([tel, t]) => tel === lane && t === 12.3).length, 1, "each other lane once");
+  }
+});
+
+test("a second locAt in the same GPS segment does no dA/dB search", () => {
+  // dA/dB come from two tAtDate binary searches over the car samples' .date;
+  // dateAtT (the cursor's own date) reads .date only to interpolate its bracketing pair.
+  const tel = lap10392(80);
+  let dateReads = 0;
+  tel.car = tel.car.map((s) => new Proxy(s, { get: (o, k) => { if (k === "date") dateReads++; return o[k]; } }));
+  const view = { primary: tel, tMax: 80 };
+  // 10.81 s and 10.85 s sit between the same two GPS fixes (10.80 and 11.07 s)
+  const first = M.locAt(view, tel, 10.81);
+  const missReads = dateReads;
+  dateReads = 0;
+  const second = M.locAt(view, tel, 10.85);
+  assert.ok(missReads > 10, `a new segment searches the car samples for dA and dB (${missReads} reads)`);
+  assert.equal(dateReads, 3, "the same segment: dateAtT's interpolation only (3 .date reads), no dA/dB search");
+  // the cached result matches an uncached lane exactly
+  for (const [t, got] of [[10.81, first], [10.85, second]]) {
+    const fresh = lap10392(80);
+    const want = M.locAt({ primary: fresh, tMax: 80 }, fresh, t);
+    assert.deepEqual([got.x, got.y], [want.x, want.y], `position at ${t}s`);
+  }
+  dateReads = 0;
+  M.locAt(view, tel, 20);
+  assert.ok(dateReads > 10, "moving to another segment recomputes dA and dB");
+});

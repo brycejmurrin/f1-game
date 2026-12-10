@@ -71,7 +71,9 @@ const DataTelemetryRender = (function () {
       const mapRatio = view.mapRatio || R;
       mg.setTransform(mapRatio, 0, 0, mapRatio, 0, 0);
       mg.clearRect(0, 0, MW, MH);
-      const here = view.onboard && view.mapT && locAt(view, view.primary, T);
+      // Lane 0 is the primary: locate it once per frame and hand that fix to its dot.
+      const lane0 = view.laps.length ? locAt(view, view.laps[0], T) : null;
+      const here = view.onboard && view.mapT && (view.laps[0] === view.primary ? lane0 : locAt(view, view.primary, T));
       const ahead = here && locAt(view, view.primary, Math.min(view.tMax, T + 0.6));
       if (ahead) {
         const p0 = mapPoint(view, here), p1 = mapPoint(view, ahead);
@@ -85,16 +87,16 @@ const DataTelemetryRender = (function () {
         mg.drawImage(view.mapBase, 0, 0, MW, MH);
         // extra lanes first, reference last so it stays on top
         for (let i = view.laps.length - 1; i >= 0; i--)
-          drawCarDot(mg, view, i, T, 1 / ZOOM);
+          drawCarDot(mg, view, i, T, 1 / ZOOM, lane0);
         mg.restore();
       } else {
         mg.drawImage(view.mapBase, 0, 0, MW, MH);
         for (let i = view.laps.length - 1; i >= 0; i--)
-          drawCarDot(mg, view, i, T, 1);
+          drawCarDot(mg, view, i, T, 1, lane0);
       }
     }
-    function drawCarDot(g, view, lane, t, scale) {
-      const best = locAt(view, view.laps[lane], t);
+    function drawCarDot(g, view, lane, t, scale, lane0) {
+      const best = lane === 0 ? lane0 : locAt(view, view.laps[lane], t);
       if (!best) return;
       const p = mapPoint(view, best);
       const color = cssColor(view.laneCols[lane]);
