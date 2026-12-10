@@ -500,3 +500,27 @@ test("a non-number duration is not a buzz (#7322 C4)", () => {
   u.H.vibrate(NaN); u.H.vibrate(undefined); u.H.vibrate("x");
   assert.deepEqual(u.local, []);
 });
+
+// #10473: a null getGamepads() snapshot with no disconnect event is a gap, not an unplug.
+test("one null-snapshot frame keeps the running pulse; a sustained loss stops it (#10473)", () => {
+  const { Input, sb, fire, clock } = boot();
+  const { calls, pad } = attachPad(sb, fire);
+  let resets = 0;
+  pad.vibrationActuator.reset = () => { resets++; return Promise.resolve(); };
+  Input.setHaptics(1);
+  Input.poll();
+  Input.rumble(0.7, 1000, "handles");
+  assert.equal(calls.length, 1, "rumble started");
+  sb.navigator.getGamepads = () => [];
+  clock.t = 16; Input.poll();   // the hole: pollGamepad drops padConnected
+  sb.navigator.getGamepads = () => [pad];
+  clock.t = 32; Input.poll();   // flush holds the mix; pollGamepad re-probes the pad
+  clock.t = 48; Input.poll();
+  assert.equal(resets, 0, "one null frame does not stop the actuator");
+  assert.ok(calls.every((c) => c.params.duration > 0), "no zero-duration stop");
+  assert.ok(calls.at(-1).params.strongMagnitude > 0, "the pulse is still playing");
+  // Sustained loss, still no disconnect event: the grace runs out and the mix stops.
+  sb.navigator.getGamepads = () => [];
+  for (let t = 64; t <= 480; t += 16) { clock.t = t; Input.poll(); }
+  assert.equal(resets, 1, "a sustained loss stops the actuator");
+});
