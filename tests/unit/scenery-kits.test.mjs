@@ -1770,3 +1770,43 @@ test("crowdPick keeps the three crowd night palettes distinct and the day pick s
   assert.equal(PAL.NIGHT_SEATED.flash[0], 2.6);
   assert.notEqual(crowdPick(0.99, true, day, PAL.NIGHT_SEATED), crowdPick(0.99, true, day, PAL.NIGHT_SEATED));
 });
+
+// #10153 m1: an upper tier whose every riser is rejected builds nothing. Before the fix the
+// fascia stripe, the stepped shell section and the roof lift still ran over the empty deck.
+function grandstandFixture({ tiers, rejectTier1 }) {
+  const N = 200, boxes = [];
+  const Stands = load("js/track/scenery/stands.js", "SceneryStands", {
+    TrackSceneryData: { CROWD_DAY: [[0.5, 0.5, 0.5]], STAND_LIVERIES: {}, STAND_SET_DEF: null },
+    TrackGeom: { MIN_SEP: 0.03 }, TrackGraph: { NODE_COLOR: [1, 1, 1] }, TrackDetail: { CROWD_NEAR_M: 45, POSES: 1 },
+  });
+  const fill = (v) => new Float32Array(N).fill(v);
+  const track = { total: N, rx: fill(1), ry: fill(0), rz: fill(0), tx: fill(0), ty: fill(0), tz: fill(1) };
+  const hw = fill(6), px = fill(0), pz = Float32Array.from({ length: N }, (_, i) => i);
+  const vadd = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
+  const anchor = (k, side, gap) => ({ c: [px[k] + side * (hw[k] + gap), 0, pz[k]], r: [1, 0, 0], u: [0, 1, 0], t: [0, 0, 1] });
+  // Tier-1 risers sit 7.6 m up and more; the ground tier's top riser is at 6.3 m.
+  const rejBox = (c, size) => !!rejectTier1 && size[0] === 1.3 && size[1] === 1.5 && c[1] > 7.5;
+  const ctx = {
+    out: {}, track, n: N, ds: 1, hw, px, pz, NIGHT: false, MAT: { CONCRETE: 1, FABRIC: 2 }, def: {},
+    addBox: (_o, c, size) => { boxes.push({ c: [...c], size: [...size] }); return true; }, addCyl() {},
+    rejBox, recordBarrier() {}, groundYAt: () => 0, terrainYAt: () => 0,
+    hash: (x) => { const s = Math.sin(x) * 43758.5453; return s - Math.floor(s); },
+    upOf: () => [0, 1, 0], norm: (v) => v, vadd, onTrack: () => false,
+    note: () => ({}), noteSuppressed() {}, unnote() {}, indexSolid() {}, instance: () => 1,
+  };
+  Stands.createCrowd(ctx, anchor, () => 0).grandstandEx(0.5, 1, 4, 40, [0.4, 0.4, 0.4], null, { tiers });
+  const fascia = boxes.filter((b) => b.size[0] === 0.5 && b.size[1] === 1.8);
+  const roof = boxes.find((b) => b.size[1] === 0.8 && b.size[2] === 42);
+  return { fascia, roofY: roof && roof.c[1] };
+}
+
+test("grandstandEx: a tier-1 rejBox that forces 0 risers leaves no tier-1 fascia and an unchanged roofY (#10153 m1)", () => {
+  const single = grandstandFixture({ tiers: 1 });
+  const built = grandstandFixture({ tiers: 2 });
+  const empty = grandstandFixture({ tiers: 2, rejectTier1: true });
+  assert.ok(Number.isFinite(single.roofY), "the fixture emits a roof slab");
+  assert.equal(built.fascia.length, 1, "control: a seated tier 1 builds its fascia");
+  assert.ok(built.roofY > single.roofY + 7, "control: a seated tier 1 lifts the roof");
+  assert.equal(empty.fascia.length, 0, "no fascia under an empty tier 1");
+  assert.equal(empty.roofY, single.roofY, "the roof stays where a one-tier stand puts it");
+});
