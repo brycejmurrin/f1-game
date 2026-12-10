@@ -604,15 +604,14 @@ function restartTTRecorders() {
   }
 }
 
-function penWire(c) { return { pen: c.penalty || 0, pw: c.penaltyWhy || undefined }; }   // the owner's penalty ledger rides its LAP: the host never charges a remote car (#10267)
 // Finish-dependent effects wait for all motion owners' crossing timestamps.
 // Lap clocks, bests and recorders still update immediately inside updateCar.
 function onCarLineFinish(c, cross) {
   if (RaceControl.deferLine(c, cross, c.s, onCarLineFinish)) return;
   if ((cross.lapValid || cross.flagged) && c.local && netPlay.active()) {
     netPlay.reportLap(cross.lapValid
-      ? { lap: c.lap, time: cross.lapDone, best: isFinite(c.best) ? c.best : null, code: c.code, fin: cross.flagged ? c.finishT : undefined, ...penWire(c) }
-      : { lap: c.lap, time: null, best: isFinite(c.best) ? c.best : null, code: c.code, fin: c.finishT, invalid: true, ...penWire(c) });
+      ? { lap: c.lap, time: cross.lapDone, best: isFinite(c.best) ? c.best : null, code: c.code, fin: cross.flagged ? c.finishT : undefined, ...netPlay.penWire(c) }
+      : { lap: c.lap, time: null, best: isFinite(c.best) ? c.best : null, code: c.code, fin: c.finishT, invalid: true, ...netPlay.penWire(c) });
   }
   if (cross.flagged && c.isPlayer && !raceRadio.callsResult()) announce("FINISH!", 2, "race");
 }
@@ -639,7 +638,7 @@ function onIncidentLineCross(c, cross, newS) {
     // finish stamp is still authoritative and must reach the other peer; null
     // time/best keep the invalid lap out of timing comparisons.
     if (c.local && netPlay.active()) {
-      netPlay.reportLap({ lap: c.lap, time: null, best: null, code: c.code, fin: raceT, invalid: true, ...penWire(c) });
+      netPlay.reportLap({ lap: c.lap, time: null, best: null, code: c.code, fin: raceT, invalid: true, ...netPlay.penWire(c) });
     }
     if (c.isPlayer && !raceRadio.callsResult()) announce("FINISH!", 2, "race");
   }
@@ -721,7 +720,7 @@ function scPassCall(ev) {
   if (ev.type === "warn") { announce("GIVE THE POSITION BACK" + (ev.n > 1 ? " — " + ev.n + " PLACES" : ""), 2.5, "penalty-warn", () => scWatch.info().owed > 0); return; }
   SportingRegs.addPenalty(player, "caution-pass", ev.sec, "overtaking under caution");
   // Restart a running results countdown: the penalty may reorder the finish. A give-back charged at the flag missed the finishing LAP: resend the ledger (#10267).
-  resultT = 0; if (player.finished && player.local && netPlay.active()) netPlay.reportLap({ lap: player.lap, time: null, best: null, code: player.code, invalid: true, ...penWire(player) });
+  resultT = 0; if (player.finished && player.local && netPlay.active()) netPlay.reportLap({ lap: player.lap, time: null, best: null, code: player.code, invalid: true, ...netPlay.penWire(player) });
   announce("+" + ev.sec + "s PENALTY — OVERTAKING UNDER CAUTION", 3, "penalty-hit");
   if (soundOn) GameAudio.penalty();
 }
@@ -2900,9 +2899,6 @@ function layoutDocks(steerBtns, manual) {
   }
 }
 
-// A guest's own penalty ledger, before the host classifies: the host never charges a remote car (#10267).
-function adoptOwnerPenalties() { for (const c of cars) { const o = netPlay.active() && netPlay.ownerPenalty(c); if (o && o.pen > (c.penalty || 0)) Object.assign(c, { penalty: o.pen, penaltyWhy: o.why || c.penaltyWhy }); } }
-
 // THE CLASSIFICATION IS THE HOST'S. Both peers can see both human cars, but
 // only the host sees every AI finish first-hand, and two independently-sorted
 // orders disagree exactly when it matters — a close finish. Early returns so
@@ -3039,8 +3035,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // A real race classifies its own field (RealRace classify: the published markers, the rule on a driven human car).
   const dsq = (realRace.status().classify || SportingRegs.applyCompoundRule)(cars, { applies: cmpOn, suspended });
   for (const c of dsq) Log.info("game", "DSQ car=" + c.code + " why=" + c.dsq);   // B6.3.6: a suspended race pays +30 s instead, carried in c.penalty
-  adoptOwnerPenalties();
-  const fin = cars.filter((c) => c.finished && !c.retired && !c.dsq).sort(RaceControl.finishOrder);   // laps, then the clock
+  netPlay.adoptOwnerPenalties(cars); const fin = cars.filter((c) => c.finished && !c.retired && !c.dsq).sort(RaceControl.finishOrder);   // owner penalties first (#10267); laps, then the clock
   // A running car's time penalty is served on the road: its seconds, at the
   // race's average speed, come off its progress (RaceControl.runOrder).
   const run = cars.filter((c) => !c.finished && !c.retired && !c.dsq);
@@ -4274,7 +4269,7 @@ let netPlay = {
   predict: () => null, status: () => ({ active: false, role: null }),
   tick: () => {}, stop: () => {}, hostStart: () => {},
   start: () => ({ ok: false, error: "no_net", message: "Multiplayer is not loaded." }),
-  reportLap: () => {}, ownerPenalty: () => null, reportResult: () => {}, reportCaution: () => {},
+  reportLap: () => {}, adoptOwnerPenalties: (_cars) => {}, penWire: (_c) => ({}), reportResult: () => {}, reportCaution: () => {},
   reportQuali: () => {}, reportQualiLive: () => {},
   sendEvent: () => false, onEvent: () => false,
 };

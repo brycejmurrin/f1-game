@@ -1221,6 +1221,16 @@ const NetPlay = (function () {
     function ownerPenalty(c) {
       return role === "host" && c && !c.local && Number.isFinite(c._nPen) ? { pen: c._nPen, why: c._nPenWhy || null } : null;
     }
+    // endRace, before classify: adopt each remote owner's ledger; a penalty only grows (#10267).
+    function adoptOwnerPenalties(cars) {
+      if (!active) return;
+      for (const c of cars) {
+        const o = ownerPenalty(c);
+        if (o && o.pen > (c.penalty || 0)) Object.assign(c, { penalty: o.pen, penaltyWhy: o.why || c.penaltyWhy });
+      }
+    }
+    // The owner's penalty ledger rides its LAP: the host never charges a remote car (#10267).
+    function penWire(c) { return { pen: c.penalty || 0, pw: c.penaltyWhy || undefined }; }
     function reportCaution(data) {
       return (sessions.size && role === "host") ? broadcast(EV.CAUTION, data) : false;
     }
@@ -1537,7 +1547,7 @@ const NetPlay = (function () {
     return {
       start, stop, tick, setOnStop,
       ownsRaceControl, ownsClassification,
-      hostStart: startSync.arm, reportLap, ownerPenalty, reportResult, reportCaution, awaitingResult, reportQuali, reportQualiLive,
+      hostStart: startSync.arm, reportLap, ownerPenalty, adoptOwnerPenalties, penWire, reportResult, reportCaution, awaitingResult, reportQuali, reportQualiLive,
       awaitingStart: startSync.awaiting,
       peerLaps: () => peerLaps.slice(),
       peerResult: () => peerResult,

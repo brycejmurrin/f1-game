@@ -2411,9 +2411,7 @@ test("a guest's +5 s rides its LAP to the host, survives classify + netOrder, an
   guestCar.lap = 4; guestCar.penalty = 0;
   s.deliver("lap", { lap: 4, time: 90, best: 90, code: guestCar.code, fin: 197, pen: 5, pw: "track limits" });
   assert.equal(guestCar.finished, true);
-  const adopt = vm.createContext({ cars: G.cars, netPlay: net });
-  vm.runInContext(symbolSource("function adoptOwnerPenalties()"), adopt, { filename: absSrc(GAME_REL) });
-  const adopted = () => { vm.runInContext("adoptOwnerPenalties()", adopt); return [guestCar.penalty, guestCar.penaltyWhy]; };
+  const adopted = () => { net.adoptOwnerPenalties(G.cars); return [guestCar.penalty, guestCar.penaltyWhy]; };
   assert.equal(guestCar.penalty, 0, "the owner's word waits for endRace, never edits the live car");
   assert.deepEqual(net.ownerPenalty(hostCar), null, "the host's own car is its own ledger");
   assert.deepEqual(adopted(), [5, "track limits"], "endRace adopts the owner's ledger before classify");
