@@ -318,6 +318,14 @@ export function configVerdict(files, labels, events = null, owner = OWNER, push 
 /** The compare API lists at most this many files; a list that long may be truncated. */
 export const COMPARE_FILE_CAP = 300;
 
+function gitTreeAt(request, ref) {
+  const tr = request(`git/trees/${encodeURIComponent(ref)}?recursive=1`);
+  const at = `tree ${String(ref).slice(0, 8)}`;
+  if (tr.error) return { error: `${at}: ${tr.error}` };
+  if (!Array.isArray(tr.json?.tree) || tr.json.truncated) return { error: `${at} is unreadable or truncated` };
+  return { entries: tr.json.tree };
+}
+
 /**
  * The PR's own config-path changes at `ref`: the CONFIG_PATH rows of the three-dot `compare/<base>...<ref>` (only the
  * PR's side of the merge base, the diff the PR's Files tab shows). `skipPkg` drops a plain (not renamed) package.json
@@ -337,10 +345,9 @@ export function ownConfigDiff({ base, ref, request, skipPkg = false, touches = c
   const own = files.filter((f) => touches(filePaths([f])).length && !(skipPkg && f.filename === GENERATED_PKG && !f.previous_filename));
   let modes = null;
   if (own.some((f) => f.status !== "removed")) {
-    const tr = request(`git/trees/${encodeURIComponent(ref)}?recursive=1`);
-    if (tr.error) return { error: `tree ${String(ref).slice(0, 8)}: ${tr.error}` };
-    if (!Array.isArray(tr.json?.tree) || tr.json.truncated) return { error: `tree ${String(ref).slice(0, 8)} is unreadable or truncated` };
-    modes = new Map(tr.json.tree.map((e) => [e.path, String(e.mode || "")]));
+    const tree = gitTreeAt(request, ref);
+    if (tree.error) return tree;
+    modes = new Map(tree.entries.map((e) => [e.path, String(e.mode || "")]));
   }
   const mb = String(cmp.json?.merge_base_commit?.sha || "").toLowerCase();
   const rows = [];
@@ -693,6 +700,21 @@ function fileAt(request, file, ref) {
   return Buffer.from(r.json.content, "base64").toString("utf8");
 }
 
+/** The Contents API can follow an in-repository symlink. Read the proved blob instead. */
+function groupsBlobAt(request, ref) {
+  if (!/^[0-9a-f]{40}$/.test(ref)) return { error: `no exact ref for ${TEST_GROUPS}` };
+  const tree = gitTreeAt(request, ref);
+  if (tree.error) return tree;
+  const matches = tree.entries.filter((entry) => entry?.path === TEST_GROUPS);
+  const [entry] = matches;
+  if (matches.length !== 1 || entry.type !== "blob" || !/^100(644|755)$/.test(entry.mode) || !/^[0-9a-f]{40}$/.test(entry.sha))
+    return { error: `${TEST_GROUPS} at ${ref.slice(0, 8)} is not a unique regular blob` };
+  const blob = request(`git/blobs/${entry.sha}`);
+  if (blob.error || blob.json?.sha !== entry.sha || blob.json.encoding !== "base64" || typeof blob.json.content !== "string")
+    return { error: `could not read ${TEST_GROUPS} blob ${entry.sha.slice(0, 8)} at ${ref.slice(0, 8)}` };
+  return { text: Buffer.from(blob.json.content, "base64").toString("utf8") };
+}
+
 /** Project runner inputs without file registration. Keep flags in invocation order. */
 function runnerPolicy(text) {
   const doc = JSON.parse(text);
@@ -722,13 +744,14 @@ function runnerPolicy(text) {
 /** PR-owned policy changes at one head, independent of package wrapper changes and file membership. */
 function runnerPolicyAt({ request, head, mb }) {
   if (!mb) return { error: `merge base of ${head.slice(0, 8)} unreadable for ${TEST_GROUPS}` };
-  const baseText = fileAt(request, TEST_GROUPS, mb);
-  const headText = fileAt(request, TEST_GROUPS, head);
-  if (baseText == null || headText == null) return { error: `could not read ${TEST_GROUPS} at ${baseText == null ? mb : head}` };
+  const baseBlob = groupsBlobAt(request, mb);
+  if (baseBlob.error) return baseBlob;
+  const headBlob = groupsBlobAt(request, head);
+  if (headBlob.error) return headBlob;
   let before, after;
   try {
-    before = runnerPolicy(baseText);
-    after = runnerPolicy(headText);
+    before = runnerPolicy(baseBlob.text);
+    after = runnerPolicy(headBlob.text);
   } catch (error) {
     return { error: `${TEST_GROUPS} runner policy unreadable: ${JSON.stringify(error.message)}` };
   }
@@ -746,11 +769,14 @@ export function generatedPkgCheck({ head, base, request }) {
   const cmp = request(`compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`);
   const mb = cmp.json?.merge_base_commit?.sha;
   if (cmp.error || !mb) return row(false, `merge base of ${head.slice(0, 8)} unreadable${cmp.error ? `: ${cmp.error}` : ""}`);
-  const texts = [["basePkg", "package.json", mb], ["headPkg", "package.json", head], ["baseGroups", TEST_GROUPS, mb], ["headGroups", TEST_GROUPS, head]]
-    .map(([k, f, ref]) => [k, fileAt(request, f, ref)]);
-  const missing = texts.filter(([, v]) => v == null).map(([k]) => k);
-  if (missing.length) return row(false, `could not read ${missing.join(", ")}`);
-  return generatedPkgVerdict(Object.fromEntries(texts));
+  const baseGroups = groupsBlobAt(request, mb);
+  if (baseGroups.error) return row(false, baseGroups.error);
+  const headGroups = groupsBlobAt(request, head);
+  if (headGroups.error) return row(false, headGroups.error);
+  const basePkg = fileAt(request, GENERATED_PKG, mb);
+  const headPkg = fileAt(request, GENERATED_PKG, head);
+  if (basePkg == null || headPkg == null) return row(false, "could not read package.json at the merge base or head");
+  return generatedPkgVerdict({ basePkg, headPkg, baseGroups: baseGroups.text, headGroups: headGroups.text });
 }
 
 /** Job conclusions that make an earlier attempt red (a cancelled or skipped job is not a failure). */
