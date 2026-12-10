@@ -42,7 +42,8 @@ const RealRaceBody = (function () {
     let goHold = 0, plateUp = false;   // the hand-over's on-screen count: GO's remaining seconds, and whether the plate is up at all
     // Driven real race: endRace's compound-rule path deletes every c.dsq. Flip
     // status().watch for that call only so classification uses the published
-    // markers arm() set (same path as WATCH). SportingRegs is frozen — cannot wrap it.
+    // markers arm() set (same path as WATCH) for the AI cars; game.js still runs the rule on the human
+    // car, which drove its own tyres (#10268). SportingRegs is frozen — cannot wrap it.
     let endRaceWrap = null, classifyPublished = false;
     const replay = typeof RealReplay !== "undefined" ? RealReplay.create(G, deps) : null;   // WATCH / HIGHLIGHTS: the field posed from real positions
     const smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };   // a reusable Tracks.sample slot
@@ -193,7 +194,11 @@ const RealRaceBody = (function () {
       // arc left it: the start lap's weather is the script's, not the last frame's.
       const wx = weatherAt(script, active.startLap);
       if (G.raceWeather !== wx && G.setWeatherLive) G.setWeatherLive(wx);
+      // The re-grid resets every newRace field, the player's reliability draw (startRaceBody's) with it: keep the
+      // human's, so RELIABILITY covers the seat as in any race; place() re-bases it for a JUMP IN (#10268).
+      const draws = cars.filter((c) => c.human).map((c) => [c, c.dnfAt, c.dnfWhy]);
       G.gridUp(order);
+      for (const [c, at, why] of draws) { c.dnfAt = at; c.dnfWhy = why; }
       if (G.snapGameCam) G.snapGameCam();
       // Pace: one base for the whole field; the data supplies the differences.
       const ai = cars.filter((c) => !c.human);
@@ -231,7 +236,8 @@ const RealRaceBody = (function () {
           const rel1 = f.d && tables.pace.rel[f.d.num] ? tables.pace.rel[f.d.num][realLapFor(1, simLaps, realLaps)] : null;
           if (rel1 > 0) { f.mul = paceMul(0, 0, rel1); c.skill = f.base * f.mul; }
         }
-        if (f.d && f.d.dsq) c.dsq = SCRIPT_DSQ;
+        // The seat drives its own race: a real driver's DSQ is the script's verdict on THEIR drive, never the player's (#10268).
+        if (!c.human && f.d && f.d.dsq) c.dsq = SCRIPT_DSQ;
         else if (c.dsq === SCRIPT_DSQ) c.dsq = null;
         if (!f.d) continue;
         if (wearOn) {
@@ -359,9 +365,10 @@ const RealRaceBody = (function () {
         if (onTrace) exact++;
         const progWas = c.prog;
         c.lap = ls; c.prog = (ls - 1) * total + s;
-        // The SEAT's own reliability draw counts only the laps it drives: the dropped-in distance is a gift
-        // (as a red-flag restart's is), or a failure point short of the join lap retired it on the first frame.
-        // The AI's dnfAt is the script's real retirement point, measured on the whole race, so it gets none.
+        // The dropped-in distance is the SEAT's gift (as a red-flag restart's is): tyre and fuel clocks count only
+        // the laps it drives. The AI's dnfAt is the script's real retirement point on the whole race, so it gets none.
+        // The gift alone cannot shield the seat's reliability draw — checkRetirements tests dnfAt against the
+        // LEADER's fraction, which the AI cars already carry — so the draw is re-based below (#10268).
         if (c.local) c._progGift = (c._progGift || 0) + (c.prog - progWas);
         c.fuelLap = ls;   // crossings driven: the tank is ls - 1 laps down (js/physics/tyre-model.js fuelFrac)
         c.totalT = K0 * at.t0; c.lapTime = K0 * a.into;
@@ -388,6 +395,12 @@ const RealRaceBody = (function () {
         }
         f.lap = c.lap; dropped++;
       }
+      // THE SEAT'S RELIABILITY DRAW IS RE-BASED onto the race still to run: game.js leadFrac (prog less gift, the
+      // leader's) already stands at the join, so a draw short of it retired the player on the first frame (#10268).
+      let lead = 0;
+      for (const c of G.cars) lead = Math.max(lead, c.prog - (c._progGift || 0));
+      const joined = clamp(lead / (simLaps * total), 0, 1);
+      for (const c of G.cars) if ((c.local || c.human) && c.dnfAt != null) c.dnfAt = joined + c.dnfAt * (1 - joined);
       if (G.snapGameCam) G.snapGameCam();
       if (G.refreshHud) G.refreshHud(true);
       placed = true;
