@@ -127,7 +127,8 @@ const SettingsSearch = (function () {
     const extra = typeof row.options === "function" ? String(row.options() || "") : String(row.options || "");
     const hit = optionText.get(row.target);
     if (hit && (!hit.el || (hit.el.isConnected !== false && optionSig(hit.el) === hit.sig))) return hit.labels + " " + extra;
-    const target = typeof document !== "undefined" && document.querySelector ? document.querySelector("#" + row.target) : null;
+    const control = typeof document !== "undefined" && document.querySelector ? document.querySelector("#" + row.target) : null;
+    const target = control?.hasAttribute?.("data-setting-cycle") ? control.parentElement.querySelector("select") : control;
     if (!target || target.tagName !== "SELECT") {
       optionText.set(row.target, { el: null, labels: "" });
       return extra;

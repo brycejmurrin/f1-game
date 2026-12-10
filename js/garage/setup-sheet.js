@@ -1879,15 +1879,15 @@ if (typeof MutationObserver === "function") {
 // the unsaved design away. The editor claims the key first, as the camera panel
 // does. This listener registers BEFORE setup-camera.js's (game.js creates SetupUI
 // first), so it stands down while that panel is open: one key, one layer (#5045).
-// Escape is the editor's CANCEL, which arms before discarding edits.
+// Escape is the editor's CANCEL, which arms before discarding edits. Leave repeats to TopModal's guard.
 window.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !csLivCreating || !G.setupPreviewOn || ($("cs-cam-panel") && !$("cs-cam-panel").hidden)
+  if (e.key !== "Escape" || !csLivCreating || e.repeat || !G.setupPreviewOn || $("cs-cam-panel")?.hidden === false
       || document.querySelector("dialog[open], dialog.screen:not([hidden])")) return;
-  const cancel = document.querySelector("#carsetup .cs-liv-ed-cancel");
-  if (!cancel) return;
+  const control = document.querySelector("#carsetup .cs-liv-ed-cancel");
+  if (!control) return;
   e.preventDefault();
   e.stopPropagation();
-  cancel.click();
+  control.click();
 }, true);
 // Both footer routes hide #carsetup: DONE is the visible exit for ordinary visits,
 // while RACE SETUP also offers BACK. Guard before either navigation handler runs.

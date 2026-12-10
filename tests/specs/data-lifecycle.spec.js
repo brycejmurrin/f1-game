@@ -172,6 +172,41 @@ async function installPickerApi(page, options = {}) {
   }, options);
 }
 
+test("qualifying round activation retains focus and advances Tab to the next round", async ({ page }) => {
+  await dataReady(page);
+  await installPickerApi(page);
+  await page.evaluate(() => {
+    const qualifying = { sessionKey: 12, meetingKey: 3, year: 2026, name: "Qualifying", type: "Qualifying" };
+    window.__classificationCalls = { results: 0, drivers: 0 };
+    F1API.latestSession = () => Promise.resolve(qualifying);
+    F1API.sessionResult = () => {
+      window.__classificationCalls.results++;
+      return Promise.resolve([{ pos: 1, num: 1, duration: [85, 84, 83], gap: [0, 0, 0] }]);
+    };
+    F1API.sessionDrivers = () => {
+      window.__classificationCalls.drivers++;
+      return Promise.resolve([]);
+    };
+    DataHub.init(document.getElementById("datahub"));
+    DataHub.open("results");
+  });
+
+  const rounds = page.locator(".dh-rounds");
+  const overall = rounds.getByRole("button", { name: "OVERALL" });
+  const q1 = rounds.getByRole("button", { name: "Q1", exact: true });
+  const q2 = rounds.getByRole("button", { name: "Q2", exact: true });
+  await expect(overall).toHaveAttribute("aria-pressed", "true");
+  await q1.focus();
+  await page.keyboard.press("Enter");
+  await expect(q1).toBeFocused();
+  await expect(q1).toHaveAttribute("aria-pressed", "true");
+  await expect(overall).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("columnheader", { name: "Q2", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(q2).toBeFocused();
+  expect(await page.evaluate(() => window.__classificationCalls)).toEqual({ results: 1, drivers: 1 });
+});
+
 test("meeting session lists refresh recent meetings but retain historic lists", async ({ page }) => {
   let recentMeetingSessionRequests = 0;
   let historicMeetingSessionRequests = 0;

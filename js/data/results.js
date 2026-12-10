@@ -77,7 +77,6 @@ const DataResults = (function () {
   function create({ el, clear, emptyMsg, spinner, sel, ensureSession, buildPicker,
                     invalidateOther, teamChip, fmtDateTime, NO_RESULT_MSG, onOutcome }) {
     let bodyGen = 0;
-    let round = "all";        // "all" | 0 | 1 | 2 — which qualifying round is shown
 
     function loadResults() {
       return ensureSession(false).then(function () {
@@ -119,7 +118,6 @@ const DataResults = (function () {
           hasData: status === "ready" };
         if (onOutcome) onOutcome(wrap);
       }
-      round = "all";           // a new session starts on its own overall order
       clear(body);
       if (!meta || meta.sessionKey == null) {
         body.appendChild(emptyMsg(NO_RESULT_MSG));
@@ -155,9 +153,6 @@ const DataResults = (function () {
       });
     }
 
-    // Repainting a round is a re-SORT of data already in hand, so the pills
-    // call straight back here rather than through renderBody — switching
-    // between Q1 and Q3 must never cost another OpenF1 request.
     function paint(meta, rows, drivers, slot) {
       clear(slot);
       if (!rows.length) { slot.appendChild(emptyMsg(NO_RESULT_MSG)); return; }
@@ -165,18 +160,20 @@ const DataResults = (function () {
 
       if (kindOf(meta) === "qualifying") {
         const ran = roundsRan(rows);
+        let table = qualiTable(meta, rows, byNum);
         if (ran.length > 1) {
-          slot.appendChild(rounds(meta, ran, function (r) {
-            round = r;
-            paint(meta, rows, drivers, slot);
+          // Sort the data already in hand and swap only the table so the
+          // round buttons stay focused and in the same Tab order.
+          slot.appendChild(rounds(meta, ran, function (round) {
+            const next = round === "all" ? qualiTable(meta, rows, byNum)
+                                       : roundTable(meta, rows, byNum, round);
+            slot.replaceChild(next, table);
+            table = next;
           }));
         }
-        if (round !== "all" && ran.indexOf(round) === -1) round = "all";
-        slot.appendChild(round === "all" ? qualiTable(meta, rows, byNum)
-                                         : roundTable(meta, rows, byNum, round));
+        slot.appendChild(table);
         return;
       }
-      round = "all";
       slot.appendChild(flatTable(meta, rows, byNum));
     }
 
@@ -194,17 +191,30 @@ const DataResults = (function () {
 
     function rounds(meta, ran, onPick) {
       const box = el("div", "dh-rounds");
+      let selected;
       const opts = [["all", "OVERALL"]].concat(ran.map(function (i) {
         return [i, qLabel(meta, i)];
       }));
       opts.forEach(function (o) {
-        const b = el("button", "dh-pill" + (o[0] === round ? " active" : ""), o[1]);
+        const b = el("button", "dh-pill", o[1]);
         b.type = "button";
-        Dom.paintPressed(b, o[0] === round);
-        b.addEventListener("click", function () { if (o[0] !== round) onPick(o[0]); });
+        if (o[0] === "all") selected = b;
+        paintRoundButton(b, b === selected);
+        b.addEventListener("click", function () {
+          if (b === selected) return;
+          onPick(o[0]);
+          paintRoundButton(selected, false);
+          paintRoundButton(b, true);
+          selected = b;
+        });
         box.appendChild(b);
       });
       return box;
+    }
+
+    function paintRoundButton(button, selected) {
+      button.classList.toggle("active", selected);
+      Dom.paintPressed(button, selected);
     }
 
     function tableHead(cols) {
@@ -216,7 +226,7 @@ const DataResults = (function () {
     }
 
     // Every table renders as one bare <div> wrapper around its <table> — the
-    // wrapper is what the caller (paint) clears and swaps on a re-sort.
+    // wrapper is what the caller (paint) swaps on a re-sort.
     // The scrollport, not the table: a classification is a data table, so a
     // sideways scroll is the reflow exception (WCAG 1.4.10) instead of crushing
     // POS / DRIVER / TIME until the surname wraps into the gap. Keyboard users

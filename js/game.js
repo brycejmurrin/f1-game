@@ -654,7 +654,7 @@ function dirtyAirMul(wake, speed) {
 }
 
 // ---------- state ----------
-let state = "menu", titleVisit = 0;
+let state = "menu", titleVisit = 0, homeDataHubActivation = 0;
 function setState(next, why) { if (next !== state) Log.info("game", "State " + state + "->" + next + " why=" + why + " raceT=" + (+raceT || 0).toFixed(1)); if (next !== state) titleVisit++; state = next; }   // THE one writer: every transition is logged
 let track = null, builtTrackId = null, builtTrackNight = null;
 const photoRaceLens = { visit: -1, aspect: 0, viewport: 0, mode: -1, fovY: 0 };
@@ -3119,7 +3119,7 @@ const G = {
   get records() { return records; },
   get coach() { return coach; },
   get realRace() { return realRace; },
-  setupTrialRestart: (options) => setupTrialSession.restart(options),
+  get setupTrialSession() { return setupTrialSession; },
   setupTrialContext: () => setupTrialSession.context(),
   setupTrialCancel: () => { if (setupTrialSession && (setupTrialSession.pending() || setupTrialSession.active())) quitToMenu(); },
   openCoachDetails: () => { openSettings(); settingsNav.show("driving", true); },
@@ -8831,8 +8831,11 @@ $("standings-close").onclick = () => { $("standings").hidden = true; };
 // A refused or offline bundle says so: the tap sound already played, a silent door reads as broken.
 function openDataHub(tab, options) {
   const visit = titleVisit;
-  return ensureDataHub({ onSlow: () => { if (state === "menu" && visit === titleVisit) announce("STILL LOADING…", 4, "info"); } }).then((ok) => {
-    if (state !== "menu" || visit !== titleVisit || (options?.isCurrent && !options.isCurrent())) return false;
+  // WATCH and DATA HUB share the load. Only the latest Home door should open it.
+  const activation = options ? null : ++homeDataHubActivation;
+  const current = () => state === "menu" && visit === titleVisit && (activation === null || activation === homeDataHubActivation);
+  return ensureDataHub({ onSlow: () => { if (current()) announce("STILL LOADING…", 4, "info"); } }).then((ok) => {
+    if (!current() || (options?.isCurrent && !options.isCurrent())) return false;
     if (ok) return DataHub.open(tab, options);
     if (!options) announce("COULD NOT LOAD — CHECK YOUR CONNECTION OR RELOAD", 4, "warning");
     return false;

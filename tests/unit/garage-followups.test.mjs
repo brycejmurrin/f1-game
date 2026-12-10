@@ -652,16 +652,20 @@ test("one Escape with the CAMERA panel open over the paint editor closes the pan
   const camEsc = slice(cam, 'window.addEventListener("keydown", (e) => {\n  // …but only when the GARAGE is the top layer', "}, true);") + "}, true);";
   for (const [src, f] of sheetFirst ? [[sheetEsc, SHEET], [camEsc, CAM]] : [[camEsc, CAM], [sheetEsc, SHEET]]) vm.runInContext(src, c, at(f));
   assert.equal(listeners.length, 2);
-  const press = () => {
-    const e = { key: "Escape", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+  const press = (repeat = false) => {
+    const e = { key: "Escape", repeat, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
     for (const fn of listeners) fn(e);
     return e;
   };
   assert.equal(press().defaultPrevented, true, "the key is claimed");
   assert.equal(panel.hidden, true, "the panel closes");
   assert.equal(cancel.clicks, 0, "CANCEL is not pressed by the same key");
+  assert.equal(press(true).defaultPrevented, false, "the repeat reaches the shared document guard");
+  assert.equal(cancel.clicks, 0, "holding the key after the panel closes leaves paint alone");
   press();
   assert.equal(cancel.clicks, 1, "the next Escape is the editor's");
+  press(true);
+  assert.equal(cancel.clicks, 1, "holding that key does not confirm CANCEL");
 });
 
 // ── #5039 ──
@@ -736,8 +740,34 @@ function reloadable(saved, opts = {}) {
   vm.runInContext(read('js/perf/spans.js'),ctx,{filename:absSrc('js/perf/spans.js')});   // PerfSpans.medianMean (#9200)
   for (const file of ['setup-tune','setup-presets','setup-trials']) vm.runInContext(read('js/garage/'+file+'.js'),ctx,{filename:absSrc('js/garage/'+file+'.js')});
   timers.splice(0).forEach(fn => fn());
-  return { dom, store: ctx.GameStore.store, S: vm.runInContext('SetupTune',ctx), T: vm.runInContext('SetupTrials',ctx) };
+  return { ctx, dom, store: ctx.GameStore.store, S: vm.runInContext('SetupTune',ctx), T: vm.runInContext('SetupTrials',ctx) };
 }
+
+test('Career setup trial refusal preserves the tune and journal through Garage re-entry (#9812)', async () => {
+  const saved = new Map();
+  const career = { inCareer: () => true, slot: () => ({ flavour: 'driver', i: 0 }), data: () => ({ team: 'haas', seed: 101 }) };
+  const h = reloadable(saved, { career });
+  const file = 'js/race/setup-trial-session.js';
+  vm.runInContext(read(file), h.ctx, { filename: absSrc(file) });
+  const runtime = vm.runInContext('SetupTrialSession', h.ctx).create({ flow: 'career', state: 'menu' });
+  const baseline = h.S.get('haas'), candidate = h.S.set('haas', { brakeBias: baseline.brakeBias + 0.5 });
+  const opts = { teamId: 'haas', store: h.store, baseline, candidateNow: () => candidate,
+    admissionIssue: runtime.admissionIssue, launch: runtime.restart };
+  const host = h.dom.makeElement('div');
+  const open = () => h.T.mount(host, opts);
+  const button = label => host.querySelectorAll('button').find(b => b.textContent === label);
+  const diskBefore = new Map(saved);
+  const mounted = open();
+  button('BEGIN COMPARISON').onclick();
+  assert.equal(await button('RUN BASELINE').onclick(), false);
+  assert.match(h.T.summary().reason, /solo menu/);
+  mounted.dispose();
+  open();
+  assert.deepEqual(plain(h.S.get('haas')), plain(candidate));
+  assert.equal(h.store.get('setupTrialRecover', null), null);
+  assert.deepEqual(saved, diskBefore);
+});
+
 test('a reload mid-comparison restores the tuned setup, keeps a later hand edit, and cancel clears the record',()=>{
   for (const edited of [false, true]) {
     const saved = new Map(); let h = reloadable(saved); const works = plain(h.S.get('haas'));

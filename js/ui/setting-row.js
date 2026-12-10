@@ -6,8 +6,9 @@
 // that NEVER OPENS its picker (Bryce, iPhone 15, 2026-11-24: "I don't want the
 // drop down at all"): ‹ and › step, a tap or click on the value cycles to the
 // next option (wrapping), Left/Right step it from a keyboard or pad, Space and
-// Enter cycle it. The <select> stays the model — its options, value, change
-// event and accessible name — so every caller and test reads it unchanged. Console racing
+// Enter cycle it. The <select> stays the model — its options, value and change
+// event. A runtime row can expose a native cycle button and keep that model
+// hidden when it needs button semantics. Console racing
 // games settle on this shape for the same reasons: a setting costs one row
 // however many options it has, Left/Right on a pad changes it, and the label
 // and the value truncate independently instead of fighting for the line.
@@ -41,10 +42,11 @@ window.SettingRow = (function () {
   function parts(h) {
     const el = host(h);
     if (!el) return null;
-    const p = { el, sel: null, prev: null, next: null };
+    const p = { el, sel: null, cycle: null, prev: null, next: null };
     const walk = (n) => {
       for (const c of n.children || []) {
         if (c.tagName === "SELECT") p.sel = c;
+        else if (c.tagName === "INPUT" && c.hasAttribute?.("data-setting-cycle")) p.cycle = c;
         else if (c.tagName === "BUTTON" && c.getAttribute) {
           const step = c.getAttribute("data-step");
           if (step === "-1") p.prev = c;
@@ -87,6 +89,11 @@ window.SettingRow = (function () {
     if (!p || !p.sel) return;
     if (values) fill(p.sel, values);
     p.sel.value = S(value);
+    if (p.cycle) {
+      const label = byId(`${p.el.id}-label`).textContent;
+      p.cycle.value = options(p.sel).find((o) => o.value === p.sel.value)?.textContent || "";
+      p.cycle.setAttribute("aria-label", p.cycle.value ? `${label}: ${p.cycle.value}` : label);
+    }
     paintEnds(p);
   }
 
@@ -95,7 +102,7 @@ window.SettingRow = (function () {
   function disable(h, off) {
     const p = parts(h);
     if (!p) return;
-    for (const x of [p.sel, p.prev, p.next]) if (x) x.disabled = !!off;
+    for (const x of [p.sel, p.cycle, p.prev, p.next]) if (x) x.disabled = !!off;
     if (!off) paintEnds(p);
   }
 
@@ -164,6 +171,7 @@ window.SettingRow = (function () {
        the LATEST read/write so a later wire with new callbacks still wins. */
     const read = opts.read;
     const write = opts.write;
+    const control = p.cycle || p.sel;
     const fresh = !p.sel._srLive;
     p.sel._srLive = { read, write, wrap: opts.wrap !== false };
     if (fresh) {
@@ -174,7 +182,7 @@ window.SettingRow = (function () {
         if (v !== S(cur.read())) cur.write(v);
         paint(p.el, cur.read());
       });
-      p.sel.addEventListener("keydown", (e) => {
+      control.addEventListener("keydown", (e) => {
         if (p.sel.disabled || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
         const dir = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
         if (!dir) return;
@@ -182,7 +190,9 @@ window.SettingRow = (function () {
         const cur = p.sel._srLive;
         step(p, dir, cur.read, cur.write);
       });
-      if (p.prev && p.next) noPicker(p.sel, () => { const cur = p.sel._srLive; step(p, 1, cur.read, cur.write); });   // a chevron-less row keeps its native list
+      const advance = () => { const cur = p.sel._srLive; step(p, 1, cur.read, cur.write); };
+      if (p.cycle) p.cycle.addEventListener("click", (e) => { e.stopPropagation(); if (!control.disabled) advance(); });
+      else if (p.prev && p.next) noPicker(p.sel, advance);   // a chevron-less row keeps its native list
     }
     function stepFromPointer(event, button, dir) {
       event?.stopPropagation?.();
@@ -192,7 +202,7 @@ window.SettingRow = (function () {
       // finger: on iOS a scripted select.focus() inside a tap OPENS ITS
       // PICKER, which was why a ‹ › tap stepped AND dropped the list down
       // (Bryce, iPhone 15 Photo Studio, 2026-11-24).
-      if (button._srTouch !== true && doc()?.activeElement === button && !p.sel.disabled) p.sel.focus({ preventScroll: true });
+      if (button._srTouch !== true && doc()?.activeElement === button && !control.disabled) control.focus({ preventScroll: true });
       step(p, dir, read, write);
     }
     for (const [b, dir] of [[p.prev, -1], [p.next, 1]]) {
@@ -271,9 +281,9 @@ window.SettingRow = (function () {
     }
   }
 
-  /* Build the same row for a setting the JS creates at runtime. Returns
-     { row, label, sel, prev, next }; the caller places `row` and wires it. */
-  function build(id, labelText, values) {
+  /* Build the same row for a setting the JS creates at runtime. A row with
+     cycleButton uses a native button for input and keeps the select as its model. */
+  function build(id, labelText, values, { cycleButton = false } = {}) {
     const d = doc();
     const row = d.createElement("div");
     row.id = id;
@@ -293,7 +303,7 @@ window.SettingRow = (function () {
     prev.setAttribute("aria-label", `Previous ${labelText.toLowerCase()}`);
     prev.textContent = "‹";
     const sel = d.createElement("select");
-    sel.id = `${id}-sel`;
+    sel.id = `${id}-${cycleButton ? "model" : "sel"}`;
     sel.setAttribute("aria-labelledby", labelId);
     const next = d.createElement("button");
     next.id = `${id}-next`;
@@ -303,11 +313,21 @@ window.SettingRow = (function () {
     next.textContent = "›";
     ctl.appendChild(prev);
     ctl.appendChild(sel);
+    let control = sel;
+    if (cycleButton) {
+      sel.hidden = true;
+      control = d.createElement("input");
+      control.type = "button";
+      control.id = `${id}-sel`;
+      control.setAttribute("data-setting-cycle", "");
+      control.setAttribute("aria-label", labelText);
+      ctl.appendChild(control);
+    }
     ctl.appendChild(next);
     row.appendChild(label);
     row.appendChild(ctl);
     if (values) fill(sel, values);
-    return { row, label, sel, prev, next };
+    return { row, label, sel, control, prev, next };
   }
 
   // Type a complete value before committing. Number inputs parse local decimal

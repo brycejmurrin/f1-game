@@ -146,7 +146,7 @@ test("all catalog part styles and body shapes are reachable, previewed and saved
   await page.screenshot({ path: galleryPath("parts-livery-designs", "all-part-styles-editor.png") });
 });
 
-test("an edited design survives one stray Escape or CANCEL: the editor arms, the GARAGE stays", async ({ page }) => {
+test("an edited design survives a held Escape or one CANCEL: confirmation requires a fresh press", async ({ page }) => {
   const key = await openCreator(page);
   const editor = page.locator(".cs-liv-editor"), cancel = page.locator(".cs-liv-ed-cancel");
   const panelWidth = await page.locator("#cs-inner").evaluate(el => el.clientWidth);
@@ -158,13 +158,16 @@ test("an edited design survives one stray Escape or CANCEL: the editor arms, the
   await page.locator(".cs-liv-create").evaluate(b => b.click());
   await expect(editor).toBeVisible();
   await page.locator(".cs-liv-ed-name").fill("Escape Test");
-  // Escape used to press the GARAGE's door: the garage closed and the design was discarded.
-  await page.keyboard.press("Escape");
+  await page.keyboard.down("Escape");
+  await expect(cancel).toHaveText("DISCARD EDITS?");
+  // A second keydown before keyup is a repeat, so the draft must survive it.
+  await page.keyboard.down("Escape");
   await expect(page.locator("#carsetup")).toBeVisible();
   await expect(editor).toBeVisible();
   await expect(cancel).toHaveText("DISCARD EDITS?");
   await expect(page.locator(".cs-liv-ed-name")).toHaveValue("Escape Test");
-  // The second press is the confirmation: one level back, still in the GARAGE.
+  await page.keyboard.up("Escape");
+  // The next fresh press confirms: one level back, still in the GARAGE.
   await page.keyboard.press("Escape");
   await expect(editor).toBeHidden();
   await expect(page.locator("#carsetup")).toBeVisible();
