@@ -1807,9 +1807,10 @@ speed + rubber-band by difficulty (EASY/NORMAL/HARD). Start: the full grid (`gri
 result can use `tier` for that start and restore the saved rule. Network play substitutes `tier` specifically
 for the `random` rule so peers agree on the grid. Race =
 `GAME_LAPS` (3). HUD (DOM): pos/lap/laptime/best, speed km/h, energy bar, OT
-indicator, gaps, minimap canvas 2D. Penalty: a repeating ladder — three
-warnings, +5 s on the 4th cut (announced in-race), then the warning count
-resets; `cuts` stays the lifetime total for the career `clean` objective. Points per Teams.POINTS; SEASON mode = Tracks.SEASON (the
+indicator, gaps, minimap canvas 2D. Penalty (race): strikes 1-2 are warnings,
+the 3rd is the black-and-white flag, and the 4th AND EACH ADDITIONAL cut is +5 s
+(announced in-race) — no reset; only qualifying and time trial (nothing to price)
+cycle the count back to 0. `cuts` stays the lifetime total for the career `clean` objective. Points per Teams.POINTS; SEASON mode = Tracks.SEASON (the
 non-`classic` circuits; the `classic` ones are playable but never a round)
 in load order, standings table between races, saved in
 `apex26.season`. Persistence goes through `GameStore` (`js/core/store.js`) over
