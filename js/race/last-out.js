@@ -104,7 +104,8 @@ var LastOut = (function () {
   /** @param {GameCtx} G */
   function on(G) {
     return !!G.lastOut && G.flow === "gp" && G.session === "race" && !G.timeTrial && !G.duel && !G.practice
-      && !(G.netPlay && G.netPlay.active()) && !RealRace.watching(G);   // RealRace: the eager stub answers until the Data Hub bundle lands
+      && !(G.netPlay && G.netPlay.active()) && !RealRace.watching(G)   // RealRace: the eager stub answers until the Data Hub bundle lands
+      && !(G.realRace && G.realRace.status().active);   // a real race (Data Hub JUMP IN or WATCH) has its own field; same read as game.js gridFromQuali (#10463)
   }
   // D-048's fixed field: the player and the first FIELD - 1 rivals, in the order given (startRace passes the
   // qualifying order when the race grids from it, so the top ten race).
@@ -119,7 +120,7 @@ var LastOut = (function () {
   let current = null;
   /** @param {GameCtx} G */
   function start(G, cars, player, fromLobby = false) {
-    // NetPlay takes ownership after the lobby has built the grid.
+    // fromLobby: the lobby built the grid and NetPlay owns it (on() is false in a room); a real race never gets here (on() is false while it is active).
     current = !fromLobby && on(G) ? create(G) : null;
     return current ? trim(cars, player) : cars;
   }
