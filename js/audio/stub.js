@@ -79,10 +79,10 @@ var RivalAudio = {
   create: () => ({
     collect: () => [], emitFieldSfx() {},
     attach() {}, detach() {}, silence() {},
-    passByState: () => [], passByVoices: () => [],
   }),
   silence() {}, detach() {}, idle() {},
-  sprayAhead: () => 0, passByVoices: () => [],
+  sprayAhead: () => 0,
+  _test: {},  // key parity only (audio-stub-parity); the seams are rivals.js's
   // Key only. ensureAudio replaces this before startEngine; 0 has no .bind so
   // GameAudio's pool forwarder stays a no-op if the bundle has not loaded.
   engineVoices: 0,

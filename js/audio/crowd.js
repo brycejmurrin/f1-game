@@ -283,11 +283,7 @@ var CrowdAudio = (function () {
       const b = GameCams.getListenerBasis();
       if (b && b.valid) { lx = b.x; lz = b.z; ok = true; }
     }
-    if (!ok && G && G.player && typeof Tracks !== "undefined" && Tracks.sample && G.track) {
-      // Constant-bed fallback path uses player arc only (pitStraightBoost);
-      // without a listener basis, skip world stands.
-      return 0;
-    }
+    // No listener basis: skip world stands (the bed's player-arc path is pitStraightBoost).
     if (!ok) return 0;
     let best = 0;
     for (let i = 0; i < standN; i++) {

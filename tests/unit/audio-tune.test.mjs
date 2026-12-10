@@ -2806,7 +2806,7 @@ async function idleRig(search) {
   b.GameAudio.startEngine();
   const unplugs = () => all.reduce((s, n) => s + n.unplugs, 0);
   const plugs = () => all.reduce((s, n) => s + n.connections.length, 0);
-  const pans = () => mods.RivalAudio.passByVoices().map((v) => v.pan);
+  const pans = () => mods.RivalAudio._test.passByVoices().map((v) => v.pan);
   // A pause → menu → resume cycle, with the deferred disconnects flushed.
   const menu = () => { b.GameAudio.stopEngine(); b.ctx.currentTime += 1; b.flushTimers(); };
   return { ...b, ...mods, all, unplugs, plugs, pans, menu };
@@ -2857,7 +2857,7 @@ test("by default (#5053) the rival, crowd and ERS outputs unplug in menus and co
   // …and the restored pool takes a param write on the first race frame.
   const me = { s: 100, x: 0, speed: 50, rpm: 9000 }, rival = { s: 106, x: 1, speed: 70, rpm: 9000 };
   const R = on.RivalAudio.create({ track: { total: 1000 }, cars: [me, rival] });
-  const g = on.RivalAudio.passByVoices()[0].gain.gain, sets = g.sets;
+  const g = on.RivalAudio._test.passByVoices()[0].gain.gain, sets = g.sets;
   R.collect(me);
   assert.ok(g.sets > sets && g.value > 0, "the reconnected pass-by voice is aimed on the first collect()");
 });

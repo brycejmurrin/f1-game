@@ -257,6 +257,7 @@ var RivalAudio = (() => {
     idled = !!on;
   }
 
+  // Test seams (RivalAudio._test): the pool is module state, so they live on the module, not the instance.
   function passByState() {
     if (!voices) return [];
     return voices.map((v, i) => ({
@@ -398,7 +399,7 @@ var RivalAudio = (() => {
       }
     }
 
-    return { collect, emitFieldSfx, attach, detach, silence, passByState, passByVoices };
+    return { collect, emitFieldSfx, attach, detach, silence };
   }
 
   /** Wet-spray wake: nearest rival ahead within 40 m → 0..1 (1 = on your gearbox).
@@ -818,7 +819,8 @@ var RivalAudio = (() => {
 
   const layerHooks = { order: 10, idle(on) { idle(on); } };
   publishAudioLayer("rivals", layerHooks);
-  const api = { create, attach, detach, silence, setMix, sprayAhead, passByVoices, idle, engineVoices };
+  const api = { create, attach, detach, silence, setMix, sprayAhead, idle, engineVoices,
+    _test: Object.freeze({ passByState, passByVoices }) };
   if (AUDIO_LAYER_KEY) Object.defineProperty(api, AUDIO_LAYER_KEY, { value: layerHooks });
   return api;
 })();
