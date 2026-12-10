@@ -35,7 +35,8 @@
 // baseline row: classifyRed) closes stale and halves nothing (NOT THE CARS' RED); a red on specs first runs them on the
 // base (BASE RUN). A train
 // closed because a car moved or lost `land` is `stale`, not red. So is a train whose `gate` success stays unarmed
-// (stuckGreen, T1 of the #6379 land-trigger note). A train that goes red while its base (the deploy tip
+// (stuckGreen, T1 of the #6379 land-trigger note), and an unarmed one with green CI whose gate stayed pending or
+// missing once its re-gates are proven spent (stuckPending, #9701). A train that goes red while its base (the deploy tip
 // it was built on) is itself red is `stale` too (redOnRedTip): its cars were never the suspects. One train PR is open at a time;
 // the next one is built on its head meanwhile as a bare `train-next/` ref (TWO TRAINS IN FLIGHT, #6584), whose CI runs
 // early on a speculative PR without `land` (SPECULATIVE CI). A car merged outside an open train closes it `stale` (#6667).
@@ -1422,10 +1423,14 @@ export function listPulls(request, state, { since = Infinity } = {}) {
   return { rows };
 }
 
+/** The head's newest `gate` status. `error` names a read that cannot tell "no gate" from "not read" (#9701: a failed
+ *  read, or a full page with no gate on it); a missing gate is state "" with no error. */
 const gateStatus = (sha, request) => {
   const r = request(`commits/${sha}/statuses?per_page=100`);
-  const g = r.error ? null : (r.json || []).find((s) => s.context === "gate");
-  return { state: g?.state || "", at: Date.parse(g?.created_at || ""), why: String(g?.description || "") };
+  const rows = r.error ? [] : r.json || [];
+  const g = Array.isArray(rows) ? rows.find((s) => s.context === "gate") : null;
+  const error = r.error ? String(r.error) : !g && (!Array.isArray(rows) || rows.length >= 100) ? "status page full or invalid, no gate on it" : "";
+  return { state: g?.state || "", at: Date.parse(g?.created_at || ""), why: String(g?.description || ""), error };
 };
 
 /** T1's inputs for an open train whose `gate` is a success: read the tip's commit time and the retry dispatches only
@@ -1438,6 +1443,20 @@ function stuckInputs(t, g, request, now) {
   if (!(s.tipAt > g.at)) return s;
   const runs = request(`actions/workflows/land.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(DEPLOY)}&per_page=100`);
   s.attempts = runs.error ? null : retryAttempts(runs.json, t.number, String(t.head?.sha || "").toLowerCase());
+  return s;
+}
+
+/** T3's inputs (#9701) for an open train with green CI and a `pending` or missing `gate`. Reads nothing while armed or
+ *  while the CI check finished (or the gate was posted) under STUCK_GREEN_MIN ago; then the head's ci.yml runs (the
+ *  sweep's CI window) and, once that window is aged, land.yml's dispatch history (the sweep's retry spend). */
+function pendingInputs(t, g, ciCheck, request, now) {
+  const s = { armed: t.auto_merge != null, gate: g.state, gateAt: g.at, ciAt: Date.parse(ciCheck?.completed_at || ""), now, ci: null, retries: null };
+  if (s.armed || !pendingAged(s, s.ciAt)) return s;
+  const wr = request(`actions/workflows/ci.yml/runs?head_sha=${t.head.sha}&per_page=100`);
+  s.ci = wr.error ? { error: wr.error } : ciWindow(wr.json);
+  if (!Number.isFinite(s.ci.done) || !pendingAged(s, s.ci.done)) return s;
+  const runs = request(`actions/workflows/land.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(DEPLOY)}&per_page=100`);
+  s.retries = runs.error ? { error: runs.error } : retrySpend(runs.json, { pr: t.number, head: String(t.head?.sha || "").toLowerCase(), ciDone: s.ci.done });
   return s;
 }
 
@@ -1684,7 +1703,7 @@ function cancelledJobs(run, request) {
  *  until the retest row refuses for breadth. Its other cars ride the next fold onto the tip. So does a `gate` failure
  *  whose only refused row is a retest too broad to run (`gateWhy` carries merge-gate's RETEST_BROAD word): a base too
  *  old to re-test is not the cars' red, and re-gating it can only grow the breadth. */
-export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = null, cancellation = null, stuck = null, gateWhy = "", unread = [], early = null, carRefusals = [] }) {
+export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = null, cancellation = null, stuck = null, pending = null, gateWhy = "", unread = [], early = null, carRefusals = [] }) {
   if (!manifest) return { close: true, outcome: "stale", why: "no manifest" };
   // #7254 row 2: a car whose pulls/<n> read failed (a transient 403/404/5xx) is unknown, never "moved": closing would
   // delete a healthy train's branch. The train waits; the next build reads it again.
@@ -1724,6 +1743,8 @@ export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = n
   }
   if (gate === "failure") return { close: true, outcome: "red", why: "gate failure on the train head (gen, ratchets, retest or a car row)" };
   if (gate === "success" && stuck) return stuckGreen(stuck);
+  // T3 (#9701): green CI, a gate pending or never posted, the retries spent: stuckPending's proof, else wait.
+  if (ciConclusion === "success" && (gate === "pending" || gate === "") && pending) return stuckPending(pending);
   return { close: false };
 }
 
@@ -1799,6 +1820,73 @@ export function stuckGreen({ armed, gateAt, now, tipAt = null, attempts = null }
   if (now - gateAt > STUCK_GREEN_MIN * 60_000) return { close: true, outcome: "stale", why: `gate success at ${at} is still unarmed after ${min} min` };
   if (Number.isFinite(tipAt) && tipAt > gateAt && attempts >= RETRY_MAX) return { close: true, outcome: "stale", why: `gate success at ${at} measured an older deploy tip and its head spent the retry budget (${attempts} of ${RETRY_MAX})` };
   return { close: false };
+}
+
+/** A pending gate's or a missing gate's age is measured from the later of its post and the green CI: past
+ *  STUCK_GREEN_MIN (land.yml sweep's 900 s) it is aged. An unreadable time is never aged. Pure. */
+function pendingAged({ gate, gateAt, now }, ciAt) {
+  const since = gate === "pending" ? Math.max(gateAt, ciAt) : ciAt;
+  return Number.isFinite(since) && Number.isFinite(now) && now - since > STUCK_GREEN_MIN * 60_000;
+}
+
+/** The head's CI window as land.yml's sweep reads it from a ci.yml runs page for that head_sha: any run not completed
+ *  → `running`; else the newest run (by created_at) must be a success, and `done` is its updated_at (ms). Pure. */
+export function ciWindow(json) {
+  const runs = json?.workflow_runs;
+  if (!Array.isArray(runs) || !runs.length) return { error: "no CI run read on the head" };
+  if (runs.some((r) => r?.status !== "completed")) return { running: true };
+  const last = [...runs].sort((a, b) => String(a?.created_at || "").localeCompare(String(b?.created_at || ""))).at(-1);
+  if (last?.conclusion !== "success") return { red: String(last?.conclusion || "none") };
+  const done = Date.parse(last.updated_at || "");
+  return Number.isFinite(done) ? { done } : { error: "the green CI run has no finish time" };
+}
+
+/** The retry spend on this head since its CI finished, counted exactly as land.yml's `sweep` counts it before it says
+ *  "the merge-train build closes it stale" (one source of truth, #9701): over land.yml's workflow_dispatch runs page
+ *  (newest first), every run created at or after `ciDone` except `Land stale sweep` whose title is this PR's
+ *  `Land retry pr=<n> head=<head|-> attempt=<a>` or unknown (it might target any PR); `spent` is the larger of that
+ *  count and the highest attempt. `active`: such runs (any age) not completed yet, a re-gate that may still post a
+ *  gate. `error` when the page is invalid (no array or total_count, a run without created_at) or partial without
+ *  reaching back past `ciDone` (incomplete evidence: the spend is unproven). Pure. */
+export function retrySpend(json, { pr, head, ciDone }) {
+  const runs = json?.workflow_runs;
+  if (!Array.isArray(runs) || typeof json.total_count !== "number" || json.total_count < runs.length) return { error: "invalid dispatch history" };
+  const rows = runs.map((r) => ({ at: Date.parse(r?.created_at || ""), title: String(r?.display_title || ""), status: String(r?.status || "") }));
+  if (rows.some((r) => !Number.isFinite(r.at))) return { error: "a dispatch run without its creation time" };
+  if (!Number.isFinite(ciDone)) return { error: "no CI finish time" };
+  if (json.total_count > rows.length && !(rows.length && Math.min(...rows.map((r) => r.at)) < ciDone)) return { error: "the dispatch history page does not reach back to the CI finish" };
+  let n = 0, top = 0;
+  const active = [];
+  for (const r of rows) {
+    if (r.title === "Land stale sweep") continue;
+    const m = RETRY_TITLE.exec(r.title);
+    if (m && !(Number(m[1]) === pr && (m[2] === head || m[2] === "-"))) continue;
+    if (r.status !== "completed") active.push(`${r.title || "an untitled dispatch"} (${r.status || "no status"})`);
+    if (r.at < ciDone) continue;
+    n++;
+    if (m) top = Math.max(top, Number(m[3]));
+  }
+  return { spent: Math.max(n, top), active };
+}
+
+/** T3 (#9701): an UNARMED train whose exact-head CI is green but whose `gate` stayed pending or was never posted: every
+ *  Land handoff failed before it published (quota, errors) and the sweep spent its RETRY_MAX re-gates, then left it
+ *  to this build ("closes it stale"), which aged only a success, so the train stayed open and held every later train.
+ *  Close it `stale` (no bisect: healthy cars stay eligible and ride the next fold) only on proof: aged past
+ *  STUCK_GREEN_MIN, no CI running, the newest CI run green, the retry spend complete and at RETRY_MAX, no re-gate
+ *  queued or running. An unread or incomplete read waits (`unreadable`); an armed train is GitHub's to merge.
+ *  `s`: pendingInputs. Pure. */
+export function stuckPending({ armed, gate, gateAt, now, ci = null, retries = null }) {
+  if (armed || !ci) return { close: false };
+  if (ci.error) return { close: false, unreadable: true, why: `CI runs on the train head unreadable (${ci.error}), waiting` };
+  if (ci.running) return { close: false, why: "a CI run on the train head is still running" };
+  if (ci.red) return { close: false, why: `the newest CI run on the train head is ${ci.red}` };
+  if (!retries || !pendingAged({ gate, gateAt, now }, ci.done)) return { close: false };
+  if (retries.error) return { close: false, unreadable: true, why: `retry history unproven (${retries.error}), waiting` };
+  if (retries.active.length) return { close: false, why: `a re-gate of the train head is still live: ${retries.active.slice(0, 3).join(", ")}` };
+  if (retries.spent < RETRY_MAX) return { close: false, why: `${retries.spent} of ${RETRY_MAX} re-gates spent: the sweep re-gates it` };
+  const state = gate === "pending" ? `gate pending since ${new Date(gateAt).toISOString()}` : "no gate posted";
+  return { close: true, outcome: "stale", why: `${state}, ${Math.floor((now - Math.max(gate === "pending" ? gateAt : -Infinity, ci.done)) / 60_000)} min after green CI at ${new Date(ci.done).toISOString()}, unarmed, and its head spent the retry budget (${retries.spent} of ${RETRY_MAX}) with no re-gate live: no bisect, the cars ride the next fold onto the tip` };
 }
 
 /** A red close on a red tip is not the cars' red (trains #5822–#5827, 2026-11-19: four reds while the tip itself failed
@@ -2795,7 +2883,8 @@ export async function readTrainState(t, { request = api, now = Date.now(), log =
   const carRefusals = !orphan && m && g.state === "failure" && carRowsOnly(g.why)
     ? carRefusalsOf({ manifest: m, cars, gateOf: carGate || (await import("./merge-gate.mjs").then(({ evaluate }) => (pr, sha) => evaluate({ pr, sha, request, trusted: true, forTrainCar: true }))) }) : [];
   const d = orphan ? { close: true, outcome: "stale", why: orphan }
-    : trainDisposition({ manifest: m, cars, ciConclusion, gate: g.state, gateWhy: g.why, ciRun, cancellation, unread, early, carRefusals, stuck: g.state === "success" ? stuckInputs(t, g, request, now) : null });
+    : trainDisposition({ manifest: m, cars, ciConclusion, gate: g.state, gateWhy: g.why, ciRun, cancellation, unread, early, carRefusals, stuck: g.state === "success" ? stuckInputs(t, g, request, now) : null,
+      pending: ciConclusion === "success" && (g.state === "pending" || (g.state === "" && !g.error)) ? pendingInputs(t, g, ci, request, now) : null });
   return { m, cars, ciConclusion, ciRun, runNote, g, d };
 }
 
