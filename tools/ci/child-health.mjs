@@ -40,8 +40,11 @@
  * The owner lease (lib/lease.mjs) reads both new words: `owner: released …` is no owner (skipped: the session handed
  * it back), `owner: landing …` or a `land` label inside its until-time is the NONE row. A `land` PR whose until-time has
  * passed reads `lapsed` (#7837 F2): with its owner dead it is re-owned like any PR (8 land PRs sat with archived owners on
- * 2026-12-01; the orchestrator's decision on #7837). A live owner past its until-time is nudged, never replaced.
- * ACT per PR whose owner is dead, first match wins:
+ * 2026-12-01; the orchestrator's decision on #7837). A live owner past its until-time is never replaced; the one NUDGE
+ * is LAND-RED's (below: its land PR is red past the until-time), and nothing else here nudges.
+ * An ARCHIVED owner is gone too (#10510 H5-2): a draft whose owner session was archived reached no report, since
+ * UNOWNED-DEAD and UNOWNED-UNWATCHED skip drafts; it takes the rows below with cause `archived`.
+ * ACT per PR whose owner is dead or archived, first match wins:
  *   NONE       the lease is `landing` (steward §After land: a land PR inside its lease is never re-owned)
  *   NONE       the lease is `parked` (steward §Lane 3: wait for the blocker to clear or the grace period to expire)
  *   RELAUNCH   it already carries `needs-owner` → launch `CONTINUE PR <n>` (quota: on another model, or after the reset)
@@ -238,7 +241,7 @@ export function ownerSession(owner) {
   return m?.[1] ?? null;
 }
 
-/** Join dead children with the open PRs whose Hand-off names them. Pure. */
+/** Join dead or archived children (#10510 H5-2) with the open PRs, drafts included, whose Hand-off names them. Pure. */
 export function deadOwnedPrs(children, prs) {
   const byId = new Map(children.map((c) => [sessionKey(c.id), c]));
   const out = [];
@@ -247,17 +250,18 @@ export function deadOwnedPrs(children, prs) {
     const owner = lease.owner;
     const sid = ownerSession(owner);
     const child = sid && byId.get(sessionKey(sid));
-    if (!child || !child.dead) continue;
+    if (!child || !(child.dead || child.archived)) continue;
+    const cause = child.dead ? child.cause : "archived";
     const labels = labelNames(pr);
     const state = leaseState({ ...lease, labels });
     if (state === "released") continue; // handed back (`owner: released …`): the session no longer owns it
-    const relaunch = `launch CONTINUE PR ${pr.number}${child.cause === "quota" ? ` on another model${child.resets ? ` (or after ${child.resets})` : ""}` : ""}`;
+    const relaunch = `launch CONTINUE PR ${pr.number}${cause === "quota" ? ` on another model${child.resets ? ` (or after ${child.resets})` : ""}` : ""}`;
     let act, next;
     if (state === "landing") { act = "NONE"; next = "land PR inside its lease: never re-owned (steward §After land)"; }
     else if (state === "parked") { act = "NONE"; next = "parked lease: wait for the blocker to clear or the grace period to expire (steward §Lane 3)"; }
     else if (labels.includes("needs-owner")) { act = "RELAUNCH"; next = relaunch; }
     else { act = "PARK"; next = `add needs-owner, then ${relaunch}`; }
-    out.push({ pr: pr.number, title: oneLine(pr.title), owner, lease: state, session: sid, cause: child.cause, resets: child.resets, act, next, labels });
+    out.push({ pr: pr.number, title: oneLine(pr.title), owner, lease: state, session: sid, cause, resets: child.resets, act, next, labels });
   }
   return out.sort((a, b) => a.pr - b.pr);
 }
