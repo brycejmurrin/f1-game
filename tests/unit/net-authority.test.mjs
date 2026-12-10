@@ -354,7 +354,7 @@ test("a GUEST rate-limits the host's QUALI/QLIVE at the room's window (#5012)", 
   const { G, s } = started("guest");
   for (let i = 0; i < 500; i++) s.deliver("qlive", { driverId: "drv1", t: 1, frac: 0 });
   assert.ok(rec(G).qLive.length > 12, "a guest allows more than one driver's window (the host relays the room)");
-  assert.ok(rec(G).qLive.length <= NetPlay.QUALI_GUEST_RATE, "a flood is capped (got " + rec(G).qLive.length + ")");
+  assert.ok(rec(G).qLive.length <= NetWire.RATES.quali.guest, "a flood is capped (got " + rec(G).qLive.length + ")");
 });
 
 test("lobby relay hook sees only sender-bound, normalized qualifying events", () => {
@@ -409,11 +409,11 @@ test("QLIVE is bound to the sender on the host the same way", () => {
 
 test("IN-RACE phase: the host caps one connection's QUALI+QLIVE at the lobby's shared rate (bug-hunt 2)", () => {
   const { G, s } = started("host");
-  assert.equal(typeof NetPlay.QUALI_RATE, "number", "one shared constant with the lobby");
+  assert.equal(typeof NetWire.RATES.quali.host, "number", "one shared constant with the lobby");
   for (let i = 0; i < 3; i++) s.deliver("qlive", { driverId: "drv1", t: 5 + i, frac: 0.1 });
   assert.equal(rec(G).qLive.length, 3, "a real client's rate passes untouched");
   for (let i = 0; i < 200; i++) s.deliver("qlive", { driverId: "drv1", t: 9, frac: 0.2 });
-  assert.equal(rec(G).qLive.length, NetPlay.QUALI_RATE, "a flood stops at the cap (got " + rec(G).qLive.length + ")");
+  assert.equal(rec(G).qLive.length, NetWire.RATES.quali.host, "a flood stops at the cap (got " + rec(G).qLive.length + ")");
   for (let i = 0; i < 50; i++) s.deliver("quali", { driverId: "drv1", t: 80 });
   assert.equal((rec(G).quali || []).length, 0, "QUALI shares the window with QLIVE");
 });
@@ -686,8 +686,8 @@ test("LOBBY phase: a guest rate-limits the host's QUALI/QLIVE at the room's wind
     await settle();
     for (let i = 0; i < 300; i++) peerSays("qlive", { driverId: "bravo:1", t: 1, frac: 0 });
     await settle();
-    assert.ok(rec(G).qLive.length > NetPlay.QUALI_RATE, "a guest allows the room's window, not one driver's");
-    assert.ok(rec(G).qLive.length <= NetPlay.QUALI_GUEST_RATE, "a flood is capped (got " + rec(G).qLive.length + ")");
+    assert.ok(rec(G).qLive.length > NetWire.RATES.quali.host, "a guest allows the room's window, not one driver's");
+    assert.ok(rec(G).qLive.length <= NetWire.RATES.quali.guest, "a flood is capped (got " + rec(G).qLive.length + ")");
   } finally { lobby.cancel(); }
 });
 
@@ -1148,7 +1148,7 @@ test("strategy events require this race epoch and the sender's own car", () => {
   const model = a.sent.find(e => e.t === NetPlay.EV.MODEL).d;
   a.deliver(NetPlay.EV.MODEL, {...model, epoch:"peer-a"});
   b.deliver(NetPlay.EV.MODEL, {...model, epoch:"peer-b"});
-  const data = {...NetPlay.strategyState({tyreWear:.7, pitState:"box"},1,"monza"),epoch:model.epoch};
+  const data = {...NetPlay._test.strategyState({tyreWear:.7, pitState:"box"},1,"monza"),epoch:model.epoch};
   a.deliver(NetPlay.EV.STRATEGY,data);
   assert.equal(G.cars[1].tyreWear,.7);
   assert.equal(b.sent.filter(e=>e.t===NetPlay.EV.STRATEGY).at(-1).d.epoch,"peer-b");
@@ -1262,7 +1262,7 @@ test("AI strategy rejects stale epochs, bad models/tracks, wrong hosts, and gues
   net.start({ role: "guest", session: host, sessions: [{ id: "host", session: host }, { id: "wrong", session: forged }],
     peers: [{ id: "host" }] });
   const epoch = host.sent.find((e) => e.t === NetPlay.EV.MODEL).d.epoch;
-  const data = { ...NetPlay.strategyState({ pitState: "box", pitStops: 1, tyreWear: 0.7 }, 2, "monza"), epoch };
+  const data = { ...NetPlay._test.strategyState({ pitState: "box", pitStops: 1, tyreWear: 0.7 }, 2, "monza"), epoch };
   forged.deliver(NetPlay.EV.STRATEGY, data);
   assert.equal(G.cars[2].pitStops, undefined, "a non-host connection cannot speak for AI");
   for (const altered of [{ epoch: "old-race" }, { track: "suzuka" }, { physics: "old-physics" }, { version: -1 }, { wire: 0 }]) {
@@ -1290,25 +1290,25 @@ test("strategy service extensions validate atomically, stay bounded, and accept 
   const row = { id: "soft", code: "S", colour: [1, 0, 0], lap0: 1, lap1: null };
   const source = { tyre: record, tyreClass: "medium", tyreLog: [row], pitState: "box", pitFitted: true,
     pitNext: null, tyreStints: 2, tyreWear: 0.2, tyrePhysicalOffset: 1.5, tyreLapAdj: 1, compoundShortAtFinish: true };
-  const data = NetPlay.strategyState(source, 2, "monza");
+  const data = NetPlay._test.strategyState(source, 2, "monza");
   assert.equal(data.tyre.mods.arbitrary, undefined);
   source.tyre.colour[0] = 0; source.tyreLog[0].code = "W";
   assert.equal(data.tyre.colour[0], 1); assert.equal(data.tyreLog[0].code, "S", "published records own their bounded history");
   for (const altered of [{ pitFitted: 1 }, { pitNext: {} }, { tyreClass: "unknown" }, { tyreLog: {} },
     { tyreLog: [{ ...row, lap0: -1 }] }, { tyreLog: Array(257).fill(row) }, { compoundShortAtFinish: 1 }, { tyrePhysicalOffset: Infinity }]) {
     const car = { tyreWear: 0.8, pitNext: record, tyreLog: [row] }, old = JSON.stringify(car);
-    assert.equal(NetPlay.applyStrategy(car, { ...data, ...altered }), false);
+    assert.equal(NetPlay._test.applyStrategy(car, { ...data, ...altered }), false);
     assert.equal(JSON.stringify(car), old, "invalid extension rejects before telemetry changes");
   }
   const car = { pitFitted: false, pitNext: record, tyreLog: [row] };
-  assert.equal(NetPlay.applyStrategy(car, data), true);
+  assert.equal(NetPlay._test.applyStrategy(car, data), true);
   assert.equal(car.pitFitted, true); assert.equal(car.pitNext, null); assert.equal(car.tyreClass, "medium");
   assert.equal(car.tyrePhysicalOffset, 1.5); assert.equal(car.tyreLapAdj, 1); assert.equal(car.compoundShortAtFinish, true);
   const legacy = { version: data.version, physics: data.physics, fields: { tyreWear: 0.4 }, pitState: "box", pitArmed: false };
-  assert.equal(NetPlay.applyStrategy(car, legacy), true);
+  assert.equal(NetPlay._test.applyStrategy(car, legacy), true);
   assert.equal(car.tyreWear, 0.4); assert.equal(car.pitFitted, true); assert.deepEqual(car.tyreLog, data.tyreLog);
   const long = Array.from({ length: 1000 }, (_, i) => ({ ...row, code: i === 0 ? "I" : i === 1 ? "H" : "S", lap0: i, lap1: i + 1 }));
-  const bounded = NetPlay.strategyState({ tyreLog: long }, 2, "monza");
+  const bounded = NetPlay._test.strategyState({ tyreLog: long }, 2, "monza");
   assert.ok(bounded.tyreLog.length <= 256);
   assert.deepEqual([...new Set(bounded.tyreLog.map(e => e.code))], ["I", "H", "S"], "older compound evidence survives bounded history");
   assert.equal(bounded.tyreLog.at(-1).lap1, 1000);
@@ -1339,7 +1339,7 @@ test("a real PitLane stop handed back before or after fitting matches uninterrup
       host.prog = 3 * G.track.total + host.s;
       G.tyres.fit(host, G.tyres.classRecord("soft")); G.pits.update(host, 1 / 60);
       assert.equal(host.pitState, "box"); assert.equal(host.pitFitted, false);
-      const beforeFit = { ...N.strategyState(host, wire, "bahrain"), epoch };
+      const beforeFit = { ...N._test.strategyState(host, wire, "bahrain"), epoch };
       if (phase !== "before-fit") {
         for (let i = 0; i < 180 && !host.pitFitted; i++) G.pits.update(host, 1 / 60);
         assert.equal(host.pitFitted, true); assert.equal(host.tyre.code, "M");
@@ -1354,7 +1354,7 @@ test("a real PitLane stop handed back before or after fitting matches uninterrup
       sender.pump(1010); net.tick(1010);
       assert.equal(ai.pitFitted, false); assert.equal(ai.pitNext.code, "M"); assert.equal(ai.tyreStints, 1);
       if (phase !== "before-fit") {
-        assert.equal(sender.sendEvent(N.EV.STRATEGY, { ...N.strategyState(host, wire, "bahrain"), epoch }), true);
+        assert.equal(sender.sendEvent(N.EV.STRATEGY, { ...N._test.strategyState(host, wire, "bahrain"), epoch }), true);
         sender.pump(1015); net.tick(1015);
         assert.equal(ai.pitNext, null, "newer fitted state replaces the old pending choice");
       }
@@ -1363,7 +1363,7 @@ test("a real PitLane stop handed back before or after fitting matches uninterrup
       assert.deepEqual(Array.from(ai.tyreLog, e => e.code), Array.from(host.tyreLog, e => e.code));
       assert.equal(net.owns(ai), true);
       const currentLog = ai.tyreLog, wear = ai.tyreWear;
-      const latest = { ...N.strategyState(host, wire, "bahrain"), epoch };
+      const latest = { ...N._test.strategyState(host, wire, "bahrain"), epoch };
       sender.sendEvent(N.EV.STRATEGY, { ...latest, pitFitted: "false", fields: { tyreWear: 0.99 } });
       sender.pump(1016); net.tick(1016);
       assert.equal(ai.tyreWear, wear, "malformed JSON service state cannot partially update wear");
@@ -1918,8 +1918,8 @@ test("the host drops a MODEL beyond MODEL_RATE per connection (#6623)", () => {
   const mine = a.sent.find((e) => e.t === "model").d;
   a.sent.length = 0;
   for (let i = 0; i < 20; i++) a.deliver("model", { physics: mine.physics, strategy: mine.strategy, epoch: "e" + i });
-  assert.equal(NetPlay.MODEL_RATE, 4);
-  assert.equal(a.sent.filter((e) => e.t === "model" && e.d.ack).length, NetPlay.MODEL_RATE, "a MODEL past the cap is dropped, not acked");
+  assert.equal(NetWire.RATES.model.host, 4);
+  assert.equal(a.sent.filter((e) => e.t === "model" && e.d.ack).length, NetWire.RATES.model.host, "a MODEL past the cap is dropped, not acked");
   assert.equal(hn.status().events, 20, "the status log still counts what arrived");
   hn.stop();
 });
@@ -2274,7 +2274,7 @@ test("a 20-car field's strategy wire: scalars on the 1 Hz refresh, one JSON.stri
   assert.ok(perWire.size >= 15, `the field publishes (${perWire.size} cars)`);
   for (const [wire, n] of perWire) assert.ok(n >= 58 && n <= 62, `car ${wire} still refreshes once a second (${n} in 60 s)`);
   const bytes = strat.reduce((n, e) => n + realStringify({ t: e.t, d: e.d }).length, 0);
-  const full = strat.reduce((n, e) => n + realStringify({ t: e.t, d: { ...NetPlay.strategyState(G.cars[e.d.wire] || G.cars[0], e.d.wire, "monza"), epoch: e.d.epoch } }).length, 0);
+  const full = strat.reduce((n, e) => n + realStringify({ t: e.t, d: { ...NetPlay._test.strategyState(G.cars[e.d.wire] || G.cars[0], e.d.wire, "monza"), epoch: e.d.epoch } }).length, 0);
   t.diagnostic(`strategy B/s per receiver: ${Math.round(bytes / 60)} (full every refresh: ${Math.round(full / 60)}); ${broadcasts} broadcasts, ${digests.length} digests, ${stringifies} stringify calls, ${peers.length} receivers`);
   assert.ok(bytes < full * 0.6, `scalar refresh: ${Math.round(bytes / 60)} B/s vs ${Math.round(full / 60)} B/s full, per receiver`);
   // The receivers' escaped epochs were cached at the handshake; each strategy consumes only one stringify.
@@ -2297,9 +2297,9 @@ test("a receiver that arrives late still gets a relayed human's full tyre state,
   net.tick(10000);
   const tyre = { id: "soft", code: "S", tread: 0, life: 0.8, colour: [1, 0, 0] };
   const log = [{ code: "M", id: "medium", colour: [0.9, 0.8, 0], lap0: 0, lap1: 9 }, { code: "S", id: "soft", colour: [1, 0, 0], lap0: 9, lap1: null }];
-  const full = { ...NetPlay.strategyState({ tyre, tyreLog: log, tyreStints: 2, tyreWear: 0.2 }, 1, "monza"), epoch: model.epoch };
+  const full = { ...NetPlay._test.strategyState({ tyre, tyreLog: log, tyreStints: 2, tyreWear: 0.2 }, 1, "monza"), epoch: model.epoch };
   a.deliver(NetPlay.EV.STRATEGY, full);                                             // guest A's phase publish (B not here yet)
-  a.deliver(NetPlay.EV.STRATEGY, { ...NetPlay.strategyState({ tyre, tyreLog: log, tyreStints: 2, tyreWear: 0.3 }, 1, "monza", true), epoch: model.epoch });
+  a.deliver(NetPlay.EV.STRATEGY, { ...NetPlay._test.strategyState({ tyre, tyreLog: log, tyreStints: 2, tyreWear: 0.3 }, 1, "monza", true), epoch: model.epoch });
   assert.equal(G.cars[1].tyreLog.length, 2, "the host applied A's history");
   b.deliver(NetPlay.EV.MODEL, { ...model, epoch: "peer-b" });                       // B's epoch lands mid-stint
   net.tick(10050);
