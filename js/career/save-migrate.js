@@ -448,8 +448,10 @@ const SaveMigrate = (function () {
     const pending = [[a, b]];
     while (pending.length) {
       const [left, right] = pending.pop();
-      if (left === right) continue;
+      if (Object.is(left, right) || left === right) continue;
       if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+      // {} and [] have the same key count; an array only matches an array (#10224 C18).
+      if (Array.isArray(left) !== Array.isArray(right)) return false;
       const keys = Object.keys(left);
       if (keys.length !== Object.keys(right).length) return false;
       for (const key of keys) {
