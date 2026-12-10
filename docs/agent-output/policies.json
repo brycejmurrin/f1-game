@@ -386,6 +386,11 @@
       "presentation": "native",
       "preserve": "@c1"
     },
+    "tools/check/lod-kinds.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c1"
+    },
     "tools/check/merge-hygiene.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -766,6 +771,11 @@
       "presentation": "native",
       "preserve": "Library: specFromIssue launch spec (or a refusal with its exit code) from an issue body, the body parsers and launchTitle; no CLI output"
     },
+    "tools/ci/lib/bus-routing.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
     "tools/ci/lib/conclusions.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -815,6 +825,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Library: runTipGate / tipView verdicts (state, tip sha, failed test names, evidence) for merge-gate's base row; no CLI output"
+    },
+    "tools/ci/lib/tip-sweep-jobs.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: sweep job names, grouping and complete shard receipts for the planner and Board alarm; no CLI output"
     },
     "tools/ci/land-stall.mjs": {
       "action": "keep-native",
@@ -1455,6 +1470,11 @@
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "@c4"
+    },
+    "tools/gen/new-kind.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c1"
     },
     "tools/gen/settings-defaults.mjs": {
       "action": "targeted-summary",
@@ -2330,6 +2350,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Match completed comparison verdicts to exit codes and retain infrastructure failures"
+    },
+    "tools/mcp/hud-resource-evidence.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "MCP resource identity, MIME type and verified producer bytes within size and retention limits"
     },
     "tools/mcp/ios-console.mjs": {
       "action": "keep-native",

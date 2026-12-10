@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { Cdp, CdpRequestNotSent, CdpResponseError, localUrl, targets } from "./js-debugger-cdp.mjs";
+import { Cdp, CdpRequestNotSent, CdpResponseError, discoverTargets, localUrl, presentTargets } from "./js-debugger-cdp.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
 import { logpointRingKey, recordException, traceMethods, profileMethods } from "./js-debugger-trace.mjs";
 import { pathSuffixRegex, SESSION_PAUSED, workflowMethods } from "./js-debugger-workflow.mjs";
@@ -12,6 +12,9 @@ import { DEBUGGER_EVIDENCE_ROOT, RECENT_EVIDENCE_LIMIT, recoverClearReceipts, st
 import { pidAlive } from "../lib/deploy-status.mjs";   // zombie-aware (the #4458 helper)
 
 const clip = (s, max = 2000) => String(s || "").slice(0, max);
+const SCRIPT_URL_LIMIT = 2000;
+const clippedScriptPath = Symbol("clipped script path");
+const sourcePath = url => URL.parse(url)?.pathname ?? url.split(/[?#]/)[0];
 const PROPERTY_SNAPSHOT_MAX_ROWS = 512;
 const PROPERTY_SNAPSHOT_MAX_BYTES = 64 * 1024;
 const PROPERTY_SNAPSHOT_LIMIT = 4;
@@ -227,7 +230,7 @@ const activeOperation = operation => ["pending", "paused", "unknown"].includes(o
 const MAX_OPERATION_WAITERS = 16;
 const MAX_RUN_GROUPS = 16;
 export class DebugSession {
-  constructor({ discover = targets, open = Cdp.open, sharedEndpoint = runningEndpoint, evidenceRoot = DEBUGGER_EVIDENCE_ROOT } = {}) {
+  constructor({ discover = discoverTargets, open = Cdp.open, sharedEndpoint = runningEndpoint, evidenceRoot = DEBUGGER_EVIDENCE_ROOT } = {}) {
     this.discover = discover; this.open = open; this.sharedEndpoint = sharedEndpoint;
     this.cdp = null; this.pause = null; this.pauseAsyncStack = undefined; this.autoResumePause = null; this.sequence = 0;
     this.scripts = new Map(); this.objects = new Set(); this.breakpoints = new Map();
@@ -468,7 +471,7 @@ export class DebugSession {
   }
   async listTargets(endpoint, kind = "default") {
     endpoint = this.resolveEndpoint(endpoint);
-    const rows = await this.discover(endpoint, kind);
+    const rows = presentTargets(await this.discover(endpoint), kind);
     // Remember the endpoint only once it answered: a rejected or unreachable one must not become the default.
     this.lastEndpoint = endpoint;
     return { targets: rows.map(({ webSocketDebuggerUrl, ...t }) => t) };
@@ -483,10 +486,12 @@ export class DebugSession {
     this.connecting = true;
     let client;
     try {
-      const rows = await this.discover(endpoint, "all");
+      const rows = await this.discover(endpoint);
       current();
-      const target = rows.find(t => t.id === targetId);
+      const matches = rows.filter(t => t.id === targetId);
+      const [target] = matches;
       if (!target) throw Error("Unknown targetId; list again with debugger_targets (targets change: a service worker stops when idle, a Node process exits)");
+      if (matches.length > 1) throw Error("Duplicate targetId in discovery; list again with debugger_targets before attaching");
       // The repository's debugger works on local repros, never the deployed site.
       this.lastAttachType = target.type;
       if (!attachableUrl(target)) throw Error(`Refusing to attach ${clip(target.url, 200)}: the debugger only attaches pages served from 127.0.0.1, localhost or [::1] (local repros only, never the deployed site). Serve the page locally, e.g. node tools/mcp/debug-chrome.mjs start`);
@@ -501,7 +506,13 @@ export class DebugSession {
       client.on("Debugger.scriptParsed", s => {
         if (this.cdp !== client) return;
         if (this.scripts.size >= 2000 && !this.scripts.has(s.scriptId)) this.forgetScript(this.evictable());
-        this.scripts.set(s.scriptId, { scriptId: s.scriptId, url: clip(s.url), startLine: s.startLine + 1, endLine: s.endLine + 1, executionContextId: s.executionContextId });
+        const url = String(s.url || "");
+        const script = { scriptId: s.scriptId, url: clip(url, SCRIPT_URL_LIMIT), startLine: s.startLine + 1,
+          endLine: s.endLine + 1, executionContextId: s.executionContextId };
+        // Keep enough of the pathname for a shorthand lookup to detect a clipped build URL.
+        if (url.length > SCRIPT_URL_LIMIT) script[clippedScriptPath] = sourcePath(url).slice(-SCRIPT_URL_LIMIT);
+        this.scripts.delete(s.scriptId);
+        this.scripts.set(s.scriptId, script);
         for (const b of s.resolvedBreakpoints || []) this.resolveBreakpoint(b.breakpointId, b.location);
       });
       client.on("Debugger.breakpointResolved", b => { if (this.cdp === client) this.resolveBreakpoint(b.breakpointId, b.location); });
@@ -707,12 +718,25 @@ export class DebugSession {
     if (out.truncated) out.note = `${total} matches, showing ${cap}: narrow filter (or use regex:true), or raise limit (max 200).`;
     return out;
   }
-  // T12: accept a script URL (+ endLine) instead of a scriptId; the newest parse of that URL wins.
+  // For a shorthand path, multiple versions of the same file are distinct URLs.
   async source(scriptId, startLine, count, { url, endLine } = {}) {
     if (!scriptId && url) {
-      const rows = [...this.scripts.values()].filter(x => x.url === url);
-      const bare = url.split(/[?#]/)[0];
-      const pick = rows.at(-1) || [...this.scripts.values()].filter(x => x.url && x.url.split(/[?#]/)[0].endsWith(bare)).at(-1);
+      const exact = /^(?:[a-z][a-z\d+.-]*:|\/)|[?#]/i.test(url);
+      const matches = new Map();
+      for (const script of this.scripts.values()) {
+        if (!script.url) continue;
+        const clippedPath = script[clippedScriptPath];
+        if (exact) {
+          if (clippedPath === undefined && script.url === url) matches.set(script.url, script);
+        } else {
+          const pathname = clippedPath ?? sourcePath(script.url);
+          if (pathname !== url && !pathname.endsWith(`/${url}`)) continue;
+          if (clippedPath !== undefined) throw Error(`Script path ${clip(url, 200)} matches a truncated URL; use scriptId from debugger_scripts`);
+          matches.set(script.url, script);
+        }
+      }
+      if (matches.size > 1) throw Error(`Ambiguous script path ${clip(url, 200)}; use an exact URL or scriptId from debugger_scripts`);
+      const [pick] = matches.values();
       if (!pick) throw Error(`No parsed script with url ${clip(url, 200)}; list it with debugger_scripts {filter}`);
       scriptId = pick.scriptId;
     }
@@ -725,7 +749,8 @@ export class DebugSession {
     this.assertAttachment(client, generation);
     if (this.scripts.get(scriptId) !== script) throw Error("Script changed during debugger_source; list scripts again");
     const lines = (r.scriptSource || "").split("\n");
-    return { scriptId, startLine, totalLines: lines.length,
+    return { scriptId, url: script.url, ...(script[clippedScriptPath] !== undefined && { urlTruncated: true }),
+      startLine, totalLines: lines.length,
       source: lines.slice(startLine - 1, startLine - 1 + count).map((s, i) => `${startLine + i}: ${clip(s, 1000)}`).join("\n") };
   }
   // Remove the CDP breakpoint behind `bp` by id even when it never resolved (T4): an

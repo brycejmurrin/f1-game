@@ -514,9 +514,9 @@ window.MenuNav = (function () {
     // below it without Tab (measured on the DISPLAY page 2026-09-08), and a
     // pad has no Tab. navKey's preventDefault keeps the native value change
     // off the vertical keys.
-    if (el.classList?.contains("set-cycle-value")) return key === "ArrowLeft" || key === "ArrowRight";
     if (t === "SELECT") return key === "ArrowLeft" || key === "ArrowRight" || key === "Home" || key === "End";
     if (t === "INPUT") {
+      if (el.hasAttribute?.("data-setting-cycle")) return key === "ArrowLeft" || key === "ArrowRight";
       const ty = (el.type || "text").toLowerCase();
       if (ty === "checkbox" || ty === "radio" || ty === "button" ||
           ty === "submit" || ty === "reset") return false;

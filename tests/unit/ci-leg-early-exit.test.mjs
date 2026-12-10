@@ -66,61 +66,175 @@ test("#9340 row G: the train watch kicks on the first failed guard/node/sweep/li
   assert.equal(watchVerdict([sel, job("Selected specs (change-aware gate) (1)", "failure")]).act, "wait", "a browser leg's red is not a kick");
   assert.deepEqual(kickArgs("o/r", "9"), ["api", "--method", "POST", "repos/o/r/actions/workflows/land.yml/dispatches",
     "-f", "ref=claude/f1-game-project-26h3ng", "-f", "inputs[stale]=true", "-f", "inputs[red]=9"]);
-  // The poll: an unreadable read and a green read wait, the first red dispatches once and stops.
-  const ci = (jobs) => ({ id: 777, jobs });   // the train's ci.yml run, never this watch's own run (555)
-  const reads = [null, ci([sel, job("Structural guards (tooling A)", null, "in_progress")]), ci([sel, job("Structural guards (tooling D)", "failure")])];
-  const calls = [], slept = [], logs = [];
-  let t = 0;
-  const states = ["open", "closed"];
-  const gh = (cmd, args) => { calls.push([cmd, ...args].join(" ")); return args.includes(".state") ? { status: 0, stdout: `${states.shift()}\n` } : { status: 0 }; };
-  const v = watchRun({ env: { GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "555" }, pr: "9", read: () => reads.shift(), run: gh,
-    sleep: (ms) => { slept.push(ms); t += ms; }, now: () => t, log: (s) => logs.push(s) });
-  assert.equal(v.act, "kick");
-  assert.equal(v.kicked, true);
-  assert.equal(slept.length, 3, "two waits before the red read, one while the train is still open");
-  assert.deepEqual(calls, ["gh api --method POST repos/o/r/actions/workflows/land.yml/dispatches -f ref=claude/f1-game-project-26h3ng -f inputs[stale]=true -f inputs[red]=9",
-    "gh api repos/o/r/pulls/9 --jq .state", "gh api repos/o/r/pulls/9 --jq .state", "gh api --method POST repos/o/r/actions/runs/777/cancel"],
-    "#9345 row E: once the build closed the train, its CI run is cancelled and its queued legs never start");
-  assert.equal(v.cancelled, true);
-  assert.equal(logs.at(-2), "train-red-watch: Structural guards (tooling D) concluded failure; the train build is kicked (red=9) and closes train #9");
-  // A train the build leaves open (a quarantined flake: failFastJob waits) is never cancelled.
-  calls.length = 0; t = 0;
-  const open = watchRun({ env: { GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "555" }, pr: "9", read: () => ci([job("Structural guards (tooling D)", "failure")]),
-    run: (cmd, args) => { calls.push(args.join(" ")); return args.includes(".state") ? { status: 0, stdout: "open\n" } : { status: 0 }; },
-    sleep: (ms) => { t += ms; }, now: () => t, everyMs: 10, closeMs: 25, log: (s) => logs.push(s) });
-  assert.equal(open.cancelled, false);
-  assert.equal(calls.some((c) => c.includes("/cancel")), false, "an open train: nothing cancelled");
-  assert.equal(logs.at(-1), "train-red-watch: train #9 still open (the build waits, e.g. on a quarantined flake); nothing cancelled");
-  // A failed dispatch warns; out of time stops without a kick.
-  const w = watchRun({ env: {}, pr: "9", read: () => ci([job("Workflow and shader lints", "failure")]), run: () => ({ status: 1, stderr: "HTTP 403" }), sleep: () => {}, log: (s) => logs.push(s) });
-  assert.equal(w.kicked, false);
-  assert.equal(w.cancelled, false, "no kick, no cancel");
-  assert.equal(logs.at(-1), "::warning::train-red-watch: Workflow and shader lints failed but the kick dispatch failed (HTTP 403); the next cron or sweep build closes this train");
-  t = 0;
-  const late = watchRun({ env: {}, pr: "9", read: () => ci([job("Structural guards", null, "in_progress")]), run: () => assert.fail("no kick"), sleep: (ms) => { t += ms; }, now: () => t, everyMs: 10, maxMs: 25, log: () => {} });
-  assert.equal(late.act, "wait");
 });
 
-// The watch is its own workflow (2026-12-08: as a ci.yml job its actions: write failed pages.yml's call at startup),
-// so it finds the train's CI run by the PR's head sha: the newest ci.yml pull_request run, at its latest attempt.
-test("the train watch reads the newest ci.yml pull_request run on the head sha, at that run's latest attempt", () => {
-  const sha = "a".repeat(40);
-  const listing = JSON.stringify({ workflow_runs: [
-    { id: 1, head_sha: sha, event: "pull_request", created_at: "2026-12-08T15:00:00Z", run_attempt: 1 },
-    { id: 3, head_sha: sha, event: "pull_request", created_at: "2026-12-08T15:05:00Z", run_attempt: 2 },
-    { id: 4, head_sha: "b".repeat(40), event: "pull_request", created_at: "2026-12-08T15:09:00Z" },
-    { id: 5, head_sha: sha, event: "workflow_dispatch", created_at: "2026-12-08T15:09:00Z" }] });
-  assert.deepEqual(newestCiRun(listing, sha), { id: 3, attempt: 2 });
-  assert.equal(newestCiRun(JSON.stringify({ workflow_runs: [] }), sha), null, "no run yet: the watch waits");
-  assert.equal(newestCiRun("not json", sha), null);
+const iso = "2026-12-08T15:05:00Z";
+const fresh = "2026-12-08T15:05:01Z";
+const old = "2026-12-08T15:00:00Z";
+const base = "claude/f1-game-project-26h3ng";
+const repo = "o/r";
+const sha = "a".repeat(40);
+const headRef = "train/current";
+const env = { GITHUB_REPOSITORY: repo, HEAD_SHA: sha, HEAD_REF: headRef, PR_ACTION: "reopened", PR_EVENT_AT: iso, GITHUB_RUN_ID: "555" };
+const watch = { repo, pr: 9, sha, headRef, action: "reopened", at: Date.parse(iso) };
+const association = { number: 9, base: { ref: base } };
+const ci = (overrides = {}) => ({
+  id: 777, event: "pull_request", path: ".github/workflows/ci.yml", head_sha: sha, head_branch: headRef,
+  head_repository: { full_name: repo }, created_at: fresh, run_attempt: 2, status: "queued", pull_requests: [association], ...overrides,
+});
+const stale = ci({ id: 111, created_at: old, status: "completed", conclusion: "failure" });
+const sameSecond = ci({ id: 112, created_at: iso, status: "completed", conclusion: "failure" });
+const listing = (...runs) => JSON.stringify({ workflow_runs: runs });
+const redJob = job("Structural guards (tooling D)", "failure");
+const reopen = { id: 42, event: "reopened", created_at: iso };
+
+function runWatch({ runs = [[ci()]], jobReads = [[redJob]], prReads = ["open", "closed"], detail = [ci(), ci()], events = [[reopen]], overrides = {}, dispatchStatus = 0, closeMs = 25 } = {}) {
+  let t = 0;
   const calls = [];
-  const gh = (args) => { calls.push(args[1]); return args[1].includes("/workflows/ci.yml/runs")
-    ? { status: 0, stdout: listing } : { status: 0, stdout: JSON.stringify({ jobs: [job("Structural guards", "success")] }) }; };
-  const got = ciRunJobs({ GITHUB_REPOSITORY: "o/r", HEAD_SHA: sha }, gh);
-  assert.equal(got.id, 3);
-  assert.equal(got.jobs.length, 1);
-  assert.deepEqual(calls, [`repos/o/r/actions/workflows/ci.yml/runs?head_sha=${sha}&event=pull_request&per_page=20`,
-    "repos/o/r/actions/runs/3/attempts/2/jobs?per_page=100&page=1"]);
-  assert.equal(ciRunJobs({ GITHUB_REPOSITORY: "o/r", HEAD_SHA: "" }, () => assert.fail("no sha, no read")), null);
-  assert.equal(ciRunJobs({ GITHUB_REPOSITORY: "o/r", HEAD_SHA: sha }, () => ({ status: 1 })), null, "a failed listing waits");
+  const logs = [];
+  const attempts = () => {
+    const response = runs.length > 1 ? runs.shift() : runs[0];
+    return response === null ? { status: 1 } : { status: 0, stdout: listing(...response) };
+  };
+  const get = (data) => data === null ? { status: 1 } : { status: 0, stdout: JSON.stringify(data) };
+  const result = watchRun({
+    env: { ...env, ...overrides }, pr: "9", sleep: (ms) => { t += ms; }, now: () => t, everyMs: 10, maxMs: 45, closeMs,
+    log: (line) => logs.push(line),
+    run: (cmd, args) => {
+      assert.equal(cmd, "gh");
+      calls.push(args);
+      if (args.includes("POST")) return { status: args.some((arg) => arg.endsWith("/dispatches")) ? dispatchStatus : 0, stderr: "HTTP 403" };
+      const endpoint = args[1];
+      if (endpoint.includes("/issues/9/events")) return get(events.length > 1 ? events.shift() : events[0]);
+      if (endpoint.includes("/workflows/ci.yml/runs")) return attempts();
+      if (endpoint.includes("/attempts/")) return get({ jobs: jobReads.length > 1 ? jobReads.shift() : jobReads[0] });
+      if (endpoint.endsWith("/pulls/9")) {
+        const state = prReads.length > 1 ? prReads.shift() : prReads[0];
+        if (state === null) return get(null);
+        return get({ number: 9, state: typeof state === "string" ? state : "closed", merged: false,
+          head: { ref: headRef, sha: state.sha || sha, repo: { full_name: repo } }, base: { ref: base } });
+      }
+      if (endpoint.endsWith("/actions/runs/777")) return get(detail.length > 1 ? detail.shift() : detail[0]);
+      assert.fail(endpoint);
+    },
+  });
+  return { result, calls, logs, writes: calls.filter((args) => args.includes("POST")) };
+}
+
+test("same-head reopen ignores old and ambiguous same-second CI, then watches a fresh queued run", () => {
+  const got = runWatch({
+    events: [[{ ...reopen, id: 41, created_at: old }], [reopen]],
+    runs: [[stale, sameSecond], [stale, sameSecond, ci()]],
+    jobReads: [[job("Structural guards", null, "queued")], [redJob]],
+    detail: [ci(), ci({ pull_requests: [] })],
+  });
+  assert.equal(got.result.kicked, true);
+  assert.equal(got.result.cancelled, true);
+  assert.deepEqual(got.writes, [
+    kickArgs(repo, "9"),
+    ["api", "--method", "POST", "repos/o/r/actions/runs/777/cancel"],
+  ]);
+  assert.equal(got.calls.filter((args) => args[1].includes("/workflows/ci.yml/runs")).length, 3);
+  assert.equal(got.calls.some((args) => args.join(" ").includes("runs/111/attempts")), false);
+  assert.equal(got.calls.some((args) => args.join(" ").includes("runs/112/attempts")), false);
+  assert.equal(got.calls.some((args) => args[1].includes("/runs/777/attempts/2/jobs")), true);
+});
+
+test("ordinary opens and synchronize events still kick the current PR attempt", () => {
+  for (const action of ["opened", "synchronize"]) {
+    const row = ci({ created_at: iso });
+    const got = runWatch({ overrides: { PR_ACTION: action }, events: [[]], runs: [[row]], detail: [row, row] });
+    assert.equal(got.result.kicked, true);
+    assert.equal(got.result.cancelled, true);
+  }
+});
+
+test("older, same-second, other-PR, unassociated and unreadable CI cannot kick or become cancellation targets", () => {
+  for (const runs of [[[stale]], [[sameSecond]], [[ci({ pull_requests: [{ ...association, number: 10 }] })]], [[ci({ pull_requests: [] })]], [null]]) {
+    const got = runWatch({ runs });
+    assert.equal(got.result.act, "wait");
+    assert.deepEqual(got.writes, []);
+  }
+});
+
+test("a replayed watch cannot adopt a newer or indistinguishable reopen's CI", () => {
+  for (const events of [[{ ...reopen, id: 43, created_at: fresh }], [reopen, { ...reopen, id: 43 }]]) {
+    const got = runWatch({ events: [events] });
+    assert.equal(got.result.act, "wait");
+    assert.deepEqual(got.writes, []);
+  }
+});
+
+test("train identity and the latest attempt are checked again before kicking", () => {
+  for (const input of [
+    { prReads: [{ sha: "b".repeat(40) }] },
+    { detail: [ci({ run_attempt: 3 })] },
+    { events: [[reopen], [{ ...reopen, id: 43 }]] },
+  ]) {
+    const got = runWatch(input);
+    assert.equal(got.result.act, "wait");
+    assert.deepEqual(got.writes, []);
+  }
+});
+
+test("head drift, attempted rerun, changed association, reopen and unreadable closure never cancel", () => {
+  for (const input of [
+    { prReads: ["open", { sha: "b".repeat(40) }] },
+    { prReads: ["open", null] },
+    { prReads: ["open", "open"] },
+    { detail: [ci(), ci({ run_attempt: 3 })] },
+    { detail: [ci(), ci({ status: "completed" })] },
+    { detail: [ci(), ci({ pull_requests: [{ ...association, number: 10 }] })] },
+    { events: [[reopen], [reopen], [{ ...reopen, id: 43 }]] },
+  ]) {
+    const got = runWatch(input);
+    assert.equal(got.result.kicked, true);
+    assert.equal(got.result.cancelled, false);
+    assert.deepEqual(got.writes, [kickArgs(repo, "9")]);
+    assert.equal(got.logs.at(-1).endsWith("nothing cancelled"), true);
+  }
+});
+
+test("a failed dispatch never cancels a run", () => {
+  const got = runWatch({ dispatchStatus: 1 });
+  assert.equal(got.result.kicked, false);
+  assert.equal(got.result.cancelled, false);
+  assert.deepEqual(got.writes, [kickArgs(repo, "9")]);
+  assert.equal(got.logs.at(-1), "::warning::train-red-watch: Structural guards (tooling D) failed but the kick dispatch failed (HTTP 403); the next cron or sweep build closes this train");
+});
+
+test("train CI selection binds workflow, current PR, source, event floor and attempt", () => {
+  const runs = listing(stale, ci(),
+    ci({ id: 78, head_sha: "b".repeat(40) }),
+    ci({ id: 79, head_branch: "train/another" }),
+    ci({ id: 80, event: "workflow_dispatch" }),
+    ci({ id: 81, path: ".github/workflows/train-red-watch.yml" }));
+  assert.deepEqual(newestCiRun(runs, watch), { id: 777, attempt: 2, createdAt: fresh });
+  assert.equal(newestCiRun("not json", watch), null);
+  assert.equal(newestCiRun(listing(ci({ path: 0 })), watch), null);
+  assert.equal(newestCiRun(listing(ci({ run_attempt: null })), watch), null);
+  const calls = [];
+  const gh = (args) => {
+    calls.push(args[1]);
+    return { status: 0, stdout: args[1].includes("/workflows/ci.yml/runs") ? runs : JSON.stringify({ jobs: [redJob] }) };
+  };
+  assert.deepEqual(ciRunJobs(watch, gh), { id: 777, attempt: 2, createdAt: fresh, jobs: [redJob] });
+  assert.deepEqual(calls, [
+    "repos/o/r/actions/workflows/ci.yml/runs?head_sha=" + sha + "&event=pull_request&per_page=20",
+    "repos/o/r/actions/runs/777/attempts/2/jobs?per_page=100&page=1",
+  ]);
+  assert.equal(ciRunJobs(watch, (args) => ({ status: 0, stdout: args[1].includes("/workflows/ci.yml/runs") ? runs : '{"jobs":{}}' })), null);
+});
+
+test("the watch passes PR trigger identity from the webhook, never from runner start", () => {
+  const workflow = parseYAML(fs.readFileSync(new URL("../../.github/workflows/train-red-watch.yml", import.meta.url), "utf8"));
+  const step = workflow.jobs["train-red-watch"].steps.at(-1);
+  assert.deepEqual(step.env, {
+    GH_TOKEN: "${{ github.token }}",
+    PR: "${{ github.event.pull_request.number }}",
+    HEAD_SHA: "${{ github.event.pull_request.head.sha }}",
+    HEAD_REF: "${{ github.event.pull_request.head.ref }}",
+    PR_ACTION: "${{ github.event.action }}",
+    PR_EVENT_AT: "${{ github.event.action == 'opened' && github.event.pull_request.created_at || github.event.pull_request.updated_at }}",
+  });
 });

@@ -11,7 +11,7 @@ const read = rel => fs.readFileSync(new URL("../../" + rel, import.meta.url), "u
 installThreeGlobals();
 globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {} };
 for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/three/tsl-chunks.js",
-  "js/render/three/tsl-carsurf.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-lit.js"])
+  "js/render/three/tsl-carsurf.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 const CS = vm.runInThisContext("TLXCarSurf");
 const M = CS.math;

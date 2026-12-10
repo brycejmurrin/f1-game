@@ -4,7 +4,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
-import { DEPLOY, REPO } from "../../tools/ci/github-api.mjs";
+import { api, DEPLOY, quotaWaiter, REPO } from "../../tools/ci/github-api.mjs";
 import { relay } from "../../tools/ci/pr-ci-relay.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
@@ -146,7 +146,7 @@ test("ignores ambiguous events, attempts that moved, successful runs and designe
 
 test("catch-up filters by current head and recent completion time", () => {
   const related = [
-    { ...run, id: 19, updated_at: "2026-12-01T21:59:59Z" },
+    { ...run, id: 19, updated_at: "2026-12-01T20:59:59Z" },
     run,
     { ...run, id: 21, head_sha: OLD },
     { ...run, id: 22, updated_at: "2026-12-02T00:00:01Z" },
@@ -155,6 +155,73 @@ test("catch-up filters by current head and recent completion time", () => {
   const { check, posted } = fixture({ related });
   assert.deepEqual(check({ sweep: true }).map(({ action, run }) => [action, run]), [["would-post", 20]]);
   assert.equal(posted.length, 0);
+});
+
+test("the relay recovers a missed notice after a skipped hourly sweep and a delayed start", () => {
+  const event = { ...run, updated_at: "2026-12-02T01:29:10Z" };
+  const clock = () => Date.parse("2026-12-02T03:30:00Z");
+  const livePull = { ...pull, body: body("codex:thread", "2026-12-02T04:00:00Z") };
+  const sweep = (pr) => fixture({ event, pr, related: [event] }).check({ sweep: true, clock });
+  assert.equal(sweep(livePull)[0].action, "would-post");
+  assert.deepEqual(sweep({ ...livePull, head: { ...livePull.head, sha: OLD } }), []);
+  assert.deepEqual(sweep({ ...livePull, body: body("codex:thread", "2026-12-02T03:29:59Z") }), []);
+});
+
+function scriptedTransport(responses) {
+  const calls = [], waits = [];
+  const sleep = (ms) => waits.push(ms);
+  const quotaWait = quotaWaiter({ budgetMs: 60_000, now: () => NOW, sleep });
+  const run = (_cmd, args) => {
+    const response = responses[calls.length];
+    assert.ok(response, "unexpected HTTP request");
+    const [path, status, json, method = "GET"] = response;
+    calls.push(path);
+    assert.equal(args.at(-1), `https://api.github.com/repos/${REPO}/${path}`);
+    assert.equal(args.includes("-X") ? args[args.indexOf("-X") + 1] : "GET", method);
+    return { status: 0, stdout: `${JSON.stringify(json)}\n${status}    ` };
+  };
+  const transport = {
+    quotaWait,
+    request: (path, opts) => api(path, { ...opts, run, sleepSync: sleep, token: "fixture" }),
+  };
+  return { transport, calls, waits };
+}
+
+test("relay GETs wait a minute for a headerless 429 and share the bounded wait budget", () => {
+  const path = "actions/runs/20";
+  const limited = { message: "secondary rate limit" };
+  const { transport, calls, waits } = scriptedTransport([
+    [path, 429, limited], [path, 200, run], ["pulls/42", 429, limited],
+  ]);
+  assert.throws(() => relay({ runId: 20, attempt: 1, transport }), /pulls\/42: HTTP 429/);
+  assert.deepEqual(calls, [path, path, "pulls/42"]);
+  assert.deepEqual(waits, [60_000]);
+});
+
+test("relay GETs preserve permission errors and ordinary transient retries", () => {
+  const path = "actions/runs/20";
+  const forbidden = scriptedTransport([[path, 403, { message: "Resource not accessible by integration" }]]);
+  assert.throws(() => relay({ runId: 20, transport: forbidden.transport }), /HTTP 403/);
+  assert.deepEqual(forbidden.calls, [path]);
+  assert.deepEqual(forbidden.waits, []);
+
+  const transient = scriptedTransport([[path, 502, {}], [path, 200, { ...run, conclusion: "success" }]]);
+  assert.equal(relay({ runId: 20, transport: transient.transport })[0].action, "skip");
+  assert.deepEqual(transient.calls, [path, path]);
+  assert.deepEqual(transient.waits, [1000]);
+});
+
+test("the quota waiter never retries an ambiguous relay POST", () => {
+  const path = "actions/runs/20", history = "issues/42/comments?per_page=100&page=1";
+  const { transport, calls, waits } = scriptedTransport([
+    [path, 200, run], ["pulls/42", 200, pull], [history, 200, []],
+    [`${inbox}?per_page=100&page=1`, 200, []],
+    [path, 200, run], [history, 200, []], ["pulls/42", 200, pull],
+    [inbox, 429, { message: "secondary rate limit" }, "POST"],
+  ]);
+  assert.throws(() => relay({ runId: 20, apply: true, clock: () => NOW, transport }), /HTTP 429/);
+  assert.equal(calls.filter((call) => call === inbox).length, 1);
+  assert.deepEqual(waits, []);
 });
 
 test("a sweep reads the receipt inbox once per relay() call, however many candidates", () => {

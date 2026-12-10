@@ -69,6 +69,19 @@ test("every tool answers a minimal valid call (mock): ok, not a bad_args refusal
   assert.deepEqual(bad.map(([n, r]) => `${n}: ${r.body.message}`), [], "a minimal valid call must not be refused as bad_args");
 });
 
+test("guarded debug Chrome wrapper forwards the launch condition to the native stop", () => {
+  const id = "281c2077-061c-4987-9c43-92e03a5a25b3";
+  const [stop, legacy, badAction, badId] = callTools([
+    ["apex_debug_chrome", {action:"stop", expectedLaunchId:id, dryRun:true}],
+    ["apex_debug_chrome", {action:"stop", dryRun:true}],
+    ["apex_debug_chrome", {action:"status", expectedLaunchId:id, dryRun:true}],
+    ["apex_debug_chrome", {action:"stop", expectedLaunchId:"foreign", dryRun:true}],
+  ]);
+  assert.deepEqual(stop.body.argv.slice(-3), ["stop", "--if-launch", id]);
+  assert.equal(legacy.body.argv.at(-1), "stop");
+  assert.deepEqual([badAction.body.error,badId.body.error], ["bad_args","bad_args"]);
+});
+
 test("bad_args names the way forward: required hint, did-you-mean, valid keys, got-type", () => {
   const [needs, parity, key, en, type] = callTools([
     ["apex_unit_test", {}],
@@ -83,6 +96,30 @@ test("bad_args names the way forward: required hint, did-you-mean, valid keys, g
   assert.match(key.fix, /Did you mean "frac"\?.*Valid: track, frac, cam/, "unknown key: nearest + the valid list");
   assert.match(en.fix, /Did you mean "orbit"\?/);
   assert.match(type.message, /frac must be number, got string/);
+});
+
+test("track model inventory forwards the exact continuation version through MCP and the raw CLI", () => {
+  const expectedVersion = `sha256:${"0".repeat(64)}`;
+  const request = { track: "spa", offset: 1, limit: 1, includeUnused: true, expectedVersion, dryRun: true };
+  const dryRun = callCli("apex_track_model_usage", request);
+  assert.equal(dryRun.status, 0, dryRun.stderr || dryRun.stdout);
+  const { argv } = JSON.parse(dryRun.stdout);
+  assert.deepEqual(argv.slice(2), ["--track", "spa", "--offset", "1", "--limit", "1",
+    "--expected-version", expectedVersion, "--include-unused"]);
+
+  const raw = spawnSync(argv[0], argv.slice(1), { cwd: ROOT, encoding: "utf8", timeout: 30000 });
+  assert.equal(raw.status, 1, raw.error?.message || raw.stderr || raw.stdout);
+  const refusal = JSON.parse(raw.stdout);
+  assert.equal(refusal.error, "inventory_version_mismatch");
+  assert.equal(refusal.expectedVersion, expectedVersion);
+  const digest = Buffer.from(refusal.inventoryVersion.slice(7), "hex");
+  assert.equal(digest.length, 32);
+  assert.equal(refusal.inventoryVersion, `sha256:${digest.toString("hex")}`);
+  assert.equal(Object.hasOwn(refusal, "rows"), false);
+
+  const invalid = callCli("apex_track_model_usage", { ...request, expectedVersion: `sha256:${"z".repeat(64)}` });
+  assert.equal(invalid.status, 1, invalid.stderr);
+  assert.equal(JSON.parse(invalid.stdout).error, "bad_args");
 });
 
 test("parity, survey and spec selectors survive local discovery and the configured host-facing adapter", async (t) => {
@@ -131,6 +168,31 @@ test("parity and survey reject missing or conflicting selectors before dispatch"
     assert.equal(result.body.error, "bad_args");
     assert.match(result.body.message, cases[i][2]);
   }
+});
+
+test("raw CLI replays the exact hosted Portimão two-shot dry run from the checkout root", async t => {
+  const hosted = new Client({ name: "survey-presentation-fixture", version: "1" });
+  const { command, args } = JSON.parse(fs.readFileSync(path.join(ROOT, ".mcp.json"), "utf8")).mcpServers["apex-tools"];
+  const env = cleanEnv({ APEX_MCP_MOCK: "1" });
+  t.after(() => hosted.close());
+  await hosted.connect(new StdioClientTransport({ command, args, cwd: ROOT, env }));
+
+  const rawArgs = {
+    track: "portimao", preset: "custom", fracs: [0.2, 0.315], cam: "park", backend: "webgl2",
+    gl: "swiftshader", profile: "preview", async: true, dryRun: true,
+  };
+  const hostedPlan = await hosted.callTool({
+    name: "apex_shot_survey", arguments: { ...rawArgs, outputLevel: "full" },
+  });
+  const raw = spawnSync("bash", ["./tools/mcp/apex-tools-mcp.sh", "call", "apex_shot_survey", JSON.stringify(rawArgs)],
+    { cwd: ROOT, encoding: "utf8", env });
+  assert.equal(raw.status, 0, raw.stderr);
+  const plan = JSON.parse(raw.stdout);
+  assert.deepEqual(hostedPlan.structuredContent, plan);
+  assert.deepEqual([plan.ok, plan.dryRun, plan.track, plan.preset], [true, true, "portimao", "custom"]);
+  assert.deepEqual(plan.shots.map(({ frac, cam }) => [frac, cam]), [[0.2, "park"], [0.315, "park"]]);
+  assert.deepEqual([plan.options.backend, plan.options.gl, plan.options.profile, plan.options.async],
+    ["webgl2", "swiftshader", "preview", true]);
 });
 
 test("the gateway advertises and plans five typed survey tracks without widening memory census", async t => {
@@ -396,7 +458,8 @@ test("apex_job_status {} prunes manifests older than 7 days and re-judges a pre-
     const dir = path.join(fake, rel);
     fs.mkdirSync(dir, { recursive: true });
     const now = Date.now();
-    const ids = { "old-done": jid("float_all", 1), "old-failed": jid("float_all", 2), "stale-failed": jid("float_all", 3), "real-failed": jid("float_all", 4), "exit-failed": jid("float_all", 5) };
+    const ids = { "old-done": jid("float_all", 1), "old-failed": jid("float_all", 2), "stale-failed": jid("float_all", 3),
+      "real-failed": jid("float_all", 4), "exit-failed": jid("float_all", 5), "old-cancelled": jid("float_all", 6) };
     const names = Object.fromEntries(Object.entries(ids).map(([k, v]) => [v, k]));
     const mk = (name, state, ended, logText, exitText) => {
       const id = ids[name];
@@ -408,6 +471,10 @@ test("apex_job_status {} prunes manifests older than 7 days and re-judges a pre-
     const old = now - 8 * 86400000;
     mk("old-done", "done", old, "{}", "0");
     mk("old-failed", "failed", old, "{}", "1");
+    mk("old-cancelled", "cancelled", old, "{}", "1");
+    fs.writeFileSync(path.join(dir, `${ids["old-cancelled"]}.cancelled`), JSON.stringify({
+      state: "cancelled", ended: old, cleanup: { complete: true, pids: [] },
+    }));
     mk("stale-failed", "failed", now - 1000, 'noise\n{"ok": true, "n": 3}\n');   // no .exit, log says ok:true
     mk("real-failed", "failed", now - 2000, '{"ok": false}\n');                   // no .exit, log says ok:false
     mk("exit-failed", "failed", now - 3000, '{"ok": true}\n', "1");               // has .exit: trust it
@@ -418,7 +485,15 @@ test("apex_job_status {} prunes manifests older than 7 days and re-judges a pre-
     const state = Object.fromEntries(res.jobs.map((j) => [names[j.jobId], j.state]));
     assert.deepEqual(state, { "stale-failed": "done", "real-failed": "failed", "exit-failed": "failed" });
     assert.equal(res.total, 3);
-    assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith(ids["old-done"]) || f.startsWith(ids["old-failed"])), [], "json, log, err and exit of an expired job are all gone");
+    const retired = ["done", "failed", "cancelled"].map((state) => ({ id: ids[`old-${state}`], state, ended: old }));
+    const expiredFiles = fs.readdirSync(dir).filter((file) => retired.some(({ id }) => file.startsWith(`${id}.`)));
+    assert.deepEqual(expiredFiles.sort(), retired.map(({ id }) => `${id}.retired`).sort(),
+      "expired manifests, logs, stderr, exit receipts and cancellation markers are gone");
+    for (const receipt of retired) {
+      const bytes = fs.readFileSync(path.join(dir, `${receipt.id}.retired`));
+      assert.ok(bytes.length <= 256, "retirement receipts stay within the reader's bound");
+      assert.deepEqual(JSON.parse(bytes), receipt);
+    }
     assert.ok(fs.existsSync(path.join(dir, `${ids["real-failed"]}.log`)), "recent jobs keep their files");
   } finally { fs.rmSync(fake, { recursive: true, force: true }); }
 });
@@ -492,6 +567,27 @@ test("apex_catalog lists the ids the other tools accept, from their own schemas 
   assert.ok(b.jobKinds.includes("ui_matrix") && b.jobKinds.includes("float_all"));
   assert.ok(!b.uiViewports.includes("phone-landscape-844x390"), "the two viewport families stay distinct");
 });
+test("apex_agent advertises and forwards its supported atmosphere options", () => {
+  const [listed] = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }]);
+  const { properties } = listed.result.tools.find(tool => tool.name === "apex_agent").inputSchema;
+  assert.deepEqual(properties.weather.enum, ["dry", "wet", "rain", "overcast", "fog"]);
+  assert.deepEqual(properties.tod.enum, ["dawn", "day", "dusk", "night"]);
+
+  const common = { track: "monza", command: "atmosphere", vm: true, dryRun: true };
+  const [valid, omitted, storm, blank, noon] = callTools([
+    ["apex_agent", { ...common, weather: "rain", tod: "dusk" }],
+    ["apex_agent", common],
+    ["apex_agent", { ...common, weather: "storm" }],
+    ["apex_agent", { ...common, weather: "" }],
+    ["apex_agent", { ...common, tod: "noon" }],
+  ]).map(result => result.body);
+  const { argv } = valid;
+  assert.equal(argv[argv.indexOf("--weather") + 1], "rain");
+  assert.equal(argv[argv.indexOf("--tod") + 1], "dusk");
+  assert.deepEqual(omitted.argv.filter(arg => arg === "--weather" || arg === "--tod"), []);
+  for (const rejected of [storm, blank, noon]) assert.equal(rejected.error, "bad_args");
+});
+
 test("shot surveys take the authored location ids shot-survey.mjs --list-locations prints (apex_locations left 2026-11-03)", async () => {
   // The catalog is a plain CLI now: the same listSurveyLocations the CLI prints feeds apex_shot_survey.location.
   const { listSurveyLocations } = await import("../../tools/lib/survey-scenarios.mjs");
@@ -511,6 +607,26 @@ test("shot surveys take the authored location ids shot-survey.mjs --list-locatio
   assert.equal(comparison.options.profile, 'comparison');
 });
 
+test("Apex and the raw CLI sum each prepared survey track's shot count", () => {
+  const tracks = ["spa", "monaco"];
+  const firstLocations = ["spa/eau-rouge", "monaco/turn-1"];
+  for (const [locations, counts, estimateMs] of [
+    [firstLocations, [3, 3], 150000],
+    [[...firstLocations, "spa/la-source"], [6, 3], 195000],
+  ]) {
+    const cli = spawnSync(process.execPath, [path.join(ROOT, "tools/shot/shot-survey.mjs"), "--tracks", tracks.join(","),
+      "--locations", locations.join(","), "--gl", "swiftshader", "--dry-run"], { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 60000 });
+    const mcp = callCli("apex_shot_survey", { tracks, locations, dryRun: true });
+    for (const result of [cli, mcp]) {
+      assert.equal(result.status, 0, result.stderr);
+      const body = JSON.parse(result.stdout);
+      assert.equal(body.ok, true);
+      assert.deepEqual(tracks.map((track) => body.plans[track].shots.length), counts);
+      assert.equal(body.estimateMs, estimateMs);
+    }
+  }
+});
+
 test('custom survey collection flows through the location catalog and async job argv', async () => {
   const { design } = await import('../helpers/editor-vm.mjs');
   const { loadSurveyDesigns } = await import('../../tools/lib/custom-survey-locations.mjs');
@@ -528,6 +644,13 @@ test('custom survey collection flows through the location catalog and async job 
     assert.equal(plan.ok, true);
     assert.equal(plan.options.profile, 'preview');
     assert.deepEqual(plan.shots[0].target, locations[0].target);
+    const cli = spawnSync(process.execPath, [path.join(ROOT, "tools/shot/shot-survey.mjs"), "--track", id, "--designs", file,
+      "--location", `${id}/pond-1`, "--angles", "overhead", "--gl", "swiftshader", "--dry-run"],
+    { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 60000 });
+    assert.equal(cli.status, 0, cli.stderr);
+    const local = JSON.parse(cli.stdout);
+    assert.deepEqual(local.tracks, [id]);
+    assert.deepEqual(local.shots, plan.shots);
     const { buildTrackShotSurveyPlan } = await import('../../tools/lib/track-shot-survey.mjs');
     const selected = buildTrackShotSurveyPlan({ preset: 'quick' }).shots[0].name;
     const job = JSON.parse(callCli('apex_job_start', { kind: 'shot_survey', track: id, designs: file, preset: 'quick', select: [selected], profile: 'preview', dryRun: true }).stdout);
@@ -671,7 +794,12 @@ const ARG_BASES = {
   apex_viewer: [{}],
   apex_garage: [{ op: "open", team: "ferrari" }, { op: "team", team: "mercedes" }, { op: "design" }, { op: "design", design: { stripe: "#ffffff" } }, { op: "shot" }, { op: "sheet" }],   // each op reads its own keys; base only with a design
   apex_track: [{ op: "survey", track: "monza" }, { op: "survey", track: "monza", count: 1 }, { op: "shot" }, { op: "eval" }],
-  apex_job_start: ["shot_survey", "flicker_gate", "livery_contrast", "survey_track", "graph_parity_all", "ui_matrix"].map((kind) => ({ kind, track: "monza" })),
+  apex_job_start: [
+    { kind: "shot_survey", track: "monza" }, { kind: "survey_track", track: "monza" },
+    { kind: "capture_shot", track: "monza" }, { kind: "graph_parity_all", base: "HEAD" },
+    { kind: "flicker_gate" }, { kind: "livery_contrast" }, { kind: "ui_matrix" },
+    { kind: "profile" }, { kind: "parts_sweep" }, { kind: "verify_change_fast" },
+  ],
 };
 const ARG_EXEMPT = {
   "apex_hud_shot.async": "routing only: job vs inline; never part of the pinned argv",
@@ -723,6 +851,52 @@ test("every optional argument of every dry-run-able tool changes the plan (or is
   assert.deepEqual(dead, [], "these optional arguments change nothing in the dry-run plan: wire them, or exempt each in ARG_EXEMPT with a reason");
   const stale = Object.keys(ARG_EXEMPT).filter((id) => used.get(id) === true || !used.has(id));
   assert.deepEqual(stale, [], "these exemptions are no longer needed (the argument now has an effect) or name no argument: remove them");
+});
+
+test("job admission and detailed help accept only fields consumed by the selected kind", () => {
+  const capture = { kind: "capture_shot", track: "Bahrain", dryRun: true };
+  const frame = { mode: "durable_frame", track: capture.track, dryRun: true };
+  const refusals = [
+    ...Object.entries({ gl: "llvmpipe", profile: "comparison", out: "scratch/schema-fixture" })
+      .flatMap(([key, value]) => [
+        ["apex_job_start", { ...capture, [key]: value }],
+        ["apex_capture", { ...frame, options: { [key]: value } }],
+      ]),
+    ["apex_job_start", { kind: "verify_all", staged: true, dryRun: true }],
+    ["apex_job_start", { kind: "capture_shot", dryRun: true }],
+    ["apex_job_start", { kind: "graph_parity_all", dryRun: true }],
+  ];
+  const rejected = callTools(refusals).map(({ body }) => body);
+  rejected.forEach((result, index) => {
+    assert.equal(result.error, "bad_args", JSON.stringify(refusals[index]));
+    assert.equal(Object.hasOwn(result, "argv"), false);
+  });
+
+  const [direct, wrapped, staged, help, generic, diagnostic] = callTools([
+    ["apex_job_start", { ...capture, gpu: "llvmpipe" }],
+    ["apex_capture", { ...frame, gpu: "llvmpipe" }],
+    ["apex_job_start", { kind: "verify_change_fast", staged: true, dryRun: true }],
+    ["apex_help", { tool: "apex_job_start", variant: "capture_shot" }],
+    ["apex_help", { tool: "apex_job_start" }],
+    ["apex_job_start", { kind: "renderer_probe", warm: 10, dryRun: true }],
+  ]).map(({ body }) => body);
+  assert.equal(diagnostic.error, "bad_args");
+  for (const result of [direct, wrapped]) {
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.argv[3], "bahrain");
+    assert.equal(result.argv[result.argv.indexOf("--gpu") + 1], "llvmpipe");
+  }
+  assert.deepEqual(staged.argv.slice(2), ["--fast", "--json", "--staged"]);
+  assert.equal(help.variant, "capture_shot");
+  assert.deepEqual(help.inputSchema.required, ["kind", "track"]);
+  assert.deepEqual(help.inputSchema.properties.kind.enum, ["capture_shot"]);
+  assert.deepEqual(help.inputSchema.properties.gpu.enum, ["swiftshader", "llvmpipe", "hardware", "lavapipe"]);
+  for (const key of ["gl", "profile", "out", "staged"]) {
+    assert.equal(Object.hasOwn(help.inputSchema.properties, key), false);
+    assert.equal(Object.hasOwn(generic.inputSchema.properties, key), true);
+  }
+  assert.equal(Object.hasOwn(generic, "variants"), false);
+  assert.equal(Object.hasOwn(generic.inputSchema, "anyOf"), false);
 });
 
 test("capture_shot admits typed render settings and rejects an invalid timeout", () => {

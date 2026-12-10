@@ -50,14 +50,10 @@ test("layout-audit SCREENS opens #pm-panel-a11y", () => {
 test("wide (≥ 52rem own, not compact) sheets let cycle rows shrink at UI 200%", () => {
   const controls = fs.readFileSync(path.join(ROOT, "css/settings-controls.css"), "utf8");
   const rules = cssRules(controls);
+  const SEL = "#pmsettings-inner:not([data-density=\"compact\"]) .pm-group .set-row > div > :is(select, input:where([data-setting-cycle]))";
   const opts = { context: /@container sheet \(min-width: 52rem\)/ };
-  for (const selector of [
-    /#pmsettings-inner:not\(\[data-density="compact"\]\) \.pm-group \.set-row > div > select(?=,|$)/,
-    /#pmsettings-inner:not\(\[data-density="compact"\]\) \.pm-group \.set-row > div > \.set-cycle-value(?=,|$)/,
-  ]) {
-    assert.equal(decl(rules, selector, "max-width", opts), "100%");
-    assert.equal(decl(rules, selector, "min-width", opts), "3.25rem");
-  }
+  assert.equal(decl(rules, SEL, "max-width", opts), "100%");
+  assert.equal(decl(rules, SEL, "min-width", opts), "3.25rem");
 });
 
 test("r6 carve stays Settings ACCESSIBILITY (no foreign selectors)", () => {

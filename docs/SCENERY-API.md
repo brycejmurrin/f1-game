@@ -687,6 +687,29 @@ concreteCanyon(0.40, 0.55, -1, 0.6, { stripeCol: [0.05, 0.52, 0.28] });
 > Verify a track builds: `node tools/track/verify-track.cjs <id>` (catches a scenery
 > that throws — which silently strands the game on the menu).
 
+## LOD
+
+The TLX and GLX backends share `LodSelect.KINDS` in `js/render/shared/lod-select.js`.
+A kind has a positive radius in metres, a minimum desktop DETAIL level, and bands
+ordered finest first with strictly decreasing projected pixel cuts. The last
+cut is 0 px and culls the batch. The match function maps a built record to its
+inclusive band range. Packed models use a literal `mesh:<id>` prefix so the
+lint can verify the ID against `assets/pack/manifest.json`. Procedural batches
+such as the EXTREME crowd use their own record prefix.
+
+Preview a scaffold using models already in the pack:
+
+```sh
+node tools/gen/new-kind.mjs --name banner --radius 1 --min-detail 1 \
+  --bands '[{"band":"near","px":32,"model":"k_bannertowergreen"},{"band":"cull","px":0}]' --dry-run
+node tools/check/lod-kinds.mjs
+```
+
+Review the match range before dropping `--dry-run` to add the kind to the table.
+Use an existing model ID on each visible band and none on the final cull band.
+When one model spans multiple bands, those bands must be contiguous. This tool
+does not generate geometry, decimation, or impostors.
+
 ## On-track guard — props must never sit on/above the racing line
 
 Every primitive emitter (`addBox`/`addCyl`/…) is wrapped in a **full-footprint**

@@ -400,6 +400,11 @@ interface TyreSession {
   classRecord(cls: string): unknown;
   optionRecord(opt: unknown): unknown;
 }
+interface SetupTrialLaunch {
+  admissionIssue: () => string | null;
+  restart: (options: { teamId: string; tune: Record<string, number>; mode: "launch"; isCurrent: () => boolean }) => Promise<{ ok: boolean; context?: Record<string, unknown>; reason?: string }>;
+}
+
 /** "manual" | "auto" — the ACTIVE AERO race setting. */
 type AeroMode = string;
 
@@ -478,7 +483,7 @@ interface GameCtx {
   readonly trackWetness: () => number;
   readonly recordControls: () => Record<string, unknown>;
   /** Explicit solo standing-start setup comparisons; ordinary TT keeps its rolling start. */
-  readonly setupTrialRestart: ((options: { teamId: string; tune: Record<string, number>; mode: "launch"; isCurrent: () => boolean }) => Promise<{ ok: boolean; context?: Record<string, unknown>; reason?: string }>) & { admission: (teamId: string) => { ok: boolean; reason?: string } };
+  readonly setupTrialSession: SetupTrialLaunch | null;
   readonly setupTrialContext: () => Record<string, unknown> | null;
   readonly setupTrialCancel: () => void;
   readonly realRace: { status(): { active: boolean; watch?: boolean }; isWatch(): boolean; isActive(): boolean; owns(car: CarState): boolean };
@@ -1007,6 +1012,7 @@ declare const SettingsExportBody: GameModuleFactory;
 declare const SessionRecords: GameModuleFactory;
 declare const DrivingCoach: GameModuleFactory;
 declare const DrivingCoachBody: GameModuleFactory;
+declare const CoachLapTracker: GameModuleFactory;
 declare const RaceInsights: GameModuleFactory;
 declare const MasteryStore: { readonly DRILLS: Readonly<Record<string, string>>; needsRivals(mode: string): boolean; keyOf(circuit: string, team: string, mode: string, sectorIdx: number, splits: number[]): string; normalizeMasteryEntries(entries: any[]): any[]; entries(store: any): any[]; read(store: any, key: string): { best: number, completed: number } | null; bank(store: any, key: string, score: number): boolean };
 

@@ -2,15 +2,17 @@
  *
  * Run: node --test tests/unit/desktop-builder-config.test.mjs
  */
+import "../helpers/git-fixture-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { parse } from "yaml";
 import { evalTemplate } from "../helpers/ci-workflow.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
@@ -36,6 +38,66 @@ test("asar packs app code; staged site is extraResources to site", () => {
   assert.equal(cfg.directories.buildResources, "build");
   const gitignore = fs.readFileSync(path.join(ROOT, ".gitignore"), "utf8");
   assert.match(gitignore, /desktop\/dist\//);
+});
+
+test("desktop distribution at two same-count siblings remains uniquely attributable", () => {
+  const fixture = mkTmpDir("desktop-provenance-");
+  const desktop = path.join(fixture, "desktop");
+  const site = path.join(desktop, "dist-site");
+  for (const dir of [site, path.join(desktop, "scripts"), path.join(desktop, "lib")]) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  for (const rel of ["scripts/prebuild.mjs", "scripts/set-version.mjs", "lib/site.cjs", "lib/version.cjs"]) {
+    fs.copyFileSync(path.join(ROOT, "desktop", rel), path.join(desktop, rel));
+  }
+  // License inputs are immaterial here. Run the real prebuild and version scripts on a tiny staged site.
+  fs.writeFileSync(path.join(desktop, "scripts/notices.mjs"), "export function writeNotices() {}\n");
+  fs.writeFileSync(path.join(desktop, "package.json"), '{"name":"fixture","version":"1.0.1695","apexVersion":"1.0"}');
+  const env = cleanEnv();
+  delete env.APEX_SITE_DIR;
+  const git = initRepo(fixture, { branch: "deploy-fixture" });
+  git("config", "core.hooksPath", path.join(fixture, "no-hooks"));
+  const resource = cfg.extraResources.find(({ to }) => to === "APEX-BUILD-PROVENANCE.json");
+  assert.ok(resource, "the builder must copy provenance into the extracted package");
+
+  function commitRuntime(bytes) {
+    fs.writeFileSync(path.join(fixture, "runtime.js"), bytes);
+    git("add", "runtime.js");
+    git("commit", "-qm", bytes.trim());
+    return git("rev-parse", "HEAD");
+  }
+
+  function extractProvenance(name, sha, ref, event = {}) {
+    const build = 2000 + Number(git("rev-list", "--count", "HEAD"));
+    fs.writeFileSync(path.join(site, "index.html"), `<meta name="apex-sha" content="${sha}">`);
+    fs.writeFileSync(path.join(site, "version.json"), JSON.stringify({ build }));
+    fs.copyFileSync(path.join(fixture, "runtime.js"), path.join(site, "runtime.js"));
+    execFileSync(process.execPath, [path.join(desktop, "scripts/prebuild.mjs")], {
+      cwd: desktop, env: { ...env, ...event }, stdio: "pipe",
+    });
+    const resources = path.join(fixture, `extracted-${name}`, "resources");
+    fs.mkdirSync(resources, { recursive: true });
+    fs.cpSync(site, path.join(resources, "site"), { recursive: true });
+    fs.copyFileSync(path.resolve(desktop, resource.from), path.join(resources, resource.to));
+    const manifest = JSON.parse(fs.readFileSync(path.join(resources, resource.to), "utf8"));
+    const app = JSON.parse(fs.readFileSync(path.join(desktop, "package.json"), "utf8"));
+    assert.deepEqual(manifest, { schemaVersion: 1, sourceSha: sha, sourceRef: ref, appVersion: `1.0.${build}`, build });
+    assert.equal(app.version, manifest.appVersion);
+    return { manifest, bytes: fs.readFileSync(path.join(resources, "site", "runtime.js"), "utf8") };
+  }
+
+  const deploy = commitRuntime("// deploy runtime\n");
+  extractProvenance("deploy", deploy, "refs/heads/deploy-fixture");
+  git("checkout", "-qb", "sibling-a", deploy);
+  const firstSha = commitRuntime("// first runtime\n");
+  const first = extractProvenance("a", firstSha, "refs/heads/sibling-a");
+  git("checkout", "-q", "--detach", deploy);
+  const secondSha = commitRuntime("// second runtime\n");
+  const tag = "refs/tags/desktop-vfixture";
+  const second = extractProvenance("b", secondSha, tag, { GITHUB_REF: tag, GITHUB_SHA: secondSha });
+  assert.equal(first.manifest.appVersion, second.manifest.appVersion);
+  assert.notEqual(first.manifest.sourceSha, second.manifest.sourceSha);
+  assert.notEqual(first.bytes, second.bytes);
 });
 
 test("NSIS does not delete app data on uninstall", () => {

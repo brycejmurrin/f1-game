@@ -77,7 +77,11 @@ export function project(coords) {
     const a = pts[i], b = pts[(i + 1) % pts.length];
     len += Math.hypot(b[0] - a[0], b[1] - a[1]);
   }
-  return { len: Math.round(len), pts };
+  const lengthM = Math.round(len);
+  if (!Number.isFinite(lengthM) || lengthM <= 0 || new Set(pts.map((pt) => pt.join(","))).size < 3) {
+    throw new Error("Projected circuit path needs at least three distinct vertices and a positive finite length");
+  }
+  return { len: lengthM, pts };
 }
 
 /* ---------- source + committed data ---------- */

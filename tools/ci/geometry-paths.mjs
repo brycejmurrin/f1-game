@@ -3,7 +3,7 @@
  *
  * ONE pattern, two consumers, written once in a syntax both speak:
  *   - .github/workflows/ci.yml reads GEOMETRY_ERE through `node -e` and hands
- *     it to `grep -qE` (its sweeps filter), and asks `--targeted` which cheap
+ *     it to `grep -zqE` (its sweeps filter), and asks `--targeted` which cheap
  *     suites a non-fleet diff still needs,
  *   - tools/ci/deploy.mjs imports GEOMETRY_PATHS and targetedSuites() for the
  *     same two decisions locally.
@@ -325,21 +325,22 @@ function splitTop(s) {
 // printed into its output.
 //   node tools/ci/geometry-paths.mjs --ere               # the fleet pattern, for ci.yml's grep
 //   node tools/ci/geometry-paths.mjs --parts-ere         # the parts-census pattern, same shape
-//   node tools/ci/geometry-paths.mjs --targeted <file>   # changed paths, one per line -> the
+//   node tools/ci/geometry-paths.mjs --targeted <file>   # changed paths, one per line (or --null) -> the
 //                                                        #   targeted suites, space-separated
 //                                                        #   (empty output: none needed)
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const a = process.argv.slice(2);
   if (!a.length || a[0] === "--help" || a[0] === "-h") {
-    console.log("usage: node tools/ci/geometry-paths.mjs --ere | --parts-ere | --targeted <changed-files-list>\n"
+    console.log("usage: node tools/ci/geometry-paths.mjs --ere | --parts-ere | --targeted <changed-files-list> [--null]\n"
       + "  --ere          the fleet-build path pattern, for ci.yml's grep\n"
       + "  --parts-ere    the parts-census pattern, same shape\n"
-      + "  --targeted F   changed paths (one per line in file F) -> targeted suites, space-separated");
+      + "  --targeted F   changed paths (one per line, or NUL-delimited with --null) -> targeted suites, space-separated");
   } else if (a[0] === "--ere") process.stdout.write(GEOMETRY_ERE);
   else if (a[0] === "--parts-ere") process.stdout.write(PARTS_ERE());
   else if (a[0] === "--targeted") {
     if (!a[1]) { console.error("usage: geometry-paths.mjs --targeted <changed-files-list>"); process.exit(2); }
-    const files = fs.readFileSync(a[1], "utf8").split("\n").map((l) => l.trim()).filter(Boolean);
+    const input = fs.readFileSync(a[1], "utf8");
+    const files = (a[2] === "--null" ? input.split("\0") : input.split("\n").map((l) => l.trim())).filter(Boolean);
     process.stdout.write(targetedSuites(files).join(" "));
   } else { console.error(`geometry-paths: unknown argument ${a[0]} (try --help)`); process.exit(2); }
 }

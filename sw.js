@@ -800,6 +800,7 @@ async function precacheAssetLists() {
     "js/render/three/tsl-carsurf.js",
     "js/render/three/tsl-lamp-grid.js",
     "js/render/three/tsl-road-marks.js",
+    "js/render/three/tsl-pbr.js",
     "js/render/three/tsl-lit.js",
     "js/render/three/tsl-mat-detail-math.js",
     "js/render/three/tsl-sky.js",
@@ -821,6 +822,7 @@ async function precacheAssetLists() {
     "js/render/three/tlx-matpack.js",
     "js/render/three/tlx-xr.js",
     "js/render/three/tlx-debug.js",
+    "js/render/three/tlx-warmprobe.js",
     "js/render/three/tlx-softblit.js",
     "js/render/shared/lod-select.js",
     "js/render/three/tlx.js",
@@ -874,6 +876,7 @@ async function precacheAssetLists() {
     "js/race/retired-card.js",
     "js/race/race-insights.js",
     "js/race/coach-tips.js",
+    "js/race/coach-lap-tracker.js",
     "js/race/driving-coach.js",
     "js/ui/hud-inputs.js",
     // LAZY_TRACK_BUILD — scenery toolkit behind ensureScenery / first Tracks.build

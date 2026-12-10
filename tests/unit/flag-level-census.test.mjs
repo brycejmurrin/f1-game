@@ -46,7 +46,8 @@ export function census(files = walk(path.join(ROOT, "js"))) {
 const BASELINE = {
   "js/audio/panel": 1,
   "js/input/phone-pad-page": 1,
-  "js/race/driving-coach": 2,
+  "js/race/coach-lap-tracker": 1,
+  "js/race/driving-coach": 1,
   "js/race/race-insights": 4,
 };
 

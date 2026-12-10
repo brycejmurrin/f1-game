@@ -983,6 +983,9 @@ test("W25a: debugger_profile start/stop cpu returns bounded summary", async () =
   assert.equal((await callTool(s, "debugger_profile", { action: "status" })).structuredContent.profiling.kind, "cpu");
   const stopped = await callTool(s, "debugger_profile", { action: "stop", kind: "cpu", thresholdMs: 50, top: 5 });
   assert.equal(stopped.isError, false, JSON.stringify(stopped.structuredContent));
+  assert.equal(stopped.structuredContent.summary.samples, 3);
+  assert.equal(stopped.structuredContent.summary.nodes, 2);
+  assert.equal(Object.hasOwn(stopped.structuredContent.summary, "allocationNodes"), false);
   assert.equal(stopped.structuredContent.summary.hitches.windows[0].durationMs, 80);
   const receipt = stopped.structuredContent.artifact;
   assert.match(receipt.path, /^artifacts\/agent-output\//);
@@ -1073,21 +1076,43 @@ test("W25a: debugger_profile refuses while paused; hitch uses evaluate", async (
   await s.detach();
 });
 
-test("W25a: debugger_profile heap start/stop summarises sampling tree", async () => {
-  const { s, c } = await attached();
-  let sampling = null;
-  c.reply = async (method, params) => (method === "HeapProfiler.startSampling" && (sampling = params), method === "HeapProfiler.stopSampling")
-    ? { profile: { head: { callFrame: { functionName: "(root)", url: "", lineNumber: -1, columnNumber: -1 }, selfSize: 0,
-      children: [{ callFrame: { functionName: "buf", url: "http://127.0.0.1/js/a.js", lineNumber: 0, columnNumber: 0 }, selfSize: 8192, children: [] }] } } }
-    : {};
-  assert.equal((await callTool(s, "debugger_profile", { action: "start", kind: "heap" })).isError, false);
-  assert.equal(sampling.includeObjectsCollectedByMinorGC, true, "allocation sampling counts garbage (#6505)");
-  assert.equal(sampling.includeObjectsCollectedByMajorGC, true);
-  const stopped = await callTool(s, "debugger_profile", { action: "stop", kind: "heap", save: false });
-  assert.equal(stopped.isError, false);
-  assert.equal(stopped.structuredContent.summary.totalKb, 8);
-  assert.equal(stopped.structuredContent.artifact, undefined);
-  await s.detach();
+test("W25a: debugger_profile heap counts samples separately from allocation nodes", async t => {
+  function node(id, functionName, selfSize, children = []) {
+    return { id, callFrame: { functionName, url: "http://127.0.0.1/js/perf/render-rate.js", lineNumber: 0, columnNumber: 0 }, selfSize, children };
+  }
+  const one = node(1, "(root)", 0, [node(2, "buf", 8192)]);
+  const three = node(1, "(root)", 0, [node(2, "small", 1024), node(3, "buf", 5120), node(4, "medium", 2048)]);
+  const sizes = [1024, 5120, 2048];
+  const singleTop = [["buf js/perf/render-rate.js:1", 8]];
+  const cases = [
+    { name: "three samples at one node", head: one, ids: [2, 2, 2], count: 3, allocationNodes: 1, top: singleTop },
+    { name: "three samples across three nodes", head: three, ids: [2, 3, 4], count: 3, allocationNodes: 3,
+      top: [["buf js/perf/render-rate.js:1", 5], ["medium js/perf/render-rate.js:1", 2], ["small js/perf/render-rate.js:1", 1]] },
+    { name: "empty sample array", head: one, ids: [], count: 0, allocationNodes: 1, top: singleTop },
+    { name: "missing sample array", head: one, count: null, allocationNodes: 1, top: singleTop },
+  ];
+  for (const { name, head, ids, count, allocationNodes, top } of cases) {
+    await t.test(name, async t => {
+      const { s, c } = await attached();
+      t.after(() => s.detach());
+      const profile = { head };
+      if (ids) profile.samples = ids.map((nodeId, i) => ({ nodeId, size: sizes[i], ordinal: i + 1 }));
+      c.reply = async method => method === "HeapProfiler.stopSampling" ? { profile } : {};
+      assert.equal((await callTool(s, "debugger_profile", { action: "start", kind: "heap" })).isError, false);
+      const { params } = c.calls.find(call => call.method === "HeapProfiler.startSampling");
+      assert.equal(params.includeObjectsCollectedByMinorGC, true, "allocation sampling counts garbage (#6505)");
+      assert.equal(params.includeObjectsCollectedByMajorGC, true);
+      const stopped = await callTool(s, "debugger_profile", { action: "stop", kind: "heap", save: false });
+      assert.equal(stopped.isError, false);
+      const { summary, artifact } = stopped.structuredContent;
+      assert.equal(summary.samples, count);
+      assert.equal(summary.allocationNodes, allocationNodes);
+      assert.equal(summary.totalBytes, 8192);
+      assert.equal(summary.totalKb, 8);
+      assert.deepEqual(summary.top.map(({ name, kb }) => [name, kb]), top);
+      assert.equal(artifact, undefined);
+    });
+  }
 });
 
 test("a rejected endpoint is not remembered as the default; a successful connect is", async () => {

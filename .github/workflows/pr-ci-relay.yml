@@ -7,7 +7,7 @@ on:
     types: [completed]
   schedule:
     # Recover missed deliveries without relying on an agent or the top-of-hour queue. Once an hour at :29 (#9633):
-    # workflow_run relays fresh reds, the sweep looks back two hours, and the old :14/:44 pair stacked on Land's cron
+    # workflow_run relays fresh reds, the sweep looks back three hours, and the old :14/:44 pair stacked on Land's cron
     # at :45, where GITHUB_TOKEN's shared 1,000 REST calls/h ran out twice on 2026-12-09.
     - cron: '29 * * * *'
 

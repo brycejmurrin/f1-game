@@ -528,7 +528,7 @@ test("ci.yml READS the geometry pattern instead of keeping a second copy", () =>
   // the yaml. Scoped to js/track/|js/circuits/ on purpose — ci.yml carries
   // other, unrelated inline path filters (the render/lighting spec selector),
   // and this test is about the one pattern that now has a single source.
-  const inline = yml.split("\n").filter((l) => /grep -qE '\^\([^']*js\/(track|circuits)\//.test(l));
+  const inline = yml.split("\n").filter((l) => /grep -z?qE '\^\([^']*js\/(track|circuits)\//.test(l));
   assert.deepEqual(inline, [],
     "a hand-written geometry alternation is back in ci.yml — the last time there were " +
     "two copies, one kept matching debris-world at its pre-rename path for a day");
@@ -611,7 +611,7 @@ test("the sweeps filter diffs a pull request against its own base", () => {
   for (const [re, why] of [
     [/0{40}\) run_all "no before-sha/, "an empty base still runs the fleet"],
     [/git cat-file -e "\$\{BEFORE\}\^\{commit\}".*\|\| run_all/, "an unreachable base still runs the fleet"],
-    [/CHANGED=\$\(git diff --name-only "\$BEFORE" "\$GITHUB_SHA"\) \|\| run_all/, "a failed diff still runs the fleet"],
+    [/git diff[^\n]*"\$BEFORE" "\$GITHUB_SHA"[^\n]*\|\| run_all "git diff failed"/, "a failed diff still runs the fleet"],
     [/\[ "\$CALLED" = "true" \] \|\| run_all/, "a Pages call is still checked before any event verdict"],
   ]) assert.match(body, re, `the fail-safe is gone: ${why}`);
 

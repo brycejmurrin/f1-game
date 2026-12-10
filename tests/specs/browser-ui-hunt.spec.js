@@ -3,6 +3,7 @@
 import { test, expect } from "@playwright/test";
 import { createRequire } from "node:module";
 import { BOOT_MS } from "../helpers/fixtures.js";
+import { setupApiMocks } from "../helpers/f1-api-mock.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 
 const { LAZY_DATA } = createRequire(import.meta.url)("../../tools/manifest.cjs");
@@ -35,22 +36,34 @@ test.describe("Accessible settings discovery", () => {
     await page.addInitScript(() => localStorage.setItem("apex26.gfxBackend", "webgl2"));
     await waitReady(page); await page.evaluate(() => window.__apex.headless(true));
     await page.locator("#mb-settings").tap(); await page.locator("#pm-open-appearance").tap();
-    const jump = page.locator('#appearance-studio [data-settings-jump="a11y"]'), body = page.locator("#pm-settings-body"), motion = page.locator("#pm-motion-value");
-    const model = page.locator("#pm-motion-sel");
-    const value = await model.inputValue();
+    const jump = page.locator('#appearance-studio [data-settings-jump="a11y"]'), body = page.locator("#pm-settings-body"), motion = page.locator("#pm-motion-sel");
+    const value = await motion.inputValue();
     for (const escape of [true, false]) {
       await jump.scrollIntoViewIfNeeded(); const scroll = await body.evaluate(e => e.scrollTop);
       await jump.tap(); await expect(motion).toBeFocused(); await expect(motion).toBeInViewport();
       if (escape) await page.keyboard.press("Escape"); else await page.locator("#pm-settings-close").tap();
       await expect(jump).toBeFocused(); await expect(jump).toBeInViewport();
       await expect.poll(() => body.evaluate(e => e.scrollTop)).toBeCloseTo(scroll, 0);
-      await expect(model).toHaveValue(value);
+      await expect(motion).toHaveValue(value);
     }
     await page.keyboard.press("Escape"); await expect(page.locator("#pm-open-appearance")).toBeFocused();
     await expect(page.locator("#pm-open-appearance")).toBeInViewport({ ratio: 1 });
     const search = page.getByRole("searchbox", { name: "Find a setting" }); await search.fill("caption size");
     const result = page.locator("[data-setting-result]").first(); await result.tap();
     await jump.tap(); await expect(motion).toBeFocused();
+    await expect(page.getByRole("button", { name: "REDUCE MOTION: AUTO", exact: true })).toBeFocused();
+    await expect(motion).not.toHaveAttribute("aria-haspopup");
+    await expect(motion).not.toHaveAttribute("aria-expanded");
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.keyboard.press("F4");
+    await expect(motion).toHaveAccessibleName("REDUCE MOTION: AUTO");
+    await page.keyboard.press("Space");
+    await expect(motion).toHaveAccessibleName("REDUCE MOTION: ON");
+    await page.keyboard.press("Enter");
+    await expect(motion).toHaveAccessibleName("REDUCE MOTION: OFF");
+    await page.keyboard.press("ArrowRight");
+    await expect(motion).toHaveAccessibleName("REDUCE MOTION: AUTO");
+    await expect(motion).toBeFocused();
     await page.keyboard.press("Escape"); await expect(jump).toBeFocused();
     await page.keyboard.press("Escape"); await expect(result).toBeFocused(); await expect(search).toHaveValue("caption size");
     await page.locator("#pm-settings-close").tap(); await expect(page.locator("#mb-settings")).toBeFocused();
@@ -89,6 +102,40 @@ test.describe("Accessible settings discovery", () => {
     await expect(page.locator("#mb-settings")).toBeFocused();
   });
 });
+
+for (const { first, latest, selected } of [
+  { first: "mb-watch", latest: "mb-data", selected: "SCHEDULE" },
+  { first: "mb-data", latest: "mb-watch", selected: "WATCH & DRIVE" },
+]) {
+  test(`the latest Home door (${latest}) selects the tab after a shared cold load`, async ({ page }) => {
+    await setupApiMocks(page);
+    let releaseHub;
+    const heldHub = new Promise((resolve) => { releaseHub = resolve; });
+    await page.route("**/js/data/hub.js*", async (route) => {
+      await heldHub;
+      await route.continue();
+    });
+    await waitReady(page);
+    try {
+      await page.locator(`#${first}`).click();
+      await page.locator(`#${latest}`).click();
+    } finally {
+      releaseHub();
+    }
+
+    const hub = page.locator("#datahub");
+    await expect(hub.getByRole("tab", { name: selected, exact: true })).toHaveAttribute("aria-selected", "true");
+    const standings = hub.getByRole("tab", { name: "STANDINGS", exact: true });
+    const close = hub.locator("#dh-close-btn");
+    await standings.click();
+    await close.click();
+    await page.locator("#mb-watch").click();
+    await expect(hub.getByRole("tab", { name: "WATCH & DRIVE", exact: true })).toHaveAttribute("aria-selected", "true");
+    await close.click();
+    await page.locator("#mb-data").click();
+    await expect(standings).toHaveAttribute("aria-selected", "true");
+  });
+}
 
 async function dataReady(page) {
   await page.goto("/version.json");

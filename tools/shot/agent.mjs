@@ -46,6 +46,10 @@ import { argReader, parseFlags } from "../lib/cli-args.mjs";
 import { BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
 
 export const AGENT_FRAME_COMMANDS = Object.freeze(["render", "frame", "plan", "visible"]);
+export const AGENT_WEATHERS = Object.freeze(["dry", "wet", "rain", "overcast", "fog"]);
+export const AGENT_TODS = Object.freeze(["dawn", "day", "dusk", "night"]);
+// Storm works on the raw CLI. The existing MCP contract exposes only the common weather modes.
+const CLI_WEATHERS = [...AGENT_WEATHERS, "storm"];
 // The owner's iPhone 15 landscape window (852x393), not the 844x390 iPhone 12-14 cell.
 const { width: VW, height: VH } = BRYCE_WINDOWS.standalone;
 const OWNER_VIEWPORT = { width: VW, height: VH };
@@ -173,7 +177,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
     console.log("usage: node tools/shot/agent.mjs <track> <command> [options]\n");
     for (const [k, v] of Object.entries(COMMANDS)) console.log(`  ${k.padEnd(9)} ${v}`);
     console.log("\nstaging:  --at <frac 0-1>  --speed <m/s>  --lateral <m>  "
-              + "--weather dry|wet|rain|overcast|fog  --tod dawn|day|dusk|night  --seed <uint32>  --vm (Node VM, no browser)");
+              + `--weather ${CLI_WEATHERS.join("|")}  --tod ${AGENT_TODS.join("|")}  --seed <uint32>  --vm (Node VM, no browser)`);
     process.exit(0);
   }
 
@@ -220,6 +224,16 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   // Bare names; a "-5" next token IS a value (negative offsets), `--x=` reads "".
   const flag = argReader(argv, { prefix: "--", emptyEq: "empty", stop: "--", blank: false });
   const has = (name) => argv.includes("--" + name);
+  const weather = flag("weather", null);
+  const tod = flag("tod", null);
+  for (const [name, value, allowed] of [["weather", weather, CLI_WEATHERS], ["tod", tod, AGENT_TODS]]) {
+    const option = "--" + name;
+    const supplied = argv.some((arg) => arg === option || arg.startsWith(option + "="));
+    if (supplied && !allowed.includes(value)) {
+      console.error(`${option}: expected one of ${allowed.join("|")}, got ${value == null || value === "" ? "no value" : JSON.stringify(value)}`);
+      return process.exit(2);
+    }
+  }
   const num = (name, def) => {
     const v = flag(name, null);
     return v == null ? def : Number(v);
@@ -235,8 +249,8 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
     at: num("at", 0.1) > 1 ? 0.1 : num("at", 0.1),
     speed: num("speed", 55),
     lateral: num("lateral", 0),
-    weather: flag("weather", null),
-    tod: flag("tod", null),
+    weather,
+    tod,
     detail: flag("detail", "drive"),
     horizonS: num("horizon", 4),
     points: num("points", 5),

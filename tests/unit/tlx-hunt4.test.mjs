@@ -34,7 +34,7 @@ if (!globalThis.localStorage) globalThis.localStorage = { getItem: () => null, s
 const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.webgpu.min.js")).href);
 const TSL = THREE.TSL;
 for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/three/tsl-chunks.js",
-  "js/render/three/tsl-road-marks.js", "js/render/three/tsl-lit.js", "js/render/three/tlx-shadow-math.js", "js/render/three/tlx-shadow.js"])
+  "js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js", "js/render/three/tlx-shadow-math.js", "js/render/three/tlx-shadow.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 
 const slice = (from, to) => {
@@ -394,8 +394,9 @@ async function warmProbeRig(t) {
     if (reject) throw new Error("injected rejected compile");
   };
   // The empty baseline span lets these behavioral regressions run against the old warm function too.
-  const at = TLX.indexOf("      const _warmProbes = new WeakMap();");
-  const helper = at < 0 ? "" : TLX.slice(at, TLX.indexOf("      async function warmFxPrograms() {", at));
+  const WARMPROBE = read("js/render/three/tlx-warmprobe.js");   // compileWarmProbe / lineIndex since #9718 m3
+  const at = WARMPROBE.indexOf("    const _warmProbes = new WeakMap();");
+  const helper = at < 0 ? "" : WARMPROBE.slice(at, WARMPROBE.indexOf("    // The vertex-layout half", at));
   const rig = new Function("THREE", "renderer", "scene", "camera", "geos", "materials", `
     const _warmFx = true, fx = { skidMat: materials[0], particleMats: [materials[1], materials[2]], glowMat: materials[3], lineMat: materials[4] };
     const [skidStream, a, b, glowStream, lineStream] = geos.map(geo => ({ geo })), partStreams = [a, b];

@@ -1040,6 +1040,7 @@ const DEFERRED = {
     "js/render/three/tsl-carsurf.js",   // TLX car surface detail (EXTREME carSurf): read by tsl-lit at factory time
     "js/render/three/tsl-lamp-grid.js",   // TLXShaders.lampGrid: the per-chunk lamp uploads, read by tsl-lit at factory time
     "js/render/three/tsl-road-marks.js",   // TLXShaders.roadMarkings: the painted road lines + pit lane Fn, read by tsl-lit at factory time
+    "js/render/three/tsl-pbr.js",          // TLXShaders.pbr: BRDF and cloud nodes built by the lit factory
     "js/render/three/tsl-lit.js",
     "js/render/three/tsl-mat-detail-math.js",   // TLXShaders.matDetailMath: the JS twin of the matDetail weights, node tests only
     "js/render/three/tsl-sky.js",
@@ -1061,6 +1062,7 @@ const DEFERRED = {
     "js/render/three/tlx-matpack.js",
     "js/render/three/tlx-xr.js",
     "js/render/three/tlx-debug.js",
+    "js/render/three/tlx-warmprobe.js",   // TLXWarmProbe: compileWarmProbe / lineIndex / _layoutKey (before tlx.js, #9718 m3)
     "js/render/three/tlx-softblit.js",   // TLXSoftBlit: soft-present readback and the #game-soft overlay (before tlx.js)
     "js/render/shared/lod-select.js",   // LodSelect: TLX's cullInstances cell pick (call time, #6547 step 7); also in webgl2, so a `var`
     "js/render/three/tlx.js",
@@ -1277,6 +1279,7 @@ const LAZY_RACE_SESSION = [
   "js/race/retired-card.js", // RetiredCard: a retired solo player's RETIRED card + SKIP TO RESULTS (W34); RaceControl typeof-guards it
   "js/race/race-insights.js", // RaceInsights.create(G): the drill engine (#7883 R7); its one caller is the coach body below
   "js/race/coach-tips.js", // CoachTips: the coach body's read-only tip classifier (#9577 m3); the body calls it at call time
+  "js/race/coach-lap-tracker.js", // CoachLapTracker: the coach body's lap-loss tracker (#9661 m2); the body creates one in create()
   "js/race/driving-coach.js", // DrivingCoachBody: the coach (#4748); the FULL façade js/race/driving-coach-boot.js creates it once it lands
   "js/ui/hud-inputs.js",     // HudInputs: opt-in INPUTS trace + pause REVIEW INPUTS (mounts itself); GameHud typeof-guards it (#5682)
 ];
@@ -1829,6 +1832,7 @@ const DEFERRED_EDGES = [
   ["js/render/three/tlx-texpool.js", "js/render/three/tlx.js"],  // tlx.js calls TLXTexPool.create at TLX.create
   ["js/render/three/tlx-texhandle.js", "js/render/three/tlx.js"],  // tlx.js calls TLXTexHandle.create at TLX.create
   ["js/render/three/tlx-debug.js", "js/render/three/tlx.js"],     // TLX.create calls TLXDebug.create for __tlx
+  ["js/render/three/tlx-warmprobe.js", "js/render/three/tlx.js"], // TLX.create calls TLXWarmProbe.create
   ["js/render/three/tlx-mirror-release.js", "js/render/three/tlx.js"], // TLX.create calls TLXMirrorRelease.create
   ["js/render/shared/soft-waiters.js", "js/render/three/tlx-softblit.js"], // notify / await at call time
   ["js/render/three/tlx-softblit.js", "js/render/three/tlx.js"], // TLX.create calls TLXSoftBlit.create

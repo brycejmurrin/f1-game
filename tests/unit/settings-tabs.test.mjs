@@ -340,7 +340,7 @@ test("a runtime-mounted cross-link keeps its origin even when its child is click
   const h = boot({ ensure: () => Promise.resolve(true) }), body = h.dom.byId("pm-settings-body"), origin = h.dom.byId("pm-open-appearance");
   origin.focus(); origin.onclick();
   const jump = h.dom.makeElement("button"), label = h.dom.makeElement("span");
-  jump.setAttribute("data-settings-jump", "a11y"); jump.setAttribute("data-jump-target", "pm-motion-value"); jump.appendChild(label);
+  jump.setAttribute("data-settings-jump", "a11y"); jump.setAttribute("data-jump-target", "pm-motion-sel"); jump.appendChild(label);
   h.dom.byId("pm-panel-appearance").appendChild(jump); body.scrollTop = 300;
   h.dom.dispatch(label, { type: "click", bubbles: true });
   assert.equal(h.nav.current(), "a11y");

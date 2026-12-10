@@ -2,7 +2,7 @@
 /*
  * SpotifyAuth — the sign-in half of SpotifyMusic (js/audio/spotify.js), carved
  * out whole (#9274 m1): the stored token, the PKCE pieces, the token endpoint
- * and the bounded body read every Spotify fetch shares. No session state lives
+ * and the request deadlines every Spotify fetch shares. No session state lives
  * here: who is connected, the refresh coordination and every status line stay
  * in spotify.js, which destructures these names at eval (LAZY_AUDIO_EDGES).
  *
@@ -22,6 +22,14 @@ window.SpotifyAuth = (function () {
   // F1API's FETCH_TIMEOUT_MS (js/data/api.js), which is not reachable from here.
   const FETCH_TIMEOUT_MS = 15000;
   const responseControllers = new WeakMap();
+
+  // The caller keeps ownership of when the request timer stops and when to read the body.
+  function startRequestDeadline(options, controller) {
+    const ac = controller || (typeof AbortController !== "undefined" ? new AbortController() : null);
+    if (options && ac) options.signal = ac.signal;
+    const timer = ac ? setTimeout(() => ac.abort(), FETCH_TIMEOUT_MS) : null;
+    return { ac, timer };
+  }
 
   // Fetch resolves when headers arrive; a server can then leave the response
   // body pending forever. Every body consumer needs the same bound as the
@@ -94,8 +102,7 @@ window.SpotifyAuth = (function () {
   }
 
   function postToken(body) {
-    const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = ac ? setTimeout(() => ac.abort(), FETCH_TIMEOUT_MS) : null;
+    const { ac, timer } = startRequestDeadline();
     const opts = {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -117,7 +124,7 @@ window.SpotifyAuth = (function () {
   }
 
   return {
-    FETCH_TIMEOUT_MS, readBody, readJson, bindResponse,
+    startRequestDeadline, readBody, readJson, bindResponse,
     S_VERIFY, S_STATE, S_ARRANGE, ss, ssSet, ssDel,
     readToken, writeToken, clearToken,
     randomB64, challengeFor, cryptoOk, authorizeUrl, postToken,

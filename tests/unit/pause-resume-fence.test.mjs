@@ -147,19 +147,31 @@ test("#6268: a held brake key and look-back yield to the pause card too", () => 
 // The same production countdown gate as tickBody: the simulation reads no
 // steering until resumeHolding() becomes false. The VM sets webdriver only
 // for the production bypass case.
-for (const mode of ["buttons", "touch"]) {
-  for (const route of ["driving", "bypass", "pause", "countdown", "held", "held bypass"]) {
-    test(`${mode}: ${route} preserves the right steering state on the first live tick`, () => {
+for (const mode of ["buttons", "touch", "keyboard"]) {
+  const routes = ["driving", "bypass", "pause", "countdown", "held", "held bypass"];
+  if (mode === "keyboard") routes.push("switch", "roll over");
+  for (const route of routes) {
+    const keyboard = mode === "keyboard";
+    const released = route === "bypass" || route === "pause" || route === "countdown";
+    const behavior = keyboard && released
+      ? "#9735: keyboard released during Pause or Resume countdown starts centered"
+      : `${mode} preserves the right steering state on the first live tick`;
+    test(`${behavior} (${route})`, () => {
       const bypass = route.includes("bypass");
-      const { Input, clock, pause, resume, experience, canvas, right } = bootInput({ coarse: true, webdriver: bypass });
+      const { Input, clock, pause, resume, experience, canvas, right, key } = bootInput({ coarse: !keyboard, webdriver: bypass });
       const fireDrag = (type, clientX) => canvas.fire(type, { changedTouches: [{ identifier: 1, clientX, clientY: 130 }] });
       const fireButton = (type) => right.fire(type, { pointerId: 1, pointerType: "touch" });
-      const release = () => mode === "touch" ? fireDrag("touchend", 430) : fireButton("pointerup");
+      const release = () => {
+        if (keyboard) key("ArrowRight", false);
+        else if (mode === "touch") fireDrag("touchend", 430);
+        else fireButton("pointerup");
+      };
       const tick = () => { clock.t += STEP; return Input.steer(STEP / 1000); };
 
-      Input.setSteerMode(mode);
+      if (!keyboard) Input.setSteerMode(mode);
       Input.poll();
-      if (mode === "touch") { fireDrag("touchstart", 200); fireDrag("touchmove", 430); }
+      if (keyboard) key("ArrowRight", true);
+      else if (mode === "touch") { fireDrag("touchstart", 200); fireDrag("touchmove", 430); }
       else fireButton("pointerdown");
       for (let i = 0; i < 50; i++) tick();
       assert.equal(tick(), 1, "precondition: holding right has reached full lock");
@@ -173,7 +185,8 @@ for (const mode of ["buttons", "touch"]) {
 
       const plate = [];
       pause();
-      assert.equal(tick(), 0, "the pause card gates steering");
+      // Solo Pause does not sample the keyboard ramp while the card is open.
+      if (!keyboard) assert.equal(tick(), 0, "the pause card gates steering");
       if (route === "pause" || route === "bypass") release();
       experience.resumeArm({ state: "race", handoverCount: v => plate.push(v) }, true);
       resume();
@@ -182,10 +195,19 @@ for (const mode of ["buttons", "touch"]) {
         assert.ok(++frames < 80, "the countdown ends");
         clock.t += STEP;
         Input.poll();
-        if (route === "countdown" && frames === 60) release();
+        if (frames === 60) {
+          if (route === "countdown" || route === "switch") release();
+          if (route === "switch" || route === "roll over") key("ArrowLeft", true);
+          if (route === "roll over") release();
+        }
       }
       assert.deepEqual(plate, bypass ? [] : [3, 2, 1, null]);
-      assert.equal(tick(), route.startsWith("held") ? 1 : 0, "first live steering sample");
+      const first = tick();
+      if (route === "switch" || route === "roll over") {
+        assert.ok(first < 0 && first > -1, `new direction ramps from center, got ${first}`);
+      } else {
+        assert.equal(first, route.startsWith("held") ? 1 : 0, "first live steering sample");
+      }
     });
   }
 }

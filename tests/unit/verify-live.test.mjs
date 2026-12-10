@@ -76,6 +76,79 @@ test("verifyLive reports a stale lazy response with exact hashes", async () => {
   } finally { server.close(); }
 });
 
+test("verifyLive checks eager scripts and styles at their exact stamped URLs", async (t) => {
+  const root = mkTmpDir("verify-live-eager-");
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const js = "eager-fixture.js?v=abcdefgh1234", css = "eager-fixture.css?v=1234abcdefgh&theme=light";
+  const jsBytes = Buffer.from("fresh js"), cssBytes = Buffer.from("fresh css"), lazy = Buffer.from("lazy");
+  const script = `<script src="${js}" integrity="${sri(jsBytes)}"></script>`;
+  const cssAttrs = `href="${css.replace("&", "&amp;")}" integrity="${sri(cssBytes)}"`;
+  const index = `${script}<!-- <script src="ignored.js?v=test" integrity="${sri(jsBytes)}"></script> -->
+<script src="https://elsewhere.invalid/file.js?v=test" integrity="${sri(jsBytes)}"></script>
+<script src="unstamped.js"></script>
+<script type="application/json" id="apex-lazy-integrity">{"lazy-fixture.js":"${sri(lazy)}"}</script>`;
+  const overlay = `${script}<link rel="stylesheet" ${cssAttrs}><link rel="preload" as="style" ${cssAttrs}>`;
+  const staged = { "index.html": index, "overlay.html": overlay, "eager-fixture.js": jsBytes, "eager-fixture.css": cssBytes, "lazy-fixture.js": lazy };
+  await Promise.all(Object.entries(staged).map(([rel, bytes]) => fs.writeFile(path.join(root, rel), bytes)));
+
+  for (const stale of [null, js, css]) {
+    const asked = [];
+    const result = await verifyLive({
+      baseUrl: "https://example.invalid/f1-game/", root, files: ["index.html", "overlay.html"],
+      fetchOpts: { fetchImpl: async (url) => {
+        const parsed = new URL(url);
+        const rel = parsed.pathname.slice("/f1-game/".length);
+        assert.equal(parsed.origin, "https://example.invalid");
+        if (["index.html", "overlay.html", "lazy-fixture.js"].includes(rel)) return new Response(staged[rel]);
+        const request = rel + parsed.search;
+        asked.push(request);
+        return new Response(request === stale ? "stale" : staged[rel]);
+      } },
+    });
+    assert.deepEqual(asked.sort(), [js, css].sort(), "CSS preload and repeated script are each fetched once");
+    assert.equal(result.ok, stale === null);
+    assert.deepEqual(result.checked.sort(), ["index.html", "overlay.html", "lazy-fixture.js", js, css].sort());
+    if (stale) {
+      assert.equal(result.errors.length, 2);
+      assert.ok(result.errors.every((error) => error.startsWith(stale)));
+    }
+  }
+});
+
+test("verifyLive bounds concurrent eager requests", async (t) => {
+  const root = mkTmpDir("verify-live-eager-pool-");
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const bytes = Buffer.from("eager");
+  const files = Array.from({ length: 34 }, (_, i) => `eager-${i}.js`);
+  const index = files.map((rel) => `<script integrity="${sri(bytes)}" src="${rel}?v=1234abcd5678"></script>`).join("\n")
+    + '<script type="application/json" id="apex-lazy-integrity">{}</script>';
+  await fs.writeFile(path.join(root, "index.html"), index);
+  await Promise.all(files.map((rel) => fs.writeFile(path.join(root, rel), bytes)));
+  let active = 0, peak = 0;
+  const result = await verifyLive({
+    baseUrl: "https://example.invalid/", root, files: ["index.html"],
+    fetchOpts: { fetchImpl: async (url) => {
+      if (new URL(url).pathname === "/index.html") return new Response(index);
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setImmediate(resolve));
+      active--;
+      return new Response(bytes);
+    } },
+  });
+  assert.equal(result.ok, true, result.errors.join("\n"));
+  assert.equal(result.checked.length, files.length + 1);
+  assert.ok(peak > 1 && peak < files.length, `expected bounded parallel fetches, got ${peak}`);
+});
+
+test("fetchBytes does not start a request after the verification budget aborts", async () => {
+  let hits = 0;
+  await assert.rejects(fetchBytes("https://example.invalid/test", {
+    signal: AbortSignal.abort(new Error("verification budget ended")),
+    fetchImpl: async () => { hits++; return new Response("unexpected"); },
+  }), /verification budget ended/);
+  assert.equal(hits, 0);
+});
+
 test("verifyLive flags live bytes that match the shell but differ from the checked-out commit", async () => {
   const root = mkTmpDir("verify-live-");
   const checkedOut = Buffer.from("checked-out bytes");

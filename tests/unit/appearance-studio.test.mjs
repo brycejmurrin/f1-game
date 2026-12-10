@@ -597,7 +597,7 @@ test("one home (#2846): the Studio builds no second copy and jumps to HUD and mo
   for (const key of ["uiTheme", "menuAccent", "textSize", "uiScale", "uiContrast", "motion", "hudProfile", "hudAccent", "hudScale", "hudMetricsLayout"])
     assert.ok(!all.some(el => el.id === "as-" + key), "no studio row for " + key);
   const jumps = all.filter(el => el.dataset.settingsJump).map(el => el.dataset.settingsJump + ">" + el.dataset.jumpTarget);
-  assert.deepEqual(jumps, ["a11y>pm-motion-value", "display>pm-hudprofile-sel", "display>pm-hudscale", "display>pm-hudmetrics-sel"]);
+  assert.deepEqual(jumps, ["a11y>pm-motion-sel", "display>pm-hudprofile-sel", "display>pm-hudscale", "display>pm-hudmetrics-sel"]);
 });
 
 test("cosmetic presets retain accessibility and units without writing those preferences", () => {

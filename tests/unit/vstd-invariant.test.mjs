@@ -91,7 +91,7 @@ const ALLOWED = [
   },
   {
     file: "js/game.js", expr: "c.speed > 0",
-    code: "const axEstTarget = braking ? (c.speed > 0 ? -brakeDecel : (c.speed > REVERSE_MAX ? -REVERSE_ACCEL * surfaceMu : 0))",
+    code: ": braking ? (c.speed > 0 ? -brakeDecel : (c.speed > REVERSE_MAX ? -REVERSE_ACCEL * surfaceMu : 0))",
     why: "sign test — brake held at a standstill is reverse (REVERSE_ACCEL), not a stop; REVERSE_MAX is the flat reverse crawl",
   },
   {
@@ -227,7 +227,7 @@ const ALLOWED = [
   // ── named absolute constants (the UPPER_SNAKE form of the same rule) ──
   {
     file: "js/game.js", expr: "c.speed > REVERSE_MAX",
-    code: "const axEstTarget = braking ? (c.speed > 0 ? -brakeDecel : (c.speed > REVERSE_MAX ? -REVERSE_ACCEL * surfaceMu : 0))",
+    code: ": braking ? (c.speed > 0 ? -brakeDecel : (c.speed > REVERSE_MAX ? -REVERSE_ACCEL * surfaceMu : 0))",
     why: "the reverse-crawl limit: REVERSE_MAX is a flat -5 m/s, deliberately not PACE-scaled",
   },
   {

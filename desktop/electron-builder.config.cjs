@@ -42,6 +42,10 @@ const config = {
       from: "build/THIRD-PARTY-NOTICES.txt",
       to: "THIRD-PARTY-NOTICES.txt",
     },
+    {
+      from: "../artifacts/APEX-BUILD-PROVENANCE.json",
+      to: "APEX-BUILD-PROVENANCE.json",
+    },
   ],
   asar: true,
   compression: "normal",

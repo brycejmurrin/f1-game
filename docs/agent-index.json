@@ -4750,6 +4750,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/coach-lap-tracker.js",
+      "global": "CoachLapTracker",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/race/coach-tips.js",
       "global": "CoachTips",
       "roster": "LAZY_RACE_SESSION"
@@ -5300,6 +5305,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tlx-warmprobe.js",
+      "global": "TLXWarmProbe",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tlx-xr.js",
       "global": "TLXXr",
       "roster": "DEFERRED:three"
@@ -5346,6 +5356,11 @@
     },
     {
       "path": "js/render/three/tsl-mat-detail-math.js",
+      "global": "TLXShaders",
+      "roster": "DEFERRED:three"
+    },
+    {
+      "path": "js/render/three/tsl-pbr.js",
       "global": "TLXShaders",
       "roster": "DEFERRED:three"
     },

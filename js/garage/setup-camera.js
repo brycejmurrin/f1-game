@@ -1480,7 +1480,7 @@ window.addEventListener("keydown", (e) => {
   // the hidden panel instead of the dialog the player was looking at.
   if (e.key === "Escape" && G.setupPreviewOn && setupCamPanelOpen()
       && !document.querySelector("dialog[open], dialog.screen:not([hidden])")) {
-    if (!e.repeat) setSetupCamPanel(false);
+    setSetupCamPanel(false);
     e.preventDefault();
     e.stopPropagation();   // don't also close the GARAGE behind it
   }

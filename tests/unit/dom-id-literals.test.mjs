@@ -78,7 +78,7 @@ function runtimeIds(files) {
   const exact = new Map(), prefix = new Map();
   const note = (map, id, file) => { if (!map.has(id)) map.set(id, file); };
   const setRow = read("js/ui/setting-row.js");
-  assert.match(setRow, /function build\(id, labelText, values\) \{\s*const d = doc\(\);\s*const row = d\.createElement\("div"\);\s*row\.id = id;/,
+  assert.match(setRow, /function build\(id,[^)]*\) \{\s*const d = doc\(\);\s*const row = d\.createElement\("div"\);\s*row\.id = id;/,
     "SettingRow.build must still assign its first argument as the row id (this test trusts it as a builder)");
   assert.match(read("js/ui/dom.js"), /function skipButton\(\{ id,[^)]*\}\) \{\s*const b = document\.createElement\("button"\);\s*b\.id = id;/,
     "Dom.skipButton must still assign its id option (this test trusts it as a builder)");

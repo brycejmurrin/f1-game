@@ -2240,6 +2240,18 @@ test("files plans a hypothetical change and names rule 3's floor spec only when 
     for (const f of ["tools/ci/run-playwright.mjs", "tests/helpers/fixtures.js", "tests/helpers/global-setup.js"]) assert.ok(sel([f]).runner, f);
   });
 
+  test("the Metal config is recognized with a boot floor and no Linux runner fanout", () => {
+    const files = ["playwright.gpu.config.js"];
+    for (const readyPr of [false, true]) {
+      const result = W31.select(undefined, DEFAULT_BUDGET_MIN, { files, readyPr });
+      assert.equal(result.reason, "infra");
+      assert.deepEqual(result.tracked, files);
+      assert.deepEqual(result.unmatched, []);
+      assert.equal(result.runner, false);
+      assert.deepEqual(planned(result), ["tests/specs/boot-guard.spec.js"]);
+    }
+  });
+
   test("W31 row 1: a runner representative never takes over-budget pool room, so it can never displace a routed spec", () => {
     // #5304's first full-tier run: the single-spec perf/memory groups' only specs declare 600-1200 s per test,
     // so as representatives they could only sit in the capped over-budget pool, and they pushed out the ROUTED
@@ -2281,6 +2293,18 @@ test("files plans a hypothetical change and names rule 3's floor spec only when 
   test("#8013 m3: sw.js routes the cache-hit, stall-reload and offline-precache specs", () => {
     const got = new Set(planned(sel(["sw.js"])));
     for (const s of ["perf-sw-cache-hit", "stall-reload-sw", "offline-precache"]) assert.ok(got.has(`tests/specs/${s}.spec.js`), s);
+  });
+
+  test("#9706: either standalone controller source routes the title-fit browser spec", () => {
+    const titleFit = "tests/specs/title-fit.spec.js";
+    for (const readyPr of [true, false]) {
+      for (const file of ["controller.html", "js/input/phone-pad-page.js", "css/components.css"]) {
+        const plan = W31.select(null, DEFAULT_BUDGET_MIN, { files: [file], readyPr });
+        assert.ok(planned(plan).includes(titleFit), file);
+      }
+      const unrelated = W31.select(null, DEFAULT_BUDGET_MIN, { files: ["js/input/phone-pad-codec.js"], readyPr });
+      assert.ok(!planned(unrelated).includes(titleFit), "the controller pin is limited to its standalone page");
+    }
   });
 
   test("W31 row 2: vendor/ and the standalone pages route to real groups; some-unmatched is partial + floor", () => {

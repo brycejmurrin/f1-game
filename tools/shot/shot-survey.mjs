@@ -5,12 +5,13 @@
 import fs from "node:fs";
 import { loadSurveyDesigns } from "../lib/custom-survey-locations.mjs";
 import { SURVEY_LOCATIONS, CAMERA_RECIPES, listSurveyLocations, sourceIdentity, surveyGlEnvironment } from "../lib/survey-scenarios.mjs";
+import manifest from "../manifest.cjs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { parseFlags } from "../lib/cli-args.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  estimateSurveyMs,
+  estimateSurveyPlansMs,
   surveyTerminalState,
   normalizeSurveyTracks,
   writeSurveyGalleryFromReports,
@@ -29,7 +30,6 @@ const F = helpRequested ? null : parseFlags(argv, ["--angles", "--backend", "--c
 // Values read through the shared reader: `--x=v` works and a following flag is never swallowed as the value.
 const flag = (n, d) => (F ? F.flag(n, d) : d);
 const has = (n) => (F ? F.has(n) : argv.includes(n));
-let customDesigns = null;
 
 function usage(code = 2) {
   console.error(`usage: node tools/shot/shot-survey.mjs --tracks id[,id…] [--preset scenery|quick|dual_lite|night_pass|lap|dual|inspect|full|custom]
@@ -42,11 +42,26 @@ function usage(code = 2) {
 }
 
 if (helpRequested) usage(0);
+const selectors = argv.map((arg) => arg.split("=", 1)[0])
+  .filter((arg) => arg === "--track" || arg === "--tracks" || arg === "--reports");
+if (selectors.length > 1) throw new Error("Pass only one of --track, --tracks or --reports");
+const [selector] = selectors;
 const designsFile = flag("--designs", "");
-customDesigns = designsFile ? loadSurveyDesigns(path.resolve(ROOT, designsFile)) : null;
+const customDesigns = designsFile ? loadSurveyDesigns(path.resolve(ROOT, designsFile)) : null;
+
+function selectedTracks() {
+  if (!selector) throw new Error("Pass --track or --tracks");
+  const value = flag(selector, "").trim();
+  if (!value) throw new Error(`${selector} needs a circuit ID${selector === "--tracks" ? " list" : ""}`);
+  const args = selector === "--track" ? { track: value } : { tracks: value.split(",").map((id) => id.trim()) };
+  return normalizeSurveyTracks(args, [...manifest.CIRCUITS, ...(customDesigns?.locations.keys() ?? [])]);
+}
 
 if (has("--list-locations")) {
-  const track = flag("--track", flag("--tracks", ""));
+  if (selector === "--reports") throw new Error("--list-locations cannot be combined with --reports");
+  const tracks = selector ? selectedTracks() : [];
+  if (tracks.length > 1) throw new Error("--list-locations needs a single circuit ID");
+  const [track] = tracks;
   console.log(JSON.stringify({ locations: track ? listSurveyLocations(track, customDesigns, { oneTrack: true }) : SURVEY_LOCATIONS,
     ...(track ? { track } : { hint: "Pass --track ID to list authored turns and anchors for any circuit." }),
     cameras: CAMERA_RECIPES }, null, 2));
@@ -54,7 +69,7 @@ if (has("--list-locations")) {
 }
 
 // Rebuild a portable gallery from saved surveys without booting Chromium.
-if (has("--reports")) {
+if (selector === "--reports") {
   const reports = flag("--reports", "").split(",").map((s) => s.trim()).filter(Boolean).map((s) => path.resolve(ROOT, s));
   if (!reports.length) throw new Error("--reports needs at least one findings.json path");
   const out = path.resolve(ROOT, flag("--out", "artifacts/track-survey/gallery"));
@@ -63,8 +78,7 @@ if (has("--reports")) {
   process.exit(0);
 }
 
-const tracksCsv = flag("--tracks", flag("--track", ""));
-const tracks = normalizeSurveyTracks({ tracks: tracksCsv.split(",").map((s) => s.trim()).filter(Boolean) });
+const tracks = selectedTracks();
 const preset = flag("--preset", "scenery");
 const label = flag("--label", "survey");
 const outRoot = path.resolve(ROOT, flag("--out", `artifacts/track-survey/${tracks.join("-")}-${label}`));
@@ -72,6 +86,8 @@ const resume = has("--resume");
 const wantPanel = !has("--no-panel");
 const wantIndex = !has("--no-index");
 const gl = flag("--gl", "");
+if (has("--gl") && !gl) throw new Error("--gl needs a GPU mode");
+const sessionEnv = surveyGlEnvironment(process.env, gl);
 const backend = surveyBackend(flag("--backend", "three"));
 const tod = flag("--tod", "");
 const weather = flag("--weather", "");
@@ -117,12 +133,12 @@ if (has("--save-plan")) {
 }
 const source = sourceIdentity(ROOT);
 if (customDesigns) source.designsHash = customDesigns.digest;
-const estimateMs = [...plans.values()].reduce((sum, p) => sum + estimateSurveyMs(p.shots.length, 1), 0);
+const estimateMs = estimateSurveyPlansMs(plans);
 
 if (dryRun) {
   console.log(JSON.stringify({
     ok: true, dryRun: true, profile, backend, seed, source, tracks, out: outRoot, preset: plan.preset, label: plan.label,
-    shotsPerTrack: plan.shots.length, estimateMs, resume, gl: gl || undefined, shots: plan.shots,
+    shotsPerTrack: plan.shots.length, estimateMs, resume, gl: sessionEnv.APEX_GPU, shots: plan.shots,
     plans: Object.fromEntries(plans),
   }, null, 2));
   process.exit(0);
@@ -133,8 +149,6 @@ writeSurveyProgress(outRoot, {
   state: "starting", tracks, preset: plan.preset, label: plan.label,
   shotsPerTrack: plan.shots.length, estimateMs, trackIndex: 0, shotIndex: 0,
 });
-
-function sessionEnv() { return surveyGlEnvironment(process.env, gl); }
 
 function stopSessionChild(child, state) {
   if (state.stopping) return state.stopping;
@@ -158,7 +172,7 @@ function runSession(track, outDir) {
       "--serve", "--track", track, "--out", outDir, "--profile", profile, "--seed", String(seed),
       "--backend", backend,
       '--output-root', outRoot, ...(designsFile ? ['--designs', path.resolve(ROOT, designsFile)] : []),
-    ], { cwd: ROOT, env: sessionEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    ], { cwd: ROOT, env: sessionEnv, stdio: ["pipe", "pipe", "pipe"] });
     const state = { buf: "", pending: new Map(), seq: 0, ready: false, track, out: outDir };
     const fail = (error) => {
       stopSessionChild(child, state).then(
@@ -235,7 +249,7 @@ const host = process.env.APEX_SURVEY_HOST_MODULE
   : realHost;
 const run = await runSurvey({
   tracks, plans, outRoot, resume, wantPanel, wantIndex, profile, backend, seed, source,
-  gpu: sessionEnv().APEX_GPU, coldSessions: has("--cold-sessions"), estimateMs,
+  gpu: sessionEnv.APEX_GPU, coldSessions: has("--cold-sessions"), estimateMs,
 }, host);
 const { trackResults, hardFail, compareIndex, cleanupError } = run;
 

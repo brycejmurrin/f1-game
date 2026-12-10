@@ -32,10 +32,10 @@ function boot({ lazy = false } = {}) {
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
 test("search ownership survives a cross-link until BACK unwinds to the original result", () => {
-  for (const [destination, target] of [["a11y", "pm-motion-value"], ["appearance", "pm-caption-size-sel"]]) {
+  for (const [destination, target] of [["a11y", "pm-motion-sel"], ["appearance", "pm-caption-size-sel"]]) {
     const h = boot(), appearance = h.dom.document.querySelector("#pm-panel-appearance");
-    const caption = h.el("select", "pm-caption-size-sel", appearance), motion = h.el("select", "pm-motion-value", h.dom.document.querySelector("#pm-panel-a11y"));
-    caption.value = "large"; motion.value = "auto";
+    const caption = h.el("select", "pm-caption-size-sel", appearance), motion = h.el("input", "pm-motion-sel", h.dom.document.querySelector("#pm-panel-a11y"));
+    motion.type = "button"; caption.value = "large"; motion.value = "AUTO";
     const result = h.result("caption size"); result.focus(); result.onclick();
     const jump = h.el("button", "appearance-motion-jump", appearance);
     jump.setAttribute("data-settings-jump", destination); jump.setAttribute("data-jump-target", target);
@@ -43,8 +43,21 @@ test("search ownership survives a cross-link until BACK unwinds to the original 
     assert.equal(h.nav.current(), destination); assert.equal(h.dom.document.activeElement, h.dom.document.querySelector("#" + target));
     h.nav.back(); assert.equal(h.nav.current(), "appearance"); assert.equal(h.dom.document.activeElement, jump); assert.equal(h.body.scrollTop, 220);
     h.nav.back(); assert.equal(h.nav.current(), "home"); assert.equal(h.dom.document.activeElement, result); assert.equal(h.search.value, "caption size");
-    assert.equal(caption.value, "large"); assert.equal(motion.value, "auto");
+    assert.equal(caption.value, "large"); assert.equal(motion.value, "AUTO");
   }
+});
+test("search uses the cycle row's option labels and focuses its visible control", () => {
+  const h = boot(), panel = h.dom.document.querySelector("#pm-panel-a11y");
+  const row = h.el("div", "pm-motion", panel), model = h.el("select", "pm-motion-model", row);
+  model.hidden = true;
+  h.el("option", "", model).textContent = "AUTO";
+  const cycle = h.el("input", "pm-motion-sel", row);
+  cycle.type = "button";
+  cycle.setAttribute("data-setting-cycle", "");
+  const result = h.result("reduce motion auto");
+  assert.ok(result);
+  result.onclick();
+  assert.equal(h.dom.document.activeElement, cycle);
 });
 test("accessibility searches reach the existing controls and BACK restores the query without preference writes", () => {
   const h = boot();

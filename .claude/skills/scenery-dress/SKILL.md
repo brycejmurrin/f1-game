@@ -10,6 +10,8 @@ calls `def.scenery(api)` then merges one mesh. Full reference: `docs/SCENERY-API
 The `api` surface is a FROZEN contract — its home is `js/track/AGENTS.md`; adding a member
 means updating `tests/unit/scenery-api-contract.test.mjs` in the same commit.
 
+For LOD kind scaffolding and validation, see [Scenery API §LOD](../../../docs/SCENERY-API.md#lod).
+
 ## Placement model
 
 Node-based helpers take `(k, side, dist, …)`:

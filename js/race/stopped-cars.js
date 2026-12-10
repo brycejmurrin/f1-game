@@ -7,8 +7,8 @@
    rows; StoppedCars.create() owns the per-car stop timers and returns the flag
    picture, which RaceControl's machine turns into yellow, then VSC, then marshalled.
    retireCar pushes a retirement past the verge where there is room; such a car,
-   RETIRED and parked in the runoff (past the half-width, inside the barrier), is
-   an `off` row: a local YELLOW only, never a VSC (#5784 decision B, the FIA
+   RETIRED and parked clear of the road inside the barrier, is an `off` row:
+   a local YELLOW only, never a VSC (#5784 decision B, the FIA
    single waved yellow for a hazard beside the track). Same "stopped" reading as
    AiDrive.stoppedHazard (PR #5336): the box and the pit lane are not the road.
    LAZY_RACE_SESSION: RaceControl's adapter typeof-guards it. */
@@ -28,8 +28,10 @@ var StoppedCars = (function () {
       const x = c.x || 0, ax = Math.abs(x);
       if (c.inPit || c.inPitLane || (Tracks.inPitLane && Tracks.inPitLane(track, c.s, x))) continue;
       // Off the racing surface: only a retirement in the runoff (inside the barrier) counts.
-      const off = ax > (smp.hw || 6) ? 1 : 0;
-      if (off && (!c.retired || (Tracks.wallAt && ax > Tracks.wallAt(track, c.s, x >= 0 ? 1 : -1)))) continue;
+      const centerOff = ax > (smp.hw || 6);
+      if (centerOff && (!c.retired || (Tracks.wallAt && ax > Tracks.wallAt(track, c.s, x >= 0 ? 1 : -1)))) continue;
+      // A retirement can still block the road even when its centre is outside it.
+      const off = centerOff && !(c.retired && c.parkedOnRoad) ? 1 : 0;
       const frac = (((c.s / track.total) % 1) + 1) % 1;
       out.push({ id: c.num != null ? c.num : i, frac: +frac.toFixed(4), sector: frac < s0 ? 0 : frac < s1 ? 1 : 2, off });
     }

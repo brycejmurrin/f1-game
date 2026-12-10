@@ -46,12 +46,18 @@ export function el(tag, cls, text, mode = "tab") {
   if (mode === "results") {
     node.id = null;
     node.classList = {
-      add(c) { this.toggle(c, true); },
+      add(c) { node.cls = node.cls ? node.cls + " " + c : c; },
       toggle(c, on) {
-        const classes = new Set((node.cls || "").split(" ").filter(Boolean));
-        if (on) classes.add(c); else classes.delete(c);
-        node.cls = [...classes].join(" ");
+        const names = (node.cls || "").split(" ").filter((name) => name && name !== c);
+        if (on) names.push(c);
+        node.cls = names.join(" ");
       },
+    };
+    node.replaceChild = (next, child) => {
+      const i = node.children.indexOf(child);
+      if (i === -1) throw new Error("Cannot replace a child outside this node");
+      node.children[i] = next;
+      return child;
     };
     node.fire = (ev) => { (node.listeners[ev] || []).forEach((fn) => fn()); };
     return node;

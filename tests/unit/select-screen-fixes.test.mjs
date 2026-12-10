@@ -519,6 +519,77 @@ test("#4671: a changed favourite rebuilds the tiles", () => {
   assert.equal(h.tiles()[0].dataset.fav, "1");
 });
 
+test("#9721: only the selected circuit can publish its map and elevation after a cold switch", async () => {
+  const loads = new Map(), idle = [], workers = [], draws = [];
+  const cached = new Set(["spa"]);
+  const h = boot({}, {
+    ensureCircuit: (idx) => loads.get(idx)?.promise ?? Promise.resolve(),
+    trackMaps: {
+      cachedIds: () => [...cached], elevProfile: () => [0, 12, 4, 0], elevRange: () => 12,
+      draw: (_map, def) => { draws.push(def.id); return true; },
+    },
+  });
+  h.sb.requestIdleCallback = (fn) => idle.push(fn);
+  h.sb.TrackBuildClient = {
+    enabled: () => true,
+    previewMap: () => { const work = Promise.withResolvers(); workers.push(work); return work.promise; },
+  };
+  Object.assign(h.dom.byId("sel-hero"), { _rect: { width: 800, height: 320, top: 0, left: 0 }, clientTop: 0 });
+  const elev = h.dom.byId("sel-preview-elev"), map = h.G.els.selPreviewMap;
+  Object.assign(elev, { _rect: { width: 280, height: 36 }, getContext: () => ({
+    setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {},
+    closePath() {}, fillText() {}, measureText: () => ({ width: 10 }),
+  }) });
+  const pick = (idx) => h.tiles()[idx].onclick();
+  const hydrate = (idx) => { h.LIST[idx].path = { pts: [0, 1, 2] }; };
+  const shown = () => ["drawn" in map.dataset, !elev.hidden];
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const monza = Promise.withResolvers(), rejectedImola = Promise.withResolvers();
+  loads.set(0, monza);
+  loads.set(2, rejectedImola);
+
+  hydrate(1);
+  pick(1);
+  assert.deepEqual(shown(), [true, true]);
+  pick(0);
+  assert.equal(h.G.els.selPreviewName.textContent, "Monza");
+  assert.deepEqual(shown(), [false, false], "the old Spa outline and elevation are cleared during hydration");
+  pick(2);
+  hydrate(0);
+  monza.resolve();
+  await settle();
+  assert.deepEqual(draws, ["spa"], "a late Monza payload cannot paint under Imola");
+  rejectedImola.reject(new Error("offline"));
+  await settle();
+  assert.deepEqual(shown(), [false, false], "failed hydration leaves both previews cleared");
+
+  pick(1);
+  assert.deepEqual(shown(), [true, true], "cached Spa is restored immediately");
+  pick(0);
+  idle.shift()();
+  pick(1);
+  pick(0);
+  idle.shift()();
+  workers[0].resolve();
+  await settle();
+  assert.deepEqual(shown(), [false, false], "an old worker answer cannot repaint even after returning to its circuit");
+  workers[1].resolve();
+  await settle();
+  assert.deepEqual(shown(), [true, true]);
+  assert.equal(draws.at(-1), "monza");
+
+  const retriedImola = Promise.withResolvers();
+  loads.set(2, retriedImola);
+  pick(2);
+  assert.deepEqual(shown(), [false, false]);
+  hydrate(2);
+  cached.add("imola");
+  retriedImola.resolve();
+  await settle();
+  assert.deepEqual(shown(), [true, true], "the current cold circuit paints when its payload arrives");
+  assert.equal(draws.at(-1), "imola");
+});
+
 test("#5062: CIRCUIT DETAIL's elevation strip does not grow while hidden and draws after the reveal", () => {
   const frames = [];
   const h = boot({}, { trackIdx: 1, dpr: 3, raf: (fn) => { frames.push(fn); return frames.length; },

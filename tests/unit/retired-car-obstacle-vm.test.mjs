@@ -52,6 +52,35 @@ test("singapore: a car retired with no runoff is parked on the road and flagged 
   assert.equal(r.parkedOnRoad, true);
 });
 
+test("Bahrain retirement at the road edge escalates to VSC only when the parked body overlaps the road", async () => {
+  const game = await createGame({ track: "bahrain", carMeshes: false });
+  try {
+    const { apex: A, G, sandbox } = game;
+    for (const [side, onRoad, want] of [[-1, true, 2], [1, false, 1]]) {
+      A.seed(42);
+      await A.race("bahrain", "day", "dry", { laps: 3 });
+      A.headless(true);
+      A.go();
+      A.caution(true);
+      A.jump(498 / G.track.total, 0, 0);
+      const { rival } = A.rival(50, side * 4);
+      A.retire(rival);
+      const car = G.cars[rival];
+      const sample = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 0 };
+      sandbox.Tracks.sample(G.track, car.s, sample);
+      assert.ok(Math.abs(car.x) > sample.hw, "both retirement centres are outside the white line");
+      assert.equal(Math.abs(car.x) - sandbox.Collide.WCAR / 2 < sample.hw, onRoad, "only the left car's footprint reaches the road");
+      assert.equal(car.parkedOnRoad, onRoad, "the collision path's actual footprint classification");
+
+      A.jump(0.75, 0, 0);
+      A.step(DT, 240);
+      assert.equal(A.caution().level, 1, "both positions initially raise a local yellow");
+      A.step(DT, 720);
+      assert.equal(A.caution().level, want, `caution after the dwell for side ${side}`);
+    }
+  } finally { game.close(); }
+});
+
 test("the player driven at a car parked on the road hits it instead of passing through", async () => {
   const { A, p, r, L } = await parkAhead();
   const xPark = r.x, sPark = r.s;

@@ -79,7 +79,7 @@ const UiExperience = (function () {
     if (resumeT <= 0) {
       resumeT = 0;
       resumePlate(null);
-      Input.clearReleasedTouchSteering();
+      Input.clearReleasedSteering();
       return false;
     }
     resumePlate(Math.ceil(resumeT / (RESUME_S / BEATS)));

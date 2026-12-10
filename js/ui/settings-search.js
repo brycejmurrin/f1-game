@@ -16,7 +16,7 @@ const SettingsSearch = (function () {
     ["arrange-controls", "Arrange touch controls", "controls", "pm-dock-reposition", "reposition buttons move resize align pedals steering"],
     "hud-phone-layout#pm-hl-island-sel", "map#pm-hudmap-sel", "gaps#pm-hudgaps-sel",
     ["appearance-arrange-screen", "Arrange a screen", "appearance", "appearance-arrange-screen", "menu arrangement layout screen picker move resize buttons text size"],
-    "ui-size#pm-uiscale", "motion#pm-motion-value", "focus#pm-focus-sel", "colour#pm-cbcues-sel", "colour-vision#pm-cvd-sel", "captions#pm-captions-sel", "caption-size#pm-caption-size-sel", "caption-position#pm-caption-pos-sel",
+    "ui-size#pm-uiscale", "motion#pm-motion-sel", "focus#pm-focus-sel", "colour#pm-cbcues-sel", "colour-vision#pm-cvd-sel", "captions#pm-captions-sel", "caption-size#pm-caption-size-sel", "caption-position#pm-caption-pos-sel",
     "caption-background#pm-caption-bg-sel", "caption-speaker#pm-caption-speaker-sel",
     ["hold-gas", "Gas hold / toggle (keyboard / pad)", "a11y", "pm-hold-throttle-sel", "throttle accelerator hold toggle accessibility"],
     ["hold-lookback", "Look back hold / toggle (keyboard / pad)", "a11y", "pm-hold-lookback-sel", "rear view mirror hold toggle accessibility"],
@@ -127,7 +127,8 @@ const SettingsSearch = (function () {
     const extra = typeof row.options === "function" ? String(row.options() || "") : String(row.options || "");
     const hit = optionText.get(row.target);
     if (hit && (!hit.el || (hit.el.isConnected !== false && optionSig(hit.el) === hit.sig))) return hit.labels + " " + extra;
-    const target = typeof document !== "undefined" && document.querySelector ? document.querySelector("#" + row.target) : null;
+    const control = typeof document !== "undefined" && document.querySelector ? document.querySelector("#" + row.target) : null;
+    const target = control?.hasAttribute?.("data-setting-cycle") ? control.parentElement.querySelector("select") : control;
     if (!target || target.tagName !== "SELECT") {
       optionText.set(row.target, { el: null, labels: "" });
       return extra;

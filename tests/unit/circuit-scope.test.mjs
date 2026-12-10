@@ -135,7 +135,7 @@ test("ci.yml: the sweeps job scopes a circuit-only pull request and hands the id
   // A pull request and the train (before_sha = live) scope; the job sits out
   // the deploy push (tests/unit/base-green.test.mjs pins the node plan's
   // push-side lookup).
-  assert.match(plan, /if \[ "\$SCOPE_OK" = true \]; then\n\s+SCOPE_FILE=/, "the scope is computed only when SCOPE_OK");
+  assert.match(plan, /if \[ "\$SCOPE_OK" = true \]; then\n\s+IDS=/, "the scope is computed only when SCOPE_OK");
   assert.match(plan, /if \[ "\$CALLED" = true \] \|\| \[ "\$EVENT" = pull_request \]; then SCOPE_OK=true; fi/);
   assert.match(plan, /m\.circuitsTouched\(ch, process\.argv\[2\]\)/, "the ids come from select-specs' circuitsTouched, the browser gate's own rule");
   assert.match(plan, /echo "circuits=\$IDS" >> "\$GITHUB_OUTPUT"/);

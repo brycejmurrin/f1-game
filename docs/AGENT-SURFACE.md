@@ -529,7 +529,12 @@ read-only.
   for a registered session. Open a conversation using the Claude CLI's interactive
   `--teleport` command.
 - `apex_harness_inbox` reads the orchestrator bus on F1 issue #8679.
-  Specify `recipient` to see messages for that harness and for `all`.
+  Specify `recipient` to see harness-wide messages and broadcasts. Pass a
+  qualified `successor` such as `claude:session_ID` to include messages to that
+  exact address. For Claude, `cse_ID` and `session_ID` match the same session.
+  When both fields are present, `recipient` must name the successor's harness.
+  A read with neither filter lists all valid destinations. These filters
+  route messages. Issue claims and PR leases still record ownership.
   Follow `nextCursor` even when a page contains no matching messages. The
   cursor advances across scanned comments. Save `lastCommentId` when you
   finish reading so the next cycle can resume. A compact result with
@@ -850,6 +855,8 @@ Use `apex_job_status {jobIds,detail:"summary"}` for up to 16 distinct IDs. Resul
 
 Completed HUD job details can include verified `apex://job-evidence/` links for reports, findings, indexes, and screenshots. Use the returned URI with `resources/read` on the Apex server or local chat gateway. Tool-only clients can call `apex_job_status {jobId,evidence:{role}}` to get base64-encoded bytes. For the next page, pass `nextOffset` as `evidence.offset` and keep the returned `evidence.version`. A changed file requires a new first page.
 
+When a terminal result is capped, pass its `stdoutRead` arguments to `apex_job_status` to page the original producer bytes, for example `{jobId,evidence:{role:"stdout"},outputLevel:"full"}`. Decode and concatenate each `evidence.data` page, passing the previous `nextOffset` and `version` as `{jobId,evidence:{role:"stdout",offset:nextOffset,version},outputLevel:"full"}` until `nextOffset` is null. The role is available through job-status paging for recorded stdout up to 512 KiB. Missing or unverified files return `job_evidence_unavailable`, and larger files return `job_evidence_too_large`.
+
 Use `apex_capture_set` to plan and run an ordered set of title, settings, garage and helmet-view shots. Pass `dryRun:true` to validate up to eight cells and see the number of browser starts. The live job holds one browser lock and runs each scene at 1280×720. Consecutive menu cells, garage cells for the same team, and race cells on the same track can share a warm browser. Garage and race use WebGL2 with SwiftShader. The native `report` evidence records per-cell results, observed settings and digests for the original PNGs.
 
 The plan and report contain `recipe.args` for replay and a versioned digest of the ordered recipe. The race `seed` defaults to 1 and is checked against observed scene state. Capture comparison uses the observed seed when available.
@@ -869,6 +876,8 @@ For a native MCP client, pass `pinnedUri` from an evidence index or pack row to 
 Add `exportBundle:true` to the `apex_evidence` pack request with an exact version for every source. If every source verifies, Apex writes a portable directory under `artifacts/evidence-bundles/` with up to 24 MiB of originals and a digest manifest. Its returned `bundle.path` is relative to the serving checkout. Copy the directory and run `node tools/mcp/apex-evidence-pack.mjs --verify <bundle-directory> <bundle.version>` to check it independently of the server and job history. Repeating an export with the same manifest reuses the verified bundle.
 
 Use `apex_job_status {jobId,detail:"retry"}` to plan a fresh job from retryable cells after a terminal capture-set failure. It keeps the completed cells' original references and offers retry arguments once cleanup is confirmed. `apex_track_model_usage` runs one circuit build in the Node VM and reports model lookups, placements and declared pack metadata.
+
+To continue track-model pagination, reuse `track` and `includeUnused`, pass the previous page's `nextOffset` as `offset`, and pass the first page's exact `inventoryVersion` as `expectedVersion`. The raw CLI takes `--offset` and `--expected-version` with the same values. If the inventory or query changed, `inventory_version_mismatch` means start again at offset zero. Older offset-only reads still work and report `paginationBinding: "unbound"`.
 
 On the chat gateway, `f1_gateway_browser_status` reports ownership for `apex`, `playwright` or `devtools`. `f1_gateway_contract` can compare the active catalog with a host's names and input-schema digests. `lsp_script_edges` lists manifest and static load dependencies for a classic script. After `debugger_run`, pass its operation ID to `debugger_wait` for bounded observation of settlement or a pause.
 
@@ -985,7 +994,12 @@ Pins the wrap always applies (you cannot override them):
   to `apex_job_start` kinds `hud_shot` / `hud_survey` and return a `jobId`
   (poll `apex_job_status`). `async: false` blocks instead; only that path's
   results carry `structuredContent`, its serialized copy as the first text
-  block, and `resource_link`s (PNG / findings.md / index.html / report.json)
+  block, and `resource_link`s (PNG / findings.md / index.html / report.json).
+  For all three synchronous HUD modes, use the exact `apex://hud-evidence/…`
+  link with MCP `resources/read`. The link is scoped to the serving process
+  and retained for up to 15 minutes. If a host cannot read MCP resources,
+  use the repo-relative paths on the executor or use the asynchronous
+  `apex_job_status` evidence route for remote reads.
 - Browser wraps never take `--url`; output paths (`out`) must stay under
   `artifacts/` or `scratch/`
 
@@ -1025,6 +1039,19 @@ Host catalog empty (this Cloud dashboard often is):
 ./tools/mcp/apex-tools-mcp.sh call apex_status '{}'
 ./tools/mcp/apex-tools-mcp.sh call apex_pick_tests '{"since":"HEAD~1"}'
 ```
+
+The hosted `outputLevel` option controls presentation. For raw CLI replay,
+run the shell wrapper from the verified checkout root and remove only that
+option. The CLI already emits full native JSON. This command replays a hosted
+Portimão shot survey that requested `outputLevel: "full"`.
+
+```sh
+./tools/mcp/apex-tools-mcp.sh call apex_shot_survey \
+  '{"track":"portimao","preset":"custom","fracs":[0.2,0.315],"cam":"park","backend":"webgl2","gl":"swiftshader","profile":"preview","async":true,"dryRun":true}'
+```
+
+Append `| jq '{track, shots, options}'` to display selected fields in the
+terminal.
 
 `dryRun: true` prints argv and spawns nothing. Browser wraps take the lock —
 `apex_status` first. `./tools/mcp/apex-tools-mcp.sh smoke` checks the repo shell
