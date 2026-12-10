@@ -57,7 +57,7 @@ const ThermalDrift = (() => {
         return due;
       },
       /** The governor moved a rung: measure the cheaper state afresh. The cooldown minute is those windows. */
-      stepped() { steps++; due = false; baseline = 0; base = []; ema = 0; cool = COOL_WINDOWS; win = 0; buf = []; ms = 0; },
+      stepped() { steps++; due = false; baseline = 0; base = []; ema = 0; cool = COOL_WINDOWS; win = WARM_WINDOWS; buf = []; ms = 0; },
       /** The session restarted (new race): forget everything. */
       reset() { buf = []; ms = 0; win = 0; base = []; baseline = 0; ema = 0; cool = 0; steps = 0; due = false; },
       state() { return { baseline, ema, due, steps, windows: win, cooling: cool > 0 }; },
