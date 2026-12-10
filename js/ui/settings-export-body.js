@@ -335,35 +335,24 @@ function resetSettings(section) {
 
 function writePreferences(writes) {
   const stored = (k) => (GameStore.store.getStored ? GameStore.store.getStored(k) : GameStore.store.get(k, undefined));
-  const before = writes.map(([row]) => [row, row.lane === "raw" ? GameStore.store.raw(`apex26.${row.k}`) : stored(row.k)]);
-  let applied = 0, failed = 0;
-  for (const [row, v] of writes) {
+  const before = writes.map(([row]) => [row, row.lane === "raw" ? GameStore.store.raw(`apex26.${row.k}`, { storedOnly: true }) : stored(row.k)]);
+  const rows = [];
+  function write(row, value, reason) {
     try {
-      // A write storage refused (full quota, private mode) is not APPLIED:
-      // counting it reloaded the page into the values it had lost.
-      let stored = true;
-      if (row.lane === "raw") {
-        if (v === null) stored = GameStore.store.rawDel(`apex26.${row.k}`) !== false;
-        else stored = GameStore.store.rawSet(`apex26.${row.k}`, String(v)) !== false;
-      } else {
-        // An unset row exports as null; storing it wrote the literal "null",
-        // so readers got null instead of their own default. undefined removes.
-        stored = GameStore.store.set(row.k, v === null ? undefined : v) !== false;
-      }
-      if (stored) applied++; else failed++;
-    } catch (_) { failed++; }
+      const key = `apex26.${row.k}`;
+      const ok = row.lane !== "raw" ? GameStore.store.set(row.k, value)
+        : value == null ? GameStore.store.rawDel(key) : GameStore.store.rawSet(key, String(value));
+      if (ok !== false) return;
+    } catch (_) { /* use the same receipt for exceptions and refused writes */ }
+    rows.push({ section: "settings", key: row.k, status: "failed", reason });
   }
-  if (failed) {
-    for (const [row, prev] of before) {
-      try {
-        if (row.lane !== "raw") GameStore.store.set(row.k, prev);   // undefined removes the key
-        else if (prev === null || prev === undefined) GameStore.store.rawDel(`apex26.${row.k}`);
-        else GameStore.store.rawSet(`apex26.${row.k}`, prev);
-      } catch (_) { /* storage is refusing: the key keeps whatever it could */ }
-    }
-    return { applied: 0, failed };
-  }
-  return { applied, failed };
+  // An imported null unsets a key. A stored JSON null in the snapshot is kept verbatim.
+  for (const [row, value] of writes) write(row, value === null ? undefined : value, "write refused");
+  const failed = rows.length;
+  if (!failed) return { applied: writes.length, failed };
+  for (const [row, prev] of before) write(row, prev, "rollback refused");
+  const reason = rows.length === failed ? "Preferences were not changed." : "Some preferences could not be restored.";
+  return { applied: 0, failed, rows, reason };
 }
 
 function applySettings(file, G) {
@@ -389,7 +378,7 @@ function applySettings(file, G) {
     : (profileHere === false ? there === false : !crossDevice);
   const restoreProfileDefaults = file.mode === "all" && profileMatches &&
     (hasProfileClass || profileHere === false || restoreAdaptiveDefaults);
-  const writes = [];
+  const writes = [], rows = [];
   let skipped = 0, deviceSkipped = 0;
   for (const row of SPEC) {
     // A migration VERSION is context in the file and must never be written
@@ -400,7 +389,11 @@ function applySettings(file, G) {
     // An unset (null) value is nothing to keep out, so it is not a skip either.
     const profile = row.k === "touchButtonProfiles" || row.k === "phoneButtonProfiles";
     if (row.noImport || (profile ? !profileMatches : crossDevice && (row.perDevice || row.deviceBound))) {
-      if (g[row.k] !== null) { skipped++; if (!row.noImport) deviceSkipped++; }
+      if (g[row.k] !== null) {
+        skipped++;
+        if (row.noImport) rows.push({ section: "settings", key: row.k, reason: "device-local" });
+        else deviceSkipped++;
+      }
       continue;
     }
     const v = row.normalize ? row.normalize(g[row.k]) : g[row.k];
@@ -445,8 +438,8 @@ function applySettings(file, G) {
   }
   const result = writePreferences(writes);
   let { applied, failed } = result;
-  if (failed) return { ok: true, applied: 0, skipped, failed, rejectedTtlb: 0, reason: null };
   const preferences = { applied, skipped, failed };
+  if (failed) rows.push(...result.rows);
   const ttlb = applyTtlb(file.ttlb);
   applied += ttlb.applied;
   skipped += ttlb.skipped;
@@ -456,7 +449,7 @@ function applySettings(file, G) {
   applied += progress.applied;
   skipped += progress.skipped;
   failed += progress.failed;
-  return { ok: true, applied, skipped, failed, rejectedTtlb: ttlb.rejected || 0, rejectedProgress: progress.rejected, deviceSkipped, sections: { preferences, leaderboards: ttlb, progress }, reason: null };
+  return { ok: !failed || applied > 0, applied, skipped, failed, rows, rejectedTtlb: ttlb.rejected || 0, rejectedProgress: progress.rejected, deviceSkipped, sections: { preferences, leaderboards: ttlb, progress }, reason: result.reason || null };
 }
 function applyGarage(file) {
   if (!file || file.format !== GARAGE_FORMAT) return { ok: false, reason: `not an ${GARAGE_FORMAT} file`, applied: 0, skipped: 0 };
@@ -727,12 +720,13 @@ function settingsScope(file) {
   const descriptions = [];
   const groups = isObj(file.settings) ? file.settings : {};
   const settings = Object.values(groups).reduce((n, group) => n + (isObj(group) ? Object.keys(group).length : 0), 0);
-  if (settings) descriptions.push(settings + (settings === 1 ? " preference applied" : " preferences applied"));
+  if (settings) descriptions.push(settings + (settings === 1 ? " settings entry in file" : " settings entries in file"));
   if (isObj(file.ttlb)) descriptions.push("time-trial boards merged for " + Object.keys(file.ttlb).length + " circuits");
   const progress = file.progress || {};
   if (progress.seasonCfg) descriptions.push("season setup replaced");
   if (progress.circuitMastery) descriptions.push("circuit mastery merged");
   if (progress.ghosts) descriptions.push("fastest ghosts kept");
+  if (progress.learnMedals) descriptions.push("best LEARN medals merged");
   if (progress.circuits) descriptions.push("custom circuits merged");
   if (["onboarded", "onboardRaces", "pitTaught"].some(key => key in Object(progress))) descriptions.push("onboarding progress merged");
   return descriptions.length ? descriptions.join(", ") : "No supported settings or progress";
@@ -747,7 +741,9 @@ function restoreSummary(result) {
     if (totals.length) parts.push(label + " (" + totals.join(", ") + ")");
   }
   if (result.deviceSkipped) parts.push(result.deviceSkipped + " device-specific preferences kept local");
-  if (result.sections?.progress.circuitNote) parts.push(result.sections.progress.circuitNote);
+  if (result.reason) parts.push(result.reason.replace(/\.$/, ""));
+  for (const row of result.rows || []) parts.push((row.key || row.section || "File") + " (" + row.reason + ")");
+  if (result.sections?.progress?.circuitNote) parts.push(result.sections.progress.circuitNote);
   return "Restore result: " + (parts.join(". ") || "No changes") + ".";
 }
 function stamp() {
@@ -820,6 +816,10 @@ function create(G) {
     if (review.box) { review.box.textContent = ""; review.box.hidden = true; }   // LOAD FILE's preview (#7933 m4)
     review = null;
     receipt("");
+  }
+  function reloadOffer(show) {
+    const button = document.getElementById("pm-restore-reload");
+    if (show && button) button.hidden = false;
   }
   function receipt(message, persist = false) {
     const node = document.getElementById("pm-restore-result");
@@ -934,15 +934,20 @@ function create(G) {
       const revisions = _slot && _slot.armed() && _slot.armed().snapshot;
       disarm(); unflash(b);
       const loaded = (r) => {
-        if (!r || !r.ok) { flash(b, label, String((r && r.reason) || "REFUSED").toUpperCase(), 2600); return; }
+        if (!r || (!r.ok && !(settingsFile && r.failed))) { flash(b, label, String((r && r.reason) || "REFUSED").toUpperCase(), 2600); return; }
         Log.info("ui", "file loaded", { id, applied: r.applied, skipped: r.skipped, failed: r.failed });
         // Storage refused some writes: a reload would drop them, so say so and stay.
         // Prefs can land while ttlb/progress are refused (#7736 row 1): stay so a retry can save the rest, but say so.
         const prefsLanded = !!(r.sections && r.sections.preferences && r.sections.preferences.applied > 0);
+        // Onboard caches progress after the first race. Reload before its old counters can overwrite a restore.
+        const reloadNeeded = prefsLanded || r.sections?.progress?.applied > 0;
+        if (settingsFile && r.failed) reloadOffer(reloadNeeded);
         if (settingsFile) receipt(restoreSummary(r) + (r.failed && prefsLanded
-          ? " Preferences are saved and apply after a reload; retry to save the rest." : ""), r.applied > 0 && (!r.failed || prefsLanded));
-        if (r.failed) { flash(b, label, `STORAGE FULL — ${r.failed} NOT SAVED${prefsLanded ? "; PREFERENCES SAVED, RELOAD TO APPLY" : r.applied ? "" : ", NOTHING CHANGED"}`, prefsLanded ? 6000 : 3200); return; }
+          ? " Preferences are saved and apply after a reload; retry to save the rest."
+          : r.failed && reloadNeeded ? " Reload to use saved changes, or retry to save the rest." : ""), r.applied > 0 && (!r.failed || reloadNeeded));
+        if (r.failed) { flash(b, label, `${settingsFile ? "COULD NOT SAVE" : "STORAGE FULL"} — ${r.failed} NOT SAVED${prefsLanded ? "; PREFERENCES SAVED, RELOAD TO APPLY" : ""}`, prefsLanded ? 6000 : 3200); return; }
         if (!r.applied) { flash(b, label, `NO CHANGES${r.skipped ? ` — ${r.skipped} SKIPPED` : ""}`, 2200); return; }
+        if (settingsFile && !reloadNeeded) { flash(b, label, `${r.applied} APPLIED`, 3200); return; }
         // A reload is the honest way to apply this: half these values are read
         // once at boot (the backend pick, the grid, every tuner's first
         // paint), so re-reading them without one would leave the page showing
@@ -982,7 +987,7 @@ function create(G) {
     note.className = "adv-help";
     note.setAttribute("data-help", "keep");   // HELP TEXT: HIDE keeps it — it is the only word on what LOAD does
     note.id = "pm-settings-file-scope";
-    note.textContent = "SAVE ALL SETTINGS includes preferences, appearance profiles, tuners and control bindings. SAVE CHANGED SETTINGS includes only preference differences from defaults. Both files also include saved time-trial leaderboards, season setup, circuit mastery, ghosts, onboarding marks and your own circuits when present; loading merges them with yours and keeps the best laps. A season setup in the file replaces yours. SHARE CHANGED PREFERENCES excludes all progress. LOAD SETTINGS FILE previews the selected file before applying it, then reloads. Neither file is a complete game backup: garage builds, career and season saves, photos, personal background images, replays, accounts and network credentials are not included.";
+    note.textContent = "SAVE ALL SETTINGS includes preferences, appearance profiles, tuners and control bindings. SAVE CHANGED SETTINGS includes only preference differences from defaults. The performance overlay is recorded for reference and keeps its current setting on restore. Both files also include saved time-trial leaderboards, season setup, circuit mastery, ghosts, onboarding marks and your own circuits when present; loading merges them with yours and keeps the best laps. A season setup in the file replaces yours. SHARE CHANGED PREFERENCES excludes all progress. LOAD SETTINGS FILE previews the selected file before applying it, then reloads. Neither file is a complete game backup: garage builds, career and season saves, photos, personal background images, replays, accounts and network credentials are not included.";
     const otherFiles = document.createElement("p");
     otherFiles.id = "pm-other-save-files";
     otherFiles.className = "adv-help";
@@ -1134,7 +1139,7 @@ function create(G) {
     const restoreHelp = document.createElement("p");
     restoreHelp.className = "adv-help";
     restoreHelp.setAttribute("data-help", "keep");
-    restoreHelp.textContent = "Choose a backup to review its contents and select which sections to restore. Applying a restore reloads the game and ends any race in progress.";
+    restoreHelp.textContent = "Choose a backup to review its contents and select which sections to restore. Restoring preferences, progress, garage or career data reloads the game and ends any race in progress.";
     const result = document.createElement("p");
     result.id = "pm-restore-result";
     result.className = "adv-help";
@@ -1158,7 +1163,6 @@ function create(G) {
     reloadSaved.type = "button"; reloadSaved.hidden = true;
     reloadSaved.textContent = "RELOAD TO USE SAVED CHANGES";
     reloadSaved.onclick = () => { if (!transfer.applying) location.reload(); };
-    function reloadOffer(show) { if (show) reloadSaved.hidden = false; }
     const restoreOptions = document.createElement("details");
     const restoreOptionsTitle = document.createElement("summary");
     restoreOptionsTitle.textContent = "Restore individual sections";

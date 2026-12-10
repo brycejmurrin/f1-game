@@ -1302,8 +1302,8 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
      (css/overlays.css): at Bryce's 125 % they painted 65 / 60 / 65 px, PHOTO shorter than and off CAMERA's
      edges, the bar 136 px of the car view on an 852x393 phone. ONE constant height for all three, and a
      constant for the camera panel's chips: no look knob, UI SIZE, TEXT SIZE or race BUTTON SIZE feeds them.
-     Plain px: #cs-stack is outside the zoomed .sheet, so 44 here PAINTS 44. */
-  --cs-chrome-h: 44px;
+     The stack sits outside sheet zoom. Compensate when its placement scale shrinks the three controls. */
+  --cs-chrome-h: max(44px, calc(44px / var(--cs-placement-scale, 1)));
   --cs-chip-h: 40px;
 }
 /* A LANDSCAPE PHONE: THE BAR IS AS WIDE AS THE ACTIVE AERO CHIP, NOT AS WIDE AS THE ROOM. The stack is

@@ -442,6 +442,34 @@ test("a damaged save normalises instead of throwing", () => {
   assert.deepEqual(host(d.data().streak), { count: 0, last: null });
 });
 
+test("Daily, Evening and Weekly recover lap rows and compare the raw time before rounding", () => {
+  for (const [variant, storeKey] of [[undefined, "daily.v1"], ["evening", "evening.v1"], ["weekly", "weekly.v1"]]) {
+    const { d, G, stored } = load();
+    const { day } = d.select("2026-12-28", "open", variant);
+    const writes = [];
+    const save = G.store.set;
+    G.store.set = (key, data) => { writes.push(key); save(key, data); };
+    const seed = (row) => stored.set(storeKey, JSON.stringify({ days: { [day]: row } }));
+
+    seed([]);
+    assert.deepEqual(host(d.record(82.3454, "open")), {
+      best: 82.345, laps: 1, classes: { open: { best: 82.345, laps: 1 } },
+    });
+
+    seed({ best: 80.0002, laps: "2", classes: { open: { best: 81.9999, laps: [] }, broken: [] } });
+    assert.deepEqual(host(d.record(80.0004, "open")), {
+      best: 80.0002, laps: 1, classes: { open: { best: 80, laps: 1 }, broken: [] },
+    }, "a slower raw lap cannot replace the overall PB even if it rounds below it");
+    assert.deepEqual(host(d.record(82.5432, "broken")).classes.broken, { best: 82.543, laps: 1 });
+
+    seed({ best: 81.9999, laps: 2, classes: { open: { best: 81.9999, laps: 1 } } });
+    assert.deepEqual(host(d.record(81.9998, "open")), {
+      best: 82, laps: 3, classes: { open: { best: 82, laps: 2 } },
+    }, "an improving raw lap still updates the stored PB when its rounded value is higher");
+    assert.deepEqual(writes, Array(4).fill(storeKey), "write exactly once per completed lap");
+  }
+});
+
 test("an array-shaped day history recovers and persists the next completed lap", () => {
   const { D, d, G, stored } = load();
   const day = "2026-10-16";

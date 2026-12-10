@@ -105,6 +105,7 @@ const SaveSchemaRegistry = (function () {
     "envProbeOff": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "stallLatch": entry("js/perf/loop-health.js", "raw", 1, "rawScalar"),
     "renderRate": entry("docs/DEBUG-HOOKS.md (hand-set dev / perf flag, #2652)", "raw", 1, "rawScalar"),
+    "gfxx.lodReach": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "thermalDrift": entry("docs/DEBUG-HOOKS.md (hand-set dev / perf flag, #2652)", "raw", 1, "rawScalar"),
     "incidentLog": entry("js/race/race-insights.js", "json", 1, "json"),
     "fieldLod": entry(DEV_FLAG, "raw", 1, "rawScalar"),

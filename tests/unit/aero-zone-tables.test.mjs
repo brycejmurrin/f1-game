@@ -127,6 +127,45 @@ test("the built zones are the FIA ones: the right count, each starting after its
   assert.deepEqual(bad, []);
 });
 
+test("all six FIA normal-grip-only zones carry the restriction at their authored span", () => {
+  // The fixture has FIA notes but no pairs for these two renumbered circuits.
+  const renumbered = { miami: [[8, 11]], montreal: [[9, 10]] };
+  let restricted = 0;
+  for (const [id, row] of Object.entries(FIA)) {
+    const denied = new Set((row.fia || []).map((label) =>
+      Number(label.match(/^after T(\d+) \(normal grip only\)$/)?.[1])).filter(Boolean));
+    if (!denied.size) continue;
+    const track = centreline(Tracks.LIST.find((t) => t.id === id));
+    let lowGrip = false;
+    const aero = AeroZones.create({ track }, () => lowGrip);
+    const zones = aero.build();
+    assert.equal(zones.filter((z) => z.normalGripOnly).length, denied.size, id);
+    for (const [from, to] of row.pairs || renumbered[id]) {
+      const start = track.def.turns[from - 1] * track.total;
+      let end = track.def.turns[to - 1] * track.total;
+      if (end <= start) end += track.total;
+      const zone = zones.find((z) => {
+        const spanStart = z.start < start - 1e-6 ? z.start + track.total : z.start;
+        return spanStart + z.len <= end + 1e-6 && z.len > 0;
+      });
+      const name = `${id} T${from}–T${to}`;
+      assert.ok(zone, name);
+      const only = denied.has(from);
+      assert.equal(!!zone.normalGripOnly, only, name);
+      const mid = (zone.start + zone.len / 2) % track.total;
+      assert.equal(aero.at(mid), zone, `${name} in normal grip`);
+      lowGrip = true;
+      assert.equal(aero.at(mid), only ? null : zone, `${name} in low grip`);
+      if (only) {
+        assert.ok(aero.ahead(mid) > 0, `${name} skips the current ineligible zone`);
+        restricted++;
+      }
+      lowGrip = false;
+    }
+  }
+  assert.equal(restricted, 6);
+});
+
 test("the discard warning is observable here (mutation: one pair that bounds nothing)", () => {
   const def = Tracks.LIST.find((t) => t.id === "monza");
   const saved = AeroZones.AERO_ZONE_TURNS.monza;

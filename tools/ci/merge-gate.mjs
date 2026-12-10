@@ -102,6 +102,7 @@ import { exitIfHelp } from "../lib/cli-args.mjs";
 import { AGENT_APP_SLUG, OWNER, byAgent, byOwner, describeActor, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
+import { ciEvidenceKey, landCiEvidence } from "./lib/land-ci-evidence.mjs";
 import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD, treeDiffPaths } from "./merge-train.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -148,7 +149,7 @@ export const isConfigPath = (p) => CONFIG_PATH.test(String(p || "").replace(/^\.
  *  preflip-probe are ROUTINE now, still config paths, so they still need a `config-ok`, but an agent's counts. */
 export const PROTECTED_CONFIG_PATH = new RegExp("^(" + [
   "tools/ci/merge-gate\\.mjs$", "tools/ci/lib/provenance\\.mjs$", "tools/ci/lib/deploy-tip\\.mjs$", "tools/ci/lib/tip-gate\\.mjs$", "tools/ci/ready-gate\\.mjs$",
-  "tools/ci/github-api\\.mjs$", "tools/ci/merge-train\\.mjs$", "tools/ci/github-token\\.mjs$",
+  "tools/ci/github-api\\.mjs$", "tools/ci/merge-train\\.mjs$", "tools/ci/github-token\\.mjs$", "tools/ci/lib/land-ci-evidence\\.mjs$",
   "\\.github/workflows/land\\.yml$", "\\.claude/hooks/", "\\.claude/settings[^/]*\\.json$", "tools/hooks/", "\\.githooks/",
   "\\.cursor/hooks", "\\.codex/hooks", ...GATE_MODULE_OUTSIDE_CI,
 ].join("|") + ")");
@@ -291,6 +292,7 @@ export function ownerVeto(events, label, owner = OWNER) {
  *  CONFIG_PATH push came after the label) fails, "unknown" waits; null skips the binding (pure callers only). Pure. */
 export function configVerdict(files, labels, events = null, owner = OWNER, push = null, ctx = undefined) {
   const touched = configFiles(files);
+  if (ctx?.runnerPolicy) touched.push(TEST_GROUPS);
   if (!touched.length) return row(true, `no config path (harness, CI tools, agent config) in the diff (${(files || []).length} file(s))`);
   const list = (a) => a.slice(0, 4).join(", ") + (a.length > 4 ? ", …" : "");
   const shown = list(touched);
@@ -317,15 +319,24 @@ export function configVerdict(files, labels, events = null, owner = OWNER, push 
 /** The compare API lists at most this many files; a list that long may be truncated. */
 export const COMPARE_FILE_CAP = 300;
 
+function gitTreeAt(request, ref) {
+  const tr = request(`git/trees/${encodeURIComponent(ref)}?recursive=1`);
+  const at = `tree ${String(ref).slice(0, 8)}`;
+  if (tr.error) return { error: `${at}: ${tr.error}` };
+  if (!Array.isArray(tr.json?.tree) || tr.json.truncated) return { error: `${at} is unreadable or truncated` };
+  return { entries: tr.json.tree };
+}
+
 /**
  * The PR's own config-path changes at `ref`: the CONFIG_PATH rows of the three-dot `compare/<base>...<ref>` (only the
  * PR's side of the merge base, the diff the PR's Files tab shows). `skipPkg` drops a plain (not renamed) package.json
  * row; `touches` picks the paths (CONFIG_PATH by default). Each row's key holds what the compare shows (names, status, blob sha, patch) plus the file's MODE at `ref`
  * from the recursive tree: the compare never shows a mode, and a `chmod -x` on a hook disables it with the same blob.
+ * When enabled, the runner-policy row keys only the authored policy delta at that ref's merge base.
  * → { rows: [{ path, key }] } sorted by path, or { error } when the compare or the tree is unreadable or may be
  * truncated, or a changed config row carries no patch to compare. Side effects only through `request`.
  */
-export function ownConfigDiff({ base, ref, request, skipPkg = false, touches = configFiles }) {
+export function ownConfigDiff({ base, ref, request, skipPkg = false, touches = configFiles, runnerPolicy = false }) {
   const at = `${base}...${String(ref).slice(0, 8)}`;
   const cmp = request(`compare/${encodeURIComponent(base)}...${encodeURIComponent(ref)}`);
   if (cmp.error) return { error: `compare ${at}: ${cmp.error}` };
@@ -335,12 +346,17 @@ export function ownConfigDiff({ base, ref, request, skipPkg = false, touches = c
   const own = files.filter((f) => touches(filePaths([f])).length && !(skipPkg && f.filename === GENERATED_PKG && !f.previous_filename));
   let modes = null;
   if (own.some((f) => f.status !== "removed")) {
-    const tr = request(`git/trees/${encodeURIComponent(ref)}?recursive=1`);
-    if (tr.error) return { error: `tree ${String(ref).slice(0, 8)}: ${tr.error}` };
-    if (!Array.isArray(tr.json?.tree) || tr.json.truncated) return { error: `tree ${String(ref).slice(0, 8)} is unreadable or truncated` };
-    modes = new Map(tr.json.tree.map((e) => [e.path, String(e.mode || "")]));
+    const tree = gitTreeAt(request, ref);
+    if (tree.error) return tree;
+    modes = new Map(tree.entries.map((e) => [e.path, String(e.mode || "")]));
   }
+  const mb = String(cmp.json?.merge_base_commit?.sha || "").toLowerCase();
   const rows = [];
+  if (runnerPolicy && filePaths(files).includes(TEST_GROUPS)) {
+    const policy = runnerPolicyAt({ request, head: ref, mb });
+    if (policy.error) return policy;
+    if (policy.changes.length) rows.push({ path: TEST_GROUPS, key: JSON.stringify(policy.changes) });
+  }
   for (const f of own) {
     // The patch pins the base side too: the same head blob over a different base (a resolution that reverts what
     // the tip changed in that file) is a different change. A pure rename has no patch and no changes.
@@ -354,7 +370,6 @@ export function ownConfigDiff({ base, ref, request, skipPkg = false, touches = c
       loose: JSON.stringify([f.filename, f.previous_filename || "", f.status || "", hunkBodies(patch), mode]),
       basePath: f.previous_filename || f.filename, status: f.status || "", patch });
   }
-  const mb = String(cmp.json?.merge_base_commit?.sha || "").toLowerCase();
   return { rows: rows.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)), mb };
 }
 
@@ -409,7 +424,7 @@ export function hunksPlaced(patch, text) {
  * ratchet-raise row reads it). `touches` picks the paths compared (the raise row passes ratchetFiles) and `what`
  * names them. Side effects only through `request` and `pkgGeneratedAt`.
  */
-export function configPushState({ pr, head, headRef, labelAt, request, base = DEPLOY, pkgGeneratedAt = null, touches = configFiles, what = "config path", credited = "" }) {
+export function configPushState({ pr, head, headRef, labelAt, request, base = DEPLOY, pkgGeneratedAt = null, touches = configFiles, what = "config path", credited = "", runnerPolicy = false }) {
   const t = (iso) => Date.parse(iso || "") || 0;
   const L = t(labelAt);
   if (!L) return { state: "unknown", evidence: "no config-ok label time" };
@@ -426,9 +441,9 @@ export function configPushState({ pr, head, headRef, labelAt, request, base = DE
   if (!before) return { state: "after", evidence: `no run of PR #${pr} predates the label, so the head ${head.slice(0, 8)} was pushed` };
   const from = String(before.head_sha || "").toLowerCase();
   const skipPkg = !!(pkgGeneratedAt && pkgGeneratedAt(head) && pkgGeneratedAt(from));
-  const was = ownConfigDiff({ base, ref: from, request, skipPkg, touches });
+  const was = ownConfigDiff({ base, ref: from, request, skipPkg, touches, runnerPolicy });
   if (was.error) return { state: "unknown", evidence: was.error };
-  const now = ownConfigDiff({ base, ref: head, request, skipPkg, touches });
+  const now = ownConfigDiff({ base, ref: head, request, skipPkg, touches, runnerPolicy });
   if (now.error) return { state: "unknown", evidence: now.error };
   const byPath = (d) => new Map(d.rows.map((r) => [r.path, r]));
   const a = byPath(was), b = byPath(now);
@@ -442,7 +457,7 @@ export function configPushState({ pr, head, headRef, labelAt, request, base = DE
   const moved = [];
   for (const p of changed) {
     const x = a.get(p), y = b.get(p);
-    if (!x || !y || x.loose !== y.loose || !now.mb || y.status === "added" || y.status === "removed") continue;
+    if (!x || !y || x.loose == null || x.loose !== y.loose || !now.mb || y.status === "added" || y.status === "removed") continue;
     const r = request(`contents/${y.basePath.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(now.mb)}`);
     if (r.error || r.json?.encoding !== "base64" || typeof r.json?.content !== "string") continue;
     if (hunksPlaced(y.patch, Buffer.from(r.json.content, "base64").toString("utf8"))) moved.push(p);
@@ -627,7 +642,7 @@ export function planRow(body, author = "") {
 
 /**
  * ci: the required check-run on the head from `app` (CI_APP), newest attempt (highest id), success only. `suites`
- * (a Set of check-suite ids of the ci.yml workflow runs on the head, ciSuitesFor) pins it to ci.yml: a check-run of
+ * (a Set of check-suite ids of the ci.yml workflow runs on the head) pins it to ci.yml: a check-run of
  * that name in another workflow's suite is ignored. `null` skips the pin (pure callers only). Pure.
  */
 export function ciVerdict(checkRuns, name = REQUIRED_CHECK, app = CI_APP, suites = null) {
@@ -645,6 +660,7 @@ export function ciVerdict(checkRuns, name = REQUIRED_CHECK, app = CI_APP, suites
 
 /** The one config path a generator owns in part: package.json's `test:*` scripts (tools/gen/gen-test-groups.mjs). */
 export const GENERATED_PKG = "package.json";
+const TEST_GROUPS = "tests/groups.json";
 const GROUP_KINDS = new Set(["node", "browser"]);
 
 /**
@@ -685,16 +701,83 @@ function fileAt(request, file, ref) {
   return Buffer.from(r.json.content, "base64").toString("utf8");
 }
 
+/** The Contents API can follow an in-repository symlink. Read the proved blob instead. */
+function groupsBlobAt(request, ref) {
+  if (!/^[0-9a-f]{40}$/.test(ref)) return { error: `no exact ref for ${TEST_GROUPS}` };
+  const tree = gitTreeAt(request, ref);
+  if (tree.error) return tree;
+  const matches = tree.entries.filter((entry) => entry?.path === TEST_GROUPS);
+  const [entry] = matches;
+  if (matches.length !== 1 || entry.type !== "blob" || !/^100(644|755)$/.test(entry.mode) || !/^[0-9a-f]{40}$/.test(entry.sha))
+    return { error: `${TEST_GROUPS} at ${ref.slice(0, 8)} is not a unique regular blob` };
+  const blob = request(`git/blobs/${entry.sha}`);
+  if (blob.error || blob.json?.sha !== entry.sha || blob.json.encoding !== "base64" || typeof blob.json.content !== "string")
+    return { error: `could not read ${TEST_GROUPS} blob ${entry.sha.slice(0, 8)} at ${ref.slice(0, 8)}` };
+  return { text: Buffer.from(blob.json.content, "base64").toString("utf8") };
+}
+
+/** Project runner inputs without file registration. Keep flags in invocation order. */
+function runnerPolicy(text) {
+  const doc = JSON.parse(text);
+  const record = (value) => value && typeof value === "object" && !Array.isArray(value);
+  const strings = (value) => Array.isArray(value) && value.every((item) => typeof item === "string");
+  const groupName = /^test(?::[\w-]+)?$/;
+  const groupFields = new Set(["kind", "flags", "cmd", "union", "files"]);
+  if (!record(doc?.groups) || (doc.isolatedFiles !== undefined && !strings(doc.isolatedFiles)))
+    throw new Error("invalid groups or isolation roster");
+  const entries = new Map();
+  for (const [name, def] of Object.entries(doc.groups)) {
+    if (!groupName.test(name) || !record(def) || Object.keys(def).some((key) => !groupFields.has(key)) ||
+        (!GROUP_KINDS.has(def.kind) && def.kind !== "command") ||
+        (def.flags !== undefined && !strings(def.flags)) ||
+        (def.kind === "command" && typeof def.cmd !== "string") ||
+        (def.union !== undefined && (!strings(def.union) || def.union.some((member) => !groupName.test(member)))))
+      throw new Error(`invalid policy for ${JSON.stringify(name)}`);
+    entries.set(`${name} kind`, def.kind);
+    if (def.flags?.length) entries.set(`${name} flags`, def.flags);
+    if (def.kind === "command") entries.set(`${name} command`, def.cmd);
+    for (const member of def.union || []) entries.set(`${name} union member ${member}`, true);
+  }
+  for (const file of doc.isolatedFiles || []) entries.set(`isolation of ${file}`, true);
+  return entries;
+}
+
+/** PR-owned policy changes at one head, independent of package wrapper changes and file membership. */
+function runnerPolicyAt({ request, head, mb }) {
+  if (!mb) return { error: `merge base of ${head.slice(0, 8)} unreadable for ${TEST_GROUPS}` };
+  const baseBlob = groupsBlobAt(request, mb);
+  if (baseBlob.error) return baseBlob;
+  const headBlob = groupsBlobAt(request, head);
+  if (headBlob.error) return headBlob;
+  let before, after;
+  try {
+    before = runnerPolicy(baseBlob.text);
+    after = runnerPolicy(headBlob.text);
+  } catch (error) {
+    return { error: `${TEST_GROUPS} runner policy unreadable: ${JSON.stringify(error.message)}` };
+  }
+  const fields = [...new Set([...before.keys(), ...after.keys()])].sort();
+  const changes = fields.flatMap((field) => {
+    const oldValue = before.get(field) ?? null;
+    const newValue = after.get(field) ?? null;
+    return JSON.stringify(oldValue) === JSON.stringify(newValue) ? [] : [[field, oldValue, newValue]];
+  });
+  return { changes };
+}
+
 /** The generated-lists check for PR head `head` (merge base from compare). → { ok, evidence }. */
 export function generatedPkgCheck({ head, base, request }) {
   const cmp = request(`compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`);
   const mb = cmp.json?.merge_base_commit?.sha;
   if (cmp.error || !mb) return row(false, `merge base of ${head.slice(0, 8)} unreadable${cmp.error ? `: ${cmp.error}` : ""}`);
-  const texts = [["basePkg", "package.json", mb], ["headPkg", "package.json", head], ["baseGroups", "tests/groups.json", mb], ["headGroups", "tests/groups.json", head]]
-    .map(([k, f, ref]) => [k, fileAt(request, f, ref)]);
-  const missing = texts.filter(([, v]) => v == null).map(([k]) => k);
-  if (missing.length) return row(false, `could not read ${missing.join(", ")}`);
-  return generatedPkgVerdict(Object.fromEntries(texts));
+  const baseGroups = groupsBlobAt(request, mb);
+  if (baseGroups.error) return row(false, baseGroups.error);
+  const headGroups = groupsBlobAt(request, head);
+  if (headGroups.error) return row(false, headGroups.error);
+  const basePkg = fileAt(request, GENERATED_PKG, mb);
+  const headPkg = fileAt(request, GENERATED_PKG, head);
+  if (basePkg == null || headPkg == null) return row(false, "could not read package.json at the merge base or head");
+  return generatedPkgVerdict({ basePkg, headPkg, baseGroups: baseGroups.text, headGroups: headGroups.text });
 }
 
 /** Job conclusions that make an earlier attempt red (a cancelled or skipped job is not a failure). */
@@ -845,7 +928,7 @@ export function creditPriorCi({ cwd, head, base, ciOf, gitRun = git, max = CREDI
     cur = s.parent;
     const c = ciOf(cur);
     if (c.error) return { error: c.error };
-    if (c.verdict.ok) return { credit: { sha: cur, run: c.run, hops, evidence: c.verdict.evidence } };
+    if (c.verdict.ok) return { credit: { sha: cur, run: c.run, hops, evidence: c.verdict.evidence, proof: c.proof } };
     if (!c.verdict.pending) return { kind: "red", none: `prior head ${cur.slice(0, 8)}'s CI is not green (${c.verdict.evidence})` };
   }
   return { kind: "cap", none: `no green CI within ${max} clean tip-syncs of the head` };
@@ -1290,45 +1373,14 @@ export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLO
 
 // ---- evaluator and CLI --------------------------------------------------------------------------------------
 
-function checkRunsFor(sha, request) {
-  const list = [];
-  let page = 1;
-  for (;;) {
-    const r = request(`commits/${encodeURIComponent(sha)}/check-runs?per_page=100${page > 1 ? `&page=${page}` : ""}`);
-    if (r.error) return { error: r.error };
-    const batch = r.json?.check_runs || [];
-    list.push(...batch);
-    if (!batch.length || (r.json?.total_count != null ? list.length >= r.json.total_count : batch.length < 100)) break;
-    page++;
-  }
-  return { list };
-}
-
-/**
- * Which ci.yml run is the PR's own CI: a `pull_request` run, or, for the fold bots' `bot/*` PRs (no LAND_TOKEN, so
- * they dispatch ci.yml on their branch), a `workflow_dispatch` run on that same head ref. Any other event is refused:
- * ci.yml names a dispatched run's verdict job `CI` too, and REQUIRE_SUCCESS is empty there. Pure.
- */
-export function prCiRun(w, headRef = "") {
-  if (w?.event === "pull_request") return true;
-  return w?.event === "workflow_dispatch" && String(headRef).startsWith("bot/") && w.head_branch === headRef;
-}
-
-/**
- * The check-suite ids of the ci.yml workflow runs on `sha` (the workflow-file endpoint, path re-checked) that are the
- * PR's own CI (prCiRun), so the ci row reads only ci.yml's own `CI` check-run. Returns { suites: Set } or { error }.
- */
-export function ciSuitesFor(sha, request, headRef = "") {
-  const suites = new Set(), runs = new Map();
-  const want = `.github/workflows/${CI_WORKFLOW}`;
-  for (let page = 1; page <= 5; page++) {
-    const r = request(`actions/workflows/${CI_WORKFLOW}/runs?head_sha=${encodeURIComponent(sha)}&per_page=100${page > 1 ? `&page=${page}` : ""}`);
-    if (r.error) return { error: r.error };
-    const batch = r.json?.workflow_runs || [];
-    for (const w of batch) if (String(w?.path || "").replace(/@.*$/, "") === want && w.check_suite_id != null && prCiRun(w, headRef)) { suites.add(w.check_suite_id); runs.set(w.check_suite_id, w); }
-    if (batch.length < 100) break;
-  }
-  return { suites, runs };
+function scopedCi(pull, sha, request) {
+  const { run, check, error } = landCiEvidence(pull, sha, request);
+  if (error) return { error: `${CI_WORKFLOW} evidence on ${sha.slice(0, 8)}: ${error}` };
+  const verdict = ciVerdict([check], REQUIRED_CHECK, CI_APP, new Set([run?.check_suite_id]));
+  if (!verdict.ok) return { verdict };
+  const retry = ciRetryVerdict(run, request);
+  if (retry.error) return { error: retry.error };
+  return { verdict: retry.ok ? verdict : retry, run, proof: ciEvidenceKey(run, check) };
 }
 
 /** Every page of a list endpoint through `request` → { rows } | { error }. A full last allowed page is an error
@@ -1370,16 +1422,9 @@ export function ciCredit({ pr, pull, head, base, request, root = ROOT }) {
   const fetched = fetchForGate({ pr, head, headRef: pull.head?.ref || "", cwd: root, base });
   if (fetched.error) return { error: `ci credit: ${fetched.error}` };
   const ciOf = (sha) => {
-    const checks = checkRunsFor(sha, request);
-    if (checks.error) return { error: `check-runs on ${sha.slice(0, 8)}: ${checks.error}` };
-    const ci = ciSuitesFor(sha, request, pull.head?.ref || "");
-    if (ci.error) return { error: `${CI_WORKFLOW} runs on ${sha.slice(0, 8)}: ${ci.error}` };
-    const verdict = ciVerdict(checks.list, REQUIRED_CHECK, CI_APP, ci.suites);
-    if (!verdict.ok) return { verdict };
-    const run = ci.runs?.get(verdict.suite);
-    const retry = ciRetryVerdict(run, request);
-    if (retry.error) return { error: retry.error };
-    return retry.ok && (Number(run?.run_attempt) || 1) <= 1 ? { verdict, run } : { verdict: row(false, retry.ok ? `${REQUIRED_CHECK} green only on attempt ${run.run_attempt}` : retry.evidence) };
+    const ci = scopedCi(pull, sha, request);
+    if (ci.verdict?.ok && ci.run.run_attempt > 1) return { verdict: row(false, `${REQUIRED_CHECK} green only on attempt ${ci.run.run_attempt}`) };
+    return ci;
   };
   return creditPriorCi({ cwd: root, head, base, ciOf });
 }
@@ -1423,17 +1468,10 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   rows.plan = plan;
   if (trusted && queueCandidate && !rows.hold.ok) return { skip: rows.hold.evidence };
   if (!head) return { error: `PR #${pr}: no head sha` };
-  const checks = checkRunsFor(head, request);
-  if (checks.error) return { error: `check-runs on ${head.slice(0, 8)}: ${checks.error}` };
-  const ci = ciSuitesFor(head, request, pull.head?.ref || "");
-  if (ci.error) return { error: `${CI_WORKFLOW} runs on ${head.slice(0, 8)}: ${ci.error}` };
-  rows.ci = ciVerdict(checks.list, REQUIRED_CHECK, CI_APP, ci.suites);
-  let ciRun = rows.ci.ok ? ci.runs?.get(rows.ci.suite) : undefined;
-  if (rows.ci.ok) {
-    const retry = ciRetryVerdict(ci.runs?.get(rows.ci.suite), request);
-    if (retry.error) return { error: retry.error };
-    rows.ci = retry.ok ? row(true, rows.ci.evidence) : retry;
-  }
+  const ci = scopedCi(pull, head, request);
+  if (ci.error) return ci;
+  rows.ci = ci.verdict.ok ? row(true, ci.verdict.evidence) : ci.verdict;
+  let ciRun = ci.run;
   // D-045: the head's own CI missing or still running → a clean tip-sync chain may carry a prior head's green CI.
   let credited = null;
   if (!rows.ci.ok && rows.ci.pending && rows.open.ok && !String(pull.head?.ref || "").startsWith(TRAIN_PREFIX)) {
@@ -1486,18 +1524,37 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   const files = isTrain ? { rows: [] } : listAll(`pulls/${pr}/files`, request);
   if (files.error) return { error: `files of PR #${pr}: ${files.error}` };
   let changed = filePaths(files.rows), generated = null;
+  // Reuse the compare and committed blobs across policy classification and the approval check.
+  const configReads = new Map();
+  const configRequest = (key) => {
+    if (!configReads.has(key)) configReads.set(key, request(key));
+    return configReads.get(key);
+  };
+  let policy = null;
+  if (changed.includes(TEST_GROUPS)) {
+    const cmp = configRequest(`compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`);
+    policy = cmp.error ? { error: `compare for ${TEST_GROUPS}: ${cmp.error}` }
+      : runnerPolicyAt({ request: configRequest, head, mb: cmp.json?.merge_base_commit?.sha });
+  }
+  const policyChanged = !!policy?.changes?.length;
   // package.json whose only change is the generated test lists is not a config edit (adding a unit test touches it).
   const pkgRow = files.rows.find((f) => f?.filename === GENERATED_PKG);
   if (pkgRow && !pkgRow.previous_filename && configFiles(changed).includes(GENERATED_PKG)) {
-    generated = generatedPkgCheck({ head, base, request });
+    generated = generatedPkgCheck({ head, base, request: configRequest });
     if (generated.ok) changed = changed.filter((f) => f !== GENERATED_PKG);
   }
   const cfgLast = newestLabelEvent(ev.rows, CONFIG_LABEL);
-  const needsPush = configFiles(changed).length && !!configLabelKind(cfgLast, owner);
-  const pkgGeneratedAt = generated?.ok ? (ref) => (ref === head ? true : generatedPkgCheck({ head: ref, base, request }).ok) : null;
-  const push = needsPush ? configPushState({ pr, head, headRef: pull.head?.ref || "", labelAt: cfgLast.created_at, request, base, pkgGeneratedAt, ...(credited ? { credited: credited.sha } : {}) }) : null;
+  const needsPush = !policy?.error && (policyChanged || configFiles(changed).length) && !!configLabelKind(cfgLast, owner);
+  const pkgGeneratedAt = generated?.ok ? (ref) => (ref === head ? true : generatedPkgCheck({ head: ref, base, request: configRequest }).ok) : null;
+  const push = needsPush ? configPushState({ pr, head, headRef: pull.head?.ref || "", labelAt: cfgLast.created_at,
+    request: configRequest, base, pkgGeneratedAt, runnerPolicy: true, ...(credited ? { credited: credited.sha } : {}) }) : null;
   if (!isTrain) {
-    rows.config = configVerdict(changed, pull.labels, ev.rows, owner, push, prov);
+    rows.config = policy?.error ? { ...row(false, policy.error), pending: true }
+      : configVerdict(changed, pull.labels, ev.rows, owner, push, { ...prov, runnerPolicy: policyChanged });
+    if (policyChanged) {
+      const fields = policy.changes.slice(0, 4).map(([field]) => JSON.stringify(field).slice(1, -1));
+      rows.config.evidence += `; runner policy changed (${fields.join(", ")}${policy.changes.length > fields.length ? ", …" : ""})`;
+    }
     // The raise row reads the PR's own paths (not the generated-package filter's narrowed list).
     const raise = raiseRow({ pr, head, headRef: pull.head?.ref || "", base: baseTip, root, changed: filePaths(files.rows), labels: pull.labels, events: ev.rows, owner, request, credited: credited?.sha || "" });
     if (raise.error) return { error: raise.error };
@@ -1533,7 +1590,8 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   const ok = order.every((k) => ordered[k].ok);
   // Waiting: every row that is not ok is a pending one (`ci` running, `base` on a red tip), so the verdict is not known yet.
   const waiting = !ok && order.every((k) => ordered[k].ok || ordered[k].pending);
-  return { ok, waiting, rows: ordered, pr, head, base, tip, trusted: !!trusted, train: isTrain, ...(local ? { local } : {}) };
+  const ciProof = rows.ci.ok ? (credited ? credited.proof : ci.proof) : "";
+  return { ok, waiting, rows: ordered, pr, head, base, tip, ciProof, trusted: !!trusted, train: isTrain, ...(local ? { local } : {}) };
 }
 
 /** The printed rows: one `= gate <row>: ok|FAIL <reason>` line each, then the summary line. Pure. */
@@ -1542,8 +1600,9 @@ export function rowLines(v) {
   const mark = (r) => (r.ok ? "ok" : r.deferred ? "TRAIN" : r.pending ? "WAIT" : "FAIL");
   const lines = ROWS.filter((k) => v.rows?.[k]).map((k) => `= gate ${k}: ${mark(v.rows[k])} ${v.rows[k].evidence}`);
   const credit = v.rows?.ci?.credited ? ` credited=${v.rows.ci.credited}` : "";
+  const proof = v.trusted && v.ok && v.ciProof ? ` ci-proof=${v.ciProof}` : "";
   const broad = v.rows?.retest?.broad && !v.rows.retest.ok ? ` ${RETEST_BROAD}` : "";
-  lines.push(`= merge-gate ${v.ok ? "passed" : v.waiting ? "waiting" : "refused"} — ${ROWS.filter((k) => v.rows?.[k]).map((k) => `${k}=${mark(v.rows[k])}`).join(" ")}${broad}${credit} pr=#${v.pr} sha=${v.head || ""} tip=${v.tip || ""}`);
+  lines.push(`= merge-gate ${v.ok ? "passed" : v.waiting ? "waiting" : "refused"} — ${ROWS.filter((k) => v.rows?.[k]).map((k) => `${k}=${mark(v.rows[k])}`).join(" ")}${broad}${credit}${proof} pr=#${v.pr} sha=${v.head || ""} tip=${v.tip || ""}`);
   return lines;
 }
 

@@ -208,6 +208,14 @@ export function trainBody({ base, cars, dropped = [], rebased = false, note = ""
 
 // ---- picking --------------------------------------------------------------------------------------------
 
+const DESTINATION_UNREADABLE = "base destination unreadable";
+function deployDestinationIssue(pull) {
+  const ref = pull.base?.ref, repo = pull.base?.repo?.full_name;
+  if (ref && ref !== DEPLOY) return `base is ${ref}`;
+  if (repo && repo !== REPO) return `base repository is ${repo}`;
+  return ref && repo ? "" : DESTINATION_UNREADABLE;
+}
+
 /** Candidate cars from open PRs (pulls list rows), in landing order: `priority` first, then oldest. `solo` maps a PR
  *  number to why it is landing alone (soloLane); nothing else keeps a green car off the train. Pure. */
 export function carCandidates(pulls, { exclude = new Set(), solo = new Map(), starved = new Set(), order = [] } = {}) {
@@ -217,8 +225,7 @@ export function carCandidates(pulls, { exclude = new Set(), solo = new Map(), st
     if (!names.includes("land")) continue;
     const why = p.state !== "open" ? "not open" : p.draft ? "draft" : names.includes("hold") ? "hold" : ref.startsWith(TRAIN_PREFIX) ? "a train itself"
       : p.head?.repo?.full_name && p.base?.repo?.full_name && p.head.repo.full_name !== p.base.repo.full_name ? "a fork"
-      : p.base?.ref && p.base.ref !== DEPLOY ? `base is ${p.base.ref}` : exclude.has(`${n}@${head}`) ? "alone in a red train at this head"
-      : solo.get(n) || "";
+      : deployDestinationIssue(p) || (exclude.has(`${n}@${head}`) ? "alone in a red train at this head" : solo.get(n) || "");
     if (why) skipped.push({ pr: n, why }); else out.push({ pr: n, head, ref, priority: names.includes("priority"), starved: starved.has(n), created: String(p.created_at || "") });
   }
   // `priority` first under any cap (#7916 m6, D5 A), then a STARVED car (#7877 P1), then (STABLE FOLD ORDER) the cars
@@ -440,18 +447,19 @@ export function soloLane(landing, { gate = () => "", runs = new Map(), trainOpen
 export function trainInFlight(p) {
   const names = labelNames(p?.labels);
   return p?.state === "open" && !p.draft && String(p.head?.ref || "").startsWith(TRAIN_PREFIX)
-    && !(p.head?.repo?.full_name && p.base?.repo?.full_name && p.head.repo.full_name !== p.base.repo.full_name)
+    && !deployDestinationIssue(p) && !(p.head?.repo?.full_name && p.head.repo.full_name !== REPO)
     && names.includes(TRAIN_LABEL) && names.includes("land") && !names.includes("hold");
 }
 
 function eligibleManifest(p, pulls) {
-  const names = labelNames(p?.labels);
-  if (p?.state !== "open" || p.draft || p.mergeable === false || names.includes("hold")
-      || !names.includes("land") || !names.includes(TRAIN_LABEL) || !String(p.head?.ref || "").startsWith(TRAIN_PREFIX)) return null;
+  if (!trainInFlight(p) || p.mergeable === false) return null;
   const m = trainManifest(p.body);
   if (m?.cars.some(c => {
-    const current = pulls.find(r => r.number === c.pr)?.head?.sha;
-    return current && current !== c.head;
+    const current = pulls.find(r => r.number === c.pr);
+    if (!current) return false;
+    const issue = deployDestinationIssue(current), sha = current.head?.sha;
+    // A partial inventory cannot release a reservation on its own.
+    return (issue && issue !== DESTINATION_UNREADABLE) || (sha && sha !== c.head);
   })) return null;
   return m;
 }
@@ -956,7 +964,10 @@ export function trainRow({ manifest, head, headRef, tip, verify, carGate, carPul
     const pull = p.json || {};
     const now = String(pull.head?.sha || "").toLowerCase();
     if (now !== c.head) { bad.push(`#${c.pr} head moved to ${now.slice(0, 8)}`); continue; }
-    if (pull.merged_at) continue; // landed on its own with this very head: its own gate passed
+    const destination = deployDestinationIssue(pull);
+    if (destination === DESTINATION_UNREADABLE) return { error: `car #${c.pr}: ${destination}` };
+    if (destination) { bad.push(`#${c.pr} ${destination}`); continue; }
+    if (pull.merged_at) continue; // landed on deploy with this very head: its own gate passed
     if (String(pull.head?.ref || "").startsWith(TRAIN_PREFIX)) { bad.push(`#${c.pr} is a train`); continue; }
     if (!labelNames(pull.labels).includes("land")) { bad.push(`#${c.pr} no longer carries land`); continue; }
     const v = carVerdict(carGate(c.pr, c.head), c.head);
@@ -1615,6 +1626,14 @@ export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = n
   // #7254 row 2: a car whose pulls/<n> read failed (a transient 403/404/5xx) is unknown, never "moved": closing would
   // delete a healthy train's branch. The train waits; the next build reads it again.
   if (unread.length) return { close: false, unreadable: true, why: `car${unread.length > 1 ? "s" : ""} ${unread.map((u) => `#${u.pr} (${u.error})`).join(" ")} unreadable, waiting` };
+  const changed = [];
+  for (const c of manifest.cars) {
+    const pull = cars.get(c.pr);
+    const destination = pull && deployDestinationIssue(pull);
+    if (destination === DESTINATION_UNREADABLE) return { close: false, unreadable: true, why: `car #${c.pr} ${destination}, waiting` };
+    if (destination) changed.push(`#${c.pr} ${destination}`);
+  }
+  if (changed.length) return { close: true, outcome: "stale", why: `car destination changed (${changed.join(", ")}): the rest ride the next fold onto the tip` };
   const moved = manifest.cars.filter((c) => { const p = cars.get(c.pr); return !p || (!p.merged_at && (String(p.head?.sha || "").toLowerCase() !== c.head || !labelNames(p.labels).includes("land") || p.state !== "open")); });
   if (moved.length) return { close: true, outcome: "stale", why: `car${moved.length > 1 ? "s" : ""} ${moved.map((c) => `#${c.pr}`).join(" ")} moved, closed or lost land` };
   const merged = manifest.cars.filter((c) => cars.get(c.pr)?.merged_at);
@@ -2107,6 +2126,8 @@ export function stackPlan({ stack, running, onTip, cars, bad = new Map(), extra 
     const p = cars.get(c.pr);
     if (!p) return "unreadable";
     // #6667: a car merged on its own leaves the stack (a train holding it would close stale at once); an empty stack drops.
+    const destination = deployDestinationIssue(p);
+    if (destination) return destination;
     if (p.merged_at) return "merged outside the train";
     const names = labelNames(p.labels), now = String(p.head?.sha || "").toLowerCase();
     return p.state !== "open" ? "closed" : now !== c.head ? `head moved to ${now.slice(0, 8)}` : !names.includes("land") ? "lost land"
@@ -2321,6 +2342,7 @@ async function readStackState({ request, git, x, running, carGate = null }) {
   for (const pr of x.prs) {
     const q = request(`pulls/${pr}`);
     if (q.error) return { degraded: `pulls/${pr}: ${q.error}` };
+    if (q.json && deployDestinationIssue(q.json) === DESTINATION_UNREADABLE) return { degraded: `pulls/${pr}: ${DESTINATION_UNREADABLE}` };
     cars.set(pr, q.json);
   }
   const stack = readStack({ base: x.base, head: x.sha, prs: x.prs, refOf: (n) => cars.get(n)?.head?.ref, git });
@@ -2914,6 +2936,8 @@ function stackedScreenOnTip({ screen, request, git }) {
   const n = request(`pulls/${screen.stack.pr}`);
   if (n.error) return no(`#${screen.stack.pr} unreadable: ${n.error}`);
   if (!n.json?.merged_at) return no(`#${screen.stack.pr} closed unmerged`);
+  const destination = deployDestinationIssue(n.json);
+  if (destination) return no(`#${screen.stack.pr} ${destination}`);
   const tipR = request(`branches/${encodeURIComponent(DEPLOY)}`);
   const tip = String(tipR.json?.commit?.sha || "").toLowerCase();
   if (!SHA.test(tip)) return no(`deploy tip: ${tipR.error || "no sha"}`);

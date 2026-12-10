@@ -248,7 +248,7 @@ env:
 # a pending CI re-gate and a pending dispatch of one PR do the same work, since resolve reads the PR's live state.
 concurrency:
   group: >-
-    ${{ (github.event_name == 'pull_request_target' && github.event.action == 'edited' && format('land-edit-{0}', github.run_id))
+    ${{ (github.event_name == 'pull_request_target' && github.event.action == 'edited' && !github.event.changes.base && format('land-edit-{0}', github.run_id))
     || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'claude/f1-game-project-26h3ng'
         && github.event.workflow_run.head_repository.full_name == github.repository
         && (github.event.workflow_run.name != 'Deploy to GitHub Pages' || github.event.workflow_run.conclusion != 'success')
@@ -271,7 +271,7 @@ jobs:
         || ((github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name == 'config-ok' || github.event.label.name == 'ratchet-raise' || github.event.label.name == 'deploy:red' || github.event.label.name == 'priority') && contains(github.event.pull_request.labels.*.name, 'land'))
         || github.event.action == 'converted_to_draft'
         || (github.event.action != 'labeled' && github.event.action != 'unlabeled' && contains(github.event.pull_request.labels.*.name, 'land')
-            && (github.event.action != 'edited' || github.event.changes.body))))
+            && (github.event.action != 'edited' || github.event.changes.body || github.event.changes.base))))
       || (github.event_name == 'workflow_run'
         && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.conclusion != 'skipped'
         && (github.event.workflow_run.head_branch != 'claude/f1-game-project-26h3ng' || github.event.workflow_run.head_repository.full_name != github.repository
@@ -336,7 +336,7 @@ jobs:
             screen=$(jq -r 'def gate_lines: [splits("\r\n|[\r\n\u2028\u2029]")]
                 | map(select(test("^##[ \t]|^[ \t]*[-*][ \t]+\\[[ xX~]\\]|<!--|-->"))) | join("\n");
               (.changes.body.from // "") as $a | (.pull_request.body // "") as $b
-              | if (($a + $b) | contains("merge-train")) or (($a | gate_lines) != ($b | gate_lines)) then "regate" else "same" end' \
+              | if .changes.base or (($a + $b) | contains("merge-train")) or (($a | gate_lines) != ($b | gate_lines)) then "regate" else "same" end' \
               "${GITHUB_EVENT_PATH:-/dev/null}" 2>/dev/null) || screen=regate
             if [ "$screen" = same ]; then
               echo "::notice::PR #$PR_NUMBER: body edit leaves the Plan checklist and train manifest unchanged; nothing to re-gate"
@@ -948,6 +948,16 @@ jobs:
           else
             echo "::warning::apex26-ci app token NOT minted (APEX_APP_ID/APEX_APP_KEY missing from the land environment, or the app uninstalled): falling back to LAND_TOKEN / GITHUB_TOKEN" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
+      # Post uses only the reader from the immutable workflow revision, never a PR checkout or an artifact.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: ci_reader
+        timeout-minutes: 1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .land-ci
+          sparse-checkout: tools/ci/lib/land-ci-evidence.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       # Start one shared post-phase clock before download. Runner setup is outside this
       # clock, but remains covered by the combined 13-minute job cap.
       - name: Bound artifact download and posting to one ten-minute phase
@@ -1161,16 +1171,10 @@ jobs:
               want_retry "$1" "$2"
             fi
           }
-          # ci_now <head> <ref>: the PR's newest ci.yml CI check conclusion ("" while running or unreadable).
-          # Match prCiRun: pull_request runs, plus a bot/* fold's dispatch on its own branch.
+          # ci_now <PR number> <tested SHA> [trusted proof], with the freshly-read PR JSON on stdin.
+          # An empty verdict means no terminal match. A read failure exits nonzero.
           ci_now() {
-            local suites
-            suites=$(gh api "repos/$R/actions/workflows/ci.yml/runs?head_sha=$1&per_page=100" | jq -c --arg ref "$2" \
-              '[.workflow_runs[] | select(((.path // "") | sub("@.*$"; "")) == ".github/workflows/ci.yml")
-                | select(.event == "pull_request" or (.event == "workflow_dispatch" and ($ref | startswith("bot/")) and .head_branch == $ref))
-                | .check_suite_id]') || return 1
-            gh api "repos/$R/commits/$1/check-runs?check_name=CI&per_page=100" | jq -r --argjson s "$suites" \
-              '[.check_runs[] | select(.app.slug == "github-actions" and (.check_suite.id as $id | $s | index($id) != null))] | sort_by(.id) | last | .conclusion // ""'
+            node .land-ci/tools/ci/lib/land-ci-evidence.mjs "$R" "$@"
           }
           # A PR that no longer asks to land: an existing `gate` status turns red ("not asked" is not a pass).
           while IFS= read -r row <&3; do
@@ -1256,8 +1260,13 @@ jobs:
               # D-045: a ci row the trusted rows CREDITED across a clean tip-sync names the prior head (`credited=<sha>`);
               # its CI is the one re-read. The trusted rows ran the deploy branch's own code, so the sha is believed.
               cisha=$(sed -n 's/.* credited=\([0-9a-f]\{40\}\) .*/\1/p' <<<"$tline"); cisha=${cisha:-$head}
-              ref=$(jq -r '.head.ref // ""' <<<"$pr")
-              if ! ci=$(ci_now "$cisha" "$ref" 2>"$gate_errors"); then record_write_failure "$n" "$head"; continue; fi
+              proof=$(sed -n 's/.* ci-proof=\([0-9][0-9]*:[0-9][0-9]*:[0-9][0-9]*\) .*/\1/p' <<<"$tline")
+              [ -n "$proof" ] || { record_write_failure "$n" "$head"; continue; }
+              if ! ci=$(ci_now "$n" "$cisha" "$proof" <<<"$pr" 2>"$gate_errors"); then record_write_failure "$n" "$head"; continue; fi
+              if [ "$cisha" != "$head" ]; then
+                if ! own_ci=$(ci_now "$n" "$head" <<<"$pr" 2>"$gate_errors"); then record_write_failure "$n" "$head"; continue; fi
+                [ -z "$own_ci" ] || { want_retry "$n" "$head"; continue; }
+              fi
               if [ "$(jq -r .head.sha <<<"$pr")" != "$head" ] || [ "$(jq -r .draft <<<"$pr")" != false ] || [ "$ci" != success ] \
                  || ! jq -e '[.labels[].name] | index("land") and (index("hold") | not)' <<<"$pr" >/dev/null; then
                 echo "::warning::PR #$n: the land-gate verdict disagrees with GitHub now (head, draft, labels or CI=$ci); not posted, the next event re-gates"
@@ -1324,17 +1333,25 @@ jobs:
                      write_gate "$head" in_progress "" "= merge-gate waiting — no train open; this PR boards the next train (arms alone in ${IDLE_LEFT} min)" "$line"$'\n\n'"$out" || ok=false
                    fi
                    KICK=true
-                 elif write_gate "$head" completed success "$line" "$out"; then
-                   # ONE arm per run, in resolve's order: the first pass wins; the merge it makes moves the tip.
-                   [ -n "$arm" ] || [ "$WROTE" != success ] || arm=$(jq -c -n --argjson n "$n" --arg h "$head" --arg t "$tip" '{number: $n, head: $h, tip: $t}')
-                 else ok=false
+                 else
+                   # A same-head retarget can race the CI and queue reads. The repository and deploy
+                   # ref are fixed by this workflow, independently of the gate leg's artifact.
+                   if ! base=$(gh api "repos/$R/pulls/$n" --jq .base 2>"$gate_errors"); then
+                     record_write_failure "$n" "$head"
+                   elif ! jq -e --arg repo "$R" --arg ref "$DEPLOY_BRANCH" '.repo.full_name == $repo and .ref == $ref' <<<"$base" >/dev/null; then
+                     echo "::notice::PR #$n: deploy destination changed or unreadable; gate success not posted"
+                   elif write_gate "$head" completed success "$line" "$out"; then
+                     # ONE arm per run, in resolve's order: the first pass wins; the merge it makes moves the tip.
+                     [ -n "$arm" ] || [ "$WROTE" != success ] || arm=$(jq -c -n --argjson n "$n" --arg h "$head" --arg t "$tip" '{number: $n, head: $h, tip: $t}')
+                   else ok=false
+                   fi
                  fi ;;
               3) write_gate "$head" in_progress "" "$line" "$out" || ok=false
                  # #6045 (#6040, #6017 on 2026-11-21): this run read CI as running minutes ago and posts `ci=WAIT`
                  # after CI already finished. The CI-completion re-gate may have run first (its newer verdict is then
                  # kept above) or still be queued; hand the PR to `retry` too so the WAIT never outlives CI.
                  if [ "$ok" = true ] && [[ " $line " == *" ci=WAIT "* ]]; then
-                   if ! pr=$(gh api "repos/$R/pulls/$n" 2>"$gate_errors") || ! cnow=$(ci_now "$head" "$(jq -r '.head.ref // ""' <<<"$pr")" 2>"$gate_errors"); then
+                   if ! pr=$(gh api "repos/$R/pulls/$n" 2>"$gate_errors") || ! cnow=$(ci_now "$n" "$head" <<<"$pr" 2>"$gate_errors"); then
                      record_write_failure "$n" "$head"
                    elif [ -n "$cnow" ]; then
                      echo "PR #$n: posted ci=WAIT but CI is now $cnow on ${head:0:12}; re-gating" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -1525,6 +1542,9 @@ jobs:
               exit 1
             fi
           }
+          on_deploy() {
+            jq -e --arg repo "$GITHUB_REPOSITORY" --arg ref "$DEPLOY_BRANCH" '.repo.full_name == $repo and .ref == $ref' >/dev/null
+          }
           paused=$(read_5xx merge_paused) || on_read_fail "$?"
           pr=$(read_5xx gh api "repos/$GITHUB_REPOSITORY/pulls/$n") || on_read_fail "$?"
           if jq -e '([.labels[]?.name] | index("train") != null) and (.head.ref // "" | startswith("train/"))' <<<"$pr" >/dev/null 2>&1; then train_pr=true; fi
@@ -1534,6 +1554,7 @@ jobs:
           [ "$(jq -r .state <<<"$pr")" = open ] || skip="PR is $(jq -r .state <<<"$pr")"
           [ "$(jq -r .draft <<<"$pr")" = false ] || skip="PR is a draft"
           [ "$(jq -r .head.sha <<<"$pr")" = "$head" ] || skip="head moved past ${head:0:12}"
+          jq -c .base <<<"$pr" | on_deploy || skip="deploy destination changed or unreadable"
           jq -e '[.labels[].name] | index("land") and (index("hold") | not)' <<<"$pr" >/dev/null || skip="\`land\` gone or \`hold\` set"
           [ -n "$tip" ] || skip="the verdict names no deploy tip"
           # THE `gate` THIS RUN POSTED IS THE ONE ON THE HEAD (2026-11-10). The ruleset requires a `gate` status, and any
@@ -1580,6 +1601,27 @@ jobs:
             inventory=$(gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base="$DEPLOY_BRANCH" \
               -f sort=created -f direction=asc -F per_page=100 | jq -ces '
                 if length > 0 and all(.[]; type == "array") then add else error("incomplete inventory") end') || return 1
+            if [ "$train_pr" = true ]; then
+              # The same complete, deploy-filtered snapshot can prove live membership.
+              # A missing car gets one full PR read, since an exact car may have merged on deploy.
+              # Bound those reads by merge-train.mjs's TRAIN_MAX.
+              local members member expected
+              members=$(jq -er '
+                .body // "" | capture("<!-- merge-train (?<j>\\{[^\\n]*\\}) -->").j | fromjson |
+                .cars | select(type == "array" and length > 0 and length <= 20 and (map(.pr) | unique | length) == length) |
+                select(all(.[]; (.pr | type == "number" and . > 0 and floor == .) and (.head | strings | test("^[0-9a-f]{40}$")))) |
+                .[] | [.pr, .head] | @tsv' <<<"$pr") || return 1
+              while IFS=$'\t' read -r member expected; do
+                pull=$(jq -c --argjson n "$member" 'first(.[] | select(.number == $n)) // empty' <<<"$inventory") || return 1
+                if [ -z "$pull" ]; then pull=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$member") || return 1; fi
+                if ! jq -e --argjson n "$member" --arg h "$expected" '
+                  .number == $n and .head.sha == $h and (.state == "open" or (.state == "closed" and .merged_at != null))' <<<"$pull" >/dev/null ||
+                  ! jq -c .base <<<"$pull" | on_deploy; then
+                  echo "car #$member no longer matches this train"
+                  return 0
+                fi
+              done <<<"$members"
+            fi
             wrappers=$(jq -cer --argjson n "$n" --arg head "$head" --arg repo "$GITHUB_REPOSITORY" '
               def landable: .draft == false and ([.labels[].name] | index("land") != null and index("hold") == null);
               (map({key:(.number|tostring), value:.}) | from_entries) as $pulls |
@@ -1604,10 +1646,12 @@ jobs:
               for sibling in $(jq -r '.[].pr' <<<"$missing"); do
                 pull=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$sibling") || return 1
                 # If it is open again, the listing changed under us. Defer for a consistent re-read.
-                state=$(jq -er --argjson cars "$missing" --argjson n "$sibling" --arg branch "$DEPLOY_BRANCH" '
-                  select(.number == $n and .state == "closed" and has("merged_at")) |
-                  if .merged_at != null and .base.ref == $branch and .head.sha == ($cars[] | select(.pr==$n).head)
-                  then "merged" else "stale" end' <<<"$pull") || return 1
+                state=$(jq -er --argjson cars "$missing" --argjson n "$sibling" --arg branch "$DEPLOY_BRANCH" --arg repo "$GITHUB_REPOSITORY" '
+                  select(.number == $n and (.base.ref | type == "string") and (.base.repo.full_name | type == "string")) |
+                  if .base.ref != $branch or .base.repo.full_name != $repo then "stale"
+                  else select(.state == "closed" and has("merged_at")) |
+                    if .merged_at != null and .head.sha == ($cars[] | select(.pr==$n).head) then "merged" else "stale" end
+                  end' <<<"$pull") || return 1
                 [ "$state" = merged ] || continue 2
               done
               # GraphQL binds these variables through gh, independently of shell expansion.
@@ -1643,9 +1687,18 @@ jobs:
             [ -n "$reason" ] || return 0
             echo "::notice::not arming #$n: $reason" | tee -a "$GITHUB_STEP_SUMMARY"
             # A healthy train owns this car until its next lifecycle event; immediate retries waste quota.
-            if [[ "$reason" != "car of open train #"* ]]; then
+            if [[ "$reason" != "car of open train #"* && "$reason" != "car #"*" no longer matches this train" ]]; then
               echo "retry=$(jq -cn --argjson n "$n" --arg h "$head" '{number:$n,head:$h}')" >> "$GITHUB_OUTPUT"
             fi
+            return 1
+          }
+          # The head-match argument pins the head only. Re-read the destination after
+          # checking the queue, as close as possible to each merge request.
+          destination_allows_arm() {
+            local base
+            base=$(GH_TOKEN="$GITHUB_TOKEN" read_5xx gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq .base) || on_read_fail "$?"
+            on_deploy <<<"$base" && return 0
+            echo "::notice::not merging #$n: deploy destination changed or unreadable" | tee -a "$GITHUB_STEP_SUMMARY"
             return 1
           }
           queue_allows_arm || exit 0
@@ -1657,6 +1710,7 @@ jobs:
             echo "::warning::$msg"
             printf '> **%s**\n\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
           fi
+          destination_allows_arm || exit 0
           if merge_out=$(gh pr merge "$n" --repo "$GITHUB_REPOSITORY" --auto --merge --match-head-commit "$head" 2>&1); then
             printf '%s\n' "$merge_out"
             echo "armed (or merged) #$n @ ${head:0:12} onto ${tip:0:12} with $who" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -1685,6 +1739,7 @@ jobs:
                 exit 0
               fi
               queue_allows_arm || exit 0
+              destination_allows_arm || exit 0
               if merge_out=$(gh pr merge "$n" --repo "$GITHUB_REPOSITORY" --merge --match-head-commit "$head" 2>&1); then
                 printf '%s\n' "$merge_out"
                 echo "merged #$n @ ${head:0:12} onto ${tip:0:12} with $who (PR was already CLEAN; auto-merge refused)" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -1705,6 +1760,7 @@ jobs:
           pr=$(GH_TOKEN="$GITHUB_TOKEN" gh api "repos/$GITHUB_REPOSITORY/pulls/$n") || { retryable=true; exit "$merge_rc"; }
           paused=$(GH_TOKEN="$GITHUB_TOKEN" read_5xx merge_paused) || recheck_fail "$?"
           [ "$paused" = false ] || exit "$merge_rc"
+          jq -c .base <<<"$pr" | on_deploy || exit "$merge_rc"
           jq -e --arg head "$head" --arg base "$DEPLOY_BRANCH" '.state == "open" and .draft == false and .head.sha == $head and .base.ref == $base
             and ([.labels[].name] | index("land") != null and index("hold") == null)' <<<"$pr" >/dev/null || exit "$merge_rc"
           # Base modified but the tip read back unmoved: a race not proven here. A train gets ONE re-gate for it, on the

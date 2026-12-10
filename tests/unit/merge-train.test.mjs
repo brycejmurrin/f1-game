@@ -27,13 +27,15 @@ import { pathListsFromSource, planTipCures } from "../../tools/lib/conflict-cure
 import { cleanFailed, carriedFailed, pastTrains, waitingRows, starvedPrs, carCandidates as cands8020, WAITING, STARVE_TRAINS, FAILED_MAX, tipWideSpecRed, applyTipWide, isExcludeWhy, excludeStep, excludeStatus, excludeComment, postExclusions } from "../../tools/ci/merge-train.mjs";
 const DEPLOY = "claude/f1-game-project-26h3ng";
 const sha = (c) => c.repeat(40);
+const deployBase = { ref: DEPLOY, repo: { full_name: REPO } };
+const offDeploy = { ...deployBase, ref: "other-base" };
 // A log line's exact prefix (and suffix): equality on both ends, not a regex pin (#1682).
 const affix = (s, pre, post = "") => {
   assert.equal(String(s).slice(0, pre.length), pre, s);
   if (post) assert.equal(String(s).slice(-post.length), post, s);
   assert.ok(String(s).length >= pre.length + post.length, s);
 };
-const pull = (n, o = {}) => ({ number: n, state: "open", draft: false, labels: [{ name: "land" }], head: { sha: sha(String(n % 10)), ref: `claude/x-${n}`, repo: { full_name: "o/r" } }, base: { ref: DEPLOY, repo: { full_name: "o/r" } }, created_at: `2026-11-18T0${n % 10}:00:00Z`, ...o });
+const pull = (n, o = {}) => ({ number: n, state: "open", draft: false, labels: [{ name: "land" }], head: { sha: sha(String(n % 10)), ref: `claude/x-${n}`, repo: { full_name: REPO } }, base: deployBase, created_at: `2026-11-18T0${n % 10}:00:00Z`, ...o });
 
 test("manifest round-trips and refuses malformed bodies", () => {
   const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b"), ref: "claude/x" }, { pr: 7, head: sha("c"), ref: "claude/y" }] };
@@ -61,15 +63,17 @@ test("carCandidates: land only, priority first then oldest, with an exact skip l
   const rows = [
     pull(13), pull(12, { labels: [{ name: "land" }, { name: "priority" }] }), pull(11),
     pull(14, { draft: true }), pull(15, { labels: [{ name: "land" }, { name: "hold" }] }),
-    pull(16, { head: { sha: sha("6"), ref: `${TRAIN_PREFIX}x`, repo: { full_name: "o/r" } } }),
+    pull(16, { head: { sha: sha("6"), ref: `${TRAIN_PREFIX}x`, repo: { full_name: REPO } } }),
     pull(17, { head: { sha: sha("7"), ref: "f", repo: { full_name: "fork/r" } } }),
-    pull(18), pull(19), pull(20, { labels: [] }),
+    pull(18), pull(19), pull(20, { labels: [] }), pull(21, { base: offDeploy }),
+    pull(22, { base: { ref: DEPLOY } }), pull(23, { base: { ...deployBase, repo: { full_name: "other/r" } }, head: { sha: sha("3"), ref: "x" } }),
   ];
   const r = carCandidates(rows, { exclude: new Set([`18@${sha("8")}`]), solo: new Map([[19, "armed: auto-merge is on (it lands alone)"]]) });
   assert.deepEqual(r.cars.map((c) => c.pr), [12, 11, 13]);
   assert.deepEqual(r.skipped, [
     { pr: 14, why: "draft" }, { pr: 15, why: "hold" }, { pr: 16, why: "a train itself" }, { pr: 17, why: "a fork" },
     { pr: 18, why: "alone in a red train at this head" }, { pr: 19, why: "armed: auto-merge is on (it lands alone)" },
+    { pr: 21, why: "base is other-base" }, { pr: 22, why: "base destination unreadable" }, { pr: 23, why: "base repository is other/r" },
   ]);
 });
 
@@ -100,12 +104,17 @@ test("#6055: resolveLandable keeps an open train in the 4-cap and drops its cars
 test("#6055: openTrainCarIds / boardedTrainOf read the open train manifest", () => {
   const body = trainBody({ base: sha("a"), cars: [{ pr: 5, head: sha("b"), ref: "r5" }, { pr: 7, head: sha("c"), ref: "r7" }] });
   const trains = [
-    { number: 90, state: "open", head: { ref: `${TRAIN_PREFIX}x-5-7` }, body, labels: [{ name: "land" }, { name: TRAIN_LABEL }] },
+    pull(90, { head: { ref: `${TRAIN_PREFIX}x-5-7` }, body, labels: [{ name: "land" }, { name: TRAIN_LABEL }] }),
     { number: 91, state: "closed", head: { ref: `${TRAIN_PREFIX}y` }, body },
     { number: 8, state: "open", head: { ref: "cursor/x" }, body: "not a train" },
   ];
   assert.deepEqual([...openTrainCarIds(trains)], [`5@${sha("b")}`, `7@${sha("c")}`]);
   assert.deepEqual([boardedTrainOf(5, sha("b"), trains), boardedTrainOf(7, sha("c"), trains), boardedTrainOf(5, sha("d"), trains), boardedTrainOf(5, sha("b"), [])], [90, 90, null, null]);
+  const retargeted = pull(5, { base: offDeploy, head: { sha: sha("b") } });
+  assert.deepEqual([...openTrainCarIds([...trains, retargeted])], [], "a retargeted car releases every sibling's reservation");
+  assert.equal(boardedTrainOf(7, sha("c"), [...trains, retargeted]), null);
+  assert.equal(boardedTrainOf(7, sha("c"), [...trains, { ...retargeted, base: { ref: DEPLOY } }]), 90, "partial car rows do not release reservations");
+  assert.equal(boardedTrainOf(5, sha("b"), [{ ...trains[0], base: offDeploy }]), null, "a retargeted wrapper reserves no cars");
 });
 
 test("carVerdict: every CAR_ROWS row must pass; base and the merge rows are the train's", () => {
@@ -142,7 +151,7 @@ test("trainHistory bisects: a red train of n caps the next at floor(n/2); a lone
 
 test("trainDisposition: stale when a car moved, red on CI or gate failure, else keep running", () => {
   const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b") }, { pr: 7, head: sha("c") }] };
-  const p = (h, o = {}) => ({ state: "open", head: { sha: h }, labels: [{ name: "land" }], ...o });
+  const p = (h, o = {}) => pull(5, { head: { sha: h }, ...o });
   const cars = new Map([[5, p(sha("b"))], [7, p(sha("c"))]]);
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "pending" }), { close: false });
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "failure", gate: "" }), { close: true, outcome: "red", why: "CI failure on the train head" });
@@ -151,6 +160,14 @@ test("trainDisposition: stale when a car moved, red on CI or gate failure, else 
   // #6667: a car that landed alone (outside the train) closes it stale; before, it kept the train open for ~6 h (#6580)
   assert.deepEqual(trainDisposition({ manifest: m, cars: new Map([[5, p(sha("b"), { state: "closed", merged_at: "x" })], [7, p(sha("c"))]]), ciConclusion: "success", gate: "success" }),
     { close: true, outcome: "stale", outside: true, why: "car #5 merged outside the train: the rest ride the next fold onto the tip" });
+  for (const state of [{}, { state: "closed", merged_at: "x" }]) {
+    const offTarget = new Map(cars).set(5, p(sha("b"), { ...state, base: offDeploy }));
+    const d = trainDisposition({ manifest: m, cars: offTarget, ciConclusion: "failure", gate: "failure" });
+    assert.deepEqual(d, { close: true, outcome: "stale", why: "car destination changed (#5 base is other-base): the rest ride the next fold onto the tip" });
+  }
+  const unreadDestination = new Map(cars).set(5, p(sha("b"), { base: { ref: DEPLOY } }));
+  assert.deepEqual(trainDisposition({ manifest: m, cars: unreadDestination, ciConclusion: "failure" }),
+    { close: false, unreadable: true, why: "car #5 base destination unreadable, waiting" });
   // PR #5809 (train #5814, run 44429435124): a cancelled CI run and no completed CI check-run closes the train
   const run = (status, conclusion) => ({ status, conclusion });
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "", ciRun: run("completed", "cancelled"), cancellation: { jobs: [] } }),
@@ -227,7 +244,7 @@ test("main --build: cancelled train CI uses the exact attempt's complete job evi
 
 test("#6667: a gate refusing ONLY its retest row for breadth closes the train stale; any other refusal stays red", () => {
   const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b") }] };
-  const cars = new Map([[5, { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] }]]);
+  const cars = new Map([[5, pull(5, { head: { sha: sha("b") } })]]);
   const rows = (retest, extra = "") => `= merge-gate refused — open=ok hold=ok plan=ok ci=ok base=ok config=ok raise=ok gen=ok ratchets=${extra || "ok"} retest=${retest}`;
   const broad = `${rows("FAIL")} ${RETEST_BROAD} pr=#9 sha=${sha("e")}`;
   assert.equal(broadRetest(broad), true);
@@ -249,8 +266,8 @@ test("#6667 main --build: a train whose car merged outside it is closed stale an
     const request = (p, o) => {
       if (o?.method) { writes.push({ p, ...o }); return { json: {} }; }
       if (p.startsWith("pulls?state=open")) return opens++ ? { error: "stop here" } : { json: [train] };
-      if (p === "pulls/5") return { json: { state: "closed", merged_at: "2026-11-25T10:57:00Z", head: { sha: sha("b") }, labels: [{ name: "land" }] } };
-      if (p === "pulls/6") return { json: { state: "open", head: { sha: sha("c") }, labels: [{ name: "land" }] } };
+      if (p === "pulls/5") return { json: pull(5, { state: "closed", merged_at: "2026-11-25T10:57:00Z", head: { sha: sha("b") } }) };
+      if (p === "pulls/6") return { json: pull(6, { head: { sha: sha("c") } }) };
       if (p === "pulls/6580") return { json: { ...train, ...trainNow } };
       if (p.startsWith("git/matching-refs/heads/train/")) return { json: [{ ref: "refs/heads/train/x-5-6" }] };
       if (p.startsWith("git/matching-refs/")) return { json: [] };
@@ -292,7 +309,7 @@ test("SPECULATIVE CI: isStackPr is a train/ head with an `onto` manifest and no 
 
 test("T1 (train #6382): a gate success left unarmed closes the train stale; armed, fresh or still in budget keeps it", () => {
   const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b") }] };
-  const cars = new Map([[5, { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] }]]);
+  const cars = new Map([[5, pull(5, { head: { sha: sha("b") } })]]);
   // #6382: gate success 22:52:32Z, arm failed on a 503 at 22:55Z; still open at 00:27Z when a person closed it.
   const gateAt = Date.parse("2026-11-24T22:52:32Z"), min = (n) => gateAt + n * 60_000;
   const d = (stuck) => trainDisposition({ manifest: m, cars, ciConclusion: "success", gate: "success", stuck });
@@ -332,7 +349,7 @@ test("main --build (T1): a train green and unarmed for 20 min is closed stale an
     const request = (p, o) => {
       if (o?.method) { writes.push({ p, ...o }); return { json: {} }; }
       if (p.startsWith("pulls?state=open")) return opens++ ? { error: "stop here" } : { json: [train] };
-      if (p === "pulls/5") return { json: { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] } };
+      if (p === "pulls/5") return { json: pull(5, { head: { sha: sha("b") } }) };
       if (p.startsWith("git/matching-refs/")) return { json: [] };
       if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: [{ app: { slug: "github-actions" }, status: "completed", conclusion: "success" }] } };
       if (p.includes("/statuses")) return { json: [{ context: "gate", state: "success", created_at: "2026-11-24T22:52:32Z" }] };
@@ -380,7 +397,7 @@ test("main --build: a red train whose base the tip gate finds red is closed stal
     const request = (p, o) => {
       if (o?.method) { writes.push({ p, ...o }); return { json: {} }; }
       if (p.startsWith("pulls?state=open")) return opens++ ? { error: "stop here" } : { json: [train] };
-      if (p === "pulls/5") return { json: { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] } };
+      if (p === "pulls/5") return { json: pull(5, { head: { sha: sha("b") } }) };
       if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: [{ app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }] } };
       if (p.includes("/statuses")) return { json: [] };
       if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, event: "push", head_repository: { full_name: REPO }, conclusion: "success", head_sha: sha("9") }] } };
@@ -474,7 +491,7 @@ test("trainRow: a pure train passes only when every car is open at its head, car
   const manifest = { base: sha("a"), cars: [{ pr: 5, head: sha("b") }, { pr: 7, head: sha("c") }] };
   const ok = (e = "") => ({ ok: true, evidence: e });
   const rows = Object.fromEntries(CAR_ROWS.map((k) => [k, ok()]));
-  const pulls = { 5: { head: { sha: sha("b"), ref: "r5" }, labels: [{ name: "land" }] }, 7: { head: { sha: sha("c"), ref: "r7" }, labels: [{ name: "land" }] } };
+  const pulls = { 5: pull(5, { head: { sha: sha("b"), ref: "r5" } }), 7: pull(7, { head: { sha: sha("c"), ref: "r7" } }) };
   const base = { manifest, head: sha("f"), headRef: "train/x", tip: sha("a"), verify: () => ({ ok: true, why: "pure" }), carPull: (n) => ({ json: pulls[n] }), carGate: (n, h) => ({ head: h, rows }) };
   assert.deepEqual(trainRow(base), { ok: true, evidence: "pure; every car passes open, hold, plan, ci, config and raise on its own" });
   assert.deepEqual(trainRow({ ...base, manifest: null }), { ok: false, evidence: "a train/ branch (train/x) with no valid merge-train manifest in its body" });
@@ -484,12 +501,19 @@ test("trainRow: a pure train passes only when every car is open at its head, car
   assert.deepEqual(trainRow({ ...base, carPull: (n) => ({ json: n === 5 ? { ...pulls[5], labels: [] } : pulls[n] }) }), { ok: false, evidence: "car rows: #5 no longer carries land" });
   assert.deepEqual(trainRow({ ...base, carPull: (n) => ({ json: n === 5 ? { ...pulls[5], head: { sha: sha("d") } } : pulls[n] }) }), { ok: false, evidence: "car rows: #5 head moved to dddddddd" });
   assert.equal(trainRow({ ...base, carPull: (n) => ({ json: n === 5 ? { ...pulls[5], merged_at: "2026-11-18T10:00:00Z", labels: [] } : pulls[n] }) }).ok, true, "a car that landed alone at this head is fine");
+  const withDestination = (destination, merged_at) => trainRow({ ...base,
+    carPull: (n) => ({ json: n === 5 ? { ...pulls[5], base: destination, merged_at } : pulls[n] }) });
+  for (const merged of [null, "2026-11-18T10:00:00Z"]) {
+    assert.deepEqual(withDestination(offDeploy, merged), { ok: false, evidence: "car rows: #5 base is other-base" });
+    assert.deepEqual(withDestination({ ...deployBase, repo: { full_name: "other/r" } }, merged), { ok: false, evidence: "car rows: #5 base repository is other/r" });
+  }
+  assert.deepEqual(withDestination({ ref: DEPLOY }, null), { error: "car #5: base destination unreadable" });
 });
 
 test("merge-gate evaluate: a train/ PR's config and raise rows come from trainCheck, not its own diff", () => {
   const HEAD = sha("e");
   const request = (p) => {
-    if (p === "pulls/42") return { json: { state: "open", draft: false, head: { sha: HEAD, ref: "train/20261118T1030-5-7" }, base: { ref: DEPLOY }, labels: [{ name: "land" }], body: "## Plan\n\n- [x] a\n", user: { login: "x" } } };
+    if (p === "pulls/42") return { json: { state: "open", draft: false, head: { sha: HEAD, ref: "train/20261118T1030-5-7" }, base: deployBase, labels: [{ name: "land" }], body: "## Plan\n\n- [x] a\n", user: { login: "x" } } };
     if (p.startsWith("pulls/42/files")) throw new Error("a train's own diff is not read");
     if (p.includes("/check-runs")) return { json: { check_runs: [] } };
     if (p.includes("/runs")) return { json: { workflow_runs: [] } };
@@ -770,7 +794,7 @@ test("#6584: stackRef round-trips through parseStackRef; anything else is not a 
 
 test("#6584: stackPlan — wait on a running base, restack on a moved car, promote once the base merged, rebase when it closed", () => {
   const stack = { base: sha("e"), cars: [{ pr: 3, head: sha("3") }, { pr: 4, head: sha("4") }] };
-  const ok = (n, o = {}) => [n, { state: "open", head: { sha: sha(String(n)) }, labels: [{ name: "land" }], ...o }];
+  const ok = (n, o = {}) => [n, pull(n, { head: { sha: sha(String(n)) }, ...o })];
   const cars = new Map([ok(3), ok(4)]);
   const running = { number: 100, head: { sha: sha("e") } };
   assert.equal(stackPlan({ stack, running, onTip: false, cars }).act, "wait");
@@ -782,6 +806,9 @@ test("#6584: stackPlan — wait on a running base, restack on a moved car, promo
     { act: "wait", keep: stack.cars, next: [late], why: "stacked on train #100, still running; #5 boards the next fold" });
   assert.deepEqual(stackPlan({ stack, running: { number: 101, head: { sha: sha("f") } }, onTip: false, cars }),
     { act: "drop", keep: [], why: "its base eeeeeeee is not the head of open train #101" });
+  const retargeted = new Map([ok(3, { base: offDeploy }), ok(4)]);
+  assert.deepEqual(stackPlan({ stack, running, onTip: false, cars: retargeted }),
+    { act: "restack", keep: [stack.cars[1]], why: "#3 base is other-base" });
   const moved = new Map([ok(3, { head: { sha: sha("9") } }), ok(4)]);
   assert.deepEqual(stackPlan({ stack, running, onTip: false, cars: moved }), { act: "restack", keep: [stack.cars[1]], why: "#3 head moved to 99999999" });
   assert.deepEqual(stackPlan({ stack, running, onTip: false, cars: new Map([ok(3, { labels: [{ name: "land" }, { name: "hold" }] }), ok(4, { state: "closed" })]) }),
@@ -839,8 +866,8 @@ function stackFixture({ refuseStack = false, refsError = false, patchFail = new 
   const N = foldCars({ base, cars: carsN, cwd: dir });
   g("push", "-q", "origin", `${base}:refs/heads/${DEPLOY}`, ...[1, 2, 3, 4, 5].map((n) => `${heads[n]}:refs/pull/${n}/head`), `${N.head}:refs/pull/100/head`, `${N.head}:refs/heads/train/n-1-2`);
   const state = { tip: base, trainOpen: true, ci: "running", pulls: {} };
-  for (const n of [1, 2, 3, 4, 5]) state.pulls[n] = { number: n, state: "open", draft: false, labels: [{ name: "land" }], head: { sha: heads[n], ref: `car-${n}`, repo: { full_name: "o/r" } }, base: { ref: DEPLOY, repo: { full_name: "o/r" } }, created_at: `2026-11-25T0${n}:00:00Z` };
-  const train = { number: 100, state: "open", draft: false, labels: [{ name: "land" }, { name: TRAIN_LABEL }], head: { sha: N.head, ref: "train/n-1-2" }, base: { ref: DEPLOY }, body: renderManifest({ base, cars: carsN }), created_at: "2026-11-25T09:00:00Z" };
+  for (const n of [1, 2, 3, 4, 5]) state.pulls[n] = { number: n, state: "open", draft: false, labels: [{ name: "land" }], head: { sha: heads[n], ref: `car-${n}`, repo: { full_name: REPO } }, base: deployBase, created_at: `2026-11-25T0${n}:00:00Z` };
+  const train = { number: 100, state: "open", draft: false, labels: [{ name: "land" }, { name: TRAIN_LABEL }], head: { sha: N.head, ref: "train/n-1-2" }, base: deployBase, body: renderManifest({ base, cars: carsN }), created_at: "2026-11-25T09:00:00Z" };
   const writes = [];
   const opened = []; // the PRs the build opened (number 200, 201, …): open ones list like any other open PR
   const request = (p, o) => {
@@ -851,7 +878,7 @@ function stackFixture({ refuseStack = false, refsError = false, patchFail = new 
       if (p === "pulls" && o.method === "POST") {
         const number = 200 + opened.length;
         const at = spawnSync("git", ["rev-parse", `refs/heads/${o.body.head}`], { cwd: remote, encoding: "utf8" }).stdout.trim();
-        opened.push({ number, state: "open", draft: false, labels: [], head: { sha: at, ref: o.body.head }, base: { ref: DEPLOY }, body: o.body.body, title: o.body.title, created_at: "2026-11-25T12:00:00Z" });
+        opened.push({ number, state: "open", draft: false, labels: [], head: { sha: at, ref: o.body.head }, base: deployBase, body: o.body.body, title: o.body.title, created_at: "2026-11-25T12:00:00Z" });
         return { json: { number } };
       }
       const q = opened.find((x) => p === `pulls/${x.number}` || p === `issues/${x.number}/labels`);
@@ -862,7 +889,7 @@ function stackFixture({ refuseStack = false, refsError = false, patchFail = new 
     }
     if (p.startsWith("pulls?state=open")) return { json: [...(state.trainOpen ? [train] : []), ...opened.filter((q) => q.state === "open"), ...Object.values(state.pulls).filter((q) => q.state === "open")] };
     if (p.startsWith("pulls?state=closed")) return { json: [] };
-    if (p === "pulls/100") return { json: state.trainOpen ? train : { ...train, state: "closed", ...(state.merged ? { merged_at: state.merged } : {}) } };
+    if (p === "pulls/100") return { json: state.trainOpen ? train : { ...train, base: state.mergedBase || deployBase, state: "closed", ...(state.merged ? { merged_at: state.merged } : {}) } };
     if (/^pulls\/\d+$/.test(p)) return { json: state.pulls[Number(p.slice(6))] || opened.find((q) => q.number === Number(p.slice(6))) };
     if (p.startsWith("git/matching-refs/heads/train")) {
       const prefix = p.slice("git/matching-refs/".length);
@@ -1542,7 +1569,7 @@ test("#6652 nit 3: with two open train PRs the build names the one it ignores", 
   const f = stackFixture();
   try {
     const cars = [{ pr: 5, head: f.heads[5], ref: "car-5" }];
-    f.opened.push({ number: 150, state: "open", draft: false, labels: [{ name: "land" }, { name: TRAIN_LABEL }], head: { sha: f.heads[5], ref: "train/x-5" }, base: { ref: DEPLOY }, body: renderManifest({ base: f.base, cars }), created_at: "2026-11-25T10:00:00Z" });
+    f.opened.push({ number: 150, state: "open", draft: false, labels: [{ name: "land" }, { name: TRAIN_LABEL }], head: { sha: f.heads[5], ref: "train/x-5" }, base: deployBase, body: renderManifest({ base: f.base, cars }), created_at: "2026-11-25T10:00:00Z" });
     const r = await f.build();
     assert.deepEqual(r.logs.filter((l) => l.split(" — ")[0] === "= merge-train ignored #150"),
       ["= merge-train ignored #150 — a second open train still running; this run follows #100 (one train at a time)"], r.logs.join("\n"));
@@ -1554,6 +1581,11 @@ test("#6652 nit 4: N merged between the screen and the build — the stacked scr
   try {
     f.screen([3, 4]);
     const tip = f.merge();
+    f.state.mergedBase = offDeploy;
+    const withheld = await f.build();
+    assert.deepEqual(withheld.logs.slice(-1), ["= merge-train idle — the screen was stacked on train #100, which is no longer running (#100 base is other-base); the next run screens onto the tip"]);
+    assert.deepEqual(f.opened, []);
+    f.state.mergedBase = deployBase;
     const a = await f.build();
     assert.equal(a.code, 0, a.logs.join("\n"));
     affix(a.logs.at(-1), "= merge-train opened #200 — cars=#3,#4 ");
@@ -1658,12 +1690,13 @@ test("#6652 review 2: a rebase screen whose stack is gone idles the build (never
 // ---- #6686 / #6679 follow-ups (#6667): one in-flight definition, fixer parity, the car cap by retest seconds -------
 
 test("trainInFlight (#6686 finding 4): ready + `train` + `land`, no `hold`, not a fork, as land.yml post, retry and sweep count", () => {
-  const t = (o = {}) => pull(6687, { head: { sha: sha("7"), ref: "train/20261125-1900", repo: { full_name: "o/r" } }, labels: [{ name: "land" }, { name: TRAIN_LABEL }], ...o });
+  const t = (o = {}) => pull(6687, { head: { sha: sha("7"), ref: "train/20261125-1900", repo: { full_name: REPO } }, labels: [{ name: "land" }, { name: TRAIN_LABEL }], ...o });
   assert.equal(trainInFlight(t()), true);
   for (const [why, p] of [["draft", t({ draft: true })], ["held", t({ labels: [{ name: "land" }, { name: TRAIN_LABEL }, { name: "hold" }] })],
     ["no land (a speculative stack PR)", t({ labels: [{ name: TRAIN_LABEL }] })], ["no train label", t({ labels: [{ name: "land" }] })],
-    ["not a train/ ref", t({ head: { sha: sha("7"), ref: "claude/x", repo: { full_name: "o/r" } } })], ["a fork", t({ head: { sha: sha("7"), ref: "train/x", repo: { full_name: "fork/r" } } })],
-    ["closed", t({ state: "closed" })]]) assert.equal(trainInFlight(p), false, why);
+    ["not a train/ ref", t({ head: { sha: sha("7"), ref: "claude/x", repo: { full_name: REPO } } })], ["a fork", t({ head: { sha: sha("7"), ref: "train/x", repo: { full_name: "fork/r" } } })],
+    ["closed", t({ state: "closed" })], ["retargeted", t({ base: offDeploy })],
+    ["unreadable destination", t({ base: { ref: DEPLOY } })]]) assert.equal(trainInFlight(p), false, why);
 });
 
 test("planTrain wiring (#6686 finding 4): a held or draft train is not in flight, so a mid-arm green PR may arm alone; a ready one keeps it a car", async () => {
@@ -1907,8 +1940,8 @@ function oneTrain({ over = () => undefined, train: t = {} } = {}) {
     if (v !== undefined) return v;
     if (o?.method) { writes.push({ p, ...o }); return { json: {} }; }
     if (p.startsWith("pulls?state=open")) return opens++ ? { error: "stop here" } : { json: [train] };
-    if (p === "pulls/5") return { json: { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] } };
-    if (p === "pulls/6") return { json: { state: "open", head: { sha: sha("c") }, labels: [{ name: "land" }] } };
+    if (p === "pulls/5") return { json: pull(5, { head: { sha: sha("b") } }) };
+    if (p === "pulls/6") return { json: pull(6, { head: { sha: sha("c") } }) };
     if (p.startsWith("git/matching-refs/heads/train/")) return { json: [{ ref: "refs/heads/train/x-5-6" }] };
     if (p.startsWith("git/matching-refs/")) return { json: [] };
     if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: [] } };
@@ -1922,7 +1955,7 @@ function oneTrain({ over = () => undefined, train: t = {} } = {}) {
 
 test("#7254 row 2: one unreadable car read leaves a healthy train open — no PATCH, no comment, no branch DELETE", async () => {
   const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b") }, { pr: 6, head: sha("c") }] };
-  const cars = new Map([[6, { state: "open", head: { sha: sha("c") }, labels: [{ name: "land" }] }]]);
+  const cars = new Map([[6, pull(6, { head: { sha: sha("c") } })]]);
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "", unread: [{ pr: 5, error: "HTTP 404: Not Found" }] }),
     { close: false, unreadable: true, why: "car #5 (HTTP 404: Not Found) unreadable, waiting" });
   assert.equal(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "" }).outcome, "stale", "a car truly gone (no read error) is still moved");
@@ -1930,6 +1963,16 @@ test("#7254 row 2: one unreadable car read leaves a healthy train open — no PA
   assert.equal(await t.run(), 0, t.logs.join("\n"));
   assert.deepEqual(t.writes, [], "the train is not closed, commented on or its branch deleted");
   assert.deepEqual(t.logs, ["  train #6580: car #5 (GET pulls/5: HTTP 403: Resource not accessible by integration) unreadable, waiting", "= merge-train waiting — train #6580 is still running"]);
+});
+
+test("#9833: a live retarget closes the wrapper stale without blaming either car", async () => {
+  const gone = pull(5, { head: { sha: sha("b") }, base: offDeploy });
+  const t = oneTrain({ over: (p, o) => p === "pulls/5" && !o?.method ? { json: gone } : undefined });
+  await t.run(); // The fixture stops at the next open-list read, after closing the current wrapper.
+  const close = t.writes.find((w) => w.p === "pulls/6580");
+  assert.equal(close?.body.state, "closed", t.logs.join("\n"));
+  assert.deepEqual(trainResult(close.body.body), { outcome: "stale", why: "car destination changed (#5 base is other-base): the rest ride the next fold onto the tip" });
+  assert.deepEqual(t.writes.filter((w) => w.p === "issues/5/comments" || w.p === "issues/6/comments"), []);
 });
 
 test("#7254 row 3: an open train/ PR with no `train` or `land` past UNLABELED_TRAIN_MIN is closed stale; a fresh one waits", async () => {
@@ -2058,7 +2101,7 @@ test("#7916 m4 main --build: a red close records the train run's failed specs in
   const request = (p, o) => {
     if (o?.method) { writes.push({ p, ...o }); return { json: {} }; }
     if (p.startsWith("pulls?state=open")) return opens++ ? { error: "stop here" } : { json: [train] };
-    if (p === "pulls/5") return { json: { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] } };
+    if (p === "pulls/5") return { json: pull(5, { head: { sha: sha("b") } }) };
     if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: [{ app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }] } };
     if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${sha("e")}`)) return { json: { workflow_runs: [{ id: 77, status: "completed", conclusion: "failure" }] } };
     if (p.includes("/statuses")) return { json: [] };
@@ -2381,13 +2424,13 @@ test("#9628 ghJobLog retries with --allow-escape-sequences only after gh's refus
 
 test("trainDisposition fail-fast: a failed job in a run still in progress closes red now; a completed or missing run does not use it", () => {
   const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b"), ref: "r" }] };
-  const cars = new Map([[5, { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] }]]);
+  const cars = new Map([[5, pull(5, { head: { sha: sha("b") } })]]);
   const early = { name: "Structural guards (tooling B)", conclusion: "failure", why: "a unit test failed" };
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "pending", ciRun: { id: 7, status: "in_progress" }, early }),
     { close: true, outcome: "red", why: "CI run 7 on the train head, still running, has a failed job: Structural guards (tooling B) (failure; a unit test failed)", early: true });
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "pending", ciRun: { id: 7, status: "in_progress" } }), { close: false }, "no failed job: wait");
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "pending", early }), { close: false }, "no run in hand: wait");
-  const moved = new Map([[5, { state: "open", head: { sha: sha("c") }, labels: [{ name: "land" }] }]]);
+  const moved = new Map([[5, pull(7, { head: { sha: sha("c") } })]]);
   assert.equal(trainDisposition({ manifest: m, cars: moved, ciConclusion: "", gate: "", ciRun: { id: 7, status: "in_progress" }, early }).outcome, "stale", "a moved car is stale first, never charged");
 });
 
@@ -2400,7 +2443,7 @@ const ffBuild = ({ checkRun = null, run, jobs, logs, failed = [] }) => {
     if (o?.method) { writes.push({ p, ...o }); return { json: {} }; }
     if (p.startsWith("pulls?state=open")) return opens++ ? { error: "stop here" } : { json: [train] };
     if (p.startsWith("pulls?state=closed")) return { json: [] };
-    if (p === "pulls/5") return { json: { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] } };
+    if (p === "pulls/5") return { json: pull(5, { head: { sha: sha("b") } }) };
     if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: checkRun ? [checkRun] : [] } };
     if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${sha("e")}`)) return { json: { workflow_runs: [run] } };
     if (p.startsWith(`actions/runs/${run.id}/jobs`)) return { json: { jobs } };
@@ -2839,7 +2882,7 @@ test("broad-car lane (#8583 A2): #8496 alone, then #8572 alone, then the normal 
     const BROAD = new Set([1, 3]);
     // Three trains merged without them; each body names both, as #8599's did (one alone, one with a car aboard).
     const trains = [1, 2, 3].map((k) => ({ number: 90 + k, state: "closed", merged_at: `2026-11-25T1${k - 1}:30:00Z`, closed_at: `2026-11-25T1${k - 1}:30:00Z`, updated_at: `2026-11-25T1${k - 1}:30:00Z`,
-      head: { sha: String(k).repeat(40), ref: `train/m-${k}`, repo: { full_name: REPO } }, base: { ref: DEPLOY }, labels: [{ name: "land" }, { name: TRAIN_LABEL }],
+      head: { sha: String(k).repeat(40), ref: `train/m-${k}`, repo: { full_name: REPO } }, base: deployBase, labels: [{ name: "land" }, { name: TRAIN_LABEL }],
       body: `${renderManifest({ base: f.base, cars: [{ pr: 80 + k, head: "8".repeat(40), ref: `car-${80 + k}` }] })}\n## Not in this train\n\n- #1: red alone on the fold (screen on c8eca723): retest bound ~900 s alone (110 unit file(s), the unit files both sides select\n- #3: red alone on the fold (screen on c8eca723): retest bound ~900 s with this car (90 unit file(s), the touched tests/unit files (the selection widened: tests/helpers/apex-tools-mcp.mjs forces fu\n` }));
     const request = (p, o) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? trains : [] } : f.request(p, o));
     const ok = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
@@ -2886,7 +2929,7 @@ test("broad-car lane deadlock (#9184 row 1): the build follows the screen's lane
     for (const n of [4, 5]) f.state.pulls[n].state = "closed";
     const now = Date.parse("2026-11-25T12:00:00Z");
     const trains = [1, 2, 3].map((k) => ({ number: 90 + k, state: "closed", merged_at: `2026-11-25T1${k - 1}:30:00Z`, closed_at: `2026-11-25T1${k - 1}:30:00Z`, updated_at: `2026-11-25T1${k - 1}:30:00Z`,
-      head: { sha: String(k).repeat(40), ref: `train/m-${k}`, repo: { full_name: REPO } }, base: { ref: DEPLOY }, labels: [{ name: "land" }, { name: TRAIN_LABEL }],
+      head: { sha: String(k).repeat(40), ref: `train/m-${k}`, repo: { full_name: REPO } }, base: deployBase, labels: [{ name: "land" }, { name: TRAIN_LABEL }],
       body: `${renderManifest({ base: f.base, cars: [{ pr: 80 + k, head: "8".repeat(40), ref: `car-${80 + k}` }] })}\n## Not in this train\n\n- #1: red alone on the fold (screen on c8eca723): retest bound ~900 s alone (110 unit file(s), the unit files both sides select\n` }));
     const request = (p, o) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? trains : [] } : f.request(p, o));
     const rowsOk = Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }]));

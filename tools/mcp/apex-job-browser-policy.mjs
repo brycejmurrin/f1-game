@@ -11,6 +11,17 @@ export const EXTERNAL_BROWSER_ENDPOINTS = Object.freeze({
   'chrome-devtools': 'APEX_CDT_BROWSER_URL',
 });
 
+// Private wrapper protocol. The catalog marks the genuine wrapper routes and
+// response metadata provides proof without parsing presentation text.
+export const BROWSER_WRAPPER_META = 'apex/browser-wrapper';
+export const BROWSER_LEASE_META = 'apex/browser-lease';
+export const BROWSER_LEASE_ID = /^[0-9a-f]{64}$/;
+
+export function isBrowserListing(upstream, name, args) {
+  return (upstream === 'chrome-devtools' && name === 'list_pages') ||
+    (upstream === 'playwright-official' && name === 'browser_tabs' && (args?.action ?? 'list') === 'list');
+}
+
 export function apexJobUsesBrowser(kind) {
   return BROWSER_JOB_KINDS.has(kind);
 }

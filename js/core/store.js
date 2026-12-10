@@ -232,14 +232,14 @@ const GameStore = (function () {
     // cache: a raw read hits the disk every call, so another tab's write is
     // seen at once, and the disk form stays the legacy bare string. A failed
     // raw write is recorded and notified (the NOT SAVING banner) like a JSON one.
-    raw(k) {
+    raw(k, options) {
       // null means NEVER SET on this lane, and several call sites read that as
       // meaningful — so a shipped default is substituted only for a key
       // js/data/settings-defaults.js actually names. Everything else still
       // answers null exactly as before.
       const short = shortKey(k);
       const key = fullKey(k);
-      const def = () => (typeof SettingsDefaults !== "undefined" && SettingsDefaults.has(short))
+      const def = () => (!options?.storedOnly && typeof SettingsDefaults !== "undefined" && SettingsDefaults.has(short))
         ? SettingsDefaults.get(short) : null;
       if (_rawOverrides.has(key)) { const v = _rawOverrides.get(key); return v === null ? def() : v; }
       if (_rawReadFail.has(key)) return def();

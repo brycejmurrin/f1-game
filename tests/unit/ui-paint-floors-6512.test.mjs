@@ -23,6 +23,12 @@ test("text floors at UI SIZE 70 (#6512)", () => {
     "both rungs of the Data Hub race-name ladder keep their literal and gain the floor (10.5 px)");
 });
 
+test("backup choices and Data Hub retry text meet the sheet's painted text floor", () => {
+  has("css/save-health.css", "#pm-file-save-parts > :is(p, label)", "font-size",
+    "max(1em, var(--fs-floor))", "legend and four backup choices");
+  has("css/data.css", ".dh-retry", "font-size", "max(1em, var(--dh-text-floor))", "Schedule and Telemetry Retry");
+});
+
 test("tap floor: the Data Hub source links (#6512)", () => {
   const sel = ".dh-footnote + [data-feed] a:first-of-type";
   has("css/data.css", sel, "padding-inline-start", "calc(var(--tap-floor44) * 0.12)", "OpenF1 39.7 px wide at UI SIZE 70");

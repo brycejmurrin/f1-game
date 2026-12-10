@@ -16,10 +16,11 @@ import { fileURLToPath } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
 import {
   REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, ownerVeto, RETAP_WINDOW_MS, planRow, ciVerdict, isConfigPath,
-  configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciSuitesFor, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
+  configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
   baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
+import { landCiEvidence } from "../../tools/ci/lib/land-ci-evidence.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
 /** A pages.yml run of this repository from one of its own triggers (deploy-tip tipRun). */
 const OWN_PAGES = { event: "push", head_repository: { full_name: REPO } };
@@ -29,12 +30,22 @@ import { RETEST_BROAD, broadRetest, readScreen, TRAIN_IDLE_MIN, trainOnlyGate } 
 import { AGENT_APP_SLUG, byAgent, byOwner } from "../../tools/ci/lib/provenance.mjs";
 import { BOUND_MAX_AGE_MIN, receiptVerdict, writeReceipt, readReceipt, receiptPath, mainCheckout, MAX_AGE_MIN, GATE_FILES, gateFileHashes, gateFilesVerdict, gateClosure, staticImports, MAX_FUTURE_S, headPinProblem } from "../../tools/lib/gate-receipt.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
 import { ciWorkflow, evalTemplate } from "../helpers/ci-workflow.mjs";
 const scratch = (prefix) => { const d = path.join(ROOT, "artifacts", "tmp"); fs.mkdirSync(d, { recursive: true }); return fs.mkdtempSync(path.join(d, prefix)); };
 const HEAD = "a".repeat(40), TIP = "t".repeat(40);
 const sha = (n) => String(n).repeat(40).slice(0, 40);
 const GHA = { slug: "github-actions" };
 const APP = { id: 1236329, slug: "claude", name: "Claude" };
+const LAND_REPO = { id: 12, full_name: "o/r" };
+const ciSubject = (base = "deploy-x", ref = "cursor/x", sha = HEAD) =>
+  ({ number: 7, head: { sha, ref, repo: LAND_REPO }, base: { ref: base, repo: LAND_REPO } });
+const workflowRun = (pull, o = {}) => ({ id: 500, check_suite_id: 50, run_attempt: 1, event: "pull_request",
+  head_sha: pull.head.sha, head_branch: pull.head.ref, head_repository: pull.head.repo, repository: pull.base.repo,
+  pull_requests: [pull], path: ".github/workflows/ci.yml", created_at: "2026-11-03T09:01:00Z", ...o });
+const workflowCheck = (run, { id = 2, ...o } = {}) => ({ id, name: "CI", app: GHA, status: "completed", conclusion: "success",
+  head_sha: run.head_sha, check_suite: { id: run.check_suite_id },
+  details_url: `https://github.com/${run.repository.full_name}/actions/runs/${run.id}/job/${id}`, ...o });
 /** A label event: Bryce's own click unless `app` names the GitHub App that performed it. */
 const ev = (name, at, { event = "labeled", app = null, actor = "brycejmurrin" } = {}) => ({ event, label: { name }, actor: { login: actor }, created_at: at, performed_via_github_app: app });
 
@@ -53,7 +64,7 @@ test("#6055: evaluate refuses a car boarded on an open train (cannot arm or merg
   const base = "b".repeat(40);
   const trainBody = `<!-- merge-train ${JSON.stringify({ base, cars: [{ pr: 7, head: HEAD, ref: "cursor/x" }] })} -->`;
   const openPulls = [
-    { number: 90, state: "open", head: { ref: "train/20261120T1200-7", sha: "c".repeat(40) }, body: trainBody, labels: [{ name: "land" }, { name: "train" }] },
+    { number: 90, state: "open", base: { ref: "claude/f1-game-project-26h3ng", repo: { full_name: "brycejmurrin/f1-game" } }, head: { ref: "train/20261120T1200-7", sha: "c".repeat(40) }, body: trainBody, labels: [{ name: "land" }, { name: "train" }] },
     { number: 7, state: "open", head: { ref: "cursor/x", sha: HEAD }, body: f.pull.body, labels: [{ name: "land" }] },
   ];
   const v = evaluate({ pr: 7, ...f.deps, openPulls });
@@ -591,10 +602,10 @@ test("main: progress lines go to the note sink while it runs, never on the `= ` 
 
 /** A fake GitHub plus fake merge for the evaluator; `pull`, `checks`, `events` and `files` are mutable per case. */
 function fakes() {
-  const pull = { state: "open", draft: false, labels: [], user: { login: "brycejmurrin" }, head: { sha: HEAD, ref: "cursor/x" }, base: { ref: "deploy-x" }, body: "## Plan\n- [x] done\n- [ ] land: flip + label\n" };
+  const pull = { ...ciSubject(), state: "open", draft: false, labels: [], user: { login: "brycejmurrin" }, body: "## Plan\n- [x] done\n- [ ] land: flip + label\n" };
   const prRuns = [{ head_sha: HEAD, created_at: "2026-11-03T09:00:00Z", pull_requests: [{ number: 7 }] }];
-  const checks = [{ id: 1, name: "Structural guards", status: "completed", conclusion: "success" }, { id: 2, name: "CI", app: GHA, status: "completed", conclusion: "success", check_suite: { id: 50 } }];
-  const runs = [{ id: 500, check_suite_id: 50, event: "pull_request", head_branch: "cursor/x", path: ".github/workflows/ci.yml", created_at: "2026-11-03T09:01:00Z" }];
+  const runs = [workflowRun(pull)];
+  const checks = [{ id: 1, name: "Structural guards", status: "completed", conclusion: "success" }, workflowCheck(runs[0])];
   const events = [], comments = [], files = [{ filename: "js/game.js" }, { filename: "docs/TESTING.md" }];
   const calls = [];
   // The CI run's newest-attempt jobs (D-061 trainDeferral): no deferral step unless a case adds one.
@@ -613,7 +624,7 @@ function fakes() {
     if (p === "issues/7") return { json: { created_at: "2026-11-01T00:00:00Z", performed_via_github_app: null } };
     if (p.startsWith("pulls/7/files")) return { json: files };
     if (p === "branches/deploy-x") return { json: { commit: { sha: TIP } } };
-    if (p.startsWith("commits/")) return { json: { check_runs: checks, total_count: checks.length } };
+    if (p.startsWith("commits/") || /^check-suites\/\d+\/check-runs/.test(p)) return { json: { check_runs: checks, total_count: checks.length } };
     if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${HEAD}`)) return { json: { workflow_runs: runs, total_count: runs.length } };
     if (p.startsWith("actions/workflows/ci.yml/runs?event=pull_request&branch=cursor%2Fx")) return { json: { workflow_runs: prRuns } };
     if (/^actions\/runs\/\d+\/jobs\?filter=latest/.test(p)) return { json: { jobs: ciJobs } };
@@ -954,31 +965,148 @@ test("ciVerdict pinned to ci.yml: a `CI` check-run in another workflow's suite i
   assert.equal(evaluate({ pr: 7, ...f.deps }).rows.ci.pending, true, "a run whose path is not ci.yml contributes no suite");
 });
 
-test("ciSuitesFor: the ci.yml runs on the head (path re-checked, a ref suffix tolerated); an API error is an error", () => {
-  const seen = [];
-  const req = (p) => { seen.push(p); return { json: { workflow_runs: [{ check_suite_id: 1, event: "pull_request", path: ".github/workflows/ci.yml" }, { check_suite_id: 2, event: "pull_request", path: ".github/workflows/ci.yml@refs/heads/x" }, { check_suite_id: 3, event: "pull_request", path: ".github/workflows/land.yml" }] } }; };
-  assert.deepEqual([...ciSuitesFor(HEAD, req).suites].sort(), [1, 2]);
-  assert.equal(seen[0], `actions/workflows/ci.yml/runs?head_sha=${HEAD}&per_page=100`);
-  assert.equal(ciSuitesFor(HEAD, () => ({ error: "HTTP 403" })).error, "HTTP 403");
+test("Land CI evidence binds a workflow run to the PR, repository, destination and tested SHA", () => {
+  const f = fakes();
+  const own = f.runs[0];
+  for (const pull of [
+    { ...f.pull, number: 8 },
+    { ...f.pull, base: { ...f.pull.base, ref: "other-base" } },
+    { ...f.pull, base: { ...f.pull.base, repo: { id: 123 } } },
+    { ...f.pull, head: { ...f.pull.head, repo: { id: 123 } } },
+  ]) {
+    const other = workflowRun(pull, { id: 501, check_suite_id: 51 });
+    f.runs.push(other);
+    f.checks.push(workflowCheck(other, { id: 3 }));
+    assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).run.id, own.id);
+    f.checks[1].conclusion = "failure";
+    assert.equal(evaluate({ pr: 7, ...f.deps }).rows.ci.evidence, "CI failure");
+    f.runs.shift();
+    assert.equal(evaluate({ pr: 7, ...f.deps }).rows.ci.pending, true);
+    f.runs.splice(0, 1, own);
+    f.checks.pop();
+  }
+  assert.equal(landCiEvidence(f.pull, HEAD, () => ({ error: "HTTP 403" })).error, "HTTP 403");
+  assert.equal(landCiEvidence(f.pull, HEAD, () => ({ json: { workflow_runs: [], total_count: 2 } })).error, "incomplete workflow_runs list");
+  own.path += "@refs/heads/x";
+  assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).check.id, 2);
+  for (const event of ["workflow_dispatch", "schedule", "push", undefined]) {
+    own.event = event;
+    assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).check, undefined);
+  }
+  const bot = ciSubject("deploy-x", "bot/changelog-fold");
+  f.runs[0] = workflowRun(bot, { event: "workflow_dispatch", pull_requests: [] });
+  assert.equal(landCiEvidence(bot, HEAD, f.deps.request).check.id, 2);
+  f.runs[0].head_branch = "bot/other";
+  assert.equal(landCiEvidence(bot, HEAD, f.deps.request).check, undefined);
 });
 
-test("ciSuitesFor: only pull_request runs count; a dispatched CI counts only on the fold bots' own bot/ head ref", () => {
-  // ci.yml names a workflow_dispatch run's verdict job `CI` and sets REQUIRE_SUCCESS='' there: a dispatch on any
-  // branch that happens to carry the PR head must not satisfy the gate (audit 2026-11-21, finding 1).
-  const run = (id, event, head_branch = "cursor/x") => ({ check_suite_id: id, event, head_branch, path: ".github/workflows/ci.yml" });
-  const runs = [run(1, "pull_request"), run(2, "workflow_dispatch"), run(3, "schedule"), run(4, "push"), run(5, "workflow_dispatch", "bot/changelog-fold"), run(6, undefined)];
-  const req = () => ({ json: { workflow_runs: runs } });
-  assert.deepEqual([...ciSuitesFor(HEAD, req).suites], [1], "a dispatched, scheduled, push or event-less run is not the PR's CI");
-  assert.deepEqual([...ciSuitesFor(HEAD, req, "cursor/x").suites], [1], "a dispatch on a non-bot head ref is still refused");
-  assert.deepEqual([...ciSuitesFor(HEAD, req, "bot/changelog-fold").suites].sort(), [1, 5], "the fold bot's dispatched CI on its own branch counts");
-  runs.push(run(7, "workflow_dispatch", "bot/other"));
-  assert.ok(!ciSuitesFor(HEAD, req, "bot/changelog-fold").suites.has(7), "a dispatch on ANOTHER bot branch does not count");
-  // The evaluator: a green dispatched CI on the head is "no CI yet", never a pass.
+test("Land CI: omitted association needs a unique matching suite receipt; an explicit mismatch never falls back", () => {
   const f = fakes();
-  f.runs[0].event = "workflow_dispatch";
-  const v = evaluate({ pr: 7, ...f.deps });
-  assert.equal(v.rows.ci.ok, false, v.rows.ci.evidence);
-  assert.equal(v.rows.ci.pending, true);
+  const run = f.runs[0];
+  const suite = { id: run.check_suite_id, head_sha: HEAD, head_branch: f.pull.head.ref, repository: LAND_REPO,
+    app: GHA, pull_requests: [f.pull] };
+  let suiteReads = 0;
+  const request = (p) => p === `check-suites/${suite.id}` ? (suiteReads++, { json: suite }) : f.deps.request(p);
+  assert.equal(landCiEvidence(f.pull, HEAD, request).check.id, 2);
+  assert.equal(suiteReads, 0);
+  run.pull_requests = [];
+  assert.equal(landCiEvidence(f.pull, HEAD, request).check.id, 2);
+  suite.pull_requests.push({ ...f.pull, number: 8 });
+  assert.equal(landCiEvidence(f.pull, HEAD, request).check, undefined);
+  suite.pull_requests = [f.pull];
+  run.pull_requests = [{ ...f.pull, number: 8 }];
+  assert.equal(landCiEvidence(f.pull, HEAD, request).check, undefined);
+  assert.equal(suiteReads, 2);
+});
+
+test("Land CI: an older attempt or run cannot cover a pending current result", () => {
+  const f = fakes();
+  const own = f.runs[0];
+  f.runs.push(workflowRun(f.pull, { id: 501, check_suite_id: 51 }));
+  assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).check, undefined);
+  f.runs.pop();
+  own.run_attempt = 2;
+  const current = { id: 3, run_id: own.id, run_attempt: 2, head_sha: HEAD, check_run_url: "https://api.github.com/repos/o/r/check-runs/3" };
+  const request = (p) => p.startsWith("actions/runs/500/attempts/2/jobs") ? { json: { jobs: [current] } } : f.deps.request(p);
+  assert.equal(landCiEvidence(f.pull, HEAD, request).check, undefined, "attempt 1's green is stale");
+  f.checks.push(workflowCheck(own, { id: 3, conclusion: "failure" }));
+  assert.equal(landCiEvidence(f.pull, HEAD, request).check.conclusion, "failure");
+});
+
+test("Land CI: a pending newer run or re-run retains the current head's applicable red, never a stale green or a cancel", () => {
+  const f = fakes();
+  const own = f.runs[0];
+  const newer = workflowRun(f.pull, { id: 501, check_suite_id: 51 });
+  f.runs.push(newer);
+  f.checks.push(workflowCheck(newer, { id: 3, status: "in_progress", conclusion: null }));
+  for (const [conclusion, kept] of [["failure", true], ["timed_out", true], ["startup_failure", true], ["cancelled", false], ["success", false]]) {
+    f.checks[1].conclusion = conclusion;
+    const e = landCiEvidence(f.pull, HEAD, f.deps.request);
+    assert.deepEqual([e.run.id, e.check.id], kept ? [own.id, 2] : [newer.id, 3], `an older ${conclusion}`);
+  }
+  f.checks[1].conclusion = "failure";
+  f.checks[1].head_sha = "d".repeat(40);
+  assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).check.id, 3, "an inapplicable red is not retained");
+  f.checks[1].head_sha = HEAD;
+  own.pull_requests = [{ ...f.pull, number: 8 }];
+  assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).check.id, 3, "another PR's red is not retained");
+  own.pull_requests = [f.pull];
+  f.checks.splice(1, 0, workflowCheck(own, { id: 4, conclusion: "success" }));
+  assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).check.id, 3, "only the older run's newest completed result counts");
+  f.checks.splice(1, 1);
+  const credit = () => { throw new Error("a current red must not ask for D-045 credit"); };
+  const gate = evaluate({ pr: 7, ...f.deps, credit });
+  assert.deepEqual([gate.rows.ci.ok, gate.rows.ci.pending, gate.rows.ci.evidence], [false, undefined, "CI failure"]);
+  f.checks[1].conclusion = "cancelled";
+  let asked = 0;
+  assert.equal(evaluate({ pr: 7, ...f.deps, credit: () => (asked++, { none: "fake" }) }).rows.ci.pending, true);
+  assert.equal(asked, 1, "a pending run over a cancel may still ask for credit");
+  // A re-run: attempt 2 is pending, attempt 1's red on the same run is retained.
+  f.runs.pop(); f.checks.pop();
+  f.checks[1].conclusion = "failure";
+  own.run_attempt = 2;
+  f.checks.push(workflowCheck(own, { id: 3, status: "queued", conclusion: null }));
+  const job = { id: 3, run_id: own.id, run_attempt: 2, head_sha: HEAD, check_run_url: "https://api.github.com/repos/o/r/check-runs/3" };
+  const request = (p) => p.startsWith("actions/runs/500/attempts/2/jobs") ? { json: { jobs: [job] } } : f.deps.request(p);
+  assert.equal(landCiEvidence(f.pull, HEAD, request).check.id, 2, "attempt 1's red stands while attempt 2 runs");
+  f.checks[1].conclusion = "cancelled";
+  assert.equal(landCiEvidence(f.pull, HEAD, request).check.id, 3, "a cancelled attempt 1 leaves attempt 2 pending");
+});
+
+test("Land CI: an omitted train association can use unique unchanged commit ownership", () => {
+  const f = fakes();
+  const ref = "train/20261208T0600-7";
+  f.pull.head.ref = ref;
+  const run = workflowRun(f.pull, { pull_requests: [] });
+  f.runs[0] = run;
+  const suite = { id: run.check_suite_id, head_sha: HEAD, head_branch: ref, repository: LAND_REPO, app: GHA, pull_requests: [] };
+  const candidates = [{ ...f.pull, created_at: "2026-11-03T09:00:00Z" }];
+  const timeline = [];
+  const request = (p) => {
+    if (p === `check-suites/${suite.id}`) return { json: suite };
+    if (p.startsWith(`commits/${HEAD}/pulls?`)) return { json: candidates };
+    if (p.startsWith("issues/7/timeline?")) return { json: timeline };
+    return f.deps.request(p);
+  };
+  assert.equal(landCiEvidence(f.pull, HEAD, request).check.id, 2);
+  candidates.push({ ...candidates[0], number: 8, base: { ...f.pull.base, ref: "side" } });
+  assert.equal(landCiEvidence(f.pull, HEAD, request).check, undefined, "one head matching multiple PRs is ambiguous");
+  candidates.pop();
+  timeline.push({ event: "base_ref_changed", created_at: run.created_at });
+  assert.equal(landCiEvidence(f.pull, HEAD, request).check, undefined, "same-second retargets leave destination unproved");
+  timeline[0].created_at = candidates[0].created_at;
+  assert.equal(landCiEvidence(f.pull, HEAD, request).check.id, 2);
+});
+
+test("Land CI protocol help and invalid arguments do not read stdin", () => {
+  const cli = "tools/ci/lib/land-ci-evidence.mjs";
+  const run = (args) => nodeRun(cli, args, {}, { input: "malformed PR JSON" });
+  const help = run(["--help"]);
+  assert.equal(help.status, 0);
+  assert.deepEqual(help.stdout.split(" ", 3), ["usage:", "node", cli]);
+  const invalid = run(["o/r", "7", "short"]);
+  assert.equal(invalid.status, 2);
+  assert.deepEqual(invalid.stderr.split(" ", 3), ["usage:", "node", cli]);
 });
 
 // ---- WP-L2: --trusted runs no PR code; post takes open/hold/plan/ci/config from it, never from the artifact -----
@@ -999,7 +1127,7 @@ test("--trusted: only the rows no PR code decides (GitHub reads only), no throw-
   f.files.pop();
   const logs = [];
   assert.equal(main(["--pr", "7", "--sha", HEAD, "--trusted"], { ...f.deps, log: (l) => logs.push(l) }), 0);
-  assert.equal(logs.at(-1), `= merge-gate passed — open=ok hold=ok plan=ok ci=ok base=ok config=ok raise=ok pr=#7 sha=${HEAD} tip=${TIP}`);
+  assert.equal(logs.at(-1), `= merge-gate passed — open=ok hold=ok plan=ok ci=ok base=ok config=ok raise=ok ci-proof=500:1:2 pr=#7 sha=${HEAD} tip=${TIP}`);
   f.checks[1].status = "in_progress";
   assert.equal(main(["--pr", "7", "--sha", HEAD, "--trusted"], { ...f.deps, log: () => {} }), 3, "CI running is waiting");
 });
@@ -1056,11 +1184,25 @@ test("land.yml triggers: pull_request_target (never pull_request), workflow_run 
   assert.deepEqual(LAND.permissions, {}, "the workflow-level token has no permissions; each job states its own");
 });
 
-test("land.yml: no job holding a write permission or a secret checks out or runs code; the PR-code legs are read-only", () => {
+test("land.yml: privileged jobs run only trusted code; the PR-code legs are read-only", () => {
   assert.deepEqual(jobsWhere(writes), ["resolve", "post", "arm", "retry", "sweep", "train-kick"], "resolve writes only the waiting `gate` status (#7916 m3), before its trusted-rows steps check out the deploy branch; train-kick (#9340 row B) only dispatches");
   assert.deepEqual(jobsWhere(usesSecret), ["post", "arm", "retry", "sweep", "train"], "LAND_TOKEN lives in post (disarm), arm and the merge train (the sync job left with AUTO-SYNC, 2026-11-03); the apex26-ci app token (#9633) also in retry and sweep");
   assert.deepEqual(jobsWhere((j) => usesSecret(j) && !onlyAppSecrets(j)), ["post", "arm", "train"], "LAND_TOKEN stays where it was, as the app token's fallback");
-  assert.deepEqual(jobsWhere(runsRepoCode), ["resolve", "land-gate", "land-prewarm", "train-screen", "train"], "only resolve's trusted-rows steps (deploy-branch code, no PR code), the read-only legs and the train check out or run code");
+  assert.deepEqual(jobsWhere(runsRepoCode), ["resolve", "land-gate", "land-prewarm", "post", "train-screen", "train"]);
+  // Post's only executable is a dependency-free reader checked out at the workflow's own immutable revision.
+  // No PR checkout, npm install, or artifact-provided program enters this write job.
+  const post = LAND.jobs.post;
+  const readerPath = "tools/ci/lib/land-ci-evidence.mjs";
+  const readerCheckout = post.steps.filter((st) => /actions\/checkout@/.test(st.uses || ""));
+  assert.equal(readerCheckout.length, 1);
+  assert.deepEqual(readerCheckout[0].with, {
+    ref: "${{ github.workflow_sha }}", path: ".land-ci", "sparse-checkout": readerPath,
+    "sparse-checkout-cone-mode": false, "persist-credentials": false,
+  });
+  const postCode = post.steps.map((st) => st.run || "").join("\n");
+  assert.deepEqual(postCode.split("\n").map((line) => line.trim()).filter((line) => /^(?:node|npm|npx)\s/.test(line)),
+    [`node .land-ci/${readerPath} "$R" "$@"`]);
+  assert.deepEqual(staticImports(fs.readFileSync(path.join(ROOT, readerPath), "utf8")), []);
   // #7916 m2 (Bryce's A, 2026-12-01 ~19:29Z): trusted-rows is steps of resolve, not a job; the single-PR land path is
   // resolve, land-gate, post, arm (4 jobs; arm keeps its own land-arm queue, finding 3).
   assert.equal(LAND.jobs["trusted-rows"], undefined);
@@ -1097,7 +1239,7 @@ test("land.yml: no job holding a write permission or a secret checks out or runs
   for (const name of jobsWhere(runsRepoCode)) {
     for (const st of LAND.jobs[name].steps) {
       if (/actions\/checkout@/.test(st.uses || "")) {
-        assert.equal(st.with?.ref, "${{ env.DEPLOY_BRANCH }}", `${name}: checks out the deploy branch by name, never the PR head`);
+        assert.equal(st.with?.ref, name === "post" ? "${{ github.workflow_sha }}" : "${{ env.DEPLOY_BRANCH }}", `${name}: checks out trusted code, never the PR head`);
         assert.equal(st.with?.["persist-credentials"], false, `${name}: no token left in .git/config`);
       }
       if (/actions\/setup-node@/.test(st.uses || "")) assert.equal(st.with?.cache, undefined, `${name}: no dependency cache (deploy-branch cache scope: poisoning)`);
@@ -1284,14 +1426,22 @@ function runStep(script, env, files = {}) {
     `    *"/runs?"*) if [ -n "\${GH_CI_READ_ERR:-}" ]; then echo "$GH_CI_READ_ERR" >&2; return 1; fi; data=\${FAKE_RUNS:-'{"workflow_runs":[]}'} ;;`,
     `    *"/actions/runs/"*) if [ -n "\${GH_RUN_READ_ERR:-}" ]; then echo "$GH_RUN_READ_ERR" >&2; return 1; fi; data=\${FAKE_RUN:-'{}'}`,
     `      if [ -n "\${FAKE_RUNS_BY_ID:-}" ]; then data=$(jq -c --arg i "$(sed -n 's#.*/actions/runs/\\([0-9]*\\).*#\\1#p' <<<"\${args[*]}")" '.[$i] // {}' <<<"$FAKE_RUNS_BY_ID"); fi ;;`,
+    `    *"/pulls/"*" --jq .base "*) data=\${FAKE_PR:-'{}'}; bc=$(grep -c '/pulls/.* --jq .base' "$GH_LOG"); if [ "$bc" -gt 1 ]; then data=\${FAKE_DESTINATION_AFTER-\${FAKE_DESTINATION-$data}}; else data=\${FAKE_DESTINATION-$data}; fi ;;`,
     `    *"/pulls/"*" --jq .head.sha "*) [ -z "\${GH_HEAD_READ_FAIL:-}" ] || return 1; data=\${FAKE_PR:-'{}'} ;;`,
     `    *) data=\${FAKE_PR:-'{}'}`,
-    `       if [[ " \${args[*]} " == *"/pulls/"* ]] && [ "$(grep -c '/pulls/' "$GH_LOG")" -gt 1 ]; then [ "\${GH_ARM_RECHECK_FAIL:-}" != pr ] || return 31; data=\${FAKE_PR_AFTER-$data}; fi`,
+    `       if [[ " \${args[*]} " == *"/pulls/"* ]] && [ "$(grep '/pulls/' "$GH_LOG" | grep -vc ' --jq .base' || true)" -gt 1 ]; then [ "\${GH_ARM_RECHECK_FAIL:-}" != pr ] || return 31; data=\${FAKE_PR_AFTER-$data}; fi`,
     `       if [ -n "\${FAKE_PRS:-}" ]; then data=$(jq -c --arg n "$(sed -n 's#.*/pulls/\\([0-9]*\\).*#\\1#p' <<<"\${args[*]}")" '.[$n] // {}' <<<"$FAKE_PRS"); fi ;;`,
     `  esac`,
     `  if [ -n "$q" ]; then jq -r "$q" <<<"$data"; else echo "$data"; fi; }`,
   ].join("\n");
   const dir = fs.mkdtempSync(path.join(ROOT, "artifacts", "land-step-"));
+  if (script.includes("node .land-ci/tools/ci/lib/land-ci-evidence.mjs")) {
+    const helper = "tools/ci/lib/land-ci-evidence.mjs";
+    const target = path.join(dir, ".land-ci", helper);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, helper), target);
+    fs.writeFileSync(path.join(dir, "gh"), `#!/usr/bin/env bash\n${stub}\ngh "$@"\n`, { mode: 0o755 });
+  }
   const logs = { GH_LOG: path.join(dir, "gh.log"), GITHUB_OUTPUT: path.join(dir, "out"), GITHUB_STEP_SUMMARY: path.join(dir, "summary") };
   for (const f of Object.values(logs)) fs.writeFileSync(f, "");
   for (const [rel, text] of Object.entries(files)) {
@@ -1299,7 +1449,7 @@ function runStep(script, env, files = {}) {
     fs.writeFileSync(path.join(dir, rel), text);
   }
   const r = spawnSync("bash", ["-c", `${stub}\nexport -f gh\n${script}`], { encoding: "utf8", cwd: dir,
-    env: { ...cleanEnv(), GH_TOKEN: "fixture-read-token", GITHUB_TOKEN: "fixture-read-token", LAND_TOKEN: "", GITHUB_REPOSITORY: "o/r", GITHUB_REPOSITORY_OWNER: "o", GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "1", DEPLOY_BRANCH,
+    env: { ...cleanEnv(), PATH: `${dir}${path.delimiter}${process.env.PATH}`, GH_TOKEN: "fixture-read-token", GITHUB_TOKEN: "fixture-read-token", LAND_TOKEN: "", GITHUB_REPOSITORY: "o/r", GITHUB_REPOSITORY_OWNER: "o", GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "1", DEPLOY_BRANCH,
       GITHUB_WORKFLOW_REF: `o/r/.github/workflows/land.yml@refs/heads/${DEPLOY_BRANCH}`,
       GATE_REREAD_S: "0", POST_DEADLINE: String(Math.floor(Date.now() / 1000) + 600), RETRY_MAX: String(LAND.env.RETRY_MAX), ...logs, ...env } });
   const out = Object.fromEntries(fs.readFileSync(logs.GITHUB_OUTPUT, "utf8").split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
@@ -1312,7 +1462,13 @@ fs.mkdirSync(path.join(ROOT, "artifacts"), { recursive: true });
 const HEAD7 = "a".repeat(40), TIP_A = "b".repeat(40), TIP_B = "c".repeat(40);
 // The `gate` arm requires on the head: the success this run (GITHUB_RUN_ID 1) posted, as the Actions bot.
 const OWN_GATE = JSON.stringify([{ context: "gate", state: "success", creator: { login: "github-actions[bot]" }, target_url: "https://github.com/o/r/actions/runs/1" }]);
-const pr7 = (o = {}) => JSON.stringify({ number: 7, state: "open", draft: false, base: { ref: DEPLOY_BRANCH }, head: { sha: HEAD7 }, auto_merge: null, created_at: "2026-10-27T10:00:00Z", labels: [{ name: "land" }], ...o });
+const postSubject = ciSubject(DEPLOY_BRANCH);
+const postRun = (o = {}, ref = "cursor/x") => workflowRun(ciSubject(DEPLOY_BRANCH, ref), { id: 10, check_suite_id: 1, ...o });
+const postCheck = (o = {}) => workflowCheck(postRun(), { id: 1, ...o });
+const postRuns = (o = {}, ref) => JSON.stringify({ workflow_runs: [postRun(o, ref)] });
+const postChecks = (o = {}) => JSON.stringify({ check_runs: [postCheck(o)] });
+const pr7 = ({ head, ...o } = {}) => JSON.stringify({ ...postSubject, state: "open", draft: false,
+  head: head ? { repo: LAND_REPO, ...head } : postSubject.head, auto_merge: null, created_at: "2026-10-27T10:00:00Z", labels: [{ name: "land" }], ...o });
 
 test("land.yml retry: workflow_dispatch on the deploy branch only, in the PR's own group, never cancelling", () => {
   const disp = (ref, pr = "7") => ({ event_name: "workflow_dispatch", ref, run_id: 9, event: { inputs: { pr, head: HEAD7, attempt: "1" } } });
@@ -1351,10 +1507,12 @@ test("land.yml arm (finding 3): its own job, serialized across PRs in one queue;
   assert.equal(j.steps.find(s => /download-artifact/.test(s.uses || ""))["timeout-minutes"], 10, "artifact download retains its old job's ceiling");
   assert.ok(j.steps.findIndex(s => s.id === "post_budget") < j.steps.findIndex(s => /download-artifact/.test(s.uses || "")));
   assert.equal(post.env.POST_DEADLINE, "${{ steps.post_budget.outputs.deadline }}");
-  assert.deepEqual(j.steps.map(s => s.id || "download"), ["app", "app_limit", "post_budget", "download", "post"], "the app-token mint (#9633) runs before the post-phase clock starts");
+  assert.deepEqual(j.steps.map(s => s.id || "download"), ["app", "app_limit", "ci_reader", "post_budget", "download", "post"]);
+  const reader = j.steps.find(s => s.id === "ci_reader");
+  assert.equal(reader.with.ref, "${{ github.workflow_sha }}", "the reader is pinned to the immutable trusted workflow revision");
+  assert.equal(reader.with["persist-credentials"], false);
   assert.deepEqual(j.outputs, { arm: "${{ steps.post.outputs.arm }}", retry: "${{ steps.post.outputs.retry }}", kick: "${{ steps.post.outputs.kick }}", red: "${{ steps.post.outputs.red }}" });
   assert.equal(j.env, undefined, "LAND_TOKEN is never job-scoped");
-  assert.equal(runsRepoCode(j), false);
   // The ruleset does not require a PR to be up to date (strict_required_status_checks_policy false, read
   // 2026-11-21), so two PRs gated on one tip could both arm: every arm, of every PR, runs in ONE queue.
   const a = LAND.jobs.arm, step = a.steps.find(s => s.id === "arm");
@@ -1392,7 +1550,7 @@ test("land.yml arm (finding 3): another armed, unmerged PR into the deploy branc
 test("#6055: the production arm rechecks whether this exact head is boarded before merging it alone", () => {
   const run = LAND.jobs.arm.steps.find(s => s.id === "arm").run;
   const entry = (number, sha, ref) => ({ number, head: { sha, ref, repo: { full_name: "o/r" } },
-    state: "open", base: { ref: DEPLOY_BRANCH }, draft: false, labels: [{ name: "land" }], auto_merge: null });
+    state: "open", base: { ref: DEPLOY_BRANCH, repo: { full_name: "o/r" } }, draft: false, labels: [{ name: "land" }], auto_merge: null });
   const car = entry(7, HEAD7, "fix/car"), sibling = entry(8, "d".repeat(40), "fix/sibling");
   const wrapper = { ...entry(99, TIP_B, "train/fold"), labels: [{ name: "land" }, { name: "train" }],
     body: `<!-- merge-train ${JSON.stringify({ base: TIP_A, cars: [car, sibling].map(p => ({
@@ -1488,18 +1646,17 @@ function postThenArm(postEnv = {}, armEnv = {}, files) {
 }
 
 function postFixture() {
-  const line = `= merge-gate passed — open=ok hold=ok plan=ok ci=ok config=ok raise=ok pr=#7 sha=${HEAD7} tip=${TIP_A}`;
+  const line = `= merge-gate passed — open=ok hold=ok plan=ok ci=ok config=ok raise=ok ci-proof=10:1:1 pr=#7 sha=${HEAD7} tip=${TIP_A}`;
   const env = { GH_TOKEN: "read-token", DISARM_TOKEN: "land-token", PRS: JSON.stringify([{ number: 7, head: HEAD7 }]), NOTASKED: "[]", DISARM: "[]",
     PAUSED: "false", AT: "2026-10-27T10:00:05Z", TRUSTED: JSON.stringify([{ number: 7, head: HEAD7, code: 0, line, tip: TIP_A }]),
-    NOW_TIP: TIP_A, FAKE_PR: pr7(), FAKE_RUNS: JSON.stringify({ workflow_runs: [{ path: ".github/workflows/ci.yml", check_suite_id: 1, event: "pull_request" }] }),
-    FAKE_CHECKS: JSON.stringify({ check_runs: [{ id: 1, app: { slug: "github-actions" }, check_suite: { id: 1 }, conclusion: "success" }] }) };
+    NOW_TIP: TIP_A, FAKE_PR: pr7(), FAKE_RUNS: postRuns(), FAKE_CHECKS: postChecks() };
   return { env, files: { "verdicts/7.json": JSON.stringify({ number: 7, head: HEAD7, code: 0, line, tip: TIP_A, out: "rows" }) } };
 }
 
 test("land.yml post: the pass-time CI re-read counts only the PR's own ci.yml run (pull_request; a bot/ ref's dispatch)", () => {
   const { env, files } = postFixture();
   const post = LAND.jobs.post.steps.find(s => s.id === "post");
-  const runs = (o) => JSON.stringify({ workflow_runs: [{ path: ".github/workflows/ci.yml", check_suite_id: 1, head_branch: "cursor/x", ...o }] });
+  const runs = (o, ref) => postRuns(o, ref);
   const withRef = (ref) => pr7({ head: { sha: HEAD7, ref } });
   const ok = runStep(post.run, { ...env, FAKE_PR: withRef("cursor/x"), FAKE_RUNS: runs({ event: "pull_request" }) }, files);
   assert.ok(ok.out.arm, ok.stdout + ok.stderr);
@@ -1508,8 +1665,35 @@ test("land.yml post: the pass-time CI re-read counts only the PR's own ci.yml ru
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.out.arm, "", `${event} on ${branch} (PR ref ${ref}) is not the PR's CI: never posted as a pass`);
   }
-  const bot = runStep(post.run, { ...env, FAKE_PR: withRef("bot/fold"), FAKE_RUNS: runs({ event: "workflow_dispatch", head_branch: "bot/fold" }) }, files);
+  const bot = runStep(post.run, { ...env, FAKE_PR: withRef("bot/fold"), FAKE_RUNS: runs({ event: "workflow_dispatch" }, "bot/fold") }, files);
   assert.ok(bot.out.arm, "the fold bot's dispatched CI on its own branch still counts");
+});
+
+test("land.yml post requires the current trusted CI proof even for a credited head", () => {
+  const { env, files } = postFixture();
+  const post = LAND.jobs.post.steps.find(s => s.id === "post");
+  const go = (overrides) => runStep(post.run, { ...env, ...overrides }, files);
+  const foreign = postRun({ pull_requests: [{ ...postSubject, number: 8 }] });
+  const replacement = postRun({ id: 11, check_suite_id: 2 });
+  const foreignGreen = go({ FAKE_RUNS: JSON.stringify({ workflow_runs: [foreign] }) });
+  const differentGreen = go({ FAKE_RUNS: JSON.stringify({ workflow_runs: [replacement] }),
+    FAKE_CHECKS: JSON.stringify({ check_runs: [workflowCheck(replacement)] }) });
+  assert.equal(foreignGreen.out.arm, "");
+  assert.equal(differentGreen.out.arm, "");
+
+  const prior = workflowRun(ciSubject(DEPLOY_BRANCH, "cursor/x", TIP_B), { id: 10, check_suite_id: 1 });
+  const trusted = JSON.parse(env.TRUSTED);
+  trusted[0].line = trusted[0].line.replace(" ci-proof=", ` credited=${TIP_B} ci-proof=`);
+  const credit = (current) => go({
+    TRUSTED: JSON.stringify(trusted),
+    FAKE_RUNS: JSON.stringify({ workflow_runs: current ? [prior, current] : [prior] }),
+    FAKE_CHECKS: JSON.stringify({ check_runs: [workflowCheck(prior, { id: 1 }),
+      ...(current ? [workflowCheck(current, { conclusion: "failure" })] : [])] }),
+  });
+  assert.ok(credit().out.arm, "the scoped prior proof can still be credited");
+  const red = credit(replacement);
+  assert.equal(red.out.arm, "", "red on the current head vetoes the credited success");
+  assert.deepEqual(JSON.parse(red.out.retry), [{ number: 7, head: HEAD7 }]);
 });
 
 test("land.yml post (finding 8): every `= merge-gate error, will retry` path hands the PR to retry", () => {
@@ -1709,6 +1893,51 @@ test("land.yml combined outputs: retries survive a skipped or failed arm and sta
     "the retry still reaches the API despite failed arm");
 });
 
+test("#9833: live destination checks block gate success and both arm paths", () => {
+  const { env, files } = postFixture();
+  const arm = { NOW_TIP: TIP_A, FAKE_PR: pr7() };
+  const wrongRef = pr7({ base: { ref: "other", repo: { full_name: "o/r" } } });
+  const wrongRepo = pr7({ base: { ref: DEPLOY_BRANCH, repo: { full_name: "else/r" } } });
+  const merges = (result) => result.calls.filter((c) => c.startsWith("gh pr merge "));
+  for (const off of [wrongRef, wrongRepo, pr7({ base: { ref: DEPLOY_BRANCH } })]) {
+    const beforePost = postThenArm({ ...env, FAKE_DESTINATION: off }, arm, files);
+    assert.equal(beforePost.arm, null);
+    assert.match(beforePost.post.stdout, /deploy destination changed or unreadable/);
+    assert.equal(beforePost.post.calls.some((c) => c.includes(" --method POST ") && c.includes("/statuses/")), false);
+    assert.deepEqual(merges(postThenArm(env, { ...arm, FAKE_PR: off }, files).arm), []);
+    const afterQueue = postThenArm(env, { ...arm, FAKE_DESTINATION: off }, files);
+    assert.deepEqual(merges(afterQueue.arm), []);
+    assert.match(afterQueue.arm.stdout, /deploy destination changed or unreadable/);
+  }
+  const clean = postThenArm(env, { ...arm, GH_CLEAN_PATH: "true", GH_MERGE_RC: "1",
+    GH_MERGE_STDERR: "Pull request is in clean status (enablePullRequestAutoMerge)", FAKE_DESTINATION_AFTER: wrongRef }, files);
+  assert.deepEqual(merges(clean.arm), [`gh pr merge 7 --repo o/r --auto --merge --match-head-commit ${HEAD7}`]);
+  assert.match(clean.arm.stdout, /deploy destination changed or unreadable/);
+});
+
+test("#9833: arm rechecks the wrapper's cars with the live queue", () => {
+  const run = LAND.jobs.arm.steps.find((s) => s.id === "arm").run;
+  const valid = JSON.parse(pr7());
+  const sibling = { ...valid, number: 8, head: { sha: TIP_B, ref: "fix/sibling" } };
+  const body = `<!-- merge-train ${JSON.stringify({ base: TIP_A, cars: [{ pr: 8, head: TIP_B }] })} -->`;
+  const wrapper = { ...valid, head: { ...valid.head, ref: "train/fold" }, labels: [{ name: "land" }, { name: "train" }], body };
+  const go = (car, inventory) => runStep(run, { ARM: JSON.stringify({ number: 7, head: HEAD7, tip: TIP_A }),
+    NOW_TIP: TIP_A, FAKE_STATUSES: OWN_GATE, FAKE_PR: JSON.stringify(wrapper), FAKE_PRS: JSON.stringify({ 7: wrapper, 8: car }),
+    FAKE_ARM_BOARD: JSON.stringify(inventory) });
+  const off = { ...sibling, base: { ...sibling.base, ref: "other" } };
+  for (const car of [off, { ...off, state: "closed", merged_at: "2026-12-10T00:00:00Z" }]) {
+    const r = go(car, [wrapper]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /car #8 no longer matches this train/);
+    assert.equal(r.calls.some((c) => c.startsWith("gh pr merge ")), false);
+  }
+  for (const [car, inventory] of [[sibling, [wrapper, sibling]], [{ ...sibling, state: "closed", merged_at: "2026-12-10T00:00:00Z" }, [wrapper]]]) {
+    const r = go(car, inventory);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.calls.filter((c) => c.startsWith("gh pr merge ")).length, 1);
+  }
+});
+
 test("land.yml arm: a tip that moved is the ONLY skip handed to retry; any other veto is not", () => {
   const run = LAND.jobs.arm.steps.find((s) => s.id === "arm").run;
   const ARM = JSON.stringify({ number: 7, head: HEAD7, tip: TIP_A });
@@ -1810,7 +2039,8 @@ test("land.yml arm: clean-status auto-merge refusal re-checks vetoes and tip, th
   assert.equal(merges[0], `gh pr merge 7 --repo o/r --auto --merge --match-head-commit ${HEAD7}`);
   assert.equal(merges[1], `gh pr merge 7 --repo o/r --merge --match-head-commit ${HEAD7}`);
   assert.equal(r.calls.filter((c) => c.includes("/branches/")).length, 2, "re-reads deploy tip");
-  assert.equal(r.calls.filter((c) => c.includes("/pulls/7")).length, 2, "re-reads PR vetoes");
+  assert.equal(r.calls.filter((c) => c.includes("/pulls/7") && !c.includes(" --jq .base")).length, 2, "re-reads PR vetoes");
+  assert.equal(r.calls.filter((c) => c.includes("/pulls/7 --jq .base")).length, 2, "checks deployment destination before each merge attempt");
   assert.equal(r.summary, `merged #7 @ ${HEAD7.slice(0, 12)} onto ${TIP_A.slice(0, 12)} with LAND_TOKEN (PR was already CLEAN; auto-merge refused)\n`);
   r = go({ NOW_TIP_CLEAN: TIP_B });
   assert.equal(r.status, 0, r.stderr);
@@ -1858,12 +2088,12 @@ test("land.yml post (STALE TIP): success only onto the tip the gate measured; a 
   const ok0 = run.indexOf("0) #");
   assert.ok(ok0 > 0 && run.indexOf(`branches/$DEPLOY_BRANCH`, ok0) > ok0 && run.indexOf(`branches/$DEPLOY_BRANCH`, ok0) < run.indexOf("write_gate \"$head\" completed success", ok0),
     "the deploy tip is read after the verdict and before the success write");
-  const line = `= merge-gate passed — open=ok hold=ok plan=ok ci=ok config=ok raise=ok pr=#7 sha=${HEAD7} tip=${TIP_A}`;
+  const line = `= merge-gate passed — open=ok hold=ok plan=ok ci=ok config=ok raise=ok ci-proof=10:1:1 pr=#7 sha=${HEAD7} tip=${TIP_A}`;
   const verdict = (code = 0) => ({ "verdicts/7.json": JSON.stringify({ number: 7, head: HEAD7, code, line, tip: TIP_A, out: "rows" }) });
   const env = (o = {}) => ({ GH_TOKEN: "t", DISARM_TOKEN: "lt", PRS: JSON.stringify([{ number: 7, head: HEAD7 }]), NOTASKED: "[]", DISARM: "[]",
     PAUSED: "false", AT: "2026-10-27T10:00:05Z", TRUSTED: JSON.stringify([{ number: 7, head: HEAD7, code: 0, line, tip: TIP_A }]),
-    FAKE_PR: pr7(), FAKE_RUNS: JSON.stringify({ workflow_runs: [{ path: ".github/workflows/ci.yml", check_suite_id: 1, event: "pull_request" }] }),
-    FAKE_CHECKS: JSON.stringify({ check_runs: [{ id: 1, app: { slug: "github-actions" }, check_suite: { id: 1 }, conclusion: "success" }] }), ...o });
+    FAKE_PR: pr7(), FAKE_RUNS: postRuns(),
+    FAKE_CHECKS: postChecks(), ...o });
   const bodies = (r) => r.calls.filter((c) => c.startsWith("body ")).map((c) => JSON.parse(c.slice(5)));
   const disarmed = (r) => r.calls.some((c) => c === "gh pr merge 7 --repo o/r --disable-auto");
   const armed = pr7({ auto_merge: { merge_method: "merge" } });
@@ -2441,6 +2671,8 @@ test("land.yml edited: only a BODY edit on a `land` PR re-gates; a title edit ru
   const prt = (action, changes, labels = ["land"]) => ({ event_name: "pull_request_target", run_id: 99,
     event: { action, changes, pull_request: { number: 7, labels: labels.map((name) => ({ name })) } } });
   assert.ok(ghExpr(LAND.jobs.resolve.if, prt("edited", { body: { from: "x" } })), "a body edit re-gates");
+  const retarget = prt("edited", { base: { ref: { from: "old" } } });
+  assert.ok(ghExpr(LAND.jobs.resolve.if, retarget), "a base edit re-gates independently of the body");
   assert.ok(!ghExpr(LAND.jobs.resolve.if, prt("edited", { title: { from: "x" } })), "a title edit does not");
   assert.ok(!ghExpr(LAND.jobs.resolve.if, prt("edited", { body: { from: "x" } }, [])), "a PR without `land` is not re-gated by an edit");
   const group = (github) => ghExpr(LAND.concurrency.group, github);
@@ -2448,6 +2680,7 @@ test("land.yml edited: only a BODY edit on a `land` PR re-gates; a title edit ru
   assert.equal(group(prt("edited", { title: { from: "x" } })), "land-edit-99", "a title edit never cancels the PR's evaluation");
   assert.equal(group(prt("edited", { body: { from: "x" } })), "land-edit-99", "a body edit neither cancels nor replaces the PR's land-<n> run");
   assert.equal(group(prt("synchronize", undefined)), "land-7", "a push still cancels the PR's in-flight evaluation");
+  assert.equal(group(retarget), "land-7", "a destination edit invalidates the in-flight evaluation");
   assert.equal(ghExpr(LAND.concurrency.group, { event_name: "schedule", run_id: 4, event: {} }), "land-train-run", "#9184 row 5: the cron shares the push's train-run group");
 });
 
@@ -2737,6 +2970,8 @@ test("ci retry: a CI that went green only on a re-run after a failed job fails t
   // evaluate: the green CI check-run's suite is a re-run with a failed first attempt.
   const f = fakes();
   f.runs[0].id = 900; f.runs[0].run_attempt = 2;
+  f.checks[1] = workflowCheck(f.runs[0]);
+  jobs[2] = [{ id: 2, run_id: 900, run_attempt: 2, head_sha: HEAD, check_run_url: "https://api.github.com/repos/o/r/check-runs/2" }];
   jobs[1] = [{ name: "Structural guards", conclusion: "failure" }];
   const rq = (p) => (p.startsWith("actions/runs/900/attempts/") ? req(p) : f.deps.request(p));
   assert.deepEqual(ROWS.filter((k) => !evaluate({ pr: 7, ...f.deps, request: rq }).rows[k].ok), ["ci", "retest"]);
@@ -2805,6 +3040,34 @@ test("ci retry: DERIVED_CI_JOBS names ci.yml's own jobs, steps and early-exit st
   assert.deepEqual(other.map((s) => s.name), [], "no other step shares the early-exit name");
 });
 
+const TEST_GROUPS_PATH = "tests/groups.json";
+
+function runnerGroupApi(texts, own = []) {
+  const blobs = new Map();
+  const trees = new Map([...texts.keys()].map((ref, i) => {
+    const oid = i.toString(16).padStart(40, "f");
+    blobs.set(oid, ref);
+    return [ref, { truncated: false, tree: [
+      ...own.map(({ filename }) => ({ path: filename, mode: "100644" })),
+      { path: TEST_GROUPS_PATH, type: "blob", mode: "100644", sha: oid },
+    ] }];
+  }));
+  const request = (p) => {
+    if (p.startsWith("git/trees/")) return { json: trees.get(p.split("/").at(-1).split("?")[0]) };
+    if (p.startsWith("git/blobs/")) {
+      const oid = p.split("/").at(-1);
+      const text = texts.get(blobs.get(oid));
+      return text == null ? { error: "HTTP 404" } : { json: { sha: oid, encoding: "base64", content: Buffer.from(text).toString("base64") } };
+    }
+    // GitHub Contents can return the target's JSON even when the path is a symlink.
+    if (p.startsWith(`contents/${TEST_GROUPS_PATH}?ref=`)) {
+      const text = texts.get(p.split("=")[1]);
+      return text == null ? { error: "HTTP 404" } : { json: { encoding: "base64", content: Buffer.from(text).toString("base64") } };
+    }
+  };
+  return { request, trees };
+}
+
 test("config: a package.json diff that is only the generated test file lists is not a config edit; any other package.json edit is", async () => {
   const { renderPkg } = await import("../../tools/gen/gen-test-groups.mjs");
   const groups = (files, extra = {}) => JSON.stringify({ groups: { "test:a": { kind: "node", files }, "test:c": { kind: "command", cmd: "node x.mjs" }, ...extra } });
@@ -2835,10 +3098,11 @@ test("config: a package.json diff that is only the generated test file lists is 
   const f = fakes();
   f.files.push({ filename: "package.json" }, { filename: "tests/groups.json" });
   const b64 = (t) => ({ json: { encoding: "base64", content: Buffer.from(t).toString("base64") } });
-  const at = { [`contents/package.json?ref=${"m".repeat(40)}`]: b64(basePkg), [`contents/package.json?ref=${HEAD}`]: b64(headPkg),
-    [`contents/tests/groups.json?ref=${"m".repeat(40)}`]: b64(baseGroups), [`contents/tests/groups.json?ref=${HEAD}`]: b64(headGroups) };
-  const rq = (pkgAtHead) => (p) => p.startsWith("compare/deploy-x...") ? { json: { merge_base_commit: { sha: "m".repeat(40) } } }
-    : p === `contents/package.json?ref=${HEAD}` ? b64(pkgAtHead) : at[p] || f.deps.request(p);
+  const mb = sha("e");
+  const groupsApi = runnerGroupApi(new Map([[mb, baseGroups], [HEAD, headGroups]]));
+  const rq = (pkgAtHead) => (p) => p.startsWith("compare/deploy-x...") ? { json: { merge_base_commit: { sha: mb } } }
+    : p === `contents/package.json?ref=${HEAD}` ? b64(pkgAtHead)
+      : p === `contents/package.json?ref=${mb}` ? b64(basePkg) : groupsApi.request(p) || f.deps.request(p);
   const ok = evaluate({ pr: 7, ...f.deps, request: rq(headPkg) });
   assert.equal(ok.rows.config.ok, true, ok.rows.config.evidence);
   assert.equal(ok.rows.config.evidence.endsWith("; package.json changes only generated test file lists (test:a)"), true);
@@ -2846,6 +3110,147 @@ test("config: a package.json diff that is only the generated test file lists is 
   assert.equal(bad.rows.config.evidence, "needs config-ok from brycejmurrin: the diff edits package.json; package.json counted as a config edit: package.json carries edits the test-groups generator does not reproduce");
   const noMb = evaluate({ pr: 7, ...f.deps, request: (p) => (p.startsWith("compare/") ? { error: "HTTP 404" } : rq(headPkg)(p)) });
   assert.equal(noMb.rows.config.ok, false, "an unreadable merge base fails closed");
+  f.files.pop();
+  groupsApi.trees.get(mb).tree[0].mode = "120000";
+  const unproved = evaluate({ pr: 7, ...f.deps, trusted: true, request: rq(headPkg) }).rows.config;
+  assert.deepEqual(unproved, {
+    ok: false,
+    evidence: "needs config-ok from brycejmurrin: the diff edits package.json; package.json counted as a config edit: tests/groups.json at eeeeeeee is not a unique regular blob",
+  }, "a generated wrapper does not earn the exemption from dereferenced group content");
+});
+
+function runnerPolicyFixture({ baseGroups, headGroups, oldGroups, newBaseGroups = baseGroups, own = [] }) {
+  const f = fakes();
+  const old = sha("b"), oldBase = sha("c"), currentBase = sha("d");
+  const groupRow = { filename: TEST_GROUPS_PATH, status: "modified" };
+  const beforeFiles = [...own, groupRow];
+  const currentFiles = [...own, groupRow];
+  f.files.push(...currentFiles);
+  const texts = new Map([[oldBase, baseGroups], [currentBase, newBaseGroups], [old, oldGroups], [HEAD, headGroups]]);
+  const groupsApi = runnerGroupApi(texts, own);
+  const request = (p) => {
+    if (p === `compare/deploy-x...${old}`) return { json: { files: beforeFiles, merge_base_commit: { sha: oldBase } } };
+    if (p === `compare/deploy-x...${HEAD}`) return { json: { files: currentFiles, merge_base_commit: { sha: currentBase } } };
+    return groupsApi.request(p) || f.deps.request(p);
+  };
+  const config = () => evaluate({ pr: 7, ...f.deps, trusted: true, request }).rows.config;
+  const approve = () => {
+    f.pull.labels.push({ name: "config-ok" });
+    f.events.push(ev("config-ok", "2026-11-03T10:00:00Z", { app: APP }));
+  };
+  const laterPush = () => {
+    f.prRuns[0].created_at = "2026-11-03T11:00:00Z";
+    f.prRuns.push({ head_sha: old, created_at: "2026-11-03T09:00:00Z", pull_requests: [{ number: 7 }] });
+  };
+  return { config, approve, laterPush, currentFiles, files: f.files, texts, trees: groupsApi.trees, old, oldBase, currentBase };
+}
+
+const groupText = (flags = ["--test-concurrency=1"], files = ["tests/unit/badges.test.mjs"]) =>
+  JSON.stringify({ toolingFast: files, groups: { "test:a": { kind: "node", flags, files } } });
+
+test("trusted config: groups-only flags require routine approval even with byte-identical package wrappers", async () => {
+  const { renderPkg } = await import("../../tools/gen/gen-test-groups.mjs");
+  const baseGroups = groupText();
+  const headGroups = groupText(["--test-concurrency=2"]);
+  const basePkg = renderPkg(JSON.parse(baseGroups), '{"scripts":{"test:a":""}}');
+  assert.equal(renderPkg(JSON.parse(headGroups), basePkg), basePkg);
+  const f = runnerPolicyFixture({ baseGroups, headGroups });
+  assert.deepEqual(f.config(), {
+    ok: false,
+    evidence: "needs config-ok from brycejmurrin: the diff edits tests/groups.json; runner policy changed (test:a flags)",
+  });
+  f.approve();
+  const approved = f.config();
+  assert.deepEqual([approved.ok, approved.evidence.split(" at ")[0]], [
+    true, "config-ok by agent (claude app), routine paths only (brycejmurrin via app claude)",
+  ]);
+  f.texts.set(HEAD, "{");
+  const malformed = f.config();
+  assert.deepEqual([malformed.ok, malformed.pending, malformed.evidence.split(":")[0]],
+    [false, true, "tests/groups.json runner policy unreadable"], "a fresh label cannot cover unreadable policy");
+  f.texts.set(HEAD, headGroups);
+  f.texts.delete(f.currentBase);
+  assert.equal(f.config().pending, true, "a missing merge-base blob requires evidence");
+  const registration = runnerPolicyFixture({ baseGroups, headGroups: groupText(undefined, ["tests/unit/season-cal.test.mjs"]) });
+  assert.equal(registration.config().ok, true, "ordinary file-list changes need no config label");
+});
+
+test("trusted config: runner policy approval binds to the PR's own delta at each head", () => {
+  const baseGroups = groupText();
+  const approvedFlags = ["--test-concurrency=2"];
+  const approvedGroups = groupText(approvedFlags);
+  const laterGroups = groupText(approvedFlags, ["tests/unit/badges.test.mjs", "tests/unit/season-cal.test.mjs"]);
+  const f = runnerPolicyFixture({ baseGroups, oldGroups: approvedGroups, headGroups: laterGroups });
+  f.approve();
+  f.laterPush();
+  assert.equal(f.config().ok, true, "ordinary file registration preserves the approval");
+  const oldTree = f.trees.get(f.old);
+  oldTree.tree[0].mode = "120000";
+  assert.deepEqual([f.config().ok, f.config().pending], [false, true], "approval cannot bind to dereferenced label-time policy");
+  oldTree.tree[0].mode = "100644";
+  const tipAddsIsolation = (text) => JSON.stringify({ ...JSON.parse(text), isolatedFiles: ["tests/unit/badges.test.mjs"] });
+  f.texts.set(f.currentBase, tipAddsIsolation(baseGroups));
+  f.texts.set(HEAD, tipAddsIsolation(laterGroups));
+  assert.equal(f.config().ok, true, "nonoverlapping upstream runner policy does not change the PR delta");
+  f.texts.set(HEAD, tipAddsIsolation(groupText(["--test-concurrency=3"])));
+  const stale = (verdict) => [verdict.ok, verdict.evidence.split("; ")[0]];
+  const freshRequired = [false, "needs a fresh config-ok: a push changing the PR's own config path diff (tests/groups.json"];
+  assert.deepEqual(stale(f.config()), freshRequired);
+  f.texts.delete(f.old);
+  assert.equal(f.config().pending, true, "an unreadable label-time head is not an approval");
+
+  const own = [{ filename: "tools/ci/pr-board.mjs", status: "modified", sha: "x", changes: 1, patch: "@@ -1 +1 @@\n-a\n+b" }];
+  const mixed = runnerPolicyFixture({ baseGroups, oldGroups: approvedGroups, headGroups: baseGroups, own });
+  mixed.currentFiles.pop();
+  mixed.files.pop();
+  mixed.approve();
+  mixed.laterPush();
+  assert.deepEqual(stale(mixed.config()), freshRequired, "dropping the policy from a mixed diff changes the approved config delta");
+});
+
+test("trusted config: runner policy requires a unique regular blob at the head and merge base", () => {
+  const baseGroups = groupText();
+  const headGroups = groupText(undefined, ["tests/unit/season-cal.test.mjs"]);
+  const cases = [
+    ["currentBase", (tree) => { tree.tree[0].mode = "120000"; }, "tests/groups.json at dddddddd is not a unique regular blob"],
+    ["head", (tree) => { tree.tree[0].mode = "120000"; }, "tests/groups.json at aaaaaaaa is not a unique regular blob"],
+    ["head", (tree) => { Object.assign(tree.tree[0], { mode: "160000", type: "commit" }); }, "tests/groups.json at aaaaaaaa is not a unique regular blob"],
+    ["head", (tree) => { tree.tree.push({ ...tree.tree[0] }); }, "tests/groups.json at aaaaaaaa is not a unique regular blob"],
+    ["head", (tree) => { tree.tree.pop(); }, "tests/groups.json at aaaaaaaa is not a unique regular blob"],
+    ["head", (tree) => { tree.truncated = true; }, "tree aaaaaaaa is unreadable or truncated"],
+  ];
+  for (const [side, mutate, evidence] of cases) {
+    const f = runnerPolicyFixture({ baseGroups, headGroups });
+    mutate(f.trees.get(side === "head" ? HEAD : f.currentBase));
+    assert.deepEqual(f.config(), { ok: false, pending: true, evidence });
+  }
+  const valid = runnerPolicyFixture({ baseGroups, headGroups });
+  valid.trees.get(HEAD).tree[0].mode = "100755";
+  assert.equal(valid.config().ok, true, "both regular blob modes can carry ordinary file registration");
+});
+
+test("trusted config: runner policy includes kinds, commands, unions and isolation", () => {
+  const base = { groups: {
+    "test:a": { kind: "node", files: ["tests/unit/badges.test.mjs"] },
+    "test:b": { kind: "browser", files: ["tests/specs/gamepad.spec.js"] },
+    "test:c": { kind: "command", cmd: "node tools/ci/pr-board.mjs" },
+  } };
+  const mutations = [
+    [["test:a kind"], (d) => { d.groups["test:a"].kind = "browser"; }],
+    [["test:c command"], (d) => { d.groups["test:c"].cmd = "node tools/ci/pr-line.mjs"; }],
+    [["test:a union member test:new", "test:new kind"], (d) => { d.groups["test:a"].union = ["test:new"]; d.groups["test:new"] = { kind: "node", files: ["tests/unit/season-cal.test.mjs"] }; }],
+    [["isolation of tests/unit/badges.test.mjs"], (d) => { d.isolatedFiles = ["tests/unit/badges.test.mjs"]; }],
+    [["test:b kind"], (d) => { delete d.groups["test:b"]; }],
+  ];
+  for (const [fields, mutate] of mutations) {
+    const head = structuredClone(base);
+    mutate(head);
+    const f = runnerPolicyFixture({ baseGroups: JSON.stringify(base), headGroups: JSON.stringify(head) });
+    assert.deepEqual(f.config(), {
+      ok: false,
+      evidence: `needs config-ok from brycejmurrin: the diff edits tests/groups.json; runner policy changed (${fields.join(", ")})`,
+    });
+  }
 });
 
 // ---- #5425: the `base` row — merges wait while the deploy tip is red on code --------------------------------------
@@ -3723,10 +4128,19 @@ test("land.yml arm (#6711, train #6702): an empty 2xx body on a first read is re
   }
 });
 
+function retryTrainFixture() {
+  const member = { ...JSON.parse(pr7()), number: 6690, head: { sha: TIP_B, ref: "fix/member" } };
+  const body = `<!-- merge-train ${JSON.stringify({ base: TIP_A, cars: [{ pr: member.number, head: member.head.sha }] })} -->`;
+  return {
+    FAKE_PR: pr7({ head: { sha: HEAD7, ref: "train/20261125T2140-6690" }, labels: [{ name: "land" }, { name: "train" }], body }),
+    FAKE_ARM_BOARD: JSON.stringify([member]),
+  };
+}
+
 test("land.yml arm (#6711): a train whose arm fails is handed to retry, and the re-gated pass arms it; a non-train failure is not", () => {
   const run = LAND.jobs.arm.steps.find((s) => s.id === "arm").run;
-  const train = pr7({ head: { sha: HEAD7, ref: "train/20261125T2140-6690-6695" }, labels: [{ name: "land" }, { name: "train" }] });
-  const go = (extra = {}) => runStep(run, { ARM: JSON.stringify({ number: 7, head: HEAD7, tip: TIP_A }), FAKE_PR: train, NOW_TIP: TIP_A, LAND_TOKEN: "lt", GITHUB_TOKEN: "t", FAKE_STATUSES: OWN_GATE, ...extra });
+  const train = retryTrainFixture();
+  const go = (extra = {}) => runStep(run, { ARM: JSON.stringify({ number: 7, head: HEAD7, tip: TIP_A }), ...train, NOW_TIP: TIP_A, LAND_TOKEN: "lt", GITHUB_TOKEN: "t", FAKE_STATUSES: OWN_GATE, ...extra });
   const armed = (r) => r.calls.some((c) => c.includes(`pr merge 7 --repo o/r --auto --merge --match-head-commit ${HEAD7}`));
   // #6797 row 1: an infra failure (a 5xx merge answer); a deterministic refusal is final (the row-1 test).
   const failed = go({ GH_MERGE_RC: "17", GH_MERGE_STDERR: "GraphQL: Something went wrong (HTTP 502)" });
@@ -3762,9 +4176,9 @@ test("land.yml arm (#6711): a train whose arm fails is handed to retry, and the 
 
 test("land.yml arm (#6797 row 1): a train's failed arm is re-gated only on a read or infra failure; a refusal or a pause is final", () => {
   const run = LAND.jobs.arm.steps.find((s) => s.id === "arm").run;
-  const train = pr7({ head: { sha: HEAD7, ref: "train/20261125T2140-6690-6695" }, labels: [{ name: "land" }, { name: "train" }] });
+  const train = retryTrainFixture();
   const baseModified = "GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)";
-  const go = (extra = {}) => runStep(run, { ARM: JSON.stringify({ number: 7, head: HEAD7, tip: TIP_A }), FAKE_PR: train, NOW_TIP: TIP_A,
+  const go = (extra = {}) => runStep(run, { ARM: JSON.stringify({ number: 7, head: HEAD7, tip: TIP_A }), ...train, NOW_TIP: TIP_A,
     LAND_TOKEN: "lt", GITHUB_TOKEN: "t", FAKE_STATUSES: OWN_GATE, ATTEMPT: "0", GH_MERGE_RC: "17", ...extra });
   const merges = (r) => r.calls.filter((c) => c.includes(" pr merge ")).length;
   // Final: the merge-pause set after the refusal (the owner's own pause), a deterministic merge refusal, a veto that
@@ -3863,7 +4277,7 @@ test("land.yml post (#6045): a `ci=WAIT` posted after CI finished is re-gated at
   const { env, files } = postFixture();
   const waitLine = (rows) => `= merge-gate waiting — open=ok hold=ok plan=ok ${rows} config=ok raise=ok pr=#7 sha=${HEAD7} tip=${TIP_A}`;
   const go = (line, checks, overrides = {}) => runStep(run, { ...env, TRUSTED: JSON.stringify([{ number: 7, head: HEAD7, code: 3, line, tip: TIP_A }]),
-    FAKE_CHECKS: JSON.stringify({ check_runs: [{ id: 1, app: { slug: "github-actions" }, check_suite: { id: 1 }, ...checks }] }), ...overrides }, files);
+    FAKE_CHECKS: postChecks(checks), ...overrides }, files);
   const states = (r) => r.calls.filter((c) => c.startsWith("body ")).map((c) => JSON.parse(c.slice(5)).state);
   // #6040 (2026-11-21): the run read CI at 00:11, CI finished 00:20:25, the run posted ci=WAIT at 00:23:05.
   let r = go(waitLine("ci=WAIT base=ok"), { status: "completed", conclusion: "success" });
@@ -3885,7 +4299,7 @@ test("land.yml post (#6045): a `ci=WAIT` posted after CI finished is re-gated at
   ]) {
     const r = go(waitLine("ci=WAIT base=ok"), { status: "completed", conclusion: "success" }, {
       FAKE_PR: pr7({ head: { sha: HEAD7, ref } }),
-      FAKE_RUNS: JSON.stringify({ workflow_runs: [{ path: ".github/workflows/ci.yml", check_suite_id: 1, event, head_branch: branch }] }),
+      FAKE_RUNS: postRuns({ event }, branch),
     });
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(JSON.parse(r.out.retry), shouldRetry ? [{ number: 7, head: HEAD7 }] : [], `${event} on ${branch} for ${ref}`);
@@ -3979,7 +4393,7 @@ test("D-045 evaluate: a missing head CI takes the credit and the retest runs aga
   assert.ok(evaluate({ pr: 7, ...f.deps, credit, trusted: true }).ok, "the trusted rows credit too (land.yml post re-reads the credited head's CI)");
   const none = evaluate({ pr: 7, ...f.deps, credit: () => ({ none: "x is not a two-parent merge" }) });
   assert.deepEqual([none.waiting, none.rows.ci.credited], [true, undefined], "no credit: the row still waits for the head's own CI");
-  f.checks.push({ id: 2, name: "CI", app: GHA, status: "completed", conclusion: "failure", check_suite: { id: 50 } });
+  f.checks.push(workflowCheck(f.runs[0], { conclusion: "failure" }));
   asked.length = 0;
   assert.deepEqual(ROWS.filter((k) => !evaluate({ pr: 7, ...f.deps, credit }).rows[k].ok), ["ci", "retest"]);
   assert.deepEqual(asked, [], "a finished red CI on the head is evidence: no credit is asked");
@@ -4142,7 +4556,7 @@ test("land.yml post (trains as default): a passing PR waits pending for the open
   // Exemptions and non-trains: each arms exactly as before.
   armed(go({ FAKE_ARM_BOARD: "[]" }), "no train open and no readable CI completion time: arms, as before (#7047 pins the train-first lane)");
   armed(go({ FAKE_ARM_BOARD: "not json" }), "an unreadable train list waits nothing; arm re-checks the queue");
-  armed(go({ FAKE_ARM_BOARD: JSON.stringify([trainPR(), { ...trainPR({ number: 7 }) }]), FAKE_PR: pr7({ head: { sha: HEAD7, ref: "train/20261125-1800" } }) }), "the train PR itself");
+  armed(go({ FAKE_ARM_BOARD: JSON.stringify([trainPR(), { ...trainPR({ number: 7 }) }]), FAKE_PR: pr7({ head: { sha: HEAD7, ref: "train/20261125-1800" } }), FAKE_RUNS: postRuns({}, "train/20261125-1800") }), "the train PR itself");
   const fixer = { ...env, TRUSTED: JSON.stringify([{ ...JSON.parse(env.TRUSTED)[0], fixer: true }]) };
   armed(go({ FAKE_ARM_BOARD: JSON.stringify([trainPR()]) }, fixer), "the red-tip fixer (trusted-rows fixer) still goes solo");
   for (const [why, t] of [["held train", trainPR({ labels: [{ name: "land" }, { name: "train" }, { name: "hold" }] })], ["draft train", trainPR({ draft: true })],
@@ -4157,7 +4571,7 @@ test("#7047 arm cases: the fixer arms; no train open boards the next train and k
   const { env, files } = postFixture();
   const post = LAND.jobs.post.steps.find(s => s.id === "post");
   const iso = (minAgo) => new Date(Date.now() - minAgo * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
-  const checks = (minAgo) => JSON.stringify({ check_runs: [{ id: 1, app: { slug: "github-actions" }, check_suite: { id: 1 }, conclusion: "success", completed_at: iso(minAgo) }] });
+  const checks = (minAgo) => postChecks({ completed_at: iso(minAgo) });
   const closedTrain = (minAgo, o = {}) => ({ number: 6671, state: "closed", draft: false, closed_at: iso(minAgo), head: { sha: TIP_B, ref: "train/20261125-1734", repo: { full_name: "o/r" } },
     labels: [{ name: "land" }, { name: "train" }], ...o });
   // The head's `gate` statuses, newest first; waited(m) is a "no train open" post m minutes ago (this run's own URL,
@@ -4208,7 +4622,7 @@ test("#7047 arm cases: the fixer arms; no train open boards the next train and k
   // 3. the fixer and a train PR never wait.
   const fixer = { ...env, TRUSTED: JSON.stringify([{ ...JSON.parse(env.TRUSTED)[0], fixer: true }]) };
   assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(5) }, fixer)), ["success", true, "false"], "fixer: arms alone");
-  assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(5), FAKE_PR: pr7({ head: { sha: HEAD7, ref: "train/20261125-1800" } }) })), ["success", true, "false"], "a train PR itself");
+  assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(5), FAKE_PR: pr7({ head: { sha: HEAD7, ref: "train/20261125-1800" } }), FAKE_RUNS: postRuns({}, "train/20261125-1800") })), ["success", true, "false"], "a train PR itself");
   // A train in flight still wins (#6686): the PR waits for that train and kicks nothing.
   assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(5), FAKE_ARM_BOARD: JSON.stringify([trainPR()]) })), ["pending", false, "false"], "train in flight: boards it, no kick");
 });
@@ -4763,6 +5177,7 @@ test("D-061: a run whose selected legs were deferred to the train lands the PR o
   f.ciJobs[0].name = "ci / Selected specs (verdict)";
   assert.equal(evaluate({ pr: 7, ...f.deps }).rows.ci.deferred, true, "a called run's `ci / ` prefix is the same job");
   f.pull.head.ref = "train/20261204T0500-7";
+  f.runs[0].head_branch = f.pull.head.ref;
   const train = evaluate({ pr: 7, ...f.deps, trainCheck: () => ({ ok: true, evidence: "fake fold" }) });
   assert.equal(train.error, undefined, String(train.error));
   assert.equal(train.rows.ci.deferred, undefined, "a train head is never read for a deferral");

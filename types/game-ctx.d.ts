@@ -220,7 +220,7 @@ interface TestInput { steer: number; throttle: boolean; brake: boolean; }
 interface WeatherArc { from: string; to: string; t: number; dur: number; seq: unknown; cell?: { c0: number; h: number; v: number; life: number; total: number } | null; sectors?: Array<{ sector: number; wet: number; raining: boolean }> | null; where?: number[] | null; }
 
 /** An ACTIVE AERO activation zone, in arc metres. Owner: js/physics/aero-zones.js. */
-interface AeroZone { start: number; end: number; len: number; }
+interface AeroZone { start: number; end: number; len: number; normalGripOnly?: boolean; }
 
 /** A pooled centreline sample (position, tangent, right, half-width). */
 interface TrackSample { p: Vec3; t: Vec3; r: Vec3; hw: number; }
@@ -618,7 +618,7 @@ interface GameCtx {
   raceAeroMode: AeroMode;
   readonly aeroZones: AeroZone[];
   readonly aeroZoneAt: (s: number) => AeroZone | null;
-  /** Metres to the next zone; 0 inside one, Infinity on a circuit with none. */
+  /** Metres to the next eligible zone, 0 inside one, Infinity when none is eligible. */
   readonly aeroZoneAhead: (s: number) => number;
 
   // ── Player settings persisted through store ───────────────────────────────
@@ -658,8 +658,8 @@ interface GameCtx {
   readonly openRaceSettings: (from?: string) => void;
   /** Open #season-setup (the calendar + weekend format editor). */
   readonly openSeasonSetup: () => void;
-  /** Rebuild #select — season-ui.js calls it after APPLY changes the calendar. */
-  readonly buildSelect: () => void;
+  /** Rebuild #select. A staged ID starts a fresh picker and pins that circuit until the player chooses. */
+  readonly buildSelect: (opts?: { inPlace?: boolean; refreshToolbar?: boolean; stagedTrackId?: string | null }) => void;
   /** The read-only qualifying model for the CURRENT track (__apex.qualiSim). */
   readonly qualiSim: (playerTime?: number) => QualiRow[] | null;
   /** Drop the in-memory qualifying classification (the persist stays), for a

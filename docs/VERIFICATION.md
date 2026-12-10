@@ -60,7 +60,20 @@ When a local `--changed` run widens, it starts the selected documentation and fi
 
 While a background floor runs, `node tools/ci/tooling-fast.mjs --last` shows its latest progress, including active test files and completed and failed counts. The waiter still uses the terminal verdict.
 
-After a passing floor, set `APEX_FLOOR_GUARD_LOG` on `git commit` to the `artifacts/logs/verification-<id>.log` named by the source receipt. Use the log path without the `.receipt.json` suffix. Pre-commit checks the receipt after ratchet processing. It reuses complete guard results from the same Node runtime and staged tree for ten minutes, and runs the guards normally if the receipt misses.
+A green local `--changed` floor seeds the pre-commit guard cache automatically
+when every selected test file ran, every guard file passed in full, and
+the checkout tree matched at the start and end of the run. Look for the
+`guards-seed:` line, stage all changes included in that tree, and commit
+normally. Pre-commit can reuse the verdict for ten minutes while the staged
+tree matches.
+
+If the automatic cache misses and you retained the floor log and its source
+receipt, set `APEX_FLOOR_GUARD_LOG` on `git commit` to the
+`artifacts/logs/verification-<id>.log` named by the receipt. Use the log path
+without the `.receipt.json` suffix. Pre-commit checks the receipt after ratchet
+processing. It requires complete guard results for the same Node runtime and
+staged tree within ten minutes. If neither reuse path qualifies, pre-commit
+runs the guards normally.
 
 A green `--changed` run is evidence for the changed slice, not that the deploy
 gate will pass (§4). Make ALL source edits first, then verify once: the tests

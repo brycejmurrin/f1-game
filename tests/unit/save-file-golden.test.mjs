@@ -468,10 +468,71 @@ test("preview: every legacy format and Bryce's live export preview their section
   assert.deepEqual(bad.skipped, [{ section: "career", key: "career.driver.1", reason: "newer-version" }]);
 });
 
+test("settings preview counts the entries in the file before migration or device exclusions", async () => {
+  const h = await boot();
+  const file = { format: "apex26-settings-v1", mode: "changes", device: { desktop: false },
+    settings: { appearance: { motion: "reduce" }, steering: { steerSchema: 5 },
+      display: { resSchema: 2 }, metrics: { metrics: "0" } } };
+  const rd = h.SF.read(file);
+  const preview = h.SF.preview(rd).sections[0];
+  assert.equal(preview.count, 4);
+  assert.equal(preview.text, "4 settings entries in file (changed only)");
+  const result = h.settings(file);
+  assert.equal(result.applied, 1);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.failed, 0);
+  assert.deepEqual(result.rows, [{ section: "settings", key: "metrics", reason: "device-local" }]);
+});
+
+test("both restore doors retain failed preference rows and successfully restored independent sections", async () => {
+  const h = await boot();
+  const file = { format: "apex26-settings-v1", settings: { audio: { music: true } } };
+  const set = h.store.set.bind(h.store);
+  h.store.set = (key, value) => key === "music" ? false : set(key, value);
+  const refused = h.settings(file);
+  assert.equal(refused.ok, false);
+  assert.equal(refused.failed, 1);
+  assert.equal(refused.applied, 0);
+  assert.equal(refused.rows[0].key, "music");
+  assert.equal(refused.rows[0].status, "failed");
+  assert.ok(refused.reason);
+
+  const combined = h.SF.write({ settings: file, garage: fixture("garage-v1.json") });
+  assert.equal(combined.ok, true);
+  const partial = h.SF.apply(h.SF.read(combined.file), { G: h.G });
+  assert.equal(partial.ok, true);
+  assert.equal(partial.failed, refused.failed);
+  assert.equal(partial.applied, partial.sections.garage.applied);
+  assert.ok(partial.applied > 0);
+  assert.deepEqual(plain(partial.rows), refused.rows);
+  assert.equal(partial.reason, refused.reason);
+});
+
 test("LOAD FILE applies a career-backup-v1 file through the career writer, the same six slots", async () => {
   const file = fixture("career-backup-v1.json");
   const h = await boot();
   const r = plain(await h.SF.apply(h.SF.read(JSON.stringify(file)), { G: h.G, only: ["career"] }));
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual(plain(h.CB.build()).slots.map((s) => s.data && s.data.money), file.slots.map((s) => s.data && s.data.money));
+});
+
+test("legacy recovery keeps an independent season when the career is absent or newer", async () => {
+  const h = await boot();
+  for (const career of [null, { ...fixture("recovery-v1.json").career, v: h.CAREER_V + 1 }]) {
+    const plan = plain(h.SF.recovery({ format: "apex26-recovery-v1", career, season: { round: 3 } }, { flavour: "driver", i: 1 }));
+    assert.equal(plan.ok, true, plan.reason);
+    assert.deepEqual(plan.envelope.season, { round: 3 });
+    assert.deepEqual(plan.envelope.slots, []);
+    assert.equal(plan.skipped.length, career ? 1 : 0);
+  }
+});
+
+test("legacy recovery does not turn a rejected career's season alias into standalone progress", async () => {
+  const h = await boot();
+  const old = fixture("recovery-v1.json");
+  const career = { ...old.career, money: "abc" };
+  const plan = plain(h.SF.recovery({ ...old, career, season: structuredClone(career.season) }, { flavour: "driver", i: 1 }));
+  assert.equal(plan.ok, true);
+  assert.equal(plan.envelope, null);
+  assert.equal(plan.skipped[0].reason, "nan-money");
 });

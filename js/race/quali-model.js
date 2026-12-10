@@ -101,7 +101,7 @@ const Quali = (function () {
   // deps.seasonRound(): game.js's bare championship round, else its session race counter (#9281 m1, off G).
   function create(G, deps = {}) {
     Log.info("game", "Quali.create");
-    const { seasonRound } = deps;
+    const { seasonRound, aeroZoneAllowed } = deps;
 
     let classification = null;
     // The circuit `classification` belongs to. The PERSIST carries the same stamp
@@ -194,7 +194,12 @@ const Quali = (function () {
       // few zones are long enough to reach it; at PACE 0.44 most are (the run to top speed scales with
       // PACE), so a zone-blind model ran Monza's straights 4-10 % slow at the bottom notch (#8151).
       const xMul = new Float64Array(m).fill(1);
-      if (shape && shape.xGain > 0 && track === G.track) for (const z of G.aeroZones) for (let i = Math.ceil(z.start / ds); i * ds < z.end; i++) xMul[i % m] = 1 + shape.xGain;
+      if (shape && shape.xGain > 0 && track === G.track) {
+        for (const z of G.aeroZones) {
+          if (aeroZoneAllowed && !aeroZoneAllowed(z)) continue;
+          for (let i = Math.ceil(z.start / ds); i * ds < z.end; i++) xMul[i % m] = 1 + shape.xGain;
+        }
+      }
 
       // 1. cornering limit at each sample. The |curvature| samples are pure
       // track geometry — cached across the ~22 per-car calls of one sheet

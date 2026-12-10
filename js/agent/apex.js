@@ -1542,6 +1542,10 @@ const api = {
   // recording, `spans` holds p50/p95/p99/max ms per phase (frame input physics ai collide camera
   // audio render hud), `loaf` the long-animation-frame ring, `gpu` gpuTimer().
   perf(o) {
+    if (o && o.lodReach !== undefined) {
+      if (typeof o.lodReach !== "boolean") return badArg("perf", "lodReach", o.lodReach, "pass true or false");
+      GameStore.store.rawSet("apex26.gfxx.lodReach", o.lodReach ? "1" : "0");
+    }
     if (typeof PerfSpans !== "undefined") {
       if (o && o.reset) PerfSpans.reset();
       if (o && o.measure !== undefined) PerfSpans.measure(o.measure);
@@ -1549,6 +1553,7 @@ const api = {
     }
     if (o && o.lite) return this.renderScale(o);   // perf({lite:true}): the overlay's read, no frameTimes / span report
     const base = this.renderScale();
+    base.lodBands = typeof LodSelect !== "undefined" ? LodSelect.histogram(o && o.reset) : {};
     if (typeof PerfSpans === "undefined" || !(PerfSpans.isOn() || o)) return base;
     return Object.assign(base, PerfSpans.report(), { gpu: this.gpuTimer() });
   },

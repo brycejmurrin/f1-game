@@ -14,6 +14,7 @@
  */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { vscDrill, REFS } from "../helpers/vsc-drill-vm.mjs";
 
@@ -34,6 +35,25 @@ test("a 12-lap drill race with your car on the AI and the player's car parked", 
   assert.notEqual(d.before.tyreWear, "real", "the saved wear starts off real, or a stage() write would be invisible");
   assert.equal(G.raceTyreWear, "real", "the live model is real for the branches");
   assert.equal(G.store.get("tyreWear", null), d.before.tyreWear, "stage() does not save tyre wear");
+});
+
+test("the VSC keyboard choice leaves the visible pause layer in control", () => {
+  const consumed = vm.runInContext(`(() => {
+    const pause = document.getElementById("pausemenu");
+    const loading = document.getElementById("loading");
+    const wasHidden = pause.hidden, loadHidden = loading.hidden;
+    loading.hidden = true;
+    pause.hidden = false;
+    try {
+      if (UiLayers.top()?.id !== "pausemenu") throw new Error("The pause layer must own input");
+      let consumed = false;
+      dispatchEvent({ type: "keydown", key: "b", target: document.getElementById("pm-resume"),
+        preventDefault() { consumed = true; }, stopPropagation() {} });
+      return consumed;
+    } finally { pause.hidden = wasHidden; loading.hidden = loadHidden; }
+  })()`, d.g.ctx);
+  assert.equal(consumed, false);
+  assert.equal(d.V.state().phase, "decide");
 });
 
 test("three calls: every right call is the faster branch, round 2 is BOX, gold saved in learnMedals.v1", () => {

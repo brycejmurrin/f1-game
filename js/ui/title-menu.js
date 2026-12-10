@@ -190,6 +190,22 @@ const TitleMenu = (function () {
   const EARLY_DOORS = ["mb-help", "mb-phonepad"];
   function wireEarly(doc, help, close) {
     const byId = (id) => doc && doc.getElementById ? doc.getElementById(id) : null;
+    const cameraHelp = help?.querySelector?.("[data-help-camera]");
+    if (cameraHelp) {
+      const hint = doc.createTextNode("");
+      cameraHelp.prepend(hint);
+      PedalTravel.watchButtonProfile("camera", profile => {
+        const timing = profile.gestureTiming, ms = timing && (profile[timing.key] ?? timing.defaultMs);
+        const gestures = {
+          double: `Double-tap the camera button within ${ms} ms`,
+          quick: `Tap and release the camera button within ${ms} ms`,
+          hold: `Hold the camera button for ${ms} ms, then release`,
+          long: `Hold the camera button for ${ms} ms, then release`,
+          tap: "Tap and release the camera button",
+        };
+        hint.data = (gestures[profile.activation] || "Tap the camera button") + ". ";
+      });
+    }
     const root = doc && doc.documentElement, booted = () => !root || root.hasAttribute("data-booted");
     // The shell's capture listener (on document) moves aria-busy onto the door just
     // tapped; window capture runs first, so note the engine door already queued and
@@ -250,7 +266,7 @@ const TitleMenu = (function () {
     door.type = "button";
     door.setAttribute("aria-haspopup", "dialog");
     (G.$("menu-explore") || menu).appendChild(door);
-    let loading = false;
+    let loading = false, ready = false;
     const titleReady = () => G.state === "menu" && UiLayers.top()?.id === "overlay";
     door.addEventListener("click", async () => {
       // A deep link's lesson rides on this one tap only: an early return must not leave it for the next LEARN tap.
@@ -258,14 +274,15 @@ const TitleMenu = (function () {
       delete door.dataset.openLesson;
       if (loading || !titleReady()) return;
       if (G.soundOn) GameAudio.uiSelect();
-      if (typeof LearnDoor === "undefined") {
+      if (!ready) {
         loading = true;
         door.setAttribute("aria-busy", "true");
         const ok = await ScriptLoader.create().load(ApexRoster.LAZY_LEARN, [], { strict: true }).catch(() => false);
         loading = false;
         door.removeAttribute("aria-busy");
+        ready = ok && typeof LearnDoor !== "undefined";
         if (!titleReady()) return;
-        if (!ok || typeof LearnDoor === "undefined") {
+        if (!ready) {
           G.announce("COULD NOT LOAD LEARN — CHECK YOUR CONNECTION OR RELOAD", 4, "warning");
           return;
         }
@@ -359,6 +376,14 @@ const TitleMenu = (function () {
           + (streak > 0 ? " · STREAK " + streak : ""));
         // WCAG 2.5.3 (label in name): the name must contain the visible label, "DAILY TIME TRIAL".
         setAttr(dailyBtn, "aria-label", "Daily time trial — " + dailySub.textContent);
+      }
+
+      const eveningBtn = $("mb-evening"), eveningSub = eveningBtn?.querySelector(".mb-sub");
+      if (eveningSub && G.daily.eveningPlan) {
+        const plan = G.daily.eveningPlan();
+        const detail = plan.tod.toUpperCase() + " · " + plan.laps + " LAPS";
+        setText(eveningSub, detail);
+        setAttr(eveningBtn, "aria-label", "Evening run — " + detail);
       }
 
       // STANDINGS follows the in-memory standalone season, on every title paint: a BACK chain from the

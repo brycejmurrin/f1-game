@@ -188,3 +188,25 @@ test("a drill still marked live at the title (its exit never reached end()) is c
     assert.ok(started, "the leftover was ended and the grip drill launched (active=" + g.G.drills().active()?.id + ")");
   } finally { g.G.startRace = real; g.close(); }
 });
+
+test("a partial LEARN bundle retries its missing script before exposing the directory", async () => {
+  const { g, ev } = await boot();
+  try {
+    ev(`let gripRequests = 0;
+      const append = document.head.appendChild.bind(document.head);
+      document.head.appendChild = node => {
+        if (/learn-drills\\/grip\\.js/.test(node.src || "") && ++gripRequests === 1) {
+          queueMicrotask(() => node.onerror?.(new Error("fixture abort")));
+          return node;
+        }
+        return append(node);
+      };
+      document.getElementById("mb-learn").click();`);
+    assert.ok(await g.settleAsync(() => ev('gripRequests === 1 && !document.getElementById("mb-learn").getAttribute("aria-busy")')));
+    assert.equal(ev('typeof LearnDoor'), "object", "the directory script did arrive");
+    assert.ok(!(await g.settleAsync(() => ev('document.getElementById("learn")?.hidden === false'), 2)));
+    await openLearn(g, ev);
+    assert.equal(ev("gripRequests"), 2);
+    assert.equal(ev('DrillRegistry.get("grip")?.id'), "grip");
+  } finally { g.close(); }
+});

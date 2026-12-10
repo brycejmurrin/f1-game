@@ -131,7 +131,11 @@ const SimDrill = (function () {
     if (Object.keys(keys).length && typeof addEventListener === "function") {
       keyFn = (e) => {
         const f = keys[(e.key || "").toLowerCase()];
-        if (!f || e.repeat) return;
+        const t = e.target;
+        if (!f || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+          (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "")))) return;
+        const layer = typeof UiLayers !== "undefined" && UiLayers.top();
+        if (layer && layer !== el) return;
         e.preventDefault();
         e.stopPropagation();
         f();
