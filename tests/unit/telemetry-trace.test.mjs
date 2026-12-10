@@ -1205,3 +1205,68 @@ test("DataTelemetryModel.bracket / lapStartMs / dateAtLapT and replay's lower() 
     [t0, t0 + 30000, t0 + 90000, t0 + 120000]);
   assert.deepEqual([M.lapStartMs(undefined), M.dateAtLapT({}, 5), M.lapStartMs({ dateStart: null })].map(Number.isNaN), [true, true, true]);
 });
+
+// ---- #10392 T4/T6: per-frame paint cost ----
+// T4: Track View hides the chart and delta canvases (css/data.css
+// [data-track-focus] .dh-telem-main > :not(.dh-transport)), so paintFrame must
+// not repaint them every frame there; the toggle back repaints them once.
+// T6: locAt's dA/dB distances depend only on the GPS segment, and lane 0 is
+// located once per frame instead of once for the onboard view and again for its dot.
+const loadInto = (c, file) => vm.runInContext(readFileSync(file, "utf8"), c, { filename: absSrc(file) });
+// a circular lap: GPS every 0.27 s, car samples every 0.1 s
+function lap10392(dur = 80, r = 1600, speedKmh = 200) {
+  const t0 = 1e12, loc = [], car = [];
+  for (let i = 0; i * 0.27 <= dur; i++) {
+    const t = i * 0.27, a = (t / dur) * 2 * Math.PI;
+    loc.push({ x: 3000 + r * Math.cos(a), y: 4000 + r * Math.sin(a), date: t0 + t * 1000 });
+  }
+  for (let i = 0; i * 0.1 <= dur; i++) car.push({ t: i * 0.1, date: t0 + i * 100, speed: speedKmh });
+  return { d: { code: "DRV" }, loc, car, cum: M.cumDist(car) };
+}
+
+// a canvas whose 2D context counts every call by name
+function canvas10392() {
+  const calls = {};
+  const g = new Proxy({}, { get: (_, key) => () => { calls[key] = (calls[key] || 0) + 1; } });
+  return { calls, getContext: () => g };
+}
+
+function view10392(renderer, laps, extra = {}) {
+  const chart = canvas10392(), delta = canvas10392(), map = canvas10392(), inert = canvas10392();
+  const view = {
+    primary: laps[0], compare: laps[1] || null, laps, laneCols: laps.map(() => [1, 1, 1]),
+    cursorT: 8, visible: { speed: true }, visibleC: { speed: true }, tMax: 80, speedMax: 300, rpmMax: 12000,
+    ratio: 1, cw: 320, ch: 200, dw: 320, dh: 60, mw: 320, mh: 320,
+    chart, delta: laps[1] ? delta : null, map,
+    chartBase: inert, deltaBase: inert, mapBase: inert, ...extra
+  };
+  renderer.buildBases(view);
+  return view;
+}
+const painted10392 = (c) => Object.keys(c.calls).length > 0;
+const reset10392 = (...cs) => cs.forEach((c) => { for (const k of Object.keys(c.calls)) delete c.calls[k]; });
+
+test("Track View skips the hidden chart and delta paints but keeps the map", () => {
+  const renderer = vm.runInContext("DataTelemetryRender", ctx).create({ cssColor: () => "lane" });
+  const view = view10392(renderer, [lap10392(80), lap10392(82)]);
+  reset10392(view.chart, view.delta, view.map);
+  renderer.paintFrame(view);
+  assert.deepEqual([painted10392(view.chart), painted10392(view.delta), painted10392(view.map)], [true, true, true],
+    "the charts layout paints all three");
+  reset10392(view.chart, view.delta, view.map);
+  view.trackOnly = true;
+  for (let i = 0; i < 5; i++) { view.cursorT = 8 + i * 0.1; renderer.paintFrame(view); }
+  assert.deepEqual([painted10392(view.chart), painted10392(view.delta), painted10392(view.map)], [false, false, true],
+    "Track View hides chart and delta under .dh-telem-main: only the map paints");
+});
+
+test("toggling back from Track View repaints the chart once", () => {
+  const paints = [];
+  const renderer = { paintFrame: (v) => paints.push(v.trackOnly) };
+  const player = vm.runInContext("DataTelemetryPlayer", ctx).create({}, renderer);
+  const view = { laps: [], cursorT: 0, trackOnly: false, toggleTrack() { view.trackOnly = !view.trackOnly; } };
+  player.toggleTrack(view);
+  assert.deepEqual(paints, [], "entering Track View needs no chart paint");
+  player.toggleTrack(view);
+  assert.deepEqual(paints, [false], "the way back paints once, with the charts visible");
+});

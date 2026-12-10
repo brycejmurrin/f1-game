@@ -7,10 +7,19 @@ const DataTelemetryRender = (function () {
             distAtT, timeAtDist, locAt, locationAtDate, locBounds, gapLimitMs, isGap,
             dcode, speedUnit, speedValue, mapSpeedMax, mapSpeedColor, mapGearColor } = DataTelemetryModel;
 
-    // composite one frame: cached bases + moving cursor, car dots, delta, gauges
+    // composite one frame: cached bases + moving cursor, car dots, delta, gauges.
+    // Track View (view.trackOnly) hides the chart and delta under .dh-telem-main
+    // (css/data.css [data-track-focus]), so only the map is painted there.
     function paintFrame(view) {
       const T = view.cursorT === null ? 0 : view.cursorT;
       const R = view.ratio || 1;
+      if (!view.trackOnly) {
+        paintChart(view, T, R);
+        if (view.delta) paintDelta(view, T, R);
+      }
+      if (view.map) paintMap(view, T, R);
+    }
+    function paintChart(view, T, R) {
       const cg = view.chart.getContext("2d");
       const W = view.cw, H = view.ch;
       cg.setTransform(R, 0, 0, R, 0, 0);
@@ -45,43 +54,43 @@ const DataTelemetryRender = (function () {
           cg.beginPath(); cg.arc(X, H - PADY - f * (H - 2 * PADY), 3.5, 0, Math.PI * 2); cg.fill();
         }
       }
-      if (view.delta) {
-        const dgx = view.delta.getContext("2d");
-        const DW = view.dw, DH = view.dh;
-        dgx.setTransform(R, 0, 0, R, 0, 0);
-        dgx.clearRect(0, 0, DW, DH);
-        dgx.drawImage(view.deltaBase, 0, 0, DW, DH);
-        const dx = chartX(view, T, DW);
-        dgx.strokeStyle = "rgba(255,255,255,0.55)"; dgx.lineWidth = 1;
-        dgx.beginPath(); dgx.moveTo(dx, 0); dgx.lineTo(dx, DH); dgx.stroke();
-      }
-      if (view.map) {
-        const mg = view.map.getContext("2d");
-        const MW = view.mw, MH = view.mh;
-        const mapRatio = view.mapRatio || R;
-        mg.setTransform(mapRatio, 0, 0, mapRatio, 0, 0);
-        mg.clearRect(0, 0, MW, MH);
-        const here = view.onboard && view.mapT && locAt(view, view.primary, T);
-        const ahead = here && locAt(view, view.primary, Math.min(view.tMax, T + 0.6));
-        if (ahead) {
-          const p0 = mapPoint(view, here), p1 = mapPoint(view, ahead);
-          const ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
-          const ZOOM = 2.6;
-          mg.save();
-          mg.translate(MW / 2, MH / 2);
-          mg.scale(ZOOM, ZOOM);
-          mg.rotate(-ang - Math.PI / 2);     // heading -> up
-          mg.translate(-p0[0], -p0[1]);
-          mg.drawImage(view.mapBase, 0, 0, MW, MH);
-          // extra lanes first, reference last so it stays on top
-          for (let i = view.laps.length - 1; i >= 0; i--)
-            drawCarDot(mg, view, i, T, 1 / ZOOM);
-          mg.restore();
-        } else {
-          mg.drawImage(view.mapBase, 0, 0, MW, MH);
-          for (let i = view.laps.length - 1; i >= 0; i--)
-            drawCarDot(mg, view, i, T, 1);
-        }
+    }
+    function paintDelta(view, T, R) {
+      const dgx = view.delta.getContext("2d");
+      const DW = view.dw, DH = view.dh;
+      dgx.setTransform(R, 0, 0, R, 0, 0);
+      dgx.clearRect(0, 0, DW, DH);
+      dgx.drawImage(view.deltaBase, 0, 0, DW, DH);
+      const dx = chartX(view, T, DW);
+      dgx.strokeStyle = "rgba(255,255,255,0.55)"; dgx.lineWidth = 1;
+      dgx.beginPath(); dgx.moveTo(dx, 0); dgx.lineTo(dx, DH); dgx.stroke();
+    }
+    function paintMap(view, T, R) {
+      const mg = view.map.getContext("2d");
+      const MW = view.mw, MH = view.mh;
+      const mapRatio = view.mapRatio || R;
+      mg.setTransform(mapRatio, 0, 0, mapRatio, 0, 0);
+      mg.clearRect(0, 0, MW, MH);
+      const here = view.onboard && view.mapT && locAt(view, view.primary, T);
+      const ahead = here && locAt(view, view.primary, Math.min(view.tMax, T + 0.6));
+      if (ahead) {
+        const p0 = mapPoint(view, here), p1 = mapPoint(view, ahead);
+        const ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+        const ZOOM = 2.6;
+        mg.save();
+        mg.translate(MW / 2, MH / 2);
+        mg.scale(ZOOM, ZOOM);
+        mg.rotate(-ang - Math.PI / 2);     // heading -> up
+        mg.translate(-p0[0], -p0[1]);
+        mg.drawImage(view.mapBase, 0, 0, MW, MH);
+        // extra lanes first, reference last so it stays on top
+        for (let i = view.laps.length - 1; i >= 0; i--)
+          drawCarDot(mg, view, i, T, 1 / ZOOM);
+        mg.restore();
+      } else {
+        mg.drawImage(view.mapBase, 0, 0, MW, MH);
+        for (let i = view.laps.length - 1; i >= 0; i--)
+          drawCarDot(mg, view, i, T, 1);
       }
     }
     function drawCarDot(g, view, lane, t, scale) {
