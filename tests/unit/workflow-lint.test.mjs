@@ -174,7 +174,17 @@ test("app token: minted only in land-environment jobs, sha-pinned, fail-soft; th
           shaPinned: true, env: "land", failSoft: true, id: "app", key: "${{ secrets.APEX_APP_KEY }}",
           narrowed: true, warnsOnFailedMint: true, logsRateLimit: true,
         }, `${where}: the mint step and its rate-limit/warning step`);
-        assert.equal((job.steps || []).some((x) => /actions\/checkout@/.test(x.uses || "") && x.with?.ref && !/DEPLOY_BRANCH|claude\/f1-game-project-26h3ng/.test(x.with.ref)), false, `${where}: a job holding the app token checks out only the deploy branch`);
+        for (const checkout of (job.steps || []).filter((x) => /actions\/checkout@/.test(x.uses || ""))) {
+          if (f === "land.yml" && name === "post" && checkout.id === "ci_reader") {
+            assert.deepEqual(checkout.with, {
+              ref: "${{ github.workflow_sha }}", path: ".land-ci", "sparse-checkout": "tools/ci/lib/land-ci-evidence.mjs",
+              "sparse-checkout-cone-mode": false, "persist-credentials": false,
+            }, `${where}: the reader is the only file from the workflow's immutable revision`);
+          } else {
+            assert.equal(!!checkout.with?.ref && !/DEPLOY_BRANCH|claude\/f1-game-project-26h3ng/.test(checkout.with.ref), false,
+              `${where}: a job holding the app token checks out only the deploy branch`);
+          }
+        }
       }
     }
   }
