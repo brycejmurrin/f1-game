@@ -391,7 +391,7 @@ const GaragePrebuild = (function () {
         try {
           if (!live()) return void finish(rec, "superseded");
           if (!held(p)) return void finish(rec, "cancelled");
-          const t = now(); cam.prebuild("room"); rec.roomMs = ms(now() - t); rec.room = true;
+          const t = now(); cam.roomReady() || cam.prebuild("room"); rec.roomMs = ms(now() - t); rec.room = true;
           prepped = { key, room: true };
           finish(rec, "ready");
         } finally { intentBusy = false; }
