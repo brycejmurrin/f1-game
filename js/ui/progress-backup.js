@@ -17,7 +17,6 @@ const ProgressBackup = (function () {
 const GHOST_KEY = "ghost.v1", GHOST_MAX_BYTES = 512 * 1024, GHOST_MIN_SAMPLES = 8;
 const GHOST_CLASS_ID_MAX = 4096;
 const ghostEncoder = typeof TextEncoder === "function" ? new TextEncoder() : null;
-const MASTERY_MAX = 63;   // js/race/mastery-store.js KEEP: the last 63 entries
 const ID_RE = /^[\x20-\x7E]{1,256}$/;
 const isObj = M4.isObj;
 const nonNegInt = (v) => Number.isInteger(v) && v >= 0;
@@ -138,7 +137,7 @@ function apply(bag) {
         const best = Math.min(have.best, e.best), done = Math.min(9999, Math.max(nonNegInt(have.completed) ? have.completed : 0, completed));
         if (best !== have.best || done !== have.completed) { have.best = best; have.completed = done; moved = true; }
       }
-      if (moved || pending.has("circuitMastery")) put("circuitMastery", { version: 1, entries: Array.from(byKey.values()).slice(-MASTERY_MAX) });
+      if (moved || pending.has("circuitMastery")) put("circuitMastery", { version: 1, entries: Array.from(byKey.values()).slice(-MasteryStore.KEEP) });
       else r.skipped++;
     }
   }
