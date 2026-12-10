@@ -161,6 +161,7 @@ const STAMPED_LAZY = [
   "js/ui/layout-presets.js",
   "js/ui/learn-door.js",
   "js/ui/look-avail.js",
+  "js/ui/photo-frame-editor.js",
   "js/ui/photo-library.js",
   "js/ui/photo-studio-ui.js",
   "js/ui/podium-beat.js",
@@ -1165,6 +1166,7 @@ async function precacheAssetLists() {
     "js/ui/appearance-studio-ui.js",
     "js/ui/photo-library.js",
     "js/ui/photo-studio-ui.js",
+    "js/ui/photo-frame-editor.js",
     // LAZY_SAVES_DATA — SAVES & DATA body (collect / apply / files UI) behind the SettingsExport façade
     "js/ui/save-health.js",
     "js/ui/progress-backup.js",

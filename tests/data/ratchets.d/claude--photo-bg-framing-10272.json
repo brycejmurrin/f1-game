@@ -1,0 +1,11 @@
+{
+  "files": {
+    "js/ui/photo-studio-ui.js": {
+      "lines": 1
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 3595,
+    "typeofGuards": 1
+  }
+}

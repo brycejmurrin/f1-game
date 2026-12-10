@@ -38,9 +38,80 @@ const PhotoStudio = (function () {
     try {
       const S = GameStore.store;   // raw lane: setRoomy's quota sweep, failedKeys (#5023); a failed write leaves the other slot untouched
       if (!(value ? S.rawSet(KEYS[slot], value) : S.rawDel(KEYS[slot]))) return false;
+      S.rawDel(FRAME_KEYS[slot]);   // the frame belongs to the image it framed: a new image starts centred at zoom 1
       window.dispatchEvent(new CustomEvent("apex26:photo-background", { detail: { available: !!value, slot } }));
       return true;
     } catch (_) { return false; }
+  }
+  // FRAME per slot (#10272): {x, y, zoom}. x and y are background-position fractions (0 = left/top edge, 1 = right/bottom),
+  // so every x, y in [0, 1] keeps a zoom >= 1 image covering the screen; zoom is relative to `cover` (1 to 4).
+  const FRAME_KEYS = { landscape: "apex26.photoBackgroundFrame", portrait: "apex26.photoBackgroundPortraitFrame" };
+  const ZOOM_MAX = 4, DEFAULT_FRAME = Object.freeze({ x: 0.5, y: 0.5, zoom: 1 });
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  // A read is strict: missing, malformed or out-of-range text is the default frame.
+  function parseFrame(text) {
+    const m = /^(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec(String(text || "")), v = m ? [+m[1], +m[2], +m[3]] : [];
+    if (!m || !v.every(Number.isFinite) || v[0] < 0 || v[0] > 1 || v[1] < 0 || v[1] > 1 || v[2] < 1 || v[2] > ZOOM_MAX) return { ...DEFAULT_FRAME };
+    return { x: v[0], y: v[1], zoom: v[2] };
+  }
+  // A gesture write clamps instead: a pan past the edge stops at it.
+  function clampFrame(f) {
+    const n = (k, d, hi) => clamp(Number.isFinite(f && f[k]) ? f[k] : d, d === 1 ? 1 : 0, hi);
+    return { x: n("x", 0.5, 1), y: n("y", 0.5, 1), zoom: n("zoom", 1, ZOOM_MAX) };
+  }
+  const isDefaultFrame = (f) => Math.abs(f.x - 0.5) < 5e-5 && Math.abs(f.y - 0.5) < 5e-5 && Math.abs(f.zoom - 1) < 5e-5;
+  const pct = (v) => +(v * 100).toFixed(2) + "%";
+  // The CSS for frame `f` on a cw x ch box showing an image of aspect `ar` (w / h). The default frame is today's
+  // `cover` / `center` exactly; a zoom past 1 scales the covering axis, so it needs both aspects (else `cover`).
+  function frameCss(f, cw, ch, ar) {
+    f = clampFrame(f);
+    if (isDefaultFrame(f)) return { size: "cover", pos: "center" };
+    const pos = pct(f.x) + " " + pct(f.y);
+    if (f.zoom - 1 < 5e-5 || !(ar > 0 && cw > 0 && ch > 0)) return { size: "cover", pos };
+    return { size: cw / ch >= ar ? pct(f.zoom) + " auto" : "auto " + pct(f.zoom), pos };
+  }
+  // The slot whose image the current orientation shows (its own, else the fallback), "" with none.
+  function shownSlot() { const o = orient(), other = o === "portrait" ? "landscape" : "portrait"; return readSlot(o) ? o : readSlot(other) ? other : ""; }
+  function frame(slot) {
+    slot = KEYS[slot] ? slot : shownSlot() || orient();
+    try { return parseFrame(localStorage.getItem(FRAME_KEYS[slot])); } catch (_) { return { ...DEFAULT_FRAME }; }
+  }
+  function setFrame(f, slot) {
+    if (!KEYS[slot]) return false;
+    f = clampFrame(f);
+    try {
+      const S = GameStore.store;
+      if (!(isDefaultFrame(f) ? S.rawDel(FRAME_KEYS[slot]) : S.rawSet(FRAME_KEYS[slot], f.x.toFixed(4) + "," + f.y.toFixed(4) + "," + f.zoom.toFixed(4)))) return false;
+      window.dispatchEvent(new CustomEvent("apex26:photo-background", { detail: { available: !!readSlot(slot), slot, frame: true } }));
+      return true;
+    } catch (_) { return false; }
+  }
+  // Image aspect (w / h) for a data URL: 0 until decoded, then every `ready` asked meanwhile runs once; later reads are cached.
+  const aspects = new Map(), waiting = new Map();
+  function imageAspect(src, ready) {
+    const key = src ? src.length + ":" + src.slice(-48) : "";
+    if (!key) return 0;
+    if (aspects.has(key)) return aspects.get(key);
+    if (waiting.has(key)) { if (ready) waiting.get(key).add(ready); return 0; }
+    const img = new Image(), calls = new Set(ready ? [ready] : []);
+    waiting.set(key, calls);
+    img.onload = () => {
+      waiting.delete(key);
+      if (aspects.size > 4) aspects.delete(aspects.keys().next().value);
+      aspects.set(key, img.naturalWidth / img.naturalHeight || 0);
+      for (const fn of calls) fn();
+    };
+    img.onerror = () => { waiting.delete(key); aspects.set(key, 0); };   // cache a failed decode: no retry per gesture
+    img.src = src;
+    return 0;
+  }
+  // ADJUST BACKGROUND (js/ui/photo-frame-editor.js, lazy). `opener` gets focus back when it closes.
+  let _editor = null;
+  function adjust(opts) {
+    const has = () => typeof PhotoFrameEditor !== "undefined", go = () => has() && PhotoFrameEditor.open({ opener: document.activeElement, ...opts });
+    _editor ||= has() ? Promise.resolve() : Promise.resolve().then(() => ScriptLoader.create().load(["js/ui/photo-frame-editor.js"], [], { strict: true }))
+      .catch((e) => { _editor = null; logWarn("background editor did not load: " + (e && e.message || e)); });
+    return _editor.then(go);
   }
   const shareCancelled = (e) => typeof NativeDownload !== "undefined" && !!NativeDownload.isCancelled && NativeDownload.isCancelled(e);
   const logWarn = (msg) => { if (typeof Log !== "undefined") Log.warn("ui", msg); };
@@ -123,6 +194,7 @@ const PhotoStudio = (function () {
   // No eager ensureBody(): bare specs load this stub without Log/ScriptLoader (#4978).
   return Object.freeze({
     create, text, shareCancelled, background, setBackground, slotFor, orient, crop, filename, focalFov, focalMm,
+    DEFAULT_FRAME, ZOOM_MAX, parseFrame, clampFrame, frameCss, frame, setFrame, shownSlot, imageAspect, adjust,
     lens: () => live?.lens(),
     album: () => { const r = live; return r && r.album ? r.album() : ensureBody().then(() => { const impl = newest && newest(); return impl && impl.album ? impl.album() : Promise.reject(new Error("Photo library unavailable")); }); },
     contactSheet: (times, seek, cancelled) => { const r = live; return r && r.contactSheet ? r.contactSheet(times, seek, cancelled) : ensureBody().then(() => { const impl = newest && newest(); return impl && impl.contactSheet ? impl.contactSheet(times, seek, cancelled) : Promise.reject(new Error("Photo capture unavailable")); }); },

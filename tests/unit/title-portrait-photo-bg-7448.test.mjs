@@ -25,6 +25,12 @@ test("the base photo rule paints the saved image", () => {
   assert.equal(rule.decls.get("background-image"), "var(--home-scene-image)");
 });
 
+test("ADJUST BACKGROUND (#10272): the saved frame paints through vars whose unset default is today's cover / center", () => {
+  const rule = rules[index(PHOTO)];
+  assert.equal(rule.decls.get("background-size"), "var(--home-scene-size, cover)");
+  assert.equal(rule.decls.get("background-position"), "var(--home-scene-pos, center)");
+});
+
 test("the tall wash keeps its gradient and exposes it as --home-tall-wash", () => {
   const rule = rules[index(TALL + '#overlay[data-home-scene]:not([data-home-scene="static"])')];
   assert.ok(rule, "tall live-scene rule present");
@@ -43,7 +49,7 @@ test("every later rule that resets the overlay background on tall keeps the phot
   // This rule is what a portrait Home photo paints through, including a landscape-only fallback (#8866).
   assert.equal(tallPhoto.decls.get("--home-tall-photo-wash"),
     "linear-gradient(0deg, color-mix(in oklab, var(--carbon) 78%, transparent) 0%, color-mix(in oklab, var(--carbon) 42%, transparent) 55%, color-mix(in oklab, var(--scrim) 70%, transparent))");
-  assert.equal(tallPhoto.decls.get("background"), "var(--home-tall-photo-wash), var(--home-scene-image) center / cover no-repeat",
+  assert.equal(tallPhoto.decls.get("background"), "var(--home-tall-photo-wash), var(--home-scene-image) var(--home-scene-pos, center) / var(--home-scene-size, cover) no-repeat",
     "a light wash over the photo, so the portrait Home stays visible");
   // Any tall overlay rule after the base photo rule that sets a background must
   // either be the photo-layered one or not match the photo state at all.
