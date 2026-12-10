@@ -624,14 +624,13 @@ body.hud-met-compact #hud-box-best { display: none; }
 #hud-delta[data-sign="fast"] .hud-value { color: var(--faster); }
 #hud-delta[data-sign="slow"] .hud-value { color: var(--slower-ink); }
 #hud-delta[hidden] { display: none; }
-/* LAST OUT countdown (#9563 m3; js/ui/hud-readouts.js lastOutChip builds it after DELTA). The slot holds "40", so
+/* LAST OUT countdown (#9563 m3; js/ui/hud-readouts.js lastOutChip builds it before DELTA). The slot holds "40", so
    the tower never re-centres while it counts. data-last (the player goes out next): red plate AND inset ring, not
    colour alone; the ID beats the flat-plate and high-contrast .hud-box backgrounds. */
 #hud-lastout-n { min-width: 1.3em; text-align: center; }
 #hud-lastout[hidden] { display: none; }
 #hud-lastout[data-last] { background: color-mix(in srgb, var(--slower) 42%, var(--hud-strip-bg)); box-shadow: inset 0 0 0 2px var(--slower); }
 #hud-lastout[data-last] .hud-label { color: var(--text); }
-body.hud-prof-broadcast .hud-box:has(+ #hud-lastout[hidden]) { border-right: none; }   /* DELTA closes the tower again */
 /* Ghost reference is a hollow ring, not only the faster/slower ink. */
 #hud-delta[data-ref="ghost"] .hud-label::after { content: "\25CB"; margin-left: 0.15em; color: var(--ghost); font-style: normal; }
 /* Per-element HUD toggles (js/ui/hud-elements.js). body[data-hud-hide~=id]. */

@@ -281,7 +281,7 @@ const chip = (dom) => {
   if (!dom.has("hud-lastout")) return null;
   const box = dom.byId("hud-lastout"), sib = box.parentNode.children, delta = dom.byId("hud-delta");
   return { hidden: !!box.hidden, last: "last" in box.dataset, n: dom.byId("hud-lastout-n").textContent,
-    label: box.getAttribute("aria-label"), after: box.parentNode === delta.parentNode && sib.indexOf(box) > sib.indexOf(delta) };
+    label: box.getAttribute("aria-label"), before: box.parentNode === delta.parentNode && sib.indexOf(box) === sib.indexOf(delta) - 1 };
 };
 
 test("a standard race never builds the LAST OUT box", () => {
@@ -294,7 +294,7 @@ test("a standard race never builds the LAST OUT box", () => {
 test("LAST OUT shows the countdown after DELTA; it counts down and hides once the race is decided", () => {
   const h = bootHud();
   h.tick();
-  assert.deepEqual(chip(h.dom), { hidden: false, last: false, n: "40", label: "Next elimination in 40 seconds", after: true });
+  assert.deepEqual(chip(h.dom), { hidden: false, last: false, n: "40", label: "Next elimination in 40 seconds", before: true });
   h.sb.LastOut.tick(12.5);
   h.tick();
   assert.equal(chip(h.dom).n, "28", "whole seconds, rounded up");
@@ -316,7 +316,7 @@ test("the tint marks the player only while the player is last", () => {
   assert.equal(chip(h.dom).last, false, "P1 is not tinted");
   h.player.prog = 100; h.player.s = 100;   // drop to the back of the running field
   h.tick();
-  assert.deepEqual(chip(h.dom), { hidden: false, last: true, n: "40", label: "Next elimination in 40 seconds, you are last", after: true });
+  assert.deepEqual(chip(h.dom), { hidden: false, last: true, n: "40", label: "Next elimination in 40 seconds, you are last", before: true });
   h.player.prog = 350; h.player.s = 350;   // back past CCC
   h.tick();
   assert.equal(chip(h.dom).last, false, "out of last place the tint clears");

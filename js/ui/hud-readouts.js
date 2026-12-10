@@ -324,7 +324,7 @@ const HudReadouts = (function () {
       const lbl = document.createElement("div"); lbl.className = "hud-label"; lbl.textContent = "OUT IN";
       num = document.createElement("div"); num.className = "hud-value"; num.id = "hud-lastout-n"; num.textContent = "--";
       box.appendChild(lbl); box.appendChild(num);
-      anchor.parentNode.appendChild(box);   // DELTA closes the tower: the countdown follows it
+      anchor.parentNode.insertBefore(box, anchor);   // DELTA stays :last-child
     }
     function paint(player) {
       const st = lastOutState(G, player);
