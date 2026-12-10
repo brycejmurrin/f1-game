@@ -356,6 +356,9 @@ function noteLastSession(session) {
 
 function buildResults(order, race) {
   Log.info("ui", `GameResults.buildResults n=${order && order.length}`);
+  // A FORMAT that scores its own order (LAST OUT, #9563 m2) reorders endRace's array in place through its
+  // GameModes results hook, so the ceremony and announcer that read the same array after this agree.
+  const ranked = GameModes.resultsHook(G, "order"); if (ranked) ranked.order(G, order);
   noteLastSession("race");
   const els = G.els;
   if (els.results) els.results.dataset.resultsView = "race";
