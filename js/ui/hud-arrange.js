@@ -75,7 +75,7 @@ const HudArrange = (() => {
       for (let j = i + 1; j < rects.length; j++) {
         const b = rects[j];
         if (!b || !(b.r > b.l) || !(b.b > b.t)) continue;
-        const ox = Math.min(a.r, b.r) - Math.max(a.l, b.l), oy = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+        const ox = Dom.overlapLength(a.l, a.r, b.l, b.r), oy = Dom.overlapLength(a.t, a.b, b.t, b.b);
         if (ox > m && oy > m) out.push([a.id, b.id]);
       }
     }

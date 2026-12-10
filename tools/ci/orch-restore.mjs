@@ -34,7 +34,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseOrchestratorBlocks, newestBlock, isArchived } from "./lib/roles.mjs";
 import { sessionsFrom } from "./child-health.mjs";
-import { ownerKey } from "./lib/write-guard.mjs";
+import { BUS_DESTINATION, busActorKey, matchesBusDestination } from "./lib/bus-routing.mjs";
 
 const REPO = "brycejmurrin/f1-game";
 export const BOARD_ISSUE = 1780;
@@ -147,7 +147,6 @@ export function restoreState({ boardComments = [], needsComments = [], prev = {}
 const busFence = /^\s*```bus[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*(?:\r?\n|$)/i;
 const busActor = /^(claude|codex|grok)(?::[\w.-]+)?$/;
 const replyKinds = new Set(["ACTIVE", "FALLBACK", "HANDBACK", "HANDOFF", "ASK", "REPORT"]);
-const actorKey = (actor) => actor.startsWith("claude:") ? `claude:${ownerKey(actor.slice(7))}` : actor;
 
 function busMessage(comment) {
   const body = String(comment.body || "");
@@ -155,12 +154,12 @@ function busMessage(comment) {
   if (!fence) return null;
   const fields = Object.fromEntries([...fence[1].matchAll(/^[ \t]*(FROM|TO|KIND|RE)[ \t]*:[ \t]*([^\r\n]+)$/gim)]
     .map(([, name, value]) => [name.toUpperCase(), value.trim()]));
-  if (!busActor.test(fields.FROM ?? "") || !(fields.TO === "all" || busActor.test(fields.TO ?? ""))) return null;
+  if (!busActor.test(fields.FROM ?? "") || !BUS_DESTINATION.test(fields.TO ?? "")) return null;
   const detail = body.slice(fence[0].length);
   const refs = [...detail.matchAll(/https:\/\/github\.com\/brycejmurrin\/f1-game\/issues\/8679#issuecomment-(\d+)\b/g)];
   const explicit = /^[ \t]*ACK-ID:[ \t]*(\d+)[ \t]*$/m.exec(detail)?.[1];
   const legacy = /^c(\d+)(?=[ \t]|$)/.exec(fields.RE ?? "")?.[1] ?? (refs.length === 1 ? refs[0][1] : null);
-  return { id: comment.id, createdAt: comment.created_at, from: actorKey(fields.FROM), to: actorKey(fields.TO),
+  return { id: comment.id, createdAt: comment.created_at, from: busActorKey(fields.FROM), to: busActorKey(fields.TO),
     kind: fields.KIND?.toUpperCase(), replyTo: Number(explicit ?? legacy), explicit: explicit != null };
 }
 
@@ -174,7 +173,7 @@ export function restoreBus(comments, session, now = Date.now()) {
   const unique = [...new Map(comments.map((c) => [c.id, c])).values()];
   const list = unique.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id - b.id);
   const pending = new Map();
-  const actor = session ? `claude:${ownerKey(session)}` : null;
+  const actor = session ? busActorKey(`claude:${session}`) : undefined;
   for (const c of list) {
     const m = busMessage(c);
     if (!m) continue;
@@ -185,7 +184,7 @@ export function restoreBus(comments, session, now = Date.now()) {
         pending.delete(m.replyTo); // `TO: all` clears only with an exact `ACK-ID:` line (12-08: 10 such ACKs never matched)
       }
     } else if (replyKinds.has(m.kind) && m.from.split(":")[0] !== "claude"
-        && (m.to === "all" || m.to === "claude" || m.to === actor)) {
+        && matchesBusDestination(m.to, "claude", actor)) {
       pending.set(m.id, { ...m, url: `https://github.com/${REPO}/issues/${BUS_ISSUE}#issuecomment-${m.id}` });
     } else if (actor && replyKinds.has(m.kind) && m.to === actor && m.from !== actor) {
       // A predecessor can address its Claude successor directly. The successor can acknowledge that handoff.

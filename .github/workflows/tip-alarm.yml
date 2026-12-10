@@ -7,12 +7,12 @@ name: Tip alarm
 # `tip-green:` when that workflow next passes. The decision is pure and unit-tested (tests/unit/tip-alarm.test.mjs).
 #
 # Trust: `workflow_run` runs the default branch's copy of this file; the checkout pins the deploy branch's copy of
-# the one tool (sparse, no credentials, no npm install, no PR code). No field of the finished run is interpolated
+# the tool and its shard receipt helper (sparse, no credentials, no npm install, no PR code). No field of the finished run is interpolated
 # into a script: its id reaches the tool as an env value and every other field is read back over REST. Never red:
 # a failed lookup or write is a warning.
 
 on:
-  workflow_run:   # zizmor: ignore[dangerous-triggers] the default branch's file, the deploy branch's checkout of one tool, no field of the run is interpolated or run
+  workflow_run:   # zizmor: ignore[dangerous-triggers] the default branch's file, deploy-only code, no field of the run is interpolated or run
     workflows: ["CI", "Deploy to GitHub Pages", "Tip sweep"]
     types: [completed]
     branches: [claude/f1-game-project-26h3ng]
@@ -47,7 +47,9 @@ jobs:
         with:
           ref: claude/f1-game-project-26h3ng
           persist-credentials: false
-          sparse-checkout: tools/ci/tip-alarm.mjs
+          sparse-checkout: |
+            tools/ci/tip-alarm.mjs
+            tools/ci/lib/tip-sweep-jobs.mjs
           sparse-checkout-cone-mode: false
       - name: Post tip-red / tip-green on the Board
         env:

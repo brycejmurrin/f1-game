@@ -8,6 +8,7 @@ import vm from "node:vm";
 
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { seedDom } from "../helpers/seed-dom.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/captions.js"), "utf8");
 
@@ -102,14 +103,24 @@ test("settings keys round-trip through the store API", () => {
 });
 
 test("live Text Size changes give captions the same scale as reload", () => {
-  const store = memStore({ textSize: "normal", captionSize: "medium" });
-  const appearance = fs.readFileSync(path.join(ROOT, "js/ui/appearance-opts.js"), "utf8");
-  const cvd = fs.readFileSync(path.join(ROOT, "js/ui/cvd-palette.js"), "utf8");
+  const store = memStore({ textSize: "normal", captionSize: "large" });
+  const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
+  const appearance = read("js/ui/appearance-opts.js");
+  const cvd = read("js/ui/cvd-palette.js");
+  const tokens = cssRules(read("css/tokens.css"));
+  for (const [surface, selector, font] of [
+    ["css/hud.css", "#captions.cap-strip", "--fs-3"],
+    ["css/loading.css", "#ld-caption.ld-caption", "--fs-2"],
+  ]) {
+    assert.equal(decl(cssRules(read(surface)), selector, "font-size"),
+      `calc(var(${font}) * var(--caption-scale, 1) * var(--caption-text-scale, 1))`);
+  }
   function boot() {
     const style = new Map();
     const ready = [];
+    const dataset = {};
     const document = {
-      documentElement: { dataset: {}, getAttribute: () => null, removeAttribute() {}, style: {
+      documentElement: { dataset, getAttribute: () => null, removeAttribute() {}, style: {
         setProperty: (key, value) => style.set(key, value),
         removeProperty: (key) => style.delete(key),
       } },
@@ -123,17 +134,20 @@ test("live Text Size changes give captions the same scale as reload", () => {
     vm.runInContext(SRC, ctx, { filename: absSrc("js/ui/captions.js") });
     vm.runInContext(appearance, ctx, { filename: absSrc("js/ui/appearance-opts.js") });
     for (const listener of ready) listener();
-    return { opts: vm.runInContext("AppearanceOpts", ctx), scale: () => style.get("--caption-scale") };
+    return { opts: vm.runInContext("AppearanceOpts", ctx), factors: () => [
+      style.get("--caption-scale"),
+      decl(tokens, `:root[data-text-size="${dataset.textSize}"]`, "--caption-text-scale") ?? "1",
+    ] };
   }
   const live = boot();
-  assert.equal(live.scale(), "1");
+  assert.deepEqual(live.factors(), ["1.14", "1"]);
   live.opts.setTextSize("larger");
-  assert.equal(live.scale(), "1.12");
-  assert.equal(live.scale(), boot().scale());
-  assert.equal(store.get("captionSize"), "medium");
+  assert.deepEqual(live.factors(), ["1.14", "1.12"]);
+  assert.deepEqual(live.factors(), boot().factors());
+  assert.equal(store.get("captionSize"), "large");
 
   live.opts.restore({ textSize: "large" });
-  assert.equal(live.scale(), "1.06");
+  assert.deepEqual(live.factors(), ["1.14", "1.06"]);
   assert.equal(store.get("textSize"), "larger", "restore only repaints live preferences");
 });
 

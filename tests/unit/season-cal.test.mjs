@@ -79,6 +79,8 @@ function load(stored0, tracks0, extra) {
   seedLog(ctx);
   seedSaveMigrate(ctx);   // season-cal delegates roundMap/finishMap to SaveMigrate
   vm.runInContext(readFileSync(join(ROOT, "js/career/season-cal.js"), "utf8"), ctx, { filename: absSrc("js/career/season-cal.js") });
+  // Load M4 after SeasonCal to exercise the shuffle's call-time dependency.
+  vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   return {
     S: vm.runInContext("SeasonCal", ctx), stored, tracks, store: ctx.GameStore.store,
     writes: (key) => revisions.get(key) || 0,   // how many times `key` was written (bumps count too)
@@ -622,6 +624,58 @@ test("shuffled is deterministic when given an explicit seed", () => {
   assert.notDeepEqual(run1, run3, "different seeds should produce different permutations");
 });
 
+test("seeded shuffle preserves the original permutations and signed 32-bit wrapping", () => {
+  const { S } = load();
+  const ids = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  const seed42 = ["c", "h", "b", "a", "g", "f", "d", "e"];
+  const seed0 = ["e", "h", "d", "f", "g", "b", "a", "c"];
+  for (const seed of [42, 2 ** 32 + 42, 42 - 2 ** 32]) assert.deepEqual(S.shuffled(ids, seed), seed42);
+  for (const seed of [0, 2 ** 32]) assert.deepEqual(S.shuffled(ids, seed), seed0);
+  assert.deepEqual(ids, ["a", "b", "c", "d", "e", "f", "g", "h"]);
+});
+
+test("shuffle copies before coercing the seed once even for zero or one item", () => {
+  const { S } = load();
+  for (const items of [[], ["a"]]) {
+    const order = [];
+    const ids = { slice() { order.push("slice"); return items.slice(); } };
+    const seed = { valueOf() { order.push("seed"); return 42; } };
+    assert.deepEqual(S.shuffled(ids, seed), items);
+    assert.deepEqual(order, ["slice", "seed"]);
+  }
+  const failure = new Error("slice failed");
+  assert.throws(() => S.shuffled({ slice() { throw failure; } }, {
+    valueOf() { assert.fail("coerced the seed before copying"); },
+  }), { message: failure.message });
+});
+
+test("nullish seeds draw from the live Math.random method with its receiver", () => {
+  for (const seed of [null, undefined]) {
+    const receivers = [];
+    const math = Object.create(Math);
+    const { S } = load(null, null, { Math: math });
+    math.random = function () {
+      receivers.push(this);
+      math.random = function () { receivers.push(this); return 0; };
+      return 0.99;
+    };
+    const ids = ["a", "b", "c", "d"];
+    assert.deepEqual(S.shuffled(ids, seed), ["b", "c", "a", "d"]);
+    assert.deepEqual(receivers, [math, math, math]);
+  }
+});
+
+test("shuffle draws before looking up Math.floor for the swap", () => {
+  const math = Object.create(Math);
+  const { S } = load(null, null, { Math: math });
+  math.random = () => {
+    math.floor = Math.floor;
+    return 0;
+  };
+  math.floor = () => assert.fail("looked up floor before drawing");
+  assert.deepEqual(S.shuffled(["a", "b"]), ["b", "a"]);
+});
+
 test("equal points fall to countback, not to who scored first", () => {
   const { S } = load({ seasonCfg: { sprint: false } });
   S.engage("season");
@@ -1076,12 +1130,11 @@ test("rankTeams: points, then the team's tier, then the id — one order for eve
   const season = { teamPts: { b: 10, a: 10, c: 12, z: 10 } };
   assert.deepEqual(["a", "b", "c", "z"].sort((x, y) => S.rankTeams(season, x, y)), ["c", "a", "b", "z"],
     "no tier known: points then id");
-  // results-sheet routes both CONSTRUCTORS tables through teamOrder → rankTeams
-  // (not a bare Object.entries sort); career.teamStandings still ranks by id.
+  // Both CONSTRUCTORS tables use the shared renderer and Career's comparator.
   const results = readFileSync(join(ROOT, "js/ui/results-sheet.js"), "utf8");
-  assert.match(results, /function teamOrder\(season\)/);
-  assert.match(results, /teamOrder\(season\)\.slice\(0, 5\)/, "results CONSTRUCTORS uses teamOrder");
-  assert.match(results, /^\s*const tmList = teamOrder\(season\);/m, "standings CONSTRUCTORS uses teamOrder");
+  assert.match(results, /SeasonCal\.rankTeams\(season, a, b\)/);
+  assert.match(results, /appendConstructorStandings\(G, els\.resultsTable, season, 5\)/);
+  assert.match(results, /appendConstructorStandings\(G, body, season\)/);
   assert.match(readFileSync(join(ROOT, "js/career/career.js"), "utf8"), /SeasonCal\.rankTeams\(career\.season, a\.id, b\.id\)/);
 });
 

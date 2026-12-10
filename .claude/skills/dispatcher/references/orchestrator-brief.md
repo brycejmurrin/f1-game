@@ -65,9 +65,12 @@ top-down and stops at the first row the counts refuse; the status page prints th
 1. **Fixer**: the deploy tip is red on its own sha; one `DEPLOY-RED` before any other launch, nothing else until it
    is green (a building tip: wait; a re-dispatch of the red workflow is not a fix, retro r2 row 12).
 2. **PR owner**: a red or conflicting PR whose owner is archived; one `CONTINUE PR <n>` per PR.
-3. **Workers**: an unclaimed `batch` (`ready-sweep --sessions <page>` lists a `dead-claim` unit, no live session and
-   no open PR, as launchable: release it first) whose merge-order deps have landed, at most `admit` a cycle and fewer than 10 in
-   flight. `admit` (`admitOf` in `status-board.mjs`, which prints it) is `clamp(round(2 h × R) − landing − active
+3. **Workers**: an unclaimed `batch` whose merge-order deps have landed, at most `admit` a cycle and fewer than 10 in
+   flight. For claim recovery, pass one `--sessions <page>` option per saved page to `ready-sweep`. Before posting a release,
+   verify that no open PR names the issue and every remaining claim has a matching Claude session with explicit terminal
+   evidence. Missing, incomplete or conflicting evidence leaves a claim held. A label-only case needs GitHub claim
+   history showing there is no live claim. `admit` (`admitOf` in `status-board.mjs`, which prints it) is
+   `clamp(round(2 h × R) − landing − active
    drafts, 0, 5)`, R the merges per hour over the last 6 h (trains left out), parked drafts not counted; an empty
    pipe admits at least 1. At `admit 0` launch only red-fix `CONTINUE PR`s and read-only TASKs: `brief.mjs render
    --admit <n>` refuses the rest unless the spec quotes Bryce in `admitOverride {words, at}` (his N, or "keep current

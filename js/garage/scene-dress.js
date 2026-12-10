@@ -495,7 +495,7 @@ function buildDress(SIDES) {
 // that wall's per-side group so it culls with it, and lit parts go in the LED
 // groups (emissive) exactly like the stock fixtures. Nothing here moves a
 // light record: the rig is the lighting lane's.
-const { block, cyl, tube, tile, lookCol, CEIL_Y, MAT } = GaragePrims;
+const { block, cyl, tube, tile, lookCol, CEIL_Y, STEEL, MAT } = GaragePrims;
 const livCols = (liv) => [rgb(liv && liv.c1, [0.30, 0.32, 0.36]), rgb(liv && (liv.accent || liv.stripe || liv.c2), [0.55, 0.57, 0.62])];
 // The shell's wall bands and colours under a look: { bands, wallAt(y, back), seamed, ceil }.
 function lookWall(L, liv) {
@@ -559,6 +559,19 @@ function lookFloor(out, liv, L) {
       tile(out, -0.95, 0.95, z - 0.08, z + 0.08, wet, Y + 0.001, M);
   }
 }
+function truss(out, L, bay) {
+  if (lookTruss(out, L)) return;
+  for (let s = -1; s <= 1; s += 2)
+    block(out, s * 2.6, CEIL_Y - 0.42, 0, 0.06, 0.06, (Z_DOOR - Z_BACK) / 2, STEEL, MAT.METAL);
+  for (let i = 0; i <= 4; i++) {
+    const z = Z_BACK + (Z_DOOR - Z_BACK) * (i / 4);
+    block(out, 0, CEIL_Y - 0.42, z, 2.7, 0.05, 0.06, STEEL, MAT.METAL);
+    // Hanger rods to the roof: the truss hung 0.42 m under the ceiling held by
+    // nothing. Setup-screen bay only (`bay`); the trackside rows keep their tri budget.
+    if (bay) for (let s = -1; s <= 1; s += 2) block(out, s * 2.6, CEIL_Y - 0.185, z, 0.015, 0.185, 0.015, STEEL, MAT.METAL);
+  }
+}
+
 // The roof structure under a look. Returns false for "stock" (the caller
 // builds the shipped truss).
 function lookTruss(out, L) {
@@ -648,7 +661,7 @@ const GREY = (v) => [v, v * 1.01, v * 1.05];
   function releaseDress() { lastSpec = null; _boardInfo = null; _boardInfoKey = ""; }
 
   return { seatDriverAt, boardInfo, boardKey, paintDress, paintBoards, buildDress, resetSpec, releaseDress,
-    lookWall, lookFloorCols, lookFloor, lookTruss, lookProps, lookLed };
+    lookWall, lookFloorCols, lookFloor, truss, lookProps, lookLed };
 })();
 
 Object.freeze(GarageDress);

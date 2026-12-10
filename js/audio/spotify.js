@@ -30,7 +30,7 @@
  * with the built-in MP3 music still playing. Nothing here may throw into boot.
  */
 window.SpotifyMusic = (function () {
-  const { FETCH_TIMEOUT_MS, readBody, readJson, bindResponse,
+  const { startRequestDeadline, readBody, readJson, bindResponse,
     S_VERIFY, S_STATE, S_ARRANGE, ss, ssSet, ssDel,
     readToken, writeToken, clearToken,
     randomB64, challengeFor, cryptoOk, authorizeUrl, postToken } = SpotifyAuth;
@@ -512,11 +512,9 @@ window.SpotifyMusic = (function () {
       o.headers = Object.assign(
         { Authorization: "Bearer " + t, "Content-Type": "application/json" },
         o.headers || {});
-      // FETCH_TIMEOUT_MS cap — a hung /me/player request otherwise wedges the
+      // A hung /me/player request otherwise wedges the
       // poll's in-flight guard until the tab dies. Offline stays a quiet null.
-      const ac = requestController || (typeof AbortController !== "undefined" ? new AbortController() : null);
-      if (ac) o.signal = ac.signal;
-      const timer = ac ? setTimeout(() => ac.abort(), FETCH_TIMEOUT_MS) : null;
+      const { ac, timer } = startRequestDeadline(o, requestController);
       // Logged once per failing streak: the player poll repeats this every few seconds offline.
       return fetch(API + path, o).then((r) => { apiFailing = false; if (r && ac) bindResponse(r, ac); return r; }, (e) => {
         if (!apiFailing) { apiFailing = true; Log.warn("audio", "Spotify API " + path.split("?")[0] + " failed:", e && (e.name + ": " + e.message)); }
@@ -1016,13 +1014,11 @@ window.SpotifyMusic = (function () {
         if (retained) keepOrConfigure(msg); else setStatus("configured", msg);
         return { ok: false, reason: retained ? "refresh-failed" : "no-token", debug: d };
       }
-      // The same FETCH_TIMEOUT_MS cap api() applies: a hung /me otherwise left
+      // The same deadline api() applies: a hung /me otherwise left
       // the panel on its last status ("…checking why…" on the auth-error path)
       // and never settled this promise.
-      const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
       const o = { headers: { Authorization: "Bearer " + t } };
-      if (ac) o.signal = ac.signal;
-      const timer = ac ? setTimeout(() => ac.abort(), FETCH_TIMEOUT_MS) : null;
+      const { ac, timer } = startRequestDeadline(o);
       const done = () => { if (timer) clearTimeout(timer); };
       return fetch(API + "/me", o)
         .then((r) => { done(); return readJson(r, ac).then((j) => ({ code: r.status, j: j || {} })); })
@@ -1122,8 +1118,7 @@ window.SpotifyMusic = (function () {
     arrangeAfterLogin = false;
     const t = readToken();
     if (mode() === "remote" && sourceActive() && BACKEND.active() && t) {
-      const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const timer = ac ? setTimeout(() => ac.abort(), FETCH_TIMEOUT_MS) : null;
+      const { ac, timer } = startRequestDeadline();
       const done = () => { if (timer !== null) clearTimeout(timer); };
       try {
         const opts = { method: "PUT", headers: { Authorization: "Bearer " + t.access_token } };

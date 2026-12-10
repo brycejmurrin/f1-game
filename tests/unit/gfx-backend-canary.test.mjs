@@ -4859,7 +4859,8 @@ test("TLX shadow pool parks idle wrappers on an empty geometry; GLX road bias is
     "straggler RenderObjects drop when geometry dispatches dispose (WebGL2 warm probes and WebGPU cache)");
   assert.match(sh, /flushOwnershipDropped,\n/, "shadow pool exports the warm-bypass drain for chunked free");
   assert.match(fnBody(tlxSrc, "_coDrop"), /b\.imesh\._ownGeo = true;\s*dropWrapper\(b\.imesh, null, later\)/, "coalesced owned views use the same warm-aware lifecycle");
-  const warmProbe = tlxSrc.slice(tlxSrc.indexOf("async function compileWarmProbe("), tlxSrc.indexOf("async function warmFxPrograms("));
+  const warmSrc = read("js/render/three/tlx-warmprobe.js").replace(/^[ \t]*\/\/.*$/gm, "");   // compileWarmProbe since #9718 m3
+  const warmProbe = warmSrc.slice(warmSrc.indexOf("async function compileWarmProbe("), warmSrc.indexOf("function lineIndex("));
   const ownershipFlush = fnBody(tlxSrc, "flushOwnershipRelease");
   const ownershipDrop = fnBody(tlxSrc, "ownershipDropQueued");
   assert.match(warmProbe, /if \(p\.pending\) return;[\s\S]*?TLXUtil\.dropRenderObject\(m\);[\s\S]*?m\.geometry = null; m\.material = null;/,

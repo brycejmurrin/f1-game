@@ -110,6 +110,7 @@ test("clashes: only pairs overlapping by more than the margin on BOTH axes; touc
   ]);
   assert.deepEqual(plain(pairs), [["damage", "inputs"], ["damage", "#btn-boost"], ["inputs", "#btn-boost"]]);
   assert.deepEqual(plain(A.clashes([r("a", 0, 0, 10, 10), r("b", 8, 8, 10, 10)], 3)), [], "2 px of overlap is under the margin");
+  assert.deepEqual(plain(A.clashes([r("a", 0, 0, 10, 10), r("b", 7, 6, 10, 10)], 3)), [], "3 px on one axis does not clear the strict margin");
   assert.deepEqual(plain(A.clashes([r("a", 0, 0, 10, 10), r("b", 6, 6, 10, 10)], 3)), [["a", "b"]]);
   assert.equal(A.MIN_CLASH, 3);
 });

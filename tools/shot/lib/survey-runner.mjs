@@ -7,7 +7,7 @@ import path from "node:path";
 import { buildSurveyGallery, writeSurveyPanel } from "../shot-gallery.cjs";
 import {
   buildSurveyPlans,
-  estimateSurveyMs,
+  estimateSurveyPlansMs,
   filterResumeShots,
   normalizeSurveyTracks,
   scoreShotFindings,
@@ -57,7 +57,7 @@ export function normalizeSurveyRequest(input = {}) {
     wantPanel: input.panel !== false && input.noPanel !== true,
     wantIndex: input.index !== false && input.noIndex !== true,
     coldSessions: !!input.coldSessions,
-    estimateMs: [...plans.values()].reduce((sum, plan) => sum + estimateSurveyMs(plan.shots.length, 1), 0),
+    estimateMs: estimateSurveyPlansMs(plans),
   };
 }
 

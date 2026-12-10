@@ -425,11 +425,14 @@ const ReplayBroadcast = (function () {
         name: car?.name || car?.code || "—" }, car && G.dashKph?.(car.speed));
     }
 
-    function direct(st) {
-      if (!autoOn()) return;
-      if (suspendCamera()) return;
+    function directorCanCut() {
+      if (!autoOn() || suspendCamera()) return false;
       // The viewer cycled the camera (C / the CAM button): theirs for a while.
-      if (setCam != null && G.camMode !== setCam) { manual(); return; }
+      if (setCam != null && G.camMode !== setCam) { manual(); return false; }
+      return true;
+    }
+    function direct(st) {
+      if (!directorCanCut()) return;
       if (st.reel) return;   // HIGHLIGHTS: the reel picks the car and calls onCut
       const age = wall - lastCut;
       if (age < SHOT_MIN_S) return;
@@ -454,9 +457,7 @@ const ReplayBroadcast = (function () {
     /** The reel cut to a new highlight (RealReplay.cutTo): a new shot for it, unless the viewer has the picture.
      *  sameItem: a seek inside the item on air keeps its shot until SHOT_MIN_S has passed (#7637). */
     function onCut(kind, sameItem) {
-      if (!autoOn()) return;
-      if (suspendCamera()) return;
-      if (setCam != null && G.camMode !== setCam) { manual(); return; }
+      if (!directorCanCut()) return;
       // reelCutAt, not lastCut: every seek's resetTiming() clears lastCut.
       if (sameItem && wall - reelCutAt < SHOT_MIN_S) return;
       lastCut = reelCutAt = wall; cuts++;

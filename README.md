@@ -215,10 +215,11 @@ APIs aren't hammered.
 
 ## Running it
 
-Serve the tree (AGENTS.md §The loop):
+From the repository root, start the local server with Node.js 22 or newer.
+It builds the generated site files before serving them.
 
 ```sh
-python3 -m http.server -b 127.0.0.1 3456   # not npx serve: it leaks fds
+node tools/serve.mjs
 # then open http://127.0.0.1:3456
 ```
 
@@ -267,11 +268,7 @@ node tools/track/verify-track.cjs --all            # headless build check, all 5
 `docs/TESTING.md` is the full reference: every group, every spec, the fixtures
 and the philosophy.
 
-Development server:
-
-```sh
-python3 -m http.server -b 127.0.0.1 3456
-```
+For the development server, see [Running it](#running-it).
 
 Development happens on `cursor/<topic>-<hash>` feature branches; the deploy branch is
 `claude/f1-game-project-26h3ng`. No new `claude/<topic>` feature heads.

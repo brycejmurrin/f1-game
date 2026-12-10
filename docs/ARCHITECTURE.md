@@ -805,6 +805,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tlx-matpack.js` | `TLXMatPack` | DEFERRED:three | TLXMatPack: the baked PBR material pack carved out of tlx.js (#7875 PR B2, #7335 P3): the 1×1×17 placeholder arrays tsl-lit binds at factory time, the layer… |
 | `tlx-xr.js` | `TLXXr` | DEFERRED:three | TLXXr: the WebXR Phase 0 binding carved out of tlx.js (#7875 PR B3, #7335 P3): the XRWebGLLayer attach / detach with its generation guard, the IWER… |
 | `tlx-debug.js` | `TLXDebug` | DEFERRED:three | TLXDebug: the __tlx debug surface carved out of tlx.js (#6821, #6479 row 9). create(S) returns the object tlx.js exposes as api.__tlx. |
+| `tlx-warmprobe.js` | `TLXWarmProbe` | DEFERRED:three | tlx-warmprobe.js — TLX's warm-probe helpers, carved out of tlx.js (#9718 m3, #7151): compileWarmProbe (a cached probe mesh per geometry, material and winding… |
 | `tlx-softblit.js` | `TLXSoftBlit` | DEFERRED:three | TLXSoftBlit: the soft-present readback and #game-soft overlay, carved verbatim out of tlx.js (#7926 m4c). |
 | `tlx.js` | `TLX` | DEFERRED:three | TLX: default three.js/TSL renderer behind js/render/gfx.js. |
 | `tsl-surface.js` | `TLXSurface` | LAZY_GFX_HI | TLXSurface: close-up road surfaces for the TLX lit program (#6509 items 1 + 2; GfxQuality features `closeLayers` and `wearMask`, FEATURES level 2: desktop… |

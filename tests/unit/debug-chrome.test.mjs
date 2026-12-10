@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import nodeFs from "node:fs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromeArgs, refusal, stop, owns, DEVICES, headlessGamePlan, discoveryFile, browserOccupant, launch, openDebugSession } from "../../tools/mcp/debug-chrome.mjs";
+import { announcedBrowserWs, chromeArgs, refusal, stop, stopDebugSession, verifiedLaunch, owns, DEVICES, headlessGamePlan, discoveryFile, browserOccupant, launch, openDebugSession } from "../../tools/mcp/debug-chrome.mjs";
 import { readLock, lockPayload, reapStaleLock, CORRUPT_LOCK_STALE_MS } from "../../tools/mcp/job-admission.mjs";
 import { processBirth } from "../../tools/mcp/job-admission.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -42,6 +42,63 @@ test("stop kills exactly its recorded PIDs and skips a reused PID", async () => 
   assert.deepEqual(sent, [[-111, "SIGTERM"]]); assert.equal(r.stopped.length, 1); assert.equal(r.skipped[0].pid, 222);
   assert.ok(!owns({ pid: 1, marker: "m" }, () => null));
   assert.deepEqual((await stop({ pids: null })).stopped, []);
+});
+
+test("guarded debug Chrome stop requires the original launch and process birth and fences cleanup", async () => {
+  const id = "281c2077-061c-4987-9c43-92e03a5a25b3", replacement = "e2810d32-4647-4b6d-a12b-53cc40079b9c";
+  const birth = n => `proc:278519a8-81f9-4155-9b6f-f24ef2a7395b:${n}`;
+  const ws = "ws://127.0.0.1:9222/devtools/browser/first";
+  const otherWs = "ws://127.0.0.1:9222/devtools/browser/second";
+  const old = { port: 9222, launchId: id, browserWs: ws,
+    procs: [{ role: "chrome", pid: 111, marker: "--remote-debugging-port=9222", birth: birth(1) }] };
+  const newer = { ...old, launchId: replacement, browserWs: otherWs, procs: [{ ...old.procs[0], birth: birth(2) }] };
+  const discovery = nodePath.join(mkTmpDir("debug-guard-"), "DevToolsActivePort");
+  const sent = [];
+  let manifest = old, active = birth(1), onWait;
+  const options = {
+    expectedLaunchId: id, readManifest: () => manifest, removeManifest: () => { manifest = null; }, discovery,
+    birthOf: () => active, read: () => active && "chromium --remote-debugging-port=9222", alive: () => !!active,
+    kill: (pid, signal) => { sent.push([pid, signal]); }, wait: async () => onWait?.(),
+  };
+  const announce = url => `fixture startup\nDevTools listening on ${url}\n`;
+  assert.equal(announcedBrowserWs(9222, announce(ws)), ws);
+  assert.equal(announcedBrowserWs(9333, announce(ws)), null);
+  assert.equal(verifiedLaunch(old, ws, options), id);
+  assert.equal(verifiedLaunch(old, otherWs, options), null);
+  active = birth(2);
+  assert.equal((await stopDebugSession(options)).error, "debug_chrome_identity_changed");
+  active = null;
+  assert.equal((await stopDebugSession(options)).error, "debug_chrome_identity_changed");
+  active = birth(2);
+  manifest = newer;
+  assert.equal((await stopDebugSession(options)).error, "debug_chrome_identity_changed");
+  assert.deepEqual(sent, []);
+
+  manifest = old;
+  active = birth(1);
+  onWait = () => {
+    manifest = newer;
+    active = birth(2);
+    nodeFs.writeFileSync(discovery, "9222\n/devtools/browser/second\n");
+  };
+  assert.equal((await stopDebugSession(options)).error, "debug_chrome_identity_changed");
+  assert.deepEqual(sent, [[-111, "SIGTERM"]]);
+  assert.equal(manifest, newer);
+  assert.equal(nodeFs.readFileSync(discovery, "utf8"), "9222\n/devtools/browser/second\n");
+
+  manifest = old;
+  active = birth(1);
+  onWait = () => { active = null; };
+  const samePort = await stopDebugSession(options);
+  assert.equal(samePort.discoveryRemoved, false, "replacement discovery cannot be deleted by port alone");
+  assert.equal(manifest, null);
+  manifest = old;
+  active = birth(1);
+  nodeFs.writeFileSync(discovery, "9222\n/devtools/browser/first\n");
+  const matched = await stopDebugSession(options);
+  assert.equal(matched.discoveryRemoved, true);
+  assert.equal(manifest, null);
+  assert.deepEqual(sent, [[-111, "SIGTERM"], [-111, "SIGTERM"], [-111, "SIGTERM"]]);
 });
 test("CLI help and unknown command do not touch processes", () => {
   assert.equal(spawnSync(process.execPath, ["tools/mcp/debug-chrome.mjs", "--help"], { encoding: "utf8" }).status, 0);
