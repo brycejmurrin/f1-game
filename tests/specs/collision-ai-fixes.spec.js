@@ -359,24 +359,56 @@ test.describe("AI banking grip on banked circuits", () => {
   });
 
   test("player with racing-line assist stays on banked Zandvoort section", async ({ page }) => {
+    // #10312 A2: this used to reset() at 0.65 (flat, per the note above) with
+    // no assist on, so neither half of the title ran. Now: the RACING LINE
+    // slider at full, the player ON the Arie Luyendijk bank (0.885) at 45 m/s,
+    // steer 0 for 4 s. Three runs, like with like: assist on, assist on with
+    // Tracks.banking stubbed flat (the bank must move the player's line), and
+    // assist off (the assist must be what holds the road).
     await loadRace(page, "zandvoort");
     const result = await page.evaluate(() => {
-      window.__apex.headless(true);
-      window.__apex.reset(0.65, 30, 0);  // enter banking at moderate speed
-      let obs;
-      let minClearR = Infinity, minClearL = Infinity;
-      for (let i = 0; i < 240; i++) {  // 4 s
-        obs = window.__apex.act({ steer: 0, throttle: true, brake: false }, 1 / 60, 1);
-        minClearR = Math.min(minClearR, obs.clearR);
-        minClearL = Math.min(minClearL, obs.clearL);
-      }
-      window.__apex.headless(false);
-      return { hw: obs.hw, minClearR, minClearL, speed: obs.speed };
+      // @ts-ignore — Tracks is a script-scope `const`, not a window property.
+      const A = window.__apex, T = Tracks, orig = T.banking;
+      const slider = /** @type {HTMLInputElement} */ (document.getElementById("pm-line"));
+      const setLine = (v) => { slider.value = String(v); slider.dispatchEvent(new Event("input", { bubbles: true })); };
+      const run = (line, flat) => {
+        setLine(line);
+        const assist = A.tuning().raceLineAssist;
+        A.headless(true);
+        A.reset(0.885, 45, 0);
+        let banked = 0;   // physics reads of a real bank under the car
+        T.banking = flat ? () => null : function () {
+          const b = orig.apply(this, arguments);
+          if (b && Math.abs(b.roll) > 0.02) banked++;
+          return b;
+        };
+        let obs, minClear = Infinity; const xs = [];
+        try {
+          for (let i = 0; i < 240; i++) {  // 4 s
+            obs = A.act({ steer: 0, throttle: true, brake: false }, 1 / 60, 1);
+            minClear = Math.min(minClear, obs.clearR, obs.clearL);
+            xs.push(A.cars().find((c) => c.p).x);
+          }
+        } finally { T.banking = orig; A.headless(false); setLine(0); }
+        return { assist, banked, minClear, speed: obs.speed, xs };
+      };
+      const on = run(5, false), flat = run(5, true), off = run(0, false);
+      const dx = Math.max(...on.xs.map((x, i) => Math.abs(x - flat.xs[i])));
+      return { on: { ...on, xs: undefined }, off: { ...off, xs: undefined }, dx };
     });
-    // Car should not be off-track (clearances may go negative if on kerbs but not deeply off)
-    expect(result.minClearR).toBeGreaterThan(-3);  // at most 3 m past right edge
-    expect(result.minClearL).toBeGreaterThan(-3);  // at most 3 m past left edge
-    expect(result.speed).toBeGreaterThan(5);       // not stopped
+    const msg = JSON.stringify(result);
+    expect(result.on.assist, msg).toBeGreaterThan(0);   // the RACING LINE assist is on
+    expect(result.off.assist, msg).toBe(0);
+    expect(result.on.banked, msg).toBeGreaterThan(0);   // the player's physics read a real bank
+    // Banking reaches the player: removing it moves the line (measured 0.67 m; 0 with
+    // the bank dropped from the player's step, game.js `const bankPhys`).
+    expect(result.dx, msg).toBeGreaterThan(0.2);
+    // Stays on the road and keeps its pace (measured min clearance 3.8 m, 43 m/s)...
+    expect(result.on.minClear, msg).toBeGreaterThan(1);
+    expect(result.on.speed, msg).toBeGreaterThan(35);
+    // ...where the same entry with the assist off meets the edge and slows (0 m, 9 m/s).
+    expect(result.off.minClear, msg).toBeLessThan(result.on.minClear);
+    expect(result.off.speed, msg).toBeLessThan(result.on.speed);
   });
 });
 
