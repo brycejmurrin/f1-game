@@ -604,12 +604,10 @@ function restartTTRecorders() {
   }
 }
 
-// FINAL LAP is the leader's, once per race (#10303 L1): the first car onto lapsTarget; a lap rewrite or
-// recross does not call it again, and the radio's own call counts. Never a 1-lap session (its start crossing).
+// FINAL LAP is the leader's, once per race (#10303 L1): no recall on a recross; never a 1-lap session's start.
 function finalLap(c) {
   if (lapRec.finalLap || c.lap !== lapsTarget || lapsTarget < 2) return;
-  lapRec.finalLap = 1;
-  raceRadio.callsLastLap() || announce("FINAL LAP", 1.6, "race");
+  lapRec.finalLap = 1; raceRadio.callsLastLap() || announce("FINAL LAP", 1.6, "race");   // the radio's call counts
 }
 
 // Finish-dependent effects wait for all motion owners' crossing timestamps.
