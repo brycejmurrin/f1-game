@@ -409,6 +409,51 @@ test("disconnecting an idle spare preserves the active pad's live rumble", () =>
   assert.equal(first.calls[1].params.duration, 384);
 });
 
+test("a replacement snapshot cannot play the previous pad's mix before the disconnect event", () => {
+  const { Input, sb, fire, clock } = boot();
+  const { first, spare } = attachPadPair(sb, fire);
+  let resets = 0;
+  first.pad.vibrationActuator.reset = () => { resets++; return Promise.resolve(); };
+  Input.poll();
+  Input.rumble(.8, 400, "brake");
+  Input.rumble(.7, 400, "handles");
+
+  first.pad.connected = false;
+  sb.navigator.getGamepads = () => [null, spare.pad];
+  clock.t = 16;
+  Input.poll();
+  fire("gamepaddisconnected", { gamepad: first.pad });
+  assert.equal(spare.calls.length, 0, "the spare never receives the old mix");
+  assert.equal(resets, 1);
+
+  Input.rumble(.5, 70, "handles");
+  assert.equal(spare.calls.length, 1);
+  assert.equal(spare.calls[0].params.strongMagnitude, .5);
+});
+
+test("a pad that disconnects before its first queued pulse is emitted cannot pass it on", () => {
+  const { Input, sb, fire, clock } = boot();
+  const { first, spare } = attachPadPair(sb, fire);
+  const third = attachPad(sb, fire);
+  third.pad.index = 2;
+  sb.navigator.getGamepads = () => [first.pad, spare.pad, third.pad];
+  Input.poll();
+  Input.rumble(.8, 400);
+
+  first.pad.connected = false;
+  sb.navigator.getGamepads = () => [null, spare.pad, third.pad];
+  fire("gamepaddisconnected", { gamepad: first.pad });
+  Input.rumble(.6, 200);
+  assert.equal(spare.calls.length, 0, "the new pulse is queued in the same frame");
+
+  spare.pad.connected = false;
+  sb.navigator.getGamepads = () => [null, null, third.pad];
+  fire("gamepaddisconnected", { gamepad: spare.pad });
+  clock.t = 16;
+  Input.poll();
+  assert.equal(third.calls.length, 0, "the third pad never receives the unplayed pulse");
+});
+
 // Hunt #7320 C4: with a phone steering, the buzz goes to the phone only; the host stays still.
 function hapticsUnit(remoteOn) {
   const local = [], remote = [];
