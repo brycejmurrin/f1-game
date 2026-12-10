@@ -11,6 +11,12 @@
    re-baselines on the cheaper state and starts a cooldown. Vsync-bound p50 is
    flat at the refresh interval until the work no longer fits it, so this reads
    drift earlier than a miss streak but not before the frame budget is tight.
+   drift(rr) also owns the first-resort response, the 45 cap on RenderRate `rr`
+   (cap(), §gov-34), and its lift: after a step, an EMA the same margin BELOW
+   the (hot) post-step baseline is "recovered" (the phone cooled), and a race
+   start (reset()) ends the session; either returns a drift-set 45 to "auto"
+   (#10535). A lift re-baselines and runs the cooldown, like a step; the step
+   still counts toward MAX_STEPS, so heat/cool cycles are finite.
    The opt-in 45 / 30 fps render tier lives in js/perf/render-rate.js (RenderRate). */
 const ThermalDrift = (() => {
   "use strict";
@@ -25,8 +31,14 @@ const ThermalDrift = (() => {
   const MAX_STEPS = 4;           // the ladder is finite; a session never needs more
   const MIN_WINDOW_FRAMES = 20;  // a window of a few frames (a menu stall) is no evidence
 
-  function drift() {
-    let buf = [], ms = 0, win = 0, base = [], baseline = 0, ema = 0, cool = 0, steps = 0, due = false;
+  function drift(rr) {
+    let buf = [], ms = 0, win = 0, base = [], baseline = 0, ema = 0, cool = 0, steps = 0, due = false, recovered = false;
+    /** Undo cap(): only a 45 the drift set, never the player's. */
+    function lift() {
+      const st = rr && rr.state();
+      return !!st && st.drift && st.mode === "45" && rr.setMode("auto", "drift");
+    }
+    function lifted() { due = false; recovered = false; baseline = 0; base = []; ema = 0; cool = COOL_WINDOWS; win = WARM_WINDOWS; buf = []; ms = 0; }
     function p50(a) { a.sort((x, y) => x - y); return a[a.length >> 1]; }
     function closeWindow() {
       const ok = buf.length >= MIN_WINDOW_FRAMES;
@@ -46,6 +58,8 @@ const ThermalDrift = (() => {
       if (cool > 0) return;
       if (steps < MAX_STEPS && ema > baseline * (1 + OVER) && ema - baseline >= MIN_OVER_MS) due = true;
       else due = false;
+      recovered = steps > 0 && ema < baseline * (1 - OVER) && baseline - ema >= MIN_OVER_MS;
+      if (recovered && lift()) lifted();
     }
     return {
       /** Drawn-work cost plus elapsed active time; skipped frames supply 0 cost. */
@@ -57,10 +71,18 @@ const ThermalDrift = (() => {
         return due;
       },
       /** The governor moved a rung: measure the cheaper state afresh. The cooldown minute is those windows. */
-      stepped() { steps++; due = false; baseline = 0; base = []; ema = 0; cool = COOL_WINDOWS; win = WARM_WINDOWS; buf = []; ms = 0; },
-      /** The session restarted (new race): forget everything. */
-      reset() { buf = []; ms = 0; win = 0; base = []; baseline = 0; ema = 0; cool = 0; steps = 0; due = false; },
-      state() { return { baseline, ema, due, steps, windows: win, cooling: cool > 0 }; },
+      /** First resort on an undecided phone: cap the presented rate (Why: docs/GOVERNOR-RATIONALE.md §gov-34). */
+      cap() {
+        const st = rr && rr.state();
+        return !!st && st.mobile && st.mode === "auto" && rr.setMode("45", "drift");
+      },
+      stepped() { steps++; lifted(); },
+      /** A step undone on recovery: re-measure and cool as after a step. It keeps its rung of MAX_STEPS, which bounds heat/cool flapping. */
+      lifted,
+      recovered: () => recovered,
+      /** The session restarted (new race): forget everything and lift a drift-set cap. */
+      reset() { lift(); buf = []; ms = 0; win = 0; base = []; baseline = 0; ema = 0; cool = 0; steps = 0; due = false; recovered = false; },
+      state() { return { baseline, ema, due, recovered, steps, windows: win, cooling: cool > 0 }; },
     };
   }
 

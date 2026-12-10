@@ -129,6 +129,26 @@ test("stepped() re-baselines on the cheaper state and waits a cooldown; recovery
   const r2 = run(d, () => 16.7 + 0.3 * jitter(i++), 900, r.t);
   assert.equal(r2.firstDue, -1);
   assert.equal(d.state().steps, 1);
+  assert.equal(d.recovered(), false, "cheap from the step on: the post-step baseline is cool, nothing to recover from");
+});
+
+test("recovered(): frames clearly under a HOT post-step baseline; lifted() returns the step and cools", () => {
+  const d = ThermalDrift.drift();
+  let i = 0;
+  const r = run(d, (t) => 16.7 + 0.3 * jitter(i++) + (t < 90 ? 0 : 5), 300);
+  assert.ok(r.firstDue > 0);
+  d.stepped();
+  const hot = run(d, () => 21.7 + 0.3 * jitter(i++), 120, r.t);   // still hot: baseline locks at ~21.7
+  assert.equal(d.recovered(), false, "no recovery while the phone stays hot");
+  let t = hot.t, n = 0;
+  while (!d.recovered() && n < 200000) { const ms = 16.7 + 0.3 * jitter(i++); d.feed(ms); t += ms / 1000; n++; }
+  assert.equal(d.recovered(), true, "cooled frames read as recovered");
+  assert.ok(t - hot.t >= 20, "an EMA over windows, not one cool window");
+  d.lifted();
+  assert.deepEqual([d.state().steps, d.state().cooling, d.recovered(), d.state().baseline], [1, true, false, 0],
+    "the lift keeps its rung (MAX_STEPS bounds flapping), re-baselines and cools");
+  const again = run(d, (tt) => 16.7 + 0.3 * jitter(i++) + (tt - t < 70 ? 0 : 5), 300, t);
+  assert.ok(again.firstDue > 0, "a re-heat after the lift is detected again");
 });
 
 test("a step budget caps the detector (the ladder is finite)", () => {
@@ -193,6 +213,12 @@ test("RenderRate tier: setMode switches at run time and refuses an unknown mode"
   assert.equal(R.state().tier, 45);
   assert.equal(R.setMode("auto"), true);
   assert.equal(R.state().tier, 60);
+  // §gov-34: only ThermalDrift's tag marks a mode as liftable; any other caller is the player.
+  assert.equal(R.state().drift, false);
+  R.setMode("45", "drift");
+  assert.equal(R.state().drift, true);
+  R.setMode("45");
+  assert.equal(R.state().drift, false, "a plain setMode is the player's word, even over a drift-set 45");
 });
 
 // ---- governor integration --------------------------------------------------
