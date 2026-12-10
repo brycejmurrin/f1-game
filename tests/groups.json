@@ -1109,9 +1109,6 @@
     "tests/unit/npx-pin.test.mjs",
     "// #3373: Nürburgring Eifel horizon — spruce-green mountain rock[] + Burg Nürburg compass NNE (no beige sand pyramids).",
     "tests/unit/nurburgring-eifel-horizon.test.mjs",
-    "tests/unit/offline-precache-check.test.mjs",
-    "// Round-2: a slow/offline navigation to controller.html never gets the game shell; controller.html is precached as optional.",
-    "tests/unit/offline-precache-nav.test.mjs",
     "tests/unit/open-pr-claims.test.mjs",
     "// updateCar OT ahead-scan gate: skip the O(n) walk when gapAhead is unused.",
     "// #8019 D1/D2: orch-restore rebuilds scratch/orch from #1780/#7148 (offline fixture), lint --routine, playbook size; < 1 s.",
@@ -1620,9 +1617,6 @@
     "// Suzuka figure-8 green span must sit flush on the lifted ribbon (clearance ≤ 0.5 m) — a prior overheadSpan at clearance 8.6 hung ~8 m above the SRTM-baked back-straight. Pure verify-track diagnostics, ~2 s.",
     "tests/unit/suzuka-crossover-span.test.mjs",
     "tests/unit/suzuka-trackside.test.mjs",
-    "tests/unit/sw-kill-stamp.test.mjs",
-    "// #7520 M1: the N -> N+1 service-worker update machine (real shell guard + UpdateCheck, fake ServiceWorkerContainer) against its golden. Pure, ~0.2 s.",
-    "tests/unit/sw-update-machine.test.mjs",
     "tests/unit/sweep-shards.test.mjs",
     "tests/unit/sync-pr-local-ahead.test.mjs",
     "tests/unit/sync-pr-robust.test.mjs",
@@ -3240,9 +3234,13 @@
       "files": [
         "tests/unit/boot-script-repair-overlay.test.mjs",
         "tests/unit/boot-trail.test.mjs",
+        "tests/unit/offline-precache-check.test.mjs",
+        "tests/unit/offline-precache-nav.test.mjs",
         "tests/unit/pack-content-address.test.mjs",
         "tests/unit/service-worker.test.mjs",
-        "tests/unit/sw-build-meta.test.mjs"
+        "tests/unit/sw-build-meta.test.mjs",
+        "tests/unit/sw-kill-stamp.test.mjs",
+        "tests/unit/sw-update-machine.test.mjs"
       ],
       "kind": "node"
     },
