@@ -179,8 +179,13 @@ export function nextAction(state, pr, repo = "brycejmurrin/f1-game") {
 }
 
 /** --max-behind was the old distance-row knob; name its replacement in one line. Pure. */
+/** The verdicts that call for a sync: needs-sync.mjs SYNC_VERDICTS, copied (#10509 H7-3). Not imported: needs-sync's
+ *  imports would join merge-gate's protected import closure (merge-gate.test.mjs #5467); ready-gate.test.mjs pins the
+ *  copy to SYNC_VERDICTS, so a new verdict fails that test until it is named here. */
+export const SYNC_HINT_VERDICTS = Object.freeze(["conflict", "union-conflict", "github-dirty", "stale-red", "retest-refused", "gate-refused", "tip-crossed"]);
+export const SYNC_HINT = `sync only when needs-sync.mjs says ${SYNC_HINT_VERDICTS.join("|")}`;
 export const MAX_BEHIND_GONE =
-  "= ready-gate error — --max-behind is gone: the distance row was retired 2026-11-03; sync only when needs-sync.mjs says conflict|stale-red|retest-refused (node tools/ci/needs-sync.mjs <branch>)";
+  `= ready-gate error — --max-behind is gone: the distance row was retired 2026-11-03; ${SYNC_HINT} (node tools/ci/needs-sync.mjs <branch>)`;
 
 export function resolveSha({ sha, pr, git = spawnSync, request = api } = {}) {
   if (sha) {
@@ -334,17 +339,40 @@ export function planBodySource(body) {
  *  `READY to` is the pre-2026-10-27 template's terminal item, still accepted on older bodies. */
 export const LAND_ITEM = /^(\*\*)?(land:|READY to\b)/i;
 
+/** The one Plan-section rule, shared with gh-body.mjs `scan` (#10509 H1-4, H1-5): EVERY `## Plan` section counts
+ *  (a later `## ` heading ends one), and a fenced block (``` or ~~~, closed CommonMark-style by the same character at
+ *  least as long) is never Plan text, its marker lines included. */
+export const PLAN_HEAD = /^##[ \t]+Plan\b/i;
+export const PLAN_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const PLAN_ITEM = /^[ \t]*[-*][ \t]+\[([ xX~])\][ \t]*(.*)$/;
+
+/** Per line: in a `## Plan` section and outside a fence (PLAN_HEAD / PLAN_FENCE). null when no line is a Plan
+ *  heading (the caller decides what a Plan-less body means). Lines are `\n`-split; a trailing `\r` is ignored. Pure. */
+export function planMask(lines) {
+  const ls = lines.map((l) => String(l).replace(/\r$/, ""));
+  if (!ls.some((l) => PLAN_HEAD.test(l))) return null;
+  let plan = false, fence = null;
+  return ls.map((l) => {
+    if (fence) {
+      const f = PLAN_FENCE.exec(l);
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !f[2].trim()) fence = null;
+      return false;
+    }
+    const f = PLAN_FENCE.exec(l);
+    if (f) { fence = f[1]; return false; }
+    if (/^##[ \t]/.test(l)) plan = PLAN_HEAD.test(l);
+    return plan;
+  });
+}
+
 /** The PR body's `## Plan` checklist (AGENTS.md rule 12). An item is OPEN when it is neither ticked (`[x]`), struck
  *  (`~~dropped~~ — why`), deferred (`[~]`, or text starting `Deferred:`) nor a landing item; an empty `- [ ]` (the
  *  template's placeholder) is open. @returns {{ state: "none"|"open"|"done", items: number, open: string[] }} */
 export function planVerdict(body) {
-  const text = planBodySource(body);
-  const head = /^##[ \t]+Plan\b.*$/m.exec(text);
-  if (!head) return { state: "none", items: 0, open: [] };
-  const rest = text.slice(head.index + head[0].length);
-  const next = /^##[ \t]/m.exec(rest);
-  const section = next ? rest.slice(0, next.index) : rest;
-  const items = [...section.matchAll(/^[ \t]*[-*][ \t]+\[([ xX~])\][ \t]*(.*)$/gm)];
+  const lines = planBodySource(body).split("\n");
+  const mask = planMask(lines);
+  if (!mask) return { state: "none", items: 0, open: [] };
+  const items = lines.filter((l, i) => mask[i]).map((l) => PLAN_ITEM.exec(l.replace(/\r$/, ""))).filter(Boolean);
   if (!items.length) return { state: "none", items: 0, open: [] };
   const open = items
     .filter(([, mark, t]) => mark === " " && !/^~~/.test(t.trim()) && !/^(\*\*)?Deferred:/i.test(t.trim()) && !LAND_ITEM.test(t.trim()))
@@ -426,7 +454,7 @@ const USAGE = `usage: node tools/ci/ready-gate.mjs [--sha <sha|ref>] [--pr <n>] 
   head aborts). --local uses artifacts/logs/tooling-fast-ready.sha + tooling-fast-suite.log only (no GitHub API).
   A --pr run writes artifacts/ready-gate/<n>.json (pass or refuse): a local record; no hook gates the flip on it.
   On exit 0 (draft + green) prints \`next:\` flip ready then add \`land\`; on \`not-draft\` prints \`next:\` add \`land\` only.
-  --max-behind is gone (distance row retired): sync only when needs-sync.mjs says conflict|stale-red|retest-refused.
+  --max-behind is gone (distance row retired): ${SYNC_HINT}.
   Exit 1 refused, 3 no token / API error.`;
 
 /** sha256 of the PR body's `## Plan` section, the half of the ready receipt's key that is not the head (the receipt
@@ -435,14 +463,11 @@ const USAGE = `usage: node tools/ci/ready-gate.mjs [--sha <sha|ref>] [--pr <n>] 
  *  (Its Python twin merge_policy.plan_hash left with the hook reset of 2026-11-03.) */
 export function planHash(body) {
   const text = planBodySource(String(body || "").replace(/\r\n?/g, "\n")).replace(/\r\n?/g, "\n");
-  const head = /^##[ \t]+Plan\b.*$/m.exec(text);
-  let section = "";
-  if (head) {
-    const rest = text.slice(head.index + head[0].length);
-    const next = /^##[ \t]/m.exec(rest);
-    section = next ? rest.slice(0, next.index) : rest;
-  }
-  const lines = section.split("\n").map((l) => l.replace(/[ \t]+$/, "")).filter(Boolean);
+  // Every `## Plan` section's lines below its heading (the planMask section rule), fenced lines included, so an
+  // edit to any Plan section moves the hash; a one-Plan body hashes exactly as before #10509.
+  let plan = false;
+  const section = text.split("\n").filter((l) => (/^##[ \t]/.test(l) ? ((plan = PLAN_HEAD.test(l)), false) : plan));
+  const lines = section.map((l) => l.replace(/[ \t]+$/, "")).filter(Boolean);
   return crypto.createHash("sha256").update(lines.join("\n")).digest("hex");
 }
 

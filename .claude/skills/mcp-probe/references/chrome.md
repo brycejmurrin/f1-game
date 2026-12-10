@@ -21,7 +21,7 @@
 
 ```
 # 1. serve the working tree yourself (Playwright's own server uses a random port)
-python3 -m http.server -b 127.0.0.1 3456   # background it (AGENTS.md §The loop)
+node tools/serve.mjs   # background it (AGENTS.md §The loop, :3456)
 ```
 ```
 mcp__chrome-devtools__navigate_page   http://127.0.0.1:3456/
@@ -122,6 +122,7 @@ A source guard proves a renderer **asked** for something; only pixels prove it
 measured before/after, in one command, with the browser held constant:
 
 ```sh
+# A/B line kept on python http.server: tools/serve.mjs serves only this repo tree, and this A/B needs two other roots (-d) on two ports.
 # each server as its own run_in_background task (AGENTS.md rule 4), not a shell `&`:
 python3 -m http.server -b 127.0.0.1 3456 -d /the/pre-fix/tree   # control
 python3 -m http.server -b 127.0.0.1 3466 -d /the/fixed/tree     # patch

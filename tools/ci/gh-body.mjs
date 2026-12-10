@@ -36,7 +36,7 @@ import { api, githubBody } from "./github-api.mjs";
 import { bodyRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
 import { handoffLease, leaseOwnerKey, leaseState, ownerEvents, PARK_LABELS } from "./lib/lease.mjs";
 import { getAll } from "./lib/gh-rows.mjs";
-import { planBodySource } from "./ready-gate.mjs";
+import { PLAN_FENCE, planBodySource, planMask } from "./ready-gate.mjs";
 
 const USAGE = `EXAMPLES (ops repeat and apply in argv order; one PATCH, all or nothing):
   node tools/ci/gh-body.mjs --pr 7 --tick "unit tests" --evidence "1a2b3c4d: 12 pass"     tick with its evidence
@@ -86,15 +86,16 @@ export function appendWarning(body, ops) {
   return `warning: appended ${opened.length} open item(s) while no **now:** item is open (${opened.map((t) => JSON.stringify(t.slice(0, 50))).join(", ")}); ready-gate's plan-open row refuses ship-pr until each is ticked (--tick "<prefix>" --evidence "<sha: verdict>") or appended as "[x] …"`;
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const FENCE = PLAN_FENCE;   // one fence rule with ready-gate planMask (#10509)
 
 /** Body lines tagged: comment / fence (any fence, its marker lines included), handoff (a line inside a ```handoff
  *  fence), handoffOpen / handoffClose (its marker lines), plan (in ## Plan, outside comments and fences). A fence
  *  closes only on the same character at least as long (CommonMark); a comment runs from `<!--` to `-->`. Pure. */
 export function scan(body) {
   const lines = String(body ?? "").split("\n");
-  const hasPlan = lines.some((l) => /^##[ \t]+Plan\b/i.test(l));
-  let comment = false, fence = null, handoff = false, plan = !hasPlan;
+  // The Plan section rule is ready-gate's planMask (every `## Plan` section, fences out), so the ops see exactly the
+  // items the gate counts (#10509 H1-4); no Plan heading = the whole body. Comments are dropped below as before.
+  let comment = false, fence = null, handoff = false;
   const tags = lines.map((raw) => {
     const l = raw.replace(/\r$/, "");
     const t = { comment: false, fence: false, handoff: false, handoffOpen: false, handoffClose: false, plan: false };
@@ -110,13 +111,14 @@ export function scan(body) {
       const f = FENCE.exec(l);
       fence = f[1]; handoff = /^handoff\b/.test(f[2].trim()); t.handoffOpen = handoff; t.fence = true;
     } else {
-      if (/^##[ \t]/.test(l)) plan = !hasPlan || /^##[ \t]+Plan\b/i.test(l);
       if (l.lastIndexOf("<!--") > l.lastIndexOf("-->")) { comment = true; t.comment = true; }
       else if (/^\s*<!--[\s\S]*-->\s*$/.test(l)) t.comment = true;
     }
-    t.plan = plan && !t.comment && !t.fence;
     return t;
   });
+  // Mask the comment-blanked lines: ready-gate strips comments before it reads the Plan.
+  const mask = planMask(lines.map((l, i) => (tags[i].comment ? "" : l)));
+  tags.forEach((t, i) => { t.plan = (mask ? mask[i] : true) && !t.comment && !t.fence; });
   return { lines, tags };
 }
 

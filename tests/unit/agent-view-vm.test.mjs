@@ -1523,3 +1523,43 @@ test("reports finished after the race ends", async () => {
   assert.equal(t.reason, "finished");
   assert.equal(t.done, true);
 });
+
+// ── corner reads on a synthetic track (#10523) ──────────────────────────────
+function cornersFor(turns, bumps, total = 5000) {
+  const vmMod = require("node:vm");
+  const fs = require("node:fs");
+  const wrapS = (s) => ((s % total) + total) % total;
+  const smoothK = (s) => {
+    const w = wrapS(s);
+    return bumps.some(([a, b]) => w >= a && w <= b) ? 0.01 : 0;
+  };
+  const ctx = vmMod.createContext({
+    Tracks: { sample: (_t, _s, o) => { o.p = [0, 0, 0]; o.hw = 6; } },
+  });
+  const src = fs.readFileSync(new URL("../../js/agent/agentview-corners.js", import.meta.url), "utf8");
+  const mod = vmMod.runInContext(src + "\nAgentCorners", ctx);
+  return mod.create({
+    G: { track: { total, def: { turns } } },
+    r1: (x) => Math.round(x * 10) / 10, wrapS, smoothK,
+    sweep: (a, b) => (b - a) * 0.01, severityOf: () => "medium",
+    LAT_GRIP: 20, BRAKE_DECEL: 30, STRAIGHT_R: 5000, STRAIGHT_EXIT_M: 300,
+  });
+}
+
+test("nextCorner stays in a corner past its first 20 m (entry 100, exit 220)", () => {
+  const a = cornersFor([160 / 5000], [[100, 220]]);
+  const [c] = a.corners();
+  assert.equal(c.entryS, 100);
+  assert.equal(c.exitS, 220);
+  const nc = a.nextCorner(160, 30);
+  assert.equal(nc.turn, c.turn);
+  assert.equal(nc.status.slice(0, 3), "in ");
+  assert.equal(a.upcomingCorners(160, 30, 1)[0].turn, c.turn);
+});
+
+test("a corner split across s=0 is one merged row", () => {
+  const a = cornersFor([0.995, 0.002], [[4935, 5000], [0, 50]]);
+  const cs = a.corners();
+  assert.equal(cs.length, 1);
+  assert.equal(cs[0].turn, "T1-T2");
+});
