@@ -893,6 +893,26 @@ test("life trends against grip across the catalog", () => {
   assert.ok(slope < -0.5, `life must fall as grip rises (slope ${slope.toFixed(2)})`);
 });
 
+test("no dry tyre is at least as grippy on every axis AND lasts longer", () => {
+  // The trend above is a regression slope, so one row can still sit on the
+  // wrong side of it: compound_c3 once matched slick_track on speed/accel, beat
+  // it on cornering/braking AND outlasted it (0.92 vs 0.88, #10400). The ladder
+  // tool cannot see that (life is not its axis), so the free lunch is held here.
+  // `endurance_tyre` is the one deliberate override (tyre-model.js deriveLife
+  // comment: durability is the only thing it sells). Signature reskins copy
+  // their `equivalent` row and are covered by the test below.
+  const EXEMPT = new Set(["endurance_tyre"]);
+  const AXES = ["speed", "accel", "cornering", "braking"], v = (o, k) => (o[k] === undefined ? 1 : o[k]);
+  const rows = TYRES.filter((o) => !o.wetTread && !o.equivalent && !EXEMPT.has(o.id));
+  const lunch = [];
+  for (const a of rows) for (const b of rows) {
+    if (a === b || !(a.life > b.life)) continue;
+    if (AXES.every((k) => v(a, k) >= v(b, k)) && AXES.some((k) => v(a, k) > v(b, k)))
+      lunch.push(`${a.id} (life ${a.life}) >= ${b.id} (life ${b.life}) on every axis`);
+  }
+  assert.deepEqual(lunch, [], "a grippier tyre that also lasts longer is a free lunch");
+});
+
 test("the life spread is a real strategy range at a real race distance", () => {
   // At the full-distance end the ladder has to produce DIFFERENT stop counts,
   // or the compound choice is cosmetic. Measured at 25 laps, the distance the
