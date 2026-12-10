@@ -28,7 +28,7 @@ test("wide desktop hub card widens so seven tabs fit one row", () => {
 test("ultrawide default width yields to the saved Data Hub width", () => {
   const wide = rules.filter(r => r.selector.includes(".dh-card") && r.context.some(c => /min-width:\s*1600px/.test(c)) && r.decls.has("width"));
   assert.deepEqual(wide.map(r => [r.selector.trim(), r.decls.get("width")]), [
-    [':root:not([data-look-datahub-w]) body[data-width="wide"][data-density="normal"] #datahub .dh-card', "min(1080px, 100%)"],
+    [':root:not([data-look-datahub-w]) [data-width="wide"][data-density="normal"] #datahub .dh-card', "min(1080px, 100%)"],
   ]);
   assert.equal(decl(rules, ":root[data-look-datahub-w] #datahub .dh-card", "width"), "min(calc(760px * var(--look-datahub-w, 1)), 100%)");
 });

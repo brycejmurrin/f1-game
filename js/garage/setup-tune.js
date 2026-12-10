@@ -112,10 +112,9 @@ const SetupTune = (function () {
   // (setup.<team> in garage-defaults) exactly as a fresh install does; null
   // was a stored value that bypassed it.
   function reset(teamId) {
-    const key = keyFor(teamId);
     if (store.write) {
-      if (!store.write(key, undefined).ok) return null;
-    } else if (store.set(key, undefined) === false && !isDefault(teamId)) {
+      if (!store.write(keyFor(teamId), undefined).ok) return null;
+    } else if (store.set(keyFor(teamId), undefined) === false && !isDefault(teamId)) {
       return null;
     }
     return get(teamId);

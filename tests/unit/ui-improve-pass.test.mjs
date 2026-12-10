@@ -451,7 +451,7 @@ test("TEAM PICKER: opens on the current team, and a pick returns focus to the re
   let card = null;
   const h = bootMenus({}, {
     teamIdx: 1,
-    teams: [{ id: "a", name: "A", drivers: [] }, { id: "b", name: "B", drivers: [] }],
+    teams: [{ id: "a", name: "A", drivers: [{ name: "Driver A", num: 1 }] }, { id: "b", name: "B", drivers: [{ name: "Driver B", num: 2 }] }],
     // The garage rebuild replaces #cs-team-card — the sheet's opener — with a new node.
     buildSetup: () => {
       if (card) card.remove();

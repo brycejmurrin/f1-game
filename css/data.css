@@ -1493,7 +1493,7 @@ body[data-density="compact"] [data-xscroll] :is(th:first-child, .dh-td-pos) {
    with empty scrim on either side. The 920px pin on the unscoped desktop
    rule stays for the layout test. */
 @media (min-width: 1600px) {
-  :root:not([data-look-datahub-w]) body[data-width="wide"][data-density="normal"] #datahub .dh-card {
+  :root:not([data-look-datahub-w]) [data-width="wide"][data-density="normal"] #datahub .dh-card {
     width: min(1080px, 100%);
   }
 }
