@@ -403,7 +403,8 @@ var PitLane = (function () {
           // AT THE BOX. A stop needs the car SQUARE in it, so when it is not,
           // say THAT rather than "STOP HERE" — a driver stopped on the right
           // arc, crooked or half a lane wide, would otherwise be told they had
-          // arrived and then get no stop and no reason.
+          // arrived and then get no stop and no reason. Likewise a busy box (#10309).
+          if (boxBusy(c)) return { phase: "square", text: "BOX OCCUPIED · WAIT", dist: 0, frac: 1 };
           return boxSquare(c, _smp, zz.side)
             ? { phase: "stop", text: "STOP HERE", dist: 0, frac: 1 }
             : { phase: "square", text: "SQUARE IT UP", dist: 0, frac: 1 };

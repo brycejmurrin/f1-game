@@ -340,7 +340,7 @@ const RaceSettings = (function () {
         const team = typeof Teams !== "undefined" && Teams.LIST[fixed ? SessionPhys.standardTeamIndex() : G.teamIdx];
         const car = team && (fixed ? team.name + " works car" : team.name);
         summary.textContent = [daily && daily.day, track && track.name, car,
-          G.raceLaps + " LAPS", String(G.raceWeather).toUpperCase(), daily && daily.tod.toUpperCase()].filter(Boolean).join(" · ");
+          sessionLaps(G.raceLaps) + " LAPS", String(G.raceWeather).toUpperCase(), daily && daily.tod.toUpperCase()].filter(Boolean).join(" · ");
       }
     }
 
