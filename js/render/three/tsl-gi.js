@@ -176,13 +176,13 @@
       if (typeof GfxQuality === "undefined" || !GfxQuality.feature) return env;
       env.detail = GfxQuality.detail() | 0;
       env.need = (n) => (GfxQuality.FEATURES && GfxQuality.FEATURES[n]) | 0;
-      env.feature = (n) => !!GfxQuality.feature(n, true);
+      env.feature = (n) => TLXUtil.gfxFeature(n, { arg: true });
       if (GfxQuality.option) env.allowed = n => GfxQuality.option(n, true) && (env.webgpu || env.need(n) < 2 || !GfxQuality.option(n, false));
     } catch (_) { env.detail = 0; env.need = () => 0; env.feature = () => false; }
     return env;
   }
   function gfxFeature(n) {
-    try { return typeof GfxQuality !== "undefined" && !!GfxQuality.feature(n); } catch (_) { return false; }
+    return TLXUtil.gfxFeature(n);
   }
 
   // -------------------------------------------------------------------------------------------------------------------
