@@ -101,3 +101,14 @@ CLAIM 2 | REFUTED | evidence: <file>:<line> "<quote>" — <why the claim is wron
 refuted: <k>/<N> stale: <k>/<N>
 tools used: lsp <n> · grep <m> · read <k>
 ```
+
+## Filled example — the shape the contract hook accepts
+
+A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
+
+```
+CLAIM 1 | CONFIRMED | evidence: js/ui/dom.js:149 "function fmtLap(" is still defined there
+CLAIM 2 | REFUTED | evidence: js/ui/dom.js:150 "return fmtLap(t)" — the call exists, so the claimed dead code is live
+refuted: 1/2 stale: 0/2
+tools used: lsp 2 · grep 1 · read 2
+```
