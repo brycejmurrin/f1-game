@@ -476,7 +476,7 @@ test("each accent list has one tab stop and keyboard focus selects only that lis
   menu[2].focus();
   key("ArrowRight", "amber", menu); key("ArrowDown", "cyan", menu);
   key("ArrowLeft", "amber", menu); key("ArrowUp", "ember", menu);
-  key("ArrowUp", "team", menu); key("End", "custom", menu); key("ArrowDown", "custom", menu);
+  key("ArrowUp", "team", menu); key("End", "custom", menu); key("ArrowDown", "brand", menu); key("ArrowUp", "custom", menu);
   key("Home", "brand", menu);
   assert.equal(M.hudAccent(), "team"); assert.equal(written.hudAccent, undefined);
   hud[1].focus(); key("End", "custom", hud); key("Home", "brand", hud);
