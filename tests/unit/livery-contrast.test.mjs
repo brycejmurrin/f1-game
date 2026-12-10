@@ -341,7 +341,7 @@ test("a flank lettering side clears the flank; authored logo/emblem keep free co
         const liv = Object.assign({}, base, { spineLogo, spineSide });
         const withoutLiv = Object.assign({}, liv, {
           spineSide: "none",
-          ...(spineLogo === "wrap" && !A.LT.hasFlankBull(t.id) ? { _bareWrapFlank: true } : {}),
+          ...(spineLogo === "wrap" && !A.LT._t.hasFlankBull(t.id) ? { _bareWrapFlank: true } : {}),
         });
         const withM = A.paint(t.id, liv);
         const without = A.paint(t.id, withoutLiv);

@@ -749,7 +749,7 @@ const TrackModels = (function () {
   //   Low-poly architecture reads real by silhouette and shadow-catching depth: bevel/chamfer the
   //     corners, recess the windows and give frames real depth, keep detail where it is seen
   //     (creativebloq.com how-make-low-poly-buildings-games; 80.lv tips-on-creating-stylized-3d-content).
-  let HI_NEAR = 45;
+  let HI_NEAR = 45;   // worker / Node VM fallback; pinned to LodLadder.nearM[2] by quality-preset-phone.test.mjs
   try { const n = GfxQuality.LodLadder.nearM; if (n) HI_NEAR = n[2]; } catch (_) {}
   function propsHi(track) {
     const f = track && track._detailFeatures;

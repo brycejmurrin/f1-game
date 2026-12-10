@@ -291,6 +291,8 @@ const FlybySeq = (function () {
     return best;
   }
 
+  // FlybyPanel.FIELD.off's range, mirrored (flyby-pose-inverse.test.mjs pins them equal).
+  const OFF_MAX = 400;
   function trackPose(track, p, opts) {
     const pr = Tracks.project(track, p[0], p[2], null, null, _pr);
     // project() measures `lat` along the interpolated right vector from the
@@ -317,7 +319,15 @@ const FlybySeq = (function () {
       return { at: "corner", n: c.n, off: r2(c.off), x: r2(pr.lat * cornerSide(track, c.n)), y };
     }
     const total = track.total || 1;
-    return { at: "start", off: r2(pr.s > total / 2 ? pr.s - total : pr.s), x: r2(pr.lat), y };
+    const off = pr.s > total / 2 ? pr.s - total : pr.s;
+    // Past the editor's ARC OFFSET range (±400 m) a start pose would be refused
+    // on load and the whole saved edit with it (#10151 m1): the nearest corner
+    // names the point instead whenever it can.
+    if (Math.abs(off) > OFF_MAX && opts.at !== "start") {
+      const k = nearestCorner(track, pr.s);
+      if (k && Math.abs(k.off) <= OFF_MAX) return { at: "corner", n: k.n, off: r2(k.off), x: r2(pr.lat * cornerSide(track, k.n)), y };
+    }
+    return { at: "start", off: r2(off), x: r2(pr.lat), y };
   }
 
   // posePoint's helicopter clamps, mirrored: a `centre` pose cannot say "closer

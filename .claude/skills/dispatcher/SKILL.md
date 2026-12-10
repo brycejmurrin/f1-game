@@ -29,6 +29,26 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 - Context thresholds (window 300k: the orchestrator and sentinel compact in place; worker `STOP AT: start+150k`) and
   orchestrator rotation on a lineage need: [`references/rotation.md`](references/rotation.md) §Threshold (D-068).
 
+## Model choice
+
+The one home for which model a launch runs on (Bryce, 2026-12-10 06:57Z, #10182, D-072). The spec's `model` is
+`inherited` (default), `opus`, `sonnet`, `haiku`, `fable` or a `claude-…` id, for any role. A pick that is not
+Opus-tier and not the role row's own (`tests/data/fleet-roles.json`: `sync` runs sonnet) needs a one-line `modelWhy`:
+`brief.mjs render` refuses without it, prints it in the LAUNCH block, and sends `MODEL: <model> — <why>`; a launch
+below Opus also gets an `ESCALATE:` line (hand back for a relaunch on inherited at a STOP, a second red on one test,
+or a denial).
+
+| model | for |
+|---|---|
+| inherited (Opus) | CI, gate and merge-train tooling; PROTECTED or routine config; physics; the render engine; multi-file or cross-module batches; a `CONTINUE PR` after a red; attended work |
+| sonnet | a single-module bug or dead-code batch with a unit-test Done-when; docs-only; sync; the PR sentinel; issue grooming |
+| haiku | read-only `TASK`s that only read GitHub or session state |
+| fable | only on Bryce's word, until measured |
+
+In doubt, inherited. A `HANDBACK` from a below-Opus worker relaunches as `CONTINUE PR` on inherited. Log each pick
+(`#<n> <model> — <why>`) on a `models:` line of the wave's ```orchestrator block on the Board. Subagent tiers stay in
+[`.claude/agents/README.md`](../../agents/README.md) §Models.
+
 An orchestrator on Codex or Cursor (no `create_session`, no `send_message`: GitHub is the whole bus, Bryce launches):
 [`references/other-hosts.md`](references/other-hosts.md).
 Channels, `land` lanes, relayed grants and a shared phone, from a five-worker run:

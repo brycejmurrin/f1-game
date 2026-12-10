@@ -370,3 +370,21 @@ test("fogVol is an APEX key with a Graphics details row; off below APEX and on a
   vm.runInContext(read("js/ui/desktop-graphics.js") + "\nthis.D = DesktopGraphics;", ui, { filename: absSrc("js/ui/desktop-graphics.js") });
   assert.equal(ui.D.shedText(["fogVol"]), "1 effect reduced to hold frame rate: Volume fog shafts.");
 });
+
+// #10153 m3: models.js keeps a literal HI_NEAR for the worker / Node VM build (no GfxQuality); the page overrides it
+// with LodLadder.nearM[2]. Pin the fallback to the ladder, as detail.js's CROWD_NEAR_M is above.
+test("TrackModels.HI_NEAR: the worker / VM fallback equals LodLadder.nearM[2] and the page reads the ladder", () => {
+  const models = (GfxQuality) => {
+    const sandbox = { console, Math, Array, Object, Number, Float32Array, Float64Array, Uint32Array, ArrayBuffer, Map, Set };
+    if (GfxQuality) sandbox.GfxQuality = GfxQuality;
+    sandbox.window = sandbox;
+    const ctx = vm.createContext(sandbox);
+    for (const rel of ["js/core/log.js", "js/core/mat4.js", "js/track/core/geom.js", "js/track/scenery/geo-buffers.js", "js/track/scenery/models.js"]) {
+      vm.runInContext(read(rel).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(rel) });
+    }
+    return sandbox.TrackModels;
+  };
+  const Q = gfxQuality();
+  assert.equal(models(null).HI_NEAR, Q.LodLadder.nearM[2], "worker / Node VM build: the literal");
+  assert.equal(models(Q).HI_NEAR, Q.LodLadder.nearM[2], "page build: read off GfxQuality.LodLadder");
+});

@@ -35,7 +35,7 @@ test("pages.yml stamps the generation from the commit count on a full-depth chec
 
 test("pages.yml verifies the live site serves the stamped build", () => {
   assert.match(pages, /\n  verify-live:\n/);
-  assert.match(pages, /needs: \[stage, deploy\]/);
+  assert.match(pages, /needs: \[verdict, stage, deploy\]/);
   // #2923: cache-bust + "never reached build" live in tools/ci/poll-live-shell.mjs;
   // pages.yml only invokes it (and skips verify-live.mjs when superseded).
   assert.match(pages, /node tools\/ci\/poll-live-shell\.mjs --url "\$PAGE_URL" --build "\$BUILD" --sha "\$GITHUB_SHA"/);

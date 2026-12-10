@@ -167,7 +167,8 @@ export function captureRequestRevision(root) {
 export function captureRequestFiles(jobDir, id) {
   const hash = createHash("sha256").update(id).digest("hex");
   const dir = path.join(jobDir, ".requests", hash.slice(0, 2));
-  return { dir, reservation: path.join(dir, `${hash}.json`), outcome: path.join(dir, `${hash}.outcome`) };
+  return { dir, reservation: path.join(dir, `${hash}.json`), outcome: path.join(dir, `${hash}.outcome`),
+    gate: path.join(dir, `${hash}.gate`) };
 }
 
 export function readCaptureRequestReservation(file) {

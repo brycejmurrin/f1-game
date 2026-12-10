@@ -184,8 +184,9 @@ const ReplayBuf = (function () {
         writeCar(first + i, prevFirst < 0 ? -1 : prevFirst + i, cars[i]);
         const st = status[first + i];
         const prev = prevStatus[i];
+        // Independent: a retire and a finish in one slot (0→3) tag both.
         if ((st & 1) && !(prev & 1)) pushTag("retirement", raceT, i);
-        else if ((st & 2) && !(prev & 2)) pushTag("chequered", raceT, i);
+        if ((st & 2) && !(prev & 2)) pushTag("chequered", raceT, i);
         prevStatus[i] = st;
       }
       if (count < cap) count++;

@@ -65,7 +65,9 @@ function lateRapier({ enabled = true, pools = "eager" } = {}) {
     Tracks: { sample(_t, _s, out) { out.p = [0, 0, 0]; out.r = [1, 0, 0]; out.t = [0, 0, 1]; return out; } },
   });
   const poolsSrc = POOLS.replace("return { build, drop,",
-    "return { __marbles: () => _marbles, __panels: () => _panels, __seat() { _panelHandles = new Map(); }, build, drop,");
+    "return { __marbles: () => _marbles, __panels: () => _panels, __seat() { _panelHandles = new Map(); },\n" +
+    "__seatForce(f) { _carForce = [f]; _lastForce = f; }, __force: () => _carForce[0], build, drop,");
+  assert.notEqual(poolsSrc, POOLS, "DebrisPools' return line moved — update this rig's test hooks");
   if (pools === "lazy") ctx.LazyBundles = { live: () => ({ ensureBundle: (id) => { asks.push({ id, imports }); return new Promise((resolve) => {
     land = (ok = true) => { if (ok) vm.runInContext(poolsSrc, ctx, { filename: absSrc("js/physics/debris-pools.js") }); resolve(ok); }; }); } }) };
   if (pools === "eager") ctx.LazyBundles = { live: () => ({ ensureBundle: (id) => { asks.push({ id, imports }); return Promise.resolve(true); } }) };
@@ -74,6 +76,7 @@ function lateRapier({ enabled = true, pools = "eager" } = {}) {
   // Tests can seat a settled marble or a fault-injecting mirror without Rapier.
   const src = SRC.replace("import(url)", "__importRapier(url)").replace("return { create, active,", `return {
     __marbles: () => _P.__marbles(), __panels: () => _P.__panels(),
+    __seatForce: (f) => _P.__seatForce(f), __force: () => _P.__force(),
     __seatMirror(body) {
       _mirrors[0] = body;
       _mirrorPoseReset(_mirrors.length);
@@ -660,4 +663,68 @@ test("#7088 F10: 200 tyreMarble calls at one fixed slip, no step(), shed at leas
   const tm2 = vm.runInContext("tyreMarble", again);
   for (let i = 0; i < 200; i++) tm2(car, { lock: 0, slip, speed: 40 });
   assert.equal(again.spawned, ctx.spawned, "an identical sequence replays identically");
+});
+
+// #10144 m1: idle() skipped the solve without draining forces, so the last solved tick's
+// per-car force survived the skips and inflated the next queued impact's severity.
+test("idle skips zero the stale car force: a sev-3 wall impact after them spawns at sev 3 (#10144 m1)", async () => {
+  const d = lateRapier();
+  const ready = d.M.ready(); d.finish(); await ready;
+  d.G.player = null;
+  const car = { s: 0, x: 0, px: 5000, pz: 0, speed: 0, num: 7 };
+  d.G.cars = [car];
+  assert.equal(d.M.prime(), true);
+  d.M.__marbles().push({ live: true, restT: 0,
+    body: { isSleeping: () => true, translation: () => ({ x: 0, y: 0.1, z: 0 }), setEnabled() {} } });
+  d.M.__seatForce(5000);   // a solved hit worth sev 10 (FORCE_SEV_SCALE 500)
+  const skips = d.M.status().stepSkips;
+  for (let i = 0; i < 3; i++) d.M.step(1 / 60);
+  assert.equal(d.M.status().stepSkips, skips + 3, "three idle skips, no solve");
+  assert.equal(d.solves(), 0);
+  assert.equal(d.M.__force(), 0, "a skipped tick solved no force");
+  assert.equal(d.M.status().lastForce, 0, "status() does not read the stale force");
+  d.M.wallImpact(car, 1, 3);   // vIn 3, speed 0, no G.pace: paceSev is identity → sev 3
+  assert.equal(d.M.status().queued, 1);
+  d.M.step(1 / 60);
+  const imp = d.M.status().lastImpact;
+  assert.equal(imp && imp.kind, "wall");
+  assert.equal(imp.sev, 3, "the impact keeps its own severity");
+});
+
+// #10144 m2: a second hard hit at the same spot co-located new dynamic panels with live ones.
+test("promoteBarrier twice at the same c.s keeps the panel count at n (#10144 m2)", () => {
+  const ctx = vm.createContext({ PhysicsConsts,
+    Tracks: { sample(_t, _s, out) { out.p = [0, 0, 0]; out.r = [1, 0, 0]; out.t = [0, 0, 1]; return out; },
+              wallAt: () => 8 },
+  });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8") + "; this.M4 = M4;", ctx, { filename: absSrc("js/core/mat4.js") });
+  // build() seats the handle map beside the shard pools; the rig skips build, so seat it here.
+  const src = POOLS.replace("let _panelHandles = null;", "let _panelHandles = new Map();");
+  assert.notEqual(src, POOLS, "_panelHandles declaration moved — update this rig");
+  vm.runInContext(src + "; this.DebrisPools = DebrisPools;", ctx, { filename: absSrc("js/physics/debris-pools.js") });
+  let handle = 0, bodies = 0;
+  const desc = () => { const o = { setTranslation: () => o, setRotation: () => o, setMass: () => o, setFriction: () => o, setRestitution: () => o }; return o; };
+  const RAPIER = {
+    RigidBodyDesc: { fixed: desc, dynamic: desc },
+    ColliderDesc: { cuboid: desc },
+    JointData: { fixed: () => ({}) },
+    ActiveEvents: { CONTACT_FORCE_EVENTS: 1 },
+  };
+  const world = {
+    createRigidBody: () => { bodies++; return {}; },
+    createCollider: () => ({ handle: handle++, setActiveEvents() {}, setContactForceEventThreshold() {} }),
+    createImpulseJoint: () => ({}),
+  };
+  const W = { G: { track: {}, cars: [] }, world, RAPIER, breakBarriers: true, FORCE_MIN: 1 };
+  const P = vm.runInContext("DebrisPools", ctx).create(W);
+  const c = { s: 120, x: 7 };
+  const n = P.promoteBarrier(c, 1, 20);
+  assert.ok(n >= 2, "a hard hit promotes a few panels (" + n + ")");
+  assert.equal(P._panels().length, n);
+  const made = bodies;
+  assert.equal(P.promoteBarrier(c, 1, 20), 0, "the same spot reuses the live panels");
+  assert.equal(P._panels().length, n, "the panel count stays at n");
+  assert.equal(bodies, made, "no new Rapier bodies");
+  assert.ok(P.promoteBarrier(c, -1, 20) > 0, "the far-side wall at the same s still promotes");
+  assert.ok(P.promoteBarrier({ s: 400, x: 7 }, 1, 20) > 0, "a hit further down the same wall still promotes");
 });

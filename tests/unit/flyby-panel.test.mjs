@@ -20,7 +20,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { parseBlob, readBlob, blobName, validateShots as bakeValidate, shotErrors as bakeShotErrors, FOV as bakeFov, bake, render, DEFAULT_RE, parseLiteral }
+import { parseBlob, readBlob, blobName, validateShots as bakeValidate, shotErrors as bakeShotErrors, FOV as bakeFov, bake, render, DEFAULT_RE, parseLiteral, EXTRA_KEYS as bakeExtraKeys }
   from "../../tools/gen/bake-flyby.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
@@ -96,6 +96,9 @@ function loadPanel() {
 }
 
 const FP = loadPanel();
+// COPY VALUES (toBlob) lives on the lazy editor, beside its one caller (#10151 m2).
+const FE = vm.runInNewContext(read("js/camera/flyby-editor.js") + "\nFlybyEditor",
+  { FlybyPanel: FP, Log: { info() {}, warn() {} } }, { filename: absSrc("js/camera/flyby-editor.js") });
 
 /** A minimal list that passes everything, as the starting point for each case. */
 function goodList() {
@@ -143,7 +146,7 @@ test("#1575: radius-authored editor fields display their live metre equivalent",
 test("the module freezes and exports its pure operations", () => {
   assert.ok(Object.isFrozen(FP), "FlybyPanel is frozen");
   for (const fn of ["create", "addShot", "duplicateShot", "deleteShot", "moveShot",
-                    "normaliseDurs", "shotErrors", "validateShots", "switchPoseAt", "toBlob"]) {
+                    "normaliseDurs", "shotErrors", "validateShots", "switchPoseAt"]) {
     assert.equal(typeof FP[fn], "function", `FlybyPanel.${fn} is exported`);
   }
 });
@@ -209,7 +212,7 @@ test("switching a pose's anchor carries what the new anchor can still use", () =
 /* ── the export, and the bake it is aimed at ──────────────────────────────── */
 
 test("COPY VALUES emits the one name bake-flyby.mjs accepts", () => {
-  const blob = FP.toBlob(FP.normaliseDurs(goodList()));
+  const blob = FE.toBlob(FP.normaliseDurs(goodList()));
   assert.match(blob, /^window\.FlybyShots = \[/,
     "the name is the interlock: bake-flyby.mjs does a FULL REPLACE and refuses every other name");
   const round = parseBlob(blob);
@@ -325,6 +328,10 @@ test("SET SHOT START from a 110° free-camera view saves a shot that passes shot
   const list = FP.fromSaved(map.get("flybyShots"));
   assert.equal(list[0].fov[0], FP.FOV.max, "the copied fov is held to the shot table's range");
   assert.deepEqual([...FP.shotErrors(list)], [], "the saved list stays playable");
+  // #10151 m1: a view past the ARC OFFSET range is refused, not saved.
+  const msg = entered.actions[1].run({ shot: { eye: [{ at: "start", off: 900, x: 0, y: 5 }], look: [pose], fov: [50] }, err: { eye: 0, look: 0 } });
+  assert.equal(String(msg).startsWith("This view cannot be held"), true);
+  assert.deepEqual([...FP.shotErrors(FP.fromSaved(map.get("flybyShots")))], [], "the refused view left the save playable");
 });
 
 test("n and rank must name a corner, a slot and a landmark", () => {
@@ -352,7 +359,7 @@ test("loadSaved() refuses a damaged file instead of flying non-finite frames", (
 });
 
 test("a DELTA-named blob is refused, with the reason", () => {
-  const blob = FP.toBlob(FP.normaliseDurs(goodList())).replace("window.FlybyShots", "window.FlybyEdits");
+  const blob = FE.toBlob(FP.normaliseDurs(goodList())).replace("window.FlybyShots", "window.FlybyEdits");
   assert.throws(() => parseBlob(blob), (e) => {
     assert.match(e.message, /FlybyEdits/, "the refusal names the blob it was handed");
     assert.match(e.message, /FlybyShots/, "…and the name it wanted");
@@ -367,7 +374,7 @@ test("an unknown pose anchor is refused", () => {
   const bad = bakeValidate(list);
   assert.equal(bad.length, 1);
   assert.match(bad[0], /unknown at: "landmarks"/);
-  assert.throws(() => parseBlob(FP.toBlob(list)), /will not bake/);
+  assert.throws(() => parseBlob(FE.toBlob(list)), /will not bake/);
 });
 
 test("durations that do not sum to 1 are refused", () => {
@@ -556,7 +563,7 @@ test("an invalid copy's warning header does not hide the reasons", () => {
   const loose = goodList();                                   // sums to 1 …
   loose[0].dur = 0.9;                                         // … now 1.4
   const bad = [...FP.validateShots(loose)];
-  const blob = "// THIS LIST WILL NOT BAKE:\n// " + bad.join("\n// ") + "\n" + FP.toBlob(loose);
+  const blob = "// THIS LIST WILL NOT BAKE:\n// " + bad.join("\n// ") + "\n" + FE.toBlob(loose);
   assert.equal(blobName(blob), "FlybyShots", "the name is found under the header");
   assert.deepEqual(readBlob(blob).map((s) => s.id), ["one", "two"], "…and the list still reads, for a preview");
   assert.throws(() => parseBlob(blob), /sum to 1\.4000/, "the bake names the rule, not a parse error");
@@ -851,4 +858,34 @@ test("the latest delayed tuner UI door owns the shared editor load", async () =>
   h.ids.get("pm-camtune").onclick(); h.ids.get("pm-flyby").onclick();
   await h.deliver();
   assert.deepEqual(h.opened, ["FlybyEditor"], "the first tuner must not surface after another door owns the UI");
+});
+
+/* ── #10151: one loader, and a copy-and-bake that keeps every key ─────────── */
+
+test("#10151 m2: COPY VALUES then bake round-trips DEFAULT, roll and sway included", () => {
+  const sb = { window: null };
+  sb.window = sb;
+  const D = vm.runInNewContext(read("js/camera/flyby-shots-data.js") + "\nFlybyShotsData.DEFAULT", sb,
+    { filename: absSrc("js/camera/flyby-shots-data.js") });
+  const def = JSON.parse(JSON.stringify(D));
+  assert.ok(def.some((s) => s.roll) && def.some((s) => s.sway), "DEFAULT still carries a roll and a sway to lose");
+  const lit = render(parseBlob(FE.toBlob(def)));
+  const back = parseLiteral(lit.replace(/^ {2}const DEFAULT = /, "").replace(/;\s*$/, ""));
+  assert.deepEqual(JSON.parse(JSON.stringify(back)), def);
+  assert.deepEqual([...FE.EXTRA_KEYS], bakeExtraKeys, "the panel and the bake emit the same optional keys");
+  const when = { id: "w", dur: 1, ease: "linear", when: { wet: true },
+    eye: [{ at: "start", off: 0, x: 0, y: 5 }, { at: "start", off: 0, x: 0, y: 5 }],
+    look: [{ at: "start", off: 50, x: 0, y: 1 }, { at: "start", off: 50, x: 0, y: 1 }], fov: [50, 50] };
+  assert.deepEqual(parseBlob(FE.toBlob([when]))[0].when, when.when, "when survives COPY VALUES too");
+});
+
+test("#10151 m3: the panel's boot loader and the editor's seed are one loader", () => {
+  const list = FP.normaliseDurs(goodList());
+  list[0].fov = [110, 40];   // clamped on load by both, the same way
+  const saved = FP.savedForm(list);
+  const viaPanel = panelWith(saved).panel.loadSaved();
+  const viaShared = FP.readSaved({ get: (k, d) => (k === "flybyShots" ? saved : d) });
+  assert.ok(viaPanel && viaShared, "the saved list loads through both entry points");
+  assert.deepEqual(JSON.parse(JSON.stringify(viaShared)), JSON.parse(JSON.stringify(viaPanel)));
+  assert.equal(viaShared[0].fov[0], FP.FOV.max);
 });

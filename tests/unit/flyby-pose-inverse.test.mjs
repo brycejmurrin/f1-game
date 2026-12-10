@@ -128,3 +128,38 @@ test("flyby pose bearings (#7114): M4.wrapAngle matches atan2 wrap on call-site 
     prev = a;
   }
 });
+
+// #10151 m1: a free-camera view far from the start line or a corner used to
+// emit a start pose with off past ±400 (or x past ±60), so SET SHOT START saved
+// a list loadSaved() then refused whole. Every view now names a playable pose.
+test("shotFromView 800 m past the line yields a shot FlybyPanel.shotErrors accepts", async () => {
+  const g = await createGame({ track: "monza" });
+  try {
+    await g.race("monza", "day", "dry");
+    const track = g.G.track, F = g.sandbox.FlybySeq, T = g.sandbox.Tracks, P = g.sandbox.FlybyPanel;
+    assert.ok(P && P.shotErrors, "FlybyPanel is loaded beside FlybySeq");
+    assert.equal(P.FIELD.off.max, 400, "flyby-seq.js OFF_MAX mirrors the ARC OFFSET slider");
+    const smp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 10 };
+    const view = (s, lat, up) => {
+      T.sample(track, s, smp);
+      const eye = [smp.p[0] + smp.r[0] * lat, smp.p[1] + up, smp.p[2] + smp.r[2] * lat];
+      T.sample(track, s + 60, smp);
+      return F.shotFromView(track, eye, [smp.p[0], smp.p[1], smp.p[2]], 50).shot;
+    };
+    const shot = view(800, 0, 6);
+    assert.deepEqual([...P.shotErrors([shot])], [], JSON.stringify(shot.eye[0]));
+    // Far from the line and still near a corner: the corner names it now, exactly.
+    let named = 0;
+    for (let s = 0; s < track.total; s += 97) {
+      const sh = view(s, 0, 8);
+      if (P.shotErrors([sh]).length) {
+        for (const e of [sh.eye[0], sh.look[0]]) {
+          if (!P.shotErrors([Object.assign({}, sh, { eye: [e, e], look: [e, e] })]).length) continue;
+          assert.equal(e.at, "start", `only a point no corner can reach is unplayable: ${JSON.stringify(e)}`);
+          assert.ok(Math.abs(e.off) > P.FIELD.off.max, JSON.stringify(e));
+        }
+      } else named++;
+    }
+    assert.ok(named > 0, "most of the lap is nameable");
+  } finally { g.close(); }
+});

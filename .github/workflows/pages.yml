@@ -129,6 +129,7 @@ jobs:
       checks: read     # pages-reuse-verdict.sh reads a candidate run's guards record (an annotation)
     outputs:
       nothing_new: ${{ steps.live.outputs.nothing_new }}
+      reverify: ${{ steps.live.outputs.reverify }}
       since: ${{ steps.live.outputs.since }}
       reuse: ${{ steps.v.outputs.reuse }}
       source: ${{ steps.v.outputs.source }}
@@ -150,6 +151,11 @@ jobs:
       # publishable tip, `since` is the last byte-verified publication on the
       # first-parent chain at or before the live commit. Empty runs all. A
       # no-op tick at the already-live tip cannot certify a publication.
+      # SAME-SHA RECOVERY (#9710 D1): when the live shell already carries this
+      # commit but no successful Pages run byte-verified it (a publish whose
+      # live check failed), `reverify=true` sends the run to verify-live alone:
+      # the live bytes are checked against this commit's stamped tree without
+      # publishing again, and only that byte step can close the release red.
       - name: What is live, and is this tip newer?
         id: live
         env:
@@ -166,6 +172,13 @@ jobs:
           elif [ "$LIVE" = "$GITHUB_SHA" ]; then
             echo "live is already $GITHUB_SHA — nothing to publish"
             echo "nothing_new=true" >> "$GITHUB_OUTPUT"; echo "since=$LIVE" >> "$GITHUB_OUTPUT"
+            # An unreadable history is no proof: re-verify (minutes, no publish).
+            if [ "$(node tools/ci/pages-verified-base.mjs "$GITHUB_SHA" "$GITHUB_SHA" "$DEPLOY_BRANCH")" = "$GITHUB_SHA" ]; then
+              echo "reverify=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "::notice::live serves $GITHUB_SHA but no successful Pages run byte-verified it; re-verifying without publishing"
+              echo "reverify=true" >> "$GITHUB_OUTPUT"
+            fi
           else
             SINCE="$(node tools/ci/pages-verified-base.mjs "$GITHUB_SHA" "$LIVE" "$DEPLOY_BRANCH")"
             if [ -n "$SINCE" ]; then
@@ -190,11 +203,14 @@ jobs:
       - name: Say so in the run summary
         env:
           NOTHING_NEW: ${{ steps.live.outputs.nothing_new }}
+          REVERIFY: ${{ steps.live.outputs.reverify }}
           REUSE: ${{ steps.v.outputs.reuse }}
           SOURCE: ${{ steps.v.outputs.source }}
           RUN: ${{ steps.v.outputs.run }}
         run: |
-          if [ "$NOTHING_NEW" = "true" ]; then
+          if [ "$REVERIFY" = "true" ]; then
+            echo "**Re-verify only**: the live site serves \`$GITHUB_SHA\` but no Pages run byte-verified it; checking the live bytes without publishing" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$NOTHING_NEW" = "true" ]; then
             echo "**Nothing new**: the live site already serves \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
           elif [ "$REUSE" = "true" ]; then
             echo "**Gate reused**: \`$GITHUB_SHA\`'s exact tree already passed $RUN (as \`$SOURCE\`, or its PR merge ref)" >> "$GITHUB_STEP_SUMMARY"
@@ -514,9 +530,12 @@ jobs:
   # deploy is not done until the Pages CDN serves the build just stamped.
   verify-live:
     name: Live shell matches the published commit and build
-    needs: [stage, deploy]
-    # Same transitive-skip rule as deploy: run exactly when deploy succeeded.
-    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+    needs: [verdict, stage, deploy]
+    # Same transitive-skip rule as deploy: run exactly when deploy succeeded,
+    # or verify-only when the verdict found this commit live without byte proof
+    # (#9710 D1: same-SHA recovery; deploy and stage are skipped, so the build
+    # and page URL come from this checkout and the site URL below).
+    if: ${{ !cancelled() && (needs.deploy.result == 'success' || (needs.verdict.result == 'success' && needs.verdict.outputs.reverify == 'true')) }}
     runs-on: ubuntu-latest
     # 15 min: poll-live-shell DEFAULT_ATTEMPTS/backoff worst-case + checkout/stamp/
     # verify-live.mjs overhead must finish so a wrong shell still emits the clear
@@ -534,10 +553,18 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/setup-apex   # Node 22 + npm ci: stage.mjs minifies with terser (#3110)
+      # Verify-only (no deploy output): stage.mjs's default build is the stage
+      # job's own formula at this commit, so the tree is the one it published.
       - name: Recreate the stamped runtime tree
+        id: tree
         env:
           BUILD: ${{ needs.deploy.outputs.build }}
-        run: node tools/desktop/stage.mjs --out _site --stamp --at "$BUILD" --sha "$GITHUB_SHA"
+          DEPLOYED_URL: ${{ needs.deploy.outputs.page_url }}
+        run: |
+          set -eu
+          node tools/desktop/stage.mjs --out _site --stamp ${BUILD:+--at "$BUILD"} --sha "$GITHUB_SHA"
+          echo "build=$(node -p 'require("./_site/version.json").build')" >> "$GITHUB_OUTPUT"
+          echo "page_url=${DEPLOYED_URL:-https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/}" >> "$GITHUB_OUTPUT"
       # Poll extracts to tools/ci/poll-live-shell.mjs (#2923): cache-busted
       # fetches, logged live build/sha each attempt, backoff window, and a pass
       # when a newer train already superseded this sha (ancestor of live apex-sha).
@@ -546,8 +573,8 @@ jobs:
       - name: Poll the live build and commit
         id: poll-live
         env:
-          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
-          BUILD: ${{ needs.deploy.outputs.build }}
+          PAGE_URL: ${{ steps.tree.outputs.page_url }}
+          BUILD: ${{ steps.tree.outputs.build }}
         run: node tools/ci/poll-live-shell.mjs --url "$PAGE_URL" --build "$BUILD" --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
       # Byte check only when THIS deploy is what the CDN settled on. A superseded
       # train already published a descendant; comparing against this run's _site
@@ -555,7 +582,7 @@ jobs:
       - name: Verify published runtime bytes and lazy assets
         if: ${{ steps.poll-live.outputs.outcome == 'match' }}
         env:
-          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+          PAGE_URL: ${{ steps.tree.outputs.page_url }}
         run: node tools/ci/verify-live.mjs "$PAGE_URL" _site
       # A BROKEN-BUT-LIVE BUILD MUST NOT BE SILENT (2026-09-22). deploy-pages
       # succeeded, so the environment records a deployment and the CDN may be
@@ -566,8 +593,8 @@ jobs:
         if: ${{ failure() }}
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD: ${{ needs.deploy.outputs.build }}
-          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+          BUILD: ${{ steps.tree.outputs.build }}
+          PAGE_URL: ${{ steps.tree.outputs.page_url }}
         run: |
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "Live check failed after deploy: build $BUILD (${GITHUB_SHA:0:7})" \

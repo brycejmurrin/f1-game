@@ -253,7 +253,9 @@ const NetSdp = (function () {
     if (!ICE_TOKEN.test(ufrag) || !ICE_TOKEN.test(pwd)) return null;
 
     const cands = [];
-    for (let i = 0; i < count; i++) {
+    // pack() never writes more than MAX_CANDS; a hostile count (up to 255)
+    // must not decode more than that (#10163 m3).
+    for (let i = 0; i < Math.min(count, MAX_CANDS); i++) {
       if (o >= bytes.length) return null;
       const kind = bytes[o++];
       const len = ADDR_LEN[kind];
