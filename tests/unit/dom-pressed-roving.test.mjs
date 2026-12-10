@@ -1,8 +1,8 @@
 // dom-pressed-roving.test.mjs — Dom.paintPressed and Dom.rovingStep (#7151 UI row; #6455 rows 1 + 5).
 // The table is the behaviour of the hand-written copies they replace: the select-screen
 // filter chips and the PHOTO STUDIO lighting tabs wrapped ArrowLeft/ArrowRight and
-// jumped on Home/End. appearance-opts' accent chips CLAMP and also take Up/Down: that
-// copy disagrees on purpose and stays local (#7151 PR body), not unified silently.
+// jumped on Home/End. appearance-opts' accent chips now use rovingStep too (#10579): Up/Down map to
+// Left/Right and the edge keys wrap instead of clamping.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -138,3 +138,14 @@ for (const [file, n] of Object.entries(REPOINTED_9662)) {
     assert.equal((src.match(/setAttribute\(\s*["']aria-pressed["']\s*,\s*String\(/g) || []).length, 0);
   });
 }
+
+test("#10579: appearance-opts chip row delegates to Dom.rovingStep (edges wrap, Up/Down map; the DOM-level pin is appearance-opts test 24)", () => {
+  const { rovingStep } = load();
+  const map = (k) => (k === "ArrowUp" ? "ArrowLeft" : k === "ArrowDown" ? "ArrowRight" : k);
+  assert.equal(rovingStep(map("ArrowLeft"), 0, 5), 4, "Left on first wraps to last");
+  assert.equal(rovingStep(map("ArrowUp"), 0, 5), 4, "Up on first wraps to last");
+  assert.equal(rovingStep(map("ArrowRight"), 4, 5), 0, "Right on last wraps to first");
+  assert.equal(rovingStep(map("ArrowDown"), 4, 5), 0, "Down on last wraps to first");
+  assert.equal(rovingStep("Home", 3, 5), 0);
+  assert.equal(rovingStep("End", 1, 5), 4);
+});
