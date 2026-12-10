@@ -1,7 +1,7 @@
 // gh-body's Plan ops on a wrapped Cursor body edit only the slice ready-gate reads (#8584 m3).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyOps, planOps, planSlice, planText, PLAN_OPS, appendWarning } from "../../tools/ci/gh-body.mjs";
+import { applyOps, openItems, planOps, planSlice, planText, PLAN_OPS, appendWarning } from "../../tools/ci/gh-body.mjs";
 import { planBodySource, planVerdict } from "../../tools/ci/ready-gate.mjs";
 
 const PLAN = (tag) => [
@@ -80,4 +80,29 @@ test("appendWarning reads the now: item from the slice ready-gate reads", () => 
   const ops = [{ op: "append", value: "more work" }];
   assert.equal(appendWarning(noInnerNow, ops).startsWith("warning: appended 1 open item(s) while no **now:** item is open"), true);
   assert.equal(appendWarning(WRAPPED, ops), null);
+});
+
+// #10509: one Plan-section rule (ready-gate planMask) for the gate and the ops, so an item is open for both or neither.
+test("a second ## Plan counts for the gate and the ops alike (H1-4)", () => {
+  const two = "## Plan\n- [x] a\n\n## Notes\nprose\n\n## Plan\n- [ ] x\n";
+  const gate = planVerdict(two);
+  assert.deepEqual([gate.state, gate.open], ["open", ["x"]]);
+  assert.deepEqual(openItems(two).map((x) => x.text), gate.open, "same open items from both readers");
+  const ticked = applyOps(two, [{ op: "tick", value: "x", evidence: "1a2b3c4d: ok" }]);
+  assert.ok(!ticked.error, ticked.error);
+  assert.equal(planVerdict(ticked.body).state, "done", "gh-body --tick clears what the gate counts");
+});
+
+test("a fenced - [ ] is no Plan item for the gate or the ops (H1-5)", () => {
+  for (const marker of ["```", "~~~"]) {
+    const fenced = `## Plan\n- [x] a\n${marker}md\n- [ ] example in a fence\n## Plan inside fence\n${marker}\n- [ ] land: ready + land\n`;
+    assert.equal(planVerdict(fenced).state, "done", `${marker} fence`);
+    assert.deepEqual(openItems(fenced).map((x) => x.text), ["land: ready + land"], `${marker}: only the land item is open for the ops`);
+  }
+});
+
+test("a fence marker inside an HTML comment opens no fence for either reader", () => {
+  const b = "## Plan\n<!-- example:\n```\n-->\n- [ ] real item\n";
+  assert.deepEqual(planVerdict(b).open, ["real item"]);
+  assert.deepEqual(openItems(b).map((x) => x.text), ["real item"]);
 });

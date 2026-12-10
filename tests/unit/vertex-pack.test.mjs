@@ -55,6 +55,32 @@ test("the GLSL decode scales equal the JS encode scales", () => {
     "attrib 3 is gone — the material id rides in the alpha of attrib 2");
 });
 
+test("#10499: MAT_SCALE is 255 in VertexPack and GLX; TLX and WGX carry no material scale of their own", () => {
+  assert.equal(P.MAT_SCALE, 255, "MAT_SCALE 255 leaves headroom past the top finish id (85)");
+  assert.equal(P.MAT_Q, 257);
+  assert.equal(glslDefine("MAT_SCALE"), P.MAT_SCALE, "GLX decodes over VertexPack.MAT_SCALE");
+  // TLX reads attribute("mat") as the raw id (uint8/half, tlx-chunked.js) and WGX packs id*256 in
+  // normal.w: neither may grow a second scale that could drift from VertexPack's.
+  const src = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
+  for (const rel of ["js/render/three/tsl-lit.js", "js/render/webgpu/wgx.js", "js/render/webgpu/wgsl-chunks.js"])
+    assert.doesNotMatch(src(rel), /MAT_SCALE\s*[=:]|MAT_SCALE\s+[0-9]/, `${rel} must not define its own MAT_SCALE`);
+});
+
+test("#10499: the WGX car-id gates derive from VertexPack.WGX_CAR_ID_MIN/MAX, inside the snorm16 id*256 lane", () => {
+  assert.equal(P.WGX_CAR_ID_MIN, 20);
+  assert.equal(P.WGX_CAR_ID_CEIL, Math.floor(32767 / 256), "WGX packs id*256 in a snorm16: 127 is the lane ceiling");
+  assert.ok(P.WGX_CAR_ID_MAX <= P.WGX_CAR_ID_CEIL, "the WGX gate must stay inside the snorm16 lane");
+  const wgx = fs.readFileSync(new URL("../../js/render/webgpu/wgx.js", import.meta.url), "utf8");
+  assert.match(wgx, /mat\[i\] >= VertexPack\.WGX_CAR_ID_MIN && mat\[i\] <= VertexPack\.WGX_CAR_ID_MAX/,
+    "wgx.js packs car ids against the shared bounds, not literals");
+  const chunks = fs.readFileSync(new URL("../../js/render/webgpu/wgsl-chunks.js", import.meta.url), "utf8");
+  const m = chunks.match(/packedCarId >= ([0-9.]+) && packedCarId <= ([0-9.]+)\)/);
+  assert.ok(m, "the WGSL decode gates packedCarId on a range");
+  assert.equal(Number(m[1]), P.WGX_CAR_ID_MIN, "WGSL lower gate drifted from VertexPack.WGX_CAR_ID_MIN");
+  assert.equal(Number(m[2]), P.WGX_CAR_ID_MAX, "WGSL upper gate drifted from VertexPack.WGX_CAR_ID_MAX");
+  assert.ok(P.WGX_CAR_ID_CEIL < P.MAT_SCALE, "every id WGX can carry also fits GLX");
+});
+
 test("the scales are exact divisors of 65535, so whole ids decode to themselves", () => {
   assert.equal(P.COL_Q, 65535 / P.COL_SCALE);
   assert.equal(P.MAT_Q, 65535 / P.MAT_SCALE);
@@ -82,8 +108,8 @@ function roundTrip(pos, nrm, col, mat, trk) {
 
 test("every material id up to MAT_SCALE decodes bit-exactly", () => {
   // 0-16 are the procedural track materials (Assets.MAT_LAYERS = 17); 20-44
-  // and 60-85 the car surfaces and livery finishes LIT_FS classifies, and 85
-  // is MAT_SCALE itself. Both halves are compared with `==` in the shader, so
+  // and 60-85 the car surfaces and livery finishes LIT_FS classifies; 86-255
+  // are headroom up to MAT_SCALE itself (#10499). Both halves are compared with `==` in the shader, so
   // "close enough" is not enough here.
   for (let id = 0; id <= P.MAT_SCALE; id++) {
     const r = roundTrip([0, 0, 0], [0, 1, 0], [1, 1, 1], id);
@@ -350,7 +376,7 @@ test("CarMaterials: every id is under MAT_SCALE; checkMatIds throws for a bad ta
   const max = C.checkMatIds(Object.assign({}, C.SURFACES, C.FINISH_SURFACE), P.MAT_SCALE);
   assert.ok(max <= P.MAT_SCALE, `top car id ${max} exceeds MAT_SCALE`);
   assert.equal(C.checkMatIds({ a: 0, top: P.MAT_SCALE }, P.MAT_SCALE), P.MAT_SCALE);
-  assert.throws(() => C.checkMatIds({ over: P.MAT_SCALE + 1 }, P.MAT_SCALE), /id over=86 outside 0\.\.85/);
+  assert.throws(() => C.checkMatIds({ over: P.MAT_SCALE + 1 }, P.MAT_SCALE), new RegExp(`id over=${P.MAT_SCALE + 1} outside 0\\.\\.${P.MAT_SCALE}`));
   assert.throws(() => C.checkMatIds({ frac: 15.5 }, P.MAT_SCALE), /frac=15\.5 outside/, "a table id must be whole");
   assert.throws(() => C.checkMatIds({ neg: -1 }, P.MAT_SCALE), /neg=-1 outside/);
   // The same source with one synthetic finish past the ceiling still loads (checkMatIds is the tool-time guard).

@@ -747,14 +747,19 @@ test("an id over VertexPack.MAT_SCALE does not throw at load (checkMatIds stays 
   assert.throws(() => CM.checkMatIds(Object.assign({}, CM.SURFACES, CM.FINISH_SURFACE), 50), /outside 0\.\.50/);
 });
 
-test("any finish id within one of MAT_SCALE is flagged until MAT_SCALE is raised", () => {
-  const { CarMaterials: CM } = loadMaterials();
-  // Ids within one of the ceiling: raise MAT_SCALE before adding another finish.
-  const nearCeiling = (table, ceil) => Object.keys(table).filter((k) => table[k] >= ceil - 1);
-  assert.deepEqual(nearCeiling({ a: 83, b: 84 }, 86), []);
-  assert.deepEqual(nearCeiling({ a: 84, b: 85 }, 86), ["b"], "id = MAT_SCALE-1 is flagged");
-  assert.deepEqual(nearCeiling({ a: 85, b: 86 }, 86), ["a", "b"], "ids at or past the scale are flagged");
-  const all = Object.assign({}, CM.SURFACES, CM.FINISH_SURFACE, CM.FINISH_RESERVED);
-  const P = loadJs(vm.createContext({ Math, Float32Array, Uint16Array, Uint8Array, Uint32Array, Int32Array, Object }), "js/render/shared/vertex-pack.js", { tail: ";VertexPack" });
-  assert.ok(Math.max(...Object.values(all)) <= P.MAT_SCALE, "every id fits the current MAT_SCALE");
+test("#10499: every real surface and finish id keeps headroom under VertexPack.MAT_SCALE and the WGX car-id ceiling", () => {
+  const cx = { console };
+  vm.createContext(cx);
+  vm.runInContext(read("js/render/shared/vertex-pack.js") + "\n;globalThis.__P = VertexPack;", cx,
+    { filename: absSrc("js/render/shared/vertex-pack.js") });
+  const VP = cx.__P;
+  const { SURFACES, FINISH_SURFACE, FINISH_RESERVED } = loadMaterials().CarMaterials;
+  const rows = { ...SURFACES, ...FINISH_SURFACE, ...FINISH_RESERVED };
+  assert.ok(Object.keys(rows).length > 40, "the real tables loaded");
+  for (const [name, id] of Object.entries(rows)) {
+    assert.ok(Number.isInteger(id) && id >= 0, `${name}=${id} must be a whole id`);
+    assert.ok(id < VP.MAT_SCALE - 1, `${name}=${id} is within one of MAT_SCALE ${VP.MAT_SCALE}: raise the scale first`);
+    if (id >= VP.WGX_CAR_ID_MIN)
+      assert.ok(id <= VP.WGX_CAR_ID_MAX, `${name}=${id} is past the WGX car-id gate ${VP.WGX_CAR_ID_MAX}: raise VertexPack.WGX_CAR_ID_MAX (lane ceiling ${VP.WGX_CAR_ID_CEIL})`);
+  }
 });

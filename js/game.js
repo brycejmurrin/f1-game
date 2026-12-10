@@ -373,8 +373,8 @@ function dashKph(v) { return vStd(v) * 3.6; }
 // comment promises does not exist ("off the SAME numbers the driving model
 // uses"). Floored like vTop().
 function aTop()  { return ACCEL * pace.k; }
-// Player steering inputs into the dynamic model below. driveTune.WHEELBASE is the real
-// axle spacing — a SHORTER wheelbase has a smaller yaw inertia so it turns in
+// Player steering inputs into the dynamic model below. driveTune.WHEELBASE is the game's
+// yaw-response axle spacing (3.2 m default, 3.6 m STANDARD), not the real car's — a SHORTER wheelbase has a smaller yaw inertia so it turns in
 // harder/faster (the RESPONSE slider). driveTune.STEER_EXPO shapes the input: >1 = gentle
 // near centre (fine, non-twitchy corrections) while keeping full lock at the
 // stops. driveTune.STEER_MAX_SLIP is the max road-wheel steer ANGLE (radians) the driver

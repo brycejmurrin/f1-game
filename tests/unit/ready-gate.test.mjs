@@ -12,8 +12,9 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import {
   GUARDS_A, GUARDS_B, GUARDS_C, GUARDS_D, GUARDS_JOB, guardsVerdict, newestByName, localVerdict, evaluate, shaPrefixMatch,
-  stampReadySha, planHash, planVerdict, withPlan, memoryVerdict, withMemory, resolveSha, verdictLine, mergeableProblem, draftProblem, main,
+  stampReadySha, planHash, planVerdict, SYNC_HINT_VERDICTS, withPlan, memoryVerdict, withMemory, resolveSha, verdictLine, mergeableProblem, draftProblem, main,
 } from "../../tools/ci/ready-gate.mjs";
+import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 
@@ -188,6 +189,27 @@ test("planVerdict: ticked, struck, deferred and `land:` items close; unticked on
   assert.equal(planVerdict(tpl).state, "open", "the untouched template is open");
   const cursor = `## Plan\n- [ ] outer stale\n<!-- CURSOR_AGENT_PR_BODY_BEGIN -->\n## Plan\n- [x] agent ticked\n<!-- CURSOR_AGENT_PR_BODY_END -->`;
   assert.equal(planVerdict(cursor).state, "done", "Cursor's agent slice wins when it carries a Plan (#2899)");
+});
+
+test("planVerdict: every ## Plan section counts and fenced items never do (#10509 H1-4, H1-5)", () => {
+  assert.deepEqual(planVerdict("## Plan\n- [x] a\n## Notes\nx\n## Plan\n- [ ] x\n").open, ["x"], "a second Plan section is read");
+  assert.equal(planVerdict(body("- [x] a\n```\n- [ ] fenced\n```")).state, "done", "a fenced item is not open");
+  assert.equal(planVerdict("## Plan\n```\n- [ ] only fenced\n```\n").state, "none", "a Plan of fenced items only has no items");
+});
+
+test("planHash: a one-Plan body hashes as before; an edit in a second Plan section moves the hash", () => {
+  const one = body("- [x] a\n- [ ] b");
+  assert.equal(planHash(one), planHash(one + "\n## Later\nmore prose"), "outside the Plan does not move it");
+  const two = "## Plan\n- [x] a\n## Notes\nx\n## Plan\n- [ ] x\n";
+  assert.notEqual(planHash(two), planHash(two.replace("- [ ] x", "- [x] x")));
+});
+
+test("the sync hint names every needs-sync SYNC_VERDICTS entry (#10509 H7-3)", () => {
+  assert.deepEqual([...SYNC_HINT_VERDICTS], [...SYNC_VERDICTS], "ready-gate's copy matches needs-sync");
+  const out = [];
+  assert.equal(main(["--max-behind"], { log: (...a) => out.push(a.join(" ")) }), 1);
+  const said = /needs-sync\.mjs says (\S+)/.exec(out.join("\n"));
+  assert.deepEqual(said && said[1].split("|"), [...SYNC_VERDICTS], "the --max-behind refusal names every sync verdict");
 });
 
 test("planVerdict on edited bodies (moved from pr-body.test.mjs): a struck or deferred item closes, `**now:**` stays open", () => {
