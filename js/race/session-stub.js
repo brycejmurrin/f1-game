@@ -61,37 +61,33 @@ var Spotter = {
 var PitLane = {
   _stub: true,
   create: (G = {}) => {
-    // Menu strategy writes must survive the later real-model recreation.
-    const pinId = (id) => { const t = G.track, d = t && t.def; return ((typeof id === "string" && id.trim() ? id : null) || (d && d.id) || (t && t.id) || "track"); };
-    return ({
-    _stub: true,
-    zoneOf: () => null, limit: () => 999, toBox: () => Infinity,
-    approachV: () => 999, entryV: () => 999, exitV: () => 999,
-    stopAnim: () => ({ lift: 0, off: 0, u: 0 }),
-    inLane: () => false, onClosedLane: () => false, held: () => false, outsideQueue: () => false, roadOf: () => null, inWindow: () => false,
-    update: function () {}, think: function () {}, stepBegin: function () {}, stepEnd: function () {}, releaseTrack: function () {}, clearArm: function () {}, reset: function () {},
-    planFor: () => null, planInfo: () => null, twoCompoundApplies: () => false,
-    // RaceSettings paintPlan/wire reads these before ensureRaceSession (CI #1180).
-    pinnedStops(id) {
-      const v = G.store && G.store.get ? G.store.get("pitPlan." + pinId(id), "auto") : "auto";
-      return v == null || v === "auto" ? null : Math.max(0, Math.min(2, v | 0));
-    },
-    setPinnedStops(v, id) { if (G.store && G.store.set) G.store.set("pitPlan." + pinId(id), v == null ? "auto" : (v | 0)); },
-    lossS: () => 0,
-    compoundDue: () => false, nextCode: () => "", nextFor: () => null, replan: function () {},
-    laneX: (_c, _hw, x) => x, laneCentre: () => 0, laneDrive: () => 0, laneUniform: () => null, boxUniform: () => null,
-    lastCue: () => null, canWork: () => false, addWork: () => 0, workS: 15,
-    cue: () => null, windowOf: () => null, worthStopping: () => false,
-    estimate: () => ({ lossS: 0, gapS: null, marginS: null, caution: false, estimated: true }),
-    status: () => ({}), info: () => ({}), arm: function () {}, setNext: function () {},
-    serviceCar: function () {}, boxSquare: () => false, boxThroughFor: () => -1,
-    cueM: 0, boxCueM: 0, moveM: 0, boxTol: 0, squareByM: 0, squareLat: 0,
-    servedS: 0, mergeS: 0,
-    // hud.js (tyre chip every frame, minimap cue) and the driving-coach pit
-    // picker; tests/unit/session-stub-surface.test.mjs derives these from call sites.
-    commitFrac: () => 0, toEntry: () => -1,
-    choices: () => [], ownedTyres: () => [], pickFor: () => null, selectNext: () => false,
-    });
+    const no = () => false, none = () => null;
+    return {
+      _stub: true,
+      zoneOf: none, limit: () => 999, toBox: () => Infinity,
+      approachV: () => 999, entryV: () => 999, exitV: () => 999,
+      stopAnim: () => ({ lift: 0, off: 0, u: 0 }),
+      inLane: no, onClosedLane: no, held: no, outsideQueue: no, roadOf: none, inWindow: no,
+      update() {}, think() {}, stepBegin() {}, stepEnd() {}, releaseTrack() {}, clearArm() {}, reset() {},
+      planFor: none, planInfo: none, twoCompoundApplies: no,
+      // RaceSettings paintPlan/wire reads these before ensureRaceSession (CI #1180).
+      pinnedStops(id) { return typeof GameStore === "undefined" && !G.store ? null : GameStore.pitPlan.get(G, id); },
+      setPinnedStops(v, id) { if (typeof GameStore !== "undefined" || G.store) GameStore.pitPlan.set(G, v, id); },
+      lossS: () => 0,
+      compoundDue: no, nextCode: () => "", nextFor: none, replan() {},
+      laneX: (_c, _hw, x) => x, laneCentre: () => 0, laneDrive: () => 0, laneUniform: none, boxUniform: none,
+      lastCue: none, canWork: no, addWork: () => 0, workS: 15,
+      cue: none, windowOf: none, worthStopping: no,
+      estimate: () => ({ lossS: 0, gapS: null, marginS: null, caution: false, estimated: true }),
+      status: () => ({}), info: () => ({}), arm() {}, setNext() {},
+      serviceCar() {}, boxSquare: no, boxThroughFor: () => -1,
+      cueM: 0, boxCueM: 0, moveM: 0, boxTol: 0, squareByM: 0, squareLat: 0,
+      servedS: 0, mergeS: 0,
+      // hud.js (tyre chip every frame, minimap cue) and the driving-coach pit
+      // picker; tests/unit/session-stub-surface.test.mjs derives these from call sites.
+      commitFrac: () => 0, toEntry: () => -1,
+      choices: () => [], ownedTyres: () => [], pickFor: none, selectNext: no,
+    };
   },
   zoneOf: () => null, inWindow: () => false, throughM: () => 0,
   ENTRY_M: 0, EXIT_M: 0, BOX_M: 0, LIMIT_FRAC: 0, BOX_S: 0, PIT_SIDE: 1,
