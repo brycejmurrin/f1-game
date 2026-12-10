@@ -20,6 +20,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { createRequire } from "node:module";
 import { ROOT } from "../helpers/root.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/race/quali-model.js"), "utf8");
 const GAME = gameSource();   // game.js + the modules carved from it (tests/helpers/game-source.mjs)
@@ -129,6 +130,24 @@ test("a pending deletion is limited to its circuit, stage, season, seat and solo
   G.seasonMode = true;
   q.clearDeletedLap(replacement, false);
   assert.equal(q.hasDeletedLap(replacement, false), false);
+});
+
+test("#10269 m3 a one-off GP's cut lap does not reach a NEW GP weekend at the same circuit and seat", () => {
+  const { q, G, ctx } = loadQuali();
+  ctx.sessionStorage = makeStorage();
+  const store = ctx.sessionStorage._map;
+  G.seasonMode = false;   // gp mode: day 0, seed 0 — no weekend identity in the stamp
+  const c = { ...G.cars[0], lap: 1 };
+  q.markDeletedLap(c, false);
+  assert.equal(q.hasDeletedLap({ ...c, qualiCut: false }, false), true, "the same weekend keeps its deletion");
+  assert.ok(store.has("apex26.qualiDeleted.gp"), "and carries it across a reload");
+  q.endGpWeekend();   // quit to the menu: the weekend is over
+  assert.equal(q.hasDeletedLap({ ...c, qualiCut: false }, false), false, "a new GP at the same circuit and seat starts clean");
+  assert.equal(store.has("apex26.qualiDeleted.gp"), false, "the tab's stamp is gone too");
+  // A fresh instance (a reload after the quit) reads nothing back.
+  const again = loadQuali();
+  again.ctx.sessionStorage = ctx.sessionStorage; again.G.seasonMode = false;
+  assert.equal(again.q.hasDeletedLap({ ...again.G.cars[0], lap: 1 }, false), false);
 });
 
 test("restore fills names, gaps, and isPlayer from live cars", () => {
