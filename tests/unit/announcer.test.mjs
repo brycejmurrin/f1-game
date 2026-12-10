@@ -1440,13 +1440,13 @@ test('starting an announcer audition releases the radio owner and pending cue', 
   const ann=An.create(G); assert.equal(ann.sample(),true); assert.equal(stops,1); ann.stop();
 });
 
-// #7151 audio twins 2b — one WORDS_PER_S budget and one word-count rule (RadioVoice + Announcer).
+// #7151 audio twins 2b — one 2.4 words/s budget and one word-count rule (RadioVoice + Announcer).
 test("Announcer.seconds and RadioVoice.estimate agree on word count (double spaces count once)", () => {
   const { A, RV } = load();
   const text = "Pit  box  now";
   assert.equal(A.seconds(text, 1), RV.estimate(text, 1));
   assert.equal(A.seconds(text, 0.92), RV.estimate(text, 0.92));
-  assert.equal(RV.WORDS_PER_S, 2.4);
+  assert.equal(RV.estimate("one two three four", 1.2), 4 / 2.4 / 1.2);
   assert.equal(A.seconds("one two three four", 1.2), 4 / 2.4 / 1.2);
 });
 

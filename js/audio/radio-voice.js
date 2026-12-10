@@ -190,9 +190,14 @@ var RadioVoice = (function () {
   // js/game.js showAnnounce: announceT = max(ANN_CARD_MIN_S, (dur || 1.6) + ANN_CARD_PAD_S).
   const ANN_CARD_PAD_S = 0.5;
   const ANN_CARD_MIN_S = 3;
-  // Courtesy-figure length from js/audio/radio-fx.js RADIO_CH (same sums as GameAudio.radioLeadS).
-  const RADIO_LEAD_S = 0.03 + 0.105 + 0.09 + 0.09 + 0.11;
-  const CONTROL_LEAD_S = 0.03 + 0.10 + 0.12;
+  // Courtesy-figure length: read from its one home, js/audio/radio-fx.js leadS (the
+  // table GameAudio.radioLeadS plays from), so a retune cannot desync the voice (#10298).
+  // The literals serve only a VM that loads this file without radio-fx (the boot stub has
+  // no leadS); tests/unit/radio-voice.test.mjs pins them to leadS, so they cannot drift either.
+  const _radioFx = (function () { try { return GameAudioRadioFx; } catch (e) { return null; } })();
+  const _leadS = (ch, solo) => (_radioFx && typeof _radioFx.leadS === "function" ? _radioFx.leadS(ch) : solo);
+  const RADIO_LEAD_S = _leadS("radio", 0.425);
+  const CONTROL_LEAD_S = _leadS("control", 0.25);
   // Recorded voice hard-stop slack (speakPack deadline, ms).
   const PACK_STOP_TAIL_S = 0.4;
   // Tokens that must keep their capitals. Everything else is lowercased before
@@ -252,7 +257,6 @@ var RadioVoice = (function () {
    * TEAM RADIO off, volRadio 0, coach / control / announcer, the results
    * sheet and a pause: no burst. A spotter cut cancels the scheduled close
    * so it cannot fire over the call that replaced the line. */
-  const _radioFx = (function () { try { return GameAudioRadioFx; } catch (e) { return null; } })();
   const { RADIO_LO, RADIO_HI } = _radioFx || { RADIO_LO: 300, RADIO_HI: 3400 };
   const SQUELCH_MS_MIN = 40, SQUELCH_MS_MAX = 80;
 
@@ -1111,11 +1115,11 @@ var RadioVoice = (function () {
     };
   }
 
-  // hashSeed / PACK_STOP_TAIL_S stay module-local (speakPack deadline +
-  // radioBand/squelchPlan seeds); no outside caller reaches for them.
+  // hashSeed / PACK_STOP_TAIL_S, WORDS_PER_S (read it through estimate), the squelch
+  // bounds and RADIO_LO/HI (home: GameAudioRadioFx) stay module-local (#10298 m2).
   return { create, inert, plan, audioOn, canSpeak, pickChannelVoice, ladderVoice, VOICE_LADDER, spokenLang, hasVoiceFor, speakable, cardDurS, cardLifeS, PACK_VOICE, estimate, toneFor, SPEAKERS, TONE, SAMPLE, REMOTE_OK,
-           PITCH_MIN, PITCH_MAX, RATE_MIN, RATE_MAX, LEAD_RESERVE_S, WORDS_PER_S,
+           PITCH_MIN, PITCH_MAX, RATE_MIN, RATE_MAX, LEAD_RESERVE_S,
            ANN_CARD_PAD_S, ANN_CARD_MIN_S, RADIO_LEAD_S, CONTROL_LEAD_S,
-           radioBand, squelchPlan, RADIO_LO, RADIO_HI, SQUELCH_MS_MIN, SQUELCH_MS_MAX };
+           radioBand, squelchPlan };
 })();
 Object.freeze(RadioVoice);
