@@ -3699,7 +3699,7 @@ function flybyGridOrder() {
 // RACE! before the menu's idle build: prepare under the card, then drive out
 // and fly. The race reuses this build; its outgoing shot never waits for shaders.
 let _introKey = "", _introRun = 0;
-function cancelIntro() { if (_studio) studioClose(_studio.n); _introRun++; _introKey = ""; sheetRelease(false); RaceEntryProfile.abandonUi?.(); }
+function cancelIntro() { if (_studio) studioClose(_studio.n); _introRun++; _introKey = ""; RaceEntryProfile.abandonUi?.(); sheetRelease(false); }
 // HIDDEN TIME DOES NOT COUNT against the intro's safety caps. The shader warm is spent in present()
 // and the drive-out advances only on rendered frames, both stopped with requestAnimationFrame in a
 // hidden tab, while the caps ran on the wall clock: tap START, switch apps for 30 s during the cold
