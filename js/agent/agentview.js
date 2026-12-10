@@ -86,14 +86,6 @@ const AgentView = (function () {
     return a < 1e-6 ? 99999 : Math.min(99999, 1 / a);
   }
 
-  // Render-interpolation anchors, for any harness that pumps update() by hand.
-  // The render loop snapshots these SIX before each step and lerps from them, so
-  // a hand-driven step that skips the snapshot draws the car at a stale pose:
-  // the PLAYER is drawn from WORLD space (rPrevPx/rPrevPz/rPrevHead), not from
-  // the (s, x) pair the AI cars interpolate, so snapshotting only (s, x) put a
-  // jump()+act()+frozen render — and the camera-anchored cockpit rig with it —
-  // somewhere else entirely, with no error to show for it. It lives here rather
-  // than in apex.js because agentview.js loads FIRST (ApexRoster.LAZY_AGENT).
   // RACE ORDER: running cars by distance, the retired behind them (a plain prog
   // sort ranked a parked DNF ahead of the field). The one copy, apex.js shares it.
   function raceOrder(cars) {
@@ -111,6 +103,14 @@ const AgentView = (function () {
     return { axFrac, slipFactor: Math.sqrt(Math.max(0, 1 - axFrac * axFrac)) };
   }
 
+  // Render-interpolation anchors, for any harness that pumps update() by hand.
+  // The render loop snapshots these SIX before each step and lerps from them, so
+  // a hand-driven step that skips the snapshot draws the car at a stale pose:
+  // the PLAYER is drawn from WORLD space (rPrevPx/rPrevPz/rPrevHead), not from
+  // the (s, x) pair the AI cars interpolate, so snapshotting only (s, x) put a
+  // jump()+act()+frozen render — and the camera-anchored cockpit rig with it —
+  // somewhere else entirely, with no error to show for it. It lives here rather
+  // than in apex.js because agentview.js loads FIRST (ApexRoster.LAZY_AGENT).
   function syncRenderAnchors(cars) {
     const list = Array.isArray(cars) ? cars : [cars];
     for (let i = 0; i < list.length; i++) {
@@ -1515,7 +1515,7 @@ const AgentView = (function () {
       };
     }
 
-    function inSection(s, sec, total) {
+    function inSection(s, sec) {
       return sec.s0 <= sec.s1 ? (s >= sec.s0 && s < sec.s1)
                               : (s >= sec.s0 || s < sec.s1);
     }
@@ -1594,7 +1594,7 @@ const AgentView = (function () {
         const secs = trackSections(cs, total);
         out.sections = secs.map((sec) => {
           const contains = {};
-          for (const q of m.pts) if (inSection(q.s, sec, total)) {
+          for (const q of m.pts) if (inSection(q.s, sec)) {
             contains[q.p.kind] = (contains[q.p.kind] || 0) + 1;
           }
           const corner = cs.find((c) => c.turn === sec.from);
@@ -1694,8 +1694,9 @@ const AgentView = (function () {
           for (const l of els.lights.children) l.classList.remove("on");
         }
       }
-      // savedInput is captured BEFORE the o.input write so a rollout is fully
-      // side-effect-free: neither a POLICY's per-tick decision nor an open-loop
+      // savedInput is captured BEFORE the o.input write so the restore covers the
+      // delta baseline and the test input (the countdown promotion above stays):
+      // neither a POLICY's per-tick decision nor an open-loop
       // `input` may stay latched after it returns, so the restore is unconditional.
       const savedPayload = lastPayload, savedSeq = lastSeq, savedCounter = seq, savedInput = G._testInput;
       try {
