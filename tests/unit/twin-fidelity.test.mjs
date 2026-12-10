@@ -174,6 +174,22 @@ test("withMutant refuses to run without a shadow, or to write through a linked d
   assert.throws(() => withMutant({ ...m, file: ["docs", "fixture.md"].join("/") }, () => 0, "/nonexistent"), /LINKED/);
 });
 
+test("the shadow skips .claude/worktrees but copies the rest of .claude (#10206 m1)", () => {
+  const root = mkTmpDir("twin-fidelity-");
+  try {
+    fs.mkdirSync(path.join(root, ".claude", "worktrees", "x"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".claude", "worktrees", "x", "file"), "temp\n");
+    fs.mkdirSync(path.join(root, ".claude", "skills"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".claude", "skills", "keep.md"), "keep\n");
+    fs.writeFileSync(path.join(root, ".claude", "settings.json"), "{}\n");
+    const t = makeShadowTree(root);
+    assert.ok(!fs.existsSync(path.join(t.dir, ".claude", "worktrees")), "worktrees are not copied");
+    assert.equal(fs.readFileSync(path.join(t.dir, ".claude", "skills", "keep.md"), "utf8"), "keep\n");
+    assert.equal(fs.readFileSync(path.join(t.dir, ".claude", "settings.json"), "utf8"), "{}\n");
+    t.dispose();
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test("a shadow left by a killed run is swept by the next one", () => {
   const root = mkTmpDir("twin-fidelity-");
   try {
