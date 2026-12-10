@@ -71,8 +71,8 @@ var PitLane = {
       update() {}, think() {}, stepBegin() {}, stepEnd() {}, releaseTrack() {}, clearArm() {}, reset() {},
       planFor: none, planInfo: none, twoCompoundApplies: no,
       // RaceSettings paintPlan/wire reads these before ensureRaceSession (CI #1180).
-      pinnedStops(id) { return typeof GameStore === "undefined" && !G.store ? null : GameStore.pitPlan.get(G, id); },
-      setPinnedStops(v, id) { if (typeof GameStore !== "undefined" || G.store) GameStore.pitPlan.set(G, v, id); },
+      pinnedStops(id) { return typeof GameStore === "undefined" ? null : GameStore.pitPlan.get(G, id); },
+      setPinnedStops(v, id) { if (typeof GameStore !== "undefined") GameStore.pitPlan.set(G, v, id); },
       lossS: () => 0,
       compoundDue: no, nextCode: () => "", nextFor: none, replan() {},
       laneX: (_c, _hw, x) => x, laneCentre: () => 0, laneDrive: () => 0, laneUniform: none, boxUniform: none,
