@@ -8,11 +8,8 @@ function create(G) {
 
   let draft = null;
   let section = "calendar";
-  // The calendar rows' controls, per row in draft order, from the LAST paint.
-  // build() replaces every node, so the button that was just pressed is gone
-  // and focus fell to <body>: a keyboard / screen-reader user reordering a
-  // 24-round calendar lost their place on every press. Kept as an array, not
-  // re-queried, so the refocus never depends on the pane's DOM shape.
+  // The rows' controls in draft order, from the LAST paint, for the refocus
+  // after a press (a reorder must not drop keyboard focus to <body>).
   let calBtns = [];
 
   const el = Dom.el;   // js/ui/dom.js — the one createElement helper
@@ -48,55 +45,62 @@ function create(G) {
     parent.appendChild(built.row);
   }
 
+  // One row node per circuit, kept across presses (a move re-orders, not rebuilds);
+  // reset when SPRINT ROUNDS toggles, as the row's shape changes.
+  let calRows = new Map(), calPerRound = null;
+  function calRow(id, t) {
+    let r = calRows.get(id);
+    if (r) return r;
+    const row = el("div", "season-upcoming-row"), rnd = el("span", "sur-rnd", ""), btns = [];
+    row.append(rnd, el("span", "sur-name", t.name));
+    const ctl = [
+      ["↑", "Move up", (i) => { swap(i, i - 1); return i - 1; }],
+      ["↓", "Move down", (i) => { swap(i, i + 1); return i + 1; }],
+      ["✕", "Remove", (i) => {
+        draft.trackIds.splice(i, 1);
+        const at = sprintIds().indexOf(id);   // a removed round takes its sprint mark with it
+        if (at >= 0) draft.sprintIds.splice(at, 1);
+        return Math.min(i, draft.trackIds.length - 1);
+      }],
+    ];
+    if (calPerRound) ctl.push(["SPRINT", "Sprint weekend", (i) => { toggleSprint(id); return i; }]);
+    ctl.forEach(([glyph, label, act], k) => {
+      const b = el("button", "sel-chip", glyph);
+      b.type = "button";
+      b.setAttribute("aria-label", `${label} — ${t.name}`);
+      b.onclick = withDraft(() => {
+        const at = act(draft.trackIds.indexOf(id)); tick(); build(); focusCal(at, k);
+        say(k < 2 ? `${t.name} — round ${at + 1}` : k === 2 ? `${t.name} removed`
+          : `${t.name} — ${sprintIds().indexOf(id) >= 0 ? "sprint weekend" : "Grand Prix"}`);
+      });
+      row.appendChild(b);
+      btns.push(b);
+    });
+    calRows.set(id, r = { row, rnd, btns });
+    return r;
+  }
+
   function buildCalendar() {
-    const pane = $("ss-cal");
-    pane.textContent = "";
-    pane.appendChild(head(`CALENDAR — ${draft.trackIds.length}`
-      + (draft.trackIds.length === 1 ? " ROUND" : " ROUNDS")));
+    const perRound = draft.sprint === "rounds", n = draft.trackIds.length;
+    if (perRound !== calPerRound) { calRows = new Map(); calPerRound = perRound; }
     const byId = new Map(Tracks.LIST.map((t) => [t.id, t]));
+    const nodes = [head(`CALENDAR — ${n}` + (n === 1 ? " ROUND" : " ROUNDS"))], live = new Set();
     calBtns = [];
     draft.trackIds.forEach((id, i) => {
       const t = byId.get(id);
       if (!t) return;
-      const row = el("div", "season-upcoming-row");
-      row.append(el("span", "sur-rnd", `R${i + 1}`), el("span", "sur-name", t.name));
-      const perRound = draft.sprint === "rounds";
-      const sprintHere = perRound && sprintIds().indexOf(id) >= 0;
-      // Each action returns the row the SAME circuit sits on after it — or,
-      // after a remove, the neighbour that took its place — for the refocus.
-      const ctl = [
-        ["↑", "Move up", i > 0, () => { swap(i, i - 1); return i - 1; }],
-        ["↓", "Move down", i < draft.trackIds.length - 1, () => { swap(i, i + 1); return i + 1; }],
-        ["✕", "Remove", draft.trackIds.length > 1,
-          () => {
-            draft.trackIds.splice(i, 1);
-            // A removed round takes its sprint mark with it: re-adding it from the shelf is a GP.
-            const at = sprintIds().indexOf(id);
-            if (at >= 0) draft.sprintIds.splice(at, 1);
-            return Math.min(i, draft.trackIds.length - 1);
-          }],
-      ];
-      // SPRINT ROUNDS mode: each round says whether it sprints, and toggles.
-      if (perRound) ctl.push([sprintHere ? "SPRINT" : "GP", "Sprint weekend", true, () => { toggleSprint(id); return i; }]);
-      const btns = [];
-      ctl.forEach(([glyph, label, on, act], k) => {
-        const b = el("button", "sel-chip", glyph);
-        b.type = "button";
-        b.disabled = !on;
-        b.setAttribute("aria-label", `${label} — ${t.name}`);
-        if (k === 3) Dom.paintPressed(b, sprintHere);
-        b.onclick = withDraft(() => {
-          const row = act(); tick(); build(); focusCal(row, k);
-          // build() replaced the row the player was on: say what moved (hunt #5694 I3).
-          say(k < 2 ? `${t.name} — round ${row + 1}` : k === 2 ? `${t.name} removed`
-            : `${t.name} — ${sprintIds().indexOf(id) >= 0 ? "sprint weekend" : "Grand Prix"}`);
-        });
-        row.appendChild(b);
-        btns.push(b);
-      });
-      calBtns.push(btns);
-      pane.appendChild(row);
+      live.add(id);
+      const r = calRow(id, t), b = r.btns, on = perRound && sprintIds().indexOf(id) >= 0;
+      r.rnd.textContent = `R${i + 1}`;
+      b[0].disabled = i === 0;
+      b[1].disabled = i >= n - 1;
+      b[2].disabled = n < 2;
+      if (perRound) { b[3].textContent = on ? "SPRINT" : "GP"; Dom.paintPressed(b[3], on); }
+      calBtns.push(b);
+      nodes.push(r.row);
     });
+    for (const id of [...calRows.keys()]) if (!live.has(id)) calRows.delete(id);
+    $("ss-cal").replaceChildren(...nodes);
   }
   // The same control on the row's new position; at either end of the list
   // that control is disabled, so the nearest enabled sibling; a one-round
