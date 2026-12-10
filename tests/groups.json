@@ -157,6 +157,8 @@
     "tests/unit/boot-load-budget.test.mjs",
     "// __apex.bootMarks() (#7918 member 1): the title:shown / backend:bound / menuWarm:done boot marks. ~1 s, one VM boot.",
     "tests/unit/boot-marks.test.mjs",
+    "// boot-wall builtAt (#10374): a branch books its own BUILT_PATHS eagerCodeBytes shrink (git fixtures, ~0.5 s).",
+    "tests/unit/boot-wall-built-at.test.mjs",
     "tests/unit/bootstrap-doctor.test.mjs",
     "tests/unit/bot-pr-body.test.mjs",
     "tests/unit/bounded-cache.test.mjs",
