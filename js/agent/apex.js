@@ -642,7 +642,7 @@ const api = {
     const h    = opts.h    != null ? opts.h    : 1.5;
     const fov  = opts.fov  != null ? opts.fov  : 52;
     const res  = api.orbit(fr, az, el, dist, h, { fov, far: opts.far, fog: opts.fog, clear: opts.clear });
-    return res ? Object.assign(res, { az: +az.toFixed(1), k: +k.toFixed(5) }) : false;
+    return res && res.ok !== false ? Object.assign(res, { az: +az.toFixed(1), k: +k.toFixed(5) }) : res || false;   // a refusal (bad_argument, #10525) passes through
   },
 
   tourShots(n = 12, opts) {

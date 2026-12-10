@@ -50,7 +50,7 @@ const PIN = {
   "park(undefined)": "46a7be33412e5c72",
   "aiPlace(undefined)": "cfb66664acc2ad23",
   "reset(undefined)": "0789a76f50ed2f6c",
-  "cinematic(undefined)": "2b83f11758cabfe2",
+  "cinematic(undefined)": "e76504289359091b",
   "jump(-0.25)": "46e0d5a5f815b81a",
   "park(-0.25)": "ee1e2a578acbf4f2",
   "aiPlace(-0.25)": "8a024e898e9b85d0",
