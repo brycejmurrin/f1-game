@@ -69,6 +69,19 @@ test("every tool answers a minimal valid call (mock): ok, not a bad_args refusal
   assert.deepEqual(bad.map(([n, r]) => `${n}: ${r.body.message}`), [], "a minimal valid call must not be refused as bad_args");
 });
 
+test("guarded debug Chrome wrapper forwards the launch condition to the native stop", () => {
+  const id = "281c2077-061c-4987-9c43-92e03a5a25b3";
+  const [stop, legacy, badAction, badId] = callTools([
+    ["apex_debug_chrome", {action:"stop", expectedLaunchId:id, dryRun:true}],
+    ["apex_debug_chrome", {action:"stop", dryRun:true}],
+    ["apex_debug_chrome", {action:"status", expectedLaunchId:id, dryRun:true}],
+    ["apex_debug_chrome", {action:"stop", expectedLaunchId:"foreign", dryRun:true}],
+  ]);
+  assert.deepEqual(stop.body.argv.slice(-3), ["stop", "--if-launch", id]);
+  assert.equal(legacy.body.argv.at(-1), "stop");
+  assert.deepEqual([badAction.body.error,badId.body.error], ["bad_args","bad_args"]);
+});
+
 test("bad_args names the way forward: required hint, did-you-mean, valid keys, got-type", () => {
   const [needs, parity, key, en, type] = callTools([
     ["apex_unit_test", {}],
@@ -594,6 +607,26 @@ test("shot surveys take the authored location ids shot-survey.mjs --list-locatio
   assert.equal(comparison.options.profile, 'comparison');
 });
 
+test("Apex and the raw CLI sum each prepared survey track's shot count", () => {
+  const tracks = ["spa", "monaco"];
+  const firstLocations = ["spa/eau-rouge", "monaco/turn-1"];
+  for (const [locations, counts, estimateMs] of [
+    [firstLocations, [3, 3], 150000],
+    [[...firstLocations, "spa/la-source"], [6, 3], 195000],
+  ]) {
+    const cli = spawnSync(process.execPath, [path.join(ROOT, "tools/shot/shot-survey.mjs"), "--tracks", tracks.join(","),
+      "--locations", locations.join(","), "--gl", "swiftshader", "--dry-run"], { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 60000 });
+    const mcp = callCli("apex_shot_survey", { tracks, locations, dryRun: true });
+    for (const result of [cli, mcp]) {
+      assert.equal(result.status, 0, result.stderr);
+      const body = JSON.parse(result.stdout);
+      assert.equal(body.ok, true);
+      assert.deepEqual(tracks.map((track) => body.plans[track].shots.length), counts);
+      assert.equal(body.estimateMs, estimateMs);
+    }
+  }
+});
+
 test('custom survey collection flows through the location catalog and async job argv', async () => {
   const { design } = await import('../helpers/editor-vm.mjs');
   const { loadSurveyDesigns } = await import('../../tools/lib/custom-survey-locations.mjs');
@@ -611,6 +644,13 @@ test('custom survey collection flows through the location catalog and async job 
     assert.equal(plan.ok, true);
     assert.equal(plan.options.profile, 'preview');
     assert.deepEqual(plan.shots[0].target, locations[0].target);
+    const cli = spawnSync(process.execPath, [path.join(ROOT, "tools/shot/shot-survey.mjs"), "--track", id, "--designs", file,
+      "--location", `${id}/pond-1`, "--angles", "overhead", "--gl", "swiftshader", "--dry-run"],
+    { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 60000 });
+    assert.equal(cli.status, 0, cli.stderr);
+    const local = JSON.parse(cli.stdout);
+    assert.deepEqual(local.tracks, [id]);
+    assert.deepEqual(local.shots, plan.shots);
     const { buildTrackShotSurveyPlan } = await import('../../tools/lib/track-shot-survey.mjs');
     const selected = buildTrackShotSurveyPlan({ preset: 'quick' }).shots[0].name;
     const job = JSON.parse(callCli('apex_job_start', { kind: 'shot_survey', track: id, designs: file, preset: 'quick', select: [selected], profile: 'preview', dryRun: true }).stdout);

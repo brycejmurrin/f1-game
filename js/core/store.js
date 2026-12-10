@@ -987,11 +987,26 @@ const GameStore = (function () {
     return SaveMigrate.migrateSeasonPoints(store, season);
   }
 
+  function pitKey(G, id) {
+    const t = G.track, d = t && t.def;
+    return "pitPlan." + ((typeof id === "string" && id.trim() && id)
+      || (d && d.id) || (t && t.id) || "track");
+  }
+
   // ttRead stays module-private (ttBoard / ttBoardAdd* / ttParseBoard cover callers).
-  return { store, ttBoard, ttBoardAdd, ttBoardAddResult, ttBoardSaveResult, ttParseBoard, ttPackBoard,
-           hexToRgb, rgbToHex, seasonDriverId,
-           migrateSeasonPoints,
-           migrateCareer: SaveMigrate.migrateCareer,
-           CAREER_V: SaveMigrate.CAREER_V };
+  return {
+    store, ttBoard, ttBoardAdd, ttBoardAddResult, ttBoardSaveResult, ttParseBoard, ttPackBoard,
+    hexToRgb, rgbToHex, seasonDriverId, migrateSeasonPoints,
+    // Resolve the live store method before building the circuit key.
+    pitPlan: {
+      get(G, id) {
+        const v = G.store && G.store.get ? G.store.get(pitKey(G, id), "auto") : null;
+        return v == null || v === "auto" ? null : Math.max(0, Math.min(2, v | 0));
+      },
+      set(G, v, id) { if (G.store && G.store.set) G.store.set(pitKey(G, id), v == null ? "auto" : v | 0); },
+    },
+    migrateCareer: SaveMigrate.migrateCareer,
+    CAREER_V: SaveMigrate.CAREER_V,
+  };
 })();
 Object.freeze(GameStore);

@@ -291,12 +291,12 @@ const RealReplay = (function () {
       nameOf: (car) => run.cars.get(car)?.d?.name,
       kphOf: (car) => run.cars.get(car)?.traceKph,
       get cameraLabel() { return typeof CamModes !== "undefined" ? CamModes.CAM_MODES[G.camMode]?.label : ""; },
-      missingFootage: (num) => { for (const f of run.cars.values()) if (f.num === num) return !f.tr || f.parked; return true; },
-      carOf: (num) => { for (const [c, f] of run.cars) if (f.num === num) return c; return null; },
+      missingFootage: (num) => { const f = entryOfNum(num)?.[1]; return !f?.tr || f.parked; },
+      carOf: (num) => entryOfNum(num)?.[0] ?? null,
       canFeature: (num) => onTrack(carOfNum(num)),
       field: runningOrder,
       codeOf: (c) => { const f = run.cars.get(c); return f && f.d ? f.d.code : null; },   // the REAL driver's code (a seat car can wear another)
-      colourOf: (num) => { for (const [c, f] of run.cars) if (f.num === num) return c.team && G.cssCol ? G.cssCol(c.team.color) : ""; return ""; },
+      colourOf: (num) => { const c = entryOfNum(num)?.[0]; return c?.team && G.cssCol ? G.cssCol(c.team.color) : ""; },
       // c.speed is the trace's real m/s at every rate (pose() carries the rate apart, in c.replayRate), so battles()/PiP/director read it as is.
       running: () => runningOrder().map((c) => ({ key: c, prog: c.prog, speed: c.speed })),
     };
@@ -685,11 +685,12 @@ const RealReplay = (function () {
       const generation = captionGeneration;
       if (G.announce) G.announce(text, CAPTION_S, kind, () => !!run && !run.finished && generation === captionGeneration);
     }
-    function carOfNum(num) {
-      if (num == null) return null;
-      for (const [c, f] of run.cars) if (f.num === num) return c;
+    // Raw broadcast lookups also match vacant and malformed seat numbers.
+    function entryOfNum(num) {
+      for (const entry of run.cars) if (entry[1].num === num) return entry;
       return null;
     }
+    function carOfNum(num) { return num == null ? null : bcState.carOf(num); }
     function finish() {
       if (!run || run.finished) return;
       run.finished = true;
