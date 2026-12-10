@@ -34,16 +34,8 @@ var UndercutDrill = (function () {
     return best;
   }
 
-  function setWear(G, level) {
-    const saved = G.store.get("tyreWear", undefined);
-    G.raceTyreWear = level;
-    if (saved === undefined) G.store.rawDel("tyreWear");
-    else G.store.set("tyreWear", saved);
-  }
-
   function stage(G) {
-    const previous = G.raceTyreWear;
-    if (previous !== "real") setWear(G, "real");
+    const unwear = SimDrill.stageRealWear(G);
     return () => {
       const r = run;
       run = null;
@@ -55,7 +47,7 @@ var UndercutDrill = (function () {
         }
       } finally {
         G.agentCtl.freeze(false);
-        if (G.raceTyreWear !== previous) setWear(G, previous);
+        unwear();
       }
     };
   }
@@ -432,6 +424,7 @@ var UndercutDrill = (function () {
   function retry() {
     const r = run;
     if (!r || r.phase === "loading") return false;
+    r.why = null;   // a failed round's reason must not outlive the retry (#10293)
     r.G.agentCtl.freeze(true);
     releaseWheel(r);
     r.sim.cancel();

@@ -36,21 +36,12 @@ const VscDrill = (function () {
   const flagLaps = (r) => LAPS - r.lap + 1;   // lap-time entries to the flag: the part lap at the fork included
   const fmt = (s) => s.toFixed(1) + " s";
 
-  /** The raceTyreWear setter persists. Apply the write, then put the saved option back, so a tab closed
-   *  mid-drill cannot leave tyre wear on real (the same keepSaved tyre-heat.js uses). */
-  function keepSaved(G, apply) {
-    const st = G.store, had = st && st.get ? st.get("tyreWear", undefined) : undefined;
-    apply();
-    if (!st) return;
-    if (had === undefined) { if (st.rawDel) st.rawDel("tyreWear"); } else if (st.set) st.set("tyreWear", had);
-  }
-
+  /** Tyre wear real, live only, never saved (SimDrill.stageRealWear); the undo also tears the drill down. */
   function stage(G) {
-    const previous = G.raceTyreWear;
-    if (previous !== "real") keepSaved(G, () => { G.raceTyreWear = "real"; });
+    const unwear = SimDrill.stageRealWear(G);
     return () => {
       teardown(G);
-      if (G.raceTyreWear !== previous) keepSaved(G, () => { G.raceTyreWear = previous; });
+      unwear();
     };
   }
   function teardown(G) {
