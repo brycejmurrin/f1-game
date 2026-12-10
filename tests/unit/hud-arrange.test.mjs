@@ -282,6 +282,20 @@ test("a drag spends the pointer delta as a share of the layout viewport (#7403)"
   assert.ok(Math.abs(x - dx / layoutW * 100) < 0.05, "offset " + x + " is " + dx + "px of layout " + layoutW + ", not inner " + innerW);
 });
 
+test("a drag reads the layout viewport at most once over 50 pointermoves (#10621)", () => {
+  const e = editor("piece", { layoutWidth: 852, layoutHeight: 393 });
+  const root = e.doc.documentElement;
+  let reads = 0;
+  e.doc.documentElement = { get clientWidth() { reads++; return 852; }, get clientHeight() { return 393; }, getAttribute: root.getAttribute };
+  e.api.setEditing(true);
+  e.fire("pointerdown", { clientX: 100, clientY: 100 });
+  reads = 0;
+  for (let i = 1; i <= 50; i++) e.fire("pointermove", { clientX: 100 + i * 2, clientY: 100 });
+  assert.ok(reads <= 1, reads + " clientWidth reads over 50 pointermoves");
+  e.tick();
+  assert.ok(Math.abs(e.writes.at(-1).v.x - 100 / 852 * 100) < 0.05, "the cached width still scales the drag");
+});
+
 test("reference tools align one axis, match painted size and undo each edit independently", () => {
   const e = editor("piece", {
     layoutWidth: 800, layoutHeight: 400,

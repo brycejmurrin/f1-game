@@ -31,8 +31,8 @@ const HudArrange = (() => {
   }
   // Same viewport HudLayout.fit uses: CSS spends the percent as 1vw / 1svh, not inner*.
   function layoutWH() {
-    const r = typeof document !== "undefined" && document.documentElement;
-    return [r && r.clientWidth > 0 ? r.clientWidth : window.innerWidth, r && r.clientHeight > 0 ? r.clientHeight : window.innerHeight];
+    const r = typeof document !== "undefined" && document.documentElement, w = r && r.clientWidth, h = r && r.clientHeight;
+    return [w > 0 ? w : window.innerWidth, h > 0 ? h : window.innerHeight];
   }
   /** Pure: a positive finite size after a pinch, without visual bounds. */
   function pinchTo(s0, d0, d1) {
@@ -925,7 +925,7 @@ const HudArrange = (() => {
       paintBar(markClashes(rects), message, rects);
     }
     const current = (id) => HudLayout.get(id, context.set, context.profile);
-    function dragOrig(id) {
+    function dragOrig(id, wh) {
       const orig = current(id), el = elOf(id);
       if (!el || el.hasAttribute("data-hl-v4")) return orig;
       // Adopt the painted location when handing a widget from automatic to
@@ -938,9 +938,10 @@ const HudArrange = (() => {
       const base = Object.assign({}, orig, { s: Number.isFinite(size) && size > 0 ? size : orig.s });
       HudLayout.set(id, base, context.set, context.profile, true);
       after = el.getBoundingClientRect();
+      const [W, H] = wh || layoutWH();
       const adopted = Object.assign({}, base, {
-        x: orig.x + (before.left - after.left) / layoutWH()[0] * 100,
-        y: orig.y + (before.top - after.top) / layoutWH()[1] * 100,
+        x: orig.x + (before.left - after.left) / W * 100,
+        y: orig.y + (before.top - after.top) / H * 100,
       });
       HudLayout.set(id, adopted, context.set, context.profile, true);
       return adopted;
@@ -1687,7 +1688,8 @@ const HudArrange = (() => {
       flush();
       selected = id;
       if (locked(id)) { after(labelOf(id) + " is locked for this edit."); return; }
-      drag = { id, pid: e.pointerId, startX: e.clientX, startY: e.clientY, orig: null };
+      // The viewport is read once per gesture, never per pointermove; resize ends the drag (#10621).
+      drag = { id, pid: e.pointerId, startX: e.clientX, startY: e.clientY, orig: null, wh: layoutWH() };
       pinch = null;
       try { t.setPointerCapture && t.setPointerCapture(e.pointerId); } catch (_) { /* */ }
       const rects0 = rectsNow();
@@ -1702,7 +1704,7 @@ const HudArrange = (() => {
         const distance = dist(a, b);
         if (!pinch.d0) { pinch.d0 = distance; return; }
         if (!drag.orig && Math.abs(distance - pinch.d0) < 3) return;
-        if (!drag.orig) { remember(); drag.orig = dragOrig(drag.id); }
+        if (!drag.orig) { remember(); drag.orig = dragOrig(drag.id, drag.wh); }
         pinch.s0 ??= drag.orig.s;
         queue(pinch.id, { s: pinchTo(pinch.s0, pinch.d0, distance) });
         return;
@@ -1711,9 +1713,9 @@ const HudArrange = (() => {
       const dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
       if (!drag.orig) {
         if (Math.hypot(dx, dy) < 3) return;
-        remember(); drag.orig = dragOrig(drag.id);
+        remember(); drag.orig = dragOrig(drag.id, drag.wh);
       }
-      queue(drag.id, dragTo(drag.orig, dx, dy, ...layoutWH()));
+      queue(drag.id, dragTo(drag.orig, dx, dy, ...(drag.wh ||= layoutWH())));
     }
     function onPointerUp(e) {
       if (!editing) return;
