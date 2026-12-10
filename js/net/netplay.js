@@ -117,11 +117,12 @@ const NetPlay = (function () {
   // The lap an owner reports at its finishing crossing, bounded to the race:
   // lapsTarget + 1 for a full-distance finish, lower for a lapped car flagged
   // out. Absent or malformed, the full distance (what older builds assume).
-  function finishLap(lap) {
-    const n = Number(lap), top = (depsLapsTarget() || 0) + 1;
+  // `target` is the calling instance's deps.lapsTarget: a module-level binding
+  // was re-pointed by every create(), so a second instance moved the first's (#10162 m3).
+  function finishLap(lap, target) {
+    const n = Number(lap), top = (target || 0) + 1;
     return Number.isFinite(n) && n >= 1 ? Math.min(top, Math.floor(n)) : top;
   }
-  let depsLapsTarget = () => 0;   // bound to the deps bag in create()
   // Host ingress caps per guest connection, per EVENT_WINDOW_MS (bindSession):
   // NetWire.RATES, the table's rate column. MODEL: a start + its ack each count.
   const LAP_RATE = NetWire.RATES.lap.host, STRATEGY_RATE = NetWire.RATES.strategy.host, MODEL_RATE = NetWire.RATES.model.host;
@@ -162,7 +163,6 @@ const NetPlay = (function () {
   // netNow and netStart, the seams (wireId, setCarRole, swapGridSlots, retireCar, worldFromTrack,
   // announce, applyCaution, cautionLevel), COUNTDOWN_S, and qualiNet, the in-race QUALI/QLIVE receiver (#6496).
   function create(deps = {}) {
-    depsLapsTarget = () => deps.lapsTarget;
     const sessions = new Map(), peerEpochs = new Map();
     const sessionKinds = new Map(), peerInfo = new Map();
     const peerKind = (peer) => SpectatePolicy.kind(peer);
@@ -730,7 +730,7 @@ const NetPlay = (function () {
       const total = (deps.track && deps.track.total) || 0;
       const lt = Number(d.time), best = Number(d.best);
       const ltOk = !d.invalid && lapTimeOk(lt, total), bestOk = lapTimeOk(best, total);
-      const finLap = finishLap(d.lap);
+      const finLap = finishLap(d.lap, deps.lapsTarget);
       const finOk = finLap > 1 && Number.isFinite(fin) && fin > 0 && Math.abs(fin - (raceTime() || 0)) <= FIN_SLACK_S;
       if (fr && ltOk) fr.car.lastLap = lt;
       if (fr && bestOk && !(fr.car.best <= best)) fr.car.best = best;
@@ -937,6 +937,7 @@ const NetPlay = (function () {
         deps.setCarRole(car, true, false);
         car._nHuman = true; car._nFallback = false;   // connected membership survives temporary AI motion
         car._nFin = null; car._nFinLap = null; car._nMid = false; car._nRiseT = null;   // gateLap / pending-fin state, per race
+        car._nGapLaps = 0; car._nGapUntil = null;   // goWire's resync allowance: a reused car must not carry it in (#10162 m2)
         car.mods = j.mods || car.mods || null;
         remotes.set(deps.wireId(car), makeRemote(car, opts, { profile: j.profile || null }));
       }
@@ -1278,18 +1279,33 @@ const NetPlay = (function () {
     // `poseAt` (optional): when the local car's pose is, on the same clock as
     // `now` — the game loop publishes last frame's physics, which is older
     // than the frame. Absent (a test pumping by hand), the pose is `now`.
+    // EVERY stamp on the tick clock rebases here, in one place (#10162 m1): a
+    // field this skipped sat in the future, so `now - stamp` stayed negative
+    // (a rival never went stale, ARMED never re-sent, a hold never ran out).
+    // Race-clock stamps (_nRiseT, _nGapUntil) are raceT and do not move.
+    function rebaseTickClock(gap) {
+      lastPublish = lastStrategy = lastDigest = -Infinity;
+      startSync.saidAt = startSync.armedSentAt = -Infinity;
+      if (startSync.since) startSync.since += gap;
+      if (startSync.deadline) startSync.deadline += gap;
+      if (startSync.holdUntil) startSync.holdUntil += gap;
+      // Moments on this clock too: the named start (game.js counts `at - now()` down),
+      // the host's copy for late ARMEDs, and the guest's results wait.
+      if (deps.netStart && Number.isFinite(deps.netStart.at)) deps.netStart.at += gap;
+      if (startSync.named) startSync.named.at += gap;
+      if (resultWaitFrom != null) resultWaitFrom += gap;
+      for (const m of _poseMaps) for (const r of m.values()) if (r.heardAt != null) r.heardAt += gap;
+      // The 1 Hz AI strategy refresh slides rather than resets: a reset sent all
+      // ~21 cars in one frame and lost the per-wire stagger.
+      for (const last of aiStrategyPhases.values()) last.at += gap;
+    }
     function tick(now, poseAt) {
       if (!active || !sessions.size) return;
       // NetSession.pump rebases its stamps when the pump clock steps backwards.
       // A last-sent time resets so the next send is not deferred across the
       // lost time; a deadline slides with the clock, the way lastHeardAt does.
       const tickGap = lastTickAt ? now - lastTickAt : 0;
-      if (tickGap < 0) {
-        lastPublish = -Infinity;
-        lastStrategy = -Infinity;
-        lastDigest = -Infinity;
-        if (startSync.deadline) startSync.deadline += tickGap;
-      }
+      if (tickGap < 0) rebaseTickClock(tickGap);
       lastTickAt = now;
       deps.netNow = now;
       if (!startSync.holdUntil) startSync.holdUntil = now + HOLD_MAX_MS;
