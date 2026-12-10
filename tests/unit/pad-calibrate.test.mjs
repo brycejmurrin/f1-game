@@ -41,7 +41,7 @@ function boot() {
 }
 
 // The whole Input surface, in order: a carve that delegates must keep every name where it was.
-const INPUT_KEYS = ["init", "reset", "invalidateRemoteDrive", "remoteDriveGeneration", "keyBindings", "setKeyBinding", "clearKeyBinding", "setKeyMap", "getKeyMap", "resetKeys", "keysAreDefault", "keyLabel", "keyboardSeen", "activeInputSource", "padBindings", "setPadBinding", "clearPadBinding", "setPadMap", "getPadMap", "resetPad", "padsAreDefault", "padLabel", "padCapture", "padPresent", "debugState", "poll", "clearReleasedSteering", "rumble", "requestGyro", "gyroRequestId", "calibrate", "steer", "sample", "throttle", "braking", "throttleLevel", "brakeLevel", "touchLevels", "consumeBoostToggle", "consumeOvertake", "consumeAeroToggle", "consumeShiftUp", "consumeShiftDown", "consumeCameraCycle", "consumeCameraMenu", "consumeRecover", "requestRecover", "consumeRadio", "consumeMirror", "lookingBack", "lookStick", "lookMouseHeld", "consumeLookMouse", "lockEscape", "unlockEscape", "lockLandscape", "unlockLandscape", "tiltActive", "REMOTE_EDGE_NAMES", "REMOTE_HELD", "DEVICE_CHANNELS", "remoteSample", "remoteEvent", "remoteLost", "remoteActive", "remoteSteers", "remoteCamera", "remoteControlContext", "phoneTiltAvailable", "setRemoteHaptics", "bindPhotoCamera", "simTilt", "simTiltReset", "oneEuroStep", "steerToTilt", "setSteerMode", "setAdaptiveButtons", "setSteerSpeedRef", "setSteerExpo", "setSteerTuneSource", "setSpeedStd", "setSpeedProvider", "setTimeScale", "setTiltSensitivity", "setTiltSmoothing", "setTiltDeadzone", "setTouchRange", "setTouchSpeedMix", "setDragSmoothing", "setAnalogTrim", "setAnalogSpeedMix", "setPadDeadzone", "setPadPedalDeadzone", "setPadSaturation", "setKeyRampIn", "setKeyRampOut", "setHaptics", "setTriggerHaptics", "triggerRumbleSupported", "vibrate", "hapticsSupported", "setPedalSlide", "pedalSlide", "setThrottleLatch", "setHoldMode", "getHoldMode", "dropLatch", "throttleLatched", "primeHaptics", "setPadLabelMode", "padLabelMode", "controllerProfile", "resetControllerProfile", "setPadAxisMap", "getPadAxisMap", "padAxesAreDefault", "beginAxisCapture", "armPadCalibration", "calibratePad", "padCalibrationOwner", "parkedPadPreview", "padRest", "setPadRest", "padRestStore", "getPadDeadzone", "touchControlsNeeded", "controlDevice", "touchDrivingControls", "physicalPadAvailable", "pickPad", "onPointerKindChange", "clearEdges", "clearDriveEdges", "padConnected", "gyroSeen", "gyroDenied", "gyroHardDenied", "ready", "holdTargetGone", "maxTilt", "deadzone", "tiltSlew", "minCutoff"];
+const INPUT_KEYS = ["init", "reset", "invalidateRemoteDrive", "remoteDriveGeneration", "keyBindings", "setKeyBinding", "clearKeyBinding", "setKeyMap", "getKeyMap", "resetKeys", "keysAreDefault", "keyLabel", "keyboardSeen", "activeInputSource", "padBindings", "setPadBinding", "clearPadBinding", "setPadMap", "getPadMap", "resetPad", "padsAreDefault", "padLabel", "padCapture", "padPresent", "debugState", "poll", "clearReleasedSteering", "rumble", "requestGyro", "gyroRequestId", "calibrate", "steer", "sample", "throttle", "braking", "throttleLevel", "brakeLevel", "touchLevels", "consumeBoostToggle", "consumeOvertake", "consumeAeroToggle", "consumeShiftUp", "consumeShiftDown", "consumeCameraCycle", "consumeCameraMenu", "consumeRecover", "requestRecover", "consumeRadio", "consumeMirror", "lookingBack", "lookStick", "lookMouseHeld", "consumeLookMouse", "lockEscape", "unlockEscape", "lockLandscape", "unlockLandscape", "tiltActive", "REMOTE_EDGE_NAMES", "REMOTE_HELD", "DEVICE_CHANNELS", "remoteSample", "remoteEvent", "remoteLost", "remoteActive", "remoteSteers", "remoteCamera", "remoteControlContext", "phoneTiltAvailable", "setRemoteHaptics", "bindPhotoCamera", "simTilt", "simTiltReset", "oneEuroStep", "steerToTilt", "setSteerMode", "setAdaptiveButtons", "setSteerSpeedRef", "setSteerExpo", "setSteerTuneSource", "setSpeedStd", "setSpeedProvider", "setTimeScale", "setTiltSensitivity", "setTiltSmoothing", "setTiltDeadzone", "setTouchRange", "setTouchSpeedMix", "setDragSmoothing", "setAnalogTrim", "setAnalogSpeedMix", "setPadDeadzone", "setPadPedalDeadzone", "setPadSaturation", "setKeyRampIn", "setKeyRampOut", "setHaptics", "setTriggerHaptics", "triggerRumbleSupported", "vibrate", "hapticsSupported", "setPedalSlide", "pedalSlide", "setThrottleLatch", "setHoldMode", "getHoldMode", "dropLatch", "throttleLatched", "primeHaptics", "setPadLabelMode", "padLabelMode", "controllerProfile", "resetControllerProfile", "setPadAxisMap", "getPadAxisMap", "padAxesAreDefault", "beginAxisCapture", "armPadCalibration", "calibratePad", "padCalibrationOwner", "parkedPadPreview", "padRest", "setPadRest", "padRestStore", "getPadDeadzone", "touchControlsNeeded", "controlDevice", "touchDrivingControls", "physicalPadAvailable", "pickPad", "onPointerKindChange", "clearEdges", "clearDriveEdges", "padConnected", "gyroSeen", "gyroDenied", "gyroHardDenied", "ready", "holdTargetGone", "maxTilt", "deadzone", "minCutoff"];
 
 test("the Input export surface is pinned by name and order", () => {
   assert.deepEqual(Object.keys(boot().Input), INPUT_KEYS);
@@ -262,4 +262,74 @@ test("setPadAxisMap with an owner key returns null, without throwing, when getGa
   state.throws = true;
   assert.equal(Input.setPadAxisMap({ steer: 1 }, "0:x"), null);
   assert.equal(JSON.stringify(Input.getPadAxisMap()), before, "nothing was written");
+});
+
+/* #10295 (js/input/input.js), its own sensor sandbox (DeviceOrientationEvent present, clock past 0).
+ * m1: two deviceorientation events in one nowMs() tick gave onOrient odt = 0 and oneEuro() kept the old value, so
+ *     tiltSmoothed dropped the newer roll; the local dt is now floored like the remote path's.
+ * m2: pickPad built its default `lastUse` closure on every call (pollGamepad runs it every frame). */
+function bootSensor() {
+  const clock = { t: 1000 }, listeners = {};
+  const el = () => ({
+    addEventListener() {}, removeEventListener() {}, style: {}, dataset: {},
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {}, children: [],
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 300 }),
+    setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false,
+  });
+  const sb = {
+    Math, Object, Array, Number, isFinite, JSON, Map, Set, Date,
+    performance: { now: () => clock.t },
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    addEventListener: (t, f) => { (listeners[t] ||= []).push(f); },
+    removeEventListener() {}, setTimeout: () => 0, clearTimeout() {},
+    DeviceOrientationEvent: function () {},
+    navigator: { vibrate: () => true }, screen: {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    KeyboardEvent: function () {}, Event: function () {},
+    document: { addEventListener() {}, removeEventListener() {}, getElementById: el, querySelector: el, querySelectorAll: () => [], hidden: false,
+      body: { classList: { add() {}, remove() {}, toggle() {} } }, activeElement: null, dispatchEvent: () => true },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  for (const f of FILES) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const Input = vm.runInContext("Input", ctx);
+  Input.init(el(), { onPause() {}, onPadLost() {} });
+  Input.reset();
+  const orient = (gamma) => (listeners.deviceorientation || []).forEach((f) => f({ beta: 40, gamma }));
+  return { Input, clock, orient };
+}
+
+// tiltSmoothed has no getter; steering is the observable: calibrate at 0°, feed the readings in one tick, let the
+// slew run, read the steer command. Without the dt floor the 25° reading is dropped and both runs steer alike.
+async function steerAfter(readings) {
+  const { Input, clock, orient } = bootSensor();
+  Input.setSteerMode("tilt");
+  assert.equal(await Input.requestGyro(), true);
+  orient(0);
+  Input.calibrate();                       // neutral at roll 0
+  clock.t += 20;
+  for (const g of readings) orient(g);     // all in ONE nowMs() tick
+  let s = 0;
+  for (let i = 0; i < 30; i++) { clock.t += 16; Input.poll(); s = Input.steer(); }
+  return s;
+}
+
+test("#10295 m1: a second roll in the same nowMs() tick still moves the filtered tilt", async () => {
+  const one = await steerAfter([10]);
+  const two = await steerAfter([10, 25]);
+  assert.ok(Number.isFinite(one) && Number.isFinite(two));
+  assert.ok(Math.abs(one) > 0, "the first reading steers at all");
+  assert.ok(Math.abs(two) > Math.abs(one) + 1e-6,
+    `the same-ms 25° reading must pull the steer further than 10° alone (one=${one}, two=${two})`);
+});
+
+// m2: the hoisted default (padLastUse) keeps the old closure's ranking; the per-frame closure it replaces has no
+// observable identity without a test seam, so the ranking is what is pinned here.
+test("#10295 m2: pickPad's default use record still ranks unused pads by mapping, then preferWheel", () => {
+  const { Input } = bootSensor();
+  const a = { id: "a", index: 0, connected: true, mapping: "standard", timestamp: 1, axes: [], buttons: [] };
+  const b = { id: "b", index: 1, connected: true, mapping: "", timestamp: 2, axes: [], buttons: [] };
+  assert.equal(Input.pickPad([a, b], null, false), a, "unused pads: the standard mapping ranks first");
+  assert.equal(Input.pickPad([a, b], null, true), b, "preferWheel flips it");
+  assert.equal(Input.pickPad(null, null, false), null);
 });

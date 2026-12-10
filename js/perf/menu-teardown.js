@@ -86,11 +86,12 @@ const MenuTeardown = (function () {
     quitGen++;
     arm(QUIT);
   }
-  function endQuit() {
+  /** `gen` (optional): the quit this end belongs to; a stale one (a newer beginQuit ran) is a no-op (#10315 M3). */
+  function endQuit(gen = quitGen) {
+    if (gen !== quitGen) return;
     quitInProgress = false;
     if (!software()) { release(QUIT); return; }
     clearTimer();
-    const gen = quitGen;
     const finish = () => { if (gen === quitGen) release(QUIT); };
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(finish));
     else setTimeout(finish, 32);
@@ -100,7 +101,9 @@ const MenuTeardown = (function () {
   /** `then` (optional) runs once the tail and endQuit are done: quitToMenu(then)'s continuation. */
   function deferQuitTail(fn, then) {
     if (!software()) return false;
-    deferUi(() => { try { fn(); } finally { endQuit(); } if (then) then(); });
+    // A newer quit before this tail ran owns quitInProgress and the overlay work: this tail is stale (#10315 M3).
+    const gen = quitGen;
+    deferUi(() => { if (gen !== quitGen) return; try { fn(); } finally { endQuit(gen); } if (then) then(); });
     return true;
   }
   function report() {

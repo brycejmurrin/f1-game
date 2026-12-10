@@ -1051,8 +1051,9 @@ const CarWheels = (function () {
     // spin discs, brake rings or far flares (those are Particles, which a second
     // camera would emit twice). All views read the same frame's private phases;
     // dt controls spin blur only, never the phase.
-    // lodDrop → LodLadder.car metres, squared once. A stub Parts (no LOD rows) uses the same keys.
-    const drop = (id, key) => (FieldLod.m2 || (k => k === "decal" ? 14400 : k === "flame" ? 3600 : k === "ring" ? 1600 : 57600))((Parts.LOD && Parts.LOD[id] && Parts.LOD[id].lodDrop) || key);
+    // lodDrop → LodLadder.car metres, squared once (FieldLod.m2 owns the ladder).
+    // A stub Parts with no LOD rows (tests/helpers/car-draw-vm.mjs) falls back to the same keys.
+    const drop = (id, key) => FieldLod.m2((Parts.LOD && Parts.LOD[id] && Parts.LOD[id].lodDrop) || key);
     const compoundM2 = drop("compound", "flame"), spinM2 = drop("spin_disc", "decal");
     const ringM2 = drop("brake_ring", "ring"), flareM2 = drop("brake_flare", "flare");
     // The wheel's world matrix slid tx along its axle, copied into the pooled slot q[n].

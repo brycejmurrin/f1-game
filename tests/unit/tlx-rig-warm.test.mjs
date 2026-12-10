@@ -376,3 +376,15 @@ test("finishes on demand: the 60-85 tint branch lives in its own lit graph, pick
   assert.ok(TLX.includes("skipBatches() || fxFor(geo, opts)) return false;"), "an fx geometry never joins a coalesced run (its program has no branch)");
   assert.ok(TLX.includes('if (fx) { let fk = _fxKeys.get(key); if (fk === undefined) _fxKeys.set(key, fk = key + "|fx"); key = fk; }'), "its own cache key (memoised, no per-draw concat)");
 });
+
+test("#10301 m2: a DoubleSide pair compiled on one sign marks both done, so a later job on the other sign compiles nothing", async (t) => {
+  const h = await rig(t);
+  const ds = { geo: geo(RIG_LAYOUT) }, DS = { roughness: 0.5 };
+  const p1 = h.R.warmDraws(() => h.R.draw(ds, I, DS));
+  h.R.mats.get(DS).side = THREE.DoubleSide;
+  h.R.present(); assert.equal(await p1, true);
+  assert.deepEqual(h.compiles.map((c) => c.sx), [1, -1], "the first job compiles both windings");
+  assert.equal(await h.R.warmDraws(() => h.R.draw(ds, MIRRORED, DS)), true);
+  assert.equal(h.R.present(), true, "nothing owed for the mirrored sign: the present paints");
+  assert.deepEqual(h.compiles.map((c) => c.sx), [1, -1], "one compile per sign, not two");
+});

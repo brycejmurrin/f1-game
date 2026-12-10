@@ -17,7 +17,7 @@ import {
   baselineText, carTree, shrinkOver, transitionDirectCalls, SHRINK_REGISTRY, TRANSITIONS,
   STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, selectedLegsStarted, trainInFlight, broadAlone, retestBudget, screenTipSide, planTrain,
   UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase, readMemo, MEMO_MAX, TRAIN_OPENED, screenSalt, screenerFiles, SCREENER_ENTRIES, SCREENER_PINS,
-  screenVoid, voidWatch, VOID_POLL_MS, mmss,
+  screenVoid, voidWatch, VOID_POLL_MS, mmss, readTrainState,
 } from "../../tools/ci/merge-train.mjs";
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
@@ -368,6 +368,82 @@ test("main --build (T1): a train green and unarmed for 20 min is closed stale an
   assert.equal(a.code, 0);
   assert.deepEqual(a.writes, [], "armed: GitHub merges it");
   assert.deepEqual(a.logs, ["= merge-train waiting — train #6382 is still running"]);
+});
+
+test("aged green-CI train with pending gate and exhausted retries closes stale, but running retry or incomplete evidence waits", async () => {
+  // #9701 T3: green exact-head CI, then every Land handoff failed before it posted a terminal gate. The sweep counts
+  // the spent re-gates (land.yml `sweep`: every non-sweep dispatch since CI finished, or the highest attempt) and says
+  // "the merge-train build closes it stale", but the build aged only a gate SUCCESS: the train stayed open, 230 min
+  // pending here, and held every later train. Base: readTrainState returned { close: false }.
+  const H = sha("e"), m = { base: sha("a"), cars: [{ pr: 5, head: sha("b"), ref: "claude/x" }] };
+  const ciDone = "2026-12-09T10:00:00Z", gateAt = "2026-12-09T10:00:30Z", now0 = Date.parse("2026-12-09T13:50:30Z");
+  const disp = (title, at, o = {}) => ({ display_title: title, created_at: at, status: "completed", conclusion: "failure", ...o });
+  const retry = (a, o = {}) => disp(`Land retry pr=9701 head=${H} attempt=${a}`, `2026-12-09T1${a}:10:00Z`, o);
+  const spent = [retry(3), retry(2), retry(1)];
+  const green = [{ id: 48, status: "completed", conclusion: "success", created_at: "2026-12-09T09:10:00Z", updated_at: ciDone }];
+  const read = async ({ armed = false, gate = "pending", at = gateAt, check = "completed", ciRuns = green, history = { total_count: spent.length, workflow_runs: spent }, now = now0 } = {}) => {
+    const calls = [];
+    const train = { number: 9701, head: { sha: H, ref: "train/x-5" }, body: renderManifest(m), auto_merge: armed ? { enabled_by: { login: "x" } } : null,
+      labels: [{ name: TRAIN_LABEL }, { name: "land" }], created_at: "2026-12-09T09:00:00Z" };
+    const request = (p) => {
+      calls.push(p);
+      if (p === "pulls/5") return { json: pull(5, { head: { sha: sha("b") } }) };
+      if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: [check === "completed"
+        ? { app: { slug: "github-actions" }, status: "completed", conclusion: "success", completed_at: ciDone }
+        : { app: { slug: "github-actions" }, status: "in_progress", conclusion: null }] } };
+      if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${H}`)) return { json: { total_count: ciRuns.length, workflow_runs: ciRuns } };
+      if (p.startsWith("actions/runs/48/jobs")) return { json: { jobs: [] } };
+      if (p.startsWith(`commits/${H}/statuses`)) return gate === "unread" ? { error: "HTTP 502" } : { json: gate ? [{ context: "gate", state: gate, created_at: at, description: "= merge-gate running" }] : [] };
+      if (p.startsWith("branches/")) return { json: { commit: { commit: { committer: { date: "2026-12-09T09:00:00Z" } } } } };
+      if (p.startsWith("actions/workflows/land.yml/runs?event=workflow_dispatch")) return history.error ? history : { json: history };
+      return { error: `unexpected ${p}` };
+    };
+    const { d } = await readTrainState(train, { request, now });
+    return { d, calls };
+  };
+  const hist = (...runs) => ({ total_count: runs.length, workflow_runs: runs });
+  // Recover: pending 230 min after green CI, RETRY_MAX re-gates spent, none running.
+  const p = (await read()).d;
+  const spentWhy = (state) => `${state}, 230 min after green CI at 2026-12-09T10:00:00.000Z, unarmed, and its head spent the retry budget (3 of 3) with no re-gate live: no bisect, the cars ride the next fold onto the tip`;
+  assert.deepEqual(p, { close: true, outcome: "stale", why: spentWhy("gate pending since 2026-12-09T10:00:30.000Z") }, "stale, never red: the healthy cars are released, not bisected");
+  // A missing gate (no status ever posted) with the budget spent closes stale the same way.
+  const miss = (await read({ gate: null })).d;
+  assert.deepEqual(miss, { close: true, outcome: "stale", why: spentWhy("no gate posted") });
+  // The sweep's count: an unknown title in the window counts against the budget (the sweep stops re-gating then).
+  assert.equal((await read({ history: hist(disp("", "2026-12-09T12:10:00Z"), retry(2), retry(1)) })).d.close, true, "the sweep's spent count");
+  // Controls that stay open.
+  assert.deepEqual((await read({ armed: true, gate: "success", at: "2026-12-09T10:01:00Z" })).d, { close: false }, "armed success: GitHub's to merge");
+  assert.deepEqual((await read({ armed: true })).d, { close: false }, "armed pending: GitHub's");
+  const running = await read({ check: "in_progress", ciRuns: [{ ...green[0], status: "in_progress", conclusion: null }] });
+  assert.equal(running.d.close, false, "running CI stays open");
+  assert.ok(!running.calls.some((c) => c.startsWith("actions/workflows/land.yml")), "no budget read while CI runs");
+  const rerun = (await read({ ciRuns: [...green, { id: 49, status: "in_progress", conclusion: null, created_at: "2026-12-09T13:00:00Z", updated_at: "2026-12-09T13:00:00Z" }] })).d;
+  assert.equal(rerun.close, false, "a CI re-run in progress on the head (the sweep's `CI still running`) waits");
+  const fresh = await read({ now: Date.parse(gateAt) + 14 * 60_000 });
+  assert.deepEqual(fresh.d, { close: false }, "pending under 15 min waits");
+  assert.ok(!fresh.calls.some((c) => c.startsWith("actions/workflows/")), "a fresh pending gate costs no extra read");
+  assert.equal((await read({ history: hist(retry(2), retry(1)) })).d.close, false, "budget left: the sweep re-gates it");
+  assert.equal((await read({ history: hist(retry(2), retry(1), disp(`Land retry pr=9701 head=${H} attempt=3`, "2026-12-09T09:30:00Z")) })).d.close, false,
+    "a re-gate dispatched before CI finished spends nothing");
+  // Incomplete retry history waits: a partial page that does not reach back to the CI finish, an unreadable or invalid read.
+  for (const [history, why] of [[{ total_count: 250, workflow_runs: spent }, "partial page"], [{ error: "HTTP 502" }, "unreadable"], [{ workflow_runs: spent }, "no total_count"],
+    [hist(retry(3), retry(2), { display_title: retry(1).display_title, status: "completed" }), "a run without its creation time"]]) {
+    const w = (await read({ history })).d;
+    assert.equal(w.close, false, `incomplete retry history (${why}) waits`);
+    assert.equal(w.unreadable, true, why);
+  }
+  // A partial page that still reaches back past the CI finish is complete for this window.
+  assert.equal((await read({ history: { total_count: 250, workflow_runs: [...spent, disp("Land stale sweep", "2026-12-09T09:00:00Z")] } })).d.close, true, "a covering partial page proves the spend");
+  // An active retry waits: attempt 3 still running, or another re-gate of this head queued.
+  for (const st of ["in_progress", "queued"]) {
+    const a = (await read({ history: hist(retry(3, { status: st, conclusion: null }), retry(2), retry(1)) })).d;
+    assert.deepEqual(a, { close: false, why: `a re-gate of the train head is still live: Land retry pr=9701 head=${H} attempt=3 (${st})` }, `a ${st} retry waits`);
+  }
+  assert.equal((await read({ history: hist(disp(`Land retry pr=9702 head=${sha("f")} attempt=1`, "2026-12-09T13:40:00Z", { status: "in_progress" }), ...spent) })).d.close, true,
+    "another PR's running re-gate is not this train's");
+  // An unreadable gate read is not a missing gate.
+  const ug = (await read({ gate: "unread" })).d;
+  assert.equal(ug.close, false, "an unreadable gate read waits");
 });
 
 test("redOnRedTip: a red train on a red tip closes stale (no bisect); a red on a green or unknown tip stays red", () => {

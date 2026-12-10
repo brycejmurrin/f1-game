@@ -442,6 +442,7 @@ const UiExperience = (function () {
       if (photoButton) { photoButton.disabled = waiting; setDoorLabel(photoButton, waiting ? "SCENE LOADING…" : "PHOTO STUDIO"); }
       const photo = typeof PhotoStudio !== "undefined" && PhotoStudio.background ? PhotoStudio.background() : null;
       overlay.style.setProperty("--home-scene-image", s.mode === "photo" && photo ? 'url("' + photo + '")' : "none");
+      paintFrame(s.mode === "photo" ? photo : "");
       if (toggle) {
         toggle.hidden = !["garage", "night", "studio", "track", "pitlane"].includes(s.mode);
         const reduce = TitleFx.mode() === "reduce";
@@ -458,7 +459,19 @@ const UiExperience = (function () {
     });
     window.addEventListener("apex26:photo-background", stamp);
     let photoTall = window.innerHeight > window.innerWidth;
-    window.addEventListener("resize", () => { const tall = window.innerHeight > window.innerWidth; if (tall !== photoTall) { photoTall = tall; stamp(); } });   // rotate swaps the slot, no rebuild
+    // #10272: the shown slot's saved frame, through --home-scene-size / --home-scene-pos (default: cover / center).
+    let framed = "";
+    function paintFrame(photo) {
+      framed = photo;
+      const P = photo ? PhotoStudio : null, slot = P ? P.shownSlot() : "";   // a photo implies PhotoStudio (stamp read it there)
+      const css = slot ? P.frameCss(P.frame(slot), window.innerWidth, window.innerHeight, P.imageAspect(photo, () => { if (framed === photo) paintFrame(photo); })) : { size: "cover", pos: "center" };
+      overlay.style.setProperty("--home-scene-size", css.size);
+      overlay.style.setProperty("--home-scene-pos", css.pos);
+    }
+    window.addEventListener("resize", () => {   // rotate swaps the slot, no rebuild; any resize re-fits a zoomed frame
+      const tall = window.innerHeight > window.innerWidth;
+      if (tall !== photoTall) { photoTall = tall; stamp(); } else if (framed) paintFrame(framed);
+    });
     stamp();
     // Resize used to sit inside the Home signature (innerWidth/Height + pane),
     // so every narrow rotate tore down beginHome and blacks the canvas for

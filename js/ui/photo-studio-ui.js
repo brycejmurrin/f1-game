@@ -541,9 +541,10 @@ function create(G, deps) {
   ]);
   const slots = ["landscape", "portrait"];
   const clearButtons = slots.map((slot) => button("CLEAR " + slot.toUpperCase() + " BACKGROUND", () => clearBackground(slot), "ps-clear-" + slot));
+  const adjustButton = button("ADJUST BACKGROUND", () => { if (!st.busy) PhotoStudio.adjust({ opener: adjustButton }); }, "ps-adjust-background");   // #10272 frame editor
   const backgroundSlots = mk("details", { id: "ps-background-slots" }, [
     mk("summary", { textContent: "MENU BACKGROUNDS" }),
-    ...clearButtons,
+    adjustButton, ...clearButtons,
   ]);
   const panel = mk("section", { id: "ps-panel", className: "sheet", attrs: { "aria-label": "Photo Studio" } }, [
     mk("header", { className: "sheet-head" }, [mk("h2", { textContent: "PHOTO STUDIO" }), focusCamera, sheetTools]),
@@ -1070,7 +1071,7 @@ function create(G, deps) {
   function chooseBackground(image, aspect) {
     const slot = PhotoStudio.slotFor(aspect), name = slot === "portrait" ? "Portrait" : "Landscape";
     if (!PhotoStudio.setBackground(image, slot)) { say(name + " background could not be saved. Device storage may be full" + (PhotoStudio.background(slot) ? "; the previous one is kept." : ".")); return; }
-    paintBackgroundActions();
+    paintBackgroundActions(); backgroundSlots.open = true;
     const result = AppearanceStudio.setScene("photo");
     say(result?.durable === false ? name + " menu background selected for this visit." : name + " menu background set.");
   }
@@ -1082,7 +1083,7 @@ function create(G, deps) {
       clearButtons[i].hidden = !PhotoStudio.background(slot);
       clearButtons[i].disabled = st.busy;
     }
-    backgroundSlots.hidden = clearButtons.every((b) => b.hidden);
+    backgroundSlots.hidden = clearButtons.every((b) => b.hidden); adjustButton.disabled = st.busy;
   }
   function clearBackground(slot) {
     if (st.busy) return;

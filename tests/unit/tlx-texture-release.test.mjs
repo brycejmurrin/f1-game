@@ -522,3 +522,18 @@ test("flushTexPool disposes every pooled texture now, with its decal materials (
 test("dropTrackWorld flushes the gfx texture pool", () => {
   assert.match(symbolSource("function dropTrackWorld() {"), /gfx\.flushTexPool\(\)/);
 });
+
+test("#10301 m1: a subrect refill behind a queued full refill refills in full; once three uploads, the copy path is back", () => {
+  const copies = [];
+  const gfx = liftTextures({ copy: (...a) => copies.push(a) });
+  const canvas = (w, h) => ({ width: w, height: h, getContext() {} });
+  const h = gfx.createTexture(canvas(256, 128)), t = h.tex;
+  t.onUpdate(t);   // three's first upload runs the real releaseTexSource
+  assert.equal(gfx.refillTexture(h, canvas(256, 128)), true, "full refill, desktop: its upload waits for the next draw");
+  assert.equal(gfx.refillTexture(h, canvas(32, 16), { x: 0, y: 0 }), false,
+    "no copy: the queued full upload would land over it (the caller folds the rect into a full refill)");
+  assert.equal(copies.length, 0);
+  t.onUpdate(t);   // the next draw uploads the refill
+  assert.equal(gfx.refillTexture(h, canvas(32, 16), { x: 0, y: 0 }), true, "uploaded: the subrect copies again");
+  assert.equal(copies.length, 1);
+});

@@ -73,7 +73,7 @@ floating tree and not reach the line that places it.
    iterate with separate calls, or put the loop inside `node -e "…"`.
 
    Geometry facts the def does not show: built banking lives in
-   `track.bankP` (`bankingProfile()` in `js/track/core/mesh.js`; `lift[k]` is
+   `track.bankP` (`bankingProfile()` in `js/track/core/surface.js`; `lift[k]` is
    the raised-edge height in METRES per centreline node, `bsign[k]` its side)
    and is applied per vertex by `bankOffsetAt()`; `track.bank[]` is 0 on
    every circuit, so the centreline frame stays level (the right vector's

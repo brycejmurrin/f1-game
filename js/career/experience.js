@@ -26,12 +26,14 @@ const CareerExperience = (function () {
     const results = c && Array.isArray(c.results) ? c.results : [];
     const tally = c && c.tally && typeof c.tally === "object" ? c.tally
       : (c && typeof Career !== "undefined" && Career.tallyOf ? Career.tallyOf(c) : historyTally(history));
+    // A partial tally counts a missing or non-number field as 0, never NaN (#10290 C8).
+    const n = (k) => (Number.isFinite(tally[k]) ? tally[k] : 0);
     return {
-      wins: results.filter((r) => r.p === 1).length + tally.wins,
-      podiums: results.filter((r) => r.p > 0 && r.p <= 3).length + tally.podiums,
-      titles: tally.titles,
-      teamTitles: tally.cTitles,
-      seasons: tally.seasons + (c ? 1 : 0),
+      wins: results.filter((r) => r.p === 1).length + n("wins"),
+      podiums: results.filter((r) => r.p > 0 && r.p <= 3).length + n("podiums"),
+      titles: n("titles"),
+      teamTitles: n("cTitles"),
+      seasons: n("seasons") + (c ? 1 : 0),
     };
   }
 

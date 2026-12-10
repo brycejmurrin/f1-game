@@ -2009,7 +2009,7 @@ const GLXBackend = (function () {
     }
     // There is one camera GPU instance buffer, so only its resident pack can be
     // a hit. The shadow path never consults or writes that cache.
-    const banded = !shadow && !!batch.lod, reachScale = banded ? LodSelect.reach() : 1;
+    const banded = !shadow && !!batch.lod, reachScale = banded ? LodSelect.reach() : 1, mir = banded && !!PST && PST.mirror.active();   // #10216 mir: the reference view (TLX) and the mirror's own band history
     const sameView = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog)
       && InstCells.samePlanes(batch, planes);
     if (sameView && (!banded || batch._lodReach === reachScale)) { batch.visible = batch._cullN; return batch._cullN; }
@@ -2019,7 +2019,7 @@ const GLXBackend = (function () {
     // the px band of a batch that declares batch.lod (none yet). Survivors stay in source order.
     const cs = batch.cells, cn = cs.length;
     const ks = InstCells.scratchKeys(batch, cn);
-    let cellKeyN = LodSelect.select(planes, cs, ks, CHK.aabbInFrustum, eye, cd, fog, batch.lod, _lodView, reachScale);   // a plain function (Frustum.aabbInFrustum): no `this`, no per-call closure
+    let cellKeyN = LodSelect.select(planes, cs, ks, CHK.aabbInFrustum, eye, cd, fog, mir ? LodSelect.forView(batch.lod, "mirror") : batch.lod, mir ? null : _lodView, reachScale);   // a plain function (Frustum.aabbInFrustum): no `this`, no per-call closure
     if (!shadow && InstCells.enabled() && InstCells.sameKey(batch, ks, cellKeyN)) {
       // NOT writing _cullPlanes here is load-bearing: it must keep describing
       // whichever frustum physically wrote the buffer (canary-pinned).
@@ -2238,10 +2238,10 @@ const GLXBackend = (function () {
     uf1(skyU.uMieScatter,  _skyUf, "mieScatter",  sky.mieScatter  !== undefined ? sky.mieScatter  : 1);
     uf1(skyU.uCloudSilver, _skyUf, "cloudSilver", sky.cloudSilver !== undefined ? sky.cloudSilver : 1);
     uf1(skyU.uCoronaAureole, _skyUf, "coronaAureole", sky.coronaAureole !== undefined ? sky.coronaAureole : 1);
-    uf1(skyU.uSunDiscSize, _skyUf, "sunDiscSize", sky.sunDiscSize !== undefined ? sky.sunDiscSize : 1);
-    uf1(skyU.uStarSize,     _skyUf, "starSize",     sky.starSize     !== undefined ? sky.starSize     : 1);
+    uf1(skyU.uSunDiscSize, _skyUf, "sunDiscSize", GLXPost.skySize(sky.sunDiscSize));
+    uf1(skyU.uStarSize,     _skyUf, "starSize",     GLXPost.skySize(sky.starSize));
     uf1(skyU.uStarTwinkle,  _skyUf, "starTwinkle",  sky.starTwinkle  !== undefined ? sky.starTwinkle  : 1);
-    uf1(skyU.uMoonDiscSize, _skyUf, "moonDiscSize", sky.moonDiscSize !== undefined ? sky.moonDiscSize : 1);
+    uf1(skyU.uMoonDiscSize, _skyUf, "moonDiscSize", GLXPost.skySize(sky.moonDiscSize));
     uf1(skyU.uMoonHalo,     _skyUf, "moonHalo",     sky.moonHalo     !== undefined ? sky.moonHalo     : 1);
     uf1(skyU.uSunCorona,    _skyUf, "sunCorona",    sky.sunCorona    !== undefined ? sky.sunCorona    : 1);
     uf1(skyU.uSunSquash,    _skyUf, "sunSquash",    sky.sunSquash    !== undefined ? sky.sunSquash    : 1);

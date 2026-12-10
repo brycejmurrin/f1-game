@@ -7,6 +7,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const SRC = await readFile(new URL("../../js/render/three/tlx.js", import.meta.url), "utf8");
 const create = SRC.slice(SRC.indexOf("async function create(canvas, opts)"), SRC.indexOf("function disposeKeepingContext"));
@@ -68,4 +70,42 @@ test("every addEventListener in create() is paired with its removeEventListener 
   const removable = removes.filter((r) => adds.includes(r));
   assert.equal(new Set(paired).size, new Set(removable).size, "adds and removes pair one-for-one");
   for (const k of UNPAIRED_OK.keys()) assert.ok(adds.includes(k), `UNPAIRED_OK entry ${k} is stale: drop it`);
+});
+
+// #10305: the lazy fx quad and the mirror-glass warm probe are closure-local BufferGeometries created after the
+// list exists; each pushes its dispose when created. Each lazy creator is lifted out of the source and run
+// against a stub geometry: create (twice: lazy, one geometry) -> run the undo list -> disposed exactly once.
+class StubGeo {
+  constructor() { this.disposals = 0; }
+  setAttribute() {}
+  setIndex() {}
+  dispose() { this.disposals++; }
+}
+const STUB_THREE = { BufferGeometry: StubGeo, BufferAttribute: class {} };
+function between(from, to) {
+  const a = create.indexOf(from), b = create.indexOf(to, a + from.length);
+  assert.ok(a >= 0 && b > a, "source markers moved: " + from + " / " + to);
+  return create.slice(a, b);
+}
+function drain(undo) { for (let i = undo.length - 1; i >= 0; i--) undo[i](); }
+
+test("the lazy fx quad registers its dispose on _createUndo once and the undo disposes it", () => {
+  const ctx = vm.createContext({ THREE: STUB_THREE, _createUndo: [] });
+  const getFxQuad = vm.runInContext("(function () {" + between("let fxQuadGeo = null;", "// Per-record matrix pool") + "; return getFxQuad; })()", ctx, { filename: absSrc("js/render/three/tlx.js") });
+  const q = getFxQuad();
+  assert.equal(getFxQuad(), q, "lazy: one geometry");
+  assert.equal(ctx._createUndo.length, 1, "one undo per created geometry, not per call");
+  drain(ctx._createUndo);
+  assert.equal(q.disposals, 1);
+});
+
+test("the mirror-glass warm probe registers its dispose on _createUndo once and the undo disposes it", () => {
+  const ctx = vm.createContext({ THREE: STUB_THREE, _createUndo: [] });
+  const block = between("if (!_glassProbeGeo) {", "const gm = fx.mirrorGlassMaterial");
+  const make = vm.runInContext("(function () { let _glassProbeGeo = null; return function () { " + block + " return _glassProbeGeo; }; })()", ctx, { filename: absSrc("js/render/three/tlx.js") });
+  const g = make();
+  assert.equal(make(), g, "lazy: one geometry across warms");
+  assert.equal(ctx._createUndo.length, 1);
+  drain(ctx._createUndo);
+  assert.equal(g.disposals, 1);
 });

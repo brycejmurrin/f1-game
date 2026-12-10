@@ -12,7 +12,7 @@ run ID, a short label such as `monza-survey`, and either its artifact ID or its
 exact artifact name. If multiple artifacts in the run have the same name, use
 the numeric ID of the one you reviewed. If you provide both, they must match. Once this
 workflow has merged into the default branch, it can also be dispatched with the lines below. They are for
-Bryce's own shell: an agent dispatches through the GitHub MCP `actions_run_trigger` (never `gh workflow run`: a gh write is recorded as Bryce's own act and `bash-guard.sh` refuses it).
+Bryce's own shell. A dispatch is the orchestrator's act ([`ci-run-acts.md`](../.claude/skills/dispatcher/references/ci-run-acts.md)); a worker asks the orchestrator.
 
 ```sh
 gh workflow run archive-evidence.yml --repo brycejmurrin/f1-game \

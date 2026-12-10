@@ -1335,7 +1335,8 @@ test.describe("carView({detail:\"parts\"})", () => {
 
   test("per-team silhouette shows up in measured geometry", async ({ page }) => {
     await load(page);
-    const r = await page.evaluate(() => ["mclaren", "ferrari", "mercedes"].map((t) => {
+    // alpine is the fin: 1 team (car3d.js TEAM_STYLE); the other three are fin: 0.
+    const r = await page.evaluate(() => ["mclaren", "ferrari", "mercedes", "alpine"].map((t) => {
       const c = window.__apex.carView({ team: t, detail: "parts" });
       // THE CHASSIS PART, not the whole car's bounds. This read
       // `geometry.boundsM.z[1]` — the frontmost vertex of anything — which was
@@ -1358,9 +1359,15 @@ test.describe("carView({detail:\"parts\"})", () => {
     // noseTipZ styling must be visible in the measured nose tip
     const noses = new Set(r.map((x) => x.noseZ));
     expect(noses.size).toBeGreaterThan(1);
-    // a team with a dorsal fin carries more geometry than one without
-    const withFin = r.find((x) => x.fin > 0), without = r.find((x) => x.fin === 0);
-    if (withFin && without) expect(withFin.verts).toBeGreaterThan(without.verts);
+    // A team with a dorsal fin carries more geometry than EVERY team without one
+    // (#10312 A3: the sample used to hold no fin team, so this never ran).
+    // Measured in the VM: alpine 35360; mclaren 35144, ferrari/mercedes 35048;
+    // alpine with fin 0 is 35144, a tie this assertion fails.
+    const withFin = r.filter((x) => x.fin > 0), without = r.filter((x) => x.fin === 0);
+    expect(withFin.length, JSON.stringify(r)).toBeGreaterThan(0);
+    expect(without.length, JSON.stringify(r)).toBeGreaterThan(0);
+    const maxWithout = Math.max(...without.map((x) => x.verts));
+    for (const x of withFin) expect(x.verts, JSON.stringify(r)).toBeGreaterThan(maxWithout);
   });
 });
 

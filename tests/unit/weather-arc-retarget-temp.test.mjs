@@ -42,7 +42,7 @@ test("H3: a re-target at f=0.5 of dry->rain to wet->dry does not step ambient or
   for (let t = 0; t < 50 - 1e-9; t += 0.1) wa.tick(0.1);
   assert.ok(Math.abs(wa.arc.t / wa.arc.dur - 0.5) < 0.01, `arc at f=${wa.arc.t / wa.arc.dur}`);
   const [aBefore, kBefore] = temps(tm);
-  assert.ok(aBefore > TM.T_AMBIENT.wet + 3, `mid-arc air ${aBefore} is well above wet's nominal, so a step would show`);
+  assert.ok(aBefore > TM._t.T_AMBIENT.wet + 3, `mid-arc air ${aBefore} is well above wet's nominal, so a step would show`);
   wa.startArc("wet", "dry", 60);
   assert.equal(wa.arc.t, 0, "the re-targeted arc starts at t=0");
   const [aAfter, kAfter] = temps(tm);
@@ -52,12 +52,12 @@ test("H3: a re-target at f=0.5 of dry->rain to wet->dry does not step ambient or
   for (let t = 0; t < 60; t += 0.5) wa.tick(0.5);
   if (wa.arc) {
     const [aEnd, kEnd] = temps(tm);
-    assert.ok(Math.abs(aEnd - TM.T_AMBIENT.dry) < 1e-6, `air at the ramp end ${aEnd}`);
-    assert.ok(Math.abs(kEnd - TM.T_AMBIENT.dry - TM.T_TRACK_DELTA.dry) < 1e-6, `track at the ramp end ${kEnd}`);
+    assert.ok(Math.abs(aEnd - TM._t.T_AMBIENT.dry) < 1e-6, `air at the ramp end ${aEnd}`);
+    assert.ok(Math.abs(kEnd - TM._t.T_AMBIENT.dry - TM._t.T_TRACK_DELTA.dry) < 1e-6, `track at the ramp end ${kEnd}`);
   } else {
     assert.equal(G.raceWeather, "dry");
     const [aEnd] = temps(tm);
-    assert.equal(aEnd, TM.T_AMBIENT.dry);
+    assert.equal(aEnd, TM._t.T_AMBIENT.dry);
   }
 });
 
@@ -67,6 +67,6 @@ test("H3: a fresh arc (none live) still starts at `from`'s nominal", () => {
   wa.startArc("dry", "rain", 100);
   assert.equal(wa.arc.amb0, undefined, "no seed on a fresh arc");
   const [a, k] = temps(tm);
-  assert.equal(a, TM.T_AMBIENT.dry);
-  assert.equal(k, TM.T_AMBIENT.dry + TM.T_TRACK_DELTA.dry);
+  assert.equal(a, TM._t.T_AMBIENT.dry);
+  assert.equal(k, TM._t.T_AMBIENT.dry + TM._t.T_TRACK_DELTA.dry);
 });

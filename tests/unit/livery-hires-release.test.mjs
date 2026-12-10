@@ -73,3 +73,20 @@ test("decal-cache.js hands the hi-res canvas back after its upload, and on a bui
     "finish() releases unless a TLX texture still reads the canvas");
   assert.doesNotMatch(src, /fail\(e\);\s*releaseAtlas\(canvas, false\);\s*\} finally/, "the catch never frees a canvas an installed texture reads (#9439)");
 });
+
+// #10146 m3: a paint that throws after hiResAtlas() took the pooled canvas left hiResBusy set for the
+// session (the caller's catch never saw the canvas), so every later hi-res build made a fresh ~21 MB one.
+test("a hi-res build that throws hands the pooled canvas back for the next build", () => {
+  const A = loadAtlas();
+  const a = A.hiRes();
+  A.LT.releaseAtlas(a, false);
+  const getContext = a.getContext;
+  a.getContext = () => { throw new Error("painter boom"); };
+  assert.throws(() => A.hiRes(), /painter boom/, "the throw still reaches the caller");
+  a.getContext = getContext;
+  const made = A.canvases.length;
+  const b = A.hiRes();
+  assert.equal(b, a, "the next hi-res build reuses the pooled canvas");
+  assert.equal(A.canvases.length, made, "no fresh hi-res canvas");
+  A.LT.releaseAtlas(b, false);
+});
