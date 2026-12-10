@@ -53,6 +53,7 @@ predecessor's chain is cancelled (it deletes its own `send_later`, then stops). 
 ```json
 {
   "kind": "TASK", "slug": "pr-review-ship", "role": "pr-review-ship", "readOnly": true, "owned": [],
+  "model": "inherited",
   "ask": "Setup a message reviewer session that every 10 minutes it scans prs or gets them from you and it uses its subagents to review land and ship drafts", "askAt": "2026-12-10T07:10:00Z",
   "task": "Every 10 minutes review the green open drafts (and each `REVIEW #n` the orchestrator sends) with read-only subagents and ship the good ones by lease transfer. Follow `.claude/skills/dispatcher/references/pr-reviewer.md` §HOW and §Report lines.",
   "scope": "open DRAFT PRs with a green draft run on their head; never a PROTECTED_CONFIG_PATH diff (review, message the orchestrator), never a `train` or `hold` PR",

@@ -38,7 +38,8 @@
 // rate-limit status; at allowed_warning (or rejected) `render` refuses with exit 2 unless the spec carries
 // quotaOverride { words, at }: Bryce's words and time, printed in the LAUNCH block. Opt-in: without the flag or the
 // variable nothing is read and nothing blocks (Bryce, 2026-12-04 00:05Z: "Keep current pace"). `model` prints in the
-// LAUNCH block (create_session `model`): default inherited; the orchestrator may pick any MODELS entry for any role
+// LAUNCH block (create_session `model`): every spec names one (render refuses none, NO_MODEL; `spec` proposes sonnet
+// for docs-only OWNED, else inherited: proposeModel, #10551); the orchestrator may pick any MODELS entry for any role
 // (Bryce 2026-12-10, #10182, D-row in docs/DECISIONS.md), but a pick that is not Opus-tier and not the role row's own
 // model needs a one-line `modelWhy` (needsModelWhy). The sent brief then carries `MODEL: <model> — <why>`, and a launch
 // below Opus an `ESCALATE:` line (MODEL_ESCALATE). Which model fits which task: skill `dispatcher` §Model choice.
@@ -199,12 +200,29 @@ export const isBelowOpus = (model) => /sonnet|haiku/.test(String(model));
 export const needsModelWhy = (s, env = null) => { const m = modelOf(s, env); return !isOpusTier(m) && m !== env?.model; };
 /** The sent brief's ESCALATE line for a launch below Opus with no role-row escalation of its own (#10182 m1). */
 export const MODEL_ESCALATE = "you run below Opus: at a STOP, a second red on the same test, or a hook or classifier denial, push nothing more; hand back to the orchestrator (send_message `HANDBACK #<n> <why>`) for a relaunch on the inherited model";
-/** The sent brief's `MODEL: <model> — <why>` line (null on inherited): the worker knows its tier. Pure. */
+/** The sent brief's `MODEL: <model> — <why>` line (null when the spec and its role name no model): the worker knows its
+ *  tier. Pure. */
 export function modelLine(s, env = null) {
   const m = modelOf(s, env);
-  if (m === "inherited") return null;
-  const why = String(s.modelWhy || "").trim() || (m === env?.model ? `the ${env.role} role's model (tests/data/fleet-roles.json)` : "");
+  if (!namesModel(s, env)) return null;
+  const why = String(s.modelWhy || "").trim() || (m === env?.model ? `the ${env.role} role's model (tests/data/fleet-roles.json)` : m === "inherited" ? INHERITED_WHY : "");
   return `MODEL: ${m}${why ? ` — ${why}` : ""}`;
+}
+/** #10551: a launch names its model: the spec's own `model` (inherited included), or its role row's. Pure. */
+export const namesModel = (s, env = null) => Boolean(String(s?.model || "").trim() || env?.model);
+/** The MODEL line's why for an explicit inherited pick. */
+export const INHERITED_WHY = "the orchestrator's own model (Opus-tier)";
+/** #10551: `render` refuses a spec that names no model, so every sent brief carries a `MODEL:` line. */
+export const NO_MODEL = '= brief no-model — the spec names no model: set "model" (inherited, sonnet, …; skill dispatcher §Model choice) so the sent brief carries a MODEL: line (#10551)';
+/** An OWNED path that is prose: under docs/ or a .md file. Pure. */
+export const isDocsPath = (p) => { const s = String(p).replace(/^\.\//, ""); return s.startsWith("docs/") || /\.md$/i.test(s); };
+export const DOCS_MODEL_WHY = "every OWNED path is under docs/ or ends in .md: docs-only fits sonnet (skill dispatcher §Model choice, #10551)";
+/** #10551: the model `spec`/`launch` proposes when the spec and its role name none: sonnet (with its why) when every
+ *  OWNED path is prose, else inherited. Pure. */
+export function proposeModel(spec, env = null) {
+  if (namesModel(spec, env)) return spec;
+  const owned = spec.owned || [];
+  return owned.length && owned.every(isDocsPath) ? { ...spec, model: "sonnet", modelWhy: DOCS_MODEL_WHY } : { ...spec, model: "inherited" };
 }
 /** A spec's environment role: `env`, else `sync` for a SYNC launch, else `worker`. */
 export const envRoleOf = (s) => s.env || (s.kind === "SYNC" ? "sync" : "worker");
@@ -603,6 +621,20 @@ export function splitLaunch(text) {
   return i < 0 ? { brief: t, launch: "" } : { brief: t.slice(0, i).replace(/\n+$/, ""), launch: t.slice(i) };
 }
 
+/** A line that addresses the orchestrator: the address line, MESSAGE ME, or any line naming the orchestrator or a
+ *  send_message / hand-off / report target (#10551: a patched final prompt carried the id on an added line). */
+const ORCH_LINE_RE = /orchestrator|send_message|^MESSAGE ME ONLY WHEN:|hand(?:ing)?[ -]?(?:off|back)|report to/i;
+/** #10551: the session ids on lines that address the orchestrator, once each; an id elsewhere (STATE, EVIDENCE) is
+ *  data. Pure. */
+export function orchSessionLiterals(text) {
+  const ids = new Set();
+  for (const line of String(text || "").split("\n")) {
+    if (!ORCH_LINE_RE.test(line) && !REQUIRED[0][1].test(line)) continue;
+    for (const m of line.matchAll(/\b(?:session|cse)_[A-Za-z0-9]{6,}\b/g)) ids.add(m[0]);
+  }
+  return [...ids];
+}
+
 /** Lint a written brief: the missing required lines, any literal env id or orchestrator session, an ASK time in the
  *  future, the `allow-protected` hatch, and a "merged" moment on a worker brief. Pure given `now` (epoch ms). */
 export function lintBrief(text, { now = Date.now() } = {}) {
@@ -611,11 +643,7 @@ export function lintBrief(text, { now = Date.now() } = {}) {
   const tip = TIP_RE.exec(t);
   const ids = findEnvLiterals(t);
   if (ids.length) missing.push(`no literal environment id (${ids.join(", ")}): name the role (env: "worker"); brief.mjs role <role> prints the id`);
-  for (const re of [/^MESSAGE ME ONLY WHEN:.*$/m, REQUIRED[0][1]]) {
-    const m = re.exec(t), line = m ? t.slice(t.lastIndexOf("\n", m.index) + 1).split("\n")[0] : "";
-    const hit = /\bsession_[A-Za-z0-9]{6,}\b/.exec(line);
-    if (hit) missing.push(`no literal orchestrator session (${hit[0]}): write "${ORCH_ADDRESS}"; the orchestrator rotates (#8019)`);
-  }
+  for (const id of orchSessionLiterals(t)) missing.push(`no literal orchestrator session (${id}): write "${ORCH_ADDRESS}"; the orchestrator rotates (#8019)`);
   const ask = /^ASK \(([^)\n]*)\)/m.exec(t), askAt = ask ? ask[1].split(",").slice(1).join(",").trim() : "";
   if (futureAsk(askAt, now)) missing.push(`no future ASK time: ${ASK_FUTURE(askAt)}`);
   if (/allow-protected/.test(t)) missing.push(`no ${NO_HATCH}`);
@@ -1015,6 +1043,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
         log(`note: #${n} is a hunt staging issue: brief.mjs ${cmd} --planner --issue ${n}`);
     }
     if (r.error) { log(`= brief spec-refused — ${r.error}`); return r.code; }
+    r.spec = proposeModel(r.spec, roleEnv(envRoleOf(r.spec)));
     r.notes.forEach((x) => log(`note: ${x}`));
     // #10219 m1: a live planner on the same staging issue refuses the spec (the slug is the issue's, so `dup --task`).
     if (planner && cmd === "spec" && !rest.includes("--no-dup")) {
@@ -1099,6 +1128,7 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     spec = stampAskAt(spec, now());
     const p = specProblems(spec, undefined, { now: now() });
     if (p.length) { p.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-refused — ${p.length} problem(s)`); return 1; }
+    if (!namesModel(spec, roleEnv(envRoleOf(spec)))) { log(NO_MODEL); return 1; }
     const attended = rest.includes("--attended");
     if (attended) {
       emit(renderBrief(spec, undefined, { attended }));
