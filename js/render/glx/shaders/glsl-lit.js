@@ -27,7 +27,8 @@ layout(location=0) in vec3 aPos;
 // its fractional part, so an id that drifted to 15.99998 would make ASPHALT (16)
 // ripple like cloth, and every surfaceId == N test in the FS below is the same
 // kind of comparison. Measured headroom: colour 15.0 against a fleet maximum of
-// 3.4 (nose running lights), material 85.0 against a maximum id of 32.
+// 3.4 (nose running lights); material 85.0 against a maximum id of 85 (the top
+// livery finish), so there is NO material headroom: CarMaterials.checkMatIds guards it.
 // Full rationale: js/render/shared/vertex-pack.js.
 layout(location=1) in vec4 aNrmP;
 layout(location=2) in vec4 aColMat;

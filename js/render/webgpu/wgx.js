@@ -5950,6 +5950,11 @@ const WGX = (function () {
       setSpatialUpscale,
       getSpatialUpscale,
       getSpatialUpscaleGather,
+      // RESOLUTION MAX / phone DPR preset: GLX/TLX only (gap table); scale.js
+      // and the governor feature-test these, so they read the gap honestly.
+      setDprBoost: undefined,
+      getDprBoost: undefined,
+      setDprPreset: undefined,
       getPresentSize: () => ({ width: presentW || width, height: presentH || height }),
       get width() { return width; },
       get height() { return height; },
@@ -5972,12 +5977,10 @@ const WGX = (function () {
       freeChunkedMesh,
       freeTexture,
       flushTexPool() {},            // TLX-only retired-texture pool; nothing to flush here
-      // texCensus: GLX-only. Declared ABSENT rather than left off, because
-      // game.js installs a backend by descriptor-copy onto GLX and an absent
-      // NAME would keep GLX's own function — which would then run against a
-      // null gl. This makes `if (gfx.texCensus)` answer honestly, and
-      // __apex.texCensus() report supported:false instead of a measured zero.
-      // Implementing it here is follow-up work, not a silencer to remove.
+      // texCensus: GLX-only. Declared ABSENT rather than left off: every
+      // BACKEND_SURFACE name is an own key of every backend (D-058), so the gap
+      // is recorded here and `__apex.texCensus()` reports supported:false
+      // instead of a measured zero. Implementing it is follow-up work.
       texCensus: undefined,
       refillTexture: undefined,   // GLX/TLX only (#7550 decision A); WGX creates per trace tick
 
@@ -6034,16 +6037,13 @@ const WGX = (function () {
       aabbInFrustum: Frustum.aabbInFrustum,
       aabbDist2: Frustum.aabbDist2,
 
-      // These are real WGX implementations and MUST remain listed here
-      // because of HOW this backend is installed: game.js does
-      //     Object.defineProperties(GLX, Object.getOwnPropertyDescriptors(backend))
-      // so every name the backend does NOT define keeps GLX's own function —
-      // and GLX's functions run against `gl`/`SHD`/`CHK`, which stay null when
-      // GLX.init() was never called. A caller's feature test
-      // (`if (gfx.someMissingApi)`) then PASSES and the call dies inside GLX
-      // (e.g. every night frame throwing inside SHD before present()).
-      // Omitting a name (or leaving a stale "absent" comment that tempts a
-      // delete) re-opens that hole. Gated by backend-surface-parity.test.mjs.
+      // Real WGX implementations of BACKEND_SURFACE names (D-058). Every name
+      // on that frozen list must stay an own key here — implemented, or
+      // `name: undefined` as a recorded gap — so a caller's feature test
+      // (`if (gfx.lampShadowBegin)`) means the same on every backend.
+      // renderer-boot.js copies this object onto the GLX facade by descriptor;
+      // the facade carries no WebGL2 functions of its own, so nothing is
+      // inherited. Gated by backend-surface-parity.test.mjs.
       // No TAA: projection jitter without a temporal resolve is pure
       // sub-pixel shimmer, so WGX has no jitter scaffold (#3115).
       drawParticles,

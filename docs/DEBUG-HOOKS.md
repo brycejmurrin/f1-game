@@ -3476,12 +3476,14 @@ __apex.govHold();          // {tierHold:true, tier:0, autoTier:0, autoShed:0}
 ```
 
 ### `spatialUpscale(v?) → {on, active, scale, available}`
-GLX SGSR1 spatial-upscale spike (`docs/research/UPSCALING-2026-09.md` §6). Flag
+SGSR1 spatial upscale on GLX, WGX and TLX (`docs/research/UPSCALING-2026-09.md` §6-7). Flag
 **OFF by default**. No arg: report. `0`/`1`/`true`/`false` writes
 `localStorage apex26.spatialUpscale` (or use `?upscale=1` at boot). `active` is
 true only when the flag is on **and** `renderScale < ~1` **and** the SGSR
-program linked — at scale 1.0 the pass is pure waste. `available:false` on
-WGX/TLX (not in this spike). Does not change the DOM HUD; only the 3D canvas
+program linked — at scale 1.0 the pass is pure waste. `available` is true on
+all three backends (each implements `setSpatialUpscale`/`getSpatialUpscale`),
+so the A/B runs on TLX WebGPU too; it reads false only on a backend without
+them. WGX adds `gather`. Does not change the DOM HUD; only the 3D canvas
 present path.
 ```js
 __apex.spatialUpscale();     // { on, active, scale, available }
