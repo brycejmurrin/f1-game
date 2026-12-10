@@ -79,6 +79,28 @@ const DataTelemetryReplay = (function () {
     for (let n = 0; n <= count; n++) points.push(locate(start + (end - start) * n / count));
     return points;
   }
+  function path(points, close) {
+    const p = new Path2D(); points.forEach((v, i) => i ? p.lineTo(...v) : p.moveTo(...v)); if (close) p.closePath(); return p;
+  }
+  function measureBounds(points) {
+    if (!points.length) return null;
+    const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+  // One validated fetch + Path2D build per page (#10292 T3); a failure clears the memo so a later create retries.
+  // The fetch owns its timeout: one instance's dispose never aborts a request another instance shares.
+  let shared = null;
+  function loadGeometry() {
+    if (shared) return shared;
+    const abort = new AbortController(), timeout = setTimeout(() => abort.abort(), 8000);
+    const pending = fetch("assets/telemetry/silverstone.json", { signal: abort.signal }).then((r) => { if (!r.ok) throw new Error("Geometry unavailable"); return r.json(); }).then((data) => {
+      if (!validGeometry(data)) throw new Error("Invalid geometry");
+      data.arcRows = data.arc.map((f) => [f]);
+      const edges = data.bounds.map((b) => path(b, true)), road = new Path2D(); edges.forEach((p) => road.addPath(p));
+      return { data, linePath: path(data.line, false), edges, road, bounds: measureBounds(data.bounds.flat()) };
+    }).catch((err) => { if (shared === pending) shared = null; throw err; }).finally(() => clearTimeout(timeout));
+    return (shared = pending);
+  }
   function create(view, { el, cssColor }, player) {
     if (typeof Path2D === "undefined") return null;
     const box = el("section", "dh-livecard"), heading = el("h3", "dh-section", "TRACK REPLAY");
@@ -125,29 +147,19 @@ const DataTelemetryReplay = (function () {
     const source = el("a", "dh-live-sub", "Geometry source and method"); source.href = "assets/telemetry/README.md"; source.target = "_blank"; source.rel = "noopener";
     box.append(heading, controls, fields, mapTools, canvas, mapHint, clock, seekLabel, note, rows, source);
     let geometry = null, models = [], disposed = false, dialog = null, placeholder = null, lastFrame = -Infinity, lastContext = "";
-    let w = 320, h = 320, ratio = 1, timeout = 0, drawable = true;
+    let w = 320, h = 320, ratio = 1, drawable = true;
     let theme = null, lastTrailKey = "", lastTrails = null;
     let magnification = 1, panX = 0, panY = 0, lastScale = 1, moving = false;
     const pointers = new Map();
-    const abort = new AbortController();
     const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
     const raw = view.primary.loc || [], fallbackLine = raw.map((p) => [p.x, p.y]);
-    function path(points, close) {
-      const p = new Path2D(); points.forEach((v, i) => i ? p.lineTo(...v) : p.moveTo(...v)); if (close) p.closePath(); return p;
-    }
     let linePath = fallbackLine.length ? path(fallbackLine, false) : null, road = null, edges = null;
     function position(lane, i, t) {
       if (geometry) return models[i] ? point(geometry, interpolate(models[i], Math.min(t, lane.lap.lapDuration))) : null;
       const p = DataTelemetryModel.locationAtDate(lane.loc || [], DataTelemetryModel.dateAtLapT(lane.lap, t));
       return p ? [p.x, p.y] : null;
     }
-    let bounds = null;
-    function measureBounds(points) {
-      if (!points.length) return null;
-      const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
-      return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-    }
-    bounds = measureBounds(fallbackLine);
+    let bounds = measureBounds(fallbackLine);
     function resize() {
       if (disposed || !box.isConnected) return;
       const width = canvas.clientWidth, height = canvas.clientHeight;
@@ -173,7 +185,8 @@ const DataTelemetryReplay = (function () {
       const positions = view.laps.map((lane, i) => position(lane, i, t));
       const trailKey = t + ":" + trail.value;
       let trails = lastTrails;
-      if (force || trailKey !== lastTrailKey) {
+      // Trails follow t, trail length and geometry, never the view transform: a pan or zoom reuses them (#10292 T1).
+      if (trailKey !== lastTrailKey) {
         lastTrailKey = trailKey;
         trails = view.laps.map((lane, i) => trailAt(lane, t, +trail.value, (at) => position(lane, i, at)));
         lastTrails = trails;
@@ -314,25 +327,26 @@ const DataTelemetryReplay = (function () {
     note.textContent = fallback;
     if (view.laps.every(supports)) {
       note.textContent = "Loading sourced Silverstone geometry…";
-      timeout = setTimeout(() => abort.abort(), 8000);
-      fetch("assets/telemetry/silverstone.json", { signal: abort.signal }).then((r) => { if (!r.ok) throw new Error("Geometry unavailable"); return r.json(); }).then((data) => {
+      loadGeometry().then((built) => {
         if (disposed) return;
-        if (!validGeometry(data)) throw new Error("Invalid geometry");
-        models = view.laps.map((lane) => motion(lane, data));
+        models = view.laps.map((lane) => motion(lane, built.data));
         if (!models.some(Boolean)) throw new Error("Insufficient telemetry coverage");
-        geometry = data; geometry.arcRows = data.arc.map((f) => [f]);
-        linePath = path(data.line, false); edges = data.bounds.map((b) => path(b, true)); road = new Path2D(); edges.forEach((p) => road.addPath(p));
-        bounds = measureBounds(data.bounds.flat());
+        geometry = built.data; linePath = built.linePath; edges = built.edges; road = built.road; bounds = built.bounds;
+        lastTrailKey = ""; // positions now come from the geometry: the cached trails are stale
         note.textContent = "Estimated shared line · satellite-derived widths (TUM / OpenStreetMap). Speed-integrated progress anchored to recorded sectors. Not measured lateral positions. Lap clocks aligned.";
         resize();
-      }).catch(() => { if (!disposed) { note.textContent = "Width-aware replay unavailable; showing feed positions. " + fallback; draw(true); } }).finally(() => clearTimeout(timeout));
+      }).catch(() => { if (!disposed) { note.textContent = "Width-aware replay unavailable; showing feed positions. " + fallback; draw(true); } });
     }
+    const redraw = () => draw(true);
     view.laps.forEach((lane) => {
-      lane._replayRedraw = () => draw(true);
+      lane._replayRedraw = redraw;
       if (lane.context) draw(true);
       else lane.contextPromise?.then((ctx) => { lane.context = ctx; draw(true); }, () => {});
     });
-    return { element: box, draw, resize, dispose() { disposed = true; clearPointers(); abort.abort(); clearTimeout(timeout); observer?.disconnect(); if (dialog) { dialog.close(); restore(); } } };
+    return { element: box, draw, resize, dispose() {
+      disposed = true; clearPointers(); observer?.disconnect(); if (dialog) { dialog.close(); restore(); }
+      for (const lane of view.laps) if (lane._replayRedraw === redraw) delete lane._replayRedraw; // #10292 T2
+    } };
   }
   return { supports, validGeometry, motion, interpolate, contextAt, sampleLaneAt, trailAt, create };
 })();

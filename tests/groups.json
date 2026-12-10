@@ -1622,6 +1622,8 @@
     "tests/unit/team-swatch-density.test.mjs",
     "// #9510: lap-context panel: no 'Tyres: null', no request until it opens, a cancelled load is refetched. Pure, ~0.1 s.",
     "tests/unit/telemetry-context.test.mjs",
+    "// #10292: telemetry replay dispose clears _replayRedraw, pan/zoom reuse trails, one geometry fetch per page. Pure, ~0.2 s.",
+    "tests/unit/telemetry-replay-lifecycle.test.mjs",
     "tests/unit/telemetry-trace.test.mjs",
     "// Round-2: a DPR change under unchanged boxes refits the telemetry map canvas.",
     "tests/unit/telemetry-view-resize.test.mjs",

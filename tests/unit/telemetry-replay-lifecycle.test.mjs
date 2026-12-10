@@ -1,0 +1,159 @@
+// #10292 telemetry replay lifecycle and caches:
+// T2 dispose clears the lane's _replayRedraw closure (it held the canvas and DOM alive);
+// T1 a pan or zoom at a fixed t reuses the cached trails (trailAt is recomputed only when t, trail or geometry change);
+// T3 the Silverstone geometry is fetched and built once per page, and a failed fetch is retried.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { canvasCtx } from "../helpers/canvas-ctx.mjs";
+
+const GEOMETRY = JSON.parse(readFileSync("assets/telemetry/silverstone.json", "utf8"));
+const START = Date.parse("2023-07-08T15:14:00Z");
+
+function harness({ fetch } = {}) {
+  const dom = makeDom();
+  const ctx = vm.createContext({
+    document: dom.document, Date, Math, Number, Promise, Map, Set, Error, JSON, Array, Object, String,
+    window: { devicePixelRatio: 1, innerWidth: 852, innerHeight: 393 },
+    performance: { now: () => 0 },
+    setTimeout: () => 0, clearTimeout() {},
+    AbortController: class { constructor() { this.signal = { aborted: false }; } abort() { this.signal.aborted = true; } },
+    Path2D: class { moveTo() {} lineTo() {} closePath() {} addPath() {} },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    getComputedStyle: () => ({ getPropertyValue: () => "", color: "#eee" }),
+    DataTabUtils: { canvasRatio: () => 1 },
+    Dom: { paintPressed() {} },
+    fetch: fetch || (() => new Promise(() => {})),
+  });
+  for (const file of ["js/core/mat4.js", "js/data/telemetry-model.js", "js/data/telemetry-replay.js"]) {
+    vm.runInContext(readFileSync(file, "utf8"), ctx, { filename: absSrc(file) });
+  }
+  ctx.el = (tag, cls, text) => {
+    const node = dom.document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = String(text);
+    if (tag === "select") {
+      node.options = [];
+      const append = node.appendChild.bind(node);
+      node.appendChild = (child) => { node.options.push(child); return append(child); };
+    }
+    if (tag === "canvas") {
+      Object.defineProperty(node, "clientWidth", { get: () => 320 });
+      Object.defineProperty(node, "clientHeight", { get: () => 320 });
+      node.getContext = () => canvasCtx();
+      node._rect = { left: 0, top: 0, right: 320, bottom: 320, width: 320, height: 320 };
+      node.setPointerCapture = () => {}; node.releasePointerCapture = () => {}; node.hasPointerCapture = () => false;
+    }
+    return node;
+  };
+  return { dom, ctx };
+}
+
+function lane(num, extra = {}) {
+  return {
+    d: { num, name: "Driver " + num },
+    lap: { dateStart: new Date(START).toISOString(), lapDuration: 10, s1: 3, s2: 3, s3: 4 },
+    loc: Array.from({ length: 11 }, (_, i) => ({ x: i * 10, y: i, date: START + i * 1000 })),
+    car: [{ t: 0, date: START, speed: 100 }],
+    ...extra,
+  };
+}
+
+function create(h, laps) {
+  h.ctx.view = { playing: false, cursorT: 5, tMax: 10, rate: 1, primary: laps[0], laps, laneCols: laps.map((_, i) => i), hasDrs: false };
+  const replay = vm.runInContext("DataTelemetryReplay.create(view, { el, cssColor: () => '#f00' }, { pauseAnim() {}, paintFrame() {} })", h.ctx);
+  h.dom.document.body.appendChild(replay.element);
+  return replay;
+}
+
+test("#10292 T2: dispose removes the lane's _replayRedraw closure", () => {
+  const h = harness(), laps = [lane(1), lane(2)];
+  const replay = create(h, laps);
+  assert.ok(laps.every((l) => typeof l._replayRedraw === "function"), "create wires the redraw ping");
+  replay.dispose();
+  assert.ok(laps.every((l) => !("_replayRedraw" in l)), "after dispose the lane has no _replayRedraw");
+});
+
+test("#10292 T2: dispose leaves a newer replay's closure in place", () => {
+  const h = harness(), laps = [lane(1)];
+  const first = create(h, laps), second = create(h, laps);
+  const newer = laps[0]._replayRedraw;
+  first.dispose();
+  assert.equal(laps[0]._replayRedraw, newer, "only this instance's closure is cleared");
+  second.dispose();
+  assert.ok(!("_replayRedraw" in laps[0]));
+});
+
+test("#10292 T1: pan and zoom at a fixed t do not recompute trails", () => {
+  const h = harness();
+  let reads = 0;
+  const one = lane(1), loc = one.loc;
+  Object.defineProperty(one, "loc", { get: () => { reads++; return loc; } }); // position() reads lane.loc once per point
+  const replay = create(h, [one]);
+  const canvas = replay.element.querySelector("canvas");
+  replay.resize();
+  reads = 0;
+  replay.draw(true);
+  assert.equal(reads, 1, "a force redraw at the same t locates the car only, not its trail");
+  const gestures = replay.element.querySelectorAll("button").find((b) => b.textContent === "MOVE MAP");
+  h.dom.dispatch(gestures, { type: "click" });
+  reads = 0;
+  h.dom.dispatch(canvas, { type: "pointerdown", pointerId: 1, pointerType: "touch", clientX: 100, clientY: 100 });
+  for (let i = 1; i <= 5; i++) h.dom.dispatch(canvas, { type: "pointermove", pointerId: 1, clientX: 100 + i * 10, clientY: 100 });
+  h.dom.dispatch(canvas, { type: "keydown", key: "ArrowLeft", preventDefault() {} });
+  h.dom.dispatch(canvas, { type: "keydown", key: "+", preventDefault() {} });
+  assert.equal(reads, 7, "7 view-transform redraws: one position each, no trail rebuild");
+  h.ctx.view.cursorT = 6;
+  reads = 0;
+  replay.draw(true);
+  assert.ok(reads > 2, "a new t rebuilds the trail");
+  replay.dispose();
+});
+
+test("#10292 T1: geometry arriving at a fixed t rebuilds the cached trails", async () => {
+  let release;
+  const h = harness({ fetch: () => new Promise((r) => { release = () => r({ ok: true, json: async () => structuredClone(GEOMETRY) }); }) });
+  const lap = { dateStart: new Date(START).toISOString(), lapDuration: 9, s1: 3, s2: 3, s3: 3 };
+  const one = lane(1, { circuit: "Silverstone", nativeCar: Array.from({ length: 21 }, (_, i) => ({ date: START + (i - 1) * 500, speed: 100 + i })) });
+  let reads = 0;
+  Object.defineProperty(one, "lap", { get: () => { reads++; return lap; } });
+  const replay = create(h, [one]);
+  replay.resize();
+  replay.draw(true);
+  reads = 0;
+  release();
+  await new Promise((r) => setImmediate(r));
+  const onLoad = reads;
+  reads = 0;
+  replay.draw(true);
+  assert.ok(onLoad > reads + 15, `the geometry load redraw rebuilds the trail (${onLoad} lap reads vs ${reads} for a plain redraw)`);
+  replay.dispose();
+});
+
+test("#10292 T3: two create() calls fetch the geometry once", async () => {
+  let fetches = 0;
+  const h = harness({ fetch: () => { fetches++; return Promise.resolve({ ok: true, json: async () => structuredClone(GEOMETRY) }); } });
+  const silverstone = () => lane(1, { circuit: "Silverstone" });
+  const a = create(h, [silverstone()]), b = create(h, [silverstone()]);
+  await new Promise((r) => setImmediate(r));
+  const c = create(h, [silverstone()]);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(fetches, 1, "concurrent and later creates share one fetch");
+  [a, b, c].forEach((r) => r.dispose());
+});
+
+test("#10292 T3: a failed geometry fetch is retried by the next create()", async () => {
+  let fetches = 0;
+  const h = harness({ fetch: () => { fetches++; return fetches === 1 ? Promise.reject(new Error("offline")) : Promise.resolve({ ok: true, json: async () => structuredClone(GEOMETRY) }); } });
+  const silverstone = () => lane(1, { circuit: "Silverstone" });
+  const a = create(h, [silverstone()]);
+  await new Promise((r) => setImmediate(r));
+  assert.ok(a.element.querySelectorAll("p").some((n) => /Width-aware replay unavailable/.test(n.textContent)), "the failure falls back to feed positions");
+  const b = create(h, [silverstone()]), c = create(h, [silverstone()]);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(fetches, 2, "the failure cleared the memo; the retry is shared");
+  [a, b, c].forEach((r) => r.dispose());
+});
