@@ -71,7 +71,29 @@ function corroborator(pull, sha, request) {
   };
 }
 
-/** The most recent applicable check. A run with no current check is still pending. */
+/** Conclusions that make an applicable check a red. A cancel (a superseded draft run) is not one. */
+const RED = new Set(["failure", "timed_out", "startup_failure"]);
+const done = (c) => c?.status === "completed";
+
+/** A run's applicable `CI` checks: `current` from its newest attempt, `earlier` from attempts before it. */
+function runChecks(run, pull, sha, request) {
+  const repo = pull.base.repo.full_name;
+  const checks = list(`check-suites/${run.check_suite_id}/check-runs?filter=all&check_name=CI`, "check_runs", request);
+  if (checks.error) return checks;
+  const matches = checks.rows.filter((c) => id(c?.id) && c.name === "CI" && c.head_sha === sha &&
+    c.app?.slug === "github-actions" && c.check_suite?.id === run.check_suite_id &&
+    c.details_url === `https://github.com/${repo}/actions/runs/${run.id}/job/${c.id}`).sort((a, b) => b.id - a.id);
+  if (!(run.run_attempt > 1 && matches.length)) return { current: matches[0], earlier: [] };
+  const jobs = list(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, "jobs", request);
+  if (jobs.error) return jobs;
+  const ids = new Set(jobs.rows.filter((j) => j?.run_id === run.id && j.run_attempt === run.run_attempt &&
+    j.head_sha === sha && j.check_run_url === `https://api.github.com/repos/${repo}/check-runs/${j.id}`).map((j) => j.id));
+  return { current: matches.find((c) => ids.has(c.id)), earlier: matches.filter((c) => !ids.has(c.id)) };
+}
+
+/** The most recent applicable check. A run with no current check is still pending. While the newest result is
+ *  pending, the newest COMPLETED applicable result on the same SHA (an earlier attempt, then an older run) stands
+ *  in if it is red, so a pending re-run or newer run never hides a current red from D-045 credit. */
 export function landCiEvidence(pull, sha, request) {
   const repo = pull?.base?.repo?.full_name;
   if (!id(pull?.number) || !fullSha(sha) || !id(pull.head?.repo?.id) || !id(pull.base?.repo?.id) ||
@@ -79,28 +101,29 @@ export function landCiEvidence(pull, sha, request) {
   const runs = list(`actions/workflows/ci.yml/runs?head_sha=${sha}`, "workflow_runs", request);
   if (runs.error) return runs;
   const corroborate = corroborator(pull, sha, request);
+  let pending = null;
   for (const run of runs.rows.sort((a, b) => (b?.id || 0) - (a?.id || 0))) {
     if (run?.status === "completed" && run.conclusion === "skipped") continue;
     const scope = scopedRun(run, pull, sha, request, corroborate);
     if (scope.error) return scope;
     if (!scope.matched) continue;
-    const checks = list(`check-suites/${run.check_suite_id}/check-runs?filter=all&check_name=CI`, "check_runs", request);
-    if (checks.error) return checks;
-    let matches = checks.rows.filter((c) => id(c?.id) && c.name === "CI" && c.head_sha === sha &&
-      c.app?.slug === "github-actions" && c.check_suite?.id === run.check_suite_id &&
-      c.details_url === `https://github.com/${repo}/actions/runs/${run.id}/job/${c.id}`);
-    if (run.run_attempt > 1 && matches.length) {
-      const jobs = list(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, "jobs", request);
-      if (jobs.error) return jobs;
-      const ids = new Set(jobs.rows.filter((j) => j?.run_id === run.id && j.run_attempt === run.run_attempt &&
-        j.head_sha === sha && j.check_run_url === `https://api.github.com/repos/${repo}/check-runs/${j.id}`).map((j) => j.id));
-      matches = matches.filter((c) => ids.has(c.id));
+    const found = runChecks(run, pull, sha, request);
+    if (found.error) return found;
+    const { current: check, earlier } = found;
+    if (run.status === "completed" && done(check) && check.conclusion === "skipped") continue;
+    if (!pending) {
+      if (done(check)) return { run, check };
+      pending = { run, check };
+      const prior = earlier.find(done);
+      if (prior) return RED.has(prior.conclusion) ? { run, check: prior } : pending;
+      continue;
     }
-    const check = matches.sort((a, b) => b.id - a.id)[0];
-    if (run.status === "completed" && check?.status === "completed" && check.conclusion === "skipped") continue;
-    return { run, check };
+    // An older run: its newest completed applicable result decides whether a red stands in for the pending one.
+    const last = [check, ...earlier].find(done);
+    if (!last) continue;
+    return RED.has(last.conclusion) ? { run, check: last } : pending;
   }
-  return {};
+  return pending || {};
 }
 
 /** Post must still see the exact result the trusted gate evaluated. */

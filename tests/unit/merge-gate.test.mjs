@@ -1032,6 +1032,46 @@ test("Land CI: an older attempt or run cannot cover a pending current result", (
   assert.equal(landCiEvidence(f.pull, HEAD, request).check.conclusion, "failure");
 });
 
+test("Land CI: a pending newer run or re-run retains the current head's applicable red, never a stale green or a cancel", () => {
+  const f = fakes();
+  const own = f.runs[0];
+  const newer = workflowRun(f.pull, { id: 501, check_suite_id: 51 });
+  f.runs.push(newer);
+  f.checks.push(workflowCheck(newer, { id: 3, status: "in_progress", conclusion: null }));
+  for (const [conclusion, kept] of [["failure", true], ["timed_out", true], ["startup_failure", true], ["cancelled", false], ["success", false]]) {
+    f.checks[1].conclusion = conclusion;
+    const e = landCiEvidence(f.pull, HEAD, f.deps.request);
+    assert.deepEqual([e.run.id, e.check.id], kept ? [own.id, 2] : [newer.id, 3], `an older ${conclusion}`);
+  }
+  f.checks[1].conclusion = "failure";
+  f.checks[1].head_sha = "d".repeat(40);
+  assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).check.id, 3, "an inapplicable red is not retained");
+  f.checks[1].head_sha = HEAD;
+  own.pull_requests = [{ ...f.pull, number: 8 }];
+  assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).check.id, 3, "another PR's red is not retained");
+  own.pull_requests = [f.pull];
+  f.checks.splice(1, 0, workflowCheck(own, { id: 4, conclusion: "success" }));
+  assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).check.id, 3, "only the older run's newest completed result counts");
+  f.checks.splice(1, 1);
+  const credit = () => { throw new Error("a current red must not ask for D-045 credit"); };
+  const gate = evaluate({ pr: 7, ...f.deps, credit });
+  assert.deepEqual([gate.rows.ci.ok, gate.rows.ci.pending, gate.rows.ci.evidence], [false, undefined, "CI failure"]);
+  f.checks[1].conclusion = "cancelled";
+  let asked = 0;
+  assert.equal(evaluate({ pr: 7, ...f.deps, credit: () => (asked++, { none: "fake" }) }).rows.ci.pending, true);
+  assert.equal(asked, 1, "a pending run over a cancel may still ask for credit");
+  // A re-run: attempt 2 is pending, attempt 1's red on the same run is retained.
+  f.runs.pop(); f.checks.pop();
+  f.checks[1].conclusion = "failure";
+  own.run_attempt = 2;
+  f.checks.push(workflowCheck(own, { id: 3, status: "queued", conclusion: null }));
+  const job = { id: 3, run_id: own.id, run_attempt: 2, head_sha: HEAD, check_run_url: "https://api.github.com/repos/o/r/check-runs/3" };
+  const request = (p) => p.startsWith("actions/runs/500/attempts/2/jobs") ? { json: { jobs: [job] } } : f.deps.request(p);
+  assert.equal(landCiEvidence(f.pull, HEAD, request).check.id, 2, "attempt 1's red stands while attempt 2 runs");
+  f.checks[1].conclusion = "cancelled";
+  assert.equal(landCiEvidence(f.pull, HEAD, request).check.id, 3, "a cancelled attempt 1 leaves attempt 2 pending");
+});
+
 test("Land CI: an omitted train association can use unique unchanged commit ownership", () => {
   const f = fakes();
   const ref = "train/20261208T0600-7";
