@@ -82,6 +82,23 @@ export function resolveRole(nameOrRole, roles = loadRoles()) {
   return hit ? { role: hit[0], name: hit[1].name, id: hit[1].id, permissionMode: hit[1].permissionMode || "auto" } : null;
 }
 
+/** #10211: the standing fleet roles a launch tag names, matched by PREFIX so a successor's numbered slug counts too
+ *  (`apex:task-pr-sentinel`, `apex:task-pr-sentinel-2`; `apex:task-pr-review-ship`, `apex:task-pr-review-ship-2`,
+ *  `apex:task-pr-reviewer-2`). The bare `apex:task-pr-reviewer` is a ONE-OFF review task, not the standing reviewer
+ *  (#10478). A title is the fallback for a row saved without tags. Readers: child-health (isSentinel, roleLiveness), status-board roleOf. */
+export const SENTINEL_RE = /\bapex:task-pr-sentinel|\bpr[- ]sentinel\b/i;
+export const REVIEWER_RE = /\bapex:task-pr-review(?:-ship|er-\d+)\b|(?<![-:])\bpr[- ]reviewer\b/i;
+/** "Sentinel", "Reviewer" or null for a list_sessions row: its launch tags when it has an `apex:` tag (a worker on an
+ *  issue ABOUT the sentinel, titled so, is no sentinel), else its title. Pure. */
+export function fleetRole(row) {
+  const tags = (row?.tags || []).join(" "), title = String(row?.title || "");
+  for (const t of /\bapex:/.test(tags) ? [tags] : [title]) {
+    if (SENTINEL_RE.test(t)) return "Sentinel";
+    if (REVIEWER_RE.test(t)) return "Reviewer";
+  }
+  return null;
+}
+
 const FENCE_RE = /^[ \t]*```orchestrator[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/gm;
 const KEYS = Object.freeze(["session", "account", "env-role", "triggers", "at"]);
 /** The platform's lineage cap: a session at depth 8 cannot create_session, create_trigger or send_later (#8019
@@ -95,9 +112,10 @@ const SESSION_TOKEN_RE = /\bsession_[A-Za-z0-9]+\b/;
  *      session: session_…        account: <tag>        env-role: orchestrator
  *      triggers: trig_…, trig_…  at: <ISO UTC>
  *  and optionally `lineage: <n>/8` (the session's depth in its create_session chain), `watch: #n, #m` (the PRs the
- *  predecessor was subscribed to and handed to the sentinel) and `predecessor: session_…`. A parenthesised note after
+ *  predecessor was subscribed to and handed to the sentinel), `predecessor: session_…`, and `sentinel: session_…` /
+ *  `reviewer: session_…` (the live PR sentinel and PR reviewer; a worker resolves `brief.mjs send sentinel` from it). A parenthesised note after
  *  a trigger id and words after the env role are ignored (the blocks of 2026-12-01 carry both).
- *  Returns { blocks: [{ session, account, envRole, triggers, at, lineage, watch, predecessor, index }], problems }; a
+ *  Returns { blocks: [{ session, account, envRole, triggers, at, lineage, watch, predecessor, sentinel, reviewer, index }], problems }; a
  *  block with a problem is still listed (its problem names its index). Pure. */
 export function parseOrchestratorBlocks(texts, roles = null) {
   const blocks = [], problems = [];
@@ -114,7 +132,10 @@ export function parseOrchestratorBlocks(texts, roles = null) {
         triggers: /^none\b/i.test(kv.triggers || "") ? [] : (kv.triggers || "").replace(/\([^)]*\)/g, " ").split(/[,\s]+/).filter(Boolean), at: kv.at || "",
         lineage: lin ? { depth: Number(lin[1]), cap: Number(lin[2]) } : null,
         watch: [...String(kv.watch || "").matchAll(/#(\d+)/g)].map((x) => Number(x[1])),
-        predecessor: (SESSION_TOKEN_RE.exec(kv.predecessor || "") || [""])[0], index };
+        predecessor: (SESSION_TOKEN_RE.exec(kv.predecessor || "") || [""])[0],
+        index };
+      // `sentinel:` / `reviewer:` only when the block names one, so a block without them keeps its old shape.
+      for (const k of ["sentinel", "reviewer"]) { const id = (SESSION_TOKEN_RE.exec(kv[k] || "") || [""])[0]; if (id) b[k] = id; }
       const bad = (why) => problems.push(`block ${index}: ${why}`);
       for (const k of KEYS) if (!(k in kv)) bad(`missing ${k}:`);
       if (b.session && !SESSION_RE.test(b.session)) bad(`session "${b.session}" is not a session_… id`);

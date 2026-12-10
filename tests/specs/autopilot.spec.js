@@ -128,7 +128,7 @@ function runLap(page, settings, opts = {}) {
       vThold = Math.min(vT, vThold + 30 * dt);
       vT = vThold;
       // ---- pure-pursuit toward the centreline. The centreline L ahead is
-      // displaced laterally ~k*L^2/2 (k>0 = right); aim there, null bearing + heading.
+      // displaced laterally ~k*L^2/2 (k>0 = left); aim there, null bearing + heading.
       const L = Math.max(8, Math.min(38, p.speed * 0.6));
       const latTarget = kSteer * L * L * 0.5;
       let steer = Kp * (Math.atan2(latTarget - p.x, L) - p.angle);

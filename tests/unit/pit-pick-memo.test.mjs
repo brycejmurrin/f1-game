@@ -208,11 +208,13 @@ const PIN_KEYS = [
   "setPinnedStops", "twoCompoundApplies", "compoundDue", "laneEdge", "laneCentre", "laneDrive", "laneUniform",
   "boxUniform", "laneX", "inLaneLat", "inBoxLat", "boxSquare", "boxThroughFor",
 ];
+// #10400: compound_c3's life fell 0.92 -> 0.80 (it outlasted slick_track while
+// gripping harder), so its four long-life picks went to endurance_tyre (1.00).
 const PIN_PICKS =
-  "endurance_tyre*24,soft*2,sprint_soft,hypersoft*3,compound_c3,soft,compound_c4,hypersoft,compound_c4," +
+  "endurance_tyre*24,soft*2,sprint_soft,hypersoft*3,endurance_tyre,soft,compound_c4,hypersoft,compound_c4," +
   "hypersoft,soft*2,sprint_soft,hypersoft*3,soft*2,sprint_soft,hypersoft*3,endurance_tyre,soft," +
-  "sprint_soft,hypersoft*3,compound_c3,soft,compound_c4,hypersoft,compound_c4,hypersoft,compound_c3," +
-  "soft,sprint_soft,hypersoft*3,compound_c3,soft,sprint_soft,hypersoft*3,wet_full*72,intermediate*72";
+  "sprint_soft,hypersoft*3,endurance_tyre,soft,compound_c4,hypersoft,compound_c4,hypersoft,endurance_tyre," +
+  "soft,sprint_soft,hypersoft*3,endurance_tyre,soft,sprint_soft,hypersoft*3,wet_full*72,intermediate*72";
 const PIN_OWNED_PICK = "endurance_tyre";
 const PIN_OWNED_WET = "wet";
 const PIN_OWNED_CHOICES = ["soft", "endurance_tyre", "wet"];

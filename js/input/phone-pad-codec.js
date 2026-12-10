@@ -134,11 +134,6 @@ const PhonePadCodec = (function () {
     else if (grip) fields.push(grip);
     return JSON.stringify(fields);
   }
-  function decodeHud(text) {
-    let a;
-    try { a = JSON.parse(typeof text === "string" ? text : ""); } catch (e) { return null; }
-    return hudOf(a);
-  }
   // The parsed half, so the session's STATE handler parses each packet once (audit4 UB5).
   function hudOf(a) {
     if (!Array.isArray(a) || a.length < 14 || a.length > 17 || a[0] !== "H") return null;
@@ -280,7 +275,7 @@ const PhonePadCodec = (function () {
   return {
     pairFailReason,
     PROTO, EVENTS, NAV_REPEAT, HELD, DASH, CAM_MENU_HOLD_MS, num, round2, hudOf, encodeAck, ackOf,
-    encodeSample, decodeSample, encodeHud, decodeHud, encodeEvent, encodeHaptic, encodeHello, encodeSuspend, decodeEvent, makePeerId,
+    encodeSample, decodeSample, encodeHud, encodeEvent, encodeHaptic, encodeHello, encodeSuspend, decodeEvent, makePeerId,
     EDGE_MAX_AGE_MS, NAV_MAX_AGE_MS,
     teamHex, fmtLap, padUrl, codeFromUrl, pairingFromUrl,
   };

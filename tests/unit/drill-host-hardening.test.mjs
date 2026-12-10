@@ -139,3 +139,52 @@ test("#8338: LearnDoor delegates registration to DrillRegistry.ensureDefined onl
   assert.equal(/globalThis\.UndercutDrill/.test(reg), true, "pit-duel descriptors register only through ensureDefined");
   assert.equal(/DrillRegistry\.registryHostBusy/.test(src("js/learn-drills/thumb-drill.js")), true);
 });
+
+// #10220: three throw paths in the drill hosts.
+const TSETUP = { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "calm" };
+function registryHost(defs) {
+  const { ctx } = load(["js/learn-drills/registry.js"], { MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} } });
+  for (const d of defs) ctx.DrillRegistry.define({ lesson: d.id, setup: TSETUP, begin: () => true, score() {}, ...d });
+  const { G } = makeG({ raceDirtyAir: "x" });
+  return { G, host: ctx.DrillRegistry.create(G, { retry() {}, setDirtyAir() {}, reopenLesson() {} }) };
+}
+
+test("#10220 L1: a throwing restore still clears the drill, so a second launch() succeeds", () => {
+  let undos = 0;
+  const { G, host } = registryHost([{ id: "t", stage: () => () => { undos++; throw new Error("undo"); } }]);
+  assert.equal(host.launch("t"), true);
+  assert.throws(() => host.end("quit"), /undo/);
+  assert.equal(undos, 1);
+  G.state = "menu";
+  assert.equal(host.launch("t"), true, "no 'ANOTHER DRILL IS STILL RUNNING' wedge");
+});
+
+test("#10220 L2: a throwing guide() makes launch() return false, not throw", () => {
+  const { host } = registryHost([{ id: "g", guide() { throw new Error("guide"); } }, { id: "t" }]);
+  assert.equal(host.launch("g"), false);
+  assert.equal(host.launch("t"), true, "nothing was left running");
+});
+
+test("#10220 L6: the undercut stage undo cancels the sim even when releaseWheel throws", () => {
+  const defs = [];
+  let cancels = 0, unfrozen = 0;
+  const sim = { capture: () => ({}), ready: () => new Promise(() => {}), cancel: () => { cancels++; } };
+  const { ctx } = load(["js/learn-drills/undercut.js"], { DrillRegistry: { define: d => defs.push(d) },
+    // stageRealWear: G is already on real wear, so the shared helper (#10293) has nothing to stage or undo.
+    SimDrill: { create: () => sim, hide() {}, panel() {}, stageRealWear: () => () => {} } });
+  vm.runInContext("this.UndercutDrill = UndercutDrill", ctx);
+  ctx.UndercutDrill.define();
+  const d = defs[0];
+  const store = { get: (k, f) => f, set() {}, rawDel() {} };
+  const G = { state: "count", track: {}, cars: [{}, {}, {}, {}], tyres: { on: () => true }, coach: { captureWorld() {} },
+    goRolling: () => true, agentCtl: { freeze: v => { if (!v) unfrozen++; } }, raceTyreWear: "real", store };
+  G.player = G.cars[0];
+  const undo = d.stage(G);
+  assert.equal(d.begin(G, {}), true);
+  // releaseWheel's first read is r.wheel: a throwing getter on the VM's Object.prototype makes it throw.
+  vm.runInContext("Object.defineProperty(Object.prototype, 'wheel', { configurable: true, get() { throw new Error('wheel'); }, set() {} })", ctx);
+  try { assert.throws(() => undo(), /wheel/); }
+  finally { vm.runInContext("delete Object.prototype.wheel", ctx); }
+  assert.equal(cancels, 1, "sim.cancel ran despite the throw");
+  assert.equal(unfrozen, 1, "the finally still unfroze the AI");
+});

@@ -132,6 +132,24 @@ const RaceControl = (function () {
   // up to 16.7 ms per lap otherwise, on the leaderboard and between two cars
   // crossing in the same step. A caller that did not advance the clock this
   // step (IncidentSim's takeover) omits it and gets the step-quantised time.
+  // GREEN LAPS (FIA 2026 A2.2.1: no points unless the leader completed two laps
+  // with no SC or VSC). The live instance publishes the flag here: neutralNow,
+  // and neutralSeq, bumped on each rise into isNeutral and on its reset(). The
+  // count is stamped on the CARS, because endRace resets race control before
+  // shortRun's readers run. A lap is green when it began and ended at the same
+  // seq with no flag out; a lap begun neutralised never is (_glSeq -1).
+  let neutralNow = false, neutralSeq = 0;
+  function noteLevel(level) {
+    const n = isNeutral(level);
+    if (n && !neutralNow) neutralSeq++;
+    neutralNow = n;
+  }
+  function stampGreen(c) {
+    c._glGot = c.lap > 1 && c._glSeq === neutralSeq && !neutralNow;
+    // undefined: a lap seeded mid-race, whose earlier laps are taken as green.
+    c.greenLaps = c.lap <= 1 ? 0 : c._glSeq === undefined ? c.lap - 2 : (c.greenLaps || 0) + (c._glGot ? 1 : 0);
+    c._glSeq = neutralNow ? -1 : neutralSeq;
+  }
   function lineTransition(c, oldS, newS, ds, total, lapsTarget, cars, raceT, dt) {
     if (!c || c.finished || !(total > 0)) return null;
     if (ds > 0 && oldS > total * 0.5 && newS < total * 0.5) {
@@ -147,6 +165,7 @@ const RaceControl = (function () {
       const recross = !!c._recross;
       c._recross = false;
       c.lap = (c.lap || 0) + 1;
+      stampGreen(c);
       // A red-flag restart rewinds the classification lap but burns another
       // physical lap. Backward line crossings do not refund fuel either.
       c.fuelLap = Math.max(c.fuelLap || 0, c.lap + (c.fuelRestartLaps || 0));
@@ -162,6 +181,10 @@ const RaceControl = (function () {
     if (ds < 0 && oldS < total * 0.5 && newS > total * 0.5) {
       if (!(c.lap > 0)) return { direction: -1, changed: false, lapDone: null, flagged: false };
       c.lap--;
+      // Undo the stamp: the recross re-judges the lap (a lap that was not green stays not).
+      if (c._glGot) c.greenLaps--;
+      else if (c._glSeq !== undefined) c._glSeq = -1;
+      c._glGot = false;
       c.lapTime = c._lapTimeAtLine != null ? c._lapTimeAtLine : c.lapTime;
       c._recross = true;
       return { direction: -1, changed: true, lapDone: null, flagged: false };
@@ -216,7 +239,9 @@ const RaceControl = (function () {
       : flagged ? (c.lap || 0) + 1 : (c.lap || 0));
     const done = (c) => (c.retired ? (c.lap || 0) - 1 : lapsAt(c) - 1);
     const ref = fin.length ? fin : run.length ? run : out.filter((c) => !c.dsq);
-    const winDone = ref.length ? Math.max(...ref.map((c) => c.lap || 0)) - 1 : 0;
+    // lapsAt, not c.lap: with the flag out (a DSQ'd sole flag-taker) the running
+    // leader completes one more lap at its flag, and so is the reference (#10304).
+    const winDone = ref.length ? Math.max(...ref.map(lapsAt)) - 1 : 0;
     const cut = Math.floor(0.9 * winDone);
     for (const c of cars) c.classified = !c.dsq && (winDone > 0 ? done(c) >= cut : !c.retired);
     const all = fin.concat(run, out);
@@ -226,14 +251,20 @@ const RaceControl = (function () {
   }
 
   // A RACE THAT NEVER SAW THE FLAG (the only human retired, or the time cap):
-  // `{ laps, of }` — laps the leader completed (non-DSQ if all retired) of the scheduled distance — for
+  // `{ laps, greenLaps, of }` — laps the leader completed (non-DSQ if all retired), those under green, of the scheduled distance — for
   // the shortened-race points scale (SeasonCal.payTable); null once any car
   // took the chequered flag, which is a completed race whatever came after.
   function shortRun(cars, lapsTarget) {
     if (!(lapsTarget > 0) || !cars || cars.some((c) => c.finished && !c.retired)) return null;
     const live = cars.filter((c) => !c.retired);
     const ref = live.length ? live : cars.filter((c) => !c.dsq);
-    return { laps: ref.length ? Math.max(0, Math.max(...ref.map((c) => c.lap || 0)) - 1) : 0, of: lapsTarget };
+    // The leader by laps, then progress: callers pass cars, the order or G.cars.
+    let lead = null;
+    for (const c of ref) if (!lead || (c.lap || 0) > (lead.lap || 0) ||
+      ((c.lap || 0) === (lead.lap || 0) && (c.prog || 0) > (lead.prog || 0))) lead = c;
+    const laps = lead ? Math.max(0, (lead.lap || 0) - 1) : 0;
+    // greenLaps only once the leader is stamped (lineTransition), else { laps, of } as before.
+    return lead && lead.greenLaps != null ? { laps, greenLaps: Math.min(laps, lead.greenLaps), of: lapsTarget } : { laps, of: lapsTarget };
   }
 
   // THE FLAG VOCABULARY (#7930 m5, #7506 phase 5): a level is an integer 0..4,
@@ -379,8 +410,8 @@ const RaceControl = (function () {
       // rolling in mid-race is neutralised until it eases back to rain, capped
       // at SC_ROLL_S). null = no storm now.
       stormSince: null, stormAtStart: false, stormLastT: 0,
-      // #8171: easing cue waits until the aggregate level leaves the safety car.
-      // wxR is a cue owed once the storm hold has let go.
+      // #8171/#10304: the storm's "SC IN THIS LAP" cue. > 0: cued, the hold's
+      // release time; -1: owed to a SC another holder still carries; 0: none.
       wxR: 0,
       // Last state broadcast to a guest, so only CHANGES are sent. Cleared on a
       // reset, or the next race's first flag looks like a repeat and is never sent.
@@ -404,13 +435,14 @@ const RaceControl = (function () {
     function episode(level) {
       if (level > st.flagPeak) { st.flagPeak = level; st.flagAgeT = 0; }
     }
-    // LEVEL.SC is the level the storm's easing cue (st.wxR) waits to leave.
+    // LEVEL.SC is the level the storm's easing cue (st.wxR) precedes (#10304).
     const SC = LEVEL.SC;
     const savedCaution = port.readCaution();
     let enabled = !(savedCaution === false || savedCaution === 0 || savedCaution === "0");
 
     function reset() {
       st = blankState();
+      neutralNow = false; neutralSeq = 0;   // fixed, not ++: a replay must stamp the same _glSeq (CarFields clears it on newRace)
       if (port.stoppedReset) port.stoppedReset();
     }
     // The whole race-control state, copied (#7397 P3). load() takes a copy
@@ -429,6 +461,7 @@ const RaceControl = (function () {
     // and the Overtake hold when a Safety Car (3) or red flag (4) ends.
     function flag(prev, next) {
       logFlag(prev, next);
+      noteLevel(next);
       if (prev >= LEVEL.SC && next < LEVEL.SC) {
         const lap = port.leaderLap;
         st.otHoldLap = lap === null ? null : (lap | 0);
@@ -514,9 +547,11 @@ const RaceControl = (function () {
       if ((port.state !== "race" && !(st.replayOwned && port.state === "count")) || port.timeTrial || port.session === "quali") {
         if (st.caution.level !== LEVEL.GREEN || st.capHoldT || st.replayOwned) reset();
         st.lowGripNoted = false;
+        noteLevel(LEVEL.GREEN);
         return;
       }
       if (st.replayOwned) return;   // WATCH owns the whole flag snapshot, including GREEN and RED
+      noteLevel(st.caution.level);   // every peer, before the ownership gate (a guest's applied flag)
       // The LOW GRIP note, once a race, on every peer (it is read off the
       // shared weather, not the flag): the one place the player is told why the
       // Overtake button went dead in the wet. Retried until the banner takes it.
@@ -726,25 +761,28 @@ const RaceControl = (function () {
       const t = typeof port.raceT === "number" && Number.isFinite(port.raceT) ? port.raceT : 0;
       // A practice rewind (driving-coach restoreWorld) sets raceT back: carry the storm's start with it, or the
       // window measures t - stormSince across the jump and the SC stays out for the rewound span again (R2).
-      if (st.stormSince != null && t < st.stormLastT - 0.5) st.stormSince -= st.stormLastT - t;
+      if (t < st.stormLastT - 0.5) {
+        const b = st.stormLastT - t;
+        if (st.stormSince != null) st.stormSince -= b;
+        if (st.wxR > 0) st.wxR -= b;   // a pending release rides the rewind too
+      }
       st.stormLastT = t;
       const storm = S && S.is(port.raceWeather);
-      // rehold() is the hold rule (#6628): an owned storm hold steps down now.
-      // A hazard or script hold that still carries the SC leaves the level, and
-      // this cue follows that result on the tick the level actually leaves it.
-      let fire = st.wxR && st.caution.level < SC;
+      // #10304: the cue goes out while the SC is still out, BEFORE the level
+      // drops. st.wxR > 0 is the release time of a cued storm hold; -1 is a cue
+      // owed to a SC a hazard or script hold still carries (#8171), paid on the
+      // tick that holder lets the level go. An ease (not known ahead) holds a
+      // carried SC 0.5 s past its cue; a window end (known) is cued 15 s ahead.
+      if (st.wxR < 0 && st.caution.level < SC) wxCue(0);
       if (!storm) {
         if (st.stormSince != null) Log.info("race", "storm eased raceT=" + t.toFixed(1));
         st.stormSince = null;
         if (st.wxHeld) {
-          const b = st.caution.level;
-          st.wxHeld = 0; rehold();
-          fire = st.caution.level < b && st.caution.level < SC;
-          st.wxR = !fire && st.caution.level >= SC ? 1 : 0;
+          if (!(st.wxR > 0) && wxCarries()) wxCue(t + 0.5);
+          if (!(st.wxR > 0) || t >= st.wxR) wxRelease();
         }
+        return;
       }
-      if (fire) { st.wxR = 0; port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); }
-      if (!storm) return;
       if (st.stormSince == null) {
         st.stormSince = t; st.stormAtStart = t < 2;
         st.wxHeld = LEVEL.SC; st.wxR = 0; rehold();
@@ -752,11 +790,19 @@ const RaceControl = (function () {
         port.announce(st.stormAtStart ? "STORM — START BEHIND THE SAFETY CAR" : "STORM — SAFETY CAR DEPLOYED", 3, "warning");
         return;
       }
-      if (st.wxHeld && t - st.stormSince >= (st.stormAtStart ? S.SC_START_S : S.SC_ROLL_S)) {
-        st.wxHeld = 0; rehold();
+      const end = st.stormSince + (st.stormAtStart ? S.SC_START_S : S.SC_ROLL_S);
+      if (st.wxHeld && !(st.wxR > 0) && t >= end - 15 && wxCarries()) wxCue(end);
+      if (st.wxHeld && t >= end) {
+        wxRelease();
         Log.info("race", "storm SC in (visibility window over) raceT=" + t.toFixed(1));
       }
     }
+    // Would letting the storm hold go bring the SC in? rehold()'s step-down
+    // rule for the storm holder: an owned storm SC no script hold carries.
+    const wxCarries = () => st.holdOwned && st.wxHeld >= SC && st.caution.level === SC && st.scriptHeld < SC;
+    function wxCue(r) { st.wxR = r; port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); }
+    // Drop the storm hold. Uncued while another holder keeps the SC: owe the cue (-1).
+    function wxRelease() { const owe = !(st.wxR > 0); st.wxHeld = 0; rehold(); st.wxR = owe && st.caution.level >= SC ? -1 : 0; }
 
     // The one-shot restart request at the end of a red-flag procedure.
     function takeRestart() { const r = st.restartWanted; st.restartWanted = false; return r; }
@@ -771,10 +817,15 @@ const RaceControl = (function () {
     // game.js redFlagRestart rewound the leader's lap: a pending hold follows it.
     function rewound() { if (st.otHoldLap != null) st.otHoldLap -= 1; }
 
-    // OVERTAKE (Art. B7.2.2): enabled once the leader has crossed the Line after
-    // the start (b), disabled only by the SAFETY CAR or a red flag (c) — a local
-    // yellow or a VSC does not take it away — and held off after either until
-    // the leader's next crossing (otHoldLap, set in flag()).
+    // OVERTAKE (Art. B7.2.2, Issue 09): disabled before the start or resumption
+    // of a race and enabled once the leader has crossed the Detection Line for
+    // the first time after it (b); disabled while the SAFETY CAR is deployed and
+    // enabled after all cars have crossed the Control Line once it has entered
+    // the pit entry (c). A local yellow or a VSC does not take it away. THE
+    // GAME'S SIMPLIFICATION: the timing line stands in for both lines — the
+    // start enables it once the leader is past lap 1, and both holds (a red
+    // flag's resumption and the safety car) end at the leader's next crossing
+    // (otHoldLap, set in flag()).
     // LOW GRIP (B7.1.2(b) / B7.2.2(d)): the conditions call for treaded tyres.
     // Overtake is off and active aero only partial (game.js aeroWetK). Read
     // live, so a weather arc that dries the track hands both back.
@@ -865,7 +916,7 @@ const RaceControl = (function () {
   // of a car on track, by level. `cap` is the speed cap as a fraction of vTop
   // (0 = none); `queue` caps through scQueueFrac's SC train instead; `hold` keeps
   // an AI in its place behind the car ahead (holdCap). game.js updateCar reads it.
-  // Per level GREEN, YELLOW (local, no cap), VSC (the delta pace), SC (the queue), RED (walking pace: every fade stays finite).
+  // Per level GREEN, YELLOW (local, no cap), VSC (a flat 0.6·vTop() cap, no delta: docs/PHYSICS.md), SC (the queue), RED (walking pace: every fade stays finite).
   const rule = (cap, queue, hold) => Object.freeze({ cap, queue, hold });
   const CAR_RULE = Object.freeze([rule(0, false, false), rule(0, false, false), rule(0.6, false, true), rule(0, true, true), rule(0.02, false, false)]);
   function carRule(level) { return CAR_RULE[level] || CAR_RULE[LEVEL.GREEN]; }

@@ -36,6 +36,11 @@
       "presentation": "shared-levels",
       "preserve": "Literal argv, no command-argument persistence, no implicit timeout, child cancellation ownership, separate stream retention, --read cursor/limits, full-mode compatibility."
     },
+    "tools/agent/build-f1-dev-tools.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c4"
+    },
     "tools/agent/inbox-store.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -60,6 +65,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Child stdio choice and original exit/signal, timeout and cleanup outcomes."
+    },
+    "tools/android/check-firetv.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c1"
     },
     "tools/assets/gltf-check.mjs": {
       "action": "keep-native",
@@ -1140,6 +1150,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "train number, outcome and close reason, every car with its head, the CI tally, the gate state and description, each screen/build job's = merge-train lines; exit 3 when it cannot judge"
+    },
+    "tools/ci/sentinel-reconcile.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One PR line per number in the order asked (argv, then --watch-file): head, state, labels, ci=<verdict word>, merged=<ISO|no>; an unreadable PR keeps its line and exit 3; --json rows"
     },
     "tools/ci/pr-line.mjs": {
       "action": "keep-native",

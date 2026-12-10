@@ -51,6 +51,7 @@ Bounded agent-output helpers: private artifact retention, subprocess ownership, 
 
 | Tool | Does | Suggested skill |
 |---|---|---|
+| **agent/build-f1-dev-tools.mjs** | Build the Codex F1 Dev Tools package from base + overlay; --check verifies it, --pull takes Codex edits back. | — |
 | **agent/inbox-store.mjs** | Rebuildable SQLite projection of GitHub thread comments; bounded inbox queries and atomic refreshes. | — |
 | **agent/inbox.mjs** | Read GitHub thread comments into a rebuildable SQLite inbox; bounded sync, list, get and status JSON. | steward |
 | **agent/message.mjs** | Validate and encode untrusted versioned GitHub agent-message envelopes. | — |
@@ -194,6 +195,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/ready-gate.mjs** | Pre-flip gate: open draft, Plan closed, Structural guards or the local tooling-fast stamp green on the tip, memory ok. | steward |
 | **ci/remote-group.mjs** | One test:* browser group on 4 llvmpipe runners (browser-group.yml), time-packed shards; line per shard, then `= group`. | check-changes |
 | **ci/run-group.mjs** | Runs every node `npm run test:<group>` from tests/groups.json; `--skip-tf` drops what the guards shards ran. | — |
+| **ci/sentinel-reconcile.mjs** | PR sentinel reconcile: one line per PR (head, state, labels, CI verdict, merged_at) from one pull GET + ci-watch. | dispatcher |
 | **ci/session-status.mjs** | Prints the branch's handoff block (sessions, commits, dirty/unpushed, verdicts, live run); `--pr` adds live PR state. | check-changes |
 | **ci/session-transcript.mjs** | Digest saved `list_events` pages into a timeline: prompts, replies, commands, MCP calls, subagents, errors. | steward |
 | **ci/ship-pr.mjs** | Runs ready-gate on a draft PR; on a pass prints the two `gh api` REST calls that land it, or makes them (--apply). | ship |
@@ -273,7 +275,7 @@ Static guards over the source — a red exit here is a defect, not a report.
 | **check/track-oracle.mjs** | Golden track-query grid (VM): Tracks.sample/banking/onKerb/wallAt/inPitLane as raw doubles for the apex-26 port gate. | agent-view |
 | **check/tree-counts.mjs** | Counts behind the `tree` ratchets: CSS classes/spacing/colour, shell nodes, bare catches, waits, sleeps. `--offenders`. | — |
 | **check/trim-comments.mjs** | Strips dividers, closed banners and loc pointers; `--headers` shortens headers; `--narrative` needs explicit paths. | slim-bloat |
-| **check/twin-fidelity.mjs** | Prove a VM twin catches what the browser copy catches — by breaking the | — |
+| **check/twin-fidelity.mjs** | Mutation gate: each tests/data/mutants.json row must redden its declared tests (weekly: twin-fidelity-weekly.yml). | — |
 | **check/vm-portable.mjs** | Which specs `tests/helpers/vm-page.js` could run under `node --test`: per-spec blocking calls + a portable count. | — |
 | **check/vstd-lint.mjs** | REPORT, not a gate: lists every `.speed`-vs-literal comparison, always exits 0. The gate is tests/unit/vstd-invariant. | tune-physics |
 | **check/workflow-lint.mjs** | actionlint + zizmor over .github/workflows, offline; skips LOUDLY (fails under --require) without the binary. | check-changes |
@@ -486,7 +488,7 @@ Circuit geometry and scenery: the build guard, the baseline-gated audits, the su
 | **track/footprint-rejected.cjs** | Shrink-only ratchet on modelGroups whose emitted footprint is rejected every build (non-pit "footprint rejected"). | scenery-dress |
 | **track/footprint-support.cjs** | Library, no CLI: full-footprint support checks for box masses (exact vertical contacts, review shot jobs). | scenery-dress |
 | **track/graph-parity.cjs** | Scene-graph migration gate: builds every circuit twice (baseline ref vs tree) and diffs prop geometry vertex for vertex. | scenery-dress |
-| **track/ground-audit.cjs** | Buried/unsupported/coplanar gates plus advisory partial-footprint warnings; `--why --json`, `--shots jobs.json`. | scenery-dress |
+| **track/ground-audit.cjs** | Buried/unsupported/coplanar gates by count and named prop id, advisory footprint warnings; `--why --json`, `--shots`. | scenery-dress |
 | **track/import-circuit-path.mjs** | Projects a `bacinger/f1-circuits` GeoJSON feature into a circuit def's `path`; `--self-check` diffs committed traces. | new-track |
 | **track/kerb-inventory.cjs** | Every red/white kerb-looking element per circuit: drawn where, onKerb or grass, walled or not (#7703). | scenery-dress |
 | **track/line-audit.mjs** | Audits the baked racing line on real circuits: slope, clamp time, corner-time / lap-time gains, tighter corners. | agent-view |
@@ -503,7 +505,7 @@ Circuit geometry and scenery: the build guard, the baseline-gated audits, the su
 | **track/survey-gallery-page.cjs** | Offline circuit gallery: pre-rendered captures, native circuit navigation and recipe downloads. | — |
 | **track/survey-track.mjs** | One-command circuit survey: aerial/orbit/driver-eye shots per spot plus a flagged ground-profile probe; `--oblique`. | survey-track |
 | **track/surveyor-scope.mjs** | Hand-back scope check: lists files a track-surveyor branch changed outside its circuit pair (exit 1 if any). | survey-track |
-| **track/track-accuracy-validator.mjs** | Shape-error maths (`MAX_SHAPE_ERROR`, `signedArea`, …) shared by the circuit-accuracy tests. | new-track |
+| **track/track-accuracy-validator.mjs** | Shape-error maths (per-circuit `shapeBound`, global fallback, `signedArea`, …) for the circuit-accuracy tests. | new-track |
 | **track/track-model-usage.cjs** | Browser-free track VM report of packed model lookups, recorded placements, and declared asset metadata. | scenery-dress |
 | **track/track-verts.cjs** | Per-circuit vertex + model-diagnostics dump for exact before/after diffing (`--diff before.json`). | agent-view |
 | **track/tumftm-import.mjs** | Converts TUMFTM racetrack-database CSV centrelines into track-designer apex26.track envelopes (LGPL-attributed). | new-track |
@@ -754,6 +756,14 @@ Electron desktop packaging: stage the Pages allow-list into a site folder the sh
 | **desktop/stage-files.mjs** | Shared allow-list of runtime files/dirs staged for Pages and Electron packaging. | check-changes |
 | **desktop/stage.mjs** | Stage the deployable site folder (Pages / Electron) from the shared allow-list; optional content-hash stamp. | check-changes |
 
+### `tools/android/`
+
+The Fire TV APK wrapper (apps/firetv/): the TV-contract check android-tv.yml runs before Gradle.
+
+| Tool | Does | Suggested skill |
+|---|---|---|
+| **android/check-firetv.mjs** | Check the Fire TV wrapper (apps/firetv/): LEANBACK launcher, 320x180 banner, no touchscreen, landscape, live URL. | check-changes |
+
 ### `tools/hooks/`
 
 Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-only Bash, the surveyor's and the reviewer's write scopes.
@@ -852,7 +862,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/status-board.mjs** | Orchestrator status page: one HTML board of open PRs, changes to try, live sessions and what to launch now. |
 | **ci/test-bg.mjs** | Runs ONE browser spec in the BACKGROUND under a one-run lock and a loadavg gate; `--status`, `--wait`, `--stop`. |
 | **ci/test-coverage-audit.mjs** | Coverage guard (`npm run test:audit`): every spec / unit file must be reachable from a topical `test:<group>` script. |
-| **ci/test-honesty.mjs** | Finds tests that pass by not testing: unexplained skip/fixme/todo, empty bodies, an early bare return before any assert. |
+| **ci/test-honesty.mjs** | Finds tests that pass by not testing: unexplained skip/todo, a focused .only, empty bodies, an early bare return. |
 | **ci/test-observed.mjs** | Which tests have I never seen run? Declared spec titles (espree) vs every title any `artifacts/logs/` run reported. |
 | **ci/tooling-fast-select.mjs** | tooling-fast's `--changed` selection: selectToolingFastChanged, selectSyncMerge, guardsScope, the pin index. |
 | **ci/tooling-fast.mjs** | Structural floor or `--changed` edit loop, `--jobs=N`; `--bg` detaches, prints a waiter; `--last` re-reads; exports it. |

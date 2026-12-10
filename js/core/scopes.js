@@ -1,10 +1,11 @@
 /* Apex 26 — Scopes: WHEN a lifecycle transition clears what (#6920 U2.1, #6949).
  *
  * WHY. Each race transition in game.js used to carry its own hand-written reset
- * list, and the lists differ ON PURPOSE: endRace clears race control only (a full
- * clear at the chequered flag would sweep the debris and hand IncidentSim's
- * takeovers back), a red-flag restart never resets race control (the flag machine
- * continues through raceCtl.rewound()), and a mid-quali quit hands takeovers back
+ * list, and the lists differ ON PURPOSE: endRace clears race control and hands
+ * IncidentSim's takeovers back but keeps the debris (a full clear at the
+ * chequered flag would sweep it; #7077 K7), a red-flag restart never resets race
+ * control (the flag machine continues through raceCtl.rewound()), and a mid-quali
+ * quit hands takeovers back
  * BEFORE the field swap. Here a module registers its clear once, with the
  * transitions (`why`s) it answers, and each site names its transition.
  *

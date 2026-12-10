@@ -37,7 +37,12 @@
 // adopter writes its lease (`owner: <host>:<session> until <ISO>`, skill steward §Lane 3). An unreadable PR or
 // incomplete adoption history stops the ship attempt.
 //
-//   node tools/ci/ship-pr.mjs --pr <n> [--apply --unsubscribed [--handoff]] [--repo owner/name]
+// --review "blockers=N nits=M agents=K" (#10558) writes the one fixed line `review: REVIEW <sha7> blockers=N nits=M
+// agents=K` into the Hand-off block, on the live head: alone it runs no gate and flips nothing (owner-only, one
+// expected-body PATCH, read back); with --apply --handoff it joins the hand-off PATCH. reviewCovers() is the reader:
+// a REVIEW on the current head with 0 blockers means the PR reviewer ships without a second subagent review.
+//
+//   node tools/ci/ship-pr.mjs --pr <n> [--review "blockers=N nits=M agents=K"] [--apply --unsubscribed [--handoff]] [--repo owner/name]
 //
 // Exit: ready-gate's own (0 pass, 1 refused, 3 no token / API error); closing-refs, the lease and --apply's owner check refuse with 1,
 // closing-refs cannot judge with 3; --apply exits 3 when the flip or the label write fails.
@@ -56,7 +61,7 @@ import { sessionOwner } from "./lib/write-guard.mjs";
 import { applyOps, openItems } from "./gh-body.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const USAGE = "usage: node tools/ci/ship-pr.mjs --pr <n> [--apply --unsubscribed [--handoff]] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the two `gh api` calls that land it, or with --apply makes them (flip ready, add `land`).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.";
+const USAGE = "usage: node tools/ci/ship-pr.mjs --pr <n> [--review \"blockers=N nits=M agents=K\"] [--apply --unsubscribed [--handoff]] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the two `gh api` calls that land it, or with --apply makes them (flip ready, add `land`).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.\n  --review \"blockers=N nits=M agents=K\": write `review: REVIEW <sha7> …` into the Hand-off on the live head (alone: no gate, owner-only; with --apply --handoff: in its PATCH).";
 
 /** The lease key of an owner token; `claude-code-cloud:` is the Claude cloud host too (#9570 row 1, E8). Pure. */
 export const leaseOwnerKey = (owner) => leaseKey(String(owner ?? "").replace(/(^|\s)claude-code-cloud:/i, "$1cloud:"));
@@ -67,10 +72,15 @@ export const HANDOFF_LEASE = "4h";
 /** The --handoff edit of a landed PR's body: { body, changes, ops } through gh-body's applyOps (one PATCH), or
  *  { error }. Ticks an open `land:` item, writes `owner: landing <me> until now+4h` unless a live landing lease of
  *  `me` stands, and `head: <head8>`. An unchanged body means a re-run: nothing to write. Pure. */
-export function handoffEdit(body, { me, head, now }) {
+export function handoffEdit(body, { me, head, now, review = null }) {
   const sha8 = String(head || "").slice(0, 8);
   if (!/^[0-9a-f]{8}$/i.test(sha8)) return { error: `no head sha (${JSON.stringify(head)})` };
   const ops = [];
+  if (review != null) {
+    const r = reviewLine(review, head);
+    if (r.error) return { error: r.error };
+    if (handoffField(body, "review") !== r.line) ops.push({ flag: "--review", op: "set", value: `review: ${r.line}` });
+  }
   const land = openItems(body).filter((x) => LAND_ITEM.test(x.text));
   if (land.length === 1) ops.push({ flag: "--tick", op: "tick", value: land[0].text, extra: { evidence: `${sha8}: land requested` } });
   const { owner, until } = handoffLease(body);
@@ -80,6 +90,41 @@ export function handoffEdit(body, { me, head, now }) {
   if (!ops.length) return { body, changes: [], ops };
   const res = applyOps(body, ops, { now });
   return res.error ? { error: `${res.at}: ${res.error}` } : { ...res, ops };
+}
+
+/** The --review spec: exactly `blockers=N nits=M agents=K`, small integers. */
+export const REVIEW_SPEC = /^blockers=(\d{1,3}) nits=(\d{1,3}) agents=(\d{1,2})$/;
+/** The Hand-off `review:` value: the one fixed REVIEW line (#10558). */
+const REVIEW_FIELD = /^REVIEW ([0-9a-f]{7}) blockers=(\d{1,3}) nits=(\d{1,3}) agents=(\d{1,2})$/i;
+
+/** `REVIEW <sha7> blockers=N nits=M agents=K` from a --review spec and the head it judged, or { error }. Pure. */
+export function reviewLine(spec, head) {
+  const m = REVIEW_SPEC.exec(String(spec ?? "").trim().replace(/\s+/g, " "));
+  if (!m) return { error: `--review wants exactly "blockers=N nits=M agents=K", got ${JSON.stringify(spec ?? null)}` };
+  const sha7 = String(head || "").slice(0, 7);
+  if (!/^[0-9a-f]{7}$/i.test(sha7)) return { error: `no head sha (${JSON.stringify(head)})` };
+  return { line: `REVIEW ${sha7.toLowerCase()} blockers=${+m[1]} nits=${+m[2]} agents=${+m[3]}` };
+}
+
+/** The body's Hand-off REVIEW line as { sha7, blockers, nits, agents }, or null (none or malformed). Pure. */
+export function handoffReview(body) {
+  const m = REVIEW_FIELD.exec(handoffField(body, "review") || "");
+  return m ? { sha7: m[1].toLowerCase(), blockers: +m[2], nits: +m[3], agents: +m[4] } : null;
+}
+
+/** True when the body's REVIEW line judged this exact head with 0 blockers: the reviewer ships it without a second
+ *  subagent review (dispatcher references/pr-reviewer.md §Candidates). Pure. */
+export function reviewCovers(body, head) {
+  const r = handoffReview(body);
+  return !!r && r.blockers === 0 && String(head || "").toLowerCase().startsWith(r.sha7);
+}
+
+/** The first send after --handoff (#10211 A1: a shipped PR went red at 07:22Z with nobody watching): `WATCH #n <sha8>`
+ *  straight to the live PR sentinel, so the PR is held before its owner lets go. No sentinel (`= brief no-sentinel`):
+ *  the owner re-subscribes and stays until the ready run concludes, then sends UNOWNED. Pure. */
+export function watchSend(pr, head) {
+  const head8 = String(head || "").slice(0, 8);
+  return `send: WATCH #${pr} ${head8}   (FIRST, to the session \`node tools/ci/brief.mjs send sentinel "WATCH #${pr} ${head8}"\` prints; \`= brief no-sentinel\` → subscribe_pr_activity on #${pr} again, stay until its ready run concludes, then send UNOWNED)`;
 }
 
 /** What the owner does by hand after --handoff: the UNOWNED line and each named `trig_…` check-in to delete. Pure. */
@@ -210,17 +255,41 @@ function checkLease(pr, p, getComments, log, { apply = false } = {}) {
 
 const patchBody = (n, body, expectedBody) => api(`pulls/${n}`, { method: "PATCH", body: { body }, expectedBody });
 
+/** --review alone (no gate, no flip): write the Hand-off `review: REVIEW <sha7> …` line on the live head in one
+ *  expected-body PATCH, owner-only like --apply, and read it back. */
+function writeReview(pr, spec, { getPr, patch, me, log }) {
+  const got = getPr(Number(pr));
+  const p = got.json;
+  if (got.error || !p || typeof p.body !== "string") { log(`ship --review could not read #${pr} (${got.error || "missing PR body"}). Nothing written.`); return 3; }
+  const refuse = applyOwnerRefusal(Number(pr), p.body, me).map((l) => l.replace(/^ship --apply refused/, "ship --review refused"));
+  if (refuse.length) { log(refuse[0]); return 1; }
+  const r = reviewLine(spec, p.head?.sha);
+  if (r.error) { log(`ship --review refused #${pr}: ${r.error}`); return 1; }
+  if (handoffField(p.body, "review") === r.line) { log(`ship --review: #${pr} already carries ${r.line} (no PATCH)`); return 0; }
+  const res = applyOps(p.body, [{ flag: "--review", op: "set", value: `review: ${r.line}` }]);
+  if (res.error) { log(`ship --review refused #${pr}: ${res.error}`); return 1; }
+  const w = patch(Number(pr), res.body, p.body);
+  const back = getPr(Number(pr)).json;
+  if (w?.error || back?.body !== res.body || back?.head?.sha !== p.head.sha) {
+    log(`ship --review: #${pr} PATCH unverified (${w?.error || "the saved body or head differs"}); re-run on the current head`);
+    return 3;
+  }
+  log(`ship --review: #${pr} Hand-off now carries ${r.line}`);
+  return 0;
+}
+
 /** --handoff after a landed apply: confirm authorization on both sides of the one expected-body PATCH. */
-function handoff(pr, { recheck, patch, head, me, now, log }) {
+function handoff(pr, { recheck, patch, head, me, now, log, review = null }) {
   const checked = recheck({ landing: true });
   if (checked.code) {
     log(`ship --handoff: #${pr} reached the land-label step, but the live PR could not be revalidated. No hand-off PATCH or send.`);
     return checked.code;
   }
   const cur = checked.pr.body;
-  const e = handoffEdit(cur, { me, head, now: now() });
+  const e = handoffEdit(cur, { me, head, now: now(), review });
   if (e.error) { log(`ship --handoff refused #${pr}: ${e.error}; land stands, nothing written`); return 1; }
-  if (e.body === cur) log(`ship --handoff: #${pr} hand-off already written (no PATCH)`);
+  // The WATCH send prints just above the verdict line, so the verdict and the UNOWNED tail keep their places.
+  if (e.body === cur) { log(watchSend(pr, head)); log(`ship --handoff: #${pr} hand-off already written (no PATCH)`); }
   else {
     const w = patch(Number(pr), e.body, cur);
     const back = recheck({ landing: true, expectedPlan: planHash(e.body) });
@@ -229,6 +298,7 @@ function handoff(pr, { recheck, patch, head, me, now, log }) {
       return back.code || 3;
     }
     for (const c of e.changes) { if (c.was !== null) log(`- ${c.was}`); log(`+ ${c.now}`); }
+    log(watchSend(pr, head));
     log(`ship --handoff: #${pr} hand-off written in one PATCH (${e.changes.length} line${e.changes.length === 1 ? "" : "s"})`);
   }
   handoffSends(pr, head, cur).forEach((l) => log(l));
@@ -262,6 +332,13 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   if (!/^\d{1,7}$/.test(pr || "")) { log(USAGE); return 1; }
   const doApply = argv.includes("--apply"), doHandoff = argv.includes("--handoff");
   if (doHandoff && !doApply) { log(`ship refused #${pr}: --handoff writes the landing hand-off after --apply; run --apply --unsubscribed --handoff`); return 1; }
+  const ri = argv.indexOf("--review"), review = ri >= 0 ? (argv[ri + 1] ?? "") : null;
+  if (review != null) {
+    const spec = reviewLine(review, "0".repeat(40));
+    if (spec.error) { log(`ship refused #${pr}: ${spec.error}`); return 1; }
+    if (doApply && !doHandoff) { log(`ship refused #${pr}: --review with --apply needs --handoff (one PATCH); or run --review alone before the ship`); return 1; }
+    if (!doApply) return writeReview(pr, review, { getPr, patch, me: sessionOwner(env), log });
+  }
   const j = argv.indexOf("--repo");
   // The gate (ready-gate, closing-refs) reads REPO from the protected github-api.mjs: a foreign --repo would only change
   // the printed calls while every check ran against this repository (#7505 R11), so refuse it.
@@ -330,7 +407,7 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
     };
     const checked = recheck();
     const landed = checked.code || apply(pr, checked.pr, { recheck, flip, label, log, handoffNext: doHandoff });
-    return landed || !doHandoff ? landed : handoff(pr, { recheck, patch, head, me, now, log });
+    return landed || !doHandoff ? landed : handoff(pr, { recheck, patch, head, me, now, log, review });
   }
   if (code !== 0 && doApply) log(`ship --apply: nothing flipped; you unsubscribed for the flip, so subscribe_pr_activity on #${pr} again before you end the turn`);
   if (code === 0) nextCalls(pr).forEach((l) => log(l));

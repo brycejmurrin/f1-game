@@ -101,6 +101,35 @@ test("featherBarrierEnds turns a 7.9 cliff into steps under 1.5 m (would fail be
   assert.ok(Math.abs((arr[10] - hw[10]) - 1.1) < 1e-5, `tight face raised to ${arr[10] - hw[10]}`);
 });
 
+test("featherBarrierEnds: engine copy (build-props.js) matches the tool copy on one cliff fixture", () => {
+  // build-props.js keeps a hand-synced copy ("Keep in lockstep with
+  // tools/track/barrier-jumps.cjs"); this pins the lockstep (#10154 m3).
+  const { buildContext } = require(path.join(ROOT, "tools/lib/track-build-vm.cjs"));
+  const engine = buildContext().sandbox.TrackBuildProps.featherBarrierEnds;
+  assert.equal(typeof engine, "function", "engine featherBarrierEnds is exported");
+  const n = 48;
+  const hw = new Float32Array(n);
+  for (let i = 0; i < n; i++) hw[i] = 7 + (i % 5) * 0.3;
+  const base = new Float32Array(n);
+  for (let i = 0; i < n; i++) base[i] = hw[i] + 9;
+  base[10] = hw[10] + 1.1;                                       // drop then rise (one-node cliff)
+  for (let i = 30; i < 36; i++) base[i] = hw[i] + 2;             // a wider tight stretch
+  base[47] = hw[47] + 0.8;                                       // wraps across the seam
+  // Pit-keep stand-in: 28..30 hits the outer skip (k=29 protected); 7..8 sit
+  // inside the node-10 ramp, so the inner per-node skip must leave them alone.
+  const protect = (k) => (k >= 28 && k <= 30) || k === 7 || k === 8;
+  for (const [cliff, nodes, prot] of [[1.5, 5, null], [2, 3, protect], [null, null, protect]]) {
+    const a = Float32Array.from(base), b = Float32Array.from(base);
+    engine(a, hw, cliff, nodes, prot);
+    featherBarrierEnds(b, hw, { cliff: cliff == null ? undefined : cliff, nodes: nodes == null ? undefined : nodes, protect: prot });
+    assert.ok(a.some((v, i) => v !== base[i]), `fixture feathers something (cliff=${cliff})`);
+    // The copies order the ramp sum differently ((hw+oJ)+x vs hw+(oJ+x)): allow 1 ulp-ish.
+    for (let i = 0; i < n; i++)
+      assert.ok(Math.abs(a[i] - b[i]) < 1e-5, `copies diverge at ${i}: ${a[i]} vs ${b[i]} (cliff=${cliff}, nodes=${nodes}, protect=${!!prot})`);
+    if (prot) for (const k of [7, 8]) assert.equal(a[k], base[k], `protected node ${k} lowered`);
+  }
+});
+
 test("maxAdjOver ignores a pure hw step with constant clearance", () => {
   const n = 8;
   const bar = new Float32Array(n);

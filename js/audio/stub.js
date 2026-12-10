@@ -2,8 +2,9 @@
    Real modules are LAZY_AUDIO (tools/manifest.cjs); ensureAudio() loads them
    and reassigns these bindings via top-level `var`. Menus must not throw.
    RadioVoice, Announcer, RivalAudio, CarSfx and AudioPanel instances are the
-   handles game.js keeps (adoptAudio, js/core/lazy-bundles.js; #6952): their keys
-   equal the real ones (tests/unit/audio-stub-parity.test.mjs).
+   handles game.js keeps (adoptAudio, js/core/lazy-bundles.js; #6952). Their keys,
+   and GameAudio's and ErsLayer's (#10299), equal the real ones minus EXEMPT
+   (tests/unit/audio-stub-parity.test.mjs).
    One file, many globals on purpose — MULTI_GLOBAL + SHARED_GLOBALS (cap 2)
    in tests/unit/global-registry.test.mjs document the reinjection pair. */
 "use strict";
@@ -78,10 +79,10 @@ var RivalAudio = {
   create: () => ({
     collect: () => [], emitFieldSfx() {},
     attach() {}, detach() {}, silence() {},
-    passByState: () => [], passByVoices: () => [],
   }),
   silence() {}, detach() {}, idle() {},
-  sprayAhead: () => 0, passByVoices: () => [],
+  sprayAhead: () => 0,
+  _test: {},  // key parity only (audio-stub-parity); the seams are rivals.js's
   // Key only. ensureAudio replaces this before startEngine; 0 has no .bind so
   // GameAudio's pool forwarder stays a no-op if the bundle has not loaded.
   engineVoices: 0,

@@ -15,6 +15,7 @@ PR's tiers run the groups `pick-tests` names; a whole group (`remote-group.mjs <
 | change touches | verify with |
 |---|---|
 | docs or skills only | the docs-only fast path (AGENTS.md §The loop) |
+| the shell: `index.html`, `sw.js`, `version.json`, `manifest.json` | the floor (`tooling-fast --changed`) plus `npm run test:service-worker` and the read-only cache check `node tools/ci/bump-cache.mjs --check --json`; the PR runs the browser groups `pick-tests` names (`sw.js`: `offline-precache`, `stall-reload-sw`; `index.html`: `tiny`, `ui`, `baseline`; `version.json` and `manifest.json` route to `service-worker` only); skill `pwa-cache-service-worker` |
 | tools, tests | `tooling-fast --changed` plus the touched test file; the full suite runs on the PR as `Structural guards` |
 | one circuit (`js/circuits/<id>.js`) | `node tools/track/verify-track.cjs <id>`; that circuit's foundation cases run on the PR (`tests/specs/circuit-foundation.spec.js` under APEX_CIRCUITS=<id>, or its ADAPTED spec) |
 | one subsystem with its own spec | the floor (`tooling-fast --changed`); the spec `select-specs` names runs on the PR |
@@ -94,11 +95,12 @@ node --test tests/unit/docs-integrity.test.mjs tests/unit/agent-config.test.mjs
 Run `npm run gen:check` when a generated reader or a tool `@doc` header changed.
 Draft pushes run the fast tier and defer the selected browser legs. The structural
 guards A–D run `tooling-fast` and feed the check `ready-gate` reads. They run
-the whole floor when the diff touches `tools/`, `tests/`, `.github/` or
-`package.json`, and use `--changed` otherwise. Ratchet delta JSON files, the generated
-impact map, and listed unit tests that share a basename with and directly
-reference a changed game source also qualify for changed-file selection. See
-`guardsScope` in `tools/ci/tooling-fast.mjs`. Marking a PR ready starts the full tier on that
+the whole floor when the diff touches `.github/`, `package.json`, `tools/ci/`,
+`tools/lib/`, `tools/hooks/`, `tools/gen/`, `tools/manifest.cjs`, `tests/helpers/`
+or `tests/data/ratchets.json`; another `tools/` or `tests/` path stays on `--changed`
+when a listed unit test covers it (a test that names the exact tool file, a listed
+unit file itself, a `tests/data` file) and the changed-file selection does not widen.
+Everything else uses `--changed`. See `guardsScope` in `tools/ci/tooling-fast-select.mjs`. Marking a PR ready starts the full tier on that
 head. When the ready run defers the full `selected` plan to the merge train (D-061), it first runs
 one pre-board leg with up to two top-ranked eligible specs within 180 seconds of measured test time
 (D-069). Eligible specs run whole with one worker and no retries. If none fits, there is no pre-board
@@ -233,7 +235,7 @@ failed first-try on ≥ 3 branches. It rewrites one open issue labelled `flaky`;
 the ledger itself stays a PR with an owner and the evidence run.
 
 **Base-red detector.** The same workflow runs every 2 hours in `--base-red` mode
-over the last 3 h of failed runs: a spec that failed first-try on 3 or more
+over the failed runs since 1 h before the last complete base-red run (3 h at least, 24 h at most): a spec that failed first-try on 3 or more
 unrelated branches, or on 2 including the deploy branch, is a red on the base,
 not on any one diff. It opens, refreshes or closes ONE issue labelled `base-red`
 ("Base red suspects (auto)"). Advisory: nothing blocks on it; it exists so the

@@ -42,7 +42,7 @@ async function raceDry() {
 
 test("TyreModel's wet ladder: WET_ROAD 0.25 (inters), RAIN 0.72 (full wets)", () => {
   const TM = g.ctx.TyreModel;
-  assert.equal(TM.WET_ROAD, 0.25);
+  assert.equal(TM._t.WET_ROAD, 0.25);
   assert.equal(TM.RAIN, 0.72);
   assert.deepEqual([0, 0.2499, 0.25, 0.7199, 0.72, 1].map((w) => TM.treadFor("dry", w)), [0, 0, 1, 1, 2, 2]);
 });

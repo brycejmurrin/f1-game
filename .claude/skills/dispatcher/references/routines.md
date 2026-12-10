@@ -35,11 +35,12 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    reminder whose session is gone (`ended_reason: auto_disabled_session_gone`, no `persistent_session_id`) is
    deleted (`delete_trigger`, logged); a recurring routine or anything bound to a session is only disabled.
 1. Steps 1–4 above.
-2. **Children.** `node tools/ci/child-health.mjs --sessions <page> --blocks <#1780 comments> --watching <the sentinel's
-   list from the playbook> [--results <id>=<file> …]` (a failed child's `list_events kinds:["result"]` page per
-   `--results`); act on every PARK / RELAUNCH / WAITING row (orchestrator-brief §While workers run). Read each live
-   worker; archive one whose `UNOWNED #n` arrived (it has ended; never wait for the merge), nudge one whose blocker
-   cleared, relaunch one at its cap.
+2. **Children, Sentinel and Reviewer.** `node tools/ci/child-health.mjs --sessions <page> --blocks <#1780 comments>
+   --watching <the sentinel's list from the playbook> --triggers <the step 0 list_triggers page> [--results <id>=<file> …]`
+   (a failed child's `list_events kinds:["result"]` page per `--results`); act on every PARK / RELAUNCH / WAITING row
+   (orchestrator-brief §While workers run), and on `SENTINEL-NONE`, `SENTINEL-IDLE` and `REVIEWER-IDLE` as the line's
+   `→` says ([pr-sentinel.md](pr-sentinel.md), [pr-reviewer.md](pr-reviewer.md)). Read each live worker; archive a
+   shipped one as LIGHT step 3 says, nudge one whose blocker cleared, relaunch one at its cap.
 3. ONE subagent surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `artifacts/tmp/orch/`; act
    reversibly and log it: a `CONTINUE PR` per ownerless red or conflict, nudge idle owners, `rerun_failed_jobs` only
    for infra or a designed cancel ([ci-run-acts.md](ci-run-acts.md)), diff read before `config-ok` (after the PR's
@@ -68,7 +69,14 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    `config-ok` on each `carry routine` row, batch the `carry protected` rows into ONE AskUserQuestion for Bryce, and
    send each `re-read` row to the PR's owner or a `CONTINUE PR`.
 3. `node tools/ci/pr-board.mjs --brief --sessions <each saved list_sessions {mine:true} page>`: every `OWNER-GONE #n`
-   or `UNOWNED-DEAD #n` line → `WATCH #n` to the PR sentinel, as is every worker's `UNOWNED #n` (steward §Land 4);
+   or `UNOWNED-DEAD #n` line → `WATCH #n` to the PR sentinel. A shipped worker sends its own `WATCH #n` to the sentinel,
+   then `UNOWNED #n` to you (steward §Land 4). **Archive a shipped worker only after the sentinel holds the PR:** its
+   `UNOWNED` arrived, a sentinel is live (the newest block names one and the last FULL step 2 printed no `SENTINEL-NONE`/`SENTINEL-IDLE` row) and no `SENTINEL-BLOCKED #n` came
+   back; else send `WATCH #n` yourself, or launch a sentinel, first. With no sentinel live the worker stays subscribed
+   until the ready run concludes and sends `UNOWNED` only then;
+   **`UNOWNED #<n> <head7>` hand-back, one route** (15 of 38 messages, review 2026-12-10 #13): `node tools/ci/pr-line.mjs <n>`
+   once; ready, `land`, head `<head7>`, no `hold` → `archive_session` the sender, nothing else (no re-read, comment or
+   reply); any other line is a `HANDBACK`: do not archive, reconcile the owner.
    `OWNER-UNKNOWN` and `LAND-RED → RECONCILE` require the current owner, head, and lease before taking over.
    `REFUSED <rows>` or `ARM-RACE` on a `→ NONE` row is a stall, not "land.yml has it" (#7837 F1); a `STALE` flag on a
    car of an open train is not (land-stall decides). Each `NEEDS-ORCH … pending|STALE` line gets its

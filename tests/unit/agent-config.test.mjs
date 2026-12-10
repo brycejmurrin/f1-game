@@ -23,6 +23,7 @@ import { parse as parseYAML } from "yaml";
 
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { SYNC_VERDICTS, sweepExitCode } from "../../tools/ci/needs-sync.mjs";
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 // Every size/word budget lives in one data file (raise a number there, with the reason).
 const BUDGET = JSON.parse(read("tests/data/agent-config-budgets.json"));
@@ -842,4 +843,49 @@ test("#8584 E2/E5/D3: no write loops, the sentinel skips subscription.created, a
   assert.match(sentinel, /`subscription\.created` event or a per-job `check_run` is no event/);
   assert.match(sentinel, /`ReadNotifications` only when a notice says some are pending/);
   assert.match(read(".claude/skills/dispatcher/references/orchestrator-brief.md"), /Archive a worker only after its\s+`UNOWNED #n` or `DONE` line, or its turn's `result` event/);
+});
+
+// #10264: the steward's sync prose agrees with needs-sync.mjs, and no doc routes a dispatch through the retired GitHub MCP.
+test("every sweep-exit sentence in cancelled-and-sync.md matches sweepExitCode (#10264)", () => {
+  const text = read(".claude/skills/steward/references/cancelled-and-sync.md").replace(/\s+/g, " ");
+  const re = /exits? (\d) when any PR needs a sync, else (\d) when one could not be decided, else (\d)/gi;
+  const found = [...text.matchAll(re)].map((m) => m.slice(1, 4).map(Number));
+  assert.ok(found.length >= 1, "no sweep-exit sentence found: the doc moved, update this test");
+  const want = [
+    sweepExitCode({ ok: true, results: [{ ok: true, verdict: SYNC_VERDICTS[0] }, { ok: false }] }),
+    sweepExitCode({ ok: true, results: [{ ok: true, verdict: "no" }, { ok: false }] }),
+    sweepExitCode({ ok: true, results: [{ ok: true, verdict: "no" }] }),
+  ];
+  assert.deepEqual(want, [1, 3, 0]);
+  for (const got of found) assert.deepEqual(got, want, `sweep exit sentence says ${got.join("/")}, code returns ${want.join("/")}`);
+});
+
+test("steward §Red 5 'only when needs-sync says so' lists every SYNC_VERDICTS entry (#10264)", () => {
+  const line = read(".claude/skills/steward/SKILL.md").split("\n").find((l) => l.includes("only when `needs-sync` says so"));
+  assert.ok(line, "steward §Red 5 sync line not found");
+  const listed = (line.match(/\(`([^`]+)`/) || [])[1]?.split("|").map((v) => v.trim()) ?? [];
+  assert.deepEqual([...listed].sort(), [...SYNC_VERDICTS].sort());
+});
+
+test("no top-level docs/*.md but DECISIONS.md names the retired GitHub MCP actions_run_trigger (#10264, D-063)", () => {
+  const hits = fs.readdirSync(path.join(ROOT, "docs"))
+    .filter((f) => f.endsWith(".md") && f !== "DECISIONS.md" && read(`docs/${f}`).includes("actions_run_trigger"));
+  assert.deepEqual(hits, []);
+});
+
+test("each reporter card ends with a filled example report the subagent-contract hook accepts (#10569)", () => {
+  for (const name of ["pr-reviewer", "code-hunter", "finding-verifier", "prior-art-scout"]) {
+    const src = read(`.claude/agents/${name}.md`);
+    const blocks = [...src.matchAll(/```\n([\s\S]*?)\n```/g)];
+    assert.ok(blocks.length, `${name}: no fenced block`);
+    const last = blocks[blocks.length - 1];
+    assert.ok(src.trimEnd().endsWith("```") && src.lastIndexOf("```", src.lastIndexOf("```") - 1) === last.index,
+      `${name}: the filled example must be the card's last block`);
+    const r = spawnSync("python3", [path.join(ROOT, ".claude/hooks/subagent-contract.py")], {
+      input: JSON.stringify({ hook_event_name: "SubagentStop", agent_type: name, agent_id: `ex-${name}`, last_assistant_message: last[1] }),
+      encoding: "utf8", cwd: ROOT,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), "", `${name}: hook refused its own card's example: ${r.stdout}`);
+  }
 });

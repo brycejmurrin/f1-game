@@ -2,9 +2,10 @@
 // @doc Worker brief: render from a JSON spec, lint a hand-written one (STOP AT, TIP), refuse a duplicate launch.
 //
 //   node tools/ci/brief.mjs watch <pr>   # the one `WATCH #<pr> <head7> …` line for the PR sentinel
-//   node tools/ci/brief.mjs render --spec <spec.json> [--prompt-out <file>] [--attended] [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>]
+//   node tools/ci/brief.mjs render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report "<a> | <b>"] [--prompt-out <file>] [--attended] [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>]
 //   node tools/ci/brief.mjs spec --issue <n> [--batch-member mK] [--ask "<Bryce's words>" [--ask-at <time>|now]] [--state "<text>"] [--out <spec.json>]
 //   node tools/ci/brief.mjs launch --issue <n> [--batch-member mK] [--ask …] --admit <N> [--sessions <file>] [render's flags] [--account <key>]
+//   node tools/ci/brief.mjs spec --planner --issue <n> [--admit-override <words> --admit-override-at <time>] [--sessions <list_sessions.json>] [--no-dup]
 //   node tools/ci/brief.mjs lint <brief.txt>
 //   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
 //   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> | --sync <pr> [--sessions <list_sessions.json>] [--allow-merged]
@@ -13,7 +14,7 @@
 //   node tools/ci/brief.mjs reap [--triggers <list_triggers.json>] [--blocks <comments.json|txt>] [--sessions <list_sessions.json>]
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>]   (the session to message: the newest block's)
 //   node tools/ci/brief.mjs lineage [--sessions <list_sessions mine:true>, default scratch/orch/sessions.json] [--blocks <comments.json|txt>] [--json]
-//   node tools/ci/brief.mjs send <orchestrator|session_…> <message…> [--blocks <comments.json|txt>] [--json]   (resolve at send time)
+//   node tools/ci/brief.mjs send <orchestrator|sentinel|session_…> <message…> [--blocks <comments.json|txt>] [--json]   (resolve at send time)
 //
 // WHY (retro 2026-11-25, item 10). Hand-written briefs dropped STOP AT and the tip state, left the human steps a diff
 // would need unpredicted, and PR #6349 was launched twice. This is the template of skill `dispatcher`
@@ -52,6 +53,11 @@
 // Refused, in a spec and by `lint`: an askAt more than 60 s in the future (55 briefs; stamp it with `date -u`), the
 // text `allow-protected` (the classifier refuses that hatch in a worker, 5 of 5), and a "merged" report moment on an
 // ISSUE / CONTINUE PR brief (a worker ends at `land`, 113 of 117 asked).
+// The rendered text is final (#10552: 15 renders were each patched with `sed -i` after the fact, past `lint`): render
+// and launch lint their own output and refuse one that fails, and the lines the orchestrator patched are flags
+// (withRenderFlags): `--grant "<words>" --grant-at <time|now>` writes `ASK (Bryce's grant, <time>): "<words>"` (spec
+// `grant`; a spec carries ask or grant, not both), `--stop`, `--stop-at` and `--report`. The MESSAGE ME line names the
+// worker's send route (MESSAGE_TARGET), so it needs no literal session id.
 // `env` is a ROLE from tests/data/fleet-roles.json (or its display name); the brief prints the resolved name, never
 // the id. A literal `env_…` id anywhere in a spec or a brief is refused (#7049): `role` prints the id for the launch.
 // `reap` is the FULL routine's step 0 (lib/roles.mjs reapActs): one `disable trig_…` line per stale routine trigger.
@@ -107,6 +113,11 @@
 // lines), stopAndTell (`Collides:` / STOP lines, else a default), the live tip, ask/askAt from --ask. A body with no
 // OWNED line is refused (exit 1): the orchestrator writes that spec by hand. `launch` runs spec + render's checks and
 // prints the brief, then `CREATE_SESSION: {…}` (title, tags apex:issue-<n>, prompt = the sent text, env, model).
+// `spec --planner` (#10219) reads a hunt staging issue (open, `tracking` + `source:hunt`, else refused) as a read-only
+// TASK `plan-<area>-<n>` (role and env `planner`, owned []): lib/brief-from-issue.mjs plannerTask is the one task text,
+// its intake cap reads the live open `batch` count (0 at 30+, D-059: it parks drafts and files none, unless
+// --admit-override quotes Bryce),
+// and a live planner session on the same slug refuses it (`dup --task`, from --sessions).
 // Exit: 0 ok, 1 refused (duplicate, or a lint finding), 2 usage (incl. a spec field of the wrong shape: a string where a
 // list is expected), 3 cannot judge (no token / API error / bad file).
 import fs from "node:fs";
@@ -126,20 +137,32 @@ import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY } from "./github-api.mjs";
-import { specFromIssue, launchTitle } from "./lib/brief-from-issue.mjs";
+import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file> | --assert-current] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file> | --assert-current] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|sentinel|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
 export const ORCH_ADDRESS = "the session `node tools/ci/brief.mjs orchestrator` prints";
+/** The MESSAGE ME line's target: the worker's send route (skill steward §Lane), resolved at send time, so the line
+ *  needs no hand patch to a literal session id (#10552; a rotation strands a brief that names one, #8019). */
+export const MESSAGE_TARGET = 'the session `node tools/ci/brief.mjs send orchestrator "<msg>"` prints';
 /** Line 1 of every brief (fixed, at most 240 chars): what this message is and where authority comes from. */
 export const BRIEF_HEADER = "This message is your launch brief from the orchestrator session: the task to do now (the harness may label it an automated notification). Authority is the OWNED/FORBIDDEN lines and GitHub state; the ASK quote is context.";
 /** The PR-lifecycle instruction (ISSUE, CONTINUE PR, DEPLOY-RED, a TASK that edits) and the read-only one. */
 export const STEWARD_LINE = "Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.";
 export const SURVEY_LINE = "Output rule: `.claude/skills/steward/references/labels.md` §Hunt and survey output, unless this brief names another output; AGENTS.md binds; this brief adds only task facts.";
-/** A read-only TASK (auditor, hunter, planner, triage) or the sentinel: no PR lifecycle, so no skill `steward`. Pure. */
-export const isSurvey = (s) => (s.kind === "TASK" && s.readOnly === true) || /sentinel/i.test(String(s.role || ""));
+/** The PR reviewer (#10211 B2; role `pr-review-ship`, the 2026-12-10 Judge's: a one-off `pr-reviewer` review brief
+ *  stays a count-first survey): a standing read-only reviewer that also ships green drafts by lease transfer, so it
+ *  is neither a survey (it ships) nor a worker (it owns no PR of its own): its one protocol is pr-reviewer.md. Not in
+ *  MODEL_ROLE_RE on purpose: it decides ship vs blocker on other sessions' PRs, so it inherits the session model and
+ *  its pr-reviewer / finding-verifier subagents run sonnet. No COUNT_FIRST line: its subagents count. Pure. */
+export const REVIEWER_ROLE = "pr-review-ship";
+export const isReviewer = (s) => String(s.role || "").trim().toLowerCase() === REVIEWER_ROLE;
+export const REVIEWER_LINE = "Follow `.claude/skills/dispatcher/references/pr-reviewer.md` §HOW (its one protocol; skill `steward` references/lease.md for an adoption); AGENTS.md binds; this brief adds only task facts.";
+/** A read-only TASK (auditor, hunter, planner, triage) or the sentinel: no PR lifecycle, so no skill `steward`. The
+ *  reviewer is not one: it ships (REVIEWER_LINE). Pure. */
+export const isSurvey = (s) => !isReviewer(s) && ((s.kind === "TASK" && s.readOnly === true) || /sentinel/i.test(String(s.role || "")));
 /** The kinds whose session owns a PR and ends at `land`. */
 export const WORKER_KINDS = Object.freeze(["ISSUE", "CONTINUE PR"]);
 export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9:-]*$/;
@@ -193,7 +216,7 @@ export function modelLine(s, env = null) {
 }
 /** A spec's environment role: `env`, else `sync` for a SYNC launch, else `worker`. */
 export const envRoleOf = (s) => s.env || (s.kind === "SYNC" ? "sync" : "worker");
-/** A role to its environment, as lib/roles.mjs resolveRole, except a row with `env` (the `sync` role, #8584 B1) runs
+/** A role to its environment, as lib/roles.mjs resolveRole, except a row with `env` (the `sync` role, #8584 B1; `planner`, #10219) runs
  *  in that role's environment and adds its own `model` and `escalate`. Null when unknown. Pure. */
 export function roleEnv(nameOrRole, roles = loadRoles()) {
   const k = String(nameOrRole ?? "").trim(), row = Object.hasOwn(roles, k) ? roles[k] : null;
@@ -386,7 +409,11 @@ export function parseAskAt(v) {
 /** The UTC stamp `render` writes for askAt: "now". Pure. */
 export const stampUtc = (now) => `${new Date(now).toISOString().slice(0, 16).replace("T", " ")}Z`;
 /** The spec with askAt: "now" replaced by the clock's UTC stamp; any other askAt (or none) is left as it is. Pure. */
-export const stampAskAt = (s, now) => (s && s.askAt === "now" ? { ...s, askAt: stampUtc(now) } : s);
+export const stampAskAt = (s, now) => {
+  if (!s) return s;
+  const out = s.askAt === "now" ? { ...s, askAt: stampUtc(now) } : s;
+  return out.grant?.at === "now" ? { ...out, grant: { ...out.grant, at: stampUtc(now) } } : out;
+};
 const futureAsk = (v, now) => { const t = parseAskAt(v); return Number.isFinite(t) && t > now + ASK_SKEW_MS; };
 const ASK_FUTURE = (v) => `askAt is in the future: stamp it with date -u (got "${v}"; or askAt: "now")`;
 const NO_HATCH = "`allow-protected` in a brief: the classifier refuses that hatch in a worker; name the session Bryce must type in, or post a patch with needs-decision";
@@ -433,6 +460,11 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   const badSkill = (s.skills || []).filter((k) => !SKILL_NAME_RE.test(k));
   if (badSkill.length) p.push(`skills must be skill names (${badSkill.map((k) => `"${k}"`).join(", ")}): e.g. "skills": ["tune-physics"]`);
   if (futureAsk(s.askAt, now)) p.push(ASK_FUTURE(s.askAt));
+  if (s.grant != null) {
+    if (typeof s.grant !== "object" || !String(s.grant.words || "").trim() || !String(s.grant.at || "").trim()) p.push(`grant must quote Bryce's standing grant: { "words": "<his words>", "at": "<time>" } (render --grant "<words>" --grant-at <time>)`);
+    else if (futureAsk(s.grant.at, now)) p.push(ASK_FUTURE(s.grant.at).replace("askAt", "grant.at"));
+    if (String(s.ask || "").trim()) p.push("one ASK line: a spec carries ask (Bryce's words for this task) or grant (the standing grant it launches under), not both");
+  }
   if (/allow-protected/.test(JSON.stringify(s))) p.push(NO_HATCH);
   if (LAND_KINDS.includes(s.kind) && (s.report || []).some((r) => /\bmerged\b/i.test(r))) p.push(`report: ${NO_MERGED}`);
   const carve = carveRatchetProblem(s);
@@ -452,7 +484,7 @@ export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols 
  *  counts with grep, and a scope that spans both names both routes. */
 export const COUNT_FIRST_GREP = "FIRST STEP: list the changed or in-scope symbols and their caller counts (`grep -rnw <symbol> tools/ tests/ | wc -l`, per file with `grep -rcw`; apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
 export const COUNT_FIRST_MIXED = "FIRST STEP: list the changed or in-scope symbols and their caller counts (js/: MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}; elsewhere `grep -rnw <symbol> tools/ tests/ | wc -l`, since apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
-export const countFirst = (s) => /hunt|review|audit|verif/i.test(String(s.role || "")) || s.readOnly === true;
+export const countFirst = (s) => !isReviewer(s) && (/hunt|review|audit|verif/i.test(String(s.role || "")) || s.readOnly === true);
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const isRepoDir = (seg) => { try { return fs.statSync(path.join(REPO_ROOT, seg)).isDirectory(); } catch { return false; } };
 /** The repo paths a spec's scope, owned list and task name (a token whose first segment is a top-level repo dir). */
@@ -505,11 +537,12 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const tip = s.tip;
   const lines = [
     BRIEF_HEADER,
-    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). ${isSurvey(s) ? SURVEY_LINE : STEWARD_LINE}`,
+    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). ${isReviewer(s) ? REVIEWER_LINE : isSurvey(s) ? SURVEY_LINE : STEWARD_LINE}`,
     ...((s.skills || []).length ? [`SKILLS: load ${s.skills.map((k) => `skill \`${k}\``).join(", then ")}, before the first edit`] : []),
     "",
     `ROLE: ${s.role}`,
     ...(s.ask ? [`ASK (Bryce's words${s.askAt ? `, ${s.askAt}` : ""}): "${s.ask}"`] : []),
+    ...(s.grant ? [`ASK (Bryce's grant, ${s.grant.at}): "${s.grant.words}"`] : []),
     `TASK: ${s.task}`,
     ...(countFirst(s) ? [countFirstLine(s)] : []),
     ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [`ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, post exactly \`${adoptLine(s.number, "<host>:<your session id>", s.head || "<head sha7>")}\` (ADOPT_RE reads the owner right after the dash, the sha after the owner)`] : []),
@@ -528,8 +561,8 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     `TIP: ${tip.state}${tip.sha ? ` at ${String(tip.sha).slice(0, 8)}` : ""}${tip.note ? ` — ${tip.note}` : ""}`,
     `STOP AT: ${s.stopAt}`,
     WRITE_PROBE_LINE,
-    ...(isSurvey(s) ? [] : [SHIP_LINE]),
-    `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${ORCH_ADDRESS})`,
+    ...(isSurvey(s) || isReviewer(s) ? [] : [SHIP_LINE]),
+    `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${MESSAGE_TARGET})`,
     ...(s.subagents ? [`SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
     "",
   ];
@@ -596,10 +629,10 @@ export function lintBrief(text, { now = Date.now() } = {}) {
   const tip = TIP_RE.exec(t);
   const ids = findEnvLiterals(t);
   if (ids.length) missing.push(`no literal environment id (${ids.join(", ")}): name the role (env: "worker"); brief.mjs role <role> prints the id`);
-  for (const re of [/^MESSAGE ME ONLY WHEN:.*$/m, REQUIRED[0][1]]) {
+  for (const [re, target] of [[/^MESSAGE ME ONLY WHEN:.*$/m, MESSAGE_TARGET], [REQUIRED[0][1], ORCH_ADDRESS]]) {
     const m = re.exec(t), line = m ? t.slice(t.lastIndexOf("\n", m.index) + 1).split("\n")[0] : "";
     const hit = /\bsession_[A-Za-z0-9]{6,}\b/.exec(line);
-    if (hit) missing.push(`no literal orchestrator session (${hit[0]}): write "${ORCH_ADDRESS}"; the orchestrator rotates (#8019)`);
+    if (hit) missing.push(`no literal orchestrator session (${hit[0]}): write "${target}"; the orchestrator rotates (#8019)`);
   }
   const ask = /^ASK \(([^)\n]*)\)/m.exec(t), askAt = ask ? ask[1].split(",").slice(1).join(",").trim() : "";
   if (futureAsk(askAt, now)) missing.push(`no future ASK time: ${ASK_FUTURE(askAt)}`);
@@ -791,12 +824,16 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   return 0;
 }
 
-/** Who a message to `to` goes to NOW (#1780 c7405520684 rank 3): `orchestrator` → the newest block's session; a
+/** Who a message to `to` goes to NOW (#1780 c7405520684 rank 3): `orchestrator` → the newest block's session; `sentinel` → its `sentinel:` line (#10211 A1; none → code `no-sentinel`); a
  *  `session_…` an older block names (a retired orchestrator) → the newest block's too; any other session passes
  *  through. Pure. @returns {{ session: string, why: string } | { error: string, code: string }} */
 export function resolveRecipient(to, blocks) {
   const newest = newestBlock(blocks);
   const where = newest ? `block at ${newest.at || "?"}` : "";
+  if (to === "sentinel") {
+    if (!newest?.sentinel) return { error: `the newest \`\`\`orchestrator block on #${ORCH_ISSUE} names no \`sentinel:\`: no PR sentinel is live, so keep (or re-take) subscribe_pr_activity on your PR and stay until its ready run concludes (a red is yours, skill \`steward\` §Red; green → unsubscribe and end)`, code: "no-sentinel" };
+    return { session: newest.sentinel, why: `the live PR sentinel (${where})` };
+  }
   if (to === "orchestrator") {
     if (!newest?.session) return { error: `no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`, code: "no-orchestrator" };
     return { session: newest.session, why: `the newest orchestrator (${where})` };
@@ -974,20 +1011,34 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     return 0;
   }
   if (cmd === "spec" || cmd === "launch") {
-    const n = flag(rest, "--issue"), member = flag(rest, "--batch-member");
-    if (!/^\d{1,7}$/.test(n || "") || (member != null && !/^m\d+$/.test(member)) || (cmd === "launch" && rest.includes("--attended"))) { log(USAGE); return 2; }
+    const n = flag(rest, "--issue"), member = flag(rest, "--batch-member"), planner = rest.includes("--planner");
+    if (!/^\d{1,7}$/.test(n || "") || (member != null && !/^m\d+$/.test(member)) || (planner && member != null) || (cmd === "launch" && rest.includes("--attended"))) { log(USAGE); return 2; }
     const issue = api(`issues/${n}`);
     if (issue.error) { log(`= brief cannot-judge — issue #${n}: ${issue.error}`); return 3; }
     let tip = null;
     try { tip = liveTip((readDoneTip || (() => readDoneTipRun({ api })))()); } catch { /* unread: specFromIssue marks the tip paused */ }
     let askAt = flag(rest, "--ask-at") || (flag(rest, "--ask") ? "now" : undefined);
     if (askAt === "now") askAt = stampUtc(now());
-    const r = specFromIssue(issue.json, {
-      member, ask: flag(rest, "--ask"), askAt, skills: skillNames(), state: flag(rest, "--state"),
-      tip: tip && { state: tip.state, sha: tip.sha, ...(tip.state === "green" ? {} : { note: `live ${tip.why}: a DEPLOY-RED fix lands first; work on, and sync onto the tip once it does` }) },
-    });
+    const tipArg = tip && { state: tip.state, sha: tip.sha, ...(tip.state === "green" ? {} : { note: `live ${tip.why}: a DEPLOY-RED fix lands first; work on, and sync onto the tip once it does` }) };
+    let r;
+    if (planner) {
+      const words = flag(rest, "--admit-override"), at = flag(rest, "--admit-override-at");
+      if (!words !== !at) { log(`--admit-override takes Bryce's words and --admit-override-at his time, both\n${USAGE}`); return 2; }
+      const labels = (issue.json?.labels || []).map((l) => (typeof l === "string" ? l : l.name));
+      const staging = PLANNER_LABELS.every((l) => labels.includes(l)) && issue.json?.state === "open" && !issue.json?.pull_request;
+      r = plannerSpecFromIssue(issue.json, { openBatches: staging ? openBatchCount({ api }) : null, admitOverride: words ? { words, at } : undefined, ask: flag(rest, "--ask"), askAt, tip: tipArg });
+    } else {
+      r = specFromIssue(issue.json, { member, ask: flag(rest, "--ask"), askAt, skills: skillNames(), state: flag(rest, "--state"), tip: tipArg });
+      if (r.error && /planner shape is missing/.test(r.error) && PLANNER_LABELS.every((l) => (issue.json?.labels || []).some((x) => (x.name || x) === l)))
+        log(`note: #${n} is a hunt staging issue: brief.mjs ${cmd} --planner --issue ${n}`);
+    }
     if (r.error) { log(`= brief spec-refused — ${r.error}`); return r.code; }
     r.notes.forEach((x) => log(`note: ${x}`));
+    // #10219 m1: a live planner on the same staging issue refuses the spec (the slug is the issue's, so `dup --task`).
+    if (planner && cmd === "spec" && !rest.includes("--no-dup")) {
+      const code = dupCheck({ kind: "TASK", number: r.spec.slug, sessionsFile: flag(rest, "--sessions"), log, listOpen, api });
+      if (code) return code;
+    }
     if (cmd === "spec") {
       const out = flag(rest, "--out"), text = `${JSON.stringify(r.spec, null, 2)}\n`;
       if (out) { write(out, text); log(`= brief spec #${n}${member ? ` ${member}` : ""} — wrote ${out}; next: brief.mjs render --spec ${out} (or brief.mjs launch)`); }
@@ -999,7 +1050,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (code) return code;
     log(rendered);
     log("");
-    log(`CREATE_SESSION: ${JSON.stringify(launchArgs(r.spec, launchTitle(n, issue.json.title, member), rendered, { account: flag(rest, "--account") }))}`);
+    log(`CREATE_SESSION: ${JSON.stringify(launchArgs(r.spec, planner ? `TASK ${r.spec.slug}: plan #${n}`.slice(0, 120) : launchTitle(n, issue.json.title, member), rendered, { account: flag(rest, "--account") }))}`);
     log(`= brief launch #${n}${member ? ` ${member}` : ""} — pass CREATE_SESSION to create_session as is (prompt = the text above the LAUNCH: block)`);
     return 0;
   }
@@ -1029,6 +1080,18 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
   return 2;
 }
 
+/** #10219 m1: the live count of open `batch` issues (pull requests left out), the D-059 intake input; null when unread. */
+export function openBatchCount({ api = ghApi, maxPages = 5 } = {}) {
+  let count = 0;
+  for (let page = 1; page <= maxPages; page++) {
+    const r = api(`issues?labels=batch&state=open&per_page=100&page=${page}`);
+    if (r?.error || !Array.isArray(r?.json)) return null;
+    count += r.json.filter((i) => !i.pull_request).length;
+    if (r.json.length < 100) return count;
+  }
+  return null;
+}
+
 /** The create_session arguments for a rendered brief: title, tags, prompt (the sent text), environment, mode, model,
  *  source and the extra allowed tools. `environment_id` comes from the fleet roles of this account (`role`). */
 export function launchArgs(spec, title, rendered, { account = "", roles } = {}) {
@@ -1045,10 +1108,43 @@ export function launchArgs(spec, title, rendered, { account = "", roles } = {}) 
   };
 }
 
+/** The render flags that set brief lines (#10552: 15 renders were each followed by a `sed -i` of the ASK, STOP and
+ *  MESSAGE lines, which bypassed `lint`): `--grant <words> --grant-at <time|now>` (the ASK line for a launch under
+ *  Bryce's standing grant), `--stop <text>` (STOP AND TELL ME), `--stop-at start+<N>k` (STOP AT) and
+ *  `--report "<a> | <b>"` (the MESSAGE ME moments). Returns { spec } or { error } (a usage error). Pure. */
+export const RENDER_FLAGS = Object.freeze(["--grant", "--grant-at", "--stop", "--stop-at", "--report"]);
+export function withRenderFlags(spec, argv) {
+  if (!spec || typeof spec !== "object" || Array.isArray(spec)) return { spec };
+  const v = {};
+  for (const f of RENDER_FLAGS) {
+    if (!argv.includes(f)) continue;
+    const x = flag(argv, f);
+    if (x == null || !String(x).trim() || RENDER_FLAGS.includes(x)) return { error: `${f} needs a value` };
+    v[f] = String(x).trim();
+  }
+  if (!v["--grant"] !== !v["--grant-at"]) return { error: "--grant takes Bryce's words and --grant-at his time (or now), both" };
+  const out = { ...spec };
+  if (v["--grant"]) out.grant = { words: v["--grant"], at: v["--grant-at"] };
+  if (v["--stop"]) out.stopAndTell = v["--stop"];
+  if (v["--stop-at"]) out.stopAt = v["--stop-at"];
+  if (v["--report"]) out.report = v["--report"].split("|").map((x) => x.trim()).filter(Boolean);
+  return { spec: out };
+}
+
 /** `render`'s checks and print on a parsed spec: shape, problems, attended, quota, admit, dup, hold, live tip. The
  *  rendered brief goes to `emit`; refusals go to `log`. Returns the exit code. */
-function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now, env, emit }) {
+function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now, env, emit: send }) {
   {
+    const flagged = withRenderFlags(spec, rest);
+    if (flagged.error) { log(`${flagged.error}\n${USAGE}`); return 2; }
+    spec = flagged.spec;
+    // The rendered text is final (#10552): lint it here, so a brief that would fail `lint` is never printed to send.
+    let linted = 0;
+    const emit = (text) => {
+      const m = lintBrief(splitLaunch(text).brief, { now: now() });
+      if (m.length) { m.forEach((x) => log(`lint: ${x}`)); log(`= brief lint-refused — the rendered brief misses ${m.length} line(s)`); linted = 1; return; }
+      send(text);
+    };
     const shape = specShapeProblems(spec);
     if (shape.length) { shape.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-shape — ${shape.length} field(s) of the wrong shape`); return 2; }
     spec = stampAskAt(spec, now());
@@ -1057,7 +1153,7 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     const attended = rest.includes("--attended");
     if (attended) {
       emit(renderBrief(spec, undefined, { attended }));
-      return 0;
+      return linted;
     }
     if (attendedPaths(spec.owned).length) {
       log("= brief attended-required — protected edits need an attended session; use --attended to prepare a handoff, or assign read-only research");
@@ -1094,7 +1190,7 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
       spec = r.spec;
     }
     emit(renderBrief(spec));
-    return 0;
+    return linted;
   }
 }
 

@@ -19,7 +19,11 @@ name: Revert-first on a red tip
 # pull_request run starts); without LAND_TOKEN that action dispatches ci.yml on the branch ("workflow_dispatch and
 # repository_dispatch events always create workflow runs": https://docs.github.com/en/actions/concepts/security/github_token).
 # APP TOKEN (#9633, land.yml header): the PR opens with the apex26-ci app token when it mints (its PR starts CI too),
-# else LAND_TOKEN as before; the push, the reads and the comments stay on GITHUB_TOKEN.
+# else LAND_TOKEN as before; the push stays on GITHUB_TOKEN (the checkout's credential).
+# READS (#10273 1): on 2026-12-09 runs 48216019059, 48216288460 and 48217028620 read with an exhausted GITHUB_TOKEN
+# ("API rate limit exceeded for installation"), warned and concluded success: no revert. The reads and the notices
+# now ride the app token too (GITHUB_TOKEN when it does not mint); a quota 403/429 is waited out once, and a verdict
+# that still cannot be read turns the run red.
 
 on:
   workflow_run:   # zizmor: ignore[dangerous-triggers] the default branch's file, the deploy branch's checkout, no field of the run is interpolated or run
@@ -44,7 +48,7 @@ jobs:
       && github.event.workflow_run.head_repository.full_name == github.repository
       && contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15   # one capped quota wait (revert-red.mjs READ_WAIT_CAP_MS) and the work
     # LAND_TOKEN can be scoped to the deploy branch in this environment; until then the repo secret serves.
     environment:
       name: land
@@ -65,6 +69,7 @@ jobs:
           permission-contents: read
           permission-pull-requests: write
           permission-issues: write
+          permission-actions: read
       - name: App token rate limit, or the fallback warning
         id: app_limit
         env:
@@ -87,7 +92,7 @@ jobs:
       - name: Decide, then push the revert branch
         id: revert
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           DEPLOY_BRANCH: claude/f1-game-project-26h3ng
         run: node tools/ci/revert-red.mjs --apply
@@ -108,6 +113,6 @@ jobs:
       - name: Tell the reverted PRs
         if: steps.revert.outputs.branch != ''
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           DEPLOY_BRANCH: claude/f1-game-project-26h3ng
         run: node tools/ci/revert-red.mjs --notify

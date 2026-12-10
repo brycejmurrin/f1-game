@@ -2918,7 +2918,7 @@ test("TLX WebGPU remaps the RASTER projection with Z01, but hands post the GL in
   // Fixed 2026-09 survey (`_postF.invProj` in tlx.js); Z01INV/_invProjGpu had no other reader.
   assert.match(tlx, /_postF\.invProj = \(frame && frame\.invProj\) \|\| null/);
   assert.doesNotMatch(tlx, /Z01INV/,
-    "inv(Z01·P) is the WGSL partner; feeding it to tsl-post double-remaps the depth");
+    "removed-name pin — Z01INV is gone from js/ (inv(Z01·P) is the WGSL partner; feeding it to tsl-post double-remapped the depth)");
 
   const tslPost = read("js/render/three/tsl-post.js");
   assert.match(tslPost, /d\.mul\(2\.0\)\.sub\(1\.0\)/,
@@ -4000,7 +4000,7 @@ test("instanced cull cache only hits the transform pack resident in the GPU buff
     // different amount and would silently truncate the first to grow.
     const body = fnBody(src, "cullInstances");
     assert.doesNotMatch(body, /_cullSig[01]/,
-      `${file}: a second cached count cannot restore a second physical transform pack`);
+      `${file}: removed-name pin — _cullSig0/_cullSig1 (the second cached count of the old two-pack cache) are gone from js/; keep them out`);
     assert.match(body, /_cullPlanes/,
       `${file}: resident pack must be identified by its complete frustum`);
     assert.match(body, /k\s*<\s*4/,
@@ -4510,7 +4510,7 @@ test("a pick that proves itself still pays off an older strike", async () => {
   // game.js owns WHEN (PROVE_FRAMES); RendererBoot owns WHETHER. A second
   // unconditional removeItem in game.js would reopen the loop.
   const game = readFile("js/game.js").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
-  assert.doesNotMatch(game, /gfxProbeStrikes/, "game.js must not touch the strike ledger itself");
+  assert.doesNotMatch(game, /gfxProbeStrikes/, "removed-name pin — game.js no longer names gfxProbeStrikes (RendererBoot owns the strike ledger)");
   const at = game.indexOf("++_provedFrames >= PROVE_FRAMES");
   assert.ok(at > 0, "the PROVE_FRAMES block moved — check this test, not the code");
   assert.match(game.slice(at, at + 400), /rendererBoot\.proved\(\);/,
@@ -4811,7 +4811,7 @@ test("TLX shadow pool parks idle wrappers on an empty geometry; GLX road bias is
   // Instanced casters are keyed one per batch (a slot pool recompiled programs
   // mid-race); freeing the batch must release its caster and geometry.
   assert.match(sh, /const iByBatch = new Map\(\)/, "instanced casters are keyed per batch, not a slot pool");
-  assert.doesNotMatch(sh, /iPool/, "no instanced slot pool");
+  assert.doesNotMatch(sh, /iPool/, "removed-name pin — iPool (the old instanced caster slot pool) is gone from js/");
   assert.match(sh, /function freeInstanced\(batch\) \{[\s\S]*?iByBatch\.delete\(batch\);[\s\S]*?castScene\.remove\(m\);[\s\S]*?disposeCaster\(m\)/,
     "freeInstanced drops the batch's caster from the cast scene and disposes it");
   // A-H4: an InstancedMesh caster (tlxCasterAttr=0) disposes; the attribute Mesh has no dispose(), so its event.
@@ -5166,10 +5166,10 @@ test("GLX present reuses scratch vectors and skip-equals grade", () => {
   h.GLX.begin(h.frame()); h.GLX.present(opts);
   h.reset();
   h.GLX.begin(h.frame()); h.GLX.present(opts);
-  assert.equal(h.count("uniform3f", (a) => a[0].name === "uGradeShadow"), 0, "an unchanged split-tone grade is not re-uploaded");
+  assert.equal(h.count("uniform3fv", (a) => a[0].name === "uGradeShadow"), 0, "an unchanged split-tone grade is not re-uploaded");
   h.reset();
   h.GLX.begin(h.frame()); h.GLX.present({ grade: { shadow: [0.8, 0.95, 1.0], hi: [1, 1, 1], str: 0.3 } });
-  assert.equal(h.count("uniform3f", (a) => a[0].name === "uGradeShadow"), 1, "a changed grade uploads once");
+  assert.equal(h.count("uniform3fv", (a) => a[0].name === "uGradeShadow"), 1, "a changed grade uploads once");
   const post = code("js/render/glx/post.js");
   assert.match(post, /\b_ONE3\s*=\s*\[\s*1\s*,\s*1\s*,\s*1\s*\]/, "neutral grade / sunColor fallback must not allocate [1,1,1] per frame");
   assert.match(post, /\b_NEGZ\s*=\s*\[\s*0\s*,\s*0\s*,\s*-1\s*\]/, "sunVS fallback must not allocate [0,0,-1] per frame");
@@ -5504,7 +5504,7 @@ test("TLX FS mat stays a smooth attribute (flat varying blanks the garage car)",
   assert.match(tsl, /const matA = float\(attribute\("mat", "float"\)\)\.toVar\(\)/,
     "FS must read attribute(mat) directly — varying()+FLAT made the garage car vanish");
   assert.doesNotMatch(tsl, /InterpolationSamplingType\.FLAT/,
-    "do not setInterpolation(FLAT) on mat — three r185 compiled it and drew nothing");
+    "removed-name pin — InterpolationSamplingType.FLAT is gone from js/ (setInterpolation(FLAT) on mat compiled on three r185 and drew nothing)");
   assert.match(tsl, /const matA = attribute\("mat", "float"\)/,
     "FLAG VS wave must keep the per-vertex attribute (fract(aMat) weight)");
   assert.match(tsl, /const ridgePhase0 = hc\.mul\(7\.5\)/,
@@ -5873,7 +5873,7 @@ test("TLX binds on a phone by default, declines only on apex26.tlxMobile=0 with 
   //    falls to the chosen default (TLX), and the old opt-in is gone.
   const optOut = tlx.match(/const _mobileOptOut = TLXUtil\.storageGet\("apex26\.tlxMobile"\) === "0";/);
   assert.ok(optOut, "the apex26.tlxMobile opt-out route is gone");
-  assert.doesNotMatch(tlx, /_mobileOptIn/, "the old default-decline opt-in must not linger beside the opt-out");
+  assert.doesNotMatch(tlx, /_mobileOptIn/, "removed-name pin — _mobileOptIn (the old default-decline opt-in) is gone from js/");
   // The risk is still said out loud on every phone bind.
   assert.match(tlx, /if \(isMobile\) Log\.warn\("gfx", "TLX on a phone/, "a phone bind must log the memory risk");
 
@@ -6294,7 +6294,7 @@ test("TLX cube readback selects all six faces of attachment zero", async () => {
   const THREE = await import("../../vendor/three-0.187.0/three.webgpu.min.js");
   const renderer = new THREE.WebGPURenderer({ canvas: { width: 1, height: 1, style: {} } });
   const envRT = new THREE.CubeRenderTarget(1), ENV_SIZE = 1;
-  let _envCubeRead = false, _envCube = null;
+  let _envCubeRead = false, _envCube = null, _envCubeGen = 0;
   const post = { hdrOk: () => false }, seen = [];
   renderer.backend.copyTextureToBuffer = async (texture, x, y, w, h, face) => {
     assert.equal(texture, envRT.texture);

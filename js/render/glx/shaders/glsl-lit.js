@@ -21,19 +21,20 @@ layout(location=0) in vec3 aPos;
 //   loc 1  SHORT x4  normalized  xyz = unit normal (1/32767), w = pad
 //   loc 2  USHORT x4 normalized  rgb = colour / COL_SCALE, a = material / MAT_SCALE
 //
-// The two scales are 65535/4369 and 65535/771 — EXACT divisors of the
+// The two scales are 65535/4369 and 65535/257 — EXACT divisors of the
 // normalized-integer denominator, so an integer material id decodes to itself
 // bit-for-bit. That matters: the FLAG branch below keys on aMat == 15 and reads
 // its fractional part, so an id that drifted to 15.99998 would make ASPHALT (16)
 // ripple like cloth, and every surfaceId == N test in the FS below is the same
 // kind of comparison. Measured headroom: colour 15.0 against a fleet maximum of
-// 3.4 (nose running lights), material 85.0 against a maximum id of 32.
+// 3.4 (nose running lights); material 255.0 against a maximum id of 85 (the top
+// livery finish; headroom test: car-materials.test.mjs, #10499).
 // Full rationale: js/render/shared/vertex-pack.js.
 layout(location=1) in vec4 aNrmP;
 layout(location=2) in vec4 aColMat;
 layout(location=4) in vec3 aTrk;    // road only: (arc-length s, signed lateral x, half-width). (0,0,0) elsewhere.
 #define COL_SCALE 15.0
-#define MAT_SCALE 85.0
+#define MAT_SCALE 255.0
 #define aNrm (aNrmP.xyz)
 #define aCol (aColMat.rgb * COL_SCALE)
 #define aMat (aColMat.a * MAT_SCALE)
@@ -1713,7 +1714,7 @@ void main() {
     // or road pixel) contributed exactly 0 while still paying the full GGX +
     // clearcoat cost — the dominant per-fragment waste on 28-32-lamp nights.
     if (NoLl > 0.0) {
-      vec3 Hl = normalize(Ld + V);
+      vec3 Hl = normalize(Ld + V + vec3(1e-5));
       float NoHl = max(dot(N, Hl), 0.0);
       float VoHl = max(dot(V, Hl), 0.0);
       float Dl = D_GGX(NoHl, a);
@@ -1780,7 +1781,7 @@ void main() {
     // the bloom threshold, so the highlight GLOWS — the actual "shiny" cue.
     // Uses the GEOMETRIC normal (Ngeo): the lacquer shell is smooth, so the sun
     // streak stays crisp — the flake micro-normal only roughens the base coat.
-    vec3 Hg = normalize(L + V);
+    vec3 Hg = normalize(L + V + vec3(1e-5));
     float NoHg = max(dot(Ngeo, Hg), 0.0);
     float NoVg = max(dot(Ngeo, V), 1e-4);
     float NoLg = max(dot(Ngeo, L), 0.0);
@@ -2054,7 +2055,7 @@ void main() {
       float frF = clamp(0.5 / (90.0 * fnPx) - 0.5, 0.0, 1.0);
       color = min((mix(color, vec3(pvL), 0.6) * vec3(0.80, 0.82, 0.86) + vec3(0.02))
         * (1.0 + (hash21(frC.xy + frC.z * 19.7) - 0.5) * 0.35 * frF), vec3(0.26)) * vec3(0.90, 0.94, 1.0);
-      color += uSunColor * mix(pvHue, vec3(1.0), 0.6) * (pvA * 0.25 + 0.03) * pow(pvNH, 2.0) * pvSun;
+      color += uSunColor * mix(pvHue, vec3(1.0), 0.6) * (pvA * 0.25 + 0.03) * pow(max(pvNH, 1e-4), 2.0) * pvSun;
       color += (uAmbSky + uSunColor * 0.25) * vec3(0.78, 0.80, 0.86) * smoothstep(0.15, 0.8, pvG) * 0.40 * pvEdge;
     } else if (finishId == 62) {   // fluoro: re-emits absorbed light -> glows in its hue, in shade too (an emissive floor); a
       // near-neutral livery cannot fluoresce in its own hue, so it takes safety yellow-green
@@ -2081,7 +2082,7 @@ void main() {
     } else if (finishId == 66) {   // rawcarbon: unlacquered weave (Koenigsegg KNC) -- graphite grey lifted off black so the weave
       // reads at distance, with a broad satin sheen
       color = (vec3(pvL) * 1.7 + vec3(0.030)) * vec3(0.66, 0.68, 0.74)
-        + uSunColor * vec3(0.80, 0.84, 0.92) * 0.22 * pow(pvNH, 4.0) * pvSun;
+        + uSunColor * vec3(0.80, 0.84, 0.92) * 0.22 * pow(max(pvNH, 1e-4), 4.0) * pvSun;
     } else if (finishId == 67) {   // flovis: aero-paint streaks running nose to tail along each panel, gone at the nose; yellow-green
       // glow on a dark livery, a darker oily green on a light one so it still reads on white
       vec3 fvN = abs(Ngeo);
@@ -2100,7 +2101,7 @@ void main() {
         + sin(vObjPos.z * 61.0 + vObjPos.x * 29.0) * 0.35 + (hash21(floor(vObjPos.zx * 40.0)) - 0.5) * 0.6;
       float cfM = smoothstep(0.585, 0.615, vObjPos.y + cfN * 0.08);
       vec3 cfC = vec3(min(pvLit, 3.0) * 0.11) * (0.62 + 0.76 * cfWv) * vec3(0.95, 0.97, 1.05)
-        + uSunColor * 0.30 * pow(pvNH, 6.0) * pvSun * (0.5 + cfWv);
+        + uSunColor * 0.30 * pow(max(pvNH, 1e-4), 6.0) * pvSun * (0.5 + cfWv);
       color = mix(cfC, color, cfM);
     } else if (finishId == 69) {   // silverfade (W17): silver nose -> a wide band of large halftone dots -> black tail
       float sfT = clamp(0.5 - vObjPos.z * 0.28, 0.0, 1.0);
@@ -2176,7 +2177,7 @@ void main() {
         float jgH = hash21(jgC.xy + jgC.z * 19.7);
         float jg = smoothstep(0.975, 1.0, jgH) * smoothstep(0.55, 1.0, fract(jgH * 37.0 + pvNH * 3.0));
         color += vec3(1.0, 0.78, 0.32) * (uSunColor * pvSun + uAmbSky) * mix(0.010, jg * 6.0, clamp(0.5 / (180.0 * fnPx) - 0.5, 0.0, 1.0))
-          + uSunColor * 0.30 * pow(pvNH, 40.0) * pvSun;
+          + uSunColor * 0.30 * pow(max(pvNH, 1e-4), 40.0) * pvSun;
       }
     }
   }

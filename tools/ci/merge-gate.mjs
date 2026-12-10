@@ -99,7 +99,7 @@ import { api, DEPLOY } from "./github-api.mjs";
 import { planVerdict, nowHint } from "./ready-gate.mjs";
 import { renderPkg } from "../gen/gen-test-groups.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
-import { AGENT_APP_SLUG, OWNER, byAgent, byOwner, describeActor, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
+import { AGENT_APP_SLUG, OWNER, byAgent, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
 import { ciEvidenceKey, landCiEvidence } from "./lib/land-ci-evidence.mjs";
@@ -187,8 +187,9 @@ export function holdVerdict(labels, events = null, owner = OWNER, ctx = undefine
   const at = (e) => Date.parse(e?.created_at || "") || 0;
   const walk = labelEvents(events, HOLD_LABEL).map((e, i) => ({ e, i })).sort((a, b) => at(a.e) - at(b.e) || a.i - b.i).map((x) => x.e);
   // A lift must be his AND unshadowed: GitHub records no app on ANY unlabeled event (measured 2026-12-03), so an
-  // agent's DELETE reads as byOwner; an agent's comment or app write near it (scriptedShadow) voids the lift.
-  const sh = (e) => scriptedShadow(e, { events, comments: [], ...(ctx || {}) });
+  // agent's DELETE reads as byOwner; an agent's comment or app write near it voids the lift. On a train the builder's
+  // traces do too, but not the train itself (holdLiftShadow, #9703): his clean lift clears a train hold.
+  const sh = (e) => holdLiftShadow(e, { events, comments: [], ...(ctx || {}) }, owner);
   let ownerHold = null, lifted = null, shadowed = null;
   for (const e of walk) {
     if (e.event === "labeled" && byOwner(e, owner)) ownerHold = e;

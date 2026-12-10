@@ -457,6 +457,23 @@ test("steering edits update the readout without rewriting the slider's value", (
   assert.equal(line.value, "-5");
 });
 
+test("the raceLineAssist setter keeps its value on a non-finite write; PUSH (negative) stays legal (#10444 X3)", () => {
+  // bootTuning's G is a stub, so run game.js's own accessor pair, extracted from the façade.
+  const GAME = gameSource();
+  const at = GAME.indexOf("get raceLineAssist() {");
+  assert.notEqual(at, -1, "the raceLineAssist accessor moved");
+  const pair = GAME.slice(at, GAME.indexOf("\n", at)).replace(/,\s*(\/\/.*)?$/, "");
+  // eslint-disable-next-line no-new-func
+  const G = Function(`let raceLineAssist = 0; return { ${pair} };`)();
+  G.raceLineAssist = 0.5;
+  for (const bad of [NaN, Infinity, -Infinity, undefined, "0.7"]) {
+    G.raceLineAssist = bad;
+    assert.equal(G.raceLineAssist, 0.5, `${String(bad)} is refused`);
+  }
+  G.raceLineAssist = -1;
+  assert.equal(G.raceLineAssist, -1, "a negative value is the shipped PUSH setting");
+});
+
 test("a preset-owned row still clears the chip", () => {
   const { $, disk, move } = bootTuning();
   for (const [id, key] of [["pm-rate", "steerRate"], ["pm-adaptbtn", "adaptiveButtons"], ["pm-help", "drivingHelp"]]) {
@@ -648,4 +665,32 @@ test("#8343 a stored numeric-string recenter notch keeps its notch on boot", () 
   let fresh = "unset";
   bootTuning({ setKeyRampOut: (r) => { fresh = r; } }, { steerSchema: 5 });
   assert.equal(fresh, null, "an absent key stays FOLLOW (0)");
+});
+
+// #10226: the four FEEL fallbacks have ONE home. applySteerTuning reads STEER_DEFAULTS, so a typed literal there can
+// never drift from the detection half again, and the NORMAL level agrees with it on every shared key.
+test("STEER_DEFAULTS is the one home of the FEEL fallbacks: NORMAL and STANDARD agree, applySteerTuning reads it", () => {
+  for (const k of Object.keys(STEER_DEFAULTS)) {
+    assert.equal(STEER_LEVELS.normal[k], STEER_DEFAULTS[k], `STEER_LEVELS.normal.${k} vs STEER_DEFAULTS`);
+    assert.equal(PRESETS.standard[k], STEER_DEFAULTS[k], `PRESETS.standard.${k} vs STEER_DEFAULTS`);
+    assert.doesNotMatch(SRC, new RegExp(`numStore\\.get\\("${k}",\\s*\\d`), `${k} fallback is a literal again`);
+  }
+});
+
+// #10226: a non-integer steerSchema stamp failed every `from < step.to`, so the ladder skipped every step and then
+// stamped the current schema — the v1 values below would never have been migrated.
+test("a non-numeric steerSchema stamp runs the whole migration ladder from v1, then stamps STEER_SCHEMA", () => {
+  const STEER_SCHEMA = Number(SRC.match(/const STEER_SCHEMA = (\d+);/)[1]);
+  const v1 = () => ({ drivingHelp: 6, raceLine: 2, pace: 3, adaptiveButtons: 1, gripSteer: "on" });
+  const fromInt = bootTuning({}, { steerSchema: 1, ...v1() }).disk;
+  for (const bad of ["x", NaN, { v: 2 }, 2.5]) {
+    const { disk } = bootTuning({}, { steerSchema: bad, ...v1() });
+    assert.equal(disk.steerSchema, STEER_SCHEMA, `stamp after ${String(bad)}`);
+    assert.equal(disk.drivingHelp, 1, "v2: assist reset");
+    assert.equal(disk.raceLine, 0, "v2: line pull reset");
+    assert.equal(disk.pace, 9, "v3: v2 notch 3 (0.750) regrids to 9");
+    assert.equal(disk.adaptiveButtons, 6, "v4: old ON becomes mid strength");
+    assert.equal(disk.gripSteer, 1, "v5: non-number grip steer cleared");
+    assert.deepEqual({ ...disk, preset: undefined }, { ...fromInt, preset: undefined }, "same as an integer v1 store");
+  }
 });

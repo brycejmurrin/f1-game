@@ -8,13 +8,18 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   the repo, so autocompact fires near 224–257k (`get_session` prints the threshold). A threshold above that never
   runs: the 700k rotation of D-060 never fired (#9173 F2), and `context-cap.py` reads `start+<N>k` as the first
   turn's context (~100k for an orchestrator) plus N.
-- **Orchestrator and PR sentinel: compact in place.** `compact-resume.mjs` re-injects the restore (`orch-restore.mjs`,
-  the newest ```orchestrator block). Rotate (below) only on a lineage need: depth at 6+ (step 3), a failed restore
-  after a compaction, or Bryce's ask. No `STOP AT` line in an orchestrator brief.
+- **Orchestrator: compact in place.** `compact-resume.mjs` re-injects the restore (`orch-restore.mjs`, the newest
+  ```orchestrator block). Rotate (below) only on a lineage need: depth at 6+ (step 3), a failed restore after a
+  compaction, or Bryce's ask. No `STOP AT` line in an orchestrator brief.
 - **Worker:** `STOP AT: start+150k` (pass `stopAt: "start+150k"` to `brief.mjs render`) and $10 soft cost. A role that needs
   another budget says so in its own brief.
-- **PR sentinel:** `STOP AT: start+120k` on `model: sonnet` (#9173 F3); at it, rotate as [`pr-sentinel.md`](pr-sentinel.md)
-  §Rotation says.
+- **PR sentinel:** compact in place (`compact-resume.mjs`, as the orchestrator) up to its cap, `STOP AT: start+200k`
+  on `model: sonnet` (#9173 F3; Sentinel 2 ran there on 2026-12-10, #10211); at the cap, rotate as
+  [`pr-sentinel.md`](pr-sentinel.md) §Rotation says. A sentinel is not archived (by itself, the orchestrator or a reaper) before its
+  successor has reported (`SENTINEL handover` to it, then `SENTINEL-ON` to the orchestrator): a 29-minute gap with no
+  sentinel left #10198 red and unwatched (#10549).
+- **PR reviewer:** `STOP AT: start+160k` on the inherited model; at it, rotate as [`pr-reviewer.md`](pr-reviewer.md)
+  §Launch says.
 
 A worker reads its own brief's `STOP AT` line; it never opens this page for the number.
 
@@ -41,7 +46,11 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
    `create_trigger` and `send_later`).
 4. **Successor.** Otherwise launch it with `create_session` into the `orchestrator` role's environment
    (`node tools/ci/brief.mjs role orchestrator` prints its id; permission_mode `auto`); its prompt links the comment.
-   Then stop.
+   Then step 5.
+
+5. **One pointer.** Once the successor is launched, tell Bryce its title ONCE (one message, no id), then act on no
+   further message from him and relay none (the 2026-12-10 rotation relayed his asks 3 times in 4 minutes while the
+   successor also held them): a late ask is answered by the successor, which reads the same Board.
 
 No chat prompt. The successor's FIRST act is its rotation record: ONE fenced block on the same issue, the role and
 never an id, which the FULL routine's reaper and `brief.mjs orchestrator` read (`tools/ci/lib/roles.mjs`); until it
@@ -62,7 +71,7 @@ at: 2026-11-27T07:00:00Z
 ```
 
 **The predecessor ends within 10 minutes of that block's `at:`** (#8019 D3; predecessors stayed 6–86 min forwarding
-stray SHIP/OPEN lines): it forwards to the successor only what arrives in that window, each message verbatim as
+stray SHIP/OPEN lines): it forwards to the successor only worker lines that arrive in that window (never Bryce's: step 5), each message verbatim as
 `FWD <sender>: <text>` to the session `node tools/ci/brief.mjs send orchestrator "<text>"` resolves (the successor, not it,
 disables its routines), then archives itself (`archive_session` on its own id); a predecessor still live at the successor's first FULL cycle is
 archived by the successor, its unread messages forwarded first.

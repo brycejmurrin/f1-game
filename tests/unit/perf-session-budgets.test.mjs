@@ -130,3 +130,31 @@ test("sessionReport gates the hang ceilings and records an unquiet heap", () => 
   assert.equal(noisyHeap.heap.growthMB, 490);
   assert.equal(noisyHeap.rows.find((r) => r.name === "heapGrowthMB").gated, false);
 });
+
+// #10405 M3: the header quoted a stale sample (p50 5783 / max 16366 / six frames) after the baseline was re-blessed.
+test("the session-budgets header quotes the blessed frametime sample the file holds", () => {
+  const blessed = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/perf-frametime-baseline.json"), "utf8"));
+  const src = fs.readFileSync(path.join(ROOT, "tools/perf/session-budgets.mjs"), "utf8");
+  const m = /blessed\s*\n?\/\/\s*software-GL sample in tests\/data\/perf-frametime-baseline\.json is p50 ([\d.]+) ms\s*\n\/\/\s*and max ([\d.]+) ms, (\d+) frames/.exec(src);
+  assert.ok(m, "the header names the blessed sample as p50 <n> ms and max <n> ms, <n> frames");
+  assert.deepEqual([+m[1], +m[2], +m[3]], [blessed.metrics.p50, blessed.metrics.max, blessed.metrics.frames],
+    "re-bless the baseline, then refresh the header figures in tools/perf/session-budgets.mjs");
+});
+
+// #10405 M3: the gates are hang ceilings BY DESIGN and no CI lane runs the phone-class record lines strictly:
+// software GL cannot meet a phone line, so a strict lane would be red on every run. This pins that choice;
+// a lane that wants strict session budgets needs a real GPU and a change here that names it.
+test("no CI lane runs the session budgets strict (APEX_PERF_SESSION_STRICT / APEX_PERF_STRICT unset in every workflow)", () => {
+  const dir = path.join(ROOT, ".github", "workflows");
+  const hits = [];
+  for (const f of fs.readdirSync(dir).filter((x) => /\.ya?ml$/.test(x))) {
+    fs.readFileSync(path.join(dir, f), "utf8").split("\n").forEach((line, i) => {
+      const code = line.replace(/(^|\s)#.*$/, "");
+      if (/\bAPEX_PERF_(?:SESSION_)?STRICT\b/.test(code)) hits.push(`${f}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(hits, [], "the session gates are hang ceilings by design (tools/perf/session-budgets.mjs header)");
+  const groups = JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "groups.json"), "utf8")).groups;
+  assert.ok((groups["test:perf-session"].files || []).includes("tests/specs/perf-session-budgets.spec.js"),
+    "the spec still runs on its group, at the hang ceilings");
+});

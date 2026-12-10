@@ -144,8 +144,8 @@ const DataRealRaceFetch = (function () {
     const gap = 1000 / TRACE_HZ - 50;
     for (const r of arr(rows).filter((r) => r && r.date != null && isFinite(+r.date) &&
       typeof r.x === "number" && typeof r.y === "number" && isFinite(r.x) && isFinite(r.y)).sort((a, b) => a.date - b.date)) {
-      const t = r && r.date != null ? +r.date : NaN;
-      if (!isFinite(t) || t - last < gap || !(isFinite(r.x) && isFinite(r.y))) continue;
+      const t = +r.date;   // the filter above kept only finite date/x/y rows
+      if (t - last < gap) continue;
       last = t;
       out.push((t - t0) / 1000, r.x / 10, r.y / 10);
     }
@@ -184,6 +184,7 @@ const DataRealRaceFetch = (function () {
     // race is not full coverage. Retirements use their own last timed lap.
     return car[0] <= start + 5 && car[car.length - 3] >= end - 5;
   }
+  const TRACE_CONCURRENCY = 3;
   /** The field's positions for a script: cached, else fetched car by car (onProgress(done, total)).
    *  options.refresh skips IndexedDB and the in-memory recording and downloads every car again. */
   function fetchTraces(script, onProgress, previous, options) {
@@ -209,7 +210,11 @@ const DataRealRaceFetch = (function () {
       for (const d of script.drivers) if (traces.cars[d.num] && !usableTrace(traces.cars[d.num], d)) delete traces.cars[d.num];
       let done = 0;
       const total = script.drivers.length;
-      return Promise.all(script.drivers.map((d) => {
+      // A small worker pool, not one request per car up front: a superseded load (checkCurrent throws)
+      // stops issuing requests instead of leaving ~20 queued behind OpenF1's pacing (#10176).
+      const queue = script.drivers.slice();
+      let abort = null;
+      const one = (d) => {
         checkCurrent();
         const work = d.dns
           ? Promise.resolve().then(() => { checkCurrent(); traces.cars[d.num] = new Float32Array(0); })
@@ -224,7 +229,14 @@ const DataRealRaceFetch = (function () {
               checkCurrent(); traces.failed.push(d.num); traces.cars[d.num] = new Float32Array(0);
             });
         return work.then(() => { checkCurrent(); done++; if (onProgress) onProgress(done, total, traces); });
-      }))
+      };
+      const worker = async () => {
+        while (queue.length && !abort) {
+          try { await one(queue.shift()); } catch (error) { abort = abort || error; }
+        }
+      };
+      return Promise.all(Array.from({ length: Math.min(TRACE_CONCURRENCY, queue.length) }, worker))
+        .then(() => { if (abort) throw abort; })
         // A failed request is not "no positions": a hub closed mid-load (F1API.cancelAll) or a dropped
         // connection. Such a set is NEVER cached (it would read as loaded, and every WATCH replay nothing).
         .then(() => {
@@ -265,7 +277,8 @@ const DataRealRaceFetch = (function () {
   function cached(sessionKey) {
     const s = stored(sessionKey);
     const ok = s && settled(s, Date.now()) ? s : null;
-    if (ok) lruWrite(lruFront(sessionKey));
+    // A hit on the key already at the front changes nothing: skip the setItem (#10223 D2).
+    if (ok && lruRead()[0] !== String(sessionKey)) lruWrite(lruFront(sessionKey));
     return ok;
   }
   /** The stored script whose provisional window lapsed (cached() returns null for

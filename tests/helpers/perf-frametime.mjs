@@ -123,27 +123,55 @@ export function envOf(raw) {
   };
 }
 
+/** Env drift that is the runner's, not the code's or the baseline's (#10405): GitHub
+ *  hands this lane VMs of at least three CPU classes (Xeon 6975P-C, EPYC 7763, EPYC
+ *  9V74; #5905) and only one is blessed, so a cpu model that differs (both sides
+ *  RECORDED) stays not-comparable even under STRICT. Measured: every cpu-recorded CI
+ *  leg since #5905 that this PR could read (3 of 3) ran on an EPYC class; failing on it
+ *  would turn the lane red about 2 runs in 3 with no code change. Any other drift (renderer, api,
+ *  adapter, browser, viewport, or a field either side cannot record) means the
+ *  baseline is stale or the measurement is blind: under STRICT that is a failing
+ *  "env-drift", cured by a re-bless, never by a wider set here. */
+export const BENIGN_MISMATCH_KEYS = Object.freeze(["cpu"]);
+
 /** Field-by-field mismatches between this run's env and the baseline's; a
  *  field missing on either side is a mismatch (unknown is not "the same"). */
 export function envMismatches(env, baselineEnv) {
+  return envMismatchRows(env, baselineEnv).map((r) => r.text);
+}
+
+/** The same mismatches as rows: { key, recorded (both sides hold a value), text }. */
+export function envMismatchRows(env, baselineEnv) {
   const out = [];
   for (const k of ENV_KEYS) {
     const a = env && env[k], b = baselineEnv && baselineEnv[k];
-    if (a == null) out.push(`${k}: this run records none`);
-    else if (b == null) out.push(`${k}: the baseline records none`);
-    else if (a !== b) out.push(`${k}: ${a} vs baseline ${b}`);
+    if (a == null) out.push({ key: k, recorded: false, text: `${k}: this run records none` });
+    else if (b == null) out.push({ key: k, recorded: false, text: `${k}: the baseline records none` });
+    else if (a !== b) out.push({ key: k, recorded: true, text: `${k}: ${a} vs baseline ${b}` });
   }
   return out;
 }
 
-/** outcome: "pass" | "regressed" | "not-comparable" (a different renderer,
- *  adapter, browser or viewport — or one side unrecorded — compares nothing).
- *  @returns {{ outcome: string, mismatches: string[], regressions: string[], deltas: object }} */
-export function compareToBaseline(measured, baseline, env) {
+/** A mismatch row the STRICT lane may let through as not-comparable. */
+export const isBenignMismatch = (row) => row.recorded && BENIGN_MISMATCH_KEYS.includes(row.key);
+
+/** outcome: "pass" | "regressed" | "not-comparable" | "env-drift".
+ *  A different renderer, adapter, browser, viewport or cpu — or one side
+ *  unrecorded — compares nothing: "not-comparable". With `strict` (the STRICT
+ *  lanes), only benign drift (BENIGN_MISMATCH_KEYS, both sides recorded) stays
+ *  not-comparable; any other mismatch is "env-drift", a failing verdict (#10405).
+ *  `mismatchKeys` names the drifted fields for the job summary.
+ *  @returns {{ outcome: string, mismatches: string[], mismatchKeys: string[], regressions: string[], deltas: object }} */
+export function compareToBaseline(measured, baseline, env, { strict = false } = {}) {
   const regressions = [];
-  const mismatches = envMismatches(env, baseline.env);
-  const report = { scenario: SCENARIO, measured, baseline: baseline.metrics, env: env || null, baselineEnv: baseline.env || null, deltas: {}, mismatches };
-  if (mismatches.length) { report.outcome = "not-comparable"; report.regressions = regressions; return report; }
+  const rows = envMismatchRows(env, baseline.env);
+  const mismatches = rows.map((r) => r.text);
+  const report = { scenario: SCENARIO, measured, baseline: baseline.metrics, env: env || null, baselineEnv: baseline.env || null, deltas: {}, mismatches, mismatchKeys: rows.map((r) => r.key) };
+  if (rows.length) {
+    report.outcome = strict && !rows.every(isBenignMismatch) ? "env-drift" : "not-comparable";
+    report.regressions = regressions;
+    return report;
+  }
 
   const ratio = (key) => {
     const b = baseline.metrics[key];

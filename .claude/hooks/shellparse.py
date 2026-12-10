@@ -476,6 +476,11 @@ def _build(toks, out, depth, nested, pipe=None):
             continue
         w, text = t[1], t[2]
         at_start = not cur["words"]
+        if state["skip"] or (state["pattern"] and at_start):
+            # a skipped word (a for/select list, a case word or pattern, a [[ ]] test) is no command of its own, but
+            # its substitutions run: `for p in $(pidof x)`, `case $(cmd) in`, `[[ $(cmd) ]]` (#10263)
+            for st in w.subs:
+                _build(st, out, depth + 1, True, pipe)
         if state["pattern"] and at_start:
             if text == "esac":
                 state["pattern"] = False

@@ -27,6 +27,7 @@ function clearShot(n, place) {
 }
 const CLEAR_AZ = [0, 20, -20, 40, -40, 60, -60, 90, -90];             // orbit: swing round the subject
 const CLEAR_SIDE = [[1, 1], [1, 0.7], [1, 0.45], [-1, 1], [-1, 0.7], [-1, 0.45]];   // roadside/view: step in, then the other side
+const badFrac = (hook, name) => ({ ok: false, error: "bad_argument", message: hook + "(): " + name + " must be a finite fraction of the lap (0-1)", fix: "pass e.g. " + hook + "(0.45, ...)" });   // never touches G.dbgCam (#10525)
 
     return {
 cameraState() { return G.cameraDampingState(); },
@@ -120,8 +121,9 @@ flybyShots() {
 // camTune(mode?, obj?) — the CAMERA TUNER's per-camera-mode framing offsets
 // (js/camera/offsets.js), the camera counterpart of lightTune(). With no args
 // it reports every tuned mode plus the knob registry; with a mode id it
-// returns that mode's six resolved values; with a mode id + an object of
-// {height,dist,side,pitch,yaw,fov} it applies and persists them and re-snaps
+// returns that mode's eight resolved values (the six geometric knobs plus
+// cornerLead and cornerHang); with a mode id + an object of knob ids
+// ({height,dist,side,pitch,yaw,fov,cornerLead,cornerHang}) it applies and persists them and re-snaps
 // the live camera. Pass null as the object to reset that mode.
 //   __apex.camTune("chase", { height: 0.6, dist: 2, fov: -4 })
 camTune(mode, obj) {
@@ -178,6 +180,7 @@ view(opts) {
       G.dbgCam = dc;
       return { eye: dc.eye.slice(), target: dc.target.slice(), fov: dc.fov, far: dc.far, fog: dc.fog };
     }
+    if ((opts.s != null) && !Number.isFinite(+opts.s)) return badFrac("view", "s");
     if (opts.s != null && opts.side != null) {
       if (opts.clear) {
         let res;
@@ -226,6 +229,7 @@ view(opts) {
   },
 eyeAt(f, lat = 0, h = 2.5, lookF, lookLat = 0, lookH = 1) {
     if (!G.track) return false;
+    if (!Number.isFinite(+f) || f === null) return badFrac("eyeAt", "f");
     const sPos = ((f % 1) + 1) % 1 * G.track.total;
     Tracks.sample(G.track, sPos, smp);
     const bk = Tracks.banking(G.track, sPos, lat);
@@ -240,6 +244,7 @@ eyeAt(f, lat = 0, h = 2.5, lookF, lookLat = 0, lookH = 1) {
   },
 orbit(f, az = 35, el = 18, dist = 30, h = 1.5, opts = {}) {
     if (!G.track) return false;
+    if (!Number.isFinite(+f) || f === null) return badFrac("orbit", "f");
     if (opts.clear) {
       let res;
       const c = clearShot(CLEAR_AZ.length, (i) => (res = this.orbit(f, az + CLEAR_AZ[i], el, dist, h, Object.assign({}, opts, { clear: false }))));
@@ -318,6 +323,7 @@ carOrbit(idx = 0, az = 180, el = 14, dist = 25, h = 1.0, opts = {}) {
   },
 dolly(f, fwd = 0, right = 0, up = 5, opts = {}) {
     if (!G.track) return false;
+    if (!Number.isFinite(+f) || f === null) return badFrac("dolly", "f");
     const fr = ((f % 1) + 1) % 1;
     Tracks.sample(G.track, fr * G.track.total, smp);
     const p = smp.p, t = smp.t, r = smp.r;
@@ -335,6 +341,7 @@ dolly(f, fwd = 0, right = 0, up = 5, opts = {}) {
   },
 roadside(f, side = 1, dist = 10, h = 2.5, opts = {}) {
     if (!G.track) return false;
+    if (!Number.isFinite(+f) || f === null) return badFrac("roadside", "f");
     if (opts.clear) {
       let res;
       const c = clearShot(CLEAR_SIDE.length, (i) => (res = this.roadside(f, side * CLEAR_SIDE[i][0], dist * CLEAR_SIDE[i][1], h, Object.assign({}, opts, { clear: false }))));

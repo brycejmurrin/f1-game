@@ -423,19 +423,34 @@
    "note": "def.turns not FIA-numbered yet (W5 circuit): count only"
   },
   "qatar": {
-   "count": 1,
+   "count": 4,
    "fia": [
-    "after T16 (2025 DRS)"
+    "after T16 / pit exit",
+    "after T3",
+    "after T10 (normal grip only)",
+    "after T15"
    ],
-   "doc": "https://www.fia.com/system/files/decision-document/2025_qatar_grand_prix_-_event_notes_-_circuit_map._pit_lane_drawing_emergency_exits_map_ers_battery_containment_area_red_zones_map.pdf",
-   "status": "provisional",
+   "doc": "https://www.fia.com/system/files/decision-document/2026_qatar_grand_prix_-_competition_notes_-_circuit_map_pit_lane_drawing_emergency_exits_map_and_red_zone.pdf",
+   "status": "fia-2026",
    "pairs": [
+    [
+     3,
+     4
+    ],
+    [
+     10,
+     12
+    ],
+    [
+     15,
+     16
+    ],
     [
      16,
      1
     ]
    ],
-   "note": "no 2026 FIA map yet (event not run); 2025 FIA DRS list"
+   "note": "Version 1, issued 24.11.26, PDF page 2. Built turns use the FIA event-map numbering. Zone A3 runs from T10 through the T11 kink to T12 and has no low-grip activation."
   },
   "vegas": {
    "count": 3,
@@ -463,11 +478,34 @@
    "note": "Doc 6, PDF page 2. FIA T4, T12 and T16 map to built T5, T13 and T16, respectively. The Strip span passes the FIA T13 kink, which has no separate built turn. Game spans follow built geometry and use one activation window per zone."
   },
   "abudhabi": {
-   "count": 2,
-   "fia": [],
-   "doc": null,
-   "status": "provisional",
-   "note": "no 2026 FIA map yet (event not run); count is the last DRS list, unverified this pass"
+   "count": 4,
+   "fia": [
+    "after T16",
+    "75 m before T4, from built T2 (normal grip only)",
+    "after T5",
+    "after T8"
+   ],
+   "doc": "https://www.fia.com/system/files/decision-document/2026_abu_dhabi_grand_prix_-_competition_notes_-_circuit_map_pit_lane_drawing_emergency_exits_map_and_red_zone.pdf",
+   "status": "fia-2026",
+   "pairs": [
+    [
+     2,
+     3
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     6,
+     7
+    ],
+    [
+     16,
+     1
+    ]
+   ],
+   "note": "Doc 8 (3 Dec 2026), version 3, PDF page 2. The built turns are geometry-derived, not FIA-numbered: the run to the FIA T5 hairpin (through the T4 kink) is built T2-T3, the back straight after FIA T5 is built T4-T5, and the straight after FIA T8 is built T6-T7. Zone A2 has no low-grip activation."
   }
  }
 }

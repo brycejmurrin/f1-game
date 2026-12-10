@@ -77,14 +77,14 @@ test("ghost classes isolate records, retain legacy laps and survive immediate sw
 });
 
 test("network strategic state clamps telemetry and never changes car pose", () => {
-  const N=load(["js/net/wire-schema.js", "js/net/quali-wire.js", "js/net/strategy-wire.js", "js/net/netplay.js"]).get("NetPlay");
+  const N=load(["js/net/wire-schema.js", "js/net/spectate.js", "js/net/quali-wire.js", "js/net/strategy-wire.js", "js/net/netplay.js"]).get("NetPlay");
   const c={px:3,pz:5,speed:40,tyre:{id:"soft",code:"S",life:.67,tread:0,colour:[1,0,0]},tyreWear:.7,pitState:"box",pitT:2,tyreStints:2};
-  const d=N.strategyState(c,7,"monza"), remote={px:10,speed:30};
+  const d=N._test.strategyState(c,7,"monza"), remote={px:10,speed:30};
   d.fields.tyreWear=1e8; d.fields.speed=1000;
-  assert.equal(N.applyStrategy(remote,d),true);
+  assert.equal(N._test.applyStrategy(remote,d),true);
   assert.equal(remote.tyreWear,3);assert.equal(remote.speed,30);assert.equal(remote.px,10);assert.equal(remote.tyre.id,"soft");
   const old=JSON.stringify(remote);d.physics="other";
-  assert.equal(N.applyStrategy(remote,d),false);assert.equal(JSON.stringify(remote),old);
+  assert.equal(N._test.applyStrategy(remote,d),false);assert.equal(JSON.stringify(remote),old);
 });
 
 test("adaptive interpolation reacts to arrival jitter, stays bounded, and preserves prediction", () => {

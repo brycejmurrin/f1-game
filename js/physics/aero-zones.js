@@ -4,9 +4,11 @@ const AeroZones = (function () {
 
 // The real system does NOT ask "is the road ahead straight enough right now".
 // The FIA approves fixed ACTIVATION ZONES per circuit, and the standard ECU
-// refuses to rotate the wings unless the car is inside one. A zone only exists
-// if it is longer than three seconds at racing speed — the rule that leaves
-// MONACO with no zones at all, and therefore no active aero.
+// refuses to rotate the wings unless the car is inside one. In the game a zone
+// only exists if it is longer than three seconds at racing speed — a GAME rule
+// (Section B, Issue 09 sets no length; the FIA names each circuit's zones) that
+// reproduces the real outcome at MONACO, whose event notes read "STRAIGHT MODE
+// N/A": no zones at all, and therefore no active aero.
 //
 // That distinction is the whole feel of the mechanic. A rolling look-ahead has
 // no start and no end: the window opens and closes under
@@ -18,14 +20,14 @@ const AeroZones = (function () {
 // Zones are measured against a fixed reference speed, not the car's own: they
 // are a property of the CIRCUIT, and the OVERALL SPEED slider must not silently
 // add or remove them (PACE scales real m/s — see vTop()/vStd() in js/race/pace-math.js).
-const X_STRAIGHT_T = 3.0;                       // s of clear road (the FIA's rule)
+const X_STRAIGHT_T = 3.0;                       // s of clear road (the game rule, not the FIA's)
 const X_ZONE_VREF = 70;                         // m/s — "racing speed" for the 3 s test
-const X_ZONE_MIN = X_STRAIGHT_T * X_ZONE_VREF;  // 210 m — the FIA's three seconds
+const X_ZONE_MIN = X_STRAIGHT_T * X_ZONE_VREF;  // 210 m — the game rule's three seconds
 const X_ZONE_STEP = 8;                          // m between curvature samples
 
 // Curvature that counts as straight FOR A ZONE. A kink of ~220 m radius must NOT
 // qualify — approving zones at that threshold gave MONACO four of them, which is
-// exactly the circuit the real rule exists to exclude. A sampled run is a proper
+// exactly the circuit the game rule exists to exclude. A sampled run is a proper
 // straight (r >= ~700 m), and the length test then does the rest. That bound is
 // on each RUN only: a turn-pair zone (spanForTurnPair, below) merges every run
 // between its two apexes and so spans whatever lies between them — at Albert
@@ -55,8 +57,7 @@ const ZONE_COUNT = {
   catalunya: 4, redbull: 4, silverstone: 4, spa: 5, hungaroring: 4,
   bahrain: 3, jeddah: 3, imola: 1, zandvoort: 2, monza: 4, baku: 2,
   singapore: 5, cota: 2, mexico: 3, interlagos: 2,
-  vegas: 3,
-  qatar: 1, abudhabi: 2,                    // PROVISIONAL: last FIA DRS count (2025), no 2026 map yet
+  vegas: 3, qatar: 4, abudhabi: 4,
   madrid: 2, sepang: 4, istanbul: 2, portimao: 2,
 };
 
@@ -75,8 +76,7 @@ const ZONE_COUNT = {
 //
 // miami, montreal and mexico were FIA-numbered on 2026-11-11 (#5316 leftovers,
 // tools/track/official-corners.cjs: the F1 timing corner markers). Not curated
-// (no 2026 source): imola, abudhabi — their rows are the old
-// geometry-derived pairs.
+// (no 2026 source): imola — its row is the old geometry-derived pair.
 const AERO_ZONE_TURNS = {
   suzuka: [[14, 15], [18, 1]],                                    // FIA 2026 JPN: after T14, T18
   albert_park: [[2, 3], [5, 6], [8, 9], [10, 11], [14, 1]],       // FIA 2026 AUS: after T14, T2, T5, T8, T10
@@ -97,8 +97,8 @@ const AERO_ZONE_TURNS = {
   mexico: [[3, 4], [11, 12], [17, 1]],                            // FIA 2026 MEX: after T17, T3, T11
   interlagos: [[3, 4], [14, 1]],                                  // FIA 2026 BRA: after T14 (through the T15 kink), T3
   vegas: [[5, 6], [13, 14], [16, 17]],                            // FIA 2026 LAS: after FIA T4, T12, T16, mapped to built turns
-  qatar: [[16, 1]],                                               // PROVISIONAL: FIA 2025 QAT DRS, after T16
-  abudhabi: [[4, 5], [16, 1]],                                    // PROVISIONAL
+  qatar: [[3, 4], [10, 12], [15, 16], [16, 1]],                   // FIA 2026 QAT: after T16, T3, T10 (through the T11 kink), T15
+  abudhabi: [[2, 3], [4, 5], [6, 7], [16, 1]],                    // FIA 2026 ABU: after T16, before T4, after T5, T8, mapped to built turns
 };
 
 // FIA 2026 event notes mark these authored zones "normal grip only".
@@ -109,6 +109,8 @@ const NORMAL_GRIP_ONLY = {
   montreal: [9],
   silverstone: [7],
   singapore: [5],
+  qatar: [10],
+  abudhabi: [2],   // built T2 = the FIA zone that opens 75 m before T4
 };
 
 // Every straight run lying between apex `fromT` and apex `toT`, merged.

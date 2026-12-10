@@ -8,13 +8,19 @@
  *
  * `run` executes the test:guards file list (from tests/groups.json, or the
  * paths after `--`). Only a green COMPLETE roster whose worktree matched the
- * same index tree at start and end (no unstaged tracked changes) writes the
- * `git write-tree` hash to artifacts/pre-commit-guards.ok — the same path and
- * format bash-guard.sh already reuses (raw tree hash, 10-minute freshness).
- * Red, timed-out or dirty-tree runs never write; any re-stage changes the tree
- * hash and misses.
+ * same verdict tree at start and end (no unstaged tracked changes) writes that
+ * tree hash to artifacts/pre-commit-guards.ok (format unchanged: a raw tree
+ * hash, 10-minute freshness). The verdict tree is the index tree plus every
+ * untracked, non-ignored file (#10441 H5): a guard can import an untracked
+ * helper, so editing one must miss. With no untracked files it is exactly
+ * `git write-tree`. Red, timed-out or dirty-tree runs never write; any re-stage
+ * changes the tree hash and misses.
  *
- * `check` exits 0 on a fresh green match for the current staged tree and
+ * Exit 0 is not enough (#10441 L3): a second reporter counts each file's
+ * executed tests, and a roster file that ran none (empty, or all skipped/todo)
+ * turns the run red with a TAP `not ok` line guards-report.mjs lists.
+ *
+ * `check` exits 0 on a fresh green match for the current verdict tree and
  * prints `guards: cache hit <tree>`.
  */
 import { spawnSync } from "node:child_process";
@@ -37,6 +43,36 @@ const git = (cwd, args, opts = {}) => gitOut(args, { cwd, ...opts });
 /** Current index tree hash (`git write-tree`). */
 export function writeTree(cwd = ROOT) {
   return git(cwd, ["write-tree"]);
+}
+
+/** Untracked paths outside the ignore rules: runtime output (artifacts/, the live memory dir) never counts. */
+export function untrackedFiles(cwd = ROOT) {
+  const out = gitRun(["ls-files", "-z", "--others", "--exclude-standard"], { cwd, stdio: ["ignore", "pipe", "pipe"] });
+  if (out.code !== 0) throw new Error("Cannot list untracked files");
+  return out.out.split("\0").filter((f) => f && !f.startsWith("artifacts/") && !f.startsWith(".claude/memory/"));
+}
+
+/**
+ * The tree the cache is keyed on: the index tree with every untracked file
+ * added (#10441 H5), hashed in a throwaway copy of the active index (it honours
+ * GIT_INDEX_FILE), never touching the real one. No untracked files: `git write-tree`.
+ */
+export function verdictTree(cwd = ROOT) {
+  const untracked = untrackedFiles(cwd);
+  if (!untracked.length) return writeTree(cwd);
+  const real = path.resolve(cwd, git(cwd, ["rev-parse", "--git-path", "index"]).trim());
+  const tmp = `${real}.guards-${process.pid}`;
+  try {
+    fs.copyFileSync(real, tmp);
+    // Keep the real index's mtime so git re-hashes racily-clean entries (see tools/lib/work-tree-id.mjs).
+    const st = fs.statSync(real);
+    fs.utimesSync(tmp, st.atimeMs / 1000, st.mtimeMs / 1000);
+    const env = { ...process.env, GIT_INDEX_FILE: tmp };
+    git(cwd, ["add", "--pathspec-from-file=-", "--pathspec-file-nul", "--"], { env, input: untracked.join("\0"), stdio: ["pipe", "pipe", "pipe"] });
+    return git(cwd, ["write-tree"], { env });
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
 }
 
 /**
@@ -99,7 +135,8 @@ export function writeOk(okFile, tree) {
  * @returns {{ hit: boolean, tree: string, message: string }}
  */
 export function checkVerdict({ root = ROOT, freshMs = FRESH_MS, now = Date.now() } = {}) {
-  const tree = writeTree(root);
+  let tree;
+  try { tree = verdictTree(root); } catch { return { hit: false, tree: null, message: "guards: cache miss (Git state unreadable)" }; }
   const okFile = okPath(root);
   if (isFreshHit(okFile, tree, { now, freshMs })) {
     return { hit: true, tree, message: `guards: cache hit ${tree}` };
@@ -119,7 +156,7 @@ export function checkFloorVerdict({ root = ROOT, log, now = Date.now() } = {}) {
     const runtime = guardRuntime(checkout);
     if (!runtime) return miss;
     const source = verificationIdentity(checkout);
-    if (!source.tree || source.tree !== writeTree(checkout)) return miss;
+    if (!source.tree || source.tree !== verdictTree(checkout)) return miss;
     const evidence = readVerification(file, source, { includeGuards: true });
     const details = evidence.guards;
     if (evidence.status !== "current" || evidence.verdict !== "passed" || !details ||
@@ -136,11 +173,58 @@ export function checkFloorVerdict({ root = ROOT, log, now = Date.now() } = {}) {
 }
 
 /**
- * Run the guard suite. Writes the cache only when green and the worktree was
- * clean (matched the index) both before and after.
+ * Per-file test tally, written as JSON when the run ends. runGuards loads this
+ * module as a second `node --test` reporter (#10441 L3): exit status alone
+ * passes a guard file that registers no tests or skips them all.
+ * Shape: { "<path relative to cwd>": { pass, skip, todo, fail } }; suites and file wrappers are not tests.
+ */
+export default async function* countsReporter(source) {
+  const counts = {};
+  for await (const event of source) {
+    if (event.type !== "test:pass" && event.type !== "test:fail") continue;
+    const data = event.data || {};
+    if (!data.file || data.details?.type === "suite") continue;
+    // The per-file wrapper node reports for a file that registered no test is named after the file: not a test.
+    if (data.nesting === 0 && path.resolve(String(data.name)) === data.file) continue;
+    const rel = path.relative(process.cwd(), data.file).split(path.sep).join("/");
+    const c = (counts[rel] ||= { pass: 0, skip: 0, todo: 0, fail: 0 });
+    if (event.type === "test:fail") c.fail++;
+    else if (data.skip !== undefined) c.skip++;
+    else if (data.todo !== undefined) c.todo++;
+    else c.pass++;
+  }
+  yield JSON.stringify(counts);
+}
+
+/** Roster files (in `list`) whose tally shows no executed passing test; every file when the tally is missing. */
+export function emptyGuards(list, counts, root = ROOT) {
+  if (!counts || typeof counts !== "object") return list.slice();
+  const key = (file) => path.relative(root, path.resolve(root, file)).split(path.sep).join("/");
+  return list.filter((file) => !(counts[key(file)]?.pass > 0));
+}
+
+/** The `node --test` arguments: TAP on stdout (what guards-report.mjs parses) plus the per-file tally. */
+export function guardArgs(list, countsFile) {
+  return ["--test-reporter=tap", "--test-reporter-destination=stdout",
+    `--test-reporter=${import.meta.url}`, `--test-reporter-destination=${countsFile}`, ...list];
+}
+
+/** TAP-shaped report lines, so guards-report.mjs (the hook's red report) names each empty file. */
+export function emptyLines(empty) {
+  return (empty || []).map((file) => `not ok 0 - guards-verdict: ${file} ran no tests (none registered, or every test skipped/todo)`);
+}
+
+function readCounts(file) {
+  try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } finally { fs.rmSync(file, { force: true }); }
+}
+
+/**
+ * Run the guard suite. Writes the cache only when green, every listed file ran
+ * a test, and the worktree was clean (matched the index) both before and after.
+ * `spawn(args, cwd)` receives the full `node --test` argument list after `--test`.
  *
  * @param {{ root?: string, files?: string[], spawn?: Function }} opts
- * @returns {{ status: number, wrote: boolean, tree: string|null, dirty: boolean, reason: string }}
+ * @returns {{ status: number, wrote: boolean, tree: string|null, dirty: boolean, reason: string, empty?: string[] }}
  */
 export function runGuards({
   root = ROOT,
@@ -162,18 +246,24 @@ export function runGuards({
   fs.rmSync(okPath(root), { force: true });
   let startTree = null, dirtyStart = null;
   try {
-    startTree = writeTree(root);
+    startTree = verdictTree(root);
     dirtyStart = unstagedTracked(root);
   } catch { /* Unknown Git state cannot authorize a cache write. */ }
-  const r = spawn(list, root);
+  const countsFile = path.join(root, "artifacts", `pre-commit-guards.counts-${process.pid}.json`);
+  fs.mkdirSync(path.dirname(countsFile), { recursive: true });
+  fs.rmSync(countsFile, { force: true });
+  const r = spawn(guardArgs(list, countsFile), root);
+  const counts = readCounts(countsFile);
   const status = r.status == null ? 1 : r.status;
   let tree = null, dirtyEnd = null;
   try {
-    tree = writeTree(root);
+    tree = verdictTree(root);
     dirtyEnd = unstagedTracked(root);
   } catch { /* Keep the suite's status, but refuse to cache unknown provenance. */ }
   const dirty = !!(dirtyStart?.length || dirtyEnd?.length);
   if (status !== 0) return { status, wrote: false, tree, dirty, reason: "red" };
+  const empty = emptyGuards(list, counts, root);
+  if (empty.length) return { status: 1, wrote: false, tree, dirty, reason: "empty-guard", empty };
   if (!complete) return { status: 0, wrote: false, tree, dirty, reason: "partial-suite" };
   if (!startTree || !tree || !dirtyStart || !dirtyEnd) {
     return { status: 0, wrote: false, tree, dirty, reason: "git-inspection" };
@@ -215,6 +305,7 @@ async function main(argv) {
     if (line) console.error(`guards: ${line}`);
   }
   const result = runGuards({ root: ROOT, files: files.length ? files : undefined });
+  for (const line of emptyLines(result.empty)) console.log(line);
   if (result.wrote) {
     console.error(`guards: cached green ${result.tree}`);
   } else if (result.status === 0) {

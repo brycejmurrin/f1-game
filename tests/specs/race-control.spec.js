@@ -51,45 +51,42 @@ test.describe("race control in a page", () => {
     // This is the guard on the STORAGE FORMAT, and it is the reason it is here
     // rather than in the unit suite. The flag was written as the raw strings
     // "1"/"0" by a direct localStorage call; routing it through GameStore
-    // JSON-parses those to the NUMBERS 1 and 0, so a naive `!== false` reads a
-    // stored 0 as truthy and quietly switches cautions back on for every player
-    // who had turned them off. Only a real round trip through a real
-    // localStorage catches that.
+    // JSON-parses those, so a reader that mistakes the stored form falls back
+    // to the default. Only a real round trip through a real localStorage
+    // catches that.
     //
-    // TWO BOOTS, NOT THREE. A boot costs 30-60 s here and this test spent all
-    // three: it passed at 170.4 s and TIMED OUT on the very next run, which is
-    // not a flake to re-run but a test living inside its own budget. The third
-    // boot only re-checked the `true` direction — which is the loader's
-    // DEFAULT (`!(saved === false || saved === 0 || saved === "0")`), so it
-    // tested the fallback, not the format. The write side of both directions is
-    // asserted at the store instead, where it costs nothing.
+    // THE NON-DEFAULT DIRECTION. The shipped default is OFF
+    // (js/data/settings-defaults.js `"caution": false`; the loader is
+    // `store.get("caution", false)`), so a round trip of `false` passes even when
+    // the stored value is ignored. Write `true`, reload, expect `true` (#10307).
+    //
+    // TWO BOOTS, NOT THREE. A boot costs 30-60 s here and a third one timed
+    // this test out (170.4 s, then a timeout): the restore to the default is
+    // asserted at the store, where it costs nothing.
     // BOOT_MS, not a hand-rolled 10 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
     await bootApex(page);
     // The WRITE, through the real setter, then the raw bytes the loader will
-    // read: GameStore JSON-encodes, so the falsy triple has to be looking at
-    // the string "false" and not at "0" or "".
+    // read: GameStore JSON-encodes, so the stored form is the string "true".
     expect(await page.evaluate(() => {
       window.__apex.headless(true);
-      window.__apex.caution(false);
+      window.__apex.caution(true);
       return localStorage.getItem("apex26.caution");
-    })).toBe("false");
+    })).toBe("true");
 
-    // …and THE ROUND TRIP, on the direction the defect was in: a real boot
-    // reading a real localStorage, which is why this test is here and not in
-    // the unit suite.
+    // …and THE ROUND TRIP: a real boot reading a real localStorage.
     await page.reload();
     await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
     expect(await page.evaluate(() => {
       window.__apex.headless(true);
       return window.__apex.caution().enabled;
-    })).toBe(false);
+    })).toBe(true);
 
-    // …and back, so the spec leaves no state behind for whatever runs next in
-    // this worker's storage origin. Asserted at the store, not through a boot.
+    // …and back to the shipped default, so the spec leaves no state behind for
+    // whatever runs next in this worker's storage origin. Asserted at the store.
     expect(await page.evaluate(() => {
-      window.__apex.caution(true);
+      window.__apex.caution(false);
       return localStorage.getItem("apex26.caution");
-    })).toBe("true");
+    })).toBe("false");
   });
 
   test("hazards are reported alongside the state on request", async ({ loadTrack, page }) => {

@@ -50,7 +50,7 @@ do not do: record it in the PR body and add `needs-decision`.
    which picks among your options and grants no tap. Any other wording is no answer. Remove the label and carry on.
    A hook or classifier denial is final: never re-word and retry; record it as a choice in the PR; who does it instead: [`references/denials.md`](references/denials.md).
    A turn that ends after any denial arms ONE `send_later` (≤ 50 min) first, so the work it still owes wakes it.
-7. **End at `land`** (§Land): `unsubscribe_pr_activity` FIRST, then `ship-pr --apply --unsubscribed --handoff` (it writes the Hand-off and prints the `UNOWNED #<n> <head7>` line to send the orchestrator, §Land 2, 4); cancel any check-in you armed and end the turn. A red or
+7. **End at `land`** (§Land): `unsubscribe_pr_activity` FIRST, then `ship-pr --apply --unsubscribed --handoff` (it writes the Hand-off and prints the `WATCH` line for the sentinel and the `UNOWNED` line for the orchestrator, §Land 2, 4); cancel any check-in you armed and end the turn. A red or
    conflict after that is a fresh `CONTINUE PR #<n>`, not you (§After land): an idle session that wakes after an hour
    re-reads its whole context.
 
@@ -73,8 +73,8 @@ do not do: record it in the PR body and add `needs-decision`.
 - Read files with Read, change them with Edit, find a JS symbol with apex-lsp `lsp_references`/`lsp_definition`
   (`.claude/rules/js-nav.md`), not `cat`/`sed -i`/heredoc scripts. Before the floor, on each edited js/ file:
   `lsp_diagnostics {file}` (shell `node tools/mcp/lsp-mcp.mjs diag <file>`).
-- The floor is AGENTS.md loop step 3: run the `wait:` line it prints as ONE background task, then
-  `node tools/ci/tooling-fast.mjs --last`; never a hand `until …; sleep` loop or `kill -0 $(pgrep …)`. Cursor / Codex
+- The floor is AGENTS.md loop step 3: run the `wait:` line it prints as ONE background task (it prints the
+  verdict when it holds); never a hand `until …; sleep` loop or `kill -0 $(pgrep …)`. Cursor / Codex
   (no task-end wake): [`references/vendors.md`](references/vendors.md) §Floor waits. The PR's tiers prove the rest.
   ONE push per verified batch: a push over a live run cancels it, and a killed job runs no `if: always()` step.
 - Never push while a CI run on your head is still running: batch every fix of the round, wait for that run to finish,
@@ -124,7 +124,7 @@ do not do: record it in the PR body and add `needs-decision`.
    so push a fresh commit instead. Only a run cancelled with zero failed jobs is re-run once (§CI, `ci-rerun.mjs`).
    The orchestrator's infra re-run (§CI) gives a verdict only; the PR still lands on a fresh commit.
 5. **Sync only through `node tools/ci/sync-pr.mjs <branch>`** (background, `timeout: 7200000`), never a hand merge,
-   and only when `needs-sync` says so (`conflict | union-conflict | stale-red | retest-refused | gate-refused | tip-crossed`; `tip-red` waits for the fix to land);
+   and only when `needs-sync` says so (`conflict | union-conflict | github-dirty | stale-red | retest-refused | gate-refused | tip-crossed`; `tip-red` waits for the fix to land);
    never to "refresh" a cancelled run and never for clean-behind. `retest-refused` is the gate's `retest` row
    refusing this head: the sync is that row's cure, no force flag. Modes and conflict cures: [`references/cancelled-and-sync.md`](references/cancelled-and-sync.md).
 
@@ -141,7 +141,7 @@ do not do: record it in the PR body and add `needs-decision`.
    the Hand-off `owner:` must name this session, else refused; refused and a push is needed: re-subscribe first).
    **Cursor, Codex, Grok:** `ship-pr` without `--apply` ([`references/vendors.md`](references/vendors.md) §Floor waits).
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the §Lane 1 one-label call).
-4. Refresh the Hand-off block (`--handoff` writes it in one PATCH: the `land:` tick, `head:` and `owner: landing <host>:<id> until <ISO UTC>`; by hand, `gh-body --lease 4h --owner 'landing <host>:<id>' --head`; at most 4 h ahead like any lease and renewed the same way; past it `child-health` flags a red gate or CI as `LAND-RED`). Record any merge-dependent follow-up as `after-merge: orchestrator — <action>`. Send the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report: the PR sentinel watches it, #8019 C1). The orchestrator owns the recorded follow-up after confirming `merged_at`. On any later wake,
+4. Refresh the Hand-off block (`--handoff` writes it in one PATCH: the `land:` tick, `head:` and `owner: landing <host>:<id> until <ISO UTC>`; by hand, `gh-body --lease 4h --owner 'landing <host>:<id>' --head`; at most 4 h ahead like any lease and renewed the same way; past it `child-health` flags a red gate or CI as `LAND-RED`). Record any merge-dependent follow-up as `after-merge: orchestrator — <action>`. Send the `send:` lines `--handoff` prints, in order: `WATCH #<n> <sha8>` straight to the live PR sentinel (`node tools/ci/brief.mjs send sentinel`; #10211), then the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report). `= brief no-sentinel`: re-subscribe and stay until the ready run concludes (red: §Red; green: send `UNOWNED`, unsubscribe and end). The orchestrator owns the recorded follow-up after confirming `merged_at`. On any later wake,
    `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409).
    A batch PR that is not the batch's last: [`references/land.md`](references/land.md) §Batch and skip.
    `config-ok` (a diff on a merge-gate `CONFIG_PATH`): `ready-gate` and `ship-pr` do not read it, so ship first; on ROUTINE paths

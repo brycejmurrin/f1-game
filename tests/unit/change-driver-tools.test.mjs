@@ -8,12 +8,13 @@
 // of the prose. So the rules are asserted here, against the real CLIs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import { selectionReceipt } from "../../tools/ci/pick-tests.mjs";
+import { parseRunGroupArgs, runGroup } from "../../tools/ci/run-group.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
@@ -382,6 +383,9 @@ test("test-honesty --strict: a test NAME is not a reason; bare and reasonless sk
     site("ok-option-reason", 'test("n", { skip: !hasPack && "no pack installed" }, () => {});\n');
     site("ok-option-computed", 'test("n", { skip: probe.skip }, () => {});\n');
     site("ok-option-off", 'test("n", { skip: false }, () => {});\n');
+    // a bare identifier is a reason only when its declaration is one (deep-test-truth P6, #10409)
+    site("bad-option-bool-ident", 'const FLAG = process.env.X === "1";\ntest("n", { skip: FLAG }, () => {});\n');
+    site("ok-option-reason-ident", 'const WHY = !hasPack && "no pack installed";\ntest("n", { skip: WHY }, () => {});\n');
     site("ok-in-string", 'const src = `test.skip("not now", async () => {});`;\n');
     site("baselined", 'test("old one", { skip: true }, () => {});\n');
     const baseline = path.join(dir, "baseline.json");
@@ -391,7 +395,7 @@ test("test-honesty --strict: a test NAME is not a reason; bare and reasonless sk
     assert.equal(r.status, 1, r.out);
     const v = JSON.parse(r.out);
     const bad = [...new Set(v.detail.map((f) => path.basename(f.file, ".test.mjs")))].sort();
-    assert.deepEqual(bad, ["bad-cond-no-reason", "bad-decl-skip", "bad-describe-skip", "bad-option-cond", "bad-option-next-line",
+    assert.deepEqual(bad, ["bad-cond-no-reason", "bad-decl-skip", "bad-describe-skip", "bad-option-bool-ident", "bad-option-cond", "bad-option-next-line",
       "bad-option-todo", "bad-option-true", "bad-todo"]);
     assert.equal(v.baselined, 1);
     assert.deepEqual(v.stale, []);
@@ -404,7 +408,7 @@ test("test-honesty --strict: a test NAME is not a reason; bare and reasonless sk
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("test-honesty --strict (#5014): an early bare return before any assert is unexplained; nested, valued and late returns are not", () => {
+test("test-honesty --strict (#5014, #10310): an early bare, valued or braced return before any assert is unexplained; nested, delegated and late returns are not", () => {
   const dir = mkTmpDir("tmp-test-honesty-");
   try {
     fs.mkdirSync(path.join(dir, "tests"), { recursive: true });
@@ -415,13 +419,75 @@ test("test-honesty --strict (#5014): an early bare return before any assert is u
     site("ok-nested-callback", 'test("x", async () => {\n  const out = await run((url) => {\n    if (!url) return;\n    return 1;\n  });\n  assert.ok(out);\n});\n');
     site("ok-t-skip", 'test("x", (t) => {\n  if (!row) return t.skip("nothing to triage");\n  assert.ok(row);\n});\n');
     site("ok-skip-ok", 'test("x", () => {\n  // SKIP-OK: absent store is the passing state\n  if (!fs.existsSync(dir)) return;\n  assert.ok(1);\n});\n');
+    site("bad-early-braced", 'test("x", () => {\n  if (!ready) { return; }\n  assert.ok(1);\n});\n');
+    site("bad-early-valued", 'test("x", () => {\n  if (!ready) return got;\n  assert.ok(1);\n});\n');
+    site("bad-early-braced-valued", 'test("x", () => {\n  if (!ready) {\n    return null;\n  }\n  assert.ok(1);\n});\n');
+    site("ok-delegated-skip", 'test("x", (t) => {\n  if (!sizes.size) return noListing(t);\n  assert.ok(1);\n});\n');
+    site("ok-regex-brackets", 'test("x", () => {\n  const f = (b) => {\n    const m = b.match(/^ \\[([^\\]]*)\\]$/m);\n    if (m) return m[1];\n    return "";\n  };\n  assert.ok(f);\n});\n');
     const baseline = path.join(dir, "baseline.json");
     fs.writeFileSync(baseline, JSON.stringify({ baseline: [] }));
     const r = run(["tools/ci/test-honesty.mjs", "--json", "--strict", "--root", dir, "--baseline", baseline]);
     assert.equal(r.status, 1, r.out);
     const v = JSON.parse(r.out);
-    assert.deepEqual(v.detail.map((f) => [path.basename(f.file, ".test.mjs"), f.line, f.kind]).sort(), [["bad-early-after-const", 3, "early-return"], ["bad-early-one-line", 1, "early-return"]]);
+    assert.deepEqual(v.detail.map((f) => [path.basename(f.file, ".test.mjs"), f.line, f.kind]).sort(), [["bad-early-after-const", 3, "early-return"],
+      ["bad-early-braced", 2, "early-return"], ["bad-early-braced-valued", 2, "early-return"], ["bad-early-one-line", 1, "early-return"], ["bad-early-valued", 2, "early-return"]]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("test-honesty (#10310 P3): a plain module under tests/specs that declares tests is scanned (tests/specs/foundation/*.js)", () => {
+  const dir = mkTmpDir("tmp-test-honesty-");
+  try {
+    fs.mkdirSync(path.join(dir, "tests", "specs", "foundation"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "tests", "specs", "foundation", "planted.js"),
+      'export default function register() {\n  test.skip("later", async () => {});\n  test("x", async () => {});\n}\n');
+    fs.writeFileSync(path.join(dir, "tests", "specs", "foundation", "helper.js"), "export const BOOT = 1;\n");
+    const baseline = path.join(dir, "baseline.json");
+    fs.writeFileSync(baseline, JSON.stringify({ baseline: [] }));
+    const r = run(["tools/ci/test-honesty.mjs", "--json", "--strict", "--root", dir, "--baseline", baseline]);
+    assert.equal(r.status, 1, r.out);
+    const v = JSON.parse(r.out);
+    assert.equal(v.scanned, 1, "the helper module declares no test and is not scanned");
+    assert.deepEqual(v.detail.map((f) => [f.line, f.kind]), [[2, "skip"], [3, "empty-body"]]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("test-honesty --strict (#10270): a focused .only / { only: true } fails naming file:line; SKIP-OK and the baseline never excuse it", () => {
+  const dir = mkTmpDir("tmp-test-honesty-");
+  try {
+    fs.mkdirSync(path.join(dir, "tests", "specs"), { recursive: true });
+    const site = (name, body) => fs.writeFileSync(path.join(dir, "tests", `${name}.test.mjs`), body);
+    site("bad-test-only", 'test("fails", () => { assert.ok(0); });\ntest.only("passes", () => { assert.ok(1); });\n');
+    site("bad-describe-only", 'describe("a", () => { test("x", () => assert.ok(0)); });\n// SKIP-OK: not an excuse for a focus\ndescribe.only("b", () => { test("y", () => assert.ok(1)); });\n');
+    site("bad-option-only", 'test("n", { only: true }, () => { assert.ok(1); });\n');
+    site("bad-baselined-only", 'it.only("old focus", () => { assert.ok(1); });\n');
+    fs.writeFileSync(path.join(dir, "tests", "specs", "bad-spec.spec.js"), 'test.only("focused spec", async () => { expect(1).toBe(1); });\n');
+    site("ok-only-in-string", 'const src = `test.only("fixture", () => {});`;\nconst s2 = \'describe.only("x")\';\n');
+    site("ok-only-commented", '// test.only("was focused", () => {});\ntest("n", () => { assert.ok(1); });\n');
+    site("ok-only-array-option", 'test("n", () => { assert.ok(render(p, { only: ["chat"] })); });\n');
+    const baseline = path.join(dir, "baseline.json");
+    fs.writeFileSync(baseline, JSON.stringify({ baseline: [{ file: ["tests", "bad-baselined-only.test.mjs"].join("/"), text: "old focus", reason: "r" }] }));
+    const r = run(["tools/ci/test-honesty.mjs", "--json", "--strict", "--root", dir, "--baseline", baseline]);
+    assert.equal(r.status, 1, r.out);
+    const v = JSON.parse(r.out);
+    assert.deepEqual(v.detail.map((f) => [path.basename(f.file).replace(/\.(test|spec)\.m?js$/, ""), f.line, f.kind]).sort(), [
+      ["bad-baselined-only", 1, "only"], ["bad-describe-only", 3, "only"], ["bad-option-only", 1, "only-option"],
+      ["bad-spec", 1, "only"], ["bad-test-only", 2, "only"]]);
+    const human = run(["tools/ci/test-honesty.mjs", "--strict", "--root", dir, "--baseline", baseline]);
+    assert.ok(human.out.split("\n").includes(`  ${["tests", "bad-test-only.test.mjs"].join("/")}:2  [only]  test.only("passes", () => { assert.ok(1); });`), human.out);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("#10270: both Playwright configs set forbidOnly from CI (a focused spec fails a CI run, still runs locally)", () => {
+  const read = (file, ci) => {
+    const env = cleanEnv();
+    delete env.CI;
+    if (ci) env.CI = ci;
+    const src = `const m = await import(${JSON.stringify(path.join(ROOT, file))}); console.log(JSON.stringify(m.default.forbidOnly));`;
+    return JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", src], { cwd: ROOT, encoding: "utf8", env }));
+  };
+  for (const file of ["playwright.config.js", "playwright.gpu.config.js"]) {
+    assert.deepEqual([read(file, "true"), read(file, "1"), read(file, null)], [true, true, false], file);
+  }
 });
 
 test("test-honesty: the shipped baseline is not stale (it only shrinks)", () => {
@@ -441,4 +507,44 @@ test("verify-change --fast on an empty diff is nothing-ran (exit 2), and the run
   assert.equal(typeof out.selection, "string");
   assert.deepEqual(out.batches, []);
   assert.equal(r.status, 2);
+});
+
+// ── #10270 member 3: the sweeps shards keep the per-file verdict ─────────────
+test("#10270: run-group --files reds a process.exit(0)-mid-run file and a zero-test file; a clean slice passes", () => {
+  const cwd = mkTmpDir("apex-run-group-files-");
+  try {
+    const put = (f, body) => fs.writeFileSync(path.join(cwd, f), `import { test } from "node:test";\n${body}\n`);
+    put("good.test.mjs", 'test("one", () => {});\ntest("two", () => {});');
+    put("exit-mid.test.mjs", 'test("first", () => { setTimeout(() => process.exit(0), 0); });\ntest("never runs", async () => { await new Promise((r) => setTimeout(r, 200)); throw new Error("red"); });');
+    put("zero.test.mjs", "// registers no test");
+    const doc = { isolatedFiles: [], groups: { "test:fixture": { kind: "node", flags: ["--test-concurrency=1"], files: ["good.test.mjs", "exit-mid.test.mjs", "zero.test.mjs"] } } };
+    const execute = (cmd, args, opts) => spawnSync(cmd, args, { ...opts, stdio: "pipe" });
+    const logs = [];
+    const realErr = console.error; console.error = (m) => logs.push(String(m));
+    const go = (only) => runGroup("test:fixture", { doc, cwd, env: cleanEnv(), announce() {}, execute, only });
+    try {
+      assert.equal(go(["good.test.mjs"]), 0, logs.join("\n"));
+      assert.equal(go(["good.test.mjs", "exit-mid.test.mjs"]), 1, "a file that exits 0 mid-run is red");
+      assert.equal(go(["zero.test.mjs"]), 1, "a file with no test is red");
+      assert.equal(go([]), 0, "an empty slice is SKIPPED, not whole-repo discovery");
+    } finally { console.error = realErr; }
+    assert.deepEqual(logs.filter((l) => l.startsWith("FAIL ")).map((l) => l.split(":")[0]), ["FAIL exit-mid.test.mjs", "FAIL zero.test.mjs"]);
+    assert.throws(() => go(["elsewhere.test.mjs"]), /outside test:fixture/);
+    assert.deepEqual(parseRunGroupArgs(["test:sweeps", "--test-timeout=900000", "--files=a.mjs,b.mjs"]),
+      { script: "test:sweeps", skipTf: false, only: ["a.mjs", "b.mjs"], extraArgs: ["--test-timeout=900000"] });
+    assert.deepEqual(parseRunGroupArgs(["test:sweeps", "--files="]).only, []);
+    assert.deepEqual(parseRunGroupArgs(["test:sweeps"]), { script: "test:sweeps", skipTf: false, extraArgs: [] }, "no --files: no only key");
+  } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
+});
+
+test("#10270: no step in ci.yml's sweeps job runs a bare node --test", () => {
+  const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
+  const start = ci.indexOf("\n  sweeps:\n"), end = ci.indexOf("\n  sweeps-roll-up:\n");
+  assert.ok(start > 0 && end > start, "the sweeps job is where this test looks for it");
+  const job = ci.slice(start, end).split("\n");
+  const code = job.filter((l) => !/^\s*(#|\/\/)/.test(l));
+  assert.deepEqual(code.filter((l) => /\bnode\s+--test\b/.test(l)), [], "route sweeps through run-group (the per-file verdict)");
+  const runners = code.filter((l) => l.includes("run-group.mjs test:sweeps")).map((l) => l.trim());
+  assert.equal(runners.length, 2, "the shard script and the targeted step both use run-group");
+  assert.deepEqual(runners.map((l) => l.includes("--files=")), [true, true]);
 });

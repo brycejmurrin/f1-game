@@ -92,7 +92,7 @@ function careerStub(opts = {}) {
   let career = opts.career || null;
   const C = {
     SLOTS: 3, FLAVOURS: ["driver", "myteam"], OBJ_BONUS: 150, OBJ_REP: 2, GRANT: 5000,
-    FACILITY_MAX: 8, FACILITY_DISCOUNT_MAX: 0.4, HISTORY_MAX: 12, RESEARCH_MULT: 3,
+    FACILITY_MAX: 8, FACILITY_DISCOUNT: 0.05, FACILITY_DISCOUNT_MAX: 0.4, HISTORY_MAX: 12, RESEARCH_MULT: 3,
     PRIZE: [900, 700, 560], START_MONEY: { driver: 1200, myteam: 2000 }, SPONSOR_KINDS: [{ pay: 400 }],
     calls: [],
     slots: (fl) => (fl ? [fl] : C.FLAVOURS).flatMap((f) => data[f].map((s, i) =>

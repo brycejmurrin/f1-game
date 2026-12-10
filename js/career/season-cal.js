@@ -470,7 +470,8 @@ function pointsTable() {
 // `run` = RaceControl.shortRun: { laps the leader completed, of the scheduled
 // laps }, null for a race that saw the flag. The game ends a session when its
 // only human retires, so without this a lap-1 snapshot paid a full Grand Prix.
-// Under 2 laps nothing; a Grand Prix pays column 1/2/3 below 25/50/75 %, a
+// Under 2 laps nothing, nor under 2 GREEN leader laps (`run.greenLaps`, FIA
+// 2026 A2.2.1: laps with no SC or VSC; absent on an unstamped field); a Grand Prix pays column 1/2/3 below 25/50/75 %, a
 // sprint nothing below 50 %; the CLASSIC (1991–2002) table pays half below 75 %,
 // the rule of its era. The fastest-lap point needs 50 % (Art. 6.4).
 const SHORT_POINTS = [[6, 4, 3, 2, 1], [13, 10, 8, 6, 5, 4, 3, 2, 1], [19, 14, 12, 9, 8, 6, 5, 3, 2, 1]];
@@ -478,7 +479,7 @@ function shortFrac(run) { return run ? run.laps / Math.max(1, run.of) : 1; }
 function payTable(table, scoring, run) {
   if (!run) return table;
   const f = shortFrac(run);
-  if (run.laps < 2) return [];
+  if (run.laps < 2 || (run.greenLaps != null && run.greenLaps < 2)) return [];
   if (scoring === "sprint") return f < 0.5 ? [] : table;
   if (f >= 0.75) return table;
   return table === CLASSIC_POINTS ? table.map((p) => p / 2) : SHORT_POINTS[f < 0.25 ? 0 : f < 0.5 ? 1 : 2];

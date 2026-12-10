@@ -97,6 +97,7 @@ var SessionRecords = (function () {
     function comparableBoard(id) {
       return comparableKeys().flatMap(context => GameStore.ttBoard(id, context)).sort((a, b) => a.t - b.t);
     }
+    // The InputGhost lap meta: game.js restartTTRecorders calls it too (one builder, #10404). G.seed is simSeed().
     function inputMeta() {
       return {
         seed: G.seed >>> 0 || 1,
@@ -199,7 +200,7 @@ var SessionRecords = (function () {
     function board(id) { return id === Ghost.track() ? comparableBoard(id) : GameStore.ttBoard(id); }
     // The best medal ever won in this circuit × class (a TT's historic tyre-wear keys count as this class).
     function classMedal() { return G.track ? bestMedal(G.store, G.track.def.id, comparableKeys()) : null; }
-    return { begin, current, config, sample, sampleInput, accept, board, invalidate, finish, prepareDaily, restoreDaily, key: () => key,
+    return { begin, current, config, sample, sampleInput, accept, board, invalidate, finish, prepareDaily, restoreDaily, inputMeta, key: () => key,
       acceptedBest, acceptedNewRecord, acceptedPriorBest, matchesContext, classMedal };
   }
   // PHYS stays on SessionPhys (boot) and is module-local here via SessionPhys.PHYS.

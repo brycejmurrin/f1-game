@@ -17,7 +17,7 @@ alwaysApply: false
   backend failure lands on. Software / headless adapters (Dawn, SwiftShader,
   empty adapter info) now BOOT WGX at MSAA 1 behind the 2D soft-present blit —
   refusing used to bind GLX silently while SETTINGS still read WEBGPU.
-  `apex26.gfxWgxAllowSoftware` is a legacy no-op that eight tools and one test still set.
+  `apex26.gfxWgxAllowSoftware` is a legacy no-op that nine tools and one test still set.
 - Gate every WGSL or pipeline edit with `node tools/gfx/wgx-validate.mjs --static`
   FIRST (no browser, subagent-safe), then the bare run — real Dawn WGSL +
   pipeline validation in Chromium, PARENT session only (~5 s; never ship
@@ -38,7 +38,7 @@ alwaysApply: false
   before `device.onuncapturederror` (deaf on iOS/Safari 26.0–26.5); WebKit caps
   module-scope `var<private>` at 8,192 bytes per module.
 - A unit test is not boot evidence. Boot it live from a secure context
-  (`python3 -m http.server -b 127.0.0.1 3456`, then
+  (`node tools/serve.mjs` in the background, then
   `node tools/mcp/mcp-cli.mjs probe --backend webgpu --wait 12000 --console 'WGX|error'`)
   and confirm one positive signal: a clean WGX boot writes nothing, so assert
   `canvas.getContext("webgl2") === null`. Traps: `docs/ARCHITECTURE.md`

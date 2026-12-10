@@ -479,7 +479,7 @@ const CSS = [
   "css/settings-controls.css", "css/dialog-platform.css", "css/save-health.css", "css/tuner.css",
   "css/title.css", "css/menus.css", "css/select.css", "css/race-setup.css",
   "css/carsetup.css", "css/hud.css", "css/hud-formats.css", "css/fonts-hud.css", "css/touch-button-colors.css", "css/touch-controls.css", "css/overlays.css",
-  "css/loading.css", "css/a11y-loading.css", "css/responsive.css", "css/menu-destinations.css",
+  "css/loading.css", "css/responsive.css", "css/menu-destinations.css",
   "css/track-detail.css",   // link order == original style.css source order (cascade-preserving)
   "css/career.css",
   "css/data.css",
@@ -504,7 +504,7 @@ const CSS_PRELOAD = [
 // essential-set). fonts-hud.css declares deferred Barlow and upright Titillium faces.
 const CSS_DEFERRED = [
   "css/tuner.css", "css/carsetup.css", "css/hud.css", "css/hud-formats.css", "css/fonts-hud.css", "css/touch-button-colors.css", "css/touch-controls.css",
-  "css/overlays.css", "css/loading.css", "css/a11y-loading.css",
+  "css/overlays.css", "css/loading.css",
   "css/track-detail.css", "css/career.css", "css/data.css", "css/editor.css",
   "css/appearance-studio.css", "css/screen-arranger.css", "css/watch-transport.css",
   "css/career-experience.css", "css/garage-experience.css",
@@ -1042,7 +1042,6 @@ const DEFERRED = {
     "js/render/three/tsl-road-marks.js",   // TLXShaders.roadMarkings: the painted road lines + pit lane Fn, read by tsl-lit at factory time
     "js/render/three/tsl-pbr.js",          // TLXShaders.pbr: BRDF and cloud nodes built by the lit factory
     "js/render/three/tsl-lit.js",
-    "js/render/three/tsl-mat-detail-math.js",   // TLXShaders.matDetailMath: the JS twin of the matDetail weights, node tests only
     "js/render/three/tsl-sky.js",
     "js/render/three/tsl-fx.js",
     "js/render/three/tsl-gi.js",   // TLXShaders.gi: desktop-tier post passes + plan (read inside post(), not at eval)
@@ -1082,6 +1081,8 @@ const LAZY_AGENT = [
   // Puddles: the ONE reference for the standing-water mask the three lit shaders hand-mirror
   // (tests/unit/puddles.test.mjs). No runtime reader, so off the boot wall (#5900); M4 is FULL.
   "js/render/shared/puddles.js",
+  // TLXShaders.matDetailMath: the JS twin of tsl-lit's matDetail weights; only tlx-mat-detail.test.mjs reads it (#10311 m1).
+  "js/render/three/tsl-mat-detail-math.js",
   "js/agent/agent-race.js", // AgentRace.raceOrCount(G): race or countdown state (#7932 m10)
   "js/agent/agentview-raster.js",
   "js/agent/agentview-corners.js",
@@ -1532,6 +1533,7 @@ const LAZY_UI_PRESETS = [
   "js/ui/appearance-studio-ui.js", // AppearanceStudioBody: presets / profiles / preview DOM (#4978 row 5)
   "js/ui/photo-library.js",        // PhotoLibrary: the IndexedDB album + download hand-off (#7923 m6)
   "js/ui/photo-studio-ui.js",      // PhotoStudioBody: capture UI (#4978 row 5)
+  "js/ui/photo-frame-editor.js",   // PhotoFrameEditor: ADJUST BACKGROUND (#10272); PhotoStudio.adjust also loads it alone
 ];
 const LAZY_UI_PRESETS_EDGES = [
   ["js/ui/screen-regions.js", "js/ui/screen-placement.js"],

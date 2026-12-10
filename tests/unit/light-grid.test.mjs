@@ -509,23 +509,18 @@ test("every shipped preset value sits on its knob's step grid", () => {
 function htmlRanges() {
   const src = read("index.html");
   const out = {};
-  for (const m of src.matchAll(/id="([^"]+)"[^>]*type="range"[^>]*>/g)) {
-    const tag = m[0];
-    const num = (k) => {
-      const n = tag.match(new RegExp(`\\b${k}="([^"]+)"`));
-      return n ? Number(n[1]) : undefined;
+  // One attribute parse per <input> tag, so attribute order does not matter.
+  for (const [tag] of src.matchAll(/<input\b[^>]*>/g)) {
+    const attr = (k) => {
+      const n = tag.match(new RegExp(`\\s${k}="([^"]*)"`));
+      return n ? n[1] : undefined;
     };
-    out[m[1]] = { min: num("min"), max: num("max"), step: num("step") };
-  }
-  // Some tags put type="range" before id=.
-  for (const m of src.matchAll(/type="range"[^>]*id="([^"]+)"[^>]*>/g)) {
-    if (out[m[1]]) continue;
-    const tag = m[0];
+    if (attr("type") !== "range" || !attr("id")) continue;
     const num = (k) => {
-      const n = tag.match(new RegExp(`\\b${k}="([^"]+)"`));
-      return n ? Number(n[1]) : undefined;
+      const v = attr(k);
+      return v === undefined ? undefined : Number(v);
     };
-    out[m[1]] = { min: num("min"), max: num("max"), step: num("step") };
+    out[attr("id")] = { min: num("min"), max: num("max"), step: num("step") };
   }
   return out;
 }

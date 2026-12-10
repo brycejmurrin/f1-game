@@ -57,7 +57,7 @@ import { strictFlags } from "../lib/cli-args.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { FRESH_ROOT_AT, isArchived } from "./lib/roles.mjs";
+import { FRESH_ROOT_AT, isArchived, fleetRole } from "./lib/roles.mjs";
 import { staleClaims } from "./ready-sweep.mjs";
 import { handoffLease } from "./lib/lease.mjs";
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
@@ -137,10 +137,12 @@ export function dedupeTries(tries) {
   return [...seen.values()].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || String(b.t.at).localeCompare(String(a.t.at)));
 }
 
-/** A session's role from its `apex:*` tags and title (the brief.mjs launch tags). */
+/** A session's role from its `apex:*` tags and title (the brief.mjs launch tags). Sentinel and Reviewer by tag prefix
+ *  (lib/roles.mjs fleetRole, #10211: `apex:task-pr-sentinel-2`, `apex:task-pr-review-ship`). */
 export function roleOf(x) {
   const t = (x.tags || []).join(" "); const tt = t + " " + (x.title || "");
-  if (/task-pr-sentinel/.test(t)) return "Sentinel";
+  const fleet = fleetRole(x);
+  if (fleet) return fleet;
   if (/task-ui-survey/.test(t)) return "Surveyor";
   if (/task-hunt|hunter/.test(tt)) return "Hunter";
   if (/task-plan|planner/.test(tt)) return "Planner";
@@ -157,7 +159,7 @@ export function archiveRows({ sessions = [], board = [], merged = [], state = {}
   const orch = new Set([state.orchestrator, ...(state.orchestrators || [])].filter(Boolean));
   const out = [];
   for (const x of sessions) {
-    if (!x?.id || isArchived(x) || orch.has(x.id) || roleOf(x) === "Sentinel" || /orchestrator/i.test(`${x.title || ""} ${(x.tags || []).join(" ")}`)) continue;
+    if (!x?.id || isArchived(x) || orch.has(x.id) || ["Sentinel", "Reviewer"].includes(roleOf(x)) || /orchestrator/i.test(`${x.title || ""} ${(x.tags || []).join(" ")}`)) continue;
     if (bucketOf(x) === "working") continue;
     const named = new Set([...String(x.title || "").matchAll(/\bPR\s*#?(\d+)/gi), ...(x.tags || []).join(" ").matchAll(/apex:pr-(\d+)/g)].map((m) => Number(m[1])));
     const why = [];
@@ -308,7 +310,7 @@ export function renderBoard({ state = {}, board = [], sessions = [], costs = [],
   const drafts = board.filter((r) => r.draft);
   const readyOnly = board.filter((r) => !r.draft && !r.land && !isRed(r));
   const live = sessions.map((x) => ({ ...x, role: roleOf(x), bucket: bucketOf(x) }));
-  const ROLES = ["Worker", "PR owner", "Hunter", "Planner", "Gardener", "Architect", "Surveyor", "Sentinel", "Fixer", "Task"];
+  const ROLES = ["Worker", "PR owner", "Hunter", "Planner", "Gardener", "Architect", "Surveyor", "Sentinel", "Reviewer", "Fixer", "Task"];
   const verdict = launchVerdict({ tipState, board, batches, live, merged, now });
   const adm = admitOf({ board, merged, now });
   const needs = state.needs || [];

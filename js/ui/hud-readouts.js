@@ -300,6 +300,46 @@ const HudReadouts = (function () {
   // THE GAIN, not only the split: each sector row shows the split's delta to the
   // best it was chasing for SPLIT_DELTA_MS, then the absolute time again.
   const SPLIT_DELTA_MS = 3000;
+  /* LAST OUT (#9563 m3, D-048): the elimination countdown, one more box in the top
+   * tower after DELTA, built here because index.html's static tower has no slot for
+   * a format most races never run. Hidden unless LastOut (a lazy race-session global)
+   * has a live, undecided run for this race; `data-last` tints it while the player is
+   * the car the next elimination takes (css/hud.css). Shown or hidden, the tower
+   * changed width, so the flip asks GameHud for one refit. DISPLAY ONLY: reads the
+   * run's clock and order, writes nothing. */
+  function lastOutState(G, player) {
+    const L = typeof LastOut !== "undefined" ? LastOut : null, run = L && L.run;
+    // Racing only: after the flag, a quit or the player's own exit the run can sit undecided, and a frozen
+    // clock over the cooldown or results camera would read as live.
+    if (!run || run.done || !L.on(G) || !player || player.retired || player.finished) return null;
+    if (G.state !== "race" && G.state !== "count") return null;
+    return { s: Math.ceil(run.timeLeft()), last: !!run.isLast(player) };
+  }
+  function lastOutChip(G, io) {
+    const { hText, hData, hHidden, hAttr } = io.write;
+    let box = null, num = null, shown = false;
+    function build(anchor) {
+      box = document.createElement("div"); box.className = "hud-box"; box.id = "hud-lastout"; box.hidden = true;
+      box.setAttribute("role", "timer");   // the aria-label below is its name
+      const lbl = document.createElement("div"); lbl.className = "hud-label"; lbl.textContent = "OUT IN";
+      num = document.createElement("div"); num.className = "hud-value"; num.id = "hud-lastout-n"; num.textContent = "--";
+      box.appendChild(lbl); box.appendChild(num);
+      anchor.parentNode.insertBefore(box, anchor);   // DELTA stays :last-child
+    }
+    function paint(player) {
+      const st = lastOutState(G, player);
+      if (!box) { if (!st || !io.rx.delta || !io.rx.delta.parentNode) return; build(io.rx.delta); }
+      if (st) {
+        hText(num, String(st.s));
+        hData(box, "last", st.last ? "" : null);
+        hAttr(box, "aria-label", "Next elimination in " + st.s + " seconds" + (st.last ? ", you are last" : ""));
+      } else hData(box, "last", null);
+      hHidden(box, !st);
+      if (!!st !== shown) { shown = !!st; io.invalidateFit(); }
+    }
+    return { paint, get box() { return box; } };
+  }
+
   /** GameHud's S1-S3 rows (#hud-sectors) and the race DELTA chip, moved from js/ui/hud.js (#6500).
    *  `io` hands in GameHud's Dom.writer() set as `write` (hText/hStyle/hData/hHidden/hToggle), its static
    *  chip nodes `rx`, the best-lap `trace` and `invalidateFit()` (a no-op until the fit exists). */
@@ -322,7 +362,9 @@ const HudReadouts = (function () {
       dlt[i] = ok ? t - prevBest[i] : 0;
       dltT[i] = ok ? SPLIT_DELTA_MS : 0;
     }
+    const lastOut = lastOutChip(G, io);
     function paintDelta(player, timeTrial) {
+      lastOut.paint(player);   // the LAST OUT box sits after DELTA and paints on the same tick
       const box = rx.delta;   // static in index.html (.hud-top) — no injected markup
       if (!box) return;
       const n = rx.deltaN || box;
@@ -533,6 +575,6 @@ const HudReadouts = (function () {
   return { inPit, pedalGrip, lapsApart, lapGapText, gapDecimals, fmtGapSec, fmtGap,
     ersState, energy, bbText, blueFlag, lapTrace, speaker, BLUE_S, gapClock, gaps,
     spdUnits, spdUnit, spdDigits, spdPlate, KPH_PER_MPH,
-    sectorTimingKind, flagCueKind, paintSectorRow, paintFlag, signedFixed, sectors };
+    sectorTimingKind, flagCueKind, paintSectorRow, paintFlag, signedFixed, sectors, lastOutState };
 })();
 Object.freeze(HudReadouts);

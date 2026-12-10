@@ -43,15 +43,48 @@ export function signatureOk(row) {
   try { new RegExp(row.signature); return true; } catch { return false; }
 }
 
-/** A signature that fits a bare `expect(received).<matcher>(expected)` line is
- *  not a signature: it exempts every assertion of that matcher in the test.
- *  Give the assertion a custom `message` and anchor on it. */
+const VALUE_MATCHERS = ["toBe", "toEqual", "toStrictEqual", "toBeTruthy", "toBeFalsy", "toContain", "toMatch",
+  "toBeGreaterThan", "toBeLessThan", "toHaveLength", "toBeDefined", "toBeNull", "toBeCloseTo", "toHaveProperty"];
+const LOCATOR_MATCHERS = ["toBeVisible", "toBeHidden", "toHaveText", "toContainText", "toHaveCount", "toHaveAttribute",
+  "toHaveClass", "toHaveValue", "toBeEnabled", "toBeDisabled", "toBeChecked", "toHaveCSS", "toBeAttached"];
+const PAGE_MATCHERS = ["toHaveURL", "toHaveTitle", "toHaveScreenshot"];
+
+/** First error lines any test can produce (#10386 m1): bare value matchers with and
+ *  without the `// Object.is equality` suffix, locator and page matchers, timeouts at the
+ *  common default budgets, and arbitrary runtime errors. A signature that matches one of
+ *  these names no failure of ITS test, so it would exempt nearly every failure. */
+export const GENERIC_PROBE_LINES = [
+  ...VALUE_MATCHERS.map((m) => `expect(received).${m}(expected)`),
+  ...VALUE_MATCHERS.map((m) => `expect(received).${m}(expected) // deep equality`),
+  "expect(received).toBe(expected) // Object.is equality",
+  ...LOCATOR_MATCHERS.map((m) => `expect(locator).${m}(expected) failed`),
+  ...LOCATOR_MATCHERS.map((m) => `Timed out 5000ms waiting for expect(locator).${m}(expected)`),
+  ...PAGE_MATCHERS.map((m) => `expect(page).${m}(expected) failed`),
+  ...[5000, 10000, 15000, 30000, 45000, 60000, 90000, 120000, 180000, 300000, 600000]
+    .map((ms) => `Test timeout of ${ms}ms exceeded.`),
+  "page.waitForFunction: Timeout 30000ms exceeded.",
+  "locator.click: Timeout 30000ms exceeded.",
+  "page.goto: Timeout 30000ms exceeded.",
+  "TimeoutError: Timeout 30000ms exceeded.",
+  "Target page, context or browser has been closed",
+  "TypeError: Cannot read properties of undefined (reading 'x')",
+  "ReferenceError: x is not defined",
+  "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:",
+  "x",
+  "",
+];
+
+/** A signature that matches a GENERIC_PROBE_LINES line is not a signature: it exempts
+ *  every failure of that shape in the test (a bare `expect(received).toBe(expected)`,
+ *  `^expect\(locator\)`, an empty or lookahead-only `^(?!…)` form, any timeout).
+ *  Anchor on text specific to the test: a custom assertion `message`, a selector, or the
+ *  test's own timeout budget. The exported name predates the wider probe set. */
 export function bareMatcherSignature(row) {
   if (typeof row.signature !== "string" || !signatureOk(row)) return false;
   const re = new RegExp(row.signature);
-  return ["toBe", "toEqual", "toStrictEqual", "toBeTruthy", "toBeFalsy", "toContain", "toMatch", "toBeGreaterThan", "toBeLessThan", "toHaveLength"]
-    .some((m) => re.test(`expect(received).${m}(expected)`));
+  return GENERIC_PROBE_LINES.some((line) => re.test(line));
 }
+export const genericSignature = bareMatcherSignature;
 
 export const MAX_ROW_DAYS = 14;
 /** Why a row's since/expires window is out of bounds, or "" when it is fine. */

@@ -101,7 +101,7 @@ const CareerPlanning = (function () {
       if (!c()) return null;
       const unlimited = api().freeMoney();
       const wages = c().flavour === "myteam" ? (proposedWages == null
-        ? (c().roster || []).reduce((n, d) => n + (Number(d.salary) || 0), 0) : Math.max(0, proposedWages)) : 0;
+        ? (c().roster || []).reduce((n, d) => n + (Number(d.salary) || 0), 0) : Math.max(0, Number(proposedWages) || 0)) : 0;   // a non-number is 0, never NaN (#10290 C7)
       const afterPurchase = c().money - (unlimited ? 0 : Math.max(0, Number(price) || 0));
       // MY TEAM runs two cars, but both cannot finish P1. Ceiling is P1+P2
       // (driver careers stay prizeFor(1) alone).

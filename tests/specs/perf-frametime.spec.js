@@ -1,7 +1,8 @@
 // @ts-check
 // SwiftShader frame-time regression lane — fixed race, warm ~5 s, sample ~20 s.
 // Soft by default (report via annotation); APEX_PERF_FRAMETIME_STRICT=1 fails on
-// large deltas vs tests/data/perf-frametime-baseline.json.
+// large deltas vs tests/data/perf-frametime-baseline.json, and on env drift outside
+// BENIGN_MISMATCH_KEYS (runner cpu class only; #10405).
 //
 // Measurement follows bench.html (rAF deltas in the live game loop + closed-loop
 // driver) and agent-drive-bench boot patterns (fixtures, pinned GLX, landscape).
@@ -207,10 +208,22 @@ test.describe("perf frametime — SwiftShader race regression", () => {
 
     const baseline = loadBaseline();
     expect(baseline).toBeTruthy();
-    const report = compareToBaseline(measured, baseline, compared);
-    if (report.outcome === "not-comparable") {
-      // Neither a pass nor a fail: a different machine measured nothing about the code.
+    const report = compareToBaseline(measured, baseline, compared, { strict: STRICT });
+    if (report.outcome === "not-comparable" || report.outcome === "env-drift") {
       const msg = report.mismatches.join("; ");
+      // The drifted keys go to the job summary too, so a lane that never compares is visible without the junit (#10405).
+      const summary = process.env.GITHUB_STEP_SUMMARY;
+      if (summary) {
+        try {
+          fs.appendFileSync(summary, `perf-frametime ${report.outcome} (${report.mismatchKeys.join(", ")}): ${msg}\n`);
+        } catch (_) { /* a summary write is a report, never the verdict */ }
+      }
+      if (report.outcome === "env-drift") {
+        // STRICT: drift outside BENIGN_MISMATCH_KEYS means a stale baseline or a blind read. Re-bless; never widen the set.
+        test.info().annotations.push({ type: "perf-env-drift", description: msg });
+        expect(report.mismatches, `perf-frametime env drift outside the benign set (re-bless the baseline): ${msg}`).toHaveLength(0);
+      }
+      // Benign drift (another runner CPU class): neither a pass nor a fail.
       test.info().annotations.push({ type: "perf-not-comparable", description: msg });
       console.log(`[perf-frametime not comparable] ${msg}`);
       return;

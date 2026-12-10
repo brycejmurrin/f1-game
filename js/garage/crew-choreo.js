@@ -143,5 +143,5 @@ const GarageCrewChoreo = (function () {
     body.parent = null;
     return n;
   }
-  return Object.freeze({ CLIPS, IDS, MIX, pick, known, has, extra, label, value, actors, sample, createProps, freeProps, draw, mul });
+  return Object.freeze({ CLIPS, IDS, MIX, pick, known, has, extra, label, value, actors, sample, createProps, freeProps, draw });
 })();

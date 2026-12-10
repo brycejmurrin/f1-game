@@ -127,7 +127,7 @@ guard had been reading an undefined `h.pipelines` and passing vacuously.
 Reproduce the live boot with:
 
 ```sh
-python3 -m http.server -b 127.0.0.1 3456   # the wrapper's Chrome needs a SECURE CONTEXT: 127.0.0.1
+node tools/serve.mjs &                    # 127.0.0.1:3456; the wrapper's Chrome needs a SECURE CONTEXT: 127.0.0.1
 node tools/mcp/mcp-cli.mjs probe --backend webgpu --wait 12000 --console 'WGX|error'
 ```
 
@@ -1031,3 +1031,52 @@ member stubbed `() => false` on the other two; the port landed the same day:
 Sign-off is the real-GPU census (`gpu-census.yml`, macOS/Metal), not a
 screenshot here: the software adapters validate and run the frame graph but
 composite nothing.
+
+## Frozen shader gaps (D-049, recorded 2026-12-10)
+
+Shader-level GLSL↔WGSL differences the render hunt found (staging #10135, issue
+#10313). WGX is frozen by D-049 (crash and validation fixes only, no parity
+ports), so each row is a record, not a work item: the next hunter reads it here
+instead of re-finding it. Cites re-read on tip `bdf72387`. Paths: `wgsl` =
+`js/render/webgpu/wgsl-chunks.js` (lit, sky) or `js/render/webgpu/wgsl-post.js`
+(post); `glsl` = `js/render/glx/shaders/glsl-lit.js`, `glsl-sky.js` or
+`glsl-post.js`. A crash-class row (a NaN that shows in a browser) would
+qualify for a fix under D-049; none is proven so far.
+
+### Lit (`wgsl-chunks.js` vs `glsl-lit.js`)
+
+| Gap | WGSL | GLSL | Status |
+|---|---|---|---|
+| `envBlend` lacks `* (1 - porousWet)`: porous wet verge mirrors the sky on WGX (#5777 R24) | `:1943` | `:1940` | frozen (D-049) |
+| Key spec and shadow gate use the pre-ripple `NoL`; GLX adds `keySpecNoL` (pooled-water ripples move the highlight) | `:1312`, `:1618`, `:1805` | `:1534`, `:1536`, `:1743-1749` | frozen (D-049) |
+| Crack fade gate `> 0.0` vs `> 0.01` | `:1392` | `:1228` | frozen (D-049) |
+| Car-surface clearcoat table: if/else cascade vs nested ternary; values agree today, no test pins them equal | `:1219-1236` | `:1089-1099` | frozen (D-049) |
+| `roadMarkings` early-out `hw <= 0.5` vs `hw <= 0.0` (also `wgx-roadlut.js:29`); no visible effect | `:418` | `:646` | frozen (D-049) |
+
+### Sky (`wgsl-chunks.js` vs `glsl-sky.js`)
+
+| Gap | WGSL | GLSL | Status |
+|---|---|---|---|
+| No horizon glow in the sun's compass direction (TLX has it: `three/tsl-sky.js:1037-1049`) | absent after Mie, `:2618-2623` | `:314-323` | frozen (D-049) |
+| No `cov > 0` skip of the second FBM and cloud lighting (perf only) | `:2567-2606` | `:230-233` | frozen (D-049) |
+| City-glow `pow` base unguarded; GLX floors it `max(…, 1e-4)`. NaN risk on mobile GPUs: a crash-class fix if it shows in a browser | `:2673` | `:443` | frozen (D-049) |
+
+### Post (`wgsl-post.js` vs `glsl-post.js`)
+
+| Gap | WGSL | GLSL | Status |
+|---|---|---|---|
+| SSR streak taps not flipped for WGX's y-down `hitUV` (`:1230`): `-streak` reaches the other way on screen | `:1416-1426` | `:859-870` | frozen (D-049) |
+| SSR medium (road-reduced) weights 0.50/0.25/0.25 vs 0.30/0.24/0.24 ÷ 0.78 | `:1415-1417` | `:859-861` | frozen (D-049) |
+| CA, speed-blur and sharpen taps read raw `in.uv`; GLX reads `hazeUV` and routes blur/sharpen through `caScene` | `:668-700` | `:1057-1062`, `:1108-1131` | frozen (D-049) |
+| SGSR 4-tap gather emulation taps texel corners through a LINEAR sampler, so it ≠ native `textureGather`; the same emulation backs GLX `gatherComp` and TLX's 4-tap | `:1050-1056`; native `SGSR_GATHER` `:1112-1130` | `:1507-1515` | frozen (D-049) |
+| `SGSR_GATHER` is built by two `.replace()` calls with no guard that they matched; `gfx-backend-canary.test.mjs:6207` matches only `const SGSR_GATHER = SGSR`, so a silent no-op replace ships the emulator | `:1112-1130` | — | frozen (D-049) |
+
+### Dead WGX code (frozen, recorded only)
+
+| Dead code | Cite |
+|---|---|
+| `BlockerU` / `B` uniform bound but never read by the blocker shader; its buffer is still created and bound | `wgsl-chunks.js:2338-2340`; `wgx-shadow.js:151-157`, `:177` |
+| `loadDepth` never called (pinned by `webgpu-lifecycle.test.mjs:1957`) | `wgsl-chunks.js:2346` |
+| Getters `lmGen` / `lmGenMirror` / `ciSeg` unread | `wgx-chunked.js:560-563` |
+| SHD accessors `blockerSampler` / `carArms` / `lampArms` / `slot` / `flushed` / `overflow` unread outside `wgx-shadow.js` | `wgx-shadow.js:540-567` |
+| Comment fragments orphaned mid-sentence | `wgsl-chunks.js:491-492`, `:2266`, `:2291`, `:2378` |

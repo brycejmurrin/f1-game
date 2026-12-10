@@ -3,6 +3,8 @@
  * 1. A DATA load that tripped the slow mark and then succeeded leaves no STILL LOADING for later taps.
  * 2. While the lighting presets keep failing, picking a RESIDENT circuit starts no presets fetch;
  *    loading a circuit payload still re-asks.
+ * 3. A hung circuit payload, scenery closure or track-build toolkit shows SLOW CONNECTION once at the
+ *    loader's slow mark (#10319 M2): these run over the REAL ScriptLoader with mocked timers.
  *
  * lazy-bundles.js runs alone in a VM with a fake loadBackendScripts dep.
  */
@@ -64,4 +66,77 @@ test("lazy-bundles: failed light presets are not re-fetched on a resident circui
   await assert.rejects(lb.ensureCircuit(0), /not resident/, "the stub payload itself fails; only the re-ask matters");
   await turns();
   assert.equal(raceLoads.length, 2, "a circuit payload load still re-asks once");
+});
+
+// #10319 M2: the race-session and Data Hub loads passed onSlow; these three did not, so a hung file
+// showed no note until the 25 s deadline. One script never fires load or error.
+const loaderSrc = readFileSync(new URL("../../js/core/script-loader.js", import.meta.url), "utf8");
+const SLOW_MS = Number(/SLOW_MS = (\d+)/.exec(loaderSrc)[1]);
+const TOOLKIT = "js/track/build-client.js";   // any real path: the stub roster names it as the whole toolkit
+
+function hungWorld({ resident, trackBuild = [] }) {
+  const appended = [];
+  let notices = 0;
+  const timers = {
+    setTimeout: (...a) => globalThis.setTimeout(...a),   // read at call time: mock.timers swaps the global
+    clearTimeout: (...a) => globalThis.clearTimeout(...a),
+  };
+  const ctx = vm.createContext({
+    console, Promise, queueMicrotask, URLSearchParams, ...timers,
+    ApexRoster: {
+      DEFERRED: {}, DEFERRED_EDGES: [], LAZY_AGENT: [], LAZY_EDGES: [], LAZY_RACE: [], LAZY_DATA: [], LAZY_DATA_EDGES: [],
+      LAZY_REAL_RACE: [], LAZY_TRACK_BUILD: trackBuild, SCENERY_DIR: "js/circuits/scenery",
+    },
+    performance: { now: () => 0, mark() {} },
+    localStorage: { getItem() { return null; } },
+    navigator: { userAgent: "apex-game-vm" },
+    location: { search: "", hostname: "example.com" },
+    Log: { warn() {}, info() {}, error() {}, debug() {} },
+    Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: resident, hydrate: () => true },
+    LoadingScreen: { slowNotice() { notices++; } },
+    UpdateCheck: { prepareLazyLoad: async () => true, blocksLazyLoad: () => false },
+    document: {
+      getElementById: () => null,
+      createElement: () => ({ dataset: {}, remove() {} }),
+      head: { appendChild(el) { appended.push(el.src); } },   // HUNG: neither onload nor onerror ever fires
+    },
+  });
+  ctx.window = ctx;
+  ctx.__APEX_BUILD = "t";
+  ctx.addEventListener = () => {};
+  vm.runInContext(loaderSrc + "\nthis.ScriptLoader = ScriptLoader;", ctx, { filename: absSrc("js/core/script-loader.js") });
+  vm.runInContext(bundlesSrc + "\nthis.LazyBundles = LazyBundles;", ctx, { filename: absSrc("js/core/lazy-bundles.js") });
+  const { load } = ctx.ScriptLoader.create();
+  const lb = ctx.LazyBundles.create({ els: {}, loadBackendScripts: load, applyLightTuneIfReady() {}, onAudioReady() {}, getContext: () => null });
+  return { lb, appended, notices: () => notices };
+}
+
+async function hungLoadSaysSlowOnce(t, w, start, want) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const load = start(w.lb);
+  await turns();
+  assert.ok(w.appended.some((src) => src.startsWith(want)), `${want} was injected (got ${w.appended.join(", ")})`);
+  t.mock.timers.tick(SLOW_MS - 1);
+  await turns();
+  assert.equal(w.notices(), 0, "no SLOW CONNECTION before the slow mark");
+  t.mock.timers.tick(1);
+  await turns();
+  assert.equal(w.notices(), 1, "SLOW CONNECTION fires once at the slow mark");
+  t.mock.timers.tick(SLOW_MS);
+  await turns();
+  assert.equal(w.notices(), 1, "and only once");
+  const state = await Promise.race([load.then(() => "settled", (e) => "rejected: " + e.message), Promise.resolve("pending")]);
+  assert.equal(state, "pending", "the hung load is still waiting: the note came before the deadline, not with a failure");
+}
+
+test("a hung circuit payload shows SLOW CONNECTION once after slowMs", async (t) => {
+  await hungLoadSaysSlowOnce(t, hungWorld({ resident: () => false }), (lb) => lb.ensureCircuit(0), "js/circuits/monza.js");
+});
+
+test("a hung scenery closure shows SLOW CONNECTION once after slowMs", async (t) => {
+  await hungLoadSaysSlowOnce(t, hungWorld({ resident: () => true }), (lb) => lb.ensureScenery(0), "js/circuits/scenery/monza.js");
+});
+
+test("a hung track-build toolkit shows SLOW CONNECTION once after slowMs", async (t) => {
+  await hungLoadSaysSlowOnce(t, hungWorld({ resident: () => true, trackBuild: [TOOLKIT] }), (lb) => lb.ensureTrackBuild(), TOOLKIT);
 });

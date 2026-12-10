@@ -59,8 +59,6 @@ const GarageArrival = (function () {
     finish: { lane: 1, back: 1, pause: 0, end: 0, crew: "console", crewAlt: "current", arrive: "RACE COMPLETE · COMING HOME", park: "BRINGING CAR IN", title: "RACE COMPLETE" },
     dnf: { lane: 2.2, back: 1.4, pause: 0.3, end: 0.5, crew: "recover", crewAlt: "guides", light: "inspection", cue: "beacon", pushed: true, arrive: "RETIRED · CREW RECOVERING CAR", park: "PUSHING CAR IN", title: "RETIRED" },
   });
-  /** The player's race, as a RESULTS key: retired or disqualified, P1, P2-3, a
-   *  points place (top 10; a sprint's top 8), else finished. */
   /* THE LOOK: CAMERA MOVE (each shot pushes in, pulls out or drifts across, up
    * to MOVE_M metres; STILL is the shipped framing), HANDHELD (the sway's size),
    * FINAL SHOT ZOOM (degrees the last shot's lens closes by), SEQUENCE LIGHTING
@@ -96,6 +94,8 @@ const GarageArrival = (function () {
     if (dir === "home" && (!v || v === "auto")) v = raced && hasMood(raced) ? raced : (RESULTS[c.result] || RESULTS.finish).light || "asset";
     return v && v !== "asset" && v !== "auto" ? v : null;
   }
+  /** The player's race, as a RESULTS key: retired or disqualified, P1, P2-3, a
+   *  points place (top 10; a sprint's top 8), else finished. */
   function resultKind(pos, out, sprint) {
     if (out) return "dnf";
     const p = Number(pos) | 0;
@@ -132,7 +132,7 @@ const GarageArrival = (function () {
   });
   /** The saved settings with style `id`'s look laid over them. */
   function applyStyle(value, id) {
-    const s = STYLES[id];
+    const s = Object.hasOwn(STYLES, id) ? STYLES[id] : null;
     return settings(s ? Object.assign({}, settings(value), s.look, s.look.shots ? { shots: s.look.shots.slice() } : null) : value);
   }
   /** The style whose look the settings carry, or null. */
@@ -236,7 +236,9 @@ const GarageArrival = (function () {
     const v = value && typeof value === "object" ? value : {};
     const number = (key, lo, hi) => typeof v[key] === "number" && Number.isFinite(v[key])
       ? Math.max(lo, Math.min(hi, v[key])) : DEFAULT[key];
-    const crew = (key) => crewIds(key === "leaveCrew" ? "out" : "in").includes(v[key]) ? v[key] : DEFAULT[key];
+    // Table not loaded yet: keep a saved Blender crew id verbatim (playable() plays the shipped crew), validate it later.
+    const pending = (id) => crewIds("in").length === SHARED.length && typeof id === "string" && /^[\w-]{1,40}$/.test(id) && !(id in {});
+    const crew = (key) => crewIds(key === "leaveCrew" ? "out" : "in").includes(v[key]) || pending(v[key]) ? v[key] : DEFAULT[key];
     const shots = Array.isArray(v.shots) && v.shots.length === 3 ? v.shots.map((c, i) => Object.hasOwn(CAMS, c) ? c : DEFAULT.shots[i]) : DEFAULT.shots.slice();
     return { enabled: v.enabled !== false, speed: number("speed", 0.5, 2),
       angle: ALL_ANGLES.includes(v.angle) ? v.angle : "cut", fov: number("fov", 40, 75),
@@ -246,7 +248,7 @@ const GarageArrival = (function () {
       hold: typeof v.hold === "number" && Number.isFinite(v.hold) ? HOLD_STEPS.reduce((a, b) => Math.abs(b - v.hold) < Math.abs(a - v.hold) ? b : a) : null,
       carSpeed: number("carSpeed", 0.5, 2), endBeat: number("endBeat", 0, 3),
       raceStart: v.raceStart !== false, pitIn: v.pitIn !== false, pitOut: v.pitOut !== false, afterRace: v.afterRace !== false,
-      homeCrew: v.homeCrew === "auto" || crewIds("in", true).includes(v.homeCrew) ? v.homeCrew : DEFAULT.homeCrew,
+      homeCrew: v.homeCrew === "auto" || crewIds("in", true).includes(v.homeCrew) || pending(v.homeCrew) ? v.homeCrew : DEFAULT.homeCrew,
       result: Object.hasOwn(RESULTS, v.result) ? v.result : DEFAULT.result,
       move: MOVES.includes(v.move) ? v.move : DEFAULT.move, sway: number("sway", 0, 2), zoom: number("zoom", 0, 20),
       light: v.light === "asset" || moodIds().includes(v.light) ? v.light : DEFAULT.light,
@@ -349,14 +351,23 @@ const GarageArrival = (function () {
       }
     };
     bindFields();
+    // A saved number between a select's steps (an older save, an import) gets its own
+    // "SAVED" option so the select never shows blank; it goes once the value is back on a step (#10206 m6).
+    const offGrid = (el, s) => {
+      for (const o of Array.from(el.children)) if (o.dataset.offGrid && o.value !== s) el.removeChild(o);
+      if (Array.from(el.children).some((o) => o.value === s)) return;
+      const o = document.createElement("option"); o.value = s; o.textContent = "SAVED · " + s; o.dataset.offGrid = "1"; el.appendChild(o);
+    };
     function refresh() {
       if (scope) scope.value = moment;
       const value = read();
       for (const key of Object.keys(fields)) {
         const el = fields[key];
         if (!el) continue;
-        if (CHECK.includes(key)) el.checked = value[key];
-        else el.value = key === "hold" && value.hold === null ? "auto" : String(value[key]);
+        if (CHECK.includes(key)) { el.checked = value[key]; continue; }
+        const s = key === "hold" && value.hold === null ? "auto" : String(value[key]);
+        if (el.tagName === "SELECT" && (NUM.includes(key) || key === "hold")) offGrid(el, s);
+        el.value = s;
       }
       shotEls.forEach((el, i) => { if (el) el.value = value.shots[i]; });
       const style = styleOf(value);
@@ -885,6 +896,8 @@ const GarageArrival = (function () {
    * by rate(); wallSeconds() is the playback's length at speed 1, for RACE!. */
   const SLOW_S = 1.2;
   const T_WIN = { in: {}, out: {} }, WIN = [0, 0, 0];
+  // k at the door, ease(k) = 1 - 6.4 / OUT_PATH: no config or dir, so bisect once, not per frame.
+  let doorK = -1;
   function slowWindow(config, dir, o = null) {
     const f = config && config.slowmo;
     if (!(f > 0 && f < 1)) return null;
@@ -895,8 +908,9 @@ const GarageArrival = (function () {
     } else {
       const T = scratchT(T_WIN, config, dir), target = 1 - 6.4 / OUT_PATH;
       let lo = 0, hi = 1;
-      for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (ease(m) < target) lo = m; else hi = m; }
-      mid = T.door + T.lane + T.pause + lo * T.back;
+      for (let i = 0; doorK < 0 && i < 30; i++) { const m = (lo + hi) / 2; if (ease(m) < target) lo = m; else hi = m; }
+      if (doorK < 0) doorK = lo;
+      mid = T.door + T.lane + T.pause + doorK * T.back;
     }
     return set3(o || [0, 0, 0], mid - SLOW_S / 2, mid + SLOW_S / 2, f);
   }

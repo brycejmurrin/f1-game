@@ -1195,11 +1195,11 @@ const AiDrive = (function () {
   // "bad driving zones" by Composure, AMS2 separates general errors from
   // pressure-forced ones, F1 Manager feeds pressure into a confidence state.
   // Here: once per braking zone a chance of a missed braking point —
-  //   base 0.4 % x (1 + 2 x pressure) x (1.3 - consistency)
+  //   MISTAKE_BASE (≈ 2.27 %) x err x (1 + 2 x pressure) x (1.3 - consistency)
   // pressure being the fraction of the last six seconds spent with a car
-  // within 0.6 s behind. A metronome (consistency 1) unpressured: 0.12 % a
-  // zone, one every ~80 laps; a rookie (0.5) under sustained pressure: ~1 % a
-  // zone, one every ~10 laps. The error is a LATE phase (brakes 5 % later,
+  // within 0.6 s behind. At HARD (err 1) a metronome (consistency 1)
+  // unpressured: ≈ 0.68 % a zone, one every ~15 laps; a rookie (0.5) under
+  // sustained pressure: ≈ 5.4 % a zone, one every ~2 laps. The error is a LATE phase (brakes 5 % later,
   // runs wide, fronts locked for the render) then a GATHER phase (85 % pace
   // while the car is collected) — half a second to a second and a half lost,
   // and never while alongside another car.
@@ -1352,9 +1352,29 @@ const AiDrive = (function () {
   // written in TIME — holdLineGap (a second behind) and the pressure timer
   // (0.6 s) — could not see past 13 m. Awareness
   // is the reach: a sharp driver watches a second back, a dull one about 0.6 s.
-  function mirrorReach(t, speed) {
+  // The cap is the sharpest reach at vTop() (#10300 A3): a raw VMAX cap was 0.75 s at PACE 1.34.
+  function mirrorReach(t, speed, vTop) {
     const v = Math.max(speed || 0, 10);
-    return clamp(v * lerp(0.6, 1.05, t ? t.awareness : 0.75), 13, R);
+    return clamp(v * lerp(0.6, 1.05, t ? t.awareness : 0.75), 13, 1.05 * (vTop > 0 ? vTop : R));
+  }
+  // THE LAPPER BEHIND (#10300 A2): letPassCase yields at LET_PASS_GAP_S of the lapper's speed, past a dull
+  // driver's 0.6 s mirrors, so a lapper 1.05-1.2 s back was never the chaser. A blue flag is not a mirror:
+  // the nearest car a half lap+ ahead in progress and on the road behind, in a lane, out to the 1.2 s window
+  // at vTop (1.1: a lapper in the tow tops vTop). Only letPass reads it, never defend or holdLine.
+  // `ranked` runs leader first, so the walk stops at the first car not lapping us: free on the lead lap.
+  const _lapper = { o: null, gap: Infinity };
+  function lapperReach(vTop) { return LET_PASS_GAP_S * 1.1 * (vTop > 0 ? vTop : R); }
+  function lapperBehind(c, ranked, L, vTop, street) {
+    _lapper.o = null; _lapper.gap = Infinity;
+    const reach = lapperReach(vTop), laneW = street ? 3 : 5.5;
+    for (let j = 0; j < ranked.length; j++) {
+      const o = ranked[j], p = Number.isFinite(o._snapProg) ? o._snapProg : o.prog;
+      if (!(p - c.prog > L * 0.5)) break;
+      if (o === c || o.finished || o.retired) continue;
+      const gap = -(((p - c.prog + L / 2) % L + L) % L - L / 2);
+      if (gap > 0.5 && gap < reach && gap < _lapper.gap && Math.abs((o._snapX ?? o.x) - c.x) < laneW) { _lapper.o = o; _lapper.gap = gap; }
+    }
+    return _lapper;
   }
   // The COVER WINDOW, in seconds behind: the flat 12 m gate was 0.2 s at racing speed,
   // so the one defensive move (defendOnce) was spent with the attacker already on the
@@ -1612,10 +1632,10 @@ const AiDrive = (function () {
     otShouldFire, wantBoost, wantX, brakeTarget, brakeDecision, adaptLane, otPull,
     passHunger, hungerOf, coverConcede, pairEdgeN, softPairEdgeN, pullReachM,
     PASS_EDGE, PASS_EDGE_FULL, CONCEDE_EDGE_FULL, PULL_EDGE, PULL_EDGE_FULL, PULL_REACH,
-    defendPull, mirrorReach, isBoxed, minLatGap, beginLook, pushLook, endLook, lookWindow, bankGrip, aiRescueDelay, otSide,
+    defendPull, mirrorReach, lapperReach, lapperBehind, isBoxed, minLatGap, beginLook, pushLook, endLook, lookWindow, bankGrip, aiRescueDelay, otSide,
     letPassCase, letPassDelay, letPassPull, letPassSide, letPassEase, queueFloor, laneFollow, unstuckLatFloor,
     digOutBudget, digOutEscalated, digOutHeld,
-    edgeHead, EDGE_KEEP_M, stoppedHazard, hazardReach, hazardClear, hazardHead, hazardSide, stallStep, stallSweep, STALL_RETIRE_S, otWant, repassLock, attemptRoll, runExtra, latchLate, cornerK, sbsArgs, SBS_COMMIT_MIN, passSideBonus, queueTime, queuePress, passReach, passTarget, passSideClosed, passHold, passCooldown, sideYieldsA, humanYieldGrace, humanYieldBand, humanYieldT, humanYieldTakes, aimIntrudes, paceSample,
+    edgeHead, stoppedHazard, hazardReach, hazardClear, hazardHead, hazardSide, stallStep, stallSweep, STALL_RETIRE_S, otWant, repassLock, attemptRoll, runExtra, latchLate, cornerK, sbsArgs, SBS_COMMIT_MIN, passSideBonus, queueTime, queuePress, passReach, passTarget, passSideClosed, passHold, passCooldown, sideYieldsA, humanYieldGrace, humanYieldBand, humanYieldT, humanYieldTakes, aimIntrudes, paceSample,
     pacePhase, scriptPaceOf, trailStep, trailYieldStep, trailYieldEase, trailYieldCorner, squeezeEase, squeezeBrake,
     holdLineGap, defendOnce, lineFollow, attackOK, sideLevel,
     mistakeChance, mistakeTotal, mistakePhase, mistakeBrakeMul, mistakeGatherMul,

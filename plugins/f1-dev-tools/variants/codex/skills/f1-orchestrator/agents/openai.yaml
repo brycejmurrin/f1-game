@@ -1,0 +1,6 @@
+interface:
+  display_name: "F1 orchestrator"
+  short_description: "Run Apex 26 LIGHT/FULL orchestration for a named wave"
+  default_prompt: "Use $f1-dev-tools:f1-orchestrator to run one LIGHT pass for the wave I name."
+policy:
+  allow_implicit_invocation: false

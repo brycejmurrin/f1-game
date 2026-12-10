@@ -13,7 +13,7 @@ const SetupTune = (function () {
   // one. Everything else (free play, a rival team, a save merely on disk) is
   // setup.<team>, which is where every existing sheet already lives, so no
   // migration moves a free-play sheet into a career. The careerSetup. prefix
-  // also rides the career IndexedDB mirror (store.js MIRROR_KEY ^career).
+  // also rides the career IndexedDB mirror (save-schema-registry).
   const CAREER_KEY = "careerSetup.";
   function careerScope(teamId) {
     if (typeof Career === "undefined" || !Career.inCareer || !Career.inCareer()) return null;

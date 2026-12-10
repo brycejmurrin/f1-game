@@ -129,7 +129,6 @@ const SaveSchemaRegistry = (function () {
     "glErrDrain": entry(DEV_FLAG, "json", 1, "json"),
     "glxChunkAlign": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "glxInstPerPass": entry(DEV_FLAG, "raw", 1, "rawScalar"),
-    "glxPerspScalar": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "grLite": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "homeVisit": entry("js/ui/experience.js", "json", 1, "json"),
     "lang": entry("js/core/i18n.js (active locale; picker/export deferred until shipped languages land)", "json", 1, "string"),
@@ -201,7 +200,6 @@ const SaveSchemaRegistry = (function () {
     "tlxSkyCache": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "tlxSkyCache512": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "tlxTagDiscard": entry(DEV_FLAG, "raw", 1, "rawScalar"),
-    "tlxTagLess": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "tlxViz": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "tlxWarmFx": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "tlxWarmPlus": entry(DEV_FLAG, "raw", 1, "rawScalar"),
@@ -247,6 +245,9 @@ const SaveSchemaRegistry = (function () {
     logLevel: entry("js/core/log.js", "raw", 1, "rawScalar"),
     photoBackground: entry("js/ui/photo-studio.js", "raw", 1, "string"),   // landscape slot (the original key)
     photoBackgroundPortrait: entry("js/ui/photo-studio.js", "raw", 1, "string"),
+    // #10272 ADJUST BACKGROUND: "x,y,zoom" per slot; PhotoStudio.parseFrame reads it strictly, a new image deletes it.
+    photoBackgroundFrame: entry("js/ui/photo-studio.js", "raw", 1, "string"),
+    photoBackgroundPortraitFrame: entry("js/ui/photo-studio.js", "raw", 1, "string"),
     photoDepthFocus: entry("js/ui/photo-studio-ui.js", "raw", 1, "rawScalar"),   // Photo Studio opt-in depth focus ("1" on)
     photoDock: entry("js/ui/photo-studio-ui.js", "raw", 1, "rawScalar"),   // #7017 "top" | "bottom"
     rendezvous: entry("js/net/rendezvous.js", "raw", 1, "rawScalar"),
@@ -319,6 +320,8 @@ const SaveSchemaRegistry = (function () {
     return null;
   }
 
+  // TEST-ONLY seam (#10404): no js/ caller. store.js asks only family() and noteWrite(); the
+  // unit tests call this to pin each row's validator. It validates nothing at runtime.
   function validateKey(k, value, lane) {
     const e = resolve(k);
     if (!e) return false;
@@ -363,8 +366,8 @@ const SaveSchemaRegistry = (function () {
     return null;
   }
 
-  // PREFIX / EXACT / validators stay module-private: resolve/validateKey/family/
-  // ingestSettingsSpec are the external seams; exactKeys/prefixSources list the rows
+  // PREFIX / EXACT / validators stay module-private: resolve/family/noteWrite/
+  // ingestSettingsSpec are the runtime seams, validateKey the test-only one; exactKeys/prefixSources list the rows
   // for the section pin (save-sections-6602.test.mjs).
   return {
     resolve, validateKey, noteWrite, ingestSettingsSpec, deviceOnly, family, SECTIONS,

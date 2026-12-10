@@ -32,7 +32,7 @@ auto-selects on, so a fold that leaves the vocabulary behind makes the workflow 
 | **code-nav** | a JS symbol through `apex-lsp`, not grep |
 | **css-play** | one menu/HUD element's styling, or a CSS restructure (`css/**`) |
 | **data-hub** | Data Hub tabs and the F1 data feeds |
-| **dispatcher** | how workers get launched: the orchestrator session, `create_session` briefs, `ready-sweep.mjs`, the Board |
+| **dispatcher** | how workers get launched: the orchestrator session, `create_session` briefs, `ready-sweep.mjs`, the Board; the PR sentinel (`references/pr-sentinel.md`) and the PR reviewer (`references/pr-reviewer.md`) roles |
 | **f1-animation-cameras** | camera and animation motion, replay cameras |
 | **game-feel** | shake, hit-stop, sparks, haptics — without changing physics |
 | **garage-parts-livery** | the GARAGE parts catalog, liveries, car meshes |

@@ -1115,6 +1115,20 @@ test("classify(): flag-taker later disqualified still leaves the chequered out f
   assert.ok(RC.flagOut(cars));
 });
 
+test("#10304 L2: a DSQ'd sole flag-taker does not make the 90 % cut a lap lenient", () => {
+  const RC = load(null);
+  const L = 10;   // laps; the flag-taker is ON lap L + 1
+  const dsq = { id: "D", lap: L + 1, prog: 11000, finished: true, finishT: 40, dsq: "stewards" };
+  const lead = { id: "R1", lap: L, prog: 9900 };             // completes L at its flag
+  const short = { id: "RS", lap: Math.ceil(0.9 * L) - 1, prog: 7900 };   // completes ceil(0.9 L) - 1 = 8
+  const cars = [dsq, lead, short];
+  assert.ok(RC.flagOut(cars), "the DSQ'd flag-taker still leaves the chequered out");
+  RC.classify(cars, [], [lead, short], []);
+  assert.equal(lead.classified, true);
+  assert.equal(short.classified, false, "8 of 10 laps is below 90 %");
+  assert.equal(dsq.classified, false);
+});
+
 test("classify(): zero-distance short run keeps the shortened scale at 0 of scheduled laps", () => {
   const RC = load(null);
   const a = { id: "A", lap: 0, prog: 0 };
@@ -1218,7 +1232,9 @@ const MACHINE_GLOBALS = ["Log", "blank", "blankState", "copyState", "logFlag", "
   "RED_STOP", "RED_HOLD", "QUERY_EVERY", "DebrisWorld", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN",
   "MIN_HOLD", "SC_HOLD", "Storm", "TyreModel", "Number", "Math", "Array", "Object",
   // The stopped-car source (W34) leaves the machine only the empty debris picture.
-  "NO_HAZARDS", "resolveHazards"];
+  "NO_HAZARDS", "resolveHazards",
+  // The green-lap flag the machine publishes for lineTransition (#10446 F5): SimState's raceControl part owns the lets.
+  "neutralNow", "neutralSeq", "noteLevel"];
 function freeNames(source) {
   const ast = espree.parse(source, { ecmaVersion: 2022, range: true });
   return [...new Set(eslintScope.analyze(ast, { ecmaVersion: 2022 }).globalScope.through.map((r) => r.identifier.name))];
@@ -1286,13 +1302,13 @@ test("the actual private machine checks against its port and rejects authority e
   // noImplicitAny/strictNullChecks remain off for its existing untyped internals.
   const helpers = ["function blank()", "function blankState()", "function copyState(v)", "function logFlag(prev, next)"].map((decl) => fnSource(CONTROL_SRC, decl)).join("\n");
   const constants = ["LEVEL", "LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD", "RED_STOP", "RED_HOLD", "QUERY_EVERY", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN", "MIN_HOLD", "SC_HOLD",
-    "NO_HAZARDS"];
+    "NO_HAZARDS", "neutralNow"];
   const ast = espree.parse(CONTROL_SRC, { ecmaVersion: 2022, range: true });
   const body = ast.body[0].declarations[0].init.callee.body.body;
   const declarations = body.filter((n) => n.type === "VariableDeclaration" && n.declarations.some((d) => constants.includes(d.id.name)))
     .map((n) => CONTROL_SRC.slice(...n.range)).join("\n") + "\n" +
     // The level predicates (#7930 m5) are one-liners: read them by AST, not by closing column.
-    body.filter((n) => n.type === "FunctionDeclaration" && ["isNeutral", "isSC", "isRed", "resolveHazards"].includes(n.id.name))
+    body.filter((n) => n.type === "FunctionDeclaration" && ["isNeutral", "isSC", "isRed", "resolveHazards", "noteLevel"].includes(n.id.name))
       .map((n) => CONTROL_SRC.slice(...n.range)).join("\n");
   writeFileSync(join(dir, "legacy.d.ts"), `declare const Log: { info(scope: string, message: string): void };
     declare const DebrisWorld: { active(): boolean; hazards(): { total: number; redTotal?: number; sectors: number[]; worst: { count: number; sector: number; frac: number } } };
@@ -1575,9 +1591,11 @@ test("#8171: storm easing announces the safety car in only when the aggregate fl
   clear.G.raceWeather = "dry";
   clear.G.raceT += 1 / 60;
   clear.rc.update(1 / 60);
-  assert.equal(clear.rc.level, 0, "clear weather and zero hazards go green on the ease tick");
+  assert.equal(clear.rc.level, 3, "#10304: the SC is still out on the ease tick: the cue precedes the drop");
   assert.equal(stormIns(clear.notes), 1, "that path still gets the release cue");
   assert.equal(clear.notes.length, notesBeforeEase + 1, "the cue lands on the ease tick, with nothing else");
+  clear.adv(1);
+  assert.equal(clear.rc.level, 0, "clear weather and zero hazards go green after the cue's lead");
   clear.adv(2);
   assert.equal(stormIns(clear.notes), 1, "the clear-track cue is not repeated");
 
@@ -1589,6 +1607,52 @@ test("#8171: storm easing announces the safety car in only when the aggregate fl
   assert.equal(stormIns(debris.notes), 1, "exactly one release cue, when the level actually drops");
   debris.adv(3);
   assert.equal(stormIns(debris.notes), 1, "that later release is not announced twice");
+});
+
+// #10304 C3: "SAFETY CAR IN THIS LAP" goes out while the storm SC is still out, once per exit path.
+function stormCueRace(weather) {
+  const { RaceControl, Storm } = loadStormControl({ active: () => true, hazards: () => hazards(0, 0) });
+  const saved = new Map([["caution", true]]);
+  const cues = [];   // the level at the moment each release cue was announced
+  let rc = null;
+  const G = {
+    state: "race", ranked: [{ lap: 3 }], raceT: 30, raceWeather: weather,
+    announce: (text) => { if (text === STORM_IN) cues.push(rc.level); return true; },
+    netPlay: { active: () => false, ownsRaceControl: () => true, reportCaution() {} },
+    store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) },
+  };
+  rc = RaceControl.create(G);
+  const adv = (secs) => {
+    const n = Math.round(secs * 60);
+    for (let i = 0; i < n; i++) { G.raceT += 1 / 60; rc.update(1 / 60); }
+  };
+  return { rc, G, adv, cues, Storm };
+}
+
+test("#10304 C3: storm easing cues the SC in while it is still out, exactly once", () => {
+  const r = stormCueRace("storm");
+  r.adv(5);
+  assert.equal(r.rc.level, 3, "storm SC out");
+  r.G.raceWeather = "rain";
+  r.adv(1 / 60);
+  assert.deepEqual(r.cues, [3], "the cue lands while level >= SC");
+  r.adv(2);
+  assert.equal(r.rc.level, 0, "then the SC comes in");
+  r.adv(5);
+  assert.deepEqual(r.cues, [3], "one cue for the ease exit");
+});
+
+test("#10304 C3: the visibility-window exit cues ahead of the known release, exactly once", () => {
+  const r = stormCueRace("storm");
+  r.adv(1);
+  assert.equal(r.rc.level, 3);
+  let guard = 0;
+  while (r.rc.level === 3 && guard++ < 60 * (r.Storm.SC_ROLL_S + r.Storm.SC_START_S + 5)) r.adv(1 / 60);
+  assert.equal(r.rc.level, 0, "the window ends and the SC comes in with the storm still on");
+  assert.deepEqual(r.cues, [3], "that exit gets the cue too, emitted while level >= SC");
+  r.G.raceWeather = "rain";
+  r.adv(5);
+  assert.deepEqual(r.cues, [3], "a later ease does not cue a released SC again");
 });
 
 // THE PER-CAR CAUTION RULE (#7930 m5, #7506 phase 6): RaceControl.carRule gives, at every level, the cap and hold
@@ -1653,8 +1717,7 @@ test("#8342 row 1: a CAUTION hand-off keeps the storm window and the cap hold", 
   assert.equal(midRc.level, 3, "ten seconds into a carried window the safety car stays out");
   assert.deepEqual(midNotes, [], "taking over does not announce a second deployment");
   mid.raceWeather = "dry";
-  mid.raceT += 1 / 60;
-  midRc.update(1 / 60);
+  adv(midRc, mid, 1);
   assert.equal(midRc.level, 0, "the carried storm hold drops when the storm eases");
 
   adv(host, G, Storm.SC_ROLL_S + 2);
@@ -1755,7 +1818,7 @@ test("#8342 row 1: a storm under an existing safety car is on the snapshot the p
   const end = stormMsg.stormSince + Storm.SC_ROLL_S + 1;
   while (peerG.raceT < end) adv(peerG, peer, 1);
   assert.equal(peer.level, 0, "the window ends on the host's stormSince, not a fresh clock");
-  assert.deepEqual(notes, [], "the elapsed window does not deploy again");
+  assert.deepEqual(notes, [STORM_IN], "the elapsed window does not deploy again; its release is cued once (#10304)");
 });
 
 test("#8342 row 1: a guest ages capHoldT, so a late hand-off keeps the host's remainder", () => {
@@ -1796,4 +1859,70 @@ test("#8342 row 1: a guest ages capHoldT, so a late hand-off keeps the host's re
   assert.equal(peer.level, 0, "two seconds into the remainder the same picture stays down");
   adv(peerG, peer, 10);
   assert.equal(peer.level, 3, "the hold was the host's remainder, not a fresh 45 s");
+});
+
+test("green laps: a lap counts only when no VSC/SC/red flew during it; shortRun carries the leader's (#10446 F5)", () => {
+  // FIA 2026 A2.2.1: no points unless the leader completed two laps with no SC
+  // or VSC. A guest port: update() notes the applied level and stops there.
+  const R = load({ active: () => true, hazards: () => hazards(0, 0) });
+  const rc = R.create(makeCtx({ netPlay: { active: () => true, ownsRaceControl: () => false, reportCaution() {} } }));
+  const lead = { lap: 0, prog: 0 }, back = { lap: 0, prog: -10 };
+  const cars = [back, lead];
+  const flagTo = (level) => { rc.apply({ level, sinceT: 0 }); rc.update(1 / 60); };
+  const cross = (c) => { R.lineTransition(c, 995, 5, 10, 1000, 20, cars, 0); c.prog += 1000; };
+  flagTo(0);
+  cross(lead); cross(back);                  // the start: lap 1, nothing completed
+  assert.equal(lead.greenLaps, 0);
+  assert.equal(R.shortRun(cars, 20).greenLaps, 0);
+  flagTo(3); cross(lead); flagTo(2); cross(lead); cross(lead);   // three laps under SC/VSC
+  assert.deepEqual({ ...R.shortRun(cars, 20) }, { laps: 3, greenLaps: 0, of: 20 }, "all neutralised: no green lap");
+  flagTo(0);
+  cross(lead);                               // began under VSC: not green
+  assert.equal(lead.greenLaps, 0, "a lap begun neutralised is never green");
+  cross(lead); cross(lead);                  // two clean laps
+  assert.deepEqual({ ...R.shortRun(cars, 20) }, { laps: 6, greenLaps: 2, of: 20 });
+  flagTo(2); flagTo(0); cross(lead);         // a VSC that came and went inside the lap
+  assert.equal(lead.greenLaps, 2, "a VSC deployed during the lap spoils it");
+  // A backward crossing undoes the stamp; the recross re-judges the same lap.
+  cross(lead);
+  assert.equal(lead.greenLaps, 3);
+  R.lineTransition(lead, 5, 995, -10, 1000, 20, cars, 0);
+  assert.equal(lead.greenLaps, 2);
+  R.lineTransition(lead, 995, 5, 10, 1000, 20, cars, 0);
+  assert.equal(lead.greenLaps, 3, "the recross counts the green lap once");
+  // A lap that was NOT green, undone and recrossed, stays not green; the lap after it is judged afresh.
+  flagTo(2); cross(lead); flagTo(0);
+  R.lineTransition(lead, 5, 995, -10, 1000, 20, cars, 0);
+  R.lineTransition(lead, 995, 5, 10, 1000, 20, cars, 0);
+  assert.equal(lead.greenLaps, 3, "the neutralised lap is still not green after a recross");
+  cross(lead);
+  assert.equal(lead.greenLaps, 4, "…and the next clean lap counts");
+  // An unstamped field keeps the old shape.
+  assert.deepEqual({ ...R.shortRun([{ lap: 4 }], 20) }, { laps: 3, of: 20 });
+});
+
+test("green laps survive a red-flag restart's lap rewind without counting the re-run (#10446 F5)", () => {
+  // game.js redFlagRestart sets c.lap = lapNew (the lap in progress is re-run
+  // from the grid) and leaves the stamp alone; the red's seq bump spoils the
+  // interrupted lap and shortRun clamps greenLaps to laps.
+  const R = load({ active: () => true, hazards: () => hazards(0, 0) });
+  const rc = R.create(makeCtx({ netPlay: { active: () => true, ownsRaceControl: () => false, reportCaution() {} } }));
+  const lead = { lap: 0, prog: 0 };
+  const cars = [lead];
+  const flagTo = (level) => { rc.apply({ level, sinceT: 0 }); rc.update(1 / 60); };
+  const cross = () => R.lineTransition(lead, 995, 5, 10, 1000, 20, cars, 0);
+  flagTo(0);
+  cross(); cross(); cross(); cross();        // lap 4: three green laps done
+  assert.equal(lead.greenLaps, 3);
+  flagTo(4);
+  lead.lap = 3;                              // redFlagRestart: the lap in progress is re-run
+  flagTo(0);
+  cross();                                   // the grid box to the line: lap 4 again
+  assert.equal(lead.greenLaps, 3, "the interrupted lap is not green");
+  assert.deepEqual({ ...R.shortRun(cars, 20) }, { laps: 3, greenLaps: 3, of: 20 });
+  cross();
+  assert.deepEqual({ ...R.shortRun(cars, 20) }, { laps: 4, greenLaps: 4, of: 20 });
+  // A rewind below the count is clamped to the laps completed.
+  lead.lap = 2;
+  assert.equal(R.shortRun(cars, 20).greenLaps, 1);
 });

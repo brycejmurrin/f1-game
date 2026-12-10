@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import cp from "node:child_process";
 import { BUILT_PATHS, ON_DEMAND_PATHS } from "../../tools/lib/generated-paths.mjs";
+import { gameSource } from "../helpers/game-source.mjs";
 import { expandScripts } from "../../tools/gen/gen-test-groups.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -1165,4 +1166,12 @@ test("MCP server counts in docs/AGENT-SURFACE.md and apex-shared.mdc match .mcp.
     assert.deepEqual(wrong, [], `${f} counts MCP servers as ${wrong.join(", ")}; .mcp.json lists ${names.length} (${word})`);
     if (f.endsWith(".mdc")) for (const n of names) assert.ok(text.includes(`\`${n}\``), `${f} omits server ${n}`);
   }
+});
+
+test("docs/PHYSICS.md states the ERS deploy formula game.js runs (#10322)", () => {
+  // The paragraph once said DEPLOY_A was not PACE-scaled (+86 % at pace 0.5) after
+  // sha 734e4ee1 had scaled it: a tuner would compensate for a bias that was gone.
+  const token = "DEPLOY_A * pace.k";
+  assert.ok(gameSource().includes(token), `js/game.js (or a module carved from it) no longer contains "${token}": update docs/PHYSICS.md and this row`);
+  assert.ok(read("docs/PHYSICS.md").includes(token), `docs/PHYSICS.md does not state "${token}" (the deploy formula in js/game.js)`);
 });

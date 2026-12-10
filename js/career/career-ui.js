@@ -5,6 +5,12 @@ const CareerScreen = (function () {
 const STARTER_TIER_MIN = 3;
 const SAVES_DATA_FORMATS = Object.freeze(["apex26-save", "apex26-settings-v1", "apex26-garage-v1", "apex26-career-v1"]);   // LOAD FILE's, not RESTORE's
 const teamById = (id) => Teams.byId(id);
+// SAVE CAREER FILE's note: the slot count comes from Career (SLOTS per flavour × FLAVOURS), never a literal (#10294 C15).
+const COUNT_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+function allSlotsNote(career) {
+  const n = career.SLOTS * career.FLAVOURS.length;
+  return "Includes all " + (COUNT_WORDS[n] || String(n)) + " Driver Career and My Team slots.";
+}
 
 function create(G) {
   Log.info("ui", "CareerScreen.create");
@@ -87,11 +93,18 @@ function create(G) {
     return true;
   }
 
+  const gameStore = () => typeof GameStore !== "undefined" && GameStore.store;
   function writerMessage() {
-    const s = typeof GameStore !== "undefined" && GameStore.store;
+    const s = gameStore();
     const status = s && s.careerWriteStatus ? s.careerWriteStatus() : { ok: true };
     if (status.ok) return "";
-    return status.reason === "writer-busy"
+    // Home Screen app (#10317 M1): no other tab exists; the holder is the app's own closing copy.
+    const app = !!(s.careerWriter && s.careerWriter.standalone);
+    // #10468 M1: "switch away and back" only while a visible-return retry is left.
+    const retry = app && s.careerWriter.retries > 0;
+    return status.reason === "writer-busy" && app
+      ? "Career saves are still held by the app's previous launch. " + (retry ? "Switch away from the app and back to try again, or close and reopen it." : "Close the app fully and reopen it to try again.") + " You can still read and export your saves here."
+      : status.reason === "writer-busy"
       ? "Career is open in another tab. Close it, then reload this tab to play or change saves. You can still read and export your saves here."
       : status.reason === "writer-pending" ? "Checking career save access…"
       : "This browser cannot safely coordinate career saves. Career is read-only; use a current browser over HTTPS to play. You can still export your saves.";
@@ -101,9 +114,34 @@ function create(G) {
     if (message) announce(message);
     return !!message;
   }
+  // #10317 M2: the boot restore skips a slot written before it finishes, so a new
+  // career or an import must not write one while the backup copy is still loading.
+  function recoveryRefused() {
+    const s = gameStore();
+    if (!s || typeof s.recoveryStatus !== "function" || !s.recoveryStatus().pending) return false;
+    announce("Restoring your career saves from this device's backup — try again in a moment.");
+    return true;
+  }
+  // #10468 M2: a lock regained after a busy start (the app's visible-return retry)
+  // rebuilds the screen so its controls come back, and again once the restore lands.
+  let writerWatch = null, writerShown = false, restoreBuild = false;
+  function watchWriter() {
+    const s = gameStore();
+    if (writerWatch || !s || typeof s.onCareerWriter !== "function") return;
+    writerWatch = s.onCareerWriter(() => {
+      if (!writerShown || $("career").hidden) return;   // left the screen: the next open rebuilds
+      build();
+      if (writerShown || !s.mirror || !s.mirror.ready) return;
+      restoreBuild = true;
+      s.mirror.ready.then(() => { if (restoreBuild && !$("career").hidden) build(); restoreBuild = false; },
+        (e) => Log.warn("ui", "career restore after lock regain failed: " + ((e && e.message) || e)));
+    });
+  }
   function showWriterStatus() {
     const message = writerMessage();
+    writerShown = !!message;
     if (!message) return;
+    watchWriter();
     const notice = el("p", "cr-card cr-note", message);
     notice.id = "cr-writer-status"; notice.setAttribute("role", "status");
     $("cr-left").insertBefore(notice, $("cr-left").firstChild);
@@ -170,7 +208,7 @@ function create(G) {
   // while they are saving must not start a second import.
   let importing = false;
   async function runImport(pending, otherConfirmed) {
-    if (importing) return null;
+    if (importing || recoveryRefused()) return null;
     const generation = ++backupReadGeneration;
     const { envelope, focusFlavour, rawText, revisions } = pending;
     importing = true;
@@ -491,7 +529,7 @@ function create(G) {
 
     if (used && typeof CareerBackup !== "undefined") {
       backup.appendChild(exportAllButton());
-      backup.appendChild(el("div", "cr-note", "Includes all six Driver Career and My Team slots."));
+      backup.appendChild(el("div", "cr-note", allSlotsNote(Career)));
     }
     // CAREER FILE: inject from SettingsExport so shellNodes does not grow.
     // buildSlotPanes clears both panes every open, so a fresh row each time.
@@ -783,7 +821,7 @@ function create(G) {
       fac.append(
         el("span", "cr-record-line", "Upgrade the factory · " + I18n.n(st.facilityCost) + " cr"),
         el("span", "cr-record-cta", "COST " + I18n.n(st.facilityCost) + " cr  ·  LEVEL " + st.facility + " → " + (st.facility + 1)
-          + "  ·  −" + Math.round((st.facilityDiscount + 0.05) * 100) + "% RESEARCH" + shortNote(fShort)));
+          + "  ·  −" + Math.round((st.facilityDiscount + Career.FACILITY_DISCOUNT) * 100) + "% RESEARCH" + shortNote(fShort)));
       fac.onclick = () => {
         if (!Career.upgradeFacility()) { saveRefused(); return; }
         if (G.soundOn) GameAudio.uiSelect();
@@ -929,8 +967,7 @@ function create(G) {
     // Points, then countback (SeasonCal.rank) — the same order the standings
     // sheet and Career.driverStandings() show; a points-only sort broke ties by
     // insertion order and could name a different leader here.
-    const entries = Object.entries(c.season.pts).sort((a, b) =>
-      (typeof SeasonCal !== "undefined" && SeasonCal.rank) ? SeasonCal.rank(c.season, a[0], b[0]) : b[1] - a[1]).slice(0, 5);
+    const entries = Object.entries(c.season.pts).sort((a, b) => SeasonCal.rank(c.season, a[0], b[0])).slice(0, 5);
     if (entries.length) {
       right.appendChild(head("CHAMPIONSHIP"));
       entries.forEach(([driverId, pts], i) => {
@@ -1268,7 +1305,7 @@ function create(G) {
       $("cr-mode-switch")?.remove();
       delete $("cr-inner").dataset.pickerMode;
       if (picking) { draft = null; buildSlotPanes(); }
-      else if (draft) buildSetupPanes();
+      else if (draft) buildSetupPanesNow();   // already inside keep(): no nested keepFocus (#10294 C16)
       else if (Career.active()) buildHubPanes();
       else buildSlotPanes();
       $("cr-garage").disabled = false;
@@ -1317,6 +1354,7 @@ function create(G) {
     armedImport = ""; pendingImport = null;
     draftFieldErr = null;
     slotsOrigin = "title";
+    writerShown = restoreBuild = false;
   }
 
   $("cr-back").onclick = () => {
@@ -1371,6 +1409,7 @@ function create(G) {
         return;
       }
       draftFieldErr = null;
+      if (recoveryRefused()) return;
       if (draft.slot != null && Career.slots(draft.flavour).some(s => s.i === draft.slot && s.used)) {
         openSlots(slotsOrigin);
         announce("THAT SLOT IS NOW IN USE — CHOOSE AN EMPTY SLOT");
@@ -1427,6 +1466,6 @@ function create(G) {
 }
 
 // STARTER_TIER_MIN stays module-local (starterTeams filter only).
-return { create };
+return { create, allSlotsNote };
 })();
 Object.freeze(CareerScreen);

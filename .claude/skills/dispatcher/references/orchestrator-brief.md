@@ -4,7 +4,7 @@ Read when you launch workers (`create_session`); the orchestrator session is the
 facts: the rules live in AGENTS.md and skill `steward`, so cite them, never restate them (restated rules drifted into
 three wordings, one contradicting the skill). Evidence: `docs/notes/ORCHESTRATION-REVIEW-2026-11-11.md`, #8019, #8502,
 #8584, #9173. Elsewhere: context numbers and rotation [`rotation.md`](rotation.md); the FULL and LIGHT routines
-[`routines.md`](routines.md); the PR sentinel [`pr-sentinel.md`](pr-sentinel.md); run acts [`ci-run-acts.md`](ci-run-acts.md).
+[`routines.md`](routines.md); the PR sentinel [`pr-sentinel.md`](pr-sentinel.md); the PR reviewer [`pr-reviewer.md`](pr-reviewer.md); run acts [`ci-run-acts.md`](ci-run-acts.md).
 
 ## Contents
 
@@ -18,7 +18,7 @@ three wordings, one contradicting the skill). Evidence: `docs/notes/ORCHESTRATIO
 - Status page
 - Durable state
 - Cross-host requests
-- PR sentinel
+- PR sentinel and PR reviewer
 
 ## Before launching
 
@@ -77,7 +77,8 @@ top-down and stops at the first row the counts refuse; the status page prints th
    pace", wins; quote the admit line back once).
 4. **Hunters**: fewer than 20 open batches, on a slice no recent hunt covered; at most 2 a cycle.
 5. **Gardener**: one survey a night, under 20 batches and nothing red (§Roles).
-6. **Planner**: hunt staging issues pile up un-batched, or fewer than 10 batches are left; one.
+6. **Planner**: hunt staging issues pile up un-batched, or fewer than 10 batches are left; one. Its spec is
+   `brief.mjs spec --planner --issue <staging n>` (role `planner`, read-only, intake cap from the open `batch` count).
 7. **Surveyor**: a UI PR merged since the last screenshot gallery; one.
 8. **Architect**: only on request, for a systemic problem seen in more than one bug; read-only, ending in batch rows.
 9. **Nothing new** at 30+ open batches (the D-059 intake pause).
@@ -103,6 +104,11 @@ state, a future `askAt`, `allow-protected`, "merged" in a worker's report, a lit
 tip live (pages.yml) and warns when the spec's `tip` differs; a carve's OWNED gains its ratchet fragment and the tests
 naming a moved file; a worker brief adds `SHIP:`. Carry an earlier worker's finding on the same gap, and the next
 decision id (`D-NNN`, one per brief), into EVIDENCE.
+The `render` (or `launch`) output is final: send it as printed, never edit it after render (no `sed`; #10552). Set
+the lines by flag instead: `--grant "<words>" --grant-at <time|now>` writes `ASK (Bryce's grant, <time>)` for a launch
+under his standing grant (`--ask` stays his words for this task; one or the other), `--stop "<text>"` the STOP AND
+TELL ME line, `--stop-at start+<N>k` and `--report "<a> | <b>"` the MESSAGE ME moments. The MESSAGE line already names
+the send route, so it carries no session id; render lints its own text and refuses one that fails.
 Pass `stopAt` from [`rotation.md`](rotation.md) §Threshold. Send the text above the `LAUNCH:` block; the block is the
 `create_session` metadata. `render --spec <f> --prompt-out <file>` writes exactly that send text to `<file>` (no awk/sed cut of the `LAUNCH:` block); `brief.mjs watch <pr>` prints the one `WATCH #<pr> <head7> …` line to send the PR sentinel. `brief.mjs lint <file>` checks a hand-edited one. Its output, which `brief.test.mjs`
 pins to this fence:
@@ -129,7 +135,7 @@ HUMAN STEPS: <e.g. "config-ok: send me the head sha once pushed"> | none predict
 TIP: green at <sha> | red — <what to do until it is green> | paused — <what to do until it is green>
 STOP AT: start+150k (start+<N>k: a context budget above the session's measured start; `context-cap.py` reads this form) [6]
 WRITES: probe ONE sanctioned write first (your claim, label or draft PR); report a classifier or hook denial to the orchestrator at once, never re-word and retry.
-MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs orchestrator` prints) [8]
+MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` prints) [8]
 SUBAGENTS: <the role's row in `.claude/agents/README.md` §Roles, e.g. "prior-art-scout, code-hunter per slice, finding-verifier">
 
 LAUNCH: (create_session metadata; not part of the sent text)
@@ -159,7 +165,8 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   on another model or after the reset) and WAITING row (answer it, or park and relaunch). Archive a worker only after its
   `UNOWNED #n` or `DONE` line, or its turn's `result` event (`list_events` kinds `["result"]`), never mid-turn: a
   session archived with a turn open reads `failed`, the same as a death, and `child-health` can no longer tell them
-  apart (#8584 D3); never wait for the merge.
+  apart (#8584 D3); never wait for the merge. A shipped worker also waits until the sentinel holds its PR
+  ([`routines.md`](routines.md) §LIGHT step 3, the one home).
 - Big reads go through a subagent that writes a file under `scratch/` and hands back at most 20 lines: child
   transcripts agent `session-reader`, job logs agent `ci-red-triage`; never raw `list_events` or a `cat` of briefs
   inline (7 compactions in 2 h 15 min lost findings, retro r2 row 10).
@@ -218,7 +225,10 @@ GitHub is the record; scratch/ is a cache of it (retro #8019 drops 6, 7).
 
 `needs-orchestrator` acks, `FOREIGN-LAPSED` lines and the bus: [`routines.md`](routines.md) §Cross-host requests.
 
-## PR sentinel
+## PR sentinel and PR reviewer
 
-Ownerless and non-Claude-leased PRs are watched by one read-only sentinel session; its rules, rotation, launch spec
-and HOW 0-6 (incl. the HOW 4b reconcile): [`pr-sentinel.md`](pr-sentinel.md). Act on a `SENTINEL` line as read.
+Shipped, ownerless and non-Claude-leased PRs are watched by one read-only sentinel session; its report lines, rotation,
+launch spec and HOW (incl. the HOW 4b reconcile): [`pr-sentinel.md`](pr-sentinel.md). Act on a `RED` or `SENTINEL`
+line as read: a `RED` line is a `CONTINUE PR` brief's EVIDENCE, with no re-read. Green drafts are reviewed and shipped
+by one PR reviewer session: [`pr-reviewer.md`](pr-reviewer.md); send it `REVIEW #n` for a draft you want judged.
+Record both ids in your ```orchestrator block (`sentinel:`, `reviewer:`).

@@ -498,7 +498,7 @@ var GameAudio = (function () {
     sfxBus.connect(master);
     focusBus.connect(master);
     attachRivalPassBy();
-    attachErsLayer();
+    attachErsLayer(); if (LAB_AUDIO_IDLE && !engineOn) idleLayers(true);   // engine off at ctx creation: nothing else idles them
   }
 
   /** Render the scheduled offline graph; returns an AudioBuffer. One-shot. */
@@ -1566,8 +1566,8 @@ var GameAudio = (function () {
     // the fixed drone this clamp exists to avoid. 240 clears an octave under
     // redline (f0 ~386 Hz there) and only bites under extreme PITCH/REV RANGE.
     if (subOctGain && subOctOsc) {
-      const f0 = enginePeriod > 1 ? (ctx.sampleRate * lastRate) / enginePeriod : 0;
-      const subF = Math.max(25, Math.min(240, f0 * 0.5));
+      const fLast = enginePeriod > 1 ? (ctx.sampleRate * lastRate) / enginePeriod : 0;
+      const subF = Math.max(25, Math.min(240, fLast * 0.5));
       // 0.25 Hz (~3.5 cents at 123 Hz), the gravOsc guard's shape: an exact compare
       // against the engine period re-aimed this on 599 of 600 cruise frames (#5052).
       if (layerMoving(subOctGain, layers.sub, t, 0.08) && Math.abs((subOctOsc._apexSubF ?? -1) - subF) > 0.25) { subOctOsc.frequency.setTargetAtTime(subF, t, 0.05); subOctOsc._apexSubF = subF; }
@@ -1597,7 +1597,7 @@ var GameAudio = (function () {
       overrunT = t;   // do not bank a backlog while on the throttle
     }
 
-    const dt = lastEngT ? Math.max(0.001, t - lastEngT) : 0;
+    const rawDt = lastEngT ? t - lastEngT : 0, dt = lastEngT ? Math.max(0.001, rawDt) : 0;   // rawDt is 0 on a frozen clock
     const brkDem = clamp01(ph.brake != null ? ph.brake : 0);
     const deploy = deploy01;
     const energy = ph.energy != null ? clamp01(ph.energy) : 1;
@@ -1632,7 +1632,6 @@ var GameAudio = (function () {
     // target is 0 and the filter still chased speed on every frame for nobody.
     if (layerMoving(harvGain, layers.harvest && harvLevel > 1e-3, t, 0.06)) {
       aimParam(harvFilter.frequency, 680 + s * 1500 + coastMix * 420, t, 0.08, 1e-4);
-      if (harvFilter._apexQ == null) harvFilter._apexQ = harvFilter.Q.value;
       const harvQ = 6 - coastMix * 2.4;
       if (Math.abs((harvFilter._apexHarvQ ?? -1) - harvQ) > 0.08) {
         aimParam(harvFilter.Q, harvQ, t, 0.12, 0.05);
@@ -1784,7 +1783,7 @@ var GameAudio = (function () {
     // moment the throttle closes, and re-arms only through another pull. It
     // is the turbo's sound, so the TURBO trim and switch own it. `pull` is on
     // the standard scale (aStd), so the 5 m/s² arm means the same at any PACE.
-    if (pull > 5 && rev > 0.45) pullT += dt;
+    if (pull > 5 && rev > 0.45) { if (ctx.state === "running" && rawDt > 0.001) pullT += dt; }   // a stalled clock counts calls, not seconds
     else if (pull < 0.5) {
       if (pullT > 0.5 && layers.whine && s > 0.1) {
         wasteFired++;

@@ -903,7 +903,7 @@
         [0.760,  1, 680, 360, 120, 28],
       ]) {
         const a = anchor(K(s), side, dist);
-        const ang = Math.atan2(a.t[0], a.t[2]);
+        const ang = Math.atan2(a.t[2], a.t[0]);   // ridge() angles run from +x (#9486, #10472)
         ridge(a.c[0], a.c[2], a.c[1] - 6, ang, len, wid, hgt, [0.22, 0.34, 0.19]);
       }
 

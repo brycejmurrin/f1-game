@@ -29,6 +29,7 @@ globalThis.NetInterp = load("js/net/interp.js", "NetInterp");
 globalThis.NetSnapshot = load("js/net/snapshot.js", "NetSnapshot");
 globalThis.NetWire = load("js/net/wire-schema.js", "NetWire");
 const NetWire = globalThis.NetWire;
+globalThis.NetSpectate = load("js/net/spectate.js", "NetSpectate");   // NetPlay reads the spectator policy
 const NetSession = load("js/net/session.js", "NetSession");
 globalThis.QualiWire = load("js/net/quali-wire.js", "QualiWire");
 globalThis.StrategyWire = load("js/net/strategy-wire.js", "StrategyWire");
@@ -119,7 +120,7 @@ for (const t of TYPES) {
     const pad = "x".repeat(NetWire.ROWS[t].maxBytes);
     const big = SAMPLES[t] && !Array.isArray(SAMPLES[t]) ? { ...SAMPLES[t], pad } : { pad };
     assert.equal(io.send(t, big).length, 0, t + ": over maxBytes is dropped before decode");
-    assert.ok(io.s.wireDrops().oversize >= 1);
+    assert.ok(io.s.stats().wireDrops.oversize >= 1);
     // An own "__proto__" key from JSON.parse never survives into a delivered value.
     if (SAMPLES[t] && typeof SAMPLES[t] === "object" && !Array.isArray(SAMPLES[t])) {
       const plain = JSON.stringify({ t, d: SAMPLES[t] });
@@ -144,7 +145,7 @@ for (const t of TYPES) {
     // A host-only row arriving AT a host came from a guest, and vice versa.
     const wrong = ingress(from === "host" ? "host" : "guest");
     assert.equal(wrong.send(t, SAMPLES[t]).length, 0, `${t} (from ${from}) refused`);
-    assert.equal(wrong.s.wireDrops().role, 1);
+    assert.equal(wrong.s.stats().wireDrops.role, 1);
     assert.equal(ingress(from === "host" ? "guest" : "host").send(t, SAMPLES[t]).length, 1);
     if (from === "host") assert.equal(ingress("spectator").send(t, SAMPLES[t]).length, 1, "a spectator hears the host");
   });
@@ -174,13 +175,13 @@ for (const t of TYPES) {
 test("an undeclared type is dropped and counted, even with a handler registered", () => {
   const io = ingress("host");
   assert.equal(io.send("bogus", { a: 1 }).length, 0);
-  assert.equal(io.s.wireDrops().undeclared, 1);
+  assert.equal(io.s.stats().wireDrops.undeclared, 1);
   assert.equal(io.raw("{not json").length, 0);
   assert.equal(io.raw(JSON.stringify({ t: 7, d: {} })).length, 0);
-  assert.equal(io.s.wireDrops().malformed, 2);
+  assert.equal(io.s.stats().wireDrops.malformed, 2);
   // Nothing bigger than any row is even parsed.
   assert.equal(io.raw("x".repeat(NetWire.MAX_FRAME_BYTES + 1)).length, 0);
-  assert.equal(io.s.wireDrops().oversize, 1);
+  assert.equal(io.s.stats().wireDrops.oversize, 1);
 });
 
 test("hostile numbers: Infinity, NaN-making and huge values are refused or clamped by the row", () => {
@@ -200,6 +201,12 @@ test("hostile numbers: Infinity, NaN-making and huge values are refused or clamp
   assert.equal(frame("go", '{"revision":-1}').length, 0);
   const lap = frame("lap", `{"lap":3,"code":"${"x".repeat(200)}","blob":{"big":[1,2,3]}}`)[0].d;
   assert.deepEqual(Object.keys(lap), ["lap"], "LAP keeps only bounded scalars of its declared keys");
+  const pen = frame("lap", `{"lap":3,"pen":5,"pw":"track limits; ${"z".repeat(200)}"}`)[0].d;
+  assert.deepEqual([pen.pen, pen.pw.length], [5, 128], "LAP carries the owner's penalty total and a bounded reason (#10267)");
+  for (const bad of ["-1", "1e999", "601", '"5"', "null"]) {
+    const d = frame("lap", `{"lap":3,"pen":${bad},"pw":"x"}`)[0].d;
+    assert.deepEqual([d.pen, d.pw], [undefined, undefined], "a non-finite, negative, oversized or non-number pen is dropped: " + bad);
+  }
   const left = frame("left", '{"wire":"2","why":{"x":1},"evicted":"yes"}')[0].d;
   assert.deepEqual({ ...left }, {}, "LEFT drops a string wire, an object why and a non-true evicted");
   assert.equal(frame("result", '[{"d":"a:0","t":1},"junk"]').length, 0, "a RESULT row that is not an object refuses the sheet");
@@ -233,9 +240,9 @@ test("wire helpers with no caller outside the module are not exported (#7312 row
 test("the one rate primitive replaced both gates: neither module exports its own any more", () => {
   assert.equal(globalThis.QualiWire.create(NetWire.EV).rateGate, undefined);
   assert.equal(NetPlay.rateGate, undefined);
-  // NetPlay's published caps are the table's own numbers.
-  assert.deepEqual([NetPlay.QUALI_RATE, NetPlay.QUALI_GUEST_RATE, NetPlay.LAP_RATE, NetPlay.STRATEGY_RATE, NetPlay.MODEL_RATE],
-    [NetWire.RATES.quali.host, NetWire.RATES.quali.guest, NetWire.RATES.lap.host, NetWire.RATES.strategy.host, NetWire.RATES.model.host]);
+  // The caps are the table's own numbers: NetPlay publishes no rate alias (#10396 m3).
+  for (const k of ["QUALI_RATE", "QUALI_GUEST_RATE", "LAP_RATE", "STRATEGY_RATE", "MODEL_RATE"]) assert.equal(NetPlay[k], undefined, k);
+  assert.deepEqual(Object.keys(NetPlay._test).sort(), ["applyStrategy", "clampWire", "strategyState"]);
 });
 
 test("bindQuali and NetWire.on decode for a session double that is not a NetSession", () => {

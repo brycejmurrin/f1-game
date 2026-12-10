@@ -25,6 +25,7 @@ const simArgs = (dt, n) => ApexLobby.simSteps(...stepArgs(dt, n));   // PhysicsC
 const MAX_AGENT_LAPS = 200, agentLaps = (v) => Number.isFinite(v) && v >= 1 ? Math.min(Math.round(v), MAX_AGENT_LAPS) : null;
 const badArg = (hook, name, v, fix) => ({ ok: false, error: "bad_argument", why: hook + "(): " + name + " must be a finite number",
   message: hook + "() got " + name + " = " + (typeof v === "string" ? JSON.stringify(v) : String(v)), fix });
+const badMode = (hook, list) => ({ ok: false, error: "bad_mode", message: hook + " must be one of " + list });
 // The three UI scales take a PERCENT. A fraction (1.6) or junk used to be
 // snapped and SAVED: uiScale(1.6) stored 40 %, uiScale("abc") the default.
 // null still resets; undefined reads.
@@ -140,7 +141,7 @@ function simCareerRound() {
 // call sites: the first __apex call pays the synchronous build, and a player
 // who never opens the dev API never pays it at all. Placement is
 // load-bearing in BOTH directions —
-// tests/unit/hooks-documented.test.mjs slices this file at the first occurrence
+// tests/unit/generated-docs.test.mjs (the hook-index test) slices this file at the first occurrence
 // of the api literal's opening text and reads every 2-space-indented name after
 // it as a hook, so the loop must sit above the literal AND this comment must
 // not quote that text (quoting it moves the slice and invents a hook called
@@ -248,12 +249,12 @@ const api = {
     resetStartLights(true);
     G.lightsLit = 0;   // the DOM alone leaves the counter at 5 — see the façade
     parkOthers((c) => c.isPlayer, 600, true);
-    const r = this.jump(frac, 0, lateral !== undefined ? lateral : 0);
+    const r = api.jump(frac, 0, lateral !== undefined ? lateral : 0);
     G.agentCtl.freeze(true);   // hold the scene still for a deterministic screenshot
     return r;
   },
   sky(frac, lateral) {
-    const r = this.park(frac, lateral);
+    const r = api.park(frac, lateral);
     if (!r) return false;
     G.dbgCam = null;   // sky uses skyViewOverride, which a live view()/orbit() free-cam would otherwise mask
     Tracks.sample(G.track, G.player.s, smp);
@@ -292,12 +293,12 @@ const api = {
   // rendering the wrong car, which is the failure this whole hook is for.
   repro(o) {
     if (o === undefined) {
-      const cam = this.camera();
+      const cam = api.camera();
       const meta = document.querySelector('meta[name="apex-build"]');
       return {
         v: 1,
         build: meta ? meta.content : null,
-        track: this.info().track,
+        track: api.info().track,
         tod: G.setTimeOfDay(), wx: G.weather(),
         // The INDEX, because that is what the boot path reads (the `teamIdx`
         // initialiser in game.js), plus the id so a replay can assert the
@@ -316,7 +317,7 @@ const api = {
     if (!o || typeof o !== "object" || !G.track) {
       return { ok: false, error: "invalid_repro", message: "repro(obj) needs a captured blob and a loaded track.", fix: "Call repro() with no args to capture, then repro(that) after race()." };
     }
-    if (o.cam && o.cam.mode) { this.camera(o.cam.mode); if (o.cam.tune) this.camTune(o.cam.mode, o.cam.tune); }
+    if (o.cam && o.cam.mode) { api.camera(o.cam.mode); if (o.cam.tune) api.camTune(o.cam.mode, o.cam.tune); }
     if (o.tod) G.setTimeOfDay(o.tod);
     if (o.wx) G.weather(o.wx);
     // "cars[] index is not an identity" (game.js, above setCarRole): makeCars()
@@ -336,7 +337,7 @@ const api = {
     // The player's world position is derived from s/x, so re-anchor through the
     // same path park() uses rather than trusting stale px/pz.
     const me = (o.cars || []).find((r) => r.me);
-    if (me && G.track.total) this.jump(me.s / G.track.total, me.speed, me.x, { keepLap: true });   // a re-anchor, not a teleport
+    if (me && G.track.total) api.jump(me.s / G.track.total, me.speed, me.x, { keepLap: true });   // a re-anchor, not a teleport
     if (G.player) { G.agentCtl.freeze(true); snapGameCam(); }
     return { restored: true, cars: placed, skipped, cam: o.cam && o.cam.mode,
              teamMatches: (() => { const p = G.cars && G.cars.find((c) => c.isPlayer);
@@ -488,6 +489,7 @@ const api = {
     if (!G.pits) return null;
     const o = arg && typeof arg === "object" ? arg : {};
     const c = o.car != null ? (G.cars || [])[o.car] : G.player;
+    if (!c) return null;   // pit({car:99}) fell back to the player's record through G.pits.info(undefined)
     if (o.arm != null) G.pits.arm(c, !!o.arm);
     const out = G.pits.info(c);
     // The AI's strategy, when it has one: what it plans to do and why it last
@@ -530,6 +532,7 @@ const api = {
     // (TyreModel.fit, which writes the stint log), so a spec that ends a race
     // with finishRace() can meet the two-compound rule (js/race/sporting-regs.js).
     if (o.fit && !o.field) {
+      if (!Object.keys(TyreModel.AI_CLASS).includes(o.fit)) return badMode("tyres fit", Object.keys(TyreModel.AI_CLASS).join("/"));   // "banana" kept id:"banana"
       const fc = o.car != null ? (G.cars || [])[o.car] : G.player;
       if (fc) G.tyres.fit(fc, G.tyres.classRecord(o.fit));
     }
@@ -587,7 +590,7 @@ const api = {
     // #1628: the wheel-state gate for this session only (the player's stored choice is untouched).
     if (o.wheelState != null && typeof WheelState !== "undefined") WheelState.setEnabled(o.wheelState === true, false);
     if (o.brakeThermal != null && typeof WheelState !== "undefined") WheelState.setThermal(o.brakeThermal === true, false);
-    return this.tuning();
+    return api.tuning();
   },
 
   setSpeed(v) {
@@ -641,8 +644,8 @@ const api = {
     const el   = opts.el   != null ? opts.el   : 18;
     const h    = opts.h    != null ? opts.h    : 1.5;
     const fov  = opts.fov  != null ? opts.fov  : 52;
-    const res  = this.orbit(fr, az, el, dist, h, { fov, far: opts.far, fog: opts.fog, clear: opts.clear });
-    return res ? Object.assign(res, { az: +az.toFixed(1), k: +k.toFixed(5) }) : false;
+    const res  = api.orbit(fr, az, el, dist, h, { fov, far: opts.far, fog: opts.fog, clear: opts.clear });
+    return res && res.ok !== false ? Object.assign(res, { az: +az.toFixed(1), k: +k.toFixed(5) }) : res || false;   // a refusal (bad_argument, #10525) passes through
   },
 
   tourShots(n = 12, opts) {
@@ -1002,7 +1005,9 @@ const api = {
     return out;
   },
   reliability(level) {
-    if (level !== undefined) G.raceReliability = String(level).toLowerCase();
+    const l = String(level).toLowerCase();
+    if (level !== undefined && !["off", "low", "real"].includes(l)) return badMode("reliability", "off/low/real");
+    if (level !== undefined) G.raceReliability = l;
     return G.raceReliability;
   },
   // The DRIVING LINE ribbon (RACE SETTINGS): get/set "off" | "corner" | "full"
@@ -1010,7 +1015,9 @@ const api = {
   // hook here). The result reads the built strip so a test can assert the
   // line exists and where it brakes without a GPU.
   drivingLine(mode) {
-    if (mode !== undefined) DrivingLine.setMode(String(mode).toLowerCase());
+    const m = String(mode).toLowerCase();   // an unknown mode used to turn the ribbon off
+    if (mode !== undefined && !["off", "corner", "full"].includes(m)) return badMode("drivingLine", "off/corner/full");
+    if (mode !== undefined) DrivingLine.setMode(m);
     const c = DrivingLine._cache();
     return { mode: DrivingLine.mode(), built: c.id, samples: c.n, verts: c.count,
              speedAt: (s) => DrivingLine.speedAt(s), zoneAt: (s) => DrivingLine.zoneAt(s) };
@@ -1169,7 +1176,7 @@ const api = {
   resetPlayer() {
     if (!G.player) return false;
     rescuePlayer(G.player);
-    return this.physState();
+    return api.physState();
   },
 
   inputState() { return Input.debugState(); },
@@ -1381,7 +1388,7 @@ const api = {
       camMode: CAM_MODES[G.camMode].id, camIndex: G.camMode,
       frozen: G.frozen, dbgCamActive: G.dbgCam !== null, skyOverride: G.skyViewOverride !== null,
       weather: G.raceWeather, state: G.state,
-      ...this.camState(),
+      ...api.camState(),
     };
   },
 
@@ -1494,7 +1501,7 @@ const api = {
   renderScale(v) {
     const lite = !!(v && v.lite === true);
     if (v === undefined || lite) return { scale: gfx.getRenderScale(), fps: +(1000 / Math.max(1, PerfGov.fpsEMA())).toFixed(1), floorMs: +PerfGov.floorMs().toFixed(1), auto: PerfGov.autoRes(), chaseMs: PerfGov.chaseMs ? +PerfGov.chaseMs().toFixed(2) : 0, chaseFutile: !!(PerfGov.chaseFutile && PerfGov.chaseFutile()), tier: PerfGov.tier(), autoTier: PerfGov.autoTier(), lookPostShed: !!(PerfGov.lookPostShed && PerfGov.lookPostShed()), phoneSlowLatch: !!(PerfGov.phoneSlowLatch && PerfGov.phoneSlowLatch()), autoShed: PerfGov.autoShed(), extrasShed: typeof GfxQuality === "undefined" ? null : { rung: GfxQuality.shed(), names: GfxQuality.SHED_ORDER.filter(GfxQuality.shedFeature) }, maxRenderScale: gfx.maxRenderScale ? gfx.maxRenderScale() : 1, open: PerfGov.openWindow(), frameTimes: lite ? undefined : PerfGov.frameStats(), userTier: PerfGov.userTier(), tierFloor: PerfGov.tierFloor(), crashStrikes: PerfGov.strikes(), scaleFutile: PerfGov.scaleFutile(), tierFutile: PerfGov.tierFutile(), tierHold: PerfGov.tierHold(), effective: typeof ApexLifecycle === "undefined" ? null : ApexLifecycle.effectiveRes(gfx, canvas) };
-    if (v === true) { PerfGov.setAutoRes(true); return this.renderScale(); }
+    if (v === true) { PerfGov.setAutoRes(true); return api.renderScale(); }
     // A FRACTION, 0.5..1 (the opposite unit to uiScale). Unchecked, "auto"
     // reached GLX/WGX as NaN (Math.max(0.5, NaN) is NaN: a NaN-sized buffer)
     // and 60 silently pinned 1.0 — and every call switched the governor off.
@@ -1503,7 +1510,7 @@ const api = {
                message: "renderScale() takes a fraction 0.5..1 or true; got " + JSON.stringify(v),
                fix: "renderScale(0.75), or renderScale(true) for the adaptive governor" };
     }
-    PerfGov.setAutoRes(false); gfx.setRenderScale(v); return this.renderScale();
+    PerfGov.setAutoRes(false); gfx.setRenderScale(v); return api.renderScale();
   },
 
   // govHold(on?) — hold the governor's feature ladder at the tier it is on
@@ -1551,11 +1558,11 @@ const api = {
       if (o && o.measure !== undefined) PerfSpans.measure(o.measure);
       if (o && o.on !== undefined) PerfSpans.on(o.on);
     }
-    if (o && o.lite) return this.renderScale(o);   // perf({lite:true}): the overlay's read, no frameTimes / span report
-    const base = this.renderScale();
+    if (o && o.lite) return api.renderScale(o);   // perf({lite:true}): the overlay's read, no frameTimes / span report
+    const base = api.renderScale();
     base.lodBands = typeof LodSelect !== "undefined" ? LodSelect.histogram(o && o.reset) : {};
     if (typeof PerfSpans === "undefined" || !(PerfSpans.isOn() || o)) return base;
-    return Object.assign(base, PerfSpans.report(), { gpu: this.gpuTimer() });
+    return Object.assign(base, PerfSpans.report(), { gpu: api.gpuTimer() });
   },
 
   uiScale(v) { return badPct("uiScale", v) || G.setScale("uiScale", "--ui-scale", v); },
@@ -1581,7 +1588,7 @@ const api = {
   safeMode(v) {
     if (v === undefined) return { strikes: PerfGov.strikes(), tierFloor: PerfGov.tierFloor(), tier: PerfGov.tier() };
     if (v === false) PerfGov.clearStrikes();
-    return this.safeMode();
+    return api.safeMode();
   },
 
   obs() {
@@ -1708,7 +1715,7 @@ const api = {
     if (input !== undefined) G._testInput = input || null;
     const [d, count, capped] = simArgs(dt, n);
     for (let i = 0; i < count; i++) simTick(d);
-    const o = this.obs();
+    const o = api.obs();
     return capped && o ? Object.assign(o, { capped: true, steps: count }) : o;
   },
 
@@ -1975,7 +1982,7 @@ const api = {
     BodyAttitude.reset();   // settle the C2 visual-suspension springs (render-only, no transient)
     agentView.beginEpisode();
     G._testInput = null;
-    return this.obs();
+    return api.obs();
   },
 
   // agent-facing view
@@ -2273,7 +2280,7 @@ const api = {
                      dpr: window.devicePixelRatio } : null;
       }, null),
       perf: safe(() => {
-        const p = this.renderScale();
+        const p = api.renderScale();
         return { scale: p.scale, fps: p.fps, auto: p.auto, tier: p.tier, tierFloor: p.tierFloor,
                  crashStrikes: p.crashStrikes, floorMs: p.floorMs, autoShed: p.autoShed, scaleFutile: p.scaleFutile, tierFutile: p.tierFutile };
       }),
@@ -2307,15 +2314,15 @@ const api = {
           forceMobileTier: ls("forceMobileTier"), envProbeOff: ls("envProbeOff"),
         };
       }, null),
-      debris: safe(() => this.debris(), null),
-      info: safe(() => this.info()),
-      assets: safe(() => this.assets()),
-      lightTune: safe(() => this.lightTune()),
-      lightState: safe(() => this.lightState()),
-      viewState: safe(() => this.viewState()),
-      physState: safe(() => this.physState()),
-      timing: safe(() => this.timing()),
-      gpuTimer: safe(() => this.gpuTimer()),
+      debris: safe(() => api.debris(), null),
+      info: safe(() => api.info()),
+      assets: safe(() => api.assets()),
+      lightTune: safe(() => api.lightTune()),
+      lightState: safe(() => api.lightState()),
+      viewState: safe(() => api.viewState()),
+      physState: safe(() => api.physState()),
+      timing: safe(() => api.timing()),
+      gpuTimer: safe(() => api.gpuTimer()),
       // Console errors are not captured retroactively — see docs/DEBUG-HOOKS.md
       // for the one-liner that installs a collector BEFORE reproducing a bug.
       errors: safe(() => (window.__apexErrors || []).slice(-40), []),
@@ -2328,7 +2335,7 @@ const api = {
     };
     try { Log.info("apex", d); } catch (_) {}
     if (o.download !== false) {
-      const saved = this.save(d, o.filename || "apex-diag.json");
+      const saved = api.save(d, o.filename || "apex-diag.json");
       const bytes = saved && saved.bytes;
       try { Log.info("apex", "downloaded apex-diag.json (" + bytes + " bytes)"); } catch (_) {}
     }

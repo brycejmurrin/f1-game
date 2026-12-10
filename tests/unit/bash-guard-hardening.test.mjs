@@ -40,11 +40,14 @@ test("1. kills by name are refused in every shell spelling; listing processes an
     refused(cmd, /pkill/);
   for (const cmd of ["killall chrome", "killall node", "sudo killall -9 chrome", "x=1; killall chrome"]) refused(cmd, /killall/);
   for (const cmd of ["kill -9 $(pgrep -f chrome)", "pgrep -f chrome | xargs kill -9", "pgrep chrome | xargs kill", "kill $(pidof chrome)",
-    "kill -9 `pgrep chrome`", "pidof chrome | xargs -r kill"])
+    "kill -9 `pgrep chrome`", "pidof chrome | xargs -r kill",
+    "pgrep -f chrome | while read p; do kill $p; done", "pids=$(pgrep -f chrome); kill $pids",   // #10263 1
+    "for p in $(pidof chrome); do kill -9 \"$p\"; done", "while read p; do kill $p; done < <(pgrep chrome)",
+    "pgrep -f chrome > pids.txt; xargs kill < pids.txt"])
     refused(cmd, /pgrep|pidof/);
   for (const cmd of ["git status", "ps -eo pid,comm", 'echo "pkill -f chrome"', "pgrep -u root bash", "pgrep -fa chrome", "kill 999999",
     "grep -n pkill .claude/hooks/bash-guard.sh", "git commit -m 'stop: never pkill -f'", "cat > notes.md <<'EOF'\npkill -f chrome\nkillall node\nEOF",
-    "ps aux | grep Chrome", "kill %1"])
+    "ps aux | grep Chrome", "kill %1", "node x.js & pid=$!; pgrep -fa node; kill $pid", "pgrep -fa node 2>/dev/null; kill $!"])
     allowed(cmd);
 });
 
@@ -80,6 +83,7 @@ test("2. a subagent never starts a browser run, by any entry point; browser-free
     "chromium --headless about:blank", "APEX_X=1 npx playwright test", "bash -c 'npm test'",
     "node tools/check/offline-precache-check.cjs", "node ./tools/check/offline-precache-check.cjs --json",
     "node tools/check/offline-precache-check.cjs help", "node tools/check/offline-precache-check.cjs spa help",   // `help` is a circuit id there
+    "npm x playwright test", "npm x -- playwright test x", "npm it", "npm cit", "npm install-test", "npm install-ci-test",   // #10263 2
   ];
   const nodeOnly = [
     "node tools/ci/test-bg.mjs --status", "node tools/ci/test-bg.mjs --tail smoke", "node tools/ci/test-bg.mjs --stop", "node tools/ci/verify-change.mjs --fast --json",
@@ -91,6 +95,7 @@ test("2. a subagent never starts a browser run, by any entry point; browser-free
     "npx playwright --version", "npx playwright install chromium", "npx playwright test --list", "node tools/mcp/browser-http-up.mjs --stop",
     "cat > scratch/x.md <<'EOF'\nnpm test\nnpx playwright test\nEOF", "cat > scratch/n.md <<'EOF'\nnode tools/ci/test-bg.mjs smoke\nremote-group garage-angles career-economy\nEOF",
     "echo 'run test-bg and garage-angles'", "node tools/shot/garage-angles.mjs --help", "node tools/net/rtc-e2e.mjs --help", "grep -rn 'playwright test' tools/ci", "echo 'npm test'", "npm run gen",
+    "npm install", "npm ci", "npm x playwright --version",
   ];
   for (const cmd of browser) refused(cmd, /subagent never starts a browser run/, SUB);
   for (const cmd of nodeOnly) allowed(MARK + cmd, SUB);
@@ -490,4 +495,48 @@ test("3b. a git push refspec to the deploy branch is refused in any spelling; yo
     `git log origin/${D} -1`,
     "git push --help",
   ]) allowed(cmd);
+});
+
+test("5e. the REST route rules match the normalised endpoint: a query, a fragment, a doubled or trailing slash change nothing", () => {
+  const routes = [
+    "gh api -X DELETE repos/a/b/issues/7/labels/hold", "gh api -X DELETE repos/a/b/issues/7/labels/config-ok",
+    "gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=config-ok'", "gh api -X PUT repos/a/b/issues/7/labels -f 'labels[]=x'",
+    "gh api repos/a/b/issues -f title=t -f 'labels[]=hold'", "gh api -X PATCH repos/a/b/issues/7 -f 'labels[]=x'",
+    "gh api repos/a/b/issues/7/comments -f body='decision: ship it'", "gh api -X PATCH repos/a/b/pulls/7 -f body='decision: go'",
+  ];
+  const split = (cmd) => { const m = /^(gh api (?:-X \w+ )?)(\S+)(.*)$/.exec(cmd); return [m[1], m[2], m[3]]; };
+  for (const cmd of routes) {
+    const [head, ep, tail] = split(cmd);
+    for (const v of [ep, `${ep}?x=1`, `${ep}#x`, `${ep}/`, ep.replace("/issues", "//issues"), `/${ep}`]) refused(head + v + tail, /not this one/);
+  }
+  for (const cmd of ["gh api -X POST 'repos/a/b/issues/7/labels?x=1' -f 'labels[]=lane:claude'", "gh api -X DELETE 'repos/a/b/issues/7/labels/x#y'",
+    "gh api 'repos/a/b/issues/7/comments?x=1' -f body='CI note: green'", "gh api 'repos/a/b/pulls/7?x=1'"])
+    allowed(cmd);
+  for (const ep of ["/graphql", "graphql/", "GRAPHQL", "'graphql?x=1'", "https://api.github.com/graphql"]) {
+    refused(`gh api ${ep} -f query='mutation { addLabelsToLabelable(input:{}) { clientMutationId } }'`, /GraphQL mutation/);
+    refused(`gh api ${ep} -f query='mutation { mergePullRequest(input:{}) { clientMutationId } }'`);
+  }
+});
+
+test("3c. force and --no-verify pushes are refused past git's global options; a plain push and reads pass", () => {
+  for (const cmd of ["git push --force origin x", "git push -f origin x", "git push -uf origin x", "git push --force-with-lease origin x",
+    "git push --no-verify origin x", "git push origin +x", "git push origin +HEAD:x",
+    "git -C . push --force", "git -C . push --no-verify", "git -c a=b push -f origin x", "git -C . push origin +HEAD:x",
+    "git --git-dir=.git push --force origin x", "git --no-pager push -f origin x", "git -C . -c a=b push --forc origin x"])
+    refused(cmd, /git push --(force|no-verify)/);
+  for (const cmd of ["git push -u origin my-branch", "git -C . push -u origin my-branch", "git -C . status", "git -c a=b log -1",
+    "git push -o ci.skip origin x", "git push -oci.skip origin x", "git push --follow-tags origin x", "git -C . push --help"])
+    allowed(cmd);
+});
+
+test("2e. a subagent's write through git checkout / restore / update-index or chmod reaches the guarded-path rule", () => {
+  const forms = (f) => [`git checkout HEAD~1 -- ${f}`, `git checkout ${f}`, `git restore --source=HEAD~1 ${f}`, `git restore -s HEAD~1 ${f}`,
+    `git -C . restore --staged --worktree ${f}`, `git update-index --chmod=-x ${f}`, `chmod -x ${f}`, `chmod 644 ${f}`, `chmod a-x ${f}`];
+  for (const f of [".githooks/pre-commit", ".claude/hooks/bash-guard.py", ".claude/settings.json"])
+    for (const cmd of forms(f)) refused(cmd, /cannot write/, SUB);
+  for (const cmd of ["git checkout HEAD -- .claude", "git checkout .", "git restore .", "git restore --source=HEAD~1 -- tools",
+    "git checkout HEAD~1 -- ./", "git restore :/"]) refused(cmd, /cannot write/, SUB);
+  for (const cmd of [...forms("js/core/log.js"), "git checkout -b claude/x", "git restore --help", "git checkout main",
+    "git restore js", "git checkout HEAD -- tools/ci"]) allowed(cmd, SUB);
+  allowed("chmod -x .githooks/pre-commit");                                                  // the main session's own call
 });

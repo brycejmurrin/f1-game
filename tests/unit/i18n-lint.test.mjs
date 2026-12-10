@@ -116,7 +116,7 @@ test("guardSource flags literal textContent / aria / Dom.el, skips I18n.t", () =
   assert.equal(guardSource(`el.textContent = name;`, "f.js").sites.length, 0, "dynamic is not a literal site");
 });
 
-test("guardMigrated on the ship tree is clean (empty migrated list)", () => {
+test("guardMigrated on the ship tree is clean (every listed file and #id)", () => {
   const a = guardMigrated(ROOT);
   assert.deepEqual(a.unaudited, []);
   assert.deepEqual(a.stale, []);

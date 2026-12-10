@@ -25,7 +25,7 @@ let d = null, res = null;
 before(async () => { d = await stintDrill(); });
 after(() => { if (d) d.close(); });
 
-const anyFrozen = () => d.G.cars.some((c) => vm.runInContext("TyreModel", d.g.ctx).frozen(c));
+const anyFrozen = () => d.G.cars.some((c) => vm.runInContext("TyreModel", d.g.ctx)._t.frozen(c));
 const panel = () => d.g.ctx.document.getElementById("sim-drill");
 const children = (el) => el.children.flatMap((child) => [child, ...children(child)]);
 const named = (el, name) => children(el).find((child) => child.getAttribute("aria-label") === name);
@@ -125,6 +125,26 @@ test("RETRY re-runs round 1's three curves (real, fuel only, wear only) byte-ide
     "the fuel-only vs tyre curve table re-runs byte-identical");
   assert.deepEqual([again.real, again.fuel, again.wear], [first.real, first.fuel, first.wear]);
   assert.equal(anyFrozen(), false, "no freeze outlives the re-run");
+});
+
+test("fail → RETRY → succeed clears the failure's why (#10372)", () => {
+  const tyres = d.G.tyres, fit = tyres.fit;
+  tyres.fit = () => { throw new Error("planted fit failure"); };
+  try { assert.ok(d.retry(), "RETRY into a round that cannot start"); } finally { tyres.fit = fit; }
+  const bad = d.V.state();
+  assert.equal(bad.phase, "failed");
+  assert.equal(bad.why, "Could not restart: planted fit failure");
+  assert.ok(d.retry(), "RETRY from the failure panel");
+  const ok = d.V.state();
+  assert.equal(ok.phase, "decide");
+  assert.equal(ok.why, null, "the old failure reason does not outlive the attempt");
+  const form = children(panel()).find((el) => el.tagName === "FORM");
+  named(form, "No crossing").click();
+  form.dispatchEvent(inputEvent({ type: "keydown", key: "Enter", target: named(form, "No crossing") }));
+  const st = d.V.drain();
+  assert.equal(st.phase, "result");
+  assert.equal(st.why, null, "a successful round after a failed attempt reports no why");
+  assert.equal(anyFrozen(), false);
 });
 
 test("measure the first crossing after a fuel lead and grade relative error and lap error", () => {

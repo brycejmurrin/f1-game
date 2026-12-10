@@ -316,7 +316,17 @@ function swOptionalBlock() {
  *  that adds a career file no longer hand-edits a regex line in sw.js (it re-conflicted on every sync). */
 function swRequiredLazyBlock() {
   // The stills/sfx content table rides in this top-level block (#7076): both are install-time constants of sw.js.
-  return `const REQUIRED_LAZY = ${JSON.stringify([...(MANIFEST.LAZY_CAREER_UI || []), ...(MANIFEST.LAZY_CAREER || [])])};\n` + swAssetHashBlock();
+  return `const REQUIRED_LAZY = ${JSON.stringify([...(MANIFEST.LAZY_CAREER_UI || []), ...(MANIFEST.LAZY_CAREER || [])])};\n`
+    + `const REQUIRED_RENDER = ${JSON.stringify(swRequiredRender())};\n` + swAssetHashBlock();
+}
+
+/** The renderer files a miss must fail the install for (#10266): every DEFERRED.webgl2 member (GLX is the fallback
+ *  every device runs) and every DEFERRED.three member outside TLX's own js/render/three/ (a shared helper such as
+ *  lod-select.js or soft-waiters.js, whatever its directory). Read from the manifest, never a path prefix, so a new
+ *  shared member is required the day it joins a group. TLX's own files stay install-critical optional (GLX covers a miss). */
+function swRequiredRender() {
+  const d = MANIFEST.DEFERRED || {};
+  return [...new Set([...(d.webgl2 || []), ...(d.three || []).filter((f) => !f.startsWith("js/render/three/"))])];
 }
 
 /** Stills and sfx are fetched under bare paths (js/ui/select-screen.js, js/audio/engine.js), so sw.js files each one

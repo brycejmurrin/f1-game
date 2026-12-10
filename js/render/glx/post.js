@@ -184,22 +184,15 @@ const GLXPost = (function () {
     // its diag could say which pass was on for which capture.
     let _lastPath = null;
     const uf1 = (loc, key, v) => GLXPost.uf1(gl, loc, _compUf, key, v);
+    // vec3/vec4 composite uploads go through the shared caches above (one array
+    // per key, no per-call key-string building — #10308). uf3 takes a
+    // vector, so the scalar callers fill this scratch; GLXPost.uf3 copies it.
+    const _s3 = [0, 0, 0];
     function uf3(loc, key, x, y, z) {
-      if (!loc) return;
-      const k1 = key + ".y", k2 = key + ".z";
-      if (_compUf[key] !== x || _compUf[k1] !== y || _compUf[k2] !== z) {
-        gl.uniform3f(loc, x, y, z);
-        _compUf[key] = x; _compUf[k1] = y; _compUf[k2] = z;
-      }
+      _s3[0] = x; _s3[1] = y; _s3[2] = z;
+      GLXPost.uf3(gl, loc, _compUf, key, _s3);
     }
-    function uf4(loc, key, a, b, c, d) {
-      if (!loc) return;
-      const k1 = key + ".1", k2 = key + ".2", k3 = key + ".3";
-      if (_compUf[key] !== a || _compUf[k1] !== b || _compUf[k2] !== c || _compUf[k3] !== d) {
-        gl.uniform4f(loc, a, b, c, d);
-        _compUf[key] = a; _compUf[k1] = b; _compUf[k2] = c; _compUf[k3] = d;
-      }
-    }
+    const uf4 = (loc, key, a, b, c, d) => GLXPost.uf4(gl, loc, _compUf, key, a, b, c, d);
     // Partial select nearest-K over _grSel — PostCommon.keepNearest (one copy for
     // GLX / WGX / TLX; swap-not-overwrite eviction).
     const _grKeepNearest = (total, k) => PostCommon.keepNearest(_grSel, total, k);
@@ -308,7 +301,7 @@ const GLXPost = (function () {
         if (msaaSamples < 2) msaaSamples = 0;
       } catch (e) { msaaSamples = 0; }
       compU = locs(compProg, ["uScene", "uBloom", "uSSAO", "uAOTexel", "uGodray", "uHaveGodray", "uSsr", "uBloomAmt", "uBloomKnee", "uSunUV", "uFlareStr", "uExposure", "uSunShaft", "uGradeShadow", "uGradeHi", "uGradeStr", "uContrast", "uVibrance", "uSaturation", "uTint", "uVignette", "uVigSoft", "uTone0", "uTone1", "uLift", "uGamma", "uGain", "uHdrGradeOn", "uCarReflect", "uDepth", "uReflTexel", "uTapTexel", "uReflect", "uSsrOk", "uChromAb", "uGrain", "uGrainTime", "uSharpen", "uBlackLift", "uWhitePoint", "uAcesA", "uAcesB", "uAcesC", "uAcesD", "uAcesE", "uSpeedBlur", "uDirt", "uLensDirt", "uHazeUV", "uHazeStr", "uHazeTime", "uShaftDecay", "uShaftSpread", "uFlareStreak", "uFlareStreak2"]);
-      if (ssaoProg) ssaoU = locs(ssaoProg, ["uDepth", "uInvProj", "uProj", "uSunVS", "uTexel", "uStrength", "uContact", "uRadius"]);
+      if (ssaoProg) ssaoU = locs(ssaoProg, ["uDepth", "uInvProj", "uProj", "uSunVS", "uStrength", "uContact", "uRadius"]);
       if (godrayProg) godrayU = locs(godrayProg, ["uDepth", "uShadowMap", "uInvVP", "uLightVP", "uEye", "uSunDir", "uSunColor", "uStr", "uTime", "uCloudCover", "uCloudSpeed", "uNumLights", "uLightPos[0]", "uLightCol[0]", "uLightRad[0]", "uLightDir[0]", "uLightCone[0]", "uLightVolW[0]", "uMist", "uLampStr", "uHgAniso", "uHgFloor", "uLampShadowMap", "uLampShadowVP", "uLampShadowIdx"]);
       if (ssrProg) ssrU = locs(ssrProg, ["uScene", "uDepth", "uInvProj", "uProj", "uUpVS", "uReflTexel", "uReflect", "uSsrOk", "uCarReflect", "uCarGloss", "uReflSkyHi", "uReflSkyLo", "uSsrQuality", "uSsrThick", "uSsrTopUV", "uSsrNear"]);
       // 1×1 white texture: the "AO off" fallback so the composite multiply is a no-op.
@@ -812,7 +805,6 @@ const GLXPost = (function () {
         gl.bindTexture(gl.TEXTURE_2D, sceneDepth);
         gl.uniform1i(ssaoU.uDepth, 0);
         gl.uniformMatrix4fv(ssaoU.uInvProj, false, F.invProj);
-        gl.uniform2f(ssaoU.uTexel, 1 / ssaoW, 1 / ssaoH);
         gl.uniform1f(ssaoU.uStrength, aoStr);
         // AO RADIUS knob: world-space sampling reach (def 0.6).
         gl.uniform1f(ssaoU.uRadius, PostCommon.knob(opts && opts.tune, "ssaoRadius"));
@@ -1552,6 +1544,13 @@ const GLXPost = (function () {
     };
   }
 
-  return { init, uf1, ufI, ufM4, uf3, uf4, uf2 };
+  // Sky size knobs (sun disc, star, moon disc) scale smoothstep edges and
+  // radii: 0 or a negative from a hand-edited preset makes degenerate edges.
+  // Floored at 1e-3 like WGSL (wgsl-chunks.js sunDiscSize/starSize/moonDiscSize)
+  // and TLX (tsl-sky.js); undefined resolves to the shipped 1 (#10308).
+  const SKY_SIZE_FLOOR = 1e-3;
+  function skySize(v) { return Math.max(v !== undefined ? v : 1, SKY_SIZE_FLOOR); }
+
+  return { init, uf1, ufI, ufM4, uf3, uf4, uf2, skySize };
 })();
 Object.freeze(GLXPost);

@@ -2408,7 +2408,7 @@
                 If(lampViewRoot.lessThan(0.0), () => {
                   lampViewRoot.assign(smithViewRoot(NoV, a));
                 });
-                const Hl = normalize(Ld.add(V));
+                const Hl = normalize(Ld.add(V).add(vec3(1e-5)));
                 const NoHl = max(dot(N, Hl), 0.0).toVar();
                 const VoHl = max(dot(V, Hl), 0.0).toVar();
                 const Dl = D_GGX(NoHl, a);
@@ -2461,7 +2461,7 @@
 
         // clearcoat sun lobe (js/render/glx/shaders/glsl-lit.js)
         If(clearcoat.greaterThan(0.001), () => {
-          const Hg = normalize(L.add(V));
+          const Hg = normalize(L.add(V).add(vec3(1e-5)));
           const NoHg = max(dot(Ngeo, Hg), 0.0);
           const NoVg = max(dot(Ngeo, V), 1e-4);
           const NoLg = max(dot(Ngeo, L), 0.0);
@@ -2718,11 +2718,11 @@
             const frF = (clamp(float(0.5).div(fnPx.mul(90.0)).sub(0.5), 0.0, 1.0)).toVar();
             color.assign(min(mix(color, vec3(pvL), 0.6).mul(vec3(0.80, 0.82, 0.86)).add(0.02)
               .mul(hash21(frC.xy.add(frC.z.mul(19.7))).sub(0.5).mul(0.35).mul(frF).add(1.0)), vec3(0.26)).mul(vec3(0.90, 0.94, 1.0)));
-            color.addAssign(vec3(U.sunColor).mul(mix(pvHue, vec3(1.0), 0.6)).mul(pvA.mul(0.25).add(0.03)).mul(pow(pvNH, 2.0)).mul(pvSun));
+            color.addAssign(vec3(U.sunColor).mul(mix(pvHue, vec3(1.0), 0.6)).mul(pvA.mul(0.25).add(0.03)).mul(pow(max(pvNH, 1e-4), 2.0)).mul(pvSun));
             color.addAssign(vec3(U.ambSky).add(vec3(U.sunColor).mul(0.25)).mul(vec3(0.78, 0.80, 0.86)).mul(smoothstep(0.15, 0.8, pvG).mul(0.40).mul(pvEdge)));
           }).ElseIf(finishId.equal(62.0), () => {
             const flS = (max(pvHue.r, max(pvHue.g, pvHue.b)).sub(min(pvHue.r, min(pvHue.g, pvHue.b)))).toVar();
-            const flH = (mix(vec3(0.80, 1.0, 0.06), pow(pvHue, vec3(2.6)), smoothstep(0.20, 0.50, flS))).toVar();
+            const flH = (mix(vec3(0.80, 1.0, 0.06), pow(max(pvHue, vec3(1e-4)), vec3(2.6)), smoothstep(0.20, 0.50, flS))).toVar();
             const flK = (smoothstep(0.05, 0.14, pvA)).toVar();   // black panels stay black
             color.assign(color.mul(mix(vec3(1.0), flH, flK.mul(0.6)))
               .add(flH.mul(vec3(U.ambSky).mul(1.6).add(vec3(U.sunColor).mul(pvSun.mul(0.55))).add(0.22)).mul(flK)));
@@ -2743,7 +2743,7 @@
               .add(vec3(U.ambSky).mul(0.6).add(vec3(U.sunColor).mul(0.2)).mul(vec3(0.95, 0.97, 1.0)).mul(smoothstep(0.35, 0.9, pvG).mul(abY).mul(0.5))));
           }).ElseIf(finishId.equal(66.0), () => {
             color.assign(vec3(pvL).mul(1.7).add(0.030).mul(vec3(0.66, 0.68, 0.74))
-              .add(vec3(U.sunColor).mul(vec3(0.80, 0.84, 0.92)).mul(pow(pvNH, 4.0).mul(pvSun).mul(0.22))));
+              .add(vec3(U.sunColor).mul(vec3(0.80, 0.84, 0.92)).mul(pow(max(pvNH, 1e-4), 4.0).mul(pvSun).mul(0.22))));
           }).ElseIf(finishId.equal(67.0), () => {
             const fvN = (abs(Ngeo)).toVar();
             const fvC = objP.y.toVar();   // the cross-flow coordinate of the panel plane
@@ -2762,7 +2762,7 @@
               .add(sin(objP.z.mul(61.0).add(objP.x.mul(29.0))).mul(0.35)).add(hash21(floor(objP.zx.mul(40.0))).sub(0.5).mul(0.6))).toVar();
             const cfM = (smoothstep(0.585, 0.615, objP.y.add(cfN.mul(0.08)))).toVar();
             const cfC = (vec3(min(pvLit, 3.0).mul(0.11)).mul(cfWv.mul(0.76).add(0.62)).mul(vec3(0.95, 0.97, 1.05))
-              .add(vec3(U.sunColor).mul(pow(pvNH, 6.0).mul(pvSun).mul(cfWv.add(0.5)).mul(0.30)))).toVar();
+              .add(vec3(U.sunColor).mul(pow(max(pvNH, 1e-4), 6.0).mul(pvSun).mul(cfWv.add(0.5)).mul(0.30)))).toVar();
             color.assign(mix(cfC, color, cfM));
           }).ElseIf(finishId.equal(69.0), () => {
             const sfT = (clamp(float(0.5).sub(objP.z.mul(0.28)), 0.0, 1.0)).toVar();
@@ -2796,7 +2796,7 @@
               const gpS = (max(pvHue.r, max(pvHue.g, pvHue.b)).sub(min(pvHue.r, min(pvHue.g, pvHue.b)))).toVar();
               const gpC = (mix(pvHue, mix(vec3(0.55, 0.40, 1.0), gpK, smoothstep(0.15, 0.5, gpS)), 0.85)).toVar();
               const gpE = (smoothstep(0.15, 0.55, pvG).mul(smoothstep(0.85, 1.0, pvG).oneMinus()).mul(bSun.mul(0.55).add(0.45))
-                .add(pow(bNH, 6.0).mul(0.6)).mul(pvEdge)).toVar();
+                .add(pow(max(bNH, 1e-4), 6.0).mul(0.6)).mul(pvEdge)).toVar();
               color.assign(mix(color, vec3(bLit).mul(gpC).mul(0.85), clamp(gpE, 0.0, 1.0).mul(0.75)));
             }).ElseIf(finishId.equal(82.0), () => {   // xirallic
               const xC = (floor(objP.mul(75.0))).toVar();
@@ -2805,15 +2805,15 @@
               const xS = (step(0.45, xH).mul(smoothstep(0.70, 1.0, fract(xH.mul(53.0).add(bNH.mul(4.0)))))).toVar();
               color.assign(color.mul(mix(float(1.04), float(0.80), smoothstep(0.45, 0.85, bL).mul(xF)))
                 .add(vec3(U.sunColor).mul(bSun.mul(2.5).add(0.5)).add(vec3(U.ambSky).mul(2.0)).mul(vec3(0.92, 0.96, 1.0)).mul(mix(float(0.08), xS.mul(3.0), xF)))
-                .add(vec3(U.sunColor).mul(pow(bNH, 30.0).mul(bSun).mul(0.55))));
+                .add(vec3(U.sunColor).mul(pow(max(bNH, 1e-4), 30.0).mul(bSun).mul(0.55))));
             }).ElseIf(finishId.equal(83.0), () => {   // mystichrome
               const mcT = (clamp(pvG.mul(1.05).add(objP.y.mul(0.30)).sub(objP.z.mul(0.06)).add(0.04), 0.0, 1.0)).toVar();
               const mc = mix(vec3(0.05, 0.80, 0.30), vec3(0.06, 0.25, 1.0), smoothstep(0.05, 0.45, mcT)).toVar();
               mc.assign(mix(mc, vec3(0.50, 0.05, 0.80), smoothstep(0.38, 0.68, mcT)));
               mc.assign(mix(mc, vec3(0.012, 0.008, 0.02), smoothstep(0.62, 0.88, mcT)));
-              color.assign(vec3(min(pvLit, 1.3)).mul(mc).mul(0.95).add(vec3(U.sunColor).mul(pow(bNH, 24.0).mul(bSun).mul(0.35))));
+              color.assign(vec3(min(pvLit, 1.3)).mul(mc).mul(0.95).add(vec3(U.sunColor).mul(pow(max(bNH, 1e-4), 24.0).mul(bSun).mul(0.35))));
             }).ElseIf(finishId.equal(84.0), () => {   // midnightpurple
-              const mpH = (pow(bNH, 16.0)).toVar();
+              const mpH = (pow(max(bNH, 1e-4), 16.0)).toVar();
               color.addAssign(vec3(U.sunColor).mul(vec3(0.40, 0.20, 1.0)).mul(mpH.mul(0.35).add(bSun.mul(0.006)))
                 .add(vec3(U.ambSky).add(vec3(U.sunColor).mul(0.3)).mul(vec3(0.60, 0.36, 0.12)).mul(smoothstep(0.50, 0.92, pvG).mul(0.45).mul(pvEdge))));
             }).Else(() => {   // ultrablack
@@ -2823,7 +2823,7 @@
             const lit = pvLit;
             If(finishId.equal(71.0), () => {   // truematte
               const tmAlb = (mix(vec3(pvA), albedo, 0.55)).toVar();
-              color.assign(tmAlb.mul(pow(min(pvLit, 0.85), 0.55)).mul(0.82).add(luma601(vec3(U.ambSky)).mul(0.10).add(0.03))
+              color.assign(tmAlb.mul(pow(max(min(pvLit, 0.85), 1e-4), 0.55)).mul(0.82).add(luma601(vec3(U.ambSky)).mul(0.10).add(0.03))
                 .add(mix(vec3(0.62), albedo, 0.35).mul(smoothstep(0.25, 0.95, pvG).mul(0.55).mul(pvEdge))));
             }).ElseIf(finishId.equal(72.0), () => {
               const pwT = (mix(vec3(1.0, 0.92, 0.80), vec3(0.70, 0.82, 1.05), smoothstep(0.10, 0.70, pvG))).toVar();
@@ -2835,7 +2835,7 @@
               const jg = (smoothstep(0.975, 1.0, jgH).mul(smoothstep(0.55, 1.0, fract(jgH.mul(37.0).add(pvNH.mul(3.0)))))).toVar();
               color.addAssign(vec3(1.0, 0.78, 0.32).mul(vec3(U.sunColor).mul(pvSun).add(vec3(U.ambSky))
                 .mul(mix(float(0.010), jg.mul(6.0), clamp(float(0.5).div(fnPx.mul(180.0)).sub(0.5), 0.0, 1.0))))
-                .add(vec3(U.sunColor).mul(pow(pvNH, 40.0).mul(pvSun).mul(0.30))));
+                .add(vec3(U.sunColor).mul(pow(max(pvNH, 1e-4), 40.0).mul(pvSun).mul(0.30))));
             });
           });
         });

@@ -74,7 +74,7 @@ const hubState = (over = {}) => ({
 
 function careerStub(career, state) {
   const C = {
-    SLOTS: 3, FLAVOURS: ["driver", "myteam"], GRANT: 5000, OBJ_BONUS: 150,
+    SLOTS: 3, FLAVOURS: ["driver", "myteam"], GRANT: 5000, OBJ_BONUS: 150, FACILITY_DISCOUNT: 0.05,
     AMBITION: [{ key: "modest", name: "PLAY IT SAFE", delta: 3 }, { key: "expected", name: "WHAT THEY ASK", delta: 0 },
                { key: "ambitious", name: "PROMISE MORE", delta: -3 }],
     calls: [], free: false,
@@ -379,4 +379,52 @@ test("#8399 offers: the compare preview keys rows by category label and scopes o
   assert.ok(!rows.some(([k]) => k === "brakes" || k === "suspension"), "no raw category id in a key cell");
   const lost = $("co-body").querySelectorAll("p").map((p) => p.textContent).find((t) => t.startsWith("Research relinquished"));
   assert.equal(lost, "Research relinquished: Sport Pads, Sport Dampers");
+});
+
+/* ── #10294 C15/C14: copy derived from Career, not literals ─────────────── */
+
+const uiScreen = () => {
+  const sb = { Object, Math, String, Number, Array, Log: { info() {}, warn() {} } };
+  run(sb, "js/career/career-ui.js");
+  return sb.CareerScreen;
+};
+
+test("#10294 C15: the backup note counts SLOTS × FLAVOURS from a stubbed Career", () => {
+  const { allSlotsNote } = uiScreen();
+  const FLAVOURS = ["driver", "myteam"];
+  assert.equal(allSlotsNote({ SLOTS: 3, FLAVOURS }), "Includes all six Driver Career and My Team slots.");
+  assert.equal(allSlotsNote({ SLOTS: 4, FLAVOURS }), "Includes all eight Driver Career and My Team slots.");
+  assert.equal(allSlotsNote({ SLOTS: 10, FLAVOURS }), "Includes all 20 Driver Career and My Team slots.");
+});
+
+test("#10294 C14: the factory card's research step reads Career.FACILITY_DISCOUNT, not a literal", () => {
+  const { ui, $ } = loadCareerUi(hubState({ facilityDiscount: 0.07 }), { career: { FACILITY_DISCOUNT: 0.07 } });
+  ui.openHub();
+  assert.equal($("cr-facility").querySelector(".cr-record-cta").textContent,
+    "COST 1,200 cr  ·  LEVEL 0 → 1  ·  −14% RESEARCH");
+});
+
+/* ── #10290: SAVE strips controls; an unreadable logo file is announced ── */
+
+test("#10290 C3 MY TEAM SAVE stores a name without a control character", () => {
+  const { ct, $, saved } = customTeamDialog(null);
+  ct.openCustomize();
+  $("cz-name").value = "Bell\u0007 Racing"; $("cz-driver").value = "‮Ace\u0000"; $("cz-code").value = "a\u0007b";
+  $("cz-save").onclick();
+  assert.equal(saved().name, "Bell Racing");
+  assert.equal(saved().drivers[0].name, "Ace");
+  assert.equal(saved().drivers[0].code, "AB");
+});
+
+test("#10290 C4 a logo file the FileReader cannot read is announced, not dropped silently", () => {
+  const said = [], logos = [];
+  class FailingReader { readAsDataURL() { this.onerror(); } }
+  const { ct, $ } = customTeamDialog(null, {
+    sandbox: { FileReader: FailingReader, LiveryTex: { setTeamLogo: (...a) => logos.push(a) } },
+    announce: (m) => said.push(m) });
+  ct.openCustomize();
+  logos.length = 0;
+  $("cz-logofile").dispatchEvent({ type: "change", target: { files: [{ name: "x.png" }], value: "x" } });
+  assert.deepEqual(said, ["LOGO NOT LOADED"]);
+  assert.deepEqual(logos, [], "nothing is applied to the car");
 });

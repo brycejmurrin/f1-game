@@ -1,6 +1,6 @@
 {
   "pins": {
-    "js/net/lobby.js": {
+    "css/overlays.css": {
       "narrow": [
         "tests/unit/vsfriend-head-200.test.mjs"
       ]

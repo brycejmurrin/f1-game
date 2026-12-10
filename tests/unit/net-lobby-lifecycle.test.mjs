@@ -19,6 +19,7 @@ const LOBBY_SETTINGS = await readFile(new URL("../../js/net/lobby-settings.js", 
 const NETPLAY = await readFile(new URL("../../js/net/netplay.js", import.meta.url), "utf8");
 const BYTES = await readFile(new URL("../../js/net/bytes.js", import.meta.url), "utf8");   // NetBytes.ERR: lobby/netplay typed failures (#7929 m4)
 const WIRE_SCHEMA = await readFile(new URL("../../js/net/wire-schema.js", import.meta.url), "utf8");
+const SPECTATE = await readFile(new URL("../../js/net/spectate.js", import.meta.url), "utf8");   // NetPlay reads the spectator policy
 const QUALI_WIRE = await readFile(new URL("../../js/net/quali-wire.js", import.meta.url), "utf8");
 const STRATEGY_WIRE = await readFile(new URL("../../js/net/strategy-wire.js", import.meta.url), "utf8");
 const CAR_FIELDS = await readFile(new URL("../../js/race/car-fields.js", import.meta.url), "utf8");   // hand-back goes through CarFields (#7930 m8b)
@@ -172,6 +173,7 @@ function harness({ wakeLock, prefetchIce, scanFactory, teams, netSession, transp
   vm.runInContext(LOBBY_SETTINGS.replace(/^const\b/gm, "var"), context, { filename: absSrc("js/net/lobby-settings.js") });
   ensureM4(context);
   vm.runInContext(WIRE_SCHEMA + ";globalThis.NetWire = NetWire;", context, { filename: absSrc("js/net/wire-schema.js") });
+  vm.runInContext(SPECTATE + ";globalThis.NetSpectate = NetSpectate;", context, { filename: absSrc("js/net/spectate.js") });
   vm.runInContext(QUALI_WIRE, context, { filename: absSrc("js/net/quali-wire.js") });
   vm.runInContext(STRATEGY_WIRE, context, { filename: absSrc("js/net/strategy-wire.js") });
   vm.runInContext(CAR_FIELDS + ";globalThis.CarFields = CarFields;", context, { filename: absSrc("js/race/car-fields.js") });
@@ -210,7 +212,6 @@ test("a consumed or cancelled URL invite is removed without losing unrelated URL
   let consumed = 0;
   const handshake = {
     inviteFromUrl: () => "invite",
-    withoutInviteUrl: () => "https://x.test/play?renderer=glx#keep=1",
     consumeInviteUrl: () => { consumed++; return true; },
     acceptInvite: async () => ({ ok: true, code: "answer", peer: null }),
   };
@@ -1767,6 +1768,36 @@ test("READY waits for CODES MATCH on every connection that shows a verification 
     h.lobby.setReady(true);
     assert.equal(h.lobby.roomState().selfReady, true, "READY once the codes match");
   } finally { h.lobby.cancel(); }
+});
+
+// #10228 m1: a REAL link (remote description) whose fingerprints gave no code
+// used to stay silent; it now says so. A link with no description (loopback)
+// still says nothing, and READY stays open either way (fail-open).
+test("a real link whose code check yields nothing says so; a description-less link stays quiet", async () => {
+  const NOTE = "Connected. Code check unavailable on this link.";
+  const run = async (verifyFor, pc) => {
+    const made = [];
+    const h = harness({ scanFactory: () => ({ stop() {}, start() {} }), teams: TWO_TEAMS,
+      netSession: fakeNetSession(made), transportStatus: "open", rendezvous: { usingPrivateRelay: () => false, verifyFor } });
+    h.lobby.setTransportFactory(() => ({ status: "open", pc, onClose() {}, close() {} }));
+    try {
+      h.lobby.wire();
+      await h.lobby.host();
+      h.lobby.watchForOpen();
+      for (let i = 0; i < 40 && !made.length; i++) await new Promise((r) => setTimeout(r, 50));
+      assert.equal(made.length, 1, "the host's session was bound");
+      for (let i = 0; i < 20 && h.status.textContent !== NOTE; i++) await new Promise((r) => setTimeout(r, 10));
+      const text = h.status.textContent;
+      assert.equal(h.lobby.unverifiedCodes(), 0, "no code, so nothing to tick");
+      h.lobby.setReady(true);
+      assert.equal(h.lobby.roomState().selfReady, true, "READY is not gated (fail-open)");
+      return text;
+    } finally { h.lobby.cancel(); }
+  };
+  const real = { localDescription: { sdp: "l" }, remoteDescription: { sdp: "r" } };
+  assert.equal(await run(async () => null, real), NOTE, "null verify on a real link: the note");
+  assert.equal(await run(async () => { throw new Error("no fingerprint"); }, real), NOTE, "a rejected verify: the note");
+  assert.notEqual(await run(async () => null, { localDescription: { sdp: "l" } }), NOTE, "no remote description: no note");
 });
 
 test("a direct link blocked with no relay says plainly that this network cannot connect (#5313)", () => {

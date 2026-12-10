@@ -167,7 +167,7 @@ const WGX = (function () {
   // Normal.w carries the integer car surface id in the existing snorm16x4
   // padding lane. Indexed vertex_index can stay zero on this adapter, so the
   // storage pull alone cannot distinguish a car's paint, carbon, glass and lights.
-  // The id uses /256 of a signed short (20..85 fits); WGSL decodes it before
+  // The id uses /256 of a signed short (VertexPack.WGX_CAR_ID_MIN..MAX = 20..85; the lane holds up to 127); WGSL decodes it before
   // passing the existing flat material varying. RGB still ignores float16x4.w.
   // No fourth attribute: Dawn zeroes that separate location on this adapter.
   //
@@ -1011,7 +1011,7 @@ const WGX = (function () {
     let /** @type {ReturnType<typeof WGXPost.init> | null} */ PST = null;   // WGXPost.init — post pipeline build
 
     // Shadow-pass objects.
-    let envCubeView = null, ssrView = null;   // env-probe cube + SSR placeholders until their passes run
+    let envCubeView = null, ssrView = null, _ssrPlaceView = null;   // env-probe cube + SSR placeholders until their passes run
     let _ssrReady = false;   // SSR flips true once its pass runs (env reflection is analytic-sky — no probe gate needed)
     //   so lacquered car paint mirrors the actual surroundings when the CAR ENV
     //   REFLECTION tuner is on. Off by default (carEnvCube=0 ⇒ analytic sky only). ──
@@ -1273,7 +1273,7 @@ const WGX = (function () {
       envCubeView = _envPlaceView;
       const _ssrPlace = device.createTexture({ size: [1, 1], format: SCENE_FORMAT,
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
-      ssrView = _ssrPlace.createView();
+      ssrView = _ssrPlaceView = _ssrPlace.createView();
 
       _dirtView = _makeDirtView();
 
@@ -2403,7 +2403,10 @@ const WGX = (function () {
         ssaoTex = null; godrayTex = null; ssaoBlurTex = null; godrayBlurTex = null;
         ldrTex = null; ssrTex = null;
         ssaoView = null; godrayView = null; ssaoBlurView = null; godrayBlurView = null;
-        ldrView = null;
+        // ssrView may be the old ssrTex's view: back to the 1×1 placeholder, and
+        // drop the frame groups built on it, so a failed follow-up alloc binds nothing destroyed.
+        ldrView = null; ssrView = _ssrPlaceView;
+        frameBindGroup = null; _envFrameBG = null; _activeFrameBG = null;
         bloomLv = []; bloomDownUBO = []; bloomUpUBO = [];
         bloomDownBG = []; bloomUpBG = [];
         ssaoBG = null; ssaoBlurSrcBG = null; ssaoBlurDstBG = null;
@@ -2818,7 +2821,7 @@ const WGX = (function () {
         i16[h + 6] = VertexPack.snorm16(nrm[i*3]);
         i16[h + 7] = VertexPack.snorm16(nrm[i*3+1]);
         i16[h + 8] = VertexPack.snorm16(nrm[i*3+2]);
-        const carId = mat && Number.isInteger(mat[i]) && mat[i] >= 20 && mat[i] <= 85 ? mat[i] : 0;
+        const carId = mat && Number.isInteger(mat[i]) && mat[i] >= VertexPack.WGX_CAR_ID_MIN && mat[i] <= VertexPack.WGX_CAR_ID_MAX ? mat[i] : 0;
         // Existing car codes stay byte-identical. Prefix world ids by one so
         // explicit MAT.FLAT (0) differs from missing data; retain FLAG/foliage
         // fractions at 1/256 precision without another attribute or buffer.
@@ -3995,6 +3998,9 @@ const WGX = (function () {
       // face view to beginRenderPass, and the throw escaped past envFaceEnd —
       // leaving frame.viewProj/eye/cullDist on the probe camera for good.
       if (!envFaceViews) return null;
+      // A shrink that freed the targets and failed to realloc dropped the frame groups
+      // (they named the freed SSR view): refuse; game.js retries the face.
+      if (!_envFrameBG) return null;
       _passSamples = 1;
       const F = ENV_FACES[face];
       _envTgt[0] = eye[0] + F[0][0]; _envTgt[1] = eye[1] + F[0][1]; _envTgt[2] = eye[2] + F[0][2];
@@ -4125,6 +4131,7 @@ const WGX = (function () {
       // litPass/encoder set = begin() already ran this frame (or a probe face
       // is open): refuse rather than steal the pass.
       if (_lost || WGX_MINIMAL || _mirDead || !skyPipeline || litPass || encoder) return false;
+      if (!frameBindGroup) return false;   // a shrink freed the targets and the realloc failed
       w = Math.max(16, Math.min(1024, w | 0)); h = Math.max(8, Math.min(512, h | 0));
       const lv = _mirLevels(w, h);
       if (!mirTex || w !== mirW || h !== mirH || lv > mirTex.mipLevelCount) {
@@ -5950,6 +5957,11 @@ const WGX = (function () {
       setSpatialUpscale,
       getSpatialUpscale,
       getSpatialUpscaleGather,
+      // RESOLUTION MAX / phone DPR preset: GLX/TLX only (gap table); scale.js
+      // and the governor feature-test these, so they read the gap honestly.
+      setDprBoost: undefined,
+      getDprBoost: undefined,
+      setDprPreset: undefined,
       getPresentSize: () => ({ width: presentW || width, height: presentH || height }),
       get width() { return width; },
       get height() { return height; },
@@ -5972,12 +5984,10 @@ const WGX = (function () {
       freeChunkedMesh,
       freeTexture,
       flushTexPool() {},            // TLX-only retired-texture pool; nothing to flush here
-      // texCensus: GLX-only. Declared ABSENT rather than left off, because
-      // game.js installs a backend by descriptor-copy onto GLX and an absent
-      // NAME would keep GLX's own function — which would then run against a
-      // null gl. This makes `if (gfx.texCensus)` answer honestly, and
-      // __apex.texCensus() report supported:false instead of a measured zero.
-      // Implementing it here is follow-up work, not a silencer to remove.
+      // texCensus: GLX-only. Declared ABSENT rather than left off: every
+      // BACKEND_SURFACE name is an own key of every backend (D-058), so the gap
+      // is recorded here and `__apex.texCensus()` reports supported:false
+      // instead of a measured zero. Implementing it is follow-up work.
       texCensus: undefined,
       refillTexture: undefined,   // GLX/TLX only (#7550 decision A); WGX creates per trace tick
 
@@ -6034,16 +6044,13 @@ const WGX = (function () {
       aabbInFrustum: Frustum.aabbInFrustum,
       aabbDist2: Frustum.aabbDist2,
 
-      // These are real WGX implementations and MUST remain listed here
-      // because of HOW this backend is installed: game.js does
-      //     Object.defineProperties(GLX, Object.getOwnPropertyDescriptors(backend))
-      // so every name the backend does NOT define keeps GLX's own function —
-      // and GLX's functions run against `gl`/`SHD`/`CHK`, which stay null when
-      // GLX.init() was never called. A caller's feature test
-      // (`if (gfx.someMissingApi)`) then PASSES and the call dies inside GLX
-      // (e.g. every night frame throwing inside SHD before present()).
-      // Omitting a name (or leaving a stale "absent" comment that tempts a
-      // delete) re-opens that hole. Gated by backend-surface-parity.test.mjs.
+      // Real WGX implementations of BACKEND_SURFACE names (D-058). Every name
+      // on that frozen list must stay an own key here — implemented, or
+      // `name: undefined` as a recorded gap — so a caller's feature test
+      // (`if (gfx.lampShadowBegin)`) means the same on every backend.
+      // renderer-boot.js copies this object onto the GLX facade by descriptor;
+      // the facade carries no WebGL2 functions of its own, so nothing is
+      // inherited. Gated by backend-surface-parity.test.mjs.
       // No TAA: projection jitter without a temporal resolve is pure
       // sub-pixel shimmer, so WGX has no jitter scaffold (#3115).
       drawParticles,

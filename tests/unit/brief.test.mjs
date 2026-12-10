@@ -4,9 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
+import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
+  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, REVIEWER_LINE, SHIP_LINE, isSurvey, isReviewer, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
@@ -16,6 +16,7 @@ import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
 import { specFromIssue, members, ownedLine, pathsIn, asPath, skillsIn, collides, mergeOrder, doneWhen, NO_OWNED, DEFAULT_STOP, launchTitle }
   from "../../tools/ci/lib/brief-from-issue.mjs";
 import { isProtectedConfigPath } from "../../tools/ci/merge-gate.mjs";
+import { main as main_post, readyBodyRefusal } from "../../tools/ci/gh-post.mjs";
 
 const SPEC = {
   kind: "ISSUE", number: 6400, orchestrator: "session_017Yzwxzch8ixiVZuLUxQGt6", role: "worker", ask: "fix all of those", askAt: "2026-11-25 02:47Z",
@@ -226,8 +227,8 @@ test("the documented brief template is the tool's output: its fence lints clean 
 
 test("report cadence: the default MESSAGE moments never ask for a merge; worker-prompt defers to the brief", () => {
   assert.deepEqual([...DEFAULT_REPORT], ["blocked", "refused (facts only)", "a decision is needed", "land added (PR open; GitHub merges)", "handing off"], "no \"merged\" moment: a worker ends at land");
-  assert.equal(lineOf(renderBrief(SPEC), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to ${ORCH_ADDRESS})`);
-  assert.equal(lineOf(renderBrief({ ...SPEC, report: ["red tip"] }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: red tip (send_message to ${ORCH_ADDRESS})`, "an explicit report list still wins");
+  assert.equal(lineOf(renderBrief(SPEC), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to ${MESSAGE_TARGET})`);
+  assert.equal(lineOf(renderBrief({ ...SPEC, report: ["red tip"] }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: red tip (send_message to ${MESSAGE_TARGET})`, "an explicit report list still wins");
   const wp = read("tools/ci/worker-prompt.md");
   assert.ok(!/at every\s+push/.test(wp), "worker-prompt has no 'at every push' report cadence");
 });
@@ -468,7 +469,7 @@ test("brief.mjs: a spec or a brief holding a literal id is refused (exit 1); `ro
   const literal = `a literal environment id (${FAKE_ID}): name the role (env: "worker"); brief.mjs role <role> prints the id`;
   assert.deepEqual(specProblems({ ...RSPEC, env: FAKE_ID }), [literal]);
   assert.deepEqual(specProblems({ ...RSPEC, task: `launch into ${FAKE_ID}` }), [literal]);
-  assert.deepEqual(specProblems({ ...RSPEC, env: "Z" }), ['env "Z" is not a role in tests/data/fleet-roles.json (worker | orchestrator | sync)']);
+  assert.deepEqual(specProblems({ ...RSPEC, env: "Z" }), ['env "Z" is not a role in tests/data/fleet-roles.json (worker | orchestrator | sync | planner)']);
   const files = { "spec.json": JSON.stringify({ ...RSPEC, env: FAKE_ID }), "b.txt": `${renderBrief(RSPEC)}\nENV note: ${FAKE_ID}` };
   const run = (argv) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read: (f) => files[f], listOpen: () => ({ json: [] }), readHold: () => null }); return [rc, out.join("\n")]; };
   let [rc, out] = run(["render", "--spec", "spec.json", "--no-dup"]);
@@ -559,8 +560,9 @@ const fullBlock = (session, at, extra = "") => `\`\`\`orchestrator\nsession: ${s
 test("lint refuses a literal orchestrator session on the address or MESSAGE ME line; elsewhere it is data", () => {
   const b = splitLaunch(renderBrief(SPEC)).brief;
   assert.deepEqual(lintBrief(b), []);
-  const literal = b.replace(`(send_message to ${ORCH_ADDRESS})`, "(send_message session_id session_017YzwxwuLgCPdFKWcWqqGc5)");
-  assert.deepEqual(lintBrief(literal), [`no literal orchestrator session (session_017YzwxwuLgCPdFKWcWqqGc5): write "${ORCH_ADDRESS}"; the orchestrator rotates (#8019)`]);
+  const literal = b.replace(`(send_message to ${MESSAGE_TARGET})`, "(send_message session_id session_017YzwxwuLgCPdFKWcWqqGc5)");
+  assert.notEqual(literal, b, "the MESSAGE line names MESSAGE_TARGET");
+  assert.deepEqual(lintBrief(literal), [`no literal orchestrator session (session_017YzwxwuLgCPdFKWcWqqGc5): write "${MESSAGE_TARGET}"; the orchestrator rotates (#8019)`]);
   const head = b.replace(`for the orchestrator (${ORCH_ADDRESS})`, "for orchestrator session_017YzwxwuLgCPdFKWcWqqGc5");
   assert.equal(lintBrief(head).length, 1, "the address line too");
   assert.deepEqual(lintBrief(b.replace("STATE:", "STATE: owner session_017Yzwxabcdef1 holds #12;").replace(/^STOP AT/m, "STATE: x\nSTOP AT")), [], "an id in STATE is evidence, not an address");
@@ -1196,4 +1198,118 @@ test("watch <pr> reads one pull; an unreadable PR is exit 3", () => {
   assert.equal(main(["watch", "9600"], { log: (l) => bad.push(l), api: () => ({ error: "HTTP 404" }) }), 3);
   assert.equal(bad[0].split(" ")[3], "cannot-judge");
   assert.equal(main(["watch", "x"], { log: () => {}, api }), 3);
+});
+
+// #10211 A6/B1/B2: the sentinel and reviewer launch specs live as JSON in their one reference each; both render and lint
+// clean. The reviewer gets its own protocol line (it ships, so it is no survey; it owns no PR, so no SHIP: line) and
+// keeps the inherited model; the sentinel launches on sonnet.
+const launchSpec = (file) => {
+  const text = fs.readFileSync(path.join(ROOT, ".claude/skills/dispatcher/references", file), "utf8");
+  const m = /^## Launch\n[\s\S]*?```json\n([\s\S]*?)\n```/m.exec(text);
+  assert.ok(m, `${file}: a \`\`\`json spec under ## Launch`);
+  return JSON.parse(m[1]);
+};
+
+test("#10211: pr-sentinel.md and pr-reviewer.md §Launch specs render and lint clean", () => {
+  const now = Date.parse("2026-12-10T09:00:00Z");
+  for (const [file, tag, model] of [["pr-sentinel.md", "apex:task-pr-sentinel", "sonnet (create_session model)"], ["pr-reviewer.md", "apex:task-pr-review-ship", "inherited (omit create_session model)"]]) {
+    const spec = launchSpec(file);
+    assert.deepEqual(specProblems(spec, loadRoles(), { now }), [], file);
+    const { brief, launch } = splitLaunch(renderBrief(spec));
+    assert.deepEqual(lintBrief(brief, { now }), [], file);
+    assert.equal(sessionTag(spec.kind, spec.slug), tag, file);
+    assert.equal(lineOf(launch, "  model:"), `  model: ${model}`, file);
+    assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${spec.stopAt}`, file);
+  }
+});
+
+test("#10211 B2: the reviewer role gets REVIEWER_LINE, no SHIP: line, no count-first step; the sentinel stays a survey", () => {
+  const reviewer = launchSpec("pr-reviewer.md"), sentinel = launchSpec("pr-sentinel.md");
+  assert.equal(isReviewer(reviewer), true);
+  assert.equal(isSurvey(reviewer), false, "it ships, so it is no survey");
+  const lines = renderBrief(reviewer).split("\n");
+  assert.equal(lines[1], `TASK pr-review-ship for the orchestrator (${ORCH_ADDRESS}). ${REVIEWER_LINE}`);
+  assert.deepEqual(lines.filter((l) => l === SHIP_LINE), [], "it owns no PR of its own");
+  assert.equal(lines.some((l) => l.startsWith("FIRST STEP:")), false, "its subagents count");
+  assert.equal(isReviewer({ role: "pr-review-ship" }), true, "the 2026-12-10 Judge's role");
+  for (const role of ["pr-reviewer", "reviewer", "hunter", "pr-sentinel"]) assert.equal(isReviewer({ role }), false, `${role}: a one-off review brief stays count-first`);
+  assert.equal(isSurvey(sentinel), true);
+  assert.ok(renderBrief(sentinel).split("\n")[1].endsWith(SURVEY_LINE));
+});
+
+test("#10211 A1: `send sentinel` resolves the newest block's sentinel: line; none is code no-sentinel naming the fallback", () => {
+  const withSentinel = block("session_new222", "2026-12-10T08:00:00Z").replace("at: ", "sentinel: session_sent2222 (Sentinel 2)\nreviewer: session_judge333\nat: ");
+  const { blocks } = parseOrchestratorBlocks([block("session_old111", "2026-12-10T07:00:00Z").replace("at: ", "sentinel: session_sent1111\nat: "), withSentinel]);
+  assert.deepEqual([newestBlock(blocks).sentinel, newestBlock(blocks).reviewer], ["session_sent2222", "session_judge333"]);
+  const r = resolveRecipient("sentinel", blocks);
+  assert.equal(r.session, "session_sent2222");
+  assert.equal(r.why, "the live PR sentinel (block at 2026-12-10T08:00:00Z)");
+  const none = resolveRecipient("sentinel", parseOrchestratorBlocks([block("session_new222", "2026-12-10T08:00:00Z")]).blocks);
+  assert.equal(none.code, "no-sentinel");
+  assert.equal(none.error, "the newest ```orchestrator block on #1780 names no `sentinel:`: no PR sentinel is live, so keep (or re-take) subscribe_pr_activity on your PR and stay until its ready run concludes (a red is yours, skill `steward` §Red; green → unsubscribe and end)");
+  assert.equal(resolveRecipient("sentinel", []).code, "no-sentinel");
+});
+
+// ── #10552: the rendered brief is final (no sed after render) ──
+test("render --grant/--grant-at writes the ASK line; --stop, --stop-at and --report set theirs; the output passes lint", () => {
+  const run = (spec, argv) => { const out = []; const rc = main(["render", "--spec", "s", "--no-dup", "--no-hold", ...argv], { log: (l) => out.push(l), read: () => JSON.stringify(spec), now: () => NOW }); return [rc, out.join("\n")]; };
+  const noAsk = { ...SPEC, ask: undefined, askAt: undefined };
+  const [rc, text] = run(noAsk, ["--grant", "launch workers on everything ready", "--grant-at", "now", "--stop", "a ratchet blocks you: send the numbers", "--stop-at", "start+120k", "--report", "blocked | land added (PR open; GitHub merges)"]);
+  assert.equal(rc, 0, text);
+  assert.equal(lineOf(text, "ASK"), `ASK (Bryce's grant, 2026-12-03 12:00Z): "launch workers on everything ready"`);
+  assert.equal(lineOf(text, "STOP AND TELL ME:"), "STOP AND TELL ME: a ratchet blocks you: send the numbers");
+  assert.equal(lineOf(text, "STOP AT:"), "STOP AT: start+120k");
+  assert.equal(lineOf(text, "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: blocked, land added (PR open; GitHub merges) (send_message to ${MESSAGE_TARGET})`);
+  assert.equal(splitLaunch(text).brief.match(/\bsession_[A-Za-z0-9]{6,}/), null, "the sent text names no literal session: the MESSAGE line needs no hand patch");
+  assert.deepEqual(lintBrief(splitLaunch(text).brief, { now: NOW }), [], "render's output is final: it passes lint as is");
+  assert.equal(run(noAsk, ["--grant", "x", "--grant-at", "2026-12-01 09:00Z"])[1].split("\n").find((l) => l.startsWith("ASK")), `ASK (Bryce's grant, 2026-12-01 09:00Z): "x"`, "a given time prints as given");
+});
+
+test("render --grant refusals: words and time go together, one ASK line, no future time, a flag needs a value", () => {
+  const run = (spec, argv) => { const out = []; const rc = main(["render", "--spec", "s", "--no-dup", "--no-hold", ...argv], { log: (l) => out.push(l), read: () => JSON.stringify(spec), now: () => NOW }); return [rc, out.join("\n")]; };
+  const noAsk = { ...SPEC, ask: undefined, askAt: undefined };
+  assert.equal(run(noAsk, ["--grant", "x"])[0], 2, "--grant without --grant-at is a usage error");
+  assert.equal(run(noAsk, ["--grant-at", "now"])[0], 2, "--grant-at without --grant");
+  assert.equal(run(noAsk, ["--stop-at"])[0], 2, "a flag at the end has no value");
+  assert.equal(run(noAsk, ["--stop", "--report", "x"])[0], 2, "a flag never reads the next flag as its value");
+  const [both, bothOut] = run(SPEC, ["--grant", "x", "--grant-at", "now"]);
+  assert.equal(both, 1);
+  assert.equal(lineOf(bothOut, "spec: one ASK"), "spec: one ASK line: a spec carries ask (Bryce's words for this task) or grant (the standing grant it launches under), not both");
+  const [future, futureOut] = run(noAsk, ["--grant", "x", "--grant-at", "2026-12-04 12:00Z"]);
+  assert.equal(future, 1);
+  assert.equal(lineOf(futureOut, "spec: grant.at"), `spec: grant.at is in the future: stamp it with date -u (got "2026-12-04 12:00Z"; or askAt: "now")`);
+  assert.deepEqual(withRenderFlags(SPEC, []), { spec: SPEC }, "no flag: the spec as is");
+});
+
+test("render lints its own output: a brief that would fail lint is refused, not printed", () => {
+  const out = [];
+  const rc = main(["render", "--spec", "s", "--no-dup", "--no-hold", "--report", "ping session_017YzwxwuLgCPdFKWcWqqGc5"], { log: (l) => out.push(l), read: () => JSON.stringify(SPEC), now: () => NOW });
+  assert.equal(rc, 1);
+  assert.ok(!out.some((l) => l.startsWith("MESSAGE ME ONLY WHEN:")), "nothing to send is printed");
+  assert.deepEqual(out.filter((l) => /^(lint|= brief)/.test(l)), [`lint: no literal orchestrator session (session_017YzwxwuLgCPdFKWcWqqGc5): write "${MESSAGE_TARGET}"; the orchestrator rotates (#8019)`, "= brief lint-refused — the rendered brief misses 1 line(s)"]);
+});
+
+test("gh-post --new-issue with `ready` runs brief.mjs spec's refusal check: no Files (OWNED): line, no issue", () => {
+  const calls = [], out = [];
+  const post = (body, labels) => main_post(["--new-issue", "--title", "t", "--body-file", "b.md", ...labels.flatMap((l) => ["--label", l])], { api: (...a) => { calls.push(a); return { json: { number: 9 } }; }, readFile: () => body, log: (l) => out.push(l), root: "/" });
+  assert.equal(post("## Symptom\nno fence here\n", ["batch", "ready"]), 1);
+  assert.equal(calls.length, 0, "nothing is created");
+  assert.equal(out.at(-1), `gh-post ${readyBodyRefusal("t", "## Symptom\nno fence here\n")}`);
+  assert.equal(readyBodyRefusal("t", "x"), "refused: a `ready` issue must pass brief.mjs spec, which reads: no `Files (OWNED):` (or `OWNED:`) line in the issue body: the planner shape is missing; write the spec by hand (brief.mjs render --spec). Add a `Files (OWNED):` line naming each backticked path, or file it without `ready`.");
+  assert.equal(post("Files (OWNED): prose with no path\n", ["ready"]), 1, "an OWNED line naming no backticked path is refused too");
+  assert.equal(post("## Symptom\nno fence here\n", ["batch"]), 0, "without `ready` the check does not run");
+  calls.length = 0;
+  assert.equal(post("Files (OWNED): `tools/ci/brief.mjs`\n", ["ready"]), 0);
+  assert.equal(calls.length, 2, "created, then labelled in one POST");
+  assert.equal(readyBodyRefusal("t", "Files (OWNED): `tools/ci/brief.mjs`"), null);
+});
+
+test("ownedLine prefers a line that starts with the label over an earlier prose mention (#10552)", () => {
+  const body = "## Symptom\n\n4 issues reached launch without a `Files (OWNED):` line and were re-groomed by hand.\n\n**Done when:** refuses a body with no `Files (OWNED):` line.\n\nFiles (OWNED): `tools/ci/brief.mjs`, `tests/unit/brief.test.mjs`, `tools/ci/gh-post.mjs`\n";
+  assert.equal(ownedLine(body), "`tools/ci/brief.mjs`, `tests/unit/brief.test.mjs`, `tools/ci/gh-post.mjs`");
+  const r = specFromIssue({ number: 7, title: "t", body, state: "open" });
+  assert.deepEqual(r.spec.owned, ["tools/ci/brief.mjs", "tests/unit/brief.test.mjs", "tools/ci/gh-post.mjs"]);
+  assert.equal(ownedLine("- **Files (OWNED):** `a/b.mjs`"), "`a/b.mjs`", "a bullet and bold label still lead the line");
+  assert.equal(ownedLine("**Files (OWNED):**\n- `a/b.mjs`\n- `c/d.mjs`\n"), "`a/b.mjs`; `c/d.mjs`", "a heading over bullets");
+  assert.equal(ownedLine("Scope note. Files (OWNED): `a/b.mjs`"), "`a/b.mjs`", "with no leading label, a mid-line one still counts");
 });

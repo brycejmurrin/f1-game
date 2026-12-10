@@ -164,6 +164,30 @@ export const TRAIN_BODY_MARK = "Built by `tools/ci/merge-train.mjs --build`; nob
  *  (merge-gate holdVerdict reads the label, whoever set it). Pure. */
 export const isTrainPr = (issue) => !!issue && (String(issue.head?.ref || "").startsWith("train/") || String(issue.body || "").includes(TRAIN_BODY_MARK));
 
+/** scriptedShadow for a `hold` LIFT only (#9703). On a train, scriptedShadow voids every owner-looking event, which is
+ *  right for a grant (the builder's LAND_TOKEN labels read as his) but left a train hold no way out: his own lift was
+ *  voided too. The builder never writes `hold` (merge-train.mjs reads it, writes only `land`/`train`), so on a train a
+ *  lift is weighed on the writer evidence at lift time instead: every non-train shadow (app burst, agent comment, app
+ *  create), plus the builder's own traces, which carry no app marker: ANY other event in the same burst, a comment by
+ *  the owner login or an agent within the shadow window, or the train created (by the builder) within
+ *  SHADOW_WINDOW_MS before it. Grants keep scriptedShadow's blanket train rule. Pure. */
+export function holdLiftShadow(evt, ctx = {}, owner = OWNER) {
+  const { issue = null } = ctx || {};
+  if (!isTrainPr(issue)) return scriptedShadow(evt, ctx);
+  const plain = scriptedShadow(evt, { ...ctx, issue: { ...issue, body: "", head: undefined } });
+  if (plain) return plain;
+  const t = msOf(evt);
+  const { events = [], comments = [] } = ctx || {};
+  const burst = (events || []).find((e) => e !== evt && msOf(e) && Math.abs(msOf(e) - t) <= BURST_WINDOW_MS);
+  if (burst) return `a merge train: another write (${describeActor(burst)} ${burst.event || "event"}${burst.label?.name ? ` ${burst.label.name}` : ""}) at ${burst.created_at} in the same burst is the builder's script`;
+  const c = (comments || []).find((x) => { const d = msOf(x) - t; return (actorOf(x) === owner || isAgentComment(x)) && !!msOf(x) && d >= -SHADOW_LEAD_MS && d <= SHADOW_WINDOW_MS; });
+  if (c) return `a merge train: a comment by ${describeActor(c)} at ${c.created_at}, ${SHADOW_LEAD_MS / 1000} s before to ${SHADOW_WINDOW_MS / 1000} s after it, may be the builder's`;
+  const made = msOf(issue);
+  if (!made) return "a merge train whose creation time is unknown";
+  if (t >= made && t - made <= SHADOW_WINDOW_MS) return `a merge train created at ${issue.created_at}, within ${SHADOW_WINDOW_MS / 1000} s before it: the builder's script`;
+  return null;
+}
+
 /** byOwner AND not shadowed by an agent's write (scriptedShadow). `ctx` undefined checks the events burst only (pure
  *  callers without comments); the live gate passes comments. Pure. */
 export function byOwnerCorroborated(evt, ctx, owner = OWNER) {

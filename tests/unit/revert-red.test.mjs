@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { parse as parseYAML } from "yaml";
 import { decide, gather, publicationStanding, mergePaused, mergedPullOf, trainCars, revertBody, ownerComment, notifyRollback, commitMessage, revertBranch,
-  FIXER_LABEL as TOOL_FIXER, TRAIN_MARK as TOOL_TRAIN_MARK, REVERT_MARK, REVERT_LABELS, PAUSE_LABEL } from "../../tools/ci/revert-red.mjs";
+  FIXER_LABEL as TOOL_FIXER, TRAIN_MARK as TOOL_TRAIN_MARK, REVERT_MARK, REVERT_LABELS, PAUSE_LABEL, main, reader, READ_WAIT_CAP_MS } from "../../tools/ci/revert-red.mjs";
+import { api, quotaWaiter } from "../../tools/ci/github-api.mjs";
 import { baseVerdict, fixerProof, FIXER_LABEL } from "../../tools/ci/merge-gate.mjs";
 import { TRAIN_MARK } from "../../tools/ci/merge-train.mjs";
 
@@ -308,4 +309,56 @@ test("revert-red.yml: workflow_run on pages.yml (D-054), serialised, LAND_TOKEN 
   assert.deepEqual(tokenSteps.map((s) => s.uses), ["./.github/actions/open-bot-pr"]);
   const runs = steps.filter((s) => s.run && s.id !== "app_limit").map((s) => s.run); // app_limit: the app-token log (#9633, workflow-lint.test)
   assert.deepEqual(runs, ["node tools/ci/revert-red.mjs --apply", "node tools/ci/revert-red.mjs --notify"], "no run field is interpolated into a script");
+});
+
+// #10273 1: Revert-red runs 48216019059, 48216288460 and 48217028620 (2026-12-09) hit "API rate limit exceeded for
+// installation" on their first read, printed a warning and concluded success.
+const ENV = { GITHUB_REPOSITORY: REPO, RUN_ID: "900", DEPLOY_BRANCH: DEPLOY };
+test("#10273 1: a 403 on the run read exits non-zero with an ::error::, never 0 with a warning", (t) => {
+  const lines = [];
+  t.mock.method(console, "log", (l) => lines.push(l));
+  const get = (p) => { throw new Error(`${p}: HTTP 403 (API rate limit exceeded for installation ID 1.)`); };
+  assert.equal(main(["--plan"], { env: ENV, get }), 1);
+  assert.ok(lines.some((l) => l.startsWith("::error::revert-red: a read failed after the quota wait") && l.includes("HTTP 403")), lines.join("\n"));
+  assert.ok(!lines.some((l) => String(l).startsWith("::warning::")));
+  assert.equal(main(["--plan"], { env: { ...ENV, RUN_ID: "" }, get }), 1, "a missing RUN_ID is red too");
+});
+
+/** A fake curl for github-api's requestOnce: each call returns the next [status, json, remaining, reset]. */
+const curl = (replies) => {
+  const calls = [];
+  const run = (_cmd, args) => {
+    calls.push(args.at(-1));
+    const [status, json, remaining = "", reset = ""] = replies[Math.min(calls.length - 1, replies.length - 1)];
+    return { status: 0, stdout: `${JSON.stringify(json)}\n${status}   ${remaining} ${reset}`, stderr: "" };
+  };
+  return { run, calls };
+};
+test("#10273 1: the reader sleeps out a spent quota (x-ratelimit-reset) once and retries; a second 403 throws", () => {
+  const sleeps = [];
+  const waiter = () => quotaWaiter({ capMs: READ_WAIT_CAP_MS, now: () => 1_000_000, sleep: (ms) => sleeps.push(ms) });
+  const limited = [403, { message: "API rate limit exceeded for installation ID 1." }, "0", String(1_000 + 60)];
+  const ok = curl([limited, [200, run()]]);
+  const get = reader({ request: api, quotaWait: waiter(), opts: { run: ok.run, token: "t" } });
+  assert.deepEqual(get("actions/runs/900"), run());
+  assert.deepEqual(sleeps, [61_000], "slept to the reset (+1 s), once");
+  assert.equal(ok.calls.length, 2);
+  const still = curl([limited]);
+  const get2 = reader({ request: api, quotaWait: waiter(), opts: { run: still.run, token: "t" } });
+  assert.throws(() => get2("actions/runs/900"), /actions\/runs\/900: HTTP 403 \(API rate limit exceeded/);
+  assert.equal(still.calls.length, 2, "one retry, no more");
+  const lines = [];
+  const orig = console.log; console.log = (l) => lines.push(l);
+  try { assert.equal(main(["--plan"], { env: ENV, get: get2 }), 1); } finally { console.log = orig; }
+});
+
+test("revert-red.yml: the reads and notices ride the app token (GITHUB_TOKEN when it does not mint); the push stays on the checkout's", () => {
+  const wf = parseYAML(fs.readFileSync(new URL("../../.github/workflows/revert-red.yml", import.meta.url), "utf8"));
+  const steps = wf.jobs.revert.steps;
+  const byRun = (r) => steps.find((s) => s.run === r);
+  for (const r of ["node tools/ci/revert-red.mjs --apply", "node tools/ci/revert-red.mjs --notify"]) {
+    assert.equal(byRun(r).env.GH_TOKEN, "${{ steps.app.outputs.token || github.token }}", r);
+  }
+  assert.equal(steps.find((s) => s.id === "app").with["permission-actions"], "read", "the run and job reads need actions: read");
+  assert.ok(wf.jobs.revert["timeout-minutes"] * 60_000 > READ_WAIT_CAP_MS + 5 * 60_000, "the quota wait fits the job");
 });

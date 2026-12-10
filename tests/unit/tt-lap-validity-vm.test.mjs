@@ -68,7 +68,7 @@ function cutOffTrack(g, maxSteps) {
 function ghostState(g) {
   return runInContext(`(() => {
     Ghost.flush(); InputGhost.flush();
-    return JSON.stringify({ pose: Ghost.snapshot(), input: InputGhost.snapshot(),
+    return JSON.stringify({ pose: Ghost.snapshot(), input: InputGhost._t.snapshot(),
       poseStore: localStorage.getItem("apex26.ghost.v1"),
       inputStore: localStorage.getItem("apex26.inputGhost.v1") });
   })()`, g.ctx);
@@ -265,6 +265,8 @@ test("a qualifying cut is NO TIME: the lap is deleted, qualiCut is set and no se
     await g.G.startRace(); g.apex.go(); g.apex.headless(true);
     const p = g.G.player;
     p.penalty = 0; p.cutWarn = 0;
+    // The timed lap, not the lap-0 run-up: a run-up cut deletes nothing (#10303 Q2, quali-persist.test.mjs).
+    p.lap = Math.max(p.lap, 1);
     const cut = cutOffTrack(g, 200);
     assert.ok(cut.counted, "the engine never counted a cut — this test is measuring nothing");
     assert.equal(p.incidentInvalidLap, true, "a counted quali cut invalidates the lap");

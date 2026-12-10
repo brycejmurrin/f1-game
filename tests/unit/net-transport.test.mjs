@@ -781,7 +781,7 @@ test("the invite link keeps the code in the fragment", () => {
   assert.equal(NetHandshake.inviteFromUrl("https://x.dev/?vs=nope"), null,
     "a query-string code must NOT be honoured — that one does reach the server");
   assert.equal(
-    NetHandshake.withoutInviteUrl("https://x.dev/play?renderer=glx#keep=1&vs=" + code + "&camera=chase"),
+    NetHandshake._test.withoutInviteUrl("https://x.dev/play?renderer=glx#keep=1&vs=" + code + "&camera=chase"),
     "https://x.dev/play?renderer=glx#keep=1&camera=chase",
     "consuming an invite preserves unrelated query and fragment state",
   );
@@ -1532,12 +1532,12 @@ test("localBuild() reads the shell's apex-build meta before it fetches", async (
   global.document = { querySelector: (sel) => (sel === 'meta[name="apex-build"]' ? { content: " 1234 " } : null) };
   try {
     const fresh = load("js/net/handshake.js", "NetHandshake");
-    assert.equal(fresh.metaBuild(), 1234);
+    assert.equal(fresh._test.metaBuild(), 1234);
     assert.equal(await fresh.localBuild(), 1234, "the meta wins");
     assert.equal(fetched, 0, "and version.json is never asked");
     global.document = { querySelector: () => null };
     const bare = load("js/net/handshake.js", "NetHandshake");
-    assert.equal(bare.metaBuild(), null);
+    assert.equal(bare._test.metaBuild(), null);
     assert.equal(await bare.localBuild(), 2000, "no stamp: the fetch still answers");
     assert.equal(fetched, 1);
   } finally { delete global.fetch; delete global.document; }
@@ -1603,7 +1603,7 @@ test("waitForIce re-checks after listening and honors a null icecandidate end", 
   }
   const raced = new RacePC();
   const t0 = Date.now();
-  assert.equal(await NetHandshake.waitForIce(raced, 4000), true,
+  assert.equal(await NetHandshake._test.waitForIce(raced, 4000), true,
     "must resolve from the post-listen re-check, not the 4 s timeout");
   assert.ok(Date.now() - t0 < 500, "must not wait out the gather timeout");
 
@@ -1611,7 +1611,7 @@ test("waitForIce re-checks after listening and honors a null icecandidate end", 
     constructor() { super(); this.iceGatheringState = "gathering"; }
   }
   const nullEnd = new NullEndPC();
-  const p = NetHandshake.waitForIce(nullEnd, 4000);
+  const p = NetHandshake._test.waitForIce(nullEnd, 4000);
   nullEnd.dispatchEvent(Object.assign(new Event("icecandidate"), { candidate: null }));
   assert.equal(await p, true, "a null candidate ends gathering even if state lags");
 });
@@ -1731,13 +1731,13 @@ test("acceptAnswer refuses an answer built for an older offer, and refuses an id
   globalThis.Hash32 = load("js/core/hash32.js", "Hash32");
   try {
     const hs = load("js/net/handshake.js", "NetHandshake");
-    assert.match(hs.offerId(offerA), /^[0-9a-f]{8}$/);
-    assert.notEqual(hs.offerId(offerA), hs.offerId(offerB), "fresh ufrag+fingerprint, fresh id");
+    assert.match(hs._test.offerId(offerA), /^[0-9a-f]{8}$/);
+    assert.notEqual(hs._test.offerId(offerA), hs._test.offerId(offerB), "fresh ufrag+fingerprint, fresh id");
     const inviteA = await hs.encodeCode({ b: 817, k: "offer", p: null, s: offerA });
     const answer = await hs.acceptInvite({ pc: guestPc() }, inviteA, { team: 1 });
     assert.equal(answer.ok, true);
     const decoded = await hs.decodeCode(answer.code);
-    assert.equal(decoded.payload.o, hs.offerId(offerA), "the answer names offer A");
+    assert.equal(decoded.payload.o, hs._test.offerId(offerA), "the answer names offer A");
 
     const stale = await hs.acceptAnswer({ pc: hostPc(offerB) }, answer.code);
     assert.equal(stale.ok, false);
@@ -1892,4 +1892,59 @@ test("a private relay leaves the default ICE-restart courier off the public Nost
   };
   assert.equal(await run(true), 0, "private relay: directExchange never called");
   assert.equal((await run(false)) > 0, true, "control: public default still listens");
+});
+
+// ── #10297: loopback congestion, awaitOpen unhooking ──────────────────────────
+// m1: loopback was weaker than rtc: send() only refused a closed endpoint, so
+// no net spec ever saw a backed-up STATE channel or a shed EVENT.
+test("loopback bufferCap refuses a backed-up STATE send and sheds only non-critical EVENTs", () => {
+  const [a, b] = NetTransport.loopback({ latencyMs: 10, bufferCap: 2 });
+  a.pump(0); b.pump(0);
+  assert.equal(a.send(NetTransport.STATE, "s1"), true);
+  assert.equal(a.send(NetTransport.STATE, "s2"), true);
+  assert.equal(a.send(NetTransport.STATE, "s3"), false, "third un-pumped STATE send is refused");
+  assert.equal(a.send(NetTransport.EVENT, JSON.stringify({ t: "lap" })), true);
+  assert.equal(a.send(NetTransport.EVENT, JSON.stringify({ t: "strategy" })), true);
+  assert.equal(a.send(NetTransport.EVENT, JSON.stringify({ t: "strategy" })), false, "non-critical shed when backed up");
+  assert.equal(a.send(NetTransport.EVENT, JSON.stringify({ t: "bye" })), true, "a critical EVENT still queues");
+  const got = [];
+  b.onMessage((ch, d) => got.push(ch + ":" + d));
+  a.pump(20); b.pump(20);
+  assert.equal(got.length, 5, "s1, s2, lap, strategy, bye");
+  assert.equal(a.send(NetTransport.STATE, "s4"), true, "drained: the channel takes sends again");
+  // Default: no cap, today's behaviour.
+  const [c] = NetTransport.loopback({ latencyMs: 10 });
+  for (let i = 0; i < 50; i++) assert.equal(c.send(NetTransport.STATE, "x" + i), true);
+});
+
+test("loopback EVENT_CRITICAL matches transport-rtc.js EVENT_CRITICAL", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/net/transport-rtc.js"), "utf8");
+  const m = src.match(/const EVENT_CRITICAL = \{([^}]*)\}/);
+  assert.ok(m, "rtc still declares EVENT_CRITICAL");
+  const rtc = [...m[1].matchAll(/(\w+)\s*:/g)].map((x) => x[1]).sort();
+  assert.deepEqual(Object.keys(NetLoopback.EVENT_CRITICAL).sort(), rtc);
+});
+
+// m2: awaitOpen hooked onOpen/onClose and never unhooked: a re-offer loop on
+// one transport grew both handler lists by a pair per call.
+test("awaitOpen unhooks its open/close handlers on every outcome", async () => {
+  const fresh = NetTransport.loopback()[0];
+  const base = { open: fresh._handlers.open.length, close: fresh._handlers.close.length };
+  fresh.status = NetTransport.STATUS.CONNECTING;
+  const timers = [];
+  const clock = { setTimeout: (f) => { timers.push(f); return timers.length; }, clearTimeout: () => {} };
+  for (let i = 0; i < 5; i++) {
+    const p = NetHandshake.awaitOpen(fresh, { deadlineMs: 1000, clock });
+    timers.shift()();
+    assert.equal((await p).error, "timeout");
+  }
+  assert.equal(fresh._handlers.open.length, base.open, "open handlers did not grow");
+  assert.equal(fresh._handlers.close.length, base.close, "close handlers did not grow");
+  // An open that fires mid-emit unhooks without skipping the next handler.
+  let after = 0;
+  const p = NetHandshake.awaitOpen(fresh, {});
+  fresh.onOpen(() => { after++; });
+  fresh._emit("open");
+  assert.deepEqual(await p, { ok: true });
+  assert.equal(after, 1, "the handler after awaitOpen's still ran");
 });

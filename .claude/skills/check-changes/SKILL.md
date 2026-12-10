@@ -32,11 +32,10 @@ fallback is `bash tools/env/cloud-agent-install.sh`.
 
 ## The minimum before a push (one floor)
 
-The floor is AGENTS.md rule 3 (its one home; the command and the circuit case live there). In practice:
-
-```sh
-node tools/ci/verify-change.mjs --fast --json      # the fast phase: tooling-fast --changed, verify-track, graph-parity, bump-cache; no browsers
-```
+The floor is AGENTS.md rule 3 (its one home; the command and the circuit case live there): loop step 3's
+`tooling-fast --changed` run in the background, then the `wait:` line it prints, which prints the verdict.
+`verify-change.mjs --fast --json` wraps the same floor plus verify-track, graph-parity and bump-cache in one JSON
+verdict (agent `verify-agent`); it is not a second floor.
 
 The PR's tiers run the rest of the ladder (drafts get the fast tier and ready PRs get browser checks when their diff needs them); name
 the groups `pick-tests` lists as not-run in the PR; a whole group (`remote-group.mjs`) is Bryce's opt-in

@@ -19,15 +19,7 @@ const NetPlay = (function () {
   // advancing) made every guest's predict() run a parked car at full speed.
   const RELAY_FRESH_MS = 500;
   const RACE_GRACE_MS = 25000;
-  // Direct Node harnesses historically evaluate netplay.js alone. Production
-  // loads the dedicated policy first (manifest edge); this identical fallback
-  // keeps those harnesses testing NetPlay rather than its script loader.
-  const SpectatePolicy = typeof NetSpectate !== "undefined" ? NetSpectate : Object.freeze({
-    SPECTATOR: "spectator",
-    kind: (peer) => ((typeof peer === "string" ? peer : peer && (peer.kind || peer.role)) === "spectator" ? "spectator" : "driver"),
-    isSpectator(peer) { return this.kind(peer) === this.SPECTATOR; },
-    canPublish: (role) => role !== "spectator",
-  });
+  const SpectatePolicy = NetSpectate;
 
   // The event names and every row's size, decode, sender role and rate are
   // NetWire's (js/net/wire-schema.js, #6859): one table, loaded first.
@@ -123,9 +115,6 @@ const NetPlay = (function () {
     const n = Number(lap), top = (target || 0) + 1;
     return Number.isFinite(n) && n >= 1 ? Math.min(top, Math.floor(n)) : top;
   }
-  // Host ingress caps per guest connection, per EVENT_WINDOW_MS (bindSession):
-  // NetWire.RATES, the table's rate column. MODEL: a start + its ack each count.
-  const LAP_RATE = NetWire.RATES.lap.host, STRATEGY_RATE = NetWire.RATES.strategy.host, MODEL_RATE = NetWire.RATES.model.host;
   function lapTimeOk(t, total) {
     return Number.isFinite(t) && t > (total > 0 ? total / SPEED_LIMIT : 0) && t < QUALI_MAX_S;
   }
@@ -134,8 +123,7 @@ const NetPlay = (function () {
   // evaluates, so the manifest edge loads it first. The names stay here: the
   // lobby calls NetPlay.bindQuali / qualiReporters, and lapTimeOk reads QUALI_MAX_S.
   const {
-    validQuali, validQualiLive, bindQuali, qualiReporters,
-    QUALI_MIN_S, QUALI_MAX_S, QUALI_RATE, QUALI_GUEST_RATE,
+    validQuali, bindQuali, qualiReporters, QUALI_MAX_S,
   } = QualiWire.create(EV);
   function validClassification(rows, cars) {
     if (!Array.isArray(rows) || !Array.isArray(cars) || rows.length !== cars.length) return false;
@@ -164,7 +152,7 @@ const NetPlay = (function () {
   // announce, applyCaution, cautionLevel), COUNTDOWN_S, and qualiNet, the in-race QUALI/QLIVE receiver (#6496).
   function create(deps = {}) {
     const sessions = new Map(), peerEpochs = new Map();
-    const sessionKinds = new Map(), peerInfo = new Map();
+    const sessionKinds = new Map();
     const peerKind = (peer) => SpectatePolicy.kind(peer);
     let epoch = null;
     function broadcastStrategy(data) {
@@ -560,7 +548,6 @@ const NetPlay = (function () {
         peerCar.delete(id);
         peerEpochs.delete(id);
         sessionKinds.delete(id);
-        peerInfo.delete(id);
         // stop() closes remaining sockets after active=false. Real NetSession
         // close() fires onClose("local") synchronously; without this guard that
         // re-enters stop("local") while inactive, clears lastReason, and fires
@@ -758,6 +745,13 @@ const NetPlay = (function () {
         CarFields.retire(fr.car, ret);
         fr.car._nFin = null; fr.car._nFinLap = null;
       }
+      // A TIME PENALTY is the owner's ledger too (#10267): the host never charges a remote car
+      // (updateCar returns before track limits; the SC and blue-flag watches tick the player only),
+      // so the owner reports its total (`pen`, lapRecord-bounded). Kept here; endRace adopts it
+      // (ownerPenalty) before classify, and netOrder republishes it. A penalty only grows.
+      if (role === "host" && fr && Number.isFinite(d.pen) && !(d.pen <= (fr.car._nPen || 0))) {
+        fr.car._nPen = d.pen; fr.car._nPenWhy = d.pw || null;
+      }
       // STAR RELAY: guests only hear the host, so without this guest B
       // never saw guest A's lap times (3+ players). Mirrors
       // broadcastStrategy: the host's checked copy, to everyone but the
@@ -906,7 +900,7 @@ const NetPlay = (function () {
         : opts.role === SpectatePolicy.SPECTATOR ? SpectatePolicy.SPECTATOR : "guest";
       onStop = typeof opts.onStop === "function" ? opts.onStop : null;
       peerProfile = opts.peerProfile || null;
-      sessions.clear(); peerEpochs.clear(); sessionKinds.clear(); peerInfo.clear(); digestGates.clear();
+      sessions.clear(); peerEpochs.clear(); sessionKinds.clear(); digestGates.clear();
       epoch = Date.now().toString(36) + "-" + (++epochSerial);
       const incoming = opts.sessions
         || (opts.session ? [{ id: PEER_ONE, session: opts.session }] : null)
@@ -936,7 +930,7 @@ const NetPlay = (function () {
         peerCar.set(j.id != null ? j.id : PEER_ONE, deps.wireId(car));
         deps.setCarRole(car, true, false);
         car._nHuman = true; car._nFallback = false;   // connected membership survives temporary AI motion
-        car._nFin = null; car._nFinLap = null; car._nMid = false; car._nRiseT = null;   // gateLap / pending-fin state, per race
+        car._nFin = null; car._nFinLap = null; car._nMid = false; car._nRiseT = null; car._nPen = null; car._nPenWhy = null;   // gateLap / pending-fin / owner-penalty state, per race
         car._nGapLaps = 0; car._nGapUntil = null;   // goWire's resync allowance: a reused car must not carry it in (#10162 m2)
         car.mods = j.mods || car.mods || null;
         remotes.set(deps.wireId(car), makeRemote(car, opts, { profile: j.profile || null }));
@@ -972,7 +966,6 @@ const NetPlay = (function () {
         sessions.set(id, s);
         const info = (opts.peers || []).find((p) => p.id === id) || entry;
         sessionKinds.set(id, peerKind(info));
-        peerInfo.set(id, info || {});
         bindSession(id, s);
         // The race's silence grace (STALE_MS hands a silent car to the local
         // AI meanwhile); the lobby's 6 s stays the lobby's.
@@ -1210,6 +1203,20 @@ const NetPlay = (function () {
       }
       return sessions.size ? broadcast(EV.LAP, data) : false;
     }
+    // The owner's reported penalty for a remote car on the host (#10267), or null.
+    function ownerPenalty(c) {
+      return role === "host" && c && !c.local && Number.isFinite(c._nPen) ? { pen: c._nPen, why: c._nPenWhy || null } : null;
+    }
+    // endRace, before classify: adopt each remote owner's ledger; a penalty only grows (#10267).
+    function adoptOwnerPenalties(cars) {
+      if (!active) return;
+      for (const c of cars) {
+        const o = ownerPenalty(c);
+        if (o && o.pen > (c.penalty || 0)) Object.assign(c, { penalty: o.pen, penaltyWhy: o.why || c.penaltyWhy });
+      }
+    }
+    // The owner's penalty ledger rides its LAP: the host never charges a remote car (#10267).
+    function penWire(c) { return { pen: c.penalty || 0, pw: c.penaltyWhy || undefined }; }
     function reportCaution(data) {
       return (sessions.size && role === "host") ? broadcast(EV.CAUTION, data) : false;
     }
@@ -1253,7 +1260,7 @@ const NetPlay = (function () {
       // A private snapshot keeps that callback from skipping the next transport.
       for (const s of Array.from(sessions.values())) { try { s.close(); } catch (e) { /* already gone */ } }
       _pumpBuf.length = 0; _sessBuf.length = 0;
-      sessions.clear(); peerEpochs.clear(); sessionKinds.clear(); peerInfo.clear(); digestGates.clear();
+      sessions.clear(); peerEpochs.clear(); sessionKinds.clear(); digestGates.clear();
       aiStrategyPhases.clear();
       peerCar.clear();
       session = null;
@@ -1526,7 +1533,7 @@ const NetPlay = (function () {
     return {
       start, stop, tick, setOnStop,
       ownsRaceControl, ownsClassification,
-      hostStart: startSync.arm, reportLap, reportResult, reportCaution, awaitingResult, reportQuali, reportQualiLive,
+      hostStart: startSync.arm, reportLap, ownerPenalty, adoptOwnerPenalties, penWire, reportResult, reportCaution, awaitingResult, reportQuali, reportQualiLive,
       awaitingStart: startSync.awaiting,
       peerLaps: () => peerLaps.slice(),
       peerResult: () => peerResult,
@@ -1580,10 +1587,10 @@ const NetPlay = (function () {
     };
   }
 
-  // PUBLISH_HZ / INTERP_DELAY_MS / STRATEGY_VERSION / validQualiLive / QUALI_MIN_S /
-  // QUALI_MAX_S stay module-local (NetWire / QualiWire / StrategyWire own them).
-  return { create, EV, strategyState, applyStrategy,
-    clampWire, validQuali, bindQuali, qualiReporters,
-    QUALI_RATE, QUALI_GUEST_RATE, LAP_RATE, STRATEGY_RATE, MODEL_RATE };
+  // PUBLISH_HZ / INTERP_DELAY_MS / STRATEGY_VERSION / QUALI_MAX_S stay module-local, and the
+  // ingress caps are NetWire.RATES (NetWire / QualiWire / StrategyWire own them). `_test` holds
+  // module-internal helpers only the unit tests call.
+  return { create, EV, validQuali, bindQuali, qualiReporters,
+    _test: Object.freeze({ strategyState, applyStrategy, clampWire }) };
 })();
 Object.freeze(NetPlay);

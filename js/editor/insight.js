@@ -171,7 +171,7 @@ const TrackInsight = (function () {
   }
 
   /** The longest run of road under straightK (wrapping): { lenM, s0 }. */
-  function longestStraight(tr) {
+  function longestStraightBuilt(tr) {
     const n = tr.n, ds = tr.total / n;
     let best = 0, at = 0, run = 0;
     for (let i = 0; i < 2 * n; i++) {
@@ -190,10 +190,9 @@ const TrackInsight = (function () {
     extra = extra || {};
     const n = tr.n, L = tr.total, ds = L / n, T = THRESH;
     const add = (code, msg, s) => out.push({ code, level: "amber", msg, s: Number.isFinite(s) ? M4.wrapMod(s, L) : 0 });
-    const km = (m) => (m / 1000).toFixed(2) + " km";
     // 1. No straight over 2 km.
-    const ls = longestStraight(tr);
-    if (ls.lenM > T.straightM) add("fia-straight", "FIA: a " + km(ls.lenM) + " straight — Grade 1 circuits keep straights under 2 km", ls.s0 + ls.lenM / 2);
+    const ls = longestStraightBuilt(tr);
+    if (ls.lenM > T.straightM) add("fia-straight", "FIA: a " + DesignerProfile.fmtKm(ls.lenM) + " straight — Grade 1 circuits keep straights under 2 km", ls.s0 + ls.lenM / 2);
     // 2. Turn 1 — the first corner that turns ≥ 45° at R < 300 m (the FIA's
     // own test of a first turn; a flat-out kink before it, Magny-Cours' Grande
     // Courbe, does not sort the field) — begins 250 m or more after the line.
@@ -217,7 +216,7 @@ const TrackInsight = (function () {
       const w = 2 * sum / n;
       if (w < T.widthM) add("fia-width", "FIA: the road is " + w.toFixed(1) + " m wide — Grade 1 asks for 12 m", 0);
     }
-    // 5. Banking: the built cross-slope (mesh.js bankingProfile → roll).
+    // 5. Banking: the built cross-slope (surface.js bankingProfile → roll).
     const bp = tr.bankP;
     if (bp && bp.lift && tr.hw) {
       let bMax = 0, bAt = 0;

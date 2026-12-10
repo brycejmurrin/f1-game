@@ -746,6 +746,7 @@
         "tests/unit/diagnostics-tools.test.mjs",
         "tests/unit/docs-integrity.test.mjs",
         "tests/unit/environment-json.test.mjs",
+        "tests/unit/f1-dev-tools-codex.test.mjs",
         "tests/unit/f1-dev-tools.test.mjs",
         "tests/unit/gen-arch-table.test.mjs",
         "tests/unit/generated-docs.test.mjs",
@@ -839,6 +840,7 @@
         "tests/unit/drill-lines-vm.test.mjs",
         "tests/unit/drill-pit-duel-vm.test.mjs",
         "tests/unit/drill-rain-vm.test.mjs",
+        "tests/unit/drill-stage-wear-vm.test.mjs",
         "tests/unit/drill-stint-vm.test.mjs",
         "tests/unit/drill-taper-vm.test.mjs",
         "tests/unit/drill-telemetry-vm.test.mjs",
@@ -906,7 +908,9 @@
         "tests/unit/race-flow-fixes-vm.test.mjs",
         "tests/unit/race-flow-vm.test.mjs",
         "tests/unit/race-leave-guard-vm.test.mjs",
+        "tests/unit/race-lifecycle-teardown.test.mjs",
         "tests/unit/race-retain-vm.test.mjs",
+        "tests/unit/race-session-rules-vm.test.mjs",
         "tests/unit/race-settings-pitplan-key.test.mjs",
         "tests/unit/race-settings-vm.test.mjs",
         "tests/unit/rain-cells-vm.test.mjs",
@@ -1017,6 +1021,7 @@
         "tests/unit/drill-lines-vm.test.mjs",
         "tests/unit/drill-pit-duel-vm.test.mjs",
         "tests/unit/drill-rain-vm.test.mjs",
+        "tests/unit/drill-stage-wear-vm.test.mjs",
         "tests/unit/drill-stint-vm.test.mjs",
         "tests/unit/drill-taper-vm.test.mjs",
         "tests/unit/drill-telemetry-vm.test.mjs",
@@ -1083,7 +1088,9 @@
         "tests/unit/race-flow-fixes-vm.test.mjs",
         "tests/unit/race-flow-vm.test.mjs",
         "tests/unit/race-leave-guard-vm.test.mjs",
+        "tests/unit/race-lifecycle-teardown.test.mjs",
         "tests/unit/race-retain-vm.test.mjs",
+        "tests/unit/race-session-rules-vm.test.mjs",
         "tests/unit/race-settings-pitplan-key.test.mjs",
         "tests/unit/race-settings-vm.test.mjs",
         "tests/unit/rain-cells-vm.test.mjs",
@@ -1220,6 +1227,7 @@
         "tests/unit/drill-harvest-vm.test.mjs",
         "tests/unit/drill-lines-vm.test.mjs",
         "tests/unit/drill-pit-duel-vm.test.mjs",
+        "tests/unit/drill-stage-wear-vm.test.mjs",
         "tests/unit/drill-stint-vm.test.mjs",
         "tests/unit/drill-telemetry-vm.test.mjs",
         "tests/unit/drill-torque-vm.test.mjs",
@@ -1242,7 +1250,9 @@
         "tests/unit/physics-oracle.test.mjs",
         "tests/unit/pit-replan-in-stop-vm.test.mjs",
         "tests/unit/quali-absolute-parity-vm.test.mjs",
+        "tests/unit/race-lifecycle-teardown.test.mjs",
         "tests/unit/race-retain-vm.test.mjs",
+        "tests/unit/race-session-rules-vm.test.mjs",
         "tests/unit/race-settings-vm.test.mjs",
         "tests/unit/rain-cells-vm.test.mjs",
         "tests/unit/red-flag-pit-vm.test.mjs",
@@ -1333,6 +1343,7 @@
         "tests/unit/garage-mesh.test.mjs",
         "tests/unit/garage-panel-side.test.mjs",
         "tests/unit/garage-pit-board-align.test.mjs",
+        "tests/unit/garage-setup-camera-10168.test.mjs",
         "tests/unit/garage-sign-occlusion.test.mjs",
         "tests/unit/helmet-memo.test.mjs",
         "tests/unit/helmets.test.mjs",
@@ -1761,9 +1772,13 @@
       "files": [
         "tests/unit/boot-script-repair-overlay.test.mjs",
         "tests/unit/boot-trail.test.mjs",
+        "tests/unit/offline-precache-check.test.mjs",
+        "tests/unit/offline-precache-nav.test.mjs",
         "tests/unit/pack-content-address.test.mjs",
         "tests/unit/service-worker.test.mjs",
-        "tests/unit/sw-build-meta.test.mjs"
+        "tests/unit/sw-build-meta.test.mjs",
+        "tests/unit/sw-kill-stamp.test.mjs",
+        "tests/unit/sw-update-machine.test.mjs"
       ],
       "twinned": false
     },
@@ -1895,6 +1910,7 @@
         "tests/unit/season-fields.test.mjs",
         "tests/unit/season-setting-row.test.mjs",
         "tests/unit/session-records-assists.test.mjs",
+        "tests/unit/session-records-input-meta.test.mjs",
         "tests/unit/session-records-medal-keep.test.mjs",
         "tests/unit/setup-screens-state.test.mjs",
         "tests/unit/share-card-chips.test.mjs",
@@ -1926,6 +1942,7 @@
         "tests/unit/driving-cues.test.mjs",
         "tests/unit/dualsense-polish.test.mjs",
         "tests/unit/editor-workspace.test.mjs",
+        "tests/unit/fire-tv.test.mjs",
         "tests/unit/garage-defaults.test.mjs",
         "tests/unit/grip-steer.test.mjs",
         "tests/unit/hud-arrange-create.test.mjs",
@@ -5360,7 +5377,7 @@
     {
       "path": "js/render/three/tsl-mat-detail-math.js",
       "global": "TLXShaders",
-      "roster": "DEFERRED:three"
+      "roster": "LAZY_AGENT"
     },
     {
       "path": "js/render/three/tsl-pbr.js",
@@ -5931,6 +5948,11 @@
       "path": "js/ui/pause-opts.js",
       "global": "PauseOpts",
       "roster": "tag"
+    },
+    {
+      "path": "js/ui/photo-frame-editor.js",
+      "global": "PhotoFrameEditor",
+      "roster": "LAZY_UI_PRESETS"
     },
     {
       "path": "js/ui/photo-library.js",

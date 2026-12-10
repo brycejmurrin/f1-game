@@ -1497,6 +1497,56 @@ test("neonTower resets out._mat when a rejected body section returns early", () 
   }
 });
 
+test("a neonTower whose body is refused claims no ground (#10152 m1)", () => {
+  // massAdd ran before any section: a refused body left a claim on empty
+  // ground, and a second tower at the same k read massBlocked and stood down.
+  const Geom = load("js/track/core/geom.js", "TrackGeom");
+  const Models = load("js/track/scenery/models.js", "TrackModels");
+  const out = Models.scratch(8), glassBuf = Models.scratch(4);
+  const p = { c: [40, 2, -10], r: [1, 0, 0], u: [0, 1, 0], t: [0, 0, 1] };
+  const masses = [];
+  let refuse = true;
+  const ctx = {
+    out, glassBuf, def: { id: "test", street: false }, theme: "neutral",
+    NIGHT: false, MAT: Geom.MAT, lod: (n) => n, seat: { prism: () => {} },
+    addBox: (...a) => (refuse ? false : Geom.addBox(...a)),
+    addCyl: (...a) => Geom.addCyl(...a), addCone: (...a) => Geom.addCone(...a),
+    addFrustum: (...a) => Geom.addFrustum(...a), addPrism: (...a) => Geom.addPrism(...a),
+    addPyramid: (...a) => Geom.addPyramid(...a),
+    rejBox: () => false, blockAt: () => {}, onTrack: () => false,
+    hash: () => 0.2, vadd: Geom.vadd, kitOf: () => null, anchor: () => p, along: () => p,
+    massBlocked: () => masses.length > 0, massAdd: (...a) => masses.push(a),
+    terrainYAt: () => null, treeInFootprint: () => false,
+    note: () => {}, noteSuppressed: () => {}, instance: () => 0,
+  };
+  const City = load("js/track/scenery/city.js", "SceneryCity", {
+    TrackSceneryData: {}, TrackGraph: { NODE_COLOR: [1, 1, 1] }, TrackGeom: Geom,
+  });
+  const city = City.create(ctx);
+  for (const kind of ["slab", "tiered", "podium", "jenga", "notch", "arch", "hall", "setback"]) {
+    masses.length = 0; refuse = true;
+    assert.equal(city.neonTower(5, 1, 30, 12, 40, 12, [1, 0.2, 0.6], kind, null, 1), false, `${kind}: refused body stands nothing`);
+    assert.equal(masses.length, 0, `${kind}: a refused body claims no ground`);
+    assert.equal(ctx.massBlocked(p.c, 12, 12, [p.r, p.u, p.t], 0.82), false, `${kind}: the same k is not massBlocked`);
+    refuse = false;
+    assert.equal(city.neonTower(5, 1, 30, 12, 40, 12, [1, 0.2, 0.6], kind, null, 1), true, `${kind}: a second tower at the same k stands`);
+    assert.equal(masses.length, 1, `${kind}: the standing tower claims its ground once`);
+  }
+  // Twin: the first slab refused, the second stands -> one claim. Tiered: the
+  // first storey stands, the second is refused -> the claim stays.
+  let calls = 0;
+  for (const [kind, ok] of [["twin", (i) => i > 0], ["tiered", (i) => i === 0]]) {
+    masses.length = 0; calls = 0; refuse = false;
+    ctx.addBox = (...a) => (ok(calls++) ? Geom.addBox(...a) : false);
+    city.neonTower(5, 1, 30, 12, 40, 12, [1, 0.2, 0.6], kind, null, 1);
+    assert.equal(masses.length, 1, `${kind}: a partly standing tower claims its ground once`);
+  }
+  // A kind with no sec() body still claims up front.
+  masses.length = 0;
+  city.neonTower(5, 1, 30, 12, 40, 12, [1, 0.2, 0.6], "cylinder", null, 1);
+  assert.equal(masses.length, 1, "cylinder claims its ground");
+});
+
 test("a day wall mass carries its facade material into the instanced model (H27)", () => {
   // The canonical mesh an instanced batch uploads has no out._mat register to
   // inherit, so a bare shared "unit-box" drew every city mass at mat 0 in a

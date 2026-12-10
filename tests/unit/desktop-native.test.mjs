@@ -247,10 +247,10 @@ function loadSpotify(opts = {}) {
 
 test("Spotify available() is false under __APEX_NATIVE__.desktop even with a client id", () => {
   const web = loadSpotify({ native: false });
-  assert.equal(web.available(), true, "web build with a stored client id must stay available");
+  assert.equal(web._test.available(), true, "web build with a stored client id must stay available");
   const desk = loadSpotify({ native: true });
-  assert.equal(desk.available(), false, "desktop must refuse Spotify OAuth");
-  assert.match(desk.status().message || desk.debug().message || "", /redirect|web build|off/i);
+  assert.equal(desk._test.available(), false, "desktop must refuse Spotify OAuth");
+  assert.match(desk.status().message || "", /redirect|web build|off/i);
 });
 
 test("Spotify copy under native names the redirect-URI limitation", () => {

@@ -536,6 +536,19 @@ test("THE DIRECTIONS, FOLLOWED, MAKE THE STOP: every cue fires at the model's ow
   assert.ok(gate, "STOP HERE never came");
   assert.equal(gate.c.text, "STOP HERE");
   assert.ok(Math.abs(gate.q.boxM - gate.q.atM) <= 8, `STOP HERE is said within BOX_TOL of the box (${(gate.q.boxM - gate.q.atM).toFixed(1)} m)`);
+  // 7b. #10309 P2: the team-mate on the jacks holds the bay, and update() refuses the latch (boxBusy),
+  //     so the cue must not say STOP HERE; with the box free again it does.
+  const mate = G.cars.find((o) => o !== car && o.team === car.team);
+  assert.ok(mate, "the player has a team-mate");
+  const mate0 = { st: mate.pitState, ret: mate.retired };
+  mate.pitState = "box"; mate.retired = false;
+  try {
+    const busy = pits.cue(car);
+    assert.notEqual(busy.text, "STOP HERE", "the team-mate holds the box: no STOP HERE");
+    assert.equal(busy.text, "BOX OCCUPIED · WAIT", "the cue says the box is taken");
+    assert.equal(busy.phase, "square", "a directional phase: the engineer stays quiet (engineer.js DIRECTIONAL)");
+  } finally { mate.pitState = mate0.st; mate.retired = mate0.ret; }
+  assert.equal(pits.cue(car).text, "STOP HERE", "the box free again: STOP HERE");
   const box = run(a, pits, (ps) => ({ x: a.pit().laneX, throttle: false, brake: ps.speed > 0.2 }), (c, q) => q.state === "box", 6);
   assert.ok(box, "stopped on the gate, the stop did not latch");
   assert.equal(box.c.phase, "box"); assert.equal(box.c.text, "STOP");

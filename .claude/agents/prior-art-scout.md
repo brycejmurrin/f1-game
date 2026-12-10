@@ -75,3 +75,13 @@ output marked partial, which is only what your last message said.
 
 Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no Playwright/test-bg/chrome-start, no --wait); what a card may write is its `tools:` list, not a hook.
 Run one simple command per Bash call (no `&&`, `|`, `;`, `$()` or `git -C`) so an allowlist can approve it. If a Bash call is denied, mark only that item UNREAD and continue with Read/Grep/Glob; if every route is denied, return your contract block marked UNREAD. Never route around a denial.
+
+## Filled example — the shape the contract hook accepts
+
+A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
+
+```
+KNOWN js/ui/dom.js:149 — fmtLap wrapper duplicated per caller — PR #9000 — FIXED
+sources read: docs/BUGS.md (grep fmtLap), git log -30 -- js/ui/
+not read: docs/notes older than 2026-10, none else
+```

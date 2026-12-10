@@ -6,6 +6,8 @@ const RealRaceBody = (function () {
   // Watch mode (real-replay finish) and driven arm() share this reason so endRace
   // treats a script DSQ the same way (out of the timed order, last, no points).
   const SCRIPT_DSQ = "real race classification";
+  // The script carries no retirement cause: driven and WATCH (race-radio outWhy) both say "mechanical" (#10507).
+  const SCRIPT_DNF_WHY = "mechanical";
   const K_FALLBACK = 1.4;   // sim seconds per real second when no reference lap can be modelled (measured: this box runs ~1.5x real)
   const JUMP_MAX_WEAR = 0.9;   // a set older than its life is fitted worn, never past the cliff
   const RAIN_ARC_S = 60;    // s the sky takes to turn when the real race's rain starts or stops
@@ -42,7 +44,8 @@ const RealRaceBody = (function () {
     let goHold = 0, plateUp = false;   // the hand-over's on-screen count: GO's remaining seconds, and whether the plate is up at all
     // Driven real race: endRace's compound-rule path deletes every c.dsq. Flip
     // status().watch for that call only so classification uses the published
-    // markers arm() set (same path as WATCH). SportingRegs is frozen — cannot wrap it.
+    // markers arm() set (same path as WATCH) for the AI cars; classify() still runs the rule on the human
+    // car, which drove its own tyres (#10268). SportingRegs is frozen — cannot wrap it.
     let endRaceWrap = null, classifyPublished = false;
     const replay = typeof RealReplay !== "undefined" ? RealReplay.create(G, deps) : null;   // WATCH / HIGHLIGHTS: the field posed from real positions
     const smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };   // a reusable Tracks.sample slot
@@ -155,6 +158,14 @@ const RealRaceBody = (function () {
       classifyPublished = false;
     }
 
+    // endRace's classification while a real race ends (status().classify): the AI puppets keep the published DSQ
+    // markers (#3287); a DRIVEN race's human cars ran their own tyres, so the two-compound rule judges them (#10268).
+    // WATCH judges nobody. Returns the disqualified cars, as SportingRegs.applyCompoundRule does.
+    function classify(cars, o) {
+      const judged = active.watch ? [] : cars.filter((c) => c.human);
+      return cars.filter((c) => c.dsq && !judged.includes(c)).concat(SportingRegs.applyCompoundRule(judged, o));
+    }
+
     // A driven real race needs its published DSQ markers during classification (#3287).
     // WATCH needs to disarm after Results is built, even if physics stops on that frame.
     function wrapEndRace() {
@@ -193,7 +204,11 @@ const RealRaceBody = (function () {
       // arc left it: the start lap's weather is the script's, not the last frame's.
       const wx = weatherAt(script, active.startLap);
       if (G.raceWeather !== wx && G.setWeatherLive) G.setWeatherLive(wx);
+      // The re-grid resets every newRace field, the player's reliability draw (startRaceBody's) with it: keep the
+      // human's, so RELIABILITY covers the seat as in any race; place() re-bases it for a JUMP IN (#10268).
+      const draws = cars.filter((c) => c.human).map((c) => [c, c.dnfAt, c.dnfWhy]);
       G.gridUp(order);
+      for (const [c, at, why] of draws) { c.dnfAt = at; c.dnfWhy = why; }
       if (G.snapGameCam) G.snapGameCam();
       // Pace: one base for the whole field; the data supplies the differences.
       const ai = cars.filter((c) => !c.human);
@@ -225,13 +240,14 @@ const RealRaceBody = (function () {
           // A DSQ that saw the flag (dnfAtFor → null) is not an accident retirement — mark c.dsq
           // like watch mode (real-replay finish) so classification keeps them out of the timed order.
           c.dnfAt = !f.d || f.d.dns ? DNS_AT : dnfAtFor(f.d, realLaps);
-          c.dnfWhy = !f.d || f.d.dns ? "dns" : (f.d && f.d.dsq ? null : "accident");
+          c.dnfWhy = !f.d || f.d.dns ? "dns" : (f.d && f.d.dsq ? null : SCRIPT_DNF_WHY);
           // Lap 1 at its real pace: the open loop starts at the line (the closed loop cannot measure
           // before the first crossing), so the run to turn 1 is the data's, not the launch draw's.
           const rel1 = f.d && tables.pace.rel[f.d.num] ? tables.pace.rel[f.d.num][realLapFor(1, simLaps, realLaps)] : null;
           if (rel1 > 0) { f.mul = paceMul(0, 0, rel1); c.skill = f.base * f.mul; }
         }
-        if (f.d && f.d.dsq) c.dsq = SCRIPT_DSQ;
+        // The seat drives its own race: a real driver's DSQ is the script's verdict on THEIR drive, never the player's (#10268).
+        if (!c.human && f.d && f.d.dsq) c.dsq = SCRIPT_DSQ;
         else if (c.dsq === SCRIPT_DSQ) c.dsq = null;
         if (!f.d) continue;
         if (wearOn) {
@@ -314,7 +330,7 @@ const RealRaceBody = (function () {
     // retireCar() parks one, without the broadcast (seven of them at once said nothing).
     function parkCar(c, why, lap) {
       const track = G.track;
-      CarFields.retire(c, why || "accident");
+      CarFields.retire(c, why || "accident");   // callers always pass a cause (SCRIPT_DNF_WHY or "dns")
       // Where it stopped: half way round the lap it was on, so the retirements
       // classify in the order they happened and line the wall out on the circuit.
       if (lap > 0) { c.lap = lap; c.s = G.wrapS(0.5 * track.total); c.prog = (lap - 1) * track.total + 0.5 * track.total; }
@@ -348,7 +364,7 @@ const RealRaceBody = (function () {
         const f = field.get(c);
         const a = f && f.d ? at.by[f.d.num] : null;
         if (!a) { if (!c.human) { parkCar(c, "dns", 0); parked++; } continue; }
-        if (a.retired) { parkCar(c, "accident", simLapFor(a.lap, simLaps, realLaps)); parked++; f.lap = c.lap; continue; }
+        if (a.retired) { parkCar(c, SCRIPT_DNF_WHY, simLapFor(a.lap, simLaps, realLaps)); parked++; f.lap = c.lap; continue; }
         const tr = built ? built.byNum.get(f.d.num) : null;
         // Filled untimed laps and restart gaps can move the synthetic pace clock
         // away from the positions feed's published seconds from lights out.
@@ -359,9 +375,10 @@ const RealRaceBody = (function () {
         if (onTrace) exact++;
         const progWas = c.prog;
         c.lap = ls; c.prog = (ls - 1) * total + s;
-        // The SEAT's own reliability draw counts only the laps it drives: the dropped-in distance is a gift
-        // (as a red-flag restart's is), or a failure point short of the join lap retired it on the first frame.
-        // The AI's dnfAt is the script's real retirement point, measured on the whole race, so it gets none.
+        // The dropped-in distance is the SEAT's gift (as a red-flag restart's is): tyre and fuel clocks count only
+        // the laps it drives. The AI's dnfAt is the script's real retirement point on the whole race, so it gets none.
+        // The gift alone cannot shield the seat's reliability draw — checkRetirements tests dnfAt against the
+        // LEADER's fraction, which the AI cars already carry — so the draw is re-based below (#10268).
         if (c.local) c._progGift = (c._progGift || 0) + (c.prog - progWas);
         c.fuelLap = ls;   // crossings driven: the tank is ls - 1 laps down (js/physics/tyre-model.js fuelFrac)
         c.totalT = K0 * at.t0; c.lapTime = K0 * a.into;
@@ -388,6 +405,12 @@ const RealRaceBody = (function () {
         }
         f.lap = c.lap; dropped++;
       }
+      // THE SEAT'S RELIABILITY DRAW IS RE-BASED onto the race still to run: game.js leadFrac (prog less gift, the
+      // leader's) already stands at the join, so a draw short of it retired the player on the first frame (#10268).
+      let lead = 0;
+      for (const c of G.cars) lead = Math.max(lead, c.prog - (c._progGift || 0));
+      const joined = clamp(lead / (simLaps * total), 0, 1);
+      for (const c of G.cars) if ((c.local || c.human) && c.dnfAt != null) c.dnfAt = joined + c.dnfAt * (1 - joined);
       if (G.snapGameCam) G.snapGameCam();
       if (G.refreshHud) G.refreshHud(true);
       placed = true;
@@ -603,7 +626,7 @@ const RealRaceBody = (function () {
         start: c.pitPlan ? c.pitPlan.start : null, tyre: c.tyre ? c.tyre.cls || c.tyre.code || null : null, wear: c.tyreWear != null ? +c.tyreWear.toFixed(3) : null, pitStops: c.pitStops | 0 });
       return { active: true, armed, placed, name: active.script.name, trackId: active.script.trackId, laps: active.laps, realLaps: active.script.laps,
                startLap: active.startLap, seat: active.seatCode, K: +K.toFixed(4), caution: heldLevel, weather: rainWant, cars,
-               watch: !!(active.watch || classifyPublished), reel: !!active.reel, replay: replay ? replay.status() : null, handover: handover ? +handover.t.toFixed(2) : 0 };
+               watch: !!(active.watch || classifyPublished), classify: active.watch || classifyPublished ? classify : undefined, reel: !!active.reel, replay: replay ? replay.status() : null, handover: handover ? +handover.t.toFixed(2) : 0 };
     }
 
     return { stage, launch, stop, update, status, intro, raceT0: () => raceT0, isActive: () => !!active, isWatch: () => !!active && !!active.watch, current: () => active && active.script,

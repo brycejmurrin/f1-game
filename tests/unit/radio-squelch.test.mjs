@@ -95,7 +95,9 @@ function load({ seed = 7, mobile = false, sampleRate } = {}) {
   seedLog(ctx);
   const synth = { getVoices: () => [], speak() {}, cancel() {}, resume() {} };
   ctx.window = { speechSynthesis: synth, SpeechSynthesisUtterance: function (t) { this.text = t; } };
-  ctx.GameAudioSignal = { lowTier: () => mobile };
+  vm.runInContext(read("js/audio/signal.js"), ctx, { filename: absSrc("js/audio/signal.js") });
+  // The real noise builder (seeded Math above); lowTier stays a seam for the pool size.
+  ctx.GameAudioSignal = { lowTier: () => mobile, noiseBuffer: vm.runInContext("GameAudioSignal", ctx).noiseBuffer };
   ctx.GameAudio = { setRadioDuck() {} };
   withM4(ctx);
   for (const f of FILES) vm.runInContext(read(f), ctx, { filename: absSrc(f) });

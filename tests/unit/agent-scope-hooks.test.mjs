@@ -3,11 +3,13 @@
 // MCP guards they sit beside: readonly-bash.sh, surveyor-scope.sh,
 // scratch-md-only.sh, protect-files.py, mcp-browser-guard.sh, github-mcp-guard.sh.
 // Every row RUNS the hook on a sample payload and pins the exit code; the
-// frontmatter of each card is checked to wire the hook it claims.
+// frontmatter of each card is checked to wire the hook it claims. The tail pins the
+// agent recipes the docs and the js-debugger skill hand out (#10265).
 //
-// Run: node --test tests/unit/agent-scope-hooks.test.mjs   (< 5 s)
+// Run: node --test tests/unit/agent-scope-hooks.test.mjs   (< 10 s)
 import "../helpers/git-fixture-env.mjs";
-import { test } from "node:test";
+import { test, after } from "node:test";
+import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -174,7 +176,7 @@ test("protect-files.py: generated files (derived list), generated blocks, packag
   }
   assert.equal(pf({ tool_name: "Write", tool_input: { file_path: path.join(ROOT, "tests/data/ratchets.d", "cursor--x.json"), content: "{}" } }).status, 2, "a ratchet fragment is tool-written");
   assert.equal(pf({ tool_name: "NotebookEdit", tool_input: { notebook_path: path.join(ROOT, "version.json"), new_source: "x" } }).status, 2, "NotebookEdit-shaped input");
-  for (const f of ["docs/PHYSICS.md", "js/core/log.js", "tests/groups.json", "css/a11y-loading.css", ".cursor/rules/apex-shared.mdc"]) assert.equal(pf(edit(f)).status, 0, `${f} is authored`);
+  for (const f of ["docs/PHYSICS.md", "js/core/log.js", "tests/groups.json", "css/loading.css", ".cursor/rules/apex-shared.mdc"]) assert.equal(pf(edit(f)).status, 0, `${f} is authored`);
   // a generated doc block: prose outside it is authored, the block is not
   const doc = path.join(ROOT, "docs/DEBUG-HOOKS.md");
   const text = fs.readFileSync(doc, "utf8");
@@ -682,4 +684,95 @@ test("Cursor shell-guard allows gh api issue comments and one label, and denies 
   assert.equal(merge.status, 2);
   assert.equal(merge.permission, "deny");
   assert.equal(merge.message, "BLOCKED: no session merges (AGENTS.md §Coordination): the REST merge is the same act as gh pr merge; add the 'land' label.");
+});
+
+// ── Agent recipes that, copied as written, must do what they say (#10265) ──────────────────
+const require = createRequire(import.meta.url);
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+/** Fenced code blocks of a markdown doc: [{ start, lines }] with 1-based start line numbers. */
+function fences(md) {
+  const out = []; let cur = null;
+  md.split("\n").forEach((line, i) => {
+    if (/^\s*```/.test(line)) { if (cur) { out.push(cur); cur = null; } else cur = { start: i + 2, lines: [] }; return; }
+    if (cur) cur.lines.push(line);
+  });
+  return out;
+}
+
+test("DEBUG-HOOKS: no fenced example runs another __apex call after an un-awaited race()", () => {
+  const bad = [];
+  for (const f of fences(read("docs/DEBUG-HOOKS.md"))) {
+    f.lines.forEach((line, k) => {
+      const at = line.indexOf("__apex.race(");
+      if (at < 0) return;
+      const head = line.slice(0, at);
+      // awaited, chained with .then(), or returned from a page.evaluate arrow (evaluate awaits the promise)
+      if (/\bawait\s+(window\.)?$/.test(head) || /=>\s*(window\.)?$/.test(head)) return;
+      const tail = line.slice(at);
+      const close = tail.indexOf(")");
+      if (/^\)\s*\.then\(/.test(tail.slice(close))) return;
+      const rest = [tail.slice(close + 1), ...f.lines.slice(k + 1)].join("\n");
+      if (/__apex\./.test(rest)) bad.push(`docs/DEBUG-HOOKS.md:${f.start + k}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(bad, [], "race() returns a promise and the circuit hydrates lazily: await it (or .then) first");
+});
+
+test("DEBUG-HOOKS: the act() section says null clears the input and undefined keeps it", () => {
+  const md = read("docs/DEBUG-HOOKS.md");
+  const at = md.indexOf("### `act(input");
+  assert.ok(at >= 0, "act() section present");
+  const sec = md.slice(at, md.indexOf("\n### ", at + 4));
+  assert.match(sec, /omit it \(`undefined`\) to keep\s+the current input; `null` clears it/);
+});
+
+test("SCENERY-API: every fenced grandstand() call takes a lap fraction, never K()", () => {
+  const calls = [];
+  for (const f of fences(read("docs/SCENERY-API.md")))
+    f.lines.forEach((line, k) => {
+      for (const m of line.matchAll(/(?<![\w.])grandstand\(\s*([^,)]*)/g)) calls.push({ at: f.start + k, arg: m[1].trim() });
+    });
+  assert.ok(calls.length > 0, "the doc still shows a grandstand() example");
+  for (const { at, arg } of calls) {
+    const n = Number(arg);   // K(…) is a node index, not a number: it fails here
+    assert.ok(Number.isFinite(n) && n >= 0 && n <= 1, `docs/SCENERY-API.md:${at}: first argument ${arg} is not a lap fraction in 0..1 (never K())`);
+  }
+});
+
+test("js-debugger SKILL names exactly the hook's JS_DEBUGGER_TREE plus the two read-form read-backs", () => {
+  const py = read(".claude/hooks/mcp_browser_rules.py");
+  const m = py.match(/JS_DEBUGGER_TREE\s*=\s*\{([^}]*)\}/);
+  assert.ok(m, "JS_DEBUGGER_TREE parsed");
+  const tree = [...m[1].matchAll(/"(\w+)"/g)].map((x) => x[1]).sort();
+  // the read-backs the hook allows conditionally (is_browser_call's `if tool == "…"` rows)
+  const conditional = [...py.matchAll(/tool == "(debugger_\w+)"/g)].map((x) => x[1]).sort();
+  assert.deepEqual(conditional, ["debugger_exception_log", "debugger_logpoint_read"], "the hook's conditional read-backs");
+  const skill = read(".claude/skills/js-debugger/SKILL.md");
+  const s = skill.slice(skill.indexOf("except the no-browser set"), skill.indexOf("(AGENTS.md rule 10)"));
+  assert.ok(s.length > 0, "the subagent sentence is present");
+  const [setPart, readBacks] = s.split("JS_DEBUGGER_TREE");
+  const named = [...setPart.matchAll(/`(\w+)`/g)].map((x) => x[1]).sort();
+  assert.deepEqual(named, tree, "the SKILL's no-browser set is the hook's JS_DEBUGGER_TREE");
+  const cond = [...(readBacks || "").matchAll(/`(debugger_\w+)`/g)].map((x) => x[1]).sort();
+  assert.deepEqual(cond, conditional, "the SKILL names the two conditional read-backs");
+  assert.match(readBacks, /`debugger_logpoint_read` without\s+`clear: true`; `debugger_exception_log` with `action: "read"`/);
+});
+
+let g = null;
+after(() => { if (g) g.close(); });
+
+test("act(null) clears a fed input; act(undefined) keeps it (VM)", async () => {
+  const { createGame } = require("../../tools/lib/game-vm.cjs");
+  g = await createGame({ storage: { trackId: "monza" } });
+  await g.race("monza");
+  g.apex.go();
+  g.apex.jump(0.05, 40, 0);
+  const input = { steer: 0, throttle: true };
+  g.apex.act(input, 1 / 60, 1);
+  assert.ok(g.G._testInput, "a non-null input is fed");
+  g.apex.act(undefined, 1 / 60, 1);
+  assert.ok(g.G._testInput, "omitting the input keeps it");
+  g.apex.act(null, 1 / 60, 1);
+  assert.equal(g.G._testInput, null, "null clears the input (the car coasts)");
 });

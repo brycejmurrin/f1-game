@@ -31,7 +31,7 @@ const TLX = (function () {
   function releaseTexSource(t) {
     if (!t) return false;
     t.onUpdate = null;
-    t.__tlxUp = true;   // has a GPU copy: refillTexture() need not upload early
+    t.__tlxUp = true; t.__tlxPend = false;   // has a GPU copy (any queued full refill landed): refillTexture() need not upload early
     const img = t.image;
     if (!img || (typeof ImageBitmap !== "undefined" && img instanceof ImageBitmap)) return false;
     const stand = texStandIn();
@@ -2464,7 +2464,7 @@ const TLX = (function () {
         let kN = -1;
         if (ks) kN = InstCells.groupsEnabled && !batch.lod
           ? InstCells.collectVisible(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, true)
-          : LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, batch.lod, _mirActive ? null : _lodView, reachScale);
+          : LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, _mirActive ? LodSelect.forView(batch.lod, "mirror") : batch.lod, _mirActive ? null : _lodView, reachScale);   // #10259: the mirror keeps its own band history (GLX's rule)
         // NOT writing _cullPlanes on a hit is load-bearing: it must keep
         // describing the frustum that physically wrote imesh.
         if (useKey && InstCells.sameKey(batch, ks, kN)) { if (banded && sameView) batch._lodReach = reachScale; batch.visible = batch._cullN; return batch._cullN; }
@@ -2675,7 +2675,7 @@ const TLX = (function () {
           srcMatrices: batch.srcMatrices, srcColors: batch.srcColors,
           packMatrices: im.instanceMatrix.array.subarray(0, batch.srcMatrices.length),
           packColors: batch.srcColors && tint ? tint.array.subarray(0, batch.srcColors.length) : null,
-          cells: batch.cells, crowd: batch.crowd,
+          cells: batch.cells, crowd: batch.crowd, lod: batch.lod,   // #10259: banded like GLX's view; its history is forView's "mirror"
         });
       }
       function _passBatch(batch) {
@@ -2834,7 +2834,7 @@ const TLX = (function () {
       let fxQuadGeo = null;
       function getFxQuad() {
         if (!fxQuadGeo) {
-          fxQuadGeo = new THREE.BufferGeometry();
+          fxQuadGeo = new THREE.BufferGeometry(); _createUndo.push(fxQuadGeo.dispose.bind(fxQuadGeo));   // #10305
           fxQuadGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([
             -0.5, 0.02, -0.5, -0.5, 0.02, 0.5, 0.5, 0.02, 0.5, 0.5, 0.02, -0.5]), 3));
           fxQuadGeo.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1));
@@ -3291,7 +3291,7 @@ const TLX = (function () {
       // world still 2.9), so the open question is whether the faces hold a world
       // or a void, and only a readback answers it. ONCE per session: six 64px
       // faces is ~200 KB and the answer does not change frame to frame.
-      let _envCube = null, _envCubeRead = false;
+      let _envCube = null, _envCubeRead = false, _envCubeGen = 0;
       // TLX OPTS OUT OF THE ENV PROBE (2026-09-10), measured, not assumed.
       // Census 84 ran the WebGL2 three leg with apex26.envProbeOff=1: a flat 60
       // fps at scale 1.0, frame times down to 10.8 ms, no beat gap over 2 s.
@@ -3629,7 +3629,7 @@ const TLX = (function () {
         if (fx && fx.mirrorGlassMaterial) {
           renderer.setRenderTarget(usePost ? post.sceneTarget() : softOutRT());
           if (!_glassProbeGeo) {
-            _glassProbeGeo = new THREE.BufferGeometry();
+            _glassProbeGeo = new THREE.BufferGeometry(); _createUndo.push(_glassProbeGeo.dispose.bind(_glassProbeGeo));   // #10305
             _glassProbeGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
             _glassProbeGeo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array([0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1]), 3));
             _glassProbeGeo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
@@ -3972,7 +3972,7 @@ const TLX = (function () {
               }
               let s = _rigDone.get(r.geo);
               if (!s) _rigDone.set(r.geo, s = new Set());
-              s.add(key);
+              s.add(key); if (both) s.add(key - (r.sx < 0 ? 0.5 : -0.5));   // DoubleSide: both windings compiled (#10301 m2)
             }
             sp.pairs = performance.now() - t0;
             if (job.mirror) {
@@ -4780,10 +4780,10 @@ const TLX = (function () {
         const need = w * h * 4;
         const data = _ensureUnstridePool(need);
         const row = w * 4;
-        if (src.length < (h - 1) * bpr + row) {
-          // tight pack fallback (WebGL backend copy)
-          if (src.length >= need) data.set(src.subarray(0, need));
-        } else {
+        if (!src || src.length < (h - 1) * bpr + row) {
+          // tight pack (WebGL copy); a short source zero-fills, never the reused pool's last frame (#10214)
+          if (src && src.length >= need) data.set(src.subarray(0, need)); else data.fill(0);
+        } else if (bpr === row) { data.set(src.subarray(0, need)); /* unpadded rows: one copy */ } else {
           for (let y = 0; y < h; y++) {
             data.set(src.subarray(y * bpr, y * bpr + row), y * row);
           }
@@ -5247,38 +5247,37 @@ const TLX = (function () {
             leaveGarageProbe();
           }
           if (!envRT || !lit || !eye || !frame || !frame.viewProj) return null;
-          // "A probe that cannot succeed must stop being retried" — the
-          // producer half. After the give-up latch flipped, game.js kept
-          // calling this every 4th frame and every face threw/warned for the
-          // life of the session (the Metal case, 2026-08-29).
+          // Past the give-up latch, stop: game.js kept probing every 4th frame, every face throwing (Metal, 2026-08-29).
           if (_envGaveUp) return null;
           ensureEnvCam();
           if (!envCubeCam) { _envGaveUp = true; return null; }
           _envActive = true;
-          envCubeCam.position.set(eye[0], eye[1], eye[2]);
-          const faceCam = envCubeCam.children[face & 7];
-          if (!faceCam) { _envActive = false; return null; }
-          // A probe submits one face. Refresh its parent and view, leaving the other five cameras alone.
-          faceCam.updateWorldMatrix(true, false);
-          // invViewProj for THIS face -> the sky node's ray reconstruction.
-          _envVP.multiplyMatrices(faceCam.projectionMatrix, faceCam.matrixWorldInverse);
-          _envInvVP.copy(_envVP).invert();
-          _envInvVP.toArray(_envInvArr);
-          _envVP.toArray(_envVPArr);
-          // Keep probe VP / eye / cullDist on `frame` until envFaceEnd so
-          // drawWorldMeshes → makeFrustumPlanes(frame.viewProj) culls
-          // propBatches against the face (GLX/WGX envFaceBegin parity).
-          _envFrame = frame;
-          _envSvVP = frame.viewProj; _envSvEye = frame.eye; _envSvCull = frame.cullDist;
-          frame.viewProj = _envVPArr; frame.eye = eye;
-          frame.cullDist = _envSvCull > 0 ? Math.min(_envSvCull, ENV_CULL_M) : ENV_CULL_M;
-          if (lit.updateFrame) lit.updateFrame(frame);
+          try {   // game.js calls this outside its try: a throw must not leave the latch or the frame swapped (#10214)
+            envCubeCam.position.set(eye[0], eye[1], eye[2]);
+            const faceCam = envCubeCam.children[face & 7];
+            if (!faceCam) { _envActive = false; return null; }
+            // A probe submits one face. Refresh its parent and view, leaving the other five cameras alone.
+            faceCam.updateWorldMatrix(true, false);
+            // invViewProj for THIS face -> the sky node's ray reconstruction.
+            _envVP.multiplyMatrices(faceCam.projectionMatrix, faceCam.matrixWorldInverse);
+            _envInvVP.copy(_envVP).invert();
+            _envInvVP.toArray(_envInvArr);
+            _envVP.toArray(_envVPArr);
+            // Probe VP / eye / cullDist stay on `frame` until envFaceEnd, so drawWorldMeshes →
+            // makeFrustumPlanes(frame.viewProj) culls propBatches against the face (GLX/WGX parity).
+            _envFrame = frame;
+            _envSvVP = frame.viewProj; _envSvEye = frame.eye; _envSvCull = frame.cullDist;
+            frame.viewProj = _envVPArr; frame.eye = eye;
+            frame.cullDist = _envSvCull > 0 ? Math.min(_envSvCull, ENV_CULL_M) : ENV_CULL_M;
+            if (lit.updateFrame) lit.updateFrame(frame);
+          } catch (error) { _envActive = false; _restoreEnvFrame(); throw error; }
           _envBegins++;
           return _envInvArr;
         },
         readEnvCube() {
           if (_envCubeRead || !envRT || typeof renderer.readRenderTargetPixelsAsync !== "function") return;
           _envCubeRead = true;
+          const gen = _envCubeGen;   // a reset mid-read drops this read's result
           const half = (h) => {            // IEEE 754 binary16 -> Number
             const sg = (h & 0x8000) ? -1 : 1, ex = (h >> 10) & 0x1f, fr = h & 0x3ff;
             if (ex === 0) return sg * Math.pow(2, -14) * (fr / 1024);
@@ -5300,12 +5299,12 @@ const TLX = (function () {
               }
               faces.push({ m: +(sum / Math.max(1, n)).toFixed(4), x: +mx.toFixed(4) });
             }
-            _envCube = {
+            if (gen === _envCubeGen) _envCube = {
               faces, hdr: !!(post && post.hdrOk()),
               mean: +(faces.reduce((a, v) => a + v.m, 0) / 6).toFixed(4),
               max: +Math.max.apply(null, faces.map((v) => v.x)).toFixed(4),
             };
-          })().catch((e) => { _envCube = { error: String((e && e.message) || e).slice(0, 80) }; });
+          })().catch((e) => { if (gen === _envCubeGen) _envCube = { error: String((e && e.message) || e).slice(0, 80) }; });
         },
         envFaceEnd(face) {
           if (!envRT || !envCubeCam || !_envActive) {
@@ -5647,6 +5646,7 @@ const TLX = (function () {
           envFacesMask = 0; envReady = false; _envBlank = false;
           _envFailN = 0; _envFailMsg = ""; _envFailStack = ""; _envErrBase = -1;
           _envBadProbes = 0; _envGaveUp = false;
+          _envCube = null; _envCubeRead = false; _envCubeGen++;   // the stale diagnostic cube re-reads (#10214)
         },
 
         // Cull-test helpers (GLX parity)
@@ -6574,7 +6574,7 @@ const TLX = (function () {
     return s < 2 ? 0 : s;
   }
 
-  return { create, lastFailure: () => _lastFailure, liteTier, liteOpts, labDprCap, dprCapFor, tierFacts };
+  return { create, lastFailure: () => _lastFailure, liteTier, liteOpts, dprCapFor, tierFacts };
 })();
 
 if (typeof window !== "undefined") window.TLX = TLX;

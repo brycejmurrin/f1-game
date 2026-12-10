@@ -10,6 +10,8 @@ import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { helperRoute, groupsRowDelta, GROUPS_READER_KEYS, HELPER_ROUTE_MAX, buildToolingFastPinIndex,
   selectToolingFastChanged } from "../../tools/ci/tooling-fast-select.mjs";
+import { readImpactPins } from "../../tools/lib/impact-map.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 // Fixture paths are built from a prefix so docs-integrity's source-path scan does not read them as dead pointers.
 const HLP = "tests/helpers/";
@@ -129,4 +131,36 @@ test("#9546's file list selects m4-repoint-pins, which loads js/editor/randomise
   assert.equal(sel.widened, undefined, `stays narrow: ${sel.widened}`);
   const want = ["m4-repoint-pins", "track-randomise"].map((t) => `${U}${t}.test.mjs`);
   assert.deepEqual(want.filter((t) => !sel.files.includes(t)), [], "every test loading the generator runs");
+});
+
+// deep-test-truth R1-R3 (#10314): the impact-map unit pins seed `--changed`. The browser selector read
+// tests/data/impact-map.d, the unit floor never did, so editing car3d.js skipped rear-wing-drs-rail.test.mjs.
+const IMPACT_UNIT_PIN_RE = /^tests\/unit\/[^/]+\.test\.[cm]?js$/;
+const unitPinRows = () => readImpactPins().flatMap((pins) => Object.entries(pins).flatMap(([key, row]) =>
+  [...new Set(Object.values(row).flat())].filter((t) => IMPACT_UNIT_PIN_RE.test(t)).map((t) => [key, t])));
+
+test("each impact-map unit pin is selected by --changed on its key", () => {
+  const rows = unitPinRows();
+  const named = [["js/car/car3d.js", U + "rear-wing-drs-rail.test.mjs"],
+    ["js/car/car-body-geom.js", U + "rear-wing-drs-rail.test.mjs"],
+    ["js/circuits/scenery/mugello.js", U + "mugello-arrabbiata-orbit.test.mjs"],
+    ["js/circuits/scenery/dijon.js", U + "dijon-clips-coplanar.test.mjs"]];
+  assert.deepEqual(named.filter(([key, t]) => !rows.some(([k, f]) => k === key && f === t)), [], "the issue's rows are no longer pinned");
+  const missed = rows.filter(([key, t]) => !key.includes("*") && !selectToolingFastChanged([key]).files.includes(t));
+  assert.deepEqual(missed, [], "a unit pin in tests/data/impact-map.d its key's --changed selection drops");
+});
+
+test("an impact-map unit pin's target names its key (a mis-keyed pin guards nothing)", () => {
+  // Regression row: w22d keyed js/net/lobby.js to vsfriend-head-200.test.mjs, which reads only css/overlays.css.
+  // A test names its source by path, file name or stem (a scenery test loads its circuit by id). The one indirect
+  // row: rear-wing-drs-rail reaches car-body-geom.js through tools/car/parts-sweep.mjs's manifest load of Car3D.
+  const INDIRECT = new Set(["js/car/car-body-geom.js -> " + U + "rear-wing-drs-rail.test.mjs"]);
+  const stray = unitPinRows().filter(([key, t]) => {
+    if (INDIRECT.has(`${key} -> ${t}`)) return false;
+    const src = fs.readFileSync(path.join(ROOT, t), "utf8");
+    return ![key, path.basename(key), path.basename(key, path.extname(key))].some((name) => src.includes(name));
+  });
+  assert.deepEqual(stray, [], "re-key the pin to a file the test reads");
+  const vs = U + "vsfriend-head-200.test.mjs";
+  assert.deepEqual(unitPinRows().filter(([, t]) => t === vs).map(([key]) => key), ["css/overlays.css"]);
 });

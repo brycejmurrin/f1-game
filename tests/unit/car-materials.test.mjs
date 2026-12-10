@@ -454,13 +454,71 @@ test("gold plate: chrome mirror response with a fixed gold that ignores the live
     for (const p of list) assert.match(src[name], p instanceof RegExp ? p : new RegExp(esc(p)), `${name}: gold plate drifted: ${p}`);
 });
 
+// #10403 G1: the code these finishes own, not just the lines that name them. Every line naming a finish var, plus the
+// WHOLE body of each branch whose condition is exactly one finish var (`if (gunSurface) {`, `} else if (…) {`,
+// `If(…, () => {`, `.ElseIf(…, () => {`, brace-matched), plus each ternary arm `forgedSurface ? … :` (paren-matched to
+// its `:`). Shared conditions (`if (metalSurface || gunSurface)`) are not the finish's own code: only their line counts.
+const FINISH_VAR = "(?:forgedSurface|gunSurface|goldSurface)";
+const FINISH_ALU_BAN = /\buniform\b|#define|texture\w*\(|textureSample|cubeTexture|\buForg|\buGun|\buGold/i;
+function finishCode(s) {
+  const parts = (s.match(/(?:forgedSurface|gunSurface|goldSurface|fg[ABMF]\b)[^\n]*/g) || []).slice();
+  let branches = 0;
+  for (const m of s.matchAll(new RegExp(`\\b(?:if|If|ElseIf)\\s*\\(\\s*${FINISH_VAR}\\s*[,)]`, "g"))) {
+    const head = m.index + m[0].length;
+    const opener = (m[0].endsWith(",") ? /^\s*\(\)\s*=>\s*\{/ : /^\s*\{/).exec(s.slice(head, head + 40));
+    if (!opener) { parts.push(s.slice(m.index, s.indexOf(";", head) + 1)); continue; }   // braceless one-statement if: its line is already in
+    const open = head + opener[0].length - 1;
+    let depth = 0, i = open;
+    for (; i < s.length; i++) { if (s[i] === "{") depth++; else if (s[i] === "}" && --depth === 0) break; }
+    assert.ok(depth === 0 && i < s.length, `branch at ${m.index} closes`);
+    parts.push(s.slice(open, i + 1)); branches++;
+  }
+  for (const m of s.matchAll(new RegExp(`\\b${FINISH_VAR}\\s*\\?`, "g"))) {
+    let depth = 0, i = m.index + m[0].length;
+    for (; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(" || c === "[") depth++;
+      else if (c === ")" || c === "]") { if (--depth < 0) break; }
+      else if ((c === ":" || c === ";") && depth === 0) break;
+    }
+    parts.push(s.slice(m.index, i)); branches++;
+  }
+  return { text: parts.join("\n"), branches };
+}
+
 test("forged, gunmetal and gold plate add no uniform, define, texture fetch or shader variant (surfaceId branches only)", () => {
   const src = shaderSources();
   for (const [name, s] of Object.entries(src)) {
-    const m = (s.match(/(?:forgedSurface|gunSurface|goldSurface|fg[ABMF]\b)[^\n]*/g) || []).join("\n");
-    assert.ok(m.length > 0, `${name}: no forged/gunmetal/gold code found`);
-    assert.doesNotMatch(m, /\buniform\b|#define|texture\w*\(|textureSample|cubeTexture|\buForg|\buGun|\buGold/i, `${name}: the new finishes must stay ALU-only`);
+    const { text, branches } = finishCode(s);
+    assert.ok(text.length > 0, `${name}: no forged/gunmetal/gold code found`);
+    assert.ok(branches >= 5, `${name}: only ${branches} finish branch bodies found — the scan lost its anchors`);
+    assert.doesNotMatch(text, FINISH_ALU_BAN, `${name}: the new finishes must stay ALU-only`);
   }
+});
+
+test("#10403 G1: the finish scan sees a fetch on a line inside a branch that does not name the finish", () => {
+  const { GLX, TLX, WGX } = shaderSources();
+  const cases = [
+    ["GLX if-body", GLX, "if (forgedSurface) {\n", "    vec3 envX = texture(uEnvCube, vec3(0.0)).rgb;\n"],
+    ["GLX else-if body", GLX, "} else if (gunSurface) {\n", "    albedo *= textureLod(uEnvCube, vec3(0.0), 0.0).rgb;\n"],
+    ["GLX nested forged body", GLX, "if (fgF > 0.0) {\n", "      vec3 envN = texture(uEnvCube, vec3(0.0)).rgb;\n"],
+    ["TLX If body", TLX, "If(forgedSurface, () => {\n", "          const envX = cubeTexture(envMap).toVar();\n"],
+    ["TLX ElseIf body", TLX, "}).ElseIf(goldSurface, () => {\n", "          albedo.mulAssign(texture(envMap).rgb);\n"],
+    ["WGX if-body", WGX, "if (forgedSurface) {\n", "    let envX = textureSample(envCube, envSamp, vec3<f32>(0.0));\n"],
+  ];
+  for (const [label, s, anchor, fetch] of cases) {
+    const at = s.indexOf(anchor);
+    assert.ok(at > 0, `${label}: anchor ${JSON.stringify(anchor)} found`);
+    const forged = s.slice(0, at + anchor.length) + fetch + s.slice(at + anchor.length);
+    assert.equal(new RegExp(`${FINISH_VAR}|fg[ABMF]\\b`).test(fetch), false, `${label}: the fixture line names no finish var`);
+    assert.equal(FINISH_ALU_BAN.test(finishCode(forged).text), true, `${label}: a fetch inside the branch is flagged`);
+  }
+  // A multi-line ternary arm: a fetch on the arm's continuation line is still the finish's code.
+  const tern = "float c = k\n  ? (forgedSurface ? clamp(u, 0.4,\n      texture(uEnvCube, n).r) : gunSurface ? 0.3\n    : 0.0) : u;";
+  assert.equal(FINISH_ALU_BAN.test(finishCode(tern).text), true, "ternary arm continuation flagged");
+  // and a fetch AFTER the branch closes is not the finish's code (the scan is not the whole file)
+  const after = "if (forgedSurface) {\n  a = 1.0;\n}\nvec3 e = texture(uEnvCube, n).rgb;";
+  assert.equal(FINISH_ALU_BAN.test(finishCode(after).text), false, "code past the branch's closing brace is out of scope");
 });
 
 // Four distinct BRDF families, not alternate names for existing surface identities.
@@ -628,4 +686,63 @@ test("holographic transfers existing light across hue channels without increasin
     WGX: ["let hoPeak = max(max(max(color.r, color.g), color.b), 0.0);", "color = mix(color, hoPeak * (vec3<f32>(0.25) + 0.75 * hoS)"],
     TLX: ["const hoPeak = max(max(max(color.r, color.g), color.b), 0.0).toVar();", "color.assign(mix(color, hoS.mul(0.75).add(0.25).mul(hoPeak)"],
   });
+});
+
+// #10215: NaN guards in the lit shaders. pow(0, x) NaNs on some mobile GPUs (tsl-lit.js "mul not pow" note) and
+// normalize(L + V) NaNs when V == -L: the car-finish lobes clamp every pow base, every half-vector carries +1e-5.
+function carFinishBlock(src) {
+  const lines = src.split("\n");
+  const i = lines.findIndex((l) => l.includes("matU.carFinish.greaterThan(0.5).and(finishId.greaterThanEqual(60.0))"));
+  assert.ok(i >= 0, "carFinish lobe gate not found in tsl-lit.js");
+  const indent = lines[i].match(/^\s*/)[0];
+  const j = lines.findIndex((l, k) => k > i && l === `${indent}});`);
+  assert.ok(j > i, "end of carFinish block not found");
+  return lines.slice(i, j + 1).join("\n");
+}
+function powBase(src, open) {   // the call's first argument: text up to its top-level comma
+  let depth = 0;
+  for (let k = open; k < src.length; k++) {
+    const c = src[k];
+    if (c === "(") depth++;
+    else if (c === ")") depth--;
+    else if (c === "," && depth === 1) return src.slice(open + 1, k).trim();
+  }
+  throw new Error("unbalanced pow( call");
+}
+
+test("every pow( base in the TLX car-finish lobes is clamped to >= 1e-4 (#10215)", () => {
+  const block = carFinishBlock(read("js/render/three/tsl-lit.js"));
+  const bad = [];
+  let n = 0;
+  for (const m of block.matchAll(/\bpow\(/g)) {
+    n++;
+    const arg = powBase(block, m.index + 3);
+    if (!/^max\(.*,\s*(1e-4|vec3\(1e-4\))\)$/s.test(arg) && !/^\d*\.?\d+$/.test(arg)) bad.push(arg);
+  }
+  assert.ok(n >= 10, `expected the car-finish pow family (>= 10 calls), found ${n}`);
+  assert.deepEqual(bad, [], "unguarded pow( bases");
+});
+
+test("no half-vector normalize(L… + V) lacks the V==-L epsilon in tsl-lit.js or glsl-lit.js (#10215)", () => {
+  const tsl = [...read("js/render/three/tsl-lit.js").matchAll(/normalize\(L\w*\.add\(V\)(?!\.add\(vec3\(1e-5\)\))/g)].map((m) => m[0]);
+  const glsl = [...read("js/render/glx/shaders/glsl-lit.js").matchAll(/normalize\(L\w*\s*\+\s*V(?!\s*\+\s*vec3\(1e-5\))/g)].map((m) => m[0]);
+  assert.deepEqual(tsl, [], "TSL half-vectors missing +1e-5");
+  assert.deepEqual(glsl, [], "GLSL half-vectors missing +1e-5");
+});
+
+test("#10499: every real surface and finish id keeps headroom under VertexPack.MAT_SCALE and the WGX car-id ceiling", () => {
+  const cx = { console };
+  vm.createContext(cx);
+  vm.runInContext(read("js/render/shared/vertex-pack.js") + "\n;globalThis.__P = VertexPack;", cx,
+    { filename: absSrc("js/render/shared/vertex-pack.js") });
+  const VP = cx.__P;
+  const { SURFACES, FINISH_SURFACE, FINISH_RESERVED } = loadMaterials().CarMaterials;
+  const rows = { ...SURFACES, ...FINISH_SURFACE, ...FINISH_RESERVED };
+  assert.ok(Object.keys(rows).length > 40, "the real tables loaded");
+  for (const [name, id] of Object.entries(rows)) {
+    assert.ok(Number.isInteger(id) && id >= 0, `${name}=${id} must be a whole id`);
+    assert.ok(id < VP.MAT_SCALE - 1, `${name}=${id} is within one of MAT_SCALE ${VP.MAT_SCALE}: raise the scale first`);
+    if (id >= VP.WGX_CAR_ID_MIN)
+      assert.ok(id <= VP.WGX_CAR_ID_MAX, `${name}=${id} is past the WGX car-id gate ${VP.WGX_CAR_ID_MAX}: raise VertexPack.WGX_CAR_ID_MAX (lane ceiling ${VP.WGX_CAR_ID_CEIL})`);
+  }
 });

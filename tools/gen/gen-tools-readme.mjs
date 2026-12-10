@@ -219,6 +219,7 @@ export const GROUPS = [
   ["net", "WebRTC and Nostr end-to-end harnesses plus the local relay and TURN servers."],
   ["env", "Container bootstrap: browsers and the Cursor Cloud install."],
   ["desktop", "Electron desktop packaging: stage the Pages allow-list into a site folder the shell serves over app://."],
+  ["android", "The Fire TV APK wrapper (apps/firetv/): the TV-contract check android-tv.yml runs before Gradle."],
   ["moves", "Move plans read by gen/move-tree.mjs — data, not code."],
   ["hooks", "Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-only Bash, the surveyor's and the reviewer's write scopes."],
 ];
