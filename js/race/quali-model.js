@@ -151,8 +151,9 @@ const Quali = (function () {
     }
 
     function markDeletedLap(c, friend) {
+      if (c.lap < 1) return;   // the run-up lap is untimed: a latch here deleted the NEXT lap (#10303)
       c.qualiCut = true;
-      if (friend || c.lap < 1) return;
+      if (friend) return;
       const [key, stamp] = deletedLapScope(c);
       if (pendingDeletion(key) === stamp) return;
       deletedLaps.set(key, stamp);

@@ -923,3 +923,17 @@ test("quali rows keep their DOM skeleton (pin for the shared row builder)", () =
     'div.res-row{"role":"listitem"}(span.res-pos"4",span.res-swatch{"aria-hidden":"true"}{bg=rgb(0.5,0.5,0.5)}"",span.res-name"RUS  George",span.res-pts q-time"NO TIME")',
   ]);
 });
+
+test("a cut on the run-up lap (lap 0) deletes nothing: qualiCut stays false (#10303 Q2)", () => {
+  const { q, G, ctx } = loadQuali({ season: { round: 0, seed: 3 } });
+  ctx.SeasonCal = { drawRound: (s) => s.round };
+  for (const friend of [false, true]) {
+    const runUp = { ...G.cars[0], lap: 0, qualiCut: false };
+    q.markDeletedLap(runUp, friend);
+    assert.equal(runUp.qualiCut, false, "the untimed run-up must not latch NO TIME (friend=" + friend + ")");
+    assert.equal(q.hasDeletedLap(runUp, friend), false, "…nor leave a pending deletion for the next lap");
+  }
+  const flying = { ...G.cars[0], lap: 1, qualiCut: false };
+  q.markDeletedLap(flying, true);
+  assert.equal(flying.qualiCut, true, "a cut on the flying lap still deletes it in a friend room");
+});
