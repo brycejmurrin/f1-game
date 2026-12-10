@@ -938,12 +938,15 @@ function create(G) {
         // Storage refused some writes: a reload would drop them, so say so and stay.
         // Prefs can land while ttlb/progress are refused (#7736 row 1): stay so a retry can save the rest, but say so.
         const prefsLanded = !!(r.sections && r.sections.preferences && r.sections.preferences.applied > 0);
-        if (settingsFile && r.failed) reloadOffer(prefsLanded);
+        // Onboard caches progress after the first race. Reload before its old counters can overwrite a restore.
+        const reloadNeeded = prefsLanded || r.sections?.progress?.applied > 0;
+        if (settingsFile && r.failed) reloadOffer(reloadNeeded);
         if (settingsFile) receipt(restoreSummary(r) + (r.failed && prefsLanded
-          ? " Preferences are saved and apply after a reload; retry to save the rest." : ""), r.applied > 0 && (!r.failed || prefsLanded));
+          ? " Preferences are saved and apply after a reload; retry to save the rest."
+          : r.failed && reloadNeeded ? " Reload to use saved changes, or retry to save the rest." : ""), r.applied > 0 && (!r.failed || reloadNeeded));
         if (r.failed) { flash(b, label, `${settingsFile ? "COULD NOT SAVE" : "STORAGE FULL"} — ${r.failed} NOT SAVED${prefsLanded ? "; PREFERENCES SAVED, RELOAD TO APPLY" : ""}`, prefsLanded ? 6000 : 3200); return; }
         if (!r.applied) { flash(b, label, `NO CHANGES${r.skipped ? ` — ${r.skipped} SKIPPED` : ""}`, 2200); return; }
-        if (settingsFile && !prefsLanded) { flash(b, label, `${r.applied} APPLIED`, 3200); return; }
+        if (settingsFile && !reloadNeeded) { flash(b, label, `${r.applied} APPLIED`, 3200); return; }
         // A reload is the honest way to apply this: half these values are read
         // once at boot (the backend pick, the grid, every tuner's first
         // paint), so re-reading them without one would leave the page showing
@@ -1135,7 +1138,7 @@ function create(G) {
     const restoreHelp = document.createElement("p");
     restoreHelp.className = "adv-help";
     restoreHelp.setAttribute("data-help", "keep");
-    restoreHelp.textContent = "Choose a backup to review its contents and select which sections to restore. Restoring preferences, garage or career data reloads the game and ends any race in progress.";
+    restoreHelp.textContent = "Choose a backup to review its contents and select which sections to restore. Restoring preferences, progress, garage or career data reloads the game and ends any race in progress.";
     const result = document.createElement("p");
     result.id = "pm-restore-result";
     result.className = "adv-help";

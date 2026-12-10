@@ -2,6 +2,9 @@
   "files": {
     "js/ui/select-screen.js": {
       "lines": 11
+    },
+    "js/ui/settings-export-body.js": {
+      "lines": 3
     }
   },
   "tree": {

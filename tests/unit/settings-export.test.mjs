@@ -3145,6 +3145,39 @@ for (const door of ["settings", "general"]) test(`${door} restore names a refuse
   assert.equal(b.reloads(), 1);
 });
 
+for (const door of ["settings", "general"]) test(`${door} restore reloads after importing progress with no preferences`, async () => {
+  const b = bootImportUI({ realStore: true });
+  loadProgressBackup(b.sb);
+  const file = { format: "apex26-settings-v1", progress: { onboarded: 15, onboardRaces: 4 } };
+  if (door === "general") (await loadFileReview(b, file)).click();
+  else { b.choose(Promise.resolve(JSON.stringify(file))); await Promise.resolve(); }
+  assert.equal(b.disk.get("apex26.onboarded"), "15");
+  assert.equal(b.disk.get("apex26.onboardRaces"), "4");
+  b.flushReloads();
+  assert.equal(b.reloads(), 1);
+});
+
+for (const door of ["settings", "general"]) test(`${door} partial progress restore offers a reload and allows retry`, async () => {
+  const b = bootImportUI({ realStore: true });
+  loadProgressBackup(b.sb);
+  const ls = b.sb.localStorage, set = ls.setItem;
+  ls.setItem = (k, v) => { if (k === "apex26.onboardRaces") throw Error("refused"); set(k, v); };
+  const file = { format: "apex26-settings-v1", progress: { onboarded: 15, onboardRaces: 4 } };
+  if (door === "general") (await loadFileReview(b, file)).click();
+  else { b.choose(Promise.resolve(JSON.stringify(file))); await Promise.resolve(); }
+  assert.equal(b.disk.get("apex26.onboarded"), "15");
+  assert.equal(b.disk.has("apex26.onboardRaces"), false);
+  assert.equal(b.dom.byId("pm-restore-reload").hidden, false);
+  b.flushReloads();
+  assert.equal(b.reloads(), 0);
+  ls.setItem = set;
+  if (door === "general") (await loadFileReview(b, file)).click();
+  else { b.choose(Promise.resolve(JSON.stringify(file))); await Promise.resolve(); }
+  assert.equal(b.disk.get("apex26.onboardRaces"), "4");
+  b.flushReloads();
+  assert.equal(b.reloads(), 1);
+});
+
 test("LOAD FILE: a settings file previews, then APPLY FILE writes it and reloads", async () => {
   const b = bootImportUI();
   const button = await loadFileReview(b, { format: "apex26-settings-v1", mode: "changes", settings: { audio: { volMusic: 0.2 } } });

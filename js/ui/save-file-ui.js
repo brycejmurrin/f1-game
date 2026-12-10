@@ -67,7 +67,9 @@ function button(ui, cancel) {
       result?.sections ? Object.entries(result.sections).map(([key, value]) => outcome(key, value)) : [outcome(name, result)]);
     const details = (r?.rows || []).map(row => (row.status === "failed" ? "Could not save " : "Skipped ") + (row.key || labels[row.section] || row.section || "file") + " (" + row.reason + ").");
     const summary = parts.concat(details, r?.sections?.settings?.reason).filter(Boolean).join(" ");
-    const reloadNeeded = !!(r?.sections?.settings?.sections?.preferences?.applied || r?.sections?.garage?.applied || r?.sections?.career?.applied);
+    const settings = r?.sections?.settings?.sections;
+    const reloadNeeded = !!(settings?.preferences?.applied || settings?.progress?.applied ||
+      r?.sections?.garage?.applied || r?.sections?.career?.applied);
     const partial = reloadNeeded && !!r?.failed;
     ui.reloadOffer(partial);
     receipt("Restore result: " + (summary || r?.reason || "No changes.") +
