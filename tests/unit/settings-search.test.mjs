@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 // SettingsSearch derives its catalog from the SPEC rows' `search:` tuples (#7923 m17): load SPEC once.
@@ -25,6 +26,7 @@ function boot({ lazy = false } = {}) {
   let complete;
   const ctx = vm.createContext({ document: dom.document, window: {}, Log: { info() {}, warn() {} }, SaveSchemaRegistry: { settingsSpec: SPEC }, GameAudio: { _stub: lazy }, AudioPanel: { _ensure: () => new Promise((r) => { complete = r; }) } });
   vm.runInContext(read("js/ui/settings-search.js") + ";this.Search=SettingsSearch;", ctx, { filename: absSrc("js/ui/settings-search.js") });
+  loadDom(ctx);
   vm.runInContext(read("js/ui/settings-tabs.js") + ";this.Nav=SettingsNav;", ctx, { filename: absSrc("js/ui/settings-tabs.js") });
   const nav = ctx.Nav.create(null, () => {});
   const search = index.querySelector("input"), result = (query) => { search.value = query; search.oninput(); return [...index.querySelectorAll("button")].find((b) => b.dataset.settingResult); };

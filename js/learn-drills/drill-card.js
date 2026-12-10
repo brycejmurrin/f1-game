@@ -44,7 +44,8 @@ const DrillCard = (function () {
     const medal = (RANK[r.medal] || 0) > (RANK[oldMedal] || 0) ? r.medal : oldMedal;
     const row = { best: +best.toFixed(2), medal, n: Math.min(9999, ((old && old.n) | 0) + (again && old ? 0 : 1)) };
     store.set(KEY, { ...all, [key]: row });
-    return { row, improved: hadBest && r.value > old.best };
+    // Compare at the stored precision so a replay of the same score cannot set a new best.
+    return { row, improved: hadBest && row.best > +old.best.toFixed(2) };
   }
 
   /** The best medal saved for any variant of these drills (the LEARN index). */

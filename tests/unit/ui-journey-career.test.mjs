@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
@@ -153,6 +154,53 @@ test("CAREER MODES records slotsOrigin; title Esc never climbs to the hub", () =
   ctx.ui.openSlots("hub"); ctx.ui.close();
   assert.equal(ctx.ui.origin(), "title", "close() resets the origin");
   assert.equal(leave("title"), "title", "after a hub visit, the title's picker still leaves to the title");
+});
+
+test("reselecting the current driver-career team keeps its tile and form mounted", () => {
+  const { body, document } = makeDom();
+  const left = document.createElement("div"), right = document.createElement("div");
+  body.append(left, right);
+  const draft = { flavour: "driver", teamId: "haas" };
+  const stats = { speed: 50, accel: 50, cornering: 50, braking: 50 };
+  const teams = [
+    { id: "haas", name: "Haas", stats, drivers: [{ name: "Driver A" }] },
+    { id: "alpine", name: "Alpine", stats, drivers: [{ name: "Driver B" }] },
+  ];
+  const ctx = vm.createContext({
+    document,
+    Career: { AMBITION: [], salaryFor: () => 30 },
+    Tracks: { SEASON: [] },
+  });
+  for (const file of ["js/ui/dom.js", "js/career/career-setup-ui.js"]) {
+    vm.runInContext(read(file), ctx, { filename: absSrc(file) });
+  }
+  const ui = vm.runInContext("CareerSetupUI", ctx);
+  const setup = {
+    G: { cssCol: () => "red", soundOn: false }, left, right, draft,
+    head: () => document.createElement("h2"), starterTeams: () => teams,
+    teamById: id => teams.find(team => team.id === id), fieldErr: () => null, rebuild,
+  };
+  function rebuild() {
+    for (const pane of [left, right]) {
+      while (pane.firstChild) pane.removeChild(pane.firstChild);
+    }
+    ui.build(setup);
+  }
+  rebuild();
+
+  const tile = left.querySelector('.cr-teamtile[aria-pressed="true"]');
+  const field = right.querySelector("input");
+  tile.focus();
+  tile.click();
+  assert.equal(document.activeElement, tile);
+  assert.ok(left.querySelector('.cr-teamtile[aria-pressed="true"]') === tile, "the pressed tile was kept");
+  assert.ok(right.querySelector("input") === field, "the form was kept");
+
+  left.querySelector('.cr-teamtile[aria-pressed="false"]').click();
+  assert.equal(draft.teamId, "alpine");
+  assert.equal(left.querySelector('.cr-teamtile[aria-pressed="true"]').querySelector(".cr-teamtile-name").textContent,
+    "Alpine");
+  assert.equal(right.querySelector(".cr-seat-who").textContent, "replaces Driver B");
 });
 
 test("NEW CAREER START is gated on name / 3-letter code / number 1–99", () => {

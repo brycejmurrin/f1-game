@@ -288,6 +288,17 @@ test("DrillCard.record keeps {best, medal, n} under learnMedals.v1 only: the bes
   assert.deepEqual({ ...ctx.DrillCard.read(store) }, {}, "a corrupt row reads as empty");
 });
 
+test("DrillCard.record reports a new best only when the saved score increases", () => {
+  const { ctx } = loadCard(), store = memStore();
+  const record = value => ctx.DrillCard.record(store, "aero|classic", { value, medal: null });
+  assert.equal(record(16.043).row.best, 16.04);
+  assert.equal(record(16.043).improved, false, "an equal run must not report NEW BEST");
+  assert.equal(record(16.044).improved, false, "a run that rounds to the same best leaves the record unchanged");
+  const improved = record(16.046);
+  assert.equal(improved.row.best, 16.05);
+  assert.equal(improved.improved, true);
+});
+
 test("the card at 852x393: one column, at most 6 rows, 44 px targets, focus on RETRY, R and Esc keys", () => {
   const { ctx, dom } = loadCard();
   const calls = [];

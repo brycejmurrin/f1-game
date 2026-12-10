@@ -45,12 +45,10 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
 
 No chat prompt. The successor's FIRST act is its rotation record: ONE fenced block on the same issue, the role and
 never an id, which the FULL routine's reaper and `brief.mjs orchestrator` read (`tools/ci/lib/roles.mjs`); until it
-lands, workers still resolve to the predecessor. It writes `triggers: none` there, verifies
-`node tools/ci/brief.mjs orchestrator --assert-current`, and runs `node tools/ci/orch-restore.mjs` to rebuild the
-task list and bus state. Then it disables the predecessor's routines, posts `KIND: ACTIVE` on #8679 under the
-existing cross-host role split, re-creates both standing routines and posts the block again with their IDs.
-The predecessor checks the Board before further coordination writes. A provider lookup failure is insufficient
-evidence to take over. [Routine leadership check](routines.md#both-cycles-start)
+lands, worker messages still resolve to the predecessor. It writes `triggers: none` there and runs
+`node tools/ci/orch-restore.mjs` to rebuild the task list and bus state. It transfers the predecessor's
+standing routines, posts `KIND: HANDOFF` on #8679 for that scope, and records the new trigger IDs.
+Both sessions reconcile affected item ownership before writes. [Routine startup](routines.md#both-cycles-start)
 
 ```orchestrator
 session: session_01ExampleSuccessor
