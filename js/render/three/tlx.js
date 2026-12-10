@@ -2,6 +2,8 @@
 "use strict";
 
 const TLX = (function () {
+// #10505: a recovery reload is the game's, not a player leaving: no in-race "Leave site?" (typeof: sandboxed bodies).
+function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.allowLeave(); }
   const { pumpAnimation, texStandIn, readGlCapture } = TLXUtil;
   // drawDrivingLine's `opts.cols` fallback (F1 GREEN: onPace, lift, brake; DrivingLine.PALETTES).
   const LINE_COLS_F1 = [0.10, 0.95, 0.35, 1.00, 0.72, 0.10, 1.00, 0.12, 0.10];
@@ -1085,7 +1087,7 @@ const TLX = (function () {
         if (typeof _pinnedPipes !== "undefined") _pinnedPipes.clear();   // A·W50: the lost device's pipelines go with it (typeof: sandboxed bodies)
         try {
           if (!document.hidden && _nowMs() - _shownAt < 3000) {   // seen on the way back: reload now, uncounted, nothing latched
-            setTimeout(function () { try { location.reload(); } catch (_) { /* harness */ } }, 300);
+            setTimeout(function () { try { leaveOk(); location.reload(); } catch (_) { /* harness */ } }, 300);
             return;
           }
           if (!document.hidden) {
@@ -1101,14 +1103,14 @@ const TLX = (function () {
             const onVisible = function () {
               if (document.hidden) return;
               document.removeEventListener("visibilitychange", onVisible);
-              try { location.reload(); } catch (_) { /* harness */ }
+              try { leaveOk(); location.reload(); } catch (_) { /* harness */ }
             };
             document.addEventListener("visibilitychange", onVisible);
             return;
           }
           const n = GfxEscalation.nextReloadCount();
           _lossCounted = true;
-          if (n <= 2) setTimeout(function () { try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: nothing to explain on the menu; the menu just cannot explain it */ } try { location.reload(); } catch (_) { /* no location (harness/worker): the latches above still took effect for the next real boot */ } }, 1200);
+          if (n <= 2) setTimeout(function () { try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: nothing to explain on the menu; the menu just cannot explain it */ } try { leaveOk(); location.reload(); } catch (_) { /* no location (harness/worker): the latches above still took effect for the next real boot */ } }, 1200);
           else {
             // Third loss in one tab. GLX's identical 2-cap ends in a frozen
             // frame because GLX has nothing beneath it. AUTO stays on TLX
@@ -1143,7 +1145,7 @@ const TLX = (function () {
             // use (iOS 18.7.2 RC lost every context — model-viewer#5100):
             // from the fourth, stop and say so instead.
             if (n === 3 && !(typeof GfxEscalation !== "undefined" && GfxEscalation.raceEntryActive && GfxEscalation.raceEntryActive())) {
-              setTimeout(function () { try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ } try { location.reload(); } catch (_) { /* harness */ } }, 1200);
+              setTimeout(function () { try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ } try { leaveOk(); location.reload(); } catch (_) { /* harness */ } }, 1200);
             } else if (n === 3) {
               try {
                 if (typeof GfxEscalation !== "undefined" && GfxEscalation.onReloadBudgetExceeded) {
@@ -1186,7 +1188,7 @@ const TLX = (function () {
           const n = GfxEscalation.reloadCount();
           if (n > 2) return;
           if (_lossCounted) try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ }
-          try { location.reload(); } catch (_) { /* same: nothing to reload, and the loss latches already landed */ }
+          try { leaveOk(); location.reload(); } catch (_) { /* same: nothing to reload, and the loss latches already landed */ }
         }, false);
         _createUndo.push(function () { canvas.removeEventListener("webglcontextrestored", onRestored, false); });
       } catch (_) { /* detached/synthetic canvas in a harness: the timer above still covers it */ }
@@ -4832,7 +4834,7 @@ const TLX = (function () {
         if (!toGlx) _latchWebKitGL("first render refused");
         try { localStorage.removeItem("apex26.gfxBackendProbe"); } catch (_) { /* skipClaim still blocks revert */ }
         const n = GfxEscalation.nextReloadCount();
-        if (n <= 2) { try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ } try { location.reload(); } catch (_) { /* harness: the latch steers the next real boot */ } return; }
+        if (n <= 2) { try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ } try { leaveOk(); location.reload(); } catch (_) { /* harness: the latch steers the next real boot */ } return; }
         try {
           recordGfxBudgetExhausted("gfx", new Error("The graphics renderer cannot draw on this device — reload to try again, or pick another RENDERER in settings."));
         } catch (_) { /* shell card absent */ }
@@ -6377,7 +6379,7 @@ const TLX = (function () {
                 _latchWebKitGL("GPU errors in the first " + _presentN + " frames");
                 try { localStorage.setItem("apex26.gfxTlxFail", "WebGPU rejected work in the first " + _presentN + " frames (" + String(_gpuFirstError || "gpu error").slice(0, 160) + ") — AUTO takes three WebGL2"); } catch (_) { /* backendState still carries the reason */ }
                 try { Log.warn("gfx", "TLX: " + _gpuErrors + " GPU error(s) in the first " + _presentN + " frames — reloading on three WebGL2:", _gpuFirstError); } catch (_) { /* no Log in the node VM harness */ }
-                setTimeout(function () { try { location.reload(); } catch (_) { /* harness: the session key still steers the next real boot */ } }, 300);
+                setTimeout(function () { try { leaveOk(); location.reload(); } catch (_) { /* harness: the session key still steers the next real boot */ } }, 300);
               }
             } catch (_) { /* no sessionStorage: cannot persist the AUTO path, so do not reload */ }
           }
