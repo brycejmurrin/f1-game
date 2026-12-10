@@ -216,7 +216,9 @@ const RaceControl = (function () {
       : flagged ? (c.lap || 0) + 1 : (c.lap || 0));
     const done = (c) => (c.retired ? (c.lap || 0) - 1 : lapsAt(c) - 1);
     const ref = fin.length ? fin : run.length ? run : out.filter((c) => !c.dsq);
-    const winDone = ref.length ? Math.max(...ref.map((c) => c.lap || 0)) - 1 : 0;
+    // lapsAt, not c.lap: with the flag out (a DSQ'd sole flag-taker) the running
+    // leader completes one more lap at its flag, and so is the reference (#10304).
+    const winDone = ref.length ? Math.max(...ref.map(lapsAt)) - 1 : 0;
     const cut = Math.floor(0.9 * winDone);
     for (const c of cars) c.classified = !c.dsq && (winDone > 0 ? done(c) >= cut : !c.retired);
     const all = fin.concat(run, out);
@@ -379,8 +381,8 @@ const RaceControl = (function () {
       // rolling in mid-race is neutralised until it eases back to rain, capped
       // at SC_ROLL_S). null = no storm now.
       stormSince: null, stormAtStart: false, stormLastT: 0,
-      // #8171: easing cue waits until the aggregate level leaves the safety car.
-      // wxR is a cue owed once the storm hold has let go.
+      // #8171/#10304: the storm's "SC IN THIS LAP" cue. > 0: cued, the hold's
+      // release time; -1: owed to a SC another holder still carries; 0: none.
       wxR: 0,
       // Last state broadcast to a guest, so only CHANGES are sent. Cleared on a
       // reset, or the next race's first flag looks like a repeat and is never sent.
@@ -404,7 +406,7 @@ const RaceControl = (function () {
     function episode(level) {
       if (level > st.flagPeak) { st.flagPeak = level; st.flagAgeT = 0; }
     }
-    // LEVEL.SC is the level the storm's easing cue (st.wxR) waits to leave.
+    // LEVEL.SC is the level the storm's easing cue (st.wxR) precedes (#10304).
     const SC = LEVEL.SC;
     const savedCaution = port.readCaution();
     let enabled = !(savedCaution === false || savedCaution === 0 || savedCaution === "0");
@@ -726,25 +728,28 @@ const RaceControl = (function () {
       const t = typeof port.raceT === "number" && Number.isFinite(port.raceT) ? port.raceT : 0;
       // A practice rewind (driving-coach restoreWorld) sets raceT back: carry the storm's start with it, or the
       // window measures t - stormSince across the jump and the SC stays out for the rewound span again (R2).
-      if (st.stormSince != null && t < st.stormLastT - 0.5) st.stormSince -= st.stormLastT - t;
+      if (t < st.stormLastT - 0.5) {
+        const b = st.stormLastT - t;
+        if (st.stormSince != null) st.stormSince -= b;
+        if (st.wxR > 0) st.wxR -= b;   // a pending release rides the rewind too
+      }
       st.stormLastT = t;
       const storm = S && S.is(port.raceWeather);
-      // rehold() is the hold rule (#6628): an owned storm hold steps down now.
-      // A hazard or script hold that still carries the SC leaves the level, and
-      // this cue follows that result on the tick the level actually leaves it.
-      let fire = st.wxR && st.caution.level < SC;
+      // #10304: the cue goes out while the SC is still out, BEFORE the level
+      // drops. st.wxR > 0 is the release time of a cued storm hold; -1 is a cue
+      // owed to a SC a hazard or script hold still carries (#8171), paid on the
+      // tick that holder lets the level go. An ease (not known ahead) holds a
+      // carried SC 0.5 s past its cue; a window end (known) is cued 15 s ahead.
+      if (st.wxR < 0 && st.caution.level < SC) wxCue(0);
       if (!storm) {
         if (st.stormSince != null) Log.info("race", "storm eased raceT=" + t.toFixed(1));
         st.stormSince = null;
         if (st.wxHeld) {
-          const b = st.caution.level;
-          st.wxHeld = 0; rehold();
-          fire = st.caution.level < b && st.caution.level < SC;
-          st.wxR = !fire && st.caution.level >= SC ? 1 : 0;
+          if (!(st.wxR > 0) && wxCarries()) wxCue(t + 0.5);
+          if (!(st.wxR > 0) || t >= st.wxR) wxRelease();
         }
+        return;
       }
-      if (fire) { st.wxR = 0; port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); }
-      if (!storm) return;
       if (st.stormSince == null) {
         st.stormSince = t; st.stormAtStart = t < 2;
         st.wxHeld = LEVEL.SC; st.wxR = 0; rehold();
@@ -752,11 +757,19 @@ const RaceControl = (function () {
         port.announce(st.stormAtStart ? "STORM — START BEHIND THE SAFETY CAR" : "STORM — SAFETY CAR DEPLOYED", 3, "warning");
         return;
       }
-      if (st.wxHeld && t - st.stormSince >= (st.stormAtStart ? S.SC_START_S : S.SC_ROLL_S)) {
-        st.wxHeld = 0; rehold();
+      const end = st.stormSince + (st.stormAtStart ? S.SC_START_S : S.SC_ROLL_S);
+      if (st.wxHeld && !(st.wxR > 0) && t >= end - 15 && wxCarries()) wxCue(end);
+      if (st.wxHeld && t >= end) {
+        wxRelease();
         Log.info("race", "storm SC in (visibility window over) raceT=" + t.toFixed(1));
       }
     }
+    // Would letting the storm hold go bring the SC in? rehold()'s step-down
+    // rule for the storm holder: an owned storm SC no script hold carries.
+    const wxCarries = () => st.holdOwned && st.wxHeld >= SC && st.caution.level === SC && st.scriptHeld < SC;
+    function wxCue(r) { st.wxR = r; port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); }
+    // Drop the storm hold. Uncued while another holder keeps the SC: owe the cue (-1).
+    function wxRelease() { const owe = !(st.wxR > 0); st.wxHeld = 0; rehold(); st.wxR = owe && st.caution.level >= SC ? -1 : 0; }
 
     // The one-shot restart request at the end of a red-flag procedure.
     function takeRestart() { const r = st.restartWanted; st.restartWanted = false; return r; }
