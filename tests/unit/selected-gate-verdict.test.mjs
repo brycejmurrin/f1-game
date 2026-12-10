@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { selectedGateVerdict, shardEvidence, plannedSpecs, ranSpecsUnder, recoverLostJunit, evidenceGap, tallyLine, parseTally, tallyUnder, TALLY_TITLE, SELECTED_JOB } from "../../tools/ci/selected-gate-verdict.mjs";
+import { selectedGateVerdict, shardEvidence, plannedSpecs, ranSpecsUnder, executedSpecsUnder, recoverLostJunit, evidenceGap, tallyLine, parseTally, tallyUnder, readJunit, legGaps, TALLY_TITLE, SELECTED_JOB } from "../../tools/ci/selected-gate-verdict.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -205,7 +205,8 @@ test("one matched artifact is extracted flat: started-in/marker.txt names the sh
   fs.writeFileSync(path.join(j, "test-results-36127", "junit.xml"),
     `<testsuites><testsuite><testcase classname="specs/bryce-phone-paint.spec.js" name="t"/></testsuite></testsuites>`);
   const ev = shardEvidence(j, st);
-  assert.deepEqual(ev, { started: ["oversize-bryce-phone-paint"], junit: ["oversize-bryce-phone-paint"] });
+  assert.deepEqual(ev, { started: ["oversize-bryce-phone-paint"], junit: ["oversize-bryce-phone-paint"],
+    legRan: { "oversize-bryce-phone-paint": ["tests/specs/bryce-phone-paint.spec.js"] } });
   const green = selectedGateVerdict({ select: "success", selected: "success", guards: "success", evidence: ev });
   assert.equal(green.ok, true, green.reason);
   // The same flat shard with no testcase is still a dead shard, not a pass.
@@ -339,8 +340,10 @@ test("#5403: on a green matrix every PLANNED spec needs a junit testcase in some
     { name: "oversize-c-2of2", specs: "tests/specs/quali.spec.js", shard: "2/2", circuits: "" },
   ]);
   const planned = plannedSpecs(plan);
-  assert.deepEqual(planned, { specs: ["tests/specs/boot-guard.spec.js", "tests/specs/camera.spec.js", "tests/specs/quali.spec.js"] });
-  const ev = { started: ["selected-1"], junit: ["selected-1"], planned };
+  assert.deepEqual(planned.specs, ["tests/specs/boot-guard.spec.js", "tests/specs/camera.spec.js", "tests/specs/quali.spec.js"]);
+  assert.deepEqual(planned.legs.map((l) => l.name), ["selected-1", "oversize-c-1of2", "oversize-c-2of2"]);
+  const legs = ["selected-1-0", "oversize-c-1of2-1", "oversize-c-2of2-2"];
+  const ev = { started: legs, junit: legs, planned };
   // Before #5403 this was green: selected-1 left a testcase (a), so b and c were invisible.
   const miss = selectedGateVerdict({ ...base, evidence: { ...ev, ran: ["tests/specs/boot-guard.spec.js"] } });
   assert.equal(miss.ok, false);
@@ -466,4 +469,107 @@ test("#7507 member 2: an empty drop count passes on workflow_dispatch only (run 
   assert.equal(selectedGateVerdict({ ...input, event: "workflow_dispatch", selected: "success", evidence: { started: ["a-1"], junit: ["a-1"] } }).ok, false,
     "a dispatch whose selected legs ran still needs a readable count");
   assert.equal(selectedGateVerdict({ ...input, event: "workflow_dispatch", dropped: "?" }).ok, false, "only an EMPTY count is the dispatch shape");
+});
+
+// ---- #9709: every planned leg needs its own evidence; malformed junit is unreadable ----------------------
+const CAM = "tests/specs/camera.spec.js";
+const splitPlan = () => plannedSpecs(JSON.stringify([
+  { name: "oversize-camera-1of2", specs: CAM, shard: "1/2" },
+  { name: "oversize-camera-2of2", specs: CAM, shard: "2/2" },
+]));
+
+test("#9709: missing marker and JUnit on one split leg requires that exact leg's tally", () => {
+  const planned = splitPlan();
+  // Only leg 1/2 left its marker and junit; it names camera, so the union-of-files check alone was satisfied.
+  const ev = { started: ["oversize-camera-1of2-0"], junit: ["oversize-camera-1of2-0"], ran: [CAM], planned,
+    legRan: { "oversize-camera-1of2-0": [CAM] } };
+  assert.equal(evidenceGap(ev), true, "the missing leg is a gap the tally lookup must see");
+  const red = selectedGateVerdict({ ...base, evidence: ev });
+  assert.equal(red.ok, false);
+  assert.equal(red.reason, "selected specs success, but 1 planned leg(s) left no evidence of their own: oversize-camera-2of2 (no run-step marker and no junit) — a sibling leg cannot prove them; re-run, never read it as a pass");
+  const one = job("success", [tallyNote("oversize-camera-1of2-0", 3, [CAM])]);
+  const two = (attempt) => ({ ...job("success", [tallyNote("oversize-camera-2of2-1", 3, [CAM])]), attempt });
+  const judge = (jobs) => selectedGateVerdict({ ...base, evidence: recoverLostJunit(ev, jobs, { planRows: 2, attempt: "2" }).evidence });
+  assert.equal(judge([one]).ok, false, "the sibling's tally does not stand in for leg 2/2");
+  assert.equal(judge([one, two(3)]).ok, false, "a tally from a later attempt does not count");
+  assert.equal(judge([one, two(1)]).ok, true, "a green leg a re-run of failed jobs carried over from attempt 1 still counts");
+  assert.equal(judge([one, two(2), two(2)]).ok, false, "two jobs claiming one leg cancel each other");
+  assert.equal(judge([one, { ...job("success", [tallyNote("not-a-leg-1", 3, [CAM])]), attempt: 2 }]).ok, false, "a tally that names no planned leg is ignored");
+  const ok = judge([one, two(2)]);
+  assert.equal(ok.ok, true, ok.reason);
+  assert.equal(ok.reason, "selected specs passed (the junit of oversize-camera-2of2-1 was lost; each shard's job concluded success and its own tally annotation names its tests, #5802)");
+  // Both legs present: green with no lookup.
+  const both = { ...ev, started: [...ev.started, "oversize-camera-2of2-1"], junit: [...ev.junit, "oversize-camera-2of2-1"],
+    legRan: { ...ev.legRan, "oversize-camera-2of2-1": [CAM] } };
+  assert.equal(evidenceGap(both), false);
+  assert.equal(selectedGateVerdict({ ...base, evidence: both }).ok, true);
+});
+
+test("#9709: a leg whose own junit lacks one of its row's specs is red even when a sibling ran that spec", () => {
+  const planned = plannedSpecs(JSON.stringify([
+    { name: "selected-1", specs: `${SPEC_A} ${SPEC_B}` },
+    { name: "selected-2", specs: SPEC_B },
+  ]));
+  const ev = { started: ["selected-1-0", "selected-2-1"], junit: ["selected-1-0", "selected-2-1"], ran: [SPEC_A, SPEC_B], planned,
+    legRan: { "selected-1-0": [SPEC_A], "selected-2-1": [SPEC_B] } };
+  assert.deepEqual(legGaps(ev), [{ name: "selected-1", why: `no testcase for ${SPEC_B}` }]);
+  assert.equal(selectedGateVerdict({ ...base, evidence: ev }).ok, false);
+  assert.deepEqual(legGaps({ ...ev, legRan: undefined }), [], "a pure caller without per-leg specs keeps the identity check only");
+});
+
+test("#9709: plannedSpecs keeps each row as a leg and fails closed on a nameless or duplicate row", () => {
+  assert.deepEqual(splitPlan().legs, [{ name: "oversize-camera-1of2", specs: [CAM] }, { name: "oversize-camera-2of2", specs: [CAM] }]);
+  assert.equal(plannedSpecs(JSON.stringify([{ specs: CAM }])).error, "a plan row (SHARDS) has no `name`");
+  assert.equal(plannedSpecs(JSON.stringify([{ name: "a", specs: CAM }, { name: "a", specs: SPEC_A }])).error, 'two plan rows (SHARDS) share the name "a"');
+});
+
+test("#9709: a cut-off testcase tag is unreadable evidence, never a counted testcase", () => {
+  const cut = `<testsuites><testsuite><testcase classname="specs/camera.spec.js" name="t"`;
+  const cutBody = `<testsuites><testsuite><testcase classname="specs/camera.spec.js" name="t"><system-out>x`;
+  const noRoot = `<testsuites><testsuite><testcase classname="specs/camera.spec.js" name="t"/></testsuite>`;
+  for (const xml of [cut, cutBody, noRoot]) assert.deepEqual(readJunit(xml), { readable: false, tests: 0, specs: [], executed: [] }, xml);
+  assert.deepEqual(readJunit(`<testsuites><testsuite><testcase classname="specs/camera.spec.js" name="t"/></testsuite></testsuites>\n`),
+    { readable: true, tests: 1, specs: [CAM], executed: [CAM] }, "a complete testcase is the positive control");
+  assert.equal(readJunit(`<?xml version="1.0"?>\n<testsuites><testsuite><testcase classname="specs/camera.spec.js" name="t"><system-out><![CDATA[log: <testcase oops]]></system-out></testcase></testsuite></testsuites>`).tests, 1,
+    "a logged '<testcase' inside CDATA is text, not a cut-off tag");
+  const dir = mkTmpDir("sel-cut-");
+  try {
+    const j = path.join(dir, "junit-in"), st = path.join(dir, "started-in");
+    const leg = path.join(j, "spec-timings-junit-selected-selected-1-0", "test-results-1");
+    fs.mkdirSync(leg, { recursive: true });
+    fs.mkdirSync(path.join(st, "selected-started-selected-1-0"), { recursive: true });
+    fs.writeFileSync(path.join(leg, "junit.xml"), cut);
+    const ev = { ...shardEvidence(j, st), ran: ranSpecsUnder(j), planned: plannedSpecs(JSON.stringify([{ name: "selected-1", specs: CAM }])) };
+    assert.deepEqual(ev.unreadable, ["selected-1-0"]);
+    assert.deepEqual(ev.junit, []);
+    assert.deepEqual(ev.ran, [], "the cut-off tag names no spec as run");
+    const v = selectedGateVerdict({ ...base, evidence: ev });
+    assert.equal(v.ok, false);
+    assert.equal(v.reason, "selected specs success, but the junit of shard(s) selected-1-0 is malformed (a testcase or the testsuites root never closed) — unreadable evidence is not a pass; re-run the job");
+    // The shard's own tally reads the same file strictly (0 tests), and a forged good tally cannot clear a broken upload.
+    assert.deepEqual(tallyUnder(path.dirname(leg)), { tests: 0, specs: [] });
+    const r = recoverLostJunit(ev, [{ ...job("success", [tallyNote("selected-1-0", 2, [CAM])]), attempt: 1 }], { planRows: 1, attempt: "1" });
+    assert.deepEqual(r.recovered, []);
+    assert.equal(selectedGateVerdict({ ...base, evidence: r.evidence }).ok, false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("#9709: a skip-only spec is collection, not execution: named in a warning, verdict unchanged until the CI owner decides", () => {
+  const dir = mkTmpDir("sel-skip-");
+  try {
+    const j = path.join(dir, "junit-in", "spec-timings-junit-selected-selected-1-0", "test-results-1");
+    fs.mkdirSync(j, { recursive: true });
+    fs.writeFileSync(path.join(j, "junit.xml"),
+      `<testsuites><testsuite><testcase classname="specs/boot-guard.spec.js" name="t"/><testcase classname="specs/camera.spec.js" name="u"><skipped/></testcase></testsuite></testsuites>`);
+    const root = path.join(dir, "junit-in");
+    assert.deepEqual(executedSpecsUnder(root), [SPEC_A]);
+    const ran = ranSpecsUnder(root);
+    const ev = { started: ["selected-1-0"], junit: ["selected-1-0"], ran, collected: ran, executed: executedSpecsUnder(root),
+      planned: plannedSpecs(JSON.stringify([{ name: "selected-1", specs: `${SPEC_A} ${CAM}` }])) };
+    const v = selectedGateVerdict({ ...base, evidence: ev });
+    assert.equal(v.ok, true, v.reason);
+    assert.equal(v.warn, `1 planned spec(s) ran only skipped testcases (collected, no test body executed): ${CAM}`);
+    const allRan = selectedGateVerdict({ ...base, evidence: { ...ev, executed: [SPEC_A, CAM] } });
+    assert.equal(allRan.warn, undefined);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

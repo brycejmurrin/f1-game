@@ -24,14 +24,68 @@
  * annotation (check-run annotations of this run attempt's jobs, GITHUB_TOKEN). Only a green job with EXACTLY one tally
  * of at least one testcase stands in for its junit (recoverLostJunit); a tally of 0 tests is the shard that ran
  * nothing (#5334) and stays red, as does a shard with no tally, two tallies, or a job that did not succeed.
+ *
+ * EVERY PLANNED LEG, READ STRICTLY (#9709). The plan is checked per row, not as a union of files, so one leg of a split
+ * spec cannot vouch for its sibling; a tally stands in only for the leg it names, from a job of this attempt, claimed
+ * by one job. A junit with a cut-off testcase is unreadable, never a counted testcase. A planned spec whose testcases
+ * were all skipped passes with a warning: the skip-only policy waits on the CI owner.
  */
 import { ghApiText } from "../lib/gh-cli.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { failedSpecsUnder, unattributedFailuresFrom, testcaseCount, testedSpecsFrom } from "./junit-failed.mjs";
+import { failedSpecsUnder, unattributedFailuresFrom } from "./junit-failed.mjs";
+import { testcases, isSpecFile } from "../lib/junit.mjs";
 
 const JUNIT_PREFIX = "spec-timings-junit-selected-";
+
+/** ONE STRICT READ OF A JUNIT FILE (#9709). Only complete `<testcase>` elements count, and a file with an opening tag
+ *  that never closed (an upload cut off mid-write), or a `<testsuites>` root with no close, is unreadable: it proves
+ *  nothing, so it counts no testcase and names no spec. `executed` holds the specs with at least one case that was not
+ *  skipped (collection evidence vs execution evidence; the verdict only warns on a skip-only spec, see judgeSpecs). Pure. */
+export function readJunit(xml) {
+  // CDATA (Playwright's <system-out> logs) is text: a logged "<testcase" inside it is not a tag. An unclosed CDATA is
+  // left in place, and the missing root close below marks that cut-off file unreadable.
+  const s = String(xml || "").replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
+  const opened = (s.match(/<testcase\b/g) || []).length;
+  const cases = [...testcases(s)];
+  const malformed = cases.length !== opened || cases.some((c) => /<testcase\b/.test(c.body))
+    || (/<testsuites\b/.test(s) && !/<\/testsuites>\s*$/.test(s));
+  if (malformed) return { readable: false, tests: 0, specs: [], executed: [] };
+  const specs = new Set(), executed = new Set();
+  for (const c of cases) {
+    if (!isSpecFile(c.spec)) continue;
+    specs.add(c.spec);
+    if (!c.skipped) executed.add(c.spec);
+  }
+  return { readable: true, tests: cases.length, specs: [...specs].sort(), executed: [...executed].sort() };
+}
+
+/** Every junit.xml under `root` (any depth), read strictly. */
+function readJunitTree(root) {
+  const out = [];
+  const stack = root ? [root] : [];
+  while (stack.length) {
+    const d = stack.pop();
+    let ents = [];
+    try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
+    for (const e of ents) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) stack.push(f);
+      else if (e.name === "junit.xml") out.push(readJunit(fs.readFileSync(f, "utf8")));
+    }
+  }
+  return out;
+}
+
+/** A shard id (an artifact suffix `<matrix.name>-<job-index>`, a flat marker's `<matrix.name>`, or a tally's leg) to
+ *  the plan row name it belongs to; null when it names no planned leg. The exact name wins over the stripped one. */
+export function planLegOf(id, names) {
+  const s = String(id || "");
+  if (names.has(s)) return s;
+  const bare = s.replace(/-\d+$/, "");
+  return bare !== s && names.has(bare) ? bare : null;
+}
 /** The shard tally annotation's title (one per selected job, written by its last step from its own junit). */
 export const TALLY_TITLE = "apex-selected-tally";
 /** The `selected` matrix job's name; its jobs are "<this> (<matrix values>)", prefixed "<caller> / " when called. */
@@ -56,30 +110,27 @@ export function shardEvidence(junitIn, startedIn) {
   }
   const junitDirs = names(junitIn, JUNIT_PREFIX).map((shard) => [shard, path.join(junitIn, JUNIT_PREFIX + shard)]);
   if (junitDirs.length === 0 && flatShard) junitDirs.push([flatShard, junitIn]);
-  const junit = [];
+  const junit = [], unreadable = [];
+  /** @type {Record<string, string[]>} each shard's own tested specs (any outcome), for the per-leg check (#9709) */
+  const legRan = {};
   for (const [shard, dir] of junitDirs) {
-    const stack = [dir];
-    let cases = 0;
-    while (stack.length) {
-      const d = stack.pop();
-      let ents = [];
-      try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
-      for (const e of ents) {
-        const f = path.join(d, e.name);
-        if (e.isDirectory()) stack.push(f);
-        else if (e.name === "junit.xml") cases += testcaseCount(fs.readFileSync(f, "utf8"));
-      }
-    }
-    if (cases > 0) junit.push(shard);
+    const files = readJunitTree(dir);
+    // A shard with ANY unreadable junit is unreadable as a whole: its readable siblings cannot say what the cut-off
+    // file held, and a lost-upload tally may not stand in for evidence that arrived broken.
+    if (files.some((r) => !r.readable)) { unreadable.push(shard); continue; }
+    if (files.reduce((n, r) => n + r.tests, 0) > 0) junit.push(shard);
+    legRan[shard] = [...new Set(files.flatMap((r) => r.specs))].sort();
   }
-  return { started, junit };
+  return unreadable.length ? { started, junit, unreadable: unreadable.sort(), legRan } : { started, junit, legRan };
 }
 
 /** The specs the select job PLANNED: the union of every `shards` row's space-separated `specs`. `null` when no plan
  *  was handed in (pure callers, an older workflow); `{ error }` when one was handed in and cannot be read, which the
  *  verdict fails closed on rather than reading as "nothing planned" (#5403).
  *  The selector excludes roster specs that collect zero tests for a scoped circuit.
- *  Every file that remains in the plan needs evidence, including in circuit-scoped rows. */
+ *  Every file that remains in the plan needs evidence, including in circuit-scoped rows.
+ *  `legs` keeps each row apart (#9709): a split spec (`--shard 1/2`, `2/2`) is one file in the union but two legs, and
+ *  each leg needs its own evidence, so a sibling leg naming the same file cannot stand in for a leg that left nothing. */
 export function plannedSpecs(shardsJson) {
   const raw = String(shardsJson ?? "").trim();
   if (!raw) return null;
@@ -87,43 +138,72 @@ export function plannedSpecs(shardsJson) {
   try { rows = JSON.parse(raw); } catch (e) { return { error: `the plan (SHARDS) is not JSON: ${e.message}` }; }
   if (!Array.isArray(rows)) return { error: "the plan (SHARDS) is not a list of shard rows" };
   const out = new Set();
+  const legs = [];
   for (const r of rows) {
     if (!r || typeof r.specs !== "string") return { error: "a plan row (SHARDS) has no `specs` string" };
-    for (const s of r.specs.split(/\s+/)) if (s) out.add(s.replace(/^\.\//, ""));
+    if (typeof r.name !== "string" || !r.name) return { error: "a plan row (SHARDS) has no `name`" };
+    if (legs.some((l) => l.name === r.name)) return { error: `two plan rows (SHARDS) share the name ${JSON.stringify(r.name)}` };
+    const specs = [];
+    for (const s of r.specs.split(/\s+/)) if (s) { const x = s.replace(/^\.\//, ""); out.add(x); specs.push(x); }
+    legs.push({ name: r.name, specs: [...new Set(specs)].sort() });
   }
-  return { specs: [...out].sort() };
+  return { specs: [...out].sort(), legs };
 }
 
-/** Every spec with at least one <testcase> in any junit.xml under `root` (all shards, any layout). */
+/** Every spec with at least one complete <testcase> in any READABLE junit.xml under `root` (all shards, any layout). */
 export function ranSpecsUnder(root) {
-  const out = new Set();
-  const stack = root ? [root] : [];
-  while (stack.length) {
-    const d = stack.pop();
-    let ents = [];
-    try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
-    for (const e of ents) {
-      const f = path.join(d, e.name);
-      if (e.isDirectory()) stack.push(f);
-      else if (e.name === "junit.xml") for (const s of testedSpecsFrom(fs.readFileSync(f, "utf8"))) out.add(s);
-    }
-  }
-  return [...out].sort();
+  return [...new Set(readJunitTree(root).flatMap((r) => r.specs))].sort();
 }
 
-/** A shard's own tally from its reporter folders (root/test-results-N/junit.xml): testcases and tested specs. */
+/** Specs with at least one complete, non-skipped <testcase> in any readable junit.xml under `root`. */
+export function executedSpecsUnder(root) {
+  return [...new Set(readJunitTree(root).flatMap((r) => r.executed))].sort();
+}
+
+/** A shard's own tally from its reporter folders (root/test-results-N/junit.xml): testcases and tested specs. A cut-off
+ *  junit makes the tally 0 tests (#9709): the shard's own word cannot be stronger than the verdict's read of the file. */
 export function tallyUnder(root) {
-  let tests = 0;
-  const specs = new Set();
   let dirs = [];
   try { dirs = fs.readdirSync(root).filter((d) => d.startsWith("test-results-")); } catch { /* none */ }
+  const reads = [];
   for (const d of dirs) {
     let xml = "";
     try { xml = fs.readFileSync(path.join(root, d, "junit.xml"), "utf8"); } catch { continue; }
-    tests += testcaseCount(xml);
-    for (const s of testedSpecsFrom(xml)) specs.add(s);
+    reads.push(readJunit(xml));
   }
-  return { tests, specs: [...specs].sort() };
+  if (reads.some((r) => !r.readable)) return { tests: 0, specs: [] };
+  return { tests: reads.reduce((n, r) => n + r.tests, 0), specs: [...new Set(reads.flatMap((r) => r.specs))].sort() };
+}
+
+/** The planned legs (#9709) with no evidence of their own: no started marker, no junit with a testcase, or a junit that
+ *  does not name every spec of that row. `ev.legRan` (per-shard tested specs) is optional for pure callers; without it
+ *  only marker + junit identity is checked. Returns [{ name, why }]. Pure. */
+export function legGaps(ev) {
+  const legs = ev?.planned?.legs;
+  if (!Array.isArray(legs) || ev.planned.error) return [];
+  const names = new Set(legs.map((l) => l.name));
+  const started = new Set(), junit = new Set();
+  /** @type {Map<string, Set<string>>} */
+  const ran = new Map();
+  for (const id of ev.started || []) { const n = planLegOf(id, names); if (n) started.add(n); }
+  for (const id of ev.junit || []) { const n = planLegOf(id, names); if (n) junit.add(n); }
+  for (const [id, specs] of Object.entries(ev.legRan || {})) {
+    const n = planLegOf(id, names);
+    if (!n) continue;
+    if (!ran.has(n)) ran.set(n, new Set());
+    for (const s of specs) ran.get(n).add(s);
+  }
+  const out = [];
+  for (const l of legs) {
+    if (!started.has(l.name) && !junit.has(l.name)) out.push({ name: l.name, why: "no run-step marker and no junit" });
+    else if (!started.has(l.name)) out.push({ name: l.name, why: "no run-step marker" });
+    else if (!junit.has(l.name)) out.push({ name: l.name, why: "no junit with a testcase" });
+    else if (ev.legRan) {
+      const miss = l.specs.filter((s) => !ran.get(l.name)?.has(s));
+      if (miss.length) out.push({ name: l.name, why: `no testcase for ${miss.join(", ")}` });
+    }
+  }
+  return out;
 }
 
 /** The workflow command a shard prints: `::notice title=apex-selected-tally::{json}` (% CR LF escaped). Pure. */
@@ -148,7 +228,8 @@ export function evidenceGap(ev) {
   if (ev.downloadFailed || ev.started.length === 0 || ev.started.some((n) => !ev.junit.includes(n))) return true;
   if (ev.planned && !ev.planned.error) {
     const ran = new Set(ev.ran || []);
-    return (ev.planned.specs || []).some((x) => !ran.has(x));
+    if ((ev.planned.specs || []).some((x) => !ran.has(x))) return true;
+    return legGaps(ev).length > 0;
   }
   return false;
 }
@@ -163,29 +244,50 @@ export function evidenceGap(ev) {
  * on the result, so a zero-test shard (its tally says 0), an untallied one and a missing planned spec stay red.
  * @returns {{ evidence: object, recovered: string[], zero: string[] }}
  */
-export function recoverLostJunit(ev, jobs, { planRows = null } = {}) {
+export function recoverLostJunit(ev, jobs, { planRows = null, attempt = null } = {}) {
   if (!ev || !Array.isArray(jobs)) return { evidence: ev, recovered: [], zero: [] };
-  const shardJobs = jobs.filter((j) => String(j?.name || "").includes(SELECTED_JOB));
-  const usable = new Map();
+  // BOUND TO THE EXACT JOB AND ATTEMPT (#9709). The jobs come from THIS attempt's listing (liveShardJobs); a "re-run
+  // failed jobs" attempt carries its green legs over from an earlier attempt, so a record of this attempt or an earlier
+  // one counts and one from a later attempt never does. When the plan's legs are known a tally must name a planned leg,
+  // claimed by exactly ONE job: two jobs claiming one leg cancel each other, so a sibling never stands in for it.
+  const shardJobs = jobs.filter((j) => String(j?.name || "").includes(SELECTED_JOB)
+    && (attempt == null || j.attempt == null || Number(j.attempt) <= Number(attempt)));
+  const legs = ev.planned && !ev.planned.error && Array.isArray(ev.planned.legs) ? ev.planned.legs : null;
+  const names = legs ? new Set(legs.map((l) => l.name)) : null;
+  const keyOf = (leg) => (names ? planLegOf(leg, names) : leg);
+  const usable = new Map(), claims = new Map();
   const zero = [];
   for (const j of shardJobs) {
     const tallies = (j.notes || []).filter((n) => n && n.title === TALLY_TITLE).map((n) => parseTally(n.message));
     if (j.conclusion !== "success" || tallies.length !== 1 || !tallies[0]) continue;
     const t = tallies[0];
-    if (t.tests > 0 && t.specs.length > 0) usable.set(t.leg, t);
+    const key = keyOf(t.leg);
+    if (!key) continue;
+    claims.set(key, (claims.get(key) || 0) + 1);
+    if (t.tests > 0 && t.specs.length > 0) usable.set(key, t);
     else zero.push(t.leg);
   }
+  for (const [key, n] of claims) if (n > 1) usable.delete(key);
+  // A shard whose junit ARRIVED but is unreadable is not a lost upload: its own tally (read from the same file) never
+  // stands in for it.
+  const broken = new Set((ev.unreadable || []).map((id) => keyOf(id)).filter(Boolean));
+  for (const key of broken) usable.delete(key);
   const all = Number.isInteger(planRows) && planRows > 0 && shardJobs.length === planRows && usable.size === planRows;
   if (ev.downloadFailed && !all) return { evidence: ev, recovered: [], zero };
   const started = new Set(ev.started), junit = new Set(ev.junit), ran = new Set(ev.ran || []);
+  const legRan = ev.legRan ? { ...ev.legRan } : null;
   const recovered = [];
-  for (const [leg, t] of usable) {
-    if (!junit.has(leg) || !started.has(leg) || t.specs.some((x) => !ran.has(x))) recovered.push(leg);
+  for (const [, t] of usable) {
+    const leg = t.leg;
+    const lacks = legRan ? t.specs.some((x) => !(legRan[leg] || []).includes(x)) : t.specs.some((x) => !ran.has(x));
+    if (!junit.has(leg) || !started.has(leg) || lacks) recovered.push(leg);
     started.add(leg); junit.add(leg);
     for (const x of t.specs) ran.add(x);
+    if (legRan) legRan[leg] = [...new Set([...(legRan[leg] || []), ...t.specs])].sort();
   }
   return {
-    evidence: { ...ev, downloadFailed: false, started: [...started].sort(), junit: [...junit].sort(), ran: [...ran].sort(), recovered: recovered.sort() },
+    evidence: { ...ev, downloadFailed: false, started: [...started].sort(), junit: [...junit].sort(), ran: [...ran].sort(),
+      ...(legRan ? { legRan } : {}), recovered: recovered.sort() },
     recovered: recovered.sort(), zero,
   };
 }
@@ -213,6 +315,17 @@ export function selectedGateVerdict(input) {
   // Groups the runner fan-out left out (every spec in the group over budget): never silent, never a verdict of their own.
   const groups = String(input.unrepresented || "").trim().split(/\s+/).filter(Boolean);
   if (groups.length) v.reason += ` — not run on this PR: ${groups.join(", ")}, nightly rota covers them`;
+  // COLLECTION IS NOT EXECUTION (#9709): a planned spec whose every readable testcase was skipped proved no test body.
+  // The policy for intentionally skipped tests is the CI owner's call, so this names them and never changes the verdict.
+  const ev = input.evidence;
+  if (v.ok && String(input.selected || "") === "success" && ev?.planned?.specs && Array.isArray(ev.collected) && Array.isArray(ev.executed)) {
+    const collected = new Set(ev.collected), exec = new Set(ev.executed);
+    const skipOnly = ev.planned.specs.filter((s) => collected.has(s) && !exec.has(s));
+    if (skipOnly.length) {
+      const w = `${skipOnly.length} planned spec(s) ran only skipped testcases (collected, no test body executed): ${skipOnly.slice(0, 8).join(", ")}${skipOnly.length > 8 ? ` (+${skipOnly.length - 8} more)` : ""}`;
+      v.warn = v.warn ? `${v.warn}; ${w}` : w;
+    }
+  }
   return v;
 }
 function selectedGateVerdictCore(input) {
@@ -261,6 +374,10 @@ function judgeSpecs(input) {
       if (ev.downloadFailed) {
         return { ok: false, reason: "selected specs success, but the shard junit could not be read (artifact download failed) — a green without execution evidence is not a pass; re-run this job", infraRetry: false, failedSpecs };
       }
+      // MALFORMED IS UNREADABLE (#9709): a cut-off testcase tag once counted as a testcase and named its spec as run.
+      if (ev.unreadable?.length) {
+        return { ok: false, reason: `selected specs success, but the junit of shard(s) ${ev.unreadable.join(", ")} is malformed (a testcase or the testsuites root never closed) — unreadable evidence is not a pass; re-run the job`, infraRetry: false, failedSpecs };
+      }
       const empty = ev.started.filter((n) => !ev.junit.includes(n));
       if (empty.length > 0) {
         return { ok: false, reason: `selected specs success, but shard(s) ${empty.join(", ")} reached the run step and left no junit with a testcase — they ran zero tests (or lost the upload); re-run the failed evidence, never read it as a pass`, infraRetry: false, failedSpecs };
@@ -280,6 +397,13 @@ function judgeSpecs(input) {
         if (missing.length > 0) {
           const shown = missing.slice(0, 8).join(", ") + (missing.length > 8 ? ` (+${missing.length - 8} more)` : "");
           return { ok: false, reason: `selected specs success, but ${missing.length} planned spec(s) left no junit testcase in any shard: ${shown} — they did not run (or their upload was lost); re-run, never read it as a pass`, infraRetry: false, failedSpecs };
+        }
+        // EVERY PLANNED LEG, NOT THE UNION (#9709): a split spec's 1/2 leg named the file, so its 2/2 leg could
+        // leave no marker and no junit and still pass. Each row needs its own evidence (or its own tally, #5802).
+        const gaps = legGaps(ev);
+        if (gaps.length > 0) {
+          const shown = gaps.slice(0, 6).map((g) => `${g.name} (${g.why})`).join("; ") + (gaps.length > 6 ? ` (+${gaps.length - 6} more)` : "");
+          return { ok: false, reason: `selected specs success, but ${gaps.length} planned leg(s) left no evidence of their own: ${shown} — a sibling leg cannot prove them; re-run, never read it as a pass`, infraRetry: false, failedSpecs };
         }
       }
     }
@@ -435,7 +559,7 @@ function liveShardJobs(env = process.env) {
   for (const j of jobs) {
     if (!String(j?.name || "").includes(SELECTED_JOB)) continue;
     const notes = j.conclusion === "success" ? parseJson(gh([`repos/${repo}/check-runs/${j.id}/annotations?per_page=100`])) : [];
-    out.push({ name: j.name, conclusion: j.conclusion, notes: Array.isArray(notes) ? notes : null });
+    out.push({ name: j.name, conclusion: j.conclusion, attempt: j.run_attempt ?? null, notes: Array.isArray(notes) ? notes : null });
   }
   return out;
 }
@@ -466,12 +590,13 @@ function main(argv = process.argv.slice(2)) {
     // error has no classname) — both are a red.
     failedSpecs = [...failedSpecsUnder(junitRoot), ...failedSpecsUnder(junitRoot, unattributedFailuresFrom)];
   }
+  const ran = ranSpecsUnder(junitIn);
   let evidence = { ...shardEvidence(junitIn, startedIn), downloadFailed: process.env.DOWNLOAD_FAILED === "true",
-    planned: plannedSpecs(process.env.SHARDS), ran: ranSpecsUnder(junitIn) };
+    planned: plannedSpecs(process.env.SHARDS), ran, collected: ran, executed: executedSpecsUnder(junitIn) };
   // SHARD_TALLIES=1 is set by ci.yml's verdict step only: a local or unit-test run never calls the API.
   if (process.env.SHARD_TALLIES === "1" && process.env.SELECTED === "success" && evidenceGap(evidence)) {
     const jobs = liveShardJobs();
-    const r = recoverLostJunit(evidence, jobs, { planRows: planRowCount(process.env.SHARDS) });
+    const r = recoverLostJunit(evidence, jobs, { planRows: planRowCount(process.env.SHARDS), attempt: process.env.GITHUB_RUN_ATTEMPT || "1" });
     console.log(jobs ? `shard tallies: ${jobs.length} selected job(s); recovered ${r.recovered.join(", ") || "none"}${r.zero.length ? `; ran nothing by their own tally: ${r.zero.join(", ")}` : ""}` : "shard tallies: the jobs/annotations lookup failed; nothing recovered");
     evidence = r.evidence;
   }
