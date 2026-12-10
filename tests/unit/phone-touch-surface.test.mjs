@@ -58,6 +58,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { cssRules, decl, declares, rulesFor, ruleFor } from "../helpers/css-rules.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 
@@ -1183,6 +1184,7 @@ function boot() {
   const sb = { document: dom.document, Date };
   sb.window = sb;
   vm.createContext(sb);
+  loadDom(sb);
   vm.runInContext(read("js/ui/setting-row.js"), sb, { filename: absSrc("js/ui/setting-row.js") });
   const R = vm.runInContext("SettingRow", sb);
   let v = "normal";
