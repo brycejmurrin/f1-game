@@ -2,6 +2,7 @@
  * tile, and the results order the mode scores (js/race/last-out.js rank through its GameModes `order` slot,
  * asked by js/ui/results-sheet.js buildResults).
  * The row runs in the game VM (the real game.js and sheet on an inert DOM); the order is pure.
+ * m3: the HUD countdown box and last-place tint (js/ui/hud-readouts.js, css/hud.css), at the end of this file.
  * Run: node --test tests/unit/last-out-format-row.test.mjs */
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -12,6 +13,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedDom } from "../helpers/seed-dom.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const src = readFileSync(new URL("../../js/race/last-out.js", import.meta.url), "utf8");
 function load() {
@@ -206,4 +208,139 @@ test("VM: the row and tile hide where LAST OUT never applies", () => {
   g.made.RaceSettings.setNetRoom(true);
   try { G.openRaceSettings("select"); assert.deepEqual(hidden(), [true, true], "VS FRIEND room"); }
   finally { g.made.RaceSettings.setNetRoom(false); }
+});
+
+/* m3 (#6884 LO3): the HUD countdown and the last-place tint. The real GameHud on the mini-dom with the real
+ * LastOut run, armed through LastOut.start as startRace arms it (js/ui/hud-readouts.js lastOutChip). Done-when:
+ * the readout shows only in LAST OUT and the tint only while the player is last. */
+const hudSrc = (p) => readFileSync(absSrc(p), "utf8").replace(/^const\b/gm, "var");
+const ctx2d = () => new Proxy({}, { get: () => () => {}, set: () => true });
+
+function bootHud({ lastOut = true } = {}) {
+  const dom = makeDom();
+  const rawCreate = dom.document.createElement;
+  dom.document.createElement = (tag) => {
+    const el = rawCreate(tag);
+    if (String(tag).toLowerCase() === "canvas") el.getContext = ctx2d;
+    return el;
+  };
+  const sb = {
+    Math, console, Object, Array, Number, String, JSON, Map, Set, WeakMap, WeakSet, RegExp, Date, parseFloat, parseInt, isFinite, Infinity,
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    document: dom.document, innerWidth: 852, innerHeight: 393, devicePixelRatio: 3,
+    M4: { clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)) },
+    PhysicsConsts: { IDLE_RPM: 5000, MAX_RPM: 15000 },
+    Ghost: { hasGhost: () => false, timeAt: () => null, at: () => null },
+    GhostShare: { hasGuest: () => false, timeAt: () => null, at: () => null },
+    TrackMaps: { drsZones: () => [], sectorColors: () => ["#ffd700", "#c0c0c0", "#cd9b5a"], drawStartFinish() {}, drawCarMarker() {} },
+    GameModes: { defineResults() {} },
+    RealRace: { watching: () => false },
+    setTimeout: () => 1, clearTimeout: () => {}, performance: { now: () => 1000 },
+  };
+  sb.window = sb;
+  for (const f of ["js/ui/live-region.js", "js/ui/hud-minimap.js", "js/ui/hud-radio-lane.js", "js/race/race-control.js",
+    "js/ui/hud-readouts.js", "js/ui/hud-fit.js", "js/ui/hud.js", "js/race/last-out.js"]) {
+    loadDom(sb);
+    vm.runInNewContext(hudSrc(f), sb, { filename: absSrc(f) });
+  }
+  const $ = (id) => dom.byId(id);
+  const minimap = $("minimap");
+  minimap.getContext = ctx2d;
+  const els = {
+    pos: $("hud-pos"), lap: $("hud-lap"), time: $("hud-time"), best: $("hud-best"),
+    speed: $("hud-speed-n"), energy: $("hud-energy-fill"), ot: $("hud-ot"), aero: $("hud-aero"),
+    gapA: $("hud-gap-ahead"), gapB: $("hud-gap-behind"), hudSectors: $("hud-sectors"),
+    flag: $("hud-flag"), minimap, gear: $("hud-gear"), rpmFill: $("hud-rpm-fill"), tach: $("hud-tach"),
+    announceLive: $("announce-live"),
+  };
+  const car = (code, prog) => ({
+    team: { id: "t-" + code, color: [1, 0, 0] }, code, rank: 1, lap: 1, lapTime: 12, best: Infinity,
+    speed: 50, energy: 0.5, gear: 3, rpm: 5000, boostOn: false,
+    otT: 0, otArmed: false, otE: 0, otEarned: false, aeroX: 0, xArmed: false, s: prog, prog, retired: false,
+  });
+  const player = car("YOU", 500);
+  const rivals = ["AAA", "BBB", "CCC"].map((c, i) => car(c, 400 - i * 100));   // CCC is last at 200
+  const cars = [player, ...rivals];
+  let caution = 0;
+  const G = {
+    els, player, cars, ranked: cars, timeTrial: false, state: "race",
+    lapsTarget: 5, track: { map: [[0, 0], [1, 1]], total: 1000, def: {} },
+    sectorLast: [null, null, null], sectorBests: [Infinity, Infinity, Infinity], fieldSectorBests: [Infinity, Infinity, Infinity],
+    aeroZones: [{}], ttRecord: Infinity,
+    fmtTime: (t) => "m" + t.toFixed(3), dashKph: (v) => v * 3.6, vTop: () => 90, otEnabled: () => true, cssCol: () => "#f00",
+    // LAST OUT's gate (LastOut.on) and its run's port.
+    lastOut, flow: "gp", session: "race", duel: false, practice: false, netPlay: { active: () => false },
+    cautionLevel: () => caution, retireCar: (c) => { c.retired = true; },
+  };
+  const hud = sb.GameHud.create(G);
+  sb.LastOut.start(G, cars, player);
+  return { sb, dom, G, hud, player, rivals, tick: () => hud.updateHud(true) };
+}
+
+const chip = (dom) => {
+  if (!dom.has("hud-lastout")) return null;
+  const box = dom.byId("hud-lastout"), sib = box.parentNode.children, delta = dom.byId("hud-delta");
+  return { hidden: !!box.hidden, last: "last" in box.dataset, n: dom.byId("hud-lastout-n").textContent,
+    label: box.getAttribute("aria-label"), before: box.parentNode === delta.parentNode && sib.indexOf(box) === sib.indexOf(delta) - 1 };
+};
+
+test("a standard race never builds the LAST OUT box", () => {
+  const h = bootHud({ lastOut: false });
+  h.tick(); h.tick();
+  assert.equal(h.sb.LastOut.run, null, "LastOut.start arms no run with the format off");
+  assert.equal(chip(h.dom), null, "no #hud-lastout in a standard race");
+});
+
+test("LAST OUT shows the countdown after DELTA; it counts down and hides once the race is decided", () => {
+  const h = bootHud();
+  h.tick();
+  assert.deepEqual(chip(h.dom), { hidden: false, last: false, n: "40", label: "Next elimination in 40 seconds", before: true });
+  h.sb.LastOut.tick(12.5);
+  h.tick();
+  assert.equal(chip(h.dom).n, "28", "whole seconds, rounded up");
+  // Turning the format off mid-session (a stale run, the next race not yet started) hides it.
+  h.G.lastOut = false; h.tick();
+  assert.equal(chip(h.dom).hidden, true, "outside LAST OUT the box hides");
+  h.G.lastOut = true; h.tick();
+  assert.equal(chip(h.dom).hidden, false);
+  // Three eliminations leave one car: the run is done and the box goes.
+  for (let i = 0; i < 3; i++) h.sb.LastOut.tick(40);
+  assert.equal(h.sb.LastOut.run.done, true);
+  h.tick();
+  assert.equal(chip(h.dom).hidden, true, "a decided race hides the countdown");
+});
+
+test("the tint marks the player only while the player is last", () => {
+  const h = bootHud();
+  h.tick();
+  assert.equal(chip(h.dom).last, false, "P1 is not tinted");
+  h.player.prog = 100; h.player.s = 100;   // drop to the back of the running field
+  h.tick();
+  assert.deepEqual(chip(h.dom), { hidden: false, last: true, n: "40", label: "Next elimination in 40 seconds, you are last", before: true });
+  h.player.prog = 350; h.player.s = 350;   // back past CCC
+  h.tick();
+  assert.equal(chip(h.dom).last, false, "out of last place the tint clears");
+  // A rival eliminated leaves the next-last car (BBB at 300) the target, not the player.
+  h.sb.LastOut.tick(40);
+  assert.equal(h.rivals[2].retired, true, "CCC went out");
+  h.tick();
+  assert.equal(chip(h.dom).last, false);
+  h.player.prog = 250; h.player.s = 250; h.tick();
+  assert.equal(chip(h.dom).last, true, "now behind BBB: tinted");
+});
+
+test("the box hides off the racing phase and when the next race runs standard", () => {
+  const h = bootHud();
+  h.tick();
+  assert.equal(chip(h.dom).hidden, false);
+  assert.equal(h.dom.byId("hud-lastout").getAttribute("role"), "timer");
+  h.G.state = "results"; h.tick();
+  assert.equal(chip(h.dom).hidden, true, "no frozen clock over the results");
+  h.G.state = "race"; h.player.finished = true; h.tick();
+  assert.equal(chip(h.dom).hidden, true, "a player past the flag has no countdown");
+  h.player.finished = false; h.tick();
+  assert.equal(chip(h.dom).hidden, false);
+  h.G.lastOut = false; h.sb.LastOut.start(h.G, h.G.cars, h.player); h.tick();
+  assert.equal(h.sb.LastOut.run, null);
+  assert.deepEqual([chip(h.dom).hidden, chip(h.dom).last], [true, false], "a standard restart clears box and tint");
 });
