@@ -386,7 +386,7 @@ function sentinelArm(on) {
             _sinceUp = -1; _scaleCap = Infinity; _capProbeMs = CLIMB_SURVIVE_MS;
             _scaleMoves = 0; _degradeArm = 0; _overRun = 0;
             // A futile ladder measured in a DRY race must not block the next (wet) race's shed.
-            _tierFutile = false; _scaleFutile = false; _xFutile = false; _chaseFutile = false; _chaseMiss = 0;
+            _tierFutile = false; _scaleFutile = false; _xFutile = false; _chaseFutile = false; _lodFutile = false; _chaseMiss = 0;
             _computeBound = false; _cheapSeen = false; _floorMinMs = 16.7; _floorShadowMs = 16.7; _phoneSlowLatch = false; _tierClimbTried = false;
             _downHold = 0; _upBackoff = UP_BACKOFF_MIN;
             if (_dprBoostWant && _gfx && _gfx.setDprBoost) _gfx.setDprBoost(_dprBoostWant);
@@ -487,7 +487,12 @@ function tick(dtMs, drawn) {
   // Thermal windows age on every active interval, but skipped rAFs are not cost evidence.
   const driftDue = _drift && _drift.feed(drawn !== false && dtMs < SPIKE_MS ? dtMs : 0, dtMs);
   if (drawn === false) { _ageClocks(stepMs); return; }   // see _ageClocks
-  if (driftDue && dtMs < SPIKE_MS && (_drift.cap() || driftStep())) _drift.stepped();
+  // A refused drift step is latched for one drift window: RenderRate.state() allocates, and `due` holds until stepped().
+  if (driftDue && dtMs < SPIKE_MS) {
+    if (_driftRetryMs > 0) _driftRetryMs -= stepMs;
+    else if (_drift.cap() || driftStep()) { _driftRetryMs = 0; _drift.stepped(); }
+    else _driftRetryMs = ThermalDrift.WINDOW_MS;
+  }
   // Before any smoothing: the opening window wants the raw frame, spikes and
   // all, because a spike in the first seconds IS the thing being reported.
   if (_openN < OPEN_FRAMES) {
@@ -695,9 +700,9 @@ function tick(dtMs, drawn) {
 }
 
 // Why: docs/GOVERNOR-RATIONALE.md §gov-33.
-let _drift = null, _driftWant = false;
+let _drift = null, _driftWant = false, _driftRetryMs = 0;
 function setThermalDrift(on) {
-  _driftWant = !!on;
+  _driftWant = !!on; _driftRetryMs = 0;
   _drift = on && typeof ThermalDrift !== "undefined" ? ThermalDrift.drift(typeof RenderRate === "undefined" ? null : RenderRate) : null;
 }
 /** LAZY_PERF landed: arm a drift gate asked for before ThermalDrift existed. */

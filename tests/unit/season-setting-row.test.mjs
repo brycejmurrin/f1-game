@@ -36,7 +36,7 @@ const ROWS = [
   ]],
 ];
 
-function load() {
+function load(over = {}) {
   const dom = makeDom({ tagFor: (id) => (/^(ss-back|ss-apply|mb-season)$/.test(id) ? "button" : "div") });
   const G = {
     $: (id) => dom.byId(id), els: {}, soundOn: false, season: null,
@@ -54,7 +54,7 @@ function load() {
     ScrollFade: { refresh() {} },
     SeasonCal: {
       config: () => ({
-        trackIds: ["a", "b"], quali: true, sprint: true, laps: 57,
+        trackIds: over.trackIds || ["a", "b"], quali: true, sprint: true, laps: 57,
         points: "modern", flPoint: false, drop: 0, sprintIds: [],
       }),
       PRESETS: [{ id: "full", label: "FULL" }], presetIds: () => ["a"], shuffled: (x) => x,
@@ -63,7 +63,7 @@ function load() {
       rounds: () => 2, trackIndex: () => 0,
       applyConfig: (draft) => ({ ok: true, durable: true, season: { config: draft } }),
     },
-    Tracks: { LIST: [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C", country: "X" }] },
+    Tracks: { LIST: over.list || [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C", country: "X" }] },
   };
   sb.window = sb;
   sb.Screens ??= screensStub((id) => sb.document?.getElementById?.(id) ?? null);   // #7924 m8a
@@ -134,4 +134,31 @@ test("season setup: stepping a row writes the typed value, not the select's stri
   assert.equal(G.season.config.sprint, "rounds");
   assert.equal(G.season.config.laps, 3);
   assert.equal(typeof G.season.config.laps, "number");
+});
+
+test("season calendar: a move press keeps the other rows' nodes and re-orders in place", () => {
+  const ids = Array.from({ length: 24 }, (_, i) => `t${i}`);
+  const list = ids.map((id) => ({ id, name: id.toUpperCase() }));
+  const { ui, $ } = load({ trackIds: ids.slice(), list });
+  ui.open();
+  const pane = $("ss-cal");
+  const rowsOf = () => pane.children.filter((n) => n.classList.contains("season-upcoming-row"));
+  const before = rowsOf();
+  assert.equal(before.length, 24);
+  // R5 (index 4): press its "Move down" -> swaps with index 5.
+  before[4].querySelectorAll("button")[1].onclick();
+  const after = rowsOf();
+  assert.equal(after.length, 24);
+  const swapped = new Set([4, 5]);
+  after.forEach((row, i) => {
+    const was = i === 4 ? before[5] : i === 5 ? before[4] : before[i];
+    assert.equal(row, was, `row ${i} node ${swapped.has(i) ? "moved" : "kept"}`);
+  });
+  const names = after.map((r) => r.querySelector(".sur-name").textContent);
+  const want = [...ids]; [want[4], want[5]] = [want[5], want[4]];
+  assert.deepEqual(names, want.map((x) => x.toUpperCase()), "order matches draft.trackIds");
+  assert.equal(after[4].querySelector(".sur-rnd").textContent, "R5");
+  assert.equal(after[5].querySelector(".sur-rnd").textContent, "R6");
+  assert.equal(after[4].querySelector(".sur-name").textContent, "T5");
+  assert.equal(after[5].querySelector(".sur-name").textContent, "T4");
 });

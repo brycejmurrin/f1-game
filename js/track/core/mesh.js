@@ -616,6 +616,9 @@ const TrackMesh = (function () {
     const _pit = track.pit && !track.pit.painted ? track.pit : null;
     const pitPaved = (k, side) => !!_pit && side === _pit.side && _pit.w[k] > 0.01;
     const ds = track.total / n;
+    // A PAINTED lane keeps nominal edge width only across its own span (laneUniform's sIn..sIn+lenM, #10472).
+    const _pp = track.pit && track.pit.painted && track.pit.lenM > 0 ? track.pit : null;
+    const inPaintedPit = (k) => !!_pp && ((k * ds - _pp.sIn) % track.total + track.total) % track.total <= _pp.lenM;
     const V = 14, offs = [];
     for (let k = 0; k < n; k++) {
       if (k && k % 32 === 0) yield;
@@ -715,7 +718,7 @@ const TrackMesh = (function () {
         // Edge ink and visual pooling follow the clamped shoulders; painted pit lanes keep nominal width.
         // The physical lateral coordinate stays in metres. Kerbs and skirts use width 0 to skip markings.
         const edgeW = v <= 4 ? -offs[2] : v >= 9 ? offs[11] : w;
-        trk.push(k * ds, o, track.pit?.painted ? w : edgeW);
+        trk.push(k * ds, o, inPaintedPit(k) ? w : edgeW);
       }
     }
     // SEAM RING: node 0's columns again, with s = total. The last quad used to

@@ -2120,3 +2120,21 @@ test("a halved or tiered 120 Hz phone is judged against its drawn cadence, not t
   }
   assert.equal(replay("auto", quantised(() => 11), 18000).moves, 0, "a 60 Hz panel never halves and never moves");
 });
+
+test("P5 (#10522): a refused drift step does not call RenderRate.state() every frame", () => {
+  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  globalThis.window = { __APEX_BUILD: 1 };
+  let calls = 0;
+  globalThis.RenderRate = { state() { calls++; return { mobile: false, mode: "auto" }; }, setMode: () => false };
+  // cap() reads rr.state() like the real drift(rr).cap() (#10535 moved the 45 cap there).
+  const cap = (rr) => () => { const st = rr && rr.state(); return !!st && st.mobile && st.mode === "auto" && rr.setMode("45", "drift"); };
+  globalThis.ThermalDrift = { WINDOW_MS: 10000, drift: (rr) => ({ feed: () => true, cap: cap(rr), stepped() {}, reset() {}, state: () => ({}) }) };
+  try {
+    const PerfGov = eval(SRC + ";PerfGov");
+    PerfGov.init({ isMobile: false, getRenderScale: () => 0.5, setRenderScale: () => false });
+    PerfGov.setAutoRes(false);
+    PerfGov.setThermalDrift(true);
+    for (let i = 0; i < 600; i++) PerfGov.tick(1000 / 60);   // 10 s: one window, `due` stuck true
+    assert.ok(calls >= 1 && calls <= 2, `RenderRate.state() calls over 600 ticks: ${calls}`);
+  } finally { delete globalThis.RenderRate; delete globalThis.ThermalDrift; }
+});

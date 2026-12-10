@@ -194,17 +194,19 @@ const TitleMenu = (function () {
     if (cameraHelp) {
       const hint = doc.createTextNode("");
       cameraHelp.prepend(hint);
-      PedalTravel.watchButtonProfile("camera", profile => {
-        const timing = profile.gestureTiming, ms = timing && (profile[timing.key] ?? timing.defaultMs);
-        const gestures = {
-          double: `Double-tap the camera button within ${ms} ms`,
-          quick: `Tap and release the camera button within ${ms} ms`,
-          hold: `Hold the camera button for ${ms} ms, then release`,
-          long: `Hold the camera button for ${ms} ms, then release`,
-          tap: "Tap and release the camera button",
-        };
-        hint.data = (gestures[profile.activation] || "Tap the camera button") + ". ";
-      });
+      try { // migrate() runs here; a throw must not stop the doors wiring (#10482)
+        PedalTravel.watchButtonProfile("camera", profile => {
+          const timing = profile.gestureTiming, ms = timing && (profile[timing.key] ?? timing.defaultMs);
+          const gestures = {
+            double: `Double-tap the camera button within ${ms} ms`,
+            quick: `Tap and release the camera button within ${ms} ms`,
+            hold: `Hold the camera button for ${ms} ms, then release`,
+            long: `Hold the camera button for ${ms} ms, then release`,
+            tap: "Tap and release the camera button",
+          };
+          hint.data = (gestures[profile.activation] || "Tap the camera button") + ". ";
+        });
+      } catch (e) { Log.warn("ui", "camera hint: " + e); }
     }
     const root = doc && doc.documentElement, booted = () => !root || root.hasAttribute("data-booted");
     // The shell's capture listener (on document) moves aria-busy onto the door just

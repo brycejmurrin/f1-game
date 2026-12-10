@@ -90,13 +90,30 @@ test("the cooldown minute elapses while the post-step baseline is collected", ()
   assert.ok(r.firstDue > 0);
   d.stepped();
   assert.equal(d.state().cooling, true);
-  // one discarded warm window plus the six windows that lock the new baseline
+  // the cooldown is COOL_WINDOWS windows; the next baseline locks on the same ones
   const frames = Math.ceil(7 * ThermalDrift.WINDOW_MS / 16.7) + 30;
   for (let n = 0; n < frames; n++) d.feed(16.7);
   const s = d.state();
   assert.ok(s.baseline > 16 && s.baseline < 17.5, "re-baselined on the cheaper frames");
   assert.equal(s.cooling, false, "cool counted down on those windows, not after them");
   assert.equal(s.due, false);
+});
+
+test("P6 (#10522): the first due window after stepped() comes after the 60 s cooldown, not ~80 s", () => {
+  const d = ThermalDrift.drift();
+  const r = run(d, (t) => 16.7 + (t < 90 ? 0 : 6), 200);
+  assert.ok(r.firstDue > 0);
+  d.stepped();
+  // Cheaper baseline for six windows, then a 12 ms-over regression: due the first window the cooldown allows.
+  let firstDue = -1;
+  for (let w = 1; w <= 12 && firstDue < 0; w++) {
+    const ms = w <= 6 ? 16.7 : 30;
+    const frames = Math.ceil(ThermalDrift.WINDOW_MS / ms) + 1;
+    for (let n = 0; n < frames; n++) d.feed(ms);
+    if (d.state().due) firstDue = w;
+  }
+  // Six cooldown windows lock the baseline (60 s); the EMA then needs one over-threshold window to cross: first due is window 8.
+  assert.equal(firstDue, 8, "was 9 before the fix (the warm window ate one cooldown decrement)");
 });
 
 test("stepped() re-baselines on the cheaper state and waits a cooldown; recovery stays quiet", () => {

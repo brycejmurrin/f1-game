@@ -38,7 +38,7 @@ const ThermalDrift = (() => {
       const st = rr && rr.state();
       return !!st && st.drift && st.mode === "45" && rr.setMode("auto", "drift");
     }
-    function lifted() { due = false; recovered = false; baseline = 0; base = []; ema = 0; cool = COOL_WINDOWS; win = 0; buf = []; ms = 0; }
+    function lifted() { due = false; recovered = false; baseline = 0; base = []; ema = 0; cool = COOL_WINDOWS; win = WARM_WINDOWS; buf = []; ms = 0; }
     function p50(a) { a.sort((x, y) => x - y); return a[a.length >> 1]; }
     function closeWindow() {
       const ok = buf.length >= MIN_WINDOW_FRAMES;
@@ -76,7 +76,7 @@ const ThermalDrift = (() => {
         const st = rr && rr.state();
         return !!st && st.mobile && st.mode === "auto" && rr.setMode("45", "drift");
       },
-      stepped() { steps++; due = false; recovered = false; baseline = 0; base = []; ema = 0; cool = COOL_WINDOWS; win = 0; buf = []; ms = 0; },
+      stepped() { steps++; lifted(); },
       /** A step undone on recovery: re-measure and cool as after a step. It keeps its rung of MAX_STEPS, which bounds heat/cool flapping. */
       lifted,
       recovered: () => recovered,

@@ -442,6 +442,18 @@ test("intent prefetch: a press builds the car, then the room, one task apart; a 
   assert.equal(h.pre.intent("mb-garage"), false, "drawn already: nothing to prefetch");
 });
 
+test("intent prefetch: room() skips prebuild when the room is already ready, and a tick() race builds it once (#10172)", () => {
+  const timers = [];
+  const h = page({ timers, quiet: false });
+  h.pre.intent("mb-garage");
+  timers.shift()();                     // car task; queues room()
+  assert.deepEqual(h.built, ["car"]);
+  h.cam.prebuild("room");               // the race: tick() builds this key's room first
+  timers.shift()();                     // room() runs for the same key
+  assert.equal(h.built.filter((b) => b === "room").length, 1, "exactly one room prepare");
+  assert.equal(h.pre.state().last.result, "ready");
+});
+
 test("intent prefetch: a build that throws does not switch intent off; pagehide frees nothing mid-race (review #8589)", async () => {
   const timers = [];
   const h = page({ timers });

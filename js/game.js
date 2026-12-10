@@ -373,8 +373,8 @@ function dashKph(v) { return vStd(v) * 3.6; }
 // comment promises does not exist ("off the SAME numbers the driving model
 // uses"). Floored like vTop().
 function aTop()  { return ACCEL * pace.k; }
-// Player steering inputs into the dynamic model below. driveTune.WHEELBASE is the real
-// axle spacing — a SHORTER wheelbase has a smaller yaw inertia so it turns in
+// Player steering inputs into the dynamic model below. driveTune.WHEELBASE is the game's
+// yaw-response axle spacing (3.2 m default, 3.6 m STANDARD), not the real car's — a SHORTER wheelbase has a smaller yaw inertia so it turns in
 // harder/faster (the RESPONSE slider). driveTune.STEER_EXPO shapes the input: >1 = gentle
 // near centre (fine, non-twitchy corrections) while keeping full lock at the
 // stops. driveTune.STEER_MAX_SLIP is the max road-wheel steer ANGLE (radians) the driver
@@ -3211,7 +3211,7 @@ const G = {
   get WHEELBASE() { return driveTune.WHEELBASE; }, set WHEELBASE(v) { driveTune.WHEELBASE = v; },
   get YAW_DAMP() { return driveTune.YAW_DAMP; }, set YAW_DAMP(v) { driveTune.YAW_DAMP = v; },
   get YAW_INERTIA() { return driveTune.YAW_INERTIA; }, set YAW_INERTIA(v) { driveTune.YAW_INERTIA = v; },
-  get raceLineAssist() { return raceLineAssist; }, set raceLineAssist(v) { raceLineAssist = v; },
+  get raceLineAssist() { return raceLineAssist; }, set raceLineAssist(v) { if (Number.isFinite(v)) raceLineAssist = v; },   // negative is PUSH; NaN would switch the assist on (#10444)
   get _lastFloodEmit() { return _lastFloodEmit; }, set _lastFloodEmit(v) { _lastFloodEmit = v; },
   get _studioRig() { return _studioRig; }, set _studioRig(v) { _studioRig = v; },
   get _s8Stamp() { return _s8Stamp; },
@@ -6630,8 +6630,8 @@ function updateCarAdvance(c, dt, ranked, S) {
   c._prevS = c.s;
 }
 
-// Put the player back on the racing line at its CURRENT progress, facing forward at a modest speed — for a spin, a
-// beach or a wall. Progress is kept; lateral position, heading and slip reset. In TT/QUALI the lap is DELETED (no free re-centre).
+// Put the player back to the track centre (Collide.rescueX, clear of other cars) at its CURRENT progress, facing
+// forward at a modest speed — for a spin, a beach or a wall. Progress is kept; lateral position, heading and slip reset. In TT/QUALI the lap is DELETED (no free re-centre).
 function rescuePlayer(c) {
   if (c.human && (isTimeTrial() || isQuali())) { c.incidentInvalidLap = true; if (c.isPlayer && isQuali() && c.lap >= 1) quali.markDeletedLap(c, qualiNet.hasArmed()); }   // lap 0 is untimed
   // A live incident takeover would re-impose the Rapier pose over this rescue

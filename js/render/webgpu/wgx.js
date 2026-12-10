@@ -167,7 +167,7 @@ const WGX = (function () {
   // Normal.w carries the integer car surface id in the existing snorm16x4
   // padding lane. Indexed vertex_index can stay zero on this adapter, so the
   // storage pull alone cannot distinguish a car's paint, carbon, glass and lights.
-  // The id uses /256 of a signed short (20..85 fits); WGSL decodes it before
+  // The id uses /256 of a signed short (VertexPack.WGX_CAR_ID_MIN..MAX = 20..85; the lane holds up to 127); WGSL decodes it before
   // passing the existing flat material varying. RGB still ignores float16x4.w.
   // No fourth attribute: Dawn zeroes that separate location on this adapter.
   //
@@ -2821,7 +2821,7 @@ const WGX = (function () {
         i16[h + 6] = VertexPack.snorm16(nrm[i*3]);
         i16[h + 7] = VertexPack.snorm16(nrm[i*3+1]);
         i16[h + 8] = VertexPack.snorm16(nrm[i*3+2]);
-        const carId = mat && Number.isInteger(mat[i]) && mat[i] >= 20 && mat[i] <= 85 ? mat[i] : 0;
+        const carId = mat && Number.isInteger(mat[i]) && mat[i] >= VertexPack.WGX_CAR_ID_MIN && mat[i] <= VertexPack.WGX_CAR_ID_MAX ? mat[i] : 0;
         // Existing car codes stay byte-identical. Prefix world ids by one so
         // explicit MAT.FLAT (0) differs from missing data; retain FLAG/foliage
         // fractions at 1/256 precision without another attribute or buffer.
