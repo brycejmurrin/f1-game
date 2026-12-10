@@ -76,7 +76,8 @@ const listeners = [];
 
 // VISOR BEAMS: a 0..2 factor (the slider shows 0–200 %) on the streaks the HELMET shield adds — each lamp's beam
 // along its aim, a low sun's god rays, the star flares (js/fx/visor-optics.js). 1 is the shipped look; 0 keeps
-// the glints alone. Stored as a percent string; the URL takes `visorbeams=<percent>` or a legacy level word.
+// the glints alone. Stored as a percent string, always read as a percent (#10155); the URL takes a level word, a
+// factor up to 2, or a percent above 2 (`visorbeams=160`).
 const BEAMS_KEY = "apex26.helmetVisorBeams";
 const BEAMS_DEFAULT = 1;
 const BEAMS_MAX = 2;
@@ -111,8 +112,12 @@ function readBeams() {
     const q = /[?&]visorbeams=([^&]*)/i.exec(location.search);
     if (q && q[1] !== "") return clampBeams(decodeURIComponent(q[1]));
   } catch (_) { /* no location in a headless VM: the stored value stands */ }
+  // The stored value is always a percent (setVisorBeams, settings export): "2" is 2 %,
+  // never the factor 2. Only a level word or the URL takes the factor path.
   const stored = GameStore.store.raw(BEAMS_KEY);
-  return stored == null || stored === "" ? BEAMS_DEFAULT : clampBeams(stored);
+  if (stored == null || stored === "") return BEAMS_DEFAULT;
+  const pct = typeof stored === "number" || (typeof stored === "string" && stored.trim() !== "" && isFinite(+stored));
+  return pct ? Math.max(0, Math.min(BEAMS_MAX, +stored / 100)) : clampBeams(stored);
 }
 
 function visorBeams() {

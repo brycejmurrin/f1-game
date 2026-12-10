@@ -236,6 +236,16 @@ test("a clock rewind discards the wrapped future ring and tags before rebuilding
   assert.ok(api.window().t0 <= api.window().t1);
 });
 
+test("a retire and a finish in one slot (status 0→3) yield both the retirement and chequered tags (#10155)", () => {
+  const R = boot(), field = cars(1), api = R.create({ cars: field, netPlay: { active: () => false } });
+  api.sample(10, field);
+  field[0].retired = true; field[0].finished = true;
+  api.sample(10 + 1 / R.HZ, field);
+  assert.deepEqual([...api.tags().map((g) => g.kind)], ["retirement", "chequered"]);
+  api.sample(10 + 2 / R.HZ, field);
+  assert.equal(api.tags().length, 2, "no re-tag while the status holds");
+});
+
 test("a backwards timestamp within the same 30 Hz slot is recorded on its new timeline", () => {
   const R = boot(), field = cars(1), api = R.create({ cars: field, netPlay: { active: () => false } });
   api.sample(10.04, field); field[0].px = 123;
