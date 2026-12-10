@@ -225,8 +225,9 @@ env:
   # its head); merge-train.mjs TRAIN_IDLE_MIN (a test pins the two equal). 60, not 20
   # (Bryce 2026-12-01 ~04:36Z): a train screen plus runner queueing takes 16-30 min, so 20 voided every screen.
   TRAIN_IDLE_MIN: 60
-  # STALE GATE: at most 4 re-gate dispatches per sweep run; the per-head budget is RETRY_MAX (see `sweep`).
-  STALE_MAX: 4
+  # STALE GATE: at most 2 re-gate dispatches per sweep run (4 until #9659 row 1: the 2026-12-09/10 gate pass saw the
+  # GITHUB_TOKEN budget reach 0 in four hours); the per-head budget is RETRY_MAX (see `sweep`).
+  STALE_MAX: 2
 
 # ONE group per PR (a CI run on a PR head carries the PR number); the deploy branch's train runs share `land-tip`; a
 # TRAIN RUN GROUP (#9184 row 5, Bryce's pick 2026-12-08 00:53Z): a deploy-branch push and the cron share
@@ -360,7 +361,14 @@ jobs:
               --jq '.[] | select(.event == "labeled" and .label.name == "dispatch:merge-pause") | {login: .actor.login, app: .performed_via_github_app}' \
               | jq -s -r --arg o "$GITHUB_REPOSITORY_OWNER" 'last | if . != null and .login == $o and .app == null then "true" else "false" end'
           }
-          paused=$(merge_paused)
+          # LAZY PAUSE READ (#9659 row 6): the pause matters only to a PR that asks (the disarm and train-pass skip below),
+          # so a PR-CI completion on a PR without `land` (half of resolve's GITHUB_TOKEN spend, the #9659 gate pass) skips
+          # the Dispatch-issue reads. Read at most once, on the first asking PR; an unreadable read still fails closed.
+          paused=""
+          need_paused() {
+            [ -z "$paused" ] || return 0
+            paused=$(merge_paused) || { echo "::error::the dispatch:merge-pause read failed"; exit 1; }
+          }
           numbers=""
           queue_pulls='[]'
           train=false   # a validated deploy tip advances one eligible entry
@@ -492,6 +500,7 @@ jobs:
             # `land` on a DRAFT does nothing until the flip: post (below) says so on `gate` and once per head in a comment.
             dl=false; [ "$draft" = true ] && has land && ! has hold && dl=true
             if [ -z "$why" ]; then
+              need_paused
               if [ "$paused" = true ] && [ "$armed" = true ]; then disarm=$(jq -c --argjson n "$n" '. + [$n]' <<<"$disarm"); fi
               if [ "$train" = true ] && [ "$paused" = true ]; then continue; fi
               # train label first (prio -1), then priority (0), then oldest (1). Matches resolveLandable.
@@ -605,13 +614,13 @@ jobs:
             echo "prs=$prs"
             echo "notasked=$notasked"
             echo "disarm=$disarm"
-            echo "paused=$paused"
+            echo "paused=${paused:-false}"   # unread: no PR asked, so nothing consumes it
             echo "at=$at"
             echo "attempt=$attempt"
             echo "kick=$kick"
             echo "postonly=$postonly"
           } >> "$GITHUB_OUTPUT"
-          echo "landable=$landable prs=$prs notasked=$notasked disarm=$disarm paused=$paused at=$at attempt=$attempt kick=$kick"
+          echo "landable=$landable prs=$prs notasked=$notasked disarm=$disarm paused=${paused:-unread} at=$at attempt=$attempt kick=$kick"
       # THE TRUSTED ROWS (#7916 m2, Bryce's A 2026-12-01 ~19:29Z: the former `trusted-rows` job, now steps of this one):
       # merge-gate.mjs --trusted (open, hold, plan, ci, config) from the deploy branch's own code. It fetches each head's
       # objects for the merge-base and never checks them out or runs them, so `post` can believe it where it cannot
@@ -2018,7 +2027,7 @@ jobs:
           if [ "$paused" != false ]; then say "stale-gate sweep skipped: dispatch:merge-pause is set (or unreadable: $paused)"; exit 0; fi
           now=$(date -u +%s)
           lands=$(gh pr list --repo "$R" --state open --base "$DEPLOY_BRANCH" --label land --limit 100 --json number,headRefOid,headRefName,isDraft,isCrossRepository,labels,autoMergeRequest \
-            --jq '.[] | select(.isDraft | not) | select([.labels[].name] | index("hold") | not) | {number, head: .headRefOid, armed: (.autoMergeRequest != null), train: ((.headRefName // "") | startswith("train/")), rides: (((.headRefName // "") | startswith("train/")) and ([.labels[].name] | index("train") != null) and (.isCrossRepository != true))} | @json') \
+            --jq '.[] | select(.isDraft | not) | select([.labels[].name] | index("hold") | not) | {number, head: .headRefOid, armed: (.autoMergeRequest != null), train: ((.headRefName // "") | startswith("train/")), rides: (((.headRefName // "") | startswith("train/")) and ([.labels[].name] | index("train") != null) and (.isCrossRepository != true)), fixer: ([.labels[].name] | index("deploy:red") != null or index("priority") != null)} | @json') \
             || { say "stale-gate sweep skipped: could not list the land PRs"; exit 0; }
           [ -n "$lands" ] || exit 0
           # TRAINS AS DEFAULT: a PR post parked as "waiting — … in flight" is the next train's car while a train PR is open.
@@ -2073,6 +2082,14 @@ jobs:
             [ -n "$c" ] || continue
             if [ "$sent" -ge "$STALE_MAX" ]; then say "stale-gate sweep: cap of $STALE_MAX re-gates reached; the rest wait for the next sweep"; break; fi
             n=$(jq -r .number <<<"$c"); head=$(jq -r .head <<<"$c"); armed=$(jq -r '.armed // false' <<<"$c"); train=$(jq -r '.train // false' <<<"$c")
+            # BOARDING FILTER (#9659 row 1): while a train is in flight (as parked_wait counts it) a plain PR can only be
+            # parked "boards the next train" again, and each such re-gate costs a GITHUB_TOKEN resolve. Re-gate only trains,
+            # the possible red-tip fixers (`deploy:red`, `priority`: the filter `retry` uses) and armed PRs (a held success
+            # must not merge onto an unmeasured tip); the tip pass after the train lands re-gates the rest, or the next
+            # sweep once no train rides.
+            if [ "$train" != true ] && [ "$armed" != true ] && [ "$(jq -r '.fixer // false' <<<"$c")" != true ] && parked_wait; then
+              echo "#$n: a train is in flight; not re-gated until it lands (trains, red-tip fixers and armed PRs only)"; continue
+            fi
             runs=$(gh api "repos/$R/actions/workflows/ci.yml/runs?head_sha=$head&per_page=100" --jq '.workflow_runs' 2>"$sweep_error") || { quota_exhausted && break; say "#$n: could not read the CI runs"; continue; }
             if jq -e 'any(.[]; .status != "completed")' <<<"$runs" >/dev/null; then echo "#$n: CI still running"; continue; fi
             ci_done=$(jq -r 'sort_by(.created_at) | last // {} | if .conclusion == "success" then (.updated_at | fromdateiso8601) else 0 end' <<<"$runs")

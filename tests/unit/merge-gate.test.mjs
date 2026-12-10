@@ -27,7 +27,7 @@ const OWN_PAGES = { event: "push", head_repository: { full_name: REPO } };
 import { parse as parseYAML } from "yaml";
 import { planHash } from "../../tools/ci/ready-gate.mjs";
 import { RETEST_BROAD, broadRetest, readScreen, TRAIN_IDLE_MIN, trainOnlyGate } from "../../tools/ci/merge-train.mjs";
-import { AGENT_APP_SLUG, byAgent, byOwner } from "../../tools/ci/lib/provenance.mjs";
+import { AGENT_APP_SLUG, byAgent, byOwner, holdLiftShadow, scriptedShadow, TRAIN_BODY_MARK } from "../../tools/ci/lib/provenance.mjs";
 import { BOUND_MAX_AGE_MIN, receiptVerdict, writeReceipt, readReceipt, receiptPath, mainCheckout, MAX_AGE_MIN, GATE_FILES, gateFileHashes, gateFilesVerdict, gateClosure, staticImports, MAX_FUTURE_S, headPinProblem } from "../../tools/lib/gate-receipt.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { nodeRun } from "../helpers/node-run.mjs";
@@ -2735,6 +2735,25 @@ test("land.yml resolve: a CI completion on a PR that does not ask posts only whe
   assert.deepEqual(JSON.parse(ci(pr7(), []).out.prs), [{ number: 7, head: HEAD7 }], "a `land` PR is re-gated as before");
 });
 
+test("land.yml resolve (#9659 row 6): a CI completion on a PR without `land` skips the merge-pause read; an asking PR reads it once", () => {
+  const RESOLVE_RUN = LAND.jobs.resolve.steps.find((s) => s.id === "pick").run;
+  const ci = (pr, o = {}) => runStep(RESOLVE_RUN, { EVENT: "workflow_run", RUN_BRANCH: "feature", RUN_REPO: "o/r", RUN_NAME: "CI",
+    RUN_CONCLUSION: "success", RUN_SHA: HEAD7, CANDIDATES: JSON.stringify([{ number: 7, base: { ref: DEPLOY_BRANCH } }]),
+    PR_NUMBER: "", IN_PR: "", IN_HEAD: "", IN_ATTEMPT: "", FAKE_PR: pr, FAKE_STATUSES: "[]", ...o });
+  const pauseReads = (r) => r.calls.filter((c) => c.includes("/issues -f") || c.includes("/events")).length;
+  let r = ci(pr7({ labels: [] }), { PAUSED: "true" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(pauseReads(r), 0, "no `land`: no Dispatch-issue read");
+  assert.equal(r.out.paused, "false", "unread pause: nothing downstream consumes it");
+  r = ci(pr7({ labels: [], auto_merge: { merge_method: "merge" } }), { PAUSED: "unreadable" });
+  assert.equal(r.status, 0, "an armed PR without `land` is disarmed without the pause read");
+  assert.deepEqual(JSON.parse(r.out.disarm), [7]);
+  r = ci(pr7(), { PAUSED: "true" });
+  assert.equal(pauseReads(r), 2, "an asking PR reads the pause (the issue list, then its events)");
+  assert.equal(r.out.paused, "true");
+  assert.notEqual(ci(pr7(), { PAUSED: "unreadable" }).status, 0, "an asking PR's unreadable pause read still fails closed");
+});
+
 test("land.yml post: `land` on a draft writes a gate failure naming the flip, and comments once per head", () => {
   const run = LAND.jobs.post.steps.find((s) => s.id === "post").run;
   const row = JSON.stringify([{ number: 7, head: HEAD7, why: "the PR is a draft", draft: true }]);
@@ -2794,6 +2813,24 @@ test("land.yml sweep: re-gates a land PR whose gate is older than its green CI (
   ];
   for (const [env, want, why] of cases) assert.equal(dispatched(go(env)).length, want, why);
   assert.equal(go({ GH_POST_RC: "1" }).status, 0, "a failed dispatch warns, never fails the sweep");
+});
+
+test("land.yml sweep (#9659 row 1): STALE_MAX is 2; while a train rides only trains, red-tip fixers and armed PRs are re-gated", () => {
+  const run = LAND.jobs.sweep.steps.find((st) => st.name.startsWith("Re-gate the land PRs")).run;
+  const base = Math.floor((Date.now() - 40 * 60000) / 60000) * 60000;
+  const T = (m) => new Date(base + m * 60000).toISOString().replace(".000Z", "Z");
+  const ci = JSON.stringify({ workflow_runs: [{ status: "completed", conclusion: "success", created_at: T(0), updated_at: T(30) }] });
+  const train = { number: 5, headRefOid: "5".repeat(40), headRefName: "train/20261210T0800-7", isDraft: false, labels: [{ name: "land" }, { name: "train" }] };
+  const pr = (n, labels = [], o = {}) => ({ number: n, headRefOid: String(n).repeat(40), headRefName: `claude/x${n}`, isDraft: false, labels: [{ name: "land" }, ...labels.map((name) => ({ name }))], ...o });
+  const go = (lands, o = {}) => runStep(run, { FAKE_LANDS: JSON.stringify(lands), FAKE_RUNS: ci, FAKE_STATUSES: "[]", STALE_MAX: "4", ...o });
+  const sent = (r) => r.calls.filter((c) => c.includes("--method POST") && c.includes("land.yml/dispatches")).map((c) => Number(/inputs\[pr\]=(\d+)/.exec(c)[1]));
+  let r = go([train, pr(7), pr(8, ["deploy:red"]), pr(9, ["priority"]), pr(6, [], { autoMergeRequest: { enabledAt: T(1) } })]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(sent(r), [5, 8, 9, 6], "a riding train: the train, both fixers and the armed PR; the plain PR waits");
+  assert.deepEqual(r.stdout.split("\n").filter((l) => l.startsWith("#7:")), ["#7: a train is in flight; not re-gated until it lands (trains, red-tip fixers and armed PRs only)"]);
+  assert.equal(r.calls.filter((c) => c.includes(`head_sha=${"7".repeat(40)}`)).length, 0, "the filtered PR costs no CI read");
+  assert.deepEqual(sent(go([pr(7), pr(8), pr(9), pr(6)], { STALE_MAX: String(LAND.env.STALE_MAX) })), [7, 8], "no train in flight: plain PRs are re-gated as before, at most the workflow's STALE_MAX (2) per run");
+  assert.deepEqual(sent(go([pr(7)], { FAKE_STACKS: JSON.stringify([{ ref: "refs/heads/train-next/x" }]) })), [], "a stacked train-next/ ref counts as in flight (post's promote window)");
 });
 
 test("land.yml sweep (T3, #6382): a train PR's spent budget names the merge-train build's stale close, not the next train", () => {
@@ -5085,7 +5122,7 @@ test("land.yml sweep (trains as default): a PR waiting on the open train is not 
   let r = sw([car, train]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(sent(r).includes(7), false, "#7 waits for train #6671: no sweep churn");
-  assert.deepEqual(r.stdout.split("\n").filter((l) => l.startsWith("#7:")), ["#7: waits for the train in flight (boards the next one)"]);
+  assert.deepEqual(r.stdout.split("\n").filter((l) => l.startsWith("#7:")), ["#7: a train is in flight; not re-gated until it lands (trains, red-tip fixers and armed PRs only)"]);
   assert.deepEqual(sent(sw([car])), [7], "the train is gone (merged or closed): the stale pending is re-gated");
 });
 
@@ -5104,7 +5141,7 @@ test("land.yml sweep (CI review 2026-12-03b #4): a parked PR waits under ANY rid
   const sent = (r) => r.calls.filter((c) => c.includes("land.yml/dispatches")).map((c) => Number(/inputs\[pr\]=(\d+)/.exec(c)[1])).filter((n) => n !== 8500);  // the train has no gate here: its own re-gate is not the subject
   const line = (r) => r.stdout.split("\n").filter((l) => l.startsWith("#7:"));
   const refs = (r) => r.calls.filter((c) => c.includes("/git/matching-refs/heads/train-next/")).length;
-  const WAITS = ["#7: waits for the train in flight (boards the next one)"];
+  const WAITS = ["#7: a train is in flight; not re-gated until it lands (trains, red-tip fixers and armed PRs only)"];
   for (const [why, text] of [["the train-agnostic text", NEW], ["a status from before the change, naming a train (#8476) that is not the open one (#8500)", OLD]]) {
     let r = sw([car, train], parked(text));
     assert.equal(r.status, 0, `${why}: ${r.stderr}`);
@@ -5122,9 +5159,13 @@ test("land.yml sweep (CI review 2026-12-03b #4): a parked PR waits under ANY rid
   const both = JSON.stringify({ [h]: JSON.parse(parked(NEW))[h], [h2]: JSON.parse(parked(NEW))[h] });
   let r = sw([car, car2], both, { FAKE_STACKS: JSON.stringify([{ ref: "refs/heads/train-next/x" }]) });
   assert.deepEqual([sent(r), refs(r)], [[], 1]);
-  // Only the park is skipped: another pending text, and a refusal, keep their own rules under a riding train.
-  assert.deepEqual(sent(sw([car, train], parked("= merge-gate waiting — the deploy tip moved since the gate measured aaaaaaaaaaaa (now bbbbbbbbbbbb): re-gating"))), [7], "a tip-moved pending is re-gated");
+  // #9659 row 1: under a riding train a plain PR is not re-gated whatever its gate says (resolve would only park it);
+  // with no train, another pending text and a refusal keep their own rules.
+  const tipMoved = parked("= merge-gate waiting — the deploy tip moved since the gate measured aaaaaaaaaaaa (now bbbbbbbbbbbb): re-gating");
+  assert.deepEqual([sent(sw([car, train], tipMoved)), sent(sw([car], tipMoved))], [[], [7]], "a tip-moved pending waits for the riding train; with none it is re-gated");
   r = sw([car, train], parked("= merge-gate refused — plan=FAIL", "failure"));
+  assert.deepEqual([sent(r), line(r)], [[], WAITS], "a refusal under a riding train is not re-gated either");
+  r = sw([car], parked("= merge-gate refused — plan=FAIL", "failure"));
   assert.deepEqual([sent(r), line(r)], [[], ["#7: gate is current"]], "a refusal newer than CI stays red: the sweep neither re-gates nor parks it");
 });
 
@@ -5156,6 +5197,38 @@ test("provenance corroboration: shadowed owner-looking escape, hold lift and con
   assert.equal(configVerdict(files, [CONFIG_LABEL], add, "brycejmurrin", null, { comments: [] }).ok, true, "his tap covers a protected path");
   const cv = configVerdict(files, [CONFIG_LABEL], add, "brycejmurrin", null, { comments: [agentLog] });
   assert.equal(cv.ok, false, "shadowed: read as an agent's, which never covers a protected path");
+});
+
+// #9703: a train's blanket shadow voided his own lift too, so a train hold could never clear.
+test("owner train hold lift clears; builder/app hold changes cannot clear it", () => {
+  const train = { number: 9669, body: `x\n${TRAIN_BODY_MARK}\n`, created_at: "2026-11-03T09:00:00Z", performed_via_github_app: null };
+  const ctx = (over = {}) => ({ comments: [], issue: train, ...over });
+  const T1 = "2026-11-03T10:00:00Z", T2 = "2026-11-03T10:04:00Z", T3 = "2026-11-03T10:30:00Z", T4 = "2026-11-03T10:34:00Z";
+  const lift = [ev("hold", T1), ev("hold", T2, { event: "unlabeled" })];
+  assert.equal(holdVerdict([], lift, "brycejmurrin", ctx()).ok, true, "his clean lift clears a train hold (the issue's control)");
+  assert.equal(holdVerdict([], [...lift, ev("hold", T3), ev("hold", T4, { event: "unlabeled" })], "brycejmurrin", ctx()).ok, true, "a second clean add/lift too");
+  assert.equal(holdVerdict([], [{ ...lift[0] }, { ...lift[1] }], "brycejmurrin", ctx({ issue: { ...train, body: "", head: { ref: "train/20261203T1000-1" } } })).ok, true, "a pulls row's train/ ref, same verdict");
+  assert.equal(holdVerdict(["hold"], lift, "brycejmurrin", ctx()).ok, false, "a visible hold still refuses");
+  // The builder's traces (LAND_TOKEN: no app marker) shadow a lift on a train.
+  const builderBurst = [...lift, ev("land", "2026-11-03T10:04:01Z")];
+  assert.equal(holdVerdict([], builderBurst, "brycejmurrin", ctx()).ok, false, "an unmarked write in the same burst");
+  assert.equal(holdVerdict([], builderBurst, "brycejmurrin", ctx({ issue: { ...train, body: "" } })).ok, true, "the burst rule is the train's only: an ordinary PR keeps the old verdict");
+  const ownerNote = { user: { login: "brycejmurrin" }, performed_via_github_app: null, created_at: "2026-11-03T10:04:30Z", body: "train rebuilt" };
+  assert.equal(holdVerdict([], lift, "brycejmurrin", ctx({ comments: [ownerNote] })).ok, false, "an owner-login comment near it may be the builder's");
+  assert.equal(holdVerdict([], lift, "brycejmurrin", ctx({ comments: [{ ...ownerNote, user: { login: "apex26-ci-7341[bot]" } }] })).ok, true, "another login's unsigned comment is no builder trace");
+  const early = [ev("hold", "2026-11-03T09:00:20Z"), ev("hold", "2026-11-03T09:01:00Z", { event: "unlabeled" })];
+  assert.equal(holdVerdict([], early, "brycejmurrin", ctx()).ok, false, "a lift within the window after the builder made the train");
+  assert.equal(holdVerdict([], lift, "brycejmurrin", ctx({ issue: { ...train, created_at: undefined } })).ok, false, "a train with no creation time: fail closed");
+  // App and agent writes stay shadowed exactly as on any PR; unread comments fail closed.
+  assert.equal(holdVerdict([], [lift[0], ev("hold", T2, { event: "unlabeled", app: APP })], "brycejmurrin", ctx()).ok, false, "an app removal is not his");
+  assert.equal(holdVerdict([], [...lift, ev("lane:claude", "2026-11-03T10:04:01Z", { app: APP })], "brycejmurrin", ctx()).ok, false, "an app burst");
+  assert.equal(holdVerdict([], lift, "brycejmurrin", ctx({ comments: [{ ...ownerNote, user: { login: "x" }, body: "removed hold\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_" }] })).ok, false, "an agent's signed comment");
+  assert.equal(holdVerdict([], lift, "brycejmurrin", ctx({ comments: null })).ok, false, "comments unread");
+  assert.equal(holdVerdict([], [lift[0], ev("hold", T2, { event: "unlabeled", actor: "x" })], "brycejmurrin", ctx()).ok, false, "another login's removal");
+  // Grants keep the blanket train rule (#9133 / #8021 m13b).
+  assert.ok(scriptedShadow(lift[1], ctx({ events: lift })), "a train's owner-looking grant is still the builder's");
+  assert.equal(configLabelKind(ev(CONFIG_LABEL, T2), "brycejmurrin", ctx({ events: [ev(CONFIG_LABEL, T2)] })), "agent", "config-ok on a train is not his tap");
+  assert.equal(holdLiftShadow(lift[1], ctx({ events: lift, issue: { ...train, body: "" } })), scriptedShadow(lift[1], ctx({ events: lift, issue: { ...train, body: "" } })), "off a train it is scriptedShadow");
 });
 
 test("D-061: a run whose selected legs were deferred to the train lands the PR only as a train car (ci=TRAIN, not ci=WAIT)", () => {
