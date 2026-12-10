@@ -160,3 +160,33 @@ test("an answer in time still reloads once per build before the menu (#9136 M1)"
   assert.equal(page.session.get("apex26.shellReloadedTo"), String(N + 1));
   assert.equal(timers.find((t) => t.ms === 3500).cleared, true, "the settled read clears its deadline");
 });
+
+// #10318 M1: a newer live build the guard does NOT reload into (its one-shot key says this build
+// was already tried, so the reload was declined) leaves __apexGuardOk unset. UpdateCheck then reads
+// version.json again on its failed-read backoff at the next foreground, not 10 minutes later.
+test("a declined guard reload leaves guardOk unset and the next foreground check inside the backoff (#10318 M1)", async () => {
+  const answer = deferredAnswer(), timers = [];
+  const page = guardPage({ answer, timers });
+  page.session.set("apex26.shellReloadedTo", String(N + 1));   // this build was already tried
+  answer.resolve(newer);
+  await flush();
+  assert.deepEqual(page.replaced, [], "the reload is declined");
+  assert.equal(page.ctx.__apexGuardOk, undefined, "guardOk is set only when the build matches");
+  vm.runInContext(UPDATE_CHECK + ";globalThis.UpdateCheck = UpdateCheck;", page.ctx, { filename: absSrc("js/ui/update-check.js") });
+  let t = 1_000_000, reads = 0;
+  const chip = { hidden: true, textContent: "", setAttribute() {} };
+  const uc = page.ctx.UpdateCheck.create({ booted: N, now: () => t, state: () => "menu", chip: () => chip, register: async () => {},
+    fetch: async () => { reads++; return newer; } });
+  t += 31 * 1000;   // the next foreground, past FAIL_BACKOFF_MS (30 s), far inside THROTTLE_MS (10 min)
+  assert.equal(await uc.check(), true, "the foreground check re-reads and finds the newer build");
+  assert.equal(reads, 1);
+  uc.stop();
+});
+
+test("a matching build still reports guardOk, so the throttle starts at boot (#4925)", async () => {
+  const answer = deferredAnswer(), timers = [];
+  const page = guardPage({ answer, timers });
+  answer.resolve({ ok: true, json: async () => ({ build: N }) });
+  await flush();
+  assert.equal(page.ctx.__apexGuardOk, 1);
+});
