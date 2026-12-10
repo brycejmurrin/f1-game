@@ -10,6 +10,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { bootGlx } from "../helpers/glx-mock.mjs";
 
 const GLX = path.join(ROOT, "js/render/glx");
 
@@ -167,4 +168,33 @@ test("one function uf1, and DEPTH_VS is only the shadow-pass copy", () => {
   assert.equal(depth.length, 1);
   assert.equal(depth[0].file, "js/render/glx/shadow.js");
   assert.equal(depth[0].source, DEPTH_VS_PIN);
+});
+
+// ---- #10308: the composite uf3/uf4 go through the shared array caches (no
+// per-call key strings), and GLX floors the sky size knobs at 1e-3 like WGSL.
+test("GLXPost.uf3/uf4: skip an equal vector, re-upload a changed one", () => {
+  const ctx = vm.createContext({ console, Math });
+  vm.runInContext(fs.readFileSync(path.join(GLX, "post.js"), "utf8") + "\n;globalThis.__P = GLXPost;", ctx,
+    { filename: absSrc("js/render/glx/post.js") });
+  const P = ctx.__P, up = [];
+  const gl = { uniform3fv: (l, v) => up.push([l, ...v]), uniform4f: (...a) => up.push(a) };
+  const c = Object.create(null), s = [1, 2, 3];
+  P.uf3(gl, "L", c, "lift", s); P.uf3(gl, "L", c, "lift", s);
+  s[2] = 4; P.uf3(gl, "L", c, "lift", s);
+  P.uf4(gl, "T", c, "tone0", 1, 2, 3, 4); P.uf4(gl, "T", c, "tone0", 1, 2, 3, 4);
+  assert.deepEqual(up, [["L", 1, 2, 3], ["L", 1, 2, 4], ["T", 1, 2, 3, 4]]);
+});
+
+test("GLX sky: a 0 / negative size knob uploads 1e-3, an absent one the shipped 1 (#10308)", () => {
+  const h = bootGlx();
+  h.GLX.begin(h.frame());
+  h.reset();
+  const M = new Float32Array(16); M[0] = M[5] = M[10] = M[15] = 1;
+  const v3 = [0.5, 0.5, 0.5];
+  h.GLX.drawSky({ invViewProj: M, zenith: v3, horizon: v3, sunDir: v3, sunColor: v3, moonDir: v3, moonColor: v3,
+    cityGlow: v3, nightGlow: v3, sunDiscSize: 0, starSize: -2 });
+  const sent = (u) => h.calls.filter((c) => c[0] === "uniform1f" && c[1][0] && c[1][0].name === u).map((c) => c[1][1]);
+  assert.deepEqual(sent("uSunDiscSize"), [1e-3]);
+  assert.deepEqual(sent("uStarSize"), [1e-3]);
+  assert.deepEqual(sent("uMoonDiscSize"), [1]);
 });
