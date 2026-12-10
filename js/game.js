@@ -703,6 +703,14 @@ const postLim = { r: 0, l: 0, minOut: 0, side: 0 };   // Tracks.postLimits' reus
 const stricken = (o) => incidentSim.owns(o) || (o.rescueT || 0) > 0.25 || (!!o.offroad && (o.offT || 0) > 0.5)
   || (!(o.pitState && o.pitState !== "none") && (o.speed || 0) < vTop() * 0.05);
 const cautionFair = (o) => SportingRegs.exempt(o) || stricken(o);   // a car it is legal to pass under a caution
+// LOCAL YELLOW, AI side (#10300 A5): no pass, attack or Overtake in the yellow sector but on a cautionFair car;
+// info() allocates, so one read per raceT; a sector < 0 holds everywhere.
+const _ylw = { t: NaN, sec: -1 };
+function aiYellowHold(c, o) {
+  if (raceCtl.level !== FLAG.YELLOW || (o && cautionFair(o))) return false;
+  if (_ylw.t !== raceT) { _ylw.t = raceT; _ylw.sec = raceCtl.info().sector; }
+  return _ylw.sec < 0 || sectorAt(c.s) === _ylw.sec;
+}
 const scWatch = SportingRegs.createPassWatch(0, stricken);
 // BLUE FLAGS, player only (AI: AiDrive.letPassCase): held up while lapped → warn, then +5 s
 // (sporting-regs.js; ISC App. H 2.5.5(e) / App. L Ch. IV 2(a); 2026 Penalty Guidelines).
@@ -4884,7 +4892,7 @@ function collideFx(a, b, impact) {
 }
 
 // updateCar's per-step scratch: the locals its parts (below it) read and hand back; rewritten before every read.
-const _ucS = CarFields.warmDoubles({ recordInput: null, tyreGrip: 0.5, vT: 0, inp: 0, roomL: 0, roomR: 0, unstuckActive: 0, queued: 0, aiT: 0, braking: 0, hw: 0, slopeSin: 0, k: 0, mods: 0, gmC: 0, perfMul: 0, vmax: 0, alongO: 0, alongDx: 0, deploy: 0, throttleLvl: 0, gearMult: 0, surfaceMu: 0, brakeDecel: 0, onThrottle: 0, steer: 0, gripScale: 0, latFac: 0, kerbGrip: 0, bankMu: 0, dd: 0, blocker: 0, blockerGap: 0, letPass: 0, aiFreeSpeed: 0, squeezed: 0, roadL: 0, roadR: 0, alongDprog: 0, chaser: 0, chaserGap: 0, nearbyN: 0, sep: 0, slopeNose: 0, lateralGrade: 0, trMul: 0, gm0: 0, pitV: 0, cautionV: 0, otFree: 0, brakeLvl: 0, accelCeil: 0, revLimited: false, towCar: 0, towGap: 0, pvA: 0, pvB: 0, bicycleStartS: 0 }, ["bicycleStartS", "alongDx", "alongDprog", "sep", "surfaceMu", "pitV", "aiFreeSpeed", "brakeLvl", "pvA", "pvB"]);
+const _ucS = CarFields.warmDoubles({ recordInput: null, tyreGrip: 0.5, vT: 0, inp: 0, roomL: 0, roomR: 0, unstuckActive: 0, queued: 0, aiT: 0, braking: 0, hw: 0, slopeSin: 0, k: 0, mods: 0, gmC: 0, perfMul: 0, vmax: 0, alongO: 0, alongDx: 0, deploy: 0, throttleLvl: 0, gearMult: 0, surfaceMu: 0, brakeDecel: 0, onThrottle: 0, steer: 0, gripScale: 0, latFac: 0, kerbGrip: 0, bankMu: 0, dd: 0, blocker: 0, blockerGap: 0, letPass: 0, aiFreeSpeed: 0, squeezed: 0, roadL: 0, roadR: 0, alongDprog: 0, chaser: 0, chaserGap: 0, lapO: 0, nearbyN: 0, sep: 0, slopeNose: 0, lateralGrade: 0, trMul: 0, gm0: 0, pitV: 0, cautionV: 0, otFree: 0, brakeLvl: 0, accelCeil: 0, revLimited: false, towCar: 0, towGap: 0, pvA: 0, pvB: 0, bicycleStartS: 0 }, ["bicycleStartS", "alongDx", "alongDprog", "sep", "surfaceMu", "pitV", "aiFreeSpeed", "brakeLvl", "pvA", "pvB"]);
 // The step's Wind.sync() answer: every car of a step synced with the same (seed, weather, track, raceT), so the
 // first car to reach it pays and the rest share its object — the same one sync's own cache returned (#3109 row 9).
 const _windStep = { st: null };
@@ -5045,10 +5053,10 @@ function updateCar(c, dt, ranked) {
   let roomL = Infinity, roomR = Infinity, blocker = null, blockerGap = Infinity, unstuckActive = false, letPass = false, aiFreeSpeed = 0, squeezed = false, roadL = Infinity, roadR = Infinity, queued = false;
   let alongO = null, alongDx = 0, alongDprog = 0, alongAdx = Infinity;   // the LATERALLY nearest car overlapping us longitudinally (see the side-rub constraint)
   let towCar = null, towGap = Infinity;   // nearest car ahead in the slipstream (wider than the blocker box)
-  let chaser = null, chaserGap = Infinity; // nearest car close BEHIND in our lane (for defending)
+  let chaser = null, chaserGap = Infinity, lapO = null; // nearest car close BEHIND in our lane (for defending); lapO: the lapper behind (letPass)
   let nearbyN = 0, sep = 0;                // sep-window density + lateral-separation pull (traffic scan)
   const aiT = c.human ? null : AiDrive.traits(c);
-  if (!c.human) vmax = AiPace.stint(c, vmax, aiT, raceT, c.rank > 1 ? ranked[c.rank - 2] : null, state === "race" && session === "race" && !isPractice() && pitV < 0 && raceCtl.level < FLAG.VSC, !!track.street, dt);   // a stint drifts; lockstep never passes — and a car held behind a slower one pushes (AiDrive.trailStep)
+  if (!c.human) vmax = AiPace.stint(c, vmax, aiT, raceT, c.rank > 1 ? ranked[c.rank - 2] : null, state === "race" && session === "race" && !isPractice() && pitV < 0 && raceCtl.level < FLAG.VSC && !aiYellowHold(c, null), !!track.street, dt);   // a stint drifts; lockstep never passes — and a car held behind a slower one pushes (AiDrive.trailStep)
   if (!c.human && tyres.on() && state === "race") pits.think(c);   // strategy: does this car box?
   // A mistake's gather-up, then TYRES (AiPace.post): the AI runs the SAME wear model as the player when it is on, so a
   // strategy fight is fought on one curve; the compound's own pace offset stays apart (the player's is mods.cornering).
@@ -5076,7 +5084,7 @@ function updateCar(c, dt, ranked) {
     const L = track.total;
     // sep (consumer below) is fused into this scan — its window is a subset of [-13,+34].
     // BACK: the mirrors reach (AiDrive.mirrorReach — a time behind, not a flat 13 m).
-    const BACK = AiDrive.mirrorReach(aiT, c.speed), REJ = Math.max(34.1, BACK + 0.1);
+    const BACK = AiDrive.mirrorReach(aiT, c.speed, vTop()), REJ = Math.max(34.1, BACK + 0.1);
     const MIN_GAP = AiDrive.minLatGap(hw, !!track.street);
     const ts = Collide.scanTraffic(c, L, BACK, REJ, MIN_GAP, !!track.street, roomL, roomR);
     roomL = ts.roomL; roomR = ts.roomR; nearbyN = ts.nearbyN; sep = ts.sep;
@@ -5093,9 +5101,9 @@ function updateCar(c, dt, ranked) {
     // ahead of US holding it up is getting through whatever we do, and
     // defendPull was the only answer the AI had. Speeds compare to each other,
     // never to a literal, so the window holds at every OVERALL SPEED.
-    // BLUE FLAGS ONLY (AiDrive.letPassCase): the chaser must be LAPPING us — a lap or more ahead in progress.
-    const letPassCase = AiDrive.letPassCase(state === "race", blocker, chaser, chaserGap, chaser ? chaser._snapSpeed : 0,
-      !!chaser && chaser._snapProg - c.prog > track.total * 0.5);
+    // BLUE FLAGS ONLY (AiDrive.letPassCase): the car behind must be LAPPING us. AiDrive.lapperBehind, not the mirrors' chaser: the 1.2 s window (#10300).
+    const lap = AiDrive.lapperBehind(c, ranked, L, vTop(), !!track.street); lapO = lap.o;
+    const letPassCase = AiDrive.letPassCase(state === "race", blocker, lapO, lap.gap, lapO ? lapO._snapSpeed : 0, !!lapO);
     if (letPassCase) c.letPassT = (c.letPassT || 0) + dt;
     else c.letPassT = Math.max(0, (c.letPassT || 0) - dt * 1.5);
     if (AiDrive.trailYieldStep(c, ranked[c.rank], !!track.street)) { letPass = true; vmax *= AiDrive.trailYieldEase(c._trYT, aiT); } else letPass = (c.letPassT || 0) > AiDrive.letPassDelay(aiT);   // ...or a quicker car has trailed us past its patience: the lift goes in BEFORE _vmaxNow, so paceVmax shows the trailer the slower car (AiDrive.trailYieldStep)
@@ -5175,7 +5183,7 @@ function updateCar(c, dt, ranked) {
   const otGate = otEnabled() && !c.finished && !pitHeld, otFast = vStd(c.speed) > OT_MIN_SPEED;
   OvertakeMode.arm(c, otGate, otFast);
   const fire = c.human ? (c.local ? Input.consumeOvertake() : !!inp.overtake)
-                      : (c.otArmed && raceCtl.level < FLAG.VSC && gapAhead < OT_GAP && (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
+                      : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && gapAhead < OT_GAP && (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
                           _aiOtFire.blockerGap = blocker ? blockerGap : gapAhead * (c.speed || 1),
                           _aiOtFire.gapAhead = gapAhead * (c.speed || 1),
                           _aiOtFire.roomL = roomL, _aiOtFire.roomR = roomR, _aiOtFire.speed = c.speed, _aiOtFire.vTop = vT,
@@ -5304,7 +5312,7 @@ function updateCar(c, dt, ranked) {
   const ri = S.recordInput; if (ri) { ri.throttle = onThrottle; ri.brake = !!braking; ri.throttleLevel = throttleLvl; ri.brakeLevel = brakeLvl; ri.aero = !!c.xOn; }
 
   // --- lateral ---
-  let steer, gripScale; let latFac; let kerbGrip; S.hw = hw; S.k = k; S.dd = dd; S.vT = vT; S.inp = inp; S.vmax = vmax; S.roomL = roomL; S.roomR = roomR; S.blocker = blocker; S.blockerGap = blockerGap; S.unstuckActive = unstuckActive; S.letPass = letPass; S.aiFreeSpeed = aiFreeSpeed; S.squeezed = squeezed; S.roadL = roadL; S.roadR = roadR; S.alongO = alongO; S.alongDx = alongDx; S.alongDprog = alongDprog; S.chaser = chaser; S.chaserGap = chaserGap; S.nearbyN = nearbyN; S.sep = sep; S.aiT = aiT; S.braking = braking;
+  let steer, gripScale; let latFac; let kerbGrip; S.hw = hw; S.k = k; S.dd = dd; S.vT = vT; S.inp = inp; S.vmax = vmax; S.roomL = roomL; S.roomR = roomR; S.blocker = blocker; S.blockerGap = blockerGap; S.unstuckActive = unstuckActive; S.letPass = letPass; S.aiFreeSpeed = aiFreeSpeed; S.squeezed = squeezed; S.roadL = roadL; S.roadR = roadR; S.alongO = alongO; S.alongDx = alongDx; S.alongDprog = alongDprog; S.chaser = chaser; S.chaserGap = chaserGap; S.lapO = lapO; S.nearbyN = nearbyN; S.sep = sep; S.aiT = aiT; S.braking = braking;
   PerfSpans.begin("car.lat"); updateCarLateral(c, dt, ranked, S); PerfSpans.end("car.lat"); steer = S.steer, gripScale = S.gripScale, latFac = S.latFac, kerbGrip = S.kerbGrip;
   // Track-frame dynamic bicycle model for the player. c.head = real world
   // heading (rad); c.yawRateCur/c.vLat = yaw rate and body lateral velocity.
@@ -5935,7 +5943,7 @@ function updateCarLateral(c, dt, ranked, S) {
       const sameCar = blocker === c.passFailOf && (c.passFailT || 0) > 0;
       // No passing under the safety car or VSC (FIA Sporting Regs): the
       // caution capped speed but the pass logic ran on, 27 moves in 60 s.
-      const moveOn = c.atkOn = raceCtl.level < FLAG.VSC && !sameCar && c.atkWant && AiDrive.attackOK(_aiOtPull);
+      const moveOn = c.atkOn = raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker) && !sameCar && c.atkWant && AiDrive.attackOK(_aiOtPull);
       if (!c.passOf && c.passCool <= 0 && moveOn && blockerGap <= AI_PASS_LATCH_M && AiDrive.latchLate(_aiOtPull)) {
         const side = AiCorridor.choose(_aiOtPull, c, blocker, cars, track.total, CLEAR, c.passPlan || (c.passPlan = {})).side;
         if (side && (side > 0 ? Math.min(roomR, roadR) : Math.min(roomL, roadL)) >= CLEAR) {
@@ -5955,7 +5963,7 @@ function updateCarLateral(c, dt, ranked, S) {
     // stops the AI covering a line it has already decided to concede.
     let yieldPull = 0;
     if (letPass) {
-      const freeSide = c._trYT ? c._trYS : AiDrive.letPassSide(roomL, roomR, chaser ? c.x - chaser._snapX : 0);
+      const freeSide = c._trYT ? c._trYS : AiDrive.letPassSide(roomL, roomR, S.lapO ? c.x - S.lapO._snapX : 0);
       const freeRoom = freeSide > 0 ? roomR : roomL;
       if (freeRoom > 1.6) yieldPull = freeSide * AiDrive.letPassPull(aiT, !!track.street) * clamp(freeRoom / 2.4, 0, 1);
     }
