@@ -7,6 +7,7 @@
  */
 import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)
 import { test } from "node:test";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -3105,6 +3106,43 @@ test("base row: a PENDING pages.yml run on a red tip holds merges — the tip's 
 
 /** A fixture unit-test path no tree carries, built so the source-path lint does not read it as a reference. */
 const U = (name) => ["tests", "unit", `${name}.test.mjs`].join("/");
+
+test("#9838 crossing routes track tests when either side renames a watched path", () => {
+  const W = scratch("merge-gate-rename-");
+  try {
+    const g = initRepo(W, { branch: "deploy-x" });
+    g("config", "diff.renames", "true");
+    const spline = "js/track/core/spline.js", space = "js/track/core/space.js";
+    const splineDoc = path.join("archive", "spline.js"), spaceDoc = path.join("archive", "space.js");
+    const trackUnit = "tests/unit/track-foundation.test.mjs";
+    for (const rel of [spline, space, trackUnit]) {
+      fs.mkdirSync(path.dirname(path.join(W, rel)), { recursive: true });
+      fs.writeFileSync(path.join(W, rel), `// ${rel}\n`);
+    }
+    g("add", "."); g("commit", "-qm", "base");
+    const ciBase = g("rev-parse", "HEAD");
+    const rename = (branch, src, dest) => {
+      g("switch", "-qc", branch, ciBase);
+      fs.mkdirSync(path.dirname(path.join(W, dest)), { recursive: true });
+      g("mv", src, dest); g("commit", "-qm", "rename tracked source");
+      return g("rev-parse", "HEAD");
+    };
+    const tip = rename("tip-rename", spline, splineDoc);
+    const head = rename("pr-rename", space, spaceDoc);
+    const ciAt = "2026-12-10T00:00:00Z";
+    const paths = newerTipPaths({ cwd: W, tip, head, ciAt, ciBase });
+    assert.deepEqual(paths.newer, [splineDoc, spline]);
+    assert.deepEqual(paths.pr, [spaceDoc, space]);
+    const select = (paths) => ({ files: paths.some((p) => p.startsWith("js/track/")) ? [trackUnit] : [] });
+    const runs = [];
+    const row = retestOnMerge({
+      cwd: W, tip, head, ciAt, ciBase, select, estimate: () => 0,
+      run: (_command, argv) => { runs.push(argv.at(-1)); return { status: 0, stdout: "" }; },
+    });
+    assert.equal(row.ok, true, row.evidence);
+    assert.deepEqual(runs, [trackUnit]);
+  } finally { fs.rmSync(W, { recursive: true, force: true }); }
+});
 
 test("#5407 retest: a tip merge newer than the CI run's base re-runs the unit tests it touched on the merge result; red, timeout or unreadable refuses", () => {
   const T = scratch("merge-gate-retest-");
