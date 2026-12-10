@@ -57,7 +57,7 @@ test("InputGhost open-loop pack replays identically under one seed", () => {
   IG.startLap({
     seed: 99,
     physRev: IG.currentPhysRev(),
-    build: IG.currentBuild(),
+    build: IG._t.currentBuild(),
     dt: IG.currentDt(),
   });
   const raw = [];
@@ -76,7 +76,7 @@ test("InputGhost open-loop pack replays identically under one seed", () => {
   assert.equal(IG.compatible(IG.envelope()), true);
 
   const packed = [];
-  for (let i = 0; i < IG.steps(); i++) packed.push(stepAt(IG, i));
+  for (let i = 0; i < IG._t.steps(); i++) packed.push(stepAt(IG, i));
 
   const original = episodeFromInputs(99, raw);
   const a = episodeFromInputs(99, packed);
@@ -112,7 +112,7 @@ test("native TT fixed-tick tape captures lossless pedals, initial state and auxi
     head: G.player.head, gear: G.player.gear, energy: G.player.energy, aeroX: G.player.aeroX });
   try {
     A.clearInput();
-    IG.startLap({ seed: 919, physRev: IG.currentPhysRev(), build: IG.currentBuild(), dt: 1 / 60 });
+    IG.startLap({ seed: 919, physRev: IG.currentPhysRev(), build: IG._t.currentBuild(), dt: 1 / 60 });
     const initialS = G.player.s;
     const expected = [];
     for (let i = 0; i < 60; i++) {
@@ -122,13 +122,13 @@ test("native TT fixed-tick tape captures lossless pedals, initial state and auxi
       A.step(1 / 60); expected.push(trace());
     }
     assert.equal(IG.finishLap(1), true, "ordinary native TT must record a deterministic tape");
-    const tape = IG.snapshot(); assert.equal(tape.v, 3); assert.equal(IG.valid(tape), true);
+    const tape = IG._t.snapshot(); assert.equal(tape.v, 3); assert.equal(IG.valid(tape), true);
     assert.equal(tape.rawThrottle[0], 0.37123456); assert.equal(tape.rawBrake[40], 0.21345678);
     assert.equal(tape.initialState.car.s, initialS);
     assert.equal(tape.initialState.seed, 919); assert.ok(Number.isFinite(tape.initialState.rngState));
     assert.ok(tape.context, "setup/physics/control configuration remains attached");
     assert.ok(tape.replayControls, "auxiliary actions name the native adapter a replay needs");
-    const controls = Array.from({ length: IG.steps() }, (_, i) => stepAt(IG, i));
+    const controls = Array.from({ length: IG._t.steps() }, (_, i) => stepAt(IG, i));
     assert.equal(controls[7].overtake, true); assert.equal(controls[12].shiftUp, true);
     A.reset(0.02, 55, 0, tape.initialState.seed);
     Object.assign(G.player, tape.initialState.car);
@@ -149,13 +149,13 @@ test("native tape starts at the next fixed boundary after a lap crossing and set
   const saved = { steer: I.steer, throttle: I.throttle, throttleLevel: I.throttleLevel, braking: I.braking, brakeLevel: I.brakeLevel };
   Object.assign(I, { steer: () => 0, throttle: () => true, throttleLevel: () => 0.25, braking: () => false, brakeLevel: () => 0 });
   try {
-    IG.startLap({ seed: 929, physRev: IG.currentPhysRev(), build: IG.currentBuild(), dt: 1 / 60 });
+    IG.startLap({ seed: 929, physRev: IG.currentPhysRev(), build: IG._t.currentBuild(), dt: 1 / 60 });
     const oldLap = G.player.lap; A.step(1 / 60);
     assert.ok(G.player.lap > oldLap, "fixture crosses timing line on its first fixed tick");
     const nextStart = G.player.s;
     A.step(1 / 60, 35);
     assert.equal(IG.finishLap(0.5), true);
-    const tape = IG.snapshot(); assert.equal(tape.steer.length, 35, "crossing input belongs to the previous lap");
+    const tape = IG._t.snapshot(); assert.equal(tape.steer.length, 35, "crossing input belongs to the previous lap");
     assert.equal(tape.initialState.car.s, nextStart);
     const originalRecord = IG.record; let count = 0;
     IG.record = (...args) => { count++; return originalRecord(...args); };
