@@ -166,6 +166,14 @@ test("key and pad maps round-trip; malformed / old-shape entries degrade safely"
   assert.deepEqual(plain(padBad.camera), [null, null]);
 });
 
+test("a reserved or cross-action duplicate saved key is cleared to null, not defaulted (#10650)", () => {
+  const m = boot().B.setKeyMap({ throttle: ["Escape", "KeyW"], brake: ["KeyW", "KeyS"] });
+  assert.equal(m.throttle[0], null, "reserved Escape clears the slot; ArrowUp is not restored");
+  assert.equal(m.throttle[1], "KeyW");
+  assert.equal(m.brake[0], null, "KeyW already taken by GAS clears the slot; ArrowDown is not restored");
+  assert.equal(m.brake[1], "KeyS");
+});
+
 test("blank controller slots do not claim button zero on import or rebind", () => {
   const { B } = boot();
   const saved = B.setPadMap({ camera: ["  ", "19"] });
