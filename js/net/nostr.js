@@ -310,6 +310,10 @@ const NetNostr = (function () {
 
     const sockets = [];
     const socketUrl = new Map();
+    // Relays WE closed for a bad frame (readRelayFrame): never redialled this
+    // exchange (#10164 m2). The backoff resets after 5 s up, so a relay that
+    // poisons every connection used to loop for the whole window.
+    const poisoned = new Set();
     let current = send || null;
     const rejectedBy = new Set();
     // Every event id WE signed (bounded): each publish() — the 5 s repost, a
@@ -450,6 +454,10 @@ const NetNostr = (function () {
           finish(NetBytes.ERR(NetBytes.CODE.REPLY_FAILED, "Could not answer that invite."));
           return;
         }
+        // The answer is what a relay that (re)opens later is sent (onopen) and
+        // what the 5 s repost re-signs: left unset on the guest, a relay that
+        // came back after the reposts below never got it (#10164 m1).
+        current = out;
         await publish(out);
         // Answer is on the wire: do not let any deadline kill the exchange
         // during the 5.2 s re-post window (a late find + answer used to land
@@ -519,7 +527,7 @@ const NetNostr = (function () {
       // re-publishes), and a return to the foreground reopens at once.
       const RECONNECT_MS = [1000, 2000, 4000, 8000, 15000];
       const connect = (url, attempt) => {
-        if (done) return;
+        if (done || poisoned.has(url)) return;
         let w;
         try { w = new WebSocket(url); } catch (e) {
           const n = Math.min(attempt, RECONNECT_MS.length - 1);
@@ -550,14 +558,18 @@ const NetNostr = (function () {
           if (i >= 0) sockets.splice(i, 1);
           socketUrl.delete(w);
           inbox.dropSource(w);
-          if (done) return;
+          if (done || poisoned.has(url)) return;
           if (openAt && Date.now() - openAt >= 5000) attempt = 0;
           const n = Math.min(attempt, RECONNECT_MS.length - 1);
           later(() => { if (!done && !sockets.some((s) => socketUrl.get(s) === url)) connect(url, attempt + 1); }, RECONNECT_MS[n]);
         };
+        const poison = () => {
+          poisoned.add(url);
+          try { w.close(); } catch (e) { /* already closing */ }
+        };
         w.onmessage = (ev) => {
           const frame = readRelayFrame(ev.data);
-          if (frame.close) { try { w.close(); } catch (e) { /* already closing */ } return; }
+          if (frame.close) { poison(); return; }
           const m = frame.message;
           // Array.isArray, not a bare index: JSON.parse("null") succeeds INSIDE
           // the try and `null[0]` then threw out of the handler — past the
@@ -582,6 +594,7 @@ const NetNostr = (function () {
           }
           if (m[0] === "EVENT" && m[2] && typeof m[2].content === "string" &&
               inbox.accept(m[2].content, m[2].created_at, w) === false) {
+            // A flood budget trip closes but may redial: a burst can be one-off.
             try { w.close(); } catch (e) { /* already closing */ }
           }
         };
