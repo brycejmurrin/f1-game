@@ -61,7 +61,12 @@ read raw numbers and are left as tuning. (1) The ERS deploy accel is now
 PACE-scaled like every other accel term (sha `734e4ee1`):
 `deploy = DEPLOY_A * pace.k * deployTaper(c)` (`js/game.js`, `DEPLOY_A` 3.0 m/s²
 in `js/physics/consts.js`), so the boost keeps the same ratio to the engine's
-accel at every OVERALL SPEED; there is no low-pace bias left to compensate. (2) After #1266 moved
+accel at every OVERALL SPEED; there is no low-pace bias left to compensate. The
+deploy has one floor besides the taper: at the race-start launch (and a red-flag
+standing restart) no car deploys until it first reaches 50 km/h in vStd
+(`PaceMath.START_DEPLOY_FLOOR`, `startDeployOpen`; TR C5.2.12, #10444). game.js
+holds the car in `startDeployHeld` (a WeakSet, not a car field) from `gridUp`
+(not in TT or qualifying), clears it at the floor, and never holds on a rolling start. (2) After #1266 moved
 the front tyre peak to `CURVE_PEAK_X_F`, `pastF` / `frontUtil`
 (`js/physics/player-forces.js`) and GripSteer's `alphaPk` (`js/physics/grip-steer.js`)
 read `CURVE_PEAK_X_F` (M42); `frontUtil` is 1.0 at the true front peak. (3) The AI

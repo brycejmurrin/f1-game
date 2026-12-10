@@ -682,7 +682,7 @@ const _gridIdleOpts = { soundOn: false, wet: false, step: true };
 // an origin launchDone() would go instantly true at raceT 600 and every AI
 // would launch at a flat multiplier while the player reacts to the lights.
 // 0 for a first start, where raceT is zeroed at green anyway.
-let launchT0 = 0;
+let launchT0 = 0; const startDeployHeld = new WeakSet();   // cars under the start's 50 km/h deploy floor (TR C5.2.12, #10444)
 // B1 — RACE CONTROL (local yellow / VSC / safety car) lives in
 // js/race/race-control.js. A READ-ONLY race-logic layer: it consumes
 // DebrisWorld.hazards() and drives the HUD flag, and NEVER writes speed, px,
@@ -1729,7 +1729,7 @@ function redFlagRestart() {
     // draw count is a contract, and ":restart:" makes the plan its own.
     const rh = DriverRatings.hash32(simSeed() + ":restart:" + i + ":" + c.skill);
     c.launch = c.human ? null : AiStart.launchPlan(AiDrive.traits(c), (rh & 0xffff) / 65536);
-    c.launchOn = !c.human;
+    c.launchOn = !c.human; startDeployHeld.add(c);   // a standing restart: the deploy floor again
     c.jumpStartFined = false;   // another launch can earn a fine; existing same-race penalties and reasons survive
     c.incidentInvalidLap = true;   // a lap with a red flag in it is not a timed lap
   });
@@ -1804,7 +1804,7 @@ function gridUp(preOrder) {
     const hRound = isChampionship() ? SeasonCal.drawRound(season) : raceIndex;
     const h = DriverRatings.hash32(hSeed + ":" + hRound + ":" + i + ":" + c.skill);
     c.launch = c.human ? null : AiStart.launchPlan(AiDrive.traits(c), (h & 0xffff) / 65536);
-    c.launchOn = !c.human; c.phaseRoll = (h >>> 16) / 65536; c.raceHash = h;
+    c.launchOn = !c.human; c.phaseRoll = (h >>> 16) / 65536; c.raceHash = h; if (!(isTimeTrial() || isQuali())) startDeployHeld.add(c);
     c.tyreClass = c.human ? null : AiStrategy.tyreClass(((h >>> 8) & 0xffff) / 65536, lapsTarget);   // the compound IS the strategy
     // A fresh set for the start. The player's comes from the fitted catalog row
     // (the row IS the compound); an AI car's from the class it just drew. No RNG
@@ -3406,7 +3406,7 @@ const G = {
   wireId,                               // stable cross-peer car identity
   followCar: (c) => { cars.forEach((o) => setCarRole(o, false, o === c)); player = c; },   // a replay: the camera, HUD and audio move to this car; nobody drives (js/race/real-replay.js)
   setPip: (c, m) => mirrorPass.setSubject(c, m),   // the broadcast PiP's car and shot (js/race/broadcast.js → js/render/shared/mirror-pass.js)
-  goRolling: () => { if (state !== "count") return false; GfxEscalation.resetReloadBudget(); setState("race", "rolling-start"); launchT0 = raceT; els.lights.hidden = true; for (const l of els.lights.children) l.classList.remove("on"); lightsLit = COUNTDOWN_S; cars.forEach((c) => { c.launchOn = false; }); return true; },   // a mid-race jump-in: green at once, no gantry, no launch model — the field is already at speed (js/race/real-race.js)
+  goRolling: () => { if (state !== "count") return false; GfxEscalation.resetReloadBudget(); setState("race", "rolling-start"); launchT0 = raceT; els.lights.hidden = true; for (const l of els.lights.children) l.classList.remove("on"); lightsLit = COUNTDOWN_S; cars.forEach((c) => { c.launchOn = false; startDeployHeld.delete(c); }); return true; },   // a mid-race jump-in: green at once, no gantry, no launch model — the field is already at speed (js/race/real-race.js)
   // …and its hand-over counts on the gantry's plate (4, 3, 2, 1, GO; null clears): a big number where the lights are, not a queued radio card.
   handoverCount: (v) => { const on = v != null; els.lights.classList.toggle("count", on); if (on) els.lights.dataset.count = String(v); else delete els.lights.dataset.count; els.lights.hidden = !on; },
   setScale: (...a) => setScale(...a),   // const from UiScale.create(G) below — defer
@@ -5205,10 +5205,10 @@ function updateCar(c, dt, ranked) {
   if (S.recordInput) S.recordInput.overtake = !!fire;
   if (OvertakeMode.prepare(c, fire, otGate, otFast, otTimeFor(c)) && c.isPlayer && soundOn) GameAudio.deployBoost();
   otFree = c.otT > 0;
-  // Give the electric motor the same lights-out reaction as the AI engine.
-  const reactingToLights = !c.human && c.launchOn && AiStart.launchMul(raceT - launchT0, c.launch) === 0;
+  // Give the electric motor the same lights-out reaction as the AI engine, and no deploy below 50 km/h vStd until a start launch first passes it (PaceMath.startDeployOpen).
+  const reactingToLights = !c.human && c.launchOn && AiStart.launchMul(raceT - launchT0, c.launch) === 0; if (startDeployHeld.has(c) && PaceMath.startDeployOpen(vStd(c.speed))) startDeployHeld.delete(c);
   // driveTune.PACE-scaled like every other accel term (docs/PHYSICS.md): unscaled it was 2.56x a pace-0.44 car's build-up but 1.54x a 1.34 one's.
-  if (!reactingToLights && (otFree || (wantBoost && c.energy > 0))) deploy = DEPLOY_A * pace.k * deployTaper(c);
+  if (!reactingToLights && !startDeployHeld.has(c) && (otFree || (wantBoost && c.energy > 0))) deploy = DEPLOY_A * pace.k * deployTaper(c);
   if (c.isPlayer && c.otArmed && !c.wasArmed && soundOn) GameAudio.overtakeReady();
   c.wasArmed = c.otArmed;
 

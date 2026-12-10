@@ -217,8 +217,16 @@ test("standing-start AI produces no ERS thrust or drain before its reaction", as
         assert.equal(car.accSm, 0, `${label}: electric thrust bypassed the launch multiplier`);
       }
       assert.ok(G.raceT - green >= reaction, `${label}: reached the release tick`);
-      assert.equal(car.deploying, true, `${label}: ERS available at reaction release`);
-      assert.ok(car.energy < charge && car.accSm > 0, `${label}: deployment spends charge and produces thrust`);
+      // #10444 TR8 (TR C5.2.12): released, the car still deploys nothing until it first reaches 50 km/h vStd.
+      const floor = 50 / 3.6;
+      assert.ok(G.pace.vStd(car.speed) < floor && car.deploying === false && car.accSm > 0, `${label}: released on the engine, no ERS under the start floor`);
+      for (let tick = 0; tick < 10 * 60 && G.pace.vStd(car.speed) < floor; tick++) {
+        assert.equal(car.energy, charge, `${label}: ERS drained under the start floor`);
+        A.step(DT, 1);
+      }
+      A.step(DT, 1);
+      assert.equal(car.deploying, true, `${label}: ERS available once past the start floor`);
+      assert.ok(car.energy < charge, `${label}: deployment spends charge past the floor`);
     }
 
     checkLaunch("opening start");

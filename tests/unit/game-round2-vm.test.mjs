@@ -58,6 +58,9 @@ test("R4: BOOST drains nothing and does not deploy while the pit limiter holds t
     a.go(); a.setInput({ throttle: true, steer: 0 });
     g.step(120);
     const P = G.player, held = G.pits.held;
+    // The start holds every car's deploy until 50 km/h vStd (TR C5.2.12, #10444): the control needs the car past it.
+    for (let i = 0; i < 600 && G.pace.vStd(P.speed) < 50 / 3.6; i++) g.step(1);
+    assert.ok(G.pace.vStd(P.speed) >= 50 / 3.6, "control: the car is past the start deploy floor");
     P.boostOn = true; P.energy = 1;
     g.step(10);
     assert.equal(P.deploying, true, "control: BOOST deploys outside the lane");

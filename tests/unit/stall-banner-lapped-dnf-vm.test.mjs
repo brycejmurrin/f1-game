@@ -27,7 +27,12 @@ test("F7: a stall retirement queues exactly one banner", () => {
   const p = G.cars.find((c) => c.local && !c.retired);
   assert.ok(p, "a local car");
   p.stallT = 59.99; p.speed = 0;
-  try { for (let i = 0; i < 5; i++) A.step(DT, 1); } finally { delete el.textContent; }
+  // Step until the banner is written, then 5 s more, so a second one queued behind another card (a start-order
+  // banner can hold the announce queue; TR8's start deploy floor, #10444) still shows up as a second write.
+  try {
+    for (let i = 0; i < 1200 && !writes.some((w) => /RETIR/.test(w)); i++) A.step(DT, 1);
+    for (let j = 0; j < 300; j++) A.step(DT, 1);
+  } finally { delete el.textContent; }
   assert.ok(p.retired && p.dnf === "stationary", "the stall retired the car");
   const said = writes.filter((w) => /RETIR/.test(w));
   assert.deepEqual(said, ["RETIRED — CAR STATIONARY FOR 60 s"]);
