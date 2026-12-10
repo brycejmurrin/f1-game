@@ -38,6 +38,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { exitIfHelp } from "../lib/cli-args.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const BASE = "plugins/f1-dev-tools";
@@ -296,6 +297,8 @@ export function hook(payload, { root = ROOT, codexHome } = {}) {
   return { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } };
 }
 
+export const USAGE = "usage: node tools/agent/build-f1-dev-tools.mjs [--out <dir>] [--check] | --pull [dir] [--dry-run] | --hook";
+
 function main(argv) {
   let out = path.join(ROOT, DEFAULT_OUT), checkOnly = false, pullFrom = null, pulling = false, dryRun = false;
   for (let i = 0; i < argv.length; i++) {
@@ -310,7 +313,7 @@ function main(argv) {
       if (outObj) process.stdout.write(JSON.stringify(outObj) + "\n");
       return 0;
     }
-    else { console.error("usage: node tools/agent/build-f1-dev-tools.mjs [--out <dir>] [--check] | --pull [dir] [--dry-run] | --hook"); return 2; }
+    else { console.error(USAGE); return 2; }
   }
   if (pulling) {
     const from = resolveInstall(pullFrom);
@@ -331,4 +334,7 @@ function main(argv) {
   return r.issues.length ? 1 : 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  exitIfHelp(process.argv.slice(2), USAGE); // before any work: --help writes nothing
+  process.exitCode = main(process.argv.slice(2));
+}
