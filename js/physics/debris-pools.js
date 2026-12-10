@@ -238,6 +238,7 @@ function promoteBarrier(c, side, sev) {
   let made = 0;
   for (let i = 0; i < n; i++) {
     const so = s0 + (i - (n - 1) / 2) * (PANEL_LEN * 2.1);   // spaced along the wall line
+    if (_panelNear(so, side)) continue;   // a second hit here reuses the live panel (#10144 m2)
     Tracks.sample(track, so, _smp);
     const rl = Math.hypot(_smp.r[0], _smp.r[2]) || 1;
     const rx = _smp.r[0] / rl, rz = _smp.r[2] / rl;
@@ -268,6 +269,15 @@ function promoteBarrier(c, side, sev) {
   }
   if (made) _panelSeq++;
   return made;
+}
+
+// A live, still-jointed panel on this side already stands within PANEL_LEN*2 of so.
+function _panelNear(so, side) {
+  for (let i = 0; i < _panels.length; i++) {
+    const p = _panels[i];
+    if (p.live && !p.broken && p.side === side && Math.abs(p.s - so) < PANEL_LEN * 2) return true;
+  }
+  return false;
 }
 
 function burst(n, sev) {
@@ -523,8 +533,9 @@ function idle(track, cars, dt) {
   if (_queue.length) return 0;
   const live = _anyLive(_panels) || _anyLive(_slots) || _anyLive(_marbles);
   const furnNear = _furn.length > 0 && _carNearFurn(track, cars);
-  if (!live && !furnNear) return 1;
+  if (!live && !furnNear) { _clearForce(); return 1; }
   if (_needSolve(track, cars, live, furnNear, 0)) return 0;
+  _clearForce();   // no solve: last solved tick's force must not seed the next spawnImpact (#10144 m1)
   for (let i = 0; i < _spallCool.length; i++)
     if (_spallCool[i] > 0) _spallCool[i] = Math.max(0, _spallCool[i] - dt);
   const pos = _playerSample(track);
@@ -533,6 +544,11 @@ function idle(track, cars, dt) {
   for (let i = 0; i < _panels.length; i++) _panels[i].force = 0;
   if (_panels.length) updatePanels(dt, pos.px, pos.pz, pos.have);
   return 2;
+}
+// A skipped tick solved nothing: zero the per-car force and the status reading.
+function _clearForce() {
+  for (let i = 0; i < _carForce.length; i++) _carForce[i] = 0;
+  _lastForce = 0;
 }
 // Before the solve (after the mirrors are posed): A1 spall cooldowns, then the queued impacts.
 function spawnQueued(track, dt) {
