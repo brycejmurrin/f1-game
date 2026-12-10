@@ -48,6 +48,38 @@ const NetLobby = (function () {
     const operationCurrent = (gen) => gen === operationGeneration;
     const cancelledResult = () => NetBytes.ERR(NetBytes.CODE.CANCELLED);
     const invalidateOperations = () => { operationGeneration++; };
+    // Room state, declared before the closures below that read it (#10228 m2).
+    // peerId -> profile, and peerId -> ready. A guest's one peer is the host,
+    // filed under PEER_ONE; a host files each guest under its minted "gN" id.
+    const PEER_ONE = "peer";
+    // Rates (per connection, per window) are NetWire.RATES: roster 5, QUALI + QLIVE
+    // together 12 (a guest's relay link 48), qabort 2 — a guest leaves the sheet once.
+    const QABORT = NetWire.LOBBY_EV.QABORT;   // guest→host "left quali sheet" (lobby-local, declared in wire-schema.js)
+    const QGO = NetWire.LOBBY_EV.QGO;         // host→guest "quali is over, I am starting the race"
+    let qualiAborted = false;  // this guest backed out of friend quali and is waiting in the room for the host
+    const _peers = new Map();
+    const _ready = new Map();
+    const _verify = new Map();   // connection id -> 4-letter code from both DTLS fingerprints
+    // Ids whose code this player ticked CODES MATCH for: READY waits for every one (#5313).
+    const _verified = new Set();
+    let selfReady = false;
+    let starting = false;   // a START in flight: a second tap must not re-send GO (#10158 m1)
+    let settingsRevision = 0, settingsFingerprint = null, settingsAccepted = true, settingsNeedsReady = false;
+    const rosterTimers = new Map();
+    const settingsCurrent = () => settingsAccepted && !rosterTimers.has("settings");
+    // Rank 0 is the host; a guest's rank is its join order, which the host
+    // tells it in its HELLO (`rank`). Until told, a guest yields to everyone.
+    let myRank = Infinity;
+    const joinRank = (id) => Number(String(id).slice(1)) || 0;   // "gN" (mintGuestId) -> N
+    const { TEAM_OF, css, span, replace, summaryRow, rosterDriverName, rosterTeamShort } = LobbyRoster;
+    let friendQualifying = false;
+    const sessions = new Map();
+    let session = null;
+    const allSessions = () => [...sessions.values()];
+    let pumpTimer = null;
+    let codeWait = null;                 // cancel token for the polling loop
+    let urlInvite = null;          // the code last opened from the URL
+    let deferredInvite = null;     // a link that arrived while in a room: CLOSE opens it
 
     const els = () => ({
       screen: $("vsfriend"),
@@ -112,6 +144,14 @@ const NetLobby = (function () {
       focusInto(e[step]);
     }
     const shownStep = (e) => ["pick", "hosting", "joining", "room", "code"].map((k) => e[k]).find((x) => x && !x.hidden);
+    const {
+      resolveCode, deliver, scan, stopScan, pasteInto, copy, handOff,
+      drawQr, drawAnswerQr, shareInvite, shareAnswer, canShare, resetSteps,
+    } = LobbyCodes.create({
+      els, $, say, makeAnswer, acceptAnswer, cancelledResult,
+      getOperation: () => operationGeneration,
+      has, focusInto, shownStep,
+    });
 
     function localProfile() {
       const team = Teams.LIST[G.teamIdx] || Teams.LIST[0];
@@ -550,12 +590,16 @@ const NetLobby = (function () {
       if (role === "guest" && codeWait) { codeWait.cancelled = true; codeWait = null; }
       const made = NetSession.create({ transport: t, role });   // role: NetWire gates each row's sender
       sessions.set(id, made);
+      // A real link (a remote description) whose fingerprints gave no code: say so, READY stays open (#10228 m1).
+      const noCode = () => { if (transports.get(id) === t && t.pc && t.pc.remoteDescription) say("Connected. Code check unavailable on this link."); };
       if (typeof NetRendezvous !== "undefined" && NetRendezvous.verifyFor) NetRendezvous.verifyFor(t.pc).then((v) => {
-        if (!v || transports.get(id) !== t) return;
+        if (!v) return noCode();
+        if (transports.get(id) !== t) return;
         _verify.set(id, v); _verified.delete(id);   // unticked: READY waits for CODES MATCH (#5313)
         say("Connected. Check both screens show code " + v + ", then tap CODES MATCH.");
         if (selfReady) setReady(false); else renderRoom();
-      }).catch((e) => { Log.warn("net", "verify code failed:", e && e.message); });
+      }, (e) => { Log.warn("net", "verify code failed:", e && e.message); noCode(); })   // only verifyFor's own rejection
+        .catch((e) => { Log.warn("net", "verify code render failed:", e && e.message); });
       if (codeRoom && codeRoom.rotate) { try { codeRoom.rotate(null); } catch (e) { /* the room is already gone */ } }
       reopenRoom(transports.size < MAX_GUESTS);
       session = [...sessions.values()][0];
@@ -789,19 +833,6 @@ const NetLobby = (function () {
     // buttons open the game's real #select / #race-settings / #carsetup
     // screens, which is how custom teams, liveries and the parts budget come
     // along for free rather than as a second, poorer copy.
-    // peerId -> profile, and peerId -> ready. A guest's one peer is the host,
-    // filed under PEER_ONE; a host files each guest under its minted "gN" id.
-    const PEER_ONE = "peer";
-    // Rates (per connection, per window) are NetWire.RATES: roster 5, QUALI + QLIVE
-    // together 12 (a guest's relay link 48), qabort 2 — a guest leaves the sheet once.
-    const QABORT = NetWire.LOBBY_EV.QABORT;   // guest→host "left quali sheet" (lobby-local, declared in wire-schema.js)
-    const QGO = NetWire.LOBBY_EV.QGO;         // host→guest "quali is over, I am starting the race"
-    let qualiAborted = false;  // this guest backed out of friend quali and is waiting in the room for the host
-    const _peers = new Map();
-    const _ready = new Map();
-    const _verify = new Map();   // connection id -> 4-letter code from both DTLS fingerprints
-    // Ids whose code this player ticked CODES MATCH for: READY waits for every one (#5313).
-    const _verified = new Set();
     const unverified = () => [..._verify.keys()].filter((id) => !_verified.has(id));
     const confirmCode = (id) => _verify.has(id) && (_verified.add(id), renderRoom(), true);
     const firstPeer = () => (_peers.size ? [..._peers.values()][0] : null);
@@ -825,11 +856,6 @@ const NetLobby = (function () {
         try { sess.sendEvent(NetPlay.EV.READY, { ready: true, from: k, revision: settingsRevision }); } catch (e) { /* dead session */ }
       }
     }
-    let selfReady = false;
-    let starting = false;   // a START in flight: a second tap must not re-send GO (#10158 m1)
-    let settingsRevision = 0, settingsFingerprint = null, settingsAccepted = true, settingsNeedsReady = false;
-    const rosterTimers = new Map();
-    const settingsCurrent = () => settingsAccepted && !rosterTimers.has("settings");
 
     function openRoom() {
       // ONLY A FRESH ROOM STARTS UNREADY. openRoom() is onConnected()'s last
@@ -1000,10 +1026,6 @@ const NetLobby = (function () {
 
     const peerSeats = (keep) => LobbyRoster.peerSeats(_peers, sessions.size > 0, keep);
 
-    // Rank 0 is the host; a guest's rank is its join order, which the host
-    // tells it in its HELLO (`rank`). Until told, a guest yields to everyone.
-    let myRank = Infinity;
-    const joinRank = (id) => Number(String(id).slice(1)) || 0;   // "gN" (mintGuestId) -> N
     function seatRank() { return role === "host" ? 0 : myRank; }
 
     // The same rule applied to SOMEBODY ELSE, so an onlooker can work out which
@@ -1080,7 +1102,6 @@ const NetLobby = (function () {
       return true;
     }
 
-    const { TEAM_OF, css, span, replace, summaryRow, rosterDriverName, rosterTeamShort } = LobbyRoster;
     const rosterSeatRow = (profile, ready, peerId) => LobbyRoster.rosterSeatRow(profile, ready, peerId,
       (li, id) => hostRemoveRow(verifyRow(li, id), id));
 
@@ -1286,7 +1307,6 @@ const NetLobby = (function () {
       dropPending();         // and the half-built invite transport it minted
     }
 
-    let friendQualifying = false;
     function qualifyingFailed() {
       cancel();
       if (G.quitToMenu) G.quitToMenu();
@@ -1418,15 +1438,11 @@ const NetLobby = (function () {
       close();
     }
 
-    const sessions = new Map();
-    let session = null;
-    const allSessions = () => [...sessions.values()];
     function broadcast(type, data) {
       let ok = false;
       for (const s of allSessions()) { try { ok = s.sendEvent(type, data) || ok; } catch (e) { /* a dead session must not stop the rest */ } }
       return ok;
     }
-    let pumpTimer = null;
 
     async function host() {
       const gen = beginOperation();
@@ -1616,15 +1632,6 @@ const NetLobby = (function () {
       return res;
     }
 
-    const {
-      resolveCode, deliver, scan, stopScan, pasteInto, copy, handOff,
-      drawQr, drawAnswerQr, shareInvite, shareAnswer, canShare, resetSteps,
-    } = LobbyCodes.create({
-      els, $, say, makeAnswer, acceptAnswer, cancelledResult,
-      getOperation: () => operationGeneration,
-      has, focusInto, shownStep,
-    });
-
     // Same handshake, same codes on the wire — a relay carries the two strings
     // instead of a human. ALWAYS SHOWN: with no private Worker URL set the
     // public Nostr relay pool is the courier (NetRendezvous), so there is no
@@ -1632,7 +1639,6 @@ const NetLobby = (function () {
     // everything else in this game is static files that cannot break, and this
     // one depends on servers somebody else keeps alive. When it fails it must
     // fall back, not fail the lobby.
-    let codeWait = null;                 // cancel token for the polling loop
 
     function stopCodeWait() {
       if (codeWait) codeWait.cancelled = true;
@@ -2268,8 +2274,6 @@ const NetLobby = (function () {
     // in makeAnswer/close), exactly as at boot. Idempotent: the same code on an
     // open lobby is not re-run, and a live room or a running race is never torn
     // down by a link — the fragment waits for the player instead.
-    let urlInvite = null;          // the code last opened from the URL
-    let deferredInvite = null;     // a link that arrived while in a room: CLOSE opens it
     function openFromUrl() {
       const code = NetHandshake.inviteFromUrl();
       if (!code) {

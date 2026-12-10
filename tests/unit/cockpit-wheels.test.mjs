@@ -415,7 +415,7 @@ test("all cockpit geometry has finite unit normals, valid indices and non-degene
   const { CarMesh } = loadMesh();
   const meshes = [...CarMesh.COCKPIT_WHEELS.map(w => CarMesh.getCockpitWheel(LIV,w).d),
     ...["carbon","team","suede","ribbed","classic"].map(k=>CarMesh.getCockpitCabin(k,LIV).d), CarMesh.getCockpitDash().d,
-    CarMesh.getForearm(LIV).d, ...[0, 8, 9].flatMap((n) => ["f1", "gt", "yoke"].map((s) => CarMesh.getLedStrip(n, s).d))];
+    ...[0, 8, 9].flatMap((n) => ["f1", "gt", "yoke"].map((s) => CarMesh.getLedStrip(n, s).d))];
   for(const d of meshes) {
     assert.equal(d.pos.length,d.nrm.length); assert.equal(d.pos.length,d.col.length);
     assert.ok(d.pos.every(Number.isFinite) && d.nrm.every(Number.isFinite));
@@ -839,17 +839,8 @@ test("all cabin trims retain matte padding and carbon structure instead of textu
   }
 });
 
-// THE ARMS AND THE LOCK (js/car/car-mesh.js cockpitWheelRoll / forearm*). The
-// gloves ended at their cuffs and floated, worst at full lock; the wheel turned
-// a flat ±46° a beat late. Checked in CAR space with the rig matrices the draw
-// builds (base = identity), for every gloved wheel, seat, steer and side.
-const _mul = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c*4+r] += a[k*4+r] * b[c*4+k]; return o; };
-const _I = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
-function rigFor(CarMesh, L, steer) {
-  const a = CarMesh.cockpitWheelRoll(steer), ca = Math.cos(a), sa = Math.sin(a);
-  return _mul([L.wheelS,0,0,0, 0,L.wheelS,0,0, 0,0,L.wheelS,0, 0,L.wheelY,L.wheelZ,1], [ca,sa,0,0, -sa,ca,0,0, 0,0,1,0, 0,0,0,1]);
-}
-
+// THE LOCK (js/car/car-mesh.js cockpitWheelRoll). The wheel turned a flat
+// ±46° a beat late; it now turns progressively to a real lock.
 test("the wheel turns progressively to a real lock, with the shipped centre feel and a lighter lag", () => {
   const { CarMesh } = loadMesh();
   const roll = CarMesh.cockpitWheelRoll;
@@ -861,63 +852,6 @@ test("the wheel turns progressively to a real lock, with the shipped centre feel
   for (let v = 0.05; v <= 1; v += 0.05) assert.ok(Math.abs(roll(v)) > Math.abs(roll(v - 0.05)), "more steer is always more lock");
   assert.equal(Math.abs(roll(3)), lock, "steer past ±1 is clamped");
   assert.ok(CarMesh.WHEEL_ROLL_LAMBDA >= 10, "the visual damp stacked on steerVis is light (was λ6)");
-});
-
-test("each forearm runs from inside its cuff to a car-fixed elbow, clear of the near plane at any lock", () => {
-  const { CarMesh } = loadMesh(), { opts } = loadOpts({});
-  for (const style of CarMesh.COCKPIT_WHEELS) {
-    // The sleeve starts INSIDE the glove: the cuff's lowest point is under the wrist anchor.
-    const glove = CarMesh.getCockpitWheel(LIV, style).d, mid = [0, 0, 0];
-    CarMesh.forearmEnds(_I, _I, { wheelY: 0, wheelZ: 0 }, 1, mid, [0, 0, 0]);
-    let cuffLow = Infinity;
-    for (let i = 0; i < glove.pos.length; i += 3)
-      if (Math.abs(glove.pos[i] - mid[0]) < 0.03 && Math.abs(glove.pos[i + 2] - mid[2]) < 0.03 && glove.pos[i + 1] < -0.09) cuffLow = Math.min(cuffLow, glove.pos[i + 1]);
-    assert.ok(cuffLow < mid[1] - 0.01, `${style}: the sleeve starts ${((cuffLow - mid[1]) * 1000).toFixed(0)} mm into the cuff`);
-    for (const seat of opts.CHOICES.seat.values) {
-      const L = opts.layout(style, seat);
-      for (let steer = -1; steer <= 1.0001; steer += 0.25) for (const side of [-1, 1]) {
-        const W = [0, 0, 0], E = [0, 0, 0];
-        CarMesh.forearmEnds(rigFor(CarMesh, L, steer), _I, L, side, W, E);
-        // From the seat AND from the most-forward head (HELMET eye under braking):
-        // the wrist is past the 0.30 m near plane, and any stretch of sleeve that
-        // comes nearer than it (plus the sleeve's own radius) is already under the
-        // frame's bottom edge — 40.5° at the widest stock FOV — so the cut never shows.
-        for (const eye of [[0, L.eyeU, L.eyeF], headEyes(L)[3]]) {
-          assert.ok(W[2] - eye[2] >= 0.30, `${style}/${seat} steer ${steer}: the wrist is ${(W[2] - eye[2]).toFixed(3)} m ahead of the eye (near plane 0.30)`);
-          for (let t = 0; t <= 1.0001; t += 0.05) {
-            const p = W.map((v, k) => v + (E[k] - v) * t), depth = p[2] - eye[2];
-            if (depth >= 0.30 + CarMesh.ARM_R * CarMesh.ARM_TAPER * 1.15) continue;
-            const below = Math.atan2(eye[1] - p[1], depth) * 180 / Math.PI;
-            assert.ok(below >= 42, `${style}/${seat} steer ${steer}: sleeve at ${(depth).toFixed(3)} m is only ${below.toFixed(1)}° under the eye — the near plane would cut it in frame`);
-          }
-        }
-        assert.ok(Math.sign(E[0]) === side, "each elbow stays on its own side of the seat");
-        const elbowBelow = Math.atan2(L.eyeU - E[1], E[2] - L.eyeF) * 180 / Math.PI;
-        assert.ok(elbowBelow >= 42, `${style}/${seat}: the elbow end is ${elbowBelow.toFixed(1)}° under the eye — its cap would show at the frame's bottom edge`);
-        const len = Math.hypot(E[0] - W[0], E[1] - W[1], E[2] - W[2]);
-        assert.ok(len > 0.12 && len < 0.50, `${style}/${seat}: a ${len.toFixed(2)} m sleeve — an arm, never a rope, even at full lock`);
-      }
-    }
-  }
-  // The stretch: the unit sleeve's wrist and elbow land exactly on the two ends,
-  // its cross-section is ARM_R and square to the axis, and the basis is right-handed.
-  const W = [0.15, 0.59, 0.26], E = [0.215, 0.49, 0.11], m = CarMesh.forearmMatrix(W, E, [0, 1, 0], new Array(16));
-  const at = (x, y, z) => [0, 1, 2].map((k) => m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k]);
-  assert.deepEqual(at(0, 0, 0).map((v) => +v.toFixed(9)), W);
-  assert.deepEqual(at(0, 0, 1).map((v) => +v.toFixed(9)), E);
-  const X = m.slice(0, 3), Y = m.slice(4, 7), Z = m.slice(8, 11), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  assert.ok(Math.abs(Math.hypot(...X) - CarMesh.ARM_R) < 1e-12 && Math.abs(Math.hypot(...Y) - CarMesh.ARM_R) < 1e-12);
-  assert.ok(Math.abs(dot(X, Z)) < 1e-12 && Math.abs(dot(Y, Z)) < 1e-12 && Math.abs(dot(X, Y)) < 1e-12);
-  assert.ok(dot([X[1] * Y[2] - X[2] * Y[1], X[2] * Y[0] - X[0] * Y[2], X[0] * Y[1] - X[1] * Y[0]], Z) > 0, "right-handed, so the sleeve's winding is not mirrored");
-  // Drawn twice a frame from one cached mesh, rebuilt only when the suit colour changes.
-  const { CarMesh: M2, draws, made } = loadMesh();
-  const L = opts.layout("f1", "std"), rig = rigFor(M2, L, 0.5);
-  M2.drawForearms(rig, _I, L, LIV, {}); const n = made.length;
-  M2.drawForearms(rig, _I, L, LIV, {});
-  assert.equal(made.length, n, "no per-frame rebuild");
-  assert.equal(draws.length, 4, "two sleeves a frame");
-  assert.ok(draws.every((d) => d.mat.every(Number.isFinite)));
-  assert.notEqual(M2.getForearm({ ...LIV, c2: [0.1, 0.2, 0.8] }).d, draws[0].mesh, "a livery change rebuilds the sleeve");
 });
 
 // THE HEAD MOVES (js/camera/vantage.js HEAD_*): outward under lateral g,

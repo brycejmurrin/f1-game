@@ -506,3 +506,99 @@ for (const backend of ["GLX", "TLX"]) for (const cache of ["0", "1"]) {
     assert.deepEqual(idsOf(batch.packMatrices, full), ids);
   });
 }
+
+// ---- #10216 members 1 and 2: the GLX rear-view mirror's LOD pick ----------------------------------------------------
+// The real GLX boots with a tree-banded batch (attachOpts, pine_lod0) and a spy on select that records each call's lod
+// and view. (1) Inside mirrorBegin … mirrorEnd the view is null (LodSelect's reference view, TLX's rule), never the
+// main view's canvas-height _lodView. (2) The mirror culls with its own band history (LodSelect.forView): an
+// interleaved mirror pass from another eye leaves the main view's prev/share untouched and its next pick identical to
+// a run with no mirror.
+const MIR_N = 120;
+// A row of trees down +z, 4 m apart, out to 480 m: it straddles the pine_lod0 kind's band cuts.
+function mirRow() {
+  const m = new Float32Array(MIR_N * 16);
+  for (let i = 0; i < MIR_N; i++) {
+    const o = i * 16;
+    m[o] = m[o + 5] = m[o + 10] = m[o + 15] = 1;
+    m[o + 3] = i; m[o + 14] = 4 + i * 4;
+  }
+  return m;
+}
+// A view from eye toward at (a slight sideways offset keeps the row inside the frustum).
+function mirView(eye, at, aspect = 640 / 360) {
+  const proj = perspective(Math.PI / 3, aspect, 0.5, 2500);
+  return { eye, proj, viewProj: mul(proj, lookAt(eye, at)), cullDist: 0, cullFog: null };
+}
+const MAIN_A = mirView([3, 3, -10], [0, 2, 200]);
+const MAIN_B = mirView([3, 3, 8], [0, 2, 200]);     // the next main frame: the car moved 18 m
+const MIRROR = mirView([3, 3, 520], [0, 2, 0], 1024 / 292);   // a mirror looking back down the row from its far end
+
+function mirRig() {
+  const h = bootGlx();
+  const batch = h.GLX.createInstancedBatch(BOX, mirRow(), null, { cellSize: 8, radius: 4 });
+  const LS = h.sandbox.LodSelect;
+  assert.equal(LS.attachOpts(batch, { lod: { model: "mesh:pine_lod0", count: MIR_N, level: 1, twin: true } }), "tree");
+  const calls = [], real = LS.select;
+  h.sandbox.LodSelect = Object.freeze({ ...LS, select: (planes, cells, ks, aabb, eye, cd, fog, lod, v, reach) => {
+    const n = real(planes, cells, ks, aabb, eye, cd, fog, lod, v, reach);
+    calls.push({ lod, view: v, ids: Array.from(ks.subarray(0, n)) });
+    return n;
+  } });
+  const main = (f) => { h.GLX.begin(h.frame(f)); h.GLX.cullInstances(batch, h.GLX.makeFrustumPlanes(f.viewProj)); return calls.at(-1); };
+  const mirror = (f) => {
+    assert.equal(h.GLX.mirrorBegin(h.frame(f), 1024, 292), true, "the mirror pass begins");
+    try { h.GLX.cullInstances(batch, h.GLX.makeFrustumPlanes(f.viewProj)); } finally { h.GLX.mirrorEnd(); }
+    return calls.at(-1);
+  };
+  return { h, batch, main, mirror };
+}
+
+test("GLX mirror pass: the LOD view is null (reference view), not the main canvas-height view", () => {
+  const { batch, main, mirror } = mirRig();
+  const m = main(MAIN_A);
+  assert.ok(m.view && m.view.hPx > 0, "the main pass bands with its own drawing-buffer view");
+  assert.equal(m.lod, batch.lod, "the main pass culls with the batch's own lod");
+  const r = mirror(MIRROR);
+  assert.equal(r.view, null, "the mirror pass passes no main-view px (TLX: _mirActive ? null : _lodView)");
+  assert.notEqual(r.lod, batch.lod, "the mirror pass culls with its own band history");
+  assert.equal(r.lod.band, batch.lod.band, "same kind and band range");
+  assert.equal(r.lod.bandTo, batch.lod.bandTo);
+  assert.ok(r.ids.length > 0, "the mirror still draws trees");
+  const again = main(MAIN_B);
+  assert.equal(again.view, m.view, "the main view is restored after the mirror");
+  assert.equal(again.lod, batch.lod);
+});
+
+test("an interleaved mirror pass leaves the main view's band history and its next pick unchanged", () => {
+  const solo = mirRig();
+  solo.main(MAIN_A);
+  const want = solo.main(MAIN_B).ids;
+  const wantPrev = Array.from(solo.batch.lod.prev);
+
+  const mixed = mirRig();
+  mixed.main(MAIN_A);
+  const prevA = Array.from(mixed.batch.lod.prev), stamp = mixed.batch.lod.share.stamp;
+  mixed.mirror(MIRROR);
+  assert.deepEqual(Array.from(mixed.batch.lod.prev), prevA, "the mirror wrote none of the main view's prev");
+  assert.equal(mixed.batch.lod.share.stamp, stamp, "nor re-stamped the main view's share");
+  assert.deepEqual(mixed.main(MAIN_B).ids, want, "the main pick matches a run with no mirror");
+  assert.deepEqual(Array.from(mixed.batch.lod.prev), wantPrev);
+});
+
+test("forView: twins share one keyed decision per view, apart from the main view's; no key is the lod itself", () => {
+  const { LodSelect } = loadPure();
+  const n = 8, m = new Float32Array(n * 16), reg = new Map();
+  for (let i = 0; i < n; i++) m[i * 16 + 15] = 1;
+  const twin = () => ({ cells: Array.from({ length: n }, () => ({})) });
+  const a = twin(), b = twin();
+  LodSelect.attach(a, { model: "mesh:pine_lod0", count: n, matrices: m }, 1, reg);
+  LodSelect.attach(b, { model: "mesh:pine_lod1", count: n, matrices: m }, 1, reg);
+  assert.equal(LodSelect.forView(a.lod), a.lod, "the main view (no key) keeps the batch's lod");
+  const va = LodSelect.forView(a.lod, "mirror"), vb = LodSelect.forView(b.lod, "mirror");
+  assert.equal(LodSelect.forView(a.lod, "mirror"), va, "made once per (lod, key)");
+  assert.equal(va.share, vb.share, "the twins' mirror views share one band decision");
+  assert.notEqual(va.share, a.lod.share, "apart from the main view's");
+  assert.notEqual(va.prev, a.lod.prev);
+  assert.equal(va.prev, va.share.prev);
+  assert.deepEqual([va.band, va.bandTo, vb.band, vb.bandTo], [a.lod.band, a.lod.bandTo, b.lod.band, b.lod.bandTo]);
+});

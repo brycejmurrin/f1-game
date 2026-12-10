@@ -439,116 +439,6 @@ function cockpitWheelRoll(steer) {
   const v = Math.max(-1, Math.min(1, steer || 0));
   return -(WHEEL_ROLL_LIN * v + WHEEL_ROLL_CUBE * v * v * v);
 }
-// FOREARMS. The gloves end at their cuffs, so on their own they floated —
-// worst at full lock, where the outside hand hangs at twelve o'clock with
-// nothing running back to the driver. A sleeve in the SUIT colour now runs
-// from inside each cuff (wheel-local: it rolls with the wheel) to an elbow
-// fixed in CAR space beside the seat (it does not): one cached unit tube,
-// stretched between the two per frame. The elbow rides the seat (CockpitOpts
-// layout wheelY/wheelZ), low and only 8 cm behind the hub, so the sleeve
-// DROPS out of the bottom of the frame the way an onboard shows forearms
-// rising to the grips. That is forced by the 0.30 m near plane, not taste: the
-// eye is only 0.46 m behind the wheel, and an elbow set back where a real one
-// is pulled the sleeve through the near plane IN FRAME at full lock (the
-// outside hand at twelve o'clock), worst from the HELMET eye under braking.
-// Here every stretch of sleeve nearer than 0.33 m is already >= 42 deg under
-// the eye line (the widest stock FOV shows 40.5) — tests/unit/cockpit-wheels.
-const ARM_WRIST = [0.1895, -0.140, 0.004];   // wheel-local, inside the glove cuff (_wheelHands)
-const ARM_ELBOW = [0.215, -0.30, -0.08];     // car-local x; y and z relative to the wheel hub
-const ARM_R = 0.016, ARM_TAPER = 1.6;        // sleeve radius at the wrist (m); elbow / wrist
-// The exterior driver's SUIT (car3d part "driver": c2 x 0.62 + 0.05), with the
-// cockpit's pale-accent rule (car3d _ckAcc) first: a white suit dims to a grey
-// so a pale accent never fills the bottom of the view.
-function suitColour(liv) {
-  let c = liv && liv.c2 ? liv.c2 : [0.30, 0.30, 0.33];
-  const mn = Math.min(c[0], c[1], c[2]);
-  if (mn >= 0.45) c = [c[0] * 0.42 / mn, c[1] * 0.42 / mn, c[2] * 0.42 / mn];
-  return [c[0] * 0.62 + 0.05, c[1] * 0.62 + 0.05, c[2] * 0.62 + 0.05];
-}
-let _armMesh = null, _armKey = "";
-const _armC2 = [NaN, NaN, NaN];   // the c2 the cached sleeve was built from: a per-frame check that allocates nothing
-const _armNoC2 = [-1, -1, -1];    // stands in for an absent c2, so a livery without one keeps the fast path (#7365)
-// Unit sleeve: +z from the wrist (z 0, radius 1) to the elbow (z 1, ARM_TAPER),
-// a little fuller at the forearm's belly. Radial normals, so the per-frame
-// stretch (radius on x/y, length on z) leaves them pointing the right way.
-function getForearm(liv) {
-  const c2 = liv && liv.c2 || _armNoC2;
-  if (_armMesh && c2[0] === _armC2[0] && c2[1] === _armC2[1] && c2[2] === _armC2[2]) return _armMesh;
-  _armC2[0] = c2[0]; _armC2[1] = c2[1]; _armC2[2] = c2[2];
-  const col = suitColour(liv), key = colKey3(col);
-  if (_armMesh && _armKey !== key) { if (_gfx.freeMesh) _gfx.freeMesh(_armMesh); _armMesh = null; }
-  if (_armMesh) return _armMesh;
-  _armKey = key;
-  const out = { pos: [], nrm: [], col: [], idx: [] }, N = 10, T = [0, 0.3, 0.65, 1];
-  for (const t of T) {
-    const r = 1 + (ARM_TAPER - 1) * t + 0.12 * Math.sin(Math.PI * t);
-    for (let j = 0; j < N; j++) {
-      const a = j / N * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-      out.pos.push(c * r, s * r, t); out.nrm.push(c, s, 0); out.col.push(col[0], col[1], col[2]);
-    }
-  }
-  for (let i = 0; i < T.length - 1; i++) for (let j = 0; j < N; j++) {
-    const a = i * N + j, b = i * N + (j + 1) % N;
-    out.idx.push(a, b, b + N, a, b + N, a + N);
-  }
-  // Flat caps with their own normals (the elbow end is below the frame, the
-  // wrist end inside the cuff, but a closed tube never shows a hole).
-  for (const end of [0, T.length - 1]) {
-    const c0 = out.pos.length / 3, z = T[end], nz = end ? 1 : -1;
-    out.pos.push(0, 0, z); out.nrm.push(0, 0, nz); out.col.push(col[0], col[1], col[2]);
-    for (let j = 0; j < N; j++) {
-      const p = (end * N + j) * 3;
-      out.pos.push(out.pos[p], out.pos[p + 1], z); out.nrm.push(0, 0, nz); out.col.push(col[0], col[1], col[2]);
-    }
-    for (let k = 0; k < N; k++) {
-      const a = c0 + 1 + k, b = c0 + 1 + (k + 1) % N;
-      out.idx.push(...(end ? [c0, a, b] : [c0, b, a]));
-    }
-  }
-  _rigMark(out, 0, 22);   // suit fabric: the gloves' matte surface, not the generic panel
-  _armMesh = _gfx.createMesh(out);
-  return _armMesh;
-}
-// A point through a column-major 4x4 (no M4: the node tests load this file alone).
-function _xf(m, x, y, z, out) {
-  out[0] = m[0] * x + m[4] * y + m[8] * z + m[12];
-  out[1] = m[1] * x + m[5] * y + m[9] * z + m[13];
-  out[2] = m[2] * x + m[6] * y + m[10] * z + m[14];
-  return out;
-}
-// Wrist (through the rolled wheel matrix) and elbow (through the car body
-// matrix) for one side, both in the space the two matrices map into.
-function forearmEnds(rig, base, lay, side, wrist, elbow) {
-  _xf(rig, side * ARM_WRIST[0], ARM_WRIST[1], ARM_WRIST[2], wrist);
-  _xf(base, side * ARM_ELBOW[0], lay.wheelY + ARM_ELBOW[1], lay.wheelZ + ARM_ELBOW[2], elbow);
-}
-const _armW = [0, 0, 0], _armE = [0, 0, 0], _armM = new Float32Array(16);
-// The unit sleeve stretched from wrist to elbow: a right-handed basis whose x/y
-// span the cross-section (ARM_R) and whose z IS the wrist-to-elbow vector.
-function forearmMatrix(wrist, elbow, up, out) {
-  const dx = elbow[0] - wrist[0], dy = elbow[1] - wrist[1], dz = elbow[2] - wrist[2];
-  const L = Math.hypot(dx, dy, dz) || 1, ux = dx / L, uy = dy / L, uz = dz / L;
-  let ax = uy * up[2] - uz * up[1], ay = uz * up[0] - ux * up[2], az = ux * up[1] - uy * up[0];
-  const al = Math.hypot(ax, ay, az);
-  if (al < 1e-6) { ax = 1; ay = 0; az = 0; } else { ax /= al; ay /= al; az /= al; }
-  const bx = uy * az - uz * ay, by = uz * ax - ux * az, bz = ux * ay - uy * ax;   // u x a
-  out[0] = ax * ARM_R; out[1] = ay * ARM_R; out[2] = az * ARM_R; out[3] = 0;
-  out[4] = bx * ARM_R; out[5] = by * ARM_R; out[6] = bz * ARM_R; out[7] = 0;
-  out[8] = dx; out[9] = dy; out[10] = dz; out[11] = 0;
-  out[12] = wrist[0]; out[13] = wrist[1]; out[14] = wrist[2]; out[15] = 1;
-  return out;
-}
-// Both sleeves, two draws a frame. rig = the rolled wheel matrix (car-draw
-// _rigB), base = the car body matrix, lay = CockpitOpts.layout() of the seat.
-const _armUp = [0, 1, 0];
-function drawForearms(rig, base, lay, liv, opt) {
-  const mesh = getForearm(liv);
-  _armUp[0] = base[4]; _armUp[1] = base[5]; _armUp[2] = base[6];
-  for (let side = -1; side <= 1; side += 2) {
-    forearmEnds(rig, base, lay, side, _armW, _armE);
-    _gfx.draw(mesh, forearmMatrix(_armW, _armE, _armUp, _armM), opt);
-  }
-}
 // The COLUMN AND BULKHEAD a wheel clips onto, for VISOR — the cockpit with the
 // wheel taken off (js/camera/vantage.js) — and for the NONE cockpit interior. Without them the view looked down
 // onto a bare deck with the halo pillar hanging in the air. Wheel-local like
@@ -1033,7 +923,6 @@ function getOtLamp(active) {
 }
   return { init, colKey3, box: _rigBox, label: _rigLabel, wheelFinishPass, cockpitWheelOpts, wheelFinish,
     getCockpitWheel, WHEEL_FINISHES, WHEEL_DEFAULT, cockpitWheelRoll, WHEEL_ROLL_LAMBDA,
-    suitColour, getForearm, forearmEnds, forearmMatrix, drawForearms, ARM_R, ARM_TAPER,
     getCockpitDash, getCockpitCabin, drawClassicTelemetry, getCockpitGlass, getLedStrip,
     LED_ROWS, COCKPIT_WHEELS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits };
 })();

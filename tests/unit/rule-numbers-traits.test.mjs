@@ -101,11 +101,11 @@ test("compoundRuleMet: AiStrategy.stintPlan reads it — every two-compound plan
 // ── 2. tread fallbacks ─────────────────────────────────────────────────────
 test("forecast.js and weather-arc.js tread fallbacks equal TyreModel.treadFor (WET_ROAD / RAIN) on both sides of each line", () => {
   const { TyreModel: T } = AI;
-  assert.equal(typeof T.WET_ROAD, "number");
+  assert.equal(typeof T._t.WET_ROAD, "number");
   assert.equal(typeof T.RAIN, "number");
   const noTm = load(["js/core/mat4.js", "js/race/forecast.js", "js/race/weather-arc.js"], ["Forecast", "WeatherArc", "TyreModel"]);
   assert.equal(noTm.TyreModel, undefined, "the fallback VM has no tyre model");
-  const ws = [0, T.WET_ROAD - 1e-9, T.WET_ROAD, (T.WET_ROAD + T.RAIN) / 2, T.RAIN - 1e-9, T.RAIN, 1];
+  const ws = [0, T._t.WET_ROAD - 1e-9, T._t.WET_ROAD, (T._t.WET_ROAD + T.RAIN) / 2, T.RAIN - 1e-9, T.RAIN, 1];
   for (const [name, mod] of [["Forecast", noTm.Forecast], ["WeatherArc", noTm.WeatherArc]]) {
     assert.equal(typeof mod.treadFallback, "function", `${name}.treadFallback exported`);
     for (const w of ws) assert.equal(mod.treadFallback(w), T.treadFor(null, w), `${name} at wetness ${w}`);

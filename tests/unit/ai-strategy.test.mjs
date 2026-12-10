@@ -53,7 +53,7 @@ const { A, D, T, RC } = load();
 
 // Pit loss as a fraction of a lap: the 23.6 s measured at Monza over a ~160 s lap.
 const PIT_LOSS_LAPS = 23.6 / 160;
-const lifeFor = (laps) => (cls) => T.lifeLaps(T.AI_CLASS[cls].life, laps);
+const lifeFor = (laps) => (cls) => T._t.lifeLaps(T.AI_CLASS[cls].life, laps);
 const plan = (laps, roll) => A.stintPlan({ laps, lifeLaps: lifeFor(laps), pitLossLaps: PIT_LOSS_LAPS, roll });
 /** A whole 20-car field's worth of plans at one distance. */
 const field = (laps) => Array.from({ length: 20 }, (_, i) => plan(laps, (i + 0.5) / 20));
@@ -175,7 +175,7 @@ test("the field's plans spread: several strategies at 25 laps, two-stops at a fu
   // The roll's taste moved the plan so little that a race split into two plans
   // (TASTE_BIAS 0.66, TASTE_SOFTEN 0.006: at 25 laps HM or MS, nothing else).
   // 21 evenly spread rolls stand in for a grid.
-  const lives = (laps) => (cls) => T.lifeLaps(T.AI_CLASS[cls].life, laps);
+  const lives = (laps) => (cls) => T._t.lifeLaps(T.AI_CLASS[cls].life, laps);
   const spread = (laps) => {
     const out = new Map();
     for (let i = 0; i <= 20; i++) {

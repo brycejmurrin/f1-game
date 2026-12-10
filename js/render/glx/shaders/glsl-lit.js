@@ -1713,7 +1713,7 @@ void main() {
     // or road pixel) contributed exactly 0 while still paying the full GGX +
     // clearcoat cost — the dominant per-fragment waste on 28-32-lamp nights.
     if (NoLl > 0.0) {
-      vec3 Hl = normalize(Ld + V);
+      vec3 Hl = normalize(Ld + V + vec3(1e-5));
       float NoHl = max(dot(N, Hl), 0.0);
       float VoHl = max(dot(V, Hl), 0.0);
       float Dl = D_GGX(NoHl, a);
@@ -1780,7 +1780,7 @@ void main() {
     // the bloom threshold, so the highlight GLOWS — the actual "shiny" cue.
     // Uses the GEOMETRIC normal (Ngeo): the lacquer shell is smooth, so the sun
     // streak stays crisp — the flake micro-normal only roughens the base coat.
-    vec3 Hg = normalize(L + V);
+    vec3 Hg = normalize(L + V + vec3(1e-5));
     float NoHg = max(dot(Ngeo, Hg), 0.0);
     float NoVg = max(dot(Ngeo, V), 1e-4);
     float NoLg = max(dot(Ngeo, L), 0.0);
