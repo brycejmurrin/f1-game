@@ -34,18 +34,18 @@ test("band edges are the grip window: in-window at ±17 C, cold/hot past ±18 C,
   seedLog(tctx); tctx.window = tctx;
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/physics/tyre-model.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), tctx, { filename: absSrc(f) });
-  const T = vm.runInContext("TyreModel", tctx), W = T.T_WINDOW, opt = T.optTemp(0.88);
+  const T = vm.runInContext("TyreModel", tctx), TT = T._t, W = T.T_WINDOW, opt = T.optTemp(0.88);
   assert.equal(W, 18, "the window this test pins");
   for (const d of [-17, 0, 17, -W, W]) {
-    assert.equal(T.tempGrip(opt + d, 0.88), 1, "full grip at " + d);
+    assert.equal(TT.tempGrip(opt + d, 0.88), 1, "full grip at " + d);
     assert.equal(H.state({ tempS: opt + d, tempOpt: opt, tempWindow: W }), "ok", "HUD ok at " + d);
   }
   for (const d of [-18.5, -25]) {
-    assert.ok(T.tempGrip(opt + d, 0.88) < 1);
+    assert.ok(TT.tempGrip(opt + d, 0.88) < 1);
     assert.equal(H.state({ tempS: opt + d, tempOpt: opt, tempWindow: W }), "cold", "HUD cold at " + d);
   }
   for (const d of [18.5, 25]) {
-    assert.ok(T.tempGrip(opt + d, 0.88) < 1);
+    assert.ok(TT.tempGrip(opt + d, 0.88) < 1);
     assert.equal(H.state({ tempS: opt + d, tempOpt: opt, tempWindow: W }), "hot", "HUD hot at " + d);
   }
   assert.equal(H.state({ tempS: opt + 17, tempOpt: opt }), "ok", "no tempWindow: the fallback is the same 18 C");
