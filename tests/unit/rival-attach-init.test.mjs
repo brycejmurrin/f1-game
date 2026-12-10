@@ -125,6 +125,7 @@ test("GameAudio.init calls RivalAudio.attach exactly once with the SFX bus", () 
 test("the pass-by pool output connects to the GameAudio SFX bus", () => {
   const { A, RivalAudio, attachCalls } = boot({ spyAttach: true });
   A.init();
+  A.startEngine();   // the layers idle (unplugged) until a race wakes them
   assert.equal(attachCalls.length, 1);
   const dest = attachCalls[0].dest;
   const voices = RivalAudio()._test.passByVoices();
@@ -149,6 +150,7 @@ test("context recovery replaces the pool and does not duplicate voices", async (
   now += 1000;
   A.init();
   await flush();
+  A.startEngine();
   const after = RivalAudio()._test.passByVoices();
   assert.equal(after.length, 4, "recovery keeps a four-voice pool");
   assert.equal(attachCalls.length, 2, "the new context gets one attach (old ctx + new ctx)");
@@ -222,6 +224,7 @@ test("RivalAudio.silence(t) zeroes the pool; the title stub has it too (#2187)",
 test("RivalAudio.detach disconnects every voice node from the bus", () => {
   const { A, RivalAudio, attachCalls } = boot({ spyAttach: true });
   A.init();
+  A.startEngine();
   const dest = attachCalls[0].dest;
   const before = RivalAudio()._test.passByVoices();
   assert.equal(before.length, 4);

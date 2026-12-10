@@ -1488,6 +1488,21 @@ test("the wastegate and the engine LOAD read the pull on the standard scale, wha
   assert.ok(lvl({ ax: 0, axStd: 0 }) < std, "and pulling still reads fuller than coasting");
 });
 
+test("a frozen ctx clock keeps the wastegate pullT flat (F-E6)", async () => {
+  const { GameAudio: A, release, ctxTime, ctx } = boot();
+  A.init();
+  await release();
+  A.startEngine();
+  ctxTime(0.05); A.setEngine(0.8, 0, false, 0.7, 5, { ax: 10 });
+  const before = A.probe.wastegateState().pullT, seen = [];
+  for (const state of ["suspended", "running"]) {   // currentTime never moves: calls are not seconds under load
+    ctx.state = state;
+    for (let i = 0; i < 200; i++) A.setEngine(0.8, 0, false, 0.7, 5, { ax: 10 });
+    seen.push(A.probe.wastegateState().pullT);
+  }
+  assert.deepEqual(seen, [before, before]);
+});
+
 test("the wastegate dumps once per lift, and only after a real pull", async () => {
   const { GameAudio: A, release, ctxTime } = boot();
   A.init();
@@ -2834,12 +2849,14 @@ test("by default (#5053) the rival, crowd and ERS outputs unplug in menus and co
   const off = await idleRig("?lab=noAudioIdle");
   const on = await idleRig(null);
   const u0off = off.unplugs(), u0on = on.unplugs();
-  assert.equal(u0on, u0off, "nothing is unplugged while racing");
+  // F-E1: wireMasterBuses idles the layers when the engine is off at ctx creation (4 pass-by panners + 4 ERS gains),
+  // and startEngine's wake plugs them back, so the race starts plugged in.
+  assert.equal(u0on - u0off, 8, "the layers idled once before the first race");
   off.menu(); on.menu();
   // 4 pass-by panners + crowd bed + 4 desktop cheer gains + 4 ERS gains = 13.
   // Red on fcb2b81 (before #5053): the default unplugged 0.
   assert.equal((on.unplugs() - u0on) - (off.unplugs() - u0off), 13, "the menu unplugs 13 layer outputs");
-  for (const p of on.pans()) assert.equal(p.unplugs, 1, "every pass-by panner is unplugged");
+  for (const p of on.pans()) assert.equal(p.unplugs, 2, "every pass-by panner is unplugged (once at init, once in the menu)");
   assert.equal(on.CrowdAudio.inspect().bedGain.unplugs, 1, "the crowd bed is unplugged");
   assert.equal(on.ErsLayer.attached(), true, "the ERS layer keeps its nodes: unplugged, not torn down");
   // Nothing new is created and the context is untouched (iOS unlock path).
@@ -2849,7 +2866,7 @@ test("by default (#5053) the rival, crowd and ERS outputs unplug in menus and co
   assert.equal((on.plugs() - p0on) - (off.plugs() - p0off), 13, "race entry plugs the same 13 outputs back");
   assert.equal(on.all.length - nOn, off.all.length - nOff, "race entry creates no extra node (nothing is rebuilt)");  const bus = on.pans()[0].connections[0];
   for (const p of on.pans()) {
-    assert.equal(p.connections.length, 2, "each panner is connected again");
+    assert.equal(p.connections.length, 3, "each panner is connected again (attach, first race entry after the init idle, second race entry; the fake disconnect keeps the list)");
     assert.equal(p.connections[1], bus, "…to the same bus");
   }
   const bed = on.CrowdAudio.inspect().bedGain;
@@ -2869,7 +2886,7 @@ test("audio idle: a resume inside the fade window never unplugs anything", async
   on.GameAudio.startEngine();       // back in the race before the 500 ms timer
   on.ctx.currentTime += 1;
   on.flushTimers();                 // the stale idle timer fires with the engine on
-  assert.equal(on.pans().reduce((s, p) => s + p.unplugs, 0), 0, "the pass-by pool stays plugged in");
+  assert.equal(on.pans().reduce((s, p) => s + p.unplugs, 0), 4, "the pass-by pool is unplugged only by the init idle, not the stale timer");
   assert.equal(on.CrowdAudio.inspect().bedGain.unplugs, 0, "the crowd bed stays plugged in");
   assert.ok(on.unplugs() >= u0);
 });
