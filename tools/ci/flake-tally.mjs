@@ -75,6 +75,10 @@ export const BASE_RED_FALLBACK_HOURS = 24;
 export const BASE_RED_MAX_HOURS = 24;
 /** --since-last-success: the window reaches this far before the last success's start, for runs that ended after it read. */
 export const BASE_RED_OVERLAP_HOURS = 1;
+/** #9848 m1: the workflow step that runs only when the base-red scan read its whole window (the checkpoint receipt). */
+export const BASE_RED_RECEIPT_STEP = "Base-red scan complete (checkpoint receipt)";
+/** --since-last-success: at most this many successful base-red runs are checked for the receipt (API budget). */
+export const BASE_RED_RECEIPT_CANDIDATES = 5;
 /** A first-try failure on this many distinct branches in the window (the deploy branch counts as one). */
 const BASE_RED_BRANCHES = 3;
 export const BASE_RED_TITLE = "Base red suspects (auto)";
@@ -409,9 +413,24 @@ export async function syncBaseRedIssue(suspects, body, { token, incomplete = fal
  * The current run is excluded by id.
  */
 export function pickLastBaseRedRun(runs, { currentRunId = null } = {}) {
-  return (runs || []).find((r) => r && r.conclusion === "success"
+  return baseRedCandidates(runs, { currentRunId, max: 1 })[0] || null;
+}
+
+/** The newest successful base-red runs (current run excluded), at most `max`: the receipt lookup's candidates. */
+export function baseRedCandidates(runs, { currentRunId = null, max = BASE_RED_RECEIPT_CANDIDATES } = {}) {
+  return (runs || []).filter((r) => r && r.conclusion === "success"
     && /\(base-red\)/.test(String(r.display_title || r.name || ""))
-    && (currentRunId == null || String(r.id) !== String(currentRunId))) || null;
+    && (currentRunId == null || String(r.id) !== String(currentRunId))).slice(0, max);
+}
+
+/**
+ * #9848 m1: a successful run is a checkpoint only when its receipt step
+ * succeeded in that exact attempt. A quota-deferred no-op, an incomplete read
+ * (a failed job page or log, a window cap, a malformed page) and every run from
+ * before the receipt existed skip the step, so they never move the window.
+ */
+export function hasBaseRedReceipt(jobs) {
+  return (jobs || []).some((j) => (j?.steps || []).some((st) => st?.name === BASE_RED_RECEIPT_STEP && st.conclusion === "success"));
 }
 
 /**
@@ -429,11 +448,24 @@ export function baseRedWindowHours({ lastSuccessAt = null, now = new Date(), min
   return { hours: Math.min(maxHours, Math.max(minHours, Math.ceil(gap * 100) / 100)), source: "last-success" };
 }
 
-/** Look up the newest successful base-red run of this workflow -> { run } (run may be null) or { error }. */
-export async function lastSuccessfulBaseRedRun({ token, currentRunId = process.env.GITHUB_RUN_ID || null } = {}) {
+/**
+ * The newest successful base-red run of this workflow whose exact attempt
+ * carries the completion receipt -> { run, skipped } (run null when none of the
+ * newest BASE_RED_RECEIPT_CANDIDATES has one: the fallback window) or { error }.
+ */
+export async function lastSuccessfulBaseRedRun({ token, currentRunId = process.env.GITHUB_RUN_ID || null, max = BASE_RED_RECEIPT_CANDIDATES } = {}) {
   const r = await githubApi("GET", `actions/workflows/${TALLY_WORKFLOW_FILE}/runs?status=success&per_page=50`, { token });
   if (r.error) return { error: r.error };
-  return { run: pickLastBaseRedRun(r.json?.workflow_runs, { currentRunId }) };
+  if (!Array.isArray(r.json?.workflow_runs)) return { error: "workflow runs: malformed response" };
+  let skipped = 0;
+  for (const run of baseRedCandidates(r.json.workflow_runs, { currentRunId, max })) {
+    const jobs = await githubApi("GET", `actions/runs/${run.id}/attempts/${run.run_attempt || 1}/jobs?per_page=${JOBS_PAGE}`, { token });
+    if (jobs.error) return { error: `run ${run.id} attempt ${run.run_attempt || 1} jobs: ${jobs.error}` };
+    if (!Array.isArray(jobs.json?.jobs)) return { error: `run ${run.id} attempt ${run.run_attempt || 1} jobs: malformed response` };
+    if (hasBaseRedReceipt(jobs.json.jobs)) return { run, skipped };
+    skipped++;
+  }
+  return { run: null, skipped };
 }
 
 /**
@@ -470,9 +502,10 @@ export function quarantineSchemaKeys(file = path.join(ROOT, "tests/data/flaky-qu
 }
 
 /** The issue body: marker, the table, the proposals, how to act. */
-export function formatIssueBody(rows, { runsExamined = 0, days = DEFAULT_DAYS, proposals = [], quarantine = [], now = new Date() } = {}) {
+export function formatIssueBody(rows, { runsExamined = 0, days = DEFAULT_DAYS, proposals = [], quarantine = [], now = new Date(), unread = 0 } = {}) {
   const lines = [ISSUE_MARKER, "",
     `Every FAILED \`ci.yml\` and \`pages.yml\` run of the last ${days} day(s), read ${now.toISOString().slice(0, 16)}Z: **${runsExamined}** runs (a green run holds no unquarantined flake under APEX_FAIL_ON_FLAKY=1; cancelled runs skipped; at most ${MAX_ALL_RUNS}).`,
+    ...(unread ? [`**Partial read:** ${unread} run(s) or run-list page(s) were not read in full (notes in the workflow log), so this table is not an exhaustive scan of the window.`] : []),
     "A row is a test that failed first-try or passed only on retry; `branches` says on how many PR branches it failed, so a red that follows the test shows up and a branch's own regression does not.",
     "",
     "| test | spec | fails | flaky-passes | runs seen | branches | last seen run id |",
@@ -501,18 +534,23 @@ export function formatIssueBody(rows, { runsExamined = 0, days = DEFAULT_DAYS, p
 export async function listAllRuns({ days = DEFAULT_DAYS, token, now = new Date(), maxPages = MAX_ALL_PAGES, maxRuns = MAX_ALL_RUNS } = {}) {
   const since = new Date(now.getTime() - days * 864e5).toISOString().slice(0, 19) + "Z";
   const runs = [];
+  // #9848 m1: a cap reached before the last page, or a page that is not a run list, leaves the window
+  // unread: `incomplete` says so, and the caller neither closes an incident nor writes a receipt.
   for (let page = 1; page <= maxPages && runs.length < maxRuns; page++) {
     const r = await githubApi("GET", `actions/runs?status=failure&created=${encodeURIComponent(">=" + since)}&per_page=100&page=${page}`, { token });
     if (r.error) return { error: r.error, code: r.code };
-    const batch = r.json?.workflow_runs || [];
+    if (!Array.isArray(r.json?.workflow_runs)) return { runs, incomplete: `runs page ${page}: malformed response` };
+    const batch = r.json.workflow_runs;
+    let over = false;
     for (const x of batch) {
       if (!/\/(ci|pages)\.yml$/.test(String(x.path || ""))) continue;
       if (x.conclusion !== "failure") continue;
-      if (runs.length < maxRuns) runs.push(x);
+      if (runs.length < maxRuns) runs.push(x); else over = true;
     }
-    if (batch.length < 100) break;
+    if (over) return { runs, incomplete: `runs: ${maxRuns}-run cap reached` };
+    if (batch.length < 100) return { runs };
   }
-  return { runs };
+  return { runs, incomplete: runs.length >= maxRuns ? `runs: ${maxRuns}-run cap reached` : `runs: ${maxPages}-page cap reached` };
 }
 
 /** Create or rewrite the one open `flaky`-labelled issue whose body starts with ISSUE_MARKER. */
@@ -568,6 +606,15 @@ export function pickArtifactForRun(artifacts, runId) {
 
 // ── GitHub API (injectable) ────────────────────────────────────────────────
 
+/** Append `key=value` to $GITHUB_OUTPUT (the workflow's receipt step reads it); a no-op outside Actions. */
+function writeStepOutput(key, value) {
+  const file = process.env.GITHUB_OUTPUT;
+  if (!file) return;
+  try { fs.appendFileSync(file, `${key}=${value}\n`); } catch (e) {
+    process.stderr.write(`[flake-tally] GITHUB_OUTPUT write failed: ${e.message}\n`);
+  }
+}
+
 let _fetch = proxyFetch;
 let _delay = (ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
 
@@ -578,19 +625,21 @@ export function setFlakeTallyTestHooks(hooks = {}) {
 }
 
 /** Every job of a run, 30 per page. `jobs?per_page=100` answers HTTP 502 on large runs (38570932657, 38514313174;
- *  #2233) while per_page=30 with paging works. -> { jobs } or { error }. */
+ *  #2233) while per_page=30 with paging works. -> { jobs }, { jobs, incomplete } (a later page failed or was not a
+ *  job list, or the page cap came first: the prefix read is kept, #9848 m1) or { error }. */
 export const JOBS_PAGE = 30;
-const MAX_JOB_PAGES = 12;
-export async function listRunJobs(runId, { token } = {}) {
+export const MAX_JOB_PAGES = 12;
+export async function listRunJobs(runId, { token, maxPages = MAX_JOB_PAGES } = {}) {
   const jobs = [];
-  for (let page = 1; page <= MAX_JOB_PAGES; page++) {
+  for (let page = 1; page <= maxPages; page++) {
     const r = await githubApi("GET", `actions/runs/${runId}/jobs?per_page=${JOBS_PAGE}&page=${page}`, { token });
-    if (r.error) return jobs.length ? { jobs, error: null } : { error: r.error };
-    const got = r.json?.jobs || [];
+    const why = r.error || (Array.isArray(r.json?.jobs) ? null : "malformed response");
+    if (why) return jobs.length ? { jobs, incomplete: `jobs page ${page}: ${why}` } : { error: why };
+    const got = r.json.jobs;
     jobs.push(...got);
-    if (got.length < JOBS_PAGE || (r.json?.total_count != null && jobs.length >= r.json.total_count)) break;
+    if (got.length < JOBS_PAGE || (r.json.total_count != null && jobs.length >= r.json.total_count)) return { jobs };
   }
-  return { jobs };
+  return { jobs, incomplete: `jobs: ${maxPages}-page cap reached before the last job` };
 }
 
 export async function githubApi(method, pathQs, { token, raw = false, absUrl = null, body = undefined } = {}) {
@@ -744,6 +793,7 @@ async function collectRunEvents(run, {
     if (jobs.error) {
       notes.push(`jobs: ${jobs.error}`);
     } else {
+      if (jobs.incomplete) notes.push(jobs.incomplete);
       for (const job of jobs.jobs) {
         // Browser jobs upload playwright artifacts or run npm test / playwright;
         // node jobs print tooling-fast / run-node-group FAIL blocks.
@@ -796,9 +846,12 @@ to stdout and appends it to $GITHUB_STEP_SUMMARY when set.
                that failed first-try on ${BASE_RED_BRANCHES}+ branches, or on 2 incl. the deploy branch (a
                red on the base, not on one diff); with --issue, open / refresh / close
                the \`${BASE_RED_LABEL}\` issue "${BASE_RED_TITLE}". It is never closed when
-               any run's read produced a note (an API error or an unreadable log)
+               any run's read produced a note (an API error, an unreadable log, a cap
+               or a malformed page); only a complete scan writes complete=true to
+               $GITHUB_OUTPUT, the workflow's checkpoint receipt
 --since-last-success  (with --base-red) read from ${BASE_RED_OVERLAP_HOURS} h before the last successful
-               base-red run of ${TALLY_WORKFLOW_FILE} (${BASE_RED_FALLBACK_HOURS} h when none is found),
+               base-red run of ${TALLY_WORKFLOW_FILE} whose exact attempt carries the receipt
+               step (${BASE_RED_FALLBACK_HOURS} h when none of the newest ${BASE_RED_RECEIPT_CANDIDATES} has one),
                ${BASE_RED_HOURS}-${BASE_RED_MAX_HOURS} h; overrides --hours
 Per-run notes (API errors, skipped artifacts) always print to stderr.`;
 
@@ -834,10 +887,10 @@ export async function runFlakeTally(argv = process.argv.slice(2), { token } = {}
 
   if (args.baseRed && args.sinceLastSuccess) {
     const last = await lastSuccessfulBaseRedRun({ token: auth });
-    if (last.error) process.stderr.write(`[flake-tally] last successful base-red run lookup failed, using ${BASE_RED_FALLBACK_HOURS} h: ${last.error}\n`);
+    if (last.error) process.stderr.write(`[flake-tally] last complete base-red run lookup failed, using ${BASE_RED_FALLBACK_HOURS} h: ${last.error}\n`);
     const w = baseRedWindowHours({ lastSuccessAt: last.run?.created_at || null });
     args.hours = w.hours;
-    process.stderr.write(`[flake-tally] base-red window ${w.hours} h (${w.source === "last-success" ? `since run ${last.run.id} at ${last.run.created_at}` : "no earlier successful base-red run"})\n`);
+    process.stderr.write(`[flake-tally] base-red window ${w.hours} h (${w.source === "last-success" ? `since run ${last.run.id} attempt ${last.run.run_attempt || 1} at ${last.run.created_at}` : "no earlier complete base-red run"}${last.skipped ? `; ${last.skipped} newer success(es) without a receipt skipped` : ""})\n`);
   }
   const listed = args.all ? await listAllRuns({ days: args.baseRed ? args.hours / 24 : args.days, token: auth })
     : await listScheduledRuns({ n: args.runs, branch: args.branch, token: auth });
@@ -858,20 +911,29 @@ export async function runFlakeTally(argv = process.argv.slice(2), { token } = {}
       process.stderr.write(`[flake-tally] note ${line}\n`);
     }
   }
-  const notesText = runNotes.length ? `\nnotes (${runNotes.length} run(s) not read in full):\n` + runNotes.map((n) => `- ${n}`).join("\n") + "\n" : "";
+  // #9848 m1: the window is known only when the run list and every run were read in full.
+  const scanNote = listed.incomplete ? `run list not read in full: ${listed.incomplete}` : null;
+  if (scanNote) process.stderr.write(`[flake-tally] note ${scanNote}\n`);
+  const incomplete = runNotes.length > 0 || !!scanNote;
+  const notesText = (runNotes.length ? `\nnotes (${runNotes.length} run(s) not read in full):\n` + runNotes.map((n) => `- ${n}`).join("\n") + "\n" : "")
+    + (scanNote ? `\nnote: ${scanNote}\n` : "");
 
   const rows = tallyEvents(all);
   if (args.baseRed) {
     const suspects = baseRedRows(rows);
     const body = formatBaseRedBody(suspects, { runsExamined: runs.length, hours: args.hours });
-    const issue = args.issue ? await syncBaseRedIssue(suspects, body, { token: auth, incomplete: runNotes.length > 0 }) : null;
+    const issue = args.issue ? await syncBaseRedIssue(suspects, body, { token: auth, incomplete }) : null;
+    // The receipt: only a scan that read its whole window (and published, when asked) moves the next window.
+    const complete = !incomplete && !(issue && issue.error);
+    if (complete) writeStepOutput("complete", "true");
     const text = (suspects.length ? `base-red suspects (${suspects.length}):\n` + suspects.map((s) => `- ${s.spec} › ${s.test} — ${s.reason}`).join("\n")
       : `base-red: none in the last ${args.hours} h (${runs.length} failed runs read)`)
       + (issue ? `\nissue: ${issue.error ? `ERROR ${issue.error}` : issue.none ? "none open, none needed"
-        : issue.kept ? `#${issue.number} kept open (${runNotes.length} run(s) not read in full)`
-          : `#${issue.number} ${issue.created ? "created" : issue.closed ? "closed" : "updated"}`}` : "") + "\n" + notesText;
+        : issue.kept ? `#${issue.number} kept open (${runNotes.length} run(s) not read in full${scanNote ? ", run list not read in full" : ""})`
+          : `#${issue.number} ${issue.created ? "created" : issue.closed ? "closed" : "updated"}`}` : "")
+      + `\ncheckpoint: ${complete ? "complete scan, receipt written" : "incomplete scan, the last complete receipt stands"}` + "\n" + notesText;
     if (process.env.GITHUB_STEP_SUMMARY) { try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text); } catch (_) { /* advisory */ } }
-    return { code: issue && issue.error ? 3 : 0, text, suspects, issue, runsExamined: runs.length, notes: runNotes };
+    return { code: issue && issue.error ? 3 : 0, text, suspects, issue, runsExamined: runs.length, notes: runNotes, complete, scan: scanNote, hours: args.hours };
   }
   const proposals = args.propose || args.issue ? proposeRows(rows) : [];
   const quarantine = proposals.length ? quarantineRows(proposals, { schemaKeys: quarantineSchemaKeys() }) : [];
@@ -881,7 +943,8 @@ export async function runFlakeTally(argv = process.argv.slice(2), { token } = {}
     : "None.\n");
   let issue = null;
   if (args.issue) {
-    issue = await upsertIssue(formatIssueBody(rows, { runsExamined: runs.length, days: args.days, proposals, quarantine }), { token: auth });
+    const unread = runNotes.length + (scanNote ? 1 : 0);
+    issue = await upsertIssue(formatIssueBody(rows, { runsExamined: runs.length, days: args.days, proposals, quarantine, unread }), { token: auth });
     md += `\nissue: ${issue.error ? `ERROR ${issue.error}` : `#${issue.number} ${issue.created ? "created" : "updated"}`}\n`;
   }
   if (process.env.GITHUB_STEP_SUMMARY) {

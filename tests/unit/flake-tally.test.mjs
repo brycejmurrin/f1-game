@@ -249,6 +249,7 @@ import {
   upsertIssue,
   baseRedRows, formatBaseRedBody, syncBaseRedIssue, BASE_RED_MARKER, BASE_RED_TITLE,
   baseRedIssueAction, baseRedWindowHours, pickLastBaseRedRun, lastSuccessfulBaseRedRun,
+  hasBaseRedReceipt, BASE_RED_RECEIPT_STEP, MAX_JOB_PAGES,
   setFlakeTallyTestHooks,
   ISSUE_MARKER,
   ISSUE_TITLE,
@@ -471,13 +472,16 @@ test("pickLastBaseRedRun takes the newest successful base-red run, never a daily
     "a run from before the run-name carried the mode is not matched (the 24 h fallback reads it)");
 });
 
+const receiptJob = (conclusion) => ({ name: "tally", steps: [{ name: "Tally the failed runs", conclusion: "success" }, { name: BASE_RED_RECEIPT_STEP, conclusion }] });
+
 test("lastSuccessfulBaseRedRun lists this workflow's successful runs and reports an API error", async () => {
   const calls = [];
   setFlakeTallyTestHooks({
     fetch: async (url) => {
       calls.push(url);
-      return { status: 200, arrayBuffer: async () => Buffer.from(JSON.stringify({ workflow_runs: [
-        { id: 5, conclusion: "success", display_title: "Flake tally (base-red)", created_at: "2026-10-16T10:17:00Z" }] })) };
+      const body = /attempts\/1\/jobs/.test(url) ? { jobs: [receiptJob("success")] } : { workflow_runs: [
+        { id: 5, run_attempt: 1, conclusion: "success", display_title: "Flake tally (base-red)", created_at: "2026-10-16T10:17:00Z" }] };
+      return { status: 200, arrayBuffer: async () => Buffer.from(JSON.stringify(body)) };
     },
     delay: async () => {},
   });
@@ -485,6 +489,7 @@ test("lastSuccessfulBaseRedRun lists this workflow's successful runs and reports
     const r = await lastSuccessfulBaseRedRun({ token: "t", currentRunId: null });
     assert.equal(r.run.id, 5);
     assert.match(calls[0], /actions\/workflows\/flake-tally\.yml\/runs\?status=success&per_page=50$/);
+    assert.equal(new URL(calls[1]).pathname.split("/actions/")[1], "runs/5/attempts/1/jobs", "the exact attempt's jobs carry the receipt");
     setFlakeTallyTestHooks({ fetch: async () => ({ status: 404, arrayBuffer: async () => Buffer.from("nope") }), delay: async () => {} });
     assert.match((await lastSuccessfulBaseRedRun({ token: "t", currentRunId: null })).error, /HTTP 404/);
   } finally { setFlakeTallyTestHooks(); }
@@ -604,6 +609,8 @@ test("#2233: listRunJobs pages 30 at a time (per_page=100 is a 502 on large runs
     setFlakeTallyTestHooks({ fetch: serve(2), delay: async () => {} });
     const partial = await listRunJobs(123, { token: "t" });
     assert.equal(partial.jobs.length, 30);
+    assert.equal(partial.incomplete, "jobs page 2: HTTP 502 bad gateway", "#9848: the prefix is kept AND marked incomplete");
+    assert.equal(partial.error, undefined);
     // the first page failing is an error
     setFlakeTallyTestHooks({ fetch: serve(1), delay: async () => {} });
     assert.match((await listRunJobs(123, { token: "t" })).error, /HTTP 502/);
@@ -666,4 +673,154 @@ test("node jobs count: tooling-fast FAIL blocks become first-try fails on the un
   const rows = quarantineRows([{ spec: ["tests", "unit", "x.test.mjs"].join("/"), test: "t", reason: "r", fails: 3, flakyPasses: 0, runsSeen: 3, lastSeenRunId: 1 },
     { spec: ["tests", "specs", "y.spec.js"].join("/"), test: "t", reason: "r", fails: 0, flakyPasses: 2, runsSeen: 2, lastSeenRunId: 2 }], { schemaKeys: ["spec", "title"] });
   assert.deepEqual(rows.map((r) => r.spec), [["tests", "specs", "y.spec.js"].join("/")]);
+});
+
+// ── #9848 m1: incomplete reads keep the incident and the checkpoint ───────
+const baseRedFixture = ({ jobPages = null, log = null, runPage = null, receiptRuns = [], openIssue = true } = {}) => {
+  const calls = [];
+  const json = (o, status = 200) => ({ status, arrayBuffer: async () => Buffer.from(typeof o === "string" ? o : JSON.stringify(o)) });
+  const jobsAll = Array.from({ length: 31 }, (_, i) => ({ id: 1000 + i, name: i === 30 ? "Smoke (page boots)" : `Lint ${i}`, conclusion: i === 30 ? "failure" : "success" }));
+  return { calls, hooks: {
+    fetch: async (url, init) => {
+      calls.push([init.method, url, init.body ? JSON.parse(init.body) : null]);
+      if (/workflows\/flake-tally\.yml\/runs/.test(url)) return json({ workflow_runs: receiptRuns.map((r) => r.run) });
+      const att = /actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs/.exec(url);
+      if (att) return json({ jobs: receiptRuns.find((r) => String(r.run.id) === att[1] && String(r.run.run_attempt) === att[2])?.jobs || [] });
+      if (/actions\/runs\?status=failure/.test(url)) return runPage ? runPage() : json({ workflow_runs: [{ id: 41, path: ".github/workflows/ci.yml", conclusion: "failure", head_branch: "cursor/a", created_at: "x" }] });
+      const jp = /actions\/runs\/41\/jobs\?per_page=30&page=(\d+)/.exec(url);
+      if (jp) {
+        const page = Number(jp[1]);
+        if (jobPages) return jobPages(page, json);
+        return json({ total_count: 31, jobs: jobsAll.slice((page - 1) * 30, page * 30) });
+      }
+      if (/actions\/jobs\/1030\/logs/.test(url)) return log ? log(json) : json("no failures here");
+      if (/issues\?state=open/.test(url)) return json(openIssue ? [{ number: 12, body: BASE_RED_MARKER + "\nold" }] : []);
+      if (init.method === "PATCH") return json({ number: 12 });
+      throw new Error(`unexpected ${init.method} ${url}`);
+    },
+    delay: async () => {},
+  } };
+};
+
+async function runBaseRed(fixture) {
+  const { runFlakeTally } = await import("../../tools/ci/flake-tally.mjs");
+  const workDir = mkTmpDir("flake-tally-");
+  const out = path.join(workDir, "github-output");
+  fs.writeFileSync(out, "");
+  const saved = { s: process.env.GITHUB_STEP_SUMMARY, o: process.env.GITHUB_OUTPUT, id: process.env.GITHUB_RUN_ID };
+  delete process.env.GITHUB_STEP_SUMMARY;
+  delete process.env.GITHUB_RUN_ID;
+  process.env.GITHUB_OUTPUT = out;
+  setFlakeTallyTestHooks(fixture.hooks);
+  try {
+    const r = await runFlakeTally(["--base-red", "--since-last-success", "--issue", "--work-dir", workDir], { token: "t" });
+    return { r, output: fs.readFileSync(out, "utf8") };
+  } finally {
+    setFlakeTallyTestHooks();
+    for (const [k, v] of [["GITHUB_STEP_SUMMARY", saved.s], ["GITHUB_OUTPUT", saved.o], ["GITHUB_RUN_ID", saved.id]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+test("#9848: a later job page error retains the jobs read, keeps the open incident and writes no checkpoint receipt", async () => {
+  const f = baseRedFixture({ jobPages: (page, json) => page === 1
+    ? json({ total_count: 31, jobs: Array.from({ length: 30 }, (_, i) => ({ id: 1000 + i, name: `Lint ${i}`, conclusion: "success" })) })
+    : json("bad gateway", 502) });
+  const { r, output } = await runBaseRed(f);
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.issue, { number: 12, kept: true });
+  assert.ok(!f.calls.some(([m]) => m === "PATCH"), "no close PATCH on a partial read");
+  assert.equal(r.complete, false);
+  assert.equal(output, "", "no complete=true: the next window still measures from the last complete receipt");
+  assert.deepEqual(r.notes, ["41: jobs page 2: HTTP 502 bad gateway"]);
+});
+
+test("#9848: a failed log of the last failed job keeps the incident and writes no receipt", async () => {
+  const f = baseRedFixture({ log: (json) => json({ message: "forbidden" }, 403) });
+  const { r, output } = await runBaseRed(f);
+  assert.deepEqual(r.issue, { number: 12, kept: true });
+  assert.ok(!f.calls.some(([m]) => m === "PATCH"));
+  assert.equal(output, "");
+  assert.deepEqual(r.notes, ['41: log 1030: HTTP 403 {"message":"forbidden"}']);
+});
+
+test("#9848: a complete empty scan closes the open incident and writes the checkpoint receipt", async () => {
+  const f = baseRedFixture();
+  const { r, output } = await runBaseRed(f);
+  assert.deepEqual(r.issue, { number: 12, closed: true });
+  assert.equal(r.complete, true);
+  assert.equal(output, "complete=true\n");
+  assert.ok(f.calls.some(([m, u, b]) => m === "PATCH" && /issues\/12$/.test(u) && b.state === "closed"));
+  assert.ok(f.calls.some(([, u]) => /actions\/jobs\/1030\/logs/.test(u)), "the failed job on page 2 was read");
+});
+
+test("#9848: a quota-deferred or incomplete success does not replace the last complete receipt (exact attempt)", async () => {
+  const now = Date.now();
+  const iso = (hAgo) => new Date(now - hAgo * 36e5).toISOString();
+  const run = (id, attempt, hAgo) => ({ id, run_attempt: attempt, conclusion: "success", display_title: "Flake tally (base-red)", created_at: iso(hAgo) });
+  const f = baseRedFixture({ receiptRuns: [
+    { run: run(9, 1, 1), jobs: [receiptJob("skipped")] },                   // reserve no-op: the receipt step skipped
+    { run: run(8, 2, 3), jobs: [receiptJob("skipped")] },                   // an incomplete read, re-run attempt 2
+    { run: run(7, 2, 6), jobs: [receiptJob("success")] },                   // complete in attempt 2
+  ] });
+  const { r } = await runBaseRed(f);
+  const urls = f.calls.map((c) => c[1]);
+  assert.ok(urls.some((u) => /runs\/9\/attempts\/1\/jobs/.test(u)) && urls.some((u) => /runs\/8\/attempts\/2\/jobs/.test(u)));
+  assert.ok(urls.some((u) => /runs\/7\/attempts\/2\/jobs/.test(u)), "the receipt is read from the run's own attempt");
+  assert.ok(r.hours >= 7 && r.hours < 7.1, `6 h since run 7 + 1 h overlap, not 2 h since the no-op run 9 (got ${r.hours})`);
+  // no receipt anywhere (runs from before the receipt step): the fallback window
+  const g = baseRedFixture({ receiptRuns: [{ run: run(5, 1, 1), jobs: [{ name: "tally", steps: [{ name: "Tally the failed runs", conclusion: "success" }] }] }] });
+  assert.equal((await runBaseRed(g)).r.hours, 24);
+  assert.equal(hasBaseRedReceipt([receiptJob("success")]), true);
+  assert.equal(hasBaseRedReceipt([receiptJob("skipped")]), false);
+});
+
+test("#9848: a window or job-page cap and a malformed successful page are incomplete, never a clean read", async () => {
+  const runsPage = (n, page) => ({ status: 200, arrayBuffer: async () => Buffer.from(JSON.stringify({ workflow_runs:
+    Array.from({ length: n }, (_, i) => ({ id: page * 1000 + i, path: ".github/workflows/ci.yml", conclusion: "failure" })) })) });
+  try {
+    setFlakeTallyTestHooks({ fetch: async (url) => runsPage(100, Number(/page=(\d+)/.exec(url)[1])), delay: async () => {} });
+    const capped = await listAllRuns({ days: 2, token: "t", maxRuns: 150 });
+    assert.equal(capped.runs.length, 150);
+    assert.equal(capped.incomplete, "runs: 150-run cap reached");
+    assert.equal((await listAllRuns({ days: 2, token: "t", maxPages: 2, maxRuns: 1000 })).incomplete, "runs: 2-page cap reached");
+    setFlakeTallyTestHooks({ fetch: async (url) => runsPage(/page=1&/.test(url + "&") ? 100 : 0, 1), delay: async () => {} });
+    assert.equal((await listAllRuns({ days: 2, token: "t" })).incomplete, undefined, "an exhausted listing is complete");
+    setFlakeTallyTestHooks({ fetch: async () => ({ status: 200, arrayBuffer: async () => Buffer.from("<html>oops</html>") }), delay: async () => {} });
+    assert.equal((await listAllRuns({ days: 2, token: "t" })).incomplete, "runs page 1: malformed response");
+    assert.equal((await listRunJobs(1, { token: "t" })).error, "malformed response");
+    setFlakeTallyTestHooks({ fetch: async () => ({ status: 200, arrayBuffer: async () => Buffer.from(JSON.stringify({ jobs: Array.from({ length: 30 }, (_, i) => ({ id: i })) })) }), delay: async () => {} });
+    const jc = await listRunJobs(1, { token: "t" });
+    assert.equal(jc.jobs.length, 30 * MAX_JOB_PAGES);
+    assert.equal(jc.incomplete, `jobs: ${MAX_JOB_PAGES}-page cap reached before the last job`);
+  } finally { setFlakeTallyTestHooks(); }
+  const f = baseRedFixture({ runPage: () => ({ status: 200, arrayBuffer: async () => Buffer.from("not json") }) });
+  const { r, output } = await runBaseRed(f);
+  assert.deepEqual(r.issue, { number: 12, kept: true }, "a malformed run page never closes the incident");
+  assert.equal(output, "");
+  assert.equal(r.scan, "run list not read in full: runs page 1: malformed response");
+});
+
+test("#9848: flake-tally.yml gates the receipt step on the tool's complete output; the reserve no-op writes none", async () => {
+  const { parse } = await import("yaml");
+  const wf = parse(fs.readFileSync(path.join(ROOT, ".github/workflows/flake-tally.yml"), "utf8"));
+  const steps = wf.jobs.tally.steps;
+  const tally = steps.find((st) => /flake-tally\.mjs/.test(st.run || ""));
+  const receipt = steps.find((st) => st.name === BASE_RED_RECEIPT_STEP);
+  assert.equal(tally.id, "tally");
+  assert.ok(receipt, "the step name is the one the lookup reads");
+  assert.equal(receipt.if, "steps.tally.outputs.complete == 'true'");
+  assert.ok(steps.indexOf(receipt) > steps.indexOf(tally));
+  const { spawnSync } = await import("node:child_process");
+  const dir = mkTmpDir("tally-receipt-");
+  try {
+    fs.writeFileSync(path.join(dir, "gh"), "#!/bin/sh\necho 10\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, "out"), "");
+    const r = spawnSync("bash", ["-eo", "pipefail", "-c", tally.run], { encoding: "utf8",
+      env: { PATH: `${dir}:/usr/bin:/bin`, MODE: "base-red", DAYS: "2", RUNNER_TEMP: dir, GITHUB_OUTPUT: path.join(dir, "out") } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.readFileSync(path.join(dir, "out"), "utf8"), "", "a quota-deferred run leaves the receipt step skipped");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
