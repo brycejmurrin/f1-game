@@ -1403,9 +1403,8 @@ export function createExtras(ctx) {
       const [timeout, track, fraction, view, artifact, ...settings] = args;
       if (!artifact || script !== nodeArgv("shot/capture-job.mjs")[1] ||
           saved.inputDigest !== captureIdentity({ kind: job.kind, inputs: [timeout, track, fraction, view, ...settings] })) return false;
-      const out = readJobEvidenceOutput(job);
-      return out?.ok === true && out.artifact === path.relative(ROOT, path.resolve(ROOT, artifact)) &&
-        Boolean(jobEvidence(job.kind, out, "capture"));
+      const evidence = singleFrameEvidence(job, readJobEvidenceOutput(job));
+      return Boolean(evidence && !evidence.changed);
     } catch { return false; }
   }
   function recoverCaptureRequest(files, expected) {
