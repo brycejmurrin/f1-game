@@ -2464,7 +2464,7 @@ const TLX = (function () {
         let kN = -1;
         if (ks) kN = InstCells.groupsEnabled && !batch.lod
           ? InstCells.collectVisible(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, true)
-          : LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, batch.lod, _mirActive ? null : _lodView, reachScale);
+          : LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, _mirActive ? LodSelect.forView(batch.lod, "mirror") : batch.lod, _mirActive ? null : _lodView, reachScale);   // #10259: the mirror keeps its own band history (GLX's rule)
         // NOT writing _cullPlanes on a hit is load-bearing: it must keep
         // describing the frustum that physically wrote imesh.
         if (useKey && InstCells.sameKey(batch, ks, kN)) { if (banded && sameView) batch._lodReach = reachScale; batch.visible = batch._cullN; return batch._cullN; }
@@ -2675,7 +2675,7 @@ const TLX = (function () {
           srcMatrices: batch.srcMatrices, srcColors: batch.srcColors,
           packMatrices: im.instanceMatrix.array.subarray(0, batch.srcMatrices.length),
           packColors: batch.srcColors && tint ? tint.array.subarray(0, batch.srcColors.length) : null,
-          cells: batch.cells, crowd: batch.crowd,
+          cells: batch.cells, crowd: batch.crowd, lod: batch.lod,   // #10259: banded like GLX's view; its history is forView's "mirror"
         });
       }
       function _passBatch(batch) {
