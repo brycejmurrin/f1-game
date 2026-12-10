@@ -524,3 +524,41 @@ test("one null-snapshot frame keeps the running pulse; a sustained loss stops it
   for (let t = 64; t <= 480; t += 16) { clock.t = t; Input.poll(); }
   assert.equal(resets, 1, "a sustained loss stops the actuator");
 });
+
+test("a different pad at the same index after a null gap stops the old actuator, not plays its mix (#10500)", () => {
+  const { Input, sb, fire, clock } = boot();
+  const a = attachPad(sb, fire);
+  let resetsA = 0;
+  a.pad.vibrationActuator.reset = () => { resetsA++; return Promise.resolve(); };
+  Input.setHaptics(1);
+  Input.poll();
+  Input.rumble(0.7, 1000, "handles");
+  assert.equal(a.calls.length, 1, "rumble started on pad A");
+  sb.navigator.getGamepads = () => [];
+  clock.t = 16; Input.poll();   // the hole, inside the 250 ms grace
+  const bCalls = [];
+  const b = { ...a.pad, id: "DualSense Wireless Controller", vibrationActuator: { effects: ["dual-rumble"], playEffect: (type, params) => { bCalls.push({ type, params }); return Promise.resolve("complete"); } } };
+  sb.navigator.getGamepads = () => [b];
+  clock.t = 32; Input.poll();
+  clock.t = 48; Input.poll();
+  assert.equal(bCalls.length, 0, "pad B never receives pad A's mix");
+  assert.equal(resetsA, 1, "pad A's actuator is stopped, not left as lastActuator");
+  Input.rumble(0.5, 70, "handles");
+  assert.equal(bCalls.length, 1, "a fresh rumble plays on pad B");
+  assert.equal(bCalls[0].params.strongMagnitude, 0.5);
+});
+
+test("one pad whose actuator is re-wrapped per snapshot keeps rumbling: same id is no swap (#10500)", () => {
+  const { Input, sb, fire, clock } = boot();
+  const { pad } = attachPad(sb, fire);
+  const calls = [];
+  let resets = 0;
+  const wrap = () => ({ effects: ["dual-rumble"], reset: () => { resets++; return Promise.resolve(); },
+    playEffect: (type, params) => { calls.push({ type, params }); return Promise.resolve("complete"); } });
+  sb.navigator.getGamepads = () => [{ ...pad, vibrationActuator: wrap() }];   // a fresh wrapper on every poll
+  Input.setHaptics(1);
+  Input.poll();
+  for (let i = 1; i <= 10; i++) { Input.rumble(0.6, 200, "handles"); clock.t = i * 16; Input.poll(); }
+  assert.equal(resets, 0, "an unchanged pad is never stopped");
+  assert.equal(calls.length, 10, "every rumble plays");
+});
