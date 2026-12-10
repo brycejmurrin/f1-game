@@ -1,8 +1,8 @@
 {
  "_doc": "pass-census --park exact baselines (#4783 row 1): per pass the [min, max] draw calls and triangles per render on a parked, frozen frame, and three's memory counters. Built by `node tools/gfx/pass-census-lib.mjs --collect`; never hand-edited. No tolerance: a diff is a change in what the frame draws.",
  "source": {
-  "run": "47448475248",
-  "sha": "e39d37b64cab80d5e7b90e22d02142248ef8748f",
+  "run": "48661651956",
+  "sha": "e8680699a9a212f2c52ab2552d4485a7122e31f3",
   "adapter": "perf-census-webgpu.yml on ubuntu-latest; adapterInfo vendor google, architecture swiftshader (software WebGPU)"
  },
  "cells": {
@@ -64,8 +64,8 @@
       29
      ],
      "tris": [
-      164007,
-      164007
+      164879,
+      164879
      ]
     },
     "output 80x45": {
@@ -151,8 +151,8 @@
       29
      ],
      "tris": [
-      153304,
-      153304
+      154176,
+      154176
      ]
     },
     "output 80x45": {
@@ -238,8 +238,8 @@
       9
      ],
      "tris": [
-      26628,
-      26628
+      26756,
+      26756
      ]
     },
     "output 320x180": {
@@ -268,8 +268,8 @@
       30
      ],
      "tris": [
-      158869,
-      158869
+      159741,
+      159741
      ]
     },
     "output 80x45": {
@@ -345,8 +345,8 @@
       9
      ],
      "tris": [
-      21927,
-      21927
+      22055,
+      22055
      ]
     },
     "output 160x90": {
@@ -375,8 +375,8 @@
       30
      ],
      "tris": [
-      148166,
-      148166
+      149038,
+      149038
      ]
     },
     "output 80x45": {
@@ -646,8 +646,8 @@
       8
      ],
      "tris": [
-      9396,
-      9396
+      9524,
+      9524
      ]
     },
     "output 320x180": {
@@ -753,8 +753,8 @@
       8
      ],
      "tris": [
-      9328,
-      9328
+      9456,
+      9456
      ]
     },
     "output 160x90": {
