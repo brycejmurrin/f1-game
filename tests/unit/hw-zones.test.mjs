@@ -189,3 +189,29 @@ for (const [id, zones] of Object.entries(FRAME_NAMED)) {
     assert.deepEqual(bad, [], `${id}: hwZones are SOURCE control-index fractions remapped about startFrac`);
   });
 }
+
+// The pins above must DISCRIMINATE the frame: rebuild each def with its zones
+// moved into the sceneryStartFrac frame (source s -> s + startFrac -
+// sceneryStartFrac, for either direction) and require a named apex to lose its
+// pinch. Monaco's two origins sit 0.0284 of the index apart (~95 m), inside its
+// long zones, so only vegas (0.157) and singapore (0.5075) can tell the frames
+// apart by corners; they carry the frame pin.
+test("hwZones remapped about sceneryStartFrac would miss named corners (vegas, singapore)", () => {
+  const C = Tracks._vmContext;
+  for (const id of ["vegas", "singapore"]) {
+    const raw = RAW.find((d) => d.id === id);
+    const shift = wrap1(raw.startFrac || 0) - wrap1(raw.sceneryStartFrac);
+    const clone = Object.assign({}, raw, {
+      hwZones: raw.hwZones.map((z) => Object.assign({}, z, { s0: wrap1(z.s0 + shift), s1: wrap1(z.s1 + shift) })),
+    });
+    const def = C.TrackDef.fromRaw(clone);
+    const tr = Tracks.buildCenterline(def, { line: false });
+    const n = tr.n, step = tr.total / n;
+    const nar = narrowRuns(tr, raw.baseHW).flat();
+    const missed = FRAME_NAMED[id].flat().filter((t) => {
+      const k = Math.round(def.turns[t - 1] * n) % n;
+      return nar.every((j) => Math.min(Math.abs(j - k), n - Math.abs(j - k)) * step > FRAME_MAX_M);
+    });
+    assert.ok(missed.length > 0, `${id}: the sceneryStartFrac frame still pinches every named corner — the pin no longer tells the frames apart`);
+  }
+});
