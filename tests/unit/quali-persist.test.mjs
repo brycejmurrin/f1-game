@@ -956,3 +956,18 @@ test("a cut on the run-up lap (lap 0) deletes nothing: qualiCut stays false (#10
   q.markDeletedLap(flying, true);
   assert.equal(flying.qualiCut, true, "a cut on the flying lap still deletes it in a friend room");
 });
+
+test("#10309 Q4: times equal at 3 dp order the same on every sheet, whatever the sub-ms noise or car order", () => {
+  const order = (cars, a, b) => {
+    const { q } = loadQuali({ season: { round: 0 }, cars });
+    return q.simulate(new Map([["p1", a], ["p2", b]])).map((r) => r.driverId + "@" + r.t);
+  };
+  // Car numbers reversed against the ids: the lower NUMBER wins the tie, not the id.
+  const fwd = () => [Object.assign(car("p1", "VER", "Verstappen", "rb", true), { num: 44 }),
+                     Object.assign(car("p2", "HAM", "Hamilton", "me", false), { num: 1 })];
+  const rev = () => fwd().reverse();
+  const sheets = [order(fwd(), 68.5001, 68.4999), order(fwd(), 68.4999, 68.5001),
+                  order(rev(), 68.5001, 68.4999), order(rev(), 68.4999, 68.5001)];
+  for (const s of sheets) assert.deepEqual(s, sheets[0], "one order on every sheet");
+  assert.deepEqual(sheets[0], ["p2@68.5", "p1@68.5"], "car #1 heads the tie; the sheet shows the rounded times");
+});

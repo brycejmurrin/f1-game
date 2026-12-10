@@ -11,8 +11,11 @@ THREE backends stand behind this seam:
   WGX  (WebGPU)          opt-in via apex26.gfxBackend="webgpu". Ships the
                          GLX draw-API surface (gpuTimer, texture arrays,
                          lamp shadows, instancing, particles, MSAA 4× on
-                         GRAPHICS: ULTRA or legacy apex26.gfxHigh=1 on a
-                         non-lite, non-software adapter — otherwise 1×).
+                         GRAPHICS: ULTRA or EXTREME, or legacy
+                         apex26.gfxHigh=1 with no preset stored, on a
+                         non-lite, non-software adapter — otherwise 1×;
+                         GfxQuality.option("msaa") overrides the preset
+                         rule, wgx.js _wgxMsaa4).
                          pcss() returns true (Poisson-8 + blocker search).
 
 All three implementations are DEFERRED and have NO <script> tags; the
@@ -55,9 +58,15 @@ Lifecycle / capability:
   init(canvas) -> bool       GLX: sync acquire context/programs. TLX and WGX
                              are already initialised by Gfx.create(); their
                              init() is a no-op returning true.
-  resize()                   re-read canvas size * DPR (capped 1.5 mobile / 2)
-                             * renderScale; (re)allocate targets on change.
-  setRenderScale(s)->bool    clamp 0.5..1; re-resize; true if it changed.
+  resize()                   re-read canvas size * DPR (capped 1.5 mobile / 2;
+                             setDprBoost/setDprPreset raise the cap toward the
+                             device DPR on GLX and TLX) * renderScale;
+                             (re)allocate targets on change.
+  setRenderScale(s)->bool    GLX/WGX clamp 0.5..1. TLX clamps 0.5.._ssCeil()
+                             (1 unless superSample/ss2x is on), and a request
+                             >= 1 under RESOLUTION MAX (DPR boost) asks for 2,
+                             still capped by _ssCeil(). Re-resize; true if it
+                             changed.
   getRenderScale()->number
   setDprBoost(n)/getDprBoost()  TLX + GLX (WGX lacks it; feature-detect): RESOLUTION MAX asks
     for DPR n (3) above the tier's cap; 0 drops it (every other RESOLUTION,

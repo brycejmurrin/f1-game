@@ -259,20 +259,42 @@ test("AI carry banked-corner speed and banking grip steers the AI (bank vs flat-
 });
 
 test("player with racing-line assist stays on banked Zandvoort section", async () => {
+  // #10312 A2: the spec drives the RACING LINE slider (#pm-line → G.raceLineAssist = v / 5);
+  // the VM sets the same value on G. Same three runs and thresholds as the spec.
   await loadRace("zandvoort");
-  const A = g.apex;
-  A.headless(true);
-  A.reset(0.65, 30, 0);  // enter banking at moderate speed
-  let obs, minClearR = Infinity, minClearL = Infinity;
-  for (let i = 0; i < 240; i++) {  // 4 s
-    obs = A.act({ steer: 0, throttle: true, brake: false }, 1 / 60, 1);
-    minClearR = Math.min(minClearR, obs.clearR);
-    minClearL = Math.min(minClearL, obs.clearL);
-  }
-  A.headless(false);
-  gt(minClearR, -3);   // at most 3 m past right edge
-  gt(minClearL, -3);   // at most 3 m past left edge
-  gt(obs.speed, 5);    // not stopped
+  const A = g.apex, T = g.sandbox.Tracks, orig = T.banking;
+  const run = (line, flat) => {
+    g.G.raceLineAssist = line / 5;
+    const assist = A.tuning().raceLineAssist;
+    A.headless(true);
+    A.reset(0.885, 45, 0);
+    let banked = 0;
+    T.banking = flat ? () => null : function () {
+      const b = orig.apply(this, arguments);
+      if (b && Math.abs(b.roll) > 0.02) banked++;
+      return b;
+    };
+    let obs, minClear = Infinity; const xs = [];
+    try {
+      for (let i = 0; i < 240; i++) {  // 4 s
+        obs = A.act({ steer: 0, throttle: true, brake: false }, 1 / 60, 1);
+        minClear = Math.min(minClear, obs.clearR, obs.clearL);
+        xs.push(A.cars().find((c) => c.p).x);
+      }
+    } finally { T.banking = orig; A.headless(false); g.G.raceLineAssist = 0; }
+    return { assist, banked, minClear, speed: obs.speed, xs };
+  };
+  const on = run(5, false), flat = run(5, true), off = run(0, false);
+  const dx = Math.max(...on.xs.map((x, i) => Math.abs(x - flat.xs[i])));
+  const msg = JSON.stringify({ on: { ...on, xs: undefined }, off: { ...off, xs: undefined }, dx });
+  gt(on.assist, 0, msg);
+  assert.equal(off.assist, 0, msg);
+  gt(on.banked, 0, msg);
+  gt(dx, 0.2, msg);          // measured 0.67 m; 0 with the bank dropped from the player's step
+  gt(on.minClear, 1, msg);   // measured 3.8 m
+  gt(on.speed, 35, msg);     // measured 43 m/s
+  lt(off.minClear, on.minClear, msg);
+  lt(off.speed, on.speed, msg);
 });
 
 // ── Jeddah barrier physics (barrier audit) ───────────────────────────────────

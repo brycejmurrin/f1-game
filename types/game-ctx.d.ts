@@ -984,6 +984,8 @@ declare const HomeWorld: GameModuleFactory;
 declare const PhotoStudio: GameModuleFactory;
 /** LAZY_UI_PRESETS body; PhotoStudio stub creates it (#4978 row 5). */
 declare const PhotoStudioBody: GameModuleFactory;
+/** LAZY_UI_PRESETS ADJUST BACKGROUND editor (#10272); PhotoStudio.adjust loads and opens it. */
+declare const PhotoFrameEditor: { open(opts?: { opener?: Element | null; onClose?: (result: string) => void }): boolean; isOpen(): boolean; close(result?: string): void; [k: string]: any };
 declare const WatchTransport: GameModuleFactory;
 declare const Onboard: GameModuleFactory;
 declare const Director: GameModuleFactory;

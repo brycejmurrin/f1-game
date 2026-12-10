@@ -390,7 +390,8 @@ var RaceEngineer = (function () {
       out.rejoin = rejoin; out.planned = !!plan;
       out.ahead = noStop ? null : ahead; out.aheadGap = ahead ? aheadGap : null;
       out.setLaps = tyres.lapsLeft ? tyres.lapsLeft(c) : null;
-      out.stintLeft = noStop ? null : lapsToStop != null ? lapsToStop : Math.max(0, (lapsTarget || 0) - Math.max(1, lap) + 1);
+      // + this lap: the stop ends lap nextAt, BOX BOX BOX at lapsToStop 0 (#10306)
+      out.stintLeft = noStop ? null : lapsToStop != null ? lapsToStop + 1 : Math.max(0, (lapsTarget || 0) - Math.max(1, lap) + 1);
       out.marginS = pit ? pit.marginS : null;
       out.axle = wear >= AXLE_MIN_WEAR && c.tyreWearF != null ? Math.abs(c.tyreWearF - c.tyreWearR) / wear : 0;
       out.front = c.tyreWearF != null ? c.tyreWearF > c.tyreWearR : ax.f < ax.r;

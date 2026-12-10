@@ -1032,6 +1032,17 @@ test("direct sky controls and storm flashes refresh shader uniforms without rebu
   assert.equal(writes, 1);
 });
 
+test("TLX sky floors a 0 / negative size knob at 1e-3 and keeps the shipped 1 when absent (#10308)", () => {
+  const { U, update } = skyUniformHarness();
+  update({ time: 1, sunDiscSize: 0, starSize: -1, moonDiscSize: 0 });
+  assert.equal(U.sunDiscSize.value, 1e-3);
+  assert.equal(U.starSize.value, 1e-3);
+  assert.equal(U.moonDiscSize.value, 1e-3);
+  update({ time: 2 });
+  assert.equal(U.starSize.value, 1);
+  assert.equal(U.moonDiscSize.value, 1);
+});
+
 test("sky derivation suppresses solar scattering for low and high night moon keys", () => {
   const derive = skyDeriveHarness();
   const low = derive(1, 0.214), high = derive(1, 0.8);

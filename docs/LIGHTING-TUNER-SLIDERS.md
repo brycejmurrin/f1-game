@@ -677,12 +677,12 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `mieScatter` | SKY SUN GLOW | 0 … 2.5 | 1 | `uMieScatter` | ✓ | game.js×2, glx.js×2 |
 | `cloudSilver` | CLOUD SILVER LINING | 0 … 2.5 | 1 | `uCloudSilver` | ✓ | game.js×2, glx.js×2 |
 | `coronaAureole` | SUN AUREOLE | 0 … 2.5 | 1 | `uCoronaAureole` | ✓ | game.js×2, glx.js×2 |
-| `sunDiscSize` | SUN DISC SIZE | 0.06 … 2.405 | 1 | `uSunDiscSize` | ✓ | game.js×2, glx.js×2 |
+| `sunDiscSize` | SUN DISC SIZE | 0.06 … 2.405 | 1 | `uSunDiscSize` | ✓ | game.js×2, glx.js |
 | `sunCorona` | SUN CORONA RING | 0 … 2.5 | 1 | `uSunCorona` | ✓ | game.js×2, glx.js×2 |
 | `sunSquash` | SUN HORIZON SQUASH | 0 … 2.5 | 1 | `uSunSquash` | ✓ | game.js×2, glx.js×2 |
-| `starSize` | STAR SIZE | 0.2 … 2.2 | 1 | `uStarSize` |   | game.js×2, glx.js×2 |
+| `starSize` | STAR SIZE | 0.2 … 2.2 | 1 | `uStarSize` |   | game.js×2, glx.js |
 | `starTwinkle` | STAR TWINKLE | 0 … 4 | 1 | `uStarTwinkle` |   | game.js×2, glx.js×2 |
-| `moonDiscSize` | MOON DISC SIZE | 0.06 … 2.405 | 1 | `uMoonDiscSize` |   | game.js×2, glx.js×2 |
+| `moonDiscSize` | MOON DISC SIZE | 0.06 … 2.405 | 1 | `uMoonDiscSize` |   | game.js×2, glx.js |
 | `moonHalo` | MOON HALO SPREAD | 0 … 2.5 | 1 | `uMoonHalo` |   | game.js×2, glx.js×2 |
 | `cityGlowReach` | CITY GLOW REACH | 0.04 … 2.44 | 1 | `uCityGlowReach` |   | game.js×2, glx.js×2 |
 | `cloudDef` | CLOUD DEFINITION | 0 … 1.2 | 1 | `uCloudDef` |   | game.js×2, glx.js×2 |
@@ -827,8 +827,8 @@ node tools/lighting/slider-effect.mjs --filter --a a.png --b b.png --out dir/
 ### look-survey quick reference
 
 ```sh
-# Serve the game first (required — Chrome MCP needs a URL):
-python3 -m http.server -b 127.0.0.1 3456
+# Serve the game first (required — Chrome MCP needs a URL), in the background:
+node tools/serve.mjs
 
 # All 20 conditions for a circuit
 python3 tools/mcp/cdmcp-cli.py look-survey monaco --frac 0.45

@@ -217,7 +217,7 @@ const TrackInsight = (function () {
       const w = 2 * sum / n;
       if (w < T.widthM) add("fia-width", "FIA: the road is " + w.toFixed(1) + " m wide — Grade 1 asks for 12 m", 0);
     }
-    // 5. Banking: the built cross-slope (mesh.js bankingProfile → roll).
+    // 5. Banking: the built cross-slope (surface.js bankingProfile → roll).
     const bp = tr.bankP;
     if (bp && bp.lift && tr.hw) {
       let bMax = 0, bAt = 0;

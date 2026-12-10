@@ -242,7 +242,7 @@ const AppearanceStudioBody = (function () {
     ui.profileSelect.value = selectedProfile;
     ui.sceneNote.textContent = s.backgroundMotion === "ambient" && effectiveSceneMotion() === "still" ? "Background motion is paused by reduced motion. Your ambient preference is saved." : "Background motion is separate from menu transitions. Auto camera and mixed environments vary between Home visits. Static and photo backgrounds remain still.";
     previewContent(s);
-    ui.photoBox.hidden = s.homeScene !== "photo";
+    ui.photoBox.hidden = s.homeScene !== "photo"; paintAdjust();
     const visible = photoPickerOpen();
     if (visible && !photoPanelVisible) refreshPhotos();
     else if (!visible && photoPanelVisible) { photoGeneration++; ui.photoBox.removeAttribute("aria-busy"); }
@@ -292,6 +292,14 @@ const AppearanceStudioBody = (function () {
     if (!saved) { ui.photoNote.textContent = "Background could not be saved. Your current background stays in place; try again or import through Photo Studio."; return; }
     setScene("photo"); sceneChanged(true);
     ui.photoNote.textContent = row.title + " chosen as your menu background.";
+    paintAdjust();
+  }
+  // ADJUST BACKGROUND (#10272): frame the shown photo per orientation; PhotoStudio lazy-loads the editor.
+  function paintAdjust() { const photo = dep.PhotoStudio; ui.photoAdjust.disabled = !(photo && photo.adjust && photo.background()); }
+  function adjustPhoto() {
+    const photo = dep.PhotoStudio; if (!photo || !photo.adjust || ui.photoAdjust.disabled) return;
+    photo.adjust({ opener: ui.photoAdjust, onClose: (r) => { if (r === "done") ui.photoNote.textContent = "Background framing saved."; } })
+      .then((ok) => { if (!ok) ui.photoNote.textContent = "The background editor could not open. Choose a photo first, or try again."; });
   }
   function initUI() {
     if (last === undefined) last = snapshot();
@@ -396,7 +404,8 @@ const AppearanceStudioBody = (function () {
     ui.photoSelect = node("select"); ui.photoSelect.id = "ap-photo-select"; ui.photoSelect.setAttribute("aria-label", "Saved photo"); ui.photoSelect.addEventListener("change", photoSelection);
     ui.photoPreview = node("img", "as-photo-preview"); ui.photoPreview.alt = "Saved photo preview"; ui.photoPreview.hidden = true;
     ui.photoChoose = button("CHOOSE PHOTO", choosePhoto); ui.photoChoose.id = "ap-photo-choose"; ui.photoChoose.disabled = true;
-    const photoActions = node("div", "as-profile-row"); photoActions.append(ui.photoSelect, ui.photoChoose, button("REFRESH PHOTOS", refreshPhotos));
+    const photoActions = node("div", "as-profile-row"); ui.photoAdjust = button("ADJUST BACKGROUND", adjustPhoto); ui.photoAdjust.id = "ap-photo-adjust";
+    photoActions.append(ui.photoSelect, ui.photoChoose, ui.photoAdjust, button("REFRESH PHOTOS", refreshPhotos));
     ui.photoNote = node("p", "as-note"); ui.photoNote.setAttribute("role", "status"); ui.photoNote.setAttribute("aria-live", "polite");
     ui.photoBox.append(node("h3", "as-heading", "SAVED PHOTOS"), photoActions, ui.photoPreview, ui.photoNote); sceneBox.appendChild(ui.photoBox);
     const tools = node("div", "as-preview-toolbar"), pages = node("div", "as-segment"); pages.setAttribute("role", "group"); pages.setAttribute("aria-label", "Preview screen");

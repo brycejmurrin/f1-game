@@ -1,0 +1,58 @@
+// #10168 G5/G6: the setup preview's held-control stepper survives a NaN dt,
+// and one Escape with a preview show AND the camera panel up closes one layer.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { absSrc } from '../helpers/abs-src.mjs';
+const REL = 'js/garage/setup-camera.js';
+const src = readFileSync(new URL('../../' + REL, import.meta.url), 'utf8');
+const slice = (start, end) => {
+  const a = src.indexOf(start), b = src.indexOf(end, a);
+  assert.ok(a >= 0 && b > a, 'markers exist: ' + start);
+  return src.slice(a, b);
+};
+
+test('a NaN dt leaves the setup preview azimuth, elevation and zoom finite (#10168 G5)', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(`let setupPreviewAz = 0.5, setupPreviewEl = 0.2, setupPreviewDist = 5;
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v)), spElMin = () => 0, SP_EL_MAX = 1;
+    function setSetupSpin() {} function setupZoom(m) { setupPreviewDist *= m; } function setupPan() {}
+    ${slice('function finiteDt(', 'function previewSeek(')}
+    ${slice('let spHeld = null;', 'function resetSetupCam()')}
+    globalThis.probe = { hold(r) { spHeld = r; }, applyHeldSetupCam,
+      get state() { return [setupPreviewAz, setupPreviewEl, setupPreviewDist]; } };`, ctx, { filename: absSrc(REL) });
+  const { probe } = ctx;
+  probe.hold({ az: 1.8, el: 1, zoom: 2.4 });
+  for (const dt of [NaN, Infinity, -Infinity, undefined]) probe.applyHeldSetupCam(dt);
+  assert.ok(probe.state.every(Number.isFinite), 'every camera number stays finite: ' + probe.state);
+  assert.deepEqual([...probe.state], [0.5, 0.2, 5], 'a non-finite dt is a zero step');
+  probe.applyHeldSetupCam(0.1);
+  assert.ok(Math.abs(probe.state[0] - 0.68) < 1e-9, 'a real dt still turns the camera');
+});
+
+test('one Escape with a preview show and the camera panel both open closes one layer (#10168 G6)', () => {
+  const calls = [], win = new EventTarget();
+  const ctx = vm.createContext({
+    window: win,
+    document: { querySelector: () => null },
+    G: { setupPreviewOn: true },
+    preview: { paused: false, editing: false },
+    FRAME_S: 1 / 30,
+    stopPreview: () => calls.push('preview'), previewPause: () => calls.push('pause'), previewSeek() {},
+    setupCamPanelOpen: () => true, setSetupCamPanel: (on) => calls.push('panel:' + on),
+  });
+  // Both production listeners, registered in source order on the one window/capture target.
+  const handler = marker => { const a = src.indexOf(marker); return slice(src.slice(src.lastIndexOf('window.addEventListener("keydown"', a), a), '}, true);') + '}, true);'; };
+  vm.runInContext(handler('if (!preview || e.target?.closest?.("#screen-arranger")) return;'), ctx, { filename: absSrc(REL) });
+  vm.runInContext(handler('&& setupCamPanelOpen() && !e.defaultPrevented'), ctx, { filename: absSrc(REL) });
+  // A later window/capture listener (menu-nav, deep-link) still hears the key: the preview stops propagation only.
+  const later = []; win.addEventListener('keydown', e => later.push(e.key), true);
+  const key = k => { const e = new Event('keydown', { cancelable: true }); Object.defineProperty(e, 'key', { value: k }); win.dispatchEvent(e); return e; };
+  const esc = key('Escape');
+  assert.equal(esc.defaultPrevented, true);
+  assert.deepEqual(calls, ['preview'], 'one key, one layer: the preview show closes, the panel stays open');
+  calls.length = 0; key(' ');
+  assert.deepEqual(calls, ['pause'], 'Space pauses the show and never touches the panel');
+  assert.deepEqual(later, ['Escape', ' '], 'same-target listeners registered later still run');
+});

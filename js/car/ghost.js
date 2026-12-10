@@ -422,9 +422,10 @@ const Ghost = (function () {
   }
 
   return {
-    setTrack, startLap, record, finishLap, at, timeAt, contextKey, layoutRevision, MAX_LAP_S, HZ, MIN_SAMPLE_SPAN,
+    setTrack, startLap, record, finishLap, at, timeAt, contextKey, layoutRevision, MIN_SAMPLE_SPAN,
     context: () => context, track: () => trackId,
     hasGhost, bestTime, snapshot, meta, medal, clear, speedAt, flush,
+    _t: { MAX_LAP_S, HZ },   // test-only (#10150)
   };
 })();
 

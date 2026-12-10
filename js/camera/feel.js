@@ -498,8 +498,6 @@ const CamFeel = (function () {
 
   return {
     BUZZ_MODES, FREELOOK_MODES, LOOKBACK_SKIP,
-    get FOV_BY_MODE() { return CamFov.FOV_BY_MODE; },
-    K_LATCH, K_VIGNETTE,
     speedFov, modeFov,
     isBuzzMode, isFreeLookMode, looksAftAlready,
     shouldLookBack, lookBackLatch, setLookBackLatch,
@@ -507,7 +505,7 @@ const CamFeel = (function () {
     applyFreeLook, applyAim, tick, tickRace, freeLookState, resetFreeLook, resetLatch,
     lookingBackNow, consumeAimSnap, shake, shakeNoise, TUB_EYE_MAX,
     follow, resetFollow, drive, lens: DriveLens,
-    initUI, loadSettings, scoped, scopeKey,
+    scoped, scopeKey,
   };
 })();
 Object.freeze(CamFeel);

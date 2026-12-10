@@ -68,7 +68,7 @@ function cutOffTrack(g, maxSteps) {
 function ghostState(g) {
   return runInContext(`(() => {
     Ghost.flush(); InputGhost.flush();
-    return JSON.stringify({ pose: Ghost.snapshot(), input: InputGhost.snapshot(),
+    return JSON.stringify({ pose: Ghost.snapshot(), input: InputGhost._t.snapshot(),
       poseStore: localStorage.getItem("apex26.ghost.v1"),
       inputStore: localStorage.getItem("apex26.inputGhost.v1") });
   })()`, g.ctx);

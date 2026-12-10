@@ -15,8 +15,9 @@ cache-first for immutable `?v=<sha256>` assets.
 handshake, cache retention and fetch races → [references/sw-internals.md](references/sw-internals.md).
 
 **`sw.js` anchors** (grep the symbol): `currentCacheName()` (`version.json` no-store →
-`apex26-<build>`), `cacheBuild()` (numeric parse of the name), `sweepStaleCaches()` (deletes only
-numerically OLDER caches, after `INSTALL_SETTLED`), the `install` / `activate` listeners, and the
+`apex26-<build>`), `cacheBuild()` (numeric parse of the name), `sweepStaleCaches()` (after
+`INSTALL_SETTLED`: deletes OLDER caches but keeps the newest prior settled one while a window is open,
+and an orphaned NEWER one), the `install` / `activate` listeners, and the
 `fetch` listener's `isVersion` branch (`version.json` network-first; precached at install and served
 from that key offline, never written at runtime).
 

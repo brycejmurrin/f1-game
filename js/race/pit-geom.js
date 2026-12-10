@@ -128,8 +128,8 @@ var PitGeom = (function () {
   // road edge died (see the header); on-road costs no geometry, moves no
   // boundary and leaves the car on tarmac, so neither failure can return.
   //
-  // MUST MATCH PIT_LANE_W in the three lit shaders (glsl-lit.js, wgsl-chunks.js,
-  // tsl-lit.js) — the painted line IS the lane edge, and a driver steering at
+  // MUST MATCH PIT_LANE_W in the three shader homes (glsl-lit.js, wgsl-chunks.js,
+  // tsl-road-marks.js) — the painted line IS the lane edge, and a driver steering at
   // what they can see has to land inside what the model calls the lane.
   // tests/unit/pit-lane.test.mjs asserts all four agree.
   // A FLAT 3.2 m LANE IS WRONG ON THE NARROWEST CIRCUIT, and that was measured
