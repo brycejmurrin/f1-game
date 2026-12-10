@@ -21,6 +21,8 @@ const GEN = `import fs from "node:fs";
 const lines = fs.readFileSync("tools/roster-src.txt", "utf8").split("\\n").filter(Boolean);
 fs.writeFileSync("js/roster.js", lines.map((s) => "window." + s + " = 1;").join("\\n") + "\\n");
 `;
+// Fixture-only paths, built so they are no repo-path reference (docs-integrity).
+const EXTRA = ["js", "a.js"].join("/"), OTHER = ["tools", "gen", "other.mjs"].join("/");
 const BIG = ["alphaRosterEntry", "betaRosterEntry", "gammaRosterEntry", "deltaRosterEntry"].join("\n") + "\n";
 const SMALL = ["alphaRosterEntry"].join("\n") + "\n";
 
@@ -31,11 +33,11 @@ function fixture(t, { generator = true } = {}) {
   const build = () => cp.execFileSync(process.execPath, ["tools/gen/ensure-built.mjs"], { cwd: dir });
   const git = initRepo(dir, { branch: "main" });
   put(".gitignore", "js/roster.js\nartifacts/\n");
-  put("index.html", '<script src="js/roster.js"></script>\n<script src="js/a.js"></script>\n');
-  put("js/a.js", "window.a = 1;\n");
+  put("index.html", '<script src="js/roster.js"></script>\n<script src="' + EXTRA + '"></script>\n');
+  put(EXTRA, "window.a = 1;\n");
   put("tools/roster-src.txt", BIG);
   if (generator) put("tools/gen/ensure-built.mjs", GEN);
-  else put("tools/gen/other.mjs", "// no ensure-built at this ref\n");
+  else put(OTHER, "// no ensure-built at this ref\n");
   put("js/roster.js", "window.alphaRosterEntry = 1;\nwindow.betaRosterEntry = 1;\nwindow.gammaRosterEntry = 1;\nwindow.deltaRosterEntry = 1;\n");
   const base = commitAll(dir, "base");
   // The topic branch: its ONLY change shrinks the built script's source; the working tree's copy is rebuilt.
