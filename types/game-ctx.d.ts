@@ -220,7 +220,7 @@ interface TestInput { steer: number; throttle: boolean; brake: boolean; }
 interface WeatherArc { from: string; to: string; t: number; dur: number; seq: unknown; cell?: { c0: number; h: number; v: number; life: number; total: number } | null; sectors?: Array<{ sector: number; wet: number; raining: boolean }> | null; where?: number[] | null; }
 
 /** An ACTIVE AERO activation zone, in arc metres. Owner: js/physics/aero-zones.js. */
-interface AeroZone { start: number; end: number; len: number; }
+interface AeroZone { start: number; end: number; len: number; normalGripOnly?: boolean; }
 
 /** A pooled centreline sample (position, tangent, right, half-width). */
 interface TrackSample { p: Vec3; t: Vec3; r: Vec3; hw: number; }
@@ -618,7 +618,7 @@ interface GameCtx {
   raceAeroMode: AeroMode;
   readonly aeroZones: AeroZone[];
   readonly aeroZoneAt: (s: number) => AeroZone | null;
-  /** Metres to the next zone; 0 inside one, Infinity on a circuit with none. */
+  /** Metres to the next eligible zone, 0 inside one, Infinity when none is eligible. */
   readonly aeroZoneAhead: (s: number) => number;
 
   // ── Player settings persisted through store ───────────────────────────────
