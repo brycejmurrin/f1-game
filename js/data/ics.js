@@ -10,7 +10,7 @@ const DataIcs = (function () {
      update; SEQUENCE counts days since 2026-01-01 so the newer export wins. The UID names the race
      by year + Jolpica circuitId, NOT the round: 2026 was renumbered in-season (Bahrain and Saudi
      Arabia cancelled), and a round-keyed UID re-imported as an update to a DIFFERENT race while the
-     dropped rounds stayed behind as orphans. UID is TEXT (§3.8.4.7), escaped like any TEXT. Plan:
+     dropped rounds stayed behind as orphans; a second race at one circuit in a season gets "-2" (#10221). UID is TEXT (§3.8.4.7), escaped like any TEXT. Plan:
      docs/archive/plans/2026-10-04-pwa-shortcuts-calendar.md §D. */
   const CRLF = "\r\n";
   const FOLD = 75;
@@ -61,13 +61,25 @@ const DataIcs = (function () {
   // Stable across a renumbered calendar: the circuit (one race per circuit per
   // season), falling back to the round only for a row with no circuitId.
   function uidKey(r) { return r.circuitId ? "c-" + r.circuitId : raceKey(r); }
+  // #10221 D6: two rounds at one circuit in a season (2020's double-headers) would share that UID and
+  // a calendar app merges them. The earliest race at a circuit keeps the plain UID (already-imported
+  // calendars still update); each later one adds "-2", "-3" by date order. The order is counted over
+  // `season` (the whole list on screen), so a one-weekend export keys the race as the season export does.
+  function repeatSuffix(r, season) {
+    if (!r.circuitId) return "";
+    const y = raceYear(r);
+    const same = (season || []).filter((x) => x && x.circuitId === r.circuitId && raceYear(x) === y)
+      .map((x) => x.date || "").filter((d, i, a) => a.indexOf(d) === i).sort();
+    const n = same.indexOf(r.date || "");
+    return n > 0 ? "-" + (n + 1) : "";
+  }
   function place(r) { return [r.circuit, r.locality, r.country].filter(Boolean).join(", "); }
 
   // One race → its VEVENTs. Timed sessions come from DataSchedule.weekendSessions (the NEXT tile's own
   // list, so sprint weekends carry SQ/S and conventional ones FP2/FP3). A date-only race with no timed
   // session is one all-day event and gets NO alarm: a reminder before midnight UTC would be a lie.
   function raceEvents(r, opt) {
-    const base = raceYear(r) + "-" + uidKey(r);
+    const base = raceYear(r) + "-" + uidKey(r) + repeatSuffix(r, opt.season);
     const loc = place(r);
     const ev = [];
     const sessions = DataSchedule.weekendSessions(r);
@@ -108,13 +120,15 @@ const DataIcs = (function () {
     return ev;
   }
 
-  // build(races, { alarmMin, now, name }) → the .ics text. `now` pins DTSTAMP and SEQUENCE (tests);
-  // `alarmMin` is one of ALARMS (0 = no VALARM).
+  // build(races, { alarmMin, now, name, season }) → the .ics text. `now` pins DTSTAMP and SEQUENCE
+  // (tests); `alarmMin` is one of ALARMS (0 = no VALARM); `season` (default `races`) is the full list
+  // the repeat-circuit UID suffix counts over.
   function build(races, options) {
     const o = options || {};
     const now = Number.isFinite(o.now) ? o.now : Date.now();
     const alarmMin = ALARMS.indexOf(o.alarmMin) >= 0 ? o.alarmMin : 0;
-    const opt = { stamp: utc(now), seq: Math.max(0, Math.floor((now - SEQ_EPOCH) / DAY_MS)), alarmMin };
+    const season = Array.isArray(o.season) ? o.season.concat(races || []) : races;
+    const opt = { stamp: utc(now), seq: Math.max(0, Math.floor((now - SEQ_EPOCH) / DAY_MS)), alarmMin, season };
     const lines = [
       "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Apex 26//Race Weekend//EN", "CALSCALE:GREGORIAN",
       "METHOD:PUBLISH", "X-WR-CALNAME:" + text(o.name || "F1 calendar · Apex 26")
@@ -130,6 +144,14 @@ const DataIcs = (function () {
     return whole || !first ? "apex26-f1-" + year + ".ics" : "apex26-f1-" + year + "-" + raceKey(first) + ".ics";
   }
 
-  return { build, fileName, fold, text, trigger };
+  // #10221 D5: the calendar's name carries the exported races' season, never today's year (the tab
+  // shows last season through 1 January until the new calendar is published).
+  function calName(races, whole) {
+    const first = (races || [])[0];
+    if (!whole) return (first && first.name) || "Grand Prix";
+    return "F1 " + (first ? raceYear(first) : "") + " · Apex 26";
+  }
+
+  return { build, calName, fileName, fold, text, trigger };
 })();
 Object.freeze(DataIcs);

@@ -15,9 +15,9 @@ import {
   stuckGreen, retryAttempts, STUCK_GREEN_MIN, RETRY_MAX, isStackPr, strayTrainRefs, broadRetest, RETEST_BROAD,
   readScreen, screenAccept, screenFold, screenMain, soloLane, trainOnlyGate, landRunsInFlight, resnapVerdict, resnapTree, SCREEN_BUDGET_MS,
   baselineText, carTree, shrinkOver, transitionDirectCalls, SHRINK_REGISTRY, TRANSITIONS,
-  STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, selectedLegsStarted, trainInFlight, retestBudget, screenTipSide, planTrain,
+  STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, selectedLegsStarted, trainInFlight, broadAlone, retestBudget, screenTipSide, planTrain,
   UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase, readMemo, MEMO_MAX, TRAIN_OPENED, screenSalt, screenerFiles, SCREENER_ENTRIES, SCREENER_PINS,
-  screenVoid, voidWatch, VOID_POLL_MS, mmss,
+  screenVoid, voidWatch, VOID_POLL_MS, mmss, readTrainState,
 } from "../../tools/ci/merge-train.mjs";
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
@@ -370,6 +370,82 @@ test("main --build (T1): a train green and unarmed for 20 min is closed stale an
   assert.deepEqual(a.logs, ["= merge-train waiting — train #6382 is still running"]);
 });
 
+test("aged green-CI train with pending gate and exhausted retries closes stale, but running retry or incomplete evidence waits", async () => {
+  // #9701 T3: green exact-head CI, then every Land handoff failed before it posted a terminal gate. The sweep counts
+  // the spent re-gates (land.yml `sweep`: every non-sweep dispatch since CI finished, or the highest attempt) and says
+  // "the merge-train build closes it stale", but the build aged only a gate SUCCESS: the train stayed open, 230 min
+  // pending here, and held every later train. Base: readTrainState returned { close: false }.
+  const H = sha("e"), m = { base: sha("a"), cars: [{ pr: 5, head: sha("b"), ref: "claude/x" }] };
+  const ciDone = "2026-12-09T10:00:00Z", gateAt = "2026-12-09T10:00:30Z", now0 = Date.parse("2026-12-09T13:50:30Z");
+  const disp = (title, at, o = {}) => ({ display_title: title, created_at: at, status: "completed", conclusion: "failure", ...o });
+  const retry = (a, o = {}) => disp(`Land retry pr=9701 head=${H} attempt=${a}`, `2026-12-09T1${a}:10:00Z`, o);
+  const spent = [retry(3), retry(2), retry(1)];
+  const green = [{ id: 48, status: "completed", conclusion: "success", created_at: "2026-12-09T09:10:00Z", updated_at: ciDone }];
+  const read = async ({ armed = false, gate = "pending", at = gateAt, check = "completed", ciRuns = green, history = { total_count: spent.length, workflow_runs: spent }, now = now0 } = {}) => {
+    const calls = [];
+    const train = { number: 9701, head: { sha: H, ref: "train/x-5" }, body: renderManifest(m), auto_merge: armed ? { enabled_by: { login: "x" } } : null,
+      labels: [{ name: TRAIN_LABEL }, { name: "land" }], created_at: "2026-12-09T09:00:00Z" };
+    const request = (p) => {
+      calls.push(p);
+      if (p === "pulls/5") return { json: pull(5, { head: { sha: sha("b") } }) };
+      if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: [check === "completed"
+        ? { app: { slug: "github-actions" }, status: "completed", conclusion: "success", completed_at: ciDone }
+        : { app: { slug: "github-actions" }, status: "in_progress", conclusion: null }] } };
+      if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${H}`)) return { json: { total_count: ciRuns.length, workflow_runs: ciRuns } };
+      if (p.startsWith("actions/runs/48/jobs")) return { json: { jobs: [] } };
+      if (p.startsWith(`commits/${H}/statuses`)) return gate === "unread" ? { error: "HTTP 502" } : { json: gate ? [{ context: "gate", state: gate, created_at: at, description: "= merge-gate running" }] : [] };
+      if (p.startsWith("branches/")) return { json: { commit: { commit: { committer: { date: "2026-12-09T09:00:00Z" } } } } };
+      if (p.startsWith("actions/workflows/land.yml/runs?event=workflow_dispatch")) return history.error ? history : { json: history };
+      return { error: `unexpected ${p}` };
+    };
+    const { d } = await readTrainState(train, { request, now });
+    return { d, calls };
+  };
+  const hist = (...runs) => ({ total_count: runs.length, workflow_runs: runs });
+  // Recover: pending 230 min after green CI, RETRY_MAX re-gates spent, none running.
+  const p = (await read()).d;
+  const spentWhy = (state) => `${state}, 230 min after green CI at 2026-12-09T10:00:00.000Z, unarmed, and its head spent the retry budget (3 of 3) with no re-gate live: no bisect, the cars ride the next fold onto the tip`;
+  assert.deepEqual(p, { close: true, outcome: "stale", why: spentWhy("gate pending since 2026-12-09T10:00:30.000Z") }, "stale, never red: the healthy cars are released, not bisected");
+  // A missing gate (no status ever posted) with the budget spent closes stale the same way.
+  const miss = (await read({ gate: null })).d;
+  assert.deepEqual(miss, { close: true, outcome: "stale", why: spentWhy("no gate posted") });
+  // The sweep's count: an unknown title in the window counts against the budget (the sweep stops re-gating then).
+  assert.equal((await read({ history: hist(disp("", "2026-12-09T12:10:00Z"), retry(2), retry(1)) })).d.close, true, "the sweep's spent count");
+  // Controls that stay open.
+  assert.deepEqual((await read({ armed: true, gate: "success", at: "2026-12-09T10:01:00Z" })).d, { close: false }, "armed success: GitHub's to merge");
+  assert.deepEqual((await read({ armed: true })).d, { close: false }, "armed pending: GitHub's");
+  const running = await read({ check: "in_progress", ciRuns: [{ ...green[0], status: "in_progress", conclusion: null }] });
+  assert.equal(running.d.close, false, "running CI stays open");
+  assert.ok(!running.calls.some((c) => c.startsWith("actions/workflows/land.yml")), "no budget read while CI runs");
+  const rerun = (await read({ ciRuns: [...green, { id: 49, status: "in_progress", conclusion: null, created_at: "2026-12-09T13:00:00Z", updated_at: "2026-12-09T13:00:00Z" }] })).d;
+  assert.equal(rerun.close, false, "a CI re-run in progress on the head (the sweep's `CI still running`) waits");
+  const fresh = await read({ now: Date.parse(gateAt) + 14 * 60_000 });
+  assert.deepEqual(fresh.d, { close: false }, "pending under 15 min waits");
+  assert.ok(!fresh.calls.some((c) => c.startsWith("actions/workflows/")), "a fresh pending gate costs no extra read");
+  assert.equal((await read({ history: hist(retry(2), retry(1)) })).d.close, false, "budget left: the sweep re-gates it");
+  assert.equal((await read({ history: hist(retry(2), retry(1), disp(`Land retry pr=9701 head=${H} attempt=3`, "2026-12-09T09:30:00Z")) })).d.close, false,
+    "a re-gate dispatched before CI finished spends nothing");
+  // Incomplete retry history waits: a partial page that does not reach back to the CI finish, an unreadable or invalid read.
+  for (const [history, why] of [[{ total_count: 250, workflow_runs: spent }, "partial page"], [{ error: "HTTP 502" }, "unreadable"], [{ workflow_runs: spent }, "no total_count"],
+    [hist(retry(3), retry(2), { display_title: retry(1).display_title, status: "completed" }), "a run without its creation time"]]) {
+    const w = (await read({ history })).d;
+    assert.equal(w.close, false, `incomplete retry history (${why}) waits`);
+    assert.equal(w.unreadable, true, why);
+  }
+  // A partial page that still reaches back past the CI finish is complete for this window.
+  assert.equal((await read({ history: { total_count: 250, workflow_runs: [...spent, disp("Land stale sweep", "2026-12-09T09:00:00Z")] } })).d.close, true, "a covering partial page proves the spend");
+  // An active retry waits: attempt 3 still running, or another re-gate of this head queued.
+  for (const st of ["in_progress", "queued"]) {
+    const a = (await read({ history: hist(retry(3, { status: st, conclusion: null }), retry(2), retry(1)) })).d;
+    assert.deepEqual(a, { close: false, why: `a re-gate of the train head is still live: Land retry pr=9701 head=${H} attempt=3 (${st})` }, `a ${st} retry waits`);
+  }
+  assert.equal((await read({ history: hist(disp(`Land retry pr=9702 head=${sha("f")} attempt=1`, "2026-12-09T13:40:00Z", { status: "in_progress" }), ...spent) })).d.close, true,
+    "another PR's running re-gate is not this train's");
+  // An unreadable gate read is not a missing gate.
+  const ug = (await read({ gate: "unread" })).d;
+  assert.equal(ug.close, false, "an unreadable gate read waits");
+});
+
 test("redOnRedTip: a red train on a red tip closes stale (no bisect); a red on a green or unknown tip stays red", () => {
   const red = { close: true, outcome: "red", why: "CI failure on the train head" };
   const d = redOnRedTip(red, { state: "code-red", evidence: "the tip e9f93c47's own unit gate fails" });
@@ -546,11 +622,13 @@ test("readScreen keeps only well-formed verdicts and flattens a why to plain one
 });
 
 test("screenAccept: a car rides only when the screen measured it green at this very head", () => {
-  const a = screenAccept({ tip: sha("a"), cars: [{ pr: 5, head: sha("b"), ok: true, why: "" }, { pr: 7, head: sha("c"), ok: false, why: "ratchets.mjs: eagerBytes +2057" }] });
-  assert.deepEqual(a({ car: { pr: 5, head: sha("b") } }), { ok: true });
-  assert.deepEqual(a({ car: { pr: 7, head: sha("c") } }), { ok: false, why: "red alone on the fold (screen on aaaaaaaa): ratchets.mjs: eagerBytes +2057" });
-  assert.deepEqual(a({ car: { pr: 5, head: sha("d") } }), { ok: false, why: "not screened at this head (the next train run screens it)" }, "a moved head is unscreened");
-  assert.deepEqual(a({ car: { pr: 8, head: sha("e") } }).ok, false);
+  // FOLD IDENTITY (#9700): each row names its fold (parent tree, fold tree); the build hears the same two from foldCars.
+  const fold = { parent: sha("1"), tree: sha("2") }, at = { parentTree: fold.parent, tree: fold.tree };
+  const a = screenAccept({ tip: sha("a"), cars: [{ pr: 5, head: sha("b"), ok: true, why: "", ...fold }, { pr: 7, head: sha("c"), ok: false, why: "ratchets.mjs: eagerBytes +2057", ...fold }] });
+  assert.deepEqual(a({ car: { pr: 5, head: sha("b") }, ...at }), { ok: true });
+  assert.deepEqual(a({ car: { pr: 7, head: sha("c") }, ...at }), { ok: false, why: "red alone on the fold (screen on aaaaaaaa): ratchets.mjs: eagerBytes +2057" });
+  assert.deepEqual(a({ car: { pr: 5, head: sha("d") }, ...at }), { ok: false, why: "not screened at this head (the next train run screens it)" }, "a moved head is unscreened");
+  assert.deepEqual(a({ car: { pr: 8, head: sha("e") }, ...at }).ok, false);
 });
 
 test("screenFold measures each CUMULATIVE fold on a worktree whose HEAD is the tip; a red car is left out and the fold stays put", () => {
@@ -573,7 +651,13 @@ test("screenFold measures each CUMULATIVE fold on a worktree whose HEAD is the t
     sf.cleanup();
     assert.deepEqual(f.cars.map((c) => c.pr), [1]);
     assert.deepEqual(f.dropped, [{ pr: 2, why: "over a ratchet on the merge result: d.txt" }, { pr: 3, why: "conflicts in c.txt (sync-pr.mjs)" }]);
-    assert.deepEqual(out, [{ pr: 1, head: r.h1, ok: true, why: "" }, { pr: 2, head: r.h2, ok: false, why: "over a ratchet on the merge result: d.txt" }]);
+    assert.deepEqual(out.map(({ parent, tree, with: before, ...v }) => v), [{ pr: 1, head: r.h1, ok: true, why: "" }, { pr: 2, head: r.h2, ok: false, why: "over a ratchet on the merge result: d.txt" }]);
+    assert.deepEqual(out.map((v) => v.with), [undefined, [1]], "#9700 m2: car 2 was measured after car 1");
+    // FOLD IDENTITY (#9700): each verdict names its fold by trees: car 1 on the base, car 2 on car 1's fold
+    const treeOf = (c) => r.g("rev-parse", `${c}^{tree}`);
+    assert.deepEqual(out.map((v) => [v.parent, v.tree === undefined]), [[treeOf(r.base), false], [treeOf(f.head), false]]);
+    assert.equal(out[0].tree, treeOf(f.head), "car 1's fold tree is the train's tree");
+    assert.deepEqual([out[1].tree.length, out[1].tree === out[0].tree], [40, false], "car 2's fold is a tree of its own");
     assert.deepEqual(seen, [{ head: r.base, files: ["a.txt", "b.txt", "c.txt"] }, { head: r.base, files: ["a.txt", "b.txt", "c.txt", "d.txt"] }], "car 2 is measured on top of car 1");
     assert.equal(built, 2, "gen runs before each check (the built files are not in the tree)");
     assert.deepEqual(changed, [["c.txt"], ["d.txt"]], "#8353 row 5: each check hears the paths that car adds to the fold");
@@ -842,7 +926,8 @@ test("#6584: a rebased train's merge keeps the red train's bisect for the train 
 /** A bare `origin` and a clone: the deploy branch at `base`, cars 1–4 at refs/pull/<n>/head, train #100 = the fold of
  *  cars 1 and 2 (its own refs/pull/100/head). `request` reads stacked refs from the bare remote and applies DELETEs to
  *  it, so several builds can run back to back on one state. */
-function stackFixture({ refuseStack = false, refsError = false, patchFail = new Set(), carFiles = {} } = {}) {
+function stackFixture({ refuseStack = false, refsError = false, patchFail = new Set(), carFiles = {}, count = 5 } = {}) {
+  const ids = Array.from({ length: count }, (_, i) => i + 1); // car PRs #1..#count; train #100 carries #1 #2
   const root = scratch("merge-train-stack-");
   const remote = path.join(root, "origin.git"), dir = path.join(root, "work");
   spawnSync("git", ["init", "-q", "--bare", remote]);
@@ -857,16 +942,16 @@ function stackFixture({ refuseStack = false, refsError = false, patchFail = new 
   write("a.txt", "a\n"); g("add", "."); g("commit", "-qm", "base");
   const base = g("rev-parse", "HEAD");
   const heads = {};
-  for (const n of [1, 2, 3, 4, 5]) {
+  for (const n of ids) {
     const file = carFiles[n] || `c${n}.txt`;
     g("switch", "-qc", `car-${n}`, base); fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); write(file, `${n}\n`); g("add", "."); g("commit", "-qm", `car ${n}`); heads[n] = g("rev-parse", "HEAD");
   }
   g("switch", "-q", DEPLOY);
   const carsN = [1, 2].map((pr) => ({ pr, head: heads[pr], ref: `car-${pr}` }));
   const N = foldCars({ base, cars: carsN, cwd: dir });
-  g("push", "-q", "origin", `${base}:refs/heads/${DEPLOY}`, ...[1, 2, 3, 4, 5].map((n) => `${heads[n]}:refs/pull/${n}/head`), `${N.head}:refs/pull/100/head`, `${N.head}:refs/heads/train/n-1-2`);
+  g("push", "-q", "origin", `${base}:refs/heads/${DEPLOY}`, ...ids.map((n) => `${heads[n]}:refs/pull/${n}/head`), `${N.head}:refs/pull/100/head`, `${N.head}:refs/heads/train/n-1-2`);
   const state = { tip: base, trainOpen: true, ci: "running", pulls: {} };
-  for (const n of [1, 2, 3, 4, 5]) state.pulls[n] = { number: n, state: "open", draft: false, labels: [{ name: "land" }], head: { sha: heads[n], ref: `car-${n}`, repo: { full_name: REPO } }, base: deployBase, created_at: `2026-11-25T0${n}:00:00Z` };
+  for (const n of ids) state.pulls[n] = { number: n, state: "open", draft: false, labels: [{ name: "land" }], head: { sha: heads[n], ref: `car-${n}`, repo: { full_name: REPO } }, base: deployBase, created_at: `2026-11-25T${String(n).padStart(2, "0")}:00:00Z` };
   const train = { number: 100, state: "open", draft: false, labels: [{ name: "land" }, { name: TRAIN_LABEL }], head: { sha: N.head, ref: "train/n-1-2" }, base: deployBase, body: renderManifest({ base, cars: carsN }), created_at: "2026-11-25T09:00:00Z" };
   const writes = [];
   const opened = []; // the PRs the build opened (number 200, 201, …): open ones list like any other open PR
@@ -908,7 +993,13 @@ function stackFixture({ refuseStack = false, refsError = false, patchFail = new 
     return { error: `unexpected ${p}` };
   };
   const screenFile = path.join(root, "screen.json");
-  const screen = (cars, stack = true) => fs.writeFileSync(screenFile, JSON.stringify({ tip: N.head, ...(stack ? { stack: { pr: 100, head: N.head } } : {}), cars: cars.map((pr) => ({ pr, head: heads[pr], ok: true, why: "" })) }));
+  // FOLD IDENTITY (#9700): a hand-written screen row carries the trees of the fold it stands for, as screenFold's do.
+  const rows = (cars, onto = N.head) => {
+    const out = [];
+    foldCars({ base: onto, cars: cars.map((pr) => ({ pr, head: heads[pr], ref: `car-${pr}` })), cwd: dir, accept: ({ car, tree, parentTree }) => (out.push({ pr: car.pr, head: car.head, ok: true, why: "", parent: parentTree, tree }), { ok: true }) });
+    return out;
+  };
+  const screen = (cars, stack = true) => fs.writeFileSync(screenFile, JSON.stringify({ tip: N.head, ...(stack ? { stack: { pr: 100, head: N.head } } : {}), cars: rows(cars) }));
   const stacks = () => { const o = spawnSync("git", ["for-each-ref", "--format=%(refname:strip=2) %(objectname)", "refs/heads/train-next/"], { cwd: remote, encoding: "utf8" }).stdout.trim(); return o ? o.split("\n").map((l) => l.split(" ")) : []; };
   const build = async (at = "2026-11-25T12:00:00Z", req = request) => { const logs = []; const code = await main(["--build", "--screen-file", screenFile], { request: req, cwd: dir, log: (l) => logs.push(l), now: Date.parse(at), carGate: () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) }), tipCheck: () => ({ state: "green" }) }); return { code, logs }; };
   const merge = () => { // GitHub merges train #100 into the deploy branch
@@ -918,7 +1009,7 @@ function stackFixture({ refuseStack = false, refsError = false, patchFail = new 
     for (const n of [1, 2]) state.pulls[n] = { ...state.pulls[n], state: "closed", merged_at: "2026-11-25T11:50:00Z" };
     return m;
   };
-  return { root, dir, remote, g, rg, base, heads, N, state, writes, opened, request, screen, screenFile, stacks, build, merge, rm: () => fs.rmSync(root, { recursive: true, force: true }) };
+  return { root, dir, remote, g, rg, base, heads, N, state, writes, opened, request, rows, screen, screenFile, stacks, build, merge, rm: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
 test("EARLY SCREEN (#8353 row 3): a train certain to close is screened past, so the build opens the next train in the run that closes it", async () => {
@@ -1500,7 +1591,7 @@ test("#6584 FALLBACK: a token that may not create train-next/* logs one line, ex
     assert.deepEqual(f.writes, [], "train #100 is not closed, relabelled or touched: CI, gate and arm go on as today");
     // N merges: one train at a time, exactly as before #6584 (a plain screen onto the new tip opens the next train)
     const tip = f.merge();
-    fs.writeFileSync(f.screenFile, JSON.stringify({ tip, cars: [3, 4].map((pr) => ({ pr, head: f.heads[pr], ok: true, why: "" })) }));
+    fs.writeFileSync(f.screenFile, JSON.stringify({ tip, cars: f.rows([3, 4], tip) }));
     const b = await f.build();
     assert.equal(b.code, 0, b.logs.join("\n"));
     affix(b.logs.at(-1), "= merge-train opened #200 — cars=#3,#4 ");
@@ -1758,6 +1849,39 @@ test("screenTipSide (merge-train-throughput): the bound's tip side is what the r
   } finally { r.rm(); }
 });
 
+test("#9838 crossing keeps both rename paths in the train's breadth reads", () => {
+  const r = repo();
+  try {
+    const before = "a.txt", after = "staged rename\nfile.txt";
+    r.g("config", "diff.renames", "true");
+    r.g("switch", "-qc", "rename");
+    r.g("mv", before, after);
+    r.g("commit", "-qm", "rename a watched path");
+    const head = r.g("rev-parse", "HEAD");
+    const cars = [{ pr: 1, head, ref: "rename" }];
+    const f = foldCars({ base: r.base, cars, cwd: r.dir });
+    const onto = { head: { sha: f.head }, body: renderManifest({ base: r.base, cars }) };
+    const git = gitIn(r.dir);
+    const tipPaths = screenTipSide({ base: f.head, onto, git });
+    const calls = [];
+    const bound = (paths, { newer }) => {
+      calls.push({ paths, newer });
+      return { ms: paths.includes(before) ? 400_000 : 100_000, files: paths, how: "watched rename source" };
+    };
+    const options = { base: r.base, newer: tipPaths, git, bound, limitMs: 336_000 };
+    const broad = broadAlone({ ...options, newer: [] })(cars[0]);
+    const screened = retestBudget(options)({ tree: r.g("rev-parse", `${f.head}^{tree}`) });
+    const endpoints = [before, after];
+    assert.deepEqual({ tipPaths, calls }, {
+      tipPaths: endpoints,
+      calls: [{ paths: endpoints, newer: [] }, { paths: endpoints, newer: [] }],
+    });
+    assert.equal(broad, true);
+    assert.equal(screened.defer, true);
+    assert.equal(screened.ms, 400_000);
+  } finally { r.rm(); }
+});
+
 // #8729: an open train's selection (~300 s) was added to every stacked car, so a ~100 s car read over the 336 s
 // line and each train kept one PR. The car is judged on the fold's own diff. A car over the line alone still defers.
 test("retestBudget (#8729): two cars under the line board behind an open train of ~300 s; a car over 336 s alone still defers", () => {
@@ -1863,7 +1987,8 @@ test("a broad first car never leads others (2026-12-04, #8496): over the line al
     const solo = run([broad]);
     assert.deepEqual(solo.f.cars.map((c) => c.pr), [1]);
     assert.deepEqual(solo.f.dropped, []);
-    assert.deepEqual(solo.out, [{ pr: 1, head: r.h1, ok: true, why: "" }], "its deferred verdict is replaced, not doubled");
+    const treeOf = (c) => r.g("rev-parse", `${c}^{tree}`);
+    assert.deepEqual(solo.out, [{ pr: 1, head: r.h1, ok: true, why: "", parent: treeOf(r.base), tree: treeOf(solo.f.head) }], "its deferred verdict is replaced, not doubled (the same fold)");
     // Two broad cars and nothing narrower: both are deferred, the older one leads, the other meets the fold as before.
     const b = run([broad, { pr: 3, head: r.h3, ref: "three" }]);
     assert.deepEqual(b.f.cars.map((c) => c.pr), [1]);
@@ -1966,7 +2091,7 @@ test("#7254 row 3: a failed labels POST closes the new train and deletes its ref
   const f = stackFixture();
   try {
     const tip = f.merge();
-    fs.writeFileSync(f.screenFile, JSON.stringify({ tip, cars: [3, 4].map((pr) => ({ pr, head: f.heads[pr], ok: true, why: "" })) }));
+    fs.writeFileSync(f.screenFile, JSON.stringify({ tip, cars: f.rows([3, 4], tip) }));
     const failing = (p, o) => (p === "issues/200/labels" && o?.method === "POST" ? { error: "HTTP 502: Bad Gateway" } : f.request(p, o));
     const a = await f.build(undefined, failing);
     assert.equal(a.code, 1);
@@ -1986,13 +2111,13 @@ test("#7254 row 1: a plain screen measured on a tip that has since moved opens n
   const f = stackFixture();
   try {
     const old = f.merge();
-    fs.writeFileSync(f.screenFile, JSON.stringify({ tip: old, cars: [3, 4].map((pr) => ({ pr, head: f.heads[pr], ok: true, why: "" })) }));
+    fs.writeFileSync(f.screenFile, JSON.stringify({ tip: old, cars: f.rows([3, 4], old) }));
     const t = moveTip(f);
     const r = await f.build();
     assert.equal(r.code, 0, r.logs.join("\n"));
     assert.equal(r.logs.at(-1), `= merge-train idle — the screen measured the tip ${old.slice(0, 8)}, the tip is ${t.slice(0, 8)} now; the next run screens onto it`);
     assert.deepEqual(f.opened, [], "no train opened onto an unmeasured tip");
-    fs.writeFileSync(f.screenFile, JSON.stringify({ tip: t, cars: [3, 4].map((pr) => ({ pr, head: f.heads[pr], ok: true, why: "" })) }));
+    fs.writeFileSync(f.screenFile, JSON.stringify({ tip: t, cars: f.rows([3, 4], t) }));
     affix((await f.build()).logs.at(-1), "= merge-train opened #200 — cars=#3,#4 ");
   } finally { f.rm(); }
 });
@@ -2254,7 +2379,7 @@ test("train-shrink: a halved cap bounds only the red train's cars; the rest of t
     const innocentsFirst = "parallel: the train stacked on this one (it rode the red train; INNOCENTS FIRST: the bisect half rides on top of the other cars' train)";
     assert.deepEqual(r.dropped.filter((d) => [3, 4].includes(d.pr)).map((d) => d.why), [innocentsFirst, innocentsFirst], JSON.stringify(r.dropped));
     const s = await planTrain({ request, cwd: f.dir, now, carGate: ok, bisect: false });
-    assert.deepEqual(s.cars.map((c) => c.pr).sort(), [1, 2, 3, 4, 5], "the screen measures every car; the build applies the cap");
+    assert.deepEqual(s.cars.map((c) => c.pr).sort(), [1, 2, 3, 4, 5], "bisect: false (the late-car join on both sides) folds every car; the screen of a new fold bisects like the build (#9700)");
   } finally { f.rm(); }
 });
 
@@ -2903,10 +3028,10 @@ test("broad-car lane deadlock (#9184 row 1): the build follows the screen's lane
     const ok = () => ({ head: "", rows: rowsOk });
     // The screen: the broad car is deferred unless it leads alone; every verdict is recorded, as screenFold does.
     const out = [];
-    const recorder = () => ({ car, kept, lead }) => {
+    const recorder = () => ({ car, kept, lead, tree, parentTree }) => {
       const v = car.pr !== 1 || lead ? { ok: true } : kept ? { ok: false, why: "retest bound ~900 s with this car" } : { ok: false, defer: true, why: "retest bound ~900 s alone: too broad to share a train" };
       const i = out.findIndex((x) => x.pr === car.pr); if (i >= 0) out.splice(i, 1);
-      out.push({ pr: car.pr, head: car.head, ok: v.ok, why: v.why || "" });
+      out.push({ pr: car.pr, head: car.head, ok: v.ok, why: v.why || "", parent: parentTree, tree }); // FOLD IDENTITY (#9700)
       return v;
     };
     const s = await planTrain({ request, cwd: f.dir, now, carGate: ok, bisect: false, acceptFor: recorder, broadOf: (c) => c.pr === 1 });
@@ -3117,4 +3242,203 @@ test("--build: TRAIN_READ_TOKEN carries the reads and every call gets the build'
   assert.deepEqual(calls.map((c) => c.token), ["READ", undefined], "the read token first, then LAND_TOKEN");
   assert.ok(calls.every((c) => c.quotaWait === w));
   assert.equal(lines[0].split(";")[0], "= merge-train idle — rate-limited on GET pulls");
+});
+
+// ---- FOLD IDENTITY (#9700 T2): a screen verdict binds to the fold it measured -----------------------------------
+/** The screen over `cars` on `base` (screenFold, as land.yml's train-screen job runs it), read back as the build does. */
+function screenOf(r, cars, check = () => ({ ok: true })) {
+  const out = [];
+  const sf = screenFold({ tip: r.base, cwd: r.dir, check, prepare: () => ({ ok: true }), out });
+  const f = foldCars({ base: r.base, cars, cwd: r.dir, accept: sf.accept });
+  sf.cleanup();
+  return { f, out, screen: readScreen(JSON.stringify({ tip: r.base, cars: out })) };
+}
+
+test("predecessor removal invalidates cumulative screen verdict even at unchanged tip and car head", async () => {
+  const { missingVerdicts } = await import("../../tools/ci/merge-train.mjs");
+  const r = repo();
+  try {
+    const one = { pr: 1, head: r.h1, ref: "one" }, two = { pr: 2, head: r.h2, ref: "two" };
+    // #2 is green on the fold #1 then #2 (the screen measured it on top of #1)
+    const s = screenOf(r, [one, two]);
+    assert.deepEqual(s.f.cars.map((c) => c.pr), [1, 2]);
+    const same = foldCars({ base: r.base, cars: [one, two], cwd: r.dir, accept: screenAccept(s.screen) });
+    assert.deepEqual([same.cars.map((c) => c.pr), same.dropped], [[1, 2], []], "the very fold the screen measured rides");
+    // #1 leaves the queue (lost `land`, a moved head, a gate row): same tip, same #2 head, but a fold the screen never saw
+    const lost = foldCars({ base: r.base, cars: [two], cwd: r.dir, accept: screenAccept(s.screen) });
+    assert.deepEqual(lost.cars, [], "the PR@head key took #2's verdict for a fold nobody measured");
+    assert.deepEqual(lost.dropped, [{ pr: 2, why: "not screened on this fold (screened at this head on another fold; the next train run screens this one)" }]);
+    assert.equal(missingVerdicts(lost.dropped), "#2", "the build names the car it lacks a verdict for");
+    // a RED measured only on top of #1 is no verdict on the fold without #1 either: never "red alone" from another car
+    const red = screenOf(r, [one, two], ({ cwd }) => (fs.existsSync(path.join(cwd, "c.txt")) && fs.existsSync(path.join(cwd, "d.txt")) ? { ok: false, evidence: "over a ratchet: c+d" } : { ok: true }));
+    assert.deepEqual(red.out.map((v) => [v.pr, v.ok]), [[1, true], [2, false]]);
+    const alone = foldCars({ base: r.base, cars: [two], cwd: r.dir, accept: screenAccept(red.screen) });
+    assert.deepEqual(alone.cars, []);
+    assert.ok(alone.dropped[0].why.startsWith("not screened on this fold"), alone.dropped[0].why);
+    // reordered: #2 first was never measured on the base; #1 then folds onto the base, the very fold it was measured on
+    const swapped = foldCars({ base: r.base, cars: [two, one], cwd: r.dir, accept: screenAccept(s.screen) });
+    assert.deepEqual([swapped.cars.map((c) => c.pr), missingVerdicts(swapped.dropped)], [[1], "#2"]);
+  } finally { r.rm(); }
+});
+
+test("FOLD IDENTITY: a tree-equivalent base (another commit, the same tree) is the same fold; its verdicts hold", () => {
+  const r = repo();
+  try {
+    const cars = [{ pr: 1, head: r.h1, ref: "one" }, { pr: 2, head: r.h2, ref: "two" }];
+    const s = screenOf(r, cars);
+    // the base re-made as a new commit with the same tree (a train's merge commit carries its head's tree)
+    const twin = r.g("commit-tree", `${r.base}^{tree}`, "-p", r.base, "-m", "same tree, another commit");
+    assert.notEqual(twin, r.base);
+    const f = foldCars({ base: twin, cars, cwd: r.dir, accept: screenAccept(s.screen) });
+    assert.deepEqual([f.cars.map((c) => c.pr), f.dropped], [[1, 2], []]);
+    assert.equal(r.g("rev-parse", `${f.head}^{tree}`), r.g("rev-parse", `${s.f.head}^{tree}`));
+    // a base with other content is another fold
+    const other = r.g("commit-tree", `${r.h2}^{tree}`, "-p", r.base, "-m", "other content");
+    const o = foldCars({ base: other, cars: [cars[0]], cwd: r.dir, accept: screenAccept(s.screen) });
+    assert.deepEqual(o.cars, []);
+    assert.ok(o.dropped[0].why.startsWith("not screened on this fold"), o.dropped[0].why);
+  } finally { r.rm(); }
+});
+
+test("FOLD IDENTITY: an old screen artifact's rows (no tree ids) parse but are never accepted; malformed ids refuse the file", () => {
+  const r = repo();
+  try {
+    const cars = [{ pr: 1, head: r.h1, ref: "one" }, { pr: 2, head: r.h2, ref: "two" }];
+    const old = readScreen(JSON.stringify({ tip: r.base, cars: cars.map((c) => ({ pr: c.pr, head: c.head, ok: true, why: "" })) }));
+    assert.deepEqual(old.cars.map((c) => [c.pr, "tree" in c, "parent" in c]), [[1, false, false], [2, false, false]], "an old row parses (screenOrder still reads it)");
+    const f = foldCars({ base: r.base, cars, cwd: r.dir, accept: screenAccept(old) });
+    assert.deepEqual(f.cars, [], "PR and head match, the fold is unknown: fresh screening, not a ride");
+    assert.deepEqual(f.dropped.map((d) => d.why), [1, 2].map(() => "not screened on this fold (screened at this head on a fold it did not record; the next train run screens this one)"));
+    const row = { pr: 1, head: r.h1, ok: true, why: "" };
+    for (const bad of [{ ...row, tree: sha("a") }, { ...row, parent: sha("a") }, { ...row, parent: "abc", tree: sha("a") }, { ...row, parent: sha("a"), tree: 7 }]) {
+      assert.equal(readScreen(JSON.stringify({ tip: r.base, cars: [bad] })), null, JSON.stringify(bad));
+    }
+    const ok = readScreen(JSON.stringify({ tip: r.base, cars: [{ ...row, parent: sha("A"), tree: sha("B") }] }));
+    assert.deepEqual(ok.cars[0], { ...row, parent: sha("a"), tree: sha("b") }, "ids are read lower-case");
+  } finally { r.rm(); }
+});
+
+/** Train #100 (#1 #2) runs; red train #98 carried #3..#9 (seven suspects); #10 and #11 are innocent. */
+function dec9() {
+  const f = stackFixture({ count: 11 });
+  const suspects = [3, 4, 5, 6, 7, 8, 9];
+  const red = { number: 98, state: "closed", closed_at: "2026-11-25T11:00:00Z", updated_at: "2026-11-25T11:00:00Z", head: { sha: "9".repeat(40), ref: "train/r", repo: { full_name: REPO } }, base: { ref: DEPLOY },
+    labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: renderManifest({ base: f.base, cars: suspects.map((pr) => ({ pr, head: f.heads[pr], ref: `car-${pr}` })) }) };
+  const request = (p, o) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? [red] : [] } : f.request(p, o));
+  return { f, suspects, request, now: Date.parse("2026-11-25T12:00:00Z") };
+}
+
+// The Dec 9 shipping wave (issue #9700 comment; Land runs 48279683373 and 48287347339): stacked on a running train,
+// the screen (`bisect: false`, STACK_MAX 8) measured seven cars of an earlier red train and one innocent; the build
+// (INNOCENTS FIRST) refused the seven and kept one innocent: a 1-car train, then no stack at all.
+test("Dec 9 combined control: seven earlier-red suspects and two innocents — the bounded screen leaves the verdicts the build's fold needs", async () => {
+  const { f, suspects, request, now } = dec9();
+  try {
+    const onto = { number: 100, head: { sha: f.N.head }, body: renderManifest({ base: f.base, cars: [1, 2].map((pr) => ({ pr, head: f.heads[pr], ref: `car-${pr}` })) }) };
+    // pin: the old screen's fold (bisect: false under the 8-car cap) — the seven suspects first, one innocent, #11 unmeasured
+    const old = await planTrain({ request, cwd: f.dir, now, carGate: okGate, onto, max: STACK_MAX, bisect: false });
+    assert.equal(old.error, undefined, old.error);
+    assert.deepEqual(old.cars.map((c) => c.pr), [...suspects, 10], "the Dec 9 screen shape");
+    // the screen now folds with the build's bisect: the innocents first, the suspects wait (no screen time spent on them)
+    let checks = 0;
+    const logs = [];
+    assert.equal(await screenMain({ out: f.screenFile, request, cwd: f.dir, now, log: (l) => logs.push(l), check: () => (checks++, { ok: true }), gen: () => ({ ok: true }), carGate: okGate }), 0, logs.join("\n"));
+    const sc = readScreen(fs.readFileSync(f.screenFile, "utf8"));
+    assert.deepEqual({ stack: sc.stack, cars: sc.cars.map((c) => [c.pr, c.ok]), checks }, { stack: { pr: 100, head: f.N.head }, cars: [[10, true], [11, true]], checks: 2 }, logs.join("\n"));
+    // the build makes exactly those folds: both innocents ride the stack (bisect starvation rule and exact head untouched)
+    const b = await f.build("2026-11-25T12:00:00Z", request);
+    assert.equal(b.code, 0, b.logs.join("\n"));
+    const stacked = b.logs.filter((l) => l.startsWith(`= merge-train stacked ${STACK_PREFIX}`));
+    assert.equal(stacked.length, 1, b.logs.join("\n"));
+    assert.ok(stacked[0].includes("on train #100 — cars=#10,#11 cap=3 "), b.logs.join("\n"));
+    assert.deepEqual(f.stacks().map(([ref]) => parseStackRef(ref)?.prs), [[10, 11]]);
+    assert.equal(b.logs.filter((l) => suspects.some((s) => l.startsWith(`  - #${s}: waiting: `))).length, suspects.length, b.logs.join("\n"));
+  } finally { f.rm(); }
+});
+
+test("Dec 9 combined control: a build short of verdicts names the cars it lacks them for, never a silent 'too few'", async () => {
+  const { f, request, now } = dec9();
+  try {
+    // a screen bounded to one fold (stackMax 1): #10 measured, #11 not
+    assert.equal(await screenMain({ out: f.screenFile, request, cwd: f.dir, now, log: () => {}, stackMax: 1, check: () => ({ ok: true }), gen: () => ({ ok: true }), carGate: okGate }), 0);
+    assert.deepEqual(readScreen(fs.readFileSync(f.screenFile, "utf8")).cars.map((c) => c.pr), [10]);
+    const b = await f.build("2026-11-25T12:00:00Z", request);
+    assert.equal(b.code, 0, b.logs.join("\n"));
+    affix(b.logs.at(-1), "= merge-train waiting — train #100 is still running; too few cars to stack (cars=#10 cap=3 ", "; no screen verdict for this fold: #11 (the next screen measures it)");
+    assert.deepEqual(f.stacks(), []);
+  } finally { f.rm(); }
+});
+
+// ---- CONTEXTUAL REFUSAL (#9700 m2, T1): the excluded car hears the cumulative reason --------------------------------
+// #9663 (Land run 48238213131) added a mesh.js ceiling of 1175 — the file's count on the tip and on its own head —
+// while #9650, folded before it, grew mesh.js to 1178. The train body said "red alone on the fold".
+test("a car at its own ceiling is reported as a cumulative refusal when a predecessor grows the file", async () => {
+  const { CUMULATIVE, contextualComment } = await import("../../tools/ci/merge-train.mjs");
+  const dir = scratch("merge-train-9663-");
+  try {
+    const g = initRepo(dir, { branch: "main" });
+    const MESH = "js/track/core/mesh.js", RATCHETS = "tests/data/ratchets.json";
+    const write = (f, s) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), s); };
+    const lines = (n) => Array.from({ length: n }, (_, i) => `line ${i}`).join("\n"); // split("\n").length === n (ratchets.mjs `lines`)
+    write(MESH, lines(1175)); write(RATCHETS, "{}\n"); g("add", "."); g("commit", "-qm", "tip");
+    const base = g("rev-parse", "HEAD");
+    const branch = (name, f, s) => { g("switch", "-qc", name, base); write(f, s); g("add", "."); g("commit", "-qm", name); return g("rev-parse", "HEAD"); };
+    const grow = { pr: 9650, head: branch("grow", MESH, `${lines(1175)}\nadded 1\nadded 2\nadded 3`), ref: "grow" };
+    const cap = { pr: 9663, head: branch("cap", RATCHETS, `${JSON.stringify({ [MESH]: { lines: 1175 } })}\n`), ref: "cap" };
+    g("switch", "-q", "main");
+    // the production metric and message shape (tools/check/ratchets.mjs), measured on the fold's own files
+    const check = ({ cwd }) => {
+      const ceil = JSON.parse(fs.readFileSync(path.join(cwd, RATCHETS), "utf8"))[MESH]?.lines;
+      const n = fs.readFileSync(path.join(cwd, MESH), "utf8").split("\n").length;
+      return ceil != null && n > ceil ? { ok: false, evidence: `ratchets.mjs: OVER ${MESH} lines: ${n} ceiling ${ceil} (+${n - ceil})` } : { ok: true };
+    };
+    const r = { dir, base };
+    // control: #9663 alone on the tip is green (1175 at ceiling 1175)
+    assert.deepEqual(screenOf(r, [cap], check).out.map((v) => [v.pr, v.ok]), [[9663, true]]);
+    // the train's fold: #9650 first, #9663 on top of it
+    const s = screenOf(r, [grow, cap], check);
+    assert.deepEqual(s.out.map((v) => [v.pr, v.ok, v.with]), [[9650, true, undefined], [9663, false, [9650]]]);
+    const f = foldCars({ base, cars: [grow, cap], cwd: dir, accept: screenAccept(s.screen) });
+    assert.deepEqual(f.cars.map((c) => c.pr), [9650]);
+    assert.equal(f.dropped.length, 1);
+    const [d] = f.dropped;
+    assert.equal(d.context, CUMULATIVE, "the context rides as data");
+    affix(d.why, `red on the cumulative fold after #9650 onto the tip ${base.slice(0, 8)} (fold `, `; screened only with the cars under it, so not this PR's own failure): ratchets.mjs: OVER ${MESH} lines: 1178 ceiling 1175 (+3)`);
+    assert.equal(d.why.split("red alone").length, 1, `never "red alone": ${d.why}`);
+    assert.equal(isExcludeWhy(d.why), false, "no durable exclusion from another car's context");
+    // the train body names the fold
+    assert.equal(trainBody({ base, cars: f.cars, dropped: f.dropped }).split("\n").filter((l) => l.startsWith("- #9663: ")).length, 1);
+    // the car hears it once per head, with no gate status
+    const writes = [];
+    let comments = [];
+    const request = (p, o) => {
+      if (o?.method) { writes.push({ p, method: o.method, body: o.body }); if (p === "issues/9663/comments") comments = [...comments, { body: o.body.body }]; return { json: {} }; }
+      if (p === "pulls/9663") return { json: { head: { sha: cap.head } } };
+      if (p.startsWith("issues/9663/comments")) return { json: comments };
+      return { error: `unexpected ${p}` };
+    };
+    postExclusions({ request, train: 9669, dropped: f.dropped });
+    postExclusions({ request, train: 9670, dropped: f.dropped });
+    assert.deepEqual(writes.map((w) => `${w.method} ${w.p}`), ["POST issues/9663/comments"], "one comment, no `gate` status");
+    const body = writes[0].body.body;
+    assert.equal(body, `${contextualComment(9663, 9669, d.why)}\n\n<!-- contextual-head ${cap.head} -->\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_`);
+    affix(body, `merge-train: #9663 left out of train #9669 — ${d.why}.\n\nThis is the fold's context, not a failure of this PR alone: nothing on its head is marked failed`);
+    // no known head (empty d.head and a failed pulls read): no dedupe marker, so no post at all, never one per build
+    const blind = [];
+    const noHead = (p, o) => { if (o?.method) { blind.push(`${o.method} ${p}`); return { json: {} }; } return p === "pulls/9663" ? { error: "502" } : { json: [] }; };
+    for (const train of [9671, 9672]) postExclusions({ request: noHead, train, dropped: [{ ...d, head: "" }], log: () => {} });
+    assert.deepEqual(blind, [], "an unknown head posts nothing");
+    // stacked on a running train with nothing before it in the fold: still contextual, naming the train
+    const t = sha("a");
+    const st = screenAccept({ tip: t, stack: { pr: 100, head: t }, cars: [{ pr: 9663, head: cap.head, ok: false, why: "over", parent: sha("b"), tree: sha("c") }] });
+    const v = st({ car: { pr: 9663, head: cap.head }, parentTree: sha("b"), tree: sha("c") });
+    assert.equal(v.context, CUMULATIVE);
+    // `with` is read only as PR numbers beside the fold's trees
+    const row = { pr: 9663, head: cap.head, ok: false, why: "over" };
+    assert.deepEqual(readScreen(JSON.stringify({ tip: t, cars: [{ ...row, parent: sha("b"), tree: sha("c"), with: [9650] }] })).cars[0].with, [9650]);
+    for (const bad of [{ ...row, with: [9650] }, { ...row, parent: sha("b"), tree: sha("c"), with: ["9650"] }, { ...row, parent: sha("b"), tree: sha("c"), with: 9650 }]) {
+      assert.equal(readScreen(JSON.stringify({ tip: t, cars: [bad] })), null, JSON.stringify(bad));
+    }
+    affix(v.why, `red on the cumulative fold onto train #100's head ${t.slice(0, 8)} (fold bbbbbbbb→cccccccc;`, "): over");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

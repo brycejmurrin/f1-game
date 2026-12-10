@@ -18,10 +18,6 @@
    "why": "--help does not name the --json top-level keys"
   },
   {
-   "file": "tools/ci/child-health.mjs",
-   "why": "--help does not name the --json top-level keys"
-  },
-  {
    "file": "tools/ci/deploy.mjs",
    "why": "--help does not name the --json top-level keys"
   },

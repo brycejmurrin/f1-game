@@ -26,8 +26,9 @@ for (const f of LOAD) vm.runInThisContext(read(f), { filename: absSrc(f) });
 // width > 0.0 in each language, so any positive width at a fold-clamped edge can carry paint.
 // nodeVar / nodeUniform ids stripped, the text from the "// codes" marker on.
 const PIN = {
-  wgsl: "a5abf9bcfb0d17b8713505679ef8644aecda396ceb9ba763806b9af869f2cb95",
-  glsl: "ac5984a76515b7657bae7a03d9afc91c054ab7f5ff46ea0977dd5ae01ee56bd9",
+  // #10215: +1e-5 half-vector / pow clamp moved both pins (a5abf9bc → 08ee4201, ac5984a7 → 21e0c301).
+  wgsl: "08ee4201b05f7179e8eab908299180d55e02c70160eb72d0091f8d39ae4738e0",
+  glsl: "21e0c301b7996a953c68bb03c4f5cb4becb8ada042198bb89636a1c92a3bd2c3",
 };
 
 const norm = (src, marker) => {

@@ -221,8 +221,12 @@ var DrivingCues = (function () {
         nextBrakeT = 0;
       }
 
-      // Corner call — once per turn, +k = LEFT.
-      const side = cornerSide(track, p.s, look * 0.85, nS);
+      // Corner call — once per turn, +k = LEFT. Inside the post-call gap no call
+      // can fire whatever the side, so the second nS-sample pass is skipped (#10222).
+      const ds = lastCallS == null ? Infinity
+        : Math.min(Math.abs(p.s - lastCallS), L - Math.abs(p.s - lastCallS));
+      const spaced = (now - lastCallMs) >= CALL_MIN_GAP_S * 1000 && ds >= CALL_MIN_GAP_M;
+      const side = spaced ? cornerSide(track, p.s, look * 0.85, nS) : 0;
       // Re-arm once the called turn is behind the car (forward arc past callExitM).
       // Forward-only (fwd < L/2): a rewind/flashback behind lastCallS wraps the
       // long way (~L) and must not re-arm. side===0 alone is not enough — a
@@ -232,12 +236,9 @@ var DrivingCues = (function () {
         const fwd = ((p.s - lastCallS) % L + L) % L;
         if (fwd >= callExitM && fwd < L * 0.5) callArmed = true;
       }
+      // A flip suppressed by the gap is dropped, not queued: lastCallSide
+      // stays, so flipping back to it within the gap calls nothing.
       if (side !== 0) {
-        const ds = lastCallS == null ? Infinity
-          : Math.min(Math.abs(p.s - lastCallS), L - Math.abs(p.s - lastCallS));
-        // A flip suppressed by the gap is dropped, not queued: lastCallSide
-        // stays, so flipping back to it within the gap calls nothing.
-        const spaced = (now - lastCallMs) >= CALL_MIN_GAP_S * 1000 && ds >= CALL_MIN_GAP_M;
         if (spaced && (side !== lastCallSide || (callArmed && ds > CALL_COOLDOWN_M))) {
           lastCallMs = now;
           lastCallS = p.s;

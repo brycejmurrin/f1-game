@@ -20,6 +20,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { createRequire } from "node:module";
 import { ROOT } from "../helpers/root.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/race/quali-model.js"), "utf8");
 const GAME = gameSource();   // game.js + the modules carved from it (tests/helpers/game-source.mjs)
@@ -129,6 +130,24 @@ test("a pending deletion is limited to its circuit, stage, season, seat and solo
   G.seasonMode = true;
   q.clearDeletedLap(replacement, false);
   assert.equal(q.hasDeletedLap(replacement, false), false);
+});
+
+test("#10269 m3 a one-off GP's cut lap does not reach a NEW GP weekend at the same circuit and seat", () => {
+  const { q, G, ctx } = loadQuali();
+  ctx.sessionStorage = makeStorage();
+  const store = ctx.sessionStorage._map;
+  G.seasonMode = false;   // gp mode: day 0, seed 0 — no weekend identity in the stamp
+  const c = { ...G.cars[0], lap: 1 };
+  q.markDeletedLap(c, false);
+  assert.equal(q.hasDeletedLap({ ...c, qualiCut: false }, false), true, "the same weekend keeps its deletion");
+  assert.ok(store.has("apex26.qualiDeleted.gp"), "and carries it across a reload");
+  q.endGpWeekend();   // quit to the menu: the weekend is over
+  assert.equal(q.hasDeletedLap({ ...c, qualiCut: false }, false), false, "a new GP at the same circuit and seat starts clean");
+  assert.equal(store.has("apex26.qualiDeleted.gp"), false, "the tab's stamp is gone too");
+  // A fresh instance (a reload after the quit) reads nothing back.
+  const again = loadQuali();
+  again.ctx.sessionStorage = ctx.sessionStorage; again.G.seasonMode = false;
+  assert.equal(again.q.hasDeletedLap({ ...again.G.cars[0], lap: 1 }, false), false);
 });
 
 test("restore fills names, gaps, and isPlayer from live cars", () => {
@@ -922,4 +941,19 @@ test("quali rows keep their DOM skeleton (pin for the shared row builder)", () =
     'div.res-row p3{"role":"listitem"}(span.res-pos"3",span.res-swatch{"aria-hidden":"true"}{bg=rgb(1,0,0)}"",span.res-name"PIA  Oscar",span.res-pts q-time"+2.000")',
     'div.res-row{"role":"listitem"}(span.res-pos"4",span.res-swatch{"aria-hidden":"true"}{bg=rgb(0.5,0.5,0.5)}"",span.res-name"RUS  George",span.res-pts q-time"NO TIME")',
   ]);
+});
+
+test("#10309 Q4: times equal at 3 dp order the same on every sheet, whatever the sub-ms noise or car order", () => {
+  const order = (cars, a, b) => {
+    const { q } = loadQuali({ season: { round: 0 }, cars });
+    return q.simulate(new Map([["p1", a], ["p2", b]])).map((r) => r.driverId + "@" + r.t);
+  };
+  // Car numbers reversed against the ids: the lower NUMBER wins the tie, not the id.
+  const fwd = () => [Object.assign(car("p1", "VER", "Verstappen", "rb", true), { num: 44 }),
+                     Object.assign(car("p2", "HAM", "Hamilton", "me", false), { num: 1 })];
+  const rev = () => fwd().reverse();
+  const sheets = [order(fwd(), 68.5001, 68.4999), order(fwd(), 68.4999, 68.5001),
+                  order(rev(), 68.5001, 68.4999), order(rev(), 68.4999, 68.5001)];
+  for (const s of sheets) assert.deepEqual(s, sheets[0], "one order on every sheet");
+  assert.deepEqual(sheets[0], ["p2@68.5", "p1@68.5"], "car #1 heads the tie; the sheet shows the rounded times");
 });

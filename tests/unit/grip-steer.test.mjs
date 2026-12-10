@@ -198,7 +198,7 @@ test("the cap aims at the FRONT curve's own peak slip (CURVE_PEAK_X_F), not the 
   assert.ok(Math.abs(delta - want) < 1e-3, `settled cap ${delta} vs peak-slip target ${want}`);
   const x = cs * delta / muF;
   assert.ok(x <= TM.CURVE_PEAK_X_F, `the capped slip stays on the rising side of the front's peak (x=${x}, peak ${TM.CURVE_PEAK_X_F})`);
-  assert.ok(Math.abs(TM.lateralCurve(x, TM.CURVE_FLOOR, TM.CURVE_FALL_W)) > 0.99, "...and still delivers ~all of the front's grip");
+  assert.ok(Math.abs(TM.lateralCurve(x, TM._t.CURVE_FLOOR, TM._t.CURVE_FALL_W)) > 0.99, "...and still delivers ~all of the front's grip");
 });
 
 test("first frame seeds the cap filter at the target cap (no crush from 0)", () => {

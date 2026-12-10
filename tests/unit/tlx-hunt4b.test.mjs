@@ -780,7 +780,7 @@ test("B·H26-R1: PostCommon.flareTapsDepth is the composite's flare-tap guard; G
   assert.match(glx, /gl\.uniform1f\(compU\.uFlareStr, flareStr \* flareMul\)/, "the uniform uses the same flareMul");
   // The predicate is exact only while the GLSL tap keeps these terms (glsl-post.js composite).
   assert.match(read("js/render/glx/shaders/glsl-post.js"),
-    /float sunVis = \(uFlareStr > 0\.0 && uSunUV\.x >= 0\.0 && uSunUV\.x <= 1\.0 && uSunUV\.y >= 0\.0 && uSunUV\.y <= 1\.0\)\s*\? smoothstep\(0\.9990, 0\.9999, texture\(uDepth, uSunUV\)\.r\) : 0\.0;/);
+    /float sunVis = \(uFlareStr > 0\.0 && uSunUV\.x >= 0\.0 && uSunUV\.x <= 1\.0 && uSunUV\.y >= 0\.0 && uSunUV\.y <= 1\.0\)\s*\? smoothstep\(0\.9990, 0\.9999, texture\(uDepth, uSunUV \* uUVScale\)\.r\) : 0\.0;/);
 });
 
 test("A-P1: WebGL2 invalidates the scene FBO's depth after the scene pass only on frames that read none of it", async (t) => {
@@ -1030,6 +1030,17 @@ test("direct sky controls and storm flashes refresh shader uniforms without rebu
   frame.cloud = 0.1;
   update(frame);
   assert.equal(writes, 1);
+});
+
+test("TLX sky floors a 0 / negative size knob at 1e-3 and keeps the shipped 1 when absent (#10308)", () => {
+  const { U, update } = skyUniformHarness();
+  update({ time: 1, sunDiscSize: 0, starSize: -1, moonDiscSize: 0 });
+  assert.equal(U.sunDiscSize.value, 1e-3);
+  assert.equal(U.starSize.value, 1e-3);
+  assert.equal(U.moonDiscSize.value, 1e-3);
+  update({ time: 2 });
+  assert.equal(U.starSize.value, 1);
+  assert.equal(U.moonDiscSize.value, 1);
 });
 
 test("sky derivation suppresses solar scattering for low and high night moon keys", () => {

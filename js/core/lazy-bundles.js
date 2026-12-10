@@ -56,6 +56,8 @@ function bindRaceOptics() {
   const ctx = ctxOrNull();
   if (ctx && typeof VisorOptics !== "undefined") VisorOptics.bind(ctx);
 }
+// SLOW CONNECTION (#2625, #10319)
+const SLOW = { onSlow: () => typeof LoadingScreen != "undefined" && LoadingScreen.slowNotice() };   // opts the loader only reads
 function ensureRaceSession() {
   if (raceSessionLoad) return raceSessionLoad;
   if (!rs.files.length) return Promise.resolve(false);
@@ -67,8 +69,7 @@ function ensureRaceSession() {
     return raceSessionLoad;
   }
   raceSessionLoad = loadRaceSessionSerial({
-    strict: true, loaded: rs.loaded,
-    onSlow: () => { if (typeof LoadingScreen !== "undefined" && LoadingScreen.slowNotice) LoadingScreen.slowNotice(); },   // #2625
+    strict: true, loaded: rs.loaded, ...SLOW,
     ready: (src) => !rs.ready[src] || rs.ready[src](),
   }).then((ok) => {
     if (!ok || !raceSessionReady()) {
@@ -283,7 +284,7 @@ function ensureCircuit(idx) {
   if (lightFailed) ensureLightPresets();   // a circuit load after a failed presets fetch: try again (#7889: not on a resident pick)
   let p = _circuitLoads.get(def.id);
   if (!p) {
-    p = loadBackendScripts([CIRCUITS_DIR + "/" + def.id + ".js"], []).then((ok) => {
+    p = loadBackendScripts([CIRCUITS_DIR + "/" + def.id + ".js"], [], SLOW).then((ok) => {
       if (!ok) {
         Log.warn("track", "circuit payload failed to load: " + def.id);
         return false;
@@ -308,7 +309,7 @@ function ensureCircuit(idx) {
   // meta stub (a swallowed false left Tracks.build throwing "has no path").
   return p.then((ok) => {
     if (ok === false || !circuitResident(Tracks.LIST[idx])) {
-      throw new Error("circuit payload not resident: " + (def && def.id));
+      throw new Error("circuit payload not resident: " + def.id);   // def: the early return above
     }
   });
 }
@@ -347,7 +348,7 @@ function sceneryModels(def) {
 function fetchScenery(id) {
   let p = _sceneryLoads.get(id);
   if (!p) {
-    p = loadBackendScripts([SCENERY_DIR + "/" + id + ".js"], [])
+    p = loadBackendScripts([SCENERY_DIR + "/" + id + ".js"], [], SLOW)
       .catch((e) => { Log.warn("track", "scenery fetch threw: " + id + ": " + (e && e.message)); })
       .then(() => { _sceneryLoads.delete(id); });
     _sceneryLoads.set(id, p);
@@ -385,7 +386,7 @@ function ensureTrackBuild() {
     return Promise.resolve(true);
   }
   trackBuildLoad = loadBackendScripts(tb.files, tb.edges, {
-    strict: true, loaded: tb.loaded,
+    strict: true, loaded: tb.loaded, ...SLOW,
     ready: isUp,
   }).then((ok) => {
     if (!ok || !trackBuildResident()) {

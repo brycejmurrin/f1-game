@@ -68,7 +68,7 @@ const yawMixOld = (psi) => {
   return yawMixLegacyTail((a - YAW_LO) / (YAW_HI - YAW_LO));
 };
 
-test("collide yawMix is M4.smoothstep on its interior t (Object.is), via extentAngle / pairContact", () => {
+test("collide yawMix is M4.smoothstep on its interior t (Object.is), via bodyAngle / pairContact", () => {
   const ctx = vm.createContext({ Math, Number, PhysicsConsts, Object, WeakMap,
     Log: { info() {}, enabled: () => false }, Tracks: { wallAt: () => 100 },
     IncidentSim: { owns: () => false, notifyCar() {} }, DebrisWorld: { active: () => false, carImpact() {} } });

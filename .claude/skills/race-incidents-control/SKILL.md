@@ -43,7 +43,7 @@ Do **not** use this for:
 | `js/race/race-control.js` | Read-only flag machine over `DebrisWorld.hazards()` and stopped cars (`js/race/stopped-cars.js`), plus the storm SC (`stormTick`) and scripted `hold()`; host-owned in multiplayer |
 | `js/race/reliability.js` | Staged DNF/retirement plan; deterministic and career-aware |
 
-**What `hazards()` counts** (`DebrisWorld.hazards`, read its body): only SLEEPING debris shards, disturbed
+**What `hazards()` counts** (`DebrisWorld.hazards`, read its body in `js/physics/debris-pools.js`): only SLEEPING debris shards, disturbed
 cones and broken panels on the road (within the half-width and `HAZARD_Y_TOL` of road height). Stopped,
 retired or pile-up CARS never count. A car stopped on the road is separate: `StoppedCars` (`js/race/stopped-cars.js`) raises local YELLOW after 3 s and VSC after 15 s (ignored after 60 s); RaceControl takes the higher level. A shard returns to the pool `REST_DESPAWN_S` after it sleeps (or past
 `FAR_DESPAWN_M` from the player), and the pool is `CAP_DESKTOP` / `CAP_MOBILE` (the phone tier) with

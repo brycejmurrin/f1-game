@@ -1032,3 +1032,26 @@ test("Home scene subscribers work before first Appearance visit and can unsubscr
   ctx.AppearanceStudio.setScene("track");
   assert.equal(changes, 2);
 });
+
+test("ADJUST BACKGROUND (#10272) opens the frame editor for the chosen photo and hands focus back to its button", async () => {
+  const dom = makeDom(), panel = dom.byId("pm-panel-appearance");
+  panel.prepend = node => panel.insertBefore(node, panel.firstChild);
+  let bg = "", opened = [];
+  const rows = [{ id: "0", title: "Pit wall", thumb: "data:image/jpeg;base64,AAAA" }];
+  load({ homeScene: "photo" }, true, false, dom.document, {
+    PhotoStudio: { album: async () => rows, setBackground: (img) => { bg = img; return true; }, slotFor: () => "landscape", background: () => bg,
+      adjust: (opts) => { opened.push(opts); return Promise.resolve(true); } },
+    ScreenLooks: { endPeek() {}, normalize: (_id, value) => value, apply() {}, refresh() {} },
+    MutationObserver: class { observe() {} },
+  });
+  await photoTick();
+  const adjust = dom.byId("ap-photo-adjust");
+  assert.equal(adjust.textContent, "ADJUST BACKGROUND");
+  assert.equal(adjust.disabled, true, "no photo yet: nothing to frame");
+  const select = dom.byId("ap-photo-select"); select.value = "0"; dom.dispatch(select, { type: "change" });
+  dom.byId("ap-photo-choose").click();
+  assert.equal(adjust.disabled, false, "a chosen photo can be framed");
+  adjust.click();
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].opener, adjust, "the editor returns focus to this button");
+});

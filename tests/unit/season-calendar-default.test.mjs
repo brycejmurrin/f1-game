@@ -303,9 +303,9 @@ test("a stored season whose points hold an unconvertible object loads instead of
   assert.equal(s.round, 2);
 });
 
-function backup() {
+function backup(Blob = class { constructor(p) { this.size = String(p[0]).length; } }) {
   const ctx = vm.createContext({ Career: careerSlots, Math, JSON, Object, Array, String, Number, Set, Map, isNaN, isFinite, console,
-    Blob: class { constructor(p) { this.size = String(p[0]).length; } }, Promise, Tracks: TRACKS });
+    Blob, Promise, Tracks: TRACKS });
   seedLog(ctx);
   seedSaveMigrate(ctx);
   ensureM4(ctx);
@@ -331,4 +331,51 @@ test("a stored facility level is clamped to the ladder at migrate time", () => {
   assert.equal(SaveMigrate.migrateCareer(Object.assign(oldCareer(1), { facility: -3 })).facility, 0);
   assert.equal(SaveMigrate.migrateCareer(Object.assign(oldCareer(1), { facility: 99 })).facility, Career.FACILITY_MAX);
   assert.equal(SaveMigrate.migrateCareer(Object.assign(oldCareer(1), { facility: 4 })).facility, 4);
+});
+
+// ── #10224: career-save batch (C17 tallyOf guards, C18 sameSeasonValue, C19 one Blob per validate) ──
+
+test("#10224 C17: Career.tallyOf skips a null history row and caps an over-max sum", () => {
+  const { Career } = boot();
+  const M = Number.MAX_VALUE;
+  let t;
+  assert.doesNotThrow(() => {
+    t = Career.tallyOf({ history: [null, { wins: M, pts: M, pos: 1 }, { wins: M, pts: M, cPos: 1 }, { pts: Infinity, podiums: "x" }] });
+  });
+  assert.equal(t.seasons, 3, "the null row is not a season");
+  assert.equal(t.pts, M, "two max rows stay capped, never Infinity (saved as null, read back 0)");
+  assert.equal(t.wins, M);
+  assert.equal(t.podiums, 0);
+  assert.equal(t.titles, 1);
+  assert.equal(t.cTitles, 1);
+  const own = { seasons: 9 };
+  assert.equal(Career.tallyOf({ tally: own, history: [null] }), own, "a stored tally is returned as is");
+});
+
+test("#10224 C18: sameSeasonValue tells {} from [] and equates NaN with NaN", () => {
+  const same = boot().SaveMigrate.sameSeasonValue;
+  assert.equal(same({}, []), false);
+  assert.equal(same([], {}), false);
+  assert.equal(same({ a: {} }, { a: [] }), false);
+  assert.equal(same(NaN, NaN), true);
+  assert.equal(same({ a: [NaN] }, { a: [NaN] }), true);
+  assert.equal(same([], []), true);
+  assert.equal(same(0, -0), true, "0 and -0 stay equal as ===");
+  assert.equal(same({ a: 1 }, { a: 2 }), false);
+});
+
+test("#10224 C19: CareerBackup.validate builds one Blob per call", () => {
+  let blobs = 0;
+  const B = backup(class { constructor(p) { blobs++; this.size = String(p[0]).length; } });
+  const env = { format: B.FORMAT, slots: [] }, text = JSON.stringify(env);
+  const count = (fn) => { blobs = 0; const r = fn(); return { ok: r.ok, blobs }; };
+  deq(count(() => B.validate(text)), { ok: true, blobs: 1 }, "a string input is measured once, not three times");
+  deq(count(() => B.validate(env)), { ok: true, blobs: 1 }, "an object input is measured once");
+  deq(count(() => B.validate(text, text)), { ok: true, blobs: 1 }, "the same text as rawText is not measured twice");
+  assert.equal(B.validate("x".repeat(6 * 1024 * 1024)).reason, "too-large");
+  assert.equal(B.validate("{bad").reason, "bad-json");
+  assert.equal(B.validate("null").reason, "empty");
+  assert.equal(B.validate("5").reason, "not-object");
+  assert.equal(B.validate(JSON.stringify(text)).ok, true, "a double-encoded envelope still validates");
+  assert.equal(B.validate('"abc"').reason, "bad-json", "a JSON string that is not JSON stays bad-json");
 });

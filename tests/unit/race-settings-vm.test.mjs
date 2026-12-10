@@ -255,6 +255,20 @@ test("race settings still gate DAMAGE and WIND when their modules are missing", 
   assert.equal(h.dom.byId("rs-wind").hidden, true);
 });
 
+// ── #10320 M3: RACE! reads G.startRace at click time ─────────────────────────
+// Menus (select-screen.js) wraps G.startRace to drop the context-loss notice; a
+// RaceSettings built BEFORE that wrap kept the raw start, so RACE! skipped it.
+test("#10320: RACE! calls a G.startRace wrapped after RaceSettings was built", () => {
+  const h = sheet();
+  let wrapped = 0;
+  const raw = h.G.startRace;
+  Object.defineProperty(h.G, "startRace", { configurable: true, enumerable: true, value(...a) { wrapped++; return raw.apply(h.G, a); } });
+  h.at("spa");
+  h.start();
+  assert.equal(wrapped, 1, "the direct GO path goes through the later wrap");
+  assert.equal(h.starts(), 1);
+});
+
 // ── #6545 D1: GO reads game.js's grid rule, the one startRace() reads ────────
 // A Data Hub JUMP IN (a real race) has its own grid and never opens #quali in
 // startRace(); race-settings kept a copy of the predicate without that check,
@@ -411,6 +425,26 @@ test("a championship's 57 LAPS is clamped to a shorter FULL, never raised to a l
     assert.equal(open("spa", false), full("spa"), "…and is clamped DOWN to a shorter circuit's FULL");
   } finally {
     G.seasonMode = false;
+    S.setConfig(cfg0);
+    G.season = season0;
+  }
+});
+
+test("#10309 Q3: a sprint leg's summary shows the laps the sprint runs (SeasonCal.lapsFor), not the GP distance", () => {
+  const S = g.sandbox.SeasonCal, G = g.G;
+  const flow0 = G.flow, season0 = G.season, cfg0 = JSON.parse(JSON.stringify(S.config()));
+  try {
+    G.timeTrial = false; G.seasonMode = true; G.flow = "season"; G.session = "race";
+    const ap = S.applyConfig(Object.assign(S.fresh(), { sprint: true, laps: 25 }));
+    assert.ok(ap.ok && ap.season, "the sprint season setup applies");
+    G.season = ap.season;
+    assert.equal(S.stage(G.season), "sprint", "anti-vacuity: the round opens on its sprint leg");
+    const laps = open("monza", false), sprint = S.lapsFor(laps, G.season);
+    assert.ok(sprint < laps, `anti-vacuity: the sprint is shorter (${sprint} < ${laps})`);
+    const parts = G.$("rs-summary").textContent.split(" · ");
+    assert.deepEqual(parts.filter((p) => / LAPS$/.test(p)), [sprint + " LAPS"], `summary ${parts} names the sprint's ${sprint} laps, not the GP's ${laps}`);
+  } finally {
+    G.seasonMode = false; G.flow = flow0;
     S.setConfig(cfg0);
     G.season = season0;
   }

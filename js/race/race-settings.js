@@ -18,6 +18,12 @@ const RaceSettings = (function () {
   // CATCH-UP = legacy gap-to-player rubber band. Opt-in so fair racing ships.
   const RS_AIPACE = [["scripted", "SCRIPTED"], ["catchup", "CATCH-UP"]];
   const RS_ONOFF = [["off", "OFF"], ["on", "ON"]];
+  /* FORMAT (#9563 m2, D-048): STANDARD or LAST OUT, the elimination race (js/race/last-out.js). It writes the
+   * sticky G.lastOut only; the field is trimmed at the start (LastOut.start), never in the roster, so turning it
+   * off races the full grid again. LastOut is a lazy race-session global, so its two numbers are spelled here and
+   * tests/unit/last-out-format-row.test.mjs pins them to LastOut.FIELD / ELIM_S. */
+  const RS_FORMAT = [["standard", "STANDARD"], ["lastout", "LAST OUT"]];
+  const LAST_OUT_FIELD = 10, LAST_OUT_S = 40;
 
   // ERS PLAN (#1580, js/race/energy-plan.js): one policy per timing sector, injected
   // after TYRE WEAR like AI PACE. MANUAL ×3 is today's game.
@@ -169,8 +175,10 @@ const RaceSettings = (function () {
   function create(G, deps) {
     const {
       $, store, GAME_LAPS, TT_LAPS, scheduleFlybyTrack: flybyTrack, setCautionEnabled,
-      startRace, buildSelect, els, openGarage,
+      buildSelect, els, openGarage,
     } = G;
+    // Call-time lookup: Menus wraps G.startRace (hides the ctx-lost card) in either build order (#10320).
+    const startRace = (...a) => G.startRace(...a);
     // Every move of the circuit, weather or hour also keys the RACE! drive-out's garage exterior (#5660):
     // it was built for the menu's dry/default and rebuilt under the drive-out, which then showed none.
     const scheduleFlybyTrack = (settle) => {
@@ -187,7 +195,7 @@ const RaceSettings = (function () {
     if (typeof DamageHandling !== "undefined") DamageHandling.fromStore(store);   // #1578: the stored DAMAGE choice, default DISPLAY
     const isTimeTrial = () => G.session === "tt";
     const isChampionship = () => G.flow === "season" || G.flow === "career";
-    const sessionLaps = (n) => SeasonCal.lapsFor(n, G.season);   // what the green runs: a sprint divides (#6341)
+    const sessionLaps = (n) => (SeasonCal.lapsFor ? SeasonCal.lapsFor(n, G.season) : n);   // what the green runs: a sprint divides (#6341)
     // gridFromQuali is game.js's own predicate (deps), the one startRace() reads: a copy here dropped the
     // real-race check, so GO on a Data Hub JUMP IN opened #quali when startRace() would not (#6545 D1).
     // The one flow whose setup is remembered: a solo one-off GP. Time trial
@@ -228,6 +236,10 @@ const RaceSettings = (function () {
       ensureStepperRow("rs-wind", "rs-dirty", "WIND",
         "Head and tail wind move top speed by a few km/h and gusts nudge the car sideways. OFF is still air.");
       ensureErsRows($);
+      ensureStepperRow("rs-format", "rs-duel", "FORMAT",
+        "LAST OUT races a fixed " + LAST_OUT_FIELD + " cars: every " + LAST_OUT_S + " s of green running the last car is out, and the clock waits under VSC, SC and a red flag. The last car left wins. STANDARD races the full grid.",
+        "race format");
+      ensureLastOutTile();
       if (typeof DamageHandling !== "undefined") {
         ensureStepperRow("rs-damage", "rs-reliab", "DAMAGE",
           "DISPLAY shows damage on the HUD only. HANDLING: a broken wing or floor costs your car grip in fast corners, until a pit stop repairs it.",
@@ -284,6 +296,7 @@ const RaceSettings = (function () {
       $("rs-duel").hidden = tt || champ || netRoom;
       $("rs-duel-help").hidden = tt || champ || netRoom;
       paintDuel();
+      paintFormat(tt || champ || netRoom || practice);
       $("rs-quali").hidden = tt;
       const qForced = champ ? SeasonCal.quali() : null;
       const rules = qForced ? [["quali", "QUALIFYING"]]
@@ -329,7 +342,7 @@ const RaceSettings = (function () {
         const team = typeof Teams !== "undefined" && Teams.LIST[fixed ? SessionPhys.standardTeamIndex() : G.teamIdx];
         const car = team && (fixed ? team.name + " works car" : team.name);
         summary.textContent = [daily && daily.day, track && track.name, car,
-          G.raceLaps + " LAPS", String(G.raceWeather).toUpperCase(), daily && daily.tod.toUpperCase()].filter(Boolean).join(" · ");
+          sessionLaps(G.raceLaps) + " LAPS", String(G.raceWeather).toUpperCase(), daily && daily.tod.toUpperCase()].filter(Boolean).join(" · ");
       }
     }
 
@@ -361,7 +374,7 @@ const RaceSettings = (function () {
       // · OFF · OFF · OFF" — a summary that is mostly padding stops being read.
       // The locked examples are the same length: "FEEL · NORMAL · TILT 6",
       // "MUSIC · ON · ALL". Opening the fold is what shows the rest.
-      const priority = name === "FIELD" ? ["rs-quali", "rs-diff", "rs-aipace", "rs-duel"]
+      const priority = name === "FIELD" ? (G.lastOut ? ["rs-format"] : []).concat(["rs-quali", "rs-diff", "rs-aipace", "rs-duel"])
         : ["rs-tyres", "rs-line", "rs-plan"];
       const vals = priority.map((id) => rows.find((r) => r.id === id))
         .filter(Boolean).map((r) => {
@@ -467,6 +480,8 @@ const RaceSettings = (function () {
       wire("rs-quali", () => (isChampionship() ? G.champGrid : G.raceGrid), (v) => {
         if (isChampionship()) { G.champGrid = v; store.set("champGrid", v); } else { G.raceGrid = v; store.set("raceGrid", v); }
       });
+      if ($("rs-format")) wire("rs-format", () => (G.lastOut ? "lastout" : "standard"), (v) => setFormat(v === "lastout"));
+      if ($("rs-lastout")) $("rs-lastout").onclick = () => { setFormat(!G.lastOut); after(); };
       wire("rs-caution", () => (G.cautionInfo().enabled ? "on" : "off"), (v) => setCautionEnabled(v === "on"));
       wire("rs-reliab", () => G.raceReliability, (v) => { G.raceReliability = v; store.set("reliability", v); });
       if (typeof DamageHandling !== "undefined" && $("rs-damage")) wire("rs-damage", () => (DamageHandling.isEnabled() ? "on" : "off"), (v) => { DamageHandling.setEnabled(v === "on"); store.set("damageHandling", v === "on"); });
@@ -491,6 +506,39 @@ const RaceSettings = (function () {
       $("duel-close").onclick = closeDuelPicker;
     }
 
+    /** LAST OUT and DUEL are two formats of one race: choosing one turns the other off (LastOut.on refuses a
+     *  DUEL anyway; the sheet says so rather than showing both lit). */
+    // The one writer of the race FORMAT flags: DUEL and LAST OUT are never both on.
+    function setModes(duel, legend, lastOut) { G.duel = duel; G.duelLegend = legend; G.lastOut = lastOut; }
+    function setFormat(on) {
+      if (on) { setModes(false, "", true); paintDuel(); } else setModes(G.duel, G.duelLegend, false);
+    }
+    // ITS OWN TILE (D-048): a toggle on the preset row, like POCKET WEEKEND. No data-rs-preset: it changes the
+    // format, not the QUICK / WEEKEND / ENDURANCE values, so it never lights or clears a named preset.
+    function ensureLastOutTile() {
+      if ($("rs-lastout")) return;
+      const row = $("rs-presets");
+      if (!row) return;
+      const b = document.createElement("button");
+      b.id = "rs-lastout"; b.type = "button"; b.className = "preset-btn";
+      b.setAttribute("aria-pressed", "false");
+      b.setAttribute("aria-label", "Last Out format");
+      b.textContent = "LAST OUT ";
+      const cap = document.createElement("small");
+      cap.textContent = LAST_OUT_FIELD + " cars, one out every " + LAST_OUT_S + " s";
+      b.appendChild(cap);
+      row.appendChild(b);
+    }
+    function paintFormat(hidden) {
+      const row = $("rs-format"), tile = $("rs-lastout");
+      if (row) { row.hidden = hidden; SettingRow.paint("rs-format", G.lastOut ? "lastout" : "standard", RS_FORMAT); }
+      if (tile) {
+        tile.hidden = hidden;
+        tile.classList.toggle("active", !!G.lastOut);
+        tile.setAttribute("aria-pressed", G.lastOut ? "true" : "false");
+      }
+    }
+
     function paintDuel() {
       const value = duelValue(() => G.duel, () => G.duelLegend);
       const opt = duelOpts().find(([id]) => id === value);
@@ -500,8 +548,8 @@ const RaceSettings = (function () {
     }
 
     function chooseDuel(value) {
-      G.duel = value !== "off";
-      G.duelLegend = value === "off" || value === "on" ? "" : value;
+      const duel = value !== "off";
+      setModes(duel, value === "off" || value === "on" ? "" : value, duel ? false : G.lastOut);
       paintDuel();
       closeDuelPicker();
       if (G.soundOn) GameAudio.uiSelect();
@@ -845,6 +893,6 @@ const RaceSettings = (function () {
   /* duelOpts/duelValue are EXPORTED, not private, so the DUEL row's rules can be
    * tested without a DOM: the inert VM DOM does not build SettingRow children,
    * so painting the row asserts nothing (tests/unit/duel-row.test.mjs). */
-  return { create, DEFAULT_DRAFT, duelOpts, duelValue, presetValues, matchPreset, isPocket, pocketApply, pocketRestore, sheetTitle, draftOf, draftFor, weatherOpts };
+  return { create, DEFAULT_DRAFT, RS_FORMAT, LAST_OUT_FIELD, LAST_OUT_S, duelOpts, duelValue, presetValues, matchPreset, isPocket, pocketApply, pocketRestore, sheetTitle, draftOf, draftFor, weatherOpts };
 })();
 Object.freeze(RaceSettings);

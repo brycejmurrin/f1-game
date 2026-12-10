@@ -57,7 +57,7 @@ Start with the skill’s [UI inspection](skills/f1-dev-tools/references/ui-inspe
 The repository source is a skills-only package and intentionally retains its own author, prompt, capabilities and newer diagnosis/asset/storage helpers. ## Variants: the Codex account package
 
 Bryce's private ChatGPT/Codex account package is built from this base plus the overlay in
-[`variants/codex/`](variants/codex/README.md) (D-073). It is never a fork. Run `node tools/agent/build-f1-dev-tools.mjs` to write it to
+[`variants/codex/`](variants/codex/README.md) (D-074). It is never a fork. Run `node tools/agent/build-f1-dev-tools.mjs` to write it to
 `artifacts/plugins/f1-dev-tools-codex/`, or `--check` to verify it without keeping it. The build copies this base, then the
 overlay. The overlay may replace only `plugin.json`, `README.md` and `skills/f1-dev-tools/SKILL.md`; it adds the Codex-only
 references, role skills, bridge and readiness scripts. A shared reference or helper changes here, once, for both packages.

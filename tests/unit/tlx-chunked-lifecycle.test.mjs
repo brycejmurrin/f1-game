@@ -496,7 +496,8 @@ function retainedSourceFixture(chunked, keepFull, keepPositions) {
 for (const chunked of [false,true]) for (const keepFull of [false,true,undefined]) for (const keepPositions of [false,true,undefined]) {
   test(`synchronous source retention matches legacy points chunked=${chunked} full=${keepFull} positions=${keepPositions}`,()=>{
     const h=preparationHarness(),data=retainedSourceFixture(chunked,keepFull,keepPositions),original={...data};
-    const dropAttributes=chunked && keepFull===false,dropPositions=chunked && !keepPositions;
+    // #10305: the small (un-chunked) path releases at the same flags as the chunked one, as GLX/WGX do.
+    const dropAttributes=keepFull===false,dropPositions=!keepPositions;
     let binned=false,allocated=0;
     const binSteps=h.ctx.ChunkBins.binSteps;
     h.ctx.ChunkBins={...h.ctx.ChunkBins,*binSteps(...args){
@@ -749,4 +750,58 @@ test("chunk culls share planes across meshes and refresh on an in-place projecti
   vp[12] = 0;
   assert.equal(sys.cull(props, vp), 0);
   assert.equal(extractions, 3);
+});
+
+// #10305: the small (< 2000 tri, un-chunked) build path releases its source arrays, as GLX/WGX do.
+function smallMesh(flags) {
+  const pos = new Float32Array(27);
+  for (let i = 0; i < 27; i++) pos[i] = i;
+  return {
+    pos, idx: new Uint16Array([0, 1, 2, 3, 4, 5, 6, 7, 8]),
+    nrm: new Float32Array(27).fill(0.5), col: new Float32Array(27).fill(0.25), mat: new Float32Array(9).fill(2),
+    ...flags,
+  };
+}
+
+test("a mesh under 2000 tris releases its source arrays and honours the keep flags (#10305)", () => {
+  const sys = factory([]);
+  const data = smallMesh({ _keepFullGeometry: false });
+  const mesh = sys.build(data, 72);
+  assert.equal(mesh.chunks, null, "the fixture takes the small path");
+  assert.equal(mesh.geo.index.array.length, 9, "the geometry still carries the copied index");
+  for (const key of ["pos", "idx", "nrm", "col", "mat", "trk"]) assert.equal(data[key], null, key + " released");
+  const keep = smallMesh({ _keepPositions: true }), { pos, idx, nrm } = keep;
+  sys.build(keep, 72);
+  assert.equal(keep.pos, pos); assert.equal(keep.idx, idx);
+  assert.equal(keep.nrm, nrm, "_keepFullGeometry unset keeps the attribute sources");
+});
+
+// #10305: mergeVisible's index update ranges are pooled per merge slot and survive three's clear (which empties
+// the list after upload). Value-level coverage of owed ranges is the "keeps a range three never uploaded" test.
+test("mergeVisible reuses its pooled range objects across updates and three's clear", () => {
+  const sys = factory([]);
+  const ch = [0, 1, 2, 3, 4].map((k) => visChunk(new Uint16Array([3 * k, 3 * k + 1, 3 * k + 2]), [k, 0, 0], [k + 1, 1, 1]));
+  const mesh = { chunks: ch };
+  const merge = (ids) => { ids.forEach((k, i) => { sys.visList[i] = ch[k]; }); return sys.mergeVisible(mesh, ids.length, 0); };
+  const clear = (g) => { g.index.updateRanges.length = 0; g.index.needsUpdate = false; };   // three's upload
+  let g = merge([0, 1]); clear(g);
+  g = merge([0, 2]);
+  const ur = g.index.updateRanges, first = ur[0];
+  assert.deepEqual([ur.length, first.start, first.count], [1, 3, 3]);
+  clear(g);
+  merge([0, 3]);
+  assert.equal(ur[0], first, "the same range object is reused after three cleared the list");
+  assert.deepEqual([first.start, first.count], [3, 3]);
+  clear(g);
+  merge([1, 2]);
+  const before = ur.map((r) => [r.start, r.count]);
+  merge([1, 3]);   // the [1,2] ranges were never drawn: still owed
+  assert.ok(ur.length >= 2, "the fixture queues two ranges");
+  assert.equal(new Set(ur).size, ur.length, "queued ranges are distinct objects");
+  assert.deepEqual(ur.slice(0, before.length).map((r) => [r.start, r.count]), before, "a later push never rewrites a queued range");
+  const objs = ur.slice();
+  clear(g);
+  merge([2, 3]); merge([2, 4]);
+  assert.ok(ur.length >= 1);
+  for (let i = 0; i < Math.min(objs.length, ur.length); i++) assert.equal(ur[i], objs[i], "slot " + i + " reused");
 });

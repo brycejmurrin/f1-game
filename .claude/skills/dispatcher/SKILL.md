@@ -14,8 +14,9 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 - Run acts (cancel, re-run failed jobs, dispatch; moved out of the steward body): [`references/ci-run-acts.md`](references/ci-run-acts.md).
 - The brief: [`references/orchestrator-brief.md`](references/orchestrator-brief.md) (before a wave, roles, launch
   precedence, `brief.mjs render`, deciding `needs-decision` under Bryce's grant, while workers run, status page,
-  durable state). The FULL and LIGHT routines: [`references/routines.md`](references/routines.md). The PR sentinel:
-  [`references/pr-sentinel.md`](references/pr-sentinel.md). A hand fire's address prompt: `tools/ci/worker-prompt.md`.
+  durable state). The FULL and LIGHT routines: [`references/routines.md`](references/routines.md). The PR sentinel
+  (watches shipped PRs, reports `RED` lines): [`references/pr-sentinel.md`](references/pr-sentinel.md); the PR reviewer
+  (reviews and ships green drafts): [`references/pr-reviewer.md`](references/pr-reviewer.md). A hand fire's address prompt: `tools/ci/worker-prompt.md`.
 - How many: `node tools/ci/status-board.mjs` prints `admit N` (orchestrator-brief §Launch precedence row 3; an empty
   pipe admits at least 1).
 - The launch rule: a `ready` issue without `claimed`, `blocked`, `needs-decision` or `epic`, not a `batched` member

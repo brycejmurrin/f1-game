@@ -20,6 +20,7 @@ import * as espree from "espree";
 import { scanSource, audit, CAPTURE_HARNESSES } from "../../tools/ci/assert-audit.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const one = (src) => scanSource(src).tests[0];
 
@@ -142,7 +143,7 @@ test("an aliased test import is still a test — `import { test as freshTest }`"
   // shared reset does not rewind — a legitimate shape the tool must not blind
   // itself to.
   const src = `import { sharedTest as test, test as freshTest, expect } from "./fixtures.js";
-    test("shared one", async () => { expect(1).toBe(1); });
+    test("shared one", async () => { expect(page).toBeTruthy(); });
     freshTest("virgin one", async () => {});`;
   const { tests } = scanSource(src);
   assert.deepEqual(tests.map((t) => [t.title, t.verdict]),
@@ -158,16 +159,21 @@ test("an alias of something that is NOT a test function is not a test", () => {
 // ── tests/unit joins the vacuity ratchet (round 6) ───────────────────────────
 // audit() defaulted to tests/specs for the tool's whole life, so the 960+ unit
 // suites were never vacuity-scanned — a blind spot in the repo's own
-// truth-instrument. Measured on joining: 1,376 unit tests, ALL asserting,
-// zero swallows. This test keeps it that way.
+// truth-instrument. "Asserting" is what scanSource checks, no more: some
+// expect()/assert() (directly or via a same-file helper) that is not inside a
+// try whose catch swallows and does not take only literal arguments. It does
+// not prove the assert runs (one in a callback nobody calls still counts).
+// This test keeps every unit test (.test.mjs and .test.cjs) at that bar.
+const UNIT_SUITE = /\.test\.(?:mjs|cjs)$/;
 test("every tests/unit suite is scanned and none is vacuous or swallowing", () => {
   const dir = path.join(ROOT, "tests/unit");
   const rows = [];
-  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".test.mjs")).sort()) {
+  for (const f of fs.readdirSync(dir).filter((n) => UNIT_SUITE.test(n)).sort()) {
     rows.push(scanSource(fs.readFileSync(path.join(dir, f), "utf8"), "tests/unit/" + f));
   }
   const all = rows.flatMap((r) => r.tests);
-  const unitFiles = fs.readdirSync(dir).filter((n) => n.endsWith(".test.mjs")).length;
+  const unitFiles = fs.readdirSync(dir).filter((n) => UNIT_SUITE.test(n)).length;
+  assert.ok(rows.some((r) => r.file.endsWith(".test.cjs")), "the .test.cjs suites dropped out of the scan");
   assert.ok(rows.length === unitFiles && all.length >= unitFiles,
     `unit scan looks broken: ${rows.length} files / ${all.length} tests`);
   const bad = all.filter((t) => !t.skipped && t.verdict !== "asserting")
@@ -209,7 +215,7 @@ function walkTitleAst(node, fn) {
 test("every tests/unit test() is visible to the vacuity scan", () => {
   const dir = path.join(ROOT, "tests/unit");
   const missed = [];
-  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".test.mjs")).sort()) {
+  for (const f of fs.readdirSync(dir).filter((n) => UNIT_SUITE.test(n)).sort()) {
     const src = fs.readFileSync(path.join(dir, f), "utf8");
     const scanned = scanSource(src, "tests/unit/" + f);
     if (scanned.parseError) {
@@ -237,4 +243,50 @@ test("every tests/unit test() is visible to the vacuity scan", () => {
     }
   }
   assert.deepEqual(missed, []);
+});
+
+// ── #10310: what the audit could not see ─────────────────────────────────────
+test("P4: an assert inside a try whose catch swallows is not an assertion", () => {
+  const swallowed = one(`test("x", async () => { try { assert.equal(f(), 2); } catch {} });`);
+  assert.equal(swallowed.verdict, "vacuous");
+  const logged = one(`test("x", async () => { try { assert.equal(f(), 2); } catch (e) { console.log(e); } });`);
+  assert.equal(logged.verdict, "vacuous", "a catch that only logs still swallows");
+  const rethrown = one(`test("x", async () => { try { assert.equal(f(), 2); } catch (e) { cleanup(); throw e; } });`);
+  assert.equal(rethrown.verdict, "asserting", "a rethrowing catch keeps the assert");
+  const inHandler = one(`test("x", () => { try { parse(s); } catch (e) { assert.equal(e.code, "BAD"); } });`);
+  assert.equal(inHandler.verdict, "asserting", "the handler's own asserts count");
+  const viaHelper = one(`const check = () => { try { expect(x).toBe(1); } catch {} };
+    test("x", () => { check(); });`);
+  assert.equal(viaHelper.verdict, "vacuous", "a helper that swallows its own assert lends none");
+});
+
+test("P4: an assert whose arguments are all literals is not an assertion; assert.fail is", () => {
+  assert.equal(one(`test("x", () => { assert.ok(true); });`).verdict, "vacuous");
+  assert.equal(one(`test("x", () => { expect(1).toBe(1); });`).verdict, "vacuous");
+  assert.equal(one("test(`x`, () => { assert.equal(`a`, 'a'); });").verdict, "vacuous");
+  assert.equal(one(`test("x", () => { assert.ok(v, "msg"); });`).verdict, "asserting");
+  assert.equal(one(`test("x", () => { if (bad) assert.fail("unreachable"); });`).verdict, "asserting");
+});
+
+test("P3: audit() walks subdirectories and plain modules that declare tests (tests/specs/foundation/*.js)", () => {
+  const dir = mkTmpDir("assert-audit-");
+  try {
+    fs.mkdirSync(path.join(dir, "foundation"));
+    fs.writeFileSync(path.join(dir, "foundation", "planted.js"), `import { test, expect } from "@playwright/test";
+export default function register() {
+  test("asserts", async ({ page }) => { expect(await page.title()).toBeTruthy(); });
+  test("checks nothing", async ({ page }) => { await page.goto("/"); });
+  test.skip("later", async ({ page }) => { expect(page).toBeTruthy(); });
+}\n`);
+    fs.writeFileSync(path.join(dir, "foundation", "helper.js"), "export const BOOT = 1;\n");
+    const rows = audit(dir);
+    assert.deepEqual(rows.map((r) => path.basename(r.file)), ["planted.js"], "a module that declares no test is not a test file");
+    assert.deepEqual(rows[0].tests.map((t) => [t.title, t.verdict, t.skipped]),
+      [["asserts", "asserting", false], ["checks nothing", "vacuous", false], ["later", "asserting", true]]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("P3: the shipped audit includes tests/specs/foundation", () => {
+  const files = audit().map((r) => r.file);
+  assert.ok(files.some((f) => f.startsWith("tests/specs/foundation/")), "tests/specs/foundation/*.js dropped out of the audit");
 });

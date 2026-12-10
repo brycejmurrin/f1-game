@@ -38,7 +38,7 @@ test("STANDARD Daily and ordinary factory bodies share the factory recipe across
     const G = { player, teamIdx: Teams.LIST.indexOf(team), driverIdx: 0, seed: 37,
       store: { rev: 1, get: (k, d) => d }, getTeamParts: () => saved, getLiveryId: () => "default",
       gfx: { createMesh: data => ({ serial: ++builds, ...data }), freeMesh() {} } };
-    const ctx = vm.createContext({ G, Parts, Teams, Float32Array, CarMesh: {}, FieldLod: { init() {} },
+    const ctx = vm.createContext({ G, Parts, Teams, Float32Array, CarMesh: {},
       Log: { info() {}, warn() {} },
       Car3D: { ...Car3D, build: (c1, c2, o) => ({ ids: { ...Car3D.appearanceParts(o.parts, o.livery)._ids },
         kind: o.cockpit ? "cockpit" : o.silhouette ? "shadow" : "body" }) },
@@ -49,7 +49,7 @@ test("STANDARD Daily and ordinary factory bodies share the factory recipe across
       modsFor: () => ({}), tyreBaseModsFor: () => ({}), tyres: { applyCompound() {}, optionRecord: () => ({}) } });
     ensureM4(ctx);
     ensureGameModes(ctx);
-    for (const file of ["js/core/hash32.js", "js/race/session-phys.js", "js/race/session-records.js", "js/race/daily-challenge.js", "js/car/bounded-cache.js", "js/car/car-wheels.js", "js/car/car-draw.js"])
+    for (const file of ["js/car/field-lod.js", "js/core/hash32.js", "js/race/session-phys.js", "js/race/session-records.js", "js/race/daily-challenge.js", "js/car/bounded-cache.js", "js/car/car-wheels.js", "js/car/car-draw.js"])
       vm.runInContext(readFileSync(join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
     G.records = vm.runInContext("SessionRecords.create(G)", ctx);
     const daily = ctx.daily = vm.runInContext("DailyChallenge.create(G, { ttDistance: 3 })", ctx);

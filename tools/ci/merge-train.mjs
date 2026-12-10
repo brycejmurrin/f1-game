@@ -35,7 +35,8 @@
 // baseline row: classifyRed) closes stale and halves nothing (NOT THE CARS' RED); a red on specs first runs them on the
 // base (BASE RUN). A train
 // closed because a car moved or lost `land` is `stale`, not red. So is a train whose `gate` success stays unarmed
-// (stuckGreen, T1 of the #6379 land-trigger note). A train that goes red while its base (the deploy tip
+// (stuckGreen, T1 of the #6379 land-trigger note), and an unarmed one with green CI whose gate stayed pending or
+// missing once its re-gates are proven spent (stuckPending, #9701). A train that goes red while its base (the deploy tip
 // it was built on) is itself red is `stale` too (redOnRedTip): its cars were never the suspects. One train PR is open at a time;
 // the next one is built on its head meanwhile as a bare `train-next/` ref (TWO TRAINS IN FLIGHT, #6584), whose CI runs
 // early on a speculative PR without `land` (SPECULATIVE CI). A car merged outside an open train closes it `stale` (#6667).
@@ -67,9 +68,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY, isRateLimit, quotaWaiter, REPO } from "./github-api.mjs";
 import { readDeployTip, RED_CONCLUSIONS } from "./lib/deploy-tip.mjs";
-import { runTipGate, tipView } from "./lib/tip-gate.mjs";
+import { runTipGate, tipView, gitReason } from "./lib/tip-gate.mjs";
 import { applyFragments, AUTO_RAISE_METRICS, autoRaiseBlockReason, entry as ratchetEntry, fragmentName, mergeFragment, METRICS } from "../check/ratchets.mjs";
 import { stableStringify } from "../check/merge-hygiene.mjs";
+import { parseNameStatusZ } from "../lib/changed-files.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 /** A train PR's head branch prefix: merge-gate treats only these as trains. */
@@ -247,7 +249,7 @@ export function carCandidates(pulls, { exclude = new Set(), solo = new Map(), st
 /** The fold order a screen file records: its green cars' `pr@head`, in fold order ([] when unreadable). Pure. */
 export function screenOrder(text) {
   const s = typeof text === "string" || text == null ? readScreen(text) : text;
-  return (s?.cars || []).filter((c) => c.ok).map((c) => `${c.pr}@${c.head}`);
+  return [...new Set((s?.cars || []).filter((c) => c.ok).map((c) => `${c.pr}@${c.head}`))]; // a car may hold rows on two folds
 }
 
 /* EVERY CANDIDATE NAMED (#7916 m6, #7517 phase 7, Bryce D5 A). The body listed only the cars a fold dropped, so a
@@ -361,6 +363,15 @@ export function broadLane({ ready = [], starved = new Set(), broadOf = () => fal
   for (const c of ready) if (starved.has(c.pr) && broadOf(c)) return c;
   return idle && ready.length === 1 && broadOf(ready[0]) ? ready[0] : null;
 }
+
+/** Keep both ends of a move as deletion and addition paths without loading
+ * blobs for rename detection. Raw NUL records preserve literal filenames. */
+export function treeDiffPaths(git, before, after) {
+  const d = git(["diff", "--name-status", "-z", "--no-renames", before, after, "--"]);
+  if (d.status !== 0) return { error: gitReason(d.stderr || d.error?.message) };
+  return { paths: parseNameStatusZ(d.stdout) };
+}
+
 /** Is `car` broad alone on a fold onto `base` (the screen's own retestBudget test with no car aboard)? merge-gate
  *  retestBound over the paths its merge onto `base` changes, tip side `newer` ([]: the car's own breadth; a stacked
  *  train's diff as tip side made four normal cars read broad at 06:53Z, screen job 144879019502). Any doubt
@@ -370,10 +381,10 @@ export function broadAlone({ base, newer = [], git, bound, limitMs }) {
     const m = git(["merge-tree", "--write-tree", "--no-messages", base, car.head]);
     const tree = m.status === 0 ? String(m.stdout || "").split("\n")[0].trim() : "";
     if (!tree) return false;
-    const d = git(["diff", "--name-only", base, tree]);
-    if (d.status !== 0) return false;
+    const d = treeDiffPaths(git, base, tree);
+    if (d.error) return false;
     try {
-      const b = bound(String(d.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean), { newer });
+      const b = bound(d.paths, { newer });
       return !!b && !b.error && Number.isFinite(b.ms) && b.ms > limitMs;
     } catch { return false; }
   };
@@ -890,6 +901,10 @@ export function foldCars({ base, cars, cwd = ROOT, git = gitIn(cwd), max = TRAIN
   // A car the accept DEFERS (retestBudget: too broad to share a train) leads only when no other car boarded: it is
   // tried again, as the lead, after every other car; with a car aboard it is dropped with the accept's reason.
   const order = function* () { for (const c of cars) yield [c, false]; if (!kept.length) for (const l of late.splice(0)) yield [l.car, true]; };
+  // FOLD IDENTITY (#9700 T2): the accept hears the parent's TREE beside the merge's tree, so a verdict binds to the fold
+  // it measured (screenAccept); a commit with the same tree (a train's merge commit) is the same fold.
+  let curTree = null;
+  const parentTree = () => (curTree ??= String(git(["rev-parse", "--verify", "-q", `${cur}^{tree}`]).stdout || "").trim());
   for (const [c, lead] of order()) {
     if (kept.length >= max) break;
     if (git(["cat-file", "-e", `${c.head}^{commit}`]).status !== 0) { dropped.push({ pr: c.pr, why: `head ${c.head.slice(0, 8)} not fetched` }); continue; }
@@ -905,15 +920,17 @@ export function foldCars({ base, cars, cwd = ROOT, git = gitIn(cwd), max = TRAIN
     const tree = rs.tree;
     // The screen (screenFold on the tokenless screen job, screenAccept on the build): a car whose merge turns the fold
     // red is left out and the fold stays where it was, so the next car is measured without it.
-    const a = accept ? accept({ car: c, tree, parent: cur, kept: kept.length, lead }) : { ok: true };
+    const a = accept ? accept({ car: c, tree, parent: cur, parentTree: parentTree(), kept: kept.length, lead, aboard: kept.map((k) => k.pr) }) : { ok: true };
     if (!a?.ok && a?.defer && !lead) { late.push({ car: c, why: String(a.why || "deferred by the screen") }); continue; }
-    if (!a?.ok) { dropped.push({ pr: c.pr, why: String(a?.why || "refused by the screen") }); continue; }
+    // CONTEXTUAL REFUSAL (#9700 m2): a screen red measured only with other cars aboard keeps that context as data.
+    if (!a?.ok) { dropped.push({ pr: c.pr, why: String(a?.why || "refused by the screen"), ...(a?.context ? { context: a.context } : {}) }); continue; }
     const msg = carMessage(c) + (rs.resnapped.length ? `\n\nratchets re-snapped on the fold: ${rs.resnapped.map(resnapLine).join(", ")}` : "")
       + (rs.regenerated.length ? `\n\nbaselines re-derived on the fold: ${rs.regenerated.join(", ")}` : "")
       + (rs.cured?.length ? `\n\nthe tip's deletion taken on the fold: ${rs.cured.join(", ")}` : "");
     const ct = git(["commit-tree", tree, "-p", cur, "-p", c.head, "-m", msg], { env: cenv });
     if (ct.status !== 0) return { error: `commit-tree for #${c.pr} failed: ${String(ct.stderr || "").trim()}` };
     cur = ct.stdout.trim();
+    curTree = tree;
     kept.push(rs.resnapped.length ? { ...c, resnapped: rs.resnapped } : c);
   }
   for (const l of late) dropped.push({ pr: l.car.pr, why: l.why });
@@ -1018,7 +1035,14 @@ export function readScreen(text) {
   for (const c of j.cars) {
     const pr = Number(c?.pr), head = String(c?.head || "").toLowerCase();
     if (!Number.isInteger(pr) || pr < 1 || !SHA.test(head) || typeof c.ok !== "boolean") return null;
-    cars.push({ pr, head, ok: c.ok, why: plainWhy(c.why) });
+    // FOLD IDENTITY (#9700 T2): the parent's tree and the fold's tree, both or neither (an older screen's row has
+    // neither: it parses, and screenAccept never takes it).
+    const parent = String(c.parent ?? "").toLowerCase(), tree = String(c.tree ?? "").toLowerCase();
+    if ((c.parent != null || c.tree != null) && !(SHA.test(parent) && SHA.test(tree))) return null;
+    // `with` (#9700 m2): the PRs folded before it, a list of PR numbers, only beside the fold's trees.
+    const before = c.with == null ? null : Array.isArray(c.with) && c.with.length <= TRAIN_MAX * 2 && c.with.every((n) => Number.isInteger(n) && n > 0) ? c.with : undefined;
+    if (before === undefined || (before && c.tree == null)) return null;
+    cars.push({ pr, head, ok: c.ok, why: plainWhy(c.why), ...(c.tree != null ? { parent, tree } : {}), ...(before?.length ? { with: before } : {}) });
   }
   // #9184 row 1: the broad-car lane the screen picked (planTrain `lane`); the build follows it. Anything else: none.
   const lane = Number.isInteger(j.lane) && j.lane > 0 && cars.some((c) => c.pr === j.lane) ? j.lane : 0;
@@ -1027,15 +1051,51 @@ export function readScreen(text) {
   return stack ? { ...base, stack } : rebase ? { ...base, rebase } : base;
 }
 
-/** The build's accept: only a car the screen measured green at this very head rides. Pure. */
+/* FOLD IDENTITY (#9700 T2, 2026-12-10). A verdict is a fold's, not a car's: the screen measures each car on the fold of
+ * the cars before it. The build re-reads the queue and the trusted rows, so it can lose or reorder a predecessor at the
+ * same tip and the same car head, and the PR@head key took the old verdict for a fold the screen never measured (green
+ * on a fold it never saw, or red because of a predecessor that is no longer aboard). So each row records the TREE of
+ * the fold's parent and of the fold itself (`parent`, `tree`), and the build takes a verdict only when PR, head, parent
+ * tree and fold tree all match the fold it is making. Trees, not commits: a train's merge commit or a re-made fold
+ * with other dates carries the same trees and is the same fold (stackedScreenOnTip, the memo). A row with no tree ids
+ * (a screen from before this change) or for another fold matches nothing: the car is "not screened on this fold" and
+ * the next screen measures it. foldCars hands every caller's accept the same trees (plain, stacked, late car, rebase). */
+/** Refusal prefixes of a car with no verdict for the fold the build makes (the build names them: missingVerdicts). */
+export const UNSCREENED_HEAD = "not screened at this head";
+export const UNSCREENED_FOLD = "not screened on this fold";
+/** The build's accept: only a car the screen measured green at this very head, on this very fold, rides. Pure. */
 export function screenAccept(screen) {
-  const by = new Map((screen?.cars || []).map((c) => [`${c.pr}@${c.head}`, c]));
-  return ({ car }) => {
-    const v = by.get(`${car.pr}@${car.head}`);
-    if (!v) return { ok: false, why: "not screened at this head (the next train run screens it)" };
-    return v.ok ? { ok: true } : { ok: false, why: `red alone on the fold (screen on ${screen.tip.slice(0, 8)}): ${v.why || "over a ratchet"}` };
+  const rows = screen?.cars || [];
+  return ({ car, tree = "", parentTree = "" }) => {
+    const at = rows.filter((c) => c.pr === car.pr && c.head === car.head);
+    if (!at.length) return { ok: false, why: `${UNSCREENED_HEAD} (the next train run screens it)` };
+    const v = SHA.test(String(tree)) && SHA.test(String(parentTree)) ? at.find((c) => c.tree === tree && c.parent === parentTree) : null;
+    if (!v) return { ok: false, why: `${UNSCREENED_FOLD} (screened at this head on ${at.some((c) => c.tree) ? "another fold" : "a fold it did not record"}; the next train run screens this one)` };
+    if (v.ok) return { ok: true };
+    const why = v.why || "over a ratchet", tip = screen.tip.slice(0, 8);
+    // CONTEXTUAL REFUSAL (#9700 m2): only a car measured with nothing under it but the deploy tip is red alone.
+    if (!v.with?.length && !screen.stack && !screen.onto) return { ok: false, why: `red alone on the fold (screen on ${tip}): ${why}` };
+    const after = v.with?.length ? ` after ${v.with.map((n) => `#${n}`).join(",")}` : "";
+    const on = screen.stack ? `train #${screen.stack.pr}'s head ${tip}` : screen.onto ? `the train stacked on #${screen.onto.pr} (${tip})` : `the tip ${tip}`;
+    return { ok: false, context: CUMULATIVE, why: `${CUMULATIVE_RED}${after} onto ${on} (fold ${v.parent.slice(0, 8)}→${v.tree.slice(0, 8)}; screened only with the cars under it, so not this PR's own failure): ${why}` };
   };
 }
+/* CONTEXTUAL REFUSAL (#9700 m2, T1: #9663, Land run 48238213131). A screen verdict is measured on the CUMULATIVE fold,
+ * but every refusal read "red alone on the fold". #9663 added a mesh.js ceiling of 1175, the file's line count on the
+ * tip and on its own head; #9650, folded before it, grew mesh.js to 1178, so the fold was 3 over a ceiling #9663 meets
+ * alone. The train body blamed #9663 "red alone", and the car heard nothing. Now each screen row names the cars folded
+ * before it (`with`), a refusal measured with any car (or a running train) under it says so, names that fold, and
+ * carries `context: "cumulative"` as data; postExclusions tells the car once per head, with no gate status: the
+ * context is another car's, so it never becomes a durable failure of this head (no `exclude`, no pending gate). */
+export const CUMULATIVE = "cumulative";
+export const CUMULATIVE_RED = "red on the cumulative fold";
+/** The cars a build's fold left out only for want of a verdict on that fold, as `#a,#b`, or "". Pure. */
+export function missingVerdicts(dropped = []) {
+  const prs = [...new Set((dropped || []).filter((d) => String(d?.why || "").startsWith(UNSCREENED_HEAD) || String(d?.why || "").startsWith(UNSCREENED_FOLD)).map((d) => d.pr))];
+  return prs.map((n) => `#${n}`).join(",");
+}
+/** The tail of a build's "too few cars" line naming those cars ("" when none). Pure. */
+const unscreenedNote = (dropped) => { const m = missingVerdicts(dropped); return m ? `; no screen verdict for this fold: ${m} (the next screen measures it)` : ""; };
 
 /* SCREEN MEMO (#9340 row C, 2026-12-08). A screen measured every fold from scratch, about 70 s a car, so a re-screen of
  * the same 20 cars (a cron, a kick, a screen stacked on a train that just opened) cost 23 min for verdicts it already
@@ -1133,13 +1193,24 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
     try { fsx.symlinkSync(path.join(cwd, "node_modules"), path.join(wt, "node_modules")); } catch { /* exists */ }
     return "";
   };
-  const accept = ({ car, tree, kept = 0, parent = "", lead = false }) => {
-    // One verdict per car head: a deferred car that is later tried as the lead replaces its first verdict.
+  const accept = ({ car, tree, kept = 0, parent = "", parentTree = "", lead = false, aboard = [] }) => {
+    // One verdict per car head AND fold (FOLD IDENTITY): a deferred car later tried as the lead on the same fold
+    // replaces its first verdict; the same car measured on another fold (a planTrain fallback) is a row of its own.
     // VOID SCREEN (#9503 rec 1): a screen whose verdict is already dead measures nothing more (and records nothing).
     const dead = stop ? stop(tip) : "";
     if (dead) return { ok: false, why: `not screened (screen void: ${dead})` };
-    const record = (ok, why) => { const i = out.findIndex((v) => v.pr === car.pr && v.head === car.head); if (i >= 0) out.splice(i, 1); out.push({ pr: car.pr, head: car.head, ok, why: plainWhy(why) }); onVerdict?.({ pr: car.pr, head: car.head, ok, why, memo: hit }); return { ok, why }; };
-    const pt = memo && parent && SHA.test(String(salt)) ? treeOf(parent) : "";
+    const ptree = SHA.test(String(parentTree)) ? parentTree : parent ? treeOf(parent) : "";
+    // `with`: the cars folded before this one (CONTEXTUAL REFUSAL, #9700 m2); none: measured alone on the screen's base.
+    const before = (aboard || []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    const ids = SHA.test(ptree) && SHA.test(String(tree)) ? { parent: ptree, tree, ...(before.length ? { with: before } : {}) } : {};
+    const record = (ok, why) => {
+      const i = out.findIndex((v) => v.pr === car.pr && v.head === car.head && v.parent === ids.parent && v.tree === ids.tree);
+      if (i >= 0) out.splice(i, 1);
+      out.push({ pr: car.pr, head: car.head, ok, why: plainWhy(why), ...ids });
+      onVerdict?.({ pr: car.pr, head: car.head, ok, why, memo: hit });
+      return { ok, why };
+    };
+    const pt = memo && parent && SHA.test(String(salt)) ? ptree : "";
     if (pt && tipTree === null) tipTree = treeOf(tip);
     const key = pt ? `${salt}:${tipTree}:${pt}:${tree}` : "";
     const hit = Boolean(key && MEMO_KEY.test(key) && memo.has(key));
@@ -1305,9 +1376,8 @@ export function screenTipSide({ base, onto = null, git }) {
   if (!onto) return [];
   const m = trainManifest(onto.body);
   if (!m?.base || String(onto.head?.sha || "").toLowerCase() !== String(base || "").toLowerCase()) return null;
-  const d = git(["diff", "--name-only", m.base, base]);
-  if (d.status !== 0) return null;
-  return [...new Set(String(d.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean))].sort();
+  const d = treeDiffPaths(git, m.base, base);
+  return d.error ? null : d.paths.sort();
 }
 
 /** The screen's retest budget for folds onto `base`: `bound(paths, { newer })` → { ms, files, how } | { error };
@@ -1321,11 +1391,11 @@ export function retestBudget({ base, newer = null, cwd = ROOT, git = gitIn(cwd),
   const tip = Array.isArray(newer) ? [] : newer;
   return ({ tree, kept = 0, lead = false }) => {
     if (!kept && lead) return { ok: true };
-    const d = git(["diff", "--name-only", base, tree]);
-    if (d.status !== 0) return { ok: true };
+    const d = treeDiffPaths(git, base, tree);
+    if (d.error) return { ok: true };
     let b;
     // A throw (an unreadable timings file, say) must not fail the screen job and stop every train (#6692 finding 4).
-    try { b = bound(String(d.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean), { newer: tip }); } catch (e) {
+    try { b = bound(d.paths, { newer: tip }); } catch (e) {
       log(`  (retest bound threw: ${String(e?.message || e).split("\n")[0]}; the car is accepted and the gate's retest row still measures it)`);
       return { ok: true, ms: null };
     }
@@ -1353,10 +1423,14 @@ export function listPulls(request, state, { since = Infinity } = {}) {
   return { rows };
 }
 
+/** The head's newest `gate` status. `error` names a read that cannot tell "no gate" from "not read" (#9701: a failed
+ *  read, or a full page with no gate on it); a missing gate is state "" with no error. */
 const gateStatus = (sha, request) => {
   const r = request(`commits/${sha}/statuses?per_page=100`);
-  const g = r.error ? null : (r.json || []).find((s) => s.context === "gate");
-  return { state: g?.state || "", at: Date.parse(g?.created_at || ""), why: String(g?.description || "") };
+  const rows = r.error ? [] : r.json || [];
+  const g = Array.isArray(rows) ? rows.find((s) => s.context === "gate") : null;
+  const error = r.error ? String(r.error) : !g && (!Array.isArray(rows) || rows.length >= 100) ? "status page full or invalid, no gate on it" : "";
+  return { state: g?.state || "", at: Date.parse(g?.created_at || ""), why: String(g?.description || ""), error };
 };
 
 /** T1's inputs for an open train whose `gate` is a success: read the tip's commit time and the retry dispatches only
@@ -1369,6 +1443,20 @@ function stuckInputs(t, g, request, now) {
   if (!(s.tipAt > g.at)) return s;
   const runs = request(`actions/workflows/land.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(DEPLOY)}&per_page=100`);
   s.attempts = runs.error ? null : retryAttempts(runs.json, t.number, String(t.head?.sha || "").toLowerCase());
+  return s;
+}
+
+/** T3's inputs (#9701) for an open train with green CI and a `pending` or missing `gate`. Reads nothing while armed or
+ *  while the CI check finished (or the gate was posted) under STUCK_GREEN_MIN ago; then the head's ci.yml runs (the
+ *  sweep's CI window) and, once that window is aged, land.yml's dispatch history (the sweep's retry spend). */
+function pendingInputs(t, g, ciCheck, request, now) {
+  const s = { armed: t.auto_merge != null, gate: g.state, gateAt: g.at, ciAt: Date.parse(ciCheck?.completed_at || ""), now, ci: null, retries: null };
+  if (s.armed || !pendingAged(s, s.ciAt)) return s;
+  const wr = request(`actions/workflows/ci.yml/runs?head_sha=${t.head.sha}&per_page=100`);
+  s.ci = wr.error ? { error: wr.error } : ciWindow(wr.json);
+  if (!Number.isFinite(s.ci.done) || !pendingAged(s, s.ci.done)) return s;
+  const runs = request(`actions/workflows/land.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(DEPLOY)}&per_page=100`);
+  s.retries = runs.error ? { error: runs.error } : retrySpend(runs.json, { pr: t.number, head: String(t.head?.sha || "").toLowerCase(), ciDone: s.ci.done });
   return s;
 }
 
@@ -1414,8 +1502,10 @@ export function targetedSuspect({ red, suspects, ready = [], cwd = ROOT, git = g
 /** The next train from live state. Reads GitHub and fetches car heads into `cwd`; writes only git objects. `onto`: the
  *  open train to stack on ({ number, head: { sha }, body }): the fold's base is its head and its cars are left out
  *  (TWO TRAINS IN FLIGHT); null folds onto the deploy tip as before. `lane`: the screen file's broad-car lane pick
- *  (readScreen `lane`, 0 = none) for the build; undefined picks it here (the screen). */
-export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, now = Date.now(), log = (_s) => {}, acceptFor = null, onto = null, carGate = null, bisect = true, broadOf = null, lane: laneHint = undefined, runFailed = junitFailedOfRun, from = null, seen = null, order = [] } = {}) {
+ *  (readScreen `lane`, 0 = none) for the build; undefined picks it here (the screen). `foldMax` (default `max`) bounds
+ *  only the cars folded (the BOUNDED STACK SCREEN); the bisect policy reads `max`, so a bounded screen bisects as the
+ *  build does (#9700: a screen at max 8 read a halved cap of 8 or more as no bisect at all). */
+export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, foldMax = max, now = Date.now(), log = (_s) => {}, acceptFor = null, onto = null, carGate = null, bisect = true, broadOf = null, lane: laneHint = undefined, runFailed = junitFailedOfRun, from = null, seen = null, order = [] } = {}) {
   const { evaluate, retestBound, RETEST_REFUSE_MS } = await import("./merge-gate.mjs");
   const gateOf = carGate || ((pr, sha) => evaluate({ pr, sha, request, trusted: true, forTrainCar: true }));
   const open = listPulls(request, "open");
@@ -1426,7 +1516,8 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
   const past = pastTrains(closed.rows);
   let hist = trainHistory(past, { now, max });
   // BISECT ONLY THE SUSPECTS: the halved cap bounds the red train's own cars; every other car boards up to `max`. The
-  // screen (bisect: false) measures them all and the build applies the cap (screenMain).
+  // screen folds with the same bisect as the build (SCREEN THE BUILD'S FOLD, screenMain): a verdict holds only for
+  // the fold it measured (FOLD IDENTITY). Only the late-car join (absorbLate) folds with `bisect: false` on both sides.
   let suspectCap = bisect ? hist.cap : max;
   // SUSPECT PROBES: each car of the red train ran its failed specs alone on its base. A culprit is left out at that
   // head (on every build while its red is in HISTORY_H, even after a later train merges) and the rest ride at full
@@ -1545,7 +1636,7 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
     if (fl.error) return { error: fl.error };
     if (fl.cars.length) {
       if (laneHint === undefined && acceptOn && rest.length) {
-        const pre = foldCars({ base, cars: rest, cwd, git, max, accept: bisectAccept({ ...splitOpts, accept: acceptOn }) });
+        const pre = foldCars({ base, cars: rest, cwd, git, max: foldMax, accept: bisectAccept({ ...splitOpts, accept: acceptOn }) });
         if (pre.error) return { error: pre.error };
       }
       for (const c of ready) if (c.pr !== lane.pr) skipped.push({ pr: c.pr, why: `${WAITING}: the next train (#${lane.pr} rides this one alone: a broad car's lane)` });
@@ -1554,17 +1645,17 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
     log(`  broad-car lane: #${lane.pr} did not fold (${fl.dropped.map((d) => d.why).join("; ") || "refused"}); the normal fold of the other cars runs`);
     skipped.push(...fl.dropped);
   }
-  let fold = foldCars({ base, cars: rest, cwd, git, max, from, accept: bisectAccept({ ...splitOpts, accept: acceptOn }) });
+  let fold = foldCars({ base, cars: rest, cwd, git, max: foldMax, from, accept: bisectAccept({ ...splitOpts, accept: acceptOn }) });
   if (!fold.error && mode === "suspects" && !fold.cars.length && rest.some((c) => !hist.suspects.has(c.pr))) {
     log("  split bisect: no suspect boards, so the other cars fold as one mixed train");
-    fold = foldCars({ base, cars: rest, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn }) });
+    fold = foldCars({ base, cars: rest, cwd, git, max: foldMax, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn }) });
   }
   // INNOCENTS FIRST: onto the tip, or a stack on a train with no suspect (#9340 row I), with no other car to board, the
   // bisect half itself is this train.
   // `rest`, like the folds above: a lane car the screen kept out stays out.
   if (!fold.error && mode === "others" && !underSus && !fold.cars.length && rest.some((c) => hist.suspects.has(c.pr))) {
     log(`  innocents first: no other car boards, so the bisect half folds onto ${onto ? `train #${onto.number}` : "the tip"}`);
-    fold = foldCars({ base, cars: rest, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode: "suspects" }) });
+    fold = foldCars({ base, cars: rest, cwd, git, max: foldMax, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode: "suspects" }) });
   }
   if (fold.error) return { error: fold.error };
   skipped.push(...waitingRows({ cands, aboard: fold.cars, named: [...fold.dropped, ...skipped], cap: suspectCap, suspects: hist.suspects }));
@@ -1612,7 +1703,7 @@ function cancelledJobs(run, request) {
  *  until the retest row refuses for breadth. Its other cars ride the next fold onto the tip. So does a `gate` failure
  *  whose only refused row is a retest too broad to run (`gateWhy` carries merge-gate's RETEST_BROAD word): a base too
  *  old to re-test is not the cars' red, and re-gating it can only grow the breadth. */
-export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = null, cancellation = null, stuck = null, gateWhy = "", unread = [], early = null, carRefusals = [] }) {
+export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = null, cancellation = null, stuck = null, pending = null, gateWhy = "", unread = [], early = null, carRefusals = [] }) {
   if (!manifest) return { close: true, outcome: "stale", why: "no manifest" };
   // #7254 row 2: a car whose pulls/<n> read failed (a transient 403/404/5xx) is unknown, never "moved": closing would
   // delete a healthy train's branch. The train waits; the next build reads it again.
@@ -1652,6 +1743,8 @@ export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = n
   }
   if (gate === "failure") return { close: true, outcome: "red", why: "gate failure on the train head (gen, ratchets, retest or a car row)" };
   if (gate === "success" && stuck) return stuckGreen(stuck);
+  // T3 (#9701): green CI, a gate pending or never posted, the retries spent: stuckPending's proof, else wait.
+  if (ciConclusion === "success" && (gate === "pending" || gate === "") && pending) return stuckPending(pending);
   return { close: false };
 }
 
@@ -1727,6 +1820,73 @@ export function stuckGreen({ armed, gateAt, now, tipAt = null, attempts = null }
   if (now - gateAt > STUCK_GREEN_MIN * 60_000) return { close: true, outcome: "stale", why: `gate success at ${at} is still unarmed after ${min} min` };
   if (Number.isFinite(tipAt) && tipAt > gateAt && attempts >= RETRY_MAX) return { close: true, outcome: "stale", why: `gate success at ${at} measured an older deploy tip and its head spent the retry budget (${attempts} of ${RETRY_MAX})` };
   return { close: false };
+}
+
+/** A pending gate's or a missing gate's age is measured from the later of its post and the green CI: past
+ *  STUCK_GREEN_MIN (land.yml sweep's 900 s) it is aged. An unreadable time is never aged. Pure. */
+function pendingAged({ gate, gateAt, now }, ciAt) {
+  const since = gate === "pending" ? Math.max(gateAt, ciAt) : ciAt;
+  return Number.isFinite(since) && Number.isFinite(now) && now - since > STUCK_GREEN_MIN * 60_000;
+}
+
+/** The head's CI window as land.yml's sweep reads it from a ci.yml runs page for that head_sha: any run not completed
+ *  → `running`; else the newest run (by created_at) must be a success, and `done` is its updated_at (ms). Pure. */
+export function ciWindow(json) {
+  const runs = json?.workflow_runs;
+  if (!Array.isArray(runs) || !runs.length) return { error: "no CI run read on the head" };
+  if (runs.some((r) => r?.status !== "completed")) return { running: true };
+  const last = [...runs].sort((a, b) => String(a?.created_at || "").localeCompare(String(b?.created_at || ""))).at(-1);
+  if (last?.conclusion !== "success") return { red: String(last?.conclusion || "none") };
+  const done = Date.parse(last.updated_at || "");
+  return Number.isFinite(done) ? { done } : { error: "the green CI run has no finish time" };
+}
+
+/** The retry spend on this head since its CI finished, counted exactly as land.yml's `sweep` counts it before it says
+ *  "the merge-train build closes it stale" (one source of truth, #9701): over land.yml's workflow_dispatch runs page
+ *  (newest first), every run created at or after `ciDone` except `Land stale sweep` whose title is this PR's
+ *  `Land retry pr=<n> head=<head|-> attempt=<a>` or unknown (it might target any PR); `spent` is the larger of that
+ *  count and the highest attempt. `active`: such runs (any age) not completed yet, a re-gate that may still post a
+ *  gate. `error` when the page is invalid (no array or total_count, a run without created_at) or partial without
+ *  reaching back past `ciDone` (incomplete evidence: the spend is unproven). Pure. */
+export function retrySpend(json, { pr, head, ciDone }) {
+  const runs = json?.workflow_runs;
+  if (!Array.isArray(runs) || typeof json.total_count !== "number" || json.total_count < runs.length) return { error: "invalid dispatch history" };
+  const rows = runs.map((r) => ({ at: Date.parse(r?.created_at || ""), title: String(r?.display_title || ""), status: String(r?.status || "") }));
+  if (rows.some((r) => !Number.isFinite(r.at))) return { error: "a dispatch run without its creation time" };
+  if (!Number.isFinite(ciDone)) return { error: "no CI finish time" };
+  if (json.total_count > rows.length && !(rows.length && Math.min(...rows.map((r) => r.at)) < ciDone)) return { error: "the dispatch history page does not reach back to the CI finish" };
+  let n = 0, top = 0;
+  const active = [];
+  for (const r of rows) {
+    if (r.title === "Land stale sweep") continue;
+    const m = RETRY_TITLE.exec(r.title);
+    if (m && !(Number(m[1]) === pr && (m[2] === head || m[2] === "-"))) continue;
+    if (r.status !== "completed") active.push(`${r.title || "an untitled dispatch"} (${r.status || "no status"})`);
+    if (r.at < ciDone) continue;
+    n++;
+    if (m) top = Math.max(top, Number(m[3]));
+  }
+  return { spent: Math.max(n, top), active };
+}
+
+/** T3 (#9701): an UNARMED train whose exact-head CI is green but whose `gate` stayed pending or was never posted: every
+ *  Land handoff failed before it published (quota, errors) and the sweep spent its RETRY_MAX re-gates, then left it
+ *  to this build ("closes it stale"), which aged only a success, so the train stayed open and held every later train.
+ *  Close it `stale` (no bisect: healthy cars stay eligible and ride the next fold) only on proof: aged past
+ *  STUCK_GREEN_MIN, no CI running, the newest CI run green, the retry spend complete and at RETRY_MAX, no re-gate
+ *  queued or running. An unread or incomplete read waits (`unreadable`); an armed train is GitHub's to merge.
+ *  `s`: pendingInputs. Pure. */
+export function stuckPending({ armed, gate, gateAt, now, ci = null, retries = null }) {
+  if (armed || !ci) return { close: false };
+  if (ci.error) return { close: false, unreadable: true, why: `CI runs on the train head unreadable (${ci.error}), waiting` };
+  if (ci.running) return { close: false, why: "a CI run on the train head is still running" };
+  if (ci.red) return { close: false, why: `the newest CI run on the train head is ${ci.red}` };
+  if (!retries || !pendingAged({ gate, gateAt, now }, ci.done)) return { close: false };
+  if (retries.error) return { close: false, unreadable: true, why: `retry history unproven (${retries.error}), waiting` };
+  if (retries.active.length) return { close: false, why: `a re-gate of the train head is still live: ${retries.active.slice(0, 3).join(", ")}` };
+  if (retries.spent < RETRY_MAX) return { close: false, why: `${retries.spent} of ${RETRY_MAX} re-gates spent: the sweep re-gates it` };
+  const state = gate === "pending" ? `gate pending since ${new Date(gateAt).toISOString()}` : "no gate posted";
+  return { close: true, outcome: "stale", why: `${state}, ${Math.floor((now - Math.max(gate === "pending" ? gateAt : -Infinity, ci.done)) / 60_000)} min after green CI at ${new Date(ci.done).toISOString()}, unarmed, and its head spent the retry budget (${retries.spent} of ${RETRY_MAX}) with no re-gate live: no bisect, the cars ride the next fold onto the tip` };
 }
 
 /** A red close on a red tip is not the cars' red (trains #5822–#5827, 2026-11-19: four reds while the tip itself failed
@@ -2170,6 +2330,7 @@ export const excludeComment = (pr, train, why) => `merge-train: #${pr} left out 
  *  body already names this head is not posted again. Statuses are newest-wins, so they are posted every time. */
 export function postExclusions({ request, train, dropped = [], log = () => {} }) {
   for (const d of dropped || []) {
+    if (d.context === CUMULATIVE) { postContextual({ request, train, d, log }); continue; }
     if (!isExcludeWhy(d.why)) continue;
     let head = String(d.head || "");
     if (!head) {
@@ -2189,6 +2350,21 @@ export function postExclusions({ request, train, dropped = [], log = () => {} })
     const c = request(`issues/${d.pr}/comments`, { method: "POST", body: { body: `${note}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
     if (c?.error) log(`  (excluded comment on #${d.pr} not posted: ${c.error})`);
   }
+}
+/** The one comment a car refused only on the cumulative fold hears (CONTEXTUAL REFUSAL). Pure. */
+export const contextualComment = (pr, train, why) => `merge-train: #${pr} left out of train #${train} — ${why}.\n\nThis is the fold's context, not a failure of this PR alone: nothing on its head is marked failed, and the next train screens it again on the fold it then meets. If the cars before it land first and it stays red on the tip, that is the fix to make.`;
+/** One contextual comment per head (marker `contextual-head`), and NO gate status: another car's context never
+ *  becomes this head's failure. */
+function postContextual({ request, train, d, log }) {
+  const head = String(d.head || request(`pulls/${d.pr}`)?.json?.head?.sha || "");
+  // No head means no dedupe marker: posting anyway would repeat the comment on every build, so skip (#10201 review).
+  if (!head) { log(`  (contextual comment on #${d.pr} skipped: head unknown)`); return; }
+  const marker = `<!-- contextual-head ${head} -->`;
+  const prev = request(`issues/${d.pr}/comments?per_page=100`);
+  if ((Array.isArray(prev?.json) ? prev.json : []).some((c) => String(c?.body || "").includes(marker))) return;
+  const note = contextualComment(d.pr, train, d.why);
+  const c = request(`issues/${d.pr}/comments`, { method: "POST", body: { body: `${note}\n\n${marker}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
+  if (c?.error) log(`  (contextual comment on #${d.pr} not posted: ${c.error})`);
 }
 
 /** Push `head` as train/<stamp>-<cars> and open its PR with `land` + `train`; with `onto`, the SPECULATIVE stacked PR
@@ -2544,7 +2720,8 @@ const USAGE = `usage: node tools/ci/merge-train.mjs --plan|--screen --out <file>
            ratchetsOnMerge on each cumulative fold (PR code), write the per-car verdicts to <file>
   --memo <file>  with --screen: the last screen's file; a fold it measured green (same screener commit, tip, parent
            tree, tree and car head) is not measured again
-  --screen-file  with --build: only cars that file measured green at their head ride; a missing or invalid file
+  --screen-file  with --build: only cars that file measured green at their head, on the same fold (its parent and
+           merge trees), ride; a missing or invalid file
            opens no train (exit 1). Without the flag the build is unscreened.
   --build  land.yml's train job: close a finished train (red or stale), else push train/<stamp> and open its PR with
            \`land\` + \`${TRAIN_LABEL}\` (needs GH_TOKEN = LAND_TOKEN so CI runs on it). One open train PR at a time; while
@@ -2706,7 +2883,8 @@ export async function readTrainState(t, { request = api, now = Date.now(), log =
   const carRefusals = !orphan && m && g.state === "failure" && carRowsOnly(g.why)
     ? carRefusalsOf({ manifest: m, cars, gateOf: carGate || (await import("./merge-gate.mjs").then(({ evaluate }) => (pr, sha) => evaluate({ pr, sha, request, trusted: true, forTrainCar: true }))) }) : [];
   const d = orphan ? { close: true, outcome: "stale", why: orphan }
-    : trainDisposition({ manifest: m, cars, ciConclusion, gate: g.state, gateWhy: g.why, ciRun, cancellation, unread, early, carRefusals, stuck: g.state === "success" ? stuckInputs(t, g, request, now) : null });
+    : trainDisposition({ manifest: m, cars, ciConclusion, gate: g.state, gateWhy: g.why, ciRun, cancellation, unread, early, carRefusals, stuck: g.state === "success" ? stuckInputs(t, g, request, now) : null,
+      pending: ciConclusion === "success" && (g.state === "pending" || (g.state === "" && !g.error)) ? pendingInputs(t, g, ci, request, now) : null });
   return { m, cars, ciConclusion, ciRun, runNote, g, d };
 }
 
@@ -2911,7 +3089,7 @@ async function mainRun(argv, { request = api, cwd = ROOT, log = console.log, now
   for (const d of plan.dropped) log(`  - #${d.pr}: ${d.why}`);
   const line = `cars=${plan.cars.map((c) => `#${c.pr}`).join(",") || "none"} cap=${plan.cap} tip=${plan.tip.slice(0, 12)} head=${plan.head.slice(0, 12)}`;
   if (!build) { log(`= merge-train plan — ${line}${plan.running.length ? ` (train #${plan.running.join(",")} is open: --build waits for it)` : ""}${plan.enough ? "" : " (too few cars: no train)"}`); return 0; }
-  if (!plan.enough) { log(`= merge-train idle — ${line}: too few cars`); return 0; }
+  if (!plan.enough) { log(`= merge-train idle — ${line}: too few cars${unscreenedNote(screen ? plan.dropped : [])}`); return 0; }
   const o = openTrain({ request, cwd, now, head: plan.head, base: plan.tip, cars: plan.cars, dropped: plan.dropped, failed: plan.failed });
   if (o.error) { log(`= merge-train error — ${o.error}`); return 1; }
   postExclusions({ request, train: o.number, dropped: plan.dropped, log });
@@ -2956,7 +3134,7 @@ async function stackBuild({ request, cwd, log, now, max, running, screenFile, no
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }
   for (const d of plan.dropped) log(`  - #${d.pr}: ${d.why}`);
   const line = `cars=${plan.cars.map((c) => `#${c.pr}`).join(",") || "none"} cap=${plan.cap} base=${plan.base.slice(0, 12)} head=${plan.head.slice(0, 12)}`;
-  if (!plan.enough) return wait(`; too few cars to stack (${line})`);
+  if (!plan.enough) return wait(`; too few cars to stack (${line})${unscreenedNote(plan.dropped)}`);
   const ref = stackRef(plan.base, plan.cars);
   const push = gitIn(cwd)(["push", "--quiet", "origin", `${plan.head}:refs/heads/${ref}`], { timeout: 300_000 });
   // FALLBACK: a refused push (LAND_TOKEN may not create train-next/*) is one logged line; train #running is untouched.
@@ -3074,7 +3252,14 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   // BOUNDED STACK SCREEN: stacked on train N, at most stackMax folds within stackBudgetMs, so the stack opens in N's CI.
   const cap = onto ? Math.min(max, stackMax) : max, budget = onto ? Math.min(SCREEN_BUDGET_MS, stackBudgetMs) : SCREEN_BUDGET_MS;
   const w = voidWatch({ request, ontoPr: onto?.number || 0, plain: !onto, known, clock, log });
-  let plan = await planTrain({ request, cwd, max: cap, now, log, onto, carGate, bisect: false, order: memoOrder, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: budget, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp })).accept });
+  /* SCREEN THE BUILD'S FOLD (#9700, Dec 9 control: Land runs 48279683373 and 48287347339). The screen folded with
+   * `bisect: false`: oldest first, seven suspects of an earlier red train took seven of the STACK_MAX 8 folds, one
+   * innocent the eighth, and the second innocent waited. The build bisects (INNOCENTS FIRST): it refused the seven,
+   * kept one innocent, and opened a 1-car train or no stack. With FOLD IDENTITY the build can only take folds the screen
+   * measured, so the screen folds with the build's own bisect policy (suspect cap, bisectMode, the starvation bound,
+   * probes, the targeted suspect, the innocents-first and mixed fallbacks): its folds are the build's. A car the build
+   * then cannot match is named on the build's idle line (missingVerdicts), never silently left out. */
+  let plan = await planTrain({ request, cwd, max, foldMax: cap, now, log, onto, carGate, order: memoOrder, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: budget, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp })).accept });
   sf?.cleanup();
   if (w.why) return voided(w);
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }
@@ -3090,7 +3275,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
     if (w.check(plan.base, { force: true })) return voided(w);
     const seen = new Set(verdicts.map((v) => `${v.pr}@${v.head}`));
     sf = null;
-    const more = await planTrain({ request, cwd, max: cap, now, log: () => {}, onto, carGate, bisect: false, lane: 0, seen, from: { base: plan.base, head: plan.head, cars: plan.cars },
+    const more = await planTrain({ request, cwd, max, foldMax: cap, now, log: () => {}, onto, carGate, lane: 0, seen, from: { base: plan.base, head: plan.head, cars: plan.cars },
       acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: left, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp })).accept });
     sf?.cleanup();
     if (w.why) return voided(w);

@@ -97,7 +97,7 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
   `.githooks/` pre-commit and pre-push hooks and CI still bind.
 - **Manual-only skills.** Codex ignores `disable-model-invocation`; a skill's `agents/openai.yaml` with
   `policy.allow_implicit_invocation: false` keeps it out of Codex's implicit list, and `$<skill>` still runs it. Every
-  `disable-model-invocation: true` skill carries one (`tests/unit/f1-dev-tools-codex.test.mjs`, D-073).
+  `disable-model-invocation: true` skill carries one (`tests/unit/f1-dev-tools-codex.test.mjs`, D-074).
 - **Orchestrating from Codex:** skill `dispatcher` [`references/other-hosts.md`](../../dispatcher/references/other-hosts.md).
   Facts and sources: `docs/notes/MULTI-AGENT-CODEX-CURSOR-2026-11-25.md`.
 

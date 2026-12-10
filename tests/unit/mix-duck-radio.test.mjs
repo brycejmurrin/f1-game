@@ -377,3 +377,15 @@ test("context rebuild retains focus preference and user level while dropping old
   assert.equal(A.probe.mixDuck().focusHolds, 1, "old source teardown cannot release new context owner");
   A.setVoiceFocusHold(false, current);
 });
+
+test("#10222 at STANDARD (0 dB) ended focus spans are pruned on refresh", () => {
+  const { GameAudio: A, contexts } = boot(); A.init();
+  assert.equal(A.getRadioFocusDb(), 0, "precondition: STANDARD");
+  const ctx = contexts[0];
+  // Three radio lines: each schedules its own focus span (radio-fx -> setVoiceFocusSpan).
+  for (let i = 0; i < 3; i++) A.radioVoice([sampleBuf(0.5, SR)], 5, { channel: "radio", volume: 0.8 });
+  assert.equal(A.probe.mixDuck().focusHolds, 3, "precondition: three spans stored at 0 dB");
+  ctx.currentTime = 60;   // well past every span's end
+  A.setVoiceFocusHold(false, {});   // any refresh
+  assert.equal(A.probe.mixDuck().focusHolds, 0, "three ended spans must not linger at 0 dB");
+});

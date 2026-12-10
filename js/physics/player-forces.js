@@ -221,10 +221,6 @@ const PlayerForces = (function () {
     const lockRange = PC.WHEEL_LOCK_RANGE;
     c.wheelLock = braking && c.speed > 0 && afF > lockOn
       ? clamp((afF - lockOn) / lockRange, 0, 1) : 0;
-    if (c.isPlayer && c.wheelLock > 0.25 && (c.lockHapT = (c.lockHapT || 0) - dt) <= 0) {
-      Input.rumble(0.25 + c.wheelLock * 0.45, 90, "brake");
-      c.lockHapT = 0.14;
-    }
     const bbSlipF = Math.sqrt(Math.max(0, 1 - afF * afF));
     const bbSlipR = Math.sqrt(Math.max(0, 1 - afR * afR));
     c.slipFactor = bbSlipR;   // the DRIVEN axle's circle: setEngine() reads it for slip01; unassigned it read a constant 1
@@ -302,6 +298,12 @@ const PlayerForces = (function () {
     // Flat spot integrates the FINAL lock: the heuristic above with WheelState
     // OFF, the κ lock stepPlayer wrote with it ON (#7733).
     c.flatSpot = clamp((c.flatSpot || 0) + c.wheelLock * dt * 0.4 - dt / 90, 0, 1);
+    // Lock-up rumble reads the same FINAL lock (#10141): before stepPlayer it
+    // buzzed on the heuristic and missed real κ locks.
+    if (c.isPlayer && c.wheelLock > 0.25 && (c.lockHapT = (c.lockHapT || 0) - dt) <= 0) {
+      Input.rumble(0.25 + c.wheelLock * 0.45, 90, "brake");
+      c.lockHapT = 0.14;
+    }
     // Debris side-world (A2): shed tyre marbles under lock-up / slide. Reads the
     // already-computed combined-slip signals READ-ONLY. Shedding changes no
     // grip here; the one way back is DebrisWorld.marbleGrip() (settled marbles

@@ -56,7 +56,7 @@ const WallEndFace = (function () {
     return true;
   }
 
-  // FACE_DROP is the apply() threshold only — no external reader.
-  return { apply };
+  // FACE_DROP is the one home: Collide's shove-hold reads it at call time.
+  return { apply, FACE_DROP };
 })();
 Object.freeze(WallEndFace);

@@ -18,14 +18,28 @@
 // outwash lip that the default endplate does not have.
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 
 const M = loadParts();
-// addWheel(out, s*0.79, AXLES.wheelY, AXLES.frontZ, 0.34, 0.32, …) in
-// js/car/car3d.js — centre 0.79, width 0.32, so the outer face is 0.95 and the
-// car is 1.90 m across. Restated here on purpose: if someone widens the track,
-// this test should fail until they re-read the wing against it.
-const FRONT_TYRE_OUTER = 0.79 + 0.32 / 2;
+// The tyre face is ONE datum, CarBodyGeom.FRONT_TYRE_OUTER (js/car/car-body-geom.js:
+// addWheel's centre 0.79 + half its 0.32 width). Read, never restated: a copy here
+// went stale silently when the track moved (#10148 m3). car-body-geom.js has no
+// load-time dependency, so it evaluates alone.
+const geomCtx = vm.createContext({ Math, Object, Array, Number, Map, Set, WeakMap, Float32Array });
+const GEOM_SRC = absSrc("js/car/car-body-geom.js");
+vm.runInContext(fs.readFileSync(GEOM_SRC, "utf8"), geomCtx, { filename: absSrc("js/car/car-body-geom.js") });
+const FRONT_TYRE_OUTER = vm.runInContext("CarBodyGeom.FRONT_TYRE_OUTER", geomCtx);
+
+test("the front tyre face is the car's widest point, inside the 2026 1.90 m cap", () => {
+  // A widened track now passes the wing checks below on its own, so the
+  // regulation cap is what fails it until someone re-reads the wing against it.
+  assert.equal(typeof FRONT_TYRE_OUTER, "number");
+  assert.ok(FRONT_TYRE_OUTER > 0.8 && FRONT_TYRE_OUTER * 2 <= 1.90 + 1e-9,
+    `front track ${(FRONT_TYRE_OUTER * 2).toFixed(3)} m across the tyres; 2026 max 1.90 m`);
+});
 
 function wingHalfWidth(aeroId) {
   const setup = aeroId ? { aero: aeroId } : {};
