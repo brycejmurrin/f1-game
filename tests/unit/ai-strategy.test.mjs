@@ -556,6 +556,20 @@ test("twoCompound: a re-cut counts the compounds already run, and a pinned NO ST
   assert.equal(reCut.stops, 0, "a re-cut that has already run two compounds keeps NO STOP");
 });
 
+test("#10269 m1 NO STOP under the two-compound rule keeps the set on the car as stint 1", () => {
+  // The start pin was dropped BEFORE the stop count rose, so a medium start got
+  // an unpinned soft>medium plan while stint 1 was still priced on its life.
+  for (const start of ["medium", "hard"]) {
+    const base = { laps: 25, lifeLaps: lifeFor(25), pitLossLaps: PIT_LOSS_LAPS, roll: 0.5, start, twoCompound: true };
+    const noStop = A.stintPlan({ ...base, stops: 0 });
+    const oneStop = A.stintPlan({ ...base, stops: 1 });
+    assert.equal(noStop.stops, 1, `${start}: NO STOP rises to one stop`);
+    assert.equal(noStop.seq[0], start, `${start}: stint 1 is the set on the car (${noStop.seq.join(">")})`);
+    assert.deepEqual(Array.from(noStop.seq), Array.from(oneStop.seq), `${start}: the same plan as the pinned one-stop`);
+    assert.deepEqual(Array.from(noStop.lapsAt), Array.from(oneStop.lapsAt), `${start}: and the same stop lap`);
+  }
+});
+
 test("#7671 a wrong-tread weather stop must pay back in the laps left, as a worn one does", () => {
   // #7495 row 1: inters on a drying road, two laps to the flag, boxed on the
   // mismatch alone. Gain 0.02 laps/lap × 2 laps does not cover a 0.2-lap stop.

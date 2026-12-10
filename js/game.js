@@ -4425,6 +4425,7 @@ function quitToMenu() {
   const forgetGp = !isChampionship() && !!season && season.qualiMode === "gp";   // read before setFlow: a one-off weekend ends here (RACE AGAIN never passes)
   closeLightTuner(false); closeCamTuner(false); flybyPanel.closeFlyby(false); exitPhotoMode();
   quali.clear(forgetGp);   // memory only
+  quali.endGpWeekend();   // a one-off GP's cut-lap stamp ends with its weekend (#10269 m3)
   qualiNet.clearPeers();
   qualiNet.hasArmed() ? qualiNet.resetOnQuitWithCancel(isQuali() && state === "race") : qualiNet.resetSoft();
   stormFx._ltBase = null; stormFx._ltFlash = 0;   // the lightning's saved race base is not the menu's

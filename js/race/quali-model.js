@@ -135,11 +135,12 @@ const Quali = (function () {
     // A pending deletion belongs to this tab's weekend, not to a disposable
     // car or a completed grid. Keep one per mode/slot across reloads.
     const deletedLaps = new Map();
+    const DELETED_KEY = "apex26.qualiDeleted.";
     function deletedLapScope(c) {
       const mode = modeId(), s = G.season;
       const day = mode !== "gp" && s ? SeasonCal.drawRound(s) : 0;
       const seed = mode === "season" ? s && s.seed : mode === "gp" ? 0 : Career.seasonSeed();
-      return ["apex26.qualiDeleted." + mode, JSON.stringify([hereId(), day, seed, seatKey(c.driverId, c.team)])];
+      return [DELETED_KEY + mode, JSON.stringify([hereId(), day, seed, seatKey(c.driverId, c.team)])];
     }
 
     function pendingDeletion(key) {
@@ -165,6 +166,16 @@ const Quali = (function () {
       if (friend) return false;
       const [key, stamp] = deletedLapScope(c);
       return pendingDeletion(key) === stamp;
+    }
+
+    // A one-off GP's weekend ends at the menu (game.js quitToMenu, as forgetGp):
+    // its pending deletion goes with it. The gp scope carries no round or seed,
+    // so a cut lap in an abandoned GP quali sent a LATER GP at the same circuit
+    // and seat to the back of the grid on SIMULATE (#10269 m3).
+    function endGpWeekend() {
+      const key = DELETED_KEY + "gp";
+      deletedLaps.set(key, null);
+      try { sessionStorage.removeItem(key); } catch (_) { /* memory is cleared above */ }
     }
 
     function clearDeletedLap(c, friend) {
@@ -574,7 +585,7 @@ const Quali = (function () {
     // forgetOrder / lapTime stay create()-local — begin() and the
     // pace helpers call them; no quali.forgetOrder / .lapTime / .capFor reader.
     return { simulate, preview, order, results, rows, clear, begin, carLap, referencePole,
-      markDeletedLap, hasDeletedLap, clearDeletedLap };
+      markDeletedLap, hasDeletedLap, clearDeletedLap, endGpWeekend };
   }
 
   // STEP / QUALI_TRIM / EXEC_SPREAD stay module-local — only create() and the
