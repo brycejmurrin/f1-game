@@ -196,7 +196,7 @@ function quotaBoot(idb) {
 // The REAL wording function, cut from js/ui/select-screen.js.
 const saveWarningText = (() => {
   const sel = src("js/ui/select-screen.js");
-  const body = sel.slice(sel.indexOf("const saveWarningText ="), sel.indexOf("function create(G"));
+  const body = sel.slice(sel.indexOf("const saveWarningText ="), sel.indexOf("let warnReason = null;"));
   return vm.runInContext(body + ";saveWarningText", vm.createContext({}), { filename: absSrc("js/ui/select-screen.js") });
 })();
 

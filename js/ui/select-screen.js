@@ -12,11 +12,6 @@
 const Menus = (function () {
   "use strict";
 
-// #10317 M3: a refused write the IndexedDB mirror committed comes back next launch.
-const saveWarningText = (reason, mirrored) => (mirrored
-  ? "Storage is full, but this device's backup copy has your progress; it comes back the next time the game opens"
-  : "Progress will be lost when this page closes or reloads") + (reason ? " (" + reason + ")." : ".");
-
 function create(G, preparePickerTrack = () => G.scheduleFlybyTrack(true)) {
 Log.info("ui", "Menus.create");
 const dep = Object.freeze({ get GameAudio() { return typeof GameAudio !== "undefined" ? GameAudio : null; } });
@@ -75,6 +70,10 @@ const mountWarningHealth = () => {
     if (ok && !saveWarning.hidden && typeof SaveHealth !== "undefined") SaveHealth.mount(saveWarning, { store });
   });
 };
+// #10317 M3: a refused write the IndexedDB mirror committed comes back next launch.
+const saveWarningText = (reason, mirrored) => (mirrored
+  ? "Storage is full, but this device's backup copy has your progress; it comes back the next time the game opens"
+  : "Progress will be lost when this page closes or reloads") + (reason ? " (" + reason + ")." : ".");
 let warnReason = null;
 const showSaveWarning = (reason) => {
   if (!saveWarning) return;
