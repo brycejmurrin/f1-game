@@ -757,6 +757,7 @@
     "// GLB loader (js/render/shared/gltf.js) via tools/gfx/gltf-selftest.mjs: green on the shipped loader, red on a copy",
     "// with the mirrored-node winding swap removed (run by nothing before 2026-11-10). Node only, ~0.2 s.",
     "tests/unit/gltf-selftest.test.mjs",
+    "tests/unit/glx-cover-uv-10173.test.mjs",
     "// Round-2: GLX createTexture resets UNPACK flags and frees the texture when texImage2D throws (mock).",
     "tests/unit/glx-failure-paths.test.mjs",
     "// #7045: pick-tests routes glx-fallback.spec.js for js/render/glx/** and renderer-boot.js; the spec stays selectable.",

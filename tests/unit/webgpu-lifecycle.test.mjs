@@ -2800,7 +2800,7 @@ test("WGX post parity: SSAO normal, haze plume space, bloom order, mirror tone c
   assert.deepEqual(bareDpdy, [], "every dpdy in the post chain is negated (y-down window coords)");
   // 2. The plume anchor (dirtFx.yz) is uploaded GL-space (y-up): test + scroll
   //    in GL uv, the warp's y flipped back to texture space.
-  assert.match(glsl, /vec2 hd = \(vUV - uHazeUV - vec2\(0\.0, 0\.08\)\) \* vec2\(3\.2, 1\.0\);/, "the GLX reference");
+  assert.match(glsl, /vec2 hd = \(vLogUV - uHazeUV - vec2\(0\.0, 0\.08\)\) \* vec2\(3\.2, 1\.0\);/, "the GLX reference");
   assert.match(post, /let gUV = vec2<f32>\(in\.uv\.x, 1\.0 - in\.uv\.y\);\s*let hd = \(gUV - U\.dirtFx\.yz - vec2<f32>\(0\.0, 0\.08\)\) \* vec2<f32>\(3\.2, 1\.0\);/);
   assert.match(post, /let hp = gUV\.y \* 90\.0 - U\.fx\.z \* 11\.0;/);
   assert.match(post, /sceneUV = in\.uv \+ vec2<f32>\(hw\.x, -hw\.y\);/, "the shimmer rises");
