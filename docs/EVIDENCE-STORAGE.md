@@ -126,7 +126,7 @@ for these three assets:
 - A `.tar.gz` archive containing `manifest.json` and the capture under `files/`.
 - A separate manifest with the source SHA, branch, dirty status, tracked-diff hash,
   bundle timestamp and SHA-256/size of each bundled file.
-- A `.sha256` file covering the archive and manifest.
+- A `.sha256` file covering the archive, manifest and any optional direct-image assets.
 
 Copy the release or asset links into the relevant PR or document. A dirty capture
 is explicitly marked; its source SHA alone does not reproduce uncommitted changes.
@@ -149,12 +149,17 @@ where published assets cannot be appended or replaced.
 
 ### When local publication is blocked
 
-Keep the complete prepared receipt directory: archive, manifest, checksum file
-and any selected image assets. The retry command resolves assets relative to
-`receipt.json`; copying only that file is insufficient. Verify the checksum file
-before and after an authorized transfer, then use the same `--receipt ...
---publish` command on a host with this checkout and working authenticated `gh`
-access. Keep captures unchanged when retrying delivery.
+Transfer the complete prepared receipt directory containing `receipt.json`,
+the archive, manifest, checksum file and any selected image assets. Before and
+after an authorized transfer, run `sha256sum -c <archive-name>.tar.gz.sha256`
+from inside that directory. The checksum file verifies the archive, manifest
+and every selected direct-image asset.
+
+The retry publisher resolves assets relative to `receipt.json` and checks each
+asset against the digest recorded there, including the checksum file itself.
+Use the same `--receipt ... --publish` command on the receiving host with this
+checkout and working authenticated `gh` access. Keep captures unchanged when
+retrying delivery.
 
 Record the failing operation and HTTP status without credentials. A metadata
 read on `api.github.com` can fail before any binary upload on
