@@ -604,6 +604,12 @@ function restartTTRecorders() {
   }
 }
 
+// FINAL LAP is the leader's, once per race (#10303 L1): no recall on a recross; never a 1-lap session's start.
+function finalLap(c) {
+  if (lapRec.finalLap || c.lap !== lapsTarget || lapsTarget < 2) return;
+  lapRec.finalLap = 1; raceRadio.callsLastLap() || announce("FINAL LAP", 1.6, "race");   // the radio's call counts
+}
+
 // Finish-dependent effects wait for all motion owners' crossing timestamps.
 // Lap clocks, bests and recorders still update immediately inside updateCar.
 function onCarLineFinish(c, cross) {
@@ -632,7 +638,7 @@ function onIncidentLineCross(c, cross, newS) {
   }
   c._secT0 = 0;
   if (c.isPlayer) { lapRec.sectorIdx = 0; lapRec.sectorStartT = 0; }
-  if (c.isPlayer && c.lap === lapsTarget && lapsTarget > 1 && !raceRadio.callsLastLap()) announce("FINAL LAP", 1.6, "race");
+  finalLap(c);
   if (cross.flagged) {
     // The lap is incident-invalid, so do not publish it as a timed lap. A
     // finish stamp is still authoritative and must reach the other peer; null
@@ -2618,7 +2624,7 @@ async function startRaceBody() {
     // DIVIDES it, and only on the sprint leg of a sprint weekend.
     lapsTarget = SeasonCal.lapsFor(raceLaps, season);
   }
-  applyRaceSettings();
+  applyRaceSettings(); lapRec.finalLap = 0;   // finalLap(): once per race
   rlap("settings");
   // "rain" = storm; "wet" = the DRIZZLE tier — initRainDrops seeds sparse/short/slow
   // streaks per the drizzle* TUNE_DEFS. Gating this on isRaining() made the whole
@@ -5736,7 +5742,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
       c.incidentInvalidLap = true;
       // A cut quali lap is DELETED, not replaced: with no valid lap the sheet
       // gave the player the model's time, which could be pole (endRace).
-      if (c.isPlayer && isQuali()) quali.markDeletedLap(c, qualiNet.hasArmed());
+      if (c.isPlayer && isQuali() && c.lap >= 1) quali.markDeletedLap(c, qualiNet.hasArmed());   // lap 0 is the untimed run-up
       // THE RACE LADDER (FIA 2026 Penalty Guidelines): strikes 1-2 are
       // warnings, the 3rd is the black-and-white flag, the 4th AND EACH
       // ADDITIONAL one is +5 s — no reset, no +10 s step (that was a pre-2026
@@ -5744,9 +5750,9 @@ function updateCarLongitudinal(c, dt, ranked, S) {
       // for free; only the player gets the cues. `cutWarn` is the race's strike
       // count (HUD dots, coach, agentview); `cuts` stays the LIFETIME total the
       // career `clean` objective and the archive read (js/career/career.js).
-      // Time trial and qualifying have no classification to price, so their
-      // count simply cycles (docs/BUGS.md B2 / defect ledger).
-      const priced = !isTimeTrial() && !isQuali();
+      // Time trial, practice and qualifying have no classification to price, so their
+      // count simply cycles (docs/BUGS.md B2 / defect ledger; practice #10303).
+      const priced = !isPractice() && !isQuali();   // isPractice() covers time trial
       c.cutWarn = (c.cutWarn | 0) + 1;
       const strikes = SportingRegs.TRACK_LIMITS_STRIKES;
       if (!priced) {
@@ -6453,8 +6459,7 @@ function updateCarAdvance(c, dt, ranked, S) {
     if (c.isPlayer && isTimeTrial() && pits.held(c)) c.incidentInvalidLap = true;
     c._secT0 = 0;   // …and the FIELD's S1 reference, or it measures across the reset
     if (c.isPlayer) { lapRec.sectorIdx = 0; lapRec.sectorStartT = 0; }
-    // Never on a 1-lap session: that crossing is the START crossing, and a qualifying flying lap is not a final lap.
-    if (c.isPlayer && c.lap === lapsTarget && lapsTarget > 1 && !raceRadio.callsLastLap()) announce("FINAL LAP", 1.6, "race");
+    finalLap(c);
     onCarLineFinish(c, lineCross);
   } else if (lineCross && lineCross.direction < 0) {
     // Backward over the line: give the lap back and put the clock where it was,

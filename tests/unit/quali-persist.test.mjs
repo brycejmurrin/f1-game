@@ -943,6 +943,20 @@ test("quali rows keep their DOM skeleton (pin for the shared row builder)", () =
   ]);
 });
 
+test("a cut on the run-up lap (lap 0) deletes nothing: qualiCut stays false (#10303 Q2)", () => {
+  const { q, G, ctx } = loadQuali({ season: { round: 0, seed: 3 } });
+  ctx.SeasonCal = { drawRound: (s) => s.round };
+  for (const friend of [false, true]) {
+    const runUp = { ...G.cars[0], lap: 0, qualiCut: false };
+    q.markDeletedLap(runUp, friend);
+    assert.equal(runUp.qualiCut, false, "the untimed run-up must not latch NO TIME (friend=" + friend + ")");
+    assert.equal(q.hasDeletedLap(runUp, friend), false, "…nor leave a pending deletion for the next lap");
+  }
+  const flying = { ...G.cars[0], lap: 1, qualiCut: false };
+  q.markDeletedLap(flying, true);
+  assert.equal(flying.qualiCut, true, "a cut on the flying lap still deletes it in a friend room");
+});
+
 test("#10309 Q4: times equal at 3 dp order the same on every sheet, whatever the sub-ms noise or car order", () => {
   const order = (cars, a, b) => {
     const { q } = loadQuali({ season: { round: 0 }, cars });
