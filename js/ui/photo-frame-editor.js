@@ -9,7 +9,6 @@
  * unit-tested (tests/unit/photo-frame-editor.test.mjs). */
 const PhotoFrameEditor = (function () {
   const SLOTS = ["landscape", "portrait"];
-  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const fix = (f) => PhotoStudio.clampFrame(f);
 
   // ── Pure maths. A frame f on a cw x ch box, image aspect ar (w / h). ──
@@ -19,7 +18,7 @@ const PhotoFrameEditor = (function () {
     return { W, H, left: (cw - W) * f.x, top: (ch - H) * f.y };
   }
   // Offset back to a position fraction; an axis with no overflow keeps its value (any value covers).
-  const frac = (offset, room, keep) => (room < -1e-6 ? clamp(offset / room, 0, 1) : keep);
+  const frac = (offset, room, keep) => (room < -1e-6 ? M4.clamp(offset / room, 0, 1) : keep);
   // Move the image by dx, dy screen px (a drag moves it with the finger).
   function pan(f, dx, dy, cw, ch, ar) {
     const b = box(f, cw, ch, ar);
@@ -27,7 +26,7 @@ const PhotoFrameEditor = (function () {
   }
   // Zoom to `zoom`, keeping the image point under (px, py) under it.
   function zoomAt(f, zoom, px, py, cw, ch, ar) {
-    zoom = clamp(zoom, 1, PhotoStudio.ZOOM_MAX);
+    zoom = M4.clamp(zoom, 1, PhotoStudio.ZOOM_MAX);
     const b = box(f, cw, ch, ar), u = (px - b.left) / b.W, v = (py - b.top) / b.H, n = box({ ...f, zoom }, cw, ch, ar);
     return fix({ x: frac(px - u * n.W, cw - n.W, f.x), y: frac(py - v * n.H, ch - n.H, f.y), zoom });
   }
@@ -73,7 +72,7 @@ const PhotoFrameEditor = (function () {
 
   // ── The dialog. ──
   let live = null;
-  function el(tag, text, attrs) {
+  function el(tag, attrs, text) {   // (tag, attrs, text): no string second argument, which class-usage reads as a class
     const n = document.createElement(tag);
     if (text) n.textContent = text;
     for (const k in attrs || {}) n.setAttribute(k, attrs[k]);
@@ -85,20 +84,20 @@ const PhotoFrameEditor = (function () {
     const P = PhotoStudio;
     if (!P.background()) return false;
     const s = session(P), opener = opts.opener || null;
-    const dlg = el("dialog", "", { id: "photo-frame-editor", "aria-labelledby": "pfe-title", "aria-describedby": "pfe-help", "data-esc-close": "pfe-cancel" });
-    const stage = el("div", "", { id: "pfe-stage", tabindex: "0", role: "group", "data-nav": "own",
+    const dlg = el("dialog", { id: "photo-frame-editor", "aria-labelledby": "pfe-title", "aria-describedby": "pfe-help", "data-esc-close": "pfe-cancel" });
+    const stage = el("div", { id: "pfe-stage", tabindex: "0", role: "group", "data-nav": "own",
       "aria-roledescription": "framing area", "aria-label": "Background photo. Arrow keys move it; plus and minus zoom; Enter goes to Done." });
-    const bar = el("div", "", { id: "pfe-bar" }), head = el("div", "", { id: "pfe-head" });
-    const title = el("h2", "ADJUST BACKGROUND", { id: "pfe-title" }), slotTag = el("span", "", { id: "pfe-slot", "aria-live": "polite" });
-    const help = el("p", "Drag to move · pinch or scroll to zoom · arrows move, + and − zoom.", { id: "pfe-help" });
-    const zoomLabel = el("label", "ZOOM", { for: "pfe-zoom" });
-    const slider = el("input", "", { id: "pfe-zoom", type: "range", min: "100", max: String(P.ZOOM_MAX * 100), step: "5" });
+    const bar = el("div", { id: "pfe-bar" }), head = el("div", { id: "pfe-head" });
+    const title = el("h2", { id: "pfe-title" }, "ADJUST BACKGROUND"), slotTag = el("span", { id: "pfe-slot", "aria-live": "polite" });
+    const help = el("p", { id: "pfe-help" }, "Drag to move · pinch or scroll to zoom · arrows move, + and − zoom.");
+    const zoomLabel = el("label", { for: "pfe-zoom" }, "ZOOM");
+    const slider = el("input", { id: "pfe-zoom", type: "range", min: "100", max: String(P.ZOOM_MAX * 100), step: "5" });
     zoomLabel.appendChild(slider);
-    const btn = (id, label, fn) => { const b = el("button", label, { id, type: "button" }); b.addEventListener("click", fn); return b; };
+    const btn = (id, label, fn) => { const b = el("button", { id, type: "button" }, label); b.addEventListener("click", fn); return b; };
     const reset = btn("pfe-reset", "RESET", () => paint(s.reset()));
     const cancel = btn("pfe-cancel", "CANCEL", () => close("cancel"));
     const done = btn("pfe-done", "DONE", () => { if (s.done()) close("done"); else help.textContent = "The framing could not be saved. Device storage may be full; CANCEL keeps the last saved framing."; });
-    const actions = el("div", "", { id: "pfe-actions" }); actions.append(reset, cancel, done);
+    const actions = el("div", { id: "pfe-actions" }); actions.append(reset, cancel, done);
     head.append(title, slotTag); bar.append(head, help, zoomLabel, actions); dlg.append(stage, bar);
 
     const dims = () => [window.innerWidth || 1, window.innerHeight || 1];

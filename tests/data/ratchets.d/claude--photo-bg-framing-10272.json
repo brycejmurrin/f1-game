@@ -5,7 +5,9 @@
     }
   },
   "tree": {
-    "eagerCodeBytes": 3595,
+    "assertPins": 1,
+    "assertPinsAll": 1,
+    "eagerCodeBytes": 3546,
     "typeofGuards": 1
   }
 }

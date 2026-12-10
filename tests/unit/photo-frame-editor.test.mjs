@@ -13,6 +13,7 @@ import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
 
 const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 const STUDIO = read("js/ui/photo-studio.js").replace(/^const PhotoStudio/m, "var PhotoStudio");
@@ -34,6 +35,7 @@ function boot({ w = 852, h = 393, storage = [], aspect = 4 / 3, failDecode = fal
     localStorage: makeStorage(store),
     GameStore: { store: { rawSet: (k, v) => { store.set(k, String(v)); return true; }, rawDel: (k) => { store.delete(k); return true; } } },
     Log: { info() {}, warn() {} } });
+  withM4(ctx);   // the real js/core/mat4.js: M4.clamp
   vm.runInContext(STUDIO, ctx, { filename: absSrc("js/ui/photo-studio.js") });
   vm.runInContext(EDITOR, ctx, { filename: absSrc("js/ui/photo-frame-editor.js") });
   const resize = (nw, nh) => { win.innerWidth = nw; win.innerHeight = nh; for (const fn of winEvents.get("resize") || []) fn({ type: "resize" }); };

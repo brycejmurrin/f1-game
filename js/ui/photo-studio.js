@@ -47,7 +47,6 @@ const PhotoStudio = (function () {
   // so every x, y in [0, 1] keeps a zoom >= 1 image covering the screen; zoom is relative to `cover` (1 to 4).
   const FRAME_KEYS = { landscape: "apex26.photoBackgroundFrame", portrait: "apex26.photoBackgroundPortraitFrame" };
   const ZOOM_MAX = 4, DEFAULT_FRAME = Object.freeze({ x: 0.5, y: 0.5, zoom: 1 });
-  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   // A read is strict: missing, malformed or out-of-range text is the default frame.
   function parseFrame(text) {
     const m = /^(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec(String(text || "")), v = m ? [+m[1], +m[2], +m[3]] : [];
@@ -56,7 +55,7 @@ const PhotoStudio = (function () {
   }
   // A gesture write clamps instead: a pan past the edge stops at it.
   function clampFrame(f) {
-    const n = (k, d, hi) => clamp(Number.isFinite(f && f[k]) ? f[k] : d, d === 1 ? 1 : 0, hi);
+    const n = (k, d, hi) => M4.clamp(Number.isFinite(f && f[k]) ? f[k] : d, d === 1 ? 1 : 0, hi);
     return { x: n("x", 0.5, 1), y: n("y", 0.5, 1), zoom: n("zoom", 1, ZOOM_MAX) };
   }
   const isDefaultFrame = (f) => Math.abs(f.x - 0.5) < 5e-5 && Math.abs(f.y - 0.5) < 5e-5 && Math.abs(f.zoom - 1) < 5e-5;
