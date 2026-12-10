@@ -8,12 +8,13 @@
 // of the prose. So the rules are asserted here, against the real CLIs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import { selectionReceipt } from "../../tools/ci/pick-tests.mjs";
+import { parseRunGroupArgs, runGroup } from "../../tools/ci/run-group.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
@@ -503,4 +504,44 @@ test("verify-change --fast on an empty diff is nothing-ran (exit 2), and the run
   assert.equal(typeof out.selection, "string");
   assert.deepEqual(out.batches, []);
   assert.equal(r.status, 2);
+});
+
+// ── #10270 member 3: the sweeps shards keep the per-file verdict ─────────────
+test("#10270: run-group --files reds a process.exit(0)-mid-run file and a zero-test file; a clean slice passes", () => {
+  const cwd = mkTmpDir("apex-run-group-files-");
+  try {
+    const put = (f, body) => fs.writeFileSync(path.join(cwd, f), `import { test } from "node:test";\n${body}\n`);
+    put("good.test.mjs", 'test("one", () => {});\ntest("two", () => {});');
+    put("exit-mid.test.mjs", 'test("first", () => { setTimeout(() => process.exit(0), 0); });\ntest("never runs", async () => { await new Promise((r) => setTimeout(r, 200)); throw new Error("red"); });');
+    put("zero.test.mjs", "// registers no test");
+    const doc = { isolatedFiles: [], groups: { "test:fixture": { kind: "node", flags: ["--test-concurrency=1"], files: ["good.test.mjs", "exit-mid.test.mjs", "zero.test.mjs"] } } };
+    const execute = (cmd, args, opts) => spawnSync(cmd, args, { ...opts, stdio: "pipe" });
+    const logs = [];
+    const realErr = console.error; console.error = (m) => logs.push(String(m));
+    const go = (only) => runGroup("test:fixture", { doc, cwd, env: cleanEnv(), announce() {}, execute, only });
+    try {
+      assert.equal(go(["good.test.mjs"]), 0, logs.join("\n"));
+      assert.equal(go(["good.test.mjs", "exit-mid.test.mjs"]), 1, "a file that exits 0 mid-run is red");
+      assert.equal(go(["zero.test.mjs"]), 1, "a file with no test is red");
+      assert.equal(go([]), 0, "an empty slice is SKIPPED, not whole-repo discovery");
+    } finally { console.error = realErr; }
+    assert.deepEqual(logs.filter((l) => l.startsWith("FAIL ")).map((l) => l.split(":")[0]), ["FAIL exit-mid.test.mjs", "FAIL zero.test.mjs"]);
+    assert.throws(() => go(["elsewhere.test.mjs"]), /outside test:fixture/);
+    assert.deepEqual(parseRunGroupArgs(["test:sweeps", "--test-timeout=900000", "--files=a.mjs,b.mjs"]),
+      { script: "test:sweeps", skipTf: false, only: ["a.mjs", "b.mjs"], extraArgs: ["--test-timeout=900000"] });
+    assert.deepEqual(parseRunGroupArgs(["test:sweeps", "--files="]).only, []);
+    assert.deepEqual(parseRunGroupArgs(["test:sweeps"]), { script: "test:sweeps", skipTf: false, extraArgs: [] }, "no --files: no only key");
+  } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
+});
+
+test("#10270: no step in ci.yml's sweeps job runs a bare node --test", () => {
+  const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
+  const start = ci.indexOf("\n  sweeps:\n"), end = ci.indexOf("\n  sweeps-roll-up:\n");
+  assert.ok(start > 0 && end > start, "the sweeps job is where this test looks for it");
+  const job = ci.slice(start, end).split("\n");
+  const code = job.filter((l) => !/^\s*(#|\/\/)/.test(l));
+  assert.deepEqual(code.filter((l) => /\bnode\s+--test\b/.test(l)), [], "route sweeps through run-group (the per-file verdict)");
+  const runners = code.filter((l) => l.includes("run-group.mjs test:sweeps")).map((l) => l.trim());
+  assert.equal(runners.length, 2, "the shard script and the targeted step both use run-group");
+  assert.deepEqual(runners.map((l) => l.includes("--files=")), [true, true]);
 });
