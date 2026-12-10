@@ -925,19 +925,21 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
   lap a fresh wet would reach it and the lap this one is gone. `tools/check/ai-strategy-census.mjs` runs
   full races and reports stops, reasons, re-cuts and strategies.
 - **Mistakes, under pressure most of all** (`AiDrive.mistakeChance`). Once per
-  braking point a car may miss it: base 0.4% × (1 + 2 × pressure) × (1.3 −
-  consistency) × `err`, pressure being the share of the last six seconds spent
-  with a car within 0.6 s behind and `err` the difficulty-ladder rate scale
-  (`PhysicsConsts.DIFF[d].err`). A metronome unpressured errs once in ~80 laps
-  on HARD, a rookie under sustained pressure once in ~10. The error is a LATE
+  braking point a car may miss it: `MISTAKE_BASE` (≈ 2.27%) × (1 + 2 ×
+  pressure) × (1.3 − consistency) × `err`, pressure being the share of the last
+  six seconds spent with a car within 0.6 s behind and `err` the
+  difficulty-ladder rate scale (`PhysicsConsts.DIFF[d].err`). On HARD a
+  metronome unpressured errs ≈ 0.68% a zone (once in ~15 laps), a rookie under
+  sustained pressure ≈ 5.4% a zone (once in ~2). The error is a LATE
   phase (1.2 s: brakes 5% later, runs most of the way to the outside edge,
   fronts locked for the render) then a GATHER phase (1.8 s at 85% pace) —
   half a second to a second and a half lost, never while alongside another
   car, and rolled from a hash of the seed, grid slot, lap and braking point,
   never from the seeded stream. This is rFactor 2's Composure-scheduled "bad
   driving zones" and AMS2's forced-mistake channel; F1 22's two or three
-  lock-ups a race was what players called too many, so HARD's rate — the one
-  this reasoning was written for — is unchanged (`err: 1.0`).
+  lock-ups a race was what players called too many; the reasoning was written
+  for the old 0.4% base, which `MISTAKE_BASE` replaced (see the re-measure
+  below).
   2026-09-22, by request: at the shipped (pre-`err`) rate every level read the
   same, and `tools/check/ai-field.mjs` measured under one mistake for the
   WHOLE FIELD over a default 3-lap race — invisible even on EASY, where a
@@ -965,8 +967,10 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
   3-lap race at HARD on Monza, more where there are more braking zones (the
   roll is per braking zone: Monaco 33 with lap 1 included). The ladder's order
   (easy ≥ normal ≥ hard) still holds. A rolled mistake cost the car 0–0.12 s on
-  that lap in those runs, so the player does not see one. Which commit moved
-  the rate was not traced.
+  that lap in those runs, so the player does not see one. The rate moved in
+  `a727d0346c` (2026-11-10, W26 row 2): `err` was applied once instead of
+  twice and the base became `MISTAKE_BASE` = 0.004 × (1 + 7 × 0.8/1.2) ≈
+  0.02267, the old NORMAL base, which raised HARD's base ~5.7× from 0.004.
 
   At n=5 the "mistakes" count per run is a small integer (0–4), so the MEDIAN
   is too coarse to resolve a shift reliably at that sample: EASY at 5 runs

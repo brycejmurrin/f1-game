@@ -722,7 +722,7 @@ var RaceRadio = (function () {
           return true;
         }
         case "out":
-          offer({ id: "retire", ch: "tv", tier: 3, key: "tv.retire", vars: { a: S(a), why: RadioLines.why("mechanical") }, ttl: 12 });
+          offer({ id: "retire", ch: "tv", tier: 3, key: "tv.retire", vars: { a: S(a), why: RadioLines.why(outWhy(a)) }, ttl: 12 });
           return true;
         case "fastest":
           if (!(h.dur > 0)) return false;
@@ -782,6 +782,10 @@ var RaceRadio = (function () {
     };
   }
 
-  return Object.freeze({ create, durFor });
+  /** A replayed retirement's cause code: the car's planned dnfWhy when the race set one (real-race.js
+   *  parks a scripted DNF as "mechanical" when driven), else "mechanical" — one cause in both modes (#10507). */
+  function outWhy(c) { return (c && c.dnfWhy) || "mechanical"; }
+
+  return Object.freeze({ create, durFor, outWhy });
 })();
 Object.freeze(RaceRadio);
