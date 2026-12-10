@@ -157,6 +157,37 @@ export function blockTexts(raw) {
   return j == null ? [String(raw)] : (Array.isArray(j) ? j : j.comments || j.data || []).map((c) => (typeof c === "string" ? c : c.body || ""));
 }
 
+/** #10511 H5-1: the logins whose Board comments may carry a routing ```orchestrator block. Every agent and Bryce post
+ *  as the repo owner (lib/provenance.mjs OWNER; #1780 read 2026-12-10: all 8 blocks on the last page). */
+export const BOARD_LOGINS = Object.freeze(["brycejmurrin"]);
+/** Is a Board comment's author trusted to route? An unknown author (a saved file of bare bodies) is the caller's own
+ *  input: trusted. Pure. */
+export const trustedAuthor = (login, logins = BOARD_LOGINS) => !login || logins.includes(String(login));
+
+/** #10511 H5-1: the blocks a router may follow. Drops every block of a comment whose `authors[i]` is not a trusted
+ *  login and every block with a problem (a malformed or unparsable record), so one forged or broken comment never
+ *  steers or stalls routing; each drop is a `skipped` line. `authors` parallels `texts` (null: all trusted). Pure. */
+export function routableBlocks(texts, { authors = null, roles = null, logins = BOARD_LOGINS } = {}) {
+  const items = [].concat(texts || []), skipped = [], kept = [];
+  for (let i = 0; i < items.length; i++) {
+    const text = String(items[i] || "").replace(/\r\n/g, "\n");
+    const fences = [...text.matchAll(/^[ \t]*```orchestrator[ \t]*$/gm)].length;
+    if (!fences) continue;
+    const who = authors?.[i];
+    if (!trustedAuthor(who, logins)) { skipped.push(`comment ${i}: ${fences} block(s) by @${who}, not a Board login (${logins.join(", ")})`); continue; }
+    const { blocks, problems } = parseOrchestratorBlocks([text], roles);
+    if (blocks.length < fences) skipped.push(`comment ${i}: ${fences - blocks.length} unterminated \`\`\`orchestrator fence(s)`);
+    for (const b of blocks) {
+      const own = problems.filter((p) => p.startsWith(`block ${b.index}:`)).map((p) => p.slice(p.indexOf(":") + 2));
+      if (!b.session || !b.account || b.envRole !== "orchestrator") own.push("not a complete orchestrator record (session, account, env-role: orchestrator)");
+      if (!Number.isFinite(Date.parse(b.at)) && !own.some((p) => p.startsWith("at ") || p === "missing at:")) own.push(`at "${b.at}" is not a timestamp`);
+      if (own.length) skipped.push(`comment ${i}: block ${b.session || "?"} skipped: ${own.join("; ")}`);
+      else kept.push({ ...b, index: kept.length });
+    }
+  }
+  return { blocks: kept, skipped };
+}
+
 /** The newest block: the latest `at`, ties to the later one in the texts. Pure. */
 export function newestBlock(blocks) {
   let best = null;

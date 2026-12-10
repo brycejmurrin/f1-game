@@ -32,7 +32,7 @@ import { ghExec } from "../lib/gh-cli.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseOrchestratorBlocks, newestBlock, isArchived } from "./lib/roles.mjs";
+import { parseOrchestratorBlocks, newestBlock, isArchived, trustedAuthor } from "./lib/roles.mjs";
 import { sessionsFrom } from "./child-health.mjs";
 import { BUS_DESTINATION, busActorKey, matchesBusDestination } from "./lib/bus-routing.mjs";
 
@@ -82,10 +82,12 @@ export function parseNeeds(body) {
 /** The text of the last ```orchestrator fence in a body. Pure. */
 const newestBlockText = (body) => [...String(body || "").matchAll(/```orchestrator[ \t]*\n([\s\S]*?)```/g)].pop()?.[1] || "";
 
-/** The comment carrying the newest ```orchestrator block, and that block. Pure. */
+/** The comment carrying the newest ```orchestrator block, and that block; a comment by a non-Board login (#10511 H5-1)
+ *  is never one. Pure. */
 export function newestRotation(comments) {
   let best = null;
   for (const c of comments || []) {
+    if (!trustedAuthor(c?.user?.login)) continue;
     const { blocks } = parseOrchestratorBlocks([String(c?.body || "")]);
     const b = newestBlock(blocks);
     if (b && (!best || (Date.parse(b.at) || 0) >= (Date.parse(best.block.at) || 0))) best = { comment: c, block: b };
