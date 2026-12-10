@@ -940,3 +940,22 @@ test('syncDeps queries each dep row controls once, not per input (#7756)', () =>
   vm.runInContext(src + '\nfor (let n = 0; n < 20; n++) syncDeps();', c, { filename: absSrc('js/garage/setup-sheet.js') });
   assert.equal(queries, 1); assert.equal(btn.disabled, true);
 });
+
+const draftState = h => { const [creating, dirty, teamId] = h.ui.livDraft(); return { creating, dirty, teamId }; };
+test('SAVE & FIT and CANCEL clear the whole livery draft: no dirty flag or team id outlives the editor (#10168 G3)', () => {
+  for (const exit of ['save', 'cancel']) {
+    const h = dirtyExitFixture('menu');
+    h.G.saveAndFitLivery = () => ({ ok: true });
+    assert.deepEqual(draftState(h), { creating: false, dirty: false, teamId: null }, 'no draft before create');
+    h.createDraft();
+    const open = draftState(h);
+    assert.equal(open.creating, true); assert.equal(open.dirty, true, exit + ': the edit marks the draft dirty');
+    assert.ok(open.teamId, 'a draft belongs to its team');
+    const opts = h.dom.byId('cs-options');
+    if (exit === 'save') opts.querySelector('.cs-liv-ed-save').onclick();
+    else { const cancel = opts.querySelector('.cs-liv-ed-cancel'); cancel.onclick(); cancel.onclick(); }   // dirty CANCEL arms, then confirms
+    assert.deepEqual(draftState(h), { creating: false, dirty: false, teamId: null }, exit + ' clears every draft flag');
+    h.createDraft(false);
+    assert.equal(draftState(h).dirty, false, exit + ': a new create starts clean');
+  }
+});
