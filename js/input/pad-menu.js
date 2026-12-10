@@ -149,18 +149,10 @@ const InputPadMenu = (function () {
       const ty = t === "INPUT" ? String(el.type || "text").toLowerCase() : "";
       if (t === "SELECT") {
         const opts = el.options || [];
-        const n = opts.length;
         const d = dir === "right" ? 1 : -1;
-        let j = el.selectedIndex;
-        // Match the row chevrons: wrap and skip sentinels such as CUSTOM,
-        // which describe a slider-made state but are deliberately unpickable.
-        // Assigning selectedIndex directly does not honour `option.disabled`.
-        for (let seen = 0; seen < n; seen++) {
-          const k = j + d;
-          j = ((k % n) + n) % n;
-          if (!opts[j].disabled) break;
-        }
-        if (n && j !== el.selectedIndex && !opts[j].disabled) {
+        // Wrap the native option indices, skipping disabled sentinels such as CUSTOM.
+        const j = Dom.nextEnabledIndex(opts, el.selectedIndex, d, true);
+        if (j >= 0 && j !== el.selectedIndex) {
           el.selectedIndex = j;
           el.dispatchEvent(new Ev("input", { bubbles: true }));
           el.dispatchEvent(new Ev("change", { bubbles: true }));

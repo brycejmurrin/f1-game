@@ -237,6 +237,19 @@ const Dom = (function () {
     return null;
   }
 
+  // Scan the caller's option collection from its current index. A full lap
+  // can return the current enabled index; -1 means the scan found none.
+  function nextEnabledIndex(options, at, step, wrap) {
+    const n = options.length;
+    for (let seen = 0; seen < n; seen++) {
+      const next = at + step;
+      if (!wrap && (next < 0 || next >= n)) break;
+      at = wrap ? ((next % n) + n) % n : next;
+      if (!options[at].disabled) return at;
+    }
+    return -1;
+  }
+
   // ARM-TO-CONFIRM, one home (#9576 m1, #6454 row 8). armConfirm is G.armConfirm's
   // stateless idiom: the first press arms in place (label swap, .armed, the armed
   // state in an aria-label name), the second runs `action` and returns true. No
@@ -308,6 +321,6 @@ const Dom = (function () {
     return b;
   }
 
-  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, overlapLength, isDesktop, safeInsets, FOCUSABLE, oneOf, paintPressed, rovingStep, armConfirm, armSlot, skipButton };
+  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, overlapLength, isDesktop, safeInsets, FOCUSABLE, oneOf, paintPressed, rovingStep, nextEnabledIndex, armConfirm, armSlot, skipButton };
 })();
 Object.freeze(Dom);

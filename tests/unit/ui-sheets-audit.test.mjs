@@ -34,6 +34,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { cssRules, decl, ruleFor } from "../helpers/css-rules.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
@@ -1124,6 +1125,7 @@ test("SettingRow wrap:false clamps the LAPS chevrons at the ends", () => {
   const sb = { document: dom.document };
   sb.window = sb;
   const ctx = vm.createContext(sb);
+  loadDom(ctx);
   vm.runInContext(src("js/ui/setting-row.js"), ctx, { filename: absSrc("js/ui/setting-row.js") });
   const SettingRow = vm.runInContext("SettingRow", ctx);
   const built = SettingRow.build("rs-laps", "LAPS");
