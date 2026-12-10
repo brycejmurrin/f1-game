@@ -755,6 +755,14 @@ Electron desktop packaging: stage the Pages allow-list into a site folder the sh
 | **desktop/stage-files.mjs** | Shared allow-list of runtime files/dirs staged for Pages and Electron packaging. | check-changes |
 | **desktop/stage.mjs** | Stage the deployable site folder (Pages / Electron) from the shared allow-list; optional content-hash stamp. | check-changes |
 
+### `tools/android/`
+
+The Fire TV APK wrapper (apps/firetv/): the TV-contract check android-tv.yml runs before Gradle.
+
+| Tool | Does | Suggested skill |
+|---|---|---|
+| **android/check-firetv.mjs** | Check the Fire TV wrapper (apps/firetv/): LEANBACK launcher, 320x180 banner, no touchscreen, landscape, live URL. | check-changes |
+
 ### `tools/hooks/`
 
 Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-only Bash, the surveyor's and the reviewer's write scopes.

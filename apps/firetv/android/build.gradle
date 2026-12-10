@@ -1,0 +1,25 @@
+// Top-level build file. AGP 9.4.1 = the version @capacitor/android 9.1.1 builds with
+// (node_modules/@capacitor/android/capacitor/build.gradle) and the Capacitor 9.1.1 android template.
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:9.4.1'
+    }
+}
+
+apply from: "variables.gradle"
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+task clean(type: Delete) {
+    delete rootProject.buildDir
+}

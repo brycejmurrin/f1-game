@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Apex 26 — offline</title>
+<style>
+  html,body{margin:0;height:100%;background:#0c0c14;color:#e8e8f0;font:24px/1.4 system-ui,sans-serif}
+  main{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;text-align:center;padding:0 10%}
+  button{margin-top:1.2em;font:inherit;padding:.5em 1.6em;border:2px solid #e10600;border-radius:8px;background:#1a1a26;color:inherit}
+  button:focus{outline:4px solid #fff;outline-offset:4px}
+</style>
+<main>
+  <h1>Apex 26 needs the internet</h1>
+  <p>This Fire TV app loads the game from brycejmurrin.github.io. Check the TV's network, then try again.</p>
+  <button id="retry" autofocus>Try again</button>
+</main>
+<script>
+  document.getElementById("retry").addEventListener("click", function () {
+    location.replace("https://brycejmurrin.github.io/f1-game/");
+  });
+</script>
