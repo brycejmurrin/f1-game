@@ -225,7 +225,7 @@ test('A/B selectors derive scene metadata and isolate individual lens effects',(
 
 // #7228: tools/shot argv handling (no Chromium)
 
-const run = (tool, args) => spawnSync(process.execPath, [path.join(ROOT, "tools/shot", tool), ...args], { cwd: ROOT, encoding: "utf8", timeout: 60000 });
+const run = (tool, args, env) => spawnSync(process.execPath, [path.join(ROOT, "tools/shot", tool), ...args], { cwd: ROOT, encoding: "utf8", timeout: 60000, env });
 
 test("shot.mjs reads --name=value like --name value", () => {
   const eq = parseShotArgv(["monza", "0.1", "--weather=wet", "--tod=dusk", "--az=90", "--team=ferrari", "--wait=30"], ROOT);
@@ -283,6 +283,53 @@ test("shot-survey: --help ignores a bad --designs; bad --count/--fracs throw; --
     const r = run("shot-survey.mjs", ["--tracks=monza,spa", "--preset=quick", `--save-plan=${plan}`, "--dry-run"]);
     assert.equal(r.status, 0, r.stderr);
     assert.ok(fs.existsSync(path.join(tmp, "plan.monza.json")) && fs.existsSync(path.join(tmp, "plan.spa.json")));
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test("shot-survey validates selectors and the effective GPU before writing a dry-run plan", () => {
+  const tmp = mkTmpDir("shot-survey-validation-");
+  try {
+    const out = path.join(tmp, "output");
+    const plan = path.join(tmp, "plan.json");
+    const env = cleanEnv({ APEX_GPU: "", APEX_GL: "", GL: "" });
+    const survey = (args, childEnv = env) => run("shot-survey.mjs", [...args, "--dry-run", "--out", out, "--save-plan", plan], childEnv);
+    for (const [args, message, childEnv] of [
+      [["--track", "missing_circuit"], "unknown track missing_circuit"],
+      [["--track", "custom-12345678"], "unknown track custom-12345678"],
+      [["--track", "monza,spa"], "bad track id monza,spa"],
+      [["--tracks", "monza,,spa"], "bad track id"],
+      [["--tracks="], "--tracks needs a circuit ID list"],
+      [["--track", "monza", "--tracks=spa"], "Pass only one of --track, --tracks or --reports"],
+      [["--track", "monza", "--reports", "findings.json"], "Pass only one of --track, --tracks or --reports"],
+      [["--track", "monza", "--gl", "invalid"], "Unsupported survey GPU: invalid"],
+      [["--track", "monza", "--gl="], "--gl needs a GPU mode"],
+      [["--track", "monza"], "Unsupported survey GPU: invalid", cleanEnv({ APEX_GPU: "invalid" })],
+    ]) {
+      const result = survey(args, childEnv);
+      assert.equal(result.status, 1, result.stderr);
+      assert.equal(result.stdout, "");
+      const diagnostic = result.stderr.split("\n").find((line) => line.startsWith("Error: "));
+      assert.equal(diagnostic?.slice("Error: ".length).trimEnd(), message, result.stderr);
+      assert.deepEqual(fs.readdirSync(tmp), []);
+    }
+    for (const gl of ["swiftshader", "llvmpipe", "hardware", "lavapipe"]) {
+      const result = survey(["--track", "monza", "--preset", "quick", "--gl", gl], cleanEnv({ APEX_GPU: "invalid" }));
+      assert.equal(result.status, 0, result.stderr);
+      const body = JSON.parse(result.stdout);
+      assert.deepEqual(body.tracks, ["monza"]);
+      assert.equal(body.gl, gl);
+      assert.equal(body.shots.length, 4);
+    }
+    assert.ok(fs.existsSync(plan));
+    assert.equal(fs.existsSync(out), false);
+    const inherited = run("shot-survey.mjs", ["--tracks", "monza,spa", "--preset", "quick", "--dry-run"], cleanEnv({ APEX_GPU: "hardware" }));
+    assert.equal(inherited.status, 0, inherited.stderr);
+    const body = JSON.parse(inherited.stdout);
+    assert.deepEqual(body.tracks, ["monza", "spa"]);
+    assert.equal(body.gl, "hardware");
+    const gallery = run("shot-survey.mjs", ["--reports", "findings.json", "--dry-run"], cleanEnv({ APEX_GPU: "invalid" }));
+    assert.equal(gallery.status, 0, gallery.stderr);
+    assert.equal(JSON.parse(gallery.stdout).browser, false);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
