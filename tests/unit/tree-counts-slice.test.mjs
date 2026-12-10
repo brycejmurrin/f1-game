@@ -4,7 +4,10 @@
 // Run: node --test tests/unit/tree-counts-slice.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { typeofGuardsAt, sourceSliceTestsReport, sourceSliceTests, typeofGuardsReport, typeofGuards } from "../../tools/check/tree-counts.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { typeofGuardsAt, sourceSliceTestsReport, sourceSliceTests, typeofGuardsReport, typeofGuards, waitForTimeoutReport } from "../../tools/check/tree-counts.mjs";
 
 const JS = "js" + "/a.js";
 const NF = "new " + "Function(";
@@ -50,4 +53,24 @@ test("live tree: reducers equal the sum of their rows", () => {
 test("typeofGuardsAt reads a ref", () => {
   const n = typeofGuardsAt("HEAD");
   assert.ok(Number.isFinite(n) && n > 0);
+});
+
+test("waitForTimeoutReport walks nested spec dirs (tests/specs/foundation/*, deep-test-truth Q9 #10409)", () => {
+  const root = fs.mkdtempSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../../artifacts/tmp-wft-"));
+  try {
+    const sleep = "await page." + "waitForTimeout(100);\n";
+    // paths are joined, not literal: docs-integrity reads a literal tests/… path as a pointer at a real file
+    const specs = ["tests", "specs"], nested = [...specs, "foundation"];
+    fs.mkdirSync(path.join(root, ...nested), { recursive: true });
+    fs.mkdirSync(path.join(root, "tests", "helpers"), { recursive: true });
+    fs.writeFileSync(path.join(root, ...specs, "top.spec.js"), sleep);
+    fs.writeFileSync(path.join(root, ...nested, "qatar.js"), sleep + sleep);
+    fs.writeFileSync(path.join(root, ...nested, "notes.md"), sleep);
+    assert.deepEqual(waitForTimeoutReport(root), [
+      { file: [...nested, "qatar.js"].join("/"), count: 2 },
+      { file: [...specs, "top.spec.js"].join("/"), count: 1 },
+    ]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

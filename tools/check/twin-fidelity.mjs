@@ -1,5 +1,7 @@
 /**
- * @doc Prove a VM twin catches what the browser copy catches — by breaking the
+ * @doc Mutation gate: each tests/data/mutants.json row must redden its declared tests (weekly: twin-fidelity-weekly.yml).
+ *
+ * Prove a VM twin catches what the browser copy catches — by breaking the
  * code on purpose and checking the twin notices.
  *
  * THE PROBLEM THIS SOLVES. `tools/ci/twinned-specs.mjs` checks that a spec and
