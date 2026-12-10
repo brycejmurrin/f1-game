@@ -15,7 +15,7 @@ import {
   stuckGreen, retryAttempts, STUCK_GREEN_MIN, RETRY_MAX, isStackPr, strayTrainRefs, broadRetest, RETEST_BROAD,
   readScreen, screenAccept, screenFold, screenMain, soloLane, trainOnlyGate, landRunsInFlight, resnapVerdict, resnapTree, SCREEN_BUDGET_MS,
   baselineText, carTree, shrinkOver, transitionDirectCalls, SHRINK_REGISTRY, TRANSITIONS,
-  STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, selectedLegsStarted, trainInFlight, retestBudget, screenTipSide, planTrain,
+  STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, selectedLegsStarted, trainInFlight, broadAlone, retestBudget, screenTipSide, planTrain,
   UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase, readMemo, MEMO_MAX, TRAIN_OPENED, screenSalt, screenerFiles, SCREENER_ENTRIES, SCREENER_PINS,
   screenVoid, voidWatch, VOID_POLL_MS, mmss,
 } from "../../tools/ci/merge-train.mjs";
@@ -1755,6 +1755,39 @@ test("screenTipSide (merge-train-throughput): the bound's tip side is what the r
     const strict = [];
     retestBudget({ base: f.head, cwd: r.dir, bound: (p, o) => { strict.push(o); return { ms: 1, files: [], how: "" }; }, limitMs: 1 })({ tree: r.g("merge-tree", "--write-tree", f.head, r.h2), kept: 1 });
     assert.deepEqual(strict, [{ newer: null }], "no tip side handed in → every file (strict)");
+  } finally { r.rm(); }
+});
+
+test("#9838 crossing keeps both rename paths in the train's breadth reads", () => {
+  const r = repo();
+  try {
+    const before = "a.txt", after = "staged rename\nfile.txt";
+    r.g("config", "diff.renames", "true");
+    r.g("switch", "-qc", "rename");
+    r.g("mv", before, after);
+    r.g("commit", "-qm", "rename a watched path");
+    const head = r.g("rev-parse", "HEAD");
+    const cars = [{ pr: 1, head, ref: "rename" }];
+    const f = foldCars({ base: r.base, cars, cwd: r.dir });
+    const onto = { head: { sha: f.head }, body: renderManifest({ base: r.base, cars }) };
+    const git = gitIn(r.dir);
+    const tipPaths = screenTipSide({ base: f.head, onto, git });
+    const calls = [];
+    const bound = (paths, { newer }) => {
+      calls.push({ paths, newer });
+      return { ms: paths.includes(before) ? 400_000 : 100_000, files: paths, how: "watched rename source" };
+    };
+    const options = { base: r.base, newer: tipPaths, git, bound, limitMs: 336_000 };
+    const broad = broadAlone({ ...options, newer: [] })(cars[0]);
+    const screened = retestBudget(options)({ tree: r.g("rev-parse", `${f.head}^{tree}`) });
+    const endpoints = [before, after];
+    assert.deepEqual({ tipPaths, calls }, {
+      tipPaths: endpoints,
+      calls: [{ paths: endpoints, newer: [] }, { paths: endpoints, newer: [] }],
+    });
+    assert.equal(broad, true);
+    assert.equal(screened.defer, true);
+    assert.equal(screened.ms, 400_000);
   } finally { r.rm(); }
 });
 

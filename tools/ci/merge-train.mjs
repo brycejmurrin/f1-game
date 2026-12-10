@@ -67,9 +67,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY, isRateLimit, quotaWaiter, REPO } from "./github-api.mjs";
 import { readDeployTip, RED_CONCLUSIONS } from "./lib/deploy-tip.mjs";
-import { runTipGate, tipView } from "./lib/tip-gate.mjs";
+import { runTipGate, tipView, gitReason } from "./lib/tip-gate.mjs";
 import { applyFragments, AUTO_RAISE_METRICS, autoRaiseBlockReason, entry as ratchetEntry, fragmentName, mergeFragment, METRICS } from "../check/ratchets.mjs";
 import { stableStringify } from "../check/merge-hygiene.mjs";
+import { parseNameStatusZ } from "../lib/changed-files.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 /** A train PR's head branch prefix: merge-gate treats only these as trains. */
@@ -361,6 +362,15 @@ export function broadLane({ ready = [], starved = new Set(), broadOf = () => fal
   for (const c of ready) if (starved.has(c.pr) && broadOf(c)) return c;
   return idle && ready.length === 1 && broadOf(ready[0]) ? ready[0] : null;
 }
+
+/** Keep both ends of a move as deletion and addition paths without loading
+ * blobs for rename detection. Raw NUL records preserve literal filenames. */
+export function treeDiffPaths(git, before, after) {
+  const d = git(["diff", "--name-status", "-z", "--no-renames", before, after, "--"]);
+  if (d.status !== 0) return { error: gitReason(d.stderr || d.error?.message) };
+  return { paths: parseNameStatusZ(d.stdout) };
+}
+
 /** Is `car` broad alone on a fold onto `base` (the screen's own retestBudget test with no car aboard)? merge-gate
  *  retestBound over the paths its merge onto `base` changes, tip side `newer` ([]: the car's own breadth; a stacked
  *  train's diff as tip side made four normal cars read broad at 06:53Z, screen job 144879019502). Any doubt
@@ -370,10 +380,10 @@ export function broadAlone({ base, newer = [], git, bound, limitMs }) {
     const m = git(["merge-tree", "--write-tree", "--no-messages", base, car.head]);
     const tree = m.status === 0 ? String(m.stdout || "").split("\n")[0].trim() : "";
     if (!tree) return false;
-    const d = git(["diff", "--name-only", base, tree]);
-    if (d.status !== 0) return false;
+    const d = treeDiffPaths(git, base, tree);
+    if (d.error) return false;
     try {
-      const b = bound(String(d.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean), { newer });
+      const b = bound(d.paths, { newer });
       return !!b && !b.error && Number.isFinite(b.ms) && b.ms > limitMs;
     } catch { return false; }
   };
@@ -1305,9 +1315,8 @@ export function screenTipSide({ base, onto = null, git }) {
   if (!onto) return [];
   const m = trainManifest(onto.body);
   if (!m?.base || String(onto.head?.sha || "").toLowerCase() !== String(base || "").toLowerCase()) return null;
-  const d = git(["diff", "--name-only", m.base, base]);
-  if (d.status !== 0) return null;
-  return [...new Set(String(d.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean))].sort();
+  const d = treeDiffPaths(git, m.base, base);
+  return d.error ? null : d.paths.sort();
 }
 
 /** The screen's retest budget for folds onto `base`: `bound(paths, { newer })` → { ms, files, how } | { error };
@@ -1321,11 +1330,11 @@ export function retestBudget({ base, newer = null, cwd = ROOT, git = gitIn(cwd),
   const tip = Array.isArray(newer) ? [] : newer;
   return ({ tree, kept = 0, lead = false }) => {
     if (!kept && lead) return { ok: true };
-    const d = git(["diff", "--name-only", base, tree]);
-    if (d.status !== 0) return { ok: true };
+    const d = treeDiffPaths(git, base, tree);
+    if (d.error) return { ok: true };
     let b;
     // A throw (an unreadable timings file, say) must not fail the screen job and stop every train (#6692 finding 4).
-    try { b = bound(String(d.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean), { newer: tip }); } catch (e) {
+    try { b = bound(d.paths, { newer: tip }); } catch (e) {
       log(`  (retest bound threw: ${String(e?.message || e).split("\n")[0]}; the car is accepted and the gate's retest row still measures it)`);
       return { ok: true, ms: null };
     }

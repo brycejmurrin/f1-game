@@ -103,7 +103,7 @@ import { AGENT_APP_SLUG, OWNER, byAgent, byOwner, describeActor, labelEvents, ne
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
 import { ciEvidenceKey, landCiEvidence } from "./lib/land-ci-evidence.mjs";
-import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD } from "./merge-train.mjs";
+import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD, treeDiffPaths } from "./merge-train.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 /** The deploy branch's required CI check (ci.yml `ci-verdict`, Bryce 2026-10-15). */
@@ -1030,18 +1030,19 @@ export function newerTipPaths({ cwd, tip, head, ciAt, ciBase = "", gitRun = git 
     if (r.status !== 0) return { error: `git rev-list ${String(tip).slice(0, 8)} since base ${ciBase.slice(0, 8)}: ${(r.stderr || "").trim().split("\n")[0]}` };
     byBase = lines(r);
   }
+  const diffPaths = (before, after) => treeDiffPaths((args) => gitRun(args, cwd), before, after);
   const commits = [...new Set([...lines(list), ...byBase])], newer = new Set();
   for (const c of commits) {
-    const d = gitRun(["diff", "--name-only", `${c}^1`, c], cwd);
-    if (d.status !== 0) return { error: `git diff of tip commit ${c.slice(0, 8)}: ${(d.stderr || "").trim().split("\n")[0]}` };
-    for (const f of lines(d)) newer.add(f);
+    const d = diffPaths(`${c}^1`, c);
+    if (d.error) return { error: `git diff of tip commit ${c.slice(0, 8)}: ${d.error}` };
+    for (const f of d.paths) newer.add(f);
   }
   let pr = [];
   if (commits.length) {
     const mb = gitRun(["merge-base", tip, head], cwd);
-    const d = mb.status === 0 ? gitRun(["diff", "--name-only", mb.stdout.trim(), head], cwd) : mb;
-    if (d.status !== 0) return { error: `the PR's own paths (merge-base..head): ${(d.stderr || "").trim().split("\n")[0]}` };
-    pr = lines(d);
+    const d = mb.status === 0 ? diffPaths(mb.stdout.trim(), head) : { error: gitReason(mb.stderr || mb.error?.message) };
+    if (d.error) return { error: `the PR's own paths (merge-base..head): ${d.error}` };
+    pr = d.paths;
   }
   return { commits, newer: [...newer].sort(), pr, base: recorded ? ciBase : "" };
 }
