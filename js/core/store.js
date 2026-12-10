@@ -373,33 +373,42 @@ const GameStore = (function () {
   }
   const LEGACY_LOCK = /^apex26\.career/;
   const careerKey = (k) => { const f = keyFamily(fullKey(k)); return f ? f.writerLock : LEGACY_LOCK.test(fullKey(k)); };
-  const careerWriter = { state: typeof navigator === "undefined" ? "owned" : "pending", ready: null };
+  const careerWriter = { state: typeof navigator === "undefined" ? "owned" : "pending", ready: null, standalone: false };
   function careerWriteStatus(k) {
     const ok = (k != null && !careerKey(k)) || careerWriter.state === "owned";
     return { ok, durable: false, reason: ok ? null : "writer-" + careerWriter.state };
   }
   const WRITER_WAIT_MS = 1500;
+  function writerAdopt(state) {
+    careerWriter.state = state;
+    // Reads made before lock acquisition cannot arm a new writer. Reload
+    // them after the asynchronous acquisition boundary, while exclusively
+    // owning all participating primary/mirror writers.
+    const keys = new Set(["careerSlot", "career", ...["driver", "myteam"].flatMap(f => [0, 1, 2].map(i => `career.${f}.${i}`))]);
+    for (const key of store._cache.keys()) if (careerKey(key)) keys.add(shortKey(key));
+    for (const key of keys) {
+      store._cache.delete(fullKey(key));
+      store._keyRev.set(fullKey(key), (store._keyRev.get(fullKey(key)) || 0) + 1);
+    }
+    store.rev++;
+    store._notify({ key: null, keys: [...keys], foreign: true, restoredBatch: true, writer: true });
+  }
   function acquireCareerWriter() {
     // Non-browser consumers have no other documents. Browsers without the lock
     // API fail closed, with an explicit status, rather than persisting unlocked.
     if (typeof navigator === "undefined") return Promise.resolve(true);
+    try {   // the Home Screen app (#10317 M1)
+      careerWriter.standalone = !!(navigator.standalone ||
+        (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(display-mode: standalone)").matches));
+    } catch (_) { /* no media queries: a browser tab */ }
     return new Promise((resolve) => {
       let done = false;
+      /** @type {null | (() => void)} */ let retryOnReturn = null;
       const finish = (state) => {
         if (done) return;
-        done = true; careerWriter.state = state;
-        // Reads made before lock acquisition cannot arm a new writer. Reload
-        // them after the asynchronous acquisition boundary, while exclusively
-        // owning all participating primary/mirror writers.
-        const keys = new Set(["careerSlot", "career", ...["driver", "myteam"].flatMap(f => [0, 1, 2].map(i => `career.${f}.${i}`))]);
-        for (const key of store._cache.keys()) if (careerKey(key)) keys.add(shortKey(key));
-        for (const key of keys) {
-          store._cache.delete(fullKey(key));
-          store._keyRev.set(fullKey(key), (store._keyRev.get(fullKey(key)) || 0) + 1);
-        }
-        store.rev++;
-        store._notify({ key: null, keys: [...keys], foreign: true, restoredBatch: true, writer: true });
+        done = true; writerAdopt(state);
         resolve(state === "owned");
+        if (state === "busy" && careerWriter.standalone && retryOnReturn) retryOnReturn();
       };
       try {
         if (!navigator.locks || typeof navigator.locks.request !== "function") { finish("unavailable"); return; }
@@ -407,6 +416,25 @@ const GameStore = (function () {
         // Return a pending promise to retain ownership until the document
         // dies. pagehide must not release it while a mirror commit is live.
         const hold = () => { finish("owned"); return new Promise(() => {}); };
+        // Home Screen app (#10317 M1): the other holder can only be the app's own
+        // previous document. Ask ONCE more when visible; a browser tab never retries.
+        retryOnReturn = () => {
+          if (typeof document === "undefined" || !document.addEventListener) return;
+          const onVisible = () => {
+            if (document.visibilityState !== "visible") return;
+            document.removeEventListener("visibilitychange", onVisible);
+            if (careerWriter.state !== "busy") return;
+            locks.request(name, { mode: "exclusive", ifAvailable: true }, (lock) => {
+              if (!lock || careerWriter.state !== "busy") return undefined;
+              writerAdopt("owned");
+              // The boot restore skipped every career row while busy: run it now we own them.
+              _restoreDone = mirror.settled = false;
+              mirror.ready = mirrorRestore();
+              return new Promise(() => {});
+            }).catch(() => { /* stays busy: reload */ });
+          };
+          document.addEventListener("visibilitychange", onVisible);
+        };
         // An in-app reload can ask before the dying document's lock is gone
         // (the release is asynchronous; WebKit bug 283528 kept it past unload).
         // Queue ONCE, bounded, still "pending": a live second tab holds the
@@ -501,6 +529,7 @@ const GameStore = (function () {
   let _foreignEpoch = 0;
   const _foreignKeys = new Map();
   const _mirrorKnown = new Set();
+  const _commitListeners = new Set();   // a mirror commit covered a quota-refused key (#10317 M3)
   function mirrorEpoch(k) { return _foreignEpoch + ":" + (_foreignKeys.get(k) || 0); }
   function mirrorForeign(key) {
     if (key === null) {
@@ -704,6 +733,7 @@ const GameStore = (function () {
       t.oncomplete = () => {
         if (authoredTotals) { mirror.authoredBytes = authoredTotals.bytes; mirror.authoredKeys = authoredTotals.keys; }
         for (const [k, v] of committed) { if (v === null) _mirrorSeen.delete(k); else _mirrorSeen.set(k, v); }
+        if ([...committed.keys()].some((k) => _writeFails.has(k))) for (const fn of _commitListeners) { try { fn(); } catch (_) { /* a listener cannot stop the flush */ } }
         mirror.flushed += committed.size; res(true);
       };
       t.onerror = t.onabort = (ev) => { mirrorTransactionFailed(db, t.error || (ev && ev.target && ev.target.error)); res(false); };
@@ -859,6 +889,17 @@ const GameStore = (function () {
   store.mirrorPolicy = Object.freeze({ authoredRowBytes: AUTHORED_ROW_BYTES, authoredTotalBytes: AUTHORED_TOTAL_BYTES, authoredKeys: AUTHORED_KEYS,
     includes: (key) => mirrorKey(fullKey(key)), authored: (key) => authoredKey(fullKey(key)), writerLocked: (key) => careerKey(key) });
   store.mirrorFlush = mirrorFlush; // flush the debounced batch now (tests; pagehide)
+  // #10317 M3: true when EVERY quota-refused write is a mirrored key whose refused
+  // value the mirror has committed: the next boot restores it, so nothing is lost.
+  store.refusedMirrored = () => {
+    if (!_writeFails.size) return false;
+    for (const [k, f] of _writeFails) {
+      if (f.lane !== "json" || !mirrorKey(k) || _mirrorPending.has(k)) return false;
+      if (_mirrorSeen.get(k) !== (f.v == null ? "null" : JSON.stringify(f.v))) return false;
+    }
+    return true;
+  };
+  store.onMirrorCommit = (fn) => { _commitListeners.add(fn); return () => _commitListeners.delete(fn); };
   // Inventory includes refused session writes and rows that could not restore to disk.
   // Call after mirror.ready when a destructive operation needs the complete boot inventory.
   store.knownKeys = () => {
