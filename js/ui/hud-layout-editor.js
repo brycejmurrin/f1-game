@@ -30,7 +30,7 @@ const HudLayoutEditor = (() => {
     const profIs = (name) => (hudLive() ? has("hud-prof-" + name) : shownProf() === name);
     const metIs = (name) => {
       if (hudLive()) return has("hud-met-" + name);
-      // Default must match js/game.js (store-registry ratchet); AUTO/FULL mean
+      // Default must match hud.js (store-registry ratchet); AUTO/FULL mean
       // "no forced strip" so fall back to any leftover body.hud-met-* class.
       const want = store ? store.get("hudMetricsLayout", "full") : "full";
       if (want && want !== "auto" && want !== "full") return want === name;

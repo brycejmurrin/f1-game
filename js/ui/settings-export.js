@@ -188,11 +188,11 @@ const SPEC = [
   { k: "xr", lane: "raw", group: "display", def: "0", src: "js/xr/xr-opts.js", oneOf: ["0", "1"] },
   { k: "xrBackend", lane: "raw", group: "display", def: "webgl2", src: "js/xr/xr-opts.js", oneOf: ["webgl2", "webgpu"], deviceBound: true },
   { k: "xrInput", lane: "raw", group: "display", def: "controllers", src: "js/xr/xr-opts.js", oneOf: ["controllers", "existing"] },
-  // HUD (js/game.js)
-  { k: "hudProfile", lane: "json", group: "hud", def: "standard", oneOf: ["minimal", "standard", "broadcast"], src: "js/game.js", search: ["hud", "HUD style", "display", "broadcast minimal"] },
-  { k: "hudMetricsLayout", lane: "json", group: "hud", def: "full", src: "js/game.js", search: ["hud-layout", "HUD readout layout", "display", "timing driver compact"] },
-  { k: "hudMapVis", lane: "json", group: "hud", def: "on", src: "js/game.js", search: ["map", "Track map", "display", "minimap"] },
-  { k: "hudGapsVis", lane: "json", group: "hud", def: "on", src: "js/game.js", search: ["gaps", "Gap readouts", "display", "timing intervals"] },
+  // HUD (hud.js)
+  { k: "hudProfile", lane: "json", group: "hud", def: "standard", oneOf: ["minimal", "standard", "broadcast"], src: "js/ui/hud.js", search: ["hud", "HUD style", "display", "broadcast minimal"] },
+  { k: "hudMetricsLayout", lane: "json", group: "hud", def: "full", src: "js/ui/hud.js", search: ["hud-layout", "HUD readout layout", "display", "timing driver compact"] },
+  { k: "hudMapVis", lane: "json", group: "hud", def: "on", src: "js/ui/hud.js", search: ["map", "Track map", "display", "minimap"] },
+  { k: "hudGapsVis", lane: "json", group: "hud", def: "on", src: "js/ui/hud.js", search: ["gaps", "Gap readouts", "display", "timing intervals"] },
   { k: "hudElements", lane: "json", group: "hud", def: () => dep.HudElements ? dep.HudElements.defaults() : {}, src: "js/ui/hud-elements.js visibility and panel layouts", perDevice: true, whole: true },
   { k: "hudLayout", lane: "json", group: "hud", def: null, deviceBound: true, src: "js/ui/hud-layout.js MOVE & SIZE (null = shipped; else {v:4, standard?, minimal?, broadcast?}, each {cockpit, helmet, other} of {id: {x, y, s}} with optional width/minHeight in viewport shares and textSize in percent on text panels; offsets are finite and size positive finite, without visual bounds. Missing elements in saved layouts use automatic placement)" },
   { k: "hudIslandLayout", lane: "json", group: "hud", def: "off", deviceBound: true, oneOf: ["off", "safe", "iphone15", "iphone15-shared", "island-left", "island-right"], src: "js/ui/dock-layout.js phone edge layout preset", search: ["hud-phone-layout", "In-race cutout mode", "display", "phone edge layout notch cutout dynamic island safe area"] },
