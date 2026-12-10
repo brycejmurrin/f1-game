@@ -145,13 +145,21 @@ blender -b --factory-startup --python tools/gen/blender/garage-previz.py -- \
     --poses artifacts/garage-previz/poses.json --output-dir artifacts/garage-previz --render --step 2
 ```
 
-The first samples the real `arrival.js` in a Node VM (no port of the maths; it
-does not load the authored entrance data, so its "in" clip is the analytic
-fallback); the second
-builds `garage-previz.blend` (scenes `garage-in` / `garage-out`: the
-`TrackPit.BAY` room, shutter, car proxy with a red nose, camera keyed from
-eye / aim / vertical fov, captions as timeline markers) and, with `--render`,
-844x390 Workbench MP4s and contact sheets (~100 s for both clips at step 2).
+The sampler runs the real `arrival.js` in a Node VM. Its "in" clip uses the
+analytic fallback because the VM omits the authored entrance data. The default
+`--dir both` exports the pit-stop arrival and race-start drive-out. Use
+`--dir all` to add the after-race return, or `--dir home` for that return alone.
+Set `--result win|podium|points|finish|dnf` to choose the after-race result
+(default `win`).
+
+Blender builds `garage-previz.blend` with one scene per exported clip.
+The default creates `garage-in` and `garage-out`. The all-sequences export adds
+`garage-home`, and the home-only export creates just `garage-home`.
+The scenes share the `TrackPit.BAY` room and include the shutter, car proxy
+with a red nose, camera keyed from eye / aim / vertical fov, and captions as
+timeline markers. With `--render`, Blender renders 844x390 Workbench frames by
+default. With ffmpeg on PATH, it also writes an MP4 and a contact sheet per scene
+(about 100 seconds for the default pair at step 2).
 Edit there, then port an analytic change into `arrival.js` (an entrance
 change goes through `garage-entrance.py` and its runtime export); the
 parked-pose and sampler contracts are `tests/unit/garage-arrival.test.mjs`.
