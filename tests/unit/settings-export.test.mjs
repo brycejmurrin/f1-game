@@ -3124,7 +3124,7 @@ async function loadFileReview(b, file) {
   for (let i = 0; i < 4; i++) await Promise.resolve();
   return button;
 }
-for (const door of ["settings", "general"]) test(door + " restore names a refused preference, stays open and can retry", async () => {
+for (const door of ["settings", "general"]) test(`${door} restore names a refused preference, stays open and can retry`, async () => {
   const b = bootImportUI({ realStore: true });
   const file = { format: "apex26-settings-v1", settings: { audio: { volMusic: 0.4 } } };
   const ls = b.sb.localStorage, set = ls.setItem;
