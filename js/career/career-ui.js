@@ -1061,7 +1061,7 @@ function create(G) {
     modes.append(el("span", "cr-record-cta", "CAREER MODES"));
     modes.onclick = () => { if (G.soundOn) GameAudio.uiSelect(); openSlots("hub"); };
     left.appendChild(modes);
-    $("cr-go").textContent = "CAREER SUMMARY";
+    $("cr-go").textContent = I18n.t("career.go.summary", null, "CAREER SUMMARY");
     $("cr-go").hidden = false;
     $("cr-go").disabled = false;
     $("cr-garage").hidden = true;
