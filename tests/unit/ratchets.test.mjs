@@ -559,7 +559,9 @@ test("#4257: AT_REF counts css/ at a git ref the same way the live scan counts t
   const { wallAt } = await import("../../tools/check/boot-wall.mjs");
   // Each metric is comparable only while every path it reads matches HEAD: css/ for the sheet scans,
   // index.html plus HEAD's eager scripts for the boot wall (a staged eager-js edit made the pre-commit run red).
-  const wallPaths = ["index.html", ...new Set(wallAt("HEAD").files)];
+  // Plus the sources of the BUILT_PATHS on the wall (js/roster.js from tools/manifest.cjs, circuit-meta.js from
+  // js/circuits/, both by tools/gen/): since #10391 wallAt builds them at the ref, and a gitignored output is never dirty.
+  const wallPaths = ["index.html", "tools/manifest.cjs", "tools/gen/", "js/circuits/", ...new Set(wallAt("HEAD").files)];
   const dirty = (paths) => cp.execFileSync("git", ["status", "--porcelain", "--", ...paths], { encoding: "utf8" }).trim();
   const reads = (metric) => (metric.startsWith("eager") ? wallPaths : metric === "typeofGuards" ? ["js/"]   // typeofGuards scans js/, not css/ (a staged js edit made the pre-commit run red)
     : metric === "gWrites" ? ["js/", "tools/check/g-owners.json"]   // gWrites: js/ writes and the owner map (#9281 m2)
