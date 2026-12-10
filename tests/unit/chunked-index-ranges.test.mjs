@@ -307,7 +307,7 @@ test("packed normals, colours and material ids survive the round trip", () => {
   // The exactness the FLAG branch in LIT_VS depends on: a whole id must decode
   // to ITSELF, or int(aMat + 0.5) picks the wrong material.
   assert.equal(u16[13] / VP.MAT_Q, 16, "material 16 decodes bit-exactly, not 15.99998");
-  assert.ok(Math.abs(u16[14 + 13] / VP.MAT_Q - 15.4) < 1e-3, "the FLAG wave weight survives");
+  assert.ok(Math.abs(u16[14 + 13] / VP.MAT_Q - 15.4) <= 0.5 / VP.MAT_Q, "the FLAG wave weight survives");
 });
 
 test("createChunkedMesh widens the stride to 40 and enables attrib 4 for road trk", () => {

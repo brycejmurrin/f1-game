@@ -1151,6 +1151,11 @@
       "presentation": "native",
       "preserve": "train number, outcome and close reason, every car with its head, the CI tally, the gate state and description, each screen/build job's = merge-train lines; exit 3 when it cannot judge"
     },
+    "tools/ci/sentinel-reconcile.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One PR line per number in the order asked (argv, then --watch-file): head, state, labels, ci=<verdict word>, merged=<ISO|no>; an unreadable PR keeps its line and exit 3; --json rows"
+    },
     "tools/ci/pr-line.mjs": {
       "action": "keep-native",
       "presentation": "native",

@@ -57,7 +57,8 @@ READS (one GET per issue, nothing written):
   node tools/ci/gh-body.mjs --issue 7 --section "Members"                  one heading's section (--pr or --issues too)
   --fields: number,title,state,labels,assignees,author,comments,updated,created,closed,pr,milestone,url
 ADOPT (a lapsed, released or ownerless lease, or a Codex owner's; refuses a live one):
-  node tools/ci/gh-body.mjs --adopt --pr 7 [--owner <host:id>] [--lease 4h]   new owner: lease, then the adopts PR comment`;
+  node tools/ci/gh-body.mjs --adopt --pr 7 [--owner <host:id>] [--lease 4h]   new owner: lease, then the adopts PR comment
+    (a landing lease only on a red car: failed check, refused gate or conflict; the reason goes in the comment)`;
 
 const ITEM = /^([ \t]*[-*][ \t]+)\[([ xX~])\][ \t]*(.*)$/;
 const NOW = /^(\*\*)?now:(\*\*)?\s*/i;
@@ -376,18 +377,35 @@ export function adoptCheck({ body, labels = [], comments = [], number, self }, n
   return { ...base, error: `refused: PR #${number} lease is ${state} (owner: ${owner}${until ? ` until ${until}` : ""}); ${why}. Nothing written.` };
 }
 
+/** Check-run conclusions that make a car red (`cancelled` is not a verdict, AGENTS.md rule 8). */
+const RED_CONCLUSIONS = ["failure", "timed_out", "startup_failure"];
+/** Why a `landing` PR is a red car steward §After land lets a new owner re-own before the lease's until-time: a
+ *  conflict, a failed check on the head, or a refused (failure / error) newest `gate` status; null when green. Pure. */
+export function redLandingReason({ pr = {}, checkRuns = [], statuses = [] } = {}) {
+  if (pr.mergeable_state === "dirty" || pr.mergeable === false) return "conflict (mergeable_state dirty)";
+  const failed = (Array.isArray(checkRuns) ? checkRuns : []).filter((c) => RED_CONCLUSIONS.includes(c?.conclusion));
+  if (failed.length) return `failed check ${failed.map((c) => `${c.name} (${c.conclusion})`).join(", ")}`;
+  const gate = (Array.isArray(statuses) ? statuses : []).filter((s) => s?.context === "gate")
+    .sort((a, b) => (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0))[0];
+  if (gate && ["failure", "error"].includes(gate.state)) return `refused gate (${gate.state}${gate.description ? `: ${gate.description}` : ""})`;
+  return null;
+}
+
 // Saved with the lease PATCH, so a later invocation can distinguish a partial
 // adoption from an ordinary lease or a newer owner. The comment completes it.
-const ADOPTION = /^<!-- adoption: ([a-f0-9]+) ([a-f0-9]{64}) ([a-f0-9-]{36}) -->$/m;
+// A red-car re-own (#10559) carries its reason, URI-encoded, so a retried receipt still records it.
+const ADOPTION = /^<!-- adoption: ([a-f0-9]+) ([a-f0-9]{64}) ([a-f0-9-]{36})(?: red:(\S+))? -->$/m;
 const adoptionState = (body, comments, n) => createHash("sha256")
   .update(JSON.stringify([handoffLease(body), ownerEvents(comments, n)])).digest("hex");
 const prLabels = (pr) => (pr.labels || []).map((label) => label?.name || label);
-const adoptionBlocked = (labels) => labels.some((label) => ["hold", "land", ...PARK_LABELS].includes(label));
+// `land` blocks an adoption unless the car is red: then the re-owner takes it with the label still on (#10559).
+const adoptionBlocked = (labels, red = false) => labels.some((label) => ["hold", ...(red ? [] : ["land"]), ...PARK_LABELS].includes(label));
+const redReasonOf = (marker) => { try { return marker?.[4] ? decodeURIComponent(marker[4]) : null; } catch { return null; } };
 
 /** `--adopt --pr <n> [--owner <host:id>] [--lease 4h]` (#9591 m3): read the PR and its comments, refuse a live lease
- *  (a Codex owner's excepted), then write the new `owner: … until …` (one PATCH, checked against the read body) and
+ *  (a Codex owner's excepted; a `landing` one on a red car, #10559, records why), then write the new `owner: … until …` (one PATCH, checked against the read body) and
  *  post `adopts PR #<n> — <owner> head <sha7>`. Exit: 0 adopted or already yours, 1 refused / usage, 3 API error. */
-export function adoptMain(v, seq, { get, patch, comments, post, log, now, self }) {
+export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, checks = () => ({ json: [] }), statuses = () => ({ json: [] }) }) {
   if (!("--pr" in v) || "--issue" in v || !/^\d{1,7}$/.test(v["--pr"] || "")) return log("gh-body: --adopt takes --pr <n>"), 1;
   const extra = seq.filter((s) => !["--adopt", "--owner", "--lease"].includes(s.name));
   if (extra.length) return log(`gh-body: --adopt takes only --owner and --lease (drop ${extra.map((s) => s.name).join(" ")})`), 1;
@@ -403,9 +421,18 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self }
   if (c.error || !Array.isArray(c.json)) return log(`gh-body: reading #${n} comments failed: ${c.error || "not a list"}`), 3;
   const labels = prLabels(r.json);
   const chk = adoptCheck({ body: cur, labels, comments: c.json, number: n, self: owner }, now());
-  if (chk.error) return log(`gh-body ${chk.error}`), 1;
   const sha = r.json.head?.sha;
   const existing = ADOPTION.exec(cur);
+  // Steward §After land: a `landing` lease is re-owned before its until-time only on a red car (#10559).
+  let red = chk.mine ? redReasonOf(existing) : null;
+  if (chk.error && chk.state === "landing") {
+    if (!/^[a-f0-9]{7,40}$/.test(sha || "")) return log(`gh-body ${chk.error}`), 1;
+    const runs = checks(sha), sts = statuses(sha);
+    if (runs.error || sts.error) return log(`gh-body: reading #${n} checks failed: ${runs.error || sts.error}; nothing written`), 3;
+    red = redLandingReason({ pr: r.json, checkRuns: runs.json, statuses: sts.json });
+    if (!red) return log(`gh-body ${chk.error.replace(/\. Nothing written\.$/, "")}; the car is green (no failed check, refused gate or conflict). Nothing written.`), 1;
+    log(`gh-body: #${n} landing lease re-owned on a red car: ${red}`);
+  } else if (chk.error) return log(`gh-body ${chk.error}`), 1;
   const latest = ownerEvents(c.json, n).at(-1);
   const otherOwnerEvent = latest && (latest.kind === "release" || !sameOwner(leaseOwnerKey(latest.session), owner));
   const owned = `gh-body: PR #${n} is already yours (${chk.state}); renew with --pr ${n} --lease 4h --head`;
@@ -422,7 +449,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self }
     return log(owned), 0;
   }
 
-  if (!/^[a-f0-9]{7,40}$/.test(sha || "") || adoptionBlocked(labels)) {
+  if (!/^[a-f0-9]{7,40}$/.test(sha || "") || adoptionBlocked(labels, !!red)) {
     return log(`gh-body: #${n} adoption refused; head or labels do not permit the write.`), 1;
   }
   let prepared = cur;
@@ -438,7 +465,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self }
     if (res.error) return log(`gh-body refused (#${n}, nothing written): ${res.error}`), 1;
     id = randomUUID();
     expected = adoptionState(res.body, c.json, n);
-    const marker = `<!-- adoption: ${sha} ${expected} ${id} -->`;
+    const marker = `<!-- adoption: ${sha} ${expected} ${id}${red ? ` red:${encodeURIComponent(red)}` : ""} -->`;
     prepared = existing ? res.body.replace(ADOPTION, marker) : `${res.body}\n\n${marker}`;
     const w = patch("pulls", n, prepared, false, cur);
     if (w.bodyConflict) return log(`gh-body: PATCH #${n} refused: ${w.error} (the body moved since the read: re-read and re-check the lease)`), 3;
@@ -446,7 +473,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self }
   }
 
   const stillActionable = (saved) => !saved.error && saved.json?.state === "open" &&
-    saved.json.head?.sha === sha && githubBody(saved.json) === prepared && !adoptionBlocked(prLabels(saved.json)) &&
+    saved.json.head?.sha === sha && githubBody(saved.json) === prepared && !adoptionBlocked(prLabels(saved.json), !!red) &&
     Date.parse(handoffLease(prepared).until) > now();
   const refreshed = comments(n);
   const saved = get("pulls", n);
@@ -460,7 +487,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self }
   if (adoptionState(prepared, refreshed.json, n) !== expected) {
     return log(`gh-body: #${n} ownership history changed. No adopt comment posted.`), 3;
   }
-  const p = post(n, withFooter(line));
+  const p = post(n, withFooter(red ? `${line}\nreason: re-owned a landing lease on a red car (steward §After land): ${red}` : line));
   if (p.error) {
     const readback = comments(n);
     if (readback.error || !Array.isArray(readback.json) || !hasReceipt(readback.json, line) ||
@@ -512,6 +539,19 @@ export function applyOps(body, ops, ctx = {}) {
   return { body, changes };
 }
 
+/** One paged REST read for --adopt's red-car check: { json: rows } or { error }. */
+function readRows(request, p, pick) {
+  try {
+    return { json: getAll(request, p, { maxPages: 10, pick: (j) => {
+      const rows = pick(j);
+      if (!Array.isArray(rows)) throw new Error("not a list");
+      return rows;
+    } }) };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
 function readAdoptionComments(request, n) {
   const maxPages = 10;
   try {
@@ -529,7 +569,9 @@ function readAdoptionComments(request, n) {
 export function main(argv, { request = api, get = (kind, n) => request(`${kind}/${n}`),
   patch = (kind, n, body, allowShrink, expectedBody) => request(`${kind}/${n}`, { method: "PATCH", body: { body }, expectedBody, ...(allowShrink ? { allowShrink: true } : {}) }), log = console.log,
   now = () => Date.now(), head = gitHead, comments = (n) => readAdoptionComments(request, n),
-  post = (n, body) => request(`issues/${n}/comments`, { method: "POST", body: { body } }), self = () => sessionOwner() } = {}) {
+  post = (n, body) => request(`issues/${n}/comments`, { method: "POST", body: { body } }), self = () => sessionOwner(),
+  checks = (sha) => readRows(request, `commits/${sha}/check-runs`, (j) => j?.check_runs),
+  statuses = (sha) => readRows(request, `commits/${sha}/statuses`, (j) => j) } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const mods = Object.keys(MODS);
   const a = parseArgs(argv, { values: ["--pr", "--issue", "--issues", "--fields", "--section", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink", "--adopt"], multi: [...OPS, ...mods, "--adopt"] });
@@ -537,7 +579,7 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   const v = a.values;
   if (a.flags.has("--adopt")) {
     if (a.flags.has("--dry-run")) { log("gh-body: --adopt has no --dry-run; it refuses a live lease before any write"); return 1; }
-    return adoptMain(v, a.seq, { get, patch, comments, post, log, now, self });
+    return adoptMain(v, a.seq, { get, patch, comments, post, log, now, self, checks, statuses });
   }
   const plan = planOps(a.seq);
   if (plan.error) { log(`gh-body: ${plan.error}`); return 1; }

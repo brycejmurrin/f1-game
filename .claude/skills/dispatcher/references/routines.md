@@ -74,6 +74,9 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    `UNOWNED` arrived, a sentinel is live (the newest block names one and the last FULL step 2 printed no `SENTINEL-NONE`/`SENTINEL-IDLE` row) and no `SENTINEL-BLOCKED #n` came
    back; else send `WATCH #n` yourself, or launch a sentinel, first. With no sentinel live the worker stays subscribed
    until the ready run concludes and sends `UNOWNED` only then;
+   **`UNOWNED #<n> <head7>` hand-back, one route** (15 of 38 messages, review 2026-12-10 #13): `node tools/ci/pr-line.mjs <n>`
+   once; ready, `land`, head `<head7>`, no `hold` → `archive_session` the sender, nothing else (no re-read, comment or
+   reply); any other line is a `HANDBACK`: do not archive, reconcile the owner.
    `OWNER-UNKNOWN` and `LAND-RED → RECONCILE` require the current owner, head, and lease before taking over.
    `REFUSED <rows>` or `ARM-RACE` on a `→ NONE` row is a stall, not "land.yml has it" (#7837 F1); a `STALE` flag on a
    car of an open train is not (land-stall decides). Each `NEEDS-ORCH … pending|STALE` line gets its

@@ -1,6 +1,7 @@
 // ci-guard-tools — CI guards born on 2026-10-15 (weather PR #1800, the Actions jam):
 //  - tools/ci/ci-rerun.mjs refuses a superseded PR run (re-running one cancelled
-//    the live run on the new head), a live run, a green run and a second re-run;
+//    the live run on the new head), a live run, a green run, a run with a failed
+//    job (#10584) and a second re-run;
 //  (the ci-cancel-on-close.yml tests moved to ci-cancel-on-close.test.mjs, #9382).
 // No network or browser.
 //
@@ -10,9 +11,10 @@ import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { parse } from "yaml";
 import assert from "node:assert/strict";
-import { decide, latestPrRunId, prNumberOf } from "../../tools/ci/ci-rerun.mjs";
+import { decide, latestPrRunId, prNumberOf, runJobs } from "../../tools/ci/ci-rerun.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
+const ok = [{ name: "unit", conclusion: "success" }, { name: "e2e", conclusion: "cancelled" }];
 const run = (o = {}) => ({ id: 1, status: "completed", conclusion: "failure", event: "pull_request", head_sha: "aaaa1111", run_attempt: 1, pull_requests: [{ number: 7 }], ...o });
 
 test("ci-rerun: a superseded PR run is refused (the #1800 trap)", () => {
@@ -27,13 +29,19 @@ test("ci-rerun: a live run, a green run, an unreadable PR head and a second atte
   assert.equal(decide(run({ conclusion: "success" }), "aaaa1111").ok, false);
   assert.equal(decide(run(), null).ok, false);
   assert.equal(decide(run({ run_attempt: 2 }), "aaaa1111").ok, false);
-  assert.equal(decide(run({ run_attempt: 2 }), "aaaa1111", { again: true, latestRunId: 1 }).ok, true);
+  assert.equal(decide(run({ run_attempt: 2 }), "aaaa1111", { again: true, latestRunId: 1, jobs: ok }).ok, true);
 });
 
-test("ci-rerun: a completed failed run on the current head is allowed; push/dispatch runs need no PR", () => {
-  assert.equal(decide(run(), "aaaa1111", { latestRunId: 1 }).ok, true);
-  assert.equal(decide(run({ event: "push", pull_requests: [] }), null).ok, true);
-  assert.equal(decide(run({ event: "workflow_dispatch", pull_requests: [] }), null).ok, true);
+test("ci-rerun: a run with a failed job is refused and names ci-pr-<n>; a zero-failure cancel is allowed (#10584)", () => {
+  for (const conclusion of ["failure", "timed_out"]) {
+    const v = decide(run(), "aaaa1111", { latestRunId: 1, jobs: [...ok, { name: "gate", conclusion }] });
+    assert.deepEqual([v.ok, v.failed, v.group], [false, ["gate"], "ci-pr-7"]);
+  }
+  assert.equal(decide(run(), "aaaa1111", { latestRunId: 1 }).ok, false, "unreadable jobs fail closed");
+  assert.equal(decide(run({ conclusion: "cancelled" }), "aaaa1111", { latestRunId: 1, jobs: ok }).ok, true);
+  assert.equal(decide(run({ event: "push", pull_requests: [] }), null, { jobs: ok }).ok, true);
+  assert.equal(decide(run({ event: "workflow_dispatch", pull_requests: [] }), null, { jobs: [] }).ok, true);
+  assert.equal(decide(run({ conclusion: "cancelled", head_sha: "82e73b048" }), "8fca23f8d").group, "ci-pr-7");
   assert.equal(prNumberOf(run()), 7);
   assert.equal(prNumberOf(run({ pull_requests: [] })), null);
 });
@@ -50,7 +58,7 @@ test("ci-rerun: a newer run of the same workflow on the same PR head supersedes 
     return { json: { total_count: rows.length, workflow_runs: rows } };
   };
   const verdict = (target, rows) => decide(target, target.head_sha, {
-    latestRunId: latestPrRunId(target, 5296, get(rows)), again: true,
+    latestRunId: latestPrRunId(target, 5296, get(rows)), again: true, jobs: ok,
   });
   for (const status of ["queued", "in_progress", "completed"]) {
     assert.match(verdict(first, [first, { ...newer, status }]).reason, /superseded by run 44841724124/);
@@ -60,4 +68,16 @@ test("ci-rerun: a newer run of the same workflow on the same PR head supersedes 
   assert.equal(verdict(first, [first, { ...newer, pull_requests: [] }]).ok, false);
   assert.equal(verdict(first, []).ok, false);
   assert.equal(latestPrRunId(first, 5296, () => ({ error: "HTTP 403" })), null);
+});
+
+test("ci-rerun: runJobs reads every page and fails closed on an error (#10584)", () => {
+  const rows = Array.from({ length: 130 }, (_, i) => ({ name: `j${i}`, conclusion: "success" }));
+  const get = (path) => {
+    const url = new URL(path, "https://example.test/");
+    assert.equal(url.pathname, "/actions/runs/9/jobs");
+    const page = Number(url.searchParams.get("page"));
+    return { json: { total_count: rows.length, jobs: rows.slice((page - 1) * 100, page * 100) } };
+  };
+  assert.equal(runJobs(9, get).length, 130);
+  assert.equal(runJobs(9, () => ({ error: "HTTP 403" })), null);
 });

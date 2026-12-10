@@ -1,7 +1,8 @@
 # Decisions — the ledger of what Bryce chose
 
-One row per decision Bryce made that changed scope, a budget, a permission or a
-rule. A rule, hook, test or doc that rests on one cites `(D-NNN)` instead of
+Bryce's decisions plus orchestrator picks under D-067, each row marked which (a
+Bryce row quotes him; a pick row says "orchestrator pick under D-067"): one row
+per decision that changed scope, a budget, a permission or a rule. A rule, hook, test or doc that rests on one cites `(D-NNN)` instead of
 quoting him; the quote lives here once (docs/plans/2026-11-03-agent-surface-reset.md
 §4.9). A later decision that replaces an earlier one gets its own row and the
 old row's `superseded by` names it; rows are never deleted or renumbered.
