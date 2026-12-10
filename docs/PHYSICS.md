@@ -302,7 +302,7 @@ all. Allowed means **inside an ACTIVATION ZONE**: the FIA approves fixed zones
 per circuit and the standard ECU refuses to rotate the wings outside one, so
 `AeroZones.create(G).build()` (`js/physics/aero-zones.js`, wired into game.js as
 `aeroZ`) scans each built track for contiguous runs under `X_ZONE_K`
-and keeps those longer than `X_STRAIGHT_T × X_ZONE_VREF` (210 m — the rule's
+and keeps those longer than `X_STRAIGHT_T × X_ZONE_VREF` (210 m — the game rule's
 three seconds at racing speed). On a circuit with an FIA turn-pair table
 (`AERO_ZONE_TURNS`) a zone is instead every such run between the two apexes
 MERGED into one span, so it also covers the curved gaps between them: the
@@ -343,14 +343,17 @@ so it inherits DRS's safety restrictions; active aero inherits none of them.
 | LOW GRIP (wet: treaded tyres) | disabled in normal-grip-only zones, half the trade elsewhere | disabled |
 | circuit with no zones | unavailable (Monaco) | available |
 
-**THE 2026 OVERTAKE RULE** (FIA 2026 F1 Sporting Regulations Section B Iss. 07,
+**THE 2026 OVERTAKE RULE** (FIA 2026 F1 Sporting Regulations Section B Issue 09,
 B7.2.3(c); `js/race/overtake-mode.js`). One DETECTION LINE per circuit — 90 % of
 the lap from the timing line unless the circuit def sets `otDetectFrac` (authored
 like every frac-keyed table, so it goes through `TrackSpace.sceneryFrac` and
 honours `def._sceneryShift`). A car under 1 s behind the car ahead ON THE ROAD
-when it crosses that line is EARNED (`c.otEarned`); at the Activation Line (the
-timing line, the lap counter ticking) it is GRANTED an allowance for that one
-lap (`c.otE`), which lapses unspent at the next line. Energy: `c.energy` is the
+when it crosses that line is EARNED (`c.otEarned`); at the next timing line (the
+lap counter ticking) it is GRANTED an allowance for that one
+lap (`c.otE`), which lapses unspent at the next line. Granting on the timing line
+is the GAME'S SIMPLIFICATION: the regulation's Activation Line is set per circuit
+(B7.2.1(b)(ix); the event notes put it at e.g. Monza T11, Spa 130 m after T19).
+Energy: `c.energy` is the
 battery as 0..1 of the Energy Store's 4 MJ window (`ES_MJ`), so the 0.5 MJ
 (`OT_MJ`) allowance is 0.125 of the same unit — held SEPARATELY (it is an extra
 allowance, not a battery draw) and spent at the rate that empties it over

@@ -771,10 +771,15 @@ const RaceControl = (function () {
     // game.js redFlagRestart rewound the leader's lap: a pending hold follows it.
     function rewound() { if (st.otHoldLap != null) st.otHoldLap -= 1; }
 
-    // OVERTAKE (Art. B7.2.2): enabled once the leader has crossed the Line after
-    // the start (b), disabled only by the SAFETY CAR or a red flag (c) — a local
-    // yellow or a VSC does not take it away — and held off after either until
-    // the leader's next crossing (otHoldLap, set in flag()).
+    // OVERTAKE (Art. B7.2.2, Issue 09): disabled before the start or resumption
+    // of a race and enabled once the leader has crossed the Detection Line for
+    // the first time after it (b); disabled while the SAFETY CAR is deployed and
+    // enabled after all cars have crossed the Control Line once it has entered
+    // the pit entry (c). A local yellow or a VSC does not take it away. THE
+    // GAME'S SIMPLIFICATION: the timing line stands in for both lines — the
+    // start enables it once the leader is past lap 1, and both holds (a red
+    // flag's resumption and the safety car) end at the leader's next crossing
+    // (otHoldLap, set in flag()).
     // LOW GRIP (B7.1.2(b) / B7.2.2(d)): the conditions call for treaded tyres.
     // Overtake is off and active aero only partial (game.js aeroWetK). Read
     // live, so a weather arc that dries the track hands both back.
