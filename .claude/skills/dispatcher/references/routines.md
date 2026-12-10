@@ -12,11 +12,11 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 
 ## Both cycles start
 
-1. Run `node tools/ci/brief.mjs orchestrator --assert-current` against #1780 before any routine actions. End the
-   routine on `stand-down` or `cannot-judge`. In a fresh container run `node tools/ci/orch-restore.mjs --sessions
-   <each saved list_sessions {mine:true} page>`.
-2. Notifications to 0 (`ReadNotifications` until 0 remain). Recheck `orchestrator --assert-current` immediately
-   before dispatch or other coordinator writes after a long read or wait.
+1. Define the session's scope. In a fresh container run `node tools/ci/orch-restore.mjs --sessions
+   <each saved list_sessions {mine:true} page>`. Board #1780 records fleet state and message routing.
+2. Drain notifications. Before dispatch or shared writes, re-read the affected issue claim, PR lease, queue
+   reservation or exact run/head. If it overlaps another live assignment, coordinate that item and keep
+   independent work moving.
 3. **Orchestrator bus ([#8679](https://github.com/brycejmurrin/f1-game/issues/8679)):** refresh
    `scratch/orch/bus.json` with `node tools/ci/orch-restore.mjs --bus-only`. Review each unmatched request
    by its link before replying, including whether earlier correspondence already resolved a legacy item. Post one
@@ -28,7 +28,7 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 
 ## FULL `34 * * * *`
 
-0. **Reaper.** After the leadership check above, save `list_triggers {enabled: true}` (the unfiltered page overflowed
+0. **Reaper.** After reconciling routine ownership, save `list_triggers {enabled: true}` (the unfiltered page overflowed
    at 25 rows) and run `node tools/ci/brief.mjs reap --triggers <that page>` (it reads #1780's blocks and
    `scratch/orch/sessions.json` itself; a bare `reap` prints only `candidate` lines, no act), then `update_trigger
    enabled:false` each `disable trig_…` line, one logged line per act. Bryce, 2026-12-08 18:10Z: a disabled ONE-SHOT

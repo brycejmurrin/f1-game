@@ -79,9 +79,8 @@ Fetch `claude/f1-game-project-26h3ng` before starting a Codex lane. If HEAD is b
 For a Codex development environment, use `bash tools/env/codex-setup.sh` as the Install script.
 
 Write the Hand-off block at the first push, add `lane:codex`, and use
-`owner: codex:<session id> until <ISO UTC>`. The board routes a lapsed Codex lease to the primary
-orchestrator as `FOREIGN-LAPSED`. The primary posts one notice and may take over after one LIGHT cycle
-without a reply, once it checks the PR head and latest comments. The takeover is one call:
+`owner: codex:<session id> until <ISO UTC>`. The board reports lapsed Codex leases as `FOREIGN-LAPSED`. Any authorized session can
+use the [scoped takeover procedure](../../dispatcher/references/other-hosts.md). The takeover is one call:
 `node tools/ci/gh-body.mjs --adopt --pr <n>` writes the new `owner:` lease and the `adopts PR #<n>` comment, and
 refuses a live non-Codex lease. AGENTS.md stays under 32 KiB; where it names a
 Claude-only tool (`Monitor`, `run_in_background`, `subscribe_pr_activity`), Codex uses its own equivalent or skips

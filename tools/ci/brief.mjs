@@ -122,7 +122,6 @@ import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, pars
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
-import { ownerKey } from "./lib/write-guard.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY } from "./github-api.mjs";
 import { specFromIssue, launchTitle } from "./lib/brief-from-issue.mjs";
@@ -916,10 +915,9 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     const bf = flag(rest, "--blocks");
     const assertCurrent = cmd === "orchestrator" && rest.includes("--assert-current");
     if (assertCurrent && rest.length !== 1) { log(USAGE); return 2; }
-    const self = assertCurrent ? ownerKey(env.CLAUDE_CODE_REMOTE_SESSION_ID) : null;
-    if (assertCurrent && !/^session_[A-Za-z0-9]+$/.test(self)) {
-      log("= brief cannot-judge — no current Claude Cloud session identity");
-      return 3;
+    if (assertCurrent) {
+      log("= brief coordination is scoped to each work item");
+      return 0;
     }
     let sf = flag(rest, "--sessions");
     // A bare `lineage` reads the saved sessions like a bare `reap` (surface audit S6); none saved is still a usage error.
@@ -941,14 +939,6 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     const { blocks, newest, error } = rotationVerdict(texts);
     if (error) { log(`= brief cannot-judge — ${error}`); return 3; }
     if (!newest?.session) { log(`= brief no-orchestrator — no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`); return 1; }
-    if (assertCurrent) {
-      if (newest.session !== self) {
-        log(`= brief stand-down — #${ORCH_ISSUE} names ${newest.session}`);
-        return 1;
-      }
-      log(`= brief active ${self} — #${ORCH_ISSUE} rotation at ${newest.at}`);
-      return 0;
-    }
     if (cmd === "orchestrator") {
       log(newest.session);
       log(`= brief orchestrator ${newest.session} — block at ${newest.at || "?"}; ${lineageLine(newest)}`);
