@@ -464,3 +464,59 @@ test("bench-run summary block: summarize / scenes / overs / growth / graphicsAdv
   assert.deepEqual(J(COUNTERS.map(([a, b]) => S.growth(a, b))), GOLD.growth);
   assert.deepEqual([S.graphicsAdvice(graphicsResults(B.newPlan("graphics", {}))), S.graphicsAdvice([])], GOLD.advice);
 });
+
+// One boot of a page whose localStorage holds `seed`: create() queues resume at 0 ms (the mount timers are dropped);
+// every later sleep resolves on the next turn. Returns the page's reloads and the plan as resume() left it.
+async function bootWith(seed, extra = {}) {
+  const data = new Map(Object.entries(seed)), reloads = [];
+  const ls = { get length() { return data.size; }, key: i => [...data.keys()][i],
+    getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k) };
+  const boot = [];
+  const ctx = vm.createContext(Object.assign({ localStorage: ls, performance: { now: () => 0 }, location: { reload: () => reloads.push(1) },
+    document: { hidden: false, getElementById: () => null, addEventListener() {} }, setTimeout: (fn, ms) => { if (ms === 0) boot.push(fn); return 0; } }, extra));
+  const B = benchInContext(ctx);
+  B.create({ state: "menu" });
+  ctx.setTimeout = (fn) => setImmediate(fn);
+  boot.forEach((fn) => fn());
+  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+  return { B, ctx, reloads, ls, plan: () => JSON.parse(ls.getItem("apex26.benchRun")) };
+}
+
+test("bench-run: a force-quit run met two days later ends stopped, prefs back, no reload chain (#10519 T2)", async () => {
+  const B = load(), plan = B.newPlan("quick", { backend: "glx", threePath: null });
+  plan.startedAt = new Date(Date.now() - 2 * 86400000).toISOString();
+  plan.legs[0].state = "booting";
+  plan.restore = { "apex26.gfxBackend": "glx" };
+  const r = await bootWith({ "apex26.benchRun": JSON.stringify(plan), "apex26.gfxBackend": "three", "apex26.tlxForceGL": "0" });
+  assert.equal(r.plan().state, "stopped");
+  assert.equal(r.plan().show, false, "no results sheet for a run the player walked away from");
+  assert.equal(r.reloads.length, 0, "reload() is not called");
+  assert.equal(r.ls.getItem("apex26.gfxBackend"), "glx", "the pinned renderer is put back for the next boot");
+  assert.equal(r.plan().legs[0].state, "booting", "no leg ran");
+});
+
+test("bench-run: a livery edit that throws still removes the GPU hooks and stops the rAF loop (#10519 T3)", async () => {
+  let hooked = 0, rafs = [];
+  const el = (o = {}) => Object.assign({ hidden: false, disabled: false, click() {}, hasAttribute: () => false, classList: { contains: () => false } }, o);
+  const input = el({ dispatchEvent() { throw new Error("tap threw"); } });
+  const document = {
+    hidden: false, addEventListener() {},
+    getElementById: (id) => (["mb-garage", "carsetup", "cs-tab-livery"].includes(id) ? el() : null),
+    querySelector: (sel) => (sel === 'input[data-liv-field="c1"]' ? input : el()),
+    querySelectorAll: () => [],
+  };
+  const plan = load().newPlan("livery", {});
+  plan.legs[0].state = "booting";
+  const r = await bootWith({ "apex26.benchRun": JSON.stringify(plan) }, {
+    document, Event: class { constructor(type) { this.type = type; } }, requestAnimationFrame: (fn) => { rafs.push(fn); return rafs.length; },
+    RendererPicker: { liveThreeApi: () => "webgl2", liveBackend: () => "three" },
+    SoakRun: { active: () => false },
+    GpuTestRun: { hookCounts: () => { hooked++; return () => { hooked--; }; }, phaseStats: () => ({}) },
+  });
+  assert.equal(r.plan().legs[0].state, "failed");
+  assert.equal(r.plan().legs[0].reason, "tap threw");
+  assert.equal(hooked, 0, "every hookCounts was undone");
+  const queued = rafs.length;
+  rafs.slice().forEach((fn) => fn(16));
+  assert.equal(rafs.length, queued, "the record loop requests no further frame");
+});
