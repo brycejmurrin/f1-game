@@ -87,8 +87,6 @@ const DataTelemetryView = (function () {
       const compare = laps[1] || null;
       const laneCols = laneColors(tels);
       const dupNum = DataTabUtils.countsByDriver(tels);
-      // stash for the gauge lane board (built later, out of this scope)
-      const _dupForView = dupNum;
 
       // Main column: driver headers, transport, chart, legend, stints
       const mainArea = el("div", "dh-telem-main");
@@ -143,7 +141,7 @@ const DataTelemetryView = (function () {
         view.visible[ch.id] = view.visibleC[ch.id] = !ch.off && (ch.id !== "drs" || view.hasDrs);
       });
       view.colP = view.laneCols[0]; view.colC = view.laneCols[1] || null;
-      view._dup = _dupForView;
+      view._dup = dupNum;   // the gauge lane board reads it (built later, out of this scope)
       function scan(car) {
         for (let i = 0; i < car.length; i++) {
           if (car[i].t > view.tMax) view.tMax = car[i].t;
@@ -416,14 +414,14 @@ const DataTelemetryView = (function () {
         switcher.setAttribute("data-telemetry-views", "");
         switcher.setAttribute("role", "group");
         switcher.setAttribute("aria-label", "Telemetry view");
-        const charts = el("button", "dh-tbtn", "Charts"), track = el("button", "dh-tbtn", "Track Replay");
-        charts.type = track.type = "button";
+        const charts = el("button", "dh-tbtn", "Charts"), replayBtn = el("button", "dh-tbtn", "Track Replay");
+        charts.type = replayBtn.type = "button";
         function showReplay(show) {
           detail.toggleAttribute("data-telemetry-replay-view", show);
           mainArea.hidden = sideArea.hidden = show;
           replay.hidden = !show;
           Dom.paintPressed(charts, !show);
-          Dom.paintPressed(track, show);
+          Dom.paintPressed(replayBtn, show);
           detail.scrollTop = 0;
           if (show) {
             view.replay.resize();
@@ -435,8 +433,8 @@ const DataTelemetryView = (function () {
           else if (view.mapT || !view.map) player.paintFrame(view);
         }
         charts.addEventListener("click", () => { showReplay(false); charts.focus(); });
-        track.addEventListener("click", () => { showReplay(true); track.focus(); });
-        switcher.append(charts, track);
+        replayBtn.addEventListener("click", () => { showReplay(true); replayBtn.focus(); });
+        switcher.append(charts, replayBtn);
         header.setAttribute("data-telemetry-view-header", "");
         header.insertBefore(switcher, header.lastElementChild);
         showReplay(false);
