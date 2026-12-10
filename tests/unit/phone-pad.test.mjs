@@ -36,6 +36,8 @@ const TiltRoll = globalThis.TiltRoll = load("js/input/tilt-roll.js", "TiltRoll")
 globalThis.PedalTravel = load("js/input/pedal-travel.js", "PedalTravel");
 globalThis.TouchButtonActions = load("js/input/touch-button-actions.js", "TouchButtonActions");
 globalThis.PhonePadCodec = load("js/input/phone-pad-codec.js", "PhonePadCodec");
+// The codec ships only the parsed half (hudOf); the session parses each STATE packet once (#10296 m2).
+const hudFrom = (text) => PhonePadCodec.hudOf(JSON.parse(text));
 globalThis.InputHaptics = load("js/input/haptics.js", "InputHaptics");
 globalThis.Dom = load("js/ui/dom.js", "Dom");   // Dom.paintPressed (#9662): dom.js loads long before the page
 globalThis.PhonePadPage = load("js/input/phone-pad-page.js", "PhonePadPage");
@@ -221,13 +223,13 @@ test("events: only the named edges decode, haptics are bounded, the rest is drop
 test("the dash round-trips, is refused by the sample decoder, and clamps every field", () => {
   const h = { gear: 6, kmh: 287.6, rpm: 0.912, lap: 3, laps: 12, pos: 4, cars: 20, ers: 0.55, flags: PhonePad.DASH.otArmed | PhonePad.DASH.redline,
     caution: 1, lastLapMs: 91234, state: "race", team: "#00b4ab" };
-  const back = PhonePadCodec.decodeHud(PhonePadCodec.encodeHud(h));
+  const back = hudFrom(PhonePadCodec.encodeHud(h));
   assert.deepEqual(back, { gear: 6, kmh: 288, rpm: 0.91, lap: 3, laps: 12, pos: 4, cars: 20, ers: 0.55,
     flags: PhonePad.DASH.otArmed | PhonePad.DASH.redline, caution: 1, lastLapMs: 91234, state: "race", team: "#00b4ab" });
   assert.equal(PhonePadCodec.decodeSample(PhonePadCodec.encodeHud(h)), null, "a dash is not a sample");
-  assert.equal(PhonePadCodec.decodeHud(PhonePadCodec.encodeSample({ seq: 1, roll: 0, thr: 0, brk: 0, held: 0 })), null, "a sample is not a dash");
+  assert.equal(hudFrom(PhonePadCodec.encodeSample({ seq: 1, roll: 0, thr: 0, brk: 0, held: 0 })), null, "a sample is not a dash");
   assert.equal(PhonePadCodec.encodeHud(null), null, "nothing to show sends nothing");
-  const wild = PhonePadCodec.decodeHud(JSON.stringify(["H", 40, 5000, 7, -3, 9999, 200, 0, 2, -1, 9, 1e9, "x".repeat(40), "javascript:alert(1)"]));
+  const wild = hudFrom(JSON.stringify(["H", 40, 5000, 7, -3, 9999, 200, 0, 2, -1, 9, 1e9, "x".repeat(40), "javascript:alert(1)"]));
   assert.deepEqual(wild, { gear: 9, kmh: 999, rpm: 1, lap: 0, laps: 999, pos: 99, cars: 0, ers: 1, flags: 0, caution: 4,
     lastLapMs: 3600000, state: "xxxxxxxx", team: "" }, "every field is clamped and the team colour must be a hex");
   assert.equal(PhonePad.teamHex([0.0, 0.706, 0.671]), "#00b4ab", "a TeamDef colour becomes the CSS hex");
@@ -706,7 +708,7 @@ test("a phone without HUD ordering keeps the previous packet shape", () => {
     link.pump();
     padEnd.pump(0);
     assert.equal(received[0].length, 16, "a camera-compatible legacy peer still gets the original surface frame");
-    assert.equal(PhonePadCodec.decodeHud(JSON.stringify(received[0])).surface, "camera");
+    assert.equal(hudFrom(JSON.stringify(received[0])).surface, "camera");
   } finally { link.close(); }
 });
 
@@ -721,7 +723,7 @@ test("the LCD says Q / PRAC where the race HUD does, not a race position (R2-08)
   assert.equal(el.pos.textContent, "PRAC");
   PhonePad.paintHud(el, { ...base, flags: D.quali | D.retired });
   assert.equal(el.pos.textContent, "DNF", "a retirement outranks the session tag, as on the HUD");
-  const back = PhonePadCodec.decodeHud(PhonePadCodec.encodeHud({ ...base, flags: D.quali | D.practice }));
+  const back = hudFrom(PhonePadCodec.encodeHud({ ...base, flags: D.quali | D.practice }));
   assert.equal(back.flags, D.quali | D.practice, "the session bits survive the wire");
   const D2 = PhonePad.DASH;
   assert.equal(phonePadDash({ player, session: "quali" }, manual).flags & (D2.quali | D2.practice), D2.quali, "the sampler tags quali from the game's own state");
@@ -745,7 +747,7 @@ test("the control modes reach the wheel's layout: no paddles on AUTO gears, no G
   PhonePad.paintHud(el, { ...base, flags: D.aeroNone | D.xArmed });
   assert.deepEqual([...el.body.classes].sort(), ["aero-none"]);
   assert.equal(el.aero.textContent, "NO ZONES", "a circuit with no zones says so whatever the arming");
-  const back = PhonePadCodec.decodeHud(PhonePadCodec.encodeHud({ ...base, flags: D.gearsAuto | D.throttleAuto | D.aeroAuto | D.aeroNone }));
+  const back = hudFrom(PhonePadCodec.encodeHud({ ...base, flags: D.gearsAuto | D.throttleAuto | D.aeroAuto | D.aeroNone }));
   assert.equal(back.flags, D.gearsAuto | D.throttleAuto | D.aeroAuto | D.aeroNone, "the mode bits survive the wire");
   const page = read("controller.html");
   for (const rule of ["body.gears-auto .shift", "body.gears-auto .tap { display: flex; }", "body.throttle-auto #gas", "body.aero-auto #b-aero, body.aero-none #b-aero"]) {
@@ -964,7 +966,7 @@ test("paired phones receive grip feedback only on the pedal reported by the host
   const state = { state: "race", flags: 0, grip: "spin" };
   assert.equal(JSON.parse(PhonePadCodec.encodeHud(state)).length, 14, "legacy phones keep the original dash format");
   for (const grip of ["spin", "slip", "lock", ""]) {
-    const packet = PhonePadCodec.decodeHud(PhonePadCodec.encodeHud({ ...state, grip }, true));
+    const packet = hudFrom(PhonePadCodec.encodeHud({ ...state, grip }, true));
     PhonePad.paintHud(dom, packet);
     assert.equal(dom.gas.classes.has("grip-cue"), grip === "spin" || grip === "slip");
     assert.equal(dom.brake.classes.has("grip-cue"), grip === "lock");
@@ -1942,7 +1944,7 @@ test("PlatformSession: out of a race (no player) the dash still goes out, so the
     G.state = state; G.paused = paused;
     const h = sample();
     assert.ok(h, why + ": a dash, not null");
-    const back = PhonePadCodec.decodeHud(PhonePadCodec.encodeHud(h));
+    const back = hudFrom(PhonePadCodec.encodeHud(h));
     assert.ok(back && back.state === state, why + ": it survives the wire");
     const el = lcd();
     PhonePad.paintHud(el, back);
@@ -4014,8 +4016,8 @@ test("#6449 row 3: host() stays silent on a stale answer (wrong_offer / already_
 
 test("a dash team that is not a string decodes to no colour (#7322 B4)", () => {
   const frame = (team) => JSON.stringify(["H", 3, 287, 0.9, 1, 5, 4, 20, 0.5, 0, 0, 91234, "race", team]);
-  assert.equal(PhonePadCodec.decodeHud(frame("#aabbcc")).team, "#aabbcc", "a real hex passes");
-  assert.equal(PhonePadCodec.decodeHud(frame(["#aabbcc"])).team, "", "an array that stringifies to a hex is not a colour");
+  assert.equal(hudFrom(frame("#aabbcc")).team, "#aabbcc", "a real hex passes");
+  assert.equal(hudFrom(frame(["#aabbcc"])).team, "", "an array that stringifies to a hex is not a colour");
 });
 
 test("#7320 row 8: a second pad() must not stack document/window listeners", () => {

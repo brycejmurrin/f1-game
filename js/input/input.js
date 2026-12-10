@@ -480,17 +480,17 @@ const Input = (function () {
     return true;
   }
   // A button EDGE from the phone; the names are the pad's own action names.
-    const REMOTE_EDGES = {
-      shiftUp: () => fireEdge("shiftUp"),
-      shiftDown: () => fireEdge("shiftDown"),
-      overtake: () => fireEdge("overtake"),
-      boost: pushBoostToggle,
-      aero: () => fireEdge("aero"),
-      camera: () => fireEdge("camera"),
-      cameraMenu: () => fireEdge("cameraMenu"),   // the phone's long-pressed CAM (#6271)
-      recover: () => fireEdge("recover"),
-      radio: () => fireEdge("radio"),
-      mirror: () => fireEdge("mirror"),
+  const REMOTE_EDGES = {
+    shiftUp: () => fireEdge("shiftUp"),
+    shiftDown: () => fireEdge("shiftDown"),
+    overtake: () => fireEdge("overtake"),
+    boost: pushBoostToggle,
+    aero: () => fireEdge("aero"),
+    camera: () => fireEdge("camera"),
+    cameraMenu: () => fireEdge("cameraMenu"),   // the phone's long-pressed CAM (#6271)
+    recover: () => fireEdge("recover"),
+    radio: () => fireEdge("radio"),
+    mirror: () => fireEdge("mirror"),
     calib: () => { calibrate(); },
     pause: () => { if (onPauseCb) onPauseCb(); },
     // THE PHONE AS A MENU PAD. Its wheel shows arrows, SELECT and BACK while
@@ -1199,31 +1199,31 @@ const Input = (function () {
   const TRIGGER_DEADZONE = 0.12;
   const padPedalDeadzone = { throttle: TRIGGER_DEADZONE, brake: TRIGGER_DEADZONE };
   function pedalLevel(v, dz = TRIGGER_DEADZONE) { return v > dz ? clamp((v - dz) / (1 - dz), 0, 1) : 0; }
-    // One release for the sites that drop pad drive. Subsets stay different: capture keeps a
-    // throttle toggle, the d-pad seq and the look stick; takeover clears only the bookkeeping
-    // the rest of that poll rewrites; "toggles" is the keyboard taking the car. Default is loss.
-    function releasePadDrive(kind) {
-      if (kind === "toggles") {
-        if (padThrottleToggle) { padThrottle = false; padThrottleVal = 0; }
-        if (padLookBackToggle) padLookBack = false;
-        padThrottleToggle = padLookBackToggle = false;
-        return;
-      }
-      const take = kind === "takeover", cap = kind === "capture";
-      if (!take) {
-        padSteer = 0; padThrottle = padBrake = padSteerAnalog = padLookBack = false;
-        padThrottleVal = padBrakeVal = 0;
-        padDpadTarget = padDpadVal = 0;
-      }
-      if (!take && !cap) { lookStickX = lookStickY = 0; padCamDownAt = -1; }
-      if (take || !kind || kind === "loss") {
-        padThrottleToggle = padLookBackToggle = false;
-        padDpadTarget = padDpadVal = padDpadT = 0;
-        padDpadLeftHeld = padDpadRightHeld = false;
-        padDpadSeq = padDpadLeftSeq = padDpadRightSeq = 0;
-        padCamDownAt = -1;   // a lost pad's CAM press is neither a tap nor a hold
-      }
+  // One release for the sites that drop pad drive. Subsets stay different: capture keeps a
+  // throttle toggle, the d-pad seq and the look stick; takeover clears only the bookkeeping
+  // the rest of that poll rewrites; "toggles" is the keyboard taking the car. Default is loss.
+  function releasePadDrive(kind) {
+    if (kind === "toggles") {
+      if (padThrottleToggle) { padThrottle = false; padThrottleVal = 0; }
+      if (padLookBackToggle) padLookBack = false;
+      padThrottleToggle = padLookBackToggle = false;
+      return;
     }
+    const take = kind === "takeover", cap = kind === "capture";
+    if (!take) {
+      padSteer = 0; padThrottle = padBrake = padSteerAnalog = padLookBack = false;
+      padThrottleVal = padBrakeVal = 0;
+      padDpadTarget = padDpadVal = 0;
+    }
+    if (!take && !cap) { lookStickX = lookStickY = 0; padCamDownAt = -1; }
+    if (take || !kind || kind === "loss") {
+      padThrottleToggle = padLookBackToggle = false;
+      padDpadTarget = padDpadVal = padDpadT = 0;
+      padDpadLeftHeld = padDpadRightHeld = false;
+      padDpadSeq = padDpadLeftSeq = padDpadRightSeq = 0;
+      padCamDownAt = -1;   // a lost pad's CAM press is neither a tap nor a hold
+    }
+  }
   function padDpadSteer(pad) {
     // LAST PRESS WINS — same contract as keyboardSteer / buttonSteering.
     // Worn pads and some maps briefly report both left+right; right−left
@@ -1363,23 +1363,23 @@ const Input = (function () {
       clearDriveToggles();
     }
     /* PAUSE AND BACK ARE COMMANDS, NOT DRIVING CONTROLS, so they sit ABOVE the
-        driving gate — but still below a TEXT-FIELD check, because P in a field
-        is a letter. BUTTON / SELECT / A focus must NOT block them: after
-        SETTINGS → BACK → RESUME (or Escape through that stack), focus often
-        stays on a door inside the now-hidden dialog, and the wider `typing`
-        flag then refused Escape so the race could not be paused again
-        (menu-traversal "DISPLAY page under" pause, 2026-10-01). Driving still
-        uses `typing` below so a focused button does not steer. Inside the
-        switch below these would be swallowed by the gate's screen list
-        (js/ui/layers.js) in the LIGHTING TUNER and free camera — the one place
-        their documented all-the-way-out behaviour matters most. */
-      const act = bindings.keyAction(e.code);
-      // A focused <select> takes letters for type-ahead (P → PLAYSTATION/PRO/PULL),
-      // so a printable PAUSE key is text entry there; Escape still goes through.
-      const printable = (e.key && e.key.length === 1) || /^(Key|Digit)/.test(e.code || "");
-      const inTextField = tag === "INPUT" || tag === "TEXTAREA" || !!(active && active.isContentEditable) ||
-        (tag === "SELECT" && act === "pause" && printable);
-      if (down && !e.repeat && (act === "pause" || e.code === "Escape") && !inTextField) {
+       driving gate — but still below a TEXT-FIELD check, because P in a field
+       is a letter. BUTTON / SELECT / A focus must NOT block them: after
+       SETTINGS → BACK → RESUME (or Escape through that stack), focus often
+       stays on a door inside the now-hidden dialog, and the wider `typing`
+       flag then refused Escape so the race could not be paused again
+       (menu-traversal "DISPLAY page under" pause, 2026-10-01). Driving still
+       uses `typing` below so a focused button does not steer. Inside the
+       switch below these would be swallowed by the gate's screen list
+       (js/ui/layers.js) in the LIGHTING TUNER and free camera — the one place
+       their documented all-the-way-out behaviour matters most. */
+    const act = bindings.keyAction(e.code);
+    // A focused <select> takes letters for type-ahead (P → PLAYSTATION/PRO/PULL),
+    // so a printable PAUSE key is text entry there; Escape still goes through.
+    const printable = (e.key && e.key.length === 1) || /^(Key|Digit)/.test(e.code || "");
+    const inTextField = tag === "INPUT" || tag === "TEXTAREA" || !!(active && active.isContentEditable) ||
+      (tag === "SELECT" && act === "pause" && printable);
+    if (down && !e.repeat && (act === "pause" || e.code === "Escape") && !inTextField) {
       if (act === "pause") {
         // A menu spent it (an arrow PAUSE moved focus): not also pause (#6282).
         if (e.defaultPrevented) return;
