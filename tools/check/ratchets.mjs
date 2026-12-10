@@ -40,8 +40,8 @@
 // `node tools/check/tree-counts.mjs --offenders` prints the breakdown behind it.
 //
 // ONE slack rule, with a declared exception: a ceiling more than
-// max(min(SLACK_MIN, SLACK_SMALL_PCT of itself), SLACK_PCT of itself) above its
-// value has stopped ratcheting; lower it (`--update`). A small count gets a
+// max(min(SLACK_MIN, SLACK_SMALL_PCT of itself), SLACK_PCT of itself, 1) above
+// its value has stopped ratcheting; lower it (`--update`). A small count gets a
 // proportional slack (#10386 m3: a flat 60 was half of topLets' 114); from a
 // ceiling of 300 up the rule is today's max(60, 4%). An entry may set its own
 // `slack` when its guard is TIGHTER than max(SLACK_MIN, SLACK_PCT) — `{ "ceiling":
@@ -59,14 +59,16 @@ export const DATA = path.join(ROOT, "tests/data/ratchets.json");
 export const SLACK_MIN = 60;
 export const SLACK_PCT = 0.04;
 export const SLACK_SMALL_PCT = 0.2;
+// Never 0: a slack of 0 means an EXACT ceiling (never auto-raised, its own cure text), which only an entry declares.
+export const SLACK_FLOOR = 1;
 
 /** The default slack a ceiling without its own `slack` is held to (#10386 m3). */
 export function defaultSlack(ceiling) {
-  return Math.max(Math.min(SLACK_MIN, Math.round(ceiling * SLACK_SMALL_PCT)), Math.round(ceiling * SLACK_PCT));
+  return Math.max(Math.min(SLACK_MIN, Math.round(ceiling * SLACK_SMALL_PCT)), Math.round(ceiling * SLACK_PCT), SLACK_FLOOR);
 }
 /** The default rule as LOOSE prints it. */
 export function defaultSlackRule(ceiling) {
-  return `max(min(${SLACK_MIN}, ${SLACK_SMALL_PCT * 100}%), ${SLACK_PCT * 100}%) = ${defaultSlack(ceiling)}`;
+  return `max(min(${SLACK_MIN}, ${SLACK_SMALL_PCT * 100}%), ${SLACK_PCT * 100}%, ${SLACK_FLOOR}) = ${defaultSlack(ceiling)}`;
 }
 
 const COMMENT = /^\s*(\/\/|\*|\/\*)/;

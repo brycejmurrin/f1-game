@@ -73,16 +73,16 @@ test("m2: compareToBase asks per row, so one reasoned raise does not clear anoth
 test("m3: a small ceiling gets a proportional slack; a large one keeps max(60, 4%)", () => {
   assert.equal(defaultSlack(114), 23, "topLets 114: 20%, not a flat 60");
   assert.equal(defaultSlack(254), 51, "gMembers 254");
-  assert.equal(defaultSlack(2), 0, "a count of 2 is held exactly");
-  assert.equal(defaultSlack(0), 0);
+  assert.equal(defaultSlack(2), 1, "a count of 2 gets the floor, never 0: slack 0 means exact, which only an entry declares");
+  assert.equal(defaultSlack(0), 1);
   for (const c of [300, 625, 1452, 1500, 2173, 8615, 40000]) {
     assert.equal(defaultSlack(c), Math.max(SLACK_MIN, Math.round(c * SLACK_PCT)), `ceiling ${c} keeps today's rule`);
   }
   for (let c = 1; c < 2000; c++) assert.ok(defaultSlack(c) <= Math.max(SLACK_MIN, Math.round(c * SLACK_PCT)), `${c}: never looser than before`);
-  assert.equal(defaultSlackRule(114), "max(min(60, 20%), 4%) = 23");
+  assert.equal(defaultSlackRule(114), "max(min(60, 20%), 4%, 1) = 23");
   const e = entry(114, "js/track/tracks.js topLets");
   assert.equal(e.slackMax, 23);
-  assert.equal(e.slackRule, "max(min(60, 20%), 4%) = 23");
+  assert.equal(e.slackRule, "max(min(60, 20%), 4%, 1) = 23");
 });
 
 test("m3: entries reviewed under the old bound keep their own slack; none may pass it", () => {
