@@ -1145,6 +1145,22 @@ test("a forecast that matches the current weather says nothing; dry race, no rai
   assert.doesNotMatch(dry, /rain|wet|fog/i);
 });
 
+test("#10269 m2 the rain ETA counts to the road's wetIn, not the arc's whole length", () => {
+  // A 300 s dry→rain arc turns the road inter-wet at 83 s (the hunter's VM run):
+  // the engineer says ~1.5 min, so the announcer must not say 5.
+  const sky = (over, plan = { to: "rain", dur: 300 }) => {
+    const b = load();
+    Object.assign(b.G, { raceChangeable: true, wxArcPlan: plan, wxArc: { previewArc: () => Object.assign({ from: "dry", t: 0 }, plan, over) } });
+    return b.A.create(b.G).scriptFor(info()).find((l) => l.includes(", in about ")) || null;
+  };
+  const mins = Math.round(83 / 60);
+  assert.equal(sky({ wetIn: 83 }), `Rain is on the way, in about ${mins} ${mins === 1 ? "minute" : "minutes"}.`);
+  assert.equal(sky({ wetIn: null }), null, "a shower that never wets the road promises no rain");
+  assert.equal(sky({ wetIn: 83, dur: 240 }), null, "a preview that is not the cached plan (a host's) says nothing");
+  // A non-rain target keeps the arc's length: there is no wetIn to count to.
+  assert.equal(sky({}, { to: "overcast", dur: 300 }), "Cloud is rolling in, in about 5 minutes.");
+});
+
 test("the story never displaces a must-keep: at a 1 ms budget the same three lines survive", () => {
   const kept = A.script(info({ story: STORY }), 1, 0.92);
   assert.deepEqual(JSON.parse(JSON.stringify(kept.map((l) => l.split(" ")[0]))), ["Welcome", "This", "12"]);
@@ -1440,13 +1456,13 @@ test('starting an announcer audition releases the radio owner and pending cue', 
   const ann=An.create(G); assert.equal(ann.sample(),true); assert.equal(stops,1); ann.stop();
 });
 
-// #7151 audio twins 2b — one WORDS_PER_S budget and one word-count rule (RadioVoice + Announcer).
+// #7151 audio twins 2b — one 2.4 words/s budget and one word-count rule (RadioVoice + Announcer).
 test("Announcer.seconds and RadioVoice.estimate agree on word count (double spaces count once)", () => {
   const { A, RV } = load();
   const text = "Pit  box  now";
   assert.equal(A.seconds(text, 1), RV.estimate(text, 1));
   assert.equal(A.seconds(text, 0.92), RV.estimate(text, 0.92));
-  assert.equal(RV.WORDS_PER_S, 2.4);
+  assert.equal(RV.estimate("one two three four", 1.2), 4 / 2.4 / 1.2);
   assert.equal(A.seconds("one two three four", 1.2), 4 / 2.4 / 1.2);
 });
 

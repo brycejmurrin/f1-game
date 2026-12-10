@@ -1,14 +1,17 @@
 /* AiDrive unit tests — pure decision helpers, no browser.
    Run: node --test tests/unit/ai-drive.test.mjs */
-import { test } from "node:test";
+import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { ROOT } from "../helpers/root.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { PhysicsConsts } from "../helpers/physics-consts.mjs";
+
+const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
 
 // `const AiDrive` lands in the context's global LEXICAL scope, not on the
@@ -1733,9 +1736,21 @@ test("mirrorReach is a time behind scaled by awareness, floored at the old 13 m 
   assert.ok(Math.abs(A.mirrorReach(dull, 60) - 60 * 0.6) < 1e-9, "a dull one about 0.6 s");
   assert.ok(A.mirrorReach(ace, 60) > A.mirrorReach(mid, 60), "awareness is the reach");
   assert.equal(A.mirrorReach(mid, 5), 13, "never shorter than the old flat window, even crawling");
-  assert.equal(A.mirrorReach(sharp, 200), 72, "and capped: a long scan is paid per car per frame");
+  assert.ok(Math.abs(A.mirrorReach(sharp, 200) - 72 * 1.05) < 1e-9, "and capped: a long scan is paid per car per frame");
   assert.ok(A.mirrorReach(mid, 60) >= A.holdLineGap(60) * 0.8, "the scan now reaches most of holdLineGap's second");
 });
+
+// #10300 A3: the cap was raw VMAX metres, so at PACE 1.34 the sharpest reach at top speed was 0.75 s, not 1.05 s.
+test("mirrorReach at vTop(): the sharpest driver still watches 1.05 s back at PACE 1.0 and 1.34", () => {
+  const sharp = { ...mid, awareness: 1 }, VMAX = PhysicsConsts.VMAX;
+  for (const pace of [1.0, 1.34]) {
+    const vTop = VMAX * pace;
+    const r = A.mirrorReach(sharp, vTop, vTop);
+    assert.ok(Math.abs(r / vTop - 1.05) < 1e-9, `PACE ${pace}: reach ${(r / vTop).toFixed(3)} s at vTop, want 1.05 s`);
+    assert.ok(A.mirrorReach(sharp, vTop * 3, vTop) <= 1.05 * vTop + 1e-9, `PACE ${pace}: still capped at 1.05 s of vTop`);
+  }
+});
+
 
 test("the cover starts a time behind, grows as the attacker closes, and awareness widens it", () => {
   const at = (gap, traits = ace) => Math.abs(A.defendPull({ ...onStraight, traits, chaserGap: gap, other: { x: 1.4 } }));
@@ -1767,9 +1782,26 @@ test("letPassCase: a lapping car within 1.2 s on the gearbox is waved through; a
   assert.equal(on({ racing: false }), false, "only in the race");
   assert.equal(on({ chaser: null }), false);
   assert.equal(on({ gap: NaN }), false, "no gap, no flag");
-  const game = readFileSync(new URL("../../js/game.js", import.meta.url), "utf8");
-  assert.match(game, /AiDrive\.letPassCase\([\s\S]{0,200}chaser\._snapProg - c\.prog > track\.total \* 0\.5\)/,
-    "game.js asks the rule with LAPPING = a lap or more ahead in progress");
+});
+
+// #10300 A2: game.js asks letPassCase about AiDrive.lapperBehind — LAPPING = a half lap+ ahead in progress, on
+// the road behind in a lane, out to the 1.2 s window at vTop (past a dull driver's 0.6 s mirrors).
+test("lapperBehind: the nearest lapping car behind, never a same-lap car, out to the 1.2 s window", () => {
+  const L = 5000, vTop = 72, me = { prog: 3 * L + 1000, x: 0 };
+  const car = (lapsUp, back, x = 0, o = {}) => ({ prog: me.prog + lapsUp * L - back, _snapProg: me.prog + lapsUp * L - back, x, _snapX: x, ...o });
+  const run = (...cars) => { const r = A.lapperBehind(me, [...cars, me].sort((a, b) => b.prog - a.prog), L, vTop, false); return { o: r.o, gap: r.gap }; };
+  const lapper = car(1, 1.1 * vTop);
+  assert.equal(run(lapper).o, lapper, "a lapper 1.1 s back at vTop is found");
+  assert.ok(Math.abs(run(lapper).gap - 1.1 * vTop) < 1e-9, "at its road gap");
+  assert.ok(A.letPassCase(true, null, lapper, run(lapper).gap, vTop, true), "and IS a let-pass case");
+  assert.ok(A.mirrorReach({ ...mid, awareness: 0 }, vTop, vTop) < run(lapper).gap, "which the dull mirrors miss");
+  assert.equal(run(car(0, 20)).o, null, "a same-lap car 20 m back is raced, not a lapper");
+  assert.equal(run(car(1, 1.4 * vTop)).o, null, "past the window: not yet");
+  assert.equal(run(car(1, 20, 8)).o, null, "not in our lane");
+  assert.equal(run(car(1, 20, 0, { retired: true })).o, null, "a retired car laps nobody");
+  const near = car(2, 30);
+  assert.equal(run(lapper, near).o, near, "the NEAREST lapper behind wins");
+  for (const pace of [0.44, 1.0, 1.34]) assert.ok(A.lapperReach(72 * pace) >= 1.2 * 72 * pace, `PACE ${pace}: the window is in reach`);
 });
 
 // The optimized controller shares grip only AFTER longitudinal speed and wake
@@ -2160,4 +2192,85 @@ test("clean-room 40: hazardSide commits to the side the car is on, else the room
   assert.ok(capped > -0.3 && capped < 0, `committed +x: the turn toward the hazard is capped (${capped})`);
   assert.equal(A.hazardHead(-0.3, 4.5, hz, clear, 3.9, v, yaw), -0.3, "no side: the old hz.x > 0 rule reads it as a -x pass and caps nothing");
   assert.equal(A.hazardHead(-0.3, 4.5, hz, clear, 3.9, v, yaw, -1), -0.3, "side -1 is that old rule");
+});
+
+// ── #10300: AI racecraft around lappers and local yellows, in the game VM ──
+// A2: a LAPPED AI with awareness 0 saw only 0.6 s back while letPassCase yields at 1.2 s,
+// so a lapper 1.05-1.2 s back was never seen (game.js now asks AiDrive.lapperBehind).
+// A5: the AI stint push, Overtake fire and attack gates read only `level < VSC`, so a
+// local yellow (level 1) stopped no pass (game.js aiYellowHold).
+let g = null;
+before(async () => { g = await createGame({ track: "monza" }); });
+after(() => { if (g) g.close(); });
+
+async function vmSetup() {
+  const A = g.apex;
+  await g.race("monza");
+  A.jump(0.1, 40, 0);
+  A.headless(true);
+  A.reset(0.3, 0, 0);
+  return A;
+}
+
+// ── A2: a lapper 1.1 s back ────────────────────────────────────────────────
+test("a lapped AI with awareness 0 sees a lapper 1.1 s back and starts to let it by", async () => {
+  const A = await vmSetup();
+  const sp = 60;
+  A.rivals([{ dProg: -400, dx: 0, speed: sp }, { dProg: -400 - 1.1 * sp, dx: 0, speed: sp }]);   // matched speed: the gap HOLDS at 1.1 s
+  const [L, C] = g.G.cars.filter((c) => !c.isPlayer);
+  C.prog += g.G.track.total;   // a lap ahead in progress: the blue-flag case
+  L.awareness = 0;             // the dullest mirrors: 0.6 s
+  L.letPassT = 0;
+  let maxT = 0;
+  for (let i = 0; i < 30; i++) {
+    A.act({ steer: 0, throttle: false, brake: true }, 1 / 60, 1);
+    maxT = Math.max(maxT, L.letPassT || 0);
+    L.speed = sp; C.speed = sp;
+  }
+  A.headless(false);
+  const gapS = (L.prog - (C.prog - g.G.track.total)) / sp;
+  assert.ok(gapS > 1.05 && gapS < 1.2, `gap ${gapS.toFixed(3)} s: the lapper left the 1.05-1.2 s band the bug lives in`);
+  assert.ok(maxT > 0, "letPassT never rose: the lapped car's mirrors missed the lapper");
+});
+
+// ── A5: no pass under a local yellow in the car's sector ──────────────────
+function vmSectorOf(s) {
+  const T = g.G.track, f = (((s % T.total) + T.total) % T.total) / T.total, sec = T.def && T.def.sectors;
+  if (sec && sec.length === 2) return f < sec[0] ? 0 : f < sec[1] ? 1 : 2;
+  return f < 1 / 3 ? 0 : f < 2 / 3 ? 1 : 2;
+}
+
+// yellow: "own" = a local yellow following the passer's sector, "other" = a different sector, null = green.
+async function passRun(yellow) {
+  const A = await vmSetup();
+  A.caution(true);
+  A.rivals([{ dProg: -400, dx: 0, speed: 60 }, { dProg: -380, dx: 0, speed: 50 }]);   // S 20 m behind a slower B
+  const [S] = g.G.cars.filter((c) => !c.isPlayer);
+  let latched = 0, attack = 0, ot = 0, maxPassT = 0;
+  for (let i = 0; i < 240; i++) {
+    const own = vmSectorOf(S.s);
+    if (yellow) g.G.applyCaution({ level: 1, sector: yellow === "own" ? own : (own + 1) % 3 });
+    A.act({ steer: 0, throttle: false, brake: true }, 1 / 60, 1);
+    if (S.passOf) latched++;
+    if (S.atkOn) attack++;
+    if (S.otT > 0) ot++;
+    maxPassT = Math.max(maxPassT, S.passT || 0);
+  }
+  A.headless(false);
+  return { latched, attack, ot, maxPassT };
+}
+
+test("a local yellow in the AI's sector: no pass latch, no attack, no Overtake", async () => {
+  const r = await passRun("own");
+  assert.equal(r.latched, 0, `a pass latched for ${r.latched} frames under the yellow`);
+  assert.equal(r.maxPassT, 0, "passT rose: a pass attempt started under the yellow");
+  assert.equal(r.attack, 0, `atkOn for ${r.attack} frames under the yellow`);
+  assert.equal(r.ot, 0, "Overtake fired under the yellow");
+});
+
+test("control: the same setup passes with the flag cleared, and with the yellow in another sector", async () => {
+  const green = await passRun(null);
+  assert.ok(green.latched > 0 && green.maxPassT > 0, "no pass on green: the scenario does not exercise the pass gate");
+  const other = await passRun("other");
+  assert.ok(other.latched > 0, "a yellow in ANOTHER sector stopped the pass: the gate is not per sector");
 });

@@ -1,6 +1,6 @@
 /* Apex 26 — TrackBuildProps: buildProps orchestration (guards + theme dress + scenery API + lamps + pits).
    Mechanical peel from js/track/tracks.js (Phase 1 readability). Tracks.build calls TrackBuildProps.build.
-   Guards live in guards.js (SceneryGuards); scenery(api) contract stays frozen (114 members). */
+   Guards live in guards.js (SceneryGuards); scenery(api) contract stays frozen (size: CONTRACT_SIZE in tests/unit/scenery-api-contract.test.mjs). */
 /**
  * The ENGINE-INTERNAL handoff buildSteps passes to SceneryNature / Structures /
  * City / Identity .create (and Structures to SceneryStands): not the scenery(api)

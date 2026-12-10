@@ -328,6 +328,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `appearance-studio-ui.js` | `AppearanceStudioBody` | LAZY_UI_PRESETS | AppearanceStudioBody — LAZY_UI_PRESETS (#4978 row 5). |
 | `photo-library.js` | `PhotoLibrary` | LAZY_UI_PRESETS | PhotoLibrary — the device photo album and file hand-off behind Photo Studio (#7923 m6, carved out of js/ui/photo-studio-ui.js). |
 | `photo-studio-ui.js` | `PhotoStudioBody` | LAZY_UI_PRESETS | PhotoStudioBody — LAZY_UI_PRESETS (#4978 row 5). |
+| `photo-frame-editor.js` | `PhotoFrameEditor` | LAZY_UI_PRESETS | PhotoFrameEditor — ADJUST BACKGROUND (#10272): frame the Home photo per orientation slot. |
 | `save-health.js` | `SaveHealth` | LAZY_SAVES_DATA | SaveHealth — on-demand measurements and cache-only cleanup. |
 | `progress-backup.js` | `ProgressBackup` | LAZY_SAVES_DATA | ProgressBackup: the `progress` section of the SAVES & DATA settings file (#5992). |
 | `save-file-ui.js` | `SaveFileUI` | LAZY_SAVES_DATA | SaveFileUI: the SAVES & DATA buttons over SaveFile. |

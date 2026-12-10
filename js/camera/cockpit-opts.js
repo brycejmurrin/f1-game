@@ -26,8 +26,6 @@ const CHOICES = {
               labels: { standard: "STANDARD", tucked: "TUCKED", upright: "UPRIGHT", forward: "FORWARD", back: "BACK", high: "HIGH", low: "LOW" } },
   helmetMount: { key: "apex26.helmetMount", url: "helmetmount", values: ["center", "left", "right"],
                 labels: { center: "CENTER", left: "LEFT EYE", right: "RIGHT EYE" } },
-  helmetShake: { key: "apex26.helmetShake", url: "helmetshake", values: ["normal", "medium", "soft", "off"],
-              labels: { normal: "NORMAL", medium: "MEDIUM", soft: "SOFT", off: "OFF" } },
   visorShape: { key: "apex26.helmetVisorShape", url: "visorshape", values: ["standard", "panoramic", "slit", "rounded", "square"],
               labels: { standard: "STANDARD", panoramic: "PANORAMIC", slit: "NARROW", rounded: "ROUNDED", square: "SQUARE" } },
   visor:    { key: "apex26.helmetVisor", url: "helmetvisor", values: ["off", "clear", "smoke"],
@@ -58,7 +56,7 @@ const CHOICES = {
               labels: { carbon: "CARBON", team: "TEAM", suede: "SUEDE", ribbed: "RIBBED", classic: "CLASSIC" } },
 };
 const SHAKE_SCALE = { normal: 1, medium: 0.7, soft: 0.4, off: 0 };
-const KEY_WHEEL = CHOICES.wheel.key, WHEELS = CHOICES.wheel.values;
+const WHEELS = CHOICES.wheel.values;
 const SCREEN_WHEELS = { f1: true, gt: true, butterfly: true, yoke: true, endurance: true, retro: true };
 // STANDARD's eye is vantage.js COCKPIT_EYE_FWD / COCKPIT_EYE_UP; a seat moves it.
 const EYE_F = -0.20, EYE_U = 0.82;
@@ -519,7 +517,7 @@ if (typeof document !== "undefined") {
 }
 
 return {
-  KEY, KEY_TC, KEY_LEAD, KEY_WHEEL, LEAD_DEFAULT, BEAMS_KEY, BEAMS_DEFAULT, BEAMS_MAX, WHEELS, CHOICES, HALO_VALUES,
+  KEY_LEAD, LEAD_DEFAULT, BEAMS_DEFAULT, BEAMS_MAX, WHEELS, CHOICES, HALO_VALUES,
   PRESETS, preset, setPreset, halo, haloSize, setHalo, wheel, setWheel, body, setBody, seat, setSeat, interior, setInterior, visor, setVisor, visorColor, setVisorColor, visorIntensity, setVisorIntensity,
   visorQuality, setVisorQuality, visorRefraction, setVisorRefraction, visorReflections, setVisorReflections, visorLightStyle, setVisorLightStyle, visorBeams, setVisorBeams, visorRain, setVisorRain, visorDropSize, setVisorDropSize, visorRunoff, setVisorRunoff,
   helmetMount, helmetEye, setHelmetEye, visorShape, setVisorShape,

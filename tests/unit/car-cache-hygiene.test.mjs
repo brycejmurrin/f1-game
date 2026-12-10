@@ -1,9 +1,9 @@
-/* car-cache-hygiene — three latent cache faults in js/car/ (#7365, ledger #7343):
+/* car-cache-hygiene — latent cache faults in js/car/ (#7365, ledger #7343):
  *   C4  getCarDecalTexture frees a texture it made (or took from the draft
  *       spares) when a later step throws, and never caches it half-built;
  *   C2  putBoundedMesh does not cache a null create(): its key used to re-push
  *       onto `order` per miss, and the duplicates could evict a live entry;
- *   C1  getForearm keeps its per-frame fast path for a livery with no c2.
+ *   (C1, the getForearm fast path, went with the dead forearm mesh, #10149.)
  * Run: node --test tests/unit/car-cache-hygiene.test.mjs */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -60,26 +60,6 @@ test("C2: putBoundedMesh never caches a null create() nor lets it evict a live e
   const later = { id: "later" };
   assert.equal(put(cache, order, "lost", () => later, 2), later, "a later good create still fills the slot");
   assert.deepEqual(order, ["a", "lost"]);
-});
-
-test("C1: getForearm keeps its fast path for a livery with no c2", () => {
-  const ctx = vm.createContext({ Log: { info() {}, warn() {}, error() {} }, GaragePrims: { block() {} } });
-  vm.runInContext(fs.readFileSync("js/car/cockpit-rig.js", "utf8"), ctx, { filename: absSrc("js/car/cockpit-rig.js") });
-  vm.runInContext(fs.readFileSync("js/car/car-mesh.js", "utf8") + "\n;this.CarMesh = CarMesh;", ctx, { filename: absSrc("js/car/car-mesh.js") });
-  let built = 0;
-  ctx.CarMesh.init({ createMesh: (d) => ({ d, n: ++built }), freeMesh() {} });
-  let reads = 0;
-  const liv = new Proxy({ c1: [0.1, 0.2, 0.3] }, { get(o, k) { if (k === "c2") reads++; return o[k]; } });
-  const first = ctx.CarMesh.getForearm(liv);
-  reads = 0;
-  const again = ctx.CarMesh.getForearm(liv);
-  assert.equal(again, first, "the cached sleeve is reused");
-  assert.equal(built, 1);
-  assert.equal(reads, 1, "the second frame reads c2 once (the fast-path check), no suitColour rebuild");
-  // A c2 arriving later still rebuilds the sleeve in that colour.
-  const dressed = ctx.CarMesh.getForearm({ c1: [0.1, 0.2, 0.3], c2: [0.1, 0.1, 0.5] });
-  assert.notEqual(dressed, first);
-  assert.equal(ctx.CarMesh.getForearm({ c1: [0, 0, 0] }) !== dressed, true, "losing c2 again rebuilds to the default suit");
 });
 
 test("colKey3 matches hand spellings (null, rounding, −0, 3- and 6-vector cabin keys)", () => {

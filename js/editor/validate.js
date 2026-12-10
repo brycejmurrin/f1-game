@@ -113,6 +113,13 @@ const TrackValidate = (function () {
     const add = (code, level, msg, extra) => issues.push(Object.assign({ code, level, msg }, extra || {}));
     const pts = design && Array.isArray(design.pts) ? design.pts : [];
     if (pts.length < LIMITS.ptsMin) add("points", "red", "Needs at least " + LIMITS.ptsMin + " points — keep drawing");
+    // A malformed point (null, short, non-numeric) can be neither measured nor
+    // built: refuse it here rather than throw in the spacing loop below.
+    const bad = pts.findIndex((p) => !Array.isArray(p) || p.length < 2 || !Number.isFinite(+p[0]) || !Number.isFinite(+p[1]));
+    if (bad >= 0) {
+      add("points", "red", "Point " + (bad + 1) + " is malformed — redraw it", { ctrl: bad });
+      return { ok: false, red: issues.filter((i) => i.level === "red").length, amber: 0, issues, stats: emptyStats(), def: null, tr: null, turns: [] };
+    }
     // A loop thousands of km long (a share code can spread 200 legal points over the
     // whole map) would build ~500 k nodes and scan them for crossings: judge the
     // control polygon first and say so without building. Past 2× the lap cap the

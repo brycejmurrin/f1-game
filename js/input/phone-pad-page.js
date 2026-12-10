@@ -57,6 +57,7 @@ const PhonePadPage = (function () {
     if (h.surface) return h.surface;
     return (h.state === "race" || h.state === "count") && !(h.flags & DASH.paused) ? "drive" : "menu";
   }
+  const painted = new WeakMap();   // el -> the last ers width, LED key and team paintHud wrote
   function paintHud(el, h) {
     if (!el || !h) return;
     const text = (n, v) => { if (el[n] && el[n].textContent !== v) el[n].textContent = v; };
@@ -71,10 +72,17 @@ const PhonePadPage = (function () {
       : h.flags & DASH.xOpen ? "STRAIGHT MODE" : h.flags & DASH.xArmed ? "AERO ARMED" : "AERO");
     text("flag", h.state === "count" ? "LIGHTS" : h.flags & DASH.paused ? "PAUSED" : !inRace ? "MENU" : CAUTION[h.caution] || "");
     text("mtitle", h.flags & DASH.paused ? "PAUSED" : "MENU");   // the pad screen's title (controller.html #mp-title)
-    if (el.ers && el.ers.style) el.ers.style.width = (h.ers * 100).toFixed(0) + "%";
+    // ~15 Hz packets: write the bar, the LEDs and the team colour only when they change (#10227 m2).
+    let last = painted.get(el);
+    if (!last) painted.set(el, last = { ers: null, leds: null, team: null });
+    const ers = (h.ers * 100).toFixed(0) + "%";
+    if (el.ers && el.ers.style && last.ers !== ers) { el.ers.style.width = ers; last.ers = ers; }
     if (el.leds && el.leds.children) {
-      const n = el.leds.children.length, lit = Math.round(h.rpm * n);
-      for (let i = 0; i < n; i++) el.leds.children[i].classList.toggle("on", inRace && i < lit);
+      const n = el.leds.children.length, lit = inRace ? Math.min(Math.round(h.rpm * n), n) : 0, key = n + ":" + lit;
+      if (last.leds !== key) {
+        for (let i = 0; i < n; i++) el.leds.children[i].classList.toggle("on", i < lit);
+        last.leds = key;
+      }
     }
     if (el.gas) el.gas.classList.toggle("grip-cue", inRace && !(h.flags & DASH.paused) && (h.grip === "spin" || h.grip === "slip"));
     if (el.brake) el.brake.classList.toggle("grip-cue", inRace && !(h.flags & DASH.paused) && h.grip === "lock");
@@ -87,7 +95,7 @@ const PhonePadPage = (function () {
       el.screen.classList.toggle("caution", inRace && h.caution > 0);
       el.screen.classList.toggle("idle", !inRace);
     }
-    if (el.team && el.team.style && h.team) el.team.style.setProperty("--team", h.team);
+    if (el.team && el.team.style && h.team && last.team !== h.team) { el.team.style.setProperty("--team", h.team); last.team = h.team; }
     if (el.body && el.body.classList) {
       el.body.classList.toggle("gears-auto", !!(h.flags & DASH.gearsAuto));
       el.body.classList.toggle("throttle-auto", !!(h.flags & DASH.throttleAuto));
@@ -1845,7 +1853,9 @@ const PhonePadPage = (function () {
       else show(false);
     }, true);
     if (typeof window !== "undefined") {
-      for (const name of ["blur", "resize"]) window.addEventListener(name, () => stopDrag(false));
+      // Losing focus cancels a drag; a resize (URL bar, soft keyboard) keeps it (#10227 m1).
+      window.addEventListener("blur", () => stopDrag(false));
+      window.addEventListener("resize", () => stopDrag(true));
     }
     for (const el of launchers) el.addEventListener("click", () => { lastLauncher = el; show(true); });
     if (dom.done) dom.done.addEventListener("click", () => show(false));

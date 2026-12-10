@@ -51,17 +51,27 @@ test.describe("Apex 26 — audit regressions", () => {
 
   test("driving backwards across the line does NOT count a lap", async ({ page, loadTrack }) => {
     await loadTrack();
+    await page.evaluate(INSTALL_UNTIL);   // after loadTrack: navigation wipes window
     const r = await page.evaluate(() => {
       const total = window.__apex.info().total;
+      // Park the field mid-lap: reversing into the grid behind the line stops the
+      // car dead at s ~4 m (VM, Monza), and a rescue then sends it forward.
+      window.__apex.cars().filter((c) => !c.p).forEach((c, j) => window.__apex.aiPlace(c.id, 0.5 + j * 0.003, 0, 0));
       window.__apex.jump(0.01, 25, 0);          // just past the line
       window.__apex.aim(180);                    // face backwards
       const lap0 = window.__apex.physState().lap;
       window.__apex.setInput({ steer: 0, throttle: true });
-      for (let i = 0; i < 90; i++) window.__apex.step(1 / 60, 1);  // reverse over the line
+      // Step until the car is BEHIND the line (s wraps to the far end of the
+      // lap), never a fixed budget: the old 90 steps stopped 16 m short of it
+      // on Monza (#10312 A4), so the lap check compared two untouched numbers.
+      // Measured: crosses at step 122 with the field parked.
+      const crossed = window.__lapUntil(() => window.__apex.physState().s > total / 2, 900);
+      for (let i = 0; i < 30; i++) window.__apex.step(1 / 60, 1);   // and clear of it
       const lap1 = window.__apex.physState().lap;
       window.__apex.clearInput();
-      return { lap0, lap1 };
+      return { lap0, lap1, crossed };
     });
+    expect(r.crossed, JSON.stringify(r)).toBe(true);   // anti-vacuity, as the siblings below
     expect(r.lap1).toBeLessThanOrEqual(r.lap0);   // never gains a lap going backwards
   });
 

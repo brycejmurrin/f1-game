@@ -811,7 +811,7 @@ __apex.view({ eye: [0, 40, 0], yaw: 0, pitch: -90 });      // free-look straight
 
 ```js
 // 1. render MUST be running — do NOT enable headless() (it freezes the canvas)
-__apex.race("monaco");
+await __apex.race("monaco");
 __apex.hud(false);                          // optional: clean map, no HUD
 
 // 2. fit the larger span into the vertical FOV (here 60°), plus a margin
@@ -956,7 +956,7 @@ Lamp-slider probes (for Chromium MCP / `tools/mcp/cdmcp-lamps-tune.py`):
   its nearest point, raised to its top edge, is 99.99 % fogged — so at night a
   floodlight mast outlives the 750 m eye-level wall. Density 0 = off (free-cam).
 ```js
-__apex.race("singapore"); __apex.lightState();
+await __apex.race("singapore"); __apex.lightState();
 // → { ambientSky:[0.13,0.14,0.20], sunColor:[0.16,0.18,0.26], numLights:28,
 //     meanLampRGB:[…], bakedLights:210, lampPosts:200, … }
 ```
@@ -994,7 +994,7 @@ where the target would not have resolved there anyway. `{ok:false,
 error:"no-edits"}` means nothing is tuned on this condition — move a slider, or
 ask for `"look"`; `error:"no-track"` means no circuit is loaded.
 ```js
-__apex.race("bahrain"); __apex.setTimeOfDay("dusk"); __apex.weather("wet");
+await __apex.race("bahrain"); __apex.setTimeOfDay("dusk"); __apex.weather("wet");
 __apex.lightTune({ ssrWetMul: 1.4 });
 const r = __apex.lightCopy();     // → { ok:true, mode:"edits", tracks:39, changed:39, undo:{…} }
 __apex.lightCopy({ undo: r.undo });        // …never mind
@@ -1209,7 +1209,7 @@ Software adapters can lack usable timestamps; a missing sample alone does not
 establish whether a backend is hardware. The Three.js Inspector owns timestamp
 queries while enabled, so disable it before collecting this timer's samples.
 ```js
-__apex.race("vegas"); __apex.gpuTimer(true);
+await __apex.race("vegas"); __apex.gpuTimer(true);
 // drive a few frames on a busy night circuit, then:
 __apex.gpuTimer();   // → { supported:true, on:true, ms:6.2, software:false }
 ```
@@ -1231,7 +1231,7 @@ Spans run on rendered frames (`tickBody`); `step()` only fills `ai`/`collide`. S
 CPU numbers are real, `render`/GPU are not. CLI: `node tools/perf/profile.mjs <track> --mode spans
 [--repeat N] [--base <ref>]`; design: `docs/notes/PROFILER-DESIGN-2026-10-16.md`.
 ```js
-__apex.race("vegas"); __apex.go(); __apex.perf({on:true, reset:true});
+await __apex.race("vegas"); __apex.go(); __apex.perf({on:true, reset:true});
 // …let ~120 frames render…
 __apex.perf().spans.physics;   // → {n:120, p50:1.9, p95:3.1, p99:4.0, max:5.2, …}
 ```
@@ -2821,7 +2821,7 @@ Drop the rival's connection, or end the session locally. On a drop the rival's
 car is handed back to the AI rather than left as a driverless obstacle.
 
 ```js
-__apex.race("monza"); __apex.headless(true); __apex.reset(0.05, 40, 0, 1);
+await __apex.race("monza"); __apex.headless(true); __apex.reset(0.05, 40, 0, 1);
 const s = __apex.netLoopback({ nowMs: 1000, latencyMs: 0, interpDelayMs: 0 });
 __apex.netPeerSend({ s: __apex.info().total * 0.42, x: 2.5, speed: 0 }, 1000);
 __apex.netTick(1010);
@@ -3076,7 +3076,7 @@ to actually STOP in the box; blowing through it at the limit misses the stop.
 
 ```js
 __apex.tyres({ level: "real" });
-__apex.race("monza", null, null, { laps: 25 });
+await __apex.race("monza", null, null, { laps: 25 });
 __apex.pit({ arm: true });                 // box this lap
 __apex.step(1 / 60, 60 * 90);
 __apex.pit();                               // {state: "out", stops: 1, …}
@@ -3093,7 +3093,7 @@ frames the decal was drawn and `calls` how many frames asked — the draw
 declines beyond 350 m of the row's centre (the decal shader has no fog) and
 under `meshToggle({pitSigns: true})`.
 ```js
-__apex.race("albert_park"); __apex.pitSigns();
+await __apex.race("albert_park"); __apex.pitSigns();
 // → { cells: 12, mesh: true, tex: true, drawn: 41, calls: 41 }
 ```
 
@@ -3130,7 +3130,7 @@ program warm released it, `maxGapMs` the longest wait for a frame after that, `p
 `end` one of `ready`, `unpainted`, `notCurrent`, `noEl`, `box`, `size`, `timeout` (the 30 s cap), `throw` or
 `cancelled`. Observation only; nothing reads it.
 ```js
-__apex.race("redbull"); __apex.go(); __apex.mirror("on");
+await __apex.race("redbull"); __apex.go(); __apex.mirror("on");
 // next frames → { mode: "on", shown: true, rect: [0.36, 0.1, 0.27, 0.08], cars: 3, drawn: 12,
 //                 cam: "cockpit", backend: { ready: true, dead: false, w: 173, h: 49, renders: 12, composites: 12, … } }
 ```
@@ -3241,7 +3241,7 @@ read:
 
 ```js
 __apex.tyres({ level: "real" });          // arm it
-__apex.race("monza", null, null, {laps: 25});
+await __apex.race("monza", null, null, {laps: 25});
 __apex.step(1 / 60, 60 * 60);
 __apex.tyres();                            // {compound, wear, grip, …}
 __apex.tyres({ field: true });             // the same record for all 20 cars
@@ -4424,7 +4424,7 @@ turn this into a turn-based problem:
 
 ```js
 __apex.headless(true);
-__apex.race("monza"); __apex.go(); __apex.jump(0.1, 55);
+await __apex.race("monza"); __apex.go(); __apex.jump(0.1, 55);
 let w = __apex.world({ detail: "drive" });
 // decide from w …
 w = (__apex.act({ steer: 0.2, throttle: true }, 1/60, 10), __apex.world({ since: w.seq }));
@@ -4620,7 +4620,7 @@ simulation off the same `LAT_MAX`/`ACCEL`/`BRAKE` constants the driving model us
 so a simulated time and a driven one land on one scale by construction.
 
 ```js
-__apex.race("monza");
+await __apex.race("monza");
 __apex.qualiSim()[0];   // → { pos:1, code:"VER", t:100.958, gap:0, … }
 ```
 
@@ -4655,7 +4655,7 @@ it there (held 60 m past a corner's exit, faded over ~70 m). The shipped default
 is `"full"`. GLX, WGX and TLX all draw it.
 
 ```js
-__apex.race("monza"); __apex.drivingLine("full");
+await __apex.race("monza"); __apex.drivingLine("full");
 __apex.step(60); __apex.drivingLine().speedAt(600)   // the line's speed 600 m in
 ```
 
@@ -4671,7 +4671,7 @@ whole field. Deterministic: the same seed and round always give the same list.
 
 ```js
 __apex.seed(7); __apex.reliability("real");
-__apex.race("monza");
+await __apex.race("monza");
 __apex.retirements();   // → [{ idx:4, code:"NOR", why:"gearbox", at:0.715 }, …]
 ```
 
@@ -4741,8 +4741,8 @@ each, then return `obs()`. Single round-trip replaces three separate
 `page.evaluate()` calls in a control loop.
 
 `input = { steer: -1..1, throttle: bool, brake: bool, throttleLevel?: 0..1, brakeLevel?: 0..1 }`
-(the levels meter a pressed pedal, default 1, as `setInput()`) — pass `null` to keep
-the current input. `dt` is quantised to whole 1/60 s steps exactly as `step()`.
+(the levels meter a pressed pedal, default 1, as `setInput()`) — omit it (`undefined`) to keep
+the current input; `null` clears it (the car coasts). `dt` is quantised to whole 1/60 s steps exactly as `step()`.
 Returns `null` if no track is loaded.
 
 ### `reset(frac, speed?, x?, seed?) → observation | false`
@@ -5629,7 +5629,7 @@ identifier, so `await __apex.race("x")` fails with the baffling
 `Unexpected identifier '__apex'`. Use `.then()`, or wrap in `(async()=>{ … })()`.
 
 ```js
-__apex.race("monza"); setTimeout(function(){ __apex.jump(0.25,0); __apex.snapCam() }, 2000)
+__apex.race("monza").then(function(){ __apex.jump(0.25,0); __apex.snapCam() })
 ```
 
 **`copy()` only exists at top-level console scope.** It is a DevTools
@@ -5699,7 +5699,7 @@ __apex.assets()          // {supported, pack, uploaded, tier, layers, scales, by
 A/B fairly by locking the camera so both settings frame identically:
 
 ```js
-__apex.race("monza"); setTimeout(function(){ __apex.eyeAt(0.25,0,2.5) }, 2000)
+__apex.race("monza").then(function(){ __apex.eyeAt(0.25,0,2.5) })
 ```
 
 **Check in motion.** Set `matTex(1)`, drive at speed, and watch the road far
@@ -5718,7 +5718,7 @@ WebBake.run().then(function(r){ console.log(r && r.failed) })
 ### Driving and physics
 
 ```js
-__apex.race("monza"); setTimeout(function(){ __apex.jump(0.5,60,0); console.log(__apex.probe()) }, 2000)
+__apex.race("monza").then(function(){ __apex.jump(0.5,60,0); console.log(__apex.probe()) })
 __apex.setPhysics({pace:0.8})
 __apex.physState()
 __apex.freeze(true)

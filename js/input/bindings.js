@@ -6,9 +6,61 @@ const InputBindings = (function () {
   // LOOK BACK). Persisted as apex26.holdMode; validated here so Input and SETTINGS
   // share one parser. Touch GAS latch is still the separate throttleLatch assist.
   const HOLD_MODE_ACTIONS = Object.freeze(["throttle", "lookBack"]);
-  function holdModeDefaults() { return { throttle: "hold", lookBack: "hold" }; }
-  function parseHoldMode(saved) {
-    const out = holdModeDefaults();
+
+  /* FIRE TV (#10261): the TV profile lives here, not in a module of its own, because it must be known before
+     input.js, scale.js and quality-preset.js boot and the eager script count has no slack (boot-load-budget).
+     TV = UA AFT* (every Fire TV model), Silk on Android minus Fire tablets (KF*), or ?tv=1; ?tv=1/0 persists in
+     apex26.tv so a reload without the param keeps the choice, and ?tv=0 beats the UA. Remote keys as Amazon
+     documents them (developer.amazon.com/docs/fire-tv/supporting-controllers-in-web-apps.html): D-pad 37-40,
+     Select 13, Back 4, Play/Pause 179, Rewind 227, Fast Forward 228; Home, Menu and Voice are never delivered.
+     Chromium names Back GoBack/BrowserBack; a remote press with no e.code is resolved from key / keyCode. */
+  function detectTv(env) {
+    const ua = String((env && env.ua) || "");
+    let q = null;
+    try { q = new URLSearchParams((env && env.search) || "").get("tv"); } catch (_) { /* no URL API */ }
+    if (q === "1" || q === "0") return { tv: q === "1", source: "param", persist: q };
+    const stored = env && env.stored;
+    if (stored === "1" || stored === "0") return { tv: stored === "1", source: "stored", persist: null };
+    if (/\bAFT[A-Z0-9]{1,10}\b/.test(ua)) return { tv: true, source: "ua", persist: null };
+    if (/\bSilk\//.test(ua) && /\bAndroid\b/.test(ua) && !/\bKF[A-Z]{2,8}\b/.test(ua)) return { tv: true, source: "ua", persist: null };
+    return { tv: false, source: null, persist: null };
+  }
+  const TV_ON = (function () {
+    let ua = "", search = "", ls = null, stored = null;
+    try { ua = navigator.userAgent || ""; } catch (_) { /* no navigator */ }
+    try { search = location.search || ""; } catch (_) { /* no location */ }
+    try { ls = localStorage; stored = ls.getItem("apex26.tv"); } catch (_) { ls = null; }
+    const d = detectTv({ ua, search, stored });
+    try { if (d.persist && ls) ls.setItem("apex26.tv", d.persist); } catch (_) { /* quota / private mode */ }
+    try { if (d.tv) document.documentElement.setAttribute("data-tv", ""); } catch (_) { /* no DOM (node harness) */ }
+    return d.tv;
+  })();
+  const isBackKey = (e) => !!e && (e.key === "GoBack" || e.key === "BrowserBack" || e.code === "BrowserBack" || e.keyCode === 4);
+  const REMOTE_KEYS = { 179: "MediaPlayPause", 227: "MediaRewind", 228: "MediaFastForward", 37: "ArrowLeft", 38: "ArrowUp", 39: "ArrowRight", 40: "ArrowDown", 13: "Enter" };
+  // The code a TV remote press drives. Menu (if a platform ever delivers it as ContextMenu) is Play/Pause's alias.
+  function remoteCode(e) {
+    if (!e) return "";
+    if (isBackKey(e)) return "BrowserBack";
+    if (e.key === "ContextMenu" || e.code === "ContextMenu") return "MediaPlayPause";
+    if (e.code) return e.code;
+    if (/^Media(PlayPause|Rewind|FastForward)$/.test(e.key || "")) return e.key;
+    return REMOTE_KEYS[e.keyCode] || "";
+  }
+  // Remote Back: the top layer's door (as Escape), else pause a race; null on the title = the platform's back runs.
+  function remoteBack(d) {
+    if ((d.escapeFirst && d.escapeFirst()) || (d.escapeTop && d.escapeTop())) return "layer";
+    if (d.inRace && d.inRace() && d.pause && d.pause()) return "pause";
+    return null;
+  }
+  // UI SIZE on a TV: the menus are drawn for a ~960x540 CSS box at 100 %, so a 1920x1080 web view gets 200 %.
+  const tvUiScale = (h) => Math.max(100, Math.min(200, Math.round((+h || 540) / 540 * 4) * 25));
+  // The remote's slot-2 defaults: Play/Pause pauses, Rewind looks back, Fast Forward cycles the camera.
+  const TV_KEYS = Object.freeze({ pause: "MediaPlayPause", lookBack: "MediaRewind", camera: "MediaFastForward" });
+
+  // On a TV GAS is a TOGGLE: a D-pad sends one direction at a time, so held GAS could never steer.
+  function holdModeDefaults(tv = TV_ON) { return { throttle: tv ? "toggle" : "hold", lookBack: "hold" }; }
+  function parseHoldMode(saved, tv = TV_ON) {
+    const out = holdModeDefaults(tv);
     if (!saved || typeof saved !== "object") return out;
     for (const id of HOLD_MODE_ACTIONS) {
       const v = saved[id];
@@ -40,7 +92,7 @@ const InputBindings = (function () {
     return conflict;
   }
 
-  function create({ onKeysChanged, onPadBindingChanged, activePad }) {
+  function create({ onKeysChanged, onPadBindingChanged, activePad, tv = TV_ON }) {
     // Every driving key is a BINDING, not a literal: KEY_ACTIONS is the list the
     // CONTROLS page (js/ui/key-binds.js) renders and HOW TO PLAY reads, keyMap is
     // the live table (two physical-key slots per action, e.code values so WASD
@@ -82,6 +134,7 @@ const InputBindings = (function () {
          hand out. */
       { id: "pause",     label: "PAUSE",       def: ["KeyP", null] },
     ];
+    if (tv) for (const a of KEY_ACTIONS) if (TV_KEYS[a.id]) a.def = [a.def[0], TV_KEYS[a.id]];
     // Keys the game already answers to elsewhere: back, the menu walker's
     // confirm, the perf overlay, the OS. Refused by setKeyBinding.
     // Ctrl and Alt too: Alt is the key-release-all chord (Alt+Tab), and with Ctrl
@@ -149,7 +202,8 @@ const InputBindings = (function () {
     const KEY_NAMES = { ArrowUp: "\u2191", ArrowDown: "\u2193", ArrowLeft: "\u2190", ArrowRight: "\u2192", Space: "SPACE",
       ShiftLeft: "SHIFT", ControlLeft: "CTRL", AltLeft: "ALT", Comma: ",", Period: ".", Slash: "/", Semicolon: ";",
       Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-", Equal: "=", Backspace: "BKSP",
-      CapsLock: "CAPS", Insert: "INS", Delete: "DEL", Home: "HOME", End: "END", PageUp: "PGUP", PageDown: "PGDN", IntlBackslash: "\\" };
+      CapsLock: "CAPS", Insert: "INS", Delete: "DEL", Home: "HOME", End: "END", PageUp: "PGUP", PageDown: "PGDN", IntlBackslash: "\\",
+      MediaPlayPause: "PLAY/PAUSE", MediaRewind: "REW", MediaFastForward: "FF" };
     /* WHAT IS PRINTED ON THE PLAYER'S KEY, not what the code is called.
        Binding on e.code is right and stays — it is what keeps WASD under the
        same three fingers on AZERTY, and MDN recommends exactly that for games.
@@ -316,6 +370,7 @@ const InputBindings = (function () {
   }
 
   // HOLD_MODE_ACTIONS stays module-local: parseHoldMode / holdModeDefaults own the list.
-  return Object.defineProperty({ create, holdModeDefaults, parseHoldMode }, "padIndex", { enumerable: true, get() { return ControllerProfiles.padIndex; } });
+  const tv = Object.freeze({ on: TV_ON, detect: detectTv, isBackKey, remoteCode, remoteBack, uiScale: tvUiScale, keys: TV_KEYS });
+  return Object.defineProperty({ create, holdModeDefaults, parseHoldMode, tv }, "padIndex", { enumerable: true, get() { return ControllerProfiles.padIndex; } });
 })();
 Object.freeze(InputBindings);

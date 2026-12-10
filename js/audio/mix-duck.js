@@ -61,15 +61,17 @@ var GameAudioMix = (function () {
       if (!focusBus || !ctx) return;
       const sfxEnabled = host.sfxEnabled(), sfxVol = host.sfxVol();
       const t = ctx.currentTime, spans = [], base = sfxEnabled ? sfxVol : 0;
+      // Prune ended and foreign-context owners first: at 0 dB the early return
+      // below skipped this, so focusHolds kept spans that ended long ago (#10222).
+      for (const [owner, v] of focusVoices) {
+        if (v.context !== ctx || v.end <= t) focusVoices.delete(owner);
+        else if (radioFocusDb) spans.push([Math.max(t, v.start), v.end]);
+      }
       if (!radioFocusDb) {
         const target = sfxBusTarget();
         if (focusCurve.events.length === 1 && focusCurve.events[0].target === target) return;
         writeCurve(focusBus.gain, focusCurve, [{ at: t, target, tau: tau || (target < curveValue(focusCurve, t) ? MIX_DUCK_ATTACK_TAU : MIX_DUCK_RELEASE_TAU) }]);
         return;
-      }
-      for (const [owner, v] of focusVoices) {
-        if (v.context !== ctx || v.end <= t) { focusVoices.delete(owner); continue; }
-        if (radioFocusDb) spans.push([Math.max(t, v.start), v.end]);
       }
       spans.sort((a, b) => a[0] - b[0]);
       const merged = [];

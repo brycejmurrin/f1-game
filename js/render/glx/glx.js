@@ -2009,7 +2009,7 @@ const GLXBackend = (function () {
     }
     // There is one camera GPU instance buffer, so only its resident pack can be
     // a hit. The shadow path never consults or writes that cache.
-    const banded = !shadow && !!batch.lod, reachScale = banded ? LodSelect.reach() : 1;
+    const banded = !shadow && !!batch.lod, reachScale = banded ? LodSelect.reach() : 1, mir = banded && !!PST && PST.mirror.active();   // #10216 mir: the reference view (TLX) and the mirror's own band history
     const sameView = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog)
       && InstCells.samePlanes(batch, planes);
     if (sameView && (!banded || batch._lodReach === reachScale)) { batch.visible = batch._cullN; return batch._cullN; }
@@ -2019,7 +2019,7 @@ const GLXBackend = (function () {
     // the px band of a batch that declares batch.lod (none yet). Survivors stay in source order.
     const cs = batch.cells, cn = cs.length;
     const ks = InstCells.scratchKeys(batch, cn);
-    let cellKeyN = LodSelect.select(planes, cs, ks, CHK.aabbInFrustum, eye, cd, fog, batch.lod, _lodView, reachScale);   // a plain function (Frustum.aabbInFrustum): no `this`, no per-call closure
+    let cellKeyN = LodSelect.select(planes, cs, ks, CHK.aabbInFrustum, eye, cd, fog, mir ? LodSelect.forView(batch.lod, "mirror") : batch.lod, mir ? null : _lodView, reachScale);   // a plain function (Frustum.aabbInFrustum): no `this`, no per-call closure
     if (!shadow && InstCells.enabled() && InstCells.sameKey(batch, ks, cellKeyN)) {
       // NOT writing _cullPlanes here is load-bearing: it must keep describing
       // whichever frustum physically wrote the buffer (canary-pinned).

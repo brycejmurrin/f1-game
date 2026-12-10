@@ -65,6 +65,7 @@ const Input = (function () {
   let keyLookBack = false;      // HELD or TOGGLE (apex26.holdMode): look-back mirror
   let padLookBack = false;
   let holdMode = InputBindings.holdModeDefaults();
+  const TV = InputBindings.tv;   // Fire TV profile (#10261): remote codes, Back, GAS latch; docs/notes/FIRE-TV.md
   let keyThrottleToggle = false, keyLookBackToggle = false;
   let padThrottleToggle = false, padLookBackToggle = false;
   let _menuWasOpen = false, _wasInRace = false;
@@ -479,17 +480,17 @@ const Input = (function () {
     return true;
   }
   // A button EDGE from the phone; the names are the pad's own action names.
-    const REMOTE_EDGES = {
-      shiftUp: () => fireEdge("shiftUp"),
-      shiftDown: () => fireEdge("shiftDown"),
-      overtake: () => fireEdge("overtake"),
-      boost: pushBoostToggle,
-      aero: () => fireEdge("aero"),
-      camera: () => fireEdge("camera"),
-      cameraMenu: () => fireEdge("cameraMenu"),   // the phone's long-pressed CAM (#6271)
-      recover: () => fireEdge("recover"),
-      radio: () => fireEdge("radio"),
-      mirror: () => fireEdge("mirror"),
+  const REMOTE_EDGES = {
+    shiftUp: () => fireEdge("shiftUp"),
+    shiftDown: () => fireEdge("shiftDown"),
+    overtake: () => fireEdge("overtake"),
+    boost: pushBoostToggle,
+    aero: () => fireEdge("aero"),
+    camera: () => fireEdge("camera"),
+    cameraMenu: () => fireEdge("cameraMenu"),   // the phone's long-pressed CAM (#6271)
+    recover: () => fireEdge("recover"),
+    radio: () => fireEdge("radio"),
+    mirror: () => fireEdge("mirror"),
     calib: () => { calibrate(); },
     pause: () => { if (onPauseCb) onPauseCb(); },
     // THE PHONE AS A MENU PAD. Its wheel shows arrows, SELECT and BACK while
@@ -1198,31 +1199,31 @@ const Input = (function () {
   const TRIGGER_DEADZONE = 0.12;
   const padPedalDeadzone = { throttle: TRIGGER_DEADZONE, brake: TRIGGER_DEADZONE };
   function pedalLevel(v, dz = TRIGGER_DEADZONE) { return v > dz ? clamp((v - dz) / (1 - dz), 0, 1) : 0; }
-    // One release for the sites that drop pad drive. Subsets stay different: capture keeps a
-    // throttle toggle, the d-pad seq and the look stick; takeover clears only the bookkeeping
-    // the rest of that poll rewrites; "toggles" is the keyboard taking the car. Default is loss.
-    function releasePadDrive(kind) {
-      if (kind === "toggles") {
-        if (padThrottleToggle) { padThrottle = false; padThrottleVal = 0; }
-        if (padLookBackToggle) padLookBack = false;
-        padThrottleToggle = padLookBackToggle = false;
-        return;
-      }
-      const take = kind === "takeover", cap = kind === "capture";
-      if (!take) {
-        padSteer = 0; padThrottle = padBrake = padSteerAnalog = padLookBack = false;
-        padThrottleVal = padBrakeVal = 0;
-        padDpadTarget = padDpadVal = 0;
-      }
-      if (!take && !cap) { lookStickX = lookStickY = 0; padCamDownAt = -1; }
-      if (take || !kind || kind === "loss") {
-        padThrottleToggle = padLookBackToggle = false;
-        padDpadTarget = padDpadVal = padDpadT = 0;
-        padDpadLeftHeld = padDpadRightHeld = false;
-        padDpadSeq = padDpadLeftSeq = padDpadRightSeq = 0;
-        padCamDownAt = -1;   // a lost pad's CAM press is neither a tap nor a hold
-      }
+  // One release for the sites that drop pad drive. Subsets stay different: capture keeps a
+  // throttle toggle, the d-pad seq and the look stick; takeover clears only the bookkeeping
+  // the rest of that poll rewrites; "toggles" is the keyboard taking the car. Default is loss.
+  function releasePadDrive(kind) {
+    if (kind === "toggles") {
+      if (padThrottleToggle) { padThrottle = false; padThrottleVal = 0; }
+      if (padLookBackToggle) padLookBack = false;
+      padThrottleToggle = padLookBackToggle = false;
+      return;
     }
+    const take = kind === "takeover", cap = kind === "capture";
+    if (!take) {
+      padSteer = 0; padThrottle = padBrake = padSteerAnalog = padLookBack = false;
+      padThrottleVal = padBrakeVal = 0;
+      padDpadTarget = padDpadVal = 0;
+    }
+    if (!take && !cap) { lookStickX = lookStickY = 0; padCamDownAt = -1; }
+    if (take || !kind || kind === "loss") {
+      padThrottleToggle = padLookBackToggle = false;
+      padDpadTarget = padDpadVal = padDpadT = 0;
+      padDpadLeftHeld = padDpadRightHeld = false;
+      padDpadSeq = padDpadLeftSeq = padDpadRightSeq = 0;
+      padCamDownAt = -1;   // a lost pad's CAM press is neither a tap nor a hold
+    }
+  }
   function padDpadSteer(pad) {
     // LAST PRESS WINS — same contract as keyboardSteer / buttonSteering.
     // Worn pads and some maps briefly report both left+right; right−left
@@ -1293,7 +1294,14 @@ const Input = (function () {
     keyThrottle = throttleIsToggle() ? keyThrottleToggle : heldAction("throttle");
     keyLookBack = lookBackIsToggle() ? keyLookBackToggle : heldAction("lookBack");
   }
+  // A remote press whose e.code is empty or an alias, re-presented under the code the bindings know.
+  function remoteKey(e, code) {
+    return /** @type {KeyboardEvent} */ (/** @type {unknown} */ ({ code, key: e.key, repeat: e.repeat, isTrusted: e.isTrusted,
+      target: e.target, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey,
+      get defaultPrevented() { return e.defaultPrevented; }, preventDefault() { e.preventDefault(); } }));
+  }
   function onKey(e, down) {
+    if (TV.on) { const c = TV.remoteCode(e); if (c && c !== e.code) e = remoteKey(e, c); }
     const active = document.activeElement;
     const tag = (active && active.tagName) || (e.target && e.target.tagName) || "";
     const interactive = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" ||
@@ -1355,23 +1363,23 @@ const Input = (function () {
       clearDriveToggles();
     }
     /* PAUSE AND BACK ARE COMMANDS, NOT DRIVING CONTROLS, so they sit ABOVE the
-        driving gate — but still below a TEXT-FIELD check, because P in a field
-        is a letter. BUTTON / SELECT / A focus must NOT block them: after
-        SETTINGS → BACK → RESUME (or Escape through that stack), focus often
-        stays on a door inside the now-hidden dialog, and the wider `typing`
-        flag then refused Escape so the race could not be paused again
-        (menu-traversal "DISPLAY page under" pause, 2026-10-01). Driving still
-        uses `typing` below so a focused button does not steer. Inside the
-        switch below these would be swallowed by the gate's screen list
-        (js/ui/layers.js) in the LIGHTING TUNER and free camera — the one place
-        their documented all-the-way-out behaviour matters most. */
-      const act = bindings.keyAction(e.code);
-      // A focused <select> takes letters for type-ahead (P → PLAYSTATION/PRO/PULL),
-      // so a printable PAUSE key is text entry there; Escape still goes through.
-      const printable = (e.key && e.key.length === 1) || /^(Key|Digit)/.test(e.code || "");
-      const inTextField = tag === "INPUT" || tag === "TEXTAREA" || !!(active && active.isContentEditable) ||
-        (tag === "SELECT" && act === "pause" && printable);
-      if (down && !e.repeat && (act === "pause" || e.code === "Escape") && !inTextField) {
+       driving gate — but still below a TEXT-FIELD check, because P in a field
+       is a letter. BUTTON / SELECT / A focus must NOT block them: after
+       SETTINGS → BACK → RESUME (or Escape through that stack), focus often
+       stays on a door inside the now-hidden dialog, and the wider `typing`
+       flag then refused Escape so the race could not be paused again
+       (menu-traversal "DISPLAY page under" pause, 2026-10-01). Driving still
+       uses `typing` below so a focused button does not steer. Inside the
+       switch below these would be swallowed by the gate's screen list
+       (js/ui/layers.js) in the LIGHTING TUNER and free camera — the one place
+       their documented all-the-way-out behaviour matters most. */
+    const act = bindings.keyAction(e.code);
+    // A focused <select> takes letters for type-ahead (P → PLAYSTATION/PRO/PULL),
+    // so a printable PAUSE key is text entry there; Escape still goes through.
+    const printable = (e.key && e.key.length === 1) || /^(Key|Digit)/.test(e.code || "");
+    const inTextField = tag === "INPUT" || tag === "TEXTAREA" || !!(active && active.isContentEditable) ||
+      (tag === "SELECT" && act === "pause" && printable);
+    if (down && !e.repeat && (act === "pause" || e.code === "Escape") && !inTextField) {
       if (act === "pause") {
         // A menu spent it (an arrow PAUSE moved focus): not also pause (#6282).
         if (e.defaultPrevented) return;
@@ -1426,6 +1434,8 @@ const Input = (function () {
         syncHeldKeys();
         return;
       }
+      // TV: BRAKE (D-pad down) lets go of the latched GAS, so the remote can stop and go again on UP.
+      if (down && act === "brake" && TV.on) keyThrottleToggle = false;
       if (down) {
         if (!heldKeys.has(e.code)) {
           if (act === "left") keyLeftSeq = ++keySeq;
@@ -2602,6 +2612,30 @@ const Input = (function () {
 
   let _coarseMql = null;
   const _coarseCbs = [];
+  /* REMOTE BACK (TV only, #10261). Back reaches the page as a key (GoBack / BrowserBack / keyCode 4) and/or as the
+     web view's history back, which deep-link.js already turns into the same answer. The key path answers first
+     (capture) and spends the key; a popstate the platform fires anyway for that same press is swallowed, so one
+     press never closes two layers. On the bare title nothing takes it and the platform's back leaves the app. */
+  function wireRemoteBack() {
+    let tookAt = -1e9, tookDown = false;
+    const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+    const modal = () => (typeof TopModal !== "undefined" ? TopModal : null);
+    window.addEventListener("keydown", (e) => {
+      if (!TV.isBackKey(e)) return;
+      if (e.repeat) { if (tookDown) e.preventDefault(); return; }
+      tookDown = !!TV.remoteBack({
+        escapeFirst: () => !!modal()?.escapeFirst?.(), escapeTop: () => !!modal()?.escapeTop?.(),
+        inRace: () => !!window.UiLayers?.inRace(),
+        pause: () => { const p = document.getElementById("pausebtn"); if (!p) return false; p.click(); return true; },
+      });
+      if (tookDown) { tookAt = now(); e.preventDefault(); e.stopPropagation(); }
+      // The title's Back must LEAVE: stop deep-link.js's keydown re-arm (registered after Input.init, game.js order),
+      // else each press would pop a freshly pushed sentinel and never exit the app.
+      else e.stopImmediatePropagation();
+    }, true);
+    window.addEventListener("keyup", (e) => { if (TV.isBackKey(e) && tookDown) { tookDown = false; e.preventDefault(); e.stopPropagation(); } }, true);
+    window.addEventListener("popstate", (e) => { if (now() - tookAt < 800) { tookAt = -1e9; e.stopImmediatePropagation(); } }, true);
+  }
   function touchControlsNeeded() {
     if (_coarseMql === null && typeof window !== "undefined" && window.matchMedia) {
       try { _coarseMql = window.matchMedia("(pointer: coarse)"); } catch (_) { _coarseMql = false; }
@@ -2619,7 +2653,7 @@ const Input = (function () {
         });
       }
     }
-    return !!(_coarseMql && _coarseMql.matches);
+    return !TV.on && !!(_coarseMql && _coarseMql.matches);   // a TV has no thumbs on the glass: no touch HUD
   }
   /* THE ANSWER CHANGES WHILE THE GAME IS RUNNING. The query stays live, but
      `body.desktop` was computed once at boot, and the dock's tap targets and
@@ -2667,6 +2701,7 @@ const Input = (function () {
   // not a getter) so a bare `Input.ready` truthiness check cannot pass on the
   // unbound method before init — same contract as the concurrent touch-pedals fix.
   let ready = false;
+  let wired = false;
 
   function init(canvas, opts) {
     Log.info("input", "Input.init");
@@ -2678,9 +2713,12 @@ const Input = (function () {
     // boots twice, a future re-entry) must not stack keydown/blur/gamepad
     // listeners: a toggle GAS key would flip twice per press, and blur would
     // reset twice. Callbacks above still refresh so a re-init can rebind them.
-    if (ready) return;
+    // `wired`, not `ready`: ready flips at the END, so a throw mid-wire let a re-init stack keydown.
+    if (wired) return;
+    wired = true;
 
     loadLayoutMap();
+    if (TV.on) wireRemoteBack();
     window.addEventListener("keydown", function (e) { onKey(e, true); });
     window.addEventListener("keyup", function (e) { onKey(e, false); });
     window.addEventListener("pointerdown", function (e) {
@@ -2703,7 +2741,7 @@ const Input = (function () {
         lookMouseDy += e.movementY || 0;
       });
       const lookUp = function (e) {
-        if (e.button === 2 || e.type !== "pointerup") {
+        if (e.button === 2) {
           lookMouseDown = false;
           lookMouseDx = 0; lookMouseDy = 0;
         }
@@ -2812,7 +2850,8 @@ const Input = (function () {
           "font:11px/1.4 ui-monospace,Menlo,Consolas,monospace;pointer-events:none;" +
           "white-space:pre";
         document.body.appendChild(d);
-        setInterval(function () {
+        const debugTimer = setInterval(function () {
+          if (d.isConnected === false) { clearInterval(debugTimer); return; }  // overlay removed: stop
           const s = debugState();
           d.textContent =
             `THR ${s.throttle ? "ON " : "off"}` +
