@@ -3,7 +3,7 @@
 Read only to launch, rotate or fix the PR reviewer. Bryce, 2026-12-10 07:10Z: "Setup a message reviewer session that
 every 10 minutes it scans prs or gets them from you and it uses its subagents to review land and ship drafts"; 07:21Z,
 to that session: "Update yourself you should also ship them if they are good"; 07:41Z: "fix our skills and roles to
-make this automatic to fix pr sentinel as well as add the pr reviewer role" (#10211). This file is the
+make this automatic to fix pr sentinel as well as add the pr reviewer role" (#10211, D-073). This file is the
 reviewer's one protocol; other files link here. It reviews green drafts with read-only subagents and ships the good
 ones, so a finished draft never waits on an idle owner; it never fixes code.
 
