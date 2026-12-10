@@ -2444,6 +2444,85 @@ test("capture request receipts recover one reserved launch across independent ow
   assert.equal(read(peer.apex_capture_set({ ...intendedPlan, requestId: failedId })).error, "job_request_receipt_unavailable");
 });
 
+test("capture request recovery requires durable gate or exact terminal producer proof", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { captureRequestFiles } = await import("../../tools/mcp/job-admission.mjs");
+  const { default: sharp } = await import("sharp");
+  const dir = mkTmpDir("capture-request-proof-");
+  const listeners = new Set(process.listeners("exit"));
+  t.after(() => {
+    for (const listener of process.listeners("exit")) if (!listeners.has(listener)) process.off("exit", listener);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const jobDir = path.join(dir, "artifacts/logs/apex-jobs");
+  const worker = path.join(dir, "tools/shot/capture-job.mjs");
+  const png = await sharp({ create: { width: 16, height: 9, channels: 3, background: "#137704" } }).png().toBuffer();
+  fs.mkdirSync(path.dirname(worker), { recursive: true });
+  fs.writeFileSync(worker, `
+    import fs from "node:fs";
+    import path from "node:path";
+    const output = process.argv[6];
+    fs.mkdirSync(path.dirname(output), { recursive: true });
+    fs.writeFileSync(output, Buffer.from(${JSON.stringify(png.toString("base64"))}, "base64"));
+    console.log(JSON.stringify({ ok: true, artifact: path.relative(process.cwd(), output) }));
+  `);
+  const body = (result) => JSON.parse(result.content[0].text);
+  const args = (requestId) => ({ kind: "capture_shot", track: "monza", requestId });
+  const base = { ROOT: dir, captureRequestRevision: () => "a".repeat(40),
+    splitOut: (line) => ({ out: line.trim() && JSON.parse(line), rest: "" }) };
+  const peer = createExtras(extrasCtx({ ...base, spawnJob: () => assert.fail("request replay launched a duplicate") }).ctx).handlers;
+  const status = (requestId) => body(peer.apex_job_status({ requestId }));
+  let launches = 0;
+  for (const scenario of ["worker-gate", "pre-go-abort", "legacy-success"]) {
+    const requestId = `capture-proof-${scenario}`;
+    const files = captureRequestFiles(jobDir, requestId);
+    let exit, beforeGate;
+    const owner = createExtras(extrasCtx({ ...base, spawnJob: (command, argv, options) => {
+      launches++;
+      const child = spawn(command, argv, options);
+      child.unref = () => {};
+      exit = new Promise((resolve, reject) => {
+        child.once("exit", resolve);
+        child.once("error", reject);
+      });
+      const end = child.stdin.end.bind(child.stdin);
+      child.stdin.end = (go) => {
+        beforeGate = status(requestId);
+        return end(scenario === "pre-go-abort" ? undefined : go);
+      };
+      return child;
+    } }).ctx).handlers;
+    const original = body(owner.apex_job_start(args(requestId)));
+    assert.equal(beforeGate.requestState, "pending");
+    assert.equal(beforeGate.jobId, original.jobId);
+    assert.equal(await exit, scenario === "pre-go-abort" ? 125 : 0);
+    fs.rmSync(files.outcome);
+    const manifest = path.join(jobDir, `${original.jobId}.json`);
+    if (scenario === "legacy-success") {
+      fs.rmSync(files.gate, { force: true });
+      const { argv } = JSON.parse(fs.readFileSync(manifest, "utf8"));
+      const artifact = path.resolve(dir, argv[6]);
+      fs.renameSync(artifact, `${artifact}.hidden`);
+      assert.equal(status(requestId).requestState, "pending", "exit zero without the producer artifact proves nothing");
+      fs.renameSync(`${artifact}.hidden`, artifact);
+    } else {
+      fs.rmSync(manifest);
+    }
+    const wanted = scenario === "pre-go-abort" ? "not_started" : "launch_committed";
+    assert.equal(status(requestId).requestState, wanted, scenario);
+    const replay = body(peer.apex_job_start(args(requestId)));
+    assert.equal(replay.jobId, original.jobId);
+    assert.equal(replay.requestState, wanted);
+    assert.equal(replay.reused ?? replay.error, scenario === "pre-go-abort" ? "job_request_not_started" : true);
+    assert.equal(body(peer.apex_job_start({ ...args(requestId), frac: 0.8 })).error, "job_request_conflict");
+    if (scenario === "legacy-success") {
+      fs.rmSync(manifest);
+      assert.equal(status(requestId).requestState, "launch_committed", "the reconciled outcome survives job-history removal");
+    }
+  }
+  assert.equal(launches, 3);
+});
+
 test("capture request IDs are discoverable and dry-run calls reserve no receipt", () => {
   const names = ["apex_capture_set", "apex_job_start", "apex_job_status"];
   const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }])[0].result.tools;
