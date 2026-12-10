@@ -1216,7 +1216,7 @@ __apex.gpuTimer();   // → { supported:true, on:true, ms:6.2, software:false }
 
 ### `perf({on, reset, measure}?) → renderScale() + {spans, loaf, gpu}`
 Per-subsystem frame budget (`js/perf/spans.js`). With no argument and the recorder off it
-returns the governor snapshot exactly as before. `perf({on:true, reset:true})` starts
+returns the governor snapshot with `lodBands`, cumulative cell observations by projected band across declared kinds on GLX/TLX. Each finest batch counts its visible cells, including cells assigned to its coarse twin or cull band. Shadow culls are excluded. A reset reads and clears the counts. The desktop opt-in `apex26.gfxx.lodReach=1` lets the governor shorten LOD distances to 75% before reducing resolution. `perf({on:true, reset:true})` starts
 `PerfSpans` (off = one boolean test per call); while on, the result adds
 `spans: {frame, input, physics, ai, collide, camera, audio, render, hud}` each
 `{n, window, p50, p95, p99, max, mean}` in ms (512-sample ring), `loaf` (Long Animation

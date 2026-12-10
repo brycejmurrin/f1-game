@@ -133,6 +133,7 @@ let _stallsTrimmed = 0;   // this evaluation window
 //   4  SSAO + god rays + bloom off
 
 // UPPER LADDER (desktop ULTRA / EXTREME on TLX; inert at detail 0). Why: docs/GOVERNOR-RATIONALE.md §gov-42.
+let _lodEnabled = false, _lodShort = false, _lodFutile = false;
 let _xShed = 0, _xFutile = false;
 function _xq() {
   try {
@@ -311,6 +312,9 @@ function _syncPresetDpr() {
 function init(gfx) {
   Log.info("game", "PerfGov.init");
   _gfx = gfx;
+  _lodShort = _lodFutile = false;
+  _lodEnabled = false;
+  try { _lodEnabled = !!gfx && !gfx.isMobile && gfx.backend !== "webgpu" && GameStore.store.raw("apex26.gfxx.lodReach") === "1"; } catch (_) { /* storage unavailable: default reach */ }
   try { setThermalDrift(GameStore.store.raw("apex26.thermalDrift") === "1"); } catch (_) { /* storage blocked: off */ }
   // Any phone (isMobile), NOT just the memory-safe STANDARD tier (mobileTier):
   // a device that opted into GRAPHICS: HIGH is the one MOST likely to get
@@ -558,7 +562,8 @@ function tick(dtMs, drawn) {
         // opposite — there was no headroom — and implies nothing about fill.)
         if (!v.up) _scaleFutile = true;
         if (v.chase && !v.up) _chaseGiveUp();
-      } else if (v.kind === "xshed") { _xSet(v.prev); if (!v.up) _xFutile = true; }
+      } else if (v.kind === "lod") { _lodShort = v.prev; if (!v.up) _lodFutile = true; }
+      else if (v.kind === "xshed") { _xSet(v.prev); if (!v.up) _xFutile = true; }
       else { _perfTier = v.prev; _autoShed = v.shed; if (!v.up) _tierFutile = true; }
       _govCoolMs = VERIFY_COOL;
       // A failed UP step is the device saying "no headroom". Without a hold
@@ -572,7 +577,7 @@ function tick(dtMs, drawn) {
       // (cost rose when resolution did), so it latches; a refused DOWN step
       // that reaches here is final — the continuations above returned — and
       // final indifference clears the latch. See _computeBound.
-      if (v.kind !== "xshed") { if (v.up) _latchBound(); else _computeBound = false; }
+      if (v.kind === "scale" || v.kind === "tier") { if (v.up) _latchBound(); else _computeBound = false; }
       // A refused TIER climb on a phone is the same evidence a verified shed is.
       if (v.up && v.kind === "tier" && _gfx && _gfx.isMobile) _phoneSlowLatch = true;
       return;
@@ -586,7 +591,7 @@ function tick(dtMs, drawn) {
     // §2au, the success half: a DOWN step the EMA felt is the compute-bound
     // proof; an UP step it accepted means the headroom was real and the
     // episode, if any, is over.
-    if (v.kind !== "xshed") { if (v.up) _computeBound = false; else _latchBound(); }
+    if (v.kind === "scale" || v.kind === "tier") { if (v.up) _computeBound = false; else _latchBound(); }
     // A climb that passed its verify is still ON PROBATION: the survival clock
     // above, not this one evaluation, is what restores the backoff.
   }
@@ -610,6 +615,10 @@ function tick(dtMs, drawn) {
   else if (_scaleMoves > 0 && ++_degradeArm < DEGRADE_CONFIRM) return;
   if (ev > degradeAt + boundOver) {                 // meaningfully slower than THIS device's own floor: degrade PROMPTLY
     if (_xMove(ev, false)) { _degradeArm = 0; return; }   // §gov-42
+    if (_lodEnabled && !_tierHold && !_lodShort && !_lodFutile && typeof GfxQuality !== "undefined" && GfxQuality.detail() >= 1) {
+      _pendingVerify = { kind: "lod", prev: false, ema: ev };
+      _lodShort = true; _govCool = 90; _downHold = _chargeCut(); _degradeArm = 0; return;
+    }
     if (_shedDprBoost()) { _degradeArm = 0; return; }
     // Why: docs/GOVERNOR-RATIONALE.md §gov-29.
     let stepped = false;
@@ -639,7 +648,7 @@ function tick(dtMs, drawn) {
     } else _chaseGiveUp();
   } else if (_frameEMA < restoreAt && _downHold === 0) {   // clear, SETTLED headroom (~10 s since the last cut): restore slowly
     _scaleFutile = false;   // headroom is back — nothing about the old verdict still applies
-    _xFutile = false;
+    _xFutile = _lodFutile = false;
     // Futility may clear (a later wet race can use a rung that was useless dry),
     // but a phone that already measured a helpful shed stays latched — calm EMA
     // at the shed quality is not evidence the full stack fits again.
@@ -676,6 +685,10 @@ function tick(dtMs, drawn) {
         _perfTier--; if (_autoShed > 0) _autoShed--;
       } else { _perfTier = _perfTierFloor; _autoShed = 0; }
       _govCoolMs = 4000; _sinceUp = 0;
+    }
+    if (!stepped && !_tierHold && _lodShort) {
+      _pendingVerify = { kind: "lod", prev: true, ema: ev, up: true };
+      _lodShort = false; _govCoolMs = 4000; _sinceUp = 0; return;
     }
     if (!stepped) _xMove(ev, true);   // §gov-42
   }
@@ -771,6 +784,7 @@ return {
   autoShed: () => Math.max(_perfTierFloor, _autoShed),
   tierFloor: () => _perfTierFloor,
   // §gov-42
+  lodReach: () => _lodShort ? 0.75 : 1,
   extrasShed: () => _xShed,
   gpuMs: () => _gpuMs(),
   userTier: () => _userTier,

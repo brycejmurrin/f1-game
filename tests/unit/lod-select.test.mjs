@@ -459,3 +459,16 @@ test("new-kind dry run validates and prints a registry entry without writing", (
   assert.equal(kind.match({ model: "mesh:k_bannertowergreen_extra" }), null);
   assert.equal(fs.readFileSync(source, "utf8"), before);
 });
+
+test("band histogram counts finest-batch observations including coarse and culled cells once", () => {
+  const { LodSelect } = loadPure();
+  const cells = [20, 180, 900].map(d => ({ mn: [d, 0, 0], mx: [d + 1, 1, 1] }));
+  const tree = LodSelect.KINDS.tree;
+  const lod = { kind: tree.name, r: tree.r, bands: tree.bands, band: 0, bandTo: 1 };
+  const pick = (eye, level) => LodSelect.select(null, cells, new Int32Array(3), () => true, eye, 0, null, level);
+  pick([0, 0, 0], lod);
+  pick([0, 0, 0], { ...lod, band: 2, bandTo: 2 });
+  pick(null, lod);
+  assert.deepEqual({ ...LodSelect.histogram(true) }, { lod0: 1, lod1: 1, cull: 1 });
+  assert.deepEqual({ ...LodSelect.histogram() }, { lod0: 0, lod1: 0, cull: 0 });
+});

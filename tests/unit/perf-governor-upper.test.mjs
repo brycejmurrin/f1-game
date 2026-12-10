@@ -23,6 +23,7 @@ const SCALE_EPS = 0.02;   // GLX/TLX setRenderScale dead zone (see perf-governor
 // opts.gpu(frame) is the GPU ms the fake timer reports (no opts.gpu: the backend has no timer).
 function rig(preset, opts = {}) {
   const raw = new Map(), kv = new Map();
+  if (opts.lodReach) raw.set("apex26.gfxx.lodReach", "1");
   if (preset) kv.set("gfxPreset", preset);
   if (opts.choices) kv.set("gfxFeatureOverrides", opts.choices);
   const store = {
@@ -281,4 +282,17 @@ test("explicit desktop extras at High can be shed under load", () => {
   r.run((i, s) => i % 20 === 0 ? 10 : 12 + 19 * s.on, 1800);
   assert.equal(r.on(), 0);
   assert.equal(r.GQ.shedFeature("ssgi"), true);
+});
+
+test("desktop GLX trials LOD reach before scale and keeps the verification cooldown", () => {
+  const r = rig("extreme", { lodReach: true });
+  let first = -1, cut = -1;
+  r.run((i, s) => {
+    if (first < 0 && r.PerfGov.lodReach() < 1) first = i;
+    if (cut < 0 && s.scale < 1) cut = i;
+    return i % 20 === 0 ? 10 : 32 * s.scale;
+  }, 3000);
+  assert.ok(first > 0 && cut - first >= 90, JSON.stringify({ first, cut }));
+  assert.equal(r.PerfGov.lodReach(), 1, "unhelpful cut restores full reach");
+  assert.equal(rig("extreme").PerfGov.lodReach(), 1);
 });

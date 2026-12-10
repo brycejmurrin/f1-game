@@ -54,10 +54,17 @@ var LodSelect = (function () {
    * Fill ks[0..kN) with the indices of the cells to draw and return kN. eye null (a shadow cull) skips the radial
    * budget and the bands. lod and view are optional (see the header).
    */
+  const counts = Object.create(null);
+  function histogram(reset) {
+    const sample = { ...counts };
+    if (reset) for (const key in counts) counts[key] = 0;
+    return sample;
+  }
+
   function select(planes, cells, ks, aabbInFrustum, eye, cd, fog, lod, view) {
     const radial = !!eye && (cd > 0 || !!(fog && fog[0] > 0));
     const banded = !!eye && !!lod && !!lod.bands && lod.bands.length > 1;
-    const k = banded ? viewK(view) * lod.r : 0;
+    const k = banded ? viewK(view) * lod.r * (typeof PerfGov !== "undefined" && PerfGov.lodReach ? PerfGov.lodReach() : 1) : 0;
     const hi = banded && lod.bandTo != null ? lod.bandTo : banded ? lod.band : 0;
     const sh = banded && lod.share && lod.share.at.length === cells.length ? lod.share : null;
     if (sh && (sh.ex !== eye[0] || sh.ey !== eye[1] || sh.ez !== eye[2] || sh.k !== k)) {
@@ -77,6 +84,10 @@ var LodSelect = (function () {
           b = bandIndex(lod.bands, k / Math.max(1e-3, d), prev ? prev[ci] : -1);
           if (prev) prev[ci] = b;
           if (sh) sh.at[ci] = sh.stamp;
+        }
+        if (lod.band === 0 && lod.kind) {
+          const key = lod.bands[b].band;
+          counts[key] = (counts[key] || 0) + 1;
         }
         if (b < lod.band || b > hi) continue;
       }
@@ -157,5 +168,5 @@ var LodSelect = (function () {
     return view;
   }
 
-  return Object.freeze({ REF, pxAt, fromMetres, metresAt, bandIndex, select, KINDS, attach, attachOpts, viewOf });
+  return Object.freeze({ REF, pxAt, fromMetres, metresAt, bandIndex, select, histogram, KINDS, attach, attachOpts, viewOf });
 })();

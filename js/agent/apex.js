@@ -1549,6 +1549,7 @@ const api = {
     }
     if (o && o.lite) return this.renderScale(o);   // perf({lite:true}): the overlay's read, no frameTimes / span report
     const base = this.renderScale();
+    base.lodBands = typeof LodSelect !== "undefined" ? LodSelect.histogram(o && o.reset) : {};
     if (typeof PerfSpans === "undefined" || !(PerfSpans.isOn() || o)) return base;
     return Object.assign(base, PerfSpans.report(), { gpu: this.gpuTimer() });
   },
