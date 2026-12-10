@@ -230,7 +230,7 @@ const Input = (function () {
   let remRoll = false;           // the last sample carried a roll: a phone with no sensor sends null
   let remStick = false, remSteer = 0;   // the last sample carried a STICK command (XR): -1..1, no tilt pipeline
   let remSeq = null;             // the last roll sample's seq (burst dt, below)
-  // PhonePad sends at most every MIN_SAMPLE_GAP_MS (15 ms, js/input/phone-pad.js):
+  // PhonePad sends at most every MIN_SAMPLE_GAP_MS (15 ms, js/input/phone-pad-page.js):
   // the least sender time a seq step can stand for.
   const REMOTE_SAMPLE_GAP_S = 0.015;
   let remoteHaptics = null;      // (ms) => void, forwards vibrate() to the phone
