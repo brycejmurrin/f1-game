@@ -38,7 +38,7 @@ import { HARNESS_ISSUE, readHarnessIssue } from "./apex-harness-issue.mjs";
 import { HARNESS_INBOX, readHarnessInbox } from "./apex-harness-inbox.mjs";
 import { HARNESS_CATALOG, readHarnessSessions } from "./apex-harness-sessions.mjs";
 import { CURSOR_CONTROL, controlCursor } from "./apex-cursor-control.mjs";
-import { runningEndpoint } from "./debug-chrome.mjs";
+import { DEBUG_LAUNCH_ID, runningEndpoint } from "./debug-chrome.mjs";
 import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
 import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_STATUS_BATCH_MAX, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
 import { createUITools, UI_INSPECT_SCHEMA, UI_DIFF_SCHEMA, UI_MISSION_SCHEMA } from "./ui-tools.mjs";
@@ -572,6 +572,7 @@ const CATALOG = [
         device: { type: "string", enum: ["phone-landscape", "desktop"], description: "start: default phone-landscape." },
         webgpu: { type: "boolean", description: "start: enable WebGPU." },
         headlessGame: { type: "boolean", description: "start: load the game headless." },
+        expectedLaunchId: { type: "string", pattern: DEBUG_LAUNCH_ID.source, description: "stop: condition the stop on this verified launch." },
         dryRun: { type: "boolean" },
       },
     },
@@ -2043,6 +2044,12 @@ function buildArgv(name, args) {
     case "apex_debug_chrome": {
       if (!["start", "status", "stop"].includes(args.action)) badArgs(`action must be start, status or stop (got ${JSON.stringify(args.action)})`);
       const argv = [...nodeTool("mcp/debug-chrome.mjs"), args.action];
+      if (args.expectedLaunchId !== undefined) {
+        if (args.action !== "stop" || typeof args.expectedLaunchId !== "string" || !DEBUG_LAUNCH_ID.test(args.expectedLaunchId)) {
+          badArgs("expectedLaunchId requires stop and a launch ID");
+        }
+        argv.push("--if-launch", args.expectedLaunchId);
+      }
       if (args.action === "start") {
         if (args.device != null) {
           if (!["phone-landscape", "desktop"].includes(args.device)) badArgs("device must be phone-landscape or desktop");
