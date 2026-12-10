@@ -1,0 +1,6 @@
+interface:
+  display_name: "F1 PR steward"
+  short_description: "Own one Apex 26 PR from draft to the land request"
+  default_prompt: "Use $f1-dev-tools:f1-pr-steward to steward the PR I name to the milestone I name."
+policy:
+  allow_implicit_invocation: false
