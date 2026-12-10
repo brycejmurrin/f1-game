@@ -10,8 +10,9 @@
  * AI car retired), and one fixed input is held for 40 steps. Then the SAME
  * trial is re-run from the same snapshot with every runtime curvature,
  * racing-line and attack-zone table replaced by a different one: track.curv
- * (what Tracks.curvature reads), lineRoadK, the line LUTs (line / lineIn /
- * lineOut / lineW), and the baked attack zones (attackQ, toTurnIn). The
+ * (what Tracks.curvature reads), lineRoadK, lineK (what TrackLine.pathK
+ * reads, #10399), the line LUTs (line / lineIn / lineOut / lineW), and the
+ * baked attack zones (attackQ, toTurnIn). The
  * road's geometry, grade, banking and surface are untouched, so anything
  * legitimately local stays equal. The world-frame heading change, distance
  * travelled and yaw rate must be bit-identical: a difference means something
@@ -70,12 +71,12 @@ async function setup(id, opts = {}) {
     G.raceT = s.raceT;
   };
   // Every runtime table derived from the arc, the racing line or the attack zones, swapped in place.
-  const TABLES = ["curv", "lineRoadK", "line", "lineIn", "lineOut", "lineW", "attackQ", "toTurnIn"].filter((k) => ArrayBuffer.isView(tr[k]));
+  const TABLES = ["curv", "lineRoadK", "lineK", "line", "lineIn", "lineOut", "lineW", "attackQ", "toTurnIn"].filter((k) => ArrayBuffer.isView(tr[k]));
   const swap = () => {
     const saved = TABLES.map((k) => tr[k].slice());
     for (const k of TABLES) {
       const a = tr[k];
-      for (let i = 0; i < a.length; i++) a[i] = k === "curv" || k === "lineRoadK" ? -3 * a[i] + 0.02 * Math.sin(i * 0.37) : k === "lineW" ? a[i] * 0.5 + 1 : -a[i] + 1.5 * Math.sin(i * 0.11);
+      for (let i = 0; i < a.length; i++) a[i] = k === "curv" || k === "lineRoadK" || k === "lineK" ? -3 * a[i] + 0.02 * Math.sin(i * 0.37) : k === "lineW" ? a[i] * 0.5 + 1 : -a[i] + 1.5 * Math.sin(i * 0.11);
     }
     return () => TABLES.forEach((k, j) => tr[k].set(saved[j]));
   };
@@ -104,7 +105,7 @@ function placeAt(r, s, speed) {
 for (const id of CIRCUITS) {
   test(`${id}: with assists off, swapping the arc and the racing line changes nothing the player does`, async () => {
     const r = await setup(id);
-    assert.deepEqual(["curv", "line", "attackQ", "toTurnIn"].filter((t) => !r.TABLES.includes(t)), [], `tables missing from the track (has ${r.TABLES})`);
+    assert.deepEqual(["curv", "lineK", "line", "attackQ", "toTurnIn"].filter((t) => !r.TABLES.includes(t)), [], `tables missing from the track (has ${r.TABLES})`);
     const GS = g.sandbox.GripSteer;
     assert.ok(GS && GS.setLevel, "GripSteer is loaded");
     try {
@@ -151,7 +152,7 @@ test("with the AI field alive, swapping the arc, the racing line and the attack 
     const r = await setup(id, { alive: true });
     const running = r.G.cars.filter((c) => !c.isPlayer && !c.retired);
     assert.ok(running.length >= 10, `${id}: the AI field is alive (${running.length})`);
-    assert.deepEqual(["curv", "line", "attackQ", "toTurnIn"].filter((t) => !r.TABLES.includes(t)), [], `${id}: tables missing (has ${r.TABLES})`);
+    assert.deepEqual(["curv", "lineK", "line", "attackQ", "toTurnIn"].filter((t) => !r.TABLES.includes(t)), [], `${id}: tables missing (has ${r.TABLES})`);
     for (const pl of r.places) {
       for (const input of INPUTS) {
         for (const speed of [20, 55]) {
@@ -203,8 +204,8 @@ test("the Racing Lines drill: its host and widget on or off, and the arc swapped
     const G = run.G, tr = G.track;
     assert.equal(G.ROAD_FOLLOW, 0, "ROAD_FOLLOW ships at 0");
     assert.equal(G.raceLineAssist, 0, "raceLineAssist ships at 0");
-    const TABLES = ["curv", "lineRoadK", "line", "lineIn", "lineOut", "lineW", "attackQ", "toTurnIn"].filter((k) => ArrayBuffer.isView(tr[k]));
-    assert.deepEqual(["curv", "line", "attackQ", "toTurnIn"].filter((t) => !TABLES.includes(t)), [], `tables missing from the track (has ${TABLES})`);
+    const TABLES = ["curv", "lineRoadK", "lineK", "line", "lineIn", "lineOut", "lineW", "attackQ", "toTurnIn"].filter((k) => ArrayBuffer.isView(tr[k]));
+    assert.deepEqual(["curv", "lineK", "line", "attackQ", "toTurnIn"].filter((t) => !TABLES.includes(t)), [], `tables missing from the track (has ${TABLES})`);
     const STEPS = 60 * 30;
     // Every compared run starts from a RETRY: the launch's first run is a warm-up (its drill goal is armed by begin(),
     // not by the checkpoint restore, so it finishes one frame later with the same trace).
@@ -220,7 +221,7 @@ test("the Racing Lines drill: its host and widget on or off, and the arc swapped
     const saved = TABLES.map((k) => tr[k].slice());
     for (const k of TABLES) {
       const a = tr[k];
-      for (let i = 0; i < a.length; i++) a[i] = k === "curv" || k === "lineRoadK" ? -3 * a[i] + 0.02 * Math.sin(i * 0.37) : k === "lineW" ? a[i] * 0.5 + 1 : -a[i] + 1.5 * Math.sin(i * 0.11);
+      for (let i = 0; i < a.length; i++) a[i] = k === "curv" || k === "lineRoadK" || k === "lineK" ? -3 * a[i] + 0.02 * Math.sin(i * 0.37) : k === "lineW" ? a[i] * 0.5 + 1 : -a[i] + 1.5 * Math.sin(i * 0.11);
     }
     let swapped;
     try { swapped = run.drive("late", { steps: STEPS }); } finally { TABLES.forEach((k, j) => tr[k].set(saved[j])); }
