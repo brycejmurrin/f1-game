@@ -38,11 +38,13 @@ const FP = require("../../tools/track/footprint-support.cjs");
 // Chosen to carry non-zero counts on every check, so a blind audit cannot pass:
 // monaco (harbour, hillside city), monza (bowl, banking), spa (forest).
 // `unsupported` is the one fixes keep driving to 0 (spa's reached 0 in 2026-10),
-// so it is carried by two circuits whose baseline still has rows (miami, bahrain):
-// one more fix cannot blind the guard. When their rows reach 0, pick two that still
-// have non-zero rows in tests/data/scenery-audit-baseline.json (measured == cap, or
-// the "no stale cap" test below fails on the lowered row).
-const SAMPLE = ["monaco", "monza", "spa", "miami", "bahrain"];
+// so it is carried by the two circuits whose baseline still has rows (jeddah 1,
+// miami 2): one more fix cannot blind the guard. bahrain carries `buried` only.
+// The "sample carries every check" test below fails when a check's sampled rows
+// all reach 0: then add a circuit that still has a non-zero row for it in
+// tests/data/scenery-audit-baseline.json (measured == cap, or the "no stale cap"
+// test fails on the lowered row).
+const SAMPLE = ["monaco", "monza", "spa", "miami", "jeddah", "bahrain"];
 
 const { scope } = require("../../tools/lib/circuit-scope.cjs");
 const ROSTER = scope(MANIFEST.CIRCUITS);
@@ -66,6 +68,37 @@ test("baseline names every check and only real circuits", () => {
   }
 });
 
+// #10407 T4: the named rows are the allowed set; the count cap and the list must agree, or one of them is a lie.
+test("every cap names exactly its rows (named.<check>.<circuit>), each once", () => {
+  for (const c of GA.CHECKS) {
+    const named = (base.named || {})[c] || {};
+    assert.deepEqual(Object.keys(named).sort(), Object.keys(base[c]).sort(), `${c}: named circuits == capped circuits`);
+    for (const [id, ids] of Object.entries(named)) {
+      assert.equal(ids.length, base[c][id], `${c}.${id}: ${ids.length} named row(s) for a cap of ${base[c][id]}`);
+      assert.equal(new Set(ids).size, ids.length, `${c}.${id}: duplicate named row`);
+    }
+  }
+});
+
+// #10407 T5: each check's anti-vacuity assert must rest on a sampled circuit that the baseline says has rows.
+test("the anti-vacuity sample carries a non-zero baseline row for every check", () => {
+  for (const c of GA.CHECKS)
+    assert.ok(SAMPLE.some((id) => (base[c] || {})[id] > 0),
+      `${c}: no circuit in ${SAMPLE.join("/")} has a non-zero row; add one that does`);
+});
+
+// #10407 T4: a swap at the same count (one flagged prop fixed, another added) is a regression the count misses.
+test("overBaseline names a new flagged prop even when the count did not rise", () => {
+  const was = "addBox@1.0,2.0,3.0", now = "addBox@9.0,2.0,3.0";
+  const b = { buried: { x: 1 }, unsupported: {}, flatCoplanar: {}, named: { buried: { x: [was] } } };
+  const r = (ids) => [{ id: "x", counts: { buried: ids.length, unsupported: 0, flatCoplanar: 0 },
+    ids: { buried: ids, unsupported: [], flatCoplanar: [] } }];
+  assert.deepEqual(GA.overBaseline(r([was]), b), [], "the named row itself is allowed");
+  assert.deepEqual(GA.overBaseline(r([now]), b), [`x buried: new ${now} (not a named baseline row)`]);
+  assert.deepEqual(GA.staleNamed(r([now]), b), [`x buried: ${was}`], "the fixed row reads stale");
+  assert.deepEqual(GA.overBaseline(r([was, now]), b), ["x buried: 2 > baseline 1", `x buried: new ${now} (not a named baseline row)`]);
+});
+
 test("every (scoped) circuit stays within the scenery-audit baseline", () => {
   assert.ok(ROSTER.length > 0, `APEX_CIRCUITS=${process.env.APEX_CIRCUITS} names no circuit`);
   assert.equal(measure().length, ROSTER.length, "the sweep dropped a circuit");
@@ -81,14 +114,16 @@ test("every (scoped) circuit stays within the scenery-audit baseline", () => {
 test("no stale cap on the measured circuits — a cap above the measured count is a lie", (t) => {
   const strict = staleStrictIds("tests/data/scenery-audit-baseline.json");
   const slack = [];
+  const stale = (id, line) => {
+    if (strict === null || strict.has(id)) slack.push(line);
+    else t.diagnostic(`STALE (advisory: not in this diff) ${line}`);
+  };
   for (const r of measure())
     for (const c of GA.CHECKS) {
       const cap = (base[c] || {})[r.id] || 0;
-      if (!(r.counts[c] < cap)) continue;
-      const line = `${r.id} ${c}: baseline ${cap} but measured ${r.counts[c]}`;
-      if (strict === null || strict.has(r.id)) slack.push(line);
-      else t.diagnostic(`STALE (advisory: not in this diff) ${line}`);
+      if (r.counts[c] < cap) stale(r.id, `${r.id} ${c}: baseline ${cap} but measured ${r.counts[c]}`);
     }
+  for (const line of GA.staleNamed(measure(), base)) stale(line.split(" ")[0], `named row no longer flagged: ${line}`);
   assert.deepEqual(slack, [], "lower with `node tools/track/ground-audit.cjs --all --update`:\n  " + slack.join("\n  "));
 });
 
@@ -327,4 +362,23 @@ test("partial footprint: captured Monaco city slab reports the missed nine-metre
   assert.equal(report.shots.length, 3);
   assert.ok(report.bounds.min.every(Number.isFinite));
   env.trim(0); env.release(track);
+});
+
+// #10407 T4 Done-when, on the real emitter: one buried slab moved for another buried slab keeps the count at 1,
+// and the audit still names the newcomer.
+test("ground audit: swapping one buried prop for another at the same count is reported", () => {
+  const audit = (centre) => {
+    const { prims, buf } = fixture([[centre, [2, 0.5, 2]]], () => 0);
+    return Object.assign({ id: "x" }, GA.analyse({ Tracks: { terrainY: () => 0 } },
+      { meshes: { props: { __cap: { pos: buf.pos } } } }, prims, { coplanar: false, footprints: false }));
+  };
+  const before = audit([0, -1, 0]), after = audit([20, -1, 0]);
+  assert.equal(before.counts.buried, 1);
+  assert.equal(after.counts.buried, 1, "premise: the count does not move");
+  const b = { buried: { x: 1 }, unsupported: {}, flatCoplanar: {}, named: { buried: { x: before.ids.buried } } };
+  assert.deepEqual(GA.overBaseline([before], b), []);
+  const [moved] = after.ids.buried;
+  assert.notEqual(moved, before.ids.buried[0], "a moved prop is a different id");
+  assert.equal(moved, GA.propId(after.buried[0].p));
+  assert.deepEqual(GA.overBaseline([after], b), [`x buried: new ${moved} (not a named baseline row)`]);
 });

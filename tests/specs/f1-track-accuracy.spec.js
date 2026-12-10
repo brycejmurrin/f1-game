@@ -8,7 +8,7 @@ import path from "node:path";
 import { galleryDir } from "../helpers/output-paths.js";
 import {
   compareCircuit,
-  MAX_SHAPE_ERROR,
+  shapeBound,
   signedArea,
   validateMappings,
 } from "../../tools/track/track-accuracy-validator.mjs";
@@ -79,6 +79,7 @@ test("every game circuit matches its pinned real-circuit reference", async ({ pa
       referenceId,
       name: feature.properties.Name,
       ...comparison,
+      bound: shapeBound(gameId),
       referenceNorm: normalise(referenceCoords),
       gameNorm: normalise(gameEastNorth),
     };
@@ -86,8 +87,8 @@ test("every game circuit matches its pinned real-circuit reference", async ({ pa
 
   const failures = results.flatMap((result) => [
     ...(!result.directionMatch ? [`${result.gameId}: direction ${result.gameDirection} vs ${result.referenceDirection}`] : []),
-    ...(result.shapeError > MAX_SHAPE_ERROR
-      ? [`${result.gameId}: shape ${result.shapeError.toFixed(3)} > ${MAX_SHAPE_ERROR}`]
+    ...(result.shapeError > result.bound
+      ? [`${result.gameId}: shape ${result.shapeError.toFixed(3)} > ${result.bound}`]
       : []),
   ]);
   if (failures.length) console.log(`TRACK VALIDATION FAILURES\n${failures.join("\n")}`);
@@ -95,17 +96,17 @@ test("every game circuit matches its pinned real-circuit reference", async ({ pa
 
   fs.mkdirSync(OUT, { recursive: true });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.evaluate(({ results, maxError }) => {
+  await page.evaluate(({ results }) => {
     const polyline = (pts, color) =>
       `<polyline points="${pts.map((p) => `${p.x},${p.y}`).join(" ")}" fill="none" stroke="${color}" stroke-width=".014"/>`;
     document.body.innerHTML = `<main style="background:#0b0b0b;color:#ddd;padding:20px;font:12px monospace;min-height:100vh">
       <h1>F1 TRACK ACCURACY — pinned reference</h1>
       <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px">${results.map((r) =>
-        `<section><b>${r.gameId}</b> · ${r.shapeError.toFixed(3)} / ${maxError}
+        `<section><b>${r.gameId}</b> · ${r.shapeError.toFixed(3)} / ${r.bound}
           <svg viewBox="-.04 -.04 1.08 1.08" width="100%" height="110">
             ${polyline(r.referenceNorm, "#f6d200")}${polyline(r.gameNorm, "#39d0ff")}
           </svg></section>`).join("")}</div></main>`;
-  }, { results, maxError: MAX_SHAPE_ERROR });
+  }, { results });
   await page.screenshot({ path: path.join(OUT, "overview.png"), fullPage: true });
   fs.writeFileSync(path.join(OUT, "report.json"), JSON.stringify(
     results.map(({ referenceNorm, gameNorm, ...result }) => result),
