@@ -25,6 +25,7 @@ const simArgs = (dt, n) => ApexLobby.simSteps(...stepArgs(dt, n));   // PhysicsC
 const MAX_AGENT_LAPS = 200, agentLaps = (v) => Number.isFinite(v) && v >= 1 ? Math.min(Math.round(v), MAX_AGENT_LAPS) : null;
 const badArg = (hook, name, v, fix) => ({ ok: false, error: "bad_argument", why: hook + "(): " + name + " must be a finite number",
   message: hook + "() got " + name + " = " + (typeof v === "string" ? JSON.stringify(v) : String(v)), fix });
+const badMode = (hook, list) => ({ ok: false, error: "bad_mode", message: hook + " must be one of " + list });
 // The three UI scales take a PERCENT. A fraction (1.6) or junk used to be
 // snapped and SAVED: uiScale(1.6) stored 40 %, uiScale("abc") the default.
 // null still resets; undefined reads.
@@ -488,6 +489,7 @@ const api = {
     if (!G.pits) return null;
     const o = arg && typeof arg === "object" ? arg : {};
     const c = o.car != null ? (G.cars || [])[o.car] : G.player;
+    if (!c) return null;   // pit({car:99}) fell back to the player's record through G.pits.info(undefined)
     if (o.arm != null) G.pits.arm(c, !!o.arm);
     const out = G.pits.info(c);
     // The AI's strategy, when it has one: what it plans to do and why it last
@@ -530,6 +532,7 @@ const api = {
     // (TyreModel.fit, which writes the stint log), so a spec that ends a race
     // with finishRace() can meet the two-compound rule (js/race/sporting-regs.js).
     if (o.fit && !o.field) {
+      if (!Object.keys(TyreModel.AI_CLASS).includes(o.fit)) return badMode("tyres fit", Object.keys(TyreModel.AI_CLASS).join("/"));   // "banana" kept id:"banana"
       const fc = o.car != null ? (G.cars || [])[o.car] : G.player;
       if (fc) G.tyres.fit(fc, G.tyres.classRecord(o.fit));
     }
@@ -1002,7 +1005,9 @@ const api = {
     return out;
   },
   reliability(level) {
-    if (level !== undefined) G.raceReliability = String(level).toLowerCase();
+    const l = String(level).toLowerCase();
+    if (level !== undefined && !["off", "low", "real"].includes(l)) return badMode("reliability", "off/low/real");
+    if (level !== undefined) G.raceReliability = l;
     return G.raceReliability;
   },
   // The DRIVING LINE ribbon (RACE SETTINGS): get/set "off" | "corner" | "full"
@@ -1010,7 +1015,9 @@ const api = {
   // hook here). The result reads the built strip so a test can assert the
   // line exists and where it brakes without a GPU.
   drivingLine(mode) {
-    if (mode !== undefined) DrivingLine.setMode(String(mode).toLowerCase());
+    const m = String(mode).toLowerCase();   // an unknown mode used to turn the ribbon off
+    if (mode !== undefined && !["off", "corner", "full"].includes(m)) return badMode("drivingLine", "off/corner/full");
+    if (mode !== undefined) DrivingLine.setMode(m);
     const c = DrivingLine._cache();
     return { mode: DrivingLine.mode(), built: c.id, samples: c.n, verts: c.count,
              speedAt: (s) => DrivingLine.speedAt(s), zoneAt: (s) => DrivingLine.zoneAt(s) };

@@ -3255,6 +3255,9 @@ __apex.step(1 / 60, 60 * 60);
 __apex.tyres();                            // {compound, wear, grip, …}
 __apex.tyres({ field: true });             // the same record for all 20 cars
 __apex.tyres({ fit: "hard" });             // change sets as a pit stop does (writes the stint log)
+__apex.tyres({ fit: "banana" });         // {ok:false, error:"bad_mode"}: fit takes soft/medium/hard/inter/wet
+__apex.pit({ car: 99 });                  // null: no such car (nothing is armed)
+__apex.reliability("bogus");              // {ok:false, error:"bad_mode"}; drivingLine("bogus") likewise, mode unchanged
 ```
 
 ### `fieldState() → [{pos, id, name, code, team, isPlayer, lap, frac, speed, gap, finished, finishT, retired, dnf}, …] | null`
