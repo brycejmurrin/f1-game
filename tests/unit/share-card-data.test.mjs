@@ -276,3 +276,11 @@ test("fromGhost alone draws one trace; a broken lap yields no chart", () => {
   assert.equal(broken.hero.value, "NO LAP");
   assert.doesNotMatch(JSON.stringify(data.fromGhost(ghostLap(1), null, { trackName: "Formula 1 GP" })), /FORMULA\s*1/i);
 });
+
+test("fromGhost with no valid own lap is a solo LAP card, never VS/DELTA (#10657 S1)", () => {
+  const data = load();
+  const model = data.fromGhost({ time: 80, t: [0, 2, 1], s: [0, 1, 2] }, ghostLap(1), { rivalName: "rival" });
+  assert.equal(model.title, "PERSONAL BEST LAP");
+  assert.equal(model.hero.label, "LAP");
+  assert.doesNotMatch(JSON.stringify(model), /DELTA|LAP VS/);
+});
