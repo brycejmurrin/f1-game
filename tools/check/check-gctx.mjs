@@ -29,7 +29,9 @@
  * LEG 2, USAGE (needs tsc; skipped with a notice when absent). eslint-scope
  * resolves every reference to each module's own `create(ctx)` parameter, to the
  * parameter of every same-file helper the ctx is handed to, and to the parameter
- * of every cross-file entry `X.fn(ctx)` (scanCtxEntries, #5980) — a
+ * of every cross-file entry `X.fn(ctx)` (scanCtxEntries, #5980; also `dep.X?.fn(ctx)`
+ * and `x = X.create()` then `x.fn(ctx)`), and to every `const G = <host>.G` lift
+ * (aliasSeeds, #10402) — a
  * scope-accurate resolution, NOT a `\bG\.` grep, so a local named `ctx` (the 2D
  * canvas context in the minimap) cannot masquerade as the façade. Each resolved
  * member read, member write and `const {…} = ctx` destructure is emitted into a
@@ -390,6 +392,41 @@ function paramVar(sm, fn, k) {
 }
 
 /**
+ * `const G = <host>.G` (#10402): a module whose factory takes its own state bag
+ * (DebrisPools.create(W), a drill's run, cam-picker's host) and lifts the ctx off
+ * it. The declared name and the member must both be `G`, the convention for the
+ * game.js ctx; any other name is a different object and is not seeded.
+ */
+function aliasSeeds(ast, sm) {
+  const out = [];
+  walk(ast, (n) => {
+    if (n.type !== "VariableDeclarator" || n.id.type !== "Identifier" || n.id.name !== "G") return;
+    const i = n.init;
+    if (!i || i.type !== "MemberExpression" || i.computed || i.property.name !== "G" || i.object.type !== "Identifier") return;
+    for (const s of sm.scopes) { const v = s.variables.find((x) => x.name === "G" && x.defs.some((d) => d.node === n)); if (v) out.push(v); }
+  });
+  return out;
+}
+const ALIAS_DEF = /\bG\s*=\s*[A-Za-z_$][\w$]*\.G\b/;
+/** Files whose `const G = <host>.G` is NOT the ctx: `<file>: <why>`. Named, never guessed. */
+export const ALIAS_NOT_CTX = Object.freeze([
+  "js/car/car-hero.js: `const G = K.G` is Car3D's CarGeometry kit (addTube/addBox), not the game ctx",
+]);
+/** True when rostered file `rel` declares a `const G = <host>.G` lift (an AST read, not a text match). */
+export function liftsG(rel) {
+  const { ast, sm } = analyzeFile(rel);
+  return aliasSeeds(ast, sm).length > 0;
+}
+let aliasCache = null;
+/** Rostered files that lift the ctx by `const G = <host>.G` (aliasSeeds), less ALIAS_NOT_CTX. */
+export function aliasFiles() {
+  if (aliasCache) return aliasCache;
+  const skip = new Set(ALIAS_NOT_CTX.map((u) => u.slice(0, u.indexOf(": "))));
+  aliasCache = rosteredFiles().filter((rel) => !skip.has(rel) && ALIAS_DEF.test(read(rel))).filter(liftsG);
+  return aliasCache;
+}
+
+/**
  * The parameter bindings of the named entry functions `[{fn, argIndex}]` in one
  * file: a FunctionDeclaration, a `const fn = function/arrow`, or a non-computed
  * `fn` property whose value is a function (method shorthand included). Every
@@ -450,17 +487,28 @@ export function scanCtxEntries() {
   const fileOf = new Map();
   for (const rel of rosteredFiles()) { const g = moduleGlobal(rel); if (g && !fileOf.has(g)) fileOf.set(g, rel); }
   const createFiles = new Set(ctxModuleFiles());
+  const aliased = new Set(aliasFiles());
   const byFile = new Map();
   const rows = [];
-  const queue = [GAME, ...createFiles];
+  const queue = [...new Set([GAME, ...createFiles, ...aliased])];
   const queued = new Set(queue);
+  // `const factory = X` and `const facts = X.create(…)` (race-radio's RaceFacts) both name X.
   const aliasOf = (idNode, resolved) => {
     const v = resolved.get(idNode);
     if (v && v.defs.length === 1 && v.defs[0].type === "Variable") {
       const init = v.defs[0].node.init;
       if (init && init.type === "Identifier") return init.name;
+      if (init && init.type === "CallExpression" && init.callee.type === "MemberExpression" && !init.callee.computed
+          && init.callee.object.type === "Identifier" && init.callee.property.name === "create") return init.callee.object.name;
     }
     return idNode.name;
+  };
+  // The module global a callee's object names: `X`, an alias of X, or `dep.X`
+  // (hud.js's frozen getter bag of optional modules: `dep.HudStrategy?.tick?.(G, …)`).
+  const globalOf = (obj, resolved) => {
+    if (obj.type === "Identifier") return aliasOf(obj, resolved);
+    if (obj.type === "MemberExpression" && !obj.computed && obj.property.type === "Identifier") return obj.property.name;
+    return null;
   };
   while (queue.length) {
     const rel = queue.shift();
@@ -474,6 +522,7 @@ export function scanCtxEntries() {
       }
       if (createFiles.has(rel) && isCreateFn(n, parent)) seeds.push(paramVar(sm, n, 0));
     });
+    if (aliased.has(rel)) seeds.push(...aliasSeeds(ast, sm));
     seeds.push(...entryParams(ast, sm, byFile.get(rel) || []).vars);
     for (const v of ctxClosure(seeds, { sm, parents, resolved })) {
       for (const ref of v.references) {
@@ -496,8 +545,8 @@ export function scanCtxEntries() {
           const src = k >= 0 ? destructuredSource(resolved.get(p.callee)) : null;
           if (src) { g = src.global; fn = src.key; }
         } else if (k >= 0 && member && member.type === "MemberExpression" && !member.computed
-            && member.object.type === "Identifier" && member.property.type === "Identifier") {
-          g = aliasOf(member.object, resolved); fn = member.property.name;
+            && member.property.type === "Identifier") {
+          g = globalOf(member.object, resolved); fn = member.property.name;
         }
         if (!g) continue;
         let target = fileOf.get(g);
@@ -664,13 +713,13 @@ export function lazyBodyEntry(shell, body, global, member) {
 
 /** How collectUsage() seeds a real file: its create() when it is a ctx factory, plus its entries. */
 function usageOptions(rel) {
-  return { create: ctxModuleFiles().includes(rel), entries: scanCtxEntries().byFile.get(rel) || [] };
+  return { create: ctxModuleFiles().includes(rel), alias: aliasFiles().includes(rel), entries: scanCtxEntries().byFile.get(rel) || [] };
 }
 
-/** Every file the usage leg scans: the ctx factories, then the files reached only through an entry. */
+/** Every file the usage leg scans: the ctx factories, then the files reached only through an entry or a `const G = <host>.G` alias. */
 export function usageFiles() {
   const files = ctxModuleFiles();
-  const extra = [...scanCtxEntries().byFile.keys()].filter((rel) => !files.includes(rel)).sort();
+  const extra = [...new Set([...scanCtxEntries().byFile.keys(), ...aliasFiles()])].filter((rel) => !files.includes(rel)).sort();
   return [...files, ...extra];
 }
 
@@ -722,7 +771,7 @@ export function collectUsage(rel, source = null, opts = null) {
   const addEls = (v) => { if (v && !elsSeen.has(v)) { elsSeen.add(v); elsVars.push(v); } };
   const variableForDef = (id) => sm.scopes.flatMap((s) => s.variables)
     .find((x) => x.defs.some((d) => d.name === id));
-  const o = opts || (source == null ? usageOptions(rel) : { create: true, entries: [] });
+  const o = opts || (source == null ? usageOptions(rel) : { create: true, alias: true, entries: [] });
   const seeds = [];
   if (o.create) {
     walk(ast, (n, parent) => {
@@ -731,6 +780,7 @@ export function collectUsage(rel, source = null, opts = null) {
       if (scope) seeds.push(scope.variables.find((x) => x.name === n.params[0].name));
     });
   }
+  if (o.alias) seeds.push(...aliasSeeds(ast, sm));
   seeds.push(...entryParams(ast, sm, o.entries || []).vars);
   const ctxVars = ctxClosure(seeds, { sm, parents, resolved });
 
@@ -1017,8 +1067,8 @@ function main() {
     for (const e of ts.errors) console.log("  " + e);
     if (ts.ok) console.log("  clean");
   }
-  console.log(`\nnot followed (${UNCOVERED_ENTRIES.length}):`);
-  for (const u of UNCOVERED_ENTRIES) console.log("  " + u);
+  console.log(`\nnot followed (${UNCOVERED_ENTRIES.length + ALIAS_NOT_CTX.length}):`);
+  for (const u of [...UNCOVERED_ENTRIES, ...ALIAS_NOT_CTX]) console.log("  " + u);
   process.exit(failed ? 1 : 0);
 }
 

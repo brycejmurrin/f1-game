@@ -65,8 +65,8 @@ generated picker roster `js/track/circuit-meta.js`; a circuit's full def hydrate
 `tools/manifest.cjs`, the truth; per-directory tables: `docs/ARCHITECTURE.md`.
 
 - `js/core/log.js` loads FIRST. `js/game.js` is the entry; it hands the `G` façade to the extracted modules — one
-  `Module.create(G)` per file, a module never reaches into game.js, and `types/game-ctx.d.ts` is the machine-checked
-  contract. `js/agent/apex.js` is `__apex`.
+  `Module.create(G)` per file, a module never reaches into game.js, and `types/game-ctx.d.ts` is the contract
+  (names and writability checked, not types). `js/agent/apex.js` is `__apex`.
 - `js/render/gfx.js` picks TLX (`three/`, default), GLX (`glx/`, explicit WebGL2 and the fallback) or opt-in WGX
   (`webgpu/`); `shared/` is backend-agnostic. Only GENERIC tables live in `js/track/` (the `scenery(api)` contract is
   test-frozen; it and `js/circuits/` carry a nested `AGENTS.md`). `index.html` owns the static shell DOM; js/ builds the dynamic DOM.

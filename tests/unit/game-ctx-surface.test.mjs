@@ -16,7 +16,8 @@
  * TWO LEGS, DELIBERATELY UNEQUAL. Parity — the .d.ts member set against the real
  * `const G = {…}` — needs nothing but espree, which is already a devDependency,
  * so it is unconditional and is what actually holds the line. The tsc leg checks
- * all ~5900 G reference sites (create params, helpers, cross-file entries) against the interface and is SKIPPED
+ * the G reference sites it can resolve (create params, helpers, cross-file entries, `const G = <host>.G` lifts;
+ * the exceptions are named in UNCOVERED_ENTRIES / ALIAS_NOT_CTX) against the interface and is SKIPPED
  * when no TypeScript is resolvable, because a guard that fails on a machine
  * without an optional toolchain teaches people to ignore it. Skipped is reported,
  * never silent.
@@ -33,7 +34,7 @@ import assert from "node:assert/strict";
 import {
   checkParity, checkElsParity, scanGameCtx, scanDts, scanGameEls, scanDtsEls,
   collectUsage, emitShadow, ctxModuleFiles, deadMembers, findTsc, runTsc, factoryCoverage,
-  scanCtxEntries, usageFiles, entryCoverage, UNCOVERED_ENTRIES, lazyBodyEntry,
+  scanCtxEntries, usageFiles, entryCoverage, UNCOVERED_ENTRIES, lazyBodyEntry, aliasFiles, ALIAS_NOT_CTX, liftsG,
 } from "../../tools/check/check-gctx.mjs";
 
 /* Members game.js publishes that NOTHING reads — the other direction of drift, and
@@ -219,6 +220,31 @@ test("a skipped entry is named in UNCOVERED_ENTRIES, and every named entry still
   const named = UNCOVERED_ENTRIES.map((u) => /^([^:]+): ([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)\([^)]*\) \(js\//.exec(u)).filter(Boolean);
   const stale = named.filter(([, rel, g, fn]) => !rows.some((r) => r.rel === rel && r.global === g && r.fn === fn)).map(([u]) => u);
   assert.deepEqual(stale, [], "an UNCOVERED_ENTRIES row names an entry that no longer exists: delete the row");
+});
+
+test("parameter-passed and lifted G (#10402): dep.X?.fn(G), x = X.create(); x.fn(G), const G = W.G", () => {
+  const rows = scanCtxEntries().rows.map((r) => `${r.global}.${r.fn}#${r.argIndex}`);
+  assert.deepEqual(["HudStrategy.tick#0", "RaceFacts.observe#0"].filter((w) => !rows.includes(w)), [],
+    "not a scanned ctx entry — its G use is unchecked");
+  const files = usageFiles();
+  assert.deepEqual(["js/ui/hud-strategy.js", "js/race/race-facts.js", "js/physics/debris-pools.js"]
+    .filter((rel) => !files.includes(rel)), [], "these receive G and must be under the usage check");
+  assert.ok(aliasFiles().includes("js/physics/debris-pools.js"));
+  for (const u of ALIAS_NOT_CTX) {
+    const rel = u.slice(0, u.indexOf(": "));
+    assert.ok(!aliasFiles().includes(rel), `${rel} is named not-ctx but still scanned`);
+    assert.ok(liftsG(rel), `stale ALIAS_NOT_CTX row (no \`const G = <host>.G\` left): ${u}`);
+  }
+});
+
+test("positive control: a bad read through a lifted `const G = W.G` is a tsc error row", (t) => {
+  if (!findTsc()) { t.skip("no TypeScript resolvable"); return; }
+  const src = "const Pools = (function () {\n  function create(W) {\n    const G = W.G;\n    return () => G.notAMember;\n  }\n  return { create };\n})();\n";
+  const hits = collectUsage("fixture/lift.js", src, { create: false, alias: true, entries: [] });
+  assert.deepEqual(hits.map((h) => [h.kind, h.names[0], h.line]), [["read", "notAMember", 4]]);
+  const r = runTsc(emitShadow([{ rel: "fixture/lift.js", hits }]), "artifacts/gctx-fixture");
+  assert.equal(r.ok, false, "tsc accepted a read of a member GameCtx does not declare");
+  assert.ok(r.errors.some((e) => e.startsWith("fixture/lift.js:4: ") && /notAMember/.test(e)), r.errors.join("\n"));
 });
 
 test("positive control: a bad read behind Mod.hooks(G) is a tsc error row at the real file:line", (t) => {
