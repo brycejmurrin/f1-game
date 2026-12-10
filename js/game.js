@@ -1861,9 +1861,10 @@ const { getCarDecalMesh, drawRearLights, drawMirrorLights } = CarMesh;
 // longer allocates a fresh object ~23×/frame.
 const _bankScratch = { dy: 0, roll: 0 };
 const _bankScratchP = { dy: 0, roll: 0 };
-// Argument scratch for DebrisWorld.tyreMarble — called per car per physics step
-// from both the player and AI paths. Read-only at the callee (and spawnMarble
-// retains nothing), so one shared object is safe.
+// Argument scratch for DebrisWorld.tyreMarble — written only by the AI path in
+// updateCar, per AI car per physics step (the player's marbles use their own
+// scratch in js/physics/player-forces.js). Read-only at the callee (and
+// spawnMarble retains nothing), so one shared object is safe.
 const _marbleArg = { lock: 0, slip: 0, speed: 0 };
 // ...and a third for the camera, which asks once per frame from render() and
 // was the one call site still letting banking() allocate.
@@ -5307,17 +5308,16 @@ function updateCar(c, dt, ranked) {
   // --- lateral ---
   let steer, gripScale; let latFac; let kerbGrip; S.hw = hw; S.k = k; S.dd = dd; S.vT = vT; S.inp = inp; S.vmax = vmax; S.roomL = roomL; S.roomR = roomR; S.blocker = blocker; S.blockerGap = blockerGap; S.unstuckActive = unstuckActive; S.letPass = letPass; S.aiFreeSpeed = aiFreeSpeed; S.squeezed = squeezed; S.roadL = roadL; S.roadR = roadR; S.alongO = alongO; S.alongDx = alongDx; S.alongDprog = alongDprog; S.chaser = chaser; S.chaserGap = chaserGap; S.nearbyN = nearbyN; S.sep = sep; S.aiT = aiT; S.braking = braking;
   PerfSpans.begin("car.lat"); updateCarLateral(c, dt, ranked, S); PerfSpans.end("car.lat"); steer = S.steer, gripScale = S.gripScale, latFac = S.latFac, kerbGrip = S.kerbGrip;
-  // Track-frame dynamic bicycle model for the player. c.head = real world
+  // World-space dynamic bicycle model for the player. c.head = real world
   // heading (rad); c.yawRateCur/c.vLat = yaw rate and body lateral velocity.
   // Per-axle tyre forces (from slip angles, grip-capped) drive yaw and lateral
-  // accel exactly as before — the nose keeps a true world heading so it can point
-  // off the tangent (understeer, a slide, leaning into a wall). The car's POSITION
-  // then advances directly in the track frame: build the world velocity from the
-  // heading and dot it onto the local tangent/right to step (c.s, c.x), instead of
-  // integrating a separate world point and searching for it on the centreline.
-  // No Tracks.project() round-trip means progress can't snap onto the wrong leg at
-  // a hairpin and (s, x) can't desync from a world position. c.px/c.pz are kept
-  // only as a derived mirror for debug/telemetry. See the constants block.
+  // accel — the nose keeps a true world heading so it can point off the tangent
+  // (understeer, a slide, leaning into a wall). The car's POSITION integrates in
+  // WORLD metres: c.px/c.pz/c.head are the truth, and (c.s, c.x) is read back off
+  // them with a local trackFrom() refinement seeded from the previous s (no global
+  // Tracks.project(), so progress can't snap onto the wrong leg at a hairpin).
+  // Only a hard clamp (WallClamp, a collision push) writes (s, x) back into px/pz.
+  // See updateCarBicycle's "MOVE THE CAR" block.
   // Inputs persist in S; the preceding helpers already wrote their output fields.
   PerfSpans.begin("car.bike"); updateCarBicycle(c, dt, ranked, S); PerfSpans.end("car.bike"); steer = S.steer;
   // WallClamp (js/physics/wall-clamp.js): barrier / pit / gantry hard clamp +
@@ -6802,10 +6802,9 @@ function appendCarTailLights() {
 // (m/s) and wall-clock `now` (ms), returns { eye, tgt, fov }. Centralised so
 // the live camera in render(), snapCam() and the previewCam() debug hook frame
 // EVERY mode identically. `extra` carries player-only spice — { bankDy,
-// deploy, slipLat } — all optional. COCKPIT_EYE_* are shared with the
-// camera-anchored cockpit-rig draw in render().
+// deploy, slipLat } — all optional. The cockpit eye offsets live in
+// js/camera/vantage.js (COCKPIT_EYE_FWD/UP, or CockpitOpts.layout()).
 GameCams.init({ vmax: vTop() });   // re-injected by the driveTune.PACE setter on a slider move
-const { COCKPIT_EYE_FWD, COCKPIT_EYE_UP } = GameCams;
 function camVantage(mode, s, x, spd, now, extra) {
   return GameCams.vantage(track, mode, s, x, spd, now, extra);
 }
@@ -8031,7 +8030,7 @@ function render(dt) {
     // (heading vs road tangent) so the nose rotates when the car does. The seat
     // origin is rebuilt after bank and yaw so the eye stays inside the cockpit.
     // The ORIGIN is still camEye minus the cockpit eye offsets along the
-    // YAWed axes, so the eye sits at (COCKPIT_EYE_FWD, COCKPIT_EYE_UP) in
+    // YAWed axes, so the eye sits at vantage.js's cockpit eye offsets in
     // rig space every frame. A road-locked basis made turn-chasing glance
     // the view while the halo and wheel sat still on the tangent.
     // WORLD STATE BEFORE THE COCKPIT `continue` — the skid stamp, the heat-haze
