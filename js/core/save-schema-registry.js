@@ -247,6 +247,9 @@ const SaveSchemaRegistry = (function () {
     logLevel: entry("js/core/log.js", "raw", 1, "rawScalar"),
     photoBackground: entry("js/ui/photo-studio.js", "raw", 1, "string"),   // landscape slot (the original key)
     photoBackgroundPortrait: entry("js/ui/photo-studio.js", "raw", 1, "string"),
+    // #10272 ADJUST BACKGROUND: "x,y,zoom" per slot; PhotoStudio.parseFrame reads it strictly, a new image deletes it.
+    photoBackgroundFrame: entry("js/ui/photo-studio.js", "raw", 1, "string"),
+    photoBackgroundPortraitFrame: entry("js/ui/photo-studio.js", "raw", 1, "string"),
     photoDepthFocus: entry("js/ui/photo-studio-ui.js", "raw", 1, "rawScalar"),   // Photo Studio opt-in depth focus ("1" on)
     photoDock: entry("js/ui/photo-studio-ui.js", "raw", 1, "rawScalar"),   // #7017 "top" | "bottom"
     rendezvous: entry("js/net/rendezvous.js", "raw", 1, "rawScalar"),
