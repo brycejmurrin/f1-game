@@ -255,3 +255,13 @@ test("the season story's Contract tile is a driver's: MY TEAM has no contract to
   assert.equal(/1 season remaining/.test(story("driver")), true, "a driver sees the contract tile");
   assert.equal(/season remaining|Contract/.test(story("myteam")), false, "an owner does not");
 });
+
+test("#10290 C8: an empty or partial tally gives finite totals, never NaN", () => {
+  const { career } = boot();
+  assert.deepEqual(plain(career.totals({ tally: {}, results: [{ p: 1 }] })),
+    { wins: 1, podiums: 1, titles: 0, teamTitles: 0, seasons: 1 });
+  const t = career.totals({ tally: { wins: "3", seasons: 2 }, results: [] });
+  for (const v of Object.values(t)) assert.ok(Number.isFinite(v), JSON.stringify(t));
+  assert.equal(t.seasons, 3);
+  assert.equal(t.wins, 0, "a non-number tally field counts as 0");
+});
