@@ -73,8 +73,8 @@ do not do: record it in the PR body and add `needs-decision`.
 - Read files with Read, change them with Edit, find a JS symbol with apex-lsp `lsp_references`/`lsp_definition`
   (`.claude/rules/js-nav.md`), not `cat`/`sed -i`/heredoc scripts. Before the floor, on each edited js/ file:
   `lsp_diagnostics {file}` (shell `node tools/mcp/lsp-mcp.mjs diag <file>`).
-- The floor is AGENTS.md loop step 3: run the `wait:` line it prints as ONE background task (it prints the
-  verdict when it holds); never a hand `until …; sleep` loop or `kill -0 $(pgrep …)`. Cursor / Codex
+- The floor is AGENTS.md loop step 3 (its `--await`): ONE background task that starts the run or attaches to the
+  live one, then prints the verdict and failing files; never a hand `until …; sleep` loop or `kill -0 $(pgrep …)`. Cursor / Codex
   (no task-end wake): [`references/vendors.md`](references/vendors.md) §Floor waits. The PR's tiers prove the rest.
   ONE push per verified batch: a push over a live run cancels it, and a killed job runs no `if: always()` step.
 - Never push while a CI run on your head is still running: batch every fix of the round, wait for that run to finish,
