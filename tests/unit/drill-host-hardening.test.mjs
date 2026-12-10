@@ -170,7 +170,8 @@ test("#10220 L6: the undercut stage undo cancels the sim even when releaseWheel 
   let cancels = 0, unfrozen = 0;
   const sim = { capture: () => ({}), ready: () => new Promise(() => {}), cancel: () => { cancels++; } };
   const { ctx } = load(["js/learn-drills/undercut.js"], { DrillRegistry: { define: d => defs.push(d) },
-    SimDrill: { create: () => sim, hide() {}, panel() {} } });
+    // stageRealWear: G is already on real wear, so the shared helper (#10293) has nothing to stage or undo.
+    SimDrill: { create: () => sim, hide() {}, panel() {}, stageRealWear: () => () => {} } });
   vm.runInContext("this.UndercutDrill = UndercutDrill", ctx);
   ctx.UndercutDrill.define();
   const d = defs[0];
