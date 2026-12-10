@@ -789,6 +789,13 @@ test("a race nobody took the flag in pays the shortened-race scale by the leader
   assert.deepEqual(Array.from(S.payTable(S.SPRINT_POINTS, "sprint", { laps: 2, of: 5 })), [], "a sprint pays nothing below 50 %");
   assert.equal(S.payTable(S.SPRINT_POINTS, "sprint", { laps: 3, of: 5 }), S.SPRINT_POINTS, "and the full sprint table from 50 %");
   assert.deepEqual(Array.from(S.payTable(S.CLASSIC_POINTS, "race", { laps: 5, of: 10 })), [5, 3, 2, 1.5, 1, 0.5], "the classic table pays half below 75 %");
+  // FIA 2026 A2.2.1 (#10446 F5): two leader laps WITHOUT a SC or VSC, else nothing.
+  const payRun = (run) => { const s = S.blank(); S.award(s, field(11), null, run); return s; };
+  assert.equal(payRun({ laps: 4, greenLaps: 0, of: 10 }).pts.d0 || 0, 0, "4 laps all under SC/VSC: no points");
+  assert.equal(payRun({ laps: 4, greenLaps: 1, of: 10 }).pts.d0 || 0, 0, "one green lap is not enough");
+  assert.deepEqual([0, 8, 9].map((i) => payRun({ laps: 4, greenLaps: 2, of: 10 }).pts["d" + i] || 0), [13, 1, 0],
+    "the same run with 2 green laps pays the short-race column");
+  assert.deepEqual(Array.from(S.payTable(S.SPRINT_POINTS, "sprint", { laps: 3, greenLaps: 1, of: 5 })), [], "a sprint too");
 });
 
 test("roundLaps: NEXT ROUND's distance is the format's laps clamped to the circuit's FULL; a sprint weekend's GP keeps its own", () => {
