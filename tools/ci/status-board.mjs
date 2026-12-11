@@ -232,12 +232,13 @@ export function mergeRate(merged = [], now = Date.now(), hours = 6) {
  * or another PR, so it holds no merge slot). An empty pipe (landQ + activeDrafts = 0) admits at least 1, so a fleet
  * with no merges in 6 h can restart. Advice only: Bryce's own N wins. Pure.
  */
+export const LAUNCH = Object.freeze({ admitHours: 2, admitMax: 5, inFlightMax: 10, huntBelow: 20, intakePause: 30 });
 export function admitOf({ board = [], merged = [], now = Date.now() } = {}) {
   const rate = mergeRate(merged, now);
   const landQ = board.filter((r) => !r.draft && r.land).length;
   const activeDrafts = board.filter((r) => r.draft && r.lease !== "parked").length;
-  const raw = Math.round(2 * rate) - landQ - activeDrafts;
-  const admit = Math.max(landQ + activeDrafts === 0 ? 1 : 0, Math.min(5, raw));
+  const raw = Math.round(LAUNCH.admitHours * rate) - landQ - activeDrafts;
+  const admit = Math.max(landQ + activeDrafts === 0 ? 1 : 0, Math.min(LAUNCH.admitMax, raw));
   return { admit, rate: Math.round(rate * 10) / 10, landQ, activeDrafts };
 }
 
@@ -271,15 +272,15 @@ export function launchVerdict({ tipState, board = [], batches = [], live = [], m
   const unclaimed = batches.filter((b) => !b.claimed).length;
   const inFlight = Math.max(drafts.length, live.filter((x) => x.role === "Worker").length);
   const a = admitOf({ board, merged, now });
-  const nW = Math.max(0, Math.min(a.admit, 10 - inFlight, unclaimed));
-  const admitWhy = `admit ${a.admit} = round(2 h × ${a.rate}/h) − ${a.landQ} landing − ${a.activeDrafts} active drafts`;
+  const nW = Math.max(0, Math.min(a.admit, LAUNCH.inFlightMax - inFlight, unclaimed));
+  const admitWhy = `admit ${a.admit} = round(${LAUNCH.admitHours} h × ${a.rate}/h) − ${a.landQ} landing − ${a.activeDrafts} active drafts`;
   if (a.admit === 0) verdict.push(["wait", `No new workers: ${admitWhy}; only red-fix CONTINUE PRs and read-only TASKs`]);
   else if (nW > 0) verdict.push(["go", `Launch ${nW} batch worker${nW === 1 ? "" : "s"} (${admitWhy}; ${inFlight} in flight, ${unclaimed} unclaimed batches)`]);
-  else verdict.push(["wait", unclaimed ? `Workers at the in-flight limit (${inFlight} of 10)` : "No unclaimed batches for workers"]);
-  if (batches.length >= 30) verdict.push(["stop", "Intake pause: 30+ batches open, no hunters, gardeners or planners"]);
-  else if (batches.length < 20) verdict.push(["go", "Up to 2 hunters on uncovered slices"]);
-  else verdict.push(["wait", `No hunters: ${batches.length} batches open, workers drain to under 20 first`]);
-  if (batches.length < 20 && !reds.length) verdict.push(["go", "One gardener survey if none ran tonight"]);
+  else verdict.push(["wait", unclaimed ? `Workers at the in-flight limit (${inFlight} of ${LAUNCH.inFlightMax})` : "No unclaimed batches for workers"]);
+  if (batches.length >= LAUNCH.intakePause) verdict.push(["stop", `Intake pause: ${LAUNCH.intakePause}+ batches open, no hunters, gardeners or planners`]);
+  else if (batches.length < LAUNCH.huntBelow) verdict.push(["go", "Up to 2 hunters on uncovered slices"]);
+  else verdict.push(["wait", `No hunters: ${batches.length} batches open, workers drain to under ${LAUNCH.huntBelow} first`]);
+  if (batches.length < LAUNCH.huntBelow && !reds.length) verdict.push(["go", "One gardener survey if none ran tonight"]);
   return verdict;
 }
 
@@ -489,13 +490,13 @@ ${col("Landing", landing, "land.yml merges these")}
 <div><h2>Launch rules</h2><div class="scroll"><table class="stack policy"><thead><tr><th>Session</th><th>Launch when</th><th>Limit</th></tr></thead><tbody>
 <tr><td>Fixer</td><td class="t">The deploy tip is red. Everything else waits.</td><td>1</td></tr>
 <tr><td>PR owner</td><td class="t">A PR is red or conflicting and its owner is archived.</td><td>1 per PR</td></tr>
-<tr><td>Worker</td><td class="t">Tip green, an unclaimed batch whose merge-order deps have landed, and fewer than 10 in flight (drafts plus workers still building).</td><td>5 a cycle</td></tr>
-<tr><td>Hunter</td><td class="t">Fewer than 20 batches open, on a slice no recent hunt covered.</td><td>2 a cycle</td></tr>
-<tr><td>Gardener</td><td class="t">Fewer than 20 batches and nothing red: one structure survey. A carve only on Bryce's ready or decision.</td><td>1 a night</td></tr>
+<tr><td>Worker</td><td class="t">Tip green, an unclaimed batch whose merge-order deps have landed, and fewer than ${LAUNCH.inFlightMax} in flight (drafts plus workers still building).</td><td>${LAUNCH.admitMax} a cycle</td></tr>
+<tr><td>Hunter</td><td class="t">Fewer than ${LAUNCH.huntBelow} batches open, on a slice no recent hunt covered.</td><td>2 a cycle</td></tr>
+<tr><td>Gardener</td><td class="t">Fewer than ${LAUNCH.huntBelow} batches and nothing red: one structure survey. A carve only on Bryce's ready or decision.</td><td>1 a night</td></tr>
 <tr><td>Architect</td><td class="t">A systemic problem shows up in more than one bug (tonight: cold start, landing speed). Read-only design review, ending in batch rows.</td><td>On request</td></tr>
 <tr><td>Planner</td><td class="t">Hunt staging issues are piling up un-batched, or fewer than 10 batches are left.</td><td>1</td></tr>
 <tr><td>Surveyor</td><td class="t">A UI PR merged since the last screenshot gallery.</td><td>1</td></tr>
-<tr><td>Nothing new</td><td class="t">30+ batches open (intake pause), or 7+ PRs already waiting to land.</td><td>–</td></tr>
+<tr><td>Nothing new</td><td class="t">${LAUNCH.intakePause}+ batches open (intake pause), or admit is 0: round(${LAUNCH.admitHours} h × merges/h) minus PRs landing and active drafts.</td><td>–</td></tr>
 </tbody></table></div></div>
 </div></section>
 
