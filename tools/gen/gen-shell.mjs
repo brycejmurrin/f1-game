@@ -220,6 +220,7 @@ function cockpitViewPage() {
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Apex 26 — Cockpit Preview</title>
+<link rel="icon" type="image/png" href="icons/icon-180.png">
 <meta http-equiv="Content-Security-Policy" content="${cspFor("")}">
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#171b20;color:#eee;font:14px system-ui}#view{width:100%;height:100%;display:block}#err{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:20px}</style>
 </head><body><canvas id="view" aria-label="Stationary cockpit model"></canvas>
