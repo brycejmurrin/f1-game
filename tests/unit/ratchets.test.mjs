@@ -13,7 +13,7 @@ import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
-import { load, measure, relativize, verdict, looseAdvisory, METRICS, TREE_METRICS, SLACK_MIN, looseLine, diffRatchets, compareToBase, loadAt, applyFragments, EXCLUDED_FILES, scopeToBranch, mergeFragment, historyEntry, pacificDate, EXACT_CURE, HISTORY_REL, pinDeltaText, pinIndexOnly, overLine, defaultSlackRule } from "../../tools/check/ratchets.mjs";
+import { load, measure, relativize, verdict, looseAdvisory, METRICS, TREE_METRICS, SLACK_MIN, looseLine, diffRatchets, compareToBase, loadAt, applyFragments, EXCLUDED_FILES, scopeToBranch, mergeFragment, historyEntry, pacificDate, EXACT_CURE, HISTORY_REL, pinDeltaText, pinIndexOnly, overLine, defaultSlackRule, cureCommand, explain, readFragments, RAISE_CURE } from "../../tools/check/ratchets.mjs";
 
 // ONE TREE WALK PER METRIC PER PROCESS (pass-3 T1 / audit4 E1, 2026-10-26). This
 // file called measure() three times in full, the TREE_METRICS loop once more, and
@@ -38,14 +38,39 @@ test("every ratcheted metric is at or under its ceiling", async () => {
   // assert.equal) so tooling-fast's TAP filter cannot strip the metric name —
   // deepEqual's `actual: / 0: …` rows were dropped from CI logs until
   // tapFailureDetail kept them (Structural guards, 2026-10-04).
-  const overs = v.over.map(overLine);
+  // Each row names its ONE cure, the same command `--explain` prints (#10550).
+  const overs = v.over.map((r) => `${overLine(r)} — run: ${cureCommand(r)}`);
   assert.equal(overs.length, 0,
     overs.length
-      ? `a file grew past its ceiling — ${overs.join("; ")} — extract something, or raise the number in tests/data/ratchets.json deliberately and say why in the commit`
+      ? `a file grew past its ceiling — ${overs.join("; ")} — or extract something (node tools/check/ratchets.mjs --explain names the owning fragment)`
       : "a file grew past its ceiling — extract something, or raise the number in tests/data/ratchets.json deliberately and say why in the commit");
   const missing = v.rows.filter((r) => r.missing).map((r) => r.file);
   assert.equal(missing.length, 0,
     missing.length ? `a ratcheted file is gone — ${missing.join("; ")}` : "a ratcheted file is gone — drop its entry or fix the path");
+});
+
+test("--explain names, per red metric, old -> new, the owning fragment and ONE command (#10550)", () => {
+  // A fixture ratchets.d tree: this branch's fragment and a sibling's that also moved the same tree metric.
+  const dir = mkTmpDir("ratchets-explain-");
+  fs.writeFileSync(path.join(dir, "claude--mine-1.json"), JSON.stringify({ tree: { bareCatches: 3 } }));
+  fs.writeFileSync(path.join(dir, "claude--sibling-2.json"), JSON.stringify({ tree: { bareCatches: 1 }, files: { "js/agent/apex.js": { lines: 5 } } }));
+  const frags = readFragments(dir);
+  const over = { file: "(tree)", metric: "bareCatches", value: 47, ceiling: 44, over: 3, slack: -3, slackMax: 2, tree: true };
+  const pin = { file: "(tree)", metric: "assertPins", value: 10, ceiling: 10, over: 2, unbooked: 2, absorb: 5, slack: 0, slackMax: 2, tree: true };
+  const loose = { file: "js/agent/apex.js", metric: "lines", value: 100, ceiling: 300, over: 0, slack: 200, slackMax: 60 };
+  const ok = { file: "js/core/log.js", metric: "lines", value: 10, ceiling: 10, over: 0, slack: 0, slackMax: 60 };
+  const own = `owner ${path.posix.join("tests/data/ratchets.d", "claude--mine-1.json")}`;
+  assert.deepEqual(explain(verdict([over, pin, loose, ok]), { branch: "claude/mine-1", frags }), [
+    `OVER  (tree) bareCatches: ceiling 44 -> measured 47 (+3) · ${own} (also moved by claude--sibling-2.json) · run: ${RAISE_CURE}`,
+    `OVER  (tree) assertPins: ceiling 10 -> measured 10 (+2 unbooked) · ${own} · run: node tools/check/ratchets.mjs --auto-raise`,
+    `LOOSE js/agent/apex.js lines: ceiling 300 -> measured 100 (-200) · ${own} (also moved by claude--sibling-2.json) · run: node tools/check/ratchets.mjs --update --lower-only`,
+  ], "one line per red row (none for the OK row); unbooked pins inside the absorb are the hook's booking");
+  // The deploy branch owns ratchets.json itself; an advisory LOOSE row is not red; a green verdict says so.
+  assert.equal(explain(verdict([over]), { branch: "claude/f1-game-project-26h3ng" })[0].split(" · ")[1], `owner ${path.posix.join("tests/data", "ratchets.json")}`);
+  assert.equal(explain(verdict([loose], { looseAdvisory: true })).join(), "ratchets --explain: nothing over budget");
+  // The real-tree test's failure message carries the same command (one cure, two surfaces).
+  assert.equal(cureCommand(over), RAISE_CURE);
+  assert.equal(cureCommand({ ...pin, unbooked: 9 }), RAISE_CURE, "past the absorb it is a deliberate raise");
 });
 
 test("no ceiling is left far above the value it guards (one slack rule)", async (t) => {

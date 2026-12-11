@@ -39,6 +39,14 @@ no `hold`, unarmed), where it answers `no`: the next train re-tests it on the fo
 `gate-refused` (#5832); `sync-pr` runs for both. A draft has no `gate` status: `needs-sync` runs the same merge rows
 locally and answers `tip-crossed` when one fails.
 
+## A ratchet red
+
+`ratchets.test.mjs`, the hook's `OVER`, or `ratchets=FAIL` at the floor: run `node tools/check/ratchets.mjs --explain`.
+Per red metric it prints ceiling -> measured, the fragment that owns it (`tests/data/ratchets.d/<branch>.json`; never
+hand-write one: `protect-files` refuses it) and the ONE command to run; the test's failure message names the same one.
+Shrink the count first; a raise is that command plus the reason it asks for. A `sync-pr` conflict hand-back keeps the
+branch's fragment as the branch had it: finish that merge with `APEX_RATCHET_BRANCH=<branch>` set.
+
 ## "Live" is an ancestry test
 
 - A green PR does not prove Pages. PR CI and Pages (`pages.yml`) are separate verdicts; `pages.yml` gates the tip
