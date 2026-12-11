@@ -265,3 +265,15 @@ test("#10290 C8: an empty or partial tally gives finite totals, never NaN", () =
   assert.equal(t.seasons, 3);
   assert.equal(t.wins, 0, "a non-number tally field counts as 0");
 });
+
+test("#10998 G253: totals() on a capped career counts the closed seasons once", () => {
+  const { career } = boot();
+  // Rollover already counted the last season into the tally, then the cap ended the career.
+  const capped = { ended: { reason: "cap", year: 2035 }, results: [],
+    tally: { seasons: 10, wins: 3, podiums: 5, titles: 1, cTitles: 0, pts: 900 } };
+  assert.equal(career.totals(capped).seasons, 10, "the cap's closed seasons, no phantom current one");
+  // A mid-season retirement has races this season, which no rollover counted.
+  const retired = { ended: { reason: "retired", year: 2030 }, results: [{ p: 4 }],
+    tally: { seasons: 4, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 100 } };
+  assert.equal(career.totals(retired).seasons, 5);
+});
