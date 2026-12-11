@@ -65,7 +65,7 @@ test("frametime reset counts only long tasks starting in its current window", ()
     deliver(...starts) { this.cb({ getEntries: () => starts.map(startTime => ({ startTime })) }); }
   }
   const { M } = load({ performance: { now: () => now }, PerformanceObserver: Observer,
-    PerfGov: { resetFrameStats() { resets++; } } });
+    PerfGov: { resetFrameHistory() { resets++; }, resetFrameStats() { throw new Error("the bench must not reset ThermalDrift"); } } });
   M.frametimeBenchReset();
   observers[0].deliver(10, 99, 100, 125);
   assert.equal(M.frametimeBenchSnapshot().longTasks, 2, "pre-reset tasks are not part of the sample");

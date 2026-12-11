@@ -426,12 +426,16 @@ function _setCrashFloor() {
 // disappear from diagnostics just because the next second was smooth.
 const frameHistory = new Float64Array(2048);
 let frameCursor = 0, frameCount = 0, droppedSimS = 0, physicsSteps = 0;
-function resetFrameStats() { if (_drift) _drift.reset(); frameCursor = 0; frameCount = 0; droppedSimS = 0; physicsSteps = 0; }
+const _frameSort = new Float64Array(frameHistory.length);
+// Bench window: history only, ThermalDrift survives. Race start: both.
+function resetFrameHistory() { frameCursor = 0; frameCount = 0; droppedSimS = 0; physicsSteps = 0; }
+function resetFrameStats() { if (_drift) _drift.reset(); resetFrameHistory(); }
 function recordSimulation(steps, dropped) {
   physicsSteps += Math.max(0, steps || 0); droppedSimS += Math.max(0, dropped || 0);
 }
 function frameStats() {
-  const a = Array.from(frameHistory.subarray(0, frameCount)).sort((x, y) => x - y);
+  _frameSort.set(frameHistory.subarray(0, frameCount));
+  const a = _frameSort.subarray(0, frameCount).sort();
   const q = p => a.length ? a[Math.ceil((a.length - 1) * p)] : 0;
   return { frames: a.length, p50: q(0.5), p95: q(0.95), p99: q(0.99), maxMs: q(1),
     droppedSimS, physicsSteps, windowFrames: frameHistory.length };
@@ -473,7 +477,8 @@ function tick(dtMs, drawn) {
     _raceTicked = true;
     try { GameStore.store.rawSet(SENT_TICKED, "1"); } catch (_) { /* storage blocked: next boot will not count this session */ }
   }
-  if (Number.isFinite(dtMs) && dtMs > 0) {
+  // Skipped rAF = vsync interval, not a frame cost.
+  if (drawn !== false && Number.isFinite(dtMs) && dtMs > 0) {
     frameHistory[frameCursor] = dtMs; frameCursor = (frameCursor + 1) % frameHistory.length;
     frameCount = Math.min(frameHistory.length, frameCount + 1);
   }
@@ -764,7 +769,7 @@ function clearStrikes() {
 }
 
 return {
-  init, tick, ticks: () => _ticks, setThermalDrift, resyncDrift, thermalDrift: () => _drift && _drift.state(), frameStats, recordSimulation, resetFrameStats, sentinelArm, sentinelResume, cleanRace, clearStrikes,
+  init, tick, ticks: () => _ticks, setThermalDrift, resyncDrift, thermalDrift: () => _drift && _drift.state(), frameStats, recordSimulation, resetFrameStats, resetFrameHistory, sentinelArm, sentinelResume, cleanRace, clearStrikes,
   tier: () => Math.max(_perfTierFloor, _userTier, _perfTier),
   // Why: docs/GOVERNOR-RATIONALE.md §gov-35.
   autoTier: () => Math.max(_perfTierFloor, _perfTier),
