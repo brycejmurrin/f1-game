@@ -140,6 +140,8 @@
     "// BitmapDecode worker (js/workers/*): Blob to ImageBitmap off the page thread.",
     "tests/unit/bitmap-decode-worker.test.mjs",
     "tests/unit/bless-artifacts.test.mjs",
+    "// board-log (#10556): one launch row on the live Board block, one PATCH, a repeat call writes nothing; stub client, no network.",
+    "tests/unit/board-log.test.mjs",
     "// Pure-VM physics/career suites added 2026-09-22 (the coverage census's",
     "// zero-reference module and the two thin spots): each under a second.",
     "tests/unit/body-attitude.test.mjs",
