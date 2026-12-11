@@ -348,6 +348,15 @@ const GLXPost = (function () {
     // from the BOUND framebuffer (see the NOTE inside createTargets), so bind
     // each one first, or the disable paths leave the just-allocated
     // scene/depth/MSAA surfaces resident for the context's whole life.
+    function _fboIncomplete() {
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        abandonTargets();
+        postEnabled = false;
+        return true;
+      }
+      return false;
+    }
+
     function abandonTargets() {
       const drop = (fbo, a, b) => {
         if (fbo) gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
@@ -561,6 +570,10 @@ const GLXPost = (function () {
         godrayBlurTex = mk(agW, agH, "hdr3");
         gl.bindFramebuffer(gl.FRAMEBUFFER, godrayBlurFBO);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, godrayBlurTex, 0);
+        if (_fboIncomplete()) return;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, godrayFBO);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, godrayTex, 0);
+        if (_fboIncomplete()) return;
       }
       // F3 (#3115): SSR target at HALF res (WGX pattern). March reads full-res
       // scene + depth; COMPOSITE bilinear-upsamples. RGBA16F / R11F so .a (mix
@@ -575,6 +588,7 @@ const GLXPost = (function () {
         ssrTex = mk(arW, arH, "hdr");   // RGBA float — .a carries mixAmt
         gl.bindFramebuffer(gl.FRAMEBUFFER, ssrFBO);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ssrTex, 0);
+        if (_fboIncomplete()) return;
       }
       // LDR target (render res, RGBA8): composite lands here when FXAA and/or
       // SGSR need the tonemapped image. SGSR alone (FXAA link failed) still
@@ -633,9 +647,8 @@ const GLXPost = (function () {
         aaTex = null;
         if (aaFBO) { gl.deleteFramebuffer(aaFBO); aaFBO = null; }
       }
-      // Checks whichever optional FBO was configured LAST (aa/ldr if upscale/
-      // FXAA, else godray blur, else ssao blur) — a completeness canary for the
-      // r8/hdr3 combos mk() itself never verifies, not a check of one named target.
+      // Optional godray/SSR FBOs are checked when attached (createTargets); this
+      // canary covers aa/ldr/syncSpatial attachments mk() never verifies alone.
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
         abandonTargets();
         postEnabled = false;     // unsupported combo: fall back to direct rendering
