@@ -120,16 +120,26 @@ test("apex_job_status wait schema maximum equals the handler cap", async () => {
   assert.equal(examples, 4);
 });
 
-test("js-debugger and lsp_outline schemas reject {} before handler preconditions", async () => {
+const SCHEMA_COMBINATORS = ["anyOf", "oneOf", "allOf"];
+
+test("js-debugger and lsp published inputSchema omit top-level JSON Schema combinators", async () => {
+  const { TOOLS: dbgTools } = await import("../../tools/mcp/js-debugger-mcp.mjs");
+  const { TOOLS: lspTools } = await import("../../tools/mcp/lsp-mcp.mjs");
+  for (const tool of [...dbgTools, ...lspTools]) {
+    for (const key of SCHEMA_COMBINATORS) assert.equal(Object.hasOwn(tool.inputSchema, key), false, `${tool.name}.${key}`);
+  }
+});
+
+test("js-debugger and lsp_outline handlers reject {} before handler preconditions", async () => {
   const { TOOLS: dbgTools, validate } = await import("../../tools/mcp/js-debugger-mcp.mjs");
   for (const name of ["debugger_source", "debugger_node_test"]) {
     const tool = dbgTools.find(entry => entry.name === name);
-    assert.ok(tool.inputSchema.anyOf?.length, name);
+    assert.ok(tool.requiredAnyOf?.length, name);
     assert.throws(() => validate(tool, {}), /Missing argument/);
   }
   const { TOOLS: lspTools, callTool } = await import("../../tools/mcp/lsp-mcp.mjs");
   const outline = lspTools.find(entry => entry.name === "lsp_outline");
-  assert.ok(outline.inputSchema.oneOf?.length, "lsp_outline");
+  assert.ok(outline.requiredOneOf?.length, "lsp_outline");
   const never = { prepare() { throw Error("must not start tsc"); } };
   const empty = await callTool(never, "lsp_outline", {});
   assert.equal(empty.isError, true);

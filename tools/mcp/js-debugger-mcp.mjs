@@ -32,8 +32,9 @@ const location = { url: str(SCRIPT_URL, 1000),
   line: integer("ONE-based line"), column: integer("ONE-based column") };
 const IDEMPOTENT = new Set(["debugger_detach", "debugger_breakpoint", "debugger_remove_breakpoint", "debugger_exceptions", "debugger_collect_cancel"]);
 const COLLECTION_CONTROLS = new Set(["debugger_control", "debugger_evaluate", "debugger_properties"]);
-const def = (name, description, properties = {}, required = [], readOnlyHint = false, inputSchemaExtras = {}) => ({ name, description,
-  inputSchema: { type: "object", properties, required, additionalProperties: false, ...inputSchemaExtras },
+const def = (name, description, properties = {}, required = [], readOnlyHint = false, { requiredAnyOf } = {}) => ({ name, description,
+  inputSchema: { type: "object", properties, required, additionalProperties: false },
+  ...(requiredAnyOf ? { requiredAnyOf } : {}),
   annotations: { readOnlyHint, ...(readOnlyHint ? {} : { destructiveHint: DESTRUCTIVE.has(name), idempotentHint: IDEMPOTENT.has(name) }), openWorldHint: true } });
 export const TOOLS = [
   def("debugger_targets", "List targets at a local Chrome (--remote-debugging-port) or Node inspector (node --inspect-brk=PORT, incl. a node --test child) endpoint. Default: pages and node targets; targetType service_worker|worker|node|all. No browser is launched; endpoint defaults to the shared debug-chrome.mjs browser when it runs.", { endpoint, targetType: { type: "string", enum: ["page", "service_worker", "worker", "node", "all"] } }, [], true),
@@ -53,10 +54,10 @@ export const TOOLS = [
     { includeRepro: { type: "boolean", description: "Save a bounded race scene seed and provide the Explorer replay command when the attached game has one." } }, [], false),
   def("debugger_scripts", "List parsed scripts (named URLs first, default 50, `limit` up to 200; reports total/truncated). Anonymous/eval scripts hidden unless includeAnonymous. Filter = URL substring, or regex with regex:true.",
     { filter: { type: "string", maxLength: 1000 }, regex: { type: "boolean" }, includeAnonymous: { type: "boolean" }, limit: { type: "integer", minimum: 1, maximum: 200, description: "Rows to return (default 50)" } }, [], true),
-  def("debugger_source", "Read a bounded script source excerpt. Lines and columns in this MCP are ONE-based.",
+  def("debugger_source", "Read a bounded script source excerpt. Pass scriptId or url. Lines and columns in this MCP are ONE-based.",
     { scriptId: str("Script id from debugger_scripts or a stack frame (or pass url)"), url: str("Exact script URL including query and fragment, or a repo-relative path that matches one distinct URL. Returns the resolved URL and its newest scriptId.", 1000),
       startLine: integer("First line"), endLine: integer("Last line (alternative to count)"), count: integer("Line count, max 200", 1, 200) }, [], true,
-    { anyOf: [{ required: ["scriptId"] }, { required: ["url"] }] }),
+    { requiredAnyOf: [{ required: ["scriptId"] }, { required: ["url"] }] }),
   def("debugger_breakpoint", "Set a URL breakpoint, optionally conditional. ONE-based line/column; URL breakpoints survive reload. Pass the URL without its ?v= query (or a bare repo path) so a reload with a different ?v= still binds. Conditions execute page JavaScript on every hit. Setting the same location again replaces it. Empty locations + warning = wrong URL or script not parsed.",
     { url: str(SCRIPT_URL, 1000), line: integer("Source line"), column: integer("Source column"), condition: { type: "string", maxLength: 4000, description: "JavaScript evaluated in the frame on every hit; pauses when truthy" } }, ["url", "line"]),
   def("debugger_remove_breakpoint", "Remove a breakpoint created by this debugger session.", { id: str("Breakpoint id") }, ["id"]),
@@ -97,7 +98,7 @@ export const TOOLS = [
     { collectionId: str("ID from debugger_collect {async:true}", 36), waitMs: integer("Wait for completion, 0 reads immediately (default 0)", 0, 10000) }, ["collectionId"], true),
   def("debugger_collect_cancel", "Request cancellation of a running collection and cleanup of its temporary probes. Use debugger_collect_status for the final cleanup receipt. The request does not terminate the trigger or resume the target.",
     { collectionId: str("ID from debugger_collect {async:true}", 36) }, ["collectionId"]),
-  def("debugger_node_test", "WORKFLOW, no attach needed: run Node test files (repo paths) under the inspector, up to 8 in parallel, each on its own port. Probes count hits and record `expression` values; a probe file matches vm-loaded copies under any filename (absolute, repo-relative, bare) and unnamed vm scripts by source; captureLocals pauses the first N hits to read locals and stack; exceptions are recorded, never left paused. runner:\"test\" uses the real node --test; children:true auto-attaches spawned Node processes. Returns per-file exit code, TAP pass/fail, failing test names and probe results.",
+  def("debugger_node_test", "WORKFLOW, no attach needed: run Node test files (repo paths) under the inspector, up to 8 in parallel, each on its own port. Pass file or files. Probes count hits and record `expression` values; a probe file matches vm-loaded copies under any filename (absolute, repo-relative, bare) and unnamed vm scripts by source; captureLocals pauses the first N hits to read locals and stack; exceptions are recorded, never left paused. runner:\"test\" uses the real node --test; children:true auto-attaches spawned Node processes. Returns per-file exit code, TAP pass/fail, failing test names and probe results.",
     { file: str("Test file, repo-relative", 1000), files: arr(str("Test file", 1000), 8, "Several test files (run in parallel)"),
       probes: arr(obj({ file: str("Source file (default: each run's test file)", 1000), line: integer("ONE-based line"), column: integer("ONE-based column"),
         expression: str("Value recorded per hit", 1000), condition: str("Only count hits where this is truthy", 1000), captureLocals: integer("Pause the first N hits PER vm CONTEXT to capture locals + stack (each context keeps its own counter; default 0)", 0, 5) }, ["line"]), 20, "Probes"),
@@ -106,7 +107,7 @@ export const TOOLS = [
       vmPauseBudget: integer("Script executions pause-bound before falling back to scriptParsed binding (default 300)", 1, 100000),
       vmTopLevel: { type: "boolean", description: "Bind probes in unnamed vm scripts by pausing each script before it runs (default true in the entry process: one short pause per script execution; false = bind off scriptParsed, which can miss a call in the load's own tick)" }, exceptions: { type: "string", enum: ["none", "uncaught", "all"], description: "Exception records (default uncaught)" },
       maxValues: integer("Values kept per probe (default 20)", 1, 200), concurrency: integer("Parallel files (default 4)", 1, 8), timeoutMs: integer("Per-file kill deadline (default 120000)", 1000, 600000) }, [], false,
-    { anyOf: [{ required: ["file"] }, { required: ["files"] }] }),
+    { requiredAnyOf: [{ required: ["file"] }, { required: ["files"] }] }),
   def("debugger_run", "Execute potentially mutating JS while running. Returns immediately with operationId so a breakpoint cannot block resume. Read result via debugger_state. ALWAYS mutating: it has no allowSideEffects flag (only debugger_evaluate has one, default off). A new run abandons a pending/unknown one without cancelling its JS. A full runCapacity rejects new execution before dispatch.",
     { expression, awaitPromise: { type: "boolean", description: "Wait for a returned Promise in the background operation (default false)" },
       timeoutMs: integer("Response deadline in ms (default 600000). Past it the op is timedOut but still tracked and a late result is recorded", 1000, 600000) }, ["expression"]),
@@ -129,7 +130,8 @@ function branchRequired(args, properties, required) {
 }
 function validate(tool, args) {
   if (!args || typeof args !== "object" || Array.isArray(args)) throw Error("arguments must be an object");
-  const { properties, required, anyOf } = tool.inputSchema;
+  const { properties, required } = tool.inputSchema;
+  const anyOf = tool.requiredAnyOf;
   for (const [alias, real] of Object.entries(ALIASES)) {
     if (Object.hasOwn(args, alias) && !properties[alias] && properties[real] && !Object.hasOwn(args, real)) { args[real] = args[alias]; delete args[alias]; }
   }

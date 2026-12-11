@@ -2429,10 +2429,11 @@ export const TOOLS = [
       files: { type: "boolean", description: "Only the per-file counts (every file), no rows: who uses it, at a glance" } }),
   def("lsp_callers", "Impact before an edit: the functions that use the symbol, one compact row per caller `file:line  Module › fn  ×N (lines …)`, grouped from its references (uses only, not the declaration or export/alias rows; calls counted separately). format accepts detailed or concise for consistency; caller rows are already concise.",
     { ...where, ...scoped, ...page, ...format, files: { type: "boolean", description: "Only per-file use/function counts across the entire selected scope, no caller rows" } }),
-  { name: "lsp_outline", description: "A module's shape without reading it: `symbol` (an IIFE global such as Liveries, or a window.X object) or `file` → its members, exported ones first, each with kind, line and its first source line. all: true also lists internal members.",
+  { name: "lsp_outline", description: "A module's shape without reading it. Pass symbol or file: `symbol` (an IIFE global such as Liveries, or a window.X object) or `file` → its members, exported ones first, each with kind, line and its first source line. all: true also lists internal members.",
     inputSchema: { type: "object",
       properties: { symbol: str("A top-level global, e.g. Liveries, GameHud, PhysicsConsts"), file: where.file, all: { type: "boolean", description: "List internal (non-exported) members too" }, ...page, ...format },
-      required: [], additionalProperties: false, oneOf: [{ required: ["symbol"] }, { required: ["file"] }] },
+      required: [], additionalProperties: false },
+    requiredOneOf: [{ required: ["symbol"] }, { required: ["file"] }],
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
   def("lsp_symbols", "Workspace symbol search (there is no lsp_workspace_symbols): find a symbol by name or prefix: declarations listed (exact name first, top-level before nested), aliases (`const x = Y.x`, destructuring) collapsed to a count.",
     { query: str("Symbol name or prefix, e.g. GameHud"), limit: int("Rows (default 30)", 1, MAX_ROWS), offset: page.offset }, ["query"]),
@@ -2635,7 +2636,7 @@ export async function callTool(lsp, name, a = {}, { prepare = () => lsp.prepare(
     if (!tool) throw Error(`Unknown tool: ${name}`);
     if (!a || typeof a !== "object" || Array.isArray(a)) throw Error("arguments must be an object");
     for (const k of Object.keys(a)) if (!Object.hasOwn(tool.inputSchema.properties, k)) throw Error(`Unknown argument: ${k}; valid: ${Object.keys(tool.inputSchema.properties).join(", ")}`);
-    const { oneOf } = tool.inputSchema;
+    const oneOf = tool.requiredOneOf;
     if (oneOf?.length) {
       const matches = oneOfBranchCount(a, oneOf);
       if (matches === 0) throw Error(`Missing argument: ${oneOf[0].required[0]}`);
