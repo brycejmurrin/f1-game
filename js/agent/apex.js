@@ -243,7 +243,7 @@ const api = {
     return { s: G.player.s, total: G.track.total };
   },
   park(frac, lateral) {
-    if (!G.player || !G.track) return false;
+    if (!G.player || !G.track || !finiteOrNil(frac) || !finiteOrNil(lateral)) return false;   // refuse BEFORE the shove/lights/freeze: jump()'s own check came too late (#10714)
     G.agentCtl.park(1);   // clears any sky override so the normal chase cam resumes, enters race, raceT >= 1
     if (G.loadingScreen && G.loadingScreen.lowerWaitPlate) G.loadingScreen.lowerWaitPlate();
     resetStartLights(true);

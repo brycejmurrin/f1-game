@@ -601,3 +601,17 @@ test("Shanghai declares safe required heroes and reflective water", async () => 
     assert.equal(state.ground.every((gap) => gap == null || gap <= 0.18), true);
   }
 });
+
+// #10714: groundY and projTest had no finite check (their siblings nodeAt/eyeAt/orbit do), so NaN
+// and "x" reached Tracks.sample. Both now answer the same bad_argument shape as nodeAt.
+test("groundY(NaN) and projTest(\"x\") return bad_argument; finite calls still sample", async () => {
+  await load("monza");
+  const A = g.apex;
+  for (const r of [A.groundY(NaN), A.groundY("x"), A.groundY(0.3, NaN), A.projTest("x"), A.projTest(NaN), A.projTest(0.3, "y")]) {
+    assert.equal(r && r.ok, false);
+    assert.equal(r.error, "bad_argument");
+  }
+  assert.equal(typeof A.groundY(0.3, 0).roadY, "number");
+  assert.equal(typeof A.projTest(0.3, 2).got.s, "number");
+  assert.equal(typeof A.projTest().got.s, "number", "projTest() keeps its frac 0 default");
+});
