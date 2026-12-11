@@ -558,7 +558,6 @@
       "js/net/lobby.js",
       "js/perf/bench-run.js",
       "js/perf/loop-health.js",
-      "js/perf/menu-teardown.js",
       "js/ui/aria-state.js",
       "js/ui/experience.js",
       "js/ui/layers.js",
