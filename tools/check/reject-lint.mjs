@@ -92,14 +92,19 @@ export function lintSource(src, file = "<src>") {
   // SPELLING of it: `x && x.foo()` and `x ? x.foo() : null` discard the value
   // just as completely, and a guard that misses them does not hold the class at
   // zero — it holds it until someone adds a null check. Walk into the discarded
-  // operands of a statement-level && / || / ?? / ternary / comma.
+  // operands of a statement-level && / || / ?? / ternary / comma. A
+  // `ChainExpression` (`ctx?.close()`) and a `void` unary (`void ctx.close()`)
+  // are wrappers, not owners: unwrap them so the call underneath is the node
+  // the statement discards.
   const statements = new Set();
   const discard = (e) => {
     if (!e) return;
     statements.add(e);
     if (e.type === "LogicalExpression") { discard(e.right); return; }
     if (e.type === "ConditionalExpression") { discard(e.consequent); discard(e.alternate); return; }
-    if (e.type === "SequenceExpression") { for (const x of e.expressions) discard(x); }
+    if (e.type === "SequenceExpression") { for (const x of e.expressions) discard(x); return; }
+    if (e.type === "ChainExpression") { discard(e.expression); return; }
+    if (e.type === "UnaryExpression" && e.operator === "void") { discard(e.argument); return; }
   };
   each(ast, (n) => { if (n.type === "ExpressionStatement") discard(n.expression); });
 

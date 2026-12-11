@@ -1974,6 +1974,7 @@
         "tests/unit/onboard.test.mjs",
         "tests/unit/pad-calibrate.test.mjs",
         "tests/unit/pad-haptics.test.mjs",
+        "tests/unit/pad-loss-lbrb-10865.test.mjs",
         "tests/unit/pad-menu-takeover-gap.test.mjs",
         "tests/unit/pad-predicates.test.mjs",
         "tests/unit/pause-resume-fence.test.mjs",
@@ -5949,6 +5950,11 @@
       "path": "js/ui/onboard.js",
       "global": "Onboard",
       "roster": "tag"
+    },
+    {
+      "path": "js/ui/panel-dock.js",
+      "global": "PanelDock",
+      "roster": "LAZY_UI_PRESETS"
     },
     {
       "path": "js/ui/pause-opts.js",

@@ -1,7 +1,8 @@
 // #8113: iOS 26+ Home Screen app short-viewport strip (WebKit 301108 / 301994). The fix lives in ONE token,
-// --vp-fill-h: 100% everywhere, and only under (display-mode: standalone) the short viewport plus the top inset,
-// capped by 100lvh. These checks read the declarations themselves: a Safari tab, desktop and Android lay out exactly
-// as before, and every full-screen layer stays on the token so the strip cannot come back on one of them alone.
+// --vp-fill-h: 100% everywhere, and only under an installed display mode (standalone, or fullscreen when
+// display_override lists it first) the short viewport plus the top inset, capped by 100lvh. These checks read
+// the declarations themselves: a Safari tab, desktop and Android lay out exactly as before, and every full-screen
+// layer stays on the token so the strip cannot come back on one of them alone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,9 +10,9 @@ import { readFileSync } from "node:fs";
 const read = (f) => readFileSync(new URL("../../" + f, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const T = read("css/tokens.css"), C = read("css/components.css");
 
-// Split a stylesheet into the top level and its `@media (display-mode: standalone)` bodies (brace-matched).
+// Split a stylesheet into the top level and its installed-display `@media` bodies (brace-matched).
 function split(css) {
-  const re = /@media\s*\(display-mode:\s*standalone\)\s*\{/g, inner = [];
+  const re = /@media\s*\(display-mode:\s*standalone\)(?:\s*,\s*\(display-mode:\s*fullscreen\))?\s*\{/g, inner = [];
   let top = "", last = 0, m;
   while ((m = re.exec(css))) {
     let depth = 1, i = re.lastIndex;
