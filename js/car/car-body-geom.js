@@ -6,6 +6,9 @@
 const CarBodyGeom = (function () {
   // Front tyre outer face: addWheel(s*0.79, …, width 0.32); 1.90 m across, the 2026 max.
   const FRONT_TYRE_OUTER = 0.79 + 0.32 / 2;
+  // Pod exit quad; a left ring is the right one reversed (#11029).
+  function podFlankQuad(len, side) { return side > 0 ? 3 : len - 5; }
+
   // chine (B·D1e concept bodies, opt-in per pod station via podShape.chine, metres): the outer-top
   // corner becomes a sloped band with a crisp crease at the top, one that reads in the mesh itself. Shared with
   // CarShade.podRing, so the flat and rounded builds cut the same facet. 4 mm floor keeps the
@@ -1985,7 +1988,7 @@ const CarBodyGeom = (function () {
       for (let r = 0; r < rings.length - 1; r++) for (let k = 0; k < rings[r].length; k++) {
         const j = (k + 1) % rings[r].length;
         const q = [rings[r][k], rings[r + 1][k], rings[r + 1][j], rings[r][j]];
-        const flank = side > 0 ? 3 : 4;
+        const flank = podFlankQuad(rings[r].length, side);
         if (data.podSculpt.complete && k === flank && data.podStops[r].z <= -0.38 && data.podStops[r + 1].z >= -1.05)
           recessedPodExit(out, q, side, data.podSculpt.exitDepth, color);
         else addQuad(out, ...q, color);
@@ -2853,6 +2856,6 @@ const CarBodyGeom = (function () {
       buildSidepodBodywork, buildEngineCoverBodywork, addNoseSDuct, CAR_HALF, COVER_CROWN, buildExhaust, buildPodInlets, buildRearAssembly,
     };
   }
-  return { create, chineCut, FRONT_TYRE_OUTER };
+  return { create, chineCut, FRONT_TYRE_OUTER, podFlankQuad };
 })();
 Object.freeze(CarBodyGeom);

@@ -386,7 +386,10 @@ function getCarDecalMesh(aLvl, parts, legacyBody, teamId, finShape, spineHeight,
     if (pk) _decalKeyMemo.set(pk, { aLvl, legacy: legacyBody, team: teamId, fin: finShape, spine: spineHeight, round, body: bodyStyle, k });
   }
   if (!_carDecalMeshes[k]) {
-    _carDecalMeshes[k] = _gfx.createTexMesh(carDecalData(aLvl == null ? 2 : Number(aLvl), parts, legacyBody, teamId, finShape || "standard", spineHeight, bodyStyle));
+    // Never cache a lost-context null (#11029).
+    const made = _gfx.createTexMesh(carDecalData(aLvl == null ? 2 : Number(aLvl), parts, legacyBody, teamId, finShape || "standard", spineHeight, bodyStyle));
+    if (!made) return null;
+    _carDecalMeshes[k] = made;
     _carDecalOrder.push(k);
     while (_carDecalOrder.length > CAR_DECAL_CACHE_MAX) {
       const old = _carDecalOrder.shift(), mesh = _carDecalMeshes[old];
@@ -546,6 +549,7 @@ const _compoundRings = new Map();
       out.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
     m = _gfx.createMesh(out);
+    if (!m) return null;
     _compoundRings.set(key, m);
     _capCache(_compoundRings, 64);
     return m;
@@ -610,6 +614,7 @@ function getCrewMesh(col) {
   person(0.55, 3.55, -1);                                                      // front jack op
   person(-0.55, -3.35, 1);                                                     // rear jack op
   m = _gfx.createMesh(out);
+  if (!m) return null;
   m._crewPeople = CREW_PEOPLE;
   m._crewVerts = out.pos.length / 3;
   _crewMeshes.set(key, m);
@@ -634,7 +639,8 @@ function getExhaustFlame(color) {
   const key = CockpitRig.colKey3(R);
   let m = _exhaustMeshes.get(key);
   if (m) return m;
-  _exhaustMeshes.set(key, m = _gfx.createMesh(_flatQuadData(0.035, 0.030, R)));
+  if (!(m = _gfx.createMesh(_flatQuadData(0.035, 0.030, R)))) return null;
+  _exhaustMeshes.set(key, m);
   _capCache(_exhaustMeshes, 32);
   return m;
 }
@@ -733,7 +739,9 @@ function releaseIdleFlaps(idleMs) {
   return n + sets;
 }
 function _flapPut(cache, order, max, key, data) {
-  const mesh = cache[key] = _flapUse(_gfx.createMesh(data));
+  const mesh = _flapUse(_gfx.createMesh(data));
+  if (!mesh) return null;
+  cache[key] = mesh;
   order.push(key);
   if (order.length > max) {
     const old = order.shift();
@@ -813,6 +821,7 @@ function getAeroFlapSet(aLvl, col, style, finish, open, only, surface, rearCol) 
     for (const k of g.idx) out.idx.push(base + k);
   }
   const made = _flapPut(_flapSets, _flapSetOrder, FLAP_SET_MAX, key, out);
+  if (!made) return null;
   if (_flapSetOrder.length === nOrder) { _flapSetMemo.clear(); row = memo = undefined; }   // an eviction freed a mesh the memo may still point at
   return remember(made);
 }
@@ -1079,6 +1088,7 @@ function getMirrorLightSet(anchors) {
   const out = { pos: [], nrm: [], col: [], idx: [] };
   for (let i = 0; i < anchors.length; i++) _appendAt(out, q, anchors[i].x, anchors[i].y, anchors[i].z);
   m = _gfx.createMesh(out);
+  if (!m) return null;
   _mirrorLightSets.set(anchors, m);
   _capCache(_mirrorLightSets, 32);
   return m;
