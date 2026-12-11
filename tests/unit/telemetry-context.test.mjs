@@ -33,9 +33,9 @@ test("m1: a stint without a compound reads 'unknown', never 'Tyres: null'", asyn
   const { el, C } = setup(() => Promise.resolve([]));
   const tel = lane();
   const summary = { tyre: { compound: null, ageAtStintStart: 2, lapsSinceStintStart: 3, stint: 1 }, weatherAtStart: null,
-    weatherAgeSeconds: null, eventsDuringLap: [], deletionReported: null, sectorSumErrorSeconds: null,
+    weatherAgeSeconds: null, weatherDuringLap: [], eventsDuringLap: [], deletionReported: null, sectorSumErrorSeconds: null,
     speedTraps: { sector1: null, sector2: null, speedTrap: null }, carQuality: { samples: 0, maxGapSeconds: null },
-    traffic: { observations: [] } };
+    locationQuality: { samples: 0, maxGapSeconds: null }, traffic: { observations: [] } };
   tel.contextPromise = Promise.resolve({ sources: {}, summary });
   const box = C.panel(tel, el);
   await flush();
@@ -68,4 +68,27 @@ test("m2: the panel requests nothing until it opens; a cancelled load is refetch
   assert.equal(urls.filter((u) => u.includes("/location?")).length, 2, "the reopened panel refetches");
   assert.ok(tel.contextPromise, "a completed load is reused");
   assert.equal(lines(again)[0], "Tyres: unavailable or ambiguous stint");
+});
+
+test("#11020: panel paints in-lap weather and location sample quality", async () => {
+  const { el, C } = setup(() => Promise.resolve([]));
+  const start = Date.parse("2023-07-08T15:14:00Z");
+  const during = [{ date: new Date(start + 5000).toISOString(), track_temperature: 99, rainfall: 1 }];
+  const locationQuality = { samples: 7, maxGapSeconds: 0.4 };
+  const summary = {
+    tyre: null, weatherAtStart: { track_temperature: 27, air_temperature: 25, rainfall: 0 }, weatherAgeSeconds: 20,
+    weatherDuringLap: during, eventsDuringLap: [], deletionReported: null, sectorSumErrorSeconds: 0,
+    speedTraps: { sector1: null, sector2: null, speedTrap: null },
+    carQuality: { samples: 2, maxGapSeconds: 1.5 }, locationQuality, traffic: { observations: [] },
+  };
+  const tel = lane();
+  tel.contextPromise = Promise.resolve({ sources: {}, summary });
+  const box = C.panel(tel, el);
+  await flush();
+  const L = lines(box);
+  const last = during[during.length - 1];
+  assert.equal(L.find((l) => l.startsWith("In-lap weather:")),
+    "In-lap weather: " + during.length + " samples · last track " + last.track_temperature + " °C · rainfall " + last.rainfall);
+  assert.equal(L.find((l) => l.startsWith("Location samples:")),
+    "Location samples: " + locationQuality.samples + " · largest gap " + locationQuality.maxGapSeconds + " s");
 });

@@ -39,6 +39,8 @@ const NetRendezvous = (function () {
   // the code first (public Nostr hosts get 2 min too): 12 s is a guest's window.
   const HOST_POLL_TIMEOUT_MS = 120000;
   const FETCH_TIMEOUT_MS = 8000;
+  // Same cap as worker/rendezvous.js MAX_BODY (MAX_SEALED_PAYLOAD + 512).
+  const MAX_RESPONSE_BODY = 12800;
 
   function baseUrl() {
     if (sessionUrl !== undefined) return sessionUrl;
@@ -137,7 +139,11 @@ const NetRendezvous = (function () {
         if (res.status === 409) return ERR(NetBytes.CODE.TAKEN, "That code is already in use — make a new one.");
         if (res.status === 429) return ERR(NetBytes.CODE.RATE_LIMITED, "The room service is busy. Wait a minute or use the invite link.");
         if (!res.ok) return ERR(NetBytes.CODE.RELAY, "The room service is not answering. Use the invite link instead.");
-        const text = await res.text();
+        const bounded = await NetBytes.readResponseTextBounded(res, MAX_RESPONSE_BODY);
+        if (bounded.tooBig) {
+          return ERR(NetBytes.CODE.RELAY, "The room service answered with something unexpected — this network may be intercepting it. Use the invite link instead.");
+        }
+        const text = bounded.text;
         let body = null;
         // A captive portal or proxy answers 200 with HTML: that is not "offline"
         // (which spends the poll's retries on it) — this network is intercepting.

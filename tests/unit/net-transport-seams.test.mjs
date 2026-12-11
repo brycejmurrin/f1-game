@@ -115,7 +115,8 @@ test("the rtc wire lives in transport-rtc.js, not transport.js", () => {
     try { assert.throws(() => NetTransport.rtc({ role: "host" }), /NetRtc is not defined/); }
     finally { globalThis.NetRtc = Rtc; }
   } finally { delete globalThis.RTCPeerConnection; }
-  assert.deepEqual(Object.keys(Rtc).sort(), ["create", "nostrCourier"]);
+  assert.deepEqual(Object.keys(Rtc).sort(),
+    ["EVENT_CRITICAL", "EVENT_OUT_CAP", "EVENT_TERMINAL", "create", "nostrCourier"]);
   assert.doesNotMatch(code(read("js/net/transport.js")), /RTCPeerConnection\(|createDataChannel|restartIce/,
     "the PeerConnection body moved out");
   assert.doesNotMatch(code(read("js/net/transport-rtc.js")), /\bNetTransport\b|\bNetIce\b/,

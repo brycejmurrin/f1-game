@@ -179,6 +179,17 @@ const NetNostr = (function () {
 
   // Parse only bounded text. NIP-01 frames are JSON strings; coercing a Blob or
   // an arbitrary object with String() can allocate before we have measured it.
+  function eventMatchesSubscription(ev, expectedTopic, expectedKind) {
+    if (!ev || typeof ev !== "object" || expectedKind == null || ev.kind !== expectedKind) return false;
+    const tags = ev.tags;
+    if (!Array.isArray(tags)) return false;
+    for (let i = 0; i < tags.length; i++) {
+      const t = tags[i];
+      if (Array.isArray(t) && t[0] === "x" && t[1] === expectedTopic) return true;
+    }
+    return false;
+  }
+
   function readRelayFrame(data) {
     if (typeof data !== "string" || data.length > MAX_FRAME_CHARS) {
       return { close: true, message: null };
@@ -321,6 +332,7 @@ const NetNostr = (function () {
     // one made most OK=false replies invisible and a refusing relay silent.
     const pubIds = new Set();
     let subId = null;          // our REQ id, so a NIP-01 CLOSED for it is recognised
+    let subKind = null;        // kinds[0] from our REQ — Trystero topicToKind(theirTopic)
     let advisedRejected = false;
     let clockRefused = false, advisedClock = false;   // a relay refused our event for its timestamp
 
@@ -548,7 +560,10 @@ const NetNostr = (function () {
             // kind is ephemeral: nothing old can arrive, `since` filters
             // nothing but our friend.
             const req = JSON.parse(mod.subscribe(subId, theirTopic));
-            if (req[2]) delete req[2].since;
+            if (req[2]) {
+              if (Array.isArray(req[2].kinds) && req[2].kinds.length) subKind = req[2].kinds[0];
+              delete req[2].since;
+            }
             w.send(JSON.stringify(req));
           } catch (e) { /* socket died between open and send */ }
           if (current) publishTo(w, current);
@@ -592,10 +607,15 @@ const NetNostr = (function () {
             }
             return;
           }
-          if (m[0] === "EVENT" && m[2] && typeof m[2].content === "string" &&
-              inbox.accept(m[2].content, m[2].created_at, w) === false) {
-            // A flood budget trip closes but may redial: a burst can be one-off.
-            try { w.close(); } catch (e) { /* already closing */ }
+          if (m[0] === "EVENT") {
+            const ev = m[2];
+            if (!ev || typeof ev.content !== "string") return;
+            if (subId && m[1] !== subId) return;
+            if (!eventMatchesSubscription(ev, theirTopic, subKind)) return;
+            if (inbox.accept(ev.content, ev.created_at, w) === false) {
+              // A flood budget trip closes but may redial: a burst can be one-off.
+              try { w.close(); } catch (e) { /* already closing */ }
+            }
           }
         };
         w.onerror = () => {};

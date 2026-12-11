@@ -1,0 +1,1 @@
+Fixed: recorded engineer radio lines now play the mic-close click when the PCM clip ends, instead of timing the squelch from a speech estimate before decode finishes.
