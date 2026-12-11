@@ -5,23 +5,32 @@
 //
 //   node tools/ci/pr-line.mjs 9444 9428            # one `PR #n head=… <state> mergeable=… labels=… — title` line each
 //   node tools/ci/pr-line.mjs 9444,9428 --files    # plus each PR's changed files (`+adds -dels path`)
-//   node tools/ci/pr-line.mjs 9444 --json          # json keys: { prs: [{ number, head, sha, ref, state, draft, merged, mergedAt, mergeCommit, mergeable, labels, title, files? }], errors }
+//   node tools/ci/pr-line.mjs 9444 --json          # json keys: { prs: [{ number, head, sha, ref, state, draft, merged, mergedAt, mergeCommit, mergeable, labels, title, watched?, files? }], sentinel?, errors }
+//   node tools/ci/pr-line.mjs --sentinel-block scratch/sentinel/watch.txt --session session_…   # the ```sentinel block to post (#10886)
 //
 // Why (bash-mining 2026-12-08, docs/notes/bash-mining-2026-12-08.md row 1): `gh api pulls/<n> --jq '<hand-written>'`
 // was the most repeated read in 40 sessions (120 calls, ~50 distinct jq programs for the same seven fields).
 // pr-board.mjs --pr skips a merged or closed PR and ci-watch.mjs --pr also resolves the head's CI; this reads only
 // the pull, so "did it merge, at which head, with which labels" is one call for any number of PRs.
 // The line is ci-watch's `prLine` (imported, one format), with ` merged=<ISO> as <sha8>` appended on a merged PR.
+// An open PR's line ends ` watched=sentinel@<sha8>` (the PR sentinel published it at that head), ` watched=NONE` (a
+// published list without it) or ` watched=?` (no list readable): #10886, Bryce 2026-12-10 22:27 PT, "I feel like we are
+// missing when some go red by archiving the owner without getting sentinel on it". The list is the newest ```sentinel
+// block on the Board (#1780) by a Board login, which the sentinel posts after each change to its subscriptions
+// (pr-sentinel.md §HOW 4c); it is read once per call (the issue, then its last page, then one page before it).
 // Read-only. Exit: 0 every PR read, 2 usage, 3 at least one PR could not be read (the others still print).
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { api, prLine, fetchPr } from "./ci-watch.mjs";
 import { makeFlags, CliArgError } from "../lib/cli-args.mjs";
 
-const KNOWN_FLAGS = ["--files", "--json", "--help"];
-const USAGE = "usage: node tools/ci/pr-line.mjs <n>[,<n>…] [<n>…] [--files] [--json]\n" +
+const KNOWN_FLAGS = ["--files", "--json", "--help", "--sentinel-block", "--session"];
+const USAGE = "usage: node tools/ci/pr-line.mjs <n>[,<n>…] [<n>…] [--files] [--json] | --sentinel-block <watch.txt> --session <session_…>\n" +
   "  <n>        PR numbers, space or comma separated (a leading # is fine); any state: draft, ready, merged, closed\n" +
   "  --files    also list each PR's changed files (`+adds -dels path`, first 100)\n" +
-  "  --json     json keys: { prs: [{ number, head, sha, ref, state, draft, merged, mergedAt, mergeCommit, mergeable, labels, title, files? }], errors }\n" +
+  "  --json     json keys: { prs: [{ number, head, sha, ref, state, draft, merged, mergedAt, mergeCommit, mergeable, labels, title, watched?, files? }], sentinel?, errors }\n" +
+  "  an open PR's line ends watched=sentinel@<sha8> | watched=NONE | watched=? (the newest ```sentinel block on #1780)\n" +
+  "  --sentinel-block  print the ```sentinel block for the sentinel's watch file (`#<n> <sha8>` per line), to post on #1780\n" +
   "exit: 0 ok, 2 usage, 3 a PR could not be read";
 
 /** `9444,9428 #9399` → [9444, 9428, 9399] (order kept, duplicates dropped) | null when a token is not a PR number. Pure. */
@@ -55,18 +64,104 @@ export function line(pr) {
   return i < 0 ? base + at : base.slice(0, i) + at + base.slice(i);
 }
 
-export function main(argv, { log = console.log, request = api } = {}) {
+/** The Board issue the sentinel publishes its watch list on, and the logins whose blocks count. */
+export const BOARD_ISSUE = 1780;
+const BOARD_LOGINS = ["brycejmurrin"];
+const FENCE = "```";
+
+/** `#10858 abcd1234` lines (the sentinel's watch.txt) → [[10858, "abcd1234"]], numeric order, a repeat keeps the last.
+ *  A line that is not `#<n> [<sha>]` is skipped. Pure. */
+export function watchEntries(text) {
+  const m = new Map();
+  for (const l of String(text || "").split("\n")) {
+    const x = l.trim().match(/^#?([1-9]\d*)(?:[\s@]+([0-9a-f]{7,40}))?\b/i);
+    if (x) m.set(Number(x[1]), x[2] ? x[2].slice(0, 8).toLowerCase() : "?");
+  }
+  return [...m.entries()].sort((a, b) => a[0] - b[0]);
+}
+
+/** The ```sentinel block the sentinel posts on #1780 after each (un)subscribe. Pure. */
+export function sentinelBlock(entries, { session, at }) {
+  const watch = entries.map(([n, sha]) => `#${n}@${sha}`).join(" ") || "none";
+  return `${FENCE}sentinel\nsession: ${session}\nat: ${at}\nwatch: ${watch}\n${FENCE}`;
+}
+
+/** A comment body's ```sentinel block → { session, at, watch: Map<n, sha8> } | null (no block, or no watch: line). Pure. */
+export function parseSentinelBlock(body) {
+  const b = String(body || "").match(/```sentinel[^\n]*\n([\s\S]*?)```/);
+  if (!b) return null;
+  const field = (k) => (b[1].match(new RegExp(`^${k}:[ \\t]*(.*)$`, "m")) || [])[1]?.trim() ?? null;
+  const w = field("watch");
+  if (w === null) return null;
+  const watch = new Map(w === "none" ? [] : watchEntries(w.split(/\s+/).join("\n")));
+  return { session: field("session") || "?", at: field("at") || "?", watch };
+}
+
+/** The newest trusted block among Board comments (ascending id order, as GitHub returns them). Pure. */
+export function newestSentinel(comments) {
+  for (let i = comments.length - 1; i >= 0; i--) {
+    const c = comments[i], login = c?.user?.login;
+    if (login && !BOARD_LOGINS.includes(login)) continue;
+    const s = parseSentinelBlock(c?.body);
+    if (s) return s;
+  }
+  return null;
+}
+
+/** The published watch list: the Board's comment count, then its last page and one page before it. Never throws. */
+export function fetchSentinel(request = api) {
+  const issue = request(`issues/${BOARD_ISSUE}`);
+  const count = issue?.json?.comments;
+  if (issue?.error || !Number.isSafeInteger(count)) return { error: `#${BOARD_ISSUE}: ${issue?.error || "no comment count"}` };
+  const last = Math.max(1, Math.ceil(count / 100));
+  for (const page of [last, last - 1].filter((p) => p >= 1)) {
+    const r = request(`issues/${BOARD_ISSUE}/comments?per_page=100&page=${page}`);
+    if (r?.error || !Array.isArray(r?.json)) return { error: `#${BOARD_ISSUE} comments page ${page}: ${r?.error || "no list"}` };
+    const s = newestSentinel(r.json);
+    if (s) return { sentinel: s };
+  }
+  return { error: `no \`\`\`sentinel block in the newest 200 comments of #${BOARD_ISSUE}` };
+}
+
+/** `sentinel@<sha8>` | `NONE` (a list without the PR) | `?` (no list read). Pure. */
+export function watchState(n, sentinel) {
+  if (!sentinel) return "?";
+  return sentinel.watch.has(n) ? `sentinel@${sentinel.watch.get(n)}` : "NONE";
+}
+
+/** `line` with ` watched=<state>` before the title. Pure. */
+export function withWatch(text, state) {
+  const i = text.indexOf(" — "), w = ` watched=${state}`;
+  return i < 0 ? text + w : text.slice(0, i) + w + text.slice(i);
+}
+
+function blockMain(F, { log, read, now }) {
+  const file = F.flag("--sentinel-block"), session = F.flag("--session");
+  if (!file || !/^(?:session|cse)_[A-Za-z0-9]{6,}$/.test(session || "")) { log(`--sentinel-block needs a watch file and --session <session_…>\n${USAGE}`); return 2; }
+  let text;
+  try { text = read(file); } catch (e) { text = e.code === "ENOENT" ? "" : null; if (text === null) { log(`${file}: ${e.message}`); return 2; } }
+  log(sentinelBlock(watchEntries(text), { session, at: now().toISOString().slice(0, 16) + "Z" }));
+  return 0;
+}
+
+export function main(argv, { log = console.log, request = api, read = (f) => readFileSync(f, "utf8"), now = () => new Date() } = {}) {
   let F;
   try { F = makeFlags(argv, KNOWN_FLAGS); } catch (e) { if (!(e instanceof CliArgError)) throw e; log(`${e.message}\n${USAGE}`); return 2; }
   if (F.has("--help")) { log(USAGE); return 0; }
+  if (F.has("--sentinel-block")) return blockMain(F, { log, read, now });
   const nums = prNumbers(argv.filter((a) => !a.startsWith("--")));
   if (!nums || !nums.length) { log(`${nums ? "no PR number given" : "a PR number is digits (9444, #9444 or 9444,9428)"}\n${USAGE}`); return 2; }
   const prs = [], errors = [], text = [];
+  let board = null; // read once, on the first open PR: a merged or closed PR needs no watch
   for (const n of nums) {
     const r = fetchPr(n, request);
     if (r.error) { errors.push(r.error); text.push(`PR #${n} unreadable — ${r.error}`); continue; }
     const row = prRow(r.pr);
-    text.push(line(r.pr));
+    if (row.state === "ready" || row.state === "draft") {
+      board ||= fetchSentinel(request);
+      row.watched = watchState(n, board.sentinel);
+      text.push(withWatch(line(r.pr), row.watched));
+    } else text.push(line(r.pr));
     if (F.has("--files")) {
       const f = request(`pulls/${n}/files?per_page=100`);
       if (f?.error || !Array.isArray(f?.json)) { errors.push(`PR #${n} files: ${f?.error || "no list"}`); text.push(`  files unreadable — ${f?.error || "no list"}`); }
@@ -78,8 +173,13 @@ export function main(argv, { log = console.log, request = api } = {}) {
     }
     prs.push(row);
   }
-  if (F.has("--json")) log(JSON.stringify({ prs, errors }, null, 1));
-  else text.forEach((l) => log(l));
+  const sentinel = board?.sentinel ? { session: board.sentinel.session, at: board.sentinel.at, watch: [...board.sentinel.watch.keys()] } : undefined;
+  if (F.has("--json")) log(JSON.stringify({ prs, ...(board ? { sentinel: sentinel || null } : {}), errors }, null, 1));
+  else {
+    text.forEach((l) => log(l));
+    if (board?.error) log(`watched=? — ${board.error}`);
+    else if (sentinel) log(`sentinel ${sentinel.session} at ${sentinel.at} (#${BOARD_ISSUE}): ${sentinel.watch.length} watched`);
+  }
   return errors.length ? 3 : 0;
 }
 

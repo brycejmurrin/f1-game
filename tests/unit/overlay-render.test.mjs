@@ -212,6 +212,30 @@ test("captions-only demo boots only its own overlay, even when the game TV HUD i
   assert.deepEqual(dom.document.body.children, [root], "the demo mounts no global broadcast chrome outside its overlay");
 });
 
+test("a page restored from the bfcache reopens its feed; a plain pageshow does not (#10710 O2)", () => {
+  const dom = makeDom();
+  const { root } = overlayRoot(dom);
+  root.id = "overlay";
+  root.setAttribute("role", "region");
+  dom.document.body.appendChild(root);
+  const on = new Map(), log = [];
+  let subs = 0;
+  const OverlayBridge = { subscribe() { const n = ++subs; log.push("open" + n); return { hello() {}, close() { log.push("close" + n); } }; } };
+  const window = { setInterval: () => 1, clearInterval() {}, addEventListener: (type, fn) => on.set(type, fn) };
+  load({ document: dom.document, location: { search: "" }, performance: { now: () => 0 }, window, OverlayBridge,
+    setTimeout() { return 0; }, clearTimeout() {} });
+  assert.deepEqual(log, ["open1"]);
+  on.get("pageshow")({ persisted: false });
+  assert.deepEqual(log, ["open1"], "the first load's pageshow opens nothing more");
+  on.get("pagehide")({ persisted: true });
+  assert.deepEqual(log, ["open1", "close1"], "pagehide closes the feed (the page stays bfcache-eligible)");
+  on.get("pageshow")({ persisted: true });
+  assert.deepEqual(log, ["open1", "close1", "open2"], "a bfcache restore opens a fresh feed");
+  on.get("pageshow")({ persisted: true });
+  on.get("pagehide")({ persisted: false });
+  assert.deepEqual(log, ["open1", "close1", "open2", "close2"], "one feed at a time");
+});
+
 test("a retired car reads OUT and a car in the pit lane PIT on the tower", () => {
   const dom = makeDom();
   const { Render, Feed } = load({ document: dom.document, setTimeout() { return 0; }, clearTimeout() {} });

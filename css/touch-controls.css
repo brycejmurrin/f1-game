@@ -75,6 +75,11 @@
   padding: 0;
   touch-action: none;
 }
+/* PHOTO MODE (pc-uihidden) and the LAP-TIMES sheet (lt-open) hide the dock.
+   These sat in css/hud.css (@layer hud), where the `display: flex` above
+   (@layer overlays) beat them, so the buttons stayed up (#10877 G090). */
+body.pc-uihidden .touchbtn,
+body.lt-open .touchbtn { display: none; }
 /* THE FIVE ACTION BUTTONS SHARE ONE TRANSPARENCY, and it is `opacity`, not a
    fill alpha. Reported from a live race: the five did not agree — the pedals
    sat at 0.42, OT and AERO at 0.82, BOOST at 0.9 — so a control pad that is one
