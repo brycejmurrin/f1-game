@@ -424,6 +424,42 @@ esac
   }
 });
 
+test("pre-commit fails closed when tools/gen/targets.mjs fails (#10822)", () => {
+  const repo = scratchRepo("guards-targets-");
+  try {
+    const env = cleanEnv();
+    for (const d of [".githooks", "tools/ci", "tools/check", "tools/gen", "node_modules"]) fs.mkdirSync(path.join(repo.dir, d), { recursive: true });
+    fs.writeFileSync(path.join(repo.dir, "tools/check/ratchets.mjs"), "process.exit(0);\n");
+    // A cache hit stands in for the guards: reaching it proves the generated .md was classed as code, not prose.
+    fs.writeFileSync(path.join(repo.dir, "tools/ci/guards-verdict.mjs"),
+      'import { spawnSync } from "node:child_process";\n' +
+      'if (process.argv[2] === "check") { console.log("guards: cache hit " + spawnSync("git", ["write-tree"], { encoding: "utf8" }).stdout.trim()); process.exit(0); }\n' +
+      "process.exit(2);\n");
+    fs.writeFileSync(path.join(repo.dir, ".githooks/pre-commit"), fs.readFileSync(HOOK, "utf8"));
+    fs.writeFileSync(path.join(repo.dir, ".gitignore"), "artifacts/\nnode_modules/\n");
+    fs.writeFileSync(path.join(repo.dir, "GEN.md"), "v1\n");
+    const targets = (body) => fs.writeFileSync(path.join(repo.dir, "tools/gen/targets.mjs"), body);
+    targets('console.log("GEN.md");\n');
+    repo.g("add", "-A");
+    repo.g("commit", "-qm", "init");
+    fs.writeFileSync(path.join(repo.dir, "GEN.md"), "v2\n");
+    repo.g("add", "GEN.md");
+    const hook = () => spawnSync("bash", [path.join(repo.dir, ".githooks/pre-commit")], { cwd: repo.dir, encoding: "utf8", env });
+
+    let r = hook();
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.match(r.stdout, /guards: cache hit/, "a generated .md runs the guards, not the docs-only set");
+
+    targets('process.stderr.write("boom\\n"); process.exit(3);\n');
+    r = hook();
+    assert.equal(r.status, 1, "a failing targets.mjs blocks the commit: " + r.stderr + r.stdout);
+    assert.match(r.stderr, /BLOCKED — tools\/gen\/targets\.mjs failed/);
+    assert.doesNotMatch(r.stdout, /guards: cache hit/);
+  } finally {
+    repo.rm();
+  }
+});
+
 test("bash-guard never runs the commit suite, even when guard cache is absent", () => {
  const repo=scratchRepo("guards-fast-");
  try {
