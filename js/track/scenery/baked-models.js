@@ -106,7 +106,8 @@ const SceneryBakedModels = (function () {
       rec.tint.push(tn ? tn[0] : 1, tn ? tn[1] : 1, tn ? tn[2] : 1);
       if (tn) rec.anyTint = true;
       // treesHi uses a baked silhouette instead of procedural crown primitives.
-      if (!region && Math.floor((out._mat || 0) + 0.5) === MAT.FOLIAGE)
+      // Gate on o.mat when given, else the register (a mesh with its own mat keeps the register's verdict; #10719 R8).
+      if (!region && Math.floor(((o.mat != null ? o.mat : out._mat) || 0) + 0.5) === MAT.FOLIAGE)
         TrackModels.lightMesh(lightBoxes, mesh, { x: a.c[0], y, z: a.c[2], rotY: yaw, scale: sc });
       if (INST_MODELS) return true;
       return addMesh(out, mesh, { x: a.c[0], y, z: a.c[2], rotY: yaw, scale: sc, tint: tn, mat });
