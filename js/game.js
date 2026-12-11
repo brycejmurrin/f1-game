@@ -931,7 +931,7 @@ let camCutT = 0;        // s; >0 just after a camera-mode cut → eased glide to
 // The five red lamps, one per second. A CONSTANT rather than a literal because
 // the networked start has to name an instant a whole countdown away — a lead
 // shorter than the sequence means every peer joins it part-way through by
-// construction — so js/net/netplay.js needs this number too, via G.countdownS.
+// construction — so js/net/netplay.js needs this number too, via G.COUNTDOWN_S.
 // Three private copies of it is exactly how that drifts back apart.
 const COUNTDOWN_S = 5;
 let paused = false, rotatePauseOnly = false;   // rotatePauseOnly: the portrait blocker alone paused this race (#8337)
