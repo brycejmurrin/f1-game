@@ -1926,3 +1926,43 @@ test("green laps survive a red-flag restart's lap rewind without counting the re
   lead.lap = 2;
   assert.equal(R.shortRun(cars, 20).greenLaps, 1);
 });
+
+test("#10588 C1/C4: SC and VSC ending messages go out while the flag is still up", () => {
+  const notes = [];
+  const announce = (text) => { notes.push(text); return true; };
+  let hz = hazards(10, 2);
+  const sc = load({ active: () => true, hazards: () => hz }).create(makeCtx({ announce, ranked: [{ lap: 3 }] }));
+  run(sc, 1);
+  assert.equal(sc.info().level, 3);
+  hz = hazards(0, 0);
+  run(sc, 31);
+  assert.equal(sc.info().level, 3, "still the safety car when the message goes out");
+  assert.equal(notes.filter((m) => m === "SAFETY CAR IN THIS LAP").length, 1);
+  run(sc, 16);
+  assert.equal(sc.info().level, 0, "green only after the lead, so a pass is not free on the message");
+  assert.equal(notes.filter((m) => m === "SAFETY CAR IN THIS LAP").length, 1);
+
+  notes.length = 0;
+  hz = hazards(6, 2);
+  const vsc = load({ active: () => true, hazards: () => hz }).create(makeCtx({ announce, ranked: [{ lap: 3 }] }));
+  run(vsc, 1);
+  assert.equal(vsc.info().level, 2);
+  hz = hazards(0, 0);
+  run(vsc, 1);
+  assert.equal(vsc.info().level, 2, "VSC ENDING is not the green");
+  assert.equal(notes.filter((m) => m === "VSC ENDING").length, 1);
+  run(vsc, 6);
+  assert.equal(vsc.info().level, 0);
+});
+
+test("#10588 TR3: Overtake is on in qualifying and off in a time trial", () => {
+  const notes = [];
+  const quali = load({ active: () => false, hazards: () => null }).create(makeCtx({
+    session: "quali", timeTrial: false, ranked: [{ lap: 1 }], announce: (m) => notes.push(m),
+  }));
+  assert.equal(quali.otEnabled(), true, "LTCS: on from lap 1");
+  const tt = load({ active: () => false, hazards: () => null }).create(makeCtx({
+    session: "tt", timeTrial: true, ranked: [{ lap: 4 }],
+  }));
+  assert.equal(tt.otEnabled(), false, "time trial stays shut");
+});

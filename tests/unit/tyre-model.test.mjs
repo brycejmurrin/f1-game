@@ -548,6 +548,22 @@ test("fuel runs from a full tank at the start to empty at the flag", () => {
 
 // ── 3b. Temperature, and the two ways a tyre fails ─────────────────────────
 
+test("#10588 TR7: intermediates leave the blanket at 60 C and wets leave at ambient", () => {
+  const s = T.create({ lapsTarget: 20, track: { total: 5386, def: {} }, LAT_MAX: 22, aTop: () => 7, vTop: () => 60, raceWeather: "rain" });
+  s.setLevel("real");
+  const inter = { human: false, speed: 0, lap: 0 };
+  s.fit(inter, { id: "i", code: "I", life: 0.74, tread: 1, colour: [0, 1, 0] });
+  assert.equal(inter.tyreTs, T._t.T_INTER_BLANKET);
+  assert.equal(inter.tyreTb, 60);
+  assert.ok(60 < T.optTemp(0.74, 1), "an intermediate still starts below its window");
+  const wet = { human: false, speed: 0, lap: 0 };
+  s.fit(wet, { id: "w", code: "W", life: 0.74, tread: 2, colour: [0, 0, 1] });
+  assert.equal(wet.tyreTs, T._t.T_AMBIENT.rain, "a wet has no blanket: it starts at ambient");
+  assert.equal(wet.tyreTb, wet.tyreTs);
+  const slick = freshCar(s, 0.74);
+  assert.equal(slick.tyreTs, T._t.T_BLANKET, "a slick is still blanketed at 70 C");
+});
+
 test("a fresh set comes out of blankets BELOW its window — that is the out-lap", () => {
   // The counterweight the undercut needs. Without it a stop is free and
   // therefore always correct, which is a worse game than the one with the
@@ -1725,7 +1741,7 @@ function info(s, c) { return s.info(c); }
     "DROP_LIN", "DROP_CLIFF", "LONG_SHARE", "FUEL_LOAD", "create", "_t"];
   const T_KEYS = ["LEVELS", "CURVE_FLOOR", "CURVE_FALL_W", "lifeLaps", "gripFor", "humanLoad", "aiLoad", "fuelFrac", "frozen",
     "warmRate", "tempInto", "tempGrip", "grainStep", "blisterStep", "axleTilt", "AXLE_LONG", "AXLE_REST", "BB_REF", "T_AMBIENT",
-    "T_TRACK_DELTA", "T_BLANKET", "T_OPT_MID", "HEAT_K", "HEAT_ROLL", "HEAT_SLIP", "SINK_TRACK", "SEVERITY_DEFAULT", "GRAIN_GRIP",
+    "T_TRACK_DELTA", "T_BLANKET", "T_INTER_BLANKET", "T_OPT_MID", "HEAT_K", "HEAT_ROLL", "HEAT_SLIP", "SINK_TRACK", "SEVERITY_DEFAULT", "GRAIN_GRIP",
     "BLIST_GRIP", "applyCompound", "codeForLife", "WET_ROAD", "aquaplane", "aquaplaneSafeV", "AQUA_WET", "AQUA_ONSET",
     "AQUA_RAMP", "asRain", "GRIP_FLOOR", "LIFE_MIN", "LIFE_MAX"];
 

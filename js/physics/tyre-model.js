@@ -388,7 +388,9 @@ const TyreModel = (function () {
   // Degrees Celsius, because that is the unit the research is in and the unit a
   // HUD can show. Everything is 0/no-op while the setting is off.
   const T_AMBIENT = { dry: 30, overcast: 22, fog: 18, wet: 16, rain: 13 };
-  const T_BLANKET = 70;      // FIA max blanket temperature; where a fresh set starts
+  const T_BLANKET = 70;      // slick blanket. FIA C10.8.4 specifies the heater, not the set-point
+  const T_INTER_BLANKET = 60; // intermediates. A wet (tread 2) is not blanketed: it leaves at ambient
+  function blanketTemp(tread, amb) { return tread === 2 ? amb : tread === 1 ? T_INTER_BLANKET : T_BLANKET; }
   // Optimum window, per compound. Real slicks want 90-140 C by compound and the
   // usable band between "too cold to grip" and "too hot to survive" is only
   // 15-20 C wide. Softer compounds work cooler, so the optimum is derived from
@@ -858,7 +860,8 @@ const TyreModel = (function () {
       // is the out-lap: the set is below its window for a lap or so and worth
       // ~0.4-0.6 s less, which is the counterweight that stops an undercut from
       // being free and therefore always correct.
-      c.tyreTs = T_BLANKET; c.tyreTb = T_BLANKET;
+      const t0 = blanketTemp(c.tyre && c.tyre.tread, ambient());
+      c.tyreTs = t0; c.tyreTb = t0;
       if (quali()) { c.tyreTs = optTemp(c.tyre.life, c.tyre.tread); c.tyreTb = c.tyreTs; }   // …except a qualifying set: warmed on the out-lap
       c.tyreGrain = 0; c.tyreBlister = 0; c.flatSpot = 0;
       c.tyreLap0 = c.lap || 0;
@@ -1182,7 +1185,7 @@ const TyreModel = (function () {
     _t: Object.freeze({
       LEVELS, CURVE_FLOOR, CURVE_FALL_W, lifeLaps, gripFor, humanLoad, aiLoad, fuelFrac, frozen: (c) => frozenOf(c),
       warmRate, tempInto, tempGrip, grainStep, blisterStep, axleTilt, AXLE_LONG, AXLE_REST, BB_REF,
-      T_AMBIENT, T_TRACK_DELTA, T_BLANKET, T_OPT_MID, HEAT_K, HEAT_ROLL, HEAT_SLIP, SINK_TRACK, SEVERITY_DEFAULT,
+      T_AMBIENT, T_TRACK_DELTA, T_BLANKET, T_INTER_BLANKET, T_OPT_MID, HEAT_K, HEAT_ROLL, HEAT_SLIP, SINK_TRACK, SEVERITY_DEFAULT,
       GRAIN_GRIP, BLIST_GRIP, applyCompound, codeForLife, WET_ROAD,
       aquaplane, aquaplaneSafeV, AQUA_WET, AQUA_ONSET, AQUA_RAMP, asRain, GRIP_FLOOR, LIFE_MIN, LIFE_MAX,
     }),

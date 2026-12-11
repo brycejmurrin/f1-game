@@ -332,6 +332,33 @@ const SportingRegs = (function () {
     return { tick, reset, info };
   }
 
+  // ── LOCAL YELLOW (#10588 C2, B1.8.4 / ISC App. H): a place gained in the
+  // yellow sector is warned, then +5 s (one tariff, not the SC/VSC scale).
+  const YELLOW_PEN_S = 5;
+  function createYellowWatch(windowS) {
+    const WIN = windowS > 0 ? windowS : GIVE_BACK_S, ahead = [], now = [], owed = [];
+    let nA = 0, nN = 0, primed = false, t = 0, paid = false;
+    const has = (a, n, o) => { for (let i = 0; i < n; i++) if (a[i] === o) return true; return false; };
+    function tick(p, field, active, dt) {
+      if (!p || p.retired) { nA = nN = 0; primed = false; owed.length = 0; t = 0; paid = false; return null; }
+      nN = 0;
+      for (let i = 0, f = field || []; i < f.length; i++) { const o = f[i]; if (o && o !== p && !o.retired && o.prog > p.prog) now[nN++] = o; }
+      let ev = null;
+      if (primed && active && !paid && !p.finished) for (let i = 0; i < nA; i++) {
+        const o = ahead[i];
+        if (!has(now, nN, o) && !exempt(o) && owed.indexOf(o) < 0) { owed.push(o); if (!(t > 0)) t = WIN; ev = { type: "warn", n: owed.length }; }
+      }
+      if (owed.length && !paid) {
+        for (let i = owed.length - 1; i >= 0; i--) if (has(now, nN, owed[i]) || exempt(owed[i])) owed.splice(i, 1);
+        if (!owed.length) { t = 0; if (!ev) ev = { type: "cleared" }; }
+        else if (p.finished || (t -= dt) <= 0) { ev = { type: "penalty", n: owed.length, sec: YELLOW_PEN_S }; owed.length = 0; t = 0; paid = true; }
+      }
+      for (let i = 0; i < nN; i++) ahead[i] = now[i]; nA = nN; primed = true;
+      return ev;
+    }
+    return { tick, reset() { tick(null); } };
+  }
+
   // ── 6. THE PENALTY LEDGER (#7930 member 3, #7506 phase 3, decision D2) ─
   // The one writer of a time penalty: every source adds through addPenalty, so
   // `c.penalty` stays the sum every reader (classification, saves, the wire)
@@ -355,7 +382,7 @@ const SportingRegs = (function () {
   // and passPenaltyS stay module-local too: the short/apply/watch APIs own them.
   return Object.freeze({
     compoundRuleMet, compoundShort, applyCompoundRule,
-    exempt, inPit, createPassWatch, champOrder,
+    exempt, inPit, createPassWatch, createYellowWatch, champOrder,
     createBlueFlagWatch, blueFlagCar, blueSuppressed, BLUE_KEEP_S,
     jumpStartEarlyThrottle, jumpStartFastLaunch,
     JUMP_START_THROTTLE, JUMP_START_REACT_S, JUMP_START_SPEED_VREF,

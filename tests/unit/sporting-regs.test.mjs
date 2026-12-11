@@ -31,6 +31,15 @@ const log = (...codes) => codes.map((code, i) => ({ code, lap0: i * 5, lap1: nul
 
 // ── 1. TWO DRY COMPOUNDS ────────────────────────────────────────────────────
 
+test("#10588 R2: the wet-tyre waiver is that car's stint log, not the other car's", () => {
+  const wet = { driverId: "w", tyreLog: log("M", "I"), penalty: 0 };
+  const dry = { driverId: "d", tyreLog: log("M"), penalty: 0 };
+  const out = R.applyCompoundRule([wet, dry], { applies: true });
+  assert.equal(out.map((c) => c.driverId).join(","), "d");
+  assert.equal(wet.dsq, undefined, "B6.3.6: an intermediate set lifts only the car that used it");
+  assert.equal(dry.dsq, "one dry compound");
+});
+
 test("one dry compound is short; two different ones are not; a wet set lifts the rule", () => {
   assert.equal(R.compoundShort(log("M")), true, "a no-stop race");
   assert.equal(R.compoundShort(log("M", "M")), true, "a stop onto the SAME compound is still one");
@@ -40,6 +49,33 @@ test("one dry compound is short; two different ones are not; a wet set lifts the
   assert.equal(R.compoundShort(null), true, "no log is no second compound");
   // compoundsRun stays module-local; compoundShort covers the dry-count rule.
   assert.equal(R.compoundShort(log("S", "M", "S")), false, "two distinct dry compounds: not short");
+});
+
+test("#10588 C2: a place gained in a local yellow is warned, then +5 s", () => {
+  const me = { prog: 10, code: "PLY" }, them = { prog: 20, code: "AAA" };
+  const back = R.createYellowWatch(5);
+  assert.equal(back.tick(me, [me, them], true, 0.1), null, "the first sample only primes");
+  me.prog = 30;
+  assert.equal(back.tick(me, [me, them], true, 0.1).type, "warn");
+  me.prog = 5;
+  assert.equal(back.tick(me, [me, them], true, 0.1).type, "cleared", "giving the place back cancels it");
+
+  const held = R.createYellowWatch(1);
+  const a = { prog: 10 }, b = { prog: 20 };
+  held.tick(a, [a, b], true, 0);
+  a.prog = 30;
+  assert.equal(held.tick(a, [a, b], true, 0).type, "warn");
+  const pen = held.tick(a, [a, b], true, 1.1);
+  assert.equal(pen.type, "penalty");
+  assert.equal(pen.sec, 5);
+  R.addPenalty(a, "caution-pass", pen.sec, "overtaking under yellow");
+  assert.equal(a.penalty, 5);
+
+  const green = R.createYellowWatch(5);
+  const c = { prog: 10 }, d = { prog: 20 };
+  green.tick(c, [c, d], false, 0);
+  c.prog = 30;
+  assert.equal(green.tick(c, [c, d], false, 0.1), null, "outside the yellow sector nothing is owed");
 });
 
 test("the verdict: DSQ in a race the rule covers, 30 s if it ended suspended, nothing otherwise", () => {

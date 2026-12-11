@@ -325,6 +325,13 @@ const RaceControl = (function () {
     return { level, sector, frac, cause, total, fromStop };
   }
   function blank() {
+    // The return line is the m-caution-two-sectors needle. The ending cue rides
+    // the caution so reset() rebuilds it without a new state-object key.
+    const c = blankSectors();
+    c.endCued = false; c.endNotBefore = 0;
+    return c;
+  }
+  function blankSectors() {
     return { level: 0, sector: -1, frac: 0, total: 0, sectors: [0, 0, 0], sinceT: 0, cause: "", phase: "" };
   }
 
@@ -462,6 +469,11 @@ const RaceControl = (function () {
     function flag(prev, next) {
       logFlag(prev, next);
       noteLevel(next);
+      // A step that stays a VSC or a safety car keeps the withdrawal cue. Clearing
+      // it on every flip ate the lead and the cap ran long (#5715).
+      if (prev !== next && (next < LEVEL.VSC || prev < LEVEL.VSC)) {
+        st.caution.endCued = false; st.caution.endNotBefore = 0;
+      }
       if (prev >= LEVEL.SC && next < LEVEL.SC) {
         const lap = port.leaderLap;
         st.otHoldLap = lap === null ? null : (lap | 0);
@@ -516,6 +528,46 @@ const RaceControl = (function () {
     }
 
 
+    // B5.12.4 / B5.13.6 (#10588): "VSC ENDING" and "SAFETY CAR IN THIS LAP" go
+    // out while that flag is still showing, and only when the neutralisation
+    // itself is ending (yellow or green — a step between VSC and SC is not
+    // the withdrawal). A foreseeable end is cued early so the hold and the
+    // hard cap do not grow. A picture that clears only after the hold waits
+    // END_LEAD_S. A scripted window and the hard cap drop on their own clocks
+    // (the message rides that tick). The storm path has its own cue (wxR).
+    const END_LEAD_S = 15;
+    function cueEnd(lv, notBefore) {
+      if (st.caution.endCued) return;
+      port.announce(lv === LEVEL.SC ? "SAFETY CAR IN THIS LAP" : "VSC ENDING", 3, "info");
+      st.caution.endCued = true; st.caution.endNotBefore = notBefore;
+    }
+    function preemptEnd(desired) {
+      const lv = st.caution.level;
+      if (st.caution.endCued || lv < LEVEL.VSC || lv > LEVEL.SC) return;
+      if (lv === LEVEL.SC && st.wxR !== 0) return;
+      if (st.holdOwned && lv <= st.held) return;
+      const age = Math.max(st.flagAgeT, st.caution.sinceT);
+      const cap = isNeutral(Math.max(st.flagPeak, lv)) ? SC_MAX : YELLOW_MAX;
+      if (desired < LEVEL.VSC) {
+        const hold = lv === LEVEL.SC ? SC_HOLD : MIN_HOLD;
+        if (st.caution.sinceT >= hold - END_LEAD_S) cueEnd(lv, Math.max(hold, st.caution.sinceT));
+        else if (age >= cap - END_LEAD_S) cueEnd(lv, cap);
+      } else if (age >= cap - END_LEAD_S) cueEnd(lv, cap);
+    }
+    function endLeadClear(next) {
+      const lv = st.caution.level;
+      if (next >= LEVEL.VSC || lv < LEVEL.VSC || lv > LEVEL.SC) return true;
+      if (lv === LEVEL.SC && st.wxR !== 0) return true;
+      const age = Math.max(st.flagAgeT, st.caution.sinceT);
+      const cap = isNeutral(Math.max(st.flagPeak, lv)) ? SC_MAX : YELLOW_MAX;
+      if (age >= cap || (st.holdOwned && next <= st.held)) {
+        if (!st.caution.endCued) cueEnd(lv, age);
+        return true;
+      }
+      if (!st.caution.endCued) cueEnd(lv, st.caution.sinceT + END_LEAD_S);
+      return st.caution.sinceT >= st.caution.endNotBefore - 1e-6;
+    }
+
     // The hard-cap drop, shared by the live-query path and the debris-inactive
     // freeze path. Returns true when the flag just dropped to GREEN.
     function capDropIfExpired() {
@@ -524,6 +576,7 @@ const RaceControl = (function () {
       // one neutralisation, capped at SC_MAX from when it was raised.
       const cap = isNeutral(Math.max(st.flagPeak, st.caution.level)) ? SC_MAX : YELLOW_MAX;
       if (Math.max(st.flagAgeT, st.caution.sinceT) < cap) return false;
+      if (!endLeadClear(LEVEL.GREEN)) return false;
       st.capHoldLevel = Math.max(st.flagPeak, st.caution.level);   // the episode's peak capped — see the re-raise gate below
       dropToGreen();
       st.capHoldT = CAP_REARM_HOLD;
@@ -636,6 +689,7 @@ const RaceControl = (function () {
       const lifted = st.held > LEVEL.GREEN && desired < st.held;
       if (lifted) { desired = st.held; dsector = -1; dfrac = 0; dcause = st.heldCause; }
       if (!(st.held && st.caution.level <= st.held) && capDropIfExpired()) return;
+      preemptEnd(desired);
 
       if (desired > st.caution.level) {
         // The hold suppresses a re-raise from the SAME stale picture, but must
@@ -651,7 +705,7 @@ const RaceControl = (function () {
         st.stopOwned = fromStop;
         flag(prev, desired);
       } else if (desired < st.caution.level) {
-        if (st.caution.sinceT >= (isSC(st.caution.level) ? SC_HOLD : MIN_HOLD)) {
+        if (st.caution.sinceT >= (isSC(st.caution.level) ? SC_HOLD : MIN_HOLD) && endLeadClear(desired)) {
           const prev = st.caution.level;
           st.caution.level = desired;
           if (desired !== 1) st.caution.sector = -1;
@@ -733,6 +787,7 @@ const RaceControl = (function () {
       st.held = Math.max(st.scriptHeld, st.wxHeld);
       st.heldCause = !st.held ? "" : st.scriptHeld >= st.wxHeld ? st.scriptCause : "STORM";
       if (st.holdOwned && st.held < st.caution.level && st.caution.level <= prevHeld && !isRed(st.caution.level)) {
+        if (!endLeadClear(st.held)) return st.held;
         if (st.held === LEVEL.GREEN) dropToGreen();
         else {
           const prev = st.caution.level;
@@ -849,7 +904,12 @@ const RaceControl = (function () {
     // (lines/arm, _otHold) until it is true again (#6546 P9).
     function otDetectOpen() { return st.caution.level < LEVEL.SC && !lowGrip(); }
     function otEnabled() {
+      // Time Trial is a solo game mode, not an FIA session: Overtake stays off.
+      // Qualifying is an LTCS (B7.2.3(b)): on whenever it is enabled, including
+      // lap 1. A race keeps the leader-lap and post-SC holds (B7.2.2).
+      if (port.timeTrial) return false;
       if (st.caution.level >= LEVEL.SC || lowGrip()) return false;
+      if (port.session === "quali") return true;
       const lap = port.leaderLap;
       if (!(lap > 1)) return false;
       // Never cleared here: a red flag's regrid rewinds the lap AFTER the drop,

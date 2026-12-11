@@ -707,10 +707,22 @@ const cautionFair = (o) => SportingRegs.exempt(o) || stricken(o);   // a car it 
 // LOCAL YELLOW, AI side (#10300 A5): no pass, attack or Overtake in the yellow sector but on a cautionFair car;
 // info() allocates, so one read per raceT; a sector < 0 holds everywhere.
 const _ylw = { t: NaN, sec: -1 };
+function yellowSector() { if (_ylw.t !== raceT) { _ylw.t = raceT; _ylw.sec = raceCtl.info().sector; } return _ylw.sec; }
 function aiYellowHold(c, o) {
   if (raceCtl.level !== FLAG.YELLOW || (o && cautionFair(o))) return false;
-  if (_ylw.t !== raceT) { _ylw.t = raceT; _ylw.sec = raceCtl.info().sector; }
-  return _ylw.sec < 0 || sectorAt(c.s) === _ylw.sec;
+  const sec = yellowSector();
+  return sec < 0 || sectorAt(c.s) === sec;
+}
+// Local yellow (#10588 C2): warn, then +5 s if the place is not given back.
+const yellowWatch = SportingRegs.createYellowWatch(0);
+function yellowPassCall(ev) {
+  if (!ev || !player) return;
+  Log.info("game", "Yellow pass " + ev.type + " n=" + (ev.n || 0) + (ev.sec ? " pen=+" + ev.sec + "s" : "") + " lap=" + player.lap);
+  if (ev.type === "cleared") { announce("POSITION RETURNED — NO PENALTY", 1.5, "penalty-warn"); return; }
+  if (ev.type === "warn") { announce("YELLOW FLAG — GIVE THE POSITION BACK", 2.5, "penalty-warn"); return; }
+  SportingRegs.addPenalty(player, "caution-pass", ev.sec, "overtaking under yellow");
+  resultT = 0; announce("+" + ev.sec + "s PENALTY — OVERTAKING UNDER YELLOW", 3, "penalty-hit");
+  if (soundOn) GameAudio.penalty();
 }
 const scWatch = SportingRegs.createPassWatch(0, stricken);
 // BLUE FLAGS, player only (AI: AiDrive.letPassCase): held up while lapped → warn, then +5 s
@@ -746,7 +758,12 @@ function syncRedOrder() {
   if (!redOrder.size) cars.filter((c) => !c.retired).sort((a, b) => b.prog - a.prog)
     .forEach((c, rank) => redOrder.set(c, { rank, lap: c.lap, prog: c.prog }));
 }
-function updateCaution(dt) { raceCtl.update(dt); syncRedOrder(); }
+function updateCaution(dt) {
+  raceCtl.update(dt); syncRedOrder();
+  if (state !== "race" || !player || player.retired || isPractice() || isQuali() || realRace.owns(player)) return;
+  const sec = raceCtl.level === FLAG.YELLOW ? yellowSector() : -2;
+  yellowPassCall(yellowWatch.tick(player, ranked, sec === -1 || (sec >= 0 && sectorAt(player.s) === sec), dt));
+}
 function applyCaution(d) { const applied = raceCtl.apply(d); if (applied) syncRedOrder(); return applied; }
 function cautionInfo() { const i = raceCtl.info(), w = scWatch.info(); i.owed = w.owed; i.owedT = w.t; i.owedCode = w.code; return i; }   // + the give-back window (hud.js flag chip)
 function cautionLevel() { return raceCtl.level; }   // allocation-free, for per-tick readers
@@ -5184,7 +5201,7 @@ function updateCar(c, dt, ranked) {
   // at every OVERALL SPEED setting (vstd-invariant A13). Never while the pit
   // limiter holds the car (pits.held: entry line to exit) — a queue in the lane
   // is inside OT_GAP (docs/research/PIT-NEXT-STEPS-2026-09.md §4e).
-  OvertakeMode.lines(c, track, gapAhead, otOpen && !pitHeld, detected);   // no detection-line EARN in the lane either
+  OvertakeMode.lines(c, track, gapAhead, otOpen && !pitHeld, detected, isQuali() && otEnabled());   // no detection-line EARN in the lane either; qualifying is an LTCS (B7.2.3(b))
   const otGate = otEnabled() && !c.finished && !pitHeld, otFast = vStd(c.speed) > OT_MIN_SPEED;
   OvertakeMode.arm(c, otGate, otFast);
   const fire = c.human ? (c.local ? Input.consumeOvertake() : !!inp.overtake)
@@ -5961,7 +5978,7 @@ function updateCarLateral(c, dt, ranked, S) {
       if (!c.passOf) overtake = moveOn && AiCorridor.planFor(_aiOtPull, c, blocker, cars, track.total, CLEAR) ? AiDrive.otPull(_aiOtPull) : 0;   // this blocker, scored (AiCorridor.planFor)
     }
     else c.atkOn = c.atkWant = false;
-    if (c.passOf && raceCtl.level >= FLAG.VSC) c.passOf = null;   // a move under way when the SC/VSC comes out is abandoned
+    if (c.passOf && (raceCtl.level >= FLAG.VSC || aiYellowHold(c, c.passOf))) c.passOf = null;   // a move under way when the SC/VSC or a local yellow comes out is abandoned
     if (c.passOf) overtake = AiDrive.passTarget(c.passOf._snapX, c.passSide, CLEAR, hw) - targetX;
     // LET PASS moves aside instead of defending; the `!letPass` below is what
     // stops the AI covering a line it has already decided to concede.
