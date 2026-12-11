@@ -113,7 +113,20 @@ test("a tree stamp agrees with the tip once exactly the verified edits are commi
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
 
-test("evaluate: CI decides when it has; a pending/none CI falls back to a green local stamp; an API error with no stamp is exit 3", () => {
+test("evaluate (#10653-3, D-046): a pending draft CI run blocks the flip even with a green local stamp; no CI run at all falls back to the stamp", () => {
+  const s = stamp("rg-d046-");
+  try {
+    const pending = evaluate({ sha: SHA, request: github({ checks: [run(GUARDS_JOB, "in_progress", null)] }), localOpts: s.opts });
+    assert.deepEqual([pending.state, pending.code, pending.source], ["pending", 1, "ci"], "the stamp does not stand in for a live draft run");
+    assert.equal(pending.evidence.endsWith(" — D-046: the draft CI run must finish before the ready flip (a local stamp does not stand in for a live run); re-run with --wait"), true, pending.evidence);
+    const queued = evaluate({ sha: SHA, request: github({ checks: [] }), localOpts: s.opts });
+    assert.deepEqual([queued.state, queued.source], ["pending", "ci"], "a run with no guards check yet is live too");
+    const none = evaluate({ sha: SHA, request: github({ workflows: [], checks: [] }), localOpts: s.opts });
+    assert.deepEqual([none.state, none.source], ["passed", "local"], "no ci.yml run on the tip: the stamp decides");
+  } finally { fs.rmSync(s.dir, { recursive: true, force: true }); }
+});
+
+test("evaluate: CI decides when it has; a none CI falls back to a green local stamp, a pending one waits; an API error with no stamp is exit 3", () => {
   const s = stamp("rg-eval-");
   const checks = (...runs) => github({ checks: runs });
   try {
@@ -121,7 +134,7 @@ test("evaluate: CI decides when it has; a pending/none CI falls back to a green 
     const red = evaluate({ sha: SHA, request: checks(run(GUARDS_JOB, "completed", "failure")), localOpts: s.opts });
     assert.deepEqual([red.state, red.code], ["failed", 1], "CI failure refuses even with a local stamp");
     const pending = evaluate({ sha: SHA, request: checks(run(GUARDS_JOB, "in_progress", null)), localOpts: s.opts });
-    assert.deepEqual([pending.state, pending.source], ["passed", "local"]);
+    assert.deepEqual([pending.state, pending.source], ["pending", "ci"], "D-046: a live draft run waits");
     const down = evaluate({ sha: SHA, request: () => ({ error: "HTTP 502" }), localOpts: s.opts });
     assert.deepEqual([down.state, down.source], ["passed", "local-fallback"]);
     const none = evaluate({ sha: SHA, request: () => ({ error: "HTTP 502" }), localOpts: { ...s.opts, stampPath: path.join(TMP, "missing.sha") } });

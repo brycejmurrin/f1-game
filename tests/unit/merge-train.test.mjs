@@ -118,9 +118,9 @@ test("#6055: openTrainCarIds / boardedTrainOf read the open train manifest", () 
 });
 
 test("carVerdict: every CAR_ROWS row must pass; base and the merge rows are the train's", () => {
-  assert.deepEqual(CAR_ROWS, ["open", "hold", "plan", "ci", "config", "raise"]);
+  assert.deepEqual(CAR_ROWS, ["open", "hold", "plan", "ci", "config", "raise", "memory"]);
   const ok = (e = "") => ({ ok: true, evidence: e });
-  const rows = { open: ok(), hold: ok(), plan: ok(), ci: ok(), base: { ok: false, pending: true, evidence: "tip red" }, config: ok(), raise: ok() };
+  const rows = { open: ok(), hold: ok(), plan: ok(), ci: ok(), base: { ok: false, pending: true, evidence: "tip red" }, config: ok(), raise: ok(), memory: ok() };
   assert.deepEqual(carVerdict({ head: sha("a"), rows }, sha("a")), { ok: true, why: "" });
   assert.deepEqual(carVerdict({ head: sha("a"), rows: { ...rows, config: { ok: false, evidence: "needs config-ok" } } }, sha("a")), { ok: false, why: "config: needs config-ok" });
   assert.deepEqual(carVerdict({ head: sha("b"), rows }, sha("a")), { ok: false, why: "head moved to bbbbbbbb" });
