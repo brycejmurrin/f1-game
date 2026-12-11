@@ -155,6 +155,16 @@ test("session-start.sh dry mode: names the bounded install and an open hatch, an
     assert.equal(spawnSync("git", ["-C", r.dir, "config", "--get", "core.hooksPath"], { encoding: "utf8" }).stdout.trim(), "", "no git config write");
     const src = fs.readFileSync(path.join(ROOT, ".claude/hooks/session-start.sh"), "utf8");
     assert.match(src, /timeout -k 5 120 npm ci/, "the install is bounded inside the 300 s hook");
+    // #10708 H4-7: the browser install is bounded too, and both bounds fit the hook's own timeout together
+    const calls = src.match(/bash "\$ROOT\/tools\/env\/install-browsers\.sh" >/g) || [];
+    const bounded = src.match(/timeout -k \d+ \d+ bash "\$ROOT\/tools\/env\/install-browsers\.sh" >/g) || [];
+    assert.equal(calls.length, 1, "one browser install call");
+    assert.equal(bounded.length, calls.length, "the browser install runs under timeout");
+    const settings = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude/settings.json"), "utf8"));
+    const own = settings.hooks.SessionStart.flatMap((h) => h.hooks).find((h) => /session-start\.sh/.test(h.command));
+    const bounds = [...src.matchAll(/timeout -k (\d+) (\d+) (?:npm ci|bash "\$ROOT\/tools\/env\/install-browsers\.sh")/g)].map((m) => +m[1] + +m[2]);
+    assert.equal(bounds.length, 2);
+    assert.ok(bounds.reduce((a, b) => a + b, 0) < own.timeout, `installs ${bounds.join("+")} s fit the hook's ${own.timeout} s`);
   } finally { r.rm(); }
 });
 

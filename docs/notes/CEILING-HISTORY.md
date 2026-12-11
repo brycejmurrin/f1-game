@@ -4,6 +4,11 @@
 
 `(tree) eagerCodeBytes` 4076169 → **4076491** (+322). Deliberate raise past the absorb: `js/core/store.js` gained a JSON reviver in `parseStored`, a `retryFailed` pass order/loop for brake-cue keys, and the visible-return writer restore before `writerAdopt` notify.
 Fragment: `ratchets.d/cursor--core-store-mat4-r11-e25afb.json`.
+## 2026-12-11 — PR #11102 (cursor/menu-weather-relight-a1b2c3-9b03): photo-studio #11087 menu weather relight test
+
+`(tree) eagerCodeBytes` 4079344 → **4079450** (+106). Deliberate raise past the absorb: `#11087` unit test in `photo-studio.test.mjs` plus the two-line menu relight gate in `game.js`.
+Fragment: `ratchets.d/cursor--menu-weather-relight-a1b2c3-9b03.json`.
+
 ## 2026-12-11 — PR #<n> (cursor/radio-spotify-r10-e7b307): unit pins for #11007 G352 G354 G355 G357
 
 `(tree) assertPins` 8616 → **8619** (+3). Deliberate raise past the absorb: four assert.match pins in radio-can-speak and spotify-refresh for issue #11007.

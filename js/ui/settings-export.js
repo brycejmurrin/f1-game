@@ -465,12 +465,12 @@ function normalizePlacement(raw, registry) {
   return Object.keys(screens).length ? { v: 1, screens } : null;
 }
 const isObj = M4.isObj;
-/** appearanceShapes.park keeps only the schema's perShape keys, as LayoutPresets reads them (#10715). */
+/** appearanceShapes.park keeps only the schema's perShape keys (#10715; LayoutPresets clamps each); none is null (#11027). */
 function shapePark(park) {
   if (!isObj(park) || !dep.SettingsDefaults || typeof dep.SettingsDefaults.tagged !== "function") return null;
   const out = {};
   for (const k of dep.SettingsDefaults.tagged("perShape")) if (Object.hasOwn(park, k)) out[k] = park[k];
-  return out;
+  return Object.keys(out).length ? out : null;
 }
 /** GameAudio's default table, or undefined while only the stub's empty answer is there. */
 function engineTable(fn) {

@@ -227,3 +227,21 @@ test("a full timed restart clears the recap while lap rearm keeps it and the boa
   assert.equal(h.rec.acceptedPriorBest(), Infinity);
   assert.equal(h.G.ttRecord, 76);
 });
+
+// #11027 G422: a lap slower than the ghost can still earn a better medal (here the reference pole moved). The
+// platinum is recorded for the class, so the banner announces it once; the faster ghost keeps its own medal.
+test("#11027 G422: a slower lap that earns platinum over a held gold fires the banner once", () => {
+  const h = loadPaceClass(), said = [], stored = new Map();
+  h.G.announce = (m) => said.push(m);
+  h.G.store.get = (k, d) => (stored.has(k) ? stored.get(k) : d);
+  h.G.store.set = (k, v) => stored.set(k, v);
+  assert.equal(h.rec.finish(89.5, h.laps, 90), true);          // 89.5 > 90 × 0.99: gold
+  assert.deepEqual(said, ["GOLD MEDAL — NEW RECORD 89.500"]);
+  h.G.ttRecord = 89.5;
+  assert.equal(h.rec.finish(90.0, h.laps, 91), true);          // slower, but 90.0 <= 91 × 0.99: platinum
+  assert.equal(h.ghostTime(), 89.5, "the faster ghost is kept");
+  assert.equal(said.at(-1), "PLATINUM MEDAL", "the medal-tier upgrade is announced without a PB");
+  assert.equal(h.rec.classMedal(), "platinum");
+  assert.equal(h.rec.finish(90.05, h.laps, 91), true);
+  assert.equal(said.length, 2, "the same tier on the next slower lap is not announced again");
+});

@@ -120,8 +120,10 @@ export function readIssueComments(repo, n, opts = {}) {
 // `performed_via_github_app: null`, the same as his own click. scriptedShadow names the evidence that an owner-looking
 // write was an agent's; a shadowed write is never a grant (fail closed: he can click again outside the window).
 
-/** An agent's signature in a comment body: a host footer, a relay prefix, or a lane protocol line. */
-export const AGENT_SIGNATURE_RE = /Generated (?:by|with) \[?(?:Claude Code|Cursor|Codex|Grok)|^\s*(?:Grok|DAD|orchestrator|Relayed decision)\b|^\s*(?:claims|releases|adopts PR) #\d+|^\s*UNOWNED #\d+/im;
+/** An agent's signature in a comment body: a host footer, a relay prefix, or a lane protocol line. A Cursor worker
+ *  writes through GH_TOKEN (owner login, no app) and starts every comment `cursor:bc-<id>` (vendors.md §Cursor,
+ *  #10799); the colon keeps a plain "Cursor …" sentence of Bryce's his. */
+export const AGENT_SIGNATURE_RE = /Generated (?:by|with) \[?(?:Claude Code|Cursor|Codex|Grok)|^\s*(?:Grok|DAD|orchestrator|Relayed decision)\b|^\s*cursor:(?:bc-[\w-]+)?|^\s*(?:claims|releases|adopts PR) #\d+|^\s*UNOWNED #\d+/im;
 /** An agent's comment shadows an owner-looking event from SHADOW_LEAD_MS before it to SHADOW_WINDOW_MS after it: an
  *  agent logs its act right after (or just before) the write, while Bryce often taps a minute after an agent's ask,
  *  which must stay his. Also the window after an app-made create in which a label is the create's script. */

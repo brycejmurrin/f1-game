@@ -17,6 +17,13 @@ OWNER_ONLY_LABELS = {"config-ok", "hold"}
 # adds them as its own logged act; any other session is refused the ADD (host parity diff G1, #7854). `land` is not
 # here: a worker adds it on its own PR (AGENTS.md §Coordination worker grant).
 ORCH_ADD_LABELS = {"priority", "ratchet-raise"}
+# Bryce's brakes (#10800). Both read the owner login with no app, which a GH_TOKEN write also has. No session removes
+# either (tip-alarm.yml lifts deploy:red from Actions, which no hook sees; Bryce lifts the pause). `dispatch:merge-pause`
+# on the Dispatch issue halts land.yml arming, so only the orchestrator adds it. A worker still ADDS `deploy:red`: on its
+# own fixer PR it is the claim merge-gate passes only with its proof, the head containing the red commit (D-039,
+# steward labels.md); Bryce's unproven escape is provenance's corroborated click, which an agent comment voids.
+BRAKE_LABELS = {"deploy:red", "dispatch:merge-pause"}
+ORCH_ONLY_LABELS = {"dispatch:merge-pause"}
 DECISION_BODY = re.compile(r"\s*decision\s*:", re.I)
 
 
@@ -70,6 +77,14 @@ def label_change_refusal(add, remove, orch, protected):
     gone = [x for x in remove if x in OWNER_ONLY_LABELS]
     if gone:
         return "'%s' is removed only by Bryce's own click (a gh write reads as his act)." % gone[0]
+    lifted = [x for x in remove if x in BRAKE_LABELS]
+    if lifted:
+        return ("'%s' is removed only by Bryce's own click or its workflow (tip-alarm.yml lifts deploy:red); a gh write "
+                "reads as his act." % lifted[0])
+    paused = [x for x in add if x in ORCH_ONLY_LABELS]
+    if paused and not orch:
+        return ("adding %s with the gh token reads as Bryce's own pause; only he or the orchestrator adds it "
+                "(ask: needs-decision plus one comment, or needs-orchestrator)." % ", ".join(paused))
     orch_names = [x for x in add if x in ORCH_ADD_LABELS]
     if orch_names and not orch:
         return ("adding %s with the gh token reads as Bryce's own click; only he or the orchestrator adds "
@@ -90,7 +105,7 @@ def label_change_refusal(add, remove, orch, protected):
 
 def create_labels_refusal(names, orch):
     """An issue or PR created with labels: the same owner-only and orchestrator-only names as an add (#7854 G1)."""
-    bad = [x for x in _norm(names) if x in OWNER_ONLY_LABELS or (not orch and x in ORCH_ADD_LABELS)]
+    bad = [x for x in _norm(names) if x in OWNER_ONLY_LABELS or (not orch and (x in ORCH_ADD_LABELS or x in ORCH_ONLY_LABELS))]
     if bad:
         return ("creating an issue or PR that carries %s reads as Bryce's own click; create it without, "
                 "then ask (needs-decision plus one comment)." % ", ".join(bad))

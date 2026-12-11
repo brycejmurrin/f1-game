@@ -107,6 +107,19 @@ test("scriptedShadow: an agent's comment, an app write in the same burst, or an 
   assert.equal(isAgentComment(com(0, "Relayed decision (from Bryce, 1 AM): x")), true);
 });
 
+test("#10799: a Cursor worker's GH_TOKEN comment (`cursor:bc-…`, owner login, no app) shadows an owner-looking label event", () => {
+  const at = (s) => new Date(Date.parse("2026-12-11T09:00:00Z") + s * 1000).toISOString().replace(".000Z", "Z");
+  const click = { event: "labeled", label: { name: "needs-decision" }, actor: { login: OWNER }, performed_via_github_app: null, created_at: at(0) };
+  const com = (s, body) => ({ user: { login: OWNER }, performed_via_github_app: null, created_at: at(s), body });
+  const cursor = com(20, "cursor:bc-62039230-1a2b-4c3d-8e9f-0123456789ab added needs-decision: which compound?");
+  assert.equal(isAgentComment(cursor), true);
+  assert.ok(scriptedShadow(click, { comments: [cursor] }), "the cursor:bc- comment 20 s after shadows it");
+  assert.equal(byOwnerCorroborated(click, { comments: [cursor] }), false, "the Cursor write is not his click");
+  assert.ok(scriptedShadow(click, { comments: [com(5, "  cursor: releases the claim")] }), "bare cursor: prefix");
+  assert.equal(scriptedShadow(click, { comments: [com(20, "Cursor looked fine on this one")] }), null, "his own sentence naming Cursor stays his");
+  assert.equal(byOwnerCorroborated(click, { comments: [] }), true, "no agent near it: his");
+});
+
 test("a merge-train PR's owner-looking label event is never byOwnerCorroborated (LAND_TOKEN builder, #8075 row 16)", async () => {
   const { trainBody } = await import("../../tools/ci/merge-train.mjs");
   const { isTrainPr, TRAIN_BODY_MARK } = await import("../../tools/ci/lib/provenance.mjs");
