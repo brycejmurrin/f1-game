@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // token-burn.mjs — read Land's `github token: core.used=… core.remaining=…` lines per UTC hour and per event (#9713).
 // @doc Land's GITHUB_TOKEN core.used lines per UTC hour (peak, low remaining) and per event (a step estimate).
-// @skill steward
+// No @skill: no skill routes here; an operator runs it by hand, and tests/unit/token-burn.test.mjs is its only caller (#10479).
 //
 //   node tools/ci/token-burn.mjs                                   # the last 24 h of Land runs, at most 300 logs read
 //   node tools/ci/token-burn.mjs --since 2026-12-09T05:43:42Z --max 300
