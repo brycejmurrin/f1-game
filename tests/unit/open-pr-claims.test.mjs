@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { main as openPr, TEMPLATE, TEMPLATE_HEADINGS, fillBody, headings, initBody, claimState, claimPrs, claimTags, isScoped, releaseRe, scopedMembers, titleTag } from "../../tools/ci/open-pr.mjs";
+import { main as openPr, TEMPLATE, TEMPLATE_HEADINGS, fillBody, headings, initBody, claimState, claimPrs, launchingHost, claimTags, isScoped, releaseRe, scopedMembers, titleTag } from "../../tools/ci/open-pr.mjs";
 
 const c = (body, url = "") => ({ body, html_url: url });
 const owners = (s) => [s.blocking?.owner ?? null, s.scoped.map((x) => x.owner), s.released.map((x) => x.owner)];
@@ -339,4 +339,32 @@ test("--goal and --plan fill Goal and Plan in the opened body, and the lane labe
   assert.equal(opened, body);
   assert.deepEqual(f.calls, ["GET issues/42", "GET issues/42/comments", "GET pulls", "GET pulls", "POST pulls", "POST issues/99/labels", "POST issues/42/comments", "POST issues/42/labels"]);
   assert.equal(runOpen(["--issue", "42", "--title", "T", "--body-file", "b", "--goal", "x"], fixture()).code, 1, "--goal needs the default body");
+});
+
+// #10802: a launcher's claim (`(launching cursor)`) hands the issue to the worker it starts: no release hop needed.
+test("open-pr: a launcher's hop claim yields to a worker on the named host only (#10802)", () => {
+  const HOP = "claims #42 — grok:DAD (launching cursor)";
+  assert.equal(launchingHost(HOP, 42), "cursor");
+  assert.equal(launchingHost("claims #42 — grok:DAD", 42), null);
+  assert.equal(claimState([c(HOP)], 42, { owner: "cursor:bc-123" }).blocking, null, "the cursor worker adopts it");
+  assert.equal(claimState([c(HOP)], 42, { owner: "cloud:session_A" }).blocking.owner, "grok:DAD", "another host still stands down");
+  assert.equal(claimState([c(HOP), c("claims #42 — cursor:bc-999")], 42, { owner: "cursor:bc-123" }).blocking.owner, "cursor:bc-999", "a real claim behind the hop still wins");
+  assert.equal(claimState([c(HOP)], 42).blocking.owner, "grok:DAD", "no caller: the hop blocks as before");
+  const calls = [];
+  const call = (p, o = {}) => {
+    calls.push([o.method || "GET", p, o.body]);
+    if (/^issues\/\d+$/.test(p)) return { json: { labels: [{ name: "claimed" }] } };
+    if (p.startsWith("issues/42/comments?")) return { json: [{ body: HOP, html_url: "c/1" }] };
+    if (p === "pulls") return { json: { number: 99, html_url: "u/99", labels: [] } };
+    return { json: [] };
+  };
+  const run = (env) => { const out = []; return [openPr(["--issue", "42", "--title", "T", "--body-file", "b"], { call, branchOf: () => "cursor/x-1", readFile: () => "Closes #42", env, log: (l) => out.push(l) }), out]; };
+  const [rc, out] = run({ CURSOR_AGENT: "1", CURSOR_CONVERSATION_ID: "bc-12345678-aaaa-bbbb-cccc-1234567890ab" });
+  assert.equal(rc, 0, out.join("\n"));
+  assert.ok(out.some((l) => /launcher hop for cursor/.test(l)), out.join("\n"));
+  assert.ok(calls.some(([m, p, b]) => m === "POST" && p === "issues/42/comments" && /^claims #42 — cursor:bc-/.test(b?.body || "")), "the worker posts its own claim");
+  calls.length = 0;
+  const [rc2, out2] = run({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_A" });
+  assert.equal(rc2, 1, out2.join("\n"));
+  assert.equal(calls.filter(([m]) => m === "POST").length, 0);
 });

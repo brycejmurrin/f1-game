@@ -22,7 +22,8 @@
 // The cap row is one line, the same on every surface: launchable `ready` units against PRs merged into the repository in
 // the last `--days` (7). A unit is what one worker launch would take, by the launch rule (skill `dispatcher`): `ready`
 // without `claimed`, `blocked`, `needs-decision`, `epic`, `tracking` or `needs-device` (no worker can do a tracker or
-// a device step, #8022 m-a), not a batch member, and with no open PR that closes it. Each one prints `LAUNCHABLE #n`
+// a device step, #8022 m-a), not reserved for another host by `lane:cursor|codex|grok` (`RESERVED #n`, #10803), not a
+// batch member, and with no open PR that closes it. Each one prints `LAUNCHABLE #n`
 // (`--json`: `launchable: [{number, title}]`; `counts.launchable` stays the count).
 //
 // QUEUE HOLD (#7916 m8, #7517 phase 8, D6 A). The sweep reads the runner queue first (tools/ci/queue-depth.mjs
@@ -97,6 +98,10 @@ export function sweepIssue(issue, tree) {
 /** Labels that keep a `ready` issue out of the launch list (skill `dispatcher` launch rule; #8022 m-a). */
 export const LAUNCH_SKIP = ["claimed", "blocked", "needs-decision", "epic", "batched", "tracking", "needs-device"];
 
+/** The other host an issue's `lane:<host>` label reserves it for (`lane:cursor`, `lane:codex`, `lane:grok`), else null:
+ *  `lane:*` on an issue is a host reservation, so the Claude orchestrator never launches it (#10803; labels.md). Pure. */
+export const laneReserved = (i) => labelsOf(i).map((l) => /^lane:([a-z]+)$/.exec(l)?.[1]).find((h) => h && h !== "claude") || null;
+
 /** The `ready` issues one worker launch each would take (the launch rule, skill `dispatcher`). `issues` and
  *  `prs` are the OPEN ones. Pure. */
 export function launchableReady(issues, prs, repo = REPO) {
@@ -106,7 +111,7 @@ export function launchableReady(issues, prs, repo = REPO) {
   const closed = new Set(prs.flatMap((p) => linkedIssues(p.body, repo)));
   const taken = (i) => closed.has(Number(i.number)) || (has(i, "batch") && batchMembers(i.body).some((n) => closed.has(n)));
   return issues.filter((i) => !i.pull_request && has(i, "ready") && !LAUNCH_SKIP.some((l) => has(i, l))
-    && !member.has(Number(i.number)) && !taken(i));
+    && !laneReserved(i) && !member.has(Number(i.number)) && !taken(i));
 }
 
 function claudeSession(owner) {
@@ -157,7 +162,7 @@ export function deadClaims({ issues, prs, sessions }) {
   const out = new Map();
   for (const i of issues) {
     if (i.pull_request || !has(i, "ready") || !has(i, "claimed") || named(i.number)) continue;
-    if (LAUNCH_SKIP.some((l) => l !== "claimed" && has(i, l))) continue;
+    if (LAUNCH_SKIP.some((l) => l !== "claimed" && has(i, l)) || laneReserved(i)) continue;
     const st = claimState(i.comments || [], i.number);
     const ids = st.live.map((c) => claudeSession(c.owner));
     if (ids.some((id) => terminal.get(id) !== true)) continue;
@@ -203,7 +208,8 @@ export function sweep({ issues, prs, landed, days = 7, dead = new Map() }, tree)
     ...issues.filter((i) => dead.has(Number(i.number)) && !member.has(Number(i.number)))
       .map((i) => ({ number: Number(i.number), title: String(i.title || ""), deadClaim: dead.get(Number(i.number)) }))];
   const launchable = units.length;
-  return { rows, launchable: units, counts: { ready: ready.length, stale: count("stale"), drifted: count("drifted"), ok: count("ok"), none: count("none"), launchable, landed },
+  const reserved = ready.filter((i) => laneReserved(i)).map((i) => ({ number: Number(i.number), title: String(i.title || ""), host: laneReserved(i) }));
+  return { rows, launchable: units, reserved, counts: { ready: ready.length, stale: count("stale"), drifted: count("drifted"), ok: count("ok"), none: count("none"), launchable, landed },
     cap: readyCapRow({ ready: ready.length, launchable, landed, days }) };
 }
 
@@ -213,6 +219,7 @@ export function render(result) {
   for (const v of ["stale", "drifted"]) for (const r of result.rows.filter((x) => x.verdict === v))
     out.push(`${v.toUpperCase()} #${r.number} ${r.bad}/${r.judged} line-cites: ${badOf(r).slice(0, 4).join("; ")}${r.bad > 4 ? "; …" : ""}  — ${String(r.title).slice(0, 70)}`);
   for (const u of result.launchable || []) out.push(`LAUNCHABLE #${u.number}${u.deadClaim ? ` dead-claim (${u.deadClaim}; post the release first)` : ""} — ${u.title.slice(0, 70)}`);
+  for (const u of result.reserved || []) out.push(`RESERVED #${u.number} lane:${u.host} (that host launches it, not Claude) — ${u.title.slice(0, 70)}`);
   const c = result.counts;
   out.push(result.cap);
   out.push(`= ready-sweep: ${c.ready} ready, ${c.stale} stale, ${c.drifted} drifted, ${c.ok} ok, ${c.none} with no line-cite`);
