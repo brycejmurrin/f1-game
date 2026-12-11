@@ -1,0 +1,14 @@
+{
+  "files": {
+    "css/carsetup.css": {
+      "lines": 4
+    },
+    "css/data.css": {
+      "lines": -1
+    }
+  },
+  "tree": {
+    "assertPins": -1,
+    "assertPinsAll": -1
+  }
+}
