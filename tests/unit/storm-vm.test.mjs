@@ -110,3 +110,19 @@ test("MIXED: the sheet's FORECAST line shows the plan the green arms, and STABLE
   g.G.openRaceSettings("select");
   assert.ok(doc.getElementById("rs-forecast").hidden, "STABLE has no forecast");
 });
+
+test("Forecast: stated event times never run out of timeline order, over seeds (#10851 B13b)", () => {
+  const Forecast = (g.sandbox || g.ctx).Forecast;
+  let pairs = 0;
+  for (const [from, to] of [["dry", "storm"], ["dry", "rain"], ["storm", "dry"], ["rain", "dry"]]) {
+    for (const dur of [20, 60, 240]) {
+      for (let seed = 0; seed < 200; seed++) {
+        const f = Forecast.compute({ arc: { from, to, dur, t: 0 }, raceT: 0, seed });
+        const ev = f ? f.events : [];
+        for (let i = 1; i < ev.length; i++, pairs++)
+          assert.ok(ev[i].in >= ev[i - 1].in, `${from}->${to} dur ${dur} seed ${seed}: ${ev[i - 1].kind} ${ev[i - 1].in}s, ${ev[i].kind} ${ev[i].in}s`);
+      }
+    }
+  }
+  assert.ok(pairs > 1000, "the sweep compared event pairs: " + pairs);
+});
