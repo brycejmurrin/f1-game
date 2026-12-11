@@ -2,14 +2,14 @@
  * verbatim out of tlx.js (#9718 m1, #7151). TLX.create hands the three methods back onto its backend object under the
  * same keys, so gfx callers do not change. No three.js at eval: TLX.create calls create() once the pool exists, so
  * this file loads before tlx.js (DEFERRED.three + DEFERRED_EDGES).
- * create({ THREE, renderer, pool, releaseTexSource, mobileTier, isMobile }): `renderer()` returns the live three renderer
+ * create({ THREE, renderer, pool, releaseTexSource, isMobile }): `renderer()` returns the live three renderer
  * (a `let` in TLX.create, so a getter); `pool` is the TLXTexPool instance (take / stat / isBitmap). */
 "use strict";
 
 const TLXTexHandle = (function () {
   function create(env) {
     const THREE = env.THREE, rendererOf = env.renderer, releaseTexSource = env.releaseTexSource;
-    const mobileTier = env.mobileTier, isMobile = env.isMobile;
+    const isMobile = env.isMobile;
     const takePooledTexture = env.pool.take, _texStat = env.pool.stat, _isBitmap = env.pool.isBitmap;
     return {
       createTexture(src, opts) {
@@ -58,11 +58,11 @@ const TLXTexHandle = (function () {
         t.onUpdate = releaseTexSource;
         t.needsUpdate = true;
         // Phones: LiveryTex paints AI atlases on ONE scratch canvas even at
-        // GRAPHICS HIGH (the player's atlas alone follows mobileTier).
+        // GRAPHICS HIGH (the player's atlas alone follows the memory tier).
         // (liverytex.js scratchAtlas) and GLX/WGX copy it inside createTexture.
         // three defers, so two atlas misses in one frame both uploaded the
         // second car's paint. Upload now, as GLX does, so the reuse is safe.
-        if (mobileTier || isMobile) { try { renderer.initTexture(t); } catch (_) { /* first draw uploads it */ } }
+        if (isMobile) { try { renderer.initTexture(t); } catch (_) { /* first draw uploads it */ } }
         return { __tlx: true, tex: t };
       },
       // Upload a createTexture() handle NOW instead of at the first frame that
@@ -107,7 +107,7 @@ const TLXTexHandle = (function () {
         t.__tlxPend = true;   // releaseTexSource clears it once three uploads (#10301 m1)
         // A spare re-filled before its first draw (draft spares park and refill unseen) would otherwise mint its GPU
         // texture on whatever later edit first draws it: garage-livery-churn's one late 1024x1280 (v 11, r187).
-        if (mobileTier || isMobile || !t.__tlxUp) { try { renderer.initTexture(t); } catch (_) { /* first draw uploads it */ } }
+        if (isMobile || !t.__tlxUp) { try { renderer.initTexture(t); } catch (_) { /* first draw uploads it */ } }
         return true;
       },
     };
