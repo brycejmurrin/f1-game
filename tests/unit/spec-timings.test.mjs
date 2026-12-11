@@ -477,6 +477,34 @@ test("the reporter records a run through the same merge, on the same key as juni
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("worker stdout and stderr reach the step log unchanged, so a ::warning line stays at column 0", async () => {
+  const { default: LiveReporter } = await import("../../tests/helpers/live-reporter.js");
+  const r = new LiveReporter();
+  const out = [];
+  const err = [];
+  const stdoutWrite = process.stdout.write;
+  const stderrWrite = process.stderr.write;
+  process.stdout.write = (chunk) => { out.push(chunk); return true; };
+  process.stderr.write = (chunk) => { err.push(chunk); return true; };
+  const warning = "::warning title=perf-frametime ungated::ADAPTER | CPU x4: no baseline entry; frame time NOT compared; bless this runner class (the existing CI bless job)\n";
+  try {
+    r.onStdOut(warning);
+    r.onStdOut(Buffer.from("second-line\n"));
+    r.onStdErr("err-line\n");
+    r.onStdOut("");
+    r.onStdErr(null);
+  } finally {
+    process.stdout.write = stdoutWrite;
+    process.stderr.write = stderrWrite;
+  }
+  assert.equal(out.length, 2);
+  assert.equal(String(out[0]), warning);
+  assert.equal(String(out[0]).slice(0, "::warning ".length), "::warning ");
+  assert.equal(String(out[1]), "second-line\n");
+  assert.equal(err.length, 1);
+  assert.equal(String(err[0]), "err-line\n");
+});
+
 test("without APEX_SPEC_TIMINGS the reporter writes nothing at all", async () => {
   const dir = tmpdir();
   const file = path.join(dir, "spec-timings.json");
