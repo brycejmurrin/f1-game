@@ -77,6 +77,7 @@
       explanation: 'A pedal with a SLIDE END INPUT starts counting from your first pixel of movement, and QUICK START makes those first pixels count the most. A SLIDE DEAD ZONE ignores a small thumb roll first. Where you land matters too: BRAKE and GAS share one column, so a long slide from a low landing ends on GAS.',
       success: solid && stays && light && s.wobble >= 6,
       feedback: !light ? 'Set the slide end to 30 % or less so you can still trail-brake lightly into the apex.'
+        : s.wobble < 6 ? 'Use at least 6 px thumb wobble for this check, or lower the wobble slider.'
         : !solid ? 'A ' + s.wobble + ' px wobble drops the brake to ' + fmt(wobbled) + '. Add a SLIDE DEAD ZONE at least as big as the wobble, or pick FINE START.'
           : !stays ? 'A full slide from this landing ends on GAS. Land higher, shorten SLIDE DISTANCE, or use a smaller dead zone.'
             : 'Full brake survives the wobble, and a full slide still ends on BRAKE.'

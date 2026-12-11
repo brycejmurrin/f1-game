@@ -95,14 +95,17 @@ const LearnSandbox = (() => {
         const num = Number(raw);
         if (!Number.isFinite(num)) return control.value;
         const clamped = Math.max(min, Math.min(max, num));
-        return min + Math.round((clamped - min) / step) * step;
+        const snapped = min + Math.round((clamped - min) / step) * step;
+        const decimals = Math.max(0, String(step).split(".")[1]?.length ?? 0);
+        return decimals ? Number(snapped.toFixed(decimals)) : snapped;
       }
       function setValue(value) {
         value = snapValue(value);
         state[control.id] = value;
         input.value = value;
         if (output) {
-          output.textContent = String(value) + (control.unit ? " " + control.unit : "");
+          const text = String(value);
+          output.textContent = text + (control.unit ? " " + control.unit : "");
           input.setAttribute("aria-valuetext", output.textContent);
         }
       }

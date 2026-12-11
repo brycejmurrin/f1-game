@@ -99,9 +99,9 @@
         <text x="424" y="183">Blisters · ${blisters ? 'present' : 'clear'}</text></g>`;
       let feedback = 'Both layers are in range. Move time to the end to check whether they stay there.';
       if (success) feedback = 'The tread and core both finish inside the illustrative working band.';
-      else if (surface > upper) feedback = 'The tread is too hot. Reduce sliding and compare the surface trace.';
-      else if (core > upper) feedback = 'The core is too hot. Reduce the sustained cornering workload.';
-      else if (core < lower || surface < lower) feedback = 'Advance time or raise the sustained workload. Watch how slowly the core responds.';
+      else if (!inBand(surface) && displayC(surface) > upper) feedback = 'The tread is too hot. Reduce sliding and compare the surface trace.';
+      else if (!inBand(core) && displayC(core) > upper) feedback = 'The core is too hot. Reduce the sustained cornering workload.';
+      else if (!inBand(core) || !inBand(surface)) feedback = 'Advance time or raise the sustained workload. Watch how slowly the core responds.';
       return {
         svg,
         metrics: [['Tread surface', `${surface.toFixed(1)} °C`], ['Tyre core', `${core.toFixed(1)} °C`], [`${otherTemp} °C track · tread`, `${other.surface.toFixed(1)} °C`], [`${otherTemp} °C track · core`, `${other.core.toFixed(1)} °C`]],
