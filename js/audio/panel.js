@@ -941,6 +941,7 @@ var AudioPanel = (() => {
 
     function init() {
       Log.info("audio", "AudioPanel.init sound=" + !!G.soundOn);
+      pushAudioSession();
       // Before setSound: it can start the engine, and the engine reads the tune
       // on its first frame. Restoring after would run one race's worth of
       // frames on the default voice and only correct on the next setEngine.

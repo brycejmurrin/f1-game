@@ -118,8 +118,8 @@ var GameAudioMix = (function () {
     function applyMusicDuck() {
       const on = radioDuckHolds.size > 0 || spotterDuckHold;
       const externalMusic = host.musicBackend && host.musicBackend();
-      if (!externalMusic) applySfxDuck(on);
-      else if (!on) applySfxDuck(false);
+      if (externalMusic) applySfxDuck(false);
+      else applySfxDuck(on);
       return host.soundtrackRadioDuck(on);
     }
     function setRadioDuck(on, src) {

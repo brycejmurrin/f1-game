@@ -364,6 +364,10 @@ var GameAudio = (function () {
      a reload. */
   let sessionType = "playback";
   function applySessionType() {
+    if (typeof AudioSessionPolicy !== "undefined" && AudioSessionPolicy.getMixWithOtherApps
+        && AudioSessionPolicy.getMixWithOtherApps()) {
+      sessionType = "ambient";
+    }
     try {
       if (typeof navigator !== "undefined" && navigator.audioSession) {
         navigator.audioSession.type = sessionType;
