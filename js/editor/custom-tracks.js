@@ -129,7 +129,7 @@ const CustomTracks = (function () {
     // Full-lap window: applyHwZones / TrackSpace treat 0→1 as the whole road.
     // frac() maps 1→0 (closed loop), which collapsed that to a zero-width notch
     // at the start — a share/import of {s0:0,s1:1} silently did almost nothing.
-    if ((s0 === 0 && s1 === 1) || (s0 === 1 && s1 === 0) || (s0 === 0 && s1 >= HWZ_FULL_END)) {
+    if ((s0 === 1 && s1 === 0) || (s0 === 0 && s1 >= HWZ_FULL_END && s1 <= 1)) {
       return { s0: 0, s1: 1, hw: dm(hw), ease: mil(num(z.ease, 0.005, 0.2, 0.025)) };
     }
     s0 = frac(s0); s1 = frac(s1);

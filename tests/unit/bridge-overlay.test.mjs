@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-import { pick, boxes, overlaySvg, newestReply, parseArgs, main } from "../../tools/bridge/overlay.mjs";
+import { pick, boxes, overlaySvg, newestReply, parseArgs, main, safeOut, OUT_ROOTS } from "../../tools/bridge/overlay.mjs";
 
 const DOM = { screen: "pause", root: "pausemenu", viewport: [852, 393], count: 3, nodes: [
   { tag: "button", x: 10, y: 20, w: 100, h: 18, id: "pm-audio", control: true, text: "MUSIC & SOUND" },
@@ -72,4 +72,29 @@ test("main writes the SVG from files and prints its path", async () => {
     const err = console.error; console.error = () => {};
     try { assert.equal(await main(["--dom", s, "--out", out]), 1, "a snap is not a dom reply"); } finally { console.error = err; }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("main refuses an --out outside artifacts/ or scratch/ and an unparseable --dom file: exit 2, nothing written (#10976)", async () => {
+  const dir = mkTmpDir("overlay-");
+  const err = console.error, said = [];
+  console.error = (x) => { said.push(String(x)); };
+  const count = (head) => said.filter((l) => l.startsWith(head)).length;
+  try {
+    const d = path.join(dir, "dom.json"), bad = path.join(dir, "bad.json");
+    fs.writeFileSync(d, JSON.stringify(DOM));
+    fs.writeFileSync(bad, "{not json");
+    const outside = path.join("/var/tmp", `apex-overlay-${process.pid}.svg`); // a system temp path, outside the roots
+    for (const o of [outside, "/etc/apex-overlay.svg", path.join(dir, "..", "..", "..", "escape.svg")]) {
+      assert.equal(await main(["--dom", d, "--out", o]), 2, o);
+      assert.equal(fs.existsSync(o), false, `${o} not written`);
+    }
+    assert.equal(count("--out must be under "), 3, "one refusal per bad --out");
+    const out = path.join(dir, "o.svg");
+    assert.equal(await main(["--dom", bad, "--out", out]), 2, "unparseable --dom");
+    assert.equal(await main(["--dom", d, "--snap", bad, "--out", out]), 2, "unparseable --snap");
+    assert.equal(fs.existsSync(out), false, "nothing written");
+    assert.deepEqual([count("cannot read the --dom file: "), count("cannot read the --snap file: ")], [1, 1]);
+    assert.equal(safeOut(path.join(OUT_ROOTS[1], "x.svg")), path.join(OUT_ROOTS[1], "x.svg"), "scratch/ is allowed");
+    assert.equal(safeOut(OUT_ROOTS[0] + "-evil/x.svg"), null, "a sibling with the root as prefix is not inside it");
+  } finally { console.error = err; fs.rmSync(dir, { recursive: true, force: true }); }
 });

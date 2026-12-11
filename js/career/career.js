@@ -524,7 +524,8 @@ function start(opts) {
   // Save ordinary departing careers; protected originals must remain untouched.
   if (career && !calendarProtection && (flavour !== slotFlavour || target !== slotIdx)) {
     save(o.newSlotOnly ? { requireDurable: true } : undefined);
-    if (o.newSlotOnly && !saveKept() && !careerConflict && !unsupportedSlot(slotFlavour, slotIdx)) return null;
+    // An ended save is refused by design, not lost (G244).
+    if (o.newSlotOnly && !saveKept() && !careerConflict && !isEnded() && !unsupportedSlot(slotFlavour, slotIdx)) return null;
   }
   const left = { career, flavour: slotFlavour, idx: slotIdx, protection: calendarProtection, revision: careerRevision, conflict: careerConflict };
   calendarProtection = null;
@@ -1114,31 +1115,38 @@ function sponsorLabel(sp) {
   return f ? f(sp.value, sp.window) : "";
 }
 
+function sponsorKind(year, idx) {
+  return SPONSOR_KINDS[Math.min(Math.floor(rnd(year, "spon", idx) * SPONSOR_KINDS.length), SPONSOR_KINDS.length - 1)];
+}
 // Which window a round falls in (they tile the season from round 0) and its original kind.
 function sponsorSlot(round) {
   let start = 0, idx = 0, kind = null;
   while (start <= round) {
-    const i = Math.floor(rnd(career.year, "spon", idx) * SPONSOR_KINDS.length);
-    kind = SPONSOR_KINDS[Math.min(i, SPONSOR_KINDS.length - 1)];
+    kind = sponsorKind(career.year, idx);
     if (start + kind.window > round) break;
     start += kind.window;
     idx++;
   }
   return { start, idx, kind };
 }
+// The slot is tiled by the primary kind, then cut at the finale. A pick can
+// shorten it to the kind actually running (double's 6 → clean's 4) and never
+// extends it. Scan, ask, settlement and adoption all use that length.
+function sponsorCut(c, start, idx, kind) {
+  const rounds = calendarOf(c).length;   // 0: no calendar known, leave the window whole
+  const slot = rounds > 0 ? Math.max(1, Math.min(kind.window, rounds - start)) : kind.window;
+  const selected = c.sponsorPicks && c.sponsorPicks[c.year + ":" + idx];
+  if (selected === 1) kind = SPONSOR_KINDS[(SPONSOR_KINDS.indexOf(kind) + 1) % SPONSOR_KINDS.length];
+  return { kind, selected, window: Math.min(slot, kind.window) };
+}
 function sponsorAt(round) {
   if (!career || career.flavour !== "myteam") return null;
   const team = teamOf(career.team) || { tier: 2 };
   let { start, idx, kind } = sponsorSlot(round);
   if (!kind) return null;
-  // The slot is tiled by the primary kind, then cut at the finale. A pick can
-  // shorten it to the kind actually running (double's 6 → clean's 4) and never
-  // extends it. Scan, ask and settlement all use that length.
-  const rounds = calendarOf(career).length;   // 0: no calendar known, leave the window whole
-  const slot = rounds > 0 ? Math.max(1, Math.min(kind.window, rounds - start)) : kind.window;
-  const selected = career.sponsorPicks && career.sponsorPicks[career.year + ":" + idx];
-  if (selected === 1) kind = SPONSOR_KINDS[(SPONSOR_KINDS.indexOf(kind) + 1) % SPONSOR_KINDS.length];
-  const window = Math.min(slot, kind.window);
+  const cut = sponsorCut(career, start, idx, kind);
+  const { selected, window } = cut;
+  kind = cut.kind;
   const part = window / kind.window;
   const full = kind.value(team);
   const scaled = part < 1 && kind.type !== "clean" ? Math.max(1, Math.ceil(full * part)) : full;
@@ -1359,8 +1367,8 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
 // rejected save restores the whole career in place (including economy/sponsors)
 // so a foreign write cannot leave phantom points or prize money in this tab.
 function scoreRound(order, player, fastestId, run) {   // run: RaceControl.shortRun
-  if (!inCareer() || !player || blocked() ||
-      stale()) {
+  if (!inCareer() || !player) return null;   // no conflict (G245)
+  if (blocked() || stale()) {
     careerConflict = true;
     lastSave = { ok: false, durable: false, reason: "conflict" };
     return null;
@@ -1918,14 +1926,14 @@ function adoptCalendar(c, explicit) {
   }
   if (!Array.isArray(ids) || !ids.length || ids.length > CAL_MAX ||
       ids.some((id) => typeof id !== "string") || new Set(ids).size !== ids.length) {
-    if (explicit) { if (typeof CareerPlanning !== "undefined") CareerPlanning.remapWeekend(c, s.round, 0); s.round = 0; s.pts = {}; s.teamPts = {}; s.roundPts = {}; s.finishes = {}; c.results = []; }
+    if (explicit) { if (typeof CareerPlanning !== "undefined") CareerPlanning.remapWeekend(c, s.round, 0); s.round = 0; s.pts = {}; s.teamPts = {}; s.roundPts = {}; s.finishes = {}; c.results = []; c.paidSponsors = []; }
     stampCalendar(s, c.calSet);
     return c;
   }
   const known = new Set((Tracks.LIST || []).map((t) => t && t.id));
   if (!known.size || ids.every((id) => known.has(id))) return c;
   const keep = ids.filter((id) => known.has(id));
-  if (!keep.length) { if (typeof CareerPlanning !== "undefined") CareerPlanning.remapWeekend(c, s.round, 0); s.round = 0; s.pts = {}; s.teamPts = {}; s.roundPts = {}; s.finishes = {}; c.results = []; stampCalendar(s, c.calSet); return c; }
+  if (!keep.length) { if (typeof CareerPlanning !== "undefined") CareerPlanning.remapWeekend(c, s.round, 0); s.round = 0; s.pts = {}; s.teamPts = {}; s.roundPts = {}; s.finishes = {}; c.results = []; c.paidSponsors = []; stampCalendar(s, c.calSet); return c; }
   const done = Number.isInteger(s.round) ? Math.min(Math.max(s.round, 0), ids.length) : 0;
   const to = [];                       // old round -> new round, or -1 (dropped)
   let n = 0;
@@ -1956,7 +1964,20 @@ function adoptCalendar(c, explicit) {
   }
   if (typeof CareerPlanning !== "undefined") CareerPlanning.remapWeekend(c, done, s.round);
   else { c.objPick = null; delete s.startedRound; }
+  keepClosedSponsors(c);
   return c;
+}
+// A window open again on the adopted calendar is unpaid (G247).
+function keepClosedSponsors(c) {
+  if (!Array.isArray(c.paidSponsors) || !c.paidSponsors.length) return;
+  const round = Number.isInteger(c.season.round) ? c.season.round : 0;
+  const closed = new Set();
+  for (let start = 0, idx = 0; start < round; idx++) {
+    const kind = sponsorKind(c.year, idx);
+    if (start + sponsorCut(c, start, idx, kind).window <= round) closed.add(idx);
+    start += kind.window;
+  }
+  c.paidSponsors = c.paidSponsors.filter((idx) => closed.has(idx));
 }
 
 function planning() {

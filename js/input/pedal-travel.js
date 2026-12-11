@@ -95,7 +95,8 @@ const PedalTravel = (function () {
     }
     if (profile.press === "progressive") {
       if (!profile.direction) advancePx = Math.max(0, advancePx);
-      const span = advancePx < 0 ? start : 1 - start;
+      // Unwind from resting: a timed hold lifts it above start (#11002).
+      const span = advancePx < 0 ? resting : 1 - start;
       return Math.max(0, Math.min(1, resting + span * slideFraction(advancePx, profile)));
     }
     return Math.max(Math.min(start, resting, MIN), resting - slideFraction(Math.max(0, advancePx - DEAD_PX), profile));

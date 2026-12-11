@@ -232,6 +232,22 @@ test("Ghost.timeAt(s) inverse lookup with bounds protection", () => {
   assert.equal(Ghost.timeAt(9999), 4.5);
 });
 
+test("Ghost.at(NaN) / timeAt(NaN) return null and leave the pooled atOut untouched (#10995 G230)", () => {
+  const { Ghost } = createHarness();
+  Ghost.setTrack("spa");
+  Ghost.startLap();
+  for (let i = 0; i < 10; i++) Ghost.record(i * 0.5, i * 50, (i % 2) * 0.5);
+  Ghost.finishLap(5.0);
+  const pooled = Ghost.at(1.25);
+  const before = { s: pooled.s, x: pooled.x, done: pooled.done };
+  assert.ok(Number.isFinite(before.s));
+  for (const bad of [NaN, undefined, Infinity, -Infinity]) {
+    assert.equal(Ghost.at(bad), null, `at(${bad})`);
+    assert.equal(Ghost.timeAt(bad), null, `timeAt(${bad})`);
+  }
+  assert.deepEqual({ s: pooled.s, x: pooled.x, done: pooled.done }, before, "atOut keeps its last finite sample");
+});
+
 // #7923 row 7. One segment of length `span`, queried at its midpoint. valid() needs
 // MIN_SAMPLES, so the earlier samples sit on s = 0 and the last pair is the segment.
 // Recorded on tip 5f486952: 0.05 and 0.1 hold the earlier time; 0.2 blends.

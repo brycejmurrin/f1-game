@@ -321,6 +321,10 @@ test("sanitize keeps a full-lap hw zone as 0→1 (frac must not collapse it to a
   assert.deepEqual(plain(full.hwZones[0]), { s0: 0, s1: 1, hw: 5, ease: 0.01 });
   // Zero-width after the lattice is dropped, not stored as a start-line notch.
   assert.equal(C.sanitize(design({ hwZones: [{ s0: 0.4, s1: 0.4, hw: 5 }] })).hwZones, null);
+  // #11028 G428: s1 past 1 from imported JSON wraps (frac) to a short window, never a full-lap narrowing.
+  const over = C.sanitize(design({ hwZones: [{ s0: 0, s1: 1.25, hw: 5 }] })).hwZones;
+  assert.equal(over.length, 1);
+  assert.ok(Math.abs(over[0].s0) < 1e-12 && Math.abs(over[0].s1 - 0.25) < 1e-4, "s1 1.25 → 0.25: " + JSON.stringify(over[0]));
   // Built road is narrowed for the whole lap (TrackDef.applyHwZones 0→1 contract).
   C.upsert(full);
   const def = Tracks.LIST.find((t) => t.id === full.id);

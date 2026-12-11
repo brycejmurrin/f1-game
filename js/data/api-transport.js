@@ -201,24 +201,29 @@ const F1Transport = (function () {
       return null;
     }
 
-    function writeMemory(url, data, at) {
+    // exp (optional) caps freshness whatever TTL a later reader asks for.
+    function cacheEntry(data, exp) {
+      return exp == null ? { t: effects.now(), data } : { t: effects.now(), data, e: exp };
+    }
+
+    function writeMemory(url, data, exp) {
       memCache.delete(url);
-      memCache.set(url, { t: at == null ? effects.now() : at, data });
+      memCache.set(url, cacheEntry(data, exp));
       while (memCache.size > MEM_MAX) memCache.delete(memCache.keys().next().value);
       try { effects.remove(CACHE_PREFIX + url); } catch (e) { /* no storage */ }
     }
 
-    function writeCache(url, data, memoryOnly, at) {
+    function writeCache(url, data, memoryOnly, exp) {
       // Known bulk histories never need a temporary full JSON string merely to
       // discover that they exceed the disk budget. Keep normal cache semantics.
-      if (memoryOnly) { writeMemory(url, data, at); return; }
+      if (memoryOnly) { writeMemory(url, data, exp); return; }
       const key = CACHE_PREFIX + url;
-      const payload = JSON.stringify({ t: at == null ? effects.now() : at, data });
+      const payload = JSON.stringify(cacheEntry(data, exp));
       // A multi-MB body (/position, car_data) would take the origin's whole
       // localStorage quota from the game's own saves: keep it in memory only,
       // and drop an older small disk copy so it cannot stand in as the stale fallback.
       if (payload.length > CACHE_MAX_CHARS) {
-        writeMemory(url, data, at);
+        writeMemory(url, data, exp);
         return;
       }
       memCache.delete(url);
@@ -386,7 +391,8 @@ const F1Transport = (function () {
       // age < 0 is an entry stamped by a clock that has since been stepped back:
       // it would read as fresh for as long as the skew lasts, so refetch instead.
       const age = hit ? effects.now() - hit.t : 0;
-      if (ttl > 0 && hit && age >= 0 && age < ttl) return Promise.resolve(hit.data);
+      const capped = hit && typeof hit.e === "number" && effects.now() >= hit.e;
+      if (ttl > 0 && hit && age >= 0 && age < ttl && !capped) return Promise.resolve(hit.data);
       // The queue paces network hits; it must not turn two callers for the same
       // resource into two sequential hits. Cache policy is part of the key so a
       // live delta request never inherits stale fallback from a cached request.
@@ -455,11 +461,12 @@ const F1Transport = (function () {
       const job = attempt(0)
         .then(function (json) {
           if (myGen !== netGen) throw cancelledError(url);
-          // An empty session-scoped array is OpenF1's "no results yet" (HTTP 404). Keep it for at
-          // most EMPTY_TTL_MS: backdate the stamp so a long (frozen-session) TTL
-          // cannot serve [] for a week, while a short TTL still holds it.
+          // An empty session-scoped array is OpenF1's "no results yet" (HTTP 404). It stays
+          // fresh for at most min(ttl, EMPTY_TTL_MS) whatever TTL a LATER read asks for:
+          // a ttl-0 or short-TTL write read back under a week-long frozen TTL served []
+          // for a week (G271). It still stands in as the stale fallback.
           const empty = json && typeof json === "object" && json.length === 0 && /[?&]session_key=/.test(url);   // session-scoped only: a meeting's empty list stays frozen
-          if (cache) writeCache(url, json, cachePolicy === "memory", empty && ttl > EMPTY_TTL_MS ? effects.now() - (ttl - EMPTY_TTL_MS) : null);
+          if (cache) writeCache(url, json, cachePolicy === "memory", empty ? effects.now() + Math.max(0, Math.min(ttl, EMPTY_TTL_MS)) : null);
           if (!quiet) effects.info("fetch " + name + " ok");
           return json;
         })

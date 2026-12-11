@@ -1,0 +1,1 @@
+Fixed: a full reverse slide after a timed pedal hold now lifts the pedal to zero, a wheel's throttle pedal axis can switch GAS TOGGLE on and off, Ctrl+P, Cmd+P and Alt+P no longer pause the race, and controller rumble stops when the window loses focus.

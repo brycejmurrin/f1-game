@@ -361,7 +361,7 @@ test("T12: attach remembers the last endpoint; common parameter aliases are acce
   c2.reply = async () => ({ scriptSource: Array.from({ length: 20 }, (_, i) => "line" + (i + 1)).join("\n") });
   const src = (await callTool(s, "debugger_source", { url: frame.url, startLine: 3, endLine: 5 })).structuredContent;
   assert.equal(src.source, "3: line3\n4: line4\n5: line5");
-  assert.match((await callTool(s, "debugger_source", {})).structuredContent.error, /needs scriptId, or url/);
+  assert.match((await callTool(s, "debugger_source", {})).structuredContent.error, /Missing argument/);
 });
 test("#9855: source lookup preserves exact URL identity and requires unique shorthand", async t => {
   const { s, c } = await attached();

@@ -382,3 +382,39 @@ test("makeCars: AI catalog pace stays on the tier ladder after any number of win
     makeCars();var w=cars.find(c=>c.driverId==='williams:0');`);
   assert.equal(run("w.tierV"),run("TIER_V[wl.tier]*DriverRatings.ladderPace(1e9,wl.tier,TIER_V)"));
 });
+
+test("#10998 G246: scrubFitted never restores an owned part past the team cap", () => {
+  const { CareerAiDev, Teams, Parts, Regulations, Career } = boot();
+  let checked = 0, capped = 0;
+  for (const era of Regulations.ERAS) {
+    const banned = Regulations.bannedIds(era.id);
+    for (const team of Teams.LIST.filter((t) => Teams.isReal(t))) {
+      const factory = Parts.getFactorySetup(team);
+      for (const cat of Parts.CATALOG) {
+        const ban = cat.options.find((o) => banned.has(o.id) && o.id !== factory[cat.id]);
+        if (!ban) continue;
+        // The team owns every option in the category; a ban forces a scrub of this category.
+        Career.setCap(0);   // teamCap falls to the works build's cost
+        const cap = CareerAiDev.teamCap(team, {});
+        const owned = Object.values(factory).concat(cat.options.map((o) => Parts.ownId(o)));
+        const career = { aiParts: { [team.id]: { owned, fitted: Object.assign({}, factory, { [cat.id]: ban.id }) } } };
+        Parts.setLegality(Regulations.legalityFor(era.id), era.id);
+        CareerAiDev.scrubFitted(career);
+        Parts.setLegality(null, "");
+        const fitted = career.aiParts[team.id].fitted;
+        if (fitted[cat.id] === ban.id) continue;   // nothing affordable beat it
+        checked++;
+        Parts.setLegality(Regulations.legalityFor(era.id), era.id);
+        const cost = Parts.getCost(fitted, team);
+        const pricier = cat.options.some((o) => o.id !== ban.id && Parts.isOptionAvailable(o, team) &&
+          Parts.getCost(Object.assign({}, fitted, { [cat.id]: o.id }), team) > cap);
+        Parts.setLegality(null, "");
+        if (pricier) capped++;
+        assert.ok(cost <= cap, `${era.id} ${team.id} ${cat.id}: fitted cost ${cost} over cap ${cap}`);
+      }
+    }
+  }
+  Career.setCap(2105);
+  assert.ok(checked > 0, "some scrub replaced a banned part");
+  assert.ok(capped > 0, "some scrub had an owned legal part above the cap to refuse");
+});

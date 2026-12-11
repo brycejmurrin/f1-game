@@ -39,12 +39,12 @@ const StrategyWire = (function () {
       return d;
     }
     function applyStrategy(c, d) {
-      if (!c || !d || d.version !== STRATEGY_VERSION || d.physics !== modelRevision() || !d.fields) return false;
+      if (!c || !d || d.version !== STRATEGY_VERSION || d.physics !== modelRevision() || !M4.isObj(d.fields)) return false;
       const W = rows(), tyre = W.tyre(d.tyre), next = W.tyre(d.pitNext);
       const log = d.tyreLog === undefined ? null : Array.isArray(d.tyreLog) && d.tyreLog.length <= W.STINT_MAX ? W.log(d.tyreLog) : null;
       // Extensions are optional for older v1 senders, and validate BEFORE any
       // mutation. Never merge stale pending sets/history into a newer full state.
-      if ((d.pitFitted !== undefined && typeof d.pitFitted !== "boolean") || (d.pitNext !== undefined && d.pitNext !== null && !next)
+      if ((d.tyre != null && !tyre) || (d.pitFitted !== undefined && typeof d.pitFitted !== "boolean") || (d.pitNext !== undefined && d.pitNext !== null && !next)
           || (d.tyreLog !== undefined && !log) || (d.tyreClass !== undefined && d.tyreClass !== null && !W.tyreClass(d.tyreClass))
           || (d.compoundShortAtFinish !== undefined && d.compoundShortAtFinish !== null && typeof d.compoundShortAtFinish !== "boolean")
           || (d.tyrePhysicalOffset !== undefined && d.tyrePhysicalOffset !== null && !validOffset(d.tyrePhysicalOffset))) return false;

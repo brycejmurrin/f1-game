@@ -209,6 +209,14 @@ test("hostile numbers: Infinity, NaN-making and huge values are refused or clamp
   }
   const left = frame("left", '{"wire":"2","why":{"x":1},"evicted":"yes"}')[0].d;
   assert.deepEqual({ ...left }, {}, "LEFT drops a string wire, an object why and a non-true evicted");
+  // G226 (#10994): a wire id is an integer 0..255, and JSON 1e999 (Infinity) is no scalar.
+  for (const bad of ["1.5", "-1", "256", "1e999"]) {
+    assert.equal(frame("left", `{"wire":${bad}}`)[0].d.wire, undefined, "LEFT drops wire " + bad);
+  }
+  assert.equal(frame("left", '{"wire":3}')[0].d.wire, 3, "an in-range integer wire survives");
+  assert.equal(frame("quali", '{"driverId":1e999,"t":80}').length, 0, "an Infinity driverId is no scalar");
+  assert.equal(frame("quali", '{"driverId":-1e999,"t":80}').length, 0, "nor -Infinity");
+  assert.deepEqual(Object.keys(frame("lap", '{"lap":1e999}')[0].d), [], "LAP drops an Infinity scalar");
   assert.equal(frame("result", '[{"d":"a:0","t":1},"junk"]').length, 0, "a RESULT row that is not an object refuses the sheet");
   assert.equal(frame("result", JSON.stringify(Array.from({ length: 65 }, () => ({ d: "x" })))).length, 0, "RESULT bounded to 64 rows");
   assert.equal(frame("model", '"rev"').length, 0, "MODEL must be an object");

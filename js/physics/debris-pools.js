@@ -234,10 +234,10 @@ function promoteBarrier(c, side, sev) {
   if (_panels.length >= PANEL_CAP) return 0;
   const room = PANEL_CAP - _panels.length;
   const n = Math.max(1, Math.min(room, 2 + Math.floor((sev || 0) * 0.12)));
-  const s0 = c.s;
+  const s0 = _wrapTrackS(track, c.s);
   let made = 0;
   for (let i = 0; i < n; i++) {
-    const so = s0 + (i - (n - 1) / 2) * (PANEL_LEN * 2.1);   // spaced along the wall line
+    const so = _wrapTrackS(track, s0 + (i - (n - 1) / 2) * (PANEL_LEN * 2.1));   // spaced along the wall line
     if (_panelNear(so, side)) continue;   // a second hit here reuses the live panel (#10144 m2)
     Tracks.sample(track, so, _smp);
     const rl = Math.hypot(_smp.r[0], _smp.r[2]) || 1;
@@ -271,11 +271,30 @@ function promoteBarrier(c, side, sev) {
   return made;
 }
 
+// Arc metres s on a loop; L <= 0 leaves s unchanged (tests / missing total).
+function _wrapTrackS(track, s) {
+  const L = track && track.total;
+  if (!(L > 0)) return s;
+  let v = s % L;
+  if (v < 0) v += L;
+  return v < L ? v : 0;
+}
+
+// Shortest arc distance between two s values on a lap of length L.
+function _arcDist(a, b, L) {
+  if (!(L > 0)) return Math.abs(a - b);
+  let d = Math.abs(a - b) % L;
+  return Math.min(d, L - d);
+}
+
 // A live, still-jointed panel on this side already stands within PANEL_LEN*2 of so.
 function _panelNear(so, side) {
+  const track = G.track;
+  const L = track && track.total;
+  const sow = _wrapTrackS(track, so);
   for (let i = 0; i < _panels.length; i++) {
     const p = _panels[i];
-    if (p.live && !p.broken && p.side === side && Math.abs(p.s - so) < PANEL_LEN * 2) return true;
+    if (p.live && !p.broken && p.side === side && _arcDist(p.s, sow, L) < PANEL_LEN * 2) return true;
   }
   return false;
 }

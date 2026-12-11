@@ -1065,6 +1065,27 @@ test("classify(): on equal laps a flag-taker ranks above a retiree (RW9)", () =>
   assert.deepEqual(Array.from(order, (c) => c.id), ["A", "R", "D", "B", "C"], "B (flag-taker) now ahead of retiree C on the same laps");
 });
 
+test("classify(): among the unclassified, a lapped flag-taker ranks ahead of a retiree on equal laps (#10995 G228)", () => {
+  const RC = load(null);
+  const mk = (id, lap, o = {}) => Object.assign({ id, lap, prog: lap * 1000 }, o);
+  // Winner completes 19; the cut is 17. L (flag-taker) and R (retired, more distance) sit at lapsAt 10, both NC.
+  const W = mk("W", 20, { finished: true });
+  const L = mk("L", 10, { finished: true, prog: 9000 });
+  const R = mk("R", 10, { retired: true, prog: 9900 });
+  const S = mk("S", 9, { retired: true, prog: 8900 });
+  const order = RC.classify([W, R, L, S], [W, L], [], [R, S]);
+  assert.equal(L.classified, false);
+  assert.equal(R.classified, false);
+  assert.deepEqual(Array.from(order, (c) => c.id), ["W", "L", "R", "S"], "the flag-taker L stays ahead of retiree R despite R's distance");
+});
+
+test("shortRun(): a car disqualified while still running is not the leader (#10995 G229)", () => {
+  const RC = load(null);
+  const dsq = { id: "dsq", lap: 15, prog: 14500, dsq: "technical" };
+  const lead = { id: "lead", lap: 11, prog: 10500 }, back = { id: "back", lap: 9, prog: 8500 };
+  assert.deepEqual({ ...RC.shortRun([dsq, lead, back], 20) }, { laps: 10, of: 20 }, "the running DSQ car's 14 laps do not count");
+});
+
 test("all-DNF classification uses the retired leader's completed distance, excluding DSQ references", () => {
   const RC = load(null);
   const make = (id, lap, extra = {}) => ({ id, lap, prog: (lap - 1) * 1000 + 100, retired: true, ...extra });

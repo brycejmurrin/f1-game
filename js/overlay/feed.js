@@ -103,7 +103,7 @@ const OverlayFeed = (function () {
   // for a missing / NaN intervalS (brief rows with no prog, or a NaN field).
   function fromProg(aheadProg, behindProg, speed) {
     if (!Number.isFinite(aheadProg) || !Number.isFinite(behindProg)) return null;
-    return +((aheadProg - behindProg) / speed).toFixed(3);
+    return +Math.max(0, (aheadProg - behindProg) / speed).toFixed(3);
   }
   function rowsFrom(ranked) {
     const rows = [], lead = ranked && ranked[0];

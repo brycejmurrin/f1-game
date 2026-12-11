@@ -17,7 +17,8 @@ const DataRealRaceScript = (function () {
   function offsetHours(gmt) {
     const off = String(gmt || "00:00:00").split(":");
     const sign = off[0].trim().startsWith("-") ? -1 : 1;
-    return sign * (Math.abs(+off[0]) + (+off[1] || 0) / 60);
+    const h = sign * (Math.abs(+off[0]) + (+off[1] || 0) / 60);
+    return Number.isFinite(h) ? h : 0;   // "UTC" or junk: NaN made localDay throw and todFor read "night" (G275)
   }
 
   /** The session's LOCAL calendar day (date_start + gmt_offset) as YYYY-MM-DD, or null. */
@@ -120,8 +121,9 @@ const DataRealRaceScript = (function () {
     for (const p of arr(positions)) {
       const n = num(p && p.driver_number), pos = num(p && p.position);
       if (n == null || pos == null) continue;
-      const d = String(p.date || "");
-      if (!(n in first) || d < first[n].date) first[n] = { date: d, pos };
+      // Parsed, not string order: "" sorted first, and ".5Z"/"+00:00" misordered (G276).
+      const t = Date.parse(p.date);
+      if (!(n in first) || (Number.isFinite(t) && !(first[n].t <= t))) first[n] = { t, pos };
     }
     const out = {};
     for (const n in first) out[n] = first[n].pos;

@@ -131,6 +131,12 @@ test("m5: malformed extensions are refused before any mutation", () => {
     (d) => { d.tyrePhysicalOffset = NaN; },
     (d) => { d.version = 2; },
     (d) => { delete d.fields; },
+    // G223 (#10994): a truthy non-object fields and an invalid non-null tyre are
+    // refused up front, not half-applied (pit state with no fields, tread fallback).
+    (d) => { d.fields = 1; },
+    (d) => { d.fields = "x"; },
+    (d) => { d.tyre = { id: 5 }; },
+    (d) => { d.tyre = "soft"; },
   ];
   bad.forEach((mutate, i) => {
     const d = base();
