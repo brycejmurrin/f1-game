@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-10 — PR #<n> (cursor/surface-grade-jump-8d3c15): sign-flip blend searches a bounded extra radius so the road-edge grade holds 0.05 (#10881)
+
+`(tree) eagerCodeBytes` 4061573 → **4062251** (+678). The sign-flip blend in `js/track/core/surface.js` starts from `|a-b|` and searches up to 24 more nodes, keeping the radius whose seam holds the 5% edge-grade cap. Inside the 5000 B absorb.
+Fragment: `ratchets.d/cursor--surface-grade-jump-8d3c15.json`.
+
 ## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)
 
 `(tree) typeofGuards` 2290 → **2291** (+1). `js/race/ceremony.js` `podiumCount` now reads `Career.scored`; Career is the lazy career bundle (no boot stub, every consumer typeof-guarded), so a quick race can reach the podium fallback before it lands, and no existing guard in ceremony.js covers Career.

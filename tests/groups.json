@@ -1620,6 +1620,7 @@
     "tests/unit/subagent-contract-hook.test.mjs",
     "// #6509 closeLayers / wearMask: desktop ULTRA+ only (phones never), the Monza surfaceDetail flag, the TrackLine.wearMask strip.",
     "tests/unit/surface-detail-6509.test.mjs",
+    "tests/unit/surface-grade-jump-10881.test.mjs",
     "tests/unit/surface-id-parity.test.mjs",
     "// APEX_SURVEY_HUD=1: flag parse (query|hash|localStorage) + HUD-visible stub without race warm. Pure, ~0.1 s.",
     "tests/unit/survey-hud.test.mjs",
