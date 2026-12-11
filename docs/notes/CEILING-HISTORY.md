@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-11 — PR #<n> (cursor/loopback-event-cap-d5c336): loopback EVENT_OUT_CAP mirrors rtc wire (#11022)
+
+`(tree) typeofGuards` 2297 → **2298** (+1). Deliberate raise past the absorb: loopback reads `NetRtc.EVENT_*` wire tables at send time (`typeof NetRtc`).
+Fragment: `ratchets.d/cursor--loopback-event-cap-d5c336.json`.
+
 ## 2026-12-10 — cursor/hud-btn160-gearbox-speed-32ca: chase gearbox and speed clear at button 160 (#10854)
 
 `(tree) eagerCodeBytes` 4059094 → **4062341** (+3247). Deliberate raise past the absorb: the chase fit slides the in-flow gearbox off the fixed speed tile, and when the steer dock stops that slide it nudges the speed the rest of the way. A bail drops that nudge, and the gear slide divides by the published bottom-band zoom. The single delta is inside the 5000 B absorb; the tree was already past the base absorb, so the entry is required.

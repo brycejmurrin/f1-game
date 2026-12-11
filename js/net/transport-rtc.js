@@ -2,6 +2,15 @@
 "use strict";
 
 const NetRtc = (function () {
+  // Shared with transport-loopback.js so test wire and rtc wire agree on caps.
+  const EVENT_CRITICAL = Object.freeze({
+    go: 1, qgo: 1, start: 1, result: 1, bye: 1,
+    armed: 1, left: 1, caution: 1, model: 1,
+    quali: 1, qabort: 1, lap: 1, settings: 1, hello: 1, ready: 1,
+  });
+  const EVENT_OUT_CAP = 256;
+  const EVENT_TERMINAL = Object.freeze({ bye: 1, go: 1, qgo: 1, start: 1, result: 1 });
+
   // deps is NetTransport's half of the seam: its channel names, STATUS table,
   // endpoint factory and the NetIce closures of THAT transport evaluation (the
   // unit harness reloads transport.js to drop a memoised TURN fetch), so this
@@ -65,12 +74,7 @@ const NetRtc = (function () {
     // live preview) may be dropped. QUALI is the whole grid ("a wrong grid for the
     // whole race" when lost), LAP carries fin/retired, SETTINGS/HELLO/READY are
     // sent once per change and never repeated. All are a handful per session, so
-    // the queue stays small.
-    const EVENT_CRITICAL = {
-      go: 1, qgo: 1, start: 1, result: 1, bye: 1,
-      armed: 1, left: 1, caution: 1, model: 1,
-      quali: 1, qabort: 1, lap: 1, settings: 1, hello: 1, ready: 1,
-    };
+    // the queue stays small. Table is module-level EVENT_CRITICAL (loopback shares it).
     let inbox = [];
     // pump()'s other buffer: it swaps with inbox, so a frame with mail
     // allocates no batch copy. null while a pump walks it (see ep.pump).
@@ -83,10 +87,8 @@ const NetRtc = (function () {
     // Bound the critical backlog: under sustained pressure (a peer whose SCTP
     // buffer never drains) an unbounded push retained every GO/LAP/BYE forever.
     // Cap matches the inbound EVENT inbox; terminal race-flow types may displace
-    // the oldest queued critical so a late BYE/GO still leaves.
-    const EVENT_OUT_CAP = 256;
+    // the oldest queued critical so a late BYE/GO still leaves (module-level caps).
     const CLOSE_LINGER_MS = 500, CLOSE_POLL_MS = 25;   // shutdown("local"): let a BYE leave before pc.close()
-    const EVENT_TERMINAL = { bye: 1, go: 1, qgo: 1, start: 1, result: 1 };
     let eventOut = [];   // critical EVENT payloads waiting for bufferedAmount to drain
 
     function messageBytes(data) {
@@ -590,6 +592,6 @@ const NetRtc = (function () {
     };
   }
 
-  return { create, nostrCourier };
+  return { create, nostrCourier, EVENT_CRITICAL, EVENT_OUT_CAP, EVENT_TERMINAL };
 })();
 Object.freeze(NetRtc);
