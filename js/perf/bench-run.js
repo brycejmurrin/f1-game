@@ -488,21 +488,28 @@ const BenchRun = (function () {
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function btn(label, cls, fn) { const b = el("button", cls, label); b.type = "button"; b.addEventListener("click", (e) => { e.stopPropagation(); fn(); }); return b; }
   function say(msg) { if (_ui) _ui.status.textContent = msg; }
+  // The summary's cells as [name, cells per path] rows: a median with no samples (BenchSummary mid() → null) reads "–",
+  // never "null" (#10618). Pure, so the node test reads it without a DOM.
+  function summaryRows(sum) {
+    const paths = Object.keys(sum), v = (x) => (x == null ? "–" : String(x));
+    const ids = []; paths.forEach((k) => Object.keys(sum[k].phases).forEach((id) => { if (!ids.includes(id)) ids.push(id); }));
+    const rows = [];
+    const row = (name, f) => rows.push([name, paths.map((k) => f(sum[k]))]);
+    ids.forEach((id) => row(id, (o) => { const p = o.phases[id]; return p ? v(p.p50) + " / " + v(p.p95) : "–"; }));
+    row("fill (ms per full frame)", (o) => v(o.fill));
+    row("mirror cost (ms)", (o) => v(o.mirrorMs));
+    row("race entry cold / warm (ms)", (o) => v(o.coldMs) + " / " + v(o.warmMs));
+    row("shader links / pipelines mid-race", (o) => v(o.links) + " / " + v(o.pipes));
+    row("GPU timer", (o) => (o.gpuTimer ? "yes" : "no"));
+    row("legs", (o) => v(o.legs));
+    return rows;
+  }
   function summaryTable(sum) {
-    const paths = Object.keys(sum);
     const t = el("table"); t.setAttribute("aria-label", "Benchmark results, median frame time per phase");
     const head = el("tr"); head.appendChild(el("th", null, "PHASE"));
-    paths.forEach((k) => head.appendChild(el("th", null, k.toUpperCase() + " p50 / p95 ms")));
+    Object.keys(sum).forEach((k) => head.appendChild(el("th", null, k.toUpperCase() + " p50 / p95 ms")));
     t.appendChild(head);
-    const ids = []; paths.forEach((k) => Object.keys(sum[k].phases).forEach((id) => { if (!ids.includes(id)) ids.push(id); }));
-    const row = (name, f) => { const tr = el("tr"); tr.appendChild(el("td", null, name)); paths.forEach((k) => tr.appendChild(el("td", null, f(sum[k])))); t.appendChild(tr); };
-    ids.forEach((id) => row(id, (o) => { const p = o.phases[id]; return p ? p.p50 + " / " + p.p95 : "–"; }));
-    row("fill (ms per full frame)", (o) => String(o.fill));
-    row("mirror cost (ms)", (o) => String(o.mirrorMs));
-    row("race entry cold / warm (ms)", (o) => o.coldMs + " / " + o.warmMs);
-    row("shader links / pipelines mid-race", (o) => o.links + " / " + o.pipes);
-    row("GPU timer", (o) => (o.gpuTimer ? "yes" : "no"));
-    row("legs", (o) => String(o.legs));
+    summaryRows(sum).forEach(([name, cells]) => { const tr = el("tr"); tr.appendChild(el("td", null, name)); cells.forEach((c) => tr.appendChild(el("td", null, c))); t.appendChild(tr); });
     return t;
   }
   function scenesTable(rows) {
@@ -588,7 +595,7 @@ const BenchRun = (function () {
   // open / close / stillRunning / resultText stay module-local (mount, resume, paint);
   // KEY stays — tools/perf/devicefarm-*.mjs reads BenchRun.KEY across reloads.
   return {
-    KEY, SCHEMA, SCHEMAS, SEED, TESTS, newPlan, pathPrefs,
+    KEY, SCHEMA, SCHEMAS, SEED, TESTS, newPlan, pathPrefs, summaryRows,
     create(G) {
       _G = G;
       const activeGraphics = () => { const p = load(); return p && p.test === "graphics" && p.state === "running"; };
