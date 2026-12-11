@@ -65,3 +65,15 @@ test("a tool on the census WebGPU launch checks the adapter, or is on the shrink
   assert.deepEqual(skips.sort(), [...ADAPTER_UNCHECKED.keys()].sort(),
     "a census launched without adapterMismatch() would be filed under the wrong adapter's name; keep ADAPTER_UNCHECKED exact");
 });
+
+// #11017: the default (non-webgpu, SwiftShader) run printed FAIL and exited 0.
+test("res-scale-census exits non-zero on a FAIL verdict on every backend (#11017)", async () => {
+  const { censusExitCode } = await import("../../tools/gfx/res-scale-census.mjs");
+  const ok = { fixedTargets: false, unsettledSteps: 0, maxSettleFrames: 2, texturesStart: 27, texturesEnd: 27 };
+  const fail = { ...ok, backend: "webgl2", texturesEnd: 29 };
+  fail.verdict = verdict(fail);
+  assert.equal(fail.verdict, "FAIL: textures 27 -> 29 after the sweep");
+  assert.equal(censusExitCode(fail), 1, "a non-webgpu FAIL summary exits non-zero");
+  assert.equal(censusExitCode({ ...ok, backend: "webgl2", verdict: verdict(ok) }), 0);
+  assert.equal(censusExitCode({ ...ok, backend: "webgpu", verdict: "FAIL: x" }), 1);
+});

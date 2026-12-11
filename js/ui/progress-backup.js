@@ -82,13 +82,16 @@ function ttMedalsOf(raw) {
 }
 
 const LEARN_MEDALS_KEY = "learnMedals.v1";
+// DrillCard's RANK: LEARN has no platinum (#11027).
+const LEARN_RANK = { bronze: 1, silver: 2, gold: 3 };
+const learnRank = (m) => (typeof m === "string" && own(LEARN_RANK, m) ? LEARN_RANK[m] : 0);
 function learnMedalsOf(raw) {
   const out = {};
   if (!isObj(raw)) return out;
   for (const [id, row] of Object.entries(raw).slice(0, 256)) {
     if (!/^[a-z0-9_-]+\|[^|]{1,160}$/i.test(id) || !isObj(row) ||
         !Number.isFinite(row.best) || !nonNegInt(row.n) || row.n > 9999 ||
-        (row.medal !== null && !medalRank(row.medal))) continue;
+        (row.medal !== null && !learnRank(row.medal))) continue;
     out[id] = { best: row.best, medal: row.medal, n: row.n };
   }
   return out;
@@ -232,7 +235,7 @@ function apply(bag) {
         if (!old && count >= 256) { r.skipped++; continue; }
         if (!old) count++;
         const best = old ? Math.max(old.best, row.best) : row.best;
-        const medal = old && medalRank(old.medal) >= medalRank(row.medal) ? old.medal : row.medal;
+        const medal = old && learnRank(old.medal) >= learnRank(row.medal) ? old.medal : row.medal;
         const n = old ? Math.max(old.n, row.n) : row.n;
         if (!old || old.best !== best || old.medal !== medal || old.n !== n) {
           merged[id] = { best, medal, n };

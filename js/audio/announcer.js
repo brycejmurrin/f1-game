@@ -375,17 +375,17 @@ var Announcer = (function () {
         ? t0 + budgetMs - seconds(parts[parts.length - 1], tune.rate) * 1000 - LAND_MS : 0;
       let i = 0, held = false;
       const next = () => {
-        if (gen !== generation || held) return;      // a newer read, or stop(), owns the synth now
-        if (i >= parts.length) { speaking = null; clearTimeout(budget); budget = null; captionDone(); return; }   // #10912 G189: a finished read clears its caption
+        if (gen !== generation || held) return false;      // a newer read, or stop(), owns the synth now
+        if (i >= parts.length) { speaking = null; clearTimeout(budget); budget = null; captionDone(); return false; }   // #10912 G189: a finished read clears its caption
         const wait = i === parts.length - 1 && landAt ? landAt - Date.now() : 0;
         // `held` also swallows a second onend/onerror for the line before —
         // one hold, one cue, however noisy the engine's events are.
-        if (wait > 0) { held = true; setTimeout(() => { held = false; if (gen === generation) say(); }, wait); return; }
-        say();
+        if (wait > 0) { held = true; setTimeout(() => { held = false; if (gen === generation) say(); }, wait); return true; }
+        return say();
       };
       const say = () => {
         const vol = volume();
-        if (!(vol > 0)) { stop(); return; }
+        if (!(vol > 0)) { stop(); return false; }
         const u = new Utter(parts[i++]);
         u.voice = voice; u.pitch = tune.pitch; u.rate = tune.rate; u.volume = vol;
         // A terminal callback belongs to this line, even after next() hands
@@ -410,12 +410,13 @@ var Announcer = (function () {
         };
         speaking = u;
         if (typeof Captions !== "undefined" && Captions.onAnnouncerLine) Captions.onAnnouncerLine(parts[i - 1], true);
-        try { synth.speak(u); } catch (e) { Log.info("audio", "Announcer speak failed"); speaking = null; return; }
+        try { synth.speak(u); } catch (e) { Log.info("audio", "Announcer speak failed"); speaking = null; return false; }
         // Bugzilla 1522074, the same one radio-voice.js documents: a speak()
         // straight after a cancel() is silently dropped, and resume() is the fix.
         try { synth.resume(); } catch (e) { /* nothing was paused */ }
+        return true;
       };
-      next();
+      if (!next()) return false;
       // The loading screen's window still cuts the WHOLE read, not just the line
       // in progress — the flyby ending is what ends the announcer.
       if (budgetMs > 0) budget = setTimeout(() => { budget = null; if (gen === generation) stop(); }, budgetMs);
