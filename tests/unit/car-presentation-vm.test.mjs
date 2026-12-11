@@ -56,6 +56,52 @@ test("the far body and its wheels change detail together through distance and zo
   assert.equal(wheels(400, 60), 0);
 });
 
+// #10724: spin blur and the compound stripe used raw camD2, so a tier-0 rival
+// under a narrow TV lens (past 120 m / 60 m raw, still full detail on screen)
+// kept sharp spokes. The gates now use FieldLod.lensK2, same as the tier.
+test("a narrow lens draws spin blur on a tier-0 rival at 150 m; a wide lens does not", () => {
+  const v = carDrawVm();
+  v.field(() => 0);
+  const c = v.G.cars.find((car) => !car.isPlayer);
+  c.speed = 70;
+  c.wheelLock = 0;
+  c.tyre = { colour: [0.85, 0.15, 0.1] };
+  // camEye is [0, 1, 0]; sit the car on that height so the raw distance is 150 m.
+  const base = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 150, 1);
+  const camD2 = 150 * 150;
+  const seen = [];
+  const draw = v.G.gfx.draw;
+  v.G.gfx.draw = (mesh, mat, opt) => {
+    seen.push({ name: mesh && mesh.carMesh, z: mat ? mat[14] : 0, alpha: opt && opt.alpha });
+    draw(mesh, mat, opt);
+  };
+  const shoot = (fovY) => {
+    delete c._lodTier;
+    v.G.lens = { fovY };
+    const tier = v.ctx.FieldLod.tier(camD2, fovY, c);
+    seen.length = 0;
+    // 70 m/s over 1/30 s is ~7 rad at the tyre: past the 1.8 rad alias point.
+    v.carDraw.drawPlayerWheels(c, base, 1 / 30, { doubleSided: true });
+    const discs = seen.filter((d) => d.name === "getSpinDisc");
+    return {
+      tier,
+      front: discs.filter((d) => d.z > 150),
+      rear: discs.filter((d) => d.z < 150),
+      stripes: seen.filter((d) => d.name === "getCompoundRing").length,
+    };
+  };
+  const narrow = shoot(0.31);
+  assert.equal(narrow.tier, 0, "150 m raw at fovY 0.31 stays tier 0");
+  assert.equal(narrow.front.length, 2, "both front wheels draw spin blur");
+  assert.equal(narrow.rear.length, 2, "both rear wheels draw spin blur");
+  for (const d of narrow.front.concat(narrow.rear)) assert.ok(d.alpha > 0, "the spin disc is a non-zero blur");
+  assert.equal(narrow.stripes, 4, "the compound stripe uses the same lens-scaled distance");
+  const wide = shoot(Math.PI / 2);
+  assert.ok(wide.tier > 0, "150 m under a 90° lens is not tier 0");
+  assert.equal(wide.front.length + wide.rear.length, 0, "a wide lens at 150 m draws no spin blur");
+  assert.equal(wide.stripes, 0, "a wide lens at 150 m draws no compound stripe");
+});
+
 test("partial far-wheel uploads draw fitted wheels until both axles are ready", () => {
   const v = carDrawVm();
   v.field((_car, i) => i * 8);
