@@ -1191,6 +1191,7 @@
     "tests/unit/phone-viewport-cache.test.mjs",
     "tests/unit/photo-frame-editor.test.mjs",
     "tests/unit/photo-kit.test.mjs",
+    "tests/unit/photo-studio-frame-clip-10906.test.mjs",
     "tests/unit/photo-studio-text.test.mjs",
     "tests/unit/photo-studio.test.mjs",
     "// The physics baseline's provenance stamp (_blessed): reason, data hash,",
