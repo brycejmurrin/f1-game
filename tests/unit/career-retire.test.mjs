@@ -314,6 +314,20 @@ test("an already-ended save stays ended and is not spared (#10893)", () => {
   assert.equal(h.disk().ended.extra, 1, "load did not rewrite the bytes on disk");
 });
 
+test("a cap ending with a non-integer year is not an ending, so a past-cap career is spared (#10893)", () => {
+  const h = load({ migrate: true });
+  const { raw, c } = install(h, 5, { ended: { reason: "cap", year: "x" } });
+  assert.equal(JSON.stringify(h.disk()), JSON.stringify(raw), "load does not rewrite the slot");
+  assert.equal("ended" in c, false, "year must be an integer; the existing sanitiser drops the field");
+  assert.equal(c.capExempt, true, "a running career already past the cap is spared, not re-sealed");
+  assert.equal(c.tally.seasons, 5);
+  assert.deepEqual(c.history, raw.history);
+  assert.equal(h.Career.ended(), null);
+  assert.ok(closeSeason(h.Career, c), "the next rollover still plays");
+  assert.equal(h.Career.ended(), null);
+  assert.equal(c.tally.seasons, 6);
+});
+
 test("a save from this build with fewer than 5 seasons round-trips with no exemption mark (#10893)", () => {
   const h = load({ migrate: true });
   startDriver(h.Career);
