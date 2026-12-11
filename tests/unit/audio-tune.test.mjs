@@ -2064,6 +2064,45 @@ test("M8: radio voice chains prune on preset switch and never outgrow the live s
   assert.equal(liveNodes(), held, "a repeat line on the live preset reuses the chain");
 });
 
+test("#10648: a radio preset change never disconnects the chain under a line still playing", async () => {
+  const { GameAudio: A, release } = boot();
+  A.init(); await release();
+  const clip = { duration: 0.5, sampleRate: SR, length: SR / 2, numberOfChannels: 1, getChannelData: () => new Float32Array(1) };
+  assert.equal(A.radioPreset(), "modern");
+  const before = new Set(live);
+  const h = A.radioVoice([clip], 0, { channel: "radio" });
+  assert.ok(h, "the modern line plays");
+  const fresh = [...live].filter((n) => !before.has(n));
+  const src = fresh.find((n) => n.kind === "src" && n.buffer === clip);
+  // Walk the line: source -> its gain -> hp -> lp -> shaper -> compressor (-> master).
+  const chainNodes = [];
+  for (let n = src.connections[0].connections[0]; chainNodes.length < 4; n = n.connections[0]) chainNodes.push(n);
+  assert.deepEqual(chainNodes.slice(0, 2).map((f) => f.frequency.value), [300, 3400], "the line runs through the modern chain");
+  assert.ok(src.onended, "the line's source ends through onended");
+  const unplugs = () => chainNodes.map((n) => n.unplugs);
+  const zero = unplugs();
+  A.setRadioPreset("clean");
+  assert.deepEqual(unplugs(), zero, "the switch must not disconnect the modern chain under the live line");
+  assert.ok(chainNodes.every((n) => live.has(n)), "the modern chain stays wired while the line plays");
+  assert.equal(A.voiceChainsLive(), 0, "the retired chain leaves the Map, so a new line builds the clean chain");
+  src.onended();
+  assert.ok(chainNodes.every((n) => n.unplugs > 0 && !live.has(n)), "the modern chain is dropped once the line ends");
+  // Two lines on one chain: the orphan outlives the first line's end and drops with the last.
+  A.setRadioPreset("modern");
+  const mark = new Set(live);
+  A.radioVoice([clip], 0, { channel: "radio" });
+  const first = [...live].find((n) => !mark.has(n) && n.kind === "src" && n.buffer === clip);
+  const hp = first.connections[0].connections[0];
+  A.radioVoice([clip], 0, { channel: "radio" });
+  const second = [...live].find((n) => !mark.has(n) && n.kind === "src" && n.buffer === clip && n !== first);
+  assert.equal(second.connections[0].connections[0], hp, "both lines share the modern chain");
+  A.setRadioPreset("vintage");
+  first.onended();
+  assert.equal(hp.unplugs, 0, "one line still plays: the chain stays wired");
+  second.onended();
+  assert.ok(hp.unplugs > 0 && !live.has(hp), "the last line's end drops the chain");
+});
+
 test("the pit limiter only ever CUTS the engine: base down by the depth, never louder, never negative", async () => {
   const A = await sampleEngine();
   const run = () => { for (let i = 0; i < 4; i++) A.setEngine(0.4, 0, false, 0.15, 2, {}); return A.probe.engineLevel(); };
