@@ -3448,6 +3448,7 @@
         "tests/unit/onboard.test.mjs",
         "tests/unit/pad-calibrate.test.mjs",
         "tests/unit/pad-haptics.test.mjs",
+        "tests/unit/pad-loss-lbrb-10865.test.mjs",
         "tests/unit/pad-menu-takeover-gap.test.mjs",
         "tests/unit/pad-predicates.test.mjs",
         "tests/unit/pause-resume-fence.test.mjs",
