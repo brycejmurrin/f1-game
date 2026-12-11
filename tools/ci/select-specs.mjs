@@ -1751,6 +1751,17 @@ function revisionArgs(change, { readyPr, explicitFiles }) {
   return readyPr ? [change.before, "HEAD"] : [change.before];
 }
 
+/** Per-file content diffs for one change, or null when they cannot change the tier.
+ *  A TRACKED path forces reason "infra", and comment-only cannot apply to it, so a
+ *  content diff cannot take the docs tier. Pages' empty-tree select-all is that
+ *  case: one `git diff` per JS file, then the same infra answer. Null means the
+ *  diffs were not built; the caller keeps the code path. */
+export function contentDiffs(files, diffArgs) {
+  if (!diffArgs) return null;
+  if (files.some((f) => TRACKED.some((re) => re.test(f)))) return null;
+  return jsDiffs(files, diffArgs);
+}
+
 function routesFor({ files: changed, before, after, diffs: givenDiffs }, { scripts, impactPins, readyPr }) {
   // `routing` is what the group map, the source pins and the extras see. A css
   // file does NOT route as its js owner: CSS_LAYOUT_SPECS keeps a css diff
@@ -1834,7 +1845,7 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
   const changes = (opts.history ?? [{ before: changedRef,
     files: opts.files ?? changedPaths(opts.readyPr ? [changedRef, "HEAD", "--"] : [changedRef, "--"]) }])
     .map((change) => ({ ...change,
-      diffs: opts.diffs ?? jsDiffs(change.files, revisionArgs(change, { readyPr: !!opts.readyPr, explicitFiles })) }));
+      diffs: opts.diffs ?? contentDiffs(change.files, revisionArgs(change, { readyPr: !!opts.readyPr, explicitFiles })) ?? {} }));
   const changed = [...new Set(changes.flatMap((change) => change.files))];
   const scripts = pkgScripts();
   const impactPins = readImpactPins();

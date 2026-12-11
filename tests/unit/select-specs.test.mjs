@@ -15,7 +15,7 @@ import { cssSpecs, CSS_LAYOUT_SPECS, CSS_SMOKE_ONLY, specsOf, fit, maxDeclaredTi
   FAT_UI_SELECTED_JOB_MIN, RETRY_SELECTED_JOB_MIN, retryFits, FAT_UI_SEC_PER_TEST, FAT_UI_MIN_PIECES, HUD_LAYOUT_MIN_PIECES,
   SOLO_OWN_TIMEOUT_SEC, SELECTED_SETUP_MIN, SELECTED_WRAP_MIN, piecesToFitCap,
   partitionMegaSweepArgs, megasForThisShard, megaShardPlan, megaSoloFlags, playwrightShard, isMegaSweepSpec,
-  expectedSec, measuredCheap, circuitsTouched, dataCircuits, racingCircuitIds, foundationSpec, CIRCUIT_FILTERED_TESTS, CIRCUIT_DEF,
+  expectedSec, measuredCheap, circuitsTouched, contentDiffs, dataCircuits, racingCircuitIds, foundationSpec, CIRCUIT_FILTERED_TESTS, CIRCUIT_DEF,
   DEFAULT_BUDGET_MIN,
   SELECTED_GATE, FIXED_GATE_SPECS, MANUAL_OPT_IN_SPECS, dropBootFallback, BOOT_FALLBACK_REASONS,
   scopeCarryForward, SOURCE_AFFECTED, specsAffectedBySource, specsRacing, circuitsOf, select } from "../../tools/ci/select-specs.mjs";
@@ -3021,4 +3021,21 @@ test("select() and recall: a comment-only JS diff selects the docs tier; one cod
   assert.deepEqual(recalledCode.groups, recalledPlain.groups);
   assert.deepEqual(replay([f], 15, { diffs: {} }).groups, recalledPlain.groups);
   assert.equal(recalledPlain.groups.some((g) => g === "test:tiny"), true);
+});
+
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+test("Pages select-all does not content-diff a change that includes a tracked path (#10812)", () => {
+  const hud = "js/ui/hud.js";
+  const built = contentDiffs([hud], [EMPTY_TREE]);
+  assert.equal(typeof built, "object");
+  assert.notEqual(built, null);
+  assert.equal(typeof built[hud], "string");
+  const files = [hud, "tools/ci/select-specs.mjs"];
+  assert.equal(contentDiffs(files, [EMPTY_TREE]), null, "a tracked path makes the docs tier unreachable, so no per-file diff is built");
+  const leg = { before: EMPTY_TREE, files };
+  const plan = select(EMPTY_TREE, DEFAULT_BUDGET_MIN, { history: [leg] });
+  const plain = select(EMPTY_TREE, DEFAULT_BUDGET_MIN, { history: [leg], diffs: {} });
+  assert.equal(plan.reason, "infra");
+  assert.deepEqual(plan.groups, plain.groups);
 });
