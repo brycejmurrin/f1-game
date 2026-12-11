@@ -38,6 +38,12 @@ const EnergyPlan = (function () {
   // flat under it — game.js releases the toggle on the empty tick, so boostOn
   // at the exit alone would bill that drain to "off" (#11033 G475).
   const wasOn = new WeakMap(), drained = new WeakMap();
+  // Per step, and again at a sector exit: the empty tick runs between them (review of #11033).
+  function watch(c) {
+    const on = !!c.boostOn;
+    if (wasOn.get(c) && !on && !(c.energy > 0)) drained.set(c, true);
+    wasOn.set(c, on);
+  }
 
   /** A clean 3-entry plan, or null when `p` is not one. */
   function clean(p) {
@@ -66,9 +72,7 @@ const EnergyPlan = (function () {
   /** Per step for the local player car: true on the step the plan flips BOOST. */
   function toggleFor(c, tt) {
     if (!c) return false;
-    const on0 = !!c.boostOn;
-    if (wasOn.get(c) && !on0 && !(c.energy > 0)) drained.set(c, true);
-    wasOn.set(c, on0);
+    watch(c);
     if (tt) return false;
     const sec = c._secIdx;
     if (sec == null) return false;
@@ -123,6 +127,7 @@ const EnergyPlan = (function () {
   /** game.js, the player at a sector change. A WeakMap, not a car field: cars sit at V8's fast-property cap. */
   function sectorExit(c, fwd, tt) {
     const e0 = secE0.get(c);
+    watch(c);
     if (fwd && !tt && e0 != null) learn(c._secIdx, c.energy - e0, !!c.boostOn || !!drained.get(c));
     secE0.set(c, c.energy);
     drained.delete(c);

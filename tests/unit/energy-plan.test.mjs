@@ -259,3 +259,18 @@ test("G475: a sector whose store ran flat under BOOST learns as boosted, not off
   c._secIdx = 1; P.sectorExit(c, true, false);
   assert.equal(P.learned()[1].off.n, 1, "a manual release with charge left stays off");
 });
+
+test("G475: a store that runs flat on the sector-crossing tick bills that sector as boosted", () => {
+  // game.js per tick: toggleFor (5140), then the drain that releases BOOST, then sectorExit (6401).
+  const P = load();
+  const c = { _secIdx: 0, boostOn: true, energy: 0.05 };
+  P.toggleFor(c, false); P.sectorExit(c, true, false);   // S1 starts boosted
+  P.toggleFor(c, false);                                  // the crossing tick, before its drain
+  c.energy = 0; c.boostOn = false;                        // the drain empties it on the same tick
+  P.sectorExit(c, true, false);                           // S1 ends
+  c._secIdx = 1; P.toggleFor(c, false);                   // first S2 step
+  P.sectorExit(c, true, false);                           // S2 ends with no BOOST at all
+  assert.equal(P.learned()[0].on.n, 1, "S1 learns as boosted");
+  assert.equal(P.learned()[1].on.n, 0, "S2 does not inherit S1's drain");
+  assert.equal(P.learned()[1].off.n, 1);
+});

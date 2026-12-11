@@ -241,7 +241,7 @@ const WheelState = (function () {
       const a = 1 - Math.exp(-travel / KAPPA_RELAX_M);
       const k0 = Number.isFinite(state.kappa) ? clamp(state.kappa, -KAPPA_MAX, KAPPA_MAX) : kappa;
       vw = vx + (k0 + (kStar - k0) * a) * Math.max(Math.abs(vx), KAPPA_VMIN);
-      if (vx >= 0 && aReq < 0 && vw < 0) vw = 0;   // the KAPPA_VMIN floor must not push a braked rim below 0 (G471)
+      if (vx > 0 && aReq < 0 && vw < 0) vw = 0;   // the KAPPA_VMIN floor must not push a braked rim below 0 (G471)
       // Recompute Fx at the relaxed state for telemetry.
       kappa = clamp(kappaOf(vw, vx), -KAPPA_MAX, KAPPA_MAX);
       const kn2 = kappa / KAPPA_PEAK;
@@ -258,7 +258,8 @@ const WheelState = (function () {
       if (vx < 0 && vw < vx && vw1 > vx) vw1 = vx;
       if (vx < 0 && vw > vx && vw1 < vx) vw1 = vx;
       // A brake stops the rim; it never spins it backwards under a forward-rolling body (#11033 G471).
-      if (vx >= 0 && aReq < 0 && vw1 < 0) vw1 = 0;
+      // vx > 0: from a standstill the same sign is a reverse drive demand.
+      if (vx > 0 && aReq < 0 && vw1 < 0) vw1 = 0;
       vw = vw1;
       kappa = clamp(kappaOf(vw, vx), -KAPPA_MAX, KAPPA_MAX);
     }

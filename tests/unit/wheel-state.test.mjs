@@ -490,3 +490,11 @@ test("G471: a 1 s lock-up never spins the rim backwards (vw ≥ 0)", () => {
   WheelState.axleStep(slow, { dt: DT, vx: 1, aReq: -0.5, muLong: 34 }, o2);
   assert.ok(o2.vw >= 0, `torque-limited branch at 1 m/s: vw ${o2.vw}`);
 });
+
+test("G471: from a standstill a reverse drive demand still turns the rim backwards (the clamp needs vx > 0)", () => {
+  const { WheelState } = load();
+  const o = {};
+  WheelState.axleStep({ vw: 0, kappa: 0 }, { dt: DT, vx: 0, aReq: -3, muLong: 34, rear: true }, o);
+  assert.ok(o.vw < 0, `reverse pull-away: vw ${o.vw}`);
+  assert.equal(o.locked, 0, "and it does not read as a lock");
+});
