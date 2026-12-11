@@ -10,7 +10,7 @@ let detailRO = null, detailZoom = null;
 
 // #9564: the best TT medal won here in any record class. SessionRecords (LAZY_RACE_SESSION) writes
 // apex26.ttMedals.v1 = {"<circuit>": {"<class key>": "gold"}}; the title screen has only its stub, so read the row.
-const MEDAL_RANK = { bronze: 1, silver: 2, gold: 3 };
+const MEDAL_RANK = { bronze: 1, silver: 2, gold: 3, platinum: 4 };   // mirrors Quali.MEDAL_RANK (#10582)
 function bestTtMedal(id) {
   let all = null;
   try { all = G.store && G.store.get("ttMedals.v1", null); } catch (_) { all = null; }
@@ -33,7 +33,7 @@ function paintMedal(t) {
   const medal = bestTtMedal(t.id);
   el.hidden = !medal;
   el.textContent = medal ? "TIME TRIAL BEST — " + medal.toUpperCase() + " MEDAL" : "";
-  el.style.color = medal ? `var(--${medal})` : "";
+  el.style.color = medal ? `var(--${medal}, var(--silver))` : "";   // platinum (#10582) has no token: silver
 }
 
 function openTrackDetail() {

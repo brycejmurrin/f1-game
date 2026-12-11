@@ -60,7 +60,7 @@ test("bronze → gold → silver for one circuit × class leaves gold; another c
   assert.equal(S.bestMedal(store, "monza"), "gold", "over every class: the best");
   assert.equal(S.bestMedal(store, "spa"), null);
   assert.deepEqual(plain(store.get("ttMedals.v1")), { monza: { A: "gold", B: "bronze" } });
-  assert.equal(S.recordMedal(store, "monza", "A", "platinum"), false, "an unknown tier writes nothing");
+  assert.equal(S.recordMedal(store, "monza", "A", "osmium"), false, "an unknown tier writes nothing");
   assert.equal(S.recordMedal(store, "monza", "A", "toString"), false);
 });
 
@@ -97,7 +97,7 @@ test("finish() stores the lap's medal under the record class, and clearing the g
 
 test("a held ghost medal migrates into the store on the class's next accepted lap", () => {
   const h = records();
-  h.rec.finish(79, [], 80);                                    // gold ghost, stored
+  h.rec.finish(79.5, [], 80);                                  // gold ghost, stored
   h.store.data.delete("ttMedals.v1");                          // a device from before #9564
   h.rec.finish(90, [], 80);                                    // slower, no medal: the ghost (gold) is kept
   assert.equal(h.rec.classMedal(), "gold");
@@ -150,7 +150,7 @@ test("import merges medals per circuit × class: the better medal wins, nothing 
   assert.deepEqual(b.disk("ttMedals.v1"), { monza: { [CLS]: "gold", C: "gold", D: "bronze" }, spa: { B: "silver" } });
   const again = b.apply({ ttMedals: { monza: { C: "silver" } } });
   assert.equal(again.skipped, 1, "nothing better: no write");
-  const bad = b.apply({ ttMedals: { "bad id!\u0000": { A: "gold" }, monza: { A: "platinum" }, __proto__: { A: "gold" } } });
+  const bad = b.apply({ ttMedals: { "bad id!\u0000": { A: "gold" }, monza: { A: "osmium" }, __proto__: { A: "gold" } } });
   assert.equal(bad.rejected, 1, "a section with no valid row is rejected");
   assert.deepEqual(b.disk("ttMedals.v1").monza, { [CLS]: "gold", C: "gold", D: "bronze" });
   assert.equal(device().collect().ttMedals, undefined, "an empty device exports no ttMedals");
@@ -166,7 +166,7 @@ test("Circuit Details shows the circuit's best TT medal, and nothing for a circu
   const document = { getElementById: (id) => nodes.get(id) || null, createElement: () => node("") };
   const store = memStore({ "ttMedals.v1": { monza: { A: "bronze", B: "gold" }, spa: { A: "nonsense" } } });
   const ctx = vm.createContext({ document, G: { store }, Object });
-  vm.runInContext("const MEDAL_RANK = { bronze: 1, silver: 2, gold: 3 };\n" + fnSource(SRC, "function bestTtMedal(id) {")
+  vm.runInContext(SRC.match(/^const MEDAL_RANK = .*$/m)[0] + "\n" + fnSource(SRC, "function bestTtMedal(id) {")
     + "\n" + fnSource(SRC, "function paintMedal(t) {") + "\nglobalThis.paintMedal = paintMedal;", ctx,
   { filename: absSrc("js/ui/circuit-details-panel.js") });
   ctx.paintMedal({ id: "monza" });
@@ -174,10 +174,83 @@ test("Circuit Details shows the circuit's best TT medal, and nothing for a circu
   assert.ok(el, "the medal line is built beside the meta line");
   assert.equal(el.hidden, false);
   assert.equal(el.textContent, "TIME TRIAL BEST — GOLD MEDAL");
-  assert.equal(el.style.color, "var(--gold)");
+  assert.equal(el.style.color, "var(--gold, var(--silver))");
   for (const id of ["spa", "suzuka", "__proto__", "constructor"]) {
     ctx.paintMedal({ id });
     assert.equal(el.hidden, true, id);
     assert.equal(el.textContent, "", id);
+  }
+});
+
+// #10582 (#7148 p6): the fourth tier. Platinum is 1 % under the medal pole, ranks above gold everywhere the
+// rank is read (Quali, SessionRecords, ProgressBackup, Circuit Details), and an older gold save keeps its gold.
+test("#10582: platinum is awarded at 0.99 x the medal pole in time trial only, above gold", () => {
+  const qc = vm.createContext({});
+  seedLog(qc);
+  loadJs(qc, "js/race/quali-model.js");
+  const Q = vm.runInContext("Quali", qc);
+  assert.equal(Q.MEDAL_RANK.platinum, 4);
+  assert.ok(Q.MEDAL_RANK.platinum > Q.MEDAL_RANK.gold);
+  assert.deepEqual(plain(Q.MEDALS[0]), ["platinum", 0.99], "the best tier is checked first");
+  const pole = 80, cut = pole * 0.99, TT = { platinum: true };
+  assert.equal(Q.medalFor(cut, pole, TT), "platinum", "the threshold itself earns it");
+  assert.equal(Q.medalFor(cut - 0.001, pole, TT), "platinum");
+  assert.equal(Q.medalFor(cut + 0.001, pole, TT), "gold", "just over the cut is gold");
+  assert.equal(Q.medalFor(pole, pole, TT), "gold");
+  assert.equal(Q.medalFor(pole + 0.001, pole, TT), "silver");
+  // TT only: without the flag (the daily challenge, its share card) the ladder stays three tiers.
+  assert.equal(Q.medalFor(cut - 1, pole), "gold");
+  assert.equal(Q.medalFor(cut - 1, pole, {}), "gold");
+});
+
+test("#10582: platinum is stored above an older gold, never downgraded, and the details panel shows it", () => {
+  const store = memStore({ "ttMedals.v1": { monza: { A: "gold", B: "silver" } } });   // a save from before #10582
+  const h = records(store);
+  assert.equal(h.S.bestMedal(store, "monza"), "gold", "an older save keeps its gold");
+  assert.equal(h.S.recordMedal(store, "monza", "A", "platinum"), true);
+  assert.equal(h.S.recordMedal(store, "monza", "A", "gold"), false, "gold never replaces platinum");
+  assert.deepEqual(plain(store.get("ttMedals.v1")), { monza: { A: "platinum", B: "silver" } });
+  // finish(): a lap under 0.99 x pole stores platinum in the class row; the ghost carries it (Ghost.medal()).
+  const f = records();
+  assert.equal(f.rec.finish(79.5, [], 80), true);
+  assert.equal(f.rec.classMedal(), "gold");
+  assert.equal(f.rec.finish(79.1, [], 80), true);
+  assert.equal(f.rec.classMedal(), "platinum");
+  f.clearGhost();
+  assert.equal(f.rec.finish(79.6, [], 80), true);
+  assert.equal(f.rec.classMedal(), "platinum", "a later gold lap on an empty ghost keeps platinum");
+});
+
+test("#10582: the SAVE FILE carries platinum and an import upgrades gold to it, never the reverse", () => {
+  const a = device({ "ttMedals.v1": { monza: { [CLS]: "platinum" } } });
+  assert.deepEqual(a.collect().ttMedals, { monza: { [CLS]: "platinum" } });
+  const b = device({ "ttMedals.v1": { monza: { [CLS]: "gold", C: "platinum" } } });
+  b.apply({ ttMedals: { monza: { [CLS]: "platinum", C: "gold" } } });
+  assert.deepEqual(b.disk("ttMedals.v1"), { monza: { [CLS]: "platinum", C: "platinum" } });
+});
+
+test("#10582: Circuit Details ranks platinum over gold and colours it with a fallback token", () => {
+  const SRC = read("js/ui/circuit-details-panel.js");
+  const nodes = new Map();
+  const node = (id) => ({ id, hidden: false, textContent: "", style: {}, className: "", nextSibling: null });
+  const meta = node("track-detail-meta");
+  meta.parentNode = { insertBefore(el) { nodes.set(el.id, el); } };
+  nodes.set(meta.id, meta);
+  const document = { getElementById: (id) => nodes.get(id) || null, createElement: () => node("") };
+  const store = memStore({ "ttMedals.v1": { monza: { A: "gold", B: "platinum", C: "silver" } } });
+  const ctx = vm.createContext({ document, G: { store }, Object });
+  vm.runInContext(SRC.match(/^const MEDAL_RANK = .*$/m)[0] + "\n" + fnSource(SRC, "function bestTtMedal(id) {")
+    + "\n" + fnSource(SRC, "function paintMedal(t) {") + "\nglobalThis.paintMedal = paintMedal;", ctx,
+  { filename: absSrc("js/ui/circuit-details-panel.js") });
+  ctx.paintMedal({ id: "monza" });
+  const el = nodes.get("track-detail-medal");
+  assert.equal(el.textContent, "TIME TRIAL BEST — PLATINUM MEDAL");
+  assert.equal(el.style.color, "var(--platinum, var(--silver))", "no --platinum token yet: the silver metal");
+});
+
+test("#10582: every copy of the medal ranks agrees with Quali.MEDAL_RANK", () => {
+  const want = "{ bronze: 1, silver: 2, gold: 3, platinum: 4 }";
+  for (const f of ["js/race/quali-model.js", "js/ui/progress-backup.js", "js/ui/circuit-details-panel.js"]) {
+    assert.ok(read(f).includes("MEDAL_RANK = " + want), f);
   }
 });
