@@ -478,4 +478,22 @@ body[data-shape="wide"] #overlay #menu-buttons[data-home-rows="6"] #menu-create 
 body[data-shape="wide"] #overlay #menu-buttons:not([data-home-rows]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 }
+#menu-buttons { --flat-hero: var(--home-flat) light-dark(var(--red-fill), var(--red)); }
+#overlay #menu-buttons :is(#menu-retention,#menu-primary,#menu-garage,#menu-explore,#menu-create) .bigbtn { background: var(--flat-fill, linear-gradient(90deg, var(--red) 0 4px, transparent 4px) border-box, var(--plate-strong)); }
+#overlay #menu-buttons #mb-career { color: var(--flat-ink, var(--hud-ink-light)); }
+@media (pointer: fine) and (orientation: landscape) and (min-width: 1000px) and (min-height: 520px) { :root:not([data-title-layout]) [data-shape="wide"] > #overlay #tc-frame { transform: translate(70px, 310px) scale(0.66); } }
+@media (max-width: 860px) { :where(body:not(.desktop)[data-shape="wide"][data-density="compact"]) #overlay #tc-frame { transform: translate(56px, 275px) scale(0.68); } }
+@media (max-height: 519px) and (min-aspect-ratio: 1/1) {
+  body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .bigbtn > span { padding-inline: 0.16em; }
+  body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-retention .btn-ico { display: none; }
+  body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-retention .bigbtn { padding-inline: calc(var(--gap) * 0.35); }
+}
+:where(body[data-shape="tall"]) #overlay #menu-meta { align-items: stretch; }
+:where(body[data-shape="tall"]) #overlay #disclaimer { display: flex; align-items: center; }
+@media (max-width: 699px) {
+  :where(body[data-shape="tall"]) #overlay #menu-buttons #menu-retention .btn-ico { display: none; }
+  :where(body[data-shape="tall"]) #overlay #menu-buttons #menu-retention .bigbtn { padding: calc(var(--gap) * .45) calc(var(--gap) * .35); }
+  :where(body[data-shape="tall"]) #overlay #menu-buttons #menu-secondary { margin-top: calc(var(--gap) * .25); padding-top: calc(var(--gap) * .45); border-top: 1px solid var(--plate-line); }
+  :where(body[data-shape="tall"]) #overlay #menu-buttons #menu-secondary > .bigbtn { background: color-mix(in oklab, var(--surf-1) 65%, transparent); }
+}
 }

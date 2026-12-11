@@ -343,7 +343,7 @@ body:not(.hud-hidden) #hud-restore { display: none; }
   position: fixed; z-index: var(--z-photo-controls);
   left: var(--safe-l); right: var(--safe-r); bottom: var(--safe-b); margin-inline: auto;
   width: max-content; max-width: min(var(--safe-w), calc(100vw - 16px));
-  max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain;
+  max-height: 45svh; overflow-y: auto; overscroll-behavior: contain;
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
   gap: calc(var(--gap) * 0.5); padding: calc(var(--gap) * 0.5) calc(var(--gap) * 2 / 3);
   background: var(--panel); border: 1px solid var(--plate-line); border-radius: 10px;
@@ -363,6 +363,9 @@ body:not(.hud-hidden) #hud-restore { display: none; }
   position: fixed; width: 22px; height: 22px; translate: -50% -50%;
   border-radius: 50%; background: var(--red); border: 2px solid var(--text);
   cursor: nwse-resize; touch-action: none;
+}
+:root[data-tl-edit] #tl-handle::after {
+  content: ""; position: absolute; inset: -11px; border-radius: 50%;
 }
 
 /* ---------- SCREEN LOOKS (moved) ----------

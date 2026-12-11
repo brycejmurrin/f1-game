@@ -1,5 +1,21 @@
 {
+  "files": {
+    "css/carsetup.css": {
+      "lines": 7
+    },
+    "css/data.css": {
+      "lines": 8
+    },
+    "css/hud.css": {
+      "codeLines": 6,
+      "lines": 6
+    },
+    "css/overlays.css": {
+      "lines": 20
+    }
+  },
   "tree": {
-    "eagerCodeBytes": 42
+    "eagerCodeBytes": 42,
+    "rawColor": -21
   }
 }

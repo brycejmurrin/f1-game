@@ -628,22 +628,26 @@
   #trackdesigner .td-rail { grid-column: 2; grid-row: 2; }
   #trackdesigner .td-stage {
     grid-column: 1; grid-row: 1 / span 2;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: minmax(72px, 1fr) auto;
-    column-gap: calc(var(--gap) / 2);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(72px, 1fr) auto;
+    row-gap: calc(var(--gap) / 3);
   }
-  #trackdesigner .td-stage > canvas:not([data-role="profile"]) { grid-column: 1; grid-row: 1; }
-  #trackdesigner .td-stage > canvas[data-role="profile"] { grid-column: 1; grid-row: 2; height: 48px; min-height: 48px; }
+  #trackdesigner .td-stage > canvas:not([data-role="profile"]) { grid-column: 1; grid-row: 2; }
+  #trackdesigner .td-stage > canvas[data-role="profile"] { grid-column: 1; grid-row: 3; height: 48px; min-height: 48px; }
   #trackdesigner[data-mode="elevation"] .td-stage > canvas[data-role="profile"] { height: clamp(72px, 40%, 96px); min-height: 72px; }
   #trackdesigner .td-stage > .td-chips[data-role="toolbar"],
   #trackdesigner[data-mode="scenery"] .td-stage > .td-chips[data-role="toolbar"] {
-    position: static; grid-column: 2; grid-row: 1 / span 2;
-    flex-flow: column wrap; align-content: start; gap: calc(var(--gap) / 4);
+    position: static; grid-column: 1; grid-row: 1;
+    flex-flow: row nowrap; overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x; scrollbar-width: none;
+    gap: calc(var(--gap) / 4);
     pointer-events: auto;
   }
+  #trackdesigner .td-stage > .td-chips[data-role="toolbar"]::-webkit-scrollbar { display: none; }
   #trackdesigner .td-stage > .td-chips[data-role="toolbar"] .sel-chip,
   #trackdesigner[data-mode="scenery"] .td-stage > .td-chips[data-role="toolbar"] .sel-chip {
-    flex: none; width: 4.75rem; min-height: var(--tap-paint); justify-content: center;
+    flex: 0 0 auto; width: auto; min-width: var(--tap-paint); min-height: var(--tap-paint);
+    padding-inline: calc(var(--gap) * 0.9) calc(var(--gap) * 1.25);
+    white-space: nowrap; justify-content: center;
   }
   #trackdesigner .td-foot { flex-wrap: nowrap; align-items: center; }
   /* Two lines at most; the live region still announces the whole message. */
@@ -731,10 +735,10 @@
   #trackdesigner [data-role="workspace-status"] .td-msg { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 }
 @media (max-height: 500px) and (orientation: landscape) {
-  #trackdesigner:not([data-mode="scenery"]) .td-stage { grid-template-rows: minmax(72px, 1fr) auto; }
-  #trackdesigner:not([data-mode="scenery"]) .td-stage > canvas:not([data-role="profile"]) { grid-row: 1; }
-  #trackdesigner:not([data-mode="scenery"]) .td-stage > canvas[data-role="profile"] { grid-row: 2; }
-  #trackdesigner:not([data-mode="scenery"]) .td-stage > .td-chips[data-role="toolbar"] { grid-column: 2; grid-row: 1 / span 2; }
+  #trackdesigner:not([data-mode="scenery"]) .td-stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(72px, 1fr) auto; }
+  #trackdesigner:not([data-mode="scenery"]) .td-stage > .td-chips[data-role="toolbar"] { grid-column: 1; grid-row: 1; }
+  #trackdesigner:not([data-mode="scenery"]) .td-stage > canvas:not([data-role="profile"]) { grid-row: 2; }
+  #trackdesigner:not([data-mode="scenery"]) .td-stage > canvas[data-role="profile"] { grid-row: 3; }
   #trackdesigner [data-role="workspace-status"] { flex-wrap: nowrap; }
   #trackdesigner [data-role="workspace-status"] .td-msg { min-width: 0; }
 }
@@ -815,6 +819,11 @@
   padding: calc(var(--gap) / 2) 0 calc(var(--pad) * 0.4);
 }
 #trackdesigner[data-foot="in"] .td-foot [data-role="workspace-status"] { grid-column: 1 / -1; flex-wrap: wrap; }
+@media (max-height: 519px) and (orientation: landscape) {
+  #trackdesigner[data-foot="in"] .td-foot { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #trackdesigner[data-foot="in"] .td-foot [data-role="workspace-status"] { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-micro); }
+  #trackdesigner[data-foot="in"] .td-foot .td-msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-basis: auto; }
+}
 #trackdesigner[data-foot="in"] .td-foot .td-msg { display: block; flex-basis: 100%; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset; }
 #trackdesigner[data-foot="in"] .td-foot .td-msg:empty { display: none; }
 #trackdesigner[data-foot="in"] > .td-body { grid-row: 2; grid-column: 1; }
@@ -883,5 +892,23 @@
 }
 :root[data-look-designer-profile="short"] #trackdesigner .td-stage > canvas[data-role="profile"] { height: calc(var(--chip-h) * 1.6); min-height: var(--tap-paint); }
 :root[data-look-designer-profile="tall"] #trackdesigner .td-stage > canvas[data-role="profile"] { height: calc(var(--chip-h) * 3.4); }
+/* Cycle 7: Track Designer step-number spacing & compact single-row footer on mobile landscape */
+[data-role="steps"] button > span:first-child {
+  margin-inline-end: 0.35em;
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .td-foot {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x;
+    gap: calc(var(--gap) * 0.4);
+    scrollbar-width: none;
+  }
+  .td-foot::-webkit-scrollbar { display: none; }
+  .td-foot > * { flex: 0 0 auto; white-space: nowrap; }
+  .td-foot .td-hint,
+  .td-foot small { display: none; }
+}
 
 }

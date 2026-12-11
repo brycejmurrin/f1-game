@@ -43,6 +43,17 @@
   background: var(--surf-1);
 }
 #appearance-arrange > label { font-size: var(--fs-3); font-weight: 700; }
+#appearance-arrange select,
+#appearance-studio [data-as="photo-picker"] select {
+  background: var(--plate);
+  color: var(--text);
+  border: 1px solid var(--plate-line);
+  border-radius: var(--r-md);
+  padding: 0.45em 0.7em;
+  min-height: var(--tap-paint);
+  font: inherit;
+  box-sizing: border-box;
+}
 #appearance-arrange > select { flex: 1 1 14rem; min-width: 0; max-width: 100%; }
 #appearance-arrange > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 #appearance-arrange > p { flex-basis: 100%; margin: 0; color: var(--dim); }
@@ -275,12 +286,17 @@
 #pmsettings-inner[data-shape="tall"] #appearance-studio [data-as="preview-side"] {
   order: 0;
   position: static;
-  padding: calc(var(--pad) * .5);
+  padding: calc(var(--pad) * .4);
+}
+#pmsettings-inner[data-shape="tall"] #appearance-studio [data-as="preview-toolbar"] {
+  margin-bottom: calc(var(--gap) * .4);
+  gap: calc(var(--gap) * .25);
 }
 #pmsettings-inner[data-shape="tall"] #appearance-studio [data-as="preview"] {
-  min-height: calc(var(--tap) * 2);
-  max-height: calc(var(--tap) * 4);
-  aspect-ratio: 16 / 9;
+  min-height: calc(var(--tap) * 1.8);
+  max-height: calc(var(--tap) * 3.2);
+  aspect-ratio: auto;
+  padding: calc(var(--pad) * .5);
 }
 #pmsettings-inner[data-shape="tall"] #appearance-studio [data-as="preview-wrap"][data-shape="phone"] [data-as="preview"] {
   max-height: calc(var(--tap) * 5);
@@ -293,7 +309,9 @@
   min-height: max(var(--tap-paint), calc(var(--tap) * 2.1));
   min-width: var(--tap-paint);
 }
-#pmsettings-inner[data-shape="tall"] #appearance-studio [data-as="label"] { flex: 0 0 100%; }
+#pmsettings-inner[data-shape="tall"] #appearance-studio [data-as="label"],
+#pmsettings-inner[data-shape="tall"] #pm-panel-appearance .set-row > :is(label, .tune-label) { flex: 0 0 100%; }
+#pmsettings-inner[data-shape="tall"] #pm-panel-appearance .set-row > div { flex: 1 1 100%; }
 #appearance-studio input,
 #appearance-studio select {
   min-height: var(--tap-paint);
@@ -331,5 +349,50 @@ body[data-density="compact"] #pm-panel-appearance .set-row button[data-step] {
   min-height: var(--tap-paint);
   min-width: var(--tap-paint);
   box-sizing: border-box;
+}
+/* Cycle 6: Light-theme preview brand contrast, compact preset swatches, landscape preview fit */
+#appearance-studio [data-as="preview-brand"] { color: var(--red-ink, var(--red)); }
+#appearance-studio [data-as="preset-list"] button {
+  grid-template-rows: auto auto;
+  align-content: center;
+  min-height: max(var(--tap-paint), calc(var(--tap) * 1.55));
+}
+#appearance-studio [data-as="preset-list"] strong { align-self: center; }
+#appearance-studio [data-preset="paddock"] [data-as="preset-art"] {
+  background-image: linear-gradient(135deg, var(--accent, var(--red)) 0 42%, #15151e 42% 100%);
+}
+#appearance-studio [data-preset="broadcast"] [data-as="preset-art"] {
+  background-image: linear-gradient(90deg, var(--red) 0 18%, #181a24 18% 100%);
+}
+#appearance-studio [data-preset="focus"] [data-as="preset-art"] {
+  background-image: linear-gradient(135deg, #2b2d3a, #12131a);
+}
+#pmsettings-inner[data-density="compact"] #appearance-studio [data-as="preview-side"] {
+  padding: calc(var(--pad) * .45);
+}
+#pmsettings-inner[data-density="compact"] #appearance-studio [data-as="preview-toolbar"] {
+  gap: calc(var(--gap) * .3);
+  margin-bottom: calc(var(--gap) * .45);
+}
+#pmsettings-inner[data-density="compact"] #appearance-studio [data-as="preview-toolbar"] > [data-as="segment"]:first-child {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  scrollbar-width: none;
+}
+#pmsettings-inner[data-density="compact"] #appearance-studio [data-as="preview-toolbar"] button {
+  white-space: nowrap;
+  flex: 0 0 auto;
+  padding: calc(var(--gap) * .25) calc(var(--gap) * .45);
+}
+#pmsettings-inner[data-density="compact"] #appearance-studio [data-as="preview"] {
+  min-height: calc(var(--tap) * 2.2);
+  aspect-ratio: auto;
+  padding: calc(var(--pad) * .6);
+}
+#pmsettings-inner[data-shape="tall"] #pm-panel-appearance .adv-help > button {
+  display: block;
+  margin-top: calc(var(--gap) * .35);
 }
 }

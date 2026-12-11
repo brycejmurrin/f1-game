@@ -74,6 +74,7 @@
   text-align: center; line-height: 1;
   padding: 0;
   touch-action: none;
+  transition: transform 80ms var(--ease-out), opacity 80ms var(--ease-out);
 }
 /* PHOTO MODE (pc-uihidden) and the LAP-TIMES sheet (lt-open) hide the dock.
    These sat in css/hud.css (@layer hud), where the `display: flex` above
@@ -287,6 +288,7 @@ body.lt-open .touchbtn { display: none; }
 }
 #drag-anchor.on { opacity: 0.9; transition: opacity 0.08s ease-out; }
 @media (prefers-reduced-motion: reduce) { #drag-anchor { transition: none; } }
+:root[data-motion="reduce"] #drag-anchor { transition: none; }
 
 /* The iOS install nudge. A banner, not a modal: it must never stand between a
    player and the RACE button, and it is gone for good once dismissed. */
@@ -295,7 +297,7 @@ body.lt-open .touchbtn { display: none; }
   bottom: var(--safe-b); margin: 0 auto; max-width: 30rem;
   display: flex; align-items: center; gap: var(--gap);
   padding: var(--gap); border-radius: 10px;
-  background: rgba(12, 12, 18, 0.92); color: var(--text);
+  background: var(--panel); color: var(--text); border: 1px solid var(--plate-line);
   font-size: var(--fs-micro); line-height: 1.35;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
   /* THE BANNER IS NOT A TARGET — only its dismiss button is. Bottom-centre is
@@ -564,7 +566,7 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
      a real car and where a thumb expects them: brake above gas, up above down.
      Steer and the three taps are ROWS. */
   body:not(.desktop) .dock-grp,
-  body.desktop .dock .dock-grp { display: flex; gap: calc(var(--gap) * 2 / 3); pointer-events: auto; }
+  body.desktop .dock .dock-grp { display: flex; gap: max(var(--gap), calc(var(--tap) * 0.22)); pointer-events: auto; }
   body:not(.desktop) .dock-grp.col,
   body.desktop .dock .dock-grp.col { flex-direction: column; align-items: center; }
   body:not(.desktop) .dock-grp.row,
@@ -695,7 +697,7 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
      vertical room is the scarce axis, and a 740x360 Android is 15px shorter
      than the SE yet took the 54/72 sizes (67/90 painted), which fitHud then
      had to cap back (hud-mock 2026-10-14: 9.7px pedal labels at HUD 150%). */
-  @media (max-width: 700px), (max-height: 380px) {
+  @media (max-width: 700px), (max-height: 430px) {
     :root { --hud-btn-floor: 0.92; }   /* 48px taps paint 44 */
     /* Same HUD-axis floor as the base dock values above. */
     body:not(.desktop) .dock,
@@ -1024,7 +1026,7 @@ body[data-hud-panel-layout~="pause-square"] #pausebtn { border-radius: 0; }
     font-size: max(var(--touch-label-floor), calc(var(--fs-micro) * var(--hud-btn-z))); }
 }
 /* On the measured iPhone profile, the top chrome is above the island. */
-:root:is([data-hud-island="left"], [data-hud-island="right"], [data-hud-island="shared"]) { --hud-island-chrome-inset: 16px; }
+:root:is([data-hud-island="left"], [data-hud-island="right"], [data-hud-island="shared"]) { --hud-island-chrome-inset: max(16px, var(--sar)); }
 @media (orientation: landscape) {
   :root[data-hud-island="safe"] { --hud-island-chrome-inset: max(10px, var(--sar)); }
 }
@@ -1101,7 +1103,7 @@ body[data-hud-arrange] [data-hl-parked] { display: none !important; }
 
 /* The device guide uses the side preview in either layout editor. */
 :is(#hud-arrange-notch-guide, #dock-edit-bar select[data-k="notch"]) {
-  width: min(142px, 38vw); font-size: 14px;
+  width: min(142px, 38vw); font-size: 16px;
 }
 @media (orientation: landscape) {
   :root:not([data-hud-cutout-guide="safe"], [data-arrange-cutout-preview="safe"]):has(:is(#hud-arrange-bar, #dock-edit-bar):not([hidden])) {
@@ -1190,7 +1192,7 @@ body.hud-hidden.desktop .touchbtn { display: none !important; }
 @media (hover: hover) and (pointer: fine) { #hud-restore:hover { opacity: 0.95; } }
 #hud-restore:active { opacity: 0.95; }
 body.hud-hidden #hud-restore { display: block; }
-body.hud-hidden #pausebtn { right: calc(10px + var(--tap) + 4px + var(--sar)); opacity: 0.75; }
+body.hud-hidden #pausebtn { right: calc(10px + var(--tap) + 8px + var(--sar)); opacity: 0.75; }
 body.hud-hidden #hud-restore::after {
   content: "HUD HIDDEN · TAP EYE";
   position: absolute; right: 0; top: calc(100% + var(--gap) * 0.35);
@@ -1291,7 +1293,7 @@ body[data-density="compact"] #campicker {
 body[data-retired-wait] .dock-grp, body[data-retired-wait] .touchbtn { display: none !important; }
 #retired-card {
   position: fixed; z-index: var(--z-peek); left: 50%; top: 50%; transform: translate(-50%, -50%);
-  box-sizing: border-box; max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  box-sizing: border-box; max-width: calc(100svw - 32px - var(--sal) - var(--sar));
   display: flex; flex-direction: column; align-items: center; gap: var(--gap);
   padding: var(--gap) calc(var(--gap) * 2); border-radius: 12px; background: var(--panel); color: var(--text);
   border: 1px solid color-mix(in oklab, var(--text) 18%, transparent); text-align: center;

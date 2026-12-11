@@ -65,7 +65,7 @@ body[data-spectator] #bc-tower {
   left: max(var(--gap), var(--sal));
   top: calc(var(--sat) + var(--gap));
   width: clamp(136px, 19vw, 194px);
-  max-height: calc(100dvh - var(--spectator-foot) - var(--sat) - var(--sab) - 3 * var(--gap));
+  max-height: calc(100svh - var(--spectator-foot) - var(--sat) - var(--sab) - 3 * var(--gap));
   overflow-y: auto; overflow-x: hidden;
   overscroll-behavior-x: none; overscroll-behavior-y: contain; touch-action: manipulation;
 }

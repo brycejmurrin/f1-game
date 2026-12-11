@@ -557,11 +557,12 @@
   clip-path: inset(50%); white-space: nowrap;
 }
 #sel-inner[data-density="compact"]:not([data-shape="tall"]) #practice-brief .set-row {
-  flex: 0 1 auto; width: auto; min-width: 0;
+  flex: 1 1 auto; width: auto; max-width: none; min-width: 0; margin-top: 0;
   min-height: var(--chip-h);
   flex-wrap: nowrap;
   column-gap: calc(var(--sel-gap) * 0.6);
 }
+#sel-inner[data-density="compact"]:not([data-shape="tall"]) #practice-brief .set-row > .tune-label { flex: 0 0 auto; }
 #sel-inner[data-density="compact"]:not([data-shape="tall"]) #practice-brief .set-row > div { gap: calc(var(--sel-gap) * 0.35); }
 /* A stored STRIP POSITION bottom swaps rows 2 and 3 (the shelf's flex order
    no longer exists here). */
@@ -632,6 +633,9 @@
     padding: 0; background: none; border-radius: 0;
   }
   #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-preview-meta { display: none; }
+  #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-hero-cap {
+    top: 50%; transform: translateY(-50%); right: calc(var(--pad) + 11.5rem);
+  }
 }
 /* PORTRAIT PHONE: THE ACTION BAR WAS A THIRD OF THE SHEET. MEASURED
    (layout-audit, ios-iphone-portrait 393x659, 2026-10-05, tip a7d27757f):
