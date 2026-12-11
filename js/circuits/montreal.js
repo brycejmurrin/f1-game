@@ -16,7 +16,7 @@
     country: "Canada",
     night: false,
     theme: "green",
-    lengthKm: 4.4,
+    lengthKm: 4.361, // FIA 2026 competition notes, circuit map (centreline length)
     // Scenery kerbs past the painted band ([s0, s1, side, lo?, hi?], in js/circuits/scenery/montreal.js's
     // frame, lo..hi m past the road edge): physics reads them as kerb, not grass (#7643, #7703).
     // Keep the two in step; tools/track/kerb-inventory.cjs and tests/unit/kerb-strip-surface.test.mjs
