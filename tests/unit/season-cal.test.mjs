@@ -781,7 +781,12 @@ test("a race nobody took the flag in pays the shortened-race scale by the leader
   assert.equal(pay(1, 10).pts.d0 || 0, 0, "under two laps: no points");
   assert.deepEqual([0, 4, 5].map((i) => pay(2, 10).pts["d" + i] || 0), [6, 1, 0], "2 laps to 25 %: column 1, top five");
   assert.deepEqual([0, 8, 9].map((i) => pay(4, 10).pts["d" + i] || 0), [13, 1, 0], "25-50 %: column 2, top nine");
-  assert.deepEqual([0, 3, 6, 9].map((i) => pay(5, 10).pts["d" + i] || 0), [19, 9, 5, 1], "50-75 %: column 3 (19-14-12-9-8-6-5-3-2-1)");
+  assert.deepEqual([0, 3, 6, 9].map((i) => pay(5, 10).pts["d" + i] || 0), [19, 10, 4, 1], "50-75 %: column 3 (19-14-12-10-8-6-4-3-2-1)");
+  // All three columns against the FIA 2026 Section A Art. A2.2.1 table (#10629).
+  const col = (laps) => Array.from(S.payTable([25, 18, 15, 12, 10, 8, 6, 4, 2, 1], "race", { laps, of: 100 }));
+  assert.deepEqual(col(10), [6, 4, 3, 2, 1], "A2.2.1 column 1 (2 laps to < 25 %)");
+  assert.deepEqual(col(30), [13, 10, 8, 6, 5, 4, 3, 2, 1], "A2.2.1 column 2 (25 % to < 50 %)");
+  assert.deepEqual(col(60), [19, 14, 12, 10, 8, 6, 4, 3, 2, 1], "A2.2.1 column 3 (50 % to < 75 %)");
   assert.equal(pay(8, 10).pts.d0, 25, "75 % or more: the full table");
   assert.equal(pay(null).pts.d0, 25, "a race that saw the flag is never shortened");
   assert.equal(pay(4, 10, "d0").lastFl, undefined, "no fastest-lap point below 50 %");
