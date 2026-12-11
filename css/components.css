@@ -130,7 +130,8 @@ dialog.screen[open] { display: grid; }
    hidden attribute, so they come back from `display: none`, which restarts an
    animation by itself and needs no allow-discrete plumbing. */
 @media (prefers-reduced-motion: no-preference) {
-  .screen.dim { animation: scrim-in var(--dur-1) var(--ease-out); }
+  /* the data-motion gate: the responsive.css backstop matches descendants only, and these dialogs are body-level (#10977) */
+  :root:not([data-motion="reduce"]) .screen.dim { animation: scrim-in var(--dur-1) var(--ease-out); }
     /* no fill-mode: nothing may hold a dialog at zero opacity if the animation
      never runs — the sheet must be visible either way. */
   .screen.dim > .sheet { animation: sheet-in var(--dur-3) var(--ease-out); }

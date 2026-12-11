@@ -772,3 +772,20 @@ test("#5062: CIRCUIT DETAIL's elevation strip does not grow while hidden and dra
   assert.equal(h.dom.byId("track-detail-elev-wrap").hidden, false);
 });
 
+
+test("#10977: read-only season calendar tiles take keyboard focus and carry their data-tip", () => {
+  const h = boot();
+  h.sb.SeasonCal = { canRace: () => true, rounds: () => 2, track: (r) => h.LIST[r] };
+  Object.assign(h.G, { seasonMode: true, season: { round: 0 } });
+  h.menus.buildSelect();
+  const rows = h.tiles();
+  assert.equal(rows.length, 2, "one tile per calendar round");
+  rows.forEach((row, r) => {
+    assert.equal(row.tagName, "DIV", "the calendar tile is read-only");
+    assert.equal(row.tabIndex, 0, "…but Tab reaches it");
+    assert.equal(row.dataset.tip, h.LIST[r].name + " · " + h.LIST[r].country, "the name it reveals on :focus-visible");
+  });
+  h.G.seasonMode = false;
+  h.menus.buildSelect();
+  assert.ok(h.tiles().every((r) => r.tagName === "BUTTON" && !r.dataset.tip), "pick-mode tiles stay buttons with a title");
+});
