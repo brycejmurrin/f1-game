@@ -163,3 +163,16 @@ test("TrackSpace.currentId: unset track, id only, store fallback, def.id wins", 
     assert.equal(currentId(G), oldCurrentId(G));
   }
 });
+
+// #10718 R7: a tiny negative plus total rounded to total, outside [0, total).
+test("TrackSpace.wrapS stays in [0, total) for a tiny negative arc", () => {
+  const TrackSpace = loadTrackSpace();
+  const t = { total: 3295.7 };
+  assert.ok(TrackSpace.wrapS(t, -1e-14) < t.total, "wrap(-1e-14) is below total");
+  assert.ok(TrackSpace.wrapS(t, -1e-14) >= 0);
+  assert.ok(TrackSpace.wrapS(t, -0) === 0, "wrap(-0) is zero");
+  assert.equal(TrackSpace.wrapS(t, -5), t.total - 5);
+  assert.equal(TrackSpace.wrapS(t, 3295.7), 0);
+  assert.equal(TrackSpace.wrapS(t, 12), 12);
+  assert.ok(Number.isNaN(TrackSpace.wrapS(t, NaN)), "NaN stays NaN");
+});

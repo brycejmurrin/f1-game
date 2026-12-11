@@ -16,7 +16,9 @@ const TrackSpace = (function () {
   function wrapS(track, s) {
     const total = track.total || 1;
     let v = s % total;
-    return v < 0 ? v + total : v;
+    if (!(v < 0)) return v;
+    v += total; // -1e-14 + total rounds to total (#10718)
+    return v < total ? v : 0;
   }
 
   // Camera tuner track id. Same short-circuit the panel wrote inline: def.id,
