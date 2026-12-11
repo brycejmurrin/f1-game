@@ -2188,8 +2188,9 @@ its end for it (car assets, the program warm request, the lamp pre-bake, the fly
 plan, a dark world's second warm); `warmable` = the backend has a program warm (TLX
 only), `warmed` = it was requested for this key (`_warmKey`, which startRaceBody's
 `requestWarm` compares), `warmFrames` = hidden warm frames still owed (0 = drawn) and
-`warming` = a compile in flight. `garageReady` = a hidden garage prewarm drew for the
-current key; `garageCold` = the garage visit is still under the `#cs-cold` curtain
+`warming` = a compile in flight. `garageReady` = `_menuGate.garageReady`: a hidden
+title garage prewarm drew a setup-preview frame (the full prebuild gate and `garageKey`
+context are in `garagePrebuild()`, not `menuKey`); `garageCold` = the garage visit is still under the `#cs-cold` curtain
 until its first drawn setup preview (false for a pit visit, which keeps the race
 frame). `cars` is the last `prepareMenuCarAssets` that ran to its end —
 `{cars, steps, casters, lod, cpuMs, maxCpuMs, at}` (page ms), the numbers the
