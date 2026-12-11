@@ -2962,6 +2962,8 @@ export async function serve() {
 }
 
 const CLI = { def: "lsp_definition", refs: "lsp_references", callers: "lsp_callers", outline: "lsp_outline", sym: "lsp_symbols", hover: "lsp_hover", diag: "lsp_diagnostics", edges: "lsp_script_edges" };
+const CLI_FLAGS = new Set(["--no-decl", "--files", "--concise", "--body", "--all", "--dependents"]);
+const CLI_VALUE_FLAGS = ["--kind", "--limit", "--offset", "--max-lines", "--path"];
 async function cli([cmd, target, ...rest]) {
   const name = CLI[cmd];
   if (!name || !target) {
@@ -2973,6 +2975,9 @@ async function cli([cmd, target, ...rest]) {
     ].join("\n") + "\n");
     return cmd === "--help" ? 0 : 2;
   }
+  // A dropped flag still ran the query and exited 0, so a typo looked like a narrowed answer (#10980).
+  const unknown = rest.find(x => x.startsWith("--") && !CLI_FLAGS.has(x) && !CLI_VALUE_FLAGS.some(p => x.startsWith(`${p}=`)));
+  if (unknown) { process.stderr.write(`apex-lsp: unknown flag ${unknown} for ${cmd} (run with --help)\n`); return 2; }
   // Any `path:line[:col]` is a position (the tool call then names an unsupported language plainly), and .mjs/.cjs
   // and .mts/.cts files are files: `def <file>.mjs:<line>` used to fail as "symbol must be Name or Head.member".
   const pos = /^(.+\.[A-Za-z]+):(\d+)(?::(\d+))?$/.exec(target), file = /\.[cm]?[jt]s$/.test(target);
