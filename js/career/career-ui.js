@@ -86,10 +86,11 @@ function create(G) {
   let backupReadGeneration = 0; // only the latest picker/read in this screen visit may update its review
 
   function announce(msg) { if (G.announce) G.announce(msg); }
+  const endOf = () => Career.state()?.ended || null;   // {reason, year} once the career is over (#10581)
   function saveRefused() {   // a decision Career put back (#5657)
     const st = Career.saveStatus ? Career.saveStatus() : {};
     if (st.ok !== false && st.durable !== false) return false;
-    announce((st.reason === "conflict" ? "CAREER CHANGED IN ANOTHER TAB" : "STORAGE FULL") + " — NOT SAVED");
+    announce((st.reason === "conflict" ? "CAREER CHANGED IN ANOTHER TAB" : st.reason === "ended" ? "THIS CAREER IS OVER" : "STORAGE FULL") + " — NOT SAVED");
     return true;
   }
 
@@ -276,8 +277,9 @@ function create(G) {
       const who = s.flavour === "myteam" ? s.teamName : `${s.code} · ${s.teamName}`;
       open.append(
         el("span", "cr-slot-who", String(who).toUpperCase()),   // a team:null slot has no name
-        el("span", "cr-slot-meta",
-          `${s.year} · round ${Math.min(s.round + 1, s.rounds)} of ${s.rounds}`
+        el("span", "cr-slot-meta", s.ended
+          ? (s.ended === "retired" ? "RETIRED" : "CAREER COMPLETE") + " · read-only"
+          : `${s.year} · round ${Math.min(s.round + 1, s.rounds)} of ${s.rounds}`
           + ` · ${I18n.n(s.money)} cr`),
         el("span", "cr-slot-meta",
           `${s.seasons}${s.seasons === 1 ? " season" : " seasons"}`
@@ -642,6 +644,7 @@ function create(G) {
 
     const meters = $("cr-meters");
     meters.textContent = "";
+    if (endOf()) { buildEndedHub(left); return; }
     meters.append(
       meter("BALANCE", Career.freeMoney() ? "UNLIMITED" : `${I18n.n(st.money)} cr`),
       meter("REPUTATION", `${Math.round(st.rep)} / 100`),
@@ -804,6 +807,7 @@ function create(G) {
       el("span", "cr-record-cta", "CAREER MODES"));
     slotBtn.onclick = () => { if (G.soundOn) GameAudio.uiSelect(); openSlots("hub"); };
     left.appendChild(slotBtn);
+    left.appendChild(retireButton());
 
     // A disabled door says WHY. A greyed upgrade card with no reason on it is
     // a dead end — the balance is a header away, and a title alone never
@@ -1020,6 +1024,49 @@ function create(G) {
     if (typeof CareerExperience !== "undefined") CareerExperience.mount(G, c, st, team);
   }
 
+  // THE END OF A CAREER (#10581): 5 seasons, or RETIRE. Two taps, like DELETE:
+  // the first arms, the second seals the slot read-only.
+  let armedRetire = false;
+  function retireButton() {
+    const b = el("button", "cr-card cr-record" + (armedRetire ? " armed" : ""));
+    b.id = "cr-retire";
+    const left = Career.state().seasonsLeft;
+    b.append(
+      el("span", "cr-record-line", left > 1 ? `${left} seasons left before the career ends`
+        : "This is the final season of the career"),
+      el("span", "cr-record-cta", armedRetire ? "RETIRE? TAP AGAIN — THE SLOT BECOMES READ-ONLY" : "RETIRE"));
+    b.onclick = () => {
+      if (writerRefused()) return;
+      if (!armedRetire) { armedRetire = true; if (G.soundOn) GameAudio.uiTick(); build(); $("cr-retire")?.focus(); return; }
+      armedRetire = false;
+      if (!Career.retire()) { saveRefused(); build(); return; }
+      if (G.soundOn) GameAudio.uiSelect();
+      build();
+      openHistory();
+    };
+    return b;
+  }
+  function buildEndedHub(left) {
+    armedRetire = false;
+    const end = endOf();
+    const card = el("div", "cr-card");
+    card.id = "cr-ended";
+    card.append(el("div", "cr-obj-line", end.reason === "retired"
+        ? `RETIRED IN ${end.year}` : `CAREER COMPLETE · ${Career.CAREER_SEASONS} SEASONS`),
+      el("p", "cr-note", "This career is over and its slot is read-only. Read the summary, "
+        + "or start a new career from CAREER MODES."));
+    left.appendChild(card);
+    const modes = el("button", "cr-card cr-record");
+    modes.id = "cr-slots";
+    modes.append(el("span", "cr-record-cta", "CAREER MODES"));
+    modes.onclick = () => { if (G.soundOn) GameAudio.uiSelect(); openSlots("hub"); };
+    left.appendChild(modes);
+    $("cr-go").textContent = I18n.t("career.go.summary", null, "CAREER SUMMARY");
+    $("cr-go").hidden = false;
+    $("cr-go").disabled = false;
+    $("cr-garage").hidden = true;
+  }
+
   function showOfferPreview(index) {
     const preview = Career.offerPreview(index); if (!preview) return;
     const body = $("co-body"); body.textContent = "";
@@ -1208,9 +1255,11 @@ function create(G) {
     const me = c ? GameStore.seasonDriverId(c.team, c.seat) : "";
     // migrateCareer / start() always give a loaded career its tally.
     const tally = (c && c.tally) || { seasons: 0, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 };
+    const end = endOf();
     const t = {
       // The year in progress counts: you are living a season, not waiting for one.
-      seasons: tally.seasons + 1,
+      // A finished career has none, unless it retired with races run (#10581).
+      seasons: tally.seasons + (end && !live.length ? 0 : 1),
       starts: (tally.starts ?? tally.seasons * Career.roundsTotal()) + live.length,
       wins: tally.wins + live.filter((r) => r.p === 1).length,
       podiums: tally.podiums + live.filter((r) => r.p <= 3).length,
@@ -1238,11 +1287,24 @@ function create(G) {
     body.textContent = "";
     if (!c) return;
     const t = careerTotals();
+    const end = endOf();
 
+    // THE CAREER SUMMARY (#10581): the same record, headed by how it ended.
+    if (end) {
+      body.appendChild(head("CAREER SUMMARY", "ch-summary"));
+      const sum = el("div", "cr-card");
+      sum.id = "ch-ended";
+      sum.append(el("div", "cr-obj-line", end.reason === "retired" ? `RETIRED IN ${end.year}`
+          : `CAREER COMPLETE · ${Career.CAREER_SEASONS} SEASONS · ${end.year}`),
+        el("p", "cr-note", (t.titles ? `${t.titles}× world champion. ` : "")
+          + `${t.wins} ${t.wins === 1 ? "win" : "wins"} and ${t.podiums} ${t.podiums === 1 ? "podium" : "podiums"}`
+          + ` from ${t.starts} ${t.starts === 1 ? "start" : "starts"}. This slot is now read-only.`));
+      body.appendChild(sum);
+    }
     body.appendChild(head("CAREER TOTALS", "ch-totals"));
     const card = el("div", "cr-card");
     card.append(
-      row("Seasons", t.seasons + " · " + c.year + " in progress"),
+      row("Seasons", end ? String(t.seasons) : t.seasons + " · " + c.year + " in progress"),
       row("Race starts", String(t.starts)),
       row("Wins", String(t.wins)),
       row("Podiums", String(t.podiums)),
@@ -1326,7 +1388,7 @@ function create(G) {
     ++backupReadGeneration;
     picking = false;
     slotsOrigin = "hub";
-    armedDelete = "";
+    armedDelete = ""; armedRetire = false;
     armedImport = ""; pendingImport = null;
     draftFieldErr = null;
     build();
@@ -1393,6 +1455,7 @@ function create(G) {
   $("cr-go").onclick = () => {
     if (writerRefused()) return;
     if (picking) return;
+    if (!draft && Career.active() && endOf()) { if (G.soundOn) GameAudio.uiSelect(); openHistory(); return; }
     if (!draft && Career.hirePending()) { $("cr-hire-heading")?.focus(); return; }
     if (G.soundOn) GameAudio.uiSelect();
     if (draft) {
@@ -1440,7 +1503,7 @@ function create(G) {
     // It bites every MY TEAM season (makeOffers returns [] for myteam) and any
     // driver season entered on a multi-year deal; a driver who must accept an
     // offer is rescued by acceptOffer's openCareer().
-    if (Career.seasonDone()) { if (!Career.rollover()) { saveRefused(); build(); return; } G.trackIdx = Career.trackIndex(); build(); openOffers(); return; }
+    if (Career.seasonDone()) { if (!Career.rollover()) { saveRefused(); build(); return; } G.trackIdx = Career.trackIndex(); build(); if (endOf()) openHistory(); else openOffers(); return; }
     G.openRaceSettings("career");
   };
   $("co-back").onclick = () => {
