@@ -1083,3 +1083,13 @@ test("profile refuses backend by naming the kinds that accept it, and the flat s
   assert.equal(over.error, "bad_args");
   assert.equal(over.message, "wait outside permitted range 1..45");
 });
+
+test("hud_mock summary reports the clearance verdict, not only overlaps (#10804)", async () => {
+  const { hudMockResult } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const { CLEARANCE_GAP_PX } = await import("../../tools/lib/hud-geometry.mjs");
+  const cell = (id, clearance) => ({ id, shot: `artifacts/hud-mock/x/${id}.png`, overlaps: [], clearance, unsafe: [], minFont: [], smallTaps: [] });
+  const sum = { ok: true, out: "artifacts/hud-mock/x", cells: [cell("crowded", [{ pair: "gearbox+energy", gapPx: 3 }]), cell("clear", [])] };
+  const raw = { content: [{ type: "text", text: JSON.stringify({ ok: true, argv: [], out: sum }) }] };
+  const text = hudMockResult(raw).content[1].text;
+  assert.deepEqual(text.split("\n").slice(1), [`- crowded: no overlaps; clearance < ${CLEARANCE_GAP_PX}px: gearbox+energy 3px`, "- clear: no overlaps"]);
+});

@@ -343,16 +343,38 @@ Never wraps test-bg. A browser wrapper's tools/list does not launch a browser.
   return 0;
 }
 
+/** Every token main() and realRun() read; anything else is a typo that would otherwise pass as a smoke run (#10980). */
+const FLAGS = new Set(["--help", "-h", "help", "--real", "--browser", "--no-write", "--dry-run", "--json"]);
+const VALUE_FLAGS = ["--only=", "--timeout=", "--mcp-json="];
+
+/** The first argv token no branch reads, or null. */
+export function unknownArg(argv) {
+  return argv.find((a) => !FLAGS.has(a) && !VALUE_FLAGS.some((p) => a.startsWith(p))) ?? null;
+}
+
 async function main(argv) {
   if (argv.includes("--help") || argv.includes("-h") || argv.includes("help")) {
     return help();
+  }
+  const bad = unknownArg(argv);
+  if (bad !== null) {
+    process.stderr.write(`mcp-smoke: unknown argument ${JSON.stringify(bad)} (see --help)\n`);
+    return 2;
   }
   if (argv.includes("--real")) return realRun(argv);
   const dryRun = argv.includes("--dry-run");
   const jsonOnly = argv.includes("--json") || dryRun;
   const plan = smokePlan();
   const mcpArg = argv.find((a) => a.startsWith("--mcp-json="));
-  const launch = launchPlan(mcpArg ? path.resolve(mcpArg.slice(11)) : undefined);
+  const mcpJson = mcpArg ? path.resolve(mcpArg.slice(11)) : undefined;
+  let launch;
+  try {
+    launch = launchPlan(mcpJson);
+  } catch (e) {
+    const why = e.code === "ENOENT" ? "no such file" : String(e.message).split("\n")[0];
+    process.stderr.write(`mcp-smoke: cannot read --mcp-json ${mcpJson ?? ".mcp.json"}: ${why}\n`);
+    return 2;
+  }
   const clone = chromeClone();
   const warnings = [];
 
@@ -409,5 +431,8 @@ async function main(argv) {
 }
 
 if (isMain(import.meta.url)) {
-  process.exitCode = await main(process.argv.slice(2));
+  process.exitCode = await main(process.argv.slice(2)).catch((e) => {
+    process.stderr.write(`mcp-smoke: ${String(e?.message ?? e).split("\n")[0]}\n`);
+    return 1;
+  });
 }

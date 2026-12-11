@@ -841,3 +841,11 @@ test("installCloudCwdShim single-quotes the target: `$`, backticks and quotes st
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the CLI exits 2 on an unknown -- flag instead of dropping it and answering (#10980)", () => {
+  const r = spawnSync(process.execPath, [path.join(ROOT, "tools/mcp/lsp-mcp.mjs"), "edges", "js/core/log.js", "--totally-unknown-flag"],
+    { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 15000 });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.equal(r.stdout, "", "no query ran");
+  assert.equal(r.stderr, "apex-lsp: unknown flag --totally-unknown-flag for edges (run with --help)\n");
+});

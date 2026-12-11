@@ -697,3 +697,23 @@ test("SIGTERM to the wrapper pid alone makes node exit (#8565 row 1)", { skip: p
     fs.closeSync(inFd);
   }
 });
+
+test("an unknown flag exits 2 before the dry run, and every flag a caller passes still parses (#10980)", async () => {
+  const r = run(["--dry-run", "--totally-unknown-flag"]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.equal(r.stdout, "", "no report: a typo is not a passed smoke run");
+  assert.equal(r.stderr, 'mcp-smoke: unknown argument "--totally-unknown-flag" (see --help)\n');
+  const { unknownArg } = await import("../../tools/mcp/mcp-smoke.mjs");
+  // ensure-mcp-ready.sh passes none; apex-tools-mcp.sh smoke forwards these; the --real cases above use the rest.
+  assert.equal(unknownArg([]), null);
+  assert.equal(unknownArg(["--dry-run", "--json", "--mcp-json=x.json"]), null);
+  assert.equal(unknownArg(["--real", "--browser", "--no-write", "--only=apex_status", "--timeout=30"]), null);
+  assert.equal(unknownArg(["--only", "apex_status"]), "--only", "the value form is --only=…");
+});
+
+test("a missing --mcp-json exits 2 with one stderr line, no stack (#10980)", () => {
+  const r = run(["--dry-run", "--mcp-json=/no/such/file.json"]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.equal(r.stdout, "");
+  assert.equal(r.stderr, "mcp-smoke: cannot read --mcp-json /no/such/file.json: no such file\n", "one line, no stack");
+});

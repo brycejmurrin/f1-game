@@ -217,3 +217,21 @@ test("electron-builder pin form: any exact stable 26.x.y, never a range, prerele
     assert.doesNotMatch(bad, EXACT_BUILDER_26);
   }
 });
+
+test("release dist step runs under bash and dispatch's signed_verify gates the verify steps (#10916 G204, G212)", () => {
+  const wf = parse(fs.readFileSync(path.join(ROOT, ".github/workflows/desktop.yml"), "utf8"));
+  const steps = wf.jobs["release-build"].steps;
+  const dist = steps.find((s) => s.env?.DIST_SCRIPT);
+  assert.ok(dist, "release-build has the DIST_SCRIPT step");
+  assert.equal(dist.shell, "bash", 'pwsh on windows-latest would run `npm run ""`');
+  assert.ok(wf.on.workflow_dispatch.inputs.signed_verify, "the dispatch input exists");
+  for (const [name, os] of [["macOS codesign / Gatekeeper / stapler (optional)", "macOS"], ["Windows signtool verify (optional)", "Windows"]]) {
+    const step = steps.find((s) => s.name === name);
+    assert.ok(step, name);
+    const at = (event_name, signed_verify) => evalTemplate("${{ " + step.if + " }}", { runner: { os }, github: { event_name }, inputs: { signed_verify } });
+    assert.equal(at("workflow_dispatch", true), true, `${name}: dispatch with signed_verify on verifies`);
+    assert.equal(at("workflow_dispatch", false), false, `${name}: dispatch with signed_verify off skips`);
+    assert.equal(at("push", undefined), true, `${name}: a tag push still verifies`);
+    assert.equal(evalTemplate("${{ " + step.if + " }}", { runner: { os: "Linux" }, github: { event_name: "push" }, inputs: {} }), false);
+  }
+});

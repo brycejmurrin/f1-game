@@ -32,7 +32,9 @@
 set -eu
 STRICT=0
 for a in "$@"; do [ "$a" = "--strict" ] && STRICT=1; done
-set -- $(for a in "$@"; do [ "$a" = "--strict" ] || printf '%s\n' "$a"; done)
+ARGS=()
+for a in "$@"; do [ "$a" = "--strict" ] || ARGS+=("$a"); done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
 SHA="${1:?commit sha}"
 SITE_URL="${2:?site url}"
 

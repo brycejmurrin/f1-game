@@ -581,11 +581,12 @@
   padding: 10px calc(var(--pad) * 0.6);
 }
 /* :hover gated per the tokens.css policy (a tap sticks :hover on iOS);
-   :focus-visible stays outside the gate so keyboard focus works everywhere.
+   :active (the touch twin) and :focus-visible stay outside the gate.
    The record card shares the pair — the two are the same gesture. */
 @media (hover: hover) and (pointer: fine) {
   .co-offer:hover, .cr-record:hover { border-color: var(--red); background: var(--plate-on); }
 }
+.co-offer:active, .cr-record:active,
 .co-offer:focus-visible, .cr-record:focus-visible { border-color: var(--red); background: var(--plate-on); }
 .co-offer-sw { grid-row: 1 / 3; width: 10px; height: 34px; border-radius: 2px; border: 2px solid transparent; }
 .co-offer-team { font-size: var(--fs-micro); font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -691,6 +692,7 @@
 @media (hover: hover) and (pointer: fine) {
   .cr-slot-main:hover { border-color: var(--red); background: var(--plate-on); }
 }
+.cr-slot-main:active,
 .cr-slot-main:focus-visible {
   border-color: var(--red); background: var(--plate-on);
 }
@@ -752,6 +754,7 @@
   .cr-slot-del:hover,
   [data-cr-act]:hover { color: var(--red); border-color: var(--red); }
 }
+.cr-slot-del:active, [data-cr-act]:active,
 .cr-slot-del:focus-visible,
 [data-cr-act]:focus-visible { color: var(--red); border-color: var(--red); }
 .cr-slot-del.armed,
@@ -1008,8 +1011,8 @@
   padding: calc(var(--gap) * 0.35) calc(var(--gap) * 0.5); gap: calc(var(--gap) * 0.5); flex-wrap: wrap; align-items: flex-start;
 }
 /* Compact wide body: the results classification is the pinned-podium list
-   (css/overlays.css, design pass #1): one centred line per row. This rule is
-   unlayered, so it outranks that layer and must say so here. */
+   (css/overlays.css, design pass #1): one centred line per row. Both rules sit in
+   @layer components; this one wins by higher specificity and later order. */
 body[data-density="compact"][data-shape="wide"] #results .sheet[data-density="compact"] #results-table .res-row[role="listitem"] { flex-wrap: nowrap; align-items: center; padding-block: 0; }
 #career-history .sheet[data-density="compact"] .res-name,
 #career-history .sheet[data-density="compact"] .res-pts {

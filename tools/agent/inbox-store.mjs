@@ -121,13 +121,15 @@ export class InboxStore {
     const page = { ok: true, source: 'local-cache', status, items: [], nextCursor: null };
     for (const row of rows) {
       if (page.items.length === limit) { page.nextCursor = page.items.at(-1).id; break; }
-      const e = row.envelope ? JSON.parse(row.envelope) : null;
+      let e = null, parseError = row.parse_error;
+      // One corrupt cached envelope is that row's diagnostic, never a failed page.
+      try { e = row.envelope ? JSON.parse(row.envelope) : null; } catch (err) { parseError = `Corrupt cached envelope: ${err.message}`; }
       const item = { id: row.id, url: row.url, actor: row.actor, updatedAt: row.updated_at,
         preview: Array.from(e?.body ?? row.body).slice(0,160).join(''),
         message: e ? { id: e.messageId, recipient: e.recipient, kind: e.kind,
           sourceSha: e.sourceSha, expired: Date.parse(e.expiresAt) <= now,
           copies: row.copies, conflict: row.variants > 1, identity: 'claimed' } : null,
-        parseError: row.parse_error };
+        parseError };
       // Reserve the cursor while checking bytes, so the final response cannot grow over its cap.
       const candidate = {...page,items:[...page.items,item],nextCursor:row.id};
       if (Buffer.byteLength(JSON.stringify(candidate)) > maxBytes) {

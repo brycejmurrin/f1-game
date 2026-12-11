@@ -9,6 +9,7 @@
 //   printf '%s\n' 'claims #123 — cloud:session_…' | node tools/ci/gh-post.mjs --issue 123
 //   node tools/ci/gh-post.mjs --new-issue --title "<t>" --body-file <file> [--label a]... [--dry-run]
 //   node tools/ci/gh-post.mjs --each <dir> [--dry-run]
+//   any mode takes --footer <claude|cursor|codex|grok>: the host named in the footer (default claude, #10801)
 //
 // Replaces the two-call post (a body-file Write, then `gh api … -F body=@file`). It writes through github-api.mjs,
 // which bash-guard.py never sees, so it refuses what the guard refuses (lib/write-guard.mjs): a body starting
@@ -22,7 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api as githubApi } from "./github-api.mjs";
-import { OWNER_ONLY_LABELS, bodyRefusal, parseArgs, withFooter } from "./lib/write-guard.mjs";
+import { FOOTER_HOSTS, OWNER_ONLY_LABELS, bodyRefusal, footerFor, parseArgs, withFooter } from "./lib/write-guard.mjs";
 import { ORCH_ADD_LABELS } from "./issue-labels.mjs";
 import { specFromIssue } from "./lib/brief-from-issue.mjs";
 
@@ -32,7 +33,8 @@ const USAGE = `usage: node tools/ci/gh-post.mjs (--issue <n> | --pr <n>) [--body
        node tools/ci/gh-post.mjs --each <dir> [--dry-run]
   Posts one comment (body from --body-file, else stdin), appends the standard footer once, prints the comment URL.
   --new-issue creates an issue (footer once), adds its labels in one POST, prints "created #<n> <url>".
-  --each posts <dir>/<n>.md as a comment on issue n, ascending n, one call per file; stops at the first failure.`;
+  --each posts <dir>/<n>.md as a comment on issue n, ascending n, one call per file; stops at the first failure.
+  --footer <claude|cursor|codex|grok> names that host in the footer (default claude); a body with any host's footer gets none.`;
 
 const readStdin = () => { try { return fs.readFileSync(0, "utf8"); } catch { return ""; } };
 const errText = (r) => `${r.error}${r.message ? `: ${r.message}` : ""}`;
@@ -74,7 +76,7 @@ function newIssue(a, { api, readFile, log, root }) {
   const ready = labels.some((x) => x.toLowerCase() === "ready");
   const why = bodyRefusal(raw) || createLabelsRefusal(labels) || (ready ? readyBodyRefusal(title, raw) : null);
   if (why) { log(`gh-post ${why}`); return 1; }
-  const body = withFooter(raw);
+  const body = withFooter(raw, a.host);
   if (a.flags.has("--dry-run")) {
     log(`gh-post --dry-run: would create issue "${title}"${labels.length ? ` then POST labels [${labels.join(", ")}] in one call` : ""}:\n${body}`);
     return 0;
@@ -103,7 +105,7 @@ function each(a, { api, readFile, readDir, log }) {
     try { raw = readFile(path.join(dir, f.file)); } catch (e) { log(`gh-post: cannot read ${f.file}: ${e.message}`); return 1; }
     const why = !String(raw || "").trim() ? "refused: empty body" : bodyRefusal(raw);
     if (why) { log(`gh-post ${f.file} ${why} (nothing posted)`); return 1; }
-    bodies.push({ ...f, body: withFooter(raw) });
+    bodies.push({ ...f, body: withFooter(raw, a.host) });
   }
   if (a.flags.has("--dry-run")) { for (const b of bodies) log(`gh-post --dry-run: would post ${b.file} on #${b.n} (${b.body.length} chars)`); return 0; }
   for (let i = 0; i < bodies.length; i++) {
@@ -122,8 +124,10 @@ function each(a, { api, readFile, readDir, log }) {
 export function main(argv, { api = githubApi, post = (n, body) => api(`issues/${n}/comments`, { method: "POST", body: { body } }),
   stdin = readStdin, readFile = (f) => fs.readFileSync(f, "utf8"), readDir = (d) => fs.readdirSync(d), log = console.log, root = ROOT } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
-  const a = parseArgs(argv, { values: ["--issue", "--pr", "--body-file", "--title", "--label", "--each"], bools: ["--dry-run", "--new-issue"], multi: ["--label"] });
+  const a = parseArgs(argv, { values: ["--issue", "--pr", "--body-file", "--title", "--label", "--each", "--footer"], bools: ["--dry-run", "--new-issue"], multi: ["--label"] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
+  a.host = String(a.values["--footer"] ?? "claude").trim().toLowerCase();
+  if (!footerFor(a.host)) { log(`--footer takes one of ${Object.keys(FOOTER_HOSTS).join(", ")}\n${USAGE}`); return 1; }
   const modes = ["--issue", "--pr", "--each"].filter((m) => m in a.values).length + (a.flags.has("--new-issue") ? 1 : 0);
   if (modes !== 1) { log(USAGE); return 1; }
   if (a.flags.has("--new-issue")) return newIssue(a, { api, readFile, log, root });
@@ -140,7 +144,7 @@ export function main(argv, { api = githubApi, post = (n, body) => api(`issues/${
   if (!String(raw || "").trim()) { log("gh-post refused: empty body (pass --body-file or pipe it on stdin)"); return 1; }
   const why = bodyRefusal(raw);
   if (why) { log(`gh-post ${why}`); return 1; }
-  const body = withFooter(raw);
+  const body = withFooter(raw, a.host);
   if (a.flags.has("--dry-run")) { log(`gh-post --dry-run: would post on #${n}:\n${body}`); return 0; }
   const r = post(Number(n), body);
   if (r.error) { log(`gh-post: posting on #${n} failed: ${r.error}`); return 3; }
