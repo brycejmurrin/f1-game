@@ -700,6 +700,7 @@
     "tests/unit/garage-interior-gate.test.mjs",
     "// The Blender garage light cues (ctx.cue in GarageScene.live) and the podium / rain / neon moods.",
     "tests/unit/garage-light-cues.test.mjs",
+    "tests/unit/garage-livery-10864.test.mjs",
     "// Garage room LOOKS (design preview): every look builds a valid bay and changes the room.",
     "tests/unit/garage-looks.test.mjs",
     "tests/unit/garage-night-predicate.test.mjs",
