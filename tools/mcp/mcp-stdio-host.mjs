@@ -20,7 +20,7 @@ export function rpcError(id, code, message) {
   return { jsonrpc: "2.0", id, error: { code, message } };
 }
 
-export function rpcResult(id, result) {
+function rpcResult(id, result) {
   return { jsonrpc: "2.0", id, result };
 }
 

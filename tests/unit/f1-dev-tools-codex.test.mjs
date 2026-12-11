@@ -25,6 +25,17 @@ import "../../plugins/f1-dev-tools/variants/codex/tests/readiness.test.mjs";
 const out = path.join(mkTmpDir("f1-codex-"), "pkg");
 const built = build({ out });
 
+test("build refuses an --out it must not delete, before deleting anything", () => {
+  const parent = path.dirname(ROOT);
+  assert.throws(() => build({ out: parent }), /ancestor/);
+  assert.ok(fs.existsSync(parent) && fs.existsSync(path.join(ROOT, "package.json")), "the target still exists");
+  assert.throws(() => build({ out: ROOT }), /ancestor/);
+  const root = mkTmpDir("f1-codex-guard-");
+  assert.throws(() => build({ root, out: root }), /ancestor/);
+  assert.ok(fs.existsSync(root));
+  assert.throws(() => build({ out: "/var/f1-codex-elsewhere" }), /outside the repository/);
+});
+
 test("the Codex package builds with no issue", () => {
   assert.deepEqual(built.issues, []);
   assert.ok(fs.existsSync(path.join(out, ".codex-plugin/plugin.json")));
