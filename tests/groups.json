@@ -3300,6 +3300,7 @@
         "tests/unit/career-readslot-quota.test.mjs",
         "tests/unit/career-refused-calendar-7069.test.mjs",
         "tests/unit/career-regulations.test.mjs",
+        "tests/unit/career-retire.test.mjs",
         "tests/unit/career-save-integrity-6744.test.mjs",
         "tests/unit/career-save-kept.test.mjs",
         "tests/unit/career-seat-rollover.test.mjs",
