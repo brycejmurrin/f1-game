@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { ALWAYS_RULES, COMMENT_ONLY_REASON, DEPLOY_BRANCH, RULES, SPECIFIC_RULES, SPEC_OWNER_REASON, blanketOnly, commentOnlyDiff, pick, specOwners, stripSpecOwner } from "../../tools/ci/pick-tests.mjs";
+import { ALWAYS_RULES, COMMENT_ONLY_REASON, TOOLS_HELP_RATCHET, coupledTests, DEPLOY_BRANCH, RULES, SPECIFIC_RULES, SPEC_OWNER_REASON, blanketOnly, commentOnlyDiff, pick, specOwners, stripSpecOwner } from "../../tools/ci/pick-tests.mjs";
 import { pickAll } from "../../tools/ci/select-specs.mjs";
 import { changedPaths } from "../../tools/lib/changed-files.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -453,4 +453,17 @@ test("commentOnlyDiff is conservative: code after a comment close, no hunks, non
   assert.equal(commentOnlyDiff(""), false);
   const md = pick(["docs/PHYSICS.md"], { diffs: { "docs/PHYSICS.md": hunk("+// looks like a comment") } });
   assert.ok(![...md.values()].some((r) => r.has(COMMENT_ONLY_REASON)), "only JS paths are reclassified");
+});
+
+test("a new tools/ CLI selects tools-help-ratchet, which reads the roster by regex, not import (#10707)", () => {
+  const fresh = (...p) => p.join("/"); // built, so docs-integrity does not read a fixture as a stale path
+  const rows = coupledTests({ changed: [fresh("tools", "x", "new.mjs")], sources: new Map() });
+  assert.ok(rows.some((r) => r.file === "tests/unit/tools-help-ratchet.test.mjs"), JSON.stringify(rows));
+  assert.ok(fs.existsSync(path.join(ROOT, TOOLS_HELP_RATCHET)), "the routed test exists");
+  for (const f of [fresh("tools", "x", "new.cjs"), "tools/ci/pick-tests.mjs"]) {
+    assert.ok(coupledTests({ changed: [f], sources: new Map() }).some((r) => r.file === TOOLS_HELP_RATCHET), f);
+  }
+  for (const f of ["js/core/log.js", "tools/README.md", "tools/manifest.cjs", fresh("tests", "unit", "tools", "x.mjs")]) {
+    assert.ok(!coupledTests({ changed: [f], sources: new Map() }).some((r) => r.file === TOOLS_HELP_RATCHET), f);
+  }
 });

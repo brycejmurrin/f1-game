@@ -661,6 +661,12 @@ export const STEP_GOLDEN_RE = /^\s*steps:\s*\d+\s*,/m;
 /** A removed member name this short or a name more tests than this mention is noise, not a coupling. */
 export const COUPLED_MIN_NAME = 4;
 export const COUPLED_MAX_PER_MEMBER = 25;
+/* 3. an added or changed tools/ script (#10707): tools-help-ratchet reads the git-tracked tools/ roster by regex,
+ *    not by import, so no path pin selects it for a new CLI that must answer --help. */
+export const TOOLS_HELP_RATCHET = "tests/unit/tools-help-ratchet.test.mjs";
+export const TOOLS_SCRIPT_RE = /^tools\/.+\.(mjs|cjs|js)$/;
+/** A tools/ script the ratchet may roster; the load-order roster (data, no argv) is case 2, not a CLI. */
+export const isToolsScript = (f) => TOOLS_SCRIPT_RE.test(f) && f !== ROSTER_MANIFEST;
 const D_TS_MEMBER_RE = /^[-+]\s*(?:readonly\s+)?([A-Za-z_$][\w$]*)\??\s*[:(]/;
 
 /** Member names a game-ctx.d.ts diff removes and does not add back. Pure. */
@@ -695,6 +701,9 @@ export function coupledTests({ changed = [], diffs = {}, sources } = {}) {
     for (const f of list) if (STEP_GOLDEN_FILE_RE.test(f) && STEP_GOLDEN_RE.test(read(f)) && !out.has(f)) {
       out.set(f, `pins a load-step count, which a ${ROSTER_MANIFEST} roster change moves`);
     }
+  }
+  if ([...norm].some(isToolsScript) && !out.has(TOOLS_HELP_RATCHET)) {
+    out.set(TOOLS_HELP_RATCHET, "scans every tracked tools/ script for a --help path by regex, so no path pin names a new CLI");
   }
   const rows = [...out].map(([file, why]) => ({ file, why })).sort((a, b) => a.file.localeCompare(b.file));
   return Object.assign(rows, { skipped });
@@ -817,7 +826,7 @@ function printExtras(files, argv, selected = []) {
     console.log(`\n${specs.length} spec(s) the group rules do not name (the PR's selected shard runs them; one group on the pushed branch: node tools/ci/remote-group.mjs <group>; never run them locally, AGENTS.md rule 5):`);
     for (const r of specs) console.log(`    ${r.spec}  (${r.kind === "shared-ui-layer" ? "shared UI layer" : "loads"} ${r.module})`);
   }
-  if (files.includes(G_CONTRACT) || files.includes(ROSTER_MANIFEST)) {
+  if (files.includes(G_CONTRACT) || files.includes(ROSTER_MANIFEST) || files.some(isToolsScript)) {
     const base = resolveDeployBase(DEPLOY_BRANCH, { cwd: ROOT })?.sha || "";
     const diffs = { [G_CONTRACT]: base ? gitLines(["diff", "-U0", base, "--", G_CONTRACT]).join("\n") : "" };
     const tests = gitLines(["ls-files", "tests/unit"]).filter((f) => f.endsWith(".test.mjs"));
