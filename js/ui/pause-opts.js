@@ -323,9 +323,9 @@ const PauseOpts = (function () {
         // The synthetic activation must still arm the real modal's ghost-tap shield.
         let blocked = false;
         if (typeof TopModal !== "undefined") TopModal.onClickShield({
-          isTrusted: e.isTrusted, detail: 1, target: e.target, timeStamp: e.timeStamp,
+          type: "click", isTrusted: e.isTrusted, detail: 1, target: e.target, timeStamp: e.timeStamp,
           clientX: e.clientX, clientY: e.clientY,
-          preventDefault() { blocked = true; }, stopImmediatePropagation() {},
+          preventDefault() { blocked = true; }, stopPropagation() {},
         });
         return !blocked;
       },

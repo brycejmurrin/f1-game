@@ -206,6 +206,8 @@ const SettingsNav = (function () {
     // changes inside its own sheet, so keep this explicitly and restore it on
     // the same page-stack BACK path that Escape presses.
     let originDoor = null, direct = false;
+    /** While a lazy bundle loads, one pending drill-down frame — no duplicate stack pushes. */
+    let pendingEnter = null;
     // The stub AudioPanel's loader, kept: the real AudioPanel (no _ensure) lands before its rows are wired.
     const stubAsk = () => { const panel = dep.AudioPanel; return panel && typeof panel._ensure === "function" ? panel._ensure : null; };
     let audioAsk = stubAsk();
@@ -309,6 +311,7 @@ const SettingsNav = (function () {
     // boolean `ensured` flag; keep the richer "failed" → offline note path.)
     function show(want, focus, after, bundleTried, isCurrent) {
       if (isCurrent && !isCurrent()) return;
+      if (pendingEnter && pendingEnter.target !== want) pendingEnter = null;
       stopRestore();
       flushLazy();
       const request = ++generation;
@@ -339,9 +342,12 @@ const SettingsNav = (function () {
           // new generation, even if the old audio request is still loading.
           const settings = document.getElementById("pmsettings");
           if (request === generation && !(settings && settings.hidden)) show(want, focus, after, ok === false ? "failed" : "ok", isCurrent);
+          else if (pendingEnter?.target === want) pendingEnter = null;
         });
         return;
       }
+      if (pendingEnter?.target === id && pendingEnter.frame) stack.push(pendingEnter.frame);
+      if (pendingEnter?.target === id) pendingEnter = null;
       const index = document.getElementById("pm-settings-index");
       if (id === "home") {
         for (const [doorId, selectId, prefix] of [
@@ -446,6 +452,7 @@ const SettingsNav = (function () {
     }
 
     function back() {
+      pendingEnter = null;
       stopRestore();
       // A direct open unwinds its stack first (#9045 R1).
       if (current === "home" || (direct && !stack.length)) { generation++; if (current !== "home") fireLeave(current); direct = false; current = "home"; return true; }
@@ -468,7 +475,13 @@ const SettingsNav = (function () {
     }
 
     function enter(id, door, after) {
-      if (current !== "home") stack.push({ page: current, door, origin: originDoor, scroll: document.getElementById("pm-settings-body")?.scrollTop || 0 });
+      if (pendingEnter?.target === id) {
+        originDoor = door;
+        show(id, true, () => { if (onSelect) onSelect(id); return typeof after === "function" && after(); });
+        return;
+      }
+      const frame = current !== "home" ? { page: current, door, origin: originDoor, scroll: document.getElementById("pm-settings-body")?.scrollTop || 0 } : null;
+      pendingEnter = { target: id, frame };
       originDoor = door;
       // LAZY_AUDIO: MUSIC & SOUND's SettingRows demote the static ‹ › chevrons.
       // show() reveals audio only after ensureAudio so MenuNav.items matches a

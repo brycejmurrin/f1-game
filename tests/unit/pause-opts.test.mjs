@@ -750,6 +750,7 @@ test("secondary PAUSE wires once and preserves trusted gesture metadata for the 
   assert.equal(seen[0].isTrusted, true); assert.equal(seen[0].target, source.target);
   assert.deepEqual([seen[0].clientX, seen[0].clientY, seen[0].timeStamp], [712, 44, 1234]);
   assert.equal(seen[0].detail, 1, "the original touch is recorded as a semantic pointer activation");
+  assert.equal(seen[0].type, "click", "shield arms only when isClick is true");
   block = true;
   assert.equal(registered[0].opts.beforeActivate(source), false, "an active shield can reject the activation");
 });

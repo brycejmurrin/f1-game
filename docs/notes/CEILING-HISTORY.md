@@ -1,5 +1,12 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-11 — PR #<n> (cursor/ui-flows-r9-a3f1c2): UI flows R9 #11034 (pause shield, settings stack, parc wire, arranger Esc, daily streak)
+
+`(tree) assertPins` 8615 → **8617** (+2). Deliberate raise past the absorb: two new unit pins for settings lazy-stack and parc `wireLayer` coverage.
+`(tree) assertPinsAll` 11144 → **11148** (+4). Deliberate raise past the absorb: the same test additions and G481 Escape coverage in `screen-arranger-pages.test.mjs`.
+`(tree) eagerCodeBytes` 4076169 → **4076750** (+581). Deliberate raise past the absorb: five small UI-flow fixes across pause, settings, parc, arranger, and daily share surfaces.
+`(tree) typeofGuards` 2297 → **2299** (+2). Deliberate raise past the absorb: `TopModal.wireLayer` guards in `parc-ferme.js`.
+Fragment: `ratchets.d/cursor--ui-flows-r9-a3f1c2.json`.
 ## 2026-12-10 — cursor/hud-btn160-gearbox-speed-32ca: chase gearbox and speed clear at button 160 (#10854)
 
 `(tree) eagerCodeBytes` 4059094 → **4062341** (+3247). Deliberate raise past the absorb: the chase fit slides the in-flow gearbox off the fixed speed tile, and when the steer dock stops that slide it nudges the speed the rest of the way. A bail drops that nudge, and the gear slide divides by the published bottom-band zoom. The single delta is inside the 5000 B absorb; the tree was already past the base absorb, so the entry is required.

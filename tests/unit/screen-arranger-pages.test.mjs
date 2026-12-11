@@ -39,6 +39,63 @@ function arrangerTail(page) {
   return tags.slice(from, to + 1);
 }
 
+test("a repeated Escape after leaving Preview does not cancel the arranger", () => {
+  const dom = makeDom();
+  const root = dom.byId("career");
+  const region = root.appendChild(dom.makeElement("div", "calendar"));
+  const rect = { left: 10, top: 10, right: 210, bottom: 110, width: 200, height: 100 };
+  root.matches = () => false;
+  region.getClientRects = () => [rect];
+  region.getBoundingClientRect = () => rect;
+  const invoker = root.appendChild(dom.makeElement("button"));
+  invoker.getClientRects = () => [rect];
+  const events = dom.makeElement("div");
+  const stored = { landscape: { calendar: { x: 0, y: 0 } }, portrait: {} };
+  let dialogClosed = false;
+  const win = {
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    ScreenRegions: { career: { root: "#career", label: "Career", regions: { calendar: { selector: "#calendar", label: "Calendar" } } } },
+    ScreenPlacement: {
+      fieldValue: (_prop, value) => value,
+      orientation: () => "landscape",
+      read: (_id, dir) => stored[dir],
+      save: (_id, dir, map) => { stored[dir] = JSON.parse(JSON.stringify(map)); },
+      resetLegacy: () => true,
+      apply: () => {},
+    },
+  };
+  win.window = win;
+  dom.document.createElement = (tag) => {
+    const el = dom.makeElement(tag);
+    if (tag === "dialog") {
+      Object.assign(el, {
+        showModal() { el.open = true; },
+        close() { el.open = false; dialogClosed = true; },
+        setPointerCapture() {},
+      });
+    }
+    return el;
+  };
+  const ctx = vm.createContext({
+    window: win, document: dom.document, Math, console, Object, Array, JSON,
+    innerWidth: 1000, innerHeight: 500,
+    MutationObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    LiveRegion: { say() {} },
+  });
+  vm.runInContext(asVar(read("js/ui/dom.js")), ctx, { filename: absSrc("js/ui/dom.js") });
+  vm.runInContext(read("js/ui/screen-arranger.js"), ctx, { filename: absSrc("js/ui/screen-arranger.js") });
+  assert.equal(win.ScreenArranger.open("career", invoker), true);
+  const dialog = dom.document.querySelector("#screen-arranger");
+  const btn = (text) => dialog.querySelectorAll("button").find((el) => el.textContent === text);
+  btn("Preview").click();
+  dom.dispatch(events, { type: "keydown", key: "Escape", repeat: false, preventDefault() {}, stopImmediatePropagation() {} });
+  assert.ok(!/Preview/.test(dialog.textContent || ""), "first Escape leaves preview only");
+  dom.dispatch(events, { type: "keydown", key: "Escape", repeat: true, preventDefault() {}, stopImmediatePropagation() {} });
+  assert.equal(dialogClosed, false, "held Escape must not cancel the editor");
+});
+
 for (const page of ["overlay.html", "controller.html"]) {
   test(`${page}: restoreFocus with a detached invoker falls back to Dom.FOCUSABLE without throwing`, () => {
     const dom = makeDom();

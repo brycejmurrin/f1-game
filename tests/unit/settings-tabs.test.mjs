@@ -201,6 +201,39 @@ test("settings title acts as a breadcrumb on the page stack", () => {
 });
 
 
+test("a double enter() during a lazy load pushes onto the stack only once", async () => {
+  let resolveReady;
+  const { nav, dom, ctx } = boot({
+    ensure: () => Promise.resolve(true),
+    prepare(dom) {
+      const jump = dom.makeElement("button", "jump-files");
+      jump.setAttribute("data-settings-jump", "files");
+      jump.setAttribute("data-jump-target", "pm-files-anchor");
+      dom.byId("pm-panel-controls").appendChild(jump);
+      const anchor = dom.document.createElement("div");
+      anchor.id = "pm-files-anchor";
+      dom.byId("pm-panel-files").appendChild(anchor);
+    },
+  });
+  ctx.SettingsExport = {
+    loaded: () => false,
+    ready: () => new Promise((r) => { resolveReady = r; }),
+    ensureMounted() {},
+  };
+  dom.byId("pm-open-controls").onclick();
+  assert.equal(nav.current(), "controls");
+  const jump = dom.byId("jump-files");
+  dom.dispatch(jump, { type: "click", bubbles: true });
+  dom.dispatch(jump, { type: "click", bubbles: true });
+  resolveReady(true);
+  await tick(); await tick();
+  assert.equal(nav.current(), "files");
+  assert.equal(nav.back(), false);
+  assert.equal(nav.current(), "controls");
+  assert.equal(nav.back(), false);
+  assert.equal(nav.current(), "home");
+});
+
 test("late audio completion cannot supersede newer navigation or a closed session", async () => {
   for (const next of [h => h.nav.show("display", true), h => h.nav.back(), h => h.nav.showCurrent(), h => h.ctx.SettingsNav.invalidate(), h => { h.dom.byId("pmsettings").hidden = true; }, h => { h.dom.byId("pmsettings").hidden = true; h.nav.showCurrent(); h.dom.byId("pmsettings").hidden = false; }]) {
     let resolve; const selections = [];

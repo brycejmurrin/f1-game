@@ -550,6 +550,7 @@ window.ScreenArranger = (function () {
     }
     function keydown(e) {
       if (e.key === "Escape") {
+        if (e.repeat || e.isComposing) return;
         e.preventDefault(); e.stopImmediatePropagation();
         if (previewing) { setPreview(false); preview.focus(); }
         else finish(false);
