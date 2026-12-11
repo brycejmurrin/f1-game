@@ -679,3 +679,9 @@ test("the player's top speed pays for worn rubber, as the AI's does", async () =
   assert.ok(worn < fresh * 0.99,
     `a worn set must lower the player's terminal speed (fresh ${fresh.toFixed(2)}, worn ${worn.toFixed(2)} m/s)`);
 });
+
+test("player-forces reads PhysicsConsts directly: no dead typeof guard, no redundant VMAX fallback (#10723)", () => {
+  const SRC = readFileSync(join(ROOT, "js/physics/player-forces.js"), "utf8");
+  assert.doesNotMatch(SRC, /typeof\s+PhysicsConsts/, "the {} fallback could never work: every PC.* read would be undefined");
+  assert.doesNotMatch(SRC, /PC\.VMAX\s*\?\?/, "PC is PhysicsConsts; a ?? PhysicsConsts.VMAX fallback is a no-op");
+});

@@ -133,3 +133,16 @@ test("ghost chart card keeps traces inside the panel, clear of the QR, on every 
     assert.ok(ops.every((op) => op.x >= 0 && (op.width == null || op.x + op.width <= spec.width)), name);
   }
 });
+
+test("a no-row linked card keeps the QR tile clear of the panel (#10657 S4)", () => {
+  const layout = load();
+  const measure = (text, size) => String(text).length * size * 0.62;
+  for (const name of Object.keys(layout.SPECS)) {
+    const ops = layout.layout(MODEL, name, measure);
+    const panel = ops.find((op) => op.id === "panel"), qr = ops.find((op) => op.id === "qr");
+    assert.ok(panel && qr, name);
+    const overlapX = panel.x < qr.x + qr.width && qr.x < panel.x + panel.width;
+    const overlapY = panel.y < qr.y + qr.height && qr.y < panel.y + panel.height;
+    assert.ok(!(overlapX && overlapY), `${name}: panel ends ${panel.y + panel.height}, QR starts ${qr.y}`);
+  }
+});
