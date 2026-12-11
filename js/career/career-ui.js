@@ -627,7 +627,7 @@ function create(G) {
     left.textContent = ""; right.textContent = "";
 
     const team = teamById(c.team);
-    $("cr-title").textContent = `CAREER ${endOf() ? endOf().year : c.year}`;
+    $("cr-title").textContent = I18n.t("career.hub.title", {year: endOf() ? endOf().year : c.year}, "CAREER {year}");
     $("cr-sub").textContent = `${c.flavour === "myteam" ? "TEAM PRINCIPAL" : c.driver.code}`
       + ` · ${team ? team.name.toUpperCase() : String(c.team == null ? "" : c.team).toUpperCase()}`;
     // The team colour is a stripe, not ink: brand red as text read as an alert (design pass 2b).
