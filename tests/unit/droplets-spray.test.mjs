@@ -26,7 +26,8 @@ function ctx2d(calls) {
       calls.draw++;
       if (calls.frameDraws) calls.frameDraws.push({ dest: args.slice(-4), alpha: this.globalAlpha });
     },
-    save() {}, restore() {}, resetTransform() {}, translate() {}, scale() {}, rotate: () => { calls.rotate++; },
+    save() { calls.saves = (calls.saves || 0) + 1; }, restore() {}, resetTransform() {}, translate() {}, scale() {}, rotate: () => { calls.rotate++; },
+    setTransform(...m) { (calls.xforms || (calls.xforms = [])).push(m); },
     beginPath() {}, arc() {}, fill() {}, moveTo() {}, bezierCurveTo() {}, closePath() {}, stroke() { if (calls.highlightStrokes) calls.highlightStrokes.push({ color: this.strokeStyle, alpha: this.globalAlpha }); },
     createRadialGradient: () => grad, createLinearGradient: () => grad,
   };
@@ -615,4 +616,25 @@ test("refraction-on lens keeps its 30 Hz field cadence under the 60 Hz paint cap
   for (let i = 0; i < 120; i++) arm.D.tick(1 / 120, true, 1, false, 55, false);
   const n = arm.calls.clear - before;
   assert.ok(n >= 29 && n <= 31, `refraction on: ${n} redraws/s at 120 Hz (30 on base)`);
+});
+
+// #10711 F7: a helmet highlight is one matrix write and back per drop — no save/restore pair, and the
+// rgb() string is built once per colour, not once per drop.
+test("#10711 F7: helmet highlights paint with one setTransform per drop and no save/restore", () => {
+  const one = { active: true, count: 1, ambient: [0, 0, 0], ambientStrength: 0, sources: [{ x: 0.5, y: 0, k: 1, rgb: [1, 0.1, 0] }], revision: 1 };
+  const arm = makeDroplets({ helmet: true, light: one });
+  for (let i = 0; i < 30; i++) arm.D.tick(1 / 30, true, 1, false, 0, false);
+  arm.calls.highlightStrokes.length = 0; arm.calls.saves = 0; arm.calls.xforms = [];
+  arm.D.tick(0.05, true, 0, false, 0, false);
+  const n = arm.calls.highlightStrokes.length;
+  assert.ok(n > 1, `highlights were painted (${n})`);
+  assert.equal(arm.calls.saves, 0, "no save() per highlighted drop");
+  assert.ok(arm.calls.xforms.length >= n, "each highlight sets its own matrix");
+  for (const m of arm.calls.xforms) {
+    const [a, b, c, d] = m;
+    assert.ok(Math.abs(a * c + b * d) < 1e-6 * Math.max(1, Math.abs(a * d)), "rotate x scale keeps the axes orthogonal");
+  }
+  const colours = new Set(arm.calls.highlightStrokes.map((h) => h.color));
+  assert.ok(colours.has("rgb(255,26,0)"), [...colours].join(" "));
+  assert.ok(arm.calls.highlightStrokes.every((h) => h.alpha > 0 && h.alpha <= 0.55), "per-drop alpha still applies");
 });

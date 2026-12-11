@@ -7,6 +7,10 @@
 `css/hud.css lines` 2594 → **2601** (+7). Deliberate raise past the absorb: the phone-only `#hud-speed` translate that carries `--hud-speed-gap`, so desktop and the other readouts do not.
 `css/hud.css codeLines` 2318 → **2324** (+6). Deliberate raise past the absorb: the same phone-only rule.
 Fragment: `ratchets.d/cursor--hud-btn160-gearbox-speed-32ca.json`.
+## 2026-12-10 — PR #10932 (cursor/career-cap-spare-existing-5d1e84): spare mark for careers already past the 5-season cap lives in the boot migrator (#10893)
+
+`(tree) eagerCodeBytes` 4061717 → **4062155** (+438). Deliberate raise past the absorb: `js/career/save-migrate.js` (boot) gained `SPARE_PAST_CAP`, `CAREER_SEASON_CAP`, the one `capExempt` assignment, and those two export names. The rollover check stays in the lazy career bundle.
+Fragment: `ratchets.d/cursor--career-cap-spare-existing-5d1e84.json`.
 ## 2026-12-11 — PR #<n> (cursor/cockpit-mirror-pill-gap-9e5f13): portrait #hud-mirror cap clears #btn-cam (#10907)
 
 `css/hud.css codeLines` 2318 → **2329** (+11). Deliberate raise past the absorb: a portrait-phone rule caps `--mir-w` so the centred mirror's painted right edge stops left of `#btn-cam`.

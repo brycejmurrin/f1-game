@@ -201,3 +201,18 @@ test("track sliders inherit values, show masking and restore one setting at a ti
   CamTune.applyPreset("stock");
   assert.equal(CamTune.getScoped("track", "chase", "dist"), 1);
 });
+
+// #10711 C9: the active mode tab is scrolled into view when the panel is drawn, not on every slider
+// tick — scrollIntoView forces a layout, and a drag fires `input` per tick.
+test("camera tuner slider ticks do not scroll the mode tab into view", () => {
+  const h = bootPanel();
+  let scrolls = 0;
+  for (const b of h.dom.byId("ct-modes").children) b.scrollIntoView = () => { scrolls++; };
+  for (const inp of [h.dom.byId("ct-in-" + h.CamTune.defs()[0].id), h.dom.byId("ct-cin-" + h.CamTune.comfortDefs()[0].id)]) {
+    const lo = Number(inp.min), hi = Number(inp.max);
+    for (let i = 1; i <= 20; i++) { inp.value = String(lo + (hi - lo) * i / 20); inp.oninput(); }
+  }
+  assert.equal(scrolls, 0, "no scrollIntoView per input tick");
+  h.panel.refreshCamTunePanel();
+  assert.equal(scrolls, 1, "a redraw still brings the active tab into view");
+});
