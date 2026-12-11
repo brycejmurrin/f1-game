@@ -378,7 +378,7 @@ function updateCtProfileLabel(tick) {
     const ctx = CamTune.context(), key = ctx[_scope] || "unavailable";
     const n = CamTune.countScoped(_scope, curMode()) + CamTune.countScoped(_scope);   // framing + comfort
     host.textContent = (_scope === "track" ? "TRACK " : "CAR ") + String(key).toUpperCase()
-      + (n ? "  (" + n + " overrides)" : "  (no overrides)");
+      + (n ? "  (" + n + (n === 1 ? " override)" : " overrides)") : "  (no overrides)");
   } else {
     const n = CamTune.count(curMode());
     host.textContent = curLabel() + (n ? "  (" + n + " tuned)" : "  (default framing)");
@@ -475,7 +475,7 @@ $("ct-reset-all").textContent = "RESET ALL PROFILES";
 $("ct-reset-all").onclick = () => {
   const pack = CamTune.exportPack();
   const tracks = Object.keys(pack.tracks || {}).length, cars = Object.keys(pack.cars || {}).length;
-  if (!window.confirm("Reset all camera profiles, including " + tracks + " track profiles and " + cars + " car profiles?")) return;
+  if (!window.confirm("Reset all camera profiles, including " + tracks + (tracks === 1 ? " track profile and " : " track profiles and ") + cars + (cars === 1 ? " car profile?" : " car profiles?"))) return;
   CamTune.resetAll(); CamTune.persist(); CamTune.persist("track"); CamTune.persist("car");
   applyLive(); refreshCamTunePanel(); $("ct-json").hidden = true;
 };

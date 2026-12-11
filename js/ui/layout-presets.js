@@ -45,7 +45,7 @@ const LayoutPresets = (function () {
   });
   const row = (screen, knob, value) => Object.freeze([screen, knob, value]);
   const PRESETS = Object.freeze([
-    Object.freeze({ id: "shipped", name: "SHIPPED", note: "Every screen look as it ships. Your main-menu layout stays yours.", set: Object.freeze([]) }),
+    Object.freeze({ id: "shipped", name: "SHIPPED", note: "Every screen looks as it ships. Your main-menu layout stays yours.", set: Object.freeze([]) }),
     Object.freeze({ id: "thumb", name: "THUMB", note: "Two-thumb phone grip: the pause menu is a strip on the right edge, pop-ups and the circuit strip sit low, buttons are taller.",
       set: Object.freeze([
         row("pauseOpts", "layout", "sidebar"), row("pauseOpts", "side", "right"),

@@ -291,11 +291,11 @@ const DataResults = (function () {
 
     function flatTable(meta, rows, byNum) {
       const kind = kindOf(meta);
-      const cols = [["POS", null], ["DRIVER", null], ["TEAM", "dh-th-team"],
+      const cols = [["POS", "dh-th-pos"], ["DRIVER", "dh-th-driver"], ["TEAM", "dh-th-team"],
                     ["LAPS", "dh-th-grid"]];
-      cols.push(kind === "practice" ? ["BEST", null] : ["TIME", null]);
-      cols.push(["GAP", null]);
-      if (kind === "race") cols.push(["PTS", null]);
+      cols.push(kind === "practice" ? ["BEST", "dh-th-time"] : ["TIME", "dh-th-time"]);
+      cols.push(["GAP", "dh-th-gap"]);
+      if (kind === "race") cols.push(["PTS", "dh-th-pts"]);
 
       const t = el("table", "dh-table");
       t.appendChild(tableHead(cols));

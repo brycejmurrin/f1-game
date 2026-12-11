@@ -101,7 +101,7 @@ const SaveHealth = (function () {
         if (revision !== reportRevision) return;
         measurements.replaceChildren();
         measurements.appendChild(node(doc, "p", report.ok ? "Local game data: " + size(report.localBytes) + " (UTF-16 estimate)." : "Local storage could not be read."));
-        for (const row of report.categories) measurements.appendChild(node(doc, "p", row.name + ": " + size(row.bytes) + " across " + row.keys + " keys."));
+        for (const row of report.categories) measurements.appendChild(node(doc, "p", row.name + ": " + size(row.bytes) + " across " + row.keys + (row.keys === 1 ? " key." : " keys.")));
         measurements.appendChild(node(doc, "p", report.estimate ? "Whole origin estimate: " + size(report.estimate.usage) + " used of " + size(report.estimate.quota) + ". This includes IndexedDB and downloaded assets." : "Whole-origin usage estimate is unavailable in this browser."));
         if (report.mirror) {
           const m = report.mirror;
@@ -127,7 +127,7 @@ const SaveHealth = (function () {
       clear.disabled = true;
       try {
         const result = cleanup(opts); await update();
-        status.textContent = result.ok ? "Removed " + result.removed + " downloaded cache entries (" + size(result.bytes) + " estimated). Save failures stay recorded until SAVE RETRY succeeds." : "Some caches could not be removed. Saves were kept.";
+        status.textContent = result.ok ? "Removed " + result.removed + (result.removed === 1 ? " downloaded cache entry (" : " downloaded cache entries (") + size(result.bytes) + " estimated). Save failures stay recorded until SAVE RETRY succeeds." : "Some caches could not be removed. Saves were kept.";
       } catch (_) { status.textContent = "Caches could not be removed. Saves were kept."; }
       finally { clear.disabled = false; }
     };
