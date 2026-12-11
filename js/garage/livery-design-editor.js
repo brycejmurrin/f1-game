@@ -49,7 +49,8 @@ const GarageLiveryDesignEditor = (function () {
       if (!next) return;
       api.flush(); comparing = false; restoring = true;
       for (const key of Object.keys(draft)) if (!Object.hasOwn(next, key)) delete draft[key];
-      Object.assign(draft, next); sync(); api.changed(); restoring = false;
+      // finally: a throw in sync/changed must not leave `restoring` set, or changed() never records again.
+      try { Object.assign(draft, next); sync(); api.changed(); } finally { restoring = false; }
       status.textContent = message;
     }
     const undo = button("UNDO", () => restore(h.undo(), "Previous edit restored."));

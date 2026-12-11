@@ -5,7 +5,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-function loadCam(G) {
+function loadCam(G, extra = {}) {
   const smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0] };
   const ctx = vm.createContext({
     CamModes: { CAM_MODES: [{ id: "chase" }] },
@@ -18,6 +18,7 @@ function loadCam(G) {
       },
     },
     Object, Math, Number, Array, isFinite,
+    ...extra,
   });
   vm.runInContext(fs.readFileSync(new URL("../../js/agent/agent-race.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/agent/agent-race.js") });
   vm.runInContext(fs.readFileSync(new URL("../../js/agent/apex-cam.js", import.meta.url), "utf8"), ctx);
@@ -26,6 +27,7 @@ function loadCam(G) {
     camVantage: () => ({ eye: [0, 0, 0], tgt: [0, 0, 0], fov: 55 }),
     setCamMode() {},
     snapGameCam() {},
+    stepArgs: (dt, n) => [dt || 1 / 60, n || 1],
   });
 }
 
@@ -132,4 +134,57 @@ test("api hooks never use `this`: destructured viewState / setPhysics run with n
   const { viewState, setPhysics } = api;
   assert.doesNotThrow(() => viewState());
   assert.doesNotThrow(() => setPhysics());
+});
+
+/* Detached view / orbit / roadside with clear:true: self-calls go through a closure, not `this` (#10594). */
+const detGrid = () => {
+  const player = { s: 100, x: 0, px: 1, pz: 100, speed: 40, human: true, isPlayer: true, head: 0 };
+  return { track: { total: 1000, n: 100 }, cars: [player], player, dbgCam: null };
+};
+
+function detachedCalls(cam) {
+  const { view, orbit, roadside } = cam;
+  return {
+    view: () => view({ s: 0.3, side: "L", clear: true }),
+    orbit: () => orbit(0.25, 35, 18, 30, 1.5, { clear: true }),
+    roadside: () => roadside(0.4, 1, 10, 2.5, { clear: true }),
+  };
+}
+
+test("detached view / orbit / roadside with clear:true return a shot (no flyby world loaded)", () => {
+  const G = detGrid();
+  for (const [name, call] of Object.entries(detachedCalls(loadCam(G)))) {
+    G.dbgCam = null;
+    let r;
+    assert.doesNotThrow(() => { r = call(); }, name);
+    assert.ok(r && Array.isArray(r.eye) && r.eye.length === 3, name + " returns an eye");
+    assert.equal(r.clear.T, null, name);
+    assert.equal(r.clear.tries, 1, name);
+    assert.ok(G.dbgCam, name + " placed the free cam");
+  }
+});
+
+test("detached view / orbit / roadside with clear:true walk every try when each is blocked", () => {
+  const G = detGrid();
+  const flyby = {
+    FlybySeq: {},
+    FlybyClear: { insideProp: () => false },
+    FlybySight: { transmit: () => ({ T: 0.2 }) },   // always blocked: every try runs, then the best is re-placed
+  };
+  for (const [name, call] of Object.entries(detachedCalls(loadCam(G, flyby)))) {
+    let r;
+    assert.doesNotThrow(() => { r = call(); }, name);
+    assert.ok(r && r.eye.length === 3, name);
+    assert.equal(r.clear.blocked, true, name);
+    assert.ok(r.clear.tries > 1, name + " tried more than one placement");
+  }
+});
+
+test("detached garageStep reaches garageAero without a receiver", () => {
+  const G = Object.assign(detGrid(), {
+    setupPreviewOn: true,
+    setupCam: { xOn: 0, aeroX: 0, stepSetupAero() {} },
+  });
+  const { garageStep } = loadCam(G);
+  assert.doesNotThrow(() => garageStep(1 / 60, 1));
 });

@@ -940,6 +940,8 @@
     "tests/unit/lease.test.mjs",
     "tests/unit/legends.test.mjs",
     "tests/unit/lexical-window-guard.test.mjs",
+    "// #10701: LightBudget.MAX == WGSL MAX_LIGHTS/array<Light,N> == GLSL MAX_LIGHTS; a drift names the file.",
+    "tests/unit/light-cap-parity.test.mjs",
     "tests/unit/light-grid.test.mjs",
     "// #7388: visor occluder capture + index give the pre-#7388 records and ray answers on spa and monaco. ~4 s.",
     "tests/unit/light-occluder-capture.test.mjs",

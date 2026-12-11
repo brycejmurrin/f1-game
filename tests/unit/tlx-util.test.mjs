@@ -18,7 +18,7 @@ vm.runInContext(fs.readFileSync(new URL("../../" + rel, import.meta.url), "utf8"
 const U = ctx.__u;
 
 test("exports exactly the TLX renderer helpers", () => {
-  assert.deepEqual(Object.keys(U).sort(), ["dropRenderObject", "installUboRangeMerge", "latchOn", "latchTri", "latchUnless1",
+  assert.deepEqual(Object.keys(U).sort(), ["dropRenderObject", "gfxFeature", "installUboRangeMerge", "latchOn", "latchTri", "latchUnless1",
     "parseChunkMergeLevels", "parseCsmDither", "parseForceHw", "parseLampStatic", "parseMirMips", "parseScene11",
     "pumpAnimation", "readGlCapture", "releaseObject", "safeDispose", "storageGet", "tagDiscardOn", "texStandIn",
     "webkitGlLatchActive"]);
@@ -74,4 +74,35 @@ test("load order: tlx-util is lazy (not eager) and precedes tlx.js", () => {
   const three = m.DEFERRED.three;
   assert.ok(three.indexOf(rel) >= 0 && three.indexOf(rel) < three.indexOf("js/render/three/tlx.js"));
   assert.ok(!m.FULL.includes(rel));
+});
+
+test("gfxFeature: GfxQuality absent / throwing / returning 1 / returning true, both truth tests (#10700)", () => {
+  const rows = [
+    // [label, GfxQuality, truthy (!!), strict (=== true)]
+    ["absent", undefined, false, false],
+    ["no feature()", {}, false, false],
+    ["throwing", { feature() { throw new Error("boom"); } }, false, false],
+    ["returning 1", { feature: () => 1 }, true, false],
+    ["returning true", { feature: () => true }, true, true],
+    ["returning false", { feature: () => false }, false, false],
+  ];
+  try {
+    for (const [label, gq, loose, strict] of rows) {
+      if (gq === undefined) delete ctx.GfxQuality; else ctx.GfxQuality = gq;
+      assert.equal(U.gfxFeature("x"), loose, label + ": !!");
+      assert.equal(U.gfxFeature("x", { strict: true }), strict, label + ": === true");
+    }
+    const seen = [];
+    ctx.GfxQuality = { feature(...a) { seen.push(a); return true; } };
+    U.gfxFeature("a"); U.gfxFeature("b", { arg: true });
+    assert.deepEqual(JSON.parse(JSON.stringify(seen)), [["a"], ["b", true]], "arg is passed only when given");
+  } finally { delete ctx.GfxQuality; }
+});
+
+test("source pin: no inline GfxQuality.feature try/catch left in the tsl-* gates (#10700)", () => {
+  for (const f of ["tsl-carsurf.js", "tsl-gi.js", "tsl-lit.js", "tsl-pbr.js", "tsl-sky.js"]) {
+    const src = fs.readFileSync(new URL("../../js/render/three/" + f, import.meta.url), "utf8");
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    assert.doesNotMatch(code, /try\s*\{[^}]*GfxQuality\.feature\(/, f + ": inline try/catch gate");
+  }
 });

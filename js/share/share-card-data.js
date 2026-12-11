@@ -172,6 +172,7 @@ const ShareCardData = (function () {
   function fromGhost(a, b, opts) {
     opts = obj(opts);
     a = lap(a); b = lap(b);
+    if (!a) b = null;   // no own lap: a solo card, never a VS/DELTA card with no value
     let chart = null, delta = null;
     if (a) {
       const s0 = Math.max(a.s[0], b ? b.s[0] : -Infinity);

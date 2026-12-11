@@ -16,10 +16,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { lintSource, lintAll } from "../../tools/check/evaluate-scope-lint.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 
 test("a Node-side const read inside evaluate() is an error", () => {
@@ -121,7 +121,7 @@ test("a Node binding named like a page global is still a Node binding (#10728 K4
 
 // A spec root with the violation one directory down, as tests/specs/foundation/ has.
 function fixtureRoot(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eval-scope-lint-"));
+  const dir = mkTmpDir("eval-scope-lint-");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, "sub"));
   fs.writeFileSync(path.join(dir, "ok.spec.js"), "await page.evaluate(() => window.__apex);\n");

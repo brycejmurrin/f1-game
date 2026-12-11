@@ -559,7 +559,7 @@ test('handheld sway: centimetres, both shots, and off when calm', () => {
     assert.ok(max > 0.01 && max < 0.05, `sway ${max.toFixed(3)} m: there, but small`);
   }
   const cam = readFileSync(new URL('../../js/garage/setup-camera.js', import.meta.url), 'utf8');
-  assert.match(cam, /GarageArrival\.poseOut\(driveOut\.t, driveOut\.cfg, reducedMotion\(\)\)/, 'the RACE! drive-out is calm under reduce motion');
+  assert.match(cam, /GarageArrival\.poseOut\(driveOut\.t, driveOut\.cfg, reducedMotion\(\), driveOut\.pose \|\| \{\}\)/, 'the RACE! drive-out is calm under reduce motion');
 });
 test('START from race settings: the sheet covers preparation (PREPARING…), never the card over black, and gives way to the garage', async () => {
   const game = readFileSync(new URL('../../js/game.js', import.meta.url), 'utf8');
@@ -2232,4 +2232,22 @@ test('slowWindow: the door bisection runs once per load, not per frame or per (c
   }
   assert.equal(runs, 1, 'the fraction is computed once, then reused');
   assert.deepEqual(Array.from(A.slowWindow(half, 'in')), Array.from(Arrival.slowWindow(half, 'in')), 'the same window as the shipped module');
+});
+
+test('drive-out poses are filled in place: one object per playback (#10658 G1)', () => {
+  const cfg = Arrival.settings(null, 'raceStart'), o = {};
+  assert.equal(Arrival.poseOut(1, cfg, false, o), o, 'poseOut fills the out-param');
+  // The drive-out slice of setup-camera.js, scoped in a function over this file's GarageArrival.
+  let now = 0;
+  const cam = readFileSync(new URL('../../js/garage/setup-camera.js', import.meta.url), 'utf8');
+  const a = cam.indexOf('let driveOut = null;'), b = cam.indexOf('// THE ARRIVAL PREVIEW', a);
+  const out = vm.runInContext('(function (performance, GameAudio, Log, Teams, G, reducedMotion, endHome) {\n' + cam.slice(a, b) + '\nreturn { startDriveOut, stepDriveOut }; })',
+    context, { filename: absSrc('js/garage/setup-camera.js') })({ now: () => now }, new Proxy({}, { get: () => () => {} }), { info() {}, warn() {} },
+    { LIST: [{ engine: 'v6' }] }, { soundOn: false, teamIdx: 0, store: { get: () => ({ enabled: true, speed: 1 }) } }, () => false, () => {});
+  out.startDriveOut();
+  now += 100; const p1 = out.stepDriveOut(), t1 = p1.seconds;
+  now += 100; const p2 = out.stepDriveOut();
+  assert.equal(p2, p1, 'two consecutive drive-out frames return the same pose object');
+  assert.ok(p2.active === true && p2.seconds > t1, 'the reused pose advances and stays active');
+  // The PREVIEW keeps a fresh pose per call: it switches sequence in place (pit exit ↔ out ↔ home) and its callers hold poses.
 });
