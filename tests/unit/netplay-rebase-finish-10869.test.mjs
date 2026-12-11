@@ -1,0 +1,130 @@
+/* #10869: rebaseTickClock must move interp's presentedAt with the tick clock (G034),
+   and a second finishing LAP inside the slack must not replace finishT (G037). */
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { seedLogGlobal } from "../helpers/seed-log.mjs";
+import { netStubG } from "../helpers/fake-g.mjs";
+import { ROOT } from "../helpers/root.mjs";
+
+seedLogGlobal();
+const src = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+globalThis.M4 = eval(src("js/core/mat4.js") + ";M4");
+globalThis.NetInterp = eval(src("js/net/interp.js") + ";NetInterp");
+globalThis.NetSnapshot = eval(src("js/net/snapshot.js") + ";NetSnapshot");
+globalThis.NetIce = eval(src("js/net/ice.js") + ";NetIce");
+globalThis.NetTransport = eval(src("js/net/transport.js") + ";NetTransport");
+globalThis.NetLoopback = eval(src("js/net/transport-loopback.js") + ";NetLoopback");
+globalThis.NetWire = eval(src("js/net/wire-schema.js") + ";NetWire");
+globalThis.NetSession = eval(src("js/net/session.js") + ";NetSession");
+const spectatePath = path.join(ROOT, "js/net/spectate.js");
+globalThis.NetSpectate = fs.existsSync(spectatePath)
+  ? eval(fs.readFileSync(spectatePath, "utf8") + ";NetSpectate")
+  : undefined;
+globalThis.QualiWire = eval(src("js/net/quali-wire.js") + ";QualiWire");
+globalThis.StrategyWire = eval(src("js/net/strategy-wire.js") + ";StrategyWire");
+globalThis.CarFields = eval(src("js/race/car-fields.js") + ";CarFields");
+const NetPlay = eval(src("js/net/netplay.js") + ";NetPlay");
+globalThis.Tracks = { sample: (_track, _s, out) => { out.t[0] = 0; out.t[2] = 1; return out; } };
+
+function stubG(n = 4, local = 0) {
+  const G = netStubG(n, local, { track: { total: 5000, n: 500, def: { id: "monza" } } });
+  for (const c of G.cars) c.lap = 1;
+  return G;
+}
+
+function fakeSession() {
+  const events = new Map();
+  let state = null;
+  let close = null;
+  return {
+    sent: [], states: [],
+    clearHandlers() { events.clear(); state = null; close = null; return this; },
+    onState(fn) { state = fn; return this; },
+    onClose(fn) { close = fn; return this; },
+    onEvent(type, fn) {
+      if (!events.has(type)) events.set(type, []);
+      events.get(type).push(fn);
+      return this;
+    },
+    sendEvent(type, data) { this.sent.push({ type, data }); return true; },
+    sendState(pkt) { this.states.push(pkt); return true; },
+    pump() { return true; },
+    alive: () => true,
+    peerToLocal: (t) => t,
+    setTimeoutMs: (ms) => ms,
+    stats: () => ({}),
+    close() { const fn = close; close = null; if (fn) fn("local"); },
+    feed(tick, wire, car, at = tick) {
+      if (state) state(NetSnapshot.encodeSnapshot(tick, [{ id: wire, car }]), at);
+    },
+    deliver(type, data) { for (const fn of events.get(type) || []) fn(data); },
+  };
+}
+
+const pose = (s, lap = 1) => ({ s, x: 0, head: 0, speed: 60, gear: 5, lap });
+
+function hostWith2() {
+  const G = stubG(3, 0); G.lapsTarget = 5;
+  const net = NetPlay.create(G);
+  const a = fakeSession(), b = fakeSession();
+  const r = net.start({ role: "host", session: a,
+    sessions: [{ id: "a", session: a, kind: "driver" }, { id: "b", session: b, kind: "driver" }],
+    peers: [{ id: "a", kind: "driver" }, { id: "b", kind: "driver" }] });
+  assert.equal(r.ok, true);
+  return { G, net, a, b };
+}
+
+// Pose time of one car in an aged relay: header tick minus that car's age.
+function relayedAt(pkt, wire) {
+  const dec = NetSnapshot.decodeSnapshot(pkt);
+  const car = dec && dec.cars.find((c) => c.id === wire);
+  if (!dec || !car) return null;
+  return dec.tick - car.age;
+}
+
+test("#10869 G034: a backward tick keeps the relayed pose on the new clock and accepts the next packet", () => {
+  const { G, net, a, b } = hostWith2();
+  const wire = net.status().remotes[0].wire;
+  const car = G.cars[wire];
+  const JUMP = 8_000;                 // past the 3 s "tick ahead" refusal
+  const t0 = 20_000;
+  a.feed(t0, wire, pose(141.25), t0);
+  net.tick(t0);
+  assert.ok(car.s < 150, "precondition: the first pose is on the car, got " + car.s);
+  b.states.length = 0;
+  const now = t0 - JUMP;
+  net.tick(now);
+  const stamped = b.states.map((pkt) => relayedAt(pkt, wire)).filter((t) => t != null);
+  assert.ok(stamped.length, "the host still relays the rival after the clock step");
+  assert.ok(stamped.every((t) => t <= now + 250),
+    "presentedAt stays with the clock; relay stamp " + stamped.join(",") + " is not after " + now);
+
+  // The peer's clock did not jump. Its next tick is ahead of our new arrival
+  // by the whole step — that used to be refused, and the car stayed at 141.25.
+  const peerTick = t0 + 800;
+  const arrival = now + 800;
+  a.feed(peerTick, wire, pose(197.5), arrival);
+  net.tick(arrival);
+  assert.ok(car.s > 170, "the post-jump pose is presented, got s=" + car.s);
+  net.stop();
+});
+
+test("#10869 G037: a second LAP inside the finish slack does not replace finishT or get relayed", () => {
+  const { G, net, a, b } = hostWith2();
+  G.lapsTarget = 2;
+  G.raceT = 300;
+  const wire = net.status().remotes[0].wire;
+  const car = G.cars[wire];
+  car.lap = 3;
+  const lap = { time: 90, code: car.code, driverId: car.driverId };
+  a.deliver("lap", { ...lap, fin: 300 });
+  assert.equal(car.finished, true, "precondition: the first crossing finishes the car");
+  assert.equal(car.finishT, 300);
+  a.deliver("lap", { ...lap, fin: 295.15 });
+  assert.equal(car.finishT, 300, "a second fin 4.85 s earlier must not overwrite the finish");
+  const fins = b.sent.filter((m) => m.type === "lap" && m.data && m.data.fin != null).map((m) => m.data.fin);
+  assert.deepEqual(fins, [300], "the host does not relay the replacement finish, got " + fins.join(","));
+  net.stop();
+});

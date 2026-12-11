@@ -201,14 +201,29 @@ const NetPlay = (function () {
     const aiRemotes = new Map();
     let publishN = 0;
     let aiReplicated = false;
+    // #10869 G034: samples stay pre-jump; presentedAt converts out. seenShift keeps the pose on the packet just stored.
+    let tickClockShift = 0;
     function makeRemote(car, opts, extra) {
+      const raw = NetSnapshot.createInterp({
+        total: deps.track.total,
+        delayMs: opts.interpDelayMs != null ? opts.interpDelayMs : INTERP_DELAY_MS,
+        adaptive: opts.interpDelayMs == null,
+      });
+      let seenShift = 0;
+      const adaptive = opts.interpDelayMs == null;
+      const at = (t) => (Number.isFinite(t) ? t - tickClockShift : t);
+      const note = (ok, st) => { if (ok && raw.newest() === st) seenShift = tickClockShift; return ok; };
+      const interp = {
+        adopt: (t, st, arrival) => note(raw.adopt(t, st, at(arrival)), st),
+        sample: (now, out) => raw.sample(now - seenShift, out),
+        predict: (now, out) => raw.predict(now - seenShift, out),
+        presentedAt: () => raw.presentedAt() + (adaptive ? tickClockShift : seenShift),
+        size: () => raw.size(), newest: () => raw.newest(), oldest: () => raw.oldest(),
+        timing: () => raw.timing(),
+        clear() { raw.clear(); seenShift = tickClockShift; },
+      };
       return Object.assign({
-        car, profile: null, heardAt: null, everHeard: false, stale: false, hostAi: false,
-        interp: NetSnapshot.createInterp({
-          total: deps.track.total,
-          delayMs: opts.interpDelayMs != null ? opts.interpDelayMs : INTERP_DELAY_MS,
-          adaptive: opts.interpDelayMs == null,
-        }),
+        car, profile: null, heardAt: null, everHeard: false, stale: false, hostAi: false, interp,
       }, extra || null);
     }
     // ONE scrub for every car that returns to the local AI. While net-owned it
@@ -721,7 +736,9 @@ const NetPlay = (function () {
       const finOk = finLap > 1 && Number.isFinite(fin) && fin > 0 && Math.abs(fin - (raceTime() || 0)) <= FIN_SLACK_S;
       if (fr && ltOk) fr.car.lastLap = lt;
       if (fr && bestOk && !(fr.car.best <= best)) fr.car.best = best;
-      if (fr && finOk && !fr.car.retired) {
+      // The first crossing sticks: a second LAP inside the slack must not move finishT (#10869 G037).
+      const finAlready = !!(fr && fr.car.finished);
+      if (fr && finOk && !fr.car.retired && !finAlready) {
         // Only a car whose POSE is past its finishing crossing may
         // finish; earlier (the pose trails the crossing by the interp
         // delay) it waits. The crossing is the LAP the owner reports,
@@ -764,7 +781,7 @@ const NetPlay = (function () {
         const ownerLap = Number(d.lap);
         const lapOut = Number.isFinite(ownerLap) ? Math.min(Math.max(Math.floor(ownerLap), 0), (deps.lapsTarget || 0) + 1) : fr.car.lap;
         const out = { lap: lapOut, time: ltOk ? lt : null, best: bestOk ? best : null,
-          code: fr.car.code, driverId: fr.car.driverId, fin: finOk && finishAllowed(finLap) ? fin : undefined, invalid: !!d.invalid,
+          code: fr.car.code, driverId: fr.car.driverId, fin: finOk && finishAllowed(finLap) && !finAlready ? fin : undefined, invalid: !!d.invalid,
           retired: ret || undefined };
         for (const [sid, os] of sessions) {
           if (sid !== id) { try { os.sendEvent(EV.LAP, out); } catch (e) { /* peer closed */ } }
@@ -887,6 +904,7 @@ const NetPlay = (function () {
       peerLaps = [];
       peerResult = null; resultCars = deps.cars;
       resultWaitFrom = null;
+      tickClockShift = 0;
       if (!opts.transport && !opts.session) {
         Log.warn("net", "play start fail no_transport");
         return NetBytes.ERR(NetBytes.CODE.NO_TRANSPORT, "No connection to race over.");
@@ -1265,6 +1283,7 @@ const NetPlay = (function () {
       peerCar.clear();
       session = null;
       startSync.reset();
+      tickClockShift = 0;
       deps.netNow = null;              // a session's clock, not the page's
       // Same argument for the armed start: game.js clears netStart only when
       // a countdown runs to COMPLETION, so a friend race quit mid-lights left
@@ -1302,6 +1321,7 @@ const NetPlay = (function () {
       if (startSync.named) startSync.named.at += gap;
       if (resultWaitFrom != null) resultWaitFrom += gap;
       for (const m of _poseMaps) for (const r of m.values()) if (r.heardAt != null) r.heardAt += gap;
+      tickClockShift += gap;   // presentedAt and arrivals: makeRemote (#10869 G034)
       // The 1 Hz AI strategy refresh slides rather than resets: a reset sent all
       // ~21 cars in one frame and lost the per-wire stagger.
       for (const last of aiStrategyPhases.values()) last.at += gap;
