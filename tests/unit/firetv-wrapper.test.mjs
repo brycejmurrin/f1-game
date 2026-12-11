@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { ROOT } from "../helpers/root.mjs";
-import { BANNER, CONFIG, MANIFEST, checkFiretv, fsReader, pngSize } from "../../tools/android/check-firetv.mjs";
+import { BANNER, BUILD_WORKFLOW, CONFIG, GRADLE, MANIFEST, TV_WORKFLOW, WRAPPERS, checkFiretv, fsReader, pngSize, safeRelPath } from "../../tools/android/check-firetv.mjs";
 
 const real = fsReader(ROOT);
 const withEdit = (rel, edit) => (p) => (p === rel ? edit(real(p)) : real(p));
@@ -35,10 +35,24 @@ const BREAKS = [
   ["errorPath", CONFIG, (s) => s.replace('"offline.html"', '"gone.html"')],
   ["webContentsDebuggingEnabled", CONFIG, (s) => s.replace('"webContentsDebuggingEnabled": false', '"webContentsDebuggingEnabled": true')],
   ["appId", CONFIG, (s) => s.replace('"io.github.brycejmurrin.apex26.tv"', '"io.github.brycejmurrin.apex26"')],
+  // #10465 hardening: path escapes, backup, debuggable, wrapper sums, build.gradle guards.
+  ["errorPath", CONFIG, (s) => s.replace('"offline.html"', '"../offline.html"')],
+  ["webDir", CONFIG, (s) => s.replace('"webDir": "www"', '"webDir": "/etc"')],
+  ["allowBackup", MANIFEST, (s) => s.replace(/\n\s*android:allowBackup="false"/, "")],
+  ["allowBackup", MANIFEST, (s) => s.replace('android:allowBackup="false"', 'android:allowBackup="true"')],
+  ["debuggable", MANIFEST, (s) => s.replace("<application", '<application\n        android:debuggable="true"')],
+  ...WRAPPERS.map((rel) => ["distributionSha256Sum", rel, (s) => s.replace(/^distributionSha256Sum=.*\n/m, "")]),
+  ["signing guard (keystore vars)", GRADLE, (s) => s.replace(/throw new GradleException\("APEX_TV_KEYSTORE_PATH is set but[^\n]*/, "")],
+  ["signing guard (keystore file)", GRADLE, (s) => s.replace("file(apexKeystorePath).isFile()", "true")],
+  ["signing guard (release task)", GRADLE, (s) => s.replace(/throw new GradleException\("\$\{releaseTask\.path\} needs APEX_TV_KEYSTORE_PATH[^\n]*/, "")],
+  ["version guard APEX_VERSION_CODE", GRADLE, (s) => s.replace(/throw new GradleException\("APEX_VERSION_CODE[^\n]*/, "")],
+  ["version guard APEX_VERSION_NAME", GRADLE, (s) => s.replace(/throw new GradleException\("APEX_VERSION_NAME[^\n]*/, "")],
+  ...[TV_WORKFLOW, BUILD_WORKFLOW].map((rel) => ["wrapper-validation", rel, (s) => s.replace(/gradle\/actions\/wrapper-validation@[0-9a-f]{40}/, "gradle/actions/wrapper-validation@v6")]),
+  ["event gate", TV_WORKFLOW, (s) => s.replace(/\n\s*if: github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'/, "")],
 ];
 
 for (const [name, rel, fn] of BREAKS) {
-  test(`a wrapper without ${name} fails`, () => {
+  test(`a wrapper with ${name} broken in ${rel} fails`, () => {
     const before = real(rel).toString("utf8");
     assert.notEqual(fn(before), before, `fixture edit for ${name} must change ${rel}`);
     const problems = checkFiretv(editText(rel, fn));
@@ -63,4 +77,9 @@ test("git ignores a keystore dropped into the wrapper", () => {
     const r = spawnSync("git", ["check-ignore", "-q", "--no-index", rel], { cwd: ROOT });
     assert.equal(r.status, 0, `${rel} must be gitignored`);
   }
+});
+
+test("safeRelPath refuses escapes and absolute paths", () => {
+  for (const ok of ["offline.html", "www", "sub/page.html", "a..b.html"]) assert.equal(safeRelPath(ok), true, ok);
+  for (const bad of ["../offline.html", "www/../../x", "..", "/etc/passwd", "\\share\\x", "C:\\x", "file://x", "", null]) assert.equal(safeRelPath(bad), false, String(bad));
 });
