@@ -33,7 +33,9 @@ const VOICE_CACHE = CACHE_PREFIX + "voice";
 // Cache.keys() insertion order (https://w3c.github.io/ServiceWorker/#cache-keys;
 // a re-put moves a key to the end). An ETag-equal response skips its write, so
 // a pack in steady use keeps its slot only until 6 newer ids land; a miss is
-// just a network re-download. Pruned after a put, never on the read path.
+// just a network re-download. Prune runs before a new id's put (#10879:
+// put-then-prune threw QuotaExceededError and the eviction never ran) and
+// again after, so a write stays at VOICE_KEEP_IDS. Never on the read path.
 const VOICE_KEEP_IDS = 6;
 // A navigation / version.json fetch races this before the cache answers.
 const NAV_RACE_MS = 3000;
@@ -1972,13 +1974,37 @@ async function offlineStatus() {
 function voiceIdOf(req) {
   return new URL(req.url).pathname.split("/").pop().split(".")[0];
 }
-async function pruneVoiceCache(cache) {
+// `incomingId` set: this prune runs BEFORE the put. A persona that is not
+// already cached needs a free slot, or the put of its bytes is the call that
+// hits the quota and the eviction never happens (#10879).
+async function pruneVoiceCache(cache, incomingId) {
   const keys = await cache.keys();
   const last = new Map();   // id -> index of its newest key
   keys.forEach((r, i) => last.set(voiceIdOf(r), i));
-  if (last.size <= VOICE_KEEP_IDS) return;
-  const keep = new Set([...last].sort((a, b) => b[1] - a[1]).slice(0, VOICE_KEEP_IDS).map((e) => e[0]));
+  const adding = incomingId && !last.has(incomingId) ? 1 : 0;
+  const limit = VOICE_KEEP_IDS - adding;
+  if (last.size <= limit) return;
+  const keep = new Set([...last].sort((a, b) => b[1] - a[1]).slice(0, limit).map((e) => e[0]));
   await Promise.all(keys.filter((r) => !keep.has(voiceIdOf(r))).map((r) => cache.delete(r)));
+}
+// One more persona, not the id we are trying to store. Used when the put still
+// throws QuotaExceededError after the pre-put prune: the .json can fit in the
+// slot a small pack left, and the .bin that follows it does not (#10879).
+function isQuotaExceeded(err) {
+  return !!err && (err.name === "QuotaExceededError" || err.code === 22);
+}
+async function evictOldestOtherVoice(cache, keepId) {
+  const keys = await cache.keys();
+  const last = new Map();
+  keys.forEach((r, i) => {
+    const id = voiceIdOf(r);
+    if (id !== keepId) last.set(id, i);
+  });
+  if (!last.size) return false;
+  let oldest = null;
+  for (const [id, i] of last) if (oldest === null || i < last.get(oldest)) oldest = id;
+  await Promise.all(keys.filter((r) => voiceIdOf(r) === oldest).map((r) => cache.delete(r)));
+  return true;
 }
 // `staleFirst` (the build-keyed pack manifest, isBuildKeyedManifest): a cached
 // copy answers at once and the network revalidates behind it.
@@ -1997,7 +2023,29 @@ function packNetworkFirst(event, req, fixedCache, staleFirst) {
         }
         const cache = fixedCache ? await openCache(fixedCache) : await runtimeCache();
         if (!cache) return;
-        await cache.put(req, copy);
+        // Voice only. Other caches still put once; a quota error there is still
+        // swallowed by noteCacheWriteFail, and nothing is evicted. A voice put
+        // that still exceeds the quota evicts one other persona and retries
+        // once, so the .bin can land after its small .json took the first slot.
+        if (fixedCache === VOICE_CACHE) {
+          const id = voiceIdOf(req);
+          await pruneVoiceCache(cache, id).catch(() => {});
+          let spare = copy.clone();
+          try {
+            try {
+              await cache.put(req, copy);
+            } catch (err) {
+              if (!isQuotaExceeded(err) || !await evictOldestOtherVoice(cache, id)) throw err;
+              const retry = spare;
+              spare = null;
+              await cache.put(req, retry);
+            }
+          } finally {
+            if (spare && spare.body) spare.body.cancel().catch(() => {});
+          }
+        } else {
+          await cache.put(req, copy);
+        }
         if (fixedCache === VOICE_CACHE) await pruneVoiceCache(cache).catch(() => {});
       })().catch(noteCacheWriteFail);
     }
