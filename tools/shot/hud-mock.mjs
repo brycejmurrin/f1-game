@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // hud-mock.mjs — the race HUD on BLACK, every widget populated with mock
 // content, a labelled box per element, ~1 s a shot. For SEEING the layout fast.
-// @doc Race-HUD layout shots on black: mocked widgets, labelled boxes, overlaps in red; one boot per pointer type, ~1 s a shot.
+// @doc Race-HUD layout shots on black: mocked widgets, labelled boxes, overlaps in red; portrait race boots with portraitOk.
 // @skill survey-ui-matrix
 //
 //   node tools/shot/hud-mock.mjs                                   # phone landscape: shipped + all-on x the main cameras
@@ -21,13 +21,17 @@
 //   fit; removed before the next cell. Wrap rules in @layer if the game's own layered !important must lose)
 //
 // WHY IT IS FAST. hud-survey.mjs paints a software 3D frame per cell; this tool
-// paints none after boot. It builds ONE race per pointer type (touch / desktop:
-// body.desktop is decided at boot), sets __apex.headless(true), hides the 3D
-// canvases (black background), and HOLDS the game's requestAnimationFrame loop
-// so the HUD tick cannot re-hide the mocked widgets. Every cell after that is
-// DOM only: a viewport change is page.setViewportSize on the same page (fitHud
-// keys on innerWidth x innerHeight), the knobs are hud-survey's applyCell, the
-// fit runs through __apex.jump's forced refresh, and the capture composites DOM.
+// paints none after boot. It builds ONE race per pointer type and boot store
+// (touch / desktop, plus the store hud-survey's bootStore writes). portraitOk
+// is read once at eval (js/game.js), and a later page.setViewportSize does not
+// re-read it, so a portrait RACE phone (the key "1", the rotate card lifted)
+// does not share a page with a gate cell or a landscape cell. Sets
+// __apex.headless(true), hides the 3D canvases (black background), and HOLDS
+// the game's requestAnimationFrame loop so the HUD tick cannot re-hide the
+// mocked widgets. Every cell after that is DOM only: a viewport change is
+// page.setViewportSize on the same page (fitHud keys on innerWidth x
+// innerHeight), the knobs are hud-survey's applyCell, the fit runs through
+// __apex.jump's forced refresh, and the capture composites DOM.
 //
 // WHAT IS MOCKED (and therefore approximate):
 //  - the radio card, the track-limits chip and the caution flag get their widest
@@ -50,7 +54,7 @@ import { probeHudElements, analyzeOverlap, overlapArea } from "../lib/hud-geomet
 import { DEVICES, HUD_TARGETS, normalizeCell, cellId } from "../lib/hud-survey-matrix.mjs";
 import { holdLoopInit, drawBoxes, captureShot, contactSheet, inputsHash, cellCache } from "../lib/ui-mock-core.mjs";
 import { installProbeInit } from "./probe-page.mjs";
-import { applyCell, chromiumArgs } from "./hud-survey.mjs";
+import { applyCell, bootStore, chromiumArgs } from "./hud-survey.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const KNOWN = ["--devices", "--cams", "--hud-scale", "--ui-scale", "--btn-scale", "--sets", "--preset", "--matrix", "--no-boxes",
@@ -83,6 +87,33 @@ export function planCells(F) {
         preset !== "shipped" && preset].filter(Boolean).join("-") });
     }
   return out;
+}
+
+/** Pages that can share a boot. `bootStore` is hud-survey's (do not re-derive portraitOk).
+ *  js/game.js reads apex26.portraitOk once, at eval, and page.setViewportSize does not
+ *  re-read it, so a portrait RACE phone (raw portraitOk "1") cannot share a page with a
+ *  gate cell — the rotate card must stay — or a landscape cell, whose boot must not write
+ *  the key. Pointer type is its own split: the context's touch flag is chosen here. */
+export function mockBootGroups(cells) {
+  const groups = [];
+  for (const cell of cells) {
+    const touch = DEVICES[cell.device].touch === true;
+    const store = bootStore(cell);
+    const sig = JSON.stringify([touch, store]);
+    let g = groups.find((x) => x.sig === sig);
+    if (!g) groups.push(g = { sig, touch, store, cells: [] });
+    g.cells.push(cell);
+  }
+  return { groups };
+}
+
+// The same init script hud-survey runs for a boot group: json keys are JSON.stringify'd,
+// raw keys are written verbatim (js/game.js reads apex26.portraitOk === "1").
+export function writeBootStore({ json, raw }) {
+  try {
+    for (const [k, v] of Object.entries(json)) localStorage.setItem("apex26." + k, JSON.stringify(v));
+    for (const [k, v] of Object.entries(raw)) localStorage.setItem("apex26." + k, v);
+  } catch { /* storage off */ }
 }
 
 // ── in-page (self-contained) ──────────────────────────────────────────────
@@ -118,16 +149,17 @@ function mockWidgets(opt) {
 }
 
 // ── node ──────────────────────────────────────────────────────────────────
-async function bootPage(browser, plan, touch) {
-  const first = DEVICES[plan.cells.find((c) => DEVICES[c.device].touch === touch).device];
+async function bootPage(browser, plan, group) {
+  const first = DEVICES[group.cells[0].device];
   // DPR 1 deliberately reduces raster cost for these CSS-geometry mock shots.
-  const ctx = await browser.newContext(resolveUIProfile({ touch,
+  const ctx = await browser.newContext(resolveUIProfile({ touch: group.touch,
     viewport: { width: first.w, height: first.h }, deviceScaleFactor: 1 }).contextOptions);
   const page = await ctx.newPage();
   const errs = [];
   page.on("pageerror", (e) => errs.push(String(e && e.message || e).slice(0, 200)));
   await installProbeInit(page, { backend: "three" });
   await page.addInitScript(holdLoopInit);
+  await page.addInitScript(writeBootStore, group.store);
   await page.goto(plan.url, { waitUntil: "domcontentloaded", timeout: 180000 });
   await page.waitForFunction(() => window.__apex != null && window.__apex.race, null, { polling: 100, timeout: 180000 });
   await page.evaluate((id) => window.__apex.race(id), plan.track);
@@ -163,22 +195,28 @@ async function main() {
   // A cell is reused only when its definition AND the tree inputs (index.html, css/, js/) are unchanged.
   const cache = cellCache(path.join(ROOT, "artifacts", "ui-mock-cache"), "hud-mock", inputsHash(ROOT), { enabled: !F.has("--no-cache") });
   let cachedN = 0;
+  const { groups } = mockBootGroups(cells);
+  const groupOf = new Map();
+  for (const g of groups) for (const c of g.cells) groupOf.set(c, g);
   try {
     const browser = await launchChromium({ args: chromiumArgs({ backend: "three", gl: plan.gl }) });
     for (const touch of [true, false]) {
       const mine = cells.filter((c) => DEVICES[c.device].touch === touch);
       if (!mine.length) continue;
-      let booted = null;   // lazy: a pointer type whose cells all hit the cache never boots
-      const getBoot = async () => {
-        if (booted) return booted;
+      const booted = new Map();   // lazy: a boot group whose cells all hit the cache never boots
+      const getBoot = async (group) => {
+        const ready = booted.get(group.sig);
+        if (ready) return ready;
         const tb = Date.now();
-        booted = await bootPage(browser, plan, touch);
-        log(`boot ${touch ? "touch" : "desktop"} in ${((Date.now() - tb) / 1000).toFixed(0)} s`);
-        return booted;
+        const page = await bootPage(browser, plan, group);
+        const label = `${touch ? "touch" : "desktop"}${group.store.raw.portraitOk ? " portrait-ok" : ""}`;
+        log(`boot ${label} in ${((Date.now() - tb) / 1000).toFixed(0)} s`);
+        booted.set(group.sig, page);
+        return page;
       };
       for (const cell of mine) {
         const t1 = Date.now();
-        const key = cache.key({ cell, frac: plan.frac, boxes: plan.boxes, mock: plan.mock, fmt, css: plan.css, probe: plan.probe });   // --css / --probe are inputs: editing either must miss
+        const key = cache.key({ cell, frac: plan.frac, boxes: plan.boxes, mock: plan.mock, fmt, css: plan.css, probe: plan.probe, boot: bootStore(cell) });   // --css / --probe / the boot store are inputs: editing any must miss
         const hit = cache.get(key);
         if (hit) {
           const file = path.join(out, cell.id + ext);
@@ -189,7 +227,7 @@ async function main() {
           log(`${cell.id}: cached`);
           continue;
         }
-        const { page, errs } = await getBoot();
+        const { page, errs } = await getBoot(groupOf.get(cell));
         const dev = DEVICES[cell.device];
         await page.evaluate(() => { window.__uiMock.release(); const st = document.getElementById("hm-css"); if (st) st.remove(); });
         await page.setViewportSize({ width: dev.w, height: dev.h });
@@ -251,7 +289,7 @@ async function main() {
         cache.put(key, row, file);
         log(`${cell.id}: ${pairs.length} overlaps${pairs.length ? " (" + pairs.map((p) => p.pair).join(", ") + ")" : ""}, ${row.ms} ms`);
       }
-      if (booted) await booted.ctx.close().catch(() => {});
+      for (const b of booted.values()) await b.ctx.close().catch(() => {});
     }
   } finally {
     await shutdown();
