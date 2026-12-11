@@ -57,6 +57,8 @@ const BenchRun = (function () {
   ];
   const READY_MS = 60000, COLD_MS = 300000, WARM_MS = 60000, RACE_MS = 20000, SETTLE_MS = 5000, LAP_MS = 240000;
 
+  // The longest test runs ~14 min; a "running" plan older than this was force-quit, not reloaded mid-leg.
+  const STALE_PLAN_MS = 60 * 60 * 1000;
   let _G = null, _ui = null, _pick = "graphics", _busy = false, _stopping = false, _reloading = false;
   function r2(n) { return PerfSpans.r2(n); }
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -200,9 +202,12 @@ const BenchRun = (function () {
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+    let st = null;   // idempotent: liveryLeg's finally stops it again after its own stop or a throw (#10519 T3)
     return () => {
+      if (st) return st;
       on = false; unhook();
-      const st = Object.assign(GpuTestRun.phaseStats(d, [], counts), BenchSummary.overs(d)), cap = BC() && BC().step();
+      st = Object.assign(GpuTestRun.phaseStats(d, [], counts), BenchSummary.overs(d));
+      const cap = BC() && BC().step();
       if (cap) st.cap = cap;
       return st;
     };
@@ -391,25 +396,27 @@ const BenchRun = (function () {
     // Then the accent dragged through colours never seen before: the churn tests/specs/garage-livery-churn.spec.js pins.
     for (let i = 1; i <= 4; i++) edits.push(["accent " + i, set("c2", "#" + (0x204060 + i * 0x0b0503).toString(16).slice(-6))]);
     const steps = [], all = record();
-    const step = async (id, fn) => {
-      const editMs = await timedTap(fn);
-      if (editMs == null) { steps.push({ id: id + " (none)", editMs: null }); return; }
-      steps.push(Object.assign({ id, editMs }, await measure(1500, 0)));
-    };
-    // The baseline is taken after a warm-up of three edits, as the churn spec takes it: the garage builds its bay,
-    // atlas and first flap set lazily, and that first build is not an edit's cost.
     let warm = null;
-    for (const [id, fn] of edits) {
-      await step(id, fn);
-      if (!stillRunning()) { all(); return "aborted"; }
-      if (steps.length === 3) { await sleep(1500); warm = memSample(); }
-    }
-    await step("save & fit", () => { const b = q(".cs-liv-ed-save"); if (!b) return false; b.click(); return true; });
-    // Two fitted parts in the first part tab that has a free, unlocked option (a locked row would spend on research).
-    const part = () => qa('#cs-options .cs-opt[data-cs-opt]:not(.active):not(.locked):not(.over-budget)')[0];
-    const cat = Array.from(D.querySelectorAll('#cs-tabs [role="tab"]')).map((b) => b.dataset.csCat).find((c) => c && !["team", "livery", "tune"].includes(c) && tab(c) && part());
-    for (let i = 1; cat && i <= 2; i++) await step("fit " + cat + " " + i, () => { const b = part(); if (!b) return false; b.click(); return true; });
-    steps.push(Object.assign({ id: "all edits" }, all()));
+    try {
+      const step = async (id, fn) => {
+        const editMs = await timedTap(fn);
+        if (editMs == null) { steps.push({ id: id + " (none)", editMs: null }); return; }
+        steps.push(Object.assign({ id, editMs }, await measure(1500, 0)));
+      };
+      // The baseline is taken after a warm-up of three edits, as the churn spec takes it: the garage builds its bay,
+      // atlas and first flap set lazily, and that first build is not an edit's cost.
+      for (const [id, fn] of edits) {
+        await step(id, fn);
+        if (!stillRunning()) return "aborted";
+        if (steps.length === 3) { await sleep(1500); warm = memSample(); }
+      }
+      await step("save & fit", () => { const b = q(".cs-liv-ed-save"); if (!b) return false; b.click(); return true; });
+      // Two fitted parts in the first part tab that has a free, unlocked option (a locked row would spend on research).
+      const part = () => qa('#cs-options .cs-opt[data-cs-opt]:not(.active):not(.locked):not(.over-budget)')[0];
+      const cat = Array.from(D.querySelectorAll('#cs-tabs [role="tab"]')).map((b) => b.dataset.csCat).find((c) => c && !["team", "livery", "tune"].includes(c) && tab(c) && part());
+      for (let i = 1; cat && i <= 2; i++) await step("fit " + cat + " " + i, () => { const b = part(); if (!b) return false; b.click(); return true; });
+      steps.push(Object.assign({ id: "all edits" }, all()));
+    } finally { all(); }   // a throwing tap would leave the rAF loop and the GPU hooks installed (#10519 T3)
     await sleep(3000);   // the paint jobs an edit queues (atlas, flaps, hi-res swap) land before the second count
     const after = memSample();
     leg.mem = { open, before: warm, after, growth: BenchSummary.growth(warm, after) };
@@ -417,9 +424,9 @@ const BenchRun = (function () {
     leg.steps = steps; leg.state = "done";
     return true;
   }
-  async function finishPlan(plan, state) {
+  async function finishPlan(plan, state, reloadAfter = true) {
     wakeRelease();
-    plan.state = state; plan.finishedAt = new Date().toISOString(); plan.show = true;
+    plan.state = state; plan.finishedAt = new Date().toISOString(); plan.show = reloadAfter;
     plan.summary = BenchSummary.summarize(plan.legs); plan.scenes = BenchSummary.scenes(plan.legs);
     if (plan.test === "graphics" && state === "complete") plan.advice = BenchSummary.graphicsAdvice(plan.legs);
     if (BC()) plan.capture = BC().budget(plan);
@@ -428,7 +435,7 @@ const BenchRun = (function () {
     save(plan);
     log("done " + state);
     // Always reload: the results open over a fresh title screen, never over the paused race the last leg left.
-    reload();
+    if (reloadAfter) reload();
   }
   async function resume() {
     const plan = load();
@@ -443,6 +450,9 @@ const BenchRun = (function () {
       if (plan.show) { plan.show = false; save(plan); if (await waitReady()) open(); }
       return;
     }
+    // A force-quit run met days later is not resumed into a reload chain: it ends stopped, its prefs restored (#10519 T2).
+    const age = Date.now() - Date.parse(plan.startedAt);
+    if (age > STALE_PLAN_MS) { log("stale plan, " + Math.round(age / 60000) + " min old"); await finishPlan(plan, "stopped", false); return; }
     wakeAcquire();
     if (_busy) return; _busy = true;
     const leg = plan.legs[plan.i];
