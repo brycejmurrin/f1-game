@@ -1541,3 +1541,23 @@ test("#10661 F3: live lightMap reuses its pooled map; captureLight returns a det
   const det = rawV.lightMap(scene, 852, 393, { detach: true });
   assert.notEqual(det.glints[0], next.glints[0], "detach returns a fresh map");
 });
+
+// #10711 F6: frameLens runs once per present; the helmet gate and the HUD gate share ONE selector match.
+test("#10711 F6: frameLens asks body.matches at most once per present", () => {
+  const { V, ctx } = load({ reflections: "off", refraction: "off" });
+  const water = { data: new Uint8Array(16), size: 2, x: 0.2, y: 0.3, revision: 4 };
+  const hud = { hidden: false, isConnected: true };
+  ctx.Droplets = { waterLens: () => water };
+  ctx.document.getElementById = (id) => (id === "hud" ? hud : null);
+  let n = 0, up = true;
+  ctx.document.body.matches = () => { n++; return up; };
+  for (const helmet of [false, true]) {
+    ctx.document.body.hasAttribute = (k) => k === "data-helmet-cam" && helmet;
+    n = 0; up = true;
+    assert.equal(V.frameLens().water, water, `water reaches the post pass (helmet ${helmet})`);
+    assert.equal(n, 1, `one match per present (helmet ${helmet})`);
+    n = 0; up = false;
+    assert.equal(V.frameLens(), null, `a hidden HUD gates both (helmet ${helmet})`);
+    assert.equal(n, 1);
+  }
+});
