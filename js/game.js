@@ -2258,7 +2258,7 @@ function menuPrep() {
   const key = trackIdx >= 0 ? menuKey(trackIdx) : "", p = _menuGate.prep, def = Tracks.LIST[trackIdx];
   return { state, trackId: def ? def.id : null, key, world: menuWorld(), building: !!(p && p.building), done: !!key && _menuGate.done === key,
     warmable: !!gfx.warm, warmKey: _warmKey, warmed: !!key && _warmKey === key, warmFrames: _menuGate.warm, warming: !!(gfx.warming && gfx.warming()),
-    garageReady: !!_menuGate.garageReady, cars: carDraw.menuCarAssets || null, door: doorWorld() };
+    garageReady: !!_menuGate.garageReady, garageCold: !!_menuGate.garageCold, cars: carDraw.menuCarAssets || null, door: doorWorld() };
 }
 // THE WORLD BEHIND THE GARAGE DOOR (#6383, the bridge's #5835 check): the circuit actually built, its dark flag, the
 // session (tod|weather) its menu readiness was for, against the session now asked for (a mismatch = the wrong world); driveOut = the garage-out is on screen.
@@ -4427,8 +4427,8 @@ function quitToMenu() {
   PerfGov.sentinelArm(false); netPlay.stop("local"); hideCamPicker();   // inactive: forgets a stale disconnect reason
   if (setupTrialSession) setupTrialSession.cancel();
   if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Session ended before attempt completed");
-  // Release the pit garage scope before the race exit switches it to Home.
-  if (garageReturn === "pit") { globalThis.TLXShaders?.memScope?.pop("garage"); setupCam.cancelArrival(); $("carsetup").hidden = true; setupPreviewOn = false; pitWorkSpec = null; garageReturn = "select"; }
+    // Pit quit uses DONE's close while garageReturn is still "pit" (no menu plate). Price and return stay here: a leftover "pit" DONE would start the engine.
+    if (garageReturn === "pit") { leaveGarage(); pitWorkSpec = null; garageReturn = "select"; }
   // A mid-quali quit: the 1-car trim is not the menu's field. A takeover is keyed by the TRIM's index, so it is
   // handed back before the swap; after it, index 0 named the full field's first car (perf-debug-e5b2).
   if (qualiField) { try { IncidentSim.reset(); } catch (_) { /* module absent */ } cars = qualiField; qualiField = null; }
