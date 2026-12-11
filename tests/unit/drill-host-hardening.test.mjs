@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
@@ -304,7 +305,7 @@ test("#10640 L2: a branch step that throws ends on the drill's failure card, the
 //   G414 a grip run with no firm brake earns no medal;
 //   G415 a failed higher Dive run keeps its own verdict;
 //   G416 a launch rollback runs restore() even when quitToMenu throws, and before it.
-const run = (ctx, rel) => vm.runInContext(src(rel), ctx, { filename: absSrc(rel) });
+const run = loadJs;
 const flush = () => new Promise((r) => setImmediate(r));
 const SETUP = { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "calm" };
 
