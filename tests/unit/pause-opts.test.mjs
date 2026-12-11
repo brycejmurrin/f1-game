@@ -741,7 +741,10 @@ test("dialog backdrop animations respect the explicit in-game reduced-motion pre
 test("secondary PAUSE wires once and preserves trusted gesture metadata for the modal shield", () => {
   const registered = [], seen = []; let block = false;
   const h = load({ secondary: { hudTouchTap: (el, opts) => registered.push({ el, opts }) },
-    modalShield: { onClickShield(e) { seen.push(e); if (block) e.preventDefault(); } } });
+    modalShield: { onClickShield(e) {
+      seen.push(e);
+      if (block) { e.preventDefault(); e.stopImmediatePropagation(); }
+    } } });
   h.M.initUI(); h.M.initUI();
   assert.equal(registered.length, 1, "pause bridge registration is idempotent");
   assert.equal(registered[0].el.id, "pausebtn");
@@ -750,6 +753,7 @@ test("secondary PAUSE wires once and preserves trusted gesture metadata for the 
   assert.equal(seen[0].isTrusted, true); assert.equal(seen[0].target, source.target);
   assert.deepEqual([seen[0].clientX, seen[0].clientY, seen[0].timeStamp], [712, 44, 1234]);
   assert.equal(seen[0].detail, 1, "the original touch is recorded as a semantic pointer activation");
+  assert.equal(seen[0].type, "click", "shield arms only when isClick is true");
   block = true;
   assert.equal(registered[0].opts.beforeActivate(source), false, "an active shield can reject the activation");
 });

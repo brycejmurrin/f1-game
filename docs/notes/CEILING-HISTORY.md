@@ -4,6 +4,21 @@
 
 `(tree) typeofGuards` 2297 → **2298** (+1). Deliberate raise past the absorb: loopback reads `NetRtc.EVENT_*` wire tables at send time (`typeof NetRtc`).
 Fragment: `ratchets.d/cursor--loopback-event-cap-d5c336.json`.
+## 2026-12-11 — PR #<n> (cursor/ui-flows-r9-a3f1c2): UI flows R9 #11034 (pause shield, settings stack, parc wire, arranger Esc, daily streak)
+
+`(tree) assertPins` 8615 → **8617** (+2). Deliberate raise past the absorb: two new unit pins for settings lazy-stack and parc `wireLayer` coverage.
+`(tree) assertPinsAll` 11144 → **11148** (+4). Deliberate raise past the absorb: the same test additions and G481 Escape coverage in `screen-arranger-pages.test.mjs`.
+`(tree) eagerCodeBytes` 4076169 → **4076750** (+581). Deliberate raise past the absorb: five small UI-flow fixes across pause, settings, parc, arranger, and daily share surfaces.
+`(tree) typeofGuards` 2297 → **2299** (+2). Deliberate raise past the absorb: `TopModal.wireLayer` guards in `parc-ferme.js`.
+Fragment: `ratchets.d/cursor--ui-flows-r9-a3f1c2.json`.
+
+## 2026-12-11 — PR #11069 (cursor/ui-flows-r9-a3f1c2): pr-reviewer follow-up — pendingEnter stale callback, composing Escape
+
+`(tree) assertPinsAll` 11145 → **11147** (+2). Deliberate raise past the absorb: composing Escape must-not-close assertion in `screen-arranger-pages.test.mjs`.
+`(tree) eagerCodeBytes` 4076750 → **4076695** (−55). Exact ceiling retuned after reviewer edits (`--lower-only`); count is below the first-landing raise.
+`(tree) eagerCodeBytes` 4076695 → **4076725** (+30). Deliberate raise past the absorb: pause-opts synthetic event stubs `stopImmediatePropagation` for shield-block path (#11069 ship blocker).
+`(tree) assertPinsAll` 11145 → **11147** (+2). Deliberate raise past the absorb: shared `ready()` mock and composing-Escape coverage plus shield mock assert.
+Fragment: `ratchets.d/cursor--ui-flows-r9-a3f1c2.json`.
 
 ## 2026-12-10 — cursor/hud-btn160-gearbox-speed-32ca: chase gearbox and speed clear at button 160 (#10854)
 

@@ -146,7 +146,10 @@ var ParcFerme = (function () {
       if (typeof document === "undefined") return null;
       // Literal ids only — dynamicIdReads is shrink-only (shell-ids.mjs).
       let host = document.getElementById("ceremony-parc");
-      if (host) return host;
+      if (host) {
+        if (typeof TopModal !== "undefined" && TopModal.wireLayer) TopModal.wireLayer(host);
+        return host;
+      }
       host = document.createElement("div");
       host.id = "ceremony-parc";
       host.hidden = true;
@@ -169,6 +172,7 @@ var ParcFerme = (function () {
       host.appendChild(cap);
       host.appendChild(skip);
       (document.body || document.documentElement).appendChild(host);
+      if (typeof TopModal !== "undefined" && TopModal.wireLayer) TopModal.wireLayer(host);
       return host;
     }
 
