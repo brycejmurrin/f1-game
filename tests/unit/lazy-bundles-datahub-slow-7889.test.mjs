@@ -31,7 +31,7 @@ function world({ load, resident = () => true }) {
     navigator: { userAgent: "apex-game-vm" },
     location: { search: "", hostname: "example.com" },
     Log: { warn() {}, info() {}, error() {}, debug() {} },
-    Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: resident, hydrate: () => true },
+    Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: resident, hydrate: () => true, fullRaw: (id, defs) => (defs || []).filter((d) => d.id === id && d.path).pop() || null },
     DataHub: { init() {} }, ScriptLoader: { retryMs: [] },
     document: { createElement() { return { dataset: {}, remove() {} }; }, head: { appendChild() {} } },
   });
@@ -92,7 +92,7 @@ function hungWorld({ resident, trackBuild = [] }) {
     navigator: { userAgent: "apex-game-vm" },
     location: { search: "", hostname: "example.com" },
     Log: { warn() {}, info() {}, error() {}, debug() {} },
-    Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: resident, hydrate: () => true },
+    Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: resident, hydrate: () => true, fullRaw: (id, defs) => (defs || []).filter((d) => d.id === id && d.path).pop() || null },
     LoadingScreen: { slowNotice() { notices++; } },
     UpdateCheck: { prepareLazyLoad: async () => true, blocksLazyLoad: () => false },
     document: {

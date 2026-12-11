@@ -519,3 +519,17 @@ test("#9141 R2: a non-QR paint failure on a linked card still fails (only QR err
   await assert.rejects(card.render({ title: "D", rows: [], link: "https://example.test/#x" }, "square"), /layout bug/);
   assert.equal(warned.length, 0, "no misleading 'QR dropped' warning");
 });
+
+test("a failed share sheet then a native save reports fallback, not shared (#10657 S2)", async () => {
+  const blob = { size: 4, type: "image/png" }, saved = [];
+  class File { constructor(parts, name, opts) { Object.assign(this, { parts, name, opts }); } }
+  const card = load({ File, NativeDownload: {
+    viable: () => true,
+    async saveBlob(...args) { saved.push(args); },
+    isCancelled: () => false,
+  } });
+  assert.equal(await card.deliver(blob, "x.png", {}, {
+    navigator: { canShare: () => true, share: async () => { throw new Error("share broke"); } },
+  }), "fallback");
+  assert.equal(saved.length, 1, "the card was still saved natively");
+});

@@ -18,7 +18,7 @@ JOB (a `cancelled` run can hide a FAILED one; the rota covers the specs `select-
 ## Verdicts
 
 - `= ci failed` → triage → fix → push → re-subscribe (never "stale" because the notification SHA ≠ tip).
-- `= ci running` → do **not** claim stale or fixed; stay subscribed (no timer while it works, AGENTS.md rule 13). **"0 failed"
+- `= ci running` → do **not** claim stale or fixed; stay subscribed; the only timer is AGENTS.md rule 13's one ≤ 50 min `send_later` backstop per push. **"0 failed"
   while running is not green.** Ending the turn on mid-run `0 failed` leaves a tip red sitting until a human acts.
 - `= ci none` / `unknown` → no run observed / API evidence unavailable; neither proves a pass.
 - `superseded` → follow the named current head or replacement run before concluding anything about that tree.
@@ -38,6 +38,14 @@ rows: `retest=FAIL` alone makes `needs-sync` answer `retest-refused` (#5554), ex
 no `hold`, unarmed), where it answers `no`: the next train re-tests it on the fold (#7837 F4); `gen=FAIL` or `ratchets=FAIL`
 `gate-refused` (#5832); `sync-pr` runs for both. A draft has no `gate` status: `needs-sync` runs the same merge rows
 locally and answers `tip-crossed` when one fails.
+
+## A ratchet red
+
+`ratchets.test.mjs`, the hook's `OVER`, or `ratchets=FAIL` at the floor: run `node tools/check/ratchets.mjs --explain`.
+Per red metric it prints ceiling -> measured, the fragment that owns it (`tests/data/ratchets.d/<branch>.json`; never
+hand-write one: `protect-files` refuses it) and the ONE command to run; the test's failure message names the same one.
+Shrink the count first; a raise is that command plus the reason it asks for. A `sync-pr` conflict hand-back keeps the
+branch's fragment as the branch had it: finish that merge with `APEX_RATCHET_BRANCH=<branch>` set.
 
 ## "Live" is an ancestry test
 

@@ -204,13 +204,11 @@
     });
 
     // SKY ATMO switch (see the A uniforms below): once, at factory time. ctx.atmo === false forces it off.
-    const ATMO = !(ctx && ctx.atmo === false) && (() => {
-      try { return typeof GfxQuality !== "undefined" && GfxQuality.feature("skyAtmo") === true; } catch (_) { return false; }
-    })();
+    const ATMO = !(ctx && ctx.atmo === false) && TLXUtil.gfxFeature("skyAtmo", { strict: true });
     // APEX cloudsVol (#7919 m8a/m8b): the march below is built only when the key is on. Off (below
     // APEX, a phone, GLX/WGX, a factory that never heard of the key) this branch is not built, so the
     // sky graph stays today's. m8b lights each step and reads it from the cloud cache.
-    const CLOUDS_VOL = (() => { try { return GfxQuality.feature("cloudsVol") === true; } catch (_) { return false; } })();
+    const CLOUDS_VOL = TLXUtil.gfxFeature("cloudsVol", { strict: true });
     // Seven steps, ends on today's plane. i = 3 of 0..6 is h = 0.42 (dir.xz / up * 0.42). The
     // half-width 0.12 puts the end samples at 0.30 and 0.54 in that same noise scale.
     const VOL_N = 7, VOL_MID = 0.42, VOL_HALF = 0.12;

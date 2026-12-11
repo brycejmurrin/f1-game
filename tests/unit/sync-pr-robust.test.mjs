@@ -1,4 +1,5 @@
-import "../helpers/git-fixture-env.mjs";
+import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)
+import { initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 /* sync-pr-robust.test.mjs — #2663: stale sync branch cleanup, moved-remote refusal, tooling-fast --stop parse, and a real --stop. */
 import { test } from "node:test";
@@ -8,7 +9,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { runProbe } from "../../tools/ci/preflip-probe.mjs";
 import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
-import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, syncRefusal, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT, leaveConflict, conflictHandback } from "../../tools/ci/sync-pr.mjs";
+import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, syncRefusal, verdictReport, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT, keepBranchFragment, leaveConflict, conflictHandback } from "../../tools/ci/sync-pr.mjs";
 import { capForeground, FOREGROUND_CAP_SEC, parseArgs } from "../../tools/ci/wait-for.mjs";
 import { parseToolingFastArgv } from "../../tools/ci/tooling-fast.mjs";
 import { gitRun, gitMust } from "../../tools/lib/git-run.mjs";
@@ -280,6 +281,43 @@ test("preCureTipPaths leaves a conflict it does not own to the merge's cures and
   assert.equal(preCureTipPaths("tip", git({ "merge-tree": { code: 0, out: "abc123", err: "" } }), {}), null, "a clean merge takes nothing");
 });
 
+test("a conflict hand-back leaves the branch's ratchets.d fragment as the branch had it (#10550)", () => {
+  const dir = mkTmpDir("sync-frag-");
+  const g = initRepo(dir, { branch: "main" });
+  const frag = "tests/data/ratchets.d";
+  fs.mkdirSync(path.join(dir, frag), { recursive: true });
+  fs.writeFileSync(path.join(dir, "a.txt"), "base\n");
+  commitAll(dir, "base");
+  g("checkout", "-q", "-b", "claude/mine-7");
+  const own = `${frag}/claude--mine-7.json`, theirs = `${frag}/claude--tip-1.json`, stray = `${frag}/sync-pr-claude-mine-7.json`;
+  fs.writeFileSync(path.join(dir, own), '{"tree":{"bareCatches":2}}\n');
+  fs.writeFileSync(path.join(dir, "a.txt"), "mine\n");
+  const head = commitAll(dir, "branch");
+  g("checkout", "-q", "main");
+  fs.mkdirSync(path.join(dir, frag), { recursive: true });
+  fs.writeFileSync(path.join(dir, theirs), '{"tree":{"bareCatches":1}}\n');
+  fs.writeFileSync(path.join(dir, "a.txt"), "tip\n");
+  commitAll(dir, "tip");
+  g("checkout", "-q", "-b", "sync-pr-claude-mine-7", head);
+  assert.throws(() => g("merge", "--no-edit", "main"), "a.txt conflicts: the merge is left in progress");
+  // The failed merge commit's hook rewrote the branch fragment and booked into a stray one named after the sync branch.
+  fs.writeFileSync(path.join(dir, own), '{"tree":{"bareCatches":9}}\n');
+  fs.writeFileSync(path.join(dir, stray), '{"tree":{"bareCatches":7}}\n');
+  g("add", own, stray);
+  const readGit = (args) => gitRun(args, { cwd: dir });
+  const done = keepBranchFragment("claude/mine-7", "sync-pr-claude-mine-7", head, { readGit, root: dir });
+  assert.deepEqual(done, [own, stray]);
+  assert.equal(fs.readFileSync(path.join(dir, own), "utf8"), '{"tree":{"bareCatches":2}}\n', "the branch's bytes, in the tree");
+  assert.equal(g("diff", "--cached", "--name-only", head, "--", own), "", "…and in the index");
+  assert.equal(fs.existsSync(path.join(dir, stray)), false, "the stray sync-branch fragment is gone");
+  assert.equal(g("ls-files", "--", stray), "", "…from the index too");
+  assert.equal(fs.readFileSync(path.join(dir, theirs), "utf8"), '{"tree":{"bareCatches":1}}\n', "the tip's fragment is untouched");
+  assert.equal(gitRun(["rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd: dir }).code, 0, "the merge stays in progress for the author");
+  // A branch that had no fragment gets none.
+  assert.deepEqual(keepBranchFragment("claude/other-8", "sync-pr-claude-other-8", head, { readGit, root: dir }), [`${frag}/claude--other-8.json`]);
+  assert.equal(fs.existsSync(path.join(dir, frag, "claude--other-8.json")), false);
+});
+
 test("--leave-conflict hands back the conflicted merge in place: PR branch checked out, MERGE_HEAD kept, files and commit command printed (#10557)", () => {
   const root = mkTmpDir("sync-pr-leave-");
   try {
@@ -310,4 +348,11 @@ test("--leave-conflict hands back the conflicted merge in place: PR branch check
     assert.equal(g("rev-list", "--parents", "-n1", "HEAD").split(" ").length, 3);
     assert.deepEqual(conflictHandback("x", []).slice(0, 1), ["merge LEFT IN PROGRESS on x (MERGE_HEAD kept, the deploy tip merged in); unmerged files (0):"]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("sync-pr prints needs-sync's note after the verdict line, so a skipped tip-red check is never silent (#10655)", () => {
+  const note = "deploy tip state unreadable (HTTP 502): tip-red cannot be detected";
+  assert.deepEqual(verdictReport({ ok: true, verdict: "conflict", why: "x", note }), ["= sync needed: conflict (x)", `needs-sync note: ${note}`]);
+  assert.deepEqual(verdictReport({ ok: true, verdict: "no", why: "clean" }), ["= sync needed: no (clean)"], "no note, no extra line");
+  assert.deepEqual(verdictReport({ ok: false, error: "boom" }), ["needs-sync could not decide (boom); continuing"]);
 });

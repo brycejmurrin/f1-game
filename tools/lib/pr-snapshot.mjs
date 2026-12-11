@@ -45,6 +45,8 @@ export const CACHE_FILE = path.join(ROOT, "artifacts/pr-snapshot/etags.json");
 export const CACHE_MAX = 600;
 /** Serialized-JSON bytes the store keeps before it drops its oldest entries (gzipped on disk, ~10x smaller). */
 export const CACHE_MAX_BYTES = 24 << 20;
+/** Pages of 100 that openPrs() reads before it reports `truncated`. */
+export const OPEN_PR_PAGES = 5;
 /** Concurrent GETs in one prefetch round. */
 export const POOL = 6;
 
@@ -57,15 +59,24 @@ export function loadStore(file = CACHE_FILE) {
     return new Map(Object.entries(raw && typeof raw === "object" ? raw : {}).filter(([, v]) => v && typeof v.etag === "string"));
   } catch { return new Map(); }
 }
-/** Drop the oldest entries until the serialized store fits `maxBytes`. Returns the store. */
-export function capStore(store, maxBytes = CACHE_MAX_BYTES) {
-  const size = new Map([...store].map(([k, v]) => [k, k.length + JSON.stringify(v).length + 6]));
-  let total = [...size.values()].reduce((a, b) => a + b, 0);
+/**
+ * Drop the oldest entries until the serialized store fits `maxBytes`. Returns Map(key → its `"key":value` JSON),
+ * the one stringify pass that both sizes the store and writes it (#10727 L9).
+ */
+function capEntries(store, maxBytes) {
+  const parts = new Map([...store].map(([k, v]) => [k, `${JSON.stringify(k)}:${JSON.stringify(v)}`]));
+  let total = 2 + Math.max(0, parts.size - 1) + [...parts.values()].reduce((a, s) => a + s.length, 0);   // braces, commas
   for (const k of [...store.keys()]) {
     if (total <= maxBytes) break;
-    total -= size.get(k);
+    total -= parts.get(k).length + (parts.size > 1 ? 1 : 0);
+    parts.delete(k);
     store.delete(k);
   }
+  return parts;
+}
+/** Drop the oldest entries (insertion order: a read refreshes its key) until the serialized store fits `maxBytes`. Returns the store. */
+export function capStore(store, maxBytes = CACHE_MAX_BYTES) {
+  capEntries(store, maxBytes);
   return store;
 }
 /** Write the store gzipped and byte-capped, atomically (tmp + rename); a failure is silent: the cache is an optimisation. */
@@ -73,9 +84,17 @@ export function saveStore(store, file = CACHE_FILE, { maxBytes = CACHE_MAX_BYTES
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, zlib.gzipSync(JSON.stringify(Object.fromEntries(capStore(store, maxBytes))), { level: 4 }));
+    fs.writeFileSync(tmp, zlib.gzipSync(`{${[...capEntries(store, maxBytes).values()].join(",")}}`, { level: 4 }));
     fs.renameSync(tmp, file);
   } catch { /* advisory */ }
+}
+
+/** Move `url` to the newest end of the store: a 304 revalidation is as fresh as a 200 (#10727 L9). */
+export function touch(store, url) {
+  const v = store?.get(url);
+  if (v === undefined) return;
+  store.delete(url);
+  store.set(url, v);
 }
 
 /** curl config for one parallel round: per URL its own block (auth, If-None-Match, output, write-out). Pure. */
@@ -120,7 +139,7 @@ export function batchGet(urls, { store = null, env = process.env, gh, run = spaw
     const out = new Map();
     for (const [i, { status, etag }] of parseBatchOut(r.stdout)) {
       const url = urls[i], prior = store?.get(url);
-      if (status === 304 && prior) { out.set(url, { json: prior.json, cached: true }); continue; }
+      if (status === 304 && prior) { out.set(url, { json: prior.json, cached: true }); touch(store, url); continue; }
       if (status !== 200) continue;
       let json;
       try { json = JSON.parse(fs.readFileSync(outFor(i), "utf8")); } catch { continue; }
@@ -157,8 +176,11 @@ export function createSnapshot(opts = {}) {
   const store = opts.request ? null : (cacheFile ? loadStore(cacheFile) : new Map());
   const counts = { requests: 0, cached: 0 };
   const memo = new Map();   // one process never asks GitHub the same URL twice
-  const transport = opts.request
-    || ((p) => api(p, { run: opts.run, env: opts.env, gh: opts.gh, etags: store, etagMax: CACHE_MAX }));
+  const transport = opts.request || ((p) => {
+    const r = api(p, { run: opts.run, env: opts.env, gh: opts.gh, etags: store, etagMax: CACHE_MAX });
+    if (r?.cached) touch(store, urlFor(p));   // api() leaves a 304's entry where it was
+    return r;
+  });
   const get = (pathQs) => {
     const key = urlFor(pathQs);
     if (memo.has(key)) return memo.get(key);
@@ -186,17 +208,18 @@ export function createSnapshot(opts = {}) {
     return got.size;
   }
 
-  /** Every open PR into the deploy branch (paged; at most 5 pages). */
+  /** Every open PR into the deploy branch (paged; at most OPEN_PR_PAGES pages). A full last page means there may be
+   *  more: the answer then carries `truncated: true` rather than passing for the whole list (#10727 L8). */
   function openPrs() {
     const all = [];
-    for (let page = 1; page <= 5; page++) {
+    for (let page = 1; page <= OPEN_PR_PAGES; page++) {
       const r = get(paths.openPrs(page));
       if (r.error) return { error: r.error };
       const batch = Array.isArray(r.json) ? r.json : [];
       all.push(...batch);
-      if (batch.length < 100) break;
+      if (batch.length < 100) return { json: all };
     }
-    return { json: all };
+    return { json: all, truncated: true };
   }
   /** Open PRs whose head is `owner:branch` (any base). */
   const prsForBranch = (branch, owner = "brycejmurrin") =>

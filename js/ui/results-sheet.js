@@ -705,7 +705,7 @@ function buildTTResults() {
   }
 
   // MEDAL. Thresholds from the model's pole for this circuit at this pace and
-  // difficulty (Quali.referencePole("medal")): gold beats it, silver within 3 %, bronze
+  // difficulty (Quali.referencePole("medal")): platinum beats it by 1 %, gold beats it, silver within 3 %, bronze
   // within 7 %. The medal held is the GHOST lap's (Ghost.medal), so it is
   // always the lap the player can race against.
   const pole = G.referencePole ? G.referencePole("medal") : 0;
@@ -714,7 +714,7 @@ function buildTTResults() {
     const next = Quali.MEDALS.slice().reverse().find(([m]) => !held || Quali.MEDAL_RANK[m] > Quali.MEDAL_RANK[held]);
     const { row: mr, label: ml } = pairRow(tr("results.replayMedal", { medal: held ? medalName(held) : tr("results.noMedal", null, "NONE YET") }, "REPLAY MEDAL — {medal}"),
       next ? tr("results.nextMedal", { medal: medalName(next[0]), time: fmtLap(pole * next[1], "-") }, "NEXT {medal} ≤ {time}") : tr("results.poleTime", { time: fmtLap(pole, "-") }, "POLE {time}"));
-    if (held) ml.style.color = `var(--${held})`;
+    if (held) ml.style.color = `var(--${held}, var(--silver))`;   // platinum (#10582) has no token: silver
     els.resultsTable.appendChild(mr);
   }
   // BEST EVER (#9564): the class's stored medal (apex26.ttMedals.v1) outlives a cleared or replaced ghost.
@@ -722,7 +722,7 @@ function buildTTResults() {
   if (ever) {
     const { row: er, value: ev } = pairRow(tr("results.bestEverMedal", null, "BEST EVER MEDAL"), medalName(ever));
     er.id = "res-tt-best-medal";
-    ev.style.color = `var(--${ever})`;
+    ev.style.color = `var(--${ever}, var(--silver))`;
     els.resultsTable.appendChild(er);
   }
 

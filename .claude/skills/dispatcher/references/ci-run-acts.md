@@ -9,7 +9,8 @@ failed jobs once, only via `node tools/ci/ci-rerun.mjs <id>` (never a connector 
 the orchestrator's, `gh api` REST only (Bryce 2026-11-18; `bash-guard.sh` refuses `gh run cancel` and force-cancel):
 - **Cancel** (`gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel`, #7958, Bryce 2026-12-01). A superseded head's run is
   replaced by the next push; a run stuck past its job's `timeout-minutes` or a queue jam that keeps runners from the
-  deploy tip goes to Bryce (`needs-decision`, one comment naming the run). Never the running Pages train on the deploy tip.
+  deploy tip is the orchestrator's to decide under D-067 (AGENTS.md §Coordination; cancel it, logged); only what
+  stays Bryce's goes to him (`needs-decision`, one comment naming the run). Never the running Pages train on the deploy tip.
 - **Re-run failed jobs** (`gh api -X POST repos/{o}/{r}/actions/runs/<id>/rerun-failed-jobs`, never a whole run) only
   for an INFRA failure (runner lost, checkout, set-up) to get a verdict. Never to turn a test failure green: a pass on
   the re-run is still a red named in the PR (AGENTS.md rule 9), and merge-gate refuses a green whose earlier attempt

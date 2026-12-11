@@ -739,3 +739,35 @@ test("gateNote ignores storage and treats a missing or throwing G latch as off",
   assert.equal(noteSuffix(h.$("lt-v-roadChunkLamps").textContent), GATE_SHED2, "governor notes still apply");
 });
 
+
+// #10660 L1: the WeatherArc `arc` setter cuts (grooveEnd = null; setWeatherLive when null),
+// so closing the tuner must restore the arc only when the tuner session changed it.
+function arcSpy(h, initial) {
+  const sets = [], live = [];
+  let arc = initial;
+  Object.defineProperty(h.G, "weatherArc", { configurable: true, enumerable: true,
+    get() { return arc; },
+    set(v) { sets.push(v); arc = v; if (!v) live.push("live"); } });
+  h.G.setWeatherLive = (w) => live.push("direct:" + w);
+  return { sets, live, set: (v) => { arc = v; } };
+}
+
+test("#10660 L1: open + close with weatherArc null and no chip touched never hits the arc setter or setWeatherLive", () => {
+  const h = bootTuner("dry");
+  const spy = arcSpy(h, null);
+  h.$("pm-lighting").onclick();
+  h.panel.closeLightTuner(false);
+  assert.deepEqual(spy.sets, [], "the arc setter is not called on a no-change close");
+  assert.deepEqual(spy.live, [], "setWeatherLive is not called (no dry-line cut)");
+});
+
+test("#10660 L1: an arc the tuner session replaced is still put back on close", () => {
+  const h = bootTuner("dry");
+  const live = { id: "mixed" };
+  const spy = arcSpy(h, live);
+  h.$("pm-lighting").onclick();
+  spy.set(null);   // a preview path dropped the arc while the panel was open
+  h.panel.closeLightTuner(false);
+  assert.equal(spy.sets.length, 1, "restored once");
+  assert.equal(spy.sets[0], live, "with the arc saved at open");
+});

@@ -303,6 +303,30 @@ test("FIX ALL leaves every START FROM template with no RED: Silverstone (start),
   for (const id of ["silverstone", "korea", "buddh"]) assert.ok(needed.includes(id), id + " still starts red (the regression it guards)");
 });
 
+test("fold: evened() never hands back more than ptsMax points — a 196-point Buddh whose fold window takes 5 inserts (#10643 E1)", () => {
+  const def = B.Tracks.LIST.find((t) => t.id === "buddh");
+  const f = B.ctx.TrackInsight.fromCircuit(def);
+  let P = plain(f.pts);
+  const segLen = (i) => { const a = P[i], b = P[(i + 1) % P.length]; return Math.hypot(b[0] - a[0], b[1] - a[1]); };
+  /** Collinear points on segment i at the given metres from its start (the road keeps its line). */
+  const split = (i, ms) => { const a = P[i], b = P[(i + 1) % P.length], L = segLen(i); P = P.slice(0, i + 1).concat(ms.map((m) => [q(a[0] + (b[0] - a[0]) * m / L), q(a[1] + (b[1] - a[1]) * m / L)]), P.slice(i + 1)); };
+  // Short/long/short around the hairpin after the 742 m straight: the fold window
+  // (c-3 .. c+2) then holds three segments over 3x a neighbour, 2 + 2 + 1 inserts.
+  split(17, [130, 140]);
+  split(10, [22]);
+  P.splice(16, 1);
+  // Pad three far straights with collinear points up to 196 (N + 4 passes the old guard).
+  const far = [...P.keys()].filter((i) => i > 30).sort((a, b) => segLen(b) - segLen(a)).slice(0, 3).sort((a, b) => b - a);
+  let left = 196 - P.length;
+  far.forEach((i, j) => { const n = j === far.length - 1 ? left : Math.min(left, Math.floor(segLen(i) / 12) - 1), L = segLen(i); left -= n; split(i, Array.from({ length: n }, (_, k) => (k + 1) * L / (n + 1))); });
+  assert.equal(P.length, 196);
+  const d = { name: "Buddh 196", seed: 7, theme: "parkland", baseHW: f.baseHW, pts: P };
+  const v = V.check(d), issue = reds(v, "fold")[0];
+  assert.ok(issue, "the padded loop is RED for fold: " + codes(v));
+  const r = apply(d, issue, v);
+  assert.ok(!r || r.design.pts.length <= 200, "the fold fix stays within ptsMax: " + (r && r.design.pts.length + " points via " + r.msg));
+});
+
 test("FIX ALL on a hilly Buddh keeps every height: evened()'s inserted points blend their neighbours, no 0 m grade wall (#7714)", () => {
   const def = B.Tracks.LIST.find((t) => t.id === "buddh");
   const f = B.ctx.TrackInsight.fromCircuit(def);

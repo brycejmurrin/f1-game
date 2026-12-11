@@ -217,6 +217,18 @@ test('a refused sheet write records no experiment and says so (#9143 R8)', () =>
   assert.equal(f.button('UNDO EXPERIMENT').disabled, false, 'an accepted write still records the experiment');
 });
 
+test('a refused slider write says REFUSED instead of snapping back silently (#10658 G5)', () => {
+  const f = tuneFixture(), { S, team } = f; f.build(); const before = plain(S.get(team.id));
+  const store = f.context.GameStore.store;
+  store.write = () => ({ ok: false, durable: false, reason: 'career-writer-closed' });   // SetupTune.set → null (frozen API: refuse at the store)
+  try { f.input('arbF').value = before.arbF + 1; f.input('arbF').onchange(); } finally { delete store.write; }
+  const status = f.container.querySelectorAll('p').find(n => n.getAttribute && n.getAttribute('role') === 'status');
+  assert.equal(status.textContent, 'The setup could not be saved; nothing was changed.');
+  assert.equal(f.input('arbF').value, before.arbF, 'the slider shows the stored value again');
+  f.input('arbF').value = before.arbF + 1; f.input('arbF').onchange();
+  assert.notEqual(status.textContent, 'The setup could not be saved; nothing was changed.', 'an accepted write clears the refusal');
+});
+
 test('a refused works reset keeps the tune and a usable undo; a retry resets both', () => {
   const f = tuneFixture(), { S, team } = f;
   f.build();

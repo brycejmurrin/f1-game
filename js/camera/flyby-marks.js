@@ -192,11 +192,16 @@ const FlybyMarks = (function () {
     }
     return idx.sort((a, b) => Math.abs(a - home) - Math.abs(b - home) || b - a);
   }
-  function shotCorner(shot) {
-    const poses = [shot.eye[0], shot.eye[1], shot.look[0], shot.look[1]];
-    for (let i = 0; i < 4; i++) if (poses[i] && poses[i].at === "corner") return poses[i].n === undefined ? 1 : poses[i].n;
-    return null;
+  // Every distinct CORNER a shot's poses name, in pose order (eye0, eye1,
+  // look0, look1): the editor lets each pose pick its own, so binding only the
+  // first left the others unbound roles that skipped the dedupe (#10662 C1).
+  const poseN = (p) => (p.n === undefined ? 1 : p.n);
+  function shotCorners(shot) {
+    const poses = [shot.eye[0], shot.eye[1], shot.look[0], shot.look[1]], out = [];
+    for (let i = 0; i < 4; i++) if (poses[i] && poses[i].at === "corner" && !out.includes(poseN(poses[i]))) out.push(poseN(poses[i]));
+    return out;
   }
+  function shotCorner(shot) { const c = shotCorners(shot); return c.length ? c[0] : null; }
   const SAME_M = 120;
   function bindCorners(track, list) {
     const cache = track._fbBind || (track._fbBind = new WeakMap());
@@ -210,27 +215,35 @@ const FlybyMarks = (function () {
     // A corner the author NUMBERED is theirs: it is never moved (the editor's
     // CORNER field must film what it says), but it is claimed first, so the
     // roles steer around it.
-    const numbered = (n) => typeof n !== "string";
+    // A digit string ("3", as FlybyPanel.CORNER_NS and a pasted list write it)
+    // is a number too: it never moves, and binds to the number 3 (#10662 C3).
+    const numbered = (n) => typeof n !== "string" || /^\d+$/.test(n);
+    if (!cs.length) { out = list.slice(); cache.set(list, out); return out; }
     for (let i = 0; i < list.length; i++) {
-      const role = shotCorner(list[i]);
-      if (role !== null && cs.length && numbered(role)) used.push(Math.min(cornerIndex(track, cs, role), cs.length - 1));
+      for (const n of shotCorners(list[i])) if (numbered(n)) used.push(Math.min(cornerIndex(track, cs, n), cs.length - 1));
     }
     out = list.map((shot) => {
-      const role = shotCorner(shot);
-      if (role === null || !cs.length || numbered(role)) return shot;
-      let k = Math.min(cornerIndex(track, cs, role), cs.length - 1);
-      if (taken(k)) {
-        const alt = roleRank(track, cs, role, k).filter((j) => !taken(j));
-        if (alt.length) k = alt[0];
+      const to = new Map();
+      for (const n of shotCorners(shot)) if (typeof n === "string" && numbered(n)) to.set(n, Math.min(cornerIndex(track, cs, n), cs.length - 1));
+      const roles = shotCorners(shot).filter((n) => !numbered(n));
+      if (!roles.length && !to.size) return shot;
+      for (const role of roles) {
+        let k = Math.min(cornerIndex(track, cs, role), cs.length - 1);
+        if (taken(k)) {
+          const alt = roleRank(track, cs, role, k).filter((j) => !taken(j));
+          if (alt.length) k = alt[0];
+        }
+        used.push(k);
+        to.set(role, k);
       }
-      used.push(k);
-      // ONE bound copy per (shot, corner): a list re-filtered or re-bound reuses it,
+      // ONE bound copy per (shot, corners): a list re-filtered or re-bound reuses it,
       // so the plan cached on it (planShot) survives — the menu plans, the flyby plays.
       const memo = track._fbBoundShot || (track._fbBoundShot = new WeakMap());
       const byK = memo.get(shot) || (memo.set(shot, {}), memo.get(shot));
-      if (byK[k]) return byK[k];
-      const bind = (p) => (p && p.at === "corner" && (p.n === undefined ? 1 : p.n) === role ? Object.assign({}, p, { n: k + 1 }) : p);
-      return (byK[k] = Object.assign({}, shot, { eye: shot.eye.map(bind), look: shot.look.map(bind) }));
+      const key = [...to.values()].join(",");
+      if (byK[key]) return byK[key];
+      const bind = (p) => (p && p.at === "corner" && to.has(poseN(p)) ? Object.assign({}, p, { n: to.get(poseN(p)) + 1 }) : p);
+      return (byK[key] = Object.assign({}, shot, { eye: shot.eye.map(bind), look: shot.look.map(bind) }));
     });
     cache.set(list, out);
     return out;

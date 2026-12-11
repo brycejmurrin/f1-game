@@ -185,7 +185,8 @@ function editorFixture() {
   const E = vm.runInContext("GarageLiveryDesignEditor", ctx), root = dom.document.createElement("div");
   const draft = { name: "Mine", c1: "#000000", c2: "#ffffff", spineLogo: "stripe", patternWidth: "70", patternRepeat: "6", patternOffset: "0", patternTaper: "20", patternOpacity: "100", patternPlacement: "crown", patternSide: "both" };
   const previews = [], scrollRoot = { scrollTop: 0 }; let editor;
-  const changed = (drag) => { editor?.changed(drag); previews.push(plain(draft)); };
+  const trap = { throwNext: false };   // H2 (#10658): a host changed() that throws once
+  const changed = (drag) => { if (trap.throwNext) { trap.throwNext = false; throw new Error("host changed() failed"); } editor?.changed(drag); previews.push(plain(draft)); };
   Object.assign(ctx, { d: draft, wrap: root, LIV_ROW_HINT: {}, applyPreview: changed });
   const sheet = source("js/garage/setup-sheet.js");
   loadDom(ctx);   // Dom.paintPressed (#9662): dom.js loads long before this module
@@ -209,8 +210,18 @@ function editorFixture() {
   editor = E.attach(root, draft, { flush() {}, changed, preview(value) { previews.push(plain(value)); },
     pillRow, spineRow, bodyRow, nameRow, teamId: "mclaren", scrollRoot });
   const click = (text) => { const b = root.querySelectorAll("button").find((b) => b.textContent === text); assert.ok(b, text); assert.ok(!b.disabled, text + " enabled"); b.onclick(); };
-  return { root, draft, editor, previews, click, spineRow, nextRow, bodyRow, nameRow, D, scrollRoot };
+  return { root, draft, editor, previews, click, spineRow, nextRow, bodyRow, nameRow, D, scrollRoot, trap };
 }
+
+test("a throw while UNDO restores does not freeze history: the next edit still records (#10658 H2)", () => {
+  const { draft, click, trap } = editorFixture();
+  click("CONTOUR LINES"); assert.equal(draft.spineLogo, "contours");
+  trap.throwNext = true;
+  assert.throws(() => click("UNDO"), /host changed\(\) failed/);
+  assert.equal(draft.spineLogo, "stripe", "the undo restored the draft before the host threw");
+  click("CONTOUR LINES"); assert.equal(draft.spineLogo, "contours");
+  click("UNDO"); assert.equal(draft.spineLogo, "stripe", "the edit after the throw was recorded, so UNDO reverts it");
+});
 
 test("existing SPINE TOP controls drive undo, palettes and pattern adjustments without duplicate menus", () => {
   const { root, draft, editor, previews, click, spineRow, nextRow, bodyRow, nameRow, D } = editorFixture();

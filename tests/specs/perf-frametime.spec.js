@@ -1,8 +1,9 @@
 // @ts-check
 // SwiftShader frame-time regression lane — fixed race, warm ~5 s, sample ~20 s.
 // Soft by default (report via annotation); APEX_PERF_FRAMETIME_STRICT=1 fails on
-// large deltas vs tests/data/perf-frametime-baseline.json, and on env drift outside
-// BENIGN_MISMATCH_KEYS (runner cpu class only; #10405).
+// large deltas vs tests/data/perf-frametime-baseline.json, and on env drift (#10405).
+// The baseline holds one entry per (adapter, cpu) environment; a runner class with no
+// entry reports `no-baseline`, neither pass nor fail, until a CI bless records it (#10477).
 //
 // Measurement follows bench.html (rAF deltas in the live game loop + closed-loop
 // driver) and agent-drive-bench boot patterns (fixtures, pinned GLX, landscape).
@@ -22,6 +23,7 @@ import {
   writeArtifact,
   loadBaseline,
   runnerCpu,
+  upsertBaselineEntry,
 } from "../helpers/perf-frametime.mjs";
 import { blessing } from "../helpers/baseline-blessing.mjs";
 
@@ -168,7 +170,7 @@ test.describe("perf frametime — SwiftShader race regression", () => {
     env.cpu = runnerCpu();
     const compared = envOf(env);
     // Logged on every run, green included, so the job log names the runner class it measured (#5903).
-    console.log(`[perf-frametime env] cpu=${compared.cpu} p50=${measured.p50} p95=${measured.p95} p99=${measured.p99}`);
+    console.log(`[perf-frametime env] cpu=${compared.cpu} adapter=${compared.adapter} p50=${measured.p50} p95=${measured.p95} p99=${measured.p99}`);
 
     const payload = {
       at: new Date().toISOString(),
@@ -195,12 +197,8 @@ test.describe("perf frametime — SwiftShader race regression", () => {
       if (!reason) {
         throw new Error("APEX_UPDATE_BASELINE=1 requires APEX_BASELINE_REASON");
       }
-      const body = {
-        scenario: payload.scenario,
-        env: compared,
-        metrics: measured,
-        _blessed: blessing({ scenario: payload.scenario, env: compared, metrics: measured }, reason),
-      };
+      // Upsert this run's (adapter, cpu) entry; every other environment's numbers stay (#10477).
+      const body = upsertBaselineEntry(loadBaseline(), { scenario: payload.scenario, env: compared, metrics: measured }, reason, blessing);
       fs.writeFileSync(BASELINE_PATH, JSON.stringify(body, null, 2) + "\n");
       test.info().annotations.push({ type: "baseline", description: `wrote ${BASELINE_PATH}` });
       return;
@@ -209,23 +207,23 @@ test.describe("perf frametime — SwiftShader race regression", () => {
     const baseline = loadBaseline();
     expect(baseline).toBeTruthy();
     const report = compareToBaseline(measured, baseline, compared, { strict: STRICT });
-    if (report.outcome === "not-comparable" || report.outcome === "env-drift") {
+    if (report.outcome === "no-baseline" || report.outcome === "not-comparable" || report.outcome === "env-drift") {
       const msg = report.mismatches.join("; ");
       // The drifted keys go to the job summary too, so a lane that never compares is visible without the junit (#10405).
       const summary = process.env.GITHUB_STEP_SUMMARY;
       if (summary) {
         try {
-          fs.appendFileSync(summary, `perf-frametime ${report.outcome} (${report.mismatchKeys.join(", ")}): ${msg}\n`);
+          fs.appendFileSync(summary, `perf-frametime ${report.outcome} (${report.mismatchKeys.join(", ") || report.environment}): ${msg}\n`);
         } catch (_) { /* a summary write is a report, never the verdict */ }
       }
       if (report.outcome === "env-drift") {
-        // STRICT: drift outside BENIGN_MISMATCH_KEYS means a stale baseline or a blind read. Re-bless; never widen the set.
+        // STRICT: drift inside this environment's entry means a stale baseline or a blind read. Re-bless; never widen a tolerance.
         test.info().annotations.push({ type: "perf-env-drift", description: msg });
         expect(report.mismatches, `perf-frametime env drift outside the benign set (re-bless the baseline): ${msg}`).toHaveLength(0);
       }
-      // Benign drift (another runner CPU class): neither a pass nor a fail.
-      test.info().annotations.push({ type: "perf-not-comparable", description: msg });
-      console.log(`[perf-frametime not comparable] ${msg}`);
+      // A runner class the baseline has no entry for (no-baseline), or soft-lane drift: neither a pass nor a fail.
+      test.info().annotations.push({ type: `perf-${report.outcome}`, description: msg });
+      console.log(`[perf-frametime ${report.outcome}] ${msg}`);
       return;
     }
     test.info().annotations.push({

@@ -109,7 +109,7 @@ const Particles = (function () {
   // wet field the weather path just armed. Also drops the dirty-latch caches
   // so a re-issue cannot resurrect the previous frame's geometry after quit.
   function clear() {
-    _sprK = 0; _sprThr = Infinity; _n = 0; _flN = 0;
+    _sprK = 0; _sprThr = Infinity; _sprStale = false; _n = 0; _flN = 0;
     _curtainFloats = 0; _curtainPrevN = 0;
     _dirty = true; _flareDirty = false; _lastPa = _lastPb = 0;
     _rainFed = false; _lastRainLive = false; _rainAcc = 0;
@@ -340,10 +340,13 @@ const Particles = (function () {
   // desktop 6). Each call reports its squared camera distance; update() rolls
   // the frame and the N-th smallest becomes NEXT frame's threshold (one frame
   // late, invisible, and no per-car ids or sorting inside the car loop).
+  // A paused update() (dt 0) keeps the frame's set for the next roll but marks it stale: the next frame's first
+  // admit starts afresh, so paused frames never pile duplicate distances into the 32 slots (#10661 F2).
   const _sprD = new Float32Array(32);
-  let _sprK = 0, _sprThr = Infinity;
+  let _sprK = 0, _sprThr = Infinity, _sprStale = false;
   function sprayCars() { return _mobile ? 3 : 6; }
   function sprayAdmit(d2) {
+    if (_sprStale) { _sprK = 0; _sprStale = false; }
     if (_sprK < _sprD.length) _sprD[_sprK++] = d2;
     return d2 <= _sprThr;
   }
@@ -364,7 +367,7 @@ const Particles = (function () {
   }
 
   function update(dt) {
-    if (dt > 0) _sprayRoll();
+    if (dt > 0) _sprayRoll(); else _sprStale = true;
     if (!_n || !(dt > 0)) return;
     if (dt > 0.1) dt = 0.1;      // tab-back / hitch: don't teleport particles
     _dirty = true;

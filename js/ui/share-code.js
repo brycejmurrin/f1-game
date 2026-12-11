@@ -128,7 +128,11 @@ const ShareCode = (function () {
     if (!m) return null;
     const body = { v: 1, kind: "lap", track: m[1] };
     if (m[2] !== "-") body.day = m[2].slice(0, 4) + "-" + m[2].slice(4, 6) + "-" + m[2].slice(6);
-    if (m[3] !== "-") body.time = Number(m[3]) / 1000;
+    if (m[3] !== "-") {
+      const ms = Number(m[3]);
+      if (ms <= 0 || ms >= 3600000) return null;   // envelope("lap") keeps 0 < time < 3600 s (#10715)
+      body.time = ms / 1000;
+    }
     return body;
   }
 

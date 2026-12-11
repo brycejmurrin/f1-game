@@ -26,7 +26,7 @@ orchestrator's own busy context. This file is the sentinel's one protocol; other
   `pr-sentinel-2` counts. Record the live sentinel's id as a `sentinel: session_…` line in
   your ```orchestrator block (`state.json` `sentinel` may mirror it): that line is the one a worker's
   `node tools/ci/brief.mjs send sentinel "…"` resolves (none → the worker keeps its own subscription until the
-  ready run concludes). An owner archived after `land` prints one `AT-LAND` line (expected), not `OWNER-GONE`.
+  ready run concludes). An owner archived after `land` gets one pr-board `AT-LAND` line (expected), not `OWNER-GONE`.
 
 ## Report lines
 

@@ -96,11 +96,15 @@ const RaceInsights = (function () {
         if (G.cautionInfo && G.cautionInfo().level > 0) { return refuse("NO RACING UNDER A CAUTION"); }
         if (mode === "backmarkers") {
           // Any slower car up the road, not just the one in our lane — traffic
-          // is traffic wherever it sits.
-          const slower = (G.cars || []).filter(o => o !== c && !RaceControl.isOut(o)
-            && (gapTo(o, c) || 0) > 0 && isBackmarker(o, c));
-          if (!slower.length) { return refuse("NO SLOWER TRAFFIC AHEAD TO PASS"); }
-          rival = slower[0];
+          // is traffic wherever it sits. The rival is the NEAREST one (smallest
+          // positive gap), never the first in G.cars order (#10723).
+          let best = Infinity;
+          for (const o of G.cars || []) {
+            if (o === c || RaceControl.isOut(o) || !isBackmarker(o, c)) continue;
+            const g = gapTo(o, c) || 0;
+            if (g > 0 && g < best) { best = g; rival = o; }
+          }
+          if (!rival) { return refuse("NO SLOWER TRAFFIC AHEAD TO PASS"); }
         } else rival = mode === "defend" ? nearestBehind(c) : nearestAhead(c);
         const gap = rival ? Math.abs(gapTo(rival, c)) : Infinity;
         if (mode === "backmarkers") { /* the target list is the precondition; no gap test */ }
@@ -629,7 +633,7 @@ const RaceInsights = (function () {
       G.store.set("incidentLog", { version: 1, sessions: kept.concat({ id: runId, entries: rows.slice(-40) }).slice(-5) });
       return rows;
     }
-    function summary() { return { distance, drill: drill ? { mode: drill.mode, done: drill.done, clean: drill.clean, changes: drill.changes, reason: drill.reason, phase: drill.phase, apexProg: drill.apexProg, gateProg: drill.gateProg } : null, lastDrill: lastDrill ? { ...lastDrill, ...(lastDrill.recovery ? { recovery: { ...lastDrill.recovery } } : {}) } : null }; }
+    function summary() { return { distance, drill: drill ? { mode: drill.mode, done: drill.done, clean: drill.clean, changes: drill.changes, reason: drill.reason, phase: drill.phase, apexProg: drill.apexProg, gateProg: drill.gateProg, rivalCode: drill.rivalCode, gap0: drill.gap0 } : null, lastDrill: lastDrill ? { ...lastDrill, ...(lastDrill.recovery ? { recovery: { ...lastDrill.recovery } } : {}) } : null }; }
     return { update, _scratch: () => cur, reset, event, settle, startDrill, forecast, network, summary, mastery, debrief, journal: () => events.map(e=>({...e})),
       attempts: mode => (attempts[mode] || []).map(a => ({ ...a })), brakingRef };
   }
