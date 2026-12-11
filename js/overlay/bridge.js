@@ -43,6 +43,10 @@ const OverlayBridge = (function () {
     };
     hello();
     const timer = timers.setInterval(() => hello(), HELLO_MS);
+    // #10710 O1: hidden 5+ min, timers wake ~once a minute and the host's TTL lapses; on show, resume at once.
+    const doc = opts.document !== undefined ? opts.document : (typeof document !== "undefined" ? document : null);
+    const onVisible = () => { if (doc.visibilityState === "visible") hello(true); };
+    if (doc && doc.addEventListener) doc.addEventListener("visibilitychange", onVisible);
     let open = true;
     return {
       id,
@@ -52,6 +56,7 @@ const OverlayBridge = (function () {
         if (!open) return;
         open = false;
         timers.clearInterval(timer);
+        if (doc && doc.removeEventListener) doc.removeEventListener("visibilitychange", onVisible);
         try { ch.postMessage({ type: "bye", id }); } catch (_) { /* closed */ }
         ch.close();
       },

@@ -210,12 +210,16 @@ const HudLayoutPack = (function () {
       _packFollow = 0;
     }
   }
-  let _packMo = null;
+  let _packMo = null, _packMoQ = 0;
   function watchPackUnhide() {
     if (_packMo || !doc || typeof MutationObserver !== "function") return;
     try {
+      // #10710 C4: one pack per frame, before its paint, not one per mutation batch.
       _packMo = new MutationObserver(() => {
-        packNow();
+        if (_packMoQ) return;
+        _packMoQ = 1;
+        const run = () => { _packMoQ = 0; packNow(); };
+        if (typeof requestAnimationFrame === "function") requestAnimationFrame(run); else run();
       });
       deps.visitPackReadouts((el) => {
         _packMo.observe(el, { attributes: true, attributeFilter: ["hidden"] });
