@@ -715,13 +715,16 @@ function aiYellowHold(c, o) {
 }
 // Local yellow (#10588 C2): warn, then +5 s if the place is not given back.
 const yellowWatch = SportingRegs.createYellowWatch(0, stricken);
+// A pass charged at the flag missed the finishing LAP: resend the ledger (#10267).
+function penResend() { if (player.local && netPlay.active()) netPlay.reportLap({ lap: player.lap, time: null, best: null, code: player.code, invalid: true, ...netPlay.penWire(player) }); }
 function yellowPassCall(ev) {
   if (!ev || !player) return;
   Log.info("game", "Yellow pass " + ev.type + " n=" + (ev.n || 0) + (ev.sec ? " pen=+" + ev.sec + "s" : "") + " lap=" + player.lap);
   if (ev.type === "cleared") { announce("POSITION RETURNED — NO PENALTY", 1.5, "penalty-warn"); return; }
   if (ev.type === "warn") { announce("YELLOW FLAG — GIVE THE POSITION BACK", 2.5, "penalty-warn", () => yellowWatch.info().owed > 0); return; }
   SportingRegs.addPenalty(player, "caution-pass", ev.sec, "overtaking under yellow");
-  resultT = 0; announce("+" + ev.sec + "s PENALTY — OVERTAKING UNDER YELLOW", 3, "penalty-hit");
+  resultT = 0; if (player.finished) penResend();
+  announce("+" + ev.sec + "s PENALTY — OVERTAKING UNDER YELLOW", 3, "penalty-hit");
   if (soundOn) GameAudio.penalty();
 }
 const scWatch = SportingRegs.createPassWatch(0, stricken);
@@ -733,7 +736,7 @@ function scPassCall(ev) {
   if (ev.type === "warn") { announce("GIVE THE POSITION BACK" + (ev.n > 1 ? " — " + ev.n + " PLACES" : ""), 2.5, "penalty-warn", () => scWatch.info().owed > 0); return; }
   SportingRegs.addPenalty(player, "caution-pass", ev.sec, "overtaking under caution");
   // Restart a running results countdown: the penalty may reorder the finish. A give-back charged at the flag missed the finishing LAP: resend the ledger (#10267).
-  resultT = 0; if (player.finished && player.local && netPlay.active()) netPlay.reportLap({ lap: player.lap, time: null, best: null, code: player.code, invalid: true, ...netPlay.penWire(player) });
+  resultT = 0; if (player.finished) penResend();
   announce("+" + ev.sec + "s PENALTY — OVERTAKING UNDER CAUTION", 3, "penalty-hit");
   if (soundOn) GameAudio.penalty();
 }

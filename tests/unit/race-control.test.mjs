@@ -1938,6 +1938,10 @@ test("#10588 C1/C4: SC and VSC ending messages go out while the flag is still up
   run(sc, 31);
   assert.equal(sc.info().level, 3, "still the safety car when the message goes out");
   assert.equal(notes.filter((m) => m === "SAFETY CAR IN THIS LAP").length, 1);
+  // Review nit 6: the cue rides the snapshot (RETRY / replay load), so a loaded state neither re-speaks nor loses the lead.
+  const snap = sc.snapshot();
+  assert.equal(snap.caution.endCued, true);
+  assert.ok(sc.load(snap) && sc.snapshot().caution.endNotBefore === snap.caution.endNotBefore, "load keeps the cue and its lead");
   run(sc, 16);
   assert.equal(sc.info().level, 0, "green only after the lead, so a pass is not free on the message");
   assert.equal(notes.filter((m) => m === "SAFETY CAR IN THIS LAP").length, 1);

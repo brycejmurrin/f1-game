@@ -21,6 +21,7 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { symbolSource } from "../helpers/game-source.mjs";
 
 const ctx = vm.createContext({});
 vm.runInContext(readFileSync(join(ROOT, "js/race/sporting-regs.js"), "utf8"), ctx, { filename: absSrc("js/race/sporting-regs.js") });
@@ -108,6 +109,50 @@ test("#10588 C2: a stricken car and a place taken back are not a yellow offence,
   again.tick(a, [a, e], true, 0);
   a.prog = 50;
   assert.equal(again.tick(a, [a, e], true, 0).type, "warn", "a new race can be charged again");
+});
+
+test("#10840: a yellow place still owed at a red-flag restart is charged by settle(), not wiped", () => {
+  const w = R.createYellowWatch(5);
+  const a = { prog: 10 }, b = { prog: 20 };
+  w.tick(a, [a, b], true, 0);
+  a.prog = 30;
+  assert.equal(w.tick(a, [a, b], true, 0.1).type, "warn");
+  const ev = w.settle();
+  assert.deepEqual([ev.type, ev.n, ev.sec], ["penalty", 1, 5], "the owed place is charged at the flat yellow tariff");
+  assert.equal(w.info().owed, 0, "and the debt is cleared");
+  assert.equal(w.settle(), null, "nothing owed: nothing to charge");
+});
+
+// game.js's own yellowPassCall / scPassCall with a stub net session (#10840 review blocker): a pass charged at
+// the flag missed the finishing LAP, so either watch must resend the ledger with the penalty (#10267).
+function passCalls(finished) {
+  const src = ["function penResend(", "function yellowPassCall(", "function scPassCall("].map(symbolSource).join("\n");
+  const sent = [];
+  const c = vm.createContext({
+    player: { penalty: 0, penaltyWhy: null, lap: 12, code: "PLY", local: true, finished }, resultT: 9, soundOn: false,
+    Log: { info() {} }, announce() {}, raceCtl: { level: 1 }, SportingRegs: R,
+    yellowWatch: { info: () => ({ owed: 0 }) }, scWatch: { info: () => ({ owed: 0 }) },
+    netPlay: { active: () => true, reportLap: (d) => sent.push(d), penWire: (p) => ({ pen: p.penalty, pw: p.penaltyWhy }) },
+  });
+  vm.runInContext(src + "\nthis.yellow = yellowPassCall; this.sc = scPassCall;", c, { filename: "game.js:pass-calls" });
+  return { c, sent };
+}
+test("#10840: a yellow pass charged at the flag in a friend race resends the ledger with the penalty", () => {
+  const { c, sent } = passCalls(true);
+  c.yellow({ type: "penalty", n: 1, sec: 5 });
+  assert.equal(sent.length, 1, "one LAP resend");
+  assert.deepEqual([sent[0].lap, sent[0].invalid, sent[0].pen, sent[0].pw], [12, true, 5, "overtaking under yellow"]);
+  c.sc({ type: "penalty", n: 1, sec: 5 });
+  assert.equal(sent.length, 2, "the SC watch shares the same resend");
+  assert.equal(sent[1].pen, 10, "carrying the running total");
+  const mid = passCalls(false);
+  mid.c.yellow({ type: "penalty", n: 1, sec: 5 });
+  assert.equal(mid.sent.length, 0, "mid-race, the next LAP carries it");
+  const guest = passCalls(true); guest.c.player.local = false;
+  guest.c.yellow({ type: "penalty", n: 1, sec: 5 });
+  const solo = passCalls(true); solo.c.netPlay.active = () => false;
+  solo.c.yellow({ type: "penalty", n: 1, sec: 5 });
+  assert.deepEqual([guest.sent.length, solo.sent.length], [0, 0], "not our car, or no friend race: nothing to send");
 });
 
 test("the verdict: DSQ in a race the rule covers, 30 s if it ended suspended, nothing otherwise", () => {

@@ -371,7 +371,13 @@ const SportingRegs = (function () {
       return ev;
     }
     function info() { return { owed: owed.length, t: +Math.max(0, t).toFixed(2), code: owed.length ? owed[0].code || null : null }; }
-    return { tick, reset() { tick(null); }, info };
+    // Red-flag restart: charge an owed place, then clear (as the pass watch's settle).
+    function settle() {
+      const n = owed.length;
+      tick(null);
+      return n ? { type: "penalty", n, sec: YELLOW_PEN_S } : null;
+    }
+    return { tick, reset() { tick(null); }, info, settle };
   }
 
   // ── 6. THE PENALTY LEDGER (#7930 member 3, #7506 phase 3, decision D2) ─

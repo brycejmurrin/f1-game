@@ -367,6 +367,11 @@ test("#10588 TR3: qualifying grants the pot with nobody ahead; the race rule doe
   OM.reset(race);
   OM.lines(race, t, Infinity, true, false, false);
   assert.equal(race.otE, 0, "a race still needs a car within a second");
+  // Review nit 4: a push across the line. The guard on otOn defers the grant to the
+  // crossing, which ends the push (as the race's Activation does) and refills: one outcome.
+  c.otOn = true; c.otE = 0.01; c.lap = 3; c.s = 10;
+  OM.lines(c, t, Infinity, true, false, true);
+  assert.deepEqual([c.otE, c.otOn], [OM.energy(), false], "the crossing ends the push and grants a fresh pot");
 });
 
 test("LOW GRIP (B7.2.2(d)): treaded-tyre conditions switch Overtake off and say so once", () => {
