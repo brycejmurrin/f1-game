@@ -350,6 +350,30 @@ function rcWith(weather, wetness) {
   return { rc: RC.create(G), G, notes };
 }
 
+test("#10588 TR3: qualifying grants the pot with nobody ahead; the race rule does not", () => {
+  const { OM } = load();
+  const t = track(), c = car({ s: 100, lap: 1 });
+  OM.reset(c);
+  OM.lines(c, t, Infinity, true, false, true);
+  assert.equal(c.otE, OM.energy(), "LTCS: a full pot with no car ahead");
+  assert.equal(OM.arm(c, true, true), true);
+  c.otE = 0; c.otOn = false;
+  OM.lines(c, t, Infinity, true, false, true);
+  assert.equal(c.otE, 0, "the same lap does not refill a spent pot");
+  c.lap = 2; c.s = 10;
+  OM.lines(c, t, Infinity, true, false, true);
+  assert.equal(c.otE, OM.energy(), "the next lap grants it again");
+  const race = car({ s: 100, lap: 3 });
+  OM.reset(race);
+  OM.lines(race, t, Infinity, true, false, false);
+  assert.equal(race.otE, 0, "a race still needs a car within a second");
+  // Review nit 4: a push across the line. The guard on otOn defers the grant to the
+  // crossing, which ends the push (as the race's Activation does) and refills: one outcome.
+  c.otOn = true; c.otE = 0.01; c.lap = 3; c.s = 10;
+  OM.lines(c, t, Infinity, true, false, true);
+  assert.deepEqual([c.otE, c.otOn], [OM.energy(), false], "the crossing ends the push and grants a fresh pot");
+});
+
 test("LOW GRIP (B7.2.2(d)): treaded-tyre conditions switch Overtake off and say so once", () => {
   const dry = rcWith("dry", 0);
   assert.equal(dry.rc.lowGrip(), false);

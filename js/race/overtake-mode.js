@@ -9,7 +9,10 @@ const OvertakeMode = (function () {
   // per circuit, nominally out of the final corner) is given Overtake at the
   // Activation Line, and may then deploy an extra 0.5 MJ at will during that
   // following lap — not "arm anywhere within 1 s, a fixed 3–5 s push, then a
-  // 9–14 s lockout". The FIA sets the Activation Line per circuit
+  // 9–14 s lockout". Qualifying is an LTCS (B7.2.3(b)): the same 0.5 MJ pot is
+  // granted with no car ahead, one full pot per lap, from the moment the gate
+  // is open. Time Trial is not an FIA session and RaceControl.otEnabled stays
+  // shut. The FIA sets the Activation Line per circuit
   // (B7.2.1(b)(ix); the event notes put it at e.g. Monza T11, Spa 130 m after
   // T19). THE GAME'S SIMPLIFICATION: it grants on the timing line, the lap
   // counter ticking — not the regulation's line.
@@ -33,6 +36,9 @@ const OvertakeMode = (function () {
   // AI and the HUD already read), and the crossing trackers _otS/_otLap.
   const CUT = "cut gate-closed";
   const DETECT_FRAC = 0.9;   // default Detection Line: 90 % of the lap from the timing line
+  // Which lap already granted the qualifying pot. Not a car field: a fresh grid
+  // and the car-field write scan must not grow a key for a lap stamp.
+  const ltcsLap = new WeakMap();
 
   function consts() { return (typeof PhysicsConsts !== "undefined" && PhysicsConsts) || {}; }
   function energy() { const P = consts(); return (P.OT_MJ || 0.5) / (P.ES_MJ || 4); }
@@ -78,6 +84,7 @@ const OvertakeMode = (function () {
     // _otShut: the gate shut as arm() last saw it (null = not yet); _otAct: an
     // Activation this tick. _otS/_otLap are re-seeded from the car next tick.
     c._otHold = false; c._otS = c._otLap = c._otShut = c._otAct = null;
+    ltcsLap.delete(c);
   }
 
   function detectionCrossed(c, track) {
@@ -87,9 +94,12 @@ const OvertakeMode = (function () {
   // Once per car per tick, BEFORE arming: the two lines. `gapAhead` is seconds
   // to the car ahead on the road; `open` is RaceControl.otDetectOpen() — no
   // earning under the Safety Car or in low grip.
-  function lines(c, track, gapAhead, open, detected = detectionCrossed(c, track)) {
+  function lines(c, track, gapAhead, open, detected = detectionCrossed(c, track), ltcs = false) {
     if (c._otLap == null) c._otLap = c.lap | 0;   // seed; _otS is set below (detection reads false while unseeded)
-    if (detected) {
+    // LTCS (qualifying): B7.2.3(b) activates Overtake with no detection gap.
+    // One full pot per lap, available as soon as the gate is open.
+    if (ltcs && open && !c.otOn && ltcsLap.get(c) !== (c.lap | 0)) { c.otE = energy(); ltcsLap.set(c, c.lap | 0); }
+    if (detected && !ltcs) {
       // Number.isFinite: `null < 1` is true in JS (null → 0), so a missing gap
       // would earn Overtake with nobody ahead. game.js passes Infinity; keep the
       // pure rule honest for every caller.
@@ -114,7 +124,8 @@ const OvertakeMode = (function () {
     if (c._otAct = (c.lap | 0) > c._otLap) {
       c._otLap = c.lap | 0;
       const left = c.otE;
-      if (c.otEarned) { c.otE = energy(); c._otHold = c._otLap === 1 || c._otShut; }
+      if (ltcs && open) { c.otE = energy(); ltcsLap.set(c, c._otLap); c.otEarned = c.otOn = false; }
+      else if (c.otEarned) { c.otE = energy(); c._otHold = c._otLap === 1 || c._otShut; }
       else if (!c._otHold || !(left > 0)) { c.otE = 0; c._otHold = false; }
       else if (!c._otShut) c._otHold = false;   // held, gate open (or never armed): this lap is its lap
       if (c.otEarned) note(c, "granted mj=" + mj(c).toFixed(2));
