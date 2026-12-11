@@ -458,8 +458,8 @@ var GameAudioRadioFx = (function () {
           const tt = host.now();
           try { g.gain.setTargetAtTime(0, tt, 0.015); } catch (e) { /* torn down */ }
           for (const s of srcs) { try { s.stop(tt + 0.06); } catch (e) { /* not started, or ended */ } }
-          if (head) { try { head.stop(tt); } catch (e) { /* already played */ } }
-          if (tail) { try { tail.stop(tt); } catch (e) { /* already played */ } }
+          if (head) { try { head.stop(tt); } catch (e) { /* already played */ } dropChain(head); head = null; }
+          if (tail) { try { tail.stop(tt); } catch (e) { /* already played */ } dropChain(tail); tail = null; }
           releaseSpotterDuck();
           if (host.setVoiceFocusHold) host.setVoiceFocusHold(false, focusOwner);
           setTimeout(teardown, 120);

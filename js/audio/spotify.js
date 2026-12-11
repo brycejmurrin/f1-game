@@ -494,6 +494,7 @@ window.SpotifyMusic = (function () {
 
   function teardown() {
     sessionGen++;
+    bootPlayerInFlight = null;
     playedForUs = false;
     stopPolling();
     pollBusy = false;
