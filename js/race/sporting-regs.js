@@ -113,6 +113,7 @@ const SportingRegs = (function () {
   // ── 2. NO PASSING UNDER A CAUTION ───────────────────────────────────────
   const GIVE_BACK_S = 5;
   const CAUTION_MIN = 2;   // RaceControl levels: 2 VSC, 3 SC, 4 red
+  const RED_LEVEL = 4;
   /** Seconds for places kept: 10 for one, a drive-through (20) for two, a
    *  stop-and-go equivalent (30) for more. */
   function passPenaltyS(n) { return n <= 0 ? 0 : n === 1 ? 10 : n === 2 ? 20 : 30; }
@@ -187,8 +188,8 @@ const SportingRegs = (function () {
         if (!owed.length) { t = 0; ev = { type: "cleared" }; }
         // FINISHED WITH PLACES OWED: the give-back window can no longer run
         // (the result countdown is shorter than it), and a passed car coasting
-        // by the finished player must not clear the debt. Charge it now. It freezes in the pit lane (#8569).
-        else if (p.finished || (!inPit(p) && (t -= dt) <= 0)) {
+        // by the finished player must not clear the debt. Charge it now. It freezes in the pit lane (#8569) and under RED.
+        else if (p.finished || (!inPit(p) && level < RED_LEVEL && (t -= dt) <= 0)) {
           const n = owed.length;
           owed.length = 0; t = 0;
           ev = { type: "penalty", n, sec: passPenaltyS(n) };
