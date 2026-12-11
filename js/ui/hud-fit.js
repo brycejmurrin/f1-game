@@ -2,6 +2,104 @@
 const HudFit = (function () {
   "use strict";
 
+  // Chase leaves GEAR in the centred cluster and lifts SPEED to a fixed screen
+  // share. BUTTON SIZE grows the steer dock past the pedal cap, so the cluster
+  // slides into that tile (852×393 @160: 414px²). `shift` is the translate
+  // already painted (screen px, negative = left). Returns 0 while the
+  // uncorrected gap is already >= air, so button 100 and 130 (gaps ~19px and
+  // ~12px) are not moved. `limitLeft` is the screen x the gear's left edge
+  // must not cross (the steer dock).
+  const GEAR_SPEED_AIR = 6;
+  function gearSpeedShift(gear, speed, shift, air, limitLeft) {
+    if (!gear || !speed || !(gear.r > gear.l) || !(speed.r > speed.l)) return 0;
+    if (!(Math.min(gear.b, speed.b) - Math.max(gear.t, speed.t) > 0)) return 0;
+    const shiftPx = shift || 0;
+    // A gear already wholly right of SPEED (portrait chase parks speed at x −20,
+    // left of the cluster) must not be pulled further left.
+    if (gear.l - shiftPx >= speed.r) return 0;
+    // Portrait on a custom dock (bryce-portrait, 393×852) puts SPEED mostly LEFT
+    // of the gear column: only a gear whose raw centre is left of SPEED's slides.
+    if ((gear.l + gear.r) / 2 - shiftPx >= (speed.l + speed.r) / 2) return 0;
+    const rawGap = speed.l - (gear.r - shiftPx);
+    let next = rawGap >= air ? 0 : rawGap - air;
+    if (limitLeft != null && Number.isFinite(limitLeft)) {
+      const newLeft = gear.l + (next - shiftPx);
+      if (newLeft < limitLeft) next = shiftPx + (limitLeft - gear.l);
+      if (next > 0) next = 0;
+    }
+    return next;
+  }
+  // The SPEED slide (screen px, >= 0) left after the gear stops at the dock.
+  // `gearR` is the gear's right edge after its slide; `speed` and `gearC` are raw
+  // (no nudge). SPEED only ever moves right, so a SPEED left of the gear's centre
+  // gets nothing (it used to be pushed into the gear: bryce-portrait, #10887).
+  function speedGapNext(gearR, gearC, speed, air, dockLeft) {
+    if (!(speed.r > speed.l) || !(gearC < (speed.l + speed.r) / 2)) return 0;
+    let next = speed.l - gearR >= air ? 0 : air - (speed.l - gearR);
+    if (next > 0 && dockLeft != null && Number.isFinite(dockLeft)) next = Math.min(next, Math.max(0, dockLeft - air - speed.r));
+    return next;
+  }
+  function clearGearSpeed() {
+    if (!globalThis.document || typeof Dom === "undefined") return;
+    const gear = document.getElementById("hud-gearbox"), speed = document.getElementById("hud-speed");
+    if (!gear || !speed || !gear.style || !speed.style || !gear.style.getPropertyValue || !speed.style.getPropertyValue) return;
+    // Both variables, every bail. A desktop return or a hidden gear used to
+    // leave --hud-speed-gap on the tile, and the translate kept painting it.
+    const dropGear = () => { if (gear.style.getPropertyValue("--hud-gear-clear")) gear.style.removeProperty("--hud-gear-clear"); };
+    const dropSpeed = () => { if (speed.style.getPropertyValue("--hud-speed-gap")) speed.style.removeProperty("--hud-speed-gap"); };
+    const drop = () => { dropGear(); dropSpeed(); };
+    if (Dom.isDesktop()) { drop(); return; }
+    // The factory chase seed is stored, so SPEED carries data-hl-user AND data-hl-seed.
+    // Only a placement the player actually moved (user, not the seed) is left alone.
+    const playerOwned = (el) => el.hasAttribute?.("data-hl-user") && !el.hasAttribute?.("data-hl-seed");
+    if (gear.hidden || speed.hidden || gear.hasAttribute?.("data-hl") || playerOwned(gear) || playerOwned(speed)) { drop(); return; }
+    const gcs = getComputedStyle(gear), scs = getComputedStyle(speed);
+    if (gcs.display === "none" || gcs.visibility === "hidden" || scs.display === "none" || scs.visibility === "hidden") { drop(); return; }
+    if (!gear.getBoundingClientRect) { drop(); return; }
+    // Parent zoom is the published bottom band. currentCSSZoom lags that value
+    // a frame and is absent before iOS Safari 26.4 (fitPass, hud-pins F-01).
+    const zPub = +document.documentElement.style.getPropertyValue("--hud-z-bot");
+    const z = zPub > 0 ? zPub : 1;
+    const shift = (parseFloat(gear.style.getPropertyValue("--hud-gear-clear")) || 0) * z;
+    const g = gear.getBoundingClientRect(), b = speed.getBoundingClientRect();
+    // SPEED's raw box: both slides read it without the nudge they painted.
+    const prev = parseFloat(speed.style.getPropertyValue("--hud-speed-gap")) || 0;
+    const s = { left: b.left - prev, right: b.right - prev, top: b.top, bottom: b.bottom };
+    const dock = document.getElementById("dock-left");
+    let limit = null;
+    if (dock && !dock.hidden && dock.getBoundingClientRect) {
+      const d = dock.getBoundingClientRect();
+      if (d.width && d.right < (g.left + g.right) / 2) limit = d.right + GEAR_SPEED_AIR;
+    }
+    const next = gearSpeedShift(
+      { l: g.left, r: g.right, t: g.top, b: g.bottom },
+      { l: s.left, r: s.right, t: s.top, b: s.bottom },
+      shift, GEAR_SPEED_AIR, limit);
+    if (!next) dropGear();
+    else {
+      const css = (Math.floor(next / z * 10) / 10) + "px";
+      if (gear.style.getPropertyValue("--hud-gear-clear") !== css) gear.style.setProperty("--hud-gear-clear", css);
+    }
+    // The steer dock can stop the gear before the gap is back (852×393 @300:
+    // 59px gear, ~42px between the dock and the fixed speed). --hud-speed-gap
+    // slides SPEED right by that remainder only. clearReadouts owns
+    // --hud-clear-x and strips it, so this is a separate variable. The
+    // translate divides by --hud-z and the tile's zoom multiplies it back,
+    // so the written px are screen px.
+    const dockR = document.getElementById("dock-right");
+    let dockLeft = null;
+    if (dockR && !dockR.hidden && dockR.getBoundingClientRect) {
+      const dr = dockR.getBoundingClientRect();
+      if (dr.width && dr.left > (s.left + s.right) / 2) dockLeft = dr.left;
+    }
+    const speedNext = speedGapNext(g.right - shift + next, (g.left + g.right) / 2 - shift,
+      { l: s.left, r: s.right }, GEAR_SPEED_AIR, dockLeft);
+    if (speedNext > 0.5) {
+      const css = (Math.ceil(speedNext * 10) / 10) + "px";
+      if (speed.style.getPropertyValue("--hud-speed-gap") !== css) speed.style.setProperty("--hud-speed-gap", css);
+    } else if (speed.style.getPropertyValue("--hud-speed-gap")) speed.style.removeProperty("--hud-speed-gap");
+  }
+
   function create(G, deps) {
     const els = deps.els, dep = deps.dep, fitLets = deps.live;
     const FIT_AIR = deps.FIT_AIR, ROW_AIR = deps.ROW_AIR;
@@ -785,6 +883,7 @@ const HudFit = (function () {
   radioPaintedCollapse(root, false);   // the remaining clearance reads flush the terminal collapse
   mirrorClear(root);
   dep.HudLayout?.clearReadouts?.();
+  if (!canon) clearGearSpeed();
   if (els.minimap) void els.minimap.offsetHeight;
   // FIT TRACER, off unless `?log=ui:debug`: one line per CHANGE of the published fit, so a phone's
   // flicker reads off the metrics overlay as a timeline instead of a guess.
@@ -1048,6 +1147,6 @@ let _fitCanon = null;   // the cap pass's { top, bot, topMax }, consumed by the 
     return { fitHud, phoneFitStampSync, voidStamp: () => { _fitStamped = false; } };
   }
 
-  return { create };
+  return { create, gearSpeedShift, speedGapNext, clearGearSpeed };
 })();
 Object.freeze(HudFit);
