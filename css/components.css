@@ -115,7 +115,7 @@ dialog.screen {
 dialog.screen:not([open]) { display: none; }
 dialog.screen[open] { display: grid; }
 /* #8113: :root beats dialog.screen here and in the later css/dialog-platform.css. */
-@media (display-mode: standalone) {
+@media (display-mode: standalone), (display-mode: fullscreen) {
   :root .screen { bottom: auto; height: var(--vp-fill-h); }
 }
 

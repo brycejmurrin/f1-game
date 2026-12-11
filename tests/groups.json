@@ -1227,6 +1227,7 @@
     "tests/unit/pit-pick-memo.test.mjs",
     "// Lazy per-step AI pit weather/caution reads, live dev calls and real decision parity; Node VM.",
     "tests/unit/pit-think-cache.test.mjs",
+    "tests/unit/platform-css-10868-10878.test.mjs",
     "tests/unit/platform-session-install.test.mjs",
     "// PlayerForces carve (carve-headroom A): combined-slip / Fy / yaw from updateCar.",
     "tests/unit/player-forces.test.mjs",
