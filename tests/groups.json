@@ -252,6 +252,7 @@
     "// W13d (#3414): STYLE Arc Script / Raised Letters sidewall lettering ΔHaus ≥ 20 mm vs medium/soft. ~2 s.",
     "tests/unit/car-wheels-w13d.test.mjs",
     "tests/unit/car-wing-foil.test.mjs",
+    "tests/unit/career-10871-10872.test.mjs",
     "tests/unit/career-experience.test.mjs",
     "// #8977 career sticky sheet-foot scroll reserves (items 3–6).",
     "tests/unit/career-footer-pin.test.mjs",

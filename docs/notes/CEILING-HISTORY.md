@@ -8,6 +8,10 @@ Fragment: `ratchets.d/cursor--wheel-blur-lens-gate-d6a9.json`.
 
 `(tree) eagerCodeBytes` 4061573 → **4061713** (+140). Inside the 5000 B absorb. The cold cover cancels its queued frame (`js/garage/prebuild.js`) and `pickLivery` keeps a numeric 0 (`js/car/custom-liveries.js`). `finHandoff` and `coverBind` leave the mesh-free draft set.
 Fragment: `ratchets.d/cursor--garage-livery-preview-4c1e7a.json`.
+## 2026-12-10 — PR #10924 (cursor/career-window-podium-seat-d41e08): Career sponsor windows, finite grants, and per-team finish banks add eager bytes (#10871 #10872)
+
+`(tree) eagerCodeBytes` +641 in `ratchets.d/cursor--career-window-podium-seat-d41e08.json` (4061573 → 4062146, then 4062290 → **4062358**). Deliberate raise past the absorb: `js/career/season-cal.js` (menu bundle, on the boot wall) keeps a seat's finishes with the team that scored them when the player changes teams. The bank and the brought mask live inside `season.finishes`. The follow-up commit adds the closed-window guard in `js/career/career.js` (+68, absorbed with the same fragment). Absorb is 5000 and the folded tip already sits past it.
+Fragment: `ratchets.d/cursor--career-window-podium-seat-d41e08.json`.
 
 ## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)
 
