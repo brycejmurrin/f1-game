@@ -10,8 +10,8 @@
     country: "Monaco",
     night: false,
     theme: "street_day",
-    lengthKm: 3.3,
-    gpLaps: 78,   // real race distance (3.337 km, 260 km regulation); lengthKm's 1 dp derives 79
+    lengthKm: 3.337, // FIA 2026 competition notes, circuit map (centreline length)
+    gpLaps: 78,   // real race distance (3.337 km, 260 km regulation); the 3-dp lengthKm now derives the same 78
     // TYRE SEVERITY: what the SURFACE and the speeds do to a tyre, on top of the
     // work the LAYOUT already makes it do (js/physics/tyre-model.js derives that
     // emergently from the forces the car made). Real 2026 rate / the 0.0493 s/lap
