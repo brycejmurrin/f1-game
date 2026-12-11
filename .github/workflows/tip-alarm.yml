@@ -34,10 +34,14 @@ on:
 
 permissions: {}
 
-# Serialised, never cancelled: two runs finishing together must not both post a bulletin.
+# Serialised, never cancelled, never dropped: two runs finishing together must not both post a bulletin, and every
+# queued callback must run (#10476). The default `queue: single` keeps ONE pending run per group and a newer pending
+# run replaces it, so a red callback arriving with others could vanish; `queue: max` keeps up to 100 pending, FIFO.
+# GitHub refuses `queue: max` beside `cancel-in-progress: true`; leaving it unset keeps the default (false).
+# https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency
 concurrency:
   group: tip-alarm
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   alarm:
