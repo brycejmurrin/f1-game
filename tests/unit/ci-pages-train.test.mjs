@@ -823,3 +823,31 @@ test("pages-red-tip.yml runs on exactly the paths pages.yml ignores, holds the o
   assert.equal(dead.status, 0, "no gh at all: a warning, never a red job");
   assert.equal(dead.stdout.split("\n")[0].slice(0, 49), "::warning::pages-rearm --red-tip: lookup failed (", "and it says so");
 });
+
+test("pages-publishable.sh passes a URL with spaces and glob characters through whole (#10916 G214)", (t) => {
+  // The --strict filter used to rebuild "$@" with an unquoted $(…): a space
+  // split the URL and a `*` globbed against the cwd. The stub curl writes the
+  // URL it was handed, so the test sees exactly what the script read.
+  const dir = mkTmpDir("pages-pub-args-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const git = initRepo(dir);
+  fs.writeFileSync(path.join(dir, "f.txt"), "A");
+  git("add", "f.txt"); git("commit", "-q", "-m", "A");
+  const sha = git("rev-parse", "HEAD");
+  fs.writeFileSync(path.join(dir, "decoy.txt"), "a glob would match me");
+  const bin = path.join(dir, "bin"); fs.mkdirSync(bin);
+  const seen = path.join(dir, "seen-url");
+  fs.writeFileSync(path.join(bin, "curl"), '#!/usr/bin/env bash\nfor a in "$@"; do last="$a"; done\nprintf "%s" "$last" > "$FAKE_SEEN"\necho "<html></html>"\n');
+  fs.chmodSync(path.join(bin, "curl"), 0o755);
+  const script = new URL("../../tools/ci/pages-publishable.sh", import.meta.url).pathname;
+  for (const flags of [[], ["--strict"]]) {
+    fs.rmSync(seen, { force: true });
+    const r = cp.spawnSync("bash", [script, ...flags, sha, "https://example.test/my site/*"], {
+      cwd: dir, encoding: "utf8",
+      env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, FAKE_SEEN: seen, PAGES_READ_DELAY: "0", PAGES_READ_TRIES: "1" },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.readFileSync(seen, "utf8").split("?")[0], "https://example.test/my site/*/index.html",
+      `flags ${JSON.stringify(flags)}: the URL reaches curl as one unglobbed word`);
+  }
+});

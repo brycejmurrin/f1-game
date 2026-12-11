@@ -27,7 +27,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
-import { stageSite } from "../../tools/desktop/stage.mjs";
+import { stageSite, stampStaged } from "../../tools/desktop/stage.mjs";
 import { STAGE_DIRS, STAGE_EXCLUDE, STAGE_ROOT_FILES, stageExcluded, stagedNames } from "../../tools/desktop/stage-files.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -383,4 +383,17 @@ test("All Learn lesson frames and local dependencies stage with bare offline URL
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("stampStaged re-stamps a staged tree with a new sha in place (#10916 G207)", (t) => {
+  const dest = path.join(mkTmpDir("restamp-"), "site");
+  t.after(() => fs.rmSync(path.dirname(dest), { recursive: true, force: true }));
+  stageSite(dest, { root: ROOT });
+  const first = "0123456789abcdef0123456789abcdef01234567";
+  const second = "fedcba9876543210fedcba9876543210fedcba98";
+  stampStaged(dest, { at: 4300, sha: first });
+  assert.equal(stampStaged(dest, { at: 4301, sha: second }), 4301, "a second stamp with a new --sha must not throw");
+  const html = fs.readFileSync(path.join(dest, "index.html"), "utf8");
+  const metas = [...html.matchAll(/<meta name="apex-sha" content="([^"]*)">/g)].map((m) => m[1]);
+  assert.deepEqual(metas, [second], "one apex-sha meta, replaced in place, not appended");
 });

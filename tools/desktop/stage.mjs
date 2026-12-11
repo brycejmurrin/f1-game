@@ -213,13 +213,14 @@ export function stampStaged(stagedRoot, opts = {}) {
   // monotonic check, so a stamp that cannot place it fails.
   const indexPath = path.join(stagedRoot, "index.html");
   let html = fs.readFileSync(indexPath, "utf8");
-  if (!/name="apex-sha"/.test(html)) {
-    html = html.replace(
+  // A re-stamp with a new --sha replaces the meta in place (#10916 G207).
+  const next = /name="apex-sha"/.test(html)
+    ? html.replace(/<meta\s+name="apex-sha"\s+content="[^"]*"\s*\/?>/, `<meta name="apex-sha" content="${sha}">`)
+    : html.replace(
       /(<meta\s+name="apex-build"\s+content="[^"]*"\s*\/?>)/,
       `$1\n<meta name="apex-sha" content="${sha}">`,
     );
-    fs.writeFileSync(indexPath, html);
-  }
+  if (next !== html) fs.writeFileSync(indexPath, (html = next));
   const placed = html.match(/<meta name="apex-sha" content="([^"]*)">/);
   if (!placed || placed[1] !== sha) {
     throw new Error(`stage: index.html does not carry <meta name="apex-sha" content="${sha}"> after the stamp`);

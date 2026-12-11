@@ -207,6 +207,9 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           APEX_RELEASE_BUILD: "1"
           DIST_SCRIPT: ${{ matrix.dist_script }}
+        # bash on every OS: pwsh on windows-latest does not expand "$DIST_SCRIPT"
+        # and would run `npm run ""` (#10916 G204).
+        shell: bash
         run: npm run "$DIST_SCRIPT"
 
       - name: Upload installer artifacts
@@ -235,9 +238,10 @@ jobs:
           printf "### Artifact upload\n\n- Archive: \`%s\`\n- Run attempt: %s\n- Artifact ID: %s\n- SHA-256 digest: \`%s\`\n" \
             "$ARTIFACT_NAME" "$GITHUB_RUN_ATTEMPT" "$ARTIFACT_ID" "$ARTIFACT_DIGEST" >> "$GITHUB_STEP_SUMMARY"
 
-      # Signed verification — skip cleanly when secrets are absent (forks / spike).
+      # Signed verification — skip cleanly when secrets are absent (forks / spike),
+      # or when a manual dispatch turns off its `signed_verify` input (#10916 G212).
       - name: macOS codesign / Gatekeeper / stapler (optional)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && (github.event_name != 'workflow_dispatch' || inputs.signed_verify)
         shell: bash
         env:
           HAS_APPLE_SIGN: ${{ secrets.CSC_LINK != '' && '1' || '0' }}
@@ -258,7 +262,7 @@ jobs:
           xcrun stapler validate "$APP" || echo "stapler: no ticket (notarize not run)"
 
       - name: Windows signtool verify (optional)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && (github.event_name != 'workflow_dispatch' || inputs.signed_verify)
         shell: pwsh
         env:
           HAS_WIN_SIGN: ${{ secrets.CSC_LINK != '' && '1' || '0' }}
