@@ -401,8 +401,15 @@ var VoicePack = (() => {
         try { l.stop(); } catch (e) { /* already ended */ }
       }
     }
+    // A rebuilt context restarts its clock near 0: an entry stamped on the old one holds an `end` that
+    // reads as minutes of lead and drops the next radio line (#11006 G353). Its audio died with that context.
+    function pruneStale() {
+      const g = ctxGen();
+      for (const ch of Object.keys(live)) if (live[ch].gen !== g) stop(ch);
+    }
     /** Seconds until quiet; Infinity while decoding makes the end unknown. */
     function remaining(channel) {
+      pruneStale();
       let end = 0;
       for (const ch of channel ? [channel] : Object.keys(live)) if (live[ch]) {
         if (!live[ch].h) return Infinity;
@@ -428,9 +435,9 @@ var VoicePack = (() => {
       let ended = false;
       const done = () => { if (!ended) { ended = true; if (opt.onEnd) opt.onEnd(); } };
       const release = () => { if (live[ch] === token) delete live[ch]; done(); };
-      const token = { stop: done, end: at + pl.secs };
-      live[ch] = token;
       const gen0 = ctxGen();
+      const token = { stop: done, end: at + pl.secs, gen: gen0 };
+      live[ch] = token;
       Promise.all(pl.seq.map((s) => (s.k ? decode(v, s.k) : s.p)))
         .then((parts) => {
           if (live[ch] !== token) return;                   // preempted while decoding
@@ -450,7 +457,7 @@ var VoicePack = (() => {
             channel: ch, fx: opt.fx, volume: opt.volume == null ? 1 : opt.volume });
           if (!h) { release(); return; }
           token.h = h;
-          token.stop = () => { h.stop(); done(); };
+          token.stop = () => { try { h.stop(); } catch (e) { /* closed context */ } done(); };
           token.end = h.end;
           setTimeout(release, Math.max(0, (h.end - clock()) * 1000) + 30);
           if (opt.onStart != null) {
@@ -482,7 +489,7 @@ var VoicePack = (() => {
       ensure, ensureStaged, raceLoadGate, ready, plan, speak, stop, remaining, releaseExcept, flushDecoded,
       // #10159 V1: load() is a read about to play (the flyby announcer, an audition), so it passes the race-load gate.
       load(id) { ensure(id, true); return (voice(id).loading || Promise.resolve()).then(() => ready(id)); },
-      busy: (channel) => (channel ? !!live[channel] : Object.keys(live).length > 0),
+      busy: (channel) => { pruneStale(); return channel ? !!live[channel] : Object.keys(live).length > 0; },
       debug: () => ({ voices: Object.fromEntries(Object.values(voices).map((v) => [v.id, v.state])), spoke, missed, last: lastSeq,
         raceLoad, deferred: [...deferred],
         formats: Object.fromEntries(Object.values(voices).filter((v) => v.fmt).map((v) => [v.id, { fmt: v.fmt, bytes: v.bin ? v.bytes | 0 : 0 }])),

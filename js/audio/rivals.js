@@ -730,7 +730,7 @@ var RivalAudio = (() => {
     v.osc.type = kd === "squeal" ? "triangle" : kd === "scrape" ? "sawtooth" : "sine";
     v.osc.frequency.cancelScheduledValues(t);
     v.osc.frequency.setValueAtTime(kd === "bump" ? Math.max(55, freq * 0.35) : freq * 0.55, t);
-    const panClamped = Math.max(-1, Math.min(1, pan));
+    const panClamped = Number.isFinite(+pan) ? Math.max(-1, Math.min(1, +pan)) : 0;   // NaN pan throws (#11006 G356)
     v.pan.pan.cancelScheduledValues(t);
     v.pan.pan.setValueAtTime(panClamped, t);
     h.env(v.gain, t, peak, attack, decay);
