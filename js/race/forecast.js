@@ -146,6 +146,7 @@ const Forecast = (function () {
     const w0 = typeof a.w0 === "number" ? a.w0 : wetOf(a.from);
     const base = [o.seed >>> 0 || 0, a.from, a.to, Math.round(a.dur || 0), Math.round(w0 * 1000)].join("|");
     const events = [];
+    let prevSaid = 0;
     for (const ev of timeline(a)) {
       const T = ev.kind === "rain" && Number.isFinite(o.rainAt) ? o.rainAt : ev.T;
       const lead = T - elapsed;
@@ -153,7 +154,9 @@ const Forecast = (function () {
       // |u| >= 0.25: far out the stated time is never the true one by luck of the draw.
       const r = 2 * h01(base + "|" + ev.kind) - 1, u = (r < 0 ? -1 : 1) * (0.25 + 0.75 * Math.abs(r));
       const bound = errBound(lead);
-      const said = Math.max(1, lead + u * bound);
+      // Each event draws its error on its own, so clamp to the previous stated time: never "heavy" before "rain" (#10851).
+      const said = Math.max(1, prevSaid, lead + u * bound);
+      prevSaid = said;
       events.push({
         kind: ev.kind, what: a.to === "storm" && ev.kind === "heavy" ? "heavy rain/storm" : KINDS[ev.kind].what,
         at: Math.round(raceT + said), in: Math.round(said),
