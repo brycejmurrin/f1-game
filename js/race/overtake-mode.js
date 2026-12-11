@@ -36,6 +36,9 @@ const OvertakeMode = (function () {
   // AI and the HUD already read), and the crossing trackers _otS/_otLap.
   const CUT = "cut gate-closed";
   const DETECT_FRAC = 0.9;   // default Detection Line: 90 % of the lap from the timing line
+  // Which lap already granted the qualifying pot. Not a car field: a fresh grid
+  // and the car-field write scan must not grow a key for a lap stamp.
+  const ltcsLap = new WeakMap();
 
   function consts() { return (typeof PhysicsConsts !== "undefined" && PhysicsConsts) || {}; }
   function energy() { const P = consts(); return (P.OT_MJ || 0.5) / (P.ES_MJ || 4); }
@@ -81,9 +84,7 @@ const OvertakeMode = (function () {
     // _otShut: the gate shut as arm() last saw it (null = not yet); _otAct: an
     // Activation this tick. _otS/_otLap are re-seeded from the car next tick.
     c._otHold = false; c._otS = c._otLap = c._otShut = c._otAct = null;
-    // Only a lap that already granted the LTCS pot carries this key. A fresh
-    // grid must not grow a field the car-field digest pins.
-    if (c._otLtcs != null) c._otLtcs = null;
+    ltcsLap.delete(c);
   }
 
   function detectionCrossed(c, track) {
@@ -97,7 +98,7 @@ const OvertakeMode = (function () {
     if (c._otLap == null) c._otLap = c.lap | 0;   // seed; _otS is set below (detection reads false while unseeded)
     // LTCS (qualifying): B7.2.3(b) activates Overtake with no detection gap.
     // One full pot per lap, available as soon as the gate is open.
-    if (ltcs && open && !c.otOn && c._otLtcs !== (c.lap | 0)) { c.otE = energy(); c._otLtcs = c.lap | 0; }
+    if (ltcs && open && !c.otOn && ltcsLap.get(c) !== (c.lap | 0)) { c.otE = energy(); ltcsLap.set(c, c.lap | 0); }
     if (detected && !ltcs) {
       // Number.isFinite: `null < 1` is true in JS (null → 0), so a missing gap
       // would earn Overtake with nobody ahead. game.js passes Infinity; keep the
@@ -123,7 +124,7 @@ const OvertakeMode = (function () {
     if (c._otAct = (c.lap | 0) > c._otLap) {
       c._otLap = c.lap | 0;
       const left = c.otE;
-      if (ltcs && open) { c.otE = energy(); c._otLtcs = c._otLap; c.otEarned = c.otOn = false; }
+      if (ltcs && open) { c.otE = energy(); ltcsLap.set(c, c._otLap); c.otEarned = c.otOn = false; }
       else if (c.otEarned) { c.otE = energy(); c._otHold = c._otLap === 1 || c._otShut; }
       else if (!c._otHold || !(left > 0)) { c.otE = 0; c._otHold = false; }
       else if (!c._otShut) c._otHold = false;   // held, gate open (or never armed): this lap is its lap

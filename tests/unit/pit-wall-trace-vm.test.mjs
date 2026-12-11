@@ -75,7 +75,9 @@ const GOLDEN = {
   // #7930 m11r3 (a pull-aside waits for a corridor plan scored for the current blocker; PIT_TRACE_PRINT=1): all four
   // move. Passing traffic changes who is where at the 120-480 s checkpoints, so the pit-timing digest changes.
   dry: "46ea8c5209edf2d4",
-  wet: "dba4b7c30f39f40b",
+  // #10588 TR7: intermediates leave the blanket at 60 C, so the wet stint
+  // moves. The 480 s row is still all inters; three cars have stopped once.
+  wet: "703d1c310b715947",
   "safety car": "2e88583456667b90",
   "red flag": "36b1b0ce5922460d",
 };
