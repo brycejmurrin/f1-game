@@ -5948,6 +5948,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/ui/panel-dock.js",
+      "global": "PanelDock",
+      "roster": "LAZY_UI_PRESETS"
+    },
+    {
       "path": "js/ui/pause-opts.js",
       "global": "PauseOpts",
       "roster": "tag"
