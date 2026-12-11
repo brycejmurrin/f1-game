@@ -25,9 +25,9 @@ const I18nDom = (function () {
     if (key) {
       const defAttr = "data-i18n-default";
       let fallback = el.getAttribute(defAttr);
-      if (!fallback) {
-        fallback = el.textContent;
-        if (fallback) el.setAttribute(defAttr, fallback);
+      if (fallback == null) {   // "" is a default too (#10716)
+        fallback = el.textContent || "";
+        el.setAttribute(defAttr, fallback);
       }
       el.textContent = I18n.t(key, null, fallback);
     }

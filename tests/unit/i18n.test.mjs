@@ -165,6 +165,7 @@ test("plain English does not fetch a locale file", async () => {
     },
   });
   I18n._resetForTest();
+  fetches = 0;   // the load-time detect boot reads the manifest (#10716 C2); an explicit "en" boot fetches nothing
   await I18n.boot("en");
   assert.equal(fetches, 0, "English inline defaults — no locale fetch");
 });
@@ -251,4 +252,60 @@ test("a superseded locale fetch cannot install its catalogue over a newer boot (
   releaseFr();
   await fr;
   assert.deepEqual([I18n.lang(), I18n.t("probe.key", null, "Default")], ["en", "Default"]);
+});
+
+test("first visit: navigator detection waits for the manifest and picks a shipped locale (#10716 C2)", async () => {
+  const meta = { name: "L", dir: "ltr", status: "reviewed", hash: "", keys: 1 };
+  const { I18n } = loadI18n({
+    navigator: { languages: ["de-DE"], language: "de-DE" },
+    fetch: async (url) => {
+      if (String(url).includes("manifest")) return { ok: true, status: 200, json: async () => ({ en: { ...meta, keys: 0 }, de: meta }) };
+      return { ok: true, status: 200, json: async () => ({ "probe.key": "Hallo" }) };
+    },
+  });
+  I18n._resetForTest();
+  await I18n.ready();
+  assert.deepEqual([I18n.lang(), I18n.t("probe.key", null, "Hello")], ["de", "Hallo"]);
+});
+
+test("an empty English default survives repeated non-en applies (#10716 C3)", () => {
+  const attrs = new Map([["data-i18n", "probe.empty"]]);
+  const el = {
+    textContent: "",
+    getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
+    setAttribute(name, value) { attrs.set(name, String(value)); },
+  };
+  const ctx = loadI18n({
+    document: {
+      documentElement: { lang: "en", dir: "ltr", setAttribute() {} },
+      addEventListener() {},
+      querySelectorAll(sel) { return String(sel).includes("data-i18n") ? [el] : []; },
+    },
+  });
+  const { I18n, I18nDom } = ctx;
+  I18n._resetForTest();
+  I18n._installCatalog("de", { "probe.empty": "LEER" });
+  I18nDom.apply();
+  I18nDom.apply();
+  assert.equal(el.getAttribute("data-i18n-default"), "", "the empty default is stored, not the translation");
+  I18n._installCatalog("en", {});
+  I18nDom.apply();
+  assert.equal(el.textContent, "", "back to en renders the empty English default");
+});
+
+test("I18n.set runs I18nDom.apply exactly once (#10716 C6)", async () => {
+  let passes = 0;   // each I18nDom.apply() is one full-document querySelectorAll
+  const ctx = loadI18n({
+    document: {
+      documentElement: { lang: "en", dir: "ltr", setAttribute() {} },
+      addEventListener() {},
+      querySelectorAll(sel) { if (String(sel).includes("data-i18n")) passes += 1; return []; },
+    },
+  });
+  const { I18n } = ctx;
+  I18n._resetForTest();
+  vm.runInContext("I18n.onChange(() => I18nDom.apply());", ctx);   // the listener dom-apply.js wires at load
+  passes = 0;
+  assert.equal(await I18n.set("en-XA", { persist: false }), "en-XA");
+  assert.equal(passes, 1);
 });
