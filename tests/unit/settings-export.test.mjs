@@ -100,6 +100,8 @@ function boot(opts = {}) {
     sb.ScreenRegions = opts.regions;
     vm.runInContext(read("js/ui/screen-placement.js"), ctx, { filename: absSrc("js/ui/screen-placement.js") });
   }
+  // The boot-eager schema: appearanceShapes.park keeps only its perShape keys (#10715).
+  if (opts.appearance) vm.runInContext(read("js/data/settings-defaults.js"), ctx, { filename: absSrc("js/data/settings-defaults.js") });
   if (opts.appearance) for (const file of ["title-layout", "screen-looks", "appearance-studio-ui", "appearance-studio"]) {
     vm.runInContext(read("js/ui/" + file + ".js"), ctx, { filename: absSrc("js/ui/" + file + ".js") });
   }
@@ -1918,6 +1920,10 @@ test("PORTRAIT & LANDSCAPE (#4529): SEPARATE round-trips exactly; SHARED exports
   assert.equal(b.disk.has("apex26.appearanceShapes"), false);
   b.loadSettings(file({ v: 2, mode: "separate", live: "sideways", park: [1] }));
   assert.deepEqual(JSON.parse(b.disk.get("apex26.appearanceShapes")), { v: 2, mode: "separate", live: null, park: null });
+  // #10715: park is untrusted; only the schema's perShape keys are stored (the reader trims to the same set).
+  const junk = { uiScale: 90, lookGarage: { pw: 70 }, career: { money: 1e9 }, blob: "x".repeat(4096), __proto__x: 1 };
+  assert.equal(b.loadSettings(file({ v: 2, mode: "separate", live: "tall", park: junk })).skipped, 0);
+  assert.deepEqual(JSON.parse(b.disk.get("apex26.appearanceShapes")).park, { uiScale: 90, lookGarage: { pw: 70 } });
 });
 
 // ── THE CAREER FILE ──────────────────────────────────────────────────────────
