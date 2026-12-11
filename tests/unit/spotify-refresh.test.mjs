@@ -81,7 +81,7 @@ function load(fetchImpl, opts = {}) {
         }
         return element("created-" + tag + "-" + scripts.length);
       },
-      head: { appendChild() {} },
+      head: opts.head || { appendChild() {} },
     },
     localStorage: {
       getItem: (key) => { opts.reads?.push(key); return disk.get(key) || null; },
@@ -232,6 +232,34 @@ test("a timed-out SDK load restores a pre-existing ready hook for retry", async 
   await connecting;
   assert.equal(window.onSpotifyWebPlaybackSDKReady, foreign,
     "timeout cleanup must restore the callback that was installed before the attempt");
+});
+
+test("a failed SDK load removes its script: onerror, then timeout (#10646 R2)", async () => {
+  const scripts = [];
+  const head = { children: [], appendChild(el) { el.parentNode = this; this.children.push(el); },
+    removeChild(el) { this.children = this.children.filter((c) => c !== el); el.parentNode = null; } };
+  const { SpotifyMusic, flush } = load(() => Promise.resolve(jsonResponse({})), {
+    disk: [[TOKEN_KEY, JSON.stringify({ access_token: "live", refresh_token: "r-1", expires_at: Date.now() + 3600000, scope: "streaming" })]],
+    scripts, head,
+  });
+  SpotifyMusic._test.setMode("browser");
+  const first = SpotifyMusic._test.connect();
+  await settle();
+  assert.equal(scripts.length, 1, "the first boot appends one SDK script");
+  assert.equal(head.children.length, 1, "precondition: the script is in <head>");
+  scripts[0].onerror();
+  await first;
+  await settle();
+  assert.equal(head.children.length, 0, "a blocked load leaves no stale SDK script");
+
+  const second = SpotifyMusic._test.connect();
+  await settle();
+  assert.equal(scripts.length, 2, "the retry appends a fresh SDK script");
+  assert.equal(head.children.length, 1, "only the retry's script is in <head>");
+  flush();
+  await second;
+  await settle();
+  assert.equal(head.children.length, 0, "a timed-out load leaves no stale SDK script");
 });
 
 test("concurrent callers share one rotating refresh request", async () => {
@@ -623,7 +651,7 @@ test("Spotify deadlines preserve the poll signal across 401 retry and hand each 
 test("the now-playing poll waits out a 429's Retry-After", async () => {
   const intervals = [];
   let polls = 0, limited = true;
-  const { SpotifyMusic } = load((url, opts) => {
+  const { SpotifyMusic, disk } = load((url, opts) => {
     const u = String(url);
     if (u.endsWith("/me/player")) {
       polls++;
@@ -639,6 +667,13 @@ test("the now-playing poll waits out a 429's Retry-After", async () => {
   limited = false;
   for (let i = 0; i < 5; i++) { await intervals[0](); await settle(); }
   assert.equal(polls, 1, "no poll inside the 120 s Retry-After window");
+  // #10646 R3: the hold belongs to the old session. DISCONNECT -> CONNECT
+  // must poll at once, not stay silent until the old Retry-After expires.
+  SpotifyMusic._test.disconnect();
+  disk.set(TOKEN_KEY, liveToken("second"));   // DISCONNECT signs out
+  await SpotifyMusic._test.connect();
+  await settle();
+  assert.equal(polls, 2, "a reconnect polls now-playing despite the old session's 429 hold");
 });
 
 test("now-playing polling recovers when response headers arrive but JSON body stalls", async () => {

@@ -191,14 +191,16 @@ var VoicePack = (() => {
       deferred.clear();
       for (const id of ids) if (wanted.has(id)) ensure(id);
     }
-    /** Start fetching a voice. Idempotent; never throws; boot never waits on it. */
-    function ensure(id) {
+    /** Start fetching a voice. Idempotent; never throws; boot never waits on it.
+     *  `now` (load() only) passes the race-load gate: a read about to play needs its pack. */
+    function ensure(id, now) {
       wanted.add(id);
       const v = voice(id);
       if (v.state === "failed" && Date.now() - v.failedAt > RETRY_MS) v.state = "idle";
       if (v.state !== "idle" || typeof fetch !== "function") return v.state;
       // Graceful no-voice until the gate opens or an explicit post-load ensure.
-      if (raceLoad && isAnnouncerPack(id)) { deferred.add(id); return v.state; }
+      if (raceLoad && now !== true && isAnnouncerPack(id)) { deferred.add(id); return v.state; }
+      deferred.delete(id);
       v.state = "loading";
       const controller = typeof AbortController === "function" ? new AbortController() : null;
       // #5886: a STALL timer, not a deadline. One 15 s race over manifest + 4 MB binary + hash failed every pack below
@@ -476,7 +478,8 @@ var VoicePack = (() => {
 
     return {
       ensure, ensureStaged, raceLoadGate, ready, plan, speak, stop, remaining, releaseExcept, flushDecoded,
-      load(id) { ensure(id); return (voice(id).loading || Promise.resolve()).then(() => ready(id)); },
+      // #10159 V1: load() is a read about to play (the flyby announcer, an audition), so it passes the race-load gate.
+      load(id) { ensure(id, true); return (voice(id).loading || Promise.resolve()).then(() => ready(id)); },
       busy: (channel) => (channel ? !!live[channel] : Object.keys(live).length > 0),
       debug: () => ({ voices: Object.fromEntries(Object.values(voices).map((v) => [v.id, v.state])), spoke, missed, last: lastSeq,
         raceLoad, deferred: [...deferred],
