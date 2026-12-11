@@ -37,6 +37,16 @@ nothing to moderate. A random, unguessable owner capability does let the same
 host safely retry or replace its offer without letting another client overwrite
 an active room.
 
+## Fork operators: extra browser origins
+
+The relay only answers cross-origin browser requests whose `Origin` header is on
+the built-in game list (the hosted Pages site, Electron, Capacitor, and loopback
+dev). If you serve a fork from another HTTPS origin, add it as a comma-separated
+list in the Worker env var `ALLOWED_ORIGINS` — in `worker/wrangler.toml` under
+`[vars]` or in the Cloudflare dashboard for that Worker. Each entry must match
+the browser’s `Origin` value exactly (scheme, host, and port). The worker reads
+that var in `worker/rendezvous.js`; it does not change who deploys the endpoint.
+
 ## Deploy
 
 ```sh

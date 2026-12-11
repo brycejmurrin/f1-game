@@ -197,6 +197,33 @@ test("Grok control scopes provider mutations and retains ambiguous launches", as
   assert.equal((await c("status", { sessionId: lost.sessionId })).ok, true);
 });
 
+test("Grok launch reservation: a definitive 4xx unlinks it, a 5xx keeps it (#10978 row 3)", async (t) => {
+  const root = mkOutsideTemp("apex-grok-reserve-");
+  const state = mkOutsideTemp("apex-grok-reserve-state-");
+  fs.chmodSync(state, 0o700);
+  t.after(() => { for (const dir of [root, state]) fs.rmSync(dir, { recursive: true, force: true }); });
+  const repo = "https://github.com/brycejmurrin/f1-game";
+  initRepo(root)("remote", "add", "origin", repo);
+  const environmentId = "11111111-2222-3333-4444-555555555555";
+  const env = { APEX_GROK_WRITE_API_KEY: "fixture-key", APEX_GROK_ENVIRONMENT_ID: environmentId, APEX_GROK_CONTROL_STATE_DIR: state };
+  let launchStatus;
+  const fetchImpl = async (url, { method }) => {
+    if (url.pathname.startsWith("/v1/environments/")) return Response.json({ id: environmentId, repos: [{ url: repo }] });
+    assert.equal(`${method} ${url.pathname}`, "POST /v1/agents");
+    return Response.json({ error: { code: "invalid_request", message: "private provider result" } }, { status: launchStatus });
+  };
+  const start = () => controlGrok({ operation: "start", prompt: "test" }, { root, env, fetchImpl });
+  launchStatus = 400;
+  const refused = await start();
+  assert.equal(refused.ok, false);
+  assert.notEqual(refused.error, "outcome_unknown");
+  assert.deepEqual(fs.readdirSync(state), []);
+  launchStatus = 503;
+  const unsure = await start();
+  assert.equal(unsure.error, "outcome_unknown");
+  assert.deepEqual(fs.readdirSync(state), [unsure.sessionId]);
+});
+
 test("Grok and Cursor approvals initialize private profiles and keep Cursor API keys separate", async (t) => {
   const root = mkOutsideTemp("apex-auth-");
   const profileRoot = path.join(root, "profiles");

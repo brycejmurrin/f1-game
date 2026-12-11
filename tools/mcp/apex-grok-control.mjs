@@ -1,6 +1,6 @@
 /** @doc Manage registered Grok cloud agents and runs in the Apex Cloud Agents environment. */
 import { randomUUID } from "node:crypto";
-import { lstat, readFile, writeFile } from "node:fs/promises";
+import { lstat, readFile, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { boundedBody, githubRepository, readOrigin } from "./apex-harness-sessions.mjs";
 
@@ -179,6 +179,9 @@ export async function controlGrok(args, { root, signal, mock, env = process.env,
         await response.body?.cancel().catch(() => {});
         return uncertain();
       }
+      // A definitive 4xx means no agent was launched: drop the reservation so the
+      // refused id cannot pass the local registration check (#10978 row 3).
+      if (register) await unlink(register).catch(() => {});
       return await rejectedRequest(response, target());
     }
     const accepted = receipt(operation, JSON.parse(await boundedBody(response, 2 * 1024 * 1024)), sessionId, runId, environmentId);

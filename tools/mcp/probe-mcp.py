@@ -641,14 +641,19 @@ def cmd_serve(_: argparse.Namespace) -> int:
             try:
                 msg = json.loads(line)
             except json.JSONDecodeError:
+                _write({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
                 continue
-            mid = msg.get("id")
+            if not isinstance(msg, dict):
+                _write({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}})
+                continue
             method = msg.get("method")
             if method is None:
                 continue
-            # Notifications (no id) — ignore after initialized.
-            if mid is None:
+            # Notifications carry no `id` key — ignore them. An explicit `id: null`
+            # is a request and gets a response (#10978 row 4).
+            if "id" not in msg:
                 continue
+            mid = msg["id"]
             if method == "initialize":
                 _write(
                     {

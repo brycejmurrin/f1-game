@@ -289,3 +289,22 @@ test("mcp-cli probe fills pageId from new_page for page-routed tools", () => {
   assert.deepEqual(calls.map((c) => [c.name, c.pageId]), [["new_page", null], ["evaluate_script", 7],
     ["navigate_page", 7], ["evaluate_script", 7], ["list_console_messages", 7]]);
 });
+
+test("probe-mcp serve answers bad JSON with -32700 and an explicit id:null request (#10978 row 4)", () => {
+  const input = [
+    "not-json",
+    JSON.stringify({ jsonrpc: "2.0", id: null, method: "ping" }),
+    JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+    JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+  ].join("\n") + "\n";
+  const r = spawnSync("python3", [path.join(ROOT, "tools/mcp/probe-mcp.py"), "serve"], {
+    cwd: ROOT, input, encoding: "utf8", timeout: 30_000, env: { ...cleanEnv(), PROBE_MCP_MOCK: "1" },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const replies = r.stdout.trim().split("\n").map((line) => JSON.parse(line));
+  assert.equal(replies.length, 3, r.stdout);
+  assert.deepEqual(replies.map((m) => m.id), [null, null, 1]);
+  assert.equal(replies[0].error.code, -32700);
+  assert.deepEqual(replies[1].result, {});
+  assert.deepEqual(replies[2].result, {});
+});

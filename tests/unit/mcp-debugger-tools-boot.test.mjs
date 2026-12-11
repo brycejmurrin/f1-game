@@ -84,8 +84,20 @@ test("js-debugger-mcp.sh waits for npm install and names a node entry failure (n
   assert.equal(has(src, "mcp-preflight.sh"), true);
   assert.equal(has(src, "mcp_preflight"), true);
   assert.equal(has(src, "\nexec node "), false, "exec hides the exit line on loader failure");
-  assert.equal(has(src, "js-debugger-mcp: node entry exited"), true);
+  assert.equal(has(src, "js-debugger-mcp: node entry crashed"), true);
   assert.equal(has(src, 'cd "$ROOT"'), true);
+});
+
+test("js-debugger-mcp.sh: a clean non-zero exit is not blamed on a missing install (#10978 row 2)", () => {
+  const r = spawnSync("bash", [path.join(ROOT, "tools/mcp/js-debugger-mcp.sh"), "nosuch"], {
+    cwd: ROOT,
+    encoding: "utf8",
+    input: "",
+    env: { ...cleanEnv(), APEX_MCP_PREFLIGHT_SECS: "0" },
+  });
+  assert.notEqual(r.status, 0);
+  assert.equal(has(r.stderr, "loader error"), false, r.stderr);
+  assert.equal(has(r.stderr, "npm install"), false, r.stderr);
 });
 
 test("apex-tools-mcp.sh cds to the repo root before serving (Cloud cwd may be /agent)", () => {

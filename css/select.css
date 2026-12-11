@@ -278,7 +278,8 @@
   scroll-snap-align: start;
   position: relative;
 }
-#sel-tracks[data-mode="season"] .track-row[data-tip]:active::before {
+#sel-tracks[data-mode="season"] .track-row[data-tip]:active::before,
+#sel-tracks[data-mode="season"] .track-row[data-tip]:focus-visible::before {
   content: attr(data-tip);
   position: absolute;
   inset: calc(var(--gap) * 0.15);
