@@ -107,6 +107,15 @@ test("#10871 G060: a clean swap is judged over 4 rounds, not the double slot's 6
   assert.equal(sp.end, sp.start + 3, "settlement waits for the 4th round, not the 6th");
   assert.equal(sp.done, 3, "the clean race in the primary slot's 5th extra round does not count");
   assert.equal(sp.met, false, "two DNFs inside a 4-round clean contract miss it");
+  // The round after the clean contract is still inside the double slot. A clean
+  // result there must not count, and the hub must not call it "this one".
+  const past = sp.start + sp.window;
+  Career.data().results[past] = { r: past, clean: true, dnf: false };
+  assert.equal(Career.sponsorAt(past).done, sp.done, "a clean result after the contract does not raise done");
+  Career.data().season.round = past;
+  assert.equal(Career.sponsor(), null, "a round after the contract is not the live one");
+  Career.data().season.round = sp.end;
+  assert.equal(Career.sponsor().roundsLeft, 0, "only the contract's last round is this one");
 });
 
 test("#10871 G063: grant refuses Infinity and leaves the balance finite", () => {

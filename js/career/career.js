@@ -1164,7 +1164,14 @@ function sponsorAt(round) {
     label: sponsorLabel({ type: kind.type, value, window: kind.type === "clean" ? need : window }),
   };
 }
-function sponsor() { return career && !seasonDone() ? sponsorAt(career.season.round) : null; }   // none past the finale: its last window is settled
+function sponsor() {
+  // None past the finale. A shortened pick also closes before the primary slot
+  // ends: those later rounds are not this contract's last round.
+  if (!career || seasonDone()) return null;
+  const round = career.season.round;
+  const sp = sponsorAt(round);
+  return sp && round <= sp.end ? sp : null;
+}
 function settleSponsor() {
   // The round just RACED, not the one the calendar has moved on to.
   const raced = career.season.round - 1;
