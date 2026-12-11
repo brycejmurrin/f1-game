@@ -24,7 +24,8 @@
  * Only this run's attempt is read (`attempts/<n>/jobs`), so a re-run attempt is never stopped by the attempt before
  * it. Only failure / timed_out stop a leg (lib/conclusions.mjs FAILED_JOB): a cancelled or still-running job never
  * does. Every lookup problem is "carry on" (the cost of a wrong carry-on is today's behaviour: the leg runs).
- * Needs `gh` with GH_TOKEN (actions:read), GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT; --watch needs
+ * On a merge train's run (head ref `train/`) a leg also stops when a car's live head moved since the fold
+ * (TRAIN-STALE, #10763; trainStale below). Needs `gh` with GH_TOKEN (actions:read), GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT; --watch needs
  * GITHUB_REPOSITORY, HEAD_SHA, HEAD_REF, PR_ACTION and PR_EVENT_AT instead of the run ids.
  */
 import { ghSpawn } from "../lib/gh-cli.mjs";
@@ -221,6 +222,47 @@ export function ciRunJobs(watch, gh = ghSpawn) {
   return jobs ? { ...ci, jobs } : null;
 }
 
+/* TRAIN-STALE (#10763): a merge train's run spent a whole screen and CI cycle on a car whose head had already moved
+ * (#10761 carried #10687 at b823eb9e after its fix d1bf2ca6 was pushed); merge-train's trainRow refuses that train at
+ * merge time anyway (`#n head moved to …`), so its legs' minutes buy nothing. On a train PR's run (head ref `train/`)
+ * the leg re-reads the train body's manifest and each car's live head, and stops (red, never green) on the first
+ * moved one; train-red-watch.yml then kicks the build that closes the train. Every lookup problem is "carry on". */
+
+/** The PR number of a pull_request run (`refs/pull/<n>/merge`), or null. Pure. */
+export function runPr(env) {
+  const m = /^refs\/pull\/([1-9]\d*)\/(?:merge|head)$/.exec(String(env?.GITHUB_REF || ""));
+  return m ? Number(m[1]) : null;
+}
+
+/** The cars of `manifest` whose live head (`carHead(pr)`: a sha, or null when unreadable) differs from the head the
+ *  train folded. An unreadable car is skipped (carry on). Pure but for `carHead`. */
+export function movedCars(manifest, carHead) {
+  const moved = [];
+  for (const c of manifest?.cars || []) {
+    const now = String(carHead(c.pr) || "").toLowerCase();
+    if (/^[0-9a-f]{40}$/.test(now) && now !== c.head) moved.push({ pr: c.pr, from: c.head, to: now });
+  }
+  return moved;
+}
+
+/** This run's train staleness: null for a non-train PR run (no lookups) or any unreadable step, else the moved cars
+ *  ([] when every car's head is unchanged). `parse` is merge-train's trainManifest (injected: the watch's sparse
+ *  checkout has no tools/check, which merge-train.mjs imports). */
+export function trainStale({ env = process.env, gh = ghSpawn, parse }) {
+  const repo = env.GITHUB_REPOSITORY;
+  if (!String(env.GITHUB_HEAD_REF || "").startsWith("train/") || !repo || typeof parse !== "function") return null;
+  const pr = runPr(env);
+  if (!pr) return null;
+  const train = getJson(gh, `repos/${repo}/pulls/${pr}`);
+  const manifest = train?.number === pr ? parse(train.body) : null;
+  if (!manifest) return null;
+  return movedCars(manifest, (car) => getJson(gh, `repos/${repo}/pulls/${car}`)?.head?.sha || null);
+}
+
+/** The ::error:: line for moved cars. Pure. */
+export const staleLine = (moved) => `::error title=TRAIN-STALE::${moved.map((m) => `TRAIN-STALE #${m.pr} head moved ${m.from.slice(0, 7)}→${m.to.slice(0, 7)}`).join("; ")}`
+  + " — merge-gate refuses this train at merge time, so this browser leg stops instead of running its spec (tools/ci/leg-early-exit.mjs). The next train carries the new head.";
+
 /** One run attempt's jobs, or null when a page could not be read. */
 function jobsOfAttempt(env, gh = ghSpawn) {
   const { GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt } = env;
@@ -255,7 +297,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   const jobs = jobsOfAttempt(process.env);
   if (!jobs) { console.log("leg-early-exit: could not read this run's jobs — the leg runs"); process.exit(0); }
   const red = upstreamRed(jobs);
-  if (!red) { console.log(`leg-early-exit: no guard, node-suite or sweep job has failed (${jobs.length} jobs read) — the leg runs`); process.exit(0); }
+  if (!red) {
+    let moved = null;
+    if (String(process.env.GITHUB_HEAD_REF || "").startsWith("train/")) {
+      try { moved = trainStale({ parse: (await import("./merge-train.mjs")).trainManifest }); } catch { moved = null; }
+    }
+    if (moved?.length) { console.log(staleLine(moved)); process.exit(argv.includes("--dry-run") ? 0 : 1); }
+    console.log(`leg-early-exit: no guard, node-suite or sweep job has failed (${jobs.length} jobs read)${moved ? `; every train car's head is unchanged (${moved.length} moved)` : ""} — the leg runs`);
+    process.exit(0);
+  }
   console.log(`::error title=Stopped before the spec::${red.name} concluded ${red.conclusion}, so this run is already red; this browser leg stops instead of running its spec (tools/ci/leg-early-exit.mjs). Fix that job first. ${red.url}`);
   process.exit(argv.includes("--dry-run") ? 0 : 1);
 }

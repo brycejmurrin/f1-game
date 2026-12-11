@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { parse as parseYAML } from "yaml";
-import { upstreamRed, STOP_ON, watchVerdict, kickArgs, watchRun, newestCiRun, ciRunJobs } from "../../tools/ci/leg-early-exit.mjs";
+import { upstreamRed, STOP_ON, watchVerdict, kickArgs, watchRun, newestCiRun, ciRunJobs, trainStale, staleLine, runPr, movedCars } from "../../tools/ci/leg-early-exit.mjs";
 
 const ciWorkflow = fs.readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
 const job = (name, conclusion, status = "completed") => ({ name, conclusion, status, html_url: `u/${name}` });
@@ -237,4 +237,44 @@ test("the watch passes PR trigger identity from the webhook, never from runner s
     PR_ACTION: "${{ github.event.action }}",
     PR_EVENT_AT: "${{ github.event.action == 'opened' && github.event.pull_request.created_at || github.event.pull_request.updated_at }}",
   });
+});
+
+// #10763: a merge train's leg stops (red, never green) when a car's live head moved since the train folded it.
+test("#10763 train-stale: a moved car stops the leg, unchanged heads carry on, a non-train PR reads nothing", async () => {
+  const { trainManifest, renderManifest } = await import("../../tools/ci/merge-train.mjs");
+  const [base, h1, h2, moved] = ["a", "b", "c", "d"].map((x) => x.repeat(40));
+  const body = `train\n\n${renderManifest({ base, cars: [{ pr: 10687, head: h1, ref: "x" }, { pr: 10700, head: h2, ref: "y" }] })}\n`;
+  assert.ok(trainManifest(body), "the fixture is a valid manifest");
+  const env = { GITHUB_REPOSITORY: "o/r", GITHUB_HEAD_REF: "train/20261211T0101-10687", GITHUB_REF: "refs/pull/10761/merge" };
+  const fake = (heads) => {
+    const calls = [];
+    const gh = (args) => {
+      calls.push(args.join(" "));
+      const n = Number(/pulls\/(\d+)$/.exec(args[1])?.[1]);
+      if (n === 10761) return { status: 0, stdout: JSON.stringify({ number: 10761, body }) };
+      return n in heads ? { status: 0, stdout: JSON.stringify({ number: n, head: { sha: heads[n] } }) } : { status: 1, stdout: "", stderr: "404" };
+    };
+    return { gh, calls };
+  };
+
+  const stale = fake({ 10687: moved, 10700: h2 });
+  const got = trainStale({ env, gh: stale.gh, parse: trainManifest });
+  assert.deepEqual(got, [{ pr: 10687, from: h1, to: moved }]);
+  const line = staleLine(got);
+  assert.equal(line.split(" — ")[0], "::error title=TRAIN-STALE::TRAIN-STALE #10687 head moved bbbbbbb→ddddddd");
+
+  assert.deepEqual(trainStale({ env, gh: fake({ 10687: h1, 10700: h2 }).gh, parse: trainManifest }), [], "unchanged heads: carry on");
+  assert.deepEqual(trainStale({ env, gh: fake({ 10700: h2 }).gh, parse: trainManifest }), [], "an unreadable car is carry-on");
+  assert.equal(trainStale({ env, gh: () => ({ status: 1 }), parse: trainManifest }), null, "an unreadable train is carry-on");
+  assert.equal(trainStale({ env: { ...env, GITHUB_REF: "refs/heads/x" }, gh: stale.gh, parse: trainManifest }), null);
+
+  const plain = fake({ 10687: moved });
+  assert.equal(trainStale({ env: { ...env, GITHUB_HEAD_REF: "claude/topic" }, gh: plain.gh, parse: trainManifest }), null);
+  assert.deepEqual(plain.calls, [], "a non-train PR makes no head lookups");
+});
+
+test("#10763 run PR and moved-car helpers", () => {
+  assert.equal(runPr({ GITHUB_REF: "refs/pull/42/merge" }), 42);
+  assert.equal(runPr({ GITHUB_REF: "refs/heads/train/x" }), null);
+  assert.deepEqual(movedCars({ cars: [{ pr: 1, head: "a".repeat(40) }] }, () => "A".repeat(40)), [], "sha case is ignored");
 });
