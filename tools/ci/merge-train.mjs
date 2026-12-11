@@ -457,15 +457,23 @@ export function trainInFlight(p) {
     && names.includes(TRAIN_LABEL) && names.includes("land") && !names.includes("hold");
 }
 
+/** THE moved-head comparison (#10764): a car's live head (lowercase; "" when the pull names none) when it is not the
+ *  head the car was screened or boarded at (`car.head`), else null. trainRow, eligibleManifest and the build's
+ *  pre-push re-read (staleCars) share it, so the three cannot disagree on what "moved" means. Pure. */
+export function movedHead(car, pull) {
+  const now = String(pull?.head?.sha || "").toLowerCase();
+  return now !== car.head ? now : null;
+}
+
 function eligibleManifest(p, pulls) {
   if (!trainInFlight(p) || p.mergeable === false) return null;
   const m = trainManifest(p.body);
   if (m?.cars.some(c => {
     const current = pulls.find(r => r.number === c.pr);
     if (!current) return false;
-    const issue = deployDestinationIssue(current), sha = current.head?.sha;
-    // A partial inventory cannot release a reservation on its own.
-    return (issue && issue !== DESTINATION_UNREADABLE) || (sha && sha !== c.head);
+    const issue = deployDestinationIssue(current);
+    // A partial inventory cannot release a reservation on its own (nor can a pull that names no head).
+    return (issue && issue !== DESTINATION_UNREADABLE) || Boolean(movedHead(c, current));
   })) return null;
   return m;
 }
@@ -974,8 +982,8 @@ export function trainRow({ manifest, head, headRef, tip, verify, carGate, carPul
     const p = carPull(c.pr);
     if (p.error) return { error: `car #${c.pr}: ${p.error}` };
     const pull = p.json || {};
-    const now = String(pull.head?.sha || "").toLowerCase();
-    if (now !== c.head) { bad.push(`#${c.pr} head moved to ${now.slice(0, 8)}`); continue; }
+    const now = movedHead(c, pull);
+    if (now !== null) { bad.push(`#${c.pr} head moved to ${now.slice(0, 8)}`); continue; }
     const destination = deployDestinationIssue(pull);
     if (destination === DESTINATION_UNREADABLE) return { error: `car #${c.pr}: ${destination}` };
     if (destination) { bad.push(`#${c.pr} ${destination}`); continue; }
@@ -1301,16 +1309,31 @@ export const FOLD_GUARDS = Object.freeze([
   { test: "tests/unit/dom-ownership.test.mjs", scope: /^(?:js|css)\/|^index\.html$|^tests\/data\/dom-ownership-baseline\.json$/ },
   { test: "tests/unit/frozen-globals.test.mjs", scope: /^js\/|^tools\/manifest\.cjs$|^tests\/data\/frozen-globals\.json$/ },
   { test: "tests/unit/test-helper-ratchets.test.mjs", scope: /^tests\/(?:helpers|unit|specs)\/|^tests\/data\/learn-drill-refs\.json$/ },
+  // Train #10778 (2026-12-11, 20 cars): #10762 added an OS-temp-dir test that its own PR CI never ran; < 0.3 s each.
+  { test: "tests/unit/tmpdir-ratchet.test.mjs", scope: /^tests\/(?:unit|helpers)\/|^tests\/data\/tmpdir-offenders\.json$/ },
+  { test: "tests/unit/root-const-count.test.mjs", scope: /^tests\/(?:unit|helpers)\// },
 ]);
+/* A CAR'S OWN TESTS (train #10776, 2026-12-11, 20 cars): #10751's own test was green on its PR and red on the fold,
+ * because #10717 merged first and removed the code path the test primed. The fold now also runs the unit test files
+ * the car itself changed (at most OWN_TESTS_MAX, the first in diff order), so that red drops one car before boarding
+ * instead of sinking a train. The car's whole routed suite runs 3-20 min a car (tooling-fast estimate, 21 cars):
+ * over the screen's ~75 s a car, so the train's CI keeps that job. */
+export const OWN_TESTS_MAX = 6;
+/** The car's own changed unit test files the fold runs, minus the FOLD_GUARDS rows. Pure. */
+export const ownTestsFor = (changed) => (Array.isArray(changed) ? changed : [])
+  .filter((f) => /^tests\/unit\/[^/]+\.test\.mjs$/.test(f) && !FOLD_GUARDS.some((g) => g.test === f)).slice(0, OWN_TESTS_MAX);
 /** The guards a fold must hold for a car that changed `changed` (null: unknown, every guard). Pure. */
 export const foldGuardsFor = (changed) => FOLD_GUARDS.filter((g) => !Array.isArray(changed) || changed.some((f) => g.scope.test(f)));
 /** Run `ratchets.mjs --base HEAD` and the scoped FOLD_GUARDS in the fold worktree `cwd`. `env` is merge-gate's
  *  untrustedEnv (PR code runs here). TIP-RED PRE-CHECK (#9340 row F): with `tip` ({ reds: Map, reset(cwd) }), a guard
  *  red on the fold is re-run once per tip head on the tip (`reset` puts the worktree back on HEAD, built); red there
- *  too, it is the tip's red, not the car's, and refuses no car. → { ok, evidence }. */
-export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync, tip = null }) {
+ *  too, it is the tip's red, not the car's, and refuses no car. The car's own changed tests (ownTestsFor) run after
+ *  the guards, with the same pre-check, except a test file absent on the tip. → { ok, evidence }. */
+export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync, tip = null, exists = fs.existsSync }) {
   const steps = [{ name: "ratchets.mjs --base", argv: ["tools/check/ratchets.mjs", "--base", "HEAD"] },
-    ...foldGuardsFor(changed).map((g) => ({ name: path.basename(g.test, ".test.mjs"), argv: ["--test", g.test], guard: g.test }))];
+    ...foldGuardsFor(changed).map((g) => ({ name: path.basename(g.test, ".test.mjs"), argv: ["--test", g.test], guard: g.test })),
+    ...ownTestsFor(changed).filter((f) => exists(path.join(cwd, f)))
+      .map((f) => ({ name: `own ${path.basename(f, ".test.mjs")}`, argv: ["--test", f], guard: f, own: true }))];
   const e = { ...env };
   delete e.APEX_RATCHET_ABSOLUTE;
   delete e.NODE_TEST_CONTEXT; // a nested `node --test` exits 0 on a failing test under it (ratchetsOnMerge, 2026-10-21)
@@ -1326,6 +1349,7 @@ export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync, tip
   const tipRed = ({ s }) => {
     if (!tip || !s.guard) return false;
     if (!head) { head = String(run("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).stdout || "").trim() || "?"; tip.reset(cwd); }
+    if (s.own && !exists(path.join(cwd, s.guard))) return false; // a test the car adds cannot be the tip's red
     const key = `${head}:${s.guard}`;
     if (!tip.reds.has(key)) { const r = run(process.execPath, s.argv, { cwd, env: e, encoding: "utf8", timeout: 180_000, maxBuffer: 16 << 20 }); tip.reds.set(key, Boolean(r.error) || r.status !== 0); }
     return tip.reds.get(key);
@@ -1917,6 +1941,18 @@ const SPEC_SIG = new Set(["quarantine", "base"]);
 /** A failed step no car's code runs in (#8084, 2026-12-01 22:09Z: a network drop in actions/checkout, no test ran). */
 export const INFRA_STEP = /^set up job$|\bcheckout\b|setup-node|\bapt\b|apt-cached-install|\bcache\b|^download\b|^initialize containers$/i;
 /** Every failed job of a red run failed in an INFRA_STEP (`jobs`: the run's jobs with their `steps`). Pure. */
+/* EARLY-EXIT LEGS ARE NO CAUSE (train #10776, 2026-12-11). A browser leg whose failed step is leg-early-exit's
+ * "Is this run already red?" ran no spec: it stopped BECAUSE another job failed. #10776 had 1 real failure (a unit
+ * test) and 26 such legs, so redCauseOf's "more than 6 failed jobs" bail fired before it read the unit log, the red
+ * mark carried no `units`, and TARGETED SUSPECT halved 20 cars instead of naming #10751 alone. */
+export const EARLY_EXIT_STEP = /^Is this run already red\?/;
+/** The failed jobs that ran their own work: a leg that only stopped early (EARLY_EXIT_STEP) is left out, unless every
+ *  failed job is one (then they are all kept: something must explain the red). Pure. */
+export function causeJobs(jobs) {
+  const bad = (jobs || []).filter((j) => ["failure", "timed_out"].includes(j?.conclusion));
+  const own = bad.filter((j) => { const st = (j.steps || []).find((x) => ["failure", "timed_out"].includes(x?.conclusion)); return !(st && EARLY_EXIT_STEP.test(String(st.name || "").trim())); });
+  return own.length ? own : bad;
+}
 export function infraOnly(jobs) {
   const bad = (jobs || []).filter((j) => ["failure", "timed_out"].includes(j?.conclusion));
   return bad.length > 0 && bad.every((j) => { const st = (j.steps || []).find((x) => ["failure", "timed_out"].includes(x?.conclusion)); return Boolean(st) && INFRA_STEP.test(String(st.name || "").trim()); });
@@ -2372,6 +2408,42 @@ function postContextual({ request, train, d, log }) {
   if (c?.error) log(`  (contextual comment on #${d.pr} not posted: ${c.error})`);
 }
 
+/* TRAIN-STALE (#10764, train #10761 on 2026-12-11): the screen and the plan read each car's head minutes before the
+ * build pushes train/<stamp>. #10687's fix d1bf2ca6 was pushed at 00:54Z, after that read, so the train boarded its old
+ * head b823eb9e and spent a whole CI cycle before the gate's trainRow refused the moved car. So the build re-reads every
+ * car's live head just before the push (staleCars, the same movedHead the gate uses), drops a car whose head moved,
+ * and folds the train again without it; the dropped car re-queues at its new head. A car whose pull is unreadable
+ * stays aboard (logged): the gate re-reads it anyway, and a transient 5xx must not empty a train. */
+
+/** Re-read each car's live pull: → { kept, stale: [{pr, old, now}], unread: [{pr, error}] }. */
+export function staleCars({ cars, request }) {
+  const kept = [], stale = [], unread = [];
+  for (const c of cars || []) {
+    const r = request(`pulls/${c.pr}`);
+    if (r?.error || !r?.json) { unread.push({ pr: c.pr, error: r?.error || "no pull" }); kept.push(c); continue; }
+    const now = movedHead(c, r.json);
+    if (now === null) kept.push(c); else stale.push({ pr: c.pr, old: c.head, now });
+  }
+  return { kept, stale, unread };
+}
+/** The build's log line for a dropped stale car. Pure. */
+export const trainStaleLine = (s) => `TRAIN-STALE #${s.pr} ${String(s.old).slice(0, 7)}→${String(s.now).slice(0, 7) || "none"} dropped`;
+
+/** The plan with every stale car dropped and the rest folded again onto the plan's base with the same screen accept
+ *  (the fold up to the first dropped car is the screened fold; a car after it needs a screen of the new fold and
+ *  waits). → the plan unchanged when no car moved, else { ...plan, cars, head, dropped } (cars [] opens no train). */
+export function dropStale({ plan, request, cwd = ROOT, git = gitIn(cwd), accept = null, log = (_s) => {} }) {
+  const r = staleCars({ cars: plan.cars, request });
+  for (const u of r.unread) log(`  (car #${u.pr} not re-read before the push: ${u.error}; it stays aboard, the gate re-reads it)`);
+  if (!r.stale.length) return plan;
+  for (const s of r.stale) log(trainStaleLine(s));
+  const gone = r.stale.map((s) => ({ pr: s.pr, head: s.old, why: `head moved to ${s.now.slice(0, 8)} after the screen (TRAIN-STALE): it re-queues at its new head` }));
+  if (!r.kept.length) return { ...plan, cars: [], head: plan.base, dropped: [...gone, ...plan.dropped] };
+  const f = foldCars({ base: plan.base, cars: r.kept.map(({ resnapped: _r, ...c }) => c), cwd, git, accept });
+  if (f.error) return { ...plan, error: f.error };
+  return { ...plan, cars: f.cars, head: f.head, dropped: [...gone, ...f.dropped, ...plan.dropped] };
+}
+
 /** Push `head` as train/<stamp>-<cars> and open its PR with `land` + `train`; with `onto`, the SPECULATIVE stacked PR
  *  (train/<stamp>-<cars>-on<N>, `train` only, no `land`). → { number, ref } or { error }. */
 function openTrain({ request, cwd, now, head, base, cars, dropped = [], rebased = false, note = "", onto = 0, failed = [] }) {
@@ -2803,7 +2875,7 @@ function redCauseOf({ request, sha, ciRun, base, specs, cwd, now, tipCheck, jobL
     if (!run) { const wr = request(`actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=20`); run = wr.error ? null : newestRun(wr.json); }
     if (!run?.id) return null;
     const j = request(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
-    const bad = (j.json?.jobs || []).filter((x) => ["failure", "timed_out"].includes(x?.conclusion));
+    const bad = causeJobs(j.json?.jobs);
     if (j.error || !bad.length) return null;
     if (infraOnly(bad)) { const c = { cause: "infra", sig: [], why: `every failed job failed in a set-up step (${bad.map((b) => b.name).slice(0, 3).join(", ")}): no test ran` }; log(`  red run ${run.id}: ${c.why}`); return c; }
     if (bad.length > 6) return null;
@@ -3095,10 +3167,15 @@ async function mainRun(argv, { request = api, cwd = ROOT, log = console.log, now
   const line = `cars=${plan.cars.map((c) => `#${c.pr}`).join(",") || "none"} cap=${plan.cap} tip=${plan.tip.slice(0, 12)} head=${plan.head.slice(0, 12)}`;
   if (!build) { log(`= merge-train plan — ${line}${plan.running.length ? ` (train #${plan.running.join(",")} is open: --build waits for it)` : ""}${plan.enough ? "" : " (too few cars: no train)"}`); return 0; }
   if (!plan.enough) { log(`= merge-train idle — ${line}: too few cars${unscreenedNote(screen ? plan.dropped : [])}`); return 0; }
-  const o = openTrain({ request, cwd, now, head: plan.head, base: plan.tip, cars: plan.cars, dropped: plan.dropped, failed: plan.failed });
+  // TRAIN-STALE (#10764): a car whose head moved since the screen is dropped here, before the push.
+  const fresh = dropStale({ plan, request, cwd, accept: screen ? screenAccept(screen) : null, log });
+  if (fresh.error) { log(`= merge-train error — ${fresh.error}`); return 1; }
+  if (!fresh.cars.length) { log(`= merge-train idle — no car left once the moved heads were dropped (${plan.cars.map((c) => `#${c.pr}`).join(",")}): no train; they re-queue`); return 0; }
+  const freshLine = fresh === plan ? line : `cars=${fresh.cars.map((c) => `#${c.pr}`).join(",")} cap=${plan.cap} tip=${plan.tip.slice(0, 12)} head=${fresh.head.slice(0, 12)}`;
+  const o = openTrain({ request, cwd, now, head: fresh.head, base: plan.tip, cars: fresh.cars, dropped: fresh.dropped, failed: plan.failed });
   if (o.error) { log(`= merge-train error — ${o.error}`); return 1; }
-  postExclusions({ request, train: o.number, dropped: plan.dropped, log });
-  log(`= merge-train opened #${o.number} — ${line}`);
+  postExclusions({ request, train: o.number, dropped: fresh.dropped, log });
+  log(`= merge-train opened #${o.number} — ${freshLine}`);
   return 0;
 }
 

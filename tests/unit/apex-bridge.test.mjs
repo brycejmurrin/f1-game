@@ -2173,3 +2173,99 @@ test("#7491: gpuCapture turned on over the link ends with the link; one stored b
     else assert.equal(store.has("apex26.gpuCapture"), false, "the link's capture is off and its stored mode cleared");
   }
 });
+
+// #10623 rows 10, 11 — ApexGpuCapture: disable() during an in-flight capture, and "findings" on a non-webgl2 api.
+function loadCapture({ api = null, timers } = {}) {
+  const created = [];
+  const scripts = [];
+  const gameCanvas = { id: "game", width: 4, height: 2, getContext() { throw new Error("live context read"); } };
+  const sb = {
+    location: { search: "" },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    Log: { info() {} },
+    document: {
+      getElementById: (id) => (id === "game" ? gameCanvas : null),
+      querySelector: () => null,
+      createElement: (tag) => {
+        created.push(tag);
+        return { tag, dataset: {}, addEventListener() {}, remove() {},
+          getContext() { return { getExtension: () => null }; } };
+      },
+      head: { appendChild(s) { scripts.push(s); } },
+    },
+    addEventListener() {}, removeEventListener() {},
+    setTimeout: timers ? timers.setTimeout : setTimeout,
+    clearTimeout: timers ? timers.clearTimeout : clearTimeout,
+  };
+  if (api) sb.GLX = { backendState: () => ({ api }) };
+  sb.window = sb;
+  vm.createContext(sb);
+  vm.runInContext(GPU_SRC + "\nthis.C = ApexGpuCapture;", sb, { filename: absSrc("js/agent/apex-gpu-capture.js") });
+  return { C: sb.C, sb, created, scripts };
+}
+
+function fakeTimers() {
+  let next = 1;
+  const live = new Map();
+  return {
+    setTimeout(fn, ms) { const id = next++; live.set(id, { fn, ms }); return id; },
+    clearTimeout(id) { live.delete(id); },
+    advance() { const due = [...live.values()]; live.clear(); for (const t of due) t.fn(); },
+    get pending() { return live.size; },
+  };
+}
+
+function stubSpector() {
+  const listeners = { cap: new Set(), err: new Set() };
+  return {
+    listeners,
+    onCapture: { add: (f) => listeners.cap.add(f), remove: (f) => listeners.cap.delete(f) },
+    onError: { add: (f) => listeners.err.add(f), remove: (f) => listeners.err.delete(f) },
+    captureCanvas() { /* never answers on its own */ },
+    spyCanvases() {},
+  };
+}
+
+async function enableSpector(env) {
+  const spec = stubSpector();
+  env.sb.SPECTOR = { Spector: function () { return spec; } };
+  const p = env.C.enable("spector");
+  env.scripts[0].onload();
+  await p;
+  return spec;
+}
+
+test("#10623: disable() finishes an in-flight capture; neither the timer nor a late onCapture repopulates lastSummary", async () => {
+  const timers = fakeTimers();
+  const env = loadCapture({ timers });
+  const spec = await enableSpector(env);
+  const pending = env.C.api("capture");
+  const listeners = [...spec.listeners.cap];
+  const armed = timers.pending;
+  env.C.disable();
+  const result = await pending;
+  const cleared = timers.pending;
+  timers.advance();
+  for (const f of listeners) f({ commands: [{ name: "drawArrays" }] });
+  assert.deepEqual(
+    { ok: result.ok, reason: result.reason, armed, cleared, lastSummary: env.C.status().lastSummary, listening: spec.listeners.cap.size },
+    { ok: false, reason: "disabled", armed: 1, cleared: 0, lastSummary: null, listening: 0 });
+});
+
+test("#10623: findings reads the live #game helper on webgl2 only; any other api makes no throwaway canvas", () => {
+  const seen = [null, "webgpu", "webgl2"].map((api) => {
+    const env = loadCapture({ api });
+    env.sb.document.getElementById = () => ({
+      getContext: (k) => (k === "webgl2" ? {
+        getExtension: (n) => (n === "GMAN_debug_helper" ? { getAndResetRedundantCallInfo: () => ({ uniform1f: 3 }) } : null),
+      } : null),
+    });
+    const r = env.C.api("findings");
+    return { api, ok: r.ok, redundant: r.redundant && { ...r.redundant }, created: env.created.length };
+  });
+  assert.deepEqual(seen, [
+    { api: null, ok: true, redundant: null, created: 0 },
+    { api: "webgpu", ok: true, redundant: null, created: 0 },
+    { api: "webgl2", ok: true, redundant: { uniform1f: 3 }, created: 0 },
+  ]);
+});
